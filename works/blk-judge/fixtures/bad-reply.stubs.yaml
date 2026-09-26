@@ -9,7 +9,7 @@ fixture:
   reached:
   - intake
   - judge
-  - accept
+  - judge-accept
   inputs:
     request: request_ok.json
 exec-code: true
