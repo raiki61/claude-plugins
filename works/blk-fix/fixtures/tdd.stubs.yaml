@@ -1,5 +1,5 @@
 # 筋書き tdd: 実行器が在る run の配線だけを見る。tdd-start（stub）が go: true を返し、tdd-loop が 1 周で済む
-# （tdd-step の stub が done: true。until_bash で抜ける）。その後の fix-loop・clean・collect は pass と同じ stub。
+# （tdd-step の stub が done: true。until_bash で抜ける）。tdd-fork（stub）は go: false で、並べの枝の輪・tdd-join・tdd-rest-loop は飛ぶ。その後の fix-loop・clean・collect は pass と同じ stub。
 # 輪の中の赤・緑の確かめの実物は tests/test_blk_fix_tdd.py が種の git と小さな実行器で回す。
 tdd-start:
   go: true
@@ -21,6 +21,12 @@ tdd-step:
   reason: ""
   reason_file: ""
   phase: done
+tdd-fork:   # 並べない run（輪が done で抜けた）: 枝の輪・締め・順の輪は飛ぶ
+  go: false
+  lanes: 0
+  lane_1: false
+  lane_2: false
+  lane_3: false
 fix-prep:   # 支度の節は盤面を要るので stub（中身は tests/test_blk_fix.py の TestFixPrep）
   prompt_file: board/r1/prompt-p3.fix.md
   attempt: 1
