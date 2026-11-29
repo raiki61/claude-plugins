@@ -236,7 +236,7 @@
 
 **内容**: subagent は静かに死ぬ——Workflow の `agent()` は API の失敗で `null` を返し、script の `filter(Boolean)` が落とす。この文書を書いた会話でも、research-loop の refuter 1 体が API の安全機構の誤検知で失敗した（内容は無害だった）。firstread の実走では読み役 1 人が最初のツール呼び出しを本文として出力したまま 13 秒で終了した。落ちた subagent は「該当なし」と区別が付かない——このループが最初に塞いだ穴（無言の省略を「なし」と誤認する）が、ハーネスの層でも起きる。
 
-**今どこが守っているか**: **機械**（下流で拾う）——research の件数突合（`claims_submitted` ＝ 判定数）、doctor の scout 突合（返答を欠いた面積は `unseen` に無いと不正）、review P2 の「明示返答を欠いたら止めて再起動」と P4 の `exit 2`。firstread は**無し**——読み役が落ちたときの扱いは未定義（`docs/firstread-loop-remaining-findings.md`）。
+**今どこが守っているか**: **機械**（下流で拾う）——research の件数突合（`claims_submitted` ＝ 判定数）、doctor の scout 突合（返答を欠いた面積は `unseen` に無いと不正）、review P2 の「明示返答を欠いたら止めて再起動」と P4 の `exit 2`。firstread は**無し**——読み役が落ちたときの扱いは未定義（`docs/loop-graph/firstread-loop.md` の「既知の未決」）。
 
 **どう確かめるか**: 新しいランタイムは各ノードの失敗を「未実施」として記録に落とし、成功と同じフィールドに混ぜない。再起動の回数を数える（C の回し直しと区別するため、失敗の再起動は別のフィールド）。
 
