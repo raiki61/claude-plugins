@@ -67,7 +67,7 @@ flowchart TB
 
 ## 既知の未決
 
-手順書の側に残っている未決で、正本は `docs/doctor-loop-v2-remaining-findings.md`（doctor-loop を検証したときの残存所見の一覧）:
+手順書の側に残っている未決（doctor-loop を検証したときの残存所見の一覧 `docs/doctor-loop-v2-remaining-findings.md` は 2026-11-29 に消した。全文は git の履歴の commit 330fc1b8 に在る）:
 
 - 厚みの昇格義務（一撃が高さ 3 以上なら重厚へ）と、構成変更級の一撃の「昇格するか報告に留めるかを選べ」が衝突する
 - 子を持たない生成ノード（手筋で生えた直後のノード）を P2b に掛けるときの入力仕様が無い
