@@ -6,6 +6,10 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+### Removed
+
+- 作り終えた実装の計画の文書 `docs/plans/2026-10-14-catchup-dispatch.md` を消した。入れたプラグインの中から 336 行が減る。設計の正本は `docs/specs/2026-10-14-catchup-dispatch-design.md` のまま（動きは変わらない）
+
 ## [0.178.3] - 2026-11-28
 
 ### Fixed
