@@ -27,4 +27,9 @@
 
 ## 守らせ方
 
-公式の検査のコマンド `claude` は CI に無い（ルートの `tests/run.sh` の marketplace の検査の注記）。CI では、決まり 2〜4 をルートの `tests/run.sh` の検査（出力の印 `MANIFEST_STANDARD_OK`。2026-10-17 に点検が入れた、commit 6b54d12b）が同じ形に見る。works・works-factory はこの検査の外す一覧に載り、2 つが標準を満たすと検査が赤で知らせて、外す一覧から消させる。手元では、直した後にルートで `claude plugin validate .` を打って確かめる。
+CI（`.github/workflows/test.yml` の validate の job）が Claude Code を npm で入れ、ルートの `tests/plugin-validate.py`（出力の印 `PLUGIN_VALIDATE_OK`）を回す。入れ方は Anthropic の claude-plugins-official の CI と同じ（[validate-plugins.yml](https://github.com/anthropics/claude-plugins-official/blob/0fbfda5a91f4adc311daca25acc99132f40f0b6e/.github/workflows/validate-plugins.yml)）で、版は固定する（向こうは最新の版。固定する理由は test.yml の注記）。
+
+- 決まり 1 は、台本が公式の検査を `--json` で回して見る。`--strict` の終了の値では見ない。助言は `--strict` でも失敗にならず（2.1.332 で実測）、works・works-factory の警告まで失敗にするため。
+- 決まり 2〜4 のうち公式の検査が見ない所は、同じ台本が手書きで見る。作者の名前が owner と同じか・項目の description と version・説明が空白だけでないか・README の marketplace を足す行と `<名前>@raiki61` の行がそれ。
+- works・works-factory は台本の外す一覧に載る。2 つが標準を満たすと台本が赤で知らせ、外す一覧から消させる。
+- 手元では、直した後に `python3 tests/plugin-validate.py` か、ルートで `claude plugin validate .` を打って確かめる。

@@ -1901,25 +1901,15 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 root = pathlib.Path(sys.argv[1])
 mk = json.loads((root/".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
-# owner はこれが無いと `claude plugin marketplace add` が schema 違反で落ちる（実測）。
-for key in ("name", "owner", "plugins"):
-    assert key in mk, f"marketplace.json に {key} が無い"
-assert isinstance(mk["owner"], dict) and mk["owner"].get("name"), "owner は name を持つ object"
-assert mk["plugins"], "plugins が空"
+# marketplace.json の必須のフィールド（name・owner.name）・plugins の空・plugin.json の name・version・description の欠けは、
+# 公式の検査（tests/plugin-validate.py。CI の validate の job）が誤りか警告にするので、ここでは見ない。
 # 一覧から外した plugin の名前は、残した名前か null へ付け替えて残す（公式 code.claude.com/docs/en/plugins/host-marketplace
-# 「Rename or remove a plugin」: 無いと入れていた利用者に "not found in marketplace" が出る。行き先が一覧に無い鎖は
-# `claude plugin validate` が "chain does not resolve" で弾くが、CI に claude は無いのでここで同じ形を見る）
+# 「Rename or remove a plugin」: 無いと入れていた利用者に "not found in marketplace" が出る）。行き先が一覧に着かない鎖は
+# 公式の検査が "chain does not resolve" で弾く。古い名前が plugins にまだ在る形は公式の検査が見ないので、ここで見る
 listed = {p["name"] for p in mk["plugins"]}
-renames = mk.get("renames") or {}
-for old_name, to in renames.items():
+for old_name in mk.get("renames") or {}:
     assert old_name not in listed, f"renames の {old_name} が plugins にまだ在る"
-    seen_names = {old_name}
-    while to is not None and to not in listed:
-        assert to in renames and to not in seen_names, f"renames.{old_name}: 行き先が plugins にも null にも着かない"
-        seen_names.add(to); to = renames[to]
 pl = json.loads((root/"convergence-loops/.claude-plugin/plugin.json").read_text(encoding="utf-8"))
-for key in ("name", "version", "description"):
-    assert key in pl, f"plugin.json に {key} が無い"
 
 # **同梱プラグインも版を宣言する。** 利用者が『手元の実体と配布の実体が同じか』を見分ける手段は
 # version だけで、docs/loop-graph/README.md はその見分け方を読者に約束している。宣言が欠けると
@@ -2030,86 +2020,8 @@ for t in sorted((root/"convergence-loops/templates").glob("round-*.example.json"
     assert "gh repo view" not in t.read_text(encoding="utf-8"), \
         f"{t.name} が手順書の禁じ手（gh repo view で owner/repo を確認）を実例として見せている"
 PY
-# 配る形の標準（docs/standards/plugin-manifest.md）の決まり 2〜4 を、公式の検査 `claude plugin validate .` と同じ形で見る。
-# 公式の検査は CI に無い（claude が無い）ので、警告「No author information provided」・項目と plugin.json の
-# 説明の食い違い（利用者の画面に出るのは項目の方。https://code.claude.com/docs/en/plugins/marketplace-reference#display-fields）・
-# README の入れ方の行の助言を、ここで止める。
-expect_output 0 "MANIFEST_STANDARD_OK" "配る形の標準: plugin.json に作者と説明・説明と版は plugin.json の 1 か所・README に入れ方の 2 行" "$PY_BIN" - "$ROOT" <<'PY'
-import json, re, sys, pathlib
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-root = pathlib.Path(sys.argv[1])
-mk = json.loads((root/".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
-owner = mk["owner"]["name"]
-REPO = "raiki61/claude-plugins"   # README で marketplace を足す行の宛先（標準の決まり 4 の例）
-# 標準の対象から外す物（docs/standards/README.md の「対象」）。works と works-factory は誰の受け持ちでもなく、直す担当がいない。
-EXEMPT = {"works", "works-factory"}
-
-def _entry_gap(entry):
-    """marketplace の項目が、説明か版を自分で持つ理由（無ければ None）。決まり 3。"""
-    held = [k for k in ("description", "version") if k in entry]
-    return f"項目が {'・'.join(held)} を持つ（plugin.json の 1 か所に書く）" if held else None
-def _manifest_gap(d):
-    """plugin.json が説明を持たない理由（持てば None）。決まり 3 の「plugin.json の 1 か所」の側。"""
-    return None if isinstance(d.get("description"), str) and d["description"].strip() else "plugin.json に description が無い"
-def _author_gap(d, owner):
-    """plugin.json の作者の欠け（在れば None）。決まり 2。"""
-    a = d.get("author")
-    if not isinstance(a, dict) or not a.get("name"):
-        return "author.name が無い"
-    return None if a["name"] == owner else f"author.name が {a['name']!r}（marketplace の owner.name {owner!r} と揃える）"
-def _install_gap(name, mk_name, text):
-    """README の本文 text に、入れ方の 2 行の欠け（揃えば None）。/plugin の形とシェルの形の両方を認める。決まり 4。"""
-    lines = [
-        (r"marketplace を足す行", rf"(?<![\w./-])(?:/plugin|claude\s+plugin)\s+marketplace\s+add\s+{re.escape(REPO)}(?![\w./-])"),
-        (f"{name}@{mk_name} で入れる行", rf"(?<![\w./-])(?:/plugin|claude\s+plugin)\s+install\s+{re.escape(name)}@{re.escape(mk_name)}(?![\w.@-])"),
-    ]
-    miss = [what for what, pat in lines if not re.search(pat, text)]
-    return f"README に {'・'.join(miss)} が無い" if miss else None
-
-# **チェックそのものを標本で測る**（違反が今 0 件でも、チェックが生きていることを毎回踏む）
-assert _entry_gap({"name": "a", "description": "x"}) and _entry_gap({"name": "a", "version": "1.0.0"}), \
-    "配る形のチェックが、項目の説明・版を拾えていない"
-assert _entry_gap({"name": "a", "source": "./a", "strict": False}) is None, "配る形のチェックが、説明の無い項目まで拾っている"
-assert _manifest_gap({}) and _manifest_gap({"description": " "}) and _manifest_gap({"description": 1}) \
-    and _manifest_gap({"description": "x"}) is None, "配る形のチェックが、plugin.json の説明の欠けを見分けられていない"
-assert _author_gap({}, "o") and _author_gap({"author": "o"}, "o") and _author_gap({"author": {}}, "o") \
-    and _author_gap({"author": {"name": "x"}}, "o"), "配る形のチェックが、作者の欠け・形の違い・別の名前を拾えていない"
-assert _author_gap({"author": {"name": "o", "email": "e"}}, "o") is None, "配る形のチェックが、正しい作者まで拾っている"
-_ok_slash = f"```\n/plugin marketplace add {REPO}\n/plugin install g@m\n```\n"
-_ok_shell = f"1. 足す\n   claude plugin marketplace add {REPO}\n   claude  plugin install g@m\n"
-assert _install_gap("g", "m", _ok_slash) is None and _install_gap("g", "m", _ok_shell) is None, \
-    "配る形のチェックが、/plugin の形かシェルの形の正しい入れ方まで拾っている"
-assert _install_gap("g", "m", "") and _install_gap("g", "m", "/plugin install g@m\n") \
-    and _install_gap("g", "m", f"/plugin marketplace add {REPO}\n") \
-    and _install_gap("g", "m", f"/plugin marketplace add {REPO}\n/plugin install gx@m\n") \
-    and _install_gap("g", "m", f"/plugin marketplace add {REPO}\n/plugin install g@mx\n") \
-    and _install_gap("g", "m", f"/plugin marketplace add {REPO}\n/plugin install h@m\n") \
-    and _install_gap("g", "m", f"/plugin marketplace add {REPO}x\n/plugin install g@m\n") \
-    and _install_gap("g", "m", f"/plugin marketplace add {REPO}\nfoo/plugin install g@m\n") \
-    and _install_gap("g", "m", f"claude plugin marketplace add {REPO}\nx-claude plugin install g@m\n"), \
-    "配る形のチェックが、入れ方の行の欠け・別の名前・別の marketplace を拾えていない"
-
-listed = {p["name"]: p for p in mk["plugins"]}
-assert EXEMPT <= set(listed), f"外す物 {sorted(EXEMPT - set(listed))} が marketplace.json に無い（外す一覧から消す）"
-bad, checked = [], 0
-for name, entry in sorted(listed.items()):
-    sub = root/entry["source"]
-    d = json.loads((sub/".claude-plugin/plugin.json").read_text(encoding="utf-8"))
-    readme = sub/"README.md"
-    gaps = [g for g in (_entry_gap(entry), _manifest_gap(d), _author_gap(d, owner),
-                        _install_gap(name, mk["name"], readme.read_text(encoding="utf-8") if readme.is_file() else "")) if g]
-    if name in EXEMPT:
-        # 外した物が標準を満たしたら、外す一覧に残る理由が無い（残すと、後で崩れても見えない）
-        assert gaps, f"{name} は配る形の標準を満たしたので、外す一覧 EXEMPT から消す"
-        continue
-    checked += 1
-    bad += [f"{name}: {g}（docs/standards/plugin-manifest.md）" for g in gaps]
-assert not bad, "\n".join(bad)
-assert checked, "配る形のチェックが 1 つのプラグインも見ていない"
-print("MANIFEST_STANDARD_OK", checked)
-PY
+# 配る形の標準（docs/standards/plugin-manifest.md）は tests/plugin-validate.py が見る（公式の検査 `claude plugin validate` を回し、
+# 重ならない決まりを手書きで足す）。claude が要るので、CI は test.yml の validate の job で回す（この台本では回さない）
 
 # **中身を変えたら版も上げる。** marketplace の更新は plugin の version が変わった時だけ中身を取り直すので、中身だけ変えて版を
 # 据え置くと、利用者の手元は古い中身のまま残る（実測 2026-09-27: 検証器 scripts/review-record.py に関数を足したのに
@@ -6797,7 +6709,7 @@ fi
 
 # ---- 全部のプラグインのスキル・コマンドの本文（スキルの書き方の標準 docs/standards/skill-authoring.md の決まり 1・4・5） ----
 # 本文は呼ばれたときに丸ごと会話に載り、圧縮の後は頭の 5,000 トークンだけが残る。見ることと出典は台本の頭。
-# 今 標準を満たさない物は台本の EXEMPT に載せて緑で始め、満たしたら赤で知らせて一覧から消させる（MANIFEST_STANDARD_OK と同じ形）
+# 今 標準を満たさない物は台本の EXEMPT に載せて緑で始め、満たしたら赤で知らせて一覧から消させる（配る形の標準の検査 tests/plugin-validate.py と同じ形）
 SB_CASE="$ROOT/tests/skill-body-case.py"
 expect_output 0 "SKILL_BODY_ARMS_OK" "スキルの本文のチェック: 500 行の本文・無いリンクの先・ルートの外を指すリンク・目次の無い 100 行超えの別ファイル・外す一覧に残った満たした物と無い物・置き場を変えたプラグイン・空の走査を落とし、頭の YAML・コードの中のリンクの形・URL と変数・スクリプトは見ない" \
     "$PY_BIN" "$SB_CASE" arms
@@ -6847,7 +6759,7 @@ expect_output 0 "SHELLCHECK_PIN_OK" "手元とゲートの shellcheck の版（s
 # 「CI が回す設定になっている」ことだけは必ず測る（設定ごと消せば静かに覆いが無くなる形を塞ぐ）
 # YAML の読み手（PyYAML）で読む。手元に無ければ見送り、CI の FAIL_ON_SKIP=1 が SKIP_ALLOW に無い名前（pyyaml）として赤にする（上のスキルの説明と同じ）
 if "$PY_BIN" -c 'import yaml' >/dev/null 2>&1; then
-    expect_output 0 "CI_LINT_OK" "CI の設定が shellcheck を回す（手元にツールが無い環境でも覆いが消えない）。どの OS にも同じ版の shellcheck を入れ、tests/run.sh の段に FAIL_ON_SKIP=1 と OS ごとの SKIP_ALLOW を渡す。engine が走らせる宣言（.review-checks.json）の段の名前が CI の run を持つ段に在る。台本の組（shard）は 0..N-1 を欠けなく並べて組の数を段に渡し、名簿を組ごとに上げ、shards の job が全組を待って全 OS の和を検算する。works の job が全履歴で取り、works/tests/run.sh を 0..N-1 の組に分けて組の数を段に渡し、FAIL_ON_SKIP=1 で回す。どの job の頭にも if: と continue-on-error: が無い。起動するのは main と release/** への push と手での起動だけで、同じブランチで待つ run は 1 つまで（走っている run は止めない）" \
+    expect_output 0 "CI_LINT_OK" "CI の設定が shellcheck を回す（手元にツールが無い環境でも覆いが消えない）。どの OS にも同じ版の shellcheck を入れ、tests/run.sh の段に FAIL_ON_SKIP=1 と OS ごとの SKIP_ALLOW を渡す。engine が走らせる宣言（.review-checks.json）の段の名前が CI の run を持つ段に在る。台本の組（shard）は 0..N-1 を欠けなく並べて組の数を段に渡し、名簿を組ごとに上げ、shards の job が全組を待って全 OS の和を検算する。works の job が全履歴で取り、works/tests/run.sh を 0..N-1 の組に分けて組の数を段に渡し、FAIL_ON_SKIP=1 で回す。validate の job が版を固定した claude を入れて tests/plugin-validate.py を回す。どの job の頭にも if: と continue-on-error: が無い。起動するのは main と release/** への push と手での起動だけで、同じブランチで待つ run は 1 つまで（走っている run は止めない）" \
         "$PY_BIN" - "$ROOT" <<'PYCI'
 import json, pathlib, re, sys
 import yaml
@@ -6949,6 +6861,14 @@ assert isinstance(wshards, list), f"{wf}: works の job の matrix に組の一�
 assert wshards == list(range(len(wshards))) and len(wshards) >= 2, f"{wf}: works の組の一覧 {wshards} が 0..N-1 の並びでない"
 assert wenv.get("WORKS_SHARD") == f"${{{{ matrix.shard }}}}/{len(wshards)}", (
     f"{wf}: works の段の WORKS_SHARD が組の数 {len(wshards)} と揃っていない: {wrun[0]}")
+# **配る形の標準（docs/standards/plugin-manifest.md）は validate の job だけが見る**（公式の検査に claude が要るので tests/run.sh では回さない）。
+# job か段が消えると標準の検査が黙って消え、版を固定せずに入れると Anthropic が警告を足した日に commit と関わりなく赤になる
+assert "validate" in jobs, f"{wf}: 公式の検査で配る形を見る job validate が無い（{sorted(jobs)}）"
+vs = step("claude plugin validate")
+assert any(s is vs for s in jobs["validate"].get("steps") or []) and vs.get("run") == "python tests/plugin-validate.py", (
+    f"{wf}: validate の job に tests/plugin-validate.py を回す段が無い: {vs}")
+assert any(re.search(r"npm install -g [^\n]*@anthropic-ai/claude-code@[0-9]+\.[0-9]+\.[0-9]+(\s|$)", str(s.get("run", "")))
+           for s in jobs["validate"]["steps"]), f"{wf}: validate の job が claude を版を固定して（@anthropic-ai/claude-code@x.y.z）入れていない"
 # **engine が走らせる宣言は CI の段の写し**（手元は pytest を uv で入れ、CI は pip で入れるので語は揃わない）。名前だけ突き合わせる
 # ——宣言に在って CI に無い段は、CI が回していない物を engine だけが回している。逆向き（CI の段を宣言が持たない）は許す:
 # shellcheck は CI だけが段として回し、手元では tests/run.sh が在れば回す任意のツール
