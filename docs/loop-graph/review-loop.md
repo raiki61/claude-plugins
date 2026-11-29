@@ -105,7 +105,7 @@ flowchart TB
 
 ## 既知の未決・機械が守らないもの
 
-実走から上がった残存所見の正本は `docs/feedback/review-loop-remaining-findings.md`（doctor / firstread の同名文書が `docs/` 直下に在るのと同じ役割。受け取った申し送りを溜める棚として`docs/feedback/` を新しく立てており、既存 2 本を移すかは未決）。以下はこの図から直接見えるもの。
+実走から上がった残存所見の正本は `docs/feedback/review-loop-remaining-findings.md`（受け取った申し送りを溜める棚として `docs/feedback/` に置いた。doctor / firstread の同じ役割の文書は 2026-11-29 に消した）。以下はこの図から直接見えるもの。
 
 - 暴走ガード（5 ラウンド）は散文版では散文だけで、検証器にも上限の検査は無い。実行版（graphloops）は rules の `converge` が先頭で `round >= max_rounds` を見て止める（全分岐に掛かる。以前は converged 分岐の早期 return が飛ばしていた）
 - P1 前後の作業ツリー突合は散文版には記録のフィールドが無い（doctor の `mod_check`、firstread の `git_status_match` に相当するものが無い）。実行版は機械のノード `p1.worktree_before` / `p1.worktree_after` が porcelain・stash・固めた版の木の id を突き合わせ、違えば止める（記録の `process.git_mismatches`）。writer が自分の変更として受理したら、審査対象の写しを取り直し、変更前の姿を見て書き終えた材料のノードを待ちに戻して撃ち直す
