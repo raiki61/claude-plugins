@@ -22,11 +22,11 @@ concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: false
 
-# **job は 4 種**（2026-09-29）: 重い筋書きの台本の一式を OS × 組（shard）に分けて並べる test、pytest の置き場を丸ごと回す pytest、
-# 全組の名簿を集めて件数の和と全台本の和で見る検査を 1 か所で当てる shards、works の試験の全段を組に分けて回す works。1 job に閉じていた頃は Windows が 18 分で律速だった
+# **job は 5 種**（2026-09-29。validate は 2026-11-29 に足した）: 重い筋書きの台本の一式を OS × 組（shard）に分けて並べる test、pytest の置き場を丸ごと回す pytest、
+# 全組の名簿を集めて件数の和と全台本の和で見る検査を 1 か所で当てる shards、works の試験の全段を組に分けて回す works、公式の検査で配る形を見る validate。1 job に閉じていた頃は Windows が 18 分で律速だった
 # （tests/run.sh 962 秒のうち graphloops の台本が 808 秒。runner の CPU は 4 で、job の中の並列はそこで頭打ち）。
 # 組の数 4 は、macOS が test・pytest に入っていた頃に macOS の同時実行の枠 5（組 4＋pytest 1）と全体の枠 20（組 12＋pytest 3＋まとめ 1）から決めた。
-# 今の 1 回の push は 15 の job（test の 8 組・pytest 2・shards 1・macOS の works 4 組）で、全体の枠に収まる。
+# 今の 1 回の push は 16 の job（test の 8 組・pytest 2・shards 1・validate 1・macOS の works 4 組）で、全体の枠に収まる。
 # **test・pytest の OS から macOS を外した**（持ち主の決め 2026-10-16: macOS の job が 40 分以上どれも動き出さず出荷が止まった）。
 # 今は ubuntu と windows の 2 つ。macOS で回すのは works の job だけ。
 jobs:
@@ -202,6 +202,39 @@ jobs:
           FAIL_ON_SKIP: "1"
           WORKS_SHARD: ${{ matrix.shard }}/4
         run: sh works/tests/run.sh
+  # **公式の検査（claude plugin validate）で配る形の標準（docs/standards/plugin-manifest.md）を見る。** 判じるのは tests/plugin-validate.py
+  # （公式の検査の JSON を読み、外す一覧の物を除いて誤り・警告・助言を 0 にし、公式の検査が見ない決まりを手書きで足す）。
+  # 公式の検査は plugin.json と marketplace.json を読むだけで OS に依らないので、ubuntu の 1 本で回す。
+  # 入れ方は Anthropic の claude-plugins-official の validate-plugins.yml と同じ（npm で入れ、版を出せるかで確かめ、
+  # 落としが止まったら 3 回まで入れ直す。https://github.com/anthropics/claude-plugins-official/blob/0fbfda5a91f4adc311daca25acc99132f40f0b6e/.github/workflows/validate-plugins.yml ）。
+  # **版は固定する**（向こうは @latest）。latest だと、Anthropic が警告を足した日に、このリポジトリの commit と関わりなく main が赤になり、
+  # 赤の最初の手（原因の commit を git revert で戻す。docs/adr/0073-land-bumps-and-no-tags.md）が当たらない。
+  # 版を上げるのは、手元の claude（自動で上がる）で `claude plugin validate .` が新しい警告を出したときと、この段を直すとき
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install claude
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            timeout -k 10 300 npm install -g --include=optional @anthropic-ai/claude-code@2.1.332 || true
+            if claude --version; then exit 0; fi
+            timeout -k 10 300 node "$(npm root -g)/@anthropic-ai/claude-code/install.cjs" || true
+            if claude --version; then exit 0; fi
+            npm uninstall -g @anthropic-ai/claude-code || true
+            npm cache clean --force || true
+            sleep $((attempt * 10))
+          done
+          echo "::error::Claude Code did not install after 3 attempts."
+          exit 1
+      - name: claude plugin validate
+        shell: bash
+        run: python tests/plugin-validate.py
   # **全組を待って和を検算する。** 組は自分の分しか走らせないので、全台本が 1 回ずつ走ったか（名簿の台本の名前で見る）と全台本の和で見る
   # 検査（判定語彙の到達・渡し方の当たり）はここでしか当たらない。--groups は test の matrix の os と同じ並び（CI_LINT_OK が縛る）
   shards:
