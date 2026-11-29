@@ -36,7 +36,7 @@ EXEMPT = {"works", "works-factory"}
 
 
 def official_gaps(report, plugins, root):
-    """公式の検査の JSON report の、誤り・警告・助言を (プラグインの名前か None, 文) の並びで返す。
+    """公式の検査の JSON report の、誤り・警告・助言を (プラグインの名前か None, 種別, 文) の並びで返す。種別は error・warning・advice。
 
     plugins は marketplace.json の plugins の並び。警告の path の頭の plugins[<番号>] と、助言の file の置き場から、どのプラグインの物かを引く。
     どのプラグインの物でもない物（marketplace の誤り・警告）は名前を None にする。誤りは名前を引かない（外す一覧でも外さない）。
@@ -46,16 +46,16 @@ def official_gaps(report, plugins, root):
     errors = list(manifest.get("errors") or [])
     if not report.get("success") and not errors:
         errors.append({"path": "", "message": "success が false（誤りの一覧は空）"})
-    out += [(None, f"誤り {e.get('path')}: {e.get('message')}") for e in errors]
+    out += [(None, "error", f"誤り {e.get('path')}: {e.get('message')}") for e in errors]
     for w in manifest.get("warnings") or []:
         m = re.match(r"plugins\[(\d+)\]", w.get("path") or "")
         name = plugins[int(m.group(1))]["name"] if m and int(m.group(1)) < len(plugins) else None
-        out.append((name, f"警告 {w.get('path')}: {w.get('message')}"))
+        out.append((name, "warning", f"警告 {w.get('path')}: {w.get('message')}"))
     dirs = {(root/p["source"]).resolve(): p["name"] for p in plugins}
     for a in report.get("advice") or []:
-        f = pathlib.Path(a.get("file") or "").resolve()
+        f = (root/(a.get("file") or "")).resolve()   # 相対のパスはルートから引く（絶対のパスは root/ を付けても変わらない）
         name = next((n for d, n in dirs.items() if f.is_relative_to(d)), None)
-        out.append((name, f"助言 {a.get('file')}: {a.get('message')}"))
+        out.append((name, "advice", f"助言 {a.get('file')}: {a.get('message')}"))
     return out
 
 
@@ -97,9 +97,9 @@ def self_check():
                         "warnings": [{"path": "plugins[1] plugin.json → author", "message": "m"},
                                      {"path": "plugins", "message": "m"}, {"path": "plugins[9] x", "message": "m"}]},
            "advice": [{"file": "/r/a/README.md", "message": "m"}, {"file": "/elsewhere/README.md", "message": "m"}]}
-    got = [n for n, _ in official_gaps(rep, pl, root)]
-    assert got == [None, "w", None, None, "a", None], f"公式の検査の読み取りが、誤り・警告・助言をプラグインへ割り当て損ねている: {got}"
-    assert [n for n, _ in official_gaps({"success": False, "manifest": {}}, pl, root)] == [None], \
+    got = [(n, k) for n, k, _ in official_gaps(rep, pl, root)]
+    assert got == [(None, "error"), ("w", "warning"), (None, "warning"), (None, "warning"), ("a", "advice"), (None, "advice")], f"公式の検査の読み取りが、誤り・警告・助言をプラグインへ割り当て損ねている: {got}"
+    assert [(n, k) for n, k, _ in official_gaps({"success": False, "manifest": {}}, pl, root)] == [(None, "error")], \
         "公式の検査の読み取りが、誤りの一覧の無い失敗を見落としている"
     assert official_gaps({"success": True, "manifest": {"errors": [], "warnings": []}, "advice": []}, pl, root) == [], \
         "公式の検査の読み取りが、何も無い結果から何かを拾っている"
@@ -144,12 +144,12 @@ def main():
         d = json.loads((sub/".claude-plugin/plugin.json").read_text(encoding="utf-8"))
         readme = sub/"README.md"
         text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
-        gaps += [(name, g) for g in (entry_gap(entry), manifest_gap(d), author_gap(d, mk["owner"]["name"]),
+        gaps += [(name, "repo", g) for g in (entry_gap(entry), manifest_gap(d), author_gap(d, mk["owner"]["name"]),
                                      install_gap(name, mk["name"], text)) if g]
     bad = [f"{name or 'marketplace'}: {g}（docs/standards/plugin-manifest.md）"
-           for name, g in gaps if name not in EXEMPT or g.startswith("誤り ")]
+           for name, kind, g in gaps if name not in EXEMPT or kind == "error"]
     # 外した物が標準を満たしたら、外す一覧に残る理由が無い
-    bad += [f"{n} は配る形の標準を満たしたので、外す一覧 EXEMPT から消す" for n in sorted(EXEMPT - {n for n, _ in gaps})]
+    bad += [f"{n} は配る形の標準を満たしたので、外す一覧 EXEMPT から消す" for n in sorted(EXEMPT - {n for n, _, _ in gaps})]
     if bad:
         print("\n".join(bad), file=sys.stderr)
         return 1
