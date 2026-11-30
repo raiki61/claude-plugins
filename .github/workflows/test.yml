@@ -249,7 +249,7 @@ jobs:
   # ここで見るのは、このリポジトリの commit が呼ぶ名前を変えた・足したときの食い違い。**依存先は commit を固定して取る**（validate の job が claude の版を
   # 固定するのと同じ訳: 依存先の main で照合すると、相手が改名した日に、このリポジトリの commit と関わりなく main が赤になり、赤の最初の手〔原因の commit を
   # git revert で戻す〕が当たらない）。相手の main とのずれは、週 1 回の claude-latest.yml の dep-names-latest の job が先に拾う。
-  # 固定の commit を上げるのは、その job が赤になって呼ぶ名前を直したとき（上げる先は直した日の相手の main の commit）
+  # 今の固定は 2026-11-30 の相手の main（手元で照合して 0）。固定の commit を上げるのは、その job が赤になって呼ぶ名前を直したとき（上げる先は直した日の相手の main の commit）
   dep-names:
     runs-on: ubuntu-latest
     timeout-minutes: 10
