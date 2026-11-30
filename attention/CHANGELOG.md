@@ -8,7 +8,7 @@ attention（GitHub の PR ごとに、今どちらが動く番かを判定する
 
 ### Changed
 
-- `/attention:catchup`・`/attention:milestone-map`・`/attention:reflect` は、描いたページを既定では VS Code で開かなくなった。ページの path を出すので、端末でクリックして開く。開くと VS Code の窓とエディタにフォーカスが移り、打っていた端末から入力が奪われていた。VS Code には、フォーカスを取らずにファイルを開く口が無い（`code` の CLI の選択肢・設定・拡張 Simple HTML Viewer のどれにも無い）。前と同じく描くたびに開くなら、環境変数 `ATTENTION_CATCHUP_OPEN=1` を置く（`/attention:catchup setup` の見本のページは、前と同じく開く。頼み 415e63）。
+- `/attention:catchup`・`/attention:milestone-map`・`/attention:reflect` は、描いたページを既定では VS Code で開かなくなった。ページの path を出すので、端末でクリックして開く。開くと VS Code の窓とエディタにフォーカスが移り、打っていた端末から入力が奪われていた。VS Code には、フォーカスを取らずにファイルを開く口が無い（`code` の CLI の選択肢・設定・拡張 Simple HTML Viewer のどれにも無い）。前と同じく描くたびに開くなら、環境変数 `ATTENTION_CATCHUP_OPEN=1` を置く（`/attention:catchup setup` の見本のページは、前と同じく開く）。
 
 ## [0.85.0] - 2026-12-01
 
