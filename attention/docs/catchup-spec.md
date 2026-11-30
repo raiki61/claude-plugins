@@ -146,7 +146,7 @@ highlight.js 11.12.0。どちらも雛形に埋め込み、実行時に外を読
 
 流れ: AI は機械を `--out` で呼び、文字の材料（AI が読む）と描く材料（JSON。AI は読まない）を受け取る。材料を読み、
 書く前に確かめ（セクション 6）、**フィールドの JSON**（5.1〜5.3）を書いて `catchup.py --render <描く材料> <フィールド>` を呼ぶ。機械がページを
-書いて一覧を組み直し、VS Code で開き、path と 1 行を出す。AI はその 2 行だけを返す。
+書いて一覧を組み直し、path と 1 行を出す（既定では開かない。5.10）。AI はその 2 行だけを返す。
 
 ページのセクションはこの順。機械が材料の有るセクションだけを描く:
 
@@ -357,7 +357,12 @@ head の commit が有れば git、無ければ `gh pr diff` と GitHub の comp
 
 ### 5.10 開き方と準備（2026-10-15 に足した）
 
-- 描いた後、`ATTENTION_CATCHUP_OPEN=0` でなければ VS Code で開く。CLI は PATH の `code`、無ければ
+- 描いた後、既定では開かず、path を出すだけにする（持ち主が端末でクリックして開く）。VS Code はフォーカスを取らずに開く口を
+  持たず、開くと持ち主が打っていた端末から入力が奪われる（持ち主 2026-12-01「vscodeのフォーカス取らないようにできますか」。
+  頼み 415e63）。確かめた事実: `code` の CLI の選択肢と、CLI が窓へ送る open の項目（`fileURIs`・`forceReuseWindow` など）に
+  フォーカスの指定が無い。既存の窓に開くときは窓にフォーカスを移す（`windowsMainService` の `doOpenFilesInExistingWindow`）。
+  拡張 Simple HTML Viewer にも `preserveFocus` の設定や URI の受け口が無い（code 1.148.0・拡張 0.1.0）
+- `ATTENTION_CATCHUP_OPEN=1` のときだけ VS Code で開く（`0` と未設定は開かない）。CLI は PATH の `code`、無ければ
   `~/.vscode-server/cli/servers/*/server/bin/remote-cli/code` の新しいもの。窓の socket（`vscode-ipc-*.sock`）を `TMPDIR`（無ければ
   `/tmp`）と XDG_RUNTIME_DIR から新しい順に集め、`code --status` が 0 で返るものを生きているとし、生きている**全部**で
   `code --reuse-window <ページ>` を打つ。実測（2026-10-15）: herdr の中の会話は、herdr を起動した時の古い VSCODE_IPC_HOOK_CLI を
@@ -377,8 +382,8 @@ head の commit が有れば git、無ければ `gh pr diff` と GitHub の comp
   外を塞ぐのはページの側の CSP（受付 e07d56。持ち主が 2026-10-31 に決めた直しの頼みの受付番号）。拡張が head の先頭に足す stylesheet は
   この meta より前に入るので CSP の対象にならず、body の末尾に足す zoom のスクリプトは `'unsafe-inline'` で通る。どちらも
   CSP に塞がれず動く
-- 見る順の落ち方: VS Code の拡張で描かれたページ → 拡張が無い・設定が効いていないなら HTML のソースが開く → VS Code が
-  繋がっていなければ path だけ。ページはどのブラウザでも開ける
+- 見る順の落ち方（path をクリックして開いたとき、または `ATTENTION_CATCHUP_OPEN=1` で開いたとき）: VS Code の拡張で
+  描かれたページ → 拡張が無い・設定が効いていないなら HTML のソースが開く → VS Code が繋がっていなければ path だけ。ページはどのブラウザでも開ける
 
 ## 6. 機械と AI の分担
 
