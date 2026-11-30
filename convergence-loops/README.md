@@ -97,13 +97,13 @@ claude plugin install pr-review-toolkit@claude-plugins-official
 claude plugin list
 ```
 
-The dependency is declared without a version range. `pr-review-toolkit`'s marketplace publishes no git tags, so a range cannot pin it, and an installed copy outside the range would disable this whole plugin ([How a constraint resolves against tags](https://code.claude.com/docs/en/plugins/dependencies#how-a-constraint-resolves-against-tags)). Instead, `scripts/dep-names.py` checks that every `pr-review-toolkit:<name>` the procedures call still exists in the dependency. Pass it the dependency's plugin folder (an installed copy, or `plugins/pr-review-toolkit/` in a clone of https://github.com/anthropics/claude-plugins-official):
+The dependency is declared without a version range. `pr-review-toolkit`'s marketplace publishes no git tags, so a range cannot pin it, and an installed copy outside the range would disable this whole plugin ([How a constraint resolves against tags](https://code.claude.com/docs/en/plugins/dependencies#how-a-constraint-resolves-against-tags)). Instead, `scripts/dep-names.py` checks that every `pr-review-toolkit:<name>` called by this plugin's procedures (and, when a `graphloops` folder sits next to this plugin as in this repository, by graphloops' graphs, prompts, and skills) still exists in the dependency. Pass it the dependency's plugin folder: an installed copy (`~/.claude/plugins/cache/claude-plugins-official/pr-review-toolkit/<version>/`, or the same path under `CLAUDE_CONFIG_DIR` if you set it), or `plugins/pr-review-toolkit/` in a clone of https://github.com/anthropics/claude-plugins-official. Run it from this plugin's folder:
 
 ```bash
 python3 scripts/dep-names.py --toolkit <pr-review-toolkit plugin folder>
 ```
 
-It exits 1 and lists each missing name with the lines that call it.
+It exits 0 when every name exists, 1 when a name is missing (it lists each one with the lines that call it), and 2 when it could not check (the dependency folder has nothing in it, no `pr-review-toolkit:<name>` was found, or a file could not be read).
 
 The alternative of running an install command inside `/review-loop` instead of declaring the dependency is not used — when the declaration is unresolved the plugin does not load, so that install command could never be reached; the two cannot coexist.
 

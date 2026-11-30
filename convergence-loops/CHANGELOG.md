@@ -12,7 +12,7 @@ convergence-loops（`/review-loop`・`/research-loop`・`/doctor-loop`・`/first
 
 ### Changed
 
-- `/research-loop` の説明に、graphloops の `/research-graph` との選び分けを 1 文足した（会話の中で手軽に回すならこれ、判定の役に CLAUDE.md を読ませず独立に判定させたい・周や上限の数えを機械に持たせたいなら `/research-graph`）。
+- `/research-loop` の説明に、graphloops の `/research-graph` との選び分けを 1 文足した（会話の中で手軽に回すならこれ、判定の役に利用者とプロジェクトの CLAUDE.md を読ませず独立に判定させたい・周や上限の数えを機械に持たせたいなら `/research-graph`）。
 
 ## [0.57.4] - 2026-11-22
 
