@@ -35,10 +35,10 @@
 
 ### 3. 宣言の deny（2026-11-30 に足した）
 
-- `.claude/settings.json` の `permissions.deny` に、上の「手元で打たない物」の綴りを置く。前からの `tests/run.sh` と `graphloops/tests/run.sh` の 6 綴り（[0069](0069-engine-launches-skill-node-and-lanes.md)）に、`works/tests/run.sh`（`bash`・`sh`・直の `./`）・`pytest`・`python -m pytest`・`uv run … -m pytest`・`python -m unittest`・`graphloops/tests/simulate*.py`・`tests/mutate.py`・`mutmut`・`works/dev/selfcheck.py`・`tests/land-check.py` を足した。`python` で始まる綴りは `python` と `python3` の両方を書く。文で頼むだけでは、この決めのきっかけ（部署が手元で回して機械が重くなった）を止められなかったため。
+- `.claude/settings.json` の `permissions.deny` に、上の「手元で打たない物」の綴りを置く。前からの `tests/run.sh` と `graphloops/tests/run.sh` の 6 綴り（[0069](0069-engine-launches-skill-node-and-lanes.md)）に、`works/tests/run.sh`（`bash`・`sh`・直の `./`）・`pytest`・`py.test`・`python -m pytest`・`uv run … -m pytest`・`uv run pytest`・`uvx pytest`・`python -m unittest`・`graphloops/tests/simulate*`・`tests/mutate.py`・`mutmut`・`works/dev/selfcheck.py`・`tests/land-check.py` を足した。`python` で始まる綴りは `python` と `python3` の両方を書く。文で頼むだけでは、この決めのきっかけ（部署が手元で回して機械が重くなった）を止められなかったため。
 - deny は打ち間違いを止める柵で、境界ではない。Claude Code は命令の文字列の頭で照らすので、書いていない綴り（`/usr/bin/python3`・`python3.14`・`bash -c '…'`・台本の中から呼ぶ形）では抜ける。`&&` でつないだ後ろや、頭に環境変数を置いた形（`WORKS_TESTS=fast sh works/tests/run.sh`）には当たる（公式の permissions の文書の「What a Bash rule doesn't match」: "a deny or ask rule covers the invocation Claude usually produces and isn't a security boundary around the program"）。抜けた分は、この決めの文と、graphloops の engine の子の入口の拒み（0069 の `GRAPHLOOPS_ENGINE_CHILD`）が守る。
 - 当たらない物: `bash scripts/light-check.sh` と `--land` のゲートは、中で `python3 tests/value-rules.py` などを呼ぶだけで、上の綴りに当たらない（deny は Claude が Bash のツールに渡す文字列だけを見て、台本の中の呼び出しは見ない）。
-- graphloops の engine はこの deny を Bash を持つ子に写す（0069）。このリポジトリで engine を回すと、子（回す側のノード・任せ先・変異の検算の線）は Bash のツールから試験を打てない。この決めのとおりで、潰れる形は無い。engine が自分で走らせる宣言の検査（`.review-checks.json` の suite。`graphloops/rules/review-loop-tdd.py` の `run_suite` など）は engine の subprocess で、Bash のツールを通らないので deny に当たらない。
+- graphloops の engine はこの deny を Bash を持つ子に写す（0069）。このリポジトリで engine を回すと、子（回す側のノード・任せ先・変異の検算の線）は Bash のツールから試験を打てない。この決めのとおりで、潰れる形は無い。engine が自分で走らせる宣言の検査（`.review-checks.json` の suite と mutation。`graphloops/engine/declared.py` が shell を通さない argv で読む）と、TDD の流れで人が渡した実行ファイル（`graphloops/rules/review-loop-tdd.py` の `run_suite`）は engine の subprocess で、Bash のツールを通らないので deny に当たらない。
 
 ## 比べた案
 
