@@ -5,6 +5,7 @@ name: claude-latest
 # 固定したままだと、最新の版が新しく出す警告・誤りに、手元の claude（自動で上がる）で偶然気づくまで誰も気づかない。この workflow がそのずれを先に拾う。
 # 赤は main への push を止めない（push では起動しない。test.yml の結果にも入らない）。赤は CI の見張り（tests/ci-watch.py）が点検への頼みにする。
 # 赤を受けたら、出た警告・誤りを直すか外す一覧（tests/plugin-validate.py の EXEMPT）に載せ、test.yml の validate の job の版を上げる。
+# **依存先の最新との照合も同じ形でここに置く**（job の dep-names-latest。依存先の pr-review-toolkit の今の main と、呼んでいる名前を照合する。頼み 789e33）。
 # 形は Anthropic の anthropic-sdk-typescript の ecosystem-tests.yml（定期の起動で、依存の最新の版との組み合わせを見る）と同じ:
 # https://github.com/anthropics/anthropic-sdk-typescript/blob/main/.github/workflows/ecosystem-tests.yml
 # schedule は、60 日間リポジトリに活動が無いと GitHub が止める。止まったかは CI の見張りが見る（mutation.yml の頭の注と同じ）
@@ -47,5 +48,32 @@ jobs:
           rc=0; python tests/plugin-validate.py || rc=$?
           if [ "$rc" != 0 ]; then
             echo "::error::最新の claude（$(claude --version)）で配る形の検査が赤。test.yml の validate の job の版を上げる前に、出た警告・誤りを直す"
+          fi
+          exit "$rc"
+  # **依存先の pr-review-toolkit の今の main と、手順が名前で呼ぶ pr-review-toolkit:<名前> を照合する**（convergence-loops/scripts/dep-names.py。頼み 789e33）。
+  # convergence-loops は依存先を版の指定無しで入れるので、使う人の手元には相手の最新が入る。test.yml の dep-names の job は相手の commit を固定して
+  # 照合する（訳はその job の上の注）ので、相手が名前を変えた・消したことは、この job が拾う。
+  # 赤を受けたら、呼ぶ名前を相手の今の名前に直し、test.yml の dep-names の job の固定の commit を相手の今の main に上げる
+  dep-names-latest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # ref を書かないので、相手の既定のブランチ（main）の今の commit を取る
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: anthropics/claude-plugins-official
+          path: .deps/claude-plugins-official
+          sparse-checkout: plugins/pr-review-toolkit
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: dep-names (latest)
+        shell: bash
+        run: |
+          rc=0; python convergence-loops/scripts/dep-names.py --toolkit .deps/claude-plugins-official/plugins/pr-review-toolkit || rc=$?
+          if [ "$rc" != 0 ]; then
+            echo "::error::依存先の pr-review-toolkit の今の main（$(git -C .deps/claude-plugins-official rev-parse HEAD)）と、呼んでいる名前が合わない。呼ぶ名前を直し、test.yml の dep-names の job の固定の commit を上げる"
           fi
           exit "$rc"

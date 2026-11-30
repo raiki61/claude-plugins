@@ -6902,6 +6902,17 @@ assert any(s is vs for s in jobs["validate"].get("steps") or []) and vs.get("run
     f"{wf}: validate の job に tests/plugin-validate.py を回す段が無い: {vs}")
 assert any(re.search(r"npm install -g [^\n]*@anthropic-ai/claude-code@[0-9]+\.[0-9]+\.[0-9]+(\s|$)", str(s.get("run", "")))
            for s in jobs["validate"]["steps"]), f"{wf}: validate の job が claude を版を固定して（@anthropic-ai/claude-code@x.y.z）入れていない"
+# **依存先の名前の照合（convergence-loops/scripts/dep-names.py）は dep-names の job だけが回す。** job か段が消えると照合が黙って消え、
+# 依存先を commit で固定せずに取ると、相手が改名した日に commit と関わりなく main が赤になる（固定する訳は test.yml のその job の上の注）
+assert "dep-names" in jobs, f"{wf}: 依存先の名前を照合する job dep-names が無い（{sorted(jobs)}）"
+ds = step("dep-names")
+assert any(s is ds for s in jobs["dep-names"].get("steps") or []) and re.fullmatch(
+    r"python convergence-loops/scripts/dep-names\.py --toolkit \S+/plugins/pr-review-toolkit", str(ds.get("run", ""))), (
+    f"{wf}: dep-names の job に convergence-loops/scripts/dep-names.py を回す段が無い: {ds}")
+dep = [s.get("with") or {} for s in jobs["dep-names"]["steps"]
+       if (s.get("with") or {}).get("repository") == "anthropics/claude-plugins-official"]
+assert len(dep) == 1 and re.fullmatch(r"[0-9a-f]{40}", str(dep[0].get("ref", ""))), (
+    f"{wf}: dep-names の job が依存先（anthropics/claude-plugins-official）を commit の SHA（40 桁）で固定して取っていない: {dep}")
 # **engine が走らせる宣言は CI の段の写し**（手元は pytest を uv で入れ、CI は pip で入れるので語は揃わない）。名前だけ突き合わせる
 # ——宣言に在って CI に無い段は、CI が回していない物を engine だけが回している。逆向き（CI の段を宣言が持たない）は許す:
 # shellcheck は CI だけが段として回し、手元では tests/run.sh が在れば回す任意のツール
@@ -6913,7 +6924,7 @@ print("CI_LINT_OK")
 PYCI
     # 最新の claude の週 1 回の検査（claude-latest.yml）は main を止めない形のままか。push で起動したり、test.yml に混ぜたりすると、
     # Anthropic が警告を足した日に commit と関わりなく main が赤になる（足した訳は claude-latest.yml の頭の注）
-    expect_output 0 "CLAUDE_LATEST_OK" "最新の claude で配る形の検査を回す workflow が、定期と手での起動だけで起き、読むだけの権限で、@latest の claude を入れて tests/plugin-validate.py を回す" \
+    expect_output 0 "CLAUDE_LATEST_OK" "最新の claude で配る形の検査を回す workflow が、定期と手での起動だけで起き、読むだけの権限で、@latest の claude を入れて tests/plugin-validate.py を回し、依存先の今の main と呼んでいる名前を照合する" \
         "$PY_BIN" - "$ROOT" <<'PYLATEST'
 import pathlib, re, sys
 import yaml
@@ -6930,6 +6941,10 @@ steps = [s for j in (doc.get("jobs") or {}).values() for s in j.get("steps") or 
 runs = [str(s.get("run", "")) for s in steps]
 assert any(re.search(r"npm install -g [^\n]*@anthropic-ai/claude-code@latest(\s|$)", r) for r in runs), f"{wf}: claude を @latest で入れていない"
 assert any(re.search(r"(^|\s)python tests/plugin-validate\.py(\s|$)", r) for r in runs), f"{wf}: tests/plugin-validate.py を回していない"
+# 依存先の今の main と、呼んでいる名前を照合する（test.yml の dep-names の job は依存先を固定するので、相手の改名はここでしか拾わない）
+assert any(re.search(r"(^|\s)python convergence-loops/scripts/dep-names\.py --toolkit ", r) for r in runs), f"{wf}: convergence-loops/scripts/dep-names.py を回していない"
+dep = [s.get("with") or {} for s in steps if (s.get("with") or {}).get("repository") == "anthropics/claude-plugins-official"]
+assert dep and not any("ref" in w for w in dep), f"{wf}: 依存先（anthropics/claude-plugins-official）を今の main で取っていない（ref を書くと固定になる）: {dep}"
 assert "secrets." not in wf.read_text(encoding="utf-8"), f"{wf}: secrets を使っている（読むだけの検査には要らない）"
 print("CLAUDE_LATEST_OK")
 PYLATEST
