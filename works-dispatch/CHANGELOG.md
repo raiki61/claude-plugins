@@ -6,6 +6,10 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+### Changed
+
+- 送り終えた PR の `/catchup` のページを、既定では VS Code の窓に開かず、ページの path を報告に出すだけにした。VS Code はフォーカスを取らずにファイルを開く口を持たず、dispatch が送り終えてページを開くと、持ち主が打っていた端末から入力が奪われていた。attention の `/catchup` の既定（開かない）にそろえ、同じ旗 `ATTENTION_CATCHUP_OPEN=1` で dispatch を走らせたときだけ開く（`0` と未設定は開かない）（頼み 10caa7）。
+
 ## [0.180.0] - 2026-11-30
 
 ### Changed
