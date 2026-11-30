@@ -44,6 +44,16 @@ LOG = "log.jsonl"
 DEFAULT_ITEMS = ("結論", "決め手", "残った疑問", "ブランチ")
 BRANCH_ITEM = "ブランチ"                 # 書かなければ部署のブランチを機械が足す項目
 OPEN = "残った疑問"                      # 頭書きの open から作る項目（本文に見出しで書かない）
+# 頭書きの review から作る項目（本文に見出しで書かない）。既定の項目に入れず、会社の形の役の deliver に書いた役だけに求める（コードを
+# 直さない調べものの役には要らない）。main に入れる前に、会話の文脈を持たない見直し役に変更を見せたかを、納品で機械が確かめる
+# （Anthropic の evaluator の、作り手と別の見直し役が判定の語を 1 行目に返す形。https://github.com/anthropics/cwc-long-running-agents/blob/main/claude-code-config/.claude/agents/evaluator.md ）
+REVIEW = "見直し"
+# 見直し役（頭書きの review の by）と判定（verdict）のキー → 見せる字（docs/standards/machine-readable-values.md の決まり 3）
+REVIEWERS = {"inspector": "convergence-loops の inspector", "cold-reader": "初見の読み手（cold-reader）", "none": "見直し無し"}
+NO_REVIEW = "none"
+VERDICTS = {"pass": "通った", "needs_work": "直す所あり"}
+PASS = "pass"
+REVIEW_FIELDS = ("by", "verdict", "why")
 # 項目の前の名前 → 今の名前（IT の定着語に替える前の名前。前の版の役の本文や会社の形の deliver に従って書いた要約も通す）
 ITEM_ALIASES = {"枝": BRANCH_ITEM}
 # 頼まれたときだけ立てる受け持ちの lifetime（role.UNTIL_IDLE・role.PER_ASK。このノードは role を読まないので値を写す）
@@ -425,7 +435,7 @@ ASK_FIELDS = ("title", "type", "open")     # 頼みの頭書きのフィール�
 # 受付 5e6029）
 ASK_TYPES = {"task": "仕事を頼む", "question": "答えか判断を求める問い"}
 ASK_TYPE = "task"
-DELIVER_FIELDS = ("open",)         # 納品の頭書きのフィールド
+DELIVER_FIELDS = ("open", "review")   # 納品の頭書きのフィールド
 QUESTION_FIELDS = ("question", "holder")
 
 
@@ -464,7 +474,38 @@ def front_problems(data, fields):
                     out.append(f"頭書きの open の {n} 件目の question が無いか空")
                 if "holder" in q and not isinstance(q["holder"], str):
                     out.append(f"頭書きの open の {n} 件目の holder は文字列にする")
+    if "review" in data and "review" in fields:
+        out += review_problems(data["review"])
     return out
+
+
+def review_problems(review):
+    """頭書きの review（main に入れる前の見直し。by・verdict・why）の形の違反の並び。by は REVIEWERS のキー、verdict は by が none でなければ
+    VERDICTS のキー、why は by が none か verdict が pass でないときに要る（見直さなかった訳か、直す所ありと言われた所をどうしたか）。"""
+    if not isinstance(review, dict):
+        return ["頭書きの review は表（[review] の下に by・verdict・why）にする"]
+    out = [f"頭書きの review に知らないフィールド「{k}」がある（使えるフィールド: {'・'.join(REVIEW_FIELDS)}）"
+           for k in review if k not in REVIEW_FIELDS]
+    by, verdict, why = review.get("by"), review.get("verdict"), review.get("why")
+    if not (isinstance(by, str) and by in REVIEWERS):
+        out.append(f"頭書きの review の by は {'・'.join(REVIEWERS)} のどれかにする（誰が見たか。見ていなければ {NO_REVIEW}）")
+    elif by == NO_REVIEW and verdict is not None:
+        out.append(f"頭書きの review の by が {NO_REVIEW} なら verdict を書かない（見ていないので判定は無い）")
+    elif by != NO_REVIEW and not (isinstance(verdict, str) and verdict in VERDICTS):
+        out.append(f"頭書きの review の verdict は {'・'.join(VERDICTS)} のどれかにする（見直し役が最後に返した判定）")
+    if why is not None and not isinstance(why, str):
+        out.append("頭書きの review の why は文字列にする")
+    elif (by == NO_REVIEW or isinstance(verdict, str) and verdict in VERDICTS and verdict != PASS) and not (why or "").strip():
+        out.append(f"頭書きの review の why が無いか空（by が {NO_REVIEW} なら見直さなかった訳、verdict が {PASS} でなければ"
+                   "指摘をどうしたかを書く）")
+    return out
+
+
+def render_review(review):
+    """頭書きの review（形は review_problems が先に確かめる）を、要約の本文の「見直し」の字にする。"""
+    head = REVIEWERS[review["by"]] + (f": {VERDICTS[review['verdict']]}（{review['verdict']}）" if review["by"] != NO_REVIEW else "")
+    why = " ".join(str(review.get("why") or "").split())
+    return head + (f"。{why}" if why else "")
 
 
 def ask_type_of(data):
@@ -508,6 +549,7 @@ def _head(q):
 
 
 OPEN_IN_BODY = "「残った疑問」を本文の見出しで書いた。頭書きの [[open]] に 1 件ずつ書く（疑問が無ければ open = []）"
+REVIEW_IN_BODY = ("「見直し」を本文の見出しで書いた。頭書きの [review] に by（誰が見たか）・verdict（判定）・why（訳）で書く")
 _OPEN_EXAMPLE = ('[[open]]\n'
                  'question = "…を決める"\n'
                  'holder = "20261018-120448-b6778d"   # 受付番号（--ask で回した頼みか --remind のリマインダー）・owner:choose・owner:confirm・頼み元の名前のどれか\n')
@@ -516,8 +558,13 @@ ASK_FORMAT = ("- 頼みの本文の書き方（1 行目と閉じの行が +++ �
               + f"type = \"{ASK_TYPE}\"   # 頼みの種類: " + "・".join(f"{k}（{v}）" for k, v in ASK_TYPES.items())
               + f"。省けば {ASK_TYPE}\n# 宛先の役が問いを受ける役なら、残った疑問をここに:\n" + _OPEN_EXAMPLE
               + "+++\n## 困りごと\n…")
+_REVIEW_EXAMPLE = ("# 役の必須の項目に「見直し」が在れば、main に入れる前に変更を見せた見直し役と判定を書く:\n[review]\n"
+                   f"by = \"inspector\"   # {'・'.join(REVIEWERS)}（見せていなければ {NO_REVIEW}）\n"
+                   f"verdict = \"{PASS}\"   # {'・'.join(VERDICTS)}（見直し役が最後に返した判定。by が {NO_REVIEW} なら書かない）\n"
+                   f"# why = \"…\"   # by が {NO_REVIEW} なら見せなかった訳、verdict が {PASS} でなければ指摘をどうしたか\n")
 DELIVER_FORMAT = ("- 要約の書き方（1 行目と閉じの行が +++ の TOML の頭書きに残った疑問、その下に見出しで項目。見出しは決まった項目の外も"
-                  "そのまま送る）:\n+++\n" + _OPEN_EXAMPLE + "# 疑問が無ければ [[open]] の代わりに open = []\n+++\n## 結論\n…\n## 決め手\n… https://…")
+                  "そのまま送る）:\n+++\n# 疑問が無ければ [[open]] の代わりに open = []（[review] より前に書く）\n" + _OPEN_EXAMPLE
+                  + _REVIEW_EXAMPLE + "+++\n## 結論\n…\n## 決め手\n… https://…")
 
 # 送らなかったときの最後の行。直しと打ち直しを 1 つのコマンドにすると、初見の読み手のゲート（gates の coldread-gate）は送る要約の中身を
 # 確かめられずに止める（sed・python で書き換えた後の中身を、走らせる前に読めない）。2026-10-20〜27 に止められた --deliver の
@@ -790,7 +837,9 @@ def check(items, required):
     for name in required:
         body = items.get(name, "")
         if not body:
-            out.append(f"{name}（頭書きの open が無い。疑問が無ければ open = []）" if name == OPEN else f"{name}（無いか空）")
+            out.append(f"{name}（頭書きの open が無い。疑問が無ければ open = []）" if name == OPEN else
+                       f"{name}（頭書きの [review] が無い。まだなら、main に入れる前の見直しとして今ブランチの差分を見直し役に見せ、"
+                       "直しを main に入れてから書く。見せないなら by = \"none\" と why に訳）" if name == REVIEW else f"{name}（無いか空）")
         elif name == CONCLUSION_ITEM and len([x for x in body.splitlines() if x.strip()]) > CONCLUSION_LINES:
             out.append(f"{name}（{CONCLUSION_LINES} 行を超える）")
         elif name in URL_ITEMS and not URL.search(body):
@@ -852,6 +901,9 @@ def rules_of(required):
     if OPEN in required:
         out.append(f"{OPEN}は見出しでなく、頭書き（1 行目と閉じの行が +++ の TOML）の [[open]] に question と holder で 1 件ずつ書く"
                    "（無ければ open = []）")
+    if REVIEW in required:
+        out.append(f"{REVIEW}は見出しでなく、頭書きの [review] に by（{'・'.join(REVIEWERS)}）と verdict（{'・'.join(VERDICTS)}）で書く"
+                   f"（{NO_REVIEW} と {PASS} でない判定には why に訳）")
     if CONCLUSION_ITEM in required:
         out.append(f"{CONCLUSION_ITEM}は {CONCLUSION_LINES} 行以内")
     out += [f"{name}には原典の http(s) の URL が要る（無い URL や、決め手でない URL を足さない）" for name in required if name in URL_ITEMS]

@@ -2542,11 +2542,16 @@ def deliver_summary(a, ports, cwd):
         bad.append("最初の見出しの前に字がある（どの項目にも入らないので送れない）。見出しの下に移す")
     if deliver.OPEN in items:
         bad.append(deliver.OPEN_IN_BODY)
+    if deliver.REVIEW in items and (deliver.REVIEW in required or "review" in data):
+        bad.append(deliver.REVIEW_IN_BODY)   # 「見直し」を求めない役が、決まった項目の外の見出しとして書いた物は通す
     if bad:
         return refuse(["送らなかった: 要約の頭書き（機械が読むフィールド）か見出しの形が違う"] + [f"  {x}" for x in bad] + [deliver.DELIVER_FORMAT])
     questions = data.get("open")
     if questions is not None:
         items[deliver.OPEN] = deliver.render_open(questions)
+    review = data.get("review")
+    if review is not None:
+        items[deliver.REVIEW] = deliver.render_review(review)
     branch = ports.branch(cwd)
     if deliver.BRANCH_ITEM in required and not items.get(deliver.BRANCH_ITEM) and branch:
         items[deliver.BRANCH_ITEM] = branch
@@ -2599,7 +2604,7 @@ def deliver_summary(a, ports, cwd):
                           + [f"- 検査は会社の形の役 {attrs['role']} の deliver_check。上の訳を直す"])
         notes.append(f"納品の検査が通った: {check}")
     if common and inbox and to_self(mine, attrs, deliver.inbox_of(common)):
-        return deliver_self(a, ports, cwd, mine, attrs, for_ask, shelved, branch, items, required, questions, notes)
+        return deliver_self(a, ports, cwd, mine, attrs, for_ask, shelved, branch, items, required, questions, review, notes)
     to, heard = listener(inbox, inbox and inbox_company(inbox, settings, ports.git), attrs.get("boss"))
     if not heard and inbox and attrs.get("boss-session"):
         # 頼み元の名前で待ち受けが引けない（前の版は会話の一覧の名前を頼み元に書いた。place_name）: 頼んだ会話の id で引く
@@ -2684,7 +2689,7 @@ def deliver_summary(a, ports, cwd):
                                  "branch": branch, "place": cwd},
                         "to": {"name": attrs.get("boss"), "account": attrs.get("boss-account"), "session": sid, "pane": pane,
                                "wake": to if heard or route or status == POSTED else None},
-                        "file": path, "holders": deliver.holders_of(questions),
+                        "file": path, "holders": deliver.holders_of(questions), "review": review,
                         **for_fields(for_ask, shelved)})
     if status in ("sent", POSTED):
         notes += closed_marks(cwd, common, mine, ask_id, for_ask, shelved, ports)
@@ -2769,7 +2774,7 @@ def closed_marks(cwd, common, mine, ask_id, for_ask, shelved, ports):
     return []
 
 
-def deliver_self(a, ports, cwd, mine, attrs, for_ask, shelved, branch, items, required, questions, notes):
+def deliver_self(a, ports, cwd, mine, attrs, for_ask, shelved, branch, items, required, questions, review, notes):
     """頼み元がこの部署自身の納品: 知らせずに、要約を受付箱に置き、台帳に status self で書いて閉じる。終了の値。引き継ぎ（--handover）で
     頼み元の受け持ちを継いだとき、継ぐ前に頼み元の部署から受けた頼み（と、その部署が回した頼みの --for の返し）がこれになる。
     自分の窓に打ち込むと、自分の入力に割り込む。"""
@@ -2788,7 +2793,7 @@ def deliver_self(a, ports, cwd, mine, attrs, for_ask, shelved, branch, items, re
                                  "branch": branch, "place": cwd},
                         "to": {"name": attrs.get("boss"), "account": attrs.get("boss-account"), "session": attrs.get("boss-session"),
                                "pane": None, "wake": None},
-                        "file": path, "holders": deliver.holders_of(questions), **for_fields(for_ask, shelved)})
+                        "file": path, "holders": deliver.holders_of(questions), "review": review, **for_fields(for_ask, shelved)})
     notes += closed_marks(cwd, common, mine, ask_id, for_ask, shelved, ports)
     if common:
         notes += follow_main(gitx.root_of(common), os.path.dirname(config.path_of(a.config, os.environ)), attrs.get("role"), ports.git)
