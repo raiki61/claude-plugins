@@ -36,9 +36,16 @@ SKIP_NAMES = {"CHANGELOG.md"}   # 過去の版の記録。消えた名前が残�
 TEXT_SUFFIXES = {".md", ".json", ".py", ".js", ".sh", ".toml", ".yaml", ".yml"}
 
 
+class Unreadable(Exception):
+    """照合できない入力（終わりの値 2）"""
+
+
 def frontmatter_name(path):
     """md の頭の frontmatter の name。frontmatter が無い・閉じの --- が無い・name が無いなら None"""
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as e:
+        raise Unreadable(f"{path}: 読めない（{e}）") from e
     if not lines or lines[0].strip() != "---":
         return None
     name = None
@@ -58,10 +65,6 @@ def provided(toolkit):
     names |= {frontmatter_name(p) or p.stem for p in (toolkit / "agents").glob("*.md")}
     names |= {frontmatter_name(p) or p.parent.name for p in (toolkit / "skills").glob("*/SKILL.md")}
     return names
-
-
-class Unreadable(Exception):
-    """照合できない入力（終わりの値 2）"""
 
 
 def skipped(f):
@@ -97,7 +100,11 @@ def main():
     ap.add_argument("--toolkit", required=True, type=pathlib.Path, help="pr-review-toolkit のプラグインのルート")
     ap.add_argument("paths", nargs="*", type=pathlib.Path, help="調べる置き場（省くとこのプラグインのルートと、隣の graphloops の graphs/・prompts/・skills/）")
     a = ap.parse_args()
-    have = provided(a.toolkit)
+    try:
+        have = provided(a.toolkit)
+    except Unreadable as e:
+        print(e, file=sys.stderr)
+        return 2
     if not have:
         print(f"{a.toolkit}: agents/・commands/・skills/ に何も無い（{PLUGIN} のルートを渡したか確かめる）", file=sys.stderr)
         return 2
