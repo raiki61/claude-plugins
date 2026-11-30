@@ -26,6 +26,7 @@ works と works-factory は誰の受け持ちでもないので、標準の担�
 - [スキルの書き方（本文の長さ・別ファイルへの分け方・description）](skill-authoring.md)。対象は上の 6 つに加え works と works-factory も含む（標準の中の「対象」）
 - [機械が読む値の受け渡し（構造で渡す・外のツールは機械向けの出力で読む・言語に依らないキー・黙って崩さない・自作も写しもしない）](machine-readable-values.md)。対象は上の 6 つに加えルートの `scripts/`・`tests/`
 - [壊れたら機械が知らせる（ログだけで終えない・年齢で見る・外の形は実物の見本で試験する・版のずれ・足し続ける物の上限・CI の赤を直す担当へ）](breakage-detection.md)。対象は上の 6 つに加えルートの `scripts/`・`tests/`・CI
+- 標準ではないが、外の技を照合した記録: [Anthropic の公開リポジトリの技を照合した記録](anthropic-techniques.md)（2026-11-30。当たる物・同じ形の物・当てない物）
 - [OS をまたいで動かす（Python は起きるかで選ぶ・POSIX の形で書く・一時の置き場は標準の関数で引く・OS の形の一覧・1 つの OS 専用は入口で止まる・確かめは CI の Linux と Windows に載せる）](cross-os.md)。対象は上の 6 つに加え rent-or-buy・works・works-factory と、ルートの `scripts/`・`tests/`・CI
 
 ## 進め方（標準の担当がすること）
@@ -223,3 +224,15 @@ BSD と GNU で振る舞いの違うコマンドを、無い時の代わりの�
 - CI の pip のキャッシュ（`setup-python` の `cache: pip`）。1 job あたり十数秒で効きが小さい。
 - main へ入れるゲートの軽い検査（scripts/light-check.sh）は測って 31 秒で、直す所は無い。
 - 確かめきれなかった互換の残り: graphloops の `engine/commands.py` と `runner.py` が読む旧盤面の `runner_unlaunched`（動いている盤面の寿命を確かめていない）。convergence-loops の review-record.py の旧形式を弾く案内と rent-or-buy の旧キー `post_tokens` を拒む試験は、診断として要るので残す。
+
+### 8 回目（2026-11-30、受付 20261130-094929-693a60）
+
+持ち主の言葉（「そういえば、さっき見つけたテクニックはclaudepluignsにもあてたほうがいいのでは」）を受けた my_notes（持ち主のノートのリポジトリ）の頼みで、my_notes の調べで集めた Anthropic の公開リポジトリの技 約 125 本を、このリポジトリに照合した。新しい標準は作っていない。当たる物・同じ形の物・当てない物と訳は [照合した記録](anthropic-techniques.md) に在る。今壊れている疑いは 8-1 だけ。
+
+- 8-1 convergence-loops の cold-reader・blind-judge が `tools: []` なのに、今の Claude Code の一覧では全部のツールを持つと出る（今壊れている疑い。根拠は照合した記録の 1）。同じ頼みで、壊れる余地だけの次の 3 つも直す: research-loop と research-graph の description で互いを名指しして使い分けを書く・依存する外のプラグイン pr-review-toolkit のエージェントの名前が今も在るかを照合する・review-record.py の記録に、走らせて確かめたか読んで確かめたかのフィールドを足す。状態: 頼んだ（見直し 20261130-095814-638c86）
+- 8-2 .claude/settings.json の deny（Claude Code が拒むコマンドの一覧）が拒むのは `tests/run.sh` などの一部だけで、ADR 0077（試験は CI だけで回す決め）が手元で禁じる pytest・unittest・変異テストなどを拒まない（壊れる余地だけ）。状態: 頼んだ（作業 20261130-095911-cdd590）
+- 8-3 main に入れる前にコードの見直しをしたかを、今は機械が見ない（壊れる余地だけ）。納品の要約に「誰が見たか・判定」のフィールドを足し、欠ければ差し戻す。状態: 頼んだ（仕組み 20261130-095838-5c841f）
+- 8-4 CI と検査に足す物（どれも壊れる余地だけ）: 最新版の claude で公式の検査を週 1 回回す・一覧に無いプラグインのフォルダを赤にする・workflow の書き方を検査する・action を commit の SHA で固定する・ADR の見直す条件を数える・gates の plugin.json の description を、頭の 1 文で何をするかを言う形にする・coldread スキルの description には、似たスキル firstread-loop との使い分けを書く。状態: 頼んだ（点検 20261130-095826-4ff372）
+- 8-5 review-loop の見直し役に、このリポジトリ固有の決まり破りの一覧を渡す。状態: 入った（77864bcc。説明書 20261130-095851-78c438、納品 20261130-100556-14d3b2。CONTRIBUTING.md の末尾に 5 件の一覧）
+
+持ち主が選ぶ物（全部を止めるスイッチ・LLM の判定役の見る目を測る材料・graphloops の engine が起動する子の会話に付ける費用の上限（`--max-budget-usd`）・部署が受け持ちの外のファイルを直していないかを main に入れるときにパスで照合する・語の検査などの基準を緩める向きに `--update` を打ったことを `--land` の出力か納品に必ず出させる・GitHub の設定で SHA 固定を必須にする）は、照合した記録の「持ち主が選ぶ物」と、この頼みの納品の残った疑問に書いた。どれもまだ持ち主が決めていない。
