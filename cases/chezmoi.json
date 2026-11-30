@@ -1,0 +1,6 @@
+// 元は dotfiles の home/.chezmoidata/vscode.toml。ファイルが無いときだけ chezmoi が書く
+{
+  "git.repositoryScanMaxDepth": 3,
+  "workbench.editorAssociations": {"**/.cache/attention/**/*.html": "simpleHtmlViewer.preview"},
+  "simpleHtmlViewer.autoRefresh": "onFileChange"
+}

@@ -4,8 +4,8 @@
 
 固定するのは: AI のフィールドの検査（直す所を日本語で 1 件 1 行）、雛形への差し込み（`</script>` で閉じない）、
 置き場と index の組み直し（頭の行だけを読む・消えたページは落とす・新しい順）、差分の抜粋、
-VS Code の socket の選び方（新しい順・生きているものだけ・全部で開く・0 で開かない）、Machine の設定の
-足し方（他の key を消さない・控えを置く・注記の有る file は書かない）、PR の材料のターンと止めているもの、
+VS Code の socket の選び方（新しい順・生きているものだけ・全部で開く・0 で開かない・紐付けが無ければ添える）、Machine の設定の
+足し方（他の key を消さない・控えを置く・注記の有る file は注記を残して差し込み、別の値の有る key は書かない）、PR の材料のターンと止めているもの、
 雛形の作り（発言の Markdown を固定した版で描き生の HTML を描かない・ターンの動きは会話の流れの形・持ち主の値が無い）。
 """
 
@@ -658,7 +658,7 @@ class VscodeTest(unittest.TestCase):
 
     def test_opens_on_every_live_socket_including_the_older_one(self):
         run, calls = self.fake({self.socks[0], self.socks[2]})
-        msg = ch.open_in_vscode("/p/1.html", env=self.env, run=run, which=lambda n: "/bin/code")
+        msg = ch.open_in_vscode("/p/1.html", env=self.env, home=self.dir, run=run, which=lambda n: "/bin/code")
         self.assertEqual(msg, "VS Code のウィンドウ 2 個で開いた")
         opened = [s for a, s in calls if a[0] == "--reuse-window"]
         self.assertEqual(opened, [self.socks[2], self.socks[0]])
@@ -673,6 +673,19 @@ class VscodeTest(unittest.TestCase):
         self.assertIn("ATTENTION_CATCHUP_OPEN=0", ch.open_in_vscode("/p", env=dict(self.env, ATTENTION_CATCHUP_OPEN="0"),
                                                                    run=run, which=lambda n: "/bin/code"))
         self.assertEqual(calls, [])
+
+    def test_open_says_when_the_preview_association_is_missing(self):
+        # 紐付けが無いと code は HTML をソースのまま開き、開いたこと自体は成功に見える。黙らずに添える
+        run, _ = self.fake({self.socks[0]})
+        settings = ch.settings_path(self.dir)
+        settings.parent.mkdir(parents=True)
+        settings.write_text('// 注記\n{"git.repositoryScanMaxDepth": 3}\n', encoding="utf-8")
+        msg = ch.open_in_vscode("/p", env=self.env, home=self.dir, run=run, which=lambda n: "/bin/code")
+        self.assertIn("紐付けが無い", msg)
+        self.assertIn("/catchup setup", msg)
+        self.assertTrue(ch.merge_settings(settings)[1])
+        msg = ch.open_in_vscode("/p", env=self.env, home=self.dir, run=run, which=lambda n: "/bin/code")
+        self.assertEqual(msg, "VS Code のウィンドウ 1 個で開いた")
 
     def test_failure_inside_is_swallowed(self):
         def boom(args, env):
@@ -736,14 +749,43 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(ch.settings_gaps(json.loads(self.path.read_text(encoding="utf-8"))), [])
         self.assertEqual(sorted(p.name for p in self.path.parent.iterdir()), ["settings.json"])
 
-    def test_file_with_comments_is_not_rewritten(self):
-        raw = '{\n  // 私の注記\n  "a": 1,\n}\n'
+    def test_file_with_comments_gets_keys_and_keeps_comments(self):
+        # dotfiles の chezmoi が作る形（頭に注記の 1 行）。前は注記が有ると書かずに止まり、紐付けが入らないまま
+        # ページがソースで開いていた（2026-11-30）
+        raw = '// 元は dotfiles の vscode.toml\n{\n  "git.repositoryScanMaxDepth": 3\n}\n'
+        self.path.write_text(raw, encoding="utf-8")
+        lines, ok = ch.merge_settings(self.path, now=ch.dt.datetime(2026, 11, 30, 9, 0, 0))
+        self.assertTrue(ok, lines)
+        text = self.path.read_text(encoding="utf-8")
+        self.assertEqual(text.splitlines()[0], raw.splitlines()[0])  # 頭の注記の行が残る
+        obj = ch.read_settings(self.path)[0]
+        self.assertEqual(ch.settings_gaps(obj), [])
+        self.assertEqual(obj["git.repositoryScanMaxDepth"], 3)
+        self.assertEqual(self.path.with_name("settings.json.bak-20261130-090000").read_text(encoding="utf-8"), raw)
+        self.assertEqual(ch.merge_settings(self.path)[0], [f"設定は揃っている（{self.path}）"])
+
+    def test_comments_trailing_comma_and_existing_associations(self):
+        raw = ('{\n    // 私の注記\n    "workbench.editorAssociations": {\n        "*.md": "md.preview", // md\n    },\n'
+               '    "x": "a // 注記でない",\n}\n')
+        self.path.write_text(raw, encoding="utf-8")
+        lines, ok = ch.merge_settings(self.path)
+        self.assertTrue(ok, lines)
+        text = self.path.read_text(encoding="utf-8")
+        self.assertIn("// 私の注記", text)
+        self.assertIn("// md", text)
+        obj = ch.read_settings(self.path)[0]
+        self.assertEqual(obj[ch.ASSOC_KEY], {"*.md": "md.preview", ch.ASSOC_GLOB: ch.VIEW_TYPE})
+        self.assertEqual(obj["x"], "a // 注記でない")
+        self.assertEqual(ch.settings_gaps(obj), [])
+
+    def test_comments_with_a_different_value_are_not_rewritten(self):
+        raw = '{\n  // 私の注記\n  "simpleHtmlViewer.autoRefresh": "off",\n}\n'
         self.path.write_text(raw, encoding="utf-8")
         lines, ok = ch.merge_settings(self.path)
         self.assertFalse(ok)
-        self.assertIn("注記が有る", lines[0])
+        self.assertIn("別の値", lines[0])
         self.assertEqual(self.path.read_text(encoding="utf-8"), raw)
-        self.assertEqual(ch.read_settings(self.path)[0], {"a": 1})  # 注記と末尾の , を落として読める
+        self.assertEqual(ch.read_settings(self.path)[0], {"simpleHtmlViewer.autoRefresh": "off"})  # 注記と末尾の , を落として読める
 
     def test_check_mode_changes_nothing(self):
         home = pathlib.Path(self.tmp.name)

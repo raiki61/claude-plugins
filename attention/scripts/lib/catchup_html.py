@@ -1070,9 +1070,21 @@ def open_in_vscode(path, env=None, home=None, run=run_code, which=shutil.which):
         if not live:
             return "開いていない（VS Code が繋がっていない。path を開く）"
         ok = _open_all(cli, live, path, env, run)
-        return f"VS Code のウィンドウ {ok} 個で開いた" if ok else "開けなかった（code --reuse-window が失敗した）"
+        return f"VS Code のウィンドウ {ok} 個で開いた{_assoc_note(home)}" if ok else "開けなかった（code --reuse-window が失敗した）"
     except Exception as e:  # noqa: BLE001 — 開けないことで catchup を落とさない
         return f"開けなかった（{type(e).__name__}: {e}）"
+
+
+def _assoc_note(home=None):
+    """Remote の Machine の設定にページの紐付けが無ければ、そう添える 1 句。code は紐付けが無いと HTML をソースのまま開き、
+    開いたことは成功に見える（2026-11-30 に持ち主の窓で起きた。Machine の設定は注記付きで setup が書かずにいた）。
+    ローカルの User の設定に紐付けが有れば効くので、断定せずに添える。Remote でないマシン・読めない設定には何も添えない。"""
+    if not _vscode_server(home).is_dir():
+        return ""
+    obj, _, _ = read_settings(settings_path(home))
+    if obj is None or not any(ASSOC_KEY in g for g in settings_gaps(obj)):
+        return ""
+    return "（このマシンの VS Code の設定に、ページをプレビューで開く紐付けが無い。ソースのまま出たら /catchup setup）"
 
 
 # ---- 準備（/catchup setup） ------------------------------------------------------
@@ -1165,9 +1177,138 @@ def read_settings(path):
     return obj, comments, ""
 
 
+def _jsonc_tokens(text):
+    """注記と空白の外の字を (位置, 字) で順に返す。文字列は頭の '"' の位置と、引用符ごとの全体で 1 つ。"""
+    toks, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j = _string_end(text, i)
+            toks.append((i, text[i:j]))
+            i = j
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+        elif c in " \t\r\n":
+            i += 1
+        else:
+            toks.append((i, c))
+            i += 1
+    return toks
+
+
+def _close_of(toks, k):
+    """toks[k] が開きの括弧のとき、対の閉じの添字（無ければ None）。"""
+    depth = 0
+    for m in range(k, len(toks)):
+        t = toks[m][1]
+        if t in ("{", "["):
+            depth += 1
+        elif t in ("}", "]"):
+            depth -= 1
+            if depth == 0:
+                return m
+    return None
+
+
+def _member_value(toks, start, close, key):
+    """toks[start] の '{' の直下で key の値が始まる添字（無ければ None）。"""
+    depth, m = 0, start + 1
+    while m < close:
+        t = toks[m][1]
+        if depth == 0 and t.startswith('"') and m + 1 < close and toks[m + 1][1] == ":":
+            try:
+                if json.loads(t) == key:
+                    return m + 2
+            except ValueError:
+                pass  # 閉じの無い文字列。key でないので次へ
+        if t in ("{", "["):
+            depth += 1
+        elif t in ("}", "]"):
+            depth -= 1
+        m += 1
+    return None
+
+
+def _line_indent(text, pos):
+    """pos の在る行の頭の空白。"""
+    s = text.rfind("\n", 0, pos) + 1
+    e = s
+    while e < len(text) and text[e] in " \t":
+        e += 1
+    return text[s:e]
+
+
+def _jsonc_add(text, key, value, inside=None):
+    """注記を残したまま、JSONC の {…}（inside を渡せば、その key の値の {…}）の末尾に "key": value を足した字を返す。
+    形が読めなければ None。"""
+    toks = _jsonc_tokens(text)
+    if not toks or toks[0][1] != "{":
+        return None
+    k = 0
+    if inside is not None:
+        close = _close_of(toks, 0)
+        k = _member_value(toks, 0, close, inside) if close is not None else None
+        if k is None or toks[k][1] != "{":
+            return None
+    close = _close_of(toks, k)
+    if close is None:
+        return None
+    pos = toks[close][0]
+    first = toks[k + 1][0] if close > k + 1 else None
+    if first is not None and not text[text.rfind("\n", 0, first) + 1:first].strip():
+        indent = _line_indent(text, first)  # 中の key が行の頭に在れば、その字下げにそろえる
+    else:
+        indent = _line_indent(text, toks[k][0]) + "    "
+    member = indent + json.dumps(key, ensure_ascii=False) + ": " + json.dumps(value, ensure_ascii=False)
+    last = toks[close - 1]
+    end = last[0] + len(last[1])
+    comma = "" if last[1] in ("{", ",") else ","  # 中が空か、もう , で終わっていれば足さない
+    line_start = text.rfind("\n", 0, pos) + 1
+    if not text[line_start:pos].strip():  # 閉じが行の頭に在る: その行の前に 1 行足す
+        return text[:end] + comma + text[end:line_start] + member + "\n" + text[line_start:]
+    return text[:end] + comma + text[end:pos] + "\n" + member + "\n" + _line_indent(text, toks[k][0]) + text[pos:]
+
+
+def _add_keeping_comments(raw, obj):
+    """注記の有る設定の字に、足りない 2 つを字で差し込む。戻り値は (新しい字, 手で直す訳)。値の違う key は書き換えない。"""
+    assoc = obj.get(ASSOC_KEY)
+    if assoc is not None and not isinstance(assoc, dict):
+        return None, f"{ASSOC_KEY} が {{…}} の形でない"
+    if isinstance(assoc, dict) and ASSOC_GLOB in assoc and assoc[ASSOC_GLOB] != VIEW_TYPE:
+        return None, f'{ASSOC_KEY} の "{ASSOC_GLOB}" に別の値が有る'
+    if AUTO_REFRESH[0] in obj and obj[AUTO_REFRESH[0]] != AUTO_REFRESH[1]:
+        return None, f'"{AUTO_REFRESH[0]}" に別の値が有る'
+    text = raw
+    if assoc is None:
+        text = _jsonc_add(text, ASSOC_KEY, {ASSOC_GLOB: VIEW_TYPE})
+    elif ASSOC_GLOB not in assoc:
+        text = _jsonc_add(text, ASSOC_GLOB, VIEW_TYPE, inside=ASSOC_KEY)
+    if text is not None and AUTO_REFRESH[0] not in obj:
+        text = _jsonc_add(text, *AUTO_REFRESH)
+    if text is None:
+        return None, "差し込む位置が読めない"
+    # 差し込んだ後を読み直して確かめる（読めないか揃わなければ書かない）
+    stripped, _ = _strip_jsonc(text)
+    try:
+        new = json.loads(stripped)
+    except ValueError:
+        return None, "差し込んだ後が JSON として読めない"
+    kept = dict(new.get(ASSOC_KEY) or {}) if isinstance(new, dict) else {}
+    kept.pop(ASSOC_GLOB, None)
+    if (not isinstance(new, dict) or settings_gaps(new) or kept != {k: v for k, v in (assoc or {}).items() if k != ASSOC_GLOB}
+            or any(new.get(k) != v for k, v in obj.items() if k != ASSOC_KEY)):
+        return None, "差し込んだ後の中身が合わない"
+    return text, ""
+
+
 def merge_settings(path, now=None):
     """2 つの設定を足す。他の key は消さない。書く前に同じ階層へ控えを置く。戻り値は人に見せる行の並び。
-    注記（// や /* */）の有る file は書き直すと注記が消えるので、書かずに足す行だけを示す。"""
+    注記（// や /* */）の有る file は、書き直すと注記が消えるので、注記を残したまま字で差し込む（dotfiles の chezmoi が
+    頭に注記の 1 行を付けて作る。2026-11-30 に、ここで止まって紐付けが入らず、ページがソースのまま開いていた）。"""
     path = pathlib.Path(path)
     obj, comments, why = read_settings(path)
     if obj is None:
@@ -1175,22 +1316,26 @@ def merge_settings(path, now=None):
     gaps = settings_gaps(obj)
     if not gaps:
         return [f"設定は揃っている（{path}）"], True
-    if comments:
-        return [f"設定 {path} に注記が有るので書き直さない（書くと注記が消える）。手で足す: " + "、".join(gaps)], False
     if isinstance(obj.get(ASSOC_KEY), list):
         return [f"設定 {path} の {ASSOC_KEY} が古い形（並び）なので触らない。手で足す: " + "、".join(gaps)], False
+    if comments:
+        text, why = _add_keeping_comments(path.read_text(encoding="utf-8"), obj)
+        if text is None:
+            return [f"設定 {path} は注記が有り、{why}ので書かない。手で足す: " + "、".join(gaps)], False
+    else:
+        assoc = obj.get(ASSOC_KEY) if isinstance(obj.get(ASSOC_KEY), dict) else {}
+        assoc[ASSOC_GLOB] = VIEW_TYPE
+        obj[ASSOC_KEY] = assoc
+        obj[AUTO_REFRESH[0]] = AUTO_REFRESH[1]
+        text = json.dumps(obj, ensure_ascii=False, indent=4) + "\n"
     lines = []
     if path.exists():
         stamp = (now or dt.datetime.now()).strftime("%Y%m%d-%H%M%S")
         backup = path.with_name(f"{path.name}.bak-{stamp}")
         shutil.copy2(path, backup)
         lines.append(f"設定の控えを {backup} に置いた")
-    assoc = obj.get(ASSOC_KEY) if isinstance(obj.get(ASSOC_KEY), dict) else {}
-    assoc[ASSOC_GLOB] = VIEW_TYPE
-    obj[ASSOC_KEY] = assoc
-    obj[AUTO_REFRESH[0]] = AUTO_REFRESH[1]
-    atomic.write_text(path, json.dumps(obj, ensure_ascii=False, indent=4) + "\n")
-    lines.append(f"設定 {path} に足した: " + "、".join(gaps))
+    atomic.write_text(path, text)
+    lines.append(f"設定 {path} に足した: " + "、".join(gaps) + ("（注記は残した）" if comments else ""))
     return lines, True
 
 
