@@ -1937,7 +1937,21 @@ for p in mk["plugins"]:
     assert (root/src).resolve() != root.resolve(), \
         f"marketplace.json の {p.get('name')} の source がリポジトリのルートを指している: {src!r}（plugin は自分のフォルダに置く）"
     _dist[p["name"]] = (root/src).resolve()
-for sub in sorted({*_dist.values(), *(p2.parent.parent.resolve() for p2 in root.glob("*/.claude-plugin/plugin.json"))}):
+# **plugin.json を持つフォルダは、どれも一覧に載る。** 載せ忘れたフォルダは利用者に届かないのに、版の照合（下）だけ通って緑のままになる
+# （Anthropic の buffa の scripts/check-publish-coverage.sh と同じ形: 置き場の集合から一覧の集合を引き、残りを赤にする）。
+# わざと配らないフォルダは _UNLISTED_OK に名前（ルートからのフォルダ名）を書き、訳を注記に残す。今は無い
+_UNLISTED_OK = set()
+def _unlisted(found, listed, allowed):
+    """置き場の集合 found から一覧の集合 listed と外す名前 allowed を引いた残り（名前の並び）。"""
+    return sorted({f.name for f in found} - {d.name for d in listed} - allowed)
+assert _unlisted({root/"a", root/"b"}, {root/"a"}, set()) == ["b"] and _unlisted({root/"a", root/"b"}, {root/"a"}, {"b"}) == [] \
+    and _unlisted({root/"a"}, {root/"a", root/"c"}, set()) == [], "一覧に無い置き場のチェックが、載せ忘れを拾えていないか、外す名前を効かせていない"
+_found = {p2.parent.parent.resolve() for p2 in root.glob("*/.claude-plugin/plugin.json")}
+_miss = _unlisted(_found, set(_dist.values()), _UNLISTED_OK)
+assert not _miss, (f"plugin.json を持つのに marketplace.json の plugins に無いフォルダ: {_miss}（配るなら一覧に足す。"
+                   f"わざと配らないなら tests/run.sh の _UNLISTED_OK に名前と訳を書く）")
+assert not (_UNLISTED_OK - {f.name for f in _found}), f"_UNLISTED_OK に、plugin.json を持つフォルダでない名前が在る: {sorted(_UNLISTED_OK - {f.name for f in _found})}"
+for sub in sorted({*_dist.values(), *_found}):
     _pj = (sub/".claude-plugin/plugin.json").relative_to(root.resolve()).as_posix()
     d = json.loads((sub/".claude-plugin/plugin.json").read_text(encoding="utf-8"))
     why = _bad_version(d)
@@ -6334,6 +6348,9 @@ expect_output 0 "UNREACHABLE_OK" \
 expect_output 0 "FIXED_BY_COMMIT_OK" \
     "ci-watch: 赤の run より後の main の commit がその run の番号を書いていれば、ほかの機械の clone から直した赤も直し済みとみて黙る（桁の違う番号・読めない git log・より新しい赤の run では知らせる）" \
     "$PY_BIN" "$CIW_CASE" fixed-by-commit
+expect_output 0 "OFTEN_OK" \
+    "ci-watch: 直近 7 日に main で赤が始まった回（続いた赤は 1 回）が 2 回より多ければ、ADR 0077 の見直す条件として知らせる（7 日より前・ランナーを割り当てられなかった赤は数えず、読む数が 7 日を覆わなければ引き直す）" \
+    "$PY_BIN" "$CIW_CASE" often
 expect_output 0 "TITLE_OK" \
     "ci-watch: works-dispatch が頼みに付ける題の形が、ツールが自分の頼みを見分ける形のまま" \
     "$PY_BIN" "$CIW_CASE" title
@@ -6754,12 +6771,22 @@ expect_output 0 "SHELLCHECK_PIN_OK" "手元とゲートの shellcheck の版（s
     bash -c 'a=$(sed -n "s/^SHELLCHECK_PY=\([0-9.]*\)\$/\1/p" "$1/scripts/shellcheck.sh")
         b=$(sed -n "s/.*pip install shellcheck-py==\([0-9.]*\).*/\1/p" "$1/.github/workflows/test.yml")
         if [ -n "$a" ] && [ "$a" = "$b" ]; then echo SHELLCHECK_PIN_OK; else echo "版が違う: scripts/shellcheck.sh は「$a」、test.yml は「$b」"; fi' _ "$ROOT"
+# actionlint も同じ（scripts/actionlint.sh の ACTIONLINT_PY と test.yml の pip の行）。ずれると CI の段が 3 で赤になるが、訳が遠い
+expect_output 0 "ACTIONLINT_PIN_OK" "手元の actionlint の版（scripts/actionlint.sh）が、CI が入れる版（.github/workflows/test.yml）と同じ" \
+    bash -c 'a=$(sed -n "s/^ACTIONLINT_PY=\([0-9.]*\)\$/\1/p" "$1/scripts/actionlint.sh")
+        b=$(sed -n "s/.*pip install actionlint-py==\([0-9.]*\).*/\1/p" "$1/.github/workflows/test.yml")
+        if [ -n "$a" ] && [ "$a" = "$b" ]; then echo ACTIONLINT_PIN_OK; else echo "版が違う: scripts/actionlint.sh は「$a」、test.yml は「$b」"; fi' _ "$ROOT"
+
+# **外の action は commit の SHA で固定し、行末の注に元のタグを残す。** 見る口は scripts/action-pins.py の 1 本（軽い検査でも回す）。
+# タグは action の持ち主が後から付け替えられる（足した訳は台本の頭）
+expect_output 0 "ACTION_PINS_OK" "workflow の外の action が commit の SHA で固定され、行末の注に元のタグが在る" \
+    "$PY_BIN" "$ROOT/scripts/action-pins.py"
 
 # **チェックが CI から消えないことを見る。** 手元にツールが無い環境では上が回らないので、
 # 「CI が回す設定になっている」ことだけは必ず測る（設定ごと消せば静かに覆いが無くなる形を塞ぐ）
 # YAML の読み手（PyYAML）で読む。手元に無ければ見送り、CI の FAIL_ON_SKIP=1 が SKIP_ALLOW に無い名前（pyyaml）として赤にする（上のスキルの説明と同じ）
 if "$PY_BIN" -c 'import yaml' >/dev/null 2>&1; then
-    expect_output 0 "CI_LINT_OK" "CI の設定が shellcheck を回す（手元にツールが無い環境でも覆いが消えない）。どの OS にも同じ版の shellcheck を入れ、tests/run.sh の段に FAIL_ON_SKIP=1 と OS ごとの SKIP_ALLOW を渡す。engine が走らせる宣言（.review-checks.json）の段の名前が CI の run を持つ段に在る。台本の組（shard）は 0..N-1 を欠けなく並べて組の数を段に渡し、名簿を組ごとに上げ、shards の job が全組を待って全 OS の和を検算する。works の job が全履歴で取り、works/tests/run.sh を 0..N-1 の組に分けて組の数を段に渡し、FAIL_ON_SKIP=1 で回す。validate の job が版を固定した claude を入れて tests/plugin-validate.py を回す。どの job の頭にも if: と continue-on-error: が無い。起動するのは main と release/** への push と手での起動だけで、同じブランチで待つ run は 1 つまで（走っている run は止めない）" \
+    expect_output 0 "CI_LINT_OK" "CI の設定が shellcheck を回す（手元にツールが無い環境でも覆いが消えない）。どの OS にも同じ版の shellcheck を入れ、tests/run.sh の段に FAIL_ON_SKIP=1 と OS ごとの SKIP_ALLOW を渡す。engine が走らせる宣言（.review-checks.json）の段の名前が CI の run を持つ段に在る。台本の組（shard）は 0..N-1 を欠けなく並べて組の数を段に渡し、名簿を組ごとに上げ、shards の job が全組を待って全 OS の和を検算する。works の job が全履歴で取り、works/tests/run.sh を 0..N-1 の組に分けて組の数を段に渡し、FAIL_ON_SKIP=1 で回す。validate の job が版を固定した claude を入れて tests/plugin-validate.py を回す。actionlint の段が版を固定して workflow を見る。どの job の頭にも if: と continue-on-error: が無い。起動するのは main と release/** への push と手での起動だけで、同じブランチで待つ run は 1 つまで（走っている run は止めない）" \
         "$PY_BIN" - "$ROOT" <<'PYCI'
 import json, pathlib, re, sys
 import yaml
@@ -6800,6 +6827,11 @@ def matrix(job):
 inst = [s for s in steps if re.fullmatch(r"python -m pip install shellcheck-py==[0-9][0-9.]*", str(s.get("run", "")))]
 assert inst, f"{wf}: shellcheck を版を固定して入れる段（run: python -m pip install shellcheck-py==<版>）が無い"
 assert not any("if" in s for s in inst), f"{wf}: shellcheck を入れる段に OS の条件（if:）が付いている: {inst}"
+# **workflow の書き方の検査（actionlint）を回す段が在る。** 版を固定して入れ、台本（scripts/actionlint.sh）を回す。台本が版を照合し、
+# 用意できない（終わりの値 3）も赤になる。段が消えると、重複した key などを見るのは手元の軽い検査（uv の在る機械）だけになる
+al = step("actionlint")
+assert re.fullmatch(r"python -m pip install actionlint-py==[0-9][0-9.]*\nbash scripts/actionlint\.sh\n?", str(al.get("run", ""))) \
+    and "continue-on-error" not in al, f"{wf}: actionlint の段が、版を固定して入れて scripts/actionlint.sh を回す形でない: {al}"
 # **組（shard）の形**: 番号は 0..N-1 を欠けなく並べ、N を段の GL_SHARD_TOTAL と揃える（欠けた組は shards の検算も赤にするが、原因が遠い）
 shards = matrix("test").get("shard")
 assert isinstance(shards, list), f"{wf}: test の matrix に組の一覧（shard: [0, 1, ...]）が無い"
@@ -6813,7 +6845,8 @@ assert rs == want, (f"{wf}: tests/run.sh の段が、組を渡し、見送りを
                     f"env の値・run: の頭の代入・shell:・if:・continue-on-error: のどれでも見送りが黙って緑になる: {rs}")
 assert any(s is rs for s in jobs["test"]["steps"]), f"{wf}: tests/run.sh の段が test の job に無い"
 up = step("upload shard manifest")
-assert any(s is up for s in jobs["test"]["steps"]) and up == {"name": "upload shard manifest", "uses": "actions/upload-artifact@v4",
+# action は commit の SHA で固定する（scripts/action-pins.py）ので、ここでは @ の前の名前だけを比べる
+assert any(s is up for s in jobs["test"]["steps"]) and {**up, "uses": str(up.get("uses", "")).split("@")[0]} == {"name": "upload shard manifest", "uses": "actions/upload-artifact",
     "with": {"name": "gl-shard-${{ matrix.os }}-${{ matrix.shard }}", "path": "${{ runner.temp }}/gl-shard", "if-no-files-found": "error"}}, (
     f"{wf}: 組の名簿を上げる段が、組ごとの名前・名簿の置き場・無ければ赤（if-no-files-found: error）の形でない: {up}")
 oses = matrix("test").get("os")
@@ -6850,7 +6883,7 @@ assert (ps.get("env") or {}).get("SKIP_ALLOW") == "${{ matrix.skip_allow }}", (f
 # （欠けた組のモジュールはどの runner でも回らない）
 assert "works" in jobs, f"{wf}: works の試験の全段を回す job works が無い（{sorted(jobs)}）"
 wsteps = jobs["works"].get("steps") or []
-wco = [s for s in wsteps if s.get("uses") == "actions/checkout@v5"]
+wco = [s for s in wsteps if str(s.get("uses", "")).split("@")[0] == "actions/checkout"]
 assert len(wco) == 1 and (wco[0].get("with") or {}).get("fetch-depth") == 0, f"{wf}: works の job が全履歴（fetch-depth: 0）で取っていない: {wco}"
 wrun = [s for s in wsteps if s.get("run") == "sh works/tests/run.sh"]
 assert len(wrun) == 1, f"{wf}: works の job に works/tests/run.sh を回す段がちょうど 1 つ無い: {wsteps}"
@@ -6878,6 +6911,28 @@ missing = sorted({s["name"] for s in decl["suite"]} - named)
 assert not missing, f".review-checks.json の段 {missing} が {wf} の run を持つ段（{sorted(named)}）に無い"
 print("CI_LINT_OK")
 PYCI
+    # 最新の claude の週 1 回の検査（claude-latest.yml）は main を止めない形のままか。push で起動したり、test.yml に混ぜたりすると、
+    # Anthropic が警告を足した日に commit と関わりなく main が赤になる（足した訳は claude-latest.yml の頭の注）
+    expect_output 0 "CLAUDE_LATEST_OK" "最新の claude で配る形の検査を回す workflow が、定期と手での起動だけで起き、読むだけの権限で、@latest の claude を入れて tests/plugin-validate.py を回す" \
+        "$PY_BIN" - "$ROOT" <<'PYLATEST'
+import pathlib, re, sys
+import yaml
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8")
+wf = pathlib.Path(sys.argv[1]) / ".github" / "workflows" / "claude-latest.yml"
+doc = yaml.safe_load(wf.read_text(encoding="utf-8"))
+# PyYAML（YAML 1.1）は鍵の on を真偽の True として読む
+on = doc.get("on", doc.get(True)) or {}
+assert isinstance(on, dict) and set(on) == {"schedule", "workflow_dispatch"}, f"{wf}: 起動が定期と手での起動だけでない: {on}"
+assert doc.get("permissions") == {"contents": "read"}, f"{wf}: 権限が読むだけでない: {doc.get('permissions')}"
+steps = [s for j in (doc.get("jobs") or {}).values() for s in j.get("steps") or []]
+runs = [str(s.get("run", "")) for s in steps]
+assert any(re.search(r"npm install -g [^\n]*@anthropic-ai/claude-code@latest(\s|$)", r) for r in runs), f"{wf}: claude を @latest で入れていない"
+assert any(re.search(r"(^|\s)python tests/plugin-validate\.py(\s|$)", r) for r in runs), f"{wf}: tests/plugin-validate.py を回していない"
+assert "secrets." not in wf.read_text(encoding="utf-8"), f"{wf}: secrets を使っている（読むだけの検査には要らない）"
+print("CLAUDE_LATEST_OK")
+PYLATEST
 else
     skip_check "CI の設定のチェック" "pyyaml: YAML の読み手（PyYAML）が手元に無い（CI はどの OS にも入れる）"
 fi

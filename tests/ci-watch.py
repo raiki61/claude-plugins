@@ -18,6 +18,9 @@ works-dispatch の機械窓口のツールとして、main に入れた後の合
   schedule の run が 1 件しか無い間は、間隔が分からないので見ない
 - 回っていない: main に 1 度も run が無い（文書が「回す」と書いた workflow を、誰も起動していない）
 - 止められた: workflow の状態が active でない（disabled_inactivity など）
+- 赤が多い: 直近 7 日に main で赤が始まった回（緑の次の赤。続いた赤は 1 回）が 2 回より多い。docs/adr/0077-tests-run-only-in-ci.md の
+  「見直す条件」で、持ち主に問い直す合図（Anthropic の claude-for-legal の playbook-monitor と同じ、決めの見直す条件を数えて知らせる形:
+  https://github.com/anthropics/claude-for-legal/blob/main/commercial-legal/agents/playbook-monitor.md ）。ランナーを割り当てられなかった赤は数えない
 
 同じ件を何度も頼まない: 知らせた件の鍵（workflow と種類と、赤なら最後の緑の run）を覚え（代表の clone の git の共通の
 ディレクトリの ci-watch.json）、覚えた件は、このツールから回した頼みが閉じていないうちは知らせない（閉じたかは、台帳の行が指す
@@ -33,7 +36,7 @@ works-dispatch の機械窓口のツールとして、main に入れた後の合
 origin/main までを git log で読み、fetch はしない（main へ入れた後の合図では push したばかりなので揃っている。ほかの契機で手元が古ければ、
 直しを見落として知らせる側に倒れる。読めなければ、直し済みとみずに知らせる）。番号に触れただけの commit（戻しを見送った旨など）も直し済みと
 読むので、番号を書くのは直した commit だけにする。同じ run を gh run rerun で回し直すと番号が変わらないので、直し済みとみたまま黙る
-（同じ commit を回し直しても直しは試されない。直しを確かめるのは、直しを含む commit の新しい run）。回っていない・止められた・止まった定期の件は、閉じた後は知らせ直さない（担当が見て閉じた物。直って消えた後に
+（同じ commit を回し直しても直しは試されない。直しを確かめるのは、直しを含む commit の新しい run）。赤が多い件は、閉じた後に新しく赤が始まったときだけ知らせ直す（赤の件と同じく決着した時刻で見る）。回っていない・止められた・止まった定期の件は、閉じた後は知らせ直さない（担当が見て閉じた物。直って消えた後に
 また起きれば、新しい件として知らせる）。頼みに渡せなかった（台帳の最後の行が failed か、外れの行の受付に頼みの行が無い）後は、渡せた頼みが新しく積まれるまで、頼みが開いていても閉じていても知らせ直す。リポジトリに workflow のファイルが無い物（GitHub が足す物・消した物）は見ない。
 
 使い方: python3 tests/ci-watch.py < 入力の JSON（省けば {}。{"dry_run": true} なら、知らせる物を出すだけで覚えない）
@@ -77,6 +80,8 @@ GREEN = ("success",)
 RUNS = 100   # workflow ごとに読む run の数。この中に緑が無ければ、最後の緑を別に引く
 SLACK = datetime.timedelta(days=1)
 REPEAT = datetime.timedelta(days=1)   # 開いた頼みを回してから、同じ件を知らせ直すまでの長さ
+WEEK = datetime.timedelta(days=7)
+OFTEN = 2   # docs/adr/0077-tests-run-only-in-ci.md の「見直す条件」: main の CI の赤が週に 2 回より多く出たら、持ち主に問い直す
 FIELDS = "databaseId,status,conclusion,event,headSha,createdAt,updatedAt,url"
 # gh が GitHub に届かなかったときの文の字（小文字で照合）。Go の net/http の proxy への接続の失敗（"proxyconnect"）・接続の失敗
 # （"dial tcp"、時間切れの "i/o timeout"、"connection refused"・"connection reset by peer"・"network is unreachable"・"no route to host"、
@@ -146,6 +151,42 @@ def unstarted_count(run_id, runner):
     return len(bad) if bad and all(j.get("conclusion") == "cancelled" and not j.get("steps") for j in bad) else 0
 
 
+def red_starts(decided):
+    """決着した run の並び（新しい順）のうち、赤が始まった run（1 つ古い決着した run が緑の赤）。続いた赤は 1 回に数える
+    （赤の続く間の push の run は同じ壊れの続き）。一番古い run が赤なら、その前が分からないので始まりに数える。"""
+    return [x for i, x in enumerate(decided)
+            if x["conclusion"] in RED and (i + 1 == len(decided) or decided[i + 1]["conclusion"] in GREEN)]
+
+
+def often(wf, runs, decided, runner, now):
+    """ADR 0077 の見直す条件の件（当たらなければ None）。直近 WEEK に赤が始まった回が OFTEN より多い。読む数が WEEK を覆わなければ、
+    WEEK の分を引き直す。落ちた job がどれも step 0 の取り消し（GitHub がランナーを割り当てられなかった回。unstarted_count）の赤は、
+    commit が壊した赤でないので数えない。"""
+    week = decided
+    if len(runs) >= RUNS and when(runs[-1]["createdAt"]) > now - WEEK:
+        week = [r for r in runs_of(wf, runner, "--created", f">={now - WEEK:%Y-%m-%d}", limit=1000)
+                if r["status"] == "completed" and r["conclusion"] in RED + GREEN]
+    starts = [x for x in red_starts(week) if now - when(x["createdAt"]) <= WEEK]
+    if len(starts) <= OFTEN:
+        return None
+
+    def idle(x):
+        try:
+            return unstarted_count(x["databaseId"], runner)
+        except Limited:
+            raise
+        except RuntimeError:   # job を読めない赤は、commit が壊した赤とみて数える（見直しの問いを黙らせない側）
+            return 0
+    starts = [x for x in starts if not idle(x)]
+    if len(starts) <= OFTEN:
+        return None
+    seen = "・".join(f"run {x['databaseId']}（{x['createdAt']}）" for x in reversed(starts))
+    return {"key": f"{wf['path']}:often", "since": max(when(x.get("updatedAt") or x["createdAt"]) for x in starts),
+            "text": f"{wf['name']}（{wf['path']}）が main で直近 {WEEK.days} 日に {len(starts)} 回赤になった（緑から赤に変わった回: {seen}）。"
+                    f"docs/adr/0077-tests-run-only-in-ci.md の「見直す条件」（週に {OFTEN} 回より多い）に当たった。ゲートに tests/land-check.py を"
+                    f"戻すか、CI を待つ形にするかを、持ち主に問う（dispatch.py --ask my_notes/司令塔）"}
+
+
 def fixed_by(run_id, sha, runner, root=ROOT):
     """sha より後に main（origin/main）へ入った commit のうち、メッセージに run の番号 run_id を書いた物の短い印（無ければ None）。
     git log が読めない（sha が手元に無いなど）なら None で、直し済みとみない。番号は前後に数字の続かない形で探す（桁の違う番号に当てない）。"""
@@ -207,6 +248,8 @@ def findings(runner, now, root=ROOT):
                           "fixed": fixed_by(last["databaseId"], last["headSha"], runner, root),
                           "text": f"{name}（{path}）が main で赤: run {last['databaseId']}（{last['conclusion']}・{last['event']}・"
                                   f"{last['createdAt']}）{last['url']}。{span}"})
+        if hit := often(wf, runs, decided, runner, now):
+            found.append(hit)
         sched = sorted(when(r["createdAt"]) for r in runs_of(wf, runner, "--event", "schedule"))
         if len(sched) >= 2:
             gap = max(b - a for a, b in zip(sched, sched[1:]))

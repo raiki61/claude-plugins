@@ -6,6 +6,11 @@ gates の版ごとの、利用者に効く違いを新しい順に並べる。�
 
 ## [Unreleased]
 
+### Changed
+
+- プラグインの説明（`plugin.json` の description）を 1,065 字から 437 字に縮めた。4 本のゲートを 1 文ずつで書き、細かい振る舞いは各スキルの説明と README に任せる（頼み 4ff372）。
+- 投稿の前の検査（coldread）のスキルの説明に、手元の文書が初見に通じるかを確かめたいときは convergence-loops の firstread-loop を使う、と使い分けの 1 文を足した（頼み 4ff372）。
+
 ## [0.56.0] - 2026-11-28
 
 ### Changed
