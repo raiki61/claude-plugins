@@ -787,6 +787,39 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding="utf-8"), raw)
         self.assertEqual(ch.read_settings(self.path)[0], {"simpleHtmlViewer.autoRefresh": "off"})  # 注記と末尾の , を落として読める
 
+    def test_comment_shapes_one_line_block_crlf_and_nested_key(self):
+        # 1 行の {…}・/* */・CRLF・入れ子の同じ名前の key でも、注記を残して足し、中身を変えない
+        cases = [
+            '/* c */ {"a": {"workbench.editorAssociations": {"x": "y"}}, "b": "}{,\\""}',
+            '{ // c\r\n  "a": 1\r\n}\r\n',
+            '{ // c\n}\n',
+            '// c\n{"workbench.editorAssociations": {}}',
+        ]
+        for raw in cases:
+            with self.subTest(raw=raw):
+                self.path.write_text(raw, encoding="utf-8", newline="")
+                before = ch.read_settings(self.path)[0]
+                lines, ok = ch.merge_settings(self.path)
+                self.assertTrue(ok, lines)
+                text = self.path.read_bytes().decode("utf-8")
+                self.assertTrue("/* c */" in text or "// c" in text, text)
+                if "\r\n" in raw:
+                    self.assertNotIn("\n", text.replace("\r\n", ""))  # 改行が混ざらない
+                obj = ch.read_settings(self.path)[0]
+                self.assertEqual(ch.settings_gaps(obj), [])
+                for k, v in before.items():
+                    if k != ch.ASSOC_KEY:
+                        self.assertEqual(obj[k], v)
+
+    def test_comments_with_unreadable_shapes_are_not_written(self):
+        # null の紐付け（足すと key が 2 つになる）・閉じの無い注記は、書かずに止まる
+        for raw in ('// c\n{"workbench.editorAssociations": null}\n', '// c\n{"a": 1 /* 閉じない\n'):
+            with self.subTest(raw=raw):
+                self.path.write_text(raw, encoding="utf-8")
+                lines, ok = ch.merge_settings(self.path)
+                self.assertFalse(ok, lines)
+                self.assertEqual(self.path.read_text(encoding="utf-8"), raw)
+
     def test_check_mode_changes_nothing(self):
         home = pathlib.Path(self.tmp.name)
         (home / ".vscode-server").mkdir()

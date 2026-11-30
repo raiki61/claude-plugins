@@ -1215,14 +1215,14 @@ def _close_of(toks, k):
 
 
 def _member_value(toks, start, close, key):
-    """toks[start] の '{' の直下で key の値が始まる添字（無ければ None）。"""
-    depth, m = 0, start + 1
+    """toks[start] の '{' の直下で key の値が始まる添字（無ければ None）。同じ key が 2 つ有れば、json.loads と同じく後の方。"""
+    depth, m, found = 0, start + 1, None
     while m < close:
         t = toks[m][1]
         if depth == 0 and t.startswith('"') and m + 1 < close and toks[m + 1][1] == ":":
             try:
                 if json.loads(t) == key:
-                    return m + 2
+                    found = m + 2
             except ValueError:
                 pass  # 閉じの無い文字列。key でないので次へ
         if t in ("{", "["):
@@ -1230,7 +1230,7 @@ def _member_value(toks, start, close, key):
         elif t in ("}", "]"):
             depth -= 1
         m += 1
-    return None
+    return found
 
 
 def _line_indent(text, pos):
@@ -1263,20 +1263,21 @@ def _jsonc_add(text, key, value, inside=None):
         indent = _line_indent(text, first)  # 中の key が行の頭に在れば、その字下げにそろえる
     else:
         indent = _line_indent(text, toks[k][0]) + "    "
+    nl = "\r\n" if "\r\n" in text else "\n"  # 元の改行にそろえる
     member = indent + json.dumps(key, ensure_ascii=False) + ": " + json.dumps(value, ensure_ascii=False)
     last = toks[close - 1]
     end = last[0] + len(last[1])
     comma = "" if last[1] in ("{", ",") else ","  # 中が空か、もう , で終わっていれば足さない
     line_start = text.rfind("\n", 0, pos) + 1
     if not text[line_start:pos].strip():  # 閉じが行の頭に在る: その行の前に 1 行足す
-        return text[:end] + comma + text[end:line_start] + member + "\n" + text[line_start:]
-    return text[:end] + comma + text[end:pos] + "\n" + member + "\n" + _line_indent(text, toks[k][0]) + text[pos:]
+        return text[:end] + comma + text[end:line_start] + member + nl + text[line_start:]
+    return text[:end] + comma + text[end:pos] + nl + member + nl + _line_indent(text, toks[k][0]) + text[pos:]
 
 
 def _add_keeping_comments(raw, obj):
     """注記の有る設定の字に、足りない 2 つを字で差し込む。戻り値は (新しい字, 手で直す訳)。値の違う key は書き換えない。"""
     assoc = obj.get(ASSOC_KEY)
-    if assoc is not None and not isinstance(assoc, dict):
+    if ASSOC_KEY in obj and not isinstance(assoc, dict):  # null も入る（足すと key が 2 つになる）
         return None, f"{ASSOC_KEY} が {{…}} の形でない"
     if isinstance(assoc, dict) and ASSOC_GLOB in assoc and assoc[ASSOC_GLOB] != VIEW_TYPE:
         return None, f'{ASSOC_KEY} の "{ASSOC_GLOB}" に別の値が有る'
@@ -1319,7 +1320,7 @@ def merge_settings(path, now=None):
     if isinstance(obj.get(ASSOC_KEY), list):
         return [f"設定 {path} の {ASSOC_KEY} が古い形（並び）なので触らない。手で足す: " + "、".join(gaps)], False
     if comments:
-        text, why = _add_keeping_comments(path.read_text(encoding="utf-8"), obj)
+        text, why = _add_keeping_comments(path.read_bytes().decode("utf-8"), obj)  # CRLF を残すため改行を変えずに読む
         if text is None:
             return [f"設定 {path} は注記が有り、{why}ので書かない。手で足す: " + "、".join(gaps)], False
     else:
