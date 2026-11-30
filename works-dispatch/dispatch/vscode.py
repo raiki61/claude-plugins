@@ -1,7 +1,10 @@
-"""VS Code への口。dispatch が送り終えた PR の /catchup のページを、生きている VS Code の窓にタブで開く。
+"""VS Code への口。dispatch が送り終えた PR の /catchup のページを、ATTENTION_CATCHUP_OPEN=1 のときだけ、生きている VS Code の窓にタブで開く。
 
 dispatch は会話を何件も一度に起動するので、起動した会話には /catchup のページを開かせない（launch の
-ATTENTION_CATCHUP_OPEN=0）。その代わり、全件を送り終えた後にここで 1 回だけ、送った件のページを開く。
+ATTENTION_CATCHUP_OPEN=0）。その代わり、全件を送り終えた後にここで 1 回だけ、送った件のページを扱う。
+既定（旗が未設定）では開かず、ページの path を人に見せる 1 行に出すだけにする（持ち主が端末でクリックして開く）。
+VS Code はフォーカスを取らずに開く口を持たず、開くと持ち主が打っていた端末から入力が奪われる（持ち主 2026-12-01
+「vscodeのフォーカス取らないようにできますか」。attention の /catchup の既定と同じ。頼み 10caa7）。
 ページの置き場は attention の /catchup の決まり（~/.cache/attention/catchup/<owner>-<name>/<番号>.html）で、
 attention の中は読まない（vendor の決まり）。書かれていないページは開かない。
 
@@ -18,7 +21,7 @@ import shutil
 import subprocess
 import tempfile
 
-OPEN_ENV = "ATTENTION_CATCHUP_OPEN"  # 0 なら開かない（attention の /catchup と同じ旗）
+OPEN_ENV = "ATTENTION_CATCHUP_OPEN"  # 1 のときだけ開く。未設定と 0 は開かない（attention の /catchup と同じ旗）
 
 
 def page_path(repo, number, home=None):
@@ -69,7 +72,7 @@ def _run(argv, env):
 
 
 def open_pages(paths, env=None, home=None, run=_run, which=shutil.which):
-    """paths（書かれているページ）を、見つけた窓すべてにタブで開く。戻り値は人に見せる 1 行。"""
+    """OPEN_ENV=1 のときだけ、paths（書かれているページ）を見つけた窓すべてにタブで開く。戻り値は人に見せる 1 行。"""
     env = dict(os.environ if env is None else env)
     paths = [str(p) for p in paths]
     if not paths:
@@ -77,6 +80,9 @@ def open_pages(paths, env=None, home=None, run=_run, which=shutil.which):
     where = "、".join(paths)
     if env.get(OPEN_ENV) == "0":
         return f"/catchup のページは開いていない（{OPEN_ENV}=0）: {where}"
+    if env.get(OPEN_ENV) != "1":
+        return (f"/catchup のページは開いていない（VS Code は開くと打っていた端末からフォーカスを取るので、既定では開かない。"
+                f"path をクリックして開く。送るたびに開くなら {OPEN_ENV}=1）: {where}")
     try:
         cli = code_cli(home, which)
         if not cli:
