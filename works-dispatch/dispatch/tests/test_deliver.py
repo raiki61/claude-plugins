@@ -263,6 +263,43 @@ class Summary(unittest.TestCase):
         self.assertEqual(deliver.check({**items, "決め手": "原文だけ"}, ["決め手"]), ["決め手（原典の URL が無い）"])
         self.assertEqual(deliver.check(items, ["ブランチ", "試験"]), ["ブランチ（無いか空）", "試験（無いか空）"])
 
+    def test_the_review_field_is_checked_and_rendered(self):
+        # main に入れる前の見直し（頼み 5c841f。元は Anthropic の evaluator が 1 行目に返す PASS・NEEDS_WORK）。by と verdict はキーで比べる
+        for ok in ({"by": "inspector", "verdict": "pass"}, {"by": "cold-reader", "verdict": "needs_work", "why": "指摘の 2 件を直した"},
+                   {"by": "none", "why": "commit の無い頼み"}):
+            self.assertEqual(deliver.front_problems({"open": [], "review": ok}, deliver.DELIVER_FIELDS), [], ok)
+        cases = [("表（[review]", "見た"), ("by は inspector・cold-reader・none", {"by": "self", "verdict": "pass"}),
+                 ("by は inspector・cold-reader・none", {"verdict": "pass"}),
+                 ("verdict は pass・needs_work", {"by": "inspector"}), ("verdict は pass・needs_work", {"by": "inspector", "verdict": "PASS!"}),
+                 ("verdict を書かない", {"by": "none", "verdict": "pass", "why": "x"}),
+                 ("why が無いか空", {"by": "none"}), ("why が無いか空", {"by": "inspector", "verdict": "needs_work", "why": " "}),
+                 ("why は文字列", {"by": "none", "why": 1}), ("知らないフィールド「who」", {"by": "inspector", "verdict": "pass", "who": "x"})]
+        for want, review in cases:
+            bad = deliver.front_problems({"review": review}, deliver.DELIVER_FIELDS)
+            self.assertEqual(len(bad), 1, (review, bad))
+            self.assertIn(want, bad[0], review)
+        # 頼みの頭書きには書けない（納品だけのフィールド）
+        self.assertIn("知らないフィールド「review」", deliver.front_problems({"review": {"by": "none"}}, deliver.ASK_FIELDS)[0])
+        self.assertEqual(deliver.render_review({"by": "inspector", "verdict": "pass"}), "convergence-loops の inspector: 通った（pass）")
+        self.assertEqual(deliver.render_review({"by": "none", "why": "commit\nが無い"}), "見直し無し。commit が無い")
+        # 頭書きの例は TOML として読め、例の review は検査を通る
+        example = deliver.DELIVER_FORMAT.split(":\n", 1)[1].split("## 結論")[0]
+        data = deliver.front(example)[0]
+        self.assertEqual(deliver.front_problems(data, deliver.DELIVER_FIELDS), [])
+        self.assertEqual(data["review"], {"by": "inspector", "verdict": "pass"})
+
+    def test_the_review_item_is_required_only_when_the_role_lists_it(self):
+        items = {**deliver.parse(deliver.front(GOOD)[1], deliver.DEFAULT_ITEMS), deliver.OPEN: deliver.render_open([])}
+        self.assertNotIn(deliver.REVIEW, deliver.DEFAULT_ITEMS)
+        self.assertEqual(deliver.check(items, list(deliver.DEFAULT_ITEMS)[:3]), [])
+        (missing,) = deliver.check(items, ["結論", deliver.REVIEW])
+        self.assertIn("頭書きの [review] が無い", missing)
+        self.assertIn('by = "none"', missing)
+        self.assertEqual(deliver.check({**items, deliver.REVIEW: "x"}, [deliver.REVIEW]), [])
+        # 頼みの後ろに付ける返し方の文に、見直しの書き方が載るのは、役が求めるときだけ
+        self.assertIn("[review]", deliver.tail(["結論", deliver.REVIEW], "py /d.py"))
+        self.assertNotIn("[review]", deliver.tail(list(deliver.DEFAULT_ITEMS), "py /d.py"))
+
     def test_required_items_come_from_the_role_or_default(self):
         self.assertEqual(deliver.required_items(None), list(deliver.DEFAULT_ITEMS))
         self.assertEqual(deliver.required_items({"name": "サブエージェント", "deliver": None}), list(deliver.DEFAULT_ITEMS))
@@ -1584,6 +1621,45 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("納品の検査が通った", out)
         self.assertEqual(len(self.deliver_notices()), 1)
+
+    def test_a_role_that_lists_the_review_item_needs_the_review_in_the_front_matter(self):
+        # 役の deliver に「見直し」を書いた会社だけ、main に入れる前の見直しを納品で確かめる（頼み 5c841f）
+        self.shape('[[roles]]\nname = "調べ役"\ndeliver = ["結論", "決め手", "見直し", "残った疑問", "ブランチ"]\n')
+        summary = self.ask_then_summary(GOOD)
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("見直し（頭書きの [review] が無い", out)
+        self.assertIn("[review]", out)   # 書き方の例
+        self.assertEqual(out.rstrip().splitlines()[-1], deliver.REDO)
+        self.assertEqual(self.deliver_notices(), [])
+        # 本文の見出しで書いた物は送らない（頭書きに移させる）
+        pathlib.Path(summary).write_text(GOOD + "\n## 見直し\ninspector が見た\n", encoding="utf-8")
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 2, out)
+        self.assertIn(deliver.REVIEW_IN_BODY, out)
+        self.assertEqual(self.deliver_notices(), [])
+        pathlib.Path(summary).write_text(GOOD.replace("open = []", 'open = []\n[review]\nby = "none"'), encoding="utf-8")
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("why が無いか空", out)
+        pathlib.Path(summary).write_text(GOOD.replace("open = []", 'open = []\n[review]\nby = "inspector"\nverdict = "pass"'),
+                                         encoding="utf-8")
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 0, out)
+        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and "status" in r]
+        self.assertEqual(row["review"], {"by": "inspector", "verdict": "pass"})   # 台帳の行にも構造で残す（後で数えられる）
+        text = pathlib.Path(row["file"]).read_text(encoding="utf-8")
+        self.assertIn("## 見直し\nconvergence-loops の inspector: 通った（pass）", text)
+
+    def test_a_role_without_the_review_item_keeps_a_review_heading_as_a_free_section(self):
+        # 「見直し」を求めない役（既定の項目）は、見出しの「見直し」を決まった項目の外のセクションとしてそのまま送る
+        self.shape('[[roles]]\nname = "調べ役"\n')
+        summary = self.ask_then_summary(GOOD + "\n## 見直し\n読み返した\n")
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 0, out)
+        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and "status" in r]
+        self.assertIsNone(row["review"])
+        self.assertIn("## 見直し\n読み返した", pathlib.Path(row["file"]).read_text(encoding="utf-8"))
 
     def test_an_unknown_key_of_the_role_stops_deliver_and_ask(self):
         # 見本は my_notes の今の会社の形の骨組み。役「担当」の deliver_check を書き間違えると、ゲートが黙って外れる代わりに止まる（de978e）

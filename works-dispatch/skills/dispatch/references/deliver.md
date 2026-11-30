@@ -27,6 +27,18 @@ holder = "20261018-120448-b6778d"   # 受付番号（頼みか、閉じていな
 …
 ```
 
+- **見直しのフィールド**: 役の `deliver` に「見直し」を書いた役は、main に入れる前に変更を見せた見直し役と判定を、頭書きの `[review]` に書く（`[[open]]`・`open = []` より後ろ）。`by` は見直し役（`inspector`〔convergence-loops の inspector〕・`cold-reader`〔初見の読み手〕・見せていなければ `none`）、`verdict` は見直し役が最後に返した判定（`pass`・`needs_work`。見直し役には返事の 1 行目にこの語だけを書かせる。Anthropic の evaluator の形 https://github.com/anthropics/cwc-long-running-agents/blob/main/claude-code-config/.claude/agents/evaluator.md ）、`why` は `by` が `none` なら見せなかった訳、判定が `pass` でなければ指摘をどうしたか。欠けている・本文の見出しで書いた・形が違う要約は送らない。送る要約の「見直し」の項目は頭書きから機械が書き（`convergence-loops の inspector: 通った（pass）` など）、台帳の納品の行にも `review` で残す。`--deliver` は main に入れた後に打つので、欠けて止まったときにまだ見せていなければ、今ブランチの差分を見せ、直しを main に入れてから打ち直す。「見直し」を求めない役は `[review]` を書かなくてよく、書けば形だけ確かめて同じく送る。
+
+```toml
++++
+open = []
+[review]
+by = "inspector"
+verdict = "needs_work"
+why = "指摘の 2 件を直して main に入れた"
++++
+```
+
 - **要約の項目**: 既定は「結論」（3 行以内）・「決め手」（原文の一句と原典の URL）・「残った疑問」・「ブランチ」（書かなければ部署のブランチを機械が足す）。役ごとに会社の形（その会社の代表の clone の `.claude/company.toml`、無ければ設定の置き場の同じ書き方のファイル）の `[[roles]]` の `deliver` で替えられる（[roles.md](roles.md) の「役の中身と起動方法」で述べる、その役の `[[roles]]` の項目に書く）。`--ask` が渡す返し方の 1 文には、その役の要る項目と、項目に付く決まり（結論は 3 行以内・決め手には原典の URL が要る など）を書く。決め手の URL の決まりは、決め手の項目を持つ役すべてに掛かる（既定の項目に残しているのは調べものの役のため。要らない役は `deliver` から決め手を外す）。コードを書く部署なら、たとえば次のように書く:
 
 ```toml
