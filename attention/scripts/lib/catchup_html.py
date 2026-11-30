@@ -1072,7 +1072,7 @@ def open_in_vscode(path, env=None, home=None, run=run_code, which=shutil.which):
     if env.get(OPEN_ENV) == "0":
         return f"開いていない（{OPEN_ENV}=0）"
     if env.get(OPEN_ENV) != "1":
-        return NO_FOCUS_NOTE
+        return NO_FOCUS_NOTE + _assoc_note(home)  # 持ち主がクリックして開くときも、紐付けが無ければソースのまま出る
     try:
         cli = code_cli(home, which)
         if not cli:
