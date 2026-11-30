@@ -6,6 +6,8 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+## [0.179.0] - 2026-11-30
+
 ### Added
 
 - 納品の要約に、main に入れる前に変更を見せた見直し役と判定を書く項目「見直し」を足した。要約の頭書きの `[review]` に `by`（`inspector`・`cold-reader`・見せていなければ `none`）と `verdict`（`pass`・`needs_work`）を書き、`by` が `none` のときと判定が `pass` でないときは `why` に訳を書く。会社の形の役の `deliver` に「見直し」を書いた役だけに求め、欠けている・形が違う要約は送らない（既定の項目には入れないので、書かない会社と役の動きは変わらない）。台帳の納品の行にも `review` で残す。役の本文に文で書くだけだった「main に入れる前に文脈の無い見直し役に見せる」決まりを、機械で守らせるため（頼み 5c841f。元は Anthropic の evaluator が判定の語を 1 行目に返す形 https://github.com/anthropics/cwc-long-running-agents/blob/main/claude-code-config/.claude/agents/evaluator.md ）。
