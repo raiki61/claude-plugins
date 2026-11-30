@@ -7,7 +7,28 @@
       "Bash(sh tests/run.sh *)",
       "Bash(sh graphloops/tests/run.sh *)",
       "Bash(./tests/run.sh *)",
-      "Bash(./graphloops/tests/run.sh *)"
+      "Bash(./graphloops/tests/run.sh *)",
+      "Bash(bash works/tests/run.sh *)",
+      "Bash(sh works/tests/run.sh *)",
+      "Bash(./works/tests/run.sh *)",
+      "Bash(pytest *)",
+      "Bash(py.test *)",
+      "Bash(python -m pytest *)",
+      "Bash(python -m unittest *)",
+      "Bash(python graphloops/tests/simulate*)",
+      "Bash(python tests/mutate.py *)",
+      "Bash(python works/dev/selfcheck.py *)",
+      "Bash(python tests/land-check.py *)",
+      "Bash(python3 -m pytest *)",
+      "Bash(python3 -m unittest *)",
+      "Bash(python3 graphloops/tests/simulate*)",
+      "Bash(python3 tests/mutate.py *)",
+      "Bash(python3 works/dev/selfcheck.py *)",
+      "Bash(python3 tests/land-check.py *)",
+      "Bash(uv run *-m pytest*)",
+      "Bash(uv run pytest*)",
+      "Bash(uvx pytest*)",
+      "Bash(mutmut *)"
     ]
   }
 }
