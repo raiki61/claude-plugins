@@ -22,11 +22,11 @@ concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: false
 
-# **job は 5 種**（2026-09-29。validate は 2026-11-29 に足した）: 重い筋書きの台本の一式を OS × 組（shard）に分けて並べる test、pytest の置き場を丸ごと回す pytest、
-# 全組の名簿を集めて件数の和と全台本の和で見る検査を 1 か所で当てる shards、works の試験の全段を組に分けて回す works、公式の検査で配る形を見る validate。1 job に閉じていた頃は Windows が 18 分で律速だった
+# **job は 6 種**（2026-09-29。validate は 2026-11-29、dep-names は 2026-11-30 に足した）: 重い筋書きの台本の一式を OS × 組（shard）に分けて並べる test、pytest の置き場を丸ごと回す pytest、
+# 全組の名簿を集めて件数の和と全台本の和で見る検査を 1 か所で当てる shards、works の試験の全段を組に分けて回す works、公式の検査で配る形を見る validate、依存先の名前を照合する dep-names。1 job に閉じていた頃は Windows が 18 分で律速だった
 # （tests/run.sh 962 秒のうち graphloops の台本が 808 秒。runner の CPU は 4 で、job の中の並列はそこで頭打ち）。
 # 組の数 4 は、macOS が test・pytest に入っていた頃に macOS の同時実行の枠 5（組 4＋pytest 1）と全体の枠 20（組 12＋pytest 3＋まとめ 1）から決めた。
-# 今の 1 回の push は 16 の job（test の 8 組・pytest 2・shards 1・validate 1・macOS の works 4 組）で、全体の枠に収まる。
+# 今の 1 回の push は 17 の job（test の 8 組・pytest 2・shards 1・validate 1・dep-names 1・macOS の works 4 組）で、全体の枠に収まる。
 # **test・pytest の OS から macOS を外した**（持ち主の決め 2026-10-16: macOS の job が 40 分以上どれも動き出さず出荷が止まった）。
 # 今は ubuntu と windows の 2 つ。macOS で回すのは works の job だけ。
 jobs:
@@ -244,6 +244,30 @@ jobs:
       - name: claude plugin validate
         shell: bash
         run: python tests/plugin-validate.py
+  # **convergence-loops と graphloops の手順が名前で呼ぶ pr-review-toolkit:<名前> が、依存先に在るかを照合する**（convergence-loops/scripts/dep-names.py。
+  # 頼み 789e33）。依存先は claude-plugins-official の plugins/pr-review-toolkit で、convergence-loops は版の指定無しで入れる（訳は台本の頭の注）。
+  # ここで見るのは、このリポジトリの commit が呼ぶ名前を変えた・足したときの食い違い。**依存先は commit を固定して取る**（validate の job が claude の版を
+  # 固定するのと同じ訳: 依存先の main で照合すると、相手が改名した日に、このリポジトリの commit と関わりなく main が赤になり、赤の最初の手〔原因の commit を
+  # git revert で戻す〕が当たらない）。相手の main とのずれは、週 1 回の claude-latest.yml の dep-names-latest の job が先に拾う。
+  # 固定の commit を上げるのは、その job が赤になって呼ぶ名前を直したとき（上げる先は直した日の相手の main の commit）
+  dep-names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: anthropics/claude-plugins-official
+          ref: 0fbfda5a91f4adc311daca25acc99132f40f0b6e
+          path: .deps/claude-plugins-official
+          sparse-checkout: plugins/pr-review-toolkit
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: dep-names
+        shell: bash
+        run: python convergence-loops/scripts/dep-names.py --toolkit .deps/claude-plugins-official/plugins/pr-review-toolkit
   # **全組を待って和を検算する。** 組は自分の分しか走らせないので、全台本が 1 回ずつ走ったか（名簿の台本の名前で見る）と全台本の和で見る
   # 検査（判定語彙の到達・渡し方の当たり）はここでしか当たらない。--groups は test の matrix の os と同じ並び（CI_LINT_OK が縛る）
   shards:
