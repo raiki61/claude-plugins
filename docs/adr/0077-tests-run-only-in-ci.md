@@ -33,6 +33,13 @@
 - `tests/land-check.py` と、`tests/run.sh` の `scope`（変えた所だけを回すための入力の宣言）・`tests/land-known-red.txt` は消さない。今は回す所が無いが、手元で試験を回す形へ戻す決めが出たとき、選び方（0076 の決定 2）と落ちた試験の名前の出し方（0076 の決定 4）をそのまま使える。消すかは別の頼みで決める。
 - works の試験の決まり（`works/CLAUDE.md` の「出荷」の 1。手元で速い段とルートのチェックを回す）は、この決めを採った時は直さず、2026-11-24 に持ち主の「おしで」（works もそろえるかの問いへの答え）でこの決めにそろえた。
 
+### 3. 宣言の deny（2026-11-30 に足した）
+
+- `.claude/settings.json` の `permissions.deny` に、上の「手元で打たない物」の綴りを置く。前からの `tests/run.sh` と `graphloops/tests/run.sh` の 6 綴り（[0069](0069-engine-launches-skill-node-and-lanes.md)）に、`works/tests/run.sh`（`bash`・`sh`・直の `./`）・`pytest`・`python -m pytest`・`uv run … -m pytest`・`python -m unittest`・`graphloops/tests/simulate*.py`・`tests/mutate.py`・`mutmut`・`works/dev/selfcheck.py`・`tests/land-check.py` を足した。`python` で始まる綴りは `python` と `python3` の両方を書く。文で頼むだけでは、この決めのきっかけ（部署が手元で回して機械が重くなった）を止められなかったため。
+- deny は打ち間違いを止める柵で、境界ではない。Claude Code は命令の文字列の頭で照らすので、書いていない綴り（`/usr/bin/python3`・`python3.14`・`bash -c '…'`・台本の中から呼ぶ形）では抜ける。`&&` でつないだ後ろや、頭に環境変数を置いた形（`WORKS_TESTS=fast sh works/tests/run.sh`）には当たる（公式の permissions の文書の「What a Bash rule doesn't match」: "a deny or ask rule covers the invocation Claude usually produces and isn't a security boundary around the program"）。抜けた分は、この決めの文と、graphloops の engine の子の入口の拒み（0069 の `GRAPHLOOPS_ENGINE_CHILD`）が守る。
+- 当たらない物: `bash scripts/light-check.sh` と `--land` のゲートは、中で `python3 tests/value-rules.py` などを呼ぶだけで、上の綴りに当たらない（deny は Claude が Bash のツールに渡す文字列だけを見て、台本の中の呼び出しは見ない）。
+- graphloops の engine はこの deny を Bash を持つ子に写す（0069）。このリポジトリで engine を回すと、子（回す側のノード・任せ先・変異の検算の線）は Bash のツールから試験を打てない。この決めのとおりで、潰れる形は無い。engine が自分で走らせる宣言の検査（`.review-checks.json` の suite。`graphloops/rules/review-loop-tdd.py` の `run_suite` など）は engine の subprocess で、Bash のツールを通らないので deny に当たらない。
+
 ## 比べた案
 
 - **0076 のまま、`--land` のゲートで変更が当たる試験だけを回す**（捨てた案）: 部署の手元の試験を止めても、ゲートは部署の機械で 8〜25 分の試験を回す。持ち主の「テストはCIで回す」に合わない。
@@ -59,4 +66,5 @@
 - 持ち主の言葉（2026-11-23）: 上の「決めた人」。
 - 原典:
   - Winters・Manshreck・Wright 編『Software Engineering at Google』23 章「Continuous Integration」<https://abseil.io/resources/swe-book/html/ch23.html>（"After a change has been submitted, we use TAP to asynchronously run all potentially affected tests, including larger and slower tests."）
+  - Claude Code の公式の permissions の文書 <https://code.claude.com/docs/en/permissions>（決定 3 の deny の当たり方。"A deny or ask rule matches past any leading assignment"）
   - Martin Fowler「Continuous Integration」<https://martinfowler.com/articles/continuousIntegration.html>（"Usually the best way to fix the build is to revert the latest commit from the mainline"）
