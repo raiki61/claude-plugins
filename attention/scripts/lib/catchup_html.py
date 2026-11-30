@@ -10,9 +10,10 @@ next・unseen・explain・figure）だけを書く。端末に出すのはペー
 index.html が、ページごとに 1 行（件・件名・誰のターン・次の一手・更新・相対リンク）を並べる。index は
 各ページの頭に埋めた小さな JSON から毎回組み直す（並行して描くセッションが互いの行を消さない）。
 
-〈開き方〉持ち主は VS Code の Remote-SSH で、拡張 Simple HTML Viewer を使って見る。描いた後、
-ATTENTION_CATCHUP_OPEN=0 でなければ、生きている VS Code のウィンドウのすべてで開く。開けなくても catchup は
-失敗にしない（path は必ず出す）。
+〈開き方〉持ち主は VS Code の Remote-SSH で、拡張 Simple HTML Viewer を使って見る。描いた後は既定では開かず、
+path を出すだけにする（持ち主が端末でクリックして開く）。VS Code はフォーカスを取らずに開く口を持たず、開くと
+持ち主が打っていた端末から入力が奪われる（2026-12-01）。ATTENTION_CATCHUP_OPEN=1 なら、生きている VS Code の
+ウィンドウのすべてで開く。開けなくても catchup は失敗にしない（path は必ず出す）。
 
 〈部品の出どころ〉差分の文字列から file ごとの増減と、指摘の行を含む hunk の抜粋を作る所は、
 2026-10-15 に承認された試作（render.py）を写した。試作は catchup.py の文字の材料を読み直していたが、
@@ -43,7 +44,7 @@ INDEX_SLOT = "/*__INDEX__*/null"
 TITLE_SLOT = "<title>catchup</title>"
 INDEX_HEAD_BYTES = 16384  # ページの頭のこの量だけを読んで index の行を拾う（ページ全体は数百 KB ある）
 
-OPEN_ENV = "ATTENTION_CATCHUP_OPEN"  # 0 なら描いた後に VS Code で開かない（works-dispatch が起動する会話など）
+OPEN_ENV = "ATTENTION_CATCHUP_OPEN"  # 1 のときだけ描いた後に VS Code で開く。既定と 0 は開かない（0 は works-dispatch が起動する会話）
 # 外部コマンドを無制限に待たない（reflect.py の GIT_TIMEOUT_SEC と同じ秒）。code --status は生きた窓なら数秒、
 # 死んだ socket ならすぐ失敗する
 CODE_TIMEOUT_SEC = 20
@@ -1057,11 +1058,21 @@ def live_sockets(cli, socks, env, run=run_code):
     return [s for s in socks if run([cli, "--status"], {**env, "VSCODE_IPC_HOOK_CLI": s}) == 0]
 
 
+# 既定で開かない訳。VS Code はフォーカスを取らずに開く口を持たない: code の CLI の選択肢と、CLI が窓へ送る open の
+# 項目（fileURIs・forceReuseWindow など）にフォーカスの指定が無く、既存の窓に開くときは窓にフォーカスを移し
+# （windowsMainService の doOpenFilesInExistingWindow）、エディタもフォーカスを取る。拡張 Simple HTML Viewer にも
+# preserveFocus の設定や URI の受け口が無い（2026-12-01 に code 1.148.0 と拡張 0.1.0 で確かめた。頼み 415e63）
+NO_FOCUS_NOTE = ("開いていない（VS Code は開くと打っていた端末からフォーカスを取るので、既定では開かない。"
+                 f"上の path をクリックして開く。描くたびに開くなら {OPEN_ENV}=1）")
+
+
 def open_in_vscode(path, env=None, home=None, run=run_code, which=shutil.which):
-    """生きている窓のすべてで path を開く。戻り値は人に見せる 1 行（開けなくても例外にしない）。"""
+    """OPEN_ENV=1 のときだけ、生きている窓のすべてで path を開く。戻り値は人に見せる 1 行（開けなくても例外にしない）。"""
     env = dict(os.environ if env is None else env)
     if env.get(OPEN_ENV) == "0":
         return f"開いていない（{OPEN_ENV}=0）"
+    if env.get(OPEN_ENV) != "1":
+        return NO_FOCUS_NOTE
     try:
         cli = code_cli(home, which)
         if not cli:

@@ -8,7 +8,7 @@
 |---|---|---|
 | 材料 | 機械（`scripts/reflect.py --out`） | 会話・裏で起動された会話・commit・GitHub の動き・`/insights` の控え・持ち物・台帳を集める |
 | 判断 | `/reflect` を走らせる AI | 材料を読み、フィールドの JSON（`headline`・`proposals`・`insights`・`unseen`・`diary`）を書く |
-| 描く | 機械（`scripts/reflect.py --render`） | 雛形 `templates/reflect.html` に流し込み、台帳を更新し、日記を書き、VS Code で開く |
+| 描く | 機械（`scripts/reflect.py --render`） | 雛形 `templates/reflect.html` に流し込み、台帳を更新し、日記を書き、path を出す（`ATTENTION_CATCHUP_OPEN=1` なら VS Code で開く） |
 | 決める | 持ち主 | 提案を採るか、却下か、保留か（`reflect.py --decide`） |
 
 `--out` は材料を `~/.cache/attention/reflect/materials/<始まり>_<終わり>.json` に書き、1 行目にその path を出す。AI はフィールドをその隣に `<始まり>_<終わり>.fields.json` として書き、`--render <材料の path> <フィールドの path>` に渡す。
@@ -90,4 +90,4 @@
 6. 会話・commit・GitHub の動き（畳む）
 7. 見ていないもの（AI の `unseen` と、材料の `unseen` に機械が書いた申告。例: サブエージェントの記録はトークンに足していない）
 
-描いた後、`ATTENTION_CATCHUP_OPEN=0` でなければ、生きている VS Code の窓で開く（開く処理は `/catchup` と共用で、切り替えの `ATTENTION_CATCHUP_OPEN` も共通。開ける窓が無ければ開かず、誤りにもしない）。端末には、ページの path、`headline`、落とした提案・日記・開いたかの行を返す。
+描いた後、既定では開かない（VS Code は開くと端末からフォーカスを取る。catchup-spec.md の 5.10）。`ATTENTION_CATCHUP_OPEN=1` のときだけ、生きている VS Code の窓で開く（開く処理は `/catchup` と共用で、切り替えの `ATTENTION_CATCHUP_OPEN` も共通。開ける窓が無ければ開かず、誤りにもしない）。端末には、ページの path、`headline`、落とした提案・日記・開いたかの行を返す。

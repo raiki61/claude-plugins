@@ -661,7 +661,8 @@ class VscodeTest(unittest.TestCase):
             p.write_text("")
             os.utime(p, (1000 + i, 1000 + i))
             self.socks.append(str(p))
-        self.env = {"TMPDIR": str(self.dir) + os.sep}
+        # 開くのは ATTENTION_CATCHUP_OPEN=1 のときだけ（既定は開かない。test_default_does_not_open）
+        self.env = {"TMPDIR": str(self.dir) + os.sep, "ATTENTION_CATCHUP_OPEN": "1"}
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -694,6 +695,17 @@ class VscodeTest(unittest.TestCase):
         calls.clear()
         self.assertIn("ATTENTION_CATCHUP_OPEN=0", ch.open_in_vscode("/p", env=dict(self.env, ATTENTION_CATCHUP_OPEN="0"),
                                                                    run=run, which=lambda n: "/bin/code"))
+        self.assertEqual(calls, [])
+
+    def test_default_does_not_open(self):
+        # VS Code は開くと打っていた端末からフォーカスを取り、取らずに開く口が無い。既定では code を 1 度も呼ばず、
+        # path をクリックして開くことと、開かせる旗を 1 行で言う（頼み 415e63）
+        run, calls = self.fake(set(self.socks))
+        for env in ({"TMPDIR": self.env["TMPDIR"]}, dict(self.env, ATTENTION_CATCHUP_OPEN="yes")):
+            msg = ch.open_in_vscode("/p", env=env, home=self.dir, run=run, which=lambda n: "/bin/code")
+            self.assertEqual(msg, ch.NO_FOCUS_NOTE)
+            self.assertIn("ATTENTION_CATCHUP_OPEN=1", msg)
+            self.assertIn("フォーカス", msg)
         self.assertEqual(calls, [])
 
     def test_open_says_when_the_preview_association_is_missing(self):
