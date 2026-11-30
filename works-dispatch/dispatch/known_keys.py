@@ -50,7 +50,7 @@ CONFIG = {
     "repos": ("repo", "second_prompt_file", "source", "copy_files", "copy_from", "gh_user"),
 }
 CONFIG_RETIRED = {
-    "": {"reset_soon_hours": "週の切り替わりの近さは、アカウントを選ぶ点数（週の残り ÷ 切り替わりまでの時間）に入ったので、"
+    "": {"reset_soon_hours": "週の切り替わりの近さは、アカウントを選ぶ点数（5 時間の残りの割合 ÷ 週の切り替わりまでの時間）に入ったので、"
                              "24 時間などの線は要らなくなった。設定から消してよい"},
     "repos": {"clone_root": "0.3.0 で外した。作業場はブランチごとの git worktree で作る。設定から消してよい",
               "task_cwd": "0.5.0 で外した。部署は自分の作業場で起動する。設定から消してよい"},
