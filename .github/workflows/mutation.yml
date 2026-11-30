@@ -50,18 +50,18 @@ jobs:
     steps:
       # 基点の commit が要る（--auto・--changed-since の git diff）
       - &checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
       # test.yml と同じ版を測る（README が宣言した下限）
       - &setup_python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       # tests/mutate.py の PYTEST（uv run --no-project --with pytest==… ）を起動する。無いと pytest の段が撃てない（no-test）まま台本だけで撃つ
-      # v8 から動くメジャーのタグ（@v10）は無い。完全な版で固定する（v10.1.0 から uv のダウンロードを astral-sh/versions のチェックサムで確かめる）
+      # v8 から動くメジャーのタグ（@v10）は無い。完全な版（の commit の SHA。scripts/action-pins.py）で固定する（v10.1.0 から uv のダウンロードを astral-sh/versions のチェックサムで確かめる）
       - &setup_uv
-        uses: astral-sh/setup-uv@v10.2.0
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           version: "0.11.29"
       # tests/run.sh の YAML を読む検査（CI の設定・スキルの説明・手順書の頭）が使う YAML の読み手。版と入れる先は test.yml の install pyyaml と同じ。
@@ -100,7 +100,7 @@ jobs:
       - &upload_shard
         name: 組の報告を残す
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           # v4 は同じ名前へ複数の job から上げられない
           name: mutation-shard-${{ runner.os }}-${{ strategy.job-index }}
@@ -136,7 +136,7 @@ jobs:
       - *checkout
       - *setup_python
       # 成果物ごとに別のディレクトリへ展開する（merge-multiple は使わない。同じファイル名がぶつかったときの結果が定まっていない）
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: mutation-shard-${{ matrix.os }}-*
           path: shards
@@ -145,7 +145,7 @@ jobs:
         run: python tests/mutate.py --merge shards/*/shard.json --out mutation-report.json
       - name: まとめた報告を残す（次の撃ち直しの --reuse に使える）
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mutation-report-${{ matrix.os }}
           path: mutation-report.json
@@ -166,7 +166,7 @@ jobs:
       - *setup_uv
       # 撃ち比べる腕も組の job と同じ検査で撃つ（YAML を読む検査を見送らない）
       - *setup_pyyaml
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: mutation-report-Linux
       - name: 写しの使い回しと腕ごとの作り直しの撃ち比べ
@@ -177,7 +177,7 @@ jobs:
         run: python tests/mutate.py -j 4 --confirm-survivors --same-as mutation-report.json --out fresh-report.json
       - name: 撃ち比べの報告を残す
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: same-as-report
           path: fresh-report.json
@@ -213,7 +213,7 @@ jobs:
           exit "$rc"
       - name: mutmut の結果を残す
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mutmut-results-${{ runner.os }}
           path: mutmut-results.txt
@@ -273,7 +273,7 @@ jobs:
           cosmic-ray dump cr.sqlite > cosmic-ray-dump.jsonl
       - name: cosmic-ray の結果を残す
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cosmic-ray-report
           path: |

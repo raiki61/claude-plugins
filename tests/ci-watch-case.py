@@ -26,6 +26,8 @@
   無い clone でも直し済みとみて 0 で黙る（ほかの機械の clone から直した赤）。桁の違う番号には当てない。git log が読めなければ知らせる。
   直し済みの run より新しい赤の run が決着すれば、その run の commit から読み直して知らせる。直し済みとみた赤は知らせ済みに足さず、
   前に知らせた記録も消さない。ほかの workflow の直していない赤と並べば、そちらだけを知らせる
+- often: 直近 7 日に main で赤が始まった回（緑の次の赤。続いた赤は 1 回）が 2 回より多ければ、ADR 0077 の見直す条件として知らせる。
+  2 回まで・7 日より前の赤・落ちた job がどれも step 0 の取り消しの赤は数えない。読む数が 7 日を覆わなければ、7 日の分を引き直す
 - title: このツールの頼みは、題でなく works-dispatch の外れの行（tool と ask）で見分ける。同じ題でも外れの行の無い頼みと、ほかの
   ツールの外れの頼みは数えない
 """
@@ -472,6 +474,32 @@ def fixed_by_commit():
     print("FIXED_BY_COMMIT_OK")
 
 
+def often():
+    ago = lambda **kw: (NOW - datetime.timedelta(**kw)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # 新しい順。赤が始まったのは 10・7（8 と続いた赤は 1 回）・5 の 3 回で、どれも 7 日の内。最新は緑なので、赤の件は出ない
+    three = [r(11, "success", "f", ago(hours=1)), r(10, "failure", "e", ago(days=1)), r(9, "success", "d", ago(days=1, hours=1)),
+             r(8, "failure", "c", ago(days=2)), r(7, "failure", "b", ago(days=2, hours=1)), r(6, "success", "6", ago(days=3)),
+             r(5, "failure", "5", ago(days=4)), r(4, "success", "4", ago(days=8))]
+    key = f"{TEST['path']}:often"
+    check([x["databaseId"] for x in cw.red_starts(three)] == [10, 7, 5], f"赤の始まりを、続いた赤を 1 回にして数えない: {cw.red_starts(three)}")
+    d = setup()
+    code, out = go(Fake(d, [TEST], {1: three}))
+    check(code == 1 and "0077" in out and "example.invalid" not in out and told(d) == [key],
+          f"7 日に 3 回始まった赤を、見直す条件の件（workflow ごとに 1 つの鍵）だけで知らせない: {code} {out}")
+    two = three[:5] + [r(6, "success", "6", ago(days=3)), r(5, "failure", "5", ago(days=9)), r(4, "success", "4", ago(days=10))]
+    code, out = go(Fake(setup(), [TEST], {1: two}))
+    check(code == 0 and "0077" not in out, f"7 日の内に 2 回だけ始まった赤（7 日より前の 1 回は数えない）を知らせた: {code} {out}")
+    idle = [{"name": "works 0", "conclusion": "cancelled", "steps": []}]
+    code, out = go(Fake(setup(), [TEST], {1: three}, jobs={5: idle}))
+    check(code == 0 and "0077" not in out, f"ランナーを割り当てられなかった赤を数えた: {code} {out}")
+    # 読む数（RUNS）が緑の run で埋まって 7 日を覆わなければ、7 日の分を引き直す（偽物の gh は --created を見ずに全部を返す）
+    full = [r(1000 + i, "success", "9", ago(minutes=i + 1)) for i in range(cw.RUNS)] + three[1:]
+    d = setup()
+    code, out = go(Fake(d, [TEST], {1: full}))
+    check(code == 1 and told(d) == [key], f"読む数の外の 7 日の赤を引き直さない: {code} {out}")
+    print("OFTEN_OK")
+
+
 def title():
     # このツールの頼みは、題（nodes/tools.py の miss_title。人が読む字）でなく、works-dispatch が回す前に書く外れの行で見分ける。
     # 題が同じでも外れの行の無い頼み（人が同じ題で打った頼み）と、ほかのツールの外れが回した頼みは数えない
@@ -487,4 +515,4 @@ def title():
 
 if __name__ == "__main__":
     {"red-range": red_range, "told-while-open": told_while_open, "cross": cross, "reopen-after-close": reopen_after_close, "age": age,
-     "unreadable": unreadable, "limited": limited, "unreachable": unreachable, "fixed-by-commit": fixed_by_commit, "title": title}[sys.argv[1]]()
+     "unreadable": unreadable, "limited": limited, "unreachable": unreachable, "fixed-by-commit": fixed_by_commit, "often": often, "title": title}[sys.argv[1]]()

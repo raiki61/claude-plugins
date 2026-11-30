@@ -53,7 +53,7 @@ jobs:
     steps:
       # 履歴を丸ごと取る。tests/run.sh の VERSION_BUMP_OK が、plugin.json の version を最後に変えた commit より後の変更を
       # 履歴から引く（既定の深さ 1 では辿れず、その検査は赤になる）
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
       # **README が宣言した最小版を 1 本固定して測る。** runner の既定に任せると、宣言した下限で
@@ -63,7 +63,7 @@ jobs:
       # 3.9 から 3.12 へ上げた（2026-09-13）: 手元の python は 3.14 で、3.9 でだけ落ちる構文（f-string の中の
       # 同じ引用符の入れ子は 3.12 以降）が手元の全件緑をすり抜けて 3 OS すべてを赤にした。ast.parse の
       # feature_version=(3,9) もこの差を捕まえない（構文木でなくトークナイザの違い）。**測れない下限を宣言しない**
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       # **shell の静的検査は定番解（shellcheck）で。** 自作の正規表現は for の位置しか見なかった。
@@ -84,6 +84,14 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.shard == 0
         shell: bash
         run: find . -name '*.sh' -not -path './.git/*' -print0 | xargs -0 shellcheck -S warning
+      # **workflow の書き方は actionlint で見る**（重複した key・式の型・危ない式の展開。足した訳と版の選び方は scripts/actionlint.sh の頭）。
+      # 版は scripts/actionlint.sh の ACTIONLINT_PY と同じ値（違えば台本が 3 で終わって赤）。上の段で入れた shellcheck を run: の中のシェルに当てる
+      - name: actionlint
+        if: matrix.os == 'ubuntu-latest' && matrix.shard == 0
+        shell: bash
+        run: |
+          python -m pip install actionlint-py==1.7.12.25
+          bash scripts/actionlint.sh
       # shell: bash を明示しないと Windows では PowerShell になり、pipefail も付かない。
       # 組の指定は段の env で渡す（runner の文脈は job の env では使えない）。tests/run.sh は graphloops の 1 検査にだけ渡す
       - name: tests/run.sh
@@ -98,7 +106,7 @@ jobs:
         run: bash tests/run.sh
       # 組の名簿（件数・台本の本数・全台本の和で見る検査の到達）を shards へ渡す。名前は組ごとに別（v4 は同じ名前を複数の job から上げられない）
       - name: upload shard manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: gl-shard-${{ matrix.os }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/gl-shard
@@ -112,10 +120,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       # 台帳（graphloops/tests/py/ledger.py）は前の版で見張っていた台本を基の git の版から読むので、全履歴を取る
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       # **pytest の置き場（graphloops/tests/py/）を丸ごと回す。** 依存は開発の間だけで、ここで入れる（README の必須には
@@ -175,10 +183,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       # works の試験は git の全履歴を引く（test_adapter・test_impact ほか）
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         id: python
         with:
           python-version: "3.12"
@@ -189,7 +197,7 @@ jobs:
         shell: bash
         run: python -m pip install pyyaml==6.0.3 pytest==9.1.1
       # uv の版は mutation.yml の setup_uv と同じ値にそろえる
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           version: "0.11.29"
       # UV_PYTHON で uv が起動する解釈系を上の 3.12 に決める（uv の既定は自分の管理する版を選びうる）。落とし直しも禁じる
@@ -209,13 +217,14 @@ jobs:
   # 落としが止まったら 3 回まで入れ直す。https://github.com/anthropics/claude-plugins-official/blob/0fbfda5a91f4adc311daca25acc99132f40f0b6e/.github/workflows/validate-plugins.yml ）。
   # **版は固定する**（向こうは @latest）。latest だと、Anthropic が警告を足した日に、このリポジトリの commit と関わりなく main が赤になり、
   # 赤の最初の手（原因の commit を git revert で戻す。docs/adr/0073-land-bumps-and-no-tags.md）が当たらない。
-  # 版を上げるのは、手元の claude（自動で上がる）で `claude plugin validate .` が新しい警告を出したときと、この段を直すとき
+  # 最新の版とのずれは、週 1 回の claude-latest.yml（最新の claude で同じ検査を回す。赤でも main は止めない）が先に拾う。
+  # 版を上げるのは、claude-latest.yml が赤になって直したときと、手元の claude（自動で上がる）で `claude plugin validate .` が新しい警告を出したときと、この段を直すとき
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - name: install claude
@@ -241,12 +250,12 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - name: download shard manifests
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: gl-shard-*
           path: gl-shards
