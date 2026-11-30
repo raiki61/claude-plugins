@@ -13,11 +13,11 @@ resolves against tags」）うえ、同じ版の中の名前の変更は止め�
 使い方:
     python3 dep-names.py --toolkit <pr-review-toolkit の置き場> [調べる置き場 ...]
 
-`--toolkit` は相手のプラグインの根（`agents/`・`commands/`・`skills/` を持つフォルダ）。手元に入っていれば
+`--toolkit` は相手のプラグインのルート（`agents/`・`commands/`・`skills/` を持つフォルダ）。手元に入っていれば
 `~/.claude/plugins/cache/claude-plugins-official/pr-review-toolkit/<版>/`（`CLAUDE_CONFIG_DIR` を設定しているなら
 その下の `plugins/cache/...`）、無ければ
 https://github.com/anthropics/claude-plugins-official の `plugins/pr-review-toolkit/` を clone した物を渡す。
-調べる置き場を省くと、このプラグインの根と、隣に graphloops の置き場が在ればその graphs/・prompts/・skills/
+調べる置き場を省くと、このプラグインのルートと、隣に graphloops の置き場が在ればその graphs/・prompts/・skills/
 （graphloops の review-loop のグラフはレンズを 1 つずつ名指しで呼ぶ）を調べる。CHANGELOG.md は過去の記録なので除く。
 
 終わりの値: 0 = 全部在る ／ 1 = 無い名前が在る ／ 2 = 照合できなかった（相手の置き場に何も無い・呼んでいる名前が
@@ -87,19 +87,19 @@ def referenced(paths):
 
 
 def default_paths():
-    """このプラグインの根と、隣の graphloops（在るときだけ。プラグインとして入れた実体の隣には無い）"""
+    """このプラグインのルートと、隣の graphloops（在るときだけ。プラグインとして入れた実体の隣には無い）"""
     gl = ROOT.parent / "graphloops"
     return [ROOT] + [gl / d for d in ("graphs", "prompts", "skills") if (gl / d).is_dir()]
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--toolkit", required=True, type=pathlib.Path, help="pr-review-toolkit のプラグインの根")
-    ap.add_argument("paths", nargs="*", type=pathlib.Path, help="調べる置き場（省くとこのプラグインの根）")
+    ap.add_argument("--toolkit", required=True, type=pathlib.Path, help="pr-review-toolkit のプラグインのルート")
+    ap.add_argument("paths", nargs="*", type=pathlib.Path, help="調べる置き場（省くとこのプラグインのルートと、隣の graphloops の graphs/・prompts/・skills/）")
     a = ap.parse_args()
     have = provided(a.toolkit)
     if not have:
-        print(f"{a.toolkit}: agents/・commands/・skills/ に何も無い（{PLUGIN} の根を渡したか確かめる）", file=sys.stderr)
+        print(f"{a.toolkit}: agents/・commands/・skills/ に何も無い（{PLUGIN} のルートを渡したか確かめる）", file=sys.stderr)
         return 2
     paths = a.paths or default_paths()
     missing = [p for p in paths if not p.exists()]
