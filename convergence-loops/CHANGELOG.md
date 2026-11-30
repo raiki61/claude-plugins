@@ -6,6 +6,8 @@ convergence-loops（`/review-loop`・`/research-loop`・`/doctor-loop`・`/first
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-11-30
+
 ### Added
 
 - `scripts/dep-names.py` を足した。手順書が呼ぶ `pr-review-toolkit:<名前>`（エージェントとコマンド）が、依存先の pr-review-toolkit に今も在るかを照合し、無い名前を呼んでいる行と一緒に出す（依存先が名前を変えた・消したときに気づくため）。
