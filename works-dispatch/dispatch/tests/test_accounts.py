@@ -68,26 +68,26 @@ class Rank(unittest.TestCase):
         self.assertEqual(names(accounts.rank(ACCTS, lim, 95, NOW, {"p3": 18})), ["p2", "main", "p1", "p3"])
 
     def test_an_account_past_the_early_mark_waits_behind_the_others(self):
-        # 区切りで早めに移す目安（90%）に達し、1 時間より先まで戻らないアカウントは、立ててもすぐ early がほかへ移すので後ろへ
+        # 区切りで早めに移す目安（既定 93%）に達し、1 時間より先まで戻らないアカウントは、立ててもすぐ early がほかへ移すので後ろへ
         lim = {"main": {"seven_day": window(86, NOW + hours(87.6)), "five_hour": None},
                "p1": {"seven_day": window(88, NOW + hours(97.6)), "five_hour": None},
-               "p2": {"seven_day": window(91, NOW + hours(72.6)), "five_hour": None},
+               "p2": {"seven_day": window(94, NOW + hours(72.6)), "five_hour": None},
                "p3": {"seven_day": window(30, NOW + hours(160.6)), "five_hour": None}}
         got = accounts.rank(ACCTS, lim, 95, NOW)
         self.assertEqual(names(got), ["main", "p1", "p3", "p2"])
         self.assertEqual((by(got, "p2")["held"], by(got, "p2")["eligible"]), (True, True))
-        self.assertEqual(accounts.early(got, "p2", 90, 1, NOW)["to"], "main")   # 早めに移す先も同じ順の頭
+        self.assertEqual(accounts.early(got, "p2", 93, 1, NOW)["to"], "main")   # 早めに移す先も同じ順の頭
         # 目安を設定で上げれば後ろへ回さない
-        self.assertEqual(names(accounts.rank(ACCTS, lim, 95, NOW, early_percent=92))[0], "p2")
+        self.assertEqual(names(accounts.rank(ACCTS, lim, 95, NOW, early_percent=95))[0], "p2")
         # 達した枠が 1 時間以内に戻るなら後ろへ回さない（early も移さない）。切り替わりが最も早いので頭
-        lim["p2"]["seven_day"] = window(91, NOW + hours(0.5))
+        lim["p2"]["seven_day"] = window(94, NOW + hours(0.5))
         got = accounts.rank(ACCTS, lim, 95, NOW)
         self.assertEqual((names(got)[0], by(got, "p2")["held"]), ("p2", False))
         # 5 時間の枠で達したときも同じ
-        lim["p2"] = {"seven_day": window(50, NOW + hours(20)), "five_hour": window(91, NOW + hours(3))}
+        lim["p2"] = {"seven_day": window(50, NOW + hours(20)), "five_hour": window(94, NOW + hours(3))}
         self.assertEqual(names(accounts.rank(ACCTS, lim, 95, NOW))[-1], "p2")
         # 全部が目安に達していれば、その中で切り替わりの早い順。why がそれを言う
-        lim = {k: {"seven_day": window(92, NOW + hours(h)), "five_hour": None}
+        lim = {k: {"seven_day": window(94, NOW + hours(h)), "five_hour": None}
                for k, h in (("main", 50), ("p1", 30), ("p2", 70), ("p3", 90))}
         got = accounts.rank(ACCTS, lim, 95, NOW)
         self.assertEqual(names(got), ["p1", "main", "p2", "p3"])

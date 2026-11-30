@@ -615,12 +615,12 @@ class Move(unittest.TestCase):
         self.assertEqual((seen, self.stopped), ([], []))
 
     def test_if_changed_moves_early_at_the_break_when_the_account_nears_its_limit(self):
-        # 起動の設定は同じでも、今のアカウントの枠が早めに移す目安（既定 90%）に達し、すぐ戻らなければ、空いているアカウントへ移す
+        # 起動の設定は同じでも、今のアカウントの枠が早めに移す目安（既定 93%）に達し、すぐ戻らなければ、空いているアカウントへ移す
         # （上限に当たってから移ると、ターンの途中で切られて作業が消える。受付 215886）
         self.changed_world(role.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
         far = 10 * 3600
-        self.ports.limits_seq = [{"a1": {"five_hour": {"used_percentage": 92, "resets_at": far}, "seven_day": {"used_percentage": 50}},
+        self.ports.limits_seq = [{"a1": {"five_hour": {"used_percentage": 94, "resets_at": far}, "seven_day": {"used_percentage": 50}},
                                   "a2": {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}}]
         seen, task = self.fake_task()
         with mock.patch.object(dispatch, "_task", task):
@@ -632,13 +632,13 @@ class Move(unittest.TestCase):
             self.assertIn(account, got["brief"])
         (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
         self.assertEqual((moved["from"], moved["to"], moved["why"], moved["status"]), ("a1", "a2", move.EARLY, "done"))
-        self.assertIn("5 時間の枠 92%", moved["detail"])
+        self.assertIn("5 時間の枠 94%", moved["detail"])
 
     def test_an_early_move_that_cannot_start_is_not_tried_again_on_the_same_account(self):
         # 起動できずに前の会話へ戻したら、同じ先へは区切りのたびに止めて戻すのを繰り返さない
         self.changed_world(role.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
-        hot = {"five_hour": {"used_percentage": 92, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
+        hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
         cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
         self.ports.limits_seq = [{"a1": hot, "a2": cool}, {"a1": hot, "a2": cool}]
         seen, task = self.fake_task(rc=1)
@@ -656,7 +656,7 @@ class Move(unittest.TestCase):
         # 止めて戻すのを繰り返す。2026-10-29、works-factory の変更のレビューで main → p1・main → p2 を約 25 秒おきに 30 回ほど）
         self.changed_world(role.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1", wake.MOVE_KEPT: "a3"}, self.g)
-        hot = {"five_hour": {"used_percentage": 92, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
+        hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
         cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
         self.ports.limits_seq = [{"a1": hot, "a2": cool}]
         seen, task = self.fake_task(rc=1)
@@ -671,7 +671,7 @@ class Move(unittest.TestCase):
         self.changed_world(role.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
         self.g.heads[os.path.realpath(self.place)] = None
-        hot = {"five_hour": {"used_percentage": 92, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
+        hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
         cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
         full = {"five_hour": {"used_percentage": 100, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
         self.ports.limits_seq = [{"a1": hot, "a2": cool}, {"a1": full, "a2": cool}, {"a1": full, "a2": cool}]   # --if-changed は控えを読む前に断る
@@ -696,10 +696,10 @@ class Move(unittest.TestCase):
         # 移る先が目安に届く・達した枠がすぐ戻るときは移さず、訳を台帳に status skipped で残す
         self.changed_world(role.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
-        hot = {"five_hour": {"used_percentage": 92, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
-        soon = {"five_hour": {"used_percentage": 92, "resets_at": 1800}, "seven_day": {"used_percentage": 50}}
+        hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
+        soon = {"five_hour": {"used_percentage": 94, "resets_at": 1800}, "seven_day": {"used_percentage": 50}}
         cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
-        self.ports.limits_seq = [{"a1": hot, "a2": {"five_hour": {"used_percentage": 91}, "seven_day": {"used_percentage": 1}}},
+        self.ports.limits_seq = [{"a1": hot, "a2": {"five_hour": {"used_percentage": 93}, "seven_day": {"used_percentage": 1}}},
                                  {"a1": soon, "a2": cool}]
         seen, task = self.fake_task()
         with mock.patch.object(dispatch, "_task", task):
