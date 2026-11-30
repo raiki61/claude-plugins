@@ -707,6 +707,14 @@ class VscodeTest(unittest.TestCase):
             self.assertIn("ATTENTION_CATCHUP_OPEN=1", msg)
             self.assertIn("フォーカス", msg)
         self.assertEqual(calls, [])
+        # 開かなくても、持ち主がクリックして開くページがソースのまま出るなら添える
+        settings = ch.settings_path(self.dir)
+        settings.parent.mkdir(parents=True)
+        settings.write_text('{"git.repositoryScanMaxDepth": 3}\n', encoding="utf-8")
+        msg = ch.open_in_vscode("/p", env={"TMPDIR": self.env["TMPDIR"]}, home=self.dir, run=run, which=lambda n: "/bin/code")
+        self.assertTrue(msg.startswith(ch.NO_FOCUS_NOTE))
+        self.assertIn("紐付けが無い", msg)
+        self.assertEqual(calls, [])
 
     def test_open_says_when_the_preview_association_is_missing(self):
         # 紐付けが無いと code は HTML をソースのまま開き、開いたこと自体は成功に見える。黙らずに添える
