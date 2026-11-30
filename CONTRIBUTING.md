@@ -68,3 +68,19 @@ uv run --no-project --with pytest python -m pytest tests/py   # ルートの pyt
 - **到達のチェック**: `VOCAB_REACHED`・`EXPECTED_SIM_REACHED`。テストの数でなく、graphloops の模擬実行の台本（`graphloops/tests/simulate.py` などが回す、決まった筋書きの試走）が、判定語彙（レビューの判定に使う語の集まり）などのうち何通りの値まで届いたかの数。定数を書く場所と実測との突合の式は `tests/run.sh` のラチェットの表（到達の数の定数ごとに、実測と等しいかを比べる式を固定した表）が導く。台本を足して届く値が増えたら、その同じ commit で定数を実測の値に直す。この行の名前がラチェットの表とずれると `tests/run.sh` が赤くなる
 - **変異テスト**: ルートの `.review-checks.json` の `mutation` の段（`{"argv": […], "arms": "<腕の一覧のパス>"}`）。腕の一覧は `tests/mutations.json`、実行器は `tests/mutate.py`。engine はこの段を走らせず、ゲートの検算・変異の検算の線（周の締めを待たずに並行で回す変異の検算）・最後のゲート（収束の前に最終の版で撃ち直す変異の検算）の役のプロンプトに名指しとして貼る（段が無いリポジトリでは、役が対象リポジトリの側の散文を探す）。段の書き損じはこの段だけの誤りになり、テスト一式は止めない。ツール名のチェック（`tests/run.sh`）は禁止語をこの宣言から導く。口（変わったファイルの腕だけ撃つ・起点の版から機械で腕を作る・期限を受ける・前の結果を持ち越す・返答の形を組む）の綴りは `python3 tests/mutate.py --help` が正本。腕の字列が今の版に在るかは `tests/run.sh` が毎回見る
 - **変異テストを手元で撃たない決まり**: このリポジトリは変異テストを CI だけで撃つ（持ち主の方針。置き場は `git rev-parse --git-common-dir` の下の `graphloops/policy.md`）。review-loop のグラフの run は、その決まりが効いている間、`init` に `--input gates=merge` を足す
+
+### review-loop が重要として報告する、このリポジトリの決まり破り（このリポジトリの宣言）
+
+`/review-loop` が「固有規約の把握」でここを読んだら、差分に次の決まり破りがあれば、ふつうの不具合と同じく [block]（必ず直す指摘）として報告し、破った決まりを正本（ルートの `CLAUDE.md` など）から引いて書く。
+
+一覧は決まりの写しでなく索引で、決まりの中身と訳は正本が持つ。機械が止める物は、`REVIEW.md` の「固有規約の把握」の決め（機械で既に赤くなる検査は緑の確認だけに留める）のとおり、軽い検査（`bash scripts/light-check.sh`）が緑かを確かめるだけにする。
+
+- 試験を手元で回した、または回す手順を足した（`bash tests/run.sh`・`sh works/tests/run.sh`・pytest・unittest・模擬実行の台本・変異テスト。サブエージェントに回させるのも入る）。正本: ルートの `CLAUDE.md` の「試験」と `docs/adr/0077-tests-run-only-in-ci.md`。上の「動作確認」のセクション全体（コードブロックと、`FAIL_ON_SKIP=1 bash tests/run.sh` などの散文）は、手で clone して直す人のための物で、部署（works-dispatch が頼みごとに立てる AI の会話）には当たらない。
+- 部署のブランチの差分が `works/` と `works-factory/` のコードと試験に触った。正本: ルートの `CLAUDE.md` の「試験」（どの部署も触らない）。works の直しを流す darkfactory の run と持ち主の直しは、この決まりの外。
+- 英語の区画（`# terms: english-begin` と `# terms: english-end` で囲んだ行）に日本語の字が残った、または区画が閉じていない。正本: ルートの `CLAUDE.md` の「会話」。軽い検査の `scripts/terms.py` が止めるので、緑を確かめるだけ。
+- 確かめの試し（`claude -p` で起動する物。darkfactory の run は除く）を、1 つの直しにつき前の版と直した版の 1 対より多く走らせた、または走らせる手順を足した。正本: ルートの `CLAUDE.md` の「判断の線」と `docs/standards/skill-authoring.md` の決まり 8。
+- 基準のファイル（`scripts/terms-baseline.json`・`tests/value-rules-baseline.json`）を `--update` で書き直したのに、件数の変わった訳が commit のメッセージにも差分にも無い。決まりは「直したら書き直して一緒に commit する」なので、訳が無ければ次の 2 つを報告する。
+  - 件数が減ったのに、直したファイルが差分に無い。
+  - 件数が増えた（新しい当たりを基準に呑ませた）。
+
+  正本: ルートの `CLAUDE.md` の「会話」。件数が基準と違えば軽い検査が止めるが、基準を書き直せば緑になるので、訳は目で見る。
