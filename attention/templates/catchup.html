@@ -232,7 +232,18 @@ section.sec { margin-top: 40px; }
 body.toc-on .wrap { padding-left: 236px; }
 .toc { display: none; }
 body.toc-on .toc { display: block; position: fixed; top: 16px; left: max(16px, calc((100vw - 1600px) / 2 + 16px)); width: 196px; max-height: calc(100vh - 32px); overflow: auto; font-size: 13px; }
-.toc-h { font: 600 12px/1.4 var(--fontStack-mono); color: var(--fgColor-muted); margin: 6px 0 8px 10px; }
+.toc-top { display: flex; align-items: center; gap: 6px; margin: 6px 0 8px 10px; }
+.toc-h { font: 600 12px/1.4 var(--fontStack-mono); color: var(--fgColor-muted); min-width: 0; overflow-wrap: anywhere; }
+.toc-btn { margin-left: auto; flex: none; font: 12px/1.4 var(--fontStack-system); padding: 2px 8px; border: 1px solid var(--borderColor-default);
+  border-radius: 6px; background: var(--control-bgColor-rest); color: var(--fgColor-muted); cursor: pointer; white-space: nowrap; }
+.toc-btn:hover { color: var(--fgColor-default); background: var(--bgColor-muted); }
+/* 目次は折りたためる。閉じると左の端に縦に並べた「目次を開く」だけを残し、本文がその分だけ左へ広がる */
+body.toc-on.toc-shut .wrap { padding-left: 56px; }
+body.toc-on.toc-shut .toc { width: 28px; overflow: visible; }
+body.toc-shut .toc-top { display: block; margin: 0; }
+body.toc-shut .toc-h, body.toc-shut .toc ol { display: none; }
+/* 縦に並べるのは 1 字ずつの折り返しでする（writing-mode の縦書きは、縦の字形を持たない和文の書体で字が潰れた） */
+body.toc-shut .toc-btn { margin: 0; width: 28px; padding: 8px 6px; white-space: normal; word-break: break-all; line-height: 1.25; text-align: center; }
 .toc ol { list-style: none; margin: 0; padding: 0; }
 .toc li a { display: flex; gap: 6px; align-items: baseline; padding: 5px 10px; border-left: 2px solid var(--borderColor-muted); color: var(--fgColor-default); text-decoration: none; }
 .toc li.toc-sub a { padding-left: 22px; font-size: 12.5px; color: var(--fgColor-muted); }
@@ -1413,6 +1424,13 @@ const KEY_W = 340, KEY_GAP = 24;
 // なりすぎない窓（1400px 以上）だけ
 const WIDE = window.innerWidth >= 1200;
 if (WIDE) document.body.classList.add("toc-on");
+// 目次を折りたたんだかは localStorage に残す。HTML ビューア（VS Code の custom editor）は拡張と表示の種類ごとに同じ origin で
+// ページを開くので、開き直しても、ほかの catchup のページでも同じ形で始まる。図の幅は本文の幅で決まるので、図を描く前に読む。
+// 残せない所（保存を止めた窓など）では毎回開いた形で始め、開閉はできる
+const TOC_KEY = "catchup.toc";
+const tocSaved = () => { try { return localStorage.getItem(TOC_KEY); } catch (e) { return null; } };
+const tocSave = v => { try { localStorage.setItem(TOC_KEY, v); } catch (e) { /* 残せなくても開閉はできる */ } };
+if (WIDE && tocSaved() === "shut") document.body.classList.add("toc-shut");
 const KEY_SIDE = !!A.points && FIGS.length > 0 && window.innerWidth >= 1400;
 const drawFigs = () => FIGS.map(f => FIGURES[f.kind] ? FIGURES[f.kind](f) : null);
 // 凡例は窓が広ければ図が少し縮んでも右に置く（下に回すと、図と見比べられず、項を開くたびにページが飛んだ。2026-10-16）
@@ -1566,7 +1584,22 @@ if (WIDE) {
       .map(([id, t]) => el("li", { class: "toc-sub", "data-for": id }, el("a", { href: `#${id}` }, t)));
     return [head, ...kids];
   });
-  const toc = el("nav", { class: "toc", "aria-label": "目次" }, el("div", { class: "toc-h" }, H.number ? `#${H.number}` : "目次"), el("ol", {}, items));
+  // 折りたたむ・開くのボタン。押した形は localStorage に残す（上の TOC_KEY）。開閉の途中では図を組み直さない
+  // （図は描いた時の幅のまま。狭くなった分は図の枠の中で横にスクロールし、ページを開き直すと新しい幅で組む）
+  const shut = () => document.body.classList.contains("toc-shut");
+  const tocBtn = el("button", { type: "button", class: "toc-btn", "aria-controls": "toc-list", onclick: () => {
+    document.body.classList.toggle("toc-shut");
+    tocSave(shut() ? "shut" : "open");
+    paintBtn();
+  } });
+  const paintBtn = () => {
+    tocBtn.textContent = shut() ? "目次を開く" : "折りたたむ";
+    tocBtn.title = shut() ? "左に目次を出す" : "目次を閉じて本文を広く使う";
+    tocBtn.setAttribute("aria-expanded", String(!shut()));
+  };
+  paintBtn();
+  const toc = el("nav", { class: "toc", "aria-label": "目次" },
+    el("div", { class: "toc-top" }, el("div", { class: "toc-h" }, H.number ? `#${H.number}` : "目次"), tocBtn), el("ol", { id: "toc-list" }, items));
   document.body.append(toc);
   if ("IntersectionObserver" in window) {
     const marks = new Map(items.map(li => [li.dataset.for, li]));

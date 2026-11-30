@@ -608,6 +608,28 @@ class TemplateTest(unittest.TestCase):
         self.assertEqual(len(node), 1)
         self.assertRegex(node[0], r"\bgap: 4px;")
 
+    def test_toc_folds_and_the_choice_survives_reopening(self):
+        # 左の目次は折りたたんで本文を広く使える（持ち主 2026-12-01「catchupで出るhtmlの左アウトラインはたためるようにできますか。」）。
+        # 閉じても左の端のボタンで開き直せ、開閉は localStorage に残す。ページは VS Code の HTML ビューアで開くので、
+        # 別のファイルを読まずにページの中だけで済ませる
+        tpl = self.TPL
+        # ボタンの文言は定着語。開閉の状態を支援技術にも伝え、目次の並び（id="toc-list"）を指す
+        for want in ('"折りたたむ"', '"目次を開く"', '"aria-expanded"', '"aria-controls": "toc-list"', 'el("ol", { id: "toc-list" }'):
+            self.assertIn(want, tpl)
+        # 残した形は図を描く前に読む（図は本文の幅で組むので、後から閉じると図が狭いまま残る）
+        self.assertLess(tpl.index('tocSaved() === "shut"'), tpl.index("const figEls = drawFigs();"))
+        # localStorage を使えない窓でもページが止まらないよう、読み書きは try の中だけ
+        lines = re.findall(r"^.*localStorage\.(?:get|set)Item.*$", tpl, re.M)
+        self.assertEqual(len(lines), 2)
+        for line in lines:
+            self.assertRegex(line, r"try \{[^}]*localStorage\.(?:get|set)Item")
+        # 閉じた形は本文の左の空きを目次の幅（236px）より狭くし、目次の見出しと並びを隠す（ボタンは残す）
+        shut = re.search(r"^body\.toc-on\.toc-shut \.wrap \{ padding-left: (\d+)px; \}", tpl, re.M)
+        self.assertIsNotNone(shut)
+        self.assertLess(int(shut.group(1)), 236)
+        self.assertRegex(tpl, r"(?m)^body\.toc-shut \.toc-h, body\.toc-shut \.toc ol \{ display: none; \}")
+        self.assertNotRegex(tpl, r"(?m)^body\.toc-shut[^{]*\.toc-btn[^{]*\{[^}]*display: none")
+
     def test_no_owner_specific_values(self):
         for s in ("my_notes", "/Users/", "raiki61", "190578"):
             self.assertNotIn(s, self.TPL)
