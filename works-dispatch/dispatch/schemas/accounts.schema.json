@@ -25,6 +25,7 @@
           "reason": {"type": ["string", "null"]},
           "eligible_at": {"type": ["integer", "null"]},
           "score": {"type": ["number", "null"], "minimum": 0},
+          "held": {"type": "boolean"},
           "peak": {"type": ["number", "null"]},
           "named_only": {"type": "boolean"},
           "named_ok": {"type": "boolean"},

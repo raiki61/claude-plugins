@@ -4,17 +4,19 @@
 
 - 週の枠（seven_day）か 5 時間の枠（five_hour）の使用率が上限に達したアカウントは選ばない。使用率は 1% 刻みの整数で届き、ちょうど上限の値は上限を超えている見込みがあるので、上限ちょうども選ばない。
 - 切り替わりの時刻（resets_at）が過ぎた枠は、切り替わった後なので使用率 0 とみなす。
-- 選べるものを、1 つの点数（score）の高い順に並べる（持ち主の決め 2026-10-29「アルゴリズム化か単純計算でもっと勾配つけたいね」。
-  前の 2026-10-16 の段の決まり〔週の切り替わりが 24 時間以内なら先、ほかは使用率の低い順〕を置き換えた）。点数は pace の式で、
-  週の枠の上限までの残り（上限 − 使用率）を週の切り替わりまでの時間で割った「1 時間あたり使ってよい量」に、5 時間の枠の上限までの残りの
-  割合を掛けた物。残りが多く切り替わりの近いアカウントほど高く（使わずに切り替わる分を残さない）、残りが少なく切り替わりの遠いアカウントほど
-  低い（切り替わりの前に上限に当たらない）。5 時間の枠を使うほど滑らかに下がる（先に食い潰さない）。
+- 選べるものを、次の順に並べる（持ち主の決め 2026-11-30「それなら早く使い切ったほうが良いとかっていう考え方ない？」「95ぐらいまで」。
+  頼み 8467bf。前の 2026-10-29 の pace の式〔週の残り ÷ 切り替わりまでの時間〕を置き換えた）。
+  1. 区切りで早めに移す目安（設定の move_early_percent。既定 90）に、5 時間か週の枠が達し、その枠が move_early_reset_hours（既定 1 時間）より
+     先まで戻らないアカウント（held）は後ろ。立てても区切りで early がほかへ移すので、立ててすぐ移す往復をしない。全部が held なら held の中で選ぶ。
+  2. 点数（score）の高い順。点数は urgency の式で、5 時間の枠の上限までの残りの割合を、週の切り替わりまでの時間で割った物。
+     週の切り替わりの早いアカウントから使い切り（早く期限の来る枠から使う。残りの少ないアカウントも上限の手前まで使い、
+     残りの多いアカウントを後に取っておく）、5 時間の枠を使うほど滑らかに下がる（5 時間の枠を先に食い潰さない）。
   同じ点数なら、そのアカウントで動いている会話の数の少ない順、次に設定の順。
 - 使える時間帯（設定の hours）の外のアカウントと、時間帯の終わりまで設定の hours_margin_minutes（既定 30 分。ちょうども含む）を切ったアカウントは選ばない。
   終わりで要求が断られ、ターンの途中で切られるため。日をまたぐ時間帯は始まった日の物として見る。
 - 控えが無い・読めないアカウントは、使用率が分からないものとして選べる側に残し、順の最後に置く（D7）。
 - 控えの新しいアカウントで 5 時間の枠が null なら、5 時間の枠の無いアカウント（2026-11-01 から、いちばん上のサブスクリプション）と見る。
-  週の枠だけで上限と点数を決め（点数の 5 時間の項は 1）、行の absent に枠の名を載せ、選んだ訳には「5 時間の枠なし」と出す（「不明」は、
+  週の枠だけで上限と点数を決め（点数の 5 時間の項は 1。週の切り替わりの早い順そのもの）、行の absent に枠の名を載せ、選んだ訳には「5 時間の枠なし」と出す（「不明」は、
   控えが無い・古い・枠の中の値が読めないときだけ）。
 - 使用率の枠の無いアカウント（設定の limits = false。Ollama・Foundry など）は控えを読まず、控えの無いものと同じに扱う。
 - 名指しのときだけ使うアカウント（設定の named_only = true。弱いモデルへ読み替わる中継など）は、自動では選ばない（eligible を偽にする）。
@@ -54,7 +56,7 @@ for _s in (sys.stdout, sys.stderr):
 
 WINDOWS = ("seven_day", "five_hour")
 WEEK_HOURS = 7 * 24   # 週の枠の長さ。切り替わりの時刻が分からない週の枠は、今から 1 週間で切り替わるとみなす
-MIN_HOURS = 1   # 週の切り替わりまでの時間の下限。切り替わりの直前で点数が際限なく大きくならないため
+MIN_HOURS = 1   # 週の切り替わりまでの時間の下限。切り替わりの直前で点数が際限なく大きくならないため（1 時間を切ったアカウントは同じ速さに並ぶ）
 RUNNING_STATES = ("working", "blocked")  # 背景の会話の state のうち、動いているもの
 NAMED_ONLY = "名指しのときだけ使うアカウント（設定の named_only = true）"   # 自動で選ばない訳
 # --pick の取り直しの全体の時間の上限（秒）。多くて PICK_PROBE_BUDGET + limits.FETCH_WAIT と鍵の探しの分（50 秒ほど）で答えを返し、
@@ -132,17 +134,30 @@ def gather_running(accounts, list_sessions):
     return count_running(listed), notes
 
 
-def pace(seven_day, five_hour, limit_percent, now):
-    """選ぶ順の点数。週の枠の上限までの残り（%）÷ 週の切り替わりまでの時間（MIN_HOURS より短くしない）× 5 時間の枠の上限までの残りの割合。
-    枠は _window の形。使用率の分からない枠と、控えに無い枠（5 時間の枠の無いアカウント）は 0% とみなす（その項は 1）。上限に達した枠が在れば 0。"""
+def urgency(seven_day, five_hour, limit_percent, now):
+    """選ぶ順の点数。5 時間の枠の上限までの残りの割合 ÷ 週の切り替わりまでの時間（MIN_HOURS より短くしない）。週の切り替わりの早いほど高い。
+    枠は _window の形。使用率の分からない枠と、控えに無い枠（5 時間の枠の無いアカウント）は 0% とみなす（その項は 1）。上限に達した枠が在れば 0。
+    週の残りの量は点数に入れない（残りの少ないアカウントも、切り替わりが早ければ先に上限の手前まで使う）。週の上限は eligible で外す。"""
     used7, used5 = seven_day["used"] or 0, five_hour["used"] or 0
+    if used7 >= limit_percent:
+        return 0.0
     at = seven_day["resets_at"]
     left = WEEK_HOURS if at is None else max((at - now) / 3600, MIN_HOURS)
-    return (max(limit_percent - used7, 0) / left) * (max(limit_percent - used5, 0) / limit_percent)
+    return (max(limit_percent - used5, 0) / limit_percent) / left
 
 
-def rank(accounts, limits, limit_percent, now, running=None, margin_minutes=config.DEFAULT_HOURS_MARGIN_MINUTES):
-    """running は名 → 動いている会話の数（無い名は 0）。点数（score）は pace。使用率の分からないアカウントは None で、選べる物の後に並ぶ。
+def lasting_hot(windows, early_percent, reset_hours, now):
+    """区切りで早めに移す目安 early_percent に達し、reset_hours より先まで戻らない枠の名の並び（rank の held と early が同じ線で見る）。
+    windows は枠の名 → _window の形。"""
+    return [k for k in WINDOWS if windows[k]["used"] is not None and windows[k]["used"] >= early_percent
+            and (windows[k]["resets_at"] is None or windows[k]["resets_at"] - now > reset_hours * 3600)]
+
+
+def rank(accounts, limits, limit_percent, now, running=None, margin_minutes=config.DEFAULT_HOURS_MARGIN_MINUTES,
+         early_percent=config.DEFAULT_EARLY_PERCENT, early_reset_hours=config.DEFAULT_EARLY_RESET_HOURS):
+    """running は名 → 動いている会話の数（無い名は 0）。点数（score）は urgency。使用率の分からないアカウントは None で、選べる物の後に並ぶ。
+    held は、区切りで早めに移す目安 early_percent（設定の move_early_percent）に達した枠が early_reset_hours より先まで戻らないか
+    （lasting_hot。使用率の分かるアカウントだけ）。held のアカウントは、選べて held でないアカウントの後に並ぶ。
     margin_minutes は、使える時間帯の終わりの何分前から選ばないか。時間帯で選ばないアカウントは shut を真にする。
     控えが古い（limits.stale）アカウントは stale にし、known を偽にする（古い値で選ばない）。stale_over は、古い控えの最後の値で
     上限に達していたか（--move --if-limited が、取り直せない間も移るかを最後の値で決める。一時の混み合いで移さない）。
@@ -182,7 +197,8 @@ def rank(accounts, limits, limit_percent, now, running=None, margin_minutes=conf
             "eligible_at": max(ends) if why_not and None not in ends and not named_only else None,
             "hours": a.hours.text if a.hours else None,
             "shut": closed is not None,
-            "score": pace(w["seven_day"], w["five_hour"], limit_percent, now) if known else None,
+            "score": urgency(w["seven_day"], w["five_hour"], limit_percent, now) if known else None,
+            "held": known and bool(lasting_hot(w, early_percent, early_reset_hours, now)),
             "peak": max(used) if used else None,
             "running": running.get(a.name, 0),
             "_order": i,
@@ -190,6 +206,7 @@ def rank(accounts, limits, limit_percent, now, running=None, margin_minutes=conf
     rows.sort(key=lambda r: (
         not r["eligible"],
         not r["known"],
+        r["held"],
         -(r["score"] or 0),
         r["running"],
         r["_order"],
@@ -280,7 +297,7 @@ def early(rows, old, early_percent, reset_hours, now, wish=None, avoid=None):
     if not hot:
         return None
     use = "・".join(f"{'週' if k == 'seven_day' else '5 時間'}の枠 {mine[k]['used']:g}%" for k in hot)
-    lasting = [k for k in hot if mine[k]["resets_at"] is None or mine[k]["resets_at"] - now > reset_hours * 3600]
+    lasting = lasting_hot(mine, early_percent, reset_hours, now)
     if not lasting:
         return {"to": None, "why": f"アカウント {old} の{use}は目安 {early_percent}% に達したが、{reset_hours:g} 時間以内に戻るので移さない",
                 "kind": "soon"}
@@ -320,13 +337,14 @@ def why(row, now):
         return f"使用率が分からない（控えが無いか、使用率の枠の無いアカウント）。{tail}"
     at = row["seven_day"]["resets_at"]
     reset = "週の枠の切り替わりの時刻は不明" if at is None else f"週の枠は {_left(at - now)}後に切り替わる"
+    held = ("。使用率の分かるどのアカウントも区切りで早めに移す目安に達しているので、その中で選んだ" if row.get("held") else "")
     if "five_hour" in row.get("absent", ()):
         return (f"5 時間の枠なし・週 {_pct(row['seven_day']['used'])}（{reset}）で、"
-                f"点数 {row['score']:.2f}（週の残り ÷ 切り替わりまでの時間。5 時間の枠が無いので、その残りの割合は掛けない）が"
-                f"選べるものの中で最も高い。{tail}")
+                f"点数 {row['score']:.3f}（1 ÷ 週の切り替わりまでの時間。5 時間の枠が無いので、その残りの割合は掛けない。"
+                f"早く切り替わる物から使い切る）が選べるものの中で最も高い{held}。{tail}")
     return (f"5 時間 {_pct(row['five_hour']['used'])}・週 {_pct(row['seven_day']['used'])}（{reset}）で、"
-            f"点数 {row['score']:.2f}（週の残り ÷ 切り替わりまでの時間 × 5 時間の残りの割合）が"
-            f"選べるものの中で最も高い。{tail}")
+            f"点数 {row['score']:.3f}（5 時間の残りの割合 ÷ 週の切り替わりまでの時間。早く切り替わる物から使い切る）が"
+            f"選べるものの中で最も高い{held}。{tail}")
 
 
 def unchecked(probed, limits):
@@ -426,7 +444,8 @@ def main(argv=None, env=os.environ, ports=None):
         probed = ports.refresh_limits(cfg, metered, force=False, budget=PICK_PROBE_BUDGET)
     running, notes = gather_running(cfg.accounts, ports.list_sessions)
     lim = ports.read_limits(cfg.limits_dir, metered)
-    rows = rank(cfg.accounts, lim, cfg.limit_percent, now, running, margin_minutes=cfg.hours_margin_minutes)
+    rows = rank(cfg.accounts, lim, cfg.limit_percent, now, running, margin_minutes=cfg.hours_margin_minutes,
+                early_percent=cfg.early_percent, early_reset_hours=cfg.early_reset_hours)
     missed = unchecked(probed, lim)
     notes += [unchecked_note(x, now) for x in missed]
     if not a.pick:
