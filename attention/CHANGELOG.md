@@ -6,6 +6,8 @@ attention（GitHub の PR ごとに、今どちらが動く番かを判定する
 
 ## [Unreleased]
 
+## [0.84.2] - 2026-11-30
+
 ### Fixed
 
 - `/attention:catchup` などのページが、VS Code のプレビューでなくソースのまま開いていた。原因は、ページをプレビューで開く紐付け（`workbench.editorAssociations`）が Remote の Machine の設定に無かったこと。`/attention:catchup setup` は、設定のファイルに注記（`//`）が有ると、注記が消えるのを避けて書かずに止まっていた。dotfiles の chezmoi は、このファイルを頭に注記の 1 行を付けて作るので、setup を打っても紐付けが入らなかった。今は注記を残したまま、足りないキーだけを差し込む（同じキーに別の値が有るときは、前と同じく書かずに足す行を示す）。あわせて、ページを開いた行に、このマシンの設定に紐付けが無いことを添える（前は、ソースのまま開いても「開いた」とだけ出ていた）。`/attention:milestone-map` と `/attention:reflect` のページも同じ紐付けで開く（頼み 48464d）。
