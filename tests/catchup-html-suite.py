@@ -820,6 +820,18 @@ class SettingsTest(unittest.TestCase):
                 self.assertFalse(ok, lines)
                 self.assertEqual(self.path.read_text(encoding="utf-8"), raw)
 
+    def test_comments_duplicate_key_and_other_association_value(self):
+        # 同じ key が 2 つなら、json.loads と同じく後の方に足す。紐付けの glob に別の値が有れば書かない
+        raw = '// c\n{"workbench.editorAssociations": {"q": "1"}, "workbench.editorAssociations": {"z": "2"}}\n'
+        self.path.write_text(raw, encoding="utf-8")
+        self.assertTrue(ch.merge_settings(self.path)[1])
+        self.assertEqual(ch.read_settings(self.path)[0][ch.ASSOC_KEY], {"z": "2", ch.ASSOC_GLOB: ch.VIEW_TYPE})
+        raw = '// c\n{"workbench.editorAssociations": {"%s": "default"}}\n' % ch.ASSOC_GLOB
+        self.path.write_text(raw, encoding="utf-8")
+        lines, ok = ch.merge_settings(self.path)
+        self.assertFalse(ok, lines)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), raw)
+
     def test_check_mode_changes_nothing(self):
         home = pathlib.Path(self.tmp.name)
         (home / ".vscode-server").mkdir()
