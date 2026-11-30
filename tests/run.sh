@@ -7140,7 +7140,13 @@ names = set().union(*by_file.values())
 # 拾うのは `_OK` で終わる印だけ——期待文字列には環境変数の名（`COLDREAD_MAX_LEN`）も並ぶので、全部を拾うと接頭辞の除外と重なる
 markers = set(re.findall(r'^expect_output \d+ "([A-Z][A-Z0-9_]*_OK)"', (root / "tests/run.sh").read_text(encoding="utf-8"), re.M))
 assert "DOC_SYMBOLS_OK" in markers, "自己検査: 台本の合格の印の拾い方が、この検査自身の印を外す"
-names |= markers
+# ルートの tests/ の python の台本が `print("PLUGIN_VALIDATE_OK", …)` の形で出す合格の印も同じ扱いにする。CI の validate の job が
+# tests/plugin-validate.py を直に回し、tests/run.sh の expect_output を通らないので、上の拾い方では外れて main の CI が赤になった
+# （run 46262828115。docs/standards/plugin-manifest.md が名指す）。拾うのは同じく `_OK` で終わる印だけ
+printed = set().union(*(re.findall(r'^\s*print\(\s*"([A-Z][A-Z0-9_]*_OK)"', q.read_text(encoding="utf-8"), re.M)
+                        for q in sorted((root / "tests").glob("*.py"))))
+assert "PLUGIN_VALIDATE_OK" in printed, "自己検査: ルートの tests/ の台本が出す合格の印の拾い方が、plugin-validate.py の印を外す"
+names |= markers | printed
 # works の WORKS_ で始まる名は環境変数で、殻と python が `${WORKS_X:-}`・`os.environ.get("WORKS_X")` の形で読むので、代入の行が
 # 無いことが多い。works のコード（.py・.sh・.yaml）のどこかに字で在れば実在と見る（除外の表に 1 つずつ足さない）
 WORKS_CODE = [q for q in sorted((root / "works").rglob("*")) if q.suffix in (".py", ".sh", ".yaml") and q.is_file()]
