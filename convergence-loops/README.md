@@ -97,6 +97,14 @@ claude plugin install pr-review-toolkit@claude-plugins-official
 claude plugin list
 ```
 
+The dependency is declared without a version range. `pr-review-toolkit`'s marketplace publishes no git tags, so a range cannot pin it, and an installed copy outside the range would disable this whole plugin ([How a constraint resolves against tags](https://code.claude.com/docs/en/plugins/dependencies#how-a-constraint-resolves-against-tags)). Instead, `scripts/dep-names.py` checks that every `pr-review-toolkit:<name>` the procedures call still exists in the dependency. Pass it the dependency's plugin folder (an installed copy, or `plugins/pr-review-toolkit/` in a clone of https://github.com/anthropics/claude-plugins-official):
+
+```bash
+python3 scripts/dep-names.py --toolkit <pr-review-toolkit plugin folder>
+```
+
+It exits 1 and lists each missing name with the lines that call it.
+
 The alternative of running an install command inside `/review-loop` instead of declaring the dependency is not used — when the declaration is unresolved the plugin does not load, so that install command could never be reached; the two cannot coexist.
 
 **This constraint bites in environments that cannot reach `claude-plugins-official` (on GitHub)**. Of the 3 marketplace sources in the installation section above (GitHub, internal git URL, shared folder / local path), **distribution via a shared folder or local path tends to hit this** (the more reason someone has to use it in an air-gapped internal environment, the more likely they hit it). If it cannot be reached, either set things up so that users can first register `claude-plugins-official` and run `/plugin install pr-review-toolkit@claude-plugins-official`, or distribute knowing that it cannot go through.

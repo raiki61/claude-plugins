@@ -6,6 +6,10 @@ graphloops の版ごとの、利用者に効く違いを新しい順に並べる
 
 ## [Unreleased]
 
+### Changed
+
+- `/research-graph` の説明に、convergence-loops の `/research-loop` との選び分けを 1 文足した（判定の役に CLAUDE.md を読ませず独立に判定させたい・周や上限の数えを機械に持たせたいならこれ、会話の中で手軽に回すなら `/research-loop`）。
+
 ## [0.52.2] - 2026-11-28
 
 ### Changed

@@ -6,6 +6,14 @@ convergence-loops（`/review-loop`・`/research-loop`・`/doctor-loop`・`/first
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/dep-names.py` を足した。手順書が呼ぶ `pr-review-toolkit:<名前>`（エージェントとコマンド）が、依存先の pr-review-toolkit に今も在るかを照合し、無い名前を呼んでいる行と一緒に出す（依存先が名前を変えた・消したときに気づくため）。
+
+### Changed
+
+- `/research-loop` の説明に、graphloops の `/research-graph` との選び分けを 1 文足した（会話の中で手軽に回すならこれ、判定の役に CLAUDE.md を読ませず独立に判定させたい・周や上限の数えを機械に持たせたいなら `/research-graph`）。
+
 ## [0.57.4] - 2026-11-22
 
 ### Fixed

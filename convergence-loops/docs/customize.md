@@ -34,7 +34,7 @@
 
 モデルや effort を変えたいときは、この plugin を fork して `agents/<役割>.md` の frontmatter を直す。手順書は `convergence-loops:` 付きの識別子で役を指すので、対象リポジトリの `.claude/agents/` に同名の定義を置いても上書きにならない。全 subagent のモデルだけを一括で差し替えたいなら、環境変数 `CLAUDE_CODE_SUBAGENT_MODEL` に加えて `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` を置く（effort とツールは定義のまま）。`CLAUDE_CODE_SUBAGENT_MODEL` だけでは既定にとどまり、定義の `model` と呼び出しの指定が勝つ（[公式の文書の Choose a model](https://code.claude.com/docs/en/sub-agents)）。
 
-**遮断系（`cold-reader` / `blind-judge`）の `tools: []` を消さないこと。** 空にするとツールなしで起動する（実測 2026-08-21・Claude Code 2.1.238・`claude -p` で `tools: []` の agent にファイルを読ませようとして失敗、`tools: Read` なら読めた）。`tools` の行ごと消すと全ツールを継承し、「読むな」が言い渡しに戻る。
+**遮断系（`cold-reader` / `blind-judge`）の `tools: []` を消さないこと。** 空にするとツールなしで起動する（実測 2026-08-21・Claude Code 2.1.238・`claude -p` で `tools: []` の agent にファイルを読ませようとして失敗、`tools: Read` なら読めた）。`tools` の行ごと消すと全ツールを継承し、「読むな」が言い渡しに戻る。2026-11-30 に Claude Code 2.1.332 で測り直した: Agent ツールのエージェントの一覧は 2 本を「Tools: All tools」と出すが、Agent ツールで起動した 2 本はどちらもツールを 1 つも持たず、Read を呼べなかった。一覧の表示は空の `tools` を省いたのと同じに見せるだけで、起動した中身はツール無しのまま。`disallowedTools` に全部のツールを並べて重ねる形は採っていない——並べた一覧は Claude Code がツールを足すたびに漏れる。測り直すのは、Claude Code の版を上げて一覧の表示か起動の振る舞いが変わったとき。
 
 ## ラウンド記録の置き場所
 
