@@ -123,7 +123,7 @@ class Load(unittest.TestCase):
          ', plan = "default_claude_max_20x"', lambda c: c.accounts[0].plan, "default_claude_max_20x", None,
          ((', plan = ""', "accounts[0]: plan"), (", plan = 20", "accounts[0]: plan"), (', plan = "Max 20x"', "default_claude_max_20x"),
           (', plan = "x", limits = false', "limits = false"))),
-        ("move_early_percent", "{v}\n", "move_early_percent = 80", lambda c: c.early_percent, 80, 90,
+        ("move_early_percent", "{v}\n", "move_early_percent = 80", lambda c: c.early_percent, 80, 93,
          (('move_early_percent = "90"', "move_early_percent"), ("move_early_percent = true", "move_early_percent"))),
         ("move_early_reset_hours", "{v}\n", "move_early_reset_hours = 2", lambda c: c.early_reset_hours, 2, 1.0,
          (("move_early_reset_hours = -1", "move_early_reset_hours"),)),

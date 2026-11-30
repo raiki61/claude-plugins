@@ -26,7 +26,7 @@ DEFAULT_LIMIT = 95
 DEFAULT_LIMITS_DIR = "~/.cache/claude-limits"
 # 区切りで早めに移す（--move --if-changed）目安。今のアカウントの 5 時間か週の枠がこの使用率に達し、その枠が DEFAULT_EARLY_RESET_HOURS より
 # 先まで戻らなければ、使用率がこれに届かないほかのアカウントへ移す。limit_percent より手前で、上限に当たってターンの途中で切られる前に移す
-DEFAULT_EARLY_PERCENT = 90
+DEFAULT_EARLY_PERCENT = 93
 DEFAULT_EARLY_RESET_HOURS = 1.0   # 達した枠がこの時間以内に戻るなら移さない（移すと会話の記憶を失い、移る先の週の枠も使う）
 # 使える時間帯（アカウントの hours）の終わりのこの分数より手前から、そのアカウントを選ばず、区切りでほかへ移す。終わりで要求が断られ、
 # ターンの途中で切られる前に移すため

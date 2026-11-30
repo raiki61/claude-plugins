@@ -1885,7 +1885,7 @@ class Hook(unittest.TestCase):
         cfg = os.path.join(d, "c.toml")
         pathlib.Path(cfg).write_text(f"limits_dir = '{d}'\naccounts = [{{ name = \"a1\", command = \"c1\" }}, "
                                      f"{{ name = \"a2\", command = \"c2\" }}]\n", encoding="utf-8")
-        hot = {"five_hour": {"used_percentage": 92, "resets_at": 10 ** 10}, "seven_day": {"used_percentage": 50}}
+        hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 ** 10}, "seven_day": {"used_percentage": 50}}
         cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
         for name, raw in (("a1", hot), ("a2", cool)):
             pathlib.Path(d, f"{name}.json").write_text(json.dumps(raw), encoding="utf-8")
