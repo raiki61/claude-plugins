@@ -6,6 +6,8 @@ convergence-loops（`/review-loop`・`/research-loop`・`/doctor-loop`・`/first
 
 ## [Unreleased]
 
+## [0.58.1] - 2026-11-30
+
 ### Fixed
 
 - `scripts/dep-names.py` は、依存先の pr-review-toolkit の側のファイルが読めないときに、「無い名前が在る」と同じ終わりの値 1 で落ちていた。「照合できなかった」の 2 で止めるように直した。
