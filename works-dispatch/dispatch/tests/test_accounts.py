@@ -59,7 +59,7 @@ class Rank(unittest.TestCase):
         self.assertFalse(any(r["held"] for r in got))
 
     def test_owner_case_of_2026_11_30_uses_up_the_nearly_full_accounts_first(self):
-        # 2026-11-30 19 時ごろの控え（5 時間の枠なし）。前の式（週の残り ÷ 切り替わりまで）は p3 0.41・ほかは 0.08〜0.11 で、
+        # 2026-11-30 19 時ごろの控え（5 時間の枠なし）。前の式（週の残り ÷ 切り替わりまで）は p3 0.41・ほかは 0.07〜0.11 で、
         # 動いている会話 18 本が全部 p3 に寄った。早く切り替わる物から上限の手前まで使い、残りの多い p3 を後に取っておく
         lim = {"main": {"seven_day": window(86, NOW + hours(87.6)), "five_hour": None},
                "p1": {"seven_day": window(88, NOW + hours(97.6)), "five_hour": None},
