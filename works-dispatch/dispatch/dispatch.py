@@ -1007,7 +1007,7 @@ def _listing(a, cfg, repo, ports):
                     ports.save_cost(cfg.limits_dir, cost.samples(before, ports.read_limits(cfg.limits_dir, measured), counts))
                 except cost.CostError as e:
                     notes.append(f"{e}（この回の測った値は書かなかった）")
-            # 起動した会話には /catchup のページを開かせていない（launch の ATTENTION_CATCHUP_OPEN=0）。送り終えた件だけ、ここで 1 回開く
+            # 起動した会話には /catchup のページを開かせていない（launch の ATTENTION_CATCHUP_OPEN=0）。送り終えた件だけ、ここで 1 回扱う（旗が 1 なら開き、既定は path を報告に出す）
             opened = ports.open_pages(repo, [r["number"] for r, _ in ready
                                              if r["kind"] == "pr" and results.get(r["number"]) in ("sent", "refreshed")])
             if opened:

@@ -414,7 +414,7 @@ class Main(unittest.TestCase):
         self.assertIn("1 件あたりの使用率をまだ測っていない", out)
 
     def test_sent_pages_are_opened_once_after_all_are_sent(self):
-        # 起動した会話には開かせない（ATTENTION_CATCHUP_OPEN=0）ので、送り終えた件のページを dispatch が 1 回開く
+        # 起動した会話には開かせない（ATTENTION_CATCHUP_OPEN=0）ので、送り終えた件のページを dispatch が 1 回扱う（開くかは vscode.open_pages が旗で決める）
         ports = FakePorts([pr(1), pr(2)], git=self.g)
         rc, out = run_main(["--config", self.cfg], ports)
         self.assertEqual(rc, 0, out)
