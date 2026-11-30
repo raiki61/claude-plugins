@@ -369,7 +369,7 @@ head の commit が有れば git、無ければ `gh pr diff` と GitHub の comp
   `~/.vscode-server/extensions` に無ければ入れる → `~/.vscode-server/data/Machine/settings.json` に
   `workbench.editorAssociations` の `"**/.cache/attention/**/*.html": "simpleHtmlViewer.preview"` と
   `"simpleHtmlViewer.autoRefresh": "onFileChange"` を足す（他の key は消さない。書く前に同じ階層へ控えを置く。注記の有る
-  file は書き直さず、足す行を示す）→ 見本を描いて開く → したことと足りないものを出す。`--setup --check` は何も変えずに
+  file は注記を残して足りない key だけを字で差し込み、同じ key に別の値が有れば書かずに足す行を示す）→ 見本を描いて開く → したことと足りないものを出す。`--setup --check` は何も変えずに
   確かめるだけ。確かめた事実（2026-10-15）: この 2 つを Remote の Machine の設定に置けば効き、`/` を含む glob が Remote の
   file に当たる。拡張のスクリプトは信頼したワークスペースで動く（既定の `simpleHtmlViewer.activeContent: trustedWorkspaces`）
 - ページ（報告と一覧）は外のサイトから何も読まない。head の先頭近くの CSP の meta（`default-src 'none'`）で塞ぎ、許すのは
@@ -502,7 +502,9 @@ AI が材料から**読んでフィールドに使う**語（綴りを変える�
 - 機械の「見ていないもの」はページの末尾に機械がそのまま並べ、AI は足すだけにした（旧は AI が選んで写し、確かめた項は
   落とした。今は確かめた項も機械の申告として残る。5.1）
 - VS Code の socket は TMPDIR（無ければ /tmp）に加えて XDG_RUNTIME_DIR も探す（Linux の VS Code が置くことがある。5.10）
-- Machine の設定に注記（`//`）が有れば書き直さず、足す行を示すだけにした（書き直すと注記が消える。5.10）
+- Machine の設定に注記（`//`）が有れば書き直さず、足す行を示すだけにした（書き直すと注記が消える。5.10）。2026-11-30 に、
+  注記を残したまま足りない key を字で差し込む形に替えた（dotfiles の chezmoi が頭に注記の 1 行を付けて作るので、止まると
+  紐付けが入らず、ページがソースのまま開いていた）
 - 会話の話題のページは `topics/<title の hash>` に置き、`title` ごとに上書きする（5.9）
 - ページと一覧の file は本人だけが読める権限（0600）で書く（一時ファイルから置き換えるため。同じ機の別の利用者に PR の
   中身を見せない）
