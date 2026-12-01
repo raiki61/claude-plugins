@@ -228,10 +228,14 @@ section.sec { margin-top: 40px; }
 .fk-key { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
 .fk-key .pts-head { margin-top: 0; }
 .fk-key .pk-body { padding-left: 14px; }
-/* 目次（窓が 1200px 以上）。本文の左に固定する */
+/* 目次。窓が 1200px 以上なら本文の左に固定する（toc-on）。狭ければ（toc-narrow）閉じた形で始め、開くと本文に重ねて出す
+   （本文は左へ寄せない。VS Code でエディタを分割すると窓が狭くなり、前は目次もボタンも出なかった。2026-12-01） */
 body.toc-on .wrap { padding-left: 236px; }
 .toc { display: none; }
-body.toc-on .toc { display: block; position: fixed; top: 16px; left: max(16px, calc((100vw - 1600px) / 2 + 16px)); width: 196px; max-height: calc(100vh - 32px); overflow: auto; font-size: 13px; }
+body.toc-on .toc, body.toc-narrow .toc { display: block; position: fixed; top: 16px; left: max(16px, calc((100vw - 1600px) / 2 + 16px)); width: 196px; max-height: calc(100vh - 32px); overflow: auto; font-size: 13px; }
+body.toc-narrow .wrap { padding-left: 56px; }
+body.toc-narrow:not(.toc-shut) .toc { z-index: 40; width: min(280px, calc(100vw - 32px)); padding: 0 8px 6px 0; border: 1px solid var(--borderColor-default);
+  border-radius: 8px; background: var(--bgColor-default); box-shadow: 0 8px 24px rgba(0,0,0,.18); }
 .toc-top { display: flex; align-items: center; gap: 6px; margin: 6px 0 8px 10px; }
 .toc-h { font: 600 12px/1.4 var(--fontStack-mono); color: var(--fgColor-muted); min-width: 0; overflow-wrap: anywhere; }
 .toc-btn { margin-left: auto; flex: none; font: 12px/1.4 var(--fontStack-system); padding: 2px 8px; border: 1px solid var(--borderColor-default);
@@ -239,7 +243,7 @@ body.toc-on .toc { display: block; position: fixed; top: 16px; left: max(16px, c
 .toc-btn:hover { color: var(--fgColor-default); background: var(--bgColor-muted); }
 /* 目次は折りたためる。閉じると左の端に縦に並べた「目次を開く」だけを残し、本文がその分だけ左へ広がる */
 body.toc-on.toc-shut .wrap { padding-left: 56px; }
-body.toc-on.toc-shut .toc { width: 28px; overflow: visible; }
+body.toc-on.toc-shut .toc, body.toc-narrow.toc-shut .toc { width: 28px; overflow: visible; }
 body.toc-shut .toc-top { display: block; margin: 0; }
 body.toc-shut .toc-h, body.toc-shut .toc ol { display: none; }
 /* 縦に並べるのは 1 字ずつの折り返しでする（writing-mode の縦書きは、縦の字形を持たない和文の書体で字が潰れた） */
@@ -1421,16 +1425,28 @@ const FIGS = (Array.isArray(A.figure) ? A.figure : A.figure ? [A.figure] : []).f
 // 窓が広ければ、変えたことの凡例を図の右に置く（図はその分だけ狭く組む）
 const KEY_W = 340, KEY_GAP = 24;
 // 窓が広ければ、左に目次を置き、説明の右に「このセクションの語」を並べる。凡例を図の右に置くのは、目次の分を引いても図が狭く
-// なりすぎない窓（1400px 以上）だけ
-const WIDE = window.innerWidth >= 1200;
-if (WIDE) document.body.classList.add("toc-on");
+// なりすぎない窓（1400px 以上）だけ。語と凡例の置き方は描いた時の幅で決め、窓の幅を変えても組み直さない（目次だけが追従する）
+const WIDE_AT = 1200;
+const WIDE = window.innerWidth >= WIDE_AT;
 // 目次を折りたたんだかは localStorage に残す。HTML ビューア（VS Code の custom editor）は拡張と表示の種類ごとに同じ origin で
 // ページを開くので、開き直しても、ほかの catchup のページでも同じ形で始まる。図の幅は本文の幅で決まるので、図を描く前に読む。
 // 残せない所（保存を止めた窓など）では毎回開いた形で始め、開閉はできる
 const TOC_KEY = "catchup.toc";
 const tocSaved = () => { try { return localStorage.getItem(TOC_KEY); } catch (e) { return null; } };
 const tocSave = v => { try { localStorage.setItem(TOC_KEY, v); } catch (e) { /* 残せなくても開閉はできる */ } };
-if (WIDE && tocSaved() === "shut") document.body.classList.add("toc-shut");
+// 目次の形を窓の幅に合わせる。広ければ本文の左に並べ、残した開閉で始める。狭ければ閉じた形で始め、開くと本文に重ねる
+// （狭い時の開閉は残さない）。窓の幅が 1200px をまたいだ時だけ形を替え、またがない resize では開閉を保つ
+let tocWide = null;
+const fitToc = () => {
+  const wide = window.innerWidth >= WIDE_AT;
+  if (wide === tocWide) return false;
+  tocWide = wide;
+  document.body.classList.toggle("toc-on", wide);
+  document.body.classList.toggle("toc-narrow", !wide);
+  document.body.classList.toggle("toc-shut", !wide || tocSaved() === "shut");
+  return true;
+};
+fitToc();
 const KEY_SIDE = !!A.points && FIGS.length > 0 && window.innerWidth >= 1400;
 const drawFigs = () => FIGS.map(f => FIGURES[f.kind] ? FIGURES[f.kind](f) : null);
 // 凡例は窓が広ければ図が少し縮んでも右に置く（下に回すと、図と見比べられず、項を開くたびにページが飛んだ。2026-10-16）
@@ -1572,8 +1588,9 @@ if (M.local) app.append(section("local", "ローカル", null, el("pre", { class
 // ── 末尾: 見ていないもの ──
 const unseen = [...new Set([...(A.unseen || []), ...(M.unseen || [])])];
 if (unseen.length) app.append(el("details", { class: "foot" }, el("summary", {}, `この報告が見ていないもの（${unseen.length} 件）`), el("ul", {}, unseen.map(s => el("li", {}, rich(s))))));
-// 目次: 窓が広ければ左に置き、セクションと件数を並べる。押すとそのセクションへ飛び、読んでいるセクションが光る（7 万 px を超えるページで迷わない）
-if (WIDE) {
+// 目次: 左に置き、セクションと件数を並べる。押すとそのセクションへ飛び、読んでいるセクションが光る（7 万 px を超えるページで迷わない）。
+// 窓が狭い時も左の端に「目次を開く」を出す（上の fitToc）
+{
   const secs = [...app.querySelectorAll("section.sec")];
   const subOf = { about: [["points", "変えたこと"], ["explain", "説明"]], now: [["since", "前回から"]] };
   const items = secs.flatMap(sec => {
@@ -1584,23 +1601,28 @@ if (WIDE) {
       .map(([id, t]) => el("li", { class: "toc-sub", "data-for": id }, el("a", { href: `#${id}` }, t)));
     return [head, ...kids];
   });
-  // 折りたたむ・開くのボタン。押した形は localStorage に残す（上の TOC_KEY）。開閉の途中では図を組み直さない
+  // 折りたたむ・開くのボタン。広い時に押した形は localStorage に残す（上の TOC_KEY）。開閉の途中では図を組み直さない
   // （図は描いた時の幅のまま。狭くなった分は図の枠の中で横にスクロールし、ページを開き直すと新しい幅で組む）
   const shut = () => document.body.classList.contains("toc-shut");
+  const setShut = v => { document.body.classList.toggle("toc-shut", v); paintBtn(); };
   const tocBtn = el("button", { type: "button", class: "toc-btn", "aria-controls": "toc-list", onclick: () => {
-    document.body.classList.toggle("toc-shut");
-    tocSave(shut() ? "shut" : "open");
-    paintBtn();
+    setShut(!shut());
+    if (tocWide) tocSave(shut() ? "shut" : "open");
   } });
   const paintBtn = () => {
-    tocBtn.textContent = shut() ? "目次を開く" : "折りたたむ";
-    tocBtn.title = shut() ? "左に目次を出す" : "目次を閉じて本文を広く使う";
+    tocBtn.textContent = shut() ? "目次を開く" : tocWide ? "折りたたむ" : "閉じる";
+    tocBtn.title = shut() ? (tocWide ? "左に目次を出す" : "目次を本文に重ねて出す") : tocWide ? "目次を閉じて本文を広く使う" : "目次を閉じる";
     tocBtn.setAttribute("aria-expanded", String(!shut()));
   };
   paintBtn();
-  const toc = el("nav", { class: "toc", "aria-label": "目次" },
+  // 狭い時に本文に重ねて出した目次は、項目を押した時・目次の外を押した時・Esc で閉じる（重ねたままだと飛んだ先の本文を隠す）
+  const toc = el("nav", { class: "toc", "aria-label": "目次", onclick: e => { if (!tocWide && e.target.closest("a")) setShut(true); } },
     el("div", { class: "toc-top" }, el("div", { class: "toc-h" }, H.number ? `#${H.number}` : "目次"), tocBtn), el("ol", { id: "toc-list" }, items));
   document.body.append(toc);
+  document.addEventListener("click", e => { if (!tocWide && !shut() && !toc.contains(e.target)) setShut(true); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !tocWide && !shut()) setShut(true); });
+  // 開いた後に窓の幅を変えても、目次とボタンの形を追従させる
+  window.addEventListener("resize", () => { if (fitToc()) paintBtn(); });
   if ("IntersectionObserver" in window) {
     const marks = new Map(items.map(li => [li.dataset.for, li]));
     const io = new IntersectionObserver(es => {
