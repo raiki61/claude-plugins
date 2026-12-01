@@ -630,6 +630,39 @@ class TemplateTest(unittest.TestCase):
         self.assertRegex(tpl, r"(?m)^body\.toc-shut \.toc-h, body\.toc-shut \.toc ol \{ display: none; \}")
         self.assertNotRegex(tpl, r"(?m)^body\.toc-shut[^{]*\.toc-btn[^{]*\{[^}]*display: none")
 
+    def test_toc_button_shows_on_narrow_windows_and_follows_resize(self):
+        # 窓が 1200px 未満だと目次も開閉のボタンも出なかった（持ち主 2026-12-01「あれ。折りたたむかどうかの選択もでないことある？」。
+        # VS Code でエディタを分割すると窓が狭くなる）。狭い時も閉じた形でボタンを出し、開くと本文に重ねる。窓の幅を変えても追従する
+        tpl = self.TPL
+        # 目次は窓の幅で作るかを分けない（作った後の形は fitToc が決める）
+        self.assertNotRegex(tpl, r"if \(WIDE\) \{\n  const secs")
+        self.assertNotIn('if (WIDE) document.body.classList.add("toc-on")', tpl)
+        fit = re.search(r"^const fitToc = \(\) => \{\n(.*?)^\};", tpl, re.M | re.S)
+        self.assertIsNotNone(fit)
+        body = fit.group(1)
+        self.assertIn('classList.toggle("toc-on", wide)', body)
+        self.assertIn('classList.toggle("toc-narrow", !wide)', body)
+        # 狭ければ必ず閉じた形で始め、広ければ残した開閉で始める
+        self.assertIn('classList.toggle("toc-shut", !wide || tocSaved() === "shut")', body)
+        # 形を決めるのは図を描く前（図は本文の幅で組む）
+        self.assertLess(tpl.index("\nfitToc();\n"), tpl.index("const figEls = drawFigs();"))
+        # 開いた後の resize にも追従する
+        self.assertIn('window.addEventListener("resize", () => { if (fitToc()) paintBtn(); });', tpl)
+        # 開閉を残すのは広い時だけ（狭い時に開いても、広い時の形を書き換えない）
+        self.assertIn('if (tocWide) tocSave(shut() ? "shut" : "open");', tpl)
+        self.assertEqual(tpl.count("tocSave("), 1)
+        # 狭い時の目次は表に出し、閉じた形は左の端のボタンだけにする。本文はボタンの分だけ空け、開いても本文を寄せず重ねる
+        self.assertRegex(tpl, r"(?m)^body\.toc-on \.toc, body\.toc-narrow \.toc \{ display: block; position: fixed;")
+        self.assertRegex(tpl, r"(?m)^body\.toc-on\.toc-shut \.toc, body\.toc-narrow\.toc-shut \.toc \{ width: 28px;")
+        pad = re.search(r"^body\.toc-narrow \.wrap \{ padding-left: (\d+)px; \}", tpl, re.M)
+        self.assertIsNotNone(pad)
+        self.assertGreaterEqual(int(pad.group(1)), 16 + 28)
+        self.assertNotRegex(tpl, r"(?m)^body\.toc-narrow:not\(\.toc-shut\) \.wrap")
+        over = re.search(r"^body\.toc-narrow:not\(\.toc-shut\) \.toc \{([^}]*)\}", tpl, re.M)
+        self.assertIsNotNone(over)
+        for want in ("z-index:", "background: var(--bgColor-default)"):
+            self.assertIn(want, over.group(1))
+
     def test_no_owner_specific_values(self):
         for s in ("my_notes", "/Users/", "raiki61", "190578"):
             self.assertNotIn(s, self.TPL)
