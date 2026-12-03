@@ -6,6 +6,10 @@ convergence-loops（`/review-loop`・`/research-loop`・`/doctor-loop`・`/first
 
 ## [Unreleased]
 
+### Fixed
+
+- `scripts/dep-names.py` は、日本語の結果を書くのに出力を UTF-8 に固定していなかったので、Windows の既定のコンソール（cp932 など）では書けずに落ちうる形だった。記録の検証器 4 本と同じく、起動の頭で出力を UTF-8 に固定するように直した。
+
 ## [0.58.1] - 2026-11-30
 
 ### Fixed
