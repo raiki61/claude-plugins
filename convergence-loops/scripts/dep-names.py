@@ -29,6 +29,11 @@ import pathlib
 import re
 import sys
 
+# 隣の record_common の utf8_output（Windows の既定コンソール〔cp932 など〕で日本語を書いて落ちないように、出力を UTF-8 に固定する）。
+# 検証器 4 本と同じく、自分の在り処から明示でパスに足す。
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from record_common import utf8_output  # noqa: E402
+
 PLUGIN = "pr-review-toolkit"
 REF = re.compile(re.escape(PLUGIN) + r":([a-z0-9][a-z0-9-]*)")
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -96,6 +101,7 @@ def default_paths():
 
 
 def main():
+    utf8_output()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--toolkit", required=True, type=pathlib.Path, help="pr-review-toolkit のプラグインのルート")
     ap.add_argument("paths", nargs="*", type=pathlib.Path, help="調べる置き場（省くとこのプラグインのルートと、隣の graphloops の graphs/・prompts/・skills/）")
