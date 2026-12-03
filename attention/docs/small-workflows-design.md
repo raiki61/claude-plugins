@@ -1,6 +1,6 @@
 # works-factory の block を小さな Workflow に分けて持ってくる設計（最初の 1 本は世界の解）
 
-- **状態（2026-11-22）**: 決めてほしい点 1 は持ち主が可とした（「1: いいよ」）。点 2 は持ち主が案 A とした（2026-11-22「おしで」。照合の DW だけにし、その後に持ち主に止めて聞く所を足さない）。照合の DW はまだ作っていない（作るのは別の頼み）。セクション 3 の世界の解の DW（`workflows/dig-world.js`）と、手で起動するスキル `/attention:check-world` を実装した（頼み 33329f。実装を依頼した要求の番号）。guided-resolver の PR #2555 で走らせて、拾うべき答えを拾えたかを測った結果は否だった。いちばん大事な答え（札 1。世の中の普通の作りは、LLM が聞く専用のツールを呼び、その中で止める）を拾えず、外れたのは言い直しの段（依頼の行を、PR の名前と手段を外した一般の問題の文に直す段）。言い直しを直した 3 回目（頼み 2aface）では、札 1 の中身が作りの層（誰が何をするか）の比べに初めて出た。ただし比べの相手は製品の Claude Code だけで、根拠は web の出典の無い知識だけだった。札 1 が求める、PR の依存の部品（LangGraph か assistant-ui）との比べには出ず、返りを人が読んだ判定は否のまま（採点の台本は合と出したが、札の正規表現が緩いための誤った当たり）。探す役と漏れの照合を直した 4 回目（頼み bafa9b）では、依存の作りの層の行が出て、3 回目に落ちた行 9 も戻った。ただし行 1 の問題の文に、外から与えられた条件として「道具の提供側が入力を求める」が戻り、札 1 は目で読んで否（3 回目より後退）。それが直しの言い過ぎか、札 1 の決め方の外れかは、この 1 回からは決められない。次は別の PR に新しい札を書いて試す。結果は [measures/2555-world-result.md](measures/2555-world-result.md)。別の PR（guided-resolver の #2637。頼み e39e16）の 1 回目では、持ち主の指摘から書いた札 1 の中身の一部（PR が依存するチャット画面の部品 assistant-ui 自身が、まだ送っていない新しい会話を持ち、最初の送信でサーバーに作る。PR はこれを自前のコードで作っている）が、依存の作りの層の `differs` で出た。ただし部品の名前が無く機械の照合は外れ、DW が PR の 16 の仕組みを 1 つずつ世の中の作りと比べる依頼の行のうち、4 行は比べの行が返らなかった。その 4 行の訳（世の中の製品の名前を PR の中の名前と見たことと、前の行の手段から生じた問題を言い直せなかったこと）を直した 2 回目では 16 行すべてが返り、比べの文の言語を直した 3 回目では 13 行が返った（頼み 96cfb3。落ちた行の組は回ごとに違う）。札 1 は 3 回とも機械では外れた。結果は [measures/2637-world-result.md](measures/2637-world-result.md)。設計は頼み c36cfd（この設計を依頼した要求の番号）で書いた。
+- **状態（2026-11-22）**: 決めてほしい点 1 は持ち主が可とした（「1: いいよ」）。点 2 は持ち主が案 A とした（2026-11-22「おしで」。照合の DW だけにし、その後に持ち主に止めて聞く所を足さない）。照合の DW はまだ作っていない（作るのは別の頼み）。セクション 3 の世界の解の DW（`workflows/dig-world.js`）と、手で起動するスキル `/attention:check-world` を実装した（頼み 33329f。実装を依頼した要求の番号）。guided-resolver の PR #2555 で走らせて、拾うべき答えを拾えたかを測った結果は否だった。いちばん大事な答え（札 1。世の中の普通の作りは、LLM が聞く専用のツールを呼び、その中で止める）を拾えず、外れたのは言い直しの段（依頼の行を、PR の名前と手段を外した一般の問題の文に直す段）。言い直しを直した 3 回目（頼み 2aface）では、札 1 の中身が作りの層（誰が何をするか）の比べに初めて出た。ただし比べの相手は製品の Claude Code だけで、根拠は web の出典の無い知識だけだった。札 1 が求める、PR の依存の部品（LangGraph か assistant-ui）との比べには出ず、返りを人が読んだ判定は否のまま（採点の台本は合と出したが、札の正規表現が緩いための誤った当たり）。探す役と漏れの照合を直した 4 回目（頼み bafa9b）では、依存の作りの層の行が出て、3 回目に落ちた行 9 も戻った。ただし行 1 の問題の文に、外から与えられた条件として「道具の提供側が入力を求める」が戻り、札 1 は目で読んで否（3 回目より後退）。それが直しの言い過ぎか、札 1 の決め方の外れかは、この 1 回からは決められない。次は別の PR に新しい札を書いて試す。結果は [measures/2555-world-result.md](measures/2555-world-result.md)。別の PR（guided-resolver の #2637。頼み e39e16）の 1 回目では、持ち主の指摘から書いた札 1 の中身の一部（PR が依存するチャット画面の部品 assistant-ui 自身が、まだ送っていない新しい会話を持ち、最初の送信でサーバーに作る。PR はこれを自前のコードで作っている）が、依存の作りの層の `differs` で出た。ただし部品の名前が無く機械の照合は外れ、DW が PR の 16 の仕組みを 1 つずつ世の中の作りと比べる依頼の行のうち、4 行は比べの行が返らなかった。その 4 行の訳（世の中の製品の名前を PR の中の名前と見たことと、前の行の手段から生じた問題を言い直せなかったこと）を直した 2 回目では 16 行すべてが返り、比べの文の言語を直した 3 回目では 13 行が返った（頼み 96cfb3。落ちた行の組は回ごとに違う）。札 1 は 3 回とも機械では外れた。結果は [measures/2637-world-result.md](measures/2637-world-result.md)。設計は頼み c36cfd（この設計を依頼した要求の番号）で書いた。/attention:check-world は、前に /attention:my-turn-deep を回していなくても打てる（頼み 9a8e67。持ち主「そんなワークフローにしないように。単体でも打てるように」）。今の head の重い版の記録が無ければ、lines と purpose の DW の最初の形（`workflows/dig-lines.js`。2.3 の 1 と 3 の「最初の形」）を先に回して、世界の解の DW の入力を作る。
 - **読み手と求める物**: 読み手は持ち主。次のセクション「持ち主に決めてほしい点」の点 1・2 は答えが出たので、今求める返事は無い。セクションの末の「後で問うこと」は、セクション 8 の測りの後に問う。
 - **何の文書か**:
   - works-factory（持ち主の別のリポジトリ。以下「工場」）は、レビューの判定を block（単独で回せる部品の流れ）を並べて回している。
@@ -205,6 +205,11 @@ lines → premises → purpose → world → ┬ prior ┬ → findings → veri
 - 機械でする所: `where` が差分に在るパスか `PR本文` かの照合・行の重なりの照合。
 - AI でする所: 1 体（opus）。重い版の W1 と同じモデル（`attention/workflows/my-turn-dig.js:456`）。後の DW は全部この行から問うので、ここを安くしない。ツールは Read・Grep・Glob だけ。
 - 写す物: 工場に当たる block が無い。重い版の構造の段（W1）の仕組みと前提（`mechanisms`）の指示を元にし、PR の種類の 1 文（`kind`）は持たない（理由はセクション 4）。
+- 最初の形（頼み 9a8e67）: `workflows/dig-lines.js`。/attention:check-world が、今の head の重い版の記録が無いときにだけ回す。世界の解の DW が使う物だけを返す: 仕組みと補う前提（`kind: mechanism` の行）と、3 の purpose の目的と手段。主張の行（`kind: claim`）・`measured`・機械の照合は、まだ無い。
+  - 段は 2 つで、並べて回す。仕組みの段は重い版の W1 の 2 と 7（`attention/prompts/lines/LINES_PROMPT.md`）、目的の段は重い版の目的の段の 1・2（`attention/prompts/lines/PURPOSE_PROMPT.md`。手段の語が漏れたら 1 回問い直す）。どちらも 1 体（opus）で、ツールは Read・Grep・Glob（ヘッドレスの形の役で絞る）。
+  - 下ごしらえは `steps-prep.py --next lines`。差分のファイルは重い版の下ごしらえ（`my-turn-prep.py`）と同じ範囲・同じ形で書き、PR の会話（題・本文・コメント・レビュー・閉じる issue）を `<PR>-steps/lines-thread.md` に書く。
+  - 返りは `steps-prep.py --save lines` が照合し、重い版の記録と同じ形（`purpose.purpose`・`purpose.means`・`structure.mechanisms`）で `<PR>-steps/lines.json` に書く。仕組みが 1 つも返らなければ書かずに止める（`failed`・部品の無い PR は `no-parts`）。
+  - 別の DW にした訳: 1.2 の決め（スキルが DW を順に呼び、間は機械が渡す）に合わせる。世界の解の DW の入力の `own_names` は git で取るので、DW の中で行を作ると機械が間に入れない。
 
 #### 2. premises（前提の測り直し）
 
@@ -239,6 +244,7 @@ lines → premises → purpose → world → ┬ prior ┬ → findings → veri
 - AI でする所: 1 体（opus）。ツールは Read・Grep・Glob・WebSearch・WebFetch。
 - 写す物: `workflows/purpose/prompts/purpose.md`・`src/sourcefiles.py`。
 - 種類の 1 文は返さない: #2555 では、種類の 1 文にまた PR の解（止めて再開する）が入った。世界の解の DW は種類の 1 文でなく、問題の種類から問う（セクション 3）。
+- 最初の形（頼み 9a8e67）: 1 の lines の最初の形（`workflows/dig-lines.js`）の目的の段が、目的の文（`purpose_text` に当たる。返りの名は `purpose.purpose`）と `means`（`purpose.means`）だけを返す（`leaked` も持つ）。`source`・`known_weaknesses`・出典のファイルの照合・WebSearch・WebFetch は、まだ無い。
 
 #### 4. world（世界の解）
 
@@ -340,7 +346,7 @@ lines → premises → purpose → world → ┬ prior ┬ → findings → veri
 
 ### 3.2 入力
 
-args の値（`steps-prep.py --next world` が組む）:
+args の値（`steps-prep.py --next world` が組む）。`lines`・`purpose`・`means` の元の記録は、`--record` が無ければ、今の head で仕組みの一覧を持つ物を、重い版の記録（`<PR>.json`）・lines の DW の最初の形の記録（`<PR>-steps/lines.json`）の順に探す。どちらも無ければ `no-record` で止まり、スキルが lines の DW を回してから打ち直す（頼み 9a8e67）:
 - `caller`: 起動の合図（セクション 7）。
 - `sum`: args の FNV の照合の値。
 - `lines`: lines の DW の返り。`[{n, where, text, kind}]`。
