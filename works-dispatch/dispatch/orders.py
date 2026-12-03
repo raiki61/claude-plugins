@@ -534,6 +534,13 @@ def _ask(a, ports, cwd, task, sent):
         print(f"止めた: {e}")
         return 2
     company, dept, role = target["company"], target["department"], target["role"]
+    own = [f"--{k} {v}" for k, v in (("model", getattr(a, "model", None)), ("effort", getattr(a, "effort", None))) if v]
+    if dept is not None and own:
+        # 部署だけのモデルと effort は立てるときに渡す物。立っている部署の頼みに付けても効かないので、黙って捨てずに止める
+        print("\n".join(notes + [f"止めた: 宛先の部署 {company['name']}/{dept['attrs'].get('name') or role} は立っているので、"
+                                 f"{'・'.join(own)} は効かない（部署だけの値は部署を新しく立てるときに渡す）。立っている部署の値を替えるなら "
+                                 f"--move {dept['attrs'].get('name') or '<部署>'} {' '.join(own)} を打ってから、それを付けずに頼む"]))
+        return 2
     if dept is None and not a.dry_run:
         # 部署を新しく立てる: 納品の項目と起動するときの設定を、立てた後のフックと同じ会社の形で決める（--task と同じ。task には
         # 取り直したことを渡し、2 度は取らない）
@@ -714,7 +721,8 @@ def _ask(a, ports, cwd, task, sent):
                                  "部署を立てずにこの会話で進める（別の仕事なら別の --branch で頼む）"]))
         return 2
     if a.dry_run:
-        print("\n".join(notes + [f"頼む先: {company['name']} に部署 {a.task}（役 {role}、ブランチ {a.branch}）を立て、最初の文で頼む",
+        print("\n".join(notes + [f"頼む先: {company['name']} に部署 {a.task}（役 {role}、ブランチ {a.branch}）を立て、最初の文で頼む"
+                                 + (f"（部署だけの値: {'、'.join(own)}）" if own else ""),
                                  f"- 受付箱: {inbox}",
                                  "- 書く属性: " + "、".join(f"company.{k}={v}" for k, v in boss.items() if v)]))
         return 0

@@ -50,9 +50,9 @@ id・頼み元〔呼んだ会話〕）を書く（会社の形の設計 4.2）�
 使い方: python3 dispatch.py [--config <パス>] [--repo OWNER/NAME] [--pr N ... | --issue N] [--no-second | --open-only] [--dry-run | --clean [--apply]]
         python3 dispatch.py --pr N ... --then <コマンド> [--then <コマンド> ...] [--dry-run]
         python3 dispatch.py --task <名前> --branch <ブランチ> --brief <頼みのファイル> [--repo OWNER/NAME か代表の clone] [--base <ブランチ>]
-                            [--from-name <呼んだ会話の名前>] [--from-account <アカウントの名>] [--role <役>] [--dry-run]
+                            [--from-name <呼んだ会話の名前>] [--from-account <アカウントの名>] [--role <役>] [--model <モデル>] [--effort <effort>] [--dry-run]
         python3 dispatch.py --tree [--json] | --sync [--dry-run]
-        python3 dispatch.py --ask <会社/役 か部署の名前か会社の名前> (--text <文> | --brief <ファイル>) [--task <名前> --branch <ブランチ>] [--dry-run]
+        python3 dispatch.py --ask <会社/役 か部署の名前か会社の名前> (--text <文> | --brief <ファイル>) [--task <名前> --branch <ブランチ>] [--model <モデル>] [--effort <effort>] [--dry-run]
         python3 dispatch.py --say <部署の名前か会社の名前かブランチか #PR の番号> (--text <文> | --brief <ファイル>) [--dry-run]
         python3 dispatch.py --deliver <要約のファイル> [--for <受付> | --again] [--dry-run]
         python3 dispatch.py --rest（部署か窓口の場所から。今は会話を空にしてよい区切りと印す）
@@ -396,6 +396,10 @@ def _parser():
                     "（前の会話を止めてから。--account で名指さなければ、使用率の順で空いている物）")
     ap.add_argument("--account", help="--move と一緒に: 移る先のアカウントの名（今のアカウントを名指せば、同じアカウントのまま"
                     "会社の形の今の起動の設定で起動し直す）")
+    ap.add_argument("--model", help="--task か --ask（部署を新しく立てるとき）か --move と一緒に: その部署だけのモデル（opus・sonnet など）。"
+                    "会社の形の受け持ち・役の model より先に効き、部署の属性 company.model に残る（起動し直しても戻さない）。"
+                    f"--move では、立っている部署の値を替えて起動し直す（{role.OWN_CLEAR} なら外して会社の形の値に戻す）")
+    ap.add_argument("--effort", help="--model と同じく、その部署だけの effort（" + "・".join(role.EFFORTS) + "）。属性 company.effort に残る")
     ap.add_argument("--if-limited", action="store_true",
                     help="--move と一緒に: 今のアカウントの使用率が上限に達しているときだけ移す（上限で止まったときのフックが付ける）")
     ap.add_argument("--if-changed", action="store_true",
@@ -491,6 +495,19 @@ def main(argv=None, ports=None):
             return 2
     if a.queue_run:
         return _queue_run(a, argv, command, ports)
+    if a.model is not None or a.effort is not None:
+        # 部署だけのモデルと effort（role.OWN_MODEL）。部署を立てる口（--task・--ask）と、立っている部署の値を替える --move だけが受ける
+        if (a.task is None and a.ask is None and a.move is None or a.take is not None or a.start is not None or a.due
+                or a.call is not None or a.after_task is not None):
+            print("止めた: --model・--effort は --task か --ask（部署を新しく立てるとき）か --move と一緒にだけ使う")
+            return 2
+        if a.move is not None and (a.if_limited or a.if_changed):
+            print("止めた: --model・--effort は --if-limited・--if-changed と一緒に使わない（--move <部署> --model … で値を替える）")
+            return 2
+        why = role.own_problem(a.model, a.effort, clear=a.move is not None)
+        if why:
+            print(f"止めた: {why}")
+            return 2
     if (a.since or a.until) and not a.rent_effect:
         print("止めた: --since と --until は --rent-effect と一緒にだけ使う")
         return 2
@@ -1606,7 +1623,6 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
         return 2
     # 寿命が always（役か受け持ちの lifetime。role.lifetime_at）なら --persistent と同じ。until-idle・per-ask の受け持ちの部署は畳む部署で立てる
     persistent = a.persistent or bool(the_role) and role.lifetime_at(the_role, info["skills"], a.task) == role.ALWAYS
-    model, effort, flags_note = role.launch_flags(the_role, ports.env, duty)
     gh_user, gh_note = role.gh_user(repo.gh_user, shape)
     repo = repo._replace(gh_user=gh_user)
     # 始める前の確かめは、部署を立てるこの repo だけを見る（設定の [[repos]] に無い repo も、ほかの repo の足りない物で止めない）
@@ -1618,7 +1634,7 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
     problems, notes = ports.preflight(cfg, task=True)
     notes = (list(cfg.notes) + [n for n in [fetched] if n] + info["notes"] + shape["problems"]
              + [p for p in info["problems"] if p not in shape["problems"]]
-             + [n for n in [gh_note, flags_note] if n]
+             + [n for n in [gh_note] if n]
              + role.warnings(the_role) + notes)
     if problems:
         print("止めた（始める前の確かめで足りない物）:")
@@ -1630,6 +1646,19 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
     except (chat.Error, term.Error) as e:
         print(f"止めた: {e}")
         return 1
+    # 部署だけのモデルと effort（--model・--effort。受け持ち・役の値より先に効く。role.launch_spec）。渡さなかったフィールドは、立っている
+    # 部署の場所を開き直す回（--move の起動し直し・--task の打ち直し）なら、その場所の属性に残る値を使う（会社の形の値へ戻さない）
+    own = {"model": getattr(a, "model", None), "effort": getattr(a, "effort", None)}
+    place = provision.find(found, a.branch)
+    if place and not all(own.values()):
+        try:
+            kept = role.own_of(ports.attrs(place["path"]))
+        except (gitx.GitError, OSError):
+            kept = {}
+        own = {k: v or kept.get(k) for k, v in own.items()}
+    model, effort, flags_note = role.launch_flags(the_role, ports.env, duty, own)
+    if flags_note:
+        notes.append(flags_note)
     # 同じ名前の会話。止めた裏の会話（--move が起動し直す前の会話）は数えない。SendMessage の宛先はアカウントの中で、dispatch の
     # 宛て方（「会社/名前」）は会社の中で 1 つに決まれば足りる。同じ会社の中の重なりは止め、ほかの会社の重なりは、そのアカウントを
     # 避けて振る（部署の名前に会社の名前を付けない決まりのまま、会社ごとに同じ名前の受け持ちを並べて立てるため）
@@ -1705,7 +1734,8 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
              # 既定の置き場でない dispatch の設定を使ったときだけ、その場所（役を足すフックが、設定の置き場の会社の形を探すため）
              "config": None if cfg_path == config.path_of(None, {}) else cfg_path,
              # 起動したときの会社の形の model・effort（new の部署の待ち受けが、今の値と比べて起動し直すかを決める）
-             wake.LAUNCHED: role.launch_key(the_role, duty), **{k: v for k, v in (extra_attrs or {}).items() if v}}
+             role.OWN_MODEL: own["model"], role.OWN_EFFORT: own["effort"],
+             wake.LAUNCHED: role.launch_key(the_role, duty, own), **{k: v for k, v in (extra_attrs or {}).items() if v}}
     route = ("納品のコマンドで頼み元の窓へ" if tail else f"SendMessage で「{caller['name']}」へ"
              if caller["name"] and caller["account"] == account else f"--say で「{caller['name']}」へ"
              if caller["name"] else "区切りで画面に書いて止まる")
@@ -1730,7 +1760,9 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
             f"- 連絡の道: {route}",
             f"- 会社の形: {info['path'] or '無い'}（--dry-run なので origin を取り直さず、手元の控えで読んだ）",
             "- 先に使うアカウント: " + (f"{wish}（{wisher}。{'使わない' if wish_note else '使う'}）" if wish else "名指し無し（使用率の順）"),
-            f"- 役の起動の設定: モデル {model or '既定'}、effort {effort or '既定'}、--settings の鍵 "
+            f"- 役の起動の設定: モデル {model or '既定'}、effort {effort or '既定'}"
+            + (f"（部署だけの値: {'、'.join(f'{k} {v}' for k, v in own.items() if v)}）" if any(own.values()) else "")
+            + "、--settings の鍵 "
             + ", ".join(role.settings_for(the_role, duty))
             + (f"（受け持ち {duty['name']} の settings を重ねた）" if duty and duty.get("settings") else ""),
             "- gh のアカウント: " + (f"{gh_user}（会話の Bash がコマンドごとに鍵を取り出し、GH_TOKEN に入れる）" if gh_user else "渡さない"),

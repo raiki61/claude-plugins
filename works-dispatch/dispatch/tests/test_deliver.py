@@ -1530,6 +1530,26 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(rec["from"]["place"], self.place)
         self.assertTrue(orders.asked_here(rec, self.g.worktree_attrs(self.place), self.place))
 
+    def test_model_and_effort_go_to_a_new_department_and_stop_an_ask_to_a_standing_one(self):
+        # 部署だけのモデルと effort（my_notes の受付 bd043e）。新しく立てる部署へは --task の道に渡す。立っている部署への頼みに付けても
+        # 効かないので、黙って捨てずに止め、--move で替える道を言う（順番待ちにも台帳にも積まない）
+        self.shape('[[roles]]\nname = "作業"\n')
+        seen = []
+
+        def started(cfg, repo, a, ports, **kw):
+            seen.append((a.task, a.model, a.effort))
+            return 0
+        with mock.patch.object(sys.modules["dispatch"], "_task", started):
+            self.main(self.src, "--ask", "作業", "--text", "直して", "--task", "直し", "--branch", "b/x", "--model", "opus",
+                      "--effort", "medium")
+        self.assertEqual(seen, [("直し", "opus", "medium")])
+        before = deliver.records(self.inbox)
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--model", "opus")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("--move 調べ --model opus", out)
+        self.assertEqual(deliver.records(self.inbox), before)
+        self.assertEqual(wake.queued(self.inbox, self.g.git_dir(self.place)), [])
+
     def test_a_department_that_failed_to_launch_keeps_the_reason_from_before_the_summary(self):
         # launch_failed の訳は要約の行より前の行に在る。要約の行だけを残すと、状態の語しか残らない
         self.shape('[[roles]]\nname = "作業"\n')
