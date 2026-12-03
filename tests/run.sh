@@ -6503,7 +6503,7 @@ compare|比べの答えの none と differs の条件を受け付け、lang が�
 texts|写した関数と検索の決まりの文が元と同じで、指示文に日本語の字が無く、CALLERS と SUM_KEYS が台本と DW で同じで、meta が純粋な字の並び
 banned|依頼の行から取る名前と、手段の語の照合が工場の取り方と同じに当たり、依存の名と版は外す
 excerpts|取り直しの台本が抜き書きの残り・落ち・写し違い・上限を数え、ネットワークに出られない回を照合できなかった物にする
-prep|下ごしらえが記録から依頼の行・目的・手段を写し、近いマニフェストとロックから依存を取り、依頼の行の識別子のうち対象が定義した物だけを対象の名前にし、head の違う作業場と形の違う返りで止める
+prep|下ごしらえが記録から依頼の行・目的・手段を写し（記録が無ければ no-record で止め）、近いマニフェストとロックから依存を取り、依頼の行の識別子のうち対象が定義した物だけを対象の名前にし、head の違う作業場と形の違う返りで止める
 copies|工場から字のまま写したファイルの sha256 が台帳と同じ
 score|正解の札の照合が、相手・層・判定・文の揃った比べだけを拾い、外れた比べに訳を付け、検索語に出た対象の名前を数える
 WORLD
@@ -6511,6 +6511,29 @@ if command -v node >/dev/null 2>&1; then
     expect_output 1 "使い方" \
         "dig-world-dry: 知らないケース名は落ちる（検査自体の空振りを防ぐ）" \
         node "$WORLD_DRY" no-such-case
+fi
+
+scope attention tests/dig-lines
+# ---- attention/check-world: 依頼の行の小さな Workflow（dig-lines.js）を、agent() などを偽物に替えて node で空回しする ----
+# 起動の止め・段の流れ・指示文の写し・下ごしらえと保存（記録の無い PR でも check-world が依頼の行を作れる）を見る
+# （設計 attention/docs/small-workflows-design.md の 2.3）。Python を使うケースは $PY_BIN で打つ
+LINES_DRY="$ROOT/tests/dig-lines-dry.mjs"
+while IFS='|' read -r lines_case lines_desc; do
+    if command -v node >/dev/null 2>&1; then
+        expect_output 0 "$(printf '%s' "$lines_case" | tr '[:lower:]' '[:upper:]')_OK" "dig-lines: $lines_desc" env PY_BIN="$PY_BIN" node "$LINES_DRY" "$lines_case"
+    else
+        skip_check "dig-lines: $lines_desc" "node: node が無い（Workflow の script を空回しできない）"
+    fi
+done <<'LINES'
+stops|起動の合図の無い・違う起動、sum の合わない args、足りない args の起動を、エージェントを立てずに止める
+flow|目的と依頼の行の段を並べて回し、手段の語が目的に残れば 1 回だけ問い直し、返らない段を partial・failed にし、sum が Python の側の計算と同じになる
+texts|観点の区画が md の生成と同じで訳が揃い、写した関数が dig-world.js と同じで、指示文に日本語の字が無く、CALLERS と SUM_KEYS と返りのキーが台本と DW で同じ
+prep|使えない返りを書かず、使える返りを重い版の記録の形で lines.json に書き、--record の無い --next world が今の HEAD の記録（重い版を先に）から写し、head が進めば no-record で止まる
+LINES
+if command -v node >/dev/null 2>&1; then
+    expect_output 1 "使い方" \
+        "dig-lines-dry: 知らないケース名は落ちる（検査自体の空振りを防ぐ）" \
+        node "$LINES_DRY" no-such-case
 fi
 
 scope attention tests/what-am-i-doing tests/whose-turn tests/milestone-map tests/people

@@ -78,7 +78,16 @@ md にするのは観点だけ。持ち主が資産として直す文で、訳�
 - `COMPARE_PROMPT.md`: 段「比べる」。頼みの手段と相手の行のやり方を層ごとに比べる。
 - `LAYER_RULES.md`: 層の決まり。相手の行を探す段（script の SEARCH_PROMPT）と `COMPARE_PROMPT.md` の `{{layers}}` に入る。
 
-並べ方の文（項目 1 つの `leakItem`・頼みの行の `memberLine`・相手の行の `rowLine`）と、頼みを言い直す段・探す段・一般の構造の段の文は、まだ script の中に在る。直した後は `node attention/scripts/gen-prompts.mjs --check` が「prompts: up to date」を出せば揃っている（両方の script と訳を見る）。
+並べ方の文（項目 1 つの `leakItem`・頼みの行の `memberLine`・相手の行の `rowLine`）と、頼みを言い直す段・探す段・一般の構造の段の文は、まだ script の中に在る。直した後は `node attention/scripts/gen-prompts.mjs --check` が「prompts: up to date」を出せば揃っている（3 本の script と訳を見る）。
+
+## dig-lines の指示文（lines/）
+
+`attention/workflows/dig-lines.js`（/attention:check-world が、今の head の /attention:my-turn-deep の記録が無いときに起動する、依頼の行を作る Workflow の script）の観点の文も、同じ形で `attention/prompts/lines/` に置く。生成器は `lines/` の md から作った関数を dig-lines.js の区画（`// ==== lines prompts ====` から `// ==== end of lines prompts ====` まで）に書き戻す。LENSES は入れない。
+
+- `PURPOSE_PROMPT.md`: 段「目的と手段」。重い版の `PURPOSE_PROMPT.md` の 1・2（目的と手段）と同じ文で、種類の 1 文と主張は取らない。
+- `LINES_PROMPT.md`: 段「依頼の行」。重い版の `W1_PROMPT.md` の 2・7（仕組みと補う前提・部品を言えない訳）と同じ文で、構造の図・標準などは取らない。
+
+並べ方の文（PR の会話と差分のファイルの置き場と、読むだけの決まり。script の `FILES`）は script の中に在る。
 
 ## 写した観点（LENSES）
 

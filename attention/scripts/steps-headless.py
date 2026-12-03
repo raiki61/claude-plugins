@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""世界の解の DW（attention/workflows/dig-world.js）のヘッドレスの形: `claude -p` の別の会話に Workflow を 1 回回させる。
+"""小さな DW（依頼の行 attention/workflows/dig-lines.js・世界の解 attention/workflows/dig-world.js）のヘッドレスの形:
+`claude -p` の別の会話に Workflow を 1 回回させる。
 
 使い方（PR の作業場〔cwd〕で打つ）:
-  steps-headless.py world <PR 番号> [--budget-usd 40] [--config-dir <設定のフォルダ>] [--dry-run]
+  steps-headless.py lines|world <PR 番号> [--budget-usd <額>] [--config-dir <設定のフォルダ>] [--dry-run]
 
-steps-prep.py --next world が書いた <PR>-steps/world-args.json に、段ごとの役（roles）を足して
-<PR>-steps/world-args-headless.json に書き、裏の会話に Workflow を回させる。返りは steps-prep.py の --save と
-同じ照合をしてから <PR>-steps/world.json に書く。裏の会話には設定・フック・CLAUDE.md を渡さない
+steps-prep.py --next <DW の名> が書いた <PR>-steps/<DW の名>-args.json に、段ごとの役（roles）を足して
+<PR>-steps/<DW の名>-args-headless.json に書き、裏の会話に Workflow を回させる。返りは steps-prep.py の --save と
+同じ照合をしてから <PR>-steps/<DW の名>.json に書く。--budget-usd の既定は、world が 40、lines が 10。
+裏の会話には設定・フック・CLAUDE.md を渡さない
 （重い版の my-turn-headless.py と同じ絞り。部品はそこから読み込む。my-turn-headless.py は変えない）。
 --config-dir は走らせるアカウントの設定のフォルダ（無ければ親の CLAUDE_CONFIG_DIR）。
 
@@ -44,9 +46,15 @@ def load(name, file):
 heavy = load("my_turn_headless", "my-turn-headless.py")   # child_env・parse_result・BLIND_JUDGE_PROMPT・RULE_UNSAFE
 prep = load("steps_prep", "steps-prep.py")                # steps_dir・shape_problems・unwrap・write_json
 
-SCRIPT = os.path.join(ROOT, "workflows", "dig-world.js")
-STAGES = ["Restate", "Leak", "Search", "Recheck", "General", "Compare"]
-DEFAULT_BUDGET_USD = "40"
+# DW ごとの Workflow の script・段・既定の額・裏の会話が使ってよいツール
+DWS = {
+    "world": {"script": os.path.join(ROOT, "workflows", "dig-world.js"), "name": "world dig",
+              "stages": ["Restate", "Leak", "Search", "Recheck", "General", "Compare"], "budget": "40",
+              "tools": ["Read", "Bash", "Workflow", "WebFetch", "WebSearch"]},
+    "lines": {"script": os.path.join(ROOT, "workflows", "dig-lines.js"), "name": "request lines",
+              "stages": ["Purpose", "Lines"], "budget": "10",
+              "tools": ["Read", "Grep", "Glob", "Workflow"]},
+}
 NO_TOOLS = ["Read", "Grep", "Glob", "Bash", "Write", "Edit", "NotebookEdit", "WebFetch", "WebSearch", "Workflow", "Agent"]
 
 # terms: english-begin
@@ -59,22 +67,28 @@ SYSTEM = ("You run one task and nothing else. Read the JSON file at {args}. Call
           "text>}}; else if the notice names an output file, output only "
           "{{\"outputFile\": <that path, exactly as given>}} as JSON; otherwise output the whole return value as "
           "JSON. Output nothing else. Never edit files.")
-PROMPT = "Read {args}, run the world dig workflow once on it with the Workflow tool, and print the JSON the system prompt asks for."
+PROMPT = "Read {args}, run the {name} workflow once on it with the Workflow tool, and print the JSON the system prompt asks for."
 STAGE_PROMPT = ("You are one stage of the world dig workflow. Follow the stage text you are given. You have no file "
                 "access. Never write to GitHub.")
 SEARCH_PROMPT = ("You are the search stage of the world dig workflow. Follow the stage text you are given. Your only "
                  "tools are web search and web fetch. Never write to GitHub.")
 RECHECK_PROMPT = ("You are the excerpt re-fetch stage of the world dig workflow. Follow the stage text you are given: "
                   "run the one command it gives and report its output. Never modify files.")
+READ_PROMPT = ("You are one stage of the request lines workflow. Follow the stage text you are given. You may only read "
+               "files in the working directory and the files the stage text names. Never modify files. Never write to "
+               "GitHub.")
 # terms: english-end
 
 
-def agents():
+def agents(dw="world"):
     defs = {}
-    for k in STAGES:
-        d = {"description": "Stage %s of the world dig workflow." % k, "prompt": STAGE_PROMPT,
+    for k in DWS[dw]["stages"]:
+        d = {"description": "Stage %s of the %s workflow." % (k, DWS[dw]["name"]), "prompt": STAGE_PROMPT,
              "tools": [], "disallowedTools": NO_TOOLS, "omitClaudeMd": True}
-        if k == "Search":
+        if dw == "lines":
+            read = ["Read", "Grep", "Glob"]
+            d.update(prompt=READ_PROMPT, tools=read, disallowedTools=[t for t in NO_TOOLS if t not in read])
+        elif k == "Search":
             d.update(prompt=SEARCH_PROMPT, tools=["WebSearch", "WebFetch"],
                      disallowedTools=[t for t in NO_TOOLS if t not in ("WebSearch", "WebFetch")])
         elif k == "Recheck":
@@ -82,7 +96,7 @@ def agents():
         elif k == "General":
             d.update(description="Blind eye of the world dig workflow: thinks only from what is given.",
                      prompt=heavy.BLIND_JUDGE_PROMPT)
-        defs["world-" + k] = d
+        defs["%s-%s" % (dw, k)] = d
     return defs
 
 
@@ -113,43 +127,52 @@ def recheck_rule(xc):
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="steps-headless.py")
-    ap.add_argument("dw", choices=["world"])
+    ap.add_argument("dw", choices=sorted(DWS))
     ap.add_argument("pr")
-    ap.add_argument("--budget-usd", default=DEFAULT_BUDGET_USD)
+    ap.add_argument("--budget-usd")
     ap.add_argument("--config-dir")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
+    dw, spec = a.dw, DWS[a.dw]
+    budget = a.budget_usd or spec["budget"]
     try:
         sdir = prep.steps_dir(a.pr)
     except prep.Stop as e:
         print(json.dumps({"ok": False, "message": e.message}, ensure_ascii=False))
         return 1
-    src = os.path.join(sdir, "world-args.json")
+    src = os.path.join(sdir, "%s-args.json" % dw)
     try:
         with open(src, encoding="utf-8") as f:
             args = json.load(f)
     except (OSError, ValueError):
-        print(json.dumps({"ok": False, "message": "%s を読めません。先に steps-prep.py --next world を打ってください" % src},
+        print(json.dumps({"ok": False, "message": "%s を読めません。先に steps-prep.py --next %s を打ってください" % (src, dw)},
                          ensure_ascii=False))
         return 1
-    args["roles"] = {k: "world-" + k for k in STAGES}   # roles は sum に入らない（dig-world.js の SUM_KEYS）
-    args["excerptCheck"], missing = excerpt_check()
-    if missing:
-        print(json.dumps({"ok": False, "message": "取り直しの台本が在りません: %s" % ", ".join(missing)}, ensure_ascii=False))
-        return 1
-    args_file = os.path.join(sdir, "world-args-headless.json")
+    # roles は sum に入らない（dig-world.js・dig-lines.js の SUM_KEYS）
+    args["roles"] = {k: "%s-%s" % (dw, k) for k in spec["stages"]}
+    rule = None
+    if dw == "world":
+        args["excerptCheck"], missing = excerpt_check()
+        if missing:
+            print(json.dumps({"ok": False, "message": "取り直しの台本が在りません: %s" % ", ".join(missing)}, ensure_ascii=False))
+            return 1
+        rule = recheck_rule(args.get("excerptCheck"))
+    args_file = os.path.join(sdir, "%s-args-headless.json" % dw)
     prep.write_json(args_file, args)
-    rule = recheck_rule(args.get("excerptCheck"))
-    argv_c = ["claude", "-p", PROMPT.format(args=args_file), "--model", "sonnet", "--output-format", "json",
-              "--max-budget-usd", str(a.budget_usd),
-              "--tools", "Read,Bash,Workflow,WebFetch,WebSearch", "--setting-sources", "",
+    script = spec["script"]
+    # 依頼の行の段は、<PR>-steps の 1 つ上（重い版の記録の置き場）に在る差分のファイルを読む
+    read_dir = os.path.dirname(sdir) if dw == "lines" else sdir
+    allowed = ["Workflow", "Read", *(["Grep", "Glob"] if dw == "lines" else ["WebFetch", "WebSearch"])]
+    argv_c = ["claude", "-p", PROMPT.format(args=args_file, name=spec["name"]), "--model", "sonnet", "--output-format", "json",
+              "--max-budget-usd", str(budget),
+              "--tools", ",".join(spec["tools"]), "--setting-sources", "",
               "--disable-slash-commands", "--strict-mcp-config",
               "--settings", '{"disableAllHooks":true}',
-              "--system-prompt", SYSTEM.format(args=args_file, script=SCRIPT),
-              "--agents", json.dumps(agents(), ensure_ascii=False),
-              "--add-dir", os.path.dirname(SCRIPT), "--add-dir", sdir,
+              "--system-prompt", SYSTEM.format(args=args_file, script=script),
+              "--agents", json.dumps(agents(dw), ensure_ascii=False),
+              "--add-dir", os.path.dirname(script), "--add-dir", read_dir,
               "--permission-mode", "dontAsk",
-              "--allowedTools", "Workflow", "Read", "WebFetch", "WebSearch", *([rule] if rule else [])]
+              "--allowedTools", *allowed, *([rule] if rule else [])]
     env0 = dict(os.environ)
     if a.config_dir:
         env0["CLAUDE_CONFIG_DIR"] = os.path.abspath(os.path.expanduser(a.config_dir))
@@ -161,7 +184,7 @@ def main(argv):
     env, auth = claude_auth.auth_env(env0)
     env, _ = heavy.child_env(env)
     sys.stderr.write("steps-headless: 認証の段 %s・設定のフォルダ %s\n" % (auth, env.get("CLAUDE_CONFIG_DIR")))
-    out_path = os.path.join(sdir, "world-headless.json")
+    out_path = os.path.join(sdir, "%s-headless.json" % dw)
     t0 = time.time()
     try:
         with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
@@ -181,7 +204,7 @@ def main(argv):
                           "message": "claude の出力が JSON でないか、認証で止まりました。%s を見てください" % out_path},
                          ensure_ascii=False))
         return 1
-    note, saved, val = None, None, heavy.parse_result(out.get("result") or "")
+    note, saved, code, reason, val = None, None, None, "", heavy.parse_result(out.get("result") or "")
     if isinstance(val, dict) and isinstance(val.get("outputFile"), str) and len(val) == 1:
         try:
             with open(val["outputFile"], encoding="utf-8") as f:
@@ -191,15 +214,14 @@ def main(argv):
     if isinstance(val, dict) and isinstance(val.get("workflowError"), str):
         note, val = "Workflow の呼び出しが失敗しました: %s" % val["workflowError"], None
     if val is not None and not note:
-        bad = prep.shape_problems(val)
-        if bad:
-            note = "返りの形が違うので world.json に書きません: %s" % " / ".join(bad[:5])
-            prep.write_json(os.path.join(sdir, "world-unsaved.json"), val)
-        else:
-            saved = os.path.join(sdir, "world.json")
-            prep.write_json(saved, val)
+        try:
+            got = prep.save_val(dw, a.pr, val)
+            saved, reason = got["saved"], got.get("reason") or ""
+        except prep.Stop as e:
+            code, note = e.code, "%s.json に書きません: %s" % (dw, e.message)
+            prep.write_json(os.path.join(sdir, "%s-unsaved.json" % dw), val)
     if out.get("subtype") == "error_max_budget_usd":
-        note = "上限の額（--max-budget-usd %s ドル）で止まり、Workflow も止められました%s" % (a.budget_usd, "（%s）" % note if note else "")
+        note = "上限の額（--max-budget-usd %s ドル）で止まり、Workflow も止められました%s" % (budget, "（%s）" % note if note else "")
     if saved is None and not note:
         note = "Workflow の返りを result から読めませんでした。%s の result を見てください" % out_path
     ok = rc == 0 and not out.get("is_error") and not note and saved is not None
@@ -208,6 +230,10 @@ def main(argv):
                "costUsd": out.get("total_cost_usd"), "durationMs": out.get("duration_ms"), "wallSeconds": wall,
                "sessionId": out.get("session_id"), "models": sorted(usage) if isinstance(usage, dict) else [],
                "status": val.get("status") if isinstance(val, dict) else None}
+    if reason:
+        summary["reason"] = reason
+    if code:
+        summary["code"] = code
     if note:
         summary["message"] = note
     print(json.dumps(summary, ensure_ascii=False))

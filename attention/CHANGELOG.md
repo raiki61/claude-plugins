@@ -6,6 +6,10 @@ attention（GitHub の PR ごとに、今どちらが動く番かを判定する
 
 ## [Unreleased]
 
+### Changed
+
+- `/attention:check-world` を、前に `/attention:my-turn-deep` を回していなくても打てるようにした。前は、`/attention:my-turn-deep` の記録が無いと「先に回して」と言って止まった。今は、今の head の記録が無ければ、先に小さな Workflow（`attention:dig-lines`）を回し、PR の会話と差分から、PR が作る仕組みと補う前提・目的・手段を作ってから、世の中の解との比べに進む。`/attention:my-turn-deep` の記録が今の head に在れば、前と同じくそれを使う。head の違う古い記録は使わない（`--record` で渡したときは、前と同じく止まる）。仕組みが 1 つも出ない PR（版の番号を上げただけなど）では、比べずに訳を言って止まる。`--headless` の形も、依頼の行の Workflow を別の会話（`claude -p`）で回す（頼み 9a8e67）。
+
 ## [0.86.1] - 2026-12-01
 
 ### Fixed
