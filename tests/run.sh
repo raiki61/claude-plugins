@@ -8944,6 +8944,7 @@ NOT_RATCHET = {
     "TOC_OVER": "tests/skill-body-case.py が別ファイルに目次を求める行数（スキルの書き方の標準の決まり 5）。件数の突合ではない",
     "TOC_HEAD": "tests/skill-body-case.py が目次を探す頭の行数（スキルの書き方の標準の決まり 5）。件数の突合ではない",
     "RUNS": "tests/ci-watch.py が workflow ごとに読む run の数（この中に緑が無ければ最後の緑を別に引く）。件数の突合ではない",
+    "OFTEN": "tests/ci-watch.py が ADR 0077 の見直す条件に使う、週の赤の回数の閾値（週に 2 回より多ければ持ち主に問う）。件数の突合ではない",
     "RUN_DONE": "tests/run.sh の頭の done-guard の印（最後の行まで来た回だけ 1 を立てる）。件数の突合ではない",
     "GIB": "works-dispatch の dispatch/tests/test_disk.py がディスクの空きの寸法に使う 1 GiB のバイト数。件数の突合ではない",
 }
