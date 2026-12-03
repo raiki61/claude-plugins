@@ -377,6 +377,29 @@ class ModelAndEffort(unittest.TestCase):
         self.assertIsNone(effort)
         self.assertIn("部署 割り振り の effort は inherit", note)
 
+    def test_the_department_own_model_and_effort_come_before_the_duty_and_the_role(self):
+        # 部署だけの値（立てるときの --model・--effort。属性 company.model・company.effort。my_notes の受付 bd043e）は、フィールドごとに
+        # 受け持ち・役の値より先に効き、起動したときの値（launch_key）にも入る。無ければ前と同じ字（立っている部署を起動し直さない）
+        r = {"name": "作業", "model": "sonnet", "effort": "inherit"}
+        duty = {"name": "割り振り", "model": "haiku", "effort": None}
+        own = role.own_of({role.OWN_MODEL: "opus", role.OWN_EFFORT: "medium", "name": "AGC"})
+        self.assertEqual(own, {"model": "opus", "effort": "medium"})
+        self.assertEqual(role.launch_flags(r, {}, duty, own), ("opus", "medium", None))
+        self.assertEqual(role.launch_flags(r, {"CLAUDE_EFFORT": "low"}, duty, {"model": None, "effort": None}), ("haiku", "low", None))
+        self.assertEqual(role.launch_flags(r, {}, None, role.own_of({role.OWN_EFFORT: "high"})), ("sonnet", "high", None))
+        self.assertEqual(json.loads(role.launch_key(r, duty, own)), {"model": "opus", "effort": "medium"})
+        self.assertEqual(role.launch_key(r, duty, role.own_of({})), role.launch_key(r, duty))
+        self.assertEqual(role.own_of(None), {"model": None, "effort": None})
+
+    def test_own_values_of_the_wrong_shape_are_refused(self):
+        self.assertIsNone(role.own_problem("opus", "medium"))
+        self.assertIsNone(role.own_problem(None, None))
+        self.assertIsNone(role.own_problem(role.OWN_CLEAR, role.OWN_CLEAR, clear=True))
+        for model, effort in (("", None), (" ", None), ("inherit", None), (role.OWN_CLEAR, None), (None, "inherit"),
+                              (None, "huge"), (None, role.OWN_CLEAR)):
+            with self.subTest(model=model, effort=effort):
+                self.assertIsNotNone(role.own_problem(model, effort))
+
 
 class Launch(unittest.TestCase):
     ROW = {"account": {"command": "claude-a1"}, "label": None}

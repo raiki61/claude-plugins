@@ -8,7 +8,8 @@
 - name: 役の名前（部署の属性 company.role と同じ字）
 - instructions: 部署の会話の指示に足す役の本文。SessionStart のフックが毎回の起動で足すので短くし、AGENTS.md と同じことは書かない
 - model: 部署を起動するときの --model。省けばそのアカウントの既定のまま起動する。受け持ち（[[skills]]）に model が有れば、
-  その部署ではそちらが先に効く（launch_flags）。inherit（頼み元と同じ）は作らない（頼み元の会話の
+  その部署ではそちらが先に効き、立てるときに部署だけの値（--ask・--task・--move の --model。属性 company.model。own_of）を渡せば、
+  それがさらに先に効く（launch_flags）。effort も同じ。inherit（頼み元と同じ）は作らない（頼み元の会話の
   今のモデルを外から読む口が無い。Bash のツールの環境変数に無く〔hooks の文書 "There is no $CLAUDE_MODEL environment variable"〕、
   claude agents --json の 1 件にも無い）ので、書けば problems に書いて役を外す
 - account: 部署を新しく立てるときに先に使うアカウントの名前（dispatch の設定の accounts の name。例 "cheapest"）。省けば使用率の順
@@ -452,10 +453,39 @@ def per_ask_name(duty_name, ask_id):
     return f"{duty_name}{DUTY_SEP}{ask_id[-6:]}"
 
 
-def launch_spec(role, duty=None):
-    """会社の形が決める (model, effort)。effort の inherit は解かずにそのまま（launch_flags が呼んだ会話の値に解く）。"""
-    duty = duty or {}
-    return duty.get("model") or (role or {}).get("model"), duty.get("effort") or (role or {}).get("effort")
+# 部署だけのモデルと effort（立てるときの --ask・--task と、--move の --model・--effort が渡す）を残す部署の属性 company.<名前>。
+# 会社の形の受け持ち・役の値より先に効く（launch_spec）。立っている間は属性に残り、待ち受けが起動し直すとき（--move --if-changed）も、
+# --move が起動し直すときも、この値で起動する（会社の形の値へ戻さない）。会社の形に題目の受け持ちを書かずに、汎用の役（作業）の部署を
+# 題目ごとに能力の高いモデルで動かすため（my_notes の受付 bd043e。持ち主「agcはopus mediumでいこうか。」「部署の設定にAGCって書かないでね。」）
+OWN_MODEL, OWN_EFFORT = "model", "effort"
+# --move の --model・--effort に渡すと、部署だけの値を外して会社の形の値に戻す字
+OWN_CLEAR = "-"
+
+
+def own_of(attrs):
+    """部署の属性（attrs）から、部署だけの {model, effort}（無い物は None）。"""
+    attrs = attrs or {}
+    return {"model": attrs.get(OWN_MODEL) or None, "effort": attrs.get(OWN_EFFORT) or None}
+
+
+def own_problem(model, effort, clear=False):
+    """--model・--effort に渡した値の形が違えば、止める訳。ほかは None。clear なら OWN_CLEAR（外す字）も受ける（--move）。
+    model の inherit は役の model と同じく作らない（頼み元の会話の今のモデルを外から読む口が無い）。effort の inherit も受けない
+    （部署だけの値は起動し直すたびに使うが、起動し直す待ち受けには頼み元の会話の effort が無い）。"""
+    if model is not None and not (clear and model == OWN_CLEAR or model.strip() and model not in (INHERIT, OWN_CLEAR)):
+        return ("--model は空でないモデルの名前（opus・sonnet・claude-opus-5-5 など。inherit は作っていない）"
+                + (f"か、部署だけの値を外す {OWN_CLEAR}" if clear else ""))
+    if effort is not None and not (effort == OWN_CLEAR and clear or effort in EFFORTS):
+        return f"--effort は {'・'.join(EFFORTS)} のどれか" + (f"か、部署だけの値を外す {OWN_CLEAR}" if clear else "")
+    return None
+
+
+def launch_spec(role, duty=None, own=None):
+    """部署を起動する (model, effort)。フィールドごとに、部署だけの値（own。own_of が属性から読む）、受け持ち（duty）の値、役の値の順。
+    effort の inherit は解かずにそのまま（launch_flags が呼んだ会話の値に解く）。"""
+    duty, own = duty or {}, own or {}
+    return (own.get("model") or duty.get("model") or (role or {}).get("model"),
+            own.get("effort") or duty.get("effort") or (role or {}).get("effort"))
 
 
 def launch_account(role, duty=None):
@@ -485,25 +515,26 @@ def desk_spec(role):
     return model or pick(conf.get("model")), effort or pick(conf.get("effortLevel"))
 
 
-def launch_key(role, duty=None):
+def launch_key(role, duty=None, own=None):
     """部署と窓口の属性 company.launched に書く字（起動したときの launch_spec と、役の起動の設定 [roles.settings]）。待ち受けが
     会社の形の今の値と比べ、違えば起動し直す（--move --if-changed。new の部署は次の頼みを渡す前、ほかは区切り〔--rest〕の
     ターンの終わり）。settings は役の設定に受け持ちの設定を重ねた物（_layered）。どちらにも設定が無ければ settings のフィールドを書かない
     （設定のフィールドの無かった版で起動した部署を、違うと見て起動し直さない）。
-    先に使うアカウント（account。launch_account）は入れない（使えるかで起動する先が替わる。アカウントを替えるのは --move の受け持ち）。"""
-    model, effort = launch_spec(role, duty)
+    先に使うアカウント（account。launch_account）は入れない（使えるかで起動する先が替わる。アカウントを替えるのは --move の受け持ち）。
+    own は部署だけの値（own_of）。待ち受けが比べる今の値にも入れるので、会社の形の値へ戻して起動し直さない。"""
+    model, effort = launch_spec(role, duty, own)
     settings = _layered(role, duty)
     return json.dumps({"model": model, "effort": effort, **({"settings": settings} if settings else {})}, ensure_ascii=False,
                       sort_keys=True)
 
 
-def launch_flags(role, env, duty=None):
+def launch_flags(role, env, duty=None, own=None):
     """部署を起動するときの (--model の値, --effort の値, 注記)。値が None なら旗を付けない（アカウントの既定のまま）。
-    決める順はフィールドごとに、部署（duty。部署の名前で duty_of が引いた受け持ち [[skills]] の項目）の値、役の値、アカウントの既定。
-    役を 1 つ（担当）にして受け持ちを部署の名前で引くので、部署ごとに替えるなら受け持ちに書く。
+    決める順はフィールドごとに、部署だけの値（own。立てるときの --model・--effort）、部署（duty。部署の名前で duty_of が引いた受け持ち
+    [[skills]] の項目）の値、役の値、アカウントの既定。
     effort が inherit なら、呼んだ会話の今の effort（env の CLAUDE_EFFORT）。読めなければ旗を付けず、注記にする（止めない）。"""
     duty = duty or {}
-    model, effort = launch_spec(role, duty)
+    model, effort = launch_spec(role, duty, own)
     if effort != INHERIT:
         return model, effort, None
     if chat.effort_of(env):

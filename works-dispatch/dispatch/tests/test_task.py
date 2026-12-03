@@ -14,7 +14,7 @@ from .worlds import TaskWorld
 import dispatch
 import gitx
 from config import Repo
-from nodes import provision
+from nodes import provision, role
 
 
 def two_accounts(cfg_path):
@@ -233,6 +233,36 @@ class Task(TaskWorld, unittest.TestCase):
         # 起動したときの model・effort を属性に残す（new の部署の待ち受けが、会社の形の今の値と比べる）
         launched = self.g.worktree_attrs(self.place(ports))["launched"]
         self.assertEqual(json.loads(launched), {"model": "haiku", "effort": None})
+
+    def test_model_and_effort_given_at_start_beat_the_shape_and_stay_on_the_department(self):
+        # 部署だけのモデルと effort（my_notes の受付 bd043e。会社の形に題目の受け持ちを書かずに、立てるときに決める）。会社の形の役の
+        # model（haiku）より先に効き、属性 company.model・company.effort に残り、起動したときの値（launched）にも入る
+        push_shape(self.g, SHAPE)
+        ports = self.ports()
+        rc, out = self.run_task(ports, "--role", "調べ役", "--model", "opus", "--effort", "medium")
+        self.assertEqual(rc, 0, out)
+        [command] = self.sent(ports)
+        self.assertRegex(command, r'--model "?opus\b')
+        self.assertRegex(command, r'--effort "?medium\b')
+        attrs = self.g.worktree_attrs(self.place(ports))
+        self.assertEqual((attrs[role.OWN_MODEL], attrs[role.OWN_EFFORT]), ("opus", "medium"))
+        self.assertEqual(json.loads(attrs["launched"]), {"model": "opus", "effort": "medium"})
+        # 立っている部署の場所を開き直す回（--move の起動し直し・--task の打ち直し）は、渡さなくても属性の値で起動する（会社の形へ戻さない）。
+        # 渡したフィールドだけ替わる
+        again = self.ports()
+        rc, out = self.run_task(again, "--role", "調べ役", "--effort", "high")
+        self.assertEqual(rc, 0, out)
+        [command] = self.sent(again)
+        self.assertRegex(command, r'--model "?opus\b')
+        attrs = self.g.worktree_attrs(self.place(again))
+        self.assertEqual((attrs[role.OWN_MODEL], attrs[role.OWN_EFFORT]), ("opus", "high"))
+        # 形の違う値は、部署を立てる前に止める
+        for bad in (["--effort", "huge"], ["--model", "inherit"], ["--model", role.OWN_CLEAR]):
+            with self.subTest(bad=bad):
+                other = self.ports()
+                rc, out = self.run_task(other, *bad, name="別", branch="task/other")
+                self.assertEqual(rc, 2, out)
+                self.assertFalse([w for w in other.term.worktrees(gitx_source(self.cfg)) if w["branch"] == "task/other"])
 
     def test_dry_run_reads_the_shape_without_fetching(self):
         before = self.g.tracking["main"]

@@ -200,7 +200,8 @@ def launch_key(cwd, attrs, env=os.environ):
     here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
     if here and common and os.path.realpath(here) == os.path.realpath(common):
         return role.launch_key(the_role)   # 窓口は部署でないので受け持ちを引かない（--move の _move_desk が起動する値と揃える）
-    return role.launch_key(the_role, role.duty_of(info.get("skills", []), attrs.get("name")))
+    # 部署だけの値（立てるときの --model・--effort。属性 company.model・company.effort）も入れる（会社の形の値へ戻して起動し直さない）
+    return role.launch_key(the_role, role.duty_of(info.get("skills", []), attrs.get("name")), role.own_of(attrs))
 
 
 def keepalive_of(cwd, attrs, env=os.environ, read=chat.CACHE_READ_RATE):

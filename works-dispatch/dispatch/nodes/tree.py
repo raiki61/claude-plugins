@@ -425,6 +425,10 @@ def lines(companies):
                 fields.append(f"会話 {d['name']}")
             fields += [f"役 {d['role'] or '-'}" + (f"（{role.seat_label(d['seat'])}）" if d.get("seat") else ""), f"アカウント {d['account'] or '-'}", f"頼み元 {d['boss'] or '-'}",
                        f"窓 {'あり' if d['panes'] else 'なし'}" + (away_note(d) if d.get("talk_away") else "")]
+            own = role.own_of(d.get("attrs"))
+            if any(own.values()):
+                # 立てるときに渡した部署だけのモデルと effort（会社の形の受け持ち・役の値より先に効く。role.launch_spec）
+                fields.append("部署だけの起動の設定 " + "・".join(f"{k} {v}" for k, v in own.items() if v))
             if d.get("queue"):
                 stuck = ("渡す待ち受けが居ない" + ("（窓口の席の会話がもう居ない。窓の会話が --desk で席に付くまで渡らない"
                                                   + ("。受けたままの頼みも持っている）" if d.get("holder_gone") else "）")

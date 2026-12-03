@@ -477,6 +477,38 @@ class Move(unittest.TestCase):
         rc, out = self.main(self.src, "--move", "調べ", "--account", "a1", "--if-limited")
         self.assertEqual(rc, 2, out)   # 使用上限で移すのに、今のアカウントでは起動し直さない
 
+    def test_model_and_effort_given_to_move_stay_on_the_department_and_it_starts_again_on_the_same_account(self):
+        # 部署だけのモデルと effort（my_notes の受付 bd043e。部署 AGC を opus・medium へ替える道）。--move で渡すと属性に書き、
+        # アカウントを名指さなくても、ほかへ移さずに同じアカウントのまま起動し直す。値は --task の道が属性から読む
+        provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "account": "a1"}, self.g)
+        rc, out = self.main(self.src, "--move", "調べ", "--model", "opus", "--effort", "medium", "--dry-run")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("アカウント a1 のまま起動し直す", out)
+        self.assertNotIn(role.OWN_MODEL, self.g.worktree_attrs(self.place))   # --dry-run では書かない
+        seen, task = self.fake_task()
+        with mock.patch.object(dispatch, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--model", "opus", "--effort", "medium")
+            self.assertEqual(rc, 0, out)
+            (got,) = seen
+            self.assertEqual(got["ns"].only_account, "a1")
+            self.assertEqual((got["ns"].model, got["ns"].effort), (None, None))
+            self.assertEqual((got["attrs"][role.OWN_MODEL], got["attrs"][role.OWN_EFFORT]), ("opus", "medium"))
+            self.assertIn("部署だけのモデル・effort を替えた", got["brief"])
+            (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
+            self.assertEqual((moved["from"], moved["to"], moved["why"]), ("a1", "a1", move.OWN))
+            # - で外すと、会社の形の値に戻す（渡さなかった effort は残る）
+            rc, out = self.main(self.src, "--move", "調べ", "--model", role.OWN_CLEAR)
+            self.assertEqual(rc, 0, out)
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertNotIn(role.OWN_MODEL, attrs)
+        self.assertEqual(attrs[role.OWN_EFFORT], "medium")
+        # 形の違う値・待ち受けの口との組み合わせは止める
+        for bad in (["--effort", "huge"], ["--model", "opus", "--if-changed"], ["--effort", "low", "--if-limited"]):
+            with self.subTest(bad=bad):
+                rc, out = self.main(self.src, "--move", "調べ", *bad)
+                self.assertEqual(rc, 2, out)
+        self.assertEqual(self.g.worktree_attrs(self.place)[role.OWN_EFFORT], "medium")
+
     def test_a_department_talking_in_its_window_is_not_stopped_and_is_told_why(self):
         # 部署の窓で持ち主と話す会話も、窓口と同じくターンの途中と打ちかけの字の上からは止めない。会話の外から打った --move なら、
         # 止めた訳をその会話に台帳の知らせで渡す（入力フィールドには打たない）
@@ -961,7 +993,7 @@ class FirstText(unittest.TestCase):
     """起動し直した会話への最初の文（move._first_text）を、訳（why）× 受けている頼みの有無 × 窓口か の表で見る。文の言い回しは見ず、
     差し込む値（アカウント・受付・本文のファイル・ブランチ・窓口の名前）と、訳ごとに文が分かれることを見る。"""
 
-    WHYS = (move.LIMITED, move.CLOSED, move.CHANGED, move.SAME, move.EARLY, None)   # None は名指しの --move（訳の無い移し）
+    WHYS = (move.LIMITED, move.CLOSED, move.CHANGED, move.SAME, move.OWN, move.EARLY, None)   # None は名指しの --move（訳の無い移し）
 
     def text(self, why, pending, head, inbox=""):
         attrs = {"name": "窓口" if head else "調べ", "ask": "q7", "delivered": None if pending else "q7", "boss-inbox": inbox}
@@ -976,7 +1008,7 @@ class FirstText(unittest.TestCase):
                     with self.subTest(why=why, pending=pending, head=head):
                         got = self.text(why, pending, head, inbox)
                         self.assertIn("a2", got)   # 起動し直した先は、どの訳でも名指す
-                        if why not in (move.CHANGED, move.SAME):
+                        if why not in (move.CHANGED, move.SAME, move.OWN):
                             self.assertIn("a1", got)   # 移したときは前のアカウントも名指す
                         if why == move.CHANGED:
                             self.assertIn(move.CHANGED, got)

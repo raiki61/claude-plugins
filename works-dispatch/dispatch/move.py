@@ -83,6 +83,7 @@ LIMITED = "使用上限に当たった"   # 台帳の why（--if-limited で移�
 CLOSED = "使える時間帯の外か終わる手前で止まった"   # 台帳の why（--if-limited で、今のアカウントが時間帯で選べないので移したとき）
 CHANGED = "会社の形の起動の設定（model・effort・settings）が替わった"   # 台帳の why（--if-changed で起動し直したとき）
 SAME = "持ち主か窓口が同じアカウントのまま起動し直した"   # 台帳の why（--account に今のアカウントを名指したとき）
+OWN = "部署だけのモデル・effort を替えた"   # 台帳の why（--model・--effort で値を替え、同じアカウントのまま起動し直したとき）
 EARLY = wake.EARLY   # 台帳の why（--if-changed で、使用率の目安か --move の名指しで移したとき・移さなかったとき）
 # 起動し直しても残す頼み元の属性（--task が呼んだ会話で書き直す物）
 KEEP = ("boss", "boss-account", "boss-session", "boss-pane", "boss-inbox")
@@ -204,6 +205,14 @@ def _once(a, ports, cwd, task, token):
             raise RuntimeError("dispatch の設定を読めない")   # 待っている間は、move が見直しを先へ延ばす
         print("\n".join(notes + ["止めた: 起動し直すには、読める dispatch の設定が要る（アカウントと使用率の上限を読む）"]))
         return 2
+    own = _own_changes(a)
+    if own and dept.get("head_office"):
+        print("\n".join(notes + [f"止めた: {a.move} は本社の窓口。窓口は会社の形の役の model・effort で起動する"
+                                 "（--model・--effort は部署だけの値で、部署にだけ渡す）"]))
+        return 2
+    if own and not a.account and dept["attrs"].get("account"):
+        # 名指さなければ、ほかのアカウントへ移さず、同じアカウントのまま起動し直す（--account に今のアカウントを名指したのと同じ）
+        a = argparse.Namespace(**{**vars(a), "account": dept["attrs"]["account"]})
     attrs = dept["attrs"]
     old = attrs.get("account")
     names = [x.name for x in cfg.accounts]
@@ -259,9 +268,14 @@ def _once(a, ports, cwd, task, token):
     if chosen == old and a.if_limited:
         print(f"止めた: {a.move} はもうアカウント {old} で動いている（--if-limited は使用上限で移すので、今のアカウントを名指さない）")
         return 2
+    if own and not token:
+        # 部署だけの値は、止める訳（ブランチの無い部署・名指したアカウントが無いか使えない）を全部見た後に書く。止めたのに値だけが
+        # 残ると、後で待ち受けが頼まれていない起動し直しをする
+        dept = _set_own(a, ports, company, dept, own, notes)
     head = bool(dept.get("head_office"))
     where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
-    why = (CLOSED if mine and mine["shut"] else LIMITED) if a.if_limited else SAME if chosen == old else "持ち主か窓口が移した"
+    why = ((CLOSED if mine and mine["shut"] else LIMITED) if a.if_limited else (OWN if own else SAME) if chosen == old
+           else "持ち主か窓口が移した")
     if a.dry_run:
         to = f"{chosen} のまま" if chosen == old else f"{old or '-'} から {chosen} へ"
         print("\n".join(notes + [f"{'窓口' if head else '部署'} {where} をアカウント {to}起動し直す（{why}）"]))
@@ -292,6 +306,27 @@ def _once(a, ports, cwd, task, token):
         print(f"{WAIT // 60} 分後に、起動し直した会話が誤りで止まっていないかを見る（ターンが誤りなく終われば見ずにやめる）")
         return {"until": ports.now() + WAIT, "token": watch, "held": _watched(dept, company)}
     return rc
+
+
+def _own_changes(a):
+    """--model・--effort で替える部署の属性（role.OWN_MODEL・role.OWN_EFFORT → 値。role.OWN_CLEAR は None にして外す）。渡さなければ {}。"""
+    given = {role.OWN_MODEL: getattr(a, "model", None), role.OWN_EFFORT: getattr(a, "effort", None)}
+    return {k: None if v == role.OWN_CLEAR else v for k, v in given.items() if v is not None}
+
+
+def _set_own(a, ports, company, dept, own, notes):
+    """部署だけのモデルと effort（own。_own_changes）を部署の属性に書き、書いた後の dept を返す。起動し直す前に書くので、今は起動し直せ
+    なくても（ターンの途中・アカウントが使えない）、待ち受けが次の区切りで、会社の形の今の値と比べて（role_hook.launch_key が属性の値を
+    入れる）起動し直す。--dry-run では書かない。"""
+    attrs = dept["attrs"]
+    where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
+    said = "、".join(f"{k} {v or '（外して会社の形の値）'}" for k, v in own.items())
+    if not a.dry_run:
+        provision.mark(dept["path"], company["root"], own, ports.git)
+    notes.append(f"{where} の部署だけの値を {said} に{'する（--dry-run なので書かない）' if a.dry_run else 'した'}（属性 "
+                 + "・".join(f"company.{k}" for k in own) + "）。今起動し直せなければ、次の区切り（new の部署は次の頼みを渡す前、"
+                 "ほかはその会話で --rest を打ったターンの終わり）で待ち受けが起動し直す")
+    return {**dept, "attrs": {**attrs, **own}}
 
 
 def _unbranched(dept):
@@ -558,6 +593,7 @@ def _first_text(attrs, dept, old, chosen, why, head):
                  f"前の会話（アカウント {old or '-'}）が使える時間帯の外か終わる手前で止まったので、アカウント {chosen} で起動し直した。" if why == CLOSED else
                  f"{CHANGED}ので、アカウント {chosen} で起動し直した。" if why == CHANGED else
                  f"前の会話を、同じアカウント {chosen} のまま、会社の形の今の起動の設定で起動し直した（--move）。" if why == SAME else
+                 f"部署だけのモデル・effort を替えたので、同じアカウント {chosen} のまま起動し直した（--move）。" if why == OWN else
                  f"前の会話（アカウント {old or '-'}）を、使用上限か使える時間帯の終わりに当たる前の区切りで、アカウント {chosen} へ移して起動し直した。" if why == EARLY else
                  f"前の会話（アカウント {old or '-'}）を、アカウント {chosen} へ移して起動し直した（--move）。") + "前の会話の記憶は引き継いでいない。"
     if head:
@@ -637,7 +673,9 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
     tail = deliver.tail(deliver.required_items(the_role), orders.RUN) if pending else None
     ns = argparse.Namespace(**{**vars(a), "task": attrs.get("name"), "branch": dept["branch"], "brief": brief,
                                "role": attrs.get("role"), "persistent": attrs.get("lifecycle") == gitx.PERSISTENT, "from_name": None,
-                               "from_account": None, "only_account": chosen, "base": None, "dry_run": False})
+                               "from_account": None, "only_account": chosen, "base": None, "dry_run": False,
+                               # 部署だけのモデルと effort は、属性に書いた物を --task の道が場所から読む（--move の --model の - は外す字）
+                               "model": None, "effort": None})
     repo = config.repo_at(cfg, company["root"], ports.origin)
     rc = task(cfg, repo, ns, ports, extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
     if rc == 0:
