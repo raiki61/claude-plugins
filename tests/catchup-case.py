@@ -814,7 +814,7 @@ def _pass6_fixes():
 
 @case("handed-thread-turns")
 def _handed_thread_turns():
-    """スレッドのターンを /whose-turn と揃える（受付 e07d56。持ち主 2026-10-31）。担当に渡した自分の PR で、担当のメモに
+    """スレッドのターンを /whose-turn と揃える（タスク e07d56。持ち主 2026-10-31）。担当に渡した自分の PR で、担当のメモに
     レビュアーが返したら担当のターン（受けた担当の私から見れば私のターン）。担当に渡した自分の PR で、私も書いたスレッドに
     レビュアーが返したら担当のターン。ほかの人の PR で、私の返事の後に作者でないレビュアーが返したら作者のターン。"""
     def turns(node):
@@ -1270,7 +1270,7 @@ def _formal_state():
     # 受けた担当の私のレビューは数えない。渡す前の依頼は、外れたままなら依頼先を決め直すのは私
     received_before = [received(latestReviews=conn([review(T1, ME)])),
                        received(requestEvents=conn([review_requested(T1, "alice", "carol")]))]
-    # 受付 e199f8 の例: 作者 alice・担当の私・依頼は無し・carol のコメントのレビューが 1 件
+    # タスク e199f8 の例: 作者 alice・担当の私・依頼は無し・carol のコメントのレビューが 1 件
     received_reviewed = received(latestReviews=conn([review(T1, "carol")]))
     received_draft_conflict = received(isDraft=True, mergeable="CONFLICTING")
     handed_draft_conflict = mine(assignees=conn([user("rev")]), isDraft=True, mergeable="CONFLICTING")
@@ -1288,7 +1288,7 @@ def _formal_state():
                                latestReviews=conn([dict(review(T1, "x"), author=None)])))
     deleted_reviewed = render(pr(author=None, assignees=conn([user(ME)]), latestReviews=conn([review(T1, "carol")])))
     co_assignee = render(pr(author=user("alice"), assignees=conn([user("alice"), user(ME)])))
-    # issue は担当がいれば担当を待つ（受付 e07d56）。Bot だけが担当なら起票者、担当も起票者も私でなければ起票者
+    # issue は担当がいれば担当を待つ（タスク e07d56）。Bot だけが担当なら起票者、担当も起票者も私でなければ起票者
     issue_waits = [render(issue(author=user("alice"), assignees=conn([user("bob")]))),
                    render(issue(author=user(ME), assignees=conn([user("bob")]))),
                    render(issue(author=user("alice"), assignees=conn([user("copilot", bot=True)]))),

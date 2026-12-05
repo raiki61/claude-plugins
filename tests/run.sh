@@ -202,7 +202,7 @@ expect_output() {
         echo "  ok   $desc"
         # **unittest の見送りを数えて出す。** unittest の一式（parallel.py・unittest discover）は見送りを「OK (skipped=N)」の 1 行にしか
         # 出さず、上の「OK」の部分一致で緑になる。見送りの行（SKIP_MARK）を出さないので FAIL_ON_SKIP にも載らず、CI のログにも残らなかった
-        # （2026-11-28 の点検の頼み 900eef。Windows で 114 本が黙って抜けていた）。ここでは失敗にせず、本数を一覧に足して最後に出す
+        # （2026-11-28 の点検のタスク 900eef。Windows で 114 本が黙って抜けていた）。ここでは失敗にせず、本数を一覧に足して最後に出す
         if [[ "$got" =~ $UT_SKIP_RE ]]; then UT_SKIPS+=("${BASH_REMATCH[1]} 本: $desc"); fi
     else
         echo "  FAIL $desc — 出力に '$want' が無い$(got_where "$got")"
@@ -1779,7 +1779,7 @@ rm -f "$REPO/broken.py"
 echo "マニフェストと参照の整合"
 # ルートの README の表は marketplace.json の要約。プラグインを足した周に表を忘れると、数と表がずれたまま残った
 # （実測 2026-10-14: 「配るプラグインは 5 本」のまま works・works-factory・works-dispatch が載っていなかった）
-# 本数の文は日本語の形と英語の形（README を英語にする周、受付 da159a）の両方を認める
+# 本数の文は日本語の形と英語の形（README を英語にする周、タスク da159a）の両方を認める
 expect_output 0 "README_PLUGINS_OK" "ルートの README の表と本数が、marketplace.json のプラグインと揃う" "$PY_BIN" - "$ROOT" <<'PY'
 import json, re, sys, pathlib
 for _s in (sys.stdout, sys.stderr):
@@ -2348,7 +2348,7 @@ expect_output 1 "入れた場所を PATH に足す" "gates run-python.sh: 起き
 CR_CASE="$ROOT/tests/coldread-case.sh"
 CR_CFG="$WORK/coldread-cfg"; mkdir -p "$CR_CFG"
 # 「本文ファイルが無い」検査の置き場。run ごとの $WORK の下で作らないので、無いと決まる
-# (/tmp/body.md のような決め打ちは、ほかの会話の下書きが在ると赤になった。頼み 8ae599)
+# (/tmp/body.md のような決め打ちは、ほかの会話の下書きが在ると赤になった。タスク 8ae599)
 CR_NOFILE="$WORK/no-such-dir"
 CR_PAD=$("$PY_BIN" -c "print('x'*420)")
 # 生成側の stdout を UTF-8 に固定する。Windows の既定 code page(cp1252/cp932)では
@@ -2370,7 +2370,7 @@ CR_ANS='"$CR_PY" "$CR_REPLY_PY"'
 CR_STUB_CLEAN="cat >/dev/null; $CR_ANS"
 CR_STUB_BLOCK="cat >/dev/null; $CR_ANS 'stuck=F3 が何か本文で解決できない' 'question=期限はいつか'"
 # 読み役の詰まりで止めたときにだけ出る句(ゲートの deny の頭。coldread-gate.py)。「詰まり」だけを待つと、通した時の
-# 「coldreader の検査を通過(詰まりゼロ)」にも当たり、止めるはずの投稿を通しても緑のままになる(頼み 900eef の点検)
+# 「coldreader の検査を通過(詰まりゼロ)」にも当たり、止めるはずの投稿を通しても緑のままになる(タスク 900eef の点検)
 CR_DENIED='がこの本文で詰まった('
 CR_STUB_QUEST="cat >/dev/null; $CR_ANS 'question=期限はいつか'"
 # 3 回目からは前の回から残った詰まりだけが止める。続けて止まる数を見る検査は、前の回の印の付いた詰まりを返す代役を使う
@@ -2703,7 +2703,7 @@ $CR_PAD
 EOF"
 expect_output 0 "$CR_DENIED" "gist create - のヒアドキュメントもゲートに掛かる" \
     "$CR_CASE" "$CR_CFG" "$CR_STUB_BLOCK" "$CR_GIST"
-# gh agent-task create(Copilot のエージェントに仕事を渡す)の説明は GitHub へ出る本文。位置引数と -F のファイル・標準入力を読む(頼み 76475f)
+# gh agent-task create(Copilot のエージェントに仕事を渡す)の説明は GitHub へ出る本文。位置引数と -F のファイル・標準入力を読む(タスク 76475f)
 expect_output 0 "$CR_DENIED" "gh agent-task create の位置引数の説明もゲートに掛かる" \
     "$CR_CASE" "$CR_CFG" "$CR_STUB_BLOCK" "gh agent-task create --base main '$CR_BODY $CR_PAD'"
 expect_output 0 "$CR_DENIED" "gh agent-task の別名(gh agent create)の説明もゲートに掛かる" \
@@ -2946,9 +2946,9 @@ print("DOCS_GATE_OK")
 PY
 
 scope gates tests/coldread tests/destgate works-dispatch
-# works-dispatch の送るコマンドは、納品の要約の持ち主に向けた問いだけを送る前に読み、AI の会話どうしの頼み・足し・納品は止めない。
-# 送った要約のファイルは、ターンの終わりの手元の文書の読みが読み直さない（送った後に直せない指摘を出さない。受付 5bb988）。宛先のゲートは問わない
-expect_output 0 "DISPATCH_SEND_OK" "coldread: works-dispatch の頼み・足し・納品は止めず、納品の持ち主への問いだけを読み、送った要約をターンの終わりに読み直さない" \
+# works-dispatch の送るコマンドは、結果報告の持ち主に向けた問いだけを送る前に読み、AI の会話どうしのタスク・足し・結果報告は止めない。
+# 送った要約のファイルは、ターンの終わりの手元の文書の読みが読み直さない（送った後に直せない指摘を出さない。タスク 5bb988）。宛先のゲートは問わない
+expect_output 0 "DISPATCH_SEND_OK" "coldread: works-dispatch のタスク・足し・結果報告は止めず、結果報告の持ち主への問いだけを読み、送った要約をターンの終わりに読み直さない" \
     "$PY_BIN" - "$ROOT" "$WORK/dispatch-send" <<'PY'
 import json, os, pathlib, shlex, subprocess, sys
 for _s in (sys.stdout, sys.stderr):
@@ -2984,17 +2984,17 @@ def stub(*findings):
             % (calls, calls, " ".join(shlex.quote(f) for f in findings)))
 FIND, CLEAN = stub("stuck=『例の件』が何か分からない"), stub()
 read = lambda: len(list(calls.iterdir()))
-# 検査に通った投稿は許可（allow）を返さず、知らせ（additionalContext）だけを返す（利用者の権限の設定に任せる。頼み 76475f）
+# 検査に通った投稿は許可（allow）を返さず、知らせ（additionalContext）だけを返す（利用者の権限の設定に任せる。タスク 76475f）
 passed = lambda got: bool(got) and "permissionDecision" not in got and "検査を通過" in got.get("additionalContext", "")
 D = "python3 %s" % (root / "works-dispatch/dispatch/dispatch.py").as_posix()
 toml = sys.version_info >= (3, 11)   # tomllib の無い Python（3.10 以前）では頭書きを TOML として読まない
 summary = work / "deliver.md"
 summary.write_text("+++\nopen = []\n+++\n" + "例の件を直して main に入れた。" * 30, encoding="utf-8")
 
-# 納品の要約は AI の会話（頼み元）が読むので、持ち主に向けた問いが無ければ読み手を走らせずに通す（受付 d8829b・c64abc）
+# 結果報告は AI の会話（依頼元）が読むので、持ち主に向けた問いが無ければ読み手を走らせずに通す（タスク d8829b・c64abc）
 got = bash("%s --deliver %s" % (D, summary.as_posix()), FIND)
 assert got is None and read() == 0, (got, read())
-# 送った要約は、ターンの終わりの手元の文書の読みが読み直さない（送った後に直せない指摘を出さない。受付 5bb988）
+# 送った要約は、ターンの終わりの手元の文書の読みが読み直さない（送った後に直せない指摘を出さない。タスク 5bb988）
 hook(gate, {"session_id": "d1", "tool_input": {"file_path": str(summary)}}, None, "docs-record")
 assert hook(gate, {"session_id": "d1", "hook_event_name": "Stop"}, FIND, "docs-check") == "" and read() == 0, \
     "送った要約をターンの終わりにまた読んだ（送った後に直せない指摘が出る）"
@@ -3004,14 +3004,14 @@ hook(gate, {"session_id": "d1", "tool_input": {"file_path": str(summary)}}, None
 assert hook(gate, {"session_id": "d1", "hook_event_name": "Stop"}, CLEAN, "docs-check") == "" and read() == 1, \
     "送っていない中身をターンの終わりに読まない"
 # 頼み（--ask・--task）と足し（--note）の文は AI の会話どうしの文なので読まず、読めない形（変数）でも止めない
-ask = "%s --ask claude-plugins/点検 --text '%s'" % (D, "gh の検査の頼みの文。" * 30)
-assert bash(ask, FIND) is None and read() == 1, "頼みの文を読んだか止めた"
+ask = "%s --ask claude-plugins/点検 --text '%s'" % (D, "gh の検査のタスクの文。" * 30)
+assert bash(ask, FIND) is None and read() == 1, "タスクの文を読んだか止めた"
 assert bash('%s --ask claude-plugins/点検 --brief %s' % (D, summary.as_posix()), FIND) is None and read() == 1
 assert bash('%s --note 20261019-000000-abcdef --text "$BODY"' % D, FIND) is None and read() == 1, "足しを読めない形で止めた"
 assert bash("%s --land 点検" % D, FIND) is None and read() == 1, "本文を運ばないコマンドを読んだ"
-# 宛先の許可制（destgate）は GitHub の宛先を縛るもので、手元の会社の中で届く頼みを止めない（本文に gh の語が在っても）
-assert bash(ask, None, dest) is None, "destgate が works-dispatch の頼みを宛先不明で止めた"
-# 残った疑問のうち担当者が持ち主（owner:choose・owner:confirm）の物は、持ち主が文脈を持たずに読むので、それだけを文脈ゼロで読む。
+# 宛先の許可制（destgate）は GitHub の宛先を縛るもので、手元の会社の中で届くタスクを止めない（本文に gh の語が在っても）
+assert bash(ask, None, dest) is None, "destgate が works-dispatch のタスクを宛先不明で止めた"
+# 未解決の質問のうち担当者が持ち主（owner:choose・owner:confirm）の物は、持ち主が文脈を持たずに読むので、それだけを文脈ゼロで読む。
 # 要約のほかの所と、ほかの担当者の疑問は読ませない。ファイルは替えない
 front = ('+++\n[[open]]\nquestion = "次の版で何を直すかを決める"\nholder = "owner:choose"\n[[open]]\nquestion = "CI の赤を戻す"\n'
          'holder = "20261019-211527-dea487"\n+++\n')
@@ -3032,7 +3032,7 @@ assert not toml or "main に入れてよいか確かめる 担当者: 持ち主�
 for odd in ('open = "なし"', 'open = [1, 2]', '[[open]]\nquestion = 3\nholder = 4'):
     confirm.write_text("+++\n%s\n+++\n" % odd + "直した。" * 80, encoding="utf-8")
     assert bash("%s --deliver %s" % (D, confirm.as_posix()), FIND) is None and read() == 3, odd
-# gh の投稿と納品が同じコマンドに並ぶときは、納品の要約のほうが長くても gh の本文を読む（長い要約を添えて gh の本文を素通りさせない）
+# gh の投稿と結果報告が同じコマンドに並ぶときは、結果報告のほうが長くても gh の本文を読む（長い要約を添えて gh の本文を素通りさせない）
 got = bash("gh release create v1 --notes '%s' && %s --deliver %s" % ("例の件を出した。" * 30, D, summary.as_posix()), FIND)
 assert got and got["permissionDecision"] == "deny" and read() == 4 and "例の件を出した" in (calls / "3.txt").read_text(encoding="utf-8"), (got, read())
 calls_before = read()
@@ -3054,10 +3054,10 @@ short.write_text('+++\n[[open]]\nquestion = "出すかを決める"\nholder = "o
 n = read()
 got = bash("%s --deliver %s" % (D, short.as_posix()), FIND)
 assert got and got["permissionDecision"] == "deny" and read() == n + 1, (got, read())
-# gh の投稿と、持ち主への問いを持つ納品は 1 つのコマンドで送らせない(読み手を走らせず、分けて打つよう止める)
+# gh の投稿と、持ち主への問いを持つ結果報告は 1 つのコマンドで送らせない(読み手を走らせず、分けて打つよう止める)
 got = bash("gh release create v2 --notes '%s' && %s --deliver %s" % ("別の件を出した。" * 30, D, short.as_posix()), CLEAN)
 assert got and got["permissionDecision"] == "deny" and "分けて" in got["permissionDecisionReason"] and read() == n + 1, got
-# gh の本文を読んで通したときも、並んだ納品の要約(持ち主への問いが無い・改行が CRLF)は送った物として覚える
+# gh の本文を読んで通したときも、並んだ結果報告(持ち主への問いが無い・改行が CRLF)は送った物として覚える
 crlf = work / "crlf.md"
 crlf.write_bytes(("+++\r\nopen = []\r\n+++\r\n" + "例の件を片付けて返した。\r\n" * 30).encode("utf-8"))
 got = bash("gh release create v3 --notes '%s' && %s --deliver %s" % ("三つ目の件を出した。" * 30, D, crlf.as_posix()), CLEAN)
@@ -3069,12 +3069,12 @@ assert hook(gate, {"session_id": "d1", "hook_event_name": "Stop"}, FIND, "docs-c
 for odd in ("open = [", 'title = "x"\n[[open]]\nquestion = "出すかを決める"\nholder = "owner:choose"')[:2 if toml else 1]:
     short.write_text("+++\n%s\n+++\n" % odd + "直した。" * 80, encoding="utf-8")
     assert bash("%s --deliver %s" % (D, short.as_posix()), FIND) is None and read() == n + 2, odd
-# 要約のファイルを解けない変数で渡す納品は、持ち主への問いが在るかを確かめられないので止める
+# 要約のファイルを解けない変数で渡す結果報告は、持ち主への問いが在るかを確かめられないので止める
 got = bash('%s --deliver "$F"' % D, FIND)
 assert got and got["permissionDecision"] == "deny" and "--deliver に渡すファイル" in got["permissionDecisionReason"] and read() == n + 2, got
 # 知らせは、フックの環境に無い CLAUDE_JOB_DIR を渡せる形に挙げない(案内どおりに打ってまた止まらない)
 assert "$CLAUDE_JOB_DIR" not in got["permissionDecisionReason"] and "~/" in got["permissionDecisionReason"], got
-# 裏の会話の --deliver "$CLAUDE_JOB_DIR/tmp/…" は、フックの環境の値で解いて持ち主への問いを読む(受付 8cac6e)。知らせも挙げる
+# 裏の会話の --deliver "$CLAUDE_JOB_DIR/tmp/…" は、フックの環境の値で解いて持ち主への問いを読む(タスク 8cac6e)。知らせも挙げる
 job = work / "job"
 (job / "tmp").mkdir(parents=True)
 (job / "tmp/s.md").write_text('+++\n[[open]]\nquestion = "出すかを決める"\nholder = "owner:choose"\n+++\n直した。', encoding="utf-8")
@@ -4200,7 +4200,7 @@ rc, out = check()
 assert rc == 0 and len(prompts()) == before + 2, (rc, len(prompts()) - before, out)   # 版上げの commit を足した候補でも feat の前の回を使い、版上げで動いた見出しは読まない
 git("switch", "-q", "feat")
 rc, out = check()
-assert rc == 0 and len(prompts()) == before + 2, (rc, len(prompts()) - before, out)   # 一時の作業場の回はブランチの頭の版を控えたので、打ち直しても見出しだけを読ませない(受付 9d73b4)
+assert rc == 0 and len(prompts()) == before + 2, (rc, len(prompts()) - before, out)   # 一時の作業場の回はブランチの頭の版を控えたので、打ち直しても見出しだけを読ませない(タスク 9d73b4)
 # スキルの別ファイルの詰まりは、前提の SKILL.md を直せば、別ファイルを読み直さずに今の前提で問い直す
 (skill / "references/c.md").write_text("# 詰まる別ファイル\n\n" + lines("RC") + "印STUCK を足した。\n", encoding="utf-8")
 git("add", ".")
@@ -4329,7 +4329,7 @@ rc, out = check(WORKS_LAND_TIP=ride, WORKS_LAND_KEY="lead batch", WORKS_LAND_BRA
 assert rc == 2 and "WORKS_LAND_TIP" in out, (rc, out)
 print("DOCS_BRANCH_LAND_OK")
 PY
-# 一時の置き場に書いた git の外のファイル(書いた役が自分のために置いた写し・窓口が渡した頼みの文書)は読まない。
+# 一時の置き場に書いた git の外のファイル(書いた役が自分のために置いた写し・窓口が渡したタスクの文書)は読まない。
 # 2026-10-16 に、scratchpad(/private/tmp/claude-<uid>/…)と /private/tmp の写しを読み、毎回「直さずに残す」で終わる指摘を出した。
 # 一時フォルダの下でも git の中は読み、一時フォルダの外は今どおり読む。綴りと実体の違うルート(macOS の /var → /private/var)も効かせる
 expect_output 0 "DOCS_TMP_OK" "coldread の手元の文書: 一時の置き場の下の git の外のファイルは読まず、git の中と一時の置き場の外は読む" \
@@ -5297,7 +5297,7 @@ expect_output 0 "MARK_FILE が届いた" "ホームの下を ~/ で書いたパ�
     env HOME="$CR_FDIR" "$CR_CASE" "$CR_CFG" "$CR_STUB_SEES_FILE" "gh issue comment 1 --body-file ~/body.md"
 expect_output 0 "取り出せない" "解けない変数のパスは止める" \
     "$CR_CASE" "$CR_CFG" "$CR_STUB_FAIL" "gh issue comment 1 --body-file \"\$NOPE\""
-# Claude Code が Bash のツールとフックに同じ値で渡す変数(CLAUDE_JOB_DIR など)は、フックの環境の値で解く(受付 8cac6e)。
+# Claude Code が Bash のツールとフックに同じ値で渡す変数(CLAUDE_JOB_DIR など)は、フックの環境の値で解く(タスク 8cac6e)。
 # コマンドの中で入れ直す名前・絶対パスでない値は解かない
 expect_output 0 "MARK_FILE が届いた" "\$CLAUDE_JOB_DIR で始まるパスは、フックの環境の値で解いて読む" \
     env CLAUDE_JOB_DIR="$CR_FDIR" "$CR_CASE" "$CR_CFG" "$CR_STUB_SEES_FILE" "gh issue comment 1 --body-file \"\$CLAUDE_JOB_DIR/body.md\""
@@ -5326,13 +5326,13 @@ EOF
 gh issue comment 1 --body-file $CR_FDIR/w.md"
 expect_output 0 "取り出せない" "同じコマンドの中で別のコマンドが本文ファイルを書き換えうるなら止める" \
     "$CR_CASE" "$CR_CFG" "$CR_STUB_FAIL" "cp $CR_FDIR/w.md $CR_FDIR/body.md && gh issue comment 1 --body-file $CR_FDIR/body.md"
-# 名前を引数でなくヒアドキュメントの中に持つ書き手(python3 - <<'EOF' … open(p,'w'))も止める。読むと書き換える前の中身を検査する(頼み 6d61ca)
+# 名前を引数でなくヒアドキュメントの中に持つ書き手(python3 - <<'EOF' … open(p,'w'))も止める。読むと書き換える前の中身を検査する(タスク 6d61ca)
 expect_output 0 "取り出せない" "ヒアドキュメントの中で本文ファイルの名前を持つ python も書き手に数えて止める" \
     "$CR_CASE" "$CR_CFG" "$CR_STUB_FAIL" "python3 - <<'EOF'
 p='$CR_FDIR/body.md'; open(p, 'w').write('new')
 EOF
 gh issue comment 1 --body-file $CR_FDIR/body.md"
-# まだ無いファイルを作るヒアドキュメントは、gh が読めば必ずその中身なので、`mkdir -p d &&` の後でも読む(受付 8cac6e)。
+# まだ無いファイルを作るヒアドキュメントは、gh が読めば必ずその中身なので、`mkdir -p d &&` の後でも読む(タスク 8cac6e)。
 # 前から在るファイルは、cat が走らない回に古い中身を gh が読むので止める
 expect_output 0 "MARK_HD が届いた" "mkdir -p d && cat > d/新しいファイル <<EOF の後に改行で続く gh は、ヒアドキュメントを読む" \
     "$CR_CASE" "$CR_CFG" "$CR_STUB_SEES_HD" "mkdir -p $CR_FDIR/fresh && cat > $CR_FDIR/fresh/h.md <<'EOF'
@@ -5690,7 +5690,7 @@ done
 "$1" "$2" "$3" "gh gist new a.md" | grep -q "宛先 gist は" || { ok=0; echo "一覧に無い gist を通した"; }
 [ "$("$1" "$2" "$3" "gh issue new -R allowed/repo -t T -b hi")" = ALLOW_EMPTY ] || { ok=0; echo "一覧に在る repo への投稿を止めた"; }
 [ $ok = 1 ] && echo DG_ALIAS_OK' sh "$DG_CASE" "$DG_CFG" "$WORK"
-# gh agent-task create(Copilot のエージェントに仕事を渡す。説明が GitHub へ出る)も投稿と見て宛先を確かめる。説明の中の URL は宛先でない(頼み 76475f)
+# gh agent-task create(Copilot のエージェントに仕事を渡す。説明が GitHub へ出る)も投稿と見て宛先を確かめる。説明の中の URL は宛先でない(タスク 76475f)
 expect_output 0 "DG_AGENT_TASK_OK" "destgate: gh agent-task create も投稿と見て宛先を確かめ、説明の中の URL は宛先と読まない" \
     sh -c 'ok=1
 for c in "gh agent-task create -R evil/place \"仕事の説明\"" "gh agent create -R evil/place \"仕事の説明\"" \
@@ -6216,7 +6216,7 @@ expect_output 0 "SHAPE_CHANGED_OK" \
 
 # ---- 一時の場所の残り: ci-watch と works-factory-pin の場合は、TMPDIR に空のディレクトリを渡して回し、回し終えて空のままかを見る ----
 # 2 つの試験が mkdtemp で作った場所を消さずにいたとき、/private/tmp に 5 日で ci-watch-* が 1,500 余り・works-factory-pin-* が 2,700 余り
-# 残った（頼み 24f62a）。試験の側の場所も、本体（scripts/works-factory-pin.py の land_pin）の場所も、残ればここで赤になる。
+# 残った（タスク 24f62a）。試験の側の場所も、本体（scripts/works-factory-pin.py の land_pin）の場所も、残ればここで赤になる。
 # Windows の Python は Git Bash の形のパスを読めず、黙って既定の一時の場所に作るので、cygpath が在ればネイティブの形で渡す
 LEAK_TMP="$WORK/leak-tmp"
 mkdir -p "$LEAK_TMP"
@@ -6226,20 +6226,20 @@ LEAK_OLD_TMPDIR=${TMPDIR-}
 LEAK_HAD_TMPDIR=${TMPDIR+x}
 export TMPDIR="$LEAK_TMP_NATIVE"
 
-# ---- tests/ci-watch.py: 会社の形の役「CI の見張り」のツール（main の CI の赤を点検の受付に届ける） ----
-# gh と git は偽物の runner で回し、受付箱の台帳は一時の階層に作る。本物の GitHub と受付箱には触らない
+# ---- tests/ci-watch.py: 会社の形の役「CI の見張り」のツール（main の CI の赤を点検の受信箱に届ける） ----
+# gh と git は偽物の runner で回し、受信箱のログは一時の階層に作る。本物の GitHub と受信箱には触らない
 CIW_CASE="$ROOT/tests/ci-watch-case.py"
 expect_output 0 "RED_RANGE_OK" \
     "ci-watch: main の最新の決着した run（取り消しを除く）が赤なら知らせ、最後の緑から赤までの commit の範囲を添える。読む数の外の緑・取り消しに埋もれた赤も引き、ファイルの無い workflow は見ない。落ちた job がどれも step 0 の取り消しなら範囲の代わりにそう書く" \
     "$PY_BIN" "$CIW_CASE" red-range
 expect_output 0 "TOLD_WHILE_OPEN_OK" \
-    "ci-watch: 知らせた件は、このツールから回した頼みが開いているうちは知らせ直さず、新しい件だけを知らせる。開いた頼みを回してから 1 日を過ぎたら、その受付を添えて知らせ直す" \
+    "ci-watch: 知らせた件は、このツールから回したタスクが開いているうちは知らせ直さず、新しい件だけを知らせる。開いたタスクを回してから 1 日を過ぎたら、その受付を添えて知らせ直す" \
     "$PY_BIN" "$CIW_CASE" told-while-open
 expect_output 0 "CROSS_OK" \
-    "ci-watch: 頼み元がほかの会社の会話で、納品がその会社の受付箱にだけ在る頼みも、台帳の行が指す受付箱まで足し合わせて閉じたとみる" \
+    "ci-watch: 依頼元がほかの会社の会話で、結果報告がその会社の受信箱にだけ在るタスクも、ログの行が指す受信箱まで足し合わせて閉じたとみる" \
     "$PY_BIN" "$CIW_CASE" cross
 expect_output 0 "REOPEN_AFTER_CLOSE_OK" \
-    "ci-watch: 頼みが閉じた後は、閉じた後に決着した赤だけ知らせ直し（戻しの run を待つ）、緑に戻った件は忘れる。頼みが直しをほかの部署へ回して閉じたら、回した頼みが開いている間は黙る" \
+    "ci-watch: タスクが閉じた後は、閉じた後に決着した赤だけ知らせ直し（戻しの run を待つ）、緑に戻った件は忘れる。タスクが直しをほかの部署へ回して閉じたら、回したタスクが開いている間は黙る" \
     "$PY_BIN" "$CIW_CASE" reopen-after-close
 expect_output 0 "AGE_OK" \
     "ci-watch: 1 度も回っていない workflow・止められた workflow・間隔と 1 日より古い定期の run（push の run に埋もれても別に引く）を知らせる" \
@@ -6248,10 +6248,10 @@ expect_output 0 "UNREADABLE_OK" \
     "ci-watch: gh が落ちたら黙らずに知らせ、読めない入力は 2 で止める" \
     "$PY_BIN" "$CIW_CASE" unreadable
 expect_output 0 "LIMITED_OK" \
-    "ci-watch: GitHub の利用制限で断られた回は頼みにせず黙って時刻を覚え、1 日を過ぎても続けば知らせ、読めた回に時刻を消す" \
+    "ci-watch: GitHub の利用制限で断られた回はタスクにせず黙って時刻を覚え、1 日を過ぎても続けば知らせ、読めた回に時刻を消す" \
     "$PY_BIN" "$CIW_CASE" limited
 expect_output 0 "UNREACHABLE_OK" \
-    "ci-watch: gh が通信の失敗（proxy への接続の時間切れなど）で GitHub に届かなかった回も頼みにせず黙って時刻を覚え、1 日を過ぎても続けば知らせる。HTTP 502 のような届いた上での失敗は知らせる" \
+    "ci-watch: gh が通信の失敗（proxy への接続の時間切れなど）で GitHub に届かなかった回もタスクにせず黙って時刻を覚え、1 日を過ぎても続けば知らせる。HTTP 502 のような届いた上での失敗は知らせる" \
     "$PY_BIN" "$CIW_CASE" unreachable
 expect_output 0 "FIXED_BY_COMMIT_OK" \
     "ci-watch: 赤の run より後の main の commit がその run の番号を書いていれば、ほかの機械の clone から直した赤も直し済みとみて黙る（桁の違う番号・読めない git log・より新しい赤の run では知らせる）" \
@@ -6260,20 +6260,20 @@ expect_output 0 "OFTEN_OK" \
     "ci-watch: 直近 7 日に main で赤が始まった回（続いた赤は 1 回）が 2 回より多ければ、ADR 0077 の見直す条件として知らせる（7 日より前・ランナーを割り当てられなかった赤は数えず、読む数が 7 日を覆わなければ引き直す）" \
     "$PY_BIN" "$CIW_CASE" often
 expect_output 0 "TITLE_OK" \
-    "ci-watch: works-dispatch が頼みに付ける題の形が、ツールが自分の頼みを見分ける形のまま" \
+    "ci-watch: works-dispatch がタスクに付ける題の形が、ツールが自分のタスクを見分ける形のまま" \
     "$PY_BIN" "$CIW_CASE" title
 
-# ---- scripts/works-factory-pin.py: 会社の形の役「工場の版の見張り」のツール（works-factory の PIN を工場の main の緑に上げる。照合に当たれば頼みを作る） ----
-# gh は偽物の runner で回し、工場は一時の git のリポジトリに作る。本物の GitHub と受付箱には触らない
+# ---- scripts/works-factory-pin.py: 会社の形の役「工場の版の見張り」のツール（works-factory の PIN を工場の main の緑に上げる。照合に当たればタスクを作る） ----
+# gh は偽物の runner で回し、工場は一時の git のリポジトリに作る。本物の GitHub と受信箱には触らない
 WFP_CASE="$ROOT/tests/works-factory-pin-case.py"
 expect_output 0 "TARGET_OK" \
     "works-factory-pin: PIN の後の工場の main で CI（tests）が緑の一番新しい commit を上げ先にし、緑が無いか PIN が頭なら黙る" \
     "$PY_BIN" "$WFP_CASE" target
 expect_output 0 "TOLD_OK" \
-    "works-factory-pin: 知らせた上げ先は、回した頼みが開いている間と、閉じた後の同じ上げ先では知らせ直さず、頼みが立たなかったか上げ先が進めば知らせる" \
+    "works-factory-pin: 知らせた上げ先は、回したタスクが開いている間と、閉じた後の同じ上げ先では知らせ直さず、タスクが立たなかったか上げ先が進めば知らせる" \
     "$PY_BIN" "$WFP_CASE" told
 expect_output 0 "CROSS_OK" \
-    "works-factory-pin: 納品の行がほかの会社の受付箱にだけ在る頼みは、台帳の行が指す受付箱まで足し合わせて閉じたとみる" \
+    "works-factory-pin: 結果報告の行がほかの会社の受信箱にだけ在るタスクは、ログの行が指す受信箱まで足し合わせて閉じたとみる" \
     "$PY_BIN" "$WFP_CASE" cross
 expect_output 0 "SURFACE_OK" \
     "works-factory-pin: スキルが引いた語・パスの消え・本線の inputs の出入り・WORKS_FACTORY_* の出入り・README と殻の変更を拾い、中だけの上げは当たり無し" \
@@ -6282,10 +6282,10 @@ expect_output 0 "WRITE_OK" \
     "works-factory-pin: --write が PIN と CHANGELOG の [Unreleased] の Changed を書き、緑でない・PIN の後に無い commit は書かずに止める" \
     "$PY_BIN" "$WFP_CASE" write
 expect_output 0 "UNREADABLE_OK" \
-    "works-factory-pin: gh が落ちたら黙らずに知らせ（回した頼みが開いていれば黙る）、読めない入力は 2 で止める" \
+    "works-factory-pin: gh が落ちたら黙らずに知らせ（回したタスクが開いていれば黙る）、読めない入力は 2 で止める" \
     "$PY_BIN" "$WFP_CASE" unreadable
 expect_output 0 "LIMITED_OK" \
-    "works-factory-pin: GitHub の利用制限で断られた回は頼みにせず黙って時刻を覚え、1 日を過ぎても続けば知らせ、読めた回に時刻を消す" \
+    "works-factory-pin: GitHub の利用制限で断られた回はタスクにせず黙って時刻を覚え、1 日を過ぎても続けば知らせ、読めた回に時刻を消す" \
     "$PY_BIN" "$WFP_CASE" limited
 expect_output 0 "PAGE_OK" \
     "works-factory-pin: 比べの一覧をページで繰り、main の先の本数まで読む" \
@@ -6294,7 +6294,7 @@ expect_output 0 "EDGES_OK" \
     "works-factory-pin: CHANGELOG の Changed の空行の無い形・最後のセクションの Unreleased と、inputs の下げた続きの行・列 0 の注記を読み違えない" \
     "$PY_BIN" "$WFP_CASE" edges
 expect_output 0 "TITLE_OK" \
-    "works-factory-pin: works-dispatch が頼みに付ける題の形が、ツールが自分の頼みを見分ける形のまま" \
+    "works-factory-pin: works-dispatch がタスクに付ける題の形が、ツールが自分のタスクを見分ける形のまま" \
     "$PY_BIN" "$WFP_CASE" title
 expect_output 0 "AUTO_OK" \
     "works-factory-pin: 照合に当たりの無い上げは AI を立てずに --land で main に入れ、入らなければ作業に回し、作ったブランチを origin にも手元にも残さず、合図の再入では黙る" \
@@ -6707,7 +6707,7 @@ expect_output 0 "ACTIONLINT_PIN_OK" "手元の actionlint の版（scripts/actio
     bash -c 'a=$(sed -n "s/^ACTIONLINT_PY=\([0-9.]*\)\$/\1/p" "$1/scripts/actionlint.sh")
         b=$(sed -n "s/.*pip install actionlint-py==\([0-9.]*\).*/\1/p" "$1/.github/workflows/test.yml")
         if [ -n "$a" ] && [ "$a" = "$b" ]; then echo ACTIONLINT_PIN_OK; else echo "版が違う: scripts/actionlint.sh は「$a」、test.yml は「$b」"; fi' _ "$ROOT"
-# Tach も同じ（scripts/tach.sh の TACH_VERSION と test.yml の pip の行）。ずれると CI の段が 3 で赤になるが、訳が遠い（受付 9947df）
+# Tach も同じ（scripts/tach.sh の TACH_VERSION と test.yml の pip の行）。ずれると CI の段が 3 で赤になるが、訳が遠い（タスク 9947df）
 expect_output 0 "TACH_PIN_OK" "依存の向きの検査 Tach の版（scripts/tach.sh）が、CI が入れる版（.github/workflows/test.yml）と同じ" \
     bash -c 'a=$(sed -n "s/^TACH_VERSION=\([0-9.]*\)\$/\1/p" "$1/scripts/tach.sh")
         b=$(sed -n "s/.*pip install tach==\([0-9.]*\).*/\1/p" "$1/.github/workflows/test.yml")
@@ -6769,7 +6769,7 @@ al = step("actionlint")
 assert re.fullmatch(r"python -m pip install actionlint-py==[0-9][0-9.]*\nbash scripts/actionlint\.sh\n?", str(al.get("run", ""))) \
     and "continue-on-error" not in al, f"{wf}: actionlint の段が、版を固定して入れて scripts/actionlint.sh を回す形でない: {al}"
 # **モジュールの依存の向きの検査（Tach）を回す段が在る。** 版を固定して入れ、台本（scripts/tach.sh）を回す。台本が版を照合し、用意できない
-# （終わりの値 3）も赤になる。段が消えると、tach.toml の向きを見るのは同じ版の tach が PATH に在る機械の軽い検査だけになる（受付 9947df）
+# （終わりの値 3）も赤になる。段が消えると、tach.toml の向きを見るのは同じ版の tach が PATH に在る機械の軽い検査だけになる（タスク 9947df）
 tc = step("tach")
 assert re.fullmatch(r"python -m pip install tach==[0-9][0-9.]*\nbash scripts/tach\.sh\n?", str(tc.get("run", ""))) \
     and "continue-on-error" not in tc, f"{wf}: tach の段が、版を固定して入れて scripts/tach.sh を回す形でない: {tc}"
@@ -7378,7 +7378,7 @@ def fixes_encoding(tree):
 
 
 # **同じ置き場の部品に寄せた呼びも辿る。** そのファイルの ast だけを見ていたとき、検証器 4 本が同じ try/except の
-# reconfigure を隣の record_common.py の 1 つの関数に寄せられず、4 つの写しを持った（2026-10-26、頼み 4bd6d4・4bd18a）。
+# reconfigure を隣の record_common.py の 1 つの関数に寄せられず、4 つの写しを持った（2026-10-26、タスク 4bd6d4・4bd18a）。
 # チェックが名乗るのは「encoding を直す呼びが在る」で、「そのファイルに綴られている」ではない。辿るのは 1 段だけ——
 # 起動の口のファイルが、同じ置き場の .py（直に起動したスクリプトの置き場は sys.path に入る。検証器は自分でも足す）から import した関数を呼び、
 # その関数の本体が reconfigure(encoding=…) を直に呼ぶ形。import しただけで呼ばない形と、`from … import *` で取り込んだ形は受けない
@@ -7503,7 +7503,7 @@ owners = {}  # 正本を持つ側: 検証器と共有の部品の module 直下�
 declared = 0
 # 検証器の側は、検証器 4 本（*-record.py）だけでなく、4 本が import する共有の部品 record_common.py も正本に入れる。doctor と research が
 # 別々に持っていた表 THICKNESS・DECIDERS・GATE_VERDICTS がそこへ移り、*-record.py だけでは、名前表の宣言 98 個のうちこの 3 個が
-# 黙って数の外に落ちていた（2026-10-26。works-dispatch の頼みの受付 20261026-074948-504978）
+# 黙って数の外に落ちていた（2026-10-26。works-dispatch のタスク 20261026-074948-504978）
 OWNER_GLOBS = ["convergence-loops/scripts/*-record.py", "convergence-loops/scripts/record_common.py"]
 # **正本の置き場ごとに 1 本は拾うこと。** 検証器が scripts/ から convergence-loops/scripts/ へ移った後も
 # 古い glob のまま 0 本を拾い、検証器の表が黙って母数の外に落ちていた（declared の照合は、拾う数が 0 でも気づかない）
@@ -7559,7 +7559,7 @@ expect_output 0 "TABLE_COPIES_OK" "名前表の要素を読む側が文字列で
     "$PY_BIN" "$WORK/table-copies.py" "$ROOT"
 
 # **全体を走査する照合 2 本が、違反の見本で赤になること。** 本物の木を走査する上の 2 本は、走査が黙って空回りしても
-# 「母数 0」の歯止めのほかに赤になる入力が無く、照合が壊れても緑のまま気づけない（頼み 900eef の点検の台帳）。
+# 「母数 0」の歯止めのほかに赤になる入力が無く、照合が壊れても緑のまま気づけない（タスク 900eef の点検の台帳）。
 # 一時の木に、緑になる最小の材料と、腕ごとに 1 つ違反を足した材料を置き、上で書き出した同じ照合の script を当てる。
 # 表は 照合の script ごとに（腕の説明, 足す・替えるファイル〔None は消す〕, 終わりの値, 出力に要る字）
 cat > "$WORK/scan-arms.py" <<'SCANARMS'
@@ -7731,7 +7731,7 @@ else:
 print("VALUE_RULES_ARMS_OK")
 PYVR
 # **main への push の前のフック（.githooks/pre-push）が、軽い検査（scripts/light-check.sh）の赤の commit を main へ入れないこと。**
-# --land を通さない急ぎの直接の push で、語の検査に落ちる commit が main に入り、ほかの --land が全部落ちた（2026-10-20、受付 2ee37b）。
+# --land を通さない急ぎの直接の push で、語の検査に落ちる commit が main に入り、ほかの --land が全部落ちた（2026-10-20、タスク 2ee37b）。
 # 検査の本物は数十秒かかるので、ここでは light-check.sh を「BAD というファイルが在れば赤」の代役に替えて、フックの振る舞いだけを見る:
 # 緑は通す・赤は止める・main 以外のブランチは見ない・緑の印の在る tree は回し直さない・今の作業ツリーでない commit も一時の worktree で
 # 見る（緑も赤も）・linked worktree から打った push でも、push する commit の中身を見る（フックに渡る GIT_DIR に引かれない）

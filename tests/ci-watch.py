@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""main の CI の赤・止まった定期の workflow・1 度も回っていない workflow を、直す担当（点検）の受付に届ける（会社の形
+"""main の CI の赤・止まった定期の workflow・1 度も回っていない workflow を、直す担当（点検）の受信箱に届ける（会社の形
 .claude/company.toml の役「CI の見張り」のツール。標準 docs/standards/breakage-detection.md の決まり 1・2・6）。
 
 works-dispatch の機械窓口のツールとして、main に入れた後の合図（[[land.after]]）か `dispatch.py --call` で呼ばれる。持ち主は定期の
 起動（cron）を置かないと決めているので、main へ入れる動きに乗せる（main へ誰も入れない間は、この見張りも止まる）。知らせる物が在れば、
-その行を出して 1 で終わる。works-dispatch がその出力を添えて役の fallback_role（点検）への頼みに変える（新しい通知の仕組みは作らない）。
+その行を出して 1 で終わる。works-dispatch がその出力を添えて役の fallback_role（点検）へのタスクに変える（新しい通知の仕組みは作らない）。
 
 見る物（GitHub に登録された全部の workflow。gh workflow list と gh run list --branch main の JSON で読む）:
 - 赤: main の最新の決着した run（成功か失敗。取り消し・飛ばしは数えない。読む数の中に決着した run が無ければ、決着ごとに最新を
@@ -12,11 +12,11 @@ works-dispatch の機械窓口のツールとして、main に入れた後の合
   （main の run は後の push に替えられて取り消されることが多く、どの commit が赤にしたか 1 つに決まらないため）。
   赤の run の落ちた job がどれも、step を 1 つも走らせずに取り消された（cancelled）物なら、commit の範囲の代わりにそう書く（GitHub が
   ランナーを割り当てられずに job を落とした回で、commit の中身は試されていない。step の無い failure などが 1 本でも在れば範囲のまま。2026-11-04 の run 41853036922 は macOS の job 4 本が
-  "The job was not acquired by Runner" で段 0 のまま取り消され、run が赤になった。頼み b163a1）
+  "The job was not acquired by Runner" で段 0 のまま取り消され、run が赤になった。タスク b163a1）
 - 止まった定期: schedule の run の間隔（過去の schedule の run の間の、一番長い間）と 1 日を足した長さより、最後の schedule の run が古い。
   GitHub は動きの無いリポジトリの定期の workflow を 60 日で止める。schedule の run は別に引く（push の run が多いと読む数から外れる）。
   schedule の run が 1 件しか無い間は、間隔が分からないので見ない。workflow のファイルの on に schedule が無い物も見ない（定期の起動を
-  外した workflow の、外す前の run を止まったと読まない。2026-12-05 に mutation.yml の schedule を外した。頼み 613c1d）
+  外した workflow の、外す前の run を止まったと読まない。2026-12-05 に mutation.yml の schedule を外した。タスク 613c1d）
 - 回っていない: main に 1 度も run が無い（文書が「回す」と書いた workflow を、誰も起動していない）
 - 止められた: workflow の状態が active でない（disabled_inactivity など）
 - 赤が多い: 直近 7 日に main で赤が始まった回（緑の次の赤。続いた赤は 1 回）が 2 回より多い。docs/adr/0077-tests-run-only-in-ci.md の
@@ -24,35 +24,35 @@ works-dispatch の機械窓口のツールとして、main に入れた後の合
   https://github.com/anthropics/claude-for-legal/blob/main/commercial-legal/agents/playbook-monitor.md ）。ランナーを割り当てられなかった赤は数えない
 
 同じ件を何度も頼まない: 知らせた件の鍵（workflow と種類と、赤なら最後の緑の run）を覚え（代表の clone の git の共通の
-ディレクトリの ci-watch.json）、覚えた件は、このツールから回した頼みが閉じていないうちは知らせない（閉じたかは、台帳の行が指す
-ほかの会社の受付箱まで足し合わせて見る）。ただし、開いた頼みのうち一番新しい
-物を回してから REPEAT（1 日）を過ぎても同じ件が続いていれば、開いた頼みの受付を添えて知らせ直す（受けた部署が畳まれて納品の来ない頼みで、
-赤が誰にも届かないまま黙り続けないため。2026-10-19 の頼みが開いたまま 10 日黙った）。新しい件は、開いた頼みが在っても
-知らせる。回した頼みが生んだ頼み（台帳の行の cause がそれを指す頼み。直しをほかの部署へ回して納品した物）も同じ件の頼みに数え、
-それが開いている間も黙る。頼みが閉じた後は、閉じた後に新しく決着した赤の run が在るときだけ知らせ直す（戻しの commit の run が決着する前に同じ赤を
+ディレクトリの ci-watch.json）、覚えた件は、このツールから回したタスクが閉じていないうちは知らせない（閉じたかは、ログの行が指す
+ほかの会社の受信箱まで足し合わせて見る）。ただし、開いたタスクのうち一番新しい
+物を回してから REPEAT（1 日）を過ぎても同じ件が続いていれば、開いたタスクのタスク番号を添えて知らせ直す（受けた部署が畳まれて結果報告の来ないタスクで、
+赤が誰にも届かないまま黙り続けないため。2026-10-19 のタスクが開いたまま 10 日黙った）。新しい件は、開いたタスクが在っても
+知らせる。回したタスクが生んだタスク（ログの行の cause がそれを指すタスク。直しをほかの部署へ回して結果報告した物）も同じ件のタスクに数え、
+それが開いている間も黙る。タスクが閉じた後は、閉じた後に新しく決着した赤の run が在るときだけ知らせ直す（戻しの commit の run が決着する前に同じ赤を
 頼み直さない。決着した時刻で見る）。赤の run の commit より後に main へ入った commit のメッセージが、その赤の run の番号を書いていれば、
-直し済みとみて知らせない（その run より新しい赤の run が決着すれば、番号が違うので知らせる）。台帳は clone ごとで、ほかの機械の clone から
-回して直した頼みはこの clone の台帳に無いので、閉じたかを台帳では見分けられない（2026-11-16 の頼み fefcc3。mutation の赤 run 42609686710 を
-ほかの機械の頼み 4f82f4 が直し〔e8721ecb〕、その後の定期の run がまだ回らないうちに、この clone で同じ赤を頼み直した）。commit は
+直し済みとみて知らせない（その run より新しい赤の run が決着すれば、番号が違うので知らせる）。ログは clone ごとで、ほかの機械の clone から
+回して直したタスクはこの clone のログに無いので、閉じたかをログでは見分けられない（2026-11-16 のタスク fefcc3。mutation の赤 run 42609686710 を
+ほかの機械のタスク 4f82f4 が直し〔e8721ecb〕、その後の定期の run がまだ回らないうちに、この clone で同じ赤を頼み直した）。commit は
 origin/main までを git log で読み、fetch はしない（main へ入れた後の合図では push したばかりなので揃っている。ほかの契機で手元が古ければ、
 直しを見落として知らせる側に倒れる。読めなければ、直し済みとみずに知らせる）。番号に触れただけの commit（戻しを見送った旨など）も直し済みと
 読むので、番号を書くのは直した commit だけにする。同じ run を gh run rerun で回し直すと番号が変わらないので、直し済みとみたまま黙る
 （同じ commit を回し直しても直しは試されない。直しを確かめるのは、直しを含む commit の新しい run）。赤が多い件は、閉じた後に新しく赤が始まったときだけ知らせ直す（赤の件と同じく決着した時刻で見る）。回っていない・止められた・止まった定期の件は、閉じた後は知らせ直さない（担当が見て閉じた物。直って消えた後に
-また起きれば、新しい件として知らせる）。頼みに渡せなかった（台帳の最後の行が failed か、外れの行の受付に頼みの行が無い）後は、渡せた頼みが新しく積まれるまで、頼みが開いていても閉じていても知らせ直す。リポジトリに workflow のファイルが無い物（GitHub が足す物・消した物）は見ない。
+また起きれば、新しい件として知らせる）。タスクに渡せなかった（ログの最後の行が failed か、外れの行のタスク番号にタスクの行が無い）後は、渡せたタスクが新しく積まれるまで、タスクが開いていても閉じていても知らせ直す。リポジトリに workflow のファイルが無い物（GitHub が足す物・消した物）は見ない。
 
 使い方: python3 tests/ci-watch.py < 入力の JSON（省けば {}。{"dry_run": true} なら、知らせる物を出すだけで覚えない）
 GitHub の利用制限（rate limit）で gh が断られた回は、読まずに 0 で終わり、当たり始めた時刻を覚える（次に main へ入れた後の合図で読み直す）。
 GitHub は、制限に当たった間は打ち直さずに待つよう求めている（https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
-の「Exceeding the rate limit」）。一時の制限を CI の赤と同じ頼みにしない（2026-10-28 に 2 次の制限で 1 で終わり、点検に頼みが回った。
-受付 6a9f37）。当たり始めてから REPEAT を過ぎても続けば、黙らずに 1 で知らせる（知らせた後は REPEAT ごとに 1 回）。
+の「Exceeding the rate limit」）。一時の制限を CI の赤と同じタスクにしない（2026-10-28 に 2 次の制限で 1 で終わり、点検にタスクが回った。
+タスク 6a9f37）。当たり始めてから REPEAT を過ぎても続けば、黙らずに 1 で知らせる（知らせた後は REPEAT ごとに 1 回）。
 gh が GitHub に届かなかった回（proxy への接続・接続の時間切れ・名前を引けないなどの通信の失敗。NET の字で見分ける）も、利用制限と同じく
 読まずに 0 で終わり、同じ時刻を覚えて REPEAT を過ぎても続けば知らせる（2026-11-19 に proxy への接続の時間切れ
-「proxyconnect tcp: dial tcp …: i/o timeout」で 1 で終わり、点検に頼みが回った。その直後に gh は読めた。頼み 68e152）。
+「proxyconnect tcp: dial tcp …: i/o timeout」で 1 で終わり、点検にタスクが回った。その直後に gh は読めた。タスク 68e152）。
 GitHub の答えが 4xx・5xx の回（HTTP 502 など）は届いた上での失敗なので、これまでどおり 1 で知らせる。
 
-終了の値: 0 = 知らせる物が無いか、利用制限か通信の失敗で今回は読まなかったか、dry_run（知らせる物の行は出す） / 1 = 知らせる物が在る（その行を出す）か、gh・台帳を読めない / 2 = 入力が読めない
-dry_run は、知らせる物が在っても 0 で終わる（試運転は失敗でない。1 にすると gh・台帳を読めない本物の失敗と見分けられない。持ち主 2026-11-01、頼み 76475f）。
-gh・台帳を読めない回は dry_run でも 1。
+終了の値: 0 = 知らせる物が無いか、利用制限か通信の失敗で今回は読まなかったか、dry_run（知らせる物の行は出す） / 1 = 知らせる物が在る（その行を出す）か、gh・ログを読めない / 2 = 入力が読めない
+dry_run は、知らせる物が在っても 0 で終わる（試運転は失敗でない。1 にすると gh・ログを読めない本物の失敗と見分けられない。持ち主 2026-11-01、タスク 76475f）。
+gh・ログを読めない回は dry_run でも 1。
 """
 
 import datetime
@@ -68,20 +68,20 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-# 開いた頼みの見分けは works-dispatch の物をそのまま使う（scripts/spread-plugins.py と同じ形。写すと割れる）
+# 開いたタスクの見分けは works-dispatch の物をそのまま使う（scripts/spread-plugins.py と同じ形。写すと割れる）
 sys.path.insert(0, str(ROOT / "works-dispatch" / "dispatch"))
 import gitx  # noqa: E402
 import todo  # noqa: E402
 from nodes import deliver, ledger, tools  # noqa: E402
 
-TOOL = "ci-watch"   # 会社の形の [[roles.tools]] の name。works-dispatch の外れの行の tool と比べて、このツールの頼みを見分ける（handed_asks）
+TOOL = "ci-watch"   # 会社の形の [[roles.tools]] の name。works-dispatch の外れの行の tool と比べて、このツールのタスクを見分ける（handed_asks）
 STATE = "ci-watch.json"
 RED = ("failure", "timed_out", "startup_failure")
 GREEN = ("success",)
 RUNS = 100   # workflow ごとに読む run の数。この中に緑が無ければ、最後の緑を別に引く
 SLACK = datetime.timedelta(days=1)
 SCHEDULED = re.compile(r"^\s*schedule\s*:", re.M)   # workflow のファイルの定期の起動（on の schedule）。コメントの行（# で始まる）は当たらない
-REPEAT = datetime.timedelta(days=1)   # 開いた頼みを回してから、同じ件を知らせ直すまでの長さ
+REPEAT = datetime.timedelta(days=1)   # 開いたタスクを回してから、同じ件を知らせ直すまでの長さ
 WEEK = datetime.timedelta(days=7)
 OFTEN = 2   # docs/adr/0077-tests-run-only-in-ci.md の「見直す条件」: main の CI の赤が週に 2 回より多く出たら、持ち主に問い直す
 FIELDS = "databaseId,status,conclusion,event,headSha,createdAt,updatedAt,url"
@@ -205,8 +205,8 @@ def fixed_by(run_id, sha, runner, root=ROOT):
 
 def findings(runner, now, root=ROOT):
     """知らせる物の並び。1 件は {key, text, since, fixed}。fixed は、赤の run の番号を書いた後の main の commit の短い印（直し済み。
-    知らせない。無ければ None）。since は赤の件の最新の赤の run が決着した時刻（頼みが閉じた後に知らせ直すかの
-    見分け。始まった時刻で見ると、戻しの commit を push してすぐ納品し、その後に赤で決着した run を見落とす）で、ほかの件は None。
+    知らせない。無ければ None）。since は赤の件の最新の赤の run が決着した時刻（タスクが閉じた後に知らせ直すかの
+    見分け。始まった時刻で見ると、戻しの commit を push してすぐ結果報告し、その後に赤で決着した run を見落とす）で、ほかの件は None。
     gh を読めなければ RuntimeError。"""
     found = []
     for wf in gh_json(["workflow", "list", "--all", "--json", "id,name,path,state"], runner):
@@ -276,36 +276,36 @@ def stamp(at):
 
 
 def mine(inbox, place_common):
-    """このツールから回した頼みとそれが生んだ頼みの (閉じていない頼みの台帳の行〔積んだ順〕, 最後に閉じた時刻〔無ければ None〕,
-    渡せなかった頼みが渡せた頼みより新しいか)。このツールから回した頼みは、
+    """このツールから回したタスクとそれが生んだタスクの (閉じていないタスクのログの行〔積んだ順〕, 最後に閉じた時刻〔無ければ None〕,
+    渡せなかったタスクが渡せたタスクより新しいか)。このツールから回したタスクは、
     works-dispatch が回す前に書く外れの行で見分ける（nodes/tools.py の handed_asks。題は人が読む字なので読まない）。
-    閉じたかは --todo と同じく、台帳の行が指すほかの会社の受付箱まで足し合わせた行で見る（todo.inboxes_from。頼み元がほかの会社の会話なら、
-    納品の行はその会社の受付箱にだけ在る。2026-10-19 の頼みは my_notes に納品されたのに、開いているとみて 10 日黙った）。place_common は
+    閉じたかは --todo と同じく、ログの行が指すほかの会社の受信箱まで足し合わせた行で見る（todo.inboxes_from。依頼元がほかの会社の会話なら、
+    結果報告の行はその会社の受信箱にだけ在る。2026-10-19 のタスクは my_notes に結果報告されたのに、開いているとみて 10 日黙った）。place_common は
     作業場のパスから git の共通のディレクトリを引く物（git でなければ None）。"""
     _, rows = todo.inboxes_from([inbox], place_common)
     ids = tools.handed_asks(rows, TOOL)
     own = set(ids)
-    # 回した頼みが生んだ頼み（cause がそれを指す頼み。孫まで辿る）も数える。点検が直しをほかの部署へ回して納品すると、回した頼みは
-    # 閉じても直しは開いたままで、閉じる前の push の run が後で赤で決着すると同じ赤を頼み直していた（2026-10-29、頼み 1e203a の
-    # 30 分後の頼み 2bd197）
+    # 回したタスクが生んだタスク（cause がそれを指すタスク。孫まで辿る）も数える。点検が直しをほかの部署へ回して結果報告すると、回したタスクは
+    # 閉じても直しは開いたままで、閉じる前の push の run が後で赤で決着すると同じ赤を頼み直していた（2026-10-29、タスク 1e203a の
+    # 30 分後のタスク 2bd197）
     while more := {r["id"] for r in rows if r.get("kind") == "ask" and r.get("id") and r.get("cause") in ids} - ids:
         ids |= more
     still = [r for r in deliver.open_asks(rows) if r["id"] in ids]
-    # 人の答え待ち（--wait・--wait --park）の頼みには、待つ訳を answer_wait に添える。開いたまま REPEAT を過ぎても、部署が止まったのでは
-    # ないので --withdraw を勧めない（2026-12-05、頼み a58669。持ち主に選んでもらう問いの頼み 20b983 を、閉じよと知らせた）
+    # 人の回答待ち（--wait・--wait --park）のタスクには、待つ訳を answer_wait に添える。開いたまま REPEAT を過ぎても、部署が止まったのでは
+    # ないので --withdraw を勧めない（2026-12-05、タスク a58669。持ち主に選んでもらう問いのタスク 20b983 を、閉じよと知らせた）
     tasks = ledger.build(rows)["tasks"]
     still = [dict(r, answer_wait=" ".join(str(tasks[r["id"]].get("why") or "-").split())) if tasks.get(r["id"], {}).get("state") == "waiting" else r
              for r in still]
-    # 閉じた時刻は、閉じたと数える行（deliver.closed_ids と同じ見分け。知らせられなかった納品と --for の返しは数えない）の時刻
+    # 閉じた時刻は、閉じたと数える行（deliver.closed_ids と同じ見分け。知らせられなかった結果報告と --for の返しは数えない）の時刻
     at = [r["at"] for r in rows if isinstance(r.get("at"), (int, float)) and deliver.closed_ids([r]) & ids]
     closed_at = stamp(max(at)) if at else None
-    # 渡せなかった頼みが、渡せた頼みのどれより新しいか。渡せなかったのは、このツールが回した頼み（外れの行で見分けた物。生んだ頼みは数えない。
-    # 直しを回した頼みの失敗や送り出しで、知らせた件の渡し損ねを決めない）の最後の行が failed（開いても閉じてもいない）か、このツールの
-    # 外れの行（kind miss。works-dispatch の calls.call が回す前に書く）の ask に頼みの行が 1 つも無い物（回す先の部署が引けない・
-    # orders.ask が行を書かずに落ちた）。ただし、同じ出力の外れが開いている頼みに渡っていれば、orders.ask が同じ中身の頼みに重ねた
-    # （行を書かずに 0 で返す）ので渡せたに数える（重ねた先の頼みが後で閉じても、外れの時刻に開いていれば渡せた）。知らせた件は
-    # 覚えたので、渡せなかった後は頼みが開いていても閉じていても黙り続けた（前の頼みが閉じた時刻・開いている頼みで黙った）。渡せた
-    # 頼みより新しい間は、知らせた件も知らせ直す。渡せた時刻は頼みごとの最初の渡せた行の時刻（--take の回し直しが同じ受付で後に
+    # 渡せなかったタスクが、渡せたタスクのどれより新しいか。渡せなかったのは、このツールが回したタスク（外れの行で見分けた物。生んだタスクは数えない。
+    # 直しを回したタスクの失敗や送り出しで、知らせた件の渡し損ねを決めない）の最後の行が failed（開いても閉じてもいない）か、このツールの
+    # 外れの行（kind miss。works-dispatch の calls.call が回す前に書く）の ask にタスクの行が 1 つも無い物（回す先の部署が引けない・
+    # orders.ask が行を書かずに落ちた）。ただし、同じ出力の外れが開いているタスクに渡っていれば、orders.ask が同じ中身のタスクに重ねた
+    # （行を書かずに 0 で返す）ので渡せたに数える（重ねた先のタスクが後で閉じても、外れの時刻に開いていれば渡せた）。知らせた件は
+    # 覚えたので、渡せなかった後はタスクが開いていても閉じていても黙り続けた（前のタスクが閉じた時刻・開いているタスクで黙った）。渡せた
+    # タスクより新しい間は、知らせた件も知らせ直す。渡せた時刻はタスクごとの最初の渡せた行の時刻（--take の回し直しが同じタスク番号で後に
     # 書く行で、渡し損ねより新しく見せない）
     last = {r["id"]: r for r in rows if r.get("kind") == "ask" and r.get("id") in own}
     shut, held = deliver.closed_ids(rows), {r["id"] for r in still}
@@ -395,17 +395,17 @@ def main(stdin=None, runner=run, now=None):
     keys = {x["key"] for x in found}
     fixed = [x for x in found if x.get("fixed")]
     found = [x for x in found if not x.get("fixed")]
-    # 知らせ済みの件は、頼みが開いている間は黙り、閉じた後は閉じた後に新しく決着した赤だけ知らせ直す（閉じた記録の無い件は、頼みに
-    # なったかが分からないので知らせ直す）。開いている間も、一番新しい頼みを回してから REPEAT を過ぎたら知らせ直す（回した時刻の
-    # 分からない頼みは、古いと決められないので黙る）。頼みに渡せなかった後（relay）は、渡せた頼みが積まれるまで知らせ直す
+    # 知らせ済みの件は、タスクが開いている間は黙り、閉じた後は閉じた後に新しく決着した赤だけ知らせ直す（閉じた記録の無い件は、タスクに
+    # なったかが分からないので知らせ直す）。開いている間も、一番新しいタスクを回してから REPEAT を過ぎたら知らせ直す（回した時刻の
+    # 分からないタスクは、古いと決められないので黙る）。タスクに渡せなかった後（relay）は、渡せたタスクが積まれるまで知らせ直す
     sent = [t for t in (stamp(r.get("at")) for r in still) if t]
     late = bool(still) and bool(sent) and now - max(sent) > REPEAT
     tell = [x for x in found if x["key"] not in told or late or relay
             or (not still and (closed_at is None or (x["since"] is not None and x["since"] > closed_at)))]
     if not tell:
         wait = f"。{max(sent) + REPEAT:%Y-%m-%d %H:%M} UTC を過ぎても続けば知らせ直す" if sent else ""
-        print("知らせる物は無い" + (f"（{len(found)} 件は知らせ済みで、" + (f"その頼みが開いている{wait}）" if still else
-                                                                 "その頼みが閉じた後に新しく決着した赤は無い）") if found else "")
+        print("知らせる物は無い" + (f"（{len(found)} 件は知らせ済みで、" + (f"そのタスクが開いている{wait}）" if still else
+                                                                 "そのタスクが閉じた後に新しく決着した赤は無い）") if found else "")
               + "".join(f"（赤の run を直し済みとみた: commit {x['fixed']} がその run の番号を書いている。次の run が決着するまで知らせない）"
                         for x in fixed))
         if not dry:
@@ -415,16 +415,16 @@ def main(stdin=None, runner=run, now=None):
     if late:
         stuck = [r for r in still if "answer_wait" not in r]
         if stuck:
-            print(f"- 前に回した頼み {'・'.join(r['id'] for r in stuck)} が開いたまま、一番新しい物を回してから "
-                  f"{(now - max(sent)).days} 日を過ぎた（受けた部署が止まったか畳まれた）。片付けたら、前の頼みを "
-                  f"dispatch.py --withdraw <受付> で閉じる")
+            print(f"- 前に回したタスク {'・'.join(r['id'] for r in stuck)} が開いたまま、一番新しい物を回してから "
+                  f"{(now - max(sent)).days} 日を過ぎた（受けた部署が止まったか畳まれた）。片付けたら、前のタスクを "
+                  f"dispatch.py --withdraw <タスク番号> で閉じる")
         for r in still:
             if "answer_wait" in r:
-                print(f"- 前に回した頼み {r['id']} は人の答え待ち（{r['answer_wait']}）で開いている。部署が止まったのではないので、"
+                print(f"- 前に回したタスク {r['id']} は人の回答待ち（{r['answer_wait']}）で開いている。部署が止まったのではないので、"
                       f"閉じずに答えを待つ")
-    # 数の行は最後に出す（works-dispatch が頼みに載せるのは出力の末尾の行なので、件が多いと頭の行が落ちる）
-    print(f"main の CI に、知らせる物が上の {len(tell)} 件ある（新しい件か、前に知らせた頼みが閉じた後に新しく赤になった件か、"
-          f"前に知らせた頼みが開いたまま {REPEAT.days} 日を過ぎた件か、前に知らせたが頼みに渡せなかった件）")
+    # 数の行は最後に出す（works-dispatch がタスクに載せるのは出力の末尾の行なので、件が多いと頭の行が落ちる）
+    print(f"main の CI に、知らせる物が上の {len(tell)} 件ある（新しい件か、前に知らせたタスクが閉じた後に新しく赤になった件か、"
+          f"前に知らせたタスクが開いたまま {REPEAT.days} 日を過ぎた件か、前に知らせたがタスクに渡せなかった件）")
     if dry:
         return 0
     save_state(state_path, (told & keys) | {x["key"] for x in tell})

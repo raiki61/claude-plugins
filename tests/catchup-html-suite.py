@@ -668,7 +668,7 @@ class TemplateTest(unittest.TestCase):
             self.assertNotIn(s, self.TPL)
 
     def test_pages_load_nothing_from_outside(self):
-        # CSP で外のサイトからの読み込みを塞ぐ（受付 e07d56）。meta の CSP はそれより後の読み込みにだけ効くので、
+        # CSP で外のサイトからの読み込みを塞ぐ（タスク e07d56）。meta の CSP はそれより後の読み込みにだけ効くので、
         # head の中で最初のスクリプトと style より前に置く。ページの中のスクリプトと style だけを許す
         index = ch.index_html([])
         for name, page, allowed in (("雛形", self.TPL, {"script-src", "style-src"}), ("一覧", index, {"script-src", "style-src"})):
@@ -1016,7 +1016,7 @@ class PageItemTest(unittest.TestCase):
         # 発言を「相手が先・私が後」に並べると、担当の返事が私より前に見えた。端末と同じ言い方も出す
         tpl = ROOT / "attention" / "templates" / "catchup.html"
         threads = [{"side_last": "taro", "mine": {"quote": "q"}},
-                   # 私でない人が返すターン（人の最後の発言が私でない）も私が先。端末と同じ言い方を出す（受付 e07d56）
+                   # 私でない人が返すターン（人の最後の発言が私でない）も私が先。端末と同じ言い方を出す（タスク e07d56）
                    {"owes": ["hanako", "jiro"], "mine": {"quote": "q"}},
                    # 端末と同じく、私が最後に発言したのか、私が入っていないのかを分ける（どちらも「相手のターン」だけだった）
                    {"mine": {"quote": "q"}}, {},

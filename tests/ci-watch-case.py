@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tests/ci-watch.py（役「CI の見張り」のツール）を、gh と git を偽物の runner にし、受付箱の台帳を一時の階層に作って回す。
+"""tests/ci-watch.py（役「CI の見張り」のツール）を、gh と git を偽物の runner にし、受信箱のログを一時の階層に作って回す。
 
 使い方: python3 tests/ci-watch-case.py <場合>
 - red-range: main の最新の決着した run が赤なら 1 で終わり（dry_run は 0）、run の URL と、最後の緑から最新の赤までの commit の範囲を出す。取り消しの
@@ -7,13 +7,13 @@
   読む数の全部が取り消しなら、決着ごとに最新を引いて赤を見る。リポジトリにファイルの無い workflow は見ない。
   赤の run の落ちた job がどれも step を 1 つも走らせずに取り消された物なら、範囲の代わりにそう書いて回し直しの手を添える（step の
   有る落ちた job や、step の無い failure が 1 つでも在れば範囲のまま）。job を読めない回は範囲を添えたまま読めなかったと書き、利用制限と通信の失敗なら黙る
-- told-while-open: 知らせた件は、このツールから回した頼みが開いているうちは知らせない（0 で終わる）。新しい件だけは知らせる。
-  開いた頼みのうち一番新しい物を回してから REPEAT を過ぎたら、開いた頼みの受付を添えて知らせ直す（回した時刻の無い頼みでは黙る）
-- cross: 頼み元がほかの会社の会話で、納品の行がその会社の受付箱にだけ在る頼みは、--todo と同じく台帳の行が指す受付箱まで足し合わせて
-  閉じたとみる（自分の受付箱だけ見て開いているとみて黙り続けない）
-- reopen-after-close: 頼みが閉じた（納品された）後は、閉じた後に決着した赤の run が在るときだけ知らせ直す（戻しの run が決着する
-  前は黙る）。閉じた記録の無い件は知らせ直す。緑に戻った件は忘れる。頼みが直しをほかの部署へ回して閉じたら（cause がその頼みを
-  指す頼み。孫まで）、回した頼みが開いている間は黙り、全部閉じた後に決着した赤だけ知らせ直す
+- told-while-open: 知らせた件は、このツールから回したタスクが開いているうちは知らせない（0 で終わる）。新しい件だけは知らせる。
+  開いたタスクのうち一番新しい物を回してから REPEAT を過ぎたら、開いたタスクのタスク番号を添えて知らせ直す（回した時刻の無いタスクでは黙る）
+- cross: 依頼元がほかの会社の会話で、結果報告の行がその会社の受信箱にだけ在るタスクは、--todo と同じくログの行が指す受信箱まで足し合わせて
+  閉じたとみる（自分の受信箱だけ見て開いているとみて黙り続けない）
+- reopen-after-close: タスクが閉じた（結果報告された）後は、閉じた後に決着した赤の run が在るときだけ知らせ直す（戻しの run が決着する
+  前は黙る）。閉じた記録の無い件は知らせ直す。緑に戻った件は忘れる。タスクが直しをほかの部署へ回して閉じたら（cause がそのタスクを
+  指すタスク。孫まで）、回したタスクが開いている間は黙り、全部閉じた後に決着した赤だけ知らせ直す
 - age: 1 度も回っていない workflow・止められた workflow・間隔と 1 日より古い定期の run を知らせる。定期の run は、push の run が
   読む数を埋めても別に引く
 - unreadable: gh が落ちたら黙らず 1 で知らせる（dry_run でも 1）。入力が JSON のオブジェクトでなければ 2
@@ -22,14 +22,14 @@
 - unreachable: gh が通信の失敗（proxy への接続の時間切れなど）で GitHub に届かなかった回も、利用制限と同じく 0 で黙って時刻を覚え、
   REPEAT を過ぎても続けば 1 で知らせる。利用制限と交互に続いても時刻は替えない。HTTP 502 のような届いた上での失敗は 1 のまま。
   NET の字のどれでも黙り、赤の run の job を読む所で届かなかった回も黙る
-- fixed-by-commit: 赤の run の commit より後の main の commit のメッセージが、その run の番号を書いていれば、知らせた記録も頼みも
+- fixed-by-commit: 赤の run の commit より後の main の commit のメッセージが、その run の番号を書いていれば、知らせた記録もタスクも
   無い clone でも直し済みとみて 0 で黙る（ほかの機械の clone から直した赤）。桁の違う番号には当てない。git log が読めなければ知らせる。
   直し済みの run より新しい赤の run が決着すれば、その run の commit から読み直して知らせる。直し済みとみた赤は知らせ済みに足さず、
   前に知らせた記録も消さない。ほかの workflow の直していない赤と並べば、そちらだけを知らせる
 - often: 直近 7 日に main で赤が始まった回（緑の次の赤。続いた赤は 1 回）が 2 回より多ければ、ADR 0077 の見直す条件として知らせる。
   2 回まで・7 日より前の赤・落ちた job がどれも step 0 の取り消しの赤は数えない。読む数が 7 日を覆わなければ、7 日の分を引き直す
-- title: このツールの頼みは、題でなく works-dispatch の外れの行（tool と ask）で見分ける。同じ題でも外れの行の無い頼みと、ほかの
-  ツールの外れの頼みは数えない
+- title: このツールのタスクは、題でなく works-dispatch の外れの行（tool と ask）で見分ける。同じ題でも外れの行の無いタスクと、ほかの
+  ツールの外れのタスクは数えない
 """
 
 import atexit
@@ -53,17 +53,17 @@ spec.loader.exec_module(cw)
 
 NOW = datetime.datetime(2026, 10, 19, 12, 0, tzinfo=datetime.timezone.utc)
 TEST = {"id": 1, "name": "test", "path": ".github/workflows/test.yml", "state": "active"}
-TITLE = cw.tools.miss_title("CI の見張り", cw.TOOL)   # works-dispatch が回す頼みの題（定義は nodes/tools.py の miss_title）
+TITLE = cw.tools.miss_title("CI の見張り", cw.TOOL)   # works-dispatch が回すタスクの題（定義は nodes/tools.py の miss_title）
 
 
 def handed(*asks):
-    """works-dispatch がこのツールの外れを回した頼みの台帳の行。頼みの行の前に、calls.invoke が回す前に書く外れの行（tool と ask）を
-    置く（ツールは題でなく外れの行で自分の頼みを見分ける。nodes/tools.py の handed_asks）。外れの tail は頼みごとに変え、同じ出力の
+    """works-dispatch がこのツールの外れを回したタスクのログの行。タスクの行の前に、calls.invoke が回す前に書く外れの行（tool と ask）を
+    置く（ツールは題でなく外れの行で自分のタスクを見分ける。nodes/tools.py の handed_asks）。外れの tail はタスクごとに変え、同じ出力の
     外れの重ね（mine の merged）に混ざらないようにする。"""
     return [x for a in asks for x in ({"kind": "miss", "role": "CI の見張り", "tool": cw.TOOL, "ask": a["id"], "code": 1, "tail": f"- {a['id']}"}, a)]
 # この回の一時の場所の親（RUN）。場合ごとの一時の場所は RUN の下に作り、回の終わりに RUN ごと消す（check が sys.exit で止めた回・
 # 例外で落ちた回も消える）。場合ごとに TMPDIR の直下へ mkdtemp で作って消さずにいたとき、/private/tmp に 5 日で 1,500 余り残った
-# （頼み 24f62a）。TemporaryDirectory の片づけは読み取り専用のファイル（Windows の git のオブジェクト）も書けるように直して消す
+# （タスク 24f62a）。TemporaryDirectory の片づけは読み取り専用のファイル（Windows の git のオブジェクト）も書けるように直して消す
 _RUN = tempfile.TemporaryDirectory(prefix="ci-watch-", ignore_cleanup_errors=True)
 atexit.register(_RUN.cleanup)
 RUN = _RUN.name
@@ -109,7 +109,7 @@ class Fake:
 
 
 def setup(asks=()):
-    """一時の git の共通のディレクトリ。asks は台帳の行（kind ask などの dict）の並び。"""
+    """一時の git の共通のディレクトリ。asks はログの行（kind ask などの dict）の並び。"""
     d = tempfile.mkdtemp(dir=RUN)
     inbox = os.path.join(d, *cw.deliver.INBOX)
     os.makedirs(inbox)
@@ -185,13 +185,13 @@ def told_while_open():
     fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]})
     check(go(fake)[0] == 1, "最初の赤を知らせない")
     code, out = go(fake)
-    check(code == 0 and "知らせ済み" in out, f"頼みが開いているのに知らせ直した: {code} {out}")
+    check(code == 0 and "知らせ済み" in out, f"タスクが開いているのに知らせ直した: {code} {out}")
     mutation = {"id": 2, "name": "mutation", "path": ".github/workflows/mutation.yml", "state": "active"}
     fake.workflows.append(mutation)
     fake.runs[2] = [r(20, "failure", "d", event="schedule")]
     code, out = go(fake)
     check(code == 1 and "mutation" in out and "test.yml" not in out, f"新しい件だけを知らせない: {out}")
-    # 回した時刻が在り、REPEAT の内なら黙り、過ぎたら同じ件を、開いた頼みの受付を添えて知らせ直す
+    # 回した時刻が在り、REPEAT の内なら黙り、過ぎたら同じ件を、開いたタスクのタスク番号を添えて知らせ直す
     old = {"kind": "ask", "status": "queued", "id": "20261017-000000-bbbbbb", "title": TITLE,
            "at": (NOW - cw.REPEAT - datetime.timedelta(hours=2)).timestamp()}
     new = dict(old, id="20261019-000000-cccccc", at=(NOW - cw.REPEAT + datetime.timedelta(hours=2)).timestamp())
@@ -200,31 +200,31 @@ def told_while_open():
     go(fake)
     code, out = go(fake)
     check(code == 0 and f"{datetime.datetime.fromtimestamp(new['at'], datetime.timezone.utc) + cw.REPEAT:%Y-%m-%d %H:%M} UTC" in out,
-          f"回してから REPEAT の内の頼みが開いているのに知らせ直した: {code} {out}")
+          f"回してから REPEAT の内のタスクが開いているのに知らせ直した: {code} {out}")
     d = setup(handed(new | {"at": old["at"]}, old))
     fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]})
     go(fake)
     code, out = go(fake)
     check(code == 1 and "run 7" in out and old["id"] in out and new["id"] in out and "--withdraw" in out,
-          f"開いたまま REPEAT を過ぎた頼みの件を知らせ直さない: {code} {out}")
+          f"開いたまま REPEAT を過ぎたタスクの件を知らせ直さない: {code} {out}")
     check("--withdraw" not in out.strip().splitlines()[-1], f"数の行が最後に無い: {out}")
-    # 人の答え待ち（--wait）の頼みは、REPEAT を過ぎても閉じよと言わず、答え待ちと訳を添える（頼み a58669）
+    # 人の回答待ち（--wait）のタスクは、REPEAT を過ぎても閉じよと言わず、回答待ちと訳を添える（タスク a58669）
     wait = {"kind": "waiting", "id": old["id"], "why": "持ち主の答え", "parked": True, "at": old["at"] + 60}
     d = setup(handed(new | {"at": old["at"]}, old) + [wait])
     fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]})
     go(fake)
     code, out = go(fake)
-    check(code == 1 and "run 7" in out and f"答え待ち（{wait['why']}）" in out and old["id"] in out and new["id"] in out,
-          f"答え待ちの頼みを、開いたまま REPEAT を過ぎた件として知らせない: {code} {out}")
+    check(code == 1 and "run 7" in out and f"回答待ち（{wait['why']}）" in out and old["id"] in out and new["id"] in out,
+          f"回答待ちのタスクを、開いたまま REPEAT を過ぎた件として知らせない: {code} {out}")
     check(old["id"] not in "".join(x for x in out.splitlines() if "--withdraw" in x),
-          f"答え待ちの頼みを --withdraw で閉じよと言った: {out}")
+          f"回答待ちのタスクを --withdraw で閉じよと言った: {out}")
     print("TOLD_WHILE_OPEN_OK")
 
 
 def cross():
-    # 頼み元の会社の受付箱を、行の boss.inbox（受付箱を直に指す）と from.place（作業場から git で引く）の 2 つの道で指す
+    # 依頼元の会社の受信箱を、行の boss.inbox（受信箱を直に指す）と from.place（作業場から git で引く）の 2 つの道で指す
     for via in ("boss", "place"):
-        place = tempfile.mkdtemp(prefix="place-", dir=RUN)   # 頼み元の会社の作業場
+        place = tempfile.mkdtemp(prefix="place-", dir=RUN)   # 依頼元の会社の作業場
         other = cw.deliver.inbox_of(os.path.join(place, ".git"))
         os.makedirs(other)
         ask = {"kind": "ask", "status": "queued", "id": "20261019-000000-aaaaaa", "title": TITLE,
@@ -235,12 +235,12 @@ def cross():
         fake.places[place] = os.path.dirname(os.path.dirname(other))
         go(fake)
         code, out = go(fake)
-        check(code == 0 and "run 7" not in out, f"{via}: 納品の無い頼みを閉じたとみた: {code} {out}")
-        with open(os.path.join(other, cw.deliver.LOG), "w", encoding="utf-8") as f:   # 納品の行は頼み元の会社の受付箱にだけ在る
+        check(code == 0 and "run 7" not in out, f"{via}: 結果報告の無いタスクを閉じたとみた: {code} {out}")
+        with open(os.path.join(other, cw.deliver.LOG), "w", encoding="utf-8") as f:   # 結果報告の行は依頼元の会社の受信箱にだけ在る
             f.write(json.dumps({"kind": "deliver", "ask": ask["id"], "at": ask["at"] + 600}) + "\n")
         fake.runs[1].insert(0, r(8, "failure", "b", "2026-10-19T11:30:00Z"))
         code, out = go(fake)
-        check(code == 1 and "run 8" in out, f"{via}: ほかの会社の受付箱にだけ納品が在る頼みを開いているとみた: {code} {out}")
+        check(code == 1 and "run 8" in out, f"{via}: ほかの会社の受信箱にだけ結果報告が在るタスクを開いているとみた: {code} {out}")
     print("CROSS_OK")
 
 
@@ -255,7 +255,7 @@ def reopen_after_close():
     fake.runs[1].insert(0, r(8, None, "b", "2026-10-18T10:50:00Z", status="in_progress"))
     code, out = go(fake)
     check(code == 0, f"閉じた後に、戻しの run の決着を待たずに同じ赤を知らせ直した: {code} {out}")
-    # 閉じる前に始まり、閉じた後に赤で決着した run(戻しを push してすぐ納品した)。知らせられなかった納品は閉じたに数えない
+    # 閉じる前に始まり、閉じた後に赤で決着した run(戻しを push してすぐ結果報告した)。知らせられなかった結果報告は閉じたに数えない
     with open(os.path.join(d, *cw.deliver.INBOX, cw.deliver.LOG), "a", encoding="utf-8") as f:
         f.write(json.dumps({"kind": "deliver", "ask": ask["id"], "status": "failed", "at": closed + 2700}) + "\n")
         f.write(json.dumps({"kind": "deliver", "ask": ask["id"], "for": "x", "at": closed + 2800}) + "\n")
@@ -268,9 +268,9 @@ def reopen_after_close():
     d = setup()
     fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]})
     go(fake)
-    check(go(fake)[0] == 1, "頼みになった記録の無い件を知らせ直さない")
-    # 閉じた頼みが直しをほかの部署へ回していれば（cause がその頼みを指す頼み。孫まで）、回した頼みが開いている間は、閉じた後に決着した
-    # 赤も黙る。回した頼みが全部閉じた後は、その後に決着した赤だけ知らせ直す
+    check(go(fake)[0] == 1, "タスクになった記録の無い件を知らせ直さない")
+    # 閉じたタスクが直しをほかの部署へ回していれば（cause がそのタスクを指すタスク。孫まで）、回したタスクが開いている間は、閉じた後に決着した
+    # 赤も黙る。回したタスクが全部閉じた後は、その後に決着した赤だけ知らせ直す
     def log(*rows):
         with open(os.path.join(d, *cw.deliver.INBOX, cw.deliver.LOG), "a", encoding="utf-8") as f:
             f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in rows)
@@ -283,17 +283,17 @@ def reopen_after_close():
     log(child, grand, {"kind": "deliver", "ask": ask["id"], "at": at((9, 0))})
     fake.runs[1].insert(0, r(8, "failure", "b", "2026-10-19T08:00:00Z", updated="2026-10-19T09:30:00Z"))
     code, out = go(fake)
-    check(code == 0, f"直しを回した頼みが開いているのに、閉じた後に決着した赤を知らせ直した: {code} {out}")
+    check(code == 0, f"直しを回したタスクが開いているのに、閉じた後に決着した赤を知らせ直した: {code} {out}")
     log({"kind": "deliver", "ask": child["id"], "at": at((9, 10))})
     code, out = go(fake)
-    check(code == 0, f"孫の頼みが開いているのに、知らせ直した: {code} {out}")
+    check(code == 0, f"孫のタスクが開いているのに、知らせ直した: {code} {out}")
     log({"kind": "deliver", "ask": grand["id"], "at": at((11, 0))})
     code, out = go(fake)
-    check(code == 0, f"回した頼みが閉じる前に決着した赤を、閉じた後に知らせ直した: {code} {out}")
+    check(code == 0, f"回したタスクが閉じる前に決着した赤を、閉じた後に知らせ直した: {code} {out}")
     fake.runs[1].insert(0, r(9, "failure", "c", "2026-10-19T11:00:00Z", updated="2026-10-19T11:30:00Z"))
     code, out = go(fake)
-    check(code == 1 and "run 9" in out, f"回した頼みが全部閉じた後に決着した赤を知らせ直さない: {code} {out}")
-    # 前の頼みが閉じた後、知らせた件を頼みに渡せなかった（最後の行が failed）なら、閉じた時刻で黙らずに知らせ直す。渡せたら黙る
+    check(code == 1 and "run 9" in out, f"回したタスクが全部閉じた後に決着した赤を知らせ直さない: {code} {out}")
+    # 前のタスクが閉じた後、知らせた件をタスクに渡せなかった（最後の行が failed）なら、閉じた時刻で黙らずに知らせ直す。渡せたら黙る
     old = {"kind": "ask", "status": "sent", "id": "20261001-000000-aaaaaa", "title": TITLE, "at": 1.0}
     d = setup(handed(old) + [{"kind": "deliver", "ask": old["id"], "at": 2.0}])
     fake = Fake(d, [dict(TEST, state="disabled_manually")], {1: [r(6, "success", "0")]})
@@ -301,56 +301,56 @@ def reopen_after_close():
     lost = {"kind": "ask", "status": "failed", "id": "20261019-000000-bbbbbb", "title": TITLE, "at": at((9, 0))}
     log(*handed(lost))
     code, out = go(fake)
-    check(code == 1 and "disabled_manually" in out, f"頼みに渡せなかった件を、前の頼みが閉じた時刻で黙った: {code} {out}")
+    check(code == 1 and "disabled_manually" in out, f"タスクに渡せなかった件を、前のタスクが閉じた時刻で黙った: {code} {out}")
     log({**lost, "status": "sent", "at": at((9, 5))})
     code, out = go(fake)
-    check(code == 0, f"渡し直せた頼みが開いているのに知らせ直した: {code} {out}")
-    # 別の頼みが開いている間に渡せなかった件は、その頼みが開いていても、後で閉じても知らせ直す
+    check(code == 0, f"渡し直せたタスクが開いているのに知らせ直した: {code} {out}")
+    # 別のタスクが開いている間に渡せなかった件は、そのタスクが開いていても、後で閉じても知らせ直す
     held = {"kind": "ask", "status": "sent", "id": "20261019-000000-cccccc", "title": TITLE, "at": at((8, 0))}
     d = setup(handed(held))
     fake = Fake(d, [dict(TEST, state="disabled_manually")], {1: [r(6, "success", "0")]})
     check(go(fake)[0] == 1, "止められた workflow を知らせない")
     log(*handed({**lost, "at": at((9, 0))}))
     code, out = go(fake)
-    check(code == 1 and "disabled_manually" in out, f"渡せなかった件を、開いている別の頼みで黙った: {code} {out}")
+    check(code == 1 and "disabled_manually" in out, f"渡せなかった件を、開いている別のタスクで黙った: {code} {out}")
     log({**held, "take": "X0", "at": at((9, 30))})
     code, out = go(fake)
-    check(code == 1 and "disabled_manually" in out, f"開いている頼みの回し直しの行を、渡せた頼みと見て黙った: {code} {out}")
+    check(code == 1 and "disabled_manually" in out, f"開いているタスクの回し直しの行を、渡せたタスクと見て黙った: {code} {out}")
     log({"kind": "deliver", "ask": held["id"], "at": at((10, 0))})
     code, out = go(fake)
-    check(code == 1 and "disabled_manually" in out, f"渡せなかった件を、後で閉じた別の頼みの時刻で黙った: {code} {out}")
-    # 頼みの行を書く前に落ちた（回す先の部署を引けない・部署が埋まっている）ときは、外れの行の受付に頼みの行が無い
+    check(code == 1 and "disabled_manually" in out, f"渡せなかった件を、後で閉じた別のタスクの時刻で黙った: {code} {out}")
+    # タスクの行を書く前に落ちた（回す先の部署を引けない・部署が埋まっている）ときは、外れの行のタスク番号にタスクの行が無い
     d = setup(handed(held))
     fake = Fake(d, [dict(TEST, state="disabled_manually")], {1: [r(6, "success", "0")]})
     go(fake)
     log({"kind": "miss", "role": "点検", "tool": cw.TOOL, "ask": "20261019-000000-dddddd", "code": 1, "at": at((9, 0))})
     code, out = go(fake)
-    check(code == 1 and "disabled_manually" in out, f"頼みの行の無い外れを、渡せたと見て黙った: {code} {out}")
+    check(code == 1 and "disabled_manually" in out, f"タスクの行の無い外れを、渡せたと見て黙った: {code} {out}")
     log(*handed({"kind": "ask", "status": "sent", "id": "20261019-000000-eeeeee", "title": TITLE, "at": at((9, 30))}))
     code, out = go(fake)
-    check(code == 0, f"渡し直せた頼みが開いているのに知らせ直した: {code} {out}")
-    # 回した頼みが生んだ頼み（直しの頼み）の失敗は、知らせた件の渡し損ねではない。生んだ頼みを送り出しても、渡し損ねは消えない
+    check(code == 0, f"渡し直せたタスクが開いているのに知らせ直した: {code} {out}")
+    # 回したタスクが生んだタスク（直しのタスク）の失敗は、知らせた件の渡し損ねではない。生んだタスクを送り出しても、渡し損ねは消えない
     d = setup(handed(held))
     fake = Fake(d, [dict(TEST, state="disabled_manually")], {1: [r(6, "success", "0")]})
     go(fake)
     log({"kind": "ask", "status": "failed", "id": "20261019-000000-ffffff", "title": "直しの頼み", "cause": held["id"], "at": at((9, 0))})
     code, out = go(fake)
-    check(code == 0, f"生んだ頼みの失敗を、知らせた件の渡し損ねと見た: {code} {out}")
+    check(code == 0, f"生んだタスクの失敗を、知らせた件の渡し損ねと見た: {code} {out}")
     log({"kind": "miss", "role": "点検", "tool": cw.TOOL, "ask": "20261019-000000-dddddd", "code": 1, "at": at((9, 10))},
         {"kind": "ask", "status": "sent", "id": "20261019-000000-gggggg", "title": "直しの頼み", "cause": held["id"], "at": at((9, 30))})
     code, out = go(fake)
-    check(code == 1 and "disabled_manually" in out, f"生んだ頼みを送り出したので、渡し損ねを渡せたと見た: {code} {out}")
-    # 同じ出力の外れが開いている頼みに渡っていれば、orders.ask は同じ中身の頼みに重ねて頼みの行を書かない。渡し損ねに数えない
+    check(code == 1 and "disabled_manually" in out, f"生んだタスクを送り出したので、渡し損ねを渡せたと見た: {code} {out}")
+    # 同じ出力の外れが開いているタスクに渡っていれば、orders.ask は同じ中身のタスクに重ねてタスクの行を書かない。渡し損ねに数えない
     d = setup(handed(held))
     fake = Fake(d, [dict(TEST, state="disabled_manually")], {1: [r(6, "success", "0")]})
     go(fake)
     miss = {"kind": "miss", "role": "点検", "tool": cw.TOOL, "input": {}, "code": 1, "tail": "- 止められた"}
     log({**miss, "ask": held["id"], "at": at((8, 0))}, {**miss, "ask": "20261019-000000-hhhhhh", "at": at((9, 0))})
     code, out = go(fake)
-    check(code == 0, f"開いている頼みに重ねた外れを、渡し損ねと見た: {code} {out}")
+    check(code == 0, f"開いているタスクに重ねた外れを、渡し損ねと見た: {code} {out}")
     log({"kind": "deliver", "ask": held["id"], "at": at((9, 20))})
     code, out = go(fake)
-    check(code == 0, f"重ねた先の頼みが後で閉じたので、重ねた外れを渡し損ねと見た: {code} {out}")
+    check(code == 0, f"重ねた先のタスクが後で閉じたので、重ねた外れを渡し損ねと見た: {code} {out}")
     log({**miss, "tail": "- 別の件", "ask": "20261019-000000-iiiiii", "at": at((9, 10))})
     code, out = go(fake)
     check(code == 1 and "disabled_manually" in out, f"出力の違う外れを、重ねたと見て黙った: {code} {out}")
@@ -369,7 +369,7 @@ def age():
     check("disabled_inactivity" in out and "gh workflow enable claude-latest.yml" in out, f"止められた workflow を知らせない: {out}")
     check("定期の run が止まっている" in out, f"古い定期の run を知らせない: {out}")
     # ファイルの on から schedule を外した workflow（test.yml は push の起動だけ）は、外す前の定期の run が古くても止まったと読まない
-    # （2026-12-05 に mutation.yml の schedule を外した。頼み 613c1d）
+    # （2026-12-05 に mutation.yml の schedule を外した。タスク 613c1d）
     code, out = go(Fake(setup(), [TEST], {1: weekly}))
     check(code == 0, f"schedule の無い workflow の古い定期の run を止まったと見た: {code} {out}")
     fresh = [r(23, "success", "d", "2026-10-12T03:17:00Z", "schedule")] + weekly
@@ -423,7 +423,7 @@ def limited():
 
 
 def unreachable():
-    # 2026-11-19 に頼み 68e152 を生んだ文の形（gh の run list が proxy への接続の時間切れで落ちた）
+    # 2026-11-19 にタスク 68e152 を生んだ文の形（gh の run list が proxy への接続の時間切れで落ちた）
     err = ('Get "https://api.github.com/repos/o/r/actions/workflows/1": proxyconnect tcp: dial tcp 172.28.17.23:8080: i/o timeout')
     d = setup()
     with open(os.path.join(d, cw.STATE), "w", encoding="utf-8") as f:
@@ -516,15 +516,15 @@ def often():
 
 
 def title():
-    # このツールの頼みは、題（nodes/tools.py の miss_title。人が読む字）でなく、works-dispatch が回す前に書く外れの行で見分ける。
-    # 題が同じでも外れの行の無い頼み（人が同じ題で打った頼み）と、ほかのツールの外れが回した頼みは数えない
+    # このツールのタスクは、題（nodes/tools.py の miss_title。人が読む字）でなく、works-dispatch が回す前に書く外れの行で見分ける。
+    # 題が同じでも外れの行の無いタスク（人が同じ題で打ったタスク）と、ほかのツールの外れが回したタスクは数えない
     ours = {"kind": "ask", "status": "queued", "id": "20261026-000000-cccccc", "title": TITLE, "at": 5.0}
     same = dict(ours, id="20261026-000000-dddddd")
     other = dict(ours, id="20261026-000000-eeeeee", title=cw.tools.miss_title("CI の見張り", "other-tool"))
     d = setup(handed(ours) + [same, {"kind": "miss", "role": "CI の見張り", "tool": "other-tool", "ask": other["id"], "code": 1}, other])
     inbox = os.path.join(d, *cw.deliver.INBOX)
     got = [r["id"] for r in cw.mine(inbox, lambda place: None)[0]]
-    check(got == [ours["id"]], f"tests/ci-watch.py の mine が、外れの行でこのツールの頼みを見分けない: {got}")
+    check(got == [ours["id"]], f"tests/ci-watch.py の mine が、外れの行でこのツールのタスクを見分けない: {got}")
     print("TITLE_OK")
 
 
