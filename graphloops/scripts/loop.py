@@ -267,6 +267,7 @@ def _save_traceback():
     （孤立サロゲートが traceback に載っても書けるよう errors="replace"）。ファイルは消さない（人に知らせるときに添える物）"""
     import tempfile
     import traceback
+    tb = sys.exc_info()[2]   # 元の例外の場所（下の except の中では、書けなかった側の例外に替わる）
     try:
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", errors="replace", delete=False, suffix=".txt",
                                          prefix="graphloops-traceback-") as f:
@@ -274,7 +275,7 @@ def _save_traceback():
         return f"traceback は {f.name} に書いた"
     except Exception:
         try:
-            frames = traceback.extract_tb(sys.exc_info()[2])
+            frames = traceback.extract_tb(tb)
             return "traceback はファイルに書けなかった" + (f"（例外の場所: {frames[-1].filename}:{frames[-1].lineno}）" if frames else "")
         except Exception:
             return "traceback はファイルに書けなかった"
