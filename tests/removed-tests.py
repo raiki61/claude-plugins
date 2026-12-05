@@ -16,7 +16,7 @@
 移したと見なすのは名前だけで決めるので、変わったほかのファイルが同じ名前の試験を足すと、消えた側に出ない。
 
 使い方: python3 tests/removed-tests.py [<分かれ目の rev>]   （rev の既定は origin/main との分かれ目）
-読む人: main へ入れるゲート（scripts/light-check.sh が回す）・納品の前の部署（一覧を要約の決め手に書く。ルートの CLAUDE.md の「試験」）
+読む人: main へ入れるゲート（scripts/light-check.sh が回す）・結果報告の前の部署（一覧を要約の決め手に書く。ルートの CLAUDE.md の「試験」）
 """
 import pathlib
 import re
@@ -96,7 +96,7 @@ def main(argv):
     if not gone:
         print(f"removed-tests: 消えた試験は無い（{base[:7]} から）")
         return 0
-    print(f"removed-tests: 消えた試験 {len(gone)} 件（{base[:7]} から。止めない——意図どおりなら、納品の要約の決め手に一覧を書く）:")
+    print(f"removed-tests: 消えた試験 {len(gone)} 件（{base[:7]} から。止めない——意図どおりなら、結果報告の決め手に一覧を書く）:")
     for path, name in gone:
         print(f"  {path}: {name}")
     return 0

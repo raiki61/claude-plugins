@@ -178,7 +178,7 @@ QUIET = [
     ("git add works-dispatch/dispatch/dispatch.py --text # %s" % PAD, "dispatch.py を走らせないコマンド"),
     ("python3 /p/dispatch/dispatch.py --ask x -- --text %s" % TEXT, "dispatch.py の -- より後"),
     ("python3 /p/dispatch/dispatch.py --deliver /no/such.md --dry", "dispatch.py の --dry-run(頭だけの綴り)"),
-    # 頼み・足しの文は AI の会話どうしの文なので読まず、読めない形でも止めない(受付 d8829b)
+    # タスク・足しの文は AI の会話どうしの文なので読まず、読めない形でも止めない(受付 d8829b)
     ("bash /p/hooks/run-python.sh /p/dispatch/dispatch.py --ask claude-plugins/点検 --text %s" % TEXT, "dispatch.py の --text"),
     ("python3 /p/dispatch/dispatch.py --task t --branch b --bri /tmp/brief.md # %s" % PAD, "dispatch.py の --brief"),
     ("python3 /p/dispatch/dispatch.py --ask x --brief rel/brief.md # %s" % PAD, "dispatch.py の --brief の決まらないパス"),

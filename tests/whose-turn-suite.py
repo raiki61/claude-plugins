@@ -1692,7 +1692,7 @@ class TurnThreads(unittest.TestCase):
         )
 
     def test_a_reviewer_replying_to_the_assignees_note_is_the_assignees_turn(self):
-        """渡した PR で担当のメモにレビュアーが返したら、渡し終えた作者でなく担当のターン（受付 e07d56）。担当が返せば
+        """渡した PR で担当のメモにレビュアーが返したら、渡し終えた作者でなく担当のターン（タスク e07d56）。担当が返せば
         レビュアーの再確認で、作者には何も立たない"""
         note = [comment(user("bob"), T0, "後で直すメモ"), comment(user("carol"), T1, "今直してほしい")]
         p = pr(assignees=conn(user("bob")), reviewThreads=conn(thread(*note)))
@@ -1715,7 +1715,7 @@ class TurnThreads(unittest.TestCase):
                 self.assertIn(f"担当として受けた PR（起票は {named}）", facts)
                 self.assertIn("未解決 1 スレッド（人は bob だけ 1）", facts)
                 self.assertEqual(flow.pr_tiers(p)["bob"][0], 2)
-                # 側の外の人が返したら、担当が立てたスレッドでもその人への返事で、担当のターン（受付 e07d56）
+                # 側の外の人が返したら、担当が立てたスレッドでもその人への返事で、担当のターン（タスク e07d56）
                 joined = pr(
                     author=author,
                     isDraft=True,
@@ -2334,7 +2334,7 @@ class Buckets(unittest.TestCase):
     def test_a_reply_in_the_holders_question_thread_counts_like_one_in_the_body(self):
         """持ち主の問いのスレッドで外すのは持ち主本人の発言だけ。相手がそこに書いた答えは本文の答えと同じく数える。
         側の外の人（dave）がスレッドに返したら、持ち主の問いでなく dave とのやり取りで、持ち主が重ねて聞けば dave の返事
-        待ち（作者が持つ PR と同じ。受付 e07d56）"""
+        待ち（作者が持つ PR と同じ。タスク e07d56）"""
         for replier in ("alice", "dave"):
             reply = comment(user(replier), T2, "合っています")
             body = [comment(user("bob"), T0, "マージします")]
@@ -2871,7 +2871,7 @@ class Json(unittest.TestCase):
             os.unlink(path)
 
 class AgreesWithCatchup(unittest.TestCase):
-    """依頼が残っていない PR で、依頼先を決めるターンの持ち主と種別を、/catchup と同じに出す（受付 e199f8）。
+    """依頼が残っていない PR で、依頼先を決めるターンの持ち主と種別を、/catchup と同じに出す（タスク e199f8）。
     同じ材料を両方の形に直して当てる。/catchup は人ごとの最新のレビュー（latestReviews）と依頼の出来事だけの窓
     （requestEvents）を読み、/whose-turn は reviews と timelineItems を読む"""
 
@@ -2905,7 +2905,7 @@ class AgreesWithCatchup(unittest.TestCase):
         carol_review = conn(review(user("carol"), "COMMENTED", T2))
         asked_carol = conn(requested(user("carol"), T1))
         for name, kw, want in (
-            # 受付 e199f8 の例: 作者 alice・担当 bob・依頼は無し・carol のコメントのレビューが 1 件
+            # タスク e199f8 の例: 作者 alice・担当 bob・依頼は無し・carol のコメントのレビューが 1 件
             ("handed_reviewed", dict(assignees=conn(user("bob")), reviews=carol_review), {"bob": "rerequest"}),
             ("handed_asked", dict(assignees=conn(user("bob")), timelineItems=asked_carol),
              {"bob": "review_requested"}),

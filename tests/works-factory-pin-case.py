@@ -4,27 +4,27 @@
 使い方: python3 tests/works-factory-pin-case.py <場合>
 - target: PIN の後の工場の main の commit を新しい順に見て、CI（tests）が緑の最初の物を上げ先にする。頭が途中なら前の緑に、緑が無ければ
   0 で黙る。PIN が頭なら 0。知らせる時は 1 で終わり、手順の行を最後に出す。dry_run は覚えない
-- told: 知らせた上げ先は、このツールから回した頼みが開いている間は黙り、閉じた後も同じ上げ先なら黙る。知らせた後に頼みが立っていなければ
+- told: 知らせた上げ先は、このツールから回したタスクが開いている間は黙り、閉じた後も同じ上げ先なら黙る。知らせた後にタスクが立っていなければ
   知らせ直す。上げ先が進めば知らせ直す
-- cross: 頼み元がほかの会社の会話で、納品の行がその会社の受付箱にだけ在る頼みは、--todo と同じく台帳の行が指す受付箱まで足し合わせて
-  閉じたとみる（自分の受付箱だけ見て開いているとみて黙り続けない）
+- cross: 依頼元がほかの会社の会話で、結果報告の行がその会社の受信箱にだけ在るタスクは、--todo と同じくログの行が指す受信箱まで足し合わせて
+  閉じたとみる（自分の受信箱だけ見て開いているとみて黙り続けない）
 - surface: スキルが引いた語・パスのうち前の木に在って上げ先の木に無い物、本線の inputs の出入り、WORKS_FACTORY_* の出入り、README と殻の
   変更を拾う。どれにも当たらない上げは「当たり無し」
 - write: --write が PIN を上げ先に替え、CHANGELOG の [Unreleased] の Changed に PR の番号と差分の URL の 1 行を足す（Changed が無ければ作る）。
   緑でない commit・PIN の後に無い commit の名指しは書かずに止める
-- unreadable: gh が落ちたら黙らず 1 で知らせる。ただし、このツールの頼みが開いていれば gh を読む前に黙る。入力が JSON のオブジェクトでなければ 2
+- unreadable: gh が落ちたら黙らず 1 で知らせる。ただし、このツールのタスクが開いていれば gh を読む前に黙る。入力が JSON のオブジェクトでなければ 2
 - limited: gh が GitHub の利用制限で断られた回は 0 で黙り、当たり始めた時刻を覚える（覚えた上げ先は消さない。dry_run は覚えない）。
   REPEAT を過ぎても続けば 1 で知らせて時刻を替え、利用制限でない失敗は知らせ、読めた回は時刻を消す
 - page: 比べの一覧をページで繰り、main の先の本数（ahead_by）まで読む
 - edges: CHANGELOG の Changed の空行の無い形・Unreleased が最後のセクションの形、inputs の下げた続きの行と列 0 のコメント
-- title: このツールの頼みは、題でなく works-dispatch の外れの行（tool と ask）で見分ける。同じ題でも外れの行の無い頼みと、ほかの
-  ツールの外れの頼みは数えない
+- title: このツールのタスクは、題でなく works-dispatch の外れの行（tool と ask）で見分ける。同じ題でも外れの行の無いタスクと、ほかの
+  ツールの外れのタスクは数えない
 - auto: 照合に当たりが無い上げは、代表の clone に作ったブランチで PIN と CHANGELOG を commit し、--land（偽物の dispatch.py）で main に入れて
   0 で終わる。--land が入れなければ 1 で作業に回し、手順の行を最後に出す。どちらも作ったブランチと worktree と、--land が push した
   origin のブランチを消す（消せなければ注記を出す）。照合に当たりが在れば機械の上げを打たない。機械の上げの --land の合図で呼ばれたら
   工場を読まずに黙る
 - overlap: ほかの見張りが鍵を持っている間は、工場を読まずに 0 で黙る（2 つの合図で同時に走った 2 本目）。殺された fetch が取り置きに
-  残した shallow.lock は消してから取る（頼み 257f09）
+  残した shallow.lock は消してから取る（タスク 257f09）
 """
 
 import atexit
@@ -48,12 +48,12 @@ spec = importlib.util.spec_from_file_location("works_factory_pin", ROOT / "scrip
 wp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(wp)
 
-TITLE = wp.tools.miss_title("工場の版の見張り", wp.TOOL)   # works-dispatch が回す頼みの題（定義は nodes/tools.py の miss_title）
+TITLE = wp.tools.miss_title("工場の版の見張り", wp.TOOL)   # works-dispatch が回すタスクの題（定義は nodes/tools.py の miss_title）
 
 
 def handed(*asks):
-    """works-dispatch がこのツールの外れを回した頼みの台帳の行。頼みの行の前に、calls.invoke が回す前に書く外れの行（tool と ask）を
-    置く（ツールは題でなく外れの行で自分の頼みを見分ける。nodes/tools.py の handed_asks）。"""
+    """works-dispatch がこのツールの外れを回したタスクのログの行。タスクの行の前に、calls.invoke が回す前に書く外れの行（tool と ask）を
+    置く（ツールは題でなく外れの行で自分のタスクを見分ける。nodes/tools.py の handed_asks）。"""
     return [x for a in asks for x in ({"kind": "miss", "role": "工場の版の見張り", "tool": wp.TOOL, "ask": a["id"], "code": 1}, a)]
 
 
@@ -77,7 +77,7 @@ LOG = """# 変更の記録
 def _run_dir():
     """この回の一時の場所の親（RUN）。場合ごとの一時の場所は RUN の下に作り、回の終わりに RUN ごと消す（check が sys.exit で止めた回・
     例外で落ちた回も消える）。場合ごとに TMPDIR の直下へ mkdtemp で作って消さずにいたとき、/private/tmp に 5 日で 2,700 余り残った
-    （頼み 24f62a）。TemporaryDirectory の片づけは読み取り専用のファイル（Windows の git のオブジェクト）も書けるように直して消す。
+    （タスク 24f62a）。TemporaryDirectory の片づけは読み取り専用のファイル（Windows の git のオブジェクト）も書けるように直して消す。
     本体の land_pin が作る一時の場所は TMPDIR の直下のままにし、本体が消し忘れたら tests/run.sh の TMP_CLEAN_OK で赤になる。
     CLAUDE_JOB_DIR が在れば（Claude Code の会話から直に回す回）RUN はその tmp の下に作るので、TMP_CLEAN_OK が見るのは本体の分だけに
     なる（tests/run.sh は CLAUDE_JOB_DIR を外して回すので、run.sh の回は RUN も見る）"""
@@ -232,13 +232,13 @@ def told():
     fake, root, shas, d = world(1, {2: ok()})
     check(go(fake, root)[0] == 1, "最初の上げ先を知らせない")
     code, out = go(fake, root, now=200.0)
-    check(code == 1, f"知らせた後に頼みが立っていないのに黙った: {code} {out}")
+    check(code == 1, f"知らせた後にタスクが立っていないのに黙った: {code} {out}")
     with open(os.path.join(d, *wp.deliver.INBOX, wp.deliver.LOG), "a", encoding="utf-8") as f:
-        f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in handed(ask))   # works-dispatch が出力を頼みに変えた形
+        f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in handed(ask))   # works-dispatch が出力をタスクに変えた形
     with open(os.path.join(d, wp.STATE), encoding="utf-8") as f:
         check(json.load(f)["told"] == shas[2], "知らせた上げ先を覚えない")
     code, out = go(fake, root)
-    check(code == 0, f"頼みが開いているのに知らせ直した: {code} {out}")
+    check(code == 0, f"タスクが開いているのに知らせ直した: {code} {out}")
     with open(os.path.join(d, *wp.deliver.INBOX, wp.deliver.LOG), "a", encoding="utf-8") as f:
         f.write(json.dumps({"kind": "deliver", "ask": ask["id"], "at": 1.0}) + "\n")
     code, out = go(fake, root)
@@ -250,9 +250,9 @@ def told():
 
 
 def cross():
-    # 頼み元の会社の受付箱を、行の boss.inbox（受付箱を直に指す）と from.place（作業場から git で引く）の 2 つの道で指す
+    # 依頼元の会社の受信箱を、行の boss.inbox（受信箱を直に指す）と from.place（作業場から git で引く）の 2 つの道で指す
     for via in ("boss", "place"):
-        place = tmp()   # 頼み元の会社の作業場
+        place = tmp()   # 依頼元の会社の作業場
         other = wp.deliver.inbox_of(os.path.join(place, ".git"))
         os.makedirs(other)
         ask = {"kind": "ask", "status": "sent", "id": "20261026-000000-bbbbbb", "title": TITLE, "at": 1.0}
@@ -260,11 +260,11 @@ def cross():
         fake, root, shas, d = world(1, {2: ok()}, asks=handed(ask))
         fake.places[place] = os.path.dirname(os.path.dirname(other))
         code, out = go(fake, root, '{"dry_run": true}')
-        check(code == 0 and shas[2][:8] not in out, f"{via}: 納品の無い頼みを閉じたとみた（緑の上げ先を知らせた）: {code} {out}")
+        check(code == 0 and shas[2][:8] not in out, f"{via}: 結果報告の無いタスクを閉じたとみた（緑の上げ先を知らせた）: {code} {out}")
         with open(os.path.join(other, wp.deliver.LOG), "w", encoding="utf-8") as f:
-            f.write(json.dumps({"kind": "deliver", "ask": ask["id"], "at": 2.0}) + "\n")   # 納品の行は頼み元の会社の受付箱にだけ在る
+            f.write(json.dumps({"kind": "deliver", "ask": ask["id"], "at": 2.0}) + "\n")   # 結果報告の行は依頼元の会社の受信箱にだけ在る
         code, out = go(fake, root, '{"dry_run": true}')
-        check(code == 1 and f"--write {shas[2]} " in out, f"{via}: ほかの会社の受付箱にだけ納品が在る頼みを開いているとみた: {code} {out}")
+        check(code == 1 and f"--write {shas[2]} " in out, f"{via}: ほかの会社の受信箱にだけ結果報告が在るタスクを開いているとみた: {code} {out}")
     print("CROSS_OK")
 
 
@@ -321,7 +321,7 @@ def unreadable():
         f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in
                      handed({"kind": "ask", "status": "queued", "id": "20261026-000000-bbbbbb", "title": TITLE, "at": 1.0}))
     code, out = go(fake, root)
-    check(code == 0, f"頼みが開いているのに gh の失敗を知らせ直した: {code} {out}")
+    check(code == 0, f"タスクが開いているのに gh の失敗を知らせ直した: {code} {out}")
     fake.broken = False
     for bad in ("[1]", "{"):
         code, out = go(fake, root, bad)
@@ -386,8 +386,8 @@ def edges():
 
 
 def title():
-    # このツールの頼みは、題（nodes/tools.py の miss_title。人が読む字）でなく、works-dispatch が回す前に書く外れの行で見分ける。
-    # 題が同じでも外れの行の無い頼み（人が同じ題で打った頼み）と、ほかのツールの外れが回した頼みは数えない
+    # このツールのタスクは、題（nodes/tools.py の miss_title。人が読む字）でなく、works-dispatch が回す前に書く外れの行で見分ける。
+    # 題が同じでも外れの行の無いタスク（人が同じ題で打ったタスク）と、ほかのツールの外れが回したタスクは数えない
     ours = {"kind": "ask", "status": "queued", "id": "20261026-000000-cccccc", "title": TITLE, "at": 5.0}
     same = dict(ours, id="20261026-000000-dddddd", at=6.0)
     other = dict(ours, id="20261026-000000-eeeeee", title=wp.tools.miss_title("工場の版の見張り", "other-tool"), at=7.0)
@@ -397,11 +397,11 @@ def title():
         f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in
                      [same, {"kind": "miss", "role": "工場の版の見張り", "tool": "other-tool", "ask": other["id"], "code": 1}, other])
     got = wp.mine(inbox, lambda place: None)
-    check(got == (False, None), f"外れの行の無い頼みか、ほかのツールの頼みを、scripts/works-factory-pin.py の mine がこのツールの頼みと見た: {got}")
+    check(got == (False, None), f"外れの行の無いタスクか、ほかのツールのタスクを、scripts/works-factory-pin.py の mine がこのツールのタスクと見た: {got}")
     with open(os.path.join(inbox, wp.deliver.LOG), "a", encoding="utf-8") as f:
         f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in handed(ours))
     got = wp.mine(inbox, lambda place: None)
-    check(got == (True, 5.0), f"scripts/works-factory-pin.py の mine が、外れの行でこのツールの頼みを見分けない: {got}")
+    check(got == (True, 5.0), f"scripts/works-factory-pin.py の mine が、外れの行でこのツールのタスクを見分けない: {got}")
     print("TITLE_OK")
 
 

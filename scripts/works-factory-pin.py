@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """works-factory プラグインの工場の固定 commit（works-factory/PIN）を、raiki61/works-factory の main の CI が緑の一番新しい commit に
-上げる頼みを作る（会社の形 .claude/company.toml の役「工場の版の見張り」のツール）。
+上げるタスクを作る（会社の形 .claude/company.toml の役「工場の版の見張り」のツール）。
 
 works-dispatch の機械窓口のツールとして、`dispatch.py --call 工場の版の見張り works-factory-pin` か、main に入れた後の合図
 （[[land.after]]）で呼ばれる。持ち主は定期の起動（cron）を置かないと決めているので、tests/ci-watch.py と同じく main へ入れる動きに乗せる。
@@ -8,7 +8,7 @@ works-dispatch の機械窓口のツールとして、`dispatch.py --call 工場
 worktree とブランチ（works-factory-pin/<上げ先の頭 12 字>）を作り、PIN と CHANGELOG を書いて commit し、works-dispatch の --land で main に
 入れる（版は --land が上げ、配布は --land の後の合図の spread-plugins がする）。入れたら 0 で終わる。
 照合に当たりが在るとき・機械の上げが失敗したときは、その行を出して 1 で終わり、works-dispatch がその出力を添えて役の fallback_role（作業）への
-頼みに変える。作業の部署は `python3 scripts/works-factory-pin.py --write` で PIN と CHANGELOG を直し、スキルに効く変更が出ていれば
+タスクに変える。作業の部署は `python3 scripts/works-factory-pin.py --write` で PIN と CHANGELOG を直し、スキルに効く変更が出ていれば
 スキルを直して、--land で入れる。
 機械の上げの --land の後の合図は、もう一度このツールを呼ぶ。そのときは環境変数 LANDING（機械の上げが --land に渡す）を見て、工場を読まずに
 黙る（工場の main がさらに進んでいれば、次に誰かが main に入れたときに上げる）。
@@ -23,14 +23,14 @@ worktree とブランチ（works-factory-pin/<上げ先の頭 12 字>）を作�
   - 工場の README.md・bin の殻（bin/works-factory・bin/apply）の変更
 
 同じ上げ先を何度も頼まない: 知らせた上げ先を代表の clone の git の共通のディレクトリの works-factory-pin.json に覚える。このツールから回した
-頼みが開いている間は黙る。閉じた後は、覚えた上げ先と違う上げ先が出たときだけ知らせる（作業の部署が上げずに閉じた上げ先は頼み直さない）。
+タスクが開いている間は黙る。閉じた後は、覚えた上げ先と違う上げ先が出たときだけ知らせる（作業の部署が上げずに閉じた上げ先は頼み直さない）。
 
 使い方:
   python3 scripts/works-factory-pin.py < 入力の JSON（省けば {}。{"dry_run": true} なら、知らせる物を出すだけで覚えない）
   python3 scripts/works-factory-pin.py --write [<commit>]   作業の部署の作業場で、PIN と CHANGELOG の [Unreleased] を書き、照合の結果を出す
 GitHub の利用制限（rate limit）で gh が断られた回は、読まずに 0 で終わり、当たり始めた時刻を覚える（次に main へ入れた後の合図で読み直す）。
 GitHub は、制限に当たった間は打ち直さずに待つよう求めている（https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
-の「Exceeding the rate limit」）。tests/ci-watch.py と同じ形で、同じ合図で CI の見張りのすぐ後に回るので同じ制限に当たる（頼み 9f1616）。
+の「Exceeding the rate limit」）。tests/ci-watch.py と同じ形で、同じ合図で CI の見張りのすぐ後に回るので同じ制限に当たる（タスク 9f1616）。
 当たり始めてから REPEAT を過ぎても続けば、黙らずに 1 で知らせる（知らせた後は REPEAT ごとに 1 回）。
 
 終了の値: 0 = 上げる物が無いか、機械の上げで main に入れた（--write は書いた）か、利用制限で今回は読まなかった / 1 = 作業に回す上げが在る
@@ -52,14 +52,14 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-# 開いた頼みの見分けは works-dispatch の物をそのまま使う（tests/ci-watch.py と同じ形。写すと割れる）
+# 開いたタスクの見分けは works-dispatch の物をそのまま使う（tests/ci-watch.py と同じ形。写すと割れる）
 sys.path.insert(0, str(ROOT / "works-dispatch" / "dispatch"))
 import filex  # noqa: E402
 import gitx  # noqa: E402
 import todo  # noqa: E402
 from nodes import deliver, tools  # noqa: E402
 
-TOOL = "works-factory-pin"   # 会社の形の [[roles.tools]] の name。works-dispatch の外れの行の tool と比べて、このツールの頼みを見分ける（handed_asks）
+TOOL = "works-factory-pin"   # 会社の形の [[roles.tools]] の name。works-dispatch の外れの行の tool と比べて、このツールのタスクを見分ける（handed_asks）
 STATE = "works-factory-pin.json"
 LOCK = "works-factory-pin.lock"   # 見張りを 1 本ずつにする鍵（git の共通のディレクトリの中）
 SOURCE = "works-factory-pin.git"   # 2 つの木を比べるための、工場の取り置き（git の共通のディレクトリの中の bare の clone）
@@ -73,7 +73,7 @@ SHA = re.compile(r"[0-9a-f]{40}")
 MAIN = "main"   # claude-plugins のメインブランチ。機械の上げは origin のこのブランチの頭から切る
 BRANCH = "works-factory-pin/"   # 機械の上げのブランチの名前の頭（後ろに上げ先の頭 12 字）。--land はこの名前で部署を探す
 LANDING = "WORKS_FACTORY_PIN_LANDING"   # 機械の上げが --land に渡す環境変数（値は上げ先）。その --land の合図で呼ばれたこのツールは黙る
-LAND_TAIL = 12   # 機械の上げが失敗したときに出す、--land の出力の終わりの行数（頼みに載るのは出力の末尾 20 行なので、上げ先の行から手順の行までをその中に収める）
+LAND_TAIL = 12   # 機械の上げが失敗したときに出す、--land の出力の終わりの行数（タスクに載るのは出力の末尾 20 行なので、上げ先の行から手順の行までをその中に収める）
 REPEAT = 24 * 60 * 60   # 利用制限が続いても黙る長さ（秒。1 日。tests/ci-watch.py の REPEAT と同じ）
 PAGE = 100   # 比べ（compare）の commit の一覧を 1 回に引く数（GitHub の per_page の上限）。既定の 30 では、31 本より先の main を読み切れない
 OWNER = "works-factory-pin pid "   # 機械の上げの worktree の鍵の訳。後ろに作った処理の pid（works-dispatch の nodes/tools.py の OWNER と同じ形）
@@ -161,7 +161,7 @@ def prs(commits):
 def fetch(cache, url, shas, runner):
     """工場の取り置き（bare）に、shas の木を取ってくる。"""
     # 取り置きは代表の clone に 1 つで、見張り（main へ入れた後の合図と部署を立てた後の合図で同時に走りうる）と --write が共に使う。
-    # 同時の git fetch は shallow.lock で片方が落ちる（頼み 257f09）ので、取り置きの鍵を持ってから見る・取る
+    # 同時の git fetch は shallow.lock で片方が落ちる（タスク 257f09）ので、取り置きの鍵を持ってから見る・取る
     with filex.lock(cache + ".lock"):
         if not os.path.isdir(cache):
             code, _, err = runner(["git", "init", "-q", "--bare", cache])
@@ -275,10 +275,10 @@ def common_dir(runner, root=ROOT):
 
 
 def mine(inbox, place_common):
-    """このツールから回した頼みの (閉じていない物が在るか, 一番新しい頼みの時刻〔Unix 時刻。無ければ None〕)。このツールから回した頼みは、
+    """このツールから回したタスクの (閉じていない物が在るか, 一番新しいタスクの時刻〔Unix 時刻。無ければ None〕)。このツールから回したタスクは、
     works-dispatch が回す前に書く外れの行で見分ける（nodes/tools.py の handed_asks。題は人が読む字なので読まない）。
-    閉じたかは --todo と同じく、台帳の行が指すほかの会社の受付箱まで足し合わせた行で見る（todo.inboxes_from。頼み元がほかの会社の会話なら、
-    納品の行はその会社の受付箱にだけ在る）。place_common は作業場のパスから git の共通のディレクトリを引く物（git でなければ None）。"""
+    閉じたかは --todo と同じく、ログの行が指すほかの会社の受信箱まで足し合わせた行で見る（todo.inboxes_from。依頼元がほかの会社の会話なら、
+    結果報告の行はその会社の受信箱にだけ在る）。place_common は作業場のパスから git の共通のディレクトリを引く物（git でなければ None）。"""
     _, rows = todo.inboxes_from([inbox], place_common)
     ids = tools.handed_asks(rows, TOOL)
     asks = [r for r in rows if r.get("kind") == "ask" and r.get("id") in ids]
@@ -341,10 +341,10 @@ def watch(stdin, runner, root, now, env, lander):
         return 0
     try:
         cdir = common_dir(runner, root)
-        # 見張りは 2 つの合図（main へ入れた後と部署を立てた後）で同時に走りうる。2 本目は 1 本目と同じ仕事なので、待たずに黙る（頼み 257f09）
+        # 見張りは 2 つの合図（main へ入れた後と部署を立てた後）で同時に走りうる。2 本目は 1 本目と同じ仕事なので、待たずに黙る（タスク 257f09）
         with filex.lock(os.path.join(cdir, LOCK), wait=False) as got:
             if not got:
-                print("ほかの見張りが走っているので黙る（同じ上げ先を見て、要れば上げるか頼みを回す）")
+                print("ほかの見張りが走っているので黙る（同じ上げ先を見て、要れば上げるかタスクを回す）")
                 return 0
             return look(dry, runner, root, now, env, lander, cdir)
     except (RuntimeError, OSError) as e:
@@ -354,10 +354,10 @@ def watch(stdin, runner, root, now, env, lander):
 
 def look(dry, runner, root, now, env, lander, cdir):
     # 読めない失敗（RuntimeError・OSError）は呼ぶ側の watch が「読めなかった」の行にして 1 で終える
-    # 開いた頼みを先に見る（工場を読めない失敗も頼みに変わるので、読む前に見ないと、失敗が続く間 main に入れるたびに頼みが積まれる）
+    # 開いたタスクを先に見る（工場を読めない失敗もタスクに変わるので、読む前に見ないと、失敗が続く間 main に入れるたびにタスクが積まれる）
     still_open, asked_at = mine(deliver.inbox_of(cdir), lambda place: gitx.common_dir(place, as_proc(runner)))
     if still_open:
-        print("このツールから回した頼みが開いているので黙る")
+        print("このツールから回したタスクが開いているので黙る")
         return 0
     state_path = os.path.join(cdir, STATE)
     state = load_state(state_path)
@@ -372,10 +372,10 @@ def look(dry, runner, root, now, env, lander, cdir):
         print(f"上げる物は無い（PIN {pin[:8]} の後の工場の main の commit {len(commits)} 本に、CI〔{CHECK}〕が緑の物が無い）"
               if commits else f"上げる物は無い（PIN {pin[:8]} が工場の main の頭）")
         return 0
-    # 同じ上げ先で黙るのは、知らせた後に頼みが立って閉じた時だけ（頼みが立たなかった知らせは知らせ直す）
+    # 同じ上げ先で黙るのは、知らせた後にタスクが立って閉じた時だけ（タスクが立たなかった知らせは知らせ直す）
     told_at = state.get("at")
     if state.get("told") == to and asked_at is not None and isinstance(told_at, (int, float)) and asked_at >= told_at:
-        print(f"上げる物は在る（{to[:8]}）が、前に知らせて頼みが閉じた上げ先と同じなので黙る（作業の部署が上げずに閉じた。工場の main が進めば知らせ直す）")
+        print(f"上げる物は在る（{to[:8]}）が、前に知らせてタスクが閉じた上げ先と同じなので黙る（作業の部署が上げずに閉じた。工場の main が進めば知らせ直す）")
         return 0
     cache = os.path.join(cdir, SOURCE)
     fetch(cache, url_of(), [pin, to], runner)
@@ -408,7 +408,7 @@ def look(dry, runner, root, now, env, lander, cdir):
         print(f"機械の上げが失敗した（作業に回す）: {failed}")
     elif dry and not face:
         print("空打ちなので、機械の上げ（照合に当たりが無いので、本当に打てば AI を立てずに main に入れる）は打たない")
-    # 手順の行は最後に出す（works-dispatch が頼みに載せるのは出力の末尾の行なので）
+    # 手順の行は最後に出す（works-dispatch がタスクに載せるのは出力の末尾の行なので）
     print(f"手順: 作業場で python3 scripts/works-factory-pin.py --write {to} を打つ（PIN と CHANGELOG の [Unreleased] を書き、照合の結果の全部を出す）。"
           + ("照合で当たりが在るので、スキル（works-factory/skills/works-factory の SKILL.md と references）を工場の該当の PR と README に"
              "合わせて直し、CHANGELOG の行に利用者に効く違いを書き足してから --land で入れる。" if face else "照合で当たりが無いので、そのまま --land で入れる。")

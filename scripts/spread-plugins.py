@@ -453,7 +453,7 @@ def main(stdin=sys.stdin, runner=run, env=os.environ, local=LOCAL, herdr_run=her
             reconcile(steps, whole, want, fetched, keep_out)
     steps += reload_talks(skip, dry, runner, herdr_run)
     bad = [s["text"] for s in steps if s["failed"]]
-    # 失敗の行は終わりに並べ直す（works-dispatch が作業に回す頼みには出力の終わりしか載らない）
+    # 失敗の行は終わりに並べ直す（works-dispatch が作業に回すタスクには出力の終わりしか載らない）
     print("\n".join([s["text"] for s in steps] + ([f"失敗 {len(bad)} 件:"] + [f"- {x}" for x in bad] if bad else ["配った"])))
     return 1 if bad else 0
 
