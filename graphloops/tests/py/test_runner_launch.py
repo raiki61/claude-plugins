@@ -674,7 +674,7 @@ def test_classify_on_an_older_board_names_why_each_node_is_handed_back():
         "p3.delta_fix": {"id": "p3.delta_fix", "status": "pending", "unlaunched": "入れ子の sandbox"}})
     c = runner.classify(st)
     why = {i["id"]: i["handoff_why"] for i in c["handoff"]}
-    assert "背景の任せ先" in why["lane"] and "p0.base" in why and why["p3.fix"] == "sandbox が立たない"
+    assert "背景の任せ先" in why["lane"] and "init --unfenced-delegates" in why["p0.base"] and why["p3.fix"] == "sandbox が立たない"
     assert why["p3.delta_fix"] == "入れ子の sandbox" and "起動できないレンズ" in why["p1.local_review"] and c["needs_human"] == []
     old = runner.classify({**st, "engine_runners": {"at": "t", "by": "default"}})
     assert all("前の版の engine で始めた盤面" in i["handoff_why"] for i in old["handoff"])
