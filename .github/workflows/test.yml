@@ -25,7 +25,7 @@ concurrency:
 # **job は 5 種**: ルートの台本の一式を OS ごとに回す test、ルートの pytest の置き場を丸ごと回す pytest、works の試験の全段を組に分けて回す works、
 # 公式の検査で配る形を見る validate、依存先の名前を照合する dep-names。1 回の push は 10 の job（test 2・pytest 2・validate 1・dep-names 1・macOS の works 4 組）。
 # test を組（shard）に分けて全組を shards の job で検算していたのは、graphloops の台本（tests/run.sh 962 秒のうち 808 秒）のためで、
-# 2026-12-06 に graphloops を消したときに組と shards の job を外した（頼み 1727d2）。
+# 2026-12-06 に graphloops を消したときに組と shards の job を外した（タスク 1727d2）。
 # **test・pytest の OS から macOS を外した**（持ち主の決め 2026-10-16: macOS の job が 40 分以上どれも動き出さず出荷が止まった）。
 # 今は ubuntu と windows の 2 つ。macOS で回すのは works の job だけ。
 jobs:
@@ -219,7 +219,7 @@ jobs:
         shell: bash
         run: python tests/plugin-validate.py
   # **convergence-loops の手順が名前で呼ぶ pr-review-toolkit:<名前> が、依存先に在るかを照合する**（convergence-loops/scripts/dep-names.py。
-  # 頼み 789e33）。依存先は claude-plugins-official の plugins/pr-review-toolkit で、convergence-loops は版の指定無しで入れる（訳は台本の頭の注）。
+  # タスク 789e33）。依存先は claude-plugins-official の plugins/pr-review-toolkit で、convergence-loops は版の指定無しで入れる（訳は台本の頭の注）。
   # ここで見るのは、このリポジトリの commit が呼ぶ名前を変えた・足したときの食い違い。**依存先は commit を固定して取る**（validate の job が claude の版を
   # 固定するのと同じ訳: 依存先の main で照合すると、相手が改名した日に、このリポジトリの commit と関わりなく main が赤になり、赤の最初の手〔原因の commit を
   # git revert で戻す〕が当たらない）。相手の main とのずれは、週 1 回の claude-latest.yml の dep-names-latest の job が先に拾う。
