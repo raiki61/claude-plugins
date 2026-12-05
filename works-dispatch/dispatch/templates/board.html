@@ -37,10 +37,17 @@
   .empty { color:var(--mute); font-size:13px; }
   .note { color:var(--red); margin:4px 0 10px; }
   .row { display:flex; flex-wrap:wrap; gap:6px; align-items:baseline; padding:2px 0; }
-  details.tree > summary { list-style-position:outside; cursor:pointer; }
-  details.tree > summary .row { display:inline-flex; }
-  .kids { margin-left:22px; border-left:1px dotted var(--line); padding-left:10px; }
-  .leaf { margin-left:14px; }
+  /* 木の行は、子があっても無くても左に印のための --mark の幅の空きを取り、題の始まりを揃える。子のある行は標準の印を消し、
+     その空きに自前の ▶/▼ を置く（標準の印は箱の外に出て、子のある行だけ左にずれた） */
+  main { --mark:14px; }
+  details.tree > summary { display:flex; align-items:baseline; list-style:none; cursor:pointer; }
+  details.tree > summary::-webkit-details-marker { display:none; }
+  details.tree > summary::before { content:"▶"; flex:0 0 var(--mark); font-size:10px; color:var(--mute); }
+  details.tree[open] > summary::before { content:"▼"; }
+  details.tree > summary .row { flex:1; min-width:0; }
+  details.tree > details.qs { margin-left:calc(var(--mark) + 20px); }
+  .kids { margin-left:5px; border-left:1px dotted var(--line); padding-left:18px; }
+  .leaf { padding-left:var(--mark); }
   .title { font-weight:500; }
   .goal-title { font-weight:600; }
   .co, .ago, .sub { color:var(--mute); font-size:12px; }
