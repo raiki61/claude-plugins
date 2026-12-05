@@ -164,12 +164,12 @@ INBOX = "/company/inbox/"                                              # /text �
 def files_of(rows):
     """受付 → /text が出してよいファイルの並び [{"kind"〔ask か deliver〕, "id", "at", "path"}]（時刻の順、同じパスは 1 度）。出してよいのは
     台帳の行の file だけ: 頼みの行（知らせでない ask）の本文と、その頼みへの納品の行（知らせでなく、届かなかった物でない deliver。鍵は
-    ask の受付）の要約。台帳の行が崩れていてもほかのファイルを出さないよう、パスに /company/inbox/ を含む物だけを出す（--ask と
+    ask の受付）の要約。台帳の行が崩れていてもほかのファイルを出さないよう、.. を畳んだパスに /company/inbox/ を含む物だけを出す（--ask と
     --deliver は本文と要約をそこへ写す）。"""
     out, seen = {}, set()
     for r in rows:
         path = r.get("file")
-        if isinstance(r.get("to"), str) or not isinstance(path, str) or INBOX not in path.replace(os.sep, "/"):
+        if isinstance(r.get("to"), str) or not isinstance(path, str) or INBOX not in os.path.normpath(path).replace(os.sep, "/"):
             continue
         if r.get("kind") == "ask" and r.get("id"):
             key, kind = r["id"], "ask"
@@ -203,7 +203,7 @@ def _received(rows):
             if isinstance(to, dict) and "ask" not in to and isinstance(by, dict) and isinstance(by.get("place"), str):
                 place = by["place"]
         if place:
-            out[i] = (r.get("at") or 0, os.path.normpath(place))
+            out[i] = (G.stamp(r.get("at")), os.path.normpath(place))
     return out
 
 
@@ -213,7 +213,7 @@ def _retired(rows):
     out = {}
     for r in rows:
         if r.get("kind") == "retired" and r.get("status") != "kept" and isinstance(r.get("path"), str) and r["path"]:
-            out.setdefault(os.path.normpath(r["path"]), []).append(r.get("at") or 0)
+            out.setdefault(os.path.normpath(r["path"]), []).append(G.stamp(r.get("at")))
     return out
 
 
@@ -349,7 +349,7 @@ def model(rows, view, now, inboxes=(), notes=(), read=_read):
             for i, t in tasks.items() if state[i] in (COMPLETED, CANCELED)]
     done += [{"type": "goal", "id": g["id"], "title": g["title"], "source": g["source"], "status": g["status"], "parent": g["parent"],
               "due": g["due"], "closed": g["closed"], "at": g["closed"]} for g in goals.values() if g["status"] in G.CLOSED]
-    done.sort(key=lambda x: -(x["at"] or 0))
+    done.sort(key=lambda x: -G.stamp(x["at"]))
     return {"schema": SCHEMA, "made": now,
             "turn": {"asks": [asks.entry(i) for i in sorted((i for i in tasks if state[i] == INPUT_REQUIRED), key=newest)],
                      "goals": [_goal_entry(goals, g["id"], asks) for g in sorted(due, key=lambda g: (g["due"], G.sort_key(g)))],

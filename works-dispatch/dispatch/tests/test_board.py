@@ -455,6 +455,8 @@ class Files(unittest.TestCase):
     def test_files_outside_a_company_inbox_are_not_served(self):
         rows = ledger.merge([ask(A, 1, file="/home/me/.ssh/id_ed25519"), delivered(D1, A, 2, [], file="/c/.git/company/inbox/d1.md")])
         self.assertEqual([f["id"] for f in board.files_of(rows)[A]], [D1])   # 崩れた行の file でも受付箱の外は出さない
+        rows = ledger.merge([ask(A, 1, file="/x/company/inbox/../../etc/passwd")])
+        self.assertFalse(board.files_of(rows).get(A))   # .. で受付箱の外へ抜ける物も出さない
 
 
 class SnapshotText(unittest.TestCase):
