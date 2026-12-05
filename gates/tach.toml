@@ -2,10 +2,13 @@
 # モジュールを足す・分けるときは、同じ commit でここに置き場と depends_on を書く（tach sync で写し直さない。崩れた向きもそのまま通るため）。
 #
 # Tach が見る物と見ない物:
-# - フックの入口（coldread-gate.py・dest-gate.py・search-gate.py・wait-gate.py）は、名前に - が在るので Python の import の名前にならず、
-#   どの [[modules]] にも入らない。Tach はそれらを「<root>」（どのモジュールにも入らないコードの集まり）として扱う。
+# - フックの入口（coldread-gate.py・dest-gate.py・search-gate.py・wait-gate.py）のファイル名は、[[modules]] の path に書かない。Tach はそれらを
+#   「<root>」（どのモジュールにも入らないコードの集まり）として扱う。名前に - が在っても [[modules]] の path には書け、その中の import も
+#   検査される（Tach 0.35.3 で確かめた。頼み 7f6c7e）。書かないのは選んだ形で、4 本を <root> にまとめ、読む先を 1 つの
+#   depends_on に書く（入口ごとに読む先を分けたいときは、入口を [[modules]] に書けばよい）。
 #   root_module = "allow" にして、入口から読むモジュールを <root> の depends_on に書く（既定の "ignore" だと入口の import を見ない）。
-#   入口を読んでよい先として書くことはできない（<root> に依るモジュールは depends_on に "<root>" と書くことになり、どの入口かを分けられない）。
+#   "allow" は、置き場に書いていない新しいファイル（<root> に落ちる）をモジュールが import したときも赤にする（"ignore" だと通る）。
+#   <root> にまとめた入口をほかのモジュールの読んでよい先にするには、depends_on に "<root>" と書くしかなく、4 本のどれかを分けて指せない。
 # - 見えない読み込み: gate_shell.load_coldread() は隣の coldread-gate.py を importlib でパスから読む（dest-gate・search-gate・wait-gate が
 #   解析部と記録の書き方を共有する口）。この向き（gate_shell → coldread-gate.py）は import の文でないので、Tach は見ない。
 #   coldread-gate.py の branch-check の --fixer も、渡された Python のファイルをパスから読む（gates の外の物で、向きの対象でない）。
