@@ -6,6 +6,8 @@ tiers（プラグインが要る外のツールが PC にそろっているか�
 
 ## [Unreleased]
 
+## [0.14.4] - 2026-12-05
+
 ### Fixed
 
 - statusline の印「⧖ バックグラウンド作業中 N 本」が、幅の狭いペインで出なかったのを直した。ps がコマンド行を環境変数 COLUMNS（Claude Code が statusline に渡す端末の幅）で切り、幅 86 桁のペインでは裏のシェルの目印 `shell-snapshots/snapshot-` が切れて 0 本と数え、herdr が裏のシェルを待つ会話を done と出していた。`bg-count.sh` の ps に `-ww` を付け、幅で切らせない（頼み 7518c4）。
