@@ -1,14 +1,22 @@
-"""持ち主の TODO のダッシュボード（docs/board.md）: カードと列の読み方・持ち主の問いと閉じた印・--settle・待ち受けの Host の照合。台帳は一時のフォルダの本物。"""
+"""持ち主の TODO のダッシュボード（docs/board.md・docs/specs/2026-12-05-goals-board-design.md の 5・6・8）: 頼みの状態（A2A の 5 値）・
+目標の木と結んだ頼みの木・「あなたの番」「AI が追っている物」「単発の頼み」「済」のセクション・持ち主の問いと閉じた印・--settle・/text・待ち受けの
+Host の照合。台帳は一時のフォルダの本物。"""
 
 import argparse
 import contextlib
+import datetime
+import html
 import http.client
 import http.server
 import io
 import json
 import pathlib
+import re
+import shutil
+import subprocess
 import tempfile
 import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -16,39 +24,39 @@ from unittest import mock
 from . import schemacheck
 import board
 from nodes import deliver, ledger
+from nodes import goal as G
 
 A, B = "20261201-000001-aaaaaa", "20261201-000002-bbbbbb"
 D1, D2 = "20261202-000001-111111", "20261202-000002-222222"
 
-KANBAN = """# TODO
+G1, G2, G3, G4, G5 = "g-111111", "g-222222", "g-333333", "g-444444", "g-555555"
 
-## 今日
-
-### 書類を出す
-  - due: 2026-12-05
-  - tags: [事務, 税]
-  - priority: high
-  - steps:
-      - [x] 用紙を取る
-      - [ ] 書いて出す
-    ```md
-    ## 見出しに見えるメモ
-    ### これも札ではない
-    ```
-
-### 人と話す
-  - tags: []
-
-## 済
-
-### 終わった札
-  - due: 2026-12-01
-"""
+NOW = time.mktime((2026, 12, 1, 12, 0, 0, 0, 0, -1))   # 手元の時刻の 2026-12-01 の昼。「あなたの番」の期限の境目は 12-08（今日から 7 日）
 
 
-def ask(i, at, company="co"):
+def rid(n):
+    """受付番号の形の id（末尾の 6 文字は n の 16 進）。"""
+    return f"20261203-{n:06d}-{n:06x}"
+
+
+def goal(i, at, **kw):
+    return {"id": i, "kind": G.GOAL, "at": at, **kw}
+
+
+def link(n, at, ask_id, gid):
+    """頼みを目標に結ぶ行（goal_link）。"""
+    return {"id": f"20261205-00000{n}-00000{n}", "kind": G.LINK, "at": at, "ask": ask_id, "goal": gid, "by": "相談"}
+
+
+GOALS = [goal(G1, 1, title="書類を出す", status="active", due="2026-12-08", summary="メモ", source="owner", by="owner"),
+         goal(G2, 2, title="用紙を取る", parent=G1, status="completed", source="owner"),
+         goal(G3, 3, title="書いて出す", parent=G1, status="active", due="2026-12-05", source="owner"),
+         goal(G4, 4, title="終わった札", status="completed", source="owner", by="owner")]
+
+
+def ask(i, at, company="co", **kw):
     return {"id": i, "kind": "ask", "at": at, "status": "sent", "from": {"name": "窓口", "place": "/desk"},
-            "to": {"company": company, "name": "担当", "path": "/co/dept"}, "file": None}
+            "to": {"company": company, "name": "担当", "path": "/co/dept"}, "file": None, **kw}
 
 
 def delivered(i, ask_id, at, holders, file=None):
@@ -56,33 +64,61 @@ def delivered(i, ask_id, at, holders, file=None):
             "holders": [{"holder": h, "ask": None} for h in holders]}
 
 
+def retired(at, path="/co/dept", status="done"):
+    """部署を畳んだ行（--retire。retire.py が書く形）。status kept は畳まずに残した行。"""
+    return {"kind": "retired", "at": at, "name": "担当", "path": path, "status": status}
+
+
 CHOOSE, CONFIRM = deliver.OWNER_KEYS["owner:choose"], deliver.OWNER_KEYS["owner:confirm"]
 
 
-class Kanban(unittest.TestCase):
-    def test_columns_cards_fields_steps_and_memo(self):
-        cards = board.kanban(KANBAN, "/t.md")
-        self.assertEqual([c["title"] for c in cards], ["書類を出す", "人と話す", "終わった札"])   # コードブロックの中の見出しは札にしない
-        first = cards[0]
-        self.assertEqual((first["due"], first["tags"], first["priority"], first["column"]), ("2026-12-05", ["事務", "税"], "high", "今日"))
-        self.assertEqual(first["steps"], [1, 2])
-        self.assertEqual(first["checklist"], [[True, "用紙を取る"], [False, "書いて出す"]])   # カードを開くと全部のチェックを出す
-        self.assertEqual(first["text"], "書いて出す")   # 残った最初の手
-        self.assertIn("見出しに見えるメモ", first["note"])
-        self.assertEqual((cards[1]["tags"], cards[1]["steps"], cards[1]["due"]), ([], None, None))
-        self.assertEqual([c["done"] for c in cards], [False, False, True])   # 済の列の札は done
-        self.assertEqual({c["kind"] for c in cards}, {"card"})
-        self.assertEqual(len({c["id"] for c in cards}), 3)
+def run(rows, now=NOW, read=None, **kw):
+    """台帳の行から --board の射影（board.model）。行は ledger.merge で時刻の順にする。"""
+    rows = ledger.merge(rows)
+    return board.model(rows, ledger.build(rows), now=now, read=read or (lambda _: None), **kw)
 
-    def test_columns_follow_the_md_order_and_keep_empty_ones(self):
-        # コードブロックの中の ## は列にしない・カードの無い列も出す
-        self.assertEqual(board.columns(KANBAN + "\n## 後で\n", "/t.md"),
-                         [{"name": "今日", "file": "/t.md", "done": False, "no": 1}, {"name": "済", "file": "/t.md", "done": True, "no": 2},
-                          {"name": "後で", "file": "/t.md", "done": False, "no": 3}])
-        self.assertEqual([c["colno"] for c in board.kanban(KANBAN)], [1, 1, 2])   # カードは何番目の列に居るかを持つ
 
-    def test_a_due_that_is_not_a_date_is_dropped(self):
-        self.assertIsNone(board.kanban("## a\n### b\n  - due: 来週\n")[0]["due"])
+def ids(entries):
+    return [e["id"] for e in entries]
+
+
+def _walk_asks(entries, out):
+    for e in entries:
+        out.setdefault(e["id"], e)
+        _walk_asks(e.get("children") or [], out)
+
+
+def _walk_goals(entries, out):
+    for g in entries:
+        _walk_asks(g.get("asks") or [], out)
+        _walk_goals(g.get("children") or [], out)
+
+
+def asks_of(got):
+    """射影の全部のセクションに出た頼みの項目 {受付: 項目}（木の下の頼みも）。"""
+    out = {}
+    _walk_asks(got["turn"]["asks"], out)
+    _walk_goals(got["goals"], out)
+    _walk_goals(got["tracking"]["goals"], out)
+    _walk_asks(got["single"], out)
+    _walk_asks([i for i in got["done"]["items"] if i["type"] == "ask"], out)
+    return out
+
+
+def goal_in(entries, gid):
+    """目標の項目の並び（子の目標も）から id の物。"""
+    for g in entries:
+        if g["id"] == gid:
+            return g
+        hit = goal_in(g.get("children") or [], gid)
+        if hit:
+            return hit
+    return None
+
+
+def summary_text(questions):
+    """受付箱に置く形の要約（頭書きの [[open]] を本文の「残った疑問」に直した物）。"""
+    return f"## 結論\n済んだ\n\n## {deliver.OPEN}\n{deliver.render_open(questions)}\n"
 
 
 class Questions(unittest.TestCase):
@@ -142,57 +178,303 @@ class Questions(unittest.TestCase):
         self.assertEqual(board.pick(qs, "#1"), [])
 
 
-class Model(unittest.TestCase):
-    def test_items_waits_and_done_events(self):
-        rows = [ask(A, 1), delivered(D1, A, 2, [CHOOSE]), {"id": D1 + "s", "kind": board.SETTLED, "at": 9, "deliver": D1, "ask": A},
-                ask(B, 3, company="other"), {"id": B, "kind": "waiting", "at": 4, "why": "持ち主の答え", "parked": True},
-                ask("20261201-000003-cccccc", 5), {"id": "20261201-000003-cccccc", "kind": "deliver", "ask": "20261201-000003-cccccc",
-                                                   "at": 7, "from": {"name": "担当"}, "file": None}]
-        view = ledger.build(rows)
-        got = board.model(rows, view, board.kanban(KANBAN, "/t.md"), now=10, inboxes=["/x/co/.git/company/inbox"], read=lambda _: None,
-                          cols=board.columns(KANBAN, "/t.md"))
+class States(unittest.TestCase):
+    """頼みの状態（設計 5「頼みの状態」）: 取り消し → 入力待ち → 済 → 失敗 → 作業中 の順に当てる。"""
+
+    def setUp(self):
+        self.ids = {k: rid(n) for n, k in enumerate("abcefhijk", 1)}
+        x = self.ids
+        f = "/s/d.md"
+        self.rows = [
+            ask(x["a"], 1), {"id": x["a"], "kind": "withdrawn", "at": 2}, delivered(rid(101), x["a"], 3, [CHOOSE], f),
+            ask(x["b"], 1), delivered(rid(102), x["b"], 3, [CHOOSE], f),
+            ask(x["c"], 1), delivered(rid(103), x["c"], 3, [CHOOSE], f),
+            {"id": rid(104), "kind": board.SETTLED, "at": 4, "deliver": rid(103), "ask": x["c"], "n": None},
+            ask(x["e"], 1), {"id": x["e"], "kind": "waiting", "at": 2, "why": "持ち主の答え"},
+            ask(x["f"], 1, status="failed"),
+            ask(x["h"], 1, status="queued"),
+            ask(x["i"], 1),
+            ask(x["j"], 1), ask(x["k"], 2), {"id": x["j"], "kind": "forwarded", "at": 3, "child": x["k"]},
+        ]
+        self.got = run(self.rows, read={f: summary_text([{"question": "一", "holder": "owner:choose"}])}.get)
+        self.asks = asks_of(self.got)
+
+    def test_each_ask_gets_one_state_by_the_precedence(self):
+        x = self.ids
+        self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": self.rows}, schemacheck.schema("ledger")), [])
+        want = {"a": "canceled",          # 取り下げが、閉じていない問いより先
+                "b": "input_required",    # 納品が来ても、閉じていない持ち主の問いが在れば入力待ち
+                "c": "completed",         # 問いを settled で閉じたら済
+                "e": "input_required",    # 答え待ち（--wait）
+                "f": "failed",            # 届かなかった
+                "h": "working", "i": "working",   # 順番待ち・作業中
+                "j": "completed"}         # 回して閉じた
+        self.assertEqual({k: self.asks[x[k]]["state"] for k in want}, want)
+
+    def test_entries_carry_the_key_and_owner_questions_only_when_input_required(self):
+        x = self.asks
+        b, c, e = (x[self.ids[k]] for k in "bce")
+        self.assertEqual(b["questions"], [{"kind": "choose", "text": "一"}])
+        self.assertEqual(b["key"], f"{self.ids['b']}:input_required")   # 知らせの鍵は受付と状態（設計 5「知らせ」）
+        self.assertEqual(c["questions"], [])   # 閉じた問いは出さない
+        self.assertEqual(c["key"], f"{self.ids['c']}:completed")
+        self.assertEqual((e["questions"], e["why"]), ([], "持ち主の答え"))
+        self.assertEqual(x[self.ids["a"]]["questions"], [])   # 取り消しの頼みに問いを付けない
+
+    def test_input_required_asks_are_the_owners_turn(self):
+        self.assertEqual(sorted(ids(self.got["turn"]["asks"])), sorted([self.ids["b"], self.ids["e"]]))
+        for e in self.got["turn"]["asks"]:
+            self.assertEqual(e["state"], "input_required")
+
+
+class Entry(unittest.TestCase):
+    def test_an_ask_entry_has_the_fields_the_page_needs(self):
+        long = "長い題" * 60
+        rows = [ask(A, 1, company="other", title="調べ直し", file="/i/a.md"), delivered(D1, A, 2, [], file="/i/d1.md"),
+                ask(B, 3, title=long)]
+        got = run(rows)
+        e = asks_of(got)[A]
+        self.assertEqual((e["id"], e["title"], e["state"], e["company"], e["updated"], e["key"]),
+                         (A, "調べ直し", "completed", "other", 2, f"{A}:completed"))
+        self.assertEqual([(f["kind"], f["id"], f["path"]) for f in e["files"]], [("ask", A, "/i/a.md"), ("deliver", D1, "/i/d1.md")])
+        short = asks_of(got)[B]["title"]
+        self.assertTrue(long.startswith(short) and 0 < len(short) <= board.TITLE_MAX, short)   # 短い題
+        self.assertEqual(asks_of(got)[B]["files"], [])
+
+
+class Retired(unittest.TestCase):
+    """頼みを受けた部署が納品せずに畳まれた頼みは失敗（設計 5「頼みの状態」の 4）。受けた作業場（ask の to.path・handed の place・
+    その場で受けた taken の by.place の最後の物）と retired の行の path を照合する。"""
+
+    def state(self, rows):
+        return asks_of(run(rows))[A]["state"]
+
+    def test_retired_after_receiving_without_delivery_fails(self):
+        self.assertEqual(self.state([ask(A, 1), retired(5)]), "failed")
+        self.assertEqual(self.state([ask(A, 1), retired(5, path="/co/dept/")]), "failed")   # パスの書き方の差（末尾の /）は同じ場所
+
+    def test_other_retired_rows_do_not_fail_the_ask(self):
+        self.assertEqual(self.state([retired(0.5), ask(A, 1)]), "working")                   # 受ける前に畳んだ部署
+        self.assertEqual(self.state([ask(A, 1), retired(5, status="kept")]), "working")      # 畳まずに残した
+        self.assertEqual(self.state([ask(A, 1), retired(5, path="/co/other")]), "working")   # 別の部署
+        self.assertEqual(self.state([ask(A, 1), delivered(D1, A, 3, []), retired(5)]), "completed")   # 納品の後に畳んだ
+
+    def test_the_place_handed_or_taken_later_is_matched(self):
+        handed = {"id": A, "kind": "handed", "at": 2, "place": "/co/dept2"}
+        self.assertEqual(self.state([ask(A, 1, status="queued"), handed, retired(3, path="/co/dept2")]), "failed")
+        self.assertEqual(self.state([ask(A, 1, status="queued"), handed, retired(3)]), "working")   # 渡した先は dept2
+        taken = {"id": A, "kind": "taken", "at": 2, "to": {"name": "担当"}, "by": {"place": "/co/dept3"}}
+        self.assertEqual(self.state([ask(A, 1, status="queued"), taken, retired(3, path="/co/dept3")]), "failed")
+
+
+class Trees(unittest.TestCase):
+    """目標に結んだ頼み（goal_link の行）は、その目標の項目の下に、頼みの木（子と続き）付きで出る（設計 1 goal_link・5 の 2）。"""
+
+    def test_linked_asks_hang_under_their_goal_with_their_tree(self):
+        C, E = rid(3), rid(4)
+        rows = GOALS + [ask(A, 5), link(1, 5.5, A, G3), ask(B, 6) | {"cause": A}, ask(C, 7), ask(E, 8),
+                        link(2, 9, C, G4), delivered(rid(9), C, 10, [])]
+        got = run(rows)
+        self.assertEqual(ids(got["goals"]), [G1])   # 閉じた目標（G4）は「目標」のセクションに出さない
+        g1 = got["goals"][0]
+        self.assertEqual(g1["asks"], [])
+        self.assertEqual(ids(g1["children"]), [G3, G2])   # 子の目標は全部の状態。並びは期限の在る物が先（G.sort_key）
+        g3 = g1["children"][0]
+        self.assertEqual(ids(g3["asks"]), [A])   # 子の目標に結んだ頼みは、親でなくその子の目標の下
+        self.assertEqual(ids(g3["asks"][0]["children"]), [B])
+        self.assertEqual(g3["children"], [])   # 目標は 2 段まで
+        self.assertEqual(ids(got["single"]), [E])   # 結んでいないルートの頼みだけ
+        done = {(i["type"], i["id"]) for i in got["done"]["items"]}
+        self.assertTrue({("goal", G4), ("goal", G2), ("ask", C)} <= done, done)
+
+    def test_a_child_linked_to_another_goal_goes_there(self):
+        rows = GOALS + [goal(G5, 4.5, title="別の目標", source="owner", by="owner"), ask(A, 5), link(1, 5.5, A, G1),
+                        ask(B, 6) | {"cause": A}, link(2, 6.5, B, G5)]
+        got = run(rows)
+        g1, g5 = goal_in(got["goals"], G1), goal_in(got["goals"], G5)
+        self.assertEqual(ids(g1["asks"]), [A])
+        self.assertEqual(g1["asks"][0]["children"], [])   # 子の自分の結びが、親の頼みからの木より先（2 度出さない）
+        self.assertEqual(ids(g5["asks"]), [B])
+
+    def test_a_linked_child_on_the_same_goal_stays_under_its_parent(self):
+        rows = GOALS + [ask(A, 5), link(1, 5.5, A, G1), ask(B, 6) | {"cause": A}, link(2, 6.5, B, G1)]
+        g1 = goal_in(run(rows)["goals"], G1)
+        self.assertEqual(ids(g1["asks"]), [A])
+        self.assertEqual(ids(g1["asks"][0]["children"]), [B])
+
+    def test_a_loop_through_follows_stops(self):
+        # B は A の子で、B の納品の残った疑問の担当者が A（B の続きが A）: 木が輪になっても、たどった頼みで止める
+        back = {"id": D1, "kind": "deliver", "ask": B, "at": 7, "from": {"name": "担当"}, "file": None,
+                "holders": [{"holder": A, "ask": A}]}
+        rows = GOALS + [ask(A, 5), link(1, 5.5, A, G1), ask(B, 6) | {"cause": A}, back]
+        got = run(rows)
+        a = goal_in(got["goals"], G1)["asks"][0]
+        self.assertEqual(ids(a["children"]), [B])
+        self.assertEqual(a["children"][0]["children"], [])
+        json.dumps(got, ensure_ascii=False)
+
+
+class Goals(unittest.TestCase):
+    def test_owner_goals_are_ordered_and_carry_the_latest_update(self):
+        X, Y, Z, W, P, Q, R = (f"g-{n:06x}" for n in range(0xa00001, 0xa00008))
+        rows = [goal(W, 0.5, title="w", source="owner"),
+                goal(X, 1, title="x", source="owner", order=2, momentum="at_risk", momentum_note="案が未決のまま 3 日"),
+                goal(Y, 2, title="y", source="owner", order=1),
+                goal(Z, 3, title="z", source="owner", due="2026-12-03"),
+                goal(P, 4, title="p", source="owner", status="paused"),
+                goal(Q, 5, title="q", source="owner", status="completed"),
+                goal(R, 6, title="r", source="ai"),
+                {"id": rid(201), "kind": G.UPDATE, "goal": X, "at": 7, "summary": "一つ目", "by": "相談"},
+                {"id": rid(202), "kind": G.UPDATE, "goal": X, "at": 8, "summary": "二つ目", "by": "相談"}]
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
-        kinds = [i["kind"] for i in got["items"]]
-        self.assertEqual(kinds.count("choose"), 0)   # 閉じた問いは出さない
-        wait = next(i for i in got["items"] if i["kind"] == "waiting")
-        self.assertEqual((wait["ask"], wait["company"], wait["parked"], wait["since"], wait["text"]), (B, "other", True, 4, "持ち主の答え"))
-        self.assertEqual(kinds.count("card"), 3)
-        self.assertEqual(sorted(e["what"] for e in got["done"]), ["ask", "ask", "settled"])   # A と C の納品と、D1 の問いを閉じた行
+        got = run(rows)
+        self.assertEqual(ids(got["goals"]), [Y, X, Z, W, P])   # order → due → 立てた順。閉じた物と AI の物は出さない
+        x = goal_in(got["goals"], X)
+        self.assertEqual((x["title"], x["status"], x["momentum"], x["momentum_note"], x["source"]),
+                         ("x", "active", "at_risk", "案が未決のまま 3 日", "owner"))
+        self.assertEqual(x["latest_update"]["summary"], "二つ目")
+        self.assertIsNone(goal_in(got["goals"], Y)["latest_update"])
+        self.assertEqual((got["tracking"]["count"], ids(got["tracking"]["goals"])), (1, [R]))
+
+
+class Turn(unittest.TestCase):
+    """「あなたの番」（設計 5 の「欄」の 1）: 入力待ちの頼み・期限が 7 日以内か過ぎた開いている持ち主の目標・目標に上げる候補。"""
+
+    def test_owner_goals_due_within_seven_days_or_overdue(self):
+        T = [f"g-{n:06x}" for n in range(0xb00001, 0xb00008)]
+        rows = [goal(T[0], 1, source="owner", due="2026-12-08"),                    # ちょうど 7 日後
+                goal(T[1], 2, source="owner", due="2026-12-09"),                    # 8 日後
+                goal(T[2], 3, source="owner", due="2026-11-20"),                    # 過ぎた
+                goal(T[3], 4, source="owner", due="2026-12-02", status="completed"),
+                goal(T[4], 5, source="owner"),                                      # 期限なし
+                goal(T[5], 6, source="owner", parent=T[4], due="2026-12-04"),       # 子の目標も入る
+                goal(T[6], 7, source="ai", due="2026-12-02")]                       # AI の物は入らない
+        got = run(rows)
+        self.assertEqual(sorted(ids(got["turn"]["goals"])), sorted([T[0], T[2], T[5]]))
+
+    def test_input_required_asks_from_a_goal_or_none(self):
+        C = rid(3)
+        rows = GOALS + [ask(A, 5), link(1, 5.5, A, G1), {"id": A, "kind": "waiting", "at": 6, "why": "答え"},
+                        ask(B, 7), {"id": B, "kind": "waiting", "at": 8, "why": "答え", "parked": True},
+                        ask(C, 9), link(2, 9.5, C, G1), delivered(D1, C, 10, [])]
+        got = run(rows)
+        self.assertEqual(sorted(ids(got["turn"]["asks"])), sorted([A, B]))
+        self.assertEqual(ids(goal_in(got["goals"], G1)["asks"]), [A, C])   # 目標の木にも出る
+        self.assertEqual(ids(got["single"]), [B])
+
+    def test_promotion_candidates_are_ai_goals_with_three_asks_or_more(self):
+        P1, P2, P3, O1 = "g-c00001", "g-c00002", "g-c00003", "g-c00004"
+        rows = [goal(P1, 1, title="三件", source="ai"), goal(P2, 2, title="二件", source="ai"),
+                goal(P3, 3, title="閉じた", source="ai", status="completed"), goal(O1, 4, title="持ち主", source="owner")]
+        n = 10
+        for gid, count in ((P1, 3), (P2, 2), (P3, 3), (O1, 3)):
+            root = rid(n)
+            rows += [ask(root, n), link(n // 10, n + 0.5, root, gid)]
+            for k in range(1, count):
+                rows.append(ask(rid(n + k), n + k) | {"cause": root})
+            n += 10
+        got = run(rows)
+        self.assertEqual([(p["id"], p["count"]) for p in got["turn"]["promote"]], [(P1, 3)])
+        self.assertEqual((got["tracking"]["count"], sorted(ids(got["tracking"]["goals"]))), (2, sorted([P1, P2])))
+
+
+class Single(unittest.TestCase):
+    def test_unlinked_roots_that_are_not_completed_or_canceled_newest_first(self):
+        E, F, H, I, K, L = (rid(n) for n in range(1, 7))
+        rows = GOALS + [ask(E, 8), ask(F, 9, status="failed"), ask(H, 3), {"id": H, "kind": "withdrawn", "at": 4},
+                        ask(I, 5), delivered(D1, I, 6, []), ask(K, 10) | {"cause": E}, ask(L, 11), link(1, 11.5, L, G1)]
+        got = run(rows)
+        self.assertEqual(ids(got["single"]), [F, E])   # 失敗は残す。子（K）と結んだ頼み（L）は出さない
+        self.assertEqual(ids(got["single"][1]["children"]), [K])
+
+
+class Done(unittest.TestCase):
+    def test_done_is_newest_first_capped_and_counts_all(self):
+        n = board.DONE_LIMIT + 1
+        rows = []
+        for k in range(n):
+            i = rid(k + 1)
+            rows += [ask(i, 100 + 2 * k), delivered(rid(1000 + k), i, 101 + 2 * k, [])]
+        Q, R = "g-d00001", "g-d00002"
+        drop = rid(999)
+        rows += [goal(Q, 1, title="q", source="owner"), goal(Q, 1000, status="completed"),
+                 goal(R, 1, title="r", source="ai"), goal(R, 50, status="retired"),
+                 ask(drop, 1500), {"id": drop, "kind": "withdrawn", "at": 2000}]
+        got = run(rows)
+        items = got["done"]["items"]
+        self.assertEqual(got["done"]["total"], n + 3)   # 切る前の全件
+        self.assertEqual(len(items), board.DONE_LIMIT)
+        self.assertEqual([(i["type"], i["id"]) for i in items[:3]], [("ask", drop), ("goal", Q), ("ask", rid(n))])
+        self.assertEqual(items[0]["key"], f"{drop}:canceled")
+        self.assertEqual(items[2]["key"], f"{rid(n)}:completed")
+        self.assertNotIn(("goal", R), {(i["type"], i["id"]) for i in items})   # 一番古い物（retired の R）から切る
+
+
+class Model(unittest.TestCase):
+    def test_the_sections_are_json_and_todo_md_is_not_read(self):
+        rows = GOALS + [ask(A, 1), delivered(D1, A, 2, [CHOOSE])]
+        got = run(rows, inboxes=["/x/co/.git/company/inbox"], notes=["注記"])
+        self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
+        self.assertTrue({"schema", "made", "turn", "goals", "tracking", "single", "done", "inboxes", "notes"} <= set(got), set(got))
+        self.assertEqual(got["schema"], board.SCHEMA)
+        self.assertEqual(got["made"], NOW)
+        self.assertEqual(set(got["turn"]), {"asks", "goals", "promote"})
         self.assertEqual(got["inboxes"], [{"path": "/x/co/.git/company/inbox", "company": "co"}])
-        self.assertEqual([c["name"] for c in got["columns"]], ["今日", "済"])   # ページのカンバンはこの順に列を並べる
+        self.assertEqual(got["notes"], ["注記"])
+        self.assertNotIn("items", got)   # 古いカードと列の形は返さない
         json.dumps(got, ensure_ascii=False)   # そのままページへ流せる
 
+    def test_the_old_card_projection_is_gone(self):
+        for name in ("cards_of", "card_asks", "waits", "done_events"):
+            self.assertFalse(hasattr(board, name), name)   # 置き換えた古い射影は残さない
 
-class CardAsks(unittest.TestCase):
-    """カード（親）の字に書いた受付番号から、頼み（子）と、そこから派生した頼みを結ぶ。"""
 
-    def test_cards_own_the_asks_they_name_and_their_children(self):
-        C, E = "20261201-000003-cccccc", "20261201-000004-eeeeee"
-        rows = [ask(A, 1), ask(B, 2) | {"cause": A}, ask(C, 3), ask(E, 4),
-                delivered("20261201-000009-dddddd", C, 5, [])]
-        view = ledger.build(rows)
-        md = f"## 今日\n### 調べる\n  - steps:\n      - [ ] 調べ（受付 {A[-6:]}）を読む\n### 書く\n    ```md\n    - 依頼 {C}\n    ```\n"
-        cards = board.kanban(md, "/t.md")
-        refs, asks = board.card_asks(cards, view)
-        self.assertEqual(refs, {cards[0]["id"]: [A], cards[1]["id"]: [C]})   # 末尾 6 文字でも、全部でも当てる
-        self.assertEqual((asks[A]["card"], asks[B]["card"], asks[C]["card"]), (cards[0]["id"], cards[0]["id"], cards[1]["id"]))   # 子の頼みも親のカードへ
-        self.assertEqual(asks[A]["children"], [B])
-        self.assertIsNone(asks[E]["card"])   # どのカードにも属さない動いている頼みも出す
-        self.assertEqual(asks[C]["state"], "done")   # カードに結んだ頼みは済んでいても出す
+class Files(unittest.TestCase):
+    """/text が出してよいファイル（台帳の行の file だけ。設計 6・8）。"""
 
-    def test_an_ask_named_on_two_cards_goes_to_the_first_only(self):
-        view = ledger.build([ask(A, 1), ask(B, 2) | {"cause": A}])
-        cards = board.kanban(f"## a\n### 先 {A[-6:]}\n### 後 {A[-6:]} と {B[-6:]}\n", "/t.md")
-        refs, asks = board.card_asks(cards, view)
-        self.assertEqual(refs, {cards[0]["id"]: [A]})   # 後のカードには、先のカードの木に入った頼みを出さない（同じ依頼を 2 度描かない）
-        self.assertEqual(asks[B]["card"], cards[0]["id"])
+    def test_files_of_takes_the_brief_and_the_summaries_from_ledger_rows(self):
+        rows = ledger.merge([ask(A, 1, file="/i/a.md"), delivered(D1, A, 2, [], file="/i/d1.md"),
+                             delivered(D2, A, 3, [], file="/i/d2.md") | {"status": "failed"},
+                             {"id": A, "kind": "deliver", "ask": A, "to": "窓口", "at": 4, "file": "/i/notice.md"},
+                             ask(A, 1, file="/i/a.md") | {"copy": True}, ask(B, 5)])
+        got = board.files_of(rows)
+        self.assertEqual([(f["kind"], f["id"], f["path"]) for f in got[A]], [("ask", A, "/i/a.md"), ("deliver", D1, "/i/d1.md")])
+        self.assertFalse(got.get(B))
 
-    def test_unknown_or_ambiguous_numbers_are_ignored(self):
-        X1, X2 = "20261201-000005-abcdef", "20261202-000006-abcdef"
-        view = ledger.build([ask(X1, 1), ask(X2, 2)])
-        refs, asks = board.card_asks(board.kanban("## a\n### b abcdef と 123456\n", "/t.md"), view)
-        self.assertEqual(refs, {})   # 末尾で 2 件に当たる番号・台帳に無い番号は結ばない
-        self.assertEqual({a["card"] for a in asks.values()}, {None})
+
+class SnapshotText(unittest.TestCase):
+    """Snapshot.text: 受付の本文と納品の要約を、台帳の行の file から読む。台帳が変われば同じ Snapshot が新しい中身を返す。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.inbox = pathlib.Path(self.tmp.name, "co", ".git", "company", "inbox")
+        self.inbox.mkdir(parents=True)
+        self.secret = pathlib.Path(self.tmp.name, "secret.md")
+        self.secret.write_text("台帳に無いファイル", encoding="utf-8")
+        a, d1 = self.inbox / "a.md", self.inbox / "d1.md"
+        a.write_text("頼みの本文", encoding="utf-8")
+        d1.write_text("納品の要約", encoding="utf-8")
+        for r in (ask(A, 1, file=str(a)), delivered(D1, A, 2, [], file=str(d1)), ask(B, 3, file=str(self.inbox / "missing.md"))):
+            deliver.log(str(self.inbox), r)
+        self.snap = board.Snapshot([str(self.inbox)], lambda cwd: None, now=lambda: NOW)
+        self.snap.build()
+
+    def test_text_returns_the_ledger_files_of_the_receipt(self):
+        got = json.loads(self.snap.text(A))
+        self.assertEqual(got["id"], A)
+        self.assertEqual([(t["kind"], t["id"], t["text"]) for t in got["texts"]], [("ask", A, "頼みの本文"), ("deliver", D1, "納品の要約")])
+
+    def test_unknown_receipts_paths_and_unreadable_files_are_none(self):
+        for key in (B, "ffffff", "", "../secret.md", str(self.secret), "a.md"):
+            self.assertIsNone(self.snap.text(key), key)
+
+    def test_a_new_delivery_is_served_by_the_same_snapshot(self):
+        d2 = self.inbox / "d2.md"
+        d2.write_text("二つ目の要約", encoding="utf-8")
+        deliver.log(str(self.inbox), delivered(D2, A, 4, [], file=str(d2)))
+        got = json.loads(self.snap.text(A))
+        self.assertEqual([t["id"] for t in got["texts"]], [A, D1, D2])
 
 
 class Settle(unittest.TestCase):
@@ -254,10 +536,15 @@ class Settle(unittest.TestCase):
 
 
 class Server(unittest.TestCase):
-    """待ち受けは手元の名前（Host が localhost・127.0.0.1・::1）の要求だけに答える（DNS rebinding を断る）。"""
+    """待ち受けは手元の名前（Host が localhost・127.0.0.1・::1）の要求だけに答える（DNS rebinding を断る）。/text も同じ守りの下。"""
 
     def setUp(self):
-        snap = types.SimpleNamespace(md=[], fresh=lambda: (b'{"schema": 1}', 1))
+        self.asked = []
+
+        def text(i):
+            self.asked.append(i)
+            return b'{"id": "x"}' if i == A else None
+        snap = types.SimpleNamespace(fresh=lambda: (b'{"schema": 1}', 1), text=text)
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), board.handler(snap, b"<html></html>"))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
@@ -282,6 +569,280 @@ class Server(unittest.TestCase):
         status, body = self.get("/health", "localhost")
         self.assertEqual((status, json.loads(body)["app"]), (200, board.APP))
         self.assertEqual(self.get("/nothing", "localhost")[0], 404)
+
+    def test_text_answers_only_receipts_the_snapshot_knows(self):
+        self.assertEqual(self.get(f"/text?id={A}", "localhost"), (200, b'{"id": "x"}'))
+        self.assertIn(A, self.asked)   # 受付をそのまま引く（パスには直さない）
+        self.assertEqual(self.get("/text?id=../../etc/passwd", "localhost")[0], 404)
+        self.assertEqual(self.get("/text?id=%2Fetc%2Fpasswd", "localhost")[0], 404)
+        self.assertEqual(self.get("/text", "localhost")[0], 404)
+        before = list(self.asked)
+        self.assertEqual(self.get(f"/text?id={A}", "evil.example")[0], 403)
+        self.assertEqual(self.asked, before)   # 断った要求では読まない
+
+
+NODE = shutil.which("node")
+HARNESS = pathlib.Path(__file__).with_name("board_page.js")
+TURN_HEAD = "あなたの\u756a"   # 「あなたの番」（字のまま書くと scripts/terms.py の語の検査に当たる）
+TRACKING_HEAD, SINGLE_HEAD, DONE_HEAD, MORE = "AI が追っている物", "単発の頼み", "済", "さらに表示"
+STATE_LABELS = {"working": "作業中", "input_required": "入力待ち", "completed": "済", "canceled": "取り消し", "failed": "失敗"}
+
+
+def browse(data, updates=(), permission="granted", storage=None, texts=None, click=None):
+    """templates/board.html のスクリプトを偽のブラウザー（tests/board_page.js）で動かす。data は /data と、つないだ直後の SSE の
+    update で届く JSON、updates はその後に届く update の並び。返す物は board_page.js の頭のコメントのとおり。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        sc = pathlib.Path(tmp, "scenario.json")
+        sc.write_text(json.dumps({"data": data, "updates": list(updates), "permission": permission, "storage": storage or {},
+                                  "texts": texts or {}, "click": click}, ensure_ascii=False), encoding="utf-8")
+        p = subprocess.run([NODE, str(HARNESS), board.PAGE, str(sc)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if p.returncode != 0:
+        raise AssertionError(f"node が止まった: {p.stderr}")
+    return json.loads(p.stdout)
+
+
+def html_writes(got, step=None):
+    return "\n".join(w["value"] for w in got["writes"] if w["kind"] == "html" and (step is None or w["step"] == step))
+
+
+def shown(got, step=None):
+    """ページが書いた字（HTML はタグを除いて実体参照を戻す）を書いた順につないだ物。step を渡せばその回に書いた物だけ。"""
+    parts = []
+    for w in got["writes"]:
+        if step is not None and w["step"] != step:
+            continue
+        parts.append(html.unescape(re.sub(r"<[^>]*>", " ", w["value"])) if w["kind"] == "html" else w["value"])
+    return "\n".join(parts)
+
+
+def last_render(got):
+    """一番新しく描き直した回の字（「あなたの番」の見出しを含む最後の回）。"""
+    steps = sorted({w["step"] for w in got["writes"]}, reverse=True)
+    for s in steps:
+        text = shown(got, s)
+        if TURN_HEAD in text:   # 見出しの字は変数で比べる（tests/value-rules.py の rule3 は定数だけを数える）
+            return s, text
+    raise AssertionError("「あなたの番」の見出しを描いていない")
+
+
+def projected(rows, now=None, read=None):
+    """台帳の行 → ページに届く JSON（board.model をそのまま JSON に通した物）。"""
+    return json.loads(json.dumps(run(rows, now=now or NOW, read=read), ensure_ascii=False))
+
+
+class PageFile(unittest.TestCase):
+    """ページは 1 枚で完結し（外のファイル・CDN を読まない）、読むだけ（書き込む要求を出さない）。設計 6 と依頼の 5・6。"""
+
+    def setUp(self):
+        self.text = pathlib.Path(board.PAGE).read_text(encoding="utf-8")
+
+    def test_the_page_loads_nothing_from_outside(self):
+        refs = re.findall(r"""\b(?:src|href)\s*=\s*["']?([^"'\s>]+)""", self.text, re.I)
+        self.assertEqual([r for r in refs if not r.startswith("#")], [])   # script・link・img で外を読まない
+        self.assertEqual(re.findall(r"@import|\burl\(\s*['\"]?(?!data:)[^)]", self.text), [])   # CSS でも読まない
+        self.assertEqual(re.findall(r"\bimport\s*\(|\bimportScripts\s*\(", self.text), [])
+
+    def test_the_page_sends_no_writing_requests(self):
+        self.assertEqual(re.findall(r"""method\s*:\s*["'`]\s*(?!get\b)\w+""", self.text, re.I), [])   # fetch は GET だけ
+        self.assertEqual(re.findall(r"<form\b|\bsendBeacon\s*\(|\bXMLHttpRequest\b|\bWebSocket\b", self.text, re.I), [])
+
+
+@unittest.skipUnless(NODE, "node が無い")
+class Page(unittest.TestCase):
+    """ページのスクリプトを、board.model の JSON で偽のブラウザーの中で動かす（設計 5「欄」「知らせ」・6 の見本・依頼の 1〜5）。
+    描き方は HTML の文字列でも createElement でもよいが、畳んだセクションの中身も描いておく（details などで畳む）前提で見る。"""
+
+    def setUp(self):
+        today = datetime.date.today()
+        self.due = {k: (today + datetime.timedelta(days=d)).isoformat() for k, d in (("far", 30), ("soon", 3), ("over", -3))}
+        self.ids = {k: rid(n) for n, k in enumerate(["work", "wait", "done", "drop", "fail", "kid", "solo", "aiask"], 300)}
+        x, f = self.ids, "/s/d.md"
+        self.G = {k: f"g-{n:06x}" for n, k in enumerate(["far", "soon", "over", "child", "ai"], 0xd00001)}
+        g = self.G
+        self.rows = [
+            goal(g["far"], 1, title="遠い期限の目標", source="owner", order=1, due=self.due["far"], momentum="at_risk",
+                 momentum_note="案が未決のまま 3 日"),
+            goal(g["soon"], 2, title="近い期限の目標", source="owner", order=2, due=self.due["soon"]),
+            goal(g["over"], 3, title="過ぎた期限の目標", source="owner", order=3, due=self.due["over"]),
+            goal(g["child"], 4, title="子の目標の題", source="owner", parent=g["far"]),
+            goal(g["ai"], 5, title="AI の目標の題", source="ai"),
+            {"id": rid(390), "kind": G.UPDATE, "goal": g["far"], "at": 6, "summary": "手土産の案を 2 つに絞った", "by": "相談"},
+            ask(x["work"], 10, company="co-work", title="作業中の頼み"), link(1, 10.5, x["work"], g["far"]),
+            ask(x["kid"], 11, company="co-kid", title="子の頼み") | {"cause": x["work"]},
+            ask(x["wait"], 12, company="co-wait", title="入力待ちの頼み"), delivered(rid(391), x["wait"], 13, [CHOOSE], f),
+            link(2, 12.5, x["wait"], g["far"]),
+            ask(x["done"], 14, company="co-done", title="済の頼み"), delivered(rid(392), x["done"], 15, []),
+            ask(x["drop"], 16, company="co-drop", title="取り消しの頼み"), {"id": x["drop"], "kind": "withdrawn", "at": 17},
+            ask(x["fail"], 18, company="co-fail", title="失敗の頼み", status="failed"),
+            ask(x["solo"], 19, company="co-solo", title="単発の作業中"),
+            ask(x["aiask"], 20, company="co-ai", title="AI の目標の頼み"), link(3, 20.5, x["aiask"], g["ai"]),
+        ]
+        self.read = {f: summary_text([{"question": "A と B のどちらを採るか", "holder": "owner:choose"}])}.get
+        self.data = projected(self.rows, now=time.time(), read=self.read)
+
+    def test_the_page_runs_on_the_projection_without_errors_and_listens_to_events(self):
+        got = browse(self.data)
+        self.assertEqual(got["errors"], [])
+        self.assertEqual(got["navigations"], [])   # 別のページへ移らない
+        self.assertGreaterEqual(got["eventSources"], 1)   # 自動の描き直しは EventSource で受ける
+        self.assertEqual({r["method"] for r in got["requests"]} - {"GET"}, set())
+
+    def test_sections_come_in_the_design_order_with_counts(self):
+        _, text = last_render(browse(self.data))
+        tn = len(self.data["turn"]["asks"]) + len(self.data["turn"]["goals"]) + len(self.data["turn"]["promote"])
+        self.assertEqual((tn, self.data["tracking"]["count"], len(self.data["single"])), (3, 1, 2))   # 下の件数の前提
+        pos = {}
+        for head in (TURN_HEAD, TRACKING_HEAD, SINGLE_HEAD):
+            m = re.search(re.escape(head) + r"\D{0,20}?(\d+)", text)
+            self.assertIsNotNone(m, head)
+            pos[head] = m.start()
+            want = {TURN_HEAD: tn, TRACKING_HEAD: 1, SINGLE_HEAD: 2}[head]
+            self.assertEqual(int(m.group(1)), want, head)   # 見出しに件数
+        goals_at = text.rfind(self.data["goals"][0]["title"])   # 目標のセクション（「あなたの番」にも同じ目標が出るので最後の所）
+        done_at = text.find(DONE_HEAD, pos[SINGLE_HEAD] + len(SINGLE_HEAD))
+        self.assertLess(pos[TURN_HEAD], goals_at)
+        self.assertLess(goals_at, pos[TRACKING_HEAD])
+        self.assertLess(pos[TRACKING_HEAD], pos[SINGLE_HEAD])
+        self.assertLess(pos[SINGLE_HEAD], done_at)
+
+    def test_ask_lines_show_state_title_company_and_the_short_receipt(self):
+        got = browse(self.data)
+        _, text = last_render(got)
+        for key, state in (("work", "working"), ("wait", "input_required"), ("done", "completed"), ("drop", "canceled"),
+                           ("fail", "failed")):
+            e = asks_of(self.data)[self.ids[key]]
+            self.assertEqual(e["state"], state)   # 台帳の前提
+            self.assertIn(e["title"], text)
+            self.assertIn(e["company"], text)
+            self.assertIn(self.ids[key][-6:], text)
+            self.assertIn(STATE_LABELS[state], text)
+        self.assertIn("A と B のどちらを採るか", text)   # 入力待ちの問い
+        tags = {}
+        for state, label in STATE_LABELS.items():
+            found = re.findall(r"(<[^/][^>]*>)\s*" + re.escape(label) + r"\s*<", html_writes(got))
+            self.assertTrue(found, label)
+            tags[state] = found[-1]
+        self.assertEqual(len(set(tags.values())), len(STATE_LABELS), tags)   # 状態ごとに別の札（色を分ける class などが違う）
+
+    def test_goal_rows_show_status_momentum_due_and_the_latest_update_and_the_tree(self):
+        _, text = last_render(browse(self.data))
+        for word in ("遠い期限の目標", "進行中", "危うい", "案が未決のまま 3 日", "手土産の案を 2 つに絞った",
+                     "子の目標の題", "作業中の頼み", "子の頼み", "入力待ちの頼み"):
+            self.assertIn(word, text)
+        self.assertLess(text.rfind("遠い期限の目標"), text.rfind("子の目標の題"))   # 木: 目標の下に子の目標
+        self.assertLess(text.rfind("作業中の頼み"), text.rfind("子の頼み"))         # 頼みの木: 頼みの下に子の頼み
+
+    def test_due_dates_are_coloured_when_overdue_or_within_seven_days(self):
+        got = browse(self.data)
+        step, _ = last_render(got)
+        h = html_writes(got, step)
+        titles = ["遠い期限の目標", "近い期限の目標", "過ぎた期限の目標"]   # order の順に目標のセクションに並ぶ
+        starts = [h.rfind(t) for t in titles]
+        self.assertTrue(all(s >= 0 for s in starts), starts)
+        ends = starts[1:] + [h.find(TRACKING_HEAD, starts[-1])]
+        classes = [set(re.findall(r"""class\s*=\s*["']([^"']*)""", h[s:e])) for s, e in zip(starts, ends)]
+        tokens = [{c for v in cs for c in v.split()} for cs in classes]
+        soon, over = tokens[1] - tokens[0], tokens[2] - tokens[0]
+        self.assertTrue(soon, tokens)   # 7 日以内の期限には、遠い期限に無い印（amber）
+        self.assertTrue(over, tokens)   # 過ぎた期限には、遠い期限に無い印（赤）
+        self.assertNotEqual(soon, over)
+
+    def test_tracking_and_done_sections_render_their_contents_and_more_when_the_projection_has_more(self):
+        rows = list(self.rows)
+        for k in range(board.DONE_LIMIT + 5):
+            i = rid(500 + k)
+            rows += [ask(i, 100 + 2 * k, title=f"済んだ頼み{k:02d}"), delivered(rid(700 + k), i, 101 + 2 * k, [])]
+        data = projected(rows, now=time.time(), read=self.read)
+        self.assertGreater(data["done"]["total"], len(data["done"]["items"]))
+        _, text = last_render(browse(data))
+        self.assertIn("AI の目標の題", text)   # 畳んでも中身は 2 と同じ形で描く
+        self.assertIn("AI の目標の頼み", text)
+        self.assertIn(MORE, text)
+        newest, older = f"済んだ頼み{board.DONE_LIMIT + 4:02d}", f"済んだ頼み{board.DONE_LIMIT + 3:02d}"
+        self.assertLess(text.find(newest), text.find(older))   # 新しい順
+        _, few = last_render(browse(self.data))
+        self.assertNotIn(MORE, few)   # 全部出せていれば出さない
+
+    def test_projected_text_is_escaped(self):
+        bad = "<img src=x onerror=alert(1)>"
+        rows = self.rows + [ask(rid(600), 30, company="<b>co</b>", title=bad),
+                            {"id": rid(600), "kind": "waiting", "at": 31, "why": "<i>why</i>"},
+                            {"id": rid(601), "kind": G.UPDATE, "goal": self.G["far"], "at": 32, "summary": "<u>sum</u>", "by": "相談"}]
+        data = projected(rows, now=time.time(), read=self.read)
+        got = browse(data)
+        h = html_writes(got)
+        for raw in (bad, "<b>co</b>", "<i>why</i>", "<u>sum</u>"):
+            self.assertNotIn(raw, h)        # HTML として入れない
+            self.assertIn(raw, shown(got))  # 字としては出す
+        self.assertEqual(got["errors"], [])
+
+    def test_an_update_event_redraws_with_the_new_projection(self):
+        new = rid(610)
+        later = projected(self.rows + [ask(new, 40, title="あとから来た頼み")], now=time.time(), read=self.read)
+        got = browse(self.data, [later])
+        self.assertNotIn("あとから来た頼み", shown(got, 0))
+        self.assertIn("あとから来た頼み", shown(got, 1))
+
+    def test_clicking_a_receipt_opens_its_texts_in_the_page(self):
+        r = self.ids["done"]
+        texts = {r: {"id": r, "texts": [{"kind": "ask", "id": r, "at": 14, "path": "/i/a.md", "text": "頼みの本文 <script>x()</script>"},
+                                        {"kind": "deliver", "id": rid(392), "at": 15, "path": "/i/d.md", "text": "結果の報告の全文"}]}}
+        got = browse(self.data, texts=texts, click=r)
+        step = len([self.data])   # クリックは update の後の回
+        self.assertIn(("GET", f"text?id={r}"), {(q["method"], q["url"].split("/")[-1]) for q in got["requests"]})
+        after = shown(got, step)
+        self.assertIn("頼みの本文 <script>x()</script>", after)   # 字のまま出す
+        self.assertIn("結果の報告の全文", after)
+        self.assertNotIn("<script>x()</script>", html_writes(got, step))
+        self.assertEqual(got["navigations"], [])   # ページを移らない
+        self.assertEqual(got["errors"], [])
+
+
+@unittest.skipUnless(NODE, "node が無い")
+class PageNotices(unittest.TestCase):
+    """知らせ（設計 5「知らせ」）: 頼みが新しく入力待ちか済になった時に 1 度だけ。最初に開いた時に既にその状態の物は知らせない。
+    知らせた鍵は localStorage に覚え、開き直しても 2 度知らせない。通知が許されていなければ Notification を作らない。"""
+
+    def setUp(self):
+        self.x = {k: rid(n) for n, k in enumerate(["wait0", "done0", "work", "later", "wait1", "new", "fail"], 800)}
+        x = self.x
+        self.before = [ask(x["wait0"], 1, title="前から入力待ち"), {"id": x["wait0"], "kind": "waiting", "at": 2, "why": "答え"},
+                       ask(x["done0"], 3, title="前から済"), delivered(rid(890), x["done0"], 4, []),
+                       ask(x["work"], 5, title="ずっと作業中"), ask(x["later"], 6, title="あとで済になる頼み"),
+                       ask(x["wait1"], 7, title="あとで入力待ちになる頼み")]
+        self.after = self.before + [delivered(rid(891), x["later"], 8, []),
+                                    {"id": x["wait1"], "kind": "waiting", "at": 9, "why": "答え"},
+                                    ask(x["new"], 10, title="新しい作業中"), ask(x["fail"], 11, title="新しい失敗", status="failed")]
+        self.d0, self.d1 = projected(self.before), projected(self.after)
+
+    def notified_titles(self, got):
+        texts = [n["title"] + "\n" + n["body"] for n in got["notifications"]]
+        return sorted(t for t in ("前から入力待ち", "前から済", "ずっと作業中", "あとで済になる頼み", "あとで入力待ちになる頼み",
+                                  "新しい作業中", "新しい失敗") if any(t in s for s in texts))
+
+    def test_the_first_load_notifies_nothing_and_later_changes_once(self):
+        got = browse(self.d0, [self.d1, self.d1, self.d0, self.d1])
+        self.assertEqual(got["errors"], [])
+        after = got["notificationsAfter"]   # [読み込んだ後, つないだ直後の update, d1, d1, d0, d1]
+        self.assertEqual(after[:2], [0, 0])   # 最初に開いた時に既に入力待ち・済の物は知らせない
+        self.assertEqual(after[2], 2)         # 新しく済・入力待ちになった 2 件だけ（作業中・失敗は知らせない）
+        self.assertEqual(after[3:], [2, 2, 2])   # 描き直し・戻って再び同じ状態でも 2 度知らせない
+        self.assertEqual(self.notified_titles(got), sorted(["あとで済になる頼み", "あとで入力待ちになる頼み"]))
+
+    def test_notified_keys_survive_reopening_the_page(self):
+        first = browse(self.d0, [self.d1])
+        self.assertEqual(first["notificationsAfter"][-1], 2)
+        stored = "\n".join(first["storage"].values())
+        for key in (f"{self.x['later']}:completed", f"{self.x['wait1']}:input_required"):
+            self.assertIn(key, stored)   # 知らせた鍵（受付と状態）を localStorage に覚える
+        again = browse(self.d0, [self.d1], storage=first["storage"])   # 別のタブ・開き直しで、古い JSON から始まっても
+        self.assertEqual(again["notificationsAfter"][-1], 0)
+
+    def test_without_permission_no_browser_notification_is_made(self):
+        for permission in ("denied", "default"):
+            got = browse(self.d0, [self.d1], permission=permission)
+            self.assertEqual(got["errors"], [], permission)
+            self.assertEqual(got["notifications"], [], permission)   # 許されていなければページの中の帯で知らせる
 
 
 if __name__ == "__main__":

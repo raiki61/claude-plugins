@@ -52,9 +52,17 @@ id・頼み元〔呼んだ会話〕）を書く（会社の形の設計 4.2）�
         python3 dispatch.py --task <名前> --branch <ブランチ> --brief <頼みのファイル> [--repo OWNER/NAME か代表の clone] [--base <ブランチ>]
                             [--from-name <呼んだ会話の名前>] [--from-account <アカウントの名>] [--role <役>] [--model <モデル>] [--effort <effort>] [--dry-run]
         python3 dispatch.py --tree [--json] | --sync [--dry-run]
-        python3 dispatch.py --ask <会社/役 か部署の名前か会社の名前> (--text <文> | --brief <ファイル>) [--task <名前> --branch <ブランチ>] [--model <モデル>] [--effort <effort>] [--dry-run]
+        python3 dispatch.py --ask <会社/役 か部署の名前か会社の名前> (--text <文> | --brief <ファイル>) [--task <名前> --branch <ブランチ>] [--model <モデル>] [--effort <effort>]
+                            [--under <目標> | --single] [--dry-run]（台帳に目標の在る会社のルートの頼みは --under か --single が要る）
         python3 dispatch.py --say <部署の名前か会社の名前かブランチか #PR の番号> (--text <文> | --brief <ファイル>) [--dry-run]
         python3 dispatch.py --deliver <要約のファイル> [--for <受付> | --again] [--dry-run]
+        python3 dispatch.py --goal <題> [--goal-source owner|ai] [--by-owner] [--under <目標>] [--text <要約>] [--on YYYY-MM-DD] [--order <数>] [--dry-run]
+        python3 dispatch.py --goal-set <目標> [--title <題>] [--text <要約>|-] [--under <目標>|-] [--on <日付>|-] [--order <数>|-]
+                            [--goal-status active|paused|retired|completed] [--goal-source owner|ai] [--momentum on_track|at_risk|behind|-]
+                            [--momentum-note <文>|-] [--by-owner] [--dry-run]
+        python3 dispatch.py --goal-update <目標> --text <一言> [--about <受付>] [--dry-run] | --goal-link <受付> (--under <目標> | --single) [--dry-run]
+        python3 dispatch.py --goals [--all] | --goal-import <md> [--dry-run]（Markdown Kanban の md を持ち主の目標として台帳へ移す）
+        python3 dispatch.py --board [--port <番号>] [--detach] [--restart]
         python3 dispatch.py --rest（部署か窓口の場所から。今は会話を空にしてよい区切りと印す）
         python3 dispatch.py --compact [焦点]（部署か窓口の場所から。同じ仕事の前の部分が済んだので、ここで compact してよい区切りと印す）
         python3 dispatch.py --done（畳む部署の場所から。納品してメインブランチに入れ終えたので、ターンの終わりに会話を止めて部屋を片付けてよいと印す）
@@ -117,6 +125,7 @@ import starts  # noqa: E402
 import todo  # noqa: E402
 import reminds  # noqa: E402
 import board  # noqa: E402
+import goals  # noqa: E402
 
 # Windows の既定の標準入出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):
@@ -434,12 +443,32 @@ def _parser():
     ap.add_argument("--after", metavar="受付", action="append", help="--remind と一緒に: この頼みが閉じたら見る（何度でも付けられ、"
                     "--on と合わせて先に来た方で知らせる）")
     ap.add_argument("--remind-done", metavar="受付", help="見たリマインダーを閉じる")
-    ap.add_argument("--board", action="store_true", help="持ち主のターンの物（持ち主が担当者の残った疑問・答え待ちの頼み）と --md のカードを、"
-                    "md の列どおりのカンバンと、件数・グラフ・一覧のタブの付いたページで出す（127.0.0.1 だけで待ち受け、台帳か md が変われば開き直さずに描き直す。"
-                    "docs/board.md）")
+    ap.add_argument("--board", action="store_true", help="持ち主のタスク（--goal）と持ち主のターンの物（持ち主が担当者の残った疑問・答え待ちの頼み）を、"
+                    "台帳の状態と期限から機械が列を決めるカンバンと、件数・グラフ・一覧のタブの付いたページで出す（127.0.0.1 だけで待ち受け、台帳が変われば"
+                    "開き直さずに描き直す。docs/board.md）")
     ap.add_argument("--port", type=int, metavar="番号", help=f"--board と一緒に: 待ち受けるポート（省けば {board.PORT}）")
-    ap.add_argument("--md", metavar="ファイル", action="append", help="--board と一緒に: 一緒に出す Markdown Kanban の板（~/todo/todo.md など。"
-                    "何度でも付けられる。正本はその md で、読むだけ）")
+    ap.add_argument("--md", metavar="ファイル", action="append", help=argparse.SUPPRESS)   # 前の版の --board --md。打たれたら --goal-import を案内して止める
+    ap.add_argument("--goal", metavar="題", help="目標を台帳に立てる（--goal-source・--by-owner・--under・--text・--on・--order を付けられる。"
+                    "docs/ledger.md の「目標」）")
+    ap.add_argument("--goal-set", metavar="目標", help="目標を直す（g- 付きの id か 6 文字。書いたフィールドだけ直し、値を - にすると消す。持ち主の目標の親・"
+                    "completed・retired・owner への上げには --by-owner が要る）")
+    ap.add_argument("--goal-update", metavar="目標", help="目標の進みの一言を書く（--text に一言、--about に頼みの受付）")
+    ap.add_argument("--goal-link", metavar="受付", help="頼みを目標に結ぶ・結び直す（--under <目標>）か外す（--single）")
+    ap.add_argument("--goals", action="store_true", help="開いている目標の木と、結んだ頼みの数と状態を出す（--all で completed・retired も）")
+    ap.add_argument("--goal-import", metavar="md", help="Markdown Kanban の md（~/todo/todo.md など）のカードを持ち主の目標に、書いた受付番号を"
+                    "結ぶ頼みにして台帳へ移す（同じ題の持ち主の目標が在るカードは移さない。--dry-run で見るだけ）")
+    ap.add_argument("--goal-source", metavar="owner|ai", help="--goal・--goal-set と一緒に: 持ち主の目標（owner）か AI が追っている物（ai。--goal の既定）")
+    ap.add_argument("--goal-status", metavar="状態", help="--goal-set と一緒に: active・paused・retired・completed")
+    ap.add_argument("--by-owner", action="store_true", help="--goal・--goal-set・--goal-update・--goal-link と一緒に: 持ち主の言葉で書く"
+                    "（行の by が owner になる。持ち主の目標を立てる・親を変える・閉じる・上げる時に要る）")
+    ap.add_argument("--order", metavar="数", help="--goal・--goal-set と一緒に: 並び（小さいほど上。- で消す）")
+    ap.add_argument("--momentum", metavar="勢い", help="--goal-set と一緒に: on_track・at_risk・behind（- で消す）")
+    ap.add_argument("--momentum-note", metavar="文", help="--goal-set と一緒に: 勢いの一言（- で消す）")
+    ap.add_argument("--about", metavar="受付", help="--goal-update と一緒に: どの頼みについての記録か")
+    ap.add_argument("--under", metavar="目標", help="--goal・--goal-set と一緒に: 親の目標（- で外す）。--ask・--goal-link と一緒に: "
+                    "頼みをその目標に結ぶ")
+    ap.add_argument("--single", action="store_true", help="--ask と一緒に: どの目標にも結ばない単発の頼みにする。--goal-link と一緒に: 結びを外す")
+    ap.add_argument("--title", dest="goal_title", metavar="題", help="--goal-set と一緒に: 目標の題を替える")
     ap.add_argument("--detach", action="store_true", help="--board と一緒に: 裏で起動して終わる（記録は ~/.cache/works-dispatch/board.log）")
     ap.add_argument("--restart", action="store_true", help="--board と一緒に: 同じポートで動いている --board を止めてから起動し直す（版を上げた後など）")
     ap.add_argument("--settle", metavar="受付[#番号]", nargs="*", help="持ち主が担当者の残った疑問を閉じた印を台帳に残す（納品か頼みの受付。"
@@ -495,6 +524,25 @@ def _parser():
     return ap
 
 
+def _goal(a, ports, which):
+    """目標の口（goals.py）へ渡す。一緒に使えないオプションを先に止める。"""
+    allowed = {"--goal": ("goal-source", "by-owner", "under", "text", "on", "order"),
+               "--goal-set": ("title", "text", "under", "on", "order", "goal-status", "goal-source", "momentum", "momentum-note", "by-owner"),
+               "--goal-update": ("text", "about", "by-owner"), "--goal-link": ("under", "single", "by-owner"), "--goals": ("all",),
+               "--goal-import": ()}[which]
+    flags = {"goal-source": a.goal_source, "goal-status": a.goal_status, "by-owner": a.by_owner, "under": a.under, "text": a.text, "on": a.on,
+             "order": a.order, "momentum": a.momentum, "momentum-note": a.momentum_note, "about": a.about, "single": a.single,
+             "title": a.goal_title, "state": a.state, "all": a.all, "after": a.after, "ask": a.ask, "board": a.board, "todo": a.todo,
+             "remind": a.remind}
+    extra = [f"--{k}" for k, v in flags.items() if v not in (None, False, []) and k not in allowed]
+    if extra:
+        print(f"止めた: {'・'.join(extra)} は {which} と一緒に使えない")
+        return 2
+    cwd = os.getcwd()
+    return {"--goal": goals.add, "--goal-set": goals.change, "--goal-update": goals.note, "--goal-link": goals.link,
+            "--goals": goals.show, "--goal-import": goals.migrate}[which](a, ports, cwd)
+
+
 def main(argv=None, ports=None):
     argv, command = _split_queue_run(sys.argv[1:] if argv is None else list(argv))
     ap = _parser()
@@ -531,8 +579,27 @@ def main(argv=None, ports=None):
     if a.input is not None and a.call is None:
         print("止めた: --input は --call と一緒にだけ使う")
         return 2
+    if a.md:
+        print("止めた: --md はもう無い。--board は台帳だけを読む。md のカードは --goal-import <md> で台帳へ移す（docs/board.md）")
+        return 2
+    goal_cmds = [n for n, v in (("--goal", a.goal), ("--goal-set", a.goal_set), ("--goal-update", a.goal_update),
+                                ("--goal-link", a.goal_link), ("--goals", a.goals), ("--goal-import", a.goal_import)) if v is not None and v is not False]
+    if len(goal_cmds) > 1:
+        print(f"止めた: {'・'.join(goal_cmds)} は一緒に使えない（1 つずつ打つ）")
+        return 2
+    if goal_cmds:
+        return _goal(a, ports, goal_cmds[0])
+    if (a.under is not None or a.single) and a.ask is None:
+        print("止めた: --under・--single は --ask と、目標のコマンド（--goal・--goal-set・--goal-link）と一緒にだけ使う")
+        return 2
+    goal_only = [f for f, v in (("--goal-source", a.goal_source), ("--goal-status", a.goal_status), ("--by-owner", a.by_owner),
+                                ("--order", a.order), ("--momentum", a.momentum), ("--momentum-note", a.momentum_note), ("--about", a.about),
+                                ("--title", a.goal_title)) if v is not None and v is not False]
+    if goal_only:
+        print(f"止めた: {'・'.join(goal_only)} は目標のコマンド（--goal・--goal-set・--goal-update・--goal-link）と一緒にだけ使う")
+        return 2
     if (a.on is not None or a.after) and a.remind is None:
-        print("止めた: --on と --after は --remind と一緒にだけ使う")
+        print("止めた: --on と --after は --remind・--goal・--goal-set と一緒にだけ使う")
         return 2
     if a.remind is not None:
         return reminds.put(a, ports, os.getcwd())
@@ -574,8 +641,8 @@ def main(argv=None, ports=None):
         return 2
     if a.todo is not None:
         return todo.todo(a, ports, os.getcwd())
-    if (a.port is not None or a.md or a.detach or a.restart) and not a.board:
-        print("止めた: --port・--md・--detach・--restart は --board と一緒にだけ使う")
+    if (a.port is not None or a.detach or a.restart) and not a.board:
+        print("止めた: --port・--detach・--restart は --board と一緒にだけ使う")
         return 2
     if a.before is not None and a.settle is None:
         print("止めた: --before は --settle と一緒にだけ使う")
@@ -598,7 +665,14 @@ def main(argv=None, ports=None):
         return orders.say(a, ports, os.getcwd())
     if a.ask is not None:
         cwd = os.getcwd()
-        rc = orders.ask(a, ports, cwd, _task)
+        if a.under is not None and a.single:
+            print("止めた: --under（目標に結ぶ）と --single（単発の頼み）は一緒に使わない")
+            return 2
+        rule, why = goals.for_ask(a, ports, cwd)   # 結び忘れの規則（判じるのは orders._ask。cause を決めた後）
+        if why:
+            print(why)
+            return 2
+        rc = orders.ask(a, ports, cwd, _task, goal=rule)
         if rc == 0 and not a.dry_run:
             starts.due_later(a, ports, cwd, "頼み")
         return rc

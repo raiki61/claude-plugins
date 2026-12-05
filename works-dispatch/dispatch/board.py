@@ -1,52 +1,47 @@
 """持ち主の TODO のダッシュボード（--board）と、持ち主の問いを閉じる印（--settle）。入口の dispatch.py から呼ぶ。決めた事と採らなかった案は docs/board.md。
 
-中身（射影。保存せず毎回作り直す）: 持ち主のターンの物を 3 つの出どころから集める。
-1. 納品の残った疑問のうち、担当者が持ち主（owner:choose・owner:confirm）の物（台帳の deliver の行の holders と、要約のファイルの
-   「残った疑問」）。閉じる出来事は種類 settled の行（--settle）で、閉じていない物だけ出す。
-2. 答え待ち（--wait。保留の --park も含む）の頼み（台帳の射影の state が waiting の物）。答え・納品で台帳の状態が変われば消える。
-3. 頼みにならない持ち主の手（Markdown Kanban の形の md のカード）。正本はその md で、ここでは読むだけ。
-集計（件数のカード・内訳・日数の分布・週ごとの推移）は、絞り込みと一緒に変えるため、ページのスクリプトが items から数える。
+中身（射影。保存せず毎回作り直す。model）: 台帳の行（目標の行 goal・goal_update・goal_link を含む。nodes/goal）と、持ち主の問いを読む
+納品の要約のファイルから、設計 docs/specs/2026-12-05-goals-board-design.md の 5 のセクション（「あなたの番」「目標」「AI が追っている物」「単発の頼み」「済」）を
+作る。頼みの状態は A2A の語（working・input_required・completed・canceled・failed。a2a）で、台帳の射影（nodes/ledger）の状態と、
+閉じていない持ち主の問い（納品の残った疑問のうち担当者が owner:choose・owner:confirm で、種類 settled の行〔--settle〕で閉じていない物）と、
+受けた部署を畳んだ retired の行から決める。正本は台帳だけで、md は読まない（持ち主 2026-12-05「todo.mdを使ってBIしてるの？」「使わないでほしい」）。
 
 --board: 手元の機械の中だけで待ち受ける小さな HTTP サーバー（127.0.0.1）でページを出す。打った場所の会社の受付箱から --todo と
-同じく台帳をたどる（todo.inboxes_from）。台帳か md の更新を 1 秒ごとに見て、変われば作り直し、開いているページへ Server-Sent Events で
-流す（ページは開き直さずに描き直す）。外へは何も送らない。同じポートで動いていれば URL を出して終わる。--detach は裏で起動して終わる。
+同じく台帳をたどる（todo.inboxes_from）。台帳の更新を 1 秒ごとに見て、変われば作り直し、開いているページへ Server-Sent Events で
+流す（ページは開き直さずに描き直す）。/text?id=<受付> は、その受付の台帳の行の file に書かれた頼みの本文と納品の要約だけを読んで返す
+（files_of）。外へは何も送らない。同じポートで動いていれば URL を出して終わる。--detach は裏で起動して終わる。
 --restart は動いている --board（ps でコマンドを確かめた物だけ）を止めてから起動し直す。
 
 --settle <受付>[#番号] … / --settle --before <日付>: 持ち主が担当者の残った疑問を閉じた印（種類 settled の行）を、その納品の要約の
 置き場の受付箱の台帳に書く。--text に訳。台帳は書き換えず、行を足すだけ。
 """
 
+import datetime
 import http.server
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import todo
 from ports import chat
 from nodes import deliver, ledger, remind
+from nodes import goal as G
 
-SCHEMA = 1
+SCHEMA = 2   # ページに渡す JSON の形の版（2: 設計 5 のセクション。1 は持ち主のタスクのカードと列）
 SETTLED = "settled"   # 台帳の行の種類: 持ち主の残った疑問を閉じた（--settle）
 OWNER = {v: k.split(":", 1)[1] for k, v in deliver.OWNER_KEYS.items()}   # 見せる字（台帳の holders）→ choose・confirm
 OWNER.update({k: k.split(":", 1)[1] for k in deliver.OWNER_KEYS})       # 頭書きの値（owner:choose）もそのまま引く
-DONE_COLUMNS = ("済", "完了", "done", "Done", "DONE")
-DONE_WEEKS = 26   # 済んだ数の推移に送る週の数（ページはこのうち直近の 12 週を描く）
-
-H2 = re.compile(r"^##\s+(.+?)\s*$")
-H3 = re.compile(r"^###\s+(.+?)\s*$")
-FIELD = re.compile(r"^\s{1,4}-\s+(due|tags|priority|workload|steps)\s*:\s*(.*?)\s*$")
-STEP = re.compile(r"^\s+-\s+\[([ xX])\]\s+(.*?)\s*$")
-FENCE = re.compile(r"^\s*(```|~~~)")
-DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-REF = re.compile(r"(?<![0-9A-Za-z-])((?:\d{8}-\d{6}-)?[0-9a-f]{6})(?![0-9A-Za-z])")   # カードの字に書いた受付番号（全部か末尾の 6 文字）
-OPEN = ("queued", "working", "waiting")   # どのカードにも属さない頼みのうち、ページに出す状態（動いている物だけ）
+TITLE_MAX = 80     # 頼みの項目の短い題の字数
+DONE_LIMIT = 50    # 「済」のセクションに送る件数（全件数は total で送り、ページが「さらに」を出す）
+DUE_DAYS = 7       # 「あなたの番」に出す持ち主の目標の期限（今日からこの日数以内か、過ぎた物）
+PROMOTE_MIN = 3    # 「目標に上げるか」の候補にする、AI が追っている物に割り振った頼みの数（多く出すと承認が形だけになる）
 
 
 def company_of_inbox(inbox):
@@ -153,154 +148,210 @@ def questions(rows, view, read=_read):
     return out
 
 
-def waits(rows, view):
-    """答え待ち（保留も含む）の頼みの並び。since は最後に答え待ちにした時刻。"""
-    since, parked = {}, set()
+# ---- --board の射影（設計 docs/specs/2026-12-05-goals-board-design.md の 5） ----
+
+# 頼みの状態（A2A・MCP の語）
+WORKING = "working"
+INPUT_REQUIRED = "input_required"
+COMPLETED = "completed"
+CANCELED = "canceled"
+FAILED = "failed"
+
+
+def files_of(rows):
+    """受付 → /text が出してよいファイルの並び [{"kind"〔ask か deliver〕, "id", "at", "path"}]（時刻の順、同じパスは 1 度）。出してよいのは
+    台帳の行の file だけ: 頼みの行（知らせでない ask）の本文と、その頼みへの納品の行（知らせでなく、届かなかった物でない deliver。鍵は
+    ask の受付）の要約。"""
+    out, seen = {}, set()
     for r in rows:
-        if r.get("kind") == "waiting" and r.get("id") and not isinstance(r.get("to"), str):
-            since[r["id"]] = r.get("at")
-            if r.get("parked"):
-                parked.add(r["id"])
-            else:
-                parked.discard(r["id"])
-    out = []
-    for i, t in view["tasks"].items():
-        if t["state"] != "waiting":
+        path = r.get("file")
+        if isinstance(r.get("to"), str) or not isinstance(path, str) or not path:
             continue
-        out.append({"id": f"w:{i}", "kind": "waiting", "ask": i, "company": (t.get("to") or {}).get("company"),
-                    "who": (t.get("to") or {}).get("name"), "title": t.get("title"), "text": t.get("why"),
-                    "since": since.get(i, t.get("updated")), "parked": i in parked, "file": t.get("file")})
+        if r.get("kind") == "ask" and r.get("id"):
+            key, kind = r["id"], "ask"
+        elif r.get("kind") == "deliver" and isinstance(r.get("ask"), str) and r["ask"] and r.get("status") != "failed":
+            key, kind = r["ask"], "deliver"
+        else:
+            continue
+        if (key, path) in seen:
+            continue
+        seen.add((key, path))
+        out.setdefault(key, []).append({"kind": kind, "id": r.get("id"), "at": r.get("at"), "path": path})
     return out
 
 
-def kanban(text, path=None):
-    """Markdown Kanban（VS Code の拡張 holooooo.markdown-kanban）の形の md からカードの並び。## が列、### がカード、カードの下の「- due:」
-    「- tags: [a, b]」「- priority:」「- steps:」と「- [ ]」「- [x]」の行、``` で囲んだメモを読む。済の列（DONE_COLUMNS）のカードは done。"""
-    cards, column, colno, card, fence = [], None, None, None, False
-    for line in (text or "").splitlines():
-        if FENCE.match(line):
-            fence = not fence
-            if card is not None:
-                card["note"].append(line.strip())
-            continue
-        if fence:
-            if card is not None:
-                card["note"].append(line.strip())
-            continue
-        m = H2.match(line)
-        if m:
-            column, colno, card = m.group(1), (colno or 0) + 1, None
-            continue
-        m = H3.match(line)
-        if m:
-            card = {"title": m.group(1), "column": column, "colno": colno, "done": (column or "").strip() in DONE_COLUMNS, "due": None, "tags": [],
-                    "priority": None, "steps": [], "note": []}
-            cards.append(card)
-            continue
-        if card is None:
-            continue
-        m = STEP.match(line)
-        if m:
-            card["steps"].append([m.group(1) != " ", m.group(2)])
-            continue
-        m = FIELD.match(line)
-        if m:
-            key, value = m.group(1), m.group(2)
-            if key == "due" and DATE.match(value):
-                card["due"] = value
-            elif key == "tags":
-                card["tags"] = [x.strip() for x in value.strip("[]").split(",") if x.strip()]
-            elif key == "priority" and value:
-                card["priority"] = value
-    out, seen = [], {}
-    for c in cards:
-        # id は列と題から作る（md の上の方にカードを足しても、ページで開いたカードがずれない）。同じ列に同じ題が在れば何枚目かを足す
-        base = f"t:{path or '-'}#{c['column'] or ''}#{c['title']}"
-        seen[base] = seen.get(base, 0) + 1
-        done = sum(1 for s in c["steps"] if s[0])
-        rest = next((s[1] for s in c["steps"] if not s[0]), None)
-        out.append({"id": base if seen[base] == 1 else f"{base}#{seen[base]}", "kind": "card", "ask": None, "company": None, "who": None, "title": c["title"],
-                    "text": rest, "since": None, "due": c["due"], "tags": c["tags"], "priority": c["priority"], "done": c["done"],
-                    "steps": [done, len(c["steps"])] if c["steps"] else None, "checklist": c["steps"], "column": c["column"], "colno": c["colno"],
-                    "file": path,
-                    "note": "\n".join(x for x in c["note"] if not FENCE.match(x)).strip() or None})
-    return out
-
-
-def columns(text, path=None):
-    """md の列（## の見出し。コードブロックの中は数えない）の並び [{"name", "file", "done", "no"}]。カードの無い列も出す（カンバンの見え方で
-    空の列も md のとおりに並べるため）。no は md の中の何番目の列か（1 から）で、カードの colno と同じ数え方（同じ名前の列が 2 つ在っても分ける）。"""
-    out, fence = [], False
-    for line in (text or "").splitlines():
-        if FENCE.match(line):
-            fence = not fence
-            continue
-        m = None if fence else H2.match(line)
-        if m:
-            out.append({"name": m.group(1), "file": path, "done": m.group(1).strip() in DONE_COLUMNS, "no": len(out) + 1})
-    return out
-
-
-def card_asks(cards, view):
-    """カード（親）と頼み（子）を結ぶ。カードの題・チェックリスト・メモに書かれた受付番号（全部か末尾の 6 文字。末尾で 2 件以上に当たる物は
-    捨てる）を台帳の頼みに当て、その頼みから派生した頼み（--todo の木の子と続き）も同じカードに入れる。返すのは
-    ({カードの id: [書かれた頼みの受付]}, {頼みの受付: ページに渡す形})。頼みは、カードに結んだ木の全部と、どのカードにも属さない
-    動いている頼み（OPEN）。1 つの頼みが 2 枚のカードに書かれていれば、先に読んだカードに入れ、後のカードの書かれた頼みからは外す（木の親子は 1 つの親に揃える）。"""
-    tasks = view["tasks"]
-    below = lambda t: list(dict.fromkeys(t["children"] + t.get("follows", [])))   # --todo の木と同じく、子と続き（担当者にした頼み）
-    by_tail = {}
-    for i in tasks:
-        by_tail.setdefault(i.rsplit("-", 1)[-1], []).append(i)
-    refs, owner = {}, {}
-    for c in cards:
-        text = "\n".join([c.get("title") or "", *(s[1] for s in c.get("checklist") or []), c.get("note") or ""])
-        got = []
-        for m in REF.finditer(text):
-            key = m.group(1)
-            hit = [key] if key in tasks else by_tail.get(key, []) if len(key) == 6 else []
-            if len(hit) == 1 and hit[0] not in got:
-                got.append(hit[0])
-        if got:
-            refs[c["id"]] = got
-        for root in got:
-            stack = [root]
-            while stack:
-                i = stack.pop()
-                if i in owner:
-                    continue
-                owner[i] = c["id"]
-                stack += below(tasks[i])
-    refs = {c: [i for i in got if owner[i] == c] for c, got in refs.items()}   # 先のカードに入った頼みは、後のカードに出さない
-    refs = {c: got for c, got in refs.items() if got}
+def _received(rows):
+    """頼み → それを最後に受けた作業場 (時刻, パス)。見る行と条件は ledger.received_at と同じ 3 つ: 届いた ask の行（status が failed
+    でない）の to.path、待ち受けが部署に渡した handed の行の place、部署の場所から --take でその場で受けた taken の行の by.place
+    （to が受けた部署の名前で、by に打った場所が在る行。ledger._took_here と同じ条件）。retired の行の時刻と比べるので、時刻も持つ。"""
     out = {}
-    for i, t in tasks.items():
-        if i not in owner and t["state"] not in OPEN:
+    for r in rows:
+        i, kind = r.get("id"), r.get("kind")
+        if not i or isinstance(r.get("to"), str):   # 知らせの行は数えない
             continue
-        out[i] = {"id": i, "title": t.get("title"), "state": t["state"], "company": (t.get("to") or {}).get("company"),
-                  "who": (t.get("to") or {}).get("name"), "created": t.get("created"), "updated": t.get("updated"),
-                  "closed": t.get("closed"), "children": below(t), "parent": t.get("parent"), "card": owner.get(i)}
-    return refs, out
+        place = None
+        if kind == "ask" and isinstance(r.get("to"), dict) and r.get("status") != "failed":
+            place = r["to"].get("path")
+        elif kind == "handed" and isinstance(r.get("place"), str):
+            place = r["place"]
+        elif kind == "taken":
+            to, by = r.get("to"), r.get("by")
+            if isinstance(to, dict) and "ask" not in to and isinstance(by, dict) and isinstance(by.get("place"), str):
+                place = by["place"]
+        if place:
+            out[i] = (r.get("at") or 0, os.path.normpath(place))
+    return out
 
 
-def done_events(rows, view, qs, now):
-    """済んだ数の推移の材料: 直近 DONE_WEEKS 週に済んだ頼み（取り下げ・届かずは数えない）と、閉じた持ち主の問いの [{"at", "what"〔ask か settled〕, "company"}]。"""
-    since = now - DONE_WEEKS * 7 * 86400
-    out = [{"at": t["closed"], "what": "ask", "company": (t.get("to") or {}).get("company")}
-           for t in view["tasks"].values() if t["state"] == "done" and t.get("closed") and t["closed"] >= since]
-    out += [{"at": q["settled"], "what": "settled", "company": q["company"]} for q in qs if q["settled"] and q["settled"] >= since]
-    return sorted(out, key=lambda x: x["at"])
+def _retired(rows):
+    """畳んだ部署の作業場 → 畳んだ時刻の並び。retired の行（--retire。retire.py が書く）の path が畳んだ部署の作業場で、status が kept
+    の行は「畳まずに残した」行なので数えない。"""
+    out = {}
+    for r in rows:
+        if r.get("kind") == "retired" and r.get("status") != "kept" and isinstance(r.get("path"), str) and r["path"]:
+            out.setdefault(os.path.normpath(r["path"]), []).append(r.get("at") or 0)
+    return out
 
 
-def model(rows, view, cards, now, inboxes=(), notes=(), read=_read, cols=()):
-    """ページに渡す JSON。items は開いている持ち主のターンの物（閉じていない問い・答え待ちの頼み）と、md のカードの全部（済の列も done で）。
-    columns は md の列の並び（columns）で、ページのカンバンはこの順に列を並べる。asks はカードに結んだ頼みの木と、どのカードにも属さない
-    動いている頼み（card_asks）で、カードの items の asks に、そのカードに書かれた頼みの受付を入れる。"""
+def a2a(t, asking, gone):
+    """頼みの状態（設計 5「頼みの状態」）。上から当てる: 取り下げた → 取り消し。答え待ちか、閉じていない持ち主の問いが在る（asking）→
+    入力待ち。納品が来たか回して閉じた → 済。届かなかったか、受けた部署が納品せずに畳まれた（gone）→ 失敗。ほか → 作業中。"""
+    if t["state"] == "dropped":
+        return CANCELED
+    if t["state"] == "waiting" or asking:
+        return INPUT_REQUIRED
+    if t["state"] == "done":
+        return COMPLETED
+    if t["state"] == "failed" or gone:
+        return FAILED
+    return WORKING
+
+
+def states(rows, view, qs):
+    """頼みごとの状態 {受付: 状態}。頼みを受けた部署が畳まれたかは、頼みを最後に受けた作業場（_received。ask の to.path・handed の
+    place・taken の by.place）を、retired の行の path と正規化したパスで照合し、受けた時刻より後に畳んだ行が在るかで見る。"""
+    got, gone = _received(rows), _retired(rows)
+    asking = {q["ask"] for q in qs if not q["settled"]}
+    out = {}
+    for i, t in view["tasks"].items():
+        at, place = got.get(i, (None, None))
+        dead = place is not None and any(x > at for x in gone.get(place, ()))
+        out[i] = a2a(t, i in asking, dead)
+    return out
+
+
+def _below(t):
+    """頼みの木の下（--todo の木と同じく、子と続き〔残った疑問の担当者にした頼み〕）。"""
+    return list(dict.fromkeys(t["children"] + t.get("follows", [])))
+
+
+def assign(tasks, ties):
+    """頼み → 割り振った目標の id。目標に結んだ頼み（ties。nodes/goal.links）が先で、その頼みの木の下の頼みは、どの目標にも結んでいなければ
+    同じ目標に入れる（子に自分の goal_link が在れば、子の方を使う）。結んだ頼みは作った順に見る。"""
+    owner = {i: gid for i, gid in sorted(ties.items(), key=lambda kv: ((tasks.get(kv[0]) or {}).get("created") or 0, kv[0]))
+             if i in tasks}
+    for i, gid in list(owner.items()):
+        stack = _below(tasks[i])
+        while stack:
+            j = stack.pop()
+            if j in owner or j not in tasks:
+                continue
+            owner[j] = gid
+            stack += _below(tasks[j])
+    return owner
+
+
+class _Asks:
+    """頼みの項目を作る（状態・持ち主の問い・ファイル・木の下）。"""
+
+    def __init__(self, view, state, open_q, files, owner):
+        self.tasks, self.state, self.open_q, self.files, self.owner = view["tasks"], state, open_q, files, owner
+
+    def entry(self, i, children=()):
+        t, state = self.tasks[i], self.state[i]
+        return {"id": i, "title": (t.get("title") or "")[:TITLE_MAX] or None, "state": state,
+                "company": (t.get("to") or {}).get("company"), "updated": t.get("updated"), "closed": t.get("closed"),
+                "questions": self.open_q.get(i, []) if state == INPUT_REQUIRED else [],
+                "why": t.get("why") if t["state"] == "waiting" else None, "files": self.files.get(i, []),
+                "key": f"{i}:{state}", "children": list(children)}
+
+    def tree(self, i, gid, seen):
+        """頼み i とその木の下の頼みのうち、同じ目標（gid。結ばれていない木なら None）に割り振った物。輪は seen で止める。"""
+        seen.add(i)
+        kids = [j for j in _below(self.tasks[i]) if j in self.tasks and self.owner.get(j) == gid and j not in seen]
+        return self.entry(i, [self.tree(j, gid, seen) for j in kids if j not in seen])
+
+    def roots(self, gid):
+        """目標 gid の頼みの木の並び（結んだ頼みのうち、同じ目標のほかの頼みの下に当たらない物。作った順）。"""
+        mine = sorted((i for i, g in self.owner.items() if g == gid), key=lambda i: (self.tasks[i].get("created") or 0, i))
+        kids = {k for i in mine for k in _below(self.tasks[i])}
+        top = [i for i in mine if i not in kids] or mine   # 全部が互いの下に当たる輪なら、作った順に並べて seen で止める
+        seen = set()
+        return [self.tree(i, gid, seen) for i in top if i not in seen]
+
+
+def _goal_entry(goals, gid, asks):
+    g = goals[gid]
+    kids = [] if g["parent"] else sorted(g["children"], key=lambda c: G.sort_key(goals[c]))
+    return {"id": gid, "title": g["title"], "summary": g["summary"], "source": g["source"], "status": g["status"],
+            "momentum": g["momentum"], "momentum_note": g["momentum_note"], "due": g["due"], "order": g["order"],
+            "created": g["created"], "closed": g["closed"], "latest_update": g["updates"][-1] if g["updates"] else None,
+            "asks": asks.roots(gid), "children": [_goal_entry(goals, c, asks) for c in kids]}
+
+
+def _day(text):
+    try:
+        return datetime.date.fromisoformat(text) if isinstance(text, str) else None
+    except ValueError:
+        return None
+
+
+def model(rows, view, now, inboxes=(), notes=(), read=_read):
+    """ページに渡す JSON（設計 5 のセクション）。純関数で、時刻は now だけを使う。
+    - turn（「あなたの番」）: asks は入力待ちの頼み（どの目標の物も、結ばれていない物も）、goals は期限が今日から DUE_DAYS 日以内か過ぎた
+      開いている持ち主の目標（子の目標も）、promote は目標に上げる候補（source ai の開いている目標で、割り振った頼みが PROMOTE_MIN 件以上。
+      count に件数）。
+    - goals（目標）: 開いている持ち主の目標（親の無い物）。子の目標と、結んだ頼みの木を付ける。並びは order → due → 立てた順。
+    - tracking（AI が追っている物）: 開いている source ai の目標（親の無い物）と件数。
+    - single（単発の頼み）: どの目標にも割り振られていないルートの頼みのうち、済・取り消しでない物。更新の新しい順。
+    - done（済）: 済・取り消しの頼みと、completed・retired の目標。新しい順に DONE_LIMIT 件と、切る前の全件数（total）。
+    頼みの項目の key（受付と状態）は、ページが入力待ちと済を 1 度だけ知らせるための鍵（設計 5「知らせ」）。"""
     qs = questions(rows, view, read)
-    items = [{**q, "tags": [], "due": None, "done": False} for q in qs if not q["settled"]]
-    items += [{**w, "tags": [], "due": None, "done": False} for w in waits(rows, view)]
-    refs, asks = card_asks(cards, view)
-    items += [{**c, "asks": refs.get(c["id"], [])} for c in cards]
-    return {"schema": SCHEMA, "made": now, "items": items, "columns": list(cols), "asks": asks, "done": done_events(rows, view, qs, now),
+    tasks = view["tasks"]
+    state = states(rows, view, qs)
+    open_q = {}
+    for q in qs:
+        if not q["settled"]:
+            open_q.setdefault(q["ask"], []).append({"kind": q["kind"], "text": q["text"]})
+    goals = G.project(rows)
+    owner = assign(tasks, G.links(rows, goals))
+    asks = _Asks(view, state, open_q, files_of(rows), owner)
+    newest = lambda i: -(tasks[i].get("updated") or 0)
+    tops = sorted((g for g in goals.values() if g["status"] in G.OPEN and not g["parent"]), key=G.sort_key)
+    today = datetime.date.fromtimestamp(now)
+    due = [g for g in goals.values() if g["source"] == G.OWNER and g["status"] in G.OPEN
+           and _day(g["due"]) is not None and (_day(g["due"]) - today).days <= DUE_DAYS]
+    count = {}
+    for gid in owner.values():
+        count[gid] = count.get(gid, 0) + 1
+    promote = [{**_goal_entry(goals, g["id"], asks), "count": count.get(g["id"], 0)}
+               for g in sorted(goals.values(), key=G.sort_key)
+               if g["source"] == G.AI and g["status"] in G.OPEN and count.get(g["id"], 0) >= PROMOTE_MIN]
+    tracking = [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.AI]
+    done = [{"type": "ask", **asks.entry(i), "at": t.get("closed") or t.get("updated")}
+            for i, t in tasks.items() if state[i] in (COMPLETED, CANCELED)]
+    done += [{"type": "goal", "id": g["id"], "title": g["title"], "source": g["source"], "status": g["status"], "parent": g["parent"],
+              "due": g["due"], "closed": g["closed"], "at": g["closed"]} for g in goals.values() if g["status"] in G.CLOSED]
+    done.sort(key=lambda x: -(x["at"] or 0))
+    return {"schema": SCHEMA, "made": now,
+            "turn": {"asks": [asks.entry(i) for i in sorted((i for i in tasks if state[i] == INPUT_REQUIRED), key=newest)],
+                     "goals": [_goal_entry(goals, g["id"], asks) for g in sorted(due, key=lambda g: (g["due"], G.sort_key(g)))],
+                     "promote": promote},
+            "goals": [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.OWNER],
+            "tracking": {"count": len(tracking), "goals": tracking},
+            "single": [asks.tree(i, None, set()) for i in sorted((i for i in view["roots"] if i not in owner
+                                                                  and state[i] not in (COMPLETED, CANCELED)), key=newest)],
+            "done": {"items": done[:DONE_LIMIT], "total": len(done)},
             "inboxes": [{"path": x, "company": company_of_inbox(x)} for x in inboxes], "notes": list(notes)}
 
 
@@ -324,7 +375,7 @@ def pick(qs, target):
 
 PORT = 8790
 APP = "works-dispatch-board"
-POLL = 1.0       # 台帳と md の更新を見る間隔（秒）
+POLL = 1.0       # 台帳の更新を見る間隔（秒）
 MIN_GAP = 2.0    # 作り直しの最短の間隔（秒）。台帳の行が続けて書かれても、作り直しは 2 秒に 1 度まで
 PING = 15        # ページへの空の知らせの間隔（秒）。つながりが切れたのを両側が知るため
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
@@ -344,15 +395,16 @@ def version():
 class Snapshot:
     """作った中身と版の数。作り直すのは見張りの糸だけで、ページの要求は出来た物を読むだけ（見る人の居ない間は作り直さず、印だけ付ける）。"""
 
-    def __init__(self, starts, md, common_dir, now=time.time):
-        self.starts, self.md, self.common_dir, self.now = starts, md, common_dir, now
+    def __init__(self, starts, common_dir, now=time.time):
+        self.starts, self.common_dir, self.now = starts, common_dir, now
         self.cond = threading.Condition()
         self.build_lock = threading.Lock()
         self.body, self.version, self.sig, self.dirty, self.watching, self.clients, self.last = b"", 0, None, True, [], 0, 0.0
+        self.files = {}   # 受付 → /text が出してよいファイル（files_of。作り直すたびに入れ替える）
 
     def signature(self):
         out = []
-        for p in self.watching or [os.path.join(x, deliver.LOG) for x in self.starts] + self.md:
+        for p in self.watching or [os.path.join(x, deliver.LOG) for x in self.starts]:
             try:
                 st = os.stat(p)
                 out.append((p, st.st_mtime_ns, st.st_size))
@@ -366,18 +418,11 @@ class Snapshot:
             inboxes, rows = todo.inboxes_from(self.starts, self.common_dir)
             view = ledger.build(rows, title_of=lambda f: deliver.task_title(f, 80), questions_of=todo.questions,
                                 reminders=remind.project(rows))
-            cards, cols, notes = [], [], []
-            for p in self.md:
-                try:
-                    with open(p, encoding="utf-8") as f:
-                        text = f.read()
-                    cards += kanban(text, p)
-                    cols += columns(text, p)
-                except (OSError, UnicodeDecodeError) as e:
-                    notes.append(f"板の md を読めない: {p}（{e}）")
-            body = json.dumps(model(rows, view, cards, self.now(), inboxes, notes, cols=cols), ensure_ascii=False).encode("utf-8")
+            body = json.dumps(model(rows, view, self.now(), inboxes), ensure_ascii=False).encode("utf-8")
+            files = files_of(rows)
             with self.cond:
-                self.watching = [os.path.join(x, deliver.LOG) for x in inboxes] + self.md
+                self.files = files
+                self.watching = [os.path.join(x, deliver.LOG) for x in inboxes]
                 self.sig = sig if self.watching == [s[0] for s in sig] else self.signature()
                 self.body, self.dirty, self.last = body, False, time.monotonic()
                 self.version += 1
@@ -389,6 +434,17 @@ class Snapshot:
             self.build()
         with self.cond:
             return self.body, self.version
+
+    def text(self, receipt):
+        """/text: 受付の頼みの本文と納品の要約の字の JSON（{"id", "texts": [{"kind", "id", "at", "path", "text"}]}）。読むのは、今の台帳の
+        行の file に書かれたファイル（files_of）だけで、要求からパスは受け取らない。受付が台帳に無いか、どのファイルも読めなければ None。"""
+        self.fresh()
+        with self.cond:
+            files = list(self.files.get(receipt) or [])
+        texts = [{**f, "text": t} for f in files if (t := _read(f["path"])) is not None]
+        if not texts:
+            return None
+        return json.dumps({"id": receipt, "texts": texts}, ensure_ascii=False).encode("utf-8")
 
     def watch(self, stop):
         while not stop.wait(POLL):
@@ -437,10 +493,16 @@ def handler(snap, page):
                 return self._send(200, "application/json; charset=utf-8", snap.fresh()[0])
             if path == "/health":
                 return self._send(200, "application/json; charset=utf-8",
-                                  json.dumps({"app": APP, "version": version(), "pid": os.getpid(), "cwd": os.getcwd(),
-                                              "md": snap.md}, ensure_ascii=False).encode("utf-8"))
+                                  json.dumps({"app": APP, "version": version(), "pid": os.getpid(), "cwd": os.getcwd()},
+                                             ensure_ascii=False).encode("utf-8"))
             if path == "/events":
                 return self._events()
+            if path == "/text":
+                query = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+                body = snap.text((query.get("id") or [""])[0])
+                if body is None:
+                    return self._send(404, "text/plain; charset=utf-8", b"not found\n")
+                return self._send(200, "application/json; charset=utf-8", body)
             return self._send(404, "text/plain; charset=utf-8", b"not found\n")
 
         def _events(self):
@@ -499,10 +561,10 @@ def _stop(info, port):
     return False
 
 
-def _spawn(cwd, port, md):
+def _spawn(cwd, port):
     log = os.path.expanduser(LOG)
     os.makedirs(os.path.dirname(log), exist_ok=True)
-    cmd = [sys.executable, os.path.join(HERE, "dispatch.py"), "--board", "--port", str(port)] + [x for p in md for x in ("--md", p)]
+    cmd = [sys.executable, os.path.join(HERE, "dispatch.py"), "--board", "--port", str(port)]
     with open(log, "a", encoding="utf-8") as out:
         subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
     for _ in range(100):
@@ -520,11 +582,6 @@ def serve(a, ports, cwd):
         print(f"止めた: {cwd} が git でないので、台帳をたどる元の受付箱が決まらない（会社の本社か部署の場所から打つ）")
         return 2
     port = a.port or PORT
-    md = [os.path.abspath(os.path.expanduser(p)) for p in a.md or []]
-    missing = [p for p in md if not os.path.isfile(p)]
-    if missing:
-        print(f"止めた: --md のファイルが無い: {'・'.join(missing)}")
-        return 2
     url = f"http://localhost:{port}/"
     info = running(port)
     if info and a.restart:
@@ -540,12 +597,12 @@ def serve(a, ports, cwd):
         print(f"止めた: ポート {port} はほかの物が使っている（--port で替える）")
         return 2
     if a.detach:
-        if not _spawn(cwd, port, md):
+        if not _spawn(cwd, port):
             return 1
         print(f"裏で起動した: {url}（VS Code の Remote-SSH なら「ポート」のパネルで {port} を開く。入れ替えは --restart、止めるには "
               f"{url}health の pid を確かめて kill）")
         return 0
-    snap = Snapshot([deliver.inbox_of(common)], md, ports.git.common_dir)
+    snap = Snapshot([deliver.inbox_of(common)], ports.git.common_dir)
     snap.build()
     with open(PAGE, "rb") as f:
         page = f.read()

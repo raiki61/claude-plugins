@@ -48,6 +48,7 @@ try:
     import gitx  # noqa: E402
     import todo  # noqa: E402
     from nodes import deliver, handover, land, launch, ledger, provision, remind, role, sync, tools, tree, wake  # noqa: E402
+    from nodes import goal as G  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # Stop のフックはどの会話の終わりにも走るので、古い Python（tomllib の無い 3.10 以前）でも traceback を出さず、短い言葉で
     # 知らせて会話を止めない（終了の値 1 は、Claude Code が会話を止めない誤りとして stderr を見せる）。ターンごとに出さず、
@@ -436,9 +437,11 @@ def nudge_line(held, boss, now=None, fell=True):
             "済んでいれば要約を納品のコマンド（--deliver）で返し、途中なら続けてから返す。")
 
 
-def ask(a, ports, cwd, task, sent=None):
+def ask(a, ports, cwd, task, sent=None, goal=None):
     """--ask。task は dispatch._task（部署を立てる道）。終了の値を返す。--forward なら、打った場所が受けている頼みを、この頼みで
-    回したとして閉じる（forwarded）。sent を渡せば、頼みが宛先に届いたとき回した先の頼みの id と宛先（to）を書く（_ask と同じ）。"""
+    回したとして閉じる（forwarded）。sent を渡せば、頼みが宛先に届いたとき回した先の頼みの id と宛先（to）を書く（_ask と同じ）。
+    goal は入口の --ask の結び忘れの規則（goals.for_ask の辞書。_ask が cause を決めた後で判じる）。内部の呼び元（リマインダー・起動・
+    合図・PR のスレッド）は渡さず、規則を掛けない。"""
     held = None
     if getattr(a, "forward", False):
         at, moved = own_place(ports, cwd)   # 回して閉じるのは、打った会話の部署が受けた頼み（打った場所の部署の物でなく）
@@ -450,7 +453,7 @@ def ask(a, ports, cwd, task, sent=None):
             print("止めた: --forward は、受けた頼みをまだ納品していない部署か窓口の場所から打つ（回す元の頼みが無い）")
             return 2
     sent = {} if sent is None else sent
-    rc = _ask(a, ports, cwd, task, sent)
+    rc = _ask(a, ports, cwd, task, sent, goal)
     if held and rc == 0:
         if a.dry_run:
             print(f"- 回した元: 受付 {held} を閉じ、回した先を台帳に書く（頼み元 {mine.get('boss') or '-'} の会話は起動しない）")
@@ -507,8 +510,9 @@ def refusal(head, bad):
     return "\n".join(head + [f"  {x}" for x in bad] + [deliver.ASK_FORMAT, again])
 
 
-def _ask(a, ports, cwd, task, sent):
-    """--ask の本体。頼みが宛先に届いた（送った・積んだ・同じ中身が動いている）なら、sent に回した先の頼みの id と宛先（to）を書く。"""
+def _ask(a, ports, cwd, task, sent, goal=None):
+    """--ask の本体。頼みが宛先に届いた（送った・積んだ・同じ中身が動いている）なら、sent に回した先の頼みの id と宛先（to）を書く。
+    goal（ask の docstring）が目標を持てば、頼みの行を書いた時と、同じ中身の頼みを使い回した時に goal_link を書く（log_goal_link）。"""
     body = text_of(a, "--ask", "頼み")
     if body is None:
         return 2
@@ -620,6 +624,16 @@ def _ask(a, ports, cwd, task, sent):
             "boss-pane": windows.own_pane(here, sid, panes) if sid else None,
             "boss-inbox": deliver.inbox_of(here_common) if here_common else inbox}
     cause = cause_of(a, here, ports)
+    goal = goal or {}
+    if goal.get("required") and not cause and not goal.get("goal") and not goal.get("single"):
+        # 結び忘れを止める（設計 docs/specs/2026-12-05-goals-board-design.md の 3）。台帳に目標の在る会社のルートの頼みは、目標に結ぶか単発と言う
+        print("\n".join(notes + ["止めた: この会社の台帳には目標（goal の行）が在るので、ルートの頼み（打った場所が受けている頼みが無い）は"
+                                 "目標に結ぶか単発と言う。--under <目標>（g- 付きの id か 6 文字。--goals で見る）で結ぶか、"
+                                 "--single で単発の頼みにする"]))
+        return 2
+    if goal.get("goal"):
+        named_goal = goal.get("title") or goal["goal"]
+        notes.append(f"目標『{named_goal}』（{goal['goal']}）の下に結ぶ。報告に「目標『{named_goal}』の下」と添える")
     cause_boss = cause_boss_of(a, here, ports, cause)
     tool = getattr(a, "tool_boss", None)   # 機械のツールが片づかずに回した頼み（calls.hand_over）の、ツールの役の名前
     if getattr(a, "from_boss", None) or (tool and not (name or sid)):
@@ -655,6 +669,8 @@ def _ask(a, ports, cwd, task, sent):
         digest = deliver.digest(body)
         if pending and dept["attrs"].get("ask-digest") == digest:
             sent.update(id=held, to={"company": company["name"], "name": dept["attrs"].get("name"), "role": role})
+            if not a.dry_run:   # 使い回す頼みも目標に結ぶ（結ぶと出したのに行が無い、を作らない）
+                log_goal_link(goal, held, name, ports)
             print("\n".join(notes + [f"頼み {held} → {where}  同じ中身の頼みが動いている（新しく積まない）"]))
             return 0
         dest_common = ports.git.common_dir(company["root"])
@@ -666,7 +682,7 @@ def _ask(a, ports, cwd, task, sent):
             return queue_ask(a, ports, notes, where, d, dest_inbox, place_dir, to, heard, digest,
                              {"id": ask_id, "sender": sender, "body": body, "title": title, "inbox": inbox, "required": required, "boss": boss,
                               "fresh": fresh, "links": links, "from": origin, "company": company["name"], "role": role,
-                              "own": self_ask},
+                              "own": self_ask, "goal": goal},
                              accounts_, sessions_, company["root"], sent)
         if to_self_queue:
             # この会話のターンの終わりの待ち受け（wake_hook）が、今の頼みの後に渡す。窓には打たない（打つと、動いているこの会話の入力に混ざる）
@@ -750,6 +766,7 @@ def _ask(a, ports, cwd, task, sent):
                         **links, "from": origin,
                         "to": {"company": company["name"], "name": a.task, "role": role, "branch": a.branch,
                                "path": got and got["path"], "pane": None}, "file": path, "title": title})
+    log_goal_link(goal, ask_id, name, ports)
     if status == "sent":
         sent.update(id=ask_id, to={"company": company["name"], "name": a.task, "role": role})
     print("\n".join(notes + [f"頼み {ask_id} → {company['name']}/{a.task}（新しく立てた部署）  {status}", f"- 本文: {path}"]))
@@ -856,6 +873,7 @@ def queue_ask(a, ports, notes, where, dept, dest_inbox, place_dir, to, heard, di
         sent.update(id=same.get("id"), to=dest)
         if not a.dry_run:
             notes += wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_, source)
+            log_goal_link(ask.get("goal"), same.get("id"), (ask.get("from") or {}).get("name"), ports)
         print("\n".join(notes + [f"頼み {same.get('id')} → {where}  同じ中身の頼みが順番待ちに積まれている（新しく積まない）"]))
         return 0
     file = os.path.join(ask["inbox"], f"{ask['id']}-ask.md")
@@ -879,6 +897,7 @@ def queue_ask(a, ports, notes, where, dept, dest_inbox, place_dir, to, heard, di
         same = next((q for q in wake.queued(dest_inbox, place_dir) if q.get("digest") == digest), None)
         if same:
             sent.update(id=same.get("id"), to=dest)
+            log_goal_link(ask.get("goal"), same.get("id"), (ask.get("from") or {}).get("name"), ports)   # dry-run は錠の前で返っている
             print("\n".join(notes + [f"頼み {same.get('id')} → {where}  同じ中身の頼みが順番待ちに積まれている（新しく積まない）"]))
             return 0
         wake.enqueue(dest_inbox, place_dir, {"id": ask["id"], "to": to, "file": path, "line": line, "digest": digest, "marks": marks,
@@ -906,6 +925,7 @@ def queue_ask(a, ports, notes, where, dept, dest_inbox, place_dir, to, heard, di
                                **ask["links"], "from": ask["from"], "to": {"company": ask["company"], "name": dept["attrs"].get("name"),
                                                           "role": ask["role"], "branch": dept["branch"], "path": dept["path"],
                                                           "pane": None, "wake": to}, "file": path, "title": ask.get("title")})
+    log_goal_link(ask.get("goal"), ask["id"], (ask.get("from") or {}).get("name"), ports)
     sent.update(id=ask["id"], to=dest)
     print("\n".join(notes + [f"頼み {ask['id']} → {where}  {detail}", f"- 本文: {path}"]))
     return 0
@@ -1347,6 +1367,13 @@ def _log_taken(item, record, also=()):
     両方に残す）。記録の行なので、to は辞書にする（to が字の行は待ち受けが知らせと読み、宛先の会話を再開させる。設計の 3.1）。"""
     boss_inbox = (item.get("marks") or {}).get("boss-inbox")
     _log_each([_queue_inbox(item), boss_inbox, *also], record)
+
+
+def log_goal_link(goal, ask_id, by, ports):
+    """--ask … --under <目標>: 頼みの行を書いた時（同じ中身の頼みを使い回した時はその受付番号で）に、頼みを目標に結ぶ goal_link の行を、目標の最初の行が在る受付箱
+    （goal の inbox。goals.for_ask）に書く。目標の無い頼み（--single・内部の呼び元）は何も書かない。"""
+    if goal and goal.get("goal"):
+        deliver.log(goal["inbox"], G.link_row(deliver.new_id(ports.now()), ports.now(), ask_id, goal["goal"], by))
 
 
 def _log_ask(inbox, boss_inbox, record):

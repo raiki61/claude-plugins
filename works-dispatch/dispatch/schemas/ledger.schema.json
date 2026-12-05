@@ -11,7 +11,7 @@
         "properties": {
           "kind": {"type": "string", "enum": ["ask", "queued", "handed", "held", "taken", "reordered", "withdrawn", "forwarded", "deliver",
                                               "note", "say", "waiting", "resumed", "nudged", "knot", "start", "moved", "followed", "keepalive", "compact", "hopped", "retired", "retiring", "call", "miss",
-                                              "remind", "reminded", "remind-done", "handover", "settled"]},
+                                              "remind", "reminded", "remind-done", "goal", "goal_update", "goal_link", "handover", "settled"]},
           "id": {"type": ["string", "null"]},
           "at": {"type": "number"},
           "status": {"type": ["string", "null"]},
@@ -30,6 +30,15 @@
           "holder": {"type": "string"},
           "on": {"type": ["number", "null"]},
           "after": {"type": "array", "items": {"type": "string"}},
+          "parent": {"type": ["string", "null"]},
+          "due": {"type": ["string", "null"]},
+          "summary": {"type": ["string", "null"]},
+          "source": {"type": "string", "enum": ["owner", "ai"]},
+          "order": {"type": ["integer", "null"]},
+          "momentum": {"type": ["string", "null"], "enum": ["on_track", "at_risk", "behind", null]},
+          "momentum_note": {"type": ["string", "null"]},
+          "by": {"type": ["string", "object", "null"]},
+          "goal": {"type": ["string", "null"]},
           "holders": {
             "type": "array",
             "items": {

@@ -86,6 +86,11 @@ KINDS = {
     "remind-done": None,  # リマインダーを閉じた（--remind-done）
     "settled": None,      # 持ち主が担当者の残った疑問を閉じた（--settle。deliver に納品の受付、ask に頼み、n に閉じた問いの番号〔無ければ
                           # その納品の持ち主の問いの全部〕、why に訳。board.py）
+    "goal": None,         # 目標を立てた・直した（--goal・--goal-set・--goal-import。id は目標の id〔g- と 16 進の 6 文字〕で、頼みではない。
+                          # 同じ id の行を時刻の順に当て、行に在るフィールドだけ上書きする。parent が親の目標〔2 段まで〕。nodes/goal）
+    "goal_update": None,  # 目標の進みの一言（--goal-update。goal が目標の id、ask は任意で、どの頼みについての記録か。頼みの状態は変えない）
+    "goal_link": None,    # 頼みを目標に結んだ・外した（--ask … --under・--goal-link。ask が頼み、goal が目標の id か null〔外す〕。
+                          # 1 つの頼みについては一番新しい行が効く。頼みの状態は変えない。nodes/goal.links）
     "handover": None,     # 部署か窓口の受け持ちをほかの部署へ移した（--handover。status は started と done。nodes/handover.py）。
                           # 移すときに写し直した知らせの行は、元の行の種類のまま handover に引き継ぎの id、copied に元の行の鍵を持つ
 }
