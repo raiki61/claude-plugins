@@ -3,7 +3,7 @@
 プログラムどうし、モデルとプログラム、外のツールとプログラムの間で、機械が読んで分岐や数え上げに使う値（以下「機械が読む値」）をどう渡し、どう読むか。
 読むのは、プラグインのコード（Python・シェル・フック）とスキルの出力の形を書く・直す各担当と、この標準を機械で守らせる検査を書く点検。
 
-対象は [README](README.md) の「対象」の 6 つのプラグイン（attention・convergence-loops・gates・graphloops・tiers・works-dispatch）と、ルートの `scripts/`・`tests/`。
+対象は [README](README.md) の「対象」の 5 つのプラグイン（attention・convergence-loops・gates・tiers・works-dispatch）と、ルートの `scripts/`・`tests/`。
 
 急ぐのは、下の「なぜ要るか」の例のうち今壊れている 1 件（attention）だけで、ほかは壊れる余地。新しく書くコードは今日からこの標準に合わせ、今ある物は [README](README.md) の台帳に載せた頼みで各担当が順に直す。
 

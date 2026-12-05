@@ -59,6 +59,6 @@ major（X.0.0）は `--land` では上がらない。今の版はどれも 0.x �
 
 ## tag を作らない理由と、依存の版の範囲
 
-- graphloops は `dependencies` に convergence-loops の版の範囲（下限）を書いている。Claude Code の文書は、範囲に合う git の tag から入れると書くが、相対パスの plugin（このリポジトリの全部）で範囲に合う tag が無いときは、marketplace の今の写しを使い、読み込むときに範囲を確かめ、外れていれば依存する側を無効のままにする（[公式の文書](https://code.claude.com/docs/en/plugins/dependencies)）。tag を作らないこのリポジトリでは、依存は main の今の版で解決する。
-- だから graphloops の下限を上げるのは、graphloops が新しい版の口を呼ぶようになったときだけにし、上げるなら同じ main に convergence-loops のその版が先に入っていること。下限が main の版より上だと、graphloops が読み込まれない。`graphloops/tests/py/test_intake.py` が、下限がリポジトリの convergence-loops の版以下であることを確かめる。
+- 今は、`dependencies` に版の範囲を書いているプラグインは無い（graphloops が convergence-loops の下限を書いていたが、2026-12-06 にプラグインごと消した）。Claude Code の文書は、範囲に合う git の tag から入れると書くが、相対パスの plugin（このリポジトリの全部）で範囲に合う tag が無いときは、marketplace の今の写しを使い、読み込むときに範囲を確かめ、外れていれば依存する側を無効のままにする（[公式の文書](https://code.claude.com/docs/en/plugins/dependencies)）。tag を作らないこのリポジトリでは、依存は main の今の版で解決する。
+- だから範囲を書くなら、下限を上げるのは、依存する側が新しい版の口を呼ぶようになったときだけにし、上げるなら同じ main に依存される側のその版が先に入っていること。下限が main の版より上だと、依存する側が読み込まれない。
 - [ADR 0066](adr/0066-release-tags-and-changelog.md) は tag の名前の形（`<plugin の名前>--v<版>`）と付ける commit を決めたが、tag は 1 つも作っていない（2026-10-15 に `git ls-remote --tags origin` で 0 件）。その決めは [ADR 0073](adr/0073-land-bumps-and-no-tags.md) が置き換えた。

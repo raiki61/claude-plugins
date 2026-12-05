@@ -14,7 +14,7 @@
 
 外の物とは、Claude Code・herdr（端末を作業ごとの窓に分け、中の Claude Code の会話を外から操作するツール）・gh・git の版、会話の記録の置き場、設定、会社の形などを指す。
 
-対象は [README](README.md) の「対象」の 6 つのプラグイン（attention・convergence-loops・gates・graphloops・tiers・works-dispatch）と、ルートの `scripts/`・`tests/`・CI（`.github/workflows/`）。
+対象は [README](README.md) の「対象」の 5 つのプラグイン（attention・convergence-loops・gates・tiers・works-dispatch）と、ルートの `scripts/`・`tests/`・CI（`.github/workflows/`）。
 [機械が読む値の受け渡しの標準](machine-readable-values.md)は、値の渡し方と読み方を決める。この標準はその続きで、読み方が正しくても時間や外の変化で静かに壊れる物を扱う。
 
 急ぐ物（今壊れている物）: 下の「なぜ要るか」の例のうち、最後の 1 件を除く 5 件。最後の 1 件は、壊れる日が近い物。例に挙げなかった残りの物も、各担当への頼みと一緒に [README](README.md) の台帳の 4 回目に並べた。

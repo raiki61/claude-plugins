@@ -1,6 +1,8 @@
 <!-- coldread:skip research-loop のグラフの内部の設計の記録。持ち主とエージェントが保守する -->
 # research-loop の仕様（人が読む側）
 
+**graphloops は 2026-12-06 にプラグインごと消した（頼み 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
+
 ## 何の文書か
 
 `/research-loop` は、このリポジトリが配る Claude Code のプラグイン（AI 開発支援ツール Claude Code に足す拡張）`convergence-loops` の 4 本のコマンドの 1 つで、設計・手法・技術選定の見立てを、業界や学界の一次情報で校正してから自分のドメインに最適化する。回す手順は手順書 `skills/research-loop/`（本文 `SKILL.md` と段ごとの `references/`）に散文で、記録の検査は検証器 `scripts/research-record.py`（Python）に書いてある。この 2 つが散文版（`/research-loop`）の正本である。

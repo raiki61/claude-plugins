@@ -17,7 +17,6 @@ This marketplace ships 9 plugins. Install only the ones you need. If you are not
 | **convergence-loops** | Repeats a review, research, diagnosis, or first-read check of a document, each round with a fresh reviewer, until no new problems turn up | [README](convergence-loops/README.md) |
 | **gates** | Hooks that block a GitHub post until a reader with no context (an AI subagent) can follow it, and report on documents you write | [README](gates/README.md) |
 | **attention** | Shows which of your open pull requests and issues is waiting for you, and where you left off | [README](attention/README.md) |
-| **graphloops** | The review and research of convergence-loops, with a program instead of the conversation driving the steps | [README](graphloops/README.md) |
 | **works** | Sends a fix request for your repository to darkfactory, a multi-step AI workflow that runs on Archon | [README](works/README.md) |
 | **works-factory** | Sends a fix request to the factory in [raiki61/works-factory](https://github.com/raiki61/works-factory) | [SKILL.md](works-factory/skills/works-factory/SKILL.md) |
 | **works-dispatch** | Opens a Claude Code session in its own workspace for each task, hands it the request, and has it return a summary | [README](works-dispatch/README.md) |
@@ -33,7 +32,7 @@ Inside Claude Code, add the marketplace, then install the plugins you need.
 /plugin install convergence-loops@raiki61
 ```
 
-From a terminal, these lines do the same, with one extra line first. The first line adds Anthropic's official marketplace (`claude-plugins-official`), which lists pr-review-toolkit, a plugin that convergence-loops depends on. Claude Code adds that marketplace by itself the first time anyone starts an interactive session on the machine, so the first line is only needed if that has never happened. Without it, the install prints a warning that pr-review-toolkit was not installed, and convergence-loops (and graphloops, which depends on it) do not load.
+From a terminal, these lines do the same, with one extra line first. The first line adds Anthropic's official marketplace (`claude-plugins-official`), which lists pr-review-toolkit, a plugin that convergence-loops depends on. Claude Code adds that marketplace by itself the first time anyone starts an interactive session on the machine, so the first line is only needed if that has never happened. Without it, the install prints a warning that pr-review-toolkit was not installed, and convergence-loops does not load.
 
 ```bash
 claude plugin marketplace add anthropics/claude-plugins-official

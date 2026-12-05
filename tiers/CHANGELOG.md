@@ -6,6 +6,10 @@ tiers（プラグインが要る外のツールが PC にそろっているか�
 
 ## [Unreleased]
 
+### Changed
+
+- `docs/from-other-plugins.md` の、gh で PR を読む・投稿するプラグインの一覧から、2026-12-06 にプラグインごと消した graphloops を外した（頼み 1727d2）。
+
 ## [0.14.4] - 2026-12-05
 
 ### Fixed

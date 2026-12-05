@@ -14,4 +14,4 @@ works-dispatch が最初につないだ（`--check`）。ほかのプラグイ�
 
 - works（darkfactory）: 要る段は 3 に見えるが、works は Archon を自分で取ってきて隔離した家に置く（`works/dev/archon.sh`）ので、PATH の `archon` を要らない。つなぐときは段 1（gh。Archon を gh release で取るため）と works の自前の確かめ（uv と claude）にするか、tiers に「Archon を自分で取る」場合の点検を足すかを、works の側で決める。
 - attention（whose-turn・catchup）: gh を使うので段 1。
-- convergence-loops・graphloops・gates: gh で PR を読む・投稿する所が有る。段 0 か 1 かは、gh が無いときに何が止まるかを各プラグインで見て決める。
+- convergence-loops・gates: gh で PR を読む・投稿する所が有る。段 0 か 1 かは、gh が無いときに何が止まるかを各プラグインで見て決める。

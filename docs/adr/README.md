@@ -1,5 +1,7 @@
 # 決定の記録（ADR）
 
+**graphloops は 2026-12-06 にプラグインごと消した（頼み 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
+
 graphloops の設計で決まったこと（人が決めたこと・判定を経て決着した論点・人の委任で回す側が推しで決めたこと）を、1 決定 1 ファイルで残す置き場。ADR は Architecture Decision Record（設計の決定の記録）の略。読むのは、このリポジトリの設計を直す人と AI で、直す前に、同じ論点がもう決まっていないかを下の一覧で確かめるときに開く。急いで読む物ではない。
 
 ## 平易版（3 行）

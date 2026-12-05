@@ -1,6 +1,8 @@
 <!-- coldread:skip firstread-loop のグラフの内部の設計の記録。持ち主とエージェントが保守する -->
 # firstread-loop の仕様（人が読む側）
 
+**graphloops は 2026-12-06 にプラグインごと消した（頼み 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
+
 読み手は、`/firstread-loop` の流れを図で掴みたい人と、そのグラフ実行版を作る・手順書や検証器を直す人。依頼や期限は無く、仕様を引くための文書で、読んだ人が何かを決める必要は無い。
 
 ## 何の文書か
