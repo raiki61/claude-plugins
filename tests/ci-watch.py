@@ -72,7 +72,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "works-dispatch" / "dispatch"))
 import gitx  # noqa: E402
 import todo  # noqa: E402
-from nodes import deliver, ledger, tools  # noqa: E402
+from nodes import deliver, tools  # noqa: E402
+from taskcore import ledger  # noqa: E402
 
 TOOL = "ci-watch"   # 会社の形の [[roles.tools]] の name。works-dispatch の外れの行の tool と比べて、このツールのタスクを見分ける（handed_asks）
 STATE = "ci-watch.json"
