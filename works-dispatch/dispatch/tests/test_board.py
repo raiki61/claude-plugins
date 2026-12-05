@@ -210,7 +210,9 @@ class States(unittest.TestCase):
                 "f": "failed",            # 届かなかった
                 "h": "working", "i": "working",   # 順番待ち・作業中
                 "j": "completed"}         # 回して閉じた
-        self.assertEqual({k: self.asks[x[k]]["state"] for k in want}, want)
+        self.assertEqual({k: self.asks[x[k]]["own"] for k in want}, want)
+        # 札（state）は木の状態: 回した先 k が作業中の間は、回して閉じた j も作業中と出す（Rollup）。ほかは木の下が無いので自分の状態のまま
+        self.assertEqual({k: self.asks[x[k]]["state"] for k in want}, {**want, "j": "working"})
 
     def test_entries_carry_the_key_and_owner_questions_only_when_input_required(self):
         x = self.asks
@@ -407,16 +409,95 @@ class Single(unittest.TestCase):
         self.assertEqual(ids(got["single"]), [N, E])   # 開いた目標（G3）の頼みの子でも、閉じた目標（G4）に結んだ N は単発の頭に出る
         self.assertEqual(ids(got["single"][1]["children"]), [K])   # 閉じた目標から移した頼みの子は、その木に付いて出る
 
-    def test_a_moving_ask_under_a_finished_one_becomes_a_head(self):
+    def test_a_finished_ask_with_a_moving_child_stays_the_head(self):
         E, K = rid(1), rid(2)
         got = run(GOALS + [ask(E, 8), delivered(D1, E, 9, []), ask(K, 10) | {"cause": E}])
-        self.assertEqual(ids(got["single"]), [K])   # 済んだ E は出さず、その下で動いている K を頭に出す
+        self.assertEqual(ids(got["single"]), [E])   # 納品の来た E も、下の K が動いている間は木の頭に出し、K を木に付ける
+        self.assertEqual(ids(got["single"][0]["children"]), [K])
+        self.assertEqual(got["single"][0]["state"], "working")
+
+    def test_a_moving_ask_under_a_finished_one_in_a_closed_goal_becomes_a_head(self):
+        E, K = rid(1), rid(2)
+        got = run(GOALS + [ask(E, 8), link(1, 8.5, E, G1), delivered(D1, E, 9, []), ask(K, 10) | {"cause": E}, link(2, 10.5, K, G4)])
+        self.assertEqual(ids(got["single"]), [K])   # 親が開いた目標の木に出て、K だけが閉じた目標に結ばれていれば、K を頭に出す
+        self.assertEqual(goal_in(got["goals"], G1)["asks"][0]["state"], "working")   # 親の札は、目標をまたいでも下から繰り上げる
 
     def test_a_moving_ask_below_a_finished_one_under_a_moving_root_is_drawn_once(self):
         A_, B_, C_ = rid(1), rid(2), rid(3)
         got = run(GOALS + [ask(A_, 8), ask(B_, 9) | {"cause": A_}, delivered(D1, B_, 10, []), ask(C_, 11) | {"cause": B_}])
         self.assertEqual(ids(got["single"]), [A_])   # C は A の木の中（済んだ B の下）に 1 度だけ出て、頭には出ない
         self.assertEqual(ids(got["single"][0]["children"][0]["children"]), [C_])
+
+
+class Rollup(unittest.TestCase):
+    """木の状態（設計 5「木の状態」。頼み c4776f）: 自分は済・取り消しでも、木の下（子と続き。孫から先も）に済・取り消しでない頼みが
+    在れば、札（項目の state）は下の状態を入力待ち → 作業中 → 失敗 の順で繰り上げ、「済」に入れない。自分の状態は own に残す。"""
+
+    def setUp(self):
+        self.P, self.C, self.K, self.F = rid(1), rid(2), rid(3), rid(4)
+
+    def entry(self, got, i):
+        return asks_of(got)[i]
+
+    def test_a_delivered_parent_with_a_working_child_is_working_and_not_done(self):
+        P, C = self.P, self.C
+        got = run([ask(P, 1), ask(C, 2) | {"cause": P}, delivered(D1, P, 3, [])])
+        e = self.entry(got, P)
+        self.assertEqual((e["state"], e["own"], e["below"], e["key"]), ("working", "completed", {"working": 1}, f"{P}:working"))
+        self.assertNotIn(P, {i["id"] for i in got["done"]["items"]})
+        self.assertEqual(ids(got["single"]), [P])
+        self.assertEqual(self.entry(got, C)["below"], {})   # 自分が済でない頼みは繰り上げない
+
+    def test_a_parent_whose_children_are_all_finished_is_done_at_the_last_close(self):
+        P, C, K = self.P, self.C, self.K
+        got = run([ask(P, 1), ask(C, 2) | {"cause": P}, ask(K, 3) | {"cause": P}, delivered(D1, P, 4, []),
+                   delivered(D2, C, 5, []), {"id": K, "kind": "withdrawn", "at": 6}])
+        e = self.entry(got, P)
+        self.assertEqual((e["state"], e["own"], e["below"], e["key"]), ("completed", "completed", {}, f"{P}:completed"))
+        self.assertEqual(got["single"], [])
+        at = {i["id"]: i["at"] for i in got["done"]["items"]}
+        self.assertEqual((at[P], at[C]), (6, 5))   # 「済」の並びの時刻は、木の中で一番遅く閉じた時刻（P は取り消しの K の 6）
+
+    def test_a_child_waiting_for_the_owner_lifts_the_parent_but_only_the_child_is_the_owners_turn(self):
+        P, C, K = self.P, self.C, self.K
+        f = "/s/d.md"
+        got = run([ask(P, 1), ask(C, 2) | {"cause": P}, ask(K, 3) | {"cause": P}, delivered(D1, P, 4, []),
+                   delivered(D2, C, 5, [CHOOSE], f)], read={f: summary_text([{"question": "どちら", "holder": "owner:choose"}])}.get)
+        e = self.entry(got, P)
+        self.assertEqual((e["state"], e["own"], e["below"]), ("input_required", "completed", {"input_required": 1, "working": 1}))
+        self.assertEqual(e["questions"], [])   # 問いは子の項目に付ける
+        self.assertEqual(ids(got["turn"]["asks"]), [C])   # 「あなたの番」は自分が入力待ちの子だけ
+        self.assertEqual(self.entry(got, C)["questions"], [{"kind": "choose", "text": "どちら"}])
+
+    def test_two_levels_and_follows_lift_every_finished_ask_above_the_moving_one(self):
+        P, C, K, F = self.P, self.C, self.K, self.F
+        # P の子 C、C の子 K（作業中）。P の納品の残った疑問の担当者にした頼み F（続き）は失敗
+        back = {"id": D1, "kind": "deliver", "ask": P, "at": 6, "from": {"name": "担当"}, "file": None,
+                "holders": [{"holder": F, "ask": F}]}
+        got = run([ask(P, 1), ask(C, 2) | {"cause": P}, ask(K, 3) | {"cause": C}, ask(F, 4, status="failed"),
+                   delivered(D2, C, 5, []), back])
+        p, c = self.entry(got, P), self.entry(got, C)
+        self.assertEqual((p["state"], p["below"]), ("working", {"working": 1, "failed": 1}))   # 作業中が失敗より先
+        self.assertEqual((c["state"], c["own"], c["below"]), ("working", "completed", {"working": 1}))
+        self.assertEqual(ids(got["single"]), [P])
+        self.assertEqual(ids(got["single"][0]["children"]), [C, F])
+        self.assertEqual(ids(got["single"][0]["children"][0]["children"]), [K])
+        self.assertEqual(got["done"]["items"], [])
+
+    def test_a_canceled_parent_or_only_failed_children_are_lifted_too(self):
+        P, C, K, F = self.P, self.C, self.K, self.F
+        got = run([ask(P, 1), ask(C, 2) | {"cause": P}, {"id": P, "kind": "withdrawn", "at": 3},
+                   ask(K, 4), ask(F, 5, status="failed") | {"cause": K}, delivered(D1, K, 6, [])])
+        self.assertEqual((self.entry(got, P)["state"], self.entry(got, P)["own"]), ("working", "canceled"))
+        self.assertEqual((self.entry(got, K)["state"], self.entry(got, K)["below"]), ("failed", {"failed": 1}))
+        self.assertEqual(got["done"]["items"], [])
+
+    def test_a_loop_through_follows_ends(self):
+        P, C = self.P, self.C
+        back = {"id": D2, "kind": "deliver", "ask": C, "at": 4, "from": {"name": "担当"}, "file": None,
+                "holders": [{"holder": P, "ask": P}]}
+        got = run([ask(P, 1), ask(C, 2) | {"cause": P}, delivered(D1, P, 3, []), back])
+        self.assertEqual((self.entry(got, P)["state"], self.entry(got, C)["state"]), ("completed", "completed"))
 
 
 class Done(unittest.TestCase):
@@ -763,6 +844,17 @@ class Page(unittest.TestCase):
             tags[state] = found[-1]
         self.assertEqual(len(set(tags.values())), len(STATE_LABELS), tags)   # 状態ごとに別の札（色を分ける class などが違う）
 
+    def test_a_finished_task_with_moving_subtasks_shows_the_lifted_state_and_why(self):
+        P, C = rid(350), rid(351)
+        data = projected([ask(P, 1, title="親のタスク"), ask(C, 2, title="子のタスク") | {"cause": P}, delivered(rid(352), P, 3, [])],
+                         now=time.time())
+        got = browse(data)
+        self.assertEqual(got["errors"], [])
+        _, text = last_render(got)
+        self.assertIn("サブタスク 進行中 1", text)   # 親の札は進行中に繰り上げ、終わっていないサブタスクの数を札の横に出す
+        self.assertIn("このタスク自体は完了", html_writes(got))   # 繰り上げた訳は、乗せると出る字
+        self.assertEqual(data["done"]["total"], 0)   # 「完了」の表示には入れない
+
     def test_the_first_view_is_the_inbox_when_something_waits_and_the_chosen_view_is_kept(self):
         self.assertEqual(browse(self.data)["body"]["view"], "turn")   # 要対応に物が在れば「要対応」から
         quiet = dict(self.data, turn={"asks": [], "goals": [], "promote": []})
@@ -885,6 +977,18 @@ class PageNotices(unittest.TestCase):
             self.assertIn(key, stored)   # 知らせた鍵（受付と状態）を localStorage に覚える
         again = browse(self.d0, [self.d1], storage=first["storage"])   # 別のタブ・開き直しで、古い JSON から始まっても
         self.assertEqual(again["notificationsAfter"][-1], 0)
+
+    def test_a_lifted_state_is_told_by_the_subtask_and_completion_waits_for_the_whole_tree(self):
+        P, C = rid(880), rid(881)
+        rows = [ask(P, 1, title="親のタスク"), ask(C, 2, title="子のタスク") | {"cause": P}, delivered(rid(882), P, 3, [])]
+        wait = rows + [{"id": C, "kind": "waiting", "at": 4, "why": "答え"}]
+        end = wait + [delivered(rid(883), C, 5, [])]
+        got = browse(projected(rows), [projected(wait), projected(end)])
+        self.assertEqual(got["errors"], [])
+        # [読み込んだ後, つないだ直後の update, 子が回答待ち, 子が完了]。親の報告が届いても知らせず、子が回答待ちになったら子だけを
+        # 知らせ（親の札も回答待ちに繰り上がるが、親では知らせない）、子が完了して木の全部が終わったら親と子の完了を知らせる
+        self.assertEqual(got["notificationsAfter"], [0, 0, 1, 3])
+        self.assertIn("子のタスク", got["notifications"][0]["body"])
 
     def test_without_permission_no_browser_notification_is_made(self):
         for permission in ("denied", "default"):
