@@ -6,6 +6,8 @@ convergence-loops（`/review-loop`・`/research-loop`・`/doctor-loop`・`/first
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-05
+
 ### Changed
 
 - 記録の検証器（`scripts/review-record.py` など）が会話に出す量に上限を付けた（収束の判定と終了コードは変わらない）。`review-record.py` の履歴は、今の周の記録に在るキーと、消えて戻ったキーを全部出し、解けて戻っていないキーは消えたのが新しい物から 10 件まで出して、残りを「ほか N 件のキー（全部の推移は記録のディレクトリの round-<N>.json に在る）」と書く。問いの推移も同じ形。収束を妨げるもの・発行を妨げるものの一覧（review・firstread・research・doctor）は 20 件まで並べ（review は、保留の問いに帰属しない物＝今直せる物から選ぶ）、件数の見出しは全件のまま、残りを「ほか N 件（全部は記録に在る。出した分を直して打ち直すと次が出る）」と書く。
