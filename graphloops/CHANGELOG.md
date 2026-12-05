@@ -6,6 +6,10 @@ graphloops の版ごとの、利用者に効く違いを新しい順に並べる
 
 ## [Unreleased]
 
+### Removed
+
+- `init --no-engine-runners`（回す側のノードを会話がこなす道）を消した（0.23.0 の Deprecated に挙げた物。人の決定 2026-09-27）。打つと `init` が使い方の誤りで止まる。`launch.runner` を持つ graph（review-loop・review-loop-tdd）の `init` はいつも回し役なしの run になる。前の版で始めた盤面と、`launch.runner` を持たない graph（research-loop）の run は今までどおり会話が回す側のノードをこなす。
+
 ## [0.53.0] - 2026-11-30
 
 ### Changed

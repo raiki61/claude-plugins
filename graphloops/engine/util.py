@@ -46,7 +46,7 @@ class AnswerReject(Reject):
 
 # 回し役なしの run の盤面の印（state.engine_runners.handoff）。この版の init が書き、会話に返す（13）のは engine の不具合（盤面の矛盾）
 # だけになる——engine が起動できないノードは理由（instance の unlaunched）を持って人に渡る（runner.classify）。印の無い盤面（前の版で始めた run・
-# --no-engine-runners の run）は今までどおり会話がこなすノードを返す（人のゲートの答え 2026-09-27 の 3 周目の条件 2: 旧い盤面は警告して通す）
+# launch.runner を持たない graph の run）は今までどおり会話がこなすノードを返す（人のゲートの答え 2026-09-27 の 3 周目の条件 2: 旧い盤面は警告して通す）
 HANDOFF_DEFECTS = "defects"
 
 

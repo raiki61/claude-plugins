@@ -28,7 +28,7 @@ import vocab  # 同じディレクトリ。台本が返した判定語彙の到�
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from engine.advance import load_item  # noqa: E402 — 項目の正本（items/ のファイル）の読み方は engine が持つ
 from engine.board import Board  # noqa: E402
-from engine.util import TERMINAL_STATUS, Reject  # noqa: E402 — 終端の status は engine が正本（台本で並べ直さない）
+from engine.util import TERMINAL_STATUS, Reject, write_json  # noqa: E402 — 終端の status は engine が正本（台本で並べ直さない）
 
 # Windows の既定の標準出力は cp1252（日本語 Windows なら cp932）で、日本語を print すると
 # UnicodeEncodeError で落ちる。リポジトリの他の出力スクリプトと同じ型に揃える。
@@ -167,10 +167,10 @@ class Run:
             args += ["--input", kv]
         if unattended:
             args.append("--unattended")
-        # 台本は会話で回す筋書き（役の返答を done で返す）——回し役なしの既定を外し、会話で回す道を検査の範囲に保つ
-        runners = [] if "--engine-runners" in init_args else ["--no-engine-runners"]
-        args += [*(["--graph", str(graph)] if graph else []), *runners, *init_args]
+        args += [*(["--graph", str(graph)] if graph else []), *init_args]
         self.init = self.cmd(*args)
+        if self.init.returncode == 0 and "--engine-runners" not in init_args:   # 台本は会話で回す筋書き（役の返答を done で返す）——回し役なしの
+            older_board(self.dir)   # 印を外して前の版で始めた盤面にし、会話で回す道を検査の範囲に保つ（init --no-engine-runners は消した）
 
     def launch(self, node):
         """engine が走らせるノード（mode=engine_run）を launch で走らせる。返りは launch の 1 件の要約"""
@@ -879,21 +879,22 @@ def test_unfenced_delegates_only_when_named():
     print("チェックを外す口: init --unfenced-delegates の run だけ任せ先がチェックを外した形になり、外した事実と理由が盤面と notes に出る")
     run = Run("unfenced", checks=None)   # 宣言が無いので p0.local_checks は任せ先のノードとして出る（宣言が在れば engine_run）
 
-    def unfenced_next(name, *flags):
+    def unfenced_next(name, older=False):
         d2 = run.tmp / name
         r = subprocess.run([PY, str(LOOP), "init", "--loop", "review-loop", "--request", "q", "--dir", str(d2),
-                            "--validator", str(VALIDATOR), "--unfenced-delegates", "docker を使う CI（検査用）", *flags],
+                            "--validator", str(VALIDATOR), "--unfenced-delegates", "docker を使う CI（検査用）"],
                            cwd=run.repo, capture_output=True, text=True, encoding="utf-8", timeout=600)
-        check(r.returncode == 0, f"チェックを外した run を init できる（{flags}: {r.stderr[-120:]}）")
+        check(r.returncode == 0, f"チェックを外した run を init できる（{older}: {r.stderr[-120:]}）")
+        if older and r.returncode == 0:
+            older_board(d2)
         r = subprocess.run([PY, str(LOOP), "next", "--dir", str(d2)], cwd=run.repo, capture_output=True, text=True, encoding="utf-8", timeout=600)
         nx = json.loads(r.stdout) if r.returncode == 0 else {"ready": [], "notes": []}
         inst = next((i for i in nx["ready"] if i["node"] == "p0.local_checks"), {})
-        st = json.loads((d2 / "state.json").read_text(encoding="utf-8"))
-        trace = (d2 / "trace.jsonl").read_text(encoding="utf-8")
+        st, trace = json.loads((d2 / "state.json").read_text(encoding="utf-8")), (d2 / "trace.jsonl").read_text(encoding="utf-8")
         check((inst.get("unfenced") or {}).get("reason") == "docker を使う CI（検査用）"
               and st.get("unfenced_delegates", {}).get("reason") == "docker を使う CI（検査用）" and "unfenced_delegates" in trace
               and any("チェック" in n for n in nx.get("notes") or []),
-              f"外した事実が instance・state・trace・notes に残る（{flags}）")
+              f"外した事実が instance・state・trace・notes に残る（{older}）")
         return d2, inst
 
     _d, inst = unfenced_next("s-unfenced")
@@ -901,7 +902,7 @@ def test_unfenced_delegates_only_when_named():
     settings = json.loads(argv[argv.index("--settings") + 1]) if "--settings" in argv else {"sandbox": "?"}
     check((inst.get("launch") or {}).get("kind") == "delegate" and "sandbox" not in settings,
           f"回し役なしの run では engine がチェックを外した形（sandbox の設定を持たない）で起動する（{settings}）")
-    d2, inst = unfenced_next("s-unfenced-conv", "--no-engine-runners")
+    d2, inst = unfenced_next("s-unfenced-conv", older=True)   # 前の版で始めた盤面（回し役なしの印が無い）
     check(not inst.get("launch"), f"会話で回す run の任せ先は launch を持たない（{inst.get('launch')}）")
     r = subprocess.run([PY, str(LOOP), "launch", "--node", inst.get("id") or "p0.local_checks", "--dir", str(d2)], cwd=run.repo,
                        capture_output=True, text=True, encoding="utf-8", timeout=600)
@@ -6737,6 +6738,16 @@ def main():
         for f in fails:
             print("  - " + f)
         sys.exit(1)
+
+
+def older_board(d):
+    """init が書いた回し役なしの印（state.engine_runners）を外し、前の版の engine で始めた盤面にする——回す側のノードを会話がこなす。
+    その道を新しい run で選ぶ旗 init --no-engine-runners は消した（人の決定 2026-09-27）ので、台本はこの形を作る（正本の写しは
+    tests/py/glharness.py の older_board。台本の check の行番号を MIGRATION.md の台帳が持つので、ここに置いて行を動かさない）"""
+    p = pathlib.Path(d) / "state.json"
+    st = json.loads(p.read_text(encoding="utf-8"))
+    st.pop("engine_runners", None)
+    write_json(p, st)
 
 
 if __name__ == "__main__":

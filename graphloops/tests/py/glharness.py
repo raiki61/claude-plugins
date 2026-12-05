@@ -145,6 +145,15 @@ def inproc(argv, cwd=None, env=None, input=None):
     return subprocess.CompletedProcess([sys.executable, str(LOOP), *argv], code, out.getvalue(), err.getvalue())
 
 
+def older_board(d):
+    """init が書いた回し役なしの印（state.engine_runners）を外し、前の版の engine で始めた盤面にする——回す側のノードを会話がこなす。
+    その道を新しい run で選ぶ旗 init --no-engine-runners は消した（人の決定 2026-09-27）ので、会話で回す道を確かめる試験はこの形を作る"""
+    p = pathlib.Path(d) / "state.json"
+    st = json.loads(p.read_text(encoding="utf-8"))
+    st.pop("engine_runners", None)
+    util.write_json(p, st)
+
+
 def _is_loop(args):
     return (isinstance(args, (list, tuple)) and len(args) >= 2
             and os.path.realpath(str(args[1])) == os.path.realpath(str(LOOP))
