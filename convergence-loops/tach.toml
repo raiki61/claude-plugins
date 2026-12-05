@@ -6,8 +6,10 @@
 # 置き場と depends_on を手で書く（tach sync で写し直さない。崩れた向きもそのまま通るため）。
 # depends_on を省くと、どこへの import も通る（Tach の既定）。頼る先の無いモジュールにも depends_on = [] を書く。
 # 置き場の名前はファイル名から .py を除いた物。ハイフンの在る名前（review-record など）は import 文には書けないが、Tach は
-# ファイルの道から名前を出すので、置き場として書けて、その中の import は検査される（Tach 0.35.3 の src/filesystem.rs の
-# file_to_module_path と validate_module_path）。
+# ファイルの道から名前を出すので、置き場として書けて、その中の import も検査される見込み（Tach 0.35.3 のソースの
+# src/filesystem.rs の file_to_module_path と validate_module_path を読んだ限り。tach を打っての確かめはまだ）。
+# 見込みが外れると、そのファイルは置き場の外（<root>。root_module の既定の "ignore" で見ない）に落ち、赤にならずに検査から漏れる。
+# gates/tach.toml は入口を置き場に書かず <root> に入れる形で、どちらも決まり 2〜4 の内。
 
 source_roots = ["scripts"]
 forbid_circular_dependencies = true
