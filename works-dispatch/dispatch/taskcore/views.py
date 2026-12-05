@@ -80,31 +80,33 @@ def _retired(rows):
     return out
 
 
-def a2a(t, asking, gone):
-    """タスクの状態（設計 5「タスクの状態」）。上から当てる: 中止した → 取り消し。出したときに断られた（自分の状態 failed。打った会話が
-    その場で知って打ち直す）→ 取り消し（A2A の REJECTED に当たる。「失敗」に出さない。タスク 2816d3）。回答待ちか、閉じていない持ち主の問いが
-    在る（asking）→ 入力待ち。結果報告が来たか回して閉じた → 完了。受けた部署が結果報告せずに畳まれた（gone）→ 失敗。ほか → 作業中。"""
-    if t["state"] in ("dropped", "failed"):
-        return CANCELED
+def a2a(t, asking, gone, held=False):
+    """タスクの状態（設計 5「タスクの状態」）。上から当てる: 回答待ちか、閉じていない持ち主の問いが在る（asking）→ 入力待ち。中止した・
+    出したときに断られた（自分の状態 failed。打った会話がその場で知って打ち直す。A2A の REJECTED に当たり、「失敗」に出さない。タスク 2816d3）
+    → 取り消し。結果報告が来たか回して閉じた → 完了。ただし、この 2 つでも、閉じていないリマインダーを持つ（held。ledger.held）なら作業中
+    （--todo が開いていると見る物と同じ。設計 6 の 5）。受けた部署が結果報告せずに畳まれた（gone）→ 失敗。ほか → 作業中。"""
     if t["state"] == "waiting" or asking:
         return INPUT_REQUIRED
+    if t["state"] in ("dropped", "failed"):
+        return WORKING if held else CANCELED
     if t["state"] == "done":
-        return COMPLETED
+        return WORKING if held else COMPLETED
     if gone:
         return FAILED
     return WORKING
 
 
-def states(rows, view, qs):
+def states(rows, view):
     """タスクごとの状態 {タスク番号: 状態}。タスクを受けた部署が畳まれたかは、タスクを最後に受けた作業場（_received。ask の to.path・handed の
-    place・taken の by.place）を、retired の行の path と正規化したパスで照合し、受けた時刻より後に畳んだ行が在るかで見る。"""
+    place・taken の by.place）を、retired の行の path と正規化したパスで照合し、受けた時刻より後に畳んだ行が在るかで見る。閉じていない持ち主の
+    問いが在るかは questions.asking（--todo と同じ関数）で見る。"""
     got, gone = _received(rows), _retired(rows)
-    asking = {q["ask"] for q in qs if not q["settled"]}
+    asking = questions.asking(rows)
     out = {}
     for i, t in view["tasks"].items():
         at, place = got.get(i, (None, None))
         dead = place is not None and any(x > at for x in gone.get(place, ()))
-        out[i] = a2a(t, i in asking, dead)
+        out[i] = a2a(t, i in asking, dead, ledger.held(view, t))
     return out
 
 
@@ -228,7 +230,7 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=()):
     状態）は、ページが入力待ちと完了を 1 度だけ知らせるための鍵（設計 5「知らせ」）。"""
     qs = questions.questions(rows, view, owner_qs)
     tasks = view["tasks"]
-    state = states(rows, view, qs)
+    state = states(rows, view)
     tree = rollup(tasks, state)
     open_q = {}
     for q in qs:
