@@ -1,6 +1,7 @@
 """持ち主の TODO のダッシュボード（docs/board.md・docs/specs/2026-12-05-goals-board-design.md の 5・6・8）: 頼みの状態（A2A の 5 値）・
-目標の木と結んだ頼みの木・「あなたの番」「AI が追っている物」「単発の頼み」「済」のセクション・持ち主の問いと閉じた印・--settle・/text・待ち受けの
-Host の照合。台帳は一時のフォルダの本物。"""
+目標の木と結んだ頼みの木・「あなたの番」「AI が追っている物」「単発の頼み」「済」のセクション（射影の turn・tracking・single・done。ページでは
+「要対応」「すべて」の目標ごとのまとまりと「目標なし」「完了」に描く。docs/specs/2026-12-06-board-look-design.md）・持ち主の問いと閉じた印・
+--settle・/text・待ち受けの Host の照合。台帳は一時のフォルダの本物。"""
 
 import argparse
 import contextlib
@@ -620,9 +621,9 @@ class Server(unittest.TestCase):
 
 NODE = shutil.which("node")
 HARNESS = pathlib.Path(__file__).with_name("board_page.js")
-TURN_HEAD = "あなたの\u756a"   # 「あなたの番」（字のまま書くと scripts/terms.py の語の検査に当たる）
-TRACKING_HEAD, SINGLE_HEAD, DONE_HEAD, MORE = "AI が追っている物", "単発の頼み", "済", "さらに表示"
-STATE_LABELS = {"working": "作業中", "input_required": "入力待ち", "completed": "済", "canceled": "取り消し", "failed": "失敗"}
+# ページの画面の言葉（docs/board.md の「画面の言葉」）。射影の turn は「要対応」、single は「すべて」の最後の「目標なし」、done は「完了」の表示に描く
+TURN_HEAD, SINGLE_HEAD, DONE_HEAD, MORE = "要対応", "目標なし", "完了", "さらに表示"
+STATE_LABELS = {"working": "進行中", "input_required": "回答待ち", "completed": "完了", "canceled": "中止", "failed": "失敗"}
 
 
 def browse(data, updates=(), permission="granted", storage=None, texts=None, click=None):
@@ -653,13 +654,13 @@ def shown(got, step=None):
 
 
 def last_render(got):
-    """一番新しく描き直した回の字（「あなたの番」の見出しを含む最後の回）。"""
+    """一番新しく描き直した回の字（「要対応」の見出しを含む最後の回）。"""
     steps = sorted({w["step"] for w in got["writes"]}, reverse=True)
     for s in steps:
         text = shown(got, s)
         if TURN_HEAD in text:   # 見出しの字は変数で比べる（tests/value-rules.py の rule3 は定数だけを数える）
             return s, text
-    raise AssertionError("「あなたの番」の見出しを描いていない")
+    raise AssertionError("「要対応」の見出しを描いていない")
 
 
 def projected(rows, now=None, read=None):
@@ -729,18 +730,19 @@ class Page(unittest.TestCase):
         tn = len(self.data["turn"]["asks"]) + len(self.data["turn"]["goals"]) + len(self.data["turn"]["promote"])
         self.assertEqual((tn, self.data["tracking"]["count"], len(self.data["single"])), (3, 1, 2))   # 下の件数の前提
         pos = {}
-        for head in (TURN_HEAD, TRACKING_HEAD, SINGLE_HEAD):
-            m = re.search(re.escape(head) + r"\D{0,20}?(\d+)", text)
+        for head in (TURN_HEAD, SINGLE_HEAD, DONE_HEAD):
+            m = re.search(re.escape(head) + r"\D{0,20}?(\d+)", text[pos.get(SINGLE_HEAD, 0):] if head == DONE_HEAD else text)
             self.assertIsNotNone(m, head)
-            pos[head] = m.start()
-            want = {TURN_HEAD: tn, TRACKING_HEAD: 1, SINGLE_HEAD: 2}[head]
-            self.assertEqual(int(m.group(1)), want, head)   # 見出しに件数
-        goals_at = text.rfind(self.data["goals"][0]["title"])   # 目標のセクション（「あなたの番」にも同じ目標が出るので最後の所）
-        done_at = text.find(DONE_HEAD, pos[SINGLE_HEAD] + len(SINGLE_HEAD))
+            pos[head] = m.start() + (pos[SINGLE_HEAD] if head == DONE_HEAD else 0)
+            want = {TURN_HEAD: tn, SINGLE_HEAD: 2, DONE_HEAD: self.data["done"]["total"]}[head]
+            self.assertEqual(int(m.group(1)), want, head)   # 見出しに件数（「完了」は「目標なし」より後の、完了の表示の見出し）
+        # 「すべて」の表示: あなたの目標・AI の目標を同じ並びに置き、最後に「目標なし」（目標は「要対応」にも出るので最後の所）
+        goals_at = text.rfind(self.data["goals"][0]["title"])
+        ai_at = text.rfind(self.data["tracking"]["goals"][0]["title"])
         self.assertLess(pos[TURN_HEAD], goals_at)
-        self.assertLess(goals_at, pos[TRACKING_HEAD])
-        self.assertLess(pos[TRACKING_HEAD], pos[SINGLE_HEAD])
-        self.assertLess(pos[SINGLE_HEAD], done_at)
+        self.assertLess(goals_at, ai_at)
+        self.assertLess(ai_at, pos[SINGLE_HEAD])
+        self.assertLess(pos[SINGLE_HEAD], pos[DONE_HEAD])
 
     def test_ask_lines_show_state_title_company_and_the_short_receipt(self):
         got = browse(self.data)
@@ -763,7 +765,7 @@ class Page(unittest.TestCase):
 
     def test_goal_rows_show_status_momentum_due_and_the_latest_update_and_the_tree(self):
         _, text = last_render(browse(self.data))
-        for word in ("遠い期限の目標", "進行中", "危うい", "案が未決のまま 3 日", "手土産の案を 2 つに絞った",
+        for word in ("遠い期限の目標", "要注意", "案が未決のまま 3 日", "手土産の案を 2 つに絞った",
                      "子の目標の題", "作業中の頼み", "子の頼み", "入力待ちの頼み"):
             self.assertIn(word, text)
         self.assertLess(text.rfind("遠い期限の目標"), text.rfind("子の目標の題"))   # 木: 目標の下に子の目標
@@ -773,10 +775,10 @@ class Page(unittest.TestCase):
         got = browse(self.data)
         step, _ = last_render(got)
         h = html_writes(got, step)
-        titles = ["遠い期限の目標", "近い期限の目標", "過ぎた期限の目標"]   # order の順に目標のセクションに並ぶ
+        titles = ["遠い期限の目標", "近い期限の目標", "過ぎた期限の目標"]   # order の順に「すべて」の表示に並ぶ（その後に AI の目標）
         starts = [h.rfind(t) for t in titles]
         self.assertTrue(all(s >= 0 for s in starts), starts)
-        ends = starts[1:] + [h.find(TRACKING_HEAD, starts[-1])]
+        ends = starts[1:] + [h.find("AI の目標の題", starts[-1])]
         classes = [set(re.findall(r"""class\s*=\s*["']([^"']*)""", h[s:e])) for s, e in zip(starts, ends)]
         tokens = [{c for v in cs for c in v.split()} for cs in classes]
         soon, over = tokens[1] - tokens[0], tokens[2] - tokens[0]

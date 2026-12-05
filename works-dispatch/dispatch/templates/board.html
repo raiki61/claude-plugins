@@ -16,6 +16,7 @@
     --mark:16px;      /* 木の行の左の、開け閉じの印の幅。子の無い行も同じ幅を空けて題の始まりを揃える */
     --indent:18px;    /* 木の 1 段の字下げ */
     --row:32px;       /* 1 行の最小の高さ */
+    --badge:76px;     /* 状態の札の最小の幅。問いの畳みの字下げもこれに揃える */
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -35,15 +36,23 @@
   :focus-visible { outline:2px solid var(--focus); outline-offset:1px; border-radius:4px; }
   .mono { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 
-  /* ---- 上の帯: 題・セクションへ飛ぶ札・つながりの印 ---- */
+  /* ---- 上の帯: 題・表示の切り替え（要対応・すべて・完了）・目標の持ち主の絞り込み・接続の印 ---- */
   header { position:sticky; top:0; z-index:5; display:flex; gap:14px; align-items:center; padding:10px 24px; min-height:52px;
            background:color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); }
   header h1 { font-size:15px; font-weight:650; margin:0; white-space:nowrap; letter-spacing:.01em; }
   #nav { display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; min-width:0; }
-  #nav button { border:none; border-radius:6px; padding:3px 9px; color:var(--ink2); white-space:nowrap; font-size:13px; }
-  #nav button .n { color:var(--mute); margin-left:5px; font-variant-numeric:tabular-nums; }
-  #nav button.hot { color:var(--violet); font-weight:600; }
-  #nav button.hot .n { color:var(--violet); }
+  #nav button { border:none; border-radius:6px; padding:4px 10px; color:var(--ink2); white-space:nowrap; font-size:13px; }
+  #nav button .n { color:var(--mute); margin-left:6px; font-variant-numeric:tabular-nums; }
+  #nav button[aria-pressed="true"] { background:var(--gray-bg); color:var(--ink); font-weight:600; }
+  #nav button.hot .n { color:#fff; background:var(--violet); border-radius:999px; padding:0 6px; font-weight:600; }
+  #owner-filter { display:inline-flex; align-items:center; gap:6px; flex:none; }
+  .seg-label { font-size:12px; color:var(--mute); }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .seg button { border:none; border-radius:0; font-size:12px; padding:2px 9px; color:var(--ink2); }
+  .seg button + button { border-left:1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background:var(--gray-bg); color:var(--ink); font-weight:600; }
+  body:not([data-view="all"]) #owner-filter { display:none; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   .tools { margin-left:auto; display:flex; gap:10px; align-items:center; white-space:nowrap; min-width:0; }
   #ask-permission { font-size:12px; }
   #live { font-size:12px; color:var(--mute); display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; }
@@ -60,23 +69,25 @@
   .note { color:var(--red); margin:4px 0 12px; }
   footer { max-width:1120px; margin:0 auto; color:var(--mute); font-size:12px; padding:0 24px 24px; }
 
-  /* ---- セクション（カード）。畳めるセクションは details ---- */
+  /* ---- 表示（要対応・すべて・完了）。上の帯で選んだ 1 つだけを出す。中身はどれも描いておく ---- */
+  .view { display:none; }
+  body[data-view="turn"] #view-turn, body[data-view="all"] #view-all, body[data-view="done"] #view-done { display:block; }
+  .view-head { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:4px 2px 12px; }
+  .view-head h2 { font-size:18px; font-weight:650; margin:0; }
+  body[data-owner="owner"] .grp[data-owner="ai"], body[data-owner="ai"] .grp[data-owner="owner"] { display:none; }
+
+  /* ---- カード（要対応の中のまとまり・目標ごとのまとまり・目標なし・完了） ---- */
   .sec { background:var(--panel); border:1px solid var(--line); border-radius:10px; margin-bottom:14px; box-shadow:var(--shadow); }
-  .sec-head { display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--line2); }
+  .sec-head { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; padding:10px 14px; border-bottom:1px solid var(--line2); }
   details.sec:not([open]) > .sec-head { border-bottom:none; }
-  .sec-head h2, .sec-head .h2 { font-size:14px; font-weight:650; margin:0; }
+  .sec-head h3 { font-size:14px; font-weight:650; margin:0; white-space:nowrap; }
   .count { font-size:12px; color:var(--mute); background:var(--gray-bg); border-radius:999px; padding:0 8px; line-height:20px;
            font-variant-numeric:tabular-nums; }
   .sec-sub { font-size:12px; color:var(--mute); }
-  details.sec > summary { list-style:none; cursor:pointer; }
-  details.sec > summary::-webkit-details-marker { display:none; }
-  details.sec > summary::before { content:""; width:12px; height:12px; flex:0 0 12px; background:var(--mute);
-           clip-path:polygon(30% 15%, 75% 50%, 30% 85%); transition:transform .12s; }
-  details.sec[open] > summary::before { transform:rotate(90deg); }
-  details.sec > summary:hover { background:var(--hover); border-radius:10px; }
   .sec-turn { border-color:color-mix(in srgb, var(--violet) 35%, var(--line)); }
   .sec-turn > .sec-head { background:color-mix(in srgb, var(--violet-bg) 55%, transparent); border-radius:10px 10px 0 0; }
-  .sec-turn > .sec-head h2 { color:var(--violet); }
+  .sec-turn > .sec-head h3 { color:var(--violet); }
+  .grp > .list > details.tree > summary .goal-title { font-size:15px; }
   .list { padding:4px 6px 6px; }
   .empty { color:var(--mute); font-size:13px; padding:8px 10px; }
   .more { display:block; width:calc(100% - 12px); margin:2px 6px 8px; padding:5px; color:var(--mute); font-size:12px; border-style:dashed; text-align:center; }
@@ -90,6 +101,7 @@
   details.tree[open] > summary::before { transform:rotate(90deg); }
   details.tree > summary > .row, details.tree > summary > .grow { flex:1; min-width:0; }
   details.tree > summary:hover, .leaf:hover { background:var(--hover); }
+  details.tree > summary:hover .copy::after, .leaf:hover .copy::after { background:var(--hover); }
   .leaf { padding-left:var(--mark); border-radius:6px; }
   .kids { margin-left:calc(var(--mark) / 2); border-left:1px solid var(--line); padding-left:calc(var(--indent) - var(--mark) / 2); }
   details.tree > details.qs { margin-left:var(--mark); }   /* .leaf は自分で --mark の空きを持つので足さない */
@@ -112,7 +124,7 @@
   .update .ago { min-width:0; }
 
   /* 状態の札: 色だけに頼らず、形の印と字を並べる（WCAG 1.4.1） */
-  .badge { display:inline-flex; align-items:center; gap:5px; min-width:6.2em; height:20px; padding:0 8px 0 6px; border-radius:999px;
+  .badge { display:inline-flex; align-items:center; gap:5px; min-width:var(--badge); height:20px; padding:0 8px 0 6px; border-radius:999px;
            font-size:12px; font-weight:500; white-space:nowrap; }
   .badge::before { content:""; flex:0 0 10px; width:10px; height:10px; border-radius:50%; box-sizing:border-box; }
   .st-working { color:var(--blue); background:var(--blue-bg); }
@@ -126,7 +138,7 @@
   .st-failed { color:var(--red); background:var(--red-bg); font-weight:650; }
   .st-failed::before { background:currentColor; clip-path:polygon(50% 0, 100% 100%, 0 100%); border-radius:0; }
 
-  /* 目標の行: 的の印・太い題・状態・勢い・期限・進み（下の頼みのうち済の数） */
+  /* 目標の行: 的の印・太い題・AI の札・状態（進行中のときは出さない）・勢い・期限・進み（この目標のタスクのうち完了か中止の数） */
   .goal-mark { width:14px; height:14px; border-radius:50%; border:2px solid var(--ink2); position:relative; flex:0 0 14px; }
   .goal-mark::after { content:""; position:absolute; inset:3px; border-radius:50%; background:var(--ink2); }
   .goal-mark.ai { border-style:dashed; }
@@ -136,6 +148,7 @@
   .gs { color:var(--mute); border:1px solid var(--line); }
   .gs-paused { color:var(--amber); border-color:color-mix(in srgb, var(--amber) 40%, var(--line)); }
   .gs-completed { color:var(--green); border-color:color-mix(in srgb, var(--green) 40%, var(--line)); }
+  .who-ai { color:var(--ink2); background:var(--gray-bg); border-radius:4px; font-weight:600; font-size:11px; padding:0 6px; height:18px; }
   .mom-on_track { color:var(--green); background:var(--green-bg); }
   .mom-at_risk { color:var(--amber); background:var(--amber-bg); font-weight:600; }
   .mom-behind { color:var(--red); background:var(--red-bg); font-weight:600; }
@@ -148,7 +161,7 @@
   .bar { width:44px; height:5px; border-radius:3px; background:var(--gray-bg); overflow:hidden; }
   .bar > i { display:block; height:100%; background:var(--green); }
 
-  /* 番号: 押すと本文の右のパネル。コピーのボタンは行に乗ったときだけ出す（触る画面では常に出す） */
+  /* 番号: 押すとタスクの本文の右のパネル。コピーのボタンは行に乗ったときだけ出す（触る画面では常に出す） */
   .rid { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12px; color:var(--blue); border:1px solid transparent;
          border-radius:5px; padding:0 4px; line-height:18px; }
   .rid:hover { border-color:var(--line); background:var(--blue-bg); }
@@ -160,7 +173,7 @@
   @media (hover: none) { .copy { opacity:1; } }
 
   /* 持ち主への問い: 行の下に件数と最初の問いの頭だけ出して畳む */
-  details.qs { margin:-2px 0 4px; padding-left:calc(6.2 * 12px + 14px); }   /* 札の幅＋行の左の空き＋列の間: 題の始まりに揃える */
+  details.qs { margin:-2px 0 4px; padding-left:calc(var(--badge) + 14px); }   /* 札の幅＋行の左の空き（4px）＋列の間（10px）: 題の始まりに揃える */
   details.qs > summary { list-style:none; cursor:pointer; display:flex; gap:6px; align-items:center; font-size:12px; color:var(--violet);
            min-width:0; padding:1px 0; }
   details.qs > summary::-webkit-details-marker { display:none; }
@@ -195,6 +208,8 @@
     header { padding:8px 12px; gap:8px; flex-wrap:wrap; }
     .tools { flex:1 1 0; justify-content:flex-end; }
     #nav { order:3; flex:1 0 100%; margin:0 -4px; }
+    .seg-label { display:none; }
+    #live { flex:1 1 auto; }
     main { padding:12px 10px 48px; }
     footer { padding:0 12px 20px; }
     #banner { margin:10px 10px 0; }
@@ -212,17 +227,21 @@
 <body>
 <header>
   <h1>TODO ボード</h1>
-  <nav id="nav" aria-label="セクションへ移る"></nav>
+  <nav id="nav" aria-label="表示の切り替え"></nav>
   <div class="tools">
+    <span id="owner-filter" role="group" aria-label="目標の持ち主で絞り込む"><span class="seg-label">持ち主</span><span class="seg">
+      <button data-owner-filter="all" aria-pressed="true">あなたと AI</button><button data-owner-filter="owner" aria-pressed="false">あなた</button><button data-owner-filter="ai" aria-pressed="false">AI</button>
+    </span></span>
     <button id="ask-permission" hidden>ブラウザーの通知を使う</button>
-    <span id="live" role="status">つないでいる…</span>
+    <span id="live" aria-live="off">接続中…</span>
+    <span id="live-alert" class="sr" role="status"></span>
   </div>
 </header>
 <div id="banner" role="status"></div>
 <main id="main"></main>
 <footer id="foot"></footer>
 <div id="scrim" hidden></div>
-<aside id="panel" role="dialog" aria-labelledby="panel-title" hidden>
+<aside id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" hidden>
   <div id="panel-head"><span id="panel-title"></span><button id="panel-copy">番号をコピー</button><button id="panel-close">閉じる</button></div>
   <div id="panel-body"></div>
 </aside>
@@ -234,22 +253,34 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const short = id => String(id ?? "").slice(-6);
 
-const STATE = {working: "作業中", input_required: "入力待ち", completed: "済", canceled: "取り消し", failed: "失敗"};
-const GOAL_STATUS = {active: "進行中", paused: "一時停止", completed: "達成", retired: "取りやめ"};
-const MOMENTUM = {on_track: "順調", at_risk: "危うい", behind: "遅れ"};
-const QUESTION = {choose: "選んでほしい", confirm: "確認してほしい"};
-const TEXT_KIND = {ask: "頼みの本文", deliver: "結果の報告"};
-const CLOSED = new Set(["completed", "canceled"]);   // 進みの数で「済」に数える頼みの状態
+const STATE = {working: "進行中", input_required: "回答待ち", completed: "完了", canceled: "中止", failed: "失敗"};
+const GOAL_STATUS = {active: "進行中", paused: "一時停止", completed: "達成", retired: "中止"};
+const MOMENTUM = {on_track: "順調", at_risk: "要注意", behind: "遅延"};
+const QUESTION = {choose: "選択の依頼", confirm: "確認の依頼"};
+const TEXT_KIND = {ask: "タスクの本文", deliver: "結果の報告"};
+const VIEWS = [["turn", "要対応"], ["all", "すべて"], ["done", "完了"]];   // 上の帯で切り替える表示（docs/specs/2026-12-06-board-look-design.md の 2）
+const OWNERS = ["all", "owner", "ai"];   // 「すべて」の表示で、目標のまとまりを持ち主で絞り込む
+const CLOSED = new Set(["completed", "canceled"]);   // 進みの数で「完了」に数えるタスクの状態
 const DUE_DAYS = 7;      // 期限が今日からこの日数以内なら amber（board.py の DUE_DAYS と同じ）
-const DONE_FIRST = 5;    // 「済」を開いた時に出す件数（設計 6 の見本「直近 5 件」）
-const DONE_STEP = 10;    // 「済」の「さらに表示」で増やす件数
-const LIST_FIRST = 20;   // 「あなたの番」の頼みと「単発の頼み」の最初に出す件数（台帳に問いが千件を超えて溜まっても画面を埋めない）
+const DONE_FIRST = 20;   // 「完了」に最初に出す件数（「完了」は 1 つの表示になったので、ほかの並びと同じ件数）
+const DONE_STEP = 20;    // 「完了」の「さらに表示」で増やす件数
+const LIST_FIRST = 20;   // 回答待ちのタスクと「目標なし」の最初に出す件数（台帳に問いが千件を超えて溜まっても画面を埋めない）
 const LIST_STEP = 20;    // その「さらに表示」で増やす件数
+const VIEW_KEY = "works-dispatch-board:view";     // 選んだ表示と絞り込みを、開き直しても保つ
+const OWNER_KEY = "works-dispatch-board:owner";
 const NOTIFIED_KEY = "works-dispatch-board:notified";
 const NOTIFIED_MAX = 2000;
 
-// 描き直しをまたいで保つ物: 開け閉じ（キーはセクション・種類・id）と、「済」に出す件数
-const ui = {open: new Map(), shown: {done: DONE_FIRST, turn: LIST_FIRST, single: LIST_FIRST}};
+function stored(key, allowed) {
+  try { const v = localStorage.getItem(key); return allowed.includes(v) ? v : null; } catch (e) { return null; }
+}
+function store(key, v) {
+  try { localStorage.setItem(key, v); } catch (e) { console.warn("localStorage に書けない", e); }
+}
+// 描き直しをまたいで保つ物: 開け閉じ（キーは表示・種類・id）と、各並びに出す件数と、選んだ表示と絞り込み。
+// 表示は、覚えた物が無ければ最初の描き方で、要対応の物が在れば「要対応」、無ければ「すべて」にする
+const ui = {open: new Map(), shown: {done: DONE_FIRST, turn: LIST_FIRST, single: LIST_FIRST},
+            view: stored(VIEW_KEY, VIEWS.map(v => v[0])), owner: stored(OWNER_KEY, OWNERS) || "all"};
 const STEP = {done: DONE_STEP, turn: LIST_STEP, single: LIST_STEP};
 let last = null;
 
@@ -285,7 +316,7 @@ function fold(key, byDefault, cls, head, body, attrs = "") {
   return `<details class="${cls}" data-key="${esc(key)}"${attrs}${isOpen(key, byDefault) ? " open" : ""}><summary>${head}</summary>${body}</details>`;
 }
 
-// ---- 進み（木の下の頼みのうち、済・取り消しの数） ----
+// ---- 進み（木の下のタスクのうち、完了・中止の数） ----
 function tally(asks, acc) {
   for (const a of asks || []) {
     acc.all++;
@@ -302,12 +333,12 @@ function goalTally(g, acc) {
 function progress(t, what) {
   if (!t.all) return "";
   const pct = Math.round((100 * t.done) / t.all);
-  return `<span class="prog" title="${what} ${t.all} 件のうち、済か取り消し ${t.done} 件"><span class="bar"><i style="width:${pct}%"></i></span>${t.done}/${t.all}</span>`;
+  return `<span class="prog" title="${what} ${t.all} 件のうち、完了か中止 ${t.done} 件"><span class="bar"><i style="width:${pct}%"></i></span>${t.done}/${t.all}</span>`;
 }
 
 // ---- 行 ----
 function receipt(id) {
-  return `<button class="rid" data-text="${esc(id)}" title="押すと頼みの本文と結果の報告を開く（番号 ${esc(id)}）">${esc(short(id))}</button>`
+  return `<button class="rid" data-text="${esc(id)}" title="押すとタスクの本文と結果の報告を開く（番号 ${esc(id)}）">${esc(short(id))}</button>`
     + `<button class="copy" data-copy="${esc(id)}" title="番号 ${esc(id)} をコピー" aria-label="番号 ${esc(id)} をコピー"></button>`;
 }
 function badge(state) {
@@ -315,20 +346,20 @@ function badge(state) {
   return `<span class="badge st-${st}">${esc(STATE[state] || state)}</span>`;
 }
 function askRow(a) {
-  const kids = (a.children || []).length ? progress(tally(a.children, {done: 0, all: 0}), "下の頼み") : "";
-  const title = a.title || "（題なし）";
+  const kids = (a.children || []).length ? progress(tally(a.children, {done: 0, all: 0}), "サブタスク") : "";
+  const title = a.title || "（タイトルなし）";
   return `<span class="row"><span class="lead">${badge(a.state)}</span>`
     + `<span class="main"><span class="line1"><span class="title" title="${esc(title)}">${esc(title)}</span></span></span>`
     + `<span class="meta">${kids}<span class="co" title="${esc(a.company || "")}">${esc(a.company || "")}</span>${receipt(a.id)}`
     + `<span class="ago">${esc(ago(a.updated))}</span></span></span>`;
 }
-function askExtra(a, sec) {   // 持ち主への問いと返事待ちの訳。長いので畳み、頼みの行の下に件数と最初の問いの頭だけ出す
-  const qs = (a.questions || []).map(q => `<div class="q"><b>${esc(QUESTION[q.kind] || q.kind)}</b>${esc(q.text || "（問いの字を読めなかった）")}</div>`);
-  if (a.why) qs.push(`<div class="q"><b>返事待ち</b>${esc(a.why)}</div>`);
+function askExtra(a, sec) {   // あなたへの質問と、待っている理由。長いので畳み、タスクの行の下に件数と最初の質問の頭だけ出す
+  const qs = (a.questions || []).map(q => `<div class="q"><b>${esc(QUESTION[q.kind] || q.kind)}</b>${esc(q.text || "（質問を読み込めませんでした）")}</div>`);
+  if (a.why) qs.push(`<div class="q"><b>待っている理由</b>${esc(a.why)}</div>`);
   if (!qs.length) return "";
   const count = {};
   for (const q of a.questions || []) { const w = QUESTION[q.kind] || q.kind; count[w] = (count[w] || 0) + 1; }
-  const head = Object.entries(count).map(([w, n]) => `${w} ${n}`).concat(a.why ? ["返事待ちの訳"] : []).join("・");
+  const head = Object.entries(count).map(([w, n]) => `${w} ${n}`).concat(a.why ? ["待っている理由"] : []).join("・");
   const first = ((a.questions || []).find(q => q.text) || {}).text || a.why || "";
   return fold(`${sec}:q:${a.id}`, false, "qs", `<span class="qhead">${esc(head)}</span><span class="qpeek">${esc(first)}</span>`,
               `<div class="qbox">${qs.join("")}</div>`);
@@ -345,15 +376,16 @@ function page(name, items) {   // 長い並びを ui.shown の件数で切り、
 }
 function goalRow(g) {
   const u = g.latest_update;
-  const title = g.title || "（題なし）";
+  const title = g.title || "（タイトルなし）";
   return `<span class="row"><span class="lead"><span class="goal-mark${g.source === "ai" ? " ai" : ""}" aria-hidden="true"></span></span>`
     + `<span class="main"><span class="line1"><span class="goal-title"${g.summary ? ` title="${esc(g.summary)}"` : ""}>${esc(title)}</span>`
-    + `<span class="chip gs gs-${esc(g.status)}">${esc(GOAL_STATUS[g.status] || g.status)}</span>`
+    + (g.source === "ai" ? `<span class="chip who-ai" title="AI が立てて進めている目標">AI</span>` : "")
+    + (g.status && g.status !== "active" ? `<span class="chip gs gs-${esc(g.status)}">${esc(GOAL_STATUS[g.status] || g.status)}</span>` : "")
     + (g.momentum ? `<span class="chip mom-${esc(g.momentum)}">${esc(MOMENTUM[g.momentum] || g.momentum)}</span>` : "")
     + (g.momentum_note ? `<span class="sub">${esc(g.momentum_note)}</span>` : "")
     + `</span>`
     + (u ? `<div class="update">${esc(u.summary)}<span class="ago">（${esc(ago(u.at))}）</span></div>` : "")
-    + `</span><span class="meta">${dueHtml(g.due)}${progress(goalTally(g, {done: 0, all: 0}), "結んだ頼み")}</span></span>`;
+    + `</span><span class="meta">${dueHtml(g.due)}${progress(goalTally(g, {done: 0, all: 0}), "この目標のタスク")}</span></span>`;
 }
 function goalTree(g, sec, byDefault) {
   const inner = (g.children || []).map(c => goalTree(c, sec, byDefault)).join("") + (g.asks || []).map(a => askTree(a, sec)).join("");
@@ -363,75 +395,95 @@ function goalTree(g, sec, byDefault) {
 function doneRow(x) {
   if (x.type === "goal") {
     return `<div class="leaf"><span class="row"><span class="lead"><span class="badge kind-goal">目標</span></span>`
-      + `<span class="main"><span class="line1"><span class="goal-title">${esc(x.title || "（題なし）")}</span>`
+      + `<span class="main"><span class="line1"><span class="goal-title">${esc(x.title || "（タイトルなし）")}</span>`
       + `<span class="chip gs gs-${esc(x.status)}">${esc(GOAL_STATUS[x.status] || x.status)}</span></span></span>`
       + `<span class="meta"><span class="ago">${esc(ago(x.at))}</span></span></span></div>`;
   }
   return `<div class="leaf">${askRow({...x, updated: x.at})}</div>`;
 }
 function promoteRow(g) {
-  return `<div class="leaf"><span class="row"><span class="lead"><span class="badge kind-promote">目標に上げるか</span></span>`
-    + `<span class="main"><span class="line1"><span class="goal-title">${esc(g.title || "（題なし）")}</span></span>`
-    + `<div class="update">AI が追っている頼みが ${esc(g.count)} 件</div></span><span class="meta"></span></span></div>`;
+  return `<div class="leaf"><span class="row"><span class="lead"><span class="badge kind-promote">目標候補</span></span>`
+    + `<span class="main"><span class="line1"><span class="goal-title">${esc(g.title || "（タイトルなし）")}</span><span class="chip who-ai">AI</span></span>`
+    + `<div class="update">AI が進めているタスクが ${esc(g.count)} 件。あなたの目標にするかを決める</div></span><span class="meta"></span></span></div>`;
 }
 
-// ---- セクション ----
+// ---- 表示とカード ----
 function list(items, empty) { return `<div class="list">${items.length ? items.join("") : `<div class="empty">${empty}</div>`}</div>`; }
-function head(title, n, sub = "", tag = "h2") {
-  return `<${tag}${tag === "h2" ? "" : ` class="h2"`}>${title}</${tag}>${n === null ? "" : `<span class="count">${esc(n)}</span>`}`
-    + (sub ? `<span class="sec-sub">${sub}</span>` : "");
+function viewHead(title, n, sub) {
+  return `<div class="view-head"><h2>${title}</h2>${n === null ? "" : `<span class="count">${esc(n)}</span>`}`
+    + (sub ? `<span class="sec-sub">${sub}</span>` : "") + `</div>`;
 }
-function card(id, cls, title, n, body) {
-  return `<section id="${id}" class="sec ${cls}" aria-label="${esc(title)}"><div class="sec-head">${head(title, n)}</div>${body}</section>`;
+function card(cls, title, n, sub, body) {   // 見出しの在るカード。中身が無ければ描かない（要対応の中のまとまり）
+  return `<section class="sec ${cls}" aria-label="${esc(title)}"><div class="sec-head"><h3>${title}</h3>`
+    + `<span class="count">${esc(n)}</span>${sub ? `<span class="sec-sub">${sub}</span>` : ""}</div>${body}</section>`;
 }
-function foldCard(id, key, title, n, sub, body) {
-  return fold(key, false, "sec", head(title, n, sub, "span"), body, ` id="${id}"`).replace("<summary>", `<summary class="sec-head">`);
+function group(g, who, byDefault) {   // 目標ごとのまとまり: 目標の行が見出しで、その下に子の目標とタスクの木
+  return `<section class="sec grp" data-owner="${who}" aria-label="${esc(g.title || "")}"><div class="list">${goalTree(g, "all", byDefault)}</div></section>`;
 }
 
 function render(d) {
   const y = window.scrollY;
   const t = d.turn || {asks: [], goals: [], promote: []};
-  // 件数の少ない目標（期限・上げる候補）を先に、数の多くなりうる入力待ちの頼みを後に置き、頼みは LIST_FIRST 件ずつ出す
-  const turnGoals = [
-    ...(t.goals || []).map(g => `<div class="leaf">${goalRow(g)}</div>`),
-    ...(t.promote || []).map(promoteRow),
-  ];
-  const turnAsks = page("turn", (t.asks || []).map(a => `<div class="leaf">${askRow(a)}${askExtra(a, "turn")}</div>`));
-  const turnCount = turnGoals.length + (t.asks || []).length;
+  // 要対応: 件数の少ない物（期限の近い目標・目標候補）を先に、数の多くなりうる回答待ちのタスクを後に置き、タスクは LIST_FIRST 件ずつ出す
+  const dueGoals = (t.goals || []).map(g => `<div class="leaf">${goalRow(g)}</div>`);
+  const promote = (t.promote || []).map(promoteRow);
+  const waiting = t.asks || [];
+  const turnAsks = page("turn", waiting.map(a => `<div class="leaf">${askRow(a)}${askExtra(a, "turn")}</div>`));
+  const turnCount = dueGoals.length + promote.length + waiting.length;
   const goals = d.goals || [];
   const tr = d.tracking || {count: 0, goals: []};
+  const aiGoals = tr.goals || [];
   const single = d.single || [];
   const done = d.done || {items: [], total: 0};
   const items = done.items || [];
   const donePage = page("done", items.map(doneRow));
-  const shown = donePage.n;
   let more = donePage.more;
   if (!more && done.total > items.length) more = `<div class="empty more">ほか ${done.total - items.length} 件（ページに届くのは新しい ${items.length} 件まで）</div>`;
   const singlePage = page("single", single.map(a => askTree(a, "single")));
+  if (ui.view === null) ui.view = turnCount > 0 ? "turn" : "all";
+
+  const turnBody = turnCount
+    ? (dueGoals.length ? card("", "期限が近い目標", dueGoals.length, `今日から ${DUE_DAYS} 日以内か、過ぎた物`, list(dueGoals, "")) : "")
+      + (promote.length ? card("", "目標にするか", promote.length, "AI のタスクが溜まっている物", list(promote, "")) : "")
+      + (waiting.length ? card("sec-turn", "回答待ちのタスク", waiting.length, "", list(turnAsks.items, "") + turnAsks.more) : "")
+    : `<section class="sec"><div class="empty">要対応のものはありません</div></section>`;
+  // 「すべて」: あなたの目標（開いて出す）・AI の目標（畳んで出す）を同じ並びに置き、最後に目標なしのタスク
+  const groups = goals.map(g => group(g, "owner", true)).concat(aiGoals.map(g => group(g, "ai", false)));
+  const allBody = (groups.length ? groups.join("") : `<section class="sec"><div class="empty">開いている目標はありません</div></section>`)
+    + `<section class="sec grp grp-none" data-owner="none" aria-label="目標なし"><div class="sec-head"><h3>目標なし</h3>`
+    + `<span class="count">${esc(single.length)}</span><span class="sec-sub">どの目標にも入っていない、終わっていないタスク</span></div>`
+    + list(singlePage.items, "ありません") + singlePage.more + `</section>`;
 
   $("main").innerHTML = (d.notes || []).map(n => `<p class="note">${esc(n)}</p>`).join("")
-    + card("sec-turn", "sec-turn", `あなたの番`, turnCount, list(turnGoals.concat(turnAsks.items), "今は無い") + turnAsks.more)
-    + card("sec-goals", "", "目標", goals.length, list(goals.map(g => goalTree(g, "goals", true)), "開いている目標は無い"))
-    + foldCard("sec-tracking", "sec:tracking", "AI が追っている物", tr.count, "",
-               list((tr.goals || []).map(g => goalTree(g, "tracking", true)), "無い"))
-    + card("sec-single", "", "単発の頼み", single.length, list(singlePage.items, "無い") + singlePage.more)
-    + foldCard("sec-done", "sec:done", "済", done.total, `直近 ${shown} 件を表示`, list(donePage.items, "まだ無い") + more);
-  // 上の帯の札は main の後に描く（同じ字の見出しより前に出さない）
-  const nav = [["sec-turn", `あなたの番`, turnCount, turnCount > 0], ["sec-goals", "目標", goals.length], ["sec-tracking", "AI が追っている物", tr.count],
-               ["sec-single", "単発", single.length], ["sec-done", "済", done.total]];
-  $("nav").innerHTML = nav.map(([id, w, n, hot]) => `<button data-jump="${id}"${hot ? ` class="hot"` : ""}>${w}<span class="n">${esc(n)}</span></button>`).join("");
-  $("foot").textContent = (d.inboxes || []).length ? "読んでいる会社: " + d.inboxes.map(i => i.company || i.path).join("・") : "";
+    + `<section id="view-turn" class="view" aria-label="要対応">`
+    + viewHead("要対応", turnCount, "あなたの回答・判断・期限の確認が要る物") + turnBody + `</section>`
+    + `<section id="view-all" class="view" aria-label="すべて">`
+    + viewHead("すべて", null, `目標ごと（あなたの目標 ${esc(goals.length)}・AI の目標 ${esc(aiGoals.length)}）`) + allBody + `</section>`
+    + `<section id="view-done" class="view" aria-label="完了">`
+    + viewHead("完了", done.total, `完了・中止したタスクと、達成・中止した目標。新しい順に直近 ${donePage.n} 件を表示`)
+    + `<section class="sec">${list(donePage.items, "まだありません")}${more}</section></section>`;
+  // 上の帯の切り替えは main の後に描く（同じ字の見出しより前に出さない）
+  const counts = {turn: turnCount, all: null, done: done.total};
+  $("nav").innerHTML = VIEWS.map(([v, w]) => `<button data-tab="${v}" aria-pressed="${ui.view === v}"${v === "turn" && turnCount > 0 ? ` class="hot"` : ""}>`
+    + `${w}${counts[v] === null ? "" : `<span class="n">${esc(counts[v])}</span>`}</button>`).join("");
+  drawFilters();
+  $("foot").textContent = (d.inboxes || []).length ? "読み込んでいる会社: " + d.inboxes.map(i => i.company || i.path).join("・") : "";
   drawLive();
   window.scrollTo(0, y);
 }
-function jump(id) {   // 上の帯の札: 畳んだセクションなら開いてから、そこまで送る
-  const el = $(id);
-  if (!el) return;
-  if (el.tagName === "DETAILS" && !el.open) el.open = true;
-  el.scrollIntoView({block: "start"});
+function drawFilters() {   // 選んだ表示と絞り込みを body の属性に置き、CSS で出し分ける
+  document.body.dataset.view = ui.view || "";   // 最初の JSON が来るまでは、どの表示も出さない
+  document.body.dataset.owner = ui.owner;
+  for (const b of document.querySelectorAll("[data-owner-filter]")) b.setAttribute("aria-pressed", String(b.getAttribute("data-owner-filter") === ui.owner));
+}
+function choose(view) {   // 上の帯の切り替え: 表示を替え、覚え、ページの頭へ戻す
+  ui.view = view;
+  store(VIEW_KEY, view);
+  if (last) render(last); else drawFilters();
+  window.scrollTo(0, 0);
 }
 
-// ---- 知らせ（入力待ちと済に新しく入った頼みを 1 度だけ） ----
+// ---- 知らせ（回答待ちと完了に新しく入ったタスクを 1 度だけ） ----
 const notified = (() => {
   let keys = [];
   try { keys = JSON.parse(localStorage.getItem(NOTIFIED_KEY) || "[]"); } catch (e) { keys = []; }
@@ -460,8 +512,8 @@ function allAsks(d) {
   return out;
 }
 function announce(a) {
-  const title = a.state === "input_required" ? "頼みが入力待ちになった" : "頼みが済になった";
-  const body = `${a.title || "（題なし）"}（${a.company || ""} ${short(a.id)}）`;
+  const title = a.state === "input_required" ? "タスクが回答待ちになりました" : "タスクが完了しました";
+  const body = `${a.title || "（タイトルなし）"}（${a.company || ""} ${short(a.id)}）`;
   if ("Notification" in window && Notification.permission === "granted") {
     new Notification(title, {body, tag: a.key});
     return;
@@ -471,7 +523,7 @@ function announce(a) {
 }
 function drawBanner() {
   $("banner").innerHTML = banners.length
-    ? `<button id="banner-close">閉じる</button><b>知らせ</b><ul>${banners.map(b => `<li>${esc(b)}</li>`).join("")}</ul>`
+    ? `<button id="banner-close">閉じる</button><b>お知らせ</b><ul>${banners.map(b => `<li>${esc(b)}</li>`).join("")}</ul>`
     : "";
 }
 function notify(d) {
@@ -485,7 +537,7 @@ function notify(d) {
   const fresh = hits.filter(a => !notified.has(a.key));
   if (!fresh.length) return;
   for (const a of fresh) {
-    if (notified.has(a.key)) continue;   // 同じ頼みが 2 つのセクションに出ても 1 度
+    if (notified.has(a.key)) continue;   // 同じタスクが 2 つの表示に出ても 1 度
     notified.add(a.key);
     announce(a);
   }
@@ -501,8 +553,8 @@ let panelFrom = null;   // 閉じたときにフォーカスを戻す先（パ�
 function openText(id) {
   panelId = id;
   panelFrom = document.activeElement;
-  $("panel-title").textContent = `頼み ${short(id)}`;
-  $("panel-body").innerHTML = `<div class="empty">読んでいる…</div>`;
+  $("panel-title").textContent = `タスク ${short(id)}`;
+  $("panel-body").innerHTML = `<div class="empty">読み込み中…</div>`;
   $("panel").hidden = false;
   $("scrim").hidden = false;
   $("panel-close").focus();
@@ -514,21 +566,33 @@ function openText(id) {
       $("panel-body").innerHTML = texts.length
         ? texts.map(x => `<h3>${esc(TEXT_KIND[x.kind] || x.kind)}<span class="sub mono">${esc(short(x.id))}</span><span class="sub">${x.at ? esc(clock(x.at)) : ""}</span></h3>`
             + `<div class="path mono">${esc(x.path || "")}</div><pre>${esc(x.text)}</pre>`).join("")
-        : `<div class="empty">この頼みの本文と結果の報告のファイルが見つからない</div>`;
+        : `<div class="empty">このタスクの本文と結果の報告のファイルが見つかりません</div>`;
     })
-    .catch(e => { if (panelId === id) $("panel-body").innerHTML = `<div class="note">読めなかった: ${esc(e)}</div>`; });
+    .catch(e => { if (panelId === id) $("panel-body").innerHTML = `<div class="note">読み込めませんでした: ${esc(e)}</div>`; });
 }
 function closePanel() {
   if (panelId === null) return;
+  const id = panelId;
   panelId = null;
   $("panel").hidden = true;
   $("scrim").hidden = true;
-  if (panelFrom && panelFrom.isConnected && panelFrom.focus) panelFrom.focus();
+  // 開いている間に描き直すと押したボタンは消えているので、同じ番号の、見えているボタンを探して戻す
+  let back = panelFrom && panelFrom.isConnected ? panelFrom : null;
+  if (!back) back = [...document.querySelectorAll("[data-text]")].find(b => b.getAttribute("data-text") === id && b.offsetParent !== null);
+  if (back && back.focus) back.focus();
   panelFrom = null;
+}
+function trapFocus(e) {   // パネルを開いている間は、Tab でパネルの外へ出さない
+  const f = [$("panel-copy"), $("panel-close")];
+  const i = f.indexOf(document.activeElement);
+  if (i === -1 || (e.shiftKey ? i === 0 : i === f.length - 1)) {
+    e.preventDefault();
+    f[i === -1 ? 0 : e.shiftKey ? f.length - 1 : 0].focus();
+  }
 }
 
 function copyId(id) {
-  const done = () => toast(`番号 ${id} をコピーした`);
+  const done = () => toast(`番号 ${id} をコピーしました`);
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(id).then(done, () => copyByCommand(id, done));
   } else {
@@ -542,7 +606,7 @@ function copyByCommand(id, done) {   // クリップボードの API が使え�
   ta.select();
   const ok = document.execCommand("copy");
   ta.remove();
-  if (ok) done(); else toast(`コピーできなかった: ${id}`);
+  if (ok) done(); else toast(`コピーできませんでした: ${id}`);
 }
 function toast(text) {
   const t = $("toast");
@@ -567,8 +631,10 @@ document.addEventListener("click", e => {
   if (copy) { e.preventDefault(); copyId(copy.getAttribute("data-copy")); return; }
   const more = t.closest("[data-more]");
   if (more) { const k = more.getAttribute("data-more"); if (k in ui.shown) ui.shown[k] += STEP[k]; if (last) render(last); return; }
-  const to = t.closest("[data-jump]");
-  if (to) { jump(to.getAttribute("data-jump")); return; }
+  const tab = t.closest("[data-tab]");
+  if (tab) { choose(tab.getAttribute("data-tab")); return; }
+  const owner = t.closest("[data-owner-filter]");
+  if (owner) { ui.owner = owner.getAttribute("data-owner-filter"); store(OWNER_KEY, ui.owner); drawFilters(); return; }
   if (t.closest("#banner-close")) { banners.length = 0; drawBanner(); return; }
   if (t.closest("#panel-close") || t.closest("#scrim")) { closePanel(); return; }
   if (t.closest("#panel-copy") && panelId) { copyId(panelId); return; }
@@ -576,14 +642,22 @@ document.addEventListener("click", e => {
     Notification.requestPermission().then(showPermissionButton);
   }
 });
-document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") closePanel();
+  else if (e.key === "Tab" && panelId !== null) trapFocus(e);
+});
 
 // ---- 受け取り ----
 let linked = null;   // 自動更新（SSE）のつながり: null はまだ、true はつながっている、false は切れた
-function drawLive() {   // 右上の印: 最後に受けた時刻と、切れていればその旨（緑の点はつながっている、だいだいは切れた）
+let told = null;      // 読み上げで最後に知らせたつながり（毎分の時刻の描き直しでは知らせない）
+function drawLive() {   // 右上の印: 最後に受けた時刻と、切れていればその旨（緑の点は接続中、だいだいは切れて再接続中）
   const at = last ? `最終更新 ${clock(last.made || 0)}（${ago(last.made)}）` : "";
-  $("live").textContent = [at, linked === false ? "切れた（つなぎ直している）" : ""].filter(Boolean).join("・") || "つないでいる…";
+  $("live").textContent = [at, linked === false ? "接続が切れています（再接続中）" : ""].filter(Boolean).join("・") || "接続中…";
   $("live").className = linked === false ? "bad" : linked ? "ok" : "";
+  if (linked !== null && linked !== told) {
+    $("live-alert").textContent = linked ? (told === false ? "自動更新の接続が戻りました" : "") : "自動更新の接続が切れました";
+    told = linked;
+  }
 }
 function receive(d) {
   last = d;
@@ -591,7 +665,8 @@ function receive(d) {
   notify(d);
 }
 showPermissionButton();
-fetch("data").then(r => r.json()).then(receive).catch(e => { $("live").textContent = `読めなかった: ${e}`; $("live").className = "bad"; });
+drawFilters();
+fetch("data").then(r => r.json()).then(receive).catch(e => { $("live").textContent = `読み込めませんでした: ${e}`; $("live").className = "bad"; });
 const es = new EventSource("events");
 es.addEventListener("update", e => { linked = true; receive(JSON.parse(e.data)); });
 es.onopen = () => { linked = true; drawLive(); };
