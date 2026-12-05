@@ -292,7 +292,7 @@ Stop フック（`orders.py stop`）は、頼み（`--ask` で部署に出す仕
 - `status`: `active`・`paused`・`retired`・`completed`（Muse の GoalStatus の 4 値）。最初の行で省けば `active`。`completed` か `retired` にした時刻を射影の `closed` に持つ（開き直せば消える）。
 - `source`: `owner`（持ち主の目標）か `ai`（AI が追っている物。省けば `ai`）。
 - `momentum`: `on_track`・`at_risk`・`behind` か `null`。`momentum_note` は一言の文。
-- `parent`: 親の目標の id か `null`。目標は 2 段まで。射影は、親が台帳に無い・親が親を書いている・自分を指す目標を、親の無い目標として扱う（輪になった 2 つは両方とも親が無い）。
+- `parent`: 親の目標の id か `null`。目標は 2 段まで。射影は、親が台帳に無い・親が（射影で）親を持つ・自分を指す目標を、親の無い目標として扱う（親を辿って輪になる目標は全部親が無い。親を外された目標は、ほかの目標の親になれる）。
 - `due`: `YYYY-MM-DD` か `null`。`order`: 並びの整数（小さいほど上）か `null`。`summary`: 要約か `null`。
 - `by`: 書いた者。`owner`（`--by-owner`。持ち主の言葉で書いた）か、書いた会話の名前。`from`: 打った会話の `name`・`session`・`place`。
 
