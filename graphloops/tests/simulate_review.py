@@ -885,8 +885,7 @@ def test_unfenced_delegates_only_when_named():
                             "--validator", str(VALIDATOR), "--unfenced-delegates", "docker を使う CI（検査用）"],
                            cwd=run.repo, capture_output=True, text=True, encoding="utf-8", timeout=600)
         check(r.returncode == 0, f"チェックを外した run を init できる（{older}: {r.stderr[-120:]}）")
-        if older and r.returncode == 0:
-            older_board(d2)
+        older and r.returncode == 0 and older_board(d2)   # 前の版で始めた盤面にする（行を足さない: MIGRATION.md の台帳が後ろの check の行番号を持つ）
         r = subprocess.run([PY, str(LOOP), "next", "--dir", str(d2)], cwd=run.repo, capture_output=True, text=True, encoding="utf-8", timeout=600)
         nx = json.loads(r.stdout) if r.returncode == 0 else {"ready": [], "notes": []}
         inst = next((i for i in nx["ready"] if i["node"] == "p0.local_checks"), {})
