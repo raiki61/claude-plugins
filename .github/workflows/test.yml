@@ -92,6 +92,15 @@ jobs:
         run: |
           python -m pip install actionlint-py==1.7.12.25
           bash scripts/actionlint.sh
+      # **プラグインの中のモジュールの依存の向きは Tach で見る**（docs/standards/module-boundaries.md の決まり 2〜4。足した訳と版の選び方は scripts/tach.sh の頭）。
+      # 版は scripts/tach.sh の TACH_VERSION と同じ値（違えば台本が 3 で終わって赤）。tach.toml の在るフォルダごとに回し、1 つも無ければ緑。
+      # 回すのは ubuntu の 1 本だけ: import の字を読むだけで、OS で答えが変わらない（shellcheck・actionlint と同じ。docs/standards/cross-os.md の決まり 6 の静的検査）
+      - name: tach
+        if: matrix.os == 'ubuntu-latest' && matrix.shard == 0
+        shell: bash
+        run: |
+          python -m pip install tach==0.35.3
+          bash scripts/tach.sh
       # shell: bash を明示しないと Windows では PowerShell になり、pipefail も付かない。
       # 組の指定は段の env で渡す（runner の文脈は job の env では使えない）。tests/run.sh は graphloops の 1 検査にだけ渡す
       - name: tests/run.sh

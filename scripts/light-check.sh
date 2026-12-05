@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 6 つ（共有の写し・語・機械が読む値の決まり・action の SHA の固定・shellcheck・
-# actionlint）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
+# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 7 つ（共有の写し・語・機械が読む値の決まり・action の SHA の固定・shellcheck・
+# actionlint・モジュールの依存の向きの Tach）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
 # （2026-11-18 の実測で、shellcheck を足す前が約 9 秒、shellcheck だけで約 15 秒）。
 # 回すのは 2 か所: main へ入れるコマンド（works-dispatch の --land）のゲート（.claude/company.toml の [land] の check の頭）と、
 # main への push の前のフック（.githooks/pre-push）。--land を通さない急ぎの直接の push でも、フックがこれを回し、落ちれば push を止める
@@ -10,7 +10,7 @@
 # 回し直さない（--land はゲートで回した後に同じ commit を push するので、二度回さない）。
 # 止めない道: --no-verify の push と GitHub の画面での変更。サーバの側（GitHub の ruleset の必須の status check）で止めると、
 # --land も main へ入れる前に CI を待つことになり、「main の CI は待たない」決め（持ち主 2026-10-16。ルートの CLAUDE.md の「判断の線」）とぶつかる。
-# 入った後の赤は main の CI（.github/workflows/test.yml。tests/run.sh が actionlint のほかの 5 つを回し、actionlint は test.yml の段が回す）が見つける。
+# 入った後の赤は main の CI（.github/workflows/test.yml。tests/run.sh が actionlint と Tach のほかの 5 つを回し、actionlint と Tach は test.yml の段が回す）が見つける。
 # core.hooksPath がどの設定（clone・global など）にも無ければ、この clone に .githooks を書く（clone ごとの入れ忘れを、--land のゲートで塞ぐ。worktree は設定を共有する）。
 # 別の値なら止める（持ち主の他のフックを黙って外さない）。終わりの値: 0 は緑、それ以外は赤。
 set -euo pipefail
@@ -49,6 +49,16 @@ if [ "$al_rc" = 3 ]; then
     echo "light-check: actionlint を見送った（上の訳。main に入った後の CI が回す）"
 elif [ "$al_rc" != 0 ]; then
     echo "light-check: actionlint が指摘を出した（上の行を直す）"
+    exit 1
+fi
+# モジュールの依存の向きの検査 Tach（CI と同じ版。足した訳と版の選び方は scripts/tach.sh の頭。docs/standards/module-boundaries.md の決まり 2〜4）。
+# 同じ版の tach が PATH に無い機械では見送りの行を出して止めない（手元の機械に入れるかは持ち主の決め待ち。main に入った後の CI が回す）
+tc_rc=0
+bash scripts/tach.sh || tc_rc=$?
+if [ "$tc_rc" = 3 ]; then
+    echo "light-check: tach を見送った（上の訳。main に入った後の CI が回す）"
+elif [ "$tc_rc" != 0 ]; then
+    echo "light-check: tach が外れた import を出した（上の行を直すか、意図した向きなら tach.toml の depends_on に書く）"
     exit 1
 fi
 if [ -z "$(git status --porcelain)" ]; then
