@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib
 import atomic  # noqa: E402 — 書きかけを残さない書き方。/catchup と共用
 from fnv import fnv32  # noqa: E402 — Workflow の fnv と同じ値
 import excerpts  # noqa: E402 — 依頼の行の識別子の取り出し（工場の excerpts.banned_tokens の字のままの写し）
+import people  # noqa: E402 — 人の事実（login）の読み方。/catchup と共用
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -348,8 +349,13 @@ def gh_json(heavy, args, what):
         raise Stop("gh-failed", "gh %s が失敗したか、読めない答えでした。gh auth status と番号を確かめてください" % what)
 
 
+UNKNOWN = "?"
+
+
 def login_of(v):
-    return str(((v or {}).get("author") or {}).get("login") or "?")
+    """名前を出すときの字。login は people.login で読み（退会済みの作者は None）、名前を出す所でだけ UNKNOWN にする
+    （catchup.py の name_of と同じ形。tests/people-suite.py の Readback が login に表示の字を直に埋める形を止める）"""
+    return str(people.login((v or {}).get("author")) or UNKNOWN)
 
 
 def write_thread(heavy, pr, path):
