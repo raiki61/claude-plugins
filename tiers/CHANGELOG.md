@@ -6,6 +6,8 @@ tiers（プラグインが要る外のツールが PC にそろっているか�
 
 ## [Unreleased]
 
+## [0.14.6] - 2026-12-06
+
 ### Changed
 
 - 設計の文書 `docs/design.md` の works-dispatch の説明の語を、works-dispatch の用語集（`works-dispatch/docs/glossary.md`）に揃えた（頼み→タスク・納品→結果報告。タスク 2a5eda）。
