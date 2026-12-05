@@ -388,7 +388,7 @@ def _parser():
     ap.add_argument("--html", metavar="ファイル", help="--todo と一緒に: 1 枚の HTML のページに書く（--all も受付も無ければ済んだブランチを初めは隠し、ページの中で出せる）")
     ap.add_argument("--sync", action="store_true", help=f"部署の属性から、{term.NAME} のペインの名前・表示名・札を付け直す")
     ap.add_argument("--ask", metavar="宛先", help="「会社/役」か部署の名前の部署か、会社の名前だけならその会社の窓口に頼む（--text か --brief。部署が無ければ --task と --branch で立てる）")
-    ap.add_argument("--text", help="--ask・--note・--say と一緒に: 頼み・足し・知らせの文（長い物は --brief のファイルで渡す）")
+    ap.add_argument("--text", help="--ask・--note・--say・--settle と一緒に: 頼み・足し・知らせ・問いを閉じた訳の文（長い物は --brief のファイルで渡す）")
     ap.add_argument("--forward", action="store_true", help="--ask と一緒に: 部署か窓口の場所から、受けている頼みをこの頼みで回したとして"
                     "閉じる（回した先は台帳にだけ書き、頼み元の会話は起動しない。結果と問いは今までどおり --deliver で返す）")
     ap.add_argument("--take", metavar="受付", help="順番待ちの 1 件を、積んだ順を飛ばして取り出す。部署の場所から打てばその部署が今受け、"

@@ -45,7 +45,6 @@ FIELD = re.compile(r"^\s{1,4}-\s+(due|tags|priority|workload|steps)\s*:\s*(.*?)\
 STEP = re.compile(r"^\s+-\s+\[([ xX])\]\s+(.*?)\s*$")
 FENCE = re.compile(r"^\s*(```|~~~)")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-HOLDER_AT = re.compile(rf"(?:{'|'.join(deliver.HOLDER_WORDS)})[:：]\s*")   # 残った疑問の箇条の「担当者:」
 
 
 def company_of_inbox(inbox):
@@ -76,17 +75,27 @@ def owner_questions_of(text):
                 if isinstance(q, dict) and OWNER.get(str(q.get("holder") or "").strip())]
     out = []
     for item in deliver.open_items(deliver.parse(body, {deliver.OPEN}).get(deliver.OPEN) or ""):
-        found = list(HOLDER_AT.finditer(item))   # 担当者は行の末尾に付く（deliver.render_open）ので、最後の「担当者:」から読む
-        kind = OWNER.get(re.split(r"[。、\n]", item[found[-1].end():], maxsplit=1)[0].strip()) if found else None
+        found = list(deliver.HOLDER_RE.finditer(item))   # 担当者は行の末尾に付く（deliver.render_open）ので、最後の「担当者:」から読む
+        kind = OWNER.get(found[-1].group(1).strip()) if found else None
         if kind:
             out.append((kind, " ".join(deliver.ITEM_RE.sub("", item[:found[-1].start()], count=1).split()) or None))
     return out
 
 
+_READ = {}   # 要約のファイルの字を、パスと更新時刻と大きさで覚える（見ている人が居る間、作り直しのたびに千件余りを読み直さない）
+
+
 def _read(path):
     try:
+        st = os.stat(path)
+        key = (st.st_mtime_ns, st.st_size)
+        hit = _READ.get(path)
+        if hit and hit[0] == key:
+            return hit[1]
         with open(path, encoding="utf-8") as f:
-            return f.read()
+            text = f.read()
+        _READ[path] = (key, text)
+        return text
     except (OSError, UnicodeDecodeError, TypeError):
         return None
 
@@ -129,7 +138,7 @@ def questions(rows, view, read=_read):
             out.append({"id": f"{r['id']}#{n}", "deliver": r["id"], "n": n, "kind": kind, "ask": r.get("ask"),
                         "company": company, "who": (r.get("from") or {}).get("name") if isinstance(r.get("from"), dict) else None,
                         "title": task.get("title"), "text": question, "since": r.get("at"), "file": r.get("file"),
-                        "settled": mark["all"] or mark["n"].get(n)})
+                        "settled": min((t for t in (mark["all"], mark["n"].get(n)) if t is not None), default=None)})
     return out
 
 
@@ -301,7 +310,7 @@ class Snapshot:
 
     def fresh(self):
         """ページの要求の前に: 作り直しの印が有れば作り直す。"""
-        if self.dirty or not self.body:
+        if self.dirty or not self.body or self.signature() != self.sig:   # 見張りの 1 秒の間に変わった物も古いまま返さない
             self.build()
         with self.cond:
             return self.body, self.version
@@ -376,7 +385,7 @@ def handler(snap, page):
                     self.wfile.flush()
                     seen = ver
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-                pass
+                pass   # ページを閉じた（切れたら流すのをやめるだけ）
             finally:
                 with snap.cond:
                     snap.clients -= 1
@@ -386,9 +395,10 @@ def handler(snap, page):
 def running(port):
     """そのポートで動いているダッシュボードの /health の中身。ほかの物が居れば {}、何も居なければ None。"""
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health") as r:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # http_proxy が有っても 127.0.0.1 へ直に聞く
+        with opener.open(f"http://127.0.0.1:{port}/health") as r:
             got = json.loads(r.read().decode("utf-8"))
-            return got if got.get("app") == APP else {}
+            return got if isinstance(got, dict) and got.get("app") == APP else {}
     except urllib.error.HTTPError:
         return {}
     except (OSError, ValueError):
@@ -457,7 +467,7 @@ def serve(a, ports, cwd):
     if a.detach:
         if not _spawn(cwd, port, md):
             return 1
-        print(f"裏で起動した: {url}（VS Code の Remote-SSH なら「ポート」のフィールドで {port} を開く。入れ替えは --restart、止めるには "
+        print(f"裏で起動した: {url}（VS Code の Remote-SSH なら「ポート」のパネルで {port} を開く。入れ替えは --restart、止めるには "
               f"{url}health の pid を確かめて kill）")
         return 0
     snap = Snapshot([deliver.inbox_of(common)], md, ports.git.common_dir)
@@ -473,7 +483,7 @@ def serve(a, ports, cwd):
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        pass
+        pass   # Ctrl+C は止める合図
     finally:
         stop.set()
         server.server_close()
