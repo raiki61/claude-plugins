@@ -104,7 +104,7 @@ const short = (id) => (id || "").split("-").pop();
 
 function today() { return ymd(new Date()); }
 function sunday() { const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7)); return ymd(d); }
-function days(it) { return it.since ? (Date.now() / 1000 - it.since) / 86400 : null; }
+function days(it) { return it.since ? Math.max(0, (Date.now() / 1000 - it.since) / 86400) : null; }   // 手元の PC とサーバーの時計のずれで負にしない
 function ageBucket(it) { const d = days(it); if (d === null) return null; return AGES.find(([, lo, hi]) => d >= lo && d < hi)[0]; }
 function dueClass(it) {
   if (!it.due || it.done) return "";

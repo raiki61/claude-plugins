@@ -148,7 +148,7 @@ class Model(unittest.TestCase):
         wait = next(i for i in got["items"] if i["kind"] == "waiting")
         self.assertEqual((wait["ask"], wait["company"], wait["parked"], wait["since"], wait["text"]), (B, "other", True, 4, "持ち主の答え"))
         self.assertEqual(kinds.count("card"), 3)
-        self.assertEqual(sorted(e["what"] for e in got["done"]), ["ask", "settled"])
+        self.assertEqual(sorted(e["what"] for e in got["done"]), ["ask", "ask", "settled"])   # A と C の納品と、D1 の問いを閉じた行
         self.assertEqual(got["inboxes"], [{"path": "/x/co/.git/company/inbox", "company": "co"}])
         json.dumps(got, ensure_ascii=False)   # そのままページへ流せる
 
