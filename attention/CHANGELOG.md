@@ -6,6 +6,10 @@ attention（GitHub の PR ごとに、今どちらが動く番かを判定する
 
 ## [Unreleased]
 
+### Changed
+
+- 利用者の動きは変わらない直し。`/attention:catchup` の機械 `scripts/catchup.py`（3,188 行）を、役目ごとに `scripts/lib/catchup_*.py` の 10 個の部品（取得・判定・積まれている先・本文・変更の地図・指摘と CI・ブランチを移る・PR でない対象の報告・文字の報告・HTML の材料）に分けた。打つコマンドと入口のファイル（`scripts/catchup.py`）は同じで、残したのは引数の読み取りと報告の組み立て（408 行）。`scripts/lib/` の部品どうしの依存の向きを `tach.toml`（Tach〔Python のモジュールの境界を検査するツール〕の設定）に書き、循環を禁じた。
+
 ## [0.88.0] - 2026-12-05
 
 ### Changed

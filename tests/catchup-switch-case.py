@@ -110,7 +110,7 @@ def node(repo, **over):
 
 def call(repo, n=None, num=NUM):
     """戻り値は (見出しの行, 居るブランチ名 or None)。"""
-    lines, on = catchup.switch_branch("o", "r", num, n if n is not None else node(repo), cwd=repo)
+    lines, on = catchup.catchup_switch.switch_branch("o", "r", num, n if n is not None else node(repo), cwd=repo)
     return "\n".join(lines), on
 
 
@@ -246,15 +246,15 @@ def _branch_name(tmp):
     none_exists = catchup.changemap.branch_exists("nope", cwd=repo)
     git(repo, "remote", "set-head", "origin", "main")   # origin/HEAD が有っても HEAD・HEAD~1 はブランチではない
     not_a_branch = not any(catchup.changemap.branch_exists(t, cwd=repo) for t in ("HEAD", "HEAD~1", "main~1"))
-    on_main = catchup.ahead_of_default(cwd=repo)
-    lines1, on1 = catchup.switch_to_branch("only-origin", cwd=repo)   # origin から作って移る
+    on_main = catchup.catchup_local.ahead_of_default(cwd=repo)
+    lines1, on1 = catchup.catchup_switch.switch_to_branch("only-origin", cwd=repo)   # origin から作って移る
     tip1 = git(repo, "rev-parse", "HEAD")
     upstream1 = git(repo, "rev-parse", "--symbolic-full-name", "only-origin@{upstream}")
-    ahead = "\n".join(catchup.ahead_of_default(cwd=repo))
-    lines2, on2 = catchup.switch_to_branch("only-origin", cwd=repo)   # 既に居る
-    lines3, on3 = catchup.switch_to_branch(HEAD_REF, cwd=repo)        # 手元のブランチへ
+    ahead = "\n".join(catchup.catchup_local.ahead_of_default(cwd=repo))
+    lines2, on2 = catchup.catchup_switch.switch_to_branch("only-origin", cwd=repo)   # 既に居る
+    lines3, on3 = catchup.catchup_switch.switch_to_branch(HEAD_REF, cwd=repo)        # 手元のブランチへ
     write(repo, "a.txt", "dirty\n")
-    lines4, on4 = catchup.switch_to_branch("only-origin", cwd=repo)   # 追跡 file が汚れている → 移らない
+    lines4, on4 = catchup.catchup_switch.switch_to_branch("only-origin", cwd=repo)   # 追跡 file が汚れている → 移らない
     return verdict({
         "exists": exists and local_exists and not none_exists,
         "head_is_not_a_branch": not_a_branch,
@@ -368,9 +368,9 @@ def _none(tmp):
         os.chmod(slow, 0o755)
         # git は GIT_SSH_COMMAND を sh のコマンドとして読むので、Windows の逆斜線の path は前向きに直して引用する
         os.environ["GIT_SSH_COMMAND"] = shlex.quote(slow.replace(os.sep, "/"))
-        saved, catchup.FETCH_TIMEOUT = catchup.FETCH_TIMEOUT, short
+        saved, catchup.catchup_switch.FETCH_TIMEOUT = catchup.catchup_switch.FETCH_TIMEOUT, short
         out3, on3 = call(repo, node(repo, headRefName="nope"))
-        catchup.FETCH_TIMEOUT = saved
+        catchup.catchup_switch.FETCH_TIMEOUT = saved
         del os.environ["GIT_SSH_COMMAND"]
     else:
         print("  ok   応答の無い origin は FETCH_TIMEOUT 秒で切る # SKIP sh: git が ssh の代役の script を起動する sh が無い")
@@ -454,7 +454,7 @@ def _no_git(tmp):
     """git の checkout でない場所なら移らない（落ちない）。"""
     plain = os.path.join(tmp, "plain")
     os.makedirs(plain)
-    lines, on = catchup.switch_branch("o", "r", NUM, {"__typename": "PullRequest",
+    lines, on = catchup.catchup_switch.switch_branch("o", "r", NUM, {"__typename": "PullRequest",
                                                      "headRefName": HEAD_REF}, cwd=plain)
     out = "\n".join(lines)
     return verdict({"line": "git の checkout が無い" in out, "not_on": not on}, out)
@@ -464,8 +464,8 @@ def _no_git(tmp):
 def _status_none(tmp):
     """guard の git status が読めなければ（None）止める（空 "" と同じにしない＝fail-open にしない）。
     git status を決定的に失敗させる方法が無いので、判断を持つ純関数 tree_blocker で見る。"""
-    none = catchup.tree_blocker(None, "x")
-    clean = catchup.tree_blocker("", "x")
+    none = catchup.catchup_switch.tree_blocker(None, "x")
+    clean = catchup.catchup_switch.tree_blocker("", "x")
     return verdict({"none_blocks": none[0] is not None and "読めない" in none[0],
                     "clean_passes": clean == (None, 0)}, f"{none} {clean}")
 
@@ -673,9 +673,9 @@ def _behind(tmp):
     git(repo, "commit", "-q", "--allow-empty", "-m", "pushed-elsewhere")
     tip = git(repo, "rev-parse", "HEAD")
     git(repo, "reset", "-q", "--hard", "HEAD~1")
-    out_behind = catchup.render_local(why="x", pr_head=tip, cwd=repo)
-    out_none = catchup.render_local(why="x", pr_head="0" * 40, cwd=repo)
-    out_same = catchup.render_local(why="x", pr_head=git(repo, "rev-parse", "HEAD"), cwd=repo)
+    out_behind = catchup.catchup_local.render_local(why="x", pr_head=tip, cwd=repo)
+    out_none = catchup.catchup_local.render_local(why="x", pr_head="0" * 40, cwd=repo)
+    out_same = catchup.catchup_local.render_local(why="x", pr_head=git(repo, "rev-parse", "HEAD"), cwd=repo)
     return verdict({"heading": f"## ローカルのブランチ {HEAD_REF}（x）" in out_behind,
                     "behind": f"PR の head {tip[:7]} より 1 commit 後ろ" in out_behind,
                     "none": "をローカルに持っていない" in out_none,

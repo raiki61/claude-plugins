@@ -2894,11 +2894,11 @@ class AgreesWithCatchup(unittest.TestCase):
     def both(self, p):
         whose = {who: kind for who, kind, _ in flow.pr_balls(p) if kind in self.KINDS}
         node = self.as_catchup(p)
-        kinds, _ = self.catchup.formal_state(node)
+        kinds, _ = self.catchup.catchup_judge.formal_state(node)
         held = {who: kind for who, kind in kinds.items() if kind in self.KINDS}
         # 理由の表で、担当の印でない理由（ターンの根拠）を持つ人も同じ
-        table = self.catchup.reason_table(node, False)
-        owes = {who for who, rs in table.items() if any(r != self.catchup.ASSIGNED for r in rs)}
+        table = self.catchup.catchup_judge.reason_table(node, False)
+        owes = {who for who, rs in table.items() if any(r != self.catchup.catchup_judge.ASSIGNED for r in rs)}
         return whose, held, owes
 
     def test_the_owner_is_the_same_on_both(self):

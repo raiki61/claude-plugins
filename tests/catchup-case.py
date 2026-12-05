@@ -129,15 +129,15 @@ def render(node, full=False, my_email="", tails=False, stacked=(), since=None):
     """tails=True なら main() と同じ経路（焦点なし）で末尾の材料の有無を決めて渡す。既定の False は
     材料を 1 つも付けない呼び方で、焦点で外したときの文言を見る。stacked / since は main() が取る材料を
     そのまま渡す口。"""
-    ev, refs, unlinked = catchup.collect_events(node, ME, my_email)
-    anchor, kind = catchup.find_anchor(ev, node, ME)
+    ev, refs, unlinked = catchup.catchup_judge.collect_events(node, ME, my_email)
+    anchor, kind = catchup.catchup_judge.find_anchor(ev, node, ME)
     flags = {}
     if tails:
         is_pr = node["__typename"] == "PullRequest"
-        m, t, c = catchup.pick_tails(is_pr, set(), bool(catchup.unresolved_threads(node, ME)),
-                                     bool(catchup.check_state(node)[0]) if is_pr else False)
+        m, t, c = catchup.pick_tails(is_pr, set(), bool(catchup.catchup_judge.unresolved_threads(node, ME)),
+                                     bool(catchup.catchup_judge.check_state(node)[0]) if is_pr else False)
         flags = {"with_map": m, "with_threads": t, "with_ci": c}
-    return catchup.render(node, ME, ev, refs, unlinked, anchor, kind, full, 12,
+    return catchup.catchup_text.render(node, ME, ev, refs, unlinked, anchor, kind, full, 12,
                           catchup.collect_caps(node), stacked=stacked, since=since, **flags)
 
 
@@ -153,10 +153,10 @@ def assoc(*prs, total=None):
 
 def anchored(node, get_git=lambda base, head: None, get_gh=lambda sha: None):
     """私の痕跡（find_anchor の mine）を基準に collect_since を回す。経路は差し替え可能。"""
-    ev, _, _ = catchup.collect_events(node, ME, "")
-    anchor, kind = catchup.find_anchor(ev, node, ME)
+    ev, _, _ = catchup.catchup_judge.collect_events(node, ME, "")
+    anchor, kind = catchup.catchup_judge.find_anchor(ev, node, ME)
     assert kind == "mine", kind
-    return catchup.collect_since(node, anchor, get_git, get_gh)
+    return catchup.catchup_since.collect_since(node, anchor, get_git, get_gh)
 
 
 CASES = {}
@@ -269,11 +269,11 @@ def _thread_turn_rules():
         thread("app/new.py", False, comment(T1, ME, "q2"), comment(T4, "other", "新しい返事"))]))
 
     def turns(node):
-        return [th["my_turn"] for th in catchup.unresolved_threads(node, ME)]
-    ev, _, _ = catchup.collect_events(two, ME, "")
-    ask = catchup.find_ask(ev, two, ME, None, False)
+        return [th["my_turn"] for th in catchup.catchup_judge.unresolved_threads(node, ME)]
+    ev, _, _ = catchup.catchup_judge.collect_events(two, ME, "")
+    ask = catchup.catchup_judge.find_ask(ev, two, ME, None, False)
     want = {
-        "bot_last_not_mine": not catchup.threads_awaiting(after_bot, ME) and turns(after_bot) == [False],
+        "bot_last_not_mine": not catchup.catchup_judge.threads_awaiting(after_bot, ME) and turns(after_bot) == [False],
         "others_thread_not_mine": turns(others) == [False],
         "own_new_thread_mine": turns(own_new) == [True],
         "newest_ask": bool(ask) and ask["text"] == "新しい返事",
@@ -301,7 +301,7 @@ def _cap_checks():
     head["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["totalCount"] = 120
     out = render(pr(head=head))
     node = pr(head=head)
-    status = {s["key"]: s for s in catchup.page_status(node, ME, [], 0, 100)}
+    status = {s["key"]: s for s in catchup.catchup_page.page_status(node, ME, [], 0, 100)}
     want = {"cap_line": "CI のチェックの残り 20 件（120 件中、100 件だけ取った）" in out,
             # いまの状態の CI の行も、取った分だけで「全 pass」と言い切らない。HTML の札は緑にしない
             "ci_line": "CI: 取った 100 件は全 pass（残り 20 件は見ていない）" in out,
@@ -432,9 +432,9 @@ def _body_material():
         {"number": 8, "title": "4 つ目（上限の外）", "state": "OPEN", "url": "", "body": "d"},
     ])
     node = pr(author=user(ME), body=body, closingIssuesReferences=linked)
-    out = catchup.render_body(node, full=False)
-    full = catchup.render_body(node, full=True)
-    empty = catchup.render_body(issue(body="   \n"), full=False)
+    out = catchup.catchup_body.render_body(node, full=False)
+    full = catchup.catchup_body.render_body(node, full=True)
+    empty = catchup.catchup_body.render_body(issue(body="   \n"), full=False)
     seen = render(node)
     want = {
         "count": "=== PR の本文（73 行）" in out,
@@ -447,8 +447,8 @@ def _body_material():
         and "（続きは --full か gh issue view 5 で見る）" in out,
         "issue_cap": "閉じる issue #8" not in out and "（閉じる issue は他に 1 件。--full で全部）" in out,
         "issue_cap_full": "=== 閉じる issue #8 4 つ目（上限の外）" in full and "閉じる issue は他に" not in full,
-        "quotes_full": catchup.excerpt("> [!CAUTION]\n> 引用だけ", 0) == "（本文なし）"
-        and catchup.excerpt("> [!CAUTION]\n> 引用だけ", 0, keep_quotes=True) == "> [!CAUTION] > 引用だけ",
+        "quotes_full": catchup.catchup_judge.excerpt("> [!CAUTION]\n> 引用だけ", 0) == "（本文なし）"
+        and catchup.catchup_judge.excerpt("> [!CAUTION]\n> 引用だけ", 0, keep_quotes=True) == "> [!CAUTION] > 引用だけ",
         "issue_empty": "=== 閉じる issue #6 空の issue（本文なし）" in out,
         "issue_full": "  | issue 行 20" in full and "続きは gh issue view" not in full,
         "empty": "=== issue の本文: （本文なし）" in empty,
@@ -476,16 +476,16 @@ def _body_refs():
                 1105: {"number": 1105, "title": "権限", "body": "a\nb", "kind": "PR", "state": "closed"},
                 2000: None}.get(n)
 
-    out = catchup.render_body(node, full=False, get_ref=get_ref)
+    out = catchup.catchup_body.render_body(node, full=False, get_ref=get_ref)
     want = {
         "order_and_cap": asked == [1078, 1105, 2000],
-        "refs": catchup.body_refs(body, 1, {5}) == [1078, 1105, 2000, 2001],
+        "refs": catchup.catchup_body.body_refs(body, 1, {5}) == [1078, 1105, 2000, 2001],
         "issue": "=== 本文が指す issue #1078 困りごと（open。本文の冒頭 12 行／20 行）" in out
         and "  | 行 12" in out and "行 13" not in out and "（続きは --full か gh issue view 1078 で見る）" in out,
         "pr": "=== 本文が指す PR #1105 権限（closed。本文の冒頭 2 行／2 行）" in out and "続きは gh pr view" not in out,
         "missing": "=== 本文が指す #2000: 取れなかった（gh issue view 2000 で見る）" in out,
         "rest": "（本文が指す番号は他に 1 件。--full で全部）" in out,
-        "no_fetch_without_hook": "本文が指す" not in catchup.render_body(node, full=False),
+        "no_fetch_without_hook": "本文が指す" not in catchup.catchup_body.render_body(node, full=False),
     }
     return verdict("REFS", want, out)
 
@@ -557,7 +557,7 @@ def _threads_material():
         thread("app/short.py", False, comment(T1, "other", "短い file の外の行")),
     ]))
     files = {"app/main.py": [f"line {i}" for i in range(1, 30)], "app/short.py": ["a", "b", "c"]}
-    out = catchup.render_threads(node, ME, lambda p: files.get(p))
+    out = catchup.catchup_threads.render_threads(node, ME, lambda p: files.get(p))
     want = {
         # 私が返すターンのスレッドが先（一覧を THREAD_CAP 件で切っても落ちない）。ほかは GitHub の順
         "theirs_turn": "=== 4/4 app/main.py:10  ← 私が最後に発言している（相手のターン）" in out,
@@ -567,7 +567,7 @@ def _threads_material():
         "gone": "=== 2/4 app/gone.py  ←" in out and "今の head に無い" in out,
         "outside": "行 10 は head のファイル（3 行）の外" in out and "|    1 a" not in out,
         "skip": "util.py" not in out and "only-me" not in out,
-        "human_count": len(catchup.unresolved_threads(node, ME)) == 4,
+        "human_count": len(catchup.catchup_judge.unresolved_threads(node, ME)) == 4,
     }
     return verdict("THREADS", want, out)
 
@@ -579,8 +579,8 @@ def _threads_quote_only():
     node = pr(author=user(ME), reviewThreads=conn([
         thread("app/main.py", False, comment(T1, "other", "> [!NOTE]\n> ここは別の関数に分けたい")),
         thread("app/main.py", False, comment(T1, "other", "> 前の発言\n本文"))]))
-    out = catchup.render_threads(node, ME, lambda p: None)
-    page = catchup.page_threads(node, ME, "https://example.invalid/pull/1", {}, lambda p: None, None, False)[0]
+    out = catchup.catchup_threads.render_threads(node, ME, lambda p: None)
+    page = catchup.catchup_page.page_threads(node, ME, "https://example.invalid/pull/1", {}, lambda p: None, None, False)[0]
     want = {
         "alert_kept": "    > ここは別の関数に分けたい" in out and page[0]["quote"].endswith("ここは別の関数に分けたい"),
         "mixed_drops_quote": "前の発言" not in out and page[1]["quote"] == "本文",
@@ -594,13 +594,13 @@ def _pass2_threads():
     他の人同士のスレッドを「私が最後に発言している」と言わない。空行で終わる引用だけの発言も全文を出す。自分の PR で私がまだ入っていない指摘も 1 行目の理由に数える。削除された行への指摘は、場所の
     行番号が base の版だと添える。"""
     called = pr(comments=conn([comment(T1, "other", "@Me ここを見てください")]))
-    ev, _, _ = catchup.collect_events(called, ME, "")
-    ask = catchup.find_ask(ev, called, ME, None, False)
+    ev, _, _ = catchup.catchup_judge.collect_events(called, ME, "")
+    ask = catchup.catchup_judge.find_ask(ev, called, ME, None, False)
     others = pr(reviewThreads=conn([thread("app/b.py", False, comment(T1, "bob", "なぜ？"), comment(T2, "alice", "理由は…"))]))
     alert = "> [!NOTE]\n> fix this\n\n"
     quoted = pr(reviewThreads=conn([thread("app/q.py", False, comment(T1, ME, "q"), comment(T2, "other", alert))]))
-    ev2, _, _ = catchup.collect_events(quoted, ME, "")
-    ask2 = catchup.find_ask(ev2, quoted, ME, None, False)
+    ev2, _, _ = catchup.catchup_judge.collect_events(quoted, ME, "")
+    ask2 = catchup.catchup_judge.find_ask(ev2, quoted, ME, None, False)
     own = pr(author=user(ME), reviewThreads=conn([
         thread("app/a.py", False, comment(T1, "rev", "A"), comment(T3, ME, "直した")),
         thread("app/c.py", False, comment(T1, "rev", "B"))]))
@@ -610,14 +610,14 @@ def _pass2_threads():
     handed = pr(author=user(ME), assignees=conn([user("bob")]),
                 reviewThreads=conn([thread("app/h.py", False, comment(T1, "rev", "ここは？"), comment(T2, "bob", "直した"))]))
     want = {
-        "teammate_reply_not_mine": [th["my_turn"] for th in catchup.unresolved_threads(handed, ME)] == [False]
-        and "持ち主の側の bob が最後に返している" in catchup.render_threads(handed, ME, lambda p: None),
+        "teammate_reply_not_mine": [th["my_turn"] for th in catchup.catchup_judge.unresolved_threads(handed, ME)] == [False]
+        and "持ち主の側の bob が最後に返している" in catchup.catchup_threads.render_threads(handed, ME, lambda p: None),
         "mention_any_case": bool(ask) and ask["text"] == "@Me ここを見てください",
-        "others_not_mine_last": "私は入っていない" in catchup.render_threads(others, ME, lambda p: None),
-        "alert_body_kept": catchup.their_lines(alert) == ["> [!NOTE]", "> fix this", ""],
+        "others_not_mine_last": "私は入っていない" in catchup.catchup_threads.render_threads(others, ME, lambda p: None),
+        "alert_body_kept": catchup.catchup_judge.their_lines(alert) == ["> [!NOTE]", "> fix this", ""],
         "ask_text_kept": bool(ask2) and ask2["text"] == alert,
-        "own_new_thread_counted": "未解決スレッド 1 件" in " ".join(catchup.my_turn(own, ME, False)),
-        "left_where": catchup.thread_where(left) == "app/m.py:10（削除された側。base の版の行）",
+        "own_new_thread_counted": "未解決スレッド 1 件" in " ".join(catchup.catchup_judge.my_turn(own, ME, False)),
+        "left_where": catchup.catchup_judge.thread_where(left) == "app/m.py:10（削除された側。base の版の行）",
     }
     return verdict("PASS2_THREADS", want, str(want))
 
@@ -633,16 +633,16 @@ def _pass3_fixes():
     import tempfile
     rev_then_me = pr(author=user(ME), comments=conn([comment(T2, ME, "明日見ます")]),
                      reviewThreads=conn([thread("app/a.py", False, comment(T1, "rev", "ここは？"))]))
-    ev, _, _ = catchup.collect_events(rev_then_me, ME, "")
-    stale = catchup.find_ask(ev, rev_then_me, ME, catchup.ts(T2), True)
-    fresh = catchup.find_ask(ev, rev_then_me, ME, None, True)
+    ev, _, _ = catchup.catchup_judge.collect_events(rev_then_me, ME, "")
+    stale = catchup.catchup_judge.find_ask(ev, rev_then_me, ME, catchup.catchup_judge.ts(T2), True)
+    fresh = catchup.catchup_judge.find_ask(ev, rev_then_me, ME, None, True)
     handed = pr(author=user(ME), assignees=conn([user("bob")]),
                 reviewThreads=conn([thread("app/h.py", False, comment(T1, "rev", "ここは？"))]))
     done = pr(reviewThreads=conn([thread("app/c.py", True, comment(T1, "rev", "@me 名前を変えて"))]))
-    ev3, _, _ = catchup.collect_events(done, ME, "")
+    ev3, _, _ = catchup.catchup_judge.collect_events(done, ME, "")
     head = checks(*[check_run(f"job{i}", "SUCCESS") for i in range(100)])
     head["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["totalCount"] = 120
-    ci = catchup.render_ci(pr(head=head), "o", "r", failures=([], 0))
+    ci = catchup.catchup_threads.render_ci(pr(head=head), "o", "r", failures=([], 0))
     left = thread("app/m.py", False, comment(T1, "rev", "なぜ消した？"), comment(T2, ME, "不要なので"),
                   comment(T3, "rev", "でも使っている"))
     left["diffSide"] = "LEFT"
@@ -650,22 +650,22 @@ def _pass3_fixes():
                reviewThreads=conn([left]))
     body = "\n".join(f"line {i}" for i in range(1, 30))
     since = ("diff --git a/app/m.py b/app/m.py\n--- a/app/m.py\n+++ b/app/m.py\n@@ -3 +3 @@\n-old 3\n+line 3\n")
-    left_out = catchup.render_threads(lefty, ME, lambda p: body.split("\n"), diff_since=lambda p, b, h: since)
+    left_out = catchup.catchup_threads.render_threads(lefty, ME, lambda p: body.split("\n"), diff_since=lambda p, b, h: since)
     side = pr(author=user(ME), assignees=conn([user("bob")]),
               reviewThreads=conn([thread("app/h.py", False, comment(T1, "rev", "ここは？"), comment(T2, ME, "見ます"),
                                          comment(T3, "bob", "直した"))]))
-    page = catchup.page_threads(side, ME, "", {}, None, None, False)[0]
+    page = catchup.catchup_page.page_threads(side, ME, "", {}, None, None, False)[0]
     with tempfile.TemporaryDirectory() as top:
         subprocess.run(["git", "init", "-q", top], check=True)
         with open(os.path.join(top, "a.py"), "w") as f:
             f.write("print(1)\n")
         subprocess.run(["git", "-C", top, "add", "a.py"], check=True)
-        views = [v["key"] if "key" in v else v.get("id") for v in catchup.page_local(cwd=top)["views"]]
+        views = [v["key"] if "key" in v else v.get("id") for v in catchup.catchup_page.page_local(cwd=top)["views"]]
     want = {
         "ask_not_before_my_word": stale is None,
         "ask_unaddressed": bool(fresh) and fresh.get("unaddressed") is True,
-        "handed_not_my_turn": catchup.my_turn(handed, ME, False) == [],
-        "resolved_mention_not_ask": catchup.find_ask(ev3, done, ME, None, False) is None,
+        "handed_not_my_turn": catchup.catchup_judge.my_turn(handed, ME, False) == [],
+        "resolved_mention_not_ask": catchup.catchup_judge.find_ask(ev3, done, ME, None, False) is None,
         "ci_section_unseen": "取った分に赤いチェックは無い（残り 20 件は見ていない）" in ci,
         "left_no_whole_file": "削除された側の行 10（base の版）への指摘" in left_out and "以降のこの file の変更" not in left_out,
         "page_side_last": page[0].get("side_last") == "bob" and page[0]["my_turn"] is False,
@@ -694,8 +694,8 @@ def _pass4_fixes():
     kept = pr(author=user(ME), comments=conn([comment(T1, "rev", "rebase して")]))
 
     def reasons(node):
-        ev, _, _ = catchup.collect_events(node, ME, "")
-        return catchup.turn_reasons(node, ME, ev, False)
+        ev, _, _ = catchup.catchup_judge.collect_events(node, ME, "")
+        return catchup.catchup_judge.turn_reasons(node, ME, ev, False)
 
     kept_reasons, kept_ask, _, _ = reasons(kept)
     # 削除された側の行への指摘でも、私の発言以降に file が変わったかは出す（枠は出さない）
@@ -705,18 +705,18 @@ def _pass4_fixes():
     lefty = pr(author=user("rev"), headRefOid="bbb", allCommits=conn([commit(T1, "aaa", "最初"), commit(T3, "bbb", "次")]),
                reviewThreads=conn([left]))
     since = "diff --git a/app/m.py b/app/m.py\n--- a/app/m.py\n+++ b/app/m.py\n@@ -3 +3 @@\n-old 3\n+line 3\n"
-    left_out = catchup.render_threads(lefty, ME, lambda p: None, diff_since=lambda p, b, h: since)
+    left_out = catchup.catchup_threads.render_threads(lefty, ME, lambda p: None, diff_since=lambda p, b, h: since)
     # 他の人同士のスレッドが上限より多く前に並んでも、私が返すターンのスレッドを一覧に出す
     crowd = [thread(f"app/o{i}.py", False, comment(T1, "bob", "なぜ？"), comment(T2, "alice", "理由は…")) for i in range(11)]
     mine_th = thread("app/z.py", False, comment(T1, ME, "なぜ？"), comment(T2, "rev", "直した"))
     busy = pr(author=user("rev"), reviewThreads=conn(crowd + [mine_th]))
-    busy_out = catchup.render_threads(busy, ME, lambda p: None)
+    busy_out = catchup.catchup_threads.render_threads(busy, ME, lambda p: None)
     # 自分の PR で、私が入っているスレッドへの返事（古い）を、私がまだ入っていない新しい指摘より先に依頼に取る
     two = pr(author=user(ME), reviewThreads=conn([
         thread("app/a.py", False, comment(T1, ME, "ここを見て"), comment(T2, "bob", "直しました")),
         thread("app/c.py", False, comment(T3, "carol", "これは？"))]))
-    ev2, _, _ = catchup.collect_events(two, ME, "")
-    ask2 = catchup.find_ask(ev2, two, ME, None, True)
+    ev2, _, _ = catchup.catchup_judge.collect_events(two, ME, "")
+    ask2 = catchup.catchup_judge.find_ask(ev2, two, ME, None, True)
     # HTML の差分も、diff.renames=copies の複写先を元との差にしない（端末の枠と同じく新規の中身を出す）
     with tempfile.TemporaryDirectory() as top:
         git = lambda *a: subprocess.run(["git", "-C", top, "-c", "user.name=t", "-c", "user.email=t@t", *a],  # noqa: E731
@@ -732,7 +732,7 @@ def _pass4_fixes():
             f.write("y\n")
         git("add", ".")
         git("commit", "-qm", "2")
-        copy_diff = catchup.plain_diff("HEAD~1..HEAD", cwd=top) or ""
+        copy_diff = catchup.catchup_fetch.plain_diff("HEAD~1..HEAD", cwd=top) or ""
     want = {
         "handed_thread_no_reason": reasons(handed)[:2] == ([], None),
         "side_reply_no_reason": reasons(side)[:2] == ([], None),
@@ -756,25 +756,25 @@ def _pass5_fixes():
                reviewThreads=conn([thread("app/h.py", False, comment(T1, "bob", "作者に聞きたい。これは要る？"))]))
     handed = pr(author=user(ME), assignees=conn([user("bob")]),
                 comments=conn([comment(T1, ME, "bob に渡します"), comment(T2, "rev", "rebase して")]))
-    ev, _, _ = catchup.collect_events(handed, ME, "")
-    _, ask, spoke, own = catchup.turn_reasons(handed, ME, ev, False)
+    ev, _, _ = catchup.catchup_judge.collect_events(handed, ME, "")
+    _, ask, spoke, own = catchup.catchup_judge.turn_reasons(handed, ME, ev, False)
     rebased = commit(T3, "ccc", "私の直し", login=ME)
     rebased["commit"]["committer"] = {"user": {"login": "bob"}}
     ui = commit(T3, "ddd", "提案を取り込む", login=ME)
     ui["commit"]["committer"] = {"user": {"login": "web-flow"}}
-    ev2, _, _ = catchup.collect_events(pr(author=user(ME), comments=conn([comment(T1, ME, "直しました"),
+    ev2, _, _ = catchup.catchup_judge.collect_events(pr(author=user(ME), comments=conn([comment(T1, ME, "直しました"),
                                                                           comment(T2, "rev", "まだ赤い")]),
                                           allCommits=conn([rebased])), ME, "")
-    ev3, _, _ = catchup.collect_events(pr(author=user(ME), allCommits=conn([ui])), ME, "")
+    ev3, _, _ = catchup.catchup_judge.collect_events(pr(author=user(ME), allCommits=conn([ui])), ME, "")
     want = {
-        "assignee_thread_mine": [th["my_turn"] for th in catchup.unresolved_threads(asked, ME)] == [True]
-        and "私は入っていない" not in catchup.render_threads(asked, ME, lambda p: None),
+        "assignee_thread_mine": [th["my_turn"] for th in catchup.catchup_judge.unresolved_threads(asked, ME)] == [True]
+        and "私は入っていない" not in catchup.catchup_threads.render_threads(asked, ME, lambda p: None),
         "no_blanket_claim": ask is None and not any("私の件への発言も" in ln
-                                                    for ln in catchup.asked_lines(ME, ask, spoke, own, False)),
-        "date_branch": [catchup.branch_number(b) for b in ("release/2026-10-30", "hotfix/2026-10", "chore/1513-fold")]
+                                                    for ln in catchup.catchup_text.asked_lines(ME, ask, spoke, own, False)),
+        "date_branch": [catchup.catchup_fetch.branch_number(b) for b in ("release/2026-10-30", "hotfix/2026-10", "chore/1513-fold")]
         == [None, None, 1513],
-        "rebase_not_my_push": catchup.find_anchor(ev2, None, ME)[0]["kind"] != "push",
-        "ui_commit_mine": catchup.find_anchor(ev3, None, ME)[0]["kind"] == "push",
+        "rebase_not_my_push": catchup.catchup_judge.find_anchor(ev2, None, ME)[0]["kind"] != "push",
+        "ui_commit_mine": catchup.catchup_judge.find_anchor(ev3, None, ME)[0]["kind"] == "push",
     }
     return verdict("PASS5_FIXES", want, str(want))
 
@@ -785,20 +785,20 @@ def _pass6_fixes():
     （assignee の無い自分の issue は読む）。他の人の commit を私が rebase して push したら私の push。スレッドの
     ターンを /whose-turn の thread_turns に合わせる（持ち主でない共同の担当・側の人が立てて重ねて聞いたスレッド）。"""
     def turns(node):
-        return [th["my_turn"] for th in catchup.unresolved_threads(node, ME)]
+        return [th["my_turn"] for th in catchup.catchup_judge.unresolved_threads(node, ME)]
 
     def ask_of(node):
-        ev, _, _ = catchup.collect_events(node, ME, "")
-        return catchup.turn_reasons(node, ME, ev, False)[1]
+        ev, _, _ = catchup.catchup_judge.collect_events(node, ME, "")
+        return catchup.catchup_judge.turn_reasons(node, ME, ev, False)[1]
     said = conn([comment(T1, "bob", "着手します。#12 で直す")])
     rebased = commit(T3, "eee", "typo fix", login="bob")
     rebased["commit"]["committer"] = {"user": {"login": ME}}
-    ev, _, _ = catchup.collect_events(pr(author=user(ME), comments=conn([comment(T1, ME, "見ます")]),
+    ev, _, _ = catchup.catchup_judge.collect_events(pr(author=user(ME), comments=conn([comment(T1, ME, "見ます")]),
                                          allCommits=conn([rebased])), ME, "")
     want = {
         "handed_issue_no_ask": ask_of(issue(author=user(ME), assignees=conn([user("bob")]), comments=said)) is None,
         "own_issue_ask": ask_of(issue(author=user(ME), comments=said)) is not None,
-        "my_rebase_push": catchup.find_anchor(ev, None, ME)[0]["kind"] == "push",
+        "my_rebase_push": catchup.catchup_judge.find_anchor(ev, None, ME)[0]["kind"] == "push",
         # 持ち主でない共同の担当の私は、作者の自注にも、作者へのレビュアーの返事にも返すターンでない
         "co_assignee_not_asked": turns(pr(author=user("ann"), assignees=conn([user("ann"), user(ME)]),
                                           reviewThreads=conn([thread("a.py", False, comment(T1, "ann", "後で直す")),
@@ -818,7 +818,7 @@ def _handed_thread_turns():
     レビュアーが返したら担当のターン（受けた担当の私から見れば私のターン）。担当に渡した自分の PR で、私も書いたスレッドに
     レビュアーが返したら担当のターン。ほかの人の PR で、私の返事の後に作者でないレビュアーが返したら作者のターン。"""
     def turns(node):
-        return [th["my_turn"] for th in catchup.unresolved_threads(node, ME)]
+        return [th["my_turn"] for th in catchup.catchup_judge.unresolved_threads(node, ME)]
     memo = [comment(T1, "bob", "後で直すメモ"), comment(T2, "rev", "今直してほしい")]
     handed_memo = pr(author=user(ME), assignees=conn([user("bob")]), reviewThreads=conn([thread("a.py", False, *memo)]))
     received_memo = pr(author=user("alice"), assignees=conn([user(ME)]),
@@ -830,20 +830,20 @@ def _handed_thread_turns():
     others = pr(author=user("other"),
                 reviewThreads=conn([thread("c.py", False, comment(T1, "rev", "ここは？"), comment(T2, ME, "同感です"),
                                            comment(T3, "dave", "私もそう思う"))]))
-    page = catchup.page_threads(others, ME, "https://example.invalid/pull/1", {}, lambda p: None, None, False)[0]
+    page = catchup.catchup_page.page_threads(others, ME, "https://example.invalid/pull/1", {}, lambda p: None, None, False)[0]
     # 退会済みの作者（author が null）の PR は返す人がいない。名義の無い人を「返すターン」に挙げない
     ghost = pr(author=None, reviewThreads=others["reviewThreads"])
     want = {
-        "handed_memo_not_mine": turns(handed_memo) == [False] and catchup.my_turn(handed_memo, ME, False) == [],
-        "handed_memo_label": "← bob が返すターン（相手のターン）" in catchup.render_threads(handed_memo, ME, lambda p: None),
+        "handed_memo_not_mine": turns(handed_memo) == [False] and catchup.catchup_judge.my_turn(handed_memo, ME, False) == [],
+        "handed_memo_label": "← bob が返すターン（相手のターン）" in catchup.catchup_threads.render_threads(handed_memo, ME, lambda p: None),
         "received_memo_mine": turns(received_memo) == [True],
         "handed_joined_not_mine": turns(handed_joined) == [False]
-        and "← bob が返すターン（相手のターン）" in catchup.render_threads(handed_joined, ME, lambda p: None),
-        "others_author_turn": turns(others) == [False] and catchup.my_turn(others, ME, False) == []
-        and "← other が返すターン（相手のターン）" in catchup.render_threads(others, ME, lambda p: None),
+        and "← bob が返すターン（相手のターン）" in catchup.catchup_threads.render_threads(handed_joined, ME, lambda p: None),
+        "others_author_turn": turns(others) == [False] and catchup.catchup_judge.my_turn(others, ME, False) == []
+        and "← other が返すターン（相手のターン）" in catchup.catchup_threads.render_threads(others, ME, lambda p: None),
         "page_owes": page[0]["owes"] == ["other"] and page[0]["my_turn"] is False,
-        "ghost_author_no_owes": [th["owes"] for th in catchup.unresolved_threads(ghost, ME)] == [[]]
-        and isinstance(catchup.render_threads(ghost, ME, lambda p: None), str),
+        "ghost_author_no_owes": [th["owes"] for th in catchup.catchup_judge.unresolved_threads(ghost, ME)] == [[]]
+        and isinstance(catchup.catchup_threads.render_threads(ghost, ME, lambda p: None), str),
     }
     return verdict("HANDED_THREAD_TURNS", want, str(want))
 
@@ -854,26 +854,26 @@ def _pass7_fixes():
     login に結び付かない作者の commit を私が rebase して push したら、「私の commit かもしれない」に挙げない。変わった file は path 順。
     PR の head の file の行は改行でだけ分ける。"""
     def ask_of(node):
-        ev, _, _ = catchup.collect_events(node, ME, "")
-        return catchup.turn_reasons(node, ME, ev, False)[1]
+        ev, _, _ = catchup.catchup_judge.collect_events(node, ME, "")
+        return catchup.catchup_judge.turn_reasons(node, ME, ev, False)[1]
     said = conn([comment(T1, "bob", "これも要る。見てもらえる？")])
     rebased = commit(T3, "eee", "typo fix", name="Bob Corp", email="bob@corp.invalid")
     rebased["commit"]["committer"] = {"user": {"login": ME}}
-    _, _, unlinked = catchup.collect_events(pr(author=user(ME), allCommits=conn([rebased])), ME, "")
-    saved = (catchup.local_checkout, catchup.gh_try)
-    catchup.local_checkout = lambda owner, name: None
-    catchup.gh_try = lambda *a, **k: "a\n\x0c\nb\u2028c\nd\n"
+    _, _, unlinked = catchup.catchup_judge.collect_events(pr(author=user(ME), allCommits=conn([rebased])), ME, "")
+    saved = (catchup.catchup_fetch.local_checkout, catchup.catchup_fetch.gh_try)
+    catchup.catchup_fetch.local_checkout = lambda owner, name: None
+    catchup.catchup_fetch.gh_try = lambda *a, **k: "a\n\x0c\nb\u2028c\nd\n"
     try:
-        head = catchup.head_reader("o", "r", "abc")("m.el")
+        head = catchup.catchup_fetch.head_reader("o", "r", "abc")("m.el")
     finally:
-        catchup.local_checkout, catchup.gh_try = saved
+        catchup.catchup_fetch.local_checkout, catchup.catchup_fetch.gh_try = saved
     want = {
         # head の file の行は git・GitHub と同じく改行でだけ数える（改ページや U+2028 で分けると後ろの行番号がずれる）
         "head_lines_by_newline": head == ["a", "\x0c", "b\u2028c", "d"],
         "bot_assigned_issue_ask": ask_of(issue(author=user(ME), assignees=conn([user("Copilot", bot=True)]),
                                                comments=said)) is not None,
         "rebased_not_unlinked": unlinked == [],
-        "status_by_path": catchup.latest_status([("A", "z.py"), ("D", "b.py"), ("M", "a.py")])
+        "status_by_path": catchup.catchup_since.latest_status([("A", "z.py"), ("D", "b.py"), ("M", "a.py")])
                           == [("M", "a.py"), ("D", "b.py"), ("A", "z.py")],
     }
     return verdict("PASS7_FIXES", want, str(want))
@@ -887,10 +887,10 @@ def _fresh_review_fixes():
     owed = thread("app/b.py", False, comment(T1, ME, "これでどう？"), comment(T2, "rev", "まだ足りない"))
     other = thread("app/a.py", False, comment(T1, "rev", "ここは？"), comment(T3, ME, "直した"))
     node = pr(author=user(ME), reviewThreads=conn([owed, other]))
-    ev, _, _ = catchup.collect_events(node, ME, "")
-    ask = catchup.find_ask(ev, node, ME, catchup.ts(T3), True)
+    ev, _, _ = catchup.catchup_judge.collect_events(node, ME, "")
+    ask = catchup.catchup_judge.find_ask(ev, node, ME, catchup.catchup_judge.ts(T3), True)
     want = {
-        "owed_thread_kept": bool(ask) and ask["t"] == catchup.ts(T2) and ask["who"] == "rev" and not ask.get("unaddressed"),
+        "owed_thread_kept": bool(ask) and ask["t"] == catchup.catchup_judge.ts(T2) and ask["who"] == "rev" and not ask.get("unaddressed"),
     }
     return verdict("FRESH_REVIEW_FIXES", want, str(want))
 
@@ -907,9 +907,9 @@ def _threads_left():
     th = thread("app/m.py", False, comment(T1, "other", "なぜ消した？"))
     th["line"], th["diffSide"] = 20, "LEFT"
     node = pr(author=user(ME), reviewThreads=conn([th]))
-    out = catchup.render_threads(node, ME, lambda p: new)
+    out = catchup.catchup_threads.render_threads(node, ME, lambda p: new)
     by_path = {f["path"]: f for f in catchup.catchup_html.parse_diff(diff)}
-    page = catchup.page_threads(node, ME, "", by_path, lambda p: new, None, False)[0]
+    page = catchup.catchup_page.page_threads(node, ME, "", by_path, lambda p: new, None, False)[0]
     ex = page[0]["excerpt"] or ""
     want = {
         "text_says_left": "削除された側の行 20（base の版）への指摘" in out and "\n  | " not in out,
@@ -958,11 +958,11 @@ def _threads_since():
               allCommits=conn([commit(T1, "aaa", "最初"), commit(T3, "bbb", "直した")]),
               reviewThreads=conn([replied("app/main.py"), replied("app/util.py"), replied("app/other.py"),
                                   replied("app/nogit.py"), whole, deep, sql]))
-    out = catchup.render_threads(node, ME, lambda p: files.get(p), diff_since=lambda p, b, h: diffs.get(p))
+    out = catchup.catchup_threads.render_threads(node, ME, lambda p: files.get(p), diff_since=lambda p, b, h: diffs.get(p))
     seg = {blk.split("\n", 1)[0].split()[0]: blk for blk in out.split("=== ")[1:]}   # "n/N" → セクション
     main, util, other, nogit, whole_s, deep_s, sql_s = (seg[f"{i}/7"] for i in range(1, 8))
     want = {
-        "framed": f"私の発言（{catchup.hhmm(catchup.ts(T2))}）以降のこの file の変更（作者側の commit 1 本）" in main
+        "framed": f"私の発言（{catchup.catchup_judge.hhmm(catchup.catchup_judge.ts(T2))}）以降のこの file の変更（作者側の commit 1 本）" in main
                   and "飛び先 app/main.py:5（head の 5〜15 行）" in main
                   and "  | #│ old 10" in main and "  | line 10" in main and "┏━━ 変更" in main,
         "no_plain_when_framed": "（指摘の行の前後 5 行）" not in main and "|   10 line 10" not in main,
@@ -995,7 +995,7 @@ def _threads_since_big():
     node = pr(author=user("other"), headRefOid="bbb",
               allCommits=conn([commit(T1, "aaa", "最初"), commit(T3, "bbb", "直した")]),
               reviewThreads=conn([th]))
-    out = catchup.render_threads(node, ME, lambda p: files.get(p), diff_since=lambda p, b, h: text)
+    out = catchup.catchup_threads.render_threads(node, ME, lambda p: files.get(p), diff_since=lambda p, b, h: text)
     want = {
         "first_frame": "飛び先 app/big.py:1（head の 1〜195 行" in out and "  | #│  old10" in out,
         "no_rest_note": "残り" not in out,
@@ -1006,7 +1006,7 @@ def _threads_since_big():
 @case("branch-number")
 def _branch_number():
     """ブランチ名の番号は区切りに挟まれた数字だけ。版の数字を番号にせず、1 桁は通す。"""
-    got = {b: catchup.branch_number(b) for b in (
+    got = {b: catchup.catchup_fetch.branch_number(b) for b in (
         "chore/1513-fold-remainders", "fix/7-typo", "issue-9", "chore/python3.12",
         "renovate/node-20.x", "feat/#1487-standing", "main", "")}
     want = {"chore/1513-fold-remainders": 1513, "fix/7-typo": 7, "issue-9": 9,
@@ -1021,9 +1021,9 @@ def _branch_line():
     無ければ何も足さない。"""
     def draw(**flags):
         node = pr()
-        ev, refs, unlinked = catchup.collect_events(node, ME, "")
-        anchor, kind = catchup.find_anchor(ev, node, ME)
-        return catchup.render(node, ME, ev, refs, unlinked, anchor, kind, False, 12,
+        ev, refs, unlinked = catchup.catchup_judge.collect_events(node, ME, "")
+        anchor, kind = catchup.catchup_judge.find_anchor(ev, node, ME)
+        return catchup.catchup_text.render(node, ME, ev, refs, unlinked, anchor, kind, False, 12,
                               catchup.collect_caps(node), **flags).splitlines()
     with_line = draw(branch_lines=["ブランチ feat/1: main から移った", "    note"])
     without = draw()
@@ -1040,12 +1040,12 @@ def _issue_branch():
     """issue の移る先（純関数）。名前に番号を持つ手元のブランチが 1 本のときだけ。0 本・2 本以上は理由に候補名。
     版の数字（python3.12）は候補外。PR は head の名前の有無だけなので純関数を持たない。"""
     local = {"feat/12-a": "", "fix/12-b": "", "chore/python3.12": "", "chore/1513-x": "", "main": ""}
-    one, two, zero = (catchup.issue_branch(n, local) for n in (1513, 12, 99))
+    one, two, zero = (catchup.catchup_switch.issue_branch(n, local) for n in (1513, 12, 99))
     want = {
         "one": one == ("chore/1513-x", ""),
         "two": two[0] is None and "feat/12-a, fix/12-b" in two[1],
         "zero": zero[0] is None and "#99" in zero[1],
-        "version_not_number": catchup.issue_branch(12, {"chore/python3.12": ""})[0] is None,
+        "version_not_number": catchup.catchup_switch.issue_branch(12, {"chore/python3.12": ""})[0] is None,
     }
     bad = [k for k, v in want.items() if not v]
     return "ISSUE_OK" if not bad else f"ISSUE_NG {','.join(bad)} {(one, two, zero)}"
@@ -1067,7 +1067,7 @@ def _ci_material():
         rows[40] = "lint\tstep\t2026-09-02T00:00:00.0Z ##[error]Process completed with exit code 1."
         return "\n".join(rows)
 
-    out = catchup.render_ci(node, "o", "r", run_log=run_log)
+    out = catchup.catchup_threads.render_ci(node, "o", "r", run_log=run_log)
     want = {
         "called": seen == [("11", "22")],
         "ends_at_error": out.rstrip().splitlines()[-1] != "  | L49"
@@ -1221,7 +1221,7 @@ def _formal_state():
     orders = ([person_ev, bot_ev], [bot_ev, person_ev])
     mixed_reviewed = [mine(latestReviews=rev, requestEvents=conn(o)) for o in orders]
     mixed_assigned = [mine(assignees=conn([user("rev")]), requestEvents=conn(o)) for o in orders]
-    window = catchup.REQUEST_WINDOW
+    window = catchup.catchup_judge.REQUEST_WINDOW
     bots = [bot_ev] * window
     full_window = mine(requestEvents=conn([person_ev] * window))
     cut = [mine(requestEvents=events(bots, True)), mine(requestEvents=events(bots, None))]
@@ -1307,7 +1307,7 @@ def _formal_state():
     legacy_cut = legacy(pr(author=user(ME), assignees=conn([{"login": "rev"}]), requestEvents=events(bots, True)))
     kinds_line = "  - assignee が人か Bot か（この GitHub は assignedActors を返さない。"
     opinions_line = "  - 人ごとの意見の残り 30 件（31 件中、1 件だけ取った）。変更要求の全員に依頼し直したかを見ずに"
-    query = catchup.QUERY
+    query = catchup.catchup_fetch.QUERY
     want = {
         "rereq": all(rereq in h and "● 私の番" in h and reason not in h and norec not in h
                      and "依頼先の候補" not in h for h in reviewed),
@@ -1321,15 +1321,15 @@ def _formal_state():
         "bot_left_merge": merge in bot_left,
         # 材料は手組みなので、判定が読むフィールドを QUERY が取っているかは字面で確かめる
         "query_fields": all(f in query for f in (
-            "reviewRequests(first:20){nodes{requestedReviewer " + catchup.people.REVIEWER,
+            "reviewRequests(first:20){nodes{requestedReviewer " + catchup.catchup_fetch.people.REVIEWER,
             f"requestEvents: timelineItems(last:{window}, itemTypes:[REVIEW_REQUESTED_EVENT]){{\n"
             "          pageInfo{hasPreviousPage} nodes{__typename",
-            "requestedReviewer " + catchup.people.REVIEWER + "}}}",
-            "latestReviews(first:100){nodes{author{__typename login}}}", catchup.turn.OPINIONS))
-        and query.count(catchup.turn.ASSIGNEES) == 2,
-        "legacy_query": catchup.LEGACY_QUERY.count(catchup.turn.LEGACY_ASSIGNEES) == 2
-        and catchup.turn.KINDS_FIELD not in catchup.LEGACY_QUERY
-        and catchup.turn.OPINIONS in catchup.LEGACY_QUERY,
+            "requestedReviewer " + catchup.catchup_fetch.people.REVIEWER + "}}}",
+            "latestReviews(first:100){nodes{author{__typename login}}}", catchup.catchup_fetch.turn.OPINIONS))
+        and query.count(catchup.catchup_fetch.turn.ASSIGNEES) == 2,
+        "legacy_query": catchup.catchup_fetch.LEGACY_QUERY.count(catchup.catchup_fetch.turn.LEGACY_ASSIGNEES) == 2
+        and catchup.catchup_fetch.turn.KINDS_FIELD not in catchup.catchup_fetch.LEGACY_QUERY
+        and catchup.catchup_fetch.turn.OPINIONS in catchup.catchup_fetch.LEGACY_QUERY,
         "rerequested": fix not in rerequested and "○ 待ち — レビュー待ち: rev" in rerequested
         and all(fix in h for h in partly) and opinions_line in partly[-1]
         and all("人ごとの意見の残り" not in h for h in partly[:-1] + [rerequested]),
@@ -1370,7 +1370,7 @@ def _formal_state():
         and all(kinds_line in h for h in (legacy_handed, legacy_red, legacy_third))
         and all(kinds_line not in h for h in [legacy_issue, handed_red] + legacy_unassigned),
         "query_one_type": query.count("REVIEW_REQUESTED_EVENT") == 1
-        and query.count("requestedReviewer " + catchup.people.REVIEWER) == 2,
+        and query.count("requestedReviewer " + catchup.catchup_fetch.people.REVIEWER) == 2,
         "kept": all(reason in h and "依頼先の候補" in h and rereq not in h for h in kept),
         "assigned": all("○ 待ち — 担当 rev 待ち" in h and "依頼先の候補" not in h for h in assigned),
         "team_requested": "○ 待ち — レビュー待ち: o/core" in team_req and reason not in team_req,
@@ -1430,7 +1430,7 @@ def _fetch_legacy():
         calls.clear()
         ghcli.subprocess.run = runs(*responses)
         try:
-            got = catchup.fetch("o", "n", 1)
+            got = catchup.catchup_fetch.fetch("o", "n", 1)
         except SystemExit as e:
             got = f"EXIT {e}"
         return got, [next(a for a in argv if a.startswith("query=")) for argv in calls]
@@ -1448,7 +1448,7 @@ def _fetch_legacy():
         twice, _ = go((1, "", "gh: HTTP 504: Gateway Timeout"), (1, "", "gh: HTTP 504: Gateway Timeout"))
     finally:
         ghcli.shutil.which, ghcli.subprocess.run = saved
-    query, again = "query=" + catchup.QUERY, "query=" + catchup.LEGACY_QUERY
+    query, again = "query=" + catchup.catchup_fetch.QUERY, "query=" + catchup.catchup_fetch.LEGACY_QUERY
     want = {
         "legacy": legacy == dict(node, assigneeKindsUnknown=True) and legacy_q == [query, again],
         "plain": plain == node and plain_q == [query],
@@ -1488,7 +1488,7 @@ def _since_review():
 
     since = anchored(node, get_gh=get_gh)
     out = render(node, since=since)
-    base, approx = catchup.since_base({"oid": "bbb2222", "t": catchup.ts(T2)}, node)
+    base, approx = catchup.catchup_since.since_base({"oid": "bbb2222", "t": catchup.catchup_judge.ts(T2)}, node)
     # 上限: 1 commit の file が 300 件・作者側 21 本（新しい 20 本だけ取る）・file 21 件（20 行＋ほか 1）
     many = pr(allCommits=conn([commit(T1, "aaa1111", "最初", login="other")]
                               + [commit(T3, f"c{i:07d}", f"c{i}", login="other") for i in range(21)]),
@@ -1509,7 +1509,7 @@ def _since_review():
                                  commit(T3, "ccc3333", "続き", login="other")]))
     want = {
         "base": (base, approx) == ("bbb2222", False),
-        "commits": catchup.since_commits(node, "bbb2222") == (["ccc3333", "eee5555"], 1, False),
+        "commits": catchup.catchup_since.since_commits(node, "bbb2222") == (["ccc3333", "eee5555"], 1, False),
         "asked": asked == ["ccc3333", "eee5555"],
         "cap_commits": capped["skipped"] == 1 and len(asked_many) == 20 and "c0000000" not in asked_many
         and "  - 私の痕跡以降の古い方の commit 1 本の file（上限 20 本）" in capped_out,
@@ -1517,7 +1517,7 @@ def _since_review():
         "cap_files": "  …ほか 280 file" in capped_out and "  M  f20.py" not in capped_out
         and "  M  f109.py" in capped_out,
         "thread_reply_approx": anchored(threaded)["approx"] and anchored(threaded)["base"] == "eee5555",
-        "thread_first_exact": catchup.since_base({"oid": "bbb2222", "t": catchup.ts(T2)}, threaded) == ("bbb2222", False),
+        "thread_first_exact": catchup.catchup_since.since_base({"oid": "bbb2222", "t": catchup.catchup_judge.ts(T2)}, threaded) == ("bbb2222", False),
         "push_exact": anchored(pushed)["base"] == "bbb2222" and not anchored(pushed)["approx"],
         "heading": "## 私の痕跡以降に変わった file — 3 件（作者側の commit 2 本。取り込み 1 本の分は含めない）" in out
         and "近似" not in out,
@@ -1631,14 +1631,14 @@ def _map_jumps():
         {"path": "docs/guide.md", "changeType": "MODIFIED", "additions": 1, "deletions": 0},
         {"path": "src/n.py", "changeType": "ADDED", "additions": 2, "deletions": 0},
         {"path": "gone.py", "changeType": "DELETED", "additions": 0, "deletions": 2}]))
-    saved = (catchup.pr_function_diff, catchup.sibling_dirs, catchup.merged_size_context)
-    catchup.pr_function_diff = lambda owner, name, node, get_text: (_MAP_DIFF, "")
-    catchup.sibling_dirs = lambda owner, name, paths: None
-    catchup.merged_size_context = lambda owner, name: None
+    saved = (catchup.catchup_map.pr_function_diff, catchup.catchup_map.sibling_dirs, catchup.catchup_map.merged_size_context)
+    catchup.catchup_map.pr_function_diff = lambda owner, name, node, get_text: (_MAP_DIFF, "")
+    catchup.catchup_map.sibling_dirs = lambda owner, name, paths: None
+    catchup.catchup_map.merged_size_context = lambda owner, name: None
     try:
-        out = catchup.render_map(node, "o", "r")
+        out = catchup.catchup_map.render_map(node, "o", "r")
     finally:
-        catchup.pr_function_diff, catchup.sibling_dirs, catchup.merged_size_context = saved
+        catchup.catchup_map.pr_function_diff, catchup.catchup_map.sibling_dirs, catchup.catchup_map.merged_size_context = saved
     want = {
         "jump": "    飛び先 src/a.py:1\n    | def f():" in out,
         "note": "各枠の前の『飛び先 path:行』は head（ローカル）の行番号" in out,
@@ -1658,27 +1658,27 @@ def _no_target():
     """PR も番号も無いブランチ（main 等）でも止まらず、手元のブランチだけを出す。GitHub には聞かない
     （gh を呼んだら落ちるスタブで確かめる）。--frame と焦点の語はその旨を書く。"""
     cm = catchup.changemap
-    saved = (catchup.current_pr_url, cm.current_branch, catchup.render_local, cm.working_tree,
-             cm.frames_section, catchup.ahead_of_default)
-    catchup.current_pr_url = lambda: ""            # 今のブランチに PR は無い（gh は通った）
+    saved = (catchup.catchup_fetch.current_pr_url, cm.current_branch, catchup.catchup_local.render_local, cm.working_tree,
+             cm.frames_section, catchup.catchup_local.ahead_of_default)
+    catchup.catchup_fetch.current_pr_url = lambda: ""            # 今のブランチに PR は無い（gh は通った）
     # 既定ブランチより先の差は実物の git で見るので、このリポジトリの push 状態で結果が変わる。
     # 手元の main が origin より 1 commit 進んでいると frames_section が paths と rev で呼ばれ、
     # 下の未コミット用のスタブ（cwd, dirty, frame_cmd）が TypeError で落ちた（2026-09-06 実測）。
     # この検査が見るのは中身の出し方なので、先の差は固定の行にする（並びを見る）
-    catchup.ahead_of_default = lambda cwd=None: ["", "## origin/main より先の commit 1 件の変更", "  AHEAD"]
+    catchup.catchup_local.ahead_of_default = lambda cwd=None: ["", "## origin/main より先の commit 1 件の変更", "  AHEAD"]
     cm.current_branch = lambda cwd=None: "main"
-    catchup.render_local = lambda **kw: "## ローカルのブランチ main（" + kw["why"] + "）\n  未コミット 1 件"
+    catchup.catchup_local.render_local = lambda **kw: "## ローカルのブランチ main（" + kw["why"] + "）\n  未コミット 1 件"
     cm.working_tree = lambda cwd=None: (["src/a.py"], [" work/", "~  src/a.py  +1"])
     seen = {}
     cm.frames_section = lambda cwd, dirty, frame_cmd="--frame": (
         seen.update(dirty=dirty, cmd=frame_cmd) or ["  変更の中身（…）:", "    === src/a.py",
                                                     "    飛び先 src/a.py:1", "    | def f():"])
     try:
-        target = catchup.resolve_target("this", None)
-        out = catchup.render_no_target()
+        target = catchup.catchup_fetch.resolve_target("this", None)
+        out = catchup.catchup_local.render_no_target()
     finally:
-        (catchup.current_pr_url, cm.current_branch, catchup.render_local, cm.working_tree,
-         cm.frames_section, catchup.ahead_of_default) = saved
+        (catchup.catchup_fetch.current_pr_url, cm.current_branch, catchup.catchup_local.render_local, cm.working_tree,
+         cm.frames_section, catchup.catchup_local.ahead_of_default) = saved
     want = {
         "resolved": target == (None, None, None, "none"),
         "head": out.startswith("# 今のブランチ main（PR も、名前の番号も無い）"),
@@ -1705,9 +1705,9 @@ def _git_failed():
     cm.default_branch_ref = lambda cwd=None: "origin/main"
     cm.git = lambda *a, cwd=None: "3\n" if a[0] == "rev-list" else "mmmmmmm3\n" if a[0] == "merge-base" else ""
     try:
-        rng = catchup.render_range("aaaaaaa1..bbbbbbb2")
-        ahead = catchup.ahead_of_default()
-        local = catchup.render_local(why="確かめ", wt=cm.working_tree())
+        rng = catchup.catchup_local.render_range("aaaaaaa1..bbbbbbb2")
+        ahead = catchup.catchup_local.ahead_of_default()
+        local = catchup.catchup_local.render_local(why="確かめ", wt=cm.working_tree())
     finally:
         cm.commit_tree, cm.working_tree, cm.git, cm.default_branch_ref = saved
     want = {
@@ -1727,7 +1727,7 @@ def _range_dotted():
     catchup.changemap.commit_oid = lambda token, cwd=None: oids.get(token)
     catchup.changemap.git = lambda *a, cwd=None: "e" * 40 + "\n" if a[0] == "merge-base" else None
     try:
-        got = {t: catchup.resolve_range(t) for t in ("v1.2.0..v1.3.0", "release/1.2...HEAD", "v1.2.0..nope")}
+        got = {t: catchup.catchup_fetch.resolve_range(t) for t in ("v1.2.0..v1.3.0", "release/1.2...HEAD", "v1.2.0..nope")}
     finally:
         catchup.changemap.commit_oid, catchup.changemap.git = saved
     want = {
@@ -1743,9 +1743,9 @@ def _range():
     """commit の範囲 A..B（A...B は merge-base から）を渡すと、1 commit と同じ形で範囲の差を出す——commit の
     一覧（古い順）・木・変更の中身（枠と飛び先は B の版）。--frame はその 1 file を上限なしで。"""
     cm = catchup.changemap
-    saved = (catchup.gh_try, cm.commit_oid, cm.commit_tree, cm.frames_section, cm.git, cm.frame_diff,
+    saved = (catchup.catchup_fetch.gh_try, cm.commit_oid, cm.commit_tree, cm.frames_section, cm.git, cm.frame_diff,
              cm.framed_diff, cm.frame_lines, cm.branch_exists)
-    catchup.gh_try = lambda *a, **k: (_ for _ in ()).throw(AssertionError("gh を呼んだ"))
+    catchup.catchup_fetch.gh_try = lambda *a, **k: (_ for _ in ()).throw(AssertionError("gh を呼んだ"))
     cm.branch_exists = lambda token, cwd=None: False
     oids = {"aaa": "aaaaaaa1", "bbb": "bbbbbbb2", "HEAD": "bbbbbbb2", "aaa^": "0000000a"}
     cm.commit_oid = lambda token, cwd=None: oids.get(token)
@@ -1768,18 +1768,18 @@ def _range():
     cm.framed_diff = lambda text: {"src/a.py": {"new": False, "blocks": [["def f():"]], "gaps": [], "starts": [1]}}
     cm.frame_lines = lambda path, info, cap=None, **kw: ["    | def f():"]
     try:
-        target = catchup.resolve_target("aaa..bbb", None)
-        caret = catchup.resolve_target("aaa^..HEAD", None)
-        three = catchup.resolve_target("aaa...bbb", None)
+        target = catchup.catchup_fetch.resolve_target("aaa..bbb", None)
+        caret = catchup.catchup_fetch.resolve_target("aaa^..HEAD", None)
+        three = catchup.catchup_fetch.resolve_target("aaa...bbb", None)
         try:
-            catchup.resolve_target("aaa..nope", None)
+            catchup.catchup_fetch.resolve_target("aaa..nope", None)
             refused = ""
         except SystemExit as e:
             refused = str(e)
-        out = catchup.render_range("aaaaaaa1..bbbbbbb2")
-        one = catchup.render_range("aaaaaaa1..bbbbbbb2", frame="src/a.py")
+        out = catchup.catchup_local.render_range("aaaaaaa1..bbbbbbb2")
+        one = catchup.catchup_local.render_range("aaaaaaa1..bbbbbbb2", frame="src/a.py")
     finally:
-        (catchup.gh_try, cm.commit_oid, cm.commit_tree, cm.frames_section, cm.git, cm.frame_diff,
+        (catchup.catchup_fetch.gh_try, cm.commit_oid, cm.commit_tree, cm.frames_section, cm.git, cm.frame_diff,
          cm.framed_diff, cm.frame_lines, cm.branch_exists) = saved
     want = {
         "resolved": target == (None, None, "aaaaaaa1..bbbbbbb2", "range"),
@@ -1806,9 +1806,9 @@ def _commit():
     """commit（sha・HEAD~2・タグ・ブランチ名）を渡すと、GitHub に聞かずにその commit を出す——題と
     本文・変更ファイルの木・変更の中身（枠と飛び先）。--frame はその 1 file を上限なしで。"""
     cm = catchup.changemap
-    saved = (catchup.gh_try, cm.commit_oid, cm.commit_range, cm.commit_tree, cm.frames_section,
+    saved = (catchup.catchup_fetch.gh_try, cm.commit_oid, cm.commit_range, cm.commit_tree, cm.frames_section,
              cm.git, cm.frame_diff, cm.framed_diff, cm.frame_lines, cm.branch_exists)
-    catchup.gh_try = lambda *a, **k: (_ for _ in ()).throw(AssertionError("gh を呼んだ"))
+    catchup.catchup_fetch.gh_try = lambda *a, **k: (_ for _ in ()).throw(AssertionError("gh を呼んだ"))
     cm.branch_exists = lambda token, cwd=None: token == "feat/x"
     cm.commit_oid = lambda token, cwd=None: "2971ea2f" if token in ("2971ea2", "HEAD~2", "1234567") else None
     cm.commit_range = lambda oid, cwd=None: f"parent..{oid}"
@@ -1823,22 +1823,22 @@ def _commit():
                                                 "gaps": [], "starts": [1]}}
     cm.frame_lines = lambda path, info, cap=None, **kw: ["    | def f():"]
     try:
-        target = catchup.resolve_target("2971ea2", None)
-        digits = catchup.resolve_target("1234567", None)   # 数字だけでも 7 桁以上で commit に解ければ commit
-        branch = catchup.resolve_target("feat/x", None)     # ブランチの名前は commit より先に「移る」対象
-        out = catchup.render_commit("2971ea2f")
-        one = catchup.render_commit("2971ea2f", frame="src/a.py")
+        target = catchup.catchup_fetch.resolve_target("2971ea2", None)
+        digits = catchup.catchup_fetch.resolve_target("1234567", None)   # 数字だけでも 7 桁以上で commit に解ければ commit
+        branch = catchup.catchup_fetch.resolve_target("feat/x", None)     # ブランチの名前は commit より先に「移る」対象
+        out = catchup.catchup_local.render_commit("2971ea2f")
+        one = catchup.catchup_local.render_commit("2971ea2f", frame="src/a.py")
     finally:
-        (catchup.gh_try, cm.commit_oid, cm.commit_range, cm.commit_tree, cm.frames_section,
+        (catchup.catchup_fetch.gh_try, cm.commit_oid, cm.commit_range, cm.commit_tree, cm.frames_section,
          cm.git, cm.frame_diff, cm.framed_diff, cm.frame_lines, cm.branch_exists) = saved
     want = {
         "resolved": target == (None, None, "2971ea2f", "commit"),
         "digits_sha": digits == (None, None, "2971ea2f", "commit"),
         "branch_name": branch == (None, None, "feat/x", "branchname"),
-        "func_span": catchup.func_span(["def f():"] + ["    x"] * 14 + ["def g():"], 5) == (1, 15, True)
-        and catchup.func_span(["    a", "    b", "    c"], 2) == (1, 3, False)     # 境目が無い
-        and catchup.func_span([f"k{i}: v" for i in range(30)], 15) == (10, 20, False)  # 平らな file は窓
-        and catchup.func_span(["x"] + ["    y"] * 300, 150)[2] is False,             # 長すぎる
+        "func_span": catchup.catchup_threads.func_span(["def f():"] + ["    x"] * 14 + ["def g():"], 5) == (1, 15, True)
+        and catchup.catchup_threads.func_span(["    a", "    b", "    c"], 2) == (1, 3, False)     # 境目が無い
+        and catchup.catchup_threads.func_span([f"k{i}: v" for i in range(30)], 15) == (10, 20, False)  # 平らな file は窓
+        and catchup.catchup_threads.func_span(["x"] + ["    y"] * 300, 150)[2] is False,             # 長すぎる
         "head": out.startswith("# 2971ea2 題です\n  raiki61 · 2026-09-06 · 1 ファイル"),
         "no_github": "GitHub 側は見ていない——ローカルの git の commit として出す" in out,
         "body": "  | 本文 1 行目" in out,
@@ -1862,11 +1862,11 @@ def _main_wiring():
     PR か commit に案内して止まる、commit の --switch は移る先が無いと言う。描く関数は差し替えて、配線だけ見る。"""
     import contextlib
     import io
-    saved = (catchup.resolve_target, catchup.render_commit, catchup.render_no_target)
+    saved = (catchup.catchup_fetch.resolve_target, catchup.catchup_local.render_commit, catchup.catchup_local.render_no_target)
     kind = {"local": "commit"}
-    catchup.resolve_target = lambda token, repo: (None, None, "oid", kind["local"])
-    catchup.render_commit = lambda oid, cwd=None, frame=None, full=False: f"COMMIT full={full} frame={frame}"
-    catchup.render_no_target = lambda cwd=None: "NONE"
+    catchup.catchup_fetch.resolve_target = lambda token, repo: (None, None, "oid", kind["local"])
+    catchup.catchup_local.render_commit = lambda oid, cwd=None, frame=None, full=False: f"COMMIT full={full} frame={frame}"
+    catchup.catchup_local.render_no_target = lambda cwd=None: "NONE"
 
     def run(argv):
         buf = io.StringIO()
@@ -1885,7 +1885,7 @@ def _main_wiring():
         rc5, out5 = run(["this", "--frame", "x.py"])
         rc6, out6 = run(["this", "--switch"])
     finally:
-        catchup.resolve_target, catchup.render_commit, catchup.render_no_target = saved
+        catchup.catchup_fetch.resolve_target, catchup.catchup_local.render_commit, catchup.catchup_local.render_no_target = saved
     want = {
         "commit_note_in_ja": rc1 == 0 and "（指摘・CI の材料は PR / issue のもの。commit には無い）" in out1
                              and "threads" not in out1 and "COMMIT" in out1,
@@ -1908,25 +1908,26 @@ def _branch_wiring():
     import argparse
     import contextlib
     import io
-    names = ("resolve_target", "switch_to_branch", "gh_try", "render_commit", "page_commit", "render_no_target",
-             "render_local", "plain_diff", "local_slug")
-    saved = {n: getattr(catchup, n) for n in names}
+    names = (("catchup_fetch", "resolve_target"), ("catchup_switch", "switch_to_branch"), ("catchup_fetch", "gh_try"),
+             ("catchup_local", "render_commit"), ("catchup_page", "page_commit"), ("catchup_local", "render_no_target"),
+             ("catchup_local", "render_local"), ("catchup_fetch", "plain_diff"), ("catchup_fetch", "local_slug"))
+    saved = {(m, n): getattr(getattr(catchup, m), n) for m, n in names}
     saved_oid, saved_branch = catchup.changemap.commit_oid, catchup.changemap.current_branch
     state = {"moved": False, "oids": {"refs/remotes/origin/feat-x": "OID"}}
-    catchup.resolve_target = lambda token, repo: ((None, None, None, "none") if token == "this"
+    catchup.catchup_fetch.resolve_target = lambda token, repo: ((None, None, None, "none") if token == "this"
                                                   else (None, None, "feat-x", "branchname"))
-    catchup.switch_to_branch = lambda name, cwd=None: (
+    catchup.catchup_switch.switch_to_branch = lambda name, cwd=None: (
         (["ブランチ feat-x: main から移った"], True) if state["moved"]
         else (["ブランチ feat-x: 未コミットの変更 1 件があるので移らない（ローカルは main のまま）"], False))
-    catchup.gh_try = lambda *args, **kw: ""
+    catchup.catchup_fetch.gh_try = lambda *args, **kw: ""
     catchup.changemap.commit_oid = lambda token, cwd=None: state["oids"].get(token)
     catchup.changemap.current_branch = lambda cwd=None: "feat-x"
-    catchup.render_commit = lambda oid, cwd=None, frame=None, full=False: f"COMMIT {oid}"
-    catchup.page_commit = lambda oid, cwd=None: {"local": ""}
-    catchup.render_no_target = lambda cwd=None: "NONE"
-    catchup.render_local = lambda *args, **kw: "LOCAL"
-    catchup.plain_diff = lambda *args, **kw: ""
-    catchup.local_slug = lambda cwd=None: ("o/r", "o/r")
+    catchup.catchup_local.render_commit = lambda oid, cwd=None, frame=None, full=False: f"COMMIT {oid}"
+    catchup.catchup_page.page_commit = lambda oid, cwd=None: {"local": ""}
+    catchup.catchup_local.render_no_target = lambda cwd=None: "NONE"
+    catchup.catchup_local.render_local = lambda *args, **kw: "LOCAL"
+    catchup.catchup_fetch.plain_diff = lambda *args, **kw: ""
+    catchup.catchup_fetch.local_slug = lambda cwd=None: ("o/r", "o/r")
 
     def run():
         a = argparse.Namespace(words=["feat-x"], repo=None, switch=True, frame=None, full=False)
@@ -1944,8 +1945,8 @@ def _branch_wiring():
         state["moved"] = True
         rc3, out3, sink3 = run()
     finally:
-        for n, f in saved.items():
-            setattr(catchup, n, f)
+        for (m, n), f in saved.items():
+            setattr(getattr(catchup, m), n, f)
         catchup.changemap.commit_oid, catchup.changemap.current_branch = saved_oid, saved_branch
     local3 = (sink3.get("page") or {}).get("local", "")
     want = {

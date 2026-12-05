@@ -1,0 +1,248 @@
+"""/catchup の文字の報告（端末と --out の材料）を組む render。見出しと、セクション（私が最後にしたこと・私に求められて
+いること・その後に起きたこと・いまの状態・つながっている先・見ていないもの）ごとの行。
+
+入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
+モジュール名を付けて呼ぶ（試験が置き場のモジュールの名前を差し替えると、どこからの呼び出しにも効くように）。"""
+
+import people
+import catchup_judge
+import catchup_since
+import catchup_body
+import catchup_threads
+
+
+def render(node, me, ev, refs, unlinked, anchor, anchor_kind, full, limit, caps,
+           with_map=False, with_threads=False, with_ci=False, branch_lines=(),
+           stacked=(), since=None):
+    """branch_lines は --switch の結果（見出しの URL の行の後ろに足す。無ければ何も足さない）。
+    stacked はこのブランチを base にする open PR の列（main() が gh pr list で取る。gh が失敗すれば None）、
+    since は「私の痕跡以降に変わった file」（collect_since の戻り値。無ければ None）。ここは gh も
+    git も叩かない——取得は全部 main() で済ませ、材料だけ受け取る。セクションは下の *_lines が 1 つずつ書き、
+    出さないセクションは None を返す。"""
+    is_pr = node["__typename"] == "PullRequest"
+    red, running, green = catchup_judge.check_state(node) if is_pr else ([], 0, 0)
+    reasons, ask, spoke, own = catchup_judge.turn_reasons(node, me, ev, red)
+    anchor_t = anchor["t"] if anchor else catchup_judge.ts(node["createdAt"])
+    human = catchup_judge.unresolved_threads(node, me) if is_pr else []
+    sections = [
+        head_lines(node, me, ev, reasons, branch_lines),
+        last_done_lines(me, anchor, anchor_kind, anchor_t, full),
+        asked_lines(me, ask, spoke, own, full),
+        after_lines(me, ev, anchor_t, full, limit),
+        catchup_since.render_since(since) if since is not None else None,
+        state_lines(node, me, red, running, green, human),
+        linked_lines(node, refs, stacked),
+    ]
+    out = []
+    for lines in sections:
+        if lines is not None:
+            out.extend(lines)
+            out.append("")
+    out.extend(unseen_lines(node, me, caps, unlinked, ask, since, full, red, human,
+                            with_map, with_threads, with_ci))
+    return "\n".join(out)
+
+
+CHECKS = "CI のチェック"
+
+
+def cap_text(label, total, got):
+    # 上限は「何件切れたか」ではなく「それで何を見落としうるか」まで書く。件数だけでは、
+    # 読む人がこの報告のどこを疑えばよいか分からない
+    if label == CHECKS:
+        return (f"{label}の残り {total - got} 件（{total} 件中、{got} 件だけ取った）。赤がそこにあれば見落とす"
+                "（CI の判定は取った分だけで出している）")
+    return (f"{label}の古い方 {total - got} 件（{total} 件中、新しい {got} 件だけ取った）。"
+            "私の痕跡や私宛の依頼がそこにあれば見落とす")
+
+
+def head_lines(node, me, ev, reasons, branch_lines):
+    """見出し: 件名・立場と私の番か・件の種別と大きさ・URL・ブランチの行。"""
+    is_pr = node["__typename"] == "PullRequest"
+    author = catchup_judge.name_of(node["author"])
+    kind = "PR" if is_pr else "issue"
+    out = []
+    w = out.append
+    w(f"# #{node['number']} {node['title']}")
+    role = catchup_judge.role_of(node, me, ev)
+    # 理由が 1 つなら 1 行、複数なら箇条書き。／で繋ぐと 3 つで 100 字を超え、端末で折り返して
+    # 1 行目の役目（一目でターンと理由）を失う。閉じた件は誰のターンでもない——merged の PR で「作者 待ち」と
+    # 出すと読む人が迷う（実走で実測）
+    if node["state"] != "OPEN":
+        w(f"  {role} · 済み — " + ("merge 済み。動くものは無い" if node["state"] == "MERGED"
+                                   else "close 済み。動くものは無い"))
+    elif not reasons:
+        w(f"  {role} · ○ 待ち — " + catchup_judge.waiting_on(node, me))
+    elif len(reasons) == 1:
+        w(f"  {role} · ● 私の番 — " + reasons[0])
+    else:
+        w(f"  {role} · ● 私の番")
+        out.extend(f"    - {r}" for r in reasons)
+    head = [f"{kind} {node['state'].lower()}"]
+    if author != me:
+        head.append(f"作者 {author}")
+    if is_pr:
+        if node["isDraft"]:
+            head.append("下書き")
+        head.append(f"{node['changedFiles']} ファイル "
+                    f"+{node['additions']}/-{node['deletions']}")
+    w("  " + " · ".join(head))
+    w("  " + node["url"])
+    # ブランチの行は URL の後ろ——スキルの文書は「URL は見出しの下の行から写す」で、行が下がるとずれる
+    out.extend("  " + ln for ln in branch_lines)
+    return out
+
+
+def last_done_lines(me, anchor, anchor_kind, anchor_t, full):
+    """「私が最後にしたこと」のセクション。"""
+    out = []
+    w = out.append
+    w("## 私が最後にしたこと")
+    if anchor_kind == "mine":
+        w(f"  {catchup_judge.hhmm(anchor['t'])}  {anchor['kind']}")
+        w("  " + catchup_judge.excerpt(anchor["text"], 0 if full else 220, keep_quotes=full))
+    else:
+        w("  この件で私はまだ何もしていない")
+        if anchor_kind == "handover":
+            w(f"  {catchup_judge.hhmm(anchor['t'])}  {catchup_judge.me_or(anchor['who'], me)} の {anchor['kind']} で私に渡された")
+        else:
+            w(f"  {catchup_judge.hhmm(anchor_t)}  作成")
+    return out
+
+
+def asked_lines(me, ask, spoke, own, full):
+    """「私に求められていること」のセクション。"""
+    out = []
+    w = out.append
+    w("## 私に求められていること")
+    if ask:
+        note = "（名指しは無い。私の件への発言）" if ask.get("unaddressed") else ""
+        w(f"  {catchup_judge.hhmm(ask['t'])}  {catchup_judge.me_or(ask['who'], me)} の {ask['kind']}{note}")
+        # 依頼の抜粋だけ長めに取る。220 字だと結論の前で切れて用件が読めない（実測: 対象ファイルの
+        # パスの途中で切れ、初見の読み手 2 人が「何を直せばよいか分からない」で止まった）
+        w("  " + catchup_judge.excerpt(ask["text"], 0 if full else 400, keep_quotes=full))
+        f = ask.get("followup")
+        if f:
+            w(f"  （その後 {catchup_judge.hhmm(f['t'])} に {catchup_judge.me_or(f['who'], me)} が {f['kind']} を出している）")
+    elif spoke:
+        w(f"  私の最後の発言（{catchup_judge.hhmm(spoke['t'])}）より後には無い"
+          + ("（名指しも、私の件への発言も）" if own else ""))
+    else:
+        w("  無い")
+    return out
+
+
+def after_lines(me, ev, anchor_t, full, limit):
+    """「その後に起きたこと」のセクション。--full でなければ新しい方から limit 件。"""
+    out = []
+    w = out.append
+    after = [e for e in ev if e["t"] > anchor_t]
+    shown = after if full else after[-limit:]
+    w(f"## その後に起きたこと — {len(after)} 件"
+      + ("" if len(shown) == len(after) else f"（新しい方から {len(shown)} 件だけ表示）"))
+    if not after:
+        w("  なし")
+    for e in shown:
+        who = f"{catchup_judge.me_or(e['who'], me)} が " if e["who"] else ""
+        tag = "[bot] " if e["bot"] else ""
+        w(f"  {catchup_judge.hhmm(e['t'])}  {tag}{who}{e['kind']}")
+        body = catchup_judge.excerpt(e["text"], 0 if full else 110, keep_quotes=full)
+        if body != "（本文なし）":
+            w(f"      {body}")
+    return out
+
+
+def state_lines(node, me, red, running, green, human):
+    """「いまの状態」のセクション。書く行が無ければ None。human は unresolved_threads の戻り値。"""
+    is_pr = node["__typename"] == "PullRequest"
+    state = []
+    st = state.append
+    if is_pr:
+        st("  承認: " + catchup_judge.approval(node["reviewDecision"])
+           + " ／ 取り込み: " + catchup_judge.MERGEABLE.get(node["mergeable"], str(node["mergeable"])))
+        state.extend(catchup_since.base_lines(node, me))
+        if catchup_judge.shows_candidates(node, me):
+            st(catchup_since.suggested_line(node))
+        st("  CI: " + catchup_threads.ci_summary(red, running, green, catchup_threads.ci_unseen(node)))
+        # 赤の行き先を出す。「CI 赤は作者しか外せない」と告げておいて理由への道が無いと、
+        # 読む人は自分で探しに行くことになる
+        for n, url in red[:3]:
+            if url:
+                st(f"      {n}  {url}")
+        unresolved = [t for t in node["reviewThreads"]["nodes"] if not t["isResolved"]]
+        # 「人が入っている」は指摘の材料と同じ数え方（私以外の人の発言があるもの）。私だけの
+        # スレッドや bot だけのスレッドを数えると、本体の数字と末尾の材料が食い違う（実測）
+        st(f"  未解決スレッド: {len(unresolved)} 件"
+           f"（うち人が入っているもの {len(human)} 件）")
+    else:
+        labels = [lb["name"] for lb in node.get("labels", {}).get("nodes", [])]
+        if labels:
+            st("  ラベル: " + ", ".join(labels))
+    assignees = people.logins(node)
+    # 自分だけが担当の行は、1 行目の立場と重なるので出さない
+    if any(a != me for a in assignees):
+        st("  担当: " + ", ".join(catchup_judge.me_or(a, me) for a in assignees))
+    if not state:
+        return None
+    return ["## いまの状態"] + state
+
+
+def linked_lines(node, refs, stacked):
+    """「つながっている先」のセクション。閉じる issue・上に積む PR・参照のどれも無ければ None。"""
+    linked = catchup_body.closing_issues(node)
+    if not (linked or refs or stacked or stacked is None):
+        return None
+    out = []
+    w = out.append
+    w("## つながっている先")
+    out.extend(f"  閉じる  #{i['number']} {i['state'].lower()}  {i['title']}" for i in linked)
+    if stacked is None:
+        w(f"  上に積む  （gh pr list --base {node.get('headRefName')} が失敗して読めなかった）")
+    out.extend(f"  上に積む  #{s['number']} {s['title']}" for s in (stacked or ())[:catchup_since.STACKED_SHOWN])
+    if stacked and len(stacked) > catchup_since.STACKED_SHOWN:
+        # gh pr list は STACKED_SHOWN + 1 件までしか取っていないので、残りの数は言えない
+        w(f"  （上に積む PR は他にもある。gh pr list --base {node.get('headRefName')} で見る）")
+    # 参照は新しい 3 件だけ。5 件出したら初見の読み手 3 人中 2 人が「読まなくてよかった」と言った。
+    # 残すのは、この PR から分かれた後続の PR がここに出るため
+    out.extend(f"  参照    {catchup_judge.hhmm(r['t'])}  {r['text']}" for r in refs[-3:])
+    if len(refs) > 3:
+        w(f"  （参照は他に {len(refs) - 3} 件）")
+    return out
+
+
+def unseen_lines(node, me, caps, unlinked, ask, since, full, red, human,
+                 with_map, with_threads, with_ci):
+    """報告の最後の「見ていないもの:」。後ろに空行を付けない。"""
+    is_pr = node["__typename"] == "PullRequest"
+    kind = "PR" if is_pr else "issue"
+    out = []
+    w = out.append
+    w("見ていないもの:")
+    out.extend("  - " + cap_text(*cap) for cap in caps)
+    out.extend("  - " + line for line in catchup_judge.judge_cap_lines(node, me))
+    w("  - GitHub の外（チャット・口頭・メール）でのやり取り")
+    if is_pr:
+        # 有るのに末尾に無い材料（焦点で他に絞ったとき）は、出す口を添える
+        w(("  - diff の全文（下の地図は置き場所と骨組みと抜粋。gh pr diff で見る）" if with_map
+           else "  - diff の中身（gh pr diff で見る。地図 を付けて呼ぶと末尾に出る）")
+          + ("、CI が落ちた理由（上の URL か gh pr checks で見る）。CI を付けて呼ぶと末尾に出る"
+             if red and not with_ci else ""))
+        if with_threads and human:
+            w("  - スレッドの経緯（下の指摘は相手の最後の発言と、その行の前後だけ）")
+        elif human:
+            w("  - 未解決スレッドの中身（指摘 を付けて呼ぶと末尾に出る）")
+    if since is not None:
+        out.extend("  - " + ln for ln in catchup_since.since_unseen(since))
+    # 本文は末尾の材料に出る。上限で切れた分だけ申告する
+    cut = 0 if full else max(0, len(catchup_body.body_rows(node.get("body"))) - catchup_body.BODY_CAP)
+    if cut:
+        w(f"  - 本文の残り {cut} 行（--full か gh {kind.lower()} view で見る）")
+    if unlinked:
+        w(f"  - GitHub の login に結び付いていない commit（名前: {', '.join(unlinked)}）が誰のものか。"
+          "自分のものなら「私が最後にしたこと」は実際より古い（ローカルの git config の user.email と"
+          "一致すれば私の push と数える）")
+    w("  - 名指しの無い発言が私への問いかどうか"
+      + ("（私の件なので、最後の 1 件だけは上に出した）" if ask and ask.get("unaddressed") else ""))
+    if not full:
+        w("  - 発言の全文。--full で出る")
+    return out

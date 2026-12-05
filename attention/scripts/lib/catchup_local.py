@@ -1,0 +1,225 @@
+"""/catchup の PR でない対象の報告。commit 1 つ（render_commit）・commit の範囲（render_range）・手元のブランチ
+（render_local）と、対象が無いとき（render_no_target）。
+
+入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
+モジュール名を付けて呼ぶ（試験が置き場のモジュールの名前を差し替えると、どこからの呼び出しにも効くように）。"""
+
+import os
+import sys
+
+import changemap
+import catchup_body
+import catchup_map
+
+
+# 「見ていないもの」。端末の報告と HTML の材料が同じ文を使う
+COMMIT_UNSEEN = (
+    "GitHub の PR / issue（この commit を含む PR があっても見ていない。番号か URL を渡せば出る）",
+    "この commit の前後の commit（範囲は親との差 1 つだけ。merge は第 1 親との差）",
+    "この commit を誰かが取り込んだか、ローカルと origin のどちらが先か",
+)
+
+
+def range_unseen(sa, sb):
+    return ["GitHub の PR / issue（この範囲を含む PR があっても見ていない。番号か URL を渡せば出る）",
+            f"範囲の外の commit（{sa} より前と {sb} より後）と、各 commit の本文（題だけ出した）",
+            "この範囲を誰かが取り込んだか、ローカルと origin のどちらが先か"]
+
+
+def commit_jump(sha):
+    # 飛び先の行番号は commit の版のもの——手元の file は先へ進んでいて別の行（実走で実測）
+    return (f"各枠の前の『飛び先 path:行』は commit {sha} の版の行番号（git show {sha}:path で開く）。"
+            "AI は箇所の見出しと枠の上の注釈に写す")
+
+
+def frame_only(rev, frame, jump, what, cwd=None):
+    """--frame: その 1 file だけを上限なしの枠で。what は「この commit の変更」など。"""
+    text = changemap.frame_diff(cwd=cwd, rev=rev, paths=(frame,))
+    if text is None:
+        sys.exit("git diff が失敗した（枠は出せない）")
+    info = changemap.framed_diff(text).get(frame)
+    if not info:
+        sys.exit(f"{frame} は{what}に無い（path はリポジトリのルートからの相対）")
+    return f"    === {frame} （{jump}）{changemap.lang_tag(frame)}\n" + "\n".join(
+        changemap.frame_lines(frame, info, cap=None))
+
+
+def rev_map(out, rev, paths, tree, cwd, frame_cmd, jump, empty, unseen):
+    """commit・範囲の報告の後半（変更の地図と見ていないもの）。変更が無ければ empty の 1 行で終える。
+    paths が None は git が読めなかった（「変更なし」と断定しない）。"""
+    if paths is None:
+        return "\n".join(out + ["", "  変更の地図: 出せない（git diff が失敗した。git show で見る）"])
+    if not paths:
+        return "\n".join(out + ["", empty])
+    out += ["", "## 変更の地図（材料）", catchup_map.TREE_NOTE, *tree]
+    # 見出しは frames_section が自分で出す（上限の案内をこの呼び方のコマンドで書くため）
+    out += changemap.frames_section(cwd, paths, rev=rev, frame_cmd=frame_cmd, new_from_file=False,
+                                    jump_note=jump)
+    return "\n".join(out + ["", "見ていないもの:"] + ["  - " + s for s in unseen])
+
+
+def render_commit(oid, cwd=None, frame=None, full=False):
+    """手元の commit（push 済みでも）の報告。GitHub には何も聞かない——この repo のように PR を
+    立てずに main へ直接 commit する運用では、変更を読み直す口が他に無い。出す形は PR の地図と
+    同じ（木 → 変更の中身の枠と飛び先）——読む人が commit と PR で読み方を変えなくていい。
+    frame を渡すとその 1 file だけを上限なしで出す。"""
+    rev = changemap.commit_range(oid, cwd)
+    head = changemap.git("show", "-s", "--format=%h%n%an%n%ad%n%s%n%b", "--date=short", oid,
+                         cwd=cwd) or ""
+    short, author, date, subject, *body = head.split("\n")
+    jump = commit_jump(short)
+    if frame:
+        return frame_only(rev, frame, jump, "この commit の変更", cwd)
+    paths, tree = changemap.commit_tree(rev, cwd)
+    out = [f"# {short} {subject}",
+           f"  {author} · {date} · {'分からない' if paths is None else len(paths)} ファイル",
+           "  GitHub 側は見ていない——ローカルの git の commit として出す"]
+    lines = [ln.rstrip() for ln in body]
+    while lines and not lines[-1]:
+        lines.pop()
+    shown = lines if full else lines[:catchup_body.BODY_CAP]
+    if shown:
+        out += ["", "## 本文（材料。作者の言葉。1 文字も変えていない）"] + ["  | " + ln for ln in shown]
+    if len(lines) > len(shown):
+        out.append(f"  （本文はあと {len(lines) - len(shown)} 行。--full か git show {short} で見る）")
+    return rev_map(out, rev, paths, tree, cwd, f"catchup.py {short} --frame", jump,
+                   "  変更なし（空の commit か、mode だけの変更）", COMMIT_UNSEEN)
+
+
+def render_range(rev, cwd=None, frame=None, full=False):
+    """commit の範囲 A..B の報告。1 commit と同じ形（commit の一覧 → 木 → 変更の中身の枠と飛び先）で、差は
+    A の版と B の版の間。会話の話題がこのセッションの commit 数件に結び付いているとき（「今の修正」）の口——
+    話題の形（型と手元だけ）では、全部 push 済みだと何も出ない（実測）。frame はその 1 file だけを上限なしで。"""
+    a, b = rev.split("..", 1)
+    sa, sb = a[:7], b[:7]
+    jump = commit_jump(sb)
+    if frame:
+        return frame_only(rev, frame, jump, "この範囲の変更", cwd)
+    log = changemap.git("log", "--format=%h%x09%ad%x09%an%x09%s", "--date=short", rev, cwd=cwd) or ""
+    commits = [ln for ln in log.splitlines() if ln.strip()]
+    paths, tree = changemap.commit_tree(rev, cwd)
+    ends = ""
+    if commits:
+        first, last = commits[-1].split("\t", 1)[0], commits[0].split("\t", 1)[0]
+        ends = f"（{first} → {last}。{sa} は範囲の外）" if len(commits) > 1 else f"（{first}。{sa} は範囲の外）"
+    out = [f"# {sa}..{sb} commit {len(commits)} 件{ends}",
+           f"  {'分からない' if paths is None else len(paths)} ファイル · 差は {sa} の版と {sb} の版の間",
+           "  GitHub 側は見ていない——ローカルの git の commit の範囲として出す"]
+    shown = commits if full else commits[:catchup_body.BODY_CAP]
+    out += ["", "## 範囲の commit（材料。古い順に sha・日付・作者・題。本文は git show <sha>）"]
+    for ln in reversed(shown):
+        h, d, an, s = (ln.split("\t", 3) + ["", "", ""])[:4]
+        out.append(f"  | {h}  {d}  {an}  {s}")
+    if len(commits) > len(shown):
+        out.append(f"  （commit はあと {len(commits) - len(shown)} 件。--full か git log {rev} で見る）")
+    return rev_map(out, rev, paths, tree, cwd, f"catchup.py {sa}..{sb} --frame", jump,
+                   "  変更なし（範囲が空か、mode だけの変更）", range_unseen(sa, sb))
+
+
+def ahead_of_default(cwd=None):
+    """PR の無いブランチで、既定ブランチ（origin/HEAD）より先の commit の変更を、木と枠で。ブランチ名で来た人が
+    期待するのはブランチ全体の差で、未コミットや tip の 1 commit ではない（読み役の実測。仕様のセクション 11 で決めた）。
+    既定ブランチに居る・先の commit が無い・origin が無いときは []。続きの口は git diff -W（この経路の
+    --frame は無い）。"""
+    base = changemap.default_branch_ref(cwd)
+    if not base:
+        return []
+    count = (changemap.git("rev-list", "--count", f"{base}..HEAD", cwd=cwd) or "0").strip()
+    if not count.isdigit() or int(count) == 0:
+        return []
+    mb = (changemap.git("merge-base", base, "HEAD", cwd=cwd) or "").strip()
+    if not mb:
+        return []
+    rev = f"{mb}..HEAD"
+    paths, tree = changemap.commit_tree(rev, cwd)
+    out = ["", f"## {base} より先の commit {count} 件の変更（材料。ブランチ全体の差。未コミットは含まない）",
+           catchup_map.TREE_NOTE]
+    if paths is None:
+        return out + ["  読めない（git diff が失敗した）"]
+    if not paths:
+        return out + ["  変更なし"]
+    out += tree
+    out += changemap.frames_section(cwd, paths, rev=rev, new_from_file=False,
+                                    frame_cmd=f"git diff -W {mb[:7]}..HEAD --",
+                                    jump_note="各枠の前の『飛び先 path:行』は HEAD（ローカルの commit）の行番号。"
+                                              "AI は箇所の見出しと枠の上の注釈に写す")
+    return out
+
+
+def render_no_target(cwd=None):
+    """PR も番号も無い this の出力。GitHub には何も聞かず、手元のブランチのセクションと、未コミットの変更の
+    中身（枠と飛び先）を出す。見出しで「GitHub 側は見ていない」と断る——断らないと、読む人は
+    「PR に動きが無い」と読む。中身まで出すのは、PR が無いときこそ木だけでは何をしていたか分からない
+    ため（file の一覧は「どこ」しか言わない）。"""
+    # 新規 file の先頭は path（ルートからの相対）を cwd に繋いで読むので、ルートを渡す。渡さないと未追跡の
+    # 新規 file が 1 つでも有れば Path(None) で落ちて報告が一切出ない（実測）
+    cwd = cwd or changemap.repo_top() or os.getcwd()
+    branch = changemap.current_branch(cwd) or ""
+    wt = changemap.working_tree(cwd)
+    frames = changemap.frames_section(cwd, wt[0], frame_cmd="what-am-i-doing.py --frame") if wt[0] else []
+    ahead = ahead_of_default(cwd)
+    return "\n".join([
+        f"# 今のブランチ {branch or '（detached）'}（PR も、名前の番号も無い）",
+        "  GitHub 側は見ていない——この呼び方で出るのはローカルの git だけ",
+        "",
+        render_local(why="this で呼んだので出す", cwd=cwd, wt=wt),
+        *frames,
+        *ahead,
+        "",
+        "見ていないもの:",
+        "  - GitHub の PR / issue（今のブランチに PR が無く、名前にも番号が無い。"
+        "番号か URL を渡せば出る）",
+        "  - 他のブランチ・他の worktree の状態",
+        "  - このセッションで何をしたか（what-am-i-doing.py で出る）",
+    ])
+
+
+def render_local(derived=None, why="", pr_head=None, cwd=None, wt=None, derived_kind="issue"):
+    """今のブランチに居るときに出す手元の状態（this で呼んだ、または --switch で移った・既に居た。why は
+    その理由）。GitHub に無いものはここにしか出ない。derived は、PR が無くブランチ名の番号を issue と見た
+    ときのその番号（申告用）。pr_head は PR の head の commit——手元がそれより後ろなら数えて出す（push して
+    いない commit だけ数えると、別の機械から push した後の古い手元が「同期済み」に読める）。wt は
+    working_tree の戻り値——呼び手が既に取っていれば渡す（同じ git を 2 回叩かない）。"""
+    out = []
+    w = out.append
+    branch = changemap.current_branch(cwd) or ""
+    w(f"## ローカルのブランチ {branch or '（detached）'}（{why}）")
+    if derived:
+        w(f"  今のブランチに PR が無いので、ブランチ名の番号から #{derived} を引いた（{derived_kind} だった。"
+          "違えば番号を渡す）")
+    # 「push していない」は origin の同名ブランチとの差で数える。@{upstream} だと、origin/main から
+    # 切って -u 無しで push したブランチは追跡先が origin/main のままで、push 済みの commit まで
+    # 「push していない」に数える（実測）
+    remote = f"origin/{branch}" if branch else ""
+    if remote and changemap.git("rev-parse", "--verify", "--quiet", remote, cwd=cwd) is not None:
+        ahead = changemap.git("log", "--oneline", f"{remote}..HEAD", cwd=cwd)
+        label = "push していない commit"
+    else:
+        upstream = (changemap.git("rev-parse", "--abbrev-ref", "@{upstream}", cwd=cwd) or "").strip()
+        ahead = changemap.git("log", "--oneline", "@{upstream}..HEAD", cwd=cwd) if upstream else None
+        label = f"origin に {branch or 'このブランチ'} が無い（未 push）。{upstream} より先の commit"
+    if ahead is None:
+        w("  push していない commit: 分からない（origin に同名のブランチも、追跡先も無い）")
+    elif ahead.strip():
+        lines = ahead.strip().splitlines()
+        w(f"  {label} {len(lines)} 件:")
+        out.extend("    " + ln for ln in lines[:10])
+    else:
+        w(f"  {label}: なし")
+    if pr_head:
+        # 持っていない commit を範囲に書くと rev-list が落ちる（None）。それで「持っていない」が分かる
+        behind = changemap.git("rev-list", "--count", f"HEAD..{pr_head}", cwd=cwd)
+        if behind is None:
+            w(f"  PR の head {pr_head[:7]} をローカルに持っていない（fetch していない）")
+        elif behind.strip() != "0":
+            w(f"  PR の head {pr_head[:7]} より {behind.strip()} commit 後ろ（fetch / pull していない）")
+    dirty, tree = wt if wt is not None else changemap.working_tree(cwd)
+    if dirty is None:
+        w("  未コミットの変更: 読めなかった（git status が失敗した）")
+    elif dirty:
+        w(f"  未コミット {len(dirty)} 件。木（行頭 + が新規・~ が変更・- が削除。"
+          "そのまま diff の枠に貼る）:")
+        out.extend(tree)
+    else:
+        w("  未コミットの変更なし")
+    return "\n".join(out)

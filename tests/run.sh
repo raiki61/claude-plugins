@@ -7012,10 +7012,14 @@ def strings(rel):
     tree = ast.parse((root / rel).read_text(encoding="utf-8"))
     docstr = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
     return [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstr]
-def spoken(word, rel):
-    assert any(word in t for t in strings(rel)), f"{rel} の出力に「{word}」が無い（機械が語を変えたなら文書も直す）"
+def spoken(word, rels):
+    """rels はファイル 1 つか、その組（/catchup は入口の catchup.py と lib/catchup_*.py に分けてある）"""
+    rels = (rels,) if isinstance(rels, str) else rels
+    assert any(word in t for rel in rels for t in strings(rel)), f"{rels} の出力に「{word}」が無い（機械が語を変えたなら文書も直す）"
     return word
-CU, CM = "attention/scripts/catchup.py", "attention/scripts/lib/changemap.py"
+CU = ("attention/scripts/catchup.py",
+      *sorted(str(p.relative_to(root)) for p in (root / "attention/scripts/lib").glob("catchup_*.py")))
+CM = "attention/scripts/lib/changemap.py"
 _s = importlib.util.spec_from_file_location("changemap", root / CM); cm = importlib.util.module_from_spec(_s); _s.loader.exec_module(cm)
 lang = cm.lang_tag("a.py").replace(cm.fence_lang("a.py"), "X")   # 枠の見出しの（言語名 X）。X は highlight.js の名前の置き場
 assert lang != cm.lang_tag("a.py") and "X" in lang, lang
@@ -7043,10 +7047,10 @@ def load(name, rel):
     s = importlib.util.spec_from_file_location(name, root / rel); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
 cm = load("changemap", "attention/scripts/lib/changemap.py")
 cu = load("catchup", "attention/scripts/catchup.py")
-for label, value in [("本文", f"{cu.BODY_CAP} 行"), ("冒頭", f"{cu.ISSUE_HEAD_LINES} 行"), ("件数", f"{cu.ISSUE_CAP} 件"),
-                     ("スレッド", f"{cu.THREAD_BODY_CAP} 行"), ("1 file", f"{cm.FRAME_FILE_CAP} 行"), ("合計", f"{cm.FRAME_TOTAL_CAP} 行"),
-                     ("指摘の件数", f"{cu.THREAD_CAP} 件"), ("依頼の出来事", f"{cu.REQUEST_WINDOW} 件"), ("帯", f"{cm.FRAME_WIDTH} 桁"), ("畳む", f"{cm.FRAME_WHOLE} 行"),
-                     ("残す", f"{cm.FOLD_KEEP} 行"), ("散文", f"前後 {cm.PROSE_CONTEXT} 行"), ("指摘の前後", f"前後 {cu.THREAD_CONTEXT} 行"),
+for label, value in [("本文", f"{cu.catchup_body.BODY_CAP} 行"), ("冒頭", f"{cu.catchup_body.ISSUE_HEAD_LINES} 行"), ("件数", f"{cu.catchup_body.ISSUE_CAP} 件"),
+                     ("スレッド", f"{cu.catchup_threads.THREAD_BODY_CAP} 行"), ("1 file", f"{cm.FRAME_FILE_CAP} 行"), ("合計", f"{cm.FRAME_TOTAL_CAP} 行"),
+                     ("指摘の件数", f"{cu.catchup_threads.THREAD_CAP} 件"), ("依頼の出来事", f"{cu.catchup_judge.REQUEST_WINDOW} 件"), ("帯", f"{cm.FRAME_WIDTH} 桁"), ("畳む", f"{cm.FRAME_WHOLE} 行"),
+                     ("残す", f"{cm.FOLD_KEEP} 行"), ("散文", f"前後 {cm.PROSE_CONTEXT} 行"), ("指摘の前後", f"前後 {cu.catchup_threads.THREAD_CONTEXT} 行"),
                      ("まとめる間", f"{cm.FRAME_GAP} 行")]:
     assert value in table, f"仕様書のセクション 7 に {label} の {value} が無い"
 print("DOC_NUMBERS_OK")
