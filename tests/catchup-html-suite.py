@@ -1064,9 +1064,11 @@ class OutWiringTest(unittest.TestCase):
 
     def run_main(self, page_commit):
         buf = io.StringIO()
-        with mock.patch.multiple(cu, resolve_target=lambda token, repo: (None, None, "oid", "commit"),
-                                 render_commit=lambda oid, cwd=None, frame=None, full=False: "COMMIT",
-                                 page_commit=page_commit), contextlib.redirect_stdout(buf):
+        # 差し替える 3 つは、入口から分けた置き場のモジュール（lib/catchup_*.py）の物。入口はそこの名前で呼ぶ
+        with mock.patch.object(cu.catchup_fetch, "resolve_target", lambda token, repo: (None, None, "oid", "commit")), \
+                mock.patch.object(cu.catchup_local, "render_commit",
+                                  lambda oid, cwd=None, frame=None, full=False: "COMMIT"), \
+                mock.patch.object(cu.catchup_page, "page_commit", page_commit), contextlib.redirect_stdout(buf):
             rc = cu.main(["HEAD", "--out"])
         return rc, buf.getvalue()
 

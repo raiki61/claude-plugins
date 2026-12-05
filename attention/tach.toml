@@ -6,7 +6,7 @@
 # 置き場と depends_on を手で書く（tach sync で写し直さない。崩れた向きもそのまま通るため）。
 # depends_on を省くと、どこへの import も通る（Tach の既定）。頼る先の無いモジュールにも depends_on = [] を書く。
 #
-# source_roots は scripts/lib だけにした。
+# source_roots は scripts/lib だけにした（標準の決まり 2 の例は scripts だが、attention の入口は lib/ を sys.path に足して読むので、下の訳で替えた）。
 # - scripts/ の入口（catchup.py・whose-turn.py など）は sys.path に lib/ を足して `import changemap` の形で読む。この import を
 #   Tach が解けるルートは scripts/lib で、ルートが scripts だけだと lib/ の部品への import は外の物として見られない。
 # - scripts と scripts/lib を両方書くと、lib/ の中のファイルの名前（lib.changemap か changemap か）がルートの並びで揺れる
@@ -79,7 +79,7 @@ depends_on = ["atomic"]
 path = "catchup_html"
 depends_on = ["atomic", "changemap"]
 
-# /catchup の部品（入口の scripts/catchup.py から役目ごとに分けた。2026-12-06 の頼み 6db4bb）。
+# /catchup の部品（入口の scripts/catchup.py から役目ごとに分けた。標準の決まり 5。2026-12-06 の頼み 6db4bb）。
 # 下から: 取得（fetch）と判定（judge）→ 集めて行にする物（since・body・map・threads・switch）→ 報告（local・text）→ HTML の材料（page）。
 [[modules]]
 path = "catchup_fetch"

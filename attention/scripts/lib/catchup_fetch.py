@@ -2,7 +2,7 @@
 範囲から対象を決める resolve_target、gh と git を呼ぶ口（gh_try・plain_diff・head_reader・local_slug など）。
 
 入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
-モジュール名を付けて呼ぶ（試験が置き場のモジュールの名前を差し替えると、どこからの呼び出しにも効くように）。"""
+モジュール名を付けて呼ぶ（試験が置き場のモジュールの属性を差し替えると、どこからの呼び出しにも効くように）。"""
 
 import functools
 import json

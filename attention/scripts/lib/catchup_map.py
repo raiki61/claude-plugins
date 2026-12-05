@@ -1,7 +1,7 @@
 """/catchup の変更の地図の材料。変更ファイルの木（changemap）・並びのフォルダ・merge 済みの PR の規模・関数ごとの差分。
 
 入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
-モジュール名を付けて呼ぶ（試験が置き場のモジュールの名前を差し替えると、どこからの呼び出しにも効くように）。"""
+モジュール名を付けて呼ぶ（試験が置き場のモジュールの属性を差し替えると、どこからの呼び出しにも効くように）。"""
 
 import functools
 import json
