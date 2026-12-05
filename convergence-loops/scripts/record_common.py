@@ -49,6 +49,7 @@ def _save_traceback():
     import os
     import tempfile
     import traceback
+    tb = sys.exc_info()[2]   # 元の例外の場所（下の except の中では、書けなかった側の例外に替わる）
     try:
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", errors="replace", delete=False, suffix=".txt",
                                          prefix=os.path.basename(sys.argv[0] or "record") + "-traceback-") as f:
@@ -56,7 +57,7 @@ def _save_traceback():
         return f"traceback は {f.name} に書いた"
     except Exception:
         try:
-            frames = traceback.extract_tb(sys.exc_info()[2])
+            frames = traceback.extract_tb(tb)
             at = f"（例外の場所: {frames[-1].filename}:{frames[-1].lineno}）" if frames else ""
         except Exception:
             at = ""
