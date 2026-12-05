@@ -6,6 +6,8 @@ convergence-loops（`/review-loop`・`/research-loop`・`/doctor-loop`・`/first
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-12-06
+
 ### Changed
 
 - graphloops のプラグインを 2026-12-06 に消したのに合わせて、graphloops への案内を外した。`/research-loop` の description・review-loop と doctor-loop と research-loop の道具の手順（「機械が外す形は graphloops の cli モード」）・README から `/research-graph` の案内を外し、機械が段ごとに回すレビューは `/works-factory` を案内する。
