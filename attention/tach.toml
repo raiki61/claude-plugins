@@ -1,0 +1,80 @@
+# attention の中のモジュールの依存の向き（Tach の設定。https://github.com/gauge-sh/tach ）。
+# 決まりは docs/standards/module-boundaries.md（決まり 2〜4）。main の CI（.github/workflows/ の Tach の段。点検が持つ）と
+# 軽い検査（scripts/light-check.sh。Tach の入った機械だけ）が、このフォルダで `tach check` を回し、depends_on に無い先への
+# import と循環を赤にする。
+# 初めの形は 2026-12-06 の scripts/lib/ の import をそのまま写した（頼み 6db4bb）。モジュールを足す・分けるときは、同じ commit で
+# 置き場と depends_on を手で書く（tach sync で写し直さない。崩れた向きもそのまま通るため）。
+# depends_on を省くと、どこへの import も通る（Tach の既定）。頼る先の無いモジュールにも depends_on = [] を書く。
+#
+# source_roots は scripts/lib だけにした。
+# - scripts/ の入口（catchup.py・whose-turn.py など）は sys.path に lib/ を足して `import changemap` の形で読む。この import を
+#   Tach が解けるルートは scripts/lib で、ルートが scripts だけだと lib/ の部品への import は外の物として見られない。
+# - scripts と scripts/lib を両方書くと、lib/ の中のファイルの名前（lib.changemap か changemap か）がルートの並びで揺れる
+#   （Tach 0.35.3 の src/filesystem.rs の file_to_module_path は、ファイルを含む最初のルートで名前を決め、
+#   src/resolvers/source_root.rs はルートを HashSet に集めるので並びが決まらない）。
+# - 入口は誰からも import されない一番上の層（名前にハイフンが在るか、`python3 <入口>` で打つ物）なので、外しても守る向きは減らない。
+# my_notes で作り直し中の check-world（steps/world/ と、そこを sys.path に足す scripts/steps-prep.py）はルートの外で、見ない。
+# lib/ の写し（docstring に「この本文は複数のプラグインに写しで在る」の印の在る claude_auth.py など）の中身は
+# scripts/shared-copies.py の組のままで、ここでは置き場と向きだけを書く。
+
+source_roots = ["scripts/lib"]
+forbid_circular_dependencies = true
+
+# 下の層: ほかの部品を import しない。
+[[modules]]
+path = "atomic"
+depends_on = []
+
+[[modules]]
+path = "changemap"
+depends_on = []
+
+[[modules]]
+path = "claude_auth"
+depends_on = []
+
+[[modules]]
+path = "fnv"
+depends_on = []
+
+[[modules]]
+path = "ghcli"
+depends_on = []
+
+[[modules]]
+path = "ghtext"
+depends_on = []
+
+[[modules]]
+path = "outfile"
+depends_on = []
+
+[[modules]]
+path = "stance"
+depends_on = []
+
+[[modules]]
+path = "transcript"
+depends_on = []
+
+# 人の事実と PR のターンの判定（/catchup・/whose-turn・/milestone-map が共用）。
+[[modules]]
+path = "people"
+depends_on = ["ghtext"]
+
+[[modules]]
+path = "turn"
+depends_on = ["ghtext", "people"]
+
+[[modules]]
+path = "ghpage"
+depends_on = ["ghcli", "turn"]
+
+[[modules]]
+path = "my_turn_record"
+depends_on = ["atomic"]
+
+# /catchup の報告を 1 枚の HTML に描く部品（catchup.py・reflect.py・milestone-map.py が読む）。
+[[modules]]
+path = "catchup_html"
+depends_on = ["atomic", "changemap"]
