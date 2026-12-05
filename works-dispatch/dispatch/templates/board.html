@@ -146,6 +146,7 @@
   .kids .goal-title { font-weight:600; }
   .chip { display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:999px; font-size:12px; white-space:nowrap; }
   .gs { color:var(--mute); border:1px solid var(--line); }
+  .below { color:var(--ink2); border:1px dashed var(--line); }   /* 自分は完了・中止で、下のサブタスクが終わっていないタスク */
   .gs-paused { color:var(--amber); border-color:color-mix(in srgb, var(--amber) 40%, var(--line)); }
   .gs-completed { color:var(--green); border-color:color-mix(in srgb, var(--green) 40%, var(--line)); }
   .who-ai { color:var(--ink2); background:var(--gray-bg); border-radius:4px; font-weight:600; font-size:11px; padding:0 6px; height:18px; }
@@ -345,11 +346,22 @@ function badge(state) {
   const st = state in STATE ? state : "working";
   return `<span class="badge st-${st}">${esc(STATE[state] || state)}</span>`;
 }
+// 自分は完了か中止でも、下のサブタスク（孫から先も）が終わっていないタスクの札は、下の状態を繰り上げて出す（board.py の rollup）。
+// その行には、繰り上げた訳と、終わっていないサブタスクの数を札の横に出す
+const LIVE = ["input_required", "working", "failed"];
+function belowChip(a) {
+  if (!a.own || a.own === a.state) return "";
+  const n = a.below || {};
+  const parts = LIVE.filter(s => n[s]).map(s => `${STATE[s]} ${n[s]}`);
+  const own = STATE[a.own] || a.own;
+  return `<span class="chip below" title="このタスク自体は${esc(own)}。サブタスクがすべて完了か中止になるまで、${esc(own)}にしない">`
+    + `サブタスク ${esc(parts.join("・"))}</span>`;
+}
 function askRow(a) {
   const kids = (a.children || []).length ? progress(tally(a.children, {done: 0, all: 0}), "サブタスク") : "";
   const title = a.title || "（タイトルなし）";
   return `<span class="row"><span class="lead">${badge(a.state)}</span>`
-    + `<span class="main"><span class="line1"><span class="title" title="${esc(title)}">${esc(title)}</span></span></span>`
+    + `<span class="main"><span class="line1"><span class="title" title="${esc(title)}">${esc(title)}</span>${belowChip(a)}</span></span>`
     + `<span class="meta">${kids}<span class="co" title="${esc(a.company || "")}">${esc(a.company || "")}</span>${receipt(a.id)}`
     + `<span class="ago">${esc(ago(a.updated))}</span></span></span>`;
 }
@@ -551,7 +563,8 @@ function drawBanner() {
     : "";
 }
 function notify(d) {
-  const hits = allAsks(d).filter(a => a.key && (a.state === "input_required" || a.state === "completed"));
+  // 回答待ちは、自分が回答待ちのタスクだけ（下から繰り上げた回答待ちは、そのサブタスクの方で知らせる）。完了は木の全部が終わったとき
+  const hits = allAsks(d).filter(a => a.key && ((a.state === "input_required" && a.own === "input_required") || a.state === "completed"));
   if (!primed) {   // 最初に受けた JSON で既にその状態の物は知らせず、知っている物として覚える
     primed = true;
     hits.forEach(a => notified.add(a.key));
