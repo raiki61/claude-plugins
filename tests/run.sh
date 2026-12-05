@@ -6799,6 +6799,11 @@ expect_output 0 "ACTIONLINT_PIN_OK" "手元の actionlint の版（scripts/actio
     bash -c 'a=$(sed -n "s/^ACTIONLINT_PY=\([0-9.]*\)\$/\1/p" "$1/scripts/actionlint.sh")
         b=$(sed -n "s/.*pip install actionlint-py==\([0-9.]*\).*/\1/p" "$1/.github/workflows/test.yml")
         if [ -n "$a" ] && [ "$a" = "$b" ]; then echo ACTIONLINT_PIN_OK; else echo "版が違う: scripts/actionlint.sh は「$a」、test.yml は「$b」"; fi' _ "$ROOT"
+# Tach も同じ（scripts/tach.sh の TACH_VERSION と test.yml の pip の行）。ずれると CI の段が 3 で赤になるが、訳が遠い（受付 9947df）
+expect_output 0 "TACH_PIN_OK" "依存の向きの検査 Tach の版（scripts/tach.sh）が、CI が入れる版（.github/workflows/test.yml）と同じ" \
+    bash -c 'a=$(sed -n "s/^TACH_VERSION=\([0-9.]*\)\$/\1/p" "$1/scripts/tach.sh")
+        b=$(sed -n "s/.*pip install tach==\([0-9.]*\).*/\1/p" "$1/.github/workflows/test.yml")
+        if [ -n "$a" ] && [ "$a" = "$b" ]; then echo TACH_PIN_OK; else echo "版が違う: scripts/tach.sh は「$a」、test.yml は「$b」"; fi' _ "$ROOT"
 
 # **外の action は commit の SHA で固定し、行末の注に元のタグを残す。** 見る口は scripts/action-pins.py の 1 本（軽い検査でも回す）。
 # タグは action の持ち主が後から付け替えられる（足した訳は台本の頭）
