@@ -26,9 +26,10 @@ OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 # limits_entry.py は herdr のタブバーが呼ぶ版に依らない入口で、今入っている版の limits.py を起動する（limits_dir に写して動くので、ほかを import しない）
 # queuerun.py は入口 dispatch.py の --queue-run の流れを分けた物で、メインブランチへ入れる列の先頭を取ってから外のツールのコマンドを回す
 # wiring.py は入口の口の束（Ports）を組み立てる所で、始める前の確かめが作業場のシェルを起動して読む
+# board.py は入口 dispatch.py の --board の流れを分けた物で、裏で起動し（--detach）、止める前に ps で相手のコマンドを確かめる（--restart）
 SUBPROCESS_OK = {"herdr.py", "gitx.py", "claudex.py", "ghx.py", "vscode.py", "tierx.py", "nodes/prs.py", "dispatch.py", "landing.py",
                  "calls.py", "installed.py", "orders.py", "limit_hook.py", "wake_hook.py", "limits_entry.py", "wiring.py",
-                 "queuerun.py", "rentx.py"}
+                 "queuerun.py", "rentx.py", "board.py"}
 # D4: 外に書く関数（herdr・git・gh の口が持つ）と、それを呼んでよいノード。口を引数で渡されて呼ぶ形（h.run(...)）も数える。
 # 口そのもの（herdr.py・gitx.py・ghx.py）は定義する側なので照合しない。subprocess.run は herdr の run ではないので数えない
 WRITES = {

@@ -11,7 +11,7 @@
         "properties": {
           "kind": {"type": "string", "enum": ["ask", "queued", "handed", "held", "taken", "reordered", "withdrawn", "forwarded", "deliver",
                                               "note", "say", "waiting", "resumed", "nudged", "knot", "start", "moved", "followed", "keepalive", "compact", "hopped", "retired", "retiring", "call", "miss",
-                                              "remind", "reminded", "remind-done", "handover"]},
+                                              "remind", "reminded", "remind-done", "handover", "settled"]},
           "id": {"type": ["string", "null"]},
           "at": {"type": "number"},
           "status": {"type": ["string", "null"]},
@@ -19,6 +19,8 @@
           "cause_boss": {"type": "object"},
           "causes": {"type": "array", "items": {"type": "string"}},
           "ask": {"type": ["string", "null"]},
+          "deliver": {"type": "string"},
+          "n": {"type": ["array", "null"], "items": {"type": "integer"}},
           "child": {"type": "string"},
           "for": {"type": "string"},
           "why": {"type": "string"}, "was": {"type": "string", "enum": ["queued", "working", "waiting"]},

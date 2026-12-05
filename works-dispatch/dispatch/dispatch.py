@@ -116,6 +116,7 @@ import orders  # noqa: E402
 import starts  # noqa: E402
 import todo  # noqa: E402
 import reminds  # noqa: E402
+import board  # noqa: E402
 
 # Windows の既定の標準入出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):
@@ -433,6 +434,18 @@ def _parser():
     ap.add_argument("--after", metavar="受付", action="append", help="--remind と一緒に: この頼みが閉じたら見る（何度でも付けられ、"
                     "--on と合わせて先に来た方で知らせる）")
     ap.add_argument("--remind-done", metavar="受付", help="見たリマインダーを閉じる")
+    ap.add_argument("--board", action="store_true", help="持ち主のターンの物（持ち主が担当者の残った疑問・答え待ちの頼み）と --md の札を、"
+                    "件数のカード・グラフ・絞り込みの付いたページで出す（127.0.0.1 だけで待ち受け、台帳か md が変われば開き直さずに描き直す。"
+                    "docs/board.md）")
+    ap.add_argument("--port", type=int, metavar="番号", help=f"--board と一緒に: 待ち受けるポート（省けば {board.PORT}）")
+    ap.add_argument("--md", metavar="ファイル", action="append", help="--board と一緒に: 一緒に出す Markdown Kanban の板（~/todo/todo.md など。"
+                    "何度でも付けられる。正本はその md で、読むだけ）")
+    ap.add_argument("--detach", action="store_true", help="--board と一緒に: 裏で起動して終わる（記録は ~/.cache/works-dispatch/board.log）")
+    ap.add_argument("--restart", action="store_true", help="--board と一緒に: 同じポートで動いている --board を止めてから起動し直す（版を上げた後など）")
+    ap.add_argument("--settle", metavar="受付[#番号]", nargs="*", help="持ち主が担当者の残った疑問を閉じた印を台帳に残す（納品か頼みの受付。"
+                    "#番号でその納品の何番目の問いだけ。--text に訳。--board から消える）")
+    ap.add_argument("--before", metavar="日付", help="--settle と一緒に: この日時（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）より前に"
+                    "納品された持ち主の問いを全部閉じる（溜まった物の片づけ。--dry-run で数だけ見る）")
     ap.add_argument("--deliver", metavar="要約のファイル", help="部署の場所から、要約を頼み元へ返す（項目が足りなければ送らない。- は標準入力）")
     ap.add_argument("--for", dest="for_ask", metavar="受付", help="--deliver と一緒に: --ask … --forward で回して閉じた頼み（回した元か"
                     "回した先の受付）か、cause 付きの --ask で回した子の頼み（子かその元の受付）の、元の頼み元へ返す。--wait --park で保留にした"
@@ -561,6 +574,16 @@ def main(argv=None, ports=None):
         return 2
     if a.todo is not None:
         return todo.todo(a, ports, os.getcwd())
+    if (a.port is not None or a.md or a.detach or a.restart) and not a.board:
+        print("止めた: --port・--md・--detach・--restart は --board と一緒にだけ使う")
+        return 2
+    if a.before is not None and a.settle is None:
+        print("止めた: --before は --settle と一緒にだけ使う")
+        return 2
+    if a.board:
+        return board.serve(a, ports, os.getcwd())
+    if a.settle is not None:
+        return board.settle(a, ports, os.getcwd())
     if a.take is not None:
         return orders.take(a, ports, os.getcwd(), _task)
     if a.withdraw is not None:
