@@ -3,8 +3,8 @@
 - engine を import できるように graphloops/ を sys.path の先頭に足す。mutmut は graphloops/ を graphloops/mutants/ に
   写して走らせるので、この置き場から 2 つ上（写しの側の graphloops/）を足せば、壊した写しの engine を読む
 - 検証器（リポジトリのルートの convergence-loops/scripts/review-record.py）は、ルートを上へ辿って探す（mutants/ の写しからも同じルートに届く）
-- チェック（飛ばしは失敗・空のファイル・台本の到達）は fence.py。到達の数の定数はここに置く（tests/run.sh の ratchet.py が
-  検査の置き場の大文字の整数の定数を拾い、突合の行が 1 か所で緩んでいないかを見る）
+- チェック（飛ばしは失敗・空のファイル・台本の到達）は fence.py。届くはずの値の一覧（到達の定数）はここに置く（tests/run.sh の
+  ratchet.py が宣言を名前で探し、突合の行が 1 か所で緩んでいないかを見る）
 - 盤面を端から端まで回す台本（graphloops/tests/simulate.py・simulate_review.py）を pytest から回す土台（fixture・選択肢
   --gl-driver・大きさの印・check の数え方）は glharness.py、途中の盤面を控えて 1 手から始める fixture wave は waves.py、
   層 2 の筋書き（出来事の列と回し手）の fixture scene は scenes.py、台本の check から移した先の印 moved_from と台帳は ledger.py
