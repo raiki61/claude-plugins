@@ -23,7 +23,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch
 
 - `setup` はスクリプトの引数ではない。`/works-dispatch:dispatch setup` と呼ばれたら、[references/setup.md](references/setup.md) の「初めて」の手順を上から持ち主と進める。
 - PR を開く回（引数なし・`--pr`・`--issue`）と `--land` は、Bash のツールの `run_in_background` で走らせ、終わりの知らせが来てから出力を見せる。PR を開く回は各 PR の `/catchup` が終わるのを待ってから 2 ターン目を送るので数分かかり、`--land` はゲート（CI など）を待つ間は戻らない。前景で（`run_in_background` を付けずに）走らせると、Bash のツールの時間の上限で止められ、2 ターン目も報告も出ない。
-- `--dry-run`・`--check`・`--clean`・`--init`・`--todo`・`--remind`・`--remind-done` はすぐ終わり、`--task` は部署の会話が起きて attach するまでで終わり、`--ask`・`--deliver`・`--take`・`--withdraw`・`--first`・`--nudge`・`--note`・`--say` は相手の作業の終わりを待たないので、前景で走らせてよい。
+- `--dry-run`・`--check`・`--clean`・`--init`・`--todo`・`--remind`・`--remind-done`・`--settle` はすぐ終わり、`--task` は部署の会話が起きて attach するまでで終わり、`--ask`・`--deliver`・`--take`・`--withdraw`・`--first`・`--nudge`・`--note`・`--say` は相手の作業の終わりを待たないので、前景で走らせてよい。`--board` は前景だと止めるまで戻らないので、`--detach` を付けて打つ。
 
 ## 落とし穴
 

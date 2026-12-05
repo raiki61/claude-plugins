@@ -6,6 +6,11 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+### Added
+
+- 持ち主の TODO のダッシュボード `--board` を足した。全部の会社の台帳から、担当者が持ち主（`owner:choose`・`owner:confirm`）の残った疑問と答え待ちの頼みを集め、`--md` で渡した Markdown Kanban の md（`~/todo/todo.md` など）の札と一緒に、件数のカード（期限切れ・今日・今週・持ち主の答え待ち）・会社とタグごとの内訳・待っている日数の分布・済んだ数の週ごとの推移のグラフ・絞り込みの付いた 1 枚のページで出す。`127.0.0.1` だけで待ち受ける小さな HTTP サーバーが、台帳か md の変更を 1 秒ごとに見て、Server-Sent Events でページへ流すので、開き直さずに描き直る。VS Code の Remote-SSH のポートの転送で `http://localhost:8790/` を開いて見る。外へは送らない（頼み 38a593。docs/board.md）。
+- 持ち主の問いを閉じる印 `--settle <受付>[#番号]`・`--settle --before <日付>` と、台帳の行の種類 `settled` を足した。台帳には持ち主の問いを閉じる出来事が無く、2026-12-05 の時点で閉じていない問いが 1,274 件在った。閉じた問いは `--board` に出ない（頼み 38a593）。
+
 ## [0.182.0] - 2026-12-03
 
 ### Added

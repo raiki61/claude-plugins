@@ -84,6 +84,8 @@ KINDS = {
     "remind": None,       # リマインダーを立てた（--remind。id はリマインダーの受付で、頼みではない。nodes/remind）
     "reminded": None,     # 見る時の来たリマインダーを担当者に知らせた（--due）
     "remind-done": None,  # リマインダーを閉じた（--remind-done）
+    "settled": None,      # 持ち主が担当者の残った疑問を閉じた（--settle。deliver に納品の受付、ask に頼み、n に閉じた問いの番号〔無ければ
+                          # その納品の持ち主の問いの全部〕、why に訳。board.py）
     "handover": None,     # 部署か窓口の受け持ちをほかの部署へ移した（--handover。status は started と done。nodes/handover.py）。
                           # 移すときに写し直した知らせの行は、元の行の種類のまま handover に引き継ぎの id、copied に元の行の鍵を持つ
 }
