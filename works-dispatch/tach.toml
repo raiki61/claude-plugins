@@ -1,0 +1,25 @@
+# works-dispatch のモジュールの依存の向き。決まりは docs/standards/module-boundaries.md の 2〜4、検査は scripts/tach.sh（CI と軽い検査）。
+# モジュールを足す・分けるときは、同じ commit でここに置き場と depends_on を書く（tach sync で写し直さない。崩れた向きもそのまま通るため）。
+#
+# 今書いているのは、タスク管理の芯（dispatch/taskcore/。設計 docs/specs/2026-12-06-task-core-design.md の 7）だけ。
+# - 芯は芯の外を読まない（depends_on が空）。芯から流れ（orders・gitx・herdr など）を import すると赤になる。
+# - 芯の外の 60 余りのモジュール（入口・流れ・フック・ノード）は、まだ [[modules]] に書かず「<root>」（どのモジュールにも入らない
+#   コードの集まり）に置く。root_module = "allow" なので、<root> の import も検査され、<root> が読んでよい先を下の depends_on に書く。
+# - 今在る関数の中の import を含む循環（orders・landing・reorg・wake_hook と、nodes.accounts・wiring）は全部 <root> の中なので、
+#   forbid_circular_dependencies を初めから付ける。<root> を役目のモジュールに分けて循環を解くのは、部品の整理の設計
+#   （docs/specs/2026-12-06-parts-and-boundaries-design.md）の 3〜5 で行う。
+source_roots = ["dispatch"]
+forbid_circular_dependencies = true
+# 書いた depends_on のうち使っていない物も赤にする（書いた向きと今の import を揃えたままにする）
+exact = true
+root_module = "allow"
+
+# 入口・流れ・フック・ノード（芯の外の全部）
+[[modules]]
+path = "<root>"
+depends_on = ["taskcore"]
+
+# タスク管理の芯。I/O を持たず、芯の外を読まない
+[[modules]]
+path = "taskcore"
+depends_on = []

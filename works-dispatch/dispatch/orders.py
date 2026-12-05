@@ -47,8 +47,9 @@ try:
     import ghx  # noqa: E402
     import gitx  # noqa: E402
     import todo  # noqa: E402
-    from nodes import deliver, handover, land, launch, ledger, provision, remind, role, sync, tools, tree, wake  # noqa: E402
-    from nodes import goal as G  # noqa: E402
+    from nodes import deliver, handover, land, launch, provision, role, sync, tools, tree, wake  # noqa: E402
+    from taskcore import ledger, remind  # noqa: E402
+    from taskcore import goal as G  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # Stop のフックはどの会話の終わりにも走るので、古い Python（tomllib の無い 3.10 以前）でも traceback を出さず、短い言葉で
     # 知らせて会話を止めない（終了の値 1 は、Claude Code が会話を止めない誤りとして stderr を見せる）。ターンごとに出さず、
@@ -1327,7 +1328,7 @@ def _queue_inbox(item):
 
 def _forwarded_to(ask_id, ports, cwd, companies):
     """タスク番号 ask_id が回して閉じたタスク（ログに kind forwarded の行が在る）なら、回した先をたどった、まだ終わっていないタスク番号の
-    並び（ログの射影の nodes/ledger。docs/ledger.md）。回していなければ None。ログは打った場所の会社と herdr に開いている会社の物から、
+    並び（ログの射影の taskcore/ledger。docs/ledger.md）。回していなければ None。ログは打った場所の会社と herdr に開いている会社の物から、
     --todo と同じく行が指すほかの会社の受信箱へたどる（開いていない会社にだけ在る回した先も見つける）。"""
     rows = _ledger(ports, cwd, companies)[1]
     if not any(r.get("kind") == "forwarded" and r.get("id") == ask_id for r in rows):
@@ -2217,7 +2218,7 @@ def handed_over(inbox, attrs):
 
 
 def handed_open(common, attrs, cwd, g=gitx):
-    """この部署が今のタスク（attrs の ask）を受けてから出したタスクのうち、ログの射影（nodes/ledger）で答えがまだ出ていない物（ledger.awaited）の
+    """この部署が今のタスク（attrs の ask）を受けてから出したタスクのうち、ログの射影（taskcore/ledger）で答えがまだ出ていない物（ledger.awaited）の
     タスク番号の並び。返事（結果報告）が来ても、返事の未解決の質問の担当者のタスクが終わっていなければ答えは出ていない（--todo にも開いているタスクとして出る）。
     入れられない訳を別のタスクに預けた部署（--land を窓口や段取りに依頼し、その返事が「持ち主の回答待ち」の番号を担当者に書いて返った形）を、
     預けた先の答えが出るまで差し戻さないのに使う（2026-10-19 に my_notes の写しの部署が、段取りに預けた後も 3 回差し戻された。

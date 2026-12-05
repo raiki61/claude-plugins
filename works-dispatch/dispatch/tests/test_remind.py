@@ -16,8 +16,8 @@ import gitx
 import orders
 import reminds
 import todo
-from nodes import deliver, ledger, wake
-from nodes import remind
+from nodes import deliver, wake
+from taskcore import ledger, remind
 
 A = "20261019-000001-aaaaaa"
 

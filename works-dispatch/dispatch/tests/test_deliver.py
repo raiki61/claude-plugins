@@ -20,7 +20,8 @@ import claudex
 import orders
 import retire
 import wake_hook
-from nodes import deliver, ledger, provision, wake
+from nodes import deliver, provision, wake
+from taskcore import ledger
 from nodes import tree as nodes_tree
 from . import rmtree, scratch
 

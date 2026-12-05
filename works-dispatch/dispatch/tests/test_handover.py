@@ -16,7 +16,8 @@ import filex
 import gitx
 import orders
 import role_hook
-from nodes import deliver, handover, ledger, provision, wake
+from nodes import deliver, handover, provision, wake
+from taskcore import ledger
 
 SHAPE = """desk_role = "段取り"
 [[roles]]

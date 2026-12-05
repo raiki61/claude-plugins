@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""--todo の流れ（入口の dispatch.py から呼ぶ）。受信箱のログからタスクの木を作って出す。射影は nodes/ledger、ログの行の形と
+"""--todo の流れ（入口の dispatch.py から呼ぶ）。受信箱のログからタスクの木を作って出す。射影は taskcore/ledger、ログの行の形と
 決めた事は docs/ledger.md。
 
 --todo [タスク番号]: 打った場所の会社の受信箱から始め、ログの行が指すほかの会社の受信箱（本文のファイルの置き場・依頼元の受信箱・
@@ -22,8 +22,8 @@ import time
 
 import health
 import jsonio
-from nodes import deliver, ledger, wake
-from nodes import remind
+from nodes import deliver, wake
+from taskcore import ledger, remind
 
 
 def inboxes_from(starts, common_dir, records=deliver.records):

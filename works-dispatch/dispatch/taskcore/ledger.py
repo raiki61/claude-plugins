@@ -83,16 +83,16 @@ KINDS = {
                           # （wake.RETIRE_GRACE）を過ぎて会話ごと止めて畳んだ（status late）。tasks に残った裏の処理。wake_hook.checker
     "call": None,         # 機械窓口のツールを呼んで片づいた（--call）。status failed はツールを走らせる場所を作れず走らせなかった（why に訳）
     "miss": None,         # 機械窓口のツールが片づかなかった
-    "remind": None,       # リマインダーを立てた（--remind。id はリマインダーの番号で、タスクではない。nodes/remind）
+    "remind": None,       # リマインダーを立てた（--remind。id はリマインダーの番号で、タスクではない。taskcore/remind）
     "reminded": None,     # 見る時の来たリマインダーを担当者に知らせた（--due）
     "remind-done": None,  # リマインダーを閉じた（--remind-done）
     "settled": None,      # 持ち主が担当者の未解決の質問を閉じた（--settle。deliver に結果報告の番号、ask にタスク、n に閉じた問いの番号〔無ければ
                           # その結果報告の持ち主の問いの全部〕、why に訳。board.py）
     "goal": None,         # 目標を立てた・直した（--goal・--goal-set・--goal-import。id は目標の id〔g- と 16 進の 6 文字〕で、タスクではない。
-                          # 同じ id の行を時刻の順に当て、行に在るフィールドだけ上書きする。parent が親の目標〔2 段まで〕。nodes/goal）
+                          # 同じ id の行を時刻の順に当て、行に在るフィールドだけ上書きする。parent が親の目標〔2 段まで〕。taskcore/goal）
     "goal_update": None,  # 目標の進みの一言（--goal-update。goal が目標の id、ask は任意で、どのタスクについての記録か。タスクの状態は変えない）
     "goal_link": None,    # タスクを目標に結んだ・外した（--ask … --under・--goal-link。ask がタスク、goal が目標の id か null〔外す〕。
-                          # 1 つのタスクについては一番新しい行が効く。タスクの状態は変えない。nodes/goal.links）
+                          # 1 つのタスクについては一番新しい行が効く。タスクの状態は変えない。taskcore/goal.links）
     "handover": None,     # 部署か窓口の受け持ちをほかの部署へ移した（--handover。status は started と done。nodes/handover.py）。
                           # 移すときに写し直した知らせの行は、元の行の種類のまま handover に引き継ぎの id、copied に元の行の鍵を持つ
 }
