@@ -208,6 +208,16 @@ def told_while_open():
     check(code == 1 and "run 7" in out and old["id"] in out and new["id"] in out and "--withdraw" in out,
           f"開いたまま REPEAT を過ぎた頼みの件を知らせ直さない: {code} {out}")
     check("--withdraw" not in out.strip().splitlines()[-1], f"数の行が最後に無い: {out}")
+    # 人の答え待ち（--wait）の頼みは、REPEAT を過ぎても閉じよと言わず、答え待ちと訳を添える（頼み a58669）
+    wait = {"kind": "waiting", "id": old["id"], "why": "持ち主の答え", "parked": True, "at": old["at"] + 60}
+    d = setup(handed(new | {"at": old["at"]}, old) + [wait])
+    fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]})
+    go(fake)
+    code, out = go(fake)
+    check(code == 1 and "run 7" in out and f"答え待ち（{wait['why']}）" in out and old["id"] in out and new["id"] in out,
+          f"答え待ちの頼みを、開いたまま REPEAT を過ぎた件として知らせない: {code} {out}")
+    check(old["id"] not in "".join(x for x in out.splitlines() if "--withdraw" in x),
+          f"答え待ちの頼みを --withdraw で閉じよと言った: {out}")
     print("TOLD_WHILE_OPEN_OK")
 
 
