@@ -162,7 +162,7 @@ text = """\
 前提が違う、点検しない方がいい、と思ったら、そう返してください。\
 材料: タスクと結果報告は、この会社の代表の clone の .git/company/inbox/ と、my_notes の代表の clone の同じ所（ほかの会社から頼まれた分は依頼元の受信箱に入る。\
 場所は dispatch.py --tree の会社の行）にあり、ログは log.jsonl。claude-plugins の部署が宛先か依頼元の行を、前の回からの分だけ見る\
-（前の回は、この会社の台帳の kind が start で skill が 業務改革 の行）。\
+（前の回は、この会社のログの kind が start で skill が 業務改革 の行）。\
 会社の形 .claude/company.toml の、誰が何を受け持ち、誰に頼み、誰に返すかも点検の対象にする。\
 前の回までの案ごとの承認・頼んだタスク番号・入ったか・効いたかは改善の台帳 docs/reform/ledger.md（無ければこの回に作る）。\
 見るもの: 役ごとのモデルと effort、部署の読み込み、使う量（測りが有れば使い、無ければ重ねて測らない）、順番待ちの長さ、タスクの流れの手数、\
@@ -369,7 +369,7 @@ fallback_role = "作業"
 # （CI の赤を直すのは点検。標準 docs/standards/breakage-detection.md の決まり 6）。
 # fallback_role に受け持ちの名前を書けるのは works-dispatch 0.80.1 から（タスク d0818d・34ce75）。それより前の works-dispatch はツールごと外して呼ばない。
 # ツールは works-dispatch の外れの行の tool（このツールの name）で自分が回したタスクを見分ける（nodes/tools.py の handed_asks）ので、name を変えない。
-# 手で呼ぶなら dispatch.py --call "CI の見張り" ci-watch（--input '{"dry_run": true}' で、知らせる物を出すだけで覚えず、知らせる物が在っても 0 で終わる。1 は gh・台帳を読めない失敗）
+# 手で呼ぶなら dispatch.py --call "CI の見張り" ci-watch（--input '{"dry_run": true}' で、知らせる物を出すだけで覚えず、知らせる物が在っても 0 で終わる。1 は gh・ログを読めない失敗）
 [[roles]]
 name = "CI の見張り"
 machine = true

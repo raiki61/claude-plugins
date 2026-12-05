@@ -1061,7 +1061,7 @@ def live_sockets(cli, socks, env, run=run_code):
 # 既定で開かない訳。VS Code はフォーカスを取らずに開く口を持たない: code の CLI の選択肢と、CLI が窓へ送る open の
 # 項目（fileURIs・forceReuseWindow など）にフォーカスの指定が無く、既存の窓に開くときは窓にフォーカスを移し
 # （windowsMainService の doOpenFilesInExistingWindow）、エディタもフォーカスを取る。拡張 Simple HTML Viewer にも
-# preserveFocus の設定や URI の受け口が無い（2026-12-01 に code 1.148.0 と拡張 0.1.0 で確かめた。頼み 415e63）
+# preserveFocus の設定や URI の受け口が無い（2026-12-01 に code 1.148.0 と拡張 0.1.0 で確かめた。タスク 415e63）
 NO_FOCUS_NOTE = ("開いていない（VS Code は開くと打っていた端末からフォーカスを取るので、既定では開かない。"
                  f"上の path をクリックして開く。描くたびに開くなら {OPEN_ENV}=1）")
 

@@ -178,7 +178,7 @@ QUIET = [
     ("git add works-dispatch/dispatch/dispatch.py --text # %s" % PAD, "dispatch.py を走らせないコマンド"),
     ("python3 /p/dispatch/dispatch.py --ask x -- --text %s" % TEXT, "dispatch.py の -- より後"),
     ("python3 /p/dispatch/dispatch.py --deliver /no/such.md --dry", "dispatch.py の --dry-run(頭だけの綴り)"),
-    # タスク・足しの文は AI の会話どうしの文なので読まず、読めない形でも止めない(受付 d8829b)
+    # タスク・足しの文は AI の会話どうしの文なので読まず、読めない形でも止めない(タスク d8829b)
     ("bash /p/hooks/run-python.sh /p/dispatch/dispatch.py --ask claude-plugins/点検 --text %s" % TEXT, "dispatch.py の --text"),
     ("python3 /p/dispatch/dispatch.py --task t --branch b --bri /tmp/brief.md # %s" % PAD, "dispatch.py の --brief"),
     ("python3 /p/dispatch/dispatch.py --ask x --brief rel/brief.md # %s" % PAD, "dispatch.py の --brief の決まらないパス"),
@@ -367,7 +367,7 @@ if usage.returncode:
     sys.stderr.write(usage.stderr.decode("utf-8", "replace"))
     failures.append("読み手の使用量記録の試験が失敗した")
 
-# 頼み cae1e2 で直した穴 13 件の回帰も同じ入口から回す(前の版の本体を引数に渡すと全部が赤になる)
+# タスク cae1e2 で直した穴 13 件の回帰も同じ入口から回す(前の版の本体を引数に渡すと全部が赤になる)
 fixes = subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "coldread-fix-case.py")], capture_output=True)
 if fixes.returncode:
     sys.stdout.write(fixes.stdout.decode("utf-8", "replace"))

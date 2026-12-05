@@ -130,7 +130,7 @@ class LinkedPrs(unittest.TestCase):
 
 class Closer(unittest.TestCase):
     """閉じた人と閉じ方。PR で閉じたらその PR の作者（持ち主 2026-11-04「PRをやってclosesに入れた人も実質担当じゃない
-    かな」）。手で閉じた人は、担当者が居ないときだけ、完了で閉じ、Bot でないときだけ数える（頼み 1f27bb の見直しの指摘:
+    かな」）。手で閉じた人は、担当者が居ないときだけ、完了で閉じ、Bot でないときだけ数える（タスク 1f27bb の見直しの指摘:
     stale の Bot や、重複を閉じて回った人が、仕事を終えた人に見えないように）。"""
 
     def test_by_pr(self):
@@ -150,7 +150,7 @@ class Closer(unittest.TestCase):
 
 class Reviewer(unittest.TestCase):
     """レビューの依頼先の名前。Team は org/slug（combinedSlug）。GitHub の画面の依頼先と @ の呼びかけの字で、/whose-turn と
-    /catchup で同じ Team が別の字（org/slug と name）で出ていた（頼み 48676c）。"""
+    /catchup で同じ Team が別の字（org/slug と name）で出ていた（タスク 48676c）。"""
 
     def test_user_team_and_others(self):
         team = {"__typename": "Team", "combinedSlug": "o/core"}
@@ -172,7 +172,7 @@ class Reviewer(unittest.TestCase):
 
 class DeletedAuthor(unittest.TestCase):
     """退会済みの名義は、比べるときはどのコマンドも people.login の None で比べ、名前を出す所でだけ「（不明）」にする
-    （頼み 48676c）。/catchup が「（不明）」の字で比べていた間は、退会済みの作者が持ち主の側（turn.owner_side。退会済みの
+    （タスク 48676c）。/catchup が「（不明）」の字で比べていた間は、退会済みの作者が持ち主の側（turn.owner_side。退会済みの
     作者は None で入る）の外の人に数えられ、/whose-turn のスレッドのターン（turn.thread_turns）と言い方が割れた。"""
 
     def handed(self, *comments):
@@ -199,7 +199,7 @@ class DeletedAuthor(unittest.TestCase):
 
 class IssueAssignee(unittest.TestCase):
     """issue を持つのは返答できる担当（turn の assigned_people）。Copilot などの Bot だけに振った issue は起票者が持ち、
-    /catchup の理由の表（reason_table）にも Bot の行を立てない（頼み 48676c。PR の側の turn.owners と同じ）。"""
+    /catchup の理由の表（reason_table）にも Bot の行を立てない（タスク 48676c。PR の側の turn.owners と同じ）。"""
 
     def test_catchup_reason_table_skips_bots(self):
         issue = {"__typename": "Issue", "author": user("a"), **assigned(bot("Copilot"))}
@@ -236,7 +236,7 @@ READBACK = {
     # 連結を上限の行（truncated。件数を比べるだけ）に渡すのは事実を読むのでないので当たらない
     "Linked PR を自分で読んでいる": rf"^(?!.*\btruncated\().*closedByPullRequestsReferences{Q}\s*[\]),]",
     "閉じた PR を自分で読んでいる": rf"(?:\.get\(|\[){Q}closer{Q}",
-    # 取り方（GraphQL の断片）も people.py の定数を使う（頼み 48676c）
+    # 取り方（GraphQL の断片）も people.py の定数を使う（タスク 48676c）
     "担当者の断片を自分で書いている": r"\bassignees(?::\s*\{?\w+\}?)?\s*\(\s*first",
     "レビューの依頼先の断片を自分で書いている": r"\bon\s+Team\s*\{",
     # 比べる値は people.login の None のまま。表示の字を埋めると、比べた所で退会済みが誰かに数えられる
@@ -275,7 +275,7 @@ class Readback(unittest.TestCase):
                     'nodes = issue.get("closedByPullRequestsReferences", {}).get("nodes")',
                     'prs = (i.get("closedByPullRequestsReferences") or {}).get("nodes") or []',
                     'by = ((ev.get("closer") or {}).get("author") or {}).get("login")',
-                    # 頼み 48676c の前に各スクリプトに在った断片と、表示の字で比べていた login
+                    # タスク 48676c の前に各スクリプトに在った断片と、表示の字で比べていた login
                     "assignees(first: {WHO_FIRST}) {{ totalCount nodes {{ login }} }}",
                     "assignees(first: 20) {{ totalCount nodes {{ login }} }}",
                     'ASSIGNEES = f"assignees: {KINDS_FIELD}(first: 10) {{ totalCount',

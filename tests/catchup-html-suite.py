@@ -600,7 +600,7 @@ class TemplateTest(unittest.TestCase):
 
     def test_blocker_chips_keep_their_spacing_and_only_figure_chips_are_tight(self):
         # 図の点の印を詰める規則を .chips だけで書いたら、上部の「マージを止めているもの」の印の間隔も 8px から 4px に
-        # 詰まった（頼み c348d0）。セレクタが .chips だけの規則は 1 つにし、詰めるのは図の中の印だけにする
+        # 詰まった（タスク c348d0）。セレクタが .chips だけの規則は 1 つにし、詰めるのは図の中の印だけにする
         bare = re.findall(r"^\.chips \{([^}]*)\}", self.TPL, re.M)
         self.assertEqual(len(bare), 1)
         self.assertRegex(bare[0], r"\bgap: 8px;")
@@ -732,7 +732,7 @@ class VscodeTest(unittest.TestCase):
 
     def test_default_does_not_open(self):
         # VS Code は開くと打っていた端末からフォーカスを取り、取らずに開く口が無い。既定では code を 1 度も呼ばず、
-        # path をクリックして開くことと、開かせる旗を 1 行で言う（頼み 415e63）
+        # path をクリックして開くことと、開かせる旗を 1 行で言う（タスク 415e63）
         run, calls = self.fake(set(self.socks))
         for env in ({"TMPDIR": self.env["TMPDIR"]}, dict(self.env, ATTENTION_CATCHUP_OPEN="yes")):
             msg = ch.open_in_vscode("/p", env=env, home=self.dir, run=run, which=lambda n: "/bin/code")

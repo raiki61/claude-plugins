@@ -255,7 +255,7 @@ async function caseFixed() {
     check(of(c2, 'W10').some(c => c.opts.agentType === 'my-turn-W10fixes') && of(c2, 'W10').some(c => c.opts.agentType === 'my-turn-W10answers'), 'fixed/roles: 反証の役が分かれない')
     check(CLAUDE_MD_NOTE.length > 0 && !of(c2, 'W1')[0].prompt.includes(CLAUDE_MD_NOTE[0]), 'fixed/roles: roles が在るのに書き足しが入った')
   }
-  // 起動の合図（caller）が無い・違う: /attention:my-turn-deep 以外からの起動なので、1 体も立てずに止まり、訳を 1 行で返す（頼み 839571）
+  // 起動の合図（caller）が無い・違う: /attention:my-turn-deep 以外からの起動なので、1 体も立てずに止まり、訳を 1 行で返す（タスク 839571）
   {
     const noCaller = baseArgs(); delete noCaller.caller
     for (const [what, a] of [['合図の無い起動', noCaller], ['合図の値が違う起動', baseArgs({ caller: 'attention:my-turn' })],
