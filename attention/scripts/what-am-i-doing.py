@@ -307,7 +307,7 @@ def render(title, turns, started, touched, cwd, full, limit, topic=None, note=No
     if topic and total > len(turns):
         w(f"  - 話題「{topic}」が出なかった往復 {total - len(turns)} 件。言い換えで呼ばれていれば見落とす")
     if pr and len(others) > OTHERS_SHOWN:
-        w(f"  - 会話に出てきた他の番号のうち、頻度の低い {len(others) - OTHERS_SHOWN} 件。その件が今の作業に効いていれば見落とす")
+        w(f"  - 会話に出てきた他の番号のうち、呼ばれた回数の少ない（同じ回数なら前に呼ばれた） {len(others) - OTHERS_SHOWN} 件。その件が今の作業に効いていれば見落とす")
     if not pr and failures:
         # 扱っている件を出せなかった訳。番号が issue だった・ブランチに PR が無い、もここに出る
         w("  - 扱っている件と立場（gh で引けなかった: " + " / ".join(failures[:4])
