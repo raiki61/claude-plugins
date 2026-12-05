@@ -6,6 +6,8 @@ graphloops の版ごとの、利用者に効く違いを新しい順に並べる
 
 ## [Unreleased]
 
+## [0.54.1] - 2026-12-05
+
 ### Changed
 
 - README の「Running without a runner role」の段落で、`init` が回し役なしの run を立てるのは `launch.runner` を宣言した graph（review-loop など）だと名指した（文書だけの直し）。
