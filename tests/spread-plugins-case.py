@@ -16,7 +16,7 @@
 - real-shapes: claude plugin list --json と herdr pane list の実物から採った見本（tests/fixtures/spread-plugins/）で、使うフィールドが
   読めて配れる（Claude Code 2.1.303・herdr 0.9.3 で採った。版が上がって形が変わったら採り直す）
 - install-missing: marketplace の clone に載っているのに入っていないプラグインは claude plugin install で入れ、入れた写しと版も
-  照合する（手元の設定の no_install の物は入れない）。入っている物を読めないときは入れない。clone の一覧の形が違えば失敗に数える
+  照合する（手元の設定の no_install の物は入れない）。入っているのに clone の一覧に無い物（marketplace から外した物）は update しない。入っている物を読めないときは入れない。clone の一覧の形が違えば失敗に数える
 - shape-changed: 外のツールの形が変わったら（id の名前・この marketplace の物が 0 件・claude の窓が 0 件・知らない状態）、何も
   更新せずに「配った」と出さず、失敗に数える
 """
@@ -378,6 +378,10 @@ def install_missing():
     installs = [(a[3], env) for a, env in calls if a[:3] == ["claude", "plugin", "install"]]
     assert installs == [(f"new@{MARKET}", None), (f"new@{MARKET}", "/c/p1")], installs   # 入っている a と、除いた skipme は入れない
     assert out.count(f"claude plugin install new@{MARKET} 済（1.0.0）") == 2, out
+    runner, calls = world(offered=[])   # marketplace から外した a は update しない（打つと「Plugin not found」で落ちる）
+    rc, out = run(runner, {})
+    assert rc == 0 and f"main: a@{MARKET} は marketplace の一覧から外れたので update しない" in out, out
+    assert not [a for a, _ in calls if a[:3] == ["claude", "plugin", "update"]], calls
     runner, calls = world(offered=["a", "new"])
     rc, out = run(runner, {"dry_run": True})
     assert rc == 0 and f"main: claude plugin install new@{MARKET}（空打ち）" in out, out
