@@ -317,8 +317,8 @@ def model(rows, view, now, inboxes=(), notes=(), read=_read):
       count に件数）。
     - goals（目標）: 開いている持ち主の目標（親の無い物）。子の目標と、結んだ頼みの木を付ける。並びは order → due → 立てた順。
     - tracking（AI が追っている物）: 開いている source ai の目標（親の無い物）と件数。
-    - single（単発の頼み）: どの目標にも割り振られていないか、割り振った目標の一番上が閉じた（completed・retired）ルートの頼みのうち、
-      済・取り消しでない物。更新の新しい順。
+    - single（単発の頼み）: どの目標にも割り振られていないか、割り振った目標の一番上が閉じた（completed・retired）頼みの木のうち、
+      頭（ルートの頼みか、そうした頼みの下に当たらない物）が済・取り消しでない物。下の頼みは木で付ける。更新の新しい順。
     - done（済）: 済・取り消しの頼みと、completed・retired の目標。新しい順に DONE_LIMIT 件と、切る前の全件数（total）。
     頼みの項目の key（受付と状態）は、ページが入力待ちと済を 1 度だけ知らせるための鍵（設計 5「知らせ」）。"""
     qs = questions(rows, view, read)
@@ -330,10 +330,13 @@ def model(rows, view, now, inboxes=(), notes=(), read=_read):
             open_q.setdefault(q["ask"], []).append({"kind": q["kind"], "text": q["text"]})
     goals = G.project(rows)
     owner = assign(tasks, G.links(rows, goals))
-    asks = _Asks(view, state, open_q, files_of(rows), owner)
+    # 目標の木に出す割り振り: 割り振った目標の一番上が開いている物だけ。一番上が閉じた目標の頼みは木が出ないので、結ばれていない
+    # 頼みと同じに扱い、動いていれば「単発の頼み」に出す（その下の頼みも、同じ木で一緒に出る）
+    placed = {i: g for i, g in owner.items() if goals[G.top_of(goals, g)]["status"] in G.OPEN}
+    asks = _Asks(view, state, open_q, files_of(rows), placed)
     newest = lambda i: -(tasks[i].get("updated") or 0)
-    # 目標の木に出る頼み: 割り振った目標の一番上が開いている物。一番上が閉じた目標の頼みは木が出ないので、開いていれば単発に出す
-    shown = lambda i: i in owner and goals[G.top_of(goals, owner[i])]["status"] in G.OPEN
+    loose = [i for i in tasks if i not in placed]
+    under = {k for i in loose for k in _below(tasks[i])}   # 結ばれていない頼みの下に当たる物（その木の中で出る）
     tops = sorted((g for g in goals.values() if g["status"] in G.OPEN and not g["parent"]), key=G.sort_key)
     today = datetime.date.fromtimestamp(now)
     due = [g for g in goals.values() if g["source"] == G.OWNER and g["status"] in G.OPEN
@@ -356,7 +359,7 @@ def model(rows, view, now, inboxes=(), notes=(), read=_read):
                      "promote": promote},
             "goals": [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.OWNER],
             "tracking": {"count": len(tracking), "goals": tracking},
-            "single": [asks.tree(i, None, set()) for i in sorted((i for i in view["roots"] if not shown(i)
+            "single": [asks.tree(i, None, set()) for i in sorted((i for i in loose if (i in view["roots"] or i not in under)
                                                                   and state[i] not in (COMPLETED, CANCELED)), key=newest)],
             "done": {"items": done[:DONE_LIMIT], "total": len(done)},
             "inboxes": [{"path": x, "company": company_of_inbox(x)} for x in inboxes], "notes": list(notes)}
@@ -660,7 +663,7 @@ def settle(a, ports, cwd):
         if cut is None:
             print(f"止めた: --before {a.before} を日時に読めない（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）")
             return 2
-        chosen.update({q["id"]: q for q in qs if not q["settled"] and (q["since"] or 0) < cut})
+        chosen.update({q["id"]: q for q in qs if not q["settled"] and G.stamp(q["since"]) < cut})
     if not chosen:
         print("閉じる問いは無い")
         return 0

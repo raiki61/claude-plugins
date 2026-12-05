@@ -397,6 +397,14 @@ class Single(unittest.TestCase):
         self.assertIn(F, asks_of(got))   # 閉じた子の目標（G2）でも、一番上（G1）が開いていれば木に出る
         self.assertNotIn(F, ids(got["single"]))
 
+    def test_the_tree_of_an_ask_moved_to_single_keeps_its_children(self):
+        E, K, M, N = (rid(n) for n in range(1, 5))
+        rows = GOALS + [ask(E, 8), link(1, 8.5, E, G4), ask(K, 9) | {"cause": E},
+                        ask(M, 10), link(2, 10.5, M, G3), ask(N, 11) | {"cause": M}, link(3, 11.5, N, G4)]
+        got = run(rows)
+        self.assertEqual(ids(got["single"]), [N, E])   # 開いた目標（G3）の頼みの子でも、閉じた目標（G4）に結んだ N は単発の頭に出る
+        self.assertEqual(ids(got["single"][1]["children"]), [K])   # 閉じた目標から移した頼みの子は、その木に付いて出る
+
 
 class Done(unittest.TestCase):
     def test_done_is_newest_first_capped_and_counts_all(self):
