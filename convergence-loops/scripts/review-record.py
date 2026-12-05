@@ -1017,6 +1017,7 @@ def timeline(by_round, n):
 
 # 履歴に出す「解けたキー」（今ラウンドの記録に無く、消えてから戻っていないキー）の上限。周と指摘が増えても毎周読む量が
 # 増え続けないように絞る（docs/standards/agent-output.md の決まり 1）。今ラウンドに在るキーと消えて戻ったキーは数に入れず全部出す
+# ——judge の再燃の判定に要る物なので、上限の例外として残す。今ラウンドに在るキーは 1 周の記録の分だけで、周を重ねても積み上がらない
 HISTORY_SOLVED_SHOWN = 10
 
 
@@ -1119,10 +1120,16 @@ def _print_blockers(found, accounting, rec, where="記録のディレクトリ")
     「聞く時」の数えは全件で行う——絞るのは会話に出す量だけで、判定は変えない"""
     if found or accounting:
         print(f"収束を妨げるもの {len(found) + len(accounting)} 件:")
-        for msg, asked in found[:BLOCKERS_SHOWN]:
-            print(bullet(msg + ("（保留の問いに帰属——答えを待っている）" if asked else "")))
-        if len(found) > BLOCKERS_SHOWN:
-            print(bullet(f"ほか {len(found) - BLOCKERS_SHOWN} 件（全部は {where} の最新の周の記録に在る。"
+        # 切るときは帰属しない物（今直せる仕事）から選ぶ——「帰属しない N 件を先に直せ」と言う件が、帰属する物に
+        # 押し出されて見えなくならないように。並びは元のまま（切らない量なら出力は前と同じ）
+        keep = set(sorted(range(len(found)), key=lambda i: found[i][1])[:BLOCKERS_SHOWN])
+        for i, (msg, asked) in enumerate(found):
+            if i in keep:
+                print(bullet(msg + ("（保留の問いに帰属——答えを待っている）" if asked else "")))
+        cut = [a for i, (_, a) in enumerate(found) if i not in keep]
+        if cut:
+            cut_waiting = sum(1 for a in cut if a)
+            print(bullet(f"ほか {len(cut)} 件（うち保留の問いに帰属 {cut_waiting} 件。全部は {where} の最新の周の記録に在る。"
                          "出した分を直して打ち直すと次が出る）"))
         for msg in accounting:
             print(bullet(msg))

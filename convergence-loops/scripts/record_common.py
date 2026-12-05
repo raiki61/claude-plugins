@@ -38,23 +38,28 @@ def run(main):
         raise
     except Exception as e:
         fail(f"想定外の例外（{type(e).__name__}）: {e}——記録の誤り（形や型の違う値）か、この検証器の欠陥かは機械に分けられない。"
-             f"{_save_traceback()}。traceback の最後の行が読んでいた記録の値を確かめ、誤りなら直して打ち直す。"
+             f"{_save_traceback()}。traceback で落ちた行を見て、その行が読む記録の値を確かめ、誤りなら直して打ち直す。"
              "記録が正しいなら検証器の欠陥なので、打ち直さずに止めて人に知らせる（traceback のファイルを添える）")
 
 def _save_traceback():
-    """処理中の例外の traceback を一時ファイルに書き、在り処を言う句を返す。書けなければ例外の場所だけを言う
-    （ここで上がった例外は契約の 2 を 1 に化けさせるので、OSError は握る）。検証器は記録を書き換えないので、残す物はこれだけ"""
+    """処理中の例外の traceback を一時ファイルに書き、在り処を言う句を返す。書けなければ例外の場所だけを言う。
+    **ここから例外を出さない**——例外の口の中で上がると契約の 2 が 1 に化けるので、何が起きても握る（記録の孤立サロゲートが
+    traceback に載っても書けるよう errors="replace"）。検証器は記録を書き換えないので、残す物はこれだけ。ファイルは消さない
+    （人に知らせるときに添える物なので、OS の一時の置き場の掃除に任せる）"""
     import os
     import tempfile
     import traceback
     try:
-        fd, path = tempfile.mkstemp(prefix=os.path.basename(sys.argv[0] or "record") + "-traceback-", suffix=".txt")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", errors="replace", delete=False, suffix=".txt",
+                                         prefix=os.path.basename(sys.argv[0] or "record") + "-traceback-") as f:
             f.write(traceback.format_exc())
-        return f"traceback は {path} に書いた"
-    except OSError:
-        frames = traceback.extract_tb(sys.exc_info()[2])
-        at = f"（例外の場所: {frames[-1].filename}:{frames[-1].lineno}）" if frames else ""
+        return f"traceback は {f.name} に書いた"
+    except Exception:
+        try:
+            frames = traceback.extract_tb(sys.exc_info()[2])
+            at = f"（例外の場所: {frames[-1].filename}:{frames[-1].lineno}）" if frames else ""
+        except Exception:
+            at = ""
         return f"traceback はファイルに書けなかった{at}"
 
 def utf8_output():

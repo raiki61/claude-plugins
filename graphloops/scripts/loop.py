@@ -263,17 +263,21 @@ def cli():
 def _save_traceback():
     """処理中の例外の traceback を一時ファイルに書き、在り処を言う句を返す（docs/standards/agent-output.md の決まり 3。
     利用者の環境に残す行〔engine/intake.py〕は型と関数の名前だけで、どこで落ちたかの全体は残らない）。
-    書けなくても終了コードを変えないよう OSError は握り、例外の場所だけを言う"""
+    **ここから例外を出さない**——例外の口の中で上がると終了コードの 2 が変わるので、何が起きても握り、例外の場所だけを言う
+    （孤立サロゲートが traceback に載っても書けるよう errors="replace"）。ファイルは消さない（人に知らせるときに添える物）"""
     import tempfile
     import traceback
     try:
-        fd, path = tempfile.mkstemp(prefix="graphloops-traceback-", suffix=".txt")
-        with open(fd, "w", encoding="utf-8") as f:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", errors="replace", delete=False, suffix=".txt",
+                                         prefix="graphloops-traceback-") as f:
             f.write(traceback.format_exc())
-        return f"traceback は {path} に書いた"
-    except OSError:
-        frames = traceback.extract_tb(sys.exc_info()[2])
-        return "traceback はファイルに書けなかった" + (f"（例外の場所: {frames[-1].filename}:{frames[-1].lineno}）" if frames else "")
+        return f"traceback は {f.name} に書いた"
+    except Exception:
+        try:
+            frames = traceback.extract_tb(sys.exc_info()[2])
+            return "traceback はファイルに書けなかった" + (f"（例外の場所: {frames[-1].filename}:{frames[-1].lineno}）" if frames else "")
+        except Exception:
+            return "traceback はファイルに書けなかった"
 
 
 if __name__ == "__main__":
