@@ -38,8 +38,12 @@ find_claude() {
   done
 }
 # この Claude の直下の背景（Bash と Monitor）の pid を並べる
+# ps には -ww を付けて、コマンド行を幅で切らせない。ps はコマンド行を環境変数 COLUMNS の幅で切り（Linux の procps も macOS の ps も）、
+# Claude Code は statusline を走らせる前に COLUMNS を端末の幅にする。幅 86 桁のペインでは行が「…/.claude-p3/shell-snapshots/」で切れて
+# 目印の snapshot- が消え、裏のシェルが走っていても 0 本と数えていた（2026-12-05、my_notes の調べものの部署 3 つで「1 shell still running」
+# なのに印が出ず、herdr が done と出した。頼み 7518c4。設定のフォルダの名前が長いアカウントほど、幅の広いペインでも切れる）。
 bg_pids() {
-  ps -Ao pid=,ppid=,command= | awk -v c="$1" '$2==c && /shell-snapshots\/snapshot-/ && !/herdr:ignore/ {print $1}'
+  ps -ww -Ao pid=,ppid=,command= | awk -v c="$1" '$2==c && /shell-snapshots\/snapshot-/ && !/herdr:ignore/ {print $1}'
 }
 # 会話の記録 $1（statusline の transcript_path）の隣の subagents/ のうち、バックグラウンドで起動して（meta の
 # requestShape が background）まだ走っているサブエージェントの本数。$2 はこの Claude のプロセスが起きた時刻（UNIX 秒。空なら見ない）。
@@ -125,7 +129,7 @@ claude_pid=$(find_claude "$PPID")
 # 会話でない Claude（背景の会話をまとめる daemon）を採ったか、見つからなかったときは、シェルを 0 本と数えて黙って待機に見せず、
 # statusline.sh と同じエラーの記録に残す。Claude Code が起動方法やプロセスの名前を変えるとここが外れる（上の find_claude の
 # 2026-10-18 の外れ方は、どこにも記録されずに続いていた）。
-case "$(ps -o command= -p "${claude_pid:-0}" 2>/dev/null)" in
+case "$(ps -ww -o command= -p "${claude_pid:-0}" 2>/dev/null)" in
   ""|*" daemon run"*)
     printf '%s %s bg-count: 会話の Claude が見つからない（親の名前: %s）\n' "$(date '+%m-%dT%H:%M:%S')" "${HERDR_PANE_ID:-?}" \
       "$(p=$PPID; while [ "${p:-0}" -gt 1 ]; do ps -o comm= -p "$p" | sed 's#.*/##'; p=$(ps -o ppid= -p "$p" | tr -d ' '); done | paste -sd '<' -)" \

@@ -6,6 +6,11 @@ tiers（プラグインが要る外のツールが PC にそろっているか�
 
 ## [Unreleased]
 
+### Fixed
+
+- statusline の印「⧖ バックグラウンド作業中 N 本」が、幅の狭いペインで出なかったのを直した。ps がコマンド行を環境変数 COLUMNS（Claude Code が statusline に渡す端末の幅）で切り、幅 86 桁のペインでは裏のシェルの目印 `shell-snapshots/snapshot-` が切れて 0 本と数え、herdr が裏のシェルを待つ会話を done と出していた。`bg-count.sh` の ps に `-ww` を付け、幅で切らせない（頼み 7518c4）。
+- 裏の会話（`claude --bg` で立て、窓で `claude attach` で開く会話）の statusline が、サイドバーのトークン（ブランチ・PR・計器）を、会話を開いたペインでなく、Claude Code の daemon を起動したペインへ送っていたのを直した。裏の会話は daemon が前もって起動した処理の中で動き、環境変数 `HERDR_PANE_ID` がそのペインの値のまま残る。`CLAUDE_JOB_DIR` が来る会話では、`claude attach <job の id>` の居るペインを herdr に聞いて送る。どのペインにも開かれていなければ送らない（頼み 7518c4）。
+
 ## [0.14.3] - 2026-11-28
 
 ### Changed

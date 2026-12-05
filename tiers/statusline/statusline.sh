@@ -29,7 +29,7 @@ fi
 # 失敗を黙って捨てない。上の不具合が表に出なかったのは 2>/dev/null と || exit 0 の
 # 組み合わせで、4 日ぶんの欠測がどこにも記録されていなかったため。
 err_log="${TMPDIR:-/tmp}/statusline-errors.log"
-log_fail() { printf '%s %s %s\n' "$(date '+%m-%dT%H:%M:%S')" "${HERDR_PANE_ID:-?}" "$*" >> "$err_log"; }
+log_fail() { printf '%s %s %s\n' "$(date '+%m-%dT%H:%M:%S')" "${pane:-${HERDR_PANE_ID:-?}}" "$*" >> "$err_log"; }
 
 json=$(cat)
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -143,8 +143,47 @@ if snap=$(printf '%s' "$json" | jq -ce --argjson old "${limits_old:-null}" '
     && mv -f "$limits_dir/$limits_name.json.$$" "$limits_dir/$limits_name.json"
 fi
 
-[ "${HERDR_ENV:-}" = 1 ] && [ -n "${HERDR_PANE_ID:-}" ] || exit 0
+[ "${HERDR_ENV:-}" = 1 ] || exit 0
 command -v herdr >/dev/null 2>&1 || exit 0
+
+# サイドバーのトークンを送る先のペイン（pane）と、そのペインの居る herdr のワークスペース（ws）。ふつうは herdr がペインの中の処理に渡す
+# 環境変数 HERDR_PANE_ID・HERDR_WORKSPACE_ID の値。
+# 裏の会話（claude --bg で立て、窓で claude attach <job の id> で開く会話。statusline に CLAUDE_JOB_DIR〔~/.claude*/jobs/<job の id>〕が来る）は
+# 除く。裏の会話は daemon が前もって起動した控えの処理（bg-spare）の中で動き、statusline もその子で走るので、環境変数は会話を開いた窓でなく、
+# daemon を起動した窓の値のまま。2026-12-05 に、p3 の部署の会話が全部、ほかの部署のペイン w1RX:p1 の値を持ち、そこへ計器とブランチを送って
+# いた（自分のペインのサイドバーは空。頼み 7518c4）。そこで、窓の前のプロセスが `claude attach <job の id>` のペインを herdr に聞いて送る。
+# 前に当てたペインは控え（${TMPDIR:-/tmp}/tiers-bg-pane-<job の id>）に置き、次からは 1 回の問い合わせで確かめる。どの窓も開いていなければ送らず、
+# 1 分は探し直さない。窓の前の argv の形は works-dispatch の claudex.attached と同じ。
+shows_job() {
+  herdr pane process-info --pane "$1" 2>/dev/null | jq -e --arg j "$2" '
+    [.result.process_info.foreground_processes[]? | (.argv // []) as $a
+     | range(0; ($a | length) - 1) | select($a[.] == "attach" and $a[. + 1] == $j)] | length > 0' >/dev/null 2>&1
+}
+bg_pane() {
+  local job=$1 dir=$2 cache got p w
+  [ -n "$job" ] || return 0
+  cache="${TMPDIR:-/tmp}/tiers-bg-pane-$job"
+  got=$(cat "$cache" 2>/dev/null)
+  case "$got" in
+    -) [ -n "$(find "$cache" -mmin +1 2>/dev/null)" ] || return 0 ;;
+    ?*) shows_job "${got%% *}" "$job" && { printf '%s\n' "$got"; return 0; } ;;
+  esac
+  # 場所が会話と同じペインを先に、ほかは herdr がエージェントと見たペインだけを確かめる
+  while IFS=' ' read -r p w; do
+    [ -n "$p" ] && shows_job "$p" "$job" || continue
+    printf '%s %s\n' "$p" "$w" > "$cache.$$" && mv -f "$cache.$$" "$cache"
+    printf '%s %s\n' "$p" "$w"
+    return 0
+  done < <(herdr pane list 2>/dev/null | jq -r --arg d "$dir" '.result.panes // []
+      | (map(select(.cwd == $d)) + map(select(.cwd != $d and .agent))) | .[] | "\(.pane_id) \(.workspace_id // "")"' 2>/dev/null)
+  printf '%s' - > "$cache.$$" && mv -f "$cache.$$" "$cache"
+}
+pane=${HERDR_PANE_ID:-}
+ws=${HERDR_WORKSPACE_ID:-}
+if [ -n "${CLAUDE_JOB_DIR:-}" ]; then
+  read -r pane ws < <(bg_pane "${CLAUDE_JOB_DIR##*/}" "$(printf '%s' "$json" | jq -r '.workspace.current_dir // .cwd // empty' 2>/dev/null)")
+fi
+[ -n "${pane:-}" ] || exit 0
 
 # 1 行目に赤の引き金、2 行目に使用率の計器、3 行目にモデル/effort。
 #
@@ -303,7 +342,7 @@ timeout_cmd=$(command -v timeout || command -v gtimeout || true)
 # 別のブランチへ移っているときだけ名前を出す。
 dir=$(printf '%s' "$json" | jq -r '.workspace.current_dir // .cwd // empty')
 label=""
-[ -n "${HERDR_WORKSPACE_ID:-}" ] && label=$(herdr workspace get "$HERDR_WORKSPACE_ID" 2>/dev/null \
+[ -n "${ws:-}" ] && label=$(herdr workspace get "$ws" 2>/dev/null \
   | jq -r '.result.workspace.label // empty')
 
 br=""
@@ -346,7 +385,9 @@ fi
 # そこで捨てる規則を 2 本にする。番号は owner/repo と組でないと 1 件を指さないので、
 # ここで「正しい番号か」は決められない。決められないものを残さない方に倒す。
 REF_STALE_MIN=30  # 記録がこれより古ければ捨てる。打ち直せば更新時刻も今になる
-ref_file="${TMPDIR:-/tmp}/herdr-ref-${HERDR_PANE_ID//:/_}"
+# 控えの名前は送る先のペインで引く。裏の会話では、フックが環境変数の（daemon を起動した窓の）ペインの名前で書くので当たらず、下の
+# ブランチから引いた PR に落ちる（ほかの会話の番号を出すより、出さない方がよい）
+ref_file="${TMPDIR:-/tmp}/herdr-ref-${pane//:/_}"
 # 1 本目: 時間で切る。ブランチが動かない場でも、どんな取り違えも有限時間で必ず終わる。
 # 消えた後は branch_pr（今のブランチの open PR）へ落ちるので、無言で空になるわけではない。
 [ -n "$(find "$ref_file" -mmin "+$REF_STALE_MIN" 2>/dev/null)" ] && rm -f "$ref_file"
@@ -400,5 +441,5 @@ fi
 [ -n "$mdl" ] && args+=(--token "mdl=$mdl")
 
 # TTL は refreshInterval（30 秒）の 10 倍。セッションが死んだら数値も消える。
-herdr pane report-metadata "$HERDR_PANE_ID" \
+herdr pane report-metadata "$pane" \
   --source claude-statusline --ttl-ms 300000 "${args[@]}" >/dev/null 2>&1 || true
