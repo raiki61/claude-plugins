@@ -290,7 +290,7 @@ def mine(inbox, place_common):
     # 人の答え待ち（--wait・--wait --park）の頼みには、待つ訳を answer_wait に添える。開いたまま REPEAT を過ぎても、部署が止まったのでは
     # ないので --withdraw を勧めない（2026-12-05、頼み a58669。持ち主に選んでもらう問いの頼み 20b983 を、閉じよと知らせた）
     tasks = ledger.build(rows)["tasks"]
-    still = [dict(r, answer_wait=tasks[r["id"]].get("why") or "-") if tasks.get(r["id"], {}).get("state") == "waiting" else r
+    still = [dict(r, answer_wait=" ".join(str(tasks[r["id"]].get("why") or "-").split())) if tasks.get(r["id"], {}).get("state") == "waiting" else r
              for r in still]
     # 閉じた時刻は、閉じたと数える行（deliver.closed_ids と同じ見分け。知らせられなかった納品と --for の返しは数えない）の時刻
     at = [r["at"] for r in rows if isinstance(r.get("at"), (int, float)) and deliver.closed_ids([r]) & ids]
