@@ -230,13 +230,14 @@ class States(unittest.TestCase):
 class Entry(unittest.TestCase):
     def test_an_ask_entry_has_the_fields_the_page_needs(self):
         long = "長い題" * 60
-        rows = [ask(A, 1, company="other", title="調べ直し", file="/i/a.md"), delivered(D1, A, 2, [], file="/i/d1.md"),
+        i = "/c/.git/company/inbox/"   # /text が出すのは受付箱の中のファイルだけ（board.files_of）
+        rows = [ask(A, 1, company="other", title="調べ直し", file=i + "a.md"), delivered(D1, A, 2, [], file=i + "d1.md"),
                 ask(B, 3, title=long)]
         got = run(rows)
         e = asks_of(got)[A]
         self.assertEqual((e["id"], e["title"], e["state"], e["company"], e["updated"], e["key"]),
                          (A, "調べ直し", "completed", "other", 2, f"{A}:completed"))
-        self.assertEqual([(f["kind"], f["id"], f["path"]) for f in e["files"]], [("ask", A, "/i/a.md"), ("deliver", D1, "/i/d1.md")])
+        self.assertEqual([(f["kind"], f["id"], f["path"]) for f in e["files"]], [("ask", A, i + "a.md"), ("deliver", D1, i + "d1.md")])
         short = asks_of(got)[B]["title"]
         self.assertTrue(long.startswith(short) and 0 < len(short) <= board.TITLE_MAX, short)   # 短い題
         self.assertEqual(asks_of(got)[B]["files"], [])
