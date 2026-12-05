@@ -89,11 +89,11 @@ Python の dict のまま持ち、型の名前とフィールドを `taskcore/ty
 - 始まり: `ask` の行の `status` で、`sent` → working・`queued` → queued・`failed` → failed。
 - working にする: `handed`、その場で受けた `taken`、`resumed`（waiting からだけ）。
 - waiting にする: `waiting`。
-- 閉じる: `withdrawn` → dropped、`forwarded` → done（回した印付き）、`deliver`（`--for` の返しと `failed` を除く）→ done。
+- 閉じる: `withdrawn` → dropped、`forwarded` → done（回した印付き）、`deliver` → done。ただし `deliver` のうち、次の 2 つは閉じない。届かなかった結果報告の行（`status` が `failed`）と、回した先の答えを回した元へ返す行（`--deliver --for <回して閉じたタスク>` で書き、`for` のフィールドを持つ。回した元はもう閉じている）。
 - 閉じた後は `note` の数だけを数え、状態は変えない。
 - 引き継ぎで写した行（`copied`）は数えない。
 
-木の状態: 自分の状態が閉じていても、木の下（子と続き）に閉じていないタスクか、閉じていない持ち主の質問か、閉じていないリマインダーが在れば、閉じていない物の中の状態を繰り上げる（順は input_required → working → failed）。今の `board.rollup` の決まりで、`--todo` もこれに揃える（7 の手順 3）。
+木の状態: 自分の状態が閉じていても、木の下（子と続き）に閉じていないタスクか、閉じていない持ち主の質問か、閉じていないリマインダーが在れば、閉じていない物の中の状態を繰り上げる（順は input_required → working → failed。複数あれば、この順で先に在る状態を採る）。ここで「閉じていない」は、自分の状態が `done`・`dropped`・`failed` のどれでもないこと（自分の状態の `failed`＝出したときに断られた物は閉じている）。繰り上げ先の画面の `failed` は別の物で、自分の状態が `queued`・`working` のタスクを受けた部署が結果報告せずに畳まれた時に当てる。今の `board.rollup` の決まりで、`--todo` もこれに揃える（7 の手順 3）。
 
 失敗の扱い（タスク 2816d3。司令塔が案 A に決めた）: 出したときに断られた（`ask` の `status` が `failed`）タスクは、打った会話がその場で知って打ち直すので、閉じた物と見て「失敗」に出さない。「失敗」は、受けた部署が結果報告せずに畳まれた物だけ。打ち直されずに残った物を拾うかは 2816d3 で決める。
 
