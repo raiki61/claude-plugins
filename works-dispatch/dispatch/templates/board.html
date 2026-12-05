@@ -44,7 +44,7 @@
   #nav button { border:none; border-radius:6px; padding:4px 10px; color:var(--ink2); white-space:nowrap; font-size:13px; }
   #nav button .n { color:var(--mute); margin-left:6px; font-variant-numeric:tabular-nums; }
   #nav button[aria-pressed="true"] { background:var(--gray-bg); color:var(--ink); font-weight:600; }
-  #nav button.hot .n { color:#fff; background:var(--violet); border-radius:999px; padding:0 6px; font-weight:600; }
+  #nav button.hot .n { color:var(--panel); background:var(--violet); border-radius:999px; padding:0 6px; font-weight:600; }
   #owner-filter { display:inline-flex; align-items:center; gap:6px; flex:none; }
   .seg-label { font-size:12px; color:var(--mute); }
   .seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
@@ -243,7 +243,7 @@
 <div id="scrim" hidden></div>
 <aside id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" hidden>
   <div id="panel-head"><span id="panel-title"></span><button id="panel-copy">番号をコピー</button><button id="panel-close">閉じる</button></div>
-  <div id="panel-body"></div>
+  <div id="panel-body" tabindex="0" role="region" aria-label="本文"></div>
 </aside>
 <div id="toast" role="status"></div>
 <script>
@@ -418,11 +418,34 @@ function card(cls, title, n, sub, body) {   // 見出しの在るカード。中
     + `<span class="count">${esc(n)}</span>${sub ? `<span class="sec-sub">${sub}</span>` : ""}</div>${body}</section>`;
 }
 function group(g, who, byDefault) {   // 目標ごとのまとまり: 目標の行が見出しで、その下に子の目標とタスクの木
-  return `<section class="sec grp" data-owner="${who}" aria-label="${esc(g.title || "")}"><div class="list">${goalTree(g, "all", byDefault)}</div></section>`;
+  return `<div class="sec grp" data-owner="${who}"><div class="list">${goalTree(g, "all", byDefault)}</div></div>`;
+}
+
+// 描き直すとフォーカスの在ったボタンや畳みの見出しは消えるので、同じ印の、見えている物へ戻す
+const FOCUS_ATTRS = ["data-tab", "data-more", "data-text", "data-copy"];
+function focusMark() {
+  const a = document.activeElement;
+  if (!a || !a.getAttribute) return null;
+  if (a.tagName === "SUMMARY" && a.parentElement) {
+    const k = a.parentElement.getAttribute("data-key");
+    return k === null ? null : {attr: "data-key", value: k, summary: true};
+  }
+  for (const attr of FOCUS_ATTRS) {
+    const v = a.getAttribute(attr);
+    if (v !== null) return {attr, value: v};
+  }
+  return null;
+}
+function focusBack(m) {
+  if (!m) return;
+  const el = [...document.querySelectorAll(`[${m.attr}]`)].find(b => b.getAttribute(m.attr) === m.value && b.offsetParent !== null);
+  const t = el && (m.summary ? el.querySelector("summary") : el);
+  if (t && t.focus) t.focus({preventScroll: true});
 }
 
 function render(d) {
   const y = window.scrollY;
+  const mark = focusMark();
   const t = d.turn || {asks: [], goals: [], promote: []};
   // 要対応: 件数の少ない物（期限の近い目標・目標候補）を先に、数の多くなりうる回答待ちのタスクを後に置き、タスクは LIST_FIRST 件ずつ出す
   const dueGoals = (t.goals || []).map(g => `<div class="leaf">${goalRow(g)}</div>`);
@@ -470,6 +493,7 @@ function render(d) {
   $("foot").textContent = (d.inboxes || []).length ? "読み込んでいる会社: " + d.inboxes.map(i => i.company || i.path).join("・") : "";
   drawLive();
   window.scrollTo(0, y);
+  focusBack(mark);
 }
 function drawFilters() {   // 選んだ表示と絞り込みを body の属性に置き、CSS で出し分ける
   document.body.dataset.view = ui.view || "";   // 最初の JSON が来るまでは、どの表示も出さない
@@ -552,7 +576,9 @@ let panelId = null;
 let panelFrom = null;   // 閉じたときにフォーカスを戻す先（パネルを開いた番号のボタン）
 function openText(id) {
   panelId = id;
-  panelFrom = document.activeElement;
+  // Safari はボタンを押してもフォーカスを移さないので、番号のボタンでなければ覚えない（閉じたら同じ番号のボタンを探す）
+  const a = document.activeElement;
+  panelFrom = a && a.getAttribute && a.getAttribute("data-text") === id ? a : null;
   $("panel-title").textContent = `タスク ${short(id)}`;
   $("panel-body").innerHTML = `<div class="empty">読み込み中…</div>`;
   $("panel").hidden = false;
@@ -583,7 +609,7 @@ function closePanel() {
   panelFrom = null;
 }
 function trapFocus(e) {   // パネルを開いている間は、Tab でパネルの外へ出さない
-  const f = [$("panel-copy"), $("panel-close")];
+  const f = [$("panel-copy"), $("panel-close"), $("panel-body")];
   const i = f.indexOf(document.activeElement);
   if (i === -1 || (e.shiftKey ? i === 0 : i === f.length - 1)) {
     e.preventDefault();
