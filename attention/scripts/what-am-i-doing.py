@@ -38,6 +38,10 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 
+# 「会話に出てきた他の番号」に並べる数。超えた分は件数を書き、「見ていないもの」にも載せる
+OTHERS_SHOWN = 7
+
+
 def pick_reference(asks):
     """会話で呼ばれた番号を、本題である見込みの高い順に並べる。
 
@@ -265,7 +269,8 @@ def render(title, turns, started, touched, cwd, full, limit, topic=None, note=No
         w(f"  **私の立場: {pr['role']}**")
         others = [n for n in numbers if n != str(pr.get("number"))]
         if others:
-            w("  会話に出てきた他の番号: " + ", ".join("#" + n for n in others[:7]))
+            w("  会話に出てきた他の番号: " + ", ".join("#" + n for n in others[:OTHERS_SHOWN])
+              + (f" ほか {len(others) - OTHERS_SHOWN} 件" if len(others) > OTHERS_SHOWN else ""))
         w("")
 
     if started:
@@ -301,6 +306,8 @@ def render(title, turns, started, touched, cwd, full, limit, topic=None, note=No
         w(f"  - 間の {elided} 往復（--full で出る）。そこで決めたことがあれば見落とす")
     if topic and total > len(turns):
         w(f"  - 話題「{topic}」が出なかった往復 {total - len(turns)} 件。言い換えで呼ばれていれば見落とす")
+    if pr and len(others) > OTHERS_SHOWN:
+        w(f"  - 会話に出てきた他の番号のうち、頻度の低い {len(others) - OTHERS_SHOWN} 件。その件が今の作業に効いていれば見落とす")
     if not pr and failures:
         # 扱っている件を出せなかった訳。番号が issue だった・ブランチに PR が無い、もここに出る
         w("  - 扱っている件と立場（gh で引けなかった: " + " / ".join(failures[:4])
