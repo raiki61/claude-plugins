@@ -81,8 +81,8 @@ def _dollar_names(norm):
 # コマンドの中で代入していなければ、フックの環境の値で解く変数。どれも Claude Code が Bash のツールとフックの両方に同じ値で渡す
 # (HOME は同じ利用者、CLAUDE_JOB_DIR は裏の会話の一時の置き場。works-dispatch の待ち受けもフックが継ぐ CLAUDE_JOB_DIR で窓を
 # 確かめる)。裏の会話の指示が一時のファイルを $CLAUDE_JOB_DIR/tmp に置けと言うので、
-# 納品の要約をそこに書いて --deliver $CLAUDE_JOB_DIR/tmp/… と打つ部署が多く、解けなかった頃は「パスが決まらない」で止めていた
-# (2026-10-20〜27 の dispatch.py の止めた回 419 回のうち 231 回。my_notes の受付 8cac6e)。TMPDIR は Bash のツールが替え、
+# 結果報告をそこに書いて --deliver $CLAUDE_JOB_DIR/tmp/… と打つ部署が多く、解けなかった頃は「パスが決まらない」で止めていた
+# (2026-10-20〜27 の dispatch.py の止めた回 419 回のうち 231 回。my_notes のタスク 8cac6e)。TMPDIR は Bash のツールが替え、
 # CLAUDE_CONFIG_DIR はアカウントを切り替える人が shell の設定ファイル(Bash のツールは読み、フックは読まない)で別の値を
 # export しうるので入れない
 SHARED_ENV = ("HOME", "CLAUDE_JOB_DIR")
@@ -455,7 +455,7 @@ class BodyFiles:
     def _writes_first_or_creates(self, j, target):
         """j 番目の書き込みが、gh が走るまでに済むか、まだ無いファイルを作る物か。まだ無ければ、j が走らない回の gh は
         読むファイルが無くて止まるので、gh が読むのは j の書いた中身だけ(`mkdir -p d && cat > d/f <<EOF` の後に改行で
-        続く gh。2026-10-20〜27 に「書き換えうる」で止めた dispatch.py の --deliver に多い形。my_notes の受付 8cac6e)。
+        続く gh。2026-10-20〜27 に「書き換えうる」で止めた dispatch.py の --deliver に多い形。my_notes のタスク 8cac6e)。
         間の区切りは ; && 改行だけ(パイプ・& は同時に走り、`||` は走らないことがある)で、条件・繰り返しの中は見ない(前の回の
         gh が後の書き込みを読む)。j より前のコマンドは mkdir と読むだけのコマンドに限る(名前を引数に持たずにファイルを書く
         コマンドが先に在ると、j が走らない回に gh がその中身を読む)。それらのコマンドもリダイレクトで書かない(/dev/null は除く)。"""
@@ -503,7 +503,7 @@ class BodyFiles:
                 if _dest_unresolved(c.args, at, self.var):
                     found.append("writer")
                 # 名前をヒアドキュメントの中に持つ書き手(`python3 - <<'EOF'` の中で open(p, 'w'))も数える。数えないと、フックは
-                # 書き換える前のファイルを読み、直した後の本文に消した文の指摘を出し続けた(2026-10-29 の PR の本文の更新で 4 回。頼み 6d61ca)。
+                # 書き換える前のファイルを読み、直した後の本文に消した文の指摘を出し続けた(2026-10-29 の PR の本文の更新で 4 回。タスク 6d61ca)。
                 # 名前を字として持つだけで数える(読むだけの台本も止める)のは承知の上で、止めても書き換えと投稿を分ければ通る
                 if any(named.search(body) for body in own_heredocs(c.args, self.heredocs)):
                     found.append("writer")
@@ -768,7 +768,7 @@ def with_substitutions(cmds, depth):
 
 
 # 二重引用の中の置換を、中身を別のコマンドとして読む入れ子の深さの上限。深い入れ子は段ごとに全体を読み直すので、
-# 100KB に 100 段で 1 分かかり、フックの timeout(275s)を過ぎるとコマンドは素通しになる(2026-10-30 に実測。頼み cae1e2)
+# 100KB に 100 段で 1 分かかり、フックの timeout(275s)を過ぎるとコマンドは素通しになる(2026-10-30 に実測。タスク cae1e2)
 SUB_DEPTH = 4
 # 中に引用符を持つ置換の中身を替える埋め草。変数の名前に使えない字にする(_ だと `${x:-"…"}` が `${____}` という名前の
 # 変数に見え、前の `____=…` の代入の値を本文と読んでいた)

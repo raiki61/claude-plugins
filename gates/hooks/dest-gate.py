@@ -373,7 +373,7 @@ def main():
         if not candidates and not blocked and not api_input_post(args, sub):
             continue  # 投稿の形をしていない
         if sub and sub[0] == cr.DISPATCH_SUB:
-            continue  # works-dispatch の納品・頼みは手元の会社の中で届き、GitHub の宛先を持たない(本文は coldread が読む)
+            continue  # works-dispatch の結果報告・タスクは手元の会社の中で届き、GitHub の宛先を持たない(本文は coldread が読む)
         dests = dest_of(args, sub, cwd, dest_env or retargeted, resolve)
         if dests is None:
             gate_shell.refuse(cr, "destgate", "deny 宛先不明: " + snippet,

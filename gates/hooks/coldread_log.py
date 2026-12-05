@@ -248,7 +248,7 @@ def _version_once(session):
 
 # 読み手の認証のトークンの期限の注記。読み手を Keychain の段で起動したとき、その項目の書き換えた日から決める
 # (claude_auth.expiry_note。setup-token のトークンは 1 年で切れ、切れると読み手は黙って 0 で終わる)。gates は
-# works-dispatch の受付(--ask・--todo)に頼らずに配るので、知らせの口は版のずれと同じ notices(持ち主の画面と、
+# works-dispatch の受信箱(--ask・--todo)に頼らずに配るので、知らせの口は版のずれと同じ notices(持ち主の画面と、
 # モデルへの理由・文脈)にする。同じ項目は 1 日に 1 度だけ出す。今日出した事は、出力を出す所(notices)で覚える
 # (読み手を起動した所で覚えると、出力の捨てられる口〔--land のゲートの branch-check は緑なら出力を捨てる〕や、
 # 出す前に切られた読みで、出さずに今日の分が済む)

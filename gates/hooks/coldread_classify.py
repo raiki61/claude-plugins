@@ -46,7 +46,7 @@ SUB_ALIASES = {
     ("gist", "new"): ("gist", "create"), ("gist", "ls"): ("gist", "list"),
     ("repo", "new"): ("repo", "create"), ("repo", "ls"): ("repo", "list"),
     ("run", "ls"): ("run", "list"), ("workflow", "ls"): ("workflow", "list"), ("cache", "ls"): ("cache", "list"),
-    # gh agent-task のグループの別名(gh 2.102.0 の `gh agent-task --help` の ALIASES。頼み 76475f)
+    # gh agent-task のグループの別名(gh 2.102.0 の `gh agent-task --help` の ALIASES。タスク 76475f)
     ("agent-tasks", "create"): ("agent-task", "create"), ("agent", "create"): ("agent-task", "create"),
     ("agents", "create"): ("agent-task", "create"),
 }
@@ -146,10 +146,10 @@ GH_WORD_RE = re.compile(r"\bgh\b")
 # 短縮形を数えないことが、この計器が下限しか出さないことの内訳で、押し出しの量は「これ以上」としてしか読めない。
 
 
-# works-dispatch(このリポジトリのプラグイン。部署に頼みを配り、部署が納品を返す)の送るコマンドのうち、--deliver(納品の要約を
-# 頼み元へ返す)だけを送る前に見る。読むのは要約のうち持ち主に向けた問いだけで(owner_view)、無ければ読まずに通す。--text・--brief
-# (--ask・--note・--task の頼みの文)は AI の会話どうしの文なので見ない(受付 d8829b)。送った要約のファイルは覚え、手元の文書の
-# 読み(docs-check)がターンの終わり、つまり送った後に読み直して直せない指摘を出さないようにする(2026-10-19、受付 5bb988)。
+# works-dispatch(このリポジトリのプラグイン。部署にタスクを配り、部署が結果報告を返す)の送るコマンドのうち、--deliver(結果報告を
+# 依頼元へ返す)だけを送る前に見る。読むのは要約のうち持ち主に向けた問いだけで(owner_view)、無ければ読まずに通す。--text・--brief
+# (--ask・--note・--task のタスクの文)は AI の会話どうしの文なので見ない(タスク d8829b)。送った要約のファイルは覚え、手元の文書の
+# 読み(docs-check)がターンの終わり、つまり送った後に読み直して直せない指摘を出さないようにする(2026-10-19、タスク 5bb988)。
 # 旗の綴りは works-dispatch/dispatch/dispatch.py の argparse。argparse は長い旗の頭だけの綴り(--deli)も受けるので、
 # ここに在る旗の頭もその旗と見る(ほかの旗にも合う頭は argparse が「あいまい」で止めるので、どちらに倒しても送られない)。
 DISPATCH_BODY_FLAGS = {"--deliver": "file"}
@@ -910,7 +910,7 @@ def classify(args, heredoc_bodies, live_substitution=False, ctx=None, live_varia
 
     # gh agent-task create(GitHub Copilot のエージェントに仕事を渡す。本文は GitHub へ出る)は、位置引数の 1 つ目が仕事の説明の本文で、
     # -F・--from-file のファイル(- は標準入力)からも読む(gh 2.102.0 の `gh agent-task create --help`)。-b は --base(ブランチ)で
-    # 本文でない。前はどちらも読まず、未検査の説明を外へ出していた(持ち主 2026-11-01、頼み 76475f)。説明もファイルも無い形は
+    # 本文でない。前はどちらも読まず、未検査の説明を外へ出していた(持ち主 2026-11-01、タスク 76475f)。説明もファイルも無い形は
     # エディタで書くので、gh pr create --fill と同じく本文と見ない
     if sub == AGENT_TASK_CREATE:
         pos, flags = agent_task_parts(args)
