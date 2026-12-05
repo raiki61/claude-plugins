@@ -71,7 +71,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "works-dispatch" / "dispatch"))
 import gitx  # noqa: E402
 import todo  # noqa: E402
-from nodes import deliver, tools  # noqa: E402
+from nodes import deliver, ledger, tools  # noqa: E402
 
 TOOL = "ci-watch"   # 会社の形の [[roles.tools]] の name。works-dispatch の外れの行の tool と比べて、このツールの頼みを見分ける（handed_asks）
 STATE = "ci-watch.json"
@@ -287,6 +287,11 @@ def mine(inbox, place_common):
     while more := {r["id"] for r in rows if r.get("kind") == "ask" and r.get("id") and r.get("cause") in ids} - ids:
         ids |= more
     still = [r for r in deliver.open_asks(rows) if r["id"] in ids]
+    # 人の答え待ち（--wait・--wait --park）の頼みには、待つ訳を answer_wait に添える。開いたまま REPEAT を過ぎても、部署が止まったのでは
+    # ないので --withdraw を勧めない（2026-12-05、頼み a58669。持ち主に選んでもらう問いの頼み 20b983 を、閉じよと知らせた）
+    tasks = ledger.build(rows)["tasks"]
+    still = [dict(r, answer_wait=tasks[r["id"]].get("why") or "-") if tasks.get(r["id"], {}).get("state") == "waiting" else r
+             for r in still]
     # 閉じた時刻は、閉じたと数える行（deliver.closed_ids と同じ見分け。知らせられなかった納品と --for の返しは数えない）の時刻
     at = [r["at"] for r in rows if isinstance(r.get("at"), (int, float)) and deliver.closed_ids([r]) & ids]
     closed_at = stamp(max(at)) if at else None
@@ -404,9 +409,15 @@ def main(stdin=None, runner=run, now=None):
         return 0
     print("\n".join(f"- {x['text']}" for x in tell))
     if late:
-        print(f"- 前に回した頼み {'・'.join(r['id'] for r in still)} が開いたまま、一番新しい物を回してから "
-              f"{(now - max(sent)).days} 日を過ぎた（受けた部署が止まったか畳まれた）。片付けたら、前の頼みを "
-              f"dispatch.py --withdraw <受付> で閉じる")
+        stuck = [r for r in still if "answer_wait" not in r]
+        if stuck:
+            print(f"- 前に回した頼み {'・'.join(r['id'] for r in stuck)} が開いたまま、一番新しい物を回してから "
+                  f"{(now - max(sent)).days} 日を過ぎた（受けた部署が止まったか畳まれた）。片付けたら、前の頼みを "
+                  f"dispatch.py --withdraw <受付> で閉じる")
+        for r in still:
+            if "answer_wait" in r:
+                print(f"- 前に回した頼み {r['id']} は人の答え待ち（{r['answer_wait']}）で開いている。部署が止まったのではないので、"
+                      f"閉じずに答えを待つ")
     # 数の行は最後に出す（works-dispatch が頼みに載せるのは出力の末尾の行なので、件が多いと頭の行が落ちる）
     print(f"main の CI に、知らせる物が上の {len(tell)} 件ある（新しい件か、前に知らせた頼みが閉じた後に新しく赤になった件か、"
           f"前に知らせた頼みが開いたまま {REPEAT.days} 日を過ぎた件か、前に知らせたが頼みに渡せなかった件）")
