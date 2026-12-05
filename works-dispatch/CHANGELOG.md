@@ -6,6 +6,20 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+### Added
+
+- 目標を台帳に持つ行の種類 `goal`（目標。id は `g-` と 6 文字。状態 active・paused・retired・completed、出どころ owner〔持ち主の目標〕・ai〔AI が追っている物〕、勢い、期限、並び、親は 2 段まで）・`goal_update`（進みの記録）・`goal_link`（頼みを目標に結ぶ・外す）と、コマンド `--goal`・`--goal-set`・`--goal-update`・`--goal-link`・`--goals [--all]`・`--goal-import <md> [--dry-run]` を足した。持ち主の目標を作る・親を変える・閉じる・AI の物から上げるには `--by-owner` が要る。`--goal-import` は todo.md（Markdown Kanban の md）のカードを持ち主の目標へ 1 度だけ移し、カードに書いた受付番号を結ぶ。docs/ledger.md の「目標」・docs/specs/2026-12-05-goals-board-design.md（頼み 99f423）。
+- `--board` のページの読む口 `/text?id=<受付>` を足した。その頼みの本文と納品の要約を、台帳の行の `file` に書かれたファイルだけから返す（頼み 99f423）。
+
+### Changed
+
+- 目標の行が 1 つでも在る会社で、受けている頼みの無い場所から打つ `--ask`（ルートの頼み）は、`--under <目標>`（目標に結ぶ。`goal_link` の行を一緒に書く）か `--single`（単発）を付けないと止まるようにした（結び忘れを機械で止める。頼み 99f423）。
+- `--board` が持ち主の手書きの todo.md を読むのをやめ、台帳だけを読むようにした（持ち主 2026-12-05「todo.mdを使ってBIしてるの？」「使わないでほしい」）。ページを 5 つのセクション（「あなたの番」・目標・AI が追っている物・単発の頼み・済）に作り替え、頼みの状態を A2A の語（作業中・入力待ち・済・取り消し・失敗）の色の札で出し、目標の木を開け閉じでき、受付番号を押すと本文と要約をページの中に開く。頼みが入力待ちか済になったときに 1 度だけ知らせる。カンバンの列・タブ・グラフはやめた。ページに渡す JSON の形の版（`schema`）は 2。docs/board.md（頼み 99f423）。
+
+### Removed
+
+- `--board` の `--md` を消した。付けて打つと止まり、`--goal-import` を案内する。前の版を `--md` 付きで動かしていれば、`--board --restart --detach` で入れ替える（頼み 99f423）。
+
 ## [0.184.1] - 2026-12-05
 
 ### Fixed
