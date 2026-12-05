@@ -39,8 +39,8 @@ import filex
 import gitx
 from ports import chat, term
 
-INBOX = ("company", "inbox")      # 共通の .git の下の受信箱
-LOG = "log.jsonl"
+from taskcore.ledger import INBOX, LOG, closed_ids, common_of_inbox, inbox_of, open_asks  # noqa: F401  芯へ移した名前を、呼ぶ側のため読み直して出す
+from taskcore.questions import OWNER_KEYS  # noqa: F401
 DEFAULT_ITEMS = ("結論", "決め手", "未解決の質問", "ブランチ")
 BRANCH_ITEM = "ブランチ"                 # 書かなければ部署のブランチを機械が足す項目
 OPEN = "未解決の質問"                      # 頭書きの open から作る項目（本文に見出しで書かない）
@@ -294,21 +294,9 @@ def boss_window(attrs, sid, entry, panes, companies):
 
 # ---- 受信箱と記録 ----
 
-def inbox_of(common_dir):
-    return os.path.join(common_dir, *INBOX)
-
-
 def digest(text):
     """タスクの本文の指紋（前後の空白を除いた字の sha256）。同じ中身のタスクを 2 度積まない見分けに使う。"""
     return hashlib.sha256((text or "").strip().encode("utf-8")).hexdigest()
-
-
-def common_of_inbox(inbox):
-    """受信箱の場所から、その会社の共通の .git の場所（inbox_of の逆）。"""
-    path = os.path.normpath(inbox)
-    for _ in INBOX:
-        path = os.path.dirname(path)
-    return path
 
 
 def new_id(now, rand=None):
@@ -384,49 +372,12 @@ def park_record(attrs, cwd, why, at, auto=None):
             "from": {"name": attrs.get("name"), "session": attrs.get("session"), "place": cwd}, **({"auto": auto} if auto else {})}
 
 
-def closed_ids(records):
-    """ログの行から、閉じたタスク番号の集まり（その番号への結果報告〔--for の返しと failed を除く〕・依頼元の待ち受けへの結果報告の知らせ・
-    回して閉じた〔forwarded〕・中止した〔withdrawn〕のどれかが在る物）。"""
-    closed = set()
-    for r in records:
-        kind = r.get("kind")
-        if kind == "deliver" and r.get("ask") and r.get("status") != "failed" and not r.get("for"):
-            closed.add(r["ask"])
-        elif kind == "deliver" and isinstance(r.get("to"), str) and r.get("id"):
-            closed.add(r["id"])
-        elif kind in ("forwarded", "withdrawn") and r.get("id"):
-            closed.add(r["id"])
-    return closed
-
-
-def open_asks(records, held=()):
-    """ログの行（会社をまたいで足し合わせた物）から、まだ閉じていないタスクの並び（積んだ順）。タスクは kind ask の行（status が sent か
-    queued。同じタスク番号が回し直されたら後の行）。閉じたとみるのは、その番号への結果報告（kind deliver の ask か、依頼元の待ち受けへの
-    結果報告の知らせの id。--for の返しと、知らせられずに failed の物を除く）・回したことで閉じた（forwarded）・中止した（withdrawn）とき。
-    held は部署が今受けていて結果報告していないタスク番号の並び（部署の属性 company.ask）で、届いたかを確かめられずに status が failed の
-    タスクも、ここに在れば数える。"""
-    asks, closed = {}, set()
-    for r in records:
-        kind = r.get("kind")
-        if kind == "ask" and (r.get("status") in ("sent", "queued") or r.get("id") in held) and r.get("id"):
-            asks.pop(r["id"], None)
-            asks[r["id"]] = r
-        elif kind == "deliver" and r.get("ask") and r.get("status") != "failed" and not r.get("for"):
-            closed.add(r["ask"])
-        elif kind == "deliver" and isinstance(r.get("to"), str) and r.get("id"):
-            closed.add(r["id"])   # 依頼元の待ち受けへの結果報告の知らせ（wake.notice。id がタスク番号）
-        elif kind in ("forwarded", "withdrawn") and r.get("id"):
-            closed.add(r["id"])
-    return [r for i, r in asks.items() if i not in closed]
-
-
 # ---- 頭書き（機械が読むフィールド）----
 # タスクと結果報告の、機械が読むフィールド（題・未解決の質問と担当者）は、本文の頭の TOML の頭書き（Hugo の front matter と同じく、1 行目と閉じの行が
 # +++）に書く。本文の文から日本語の語で拾わない（言い方や言語で崩れ、崩れても知らせなかった。タスク番号 b0df65）。知らないフィールド・形の違う値は、
 # 送る前に止めて訳を返す。
 
 FRONT = "+++"
-OWNER_KEYS = {"owner:choose": "持ち主（価値で選ぶ）", "owner:confirm": "持ち主（確認してからやる）"}   # 担当者の持ち主の値 → 見せる字
 ASK_ID_RE = re.compile(r"\b\d{8}-\d{6}-[0-9a-f]{6}\b")
 ASK_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
 ASK_FIELDS = ("title", "type", "open")     # タスクの頭書きのフィールド

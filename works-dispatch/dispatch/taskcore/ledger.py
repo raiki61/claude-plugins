@@ -100,6 +100,76 @@ KINDS = {
 SHORT_ID = re.compile(r"(?<![0-9a-f-])[0-9a-f]{6}(?![0-9a-f])")
 
 
+# ---- 受信箱の場所と、待ち受け・フックが使う開いているタスクの並び（nodes/deliver.py から移した。動きは同じ） ----
+
+INBOX = ("company", "inbox")      # 共通の .git の下の受信箱
+LOG = "log.jsonl"
+
+
+def inbox_of(common_dir):
+    return os.path.join(common_dir, *INBOX)
+
+
+def common_of_inbox(inbox):
+    """受信箱の場所から、その会社の共通の .git の場所（inbox_of の逆）。"""
+    path = os.path.normpath(inbox)
+    for _ in INBOX:
+        path = os.path.dirname(path)
+    return path
+
+
+def company_of_inbox(inbox):
+    """受信箱のパス（<clone>/.git/company/inbox）から会社の名前（clone のフォルダの名前）。"""
+    return os.path.basename(os.path.dirname(common_of_inbox(inbox))) if inbox else None
+
+
+def company_of_file(path):
+    """本文・要約のファイルのパスから会社の名前（受信箱のフォルダの上の clone の名前）。受信箱の中でなければ None。"""
+    if not path:
+        return None
+    parts = os.path.normpath(path).split(os.sep)
+    for i in range(len(parts) - 3):
+        if parts[i + 1:i + 4] == [".git", "company", "inbox"]:
+            return parts[i] or None
+    return None
+
+
+def closed_ids(records):
+    """ログの行から、閉じたタスク番号の集まり（その番号への結果報告〔--for の返しと failed を除く〕・依頼元の待ち受けへの結果報告の知らせ・
+    回して閉じた〔forwarded〕・中止した〔withdrawn〕のどれかが在る物）。"""
+    closed = set()
+    for r in records:
+        kind = r.get("kind")
+        if kind == "deliver" and r.get("ask") and r.get("status") != "failed" and not r.get("for"):
+            closed.add(r["ask"])
+        elif kind == "deliver" and isinstance(r.get("to"), str) and r.get("id"):
+            closed.add(r["id"])
+        elif kind in ("forwarded", "withdrawn") and r.get("id"):
+            closed.add(r["id"])
+    return closed
+
+
+def open_asks(records, held=()):
+    """ログの行（会社をまたいで足し合わせた物）から、まだ閉じていないタスクの並び（積んだ順）。タスクは kind ask の行（status が sent か
+    queued。同じタスク番号が回し直されたら後の行）。閉じたとみるのは、その番号への結果報告（kind deliver の ask か、依頼元の待ち受けへの
+    結果報告の知らせの id。--for の返しと、知らせられずに failed の物を除く）・回したことで閉じた（forwarded）・中止した（withdrawn）とき。
+    held は部署が今受けていて結果報告していないタスク番号の並び（部署の属性 company.ask）で、届いたかを確かめられずに status が failed の
+    タスクも、ここに在れば数える。"""
+    asks, closed = {}, set()
+    for r in records:
+        kind = r.get("kind")
+        if kind == "ask" and (r.get("status") in ("sent", "queued") or r.get("id") in held) and r.get("id"):
+            asks.pop(r["id"], None)
+            asks[r["id"]] = r
+        elif kind == "deliver" and r.get("ask") and r.get("status") != "failed" and not r.get("for"):
+            closed.add(r["ask"])
+        elif kind == "deliver" and isinstance(r.get("to"), str) and r.get("id"):
+            closed.add(r["id"])   # 依頼元の待ち受けへの結果報告の知らせ（wake.notice。id がタスク番号）
+        elif kind in ("forwarded", "withdrawn") and r.get("id"):
+            closed.add(r["id"])
+    return [r for i, r in asks.items() if i not in closed]
+
+
 def subject(row):
     """行が指すタスク番号（無ければ None）。"""
     field = KINDS.get(row.get("kind"))
