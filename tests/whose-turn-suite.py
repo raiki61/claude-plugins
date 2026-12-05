@@ -2589,7 +2589,7 @@ class Links(unittest.TestCase):
         )
 
 class BotOnlyIssue(unittest.TestCase):
-    """issue の担当者も PR と同じ断片（people.py の ASSIGNEES。assignedActors で種別を取る）で取る（頼み 48676c）。Copilot だけに
+    """issue の担当者も PR と同じ断片（people.py の ASSIGNEES。assignedActors で種別を取る）で取る（タスク 48676c）。Copilot だけに
     振った issue は「担当未設定」には数えず（/milestone-map の「Assigned to nobody」と同じ。Copilot が進める issue）、返答
     できる人が居ないので「Bot だけが担当」に別に数える。どちらも誰の一覧にも出ない。"""
 
@@ -2935,7 +2935,7 @@ class ReplyForm(unittest.TestCase):
     """返答の見本（references/reply.md の ``` の枠）が、リンクに対応しない端末でも崩れない形か。
     Claude Code は TERM_PROGRAM が対応の一覧に無い端末（herdr の中など）で `[#N](URL)` を
     `#N (URL)` に展開し、行が端末の幅を越えて折り返す。字下げした段落の折り返しは左端へ戻って
-    件の境目と 2 行目の列が消え、箇条書きの項目の折り返しは項目の字下げに揃う（頼み acb05f）。
+    件の境目と 2 行目の列が消え、箇条書きの項目の折り返しは項目の字下げに揃う（タスク acb05f）。
     空行の後の 4 桁以上の字下げと、枠の入れ子はコードブロックになり、リンクが生の字のまま出る。"""
 
     FENCE = re.compile(r"^( *)```")

@@ -430,7 +430,7 @@ class MilestoneLevel(unittest.TestCase):
     @unittest.skipUnless(page_js.NODE, "node が無い")
     def test_frame_on_the_path_gets_the_mcrit_class(self):
         # 一番長い道に載るマイルストーンの枠を縁で目立たせる CSS（.frame.mcrit）は在ったのに、枠にクラスを付ける行が
-        # 無く効いていなかった（頼み c348d0）。ほかの枠のクラス（shut・bare・wide）と同じく layout() で付ける
+        # 無く効いていなかった（タスク c348d0）。ほかの枠のクラス（shut・bare・wide）と同じく layout() で付ける
         tpl = mm.TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("#world.mlevel .frame.mcrit .fhead {", tpl)
         # 付ける class は CALC.frameClasses が決め、layout() がそれを全部付け外しする（付ける行の抜けはここで止まる）
@@ -550,7 +550,7 @@ class People(unittest.TestCase):
 
 
     def test_too_many_linked_prs_is_reported(self):
-        # 取れなかった Linked PR の作者は「誰が進めているか」に入らないので、取り切れなかったら上限の行に出す（頼み 48676c。
+        # 取れなかった Linked PR の作者は「誰が進めているか」に入らないので、取り切れなかったら上限の行に出す（タスク 48676c。
         # 前は件数が PR_FIRST を超えても出していなかった）
         raw = issue(1, prs=[(p, "OPEN") for p in range(1, mm.PR_FIRST + 1)])
         self.assertEqual([x for x in build([milestone(1, None, [raw])])["limits"] if "Linked PR" in x], [])

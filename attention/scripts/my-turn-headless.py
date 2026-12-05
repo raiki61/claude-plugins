@@ -214,7 +214,7 @@ def main(argv):
                          ensure_ascii=False))
         return 1
     args["roles"] = {k: "my-turn-" + k for k in ROLE_KEYS}
-    # この台本を打つのは /attention:my-turn-deep の手順 9 だけなので、Workflow が受ける合図をここで渡す（頼み 839571）
+    # この台本を打つのは /attention:my-turn-deep の手順 9 だけなので、Workflow が受ける合図をここで渡す（タスク 839571）
     args["caller"] = CALLER
     os.makedirs(record_dir, exist_ok=True)
     args_file = os.path.abspath(os.path.join(record_dir, "%s-args-headless.json" % pr))

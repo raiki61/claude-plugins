@@ -524,7 +524,7 @@ class Bash(unittest.TestCase):
 
     def test_bare_substitution_after_a_wrapper_is_skipped(self):
         # env・sudo の後ろの引用の外の置換だけの語(`env $(cat .env | xargs)`)は代入と同じに越え、後ろのコマンドを見る
-        # (前は置換を語に留めた後、その語をコマンド名と読み、後ろの find・rg を見ずに通していた。頼み cae1e2)
+        # (前は置換を語に留めた後、その語をコマンド名と読み、後ろの find・rg を見ずに通していた。タスク cae1e2)
         for command in posix_cd(("env $(cat .env | xargs) find / -name x", "sudo env $(cat .env) rg foo /",
                                  'env $(cat .env) sh -c "cd / && find ."')):
             self.assertIsNotNone(run("Bash", {"command": command})[0], command)
@@ -544,7 +544,7 @@ class Bash(unittest.TestCase):
 
     def test_assignments_only_command_reads_earlier_assignments(self):
         # 代入だけのコマンド(`D=/ x=$(rg foo $D)`)は左から順に代入するので、後ろの語の $( ) は前の語の代入を見て起点を解く
-        # (前は前の語の値を知らず、起点の $D を解けずに通していた。頼み cae1e2)
+        # (前は前の語の値を知らず、起点の $D を解けずに通していた。タスク cae1e2)
         for command in ("D=/ x=$(rg foo $D)", "d=~ out=$(grep -rl foo $d)", 'D=/ x="$(find $D -name y)"',
                         "D=/ x=$(echo $(rg foo $D))", "D=/ x=$(rg foo $D) >/dev/null",
                         "D=/ bash -c 'find $D -name x' > log"):
@@ -561,7 +561,7 @@ class Bash(unittest.TestCase):
 
     def test_backticks_inside_a_bare_substitution_are_read(self):
         # 引用の外の $( … ) の中の ` … ` も読む(中に ` が在るとトークン化が単純コマンドに割り、割った語は ` の中身を持たない。
-        # 前は外の読み直しが $( … ) ごと飛ばし、`x=$(echo `rg foo /`)` を通していた。頼み cae1e2)
+        # 前は外の読み直しが $( … ) ごと飛ばし、`x=$(echo `rg foo /`)` を通していた。タスク cae1e2)
         for command in posix_cd(("x=$(echo `rg foo /`)", "x=$(cd / && n=`find . -name x`)", "x=$(echo $(echo `rg foo /`))",
                                  "cat <(echo `find / -name x`)")):
             self.assertIsNotNone(run("Bash", {"command": command})[0], command)
@@ -579,7 +579,7 @@ class Bash(unittest.TestCase):
 
     def test_quoted_open_parens_do_not_keep_a_substitution_open(self):
         # 置換の中の引用の中や \ の後の ( では置換を開いたままにしない(前は引用を見ない数え方の閉じない遠い所まで中身と読み、
-        # 後ろの ` … ` を外のコマンドとして見ずに通していた。頼み cae1e2)
+        # 後ろの ` … ` を外のコマンドとして見ずに通していた。タスク cae1e2)
         for command, cwd in posix_cd((("x=$(sed 's/(.*//' f); n=`rg foo /`", WORK), ("x=$(grep -c '(' f); n=`find / -name x`", WORK),
                                       ("echo \"$(echo '(')\"; echo `rg foo /`", WORK), ("x=$(echo \\(); n=`rg foo /`", WORK),
                                       ("x=$(echo '(' ); cd /; y=`rg foo .`", WORK),
@@ -587,12 +587,12 @@ class Bash(unittest.TestCase):
             self.assertIsNotNone(run("Bash", {"command": command}, cwd=cwd)[0], command)
         for command in ("x=$(sed 's/(.*//' f); n=`rg foo src`", "x=$(echo \\(); n=`rg foo src`"):
             self.assertIsNone(run("Bash", {"command": command})[0], command)
-        # 引用を見る閉じが case の型・${ } の中の ) で手前に来ても、数え方の中身も読む(頼み cae1e2)
+        # 引用を見る閉じが case の型・${ } の中の ) で手前に来ても、数え方の中身も読む(タスク cae1e2)
         for command in ('x="$(echo "(" ; case a in a) :;; esac; rg foo /)"', "echo \"$(echo '(' ; case $x in a) :;; esac; find / -name x)\"",
                         'echo "$(echo "(" ${x:-)} ; rg foo /)"'):
             self.assertIsNotNone(run("Bash", {"command": command}, cwd=WORK)[0], command)
         # 数え方が閉じないときは、終わりまでを中身として読まない。後ろの引用の中の字をコマンドと読まず、引用した ( を持つ置換を
-        # 600 並べた語も時間切れの前に読み終える(頼み cae1e2)
+        # 600 並べた語も時間切れの前に読み終える(タスク cae1e2)
         for command in ("echo \"$(echo '(')\"; git commit -m \"note; find / -name x\"", "n=$(printf '(('); git commit -m \"fix; rg foo /\"",
                         'x="$(echo "(" ; true)" rg foo src', "x=\"$(grep -c '(' f)\"; echo \"hint; rg foo /\"",
                         "x=\"$(echo \"(\")\"; echo '\"; rg foo /'"):
@@ -601,7 +601,7 @@ class Bash(unittest.TestCase):
         self.assertIsNotNone(run("Bash", {"command": 'echo "' + "$(echo '(')" * 600 + '"; rg foo /'}, cwd=WORK)[0])
         self.assertLess(cpu_used() - started, 10)
         # 数え方が閉じなくても、引用を見る閉じの後ろの、外の読みが引用の中と見て飛ばす字は読む(commit 87964f05 で読むのを
-        # やめたとき、引用した ( を 2 つ持ち case の型か ${y%)} で手前に閉じる置換の、後ろの rg を落としていた。頼み cae1e2)
+        # やめたとき、引用した ( を 2 つ持ち case の型か ${y%)} で手前に閉じる置換の、後ろの rg を落としていた。タスク cae1e2)
         for command in ('x="$(echo "((" ; case a in a) :;; esac; rg foo /)"', "x=\"$(grep -c '((' f; case $a in y) :;; esac; rg foo /)\"",
                         'x="$(echo "(("; echo ${y%)}; rg foo /)"', "x=\"$(sed 's/(//;s/(//' f; echo ${y%)}; find / -name x)\"",
                         # 手前の閉じの後ろに " や ` … ` が在っても読む(次の " の手前まで読む形では落としていた)
@@ -623,10 +623,10 @@ class Bash(unittest.TestCase):
         for command in ('x=`git rev-parse HEAD` rg foo src', "v=`git log -1 --format='%s'`; echo \"$v\""):
             self.assertIsNone(run("Bash", {"command": command}, cwd=WORK)[0], command)
         # 閉じない置換の後ろの " を全部は切らず、初めの 16 個と、) の後ろの次の " でだけ切る(" ごとに切ると、後ろに echo "step" を 150 行続けた 11KB の
-        # 台本で読んだ量が予算に当たり、止めていた。頼み cae1e2)
+        # 台本で読んだ量が予算に当たり、止めていた。タスク cae1e2)
         script = 'echo "count: $(grep -c "(" f.txt) done"\n' + 'echo "step"; grep -rn "foo" src/ | head -5\nfind . -name "*.py" | wc -l\n' * 150
         self.assertIsNone(run("Bash", {"command": script}, cwd=WORK)[0])
-        # 閉じない $( を 9000 並べた 99KB の語も、$( ごとに終わりまで数え直さず、時間切れの前に読み終える(頼み cae1e2)
+        # 閉じない $( を 9000 並べた 99KB の語も、$( ごとに終わりまで数え直さず、時間切れの前に読み終える(タスク cae1e2)
         started = cpu_used()
         self.assertIsNotNone(run("Bash", {"command": 'echo "' + "$(echo '(')" * 9000 + '"; rg foo /'}, cwd=WORK)[0])
         self.assertIsNone(run("Bash", {"command": 'echo "' + "$(echo '(')" * 9000 + '"; rg foo src'}, cwd=WORK)[0])
@@ -783,7 +783,7 @@ class Bash(unittest.TestCase):
 
     def test_many_unclosed_substitutions_are_read_before_the_timeout(self):
         # 閉じない $( が多く並んでも、閉じる所を $( ごとに初めから読み直さない(前は字の数の 2 乗の時間がかかり、10 万字の
-        # ヒアドキュメントで 60 秒・二重引用で 40 秒を超え、フックの時間切れで後ろの rg foo / を通していた。頼み cae1e2)
+        # ヒアドキュメントで 60 秒・二重引用で 40 秒を超え、フックの時間切れで後ろの rg foo / を通していた。タスク cae1e2)
         for command in ("cat <<EOF >/dev/null\n" + "$($\\)" * 20000 + "\nEOF\nrg foo /",
                         'echo "' + "$(\\)" * 25000 + '"; rg foo /'):
             with self.subTest(command=command[:40]):

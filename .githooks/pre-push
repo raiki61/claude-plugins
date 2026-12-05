@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # main への push の前に、push する commit で軽い検査（scripts/light-check.sh）を回し、落ちれば push を止める。
-# --land を通さない急ぎの直接の push でも、軽い検査を飛ばせないようにするため（2026-10-20、受付 2ee37b。中身は scripts/light-check.sh の頭）。
+# --land を通さない急ぎの直接の push でも、軽い検査を飛ばせないようにするため（2026-10-20、タスク 2ee37b。中身は scripts/light-check.sh の頭）。
 # 効く範囲: core.hooksPath を .githooks にした clone から、このファイルを持つ作業ツリーで、--no-verify を付けずに打った push。
 # --no-verify と GitHub の画面での変更は止めない（サーバの側で止めない訳は scripts/light-check.sh の頭）。
 # 入れ方: git config core.hooksPath .githooks（clone に 1 度。worktree は設定を共有する。--land のゲートの light-check.sh が空なら書く）。

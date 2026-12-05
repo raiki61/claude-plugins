@@ -70,7 +70,7 @@ UNKNOWN = "（不明）"
 def name_of(actor):
     """名前を出すときの字。比べるのは people.login（退会済みは None。turn.py のターンの判定と同じ値）で、名前を出す所で
     だけ「（不明）」にする。比べる値を「（不明）」にすると、退会済みの作者が、持ち主の側（turn.owner_side。退会済みの
-    作者は None で入る）の外の人に数えられる（頼み 48676c）"""
+    作者は None で入る）の外の人に数えられる（タスク 48676c）"""
     return people.login(actor) or UNKNOWN
 
 

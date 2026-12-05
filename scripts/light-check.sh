@@ -33,7 +33,7 @@ PY_BIN=$(command -v python3 || command -v python || true)
 # 外の action を commit の SHA で固定しているか（足した訳は scripts/action-pins.py の頭。tests/run.sh の ACTION_PINS_OK も同じ口）
 "$PY_BIN" scripts/action-pins.py
 # 静的検査の shellcheck（CI と同じ版。足した訳と版の選び方は scripts/shellcheck.sh の頭）。同じ版を用意できない機械（uv が無い・PyPI に届かない）では
-# 見送りの行を出して止めない。tests/run.sh も手元に shellcheck が無ければ見送り、入った後の CI がどの OS でも回す（docs/reform/ledger.md の頼み c2aa8f）
+# 見送りの行を出して止めない。tests/run.sh も手元に shellcheck が無ければ見送り、入った後の CI がどの OS でも回す（docs/reform/ledger.md のタスク c2aa8f）
 sc_rc=0
 bash scripts/shellcheck.sh || sc_rc=$?
 if [ "$sc_rc" = 3 ]; then

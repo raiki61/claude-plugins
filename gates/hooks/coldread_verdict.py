@@ -412,7 +412,7 @@ def passed(context):
     """検査に通った投稿の答え。許可(permissionDecision の allow)は返さず、モデルへの知らせ(additionalContext)だけを出して終える。
     allow は権限の確認の画面を飛ばすので、利用者の設定なら確認を求める投稿(許可の規則に無い gh の投稿)まで確認なしで通していた
     (ask・deny の規則は allow でも効く)。このフックの役目は悪い投稿を止めることで、許すことではない。決めを返さなければ、Claude Code は利用者の権限の設定のとおりに進める
-    (https://code.claude.com/docs/en/hooks の PreToolUse。permissionDecision は省ける。持ち主 2026-11-01、頼み 76475f)。"""
+    (https://code.claude.com/docs/en/hooks の PreToolUse。permissionDecision は省ける。持ち主 2026-11-01、タスク 76475f)。"""
     print(json.dumps({
         "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": context},
         **owner_note(),
