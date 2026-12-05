@@ -378,8 +378,8 @@ def install_missing():
     installs = [(a[3], env) for a, env in calls if a[:3] == ["claude", "plugin", "install"]]
     assert installs == [(f"new@{MARKET}", None), (f"new@{MARKET}", "/c/p1")], installs   # 入っている a と、除いた skipme は入れない
     assert out.count(f"claude plugin install new@{MARKET} 済（1.0.0）") == 2, out
-    runner, calls = world(offered=[])   # marketplace から外した a は update しない（打つと「Plugin not found」で落ちる）
-    rc, out = run(runner, {})
+    runner, calls = world(offered=["skipme"])   # marketplace から外した a は update しない（打つと「Plugin not found」で落ちる）
+    rc, out = run(runner, {}, 'skip = ["plugins1"]\nno_install = ["skipme"]\n')
     assert rc == 0 and f"main: a@{MARKET} は marketplace の一覧から外れたので update しない" in out, out
     assert not [a for a, _ in calls if a[:3] == ["claude", "plugin", "update"]], calls
     runner, calls = world(offered=["a", "new"])
@@ -407,6 +407,8 @@ def install_missing():
     rc, out = run(shapeless, {})
     names, (failed, _) = sp.offered("main", MARKET, {}, shapeless)
     assert rc == 1 and names == [] and failed, out   # 一覧の形が違えば、入れずに失敗に数える
+    names, (failed, line) = sp.offered("main", MARKET, {}, world(offered=[])[0])
+    assert names == [] and failed, line   # 空の一覧で全部を外れたと見ない
     def no_location(argv, env=None):   # marketplace list が落ちて clone の置き場を読めない（取り直しの間と別に、失敗に数える）
         return (1, "boom") if argv[:4] == ["claude", "plugin", "marketplace", "list"] else runner(argv, env)
     names, (failed, line) = sp.offered("main", MARKET, {}, no_location)

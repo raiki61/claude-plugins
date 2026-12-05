@@ -197,6 +197,9 @@ def offered(name, market, env, runner=run):
         names = [p["name"] for p in json.loads(out).get("plugins")]
         if not all(isinstance(n, str) for n in names):
             raise TypeError("name が文字列でない")
+        if not names:
+            # 空の一覧で入っている物を全部「外れた」と見て、何も update せずに「配った」と出さない
+            raise ValueError("plugins が空")
     except (ValueError, TypeError, KeyError, AttributeError) as e:
         return [], (True, f"{name}: marketplace の clone の一覧の形が違う 失敗（{type(e).__name__}: {e}）")
     return names, None
