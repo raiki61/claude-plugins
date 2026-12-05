@@ -9,7 +9,7 @@
 # ファイルの道から名前を出すので、置き場として書けて、その中の import も検査される（Tach 0.35.3 で確かめた。頼み 7f6c7e）。
 # root_module = "allow" は、置き場に書いていない新しいファイル（<root>。どの置き場にも入らないコードの集まり）を
 # モジュールが import したときも赤にする（既定の "ignore" だと通る）。今は scripts/ の .py を全部置き場に書いてあり、<root> は空。
-# gates/tach.toml は入口を置き場に書かず <root> に入れる形で、どちらも決まり 2〜4 の内。
+# gates/tach.toml も root_module = "allow" だが、入口を置き場に書かず <root> に入れる形。どちらの形も決まり 2〜4 の内。
 
 source_roots = ["scripts"]
 forbid_circular_dependencies = true
