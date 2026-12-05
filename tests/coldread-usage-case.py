@@ -250,8 +250,10 @@ class UsageTests(unittest.TestCase):
         self.assertTrue(cmd.endswith("coldread-gate.py read"), cmd)
         self.assertIn("/hooks/run-python.sh", cmd)
         self.assertNotIn("\\", cmd)
-        source = (ROOT / "gates/hooks/coldread-gate.py").read_text(encoding="utf-8")
-        self.assertNotRegex(source, r"python3 %s")
+        # 入口と、役目ごとに分けた部品(coldread_*.py。read_cmd は coldread_docs に在る)の全部を見る
+        hooks = ROOT / "gates/hooks"
+        for path in [hooks / "coldread-gate.py", *sorted(hooks.glob("coldread_*.py"))]:
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"python3 %s", path.name)
 
     def test_record_only_hook_does_not_read_company(self):
         payload = {"session_id": "writer"}

@@ -326,7 +326,7 @@ The following are accepted as out of scope in principle, or as forms that are st
 
 When a document with the extension md, mdx, adoc, asciidoc, rst, or txt is written, a PostToolUse hook
 only records the path per role that wrote it and ends. The tools it picks up are Write, Edit, MultiEdit, Bash, and MCP writing tools (see "Breadth of pickup" below). When the writing role ends, the documents that role wrote are read by coldreader once each,
-with the same request text as for posts (`COLD_PROMPT` in `coldread-gate.py`; the single source of truth for the first-reader viewpoint is this one place).
+with the same request text as for posts (`COLD_PROMPT` in `hooks/coldread_verdict.py`; the single source of truth for the first-reader viewpoint is this one place).
 If there are blockers, the findings are returned and the writing role is made to continue (the writes are not undone). Guesses (places the reader filled in by guessing) and questions are returned along with blockers.
 If there are only guesses and questions, the writing role is not woken, and `guess=<count>` is recorded in `docs.log` (as with the post gatekeeper and the branch gate, only blockers stop).
 Blockers with the cause `ask` (the reader cannot tell what the document asks of it, or whether it is urgent) do not stop documents, in this read and in the branch gate; they are returned as questions.

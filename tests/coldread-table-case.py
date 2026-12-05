@@ -13,6 +13,7 @@ gh の側が変わったときはここを直す。
 """
 import ast
 import importlib.util
+import glob
 import io
 import os
 import pathlib
@@ -293,9 +294,13 @@ for _flag in set(gate.LONG_TEXT_FLAGS) | gate.API_BODY_FLAGS:
         failures.append("miss 計器: 本文旗 %s を知らない(権威表とずれた)" % _flag)
 
 # 倒れ先の文言も同じ形で突合する。実装から機械で読むので、理由を足したら検査も足すまで赤い。
-tree = ast.parse(io.open(gate_path, encoding="utf-8").read())
+# 入口と、隣の役目ごとに分けた部品(coldread_*.py)の全部を読む(本文の取り出しは coldread_body に在る)
+gate_dir = os.path.dirname(os.path.abspath(gate_path))
+trees = [ast.parse(io.open(p, encoding="utf-8").read())
+         for p in [gate_path, *sorted(glob.glob(os.path.join(gate_dir, "coldread_*.py")))]]
 impl_reasons = {
     node.args[0].value
+    for tree in trees
     for node in ast.walk(tree)
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
     and node.func.attr == "append" and isinstance(node.func.value, ast.Name)
