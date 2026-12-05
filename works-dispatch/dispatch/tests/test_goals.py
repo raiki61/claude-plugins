@@ -148,6 +148,11 @@ class Project(unittest.TestCase):
         self.assertEqual(g[G1]["children"], [G2])
         self.assertEqual(g[G2]["children"], [])
 
+    def test_times_that_are_not_numbers_become_zero(self):
+        g = G.project([goal(G1, "x", title="一", status="completed"), goal(G2, None, title="二"), goal(G3, 3, title="三")])
+        self.assertEqual([(g[i]["created"], g[i]["closed"]) for i in (G1, G2, G3)], [(0, 0), (0, None), (3, None)])
+        self.assertEqual([x["id"] for x in sorted(g.values(), key=G.sort_key)], [G1, G2, G3])   # 並べても落ちない
+
     def test_a_goal_whose_parent_was_dropped_can_be_a_parent(self):
         g = G.project([goal(G1, 1, title="親", parent="g-999999"), goal(G2, 2, title="子", parent=G1)])
         self.assertEqual((g[G1]["parent"], g[G2]["parent"]), (None, G1))   # 親を外された G1 は親の無い目標なので、G2 の親になれる

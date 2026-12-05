@@ -62,7 +62,7 @@ def project(rows):
     for r in rows:
         if not _mine(r, GOAL) or not ID.match(str(r.get("id") or "")):
             continue
-        i, at = r["id"], r.get("at")
+        i, at = r["id"], stamp(r.get("at"))
         g = out.get(i)
         if g is None:
             g = out[i] = {"id": i, "title": None, "summary": None, "parent": None, "source": AI, "status": ACTIVE, "due": None,
@@ -71,7 +71,7 @@ def project(rows):
         for k in FIELDS:
             if k in r and _fits(k, r[k]):
                 g[k] = r[k]
-        g["updated"] = max(_at(g["updated"]), _at(at))
+        g["updated"] = max(g["updated"], at)
         g["closed"] = (g["closed"] or at) if g["status"] in CLOSED else None
     written = {i: g["parent"] for i, g in out.items()}
     placed = {}   # 目標 → 射影の親（None は親の無い目標）。親になれるのは、射影で親を持たない目標だけ
@@ -89,12 +89,12 @@ def project(rows):
             placed[i] = p if p in out and parent_of(p) is None else None
         return placed[i]
 
-    for g in sorted(out.values(), key=lambda g: _at(g["created"])):
+    for g in sorted(out.values(), key=lambda g: g["created"]):
         g["parent"] = parent_of(g["id"])
         if g["parent"]:
             out[g["parent"]]["children"].append(g["id"])
-    for r in sorted((r for r in rows if _mine(r, UPDATE) and isinstance(r.get("goal"), str) and r["goal"] in out), key=lambda r: _at(r.get("at"))):
-        out[r["goal"]]["updates"].append({"id": r.get("id"), "at": r.get("at"), "summary": r.get("summary"), "ask": r.get("ask"),
+    for r in sorted((r for r in rows if _mine(r, UPDATE) and isinstance(r.get("goal"), str) and r["goal"] in out), key=lambda r: stamp(r.get("at"))):
+        out[r["goal"]]["updates"].append({"id": r.get("id"), "at": stamp(r.get("at")), "summary": r.get("summary"), "ask": r.get("ask"),
                                           "by": r.get("by")})
     return out
 
@@ -103,7 +103,7 @@ def links(rows, goals):
     """頼みの受付 → 結んだ目標の id（goal_link の行から）。1 つの頼みについては一番新しい行が効き、goal が null の行は外す。台帳に無い
     目標を指す行は捨てる（前の結びを残す）。"""
     out = {}
-    for r in sorted((r for r in rows if _mine(r, LINK) and isinstance(r.get("ask"), str) and "goal" in r), key=lambda r: _at(r.get("at"))):
+    for r in sorted((r for r in rows if _mine(r, LINK) and isinstance(r.get("ask"), str) and "goal" in r), key=lambda r: stamp(r.get("at"))):
         if r["goal"] is None:
             out.pop(r["ask"], None)
         elif isinstance(r["goal"], str) and r["goal"] in goals:
@@ -111,7 +111,7 @@ def links(rows, goals):
     return out
 
 
-def _at(v):
+def stamp(v):
     """並べるための時刻（数でない物は 0。崩れた行で並べ替えが落ちないように）。"""
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
 
