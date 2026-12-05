@@ -53,11 +53,15 @@ elif [ "$al_rc" != 0 ]; then
 fi
 # モジュールの依存の向きの検査 Tach（CI と同じ版。足した訳と版の選び方は scripts/tach.sh の頭。docs/standards/module-boundaries.md の決まり 2〜4）。
 # 同じ版の tach が PATH に無い機械では見送りの行を出して止めない（手元の機械に入れるかは持ち主の決め待ち。main に入った後の CI が回す）
+# 見送りは 1 行にまとめる（台本の訳の行を、見送りの行の中に入れて出す）
 tc_rc=0
-bash scripts/tach.sh || tc_rc=$?
+tc_out=$(bash scripts/tach.sh 2>&1) || tc_rc=$?
 if [ "$tc_rc" = 3 ]; then
-    echo "light-check: tach を見送った（上の訳。main に入った後の CI が回す）"
-elif [ "$tc_rc" != 0 ]; then
+    echo "light-check: tach を見送った（${tc_out#tach.sh: }。main に入った後の CI が回す）"
+else
+    [ -n "$tc_out" ] && printf '%s\n' "$tc_out"
+fi
+if [ "$tc_rc" != 0 ] && [ "$tc_rc" != 3 ]; then
     echo "light-check: tach が外れた import を出した（上の行を直すか、意図した向きなら tach.toml の depends_on に書く）"
     exit 1
 fi
