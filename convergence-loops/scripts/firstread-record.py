@@ -65,7 +65,7 @@ import sys
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import (  # noqa: E402
-    _rows, fail, is_int, load, print_list, require_dict, require_labels, require_list, require_record, require_round,
+    BLOCKERS_SHOWN, _rows, fail, is_int, load, print_list, require_dict, require_labels, require_list, require_record, require_round,
     run, utf8_output,
 )
 
@@ -434,7 +434,8 @@ def main():
 
     found = blockers(rec, prev)
     if found:
-        print_list(f"収束を妨げるもの {len(found)} 件:", found)
+        print_list(f"収束を妨げるもの {len(found)} 件:", found, limit=BLOCKERS_SHOWN,
+                   rest=f"全部は記録 {sys.argv[1]} に在る。出した分を直して打ち直すと次が出る")
         sys.exit(1)
     print(
         "機械で見つけられる阻害要因は無い。**これは収束の宣言ではない**——"

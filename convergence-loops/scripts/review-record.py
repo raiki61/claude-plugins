@@ -88,7 +88,7 @@ import sys
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import (  # noqa: E402
-    _rows, _tables, fail, is_int, load, print_list, require_dict, require_list, require_round, run, utf8_output,
+    BLOCKERS_SHOWN, _rows, _tables, fail, is_int, load, print_list, require_dict, require_list, require_round, run, utf8_output,
 )
 
 utf8_output()   # Windows の既定コンソール（cp932 等）対策。理由は record_common.utf8_output
@@ -1015,9 +1015,32 @@ def timeline(by_round, n):
     )
 
 
-def history(rounds):
+# 履歴に出す「解けたキー」（今ラウンドの記録に無く、消えてから戻っていないキー）の上限。周と指摘が増えても毎周読む量が
+# 増え続けないように絞る（docs/standards/agent-output.md の決まり 1）。今ラウンドに在るキーと消えて戻ったキーは数に入れず全部出す
+HISTORY_SOLVED_SHOWN = 10
+
+
+def _trim_solved(keys, n):
+    """履歴に出すキー（元の並び）と、省いた件数。
+
+    **judge の判断に要る物は全部残す**: 今ラウンドに在るキー（開いている）と、消えて戻ったキー（再燃。
+    `reappeared_after_gap`）。省くのは解けて戻っていないキーのうち、消えたのが古い物だけで、最後に在った周が新しい順に
+    HISTORY_SOLVED_SHOWN 件までは出す（前の周に消えた物は「過去のラウンドの [block] で今ラウンドの記録に無いキー」の
+    振り分けで推移を見る）。膨張は件数と scalar の推移の行で見るので、ここでは省かない"""
+    keep, solved = [], []
+    for key, by_round in keys.items():
+        seen = [r in by_round for r in range(1, n + 1)]
+        (keep if seen[-1] or reappeared_after_gap(seen) else solved).append(key)
+    solved.sort(key=lambda k: max(keys[k]), reverse=True)   # sort は安定なので、同じ周に消えた物は元の並び
+    shown = set(keep) | set(solved[:HISTORY_SOLVED_SHOWN])
+    return [k for k in keys if k in shown], max(0, len(solved) - HISTORY_SOLVED_SHOWN)
+
+
+def history(rounds, where="記録のディレクトリ"):
     """全ラウンドの傾向。**機械は解釈しない**——judge が読んで、再燃の原因（コード／
-    レビュアー／規約）や目的の外への膨張を判断する材料にする。人には最終報告の冒頭。"""
+    レビュアー／規約）や目的の外への膨張を判断する材料にする。人には最終報告の冒頭。
+
+    キーの推移は `_trim_solved` で絞り、省いた件数と、全部の推移の在り処（`where` の round-<N>.json）を書く。"""
     if len(rounds) < 2:
         return []
     out = []
@@ -1029,17 +1052,25 @@ def history(rounds):
                 state += "/" + u["disposition"]
             keys.setdefault(u["key"], {})[rec["round"]] = state
     n = rounds[-1]["round"]
-    for key, by_round in keys.items():
+    rest = f"今ラウンドの記録に無く、消えてから戻っていない物のうち、消えたのが古い物。全部の推移は {where} の round-<N>.json に在る"
+    shown, cut = _trim_solved(keys, n)
+    for key in shown:
+        by_round = keys[key]
         seen = [r in by_round for r in range(1, n + 1)]
         gaps = reappeared_after_gap(seen)
         note = f"（消えて {gaps} 回戻った）" if gaps else ""
         out.append(f"{key}\n      {timeline(by_round, n)}{note}")
+    if cut:
+        out.append(f"ほか {cut} 件のキー（{rest}）")
     qkeys = {}
     for rec in rounds:
         for q in rec["questions"]:
             qkeys.setdefault(q["key"], {})[rec["round"]] = f"{q['status']}({q['kind']})"
-    for key, by_round in qkeys.items():
-        out.append(f"問い: {key}\n      {timeline(by_round, n)}")
+    shown, cut = _trim_solved(qkeys, n)
+    for key in shown:
+        out.append(f"問い: {key}\n      {timeline(qkeys[key], n)}")
+    if cut:
+        out.append(f"ほか {cut} 件の問い（{rest}）")
     open_counts = [sum(1 for u in r["units"] if is_open(u)) for r in rounds]
     out.append("要対応（[block]＋do-now）の件数: " + " → ".join(map(str, open_counts)))
     if qkeys:
@@ -1081,12 +1112,18 @@ def _accounting(prev):
     return accounting
 
 
-def _print_blockers(found, accounting, rec):
-    """収束を妨げるものを並べ、人に聞く時かを言う（止める訳は _stop に置く）"""
+def _print_blockers(found, accounting, rec, where="記録のディレクトリ"):
+    """収束を妨げるものを並べ、人に聞く時かを言う（止める訳は _stop に置く）。
+
+    並べるのは BLOCKERS_SHOWN 件まで（docs/standards/agent-output.md の決まり 1・2）。件数の見出しと、下の
+    「聞く時」の数えは全件で行う——絞るのは会話に出す量だけで、判定は変えない"""
     if found or accounting:
         print(f"収束を妨げるもの {len(found) + len(accounting)} 件:")
-        for msg, asked in found:
+        for msg, asked in found[:BLOCKERS_SHOWN]:
             print(bullet(msg + ("（保留の問いに帰属——答えを待っている）" if asked else "")))
+        if len(found) > BLOCKERS_SHOWN:
+            print(bullet(f"ほか {len(found) - BLOCKERS_SHOWN} 件（全部は {where} の最新の周の記録に在る。"
+                         "出した分を直して打ち直すと次が出る）"))
         for msg in accounting:
             print(bullet(msg))
         # 人に聞く時。**writer が数えるな**——聞くのが早すぎると、次の周の目が解けた問いで
@@ -1145,7 +1182,7 @@ def main():
             print(bullet(f"[{tag}] {q['kind']}: {q['key']} — {tail}"))
 
     # `if rounds:` は書かない——`load_dir` が空なら fail するので恒真だった。
-    print_list(f"履歴（round 1〜{rec['round']}。P2 の judge に渡せ。機械は解釈しない）:", history(rounds), bullet)
+    print_list(f"履歴（round 1〜{rec['round']}。P2 の judge に渡せ。機械は解釈しない）:", history(rounds, sys.argv[1]), bullet)
 
     # **落とすのは、直すのに要るものを出し切ってから。** 他の exit 2 の経路は印字より前に在るが、
     # この 1 本だけは「どのキーが 3 周続いたか」を履歴で見ないと直しようがない。印字の前に
@@ -1171,7 +1208,7 @@ def main():
                    [k for k in sorted(prev_blocks) if k not in here], bullet)
 
     accounting = _accounting(prev)
-    _print_blockers(found, accounting, rec)
+    _print_blockers(found, accounting, rec, sys.argv[1])
     # 台帳に未決が残っていれば、人が決めることは残っている。**exit 0 と exit 1 の両方で言う**
     # ——「聞く時」の 3 分岐は帰属する阻害が在るときにしか通らないので、`thrash` / `split` /
     # `rule` のように出どころで手を止めない問いだけが残る周も、阻害要因が 0 の周も、台帳が

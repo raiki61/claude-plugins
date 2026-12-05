@@ -22,15 +22,40 @@ def fail(msg):
     print(f"記録が不正: {msg}", file=sys.stderr)
     sys.exit(2)
 
+# 阻害要因の一覧を会話に出す上限（docs/standards/agent-output.md の決まり 1・2）。全部は記録に在り、出した分を直して
+# 打ち直せば次が出る。判定（終了コード・止める訳）は全件で数えるので、上限は出す量だけを絞る
+BLOCKERS_SHOWN = 20
+
 def run(main):
     """`main` を走らせる。**終了コードの契約を担保するのはここ 1 箇所**——想定外の例外は未処理のままだと exit 1
-    （阻害要因あり）になるので、記録の不正（2）に倒す。"""
+    （阻害要因あり）になるので、記録の不正（2）に倒す。
+
+    訳には、記録の誤りか検証器の欠陥かを機械が分けられないことと、次の手と、traceback を残した場所を書く
+    （docs/standards/agent-output.md の決まり 3。型の名前だけでは、直して打ち直すのか止めて知らせるのかが決まらない）。"""
     try:
         main()
     except SystemExit:
         raise
     except Exception as e:
-        fail(f"想定外の例外（{type(e).__name__}）: {e}")
+        fail(f"想定外の例外（{type(e).__name__}）: {e}——記録の誤り（形や型の違う値）か、この検証器の欠陥かは機械に分けられない。"
+             f"{_save_traceback()}。traceback の最後の行が読んでいた記録の値を確かめ、誤りなら直して打ち直す。"
+             "記録が正しいなら検証器の欠陥なので、打ち直さずに止めて人に知らせる（traceback のファイルを添える）")
+
+def _save_traceback():
+    """処理中の例外の traceback を一時ファイルに書き、在り処を言う句を返す。書けなければ例外の場所だけを言う
+    （ここで上がった例外は契約の 2 を 1 に化けさせるので、OSError は握る）。検証器は記録を書き換えないので、残す物はこれだけ"""
+    import os
+    import tempfile
+    import traceback
+    try:
+        fd, path = tempfile.mkstemp(prefix=os.path.basename(sys.argv[0] or "record") + "-traceback-", suffix=".txt")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(traceback.format_exc())
+        return f"traceback は {path} に書いた"
+    except OSError:
+        frames = traceback.extract_tb(sys.exc_info()[2])
+        at = f"（例外の場所: {frames[-1].filename}:{frames[-1].lineno}）" if frames else ""
+        return f"traceback はファイルに書けなかった{at}"
 
 def utf8_output():
     """標準出力と標準エラーを UTF-8 に固定する。各本が import の直後（例外境界 `run` より前）に 1 回呼ぶ。
@@ -119,12 +144,18 @@ def require_labels(name, labels, keys):
     if missing:
         fail(f"表示の語の表 {name} にキーが無い: {missing}")
 
-def print_list(header, lines, item=lambda s: f"  - {s}"):
-    """見出しと項目の行。項目が無ければ何も出さない"""
+def print_list(header, lines, item=lambda s: f"  - {s}", limit=None, rest=""):
+    """見出しと項目の行。項目が無ければ何も出さない。
+
+    `limit` を渡すと先頭の `limit` 件だけを出し、切った件数と残りの在り処 `rest` を最後の項目に書く
+    （docs/standards/agent-output.md の決まり 2。項目の切れ目で切り、黙って切らない）"""
     if lines:
         print(header)
-        for line in lines:
+        shown = lines if limit is None else lines[:limit]
+        for line in shown:
             print(item(line))
+        if len(lines) > len(shown):
+            print(item(f"ほか {len(lines) - len(shown)} 件（{rest}）"))
 
 def require_dict(v, what, note=""):
     if not isinstance(v, dict):
@@ -239,7 +270,8 @@ def publish_main(doc, validate, blockers, unsettled, closing):
 
     found = blockers(rec)
     if found:
-        print_list(f"発行を妨げるもの {len(found)} 件:", found)
+        print_list(f"発行を妨げるもの {len(found)} 件:", found, limit=BLOCKERS_SHOWN,
+                   rest=f"全部は記録 {sys.argv[1]} に在る。出した分を直して打ち直すと次が出る")
         sys.exit(1)
     if rec["convergence"]["outcome"] == "stopped":
         print(
