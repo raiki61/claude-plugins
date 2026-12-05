@@ -1,6 +1,9 @@
 {
- "attention/scripts/catchup.py": {
-  "rule3": 2
+ "attention/scripts/lib/catchup_page.py": {
+  "rule3": 1
+ },
+ "attention/scripts/lib/catchup_text.py": {
+  "rule3": 1
  },
  "attention/scripts/reflect.py": {
   "rule3": 1,

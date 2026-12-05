@@ -163,10 +163,10 @@ class Reviewer(unittest.TestCase):
 
     def test_whose_turn_and_catchup_show_the_same_name(self):
         team = {"__typename": "Team", "combinedSlug": "o/core"}
-        self.assertEqual(cu.reviewer_name(team), wt.reviewer(team))
-        self.assertIs(cu.reviewer_name, people.reviewer)
+        self.assertEqual(cu.catchup_judge.reviewer_name(team), wt.reviewer(team))
+        self.assertIs(cu.catchup_judge.reviewer_name, people.reviewer)
         self.assertIs(wt.reviewer, people.reviewer)
-        self.assertEqual(cu.QUERY.count("requestedReviewer " + people.REVIEWER), 2)
+        self.assertEqual(cu.catchup_fetch.QUERY.count("requestedReviewer " + people.REVIEWER), 2)
         self.assertIn("requestedReviewer " + people.REVIEWER, wt.PR_QUERY)
 
 
@@ -187,14 +187,14 @@ class DeletedAuthor(unittest.TestCase):
         # bob が指摘し、退会済みの作者（持ち主の側）が返した。/whose-turn では bob が再確認するターンで、私のターンではない
         pr = self.handed(user("bob"), None)
         self.assertEqual([(w, ps) for _, w, _, ps in turn.thread_turns(pr)], [("bob", set())])
-        (th,) = cu.unresolved_threads(pr, "me")
+        (th,) = cu.catchup_judge.unresolved_threads(pr, "me")
         self.assertFalse(th["my_turn"])
         # 前は「（不明）」が側の外に数えられ、「私は入っていない（他の人同士の会話）」と出ていた
         self.assertEqual(th["side_last"], "（不明）")
 
     def test_names_are_filled_only_for_display(self):
-        self.assertEqual(cu.name_of(None), "（不明）")
-        self.assertEqual(cu.name_of(user("a")), "a")
+        self.assertEqual(cu.catchup_judge.name_of(None), "（不明）")
+        self.assertEqual(cu.catchup_judge.name_of(user("a")), "a")
 
 
 class IssueAssignee(unittest.TestCase):
@@ -203,15 +203,15 @@ class IssueAssignee(unittest.TestCase):
 
     def test_catchup_reason_table_skips_bots(self):
         issue = {"__typename": "Issue", "author": user("a"), **assigned(bot("Copilot"))}
-        self.assertEqual(cu.reason_table(issue, False), {})
+        self.assertEqual(cu.catchup_judge.reason_table(issue, False), {})
         both = {"__typename": "Issue", "author": user("a"), **assigned(bot("Copilot"), user("me"))}
-        self.assertEqual(cu.reason_table(both, False), {"me": [cu.ASSIGNED]})
+        self.assertEqual(cu.catchup_judge.reason_table(both, False), {"me": [cu.catchup_judge.ASSIGNED]})
 
     def test_issue_and_pr_take_assignees_with_the_same_fragment(self):
         self.assertEqual(wt.ISSUE_QUERY.count(people.ASSIGNEES), 1)
         self.assertEqual(wt.LEGACY_ISSUE_QUERY.count(people.LEGACY_ASSIGNEES), 1)
         self.assertEqual(wt.PR_QUERY.count(people.ASSIGNEES), 1)
-        self.assertEqual(cu.QUERY.count(people.ASSIGNEES), 2)
+        self.assertEqual(cu.catchup_fetch.QUERY.count(people.ASSIGNEES), 2)
         # /milestone-map は種別を使わない（logins）ので、種別なしの断片
         self.assertEqual(mm.OPEN_FIELDS.count(people.LEGACY_ASSIGNEES), 1)
         self.assertEqual(mm.CLOSED_FIELDS.count(people.LEGACY_ASSIGNEES), 1)

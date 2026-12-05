@@ -78,3 +78,46 @@ depends_on = ["atomic"]
 [[modules]]
 path = "catchup_html"
 depends_on = ["atomic", "changemap"]
+
+# /catchup の部品（入口の scripts/catchup.py から役目ごとに分けた。2026-12-06 の頼み 6db4bb）。
+# 下から: 取得（fetch）と判定（judge）→ 集めて行にする物（since・body・map・threads・switch）→ 報告（local・text）→ HTML の材料（page）。
+[[modules]]
+path = "catchup_fetch"
+depends_on = ["catchup_html", "changemap", "ghcli", "people", "turn"]
+
+[[modules]]
+path = "catchup_judge"
+depends_on = ["ghtext", "people", "stance", "turn"]
+
+[[modules]]
+path = "catchup_since"
+depends_on = ["catchup_fetch", "catchup_judge", "changemap"]
+
+[[modules]]
+path = "catchup_body"
+depends_on = ["catchup_fetch", "ghtext"]
+
+[[modules]]
+path = "catchup_map"
+depends_on = ["catchup_fetch", "changemap"]
+
+[[modules]]
+path = "catchup_threads"
+depends_on = ["catchup_fetch", "catchup_judge", "catchup_since", "changemap"]
+
+[[modules]]
+path = "catchup_switch"
+depends_on = ["catchup_fetch", "changemap"]
+
+[[modules]]
+path = "catchup_local"
+depends_on = ["catchup_body", "catchup_map", "changemap"]
+
+[[modules]]
+path = "catchup_text"
+depends_on = ["catchup_body", "catchup_judge", "catchup_since", "catchup_threads", "people"]
+
+[[modules]]
+path = "catchup_page"
+depends_on = ["catchup_body", "catchup_fetch", "catchup_html", "catchup_judge", "catchup_local", "catchup_map",
+              "catchup_since", "catchup_text", "catchup_threads", "changemap", "people"]

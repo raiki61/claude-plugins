@@ -975,9 +975,9 @@ def pr_node(**over):
 
 class PageItemTest(unittest.TestCase):
     def build(self, node, with_threads=True, ci=None):
-        ev, refs, unlinked = cu.collect_events(node, ME)
-        anchor, kind = cu.find_anchor(ev, node, ME)
-        return cu.page_item(node, "o", "r", ME, ev, refs, unlinked, anchor, kind, cu.collect_caps(node), full=False,
+        ev, refs, unlinked = cu.catchup_judge.collect_events(node, ME)
+        anchor, kind = cu.catchup_judge.find_anchor(ev, node, ME)
+        return cu.catchup_page.page_item(node, "o", "r", ME, ev, refs, unlinked, anchor, kind, cu.collect_caps(node), full=False,
                             stacked=(), since=None, with_map=False, with_threads=with_threads, ci=ci,
                             read_lines=lambda p: [f"l{i}" for i in range(1, 30)], local_text="ブランチ: 移った")
 
@@ -1048,7 +1048,7 @@ class PageItemTest(unittest.TestCase):
         handed = self.build(pr_node(assignees=conn([user("rev")]), **mine))
         self.assertEqual((handed["head"]["turn"]["detail"], "suggested" in keys(handed)), ("担当 rev 待ち", False))
         # 依頼の出来事の窓が埋まり前が有りうれば、端末の報告と同じく「見ていないもの」に出す
-        cut = self.build(pr_node(requestEvents=dict(asked, nodes=asked["nodes"] * cu.REQUEST_WINDOW,
+        cut = self.build(pr_node(requestEvents=dict(asked, nodes=asked["nodes"] * cu.catchup_judge.REQUEST_WINDOW,
                                                     pageInfo={"hasPreviousPage": True}), **mine))
         self.assertTrue(any(u.startswith("レビュー依頼の出来事の古い方") for u in cut["unseen"]))
 
@@ -1156,19 +1156,19 @@ class HandoverTest(unittest.TestCase):
     """自分に渡された件は、宛先の login と種類のキーで決める（表示の文字の末尾一致で決めない）"""
 
     def test_review_request_to_a_longer_login_is_not_mine(self):
-        ev = [event("alice", cu.EVENT, key="review_request", to="jimbob")]
-        self.assertEqual(cu.find_anchor(ev, {}, "bob"), (None, "created"))
-        self.assertIsNone(cu.find_ask(ev, {}, "bob", None, False))
+        ev = [event("alice", cu.catchup_judge.EVENT, key="review_request", to="jimbob")]
+        self.assertEqual(cu.catchup_judge.find_anchor(ev, {}, "bob"), (None, "created"))
+        self.assertIsNone(cu.catchup_judge.find_ask(ev, {}, "bob", None, False))
 
     def test_review_request_to_me_is_a_handover(self):
-        ev = [event("alice", cu.EVENT, key="review_request", to="bob")]
-        self.assertEqual(cu.find_anchor(ev, {}, "bob")[1], "handover")
-        self.assertIsNotNone(cu.find_ask(ev, {}, "bob", None, False))
+        ev = [event("alice", cu.catchup_judge.EVENT, key="review_request", to="bob")]
+        self.assertEqual(cu.catchup_judge.find_anchor(ev, {}, "bob")[1], "handover")
+        self.assertIsNotNone(cu.catchup_judge.find_ask(ev, {}, "bob", None, False))
 
     def test_mention_of_a_hyphenated_login_is_not_mine(self):
-        ev = [event("alice", cu.SPOKEN, text="@bob-smith 見てください")]
-        self.assertEqual(cu.find_anchor(ev, {}, "bob"), (None, "created"))
-        self.assertIsNone(cu.find_ask(ev, {}, "bob", None, False))
+        ev = [event("alice", cu.catchup_judge.SPOKEN, text="@bob-smith 見てください")]
+        self.assertEqual(cu.catchup_judge.find_anchor(ev, {}, "bob"), (None, "created"))
+        self.assertIsNone(cu.catchup_judge.find_ask(ev, {}, "bob", None, False))
 
 
 class TreeBlockerTest(unittest.TestCase):
@@ -1176,16 +1176,16 @@ class TreeBlockerTest(unittest.TestCase):
 
     def test_rename_record_counts_as_one_tracked_change(self):
         text = "R  new name.txt\0old name.txt\0?? a b.txt\0"
-        why, untracked = cu.tree_blocker(text, "git switch x")
+        why, untracked = cu.catchup_switch.tree_blocker(text, "git switch x")
         self.assertIn("未コミットの変更 1 件", why)
         self.assertEqual(untracked, 1)
 
     def test_only_untracked_does_not_block(self):
-        self.assertEqual(cu.tree_blocker("?? a.txt\0", "x"), (None, 1))
+        self.assertEqual(cu.catchup_switch.tree_blocker("?? a.txt\0", "x"), (None, 1))
 
     def test_unreadable_status_blocks(self):
-        self.assertEqual(cu.tree_blocker(None, "x")[1], 0)
-        self.assertIsNotNone(cu.tree_blocker(None, "x")[0])
+        self.assertEqual(cu.catchup_switch.tree_blocker(None, "x")[1], 0)
+        self.assertIsNotNone(cu.catchup_switch.tree_blocker(None, "x")[0])
 
 
 if __name__ == "__main__":
