@@ -78,9 +78,10 @@ def run_graphcheck(sandbox, g):
     ok = graphcheck.check(path, str(REVIEW_VALIDATOR), emit=lines.append)
     return ok, "\n".join(map(str, lines))
 
-# 全件を回したときに到達すべき値の数（fence.py の 3。テストの数でなく、台本を回した口〔--gl-driver〕の種類）。
-# 集めたテストの数・走った check の数の定数は 2026-11-18 にやめた（fence.py の頭）
-EXPECTED_SIM_REACHED = 2
+# 全件を回したときに届くはずの値の一覧（fence.py の 3。テストの数でなく、台本を回した口〔--gl-driver〕の種類。届くのは
+# test_harness.py の test_drivers_agree が 2 つの口を回すから）。数でなく一覧と等しいかで見る（2026-12-05 に数の 2 から替えた。
+# 頼み 613c1d）。集めたテストの数・走った check の数の定数は 2026-11-18 にやめた（fence.py の頭）
+EXPECTED_SIM_REACHED = ["driver:cli", "driver:inproc"]
 
 
 # 変異の実行器（リポジトリのルートの tests/mutate.py）の印の写しの pytest の回だけ立つ環境変数。立っていれば、各テストの間その値を

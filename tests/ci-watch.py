@@ -15,7 +15,8 @@ works-dispatch の機械窓口のツールとして、main に入れた後の合
   "The job was not acquired by Runner" で段 0 のまま取り消され、run が赤になった。頼み b163a1）
 - 止まった定期: schedule の run の間隔（過去の schedule の run の間の、一番長い間）と 1 日を足した長さより、最後の schedule の run が古い。
   GitHub は動きの無いリポジトリの定期の workflow を 60 日で止める。schedule の run は別に引く（push の run が多いと読む数から外れる）。
-  schedule の run が 1 件しか無い間は、間隔が分からないので見ない
+  schedule の run が 1 件しか無い間は、間隔が分からないので見ない。workflow のファイルの on に schedule が無い物も見ない（定期の起動を
+  外した workflow の、外す前の run を止まったと読まない。2026-12-05 に mutation.yml の schedule を外した。頼み 613c1d）
 - 回っていない: main に 1 度も run が無い（文書が「回す」と書いた workflow を、誰も起動していない）
 - 止められた: workflow の状態が active でない（disabled_inactivity など）
 - 赤が多い: 直近 7 日に main で赤が始まった回（緑の次の赤。続いた赤は 1 回）が 2 回より多い。docs/adr/0077-tests-run-only-in-ci.md の
@@ -79,6 +80,7 @@ RED = ("failure", "timed_out", "startup_failure")
 GREEN = ("success",)
 RUNS = 100   # workflow ごとに読む run の数。この中に緑が無ければ、最後の緑を別に引く
 SLACK = datetime.timedelta(days=1)
+SCHEDULED = re.compile(r"^\s*schedule\s*:", re.M)   # workflow のファイルの定期の起動（on の schedule）。コメントの行（# で始まる）は当たらない
 REPEAT = datetime.timedelta(days=1)   # 開いた頼みを回してから、同じ件を知らせ直すまでの長さ
 WEEK = datetime.timedelta(days=7)
 OFTEN = 2   # docs/adr/0077-tests-run-only-in-ci.md の「見直す条件」: main の CI の赤が週に 2 回より多く出たら、持ち主に問い直す
@@ -250,6 +252,8 @@ def findings(runner, now, root=ROOT):
                                   f"{last['createdAt']}）{last['url']}。{span}"})
         if hit := often(wf, runs, decided, runner, now):
             found.append(hit)
+        if not SCHEDULED.search((root / path).read_text(encoding="utf-8", errors="replace")):
+            continue
         sched = sorted(when(r["createdAt"]) for r in runs_of(wf, runner, "--event", "schedule"))
         if len(sched) >= 2:
             gap = max(b - a for a, b in zip(sched, sched[1:]))

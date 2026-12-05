@@ -1,22 +1,21 @@
 name: mutation
 
 # 変異のゲート。人の方針（変異テスト）: 手元の機械では撃たず、この workflow だけで撃つ。pytest を中心にし、3 OS で撃ち、mutmut も載せる。
-# 起動するのは schedule（週 1 回の全腕）と workflow_dispatch（入力で腕の一覧・--auto の基点・--changed-since の基点を渡す）だけで、
+# 起動するのは workflow_dispatch（入力で腕の一覧・--auto の基点・--changed-since の基点を渡す）だけで、
 # push では起動しない——push のたびに test.yml のゲートと同時実行の枠（Free: 全体 20・macOS 5。https://docs.github.com/en/actions/reference/limits）を
-# 奪い合わない（依頼 2026-09-28 の (4)。schedule・dispatch の回が test.yml と重なれば、枠を超えた job は待つ）。
+# 奪い合わない（依頼 2026-09-28 の (4)。dispatch の回が test.yml と重なれば、枠を超えた job は待つ）。
+# 週 1 回の全腕（schedule）は 2026-12-05 に止めた: 2026-11 の週の回は 5 回のうち 4 回が赤で、直しが追いつかなかった（誰も見ない
+# 失敗の知らせは知らせとして働かない。https://sre.google/sre-book/monitoring-distributed-systems/ ）。続けるなら Google の形（変えた所だけを
+# 壊してレビューに出す。https://arxiv.org/abs/2102.11378 ）に替える。決めは docs/adr/0020-mutation-after-merge.md の「見直し」。頼み 613c1d
 # 腕は OS ごとの job で組に分けて撃ち、OS ごとに組の報告を和の検算に通して 1 本にまとめる（mutation-report-<OS>。まとめる段の終了コードが
 # ゲート。組と和の検算の正本は tests/mutate.py の --shard・--merge）。k と n は strategy.job-index・job-total から受ける（手で n を書かないので、
 # 組の一覧と n が食い違わない）。組の数は ubuntu 5・windows 8・macOS 4（Windows が一番遅い。macOS は mutmut と合わせて 5、全部で 20）。
 # 組ごとの秒は未実測——効き目の報告（graphloops/tests/py/MIGRATION.md の「CI の組ごとの秒と CPU 時間」）で取って見直す。
 # 期限（timeout-minutes）は書かない（人の方針: 期限を足さない。土台の job の上限が効く）。
-# 週 1 回の全腕は、持ち越し（--reuse）が拾えない腕を拾う——ただし schedule は、60 日間リポジトリに活動が無いと GitHub が止め（public の
-# リポジトリ）、誰にも通知されない。戻すのは手で: gh workflow enable mutation.yml。止まっている間の取りこぼしは gh workflow run mutation.yml
-# （入力なし＝全腕）で拾う。
+# 入力なし（全腕）で起動した回は、持ち越し（--reuse）が拾えない腕を拾う: gh workflow run mutation.yml
 # SKIP_ALLOW の値の正本は test.yml の matrix.include の skip_allow（pytest のチェック fence.py は許しに無い宣言つきの見送りを失敗に数える）。
 # ここは workflow の頭の 1 つと、Windows の組の job の上書き 1 つ（env は狭い所の値が勝つ）。形の検査は graphloops/tests/py/test_mutate_shard.py。
 on:
-  schedule:
-    - cron: "17 3 * * 1"
   workflow_dispatch:
     inputs:
       only:
@@ -150,10 +149,10 @@ jobs:
           name: mutation-report-${{ matrix.os }}
           path: mutation-report.json
 
-  # 撃ち比べは全腕の回（schedule と、only・changed_since を空にした dispatch。auto は腕を足すだけなので与えても全腕）だけ。腕を名指しした（only）・差分で絞った（changed_since）
+  # 撃ち比べは全腕の回（only・changed_since を空にした dispatch。auto は腕を足すだけなので与えても全腕）だけ。腕を名指しした（only）・差分で絞った（changed_since）
   # 回は組ごとの腕が worker の数より少ないことが多く、写しを借り直す腕が無いまま終わる（summary.copies.reused が 0）——比べる相手の
   # 無い回を tests/mutate.py の same_as_diff は食い違いに数えるので、走らせると毎回赤になる（run 41259963764: 7 本を名指しした回で、
-  # まとめる段は 3 OS とも緑・撃ち比べだけが『前の回が写しを使い回していない』で赤）。inputs は schedule では空で、空の値は偽
+  # まとめる段は 3 OS とも緑・撃ち比べだけが『前の回が写しを使い回していない』で赤）。入力を渡さない dispatch では inputs は空の字で、空の値は偽
   # （https://docs.github.com/en/actions/reference/workflows-and-actions/expressions の Literals: null と '' は偽）
   same-as:
     needs: merge

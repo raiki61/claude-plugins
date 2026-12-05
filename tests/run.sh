@@ -8935,12 +8935,13 @@ root = pathlib.Path(sys.argv[1])
 # 表の外へ静かに落ちた（今日時点の漏れは 0 だが、形は『走査対象のファイルを手で列挙している』そのもの）。
 # 表が持つのは**定数ごとに要求する突合の式**だけで、どのファイルを見るかは宣言（`^名前 =` / `^名前=`）を探す。
 # **試験の件数の定数は表に載せない**（EXPECTED_CHECKS・EXPECTED_TESTS・EXPECTED_ITEMS・EXPECTED_SIM_CHECKS は 2026-11-18 にやめた。
-# 持ち主の決め。docs/reform/ledger.md）。残るのは、テストの数でなく筋書きや口がどの値まで届いたかを見る到達の数だけ。
+# 持ち主の決め。docs/reform/ledger.md）。残るのは、テストの数でなく筋書きや口がどの値まで届いたかを見る到達の一覧だけ（数の定数だった
+# のを 2026-12-05 に届くはずの値の一覧に替えた。頼み 613c1d）。
 # 試験の件数の定数を新しく足すと、下の NOT_RATCHET の検査が名前を拾って赤にする（FORMS に戻さず、終わりの行の照合で置き換える）
 FORMS = {
-    # 到達の等値は parallel.judge の count（組の回はまとめの口が和集合で同じ関数を当てる。緩めた退行は test_shards.py が赤にする）
-    "VOCAB_REACHED": '        ok = parallel.aggregate("判定語彙の到達", "count", keys, VOCAB_REACHED)',
-    # 盤面を回す台本の口の種類の数。突合の != は fence.py の中で、ここは期待値をチェックに渡す 1 行を固定する
+    # 到達の一覧との等しさは parallel.judge の same（組の回はまとめの口が和集合で同じ関数を当てる。緩めた退行は test_shards.py が赤にする）
+    "VOCAB_REACHED": '        ok = parallel.aggregate("判定語彙の到達", "same", keys, VOCAB_REACHED)',
+    # 盤面を回す台本の口の種類の一覧。突合の != は fence.py の中で、ここは一覧をチェックに渡す 1 行を固定する
     # （fence.py の != を緩めた退行は、graphloops/tests/py/test_fence.py が赤にする）
     "EXPECTED_SIM_REACHED": "    fence.expect_sim(config, EXPECTED_SIM_REACHED)",
 }
@@ -9054,7 +9055,7 @@ if declared != derived:
 print(f"RATCHET_OK（検査の置き場の整数の定数 {len(universe)} 名・突合を要求 {len(FORMS)} 名"
       f"・理由つきで対象外 {len(NOT_RATCHET)} 名・突合した宣言 {len(RATCHETS)} 件）")
 RATCHET
-expect_output 0 "RATCHET_OK" "ラチェット（到達の数）の突合が等値で、緩められていない" \
+expect_output 0 "RATCHET_OK" "ラチェット（到達の一覧）の突合が等値で、緩められていない" \
     "$PY_BIN" "$WORK/ratchet.py" "$ROOT"
 
 # **手順書が案内する呼び出しが、実物の CLI に在ること。** 同じ事実（サブコマンドとフラグ）が engine と

@@ -105,8 +105,36 @@ def _copy_plugin_dirs(tmp):
 # 台本が実際に返した判定語彙（(ノード, フィールド) → 値の集合）。**「台本が 1 値固定」を件数でなく到達で測る。**
 # review 側に同じラチェットを置いた当日、research 側には無かった——**知見が片側にしか適用されない**形。
 VOCAB_SEEN = collections.defaultdict(set)
-# 到達した語彙の数。**`!=` で見る**——下限だと筋書きを増やしても数が動かず、増やしたつもりの周に誰も気づかない。
-VOCAB_REACHED = 23
+# 届くはずの語彙の値の一覧（「ノード.フィールド=値」。vocab.coverage の到達した値の形）。**数でなく一覧と等しいかで見る**——
+# 数の定数（2026-12-05 まで）は、1 つ届かなくなり別の 1 つが新しく届くと数が合ったまま通った。一覧に在って届かない値（筋書きが
+# 縮んだ）も、届いたが一覧に無い値（筋書きを足した）も赤にする。足すときは届いた値を、消すときは届かなくなった値を、その同じ
+# commit で一覧に書く（赤の行が両方の値を出す）。最初の一覧は main の CI の run 47485980226（commit 8e313568）の組の名簿の和集合で、
+# ubuntu と windows で同じだった。持ち主の決め（試験の件数の定数は持たない。2026-11-18。頼み 475769 の続きの頼み 613c1d）。
+VOCAB_REACHED = [
+    "p0.question.constraints[].origin=independent",
+    "p0.question.thickness=heavy",
+    "p0.question.thickness=light",
+    "p0.question.thickness=standard",
+    "p0.question.thickness_decider=default",
+    "p0.question.thickness_decider=requester",
+    "p0.terms.terms[].status=coined",
+    "p1.checker.findings[].verdict=confirmed",
+    "p1.checker.findings[].verdict=contradicted",
+    "p1.checker.findings[].verdict=qualified",
+    "p1.refuter.mode=confirm",
+    "p1.refuter.mode=dispute",
+    "p1.refuter.verdict=confirmed",
+    "p1.refuter.verdict=contradicted",
+    "p3.cold_reader.findings[].kind=undefined_term",
+    "p3.cold_reader.verdict=pass",
+    "p3.cold_reader.verdict=redesign-needed",
+    "p3.rederiver.verdict=pass",
+    "p3.rederiver_compare.differences[].kind=structural",
+    "p3.rederiver_compare.differences[].kind=wording",
+    "p3.rederiver_compare.verdict=pass",
+    "p3.rederiver_compare.verdict=redesign-needed",
+    "reflect.proposed_changes[].target=none",
+]
 
 
 def record_vocab(node, output):
@@ -4222,10 +4250,11 @@ def main():
                                 DELIVERY_SEEN, ["p1.checker", "p3.cold_reader"])
         if ok is not None:
             check(ok, f"渡し方の検査は checker（agent/path）と cold_reader（cli/paste）の両方に実際に当たった（{sorted(DELIVERY_SEEN)}）")
-        ok = parallel.aggregate("判定語彙の到達", "count", keys, VOCAB_REACHED)
+        ok = parallel.aggregate("判定語彙の到達", "same", keys, VOCAB_REACHED)
         if ok is not None:
-            check(ok, f"判定語彙の到達 {reached}/{total}（記録は {VOCAB_REACHED}）——筋書きを増やしたら数を上げろ。"
-                      f"未到達の頭: {unreached[:3]}")
+            check(ok, f"判定語彙の到達 {reached}/{total} が一覧と等しい（一覧に在って届かない値: {sorted(set(VOCAB_REACHED) - set(keys))[:5]}・"
+                      f"届いたが一覧に無い値: {sorted(set(keys) - set(VOCAB_REACHED))[:5]}）——筋書きを変えたら一覧を直せ。"
+                      f"graph の語彙で未到達の頭: {unreached[:3]}")
     # **本数は「実際に集めて走らせた関数」を数える**（run.sh の grep ではなく）。text を grep すると、
     # 字面だけ変えた（インデントした・改名した）台本が消えても数が合ったままになる
     parallel.finish(__file__, tests)

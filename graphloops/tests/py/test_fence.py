@@ -7,10 +7,10 @@ PASSING = "def test_a():\n    pass\n"
 @pytest.fixture
 def inner(pytester):
     def run(files, *args, reached=None):
-        # 内側の置き場の conftest も、外側（この置き場の conftest.py）と同じ形でチェックを載せる（reached は到達の期待値）
+        # 内側の置き場の conftest も、外側（この置き場の conftest.py）と同じ形でチェックを載せる（reached は届くはずの値の一覧）
         pytester.makeconftest("import fence, pathlib\n\n\ndef pytest_configure(config):\n"
                               "    fence.install(config, pathlib.Path(__file__).parent)\n"
-                              + (f"    fence.expect_sim(config, {reached})\n" if reached is not None else ""))
+                              + (f"    fence.expect_sim(config, {reached!r})\n" if reached is not None else ""))
         pytester.makepyfile(**files)
         return pytester.runpytest_inprocess(*args)
     return run
@@ -65,11 +65,11 @@ def test_run_that_skips_files_drops_only_the_empty_file_check(inner, args):
     pytest.param({"test_ok": PASSING}, ("--collect-only",), pytest.ExitCode.OK, "*到達のチェックを外した（集めるだけの回*", id="collect-only"),
     pytest.param({"test_ok": PASSING, "test_empty": "X = 1\n"}, ("--collect-only",), pytest.ExitCode.TESTS_FAILED,
                  "*テストが 1 件も無いファイルが 1 本*", id="collect-only-keeps-empty-file"),
-    pytest.param({"test_ok": PASSING}, (), pytest.ExitCode.TESTS_FAILED, "*到達した値が 0 個（1 個を期待）*", id="run-keeps-reach"),
+    pytest.param({"test_ok": PASSING}, (), pytest.ExitCode.TESTS_FAILED, "*到達した値が一覧と違う（一覧に在って届かない値 1 個: r。*", id="run-keeps-reach"),
 ])
 def test_collect_only_run_drops_only_the_reach_check(inner, files, args, ret, line):
     # 集めるだけの回は検査を 1 件も走らせない——到達のチェックだけを外し、空のファイルのチェックは当てる。走らせる回は同じ期待値で赤
-    r = inner(files, *args, reached=1)
+    r = inner(files, *args, reached=["r"])
     assert r.ret == ret
     r.stdout.fnmatch_lines([line])
 

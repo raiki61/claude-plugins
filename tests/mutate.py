@@ -60,7 +60,7 @@ mutmut の job）で、手元では撃たない（人の方針。設定と回し
     python3 tests/mutate.py --reuse prev.json          # 前回の --out から、腕も指紋も変わっていない腕の結果を持ち越す
     python3 tests/mutate.py --auto <rev>               # 一覧の腕に加えて、<rev> からの差分が足した Python の文と式の腕も撃つ
                                                        # （1 行 1 本・効かない行は外す。--every-node で全部のノード。pytest の段を先に撃つ）
-    python3 tests/mutate.py --confirm-survivors        # 絞った台本・絞った pytest が緑の腕を、台本一式・pytest 一式で確かめ直す（版を出す前のゲート・週 1 回の全腕）
+    python3 tests/mutate.py --confirm-survivors        # 絞った台本・絞った pytest が緑の腕を、台本一式・pytest 一式で確かめ直す（版を出す前のゲート・CI の全腕の回）
     python3 tests/mutate.py --deadline-at <ISO 時刻>   # その時刻までに書き終える（残った腕は pending。--reuse で続きから）
     python3 tests/mutate.py --gate-efficacy r.json     # --out の結果を review-loop の p1.gate_efficacy の返答の形で印字
     python3 tests/mutate.py --fresh-copy               # 写しを使い回さず、腕 1 本ごとに基点から作り直す（照合を疑うときの確かめ）
@@ -98,7 +98,7 @@ tmp と .pytest_cache を消し、写しの中（.git を除く）の項目の�
 （腕ごとに作り直すのと同じ。終わりの「写し:」の行に、捨てた訳と数が出る）。09-27 の実測依頼（写しの大量の書き込みを fseventsd が追い、ゲートの最中に CPU を
 使い切った）で、腕ごとに写しを作って捨てる形から移した。**照合の外に残る道**: killpg の外へ逃げた子（setsid）が cwd を写しの外に
 置いたまま写しへ書く形は見えない。疑うなら --fresh-copy で腕ごとに作り直す。
-使い回しが腕ごとの作り直しと同じ判定を出すことは、週 1 回の CI（mutation.yml）が --same-as で撃ち比べる（差分テスト。手元では撃たない）。
+使い回しが腕ごとの作り直しと同じ判定を出すことは、CI（mutation.yml）の全腕の回が --same-as で撃ち比べる（差分テスト。手元では撃たない）。
 ルートは終わるときに消し、
 SIGKILL などで残ったルートは、次の起動がロックの解けた物だけを消す（期限で死とみなさない。旧形式の mutate-<tag>-* は触らない）。
 
@@ -1787,8 +1787,8 @@ def ignored_why(a):
 
 def fingerprint(root, a):
     """持ち越してよいかを決める指紋: 腕の定義・壊すファイル・台本一式の本文（pytest の段を撃つ腕は pytest の段のファイルも。drivers_of）。どれかが変われば撃ち直す。
-    ほかのファイルの変更で結果が変わる腕は拾わない（StrykerJS の incremental と同じ割り切り）——拾うのは週 1 回の全腕
-    （.github/workflows/mutation.yml）で、その schedule が止まっていない間だけ（止まる条件と戻し方はそのファイルの頭）"""
+    ほかのファイルの変更で結果が変わる腕は拾わない（StrykerJS の incremental と同じ割り切り）——拾うのは CI の全腕の回
+    （.github/workflows/mutation.yml を入力なしで手で起動した回。週 1 回の起動は 2026-12-05 に止めた。訳はそのファイルの頭）"""
     h = hashlib.sha256(json.dumps(a, ensure_ascii=False, sort_keys=True).encode("utf-8"))
     for f in (a["file"],) + drivers_of(root, a):
         p = root / f
@@ -1885,7 +1885,7 @@ def main():
     ap.add_argument("--arms-file", help="腕の一覧の置き場（既定は tests/mutations.json。台本が壊した一覧で --check の赤を見るため）")
     ap.add_argument("--every-node", action="store_true", help="--auto の腕を 1 行 1 本に畳まず、効かない行の腕も作る（Google 型に絞る前の撃ち方）")
     ap.add_argument("--confirm-survivors", action="store_true", help="絞った台本（腕の tests・自動の腕の行を通した台本）が緑の腕を"
-                    "台本一式で、絞った pytest（自動の腕の行を通したテスト）が緑の腕を pytest 一式で確かめ直す。版を出す前のゲートと週 1 回の全腕で付ける")
+                    "台本一式で、絞った pytest（自動の腕の行を通したテスト）が緑の腕を pytest 一式で確かめ直す。版を出す前のゲートと CI の全腕の回で付ける")
     ap.add_argument("--fresh-copy", action="store_true", help="写しを worker ごとに使い回さず、腕 1 本ごとに基点から作り直す"
                     "（使い回しの照合を疑うときの確かめ・新旧の撃ち比べ）")
     ap.add_argument("--same-as", metavar="REPORT", help="REPORT（写しを使い回して撃った --out）と撃ち比べる: 腕ごとに作り直して"

@@ -35,6 +35,13 @@
 
 作業メモに記載なし。
 
+## 見直し（2026-12-05）
+
+- 変えた事: 合流した版（main）で変異テストを撃つ所のうち、毎週 3 OS で全腕を撃つ CI（`.github/workflows/mutation.yml` の schedule。[0071](0071-test-sizes-and-where-they-run.md) の 3 の 4）をやめた。手で起動する口（workflow_dispatch）は残した。並べた run の中では撃たない、という上の決定は変えていない。
+- 訳: 誰も見ていない失敗の知らせは、知らせとして働かない。2026-11 の週の回は 5 回のうち 4 回が赤で、直しが追いつかなかった。Google の SRE の本は、知らせの決まりを、ほかで気づけない・急ぎ・手を打てる状態だけを見つけるように書き、雑音の多い知らせは本物の知らせまで読み飛ばされるとする（[Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/) の "When pages occur too frequently, employees second-guess, skim, or even ignore incoming alerts"）。
+- 続けるなら: Google の形（変えた所だけを壊して、コードのレビューに出す。[Practical Mutation Testing at Scale](https://arxiv.org/abs/2102.11378) の "Mutation testing is done incrementally, mutating only changed code during code review"）に替える。この形は [0019](0019-mutation-testing-google-style.md) と、0071 の 3 の 3（PR の CI の、止めない指摘）が既に書いている。作るかは、この見直しでは決めていない（2026-12-05 の時点で、作る頼みは無い）。
+- 決めた人: my_notes の作業の部署が、持ち主の「あとは、技術的に悩んでたり聞かれてることは、GoogleのSREとか見て決めれるやつは決めて」を受けて決めた（my_notes の頼み 30012f。直したのは claude-plugins の頼み 613c1d）。
+
 ## 出どころ
 
 - リポジトリの中: 0.21.0（82deb2e）。[手順書の「変異の検算を合流でまとめる」](https://github.com/raiki61/claude-plugins/blob/58c6d08b/graphloops/skills/review-graph/references/flows.md#変異の検算を合流でまとめる選んだときだけ)。

@@ -308,7 +308,7 @@ def assign(tests, index, total):
 
 def aggregate(desc, kind, seen, want):
     """全台本の和で見る検査。組の回は名簿に積んで None を返し（まとめの口が和集合で当てる）、組でない回はその場の真偽を返す。
-    kind: superset＝seen が want を全部含む／count＝seen の要素の数が want"""
+    kind: superset＝seen が want を全部含む／same＝seen の値の集合が want（在るべき値の一覧）と等しい"""
     if shard_spec():
         _deferred.append({"desc": desc, "kind": kind, "seen": sorted(set(seen)), "want": want})
         return None
@@ -318,8 +318,8 @@ def aggregate(desc, kind, seen, want):
 def judge(kind, seen, want):
     if kind == "superset":
         return seen >= set(want)
-    if kind == "count":
-        return len(seen) == want
+    if kind == "same":
+        return set(seen) == set(want)
     raise ValueError(f"aggregate の kind が知らない値: {kind}")
 
 
@@ -404,7 +404,10 @@ def merge(docs, groups):
                 continue
             seen = set().union(*(x["seen"] for x in xs))
             if not judge(xs[0]["kind"], seen, xs[0]["want"]):
-                bad.append(f"{g}: {name} の和の検査『{desc}』が和集合で通らない（{len(seen)} 件・期待 {xs[0]['want']}）")
+                want = set(xs[0]["want"])
+                extra = f"・届いたが一覧に無い値: {sorted(seen - want)[:5]}" if xs[0]["kind"] == "same" else ""
+                bad.append(f"{g}: {name} の和の検査『{desc}』が和集合で通らない（{len(seen)} 件。期待の一覧に在って届かない値: "
+                           f"{sorted(want - seen)[:5]}{extra}）")
     return bad
 
 

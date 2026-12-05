@@ -114,9 +114,142 @@ def sh(cwd, *args):
 # R1 / R3 / R4 の redesign-needed と unverifiable も 1 度も出ていなかった——**その値のための機構を
 # 同じ周に足していた**）。検査の件数を見ても分からない「筋書きが痩せた」を、このチェックが見る。
 VOCAB_SEEN = collections.defaultdict(set)
-# 到達した語彙の数。**`!=` で見る**——下限（`<`）だと筋書きを増やしても数が動かず、増やしたつもりの
-# 周に誰も気づかない。上げるときは実測値を書く（減らすのは、語彙そのものを graph から消したときだけ）。
-VOCAB_REACHED = 129
+# 届くはずの語彙の値の一覧（「ノード.フィールド=値」。vocab.coverage の到達した値の形）。**数でなく一覧と等しいかで見る**——
+# 数の定数（2026-12-05 まで）は、1 つ届かなくなり別の 1 つが新しく届くと数が合ったまま通った。一覧に在って届かない値（筋書きが
+# 縮んだ）も、届いたが一覧に無い値（筋書きを足した）も赤にする。足すときは届いた値を、消すときは届かなくなった値を、その同じ
+# commit で一覧に書く（赤の行が両方の値を出す）。最初の一覧は main の CI の run 47485980226（commit 8e313568）の組の名簿の和集合で、
+# ubuntu と windows で同じだった。持ち主の決め（試験の件数の定数は持たない。2026-11-18。頼み 475769 の続きの頼み 613c1d）。
+VOCAB_REACHED = [
+    "p0.base.material.status=clean",
+    "p0.base.material.status=not_applicable",
+    "p0.base.method=head_parent",
+    "p0.base.method=named",
+    "p0.local_checks.material.status=awaiting_human",
+    "p0.local_checks.material.status=clean",
+    "p0.local_checks.material.status=found",
+    "p0.local_checks.material.status=not_applicable",
+    "p0.parallel_pr.material.status=clean",
+    "p0.premises.constraints[].kind=hypothesis",
+    "p0.premises.constraints[].kind=measured",
+    "p0.prior_decisions.material.status=clean",
+    "p0.purpose.source=pr_description",
+    "p0.purpose.source=unknown",
+    "p0.purpose.source=writer_summary",
+    "p0.purpose_review.verdict=narrows",
+    "p1.consistency_bypass.bypass.status=clean",
+    "p1.consistency_bypass.consistency.status=clean",
+    "p1.external_standards.material.status=clean",
+    "p1.gate_efficacy.material.status=carried_over",
+    "p1.gate_efficacy.material.status=clean",
+    "p1.gate_efficacy.material.status=found",
+    "p1.gate_efficacy.material.status=not_applicable",
+    "p1.local_review.material.status=clean",
+    "p1.local_review.material.status=found",
+    "p1.main_path_observation.material.status=awaiting_human",
+    "p1.main_path_observation.material.status=clean",
+    "p1.procedure_trace.material.status=clean",
+    "p1.provenance.material.status=carried_over",
+    "p1.provenance.material.status=clean",
+    "p1.test_double_fidelity.material.status=not_applicable",
+    "p2.diagnose.carried_r1[].disposition=decline",
+    "p2.diagnose.carried_r1[].disposition=promote",
+    "p2.diagnose.precedents[].verdict=adopt",
+    "p2.diagnose.precedents[].verdict=does_not_apply",
+    "p2.diagnose.precedents[].verdict=not_found",
+    "p2.diagnose.questions[].kind=awaiting",
+    "p2.diagnose.questions[].kind=field",
+    "p2.diagnose.questions[].kind=fork",
+    "p2.diagnose.questions[].kind=premise",
+    "p2.diagnose.questions[].kind=split",
+    "p2.diagnose.questions[].kind=stuck",
+    "p2.diagnose.questions[].kind=unverifiable",
+    "p2.diagnose.questions[].status=escalate",
+    "p2.diagnose.questions[].status=held",
+    "p2.diagnose.questions[].status=resolved",
+    "p2.diagnose.units[].class_query.counts=defects",
+    "p2.diagnose.units[].class_query.counts=population",
+    "p2.diagnose.units[].class_query.how.count=files",
+    "p2.diagnose.units[].class_query.how.count=lines",
+    "p2.diagnose.units[].disposition=defer",
+    "p2.diagnose.units[].disposition=do-now",
+    "p2.diagnose.units[].label=block",
+    "p2.diagnose.units[].label=suggest",
+    "p2.fix_plan.plan[].adds[].kind=guard",
+    "p2.history.declared_routed[].route=accept",
+    "p2.history.declared_routed[].route=to_unit",
+    "p2.history.precedents[].verdict=adopt",
+    "p2.history.precedents[].verdict=does_not_apply",
+    "p2.history.questions[].kind=awaiting",
+    "p2.history.questions[].kind=premise",
+    "p2.history.questions[].kind=unverifiable",
+    "p2.history.questions[].status=escalate",
+    "p2.history.questions[].status=held",
+    "p2.history.questions[].status=resolved",
+    "p2.history.reburn_causes[].cause=code",
+    "p2.history.reburn_causes[].cause=prev_fix",
+    "p2.history.units[].class_query.counts=population",
+    "p2.history.units[].class_query.how.count=files",
+    "p2.history.units[].label=block",
+    "p2.plan_review.faces[].kind=copy",
+    "p2.plan_review.faces[].kind=entrance",
+    "p2.plan_review.faces[].kind=regression",
+    "p2.plan_review.faces[].severity=block",
+    "p2.plan_review.faces[].severity=suggest",
+    "p2.rejudge.units[].disposition=do-now",
+    "p2.rejudge.units[].label=block",
+    "p2.rejudge.verdict=partial",
+    "p2.rejudge2.units[].disposition=do-now",
+    "p2.rejudge2.units[].label=block",
+    "p2.rejudge2.verdict=partial",
+    "p2.rejudge3.units[].disposition=do-now",
+    "p2.rejudge3.units[].label=block",
+    "p2.rejudge3.verdict=partial",
+    "p2.rejudge_third.units[].disposition=defer",
+    "p2.rejudge_third.units[].label=suggest",
+    "p2.rejudge_third.verdict=reject",
+    "p3.delta_fix.handled[].handled=declared",
+    "p3.delta_fix.handled[].handled=fixed",
+    "p3.delta_fix2.handled[].handled=declared",
+    "p3.delta_fix2.handled[].handled=fixed",
+    "p3.delta_review.faces[].kind=entrance",
+    "p3.delta_review.faces[].kind=regression",
+    "p3.delta_review2.faces[].kind=copy",
+    "p3.fix.changes[].coverage.counts=defects",
+    "p3.fix.changes[].coverage.counts=population",
+    "p3.fix.changes[].coverage.how.count=files",
+    "p3.fix.changes[].coverage.how.count=lines",
+    "p3.fix.changes[].precedent.verdict=adopt",
+    "p3.fix.changes[].root_or_symptom.kind=root",
+    "p3.fix.changes[].root_or_symptom.kind=symptom",
+    "p3.fix.fix_closure.status=clean",
+    "p3.fix.fix_closure.status=not_applicable",
+    "p3.fix.plan_faces[].handled=absorbed",
+    "p3.fix.plan_faces[].handled=declared",
+    "p3.fix.wrote_refs[].kind=file",
+    "p3.fix.wrote_refs[].kind=text",
+    "p4.ci.material.status=awaiting_human",
+    "p4.ci.material.status=clean",
+    "p4.ci.material.status=found",
+    "p4.ci.material.status=not_applicable",
+    "p4.final_gates.handled[].handled=equivalent",
+    "p4.final_gates.handled[].handled=needs_test",
+    "r1.minimality.status=pass",
+    "r1.minimality.status=redesign-needed",
+    "r2.compare.differences[].kind=structural",
+    "r2.compare.differences[].kind=wording",
+    "r2.compare.status=pass",
+    "r2.compare.status=redesign-needed",
+    "r3.coherence.status=pass",
+    "r3.coherence.status=unverifiable",
+    "r4.hidden_scope.status=pass",
+    "r4.hidden_scope.status=unverifiable",
+    "report.cold_check.verdict=pass",
+    "report.cold_check.verdict=redesign-needed",
+    "spec.review.faces[].kind=missing",
+    "spec.revise.handled[].handled=absorbed",
+    "stop.premise_check.verdict=escalate",
+    "stop.premise_check.verdict=resolved",
+]
 
 
 def record_vocab(node, output):
@@ -6721,10 +6854,11 @@ def main():
     reached, total, unreached, keys = vocab_coverage()
     only = bool(os.environ.get("GL_TEST_ONLY"))
     if not only:   # 台本を絞った回は、全台本の到達を見る検査を当てない
-        ok = parallel.aggregate("判定語彙の到達", "count", keys, VOCAB_REACHED)
+        ok = parallel.aggregate("判定語彙の到達", "same", keys, VOCAB_REACHED)
         if ok is not None:
-            check(ok, f"判定語彙の到達 {reached}/{total}（記録は {VOCAB_REACHED}）——筋書きを増やしたら数を上げろ。"
-                      f"未到達の頭: {unreached[:3]}")
+            check(ok, f"判定語彙の到達 {reached}/{total} が一覧と等しい（一覧に在って届かない値: {sorted(set(VOCAB_REACHED) - set(keys))[:5]}・"
+                      f"届いたが一覧に無い値: {sorted(set(keys) - set(VOCAB_REACHED))[:5]}）——筋書きを変えたら一覧を直せ。"
+                      f"graph の語彙で未到達の頭: {unreached[:3]}")
     # **本数は「実際に集めて走らせた関数」を数える**（run.sh の grep ではなく）。text を grep すると、
     # 字面だけ変えた（インデントした・改名した）台本が消えても数が合ったままになる
     parallel.finish(__file__, tests)

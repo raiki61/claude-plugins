@@ -23,8 +23,9 @@ matrix の skip_allow で、tests/run.sh の見送りと同じ値を読む。既
    pytest や plugin が集める段の選択肢を足した周に黙って外れる。
    集める段の誤り（import の失敗・構文の誤り）は pytest 自身が止める（--continue-on-collection-errors を渡さない限り「errors during
    collection」で終わりの値 2）。置き場の pytest.ini の --strict-markers が、登録の無い印を集める段の誤りにする。
-3. **到達のチェック**（盤面を回す台本を載せる土台の分。expect_sim で期待値を渡した置き場だけ）。到達した値（reach）の集合の
-   大きさを期待値と != で突き合わせる——bash の台本の VOCAB_REACHED・DELIVERY_SEEN と同じ意図（テストの数でなく、筋書きが
+3. **到達のチェック**（盤面を回す台本を載せる土台の分。expect_sim で届くはずの値の一覧を渡した置き場だけ）。到達した値（reach）の
+   集合を一覧と等しいかで突き合わせる（数でなく値で見る。数の期待値は、1 つ届かなくなり別の 1 つが新しく届くと数が合ったまま
+   通った。2026-12-05 に替えた）——bash の台本の VOCAB_REACHED・DELIVERY_SEEN と同じ意図（テストの数でなく、筋書きが
    どの値まで届いたかを見る）。当てるのは 2 と同じ全件の回で、しかも -k・-m・--deselect で 1 件も選び外さず、集めるだけ
    （--collect-only）でもない回だけ（選び外すと届く値が減るのは正しい。集めるだけの回は 1 件も走らない）。外した回は理由を 1 行出す。
    台本の check が 1 件も走らないテストは、ここでなく glharness.py の pytest_runtest_call がテストごとに赤にする。
@@ -54,9 +55,9 @@ def install(config, root):
     config.pluginmanager.register(Fence(pathlib.Path(root).resolve()), NAME)
 
 
-def expect_sim(config, reached):
-    """盤面を回す台本の到達した値の数の期待値を渡す（渡さない置き場では到達のチェックは付かない）"""
-    config.pluginmanager.get_plugin(NAME).expected_reached = reached
+def expect_sim(config, values):
+    """盤面を回す台本が届くはずの値の一覧を渡す（渡さない置き場では到達のチェックは付かない）"""
+    config.pluginmanager.get_plugin(NAME).expected_reached = {str(v) for v in values}
 
 
 def collected_all(config):
@@ -146,8 +147,10 @@ class Fence:
                 self.notes.append("到達のチェックを外した（集めるだけの回——テストを走らせていない）")
             elif deselected:
                 self.notes.append(f"到達のチェックを外した（{deselected} 件のテストを選び外した）")
-            elif len(reached) != self.expected_reached:
-                self.problems.append(f"到達した値が {len(reached)} 個（{self.expected_reached} 個を期待）: {sorted(reached)}")
+            elif reached != self.expected_reached:
+                missing, extra = sorted(self.expected_reached - reached), sorted(reached - self.expected_reached)
+                self.problems.append(f"到達した値が一覧と違う（一覧に在って届かない値 {len(missing)} 個: {' / '.join(missing)}。"
+                                     f"届いたが一覧に無い値 {len(extra)} 個: {' / '.join(extra)}）")
         if self.problems and session.exitstatus == pytest.ExitCode.OK:
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
 

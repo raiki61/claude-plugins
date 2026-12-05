@@ -36,6 +36,7 @@
 3. **PR の CI の、止めない指摘**: 差分の行の変異テスト（[0019](0019-mutation-testing-google-style.md) の撃ち方）を PR に指摘として出す。取り込みは止めない。
    - 補足（09-29、人）: 09-28 の「変異 CI はしなくていい」（[0067](0067-test-migration-layer2-and-removal-conditions.md) の文脈）は、この答えで置き換わる。試験の CI と枠を奪い合わないよう別の workflow で起こし、同じ PR の新しい push で前の回を止める。手元では撃たない。
 4. **合流の後と週 1 回の CI**: mutmut の一式（今の `.github/workflows/mutation.yml` のまま）。
+   - 補足（2026-12-05）: 週 1 回の起動（schedule）は止めた。mutation.yml は手で起こす（workflow_dispatch）ときだけ回る。訳は [0020](0020-mutation-after-merge.md) の「見直し」。
 5. **版の関門**: 2 の緑、[0019](0019-mutation-testing-google-style.md) の関門の変異テスト（CI で撃つ）、large の実走（本物の Claude で darkfactory を 1 本以上、最後の関所と報告まで通す）。
 6. **large は取り込みの前に回さない。** お金がかかり結果が揺れるので、合否は 1 回の緑でなく通る率で見る（Anthropic の agent の評価の考え方。k 回とも通る率 pass^k など）。率の決め方と回す頻度は別の ADR で決める。
 
