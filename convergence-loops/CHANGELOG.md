@@ -6,6 +6,8 @@ convergence-loops（`/review-loop`・`/research-loop`・`/doctor-loop`・`/first
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-06
+
 ### Changed
 
 - 利用者の動きは変わらない直し。`tach.toml` に `root_module = "allow"` を足し、置き場に書いていない新しいファイルを `scripts/` のモジュールが import したときも Tach の検査で赤にする（今までは通っていた）。ハイフンの在るファイル名の置き場も検査されると Tach 0.35.3 で確かめたので、注記の「見込み」を確かめた事実に直した（頼み 274123）。
