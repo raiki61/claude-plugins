@@ -6,6 +6,8 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+## [0.188.0] - 2026-12-06
+
 ### Changed
 
 - タスク管理の決まり（ログからタスクの状態・持ち主への質問・目標を作る所）を、`dispatch/taskcore/` の 1 つのモジュールに集めた（タスク 0dace0。設計は `docs/specs/2026-12-06-task-core-design.md`）。コマンドの引数と出力の形、ログの行の形は替えていない。
