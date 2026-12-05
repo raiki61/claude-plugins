@@ -758,10 +758,19 @@ class Page(unittest.TestCase):
         self.assertIn("A と B のどちらを採るか", text)   # 入力待ちの問い
         tags = {}
         for state, label in STATE_LABELS.items():
-            found = re.findall(r"(<[^/][^>]*>)\s*" + re.escape(label) + r"\s*<", html_writes(got))
+            found = re.findall(r"(<[^/>]*class=\"[^\"]*badge[^\"]*\"[^>]*>)\s*" + re.escape(label) + r"\s*<", html_writes(got))
             self.assertTrue(found, label)
             tags[state] = found[-1]
         self.assertEqual(len(set(tags.values())), len(STATE_LABELS), tags)   # 状態ごとに別の札（色を分ける class などが違う）
+
+    def test_the_first_view_is_the_inbox_when_something_waits_and_the_chosen_view_is_kept(self):
+        self.assertEqual(browse(self.data)["body"]["view"], "turn")   # 要対応に物が在れば「要対応」から
+        quiet = dict(self.data, turn={"asks": [], "goals": [], "promote": []})
+        self.assertEqual(browse(quiet)["body"]["view"], "all")   # 無ければ「すべて」から
+        got = browse(self.data, storage={"works-dispatch-board:view": "done", "works-dispatch-board:owner": "ai"})
+        self.assertEqual((got["body"]["view"], got["body"]["owner"]), ("done", "ai"))   # 覚えた表示と絞り込みで開く
+        got = browse(self.data, storage={"works-dispatch-board:view": "nope"})
+        self.assertEqual((got["body"]["view"], got["body"]["owner"]), ("turn", "all"))   # 知らない値は捨てる
 
     def test_goal_rows_show_status_momentum_due_and_the_latest_update_and_the_tree(self):
         _, text = last_render(browse(self.data))

@@ -272,6 +272,7 @@ const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(r => 
     await flush();
   }
   out.storage = localStorage._dump();
+  out.body = {view: document.body.dataset.view ?? null, owner: document.body.dataset.owner ?? null};   // 選んだ表示と絞り込み（CSS が出し分ける）
   process.stdout.write(JSON.stringify(out));
   process.exit(0);
 })();
