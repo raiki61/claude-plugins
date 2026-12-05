@@ -158,14 +158,18 @@ CANCELED = "canceled"
 FAILED = "failed"
 
 
+INBOX = "/company/inbox/"                                              # /text が出してよいパスの目印
+
+
 def files_of(rows):
     """受付 → /text が出してよいファイルの並び [{"kind"〔ask か deliver〕, "id", "at", "path"}]（時刻の順、同じパスは 1 度）。出してよいのは
     台帳の行の file だけ: 頼みの行（知らせでない ask）の本文と、その頼みへの納品の行（知らせでなく、届かなかった物でない deliver。鍵は
-    ask の受付）の要約。"""
+    ask の受付）の要約。台帳の行が崩れていてもほかのファイルを出さないよう、パスに /company/inbox/ を含む物だけを出す（--ask と
+    --deliver は本文と要約をそこへ写す）。"""
     out, seen = {}, set()
     for r in rows:
         path = r.get("file")
-        if isinstance(r.get("to"), str) or not isinstance(path, str) or not path:
+        if isinstance(r.get("to"), str) or not isinstance(path, str) or INBOX not in path.replace(os.sep, "/"):
             continue
         if r.get("kind") == "ask" and r.get("id"):
             key, kind = r["id"], "ask"
@@ -313,7 +317,8 @@ def model(rows, view, now, inboxes=(), notes=(), read=_read):
       count に件数）。
     - goals（目標）: 開いている持ち主の目標（親の無い物）。子の目標と、結んだ頼みの木を付ける。並びは order → due → 立てた順。
     - tracking（AI が追っている物）: 開いている source ai の目標（親の無い物）と件数。
-    - single（単発の頼み）: どの目標にも割り振られていないルートの頼みのうち、済・取り消しでない物。更新の新しい順。
+    - single（単発の頼み）: どの目標にも割り振られていないか、割り振った目標の一番上が閉じた（completed・retired）ルートの頼みのうち、
+      済・取り消しでない物。更新の新しい順。
     - done（済）: 済・取り消しの頼みと、completed・retired の目標。新しい順に DONE_LIMIT 件と、切る前の全件数（total）。
     頼みの項目の key（受付と状態）は、ページが入力待ちと済を 1 度だけ知らせるための鍵（設計 5「知らせ」）。"""
     qs = questions(rows, view, read)
@@ -327,6 +332,8 @@ def model(rows, view, now, inboxes=(), notes=(), read=_read):
     owner = assign(tasks, G.links(rows, goals))
     asks = _Asks(view, state, open_q, files_of(rows), owner)
     newest = lambda i: -(tasks[i].get("updated") or 0)
+    # 目標の木に出る頼み: 割り振った目標の一番上が開いている物。一番上が閉じた目標の頼みは木が出ないので、開いていれば単発に出す
+    shown = lambda i: i in owner and goals[G.top_of(goals, owner[i])]["status"] in G.OPEN
     tops = sorted((g for g in goals.values() if g["status"] in G.OPEN and not g["parent"]), key=G.sort_key)
     today = datetime.date.fromtimestamp(now)
     due = [g for g in goals.values() if g["source"] == G.OWNER and g["status"] in G.OPEN
@@ -349,7 +356,7 @@ def model(rows, view, now, inboxes=(), notes=(), read=_read):
                      "promote": promote},
             "goals": [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.OWNER],
             "tracking": {"count": len(tracking), "goals": tracking},
-            "single": [asks.tree(i, None, set()) for i in sorted((i for i in view["roots"] if i not in owner
+            "single": [asks.tree(i, None, set()) for i in sorted((i for i in view["roots"] if not shown(i)
                                                                   and state[i] not in (COMPLETED, CANCELED)), key=newest)],
             "done": {"items": done[:DONE_LIMIT], "total": len(done)},
             "inboxes": [{"path": x, "company": company_of_inbox(x)} for x in inboxes], "notes": list(notes)}

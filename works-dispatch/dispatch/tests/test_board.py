@@ -387,6 +387,16 @@ class Single(unittest.TestCase):
         self.assertEqual(ids(got["single"]), [F, E])   # 失敗は残す。子（K）と結んだ頼み（L）は出さない
         self.assertEqual(ids(got["single"][1]["children"]), [K])
 
+    def test_open_asks_under_a_closed_top_goal_move_to_single(self):
+        E, F, H = (rid(n) for n in range(1, 4))
+        rows = GOALS + [ask(E, 8), link(1, 8.5, E, G4), ask(F, 9), link(2, 9.5, F, G2), ask(H, 10), link(3, 10.5, H, G4),
+                        delivered(D1, H, 11, [])]
+        got = run(rows)
+        self.assertEqual(ids(got["single"]), [E])   # 閉じた一番上（G4）の頼みは単発に出る。済（H）は出さない
+        self.assertNotIn(E, {a["id"] for g in got["goals"] for a in g["asks"]})
+        self.assertIn(F, asks_of(got))   # 閉じた子の目標（G2）でも、一番上（G1）が開いていれば木に出る
+        self.assertNotIn(F, ids(got["single"]))
+
 
 class Done(unittest.TestCase):
     def test_done_is_newest_first_capped_and_counts_all(self):
@@ -433,13 +443,18 @@ class Files(unittest.TestCase):
     """/text が出してよいファイル（台帳の行の file だけ。設計 6・8）。"""
 
     def test_files_of_takes_the_brief_and_the_summaries_from_ledger_rows(self):
-        rows = ledger.merge([ask(A, 1, file="/i/a.md"), delivered(D1, A, 2, [], file="/i/d1.md"),
-                             delivered(D2, A, 3, [], file="/i/d2.md") | {"status": "failed"},
-                             {"id": A, "kind": "deliver", "ask": A, "to": "窓口", "at": 4, "file": "/i/notice.md"},
-                             ask(A, 1, file="/i/a.md") | {"copy": True}, ask(B, 5)])
+        i = "/c/.git/company/inbox/"
+        rows = ledger.merge([ask(A, 1, file=i + "a.md"), delivered(D1, A, 2, [], file=i + "d1.md"),
+                             delivered(D2, A, 3, [], file=i + "d2.md") | {"status": "failed"},
+                             {"id": A, "kind": "deliver", "ask": A, "to": "窓口", "at": 4, "file": i + "notice.md"},
+                             ask(A, 1, file=i + "a.md") | {"copy": True}, ask(B, 5)])
         got = board.files_of(rows)
-        self.assertEqual([(f["kind"], f["id"], f["path"]) for f in got[A]], [("ask", A, "/i/a.md"), ("deliver", D1, "/i/d1.md")])
+        self.assertEqual([(f["kind"], f["id"], f["path"]) for f in got[A]], [("ask", A, i + "a.md"), ("deliver", D1, i + "d1.md")])
         self.assertFalse(got.get(B))
+
+    def test_files_outside_a_company_inbox_are_not_served(self):
+        rows = ledger.merge([ask(A, 1, file="/home/me/.ssh/id_ed25519"), delivered(D1, A, 2, [], file="/c/.git/company/inbox/d1.md")])
+        self.assertEqual([f["id"] for f in board.files_of(rows)[A]], [D1])   # 崩れた行の file でも受付箱の外は出さない
 
 
 class SnapshotText(unittest.TestCase):

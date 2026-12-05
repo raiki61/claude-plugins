@@ -443,9 +443,8 @@ def _parser():
     ap.add_argument("--after", metavar="受付", action="append", help="--remind と一緒に: この頼みが閉じたら見る（何度でも付けられ、"
                     "--on と合わせて先に来た方で知らせる）")
     ap.add_argument("--remind-done", metavar="受付", help="見たリマインダーを閉じる")
-    ap.add_argument("--board", action="store_true", help="持ち主のタスク（--goal）と持ち主のターンの物（持ち主が担当者の残った疑問・答え待ちの頼み）を、"
-                    "台帳の状態と期限から機械が列を決めるカンバンと、件数・グラフ・一覧のタブの付いたページで出す（127.0.0.1 だけで待ち受け、台帳が変われば"
-                    "開き直さずに描き直す。docs/board.md）")
+    ap.add_argument("--board", action="store_true", help="台帳だけから、「あなたの番」（入力待ちの頼み・期限の近い目標・目標に上げる候補）・目標の木・AI が追っている物・"
+                    "単発の頼み・済の 5 つのセクションのページを出す（127.0.0.1 だけで待ち受け、台帳が変われば開き直さずに描き直す。docs/board.md）")
     ap.add_argument("--port", type=int, metavar="番号", help=f"--board と一緒に: 待ち受けるポート（省けば {board.PORT}）")
     ap.add_argument("--md", metavar="ファイル", action="append", help=argparse.SUPPRESS)   # 前の版の --board --md。打たれたら --goal-import を案内して止める
     ap.add_argument("--goal", metavar="題", help="目標を台帳に立てる（--goal-source・--by-owner・--under・--text・--on・--order を付けられる。"

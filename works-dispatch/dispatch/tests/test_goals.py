@@ -148,6 +148,11 @@ class Project(unittest.TestCase):
         self.assertEqual(g[G1]["children"], [G2])
         self.assertEqual(g[G2]["children"], [])
 
+    def test_a_goal_whose_parent_was_dropped_can_be_a_parent(self):
+        g = G.project([goal(G1, 1, title="親", parent="g-999999"), goal(G2, 2, title="子", parent=G1)])
+        self.assertEqual((g[G1]["parent"], g[G2]["parent"]), (None, G1))   # 親を外された G1 は親の無い目標なので、G2 の親になれる
+        self.assertEqual(g[G1]["children"], [G2])
+
     def test_a_two_goal_cycle_leaves_both_top_level(self):
         g = G.project([goal(G1, 1, title="一", parent=G2), goal(G2, 2, title="二", parent=G1)])
         self.assertEqual((g[G1]["parent"], g[G2]["parent"]), (None, None))   # 行の順で片方だけ切らない

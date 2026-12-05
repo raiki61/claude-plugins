@@ -38,11 +38,11 @@ SHORT = re.compile(r"^[0-9a-f]{6}$")
 def _fits(key, value):
     """行のフィールドの値が決まりに合うか（合わない値は射影で無視する。試作の state の値などを読まない）。"""
     if key == "status":
-        return value in STATUSES
+        return isinstance(value, str) and value in STATUSES
     if key == "source":
-        return value in SOURCES
+        return isinstance(value, str) and value in SOURCES
     if key == "momentum":
-        return value is None or value in MOMENTUM
+        return value is None or (isinstance(value, str) and value in MOMENTUM)
     if key == "order":
         return value is None or (isinstance(value, int) and not isinstance(value, bool))
     return value is None or isinstance(value, str)
@@ -57,7 +57,7 @@ def project(rows):
     """行の並び（ledger.merge した物）から {目標の id: 目標}。目標は {"id", "title", "summary", "parent", "source", "status", "due",
     "order", "momentum", "momentum_note", "by", "children"〔子の目標の id。立てた順〕, "updates"〔goal_update の {"id", "at", "summary",
     "ask", "by"}。時刻の順〕, "created", "updated", "closed"〔completed か retired にした時刻〕}。結んだ頼みは links で引く。
-    親は 2 段まで: 書いた親が台帳に無い・自分を指す・その親が親を書いている目標は、親の無い目標として扱う。"""
+    親は 2 段まで: 書いた親が台帳に無い・自分を指す・その親が射影で親を持つ目標は、親の無い目標として扱う（親を外された目標は、自分の子の親になれる）。"""
     out = {}
     for r in rows:
         if not _mine(r, GOAL) or not ID.match(str(r.get("id") or "")):
@@ -71,16 +71,29 @@ def project(rows):
         for k in FIELDS:
             if k in r and _fits(k, r[k]):
                 g[k] = r[k]
-        g["updated"] = max(g["updated"] or 0, at or 0)
+        g["updated"] = max(_at(g["updated"]), _at(at))
         g["closed"] = (g["closed"] or at) if g["status"] in CLOSED else None
     written = {i: g["parent"] for i, g in out.items()}
-    for g in sorted(out.values(), key=lambda g: g["created"] or 0):
-        p = written[g["id"]]
-        if p not in out or p == g["id"] or written[p] is not None:
-            g["parent"] = None
-            continue
-        out[p]["children"].append(g["id"])
-    for r in sorted((r for r in rows if _mine(r, UPDATE) and r.get("goal") in out), key=lambda r: r.get("at") or 0):
+    placed = {}   # 目標 → 射影の親（None は親の無い目標）。親になれるのは、射影で親を持たない目標だけ
+    for i in out:   # 親を辿って輪になる目標は、輪の全部を親の無い目標にする（行の順で片方だけ切らない）
+        path, j = [], i
+        while j in out and j not in placed and j not in path:
+            path.append(j)
+            j = written[j]
+        if j in path:
+            placed.update(dict.fromkeys(path[path.index(j):]))
+
+    def parent_of(i):
+        if i not in placed:
+            p = written[i]
+            placed[i] = p if p in out and parent_of(p) is None else None
+        return placed[i]
+
+    for g in sorted(out.values(), key=lambda g: _at(g["created"])):
+        g["parent"] = parent_of(g["id"])
+        if g["parent"]:
+            out[g["parent"]]["children"].append(g["id"])
+    for r in sorted((r for r in rows if _mine(r, UPDATE) and isinstance(r.get("goal"), str) and r["goal"] in out), key=lambda r: _at(r.get("at"))):
         out[r["goal"]]["updates"].append({"id": r.get("id"), "at": r.get("at"), "summary": r.get("summary"), "ask": r.get("ask"),
                                           "by": r.get("by")})
     return out
@@ -90,12 +103,17 @@ def links(rows, goals):
     """頼みの受付 → 結んだ目標の id（goal_link の行から）。1 つの頼みについては一番新しい行が効き、goal が null の行は外す。台帳に無い
     目標を指す行は捨てる（前の結びを残す）。"""
     out = {}
-    for r in sorted((r for r in rows if _mine(r, LINK) and isinstance(r.get("ask"), str) and "goal" in r), key=lambda r: r.get("at") or 0):
+    for r in sorted((r for r in rows if _mine(r, LINK) and isinstance(r.get("ask"), str) and "goal" in r), key=lambda r: _at(r.get("at"))):
         if r["goal"] is None:
             out.pop(r["ask"], None)
-        elif r["goal"] in goals:
+        elif isinstance(r["goal"], str) and r["goal"] in goals:
             out[r["ask"]] = r["goal"]
     return out
+
+
+def _at(v):
+    """並べるための時刻（数でない物は 0。崩れた行で並べ替えが落ちないように）。"""
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
 
 
 def resolve(goals, key):
