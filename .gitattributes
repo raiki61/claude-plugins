@@ -1,9 +1,6 @@
 *.sh text eol=lf
 # 拡張子の無い sh の台本（頭を sh が読む）も LF で持つ。Windows の core.autocrlf=true の clone で CR が付くと、sh が頭の行を読み違える
 works-factory/bin/works-factory text eol=lf
-# 特徴づけのテストの固定具と期待値（graphloops/tests/golden_make.py が作る。手で書かない）。本文を貼る審査の役の差分が予算を超えた周に、
-# 先に要約へ替える生成データとして宣言する（-diff は付けない——期待値の変化を審査から隠さない）
-graphloops/tests/py/golden/** linguist-generated
 # 写した superpowers（第三者の文）はバイトのまま持つ。改行の変換で borrow.json の pin の sha256 がずれないように変換しない
 works/.shared/borrow/superpowers/** -text
 # canary の固定材料（works/dev/canary_fixture.py build が作る。手で書かない）はバイトのまま持つ。改行の変換で控え fixture.json の
@@ -12,10 +9,8 @@ works/dev/canary-fixture-units/** -text linguist-generated
 # works の写しの台帳（COPIED_FROM.<名>。拡張子が写しの名なので、試験の選び works/.shared/core/impact.py が読めないコードと
 # 見ないように文書と宣言する）
 works/.shared/core/COPIED_FROM.* linguist-documentation
-# graphloops の台本の移し先の台帳（graphloops/tests/py/ledger.py が刷った塊を貼る。中身が今の台帳と同じかは test_ledger.py が見る）。
-# 塊は元の台本の check の説明の写しなので、初見読みは書き換えのたびに台本の語で詰まりを出す。ほかの検査が受け持つ文書として外す
-graphloops/tests/py/MIGRATION.md -coldread
-# ルートの台本の移し先の台帳も同じ（表は tests/py/ledger.py が刷り、中身が今の台帳と同じかは tests/py/test_review_record.py が見る）
+# ルートの台本の移し先の台帳（表は tests/py/ledger.py が刷り、中身が今の台帳と同じかは tests/py/test_review_record.py が見る）。
+# 表は元の台本の check の説明の写しなので、初見読みは書き換えのたびに台本の語で詰まりを出す。ほかの検査が受け持つ文書として外す
 tests/py/MIGRATION.md -coldread
 # my-turn-dig の指示文の部品（英語の md は AI だけが読む文で、生成器 attention/scripts/gen-prompts.mjs が script に書き戻す。和訳の .ja.md は
 # 値を埋める前の部品の読み物）。正しさは空回しの試験 tests/my-turn-dig-dry.mjs の prompts が受け持ち、部品は単体で読むと {{x}} が埋まって

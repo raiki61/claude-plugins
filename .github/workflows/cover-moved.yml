@@ -1,9 +1,9 @@
 name: cover-moved
 
-# 層 2 へ移した台本を消す条件の 4（被覆の包含）と、層 2 の効き目（旧い側の cli・inproc の口と層 2 の所要・子の数）・元の関数の
-# Run の盤面との突き合わせを撃つ（graphloops/tests/py/cover_moved.py。規範は docs/adr/0067）。ルートの tests/run.sh の review-record.py の
-# セクションを tests/py へ移した分の被覆の包含も同じ job で撃つ（tests/py/coverage_proof.py。台本のセクションを本物の bash で回すので、engine の子の中
-# では撃てない）。移した台本の関数を全部回すので重く、手で起動する（gh workflow run cover-moved.yml）。手元で撃つのは名指しの数件だけ（人の方針）
+# ルートの tests/run.sh の review-record.py のセクションを tests/py へ移した分の被覆の包含（台本を消す条件の 4。規範は docs/adr/0067）を撃つ
+# （tests/py/coverage_proof.py。台本のセクションを本物の bash で回すので、engine の子の中では撃てない）。重いので手で起動する
+# （gh workflow run cover-moved.yml）。graphloops の層 2 の分（graphloops/tests/py/cover_moved.py の cover・timing の 3 段）は、
+# 2026-12-06 に graphloops を消したときに外した（頼み 1727d2）
 on:
   workflow_dispatch:
 
@@ -20,24 +20,10 @@ jobs:
           python-version: "3.12"
       - name: install
         shell: bash
-        run: python -m pip install pytest==9.1.1 coverage==7.16.1 pytest-cov==7.1.0
-      - name: cover
-        shell: bash
-        env:
-          COVERAGE_CORE: ctrace
-        run: python graphloops/tests/py/cover_moved.py --out cover.json
-      - name: timing inproc
-        if: always()
-        shell: bash
-        run: python graphloops/tests/py/cover_moved.py --no-cov --driver inproc --out timing-inproc.json
-      - name: timing cli
-        if: always()
-        shell: bash
-        run: python graphloops/tests/py/cover_moved.py --no-cov --driver cli --out timing-cli.json
+        run: python -m pip install pytest==9.1.1 coverage==7.16.1
       # 終了コードの意味は tests/py/coverage_proof.py の docstring。旧い側の測り（cover-root/old。隠しファイルの .coverage を含む）も
       # 残す——赤の腕（--only-new と -- --deselect）はそれを置いて撃つ
       - name: root cover
-        if: always()
         shell: bash
         run: |
           set +e
@@ -53,9 +39,6 @@ jobs:
           name: cover-moved
           include-hidden-files: true
           path: |
-            cover.json
-            timing-inproc.json
-            timing-cli.json
             cover-root.txt
             cover-root/old.log
             cover-root/new.log

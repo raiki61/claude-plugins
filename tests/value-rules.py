@@ -6,7 +6,7 @@
 同じ考え: https://phenomnomnominal.github.io/betterer/docs/running-betterer ）。数え方は標準の「守らせ方」のとおりで、
 Python の構文木（ast）と注記の字句（tokenize）だけで決める。
 
-- 見るファイル: attention・convergence-loops・gates・graphloops・tiers・works-dispatch と、ルートの scripts/・tests/ の、git に載った .py。
+- 見るファイル: attention・convergence-loops・gates・tiers・works-dispatch と、ルートの scripts/・tests/ の、git に載った .py。
 - rule3: CJK の字（ひらがな・カタカナ・漢字・全角の記号）を含む文字列の定数が、比べる式（==・!=・in・not in）の左右のどちらか
   （右がタプル・リスト・集合ならその中も）、startswith・endswith の引数（タプルの中も）、re.compile・re.search・re.match・
   re.fullmatch・re.findall・re.sub・re.split の 1 つ目の引数（pattern= の名前つきも。`import re as …` の別名と
@@ -35,7 +35,7 @@ for _s in (sys.stdout, sys.stderr):
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "tests" / "value-rules-baseline.json"
-DIRS = ("attention", "convergence-loops", "gates", "graphloops", "tiers", "works-dispatch", "scripts", "tests")
+DIRS = ("attention", "convergence-loops", "gates", "tiers", "works-dispatch", "scripts", "tests")
 # CJK の記号・句読点・ひらがな・カタカナ（拡張を含む）・漢字（拡張 A・互換漢字・拡張 B 以降）・CJK 互換の形・全角と半角の形
 CJK = re.compile("[\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
                  "\ufe30-\ufe4f\uff00-\uffef\U00020000-\U0003ffff]")
