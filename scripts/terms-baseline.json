@@ -28,7 +28,6 @@
  "convergence-loops/agents/inspector.md": 1,
  "convergence-loops/agents/investigator.md": 2,
  "convergence-loops/agents/judge.md": 3,
- "tests/mutate.py": 2,
- "tests/run.sh": 3,
+ "tests/run.sh": 2,
  "works-dispatch/dispatch/nodes/deliver.py": 2
 }

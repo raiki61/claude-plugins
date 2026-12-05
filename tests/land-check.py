@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """メインブランチに入れるゲート（.claude/company.toml の [land] の check）から、ルートの tests/run.sh を回す。
 
-tests/run.sh を TESTS_LAND=1 で回し（graphloops の模擬実行の 1 件だけを見送る）、赤の検査の名前を
-tests/land-known-red.txt と照合する。
+tests/run.sh を回し、赤の検査の名前を tests/land-known-red.txt と照合する（2026-12-06 まで渡していた TESTS_LAND=1 は、
+graphloops の模擬実行の 1 件を見送る印で、graphloops と一緒に外した）。
 
 回すのは、この変更が入力に当たる検査だけ（持ち主 2026-10-20「変えたところだけにします」。受付 de7a5b）。メインブランチ（origin/main）との
 分かれ目から変わったファイル（作業ツリーまで）を取り、変わったプラグイン（頭のディレクトリに .claude-plugin/plugin.json が在る物）と、それに
@@ -198,7 +198,7 @@ def main(argv):
     elif not argv:
         extra, said = scope_env(ROOT)
         print("land-check: " + said)
-        env = dict(os.environ, TESTS_LAND="1", **extra)
+        env = dict(os.environ, **extra)
         env.pop("FAIL_ON_SKIP", None)   # CI の設定が継がれると、land の見送りが赤の行の無い失敗になる
         nice = ["nice", "-n", "19"] if shutil.which("nice") else []
         r = subprocess.run(nice + ["bash", str(ROOT / "tests" / "run.sh")], capture_output=True, env=env)

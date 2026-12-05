@@ -204,32 +204,18 @@ coverage_proof.py は本物の bash で台本のセクションを回すので�
 [docs/adr/0067 の台本を消す条件](../../docs/adr/0067-test-migration-layer2-and-removal-conditions.md#台本を消す条件)）。
 graphloops の台本の 6 関数を消した周（2026-09-28）も、台本の review-record.py のセクションは第二の検査として残した（人のゲート 2026-09-28 の round 3）。
 
-### 変異の腕（CI で撃つ手順）
+### 変異の腕（2026-12-06 に外した）
 
-人の方針は「変異は CI だけで撃つ・pytest の側の mutmut も CI に載せる」。撃つ workflow は
-[.github/workflows/mutation.yml](../../.github/workflows/mutation.yml)。ただし、どちらの腕もまだこの置き場を撃たない。
-
-- **手書きの腕**: [tests/mutations.json](../mutations.json) で scripts/review-record.py を壊す腕は n01・n02（suite は root。expect は
-  `graphloops: graphcheck`）と OA1（suite は graphloops。層 2 の node id が落とす——落としていた台本の関数は 2026-09-28 に消し、台本の鍵を外した）の
-  3 本。どれもセクションの検査で落ちる腕ではないので、台本のセクションを消しても付け替えは要らない。腕の実行器 [tests/mutate.py](../mutate.py) の手書きの腕が
-  名指せる pytest の置き場は graphloops/tests/py だけで、この置き場（tests/py）の node id を名指す腕を足すなら、その口を広げる変更が要る
-- **mutmut**: この置き場のテストのままでは、pytest の側の mutmut は review-record.py の変異を拾えない。mutmut の trampoline は、
-  変異の名前の module と、呼ばれた関数の `__module__` を突き合わせ、違えば元の関数を呼ぶ（mutmut の
-  [src/mutmut/mutation/trampoline.py](https://github.com/boxed/mutmut/blob/main/src/mutmut/mutation/trampoline.py)）。検証器は
-  `runpy.run_path(run_name="__main__")` で（子プロセスでも `__main__` として）起動するので、関数の `__module__` は `__main__` になり、
-  変異は効かず、どのテストにも結び付かない。載せる job を作る run が選ぶ道は次の 2 つ:
-  - 本体を import できるモジュールへ移し、scripts/review-record.py を薄い殻にする（scripts/ を触る）
-  - テストの側で、検証器を mutmut が付ける module の名前のまま読み込み、`__main__` の段の境界（想定外の例外を 2 に倒す）は子プロセスの
-    検査に任せる
-- **mutmut の対象**: mutmut は CI（mutation.yml の mutmut の job。Linux と macOS）で撃つようになったが、対象は graphloops/setup.cfg の
-  only_mutate（graphloops/engine の 2 モジュール）だけで、scripts/review-record.py は入っていない。入れるのは、上の 2 つの道のどちらかを
-  選ぶ run
+変異テストの仕組み（腕の実行器 tests/mutate.py・腕の一覧 tests/mutations.json・CI の mutation.yml）は、2026-12-06 に graphloops の
+プラグインと一緒に消した。この置き場（tests/py）を撃つ腕は、消す前も無かった（手書きの腕が名指せる pytest の置き場は graphloops/tests/py
+だけで、mutmut は検証器を `runpy.run_path(run_name="__main__")` で起動するので変異を拾えなかった）。変異テストを戻すなら、腕の実行器と
+置き場の口を作り直す。
 
 ### 門と CI の段
 
 この置き場は門に載った（0.22.0 の取りまとめ。問いの台帳の fork の推し A）: [.github/workflows/test.yml](../../.github/workflows/test.yml) の
 pytest の job の段 root pytest（test の job と同じ OS）と、[.review-checks.json](../../.review-checks.json) の suite の root pytest。fence は 1 回の起動に
-1 つの置き場しか載せないので、graphloops/tests/py とは別の起動で回す。
+1 つの置き場しか載せない（2026-12-06 までは graphloops/tests/py と別の起動で回していた。fence は 2026-12-06 にこの置き場へ移した）。
 
 ### 台本の側を消す run でやること
 

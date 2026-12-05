@@ -7,7 +7,7 @@
 
 比べるのは、origin/main との分かれ目（git merge-base）の版と、今の作業ツリー（commit していない変更も入る）。見るのは分かれ目から
 変わった .py と .sh だけ:
-- .py は def test_*（pytest・unittest・graphloops の台本）
+- .py は def test_*（pytest・unittest）
 - .sh は expect_output の 3 つ目の引数と expect_exit の 2 つ目の引数（検査の説明。ルートの tests/run.sh の形）。行末のバックスラッシュで
   折り返した行はつないでから、shell と同じ引用の規則（shlex）で引数に分ける
 ファイルの中で消えた名前のうち、変わったほかのファイルに新しく現れた名前は、移しただけと見なして出さない。説明を書き換えた検査は、

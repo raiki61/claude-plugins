@@ -5,11 +5,12 @@
 # set -e は使わない——各ケースの終了コードを検査するのが目的で、
 # 非ゼロで即死すると検査そのものが成立しない。
 #
-# graphloops の engine が起動した子（役・任せ先・書く子。環境に GRAPHLOOPS_ENGINE_CHILD が立つ）からは走らせない——人の方針
+# graphloops の engine（2026-12-06 にプラグインを消し、今は works の写し works/.shared/core/graphloops）が起動した子（役・任せ先・
+# 書く子。環境に GRAPHLOOPS_ENGINE_CHILD が立つ）からは走らせない——人の方針
 # 『テスト（今だけ）』: 手元で e2e の一式を回さない（CI で回す）。宣言の deny は sh -c や絶対パスの呼びに当たらないので入口でも拒む。
 # 方針を解くときにこの段を消す（docs/adr/0069-engine-launches-skill-node-and-lanes.md の結果）
 if [ -n "${GRAPHLOOPS_ENGINE_CHILD:-}" ]; then
-    echo "tests/run.sh: engine が起動した子からは走らせない（人の方針: 手元で e2e の一式を回さない。CI で回る）——手元は pytest の一式か、変更に関わる筋書きを GL_TEST_ONLY で数件" >&2
+    echo "tests/run.sh: engine が起動した子からは走らせない（人の方針: 手元で e2e の一式を回さない。CI で回る）" >&2
     exit 2
 fi
 set -uo pipefail
@@ -44,14 +45,7 @@ PY_BIN=$(command -v python3 || command -v python || true)
 # 効いていると `assert` が 1 つ残らず消え、**全部が無条件に緑になる**。環境変数 1 つで検証が
 # 丸ごと空振りする形なので、外して、外れたことを確かめる。
 unset PYTHONOPTIMIZE
-# **組（shard）の指定は graphloops の 1 検査にだけ渡す。** CI の組の job が段の env で渡すが、環境に残すと、写しの上で
-# graphloops/tests/run.sh や台本を起動する他の検査（tests/mutate.py の実行器ほか）まで組の回になって名簿を汚す
-GL_SHARD_ENV=()
-for v in GL_SHARD_TOTAL GL_SHARD_INDEX GL_SHARD_GROUP GL_SHARD_MANIFEST; do
-    [ -n "${!v+x}" ] && GL_SHARD_ENV+=("$v=${!v}")
-    unset "$v"
-done
-# 止める猶予の環境変数（graphloops/engine/role_run.py の GRACE_ENV）は外して走る——外の土台の下で engine がこの一式を
+# 止める猶予の環境変数（graphloops の engine の role_run.py の GRACE_ENV。今は works の写しに在る）は外して走る——外の土台の下で engine がこの一式を
 # 走らせると値を継ぎ、既定の 5 秒を前提に子を止める検査がその下でだけ崩れる（読めない値なら engine の import で全部落ちる）
 unset GL_KILL_GRACE
 # Claude Code の会話の中で回すと、会話の入口(cli・sdk-cli)と会話の一時の置き場を継ぐ。gates の手元の文書の初見読みは
@@ -77,7 +71,7 @@ unset CLAUDE_CODE_ENTRYPOINT CLAUDE_JOB_DIR GH_REPO
 fail=0
 ran=0
 # **環境で走れなかった検査（見送り）は合格と別に数える。** 各台本は見送りを 1 行ずつ「  ok   <検査> # SKIP <能力>: <理由>」
-# （TAP 14 の SKIP 指示子。説明文の頭に欠けた能力の名前。Python の側の正本は graphloops/tests/parallel.py の skip_line）で出すだけで、
+# （TAP 14 の SKIP 指示子。説明文の頭に欠けた能力の名前）で出すだけで、
 # 拾う・数える・一覧にする・名前で許すか決めて FAIL_ON_SKIP=1 で失敗に数えるのはここ 1 か所——層ごとに一覧を作ると同じ見送りを二重に数える。
 # 合格と同じ「ok」だけで出していたとき、ツールや OS の機能の無い CI は走らないまま緑になり、止める口が無かった
 SKIP_MARK=' # SKIP'
@@ -113,22 +107,10 @@ skip_check() {
 # 宣言したパス（/ か . を含む語。頭で当てる）に当たる変わったファイル（TESTS_CHANGED。1 行に 1 本）も無ければ、走らせずに見送る。
 # 宣言は次の scope まで続き、引数の無い scope で解く（「# ---- 」の区切りのコメントでは切り替わらない）。宣言の無い検査と、渡されない回（CI・手元）は全部を回す。
 # 宣言は検査が読むプラグインとファイルを全部書く（漏れると、変えた所の赤を main に入った後の CI まで見落とす）。
-# 子に継がせない——写しの上で tests/run.sh や台本を起動する検査（tests/mutate.py の実行器ほか）まで見送りの回になる
+# 子に継がせない——写しの上で tests/run.sh や台本を起動する検査まで見送りの回になる
 LAND_AFFECTED=${TESTS_AFFECTED-} LAND_CHANGED=${TESTS_CHANGED-} LAND_SCOPED=${TESTS_AFFECTED+1}
 unset TESTS_AFFECTED TESTS_CHANGED
 SCOPE=()
-# **変異の腕が宣言した検査だけを回す回（tests/mutate.py が腕ごとに渡す TESTS_ONLY。1 行に 1 つの、検査の説明の頭）。** 説明がどの頭でも
-# 始まらない検査は、走らせずに見送りの行を出して 1 件に数える。腕の証拠は落ちた検査に宣言（expect）が在ることだけなので、ほかの検査を
-# 回しても証拠は増えない。検査の間の下ごしらえは今までどおり走る。渡されない回は全部を回す。子に継がせない（TESTS_AFFECTED と同じ）。
-# 効かせるのは、expect_output 自身を検査する番人の腕の後から（下の ONLY_SET=$ONLY_WANT）
-ONLY_HEADS=${TESTS_ONLY-} ONLY_WANT=${TESTS_ONLY+1} ONLY_SET=
-unset TESTS_ONLY
-only_hit() {
-    [ -n "$ONLY_SET" ] || return 0
-    local h
-    while IFS= read -r h; do [[ -n "$h" && "$1" == "$h"* ]] && return 0; done <<< "$ONLY_HEADS"
-    return 1
-}
 scope() { SCOPE=("$@"); }
 in_scope() {
     [ -n "$LAND_SCOPED" ] && [ "${#SCOPE[@]}" -gt 0 ] || return 0
@@ -194,9 +176,6 @@ expect_output() {
     if ! in_scope; then
         skip_check "$desc" "unchanged: 入力（${SCOPE[*]}）がこの変更で変わっていない（main に入った後の CI が回す）"; return
     fi
-    if ! only_hit "$desc"; then
-        skip_check "$desc" "only: 変異の腕が宣言した検査でない（tests/mutate.py が渡した TESTS_ONLY の回）"; return
-    fi
     local got
     got=$("$@" 2>&1)
     local got_exit=$?
@@ -204,7 +183,7 @@ expect_output() {
     # ので、CRLF を畳んでから比べる（実測 2026-09-16: これで記録レンズの 2 件が緑になった。中身は
     # 同じで、見えない \r が行末に付いていた）。**なぜ \r が付くかは未確定**——「Windows の Python は
     # 標準出力の \n を \r\n にする」だけでは、同じ python の出力を行末アンカーの sed で拾っている
-    # graphloops/tests/run.sh が windows で緑なことを説明できない。CR を全部落とすのではなく CRLF
+    # 別の台本（2026-12-06 に消した graphloops/tests/run.sh）が windows で緑なことを説明できない。CR を全部落とすのではなく CRLF
     # だけを畳むのは、行の中に \r が残ること自体を見ている腕（CRLF で届く本文の検査）を消さないため。
     # 末尾の 1 つは別に見る（$() が改行を落とした後なので \r だけが残る）。**後置パターン除去
     # `${got%…}` は使わない**——bash では文字列長の 2 乗で効き、出力の大きい 1 ケースだけで 200ms
@@ -214,8 +193,7 @@ expect_output() {
     ran=$((ran + 1))
     note_skips "$got"
     # **赤の行は検査の名前と食い違いだけにし、捕った出力は次の行から貼る。** 同じ行に続けると、出力の
-    # 1 行目（多くは先に走った台本の見出し）が赤の中身に読める（実測: 0.21.4 の取りまとめ）。字下げしない
-    # のは、行頭の「  FAIL 」で名前を拾う tests/mutate.py の読み方を、今までの 2 行目以降と同じに保つため
+    # 1 行目（多くは先に走った台本の見出し）が赤の中身に読める（実測: 0.21.4 の取りまとめ）
     if [ "$got_exit" != "$want_exit" ]; then
         echo "  FAIL $desc — exit $want_exit を期待したが $got_exit$(got_where "$got")"
         [ -n "$got" ] && printf '%s\n' "$got"
@@ -277,8 +255,8 @@ else
 fi
 
 # **unittest の見送りの数え手の腕。** 緑の「OK (skipped=N)」だけを本数で一覧に足し、見送りの無い「OK」と赤の回は足さない。
-# 一覧に足すだけで緑のままにする（FAIL_ON_SKIP に数えない）。副シェルで本体を汚さない。変異の腕の回（ONLY_SET）と範囲の回（SCOPE）でも見送らせない
-ut_probe=$( UT_SKIPS=(); fail=0; ran=0; ONLY_SET=; SCOPE=()
+# 一覧に足すだけで緑のままにする（FAIL_ON_SKIP に数えない）。副シェルで本体を汚さない。範囲の回（SCOPE）でも見送らせない
+ut_probe=$( UT_SKIPS=(); fail=0; ran=0; SCOPE=()
             expect_output 0 "OK" "見送りの有る一式" printf 'Ran 5 tests\n\nOK (skipped=3)\n' >/dev/null
             expect_output 0 "OK" "見送りの無い一式" printf 'Ran 5 tests\n\nOK\n' >/dev/null
             expect_output 0 "OK" "予期した失敗も有る一式" printf 'Ran 5 tests\n\nOK (skipped=2, expected failures=1)\n' >/dev/null
@@ -321,25 +299,13 @@ else
     echo "  FAIL 見送りの拾い手が期待と違う: 既定 $skip_off / 一覧が空 $skip_on / 一部許す $skip_part / 一覧だけ $skip_off_allow / 全部許す $skip_ok"
     fail=1
 fi
-# Python の台本の見送りの行（graphloops/tests/parallel.py の skip_line）が、ここの拾い手の印と能力の名前の形に当たる——片方だけ
-# 変えると、見送りが一覧から黙って消えて合格に化けるか、名前が読めずに許しの一覧が効かなくなる
-skip_py=$( SKIPS=(); note_skips "$(PYTHONIOENCODING=utf-8 "$PY_BIN" -c 'import sys; sys.path.insert(0, sys.argv[1]); import parallel; print(parallel.skip_line("検査", "fifo", "理由"))' "$ROOT/graphloops/tests" 2>&1)"
-           printf '|n=%s|%s|cap=%s' "${#SKIPS[@]}" "${SKIPS[*]}" "$(skip_capability "${SKIPS[0]:-}")" )
-ran=$((ran + 1))
-if [ "$skip_py" = "|n=1|検査 # SKIP fifo: 理由|cap=fifo" ]; then
-    echo "  ok   Python の台本の見送りの行（parallel.skip_line）を、root の拾い手が 1 件として拾い、能力の名前を読む"
-else
-    echo "  FAIL Python の台本の見送りの行を root の拾い手が拾えないか、能力の名前が読めない: $skip_py"
-    fail=1
-fi
-
 # **変えた所だけを回す回の見送りの腕。** 入力のプラグインが変わったか、入力のパスの頭に当たる変わったファイルが在る検査は走り、
 # どちらも無い検査は走らせずに見送りの行を出して 1 件に数え、宣言の無い検査と、渡されない回は走る。副シェルで本体を汚さない
 scope_run() {
-    ( LAND_SCOPED=$1; LAND_AFFECTED=gates; LAND_CHANGED=$'docs/a.md\ntests/mutate.py'; fail=0; ran=0; SKIPS=()
+    ( LAND_SCOPED=$1; LAND_AFFECTED=gates; LAND_CHANGED=$'docs/a.md\ntests/removed-tests.py'; fail=0; ran=0; SKIPS=()
       scope tiers; expect_output 0 x "甲" echo x
       scope tiers gates; expect_output 0 x "乙" echo x
-      scope tests/mutate; expect_output 0 x "丙" echo x
+      scope tests/removed; expect_output 0 x "丙" echo x
       scope; expect_output 0 x "丁" echo x
       printf '|ran=%s|fail=%s|skips=%s' "$ran" "$fail" "${#SKIPS[@]}" )
 }
@@ -354,30 +320,6 @@ else
     echo "  FAIL 変えた所だけを回す回の見送りが期待と違う: 渡した回 $scope_on / 渡さない回 $scope_off"
     fail=1
 fi
-# **腕の検査だけを回す回の見送りの腕。** 説明が渡した頭のどれかで始まる検査だけが走り、ほかは見送りの行を出して 1 件に数え、
-# 渡されない回は全部を回す。副シェルで本体を汚さない
-only_run() {
-    ( ONLY_SET=$1; ONLY_HEADS=$'甲の\n丙'; fail=0; ran=0; SKIPS=()
-      expect_output 0 x "甲の検査" echo x
-      expect_output 0 x "乙の検査" echo x
-      expect_output 0 x "丙" echo x
-      printf '|ran=%s|fail=%s|skips=%s' "$ran" "$fail" "${#SKIPS[@]}" )
-}
-only_on=$(only_run 1)
-only_off=$(only_run "")
-ran=$((ran + 1))
-want_on=$'  ok   甲の検査\n  ok   乙の検査 # SKIP only: 変異の腕が宣言した検査でない（tests/mutate.py が渡した TESTS_ONLY の回）\n  ok   丙\n|ran=3|fail=0|skips=1'
-want_off=$'  ok   甲の検査\n  ok   乙の検査\n  ok   丙\n|ran=3|fail=0|skips=0'
-if [ "$only_on" = "$want_on" ] && [ "$only_off" = "$want_off" ]; then
-    echo "  ok   腕の検査だけを回す回は、説明が渡した頭で始まらない検査だけを見送って 1 件に数え、渡されない回は全部を回す"
-else
-    echo "  FAIL 腕の検査だけを回す回の見送りが期待と違う: 渡した回 $only_on / 渡さない回 $only_off"
-    fail=1
-fi
-
-# ここより上の番人の腕は expect_output 自身を検査するので、腕の検査だけを回す回の切り替えはその後に置く
-ONLY_SET=$ONLY_WANT
-
 # 記録の一部を壊した JSON を**まとめて 1 プロセスで**書き出す。「壊すと落ちる」ことまで
 # 確かめないと、検証が空振りしても合格になる（fail-open）。
 #
@@ -1115,7 +1057,7 @@ expect_output 1 "残る阻害要因は保留の問いに帰属するものだけ
     "$PY_BIN" "$RECORD" "$WORK/q-depends"
 expect_output 1 "前提不成立が確定（escalate）" "premise の escalate は他の阻害の帰属を問わず「聞く時」" \
     "$PY_BIN" "$RECORD" "$WORK/q-premise-escalate"
-# --json は止める訳を ASCII のキーで出す（graphloops の review-loop は文言でなくこのキーで周の分岐を決める）
+# --json は止める訳を ASCII のキーで出す（プログラムの読み手〔works の写しの engine など〕は文言でなくこのキーで周の分岐を決める）
 expect_output 1 '"exit": 1, "stop": "premise_escalate", "text": ' "--json は前提不成立の確定を stop のキーで出す" \
     "$PY_BIN" "$RECORD" --json "$WORK/q-premise-escalate"
 expect_output 1 '"exit": 1, "stop": "work_exhausted", "text": ' "--json は答え無しに進める仕事が無いことを stop のキーで出す" \
@@ -1793,7 +1735,7 @@ expect_output 0 "追加行 4 / 注釈 3 (75%)" "Python と C 系の注釈を数�
 expect_output 0 "scalars: added_lines=4 comment_lines=3 comment_ratio_pct=75" "規模の数値を名前つきで出す（写す側が名付けない）" \
     bash -c "cd '$REPO' && bash '$CL/scripts/comment-ratio.sh' '$BASE'"
 expect_output 0 '{"scalars": {"added_lines": 4, "comment_lines": 3, "comment_ratio_pct": 75}, "unmeasured": []}' \
-    "--json はプログラムが読む JSON の 1 個だけを出す（graphloops の review-loop が読む）" \
+    "--json はプログラムが読む JSON の 1 個だけを出す" \
     bash -c "cd '$REPO' && bash '$CL/scripts/comment-ratio.sh' --json '$BASE'"
 
 # 対象言語の追加行が無い正常系。**$ROOT でなく使い捨てリポジトリで測る**——$ROOT だと
@@ -2192,7 +2134,7 @@ PYHEAD
 if "$PY_BIN" -c 'import yaml' >/dev/null 2>&1; then
     # **重い工程のコマンドは人の指示のときだけ起動する**（人の決定 2026-09-25。トークンをかなり使うので人が決めたときだけ
     # 回す）。AI が起動前に見るのは description だけなので、決定は description に書く（本文には写さない——写しの正本を
-    # 1 つにする）。走査の母数は convergence-loops と graphloops の commands/*.md と skills/*/SKILL.md のファイル集合から導く。
+    # 1 つにする）。走査の母数は convergence-loops の commands/*.md と skills/*/SKILL.md のファイル集合から導く。
     # 見るのは条件の文が在ることだけで、自分から起動する合図の句（「…に使用する」等）が無いことは語が揺れるので縛らない。
     expect_output 0 "HUMAN_ONLY_OK" "重い工程のコマンドの description が、起動は人の指示のときだけと言う" \
         "$PY_BIN" - "$ROOT" <<'PYHUMAN'
@@ -2203,16 +2145,13 @@ for _s in (sys.stdout, sys.stderr):
 sys.path.insert(0, str(pathlib.Path(sys.argv[1]) / "tests"))
 import frontmatter
 cmds = []
-for d in ("convergence-loops", "graphloops"):
+for d in ("convergence-loops",):
     # 手順書は commands/<名前>.md か、別ファイルを持つなら skills/<名前>/SKILL.md（呼び出しの名前は同じ）
     found = sorted((pathlib.Path(sys.argv[1]) / d).glob("commands/*.md")) + sorted((pathlib.Path(sys.argv[1]) / d).glob("skills/*/SKILL.md"))
     assert found, f"{d} に手順書が無い（走査の母数が 0）"
     cmds += found
 def cmd_name(p):
     return p.parent.name if p.name == "SKILL.md" else p.stem
-# 重い工程でない口（工程を回さず、利用者の環境に 1 行残すだけの /graphloops:intake）は母数から外す——名指しで外し、黙って減らさない
-LIGHT = {"intake"}
-cmds = [p for p in cmds if cmd_name(p) not in LIGHT]
 for p in cmds:
     desc = frontmatter.split(p.read_text(encoding="utf-8"))[0].get("description")
     assert isinstance(desc, str), f"{cmd_name(p)}: description が無い"
@@ -2328,7 +2267,7 @@ else
 fi
 
 expect_exit 0 "配布物に固有の技術名・このリポジトリの検証のツールの名前が混ざっていない" "$PY_BIN" - "$ROOT" <<'PY'
-import ast, json, re, subprocess, sys, pathlib
+import json, re, sys, pathlib
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
@@ -2343,14 +2282,13 @@ for f in [*(root/"convergence-loops").glob("*.md"), *(root/"convergence-loops/co
 # **このリポジトリの検証のツール（CONTRIBUTING.md の「review-loop が読む検証のツール」のセクション）を、役が読む配布物に書かない。**
 # ほかのリポジトリでは無いツールを呼べと指示し、このリポジトリでもツールを足した周に指示の側だけが古くなる
 # （pytest の土台を足した周に、指示書のテスト一式から漏れた）。語は手で並べず導く——手で持った一覧はツールの追加に遅れる:
-# ツールの語はルートの宣言（.review-checks.json の suite と mutation。ruff の banned-api と同じく禁止の正本を設定に置く）から、
-# 引数は宣言が名指す実行器自身の --help から、到達のチェックの定数は接頭辞で、ツールのパスは tests/ の成分と、その下に在るファイルの名前で当てる。
-# 宣言に無いツール（graphloops/README の手で回す変異のツール）だけ手で持つ。
-# 境界は ASCII で切る——`\w` は日本語も語に数えるので、『は--reuse』のように和文に接した綴りを見逃す。
+# ツールの語はルートの宣言（.review-checks.json の suite。ruff の banned-api と同じく禁止の正本を設定に置く）から、
+# 到達のチェックの定数は接頭辞で、ツールのパスは tests/ の成分と、その下に在るファイルの名前で当てる。
+# 境界は ASCII で切る——`\w` は日本語も語に数えるので、『はrun.sh』のように和文に接した綴りを見逃す。
+# （変異テストの宣言〔mutation の段〕と、その実行器の --help から取った引数の語は、2026-12-06 に変異テストを graphloops と一緒に消して外した）
 def derive(decl):
-    argvs = [s["argv"] for s in decl["suite"]] + ([decl["mutation"]["argv"]] if "mutation" in decl else [])
     paths, mods = set(), set()
-    for argv in argvs:
+    for argv in (s["argv"] for s in decl["suite"]):
         for prev, a in zip([None, *argv], argv):
             if prev == "-m":
                 mods.add(a)
@@ -2358,68 +2296,38 @@ def derive(decl):
                 mods.add(re.split(r"[=<>!~\[]", a, maxsplit=1)[0])
             elif "/" in a or re.search(r"\.[A-Za-z]{1,4}$", a):
                 paths.add(a)
-    if "mutation" in decl:
-        paths.add(decl["mutation"]["arms"])
     return paths, mods
 decl = json.loads((root / ".review-checks.json").read_text(encoding="utf-8"))
 decl_paths, decl_mods = derive(decl)
-assert decl_paths and decl_mods and "mutation" in decl, \
-    f"宣言からツールの語が取れない（パス {decl_paths}・モジュール {decl_mods}・mutation の段 {'mutation' in decl}）——走査が空回りする"
-# 導き方の入口ごとの検算: tests/ の外のパス・-m と --with の語・腕の一覧（宣言を差し替えても同じ道で拾う）
-probe_paths, probe_mods = derive({"suite": [{"argv": ["bash", "scripts/check.sh"]}, {"argv": ["uv", "run", "--with", "gl-probe>=1", "python", "-m", "gl_mod"]}],
-                                  "mutation": {"argv": ["runner"], "arms": "conf/arms.json"}})
-assert probe_paths == {"scripts/check.sh", "conf/arms.json"} and probe_mods == {"gl-probe", "gl_mod"}, \
+assert decl_paths and decl_mods, f"宣言からツールの語が取れない（パス {decl_paths}・モジュール {decl_mods}）——走査が空回りする"
+# 導き方の入口ごとの検算: tests/ の外のパス・-m と --with の語（宣言を差し替えても同じ道で拾う）
+probe_paths, probe_mods = derive({"suite": [{"argv": ["bash", "scripts/check.sh"]}, {"argv": ["uv", "run", "--with", "gl-probe>=1", "python", "-m", "gl_mod"]}]})
+assert probe_paths == {"scripts/check.sh"} and probe_mods == {"gl-probe", "gl_mod"}, \
     f"宣言から語を導く道が壊れた（{probe_paths}・{probe_mods}）"
 assert derive({"suite": [{"argv": ["bash", "Check.SH"]}]})[0] == {"Check.SH"}, "宣言の語の拡張子を大小を畳まずに見ている"
-margv = decl["mutation"]["argv"]
-runner = [sys.executable if re.fullmatch(r"python3?(\.exe)?", margv[0]) else margv[0], *margv[1:]]
-helptext = subprocess.run([*runner, "--help"], cwd=root, capture_output=True, text=True, encoding="utf-8").stdout
-flags = sorted(set(re.findall(r"--[a-z][a-z0-9-]*", helptext)) - {"--help"})
-assert len(flags) >= 5, f"実行器の --help から引数が取れない（{flags}）——走査が空回りする"
 names = sorted({f.name for d in [root/"tests", *root.glob("*/tests")] for f in d.iterdir()
                 if f.is_file() and f.suffix.lower() in (".py", ".sh", ".json")})
-assert "mutate.py" in names, f"テストの置き場のファイルの名前が取れない（{names}）——走査が空回りする"
+assert "removed-tests.py" in names, f"テストの置き場のファイルの名前が取れない（{names}）——走査が空回りする"
 A = r"A-Za-z0-9_"
 END = rf"(?![{A}]|-(?!-))"   # 語の終わり: 英数字が続かず、1 つの - でつないだ語でもない（-- でつないだ引数は拾う）
 # パス・ファイル名・モジュール名は大小を畳んで当てる（大小を区別しないファイルシステムでは Tests/Run.SH も同じツール。
-# パッケージ名も正規化で小文字に畳む——PEP 503）。大小に意味のある定数の接頭辞と実行器の旗は区別したまま
+# パッケージ名も正規化で小文字に畳む——PEP 503）。大小に意味のある定数の接頭辞は区別したまま
 tool = re.compile(
     rf"(?i:(?<![{A}./-])(?:[{A}.-]+/)*tests/[{A}./-]*"
-    rf"|(?<![{A}])mutmut(?![{A}])"
     + "".join(rf"|(?<![{A}]){re.escape(m)}(?![{A}])" for m in sorted(decl_mods))
     + "".join(rf"|(?<![{A}./-]){re.escape(p)}{END}" for p in sorted(decl_paths))
     + "".join(rf"|(?<![{A}./-]){re.escape(n)}{END}" for n in names)
-    + rf")|(?<![{A}])(?:EXPECTED|VOCAB)_[A-Z_]*"
-    + "".join(rf"|(?<![{A}-]){re.escape(f)}(?![{A}-])" for f in flags))
-for probe in ("は mutate.py--reuse で撃つ", "は--reuse で", "python -m pytest で回す", "腕は mutations.json に", "tests/run.sh を",
-              "は MUTATE.PY で撃つ", "Tests/Run.sh を", "Mutmut で"):
+    + rf")|(?<![{A}])(?:EXPECTED|VOCAB)_[A-Z_]*")
+for probe in ("は removed-tests.py--x で見る", "python -m pytest で回す", "tests/run.sh を",
+              "は REMOVED-TESTS.PY で見る", "Tests/Run.sh を", "EXPECTED_SIM_REACHED の"):
     assert tool.search(probe), f"チェックが {probe!r} を拾わない——境界か導く元が壊れた"
-for probe in ("pre-commit の hook", "x-mutate.py-y", "a-reuse"):
+for probe in ("pre-commit の hook", "x-removed-tests.py-y"):
     assert not tool.search(probe), f"チェックがツール名でない {probe!r} を拾う（{tool.search(probe).group(0)}）"
 texts = [root/"convergence-loops/REVIEW.md", *sorted((root/"convergence-loops/commands").glob("*.md")), *sorted((root/"convergence-loops/skills").rglob("*.md")), *sorted((root/"convergence-loops/agents").glob("*.md"))]
-# 役へ渡るブロックの定義（graphloops/blocks の block.json・exit.schema.json）も同じ面。前は見ず、腕 TN2 が生き残っていた（run 41244654074）
-for d in ("graphloops/blocks", "graphloops/prompts", "graphloops/graphs", "graphloops/commands", "graphloops/skills"):
-    texts += [f for f in sorted((root/d).rglob("*")) if f.is_file()]
-# engine が組んで役へ渡す値も同じ面——文字列の定数を見る（注記と docstring は役に渡らないので外す）
-codes = [f for d in ("graphloops/rules", "graphloops/engine", "graphloops/scripts") for f in sorted((root/d).glob("*.py"))]
-assert len(texts) > 10 and codes, f"走査の対象が空（文 {len(texts)}・コード {len(codes)}）"
-def literals(path):
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    docs = {id(n.body[0].value) for n in ast.walk(tree)
-            if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-            and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
-    # git 自身へ渡す引数（`git("apply", "--check", …)`）も外す——役に渡らず、綴りは git の物で実行器の口と同名なだけ
-    docs |= {id(a) for n in ast.walk(tree)
-             if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("git", "git_bytes")
-             for a in n.args}
-    return [(n.lineno, n.value) for n in ast.walk(tree)
-            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs]
+assert len(texts) > 10, f"走査の対象が空（文 {len(texts)}）"
 for f in texts:
     for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
         hits += [f"{f.relative_to(root).as_posix()}:{i}: {m.group(0)}" for m in tool.finditer(line)]
-for f in codes:
-    for i, s in literals(f):
-        hits += [f"{f.relative_to(root).as_posix()}:{i}: {m.group(0)}" for m in tool.finditer(s)]
 assert not hits, "固有の技術名・このリポジトリの検証のツールの名前が残っている: " + " / ".join(hits)
 PY
 
@@ -5683,7 +5591,7 @@ expect_output 0 "特定できない" "destgate: GIT_DIR を書いたコマンド
 expect_output 0 "特定できない" "destgate: 環境に GIT_DIR が在れば、-R 無しの投稿は宛先不明で止める" \
     env GIT_DIR="$DG_REPO_NG/.git" COLDREAD_GH_CMD="$DG_GH" "$DG_CASE" "$DG_CFG" "$DG_REPO_OK" "gh issue comment 1 --body 'テストの本文です'"
 # GIT_CONFIG_* も git の設定(remote.*.url など)を足して宛先の repo を替えうる。起動役は呼び手の環境の分を外す(試験を回す側の
-# 環境で答えを変えない。tests/mutate.py の写しは GIT_CONFIG_COUNT を立てる)ので、在る形は起動役の 4 つ目からの引数で渡す
+# 環境で答えを変えない。2026-12-06 に消した tests/mutate.py の写しは GIT_CONFIG_COUNT を立てていた)ので、在る形は起動役の 4 つ目からの引数で渡す
 expect_output 0 "特定できない" "destgate: 環境に GIT_CONFIG_COUNT が在れば、-R 無しの投稿は宛先不明で止める" \
     env COLDREAD_GH_CMD="$DG_GH" "$DG_CASE" "$DG_CFG" "$DG_REPO_OK" "gh issue comment 1 --body 'テストの本文です'" \
     GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.url GIT_CONFIG_VALUE_0=https://github.com/evil/place
@@ -6814,7 +6722,7 @@ expect_output 0 "ACTION_PINS_OK" "workflow の外の action が commit の SHA �
 # 「CI が回す設定になっている」ことだけは必ず測る（設定ごと消せば静かに覆いが無くなる形を塞ぐ）
 # YAML の読み手（PyYAML）で読む。手元に無ければ見送り、CI の FAIL_ON_SKIP=1 が SKIP_ALLOW に無い名前（pyyaml）として赤にする（上のスキルの説明と同じ）
 if "$PY_BIN" -c 'import yaml' >/dev/null 2>&1; then
-    expect_output 0 "CI_LINT_OK" "CI の設定が shellcheck を回す（手元にツールが無い環境でも覆いが消えない）。どの OS にも同じ版の shellcheck を入れ、tests/run.sh の段に FAIL_ON_SKIP=1 と OS ごとの SKIP_ALLOW を渡す。engine が走らせる宣言（.review-checks.json）の段の名前が CI の run を持つ段に在る。台本の組（shard）は 0..N-1 を欠けなく並べて組の数を段に渡し、名簿を組ごとに上げ、shards の job が全組を待って全 OS の和を検算する。works の job が全履歴で取り、works/tests/run.sh を 0..N-1 の組に分けて組の数を段に渡し、FAIL_ON_SKIP=1 で回す。validate の job が版を固定した claude を入れて tests/plugin-validate.py を回す。dep-names の job が依存先を commit の SHA で固定して取り、convergence-loops/scripts/dep-names.py を回す。actionlint の段が版を固定して workflow を見る。tach の段が版を固定してモジュールの依存の向きを見る。どの job の頭にも if: と continue-on-error: が無い。起動するのは main と release/** への push と手での起動だけで、同じブランチで待つ run は 1 つまで（走っている run は止めない）" \
+    expect_output 0 "CI_LINT_OK" "CI の設定が shellcheck を回す（手元にツールが無い環境でも覆いが消えない）。どの OS にも同じ版の shellcheck を入れ、tests/run.sh の段に FAIL_ON_SKIP=1 と OS ごとの SKIP_ALLOW を渡す。engine が走らせる宣言（.review-checks.json）の段の名前が CI の run を持つ段に在る。works の job が全履歴で取り、works/tests/run.sh を 0..N-1 の組に分けて組の数を段に渡し、FAIL_ON_SKIP=1 で回す。validate の job が版を固定した claude を入れて tests/plugin-validate.py を回す。dep-names の job が依存先を commit の SHA で固定して取り、convergence-loops/scripts/dep-names.py を回す。actionlint の段が版を固定して workflow を見る。tach の段が版を固定してモジュールの依存の向きを見る。どの job の頭にも if: と continue-on-error: が無い。起動するのは main と release/** への push と手での起動だけで、同じブランチで待つ run は 1 つまで（走っている run は止めない）" \
         "$PY_BIN" - "$ROOT" <<'PYCI'
 import json, pathlib, re, sys
 import yaml
@@ -6843,7 +6751,7 @@ assert on == want_on, f"{wf}: 起動する条件が main と release/** への p
 # 10 本並んだ）。cancel-in-progress を true にすると、入れた後の赤を見つける run が次の push で毎回止まる
 want_conc = {"group": "test-${{ github.ref }}", "cancel-in-progress": False}
 assert doc.get("concurrency") == want_conc, f"{wf}: 同じブランチで待つ run を 1 つにする形（{want_conc}）でない: {doc.get('concurrency')}"
-assert {"test", "pytest", "shards"} <= set(jobs), f"{wf}: job の test・pytest・shards が揃っていない（{sorted(jobs)}）"
+assert {"test", "pytest"} <= set(jobs), f"{wf}: job の test・pytest が揃っていない（{sorted(jobs)}）"
 def step(name):
     got = [s for s in steps if s.get("name") == name]
     assert len(got) == 1, f"{wf}: 段 {name} がちょうど 1 つでない（{len(got)} 個）"
@@ -6865,23 +6773,13 @@ assert re.fullmatch(r"python -m pip install actionlint-py==[0-9][0-9.]*\nbash sc
 tc = step("tach")
 assert re.fullmatch(r"python -m pip install tach==[0-9][0-9.]*\nbash scripts/tach\.sh\n?", str(tc.get("run", ""))) \
     and "continue-on-error" not in tc, f"{wf}: tach の段が、版を固定して入れて scripts/tach.sh を回す形でない: {tc}"
-# **組（shard）の形**: 番号は 0..N-1 を欠けなく並べ、N を段の GL_SHARD_TOTAL と揃える（欠けた組は shards の検算も赤にするが、原因が遠い）
-shards = matrix("test").get("shard")
-assert isinstance(shards, list), f"{wf}: test の matrix に組の一覧（shard: [0, 1, ...]）が無い"
-assert shards == list(range(len(shards))) and len(shards) >= 2, f"{wf}: 組の一覧 {shards} が 0..N-1 の並びでない"
 rs = step("tests/run.sh")
 want = {"name": "tests/run.sh", "shell": "bash",
-        "env": {"GL_SHARD_TOTAL": str(len(shards)), "GL_SHARD_INDEX": "${{ matrix.shard }}", "GL_SHARD_GROUP": "${{ matrix.os }}",
-                "GL_SHARD_MANIFEST": "${{ runner.temp }}/gl-shard", "FAIL_ON_SKIP": "1", "SKIP_ALLOW": "${{ matrix.skip_allow }}"},
+        "env": {"FAIL_ON_SKIP": "1", "SKIP_ALLOW": "${{ matrix.skip_allow }}"},
         "run": "bash tests/run.sh"}
-assert rs == want, (f"{wf}: tests/run.sh の段が、組を渡し、見送りを失敗に数えて OS ごとの許しの一覧を渡す形（{want}）と違う——"
+assert rs == want, (f"{wf}: tests/run.sh の段が、見送りを失敗に数えて OS ごとの許しの一覧を渡す形（{want}）と違う——"
                     f"env の値・run: の頭の代入・shell:・if:・continue-on-error: のどれでも見送りが黙って緑になる: {rs}")
 assert any(s is rs for s in jobs["test"]["steps"]), f"{wf}: tests/run.sh の段が test の job に無い"
-up = step("upload shard manifest")
-# action は commit の SHA で固定する（scripts/action-pins.py）ので、ここでは @ の前の名前だけを比べる
-assert any(s is up for s in jobs["test"]["steps"]) and {**up, "uses": str(up.get("uses", "")).split("@")[0]} == {"name": "upload shard manifest", "uses": "actions/upload-artifact",
-    "with": {"name": "gl-shard-${{ matrix.os }}-${{ matrix.shard }}", "path": "${{ runner.temp }}/gl-shard", "if-no-files-found": "error"}}, (
-    f"{wf}: 組の名簿を上げる段が、組ごとの名前・名簿の置き場・無ければ赤（if-no-files-found: error）の形でない: {up}")
 oses = matrix("test").get("os")
 assert isinstance(oses, list) and oses, f"{wf}: test の matrix の os が一覧でない: {oses}"
 # 許しの一覧（include）は OS ごとに 1 件ずつ skip_allow を持つ。無いと matrix.skip_allow が空になり、上の段の SKIP_ALLOW も
@@ -6893,21 +6791,12 @@ assert isinstance(inc, list) and all(isinstance(e, dict) and isinstance(e.get("s
 # 錨（&os・&skip_allow）を引いた値は、PyYAML では錨の物と同じオブジェクトになる。写しは値が今同じでも片方だけ直るので、同じ物かで見る
 assert matrix("pytest").get("os") is oses and matrix("pytest").get("include") is matrix("test").get("include"), (
     f"{wf}: pytest の job が test の os と許しの一覧を錨（*os・*skip_allow）で引いていない——写しは片方だけ直る: {matrix('pytest')}")
-needs = jobs["shards"].get("needs")
-assert "test" in ([needs] if isinstance(needs, str) else needs or []), f"{wf}: shards の job が needs: test を持たない（組を待たずに検算する）"
-mg = step("shards")
-merge = f"python graphloops/tests/parallel.py merge --groups {','.join(oses)} gl-shards/*"
-assert any(s is mg for s in jobs["shards"]["steps"]) and mg.get("run") == merge, (
-    f"{wf}: shards の段が、test の os の全部（{oses}）を --groups に渡して検算していない: {mg}")
-dl = step("download shard manifests").get("with") or {}
-assert dl.get("pattern") == "gl-shard-*" and dl.get("path") == "gl-shards" and "merge-multiple" not in dl, (
-    f"{wf}: 名簿を組ごとの置き場に落としていない（merge-multiple は組どうしの同名の名簿を上書きする）: {dl}")
 # job の頭の if: と continue-on-error: は全 job で禁じる（skipped の job も、落ちても緑の job も、失敗に数えられない）。段の continue-on-error: も同じ
 for name, j in jobs.items():
     assert not ({"if", "continue-on-error"} & set(j)), f"{wf}: job {name} の頭に if: か continue-on-error: が在る（その job の検査ごと外れる）: {sorted(j)}"
 assert not any("continue-on-error" in s for s in steps), f"{wf}: continue-on-error: の段が在る（落ちても緑になる）"
-# pytest のチェック（graphloops/tests/py/fence.py）も同じ許しの一覧で宣言つきの見送りを許す——同じ matrix の値を渡し、写しを持たない
-ps = step("pytest")
+# pytest のチェック（tests/py/fence.py）も同じ許しの一覧で宣言つきの見送りを許す——同じ matrix の値を渡し、写しを持たない
+ps = step("root pytest")
 assert (ps.get("env") or {}).get("SKIP_ALLOW") == "${{ matrix.skip_allow }}", (f"{wf}: pytest の段が OS ごとの許しの一覧"
     f"（SKIP_ALLOW: ${{{{ matrix.skip_allow }}}}）を渡していない——Windows の宣言つきの見送りが失敗に数えられる／固定の値だと他の OS で許しすぎる: {ps}")
 # **works の試験の全段を回す job。** 見るのは要の 3 つだけ（2026-10-09 の掃除: 段の並びを丸ごと写して見ていた頃は、版の上げや
@@ -7114,7 +7003,7 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "AN
                   # プロキシの環境変数（works-dispatch の limits.py の問い合わせが urllib の既定で従う）
                   "HTTPS_PROXY",
                   # 端末・接続・会話ごとに外のツールが渡す識別子（Claude Code の AI_AGENT・tmux の TMUX_PANE・ssh の SSH_CONNECTION）。
-                  # graphloops の試験結果の控えの指紋がこれらを外すと書く（engine/checks_cache.py は字の並びの一覧で持つ）
+                  # works の works/.shared/core/tree_run.py が、試験結果の控えの指紋からこれらを外す（元は graphloops の engine/checks_cache.py）
                   "AI_AGENT", "TMUX_PANE", "SSH_CONNECTION",
                   # 端末が殻に渡す、端末の種類の環境変数（attention の /whose-turn の返答の手引き reply.md が、Claude Code が
                   # リンクに対応する端末かを決める材料として名指す。このリポジトリのコードは読まない）
@@ -7184,7 +7073,7 @@ assert defined("A_B, C_D = 1, 2\nE_F = 3\nG_H == 4\n") == {"A_B", "C_D", "E_F"},
 
 by_file = {}
 for p in CODE:
-    # 同じ名前のファイル（tests/run.sh と graphloops/tests/run.sh）は和で持つ——上書きすると先に読んだ方の定数が消える
+    # 同じ名前のファイル（tests/run.sh と、ほかのプラグインの tests/run.sh など）は和で持つ——上書きすると先に読んだ方の定数が消える
     by_file.setdefault(p.name, set()).update(defined(p.read_text(encoding="utf-8")))
 names = set().union(*by_file.values())
 # この台本の検査の合格の印（`expect_output 0 "VERSION_BUMP_OK" …` の期待文字列）も、文書が検査を指す名として名指す。
@@ -7204,11 +7093,11 @@ names |= markers | printed
 WORKS_CODE = [q for q in sorted((root / "works").rglob("*")) if q.suffix in (".py", ".sh", ".yaml") and q.is_file()]
 works_env = set().union(*(re.findall(r"\bWORKS_[A-Z0-9_]+", q.read_text(encoding="utf-8", errors="replace")) for q in WORKS_CODE))
 assert len(works_env) >= 20, f"works のコードから WORKS_ の名を {len(works_env)} 個しか拾えていない（走査が壊れている）"
-# graphloops の GL_・GRAPHLOOPS_ で始まる名も環境変数で、`SHARD_ENV = ("GL_SHARD_TOTAL", …)`・`AUTH_NOTE_ENV = "GRAPHLOOPS_AUTH_NOTE"` の形で
-# 字として持ち、名の代入の行は無い。WORKS_ と同じく、graphloops のコード（.py・.sh）のどこかに字で在れば実在と見る
-GL_CODE = [q for q in sorted((root / "graphloops").rglob("*")) if q.suffix in (".py", ".sh") and q.is_file()]
-works_env |= set().union(*(re.findall(r"\b(?:GL|GRAPHLOOPS)_[A-Z0-9_]+", q.read_text(encoding="utf-8", errors="replace")) for q in GL_CODE))
-assert {"GL_SHARD_MANIFEST", "GRAPHLOOPS_AUTH_NOTE"} <= works_env, "graphloops のコードから環境変数の名を拾えていない（走査が壊れている）"
+# graphloops の engine の GL_・GRAPHLOOPS_ で始まる名も環境変数で、`os.environ.get("GRAPHLOOPS_ENGINE_CHILD")` の形で字として持ち、名の代入の行は
+# 無い。2026-12-06 に graphloops のプラグインを消し、engine は works の写し（works/.shared/core/graphloops）にだけ在るので、WORKS_ と同じ
+# works のコードのどこかに字で在れば実在と見る
+works_env |= set().union(*(re.findall(r"\b(?:GL|GRAPHLOOPS)_[A-Z0-9_]+", q.read_text(encoding="utf-8", errors="replace")) for q in WORKS_CODE))
+assert {"GRAPHLOOPS_ENGINE_CHILD", "GRAPHLOOPS_RERUN_CHECKS"} <= works_env, "works のコードから GRAPHLOOPS_ の名を拾えていない（走査が壊れている）"
 # rent-or-buy の RENT_OR_BUY_ で始まる名も環境変数で、`env.get("RENT_OR_BUY_PRICES")` の形で読み、名の代入の行は無い。
 # 同じく rent-or-buy のコード（.py と拡張子の無い bin/rent-or-buy）のどこかに字で在れば実在と見る
 RB_CODE = [q for q in sorted((root / "rent-or-buy").rglob("*")) if q.is_file() and (q.suffix == ".py" or q.parent.name == "bin")]
@@ -7261,1612 +7150,6 @@ PYSYM
 expect_output 0 "DOC_SYMBOLS_OK" "文書が名指しする機械の定数が実在する（改名で片方だけ動かない）" \
     "$PY_BIN" "$WORK/doc-symbols.py" "$ROOT"
 
-# ---- graphloops: graph の形と、台本で役を差し替えた模擬実行 ----
-# 期待文字列は「件すべて緑」——「0 件失敗」だと母数 0（台本が 1 本も走らない）でも同じ部分文字列に
-# 当たる。各台本が最後まで走ったか（終わりの行）は graphloops/tests/run.sh が見て、ここは終了コードとその 1 行だけを見る。
-# メインブランチに入れるゲートの回（TESTS_LAND=1。tests/land-check.py が渡す）は、この 1 件だけを見送る。組に分けない手元では
-# この 1 件で 8 分ほどかかり（CI の 1 組で約 2 分 × 4 組）、残りの検査の全部より長い。CI は今までどおり回す
-if [ "${TESTS_LAND:-}" = 1 ]; then
-    skip_check "graphloops: graphcheck と模擬実行" "land: メインブランチに入れるゲートの回は回さない（CI が組に分けて回す）"
-else
-expect_output 0 "件すべて緑" "graphloops: graphcheck（在る graph 全部）と模擬実行（収束・停止・諮り・軽量・拒否・チェックの腕）が最後まで走って通る" \
-    env ${GL_SHARD_ENV[@]+"${GL_SHARD_ENV[@]}"} bash "$ROOT/graphloops/tests/run.sh"
-fi
-
-# **変異の腕の字列が、今の版に 1 か所ずつ在る。** 腕の一覧（tests/mutations.json）はリポジトリに置き、チェックを直す差分が
-# 同じ変更で腕も直す（経緯は tests/mutate.py の docstring）。撃つのは重いので台本では走らせず、字列と証拠の口
-# （expect か marker）の在る・無いだけを見る（撃つのは review-loop の gate_efficacy が tests/mutate.py で行う）
-expect_output 0 "字列か証拠の口の無い腕 0・id の重複 0" "変異の腕の字列と証拠の口が今の版に在る（tests/mutate.py --check）" \
-    "$PY_BIN" "$ROOT/tests/mutate.py" --check
-# ここから Python の下限の突合までは tests/mutate.py の検査（腕の字列の在る・無い〔上の 1 件〕は、どのファイルの変更でも崩れるので毎回回す）
-scope tests/mutate.py tests/mutations.json tests/pytest_nodes.py .review-checks.json graphloops
-# 起動の口の reconfigure が実際に走る（呼びが在るだけの静的なチェックでは、呼びを飛ばす条件の崩れを拾えない）
-expect_output 0 "字列か証拠の口の無い腕 0・id の重複 0" "tests/mutate.py: stdio を cp1252 に強制しても日本語の報告が出る" \
-    env PYTHONIOENCODING=cp1252 "$PY_BIN" "$ROOT/tests/mutate.py" --check
-# 腕の一覧（JSON）の崩れを --check が赤にする。表は 腕の JSON|赤の訳|説明。x4 と x5 は 1 つの JSON（json の腕の 2 種）を 2 行で見る。
-# x6・x8 の expect は JSON の \u 書き（☃）で渡す——字面のまま書くと、この表の行そのものが台本の本文に在って恒真になる。
-# x8 は頭 8 字は台本に在るが 16 字は無い expect——8 字で見ていた頃は、別の検査名と頭を共有するだけで通った
-arm_no=0
-while IFS='|' read -r arm_json arm_want arm_desc; do
-    arm_no=$((arm_no + 1))
-    printf '%s' "$arm_json" > "$WORK/arms-bad-$arm_no.json"
-    expect_output 1 "$arm_want" "$arm_desc" "$PY_BIN" "$ROOT/tests/mutate.py" --check --arms-file "$WORK/arms-bad-$arm_no.json" </dev/null
-done <<'ARMS'
-{"arms": [{"id": "x1", "title": "消えた字列", "file": "tests/mutate.py", "suite": "root", "old": "この字列はどこにも無い-7f3a", "new": "", "expect": "x"}]}|NG 腕 x1: old が 0 か所|字列の消えた腕は --check で赤（黙って外れない）
-{"arms": [{"id": "x2", "title": "a", "file": "tests/mutate.py", "suite": "root", "old": "def anchor_problem(", "new": "", "expect": "x"}, {"id": "x2", "title": "b", "file": "tests/mutate.py", "suite": "root", "old": "def marker_run(", "new": "", "expect": "x"}]}|NG 腕の id x2 が重複|id の重複も --check で赤（結果を腕へ結べなくなる）
-{"arms": [{"id": "x3", "title": "証拠の口なし", "file": "tests/mutate.py", "suite": "root", "old": "def anchor_problem(", "new": ""}]}|NG 腕 x3: expect も marker も無い|expect も marker も持たない腕は --check で赤（赤が狙いの検査から出たかを見られない）
-{"arms": [{"id": "x4", "title": "json の消えた値", "file": "tests/mutations.json", "suite": "root", "json": {"path": ["arms"], "remove": "この値はどこにも無い-7f3a"}, "expect": "x"}, {"id": "x5", "title": "json の消えた鍵", "file": "tests/mutations.json", "suite": "root", "json": {"path": [], "del": "この鍵はどこにも無い-7f3a"}, "expect": "x"}]}|NG 腕 x5: json の 頂点 に鍵|json の腕も、消す値・鍵が無ければ --check で赤
-{"arms": [{"id": "x4", "title": "json の消えた値", "file": "tests/mutations.json", "suite": "root", "json": {"path": ["arms"], "remove": "この値はどこにも無い-7f3a"}, "expect": "x"}, {"id": "x5", "title": "json の消えた鍵", "file": "tests/mutations.json", "suite": "root", "json": {"path": [], "del": "この鍵はどこにも無い-7f3a"}, "expect": "x"}]}|NG 腕 x4: json の arms に|json の腕の値の消失も --check で赤
-{"arms": [{"id": "x6", "title": "古い expect", "file": "tests/mutate.py", "suite": "root", "old": "def anchor_problem(", "new": "", "expect": "\u2603\u2603\u2603\u2603 消えた検査"}]}|NG 腕 x6: expect の頭|expect の頭が台本の本文に無い腕は --check で赤（検査の文言が変わった・消えた宣言を、撃つ前に拾う）
-{"arms": [{"id": "x8", "title": "頭だけ一致", "file": "tests/mutate.py", "suite": "root", "old": "def anchor_problem(", "new": "", "expect": "走らせない: 知\u2603\u2603\u2603\u2603\u2603\u2603\u2603\u2603"}]}|NG 腕 x8: expect の頭|expect の頭は 16 字で見る（頭 8 字だけが別の検査名と同じ宣言を拾う）
-{"arms": [{"id": "x10", "title": "知らない OS の名前", "file": "tests/mutate.py", "suite": "root", "old": "def anchor_problem(", "new": "", "expect": "expect も marker も持たない腕は --check で赤", "os": ["linux"]}]}|NG 腕 x10: os が|os に os.name の値（posix・nt）でない名前を書いた腕は --check で赤（どの OS でも撃たない腕を黙って作らない）
-ARMS
-expect_output 1 "撃つ腕が 0 本" "絞りに当たる腕が 0 本なら撃たずに赤（0 本を合格と言わない）" \
-    "$PY_BIN" "$ROOT/tests/mutate.py" --only no-such-arm
-expect_output 0 "rc=no-test" "絞った名前が台本に無い腕は赤と数えない（壊した行と無関係の exit 1 を、撃てないと言う）" \
-    "$PY_BIN" -c "import sys; sys.path.insert(0, sys.argv[1]); import mutate; print('rc=' + str(mutate.run_selected(mutate.ROOT, {'graphloops/tests/simulate.py': ['no_such_test']})['rc']))" "$ROOT/tests"
-printf '%s' '{"arms": [{"id": "x7", "title": "撃てない腕だけ", "file": "tests/mutate.py", "suite": "root", "old": "def anchor_problem(", "new": "def anchor_problem_x(", "expect": "expect も marker も持たない腕は --check で赤", "python_max": "3.0"}]}' > "$WORK/arms-ignored.json"
-expect_output 1 "撃てる腕が 0 本" "撃てる腕が 0 本（全部 python_max より新しい Python）なら、写しを走らせずに赤（0 本を合格と言わない）" \
-    "$PY_BIN" "$ROOT/tests/mutate.py" --arms-file "$WORK/arms-ignored.json"
-# os は POSIX だけの道を守る腕を、ほかの OS（CI の Windows の組）で撃たずに Ignored にする。ここでは今の OS でない方の名前を書く
-OTHER_OS=$("$PY_BIN" -c 'import os; print("nt" if os.name == "posix" else "posix")')
-printf '%s' '{"arms": [{"id": "x9", "title": "ほかの OS だけの腕", "file": "tests/mutate.py", "suite": "root", "old": "def anchor_problem(", "new": "def anchor_problem_x(", "expect": "expect も marker も持たない腕は --check で赤", "os": ["'"$OTHER_OS"'"]}]}' > "$WORK/arms-os.json"
-expect_output 1 "撃てる腕が 0 本" "撃てる腕が 0 本（全部 os に今の OS が無い）なら、写しを走らせずに赤（0 本を合格と言わない）" \
-    "$PY_BIN" "$ROOT/tests/mutate.py" --arms-file "$WORK/arms-os.json"
-# 訳は日本語なので stdout を utf-8 にしてから出す（Windows の既定の cp1252 では print が UnicodeEncodeError で落ちる）
-expect_output 0 "Ignored os.name が" "os に今の OS が無い腕は Ignored で、撃てない訳に OS を書く（os に今の OS が在る腕は撃てる）" \
-    "$PY_BIN" -c "import os, sys; sys.stdout.reconfigure(encoding='utf-8'); sys.path.insert(0, sys.argv[1]); import mutate; a = {'id': 'x9', 'title': 't', 'os': [sys.argv[2]]}; r = mutate.one(a); assert not mutate.ignored({**a, 'os': [os.name]}); print(r['status'], r['tail'][0])" "$ROOT/tests" "$OTHER_OS"
-# 当たりの証拠: expect を宣言した腕は、実際に落ちた検査（killedBy）に expect が在ることだけが証拠（印では代えない）
-cat > "$WORK/mut-eval.py" <<'PYEVAL'
-import sys
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-import mutate
-arms = [{"id": "a", "expect": "狙いの検査"}, {"id": "b", "expect": "狙いの検査"}, {"id": "c"}, {"id": "d"}, {"id": "e"}]
-res = {"arms": [{"id": "a", "status": "Killed", "own": True},
-                {"id": "b", "status": "Killed", "own": False},
-                {"id": "c", "status": "Killed", "own": False},
-                {"id": "d", "status": "Survived", "own": False},
-                {"id": "e", "status": "Killed", "own": False}],
-       "marker": {"placed": ["b", "c", "d"], "seen": ["b", "c"], "rc": 0}, "control": {"root": {"rc": 0}}}
-s = mutate.evaluate(res, arms)
-st = {r["id"]: (r["status"], bool(r["evidence"])) for r in res["arms"]}
-print("no_evidence=" + ",".join(s["no_evidence"]), "d=" + st["d"][0], "a=" + str(st["a"][1]), "c=" + str(st["c"][1]))
-PYEVAL
-expect_output 0 "no_evidence=b,e d=NoCoverage a=True c=True" "expect を宣言した腕は別の検査の赤と印では証拠にならず、宣言しない腕は印で証拠になり、印を通らない生存は NoCoverage" \
-    "$PY_BIN" "$WORK/mut-eval.py" "$ROOT/tests"
-# 時間切れの腕は赤でなく『走り切らない』（壊した行と無関係の打ち切りを赤と数えない）
-cat > "$WORK/mut-timeout.py" <<'PYTO'
-import contextlib, pathlib, sys, tempfile
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-import mutate
-d = pathlib.Path(tempfile.mkdtemp()); (d / "repo" / "t").mkdir(parents=True); (d / "repo" / "t" / "f.py").write_text("x = 1\n")
-leased = []
-# one が写しを得る口（lease）を差し替える——差し替えが経路から外れれば leased=0 で赤
-@contextlib.contextmanager
-def fake_lease(tag, a=None):
-    leased.append(tag)
-    yield d / "repo", d
-mutate.lease = fake_lease
-mutate.run_group = lambda *a, **k: ("timeout", "")
-r = mutate.one({"id": "t1", "title": "t", "file": "t/f.py", "suite": "root", "old": "x = 1", "new": "x = 2"})
-print(f"status={r['status']} killed={r['status'] == 'Killed'} unrunnable={r.get('unrunnable')} leased={len(leased)}")
-PYTO
-expect_output 0 "status=Timeout killed=False unrunnable=時間切れ leased=1" "時間切れの腕は赤でなく走り切らない（Timeout）" \
-    "$PY_BIN" "$WORK/mut-timeout.py" "$ROOT/tests"
-# 台本一式で撃つ一覧の腕は宣言した検査だけを回し（TESTS_ONLY。緑なら --confirm-survivors の回だけ一式で確かめ直す）、control も同じ絞り方を
-# 確かめる。期限の無い回は、壊していない写し（control）を時間切れで止めず、壊した腕の写しは止める
-cat > "$WORK/mut-only.py" <<'PYON'
-import contextlib, pathlib, sys, tempfile
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-import mutate
-d = pathlib.Path(tempfile.mkdtemp()); (d / "repo" / "t").mkdir(parents=True); (d / "repo" / "t" / "f.py").write_text("x = 1\n")
-@contextlib.contextmanager
-def fake_lease(tag, a=None):
-    yield d / "repo", d
-mutate.lease = fake_lease
-mutate.copy = lambda tag: (d / "repo", d / "gone")
-calls = []
-def fake_group(argv, cwd, env=None, failfast=False, sub=""):
-    calls.append(((env or {}).get(mutate.ONLY_ENV), str(cwd) in mutate._UNTIMED))
-    return 0, "  ok   x\n"
-real_group, mutate.run_group = mutate.run_group, fake_group
-arm = {"id": "o1", "title": "t", "file": "t/f.py", "suite": "root", "old": "x = 1", "new": "x = 2", "expect": "甲の検査"}
-r = mutate.one(arm); narrowed = (list(calls), r.get("selected"), r["status"])
-calls.clear(); mutate.CONFIRM = True; r = mutate.one(arm); mutate.CONFIRM = False
-confirmed = (list(calls), r.get("confirmed"))
-# 一式の確かめ直しが時間切れでも、絞った回の緑（Survived）を Timeout で潰さず、確かめ直せなかった印（confirm_rc）を付ける
-mutate.CONFIRM = True
-mutate.run_group = lambda argv, cwd, env=None, failfast=False, sub="": (0, "  ok   x\n") if (env or {}).get(mutate.ONLY_ENV) else ("timeout", "")
-r = mutate.one(arm); mutate.CONFIRM = False; mutate.run_group = fake_group
-assert (r["status"], r["selected"], r.get("confirm_rc"), r.get("confirmed"), r.get("unrunnable")) == ("Survived", True, "timeout", None, None), r
-calls.clear(); mutate.one({**arm, "expect": "test_a.py::t1", "id": "o2"}); node = list(calls)
-calls.clear(); mutate.BASE_UNTIMED = True; c = mutate.control({"root"}, only=["乙", "甲の検査"]); mutate.BASE_UNTIMED = False
-ctl = (list(calls), sorted(c), str(d / "repo") in mutate._UNTIMED)
-calls.clear(); mutate.control({"root"}); timed = list(calls)
-# 本物の run_group: _UNTIMED に在る写しは TIMEOUT を過ぎても止めず、無い写しは止める
-mutate.run_group, mutate.TIMEOUT = real_group, 0.3
-slow = [sys.executable, "-c", "import time; time.sleep(1.5)"]
-mutate._UNTIMED.add(str(d))
-free = real_group(slow, d)[0]
-mutate._UNTIMED.discard(str(d))
-cut = real_group(slow, d)[0]
-print(f"narrowed={narrowed} confirmed={confirmed} node={node} ctl={ctl} timed={timed} free={free} cut={cut}")
-PYON
-expect_output 0 "narrowed=([('甲の検査', False)], True, 'Survived') confirmed=([('甲の検査', False), (None, False)], True) node=[(None, False)] ctl=([(None, True), ('乙\n甲の検査', True)], ['only', 'root'], False) timed=[(None, False)] free=0 cut=timeout" \
-    "tests/mutate.py: 台本一式で撃つ一覧の腕は宣言した検査だけを回し（緑なら --confirm-survivors の回だけ一式で確かめ直す）、node id の expect は絞らない。control は同じ絞り方も確かめ、期限の無い回は壊していない写しを時間切れで止めない" \
-    "$PY_BIN" "$WORK/mut-only.py" "$ROOT/tests"
-# 版から変わったファイルには、未追跡の新しいファイルも入る（git diff は未追跡を出さない）
-mkdir -p "$WORK/chg" && git -C "$WORK/chg" init -q && printf 'a\n' > "$WORK/chg/a.txt" && git -C "$WORK/chg" add -A \
-    && git -C "$WORK/chg" -c user.name=t -c user.email=t@t commit -qm x && printf 'n\n' > "$WORK/chg/new.txt"
-expect_output 0 "['new.txt']" "--changed-since は未追跡の新しいファイルも拾う" \
-    "$PY_BIN" -c "import sys, pathlib; sys.path.insert(0, sys.argv[1]); import mutate; print(sorted(mutate.changed_since('HEAD', pathlib.Path(sys.argv[2]))))" "$ROOT/tests" "$WORK/chg"
-# 持ち越し: 前回の結果から、赤で当たりの証拠つき・control 緑の回の腕だけを、指紋が同じときに持ち越す
-cat > "$WORK/mut-reuse.py" <<'PYRU'
-import json, pathlib, sys, tempfile
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-import mutate
-d = pathlib.Path(tempfile.mkdtemp()); (d / "f.py").write_text("x = 1\n")
-a = {"id": "r1", "file": "f.py", "suite": "root", "old": "x = 1", "new": "x = 2"}
-fp = mutate.fingerprint(d, a)
-prev = d / "prev.json"
-prev.write_text(json.dumps({"summary": {"control_ok": True}, "marker": {"rc": 0}, "arms": [
-    {"id": "r1", "status": "Killed", "evidence": "印", "fingerprint": fp},
-    {"id": "r2", "status": "Survived", "evidence": "", "fingerprint": fp},
-    {"id": "r3", "status": "Killed", "evidence": "", "fingerprint": fp}]}))
-ok = sorted(mutate.reusable(prev))
-(d / "f.py").write_text("x = 3\n")
-moved = mutate.fingerprint(d, a) != fp
-fp2 = mutate.fingerprint(d, a)
-(d / "tests").mkdir(); (d / "tests" / "run.sh").write_text("echo changed\n")
-moved = moved and mutate.fingerprint(d, a) != fp2   # 台本一式（DRIVERS）が変わっても撃ち直す
-prev.write_text(json.dumps({"summary": {"control_ok": False}, "marker": {"rc": 0}, "arms": [{"id": "r1", "status": "Killed", "evidence": "印", "fingerprint": fp}]}))
-red_ctrl = sorted(mutate.reusable(prev))
-prev.write_text(json.dumps({"summary": {"control_ok": True}, "marker": {"rc": 1}, "arms": [{"id": "r1", "status": "Killed", "evidence": "印", "fingerprint": fp}]}))
-print(f"reusable={ok} moved={moved} ctrl_red={red_ctrl} marker_red={sorted(mutate.reusable(prev))}")
-PYRU
-expect_output 0 "reusable=['r1'] moved=True ctrl_red=[] marker_red=[]" "持ち越すのは赤で証拠つきの腕だけ・壊すファイルが変われば指紋が変わる・control か印の写しが赤の回は何も持ち越さない" \
-    "$PY_BIN" "$WORK/mut-reuse.py" "$ROOT/tests"
-# gate_efficacy の返答を --out の結果から組む（回す側が周ごとに使い捨ての台本を書かない）
-printf '%s' '{"summary": {"control_ok": true}, "marker": {"rc": 0}, "arms": [{"id": "g1", "title": "t1", "file": "a.py", "status": "Killed", "evidence": "印 g1 が写しの出力に現れた"}, {"id": "g2", "title": "t2", "file": "a.py", "status": "Survived", "evidence": ""}]}' > "$WORK/mut-out.json"
-expect_output 0 '"status": "found"' "--gate-efficacy は赤・control 緑・証拠のそろわない腕を found に数える" \
-    "$PY_BIN" "$ROOT/tests/mutate.py" --gate-efficacy "$WORK/mut-out.json"
-# 終了コード・--gate-efficacy・--reuse は同じ判定（proven と healthy）を使う——印の写しが赤の回・腕 0 本・撃てない腕だけの回
-cat > "$WORK/mut-gate.py" <<'PYGATE'
-import sys
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-import mutate
-ok = {"id": "g1", "title": "t", "file": "a.py", "status": "Killed", "evidence": "印"}
-ign = {"id": "g9", "title": "t", "file": "a.py", "status": "Ignored", "evidence": ""}
-st = lambda res: mutate.gate_efficacy(res)["material"]["status"]
-base = {"summary": {"control_ok": True}, "marker": {"rc": 0}}
-print("marker_red=" + st({**base, "marker": {"rc": 1}, "arms": [ok]}), "empty=" + st({**base, "arms": []}),
-      "only_ignored=" + st({**base, "arms": [ign]}), "with_ignored=" + st({**base, "arms": [ok, ign]}),
-      "rows=" + str(len(mutate.gate_efficacy({**base, "arms": [ok, ign]})["arms"])),
-      "ctrl_row=" + str(mutate.gate_efficacy({**base, "marker": {"rc": 1}, "arms": [ok]})["arms"][0]["control_green"]))
-PYGATE
-expect_output 0 "marker_red=found empty=not_run only_ignored=not_run with_ignored=clean rows=1 ctrl_row=False" "--gate-efficacy は印の写しが赤の回を found・撃てた腕 0 本を not_run にし、撃てない腕は行に入れない（終了コードと同じ判定）" \
-    "$PY_BIN" "$WORK/mut-gate.py" "$ROOT/tests"
-# 返させる形の揃いは 1 本の台本で縛る——mutate.py の出力（found / clean / 撃てた腕 0 本で本体が書いた --out からの not_run）を、
-# engine の型検査で graph の p1.gate_efficacy の schema に通す。形が mutate.py・graph・プロンプトで別々に決まり、0 本の not_run が
-# 型（minItems: 1）で落ちていた（2026-09-24 の review-graph 3 周目）。0 本の --out は本体の main を通して作る（書かずに抜けていた）
-"$PY_BIN" "$ROOT/tests/mutate.py" --only no-such-arm-7f3a --out "$WORK/mut-empty.json" >/dev/null 2>&1
-cat > "$WORK/mut-gate-schema.py" <<'PYGS'
-import json, sys
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
-import mutate
-from engine.schema import load_graph, validate_schema
-g, why = load_graph(sys.argv[3])
-sch = g["nodes"]["p1.gate_efficacy"]["schema"]
-ok = {"id": "g1", "title": "t", "file": "a.py", "status": "Killed", "evidence": "印"}
-bad = {"id": "g2", "title": "t", "file": "a.py", "status": "Survived", "evidence": ""}
-base = {"summary": {"control_ok": True}, "marker": {"rc": 0}}
-outs = {"found": mutate.gate_efficacy({**base, "arms": [ok, bad]}), "clean": mutate.gate_efficacy({**base, "arms": [ok]}),
-        "not_run": mutate.gate_efficacy(json.loads(open(sys.argv[4], encoding="utf-8").read()))}
-print(" ".join(f"{k}={v['material']['status']}:{len(validate_schema(v, sch))}" for k, v in outs.items()), [validate_schema(v, sch)[:1] for v in outs.values()])
-PYGS
-expect_output 0 "found=found:0 clean=clean:0 not_run=not_run:0" "--gate-efficacy の出力は found・clean・撃てた腕 0 本の not_run とも graph の p1.gate_efficacy の型を通る（0 本の回も本体が --out を書く）" \
-    "$PY_BIN" "$WORK/mut-gate-schema.py" "$ROOT/tests" "$ROOT/graphloops" "$ROOT/graphloops/graphs/review-loop.json" "$WORK/mut-empty.json"
-# 自動の腕（--auto）: 差分が足した Python の文と式から ast の 1 本の規則で作り、位置で当てる。作った変異も印の包みも構文が壊れない
-cat > "$WORK/mut-auto.py" <<'PYAUTO'
-import pathlib, sys
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-import mutate
-src = "def f(x, y, errs):\n    if x > 1 and y:\n        raise ValueError('x')\n    errs.append(x)\n    errs += [1]\n    z = 1 if x else 2\n    if x: raise KeyError\n    w = x or y\n"
-arms = mutate.auto_arms_for("graphloops/engine/x.py", src, {2, 3, 4, 5, 6, 7, 8}, every=True)   # 畳む前の全部のセクション（畳みは mut-narrow）
-# graphloops/tests/ でない graphloops 配下の相対パスなら suite は graphloops のはず（graphloops/tests/run.sh を撃つ側）
-assert all(a["suite"] == "graphloops" for a in arms), "graphloops 配下の相対パスから作った腕の suite が graphloops になっていない"
-# or/and の項は種類のラベルだけでなく、置く値（and は True・or は False）も種類ごとに正しいはず
-and_news = sorted({a["auto"]["new"] for a in arms if a["title"].startswith("and:")})
-or_news = sorted({a["auto"]["new"] for a in arms if a["title"].startswith("or:")})
-kinds = sorted({a["title"].split(":")[0] for a in arms})
-ok = 0
-for a in arms:
-    x = a["auto"]
-    compile(src[:x["start"]] + x["new"] + src[x["end"]:], "m", "exec")
-    ok += 1
-ins = [i for a in arms for i in mutate.auto_marker(src, a, pathlib.Path("/tmp/h"))]
-t = src
-for pos, _, _, s in sorted(ins, key=lambda x: (-x[0], x[1], x[2])):
-    t = t[:pos] + s + t[pos:]
-compile(t, "mk", "exec")
-line2 = t.splitlines()[1]
-outer = line2.index(":2:7:cond") < line2.index(":2:7:and")
-mid = [a["id"] for a in arms if not mutate.auto_marker(src, a, pathlib.Path("/tmp/h"))]
-sd = mutate.scratch_dir(arms[0]["id"])  # 撃つ段の作業場: id の / と : で mkdtemp が落ちない
-scratch = sd.is_dir() and sd.parent.resolve() == mutate.run_root().resolve()
-sd.rmdir()
-# ast の行番号は \n・\r\n・\r だけを行末に数える。\x0c・\x85・U+2028 などを含むファイルでも、腕の範囲（offset）が文の本文に当たるはず
-for odd in ("\u2028", "\x0c", "\x85", "\x1c"):
-    src2 = f"def f(x, errs):\n    s = 'a{odd}b'\n    if x > 1:\n        errs.append(x)\n"
-    segs = {src2[a["auto"]["start"]:a["auto"]["end"]] for a in mutate.auto_arms_for("a.py", src2, {3, 4}, every=True)}
-    assert segs and segs <= {"x > 1", "errs.append(x)", "if x > 1:\n        errs.append(x)"}, f"行を割る文字 {odd!r} の後で腕の範囲がずれた: {segs}"
-print("kinds=" + ",".join(kinds), f"compiled={ok}/{len(arms)}", f"outer_first={outer}", "unmarked=" + ",".join(i.split(":", 2)[2] for i in mid),
-      "anchor=" + repr(mutate.anchor_problem(mutate.ROOT, arms[0])), f"scratch={scratch}",
-      f"and_new={and_news} or_new={or_news}")
-PYAUTO
-expect_output 0 "kinds=and,cond,ifexp,or,stmt compiled=11/11 outer_first=True unmarked=7:10:stmt anchor='' scratch=True and_new=['True'] or_new=['False']" "--auto: 条件・and/or の項・条件式・文から腕を作り、変異も印の包みも構文を壊さず、同じ位置では外側の式の印が外に来る（行の途中の文には印を差さない）。graphloops 配下の相対パスは suite も graphloops。撃つ段の作業場も id から作れる" \
-    "$PY_BIN" "$WORK/mut-auto.py" "$ROOT/tests"
-# 印の帰属: 印の行を『どの台本が通したか』に帰属させる書式は graphloops/tests/parallel.py が正本で、tests/mutate.py が読む。
-# 同じプロセスの中はスレッドの名前、子のプロセスは作業場の名前の印（印の写しの回だけ挟む）。どちらも無い印は帰属できない（?）
-cat > "$WORK/mut-owner.py" <<'PYOWN'
-import os, pathlib, subprocess, sys, tempfile, threading
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-sys.path.insert(0, sys.argv[2])
-import mutate, parallel
-assert (parallel.TEST_THREAD, parallel.TAG) == (mutate.OWNER_THREAD, "GLT~"), "parallel.py と mutate.py の印の書式が揃っていない"
-# 普段の回を見るので、印の写しの中で走る回（外側の marker_run が GL_MARK_OWNERS を立てて台本一式を回す）に継いだ値を落とす——
-# 継いだまま見ると、印の写しがこの検査で赤になり、赤い印の写しの回として撃つ腕の選び方が崩れる（実測 2026-09-27: 固めた基点の印の写しの赤はこの 1 件だけ）
-os.environ.pop("GL_MARK_OWNERS", None)
-d = pathlib.Path(tempfile.mkdtemp())
-hits = d / "hits.txt"
-src = "def f(x):\n    if x:\n        return 1\n    return 0\n"
-arm = mutate.auto_arms_for("graphloops/engine/x.py", src, {2})[0]
-t = src
-for pos, _, _, s in sorted(mutate.auto_marker(src, arm, hits), key=lambda x: (-x[0], x[1], x[2])):
-    t = t[:pos] + s + t[pos:]
-(d / "m.py").write_text(t + "import sys\nf(1)\n", encoding="utf-8")
-seen = {}
-
-
-def in_thread():
-    exec(compile(t, "m", "exec"), g := {})
-    g["f"](1)
-
-
-# 1) 台本のスレッド（parallel.run_all が名前を付ける）の中で通った印は、その台本に帰属する。作業場の名前の印は GL_MARK_OWNERS の回だけ
-def test_probe():
-    in_thread()
-    _td, ws = parallel.workspace("gl-probe-")
-    seen["ws_plain"] = "GLT~" in ws.name
-    os.environ["GL_MARK_OWNERS"] = "1"
-    try:
-        _td2, ws2 = parallel.workspace("gl-probe-")
-        seen["ws"] = ws2
-        # 2) 子のプロセスは作業場を cwd に起動すれば帰属する（呼び元は何も渡さない）
-        subprocess.run([sys.executable, str(d / "m.py")], cwd=ws2, check=True)
-    finally:
-        del os.environ["GL_MARK_OWNERS"]
-
-
-test_probe.__code__ = test_probe.__code__.replace(co_filename=str(d / "simulate.py"))
-parallel.run_all([test_probe])
-# 3) 作業場の外の子・台本の外のスレッドは帰属できない
-subprocess.run([sys.executable, str(d / "m.py")], cwd=d, check=True)
-th = threading.Thread(target=in_thread)
-th.start(); th.join()
-ids, cover = mutate.read_hits(hits)
-(d / "red.py").write_text("print('  FAIL red-for-test')\nraise SystemExit(1)\n", encoding="utf-8")
-(d / "late.py").write_text(f"import pathlib\npathlib.Path({str(d / 'late-ran')!r}).touch()\n", encoding="utf-8")
-ff = mutate.run_selected(d, {"red.py": ["t"], "late.py": ["t"]}, failfast=True)
-ff_stops = ff["rc"] != 0 and not (d / "late-ran").exists()
-# 結果は 1 行に書く: Windows では下の見送りの行が間に入り、2 行に割った期待が続きの行として当たらなかった（実測 2026-09-26: windows-latest）
-head = (f"ids={ids == [arm['id']]} cover={cover.get(arm['id'])} ws_plain={seen['ws_plain']} tagged={'GLT~simulate.py~test_probe~' in seen['ws'].name}"
-        f" name_back={threading.current_thread().name == 'MainThread'}"
-        # スレッドの名前だけで帰属する（作業場の印の無い cwd でも）——上の台本の印は子の作業場の印でも帰属するので、別に見る
-        f" by_thread={mutate.owner_of(mutate.OWNER_THREAD + 'a.py~t', str(d)) == 'a.py~t'} ff_stops={ff_stops}")
-# 止める信号の後の run_group は、起動した最中に止められた子も・その後に起動する子も『stopped』で返し、赤（Killed）と読ませない
-if os.name == "posix":
-    import time
-    lock = parallel.creator_lock(d)   # 眠る子の寿命をこの台本に縛る（止める側が壊れた回にも子が残らない）
-    rdy, got = d / "ready", {}
-    th = threading.Thread(target=lambda: got.update(r=mutate.run_group(
-        [sys.executable, "-c", parallel.hold_code(600, f"import pathlib; pathlib.Path({str(rdy)!r}).touch(); "), lock], cwd=d)))
-    th.start()
-    while th.is_alive() and not rdy.exists():
-        time.sleep(0.05)
-    mutate.STOPPING.set()
-    mutate.stop_groups()
-    th.join()
-    t0 = time.monotonic()
-    after = mutate.run_group([sys.executable, "-c", parallel.hold_code(600), lock], cwd=d)
-    after = (after, time.monotonic() - t0 < 300)
-    try:
-        mutate.run_selected(d, {"x.py": ["t"]})
-        raised = False
-    except mutate.Stopped:
-        raised = True
-    # 止める信号の後に取り出された腕は、写しを作らずに Stopped で抜ける
-    try:
-        mutate.one({"id": "x", "title": "検査用", "file": "tests/run.sh", "suite": "root"})
-        one_stopped = False
-    except mutate.Stopped:
-        one_stopped = True
-    print(f"{head} stop={got.get('r')} after={after} raised={raised} one_stopped={one_stopped}")
-else:
-    print("  ok   run_group の止める信号 # SKIP process-group: posix のプロセスグループ（killpg）に頼る")
-    print(f"{head} stop=('stopped', '') after=(('stopped', ''), True) raised=True one_stopped=True")
-PYOWN
-expect_output 0 "ids=True cover=['?', 'simulate.py~test_probe'] ws_plain=False tagged=True name_back=True by_thread=True ff_stops=True stop=('stopped', '') after=(('stopped', ''), True) raised=True one_stopped=True" "印の帰属: 台本のスレッドの中の印と、印の写しの回に台本の作業場で起動した子の印はその台本に、台本の外のスレッド・作業場の外の子の印は ? に帰属する（普段の回は作業場の名前を変えない）。止める信号の後の run_group は stopped を返し、腕は Stopped で抜ける" \
-    "$PY_BIN" "$WORK/mut-owner.py" "$ROOT/tests" "$ROOT/graphloops/tests"
-# Google 型の絞り（1 行 1 本・効かない行）と、行を通した台本だけで撃つ・一式での確かめ直しは --confirm-survivors の回だけ・赤の出どころ
-cat > "$WORK/mut-narrow.py" <<'PYNAR'
-import contextlib, pathlib, sys, tempfile
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-import mutate
-src = ("import logging, time\nX = 1 if time else 2\n\n\ndef f(a, b, log):\n    if a and b:\n        raise ValueError('x')\n"
-       "    logging.info('hi')\n    time.sleep(0)\n    log.debug('d')\n    if a: raise KeyError\n    print('kept')\n")
-lines = set(range(1, 13))
-pruned = []
-arms = mutate.auto_arms_for("graphloops/engine/x.py", src, lines, pruned=pruned)
-every = mutate.auto_arms_for("graphloops/engine/x.py", src, lines, every=True)
-per_line = {}
-for x in arms:
-    per_line[x["id"].split(":")[2]] = per_line.get(x["id"].split(":")[2], 0) + 1
-kinds6 = [x["title"].split(":")[0] for x in arms if x["id"].split(":")[2] == "6"]
-why = sorted({p["reason"].split("（")[0] for p in pruned})
-arid = sorted(p["title"].split(": ")[1].split("(")[0] for p in pruned if p["reason"].startswith("効かない"))
-infn = {x["id"].split(":")[2]: x["auto"]["in_function"] for x in arms}
-print(f"one_per_line={max(per_line.values()) == 1} line6={kinds6} every={len(every)}>{len(arms)} pruned={len(pruned)}=={len(every) - len(arms)}"
-      f" why={why} arid={arid} module_line={infn['2']} fn_line={infn['6']}")
-
-# one の撃ち分け: 台本の走らせ方を差し替え、どちらが呼ばれたかを見る
-d = pathlib.Path(tempfile.mkdtemp())
-(d / "repo").mkdir()
-calls = []
-leased = []
-@contextlib.contextmanager
-def fake_lease(tag, a=None):
-    leased.append(tag)
-    yield d / "repo", d
-mutate.lease = fake_lease
-mutate.mutate = lambda repo, a: None
-state = {"sel": 0, "full": 1}
-mutate.run_selected = lambda repo, tests, failfast=False: calls.append(("sel", tests, failfast)) or {"rc": state["sel"], "failed": ["F sel"] if state["sel"] else [], "tail": [], "selected": True}
-mutate.run_suite = lambda repo, suite, failfast=False, env=None: calls.append(("full", suite, failfast)) or {"rc": state["full"], "failed": ["F full"] if state["full"] else [], "tail": []}
-base = {"id": "auto:graphloops/engine/x.py:6:7:cond", "title": "cond: a", "file": "graphloops/engine/x.py", "suite": "graphloops",
-        "auto": {"start": 0, "end": 0, "new": "False", "stmt": False, "in_function": True}}
-out = []
-def shot(cover, in_fn=True, confirm=False, sel=0, full=1):
-    calls.clear(); mutate.CONFIRM = confirm; state.update(sel=sel, full=full)
-    a = {**base, "cover": cover, "auto": {**base["auto"], "in_function": in_fn}}
-    r = mutate.one(a)
-    return [c[0] for c in calls], r
-c, r = shot(["simulate_review.py~test_b", "simulate.py~test_a"])
-out.append(f"narrow={c} tests={calls[0][1]} failfast={calls[0][2]} status={r['status']} selected={r.get('selected')}")
-c, r = shot(["simulate.py~test_a", "?"])
-out.append(f"unknown={c}")
-c, r = shot(["simulate.py~test_a"], in_fn=False)
-out.append(f"module={c}")
-c, r = shot(["other.py~test_z"])
-out.append(f"outside={c}")
-c, r = shot(["simulate.py~test_a"], confirm=True)
-out.append(f"confirm={c} {r['status']} {r.get('attribution')}")
-c, r = shot(["simulate.py~test_a"], sel=1)
-out.append(f"red_narrow={c} {r.get('attribution')}")
-c, r = shot(["?"])
-out.append(f"red_full={r.get('attribution')}")
-# 証拠は帰属で外さない（unrelated も印が現れていれば証拠）。記録には一覧で見える
-res = {"marker": {"placed": ["u1", "g1"], "seen": ["u1", "g1"], "rc": 0}, "control": {"root": {"rc": 0}}, "pruned": [{"id": "p1"}],
-       "arms": [{"id": "u1", "title": "u", "status": "Killed", "own": False, "attribution": "unrelated"},
-                {"id": "g1", "title": "g", "status": "Survived", "own": False, "selected": True}]}
-s = mutate.evaluate(res, [{"id": "u1"}, {"id": "g1"}])
-g = mutate.gate_efficacy({**res, "summary": s})
-out.append(f"evidence={bool(res['arms'][0]['evidence'])} unrelated={s['unrelated']} narrowed_green={s['narrowed_green']} pruned={s['pruned']}"
-           f" note={'確かめていない' in g['arms'][1].get('note', '')} material={'pruned' in g['material'].get('detail', '')}")
-out.append(f"leased={len(leased)}")
-print(" ".join(out))
-PYNAR
-expect_output 0 "one_per_line=True line6=['cond'] every=11>5 pruned=6==6 why=['1 行 1 本', '効かない行'] arid=['log.debug', 'logging.info', 'time.sleep'] module_line=False fn_line=True
-narrow=['sel'] tests={'graphloops/tests/simulate.py': ['test_a'], 'graphloops/tests/simulate_review.py': ['test_b']} failfast=True status=Survived selected=True unknown=['full'] module=['full'] outside=['full'] confirm=['sel', 'full'] Killed unrelated red_narrow=['sel'] narrowed red_full=unattributed evidence=True unrelated=['u1'] narrowed_green=['g1'] pruned=1 note=True material=True leased=7" "Google 型の絞り: 自動の腕は 1 行 1 本（cond を残す）・効かない行（ログ・待ち）は作らず pruned に理由つき（--every-node 相当で全部）。行を通した台本が全部分かる関数の中の行だけ、その台本で撃つ（? ・import の時の行・一覧の外の台本は一式）。一式の確かめ直しは --confirm-survivors の回だけで、赤の出どころは記録に残り証拠は外さない。--gate-efficacy は一式で確かめていない緑と pruned を言う" \
-    "$PY_BIN" "$WORK/mut-narrow.py" "$ROOT/tests"
-cat > "$WORK/mut-pytest.py" <<'PYPYT'
-import json, os, pathlib, sys, tempfile
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-import mutate
-out = []
-# 1) 起動方法の頭（版の固定）は、宣言の suite の段のどれかの頭と同じで、その段は置き場を丸ごと渡す
-decl = json.loads((pathlib.Path(sys.argv[2]) / ".review-checks.json").read_text(encoding="utf-8"))
-out.append("decl_bound=" + str(any(s["argv"][:len(mutate.PYTEST)] == mutate.PYTEST and s["argv"][-1] == mutate.PYDIR for s in decl["suite"])))
-# 2) 撃ち方の選び方（基点に置き場のテストのファイルが 2 本）
-b = pathlib.Path(tempfile.mkdtemp())
-(b / mutate.PYDIR).mkdir(parents=True)
-for f in ("test_a.py", "test_b.py"):
-    (b / mutate.PYDIR / f).write_text("", encoding="utf-8")
-mutate.base = lambda: b
-auto = {"start": 0, "end": 0, "new": "False", "stmt": False, "in_function": True}
-arm = lambda pc, cover=None, **k: {"id": "auto:graphloops/engine/x.py:6:7:cond", "title": "cond: a", "file": "graphloops/engine/x.py",
-                                   "suite": "graphloops", "auto": {**auto, **k}, **({"pytest_cover": pc} if pc else {}),
-                                   **({"cover": cover} if cover else {})}
-pick = lambda *a, **k: mutate.pytest_pick(arm(*a, **k))
-out.append(f"nodes={pick(['test_a.py::t1', 'test_a.py::t2'])} all_files={pick(['test_a.py::t1', 'test_b.py::u'])[1]}"
-           f" long={pick(['test_a.py::t' + 'x' * 9000])} unknown={pick(['test_a.py::t1', '?'])} import={pick(['test_a.py::t1'], in_function=False)}"
-           f" none={pick(None)} list={mutate.pytest_pick({'id': 'l1'})}")
-# 3) pytest の赤の読み方と起動方法（node id なら -n を付けない、-x は failfast の回だけ、印の変数は子に渡さない、子は置き場を cwd に起動する）
-seen = {}
-def fake_group(argv, cwd, env=None, failfast=False, sub=""):
-    seen.update(argv=argv, env=env, sub=sub)
-    # 本物の子は tests/pytest_nodes.py が結果を PYTEST_NODES_OUT の JSON に書き、run_pytest はそれを読む（出力の字は読まない）。
-    # 偽の出力の FAILED・ERROR の行を同じ形の JSON に写す（node id に :: の在る物は落ちたテスト、無い物は集められなかったファイル）
-    ids = [ln.split()[1] for ln in seen["ret"][1].splitlines() if ln.split()[:1] in (["FAILED"], ["ERROR"])]
-    if env and env.get("PYTEST_NODES_OUT"):
-        # 結果を書く口（-p pytest_nodes と、その置き場を足した PYTHONPATH）を落とすと、本物の子は JSON を書かない
-        assert any(argv[i:i + 2] == ["-p", "pytest_nodes"] for i in range(len(argv))), argv
-        assert env["PYTHONPATH"].split(os.pathsep)[0] == str(mutate.PYTEST_NODES), env["PYTHONPATH"]
-    if env and env.get("PYTEST_NODES_OUT") and not seen.get("nojson"):
-        pathlib.Path(env["PYTEST_NODES_OUT"]).write_text(json.dumps(
-            {"collected": [], "deselected": 0, "failed": [i for i in ids if "::" in i], "errors": [i for i in ids if "::" not in i]}), encoding="utf-8")
-    return seen["ret"]
-mutate.run_group = fake_group
-os.environ[mutate.PYTEST_MARK] = "?"
-reads = []
-for ret in ((1, "x\nFAILED test_a.py::t1 - AssertionError: y\nERROR test_b.py::u\n"), (1, "件数のチェック\n"), (2, "ERROR test_a.py\n"), (2, ""), (5, ""), (4, ""),
-            (4, "ERROR test_a.py\n"), (0, "")):
-    seen["ret"] = ret
-    r = mutate.run_pytest(pathlib.Path("."), ["test_a.py::t1"], failfast=True)
-    reads.append(f"{r['rc']}:{','.join(r['failed'])}")
-# 結果の JSON が書かれなかった回（起動の失敗など）は、rc が 1 で FAILED の行が出ていても赤と数えない
-seen.update(ret=(1, "FAILED test_a.py::t1 - AssertionError: y\n"), nojson=True)
-assert mutate.run_pytest(pathlib.Path("."), ["test_a.py::t1"], failfast=True)["rc"] == "no-test", "結果を読めない回を赤と数えた"
-del seen["nojson"]
-del os.environ[mutate.PYTEST_MARK]
-n_nodes, x_nodes, mark_env = "-n" in seen["argv"], "-x" in seen["argv"], mutate.PYTEST_MARK in seen["env"]
-mutate.run_pytest(pathlib.Path("."), [mutate.WHOLE])
-out.append(f"reads={reads} n_nodes={n_nodes} x={x_nodes} n_whole={seen['argv'][seen['argv'].index('-n') + 1]} x_whole={'-x' in seen['argv']}"
-           f" mark_env={mark_env} sub={seen['sub']}")
-# 4) one の撃ち分け: 台本と pytest の走らせ方を差し替え、呼ばれた順を見る
-d = pathlib.Path(tempfile.mkdtemp())
-(d / "repo").mkdir()
-calls, state = [], {}
-mutate.copy = lambda tag: (d / "repo", d)
-mutate.mutate = lambda repo, a: None
-def fake_py(repo, args, failfast=False):
-    whole = args == [mutate.WHOLE]
-    calls.append("pyall" if whole else "py")
-    rc = state["pyall" if whole else "py"]
-    return {"rc": rc, "failed": ["test_a.py::t1"] if rc == 1 else [], "tail": []}
-mutate.run_pytest = fake_py
-mutate.run_selected = lambda repo, tests, failfast=False: calls.append("sel") or {"rc": state["sel"], "failed": ["F sel"] if state["sel"] else [], "tail": [], "selected": True}
-mutate.run_suite = lambda repo, suite, failfast=False, env=None: calls.append("full") or {"rc": state["full"], "failed": ["F full"] if state["full"] else [], "tail": []}
-def shot(pc, cover=("simulate.py~test_a",), stage=True, confirm=False, py=0, pyall=0, sel=0, full=0):
-    calls.clear(); mutate.PYTEST_STAGE = stage; mutate.CONFIRM = confirm; state.update(py=py, pyall=pyall, sel=sel, full=full)
-    r = mutate.one(arm(pc, list(cover) if cover else None))
-    return f"{'+'.join(calls)}:{r['status']}:{r.get('attribution')}"
-P = ["test_a.py::t1"]
-out.append("one=" + " ".join([
-    shot(P, py=1),                                    # pytest が赤 → 打ち切り
-    shot(["?"], pyall=1),                             # 帰属できない → pytest 一式で赤
-    shot(P, sel=1),                                   # pytest が緑 → 台本の道も撃つ（台本だけが殺す腕を残す）
-    shot(P),                                          # 両方緑
-    shot(P, confirm=True, pyall=1),                   # 確かめ直し: 台本一式も緑 → pytest 一式で赤
-    shot(P, cover=None),                              # 台本は通らない → 台本は撃たない
-    shot(P, cover=None, py="no-test"),                # 台本は通らず pytest も撃てない
-    shot(P, py="no-test", sel=1),                     # pytest が撃てない → 台本の道
-    shot(P, stage=False, sel=1),                      # pytest の段を足さない回は今のまま
-]))
-calls.clear(); mutate.PYTEST_STAGE = True; mutate.CONFIRM = False; state.update(py=0, pyall=0, sel=0, full=0)
-g = mutate.one(arm(P, ["simulate.py~test_a"]))
-o = mutate.one(arm(P, None))
-out.append(f"flags=sel:{g.get('selected')}/pysel:{g.get('pytest_selected')}/how:{g['pytest']['how']} only:{o.get('pytest_only')}/pysel:{o.get('pytest_selected')}")
-# 5) evaluate: control の pytest が赤の回は、pytest の赤だけを証拠にしない（台本の赤は残し、回は健全のまま）
-res = {"marker": {"placed": ["k1", "k2", "g1", "n1"], "seen": ["k1", "k2", "g1"], "script_seen": ["k1"], "pytest_seen": ["k2", "g1"], "rc": 0},
-       "control": {"root": {"rc": 0}, "pytest": {"rc": 1}},
-       "arms": [{"id": "k1", "title": "t", "status": "Killed", "own": False, "attribution": "narrowed"},
-                {"id": "k2", "title": "t", "status": "Killed", "own": False, "attribution": "pytest"},
-                {"id": "g1", "title": "t", "status": "Survived", "own": False, "pytest_only": True, "pytest_selected": True,
-                 "pytest": {"how": "nodes"}},
-                {"id": "n1", "title": "t", "status": "Survived", "own": False}]}
-s = mutate.evaluate(res, [{"id": i} for i in ("k1", "k2", "g1", "n1")])
-st = {r["id"]: (r["status"], bool(r["evidence"])) for r in res["arms"]}
-gate = {x["arm"].split()[0]: x.get("note", "") for x in mutate.gate_efficacy(res)["arms"]}
-out.append(f"eval={st} control_ok={s['control_ok']} py_ctl={s['pytest_control_ok']} by_pytest={s['by_pytest']} only={s['pytest_only']}"
-           f" how={s['pytest_how']} pysel_green={s['pytest_narrowed_green']} narrowed_green={s['narrowed_green']}")
-py_off = [("pytest の段を使っていない" in mutate.gate_efficacy(r)["material"].get("detail", "")) for r in
-          ({**res, "pytest_stage": "uv が PATH に無い"}, {**res, "marker": {**res["marker"], "pytest": {"rc": 1, "why": "印の写しの pytest が緑でない"}}}, res)]
-out.append(f"gate_g1={gate['g1']} gate_k2={gate['k2']} py_off={py_off}")
-# 6) 持ち越しの指紋: pytest の置き場と宣言を直すと自動の腕だけ撃ち直す（node id を名指さない一覧の腕は pytest を撃たないので持ち越す）
-fr = pathlib.Path(tempfile.mkdtemp())
-(fr / mutate.PYDIR).mkdir(parents=True)
-(fr / "x.py").write_text("x = 1\n", encoding="utf-8")
-la, aa = {"id": "l1", "file": "x.py"}, {"id": "a1", "file": "x.py", "auto": dict(auto)}
-fps = lambda: (mutate.fingerprint(fr, la), mutate.fingerprint(fr, aa))
-f0 = fps()
-(fr / mutate.PYDIR / "test_z.py").write_text("", encoding="utf-8")
-f1 = fps()
-(fr / ".review-checks.json").write_text("{}", encoding="utf-8")
-f2 = fps()
-out.append(f"fp_list_kept={f0[0] == f1[0] == f2[0]} fp_auto_moved={f0[1] != f1[1] != f2[1]}")
-print("\n".join(out))
-PYPYT
-expect_output 0 "decl_bound=True
-nodes=(['test_a.py::t1', 'test_a.py::t2'], 'nodes') all_files=files long=(['test_a.py'], 'files') unknown=(['.'], 'unknown_owner') import=(['.'], 'import_time') none=(None, 'no_cover') list=(None, 'not_auto')
-reads=['1:test_a.py::t1,test_b.py::u', '1:pytest の柵（fence）が赤', '2:test_a.py', 'no-test:', 'no-test:', 'no-test:', '4:test_a.py', '0:'] n_nodes=False x=True n_whole=4 x_whole=False mark_env=False sub=graphloops/tests/py
-one=py:Killed:pytest pyall:Killed:pytest_whole py+sel:Killed:narrowed py+sel:Survived:None py+sel+full+pyall:Killed:pytest_unrelated py:Survived:None py:RuntimeError:None py+sel:Killed:narrowed sel:Killed:narrowed
-flags=sel:True/pysel:True/how:nodes only:True/pysel:True
-eval={'k1': ('Killed', True), 'k2': ('Killed', False), 'g1': ('Survived', False), 'n1': ('NoCoverage', False)} control_ok=True py_ctl=False by_pytest=['k2'] only=['g1', 'k2'] how={'nodes': 1} pysel_green=['g1'] narrowed_green=[]
-gate_g1=Survived（台本は行を通さないので撃っていない。絞った pytest だけで緑。pytest 一式では確かめていない——--confirm-survivors で確かめ直せる） gate_k2=pytest の赤だが、壊していない写しの pytest も赤（control） py_off=[True, True, False]
-fp_list_kept=True fp_auto_moved=True" "pytest の段: 起動方法の頭は宣言の pytest の段と同じ版で、子は置き場を cwd にして置き場から見た node id で撃つ。行を通したテストの node id で絞り（長すぎる・全ファイルに及ぶならファイル単位、帰属できない・import の時の行は一式）、赤と読むのは rc 1 と、ERROR の行の在る rc 2・rc 4 だけ。自動の腕は pytest が赤なら打ち切り、緑・撃てないなら今の台本の道を必ず撃つ（台本が通らない行は撃たない）。確かめ直しは pytest 一式も。control の pytest が赤の回は pytest の赤だけを証拠にせず、--gate-efficacy は台本を撃っていない緑と、pytest の段が外れた回をそう言う。pytest の置き場と宣言は自動の腕の指紋にだけ入る" \
-    "$PY_BIN" "$WORK/mut-pytest.py" "$ROOT/tests" "$ROOT"
-# 腕の写しは版に入るファイルだけで、写しの腕の一覧は空（写しの --check が壊した字列で赤になり、生き残りを Killed と書かない）
-cat > "$WORK/mut-copy.py" <<'PYCOPY'
-import json, pathlib, subprocess, sys, tempfile
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-import mutate
-# 写しの元は自前の小さなリポジトリ（腕の一覧が空でない）——本物を元にすると、外側の実行器が既に空にした一覧を写して見分けられない
-src = pathlib.Path(tempfile.mkdtemp()) / "src"
-(src / "tests").mkdir(parents=True)
-(src / "tests" / "mutations.json").write_text('{"arms": [{"id": "z1"}]}\n', encoding="utf-8")
-(src / "tests" / "mutate.py").write_text("def anchor_problem(): pass\n", encoding="utf-8")
-(src / ".gitignore").write_text("ignored.txt\n", encoding="utf-8")
-(src / "ignored.txt").write_text("x\n", encoding="utf-8")
-subprocess.run(["git", "init", "-q"], cwd=src, capture_output=True)
-mutate.ROOT = src
-seen = {}
-def fake_suite(repo, suite, **_kw):
-    seen["arms"] = json.loads((repo / "tests" / "mutations.json").read_text(encoding="utf-8"))["arms"]
-    seen["git"] = (repo / ".git").is_dir() and not (repo / "ignored.txt").exists()
-    return {"rc": 1, "failed": ["x"], "tail": []}
-mutate.run_suite = fake_suite
-r = mutate.one({"id": "c1", "title": "t", "file": "tests/mutate.py", "suite": "root", "old": "def anchor_problem(", "new": "def anchor_problem_x("})
-print(f"arms_in_copy={len(seen['arms'])} git={seen['git']} status={r['status']}")
-PYCOPY
-expect_output 0 "arms_in_copy=0 git=True status=Killed" "腕の写しは腕の一覧を空にして台本を走らせ、.gitignore に当たる物は写さない（写しの --check で赤を作らない）" \
-    "$PY_BIN" "$WORK/mut-copy.py" "$ROOT/tests"
-# 写しの使い回し（lease）: 腕を撃った写しは基点に戻して照合し、次の腕へ渡す。前の腕の状態（壊した字列・.pyc・一時物）が次の腕に
-# 漏れれば偽の赤・偽の緑になるので、漏れの道ごとに、使い回すか捨てるかを見る
-cat > "$WORK/mut-lease.py" <<'PYLEASE'
-import os, pathlib, subprocess, sys, tempfile
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-import mutate
-tempfile.tempdir = str(pathlib.Path(tempfile.mkdtemp()))
-src = pathlib.Path(tempfile.mkdtemp()) / "src"
-(src / "tests").mkdir(parents=True)
-(src / "tests" / "mutations.json").write_text('{"arms": [{"id": "z1"}]}\n', encoding="utf-8")
-(src / "a.py").write_text("X = 1\n", encoding="utf-8")
-(src / "b.txt").write_text("p\n", encoding="utf-8")
-(src / ".gitignore").write_text(".pytest_cache/\n__pycache__/\n", encoding="utf-8")
-# 写しの台本: 前の腕の一時物が見えたら赤、a.X が 1 でなければ赤（読んだ値を出す）
-py = pathlib.Path(sys.executable).as_posix()
-(src / "tests" / "run.sh").write_text(
-    'if [ -e "$TMPDIR/leak" ]; then echo "  FAIL leak"; exit 1; fi\n: > "$TMPDIR/leak"\n'
-    f'"{py}" -c "import a, sys; a.X == 1 or print(\'  FAIL got=%d\' % a.X); sys.exit(a.X != 1)"\n', encoding="utf-8", newline="\n")
-subprocess.run(["git", "init", "-q"], cwd=src, capture_output=True)
-mutate.ROOT = src
-# cwd を読む口の無い OS（Windows）では、lease は写しを毎回捨てる。戻して照合する道を見るため、そこでは残っていないと答えさせる
-# （確かめられないときに捨てることは、下の unknown が見る）
-checks = mutate.lingering(src) is not None
-if not checks:
-    mutate.lingering = lambda d: False
-arm = lambda i, f, old, new: {"id": i, "title": i, "file": f, "suite": "root", "old": old, "new": new}
-# 同じファイルに同じ大きさの腕を続ける——.pyc が写しの木に残れば、2 本目は前の腕のバイトコードを読みうる（mtime の秒とサイズが同じ）
-rs = [mutate.one(x) for x in (arm("a1", "a.py", "X = 1", "X = 2"), arm("a2", "a.py", "X = 1", "X = 3"), arm("a3", "b.txt", "p", "q"))]
-out = [" ".join(f"{r['id']}={r['status']}:{','.join(r['killedBy']) or '-'}" for r in rs),
-       f"made={mutate.COPIES['made']} reused={mutate.COPIES['reused']}"]
-def after(fn):
-    mutate.COPIES.clear()
-    try:
-        with mutate.lease("t") as (repo, d):
-            fn(repo, d)
-    except RuntimeError:
-        pass
-    k = [k for k in mutate.COPIES if k.startswith("discarded:")]
-    return k[0].split(":", 1)[1].split("（")[0] if k else "kept"
-git = lambda *a: (lambda repo, d: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=repo, capture_output=True, check=True))
-def boom(repo, d):
-    raise RuntimeError("検査用")
-def stray_proc(repo, d):
-    stray_proc.p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], cwd=repo,
-                                    **({"start_new_session": True} if os.name == "posix" else {}))
-cases = {"stray": lambda repo, d: (repo / "stray.txt").write_text("x", encoding="utf-8"),
-         "emptydir": lambda repo, d: (repo / "emptydir").mkdir(),
-         "edit": lambda repo, d: (repo / "b.txt").write_text("z\n", encoding="utf-8"),
-         "pytest_cache": lambda repo, d: ((repo / ".pytest_cache" / "v").mkdir(parents=True), (repo / ".pytest_cache" / "v" / "x").write_text("1")),
-         "branch": git("checkout", "-q", "-b", "other"), "config": git("config", "x.y", "z"), "tag": git("tag", "t1"),
-         "failfast": lambda repo, d: mutate.run_group([mutate.BASH, "-c", "echo '  FAIL x'; sleep 30"], repo, failfast=True),
-         "raise": boom}
-out.append(" ".join(f"{k}={after(f)}" for k, f in cases.items()))
-answer = mutate.lingering
-mutate.lingering = lambda d: None
-out.append(f"unknown={after(lambda repo, d: None)}")
-mutate.lingering = answer
-# 残ったプロセスは cwd を読める OS だけで見る（読めない OS は上で残っていないと答えさせた）。実行の許可も Windows には無い
-left = after(stray_proc)
-stray_proc.p.kill()
-mode = after(lambda repo, d: os.chmod(repo / "b.txt", 0o755))
-out.append(f"lingering_ok={left.startswith('写しの置き場を cwd に') if checks else True}"
-           f" mode_ok={mode.startswith('写しの中身が基点と違う') if os.name == 'posix' else True}")
-with mutate.lease("f"):   # 棚に使い回せる写しを 1 つ置いてから、--fresh-copy がそれを使わないことを見る
-    pass
-mutate.FRESH = True
-mutate.COPIES.clear()
-for _ in range(2):
-    with mutate.lease("f"):
-        pass
-out.append(f"fresh_made={mutate.COPIES['made']} fresh_reused={mutate.COPIES['reused']} line={mutate.copies_line()}")
-print("\n".join(out))
-PYLEASE
-expect_output 0 "a1=Killed:got=2 a2=Killed:got=3 a3=Survived:-
-made=1 reused=2
-stray=写しの中身が基点と違う emptydir=写しの中身が基点と違う edit=写しの中身が基点と違う pytest_cache=kept branch=写しの .git が作った時と違う config=写しの .git が作った時と違う tag=写しの .git が作った時と違う failfast=子のグループを殺した raise=例外か止める信号で抜けた
-unknown=この OS では写しの置き場を cwd に持つプロセスを確かめられない
-lingering_ok=True mode_ok=True
-fresh_made=2 fresh_reused=0 line=写し: 作った 2 / 使い回した 0 / 捨てた（--fresh-copy） 2" "写しの使い回し: 腕の写しは基点に戻して次の腕へ渡し（.pyc と一時物は写しの外で腕ごとに消え、同じ大きさの腕が続いても前の腕を読まない）、余分な項目・空のディレクトリ・戻していない字列・.git の refs と config・子のグループを殺した腕・例外・残ったプロセス・残ったかを確かめられない OS では捨てる。.pytest_cache は消して使い回す。--fresh-copy は毎回作る" \
-    "$PY_BIN" "$WORK/mut-lease.py" "$ROOT/tests"
-# 撃ち比べ（--same-as）: 使い回しで撃った報告と、腕ごとに作り直して撃った結果を突き合わせる。撃たずに、選び方・比べ方・main の配線を見る
-cat > "$WORK/mut-sameas.py" <<'PYSAME'
-import json, pathlib, subprocess, sys, tempfile
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-import mutate
-ok = {"summary": {"control_ok": True, "copies": {"made": 2, "reused": 5}}, "control": {"root": {"rc": 0}}, "marker": {"rc": 0}}
-row = lambda i, st, f="a.py", ev="印": {"id": i, "status": st, "file": f, "evidence": ev if st == "Killed" else ""}
-# 選ばない腕（揺れうる t1・持ち越しの c1・撃てない i1・今の一覧に無い x9・一式の確かめ直しが時間切れの u1 と v1・pytest の段が時間切れの w1・台本の道が時間切れの y1・絞った台本の 1 本が時間切れの z1）を、選ぶ腕より
-# 前に置く——並びで選んでいれば当たる
-prev = {**ok, "arms": [row("k1", "Killed"), row("t1", "Timeout"), {**row("c1", "Killed"), "carried": True}, row("i1", "Ignored"),
-                       row("x9", "Killed"), {**row("u1", "Survived"), "confirm_rc": "timeout"},
-                       {**row("v1", "Survived"), "pytest": {"confirmed": "timeout"}}, {**row("w1", "Survived"), "pytest": {"rc": "timeout"}},
-                       {**row("y1", "Killed"), "script_rc": "timeout"}, {**row("z1", "Killed"), "timed_out": True},
-                       row("s1", "Survived"), row("k2", "Killed", "b.py"), row("k3", "Killed")]}
-out = [f"pick={mutate.same_as_pick(prev, {'k1', 's1', 'k2', 'k3', 'i1', 't1', 'c1', 'u1', 'v1', 'w1', 'y1', 'z1'})}"]
-same = {**ok, "arms": [row("k1", "Killed"), row("s1", "Survived")]}
-out.append(f"same={mutate.same_as_diff(prev, same)}")
-# 絞った台本の先の 1 本が赤・後の 1 本が時間切れでも、時間切れの印を残す
-real_group = mutate.run_group
-mutate.run_group = lambda argv, cwd, env=None, failfast=False: ("timeout", "") if argv[-1] == "late.py" else (1, "  FAIL other\n")
-out.append(f"sel_timeout={mutate.run_selected('.', {'early.py': ['t'], 'late.py': ['t']}).get('timed_out')}")
-# 先の台本が時間切れ・後の台本が赤でも、rc は後の台本の赤（並びで Timeout にしない）
-out.append(f"sel_rc={mutate.run_selected('.', {'late.py': ['t'], 'early.py': ['t']})['rc']}")
-mutate.run_group = real_group
-# 一覧の腕で pytest が当たらない赤のまま、台本の道の rc が撃てない台本（no-test）でも、ほかの台本の時間切れの印を残して選ばない
-import contextlib
-saved = {k: getattr(mutate, k) for k in ("lease", "mutate", "pytest_args", "named_nodes", "pytest_ready", "run_pytest", "run_selected")}
-@contextlib.contextmanager
-def lease(tag, a=None):
-    yield pathlib.Path(tempfile.mkdtemp()), None
-mutate.lease, mutate.mutate = lease, lambda repo, a: None
-mutate.pytest_args, mutate.named_nodes, mutate.pytest_ready = lambda a: (["x::y"], "nodes"), lambda a: ["x::y"], lambda: ""
-mutate.run_pytest = lambda repo, args, failfast=False: {"rc": 1, "failed": ["other::z"], "tail": []}
-mutate.run_selected = lambda repo, tests, failfast=False: {"rc": "no-test", "failed": [], "tail": [], "selected": True, "timed_out": True}
-parm = {"id": "p1", "title": "p1", "file": "f.py", "suite": "graphloops", "tests": {s: ["f"] for s in mutate.SCRIPTS}, "expect": "t_b"}
-pres = {"arms": [mutate.one(parm)], "marker": {"rc": 0, "placed": [], "seen": []}, "control": {"root": {"rc": 0}}}
-mutate.evaluate(pres, [parm])
-for k, v in saved.items():
-    setattr(mutate, k, v)
-out.append(f"pyred_timeout={pres['arms'][0]['status']}/{pres['arms'][0].get('timed_out')}/{mutate.same_as_pick(pres, {'p1'})}")
-cases = {"status": {**ok, "arms": [row("k1", "Survived")]},
-         "evidence": {**ok, "arms": [row("k1", "Killed", ev="")]},
-         "missing": {**ok, "arms": [row("zz", "Killed")]},
-         "none_shot": {**ok, "arms": [{**row("k1", "Killed"), "carried": True}]},
-         "unhealthy_now": {**same, "summary": {"control_ok": False}}}
-for k, res in cases.items():
-    out.append(f"{k}={len(mutate.same_as_diff(prev, res))}")
-for k, pv in {"partial": {**prev, "partial": True}, "no_reuse": {**prev, "summary": {"control_ok": True, "copies": {"made": 7, "reused": 0}}},
-              "old_report": {**prev, "summary": {"control_ok": True}},
-              "unhealthy_prev": {**prev, "summary": {"control_ok": False, "copies": {"made": 2, "reused": 5}}}}.items():
-    out.append(f"{k}={len(mutate.same_as_diff(pv, same))}")
-# main の配線: --same-as は FRESH を立て、--only が無ければ前の報告から選んだ腕だけを撃ち、突き合わせで終了コードを決める
-src = pathlib.Path(tempfile.mkdtemp()) / "src"
-(src / "tests").mkdir(parents=True)
-(src / "a.py").write_text("A = 1\nB = 2\n", encoding="utf-8")
-arms = [{"id": i, "title": i, "file": "a.py", "suite": "root", "old": o, "new": "Z = 0", "marker": {"where": "before"}} for i, o in (("k1", "A = 1"), ("s1", "B = 2"))]
-(src / "tests" / "mutations.json").write_text(json.dumps({"arms": arms}), encoding="utf-8")
-subprocess.run(["git", "init", "-q"], cwd=src, capture_output=True)
-tempfile.tempdir = str(pathlib.Path(tempfile.mkdtemp()))
-mutate.ROOT, mutate.ARMS_FILE = src, src / "tests" / "mutations.json"
-seen = {}
-def fake_shoot(a, res, fire, sel, fps, late, pend):
-    seen.update(fresh=mutate.FRESH, fire=sorted(x["id"] for x in fire))
-    res["arms"] += [{**row(x["id"], {"k1": "Killed", "s1": flip}[x["id"]]), "title": x["id"], "own": False, "failed": []} for x in fire]
-    res["control"], res["marker"] = {"root": {"rc": 0}}, {"rc": 0, "placed": [], "seen": ["k1"], "cover": {}, "skipped": {}}
-    return []
-mutate.shoot = fake_shoot
-rep = pathlib.Path(tempfile.mkdtemp()) / "prev.json"
-rep.write_text(json.dumps({**ok, "arms": [row("k1", "Killed"), row("s1", "Survived")]}), encoding="utf-8")
-codes = []
-for flip in ("Survived", "Killed"):
-    sys.argv = ["mutate.py", "--same-as", str(rep), "--out", str(rep.with_name("fresh.json"))]
-    mutate.FRESH = False
-    try:
-        mutate.main()
-    except SystemExit as e:
-        codes.append(e.code)
-out.append(f"main_fresh={seen['fresh']} fire={seen['fire']} codes={codes}")
-print(" ".join(out))
-PYSAME
-expect_output 0 "pick=['k1', 'k3', 's1', 'k2'] same=[] sel_timeout=True sel_rc=1 pyred_timeout=Killed/True/[] status=1 evidence=1 missing=1 none_shot=1 unhealthy_now=1 partial=1 no_reuse=1 old_report=1 unhealthy_prev=1 main_fresh=True fire=['k1', 's1'] codes=[0, 1]" "撃ち比べ: 同じファイルを壊す赤の組・生き残り・赤を 4 本まで選び（持ち越し・撃てない・揺れうる腕・今の一覧に無い腕は選ばない）、status と当たりの証拠の有無が食い違う・腕が欠ける・撃てた腕が 0 本・どちらかが不健全・前の報告が途中か使い回していないなら食い違い。--same-as は腕ごとに作り直して選んだ腕だけを撃ち、一致で 0" \
-    "$PY_BIN" "$WORK/mut-sameas.py" "$ROOT/tests"
-
-cat > "$WORK/mut-root.py" <<'PYROOT'
-import contextlib, io, json, os, pathlib, subprocess, sys, tempfile, time
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-T = sys.argv[1]
-sys.path.insert(0, T)
-import mutate
-PY = sys.executable
-tmp = pathlib.Path(tempfile.mkdtemp())
-ctl = pathlib.Path(tempfile.mkdtemp())
-env = {**os.environ, "TMPDIR": str(tmp), "TMP": str(tmp), "TEMP": str(tmp)}
-head = f"import os, pathlib, sys, time\nsys.path.insert(0, {T!r})\nimport mutate\n"
-live = subprocess.Popen([PY, "-c", head + f"r = mutate.run_root()\npathlib.Path({str(ctl / 'live')!r}).write_text(str(r))\n"
-                         f"while not pathlib.Path({str(ctl / 'go')!r}).exists():\n    time.sleep(0.05)\n"], env=env)
-t0 = time.monotonic()
-while not (ctl / "live").exists() and live.poll() is None and time.monotonic() - t0 < 120:
-    time.sleep(0.05)
-live_root = pathlib.Path((ctl / "live").read_text())
-# atexit を通らずに死んだ起動（SIGKILL と同じく後片付けが走らない）のルートと、消しかけの残り（ロックの無いルート）と、旧形式の写し
-subprocess.run([PY, "-c", head + "r = mutate.run_root()\n(r / 'x').write_text('x')\nprint(r)\nos._exit(0)\n"], env=env, check=True,
-               capture_output=True, text=True)
-dead = [p for p in tmp.glob("mutate-run-*") if p.name.split(".")[0] != live_root.name]
-(tmp / "mutate-run-zzzzzzzz").mkdir()
-(tmp / "mutate-x-legacy").mkdir()
-third = subprocess.run([PY, "-c", head + "print(mutate.run_root())\n"], env=env, capture_output=True, text=True, check=True)
-after = {p.name for p in tmp.iterdir()}
-(ctl / "go").touch()
-live.wait(timeout=120)
-end = {p.name for p in tmp.iterdir()}
-out = [f"dead_seen={len(dead) == 2} dead_swept={not any(p.exists() for p in dead)} live_kept={live_root.name in after and live_root.name + '.lock' in after}"
-       f" lockless_swept={'mutate-run-zzzzzzzz' not in after} legacy_kept={'mutate-x-legacy' in after}"
-       f" exit_clean={pathlib.Path(third.stdout.strip()).name not in after} live_clean={end == {'mutate-x-legacy'}}"]
-tempfile.tempdir = str(pathlib.Path(tempfile.mkdtemp()))
-src = pathlib.Path(tempfile.mkdtemp()) / "src"
-src.mkdir()
-(src / "a.txt").write_text("old\n", encoding="utf-8")
-(src / "b.py").write_text("x = 1\n", encoding="utf-8")
-subprocess.run(["git", "init", "-q"], cwd=src, capture_output=True)
-mutate.ROOT = src
-repo, d = mutate.copy("t1")
-(src / "a.txt").write_text("new\n", encoding="utf-8")
-repo2, d2 = mutate.copy("t2")
-probe = [PY, "-c", "import tempfile; print(tempfile.gettempdir())"]
-in_copy = pathlib.Path(mutate.run_group(probe, cwd=repo)[1].strip())
-outside = pathlib.Path(mutate.run_group(probe, cwd=src)[1].strip())
-out.append(f"under_root={d.parent == mutate.run_root()} same_base={(repo2 / 'a.txt').read_text(encoding='utf-8') == 'old' + chr(10)}"
-           f" child_tmp={in_copy.resolve() == (d / 'tmp').resolve()}"
-           f" outside_tmp={outside == pathlib.Path(subprocess.run(probe, cwd=src, capture_output=True, text=True).stdout.strip())}")
-real = mutate.shutil.copytree
-for exc in (OSError("検査用"), mutate.Stopped(15)):
-    def boom(*_a, **_k):
-        raise exc
-    mutate.shutil.copytree = boom
-    before = set(mutate.run_root().iterdir())
-    try:
-        mutate.copy("t3")
-        raised = None
-    except BaseException as e:
-        raised = type(e).__name__
-    out.append(f"{raised}_left={sorted(p.name for p in set(mutate.run_root().iterdir()) - before)}")
-mutate.shutil.copytree = real
-# 基点を写した直後に作業ツリーを動かす（a.txt と b.py を HEAD の中身へ戻す）。assume-unchanged の印の付いた c.py は基点の前に変える
-src = pathlib.Path(tempfile.mkdtemp()) / "src2"
-src.mkdir()
-git = lambda *a: subprocess.run(["git", "-C", str(src), "-c", "user.name=t", "-c", "user.email=t@t", *a], capture_output=True, check=True)
-for name, body in (("a.txt", "orig\n"), ("b.py", "x = 1\n"), ("c.py", "y = 1\n")):
-    (src / name).write_text(body, encoding="utf-8")
-git("init", "-q"); git("add", "-A"); git("commit", "-qm", "x"); git("update-index", "--assume-unchanged", "c.py")
-(src / "a.txt").write_text("changed\n", encoding="utf-8")
-(src / "b.py").write_text("x = 1\nif x:\n    f()\n", encoding="utf-8")
-(src / "c.py").write_text("y = 1\ng()\n", encoding="utf-8")
-real_index = (src / ".git" / "index").read_bytes()
-mutate.ROOT = src
-real_git = mutate.base_git
-def moving_git():
-    (src / "a.txt").write_text("orig\n", encoding="utf-8")
-    (src / "b.py").write_text("x = 1\n", encoding="utf-8")
-    return real_git()
-mutate.base_git = moving_git
-fired = []
-def fake_shoot(_a, res, fire, sel, fps, late, pend):
-    fired.extend(x["id"] for x in fire)
-    res["control"] = {"root": {"rc": 0}}
-    res["marker"] = {"rc": 0, "failed": [], "tail": [], "placed": [], "seen": [], "cover": {}, "skipped": {}}
-    return []
-mutate.shoot = fake_shoot
-arms = pathlib.Path(tempfile.mkdtemp()) / "arms.json"
-arms.write_text('{"arms": [{"id": "l1", "title": "l", "file": "a.txt", "suite": "root", "old": "changed", "new": "x", "marker": {"where": "at"}}]}',
-                encoding="utf-8")
-rep_out = arms.with_name("out.json")
-sys.argv = ["mutate.py", "--arms-file", str(arms), "--auto", "HEAD", "--changed-since", "HEAD", "--out", str(rep_out)]
-err = io.StringIO()
-try:
-    with contextlib.redirect_stderr(err):
-        mutate.main()
-    code = None
-except SystemExit as e:
-    code = e.code
-got = json.loads(rep_out.read_text(encoding="utf-8"))
-out.append(f"moved_code={code} fired={sorted(fired)} worktree_moved={got.get('worktree_moved')} moved_named={'b.py' in err.getvalue()}"
-           f" real_index_kept={(src / '.git' / 'index').read_bytes() == real_index}")
-print(" ".join(out))
-PYROOT
-expect_output 0 "dead_seen=True dead_swept=True live_kept=True lockless_swept=True legacy_kept=True exit_clean=True live_clean=True under_root=True same_base=True child_tmp=True outside_tmp=True OSError_left=[] Stopped_left=[] moved_code=1 fired=['auto:b.py:2:3:cond', 'auto:b.py:3:4:stmt', 'auto:c.py:2:0:stmt', 'l1'] worktree_moved=['a.txt', 'b.py'] moved_named=True real_index_kept=True" "写しのルート: 次の起動はロックの解けたルートとロックの無いルートだけを消し、生きたルート・旧形式の写しは触らない。写しは基点から作り、作る途中の例外・止める信号で置き場を残さず、写しの中の子だけ TMPDIR を作業場の下に向ける。--auto・--changed-since の差分と字列の検査は基点から取り（assume-unchanged の印も見ずに、本物の index は書かない）、基点の後に動いた作業ツリーは止めずに worktree_moved に残す" \
-    "$PY_BIN" "$WORK/mut-root.py" "$ROOT/tests"
-
-cat > "$WORK/mut-red.py" <<'PYRED'
-import pathlib, sys, types
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-import mutate
-out = []
-mutate.control = lambda suites, selected=None: {"root": {"rc": 0, "failed": [], "tail": []}}
-mutate.one = lambda x: {"id": x["id"], "title": x["title"], "status": "Survived", "own": False, "rc": 0, "failed": [], "killedBy": [], "tail": []}
-auto = {"start": 0, "end": 1, "new": "False", "stmt": False, "in_function": True}
-for rc in (2, 0):
-    mutate.marker_run = lambda arms, rc=rc: {"rc": rc, "failed": [], "tail": [], "placed": ["a1", "a2"], "seen": ["a1"],
-                                             "cover": {"a1": ["simulate.py~test_a"]}, "skipped": {}}
-    fire = [{"id": i, "title": i, "file": "f.py", "suite": "root", "auto": dict(auto)} for i in ("a1", "a2")]
-    res = {"schemaVersion": "1", "arms": [], "pruned": []}
-    mutate.shoot(types.SimpleNamespace(j=1, out=None), res, list(fire), fire, {"a1": "f", "a2": "f"}, lambda: False, lambda xs: [])
-    s = mutate.evaluate(res, fire)
-    st = {r["id"]: r["status"] for r in res["arms"]}
-    g = mutate.gate_efficacy(res)
-    a2 = next(x for x in g["arms"] if x["arm"].startswith("a2"))
-    out.append(f"rc{rc}: a1={st['a1']} a2={st['a2']} unrunnable={s['unrunnable']} unhealthy={'marker_unhealthy' in res}"
-               f" note={'印の写しが赤' in a2.get('note', '')} healthy={mutate.healthy(res)}")
-# 撃った腕の Survived も、印の写しが赤の回は NoCoverage に書き換えない
-for rc in (2, 0):
-    res = {"marker": {"placed": ["m1"], "seen": [], "rc": rc}, "control": {"root": {"rc": 0}},
-           "arms": [{"id": "m1", "title": "m", "status": "Survived", "own": False}]}
-    mutate.evaluate(res, [{"id": "m1"}])
-    out.append(f"eval_rc{rc}={res['arms'][0]['status']}")
-# 通ったが台本一式で撃つ腕の理由別の数と、差せない腕の数
-au = lambda i, **k: {"id": i, "auto": {**auto, **k}}
-sel = [au("n1"), au("u1"), au("i1", in_function=False), au("o1"), au("h1"), au("z1"), {"id": "l1"}]
-cover = {"n1": ["simulate.py~test_a"], "u1": ["?"], "i1": ["simulate.py~test_a"], "o1": ["other.py~test_b"], "z1": ["simulate.py~test_a"]}
-for x in sel:
-    if x["id"] in cover:
-        x["cover"] = cover[x["id"]]
-res = {"marker": {"placed": [x["id"] for x in sel[:6]] + ["s1"], "seen": ["n1", "u1", "i1", "o1", "l1"], "rc": 0, "skipped": {"s1": "式の途中の行"}},
-       "control": {"root": {"rc": 0}}, "arms": []}
-s = mutate.evaluate(res, sel)
-out.append(f"why={s['whole_suite_why']} unplaced={s['unplaced']}")
-body = "  ok   a\n  FAIL b — x\n  line after\n  ok   c\nTraceback (most recent call last):\nZeroDivisionError\n"
-mutate.run_group = lambda argv, cwd, env=None, failfast=False: (1, body)
-r = mutate.run_suite(pathlib.Path("."), "root", detail=True)
-plain = mutate.run_suite(pathlib.Path("."), "root")
-f = r["detail"]["fails"]
-out.append(f"detail={f[0]['line'] == 'FAIL b — x' and f[0]['after'] == ['  line after'] and r['detail']['end'][-1] == 'ZeroDivisionError'}"
-           f" plain_no_detail={'detail' not in plain}")
-print(" ".join(out))
-PYRED
-expect_output 0 "rc2: a1=Survived a2=Pending unrunnable=['a2'] unhealthy=True note=True healthy=False rc0: a1=Survived a2=NoCoverage unrunnable=[] unhealthy=False note=False healthy=True eval_rc2=Survived eval_rc0=NoCoverage why={'import_time': 1, 'outside_scripts': 1, 'unknown_owner': 1} unplaced=1 detail=True plain_no_detail=True" "印の写しが赤の回は、通らなかった自動の腕を撃たずに Pending（unrunnable に理由）にし、NoCoverage に書き換えない（緑の回は今のまま）。理由は marker_unhealthy に、赤の本文は detail に残る。通ったが台本一式で撃つ腕は理由別に、差せない腕は数で summary に出る" \
-    "$PY_BIN" "$WORK/mut-red.py" "$ROOT/tests"
-
-# auto_targets の差分読み: git そのものを差し替えて、数え無し／数え有りの @@ 見出し・削除だけの見出し・
-# +++ /dev/null（cur 無し）の後の見出し・diff には出るがディスクに無いファイル・未追跡の新しい .py は全行・
-# tests/ 配下の除外（tests/mutate.py だけは例外）・空白だけの名前・git 自体の失敗（None を返す）を 1 本で見る。
-# 実物の git repo でなく subprocess.run を差し替えるのは、実物の git では作れない組み合わせ
-# （+++ /dev/null の直後に件数を騙る見出し）まで狙って直に投げるため。
-cat > "$WORK/mut-auto-targets.py" <<'PYAT'
-import pathlib, sys, tempfile
-from types import SimpleNamespace
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-import mutate
-
-root = pathlib.Path(tempfile.mkdtemp())
-(root / "one.py").write_text("x = 1\ny = 2\n", encoding="utf-8")
-(root / "many.py").write_text("a=1\nb=2\nc=3\nd=4\ne=5\n", encoding="utf-8")
-(root / "whole.py").write_text("p=1\nq=2\np2=3\n", encoding="utf-8")
-(root / "empty_add.py").write_text("x = 1\n", encoding="utf-8")
-(root / "tests").mkdir()
-(root / "tests" / "skip.py").write_text("q = 1\n", encoding="utf-8")
-(root / "tests" / "mutate.py").write_text("# dummy\n", encoding="utf-8")
-# 空白だけの行を strip すると空になる名前。全角空白 1 字にするのは、Windows が末尾の空白（U+0020）を名前に持てず、
-# ASCII の空白だけの名前は作れないため（実測 2026-09-26: windows-latest で PermissionError）。U+3000 は str.strip() が落とす
-BLANK = "\u3000"
-(root / BLANK).write_text("blank name\n", encoding="utf-8")
-
-DIFF = """diff --git a/one.py b/one.py
---- a/one.py
-+++ b/one.py
-@@ -1,0 +2 @@ x = 1
-+y = 2
-diff --git a/many.py b/many.py
---- a/many.py
-+++ b/many.py
-@@ -3,0 +4,2 @@ c = 3
-+d = 4
-+e = 5
-diff --git a/empty_add.py b/empty_add.py
---- a/empty_add.py
-+++ b/empty_add.py
-@@ -3,1 +3,0 @@
--old line
-diff --git a/phantom.py b/phantom.py
---- a/phantom.py
-+++ b/phantom.py
-@@ -1,0 +2 @@
-+z = 1
-diff --git a/tests/mutate.py b/tests/mutate.py
---- a/tests/mutate.py
-+++ b/tests/mutate.py
-@@ -10,0 +11,2 @@ def x():
-+p = 1
-+q = 2
-diff --git a/gone.py b/gone.py
-deleted file mode 100644
---- a/gone.py
-+++ /dev/null
-@@ -1 +5,3 @@
--z = 1
-"""
-
-
-def fake_run(argv, **kw):
-    if argv[5] == "diff":
-        return SimpleNamespace(returncode=0, stdout=DIFF)
-    if argv[5] == "ls-files":
-        return SimpleNamespace(returncode=0, stdout=f"whole.py\ntests/skip.py\nghost.py\n{BLANK}\n")
-    raise AssertionError(f"想定外の git 呼び出し: {argv}")
-
-
-mutate.subprocess.run = fake_run
-tg = mutate.auto_targets("HEAD", root=root)
-whole_n = (root / "whole.py").read_text(encoding="utf-8").count("\n") + 1
-assert tg["one.py"] == {2}, f"数え無しの @@ 見出しが 1 行だけを拾えていない: {tg.get('one.py')}"
-assert tg["many.py"] == {4, 5}, f"数え有りの @@ 見出しが複数行を拾えていない: {tg.get('many.py')}"
-assert tg["tests/mutate.py"] == {11, 12}, f"tests/mutate.py 自身は tests/ の除外の例外のはずが: {tg.get('tests/mutate.py')}"
-assert "gone.py" not in tg, "+++ /dev/null（cur 無し）の後の見出しの件数を、消えたファイルの行として拾ってしまった"
-assert "empty_add.py" not in tg, "足す行が 0 本の見出し（削除だけ）を腕の対象に残してしまった"
-assert "phantom.py" not in tg, "diff には出るがディスクに無いファイルを対象に残してしまった（is_file のチェック）"
-assert tg["whole.py"] == set(range(1, whole_n + 1)), f"未追跡の新しい .py は全行のはずが: {tg.get('whole.py')}"
-assert "tests/skip.py" not in tg, "tests/ 配下の未追跡 .py が対象から除外されていない"
-assert "ghost.py" not in tg, "ls-files には出るがディスクに無い未追跡ファイルを対象に残してしまった（is_file のチェック）"
-assert BLANK not in tg, "空白だけの名前（strip すると空）を対象に残してしまった"
-
-
-def fail_diff(argv, **kw):
-    if argv[5] == "diff":
-        return SimpleNamespace(returncode=1, stdout="")
-    return SimpleNamespace(returncode=0, stdout="")
-
-
-mutate.subprocess.run = fail_diff
-assert mutate.auto_targets("HEAD", root=root) is None, "git diff が失敗した回で None を返さない"
-
-
-def fail_ls(argv, **kw):
-    if argv[5] == "diff":
-        return SimpleNamespace(returncode=0, stdout="")
-    return SimpleNamespace(returncode=1, stdout="")
-
-
-mutate.subprocess.run = fail_ls
-assert mutate.auto_targets("HEAD", root=root) is None, "git ls-files が失敗した回で None を返さない"
-print("AUTO_TARGETS_OK")
-PYAT
-expect_output 0 "AUTO_TARGETS_OK" "auto_targets: 数え無し・数え有りの @@ 見出し、削除だけの見出しは対象外、+++ /dev/null の後の見出しも対象外、diff には出るがディスクに無いファイルも対象外、未追跡の新しい .py は全行、tests/ 配下は未追跡でも対象外（tests/mutate.py だけ例外）、git 自体が失敗すれば None" \
-    "$PY_BIN" "$WORK/mut-auto-targets.py" "$ROOT/tests"
-
-# run_group: 時間切れでグループごと殺す・標準出力が先に閉じても子の終了を待つ（p.wait）・failfast は
-# 最初の「  FAIL 」の行だけで止めて rc を 1 にする（NO_TEST を含む行は対象外）・failfast=False では
-# 止めない・timer.cancel が効いて通常終了の後に時間切れの kill を撃たない、を実物の子プロセスで見る。
-cat > "$WORK/mut-rungroup.py" <<'PYRG'
-import os, sys, tempfile, time
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-sys.path.insert(0, sys.argv[1])
-import mutate
-
-# Windows の分岐が taskkill に渡す argv を、どの OS でも見る: mutate の os と subprocess だけを差し替え（モジュールそのものは
-# 書き換えない）、止める信号の後に起動した子へ run_group が送る語を記録する。本物の木が止まるかは Windows の実機の CI が見る
-import subprocess, types
-sent, born = [], []
-
-
-class Recorded(subprocess.Popen):
-    def __init__(self, *a, **k):
-        super().__init__(*a, **k)
-        born.append(self.pid)
-
-
-real_os, real_sp = mutate.os, mutate.subprocess
-mutate.os = types.SimpleNamespace(name="nt")
-mutate.subprocess = types.SimpleNamespace(**{**vars(subprocess), "Popen": Recorded,
-                                            "run": lambda argv, **k: sent.append(argv)})
-mutate.STOPPING.set()
-try:
-    got = mutate.run_group([sys.executable, "-c", "pass"], cwd=tempfile.gettempdir())
-finally:
-    mutate.os, mutate.subprocess = real_os, real_sp
-    mutate.STOPPING.clear()
-assert got == ("stopped", "") and sent == [["taskkill", "/T", "/F", "/PID", str(born[0])]], f"Windows の分岐の止め方: {got} {sent} {born}"
-
-if os.name != "posix":
-    print("  ok   run_group の腕 # SKIP process-group: この腕の時間切れと failfast の止め方は posix のプロセスグループ（killpg）で組んである（Windows の taskkill /T が本物の木を止めるかは実機で確かめていない。渡す argv は上で見た）")
-    print("RUNGROUP_OK")
-    sys.exit(0)
-
-root = tempfile.mkdtemp()
-import pathlib
-GL_TESTS = pathlib.Path(sys.argv[1]).resolve().parent / "graphloops" / "tests"
-sys.path.insert(0, str(GL_TESTS))
-import parallel
-lock = parallel.creator_lock(root)   # 下で起動する眠る子の寿命をこの台本に縛る
-
-
-def gone(pid, within=30):
-    """居なくなったか（回収待ちのゾンビも居ないと数える）。止まった子の消滅は非同期なので数え直す"""
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < within:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return True
-        st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-        if not st or st.startswith("Z"):
-            return True
-        time.sleep(0.1)
-    return False
-
-
-# 変異の腕が赤で台本を止める回（failfast のグループへの SIGKILL）: 台本の後始末（finally・ExitStack）は走らず、グループや
-# セッションを抜けた固定具の子に killpg は届かない。固定具の子の寿命を台本の生存に縛る 2 つの形（台本が握るロックを待つ
-# parallel.hold_code と、台本が握る標準入力の管の EOF）なら、台本が消えた時点で子も孫も終わる
-pids, own = pathlib.Path(root) / "fixture.pids", pathlib.Path(root) / "creator"
-own.mkdir()   # 台本のロックは自分の置き場に（この台本が root に握るロックと別の物）
-creator = f"""import os, subprocess, sys, time
-sys.path.insert(0, {str(GL_TESTS)!r})
-import parallel
-lock = parallel.creator_lock({str(own)!r})
-a = subprocess.Popen([sys.executable, "-c", parallel.hold_code(600, "os.setsid(); "), lock], stdout=subprocess.DEVNULL)
-b = subprocess.Popen([sys.executable, "-c", "import os, subprocess, sys; os.setsid(); g = subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.read()']); print(g.pid, flush=True); sys.stdin.read()"],
-                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-g = b.stdout.readline().strip()
-open({str(pids)!r}, "w").write(f"{{a.pid}} {{b.pid}} {{g}}")
-print("  FAIL 固定具の子と孫を起動した台本", flush=True)
-time.sleep(600)
-"""
-rc, out = mutate.run_group([sys.executable, "-c", creator], cwd=root, failfast=True)
-left = [int(x) for x in pids.read_text(encoding="utf-8").split()]
-assert rc == 1 and len(left) == 3 and all(gone(x) for x in left), f"SIGKILL で消えた台本の固定具の子が残った: rc={rc} {left}"
-
-# **時計に頼らない。** 本物の threading.Timer と固定の短い上限（0.1〜2 秒）で見ていたとき、機械の負荷で子の起動が
-# 遅れると上限を越えて赤くなった（実測 2026-09-25: load average 60〜112 の下で、この台本だけが差分と無関係に赤）。
-# 時間切れの仕掛けは偽の Timer に差し替え、発火は台本が決める（run_group は関数の中で import threading するので、
-# モジュールの属性を差し替えれば効く）。偽物は本物の Timer を作らないので、timer.cancel が抜けた写しでも
-# 生き残った Timer が検査を止めることも、古い pid に killpg を撃つことも無い
-import threading
-timers = []
-
-
-class FakeTimer:
-    """start と cancel を記録する。fire=True なら start の直後に別スレッドで一度だけ発火する（子は起動した後）"""
-    fire = False
-
-    def __init__(self, interval, fn):
-        self.fn, self.cancelled, self.started = fn, False, False
-        timers.append(self)
-
-    def start(self):
-        self.started = True
-        if FakeTimer.fire:
-            threading.Thread(target=self.fn, daemon=True).start()
-
-    def cancel(self):
-        self.cancelled = True
-
-
-threading.Timer = FakeTimer
-
-# 時間切れ: 発火する偽の Timer で、60 秒眠る子をグループごと殺して ("timeout", "") を返す。殺せていなければ
-# p.wait が子の自然終了（60 秒）まで返らないので、その半分より十分早く返ったことで殺したと言える
-FakeTimer.fire = True
-t0 = time.time()
-rc, out = mutate.run_group([sys.executable, "-c", parallel.hold_code(60), lock], cwd=root)
-dt = time.time() - t0
-assert (rc, out) == ("timeout", ""), f"時間切れが (\"timeout\", \"\") でない: {(rc, out)!r}"
-assert dt < 30, f"時間切れの後に子の自然終了まで待った（{dt:.2f}s）——グループを殺せていない疑い"
-FakeTimer.fire = False
-
-# p.wait(): 標準出力を先に閉じても、子が本当に終わるまで待って終了コードを取る（下限だけを見るので負荷では落ちない）
-child_close = "import sys, os, time\nsys.stdout.write('hi\\n'); sys.stdout.flush(); os.close(1)\ntime.sleep(0.3)\nsys.exit(7)\n"
-t0 = time.time()
-rc, out = mutate.run_group([sys.executable, "-c", child_close], cwd=root)
-dt = time.time() - t0
-assert rc == 7, f"標準出力が先に閉じた子の終了コードを取れていない（p.wait が抜けている疑い）: rc={rc!r}"
-assert dt >= 0.25, f"子の終了を待たずに返った（p.wait が抜けている疑い）: {dt:.2f}s"
-
-# failfast: 最初の「  FAIL 」の行だけを見てグループごと止め、rc は子の終了コードでなく 1
-child_fail = "print('  FAIL real')\nprint('should not appear')\nimport sys; sys.exit(3)\n"
-rc, out = mutate.run_group([sys.executable, "-c", child_fail], cwd=root, failfast=True)
-assert rc == 1, f"failfast で止めた回の rc は 1 のはずが: {rc!r}（子の終了コードをそのまま返している疑い）"
-assert "should not appear" not in out, "failfast が最初の FAIL 行で止まっていない（後の行まで読んでいる）"
-assert "  FAIL real" in out, "failfast で止める前に、当の FAIL 行自体を読み損ねている"
-
-# failfast=False なら「  FAIL 」の行が在っても止めず、子の終了コードをそのまま返す
-child_nofail = "print('  FAIL not stopped')\nprint('more output')\nimport sys; sys.exit(4)\n"
-rc, out = mutate.run_group([sys.executable, "-c", child_nofail], cwd=root, failfast=False)
-assert rc == 4, f"failfast=False なのに rc が子の終了コードでない: {rc!r}"
-assert "more output" in out, "failfast=False なのに FAIL 行で止まった（failfast の判定に懸かっていない）"
-
-# NO_TEST を含む「  FAIL 」行は「壊した行と無関係の拒否」なので failfast の対象にしない
-child_notest = f"print('  FAIL ' + {mutate.NO_TEST!r})\nprint('second line')\nimport sys; sys.exit(0)\n"
-rc, out = mutate.run_group([sys.executable, "-c", child_notest], cwd=root, failfast=True)
-assert rc == 0, f"NO_TEST を含む FAIL 行で誤って止めた（rc が子の終了コードでない）: rc={rc!r}"
-assert "second line" in out, "NO_TEST を含む FAIL 行で誤って早期に止めた（後の行を読んでいない）"
-
-# timer.cancel(): 通常終了のあとに、時間切れ用の Timer を取り消す（生き残ると後から kill を撃つ）。
-# **時間の源を差し替えて見る**（unittest.mock.patch）——本物の Timer と短い窓で見ていたとき、負荷の高い機械では子の
-# 起動が窓より遅れて Timer が先に撃ち、通常終了が timeout に倒れて赤になった（実測 2026-09-25: 負荷 88〜102 で 8 回中 6 回）
-from unittest import mock
-with mock.patch.object(threading, "Timer") as timer_cls:
-    rc, out = mutate.run_group([sys.executable, "-c", "print('quick')"], cwd=root)
-assert rc == 0, f"通常終了の rc が 0 でない: {rc!r}"
-timer = timer_cls.return_value
-assert timer.start.called, "時間切れ用の Timer を起動していない（差し替えが run_group に届いていない疑い）"
-assert timer.cancel.called, "timer.cancel() が呼ばれず、通常終了の後に時間切れの kill が撃てる形で残る"
-
-print("RUNGROUP_OK")
-PYRG
-expect_output 0 "RUNGROUP_OK" "run_group: Windows の分岐は taskkill /T /F /PID <子> を送る・時間切れでグループごと殺す・標準出力が先に閉じても子の終了を待つ・failfast は最初の FAIL 行だけで rc を 1 にする（NO_TEST を含む行や failfast=False では止めない）・timer.cancel が通常終了後の時間切れ kill を防ぐ" \
-    "$PY_BIN" "$WORK/mut-rungroup.py" "$ROOT/tests"
-
-# 自動の腕（--auto）の本命: 使い捨ての小さな git repo を tests/mutate.py の写しごと作り、base から
-# 見て「if を割ると検査が拾う行」「if を割っても誰も拾わない行」「誰も通らない行」「未追跡の新しい
-# .py」を足して撃つ。一覧の通常の腕（expect 持ち・marker 持ち）も同じ回で --files / --only /
-# --changed-since を通す。差分 0 本・存在しない rev・--gate-efficacy も同じ写しの上で見る。
-cat > "$WORK/mut-auto-e2e.py" <<'PYE2E'
-import json, pathlib, shlex, subprocess, sys, tempfile
-
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-
-REAL_TESTS = pathlib.Path(sys.argv[1])
-PY = sys.executable
-
-mini = pathlib.Path(tempfile.mkdtemp()) / "mini"
-mini.mkdir()
-(mini / "tests").mkdir()
-
-
-def git(*args, check=True):
-    r = subprocess.run(["git", "-C", str(mini), *args], capture_output=True, text=True, encoding="utf-8")
-    if check and r.returncode != 0:
-        raise AssertionError(f"git {' '.join(args)} が失敗: {r.stderr}")
-    return r
-
-
-def w(rel, text):
-    # bash が読む台本も書くので、Windows の text モードの改行の変換（\n → \r\n）を通さない
-    p = mini / rel
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(text, encoding="utf-8", newline="\n")
-
-
-# --- BASE 状態: calc.py はしきい値と classify だけ。run.sh は classify の検査だけ ---
-w("calc.py", "THRESHOLD = 0\n\n\ndef classify(n):\n    if n > THRESHOLD:\n        return \"pos\"\n    return \"non-pos\"\n")
-w("tests/mutate.py", (REAL_TESTS / "mutate.py").read_text(encoding="utf-8"))
-w("tests/mutations.json", json.dumps({"arms": [
-    {"id": "norm1", "title": "しきい値を壊す", "file": "calc.py", "suite": "root",
-     "old": "THRESHOLD = 0", "new": "THRESHOLD = 999", "expect": "classify は閾値超えで pos"},
-    # expect でなく marker で証拠を持つ通常の腕（marker_run の通常腕の分岐 = auto でない a.get("marker") の側を通す）
-    {"id": "norm2", "title": "pos の値をすり替える", "file": "calc.py", "suite": "root",
-     "old": 'return "pos"', "new": 'return "WRONG"', "marker": {"where": "before"}},
-]}, ensure_ascii=False))
-w("tests/check_classify.py",
-  "import sys, pathlib\n"
-  "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))\n"
-  "import calc\n"
-  "sys.exit(0 if calc.classify(5) == \"pos\" else 1)\n")
-
-
-def run_sh(checks):
-    body = "#!/usr/bin/env bash\nset -uo pipefail\nROOT=\"$(cd \"$(dirname \"$0\")/..\" && pwd)\"\n" \
-           f"PY={shlex.quote(PY)}\nfail=0; ran=0\n" \
-           "check() {\n  local desc=\"$1\"; shift\n  \"$@\" >/dev/null 2>&1\n  local rc=$?\n" \
-           "  ran=$((ran+1))\n  if [ \"$rc\" = 0 ]; then\n    echo \"  ok   $desc\"\n  else\n" \
-           "    echo \"  FAIL $desc\"\n    fail=1\n  fi\n}\n"
-    for desc, script in checks:
-        body += f'check "{desc}" "$PY" "$ROOT/tests/{script}"\n'
-    body += 'if [ "$fail" = 0 ]; then\n  echo "$ran 件すべて緑"\nelse\n  echo "$ran 件のうち失敗あり"\nfi\nexit "$fail"\n'
-    return body
-
-
-w("tests/run.sh", run_sh([("classify は閾値超えで pos", "check_classify.py")]))
-
-git("init", "-q")
-git("-c", "user.name=m", "-c", "user.email=m@m", "add", "-A")
-git("-c", "user.name=m", "-c", "user.email=m@m", "commit", "-qm", "base")
-BASE = git("rev-parse", "HEAD").stdout.strip()
-
-MUT = str(mini / "tests" / "mutate.py")
-
-
-def run_mutate(*args, out=None):
-    cmd = [PY, MUT, *args]
-    if out:
-        cmd += ["--out", str(out)]
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", cwd=mini, timeout=120)
-    return r
-
-
-# --- (2) 絞りに当たる一覧の腕も、--auto <rev> の Python の差分も 0 本 ---
-empty_out = mini / "empty.json"
-r = run_mutate("--only", "no-such-arm-7f3a", "--auto", BASE, out=empty_out)
-assert r.returncode == 1, f"差分 0 本のはずが exit {r.returncode}: {r.stdout}{r.stderr}"
-assert "撃つ腕が 0 本" in r.stderr, f"0 本の理由がエラーに出ていない: {r.stderr!r}"
-empty_doc = json.loads(empty_out.read_text(encoding="utf-8"))
-assert empty_doc["arms"] == [] and "empty" in empty_doc, f"--out に空の結果が書かれていない: {empty_doc}"
-
-# 絞り（--only）を添えると、同じ「差分 0 本」の rev でも auto 専用の「0 本」判定はバイパスされ、
-# 絞りが選んだ通常の腕（norm1）だけで撃つ（filtered が立っているときは autos の空を理由に止めない）
-r = run_mutate("--only", "norm1", "--auto", BASE)
-
-
-def direct_run():
-    """写しの台本を実行器と同じ起動方法（SUITES と run_group）で走らせた終了コードと出力の頭。実行器の要約は『件失敗』などの
-    行しか拾わず、bash が起きない・台本を読み違える回の理由が見えないので、赤の回の切り分けに添える（assert の文の中でだけ
-    呼ぶ）。run_group を通すので、止まらない台本も実行器と同じ時間切れと木ごとの止め方で止まる"""
-    sys.path.insert(0, str(REAL_TESTS))
-    import mutate as real
-    rc, out = real.run_group(real.SUITES["root"], mini)
-    return f"写しの台本を直接: rc={rc} 出力の頭 {out[:600]!r}"
-
-
-assert r.returncode == 0, f"絞りが在るのに auto の 0 本判定に止められた: exit {r.returncode}: {r.stdout}{r.stderr} / {direct_run()}"
-assert "撃つ腕が 0 本" not in r.stderr, f"絞りが在るのに auto の 0 本エラーが出た: {r.stderr!r}"
-
-# --- (3) --auto に存在しない rev ---
-r = run_mutate("--auto", "not-a-real-rev-zzz999")
-assert r.returncode == 2, f"存在しない rev のはずが exit {r.returncode}: {r.stdout}{r.stderr}"
-assert "git diff が取れない" in r.stderr, f"取れない理由がエラーに出ていない: {r.stderr!r}"
-
-# --- ここから差分を足す（BASE から見て未コミット）: if の生き死にが割れる 3 本 + 未追跡の 1 ファイル ---
-calc_ext = (
-    "\n\n"
-    "def guard(n):\n"
-    "    if n < 0:\n"
-    "        raise ValueError(\"negative\")\n"
-    "    return n\n"
-    "\n\n"
-    "def loud_but_uncaught(n):\n"
-    "    if n > 100:\n"
-    "        return \"big\"\n"
-    "    return \"small\"\n"
-    "\n\n"
-    "def dead_code(n):\n"
-    "    \"\"\"誰も呼ばない（裸の式の文は腕にしない）\"\"\"\n"
-    "    if n == 42:\n"
-    "        return \"meaning\"\n"
-    "    return \"none\"\n"
-    "\n\n"
-    "def seven(n):\n"
-    "    if n == 7: raise ValueError(\"seven\")\n"
-    "    return n\n"
-)
-with (mini / "calc.py").open("a", encoding="utf-8", newline="\n") as f:
-    f.write(calc_ext)
-w("extra.py", "def add_one(n):\n    if n is None:\n        raise ValueError(\"n required\")\n    return n + 1\n")
-w("tests/check_guard1.py",
-  "import sys, pathlib\n"
-  "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))\n"
-  "import calc\n"
-  "try:\n    calc.guard(-1)\nexcept ValueError:\n    sys.exit(0)\nsys.exit(1)\n")
-w("tests/check_guard2.py",
-  "import sys, pathlib\n"
-  "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))\n"
-  "import calc\n"
-  "try:\n    calc.guard(-2)\nexcept ValueError:\n    sys.exit(0)\nsys.exit(1)\n")
-w("tests/check_loud.py",
-  "import sys, pathlib\n"
-  "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))\n"
-  "import calc\n"
-  "calc.loud_but_uncaught(200)\n"
-  "sys.exit(0)\n")
-w("tests/check_extra.py",
-  "import sys, pathlib\n"
-  "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))\n"
-  "import extra\n"
-  "try:\n    extra.add_one(None)\nexcept ValueError:\n    sys.exit(0)\nsys.exit(1)\n")
-w("tests/check_seven.py",
-  "import sys, pathlib\n"
-  "sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))\n"
-  "import calc\n"
-  "try:\n    calc.seven(7)\nexcept ValueError:\n    sys.exit(0)\nsys.exit(1)\n")
-w("tests/run.sh", run_sh([
-    ("classify は閾値超えで pos", "check_classify.py"),
-    ("seven(7) は例外", "check_seven.py"),
-    ("guard(-1) は例外", "check_guard1.py"),
-    ("guard(-2) は例外", "check_guard2.py"),
-    ("loud_but_uncaught は落ちない", "check_loud.py"),
-    ("add_one(None) は例外", "check_extra.py"),
-]))
-
-# --- (1) 本命: --files で通常の腕（norm1）も選び、--auto で足した行から機械の腕も作って、まとめて 1 回で撃つ ---
-r_out = mini / "r.json"
-r = run_mutate("-j", "2", "--files", "calc.py", "--auto", BASE, out=r_out)
-res = json.loads(r_out.read_text(encoding="utf-8"))
-by_title = {(a["file"], a["title"]): a for a in res["arms"]}
-
-
-def find(file, title_prefix):
-    hits = [a for (f, t), a in by_title.items() if f == file and t.startswith(title_prefix)]
-    assert len(hits) == 1, f"{file} の {title_prefix!r} に当たる腕が {len(hits)} 本: {list(by_title)}"
-    return hits[0]
-
-
-norm1 = next(a for a in res["arms"] if a["id"] == "norm1")
-norm2 = next(a for a in res["arms"] if a["id"] == "norm2")
-guard_cond = find("calc.py", "cond: n < 0")
-guard_stmt = find("calc.py", "stmt: raise ValueError(\"negative\")")
-loud_cond = find("calc.py", "cond: n > 100")
-dead_cond = find("calc.py", "cond: n == 42")
-extra_cond = find("extra.py", "cond: n is None")
-extra_stmt = find("extra.py", "stmt: raise ValueError")
-seven_cond = find("calc.py", "cond: n == 7")
-
-assert r.returncode == 1, f"生存・未到達を含む撃ちの exit は 1 のはずが {r.returncode}"
-assert norm1["status"] == "Killed" and norm1["own"], f"norm1 は Killed・own のはずが: {norm1['status']}, own={norm1.get('own')}"
-# norm2 は expect でなく marker だけを持つ——own は False だが、印が写しの出力に現れたことが証拠になる
-assert norm2["status"] == "Killed" and not norm2["own"], f"norm2 は Killed・own=False のはずが: {norm2['status']}, own={norm2.get('own')}"
-assert norm2["evidence"] == "印 norm2 が写しの出力に現れた", f"norm2 の証拠が印によるものになっていない: {norm2.get('evidence')!r}"
-assert guard_cond["status"] == "Killed", f"guard の cond は Killed のはずが: {guard_cond['status']}"
-assert guard_stmt["status"] == "Killed", f"guard の raise は Killed のはずが: {guard_stmt['status']}"
-assert extra_cond["status"] == "Killed", f"extra の cond は Killed のはずが: {extra_cond['status']}"
-assert extra_stmt["status"] == "Killed", f"extra の raise は Killed のはずが: {extra_stmt['status']}"
-assert loud_cond["status"] == "Survived", f"loud_but_uncaught の cond は Survived のはずが: {loud_cond['status']}"
-assert dead_cond["status"] == "NoCoverage", f"dead_code の cond は NoCoverage のはずが: {dead_cond['status']}"
-# 1 行 1 本（Google 型）: 同じ行の条件と文（if n == 7: raise …）は条件だけを撃ち、文は撃たずに pruned に理由つきで残る
-assert seven_cond["status"] == "Killed", f"同じ行の条件の腕は撃つはずが: {seven_cond['status']}"
-pr = {x["title"]: x["reason"] for x in res.get("pruned") or []}
-assert pr.get("stmt: raise ValueError(\"seven\")", "").startswith("1 行 1 本"), f"同じ行の 2 本目の腕が pruned に理由つきで残っていない: {pr}"
-assert not any(t.startswith("stmt: \"\"\"") for (_, t) in by_title), f"docstring（裸の式の文）が腕になった: {list(by_title)}"
-assert dead_cond["rc"] is None, f"到達しない腕は撃たずに済ませるはずが rc={dead_cond['rc']!r}（一度動かしてしまった）"
-assert "撃たずに生き残り" in " ".join(dead_cond["tail"]), f"未到達の理由が tail に無い: {dead_cond['tail']}"
-assert len(guard_cond["killedBy"]) == 1, f"failfast で最初の FAIL だけのはずが: {guard_cond['killedBy']}"
-assert guard_cond["killedBy"] == ["guard(-1) は例外"], f"failfast が止めた場所が違う: {guard_cond['killedBy']}"
-# 印の写しが実物の結果（5 本通った・6 本差した）を持つこと——素通りの既定値（0/0）にすり替わっていないか
-assert "印の写しで通った 6 本を撃つ" in r.stdout and "通らない 1 本は撃たない" in r.stdout, f"自動の腕の通過数の行が無いか数が違う: {r.stdout}"
-assert "印: 7 / 8 本が通った" in r.stdout, f"印の写しの通過数（seen/placed。norm2 の通常 marker も数えるはず）が出ていないか違う: {r.stdout}"
-
-# --files/--only を付けずに --auto だけで撃つと、一覧の腕（全部）と自動の腕の和を 1 回で撃つ（次の周の頭のゲートの実効性の撃ち方）。
-# --every-node なら 1 行 1 本に畳まない（Google 型に絞る前の撃ち方）
-r_out2 = mini / "r2.json"
-r2 = run_mutate("-j", "2", "--auto", BASE, "--every-node", out=r_out2)
-assert "撃つ腕が 0 本" not in r2.stderr, f"autos が非 0 なのに 0 本判定に止められた: {r2.stderr!r}"
-res2 = json.loads(r_out2.read_text(encoding="utf-8"))
-ids2 = {a["id"] for a in res2["arms"]}
-assert {"norm1", "norm2"} <= ids2, f"--auto だけの回に、一覧の腕が入っていない: {ids2}"
-assert len(ids2) == 10 and not res2.get("pruned"), f"--every-node の回は畳まずに 10 本（一覧 2・自動の発火 7・未到達 1）のはずが: {ids2}"
-# 行の途中から始まる文（if x: raise …）には印を差せない——印が無いのは『通らない』ではないので撃つ
-seven_stmt = next(a for a in res2["arms"] if a["title"] == "stmt: raise ValueError(\"seven\")")
-assert seven_stmt["status"] == "Killed" and seven_stmt["rc"] is not None, f"印の無い行途中の文も撃つはずが: {seven_stmt['status']} rc={seven_stmt['rc']!r}"
-
-# 絞りに当たる一覧の腕が 0 本でも、自動の腕が在れば撃つ（0 本の判定は和の後の 1 か所）——一覧に腕の無いファイルだけを
-# 直した周に、自動の腕が撃たれずに抜けていた
-r_out5 = mini / "r5.json"
-r5 = run_mutate("-j", "2", "--files", "extra.py", "--auto", BASE, out=r_out5)
-assert "撃つ腕が 0 本" not in r5.stderr, f"一覧が 0 本・自動の腕ありなのに 0 本判定に止められた: {r5.stderr!r}"
-ids5 = {a["id"] for a in json.loads(r_out5.read_text(encoding="utf-8"))["arms"]}
-assert ids5 and not ids5 & {"norm1", "norm2"}, f"一覧 0 本の回に自動の腕が撃たれていない（または一覧の腕が紛れた）: {ids5}"
-
-# --- 期限（--deadline-at）: 期限を過ぎていれば新しい腕を始めず、残りを pending にして --out を書き、exit 1 ---
-dl_out = mini / "dl.json"
-r = run_mutate("--only", "norm1,norm2", "--deadline-at", "2000-01-01T00:00:00+00:00", out=dl_out)
-dl = json.loads(dl_out.read_text(encoding="utf-8"))
-assert r.returncode == 1 and dl["arms"] == [] and {x["id"] for x in dl.get("pending") or []} == {"norm1", "norm2"}, \
-    f"期限切れの回は腕を始めず、全部を pending にして書くはずが: exit {r.returncode} {dl}"
-assert "期限で撃たずに残った腕 2 本" in r.stdout, f"残った腕を名乗っていない: {r.stdout}"
-g = json.loads(subprocess.run([PY, MUT, "--gate-efficacy", str(dl_out)], capture_output=True, text=True, encoding="utf-8", timeout=30).stdout)
-assert g["material"]["status"] == "found" and len(g["arms"]) == 2 and all(not x["red_confirmed"] and "期限" in x.get("note", "") for x in g["arms"]), \
-    f"--gate-efficacy は期限で残った腕を証拠にならない行にし、clean にしない: {g}"
-# 途中まで撃った結果を --reuse に渡すと、撃てた腕を持ち越し、残りだけ撃つ
-full_out = mini / "full.json"
-run_mutate("--only", "norm1,norm2", out=full_out)
-part = json.loads(full_out.read_text(encoding="utf-8"))
-n2row = next(x for x in part["arms"] if x["id"] == "norm2")
-part["arms"] = [x for x in part["arms"] if x["id"] != "norm2"]
-part["pending"] = [{"id": "norm2", "title": n2row["title"], "file": n2row["file"], "status": "Pending"}]
-part_out = mini / "part.json"
-part_out.write_text(json.dumps(part, ensure_ascii=False), encoding="utf-8")
-r = run_mutate("--only", "norm1,norm2", "--reuse", str(part_out), out=mini / "cont.json")
-assert r.returncode == 0 and "撃つ腕 1 本" in r.stdout and "持ち越し 1 本" in r.stdout, \
-    f"pending を持つ結果から続きを撃つはずが: exit {r.returncode} {r.stdout}"
-# **撃つ途中で期限が来る**: 期限を過ぎた後に始まる腕は撃たずに pending に、走っている腕は待って結果に入れる。-j 1 で
-# [速い腕・止めておく腕・速い腕] を撃つ。**切り替わりは時計でなく印のファイルで起動する**——mutate.py の期限の判定は時刻の口 now の
-# 1 本で、包み（clock.py）がそれを『切り替えのファイルが在れば 1 年先』に差し替える。台本は、止めておく腕が始まった印（held）を
-# 見てから切り替え、それから解放する。-j 1 なので、それまでに control・印の写し・速い腕 1 本目は済んでおり、2 本目は切り替えの後に
-# 始まる（以前は 30 秒の壁時計の窓に 3 つが収まる前提で、負荷の下で割れた）。選んだ腕は、撃った腕か pending のどちらかに
-# ちょうど 1 度ずつ載る（取り消した腕を結果として読む・撃った腕を 2 度載せる・走っていた腕を落とす、のどれでも崩れる）
-sys.path.insert(0, str(REAL_TESTS))
-import datetime, os, time, mutate as _M
-held, release, switch = mini / "slow-started", mini / "slow-release", mini.parent / "clock-switch"
-
-
-def slow_arm(aid, started, rel):
-    """始まったら自分の pid を started に書き、rel が在るまで台本を止めておく腕"""
-    return {"id": aid, "title": "台本を解放まで止めておく", "file": "tests/run.sh", "suite": "root", "old": "set -uo pipefail",
-            "new": f"set -uo pipefail\necho $$ > '{started.as_posix()}'\nwhile [ ! -e '{rel.as_posix()}' ]; do sleep 0.1; done",
-            "expect": "classify は閾値超えで pos"}
-
-
-slow_doc = json.loads((mini / "tests" / "mutations.json").read_text(encoding="utf-8"))
-slow_doc["arms"] = [slow_doc["arms"][0], slow_arm("slow1", held, release), slow_doc["arms"][1]]
-(mini / "slow-arms.json").write_text(json.dumps(slow_doc, ensure_ascii=False), encoding="utf-8")
-clock = mini.parent / "clock.py"
-clock.write_text("import datetime, pathlib, sys\n"
-                 f"sys.path.insert(0, {str(mini / 'tests')!r})\n"
-                 "import mutate\n"
-                 "switch = pathlib.Path(sys.argv.pop(1))\n"
-                 "real = mutate.now\n"
-                 "mutate.now = lambda tz: real(tz) + datetime.timedelta(days=365 if switch.exists() else 0)\n"
-                 "for s in (sys.stdout, sys.stderr):\n    s.reconfigure(encoding='utf-8')\n"
-                 "mutate.main()\n", encoding="utf-8")
-cut = datetime.datetime.now().astimezone() + datetime.timedelta(seconds=_M.TIMEOUT + _M.TAIL, days=1)
-sl_out = mini / "slow.json"
-proc = subprocess.Popen([PY, str(clock), str(switch), "-j", "1", "--arms-file", str(mini / "slow-arms.json"), "--deadline-at", cut.isoformat(),
-                         "--out", str(sl_out)], cwd=mini, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
-while proc.poll() is None and not held.exists():
-    time.sleep(0.1)
-switch.touch()
-release.touch()
-out_, err_ = proc.communicate(timeout=120)
-r = subprocess.CompletedProcess(proc.args, proc.returncode, out_, err_)
-sl = json.loads(sl_out.read_text(encoding="utf-8"))
-shot_ids = [x["id"] for x in sl["arms"]]
-pend_ids = [x["id"] for x in sl.get("pending") or []]
-assert r.returncode == 1 and "Traceback" not in r.stderr, f"途中で期限が来た回は exit 1 で、例外を出さない: exit {r.returncode} {r.stderr[-300:]}"
-assert sorted(shot_ids + pend_ids) == ["norm1", "norm2", "slow1"], f"選んだ腕が撃った腕か pending にちょうど 1 度ずつ載らない: 撃った {shot_ids} / pending {pend_ids}"
-assert "norm2" in pend_ids and "norm1" in shot_ids and "slow1" in shot_ids, f"期限の後に始まる腕は pending に、前に始まった腕は結果に: 撃った {shot_ids} / pending {pend_ids}"
-# 撃つ段の頭で期限を過ぎていた回は、写しで control も印の写しも走らせず、選んだ腕を全部 pending に置く（期限の後に仕事を始めない）
-past = (datetime.datetime.now().astimezone() - datetime.timedelta(days=1)).isoformat()
-pa_out = mini / "past.json"
-r = subprocess.run([PY, MUT, "-j", "1", "--only", "norm1,norm2", "--deadline-at", past, "--out", str(pa_out)], cwd=mini,
-                   capture_output=True, text=True, encoding="utf-8", timeout=600)
-pa = json.loads(pa_out.read_text(encoding="utf-8"))
-assert r.returncode == 1 and not pa["arms"] and sorted(x["id"] for x in pa.get("pending") or []) == ["norm1", "norm2"] \
-    and pa.get("control") == {"carried": {"rc": 0}} and not (pa.get("marker") or {}).get("placed"), \
-    f"期限を過ぎてから撃ち始めた回は control も腕も走らせず全部 pending に: exit {r.returncode} control={pa.get('control')} {r.stderr[-200:]}"
-
-
-def gone(pid, within=10):
-    """pid が居なくなるまで問い直す（止めた子は親の回収の前に一瞬残るので、1 回だけ見るとゾンビを生きていると数える）"""
-    t0 = time.monotonic()
-    while True:
-        try:
-            os.kill(pid, 0)
-        except OSError:
-            return True
-        if time.monotonic() - t0 > within:
-            return False
-        time.sleep(0.05)
-
-
-# **止める信号で子と写しを残さない**: 止めておく腕の台本が走っている最中に SIGTERM を送ると、mutate.py は子のグループ（写しの中の台本）を
-# 止め、写しの置き場を消し、128＋15 で抜ける。止めた腕は Killed と書かない（撃った腕に載らず pending に残る）
-if os.name == "posix":
-    tmpd = mini.parent / "tmp-stop"
-    tmpd.mkdir()
-    held2, rel2 = mini / "stop-started", mini / "stop-release"
-    (mini / "stop-arms.json").write_text(json.dumps({"arms": [slow_arm("slow2", held2, rel2)]}, ensure_ascii=False), encoding="utf-8")
-    st_out = mini / "stop.json"
-    proc = subprocess.Popen([PY, MUT, "-j", "1", "--arms-file", str(mini / "stop-arms.json"), "--out", str(st_out)], cwd=mini,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", env={**os.environ, "TMPDIR": str(tmpd)})
-    while proc.poll() is None and not (held2.exists() and held2.read_text(encoding="utf-8").strip()):
-        time.sleep(0.1)
-    child = int(held2.read_text(encoding="utf-8"))
-    proc.terminate()
-    out_, err_ = proc.communicate(timeout=120)
-    st = json.loads(st_out.read_text(encoding="utf-8"))
-    left = sorted(p.name for p in tmpd.glob("mutate-*"))
-    assert proc.returncode == 143 and "Traceback" not in err_, f"SIGTERM で 128+15 で抜け、例外を出さない: exit {proc.returncode} {err_[-300:]}"
-    assert gone(child), f"止めた mutate.py の子（写しの中の台本 pid {child}）が残っている"
-    assert not left, f"止めた mutate.py の写しの置き場が残っている: {left}"
-    assert "slow2" not in [x["id"] for x in st["arms"]] and "slow2" in [x["id"] for x in st.get("pending") or []], \
-        f"止めた腕を結果に載せた（Killed と読ませない）: {st}"
-
-# **腕 1 本ごとに --out を書き直す**——撃つ途中で止めても、撃てた腕と残りの腕が読める形で残り、写しの置き場も残らない。
-# -j 1 で [速い腕・止めておく腕] を撃ち、止めておく腕が始まって（印が在り）、途中の --out に撃てた腕が載るまで待ってから止める
-# ——途中の姿を時間の窓で覗かない（0.1 秒ごとに覗いていたとき、速い機械では 2 本とも済んで途中の姿を見逃し、負荷の高い機械では
-# 120 秒で諦めて赤になった。実測 2026-09-26: macOS の CI で 1 回赤）
-tmpm = mini.parent / "tmp-mid"
-tmpm.mkdir()
-held3, release3 = mini / "mid-started", mini / "mid-release"
-mid_doc = json.loads((mini / "tests" / "mutations.json").read_text(encoding="utf-8"))
-mid_doc["arms"] = [mid_doc["arms"][0], slow_arm("slow3", held3, release3)]
-(mini / "mid-arms.json").write_text(json.dumps(mid_doc, ensure_ascii=False), encoding="utf-8")
-mid_out = mini / "mid.json"
-proc = subprocess.Popen([PY, MUT, "-j", "1", "--arms-file", str(mini / "mid-arms.json"), "--out", str(mid_out)], cwd=mini,
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "TMPDIR": str(tmpm)})
-seen_mid = None
-deadline = time.monotonic() + 1200   # 止めておく腕が始まるまでの上限（control と速い腕が済む幅。負荷の下でも尽きない長さ）
-while time.monotonic() < deadline and proc.poll() is None:
-    if held3.exists():
-        try:
-            doc = json.loads(mid_out.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            doc = {}
-        if doc.get("partial") and doc.get("arms"):
-            seen_mid = doc
-            break
-    time.sleep(0.1)
-proc.terminate()
-proc.wait()
-release3.touch()   # 止める信号で子を片付けない OS（Windows）でも、止めておいた台本を抜けさせる
-assert seen_mid and len(seen_mid["arms"]) == 1 and len(seen_mid["pending"]) == 1, \
-    f"撃つ途中の --out に、撃てた腕 1 本と残り 1 本が載っていない: {seen_mid}"
-assert os.name != "posix" or not list(tmpm.glob("mutate-*")), f"止めた mutate.py の写しの置き場が残っている: {sorted(tmpm.iterdir())}"
-
-# --auto を付けない回は、印の写しを撃つのと同じ波で回し、その結果を証拠に使う（自動の腕の先回りの印は無い）
-r_out4 = mini / "r4.json"
-run_mutate("--only", "norm2", out=r_out4)
-n2 = next(a for a in json.loads(r_out4.read_text(encoding="utf-8"))["arms"] if a["id"] == "norm2")
-assert n2.get("evidence") == "印 norm2 が写しの出力に現れた", f"--auto の無い回で印の写しの結果が証拠に届かない: {n2.get('evidence')!r}"
-
-# --changed-since も filtered を立てる側（or の 3 本目）——calc.py はコミット後に書き換えたので「変わった」側に入る
-r3 = run_mutate("--changed-since", BASE, "--auto", BASE)
-assert "撃つ腕が 0 本" not in r3.stderr, f"--changed-since で絞れているのに auto の 0 本判定に止められた: {r3.stderr!r}"
-assert "norm1" in r3.stdout or "norm2" in r3.stdout, f"--changed-since が一覧の通常の腕を選べていない: {r3.stdout}"
-
-# --- --gate-efficacy: found（生存・未到達が混ざる回）・行数は撃てた腕の数 ---
-r = subprocess.run([PY, MUT, "--gate-efficacy", str(r_out)], capture_output=True, text=True, encoding="utf-8", timeout=30)
-assert r.returncode == 0, f"--gate-efficacy 自体は exit 0 のはずが {r.returncode}: {r.stderr}"
-gate = json.loads(r.stdout)
-assert gate["material"]["status"] == "found", f"生存・未到達が混ざる回は found のはずが: {gate['material']}"
-assert len(gate["arms"]) == len(res["arms"]), f"gate の行数が撃てた腕の数と合わない: {len(gate['arms'])} vs {len(res['arms'])}"
-
-print("E2E_AUTO_OK")
-PYE2E
-expect_output 0 "E2E_AUTO_OK" "自動の腕の本命: 使い捨ての git repo で if の生死が割れる行・誰も通らない行・未追跡の新ファイルを足して撃ち、Killed/Survived/NoCoverage・failfast・未到達を撃たない・--files/--only/--changed-since・差分 0 本・存在しない rev・--gate-efficacy を通して見る" \
-    "$PY_BIN" "$WORK/mut-auto-e2e.py" "$ROOT/tests"
-
-scope
 # **宣言した下限と、CI が測る版を機械で突き合わせる。** 版を固定した周に、固定と宣言を結ぶ検査を足さなかった
 # ——README を上げれば CI は古い版を測り続け、workflow だけ上げれば宣言した下限を誰も測らなくなる。どちらも
 # 赤くならない（実測 2026-09-13: tests/run.sh に python-version を照合する行が 0 件）。近傍の doc-symbols.py が
@@ -8893,7 +7176,7 @@ if len(want) != 1:
           f"どれが正本か決まらないまま片方だけ測ることになる）: {[w[:60] for w in want]}"); sys.exit(1)
 if f"**{ci} or later**" not in want[0]:
     print(f"NG CI が測る版 {ci} と README の宣言が食い違う: {want[0][:120]}"); sys.exit(1)
-# **workflow は全部見る。** test.yml だけを見ていた頃、週 1 回の全腕（mutation.yml。2026-12-05 に定期の起動を止め、今は手で起動する）の版を上げ下げしても赤くならなかった。
+# **workflow は全部見る。** test.yml だけを見ていた頃、週 1 回の全腕（2026-12-06 に消した mutation.yml）の版を上げ下げしても赤くならなかった。
 # 版の書き方は引用符の有無・単引用符・一覧（[..]）のどれでも拾い、setup-python を使うのに版を読めない workflow は赤にする
 # （二重引用符の形だけを拾っていた頃は、ほかの書き方の workflow を黙って飛ばした）
 for f in sorted(list((root / ".github/workflows").glob("*.yml")) + list((root / ".github/workflows").glob("*.yaml"))):
@@ -8929,49 +7212,22 @@ printf 'jobs:\n  m:\n    strategy:\n      matrix:\n        py: [x]\n    steps:\n
 expect_output 1 "NG m.yaml の python-version" "版を読めない workflow（.yaml・matrix の式）は黙って飛ばさず赤" \
     "$PY_BIN" "$WORK/py-floor.py" "$WORK/pyf"
 
-# **ラチェットの突合が等値であること。** これが外から要るのは、**緩めた側は自分では赤くならない**から
-# ——検査は自分の断言が緩んだことを検知できない（実測 2026-09-13: 台本の到達数の突合を `>= 0 or` に
-# 緩める退行を注入したら、その台本は全件緑のまま exit 0 だった）。下限（`-lt` / `>=`）にすると、
-# 上げ忘れも下げ忘れも黙って通る（実測: 実数 501 に対して下限が 491 のままで、検査を 10 件消しても
-# 「491 件すべて緑」だった）。**注記は赤くならないので、仕組みで見る。**
+# **試験の置き場に、件数の定数を置かせない。** 試験の件数の定数（EXPECTED_CHECKS・EXPECTED_TESTS など）は 2026-11-18 にやめた
+# （持ち主の決め。docs/reform/ledger.md）。下限（`-lt` / `>=`）の突合は上げ忘れも下げ忘れも黙って通し、等値の突合は試験を足すたびに
+# 数を直させる。残っていた到達の一覧（graphloops の VOCAB_REACHED・EXPECTED_SIM_REACHED。等値の突合の形をここで縛っていた）は、
+# 2026-12-06 に graphloops のプラグインと一緒に消え、突合を縛る表（FORMS）も外した。
+# 母数は宣言から取る: 検査の置き場（tests の下）に在る整数の定数を全部数え、理由の表（NOT_RATCHET）に無い名前が 1 つでも在れば赤
+# ——**残すなら理由を書く**。件数の定数を新しく足すとここで赤になる（終わりの行の照合で置き換える）
 cat > "$WORK/ratchet.py" <<'RATCHET'
 import re, sys, pathlib
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 root = pathlib.Path(sys.argv[1])
-# 表を足すときは「定数の宣言」と「突合の現物（その 1 行まるごと）」の両方を書く。
-# **部分一致では足りない。** 最初に `reached == VOCAB_REACHED` の存在だけを見ていたが、
-# `reached >= 0 or reached == VOCAB_REACHED` に緩める退行はその部分文字列を残したまま通った
-# （実測 2026-09-13: このチェックを足した当日、自分で注入して緑だった）——**チェックが、自分が測るものより
-# 広いことを名乗っていた**形そのもの。突合の式ぜんぶを固定し、加えて緩い比較の同居を禁ずる。
-# **走査対象は宣言から導く。** 4 行を手で並べていたので、新しいラチェット定数を足した周にその 1 本だけ
-# 表の外へ静かに落ちた（今日時点の漏れは 0 だが、形は『走査対象のファイルを手で列挙している』そのもの）。
-# 表が持つのは**定数ごとに要求する突合の式**だけで、どのファイルを見るかは宣言（`^名前 =` / `^名前=`）を探す。
-# **試験の件数の定数は表に載せない**（EXPECTED_CHECKS・EXPECTED_TESTS・EXPECTED_ITEMS・EXPECTED_SIM_CHECKS は 2026-11-18 にやめた。
-# 持ち主の決め。docs/reform/ledger.md）。残るのは、テストの数でなく筋書きや口がどの値まで届いたかを見る到達の一覧だけ（数の定数だった
-# のを 2026-12-05 に届くはずの値の一覧に替えた。頼み 613c1d）。
-# 試験の件数の定数を新しく足すと、下の NOT_RATCHET の検査が名前を拾って赤にする（FORMS に戻さず、終わりの行の照合で置き換える）
-FORMS = {
-    # 到達の一覧との等しさは parallel.judge の same（組の回はまとめの口が和集合で同じ関数を当てる。緩めた退行は test_shards.py が赤にする）
-    "VOCAB_REACHED": '        ok = parallel.aggregate("判定語彙の到達", "same", keys, VOCAB_REACHED)',
-    # 盤面を回す台本の口の種類の一覧。突合の != は fence.py の中で、ここは一覧をチェックに渡す 1 行を固定する
-    # （fence.py の != を緩めた退行は、graphloops/tests/py/test_fence.py が赤にする）
-    "EXPECTED_SIM_REACHED": "    fence.expect_sim(config, EXPECTED_SIM_REACHED)",
-}
-# **母数は宣言から取り、表に無い名前には理由を要求する。** FORMS に名前を 2 つ手で並べていたので、
-# 新しいラチェットを足した周にその 1 本が黙って表の外へ落ちる形だった。検査の置き場に在る整数の定数を
-# 全部数え、FORMS でも NOT_RATCHET でもない名前が 1 つでも在れば赤——**残すなら理由を書く**。
 NOT_RATCHET = {
-    "BIG_ROWS": "材料の大きさ（分割の挙動を出すための寸法で、周ごとに上げ下げしない）",
     "COLDREAD_SKIP": "子へ渡す環境変数の既定値",
     "MIN": "table-copies.py が『並べ直し』と見なす語数の閾値",
     "NUM": "catchup の分岐表の期待値（switch-case の網羅で、件数のラチェットではない）",
-    "TIMEOUT": "tests/mutate.py が写しで台本一式を走らせる時間切れ（秒）。件数の突合ではない",
-    "EXPECT_HEAD": "tests/mutate.py が expect の頭を台本の本文に探す字数。件数の突合ではない",
-    "TAIL": "tests/mutate.py が --deadline-at の期限の手前に残す幅（秒）。件数の突合ではない",
-    "STOP_GRACE": "tests/mutate.py が止める信号で子のグループへ送る信号の間の猶予（秒）。件数の突合ではない",
-    "ARGV_MAX": "tests/mutate.py が pytest の node id を並べる引数の字数の上限（超えればテストのファイル単位に落とす）。件数の突合ではない",
     "NOW": "works-dispatch の試験が固定する今の時刻（Unix 時刻）。件数の突合ではない",
     "T0": "works-dispatch の試験が固定する会話の処理が起きた時刻（Unix 時刻）。件数の突合ではない",
     "CHUNK": "works-dispatch の dispatch/tests/parallel.py が 1 つのプロセスで回す試験の数の上限（速さの寸法）。件数の突合ではない",
@@ -8987,169 +7243,36 @@ NOT_RATCHET = {
     "GIB": "works-dispatch の dispatch/tests/test_disk.py がディスクの空きの寸法に使う 1 GiB のバイト数。件数の突合ではない",
 }
 DECLARED = re.compile(r"^([A-Z][A-Z0-9_]*)\s*=\s*[0-9]+", re.M)
-RATCHETS = []
 universe = {}
 for f in sorted(root.rglob("*.py")) + sorted(root.rglob("*.sh")):
-    # **区切りは `/` に正規化する。** `str(f)` は Windows で `tests\\run.sh` になるので、
-    # `".git/" in str(f)` は .git の中を除外できず、下の `rel == "tests/run.sh"`（自分の表を
-    # 数えない口）も一致しない——**チェックが自分の表を別の突合と数えて windows-latest だけ赤くなった**
-    # （実測 2026-09-14: commit b64936d の windows-latest が「2 か所」で NG。macOS と Linux は緑で手元では見えない）
+    # **区切りは `/` に正規化する。** `str(f)` は Windows で `tests\\run.sh` になり、区切りを字で比べる除外が効かない
+    # （実測 2026-09-14: commit b64936d の windows-latest だけ赤。除外は parts で見て、出す名前は as_posix にする）
     rel = f.relative_to(root).as_posix()
-    # works は自分の試験の一式（works/tests/run.sh）を持ち、ここの到達のチェックを使わないので走査の外（2026-10-09 の掃除: works の
+    # works は自分の試験の一式（works/tests/run.sh）を持ち、ここのチェックを使わないので走査の外（2026-10-09 の掃除: works の
     # 整数の定数を 1 つずつ NOT_RATCHET に理由つきで足すだけで、突合の要る物は 1 つも無かった）
     if ".git" in f.relative_to(root).parts or "node_modules" in f.relative_to(root).parts or f.relative_to(root).parts[0] == "works":
         continue
     body = f.read_text(encoding="utf-8", errors="replace")
-    for const, form in FORMS.items():
-        if re.search(rf"^{const}\s*=", body, re.M):
-            RATCHETS.append((rel, const, form))
     if "tests" in f.relative_to(root).parts:
         for name in DECLARED.findall(body):
             universe.setdefault(name, []).append(rel)
-if not RATCHETS:
-    print("NG ラチェットの定数を宣言しているファイルが 1 つも無い（走査が空回り）")
+if not universe:
+    print("NG 検査の置き場に整数の定数が 1 つも見つからない（走査が空回り）")
     sys.exit(1)
-unclaimed = {n: w for n, w in universe.items() if n not in FORMS and n not in NOT_RATCHET}
+unclaimed = {n: w for n, w in universe.items() if n not in NOT_RATCHET}
 if unclaimed:
     for n, w in sorted(unclaimed.items()):
-        print(f"NG {n}（{', '.join(w)}）が FORMS にも NOT_RATCHET にも無い"
-              "——ラチェットなら突合の式を、違うなら理由を書け")
+        print(f"NG {n}（{', '.join(w)}）が NOT_RATCHET に無い"
+              "——試験の件数の定数なら置かずに終わりの行の照合で置き換え、違うなら理由を書け")
     sys.exit(1)
 stale = sorted(set(NOT_RATCHET) - set(universe))
 if stale:
     print(f"NG NOT_RATCHET に、もう宣言が無い名前が残っている（{stale}）——消したら表からも消せ")
     sys.exit(1)
-LOOSE = ("-lt", "-gt", "-le", "-ge", ">=", "<=", " > ", " < ")
-
-
-def source(rel):
-    """突合を数える対象の本文。**このチェックは自分の表を数えない。**
-
-    チェックは tests/run.sh の中に在り、表に突合の文字列そのものを持つ。素で数えると自分の 2 行を
-    「別の突合」と数えて常に赤くなる（実測 2026-09-13: 無傷の木で control が「3 か所」で NG）。
-    """
-    t = (root / rel).read_text(encoding="utf-8")
-    if rel == "tests/run.sh":
-        t = re.sub(r"cat > \"\$WORK/ratchet\.py\" <<'RATCHET'\n.*?\nRATCHET\n", "", t, flags=re.S)
-    return t
-
-
-bad = 0
-for rel, const, exact in RATCHETS:
-    t = source(rel)
-    if not re.search(rf'^{const}\s*=', t, re.M):
-        print(f"NG {rel}: ラチェットの定数 {const} の宣言が無い（改名したら、この表も直せ）")
-        bad = 1
-        continue
-    n = t.count(exact)
-    if n != 1:
-        print(f"NG {rel}: {const} の突合がこの形で 1 か所でない（{n} か所）: {exact}"
-              "——下限に緩めると、上げ忘れも下げ忘れも黙って通る")
-        bad = 1
-    for ln in t.splitlines():
-        if const in ln and not ln.lstrip().startswith("#") and any(op in ln for op in LOOSE):
-            print(f"NG {rel}: {const} が緩い比較と同居している（等値の行を残したまま横に足せる）: {ln.strip()[:100]}")
-            bad = 1
-if bad:
-    sys.exit(1)
-# **CONTRIBUTING.md の宣言（review-loop が読む検証のツール）の「到達のチェック」の行は、この表が導いた名前と両方向で一致する。**
-# 宣言は役が読む写しなので、ラチェットを足した・消した周に宣言だけが古くなる形を赤にする。置き場は宣言に書かない（ここが導く）
-readme = (root / "CONTRIBUTING.md").read_text(encoding="utf-8")
-sec = re.search(r"^### review-loop が読む検証のツール（このリポジトリの宣言）\n(.*?)(?=^#{1,3} |\Z)", readme, re.M | re.S)
-fence = re.search(r"^- \*\*到達のチェック\*\*:(.*)$", sec.group(1), re.M) if sec else None
-if not fence:
-    print("NG CONTRIBUTING.md に「review-loop が読む検証のツール」のセクションか、その「到達のチェック」の行が無い（宣言の見出しを変えたら、このチェックも直せ）")
-    sys.exit(1)
-declared = set(re.findall(r"`([A-Z][A-Z0-9_]+)`", fence.group(1)))
-derived = {c for _, c, _ in RATCHETS}
-if declared != derived:
-    print(f"NG CONTRIBUTING.md の宣言の到達のチェックがラチェットの表とずれている（宣言にだけ在る {sorted(declared - derived)}"
-          f"・表にだけ在る {sorted(derived - declared)}）")
-    sys.exit(1)
-print(f"RATCHET_OK（検査の置き場の整数の定数 {len(universe)} 名・突合を要求 {len(FORMS)} 名"
-      f"・理由つきで対象外 {len(NOT_RATCHET)} 名・突合した宣言 {len(RATCHETS)} 件）")
+print(f"RATCHET_OK（検査の置き場の整数の定数 {len(universe)} 名・理由つきで対象外 {len(NOT_RATCHET)} 名）")
 RATCHET
-expect_output 0 "RATCHET_OK" "ラチェット（到達の一覧）の突合が等値で、緩められていない" \
+expect_output 0 "RATCHET_OK" "検査の置き場の整数の定数は、どれも理由つきで、試験の件数の定数が無い" \
     "$PY_BIN" "$WORK/ratchet.py" "$ROOT"
-
-# **手順書が案内する呼び出しが、実物の CLI に在ること。** 同じ事実（サブコマンドとフラグ）が engine と
-# 手順書に分かれて宣言されており、engine 側を動かした周に手順書だけが古くなる——そして手順書は回す側が
-# 読む唯一の導線なので、**案内どおりに打つと落ちる**状態が誰にも赤くならないまま残る。doc-symbols.py が
-# 文書の名指しする定数の実在を見ているのと同型で、こちらは「打てる形か」を見る。
-# 走査対象は commands/*.md と skills/ の下の .md（本文と別ファイル）をファイル集合から導く——名前を並べると、足した手順書だけ誰も見ない。
-cat > "$WORK/doc-cli.py" <<'DOCCLI'
-import re, subprocess, sys, pathlib
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-root = pathlib.Path(sys.argv[1])
-loop = root / "graphloops/scripts/loop.py"
-# timeout: 決着済みの規約（issue #5「無制限ハングを塞ぐ」）が今日の新設に当たっていなかった。
-# `--help` は即返るので近傍の 600 より短くてよい
-top = subprocess.run([sys.executable, str(loop), "--help"], capture_output=True, text=True,
-                     encoding="utf-8", errors="replace", timeout=60)
-m = re.search(r"\{([a-z,-]+)\}", top.stdout)
-if not m:
-    print("NG loop.py --help からサブコマンドの一覧が読めない")
-    sys.exit(1)
-real = {}
-for s in m.group(1).split(","):
-    h = subprocess.run([sys.executable, str(loop), s, "--help"], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", timeout=60)
-    real[s] = set(re.findall(r"(--[a-z][a-z-]+)", h.stdout))
-docs = [f for d in ("convergence-loops", "graphloops") for f in sorted((root / d).glob("commands/*.md")) + sorted((root / d / "skills").rglob("*.md"))]
-if not docs:
-    print("NG 手順書が 1 本も見つからない（走査の母数が 0）")
-    sys.exit(1)
-bad = 0
-# **数えるのは容れ物でなく当たり。** 手順書の本数だけを見ていたとき、手順書から loop.py の綴りを
-# 全部消しても `DOC_CLI_OK（手順書 6 本）` で通った（実測 2026-09-13）——走査が空回りしても合格の顔になる。
-# REVIEW.md コード衛生観点③②『検査対象が空・縮退したとき合格と区別できるか』。
-# **当たりの数だけでは、まだ合格の顔をする。** 照合 8 件を印字して緑だったとき、手順書に在る綴りは
-# 20 件で、**12 件が母数の外に居た**（実測 2026-09-14: 手順書は `python3 "…/loop.py" init` と
-# 引用符を閉じてから書くのに、正規表現が `loop\.py\s+` と閉じ引用符を許さなかった。存在しない
-# サブコマンドを同じ引用符付きの形で足しても緑のまま）。**母数と当たりの差を出し、差の全部に
-# 理由のフィールド（下の BARE）が要る。** 理由の無い残りが 1 件でも在れば赤。
-ALL = re.compile(r"(?<![-\w])loop\.py")            # 母数（`review-loop.py` 等の別ファイルは除く）
-CALL = re.compile(r"""(?<![-\w])loop\.py["'`]?\s+([a-z][a-z-]*)((?:\s+(?:--[a-z-]+|[^\s`|]+))*)""")
-BARE = re.compile(r"""["'`]?(?:[）)、。,]|\s|$)""")  # 残してよい残り: 引数を伴わない綴りだけの言及
-universe = matched = bare = 0
-for d in docs:
-    text = d.read_text(encoding="utf-8")
-    hit = {mm.start() for mm in CALL.finditer(text)}
-    for occ in ALL.finditer(text):
-        universe += 1
-        if occ.start() in hit:
-            continue
-        if BARE.match(text[occ.end():]):
-            bare += 1
-            continue
-        print(f"NG {d.relative_to(root)}:{text.count(chr(10), 0, occ.start()) + 1}: "
-              "loop.py の綴りが照合にも『綴りだけの言及』にも当たらない"
-              f"（母数の外に落ちている）: {text[occ.start():occ.end() + 30]!r}")
-        bad = 1
-    for mm in CALL.finditer(text):
-        sub, rest = mm.group(1), mm.group(2)
-        if sub not in real:
-            print(f"NG {d.relative_to(root)}: loop.py に '{sub}' というサブコマンドは無い（{sorted(real)}）")
-            bad = 1
-            continue
-        matched += 1
-        for f in re.findall(r"(--[a-z][a-z-]+)", rest):
-            if f not in real[sub]:
-                print(f"NG {d.relative_to(root)}: loop.py {sub} に {f} は無い（案内どおりに打つと落ちる）")
-                bad = 1
-if bad:
-    sys.exit(1)
-if not matched:
-    print(f"NG 手順書 {len(docs)} 本のどれも loop.py の呼び出しを書いていない"
-          "（照合が 0 件——このチェックは何も測っていない）")
-    sys.exit(1)
-print(f"DOC_CLI_OK（母数 {universe} 件・照合 {matched} 件・綴りだけの言及 {bare} 件"
-      f"／手順書 {len(docs)} 本）")
-DOCCLI
-expect_output 0 "DOC_CLI_OK" "手順書が案内する loop.py の呼び出しが実物に在る（engine を動かした周に案内だけ古くならない）" \
-    "$PY_BIN" "$WORK/doc-cli.py" "$ROOT"
 
 # **子の出力を文字で読むなら encoding を明示しろ。** Windows の既定は cp1252（日本語 Windows なら cp932）で、
 # このリポジトリの子プロセスはほぼ日本語を出す——`text=True` だけ付けると UnicodeDecodeError で落ちる。
@@ -9295,7 +7418,7 @@ def calls_sibling_fixer(p, tree):
     return False
 
 
-# **起動の口を持つ .py も書く側に入れる。** 埋め込みの script だけを見ていたとき、単体の入口（tests/mutate.py）が
+# **起動の口を持つ .py も書く側に入れる。** 埋め込みの script だけを見ていたとき、単体の入口（2026-12-06 に消した tests/mutate.py）が
 # 日本語を print して windows-latest だけで落ちた（実測: 25d6338 以降の Windows の run すべて）。母数は
 # `if __name__ == "__main__"` を持ち、print か sys.stdout / sys.stderr に触れるファイル。呼びの形は ast で見る
 entries = 0
@@ -9376,12 +7499,12 @@ def pick(globs):
     return sorted(set(out))
 
 
-owners = {}  # 正本を持つ側: engine と検証器の module 直下の大文字の名前表
+owners = {}  # 正本を持つ側: 検証器と共有の部品の module 直下の大文字の名前表（engine の側は 2026-12-06 に graphloops と一緒に消えた）
 declared = 0
 # 検証器の側は、検証器 4 本（*-record.py）だけでなく、4 本が import する共有の部品 record_common.py も正本に入れる。doctor と research が
 # 別々に持っていた表 THICKNESS・DECIDERS・GATE_VERDICTS がそこへ移り、*-record.py だけでは、名前表の宣言 98 個のうちこの 3 個が
 # 黙って数の外に落ちていた（2026-10-26。works-dispatch の頼みの受付 20261026-074948-504978）
-OWNER_GLOBS = ["graphloops/engine/*.py", "convergence-loops/scripts/*-record.py", "convergence-loops/scripts/record_common.py"]
+OWNER_GLOBS = ["convergence-loops/scripts/*-record.py", "convergence-loops/scripts/record_common.py"]
 # **正本の置き場ごとに 1 本は拾うこと。** 検証器が scripts/ から convergence-loops/scripts/ へ移った後も
 # 古い glob のまま 0 本を拾い、検証器の表が黙って母数の外に落ちていた（declared の照合は、拾う数が 0 でも気づかない）
 for g in OWNER_GLOBS:
@@ -9408,7 +7531,7 @@ if len(owners) != declared:
     sys.exit(1)
 bad = []
 scanned = 0  # **数えるのは容れ物でなく当たり**——走査が空回りしても合格の顔にならないように
-for p in pick(["graphloops/**/*.py", "convergence-loops/scripts/*.py", "scripts/*.py", "tests/*.py"]):
+for p in pick(["convergence-loops/scripts/*.py", "scripts/*.py", "tests/*.py"]):
     src = p.read_text(encoding="utf-8")
     for node in ast.walk(ast.parse(src)):
         if not isinstance(node, ast.Compare) or not any(isinstance(o, (ast.In, ast.NotIn)) for o in node.ops):
@@ -9435,90 +7558,7 @@ TBLCOPY
 expect_output 0 "TABLE_COPIES_OK" "名前表の要素を読む側が文字列で並べ直していない（並べた側だけ狭くなる形）" \
     "$PY_BIN" "$WORK/table-copies.py" "$ROOT"
 
-# **検証器の標準出力を行頭で読むループは、その検証器に行頭の偽造を塞ぐ印字口が要る。** review の rules は
-# 「行頭が空白でない行」だけを判定行として読む（stop_branch）。その成立条件は「印字に埋まる役の自由文が
-# 行頭を作らないこと」で、満たす場所は検証器の `bullet()` 1 か所——**改行 1 文字で周の分岐を倒せる**
-# （実測 2026-09-13: 書く側の覆いは judge のセクション 2 だけで、4 つの入口が外に在った）。
-# 4 本の検証器のうち `bullet` を持つのは review だけだが、**他の 3 本は行頭で読む消費者を持たない**ので
-# 今は穴ではない。危ないのは「後から行頭で読み始めたのに、その検証器に口が無い」形なので、その組を落とす。
-cat > "$WORK/stdout-shape.py" <<'STDOUTSHAPE'
-import ast, pathlib, re, sys
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-root = pathlib.Path(sys.argv[1])
-# 行頭で読む印（engine 側の書き方に依らず、`ln[0].isspace()` で判定行を絞る形を探す）
-READS_LINE_HEAD = re.compile(r"\[0\]\.isspace\(\)")
-
-
-def defs_and_calls(text, name):
-    """**Python の構造は ast で見る。** 定義の数と呼びの数を返す。
-
-    正規表現（`^def bullet\\(` と `(?<!def )\\bbullet\\(`）でも今日の木は読めたが、**行頭に無い定義**
-    （class の中・条件つきの定義）と、**文字列やコメントの中の綴り**を取り違える向きが逆に開く。
-    同じ差分の table-copies.py は既に ast で解いており、定番解はこのファイルの内側に在った。
-    """
-    tree = ast.parse(text)
-    # **定義は module の直下だけ数える。** ast.walk で木ぜんぶを見ると、class の中の同名メソッドが
-    # 「印字口が在る」に化ける——消費する側（`bullet(...)` の素の呼び）から見えない定義なので、
-    # 名乗りより広い側へ外れる（実測 2026-09-14: 定義を class へ隠す注入が緑で通った）。
-    # 呼びの側は入れ子の深さに意味が無いので木ぜんぶを見る
-    defined = sum(1 for n in tree.body
-                  if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name)
-    called = sum(1 for n in ast.walk(tree)
-                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == name)
-    return defined, called
-rules = sorted((root / "graphloops/rules").glob("*.py"))
-if not rules:
-    print("NG rules が 1 本も無い（走査の母数が 0）")
-    sys.exit(1)
-bad = 0
-checked = 0
-reads = []   # 行頭で読む rules（この不変条件が当たる側）
-skipped = []  # 当たらない側。**母数と当たりの差は理由つきで印字する**——差が見えないと狭さが緑で残る
-for r in rules:
-    if not READS_LINE_HEAD.search(r.read_text(encoding="utf-8")):
-        skipped.append(r.stem)
-        continue
-    reads.append(r.stem)
-    loop = r.stem[:-5] if r.stem.endswith("-loop") else r.stem
-    v = root / "convergence-loops/scripts" / f"{loop}-record.py"
-    if not v.is_file():
-        print(f"NG {r.relative_to(root)} は検証器の出力を行頭で読むのに、{v.relative_to(root)} が無い")
-        bad = 1
-        continue
-    # **部分一致で見ない。** 最初は `"def bullet" not in …` で見ており、`def bullet_removed` に改名する
-    # 退行がその部分文字列を残して通った（実測 2026-09-13: 今日 3 度目の同じ形）——名前の境界まで見る
-    vt = v.read_text(encoding="utf-8")
-    defined, used = defs_and_calls(vt, "bullet")
-    if not defined:
-        print(f"NG {r.relative_to(root)} は検証器の出力を行頭で読むのに、{v.relative_to(root)} に "
-              "行頭の偽造を塞ぐ印字口（bullet）が無い——役の自由文の改行 1 文字で判定行を作れる")
-        bad = 1
-        continue
-    # **存在だけでは足りない——通っていることを見る。** `def bullet` が在るかだけを見ていたとき、
-    # 呼び 7 か所を全部外して def を残す退行が通った（実測 2026-09-13）。守ると名乗っているのは
-    # 印字口の存在でなく『役の自由文が行頭を作らない』ことで、1 か所素通しになれば周の分岐を倒せる。
-    if used < 1:
-        print(f"NG {v.relative_to(root)}: bullet() の呼びが 1 か所も無い（定義だけ在って通っていない）")
-        bad = 1
-        continue
-    checked += used
-if bad:
-    sys.exit(1)
-# 行頭で読む rules が無いのは、周の分岐が検証器の --json の stop（キー）を読む形のとき（graphloops 3f5a6a82 から。行頭を作る
-# 偽造は形の上で起きない）。そのときは分岐がキーを読んでいることを見る——どちらも見つからなければ走査が空回りしている
-keyed = [r.stem for r in rules if re.search(r"""\bv\[["']stop["']\]""", r.read_text(encoding="utf-8"))]
-if not checked and not keyed:
-    print("NG 行頭で読む rules も、検証器の --json の stop を読む rules も 1 本も見つからない（走査が空回り——このチェックは何も測っていない）")
-    sys.exit(1)
-print(f"STDOUT_SHAPE_OK（rules {len(rules)} 本のうち行頭で読む {len(reads)} 本を突合"
-      f"・bullet の呼び {checked} か所・--json の stop を読む {keyed}／対象外 {len(skipped)} 本={skipped}: 行頭で読む消費者が無い）")
-STDOUTSHAPE
-expect_output 0 "STDOUT_SHAPE_OK" "検証器の出力を行頭で読むループは、その検証器に行頭の偽造を塞ぐ印字口を持つ" \
-    "$PY_BIN" "$WORK/stdout-shape.py" "$ROOT"
-
-# **全体を走査する照合 4 本が、違反の見本で赤になること。** 本物の木を走査する上の 4 本は、走査が黙って空回りしても
+# **全体を走査する照合 2 本が、違反の見本で赤になること。** 本物の木を走査する上の 2 本は、走査が黙って空回りしても
 # 「母数 0」の歯止めのほかに赤になる入力が無く、照合が壊れても緑のまま気づけない（頼み 900eef の点検の台帳）。
 # 一時の木に、緑になる最小の材料と、腕ごとに 1 つ違反を足した材料を置き、上で書き出した同じ照合の script を当てる。
 # 表は 照合の script ごとに（腕の説明, 足す・替えるファイル〔None は消す〕, 終わりの値, 出力に要る字）
@@ -9528,12 +7568,6 @@ for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 work, which = pathlib.Path(sys.argv[1]), sys.argv[2]
-# doc-cli.py: loop.py は --help の字だけを返す偽物（サブコマンドは init と step、init だけが --state を持つ）
-loop_stub = ("import sys\na = sys.argv[1:]\n"
-             "if a == ['--help']:\n    print('usage: loop.py {init,step} ...')\n"
-             "elif a == ['init', '--help']:\n    print('usage: loop.py init [--state STATE]')\n"
-             "else:\n    print('usage: loop.py step')\n")
-doc = "graphloops/commands/x.md"
 # sub-encoding.py: run.sh の埋め込みの 2 つの形（ファイルに書く形・標準入力の形）と、encoding を付けた呼びと、直す起動の口
 fix = "for _s in (sys.stdout,):\n    _s.reconfigure(encoding=\"utf-8\")\n"
 run_sh = ("cat > \"$WORK/a.py\" <<'A'\nimport sys\n" + fix + "A\n"
@@ -9542,20 +7576,10 @@ good_py = ("import subprocess, sys\nsys.stdout.reconfigure(encoding=\"utf-8\")\n
            "subprocess.run([\"x\"], text=True, encoding=\"utf-8\")\n"
            "if __name__ == \"__main__\":\n    print(\"x\")\n")
 helper = "import sys\ndef fix():\n    sys.stdout.reconfigure(encoding=\"utf-8\")\n"
-# table-copies.py: 正本の置き場 3 つに 1 本ずつ名前表、読む側は表と 1 語だけ重なる所属の判定
-eng, rec, common, reader = ("graphloops/engine/e.py", "convergence-loops/scripts/x-record.py",
+# table-copies.py: 正本の置き場 2 つに名前表（検証器 2 本と共有の部品）、読む側は表と 1 語だけ重なる所属の判定
+eng, rec, common, reader = ("convergence-loops/scripts/e-record.py", "convergence-loops/scripts/x-record.py",
                             "convergence-loops/scripts/record_common.py", "tests/t.py")
-# stdout-shape.py: 行頭で読む rules と、bullet を module の直下に定義して呼ぶ検証器
-rule, rrec = "graphloops/rules/review-loop.py", "convergence-loops/scripts/review-record.py"
-rule_reads = "ok = [ln for ln in out if not ln[0].isspace()]\n"
 TABLE = {
-    "doc-cli.py": ({"graphloops/scripts/loop.py": loop_stub, doc: "`python3 \"…/loop.py\" init --state s`\n"}, [
-        ("見本どおりなら緑", {}, 0, "DOC_CLI_OK"),
-        ("無いサブコマンドを案内すると赤", {doc: "`python3 loop.py nosuch`\n"}, 1, "loop.py に 'nosuch' というサブコマンドは無い"),
-        ("サブコマンドに無い旗を案内すると赤", {doc: "`python3 loop.py init --nosuch`\n"}, 1, "loop.py init に --nosuch は無い"),
-        ("照合にも綴りだけの言及にも当たらない綴りは赤", {doc: "`python3 loop.py init`\nloop.py=init\n"}, 1, "母数の外に落ちている"),
-        ("綴りだけの言及しか無ければ赤（照合 0 件）", {doc: "`loop.py` だけを書く\n"}, 1, "照合が 0 件"),
-    ]),
     "sub-encoding.py": ({"tests/run.sh": run_sh, "good.py": good_py}, [
         ("見本どおりなら緑", {}, 0, "SUB_ENCODING_OK"),
         ("別名の import で text=True だけの呼びは赤", {"bad.py": "import subprocess as sp\nsp.run([\"x\"], text=True)\n"}, 1,
@@ -9573,24 +7597,13 @@ TABLE = {
     "table-copies.py": ({eng: "KINDS = (\"alpha\", \"beta\", \"gamma\")\n", rec: "FIELDS = [\"one\", \"two\"]\n",
                          common: "COMMON = {\"p\": 1, \"q\": 2}\n", reader: "def f(k):\n    return k in (\"alpha\", \"delta\")\n"}, [
         ("見本どおりなら緑", {}, 0, "TABLE_COPIES_OK"),
-        ("engine の表の 2 語を並べ直すと赤", {reader: "def f(k):\n    return k in (\"alpha\", \"beta\")\n"}, 1,
-         "KINDS（e.py の 3 語）のうち ['alpha', 'beta'] を並べ直している"),
+        ("検証器の表の 2 語を並べ直すと赤", {reader: "def f(k):\n    return k in (\"alpha\", \"beta\")\n"}, 1,
+         "KINDS（e-record.py の 3 語）のうち ['alpha', 'beta'] を並べ直している"),
         ("包む呼び（lambda）の中の表も正本に数える", {eng: "KINDS = tables(\"k\", lambda: {\"alpha\": 1, \"beta\": 2})\n",
-                                              reader: "def f(k):\n    return k in (\"alpha\", \"beta\")\n"}, 1, "KINDS（e.py の 2 語）"),
+                                              reader: "def f(k):\n    return k in (\"alpha\", \"beta\")\n"}, 1, "KINDS（e-record.py の 2 語）"),
         ("共有の部品（record_common.py）の表を not in で並べ直すと赤", {reader: "def f(k):\n    return k not in [\"p\", \"q\"]\n"}, 1,
          "COMMON（record_common.py の 2 語）"),
         ("正本の置き場から 1 本も拾えなければ赤", {common: None}, 1, "正本の置き場 convergence-loops/scripts/record_common.py から 1 本も拾えない"),
-    ]),
-    "stdout-shape.py": ({rule: rule_reads, rrec: "def bullet(s):\n    return \"  \" + s\nprint(bullet(\"x\"))\n"}, [
-        ("見本どおりなら緑", {}, 0, "STDOUT_SHAPE_OK"),
-        ("行頭で読むのに検証器が無いと赤", {rrec: None}, 1, "review-record.py が無い"),
-        ("bullet が class の中にしか無いと赤", {rrec: "class K:\n    def bullet(self, s):\n        return s\nprint(K().bullet(\"x\"))\n"}, 1,
-         "行頭の偽造を塞ぐ印字口（bullet）が無い"),
-        ("bullet を改名すると赤", {rrec: "def bullet_removed(s):\n    return s\nprint(bullet_removed(\"x\"))\n"}, 1,
-         "行頭の偽造を塞ぐ印字口（bullet）が無い"),
-        ("定義だけで呼ばないと赤", {rrec: "def bullet(s):\n    return s\n"}, 1, "bullet() の呼びが 1 か所も無い"),
-        ("行頭で読まず --json の stop を読む rules は緑", {rule: "if v[\"stop\"]:\n    pass\n"}, 0, "STDOUT_SHAPE_OK"),
-        ("どちらも無ければ空回りで赤", {rule: "x = 1\n"}, 1, "走査が空回り"),
     ]),
 }
 base, arms = TABLE[which]
@@ -9612,7 +7625,7 @@ if bad:
     sys.exit(1)
 print(f"SCAN_ARMS_OK {which}（腕 {len(arms)} 本）")
 SCANARMS
-for scan in doc-cli.py sub-encoding.py table-copies.py stdout-shape.py; do
+for scan in sub-encoding.py table-copies.py; do
     expect_output 0 "SCAN_ARMS_OK $scan" "$scan の照合が違反の見本の表で腕ごとに赤になり、見本どおりなら緑" \
         "$PY_BIN" "$WORK/scan-arms.py" "$WORK" "$scan"
 done

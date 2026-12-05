@@ -23,12 +23,11 @@ matrix の skip_allow で、tests/run.sh の見送りと同じ値を読む。既
    pytest や plugin が集める段の選択肢を足した周に黙って外れる。
    集める段の誤り（import の失敗・構文の誤り）は pytest 自身が止める（--continue-on-collection-errors を渡さない限り「errors during
    collection」で終わりの値 2）。置き場の pytest.ini の --strict-markers が、登録の無い印を集める段の誤りにする。
-3. **到達のチェック**（盤面を回す台本を載せる土台の分。expect_sim で届くはずの値の一覧を渡した置き場だけ）。到達した値（reach）の
+3. **到達のチェック**（expect_sim で届くはずの値の一覧を渡した置き場だけ。2026-12-06 に graphloops を消し、今は渡す置き場が無い）。到達した値（reach）の
    集合を一覧と等しいかで突き合わせる（数でなく値で見る。数の期待値は、1 つ届かなくなり別の 1 つが新しく届くと数が合ったまま
    通った。2026-12-05 に替えた）——bash の台本の VOCAB_REACHED・DELIVERY_SEEN と同じ意図（テストの数でなく、筋書きが
    どの値まで届いたかを見る）。当てるのは 2 と同じ全件の回で、しかも -k・-m・--deselect で 1 件も選び外さず、集めるだけ
    （--collect-only）でもない回だけ（選び外すと届く値が減るのは正しい。集めるだけの回は 1 件も走らない）。外した回は理由を 1 行出す。
-   台本の check が 1 件も走らないテストは、ここでなく glharness.py の pytest_runtest_call がテストごとに赤にする。
 
 **pytest-xdist（-n）の下でも同じ数え方にする。** controller は自分で集めず、worker が集めて走らせる（xdist の How it works）。
 worker では今の数え方（collectstart・itemcollected・reach）をそのまま動かし、結果を config.workeroutput に入れる。controller は
@@ -46,7 +45,7 @@ import re
 import pytest
 
 
-NAME = "graphloops-fence"
+NAME = "root-fence"
 # 宣言つきの見送りの理由の頭（bash の側の「# SKIP <能力>:」と同じ能力の名前の形。skipif の理由は「Skipped: 」が前に付く）
 SKIP_DECL = re.compile(r"^(?:Skipped: )?SKIP ([a-z0-9][a-z0-9-]*): ")
 
