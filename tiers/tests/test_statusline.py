@@ -578,6 +578,61 @@ class BgAgentsBornEtime(unittest.TestCase):
             self.assertAlmostEqual(int(out), now - secs, delta=5, msg=etime)
 
 
+@unittest.skipIf(os.name == "nt", "bg-count.sh は macOS と Linux だけで動く（Windows の bash は WSL の bash.exe に当たることもある）")
+class BgPidsNarrowPane(unittest.TestCase):
+    """bg-count.sh の bg_pids が、幅の狭いペイン（Claude Code が statusline に渡す COLUMNS が小さい）でも裏のシェルを数える所。"""
+
+    def test_a_long_command_line_is_not_cut_by_columns(self):
+        # ps はコマンド行を COLUMNS の幅で切る。幅 86 のペインでは目印の shell-snapshots/snapshot- が切れて 0 本と数えた（頼み 7518c4）。
+        # 本物の ps に、長いコマンド行の子を数えさせる（子の bash は、最後の : があるので sleep に置き換わらず、コマンド行が残る）
+        script = (sl.ROOT / "statusline" / "bg-count.sh").read_text(encoding="utf-8")
+        func = re.search(r"^bg_pids\(\) \{\n.*?^\}\n", script, re.M | re.S).group(0)
+        long = "/home/u/" + "x" * 120 + "/shell-snapshots/snapshot-bash-1-a.sh"
+        got = subprocess.run(["bash", "-c", func + f'bash -c ": {long}; sleep 5; :" &\nkid=$!\nsleep 0.5\nbg_pids $$ | wc -l\nkill $kid'],
+                             env={**os.environ, "COLUMNS": "40"}, capture_output=True, text=True, encoding="utf-8").stdout.strip()
+        self.assertEqual(got, "1")
+
+
+@unittest.skipIf(os.name == "nt", "statusline.sh は macOS と Linux だけで動く")
+@unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "jq と bash が要る")
+class BgPane(unittest.TestCase):
+    """statusline.sh の bg_pane が、裏の会話（claude --bg）の送る先を、環境変数でなく `claude attach <job の id>` の居るペインで決める所。
+    herdr は PATH の偽物で答える。"""
+
+    def pane(self, fronts, cwd="/w/a"):
+        # fronts: ペインの id → 窓の前のプロセスの argv。ペインの場所は w1 だけ会話と同じ /w/a、ほかは /w/b。(答え, 控え)
+        with tempfile.TemporaryDirectory() as d:
+            bin_ = pathlib.Path(d, "bin")
+            bin_.mkdir()
+            panes = [{"pane_id": k, "workspace_id": k.split(":")[0], "agent": "claude", "cwd": "/w/a" if k.startswith("w1:") else "/w/b"}
+                     for k in fronts]
+            pathlib.Path(d, "list.json").write_text(json.dumps({"result": {"panes": panes}}), encoding="utf-8")
+            for k, argv in fronts.items():
+                pathlib.Path(d, k.replace(":", "_") + ".json").write_text(json.dumps(
+                    {"result": {"process_info": {"foreground_processes": [{"argv": argv}]}}}), encoding="utf-8")
+            (bin_ / "herdr").write_text(
+                f'#!/bin/sh\ncase "$1 $2" in\n  "pane list") cat "{d}/list.json" ;;\n'
+                f'  "pane process-info") f="{d}/$(echo "$4" | tr : _).json"; [ -f "$f" ] && cat "$f" ;;\nesac\n', encoding="utf-8")
+            (bin_ / "herdr").chmod(0o755)
+            script = (sl.ROOT / "statusline" / "statusline.sh").read_text(encoding="utf-8")
+            funcs = "".join(re.search(rf"^{n}\(\) \{{\n.*?^\}}\n", script, re.M | re.S).group(0) for n in ("shows_job", "bg_pane"))
+            env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "TMPDIR": d}
+            out = subprocess.run(["bash", "-c", funcs + 'bg_pane "$1" "$2"', "_", "job1", cwd],
+                                 env=env, capture_output=True, text=True, encoding="utf-8").stdout.strip()
+            cache = pathlib.Path(d, "tiers-bg-pane-job1")
+            return out, cache.read_text(encoding="utf-8").strip() if cache.exists() else None
+
+    def test_the_pane_holding_the_attach_is_taken_even_in_another_place(self):
+        out, cache = self.pane({"w1:p1": ["claude", "attach", "job2"], "w2:p1": ["claude", "attach", "job1"]})
+        self.assertEqual(out, "w2:p1 w2")
+        self.assertEqual(cache, "w2:p1 w2")
+
+    def test_no_attached_window_sends_nowhere_and_remembers_it(self):
+        out, cache = self.pane({"w1:p1": ["claude", "attach", "job2"], "w2:p1": ["bash"]})
+        self.assertEqual(out, "")
+        self.assertEqual(cache, "-")
+
+
 class Check(Base):
     def probe(self, uses=True, link=True, over=None):
         p = FakeProbe()
