@@ -15,8 +15,11 @@
  "attention/steps/world/copied/webget.py": {
   "rule4": 1
  },
- "gates/hooks/coldread-gate.py": {
-  "rule3": 3
+ "gates/hooks/coldread_docs.py": {
+  "rule3": 1
+ },
+ "gates/hooks/coldread_verdict.py": {
+  "rule3": 2
  },
  "graphloops/engine/commands.py": {
   "rule4": 2

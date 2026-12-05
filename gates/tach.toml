@@ -16,10 +16,24 @@ forbid_circular_dependencies = true
 exact = true
 root_module = "allow"
 
-# フックの入口（<root>）が読むモジュール
+# フックの入口（<root>）が読むモジュール。coldread-gate.py は入口だけで、中身は下の coldread_* の部品に在る
 [[modules]]
 path = "<root>"
-depends_on = ["claude_auth", "gate_shell"]
+depends_on = [
+    "claude_auth",
+    "gate_shell",
+    "coldread_common",
+    "coldread_shell",
+    "coldread_classify",
+    "coldread_screen",
+    "coldread_body",
+    "coldread_log",
+    "coldread_verdict",
+    "coldread_reader",
+    "coldread_docs",
+    "coldread_post",
+    "coldread_branch",
+]
 
 # Claude Code の設定の置き場と読み手の資格の決め方。リポジトリの中の複数の置き場に写しで在り、隣のモジュールを読まない（写しは scripts/shared-copies.py が揃える）
 [[modules]]
@@ -30,3 +44,78 @@ depends_on = []
 [[modules]]
 path = "gate_shell"
 depends_on = ["claude_auth"]
+
+# ---- coldread-gate.py の部品。並びは読む向きの順で、後ろの物は前の物だけを読む（循環しない） ----
+
+# 記録と状態の置き場・帳面のロック・失敗の知らせ・git の呼び方
+[[modules]]
+path = "coldread_common"
+depends_on = ["claude_auth"]
+
+# シェルの字の解析（ヒアドキュメント・置換・トークン化・単純コマンドへの区切り）
+[[modules]]
+path = "coldread_shell"
+depends_on = []
+
+# コマンドの見分け（gh の投稿か・本文を運ぶ旗。投稿の判定の正本）
+[[modules]]
+path = "coldread_classify"
+depends_on = ["coldread_shell"]
+
+# 投稿先の画面
+[[modules]]
+path = "coldread_screen"
+depends_on = ["coldread_common", "coldread_classify"]
+
+# 本文の取り出し（本文ファイルを読む）
+[[modules]]
+path = "coldread_body"
+depends_on = ["coldread_common", "coldread_shell", "coldread_classify", "coldread_screen"]
+
+# 記録の書き方・続けて止まった回数・入っている版と期限の知らせ
+[[modules]]
+path = "coldread_log"
+depends_on = ["claude_auth", "coldread_common"]
+
+# 読み手への依頼文・答えの形・指摘・allow と deny
+[[modules]]
+path = "coldread_verdict"
+depends_on = ["coldread_common", "coldread_screen", "coldread_log"]
+
+# 読み手（claude -p）の起動
+[[modules]]
+path = "coldread_reader"
+depends_on = ["claude_auth", "coldread_common", "coldread_log", "coldread_verdict"]
+
+# 手元の文書の初見読み（docs-record・docs-check）
+[[modules]]
+path = "coldread_docs"
+depends_on = [
+    "coldread_common",
+    "coldread_shell",
+    "coldread_classify",
+    "coldread_body",
+    "coldread_log",
+    "coldread_verdict",
+    "coldread_reader",
+]
+
+# 投稿のゲートの本体（main）
+[[modules]]
+path = "coldread_post"
+depends_on = [
+    "coldread_common",
+    "coldread_shell",
+    "coldread_classify",
+    "coldread_screen",
+    "coldread_body",
+    "coldread_log",
+    "coldread_verdict",
+    "coldread_reader",
+    "coldread_docs",
+]
+
+# main に入れる前のゲート（branch-check）
+[[modules]]
+path = "coldread_branch"
+depends_on = ["coldread_common", "coldread_log", "coldread_verdict", "coldread_reader", "coldread_docs"]

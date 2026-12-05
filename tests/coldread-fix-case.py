@@ -19,6 +19,8 @@ commit d54ac54b の版を渡すと赤になる。73 以降は投稿の前のゲ�
 commit 13863e1c の版を渡すと赤になる。76 以降は投稿の前のゲートの 22 回目のレビュー(頼み cae1e2)の直しで、
 commit 534be7ad の版を渡すと赤になる。79・80 は land の前のレビュー(頼み cae1e2)の直しで、81 は 79 の直し(commit c50bc73d)
 が持ち込んだ素通しで、c50bc73d の版を渡すと赤になる。
+本体を役目ごとの部品(gates/hooks/coldread_*.py)に分けた後の版の写しを渡すときは、入口の隣に同じ版の部品も置く
+(入口は隣の部品を読む。分ける前の版は 1 本で足りる)。
 全部が通れば FIX_OK を出し、1 件でも落ちれば落ちた番号を出して 1 で終わる。
 """
 import contextlib
@@ -943,7 +945,9 @@ def f53():
         segs = g.api_endpoint_path("https://api.github.com/repos/o/r/issues?per_page=1")[0]
     check(53, segs == ["repos", "o", "r", "issues"], "宛先のパスを読み違えた: %r" % segs)
     hooks = os.path.join(ROOT, "gates", "hooks")
-    for path in (GATE, os.path.join(hooks, "dest-gate.py"), os.path.join(hooks, "search-gate.py")):
+    # 入口と、隣の役目ごとに分けた部品(coldread_*.py)も見る
+    parts = sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(GATE)), "coldread_*.py")))
+    for path in (GATE, *parts, os.path.join(hooks, "dest-gate.py"), os.path.join(hooks, "search-gate.py")):
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in ast.walk(tree):
