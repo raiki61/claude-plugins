@@ -24,6 +24,8 @@ import json
 import os
 import re
 
+from taskcore import states
+
 SCHEMA = 1
 
 # タスクの状態。値は (画面の字, JSCalendar〔RFC 8984〕の Task の progress)
@@ -35,7 +37,7 @@ STATES = {
     "dropped": ("中止", "cancelled"),
     "failed": ("失敗", "failed"),
 }
-FINAL = ("done", "dropped")
+FINAL = states.FINAL   # 閉じた自分の状態（taskcore/states）
 # 前の画面の字（2026-12-06 に用語集 docs/glossary.md の語へ替えた。前の字で打った --state も通す）
 OLD_STATE_WORDS = {"動いている": "working", "答え待ち": "waiting", "済": "done", "取り下げ": "dropped", "届かず": "failed"}
 
@@ -135,38 +137,22 @@ def company_of_file(path):
 
 
 def closed_ids(records):
-    """ログの行から、閉じたタスク番号の集まり（その番号への結果報告〔--for の返しと failed を除く〕・依頼元の待ち受けへの結果報告の知らせ・
-    回して閉じた〔forwarded〕・中止した〔withdrawn〕のどれかが在る物）。"""
-    closed = set()
-    for r in records:
-        kind = r.get("kind")
-        if kind == "deliver" and r.get("ask") and r.get("status") != "failed" and not r.get("for"):
-            closed.add(r["ask"])
-        elif kind == "deliver" and isinstance(r.get("to"), str) and r.get("id"):
-            closed.add(r["id"])
-        elif kind in ("forwarded", "withdrawn") and r.get("id"):
-            closed.add(r["id"])
-    return closed
+    """ログの行から、閉じたタスク番号の集まり（states.closing が閉じると答える行の在る物。本物の結果報告・依頼元の待ち受けへの結果報告の知らせ・
+    回して閉じた〔forwarded〕・中止した〔withdrawn〕。引き継ぎで写し直した行は数えない）。"""
+    return {shut[0] for r in records if (shut := states.closing(r)) is not None}
 
 
 def open_asks(records, held=()):
     """ログの行（会社をまたいで足し合わせた物）から、まだ閉じていないタスクの並び（積んだ順）。タスクは kind ask の行（status が sent か
-    queued。同じタスク番号が回し直されたら後の行）。閉じたとみるのは、その番号への結果報告（kind deliver の ask か、依頼元の待ち受けへの
-    結果報告の知らせの id。--for の返しと、知らせられずに failed の物を除く）・回したことで閉じた（forwarded）・中止した（withdrawn）とき。
+    queued。同じタスク番号が回し直されたら後の行）。閉じたと見るのは closed_ids と同じ行（states.closing）。
     held は部署が今受けていて結果報告していないタスク番号の並び（部署の属性 company.ask）で、届いたかを確かめられずに status が failed の
     タスクも、ここに在れば数える。"""
-    asks, closed = {}, set()
+    asks = {}
     for r in records:
-        kind = r.get("kind")
-        if kind == "ask" and (r.get("status") in ("sent", "queued") or r.get("id") in held) and r.get("id"):
+        if r.get("kind") == "ask" and (r.get("status") in ("sent", "queued") or r.get("id") in held) and r.get("id"):
             asks.pop(r["id"], None)
             asks[r["id"]] = r
-        elif kind == "deliver" and r.get("ask") and r.get("status") != "failed" and not r.get("for"):
-            closed.add(r["ask"])
-        elif kind == "deliver" and isinstance(r.get("to"), str) and r.get("id"):
-            closed.add(r["id"])   # 依頼元の待ち受けへの結果報告の知らせ（wake.notice。id がタスク番号）
-        elif kind in ("forwarded", "withdrawn") and r.get("id"):
-            closed.add(r["id"])
+    closed = closed_ids(records)
     return [r for i, r in asks.items() if i not in closed]
 
 
@@ -306,14 +292,8 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
             t["state"], t["why"] = "waiting", r.get("why")
         elif kind == "resumed" and t["state"] == "waiting":
             t["state"] = "working"
-        elif kind == "withdrawn":
-            t["state"] = "dropped"
-        elif kind == "forwarded":
-            t["state"] = "forwarded"
-        elif kind == "deliver" and isinstance(r.get("to"), str):
-            t["state"] = "done"
-        elif kind == "deliver" and r.get("status") != "failed" and not r.get("for"):
-            t["state"] = "done"
+        elif (shut := states.closing(r)) is not None:   # 結果報告・その知らせ・回した・中止した（taskcore/states）
+            t["state"] = shut[1]
         elif kind == "note":
             t["notes"] += 1
         if t["closed"] is None and (t["state"] in FINAL or t["state"] == "forwarded"):
@@ -410,7 +390,7 @@ def _open(tasks, i, memo, visiting, rems):
     if i in memo:
         return memo[i]
     t = tasks[i]
-    own = t["state"] not in FINAL + ("failed",) or held({"reminders": rems}, t)
+    own = states.is_open(t["state"]) or held({"reminders": rems}, t)
     if i in visiting:   # 続きが輪になっている: 輪の中の物は自分の状態（と続きのリマインダー）だけで見る
         return own
     visiting.add(i)
@@ -438,7 +418,7 @@ def forwarded_open(view, i):
             continue
         seen.add(j)
         t = tasks[j]
-        if t["state"] not in FINAL + ("failed",):
+        if states.is_open(t["state"]):
             out.append(j)
             continue
         stack += [c for c in reversed(t["children"]) if tasks[c]["parent_by"] == "forwarded"]
@@ -458,7 +438,7 @@ def awaited(view, i):
             continue
         seen.add(j)
         t = tasks[j]
-        if t["state"] not in FINAL + ("failed",):
+        if states.is_open(t["state"]):
             out.append(j)
             continue
         out += [r for r in t["reminders"] if not view["reminders"][r]["closed"] and r not in out]
@@ -528,7 +508,7 @@ def tally(view, ids, now):
         counts[tasks[i]["state"]] += 1
     base = len(ids) - counts["failed"]
     # 時刻の無いタスク（ログの行に at が無い）は古さを決められないので選ばない
-    live = [i for i in ids if tasks[i]["state"] not in FINAL + ("failed",) and tasks[i]["updated"]]
+    live = [i for i in ids if states.is_open(tasks[i]["state"]) and tasks[i]["updated"]]
     old = min(live, key=lambda i: tasks[i]["updated"]) if live else None
     return {"counts": counts, "total": len(ids), "done_ratio": round(counts["done"] / base, 3) if base else None,
             "oldest_open": None if old is None else {"id": old, "updated": tasks[old]["updated"],
@@ -643,7 +623,7 @@ def page(forest, view, made, when=None, everything=False, counted=None, flat=Fal
         for r in n["reminders"]:
             extra += (f'<div class="follow">→ 続き（リマインダー{"、閉じた" if r["closed"] else ""}）: {html.escape(r["text"][:60])}'
                       f' ・ {r["id"][-6:]}</div>')
-        live = t["state"] not in FINAL + ("failed",) if flat else t["open"]
+        live = states.is_open(t["state"]) if flat else t["open"]
         cls = f'task s-{t["state"]} {"open" if live else "closed"}'
         if n["kids"]:
             kids = "\n".join(item(k) for k in n["kids"])
@@ -658,6 +638,6 @@ def page(forest, view, made, when=None, everything=False, counted=None, flat=Fal
     for n in forest:
         walk(n)
     return PAGE % {"hide": "" if everything else "hide", "checked": " checked" if everything else "",
-                   "open": sum(1 for t in shown if t["state"] not in FINAL + ("failed",) or held(view, t)), "all": len(shown),
+                   "open": sum(1 for t in shown if states.is_open(t["state"]) or held(view, t)), "all": len(shown),
                    "when": html.escape(made),
                    "tally": f'<div class="bar">{"絞り込む前の範囲の" if flat else ""}{html.escape(tally_line(counted))}</div>\n' if counted else "", "body": "\n".join(item(n) for n in forest)}

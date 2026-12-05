@@ -6,6 +6,11 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+### Changed
+
+- タスク管理の決まり（ログからタスクの状態・持ち主への質問・目標を作る所）を、`dispatch/taskcore/` の 1 つのモジュールに集めた（タスク 0dace0。設計は `docs/specs/2026-12-06-task-core-design.md`）。コマンドの引数と出力の形、ログの行の形は替えていない。
+  - タスクを閉じる行の決まり（本物の結果報告・その知らせ・回した・中止した）を 1 か所（`taskcore/states.py`）にした。`--todo`・待ち受け・フック・`--deliver` の止める確かめが同じ決まりを読む。引き継ぎで写し直した知らせの行（`copied`）は、待ち受けとフックの「閉じたか」でも数えなくなった（元の行で数える。`--todo` は前から数えていない）。
+
 ## [0.187.0] - 2026-12-06
 
 ### Changed

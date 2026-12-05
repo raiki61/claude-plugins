@@ -48,7 +48,7 @@ try:
     import gitx  # noqa: E402
     import todo  # noqa: E402
     from nodes import deliver, handover, land, launch, provision, role, sync, tools, tree, wake  # noqa: E402
-    from taskcore import ledger, remind  # noqa: E402
+    from taskcore import ledger, remind, states  # noqa: E402
     from taskcore import goal as G  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # Stop のフックはどの会話の終わりにも走るので、古い Python（tomllib の無い 3.10 以前）でも traceback を出さず、短い言葉で
@@ -2229,8 +2229,7 @@ def handed_open(common, attrs, cwd, g=gitx):
 
     def mine(rows):
         # 今のタスクを結果報告した時（結果報告の行は依頼元の受信箱に在る）。cause の無いタスクは、この時より後に出した物だけ数える
-        done = [r.get("at") or 0 for r in rows if r.get("kind") == "deliver" and r.get("ask") == ask and not isinstance(r.get("to"), str)
-                and not r.get("for") and r.get("status") != "failed"]
+        done = [r.get("at") or 0 for r in rows if states.is_report(r) and r["ask"] == ask]
         after = min(done) if done else None
         return [r["id"] for r in rows if r.get("kind") == "ask" and r.get("id") and not isinstance(r.get("to"), str)
                 and (r.get("cause") == ask or "cause" in r and r["cause"] is None and after is not None and (r.get("at") or 0) >= after)
@@ -2462,7 +2461,7 @@ def sent_elsewhere(record, rows, ask_id, attrs, top):
     lines = [f"止めた: タスク番号 {ask_id} を回したのはこの部署（{attrs.get('name') or top}）でなく {sender.get('name') or place or '-'}。--for は、"
              "この部署が回したタスクの答えを、この部署の依頼元へ返す口。この部署が受けたタスクの答えは、そのタスクを受けている間に --for を"
              "付けずに --deliver で返す"]
-    done = [r for r in rows if r.get("kind") == "deliver" and r.get("ask") == ask_id and r.get("status") != "failed" and not r.get("for")]
+    done = [r for r in rows if states.is_report(r) and r["ask"] == ask_id]
     if done:
         lines.append(f"- タスク番号 {ask_id} は、{(done[-1].get('from') or {}).get('name') or '-'} が結果報告 {done[-1].get('id')} で返して閉じている。"
                      "この要約は送らない")
@@ -2486,8 +2485,7 @@ def delivered_already(attrs):
         body = os.path.join(inbox, f"{ask}-ask.md")
         if os.path.isfile(body):
             lines.append(f"- タスクの本文: {body}")
-        sent = [r for r in deliver.records(inbox) if r.get("kind") == "deliver" and r.get("ask") == ask and r.get("file")
-                and not r.get("for") and r.get("status") != "failed"]
+        sent = [r for r in deliver.records(inbox) if states.is_report(r) and r["ask"] == ask and r.get("file")]
         if sent:
             lines.append(f"- 送った要約: {sent[-1]['file']}")
     return "\n".join(lines)

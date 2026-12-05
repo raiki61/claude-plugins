@@ -4,11 +4,13 @@
 
 import time
 
+from taskcore import states
+
 REMIND = "remind"             # 立てた（id はリマインダーの番号。text・holder・on・after）
 REMINDED = "reminded"         # 見る時が来て、担当者に知らせた（1 度だけ。why に来た訳）
 REMIND_DONE = "remind-done"   # 閉じた
 # after のタスクが閉じたと見る状態（ledger.STATES の、開いていない物。回して閉じたタスクも done で、forwarded の印が付く）
-CLOSED = ("done", "dropped", "failed")
+CLOSED = states.ENDED
 FORMATS = ("%Y-%m-%d", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M")
 
 
