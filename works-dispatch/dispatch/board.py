@@ -1,20 +1,20 @@
 """持ち主の TODO のダッシュボード（--board）と、持ち主の問いを閉じる印（--settle）。入口の dispatch.py から呼ぶ。決めた事と採らなかった案は docs/board.md。
 
-中身（射影。保存せず毎回作り直す。model）: 台帳の行（目標の行 goal・goal_update・goal_link を含む。nodes/goal）と、持ち主の問いを読む
-納品の要約のファイルから、設計 docs/specs/2026-12-05-goals-board-design.md の 5 のセクション（「あなたの番」「目標」「AI が追っている物」「単発の頼み」「済」）を
-作る。頼みの状態は A2A の語（working・input_required・completed・canceled・failed。a2a）で、台帳の射影（nodes/ledger）の状態と、
-閉じていない持ち主の問い（納品の残った疑問のうち担当者が owner:choose・owner:confirm で、種類 settled の行〔--settle〕で閉じていない物）と、
-受けた部署を畳んだ retired の行から決める。自分が済・取り消しでも、木の下（子と続き）に済・取り消しでない頼みが在れば、
-その状態を親に繰り上げた木の状態（rollup）を札とセクションに使う。正本は台帳だけで、md は読まない（持ち主 2026-12-05「todo.mdを使ってBIしてるの？」「使わないでほしい」）。
+中身（射影。保存せず毎回作り直す。model）: ログの行（目標の行 goal・goal_update・goal_link を含む。nodes/goal）と、持ち主の問いを読む
+結果報告のファイルから、設計 docs/specs/2026-12-05-goals-board-design.md の 5 のセクション（「要対応」「目標」「AI が追っている物」「目標なしのタスク」「完了」）を
+作る。タスクの状態は A2A の語（working・input_required・completed・canceled・failed。a2a）で、ログの射影（nodes/ledger）の状態と、
+閉じていない持ち主の問い（結果報告の未解決の質問のうち担当者が owner:choose・owner:confirm で、種類 settled の行〔--settle〕で閉じていない物）と、
+受けた部署を畳んだ retired の行から決める。自分が完了・取り消しでも、木の下（子と続き）に完了・取り消しでないタスクが在れば、
+その状態を親に繰り上げた木の状態（rollup）を札とセクションに使う。正本はログだけで、md は読まない（持ち主 2026-12-05「todo.mdを使ってBIしてるの？」「使わないでほしい」）。
 
---board: 手元の機械の中だけで待ち受ける小さな HTTP サーバー（127.0.0.1）でページを出す。打った場所の会社の受付箱から --todo と
-同じく台帳をたどる（todo.inboxes_from）。台帳の更新を 1 秒ごとに見て、変われば作り直し、開いているページへ Server-Sent Events で
-流す（ページは開き直さずに描き直す）。/text?id=<受付> は、その受付の台帳の行の file に書かれた頼みの本文と納品の要約だけを読んで返す
+--board: 手元の機械の中だけで待ち受ける小さな HTTP サーバー（127.0.0.1）でページを出す。打った場所の会社の受信箱から --todo と
+同じくログをたどる（todo.inboxes_from）。ログの更新を 1 秒ごとに見て、変われば作り直し、開いているページへ Server-Sent Events で
+流す（ページは開き直さずに描き直す）。/text?id=<タスク番号> は、その番号のログの行の file に書かれたタスクの本文と結果報告だけを読んで返す
 （files_of）。外へは何も送らない。同じポートで動いていれば URL を出して終わる。--detach は裏で起動して終わる。
 --restart は動いている --board（ps でコマンドを確かめた物だけ）を止めてから起動し直す。
 
---settle <受付>[#番号] … / --settle --before <日付>: 持ち主が担当者の残った疑問を閉じた印（種類 settled の行）を、その納品の要約の
-置き場の受付箱の台帳に書く。--text に訳。台帳は書き換えず、行を足すだけ。
+--settle <タスク番号>[#番号] … / --settle --before <日付>: 持ち主が担当者の未解決の質問を閉じた印（種類 settled の行）を、その結果報告の
+置き場の受信箱のログに書く。--text に訳。ログは書き換えず、行を足すだけ。
 """
 
 import datetime
@@ -36,22 +36,22 @@ from nodes import deliver, ledger, remind
 from nodes import goal as G
 
 SCHEMA = 2   # ページに渡す JSON の形の版（2: 設計 5 のセクション。1 は持ち主のタスクのカードと列）
-SETTLED = "settled"   # 台帳の行の種類: 持ち主の残った疑問を閉じた（--settle）
-OWNER = {v: k.split(":", 1)[1] for k, v in deliver.OWNER_KEYS.items()}   # 見せる字（台帳の holders）→ choose・confirm
+SETTLED = "settled"   # ログの行の種類: 持ち主の未解決の質問を閉じた（--settle）
+OWNER = {v: k.split(":", 1)[1] for k, v in deliver.OWNER_KEYS.items()}   # 見せる字（ログの holders）→ choose・confirm
 OWNER.update({k: k.split(":", 1)[1] for k in deliver.OWNER_KEYS})       # 頭書きの値（owner:choose）もそのまま引く
-TITLE_MAX = 80     # 頼みの項目の短い題の字数
-DONE_LIMIT = 50    # 「済」のセクションに送る件数（全件数は total で送り、ページが「さらに」を出す）
-DUE_DAYS = 7       # 「あなたの番」に出す持ち主の目標の期限（今日からこの日数以内か、過ぎた物）
-PROMOTE_MIN = 3    # 「目標に上げるか」の候補にする、AI が追っている物に割り振った頼みの数（多く出すと承認が形だけになる）
+TITLE_MAX = 80     # タスクの項目の短い題の字数
+DONE_LIMIT = 50    # 「完了」のセクションに送る件数（全件数は total で送り、ページが「さらに」を出す）
+DUE_DAYS = 7       # 「要対応」に出す持ち主の目標の期限（今日からこの日数以内か、過ぎた物）
+PROMOTE_MIN = 3    # 「目標に上げるか」の候補にする、AI が追っている物に割り振ったタスクの数（多く出すと承認が形だけになる）
 
 
 def company_of_inbox(inbox):
-    """受付箱のパス（<clone>/.git/company/inbox）から会社の名前（clone のフォルダの名前）。"""
+    """受信箱のパス（<clone>/.git/company/inbox）から会社の名前（clone のフォルダの名前）。"""
     return os.path.basename(os.path.dirname(deliver.common_of_inbox(inbox))) if inbox else None
 
 
 def _company_of_file(path):
-    """本文・要約のファイルのパスから会社の名前（受付箱のフォルダの上の clone の名前）。受付箱の中でなければ None。"""
+    """本文・要約のファイルのパスから会社の名前（受信箱のフォルダの上の clone の名前）。受信箱の中でなければ None。"""
     if not path:
         return None
     parts = os.path.normpath(path).split(os.sep)
@@ -71,8 +71,8 @@ def _last_holder(item):
 
 
 def owner_questions_of(text):
-    """納品の要約のファイルから、担当者が持ち主の残った疑問の並び [(choose か confirm, 問い)]。受付箱に置いた要約は、頭書きの [[open]] を
-    本文の「## 残った疑問」の箇条（`- 問い 担当者: 持ち主（価値で選ぶ）`）に直してあるので、そこを台帳の holders と同じ割り方
+    """結果報告のファイルから、担当者が持ち主の未解決の質問の並び [(choose か confirm, 問い)]。受信箱に置いた要約は、頭書きの [[open]] を
+    本文の「## 未解決の質問」の箇条（`- 問い 担当者: 持ち主（価値で選ぶ）`）に直してあるので、そこをログの holders と同じ割り方
     （deliver.open_items）で読む。頭書きの [[open]] が残っている物はそちらを読む。読めなければ None。"""
     data, body, problems = deliver.front(text)
     if problems:
@@ -108,7 +108,7 @@ def _read(path):
 
 
 def settled_of(rows):
-    """種類 settled の行から {納品の受付: {"all": 時刻か None, "n": {番号: 時刻}}}。n の無い行は、その納品の持ち主の問いを全部閉じる。"""
+    """種類 settled の行から {結果報告の番号: {"all": 時刻か None, "n": {番号: 時刻}}}。n の無い行は、その結果報告の持ち主の問いを全部閉じる。"""
     out = {}
     for r in rows:
         if r.get("kind") != SETTLED or not r.get("deliver"):
@@ -123,8 +123,8 @@ def settled_of(rows):
 
 
 def questions(rows, view, read=_read):
-    """納品の残った疑問のうち、担当者が持ち主の物の並び（閉じた物も含む。各々に settled〔閉じた時刻か None〕）。1 つの納品の行が
-    2 つの台帳に在っても 1 度だけ数える。問いの字は要約のファイルから読み（owner_questions_of）、読めないか数が台帳の holders と合わなければ None。"""
+    """結果報告の未解決の質問のうち、担当者が持ち主の物の並び（閉じた物も含む。各々に settled〔閉じた時刻か None〕）。1 つの結果報告の行が
+    2 つのログに在っても 1 度だけ数える。問いの字は要約のファイルから読み（owner_questions_of）、読めないか数がログの holders と合わなければ None。"""
     settled, seen, out = settled_of(rows), set(), []
     for r in rows:
         if r.get("kind") != "deliver" or isinstance(r.get("to"), str) or r.get("status") == "failed" \
@@ -151,7 +151,7 @@ def questions(rows, view, read=_read):
 
 # ---- --board の射影（設計 docs/specs/2026-12-05-goals-board-design.md の 5） ----
 
-# 頼みの状態（A2A・MCP の語）
+# タスクの状態（A2A・MCP の語）
 WORKING = "working"
 INPUT_REQUIRED = "input_required"
 COMPLETED = "completed"
@@ -163,9 +163,9 @@ INBOX = "/company/inbox/"                                              # /text �
 
 
 def files_of(rows):
-    """受付 → /text が出してよいファイルの並び [{"kind"〔ask か deliver〕, "id", "at", "path"}]（時刻の順、同じパスは 1 度）。出してよいのは
-    台帳の行の file だけ: 頼みの行（知らせでない ask）の本文と、その頼みへの納品の行（知らせでなく、届かなかった物でない deliver。鍵は
-    ask の受付）の要約。台帳の行が崩れていてもほかのファイルを出さないよう、.. を畳んだパスに /company/inbox/ を含む物だけを出す（--ask と
+    """タスク番号 → /text が出してよいファイルの並び [{"kind"〔ask か deliver〕, "id", "at", "path"}]（時刻の順、同じパスは 1 度）。出してよいのは
+    ログの行の file だけ: タスクの行（知らせでない ask）の本文と、そのタスクへの結果報告の行（知らせでなく、届かなかった物でない deliver。鍵は
+    ask の番号）の要約。ログの行が崩れていてもほかのファイルを出さないよう、.. を畳んだパスに /company/inbox/ を含む物だけを出す（--ask と
     --deliver は本文と要約をそこへ写す）。"""
     out, seen = {}, set()
     for r in rows:
@@ -186,7 +186,7 @@ def files_of(rows):
 
 
 def _received(rows):
-    """頼み → それを最後に受けた作業場 (時刻, パス)。見る行と条件は ledger.received_at と同じ 3 つ: 届いた ask の行（status が failed
+    """タスク → それを最後に受けた作業場 (時刻, パス)。見る行と条件は ledger.received_at と同じ 3 つ: 届いた ask の行（status が failed
     でない）の to.path、待ち受けが部署に渡した handed の行の place、部署の場所から --take でその場で受けた taken の行の by.place
     （to が受けた部署の名前で、by に打った場所が在る行。ledger._took_here と同じ条件）。retired の行の時刻と比べるので、時刻も持つ。"""
     out = {}
@@ -219,8 +219,8 @@ def _retired(rows):
 
 
 def a2a(t, asking, gone):
-    """頼みの状態（設計 5「頼みの状態」）。上から当てる: 取り下げた → 取り消し。答え待ちか、閉じていない持ち主の問いが在る（asking）→
-    入力待ち。納品が来たか回して閉じた → 済。届かなかったか、受けた部署が納品せずに畳まれた（gone）→ 失敗。ほか → 作業中。"""
+    """タスクの状態（設計 5「タスクの状態」）。上から当てる: 中止した → 取り消し。回答待ちか、閉じていない持ち主の問いが在る（asking）→
+    入力待ち。結果報告が来たか回して閉じた → 完了。届かなかったか、受けた部署が結果報告せずに畳まれた（gone）→ 失敗。ほか → 作業中。"""
     if t["state"] == "dropped":
         return CANCELED
     if t["state"] == "waiting" or asking:
@@ -233,7 +233,7 @@ def a2a(t, asking, gone):
 
 
 def states(rows, view, qs):
-    """頼みごとの状態 {受付: 状態}。頼みを受けた部署が畳まれたかは、頼みを最後に受けた作業場（_received。ask の to.path・handed の
+    """タスクごとの状態 {タスク番号: 状態}。タスクを受けた部署が畳まれたかは、タスクを最後に受けた作業場（_received。ask の to.path・handed の
     place・taken の by.place）を、retired の行の path と正規化したパスで照合し、受けた時刻より後に畳んだ行が在るかで見る。"""
     got, gone = _received(rows), _retired(rows)
     asking = {q["ask"] for q in qs if not q["settled"]}
@@ -246,7 +246,7 @@ def states(rows, view, qs):
 
 
 def _below(t):
-    """頼みの木の下（--todo の木と同じく、子と続き〔残った疑問の担当者にした頼み〕）。"""
+    """タスクの木の下（--todo の木と同じく、子と続き〔未解決の質問の担当者にしたタスク〕）。"""
     return list(dict.fromkeys(t["children"] + t.get("follows", [])))
 
 
@@ -255,10 +255,10 @@ ROLLUP = (INPUT_REQUIRED, WORKING, FAILED)   # 木の下から親へ繰り上げ
 
 
 def rollup(tasks, state):
-    """木の状態（設計 5「木の状態」）{受付: (状態, 木の下で済・取り消しでない頼みの数 {状態: 件数}, 終わった時刻)}。自分の状態（state）が
-    済・取り消しでも、木の下（_below。子と続き。孫から先も、どの目標に割り振ったかによらず）に済・取り消しでない頼みが在れば、その中の
-    状態を ROLLUP の順（入力待ち → 作業中 → 失敗）で親の状態に繰り上げる。輪は 1 度たどった頼みで止める。済・取り消しでない頼みは
-    自分の状態のまま。終わった時刻は、木の全部が済・取り消しのとき、木の中で一番遅く閉じた時刻（「済」の並びの順に使う）。"""
+    """木の状態（設計 5「木の状態」）{タスク番号: (状態, 木の下で完了・取り消しでないタスクの数 {状態: 件数}, 終わった時刻)}。自分の状態（state）が
+    完了・取り消しでも、木の下（_below。子と続き。孫から先も、どの目標に割り振ったかによらず）に完了・取り消しでないタスクが在れば、その中の
+    状態を ROLLUP の順（入力待ち → 作業中 → 失敗）で親の状態に繰り上げる。輪は 1 度たどったタスクで止める。完了・取り消しでないタスクは
+    自分の状態のまま。終わった時刻は、木の全部が完了・取り消しのとき、木の中で一番遅く閉じた時刻（「完了」の並びの順に使う）。"""
     out = {}
     for i, t in tasks.items():
         own = state[i]
@@ -285,8 +285,8 @@ def rollup(tasks, state):
 
 
 def assign(tasks, ties):
-    """頼み → 割り振った目標の id。目標に結んだ頼み（ties。nodes/goal.links）が先で、その頼みの木の下の頼みは、どの目標にも結んでいなければ
-    同じ目標に入れる（子に自分の goal_link が在れば、子の方を使う）。結んだ頼みは作った順に見る。"""
+    """タスク → 割り振った目標の id。目標に結んだタスク（ties。nodes/goal.links）が先で、そのタスクの木の下のタスクは、どの目標にも結んでいなければ
+    同じ目標に入れる（子に自分の goal_link が在れば、子の方を使う）。結んだタスクは作った順に見る。"""
     owner = {i: gid for i, gid in sorted(ties.items(), key=lambda kv: ((tasks.get(kv[0]) or {}).get("created") or 0, kv[0]))
              if i in tasks}
     for i, gid in list(owner.items()):
@@ -301,13 +301,13 @@ def assign(tasks, ties):
 
 
 class _Asks:
-    """頼みの項目を作る（状態・持ち主の問い・ファイル・木の下）。state は頼みの自分の状態、rolled は木の状態（rollup。メソッドの tree と別の名前）。"""
+    """タスクの項目を作る（状態・持ち主の問い・ファイル・木の下）。state はタスクの自分の状態、rolled は木の状態（rollup。メソッドの tree と別の名前）。"""
 
     def __init__(self, view, state, rolled, open_q, files, owner):
         self.tasks, self.state, self.rolled, self.open_q, self.files, self.owner = view["tasks"], state, rolled, open_q, files, owner
 
     def entry(self, i, children=()):
-        """state は木の状態（札に出す）、own は頼みの自分の状態、below は木の下で済・取り消しでない頼みの数（自分が済・取り消しで、木の
+        """state は木の状態（札に出す）、own はタスクの自分の状態、below は木の下で完了・取り消しでないタスクの数（自分が完了・取り消しで、木の
         状態を繰り上げたときだけ。ほかは空）。問いは自分の状態が入力待ちのときだけ付ける（繰り上げた入力待ちの問いは、子の項目に付く）。"""
         t, own = self.tasks[i], self.state[i]
         state, below, _ = self.rolled[i]
@@ -318,13 +318,13 @@ class _Asks:
                 "key": f"{i}:{state}", "children": list(children)}
 
     def tree(self, i, gid, seen):
-        """頼み i とその木の下の頼みのうち、同じ目標（gid。結ばれていない木なら None）に割り振った物。輪は seen で止める。"""
+        """タスク i とその木の下のタスクのうち、同じ目標（gid。結ばれていない木なら None）に割り振った物。輪は seen で止める。"""
         seen.add(i)
         kids = [j for j in _below(self.tasks[i]) if j in self.tasks and self.owner.get(j) == gid and j not in seen]
         return self.entry(i, [self.tree(j, gid, seen) for j in kids if j not in seen])
 
     def roots(self, gid):
-        """目標 gid の頼みの木の並び（結んだ頼みのうち、同じ目標のほかの頼みの下に当たらない物。作った順）。"""
+        """目標 gid のタスクの木の並び（結んだタスクのうち、同じ目標のほかのタスクの下に当たらない物。作った順）。"""
         mine = sorted((i for i, g in self.owner.items() if g == gid), key=lambda i: (self.tasks[i].get("created") or 0, i))
         kids = {k for i in mine for k in _below(self.tasks[i])}
         top = [i for i in mine if i not in kids] or mine   # 全部が互いの下に当たる輪なら、作った順に並べて seen で止める
@@ -350,19 +350,19 @@ def _day(text):
 
 def model(rows, view, now, inboxes=(), notes=(), read=_read):
     """ページに渡す JSON（設計 5 のセクション）。純関数で、時刻は now だけを使う。
-    - turn（「あなたの番」）: asks は入力待ちの頼み（どの目標の物も、結ばれていない物も）、goals は期限が今日から DUE_DAYS 日以内か過ぎた
-      開いている持ち主の目標（子の目標も）、promote は目標に上げる候補（source ai の開いている目標で、割り振った頼みが PROMOTE_MIN 件以上。
+    - turn（「要対応」）: asks は入力待ちのタスク（どの目標の物も、結ばれていない物も）、goals は期限が今日から DUE_DAYS 日以内か過ぎた
+      開いている持ち主の目標（子の目標も）、promote は目標に上げる候補（source ai の開いている目標で、割り振ったタスクが PROMOTE_MIN 件以上。
       count に件数）。
-    - goals（目標）: 開いている持ち主の目標（親の無い物）。子の目標と、結んだ頼みの木を付ける。並びは order → due → 立てた順。
+    - goals（目標）: 開いている持ち主の目標（親の無い物）。子の目標と、結んだタスクの木を付ける。並びは order → due → 立てた順。
     - tracking（AI が追っている物）: 開いている source ai の目標（親の無い物）と件数。
-    - single（単発の頼み）: どの目標にも割り振られていないか、割り振った目標の一番上が閉じた（completed・retired）頼みの木のうち、
-      木の状態（rollup）が済・取り消しでない頼みを、ほかの済・取り消しでない頼みの木（済んだ頼みを挟んでも辿る）に入らない物を頭に
-      して出す（自分は済んでも木の下が動いている頼みは、木の状態が済でないので頭に出て、動いている下の頼みを木に付ける）。下の頼みは
-      木で付け、1 つの頼みは 1 度だけ出す。更新の新しい順。
-    - done（済）: 木の状態が済・取り消しの頼み（木の全部が済・取り消しになった物）と、completed・retired の目標。新しい順（頼みは木の中で
+    - single（目標なしのタスク）: どの目標にも割り振られていないか、割り振った目標の一番上が閉じた（completed・retired）タスクの木のうち、
+      木の状態（rollup）が完了・取り消しでないタスクを、ほかの完了・取り消しでないタスクの木（完了したタスクを挟んでも辿る）に入らない物を頭に
+      して出す（自分は完了しても木の下が動いているタスクは、木の状態が完了でないので頭に出て、動いている下のタスクを木に付ける）。下のタスクは
+      木で付け、1 つのタスクは 1 度だけ出す。更新の新しい順。
+    - done（完了）: 木の状態が完了・取り消しのタスク（木の全部が完了・取り消しになった物）と、completed・retired の目標。新しい順（タスクは木の中で
       一番遅く閉じた時刻）に DONE_LIMIT 件と、切る前の全件数（total）。
-    頼みの項目の state は木の状態で、自分の状態は own（入力待ちの頼みの turn の集めと、問いを付けるのは own で見る）。key（受付と木の
-    状態）は、ページが入力待ちと済を 1 度だけ知らせるための鍵（設計 5「知らせ」）。"""
+    タスクの項目の state は木の状態で、自分の状態は own（入力待ちのタスクの turn の集めと、問いを付けるのは own で見る）。key（タスク番号と木の
+    状態）は、ページが入力待ちと完了を 1 度だけ知らせるための鍵（設計 5「知らせ」）。"""
     qs = questions(rows, view, read)
     tasks = view["tasks"]
     state = states(rows, view, qs)
@@ -373,14 +373,14 @@ def model(rows, view, now, inboxes=(), notes=(), read=_read):
             open_q.setdefault(q["ask"], []).append({"kind": q["kind"], "text": q["text"]})
     goals = G.project(rows)
     owner = assign(tasks, G.links(rows, goals))
-    # 目標の木に出す割り振り: 割り振った目標の一番上が開いている物だけ。一番上が閉じた目標の頼みは木が出ないので、結ばれていない
-    # 頼みと同じに扱い、動いていれば「単発の頼み」に出す（その下の頼みも、同じ木で一緒に出る）
+    # 目標の木に出す割り振り: 割り振った目標の一番上が開いている物だけ。一番上が閉じた目標のタスクは木が出ないので、結ばれていない
+    # タスクと同じに扱い、動いていれば「目標なしのタスク」に出す（その下のタスクも、同じ木で一緒に出る）
     placed = {i: g for i, g in owner.items() if goals[G.top_of(goals, g)]["status"] in G.OPEN}
     asks = _Asks(view, state, tree, open_q, files_of(rows), placed)
     newest = lambda i: -(tasks[i].get("updated") or 0)
     live = sorted((i for i in tasks if i not in placed and tree[i][0] not in CLOSED), key=newest)
     under, stack = set(), [k for i in live for k in _below(tasks[i])]
-    while stack:   # 動いている結ばれていない頼みの木（_Asks.tree が辿るのと同じ、結ばれていない下の頼み）に入る物。済んだ頼みを挟んでも辿る
+    while stack:   # 動いている結ばれていないタスクの木（_Asks.tree が辿るのと同じ、結ばれていない下のタスク）に入る物。完了したタスクを挟んでも辿る
         k = stack.pop()
         if k in tasks and k not in placed and k not in under:
             under.add(k)
@@ -416,8 +416,8 @@ def model(rows, view, now, inboxes=(), notes=(), read=_read):
 
 
 def pick(qs, target):
-    """--settle <受付>[#番号] の受付に当たる持ち主の問いの並び。受付は納品の受付か頼みの受付（どちらも末尾の 6 文字でもよい）。頼みの受付
-    なら、その頼みの納品の全部の持ち主の問い。#番号は、その納品の持ち主の問いの何番目か（1 から）。"""
+    """--settle <タスク番号>[#番号] の番号に当たる持ち主の問いの並び。タスク番号は結果報告の番号かタスク番号（どちらも末尾の 6 文字でもよい）。タスク番号
+    なら、そのタスクの結果報告の全部の持ち主の問い。#番号は、その結果報告の持ち主の問いの何番目か（1 から）。"""
     key, _, n = target.partition("#")
     key = key.strip()
     if not key:
@@ -435,8 +435,8 @@ def pick(qs, target):
 
 PORT = 8790
 APP = "works-dispatch-board"
-POLL = 1.0       # 台帳の更新を見る間隔（秒）
-MIN_GAP = 2.0    # 作り直しの最短の間隔（秒）。台帳の行が続けて書かれても、作り直しは 2 秒に 1 度まで
+POLL = 1.0       # ログの更新を見る間隔（秒）
+MIN_GAP = 2.0    # 作り直しの最短の間隔（秒）。ログの行が続けて書かれても、作り直しは 2 秒に 1 度まで
 PING = 15        # ページへの空の知らせの間隔（秒）。つながりが切れたのを両側が知るため
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -460,7 +460,7 @@ class Snapshot:
         self.cond = threading.Condition()
         self.build_lock = threading.Lock()
         self.body, self.version, self.sig, self.dirty, self.watching, self.clients, self.last = b"", 0, None, True, [], 0, 0.0
-        self.files = {}   # 受付 → /text が出してよいファイル（files_of。作り直すたびに入れ替える）
+        self.files = {}   # タスク番号 → /text が出してよいファイル（files_of。作り直すたびに入れ替える）
 
     def signature(self):
         out = []
@@ -496,8 +496,8 @@ class Snapshot:
             return self.body, self.version
 
     def text(self, receipt):
-        """/text: 受付の頼みの本文と納品の要約の字の JSON（{"id", "texts": [{"kind", "id", "at", "path", "text"}]}）。読むのは、今の台帳の
-        行の file に書かれたファイル（files_of）だけで、要求からパスは受け取らない。受付が台帳に無いか、どのファイルも読めなければ None。"""
+        """/text: タスク番号のタスクの本文と結果報告の字の JSON（{"id", "texts": [{"kind", "id", "at", "path", "text"}]}）。読むのは、今のログの
+        行の file に書かれたファイル（files_of）だけで、要求からパスは受け取らない。タスク番号がログに無いか、どのファイルも読めなければ None。"""
         self.fresh()
         with self.cond:
             files = list(self.files.get(receipt) or [])
@@ -515,7 +515,7 @@ class Snapshot:
                     self.build()
                 elif not self.clients:
                     self.dirty = True
-            except Exception as e:   # 見張りの糸は落とさない（台帳の読み方の誤りで止まると、ページが黙って古いままになる）
+            except Exception as e:   # 見張りの糸は落とさない（ログの読み方の誤りで止まると、ページが黙って古いままになる）
                 print(f"注記: 作り直しに失敗した（{type(e).__name__}: {e}）。次の更新で作り直す", file=sys.stderr, flush=True)
 
     def wait(self, seen, every):
@@ -639,7 +639,7 @@ def serve(a, ports, cwd):
     """--board。終了の値を返す（前景で動く間は返らない）。"""
     common = ports.git.common_dir(cwd)
     if not common:
-        print(f"止めた: {cwd} が git でないので、台帳をたどる元の受付箱が決まらない（会社の本社か部署の場所から打つ）")
+        print(f"止めた: {cwd} が git でないので、ログをたどる元の受信箱が決まらない（会社の本社か部署の場所から打つ）")
         return 2
     port = a.port or PORT
     url = f"http://localhost:{port}/"
@@ -686,10 +686,10 @@ def settle(a, ports, cwd):
     """--settle。終了の値を返す。"""
     common = ports.git.common_dir(cwd)
     if not common:
-        print(f"止めた: {cwd} が git でないので、受付箱が決まらない（会社の本社か部署の場所から打つ）")
+        print(f"止めた: {cwd} が git でないので、受信箱が決まらない（会社の本社か部署の場所から打つ）")
         return 2
     if not a.settle and not a.before:
-        print("止めた: 閉じる問いの受付（納品か頼みの受付。何番目かは #番号）か、--before <日付> を付ける")
+        print("止めた: 閉じる問いの番号（結果報告かタスク番号。何番目かは #番号）か、--before <日付> を付ける")
         return 2
     _, rows = todo.inboxes_from([deliver.inbox_of(common)], ports.git.common_dir)
     view = ledger.build(rows)
@@ -699,10 +699,10 @@ def settle(a, ports, cwd):
         got = pick(qs, target)
         ids = {q["deliver"] for q in got}
         if len(ids) > 1:
-            print(f"止めた: {target} に当たる納品が {len(ids)} 件ある（長い受付番号で渡す）: {'・'.join(sorted(ids))}")
+            print(f"止めた: {target} に当たる結果報告が {len(ids)} 件ある（長いタスク番号で渡す）: {'・'.join(sorted(ids))}")
             return 2
         if not got:
-            print(f"止めた: {target} に当たる、持ち主が担当者の残った疑問が台帳に無い（納品か頼みの受付。何番目かは #番号）")
+            print(f"止めた: {target} に当たる、持ち主が担当者の未解決の質問がログに無い（結果報告かタスク番号。何番目かは #番号）")
             return 2
         left = [q for q in got if not q["settled"]]
         if not left:
@@ -723,7 +723,7 @@ def settle(a, ports, cwd):
     whole = {d: len(v) == sum(1 for q in qs if q["deliver"] == d) for d, v in groups.items()}
     if a.dry_run:
         for d, v in groups.items():
-            print(f"閉じる: 納品 {d}（頼み {v[0]['ask']}）の持ち主の問い " + ("全部" if whole[d] else "・".join(f"#{q['n']}" for q in v)))
+            print(f"閉じる: 結果報告 {d}（タスク {v[0]['ask']}）の持ち主の問い " + ("全部" if whole[d] else "・".join(f"#{q['n']}" for q in v)))
         print(f"全 {len(chosen)} 件")
         return 0
     here = deliver.inbox_of(common)
@@ -737,5 +737,5 @@ def settle(a, ports, cwd):
         if why:
             row["why"] = why
         deliver.log(inbox, row)
-    print(f"閉じた: 持ち主の問い {len(chosen)} 件（納品 {len(groups)} 件）。--board のページから消える")
+    print(f"閉じた: 持ち主の問い {len(chosen)} 件（結果報告 {len(groups)} 件）。--board のページから消える")
     return 0

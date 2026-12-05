@@ -23,53 +23,53 @@
 
 --pr N は自分の番の一覧（whose-turn）を使わず、指した PR だけを開く。止めている実装や、見に行くだけの PR に使う。会話がその PR の
 場所で既に開いていても、手すきで手元の作業が無ければ、相手の新しい返事が無くても一覧の回の送り直しと同じに立て直して /catchup を打つ
-（頼み 2d6839）。作業中・手元の作業が有る・会話が 2 つ以上・部署の作業場なら触らない。
+（タスク 2d6839）。作業中・手元の作業が有る・会話が 2 つ以上・部署の作業場なら触らない。
 どの回も、/catchup が届かなかった PR を、報告の終わりに 1 本 1 行で訳と一緒に出す（report.skipped）。
 --issue N は、issue に結んだブランチの場所を開き（ブランチが無ければ GitHub に作って issue に結ぶ）、1 ターン目の /catchup N まで送って止める。
 --no-second は 2 ターン目の文を送らず、/catchup だけで止める。
 --open-only は --pr か --issue と一緒に使い、作業場と会話を開くだけで、/catchup も 2 ターン目の文も送らない（持ち主が会話で手で打つ。
-頼み 4f95ed）。PR なら控え（dispatch-sent.json）に印 via: open_only を書き、印が残る間は、会話が開いていれば一覧の回が送り直さない。
+タスク 4f95ed）。PR なら控え（dispatch-sent.json）に印 via: open_only を書き、印が残る間は、会話が開いていれば一覧の回が送り直さない。
 --open-only で名指した PR の会話が既に開いていれば、立て直さずにそのまま残す（already_open）。
 --then <コマンド>（重ねて複数）は --pr と一緒に使い、その PR の会話にスラッシュコマンドを、前のターンが終わってから 1 本ずつ順に打つ
-（_type_then・turn.in_order。頼み 96bf89）。会話が開いて手すきなら、立て直さずにその会話へ --then のコマンドだけを打つ（前のレビューの
+（_type_then・turn.in_order。タスク 96bf89）。会話が開いて手すきなら、立て直さずにその会話へ --then のコマンドだけを打つ（前のレビューの
 報告が会話に残る）。開いていなければ開いて、/catchup の後に打つ。どちらも 2 ターン目の文は送らない。どの 1 本も、打つ直前に会話が手すきで
 入力フィールドに打ちかけの字が無いことを確かめ、そうでなければそこで止める（busy・typing）。何本目まで打ったかを報告の頭の行と
 控え dispatch-then.json に書く。
 
 --task 名前 は、部署を 1 つ立てる（_task）。ブランチの場所を PR と同じ決まりで開き（herdr の、元の clone の子の作業場）、使用率でアカウントを
-1 つ選び（会社の形の役か受け持ちが account で名指したアカウントは、使えれば先に選ぶ）、その作業場で Claude Code の裏の会話（claude --bg）を、名前と頼みのファイルを読ませる最初の文を付けて起動し、同じペインで
+1 つ選び（会社の形の役か受け持ちが account で名指したアカウントは、使えれば先に選ぶ）、その作業場で Claude Code の裏の会話（claude --bg）を、名前とタスクのファイルを読ませる最初の文を付けて起動し、同じペインで
 attach して画面を出す（会社の形の設計 9.1）。最初の文の後ろに、呼んだ会話への連絡の道（同じアカウントなら SendMessage、違えば
 --say）を書き足す。作業の終わりは待たない。作業場の git の設定 company.<名前> に、部署の属性（役・アカウント・会話の名前と
-id・頼み元〔呼んだ会話〕）を書く（会社の形の設計 4.2）。--clean は、会話が終わりブランチがメインブランチに入った部署を、claude rm と一緒に片付ける。
+id・依頼元〔呼んだ会話〕）を書く（会社の形の設計 4.2）。--clean は、会話が終わりブランチがメインブランチに入った部署を、claude rm と一緒に片付ける。
 
---tree は、herdr に開いている会社（リポジトリ）ごとに、会社の情報（名前と受ける仕事）と部署（ブランチ・役・アカウント・頼み元・herdr の
+--tree は、herdr に開いている会社（リポジトリ）ごとに、会社の情報（名前と受ける仕事）と部署（ブランチ・役・アカウント・依頼元・herdr の
 状態）を出す（_company。--json で JSON）。--sync は、部署の属性から herdr のペインの名前・表示名・札を付け直す（何度打っても同じ。会社の形が替わったときは、ターンの終わりの
 フック shape_hook.py が、その会社の分を同じ中身で付け直す）。
 どちらも dispatch の設定が無くても動く（有れば、会話のアカウントと、設定の置き場の会社の情報を見る）。
 
 使い方: python3 dispatch.py [--config <パス>] [--repo OWNER/NAME] [--pr N ... | --issue N] [--no-second | --open-only] [--dry-run | --clean [--apply]]
         python3 dispatch.py --pr N ... --then <コマンド> [--then <コマンド> ...] [--dry-run]
-        python3 dispatch.py --task <名前> --branch <ブランチ> --brief <頼みのファイル> [--repo OWNER/NAME か代表の clone] [--base <ブランチ>]
+        python3 dispatch.py --task <名前> --branch <ブランチ> --brief <タスクのファイル> [--repo OWNER/NAME か代表の clone] [--base <ブランチ>]
                             [--from-name <呼んだ会話の名前>] [--from-account <アカウントの名>] [--role <役>] [--model <モデル>] [--effort <effort>] [--dry-run]
         python3 dispatch.py --tree [--json] | --sync [--dry-run]
         python3 dispatch.py --ask <会社/役 か部署の名前か会社の名前> (--text <文> | --brief <ファイル>) [--task <名前> --branch <ブランチ>] [--model <モデル>] [--effort <effort>]
-                            [--under <目標> | --single] [--dry-run]（台帳に目標の在る会社のルートの頼みは --under か --single が要る）
+                            [--under <目標> | --single] [--dry-run]（ログに目標の在る会社のルートのタスクは --under か --single が要る）
         python3 dispatch.py --say <部署の名前か会社の名前かブランチか #PR の番号> (--text <文> | --brief <ファイル>) [--dry-run]
-        python3 dispatch.py --deliver <要約のファイル> [--for <受付> | --again] [--dry-run]
+        python3 dispatch.py --deliver <要約のファイル> [--for <タスク番号> | --again] [--dry-run]
         python3 dispatch.py --goal <題> [--goal-source owner|ai] [--by-owner] [--under <目標>] [--text <要約>] [--on YYYY-MM-DD] [--order <数>] [--dry-run]
         python3 dispatch.py --goal-set <目標> [--title <題>] [--text <要約>|-] [--under <目標>|-] [--on <日付>|-] [--order <数>|-]
                             [--goal-status active|paused|retired|completed] [--goal-source owner|ai] [--momentum on_track|at_risk|behind|-]
                             [--momentum-note <文>|-] [--by-owner] [--dry-run]
-        python3 dispatch.py --goal-update <目標> --text <一言> [--about <受付>] [--dry-run] | --goal-link <受付> (--under <目標> | --single) [--dry-run]
-        python3 dispatch.py --goals [--all] | --goal-import <md> [--dry-run]（Markdown Kanban の md を持ち主の目標として台帳へ移す）
+        python3 dispatch.py --goal-update <目標> --text <一言> [--about <タスク番号>] [--dry-run] | --goal-link <タスク番号> (--under <目標> | --single) [--dry-run]
+        python3 dispatch.py --goals [--all] | --goal-import <md> [--dry-run]（Markdown Kanban の md を持ち主の目標としてログへ移す）
         python3 dispatch.py --board [--port <番号>] [--detach] [--restart]
         python3 dispatch.py --rest（部署か窓口の場所から。今は会話を空にしてよい区切りと印す）
-        python3 dispatch.py --compact [焦点]（部署か窓口の場所から。同じ仕事の前の部分が済んだので、ここで compact してよい区切りと印す）
-        python3 dispatch.py --done（畳む部署の場所から。納品してメインブランチに入れ終えたので、ターンの終わりに会話を止めて部屋を片付けてよいと印す）
+        python3 dispatch.py --compact [焦点]（部署か窓口の場所から。同じ仕事の前の部分が完了したので、ここで compact してよい区切りと印す）
+        python3 dispatch.py --done（畳む部署の場所から。結果報告してメインブランチに入れ終えたので、ターンの終わりに会話を止めて部屋を片付けてよいと印す）
         python3 dispatch.py --retire <部署>（畳む部署の会話を止めてから、--clean と同じ決まりで片付ける）
         python3 dispatch.py --land <部署> [--repo OWNER/NAME か代表の clone] [--dry-run]
         python3 dispatch.py [--repo 代表の clone] --queue-run -- <コマンド> [<引数> ...]（外のツールが --land と同じ列に並んで走る。queuerun.py）
-        python3 dispatch.py --reorg [--name <新しい名前>] [--role <役>] [--persistent | --ephemeral] [--boss <頼み元> [--boss-account <名>]] [--dry-run]
+        python3 dispatch.py --reorg [--name <新しい名前>] [--role <役>] [--persistent | --ephemeral] [--boss <依頼元> [--boss-account <名>]] [--dry-run]
         python3 dispatch.py --desk [<名前>] [--role <役>] [--dry-run]
         python3 dispatch.py --handover <前の名前> [--dry-run]（後継の部署の場所から、そのターンの中で）
         python3 dispatch.py --init --repo OWNER/NAME --source <代表の clone> | --init-company [--local] [--repo <代表の clone>]
@@ -77,7 +77,7 @@ id・頼み元〔呼んだ会話〕）を書く（会社の形の設計 4.2）�
 部署の回（--task・--ask・--land・--tree）は、設定の [[repos]] が無くても、代表の clone の場所（--repo のパスか打った場所）から
 会社を決める（_department_repo）。[[repos]] は PR を開く回と、gh_user・copy_files を会社の形と別に決めたいときだけ要る。
 
---ask と --deliver（依頼と納品。会社の形の設計 4.5）の流れは orders.py が持つ。
+--ask と --deliver（依頼と結果報告。会社の形の設計 4.5）の流れは orders.py が持つ。
 --reorg と --desk（部署と窓口の属性の付け替え）の流れは reorg.py が持つ。
 --handover（部署か窓口の受け持ちを同じ会社のほかの部署へ移す）の流れは handover.py が持つ。
 --retire（畳む部署の会話を止めて片付ける）の流れは retire.py が持つ。
@@ -267,9 +267,9 @@ def _department_worktrees(places, ports, source):
 def _department_past(rows, places, ports):
     """部署の作業場が前に開いていたブランチ（HEAD の reflog。gitx.visited_branches）→ (部署の名前, 部署の場所)。今どれかの worktree が
     開いているブランチは除く（部署が今開いている物はその部署の今のブランチの側、ほかの worktree の物はその場所の物）。2 つ以上の部署が
-    開いたブランチは、最後に居た部署の物。部署は 1 本の頼みの中で PR を出すたびに同じ作業場でブランチを替えることがあり、今のブランチ
+    開いたブランチは、最後に居た部署の物。部署は 1 本のタスクの中で PR を出すたびに同じ作業場でブランチを替えることがあり、今のブランチ
     だけで見分けると、前に出した PR を部署の物でない PR として開き、部署がそのブランチに戻れなくなった（git は 1 つのブランチを 2 つの
-    worktree で開かせない。2026-11-02 に guided-resolver の部署「設計書の書き直し」の #2362・#2365。頼み 759276）。
+    worktree で開かせない。2026-11-02 に guided-resolver の部署「設計書の書き直し」の #2362・#2365。タスク 759276）。
     rows は _department_worktrees の値、places は worktree の並び。"""
     taken = {p.get("branch") for p in places}
     best = {}
@@ -283,8 +283,8 @@ def _department_past(rows, places, ports):
 
 
 def _talk_away_places(ports, places, listed):
-    """部署の場所の並びのうち、herdr の窓は開いているのに会話が居ない（orders.talk_away）物の、ブランチ → (納品していない頼みの受付番号
-    〔wake.pending〕, その頼みが答え待ち〔--wait〕か)（納品し終えていれば None）。listed は アカウントの名 → 会話の一覧。会話は --tree と同じに、作業フォルダが部署の場所の
+    """部署の場所の並びのうち、herdr の窓は開いているのに会話が居ない（orders.talk_away）物の、ブランチ → (結果報告していないタスク番号
+    〔wake.pending〕, そのタスクが回答待ち〔--wait〕か)（結果報告し終えていれば None）。listed は アカウントの名 → 会話の一覧。会話は --tree と同じに、作業フォルダが部署の場所の
     物のうち属性の id（company.session）の物、無ければ起きた時刻の新しい物で見る（/clear で属性の id が古くなっても見落とさない）。
     窓を読めなければ空（言葉を添えないだけで、ほかは今までどおり）。"""
     if not places:
@@ -303,7 +303,7 @@ def _talk_away_places(ports, places, listed):
         talk = next((s for s in here if attrs.get("session") and s.get("sessionId") == attrs["session"]), None) or next(iter(here), None)
         if orders.talk_away({"panes": mine, "state": tree.session_state(talk)}, ports):
             held = wake.pending(attrs)
-            # 答え待ち（--wait）の頼みは納品を促さない（--nudge も促さない。orders.nudge_away）
+            # 回答待ち（--wait）のタスクは結果報告を促さない（--nudge も促さない。orders.nudge_away）
             out[p["branch"]] = (held, attrs.get("waiting") == held) if held else None
     return out
 
@@ -377,31 +377,31 @@ def _parser():
     ap.add_argument("--apply", action="store_true", help="--clean と一緒に: 並べたものを本当に消す")
     ap.add_argument("--task", metavar="名前", help="部署を 1 つ起動する。名前は会話・ペイン・作業場の名前になる（--branch と --brief が要る）")
     ap.add_argument("--branch", help="--task と一緒に: 部署のブランチ（在れば開き、無ければ作る）")
-    ap.add_argument("--brief", help="--task と一緒に: 部署に最初に読ませる頼みのファイル")
+    ap.add_argument("--brief", help="--task と一緒に: 部署に最初に読ませるタスクのファイル")
     ap.add_argument("--base", help="--task と一緒に: ブランチを新しく作るときの元にする origin のブランチ（省けば既定のブランチ）")
     ap.add_argument("--from-name", help=f"--task か --ask と一緒に: 呼んだ会話の名前（{chat.NAME} の中から走らせれば自分で探す）")
     ap.add_argument("--from-account", help="--task か --ask と一緒に: 呼んだ会話のアカウントの名（同上）")
     ap.add_argument("--role", help=f"--task と一緒に: 部署の役（省けば会社の形の default_role、無ければ {DEFAULT_ROLE}）")
     ap.add_argument("--persistent", action="store_true",
-                    help="--task と一緒に: always の部署にする（--clean で畳まず、次の頼みを同じ部署で受ける。省けば畳む部署）")
+                    help="--task と一緒に: always の部署にする（--clean で畳まず、次のタスクを同じ部署で受ける。省けば畳む部署）")
     ap.add_argument("--tree", action="store_true", help=f"{term.NAME} に開いている会社ごとに、会社の情報と部署の様子を出す")
     ap.add_argument("--json", action="store_true", help="--tree か --todo か --rent-effect と一緒に: JSON で出す")
-    ap.add_argument("--todo", metavar="受付", nargs="?", const="",
-                    help="受付箱の台帳から頼みの木（頼み → 回した先・出した頼み、と残った疑問の続き）を作って出す。済んだブランチは出さない"
-                         "（受付を渡せばその頼みから下を全部。誰のターンかは出さない。作った物は保存せず、開くたびに作り直す）")
-    ap.add_argument("--all", action="store_true", help="--todo と一緒に: 済んだブランチも出す")
-    ap.add_argument("--state", metavar="状態", help="--todo と一緒に: その状態の頼みだけを、木にせず更新の古い順に出す（カンマで区切って幾つでも。"
-                    "queued・working・waiting・done・dropped・failed か、順番待ち・動いている・答え待ち・済・取り下げ・届かず）")
-    ap.add_argument("--to", metavar="宛先", help="--todo と一緒に: 宛先がその部署の名前・会社の名前・「会社/名前」の頼みだけを、木にせず"
+    ap.add_argument("--todo", metavar="タスク番号", nargs="?", const="",
+                    help="受信箱のログからタスクの木（タスク → 回した先・出したタスク、と未解決の質問の続き）を作って出す。完了したブランチは出さない"
+                         "（タスク番号を渡せばそのタスクから下を全部。誰のターンかは出さない。作った物は保存せず、開くたびに作り直す）")
+    ap.add_argument("--all", action="store_true", help="--todo と一緒に: 完了したブランチも出す")
+    ap.add_argument("--state", metavar="状態", help="--todo と一緒に: その状態のタスクだけを、木にせず更新の古い順に出す（カンマで区切って幾つでも。"
+                    "queued・working・waiting・done・dropped・failed か、順番待ち・進行中・回答待ち・完了・中止・失敗）")
+    ap.add_argument("--to", metavar="宛先", help="--todo と一緒に: 宛先がその部署の名前・会社の名前・「会社/名前」のタスクだけを、木にせず"
                     "更新の古い順に出す（--state を省けば開いている物だけ、--all で全部の状態）")
-    ap.add_argument("--html", metavar="ファイル", help="--todo と一緒に: 1 枚の HTML のページに書く（--all も受付も無ければ済んだブランチを初めは隠し、ページの中で出せる）")
+    ap.add_argument("--html", metavar="ファイル", help="--todo と一緒に: 1 枚の HTML のページに書く（--all もタスク番号も無ければ完了したブランチを初めは隠し、ページの中で出せる）")
     ap.add_argument("--sync", action="store_true", help=f"部署の属性から、{term.NAME} のペインの名前・表示名・札を付け直す")
     ap.add_argument("--ask", metavar="宛先", help="「会社/役」か部署の名前の部署か、会社の名前だけならその会社の窓口に頼む（--text か --brief。部署が無ければ --task と --branch で立てる）")
-    ap.add_argument("--text", help="--ask・--note・--say・--settle と一緒に: 頼み・足し・知らせ・問いを閉じた訳の文（長い物は --brief のファイルで渡す）")
-    ap.add_argument("--forward", action="store_true", help="--ask と一緒に: 部署か窓口の場所から、受けている頼みをこの頼みで回したとして"
-                    "閉じる（回した先は台帳にだけ書き、頼み元の会話は起動しない。結果と問いは今までどおり --deliver で返す）")
-    ap.add_argument("--take", metavar="受付", help="順番待ちの 1 件を、積んだ順を飛ばして取り出す。部署の場所から打てばその部署が今受け、"
-                    "--ask <宛先>（と --task・--branch）を添えれば、受付番号と頼み元をそのままにほかの部署へ頼み直す（--text は元の本文の前に置く添え書き）")
+    ap.add_argument("--text", help="--ask・--note・--say・--settle と一緒に: タスク・足し・知らせ・問いを閉じた訳の文（長い物は --brief のファイルで渡す）")
+    ap.add_argument("--forward", action="store_true", help="--ask と一緒に: 部署か窓口の場所から、受けているタスクをこのタスクで回したとして"
+                    "閉じる（回した先はログにだけ書き、依頼元の会話は起動しない。結果と問いは今までどおり --deliver で返す）")
+    ap.add_argument("--take", metavar="タスク番号", help="順番待ちの 1 件を、積んだ順を飛ばして取り出す。部署の場所から打てばその部署が今受け、"
+                    "--ask <宛先>（と --task・--branch）を添えれば、タスク番号と依頼元をそのままにほかの部署へ頼み直す（--text は元の本文の前に置く添え書き）")
     ap.add_argument("--move", metavar="部署か窓口", help="立っている部署か本社の窓口の会話を、ほかのアカウントで起動し直す"
                     "（前の会話を止めてから。--account で名指さなければ、使用率の順で空いている物）")
     ap.add_argument("--account", help="--move と一緒に: 移る先のアカウントの名（今のアカウントを名指せば、同じアカウントのまま"
@@ -414,17 +414,17 @@ def _parser():
                     help="--move と一緒に: 今のアカウントの使用率が上限に達しているときだけ移す（上限で止まったときのフックが付ける）")
     ap.add_argument("--if-changed", action="store_true",
                     help="--move と一緒に: new の部署を、会社の形の model・effort が起動したときと違うときだけ起動し直す"
-                    "（今のアカウントに空きがあれば同じアカウントで。頼みを渡す前の待ち受けが付ける）")
-    ap.add_argument("--withdraw", metavar="受付", help="順番待ちの 1 件を、渡さずに取り下げる（台帳に残す）。順番待ちに無い受付なら、台帳で開いていると出る頼みを、"
-                    "取り下げの行を足して閉じる（受けた部署がまだ受けていれば止まる）")
+                    "（今のアカウントに空きがあれば同じアカウントで。タスクを渡す前の待ち受けが付ける）")
+    ap.add_argument("--withdraw", metavar="タスク番号", help="順番待ちの 1 件を、渡さずに中止する（ログに残す）。順番待ちに無いタスク番号なら、ログで開いていると出るタスクを、"
+                    "中止の行を足して閉じる（受けた部署がまだ受けていれば止まる）")
     ap.add_argument("--nudge", metavar="部署", help="順番待ちが渡らずに止まった部署を動かす（会話が落ちていれば attach で戻し、"
                     "待ち受けが居ないか渡さずに待っていれば、窓に字を打たずに、手の空いた裏の会話を止めて attach で起動し直す。"
-                    "受けた頼みを納品しないまま手の空いた部署には、順番待ちが空でも納品を促す 1 行を台帳に置く。台帳に残す）")
-    ap.add_argument("--first", metavar="受付", help="順番待ちの 1 件を、その順番待ちの先頭に回す（急ぐ物を先にする。台帳に残す）")
-    ap.add_argument("--note", metavar="受付", help="受付の頼みに、変更・足し・取り下げを届ける（--text か --brief。部署がターンの途中でも、"
-                    "台帳の知らせでターンの終わりに待ち受けが渡す。順番待ちの頼みなら、渡すときの 1 行に添える）")
-    ap.add_argument("--say", metavar="宛先", help="頼みに結び付かない、返事の要らない知らせを届ける（--text か --brief。宛先は部署の名前・"
-                    "「会社/名前」・会社の名前〔窓口〕・作業場のブランチの名前・PR の「#番号」か「会社/#番号」。窓には打たず、いつも台帳に"
+                    "受けたタスクを結果報告しないまま手の空いた部署には、順番待ちが空でも結果報告を促す 1 行をログに置く。ログに残す）")
+    ap.add_argument("--first", metavar="タスク番号", help="順番待ちの 1 件を、その順番待ちの先頭に回す（急ぐ物を先にする。ログに残す）")
+    ap.add_argument("--note", metavar="タスク番号", help="タスク番号のタスクに、変更・足し・中止を届ける（--text か --brief。部署がターンの途中でも、"
+                    "ログの知らせでターンの終わりに待ち受けが渡す。順番待ちのタスクなら、渡すときの 1 行に添える）")
+    ap.add_argument("--say", metavar="宛先", help="タスクに結び付かない、返事の要らない知らせを届ける（--text か --brief。宛先は部署の名前・"
+                    "「会社/名前」・会社の名前〔窓口〕・作業場のブランチの名前・PR の「#番号」か「会社/#番号」。窓には打たず、いつもログに"
                     "知らせを置き、待ち受けが裏で渡す〔居なければ、ターンの終わりか会話の始まりに張られる待ち受けが渡す。手の空いた部署の"
                     "会話は裏で起動し直す〕。端末のペインに直に打つ代わり）")
     ap.add_argument("--call", nargs=2, metavar=("会社/役", "ツール"),
@@ -433,29 +433,29 @@ def _parser():
     ap.add_argument("--after-task", metavar="部署の場所", help="部署を立てた後の合図: その部署の会社の形の [[task.after]] のツールを順に呼ぶ"
                     "（部署を新しく立てるたびに裏で打つ。手で打ってもよい）")
     ap.add_argument("--start", metavar="受け持ち", help="会社の形の起動方法（[skills.start]）の有る受け持ちを今起動する（名前か「会社/名前」。"
-                    "納品は起動方法の report_to に返る）")
+                    "結果報告は起動方法の report_to に返る）")
     ap.add_argument("--due", action="store_true", help=f"{term.NAME} に開いている会社の、周期（[skills.start] の every）の来た受け持ちを全部起動し、"
                     "見る時の来たリマインダーを担当者に知らせる（--ask と --deliver が通るたびに裏で打つ。手で打ってもよい）")
-    ap.add_argument("--remind", metavar="何を見るか", help="部署か窓口の場所から、後で見ることを台帳にリマインダーとして残す（--on か --after を"
+    ap.add_argument("--remind", metavar="何を見るか", help="部署か窓口の場所から、後で見ることをログにリマインダーとして残す（--on か --after を"
                     "付ける。見る時が来たら --due がこの会話に知らせ、--todo にも出る）")
     ap.add_argument("--on", metavar="日時", help="--remind と一緒に: 見る日（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）。"
                     "条件を文でしか書けない待ちは、見直す日をここに付ける")
-    ap.add_argument("--after", metavar="受付", action="append", help="--remind と一緒に: この頼みが閉じたら見る（何度でも付けられ、"
+    ap.add_argument("--after", metavar="タスク番号", action="append", help="--remind と一緒に: このタスクが閉じたら見る（何度でも付けられ、"
                     "--on と合わせて先に来た方で知らせる）")
-    ap.add_argument("--remind-done", metavar="受付", help="見たリマインダーを閉じる")
-    ap.add_argument("--board", action="store_true", help="台帳だけから、「あなたの番」（入力待ちの頼み・期限の近い目標・目標に上げる候補）・目標の木・AI が追っている物・"
-                    "単発の頼み・済の 5 つのセクションのページを出す（127.0.0.1 だけで待ち受け、台帳が変われば開き直さずに描き直す。docs/board.md）")
+    ap.add_argument("--remind-done", metavar="タスク番号", help="見たリマインダーを閉じる")
+    ap.add_argument("--board", action="store_true", help="ログだけから、「要対応」（入力待ちのタスク・期限の近い目標・目標に上げる候補）・目標の木・AI が追っている物・"
+                    "目標なしのタスク・完了の 5 つのセクションのページを出す（127.0.0.1 だけで待ち受け、ログが変われば開き直さずに描き直す。docs/board.md）")
     ap.add_argument("--port", type=int, metavar="番号", help=f"--board と一緒に: 待ち受けるポート（省けば {board.PORT}）")
     ap.add_argument("--md", metavar="ファイル", action="append", help=argparse.SUPPRESS)   # 前の版の --board --md。打たれたら --goal-import を案内して止める
-    ap.add_argument("--goal", metavar="題", help="目標を台帳に立てる（--goal-source・--by-owner・--under・--text・--on・--order を付けられる。"
+    ap.add_argument("--goal", metavar="題", help="目標をログに立てる（--goal-source・--by-owner・--under・--text・--on・--order を付けられる。"
                     "docs/ledger.md の「目標」）")
     ap.add_argument("--goal-set", metavar="目標", help="目標を直す（g- 付きの id か 6 文字。書いたフィールドだけ直し、値を - にすると消す。持ち主の目標の親・"
                     "completed・retired・owner への上げには --by-owner が要る）")
-    ap.add_argument("--goal-update", metavar="目標", help="目標の進みの一言を書く（--text に一言、--about に頼みの受付）")
-    ap.add_argument("--goal-link", metavar="受付", help="頼みを目標に結ぶ・結び直す（--under <目標>）か外す（--single）")
-    ap.add_argument("--goals", action="store_true", help="開いている目標の木と、結んだ頼みの数と状態を出す（--all で completed・retired も）")
-    ap.add_argument("--goal-import", metavar="md", help="Markdown Kanban の md（~/todo/todo.md など）のカードを持ち主の目標に、書いた受付番号を"
-                    "結ぶ頼みにして台帳へ移す（同じ題の持ち主の目標が在るカードは移さない。--dry-run で見るだけ）")
+    ap.add_argument("--goal-update", metavar="目標", help="目標の進みの一言を書く（--text に一言、--about にタスク番号）")
+    ap.add_argument("--goal-link", metavar="タスク番号", help="タスクを目標に結ぶ・結び直す（--under <目標>）か外す（--single）")
+    ap.add_argument("--goals", action="store_true", help="開いている目標の木と、結んだタスクの数と状態を出す（--all で completed・retired も）")
+    ap.add_argument("--goal-import", metavar="md", help="Markdown Kanban の md（~/todo/todo.md など）のカードを持ち主の目標に、書いたタスク番号を"
+                    "結ぶタスクにしてログへ移す（同じ題の持ち主の目標が在るカードは移さない。--dry-run で見るだけ）")
     ap.add_argument("--goal-source", metavar="owner|ai", help="--goal・--goal-set と一緒に: 持ち主の目標（owner）か AI が追っている物（ai。--goal の既定）")
     ap.add_argument("--goal-status", metavar="状態", help="--goal-set と一緒に: active・paused・retired・completed")
     ap.add_argument("--by-owner", action="store_true", help="--goal・--goal-set・--goal-update・--goal-link と一緒に: 持ち主の言葉で書く"
@@ -463,35 +463,35 @@ def _parser():
     ap.add_argument("--order", metavar="数", help="--goal・--goal-set と一緒に: 並び（小さいほど上。- で消す）")
     ap.add_argument("--momentum", metavar="勢い", help="--goal-set と一緒に: on_track・at_risk・behind（- で消す）")
     ap.add_argument("--momentum-note", metavar="文", help="--goal-set と一緒に: 勢いの一言（- で消す）")
-    ap.add_argument("--about", metavar="受付", help="--goal-update と一緒に: どの頼みについての記録か")
+    ap.add_argument("--about", metavar="タスク番号", help="--goal-update と一緒に: どのタスクについての記録か")
     ap.add_argument("--under", metavar="目標", help="--goal・--goal-set と一緒に: 親の目標（- で外す）。--ask・--goal-link と一緒に: "
-                    "頼みをその目標に結ぶ")
-    ap.add_argument("--single", action="store_true", help="--ask と一緒に: どの目標にも結ばない単発の頼みにする。--goal-link と一緒に: 結びを外す")
+                    "タスクをその目標に結ぶ")
+    ap.add_argument("--single", action="store_true", help="--ask と一緒に: どの目標にも結ばない目標なしのタスクにする。--goal-link と一緒に: 結びを外す")
     ap.add_argument("--title", dest="goal_title", metavar="題", help="--goal-set と一緒に: 目標の題を替える")
     ap.add_argument("--detach", action="store_true", help="--board と一緒に: 裏で起動して終わる（記録は ~/.cache/works-dispatch/board.log）")
     ap.add_argument("--restart", action="store_true", help="--board と一緒に: 同じポートで動いている --board を止めてから起動し直す（版を上げた後など）")
-    ap.add_argument("--settle", metavar="受付[#番号]", nargs="*", help="持ち主が担当者の残った疑問を閉じた印を台帳に残す（納品か頼みの受付。"
-                    "#番号でその納品の何番目の問いだけ。--text に訳。--board から消える）")
+    ap.add_argument("--settle", metavar="タスク番号[#番号]", nargs="*", help="持ち主が担当者の未解決の質問を閉じた印をログに残す（結果報告かタスク番号。"
+                    "#番号でその結果報告の何番目の問いだけ。--text に訳。--board から消える）")
     ap.add_argument("--before", metavar="日付", help="--settle と一緒に: この日時（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）より前に"
-                    "納品された持ち主の問いを全部閉じる（溜まった物の片づけ。--dry-run で数だけ見る）")
-    ap.add_argument("--deliver", metavar="要約のファイル", help="部署の場所から、要約を頼み元へ返す（項目が足りなければ送らない。- は標準入力）")
-    ap.add_argument("--for", dest="for_ask", metavar="受付", help="--deliver と一緒に: --ask … --forward で回して閉じた頼み（回した元か"
-                    "回した先の受付）か、cause 付きの --ask で回した子の頼み（子かその元の受付）の、元の頼み元へ返す。--wait --park で保留にした"
-                    "頼みの受付なら、その頼みを頼み元へ返して閉じる（どれも今受けている頼みは閉じない）")
-    ap.add_argument("--again", action="store_true", help="--deliver と一緒に: 今受けている頼みを納品した後に、同じ頼みの続き（納品の後に"
-                    "出た、判断の要ること・直し）をもう一度返す（無ければ、納品済みの頼みへの --deliver は止まる）")
-    ap.add_argument("--wait", metavar="訳", help="部署の場所から、今の頼みを人の答え待ちと印す（止まる前のフックが納品を促さない。"
-                    "人がその会話に打つか、納品すると外れる）")
-    ap.add_argument("--park", action="store_true", help="--wait と一緒に: 答え待ちの頼みを保留にして今の頼みを空ける（順番待ちの次の頼みを"
-                    "受けられる。保留の頼みは台帳で答え待ちのまま閉じず、答えは --deliver --for <受付> で返す）")
+                    "結果報告された持ち主の問いを全部閉じる（溜まった物の片づけ。--dry-run で数だけ見る）")
+    ap.add_argument("--deliver", metavar="要約のファイル", help="部署の場所から、要約を依頼元へ返す（項目が足りなければ送らない。- は標準入力）")
+    ap.add_argument("--for", dest="for_ask", metavar="タスク番号", help="--deliver と一緒に: --ask … --forward で回して閉じたタスク（回した元か"
+                    "回した先の番号）か、cause 付きの --ask で回した子のタスク（子かその元の番号）の、元の依頼元へ返す。--wait --park で保留にした"
+                    "タスク番号なら、そのタスクを依頼元へ返して閉じる（どれも今受けているタスクは閉じない）")
+    ap.add_argument("--again", action="store_true", help="--deliver と一緒に: 今受けているタスクを結果報告した後に、同じタスクの続き（結果報告の後に"
+                    "出た、判断の要ること・直し）をもう一度返す（無ければ、結果報告済みのタスクへの --deliver は止まる）")
+    ap.add_argument("--wait", metavar="訳", help="部署の場所から、今のタスクを人の回答待ちと印す（止まる前のフックが結果報告を促さない。"
+                    "人がその会話に打つか、結果報告すると外れる）")
+    ap.add_argument("--park", action="store_true", help="--wait と一緒に: 回答待ちのタスクを保留にして今のタスクを空ける（順番待ちの次のタスクを"
+                    "受けられる。保留のタスクはログで回答待ちのまま閉じず、答えは --deliver --for <タスク番号> で返す）")
     ap.add_argument("--handover", metavar="前の名前", help="後継の部署の場所から、そのターンの中で: 同じ会社の部署か窓口（前の名前）の宛先・"
-                    "未読の知らせ・順番待ち・保留の頼みをこの部署へ移し、前の場所の属性を消す（受付番号と頼み元は替えない。--dry-run で移す物を出す）")
+                    "未読の知らせ・順番待ち・保留のタスクをこの部署へ移し、前の場所の属性を消す（タスク番号と依頼元は替えない。--dry-run で移す物を出す）")
     ap.add_argument("--rest", action="store_true", help="部署か窓口の場所から、今は会話を空にしてよい区切りと印す（このターンの終わりに、"
                     "入力フィールドが空なら機械が窓に /clear を打つ。人がその会話に打つと外れる）")
-    ap.add_argument("--compact", nargs="?", const="", metavar="焦点", help="部署か窓口の場所から、同じ仕事の前の部分が済んだので、ここで"
+    ap.add_argument("--compact", nargs="?", const="", metavar="焦点", help="部署か窓口の場所から、同じ仕事の前の部分が完了したので、ここで"
                     "compact してよい区切りと印す（このターンの終わりに、文脈が大きく入力フィールドが空なら、機械が窓に /compact <焦点> を打ち、"
-                    "済んだら続きをさせる 1 行を会話に渡す。納品の前でも印せる。人がその会話に打つと外れる）")
-    ap.add_argument("--done", action="store_true", help="畳む部署の場所から、納品してメインブランチに入れ終えたので片付けてよいと印す（このターンの"
+                    "完了したら続きをさせる 1 行を会話に渡す。結果報告の前でも印せる。人がその会話に打つと外れる）")
+    ap.add_argument("--done", action="store_true", help="畳む部署の場所から、結果報告してメインブランチに入れ終えたので片付けてよいと印す（このターンの"
                     "終わりに、機械が会話を止めて部屋を --clean と同じ決まりで片付ける。人がその会話に打つと外れる）")
     ap.add_argument("--retire", metavar="部署", help="畳む部署の会話を止めてから、部屋を --clean と同じ決まりで片付ける（--done の"
                     "ターンの終わりに機械が打つ。段取りが残った部屋を止めると決めたときも打つ）")
@@ -511,12 +511,12 @@ def _parser():
     ap.add_argument("--keep-removal", action="store_true",
                     help="--land と一緒に: 部署がメインブランチを知った後にほかの部署が入れた行を、このブランチが消していても入れる（わざと消すとき）")
     ap.add_argument("--reorg", action="store_true",
-                    help=f"今いる部署の名前・役・always かどうか・頼み元を付け替え、{term.NAME} の表示を付け直す（--name・--role・--persistent か --ephemeral・--boss）")
+                    help=f"今いる部署の名前・役・always かどうか・依頼元を付け替え、{term.NAME} の表示を付け直す（--name・--role・--persistent か --ephemeral・--boss）")
     ap.add_argument("--name", help="--reorg と一緒に: 部署の新しい名前（前の名前は覚え、--land・--ask は前の名前でも引く）")
     ap.add_argument("--ephemeral", action="store_true",
                     help="--reorg と一緒に: 畳む部署にする（always をやめる）")
-    ap.add_argument("--boss", help="--reorg と一緒に: 新しい頼み元（納品を返す会話）の名前")
-    ap.add_argument("--boss-account", help="--reorg と一緒に: 新しい頼み元のアカウントの名（省けば名前だけで引く）")
+    ap.add_argument("--boss", help="--reorg と一緒に: 新しい依頼元（結果報告を返す会話）の名前")
+    ap.add_argument("--boss-account", help="--reorg と一緒に: 新しい依頼元のアカウントの名（省けば名前だけで引く）")
     ap.add_argument("--desk", metavar="名前", nargs="?", const="",
                     help="本社で持ち主と話す今の会話を窓口として名付ける（役は --role、会社の形の desk_role、今の役、窓口 の順。"
                          f"名前を省けば今の名前か役の名前）。{term.NAME} の表示も付け直す")
@@ -551,7 +551,7 @@ def main(argv=None, ports=None):
         flag = {x.dest: x.option_strings[0] for x in ap._actions if x.option_strings}
         with_ = [flag.get(k, k) for k, v in vars(a).items() if k not in ("handover", "dry_run", "config") and v != ap.get_default(k)]
         if with_:
-            print(f"止めた: --handover は {'・'.join(with_)} と一緒に使えない（引き継ぎだけを打ち、済んでからほかのコマンドを打つ）")
+            print(f"止めた: --handover は {'・'.join(with_)} と一緒に使えない（引き継ぎだけを打ち、完了してからほかのコマンドを打つ）")
             return 2
     if a.queue_run:
         return _queue_run(a, argv, command, ports)
@@ -579,7 +579,7 @@ def main(argv=None, ports=None):
         print("止めた: --input は --call と一緒にだけ使う")
         return 2
     if a.md:
-        print("止めた: --md はもう無い。--board は台帳だけを読む。md のカードは --goal-import <md> で台帳へ移す（docs/board.md）")
+        print("止めた: --md はもう無い。--board はログだけを読む。md のカードは --goal-import <md> でログへ移す（docs/board.md）")
         return 2
     goal_cmds = [n for n, v in (("--goal", a.goal), ("--goal-set", a.goal_set), ("--goal-update", a.goal_update),
                                 ("--goal-link", a.goal_link), ("--goals", a.goals), ("--goal-import", a.goal_import)) if v is not None and v is not False]
@@ -619,7 +619,7 @@ def main(argv=None, ports=None):
         print("止めた: --account・--if-limited・--if-changed は --move と一緒にだけ使う")
         return 2
     if a.forward and (a.ask is None or a.take is not None):
-        print("止めた: --forward は --ask と一緒にだけ使う（--take --ask は受付番号と頼み元をそのまま回すので要らない）")
+        print("止めた: --forward は --ask と一緒にだけ使う（--take --ask はタスク番号と依頼元をそのまま回すので要らない）")
         return 2
     if a.park and a.wait is None:
         print("止めた: --park は --wait と一緒にだけ使う")
@@ -633,7 +633,7 @@ def main(argv=None, ports=None):
         print("止めた: --again は --deliver と一緒にだけ使う")
         return 2
     if a.again and a.for_ask is not None:
-        print("止めた: --again と --for は一緒に使わない（--for の返しは今の頼みを閉じないので、--again は要らない）")
+        print("止めた: --again と --for は一緒に使わない（--for の返しは今のタスクを閉じないので、--again は要らない）")
         return 2
     if (a.all or a.html or a.state or a.to) and a.todo is None:
         print("止めた: --all・--html・--state・--to は --todo と一緒にだけ使う")
@@ -665,7 +665,7 @@ def main(argv=None, ports=None):
     if a.ask is not None:
         cwd = os.getcwd()
         if a.under is not None and a.single:
-            print("止めた: --under（目標に結ぶ）と --single（単発の頼み）は一緒に使わない")
+            print("止めた: --under（目標に結ぶ）と --single（目標なしのタスク）は一緒に使わない")
             return 2
         rule, why = goals.for_ask(a, ports, cwd)   # 結び忘れの規則（判じるのは orders._ask。cause を決めた後）
         if why:
@@ -673,7 +673,7 @@ def main(argv=None, ports=None):
             return 2
         rc = orders.ask(a, ports, cwd, _task, goal=rule)
         if rc == 0 and not a.dry_run:
-            starts.due_later(a, ports, cwd, "頼み")
+            starts.due_later(a, ports, cwd, "タスク")
         return rc
     # 場所に結び付く口は、打った会話の部署の場所で読む（会話がシェルでほかの部署の場所へ移って打っても。orders.own_place）
     if a.deliver is not None or a.wait is not None or a.rest or a.compact is not None or a.done:
@@ -683,7 +683,7 @@ def main(argv=None, ports=None):
     if a.deliver is not None:
         rc = orders.deliver_summary(a, ports, cwd)
         if rc == 0 and not a.dry_run:
-            starts.due_later(a, ports, cwd, "納品")
+            starts.due_later(a, ports, cwd, "結果報告")
         return rc
     if a.wait is not None:
         return orders.wait_for_input(a, ports, cwd)
@@ -775,7 +775,7 @@ def main(argv=None, ports=None):
             print("止めた: --task は --pr・--issue・--clean・--check・--no-second と一緒に使えない（1 回に 1 つの入口）")
             return 2
         if not (a.task.strip() and a.branch and a.brief):
-            print("止めた: --task には、名前と --branch <ブランチ> と --brief <頼みのファイル> が要る")
+            print("止めた: --task には、名前と --branch <ブランチ> と --brief <タスクのファイル> が要る")
             return 2
         return _task(cfg, repo, a, ports)
     if a.clean:
@@ -838,16 +838,16 @@ def _listing(a, cfg, repo, ports):
             name = depts[p["head"]] if p["head"] in depts else past[p["head"]][0]
             held, waits = away.get(p["head"]) or (None, False)
             gone = ("" if p["head"] not in away else
-                    f"。部署の窓に会話が居ない。受付 {held} は答え待ちなので、順番待ちが在るときだけ --nudge '{name}' で戻す" if waits else
-                    f"。部署の窓に会話が居ない。受付 {held} を納品していないので、--nudge '{name}' で戻して納品を促す" if held else
-                    "。部署の窓に会話は居ないが、受けた頼みは納品済みなので attach で戻さなくてよい（次の --ask が戻してから頼む）")
+                    f"。部署の窓に会話が居ない。タスク番号 {held} は回答待ちなので、順番待ちが在るときだけ --nudge '{name}' で戻す" if waits else
+                    f"。部署の窓に会話が居ない。タスク番号 {held} を結果報告していないので、--nudge '{name}' で戻して結果報告を促す" if held else
+                    "。部署の窓に会話は居ないが、受けたタスクは結果報告済みなので attach で戻さなくてよい（次の --ask が戻してから頼む）")
             if p.get("owed_threads"):
                 # 返していない人のスレッドが残る部署の PR は、送った控えを読んだ後で部署に頼む（_ask_departments）。窓に会話が居なければ
                 # その案内も同じ行に添える（重ねて頼まない行だけでは、落ちた部署が見えない）
                 owed_depts.append((p, name, gone))
                 continue
             whose = "の作業場のブランチ" if p["head"] in depts else "が前に作業場で開いていたブランチ"
-            notes.append(f"#{p['number']}: 部署「{name}」{whose}なので開かない（レビューの返しは --ask '{name}' --text <頼み> で部署へ回す{gone}）")
+            notes.append(f"#{p['number']}: 部署「{name}」{whose}なので開かない（レビューの返しは --ask '{name}' --text <タスク> で部署へ回す{gone}）")
         my_prs = [p for p in my_prs if p["head"] not in depts and p["head"] not in past]
         found = [p for p in found if p.get("branch") not in depts]
     places = _branch_places(found)
@@ -873,7 +873,7 @@ def _listing(a, cfg, repo, ports):
     quiet, in_dept = set(), set()
     direct = {}   # --then で、開いている手すきの会話に立て直さずに打つ PR → (ペイン, sessions の行)
     keys = sessions.open_keys(sess)
-    named = bool(a.pr)   # --pr で名指した PR は、会話が開いていても手すきで手元の作業が無ければ立て直して /catchup を打つ（頼み 2d6839）
+    named = bool(a.pr)   # --pr で名指した PR は、会話が開いていても手すきで手元の作業が無ければ立て直して /catchup を打つ（タスク 2d6839）
     for p in (my_prs if a.issue is None else []):
         path = places.get(p["head"])
         inside = _at(sess, path) if path else []
@@ -883,7 +883,7 @@ def _listing(a, cfg, repo, ports):
             in_dept.add(p["number"])
             continue
         if not inside:
-            # 会話が開いていない PR: 前に送った後に動きが無ければ、開き直さない（返事待ちの PR を、持ち主が会話を閉じただけで
+            # 会話が開いていない PR: 前に送った後に動きが無ければ、開き直さない（回答待ちの PR を、持ち主が会話を閉じただけで
             # もう一度レビューしない。持ち主 2026-10-15）。--pr で名指したときは開く
             if named:
                 continue
@@ -910,7 +910,7 @@ def _listing(a, cfg, repo, ports):
             verdicts[p["number"]] = "many_open"   # どの会話を終えてよいか決められないので、どれにも触らない
             continue
         if a.then:
-            # --then は、開いている会話を立て直さずにその会話へ打つ（前のレビューの報告が会話に残る。頼み 96bf89）。手元の作業が有っても
+            # --then は、開いている会話を立て直さずにその会話へ打つ（前のレビューの報告が会話に残る。タスク 96bf89）。手元の作業が有っても
             # 会話を終えないので止めない。手すきかと入力フィールドの打ちかけの字は、1 本ずつ打つ直前にも見る（turn.in_order）
             if inside[0].get("status") != "idle":
                 verdicts[p["number"]] = "busy"
@@ -1045,7 +1045,7 @@ def _listing(a, cfg, repo, ports):
                 notes.append(f"{name}: 作業場に開いた印を書けなかった（{e}）。この会話には --say の知らせが届かない")
             try:
                 # 会話の gh のアカウント（role_hook.put_env が GH_TOKEN に入れる）。書かないと、会話の gh がその人の今のアカウントで動き、
-                # 読めないリポジトリで /catchup が止まる（2026-11-05、guided-resolver の PR の作業場 9 つ。頼み 4a8deb）
+                # 読めないリポジトリで /catchup が止まる（2026-11-05、guided-resolver の PR の作業場 9 つ。タスク 4a8deb）
                 if gh_user and ports.attrs(prov["path"]).get("gh-user") != gh_user:
                     provision.mark(prov["path"], repo.source, {"gh-user": gh_user}, ports.git)
             except (gitx.GitError, OSError) as e:
@@ -1338,7 +1338,7 @@ def _step_back_departments(cfg, repo, ports, dry_run, places, names, turn_number
     """自分の番でなくなった開いている PR の部署の作業場（herdr の窓）を閉じる（一覧の回だけ）。places は部署の場所（_department_worktrees のうちブランチを
     開いている物）、names は {ブランチ: 部署の名前}、turn_numbers は自分の番に居る部署の PR の番号。部署の裏の会話・worktree・ブランチは
     残す（--retire しない。レビューの指摘を、事情を知った同じ会話へ --ask で回すため。次の --ask が作業場を開き直す: orders.revive）。
-    閉じるのは、窓が開いていて、部署の場所の会話がどれも手すきか止まっていて、受けた頼みを納品し終え、順番待ちに頼みが無く、未コミットの
+    閉じるのは、窓が開いていて、部署の場所の会話がどれも手すきか止まっていて、受けたタスクを結果報告し終え、順番待ちにタスクが無く、未コミットの
     変更も手元にしか無い commit・stash も無いときだけ（2026-10-29 に guided-resolver で、相手の番の PR の部署の窓が 8 つ開いたまま残った。
     持ち主「部署も同じ扱いにして」）。窓の前の attach の画面は Ctrl+Z でシェルに戻してから閉じる（launch.to_shell。裏の会話は止まらない）。
     limited（whose-turn がその PR の材料を取り切れなかった）なら閉じない。返すのは報告の行。"""
@@ -1397,33 +1397,33 @@ def _dept_key(repo, number):
 
 
 def _dept_review(p, name, attrs, rec, act):
-    """返していない人のスレッドが残る部署の PR を、部署に頼むか。(頼むか, 出す行)。持ち主 2026-11-02 の決め: 部署が前の頼みを
-    まだ納品していなければ重ねて頼まない（wake.pending）。前に頼んだ控え rec が有れば、頼んだ後に自分のほかの人の動き（ghx.activity の
+    """返していない人のスレッドが残る部署の PR を、部署に頼むか。(頼むか, 出す行)。持ち主 2026-11-02 の決め: 部署が前のタスクを
+    まだ結果報告していなければ重ねて頼まない（wake.pending）。前に頼んだ控え rec が有れば、頼んだ後に自分のほかの人の動き（ghx.activity の
     last_other。発言と、自分が著者に入っていない commit）が有ったときだけ頼み直す。head が替わったかは見ない——部署の PR の push の
-    多くは部署が自分の名義で直した物で、それを動きに数えると、持ち主が下書きの返信を投稿する前の回ごとに同じ頼みを積み直す。act は ghx.activity の値（rec が無ければ None でよい。読めなければ GhError の文）。"""
+    多くは部署が自分の名義で直した物で、それを動きに数えると、持ち主が下書きの返信を投稿する前の回ごとに同じタスクを積み直す。act は ghx.activity の値（rec が無ければ None でよい。読めなければ GhError の文）。"""
     n, owed = p["number"], p["owed_threads"]
     head = f"#{n}: 部署「{name}」の PR に、返していない人のスレッドが {owed} 本ある"
     held = wake.pending(attrs)
     if held:
-        return False, f"{head}。受付 {held} をまだ納品していないので、重ねて頼まない"
+        return False, f"{head}。タスク番号 {held} をまだ結果報告していないので、重ねて頼まない"
     if rec:
         if isinstance(act, str):
             return False, f"{head}。前に頼んだ後の動きが分からないので、頼み直さない（{act}）"
         last = (act or {}).get("last_other")
         if last is None or last <= rec.get("at", 0):
-            return False, f"{head}。前に頼んだ（受付 {rec.get('ask') or '-'}）後に自分のほかの人の動きが無いので、頼み直さない"
+            return False, f"{head}。前に頼んだ（タスク番号 {rec.get('ask') or '-'}）後に自分のほかの人の動きが無いので、頼み直さない"
     return True, head
 
 
 def _review_text(p):
     """部署の PR の返していないスレッドを、部署に頼む文（1 行）。"""
     return (f"PR #{p['number']}（{p.get('url') or p['head']}）に、返事を待たれている人のレビューのスレッドが {p['owed_threads']} 本ある。"
-            "各スレッドの指摘を確かめ、要る直しをして push し、スレッドごとの返信の下書きを納品で返す（返信は投稿しない）")
+            "各スレッドの指摘を確かめ、要る直しをして push し、スレッドごとの返信の下書きを結果報告で返す（返信は投稿しない）")
 
 
 def _ask_department(a, ports, repo, name, p):
-    """部署 name に、PR p の返していないスレッドを頼む（orders.ask。--ask を打ったのと同じ道）。頼み元は頼む側の会社の窓口
-    （orders.lent_boss。納品は窓口の待ち受けに届き、窓口が持ち主へ渡す）。(終了の値, 受付, --ask の出す行)。"""
+    """部署 name に、PR p の返していないスレッドを頼む（orders.ask。--ask を打ったのと同じ道）。依頼元は頼む側の会社の窓口
+    （orders.lent_boss。結果報告は窓口の待ち受けに届き、窓口が持ち主へ渡す）。(終了の値, タスク番号, --ask の出す行)。"""
     ask_id = deliver.new_id(ports.now())
     ns = argparse.Namespace(**{**vars(a), "ask": name, "text": _review_text(p), "brief": None, "task": None, "branch": None,
                                "role": None, "persistent": False, "ask_id": ask_id, "forward": False, "dry_run": False,
@@ -1436,7 +1436,7 @@ def _ask_department(a, ports, repo, name, p):
 
 def _ask_departments(a, cfg, repo, ports, owed, places, sent, sent_ok):
     """返していない人のスレッドが残る部署の PR（owed。(PR, 部署の名前) の並び）を、_dept_review が頼むとした物だけ部署に頼む。
-    頼んだら送った控えに頼んだ時刻と受付を書く。試し打ち（--dry-run）なら頼まずに、頼む物を言う。返すのは報告の頭に置く行。"""
+    頼んだら送った控えに頼んだ時刻とタスク番号を書く。試し打ち（--dry-run）なら頼まずに、頼む物を言う。返すのは報告の頭に置く行。"""
     if not owed:
         return []
     paths = {x["branch"]: x["path"] for x in places}
@@ -1467,28 +1467,28 @@ def _ask_departments(a, cfg, repo, ports, owed, places, sent, sent_ok):
         if rc != 0:
             out += [f"{line}が、部署に頼めなかった（終了の値 {rc}。次の回で頼み直す）。--ask の出力:"] + [f"  {x}" for x in told]
             continue
-        out += [f"{line} → 部署に頼んだ（受付 {ask_id}）"] + [f"  {x}" for x in told]
+        out += [f"{line} → 部署に頼んだ（タスク番号 {ask_id}）"] + [f"  {x}" for x in told]
         sent[_dept_key(repo, p["number"])] = {"at": at, "ask": ask_id, "via": "department"}
         wrote = True
     if wrote and sent_ok:
         ports.save_sent(cfg.limits_dir, sent)
     elif wrote:
-        out.append("部署に頼んだ控えを書かなかった（送った控えが読めなかったため）。部署が納品した後の回で、同じ頼みをもう一度積む")
+        out.append("部署に頼んだ控えを書かなかった（送った控えが読めなかったため）。部署が結果報告した後の回で、同じタスクをもう一度積む")
     return out
 
 
 def _fold_departments(a, cfg, repo, ports, places, names):
-    """納品し終えてブランチが main に入ったのに、終わりの印（--done）の無い畳む部署（orders.leftover が finish）を片付ける（一覧の回だけ）。
-    PR で入れる会社では、部署は納品して PR のマージを待ちながらターンを終えるので、持ち主がマージしても部署にターンが来ず、--done を
-    打つきっかけが無い（2026-11-01 に guided-resolver で残った。持ち主の決め: 受付 0d6927）。会話を再開させると、手が空いて時間が経った会話は
+    """結果報告し終えてブランチが main に入ったのに、終わりの印（--done）の無い畳む部署（orders.leftover が finish）を片付ける（一覧の回だけ）。
+    PR で入れる会社では、部署は結果報告して PR のマージを待ちながらターンを終えるので、持ち主がマージしても部署にターンが来ず、--done を
+    打つきっかけが無い（2026-11-01 に guided-resolver で残った。持ち主の決め: タスク番号 0d6927）。会話を再開させると、手が空いて時間が経った会話は
     キャッシュが切れていて文脈を全部読み直すので、機械で決められる部署は会話を再開させずに畳む:
-    - 会話が手すきか止まっていて、--done の断る条件（orders.leftover と _department_busy: 納品していない頼み・返事待ち・順番待ち・
+    - 会話が手すきか止まっていて、--done の断る条件（orders.leftover と _department_busy: 結果報告していないタスク・回答待ち・順番待ち・
       未コミットの変更・手元にしか無い commit か stash・main に入っていない）に当たらず、窓の入力フィールドが見えて打ちかけの字が無く、
-      同じ場所にほかの会話が無く、最初の納品より後に人がその会話へ文を打っていない（orders.talked_since。--done の印が人の文で外れるのと同じ守り）なら、
+      同じ場所にほかの会話が無く、最初の結果報告より後に人がその会話へ文を打っていない（orders.talked_since。--done の印が人の文で外れるのと同じ守り）なら、
       --retire と同じ手で畳む。
-    - 納品の後に人が打った・会話の記録で見分けられないときだけ、--say と同じ道で短い合図（orders.fold_line）を 1 本送り、印を打つかは
-      部署が決める。同じ頼みには 2 度送らない（属性 company.fold-told）。
-    --retire の手が断った部署は、同じ頼みでは試し直さない（属性 company.fold-tried）。leftover が finish でない部署は何も出さない。
+    - 結果報告の後に人が打った・会話の記録で見分けられないときだけ、--say と同じ道で短い合図（orders.fold_line）を 1 本送り、印を打つかは
+      部署が決める。同じタスクには 2 度送らない（属性 company.fold-told）。
+    --retire の手が断った部署は、同じタスクでは試し直さない（属性 company.fold-tried）。leftover が finish でない部署は何も出さない。
     返すのは報告の行。"""
     places = [p for p in places if p.get("path")]
     if not places:
@@ -1513,7 +1513,7 @@ def _fold_departments(a, cfg, repo, ports, places, names):
 def _fold_company(a, ports, root):
     """--due の回の、会社（代表の clone root）の部署の片付け（_fold_departments。一覧の回と同じ決まり）。報告の行。引数なしの dispatch は
     人が打つときにしか走らないので、終わりの印を打てずに止まった部署（2026-11-28 に my_notes の部署がディスクの満杯で --done に失敗した）を、
-    頼みと納品のたびに裏で走る --due でも拾う。"""
+    タスクと結果報告のたびに裏で走る --due でも拾う。"""
     cfg = config.load(a.config, os.environ, missing_ok=True)
     repo = _department_repo(cfg, root, ports, root)
     found = ports.places(repo)
@@ -1534,7 +1534,7 @@ def _fold_one(a, repo, ports, p, names, listed, dirs):
     landed_at, landed_and, into = "main に入った", "main に入り", None
     if got[0] == "unlanded":
         # ほかの部署のブランチへ積み重ねた PR が squash で入った部署は、先頭がどのブランチの祖先にもならず、メインブランチにも入らない
-        # （2026-11-01、guided-resolver の #2280。受付 bc8c0b）。PR のマージ先が origin に在れば成果はそこに残るので、main に入った
+        # （2026-11-01、guided-resolver の #2280。タスク番号 bc8c0b）。PR のマージ先が origin に在れば成果はそこに残るので、main に入った
         # 部署と同じに扱う。マージ済みの PR の無い部署は、PR のレビューか --land を待つので何も出さない
         merged = orders.merged_into(path, attrs, ports.git, ports.gh)
         if not merged:
@@ -1548,14 +1548,14 @@ def _fold_one(a, repo, ports, p, names, listed, dirs):
             return None
         landed_at, landed_and = f"PR #{into[0]} が {into[1]} にマージされた", f"PR #{into[0]} が {into[1]} にマージされ"
     name, ask = attrs.get("name") or p["branch"], attrs["ask"]
-    where = f"部署「{name}」（受付 {ask}）"
+    where = f"部署「{name}」（タスク番号 {ask}）"
     mine = _at(listed, path)
     other = [s.get("sessionId") or "?" for s in mine if not attrs.get("session") or s.get("sessionId") != attrs["session"]]
     # ブランチは main か、マージ済みの PR のマージ先に入っている。マージの後に head のブランチが消えた PR の commit を手元の作業と数えない
     why = (_department_busy(ports, path, mine, landed=lambda: True) or _typing(ports, p.get("workspace"))
            or (other and f"同じ場所に部署の会話のほかの会話（{', '.join(other)}）が開いている"))
     if why:
-        return f"{where}: 納品済みで {landed_at}が、{why}ので今回は畳まない"
+        return f"{where}: 結果報告済みで {landed_at}が、{why}ので今回は畳まない"
     talked = None
     if attrs.get("session") and dirs.get(attrs.get("account")):
         since = orders.delivered_at([deliver.inbox_of(ports.git.common_dir(path)), attrs.get("boss-inbox")], ask, path)
@@ -1564,37 +1564,37 @@ def _fold_one(a, repo, ports, p, names, listed, dirs):
                                                       f"{attrs['session']}.jsonl"), since)
     if talked is False:
         if attrs.get(orders.FOLD_TRIED) == ask:
-            # 前の回に --retire の手が断った（訳は --clean の一覧と台帳の retired の行）。回ごとに台帳へ同じ行を足さない
-            return f"{where}: 納品済みで {landed_at}が、前の回に畳もうとして残した（訳は --clean の一覧）。畳むなら --retire '{name}'"
+            # 前の回に --retire の手が断った（訳は --clean の一覧とログの retired の行）。回ごとにログへ同じ行を足さない
+            return f"{where}: 結果報告済みで {landed_at}が、前の回に畳もうとして残した（訳は --clean の一覧）。畳むなら --retire '{name}'"
         if a.dry_run:
-            return f"{where}: 納品済みで {landed_and}、納品の後に人の文が無いので、会話を再開させずに畳む（--retire と同じ手）"
+            return f"{where}: 結果報告済みで {landed_and}、結果報告の後に人の文が無いので、会話を再開させずに畳む（--retire と同じ手）"
         rc, said = _quiet(retire.retire, argparse.Namespace(**{**vars(a), "retire": name}), ports, repo.source,
                           _department_rows, DEPT_REASONS)
         if rc == 0:
-            return f"{where}: 納品済みで {landed_and}、納品の後に人の文が無いので、会話を再開させずに畳んだ"
+            return f"{where}: 結果報告済みで {landed_and}、結果報告の後に人の文が無いので、会話を再開させずに畳んだ"
         try:
             if os.path.isdir(path):
                 provision.mark(path, repo.source, {orders.FOLD_TRIED: ask}, ports.git)
         except (gitx.GitError, OSError) as e:
             said += f"。試した印を書けなかったので、次の回にまた試す（{e}）"
         return f"{where}: 会話を再開させずに畳もうとしたが残した（{said}）"
-    reason = "納品の後に人がこの会話に打った" if talked else "納品の後に人が打ったかを会話の記録から見分けられない"
+    reason = "結果報告の後に人がこの会話に打った" if talked else "結果報告の後に人が打ったかを会話の記録から見分けられない"
     if into:
         # 部署の --done はメインブランチに入っていないブランチを断るので、合図を送っても部署は印を打てない
-        return f"{where}: 納品済みで {landed_at}が、{reason}ので畳まない（畳むなら --retire '{name}'）"
+        return f"{where}: 結果報告済みで {landed_at}が、{reason}ので畳まない（畳むなら --retire '{name}'）"
     if attrs.get(orders.FOLD_TOLD) == ask:
-        return f"{where}: 納品済みで {landed_at}が、{reason}。畳んでよいかの合図は送り済みで、部署の --done を待つ（畳むなら --retire '{name}'）"
+        return f"{where}: 結果報告済みで {landed_at}が、{reason}。畳んでよいかの合図は送り済みで、部署の --done を待つ（畳むなら --retire '{name}'）"
     if a.dry_run:
-        return f"{where}: 納品済みで {landed_at}が、{reason}ので、畳んでよいかの合図を 1 行送る（印を打つかは部署が決める）"
+        return f"{where}: 結果報告済みで {landed_at}が、{reason}ので、畳んでよいかの合図を 1 行送る（印を打つかは部署が決める）"
     rc, said = _quiet(orders.say, argparse.Namespace(**{**vars(a), "say": name, "text": orders.fold_line(ask), "brief": None,
                                                         "from_name": "dispatch"}), ports, repo.source)
     if rc != 0:
-        return f"{where}: 納品済みで {landed_at}が、{reason}。畳んでよいかの合図を送れなかった（{said}）"
+        return f"{where}: 結果報告済みで {landed_at}が、{reason}。畳んでよいかの合図を送れなかった（{said}）"
     try:
         provision.mark(path, repo.source, {orders.FOLD_TOLD: ask}, ports.git)
     except (gitx.GitError, OSError) as e:
         said += f"。送った印を書けなかったので、次の回にまた送る（{e}）"
-    return f"{where}: 納品済みで {landed_at}が、{reason}ので、畳んでよいかの合図を送った（{said}）"
+    return f"{where}: 結果報告済みで {landed_at}が、{reason}ので、畳んでよいかの合図を送った（{said}）"
 
 
 def _quiet(run, *args):
@@ -1629,13 +1629,13 @@ def _department_busy(ports, path, mine, landed=None):
     """部署の窓を閉じない訳（無ければ None）。mine はその場所の会話の一覧の行。landed（引数なしで呼ぶ関数）が真を返せば、remote の
     どのブランチにも無い commit を手元の作業と数えない（gitx.unpushed。マージの後に head のブランチが消えた PR の部署。--done と同じ）。"""
     if any(s.get("state") == "blocked" or (s.get("status") or s.get("state")) not in ("idle",) + clean.DONE for s in mine):
-        return "会話が作業中か返事待ち"
+        return "会話が作業中か回答待ち"
     attrs = ports.attrs(path)
     if attrs.get("ask") and attrs.get("delivered") != attrs["ask"]:
-        return f"納品していない頼み（受付 {attrs['ask']}）が在る"
+        return f"結果報告していないタスク（タスク番号 {attrs['ask']}）が在る"
     common, place = ports.git.common_dir(path), ports.git.git_dir(path)
     if not (common and place) or wake.queued(deliver.inbox_of(common), place):
-        return "順番待ちに頼みが在るか、順番待ちを読めない"
+        return "順番待ちにタスクが在るか、順番待ちを読めない"
     if not ports.is_clean(path):
         return "未コミットの変更が有る"
     if ports.unpushed(path, landed=landed):
@@ -1664,8 +1664,8 @@ def _not_listed_why(rec, mine):
 def _contact(caller, account):
     """サブエージェントの最初の文の後ろに書き足す、連絡の道の 1 文。呼んだ会話と同じアカウントで、その名前が分かれば SendMessage。
     アカウントが違うと SendMessage が届かない（2026-10-16 に持ち主の手元で、別のアカウントの会話どうしで両方向とも
-    「No agent named … is reachable」になり、各会話の一覧にも同じアカウントの会話しか出なかった）ので、受付を通す --say で
-    呼んだ会話へ送らせる（前は画面に書いて止まらせ、呼んだ側が herdr でこの画面に打ち込んで読んでいた。受付 23101c）。呼んだ会話の
+    「No agent named … is reachable」になり、各会話の一覧にも同じアカウントの会話しか出なかった）ので、タスク番号を通す --say で
+    呼んだ会話へ送らせる（前は画面に書いて止まらせ、呼んだ側が herdr でこの画面に打ち込んで読んでいた。タスク番号 23101c）。呼んだ会話の
     名前が分からなければ --say の宛先も決められないので、画面に書いて止まらせる。"""
     if caller["name"] and caller["account"] == account:
         return f"報告は区切りごとに SendMessage で「{caller['name']}」へ送る（呼んだ会話と同じアカウントなので届く）。"
@@ -1677,9 +1677,9 @@ def _contact(caller, account):
 
 
 def _brief_text(brief, caller, account, tail=None):
-    """サブエージェントに最初に送る文（1 行）。tail は連絡の道の文の代わり（--ask は納品のコマンドでの返し方）。
-    「その通りに」とは書かない（頼みに異論を返してよいかは会社の形の役の本文が決める。頼みの文がそれを打ち消さないように）。"""
-    return f"作業の頼みです。{brief} を読んで進めてください。" + (tail or _contact(caller, account))
+    """サブエージェントに最初に送る文（1 行）。tail は連絡の道の文の代わり（--ask は結果報告のコマンドでの返し方）。
+    「その通りに」とは書かない（タスクに異論を返してよいかは会社の形の役の本文が決める。タスクの文がそれを打ち消さないように）。"""
+    return f"作業のタスクです。{brief} を読んで進めてください。" + (tail or _contact(caller, account))
 
 
 def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
@@ -1697,7 +1697,7 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
     呼んだ側（--ask）がもう取り直したこと。"""
     brief = os.path.abspath(os.path.expanduser(a.brief))
     if not os.path.isfile(brief):
-        print(f"止めた: 頼みのファイルが無い: {brief}")
+        print(f"止めた: タスクのファイルが無い: {brief}")
         return 2
     # 役の項目（会社の形の [[roles]]）と gh のアカウント。会社の形は --tree と同じ読み方（会社の形の設計 4.7・4.8）
     cfg_path = config.path_of(a.config, os.environ)
@@ -1770,7 +1770,7 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
     except (gitx.GitError, OSError):
         heir = []   # 場所を読めなければ、ここでは止めない（宛先を引く --ask が、同じ名前の場所が 2 つ以上あれば止める）
     if heir:
-        print(f"止めた: 「{a.task}」は、この会社の部署（{'、'.join(heir)}）が --handover で継いだ名前。その名前宛ての頼みと納品の返し先は"
+        print(f"止めた: 「{a.task}」は、この会社の部署（{'、'.join(heir)}）が --handover で継いだ名前。その名前宛てのタスクと結果報告の返し先は"
               "継いだ部署に当たるので、別の名前で頼む")
         return 1
     taken = {acc for acc, _ in alive}
@@ -1823,7 +1823,7 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
     account = row["account"]["name"]
     many = len(cfg.accounts) > 1
     pane_label = sync.label(a.task, account, many)
-    # 部署の属性（正本）。頼み元は呼んだ会話。分からない物は書かない
+    # 部署の属性（正本）。依頼元は呼んだ会話。分からない物は書かない
     attrs = {"role": role_name, "lifecycle": gitx.PERSISTENT if persistent else gitx.EPHEMERAL, "fresh": role.FRESH if the_role and the_role["context"] == role.NEW else None,
              "account": account,
              "name": a.task, "boss": caller["name"], "boss-account": caller["account"], "gh-user": gh_user,
@@ -1832,10 +1832,10 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
              # 起動したときの会社の形の model・effort（new の部署の待ち受けが、今の値と比べて起動し直すかを決める）
              role.OWN_MODEL: own["model"], role.OWN_EFFORT: own["effort"],
              wake.LAUNCHED: role.launch_key(the_role, duty, own), **{k: v for k, v in (extra_attrs or {}).items() if v}}
-    route = ("納品のコマンドで頼み元の窓へ" if tail else f"SendMessage で「{caller['name']}」へ"
+    route = ("結果報告のコマンドで依頼元の窓へ" if tail else f"SendMessage で「{caller['name']}」へ"
              if caller["name"] and caller["account"] == account else f"--say で「{caller['name']}」へ"
              if caller["name"] else "区切りで画面に書いて止まる")
-    # ディスクの空きの確かめ（頼み 96620c）。作業場を新しく作る回だけ、作る前に止める。空きを読めないときは止めない
+    # ディスクの空きの確かめ（タスク 96620c）。作業場を新しく作る回だけ、作る前に止める。空きを読めないときは止めない
     existed = bool(provision.find(found, a.branch))
     room = {"free": None, "checkout": None} if existed else ports.room(repo.source)
     need = provision.room_need(room["checkout"])
@@ -1882,7 +1882,7 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
             provision.hide_claude_dir(repo.source, ports.git)
             # 本社の属性が部署に写って残ると、部署が窓口の会話を自分の会話と取り違える（まっさらな環境での 4 回目の試しの 3）。
             # 本社と同じ値のまま残っている属性のうち、今回書かない物は消す（provision.copied）
-            # 立っている部署の場所を開き直したとき（--task の打ち直し・--move）は、属性は部署の物なので消さない（頼み元の受付箱
+            # 立っている部署の場所を開き直したとき（--task の打ち直し・--move）は、属性は部署の物なので消さない（依頼元の受信箱
             # company.boss-inbox は、ふつう本社の物と同じ値なので、消されていた。d7d50c）
             office = {} if existed else ports.attrs(repo.source)
             # company.pid は --desk だけが本社に書く（--desk は部署の worktree で止まる）ので、部署の場所に在れば写った物。使い直した
@@ -1896,14 +1896,14 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
                 if known:
                     provision.mark(prov["path"], repo.source, {"base": known}, ports.git)
             if attrs["lifecycle"] == gitx.PERSISTENT and a.branch and not existed and not ports.unpushed(prov["path"]):
-                # always の部署の最初のブランチも、入れたブランチと同じに記録する。頼みごとにブランチを移るので、入れずに移った最初のブランチ（--brief で
+                # always の部署の最初のブランチも、入れたブランチと同じに記録する。タスクごとにブランチを移るので、入れずに移った最初のブランチ（--brief で
                 # 立てただけのブランチなど）も手元に残る。先頭が今のままなら、部署が移った後の --land か --clean --apply が消す。
                 # 書くのは部署を立てたときだけ（開き直し〔--task の打ち直し・--move〕の先頭には、まだ入れていない commit が載りうる）。
                 # 立てたときも、手元にしか無い commit の載ったブランチ（前に入れずに移ったブランチを開き直した）は書かない（消すと commit ごと失う）
                 first = {**clean.landed_of(ports.attrs(prov["path"]), strict=True), a.branch: ports.git.rev(prov["path"], "HEAD")}
                 provision.mark(prov["path"], repo.source, {clean.LANDED_BRANCHES: json.dumps(first, ensure_ascii=False)}, ports.git)
         except (gitx.GitError, OSError) as e:
-            notes.append(f"部署の属性を書けなかった（{e}）。--tree に役・頼み元が出ず、--sync で札を付け直せず、--clean が部署を片付けない")
+            notes.append(f"部署の属性を書けなかった（{e}）。--tree に役・依頼元が出ず、--sync で札を付け直せず、--clean が部署を片付けない")
         row["label"] = pane_label
         settings = ports.department_settings()
         if (the_role or {}).get("settings") or (duty or {}).get("settings"):
@@ -2104,7 +2104,7 @@ def _sync_roles(companies, settings, ports, dry_run, repos=()):
     """会社の形の役を、今いる部署と本社の属性に写し直す（会社の形を変えたら、--sync 1 回で全部の場所に行き渡らせる。--ask・
     --reorg --role を待たない）。属性 company.role が役の前の名前（former_names）なら今の名前に、company.fresh は役の context に（new なら付け、carry なら消す）。
     gh のアカウント（company.gh-user）は、--task と同じ決め方（place_gh_user。repos は dispatch の設定の [[repos]]）の値が在れば、
-    役の無い PR の作業場と本社にも書く（PR を開く回と --desk が書く前の版で開いた場所に、抜けたまま残る。頼み 4a8deb）。値が無ければ
+    役の無い PR の作業場と本社にも書く（PR を開く回と --desk が書く前の版で開いた場所に、抜けたまま残る。タスク 4a8deb）。値が無ければ
     今の値のまま（手で書いた物を消さない）。ツールの一時の場所には書かない。本社の属性が写って残った作業場（tree.copied_from）は、
     PR を開く回が作った作業場にするのと同じく、写しを消してから書く。
     companies の中の属性も書き換え、続く表示がそれを使う。出す行の並び。会社の形に無い役の場所は触らない。--dry-run なら書かずに、
@@ -2319,41 +2319,41 @@ role = "作業"
 
 # 受け持ちで分けるか、役で分けるか: 受け持ち（上の [[skills]]）は、同じフォルダの直しを 1 人の担当の下で順番に進める形。受け持ちの
 # model・effort・settings は、部署の名前が受け持ちの name と同じ部署と、「<受け持ち>：<何をするか>」の名前の一度きりの部署に効く。
-# 同じ名前の部署は 1 つしか立たないので、受け持ちの名前の部署への頼みは同時に走らず、1 件ずつ順に進む。
+# 同じ名前の部署は 1 つしか立たないので、受け持ちの名前の部署へのタスクは同時に走らず、1 件ずつ順に進む。
 # 一度きりの仕事を並べて走らせ、仕事の種類（レビュー・直し・下調べなど）でモデルや effort を替えたいなら、受け持ちと担当を消し、
-# 種類ごとに役を足す（--role で選び、部署の名前は自由に付ける）。例（# を外して使う。役の本文には、下の作業と同じく納品と --done まで書く）:
+# 種類ごとに役を足す（--role で選び、部署の名前は自由に付ける）。例（# を外して使う。役の本文には、下の作業と同じく結果報告と --done まで書く）:
 # [[roles]]
 # name = "レビュー"   # 読むだけの仕事。判断が要るので opus
 # model = "opus"
 # effort = "medium"
 # instructions = "頼まれた所を読んでレビューする。ファイルを直さず、commit もしない。…"
-# deliver = ["結論", "差分", "試験", "残った疑問", "ブランチ"]
+# deliver = ["結論", "差分", "試験", "未解決の質問", "ブランチ"]
 # [[roles]]
-# name = "写し"       # 頼みに書いた機械的な変更だけをする仕事。安いモデルでよい
+# name = "写し"       # タスクに書いた機械的な変更だけをする仕事。安いモデルでよい
 # model = "sonnet"
 # effort = "medium"
-# instructions = "頼みに書いた変更だけをする。頼みに無い判断が要る所は変えずに、納品の残った疑問に書く。…"
-# deliver = ["結論", "差分", "試験", "残った疑問", "ブランチ"]
+# instructions = "タスクに書いた変更だけをする。タスクに無い判断が要る所は変えずに、結果報告の未解決の質問に書く。…"
+# deliver = ["結論", "差分", "試験", "未解決の質問", "ブランチ"]
 
 # 役。部署を立てるときに --role で選ぶ（省けば default_role）。instructions は、その役の会話の頭に毎回足す役の本文
-# deliver は納品する要約の必須の項目。担当と作業はコードの直しなので、差分と試験を返させる（省くと既定の 結論・決め手・残った疑問・ブランチ
+# deliver は結果報告する要約の必須の項目。担当と作業はコードの直しなので、差分と試験を返させる（省くと既定の 結論・決め手・未解決の質問・ブランチ
 # になり、決め手に原典の URL を求める。調べものの役に向く）
 # 「見直し」を足すと、main に入れる前に変更を見せた見直し役と判定（要約の頭書きの [review]）を求め、欠ければ送らない（skills/dispatch/references/deliver.md の「見直しのフィールド」）
-# 担当: 受け持ちごとに always で 1 人（lifetime = "always" なので、--persistent を付けなくても always の部署で立つ。片付けで畳まれず、次の頼みを
-# 同じ部署で受ける）。context = "new" なので、頼みごとに空の会話で受ける（前の頼みを納品し終えていれば、--ask が新しい頼みを打つ前に
-# /clear を打つ。always の値打ちは記憶ではなく受け持ちごとの席〔順番を 1 本にする・宛先の名前・決まった窓〕で、前の頼みの記憶は
+# 担当: 受け持ちごとに always で 1 人（lifetime = "always" なので、--persistent を付けなくても always の部署で立つ。片付けで畳まれず、次のタスクを
+# 同じ部署で受ける）。context = "new" なので、タスクごとに空の会話で受ける（前のタスクを結果報告し終えていれば、--ask が新しいタスクを打つ前に
+# /clear を打つ。always の値打ちは記憶ではなく受け持ちごとの席〔順番を 1 本にする・宛先の名前・決まった窓〕で、前のタスクの記憶は
 # 太るうえ、覚えた中身で書き直すと、ほかの部署が入れた行を消す）。引き継ぐなら context = "carry"（省いたときの値）。
-# 最初の頼みと一緒に立てるなら --ask {plain}/担当 --task <受け持ち> --branch <ブランチ> --text <頼み>。
-# 頼み無しで立てるなら --task <受け持ち> --branch <ブランチ> --role 担当 --brief <頼みのファイル>（--task には --brief が要る）
+# 最初のタスクと一緒に立てるなら --ask {plain}/担当 --task <受け持ち> --branch <ブランチ> --text <タスク>。
+# タスク無しで立てるなら --task <受け持ち> --branch <ブランチ> --role 担当 --brief <タスクのファイル>（--task には --brief が要る）
 [[roles]]
 name = "担当"
 instructions = {duty}
-deliver = ["結論", "差分", "試験", "残った疑問", "ブランチ"]
+deliver = ["結論", "差分", "試験", "未解決の質問", "ブランチ"]
 lifetime = "always"
 context = "new"
 # model = "opus"   # 部署を起動するときの --model（省けばアカウントの既定）
 # effort = "high"  # 部署を起動するときの --effort（low・medium・high・xhigh・max・ultracode。inherit なら頼んだ会話と同じ。省けば既定）
-# deliver_check = "<納品の検査のコマンド>"   # --deliver が部署の作業場のルートで走らせ、0 以外で終われば送らない（省けば検査しない）
+# deliver_check = "<結果報告の検査のコマンド>"   # --deliver が部署の作業場のルートで走らせ、0 以外で終われば送らない（省けば検査しない）
 # 部署の会話にだけ効かせる {chat} の設定（--settings で渡す。要らないプラグインを切るなどもここ）。
 # autoMode.allow は、自動の権限の判定（auto mode の classifier）の組み込みの拒否への例外を文で書く（"$defaults" で組み込みの
 # 決まりを残す）。--land はメインブランチへ fast-forward するので「Merge Without Review」として止められることがある。人のレビューの代わりに
@@ -2363,13 +2363,13 @@ autoMode = {{ allow = ["$defaults", {land_allow}] }}
 permissions = {{ deny = ["AskUserQuestion", "EnterWorktree"] }}   # 部署の画面は誰も見ていないので画面で問わせない。作業場からも出さない
 # enabledPlugins = {{ "<プラグイン>@<マーケットプレイス>" = false }}
 
-# 作業: 一度きりの作業をする一時の部署（頼みごとに立ち、納品して --done を打つと、そのターンの終わりに畳まれる）。
+# 作業: 一度きりの作業をする一時の部署（タスクごとに立ち、結果報告して --done を打つと、そのターンの終わりに畳まれる）。
 # --done は、ブランチがメインブランチに入っていない部署を断る（commit の無い部署は入っているとみなす）。[land] が none の会社で
 # 入れるのが人なら、断られた部署は --done を打たずに止まり、入った後に窓口が --retire で畳む（本文にそう書いてある）
 [[roles]]
 name = "作業"
 instructions = {work}
-deliver = ["結論", "差分", "試験", "残った疑問", "ブランチ"]
+deliver = ["結論", "差分", "試験", "未解決の質問", "ブランチ"]
 [roles.settings]
 autoMode = {{ allow = ["$defaults", {land_allow}] }}
 permissions = {{ deny = ["AskUserQuestion", "EnterWorktree"] }}   # 部署の画面は誰も見ていないので画面で問わせない。作業場からも出さない
@@ -2377,15 +2377,15 @@ permissions = {{ deny = ["AskUserQuestion", "EnterWorktree"] }}   # 部署の画
 # 相談: 持ち主が直接話して考えを詰める会話。要る会社だけ # を外して足す。always で、話の流れを引き継ぐ（context は省いて carry）
 # [[roles]]
 # name = "相談"
-# instructions = "持ち主と話して考えを詰める。決まったことは頼みに書き直して窓口に渡す。"
+# instructions = "持ち主と話して考えを詰める。決まったことはタスクに書き直して窓口に渡す。"
 # lifetime = "always"
 
-# 窓口: 持ち主と話して頼みを配る、代表の clone の会話（部署ではない）。部署に頼む会話は、最初から本社（代表の clone）で起動して
-# --desk で窓口にする（ほかの clone の会話から頼むと、頼みの本文とその納品はその clone の受付箱に置かれる。後で窓口を本社に移しても、
-# その clone から頼んだ頼みが全部納品されるまでは、その clone を消さない。消すと、まだ届いていない納品の置き場が無くなる）。
+# 窓口: 持ち主と話してタスクを配る、代表の clone の会話（部署ではない）。部署に頼む会話は、最初から本社（代表の clone）で起動して
+# --desk で窓口にする（ほかの clone の会話から頼むと、タスクの本文とその結果報告はその clone の受信箱に置かれる。後で窓口を本社に移しても、
+# その clone から頼んだタスクが全部結果報告されるまでは、その clone を消さない。消すと、まだ届いていない結果報告の置き場が無くなる）。
 # 窓口の会話から --desk を打つと、この役の本文が次の会話の始まりから足される（組織の決まりを窓口に届けるため。コメントの決まりは、どの会話にも届かない）。本文を替えると、会話を引き継いで
 # いる部署と窓口にも、次のターンの頭に今の本文が足される
-# 役の名前を替えるときは、前の名前を former_names = ["<前の名前>"] に書く（前の名前で宛てた頼みと、前の名前を持つ部署が今の役に当たる）
+# 役の名前を替えるときは、前の名前を former_names = ["<前の名前>"] に書く（前の名前で宛てたタスクと、前の名前を持つ部署が今の役に当たる）
 [[roles]]
 name = "窓口"
 instructions = {desk}
@@ -2399,21 +2399,21 @@ mode = "none"
 # check = "<手元の検証のコマンド>"
 
 # 組織の決まり（この会社の作り方。部署の会話には届かないので、部署に守らせることは役の本文にも書く）
-# - 役は 4 つ: 窓口（持ち主と話して頼みを配る、本社の会話。--desk で名付ける）・担当（受け持ちごとに always で 1 人）・作業（一度きりの
+# - 役は 4 つ: 窓口（持ち主と話してタスクを配る、本社の会話。--desk で名付ける）・担当（受け持ちごとに always で 1 人）・作業（一度きりの
 #   作業をする一時の部署）・相談（持ち主が直接話して考えを詰める会話。要る会社だけ [[roles]] に足す）。同じ受け持ちの直しは担当の
 #   下で順番に進むので、同じファイルの取り合いにならない。
 # - 名前は日本語で、{term} の画面で読んで分かる短い言葉にする。担当の部署の名前は受け持ちの名前（例: 「<受け持ち>」）、作業の部署の
 #   名前は「<受け持ち>：<何をするか>」（作業場の名前になるので 12 字くらいまで）。会社の名前は {term} の親の作業場にだけ出るので、
 #   部署の名前には付けない。
 # - ブランチの名前は英小文字とハイフンにする（git と GitHub の URL で崩れないため）。直しは fix/…、足すものは feat/…、調べや下書きは work/…。
-# - 担当への頼みは部署の名前で宛てる（--ask <受け持ち>。部署の名前は役より先に当たる）。担当がまだ居ない受け持ちは
-#   --ask {plain}/担当 --task <受け持ち> --branch <ブランチ> --text <頼み> で、最初の頼みと一緒に立てる。頼んだ部署が頼み元になり、納品はそこに返る。
+# - 担当へのタスクは部署の名前で宛てる（--ask <受け持ち>。部署の名前は役より先に当たる）。担当がまだ居ない受け持ちは
+#   --ask {plain}/担当 --task <受け持ち> --branch <ブランチ> --text <タスク> で、最初のタスクと一緒に立てる。頼んだ部署が依頼元になり、結果報告はそこに返る。
 # - 担当の受け持ちの中の作業は、担当に頼む（窓口が作業に直に頼まない。同じファイルを 2 つの部署が触ると、後から入れた方が前の変更を消す）。
-# - 納品の後に判断が要ることが出たら、画面に書いて止まらず、もう一度納品のコマンド（--deliver に --again を付ける）で返す（画面にだけ書いた問いは届かない）。
+# - 結果報告の後に判断が要ることが出たら、画面に書いて止まらず、もう一度結果報告のコマンド（--deliver に --again を付ける）で返す（画面にだけ書いた問いは届かない）。
 """
 # 役の本文の共通の終わり。組織の決まりのうち、部署が守ることを部署の会話に届ける（コメントは部署に届かない）
-DRAFT_RETURN = ("済んだら作業のブランチに push し、要約を納品のコマンド（--deliver）で頼み元に返す。納品の後に判断が要ることが出たら、"
-                "画面に書いて止まらず、もう一度納品のコマンドで返す（--again を付ける。画面にだけ書いた問いは頼み元に届かない）。")
+DRAFT_RETURN = ("完了したら作業のブランチに push し、要約を結果報告のコマンド（--deliver）で依頼元に返す。結果報告の後に判断が要ることが出たら、"
+                "画面に書いて止まらず、もう一度結果報告のコマンドで返す（--again を付ける。画面にだけ書いた問いは依頼元に届かない）。")
 DRAFT_BRANCH = "ブランチの名前は英小文字とハイフンにし、直しは fix/…、足すものは feat/…、調べや下書きは work/… にする。"
 # 自動の権限の判定への例外（役の settings の autoMode.allow）。--land は、ゲートを通した後にメインブランチを fast-forward して push する
 DRAFT_LAND_ALLOW = ("この部署が works-dispatch の --land（dispatch.py --land <自分の部署の名前>）で自分のブランチをメインブランチに入れること。"
@@ -2421,27 +2421,27 @@ DRAFT_LAND_ALLOW = ("この部署が works-dispatch の --land（dispatch.py --l
                     "fast-forward する決まりで、持ち主がこの会社の部署に許している。")
 # 自動の権限の判定に止められたときの手。打ち直しで判定を回り込まず、窓口に入れてもらう
 DRAFT_DENIED = ("--land が自動の権限の判定（auto mode）に止められたら、打ち直さず、窓口に --land <部署の名前> を打って入れてほしいと"
-                "--ask <会社の名前> で頼み、その受付を納品の残った疑問の担当者に書いて返す（残った疑問に書くだけでは窓口に届かない）。")
+                "--ask <会社の名前> で依頼し、その番号を結果報告の未解決の質問の担当者に書いて返す（未解決の質問に書くだけでは窓口に届かない）。")
 # commit に足す物の決まり。git add -A は、試験や検証が作った生成物（__pycache__ など。.gitignore の無いリポジトリ）までメインブランチに入れる
 DRAFT_COMMIT = "commit に足すのは自分が触ったファイルだけにする（git add -A や git add . をしない）。"
-DRAFT_DUTY = ("受け持ちを keep で預かる。自分の受け持ちは部署の名前で決まる。keep なので、作業場は同じまま、頼みごとに git fetch origin "
+DRAFT_DUTY = ("受け持ちを keep で預かる。自分の受け持ちは部署の名前で決まる。keep なので、作業場は同じまま、タスクごとに git fetch origin "
               "してから origin の既定のブランチからブランチを切って作業する。" + DRAFT_BRANCH + "ブランチを切った後、触るファイルをメインブランチから読み直してから"
-              "書く（前の頼みで覚えた中身で書かない。覚えた中身で書くと、ほかの部署が入れた変更を消してしまう）。" + DRAFT_COMMIT + "並べて進めたい作業は作業に頼む"
+              "書く（前のタスクで覚えた中身で書かない。覚えた中身で書くと、ほかの部署が入れた変更を消してしまう）。" + DRAFT_COMMIT + "並べて進めたい作業は作業に頼む"
               "（--ask {company}/作業 に --task <受け持ち>：<何をするか> --branch <ブランチ> を添える）。試験は触った所の物だけを回す。"
               + DRAFT_RETURN + DRAFT_DENIED + "受け持ちの外のファイルを変える必要が出たら、その受け持ちの担当に部署の名前で頼む（--ask <受け持ち>）。")
-# 畳む部署の畳み方。書かないと、納品した部署が会話を残したまま並び続ける（2026-10-19 の works-factory の会社で、持ち主が指摘して足した）
-DRAFT_DONE = ("納品し、ブランチがメインブランチに入ったら（commit の無い頼みなら納品の後に）、--done を打ってターンを終える。--done が"
+# 畳む部署の畳み方。書かないと、結果報告した部署が会話を残したまま並び続ける（2026-10-19 の works-factory の会社で、持ち主が指摘して足した）
+DRAFT_DONE = ("結果報告し、ブランチがメインブランチに入ったら（commit の無いタスクなら結果報告の後に）、--done を打ってターンを終える。--done が"
               "「ブランチがメインブランチに入っていない」と断れば、git fetch origin してから打ち直し、それでも断れば --done を打たずに止まる"
               "（ブランチがメインブランチに入った後に窓口が --retire で畳む）。")
 DRAFT_WORK = ("一度きりの作業をする。頼まれた所を直す。" + DRAFT_BRANCH + DRAFT_COMMIT + "試験は触った所の物だけを回す。" + DRAFT_RETURN
               + DRAFT_DENIED + DRAFT_DONE)
-DRAFT_DESK = ("持ち主と話し、仕事を頼みに変えて部署に配る。自分ではファイルを直さない。受け持ちの中の仕事は、その担当に部署の名前で頼む"
-              "（--ask <受け持ち>）。担当がまだ居ない受け持ちは --ask {company}/担当 --task <受け持ち> --branch <ブランチ> --text <頼み> で立てる。"
+DRAFT_DESK = ("持ち主と話し、仕事をタスクに変えて部署に配る。自分ではファイルを直さない。受け持ちの中の仕事は、その担当に部署の名前で頼む"
+              "（--ask <受け持ち>）。担当がまだ居ない受け持ちは --ask {company}/担当 --task <受け持ち> --branch <ブランチ> --text <タスク> で立てる。"
               "受け持ちの無い一度きりの作業だけを作業に頼む（--ask {company}/作業 --task <受け持ち>：<何をするか> --branch <ブランチ>）。"
               "担当の受け持ちの中の作業を、作業に直に頼まない（同じファイルを 2 つの部署が触ると、後から入れた方が前の変更を消す）。"
               + DRAFT_BRANCH + "担当と作業は、メインブランチに入れる決まり（会社の形の [land]）が none でなければ、自分で --land してメインブランチに入れてから"
-              "納品する（窓口から頼まなくてよい）。担当や作業が「--land が自動の権限の判定に止められた」と返したら、窓口から "
-              "--land <部署の名前> を打って入れる。納品は要約を読んで持ち主に伝える。納品の後も残っている部署（--clean の一覧に出る）は、"
+              "結果報告する（窓口から頼まなくてよい）。担当や作業が「--land が自動の権限の判定に止められた」と返したら、窓口から "
+              "--land <部署の名前> を打って入れる。結果報告は要約を読んで持ち主に伝える。結果報告の後も残っている部署（--clean の一覧に出る）は、"
               "ブランチがメインブランチに入っていれば --retire <部署の名前> で畳む。")
 
 
@@ -2559,14 +2559,14 @@ def _department_rows(cfg, repo, ports, found, notes, assume_stopped=()):
 
     def kept_on_github(path):
         # マージ済みの PR に入った commit は GitHub に残る。メインブランチでなく、ほかの部署のブランチへ squash で入った PR も
-        # 同じ（その先は not_merged として --retire が origin のマージ先を確かめる。受付 bc8c0b）
+        # 同じ（その先は not_merged として --retire が origin のマージ先を確かめる。タスク番号 bc8c0b）
         if landed(path):
             return True
         if path not in into:
             into[path] = bool(orders.merged_into(path, ports.attrs(path), ports.git, ports.gh))
         return into[path]
 
-    def waiting(path, attrs):   # この部署が頼んで返事の来ていない頼み（--done が断るのと同じ見方。受付 e7bbd1・d70b23）
+    def waiting(path, attrs):   # この部署が頼んで返事の来ていないタスク（--done が断るのと同じ見方。タスク番号 e7bbd1・d70b23）
         common = ports.git.common_dir(path)
         return orders.asked_open(deliver.inbox_of(common), attrs, ports.git.toplevel(path) or path) if common else []
 
@@ -2577,16 +2577,16 @@ def _department_rows(cfg, repo, ports, found, notes, assume_stopped=()):
 
 DEPT_REASONS = {"persistent": "always の部署は畳まない", "running": "会話がまだ動いている", "dirty": "未コミットの変更が有る", "unpushed": "手元にしか無い commit か stash が有る",
                 "not_merged": "ブランチがメインブランチに入っていない", "no_branch": "ブランチに乗っていない",
-                "queued": "順番待ちに頼みが在る（待ち受けが渡す次の頼みを済ませてから畳む。会話が止まっていれば --nudge <部署> で戻す）",
-                "open_ask": "受けた頼みをまだ納品していない（会話が止まっていれば --nudge <部署> で戻す）",
-                "waiting": "この部署が頼んだ返事がまだ来ていない（返事を待たずに畳むなら --retire <部署>。返事は受付箱に届き、--todo で追える）"}
+                "queued": "順番待ちにタスクが在る（待ち受けが渡す次のタスクを済ませてから畳む。会話が止まっていれば --nudge <部署> で戻す）",
+                "open_ask": "受けたタスクをまだ結果報告していない（会話が止まっていれば --nudge <部署> で戻す）",
+                "waiting": "この部署が頼んだ返事がまだ来ていない（返事を待たずに畳むなら --retire <部署>。返事は受信箱に届き、--todo で追える）"}
 
 
 def _running_note(d, attrs, ports):
-    """会話がまだ動いているので残す部署の訳に足す、段取りが止めるかを決める手がかり。返事を待つ部署（waiting）には待つ受付を足す
+    """会話がまだ動いているので残す部署の訳に足す、段取りが止めるかを決める手がかり。返事を待つ部署（waiting）には待つタスク番号を足す
     （ほかの訳の部署には足さない）。"""
     if d["reason"] == "waiting":
-        return f"。受付 {'・'.join(d['waiting'])}"
+        return f"。タスク番号 {'・'.join(d['waiting'])}"
     if d["reason"] != "running":
         return ""
     if attrs.get(wake.RETIRE_KEPT):
@@ -2598,10 +2598,10 @@ def _running_note(d, attrs, ports):
     if got is None:
         return ""
     if got[0] == "waiting":
-        return f"。頼みは納品済みで、この部署が頼んだ返事を待っている（受付 {'・'.join(got[1])}）"
+        return f"。タスクは結果報告済みで、この部署が頼んだ返事を待っている（タスク番号 {'・'.join(got[1])}）"
     if got[0] == "handed":
-        return (f"。頼みは納品済みだが、ブランチがメインブランチに入っていない。この部署が頼みを受けてから出した頼みの答えがまだ出ていない"
-                f"（受付 {'・'.join(got[1])}。--todo で追える。入れる手を預けたのでなければ --land {name}）")
+        return (f"。タスクは結果報告済みだが、ブランチがメインブランチに入っていない。この部署がタスクを受けてから出したタスクの答えがまだ出ていない"
+                f"（タスク番号 {'・'.join(got[1])}。--todo で追える。入れる手を預けたのでなければ --land {name}）")
     if got[0] == "unlanded":
         try:
             # 入れ先のブランチの先頭は GitHub が作った commit（マージの commit など）で手元に無いことがあるので、取ってから比べる
@@ -2610,15 +2610,15 @@ def _running_note(d, attrs, ports):
         except gitx.GitError:
             parked = None   # origin を読めなければ、入れ損ねの訳のまま出す
         if parked == got[1]:
-            return (f"。頼みは納品済みで、部署の先頭は origin の {parked} に入っている（手元の origin/{parked} の控えが古い。"
+            return (f"。タスクは結果報告済みで、部署の先頭は origin の {parked} に入っている（手元の origin/{parked} の控えが古い。"
                     f"git fetch origin で揃う）。畳むなら --retire {name}")
         if parked:
-            return (f"。頼みは納品済みで、部署の先頭は origin の {parked} に入っている（{got[1]} へはまだ）。"
+            return (f"。タスクは結果報告済みで、部署の先頭は origin の {parked} に入っている（{got[1]} へはまだ）。"
                     + (f"入れるなら --land {name}。" if parked == d["branch"] else "") + f"入れずに畳むなら --retire {name}（push は要らない）")
-        return (f"。頼みは納品済みだが、ブランチがメインブランチ（origin/{got[1]}）に入っていない（入れ損ねか、入れる手を待っている。消すと成果を失う）。"
-                f"入れるなら --land {name}。入れずに畳むなら（頼みを取り下げたときなど）、ブランチを origin に push してから --retire {name}"
+        return (f"。タスクは結果報告済みだが、ブランチがメインブランチ（origin/{got[1]}）に入っていない（入れ損ねか、入れる手を待っている。消すと成果を失う）。"
+                f"入れるなら --land {name}。入れずに畳むなら（タスクを中止したときなど）、ブランチを origin に push してから --retire {name}"
                 "（ブランチは origin に残る）")
-    return f"。頼みは納品済みで、終わりの印（--done）が無い。止めて畳むなら --retire {name}"
+    return f"。タスクは結果報告済みで、終わりの印（--done）が無い。止めて畳むなら --retire {name}"
 
 
 def _tool_places(repo, ports, apply):

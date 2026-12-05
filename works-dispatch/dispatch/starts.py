@@ -4,19 +4,19 @@
 --start <受け持ち>（start_now）: 受け持ちを今起動する（コマンド）。受け持ちは名前か「会社/名前」。会社を省けば打った場所の会社。
 --due（due_all）: herdr に開いている会社の、周期（every）の来た受け持ちを全部起動する。何度打っても、周期の来た物だけを 1 回起動する。
   見る時の来たリマインダー（--remind）も、担当者に 1 度だけ知らせる（reminds.notify）。
-  納品して main に入ったのに終わりの印（--done）の無い畳む部署も、引数なしの dispatch と同じ決まり（dispatch._fold_departments）で片付ける。
-  刻むのは頼みと納品（due_later）: 入口の --ask と --deliver が通るたびに、--due を会話から切り離して裏で打つ（受付の設計の 9 章）。
-  頼みも納品も来ない間も刻みたい人は、手元の OS の予定（macOS の launchd・Linux の cron か systemd の timer・Windows のタスク
+  結果報告して main に入ったのに終わりの印（--done）の無い畳む部署も、引数なしの dispatch と同じ決まり（dispatch._fold_departments）で片付ける。
+  刻むのはタスクと結果報告（due_later）: 入口の --ask と --deliver が通るたびに、--due を会話から切り離して裏で打つ（タスク番号の設計の 9 章）。
+  タスクも結果報告も来ない間も刻みたい人は、手元の OS の予定（macOS の launchd・Linux の cron か systemd の timer・Windows のタスク
   スケジューラ）に、例えば 10 分ごとに --due を打たせる。
 
-起動するのは orders.ask と同じ宛て方（宛先「会社/受け持ちの役」、部署の名前は受け持ちの名前。per-ask の受け持ちは頼みと同じく
-「<受け持ち>：<受付番号の終わり 6 字>」。受け持ちの名前の always の部署が立っていれば受け持ちの名前）: その名前の always の部署が
+起動するのは orders.ask と同じ宛て方（宛先「会社/受け持ちの役」、部署の名前は受け持ちの名前。per-ask の受け持ちはタスクと同じく
+「<受け持ち>：<タスク番号の終わり 6 字>」。受け持ちの名前の always の部署が立っていれば受け持ちの名前）: その名前の always の部署が
 在ればその順番待ちに積み、無ければその名前の部署を立てる。
-納品の返り先（頼み元の属性）は起動した者でなく report_to。
-一度きりの受け持ち（役が always でない）で、前の回の部署（受け持ちの名前の部署か、per-ask なら前の起動の受付番号の名前の部署）が
-まだ立っている（納品していない・畳まれていない）なら起動しない（Kubernetes の CronJob の concurrencyPolicy: Forbid と同じ。
+結果報告の返り先（依頼元の属性）は起動した者でなく report_to。
+一度きりの受け持ち（役が always でない）で、前の回の部署（受け持ちの名前の部署か、per-ask なら前の起動のタスク番号の名前の部署）が
+まだ立っている（結果報告していない・畳まれていない）なら起動しない（Kubernetes の CronJob の concurrencyPolicy: Forbid と同じ。
 回が重なって進まないように。同じ名前の部署が 2 つ立つと、名前で宛てられなくもなる）。
-起動したかどうかは、会社の受付箱の台帳に kind start の行で残す（周期の数えもこの行で）。--due が同じ間に 2 つ走っても（頼みと納品が
+起動したかどうかは、会社の受信箱のログに kind start の行で残す（周期の数えもこの行で）。--due が同じ間に 2 つ走っても（タスクと結果報告が
 続けて通る）、会社ごとの錠を持つ方だけが数えて起動し、もう一方はその会社を待たずに飛ばすので、同じ受け持ちを 2 度起動しない。
 """
 
@@ -34,8 +34,8 @@ import reminds
 from nodes import deliver, role, start, tree
 
 DISPATCH_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch.py")
-DUE_LOG = "due.log"   # 受付箱の下の、頼みと納品が裏で打った --due の出力の置き場（打つたびに書き足す）
-DUE_LOCK = "due.lock"   # 受付箱の下の、--due が会社ごとに掛ける錠（_due_lock）
+DUE_LOG = "due.log"   # 受信箱の下の、タスクと結果報告が裏で打った --due の出力の置き場（打つたびに書き足す）
+DUE_LOCK = "due.lock"   # 受信箱の下の、--due が会社ごとに掛ける錠（_due_lock）
 CALLER_ENV = (chat.SESSION_ENV, term.PANE_ENV, chat.EFFORT_ENV, chat.JOB_ENV)   # 打った会話の印（id・窓・effort・裏の処理の置き場）。裏の --due には渡さない（due_later）
 
 
@@ -44,23 +44,23 @@ def _skill(info, name):
 
 
 def _text(root, info, st, g):
-    """頼みの本文の字か、読めない訳。brief は会社の形と同じ所（origin の既定のブランチ、無ければ代表の clone の作業ツリー）から読む。"""
+    """タスクの本文の字か、読めない訳。brief は会社の形と同じ所（origin の既定のブランチ、無ければ代表の clone の作業ツリー）から読む。"""
     if st.get("text"):
         return st["text"], None
     rel = st["brief"]
     ref = g.origin_head(root) if info.get("source") == "origin" else None
     if ref:
         got = g.file_at(root, ref, rel)
-        return (got, None) if got is not None else (None, f"頼みの本文 {ref}:{rel} が無い")
+        return (got, None) if got is not None else (None, f"タスクの本文 {ref}:{rel} が無い")
     try:
         with open(os.path.join(root, rel), encoding="utf-8") as f:
             return f.read(), None
     except OSError as e:
-        return None, f"頼みの本文 {rel} を読めない（{e}）"
+        return None, f"タスクの本文 {rel} を読めない（{e}）"
 
 
 def _boss(report_to, company, companies, ports):
-    """report_to（名前か「会社/名前」）から頼み元の属性。(属性, 訳か None)。"""
+    """report_to（名前か「会社/名前」）から依頼元の属性。(属性, 訳か None)。"""
     where, sep, name = report_to.rpartition("/")
     if sep and where:
         hit = [c for c in companies if c["name"] == where or os.path.basename(os.path.normpath(c["root"])) == where]
@@ -74,7 +74,7 @@ def _boss(report_to, company, companies, ports):
 
 def fire(company, companies, skill, by, ports, a, task, settings):
     """受け持ちを 1 つ起動する。(終了の値 0 起動した・1 起動できなかった・2 起動しなかった〔形の誤りか前の回が立っている〕, 出す行)。
-    by は本文の頭と台帳に書く、起動した者（周期かコマンド）。"""
+    by は本文の頭とログに書く、起動した者（周期かコマンド）。"""
     name, st = skill["name"], skill["start"]
     info = tree.read_info(company["root"], settings, ports.git)
     if not skill.get("role"):
@@ -86,8 +86,8 @@ def fire(company, companies, skill, by, ports, a, task, settings):
     life = role.lifetime_at(the_role, info["skills"], name)
     common = ports.git.common_dir(company["root"])
     inbox = deliver.inbox_of(common)
-    # 前の回の部署: 受け持ちの名前の部署と、per-ask の受け持ちの前の起動が立てた「<受け持ち>：<受付番号の終わり 6 字>」の部署
-    # （同じ受け持ちへのふつうの頼みが立てた部署は数えない）
+    # 前の回の部署: 受け持ちの名前の部署と、per-ask の受け持ちの前の起動が立てた「<受け持ち>：<タスク番号の終わり 6 字>」の部署
+    # （同じ受け持ちへのふつうのタスクが立てた部署は数えない）
     earlier = {role.per_ask_name(name, r["id"]) for r in (deliver.records(inbox) if inbox else ())
                if r.get("kind") == "start" and r.get("skill") == name and r.get("id")}
     running = [d for d in company["departments"] if d["attrs"].get("name") == name] + \
@@ -96,12 +96,12 @@ def fire(company, companies, skill, by, ports, a, task, settings):
     if running and life != role.ALWAYS and not resident:
         stray = skill.get("lifetime") == role.PER_ASK and running[0]["attrs"].get("name") == name
         return 2, [f"起動しなかった: 受け持ち「{name}」の前の回の部署がまだ立っている（{running[0]['path']}）。"
-                   + (f"per-ask の受け持ちの素の名前で立った部署（前の版の起動が立てた物）なので、--retire {name} で畳む（順番待ちの頼みは"
-                      "畳む前に頼みごとの部署へ回る）" if stray else
-                      "納品して畳まれて（--done・--clean --apply）から起動する")]
-    # per-ask の受け持ちは、頼みと同じく起動ごとに「<受け持ち>：<受付番号の終わり 6 字>」の部署を立てる。前は素の受け持ちの名前で
-    # 立て、後から同じ受け持ちへ頼んだ物がみなその部署の順番待ちに積まれた（受付 36ea2a）。受け持ちの名前の always の部署が立って
-    # いれば、今までどおりその順番待ちに積む。per-ask かは頼みと同じく、tree.read_info が解いた受け持ちの lifetime（deliver.find_target の per_ask）
+                   + (f"per-ask の受け持ちの素の名前で立った部署（前の版の起動が立てた物）なので、--retire {name} で畳む（順番待ちのタスクは"
+                      "畳む前にタスクごとの部署へ回る）" if stray else
+                      "結果報告して畳まれて（--done・--clean --apply）から起動する")]
+    # per-ask の受け持ちは、タスクと同じく起動ごとに「<受け持ち>：<タスク番号の終わり 6 字>」の部署を立てる。前は素の受け持ちの名前で
+    # 立て、後から同じ受け持ちへ頼んだ物がみなその部署の順番待ちに積まれた（タスク番号 36ea2a）。受け持ちの名前の always の部署が立って
+    # いれば、今までどおりその順番待ちに積む。per-ask かはタスクと同じく、tree.read_info が解いた受け持ちの lifetime（deliver.find_target の per_ask）
     per_ask = skill.get("lifetime") == role.PER_ASK and not resident
     text, why = _text(company["root"], info, st, ports.git)
     if why:
@@ -112,8 +112,8 @@ def fire(company, companies, skill, by, ports, a, task, settings):
     ask_id = deliver.new_id(ports.now())
     if a.dry_run:
         return 0, [f"起動する: {company['name']}/{role.per_ask_name(name, ask_id) if per_ask else name}（役 {skill['role']}、{by}）"
-                   f"→ 納品は {st['report_to']} に返す",
-                   f"- 頼みの本文の頭: {start.body(name, by, text).splitlines()[0]}"]
+                   f"→ 結果報告は {st['report_to']} に返す",
+                   f"- タスクの本文の頭: {start.body(name, by, text).splitlines()[0]}"]
     brief = deliver.put(inbox, f"{ask_id}-start.md", start.body(name, by, text))
     ns = argparse.Namespace(**{**vars(a), "ask": f"{company['name']}/{skill['role']}", "text": None, "brief": brief,
                                "task": role.per_ask_name(name, ask_id) if per_ask else name, "branch": start.branch(skill, ask_id), "role": None, "persistent": False,
@@ -122,8 +122,8 @@ def fire(company, companies, skill, by, ports, a, task, settings):
     deliver.log(inbox, {"kind": "start", "skill": name, "id": ask_id, "by": by, "report_to": st["report_to"],
                         "status": "sent" if rc == 0 else "failed", "at": ports.now()})
     if rc != 0:
-        return 1, [f"受け持ち「{name}」を起動しようとしたが、頼みが通らなかった（終了の値 {rc}。上の出力を見る）"]
-    return 0, [f"起動した: {company['name']}/{ns.task}（{by}）受付 {ask_id}。納品は {st['report_to']} に返る"]
+        return 1, [f"受け持ち「{name}」を起動しようとしたが、タスクが通らなかった（終了の値 {rc}。上の出力を見る）"]
+    return 0, [f"起動した: {company['name']}/{ns.task}（{by}）タスク番号 {ask_id}。結果報告は {st['report_to']} に返る"]
 
 
 def _caller(a, ports, cwd, sessions_):
@@ -179,8 +179,8 @@ def start_now(a, ports, cwd, task):
 
 @contextlib.contextmanager
 def _due_lock(inbox):
-    """その会社の --due の錠を、待たずに取る。取れたら True、ほかが持っていれば False を渡す。受付箱が無ければ True（数える台帳も
-    無い）。錠は受付箱の下の due.lock に掛け、持つ処理が落ちれば OS が外す。"""
+    """その会社の --due の錠を、待たずに取る。取れたら True、ほかが持っていれば False を渡す。受信箱が無ければ True（数えるログも
+    無い）。錠は受信箱の下の due.lock に掛け、持つ処理が落ちれば OS が外す。"""
     if not inbox:
         yield True
         return
@@ -190,7 +190,7 @@ def _due_lock(inbox):
 
 def due_all(a, ports, task, fold=None):
     """--due。周期の来た受け持ちを全部起動する。終了の値（0 起動できなかった物が無い・1 1 つでも起動できなかった）。
-    fold（会社の代表の clone を受けて報告の行を返す関数。dispatch._fold_company）が在れば、同じ錠の中で、納品して main に入ったのに
+    fold（会社の代表の clone を受けて報告の行を返す関数。dispatch._fold_company）が在れば、同じ錠の中で、結果報告して main に入ったのに
     終わりの印（--done）の無い畳む部署を、引数なしの dispatch と同じ決まりで片付ける（片付けの行は報告の最後に足すだけで、終了の値を変えない）。"""
     try:
         _, _, _, _, companies, settings, notes = orders.survey(a.config, ports)
@@ -202,7 +202,7 @@ def due_all(a, ports, task, fold=None):
     for company in companies:
         common = ports.git.common_dir(company["root"])
         inbox = deliver.inbox_of(common) if common else None
-        # 台帳を読んでから起動した行を書くまで、ほかの --due に数えさせない（頼みと納品が続けて通ると、裏の --due が並んで走る）。
+        # ログを読んでから起動した行を書くまで、ほかの --due に数えさせない（タスクと結果報告が続けて通ると、裏の --due が並んで走る）。
         # ほかの --due が錠を持っていれば、待たずにその会社を飛ばす（持っている方が、周期の来た物を起動する。待つ処理を積まない）
         with _due_lock(inbox) as got:
             if not got:
@@ -226,7 +226,7 @@ def due_all(a, ports, task, fold=None):
                     worst = 1
             if fold:
                 # 終わりの印を打てずに止まった部署を、引数なしの dispatch を待たずに拾う（2026-11-28 に my_notes の部署が、ディスクが満杯の
-                # 間に --done を打てずに 1 時間半残った。my_notes の受付 7eb034 の足し deae42）
+                # 間に --done を打てずに 1 時間半残った。my_notes のタスク 7eb034 の足し deae42）
                 try:
                     folded += [f"{company['name']}: {x}" for x in fold(company["root"])]
                 except Exception as e:  # 片付けを読めなくても、周期の起動とリマインダーの報告は止めない
@@ -238,11 +238,11 @@ def due_all(a, ports, task, fold=None):
 
 
 def due_later(a, ports, cwd, trigger):
-    """入口の --ask か --deliver が通った後に、--due を会話から切り離して裏で打つ（頼みと納品が周期を刻む。終わりを待たない）。
-    出力は打った場所の会社の受付箱の due.log に書き足す。trigger は出力の頭に書く、打たせた物（頼みか納品）。
+    """入口の --ask か --deliver が通った後に、--due を会話から切り離して裏で打つ（タスクと結果報告が周期を刻む。終わりを待たない）。
+    出力は打った場所の会社の受信箱の due.log に書き足す。trigger は出力の頭に書く、打たせた物（タスクか結果報告）。
     裏の --due には打った会話の印（会話の id・窓・effort・裏の処理の置き場）を渡さない。effort を渡すと、effort = "inherit" の受け持ちが
     最後に頼んだ会話の effort で起動する。渡すと --due が打った会話から頼んだことになり、打った部署自身の
-    受け持ちを起動する頼みが「宛先はこの会話自身」で止まる（OS の予定から打つ --due と同じく、Claude Code の外から打った形にする）。"""
+    受け持ちを起動するタスクが「宛先はこの会話自身」で止まる（OS の予定から打つ --due と同じく、Claude Code の外から打った形にする）。"""
     try:
         common = ports.git.common_dir(cwd)
         if not common:
@@ -254,5 +254,5 @@ def due_later(a, ports, cwd, trigger):
         with open(log, "a", encoding="utf-8") as f:
             f.write(f"--- {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(ports.now()))} {trigger}の後\n")
         ports.spawn(argv, cwd, log, env)
-    except Exception as e:  # 頼みと納品はもう通った。裏の --due を打てなくても、その終了の値を変えない
+    except Exception as e:  # タスクと結果報告はもう通った。裏の --due を打てなくても、その終了の値を変えない
         print(f"注記: 周期の来た受け持ちを起動する --due を裏で打てなかった（{e}）。要れば --due を手で打つ")

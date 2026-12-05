@@ -73,7 +73,7 @@ class TaskWithoutRepos(unittest.TestCase):
         self.src = gitx_source(self.cfg)
         drop_repos(self.cfg)
         self.brief = str(pathlib.Path(self.root).parent / "brief.md")
-        pathlib.Path(self.brief).write_text("頼み", encoding="utf-8")
+        pathlib.Path(self.brief).write_text("タスク", encoding="utf-8")
         self.ports = FakePorts([], git=self.g)
         self.seen = []
         places = self.ports.places
@@ -124,9 +124,9 @@ class TaskWithoutRepos(unittest.TestCase):
 
 
 class AskWithoutRepos(FlowWorld, unittest.TestCase):
-    """頼む・納品する（--ask・--deliver）の流れを、[[repos]] の無い設定で回す。--ask・--deliver の道で設定の [[repos]] が効くのは、
+    """頼む・結果報告する（--ask・--deliver）の流れを、[[repos]] の無い設定で回す。--ask・--deliver の道で設定の [[repos]] が効くのは、
     新しい部署を立てるときに会社の repo を決める所（orders.ask の config.repo_at。最小の repo になり、source は代表の clone）だけなので、
-    test_deliver.Flow のうちその道を通る本と、設定を読んで打った場所から会社を決めて頼んで納品するひと回りの本だけを回し直す（ほかの本は
+    test_deliver.Flow のうちその道を通る本と、設定を読んで打った場所から会社を決めて頼んで結果報告するひと回りの本だけを回し直す（ほかの本は
     [[repos]] を読まず、同じ入力・同じ結論になる）。"""
 
     def setUp(self):
@@ -135,7 +135,7 @@ class AskWithoutRepos(FlowWorld, unittest.TestCase):
 
 
 # AskWithoutRepos が回し直す test_deliver.Flow の本。新しい部署を立てる道（orders.ask の config.repo_at を通る。retire.spread も
-# orders.take からこの道を通る）と、設定を読み（orders.survey）打った場所から会社と受付箱を決めて頼んで納品するひと回り
+# orders.take からこの道を通る）と、設定を読み（orders.survey）打った場所から会社と受信箱を決めて頼んで結果報告するひと回り
 ASK_WITHOUT_REPOS = (
     "test_ask_to_a_role_without_a_resident_department_starts_one_through_the_task_path",
     "test_a_new_department_on_the_askers_own_branch_stops_and_says_to_go_on_here",
@@ -198,9 +198,9 @@ class InitCompany(unittest.TestCase):
         # 名前は origin（o/r）の NAME、gh_user は origin の持ち主（鍵を取り出せるとき）
         self.assertEqual((info["source"], info["name"], info["problems"]), ("repo", "r", []))
         self.assertEqual((shape["gh_user"], list(shape["roles"]), shape["problems"]), ("o", ["担当", "作業", "窓口"], []))
-        # 担当と作業はコードの直しなので、納品は差分と試験を返す（決め手の原典の URL を求めない）
+        # 担当と作業はコードの直しなので、結果報告は差分と試験を返す（決め手の原典の URL を求めない）
         for name in ("担当", "作業"):
-            self.assertEqual(shape["roles"][name]["deliver"], ["結論", "差分", "試験", "残った疑問", "ブランチ"])
+            self.assertEqual(shape["roles"][name]["deliver"], ["結論", "差分", "試験", "未解決の質問", "ブランチ"])
         # 役の本文は役ごとの雛形（dispatch.DRAFT_*）で、会社の名前 r が --ask の例に入る。文の言い回しは雛形の側で決め、ここでは
         # どの役にどの雛形が届くかと、本文に出るコマンドが dispatch の引数に在るか（部署が打って断られない）を見る
         company = "r"
@@ -212,7 +212,7 @@ class InitCompany(unittest.TestCase):
         self.assertIn(f"--ask {company}/担当 ", shape["roles"]["窓口"]["instructions"])
         self.assertIn(f"--ask {company}/作業 ", shape["roles"]["窓口"]["instructions"])
         flags = {f for act in dispatch._parser()._actions for f in act.option_strings}
-        # 担当と作業は納品し直し（--deliver --again）と、止められた --land を窓口に頼む（--ask）こと、作業は --done で畳むこと、
+        # 担当と作業は結果報告し直し（--deliver --again）と、止められた --land を窓口に頼む（--ask）こと、作業は --done で畳むこと、
         # 窓口は --land で入れて --retire で畳むことを、役の本文で受ける
         commands = {"担当": ("--ask", "--deliver", "--again", "--task", "--branch"),
                     "作業": ("--ask", "--deliver", "--again", "--done"),

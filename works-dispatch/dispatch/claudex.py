@@ -190,7 +190,7 @@ def queued_inputs(payload):
     """会話の記録（transcript_path）の終わりの方で、入力の待ち行列に積まれて（enqueue）まだ取り出されていない物の数。読めなければ 0。
     積まれた物（裏の処理の終わりの知らせ・人の文など）は、ふつうはターンの終わりの直後に Claude Code が次のターンの文として渡し、会話を
     再開させる。裏の処理が会話の最後の答えの最中に終わると、その処理は Stop フックの入力の裏の処理の一覧（background_tasks）から消え、
-    終わりの知らせはまだ待ち行列に在る（2026-10-27 に 2.1.311 で再現した。my_notes の受付 f1d5c5）。ただし、積まれたまま渡らない物も
+    終わりの知らせはまだ待ち行列に在る（2026-10-27 に 2.1.311 で再現した。my_notes のタスク f1d5c5）。ただし、積まれたまま渡らない物も
     在り（会話の記録で、Monitor の知らせ〔<task-notification>〕の積んだ行が取り出されないままの物を見た。2.1.289。人が入力フィールドに
     書きかけている間に積まれた物も渡らないことがある）、取り出しの行を書かずに消えると、数は多いまま残る。
     なので、この数で会話が再開すると決めてかからない（Stop フックは差し戻さないが、待ち受けが確かめる。wake_hook.Late）。"""
@@ -473,7 +473,7 @@ def running(pid, runner=_default_runner):
 def paused(pid, runner=_default_runner):
     """その番号の処理が一時停止（ps の状態 T。端末の Ctrl+Z などで止まった物）なら、その処理の端末の名前（ps の tty。macOS の s023 は
     ttys023 と書く。端末の無い処理は "-"）。動いているか、もう居ないか、分からなければ None。止まった Claude Code は /exit を受けない
-    ので、--desk が終え方（fg で戻して /exit）を添えるのに使う（受付 d46e09。ps の状態の字は https://man7.org/linux/man-pages/man1/ps.1.html の
+    ので、--desk が終え方（fg で戻して /exit）を添えるのに使う（タスク番号 d46e09。ps の状態の字は https://man7.org/linux/man-pages/man1/ps.1.html の
     PROCESS STATE CODES）。"""
     if not str(pid or "").isdigit():
         return None
@@ -613,7 +613,7 @@ def attached(argv, jobs):
 
 def attach_view(commands):
     """窓の前で動くコマンドの並び（herdr の foreground）に、裏の会話（claude --bg）を開いた `claude attach` が居るか。その窓に打つ /exit は
-    attach だけを閉じ、裏の会話は残って、窓には会話の一覧の画面（claude agents）が残る（受付 6d442b・9dccfe）。"""
+    attach だけを閉じ、裏の会話は残って、窓には会話の一覧の画面（claude agents）が残る（タスク番号 6d442b・9dccfe）。"""
     return any(" attach " in f" {c} " for c in commands or ())
 
 
@@ -734,7 +734,7 @@ def event(payload):
 
 def in_subagent(payload):
     """フックがサブエージェントの中で動いたか（agent_id が在る）。サブエージェントが compact すると、その中で SessionStart の compact が
-    会話の id と場所を本体と同じにして動く（2026-10-24、my_notes の受付 5ccb69 の部署の記録で、サブエージェントの compact の 1〜2 秒後に
+    会話の id と場所を本体と同じにして動く（2026-10-24、my_notes のタスク 5ccb69 の部署の記録で、サブエージェントの compact の 1〜2 秒後に
     待ち受けが立ち直っていた）。"""
     return bool(payload.get("agent_id"))
 

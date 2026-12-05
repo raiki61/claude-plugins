@@ -41,7 +41,7 @@ name = "出荷役"
 '''
 
 
-# 役の文の末尾に必ず付く、ほかの会社のリポジトリに直に書かない 1 文（頼み 9ba857）
+# 役の文の末尾に必ず付く、ほかの会社のリポジトリに直に書かない 1 文（タスク 9ba857）
 OTHER = "\n\n" + role_hook.OTHER_REPO.format(run=role_hook.RUN)
 
 class Shape(unittest.TestCase):
@@ -175,7 +175,7 @@ deliver_check = ""
         self.assertEqual(role.context("x", None, "会社"), "この会話は会社「会社」の部署で、役は「x」。")
 
     def test_shared_text_goes_before_every_role_text_but_not_to_the_head_office(self):
-        # 役をまたぐ会社の決まりを、役ごとに写さず 1 か所に書く（works-factory の会社で 6 つの役に同じ文を写した。受付 6ea42d）
+        # 役をまたぐ会社の決まりを、役ごとに写さず 1 か所に書く（works-factory の会社で 6 つの役に同じ文を写した。タスク番号 6ea42d）
         shape = role.load(write(f"{self.d}/c.toml", 'shared_instructions = """\n試験は触った所だけ。\n"""\n' + SHAPE))
         self.assertEqual((shape["problems"], shape["shared"]), ([], "試験は触った所だけ。"))
         self.assertEqual(role.context("調べ役", shape["roles"]["調べ役"], "会社", shared=shape["shared"]),
@@ -189,7 +189,7 @@ deliver_check = ""
 
 
     def test_note_check_is_read_from_the_head_and_a_bad_one_is_kept_as_a_stop(self):
-        # 足しのゲート（頼み 6b548f）。形の違う値は、検査を緩めないように --note を止める印に残す（orders.note_gates）
+        # 足しのゲート（タスク 6b548f）。形の違う値は、検査を緩めないように --note を止める印に残す（orders.note_gates）
         shape = role.load(write(f"{self.d}/c.toml", 'note_check = " python3 tools/check_note.py "\n' + SHAPE))
         self.assertEqual((shape["note_check"], shape["note_check_bad"], shape["problems"]), ("python3 tools/check_note.py", None, []))
         bad = role.load(write(f"{self.d}/d.toml", 'note_check = ""\n' + SHAPE))
@@ -237,7 +237,7 @@ class ModelAndEffort(unittest.TestCase):
         self.assertIn("effort は low・medium・high・xhigh・max・ultracode・inherit のどれか", problem)
 
     def test_model_inherit_is_not_made(self):
-        # 頼み元の会話の今のモデルを外から読む口が無いので、model の inherit は作らず、書き損じと同じに役を外して知らせる
+        # 依頼元の会話の今のモデルを外から読む口が無いので、model の inherit は作らず、書き損じと同じに役を外して知らせる
         got = self.roles('[[roles]]\nname = "a"\nmodel = "inherit"\n')
         self.assertNotIn("a", got["roles"])
         self.assertIn("model の inherit は作っていない", got["problems"][0])
@@ -262,7 +262,7 @@ class ModelAndEffort(unittest.TestCase):
         self.assertEqual(role.launch_account(r, {"name": "写し", "account": "p2"}), ("p2", "受け持ち 写し"))
         self.assertEqual(role.launch_account(r, {"name": "写し", "account": None}), ("cheapest", "役 写しの後始末"))
         self.assertEqual(role.launch_account(None), (None, None))
-        # 起動したときの値（company.launched）には入れない（名指しと違うアカウントで立った fresh の部署を、頼みのたびに起動し直さない）
+        # 起動したときの値（company.launched）には入れない（名指しと違うアカウントで立った fresh の部署を、タスクのたびに起動し直さない）
         self.assertEqual(role.launch_key(r), role.launch_key({**r, "account": None}))
         self.assertEqual(json.loads(role.launch_key(r)), {"model": "sonnet", "effort": None})
 
@@ -378,7 +378,7 @@ class ModelAndEffort(unittest.TestCase):
         self.assertIn("部署 割り振り の effort は inherit", note)
 
     def test_the_department_own_model_and_effort_come_before_the_duty_and_the_role(self):
-        # 部署だけの値（立てるときの --model・--effort。属性 company.model・company.effort。my_notes の受付 bd043e）は、フィールドごとに
+        # 部署だけの値（立てるときの --model・--effort。属性 company.model・company.effort。my_notes のタスク bd043e）は、フィールドごとに
         # 受け持ち・役の値より先に効き、起動したときの値（launch_key）にも入る。無ければ前と同じ字（立っている部署を起動し直さない）
         r = {"name": "作業", "model": "sonnet", "effort": "inherit"}
         duty = {"name": "割り振り", "model": "haiku", "effort": None}
@@ -406,24 +406,24 @@ class Launch(unittest.TestCase):
 
     def started(self, posix, **kw):
         h = FakeHerdr()
-        got = launch.start_background(self.ROW, "P0", "直し", "s.json", "頼み", h, posix=posix, pause=lambda: None, **kw)
+        got = launch.start_background(self.ROW, "P0", "直し", "s.json", "タスク", h, posix=posix, pause=lambda: None, **kw)
         return got, [w[2] for w in h.writes if w[0] == "run"][0]
 
     def test_model_is_put_before_the_first_text(self):
         got, command = self.started(True, model="haiku")
         self.assertEqual(got["status"], "sent")
-        self.assertEqual(shlex.split(command), ["claude-a1", "--bg", "--name", "直し", "--settings", "s.json", "--model", "haiku", "頼み"])
+        self.assertEqual(shlex.split(command), ["claude-a1", "--bg", "--name", "直し", "--settings", "s.json", "--model", "haiku", "タスク"])
 
     def test_effort_is_put_after_the_model(self):
         _, command = self.started(True, model="haiku", effort="low")
         self.assertEqual(shlex.split(command), ["claude-a1", "--bg", "--name", "直し", "--settings", "s.json", "--model", "haiku",
-                                                "--effort", "low", "頼み"])
+                                                "--effort", "low", "タスク"])
         _, command = self.started(True, effort="max")
-        self.assertEqual(shlex.split(command)[-3:], ["--effort", "max", "頼み"])
+        self.assertEqual(shlex.split(command)[-3:], ["--effort", "max", "タスク"])
 
     def test_without_model_the_command_is_as_before(self):
         _, command = self.started(True)
-        self.assertEqual(shlex.split(command), ["claude-a1", "--bg", "--name", "直し", "--settings", "s.json", "頼み"])
+        self.assertEqual(shlex.split(command), ["claude-a1", "--bg", "--name", "直し", "--settings", "s.json", "タスク"])
         _, command = self.started(False, model="haiku")
         self.assertIn('--model "haiku"', command)
 
@@ -449,7 +449,7 @@ class Hook(unittest.TestCase):
         role_hook.main(io.StringIO(json.dumps({"cwd": self.place, "session_id": "a5b0bc07-bbbb", "source": "clear"})), self.env)
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["session"], attrs["job"]), ("a5b0bc07-bbbb", "8c4a1102"))
-        # 書き直した後は、Stop フックがこの会話を部署の会話と見て、納品していない頼みを差し戻す
+        # 書き直した後は、Stop フックがこの会話を部署の会話と見て、結果報告していないタスクを差し戻す
         self.assertIsNotNone(deliver.stop_verdict({"session_id": "a5b0bc07-bbbb"}, attrs, 0, "run"))
         for source in ("compact", "resume"):
             role_hook.main(io.StringIO(json.dumps({"cwd": self.place, "session_id": f"s-{source}", "source": source})), self.env)
@@ -486,7 +486,7 @@ class Hook(unittest.TestCase):
         write(pathlib.Path(self.src) / ".claude" / "company.toml", SHAPE)
         self.assertIsNone(role_hook.text_for(self.place, self.env))   # 役の属性が無い
         provision.mark(self.place, self.src, {"role": "調べ役"}, self.g)
-        # 名前の無い部署・窓口にも、ほかの会社のリポジトリに直に書かない 1 文を足す（頼み 9ba857）
+        # 名前の無い部署・窓口にも、ほかの会社のリポジトリに直に書かない 1 文を足す（タスク 9ba857）
         text = role_hook.text_for(self.place, self.env)
         self.assertEqual(text, self.want("調べ役"))
         for mark in ("試しの会社", "調べ役", "結論と原典の一句を返す。"):   # 会社の名前・役の名前・役の本文が届く
@@ -517,7 +517,7 @@ class Hook(unittest.TestCase):
         # always の部署は --done を断られるので書かない。本社の窓口には足さない
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
         self.assertNotIn("--done", role_hook.text_for(self.place, self.env))
-        # 本社の窓口には、納品・main に入れる・終わりの印を足さず、頼む・足す・知らせるだけを足す（ほかの会話のペインに直に打たせない。受付 23101c）
+        # 本社の窓口には、結果報告・main に入れる・終わりの印を足さず、頼む・足す・知らせるだけを足す（ほかの会話のペインに直に打たせない。タスク番号 23101c）
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口"}, self.g)
         desk = role_hook.text_for(self.src, self.env)
         desk_flags = commands(desk)
@@ -525,7 +525,7 @@ class Hook(unittest.TestCase):
         self.assertLessEqual({"--ask", "--text", "--say", "--note"}, desk_flags)
         self.assertNotIn("--deliver", desk)
         self.assertNotIn("--land", desk)
-        # 窓口にも部署にも、ほかの会社のリポジトリに直に書かず --ask で頼む 1 文を足す（works-factory の窓口が my_notes の日記に直に書いた。頼み 9ba857）
+        # 窓口にも部署にも、ほかの会社のリポジトリに直に書かず --ask で頼む 1 文を足す（works-factory の窓口が my_notes の日記に直に書いた。タスク 9ba857）
         for got in (text, desk):
             self.assertIn(role_hook.OTHER_REPO.format(run=role_hook.RUN), got)
 
@@ -575,7 +575,7 @@ class Hook(unittest.TestCase):
         self.assertEqual((health.oversize(inbox), kept()), ([], []))
 
     def test_a_department_per_ask_gets_the_lifetime_line_of_its_duty(self):
-        # 頼みごとの部署（lifetime = "per-ask"）は名前が「<受け持ち>：…」でも、受け持ちの説明と寿命の文が足される。until-idle の
+        # タスクごとの部署（lifetime = "per-ask"）は名前が「<受け持ち>：…」でも、受け持ちの説明と寿命の文が足される。until-idle の
         # 受け持ちの「<受け持ち>：…」の部署には足さない
         write(pathlib.Path(self.src) / ".claude" / "company.toml",
               SHAPE + '[[skills]]\nname = "見渡し"\ndescription = "調べる"\nrole = "調べ役"\nlifetime = "per-ask"\n'
@@ -662,7 +662,7 @@ class Hook(unittest.TestCase):
         role_hook.main(io.StringIO(json.dumps({"cwd": self.src, "session_id": "s-other", "source": "clear"})), self.env)
         self.assertEqual(self.g.worktree_attrs(self.src)["session"], "s-desk")   # 持ち主のほかの会話の /clear
         provision.mark(self.src, self.src, {"pid": str(os.getpid())}, self.g)   # フックは会話の処理の子で走る（ここではこの処理）
-        write(pathlib.Path(self.src) / ".claude" / "company.toml", '[[roles]]\nname = "窓口"\ninstructions = "頼みを配る。"\n')
+        write(pathlib.Path(self.src) / ".claude" / "company.toml", '[[roles]]\nname = "窓口"\ninstructions = "タスクを配る。"\n')
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             role_hook.main(io.StringIO(json.dumps({"cwd": self.src, "session_id": "s-new", "source": "clear"})), self.env)
@@ -672,14 +672,14 @@ class Hook(unittest.TestCase):
 
     def test_only_the_desk_seat_gets_the_head_office_role(self):
         # 代表の clone で起きた試しの claude -p（名前が無い）や、窓口が動いている間に起きた会話は、窓口として振る舞わない（53d5d1・6be241）
-        write(pathlib.Path(self.src) / ".claude" / "company.toml", '[[roles]]\nname = "段取り"\ninstructions = "頼みを配る。"\n')
+        write(pathlib.Path(self.src) / ".claude" / "company.toml", '[[roles]]\nname = "段取り"\ninstructions = "タスクを配る。"\n')
         provision.mark(self.src, self.src, {"role": "段取り", "name": "段取り", "session": "s-desk", "pid": "999999999"}, self.g)
 
         def told(payload, running):
             out = io.StringIO()
             with mock.patch.object(claudex, "running", lambda pid: running), contextlib.redirect_stdout(out):
                 role_hook.main(io.StringIO(json.dumps({"cwd": self.src, "source": "startup", **payload})), self.env)
-            return "頼みを配る。" in out.getvalue()
+            return "タスクを配る。" in out.getvalue()
         self.assertTrue(told({"session_id": "s-desk"}, True))                                  # 窓口の会話
         self.assertFalse(told({"session_id": "s-probe"}, True))                                # 試しの claude -p
         self.assertFalse(told({"session_id": "s-two", "session_title": "段取り"}, True))       # 窓口が動いている間の 2 つ目
@@ -689,14 +689,14 @@ class Hook(unittest.TestCase):
         with contextlib.redirect_stdout(out):   # 部署の worktree は今までどおり
             provision.mark(self.place, self.src, {"role": "段取り"}, self.g)
             role_hook.main(io.StringIO(json.dumps({"cwd": self.place, "session_id": "s-x", "source": "startup"})), self.env)
-        self.assertIn("頼みを配る。", out.getvalue())
+        self.assertIn("タスクを配る。", out.getvalue())
 
     def test_a_work_place_with_the_desk_attrs_copied_from_the_head_office_does_not_make_its_talk_the_desk(self):
         # git worktree add が本社の窓口の属性（--desk だけが書く company.pid を含む）を PR の作業場に写した。そこで起動した PR の会話が
         # 窓口の本文を受け、自分の居るブランチに部署を立てようとした（3d3ccc）。属性を書いた worktree の id を書く前の版の本社から写った
         # 物（id が無い）も写しと見る。処理の番号が使い回されて、そこで起きた会話が --desk の会話と同じ処理に見えても、席に座らない
-        # （guided-resolver の本社でない worktree 2 か所に残っていた。my_notes の受付 20261019-210027-55dd62）
-        write(pathlib.Path(self.src) / ".claude" / "company.toml", '[[roles]]\nname = "窓口"\ninstructions = "頼みを配る。"\n')
+        # （guided-resolver の本社でない worktree 2 か所に残っていた。my_notes のタスク 20261019-210027-55dd62）
+        write(pathlib.Path(self.src) / ".claude" / "company.toml", '[[roles]]\nname = "窓口"\ninstructions = "タスクを配る。"\n')
         self.g.enable_worktree_config(self.src)
         for k, v in (("role", "窓口"), ("name", "窓口"), ("session", "s-desk"), ("pid", str(os.getpid()))):
             self.g.set_worktree_attr(self.src, k, v)   # id を書く前の版の --desk（company.worktree-id を書かない）
@@ -709,13 +709,13 @@ class Hook(unittest.TestCase):
         with mock.patch.object(claudex, "running", lambda pid: True), contextlib.redirect_stdout(out):
             role_hook.main(io.StringIO(json.dumps({"cwd": copy, "session_id": "s-pr", "source": "startup"})), self.env)
             role_hook.main(io.StringIO(json.dumps({"cwd": copy, "session_id": "s-pr2", "source": "clear"})), self.env)
-            self.assertIsNone(wake_hook.plan({"cwd": copy, "session_id": "s-pr2"}))   # 窓口あての頼みを待ち受けない
-        self.assertNotIn("頼みを配る。", out.getvalue())
+            self.assertIsNone(wake_hook.plan({"cwd": copy, "session_id": "s-pr2"}))   # 窓口あてのタスクを待ち受けない
+        self.assertNotIn("タスクを配る。", out.getvalue())
         self.assertEqual(self.g.worktree_attrs(copy, copies=True)["session"], "s-desk")   # PR の会話の /clear で席を取らない
         out = io.StringIO()
         with contextlib.redirect_stdout(out):   # 本社の窓口の会話は今までどおり
             role_hook.main(io.StringIO(json.dumps({"cwd": self.src, "session_id": "s-desk", "source": "startup"})), self.env)
-        self.assertIn("頼みを配る。", out.getvalue())
+        self.assertIn("タスクを配る。", out.getvalue())
         # 前の版で立てた部署に、本社から写った company.pid だけが残った物は、部署の属性を書いた id を持つので部署のまま読む
         provision.mark(self.place, self.src, {"role": "担当", "name": "直し", "session": "s-dept", "pid": "999999999"}, self.g)
         self.assertEqual(self.g.worktree_attrs(self.place)["name"], "直し")
@@ -730,7 +730,7 @@ class Hook(unittest.TestCase):
         self.assertFalse(claudex.running(None, runner("claude")))
 
     def test_paused_reads_the_state_and_the_terminal_of_the_process(self):
-        # 一時停止の前の窓口の会話は /exit を受けないので、--desk が端末と戻し方を添える（受付 d46e09）
+        # 一時停止の前の窓口の会話は /exit を受けないので、--desk が端末と戻し方を添える（タスク番号 d46e09）
         import subprocess
         def runner(out, rc=0):
             return lambda argv: subprocess.CompletedProcess(argv, rc, out, "")
@@ -743,12 +743,12 @@ class Hook(unittest.TestCase):
 
     def test_a_former_role_name_reads_as_the_current_role_and_is_rewritten(self):
         write(pathlib.Path(self.src) / ".claude" / "company.toml",
-              'name = "co"\ndesk_role = "窓口"\n[[roles]]\nname = "段取り"\nformer_names = ["窓口"]\ninstructions = "頼みを配る。"\n')
+              'name = "co"\ndesk_role = "窓口"\n[[roles]]\nname = "段取り"\nformer_names = ["窓口"]\ninstructions = "タスクを配る。"\n')
         provision.mark(self.src, self.src, {"role": "窓口", "session": "s-desk"}, self.g)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             role_hook.main(io.StringIO(json.dumps({"cwd": self.src, "session_id": "s-desk", "source": "startup"})), self.env)
-        self.assertIn("役は「段取り」。\n頼みを配る。", json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("役は「段取り」。\nタスクを配る。", json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"])
         self.assertEqual(self.g.worktree_attrs(self.src)["role"], "段取り")
         shape = role.load("x", (pathlib.Path(self.src) / ".claude" / "company.toml").read_text(encoding="utf-8"))
         self.assertEqual((shape["desk_role"], role.current(shape, "窓口"), role.current(shape, "作業")), ("段取り", "段取り", "作業"))
@@ -778,15 +778,15 @@ class Hook(unittest.TestCase):
                 role_hook.prompt(io.StringIO(json.dumps({"cwd": self.place, "session_id": sid})), self.env)
             return json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"] if out.getvalue() else None
         self.assertIsNone(prompt())   # 会話の始まりに足した物のまま
-        write(shape, '[[roles]]\nname = "相談"\ninstructions = "持ち主と話し、頼みは段取りに渡す。"\n')
+        write(shape, '[[roles]]\nname = "相談"\ninstructions = "持ち主と話し、タスクは段取りに渡す。"\n')
         got = prompt()
         self.assertTrue(got.startswith(role_hook.CHANGED_HEAD), got)
-        self.assertIn("頼みは段取りに渡す。", got)
+        self.assertIn("タスクは段取りに渡す。", got)
         self.assertIsNone(prompt())   # 足すのは替わった後の 1 度だけ
         self.assertIsNone(prompt("s-other"))   # 場所の属性の会話でない会話には足さない
 
     def test_parking_or_answering_an_ask_does_not_send_the_role_text_again(self):
-        # 保留の頼み（--wait --park）の行は役の本文の後ろに足すが、保留が増えた・減っただけで「会社の形が替わった」と役の本文を足し直していた
+        # 保留のタスク（--wait --park）の行は役の本文の後ろに足すが、保留が増えた・減っただけで「会社の形が替わった」と役の本文を足し直していた
         shape = pathlib.Path(self.src) / ".claude" / "company.toml"
         write(shape, '[[roles]]\nname = "相談"\ninstructions = "持ち主と話す。"\n')
         provision.mark(self.place, self.src, {"role": "相談", "session": "s1"}, self.g)
@@ -794,19 +794,19 @@ class Hook(unittest.TestCase):
             role_hook.main(io.StringIO(json.dumps({"cwd": self.place, "session_id": "s1", "source": "startup"})), self.env)
         parked = json.dumps([{"id": "c1", "boss": "窓口", "why": "持ち主の答え"}], ensure_ascii=False)
         provision.mark(self.place, self.src, {deliver.PARKED: parked}, self.g)
-        self.assertIn("受付 c1", role_hook.text_for(self.place, self.env))
+        self.assertIn("タスク番号 c1", role_hook.text_for(self.place, self.env))
         self.assertIsNone(role_hook.changed({"cwd": self.place, "session_id": "s1"}, self.env))
         provision.mark(self.place, self.src, {deliver.PARKED: None}, self.g)
         self.assertIsNone(role_hook.changed({"cwd": self.place, "session_id": "s1"}, self.env))
         provision.mark(self.place, self.src, {deliver.PARKED: parked}, self.g)
-        write(shape, '[[roles]]\nname = "相談"\ninstructions = "持ち主と話し、頼みは段取りに渡す。"\n')
+        write(shape, '[[roles]]\nname = "相談"\ninstructions = "持ち主と話し、タスクは段取りに渡す。"\n')
         got = role_hook.changed({"cwd": self.place, "session_id": "s1"}, self.env)
         self.assertTrue(got.startswith(role_hook.CHANGED_HEAD), got)   # 役の本文が替われば、保留の行も添えて足し直す
-        self.assertIn("受付 c1", got)
+        self.assertIn("タスク番号 c1", got)
         self.assertIsNone(role_hook.changed({"cwd": self.place, "session_id": "s1"}, self.env))
 
     def test_a_talk_outside_the_departments_of_a_company_gets_how_to_ask_other_companies(self):
-        # 部署でない会話（PR のブランチの会話など）が SendMessage で頼み、受付の台帳に頼み元が残らなかった（2026-10-17 の guided-resolver）
+        # 部署でない会話（PR のブランチの会話など）が SendMessage で依頼し、タスク番号のログに依頼元が残らなかった（2026-10-17 の guided-resolver）
         def started(cwd, sid, title=None):
             out = io.StringIO()
             with mock.patch.object(claudex, "running", lambda pid: True), contextlib.redirect_stdout(out):
@@ -816,11 +816,11 @@ class Hook(unittest.TestCase):
         write(pathlib.Path(self.src) / ".claude" / "company.toml", 'name = "co"\n' + SHAPE.replace('name = "試しの会社"\n', ""))
         got = started(self.place, "s-b")
         self.assertIn("会社「co」", got)
-        self.assertIn(f"{role_hook.RUN} --ask <会社の名前> --text <頼み>", got)
+        self.assertIn(f"{role_hook.RUN} --ask <会社の名前> --text <タスク>", got)
         self.assertEqual(len(got.splitlines()), 1)   # 毎回の起動の量に入るので 1 行
-        self.assertIn(role_hook.OTHER_REPO.format(run=role_hook.RUN), got)   # 部署でない会話にも、ほかの会社に直に書かない 1 文を足す（頼み 9ba857）
+        self.assertIn(role_hook.OTHER_REPO.format(run=role_hook.RUN), got)   # 部署でない会話にも、ほかの会社に直に書かない 1 文を足す（タスク 9ba857）
         provision.mark(self.src, self.src, {"role": "調べ役", "name": "調べ", "session": "s-desk", "pid": "999999999"}, self.g)
-        desk = started(self.src, "s-c", "調べ")   # 本社で窓口の名前を名乗った、窓口でない会話には、席を取り直す道も足す（受付 d46e09、頼み 2827a8）
+        desk = started(self.src, "s-c", "調べ")   # 本社で窓口の名前を名乗った、窓口でない会話には、席を取り直す道も足す（タスク番号 d46e09、タスク 2827a8）
         self.assertEqual(desk.splitlines()[0], got)
         self.assertIn(f"窓口「調べ」の会話（会話 s-desk）が持つ。前の窓口の会話を継ぐなら `{role_hook.RUN} --desk` で席を取り直す", desk)
         self.assertEqual(started(self.src, "s-e"), got)   # 名前の無い試し（claude -p）には席の道を足さない（読んで --desk を打ちうる）

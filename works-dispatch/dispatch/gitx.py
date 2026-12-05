@@ -3,7 +3,7 @@
 作業場は元の clone の git worktree（作る・消すは herdr の口。herdr.py）。worktree は中身（objects・refs・stash）を元の clone と
 共有するので、手元の作業の判定は「その worktree の HEAD とそのブランチ」に絞る（ほかのブランチや元の clone の作業を数えない）。
 
-部署の属性（役・アカウント・頼み元など）は、部署（worktree）ごとの git の設定 `company.<名前>` に置く（worktree_attrs・
+部署の属性（役・アカウント・依頼元など）は、部署（worktree）ごとの git の設定 `company.<名前>` に置く（worktree_attrs・
 enable_worktree_config・set_worktree_attr）。値は元の clone の `.git/worktrees/<部署>/config.worktree` に入り、ほかの部署と元の clone に
 混ざらず、commit されず、`git worktree remove` で一緒に消える（会社の形の設計 4.2）。
 
@@ -219,7 +219,7 @@ def root_of(common):
 
 
 ATTR = "company."
-# 部署の寿命（属性 company.lifecycle の値）。always の部署は片付けで畳まず、畳む部署は頼みを済ませたら畳む（会社の形の設計 4.10 の 1）
+# 部署の寿命（属性 company.lifecycle の値）。always の部署は片付けで畳まず、畳む部署はタスクを済ませたら畳む（会社の形の設計 4.10 の 1）
 PERSISTENT, EPHEMERAL = "persistent", "ephemeral"
 
 
@@ -268,7 +268,7 @@ def _copy_of(attrs, here):
     """読んだ属性が、ほかの worktree から git の worktree add で写った物か: 書いた worktree の id OWN_ID が、値を読んだ config.worktree の
     worktree の id と違うか、本社でない worktree の窓口の属性（DESK_ONLY を持つ）で id が無い。id を書く前の版の本社から写った窓口の属性が、
     guided-resolver の本社でない worktree 2 か所に残っていた。処理の番号が使い回されると、そこで起きた会話が --desk の会話と同じ処理と
-    見られて窓口の席に座りうる（my_notes の受付 20261019-210027-55dd62）。id の在る物は読む（前の版で立てた部署に、本社から写った
+    見られて窓口の席に座りうる（my_notes のタスク 20261019-210027-55dd62）。id の在る物は読む（前の版で立てた部署に、本社から写った
     DESK_ONLY だけが残ることがある。部署の属性を書くたびに id も書くので、部署は id を持つ）。"""
     if here is None:
         return False
@@ -284,7 +284,7 @@ def worktree_attrs(cwd, runner=_default_runner, copies=False):
     読む（copies が真なら、写しもそのまま返す。写しを消す側〔add_detached〕が使う）。git は extensions.worktreeConfig のとき、作った
     元の worktree の config.worktree を新しい worktree に写す。部署が自分の作業場から試しの一時の worktree を切ると、部署の属性が全部
     そのまま載り、名前で部署を探す --move・--ask・--land が「同じ名前の部署が 2 つ以上ある」で止まった（2026-10-19、説明書の部署の
-    value-rules を回す一時の worktree。受付 7d0ac0）。id を書く前の版で書いた属性（OWN_ID が無い）は今までどおり読む（窓口の属性は除く。_copy_of）。
+    value-rules を回す一時の worktree。タスク番号 7d0ac0）。id を書く前の版で書いた属性（OWN_ID が無い）は今までどおり読む（窓口の属性は除く。_copy_of）。
     返す属性に OWN_ID は含めない。"""
     return shape_attrs(*_read_attrs(cwd, runner), copies=copies)
 
@@ -335,7 +335,7 @@ def inherited(attrs):
 
 
 def inherited_since(attrs):
-    """待ち受けに渡す {宛先: 位置}: 継いだ宛先は、台帳のその位置より後の行だけを自分宛てと見る。同じ宛先を 2 度継いだら後の位置。"""
+    """待ち受けに渡す {宛先: 位置}: 継いだ宛先は、ログのその位置より後の行だけを自分宛てと見る。同じ宛先を 2 度継いだら後の位置。"""
     out = {}
     for x in inherited(attrs):
         for to in x["names"]:
@@ -482,7 +482,7 @@ def applied_in(cwd, sha, upstream, runner=_default_runner):
 def holding_branches(cwd, sha, own=None, runner=_default_runner):
     """手元のブランチ（refs/heads/*。worktree の間で共有）のうち、先頭か祖先に sha を持つ物の名前の並び（名前の順。own は除く）。
     読めなければ空（無いとみなし、消さない側に倒す）。--retire が、部署のブランチのほかに部署の先頭を持つ控えのブランチ
-    （backup/<ブランチ> など）が在れば、手元にしか無い commit も消えないとみなすのに使う（受付 bc8c0b・d70b23）。"""
+    （backup/<ブランチ> など）が在れば、手元にしか無い commit も消えないとみなすのに使う（タスク番号 bc8c0b・d70b23）。"""
     if not sha:
         return []
     out = _git(cwd, ["for-each-ref", "--contains", sha, "--format=%(refname:short)", "refs/heads/"], runner)
@@ -527,13 +527,13 @@ def clash(names, branch):
     return next((n for n in sorted(names) if want.startswith(n.casefold() + "/") or n.casefold().startswith(want + "/")), None)
 
 
-ASK_BRANCHES = ("work/ask-{}", "work-ask-{}")   # 頼みの部署の既定のブランチ名の候補。前から順に、ぶつからない物を使う
+ASK_BRANCHES = ("work/ask-{}", "work-ask-{}")   # タスクの部署の既定のブランチ名の候補。前から順に、ぶつからない物を使う
 
 
 def ask_branch(tail, names):
-    """頼みの部署の既定のブランチ名（tail は受付番号の終わり 6 字、names は在るブランチの名前の集まり。branch_names の返し）。
+    """タスクの部署の既定のブランチ名（tail はタスク番号の終わり 6 字、names は在るブランチの名前の集まり。branch_names の返し）。
     ASK_BRANCHES の前から、在るブランチとぶつからない（clash）物を選ぶ。どれもぶつかれば最初の物（作る所で git が断り、その訳が出る）。
-    前は work/ask-<6 字> に決め打ちで、ブランチ work の在るリポジトリでは部署が立たなかった（my_notes の受付 e77306）。"""
+    前は work/ask-<6 字> に決め打ちで、ブランチ work の在るリポジトリでは部署が立たなかった（my_notes のタスク e77306）。"""
     wants = [f.format(tail) for f in ASK_BRANCHES]
     return next((b for b in wants if not clash(names, b)), wants[0])
 
@@ -745,7 +745,7 @@ def add_detached(source, path, sha, runner=_default_runner, lock=None):
     書く口。git の worktree add は、extensions.worktreeConfig が入っていると元の worktree の config.worktree を新しい worktree に
     写すので、source が部署（代表の clone の本社など）なら部署の属性 company.* も載り、一時の場所が同じ名前の部署に見える
     （2026-10-17 に my_notes で --call の間、段取りへの --ask が「名前が 2 つ以上ある」で止まった）。作ったらすぐ消す。git は中身を
-    出す前に写すので、出し終えるまでは消せない。その間は部署の一覧と --land の部署探しの側が写しを数えない（tree.copied_from。2026-10-18、受付 596ed5）。
+    出す前に写すので、出し終えるまでは消せない。その間は部署の一覧と --land の部署探しの側が写しを数えない（tree.copied_from。2026-10-18、タスク番号 596ed5）。
     extensions.worktreeConfig が入っていなければ config --worktree は共通の設定を指すので、そのときは触らない（写しも起きない）。"""
     _must(["git", "-C", source, "worktree", "add", "--quiet", "--detach", *(["--lock", "--reason", lock] if lock else []), path, sha],
           runner)

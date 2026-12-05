@@ -1,30 +1,30 @@
 #!/usr/bin/env python3
 """--retire <部署>（retire）: 畳む部署の会話を止めてから、部屋（作業場・worktree・会話・手元のブランチ）を --clean と同じ決まりで片付ける。
 
-畳む部署は、納品してメインブランチに入れ終えた後も会話が生きたまま残り、--clean は「会話がまだ動いている」と見て残す。終わったかを機械が
+畳む部署は、結果報告してメインブランチに入れ終えた後も会話が生きたまま残り、--clean は「会話がまだ動いている」と見て残す。終わったかを機械が
 推し量るのは難しいので、部署が自分で終わりの印（--done。属性 company.finished）を打ち、そのターンの終わりに待ち受け（wake_hook.py）が
 このコマンドを会話から切り離して裏で走らせる。印の無い部屋は、段取りが --clean の一覧で残った訳を見て、止めると決めたらこのコマンドを打つ。
 
 順:
 1. 部署を名前で探す（--move と同じ deliver.find_target）。窓口・always の部署は畳まない。
-1a. per-ask の受け持ちの素の名前で立った always でない部署（deliver.stray_duty。前の版の周期の起動が立てた物）なら、順番待ちの頼みを
-   1 件ずつ受け持ちへ頼み直し、頼みごとの部署に分ける（spread。受付 36ea2a）。2 の確かめより前に回すので、受けた頼みをまだ納品して
-   いない部署でも、順番待ちの頼みは先に頼みごとの部署へ移る（その後で 2 が断る）。回せなかった件は残り、2 の確かめで断る。
-2. 止める前に確かめる: 受けた頼みを納品している・順番待ちに頼みが無い・--clean の部署の決まり（clean.departments）で、会話が止まったとみなしたときに
+1a. per-ask の受け持ちの素の名前で立った always でない部署（deliver.stray_duty。前の版の周期の起動が立てた物）なら、順番待ちのタスクを
+   1 件ずつ受け持ちへ頼み直し、タスクごとの部署に分ける（spread。タスク番号 36ea2a）。2 の確かめより前に回すので、受けたタスクをまだ結果報告して
+   いない部署でも、順番待ちのタスクは先にタスクごとの部署へ移る（その後で 2 が断る）。回せなかった件は残り、2 の確かめで断る。
+2. 止める前に確かめる: 受けたタスクを結果報告している・順番待ちにタスクが無い・--clean の部署の決まり（clean.departments）で、会話が止まったとみなしたときに
    残す訳が無い（未コミットの変更・手元にしか無い commit・メインブランチに入っていないブランチなど）。訳が有れば何も止めない。
-   ただし、残す訳がこの部署の頼んだ返事を待つこと（waiting）だけなら畳み、待っていた受付を出す（返事は部署が畳まれても受付箱に届き、
-   --todo が受付で追う。--clean の一覧と --done は残す側のまま。窓口が待たないと決めて打つ手。受付 d70b23）。
+   ただし、残す訳がこの部署の頼んだ返事を待つこと（waiting）だけなら畳み、待っていたタスク番号を出す（返事は部署が畳まれても受信箱に届き、
+   --todo がタスク番号で追う。--clean の一覧と --done は残す側のまま。窓口が待たないと決めて打つ手。タスク番号 d70b23）。
    また、部署の先頭を部署のブランチのほかに手元のブランチ（控えの backup/<ブランチ> など）が持ち、未コミットの変更も stash も無ければ、
-   手元にしか無い commit やメインブランチに入っていないブランチでも畳み、部署のブランチだけを消す（kept_here。受付 bc8c0b・d70b23）。
+   手元にしか無い commit やメインブランチに入っていないブランチでも畳み、部署のブランチだけを消す（kept_here。タスク番号 bc8c0b・d70b23）。
    ただし、メインブランチに入っていないブランチでも、部署の先頭が origin のどれかのブランチに在る（同じ名前のブランチの先頭が同じか、
-   ほかのブランチの先頭の祖先。origin に問い合わせて確かめる。parked_on）なら畳み、どのブランチに残っているかを出す。成果は origin のブランチに残る（取り下げた頼みの部署は、入れずにブランチを残せと頼まれる。--done は入れていない部署を断るので、
-   頼み元が --retire で畳む。2026-10-20 に、origin に push 済みの取り下げた部署が「メインブランチに入っていない」で残った。受付 d28a74）。
+   ほかのブランチの先頭の祖先。origin に問い合わせて確かめる。parked_on）なら畳み、どのブランチに残っているかを出す。成果は origin のブランチに残る（中止したタスクの部署は、入れずにブランチを残せと頼まれる。--done は入れていない部署を断るので、
+   依頼元が --retire で畳む。2026-10-20 に、origin に push 済みの中止した部署が「メインブランチに入っていない」で残った。タスク番号 d28a74）。
 3. 会話が動いていれば、窓の attach の画面をシェルに戻し（launch.to_shell。attach が開いたままだと会話を再開させる）、claude stop で
    止め、--move と同じ回数だけ止まったかを読み戻す。一覧に処理の番号（pid）の無い会話は、動く処理が無いので止まったとみなす。
 4. --clean と同じ部品（clean.retire）で片付ける。
 
 止められなかった・消せなかったときは、そのまま残し、残った訳を部署の属性 company.retire-kept に書く（--clean の一覧に出る）。
-打ち直しや見直しの回りは持たない。片付けたか残したかは、会社の受付箱の台帳に kind retired で残す。
+打ち直しや見直しの回りは持たない。片付けたか残したかは、会社の受信箱のログに kind retired で残す。
 """
 
 import argparse
@@ -45,7 +45,7 @@ STOP_LOOKS = 20
 
 def retire(a, ports, cwd, rows, reasons, task=None):
     """--retire。rows は dispatch._department_rows、reasons は dispatch.DEPT_REASONS。task は dispatch._task（部署を立てる道。
-    渡せば、per-ask の受け持ちの素の名前の部署の順番待ちを頼みごとの部署へ回す。spread）。終了の値（2 は確かめで断った）。"""
+    渡せば、per-ask の受け持ちの素の名前の部署の順番待ちをタスクごとの部署へ回す。spread）。終了の値（2 は確かめで断った）。"""
     common = ports.git.common_dir(cwd)
     try:
         cfg, _, _, _, companies, _, notes = orders.survey(a.config, ports)
@@ -76,7 +76,7 @@ def retire(a, ports, cwd, rows, reasons, task=None):
         try:
             provision.mark(path, company["root"], {wake.RETIRE_KEPT: why}, ports.git)
         except (gitx.GitError, OSError):
-            pass   # 属性に書けなくても、台帳と出力には残す
+            pass   # 属性に書けなくても、ログと出力には残す
         deliver.log(inbox, {"kind": "retired", "at": ports.now(), "name": attrs.get("name"), "path": path, "status": "kept",
                             "detail": why})
         print("\n".join(notes + [f"部署 {where} は残した（{why}）"]))
@@ -84,7 +84,7 @@ def retire(a, ports, cwd, rows, reasons, task=None):
 
     def gone():
         print("\n".join(notes + [f"部署 {where} はもう無い（作業場 {path} が消えている。同じ部署を畳むほかの回が先に畳んだか、"
-                                  "手で消した。ほかの回が畳んだなら、台帳の retired の行に残る）"]))
+                                  "手で消した。ほかの回が畳んだなら、ログの retired の行に残る）"]))
         return 0
 
     duty = deliver.stray_duty(company, dept)
@@ -104,12 +104,12 @@ def retire(a, ports, cwd, rows, reasons, task=None):
     if r is None or before is None:
         return kept("片付けの候補にならない（会話の属性 company.session も company.job も無いか、会話の一覧を読めない）", 2)
     if ask and attrs.get("delivered") != ask:
-        return kept(f"納品していない頼み（受付 {ask}）が在る", 2)
+        return kept(f"結果報告していないタスク（タスク番号 {ask}）が在る", 2)
     parked = None   # 入れずに origin に残したブランチ（メインブランチに入っていないが、origin に同じ先頭が在る）
     merged = []   # 先頭を含むマージ済みの PR（orders.merged_into。ほかの部署のブランチへ squash で入った部署の成果の在りか）
     held = kept_here(before, ports)   # 部署の先頭を持つ手元のほかのブランチ（控え）
     if held or before["reason"] == "waiting":
-        pass   # 返事待ちだけが残す訳なら畳む（返事は受付箱に届き、--todo で追える。--clean の一覧と --done は残す）
+        pass   # 回答待ちだけが残す訳なら畳む（返事は受信箱に届き、--todo で追える。--clean の一覧と --done は残す）
     elif before["reason"] == "not_merged":
         merged = orders.merged_into(path, attrs, ports.git, ports.gh)
         parked, why = on_origin(before, ports.git, merged)
@@ -119,8 +119,8 @@ def retire(a, ports, cwd, rows, reasons, task=None):
         return kept(reasons[before["reason"]], 2)
 
     def queued():
-        """順番待ちに頼みが在るか。作業場がもう無ければ None（同じ部署を畳む回が 2 つ重なり、先の回が消した。2026-10-30 に
-        guided-resolver で、--done の後の裏の --retire が git_dir の None で落ちた。受付 bc8c0b）。"""
+        """順番待ちにタスクが在るか。作業場がもう無ければ None（同じ部署を畳む回が 2 つ重なり、先の回が消した。2026-10-30 に
+        guided-resolver で、--done の後の裏の --retire が git_dir の None で落ちた。タスク番号 bc8c0b）。"""
         place = ports.git.git_dir(path)
         return None if place is None and not os.path.isdir(path) else bool(wake.queued(inbox, place or path))
 
@@ -128,7 +128,7 @@ def retire(a, ports, cwd, rows, reasons, task=None):
     if waiting is None:
         return gone()
     if waiting:
-        return kept("順番待ちに頼みが在る（待ち受けが渡す次の頼みを済ませてから畳む）", 2)
+        return kept("順番待ちにタスクが在る（待ち受けが渡す次のタスクを済ませてから畳む）", 2)
     if r["reason"] == "running":
         for pane in dept["panes"]:
             if not launch.to_shell(pane["pane_id"], ports.term, ports.pause):
@@ -158,13 +158,13 @@ def retire(a, ports, cwd, rows, reasons, task=None):
         if waiting is None:
             return gone()
         if waiting:
-            return kept("会話を止めたが、止める間に順番待ちに頼みが積まれた（部署の会話を起動し直すまで渡らない。--tree の部署の行に件数が出る）")
+            return kept("会話を止めたが、止める間に順番待ちにタスクが積まれた（部署の会話を起動し直すまで渡らない。--tree の部署の行に件数が出る）")
         same = r["pr_head"] == before["pr_head"] and r["branch"] == before["branch"]
         if (not r["removable"] and r["reason"] != "waiting" and not (parked and r["reason"] == "not_merged" and same)
                 and not (held and same)):
             return kept(f"会話を止めたが、{reasons[r['reason']]}")
     if r["removable"] or r["reason"] == "waiting":
-        parked = held = None   # 止める間にメインブランチに入った（か、残す訳が返事待ちだけになった）
+        parked = held = None   # 止める間にメインブランチに入った（か、残す訳が回答待ちだけになった）
     elif held:
         # 止める間に控えのブランチを消されていないか・手元の作業が足されていないかを、消す直前に見直す
         held = kept_here(r, ports)
@@ -180,7 +180,7 @@ def retire(a, ports, cwd, rows, reasons, task=None):
     if not got["removed"]:
         return kept(f"片付けられなかった: {got['detail']}")
     if r["reason"] == "waiting":
-        note = (f"この部署が頼んだ返事（受付 {'・'.join(r['waiting'])}）は待たずに畳んだ。返事は受付箱に届き、"
+        note = (f"この部署が頼んだ返事（タスク番号 {'・'.join(r['waiting'])}）は待たずに畳んだ。返事は受信箱に届き、"
                 "--todo で追える")
         got["detail"] = f"{note}。{got['detail']}" if got["detail"] else note
     elif held:
@@ -199,14 +199,14 @@ def retire(a, ports, cwd, rows, reasons, task=None):
 
 def spread(a, ports, company, duty, items, task):
     """per-ask の受け持ち duty の素の名前で立った部署（deliver.stray_duty）の順番待ち items を、1 件ずつ <会社>/<受け持ち> へ
-    頼み直す（--take <受付> --ask <会社>/<受け持ち> と同じ。受付番号と頼み元はそのまま）。頼みは素の名前の部署を飛ばすので
-    （deliver.find_target の ask）、1 件ごとに「<受け持ち>：<受付番号の終わり 6 字>」の部署が立って並んで動く。前の版の周期の起動が
+    頼み直す（--take <タスク番号> --ask <会社>/<受け持ち> と同じ。タスク番号と依頼元はそのまま）。タスクは素の名前の部署を飛ばすので
+    （deliver.find_target の ask）、1 件ごとに「<受け持ち>：<タスク番号の終わり 6 字>」の部署が立って並んで動く。前の版の周期の起動が
     素の名前で立てた部署は、後から同じ受け持ちへ頼んだ物を順番待ちに積み、1 本ずつしか流さず、順番待ちが在るので --retire も断った
-    （2026-11-11 の my_notes の『調べもの』で 7 件。受付 36ea2a）。回せなかった件は元の順番待ちに戻り、--retire はそれを理由に残す。
-    回した件の数を返す（各件の頼みの行は --take と同じに出す）。"""
+    （2026-11-11 の my_notes の『調べもの』で 7 件。タスク番号 36ea2a）。回せなかった件は元の順番待ちに戻り、--retire はそれを理由に残す。
+    回した件の数を返す（各件のタスクの行は --take と同じに出す）。"""
     if not items:
         return 0
-    print(f"部署は per-ask の受け持ち「{duty}」の素の名前で立った物なので、順番待ちの {len(items)} 件を頼みごとの部署へ回す")
+    print(f"部署は per-ask の受け持ち「{duty}」の素の名前で立った物なので、順番待ちの {len(items)} 件をタスクごとの部署へ回す")
     moved = 0
     for item in items:
         ns = argparse.Namespace(**{**vars(a), "take": item.get("id"), "ask": f"{company['name']}/{duty}", "task": None,
@@ -214,7 +214,7 @@ def spread(a, ports, company, duty, items, task):
                                    "forward": False, "retire": None, "dry_run": False})
         rc = orders.take(ns, ports, company["root"], task)
         moved += rc == 0
-        print(f"- 受付 {item.get('id')}: " + ("回した" if rc == 0 else f"終了の値 {rc}（頼みが届いたか・元の順番待ちに戻ったかは上の出力を見る）"))
+        print(f"- タスク番号 {item.get('id')}: " + ("回した" if rc == 0 else f"終了の値 {rc}（タスクが届いたか・元の順番待ちに戻ったかは上の出力を見る）"))
     return moved
 
 
@@ -227,7 +227,7 @@ def kept_here(row, ports):
     そのブランチの名前の並び。持たない・ほかの訳で残す・未コミットの変更か git に足していないファイルか部署のブランチの stash が在るなら空。
     --retire が消すのは作業場と部署のブランチだけなので、ほかのブランチが先頭を持てば、手元にしか無い commit も消えない（2026-11-01、
     guided-resolver の試作の部署 policy-bot-ci。持ち主が控えのブランチを作ってから --retire を打ったが、手元にしか無い commit で残った。
-    受付 bc8c0b。持ち主の決め 2026-11-03、受付 d70b23）。--clean の一覧と --done は今までどおり残す（控えを作ったと決めたのは人なので、
+    タスク番号 bc8c0b。持ち主の決め 2026-11-03、タスク番号 d70b23）。--clean の一覧と --done は今までどおり残す（控えを作ったと決めたのは人なので、
     人が打つ --retire だけで畳む）。"""
     if row.get("reason") not in HELD or not row.get("pr_head"):
         return []
@@ -262,10 +262,10 @@ def parked_on(path, sha, branch, g, fetch=False, merged=()):
     """部署の先頭 sha を持つ origin のブランチ（先頭か、その祖先に sha が在る）。部署のブランチ branch が同じ先頭で在れば、それを先に
     返す。ほかはブランチの名前の順で、メインブランチは最後。無ければ None。origin を読めなければ GitError。fetch なら、手元に無い先頭を取ってから比べる（書く口）。
     部署の PR が main でなくほかの部署のブランチに入り（積み重ねた PR）、GitHub が head のブランチを消しても、成果はそのブランチに
-    残る（2026-10-29、guided-resolver の #2240 が feat/design-doc-writing-form に入り、--retire が push を求めた。受付 5f175e）。
+    残る（2026-10-29、guided-resolver の #2240 が feat/design-doc-writing-form に入り、--retire が push を求めた。タスク番号 5f175e）。
     squash で入った形（sha がどこからも辿れない）は、merged（orders.merged_into の (PR の番号, マージ先のブランチ) の並び）のマージ先が
     origin に在れば、そのブランチを返す（2026-11-01、guided-resolver の #2280 が feat/llm-provider-switch に squash で入り、
-    --retire が push を求めた。受付 bc8c0b）。"""
+    --retire が push を求めた。タスク番号 bc8c0b）。"""
     heads = g.remote_heads(path)
     if not sha:
         return None

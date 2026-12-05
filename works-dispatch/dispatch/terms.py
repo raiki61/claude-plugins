@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """IT の仕事で定着した語でない言い方を見つけ、定着語に直す。
 
-持ち主の CLAUDE.md の「日本語は IT 業界の定着語を使う」を、エージェントが書く文（指示ファイル・役の本文・ツールの出力・納品）で
+持ち主の CLAUDE.md の「日本語は IT 業界の定着語を使う」を、エージェントが書く文（指示ファイル・役の本文・ツールの出力・結果報告）で
 守らせる。TERMS は、textlint-rule-prh の辞書（prh.yml）と同じく、正しい表記（expected）と、それに当たる言い方の正規表現
 （patterns）の組を並べる（https://github.com/textlint-rule/textlint-rule-prh）。語は my_notes の tools/checks/terms.py と
 同じにそろえ（「本流」は、my_notes では master、ここでは会社ごとに名前の違うメインブランチと書く）、claude-plugins に多い
@@ -15,16 +15,16 @@
 英語の区画: AI だけが読む文（部署の役の本文・部署へ返す自動の差し戻し）は英語で書く（claude-plugins のルートの CLAUDE.md の
 「会話」）。その文は `# terms: english-begin` の行と `# terms: english-end` の行（印だけのコメントの行。# か // か <!-- で始める）で挟み、
 語の一覧を当てない。代わりに、区画の中に「」と `` ` `` の外の日本語の字があれば当てる（日本語の文が区画に紛れて検査から
-外れないため）。閉じの無い区画の始まりも当てる（閉じ忘れでファイルの残りが外れないため）。納品の要約（--deliver）は区画を見ない。
+外れないため）。閉じの無い区画の始まりも当てる（閉じ忘れでファイルの残りが外れないため）。結果報告（--deliver）は区画を見ない。
 
 使い方:
     python3 terms.py <ファイル>...                  # 当たった行を出す（当たれば 1、読めないファイルが在れば 2 で終わる）
     python3 terms.py --fix [--main 語] <ファイル>...  # 活用ごとの置き換えで直し、直せなかった行を出す
-    python3 terms.py --deliver                      # 納品の検査（会社の形の役の deliver_check）として、標準入力の JSON の summary を見る
+    python3 terms.py --deliver                      # 結果報告の検査（会社の形の役の deliver_check）として、標準入力の JSON の summary を見る
 
 --fix は機械の置き換えなので、直した後に差分を読み、意味の違う所（「本流」が元にした別のプロジェクトを指す、グラフの「節」は
 ノード、など）を手で直す。--main は「本流」を直す語（既定はメインブランチ。ブランチの名前が決まっている文書なら main）。
---deliver は、--deliver の組み込みの検査の後に走る納品の検査（会社の形の役の deliver_check。標準入力に要約の入った JSON が来る）
+--deliver は、--deliver の組み込みの検査の後に走る結果報告の検査（会社の形の役の deliver_check。標準入力に要約の入った JSON が来る）
 として打つ。リポジトリ全体の検査は claude-plugins の scripts/terms.py。
 """
 
@@ -45,9 +45,9 @@ _TURN = r"(?<![一二三四五六七八九十順当本交輪週張定出門連�
 # 「全部短いなじみのある英単語にそろえたら？」）: 永続 → keep（Claude Code が worktree の会話を閉じるときに問う keep か remove の keep）、
 # 毎回クリア → clear（Claude Code の /clear）、引き継ぎ → continue（claude --continue）、オンデマンド → on-demand。
 # 2026-10-31 に会社の形の鍵を lifetime（per-ask・on-demand・always）と context（new・carry）に入れ替え（持ち主「全部入れ替えたら
-# いいでしょ？」。頼み 755c1f）、語も鍵の値にそろえた: keep → always、clear → new、continue → carry。tmp（always でない部署）は
+# いいでしょ？」。タスク 755c1f）、語も鍵の値にそろえた: keep → always、clear → new、continue → carry。tmp（always でない部署）は
 # per-ask と on-demand に分かれたので、両方を指す所は「畳む部署」と書く。2026-11-01 に on-demand を until-idle に替えた（always との
-# 違いの「手が空いたら畳む」が名前に出るように。持ち主 2026-11-01「A」。頼み 76a031）。部署の話の形の on-demand も until-idle に直す。
+# 違いの「手が空いたら畳む」が名前に出るように。持ち主 2026-11-01「A」。タスク 76a031）。部署の話の形の on-demand も until-idle に直す。
 # 「その都度」「常設の展示」「永続化」「ディスク永続の checkpointer」「永続ボリューム」「オンデマンドインスタンス」、/clear・
 # claude --continue・reset --keep・$CLAUDE_JOB_DIR/tmp などのふつうの言い方は当てず、部署の話の形だけを当てる
 _DEPT = r"\s?(?:の(?:部署|役(?![員割])|担当|受け持ち|会話)|で立|でな|なら)"   # 部署の話の形（英単語の後ろ）
@@ -244,7 +244,7 @@ def english_lines(lines):
 
 
 def text_problems(text, regions=True):
-    """複数行の文の中の言い方ごとに、(行の番号, 当たった語, 正しい表記) を返す。regions が偽なら英語の区画を見ない（納品の要約）。"""
+    """複数行の文の中の言い方ごとに、(行の番号, 当たった語, 正しい表記) を返す。regions が偽なら英語の区画を見ない（結果報告）。"""
     lines = (text or "").splitlines()
     inside, unclosed = english_lines(lines) if regions else (set(), [])
     out, fenced = [(i + 1, "terms: english-begin", UNCLOSED) for i in unclosed], False
@@ -288,7 +288,7 @@ def fix_text(text, main=MAIN, quoted=False):
 
 
 def deliver_problems(payload):
-    """納品の検査に渡る JSON（payload）の要約の、言い方ごとの違反の文の並び。"""
+    """結果報告の検査に渡る JSON（payload）の要約の、言い方ごとの違反の文の並び。"""
     summary = payload.get("summary") if isinstance(payload, dict) else None
     return [f"{n} 行目: {describe(found, expected)}"
             for n, found, expected in text_problems(summary if isinstance(summary, str) else "", regions=False)]
@@ -299,7 +299,7 @@ def main(argv):
         try:
             payload = json.load(sys.stdin)
         except ValueError as e:
-            print(f"納品の検査の JSON を読めない（{e}）")
+            print(f"結果報告の検査の JSON を読めない（{e}）")
             return 2
         bad = deliver_problems(payload)
         if bad:

@@ -52,7 +52,7 @@ effort = "high"
 name = "段取り"
 former_names = ["窓口"]
 instructions = "x"
-deliver = ["結論", "残った疑問"]
+deliver = ["結論", "未解決の質問"]
 holders = ["社長室"]
 deliver_check = "true"
 [roles.settings]

@@ -32,7 +32,7 @@ BG = re.compile(r"^(claude-a\d) --bg --name ")
 
 
 class FlowWorld:
-    """--ask と --deliver を入口から。頼み元（窓口）は元の clone のペイン P0、部署は worktree の窓 P1。"""
+    """--ask と --deliver を入口から。依頼元（窓口）は元の clone のペイン P0、部署は worktree の窓 P1。"""
 
     def setUp(self, real=False):
         """git は偽物（tests/fakegit.py。self.g）。real なら一時のフォルダの本物（self.g は gitx。git との境目を確かめる組が使う）。"""
@@ -79,12 +79,12 @@ class FlowWorld:
         return [w for w in self.ports.term.writes if w[0] == "prompt"]
 
     def deliver_notices(self):
-        """台帳に置いた納品の知らせ（kind deliver の wake.notice。宛先 to と会話に渡す文 text を持つ）。納品は窓に打たない。"""
+        """ログに置いた結果報告の知らせ（kind deliver の wake.notice。宛先 to と会話に渡す文 text を持つ）。結果報告は窓に打たない。"""
         return [r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and "to" in r and "text" in r]
 
     def take_queued(self, place=None):
-        """部署の待ち受けが順番待ちの先頭を渡したところまで進める（--take。待ち受けと同じに頼み元の属性を書く）。立っている部署への
-        --ask は部署の窓に打たずに順番待ちに積むので（受付 d70b23）、納品などの試験はこれで部署が頼みを受けた形にする。渡した件。"""
+        """部署の待ち受けが順番待ちの先頭を渡したところまで進める（--take。待ち受けと同じに依頼元の属性を書く）。立っている部署への
+        --ask は部署の窓に打たずに順番待ちに積むので（タスク番号 d70b23）、結果報告などの試験はこれで部署がタスクを受けた形にする。渡した件。"""
         place = place or self.place
         [first, *_] = wake.queued(self.inbox, self.ports.git.git_dir(place))
         rc, out = self.main(place, "--take", first["id"])
@@ -125,7 +125,7 @@ class FlowWorld:
         return a
 
     def ask_then_summary(self, text):
-        # 同じ頼みを打ち直すと、部署が受けたままの頼み（同じ中身）の受付番号が返り、順番待ちには積まない。受けていなければ受けさせる
+        # 同じタスクを打ち直すと、部署が受けたままのタスク（同じ中身）のタスク番号が返り、順番待ちには積まない。受けていなければ受けさせる
         self.assertEqual(self.main(self.src, "--ask", "調べ", "--text", "調べて")[0], 0)
         if not wake.pending(self.g.worktree_attrs(self.place)):
             self.take_queued()
@@ -155,7 +155,7 @@ class TaskWorld:
         self.cfg, self.root, self.g = fake_cfg()
         fakegit.forbid_real_git(self)
         self.brief = str(pathlib.Path(self.root).parent / "brief.md")
-        pathlib.Path(self.brief).write_text("頼み", encoding="utf-8")
+        pathlib.Path(self.brief).write_text("タスク", encoding="utf-8")
 
     def ports(self, sessions=None, starts=True):
         """sessions: 設定のフォルダ → そのアカウントの会話の並び。呼んだ会話の識別子は s-caller。

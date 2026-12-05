@@ -72,7 +72,7 @@ class Herdr(unittest.TestCase):
                          [{"pid": 21, "argv": ["claude", "attach", "ab"]}, {"pid": 22, "argv": []}])
 
     def test_front_processes_read_the_argv_herdr_left_out(self):
-        # 2026-11-11 に WSL の herdr 0.9.5 で読んだ形: 会話のツールの処理は argv も cmdline も無く、pid・name・cwd だけ（受付 36ea2a）
+        # 2026-11-11 に WSL の herdr 0.9.5 で読んだ形: 会話のツールの処理は argv も cmdline も無く、pid・name・cwd だけ（タスク番号 36ea2a）
         info = ok({"id": "x", "result": {"type": "pane_process_info", "process_info": {
             "pane_id": "p", "shell_pid": 10, "foreground_process_group_id": 21,
             "foreground_processes": [{"cwd": "/a", "name": "claude", "pid": 21}]}}})
@@ -328,8 +328,8 @@ class HerdrWorktree(unittest.TestCase):
         self.assertEqual(e.exception.detail, "dirty_worktree_requires_force")
 
     def test_a_failed_create_tells_the_reason_herdr_gave_beside_its_code(self):
-        # 作業場を作れなかった訳（git の断りの文）を、code に添えて画面と台帳の detail に出す。字で比べる detail は code のまま
-        # （形は 2026-11-28 に herdr 0.9.5 と git 2.43.0 で見た。my_notes の受付 e77306）
+        # 作業場を作れなかった訳（git の断りの文）を、code に添えて画面とログの detail に出す。字で比べる detail は code のまま
+        # （形は 2026-11-28 に herdr 0.9.5 と git 2.43.0 で見た。my_notes のタスク e77306）
         clash = (1, json.dumps({"error": {"code": "worktree_create_failed", "message":
                                           "Preparing worktree (new branch 'work/ask-abcdef')\nfatal: cannot lock ref "
                                           "'refs/heads/work/ask-abcdef': 'refs/heads/work' exists; cannot create "
@@ -338,7 +338,7 @@ class HerdrWorktree(unittest.TestCase):
             herdr.create_worktree("/s/repo", "work/ask-abcdef", "origin/main", "repo/x", runner=Fake(clash))
         self.assertEqual(e.exception.detail, "worktree_create_failed")
         self.assertIn("'refs/heads/work' exists", str(e.exception))
-        self.assertNotIn("\n", str(e.exception))   # 台帳の detail は 1 行
+        self.assertNotIn("\n", str(e.exception))   # ログの detail は 1 行
 
     def test_workspace_close_now_answers_ok(self):
         # 2026-10-15 の 0.9.3 では workspace close は {"result": {"type": "ok"}} を返した（10-14 は何も出さなかった）
@@ -368,7 +368,7 @@ class Git(unittest.TestCase):
 
 
 class AskBranch(unittest.TestCase):
-    """頼みの部署の既定のブランチ名が、在るブランチと ref の名前でぶつからない物を選ぶ（my_notes の受付 e77306）。"""
+    """タスクの部署の既定のブランチ名が、在るブランチと ref の名前でぶつからない物を選ぶ（my_notes のタスク e77306）。"""
 
     def test_a_branch_named_like_a_folder_of_the_default_moves_it_to_the_next_name(self):
         self.assertEqual(gitx.ask_branch("abcdef", {"main"}), "work/ask-abcdef")

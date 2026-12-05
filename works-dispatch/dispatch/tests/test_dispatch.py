@@ -53,7 +53,7 @@ class Report(unittest.TestCase):
         self.assertEqual(got[1], "#7 直す  feat/7  p1  sent")
         self.assertEqual(got[2], "#9 見る  feat/9  -  already_open")
         self.assertEqual(got[3], "issue #12 直したい  12-fix  p2  sent")
-        # /catchup が届かなかった PR は、終わりに 1 本 1 行で訳を出す（黙って飛ばさない。頼み 2d6839）
+        # /catchup が届かなかった PR は、終わりに 1 本 1 行で訳を出す（黙って飛ばさない。タスク 2d6839）
         self.assertEqual(got[4], report.SKIPPED)
         self.assertEqual(got[5], f"- #9: {report.WHY['already_open']}（already_open）")
 
@@ -520,7 +520,7 @@ class Main(unittest.TestCase):
 
     def test_a_pr_place_gets_the_repos_gh_user(self):
         # 会話の gh のアカウント。書かないと role_hook が GH_TOKEN を入れず、会話の gh が今のアカウントで動き、読めないリポジトリで
-        # /catchup が止まった（2026-11-05、guided-resolver。頼み 4a8deb）。開き直す回（作業場が在る）でも、抜けていれば書く
+        # /catchup が止まった（2026-11-05、guided-resolver。タスク 4a8deb）。開き直す回（作業場が在る）でも、抜けていれば書く
         with open(self.cfg, "a", encoding="utf-8") as f:
             f.write('gh_user = "me-at-work"\n')
         src = gitx_source(self.cfg)
@@ -689,7 +689,7 @@ class Issue(unittest.TestCase):
         self.assertIn("--issue と --pr は一緒に使えない", out)
 
     def test_open_only_opens_the_issue_place_and_sends_nothing(self):
-        # 頼み 4f95ed。作業場と会話を開くだけで、/catchup も打たない（持ち主が会話で手で打つ）
+        # タスク 4f95ed。作業場と会話を開くだけで、/catchup も打たない（持ち主が会話で手で打つ）
         ports = self.ports(branches=["feat/5"])
         rc, out = run_main(["--config", self.cfg, "--issue", "12", "--open-only"], ports)
         self.assertEqual(rc, 0, out)
@@ -1012,7 +1012,7 @@ class Preflight(unittest.TestCase):
                                gh_ok=lambda repo, env=None: True)
         _, notes = ports.preflight(cfg)
         self.assertIn(f"どのアカウントも {cfg.repos[0].source} を信頼していない", "\n".join(notes))
-        # 画面で起動できない会話にも手を示す: 手で書く信頼の印の置き場と鍵（Claude Code の文書の形。works-factory の会社の受付 6ea42d）。
+        # 画面で起動できない会話にも手を示す: 手で書く信頼の印の置き場と鍵（Claude Code の文書の形。works-factory の会社のタスク 6ea42d）。
         # 置き場は設定の字に足した形のまま出す（Windows では / と \ が混じる）
         self.assertIn(f'{os.path.join(cfg.accounts[0].config_dir, ".claude.json")} の projects["{os.path.realpath(cfg.repos[0].source)}"].hasTrustDialogAccepted を true にする',
                       "\n".join(notes))

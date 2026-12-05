@@ -35,17 +35,17 @@ def fake_runner(out="", rc=0):
 
 
 class OpenAsks(unittest.TestCase):
-    """--tree が台帳から出す、まだ閉じていない頼み（deliver.open_asks・calls.asks_of）と、ほかの会社が兼ねる窓口（会社の形の desk）。"""
+    """--tree がログから出す、まだ閉じていないタスク（deliver.open_asks・calls.asks_of）と、ほかの会社が兼ねる窓口（会社の形の desk）。"""
 
     def test_an_ask_closes_by_its_delivery_its_notice_a_forward_or_a_withdrawal(self):
         from nodes import deliver
         ask = lambda i, **k: {"kind": "ask", "id": i, "status": "queued", "to": {"company": "co", "name": "調べ"}, **k}
         records = [ask("a1"), ask("a2"), ask("a3"), ask("a4"), ask("a5"), ask("a6"), {"kind": "ask", "id": "a7", "status": "failed"},
                    {"kind": "deliver", "id": "d1", "ask": "a1", "status": "sent"},
-                   {"kind": "deliver", "id": "a2", "to": "co/段取り"},   # 頼み元の待ち受けへの知らせ
+                   {"kind": "deliver", "id": "a2", "to": "co/段取り"},   # 依頼元の待ち受けへの知らせ
                    {"kind": "forwarded", "id": "a3"}, {"kind": "withdrawn", "id": "a4"},
-                   {"kind": "deliver", "id": "d5", "ask": "a5", "status": "failed"},   # 知らせられなかった納品は閉じない
-                   {"kind": "deliver", "id": "d6", "ask": "a6", "status": "sent", "for": "x"}]   # --for の返しは今の頼みを閉じない
+                   {"kind": "deliver", "id": "d5", "ask": "a5", "status": "failed"},   # 知らせられなかった結果報告は閉じない
+                   {"kind": "deliver", "id": "d6", "ask": "a6", "status": "sent", "for": "x"}]   # --for の返しは今のタスクを閉じない
         self.assertEqual([r["id"] for r in deliver.open_asks(records)], ["a5", "a6"])
         f = pathlib.Path(scratch(), "q-ask.md")
         f.write_text("段取りが回した: 割り振りが止まっている\n\n---\n\n前提が違う、と思ったら返して。\n\n## 困りごと\n本文\n", encoding="utf-8")
@@ -79,7 +79,7 @@ class OpenAsks(unittest.TestCase):
         self.assertEqual((got["id"], got["from"], got["to"], got["state"]), ("a1", "段取り", "調べ", "渡った"))
         line = "\n".join(tree.lines([{"name": "co", "root": "/co", "info_source": None, "description": None, "skills": [],
                                        "problems": [], "departments": [], "asks": second["asks"]}]))
-        self.assertIn("動いている頼み（台帳でまだ閉じていない物。1 件）:", line)
+        self.assertIn("動いているタスク（ログでまだ閉じていない物。1 件）:", line)
         self.assertIn("    a1  ", line)
 
 
@@ -393,7 +393,7 @@ class Build(unittest.TestCase):
 
     def test_a_worktree_carrying_a_copy_of_the_head_office_attrs_is_not_a_department(self):
         # git の worktree add は本社の config.worktree を写す。ツールの一時の場所は、中身を出し終えて属性を消すまで本社と同じ名前の部署に
-        # 見え、--ask 段取り が「2 つ以上ある」で止まった（2026-10-18。受付 596ed5）。属性を消す前の、写したままの形で確かめる
+        # 見え、--ask 段取り が「2 つ以上ある」で止まった（2026-10-18。タスク番号 596ed5）。属性を消す前の、写したままの形で確かめる
         from nodes import deliver
         src, _ = make_world()
         gitx.enable_worktree_config(str(src))
@@ -416,7 +416,7 @@ class Build(unittest.TestCase):
 
     def test_a_worktree_a_department_cut_from_its_own_place_is_not_a_department(self):
         # 部署が自分の作業場から git worktree add で試しの一時の worktree を切ると、部署の属性（base も）が全部写り、--move・--ask・--land が
-        # 「2 つ以上ある」で止まった（2026-10-19、説明書の value-rules を回す一時の worktree。受付 7d0ac0）。属性を書いた worktree の id で見分ける
+        # 「2 つ以上ある」で止まった（2026-10-19、説明書の value-rules を回す一時の worktree。タスク番号 7d0ac0）。属性を書いた worktree の id で見分ける
         from nodes import deliver
         src, root = make_world()
         place = str(pathlib.Path(root) / "dept")
@@ -468,12 +468,12 @@ class Build(unittest.TestCase):
         text = "\n".join(tree.lines(self.build((), sessions)))
         self.assertIn("r  /s/r  （会社の情報なし）", text)
         self.assertIn("  本社 main  会話なし", text)
-        self.assertIn("  ├ dept/a  作業中  会話 調べ  役 調べ役（always · carry）  アカウント p2  頼み元 窓口  窓 なし", text)
-        self.assertIn("  └ dept/b  会話なし  役 -  アカウント -  頼み元 -  窓 なし", text)
+        self.assertIn("  ├ dept/a  作業中  会話 調べ  役 調べ役（always · carry）  アカウント p2  依頼元 窓口  窓 なし", text)
+        self.assertIn("  └ dept/b  会話なし  役 -  アカウント -  依頼元 -  窓 なし", text)
 
     def test_contacts_show_who_to_ask_and_the_desk(self):
         # 受ける仕事ごとの宛て方（always の受け持ちは部署の名前、まだ立っていなければ役と --task、until-idle・per-ask の受け持ちは受け持ちの名前）と窓口を出す。
-        # 頼み元（company.boss）は納品の返し先なので、宛て方にも窓口にも使わない
+        # 依頼元（company.boss）は結果報告の返し先なので、宛て方にも窓口にも使わない
         shape = role.load("t", '[[roles]]\nname = "担当"\nlifetime = "always"\n[[roles]]\nname = "作業"\n'
                                '[[roles]]\nname = "配布"\nmachine = true\n')
         company = {"name": "c", "skills": [{"name": "調べ", "description": None, "role": "担当", "lifetime": "always"},
@@ -586,7 +586,7 @@ class Sync(unittest.TestCase):
             {"workspace_id": "wK", "label": "割り振り", "tokens": {"kind": "always · new"}},
             {"workspace_id": "wS", "label": "x"}, {"workspace_id": "wE", "label": "y"}])
         # 本社の作業場は herdr の木の親なので会社の名前。名前と印が今と同じなら付け直さず、属性を持つ場所が 2 つ居る作業場と属性の
-        # 無い場所の作業場は触らない。印は見せる語（kind）でなく席の種類のキー（seat）で比べ、seat の無い前の版の作業場には付け直す（受付 0715c5）
+        # 無い場所の作業場は触らない。印は見せる語（kind）でなく席の種類のキー（seat）で比べ、seat の無い前の版の作業場には付け直す（タスク番号 0715c5）
         self.assertEqual(got, [{"workspace": "wX", "label": "r", "seat": "always.carry"},
                                {"workspace": "wK", "label": None, "seat": "always.new"}])
 
@@ -700,7 +700,7 @@ class Entry(unittest.TestCase):
 
     def test_sync_copies_the_roles_fresh_to_every_department(self):
         # 会社の形の役の fresh を変えたら、--sync 1 回で今いる部署の属性 company.fresh と herdr の表示に行き渡る（--ask・
-        # --reorg --role を待たない。ノートの手入れの納品で見つかった）
+        # --reorg --role を待たない。ノートの手入れの結果報告で見つかった）
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
         shape = pathlib.Path(self.src, ".claude", "company.toml")
         shape.parent.mkdir(exist_ok=True)
@@ -720,7 +720,7 @@ class Entry(unittest.TestCase):
 
     def test_sync_writes_the_gh_user_to_pr_places_the_head_office_and_departments(self):
         # PR を開く回と --desk が gh のアカウントを書く前の版で開いた場所は、抜けたまま残る。--sync 1 回で設定の [[repos]] の gh_user を
-        # 書く（2026-11-05、guided-resolver の 10 か所を手で書いた。頼み 4a8deb）。本社の属性の写し（id の無い前の版）は消してから書く
+        # 書く（2026-11-05、guided-resolver の 10 か所を手で書いた。タスク 4a8deb）。本社の属性の写し（id の無い前の版）は消してから書く
         with open(self.cfg, "a", encoding="utf-8") as f:
             f.write('gh_user = "me-at-work"\n')
         pr_place = self.g.add_worktree(str(pathlib.Path(self.root) / "pr"), "feat/1", "origin/main")
@@ -760,7 +760,7 @@ class Entry(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn(f"{os.path.basename(self.src)}  {self.src}  （会社の情報なし）", out)
         self.assertIn("  本社 main  会話なし", out)
-        self.assertIn("  └ dept/a  作業中  会話 調べ  役 調べ役（per-ask）  アカウント a1  頼み元 -  窓 あり", out)
+        self.assertIn("  └ dept/a  作業中  会話 調べ  役 調べ役（per-ask）  アカウント a1  依頼元 -  窓 あり", out)
 
     def test_tree_json_matches_the_schema(self):
         rc, out = self.main("--tree", "--json")
@@ -936,11 +936,11 @@ class Departments(unittest.TestCase):
         self.assertIn("消すには --clean --apply を付けて打ち直す", out)
 
     def test_resident_department_branches_it_landed_are_removed_after_it_moves_on(self):
-        # always の部署は作業場を残し、頼みごとにブランチを移る。--land が書いた「入れたブランチ → commit」のうち、もう開いていないブランチを消す
+        # always の部署は作業場を残し、タスクごとにブランチを移る。--land が書いた「入れたブランチ → commit」のうち、もう開いていないブランチを消す
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
         old_sha = self.g.head_sha(self.place)
         self.g.local["dept/next"] = old_sha
-        self.g.heads[self.place] = "dept/next"   # 次の頼みのブランチに移った
+        self.g.heads[self.place] = "dept/next"   # 次のタスクのブランチに移った
         self.g.local["dept/moved"] = self.g._new(old_sha, self.g.files(old_sha), "after")
         provision.mark(self.place, self.src, {"landed-branches": json.dumps(
             {"dept/a": old_sha, "dept/next": old_sha, "dept/moved": old_sha})}, self.g)
@@ -952,7 +952,7 @@ class Departments(unittest.TestCase):
         self.assertIn("入れ終えたブランチ dept/moved: 入れた後に commit が有るので消さず", out)
         self.assertNotIn("dept/a", self.g.local)
         self.assertIn("dept/moved", self.g.local)
-        # 開いているブランチ（今の頼みのブランチ）だけが記録に残る
+        # 開いているブランチ（今のタスクのブランチ）だけが記録に残る
         self.assertEqual(json.loads(self.g.worktree_attrs(self.place)["landed-branches"]), {"dept/next": old_sha})
         self.assertTrue(os.path.exists(self.place))
 
@@ -989,7 +989,7 @@ class Departments(unittest.TestCase):
         self.assertEqual(len(self.removed), 1)
 
     def test_graphloops_boards_are_copied_into_the_common_git_before_the_place_goes(self):
-        # graphloops の盤面は場所の git の置き場（.git/worktrees/<名前>/graphloops）に在り、git worktree remove で一緒に消える（受付 5f414f）
+        # graphloops の盤面は場所の git の置き場（.git/worktrees/<名前>/graphloops）に在り、git worktree remove で一緒に消える（タスク番号 5f414f）
         here = pathlib.Path(self.g.git_dir(self.place))
         run = here / "graphloops" / "review-loop" / "20261019-000000"
         run.mkdir(parents=True)
@@ -1130,7 +1130,7 @@ class Departments(unittest.TestCase):
         rows = clean.departments(self.ports.term.worktrees(self.src), self.g.worktree_attrs, lambda attrs, path: None, self.g.is_clean,
                                  self.g.unpushed, lambda p: True, self.g.head_sha, source=self.src)
         self.assertEqual([(r["state"], r["removable"], r["session"]) for r in rows], [("gone", True, None)])
-        # 順番待ちに頼みが残る部署は畳まない（畳むと頼みが誰にも渡らない。2026-10-18 の受付 b1109e・526db7）
+        # 順番待ちにタスクが残る部署は畳まない（畳むとタスクが誰にも渡らない。2026-10-18 のタスク b1109e・526db7）
         rows = clean.departments(self.ports.term.worktrees(self.src), self.g.worktree_attrs, lambda attrs, path: None, self.g.is_clean,
                                  self.g.unpushed, lambda p: True, self.g.head_sha, source=self.src, queued=lambda p: True)
         self.assertEqual([(r["removable"], r["reason"]) for r in rows], [(False, "queued")])

@@ -51,7 +51,7 @@ def window(used, resets_at):
 
 class Rank(unittest.TestCase):
     def test_the_earlier_weekly_reset_comes_first(self):
-        # 点数 = 5 時間の上限までの残りの割合 ÷ 週の切り替わりまでの時間。週の残りの量は入れない（頼み 8467bf）。
+        # 点数 = 5 時間の上限までの残りの割合 ÷ 週の切り替わりまでの時間。週の残りの量は入れない（タスク 8467bf）。
         # p2 1/43.5 時間 ≒ 0.0230・main 94/95 ÷ 43.5 ≒ 0.0227・p1 94/95 ÷ 53.5 ≒ 0.0185・p3 71/95 ÷ 116.5 ≒ 0.0064
         got = accounts.rank(ACCTS, limits(), 95, NOW)
         self.assertEqual(names(got), ["p2", "main", "p1", "p3"])
@@ -423,7 +423,7 @@ source = "s"
         self.assertEqual(schemacheck.check(got, schemacheck.schema("accounts")), [])
 
     def test_accounts_the_probe_could_not_check_are_named_in_json_and_notes(self):
-        # 取り直しの通信が返らなくても、上限の秒で切って前の控えで選び、確かめていないことを呼び手に知らせる（頼み 27f431）
+        # 取り直しの通信が返らなくても、上限の秒で切って前の控えで選び、確かめていないことを呼び手に知らせる（タスク 27f431）
         lim = limits()
         lim["p1"]["seven_day"]["updated_at"] = NOW - 1800
         lim["p1"]["five_hour"]["updated_at"] = NOW - 1200
@@ -518,7 +518,7 @@ NO_TABLE = "地域の表（tzdata）が無く、Asia/Tokyo を読めない"
 
 @unittest.skipUnless(config.zone_of("Asia/Tokyo"), NO_TABLE)
 class Hours(unittest.TestCase):
-    """使える時間帯（設定の hours）。CheapestInference の Europe 枠（UTC 08:00〜16:00、日本時間 17:00〜翌 1:00）。受付 c66192。"""
+    """使える時間帯（設定の hours）。CheapestInference の Europe 枠（UTC 08:00〜16:00、日本時間 17:00〜翌 1:00）。タスク番号 c66192。"""
 
     # 日本時間の 2026-10-19 20:23（枠の中）・10-20 00:40（終わりの 20 分前）・01:00（終わり）・09:00（枠の外）
     inside, closing, end, outside = 1792408980, 1792424400, 1792425600, 1792454400
@@ -549,7 +549,7 @@ class Hours(unittest.TestCase):
         self.assertEqual(schemacheck.check({"schema": 1, "accounts": rows}, schemacheck.schema("accounts")), [])
 
     def test_eligible_at_and_the_next_look_of_a_waiting_move(self):
-        # --move --if-limited が移る先も無く待つとき、選べないアカウントがまた選べるようになる時刻まで待つ（受付 e33748）
+        # --move --if-limited が移る先も無く待つとき、選べないアカウントがまた選べるようになる時刻まで待つ（タスク番号 e33748）
         accts = (Account("p1", "c1"), self.cheap)
         week = self.inside + 86400 * 3
         lim = {"p1": {"seven_day": {"used_percentage": 99, "resets_at": week}, "five_hour": {"used_percentage": 1}}}
@@ -587,7 +587,7 @@ class Hours(unittest.TestCase):
 
 @unittest.skipUnless(config.zone_of("Asia/Tokyo"), NO_TABLE)
 class Prefer(unittest.TestCase):
-    """会社の形の役か受け持ちが名指したアカウント（accounts.prefer）。my_notes の受付 20261020-084411-d23053 の、写しの後始末を
+    """会社の形の役か受け持ちが名指したアカウント（accounts.prefer）。my_notes のタスク 20261020-084411-d23053 の、写しの後始末を
     cheapest の使える時間帯の中は cheapest で回す形。"""
 
     cheap = Hours.cheap
@@ -641,7 +641,7 @@ class Prefer(unittest.TestCase):
 
 
 class Early(unittest.TestCase):
-    """区切りで早めに移すか（accounts.early）。受付 215886 の 2026-10-19 09:05 の控え（p3 は 5 時間 77%・週 98%、週の枠は 3 時間 56 分で戻る）。"""
+    """区切りで早めに移すか（accounts.early）。タスク番号 215886 の 2026-10-19 09:05 の控え（p3 は 5 時間 77%・週 98%、週の枠は 3 時間 56 分で戻る）。"""
 
     now = 1792368333
 
@@ -682,7 +682,7 @@ class Early(unittest.TestCase):
 
 
 class NamedOnly(unittest.TestCase):
-    """名指しのときだけ使うアカウント（設定の named_only）。my_notes の受付 20261021-031828-b45260 の、NIM（弱いモデルへ読み替わる中継）を
+    """名指しのときだけ使うアカウント（設定の named_only）。my_notes のタスク 20261021-031828-b45260 の、NIM（弱いモデルへ読み替わる中継）を
     Anthropic の口が全部上限のときにも自動で選ばない形。"""
 
     nim = Account("nim", "claude-nim", limits=False, named_only=True)

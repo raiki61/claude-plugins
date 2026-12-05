@@ -1,64 +1,64 @@
 #!/usr/bin/env python3
-"""待ち受けのフック（受付の設計 docs/specs/2026-10-17-reception-design.md の 3・4 章。仕組みは nodes/wake.py）。
+"""待ち受けのフック（タスク番号の設計 docs/specs/2026-10-17-reception-design.md の 3・4 章。仕組みは nodes/wake.py）。
 
-- Stop と SessionStart（asyncRewake）: 部署と窓口の会話で、頼みと納品の知らせを待ち、来たら会話を再開させる。順番待ちの次の 1 件を
-  渡し（属性に頼みを書いてから起動する）、役が fresh の部署は納品して止まった時点で自分の窓に /clear を打って会話を空にする。
+- Stop と SessionStart（asyncRewake）: 部署と窓口の会話で、タスクと結果報告の知らせを待ち、来たら会話を再開させる。順番待ちの次の 1 件を
+  渡し（属性にタスクを書いてから起動する）、役が fresh の部署は結果報告して止まった時点で自分の窓に /clear を打って会話を空にする。
   fresh の部署を空にできない間（入力フィールドに字が在る・窓を確かめられないなど）は、前の会話のまま次を渡さず、
-  間を置いて空にするのを試し直す（会話が前の会話の中身で次の頼みを書き直さない）。ただし、空にしない訳が、この会話が出した子の頼みの
-  返事を待っている・裏の処理が残っている、のどちらかなら、順番待ちを止めずに前の会話のまま次を渡す（訳は渡す字の頭と台帳の handed の
+  間を置いて空にするのを試し直す（会話が前の会話の中身で次のタスクを書き直さない）。ただし、空にしない訳が、この会話が出した子のタスクの
+  返事を待っている・裏の処理が残っている、のどちらかなら、順番待ちを止めずに前の会話のまま次を渡す（訳は渡す字の頭とログの handed の
   行〔kept〕に添える）。この 2 つの訳は、ほかの部署の順番待ちや会話の中の処理しだいで何時間も替わらないことがある（2026-10-18 に
-  claude-plugins の割り振りが半日渡さなかった）。子の頼みは、この会話（属性 company.session）が出した物を、受けた頼みが替わっても数える。
+  claude-plugins の割り振りが半日渡さなかった）。子のタスクは、この会話（属性 company.session）が出した物を、受けたタスクが替わっても数える。
   会話を引き継ぐ部署と窓口も、会話が自分で区切りと印した（--rest。属性 company.rest）ターンの終わりに、同じく窓に /clear を打つ。
-  区切りかどうかは会話が役の本文の決まりで判断し、ここでは決めない。納品していない頼みが在る間は空にしない。
+  区切りかどうかは会話が役の本文の決まりで判断し、ここでは決めない。結果報告していないタスクが在る間は空にしない。
   会話が自分で compact の区切りと印した（--compact。属性 company.compact）ターンの終わりには、窓に /compact <焦点> を打ち、compact の後の
   会話の始まり（SessionStart の compact）の待ち受けが印を外して続きをさせる 1 行を渡す（compact_turn。打てないときは compact せずに訳を
   添えて起動する）。compact の費用の元が取れるか（借りるか買うかの判断の部品 rentx が buy と答える。部品が無い・答えないときは、文脈が
-  強制の線〔forced_line〕に着いたか wake.COMPACT_FLOOR 以上）は、印のコマンドが印を付ける前に判断する（mark_judge）。納品していない頼みが在っても compact する。
-  区切りで空にできずに次を渡すときは、空にできなかった訳を渡す字の頭と台帳の handed の行（unrested）に添える。入力フィールドの薄字
+  強制の線〔forced_line〕に着いたか wake.COMPACT_FLOOR 以上）は、印のコマンドが印を付ける前に判断する（mark_judge）。結果報告していないタスクが在っても compact する。
+  区切りで空にできずに次を渡すときは、空にできなかった訳を渡す字の頭とログの handed の行（unrested）に添える。入力フィールドの薄字
   （Claude Code の次の文の候補）は打ちかけの字と数えない（claudex.typed）。待ち受けが前に打って送られずに残った /clear も打ちかけと
   数えず、Enter で送り直す（wake.own_clear）。
-  起動したばかりの裏の会話（claude --bg。SessionStart の startup）は、会話の記録のファイルができる（最初の文を受ける）まで、台帳を
+  起動したばかりの裏の会話（claude --bg。SessionStart の startup）は、会話の記録のファイルができる（最初の文を受ける）まで、ログを
   読まずに待つ（最初の文の前に Claude Code が会話の処理を殺して起動し直すと、それまでに渡した字は処理と一緒に消える。unready）。
-  納品していない頼みを持つ会話の記録にその受付番号が無ければ（渡した字が届かなかった）、頼みを 1 度だけ渡し直す（unseen）。
+  結果報告していないタスクを持つ会話の記録にそのタスク番号が無ければ（渡した字が届かなかった）、タスクを 1 度だけ渡し直す（unseen）。
   区切りのターンの終わりに、会社の形の起動の設定（model・effort・[roles.settings]）が起動したとき（属性 company.launched）と違えば、
   /clear の代わりに dispatch.py --move <部署か窓口> --if-changed で起動し直す（空にするのと失う物は同じ。持ち主の手で起動し直さない）。
   起動の設定が同じでも、今のアカウントの使用率が早めに移す目安に達したか、--move の名指し（company.move-to）が在れば同じく走らせ、
   上限に当たる前の区切りでほかのアカウントへ移す（early_due。名指しが今のアカウントなら、同じアカウントのまま起動し直す）。
   畳む部署が終わりと印した（--done。属性 company.finished）ターンの終わりには、印を外して dispatch.py --retire <部署> を会話から
-  切り離して裏で走らせる（会話を止めて部屋を片付ける。--retire はこの会話を止めるので、この会話の子として待たない）。出力は受付箱の
+  切り離して裏で走らせる（会話を止めて部屋を片付ける。--retire はこの会話を止めるので、この会話の子として待たない）。出力は受信箱の
   retires/ に残す。印は 1 度で外す（片付けられなかった部屋は --retire が訳を書いて残し、--clean の一覧で段取りが見る）。
-  順番待ちに頼みが在れば畳まずに渡し、印を外す（済ませてから印し直す）。
-  渡さずに待つ部署（納品していない頼みが在る）が、子の頼みの宛先をたどって、宛先も同じく止まり、子の頼みが宛先の
-  順番待ちに積まれたままこの部署へ戻る輪を見つけたら、輪の一番古い頼みを、それが積まれた部署の会社で dispatch.py --take で既定の役の
-  部署へ回す（knot・untie。受付の設計の 4.3。出力は受付箱の takes/、台帳に knot の行）。
-  always の部署は、次の頼みを渡す前に、作業場のブランチを origin のメインブランチの先頭まで fast-forward する（follow_main。書きかけの
+  順番待ちにタスクが在れば畳まずに渡し、印を外す（済ませてから印し直す）。
+  渡さずに待つ部署（結果報告していないタスクが在る）が、子のタスクの宛先をたどって、宛先も同じく止まり、子のタスクが宛先の
+  順番待ちに積まれたままこの部署へ戻る輪を見つけたら、輪の一番古いタスクを、それが積まれた部署の会社で dispatch.py --take で既定の役の
+  部署へ回す（knot・untie。タスク番号の設計の 4.3。出力は受信箱の takes/、ログに knot の行）。
+  always の部署は、次のタスクを渡す前に、作業場のブランチを origin のメインブランチの先頭まで fast-forward する（follow_main。書きかけの
   commit が在れば動かさない。会話の裏の処理が動いている間は進めず、遅れていればそれを添える。lag_note）。会話が起動するときにしか読まないファイルが替われば、今のアカウントの名指し（company.move-to）を印して起動し直させる。
-  new の部署は、次の頼みを渡す前に、会社の形の model・effort が起動したとき（属性 company.launched）と違えば、
+  new の部署は、次のタスクを渡す前に、会社の形の model・effort が起動したとき（属性 company.launched）と違えば、
   dispatch.py --move <部署> --if-changed で起動し直す（/clear は起動したときの --model・--effort を残すため。restart_due）。
-  頼みを渡す・空にするなどの確かめ（checker）の前に毎回、Claude Code の入れた物の控え（installed_plugins.json）がこのプラグインの今の置き場を
-  別の版と言っていれば、今の版の wake_hook.py に同じ引数とフックの入力で替わる（POSIX だけで exec。newer_self・hop。台帳に hopped の行）。
+  タスクを渡す・空にするなどの確かめ（checker）の前に毎回、Claude Code の入れた物の控え（installed_plugins.json）がこのプラグインの今の置き場を
+  別の版と言っていれば、今の版の wake_hook.py に同じ引数とフックの入力で替わる（POSIX だけで exec。newer_self・hop。ログに hopped の行）。
   /reload-plugins は裏で待っている待ち受けを止めないので、替わらないと、版を上げる前に立った待ち受けが前の版のまま何時間も後に渡す。
-  仕事が終わらないままターンを終えた会話（受けた頼みがまだ閉じていないか、出した頼みと保留の頼みの返事を待つ。裏の処理の有無は
+  仕事が終わらないままターンを終えた会話（受けたタスクがまだ閉じていないか、出したタスクと保留のタスクの返事を待つ。裏の処理の有無は
   問わない。work_of）で、役か受け持ちに rent_or_buy = false を書いていない部署と窓口は、知らせの無いまま keepalive の間が過ぎれば、keepalive の文で
-  会話を起動してプロンプトキャッシュを切らさない（Warm・warm_for。受付の設計の 3.4）。送る時刻と止め時は借りるか買うかの部品に聞き
+  会話を起動してプロンプトキャッシュを切らさない（Warm・warm_for。タスク番号の設計の 3.4）。送る時刻と止め時は借りるか買うかの部品に聞き
   （keepalive_plan）、裏の処理の有無によらず送る時刻に先に compact を聞く（Warm._compact。会話に焦点を問い、答えはそのターンの終わりの
   compact_turn が読む。設計書 docs/specs/2026-10-24-rent-or-buy-design.md の 6）。待ち受けが張った最初の周（ターンの終わり）は
   部品に聞かず、文脈が強制の線に着いたかだけを見る（Warm._turn_end。寿命より短い待ちが続く会話でも、強制の線では打つ。計画
   docs/specs/2026-10-25-compact-restart-plan.md の 4.3）。
-  送らなかったとき（仕事が終わった・区切りの印が在る・keepalive が無いなど）は、訳を台帳に keepalive の skipped の行で残す（残すターンの終わりの
+  送らなかったとき（仕事が終わった・区切りの印が在る・keepalive が無いなど）は、訳をログに keepalive の skipped の行で残す（残すターンの終わりの
   決まりは warm_for）。Stop フックが、終わりの知らせが入力の待ち行列に残っているので差し戻さずにターンを終えさせたのに、その知らせで
   会話が再開しないまま LATE_WAIT が過ぎたら、Stop フックと同じ差し戻し（orders.stop_reason。数える控えも同じ）を 1 度だけ送る
-  （Late・late_for）。毎回のターンの終わりに、裏の処理を残したかを控えに書く（wake.waiting_note。--tree が、同じ頼みのまま長く動かない
+  （Late・late_for）。毎回のターンの終わりに、裏の処理を残したかを控えに書く（wake.waiting_note。--tree が、同じタスクのまま長く動かない
   部署を出す）。
-- UserPromptSubmit（`--resume`。裏で走らせない）: 人の文でターンが始まったら、部署の答え待ちの印（--wait）と区切りの印（--rest）と
+- UserPromptSubmit（`--resume`。裏で走らせない）: 人の文でターンが始まったら、部署の回答待ちの印（--wait）と区切りの印（--rest）と
   終わりの印（--done）を外す。会話が文を読む前に済ませる（裏で走らせると、同じターンの中で会話が打った --wait より後に走って、付けたばかりの印を外しうる。
-  そうなると止まる前のフックが答え待ちの頼みを「納品していない」と差し戻し続ける。社長室で 3 回続いた）。
+  そうなると止まる前のフックが回答待ちのタスクを「結果報告していない」と差し戻し続ける。社長室で 3 回続いた）。
 - UserPromptSubmit（`--pause`。async）: 人の文でターンが始まったら、その場所の待ち受けを止める（待ち受けは印の token を書き替えるだけ）。
   窓に打ち込まれた知らせも人の文と同じに数える。席の空いた本社の待ち受け（下）も止める。
 
 席の空いた本社（--desk が書いた窓口の会話の処理がもう動いていない）では、席に付いていない会話のターンの終わりと始まりに、渡さずに
-知らせるだけの待ち受け（vacant_plan・watch_vacant）を張る。窓口宛ての頼みか知らせが届けば、席が空いていることと --desk で席に付く手で
-会話を再開させる（受付 cbc737）。
+知らせるだけの待ち受け（vacant_plan・watch_vacant）を張る。窓口宛てのタスクか知らせが届けば、席が空いていることと --desk で席に付く手で
+会話を再開させる（タスク番号 cbc737）。
 
 部署か窓口（その場所の git の設定に company.role と company.name が在る）でなければ、すぐ 0 で終わる。待つのは場所の属性
 company.session の会話だけ（部署で属性に id が無ければ誰でも。窓口〔代表の clone〕は id が要る）。この会話の id と違うときは、
@@ -112,7 +112,7 @@ def _attrs(cwd):
 
 def plan(payload, env=os.environ, attrs_of=_attrs, parent=os.getppid, same=chat.in_process):
     """待つなら {cwd, root, inbox, place, names, session, owner, adopt, company, job, since}、待たないなら None。adopt は属性の会話の id を書き直すか。
-    since は --handover で継いだ宛先の {宛先: 台帳の位置}（その位置より後の行だけを自分宛てと見る。wake.watch）。
+    since は --handover で継いだ宛先の {宛先: ログの位置}（その位置より後の行だけを自分宛てと見る。wake.watch）。
     company は会社の名前（--retire に宛てる）。job は会話の裏の処理の短い id（環境変数 CLAUDE_JOB_DIR の名前。裏の会話でなければ None）。"""
     cwd = payload.get("cwd") or os.getcwd()
     sid = payload.get("session_id")
@@ -148,8 +148,8 @@ job_of = chat.job_of
 
 def plain_plan(cwd, sid, attrs, parent=os.getppid, env=os.environ):
     """役の無い会話（dispatch が --pr・--issue・一覧の回で開いた作業場。属性 company.opened）の待ち受けの plan か None。
-    受けるのは場所の鍵の宛先（wake.place_address）への知らせ（--say）だけで、頼みの順番待ち・空にする・keepalive・compact は持たない
-    （plain が真）。役の無い会話の窓に --say が 1 行を打っていたのをやめ、止まっている会話にも窓に打たずに届けるため（受付 9dccfe）。
+    受けるのは場所の鍵の宛先（wake.place_address）への知らせ（--say）だけで、タスクの順番待ち・空にする・keepalive・compact は持たない
+    （plain が真）。役の無い会話の窓に --say が 1 行を打っていたのをやめ、止まっている会話にも窓に打たずに届けるため（タスク番号 9dccfe）。
     dispatch が開いた作業場に限るのは、ほかの worktree（試しの一時の worktree・claude -p で回す工場の作業場など）に待ち受けを張らないため。"""
     if not attrs.get(wake.OPENED):
         return None
@@ -158,7 +158,7 @@ def plain_plan(cwd, sid, attrs, parent=os.getppid, env=os.environ):
         return None   # 本社（代表の clone）は窓口の席なので、役の無い会話に知らせを渡さない
     inbox = deliver.inbox_of(common)
     if not os.path.isdir(inbox):
-        return None   # 受付箱が無い会社には、まだ誰も知らせていない（--say は受付箱の台帳に置く）
+        return None   # 受信箱が無い会社には、まだ誰も知らせていない（--say は受信箱のログに置く）
     return {"cwd": cwd, "root": gitx.root_of(common), "inbox": inbox, "place": place, "names": [wake.place_address(place)],
             "session": sid, "owner": parent(), "adopt": False, "company": None, "job": job_of(env), "since": {}, "plain": True}
 
@@ -168,9 +168,9 @@ def vacant_plan(payload, env=os.environ, attrs_of=_attrs, parent=os.getppid, run
     席が空いたと見るのは、--desk が書いた会話の処理（company.pid）がもう Claude Code として動いておらず、席の待ち受けの印の会話も
     生きていないとき。処理の番号の無い席（前の版の --desk が書いた物）は、席の会話が動いているかを確かめられないので見ない
     （--desk も番号の無い席は動いていると見ずに取らせるので、ここで空いたと見ると、動いている窓口の席を別の会話に取らせうる）。
-    この待ち受けは頼みも知らせも渡さず、窓口宛ての物が届いたら、席が空いていることと --desk で席に付く手を会話に知らせる
+    この待ち受けはタスクも知らせも渡さず、窓口宛ての物が届いたら、席が空いていることと --desk で席に付く手を会話に知らせる
     （watch_vacant）。窓口の会話を持ち主が /exit などで終え、同じ窓で別の会話を起動したまま --desk を打たないと、窓口の待ち受けが
-    張られず、窓口宛ての頼みが順番待ちに積まれたまま誰にも知らされなかった（2026-11-28、guided-resolver の本社。受付 cbc737）。
+    張られず、窓口宛てのタスクが順番待ちに積まれたまま誰にも知らされなかった（2026-11-28、guided-resolver の本社。タスク番号 cbc737）。
     Windows では張らない（None）。会話の処理が動いているかを見る口（chat.running）が Windows ではいつも偽を返し、席の待ち受けの印の
     生死（wake.alive）も印の更新の時刻でしか見ないので、動いている窓口の席を空いたと見てしまう（wake.vacant_watcher も Windows では None）。"""
     if not posix:
@@ -211,9 +211,9 @@ VACANT_NOTE = ("(works-dispatch: this conversation runs in the head office of co
 def watch_vacant(got, err, h=term, me=lambda: chat.host()[0], attrs_of=_attrs, now=time.time, pause=time.sleep, parent=os.getppid):
     """席の空いた本社の、席に付いていない会話の待ち受け（vacant_plan）。終了の値（2 は会話に渡す字を err に出した）。
     この会話が herdr のペインの前に居る会話でなければ（talk_window。会話の中から起動した claude -p の試しなど）張らない。
-    窓口宛ての順番待ちの頼みと、台帳に足された窓口宛ての知らせ（wake.mine）のうち、この会話にまだ知らせていない受付があれば、
-    VACANT_NOTE で会話を再開させる（同じ受付は 1 度だけ。知らせた受付と台帳を読んだ所は控え wake.vacant_path に会話ごとに残す）。
-    頼みも知らせも渡さず、席の待ち受けの読んだ所（wake.pos_path）も進めない（席に付いた会話の待ち受けが、順番待ちと台帳から渡す）。
+    窓口宛ての順番待ちのタスクと、ログに足された窓口宛ての知らせ（wake.mine）のうち、この会話にまだ知らせていないタスク番号があれば、
+    VACANT_NOTE で会話を再開させる（同じタスク番号は 1 度だけ。知らせたタスク番号とログを読んだ所は控え wake.vacant_path に会話ごとに残す）。
+    タスクも知らせも渡さず、席の待ち受けの読んだ所（wake.pos_path）も進めない（席に付いた会話の待ち受けが、順番待ちとログから渡す）。
     抜けるのは、新しい待ち受けに替わった・人の文で止めた（pause_here）・会話の処理が落ちた・席に会話が付いた（属性の会話が替わった）とき。"""
     inbox, place = got["inbox"], got["place"]
     try:
@@ -232,7 +232,7 @@ def watch_vacant(got, err, h=term, me=lambda: chat.host()[0], attrs_of=_attrs, n
     try:
         wake.write_vacant(inbox, place, state)
     except OSError:
-        return 0   # 控えを書けない（ディスクが一杯など）と、同じ受付を何度も知らせうるので張らない
+        return 0   # 控えを書けない（ディスクが一杯など）と、同じタスク番号を何度も知らせうるので張らない
     beat = now()
     while True:
         if (wake.read_vacant(inbox, place) or {}).get("token") != token or parent() != got["owner"]:
@@ -260,7 +260,7 @@ def watch_vacant(got, err, h=term, me=lambda: chat.host()[0], attrs_of=_attrs, n
             try:
                 wake.write_vacant(inbox, place, state)
             except OSError:
-                return 0   # 知らせた受付を残せないと、次の待ち受けが同じ受付をまた知らせるので、知らせずに抜ける
+                return 0   # 知らせたタスク番号を残せないと、次の待ち受けが同じタスク番号をまた知らせるので、知らせずに抜ける
         if new:
             err.write(VACANT_NOTE.format(company=got["company"], desk=got["desk"], seat=got["seat"], ids=", ".join(new),
                                          queued=len(wake.queued(inbox, place)), run=RUN) + "\n")
@@ -283,7 +283,7 @@ NOT_CLEARED_BACKGROUND = "裏の処理が残っている"   # clear_now が空�
 
 def clear_now(got, payload, attrs, h=term, pause=lambda: time.sleep(1), marks=None, me=lambda: chat.host()[0], why=None):
     """止まった会話を、自分の窓に /clear を打って空にする。空になった（空にした後の会話の始まりの待ち受けが印を書いた）のを見たら
-    True（属性に marks を書く。省けば、納品し終えた fresh の部署の company.cleared）。裏の処理が残る・会話がまだ動いている・窓の
+    True（属性に marks を書く。省けば、結果報告し終えた fresh の部署の company.cleared）。裏の処理が残る・会話がまだ動いている・窓の
     入力フィールドに字が在る・自分の会話の居る窓だと確かめられない（talk_window。me はこのフックを起動した Claude Code の処理の番号を返す）・
     herdr が受け付けない・打ったが空になったのを見られないときは False（印も書かない）。入力フィールドの字が、前に打って送られずに
     残った /clear（wake.own_clear。打つ直前に属性 company.clear-typed を書く）なら、打ちかけと見ずに Enter で送り直す。見られないまま True を返すと、この待ち受けは
@@ -326,7 +326,7 @@ def clear_now(got, payload, attrs, h=term, pause=lambda: time.sleep(1), marks=No
     return True
 
 
-COMPACT_LOOKS = 120   # /compact を打ってから、済んだ（compact の後の会話の始まりの待ち受けが印を外した）のを見る回数（5 秒ごと。10 分）
+COMPACT_LOOKS = 120   # /compact を打ってから、完了した（compact の後の会話の始まりの待ち受けが印を外した）のを見る回数（5 秒ごと。10 分）
 IDLE_LOOKS = 6   # ターンの終わりの直後に会話がまだ動いていると見えたとき、手が空くのを見直す回数（5 秒ごと。--rest は次の拍で見直す）
 MOVED = "会話が動いた（会話の記録にターンの行が足された）"   # compact_now が still で打たなかった訳
 
@@ -366,13 +366,13 @@ def context_of(path, tail=2_000_000):
 
 
 def compact_now(got, payload, attrs, h=term, pause=lambda: time.sleep(5), me=lambda: chat.host()[0], looks=None, still=None):
-    """止まった会話の窓に /compact <焦点> を打ち、済んだ（compact の後の会話の始まりの待ち受けが印 company.compact を外した）のを見たら
-    None。打たなかった・済んだのを見られなかった訳を返す（印は外さない）。窓の確かめは clear_now と同じ（自分の会話の居る窓・手が空いて
+    """止まった会話の窓に /compact <焦点> を打ち、完了した（compact の後の会話の始まりの待ち受けが印 company.compact を外した）のを見たら
+    None。打たなかった・完了したのを見られなかった訳を返す（印は外さない）。窓の確かめは clear_now と同じ（自分の会話の居る窓・手が空いて
     いる・入力フィールドが空）。裏の処理（background_tasks）が残る会話は、herdr がターンを終えていても working と出すので、窓の会話の
     状態の代わりに still（呼ぶ側が見始めた所から、会話の記録にターンの行が足されていなければ真。still_since）で手が空いたと見る。
     still が無ければ打たない。裏の処理が残ったまま打ってよいのは、compact の後も裏の処理が動き続け、終わりの知らせが縮めた後の
     会話に届くため（2026-10-25 に手元の全アカウントの会話の記録で、裏の処理の起動と終わりの間に compact が挟まった 325 件は、どれも知らせが
-    compact の後に届いた。compact の後の会話には Claude Code が動いている処理を task_status の行で添える。my_notes の受付 807aee）。"""
+    compact の後に届いた。compact の後の会話には Claude Code が動いている処理を task_status の行で添える。my_notes のタスク 807aee）。"""
     busy = payload.get("background_tasks")
     if busy and still is None:
         return NOT_CLEARED_BACKGROUND
@@ -407,7 +407,7 @@ def compact_now(got, payload, attrs, h=term, pause=lambda: time.sleep(5), me=lam
 RENT = rentx.ask   # 借りるか買うかの部品（rent-or-buy）に聞く口（rentx.ask。試験が差し替える）
 # keepalive の時刻の compact で、会話の skip（今は困る）を受けて延ばす回数の上限。越えたら聞かずに焦点なしで打つ（設計書
 # docs/specs/2026-10-24-rent-or-buy-design.md の 6 の compact の指針 3）。延ばすたびに最悪の費用の倍率が悪くなる（同じ設計書の 2.3）ので、
-# 区切りの悪い時を 2 回まで避けるだけにする。記録（受付箱の台帳の keepalive の行の compact）で skip の数を見てから詰める
+# 区切りの悪い時を 2 回まで避けるだけにする。記録（受信箱のログの keepalive の行の compact）で skip の数を見てから詰める
 DEFER_LIMIT = 2
 # compact の焦点を問う文（keepalive の文の代わりに送る。設計書の 6 の compact の指針 2。英語なのは keepalive の文と同じく書く分を減らすため）。
 # 仕事の終わり際の会話は skip: end と答え、延期の数に数えずにその待ちでは問い直さない（計画 works-dispatch/docs/specs/
@@ -418,7 +418,7 @@ END_SKIP = "end"   # 終わり際の skip の訳（CONSULT_TEXT の skip: end）
 # 問いで増える出力のトークン（計画の 4.2 の Q_k ≈ (300 − 5)·p_o。300 は問いの答え、5 は差し替わる keepalive の答え。どちらも 2.1 で
 # 測った数）。額にするのは部品で、単価は写さない（consult_output_tokens）
 CONSULT_OUTPUT_TOKENS = 300 - 5
-# 問いで焦点が返らない割合（計画の 4.2 の w_k。台帳の consult の行で役ごとに数えるまでは 0 と置く）
+# 問いで焦点が返らない割合（計画の 4.2 の w_k。ログの consult の行で役ごとに数えるまでは 0 と置く）
 CONSULT_MISS = 0
 FOCUS_CHARS = 300   # 会話の答えから焦点に採る字の上限（窓に打つ 1 行）
 
@@ -503,20 +503,20 @@ def ending(answer):
 
 
 def reply_kind(answer):
-    """台帳の consult の行に書く答えの種類（focus・end・skip・none。読めない答えは consult_answer が unreadable と書く）。"""
+    """ログの consult の行に書く答えの種類（focus・end・skip・none。読めない答えは consult_answer が unreadable と書く）。"""
     if answer.get("go"):
         return "focus"
     return "end" if ending(answer) else "none" if answer.get("why") == "no reply" else "skip"
 
 
 def compact_log(got, attrs, now=time.time, **extra):
-    """受付箱の台帳に compact の行を残す（印のコマンドの判断と、compact を打った口。計画の 6 の足す 7 と 8 の測り。to が無いので知らせ
+    """受信箱のログに compact の行を残す（印のコマンドの判断と、compact を打った口。計画の 6 の足す 7 と 8 の測り。to が無いので知らせ
     としては読まれない）。書けなくても止めない。"""
     row = {"kind": "compact", "at": now(), "place": got["cwd"], "session": got["session"], "ask": attrs.get("ask"), **extra}
     try:
         deliver.log(got["inbox"], row)
     except OSError as e:
-        filex.warn(f"注記: compact の行を台帳に書けない（{e}）")
+        filex.warn(f"注記: compact の行をログに書けない（{e}）")
 
 
 def consult_answer(got, payload, attrs, ttl_of=role_hook.cache_ttl_of, line_of=forced_line):
@@ -524,7 +524,7 @@ def consult_answer(got, payload, attrs, ttl_of=role_hook.cache_ttl_of, line_of=f
     会話の最後の答えを読んで部品に 2 回目の判断を聞く。打つなら compact の印（company.compact・company.compact-focus）を付けて、
     印を足した属性を返す。打たないなら延ばした回数を 1 足し、attrs をそのまま返す。問うていない・そのターンが問いで始まっていない（間に人の文などが入った）なら何もしない。
     終わり際の skip（skip: end。ending）は延ばした回数に数えず、控えの ending を立てて、その待ちでは問い直さない（Warm._compact。
-    次の、待ち受けの送った文で始まっていないターンの終わりに warm_for が下ろす）。台帳の keepalive の行の reply に、答えの種類
+    次の、待ち受けの送った文で始まっていないターンの終わりに warm_for が下ろす）。ログの keepalive の行の reply に、答えの種類
     （reply_kind か unreadable・interrupted）を書く（計画の 6 の足す 7）。"""
     inbox, place, session = got["inbox"], got["place"], got["session"]
     mine = wake.compact_state(inbox, place, session)
@@ -585,9 +585,9 @@ def compact_turn(got, payload, attrs, h=term, me=lambda: chat.host()[0], pause=N
                  line_of=forced_line):
     """会話が compact の区切りと印した（--compact）か、keepalive の時刻の判断で印を付けた（consult_answer）ターンの終わり（Stop）か、
     compact の後の会話の始まり（SessionStart の compact）に、check が返す物。印がこの会話の物でなければ None。費用の判断は
-    印を付けた時に済んでいる（--compact は orders.compact_here が mark_judge で、keepalive の時刻は consult_answer で。印からターンの
+    印を付けた時に完了している（--compact は orders.compact_here が mark_judge で、keepalive の時刻は consult_answer で。印からターンの
     終わりまでに、前の compact から余分に読んだ額は減らない）ので、ここでは判断し直さずに打つ。判断で付けた印
-    （wake.compact_state の judged）は、打てなければ会話を起動せずに印を外す（会話は待ちを続ける）。打てたら、台帳の compact の行に
+    （wake.compact_state の judged）は、打てなければ会話を起動せずに印を外す（会話は待ちを続ける）。打てたら、ログの compact の行に
     打った口（mark か keepalive。keepalive の時刻の判断が強制の線で付けた印なら forced）を書く。"""
     if chat.event(payload) == "Stop" and not attrs.get(wake.REST) and not attrs.get(wake.FINISHED):
         attrs = consult_answer(got, payload, attrs, ttl_of, line_of)
@@ -603,10 +603,10 @@ def compact_turn(got, payload, attrs, h=term, me=lambda: chat.host()[0], pause=N
         wake.compact_forget(got["inbox"], got["place"])
         said = f"。焦点: {focus}" if focus else ""
         if judged:
-            return "wake", (f"（待ちの間に、費用の判断で会話を compact した{said}。compact の前に受けていた頼みと待っていた物を要約から読む。"
+            return "wake", (f"（待ちの間に、費用の判断で会話を compact した{said}。compact の前に受けていたタスクと待っていた物を要約から読む。"
                             "待つ物がまだ届いていなければ、そのままターンを終える。裏の処理の終わりの知らせは compact の後にも届く）")
-        return "wake", (f"（区切り〔--compact〕で会話を compact した{said}。compact の前に受けていた頼みと"
-                        "次の手を要約から読み、続ける。続きが返事待ちなどで今は無ければ、そのままターンを終える。裏の処理の終わりの知らせは"
+        return "wake", (f"（区切り〔--compact〕で会話を compact した{said}。compact の前に受けていたタスクと"
+                        "次の手を要約から読み、続ける。続きが回答待ちなどで今は無ければ、そのままターンを終える。裏の処理の終わりの知らせは"
                         " compact の後にも届く）")
     if chat.event(payload) != "Stop" or attrs.get(wake.REST) or attrs.get(wake.FINISHED):
         return None
@@ -629,8 +629,8 @@ def compact_turn(got, payload, attrs, h=term, me=lambda: chat.host()[0], pause=N
 
 DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
 RUN = " ".join(shlex.quote(pathlib.Path(x).as_posix()) for x in (sys.executable, DISPATCH_PY))   # orders.RUN と同じ字
-RETIRES = "retires"   # 受付箱の下の、--retire を走らせた出力の置き場
-MOVES = "moves"   # 受付箱の下の、--move を走らせた出力の置き場（limit_hook.py と同じ）
+RETIRES = "retires"   # 受信箱の下の、--retire を走らせた出力の置き場
+MOVES = "moves"   # 受信箱の下の、--move を走らせた出力の置き場（limit_hook.py と同じ）
 
 
 def _run_logged(argv, folder, label, cwd, spawn, now, detach):
@@ -672,11 +672,11 @@ EMPTY_STARTS = ("startup", "clear")
 def unready(payload, job, read=None):
     """裏の会話（job が在る。claude --bg）がまだ最初の文を受けていないか: 起動したばかり（SessionStart の startup）で、会話の記録の
     ファイル（transcript_path）がまだ無いか、人の文の行（"type":"user"）がまだ無い。記録のファイルは最初の文を受けたときにでき、
-    頭に会話の名前などの行を書いてから文の行を書く（文の行の前に待ち明けると、unseen が受付番号を見つけられずに渡し直す）。
+    頭に会話の名前などの行を書いてから文の行を書く（文の行の前に待ち明けると、unseen がタスク番号を見つけられずに渡し直す）。
     裏の会話の処理は、最初の文を受ける前に Claude Code（daemon）が殺して同じ id で起動し直すことがあり、それまでに渡した字は処理と
-    一緒に消える。--move で起動し直した部署の待ち受けが起動して 3 秒後に順番待ちの頼みを渡し、9 秒後に daemon がその処理を殺して
+    一緒に消える。--move で起動し直した部署の待ち受けが起動して 3 秒後に順番待ちのタスクを渡し、9 秒後に daemon がその処理を殺して
     起動し直し（Claude Code の daemon.log の「bg settled 8e817daa (killed)」「claimed-spare 8e817daa (respawn)」）、起動し直した会話は
-    渡されたのを知らないまま「受けている頼みは無い」と納品した（2026-10-18、my_notes の受付 4bae53。Claude Code 2.1.302）。
+    渡されたのを知らないまま「受けているタスクは無い」と結果報告した（2026-10-18、my_notes のタスク 4bae53。Claude Code 2.1.302）。
     殺されなければ、最初の文の前に渡した字も届く（2026-10-18 の試し。最初の文の 7 秒前に渡した字が、最初のターンの後に届いた）。
     人が端末で起動した会話は daemon が起動し直さず、最初の文を打つまで知らせを止めないよう待たない。記録の場所を知らせない
     Claude Code でも待たない。"""
@@ -693,10 +693,10 @@ def unready(payload, job, read=None):
 
 
 def unseen(got, payload, attrs, git_dir=None):
-    """この会話が持つ納品していない頼み（company.ask）の字が、会話に届いていないか: 会話の記録（transcript_path）に受付番号が無く、
+    """この会話が持つ結果報告していないタスク（company.ask）の字が、会話に届いていないか: 会話の記録（transcript_path）にタスク番号が無く、
     --move の最初の文（move-brief.md を読ませる）で渡した物でもない。渡した字は会話の処理が殺されると消え（unready の 4bae53）、
-    台帳の handed の行だけが残る。最初の文の後に処理が殺されたときも、起動し直した会話の待ち受けがここで見つける。
-    確かめられないとき（記録の場所が無い・読めない・頼みの会話がこの会話でない）は届いたと見る（同じ頼みを重ねて渡さない）。"""
+    ログの handed の行だけが残る。最初の文の後に処理が殺されたときも、起動し直した会話の待ち受けがここで見つける。
+    確かめられないとき（記録の場所が無い・読めない・タスクの会話がこの会話でない）は届いたと見る（同じタスクを重ねて渡さない）。"""
     ask, path = attrs.get("ask"), chat.transcript(payload)
     if not ask or not path or attrs.get("session") != got["session"]:
         return False
@@ -717,23 +717,23 @@ def unseen(got, payload, attrs, git_dir=None):
 
 
 def again_text(attrs, run):
-    """届かなかった頼みを渡し直す字。頼みの本文は頼み元の受付箱の <受付>-ask.md に在る。"""
-    ask, boss = attrs["ask"], attrs.get("boss") or "頼み元"
+    """届かなかったタスクを渡し直す字。タスクの本文は依頼元の受信箱の <タスク番号>-ask.md に在る。"""
+    ask, boss = attrs["ask"], attrs.get("boss") or "依頼元"
     file = os.path.join(attrs.get("boss-inbox") or "", f"{ask}-ask.md")
     where = f"{file} を読んで進めてください" if attrs.get("boss-inbox") and os.path.isfile(file) else f"本文は {boss} に問い合わせる"
-    return (f"（前に渡した頼みの字がこの会話に届いていなかった〔会話の記録に受付番号が無い〕ので、渡し直す）頼みです（受付 {ask}、"
+    return (f"（前に渡したタスクの字がこの会話に届いていなかった〔会話の記録にタスク番号が無い〕ので、渡し直す）タスクです（タスク番号 {ask}、"
             f"{boss} から）: {where}。終わったら、要約をファイルに書いて {deliver.deliver_command(run)} で"
             f"{boss} へ返す（足りない項目はコマンドが教える）。")
 
 
 def open_children(got, attrs, records=None, read=None):
-    """この部署が出して、まだ閉じていない頼みの受付の並び。数えるのは、頼みの行の from が部署（今の名前か前の名前で、場所が部署の
+    """この部署が出して、まだ閉じていないタスク番号の並び。数えるのは、タスクの行の from が部署（今の名前か前の名前で、場所が部署の
     作業場の中）で、今の会話が出した物（前の会話が残した古い行で順番待ちを止めない）。今の会話が出した物とは、会話の id（got の
-    session か、属性 company.session）が同じ物と、今の会話が始まった後に出した物。始まりは、今の頼み（company.ask）を渡した時から、
-    空にしないまま渡した（handed の kept）頼みを前へたどった、最初の頼みを渡した時（子の返事を待つ間も次の頼みを前の会話のまま渡すので、
-    次の頼みの納品で空にすると、子の返事を受ける会話が黙って居なくなる。compact・resume で会話の id が替わっても、時刻で数え落とさない。
-    会話の id の無い古い版の行も時刻で数える）。閉じたとみるのは、待ち受けが読み終えた所（read。省けば台帳の全部）までに、
-    その受付への納品・取り下げ・回して閉じる、の行が在る物（返事の知らせを会話が受ける前に空にしない）。"""
+    session か、属性 company.session）が同じ物と、今の会話が始まった後に出した物。始まりは、今のタスク（company.ask）を渡した時から、
+    空にしないまま渡した（handed の kept）タスクを前へたどった、最初のタスクを渡した時（子の返事を待つ間も次のタスクを前の会話のまま渡すので、
+    次のタスクの結果報告で空にすると、子の返事を受ける会話が黙って居なくなる。compact・resume で会話の id が替わっても、時刻で数え落とさない。
+    会話の id の無い古い版の行も時刻で数える）。閉じたとみるのは、待ち受けが読み終えた所（read。省けばログの全部）までに、
+    その番号への結果報告・中止・回して閉じる、の行が在る物（返事の知らせを会話が受ける前に空にしない）。"""
     root = _root_of(got["cwd"])
     names = {attrs.get("name"), *gitx.former_names(attrs)} - {None}
     talk = got.get("session") or attrs.get("session")
@@ -757,7 +757,7 @@ def open_children(got, attrs, records=None, read=None):
 
 
 def _read_part(got):
-    """台帳のうち、この場所の待ち受けが読み終えた所（wake の pos）までの行。読めなければ None（全部を読んだと見る）。"""
+    """ログのうち、この場所の待ち受けが読み終えた所（wake の pos）までの行。読めなければ None（全部を読んだと見る）。"""
     pos = wake.read_pos(got["inbox"], got["place"])
     if pos is None:
         return None
@@ -771,12 +771,12 @@ def _read_part(got):
     return read.rows
 
 
-TAKES = "takes"   # 受付箱の下の、輪をほどく --take を走らせた出力の置き場
-RESUMED = "resumed"   # 台帳の種類: 人の文で答え待ちの印が外れた（id は答え待ちだった頼み）
-KNOT = "knot"     # 台帳の種類: 返事待ちの輪を見つけ、輪の頼みを --take で回した（chain に輪の部署の名前、edges に輪の頼み）
+TAKES = "takes"   # 受信箱の下の、輪をほどく --take を走らせた出力の置き場
+RESUMED = "resumed"   # ログの種類: 人の文で回答待ちの印が外れた（id は回答待ちだったタスク）
+KNOT = "knot"     # ログの種類: 回答待ちの輪を見つけ、輪のタスクを --take で回した（chain に輪の部署の名前、edges に輪のタスク）
 
 
-UNTIE_TRIES = 3   # 1 つの待ち受けが同じ輪の頼みを回す回数の上限（最初の回を含む。--take が 0 以外で終わったときだけ回し直す）
+UNTIE_TRIES = 3   # 1 つの待ち受けが同じ輪のタスクを回す回数の上限（最初の回を含む。--take が 0 以外で終わったときだけ回し直す）
 
 
 def _root_of(path):
@@ -784,14 +784,14 @@ def _root_of(path):
 
 
 def blocked(attrs, inbox, place):
-    """部署がターンを終えて（待ち受けが動いている）、順番待ちを渡さずに止まっているか: 受けた頼みを納品していない。納品し終えた
-    fresh の部署は、子の頼みの返事を待って空にしない間も、順番待ちを前の会話のまま渡すので、止まっていると見ない。"""
+    """部署がターンを終えて（待ち受けが動いている）、順番待ちを渡さずに止まっているか: 受けたタスクを結果報告していない。結果報告し終えた
+    fresh の部署は、子のタスクの返事を待って空にしない間も、順番待ちを前の会話のまま渡すので、止まっていると見ない。"""
     return bool(wake.pending(attrs)) and wake.watching(inbox, place)
 
 
 def queued_children(children, records):
-    """子の頼みのうち、宛先の部署の順番待ちに積まれたまま（まだ渡っていない）物の並び [(子の受付, 宛先の部署の場所)]。宛先は台帳の
-    その受付の最後の頼みの行の to.path（--take で回し直されたら、回した先）。"""
+    """子のタスクのうち、宛先の部署の順番待ちに積まれたまま（まだ渡っていない）物の並び [(子の番号, 宛先の部署の場所)]。宛先はログの
+    その番号の最後のタスクの行の to.path（--take で回し直されたら、回した先）。"""
     out = []
     for c in children:
         dest = next(((r.get("to") or {}).get("path") for r in reversed(records)
@@ -807,12 +807,12 @@ def queued_children(children, records):
 
 
 def knot(got, attrs, children, records=None):
-    """この部署が渡さずに止まっている間に、返事待ちが輪になっているか。輪なら、ほどく 1 つの輪の頼みの並び [(受付, 頼んだ部署の名前,
-    積まれた部署の名前, 積まれた部署の場所)]（先頭がほどく頼み）、輪でなければ None。
-    たどるのは「止まっている部署（blocked）が出して返事の来ていない頼みが、ほかの部署の順番待ちに積まれたまま」の線だけ。会社を
-    またぐ頼みも、頼みの行の宛先の場所からその会社の受付箱を読んでたどる。children はこの部署の子の頼み（open_children）。
-    ほどく頼みは、この部署からたどれて、この部署へ戻れる部署どうしの線（輪に載る線）のうち受付番号の一番小さい物（一番古く出された
-    物）。輪がいくつ重なっていても、その輪のどの部署から見ても同じ線の集まりなので、どの待ち受けが見つけても同じ頼みを選ぶ。"""
+    """この部署が渡さずに止まっている間に、回答待ちが輪になっているか。輪なら、ほどく 1 つの輪のタスクの並び [(タスク番号, 頼んだ部署の名前,
+    積まれた部署の名前, 積まれた部署の場所)]（先頭がほどくタスク）、輪でなければ None。
+    たどるのは「止まっている部署（blocked）が出して返事の来ていないタスクが、ほかの部署の順番待ちに積まれたまま」の線だけ。会社を
+    またぐタスクも、タスクの行の宛先の場所からその会社の受信箱を読んでたどる。children はこの部署の子のタスク（open_children）。
+    ほどくタスクは、この部署からたどれて、この部署へ戻れる部署どうしの線（輪に載る線）のうちタスク番号の一番小さい物（一番古く出された
+    物）。輪がいくつ重なっていても、その輪のどの部署から見ても同じ線の集まりなので、どの待ち受けが見つけても同じタスクを選ぶ。"""
     here = _root_of(got["cwd"])
     rows = deliver.records(got["inbox"]) if records is None else records
     names, todo = {here: attrs.get("name") or here}, [here]
@@ -859,17 +859,17 @@ def knot(got, attrs, children, records=None):
 
 
 class UntieError(Exception):
-    """untie が回す先（会社と既定の役）を決められない。訳は待ち受けが台帳に残す（loose）。"""
+    """untie が回す先（会社と既定の役）を決められない。訳は待ち受けがログに残す（loose）。"""
 
 
 def untie(got, edges, spawn=subprocess.Popen, now=time.time, detach=None, env=os.environ):
-    """返事待ちの輪（knot の返り）をほどく: 先頭の頼みを、積まれた部署の会社に、積まれた部署の受け持ちの名前を付けた作業の部署を
-    立てて、dispatch.py --take <受付> --ask <会社>/<既定の役> --task <受け持ち>：<受付の末尾> --branch work/ask-<受付の末尾> で回す
+    """回答待ちの輪（knot の返り）をほどく: 先頭のタスクを、積まれた部署の会社に、積まれた部署の受け持ちの名前を付けた作業の部署を
+    立てて、dispatch.py --take <タスク番号> --ask <会社>/<既定の役> --task <受け持ち>：<タスク番号の末尾> --branch work/ask-<タスク番号の末尾> で回す
     （ブランチ名は、在るブランチとぶつかれば gitx.ask_branch の次の候補）
-    （段取りが手で打っていた物。受付番号と頼み元はそのまま）。会社と既定の役は、積まれた部署の会社の会社の形から読み、--take は
-    その会社の代表の clone で打つ（回す頼みの本文の写しをその会社の受付箱に置く）。会話から切り離して走らせ、終わりを待たない
+    （段取りが手で打っていた物。タスク番号と依頼元はそのまま）。会社と既定の役は、積まれた部署の会社の会社の形から読み、--take は
+    その会社の代表の clone で打つ（回すタスクの本文の写しをその会社の受信箱に置く）。会話から切り離して走らせ、終わりを待たない
     （--take は herdr を読んで部署を立てる。取り合いは --take が順番待ちのファイルを消す所で 1 つに決まる）。出力は輪を見つけた部署の
-    受付箱の takes/ に残し、台帳に kind knot の行を足す。走らせたら (回した受付, 終わりを見る口〔poll で終わりの値。まだなら None〕)、
+    受信箱の takes/ に残し、ログに kind knot の行を足す。走らせたら (回したタスク番号, 終わりを見る口〔poll で終わりの値。まだなら None〕)、
     走らせられなければ None。
     会社の形を読めない・既定の役が会社の形に無いときは、回さずに UntieError を投げる。"""
     ask_id, _, owner, where = edges[0]
@@ -888,11 +888,11 @@ def untie(got, edges, spawn=subprocess.Popen, now=time.time, detach=None, env=os
     if why:
         raise UntieError(why)
     chain = [edges[0][1]] + [e[2] for e in edges]
-    note = (f"（待ち受けが回した頼み: 部署どうしが互いに出した頼みの返事を待ち、順番待ちが渡らない輪になっていた（{' → '.join(chain)}。"
-            f"矢印は、左の部署が出した頼みが右の部署の順番待ちに積まれたまま）。止まらないよう、この頼みを {owner} の順番待ちから"
-            f"取り出し、受付番号と頼み元はそのままに{crew}の部署で受ける。受け持ちは {owner}。）")
+    note = (f"（待ち受けが回したタスク: 部署どうしが互いに出したタスクの返事を待ち、順番待ちが渡らない輪になっていた（{' → '.join(chain)}。"
+            f"矢印は、左の部署が出したタスクが右の部署の順番待ちに積まれたまま）。止まらないよう、このタスクを {owner} の順番待ちから"
+            f"取り出し、タスク番号と依頼元はそのままに{crew}の部署で受ける。受け持ちは {owner}。）")
     tail = ask_id[-6:]
-    # ブランチ名は頼みの部署の既定と同じ選び方（在るブランチとぶつかれば次の候補。my_notes の受付 e77306）
+    # ブランチ名はタスクの部署の既定と同じ選び方（在るブランチとぶつかれば次の候補。my_notes のタスク e77306）
     argv = ([sys.executable, "-u", DISPATCH_PY, "--take", ask_id, "--ask", f"{company}/{crew}", "--task", f"{owner}：{tail}",
              "--branch", gitx.ask_branch(tail, gitx.branch_names(root)), "--text", note] + (["--config", attrs["config"]] if attrs.get("config") else []))
     try:   # 会話の処理が止まっても --take を止めない（restart_first と同じ殻）
@@ -901,14 +901,14 @@ def untie(got, edges, spawn=subprocess.Popen, now=time.time, detach=None, env=os
         return None
     deliver.log(got["inbox"], {"id": ask_id, "kind": KNOT, "at": now(), "place": got["cwd"], "session": got["session"],
                                "chain": chain, "edges": [e[0] for e in edges], "out": out,
-                               "detail": f"返事待ちの輪（{' → '.join(chain)}）をほどくため、受付 {ask_id} を {owner} の順番待ちから"
+                               "detail": f"回答待ちの輪（{' → '.join(chain)}）をほどくため、タスク番号 {ask_id} を {owner} の順番待ちから"
                                          f"{company} の{crew}の部署へ回す"})
     return ask_id, waiter
 
 
 def must_clear(payload, attrs):
-    """頼みごとに空の会話で受ける部署（fresh）が、次の頼みを受ける前に会話を空にしなければならないか。納品し終えていて
-    （company.delivered が company.ask）、まだ空にしていない（company.cleared が違う）とき。ただし会話が空で始まった時と、保留の頼み
+    """タスクごとに空の会話で受ける部署（fresh）が、次のタスクを受ける前に会話を空にしなければならないか。結果報告し終えていて
+    （company.delivered が company.ask）、まだ空にしていない（company.cleared が違う）とき。ただし会話が空で始まった時と、保留のタスク
     （company.parked。--wait --park）が在る間を除く（空にすると、保留の答えを返す会話の中身が消える）。"""
     ask = attrs.get("ask")
     if attrs.get(deliver.PARKED):
@@ -920,9 +920,9 @@ def must_clear(payload, attrs):
 
 def early_due(got, attrs, env=os.environ, now=time.time):
     """区切りで早めにほかのアカウントへ移すか（accounts.early。使用率の目安のほか、今のアカウントが使える時間帯の外か終わる手前のときも移す）。使用率の控えは取り直さずに読む（取り直すのは --move --if-changed）。
-    移る先が在るか、--move の名指し（company.move-to）が在れば真（名指しの先が上限に達していても --if-changed に渡し、訳を台帳に
-    残して印を外させる。名指しが今のアカウントなら、--if-changed が同じアカウントのまま起動し直す）。目安に達したのに移さない（移る先が無い・達した枠がすぐ戻る）ときは偽で、訳を台帳に kind moved・
-    status skipped で残す（使える時間帯の終わる手前で移る先の無いときも同じ。同じアカウントの同じ種類の訳は、属性 company.move-skipped で 1 度だけ）。設定や控えを読めなければ偽（頼みは渡す）。"""
+    移る先が在るか、--move の名指し（company.move-to）が在れば真（名指しの先が上限に達していても --if-changed に渡し、訳をログに
+    残して印を外させる。名指しが今のアカウントなら、--if-changed が同じアカウントのまま起動し直す）。目安に達したのに移さない（移る先が無い・達した枠がすぐ戻る）ときは偽で、訳をログに kind moved・
+    status skipped で残す（使える時間帯の終わる手前で移る先の無いときも同じ。同じアカウントの同じ種類の訳は、属性 company.move-skipped で 1 度だけ）。設定や控えを読めなければ偽（タスクは渡す）。"""
     try:
         cfg = config.load(attrs.get("config"), env, missing_ok=True)
         metered = [x.name for x in cfg.accounts if x.limits]
@@ -940,20 +940,20 @@ def early_due(got, attrs, env=os.environ, now=time.time):
                 provision.mark(got["cwd"], got["root"], {wake.MOVE_SKIPPED: seen}, gitx)
         elif got_ is None and attrs.get(wake.MOVE_SKIPPED):
             provision.mark(got["cwd"], got["root"], {wake.MOVE_SKIPPED: None}, gitx)   # 目安を下回った。次に達したらまた残す
-    except Exception:  # 設定を読めなくても、頼みは渡す
+    except Exception:  # 設定を読めなくても、タスクは渡す
         return False
     return bool(attrs.get(wake.MOVE_TO) or got_ and got_["to"])
 
 
 def follow_main(got, attrs, catch_up=None, adopt=None):
-    """always の部署（属性 company.lifecycle が persistent）が順番待ちの次の頼みを受ける前に、作業場のブランチを origin のメインブランチの
-    先頭まで fast-forward する（provision.follow_main）。always の部署の作業場は頼みのたびに作り直さないので、進めないとメインブランチに
-    入れた組織の直しが効かない（2026-10-20 に my_notes の調べものが 20 commit 遅れ、費用を下げる役の定義の直しが効かなかった。受付 72f7e4）。
+    """always の部署（属性 company.lifecycle が persistent）が順番待ちの次のタスクを受ける前に、作業場のブランチを origin のメインブランチの
+    先頭まで fast-forward する（provision.follow_main）。always の部署の作業場はタスクのたびに作り直さないので、進めないとメインブランチに
+    入れた組織の直しが効かない（2026-10-20 に my_notes の調べものが 20 commit 遅れ、費用を下げる役の定義の直しが効かなかった。タスク番号 72f7e4）。
     進めて、会話が起動するときにしか読まないファイル（.claude/ の役の定義・設定など。provision.read_at_start）が替わっていれば、
     今のアカウントの名指し（company.move-to）を印し、区切りの --move --if-changed に同じアカウントのまま起動し直させる（restart_due）。
     ほかのアカウントへ移す名指しが在れば、そのまま（移す時に起動し直す）。ブランチにメインブランチに無い commit が在れば（書きかけの作業）
-    動かさない。渡す字の頭と台帳（kind followed の行と、handed の行の followed）に添える文を返す（添える事が無ければ None）。何が起きても頼みは渡す。
-    同じアカウントのまま起動し直すのは --move の名指し（受付 c149fa）と同じ道で、子の頼みの返事を待って会話を空にしない間は起動し直さない。
+    動かさない。渡す字の頭とログ（kind followed の行と、handed の行の followed）に添える文を返す（添える事が無ければ None）。何が起きてもタスクは渡す。
+    同じアカウントのまま起動し直すのは --move の名指し（タスク番号 c149fa）と同じ道で、子のタスクの返事を待って会話を空にしない間は起動し直さない。
     メインブランチに無い commit が、束（[land] batch が 2 以上の会社で 1 回のゲートでまとめて入れた組）で写しがメインブランチに入った物なら、
     先に受け取って（adopt_batch）から進める（束の設計 8.2 の 5）。"""
     if attrs.get("lifecycle") != gitx.PERSISTENT or provision.desk_seat(got["place"], gitx.common_dir(got["cwd"]), attrs):
@@ -961,7 +961,7 @@ def follow_main(got, attrs, catch_up=None, adopt=None):
     catch_up = catch_up or (lambda cwd: provision.follow_main(cwd, gitx))
     try:
         r = catch_up(got["cwd"])
-    except Exception as e:  # 取れない・未コミットの変更と重なるなどでも、頼みは渡す
+    except Exception as e:  # 取れない・未コミットの変更と重なるなどでも、タスクは渡す
         return f"作業場のブランチをメインブランチの先頭へ進められなかったので、この作業場のまま渡す（{type(e).__name__}: {e}）"
     main, lead = r["main"], ""
     if r["status"] == "local_only":
@@ -969,12 +969,12 @@ def follow_main(got, attrs, catch_up=None, adopt=None):
             took = (adopt or adopt_batch)(got, attrs, main)
             if took:
                 r, lead = catch_up(got["cwd"]), took + "。"
-        except Exception as e:  # 受け取れなくても、頼みは渡す
+        except Exception as e:  # 受け取れなくても、タスクは渡す
             return f"束で入った中身を受け取れなかったので、この作業場のまま渡す（{type(e).__name__}: {e}）"
     if r["status"] == "local_only":
         return lead + (f"作業場のブランチに {main} に無い commit が {r['ahead']} 個在るので、{main} の先頭（足りない commit {r['behind']} 個）へ"
-                       f"進めていない（書き換えない）。この頼みはこのブランチのまま受ける。前の頼みの書きかけなら、その頼み元に確かめてから --land で入れ、"
-                       "違うなら扱いを頼み元に問う")
+                       f"進めていない（書き換えない）。このタスクはこのブランチのまま受ける。前のタスクの書きかけなら、その依頼元に確かめてから --land で入れ、"
+                       "違うなら扱いを依頼元に問う")
     if r["status"] != "updated":
         return lead[:-1] or None
     said = lead + f"作業場のブランチを {main} の先頭へ進めた（{r['behind']} 個の commit を取り込んだ）"
@@ -993,11 +993,11 @@ def follow_main(got, attrs, catch_up=None, adopt=None):
     if not attrs.get(wake.MOVE_TO):
         try:
             provision.mark(got["cwd"], got["root"], {wake.MOVE_TO: account}, gitx)
-        except Exception as e:  # 印を書けなくても、頼みは渡す
+        except Exception as e:  # 印を書けなくても、タスクは渡す
             return said + f"が、起動し直す印を書けないので前の起動のまま受ける（{type(e).__name__}: {e}）"
     if attrs.get("fresh") == role.FRESH:
         return said + "ので、同じアカウントのまま起動し直してから渡す（この文が見えていれば起動し直せなかったので、前の起動のまま受ける）"
-    return said + "ので、次の区切り（頼みを納品した後に --rest を打ったターンの終わり）で、同じアカウントのまま起動し直す"
+    return said + "ので、次の区切り（タスクを結果報告した後に --rest を打ったターンの終わり）で、同じアカウントのまま起動し直す"
 
 
 def adopt_batch(got, attrs, main):
@@ -1023,47 +1023,47 @@ def adopt_batch(got, attrs, main):
 
 
 def lag_note(got, attrs, count=None):
-    """会話の裏の処理が動いていて follow_main で作業場を進めないとき、渡す字の頭と台帳（kind followed の行と、handed の行の
+    """会話の裏の処理が動いていて follow_main で作業場を進めないとき、渡す字の頭とログ（kind followed の行と、handed の行の
     followed）に添える文。always の部署の作業場がメインブランチより遅れていれば、進めていないことと足りない commit の数を書く（遅れて
-    いない・always の部署でなければ None）。黙って進めずに渡すと、会話はメインブランチに入った直しの無い作業場で頼みを受け、それを
-    知らない（2026-10-21 に my_notes の調べものが、裏の処理が残ったまま次の頼みを受け、followed の行も無かった。my_notes の受付 35aa1b）。
-    count は遅れを数える口（provision.lag。取り直すのは参照だけで、作業場のファイルは替えない）。何が起きても頼みは渡す。"""
+    いない・always の部署でなければ None）。黙って進めずに渡すと、会話はメインブランチに入った直しの無い作業場でタスクを受け、それを
+    知らない（2026-10-21 に my_notes の調べものが、裏の処理が残ったまま次のタスクを受け、followed の行も無かった。my_notes のタスク 35aa1b）。
+    count は遅れを数える口（provision.lag。取り直すのは参照だけで、作業場のファイルは替えない）。何が起きてもタスクは渡す。"""
     if attrs.get("lifecycle") != gitx.PERSISTENT or provision.desk_seat(got["place"], gitx.common_dir(got["cwd"]), attrs):
         return None
     held = "会話の裏の処理が動いているので、その足元のファイルを替えないよう、作業場のブランチをメインブランチの先頭へ進めていない"
     try:
         r = (count or (lambda cwd: provision.lag(cwd, gitx)))(got["cwd"])
-    except Exception as e:  # 取れなくても、頼みは渡す
+    except Exception as e:  # 取れなくても、タスクは渡す
         return held + f"（遅れているかを確かめられなかった: {type(e).__name__}: {e}）"
     if not r["behind"]:
         return None
     main = r["main"]
     said = (held.replace("メインブランチ", main) + f"（{main} に有って作業場のブランチに無い commit が {r['behind']} 個）。"
-            "この頼みはこのブランチのまま受ける（待ち受けがこの頼みのために後から進めることは無い）。")
+            "このタスクはこのブランチのまま受ける（待ち受けがこのタスクのために後から進めることは無い）。")
     if r["ahead"]:   # follow_main の local_only と同じ扱い（書き換えない）
         return said + (f"作業場のブランチに {main} に無い commit が {r['ahead']} 個在るので、fast-forward では進められない。"
-                       "前の頼みの書きかけなら、その頼み元に確かめてから --land で入れ、違うなら扱いを頼み元に問う")
+                       "前のタスクの書きかけなら、その依頼元に確かめてから --land で入れ、違うなら扱いを依頼元に問う")
     return said + f"{main} に入った直しが要るなら、裏の処理が終わってから、この会話で git merge --ff-only origin/{main} を打って進める"
 
 
 def restart_due(got, payload, attrs, key_of=role_hook.launch_key, at_rest=False, early_of=early_due):
-    """new の部署が次の頼みを受ける前に（at_rest なら、会話を引き継ぐ部署か窓口が区切り〔--rest〕のターンの終わりに）、起動し直すか。
+    """new の部署が次のタスクを受ける前に（at_rest なら、会話を引き継ぐ部署か窓口が区切り〔--rest〕のターンの終わりに）、起動し直すか。
     起動し直すなら会社の形の今の値（role.launch_key の字）、ほかは None。/clear は起動したときの --model・--effort・--settings を
     残すので、会社の形の起動の設定を替えたら、空にするのでなく起動し直す（6bdc72）。値が同じでも、使用上限に当たる前の区切りで
     ほかのアカウントへ早めに移すとき（early_of。early_due）は起動し直す（上限に当たってから移ると、ターンの途中で切られて作業が消える）。
     裏の処理が残る・（at_rest でなければ）順番待ちが空・今の値が起動したとき（company.launched）か、前に起動し直さなかった値（company.restart-kept）と
     同じ・会社の形を読めない・この会話の起動し直しがもう走っている（company.restarting がこの会話の id。人が打って待ち受けが
-    替わった後など。2 本走らせると同じ部署の会話が 2 つ立ちうる）・部署の作業場がブランチに居ない（detached HEAD。--move が移さない）・保留の頼みが在る（company.parked。起動し直すと、保留の答えを返す
+    替わった後など。2 本走らせると同じ部署の会話が 2 つ立ちうる）・部署の作業場がブランチに居ない（detached HEAD。--move が移さない）・保留のタスクが在る（company.parked。起動し直すと、保留の答えを返す
     会話の中身が消える）ときは起動し直さない。"""
     if (attrs.get(deliver.PARKED) or not at_rest and (attrs.get("fresh") != role.FRESH or not wake.queued(got["inbox"], got["place"]))
             or payload.get("background_tasks") or not (attrs.get("job") or attrs.get("session"))
             or attrs.get(wake.RESTARTING) == got["session"]):
         return None
     if not provision.desk_seat(got["place"], gitx.common_dir(got["cwd"]), attrs) and gitx.branch(got["cwd"]) is None:
-        return None   # ブランチの決まらない部署は起動し直せない（move._unbranched）。--move を走らせて断られるのを頼みのたびに繰り返さない
+        return None   # ブランチの決まらない部署は起動し直せない（move._unbranched）。--move を走らせて断られるのをタスクのたびに繰り返さない
     try:
         key = key_of(got["cwd"], attrs)
-    except Exception:  # 会社の形を読めなくても、頼みは渡す
+    except Exception:  # 会社の形を読めなくても、タスクは渡す
         return None
     if key is None:
         return None
@@ -1074,11 +1074,11 @@ def restart_due(got, payload, attrs, key_of=role_hook.launch_key, at_rest=False,
 
 def restart_first(got, key, spawn=subprocess.Popen, now=time.time, pause=time.sleep, parent=os.getppid, detach=None):
     """dispatch.py --move <会社/部署> --if-changed を会話から切り離して走らせ、終わるまで待つ。--move がこの会話を止めて起動し直したら
-    True（新しい会話の待ち受けが頼みを渡す）。止めずに終わったら（起動し直さない・起動できない）、印を外して今の値を
-    company.restart-kept に残し、False（この会話に頼みを渡す。前の model・effort のまま受ける）。--move が今は起動し直さない
+    True（新しい会話の待ち受けがタスクを渡す）。止めずに終わったら（起動し直さない・起動できない）、印を外して今の値を
+    company.restart-kept に残し、False（この会話にタスクを渡す。前の model・effort のまま受ける）。--move が今は起動し直さない
     （wake.NOT_NOW。ターンの途中・打ちかけの字）で終わったときは今の値を残さない（次の区切りでまた試す）。待つ間も印の更新の時刻を進め、
     会話の処理が替わる（止められた）か待ち受けが替わったら True。detach（既定は POSIX で本物の Popen のとき）なら detached の殻で
-    走らせ、殻の書く終わりの値のファイルで終わりを見る（--move は前の会話を止めても走り続け、起動し直すか、起動できなければ訳を台帳に書く）。"""
+    走らせ、殻の書く終わりの値のファイルで終わりを見る（--move は前の会話を止めても走り続け、起動し直すか、起動できなければ訳をログに書く）。"""
     attrs = gitx.worktree_attrs(got["cwd"])
     name = attrs["name"]
     argv = ([sys.executable, "-u", DISPATCH_PY, "--move", f"{got['company']}/{name}", "--if-changed"]
@@ -1118,43 +1118,43 @@ class _DoneFile:
         return int(text) if text.isdigit() else 1
 
 
-# 待ち受けが答え待ちの頼みを保留にした訳（台帳の waiting の行の auto）
-AUTO_PARK = "答え待ちの間に順番待ちに次の頼みが来た"
+# 待ち受けが回答待ちのタスクを保留にした訳（ログの waiting の行の auto）
+AUTO_PARK = "回答待ちの間に順番待ちに次のタスクが来た"
 
 
 def park_waiting(got, attrs, now, trouble):
-    """答え待ち（--wait）の頼みを持つ部署の順番待ちに次の頼みが在るとき、その頼みを --park と同じに保留にして今の頼みを空ける
-    （deliver.park_marks）。保留の件を返す。保留にできなければ、訳を順番待ちの先頭の頼みの held の行で台帳に残し（trouble）、None
+    """回答待ち（--wait）のタスクを持つ部署の順番待ちに次のタスクが在るとき、そのタスクを --park と同じに保留にして今のタスクを空ける
+    （deliver.park_marks）。保留の件を返す。保留にできなければ、訳を順番待ちの先頭のタスクの held の行でログに残し（trouble）、None
     （check は HOLD を返し、待ち受けが間を置いて試し直す。一度しくじったまま渡さずに黙って待ち続けない）。
-    答え待ちのまま次を渡さないと、頼みの本文で日付まで待つと決めた頼みの後ろに、ほかの頼みが何日も積まれた（2026-10-31 から 4 日、
-    my_notes の業務改革。受付 481ed4）。保留の頼みが在る間、待ち受けは会話を空にも起動し直しもしないので（must_clear・restart_due）、
-    答えを返す会話の中身は残る。答え待ちの頼みは A2A の input-required に当たり、ほかの頼みを止めない。"""
-    why = attrs.get(deliver.WAITING_WHY) or "答え待ち"
+    回答待ちのまま次を渡さないと、タスクの本文で日付まで待つと決めたタスクの後ろに、ほかのタスクが何日も積まれた（2026-10-31 から 4 日、
+    my_notes の業務改革。タスク番号 481ed4）。保留のタスクが在る間、待ち受けは会話を空にも起動し直しもしないので（must_clear・restart_due）、
+    答えを返す会話の中身は残る。回答待ちのタスクは A2A の input-required に当たり、ほかのタスクを止めない。"""
+    why = attrs.get(deliver.WAITING_WHY) or "回答待ち"
     try:
         marks, entry = deliver.park_marks(attrs, why, now())
         provision.mark(got["cwd"], got["root"], marks, gitx)
     except (gitx.AttrError, gitx.GitError, OSError) as e:
-        trouble(f"答え待ちの頼み {attrs.get('ask')} を保留にできないので渡さずに待つ", e)
+        trouble(f"回答待ちのタスク {attrs.get('ask')} を保留にできないので渡さずに待つ", e)
         return None
     record = deliver.park_record(attrs, got["cwd"], why, now(), auto=AUTO_PARK)
     for inbox in dict.fromkeys(x for x in (got["inbox"], attrs.get("boss-inbox")) if x):
         try:
             deliver.log(inbox, record)
         except OSError as e:
-            filex.warn(f"注記: 受付 {entry['id']} を保留にしたことを {inbox} の台帳に書けない（{e}）")
+            filex.warn(f"注記: タスク番号 {entry['id']} を保留にしたことを {inbox} のログに書けない（{e}）")
     return entry
 
 
 def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: chat.host()[0],
             spawn=subprocess.Popen, restart=restart_first, key_of=role_hook.launch_key, unknot=untie, follow=follow_main, lag=lag_note):
-    """wake.watch に渡す check（受付の設計 4.2 の順）。me は clear_now に渡す（この会話の処理の番号）。spawn は --retire を起動する口。
+    """wake.watch に渡す check（タスク番号の設計 4.2 の順）。me は clear_now に渡す（この会話の処理の番号）。spawn は --retire を起動する口。
     restart は起動し直す口（restart_first）、key_of は会社の形の今の model・effort を読む口（role_hook.launch_key）。
-    unknot は返事待ちの輪をほどく口（untie。(got, 輪の頼みの並び) を受ける）。follow は always の部署の作業場をメインブランチの先頭へ
+    unknot は回答待ちの輪をほどく口（untie。(got, 輪のタスクの並び) を受ける）。follow は always の部署の作業場をメインブランチの先頭へ
     進める口（follow_main。(got, 属性) を受け、渡す字に添える文か None を返す）。lag は会話の裏の処理が動いていて進めないときに
     代わりに呼ぶ口（lag_note。同じ形）。"""
-    # fresh の部署をすぐ替わる訳で空にできないときは、前の会話のまま次の頼みを渡さず wake.HOLD を返す（watch が間を置いて見直す）。
-    # 順番待ちに次が在れば、渡さない訳を順番待ちの受付箱の台帳に 1 度だけ残す（段取りが台帳で見て、--nudge で動かせる）
-    told, untied, follows = set(), {}, {}   # follows: 順番待ちの先頭の頼み → 作業場を進めて添える文（follow）
+    # fresh の部署をすぐ替わる訳で空にできないときは、前の会話のまま次のタスクを渡さず wake.HOLD を返す（watch が間を置いて見直す）。
+    # 順番待ちに次が在れば、渡さない訳を順番待ちの受信箱のログに 1 度だけ残す（段取りがログで見て、--nudge で動かせる）
+    told, untied, follows = set(), {}, {}   # follows: 順番待ちの先頭のタスク → 作業場を進めて添える文（follow）
     finishing = []   # [終わりの印を見た時刻, その時の会話の記録の大きさ]（裏の処理が残って畳むのを待つ間の猶予と、会話が動いたかを測る）。
                      # 待つのをやめたか --retire を走らせたら [None]
 
@@ -1166,16 +1166,16 @@ def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: cha
                 told.add((waiting[0].get("id"), what, why))
                 deliver.log(got["inbox"], {"id": waiting[0].get("id"), "kind": "held", "at": now(), "place": got["cwd"],
                                            "session": got["session"], "detail": f"{what}（{why}）"})
-        except Exception as e2:  # 台帳に書けなくても待ち受けは止めない。訳は待ち受けの出力に残す
-            filex.warn(f"注記: {what}（{why}）。台帳にも書けない（{type(e2).__name__}: {e2}）")
+        except Exception as e2:  # ログに書けなくても待ち受けは止めない。訳は待ち受けの出力に残す
+            filex.warn(f"注記: {what}（{why}）。ログにも書けない（{type(e2).__name__}: {e2}）")
 
     def loose(attrs):
-        # 納品していない頼みを持ったまま止まっている間に、返事待ちが部署をまたいで輪になっていれば（knot）、輪の頼みを 1 つ作業の
-        # 部署へ回す（untie）。輪の部署はどれも、今の頼みを納品するまで順番待ちを渡さないので、誰も動かない（2026-10-18 に claude-plugins
-        # の割り振り・点検・見直しと、my_notes の調べもの・ノートの手入れで、段取りが --take でほどくまで 2〜6 時間止まった）。同じ頼みを回すのは、
+        # 結果報告していないタスクを持ったまま止まっている間に、回答待ちが部署をまたいで輪になっていれば（knot）、輪のタスクを 1 つ作業の
+        # 部署へ回す（untie）。輪の部署はどれも、今のタスクを結果報告するまで順番待ちを渡さないので、誰も動かない（2026-10-18 に claude-plugins
+        # の割り振り・点検・見直しと、my_notes の調べもの・ノートの手入れで、段取りが --take でほどくまで 2〜6 時間止まった）。同じタスクを回すのは、
         # 前に回した --take が 0 以外で終わった（ほかの待ち受けと取り合って負けた・頼み直せずに順番待ちへ戻した）ときだけ、
         # 最初の回を含めて UNTIE_TRIES 回まで。輪を読めないなど何が起きても、待ち受けは止めない（止めると渡す待ち受けが居なく
-        # なる）。ただし黙らず、訳を順番待ちの先頭の頼みの held の行で台帳に 1 度だけ残す（段取りが --tree と台帳で見る）
+        # なる）。ただし黙らず、訳を順番待ちの先頭のタスクの held の行でログに 1 度だけ残す（段取りが --tree とログで見る）
         try:
             if not wake.queued(got["inbox"], got["place"]):
                 return
@@ -1190,11 +1190,11 @@ def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: cha
             if tries and (len(tries) >= UNTIE_TRIES or tries[-1] and tries[-1].poll() in (None, 0)):
                 return
         except Exception as e:
-            return trouble("返事待ちの輪を確かめられない", e)
+            return trouble("回答待ちの輪を確かめられない", e)
         try:
             ran = unknot(got, edges)
         except Exception as e:
-            trouble(f"返事待ちの輪（受付 {edges[0][0]}）をほどけない", e)
+            trouble(f"回答待ちの輪（タスク番号 {edges[0][0]}）をほどけない", e)
             ran = None
         untied[edges[0][0]] = tries + [ran and ran[1]]   # 走らせられなかった回・落ちた回（None）も数え、次の確かめで回し直す
 
@@ -1204,46 +1204,46 @@ def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: cha
         if verdict:
             return verdict
         ask = attrs.get("ask")
-        parked = None   # この回に答え待ちのまま保留にした頼み（渡す字の頭に添える）
+        parked = None   # この回に回答待ちのまま保留にしたタスク（渡す字の頭に添える）
         if ask and attrs.get("delivered") != ask and attrs.get(deliver.WAITING) == ask and wake.queued(got["inbox"], got["place"]):
             with wake.ask_lock(got["inbox"], got["place"]):
-                # 錠の中で読み直す（読んだ後に納品していれば、納品済みの頼みを保留に移さない）
+                # 錠の中で読み直す（読んだ後に結果報告していれば、結果報告済みのタスクを保留に移さない）
                 attrs = attrs_of(got["cwd"])
                 ask = attrs.get("ask")
                 if ask and attrs.get("delivered") != ask and attrs.get(deliver.WAITING) == ask:
                     parked = park_waiting(got, attrs, now, trouble)
                     if parked is None:
-                        return wake.HOLD   # 保留にできなかった。訳は台帳の held の行に残し、間を置いて試し直す
+                        return wake.HOLD   # 保留にできなかった。訳はログの held の行に残し、間を置いて試し直す
                     attrs = attrs_of(got["cwd"])
                     ask = attrs.get("ask")
         if ask and attrs.get("delivered") != ask:
             if unseen(got, payload, attrs) and not any(r.get("kind") == "handed" and r.get("again") and r.get("id") == ask
                                                         and r.get("session") == got["session"] for r in deliver.records(got["inbox"])):
-                # 同じ会話へ渡し直すのは 1 度まで（記録を読み違えても、ターンごとに同じ頼みを重ねない）
+                # 同じ会話へ渡し直すのは 1 度まで（記録を読み違えても、ターンごとに同じタスクを重ねない）
                 deliver.log(got["inbox"], {"id": ask, "kind": "handed", "at": now(), "place": got["cwd"], "session": got["session"],
-                                           "again": "会話の記録に受付番号が無い（渡した字が届かなかった）"})
+                                           "again": "会話の記録にタスク番号が無い（渡した字が届かなかった）"})
                 return "wake", again_text(attrs, RUN)
             if (chat.event(payload) == "Stop" and attrs.get(wake.MOVE_TO) not in (None, "", attrs.get("account"))
                     and attrs.get(wake.REST) in (got["session"], "1")):
-                # --move がほかのアカウントへ移す印を付け、会話が納品の前に区切りと印した（--rest）。移して起動し直し、新しい会話が
-                # 頼みを続ける（--move の最初の文が頼みを渡す）。頼みの途中の会話は空にしない。移せなければ印を外し、この会話のまま続ける
+                # --move がほかのアカウントへ移す印を付け、会話が結果報告の前に区切りと印した（--rest）。移して起動し直し、新しい会話が
+                # タスクを続ける（--move の最初の文がタスクを渡す）。タスクの途中の会話は空にしない。移せなければ印を外し、この会話のまま続ける
                 key = restart_due(got, payload, attrs, key_of, at_rest=True)
                 if key and restart(got, key):
                     return "end", None
                 if not payload.get("background_tasks"):   # 裏の処理が残る間は、終わった後のターンの終わりでまた試す
                     provision.mark(got["cwd"], got["root"], {wake.REST: None}, gitx)
             if not payload.get("background_tasks"):
-                # 納品の前に子の返事を待ってターンを終えた部署（always の担当なども）も、輪の途中に入りうる
+                # 結果報告の前に子の返事を待ってターンを終えた部署（always の担当なども）も、輪の途中に入りうる
                 loose(attrs)
-            return None   # 未納品の頼みを持っている
+            return None   # 未結果報告のタスクを持っている
         if finishing and (finishing[0] is None or not attrs.get(wake.FINISHED)):
             return None   # 畳むのを待つ間に印が外れた（人の文が始めたターンなど）。畳まず、空にもせず、次のターンの終わりに任せる
         if chat.event(payload) == "Stop" and attrs.get(wake.FINISHED) and not wake.queued(got["inbox"], got["place"]):
             # 畳む部署が終わりと印した（--done）。fresh の /clear より先に見る（空にすると印の会話が居なくなる）。
             # 裏の処理が残っていれば、終わりの知らせで始まる次のターンの終わりに畳む。ただし終わらない裏の処理（入力を待ったまま
-            # 止まったコマンドなど）では次のターンが来ないので、wake.RETIRE_GRACE 秒を過ぎたら会話ごと止めて畳む（--done が納品・
-            # メインブランチへ入ったこと・返事待ちの無いことを確かめた後の処理で、頼みに要らない。2026-11-11 に my_notes の調べものが、
-            # 読む物の無い cat が入力を待つ裏の処理を残し、約 1 日畳まれなかった。受付 471732）
+            # 止まったコマンドなど）では次のターンが来ないので、wake.RETIRE_GRACE 秒を過ぎたら会話ごと止めて畳む（--done が結果報告・
+            # メインブランチへ入ったこと・回答待ちの無いことを確かめた後の処理で、タスクに要らない。2026-11-11 に my_notes の調べものが、
+            # 読む物の無い cat が入力を待つ裏の処理を残し、約 1 日畳まれなかった。タスク番号 471732）
             # 待つ間に会話が動いた（裏の処理の終わりの知らせで次のターンが始まった）なら、そのターンの終わりの待ち受けに任せる
             # （このターンの終わりの裏の処理の一覧は古く、動いている会話を止めない）。会話の記録の場所が分からなければ待てないので、
             # 前と同じく次のターンの終わりに任せる
@@ -1273,7 +1273,7 @@ def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: cha
         # 空にする・区切りの判定より先に進める（起動するときに読むファイルが替われば、名指しの印で区切りの起動し直しに間に合わせる）。
         # 裏の処理が動いている間は、その足元のファイルを替えず、進めていないことと遅れを添える（lag。空にできずに待つなら、
         # 次のターンの終わりの待ち受けがまた試す。前の会話のまま渡すなら、会話は遅れを知って受ける）
-        # 進めるのは順番待ちの先頭の頼みごとに 1 度（渡さずに待つ間は 5 秒ごとに見直すので、取り直しと台帳の行を重ねない）
+        # 進めるのは順番待ちの先頭のタスクごとに 1 度（渡さずに待つ間は 5 秒ごとに見直すので、取り直しとログの行を重ねない）
         waiting = wake.queued(got["inbox"], got["place"])
         first = waiting[0].get("id") if waiting else None
         if waiting and first not in follows:
@@ -1289,17 +1289,17 @@ def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: cha
                     if key and restart(got, key):
                         return "end", None   # 起動し直した会話の待ち受けが、次を渡す
         followed = follows.get(first) if waiting else None
-        kept = []   # 空にしないまま前の会話で次を渡す訳（渡す字の頭と台帳に添える。黙って前の会話のまま渡さない）
+        kept = []   # 空にしないまま前の会話で次を渡す訳（渡す字の頭とログに添える。黙って前の会話のまま渡さない）
         if must_clear(payload, attrs):
             children = open_children(got, attrs, read=_read_part(got))
             if children:
-                # 子の頼み（この会話が出して返事の来ていない頼み）が在る間は空にしない（持ち主の承認 dc0aa2: 受けた頼みも子の頼みも
-                # 全部閉じたターンの終わりに空にする）。子の納品で起きたターンの終わりに、閉じていれば空にする（起動するときに印を外す。woken）。
-                # 順番待ちの次の頼みは、空にしないまま前の会話で渡す（子の返事はこの会話で受ける）。前は渡さずに待ったので、子の頼みが
+                # 子のタスク（この会話が出して返事の来ていないタスク）が在る間は空にしない（持ち主の承認 dc0aa2: 受けたタスクも子のタスクも
+                # 全部閉じたターンの終わりに空にする）。子の結果報告で起きたターンの終わりに、閉じていれば空にする（起動するときに印を外す。woken）。
+                # 順番待ちの次のタスクは、空にしないまま前の会話で渡す（子の返事はこの会話で受ける）。前は渡さずに待ったので、子のタスクが
                 # 止まった部署の順番待ちに積まれると、待ちが部署から部署へつながって半日止まった（2026-10-18、claude-plugins の割り振り）
                 if not wake.queued(got["inbox"], got["place"]):
                     return None
-                kept.append(f"この会話が出した子の頼み（受付 {'・'.join(children)}）の返事を、この会話で受けるため")
+                kept.append(f"この会話が出した子のタスク（タスク番号 {'・'.join(children)}）の返事を、この会話で受けるため")
             else:
                 why = []
                 if clear_now(got, payload, attrs, h, me=me, why=why):
@@ -1317,7 +1317,7 @@ def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: cha
                 # 裏の処理は終わるまで何時間もかかりうる（2026-10-18 に見直しで、自分の行に当たり続ける pgrep の待ちが終わらなかった）。
                 # この待ち受けが持つ payload の裏の処理は、ターンの終わりの時の物で、待つ間に読み直せない
                 kept.append(why[0])
-        unrested = []   # 区切りで空にできなかった訳（次を渡すときに会話と台帳に添える。黙って前の会話のまま渡さない）
+        unrested = []   # 区切りで空にできなかった訳（次を渡すときに会話とログに添える。黙って前の会話のまま渡さない）
         if not kept and chat.event(payload) == "Stop" and attrs.get(wake.REST) and attrs[wake.REST] in (got["session"], "1"):
             # 区切りの印はこの会話が打った物だけ見る（前の会話の印が残っていても、持ち主と話している今の会話を起動し直さない）
             key = restart_due(got, payload, attrs, key_of, at_rest=True)
@@ -1329,23 +1329,23 @@ def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: cha
         if key and restart(got, key):
             return "end", None   # 会社の形の起動の設定が替わったので起動し直した。起動し直した会話の待ち受けが、次を渡す
         with wake.ask_lock(got["inbox"], got["place"]):
-            # 錠の中で読み直す（上で読んだ後に、--ask が窓に頼みを打っているかもしれない）
+            # 錠の中で読み直す（上で読んだ後に、--ask が窓にタスクを打っているかもしれない）
             if wake.pending(attrs_of(got["cwd"])):
                 return None
             item = wake.take(got["inbox"], got["place"])
             if item is None:
                 return None
-            # 次の頼みを受けたら、前の終わりの印は外す（終わりは、受けた頼みを済ませてから --done で印し直す）
+            # 次のタスクを受けたら、前の終わりの印は外す（終わりは、受けたタスクを済ませてから --done で印し直す）
             provision.mark(got["cwd"], got["root"], {**(item.get("marks") or {}), wake.FINISHED: None}, gitx)
         deliver.log(got["inbox"], {"id": item.get("id"), "kind": "handed", "at": now(), "place": got["cwd"],
                                    "session": got["session"], **({"unrested": unrested[0]} if unrested else {}),
                                    **({"kept": kept[0]} if kept else {}), **({"followed": followed} if followed else {})})
         text = item.get("line") or wake.wake_text([item])
         if parked:
-            text = (f"（受付 {parked['id']} は答え待ち〔{parked['why']}〕のまま、この部署の順番待ちに次の頼みが来たので、待ち受けが --park と"
-                    f"同じに保留にした。答えが出たら --deliver <要約> --for {parked['id']} で頼み元 {parked.get('boss') or '-'} へ返す）\n" + text)
+            text = (f"（タスク番号 {parked['id']} は回答待ち〔{parked['why']}〕のまま、この部署の順番待ちに次のタスクが来たので、待ち受けが --park と"
+                    f"同じに保留にした。答えが出たら --deliver <要約> --for {parked['id']} で依頼元 {parked.get('boss') or '-'} へ返す）\n" + text)
         if kept:
-            text = (f"（前の頼みを納品した会話を空にしないまま渡す: {kept[0]}。前の頼みで出した子の頼みの返事や裏の処理の知らせが"
+            text = (f"（前のタスクを結果報告した会話を空にしないまま渡す: {kept[0]}。前のタスクで出した子のタスクの返事や裏の処理の知らせが"
                     "届いたら、この会話で受ける。どれも閉じたターンの終わりに空にする）\n" + text)
         if followed:
             text = f"（{followed}）\n" + text
@@ -1358,10 +1358,10 @@ def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: cha
 
 
 def resume_from_wait(payload, attrs_of=_attrs, now=time.time):
-    """人の文でターンが始まった: 部署の会話が --wait で印した答え待ちを外す（答えを受けたので、止まる前のフックがまた納品を促す）。
+    """人の文でターンが始まった: 部署の会話が --wait で印した回答待ちを外す（答えを受けたので、止まる前のフックがまた結果報告を促す）。
     --rest の区切りの印と --done の終わりの印と --compact の区切りの印も外す（人と話している途中の会話を空にも畳みも compact もしない）。印を外すのは、場所の属性の会話（company.session）が文を
-    受けたときだけ（同じ場所のほかの会話の文では外さない）。答え待ちを外したら、場所の会社と頼み元の受付箱の台帳に kind resumed を
-    足す（頼みの状態を台帳から読めるように。docs/ledger.md）。"""
+    受けたときだけ（同じ場所のほかの会話の文では外さない）。回答待ちを外したら、場所の会社と依頼元の受信箱のログに kind resumed を
+    足す（タスクの状態をログから読めるように。docs/ledger.md）。"""
     cwd = payload.get("cwd") or os.getcwd()
     attrs = attrs_of(cwd)
     # 待ち受けが打った /compact で始まるターンでは、compact の区切りの印を外さない（外すと compact の後に続きをさせる者が居ない）
@@ -1396,11 +1396,11 @@ def ended_well(payload, attrs_of=_attrs):
 
 
 def resume_here(payload):
-    """人の文でターンが始まった（--resume。会話が文を読む前に走る）: 答え待ちと区切りの印を外す（resume_from_wait）。"""
+    """人の文でターンが始まった（--resume。会話が文を読む前に走る）: 回答待ちと区切りの印を外す（resume_from_wait）。"""
     try:
         resume_from_wait(payload)
     except (gitx.GitError, OSError) as e:
-        print(f"works-dispatch: 答え待ちの印を外せなかった（{e}）", file=sys.stderr)
+        print(f"works-dispatch: 回答待ちの印を外せなかった（{e}）", file=sys.stderr)
     return 0
 
 
@@ -1435,17 +1435,17 @@ def keep_job(got, attrs_of=_attrs):
 
 
 def woken(got, attrs_of=_attrs):
-    """待ち受けが会話を再開させる（納品・足しの知らせか、順番待ちの頼みを渡す）ときに、new の部署（役が fresh）なら、空にした印
+    """待ち受けが会話を再開させる（結果報告・足しの知らせか、順番待ちのタスクを渡す）ときに、new の部署（役が fresh）なら、空にした印
     （company.cleared）を外す。起動されたターンの文脈が会話に残るので、そのターンの終わりに待ち受けがまた空にする（must_clear）。今までは、
-    頼みを受けていないターン（社長室の納品で起動された業務改革など）の後も印が残り、次の頼みが前のターンの文脈のまま渡った
-    （my_notes の受付 f4ca34 で見つかった。6a9337）。人が窓に打ったターンでは外さない（持ち主と話している途中の会話を空にしない）。"""
+    タスクを受けていないターン（社長室の結果報告で起動された業務改革など）の後も印が残り、次のタスクが前のターンの文脈のまま渡った
+    （my_notes のタスク f4ca34 で見つかった。6a9337）。人が窓に打ったターンでは外さない（持ち主と話している途中の会話を空にしない）。"""
     attrs = attrs_of(got["cwd"])
     if attrs.get("fresh") == role.FRESH and attrs.get("cleared"):
         provision.mark(got["cwd"], got["root"], {"cleared": None}, gitx)
 
 
 def asking(attrs):
-    """受けた頼みがまだ閉じていない（company.ask が在り、company.delivered でない）か。--done・--rest の印は warm_marked が見る。"""
+    """受けたタスクがまだ閉じていない（company.ask が在り、company.delivered でない）か。--done・--rest の印は warm_marked が見る。"""
     return bool(attrs.get("ask")) and attrs.get("delivered") != attrs.get("ask")
 
 
@@ -1457,65 +1457,65 @@ def warm_marked(attrs):
 
 
 def awaited(got, attrs, records=None):
-    """この会話が返事か答えを待つ頼みの並び（keepalive の控えの鍵の一部）。出した頼みのうち閉じていない物（open_children）を
-    "child:<受付>" で、答え待ちのまま保留にした頼み（--wait --park）を "parked:<受付>" で並べる。どちらも、返事の納品の知らせか
+    """この会話が返事か答えを待つタスクの並び（keepalive の控えの鍵の一部）。出したタスクのうち閉じていない物（open_children）を
+    "child:<タスク番号>" で、回答待ちのまま保留にしたタスク（--wait --park）を "parked:<タスク番号>" で並べる。どちらも、返事の結果報告の知らせか
     答えでこの会話のターンが始まる（保留の間は、会話が --rest を打たない限り空にしない。references/rest.md）。"""
     return ([f"child:{c}" for c in open_children(got, attrs, records)]
             + sorted(f"parked:{p['id']}" for p in deliver.parked_of(attrs)))
 
 
 def work_of(got, attrs):
-    """keepalive の控えの鍵にする、この会話の終わっていない仕事のうち頼みの分の並び（受けた頼みが閉じていなければ "ask:<受付>" と、
+    """keepalive の控えの鍵にする、この会話の終わっていない仕事のうちタスクの分の並び（受けたタスクが閉じていなければ "ask:<タスク番号>" と、
     awaited）。空なら、仕事は終わっている。"""
     return ([f"ask:{attrs['ask']}"] if asking(attrs) else []) + awaited(got, attrs)
 
 
 def work_unwanted(got, attrs):
-    """keepalive を送らない場所の属性なら、その訳（台帳の keepalive の skipped の行の detail）。送ってよければ None。送るのは、
+    """keepalive を送らない場所の属性なら、その訳（ログの keepalive の skipped の行の detail）。送ってよければ None。送るのは、
     区切り（--rest・--compact）・終わり（--done）・起動し直し（--move --if-changed）の印が無く、仕事が終わっていない（work_of が
-    空でない）ときだけ（受付の設計の 3.4）。"""
+    空でない）ときだけ（タスク番号の設計の 3.4）。"""
     why = warm_marked(attrs)
     if why or work_of(got, attrs):
         return why
-    head = "今の頼みを納品し" if attrs.get("ask") else "頼みを受けておらず"
-    return f"{head}、閉じていない出した頼みも保留の頼みも無い"
+    head = "今のタスクを結果報告し" if attrs.get("ask") else "タスクを受けておらず"
+    return f"{head}、閉じていない出したタスクも保留のタスクも無い"
 
 
 def warm_log(got, attrs, tasks, now=time.time, **extra):
-    """受付箱の台帳に keepalive の行を残す（送った・上限で止めた・送らなかった。to が無いので知らせとしては読まれない）。"""
+    """受信箱のログに keepalive の行を残す（送った・上限で止めた・送らなかった。to が無いので知らせとしては読まれない）。"""
     row = {"kind": "keepalive", "at": now(), "place": got["cwd"], "session": got["session"], "ask": attrs.get("ask"),
            "tasks": tasks, **extra}
     try:
         deliver.log(got["inbox"], row)
     except OSError as e:
-        filex.warn(f"注記: keepalive を台帳に書けない（{e}）")   # 書けなくても送る・止める（控えの本数で上限は効く）
+        filex.warn(f"注記: keepalive をログに書けない（{e}）")   # 書けなくても送る・止める（控えの本数で上限は効く）
 
 
 class Warm:
-    """keepalive の時計（受付の設計の 3.4）。仕事が終わらないままターンを終えた会話に、プロンプトキャッシュの寿命が切れる
+    """keepalive の時計（タスク番号の設計の 3.4）。仕事が終わらないままターンを終えた会話に、プロンプトキャッシュの寿命が切れる
     前に、会社の形の keepalive の文を渡す（wake.watch の idle）。会話の記録（transcript_path）にターンの行（人の文か答え。type が user か assistant）が
     足されたら、会話が動いた（裏の処理の知らせや人の文でターンが始まった）ので、この待ちでは送らない（そのターンの終わりに張り直した
-    待ち受けが、その時の属性と台帳で決める。会話が動いたのは送らなくてよい形なので、台帳には書かない）。ターンの行でない行（手が空いた
+    待ち受けが、その時の属性とログで決める。会話が動いたのは送らなくてよい形なので、ログには書かない）。ターンの行でない行（手が空いた
     会話の要約 away_summary など）では止めない（wake.turned）。
     端末（ports.term）の窓の会話の状態は見ない（裏の処理が動いている間は、ターンを終えていても working と出るので、見ると 1 本も送らない。
-    2026-10-23 に my_notes の調べものが約 11 時間止まった間、keepalive は 0 本だった。my_notes の受付 f55a1b）。送る前に場所の属性を
+    2026-10-23 に my_notes の調べものが約 11 時間止まった間、keepalive は 0 本だった。my_notes のタスク f55a1b）。送る前に場所の属性を
     読み直し、work_unwanted が訳を返せば送らない。同じ会話が同じ仕事（tasks。裏の処理の id と work_of の並び）の間に続けて送るのは
     plan（keepalive_plan。借りるか買うかの部品の答え）が在れば、送る時刻は plan の due（無ければターンの終わりから conf の every 秒）、
     止めるのは plan の action が buy のとき。plan が無い（部品が無い・答えない）ときは conf の limit 本まで（wake.warm_state）。
     compact が真（部品が答えるか強制の線 line が分かる）なら、送る時刻に先に compact の判断を聞き（設計書
     docs/specs/2026-10-24-rent-or-buy-design.md の 6 の compact の指針。_compact）、打つなら keepalive は送らない。ended が真で強制の線が
     分かるなら、最初の周（ターンの終わり）に、文脈が強制の線に着いたかだけを 1 度見る（_turn_end。ターンの終わりには問わない）。送るたびと、止めた時と、鳴った時に work_unwanted の訳が出てやめた時と、
-    時計が誤りで止まった時に、台帳に keepalive の行を残す。送ったら控えに印を付ける（wake.waiting_kept。keepalive のターンで --tree の
+    時計が誤りで止まった時に、ログに keepalive の行を残す。送ったら控えに印を付ける（wake.waiting_kept。keepalive のターンで --tree の
     長い待ちの時計を戻さない）。"""
 
     def __init__(self, got, payload, conf, tasks, now=time.time, attrs_of=_attrs, plan=None, compact=False, fixed=None,
                  compact_with=None, line=None, ended=False, running=None):
         self.got, self.payload, self.conf, self.tasks, self.now, self.attrs_of = got, payload, conf, tasks, now, attrs_of
         self.running = running   # ターンの終わりに裏で動いていた処理の数（chat.running_tasks。分からなければ None）
-        self.plan, self.compact, self.fixed = plan, compact, fixed   # fixed は plan が無い訳（台帳の行に添える）
+        self.plan, self.compact, self.fixed = plan, compact, fixed   # fixed は plan が無い訳（ログの行に添える）
         self.ended = ended and line is not None   # ターンの終わりの強制の線の判断（_turn_end）をまだしていない
         self.line = line   # 強制の線（トークン。forced_line。分からなければ None）
-        self.compact_note = None   # compact を打たなかった訳（部品の reason か聞けなかった訳。台帳の keepalive の行に添える）
+        self.compact_note = None   # compact を打たなかった訳（部品の reason か聞けなかった訳。ログの keepalive の行に添える）
         self.failed = False   # この待ちで compact を打てなかった（ターンの終わりに打てなかったら、同じ周の送る時刻に打ち直さない）
         self.compact_with = compact_with or compact_now
         self.path = chat.transcript(payload)
@@ -1554,7 +1554,7 @@ class Warm:
 
     def _tick(self):
         if self._moved():
-            self.off = True   # 会話が動いた。送らなくてよいので台帳にも書かない（そのターンの終わりの待ち受けが改めて決める）
+            self.off = True   # 会話が動いた。送らなくてよいのでログにも書かない（そのターンの終わりの待ち受けが改めて決める）
             return None
         if self.ended:
             self.ended = False
@@ -1588,7 +1588,7 @@ class Warm:
         return self._send(attrs, state, self.conf["text"], **({"compact": self.compact_note} if self.compact_note else {}))
 
     def _send(self, attrs, state, text, **extra):
-        """text を送る（keepalive の文か compact の焦点の問い）。送った本数と費用の累計を控えに足し、台帳に行を残す。"""
+        """text を送る（keepalive の文か compact の焦点の問い）。送った本数と費用の累計を控えに足し、ログに行を残す。"""
         inbox, place, session = self.got["inbox"], self.got["place"], self.got["session"]
         spent = state["spent"] + (self.plan["rent"] if self.plan else 0)
         wake.warm_note(inbox, place, session, self.tasks, state["sent"] + 1, spent=spent)
@@ -1603,17 +1603,17 @@ class Warm:
     def _turn_end(self):
         """ターンの終わりの強制の線の判断。待ち受けが張った最初の周に 1 度だけ、文脈が強制の線に着いていれば問わずに打つ（_compact の
         forced_only）。打てば _compact と同じ組、ほかは None（送る時刻を待つ）。ターンの終わりには問わない（計画の 4.3。単独の要求が
-        1 本増え、多くが空振りだった。区切りは会話が --compact で印す）。台帳には打った時だけ書く（毎回のターンの終わりに書くと台帳が
-        埋まる）。順番待ちに頼みが在れば見ない（check が HOLD を返して渡すのを待っている頼みより先に打たない）。"""
+        1 本増え、多くが空振りだった。区切りは会話が --compact で印す）。ログには打った時だけ書く（毎回のターンの終わりに書くとログが
+        埋まる）。順番待ちにタスクが在れば見ない（check が HOLD を返して渡すのを待っているタスクより先に打たない）。"""
         attrs = self.attrs_of(self.got["cwd"])
         if work_unwanted(self.got, attrs):
-            return None   # 送る時刻に _tick が訳を台帳に残す
+            return None   # 送る時刻に _tick が訳をログに残す
         if wake.queued(self.got["inbox"], self.got["place"]):
             return None
         if not self.running and deliver.stop_verdict(self.payload, attrs, 0, RUN):
-            # 納品していない頼みが在り、裏の処理も無い: orders の Stop フックがこのターンの終わりを差し戻している（ターンは終わっていない）か、
+            # 結果報告していないタスクが在り、裏の処理も無い: orders の Stop フックがこのターンの終わりを差し戻している（ターンは終わっていない）か、
             # 入力の待ち行列に残った知らせで会話がすぐ再開する（再開しなければ Late が差し戻しを送る）。打たない
-            # （2026-10-26 の見渡し。受付 3ddd8e）
+            # （2026-10-26 の見渡し。タスク番号 3ddd8e）
             return None
         state = wake.warm_state(self.got["inbox"], self.got["place"], self.got["session"], self.tasks)
         if state["stopped"]:
@@ -1637,7 +1637,7 @@ class Warm:
             if found or why:
                 self.compact_note = found.get("reason") if found else why
             return None
-        turn = {"when": "turn-end"} if forced_only else {}   # 台帳の行で、ターンの終わりの判断を送る時刻の判断と分ける
+        turn = {"when": "turn-end"} if forced_only else {}   # ログの行で、ターンの終わりの判断を送る時刻の判断と分ける
         if found.get("consult"):
             wake.compact_note(inbox, place, session, asked=True, **kept)
             return (self._send(attrs, state, CONSULT_TEXT, status="asked", compact=found.get("reason")),)
@@ -1657,7 +1657,7 @@ class Warm:
         provision.mark(self.got["cwd"], self.got["root"], {wake.COMPACT: None, wake.COMPACT_FOCUS: None}, gitx)
         wake.compact_note(inbox, place, session, **kept)
         if failed == MOVED:
-            self.off = True   # 会話が動いた。送らなくてよいので台帳にも書かない（_tick と同じ）
+            self.off = True   # 会話が動いた。送らなくてよいのでログにも書かない（_tick と同じ）
             return (None,)
         self.compact_note, self.failed = f"compact を打てなかった（{failed}）", True
         return None
@@ -1702,8 +1702,8 @@ class Late:
 
 
 def late_for(got, payload, attrs_of=_attrs, shells=chat.background_shells, again=False):
-    """この待ち受けが差し戻しを遅れて送る（Late）なら Late、送らないなら None。送るのは、ターンの終わり（Stop）に、部署が納品の前か後の
-    頼みを持ち、裏で動いている処理が無く（数が分からないときも）、入力の待ち行列に積まれた物が在って、Stop フックが差し戻さなかった
+    """この待ち受けが差し戻しを遅れて送る（Late）なら Late、送らないなら None。送るのは、ターンの終わり（Stop）に、部署が結果報告の前か後の
+    タスクを持ち、裏で動いている処理が無く（数が分からないときも）、入力の待ち行列に積まれた物が在って、Stop フックが差し戻さなかった
     ときだけ（chat.resumers が待ち行列の数を返した形）。会話の記録の場所が分からなければ、会話が動いたかを見られないので送らない。
     again（待っている間に今の版の待ち受けに替わった。warm_for と同じ）なら送らない（ターンの終わりの時刻と記録の位置は前の版の
     待ち受けしか知らず、替わった時から測ると、もう動いている会話のターンの途中に差し戻しを入れうる）。"""
@@ -1718,18 +1718,18 @@ def late_for(got, payload, attrs_of=_attrs, shells=chat.background_shells, again
 def warm_for(got, payload, conf_of=role_hook.keepalive_of, attrs_of=_attrs, shells=chat.background_shells, now=time.time, again=False,
              line_of=forced_line):
     """この待ち受けが keepalive を送るなら Warm、送らないなら None。送るのは、その場所の役か受け持ちが rent-or-buy を切っておらず（rent_or_buy = false を書いていない）、会話の記録の
-    場所が分かり、ターンの終わり（Stop）に、区切り・終わり・起動し直しの印が無く、仕事が終わっていない（受けた頼みがまだ閉じていないか、
-    出した頼みか保留の頼みの返事を待つ。work_of）ときだけ。裏の処理が動いているかでは決めない（持ち主 2026-10-24「その裏作業が
-    あればじゃなくて。ずっとのほうがいいんじゃないの」。my_notes の受付 144229 と足し af82b2。司令塔は部署へ頼みを出して納品を待ちながら
-    ターンを終えるので、裏の処理はたいてい無い）。頼みを受けていない窓口も、出した頼みの返事を待つ間は送る。待つ物（tasks。控えの鍵）は、
+    場所が分かり、ターンの終わり（Stop）に、区切り・終わり・起動し直しの印が無く、仕事が終わっていない（受けたタスクがまだ閉じていないか、
+    出したタスクか保留のタスクの返事を待つ。work_of）ときだけ。裏の処理が動いているかでは決めない（持ち主 2026-10-24「その裏作業が
+    あればじゃなくて。ずっとのほうがいいんじゃないの」。my_notes のタスク 144229 と足し af82b2。司令塔は部署へタスクを出して結果報告を待ちながら
+    ターンを終えるので、裏の処理はたいてい無い）。タスクを受けていない窓口も、出したタスクの返事を待つ間は送る。待つ物（tasks。控えの鍵）は、
     動いている裏の処理の id（数しか分からなければ "count:<数>"）と work_of の並びで、替われば送った本数を数え直す。
-    送らないときは、訳を台帳に keepalive の skipped の行で 1 行残す。残すのは次のターンの終わりだけ
-    （ほかは keepalive に関わらない。全部に書くと台帳が埋まる）:
-    - rent-or-buy の効く場所で、裏の処理か、閉じていない受けた頼み・出した頼み・保留の頼みが在る（印か会話の記録の場所で送らない）か、
+    送らないときは、訳をログに keepalive の skipped の行で 1 行残す。残すのは次のターンの終わりだけ
+    （ほかは keepalive に関わらない。全部に書くとログが埋まる）:
+    - rent-or-buy の効く場所で、裏の処理か、閉じていない受けたタスク・出したタスク・保留のタスクが在る（印か会話の記録の場所で送らない）か、
       裏の処理が在って仕事が終わった
-    - rent-or-buy を切った部署か、寿命の値が読めない部署で、納品していない頼みを受けて裏の処理を待つ
+    - rent-or-buy を切った部署か、寿命の値が読めない部署で、結果報告していないタスクを受けて裏の処理を待つ
     ターンの終わりに裏の処理を残したかは、--tree が長く動かない部署を出すために、毎回控えに書く（wake.waiting_note）。again は前の版の
-    待ち受けから、待っている間に替わった（hop）印で（起動の直後に替わった時は真にならない。main）、そのフックの入力は前の版が控えと台帳に書いた物なので、どちらも書き直さない。"""
+    待ち受けから、待っている間に替わった（hop）印で（起動の直後に替わった時は真にならない。main）、そのフックの入力は前の版が控えとログに書いた物なので、どちらも書き直さない。"""
     if chat.event(payload) != "Stop":
         return None
     count = chat.running_tasks(payload, shells)
@@ -1742,7 +1742,7 @@ def warm_for(got, payload, conf_of=role_hook.keepalive_of, attrs_of=_attrs, shel
     except OSError as e:
         filex.warn(f"注記: 裏の処理を残したターンの控えを書けない（{e}）")   # --tree に長い待ちが出ないだけ
     conf = conf_of(got["cwd"], attrs, read=chat.read_rate(chat.last_model(payload)))   # 上限は会話のモデルの読みの値段で決める
-    work = work_of(got, attrs) if conf else []   # 台帳を読む（awaited）のは keepalive を送りうる場所だけ
+    work = work_of(got, attrs) if conf else []   # ログを読む（awaited）のは keepalive を送りうる場所だけ
     why = work_unwanted(got, attrs) if conf else "rent-or-buy を切っている（役か受け持ちの rent_or_buy = false）か、会社の形か寿命の値が読めない"
     if not why and not chat.transcript(payload):
         why = "会話の記録の場所が分からず、会話が動いたかを見られない"
@@ -1795,8 +1795,8 @@ HANDED_OVER = "WORKS_DISPATCH_WAKE_FROM"   # 前の版の待ち受けから替�
 def newer_self(script=__file__, look=installed.look, posix=os.name != "nt"):
     """今入っている版の wake_hook.py が、この待ち受けの版と別の置き場に在れば、そのパス（無い・この版なら None）。
     /reload-plugins は裏で待っている待ち受けを止めないので（nodes/refresh.py）、版を上げる前に立った待ち受けは、何時間も前の版のまま
-    頼みを渡しうる（2026-10-21 に my_notes の調べものへ、0.103.1 で足した作業場を進める直しの無い前の版が、入ってから 9 時間半後に渡した。
-    my_notes の受付 35aa1b）。環境の乗り換えた先の印（installed.HOPPED）は見ない（dispatch.py の乗り換えた先が起動した会話にも継がれている）。
+    タスクを渡しうる（2026-10-21 に my_notes の調べものへ、0.103.1 で足した作業場を進める直しの無い前の版が、入ってから 9 時間半後に渡した。
+    my_notes のタスク 35aa1b）。環境の乗り換えた先の印（installed.HOPPED）は見ない（dispatch.py の乗り換えた先が起動した会話にも継がれている）。
     Windows では替わらない（os.execv が呼んだ側に先に戻るので子として起動するしかなく、子の親が会話の処理でなくなり、会話が終わっても
     子が残って生きた待ち受けに見え続ける）。"""
     if not posix:
@@ -1876,13 +1876,13 @@ def main(argv=None, stdin=sys.stdin, err=sys.stderr, newer=newer_self, jump=hop,
         return 0
     if chat.in_subagent(payload):
         # サブエージェントの compact の SessionStart。待ち受けは本体の会話に 1 本だけ。立てると本体の待ち受けを替え、keepalive の時計を
-        # 落とし（Stop でないので持たない。受付 5ccb69 の部署では 21 分間に 9 回替わり、1 本も送られなかった）、知らせをサブエージェントへ渡しうる
+        # 落とし（Stop でないので持たない。タスク番号 5ccb69 の部署では 21 分間に 9 回替わり、1 本も送られなかった）、知らせをサブエージェントへ渡しうる
         return 0
     if argv[:1] == ["--resume"]:
         return resume_here(payload)
     if argv[:1] == ["--pause"]:
         return pause_here(payload)
-    # 前の版の待ち受けから替わった（hop）。フックの入力は何時間も前の物なので、ターンの終わりの後始末（ended_well）はもう済んでいて、
+    # 前の版の待ち受けから替わった（hop）。フックの入力は何時間も前の物なので、ターンの終わりの後始末（ended_well）はもう完了していて、
     # 繰り返さない。印は外す（ここから起動する --retire などの子に継がせない）
     handed = env.pop(HANDED_OVER, None)
     if not handed:
@@ -1920,8 +1920,8 @@ def main(argv=None, stdin=sys.stdin, err=sys.stderr, newer=newer_self, jump=hop,
                "from": str(pathlib.Path(__file__).resolve().parent.parent), "to": str(pathlib.Path(to).parent.parent)}
         try:
             deliver.log(got["inbox"], row)   # exec の後には書けないので先に書く
-        except OSError as e:  # 台帳に書けなくても替わる
-            filex.warn(f"注記: 待ち受けを今の版に替えたことを台帳に書けない（{e}）", err)
+        except OSError as e:  # ログに書けなくても替わる
+            filex.warn(f"注記: 待ち受けを今の版に替えたことをログに書けない（{e}）", err)
         try:
             return jump(to, argv, payload, token)
         except OSError as e:
@@ -1930,11 +1930,11 @@ def main(argv=None, stdin=sys.stdin, err=sys.stderr, newer=newer_self, jump=hop,
             try:
                 deliver.log(got["inbox"], {**row, "at": now(), "status": "failed", "detail": str(e)})
             except OSError as e2:
-                filex.warn(f"注記: 替われなかったことを台帳に書けない（{e2}）", err)
+                filex.warn(f"注記: 替われなかったことをログに書けない（{e2}）", err)
             return None
     # 前の版で立った待ち受けは、keepalive と compact を聞く前に今の版へ替わる。替わった先はフックの入力を初めから扱う（印を渡さない）。
     # 聞いてから替わると、替わった先が keepalive を聞き直し（2026-10-24 の判断の記録で、10 秒以内の同じ聞き直し 98 組の全部が替わった
-    # 行と重なった。my_notes の受付 b527a1）、ターンの終わりの compact の判断は前の版の Warm ごと捨てられていた
+    # 行と重なった。my_notes のタスク b527a1）、ターンの終わりの compact の判断は前の版の Warm ごと捨てられていた
     early = [] if handed else [True]   # 起動の直後に今の版を見た（読み始めの check では見直さない）
     if early:
         to = look()
@@ -1944,18 +1944,18 @@ def main(argv=None, stdin=sys.stdin, err=sys.stderr, newer=newer_self, jump=hop,
                 return code
     try:
         warm = warm_for(got, payload, again=bool(handed))
-    except Exception as e:  # keepalive を決められなくても、頼みと納品の知らせは待つ
+    except Exception as e:  # keepalive を決められなくても、タスクと結果報告の知らせは待つ
         filex.warn(f"注記: keepalive を送るかを決められないので送らない（{type(e).__name__}: {e}）", err)
         warm = None
     try:
         late = late_for(got, payload, again=bool(handed))
-    except Exception as e:  # 遅れた差し戻しを決められなくても、頼みと納品の知らせは待つ
+    except Exception as e:  # 遅れた差し戻しを決められなくても、タスクと結果報告の知らせは待つ
         filex.warn(f"注記: 待ち行列に残った知らせで会話が再開しないときの差し戻しを決められない（{type(e).__name__}: {e}）", err)
         late = None
     idle = (lambda: late() or (warm() if warm else None)) if late else warm
 
     def check():
-        # 頼みを渡すか空にする前に、今入っている版に替わる（替わった先の待ち受けが、同じ順番待ちと台帳の読んだ所から続ける）
+        # タスクを渡すか空にする前に、今入っている版に替わる（替わった先の待ち受けが、同じ順番待ちとログの読んだ所から続ける）
         found = there == [] and not (early and early.pop()) and look()
         if found:
             there.append(found)

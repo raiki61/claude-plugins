@@ -16,7 +16,7 @@ GH_TOKEN に入れる 1 行（role.env_line）を足す。会話の Bash がコ�
 
 部署の会話で /clear・compact・resume をすると会話の id が変わる（source が clear・compact・resume のときのフックの入力の
 session_id）。そのとき部署の属性 company.session を新しい id に書き直す（refresh_session）。古い id のままだと、--ask が会話の
-動き出しを見られず、Stop フックが部署の会話を別の会話と見て納品を促さず、落ちた部署を戻す attach が前の会話を戻した。
+動き出しを見られず、Stop フックが部署の会話を別の会話と見て結果報告を促さず、落ちた部署を戻す attach が前の会話を戻した。
 新しく起動した会話（startup）では書かない（部署の場所で人が別の会話を開いても、部署の会話を取り違えない）。本社（代表の clone）では、
 --desk が書いた会話の処理の番号（company.pid）がこのフックの親の処理に在るときだけ書く（持ち主の会話がほかにも居るので、窓口の
 会話と同じ処理の /clear だけを窓口の続きと見る）。
@@ -31,19 +31,19 @@ works-dispatch-role-<会話の id>）と違えば、今の文を足す（会社�
 
 足す文がフックの上限（chat.CONTEXT_LIMIT 字）を超えると、Claude Code は文を会話の場所のファイルに置き、会話には頭の
 chat.CONTEXT_PREVIEW 字と置き場のパスだけを入れ、そのファイルを読めとは言わない（https://code.claude.com/docs/en/hooks ）。役の
-本文の後ろの手順（--land・--done・担当者の決まり）が黙って落ちる（2026-10-29、頼み 79eacf で役の本文を英語にして、業務改革の部署で
-10,185 字になった。頼み 9f790e）ので、役の文を作り直すたび（SessionStart と、changed が今の文を足すとき）に字数を受付箱に控え
+本文の後ろの手順（--land・--done・担当者の決まり）が黙って落ちる（2026-10-29、タスク 79eacf で役の本文を英語にして、業務改革の部署で
+10,185 字になった。タスク 9f790e）ので、役の文を作り直すたび（SessionStart と、changed が今の文を足すとき）に字数を受信箱に控え
 （note_size → health.note_size）、--tree と --todo の注記に出す。additionalContext に出す文が超えていれば、頭に置き場のファイルを
 読めという 1 行を足す（fit。頭の字は会話に入る。待ち受けが再開させる字〔Stop のフックの差し戻し〕には上限の記述が無いので足さない）。
 
 窓口・部署・部署でない会話のどれにも、ほかの会社のリポジトリのファイルを直に書き換えず --ask でその会社に頼む 1 文（OTHER_REPO）を
 足す（窓口と部署は役の文〔text_for〕の末尾、部署でない会話は HINT の後ろ）。持ち主に頼まれて他社の本社の作業場に直に書くと、その会社に
-commit していない変更が残り、その会社の会話の納品や main に入れるのが止まった（2026-11-16 の my_notes。頼み 9ba857）。
+commit していない変更が残り、その会社の会話の結果報告や main に入れるのが止まった（2026-11-16 の my_notes。タスク 9ba857）。
 
 会社（会社の形の在るリポジトリ。読み方は上と同じ tree.read_info）の場所で、役の本文を足さない会話（部署の属性の無い作業場の会話、
 本社の窓口でない会話）には、ほかの会社への頼み方の 1 行（HINT。--ask <会社の名前> でその会社の窓口に届く）を足す。本社で窓口の名前を
 名乗った（claude --name）窓口でない会話には、前の窓口の会話を継ぐなら --desk で席を取り直す 1 行（DESK_HINT）も足す。SendMessage で
-頼むと受付の台帳に頼み元が残らず、受けた側が返し先を覚えておくしかなかった（2026-10-17 に guided-resolver のブランチの会話が my_notes の
+頼むとタスク番号のログに依頼元が残らず、受けた側が返し先を覚えておくしかなかった（2026-10-17 に guided-resolver のブランチの会話が my_notes の
 段取りに頼んだ）。会社になる前から動いている会話にも届くよう、UserPromptSubmit でも、この会話にまだ何も足していなければ足す
 （会社でない場所では何も書かないので、会社になった後のターンで届く。その代わり、会社でない git の場所の会話ではターンごとに会社の形を
 読み直す git が 2〜3 回走る）。会社でないリポジトリの会話には何も足さない。
@@ -80,18 +80,18 @@ RUN = " ".join(shlex.quote(pathlib.Path(x).as_posix()) for x in (sys.executable,
 
 # 部署でない会話に足す、ほかの会社への頼み方（毎回の起動の量に入るので 1 行に保つ）
 HINT = ("works-dispatch: ここは会社「{company}」のリポジトリだが、この会話は部署ではない。ほかの会社に頼むときは SendMessage でなく "
-        "`{run} --ask <会社の名前> --text <頼み>` を打つ（その会社の窓口に届き、受付の台帳に頼み元が残って、納品はこの会話の "
+        "`{run} --ask <会社の名前> --text <タスク>` を打つ（その会社の窓口に届き、タスク番号のログに依頼元が残って、結果報告はこの会話の "
         f"{term.NAME} の窓に返る。会社と仕事ごとの宛て方は同じコマンドの `--tree`）。部署や PR の会話への返事の要らない一言も、"
         f"{term.NAME} のペインに直に打たず `{{run}} --say <宛先> --text <知らせ>` で送る。{{other}}")
 # ほかの会社のリポジトリに直に書かせない 1 文（窓口・部署・部署でない会話のどれにも足す）。2026-11-16 に works-factory の窓口が、持ち主に
-# 「日記か my_notes に書いておいて」と頼まれ、my_notes の本社の作業場の日記に直に書いて commit せずに残し、my_notes の司令塔の納品の
-# 検査（本社の作業場に commit していない変更が有ると止める）が約 2 時間止まった（頼み 9ba857）。同じ日の朝の日記は --ask で my_notes に
-# 頼み、my_notes の部署がブランチで書いて main に入れていた（my_notes の 12f33fcd2）
+# 「日記か my_notes に書いておいて」と頼まれ、my_notes の本社の作業場の日記に直に書いて commit せずに残し、my_notes の司令塔の結果報告の
+# 検査（本社の作業場に commit していない変更が有ると止める）が約 2 時間止まった（タスク 9ba857）。同じ日の朝の日記は --ask で my_notes に
+# タスク、my_notes の部署がブランチで書いて main に入れていた（my_notes の 12f33fcd2）
 OTHER_REPO = ("ほかの会社のリポジトリ（会社の形を持つ別のリポジトリの clone とその worktree。この会話の会社の本社と部署の作業場は入らない）のファイルは、"
-              "持ち主に書いてと頼まれたときも直に書き換えず、`{run} --ask <会社の名前> --text <頼み>` でその会社に頼む"
+              "持ち主に書いてと頼まれたときも直に書き換えず、`{run} --ask <会社の名前> --text <タスク>` でその会社に頼む"
               "（その会社の部署がブランチで書いて main に入れる。直に書くと、その会社の本社の作業場に commit していない変更が残り、"
-              "その会社の会話の納品や main に入れるのが止まる）。")
-# 部署の会話に、Bash の TMPDIR を会話の置き場に向けた（put_tmpdir）ときに足す 1 文。TMPDIR を読まずに /tmp を直に書く手を減らす（頼み 96620c。
+              "その会社の会話の結果報告や main に入れるのが止まる）。")
+# 部署の会話に、Bash の TMPDIR を会話の置き場に向けた（put_tmpdir）ときに足す 1 文。TMPDIR を読まずに /tmp を直に書く手を減らす（タスク 96620c。
 # 2026-11-28 に / を埋めた /tmp の大きな物〔review-venv・sweepvenv-・takt- など〕は、ツールでなく会話が /tmp を直に書いて作った物だった）
 # terms: english-begin
 TMPDIR_NOTE = ("This conversation's Bash has TMPDIR set to {where}. It is removed with the conversation, and folding the department "
@@ -99,9 +99,9 @@ TMPDIR_NOTE = ("This conversation's Bash has TMPDIR set to {where}. It is remove
                "they outlive the conversation, and on 2026-11-28 they filled the disk.")
 # terms: english-end
 # 本社（代表の clone）の、窓口の席を持たない会話に HINT の後ろに足す 1 行。窓口の会話を開き直した会話が席を取り直さないと、待ち受けが
-# 張られず、納品が渡らない（前の版では予備の道の打ち込みで人の入力フィールドに入った。2026-10-30 の my_notes の司令塔。受付 d46e09、頼み 2827a8）
+# 張られず、結果報告が渡らない（前の版では予備の道の打ち込みで人の入力フィールドに入った。2026-10-30 の my_notes の司令塔。タスク番号 d46e09、タスク 2827a8）
 DESK_HINT = ("works-dispatch: この本社の窓口の席は窓口「{name}」の会話（会話 {session}）が持つ。前の窓口の会話を継ぐなら "
-             "`{run} --desk` で席を取り直す（席の無い会話には待ち受けが張られず、納品は台帳に置かれるだけでこの会話には渡らない。"
+             "`{run} --desk` で席を取り直す（席の無い会話には待ち受けが張られず、結果報告はログに置かれるだけでこの会話には渡らない。"
              "前の会話がまだ動いていると断られたら、出力のとおりにその会話を終えてから打ち直す）。")
 
 
@@ -127,7 +127,7 @@ def put_env(attrs, env):
 
 def put_tmpdir(attrs, env, posix=os.name != "nt"):
     """部署の会話の Bash の一時の置き場（TMPDIR）を、その会話の裏の処理の置き場の中（$CLAUDE_JOB_DIR/tmp/tmpdir）に向ける 1 行を
-    CLAUDE_ENV_FILE に足す（頼み 96620c。部署が /tmp に置いた venv や build の物が会話の後も残り、/ を埋めた）。その場所は会話を消すと
+    CLAUDE_ENV_FILE に足す（タスク 96620c。部署が /tmp に置いた venv や build の物が会話の後も残り、/ を埋めた）。その場所は会話を消すと
     一緒に消え、部署を畳むときの一時の置き場の写し（clean.keep_tmp）も写さない。足した場所を返す。部署でない・裏の会話でない
     （CLAUDE_JOB_DIR が無い）・Windows（Git Bash に Windows の形のパスを渡さない）ときは足さずに None。"""
     path, job = env.get(chat.ENV_FILE), env.get(chat.JOB_ENV)
@@ -206,8 +206,8 @@ def launch_key(cwd, attrs, env=os.environ):
 
 def keepalive_of(cwd, attrs, env=os.environ, read=chat.CACHE_READ_RATE):
     """その場所の部署か窓口の keepalive（role.keepalive_for の {every, text, ttl, limit}）。送らない・会社の形を読めない・属性に役が無いときは
-    None。寿命の値が読めずに送らないときは、その訳を注記に出す。read は会話のモデルのキャッシュの読みの倍率。窓口も読む（頼みは
-    受けないが、出した頼みの返事を待つ間に送る。wake_hook.warm_for）。窓口は部署でないので受け持ちを引かず、役の値だけで決める
+    None。寿命の値が読めずに送らないときは、その訳を注記に出す。read は会話のモデルのキャッシュの読みの倍率。窓口も読む（タスクは
+    受けないが、出したタスクの返事を待つ間に送る。wake_hook.warm_for）。窓口は部署でないので受け持ちを引かず、役の値だけで決める
     （--move・--desk が窓口を起動する設定〔role.write_desk_settings〕と寿命を揃える。launch_key と同じ）。"""
     found = _role_duty(cwd, attrs, env)
     if not found:
@@ -274,7 +274,7 @@ def text_for(cwd, env=os.environ, attrs=None):
     name = role.current(shape, attrs["role"])
     company = info.get("name") or os.path.basename(os.path.normpath(root))
     duty = next((x for x in info.get("skills", []) if attrs.get("name") and x.get("name") == attrs["name"]), None) \
-        or role.asked_of(info.get("skills", []), attrs.get("name"))   # 頼みごとの部署（per-ask）は受け持ちの名前で始まる
+        or role.asked_of(info.get("skills", []), attrs.get("name"))   # タスクごとの部署（per-ask）は受け持ちの名前で始まる
     head_office = gitx.is_main_worktree(cwd) is True
     text = role.context(name, shape["roles"].get(name), company, duty, head_office, attrs.get("lifecycle"), shape["shared"])
     if attrs.get("name"):
@@ -288,40 +288,40 @@ def text_for(cwd, env=os.environ, attrs=None):
 
 def commands_text(dept, ephemeral, desk=False):
     """部署の会話に足す、よく打つコマンドの全文。部署の会話はこれらを打つたびにスキルの別ファイル（deliver.md・land.md・clean.md）を
-    読んでいた（2026-10-22〜29 の会話の記録で、スキルとして読んだ別ファイルの字数の 7 割がこの 3 本。頼み af40f6）ので、字を渡して読まずに済ませる。
-    本社の窓口（desk）には、納品・main に入れる・終わりの印を足さず、頼む・足す・知らせるだけを足す。足す・知らせるは、ほかの会話の
-    herdr のペインに直に打つ（pane send-text・pane run）代わりの口（2026-10-23〜29 に guided-resolver の窓口が、PR の会話への頼み・
-    再開の合図・返しを 52 回直に打っていた。受付 23101c）。"""
-    talk = [f"- 頼む: {RUN} --ask <宛先> --text <頼み>（長い頼みは --text の代わりに --brief <ファイル>）",
-            f"- 頼んだ後の変更・足し・取り下げ: {RUN} --note <受付> --text <足し>",
+    読んでいた（2026-10-22〜29 の会話の記録で、スキルとして読んだ別ファイルの字数の 7 割がこの 3 本。タスク af40f6）ので、字を渡して読まずに済ませる。
+    本社の窓口（desk）には、結果報告・main に入れる・終わりの印を足さず、頼む・足す・知らせるだけを足す。足す・知らせるは、ほかの会話の
+    herdr のペインに直に打つ（pane send-text・pane run）代わりの口（2026-10-23〜29 に guided-resolver の窓口が、PR の会話へのタスク・
+    再開の合図・返しを 52 回直に打っていた。タスク番号 23101c）。"""
+    talk = [f"- 頼む: {RUN} --ask <宛先> --text <タスク>（長いタスクは --text の代わりに --brief <ファイル>）",
+            f"- 頼んだ後の変更・足し・中止: {RUN} --note <タスク番号> --text <足し>",
             f"- 返事の要らない知らせ（一言・再開の合図・PR の会話への連絡）: {RUN} --say <部署の名前かブランチか #PR の番号> --text <知らせ>"
-            f"（ほかの会話の {term.NAME} のペインに直に打たない。--say も窓には打たず、台帳から待ち受けが裏で渡す。/model・/exit など / で始まる字は送らず、"
+            f"（ほかの会話の {term.NAME} のペインに直に打たない。--say も窓には打たず、ログから待ち受けが裏で渡す。/model・/exit など / で始まる字は送らず、"
             "会社の形と --move・--retire で替える）"]
     if desk:
         lines = talk
     else:
-        lines = [f"- 納品: {RUN} --deliver <要約のファイル>（納品した頼みの続きを返し直すときは --again を足す）",
-                 f"- main に入れる: {RUN} --land {shlex.quote(dept)}（Bash の run_in_background で打ち、終わりの知らせで結果を見る。自動の権限の判定〔auto mode〕に止められたら打ち直さず、納品で窓口に知らせる）",
+        lines = [f"- 結果報告: {RUN} --deliver <要約のファイル>（結果報告したタスクの続きを返し直すときは --again を足す）",
+                 f"- main に入れる: {RUN} --land {shlex.quote(dept)}（Bash の run_in_background で打ち、終わりの知らせで結果を見る。自動の権限の判定〔auto mode〕に止められたら打ち直さず、結果報告で窓口に知らせる）",
                  *talk]
         if ephemeral:
-            lines.append(f"- 終わりの印（納品して main に入れ終えたら）: {RUN} --done")
+            lines.append(f"- 終わりの印（結果報告して main に入れ終えたら）: {RUN} --done")
     return ("\n\nworks-dispatch のコマンド（この字のまま打つ。打つ前にスキル /works-dispatch:dispatch や別ファイルを読まない。"
             "断られたら出力の訳どおりに直して打ち直し、それで直せないときと、ほかのコマンドを打つときだけスキルを読む）:\n" + "\n".join(lines))
 
 
-# 保留にした頼みの行の頭（役の本文の控え〔_digest〕は、ここから後ろを見ない）
-PARKED_HEAD = "\n\nこの部署が答え待ちのまま保留にした頼み（今の頼みとは別。台帳では答え待ちのまま閉じていない）:\n"
+# 保留にしたタスクの行の頭（役の本文の控え〔_digest〕は、ここから後ろを見ない）
+PARKED_HEAD = "\n\nこの部署が回答待ちのまま保留にしたタスク（今のタスクとは別。ログでは回答待ちのまま閉じていない）:\n"
 
 
 def parked_text(attrs):
-    """保留にした頼み（--wait --park）が在れば、会話の始まりに足す行。/clear の後の会話も、答え待ちの頼みと返し方を知る。"""
+    """保留にしたタスク（--wait --park）が在れば、会話の始まりに足す行。/clear の後の会話も、回答待ちのタスクと返し方を知る。"""
     parked = deliver.parked_of(attrs)
     if not parked:
         return ""
-    lines = [f"- 受付 {p['id']}（頼み元 {p.get('boss') or '-'}。{p.get('why') or '-'}）" for p in parked]
+    lines = [f"- タスク番号 {p['id']}（依頼元 {p.get('boss') or '-'}。{p.get('why') or '-'}）" for p in parked]
     return (PARKED_HEAD + "\n".join(lines)
-            + f"\n答えが出たら、要約を書いて {RUN} --deliver <要約のファイル> --for <受付> でその頼み元へ返す"
-            + "（本文は頼み元の受付箱の <受付>-ask.md）")
+            + f"\n答えが出たら、要約を書いて {RUN} --deliver <要約のファイル> --for <タスク番号> でその依頼元へ返す"
+            + "（本文は依頼元の受信箱の <タスク番号>-ask.md）")
 
 
 # 上限を超えた文の頭に足す 1 行（会話には頭の chat.CONTEXT_PREVIEW 字しか入らないので、ここで置き場のファイルを読ませる）
@@ -330,7 +330,7 @@ OVER_HEAD = ("（works-dispatch: この文は {chars:,} 字で、フックの上
 
 
 def note_size(text, cwd, attrs):
-    """部署か窓口に足す役の文 text の字数を受付箱に控える（health.note_size。上限を超えていれば書き、収まれば消す）。書けなくても止めない。
+    """部署か窓口に足す役の文 text の字数を受信箱に控える（health.note_size。上限を超えていれば書き、収まれば消す）。書けなくても止めない。
     役の文を作り直したとき（SessionStart と、changed が今の文を足すとき）に呼ぶ。"""
     try:
         here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
@@ -374,7 +374,7 @@ def seen_path(sid, env=os.environ):
 
 
 def _digest(text):
-    # 保留の頼みの行（parked_text）は除く。保留はこの会話が --wait --park と --deliver --for で増やし減らすので、変わっても役の本文を
+    # 保留のタスクの行（parked_text）は除く。保留はこの会話が --wait --park と --deliver --for で増やし減らすので、変わっても役の本文を
     # 足し直さない（足し直すと、替わっていない役の本文が CHANGED_HEAD の下にもう一度全部入る）
     return hashlib.sha256(text.split(PARKED_HEAD, 1)[0].encode("utf-8")).hexdigest()
 

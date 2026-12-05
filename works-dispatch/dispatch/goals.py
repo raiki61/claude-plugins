@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""目標（台帳の行の種類 goal・goal_update・goal_link）の流れ。入口の dispatch.py から呼ぶ。射影は nodes/goal、形と決めた事は
+"""目標（ログの行の種類 goal・goal_update・goal_link）の流れ。入口の dispatch.py から呼ぶ。射影は nodes/goal、形と決めた事は
 docs/ledger.md の「目標」と docs/specs/2026-12-05-goals-board-design.md。
 
 --goal <題>（add）: 目標を立てる。--goal-source owner|ai（既定 ai。owner は --by-owner が要る）、--under <目標> で親、--text に要約、
   --on <YYYY-MM-DD> に期限、--order <数> に並び。
 --goal-set <目標>（change）: 書いたフィールドだけ直す。値を - にすると消す（--under - で親を外す）。持ち主の目標の親を変える・completed か
   retired にする・owner に上げるには --by-owner が要る。
---goal-update <目標> --text <一言> [--about <受付>]（note）: 進みの記録を書く。
---goal-link <受付> (--under <目標> | --single)（link）: 頼みを目標に結ぶ・結び直す・外す。
---goals [--all]（show）: 開いている目標の木と、結んだ頼みの数と状態を出す。
+--goal-update <目標> --text <一言> [--about <タスク番号>]（note）: 進みの記録を書く。
+--goal-link <タスク番号> (--under <目標> | --single)（link）: タスクを目標に結ぶ・結び直す・外す。
+--goals [--all]（show）: 開いている目標の木と、結んだタスクの数と状態を出す。
 --goal-import <md>（migrate）: Markdown Kanban の md（~/todo/todo.md）のカードを持ち主の目標に移す（1 度だけ）。
 --ask … (--under <目標> | --single)（for_ask）: 入口の --ask の結び忘れの規則を作る（判じるのは orders._ask）。
 
-行は目標を立てた会社の受付箱に置く: --goal・--goal-import は打った場所の会社の受付箱、--goal-set・--goal-update・--goal-link・
---ask … --under はその目標の最初の行が在る受付箱。
+行は目標を立てた会社の受信箱に置く: --goal・--goal-import は打った場所の会社の受信箱、--goal-set・--goal-update・--goal-link・
+--ask … --under はその目標の最初の行が在る受信箱。
 """
 
 import os
@@ -28,8 +28,8 @@ from nodes import goal as G
 
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CLEAR = "-"   # --goal-set で値を消す字
-REF = re.compile(r"(?<![0-9A-Za-z-])((?:\d{8}-\d{6}-)?[0-9a-f]{6})(?![0-9A-Za-z])")   # md に書いた受付番号（全部か末尾の 6 文字）
-STATUS_WORDS = {G.ACTIVE: "進行中", G.PAUSED: "止めている", G.COMPLETED: "済", G.RETIRED: "やめた"}
+REF = re.compile(r"(?<![0-9A-Za-z-])((?:\d{8}-\d{6}-)?[0-9a-f]{6})(?![0-9A-Za-z])")   # md に書いたタスク番号（全部か末尾の 6 文字）
+STATUS_WORDS = {G.ACTIVE: "進行中", G.PAUSED: "一時停止", G.COMPLETED: "達成", G.RETIRED: "中止"}
 MOMENTUM_WORDS = {"on_track": "順調", "at_risk": "危うい", "behind": "遅れ"}
 
 
@@ -46,10 +46,10 @@ def _due(text):
 
 
 def _ledger(ports, cwd):
-    """(打った場所の受付箱, たどった受付箱の並び, 全部の行) か、git でなければ None。"""
+    """(打った場所の受信箱, たどった受信箱の並び, 全部の行) か、git でなければ None。"""
     common = ports.git.common_dir(cwd)
     if not common:
-        print(f"止めた: {cwd} が git でないので、受付箱が決まらない（会社の本社か部署の場所から打つ）")
+        print(f"止めた: {cwd} が git でないので、受信箱が決まらない（会社の本社か部署の場所から打つ）")
         return None
     here = deliver.inbox_of(common)
     inboxes, rows = todo.inboxes_from([here], ports.git.common_dir)
@@ -57,11 +57,11 @@ def _ledger(ports, cwd):
 
 
 def _ask_id(tasks, key):
-    """頼みの受付（全部か末尾の 6 文字）を台帳の頼みの受付に引く。(受付か None, 誤りの文か None)。"""
+    """タスク番号（全部か末尾の 6 文字）をログのタスク番号に引く。(タスク番号か None, 誤りの文か None)。"""
     key = (key or "").strip()
     hits = [i for i in tasks if i == key or (len(key) == 6 and i.endswith("-" + key))]
     if len(hits) != 1:
-        return None, f"止めた: 頼みの受付 {key} が台帳に" + ("無い" if not hits else f" {len(hits)} 件ある（長い受付番号で渡す）")
+        return None, f"止めた: タスク番号 {key} がログに" + ("無い" if not hits else f" {len(hits)} 件ある（長いタスク番号で渡す）")
     return hits[0], None
 
 
@@ -69,7 +69,7 @@ def _goal(goals, key, what="目標"):
     """目標の id か、引けなければ誤りを出して None。"""
     gid, _ = G.resolve(goals, key)
     if gid is None:
-        print(f"止めた: {what} {key} が台帳に無い（g- 付きの id か g- の後の 6 文字で渡す。--goals で見る）")
+        print(f"止めた: {what} {key} がログに無い（g- 付きの id か g- の後の 6 文字で渡す。--goals で見る）")
     return gid
 
 
@@ -84,7 +84,7 @@ def _by(a, origin):
 
 
 def _home(inboxes, gid):
-    """目標 gid の最初の行が在る受付箱（無ければ None）。"""
+    """目標 gid の最初の行が在る受信箱（無ければ None）。"""
     for inbox in inboxes:
         if any(r.get("kind") == G.GOAL and r.get("id") == gid for r in deliver.records(inbox)):
             return inbox
@@ -195,7 +195,7 @@ def add(a, ports, cwd):
         print(f"目標を立てる: {title}{where}  source {source}（--dry-run なので書いていない）")
         return 0
     deliver.log(here, row)
-    print(f"目標を立てた: {gid}  {title}{where}  source {source}。頼みを結ぶのは --ask … --under {gid}")
+    print(f"目標を立てた: {gid}  {title}{where}  source {source}。タスクを結ぶのは --ask … --under {gid}")
     return 0
 
 
@@ -237,7 +237,7 @@ def change(a, ports, cwd):
 
 
 def note(a, ports, cwd):
-    """--goal-update <目標> --text <一言> [--about <受付>]。終了の値を返す。"""
+    """--goal-update <目標> --text <一言> [--about <タスク番号>]。終了の値を返す。"""
     text = " ".join((a.text or "").split())
     if not text:
         print("止めた: 進みの一言を --text に書く")
@@ -266,7 +266,7 @@ def note(a, ports, cwd):
 
 
 def link(a, ports, cwd):
-    """--goal-link <受付> (--under <目標> | --single)。終了の値を返す。"""
+    """--goal-link <タスク番号> (--under <目標> | --single)。終了の値を返す。"""
     if (a.under is None) == (not a.single):
         print("止めた: --goal-link は --under <目標>（結ぶ・結び直す）か --single（外す）のどちらか 1 つと一緒に打つ")
         return 2
@@ -286,15 +286,15 @@ def link(a, ports, cwd):
         if gid is None:
             return 2
     elif now is None:
-        print(f"頼み {ask_id} はどの目標にも結ばれていない（単発の頼みのまま。書いていない）")
+        print(f"タスク {ask_id} はどの目標にも結ばれていない（目標なしのタスクのまま。書いていない）")
         return 0
     what = f"目標 {gid}（{goals[gid]['title']}）に結ぶ" if gid else f"目標 {now}（{goals[now]['title']}）から外す"
     if a.dry_run:
-        print(f"頼み {ask_id} を{what}（--dry-run なので書いていない）")
+        print(f"タスク {ask_id} を{what}（--dry-run なので書いていない）")
         return 0
     origin = _origin(ports, cwd)
     deliver.log(_home(inboxes, gid or now) or here, G.link_row(deliver.new_id(ports.now()), ports.now(), ask_id, gid, _by(a, origin)))
-    print(f"頼み {ask_id} を{what}" + (f"。報告に「目標『{goals[gid]['title']}』の下」と添える" if gid else ""))
+    print(f"タスク {ask_id} を{what}" + (f"。報告に「目標『{goals[gid]['title']}』の下」と添える" if gid else ""))
     return 0
 
 
@@ -328,7 +328,7 @@ def show(a, ports, cwd):
         counts = {}
         for t in mine:
             counts[t["label"]] = counts.get(t["label"], 0) + 1
-        out = [f"{'  ' * depth}頼み {len(mine)} 件（" + "・".join(f"{k} {n}" for k, n in counts.items()) + "）"]
+        out = [f"{'  ' * depth}タスク {len(mine)} 件（" + "・".join(f"{k} {n}" for k, n in counts.items()) + "）"]
         return out + [f"{'  ' * depth}- [{t['label']}] {t['title'] or '（題なし）'}  {t['id']}" for t in mine]
     lines = []
     for g in tops:
@@ -353,8 +353,8 @@ DONE_COLUMNS = ("済", "完了", "done", "Done", "DONE")
 
 def kanban(text):
     """Markdown Kanban（VS Code の拡張 holooooo.markdown-kanban）の形の md からカードの並び。## が列、### がカード、カードの下の
-    「- due:」と「- [ ]」「- [x]」の行、``` で囲んだメモを読む（tags・priority などほかの行は読まない）。済の列（DONE_COLUMNS）の
-    カードは done。[{"title", "column", "done", "due", "steps": [[済か, 字]], "note"}]。"""
+    「- due:」と「- [ ]」「- [x]」の行、``` で囲んだメモを読む（tags・priority などほかの行は読まない）。完了の列（DONE_COLUMNS）の
+    カードは done。[{"title", "column", "done", "due", "steps": [[完了か, 字]], "note"}]。"""
     cards, column, card, fence = [], None, None, False
     for line in (text or "").splitlines():
         if FENCE.match(line):
@@ -388,7 +388,7 @@ def kanban(text):
 
 
 def refs(text, tasks):
-    """字に書いた受付番号（全部か末尾の 6 文字）のうち、台帳の頼みにちょうど 1 つ当たる物の受付の並び（書いた順）。"""
+    """字に書いたタスク番号（全部か末尾の 6 文字）のうち、ログのタスクにちょうど 1 つ当たる物の番号の並び（書いた順）。"""
     tails = {}
     for i in tasks:
         tails.setdefault(i.rsplit("-", 1)[-1], []).append(i)
@@ -403,8 +403,8 @@ def refs(text, tasks):
 
 def plan_import(cards, goals, tasks, now, row_id, origin):
     """移す行の並びと、移さないカードの題の並び。カード 1 枚を持ち主の目標（source owner・by owner）1 件にし、チェックリストとメモを
-    summary に写す（チェックリストの行は目標にしない）。カードの題・チェックリスト・メモに書いた受付番号の頼みを goal_link で結ぶ。
-    同じ題の持ち主の目標が台帳に在るカードは移さない。row_id は goal_link の行の受付番号を作る関数。"""
+    summary に写す（チェックリストの行は目標にしない）。カードの題・チェックリスト・メモに書いたタスク番号のタスクを goal_link で結ぶ。
+    同じ題の持ち主の目標がログに在るカードは移さない。row_id は goal_link の行のタスク番号を作る関数。"""
     have = {g["title"] for g in goals.values() if g["source"] == G.OWNER}
     made, rows, skipped = set(goals), [], []
     for c in cards:
@@ -445,23 +445,23 @@ def migrate(a, ports, cwd):
     made = [r for r in plan if r["kind"] == G.GOAL]
     for r in made:
         tied = sum(1 for x in plan if x["kind"] == G.LINK and x["goal"] == r["id"])
-        print(f"{'移す' if not a.dry_run else '移す見込み'}: {r['title']}（結ぶ頼み {tied} 件"
-              + (f"・期限 {r['due']}" if r["due"] else "") + ("・済" if r["status"] == G.COMPLETED else "") + "）")
+        print(f"{'移す' if not a.dry_run else '移す見込み'}: {r['title']}（結ぶタスク {tied} 件"
+              + (f"・期限 {r['due']}" if r["due"] else "") + ("・完了" if r["status"] == G.COMPLETED else "") + "）")
     for t in skipped:
-        print(f"移さない: {t}（同じ題の持ち主の目標がもう台帳に在る）")
+        print(f"移さない: {t}（同じ題の持ち主の目標がもうログに在る）")
     if a.dry_run:
         print(f"全 {len(made)} 件（--dry-run なので書いていない）")
         return 0
     for r in plan:
         deliver.log(here, r)
-    print(f"移した: 持ち主の目標 {len(made)} 件（結びを含めて {len(plan)} 行）を {here} の台帳へ。この md はもう読まない")
+    print(f"移した: 持ち主の目標 {len(made)} 件（結びを含めて {len(plan)} 行）を {here} のログへ。この md はもう読まない")
     return 0
 
 
 def for_ask(a, ports, cwd):
     """入口の --ask の結び忘れの規則（orders.ask の goal）。(規則か None, 誤りの文か None)。規則は {"required"〔打った場所の会社の
-    台帳に goal の行が在る〕, "goal"〔--under の目標の id か None〕, "title", "inbox"〔その目標の最初の行が在る受付箱〕, "single"}。
-    --under の目標が引けなければ、頼みを出す前に断る文を返す。git でなければ規則を作らない（orders._ask がその場所を断る）。"""
+    ログに goal の行が在る〕, "goal"〔--under の目標の id か None〕, "title", "inbox"〔その目標の最初の行が在る受信箱〕, "single"}。
+    --under の目標が引けなければ、タスクを出す前に断る文を返す。git でなければ規則を作らない（orders._ask がその場所を断る）。"""
     common = ports.git.common_dir(cwd)
     if not common:
         return None, None
@@ -474,5 +474,5 @@ def for_ask(a, ports, cwd):
     goals = G.project(rows)
     gid, _ = G.resolve(goals, a.under)
     if gid is None:
-        return None, f"止めた: --under の目標 {a.under} が台帳に無い（g- 付きの id か g- の後の 6 文字で渡す。--goals で見る）。頼みは出していない"
+        return None, f"止めた: --under の目標 {a.under} がログに無い（g- 付きの id か g- の後の 6 文字で渡す。--goals で見る）。タスクは出していない"
     return {**rule, "goal": gid, "title": goals[gid]["title"], "inbox": _home(inboxes, gid) or here}, None

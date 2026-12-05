@@ -154,7 +154,7 @@ def spaces_show_kind(path):
 MARK = "@@CLAUDE_CONFIG_DIR="
 COST_FILE = "dispatch-cost.json"  # 1 件あたりの使用率の測り（cost ノード）。使用率の控えと同じ置き場
 SENT_FILE = "dispatch-sent.json"  # PR ごとに最後に /catchup を送った時刻と、その時の場所の head（送り直しの判断。fresh ノード）
-THEN_FILE = "dispatch-then.json"  # PR ごとに最後に --then で打たせたコマンドと、何本目まで打ったか（頼み 96bf89。読むのは人だけ）
+THEN_FILE = "dispatch-then.json"  # PR ごとに最後に --then で打たせたコマンドと、何本目まで打ったか（タスク 96bf89。読むのは人だけ）
 
 
 def _login_config_dir(env=os.environ, runner=subprocess.run, posix=None):

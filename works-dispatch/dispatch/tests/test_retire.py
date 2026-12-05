@@ -1,4 +1,4 @@
-"""終わりの印（--done。orders.finish_here）と、畳む部署を止めて畳む --retire（retire.py）と、納品し終えた部署がターンを終えて残る訳
+"""終わりの印（--done。orders.finish_here）と、畳む部署を止めて畳む --retire（retire.py）と、結果報告し終えた部署がターンを終えて残る訳
 （orders.leftover・stop_after）。git（tests/fakegit.py）・gh・herdr・claude は偽物で回す。"""
 
 import io
@@ -66,13 +66,13 @@ class RetireWorld(FlowWorld):
         return next((x for x in out.splitlines() if x.startswith(head)), "")
 
     def kind(self):
-        """orders.leftover の種類（納品し終えた部署が残る訳。None なら残る訳が無い）。"""
+        """orders.leftover の種類（結果報告し終えた部署が残る訳。None なら残る訳が無い）。"""
         got = orders.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh)
         return got and got[0]
 
     def squash_into_another_branch(self):
         """積み重ねた PR が squash でほかのブランチ（feat/x）に入り、head のブランチも手元の控えも消えた形（2026-11-01、guided-resolver の
-        #2280。受付 bc8c0b）。部署の先頭はどのブランチの祖先にもならず、GitHub だけが PR #2280 のマージ先を知っている。先頭を返す。"""
+        #2280。タスク番号 bc8c0b）。部署の先頭はどのブランチの祖先にもならず、GitHub だけが PR #2280 のマージ先を知っている。先頭を返す。"""
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         head = self.g.commit(self.place, {}, "y")
         self.g.push(self.place, head, "dept/a")
@@ -88,7 +88,7 @@ class Retire(RetireWorld, unittest.TestCase):
         provision.mark(self.place, self.src, {"ask": "q1"}, self.g)
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
-        self.assertIn("納品していない頼み", out)
+        self.assertIn("結果報告していないタスク", out)
         provision.mark(self.place, self.src, {"delivered": "q1"}, self.g)
         self.g.dirty.add(self.place)   # 書きかけのファイル
         rc, out = self.main(self.place, "--done")
@@ -115,34 +115,34 @@ class Retire(RetireWorld, unittest.TestCase):
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "co", "name": "社長室"}})
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
-        self.assertIn("返事の来ていない頼みが在る（受付 c1）", out)
+        self.assertIn("返事の来ていないタスクが在る（タスク番号 c1）", out)
         deliver.log(self.inbox, {"kind": "deliver", "id": "d1", "ask": "c1", "status": "sent"})
         self.assertEqual(self.main(self.place, "--done")[0], 0)
 
     def test_done_counts_an_ask_made_from_a_folder_under_the_workspace(self):
-        # 頼みの行の場所は --ask を打った所。作業場の下のフォルダ（cd works-dispatch など）から出した頼みも、返事待ちに数える
+        # タスクの行の場所は --ask を打った所。作業場の下のフォルダ（cd works-dispatch など）から出したタスクも、回答待ちに数える
         deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "queued", "at": 1,
                                  "from": {"name": "調べ", "place": os.path.join(self.place, "sub")}, "to": {"company": "co", "name": "点検"}})
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
-        self.assertIn("返事の来ていない頼みが在る（受付 c1）", out)
+        self.assertIn("返事の来ていないタスクが在る（タスク番号 c1）", out)
 
     def test_done_passes_when_the_unanswered_ask_is_a_holder_of_the_delivery(self):
-        # 測りの頼みを残った疑問の担当者に書いて納品した部署は、返事を待たずに畳める（--todo がその受付で追う。受付 20261020-054702-182900）
+        # 測りのタスクを未解決の質問の担当者に書いて結果報告した部署は、返事を待たずに畳める（--todo がその番号で追う。タスク番号 20261020-054702-182900）
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "queued", "at": 1,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "co", "name": "業務改革"}})
         deliver.log(self.inbox, {"kind": "ask", "id": "c2", "status": "queued", "at": 2,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "co", "name": "点検"}})
-        deliver.log(self.inbox, {"kind": "deliver", "id": "d0", "ask": "q0", "status": "sent", "at": 3,   # 順番待ちから受けた前の頼みの納品も数える
+        deliver.log(self.inbox, {"kind": "deliver", "id": "d0", "ask": "q0", "status": "sent", "at": 3,   # 順番待ちから受けた前のタスクの結果報告も数える
                                  "from": {"name": "調べ", "place": os.path.join(self.place, "sub")}, "holders": [{"holder": "c1", "ask": "c1"}]})
-        deliver.log(self.inbox, {"kind": "deliver", "id": "d1", "ask": "q1", "status": "failed", "at": 4,   # 届かなかった納品は数えない
+        deliver.log(self.inbox, {"kind": "deliver", "id": "d1", "ask": "q1", "status": "failed", "at": 4,   # 届かなかった結果報告は数えない
                                  "from": {"name": "調べ", "place": self.place}, "holders": [{"holder": "c2", "ask": "c2"}]})
-        deliver.log(self.inbox, {"kind": "deliver", "id": "d9", "ask": "x1", "status": "sent", "at": 4,   # ほかの部署の納品は数えない
+        deliver.log(self.inbox, {"kind": "deliver", "id": "d9", "ask": "x1", "status": "sent", "at": 4,   # ほかの部署の結果報告は数えない
                                  "from": {"name": "見直し", "place": self.place}, "holders": [{"holder": "c2", "ask": "c2"}]})
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
-        self.assertIn("返事の来ていない頼みが在る（受付 c2）", out)
+        self.assertIn("返事の来ていないタスクが在る（タスク番号 c2）", out)
         self.assertEqual(orders.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh), ("waiting", ["c2"]))
         deliver.log(self.inbox, {"kind": "deliver", "id": "d2", "ask": "q1", "status": "sent", "at": 5,   # --again で c2 も担当者にした
                                  "from": {"name": "調べ", "place": self.place}, "holders": [{"holder": "c2", "ask": "c2"}]})
@@ -185,7 +185,7 @@ class Retire(RetireWorld, unittest.TestCase):
 
     def test_retire_folds_an_unpushed_department_whose_head_a_backup_branch_holds(self):
         # PR の無い試作の部署の commit を push せず、持ち主が手元に控えのブランチを作ってから --retire を打った（2026-11-01、
-        # guided-resolver の policy-bot-ci。受付 bc8c0b・d70b23）。控えが先頭を持てば、部署のブランチだけを消して畳む
+        # guided-resolver の policy-bot-ci。タスク番号 bc8c0b・d70b23）。控えが先頭を持てば、部署のブランチだけを消して畳む
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         head = self.g.commit(self.place, {}, "x")
         self.g.stashes.append("WIP on dept/a: 1234567 y")
@@ -231,27 +231,27 @@ class Retire(RetireWorld, unittest.TestCase):
         provision.mark(self.place, self.src, {"ask": "q1"}, self.g)
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 2, out)
-        self.assertIn("納品していない頼み", out)
+        self.assertIn("結果報告していないタスク", out)
         self.assertEqual(self.stopped, [])
 
     def test_done_and_retire_refuse_while_an_ask_waits_in_the_queue(self):
-        wake.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q2", "line": "頼みです（受付 q2）", "marks": {"ask": "q2"}})
+        wake.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
-        self.assertIn("順番待ちに頼みが在る", out)
+        self.assertIn("順番待ちにタスクが在る", out)
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 2, out)
-        self.assertIn("順番待ちに頼みが在る", out)
+        self.assertIn("順番待ちにタスクが在る", out)
         self.assertEqual(self.stopped, [])
 
     def test_retire_of_a_stray_per_ask_department_hands_its_queue_to_departments_of_their_own(self):
-        # per-ask の受け持ち「調べ」の素の名前で立った部署を畳むと、順番待ちの頼みを先に頼みごとの部署へ回す（受付 36ea2a の足し）
+        # per-ask の受け持ち「調べ」の素の名前で立った部署を畳むと、順番待ちのタスクを先にタスクごとの部署へ回す（タスク番号 36ea2a の足し）
         self.shape('[[roles]]\nname = "調べ役"\nlifetime = "always"\n[[skills]]\nname = "調べ"\nrole = "調べ役"\nlifetime = "per-ask"\n')
         brief = os.path.join(self.root, "q2-ask.md")
         with open(brief, "w", encoding="utf-8") as f:
-            f.write("積まれていた頼み\n")
-        wake.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "20261111-000000-abc123", "line": "頼みです", "file": brief,
-                                                             "title": "積まれていた頼み", "marks": {"ask": "20261111-000000-abc123"}})
+            f.write("積まれていたタスク\n")
+        wake.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "20261111-000000-abc123", "line": "タスクです", "file": brief,
+                                                             "title": "積まれていたタスク", "marks": {"ask": "20261111-000000-abc123"}})
         made = []
 
         def fail(cfg, repo, ns, ports, **kw):
@@ -261,8 +261,8 @@ class Retire(RetireWorld, unittest.TestCase):
             rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 2, out)
         self.assertEqual(made, ["調べ：abc123"])
-        self.assertIn("順番待ちの 1 件を頼みごとの部署へ回す", out)
-        self.assertIn("順番待ちに頼みが在る", out)
+        self.assertIn("順番待ちの 1 件をタスクごとの部署へ回す", out)
+        self.assertIn("順番待ちにタスクが在る", out)
         self.assertEqual(self.stopped, [])
         place_dir = self.g.git_dir(self.place)
         self.assertEqual(len(wake.queued(self.inbox, place_dir)), 1)
@@ -275,7 +275,7 @@ class Retire(RetireWorld, unittest.TestCase):
         with mock.patch.object(dispatch, "_task", ok):   # 回せたら順番待ちが空になり、そのまま畳む
             rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(wake.queued(self.inbox, place_dir), [], out)
-        self.assertNotIn("順番待ちに頼みが在る", out)
+        self.assertNotIn("順番待ちにタスクが在る", out)
         self.assertEqual(self.stopped, ["d"], out)
         self.assertEqual(self.retired()[-1]["status"], "done", out)
 
@@ -386,8 +386,8 @@ class Retire(RetireWorld, unittest.TestCase):
         self.g.detached[os.path.realpath(self.place)] = sha
 
     def test_retire_folds_a_withdrawn_department_whose_branch_is_on_origin(self):
-        # 2026-10-20 に、頼みを取り下げられて入れずにブランチを origin に push した部署が、--retire に「メインブランチに入っていない」で
-        # 残された（受付 d28a74）。origin に同じ先頭が在れば畳み、ブランチは origin に残す
+        # 2026-10-20 に、タスクを中止されて入れずにブランチを origin に push した部署が、--retire に「メインブランチに入っていない」で
+        # 残された（タスク番号 d28a74）。origin に同じ先頭が在れば畳み、ブランチは origin に残す
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         self.g.push(self.place, self.g.commit(self.place, {}, "x"), "dept/a")
         head = self.g.commit(self.place, {}, "y")
@@ -416,7 +416,7 @@ class Retire(RetireWorld, unittest.TestCase):
 
     def test_retire_folds_a_department_whose_head_is_in_another_branch_on_origin(self):
         # 積み重ねた PR: 部署の PR が main でなくほかの部署のブランチに入り、GitHub が head のブランチを消した。先頭がそのブランチから
-        # 辿れれば成果は origin に残るので、push を求めずに畳み、どのブランチに残ったかを出す（2026-10-29、guided-resolver の #2240。受付 5f175e）
+        # 辿れれば成果は origin に残るので、push を求めずに畳み、どのブランチに残ったかを出す（2026-10-29、guided-resolver の #2240。タスク番号 5f175e）
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         head = self.g.commit(self.place, {}, "y")
         self.g.push(self.place, head, "dept/a")
@@ -457,7 +457,7 @@ class Retire(RetireWorld, unittest.TestCase):
 
     def test_retire_of_a_department_another_run_already_folded_ends_quietly(self):
         # 同じ部署を畳む回が 2 つ重なり、先の回が作業場を消した後に、後の回が順番待ちを読む（2026-10-30、guided-resolver の
-        # 「不具合のissue起こし」の裏の --retire が git_dir の None で落ちた。受付 bc8c0b）
+        # 「不具合のissue起こし」の裏の --retire が git_dir の None で落ちた。タスク番号 bc8c0b）
         rows, calls = dispatch._department_rows, []
 
         def then_gone(*args):   # 止める前と止めた後の見立て（2 回）を読んだ後に、先の回が作業場を消す
@@ -470,7 +470,7 @@ class Retire(RetireWorld, unittest.TestCase):
             rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertIn("部署 src/調べ はもう無い（作業場", out)
-        self.assertEqual(self.retired(), [])   # 先の回が台帳に書く。後の回は書かない
+        self.assertEqual(self.retired(), [])   # 先の回がログに書く。後の回は書かない
 
     def test_retire_names_main_last_when_the_local_copy_of_main_is_stale(self):
         # 手元の origin/main の控えが古いと、main に入った部署も入れ損ねに見える。ほかのブランチに在ればそれを出し、main にだけ在れば
@@ -556,7 +556,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertIn("--retire 調べ", row)
 
     def test_clean_keeps_an_idle_talk_and_lists_only_ended_ones(self):
-        # 手が空いただけの会話（state done で処理の番号が有る）は生きているので残す。前は「消せる」と出していた（受付 e7bbd1・d70b23）
+        # 手が空いただけの会話（state done で処理の番号が有る）は生きているので残す。前は「消せる」と出していた（タスク番号 e7bbd1・d70b23）
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         self.state = "done"
         row = self.clean_row()
@@ -572,18 +572,18 @@ class Retire(RetireWorld, unittest.TestCase):
         self.state = "stopped"
         provision.mark(self.place, self.src, {"ask": "q1"}, self.g)
         rc, out = self.main(self.src, "--clean")
-        self.assertIn("残す（受けた頼みをまだ納品していない", out)
+        self.assertIn("残す（受けたタスクをまだ結果報告していない", out)
         provision.mark(self.place, self.src, {"delivered": "q1"}, self.g)
         deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "queued", "at": 1,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "co", "name": "点検"}})
         rc, out = self.main(self.src, "--clean", "--apply")
         self.assertIn("残す（この部署が頼んだ返事がまだ来ていない", out)
-        self.assertIn("受付 c1", out)
+        self.assertIn("タスク番号 c1", out)
         self.assertTrue(os.path.exists(self.place))   # --apply も消さない
         self.assertEqual(self.main(self.place, "--done")[0], 2)   # --done も同じく断る
 
     def test_retire_folds_a_department_that_only_waits_for_a_reply_and_names_the_ask(self):
-        # 窓口が返事を待たないと決めて打つ --retire は畳む。返事は受付箱に届き、--todo が受付で追う（受付 d70b23）
+        # 窓口が返事を待たないと決めて打つ --retire は畳む。返事は受信箱に届き、--todo がタスク番号で追う（タスク番号 d70b23）
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "queued", "at": 1,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "co", "name": "点検"}})
@@ -591,7 +591,7 @@ class Retire(RetireWorld, unittest.TestCase):
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.stopped, ["d"])   # 手が空いただけの会話は止めてから畳む
-        self.assertIn("この部署が頼んだ返事（受付 c1）は待たずに畳んだ", out)
+        self.assertIn("この部署が頼んだ返事（タスク番号 c1）は待たずに畳んだ", out)
         self.assertFalse(os.path.exists(self.place))
 
     LAND = '[land]\nmode = "ff-after-ci"\ncheck = "true"\n'
@@ -601,7 +601,7 @@ class Retire(RetireWorld, unittest.TestCase):
                                  self.g, gh=self.ports.gh)
 
     def test_a_delivered_but_unlanded_department_is_sent_back_and_clean_tells_it_from_waiting(self):
-        # 2026-10-17 に my_notes で、--land が止まった部署が残った疑問に「担当者: 段取り」と書いただけで 1 日残った
+        # 2026-10-17 に my_notes で、--land が止まった部署が未解決の質問に「担当者: 段取り」と書いただけで 1 日残った
         self.shape(self.LAND)
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         self.g.commit(self.place, {}, "x")
@@ -617,19 +617,19 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertNotIn("origin/main", row)
         self.assertIn("--land 調べ", row)
         self.assertIn("--retire 調べ", row)
-        # 入れてほしいと頼んだら、返事を待つ間は差し戻さず、--clean は返事待ちと出す
+        # 入れてほしいと頼んだら、返事を待つ間は差し戻さず、--clean は回答待ちと出す
         deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "sent", "at": 1,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "src", "name": "desk"}})
         self.assertIsNone(self.after())
         self.assertEqual(orders.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh), ("waiting", ["c1"]))
         row = self.clean_row()
         self.assertIn(dispatch.DEPT_REASONS["running"], row)
-        self.assertIn("受付 c1", row)
+        self.assertIn("タスク番号 c1", row)
         self.assertNotIn("--land 調べ", row)
 
     def test_a_department_that_handed_the_landing_to_an_open_ask_is_not_sent_back(self):
-        # 2026-10-19 に my_notes で、--land が CI の赤で止まった部署が段取りに入れるのを頼み（c1）、段取りが持ち主への問い（c2）を
-        # 担当者に書いて返した後も、3 回差し戻された（受付 2a2001）。c2 が閉じても入っていなければ、また差し戻す
+        # 2026-10-19 に my_notes で、--land が CI の赤で止まった部署が段取りに入れるのをタスク（c1）、段取りが持ち主への問い（c2）を
+        # 担当者に書いて返した後も、3 回差し戻された（タスク番号 2a2001）。c2 が閉じても入っていなければ、また差し戻す
         self.shape(self.LAND)
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         self.g.commit(self.place, {}, "x")
@@ -639,23 +639,23 @@ class Retire(RetireWorld, unittest.TestCase):
         deliver.log(self.inbox, {"kind": "deliver", "id": "d1", "ask": "c1", "status": "sent", "at": 3, "holders": [{"holder": "c2", "ask": "c2"}]})
         self.assertIsNone(self.after())
         self.assertEqual(orders.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh), ("handed", ["c1"]))
-        row = self.clean_row()   # 預けた頼みの受付と、追う手（--todo）と、入れる手を出す
+        row = self.clean_row()   # 預けたタスク番号と、追う手（--todo）と、入れる手を出す
         self.assertIn(dispatch.DEPT_REASONS["running"], row)
-        self.assertIn("受付 c1", row)
+        self.assertIn("タスク番号 c1", row)
         self.assertIn("--todo", row)
         self.assertIn("--land 調べ", row)
         deliver.log(self.inbox, {"kind": "deliver", "id": "d2", "ask": "c2", "status": "sent", "at": 4})
         self.assertIn("--land '調べ'", self.after())
-        # 預け先として数えるのは、今の頼み（q1）を受けてから出した頼みだけ（前の頼みの子や、ほかの部署の頼みを担当者に書いても外れない）
+        # 預け先として数えるのは、今のタスク（q1）を受けてから出したタスクだけ（前のタスクの子や、ほかの部署のタスクを担当者に書いても外れない）
         deliver.log(self.inbox, {"kind": "ask", "id": "c3", "status": "sent", "at": 5, "cause": "q0", "from": dept, "to": {"name": "段取り"}})
         deliver.log(self.inbox, {"kind": "deliver", "id": "d3", "ask": "c3", "status": "sent", "at": 6, "holders": [{"holder": "c4", "ask": "c4"}]})
         deliver.log(self.inbox, {"kind": "ask", "id": "c4", "status": "sent", "at": 5, "from": {"name": "段取り"}, "to": {"name": "社長室"}})
         self.assertIn("--land '調べ'", self.after())
 
     def test_an_ask_sent_after_delivery_without_a_cause_counts_as_handed_and_rearms_the_limit(self):
-        # 差し戻しの文が勧める形: 納品の後に --ask で入れるのを頼む（--ask は納品の後には cause を書かない）
+        # 差し戻しの文が勧める形: 結果報告の後に --ask で入れるのを頼む（--ask は結果報告の後には cause を書かない）
         self.shape(self.LAND)
-        # 今の頼みの納品の行は頼み元の受付箱（ここでは別の会社の物）に在る
+        # 今のタスクの結果報告の行は依頼元の受信箱（ここでは別の会社の物）に在る
         boss = scratch()
         self.addCleanup(rmtree, boss)
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1", "config": self.cfg, "boss-inbox": boss}, self.g)
@@ -663,7 +663,7 @@ class Retire(RetireWorld, unittest.TestCase):
         dept = {"name": "調べ", "place": self.place}
         deliver.log(self.inbox, {"kind": "ask", "id": "c0", "status": "sent", "at": 1, "cause": None, "from": dept, "to": {"name": "段取り"}})
         deliver.log(self.inbox, {"kind": "deliver", "id": "d0", "ask": "c0", "status": "sent", "at": 2})
-        deliver.log(boss, {"kind": "deliver", "id": "dq", "ask": "q1", "status": "sent", "at": 3, "to": {"name": "頼み元"}})
+        deliver.log(boss, {"kind": "deliver", "id": "dq", "ask": "q1", "status": "sent", "at": 3, "to": {"name": "依頼元"}})
         payload = json.dumps({"session_id": "s-dept", "cwd": self.place, "background_tasks": []})
         with tempfile.TemporaryDirectory() as tmp:
             def stop():
@@ -671,7 +671,7 @@ class Retire(RetireWorld, unittest.TestCase):
                 orders.stop_hook(io.StringIO(payload), out, tmp_dir=tmp)
                 return json.loads(out.getvalue())["reason"] if out.getvalue() else None
             got = [stop() for _ in range(deliver.STOP_LIMIT + 1)]
-            self.assertEqual([x is not None for x in got], [True] * deliver.STOP_LIMIT + [False], got)   # 納品の前に出した c0 は数えない
+            self.assertEqual([x is not None for x in got], [True] * deliver.STOP_LIMIT + [False], got)   # 結果報告の前に出した c0 は数えない
             self.assertIn("--land '調べ'", got[0])
             deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "sent", "at": 4, "cause": None, "from": dept, "to": {"name": "段取り"}})
             deliver.log(self.inbox, {"kind": "ask", "id": "c2", "status": "sent", "at": 5, "from": {"name": "段取り"}, "to": {"name": "社長室"}})
@@ -708,7 +708,7 @@ class Retire(RetireWorld, unittest.TestCase):
     def test_a_landed_one_time_department_is_sent_back_to_mark_done(self):
         self.shape(self.LAND)
         provision.mark(self.place, self.src, {"ask": "q1"}, self.g)
-        self.assertIsNone(self.after())   # 納品していない頼みは deliver.stop_verdict が差し戻す
+        self.assertIsNone(self.after())   # 結果報告していないタスクは deliver.stop_verdict が差し戻す
         provision.mark(self.place, self.src, {"delivered": "q1"}, self.g)
         self.assertEqual(self.kind(), "finish")
         got = self.after()
@@ -718,7 +718,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertIsNone(self.after(count=deliver.STOP_LIMIT))
         self.assertIsNone(orders.stop_after({"session_id": "other"}, self.place, self.g.worktree_attrs(self.place), 0,
                                             os.path.dirname(self.cfg), self.g))   # 同じ作業場の別の会話
-        wake.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q2", "line": "頼みです（受付 q2）", "marks": {"ask": "q2"}})
+        wake.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
         self.assertIsNone(self.after())   # 順番待ちは待ち受けが渡す
         wake.take(self.inbox, self.g.git_dir(self.place))
         provision.mark(self.place, self.src, {wake.FINISHED: "s-dept"}, self.g)
@@ -840,8 +840,8 @@ class RetireStaleMain(RetireWorld, unittest.TestCase):
 
 
 class FoldFromListing(RetireWorld, unittest.TestCase):
-    """引数なしの dispatch（一覧の回）が、納品し終えてブランチが main に入ったのに終わりの印の無い部署を、会話を再開させずに畳むか、
-    合図を 1 行送る（dispatch._fold_departments。受付 0d6927）。場は Retire の物（部署「調べ」。commit の無いブランチは main に入っている）。"""
+    """引数なしの dispatch（一覧の回）が、結果報告し終えてブランチが main に入ったのに終わりの印の無い部署を、会話を再開させずに畳むか、
+    合図を 1 行送る（dispatch._fold_departments。タスク番号 0d6927）。場は Retire の物（部署「調べ」。commit の無いブランチは main に入っている）。"""
 
     def setUp(self):
         super().setUp()
@@ -865,11 +865,11 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
                 f.write(json.dumps(r) + "\n")
 
     def said(self):
-        """部署に渡す知らせの行（宛先が字の kind say。--say は記録の行も同じ台帳に足す）。"""
+        """部署に渡す知らせの行（宛先が字の kind say。--say は記録の行も同じログに足す）。"""
         return [r for r in deliver.records(self.inbox) if r.get("kind") == "say" and isinstance(r.get("to"), str)]
 
     def line(self, out):
-        """一覧の回の出力のうち、部署「調べ」の受付 q1 の行（無ければ空の字）。"""
+        """一覧の回の出力のうち、部署「調べ」の番号 q1 の行（無ければ空の字）。"""
         return next((x for x in out.splitlines() if self.DEPT in x and "q1" in x), "")
 
     @staticmethod
@@ -877,18 +877,18 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
         return {"type": "user", "timestamp": at, "origin": {"kind": kind}, "message": {"role": "user", "content": "x"}}
 
     def test_a_department_nobody_typed_to_after_delivering_is_folded_without_waking_it(self):
-        self.transcript(self.user("human", "1970-01-01T00:10:00Z"),            # 納品（at 1000）より前に人が打った
-                        self.user("task-notification", "1970-01-01T00:30:00Z"))  # 納品の後は待ち受けの知らせだけ
+        self.transcript(self.user("human", "1970-01-01T00:10:00Z"),            # 結果報告（at 1000）より前に人が打った
+                        self.user("task-notification", "1970-01-01T00:30:00Z"))  # 結果報告の後は待ち受けの知らせだけ
         rc, out = self.main(self.src)
         self.assertEqual(rc, 0, out)
-        self.assertTrue(self.line(out), out)   # 部署の名前と受付の行を出す
+        self.assertTrue(self.line(out), out)   # 部署の名前とタスク番号の行を出す
         self.assertFalse(os.path.exists(self.place))
         self.assertEqual(self.retired()[-1]["status"], "done")   # --retire と同じ手で畳んだ
         self.assertEqual(self.said(), [])
         self.assertEqual([w for w in self.ports.term.writes if w[0] == "prompt"], [])   # 会話に字を送らない
 
     def test_a_department_whose_window_fell_to_the_shell_is_still_folded(self):
-        # PC の再起動で窓がシェルだけになり、裏の会話も一覧で done のまま（2026-11-01、guided-resolver。受付 29b389）: 入力フィールドを
+        # PC の再起動で窓がシェルだけになり、裏の会話も一覧で done のまま（2026-11-01、guided-resolver。タスク番号 29b389）: 入力フィールドを
         # 見る窓が無いだけなので、会話を戻さずに畳む（戻してから畳まなくてよい）
         self.transcript(self.user("human", "1970-01-01T00:10:00Z"))
         self.state = "done"
@@ -938,7 +938,7 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
                 self.assertEqual(self.g.worktree_attrs(self.place)[orders.FOLD_TOLD], "q1")
 
     def test_departments_with_work_left_are_neither_folded_nor_signaled(self):
-        for case, why in (("busy", "会話が作業中か返事待ち"), ("dirty", "未コミットの変更が有る"),
+        for case, why in (("busy", "会話が作業中か回答待ち"), ("dirty", "未コミットの変更が有る"),
                           ("typing", "の入力フィールドに打ちかけの字が在る"), ("no_box", "の入力フィールドが見えない"),
                           ("other_talk", "同じ場所に部署の会話のほかの会話（s-mine）が開いている"), ("not_finished", None)):
             with self.subTest(case):
@@ -963,10 +963,10 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
                 self.assertTrue(os.path.exists(self.place), out)
                 self.assertEqual(self.said(), [])
                 if why:
-                    self.assertIn("部署「調べ」（受付 q1）: 納品済みで main に入ったが、", out)
+                    self.assertIn("部署「調べ」（タスク番号 q1）: 結果報告済みで main に入ったが、", out)
                     self.assertIn(f"{why}ので今回は畳まない", out)
                 else:
-                    self.assertNotIn("部署「調べ」（受付 q1）", out)
+                    self.assertNotIn("部署「調べ」（タスク番号 q1）", out)
 
     def test_a_squash_merged_department_whose_branch_is_gone_from_origin_is_still_folded(self):
         # マージの後に head のブランチが消え、手元の commit が remote のどのブランチにも無い形（--done と同じく手元の作業と数えない）
@@ -978,7 +978,7 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
         self.assertIn("会話を再開させずに畳んだ", out)
 
     def test_a_department_squashed_into_another_branch_is_folded(self):
-        # 積み重ねた PR がほかの部署のブランチへ squash で入った部署（main には入らない。受付 bc8c0b）
+        # 積み重ねた PR がほかの部署のブランチへ squash で入った部署（main には入らない。タスク番号 bc8c0b）
         self.transcript(self.user("human", "1970-01-01T00:10:00Z"))
         head = self.squash_into_another_branch()
         rc, out = self.main(self.src)
@@ -1071,7 +1071,7 @@ class DeliveredAndTalked(unittest.TestCase):
         for r in ({"kind": "deliver", "ask": "q1", "at": 30, "from": {"place": place}},             # --again の分
                   {"kind": "deliver", "ask": "q1", "at": 20, "from": {"place": os.path.join(place, "sub")}},
                   {"kind": "deliver", "ask": "q1", "at": 5, "from": {"place": os.path.join(self.dir, "other")}},  # ほかの部署
-                  {"kind": "deliver", "ask": "q2", "at": 1, "from": {"place": place}},             # ほかの頼み
+                  {"kind": "deliver", "ask": "q2", "at": 1, "from": {"place": place}},             # ほかのタスク
                   {"kind": "ask", "id": "q1", "at": 2, "from": {"place": place}}):
             deliver.log(self.inbox, r)
         self.assertEqual(orders.delivered_at([None, self.inbox, os.path.join(self.dir, "none")], "q1", place), 20)

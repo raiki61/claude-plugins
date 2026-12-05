@@ -79,7 +79,7 @@ def merged_prs_of(repo, sha, runner=_default_runner, env=None):
     """commit sha を含み、どれかのブランチにマージ済みの、このリポジトリの PR の (番号, マージ先のブランチ) の並び。読めなければ GhError。
     読む所は merged_pr_of と同じ。ほかの部署のブランチへ squash でマージした PR（積み重ねた PR）の commit は、どのブランチの祖先にも
     ならないので、マージ先をここで知る（2026-11-01、guided-resolver の #2280 が feat/llm-provider-switch に squash で入り、--retire と
-    引数なしの dispatch が部署を畳めなかった。受付 bc8c0b）。"""
+    引数なしの dispatch が部署を畳めなかった。タスク番号 bc8c0b）。"""
     p = runner(["gh", "api", f"repos/{repo}/commits/{sha}/pulls"], env=env)
     try:
         got = json.loads(p.stdout) if p.returncode == 0 else None

@@ -53,7 +53,7 @@ class Decide(unittest.TestCase):
         self.assertEqual(fresh.decide(session("busy"), moved, 200.0, True, False, sent_head="a" * 40), "busy")
 
     def test_a_named_pr_is_refreshed_without_news_but_never_over_work(self):
-        # --pr で名指した PR は、相手の新しい返事が無くても立て直す（頼み 2d6839）。作業中と手元の作業は名指しでも守る
+        # --pr で名指した PR は、相手の新しい返事が無くても立て直す（タスク 2d6839）。作業中と手元の作業は名指しでも守る
         self.assertEqual(fresh.decide(session(), {}, 200.0, True, False, named=True), "refresh")
         self.assertEqual(fresh.decide(session("busy"), {}, 200.0, True, False, named=True), "busy")
         self.assertEqual(fresh.decide(session(), {}, 200.0, False, False, named=True), "dirty")
@@ -160,7 +160,7 @@ class TurnEnd(unittest.TestCase):
         self.assertEqual(h.writes, [("prompt", "P0", "/exit", False)])
 
     def test_close_session_does_not_type_exit_into_an_attach_window(self):
-        # 窓の前が裏の会話の attach なら /exit を打たない（打つと attach だけが閉じ、窓に会話の一覧の画面が残る。受付 9dccfe）
+        # 窓の前が裏の会話の attach なら /exit を打たない（打つと attach だけが閉じ、窓に会話の一覧の画面が残る。タスク番号 9dccfe）
         h = FakeHerdr()
         h.talking.add("P0")
         h.front = {"P0": ["claude attach 1a2b3c4d"]}
@@ -238,7 +238,7 @@ class Flow(unittest.TestCase):
         self.assertEqual([x[2] for x in ports.term.writes if x[0] == "prompt"], [f"{CATCHUP} 1"])
 
     def test_naming_a_pr_with_an_open_idle_conversation_reopens_it_without_news(self):
-        # 持ち主 2026-11-23「開いてっていったときに絶対にcatchupうつの修正させて」（頼み 2d6839）。前は already_open で黙って飛ばした
+        # 持ち主 2026-11-23「開いてっていったときに絶対にcatchupうつの修正させて」（タスク 2d6839）。前は already_open で黙って飛ばした
         path = self.place(1)
         self.sent({"o/r#1": {"at": 1000.0, "head": self.g.head_sha(path), "via": "listing"}})
         ports = FakePorts([], git=self.g)
@@ -255,7 +255,7 @@ class Flow(unittest.TestCase):
         self.assertNotIn("via", sent["o/r#1"])   # 名指しで立て直した会話は、後の一覧の回で閉じない
 
     def test_open_only_opens_the_pr_place_without_catchup_and_marks_the_record(self):
-        # 頼み 4f95ed。持ち主「dispatch させるだけなのに catchup まで打ってほしくない場合がある」
+        # タスク 4f95ed。持ち主「dispatch させるだけなのに catchup まで打ってほしくない場合がある」
         ports = FakePorts([], git=self.g)
         ports.pr_info = lambda repo, n: pr(n)
         ports.now = lambda: 4242.0
@@ -317,7 +317,7 @@ class Flow(unittest.TestCase):
         return json.loads(pathlib.Path(self.root).parent.joinpath("limits", wiring.THEN_FILE).read_text())
 
     def test_then_types_commands_in_order_into_an_open_idle_conversation_without_reopening_it(self):
-        # 頼み 96bf89。開いている手すきの会話は閉じて開き直さず、その会話に 1 本ずつ順に打つ。2 ターン目の文も /catchup も打たない
+        # タスク 96bf89。開いている手すきの会話は閉じて開き直さず、その会話に 1 本ずつ順に打つ。2 ターン目の文も /catchup も打たない
         path = self.place(1)
         self.sent({"o/r#1": {"at": 1000.0, "head": self.g.head_sha(path)}})
         ports = FakePorts([], git=self.g)
@@ -443,7 +443,7 @@ class Flow(unittest.TestCase):
         self.assertIn("o/r#1", sent)
 
     def test_reopening_leaves_the_old_conversations_report_and_passes_its_place(self):
-        # 前の回の報告（GitHub に出していない下書きを含む）を、次の会話が読めるように場所の git の置き場に残して渡す（頼み 98e76d）
+        # 前の回の報告（GitHub に出していない下書きを含む）を、次の会話が読めるように場所の git の置き場に残して渡す（タスク 98e76d）
         path = self.place(1)
         ports = FakePorts([pr(1)], git=self.g)
         self.talking_in(ports, path)
@@ -532,7 +532,7 @@ class Flow(unittest.TestCase):
         self.assertFalse([w for w in ports.term.writes if w[0] in ("run", "open_worktree", "create_worktree")])
 
     def test_refresh_does_not_type_exit_into_an_attach_window(self):
-        # 窓の前が裏の会話の attach なら、送り直しの /exit を打たずに残す（打つと attach だけが閉じ、窓に会話の一覧の画面が残る。受付 9dccfe）
+        # 窓の前が裏の会話の attach なら、送り直しの /exit を打たずに残す（打つと attach だけが閉じ、窓に会話の一覧の画面が残る。タスク番号 9dccfe）
         path = self.place(1)
         ports = FakePorts([pr(1)], git=self.g)
         old = self.talking_in(ports, path)
@@ -575,7 +575,7 @@ class Flow(unittest.TestCase):
         (limits / wiring.SENT_FILE).write_text(json.dumps(record))
 
     def test_without_a_conversation_an_earlier_send_without_news_is_not_reopened(self):
-        # 持ち主の決め（2026-10-15）: 返事待ちの PR は、持ち主が会話を閉じただけでは開き直さない
+        # 持ち主の決め（2026-10-15）: 回答待ちの PR は、持ち主が会話を閉じただけでは開き直さない
         H = "a" * 40
         cases = (
             ("控えあり・動き無し", {"o/r#1": {"at": 100.0, "head": H}}, {"last_other": 90.0, "head_sha": H}, (), "no_news"),
@@ -995,7 +995,7 @@ class Flow(unittest.TestCase):
                 self.assertEqual(ports.term.writes, [], out)
                 self.assertTrue(pathlib.Path(path).exists())
                 if case == "refresh":
-                    self.assertIn("#3: 部署「部署の作業」の作業場のブランチなので開かない（レビューの返しは --ask '部署の作業' --text <頼み> で部署へ回す）", out)
+                    self.assertIn("#3: 部署「部署の作業」の作業場のブランチなので開かない（レビューの返しは --ask '部署の作業' --text <タスク> で部署へ回す）", out)
 
     def dept_line(self, out, n=3, name="部署の作業"):
         """出力のうち、部署 name の PR #n を開かない訳の行（1 行だけ在る）。"""
@@ -1020,16 +1020,16 @@ class Flow(unittest.TestCase):
         self.assertIn("#3: 部署「部署の作業」の PR に、返していない人のスレッドが 2 本ある → 部署に頼む（試し打ちなので頼んでいない）", out)
         self.assertNotIn("作業場のブランチなので開かない", out)
         self.assertEqual(ports.term.writes, [])
-        # 部署が前の頼みをまだ納品していなければ、重ねて頼まない
+        # 部署が前のタスクをまだ結果報告していなければ、重ねて頼まない
         self.g.set_worktree_attr(path, "ask", "q9")
         rc, out = run_main(self.cfg, ports, "--dry-run")
-        self.assertIn("#3: 部署「部署の作業」の PR に、返していない人のスレッドが 2 本ある。受付 q9 をまだ納品していないので、重ねて頼まない", out)
+        self.assertIn("#3: 部署「部署の作業」の PR に、返していない人のスレッドが 2 本ある。タスク番号 q9 をまだ結果報告していないので、重ねて頼まない", out)
         # 窓に会話が居なければ、--nudge で戻す案内も同じ行に添える
         for x in ports.term._panes:
             x["agent"] = None
         ports.term.talking.clear()
         rc, out = run_main(self.cfg, ports, "--dry-run")
-        self.assertIn("重ねて頼まない。部署の窓に会話が居ない。受付 q9 を納品していないので、--nudge '部署の作業' で戻して納品を促す", out)
+        self.assertIn("重ねて頼まない。部署の窓に会話が居ない。タスク番号 q9 を結果報告していないので、--nudge '部署の作業' で戻して結果報告を促す", out)
 
     def test_asking_a_department_writes_the_record_and_waits_for_new_words(self):
         path, ports = self.owed_department()
@@ -1037,25 +1037,25 @@ class Flow(unittest.TestCase):
 
         def ask(ns, ports_, source, task):
             asked.append(ns)
-            print(f"受付 {ns.ask_id} を部署「{ns.ask}」に積んだ")
+            print(f"タスク番号 {ns.ask_id} を部署「{ns.ask}」に積んだ")
             return 0
         limits = pathlib.Path(self.root).parent / "limits"
         with mock.patch.object(dispatch.orders, "ask", side_effect=ask):
             rc, out = run_main(self.cfg, ports)
             self.assertEqual(rc, 0, out)
             self.assertEqual([(ns.ask, ns.dry_run) for ns in asked], [("部署の作業", False)])
-            # 頼みの文は 1 行で、PR の番号・URL・返していないスレッドの本数（外から渡した値）が届く
+            # タスクの文は 1 行で、PR の番号・URL・返していないスレッドの本数（外から渡した値）が届く
             self.assertNotIn("\n", asked[0].text)
             self.assertIn("PR #3（u3）に、返事を待たれている人のレビューのスレッドが 2 本ある", asked[0].text)
-            self.assertIn(f"→ 部署に頼んだ（受付 {asked[0].ask_id}）", out)
+            self.assertIn(f"→ 部署に頼んだ（タスク番号 {asked[0].ask_id}）", out)
             rec = json.loads((limits / wiring.SENT_FILE).read_text())["o/r#3/department"]
             self.assertEqual((rec["ask"], rec["via"]), (asked[0].ask_id, "department"))
-            # 部署が納品した後も、頼んだ後に自分のほかの人の動きが無ければ頼み直さない。head が替わっても（部署の push）数えない
+            # 部署が結果報告した後も、頼んだ後に自分のほかの人の動きが無ければ頼み直さない。head が替わっても（部署の push）数えない
             self.g.set_worktree_attr(path, "ask", asked[0].ask_id)
             self.g.set_worktree_attr(path, "delivered", asked[0].ask_id)
             ports.acts = {3: {"reviewers": True, "last_other": rec["at"], "head_sha": "b" * 40}}
             rc, out = run_main(self.cfg, ports)
-            self.assertIn(f"前に頼んだ（受付 {asked[0].ask_id}）後に自分のほかの人の動きが無いので、頼み直さない", out)
+            self.assertIn(f"前に頼んだ（タスク番号 {asked[0].ask_id}）後に自分のほかの人の動きが無いので、頼み直さない", out)
             self.assertEqual(len(asked), 1)
             # 頼んだ後に人が動いたら、もう一度頼む
             ports.acts = {3: {"reviewers": True, "last_other": rec["at"] + 1}}
@@ -1072,7 +1072,7 @@ class Flow(unittest.TestCase):
         self.assertNotIn("o/r#3/department", json.loads(sent.read_text()) if sent.exists() else {})
 
     def test_listing_says_when_a_departments_window_has_no_talk(self):
-        # PC の再起動で部署の窓がシェルだけになった（2026-11-01、guided-resolver の部署「1911の詳しさの列」。受付 29b389）。
+        # PC の再起動で部署の窓がシェルだけになった（2026-11-01、guided-resolver の部署「1911の詳しさの列」。タスク番号 29b389）。
         # 開かない訳の行に、窓に会話が居ないことを添える。窓には何も打たない
         path = self.place(3)
         ports = FakePorts([pr(3)], git=self.g)
@@ -1087,13 +1087,13 @@ class Flow(unittest.TestCase):
         for p in ports.term._panes:
             if p["pane_id"] == pane["pane_id"]:
                 p["agent"] = None
-        # 会話が居なければ、同じ行の括弧の中に言葉を添える。受けた頼みを納品し終えていれば、戻す手（--nudge）は出さない
+        # 会話が居なければ、同じ行の括弧の中に言葉を添える。受けたタスクを結果報告し終えていれば、戻す手（--nudge）は出さない
         rc, out = run_main(self.cfg, ports)
         self.assertEqual(rc, 0, out)
         away = self.dept_line(out)
         self.assertTrue(away.startswith(talking[:-1]) and away != talking, (talking, away))
         self.assertNotIn("--nudge", away)
-        self.g.set_worktree_attr(path, "ask", "q9")   # 納品していない頼みを持つなら、--nudge で戻す手を出す（--ask は戻しても新しい頼みを送らない）
+        self.g.set_worktree_attr(path, "ask", "q9")   # 結果報告していないタスクを持つなら、--nudge で戻す手を出す（--ask は戻しても新しいタスクを送らない）
         rc, out = run_main(self.cfg, ports)
         held = self.dept_line(out)
         self.assertTrue(held.startswith(talking[:-1]) and held not in (talking, away), (talking, away, held))
@@ -1108,7 +1108,7 @@ class Flow(unittest.TestCase):
         self.assertEqual(ports.term.writes, [], out)
 
     def switched_department(self, owed=0):
-        """部署が作業場 feat-3 で #3（feat/3）を出した後、同じ作業場で feat/9 に替えた形（頼み 759276）。(場所, ports)"""
+        """部署が作業場 feat-3 で #3（feat/3）を出した後、同じ作業場で feat/9 に替えた形（タスク 759276）。(場所, ports)"""
         path = self.place(3)
         self.department(path)
         self.g.checkout(path, "feat/9", 100, start="origin/main")
@@ -1123,7 +1123,7 @@ class Flow(unittest.TestCase):
         before = set(self.g.heads)
         rc, out = run_main(self.cfg, ports)
         self.assertEqual(rc, 0, out)
-        self.assertIn("#3: 部署「部署の作業」が前に作業場で開いていたブランチなので開かない（レビューの返しは --ask '部署の作業' --text <頼み> で部署へ回す）", out)
+        self.assertIn("#3: 部署「部署の作業」が前に作業場で開いていたブランチなので開かない（レビューの返しは --ask '部署の作業' --text <タスク> で部署へ回す）", out)
         self.assertEqual(set(self.g.heads), before, out)   # 新しい worktree を作らない
         self.assertEqual(ports.term.writes, [], out)
 
@@ -1144,7 +1144,7 @@ class Flow(unittest.TestCase):
         self.assertIn("#3: 部署「部署の作業」の PR に、返していない人のスレッドが 2 本ある → 部署に頼む（試し打ちなので頼んでいない）", out)
         self.g.set_worktree_attr(path, "ask", "q9")   # 部署の属性は、部署の今の場所から読む
         rc, out = run_main(self.cfg, ports, "--dry-run")
-        self.assertIn("受付 q9 をまだ納品していないので、重ねて頼まない", out)
+        self.assertIn("タスク番号 q9 をまだ結果報告していないので、重ねて頼まない", out)
 
     def test_the_department_that_left_last_owns_the_branch(self):
         path, ports = self.switched_department()
@@ -1196,7 +1196,7 @@ class Flow(unittest.TestCase):
         self.assertIn("feat/3", self.g.local)
 
     def test_a_department_with_a_left_branch_pr_in_my_turn_keeps_its_window(self):
-        # 今のブランチ feat/3 の PR は自分の番でないが、前に開いていた feat/5 の PR #5 が自分の番に居る（頼み 759276。inspector の指摘）
+        # 今のブランチ feat/3 の PR は自分の番でないが、前に開いていた feat/5 の PR #5 が自分の番に居る（タスク 759276。inspector の指摘）
         path, ports, pane = self.off_turn_department()
         self.g.local["feat/5"] = self.g.local["feat/3"]
         self.g.visits[path] = {"feat/5": 50, "feat/3": 50}
@@ -1213,8 +1213,8 @@ class Flow(unittest.TestCase):
         self.assertEqual(ports.term.writes, [])
 
     def test_off_turn_departments_window_with_work_left_is_kept_and_named(self):
-        for case, why in (("busy", "会話が作業中か返事待ち"), ("blocked", "会話が作業中か返事待ち"),
-                          ("ask", "納品していない頼み（受付 a1b2c3）が在る"), ("commit", "手元にしか無い commit か stash が有る"),
+        for case, why in (("busy", "会話が作業中か回答待ち"), ("blocked", "会話が作業中か回答待ち"),
+                          ("ask", "結果報告していないタスク（タスク番号 a1b2c3）が在る"), ("commit", "手元にしか無い commit か stash が有る"),
                           ("file", "未コミットの変更が有る"), ("editor", "attach の画面でない物が動いている"),
                           ("limited", "whose-turn が材料を取り切れなかった")):
             with self.subTest(case):

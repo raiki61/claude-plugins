@@ -5,7 +5,7 @@
 - 会社 = git のリポジトリ 1 つ。本社は元の clone、部署は元の clone の git worktree（ブランチ 1 本）。
 - 問い合わせられる会社 = herdr に開いている作業場が指すリポジトリ。herdr がリポジトリを持たない作業場は、そのペインの場所から
   git の共通の .git を問うて決める（入口が渡す common_of）。同じリポジトリの別の clone は、別の会社として並べる。
-- 部署の属性（役・アカウント・会話の名前と id・頼み元〔納品を返す先。属性 company.boss〕）は、部署ごとの git の設定 company.<名前>（入口が読んで渡す）。
+- 部署の属性（役・アカウント・会話の名前と id・依頼元〔結果報告を返す先。属性 company.boss〕）は、部署ごとの git の設定 company.<名前>（入口が読んで渡す）。
 - 部署の会話とその状態は、全アカウントの claude agents --json --all を合わせて見る（一覧はアカウントごとに分かれる。
   会社の形の設計 9.1）。会話は、属性の company.session（会話の id）で結び、無ければ会話の作業フォルダの場所で結ぶ。
   状態は裏の会話の state（作業中・止まっている・終わった など）、手前の会話（kind が interactive）は status から取る。
@@ -64,7 +64,7 @@ def _skills(raw, where, problems, lifetimes=None):
         got = {k: s[k] if isinstance(s.get(k), str) else None for k in ("id", "name", "description", "role")}
         # その部署を起動するときの --model と --effort。役の値より先に効く（role.launch_flags）。形の違う値はそのフィールドだけ外し、役の値で起動する
         if "model" in s and not (isinstance(s["model"], str) and s["model"] and s["model"] != role.INHERIT):
-            problems.append(f"{where}: skills[{i}]（{s['name']}）の model は空でないモデルの名前（inherit は作っていない。頼み元の会話の"
+            problems.append(f"{where}: skills[{i}]（{s['name']}）の model は空でないモデルの名前（inherit は作っていない。依頼元の会話の"
                             f"今のモデルを外から読む口が無い）。外して、役の model で起動する")
         elif "model" in s:
             got["model"] = s["model"]
@@ -86,7 +86,7 @@ def _skills(raw, where, problems, lifetimes=None):
         # 起動方法（周期かコマンド・返す先。start ノード）。形が違えば外し、その受け持ちは起動しない
         got["start"] = start.parse(s.get("start"), f"{where}: skills[{i}]（{s['name']}）", problems)
         # lifetime（部署の寿命）: until-idle は受け持ちの名前の部署を頼まれたときだけ立て（--ask が立て、手が空いたら --done で畳む）、
-        # per-ask は頼みごとに別の一度きりの部署（「<受け持ち>：<受付番号の終わり 6 字>」。role.per_ask_name）で受けて並べて進め、
+        # per-ask はタスクごとに別の一度きりの部署（「<受け持ち>：<タスク番号の終わり 6 字>」。role.per_ask_name）で受けて並べて進め、
         # always はいつも立てておく。書かなければ受け持ちの役の lifetime（lifetimes。無ければ per-ask）。形が違えば外して役の値で扱う
         own = role.lifetime_of(s.get("lifetime"), f"{where}: skills[{i}]（{s['name']}）", problems)
         got["lifetime"] = own or (lifetimes.get(got["role"]) if got["role"] else None) or role.PER_ASK
@@ -233,7 +233,7 @@ FALLEN = ("stopped", "failed")
 def talk_gone(attrs, sessions):
     """部署の属性の会話（company.session）がもう居ないと分かるか: 属性のアカウント（company.account）の会話の一覧を読めていて、どの
     アカウントの一覧にも、その会話が落ちていない形（FALLEN でない状態）で無い。窓口の会話は手前の会話なので、終われば一覧から消える
-    （2026-10-31 に guided-resolver の本社で、10-19 の席の会話 a0bb7898 が一覧に無く、受けたままの頼みを持ったまま順番待ちを 4 日止めた）。
+    （2026-10-31 に guided-resolver の本社で、10-19 の席の会話 a0bb7898 が一覧に無く、受けたままのタスクを持ったまま順番待ちを 4 日止めた）。
     会話の id かアカウントが属性に無いか、そのアカウントの一覧を読めていなければ、分からないので False。待ち受けが起動し直している間
     （属性 restarting。nodes/wake.py の RESTARTING）は、前の会話を止めて次を起動する途中なので False。"""
     sid = attrs.get("session")
@@ -247,7 +247,7 @@ def copied_from(office, attrs):
     いると、作った worktree に元の worktree の config.worktree を写すので、代表の clone から作った worktree（ツールの一時の場所・
     --land の版を上げる一時の場所・herdr が作る部署の場所）は、作ってから属性を消すか書き直すまで、本社と同じ名前の部署に見える。
     git は中身を出す前に写すので、その間には出し終えるまでの時間が入る（my_notes の写しで出すのに 1.2 秒かかった。2026-10-18 に
-    --ask 段取り がツールの一時の場所と本社の「2 つ以上ある」で止まった。受付 596ed5）。名前と役が本社と同じで、部署の立て方が書く
+    --ask 段取り がツールの一時の場所と本社の「2 つ以上ある」で止まった。タスク番号 596ed5）。名前と役が本社と同じで、部署の立て方が書く
     メインブランチを知った位置（company.base）が無い物を写しとみる。会話の id（company.session）では見ない。本社の窓口が会話を替えると本社の
     id だけが書き換わり、写しの方は古い id のまま残るため。base を持つ部署は、本社と同じ名前でも隠さない（前と同じく「2 つ以上ある」で止まる）。"""
     if not attrs.get("name") or attrs.get("base"):
@@ -325,7 +325,7 @@ def contacts(company, shape):
     する形（ITIL のサービスデスク）に当たる。受ける仕事ごとの宛先は働きごとに宛先を分ける形（RFC 2142）に当たる。
     宛先の決まりは deliver.find_target と同じ: always の受け持ちと、頼まれたときだけ立てる受け持ち（until-idle・per-ask）は部署の名前（＝受け持ちの名前。役を足す
     フックが同じ名前で結ぶ）で宛て、always の受け持ちの部署がまだ立っていなければ役で宛てて --task に受け持ちの名前を添える（その名前で立つ）。役の無い受け持ちは役で宛てて --task に
-    部署の名前を添える。立てるときはブランチ（--branch）も要る（orders.ask）。頼み元（属性 company.boss）は納品の返し先で、ここでは使わない。"""
+    部署の名前を添える。立てるときはブランチ（--branch）も要る（orders.ask）。依頼元（属性 company.boss）は結果報告の返し先で、ここでは使わない。"""
     plain = company["name"]
     named = {d["attrs"].get("name") for d in company["departments"]}
     for s in company["skills"]:
@@ -357,30 +357,30 @@ def _at(t):
     return time.strftime("%m-%d %H:%M", time.localtime(t)) if t else "-"
 
 
-# 答え待ちの頼みが順番待ちを止めている訳（--tree の行と --nudge の stuck_why の字。{0} は受付、{1} は --wait の訳）
-WAIT_BLOCKS = "答え待ちの頼み {0}（{1}）を持ったまま順番待ちを渡していない"
+# 回答待ちのタスクが順番待ちを止めている訳（--tree の行と --nudge の stuck_why の字。{0} はタスク番号、{1} は --wait の訳）
+WAIT_BLOCKS = "回答待ちのタスク {0}（{1}）を持ったまま順番待ちを渡していない"
 
 
 def away_note(d):
     """窓は在るのに会話が居ない部署（talk_away）の「窓 あり」に添える字。--nudge のすること（orders.nudge）と同じ見分けで言う:
-    - 納品していない頼みが答え待ち（--wait）でなければ、戻して納品を促す手。
-    - 答え待ちで順番待ちが渡らずに止まっていれば（wake.wait_blocks）、戻す手（戻った会話の待ち受けが答え待ちの頼みを保留にして次を渡す。
+    - 結果報告していないタスクが回答待ち（--wait）でなければ、戻して結果報告を促す手。
+    - 回答待ちで順番待ちが渡らずに止まっていれば（wake.wait_blocks）、戻す手（戻った会話の待ち受けが回答待ちのタスクを保留にして次を渡す。
       順番待ちの行の「止まっている」と同じ）。止まっていなければ（裏の会話の今の版の待ち受けが渡す）、戻さなくてよいこと。
-    - 答え待ちで順番待ちが空なら、戻さなくてよいこと（答えが来るか次の --ask が戻す）。
-    - 納品し終えていれば、戻さなくてよいこと（裏の会話の記録は残り、次の --ask が attach で戻してから頼む。用の無い会話を先に戻しても、
+    - 回答待ちで順番待ちが空なら、戻さなくてよいこと（答えが来るか次の --ask が戻す）。
+    - 結果報告し終えていれば、戻さなくてよいこと（裏の会話の記録は残り、次の --ask が attach で戻してから頼む。用の無い会話を先に戻しても、
       する事が無いままプロセスが残るだけ）。"""
     a = d.get("attrs") or {}
     held = a.get("ask") if a.get("ask") and a.get("delivered") != a["ask"] else None
     name = d.get("name") or d.get("branch")
     if held and a.get("waiting") == held:
         if d.get("wait_blocks"):
-            return f"・会話が居ない（受付 {held} は答え待ち。--nudge {name} で戻すと、その頼みを保留にして順番待ちを渡す）"
+            return f"・会話が居ない（タスク番号 {held} は回答待ち。--nudge {name} で戻すと、そのタスクを保留にして順番待ちを渡す）"
         if d.get("queue"):
-            return f"・会話が居ない（受付 {held} は答え待ち。順番待ちは裏の会話の待ち受けがその頼みを保留にして渡すので、戻さなくてよい）"
-        return f"・会話が居ない（受付 {held} は答え待ちなので戻さなくてよい。順番待ちに頼みが来たら --ask が戻す）"
+            return f"・会話が居ない（タスク番号 {held} は回答待ち。順番待ちは裏の会話の待ち受けがそのタスクを保留にして渡すので、戻さなくてよい）"
+        return f"・会話が居ない（タスク番号 {held} は回答待ちなので戻さなくてよい。順番待ちにタスクが来たら --ask が戻す）"
     if held:
-        return f"・会話が居ない（受付 {held} を納品していない。--nudge {name} で戻して納品を促す）"
-    return "・会話が居ない（受けた頼みは納品済みなので attach で戻さなくてよい。次の --ask が戻してから頼む）"
+        return f"・会話が居ない（タスク番号 {held} を結果報告していない。--nudge {name} で戻して結果報告を促す）"
+    return "・会話が居ない（受けたタスクは結果報告済みなので attach で戻さなくてよい。次の --ask が戻してから頼む）"
 
 
 def lines(companies):
@@ -423,7 +423,7 @@ def lines(companies):
             fields = [STATES[d["state"]] + (f"（会話 {d['sessions']}）" if d["sessions"] > 1 else "")]
             if d["name"]:
                 fields.append(f"会話 {d['name']}")
-            fields += [f"役 {d['role'] or '-'}" + (f"（{role.seat_label(d['seat'])}）" if d.get("seat") else ""), f"アカウント {d['account'] or '-'}", f"頼み元 {d['boss'] or '-'}",
+            fields += [f"役 {d['role'] or '-'}" + (f"（{role.seat_label(d['seat'])}）" if d.get("seat") else ""), f"アカウント {d['account'] or '-'}", f"依頼元 {d['boss'] or '-'}",
                        f"窓 {'あり' if d['panes'] else 'なし'}" + (away_note(d) if d.get("talk_away") else "")]
             own = role.own_of(d.get("attrs"))
             if any(own.values()):
@@ -431,19 +431,19 @@ def lines(companies):
                 fields.append("部署だけの起動の設定 " + "・".join(f"{k} {v}" for k, v in own.items() if v))
             if d.get("queue"):
                 stuck = ("渡す待ち受けが居ない" + ("（窓口の席の会話がもう居ない。窓の会話が --desk で席に付くまで渡らない"
-                                                  + ("。受けたままの頼みも持っている）" if d.get("holder_gone") else "）")
+                                                  + ("。受けたままのタスクも持っている）" if d.get("holder_gone") else "）")
                                                   if d.get("seat_vacant") else
-                                                  "（受けたままの頼みを持つ会話がもう居ない）" if d.get("holder_gone") else "")
+                                                  "（受けたままのタスクを持つ会話がもう居ない）" if d.get("holder_gone") else "")
                          if d.get("stalled") else WAIT_BLOCKS.format(*d["wait_blocks"]) if d.get("wait_blocks") else
                          (f"渡さずに待っている（{d['held']}）" if d.get("held") else None))
-                # 受けたままの頼みを持つ会話が居ない形は、--nudge で動かせないことがある（orders.seat_lost）ので、動かし方を先に見せる
+                # 受けたままのタスクを持つ会話が居ない形は、--nudge で動かせないことがある（orders.seat_lost）ので、動かし方を先に見せる
                 how = "--dry-run で動かし方を見る" if d.get("holder_gone") or d.get("seat_vacant") else "で動かす"
                 fields.append(f"順番待ち {d['queue']} 件（{d['queue_dir']}）"
                               + (f"  ! {stuck}（--nudge {d['name'] or d['branch']} {how}）" if stuck else ""))
             if d.get("long_wait"):
                 w = d["long_wait"]
                 fields.append(f"! 裏の処理{'（' + str(w['tasks']) + ' 本）' if w.get('tasks') else ''}を待ってターンを終えたまま、"
-                              f"{_at(w['since'])} から同じ頼みで会話が動いていない（待つ処理が終わらない形かを窓で確かめる）")
+                              f"{_at(w['since'])} から同じタスクで会話が動いていない（待つ処理が終わらない形かを窓で確かめる）")
             if d.get("finish_stuck"):
                 w = d["finish_stuck"]
                 fields.append(f"! 終わりの印（--done）が有るのに、裏の処理{'（' + str(w['tasks']) + ' 本）' if w.get('tasks') else ''}を残した"
@@ -455,7 +455,7 @@ def lines(companies):
                 continue
             out.append(f"  {head} {d['branch'] or '（ブランチ無し）'}  " + "  ".join(fields))
         if c.get("asks"):
-            out.append(f"  動いている頼み（台帳でまだ閉じていない物。{len(c['asks'])} 件）:")
+            out.append(f"  動いているタスク（ログでまだ閉じていない物。{len(c['asks'])} 件）:")
             for a in c["asks"]:
                 stamp = time.strftime("%m-%d %H:%M", time.localtime(a["at"])) if a.get("at") else "-"
                 out.append(f"    {a['id']}  {stamp}  {a['from'] or '-'} → {a['to'] or '-'}  {a['state']}"

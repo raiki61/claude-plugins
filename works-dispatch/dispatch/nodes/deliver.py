@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""deliver ノード: 依頼と納品（会社の形の設計 4.5・4.10 の 3・9.2）の中身。宛先と頼み元の窓を決め、要約の項目を確かめ、受付箱に
-記録を残し、会話に渡す 1 行を作る（窓には打たず、台帳の知らせとして待ち受けが渡す）。流れ（どの順に呼ぶか）は orders.py が持つ。
+"""deliver ノード: 依頼と結果報告（会社の形の設計 4.5・4.10 の 3・9.2）の中身。宛先と依頼元の窓を決め、要約の項目を確かめ、受信箱に
+記録を残し、会話に渡す 1 行を作る（窓には打たず、ログの知らせとして待ち受けが渡す）。流れ（どの順に呼ぶか）は orders.py が持つ。
 
 - 宛先: 「会社/役」か部署の名前か会社の名前。会社を省けば頼む側の会社。部署の名前（属性 company.name）が先に当たる。会社の名前
   だけなら、その会社の窓口（本社の、--desk で名付けた会話）に届ける。役で宛てたときは、その役の
-  always の部署（company.lifecycle=persistent）に届け、無ければ新しく立てる（4.10 の 1・2。畳む部署は頼みごとに立てる）。
-- 頼み元の窓: 部署の属性 company.boss-session（頼んだ会話の id）、無ければ company.boss と company.boss-account から会話の一覧で
+  always の部署（company.lifecycle=persistent）に届け、無ければ新しく立てる（4.10 の 1・2。畳む部署はタスクごとに立てる）。
+- 依頼元の窓: 部署の属性 company.boss-session（頼んだ会話の id）、無ければ company.boss と company.boss-account から会話の一覧で
   引いた会話を、herdr のペインと結ぶ。結び方は、その会話を持つ部署の窓、ペインの会話の印（agent_session）と場所が合うもの、
   頼んだときのペイン（company.boss-pane）の順。ペインの会話の印は裏の会話の attach の窓では別の会話の id を指すことがある
   （2026-10-16 に herdr 0.9.3 で見た）ので、場所が合わない物は使わない。
-- 要約の項目: 既定は「結論」「決め手」「残った疑問」「ブランチ」。会社の形（.claude/company.toml か設定の置き場の同じ書き方のファイル）の
+- 要約の項目: 既定は「結論」「決め手」「未解決の質問」「ブランチ」。会社の形（.claude/company.toml か設定の置き場の同じ書き方のファイル）の
   [[roles]] の deliver で役ごとに替えられる（読むのは role ノード）。項目は見出し（`## 結論`）か行の頭の札（`結論: …`）で書く。結論は 3 行以内、
   決め手は原典の URL を含むこと、ほかは空でないこと。ブランチは書かなければ部署のブランチを機械が足す。
-- 納品の検査: 役の deliver_check（会社の形）のコマンドを、項目を確かめた後に部署の作業場のルートで走らせる（gate）。何を確かめるかは会社の
+- 結果報告の検査: 役の deliver_check（会社の形）のコマンドを、項目を確かめた後に部署の作業場のルートで走らせる（gate）。何を確かめるかは会社の
   側のスクリプトが持ち、ここは決め打ちしない。0 以外で終われば送らない。
-- 受付箱: 頼み元の会社の共通の .git の中の company/inbox（INBOX）。commit されず、部署の worktree を消しても残り（4.10 の 1。
+- 受信箱: 依頼元の会社の共通の .git の中の company/inbox（INBOX）。commit されず、部署の worktree を消しても残り（4.10 の 1。
   部署ごとの .git/worktrees/<部署> は git worktree remove で一緒に消える）、勤め先のリポジトリの .gitignore も触らない。
-  頼みと納品の本文を 1 件 1 ファイルで置き、log.jsonl に誰が誰に何を頼み何が返ったかを 1 行ずつ足す。
-- Stop フック: 部署（company.role の在る場所）の会話で、受けた頼み（company.ask）の納品（company.delivered）が済んでいなければ、
-  止まる前に納品のコマンドで返すよう差し戻す（外の状態を待つ部署へは、待つ仕掛けの置き方 OUTSIDE_WAIT も足す）。同じ会話・同じ頼みで差し戻すのは STOP_LIMIT 回まで（使い切って止まるときは、頼み元へ
+  タスクと結果報告の本文を 1 件 1 ファイルで置き、log.jsonl に誰が誰に何を頼み何が返ったかを 1 行ずつ足す。
+- Stop フック: 部署（company.role の在る場所）の会話で、受けたタスク（company.ask）の結果報告（company.delivered）が完了していなければ、
+  止まる前に結果報告のコマンドで返すよう差し戻す（外の状態を待つ部署へは、待つ仕掛けの置き方 OUTSIDE_WAIT も足す）。同じ会話・同じタスクで差し戻すのは STOP_LIMIT 回まで（使い切って止まるときは、依頼元へ
   stall_line の知らせを 1 度置く。orders.stalled）。裏の処理（裏の Bash・サブエージェント）が
-  動いている間と、その終わりの知らせが会話に渡る前は差し戻さない（どう見るかは claudex.resumers。知らせで会話が再開しなければ、待ち受けが少し待って同じ差し戻しを送る。wake_hook.Late）。納品した後の差し戻し（メインブランチに入れていない・終わりの印が無い）は
+  動いている間と、その終わりの知らせが会話に渡る前は差し戻さない（どう見るかは claudex.resumers。知らせで会話が再開しなければ、待ち受けが少し待って同じ差し戻しを送る。wake_hook.Late）。結果報告した後の差し戻し（メインブランチに入れていない・終わりの印が無い）は
   orders.stop_after が持つ。
 """
 
@@ -39,13 +39,13 @@ import filex
 import gitx
 from ports import chat, term
 
-INBOX = ("company", "inbox")      # 共通の .git の下の受付箱
+INBOX = ("company", "inbox")      # 共通の .git の下の受信箱
 LOG = "log.jsonl"
-DEFAULT_ITEMS = ("結論", "決め手", "残った疑問", "ブランチ")
+DEFAULT_ITEMS = ("結論", "決め手", "未解決の質問", "ブランチ")
 BRANCH_ITEM = "ブランチ"                 # 書かなければ部署のブランチを機械が足す項目
-OPEN = "残った疑問"                      # 頭書きの open から作る項目（本文に見出しで書かない）
+OPEN = "未解決の質問"                      # 頭書きの open から作る項目（本文に見出しで書かない）
 # 頭書きの review から作る項目（本文に見出しで書かない）。既定の項目に入れず、会社の形の役の deliver に書いた役だけに求める（コードを
-# 直さない調べものの役には要らない）。main に入れる前に、会話の文脈を持たない見直し役に変更を見せたかを、納品で機械が確かめる
+# 直さない調べものの役には要らない）。main に入れる前に、会話の文脈を持たない見直し役に変更を見せたかを、結果報告で機械が確かめる
 # （Anthropic の evaluator の、作り手と別の見直し役が判定の語を 1 行目に返す形。https://github.com/anthropics/cwc-long-running-agents/blob/main/claude-code-config/.claude/agents/evaluator.md ）
 REVIEW = "見直し"
 # 見直し役（頭書きの review の by）と判定（verdict）のキー → 見せる字（docs/standards/machine-readable-values.md の決まり 3）
@@ -55,18 +55,18 @@ VERDICTS = {"pass": "通った", "needs_work": "直す所あり"}
 PASS = "pass"
 REVIEW_FIELDS = ("by", "verdict", "why")
 # 項目の前の名前 → 今の名前（IT の定着語に替える前の名前。前の版の役の本文や会社の形の deliver に従って書いた要約も通す）
-ITEM_ALIASES = {"枝": BRANCH_ITEM}
+ITEM_ALIASES = {"枝": BRANCH_ITEM, "残った疑問": OPEN}
 # 頼まれたときだけ立てる受け持ちの lifetime（role.UNTIL_IDLE・role.PER_ASK。このノードは role を読まないので値を写す）
 ASKED = ("until-idle", "per-ask")
 CONCLUSION_ITEM, CONCLUSION_LINES = "結論", 3
 URL_ITEMS = ("決め手",)            # 原典の URL を含むこと
 URL = re.compile(r"https?://\S+")
-SHORT_TEXT = 400                  # これより長いか改行を含む頼みの文は、本文を窓に打たず受付箱のファイルを指す
-STOP_LIMIT = 3                    # 同じ会話・同じ頼みで Stop フックが差し戻す上限
+SHORT_TEXT = 400                  # これより長いか改行を含むタスクの文は、本文を窓に打たず受信箱のファイルを指す
+STOP_LIMIT = 3                    # 同じ会話・同じタスクで Stop フックが差し戻す上限
 
 
 class DeliverError(Exception):
-    """宛先・頼み元・受付箱が決まらない。訳を 1 つの文で持つ。"""
+    """宛先・依頼元・受信箱が決まらない。訳を 1 つの文で持つ。"""
 
 
 # ---- 宛先 ----
@@ -88,7 +88,7 @@ def slashed(companies, target, skip=lambda company, dept, name: False):
     """「/」を含む宛先を、名前に「/」を含む部署の名前として解いた (会社の名前か None, 部署の名前)。当たる部署が無ければ None
     （parse_target の「会社/役」で読む）。引く順は、宛先の全部を部署の名前として、次に左の「/」から順に、前を会社・後ろを部署の名前として。
     部署の名前は --task で人が付けるので「/」が入る（2026-11-23 に「ルートの scripts/ のリファクタリング（受け持ちの無いファイル）」を
-    --retire が会社「ルートの scripts」と読んで断り、畳めなかった。頼み 6b548f）。skip(会社, 部署, 名前) が真の部署は当てない
+    --retire が会社「ルートの scripts」と読んで断り、畳めなかった。タスク 6b548f）。skip(会社, 部署, 名前) が真の部署は当てない
     （find_target の ask の _stray と同じ除き方）。"""
     text = target.strip()
     tries = [(None, text)] + [(text[:i], text[i + 1:]) for i, ch in enumerate(text) if ch == "/"]
@@ -115,15 +115,15 @@ def one_company(pool, name):
 
 def _stray(company, dept, name):
     """name（今の名前か前の名前で当たった名前）が per-ask の受け持ちの素の名前で、dept が always でない部署か（per-ask の部署は
-    「<受け持ち>：<受付番号の終わり 6 字>」で立つので、素の名前で当たる物は前の版の周期の起動の誤り〔受付 36ea2a〕か手で立てた物。
-    --reorg で名前を替えても前の名前に残る）。頼み（find_target の ask）はそこへ積まず、頼みごとの部署を立てる。"""
+    「<受け持ち>：<タスク番号の終わり 6 字>」で立つので、素の名前で当たる物は前の版の周期の起動の誤り〔タスク番号 36ea2a〕か手で立てた物。
+    --reorg で名前を替えても前の名前に残る）。タスク（find_target の ask）はそこへ積まず、タスクごとの部署を立てる。"""
     return dept["attrs"].get("lifecycle") != gitx.PERSISTENT and any(
         s.get("name") == name and s.get("lifetime") == "per-ask" for s in company.get("skills", []))
 
 
 def stray_duty(company, dept):
     """dept が per-ask の受け持ちの素の名前（今の名前か前の名前）で立った always でない部署（_stray）なら、その受け持ちの名前。
-    ほかは None。--retire は、この部署の順番待ちの頼みを、受け持ちへ頼み直して頼みごとの部署に分ける（受付 36ea2a）。"""
+    ほかは None。--retire は、この部署の順番待ちのタスクを、受け持ちへ頼み直してタスクごとの部署に分ける（タスク番号 36ea2a）。"""
     names = [dept["attrs"].get("name"), *gitx.former_names(dept["attrs"])]
     return next((n for n in names if n and _stray(company, dept, n)), None)
 
@@ -139,7 +139,7 @@ def find_target(companies, here_root, target, task=None, current=lambda company,
     渡せば、その名前の部署に届け、無ければ department は None（新しく立てる。同じ役の always の部署が名前違いで居ても
     使わない）。task が無く、役で宛てて always の部署が無ければ department は None（新しく立てる）。
     ask（--ask・--take の頼み直し）なら、per-ask の受け持ちの素の名前を今の名前か前の名前に持つ always でない部署（_stray）は名前で当てず、
-    受け持ちへの頼みとして解く（その部署を畳む --retire・--move は名前で当てる）。
+    受け持ちへのタスクとして解く（その部署を畳む --retire・--move は名前で当てる）。
     名前に「/」を含む部署（例「ルートの scripts/ のリファクタリング」）は、「/」を会社の区切りと読む前に、部署の名前として引く（slashed）。"""
     company_name, name = slashed(companies, target, lambda c, d, n: ask and _stray(c, d, n)) or parse_target(target)
     if company_name is None:
@@ -149,10 +149,10 @@ def find_target(companies, here_root, target, task=None, current=lambda company,
         if not pool:
             known = "、".join(c["name"] for c in companies) or "なし"
             # 宛先は端末に開いている会社の部署と窓口から引く。会社の作業場は、その会社で最初の部署を --task で立てると開く
-            # （2026-10-19 に works-factory の会社で、最初の頼みを --ask で出して止まり、訳が分からなかった）
+            # （2026-10-19 に works-factory の会社で、最初のタスクを --ask で出して止まり、訳が分からなかった）
             raise DeliverError(f"会社「{company_name}」が {term.NAME} に開いていない（開いている会社: {known}）。宛先は {term.NAME} に開いている"
                                "会社の部署と窓口から引く。その会社にまだ部署が無く、最初の部署を立てるなら --task <名前> --branch <ブランチ> "
-                               f"--brief <頼みのファイル> --repo <代表の clone> を打つ（会社の作業場も開く）か、{term.NAME} にその代表の clone の"
+                               f"--brief <タスクのファイル> --repo <代表の clone> を打つ（会社の作業場も開く）か、{term.NAME} にその代表の clone の"
                                "作業場を開いてから打ち直す")
     named = [(c, d) for c in pool for d in c["departments"] if d["attrs"].get("name") == name and not (ask and _stray(c, d, name))]
     if not named:
@@ -216,8 +216,8 @@ def find_target(companies, here_root, target, task=None, current=lambda company,
     if duty and duty.get("role"):
         # 頼まれたときだけ立てる受け持ち（lifetime が until-idle か per-ask。tree.read_info が受け持ちの役の lifetime まで解いた物）で、
         # その名前の部署が今は無い: その名前の畳む部署を立てる（orders.ask が部署の名前とブランチを決める）。until-idle の受け持ちで立つ
-        # 部署は名前で 1 つに決まるので、立っている間の次の頼みはその部署の順番待ちに積む。per-ask の受け持ちは、頼みごとに別の部署
-        # （「<受け持ち>：<受付番号の終わり 6 字>」）を立てるので、積まずに並ぶ
+        # 部署は名前で 1 つに決まるので、立っている間の次のタスクはその部署の順番待ちに積む。per-ask の受け持ちは、タスクごとに別の部署
+        # （「<受け持ち>：<タスク番号の終わり 6 字>」）を立てるので、積まずに並ぶ
         return {"company": company, "department": None, "role": current(company, duty["role"]), "asked": duty["name"],
                 "per_ask": duty["lifetime"] == "per-ask"}
     name = current(company, name)
@@ -242,10 +242,10 @@ def window(dept):
     return next((p["pane_id"] for p in dept["panes"] if p.get("agent")), None)
 
 
-# ---- 頼み元 ----
+# ---- 依頼元 ----
 
 def boss_session(attrs, sessions):
-    """頼み元の会話の (id, 一覧の 1 件か None)。sessions は アカウントの名 → 会話の並び。名前で引くのは、その名前の終わっていない
+    """依頼元の会話の (id, 一覧の 1 件か None)。sessions は アカウントの名 → 会話の並び。名前で引くのは、その名前の終わっていない
     会話が 1 つに決まるときだけ。一時停止したまま --resume で開き直した会話は、同じ id で古い処理と今の処理が並ぶので、今の処理
     （startedAt の新しい方）を 1 件とする。"""
     sid = attrs.get("boss-session")
@@ -271,7 +271,7 @@ def _same_place(pane, cwd):
 
 
 def boss_window(attrs, sid, entry, panes, companies):
-    """頼み元の窓のペイン。(ペイン, 結び方) か (None, 訳)。"""
+    """依頼元の窓のペイン。(ペイン, 結び方) か (None, 訳)。"""
     cwd = entry.get("cwd") if entry else None
     if sid:
         for c in companies:
@@ -288,23 +288,23 @@ def boss_window(attrs, sid, entry, panes, companies):
         if p and p.get("agent") and (not cwd or _same_place(p, cwd)):
             return hint, "頼んだときのペイン"
     if not sid and not hint:
-        return None, "頼み元（company.boss-session か、company.boss とそのアカウントで 1 つに決まる会話）が分からない"
-    return None, f"頼み元の会話の居るペインが {term.NAME} に見つからない（窓を閉じたか、会話が終わった）"
+        return None, "依頼元（company.boss-session か、company.boss とそのアカウントで 1 つに決まる会話）が分からない"
+    return None, f"依頼元の会話の居るペインが {term.NAME} に見つからない（窓を閉じたか、会話が終わった）"
 
 
-# ---- 受付箱と記録 ----
+# ---- 受信箱と記録 ----
 
 def inbox_of(common_dir):
     return os.path.join(common_dir, *INBOX)
 
 
 def digest(text):
-    """頼みの本文の指紋（前後の空白を除いた字の sha256）。同じ中身の頼みを 2 度積まない見分けに使う。"""
+    """タスクの本文の指紋（前後の空白を除いた字の sha256）。同じ中身のタスクを 2 度積まない見分けに使う。"""
     return hashlib.sha256((text or "").strip().encode("utf-8")).hexdigest()
 
 
 def common_of_inbox(inbox):
-    """受付箱の場所から、その会社の共通の .git の場所（inbox_of の逆）。"""
+    """受信箱の場所から、その会社の共通の .git の場所（inbox_of の逆）。"""
     path = os.path.normpath(inbox)
     for _ in INBOX:
         path = os.path.dirname(path)
@@ -312,13 +312,13 @@ def common_of_inbox(inbox):
 
 
 def new_id(now, rand=None):
-    """受付番号。時刻（UTC）と短い乱数。"""
+    """タスク番号。時刻（UTC）と短い乱数。"""
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now))
     return f"{stamp}-{rand or uuid.uuid4().hex[:6]}"
 
 
 def put(inbox, name, text):
-    """受付箱に本文を 1 件置き、そのパスを返す。"""
+    """受信箱に本文を 1 件置き、そのパスを返す。"""
     os.makedirs(inbox, exist_ok=True)
     path = os.path.join(inbox, name)
     with open(path, "w", encoding="utf-8") as f:
@@ -327,13 +327,13 @@ def put(inbox, name, text):
 
 
 def log(inbox, record):
-    """受付箱の台帳（log.jsonl）に 1 行足す（ロックを持って足す。filex.append_line）。"""
+    """受信箱のログ（log.jsonl）に 1 行足す（ロックを持って足す。filex.append_line）。"""
     filex.append_line(os.path.join(inbox, LOG), json.dumps(record, ensure_ascii=False, sort_keys=True))
 
 
 def records(inbox):
-    """受付箱の台帳の行の並び。書きかけの最後の行（改行の前）は読まない（待ち受けが読む間に書かれることがある）。読めない行は飛ばし、
-    標準エラーに知らせる（filex.read_jsonl。黙って飛ばすと、その行の頼みや納品が無かったのと同じに見える）。"""
+    """受信箱のログの行の並び。書きかけの最後の行（改行の前）は読まない（待ち受けが読む間に書かれることがある）。読めない行は飛ばし、
+    標準エラーに知らせる（filex.read_jsonl。黙って飛ばすと、その行のタスクや結果報告が無かったのと同じに見える）。"""
     path = os.path.join(inbox, LOG)
     got = filex.read_jsonl(path)
     if got.bad:
@@ -341,13 +341,13 @@ def records(inbox):
     return got.rows
 
 
-# 保留にした頼み（--wait <訳> --park）: JSON の並び。1 件は {id, why, at, boss, boss-session, boss-account, boss-pane, boss-inbox}
+# 保留にしたタスク（--wait <訳> --park）: JSON の並び。1 件は {id, why, at, boss, boss-session, boss-account, boss-pane, boss-inbox}
 PARKED = "parked"
 
 
 def parked_of(attrs, strict=False):
-    """部署の属性 company.parked の並び（保留にした頼み）。読めない（JSON でない・id の在る物の並びでない）とき、strict なら
-    gitx.AttrError（書き足す道が、空として上書きして保留の頼みを消さない）、ほかは標準エラーに知らせて空。"""
+    """部署の属性 company.parked の並び（保留にしたタスク）。読めない（JSON でない・id の在る物の並びでない）とき、strict なら
+    gitx.AttrError（書き足す道が、空として上書きして保留のタスクを消さない）、ほかは標準エラーに知らせて空。"""
     raw = attrs.get(PARKED) or "[]"
     try:
         got = json.loads(raw)
@@ -356,22 +356,22 @@ def parked_of(attrs, strict=False):
         ok = False
     if ok:
         return got
-    why = f"部署 {attrs.get('name') or '?'} の属性 company.{PARKED} が保留の頼みの JSON の並びでない（{raw[:120]}）"
+    why = f"部署 {attrs.get('name') or '?'} の属性 company.{PARKED} が保留のタスクの JSON の並びでない（{raw[:120]}）"
     if strict:
         raise gitx.AttrError(why + f"。git config --worktree company.{PARKED} で直してから打ち直す")
-    filex.warn(f"注記: {why}。保留の頼みは無いものとして読んだ")
+    filex.warn(f"注記: {why}。保留のタスクは無いものとして読んだ")
     return []
 
 
-# 頼み元の属性（--ask が部署に書き、保留の件にも写す 5 つ）
+# 依頼元の属性（--ask が部署に書き、保留の件にも写す 5 つ）
 BOSS_KEYS = ("boss", "boss-session", "boss-account", "boss-pane", "boss-inbox")
-WAITING, WAITING_WHY = "waiting", "waiting-why"   # 人の答え待ちの印（--wait）。値は受付番号と訳
+WAITING, WAITING_WHY = "waiting", "waiting-why"   # 人の回答待ちの印（--wait）。値はタスク番号と訳
 
 
 def park_marks(attrs, why, at):
-    """部署の今の頼み（属性 company.ask）を答え待ちのまま保留にする属性の書き換え（--wait <訳> --park と、答え待ちの頼みを持つ部署に
-    順番待ちが来たときの待ち受け〔wake_hook〕が使う）。(書く属性, 保留の件)。受けた頼みと頼み元を company.parked に移し、今の頼みを空ける
-    （次の頼みを受けられる）。納品済みの印は書かない（頼みは台帳で答え待ちのまま閉じない）。保留の並びを読めなければ gitx.AttrError。"""
+    """部署の今のタスク（属性 company.ask）を回答待ちのまま保留にする属性の書き換え（--wait <訳> --park と、回答待ちのタスクを持つ部署に
+    順番待ちが来たときの待ち受け〔wake_hook〕が使う）。(書く属性, 保留の件)。受けたタスクと依頼元を company.parked に移し、今のタスクを空ける
+    （次のタスクを受けられる）。結果報告済みの印は書かない（タスクはログで回答待ちのまま閉じない）。保留の並びを読めなければ gitx.AttrError。"""
     entry = {"id": attrs["ask"], "why": why, "at": at, **{k: attrs.get(k) for k in BOSS_KEYS}}
     kept = [p for p in parked_of(attrs, strict=True) if p["id"] != entry["id"]]
     return ({PARKED: json.dumps(kept + [entry], ensure_ascii=False), "ask": None, "ask-digest": None, WAITING: None,
@@ -379,14 +379,14 @@ def park_marks(attrs, why, at):
 
 
 def park_record(attrs, cwd, why, at, auto=None):
-    """保留にしたことを台帳に残す kind waiting の行（parked が true）。auto は、待ち受けが自分で保留にしたときの訳。"""
+    """保留にしたことをログに残す kind waiting の行（parked が true）。auto は、待ち受けが自分で保留にしたときの訳。"""
     return {"id": attrs["ask"], "kind": "waiting", "at": at, "why": why, "parked": True,
             "from": {"name": attrs.get("name"), "session": attrs.get("session"), "place": cwd}, **({"auto": auto} if auto else {})}
 
 
 def closed_ids(records):
-    """台帳の行から、閉じた頼みの受付の集まり（その受付への納品〔--for の返しと failed を除く〕・頼み元の待ち受けへの納品の知らせ・
-    回して閉じた〔forwarded〕・取り下げた〔withdrawn〕のどれかが在る物）。"""
+    """ログの行から、閉じたタスク番号の集まり（その番号への結果報告〔--for の返しと failed を除く〕・依頼元の待ち受けへの結果報告の知らせ・
+    回して閉じた〔forwarded〕・中止した〔withdrawn〕のどれかが在る物）。"""
     closed = set()
     for r in records:
         kind = r.get("kind")
@@ -400,11 +400,11 @@ def closed_ids(records):
 
 
 def open_asks(records, held=()):
-    """台帳の行（会社をまたいで足し合わせた物）から、まだ閉じていない頼みの並び（積んだ順）。頼みは kind ask の行（status が sent か
-    queued。同じ受付が回し直されたら後の行）。閉じたとみるのは、その受付への納品（kind deliver の ask か、頼み元の待ち受けへの
-    納品の知らせの id。--for の返しと、知らせられずに failed の物を除く）・回したことで閉じた（forwarded）・取り下げた（withdrawn）とき。
-    held は部署が今受けていて納品していない受付の並び（部署の属性 company.ask）で、届いたかを確かめられずに status が failed の
-    頼みも、ここに在れば数える。"""
+    """ログの行（会社をまたいで足し合わせた物）から、まだ閉じていないタスクの並び（積んだ順）。タスクは kind ask の行（status が sent か
+    queued。同じタスク番号が回し直されたら後の行）。閉じたとみるのは、その番号への結果報告（kind deliver の ask か、依頼元の待ち受けへの
+    結果報告の知らせの id。--for の返しと、知らせられずに failed の物を除く）・回したことで閉じた（forwarded）・中止した（withdrawn）とき。
+    held は部署が今受けていて結果報告していないタスク番号の並び（部署の属性 company.ask）で、届いたかを確かめられずに status が failed の
+    タスクも、ここに在れば数える。"""
     asks, closed = {}, set()
     for r in records:
         kind = r.get("kind")
@@ -414,28 +414,28 @@ def open_asks(records, held=()):
         elif kind == "deliver" and r.get("ask") and r.get("status") != "failed" and not r.get("for"):
             closed.add(r["ask"])
         elif kind == "deliver" and isinstance(r.get("to"), str) and r.get("id"):
-            closed.add(r["id"])   # 頼み元の待ち受けへの納品の知らせ（wake.notice。id が頼みの受付）
+            closed.add(r["id"])   # 依頼元の待ち受けへの結果報告の知らせ（wake.notice。id がタスク番号）
         elif kind in ("forwarded", "withdrawn") and r.get("id"):
             closed.add(r["id"])
     return [r for i, r in asks.items() if i not in closed]
 
 
 # ---- 頭書き（機械が読むフィールド）----
-# 頼みと納品の、機械が読むフィールド（題・残った疑問と担当者）は、本文の頭の TOML の頭書き（Hugo の front matter と同じく、1 行目と閉じの行が
-# +++）に書く。本文の文から日本語の語で拾わない（言い方や言語で崩れ、崩れても知らせなかった。受付 b0df65）。知らないフィールド・形の違う値は、
+# タスクと結果報告の、機械が読むフィールド（題・未解決の質問と担当者）は、本文の頭の TOML の頭書き（Hugo の front matter と同じく、1 行目と閉じの行が
+# +++）に書く。本文の文から日本語の語で拾わない（言い方や言語で崩れ、崩れても知らせなかった。タスク番号 b0df65）。知らないフィールド・形の違う値は、
 # 送る前に止めて訳を返す。
 
 FRONT = "+++"
 OWNER_KEYS = {"owner:choose": "持ち主（価値で選ぶ）", "owner:confirm": "持ち主（確認してからやる）"}   # 担当者の持ち主の値 → 見せる字
 ASK_ID_RE = re.compile(r"\b\d{8}-\d{6}-[0-9a-f]{6}\b")
 ASK_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
-ASK_FIELDS = ("title", "type", "open")     # 頼みの頭書きのフィールド
-# 頼みの種類（頭書きの type）→ 見せる字。省けば task。受ける会社のゲート（役の ask_check）に JSON の type で渡し、問いだけを受ける役
+ASK_FIELDS = ("title", "type", "open")     # タスクの頭書きのフィールド
+# タスクの種類（頭書きの type）→ 見せる字。省けば task。受ける会社のゲート（役の ask_check）に JSON の type で渡し、問いだけを受ける役
 # （my_notes の社長室の役「相談」など）は文の語でなくこの値で見分ける（言語で崩れない。Zendesk の ticket の type の question・task と同じ値の名前。
-# 受付 5e6029）
+# タスク番号 5e6029）
 ASK_TYPES = {"task": "仕事を頼む", "question": "答えか判断を求める問い"}
 ASK_TYPE = "task"
-DELIVER_FIELDS = ("open", "review")   # 納品の頭書きのフィールド
+DELIVER_FIELDS = ("open", "review")   # 結果報告の頭書きのフィールド
 QUESTION_FIELDS = ("question", "holder")
 
 
@@ -509,15 +509,15 @@ def render_review(review):
 
 
 def ask_type_of(data):
-    """頼みの頭書き（front の dict）の種類（ASK_TYPES のキー）。省いていれば ASK_TYPE。形は front_problems が先に確かめる。"""
+    """タスクの頭書き（front の dict）の種類（ASK_TYPES のキー）。省いていれば ASK_TYPE。形は front_problems が先に確かめる。"""
     return data.get("type", ASK_TYPE)
 
 
 def holder_problems(questions, relays=(), requester=None):
-    """残った疑問（頭書きの open の並び）の 1 件ごとの担当者の違反の並び（役の holders・ask_holders の検査。my_notes の
-    tools/deliver_check.py から移した）。担当者に書けるのは、受付番号（--ask で回した頼みか、--remind で立てたリマインダー。--todo が追う）・owner:choose・owner:confirm
-    （持ち主に向ける物）・requester（頼み元が自分で持つ物）の 4 つで、relays（持ち主への中継の会話）は書けない。部署の名前は、閉じる
-    出来事が台帳に無く --todo が追えないので書けない（--ask で回して受付番号を書く。受付 b6778d）。"""
+    """未解決の質問（頭書きの open の並び）の 1 件ごとの担当者の違反の並び（役の holders・ask_holders の検査。my_notes の
+    tools/deliver_check.py から移した）。担当者に書けるのは、タスク番号（--ask で回したタスクか、--remind で立てたリマインダー。--todo が追う）・owner:choose・owner:confirm
+    （持ち主に向ける物）・requester（依頼元が自分で持つ物）の 4 つで、relays（持ち主への中継の会話）は書けない。部署の名前は、閉じる
+    出来事がログに無く --todo が追えないので書けない（--ask で回してタスク番号を書く。タスク番号 b6778d）。"""
     out = []
     for q in questions or []:
         head = _head(q)
@@ -525,50 +525,50 @@ def holder_problems(questions, relays=(), requester=None):
         if not holder:
             out.append(f"担当者（holder）が無い: {head}")
         elif not (ASK_ID.fullmatch(holder) or holder in OWNER_KEYS or holder == requester and holder not in relays):
-            allowed = ["受付番号", *OWNER_KEYS] + ([requester] if requester and requester not in relays else [])
+            allowed = ["タスク番号", *OWNER_KEYS] + ([requester] if requester and requester not in relays else [])
             out.append(f"担当者「{holder}」は {'・'.join(allowed)} のどれでもない: {head}")
     return out
 
 
 def unknown_asks(questions, known):
-    """残った疑問の担当者のうち、受付番号の形なのに known（台帳の、届いた頼みと閉じていないリマインダーの受付）に無い物の違反の並び
-    （役の holders の検査で、holder_problems の後に見る）。台帳に無い頼み・届かなかった頼み・閉じたリマインダーは --todo が追えない
-    （--ask の出力を待たずに番号を書いた納品が送られた。my_notes の受付 20261019-022419-b50f85）。"""
+    """未解決の質問の担当者のうち、タスク番号の形なのに known（ログの、届いたタスクと閉じていないリマインダーの番号）に無い物の違反の並び
+    （役の holders の検査で、holder_problems の後に見る）。ログに無いタスク・届かなかったタスク・閉じたリマインダーは --todo が追えない
+    （--ask の出力を待たずに番号を書いた結果報告が送られた。my_notes のタスク 20261019-022419-b50f85）。"""
     out = []
     for q in questions or []:
         holder = (q.get("holder") or "").strip()
         if ASK_ID.fullmatch(holder) and holder not in known:
-            out.append(f"担当者の受付 {holder} は、たどった受付箱の台帳のどれにも無いか、届かなかった頼みか、閉じたリマインダー"
-                       f"（--ask か --remind の出力の受付番号を写す）: {_head(q)}")
+            out.append(f"担当者の番号 {holder} は、たどった受信箱のログのどれにも無いか、届かなかったタスクか、閉じたリマインダー"
+                       f"（--ask か --remind の出力のタスク番号を写す）: {_head(q)}")
     return out
 
 
 def _head(q):
-    """残った疑問の 1 件の、違反の訳に添える頭の字。"""
+    """未解決の質問の 1 件の、違反の訳に添える頭の字。"""
     return " ".join(str(q.get("question") or "").split())[:40]
 
 
-OPEN_IN_BODY = "「残った疑問」を本文の見出しで書いた。頭書きの [[open]] に 1 件ずつ書く（疑問が無ければ open = []）"
+OPEN_IN_BODY = "「未解決の質問」を本文の見出しで書いた。頭書きの [[open]] に 1 件ずつ書く（疑問が無ければ open = []）"
 REVIEW_IN_BODY = ("「見直し」を本文の見出しで書いた。頭書きの [review] に by（誰が見たか）・verdict（判定）・why（訳）で書く")
 _OPEN_EXAMPLE = ('[[open]]\n'
                  'question = "…を決める"\n'
-                 'holder = "20261018-120448-b6778d"   # 受付番号（--ask で回した頼みか --remind のリマインダー）・owner:choose・owner:confirm・頼み元の名前のどれか\n')
-ASK_FORMAT = ("- 頼みの本文の書き方（1 行目と閉じの行が +++ の TOML の頭書きに機械が読むフィールド、その下に本文）:\n"
+                 'holder = "20261018-120448-b6778d"   # タスク番号（--ask で回したタスクか --remind のリマインダー）・owner:choose・owner:confirm・依頼元の名前のどれか\n')
+ASK_FORMAT = ("- タスクの本文の書き方（1 行目と閉じの行が +++ の TOML の頭書きに機械が読むフィールド、その下に本文）:\n"
               "+++\ntitle = \"一覧に出す題（1 行）\"\n"
-              + f"type = \"{ASK_TYPE}\"   # 頼みの種類: " + "・".join(f"{k}（{v}）" for k, v in ASK_TYPES.items())
-              + f"。省けば {ASK_TYPE}\n# 宛先の役が問いを受ける役なら、残った疑問をここに:\n" + _OPEN_EXAMPLE
+              + f"type = \"{ASK_TYPE}\"   # タスクの種類: " + "・".join(f"{k}（{v}）" for k, v in ASK_TYPES.items())
+              + f"。省けば {ASK_TYPE}\n# 宛先の役が問いを受ける役なら、未解決の質問をここに:\n" + _OPEN_EXAMPLE
               + "+++\n## 困りごと\n…")
 _REVIEW_EXAMPLE = ("# 役の必須の項目に「見直し」が在れば、main に入れる前に変更を見せた見直し役と判定を書く:\n[review]\n"
                    f"by = \"inspector\"   # {'・'.join(REVIEWERS)}（見せていなければ {NO_REVIEW}）\n"
                    f"verdict = \"{PASS}\"   # {'・'.join(VERDICTS)}（見直し役が最後に返した判定。by が {NO_REVIEW} なら書かない）\n"
                    f"# why = \"…\"   # by が {NO_REVIEW} なら見せなかった訳、verdict が {PASS} でなければ指摘をどうしたか\n")
-DELIVER_FORMAT = ("- 要約の書き方（1 行目と閉じの行が +++ の TOML の頭書きに残った疑問、その下に見出しで項目。見出しは決まった項目の外も"
+DELIVER_FORMAT = ("- 要約の書き方（1 行目と閉じの行が +++ の TOML の頭書きに未解決の質問、その下に見出しで項目。見出しは決まった項目の外も"
                   "そのまま送る）:\n+++\n# 疑問が無ければ [[open]] の代わりに open = []（[review] より前に書く）\n" + _OPEN_EXAMPLE
                   + _REVIEW_EXAMPLE + "+++\n## 結論\n…\n## 決め手\n… https://…")
 
 # 送らなかったときの最後の行。直しと打ち直しを 1 つのコマンドにすると、初見の読み手のゲート（gates の coldread-gate）は送る要約の中身を
 # 確かめられずに止める（sed・python で書き換えた後の中身を、走らせる前に読めない）。2026-10-20〜27 に止められた --deliver の
-# 419 回のうち 150 回がこの形だった（my_notes の受付 8cac6e）
+# 419 回のうち 150 回がこの形だった（my_notes のタスク 8cac6e）
 REDO = ("- 要約を直したら、直しと --deliver の打ち直しは別の Bash のコマンドに分ける（同じコマンドの中で sed・python などで直すと、"
         "初見の読み手のゲートが送る中身を確かめられずに止める）")
 
@@ -579,7 +579,7 @@ def holder_text(holder):
 
 
 def render_open(questions):
-    """残った疑問（頭書きの open）を、要約の本文の「残った疑問」の字にする（受付箱の要約・頼み元の窓・納品の検査に渡す）。無ければ「なし」。"""
+    """未解決の質問（頭書きの open）を、要約の本文の「未解決の質問」の字にする（受信箱の要約・依頼元の窓・結果報告の検査に渡す）。無ければ「なし」。"""
     lines = []
     for q in questions or []:
         text = " ".join(str(q.get("question") or "").split())
@@ -589,15 +589,15 @@ def render_open(questions):
 
 
 def holders_of(questions):
-    """残った疑問（頭書きの open）の担当者の並び [{"holder": 見せる字, "ask": 受付番号か None}]（納品の台帳の行の holders。担当者の
-    受付を、台帳の射影が頼みの続きに結ぶ。docs/ledger.md）。担当者の無い件は数えない。"""
+    """未解決の質問（頭書きの open）の担当者の並び [{"holder": 見せる字, "ask": タスク番号か None}]（結果報告のログの行の holders。担当者の
+    タスク番号を、ログの射影がタスクの続きに結ぶ。docs/ledger.md）。担当者の無い件は数えない。"""
     return [{"holder": holder_text(h), "ask": h if ASK_ID.fullmatch(h) else None}
             for h in ((q.get("holder") or "").strip() for q in questions or []) if h]
 
 
 def ask_title_of(text, width=60):
     """--ask の本文の題（width 文字を超えれば切る）。頭書きの title、無ければ 1 行だけの本文そのもの（見出しの行は題にしない）。どちらも
-    無ければ None（頼みを止める）。"""
+    無ければ None（タスクを止める）。"""
     data, body, _ = front(text)
     if isinstance(data.get("title"), str) and data["title"].strip():
         return _cut(data["title"].strip(), width)
@@ -606,21 +606,21 @@ def ask_title_of(text, width=60):
 
 
 def wrap(note, text):
-    """回す側の添え書き（note）を、頼みの本文の前に置く。頭書きは本文の頭に残す（頭書きの後ろ、本文の前に置く）。"""
+    """回す側の添え書き（note）を、タスクの本文の前に置く。頭書きは本文の頭に残す（頭書きの後ろ、本文の前に置く）。"""
     lines = (text or "").lstrip("\ufeff").splitlines(keepends=True)
     end = next((i for i in range(1, len(lines)) if lines[i].strip() == FRONT), None) if lines and lines[0].strip() == FRONT else None
     head, body = ("".join(lines[:end + 1]), "".join(lines[end + 1:]).lstrip("\n")) if end is not None else ("", text)
     return f"{head}{note.strip()}\n\n---\n\n{body}"
 
 
-# ---- 頭書きの無い古い頼みと納品を読む（台帳に今ある物のため。新しく受けた頼みと納品には使わない）----
+# ---- 頭書きの無い古いタスクと結果報告を読む（ログに今ある物のため。新しく受けたタスクと結果報告には使わない）----
 
-# 頼みの本文の頭によく置く決まり文句（題にしない）
+# タスクの本文の頭によく置く決まり文句（題にしない）
 BOILERPLATE = ("前提が違う", "段取りからの添え書き", "---")
 # 誰からの何かだけを言う頭の文（「社長室からの頼みです（穴の直し）」「知らせです（返事は要りません）」「段取りから社長室へ」など。題にしない）
-COVER_RE = re.compile(r"^(?:\S{0,12}?(?:頼み|差し戻し|返し|問い|知らせ)です(?:[（(].*[)）])?|[^\x00-\x7f\s]{1,8}から[^\x00-\x7f\s]{1,8}へ)$")
-# 頼みの書き方の項目名を行の頭に置いた形（「困っていること: …」「頼み: …」。項目名は外して題にする）
-LABEL_RE = re.compile(r"^(?:困りごと|困っていること|頼み|目的|制約)(?:[（(][^）)]*[)）])?\s*[:：]\s*")
+COVER_RE = re.compile(r"^(?:\S{0,12}?(?:タスク|頼み|差し戻し|返し|問い|知らせ)です(?:[（(].*[)）])?|[^\x00-\x7f\s]{1,8}から[^\x00-\x7f\s]{1,8}へ)$")
+# タスクの書き方の項目名を行の頭に置いた形（「困っていること: …」「タスク: …」。項目名は外して題にする）
+LABEL_RE = re.compile(r"^(?:困りごと|困っていること|タスク|頼み|目的|制約)(?:[（(][^）)]*[)）])?\s*[:：]\s*")
 # 題の頭の箇条の印（ITEM_RE と同じ印。ただし - * + は後ろに空白があるときだけ、番号は後ろに数字が続かないときだけ。「--todo の…」の - や
 # 「0.66.2 の…」の 0. を印に取らない）
 TITLE_ITEM_RE = re.compile(r"^(?:[-*+]\s+|(?:[・•]|\d+[.)．）](?!\d)|[(（]\d+[)）]|[①-⑳])\s*)")
@@ -654,9 +654,9 @@ def _lines(path):
 
 
 def ask_title(path, width=60):
-    """頼みの本文のファイルの題。頭書きが在れば、その title。無ければ、回した側の添え書き（「…が回した:」と区切りの ---）の後の、
+    """タスクの本文のファイルの題。頭書きが在れば、その title。無ければ、回した側の添え書き（「…が回した:」と区切りの ---）の後の、
     見出し（# の行）・決まり文句の行と、誰からの何かだけを言う文を飛ばした、最初の文（文の頭の項目名「困っていること:」などは外す）。
-    見出しは「困りごと」「頼み」のように中身を言わないので題にしない（飛ばした後に何も残らなければ、最初の行の頭の # を外す）。
+    見出しは「困りごと」「タスク」のように中身を言わないので題にしない（飛ばした後に何も残らなければ、最初の行の頭の # を外す）。
     読めなければ None。"""
     try:
         text = pathlib.Path(path).read_text(encoding="utf-8")
@@ -680,9 +680,9 @@ def _cut(text, width):
 
 
 def task_title(path, width=60):
-    """頼みの木（--todo）と --html に出す題（頭書きの title が無い古い頼みのため。新しい頼みは台帳の行の title を使う）。本文に持ち主の
+    """タスクの木（--todo）と --html に出す題（頭書きの title が無い古いタスクのため。新しいタスクはログの行の title を使う）。本文に持ち主の
     言葉（「## 持ち主の言葉」のセクションか「持ち主の言葉（そのまま）:」の行）が在れば、その最初の言葉（箇条の印を外す。頭が「で、閉じの
-    後ろに文が続かなければ、その「」の中）。無ければ ask_title。窓口が回す頼みの頭の行は「持ち主の頼みです（社長室から）。」のような
+    後ろに文が続かなければ、その「」の中）。無ければ ask_title。窓口が回すタスクの頭の行は「持ち主のタスクです（社長室から）。」のような
     定型で、題にならないため。読めなければ None。"""
     lines = _lines(path)
     if lines is None:
@@ -719,7 +719,7 @@ ASCII_URL = re.compile(r"https?://[\x21-\x7e]+")
 
 
 def open_items(text):
-    """古い要約の残った疑問を 1 件ずつに割る。箇条書きが無ければ全体で 1 件。箇条でない段落は、箇条を導く札（「次の 2 件：」など）だけを
+    """古い要約の未解決の質問を 1 件ずつに割る。箇条書きが無ければ全体で 1 件。箇条でない段落は、箇条を導く札（「次の 2 件：」など）だけを
     件に数えず、ほかは 1 件に数える。"""
     blocks, gap = [], True   # 箇条の 1 件は字、段落は行の並び
     for line in (text or "").splitlines():
@@ -754,7 +754,7 @@ def _none(text):
 
 
 def open_holders(text):
-    """古い要約の残った疑問（text）の 1 件ごとの担当者の並び（holders_of と同じ形）。holders のフィールドの無い古い納品の行を
+    """古い要約の未解決の質問（text）の 1 件ごとの担当者の並び（holders_of と同じ形）。holders のフィールドの無い古い結果報告の行を
     --todo が読むときだけ使う。担当者の無い件と「無し」は数えない。"""
     text = (text or "").strip()
     out = []
@@ -768,7 +768,7 @@ def open_holders(text):
 
 
 def unsure_problems(items):
-    """残った疑問の外の項目に「要確認」が在れば、その違反の並び（頭書きの [[open]] に移して担当者を付ける。my_notes の決まりを移した）。"""
+    """未解決の質問の外の項目に「要確認」が在れば、その違反の並び（頭書きの [[open]] に移して担当者を付ける。my_notes の決まりを移した）。"""
     return [f"「{name}」に「要確認」がある。頭書きの [[open]] に移して holder（担当者）を付ける" for name, body in items.items()
             if name != OPEN and "要確認" in (body or "")]
 
@@ -798,13 +798,13 @@ def canon(name):
 def parse(text, names=()):
     """要約の本文（頭書きを除いた物）から {項目: 本文}。項目は見出し（`## 結論`）で始まり、次の同じか浅い見出しまで続く（深い見出しと
     コードブロックの中は本文）。見出しの名前は決まった項目でなくても落とさない（決まった項目の外の見出しのセクションを、知らせずに落として
-    送っていた。受付 6a65a9）。names（決まった項目）だけは行の頭の札（`結論: …`）でも始められる。前の名前・英語の名前で書いた物は今の
+    送っていた。タスク番号 6a65a9）。names（決まった項目）だけは行の頭の札（`結論: …`）でも始められる。前の名前・英語の名前で書いた物は今の
     名前で返す。最初の項目の前に字が在れば、それを PREAMBLE の鍵で返す（送る側が止める）。"""
     known = set(names) | {old for old, new in ITEM_ALIASES.items() if new in names}
     alt = "|".join(re.escape(n) for n in sorted(known, key=len, reverse=True))
     # 行の頭の札は日本語の名前だけ（英語の名前を札に読むと、本文の「Branch: …」の行で項目が切り替わる）
     label = re.compile(rf"^\s*(?:[-*]\s+)?(?:\*\*)?({alt})(?:\*\*)?\s*[:：]\s*(.*)$") if known else None
-    items = set(names) | {OPEN}   # 深さに依らず項目を始める見出し（「# 納品の要約」の下の「## 結論」も、「### 残った疑問」も項目にする）
+    items = set(names) | {OPEN}   # 深さに依らず項目を始める見出し（「# 結果報告」の下の「## 結論」も、「### 未解決の質問」も項目にする）
     out, cur, level, fence = {PREAMBLE: []}, PREAMBLE, 0, None
     for line in text.splitlines():
         f = FENCE.match(line)
@@ -847,7 +847,7 @@ def check(items, required):
     return out
 
 
-GATE_TAIL = 20   # 納品の検査が通らなかったとき、部署に返す検査の出力の終わりの行数
+GATE_TAIL = 20   # 結果報告の検査が通らなかったとき、部署に返す検査の出力の終わりの行数
 
 
 def child_env(env=None):
@@ -857,8 +857,8 @@ def child_env(env=None):
 
 
 def gate(command, place, payload, runner):
-    """納品の検査。command（シェルの字）を place（部署の作業場のルート）で走らせ、payload（role・ask・boss・branch・place・items・open・summary・
-    version。boss は返し先の頼み元の名前で、--handover で移した頼み元は後継に読み替えた後の物）を JSON で標準入力に渡す。(終了の値, 標準出力と標準エラーの終わりの GATE_TAIL 行)。0 なら通った、0 以外なら送らない。
+    """結果報告の検査。command（シェルの字）を place（部署の作業場のルート）で走らせ、payload（role・ask・boss・branch・place・items・open・summary・
+    version。boss は返し先の依頼元の名前で、--handover で移した依頼元は後継に読み替えた後の物）を JSON で標準入力に渡す。(終了の値, 標準出力と標準エラーの終わりの GATE_TAIL 行)。0 なら通った、0 以外なら送らない。
     runner は subprocess.run（このノードは subprocess を持たないので、流れの orders.py が渡す）。"""
     p = runner(command, shell=True, cwd=place, input=json.dumps(payload, ensure_ascii=False), capture_output=True,
                text=True, encoding="utf-8", errors="replace", env=child_env())
@@ -867,9 +867,9 @@ def gate(command, place, payload, runner):
 
 
 def absent_files(command, place):
-    """納品の検査のコマンドの字のうち、place からの相対のファイルの名に見えて（/ を含むか拡張子を持つ）place に無い物の並び。会社の形は
+    """結果報告の検査のコマンドの字のうち、place からの相対のファイルの名に見えて（/ を含むか拡張子を持つ）place に無い物の並び。会社の形は
     origin のメインブランチから読むが、検査は部署の作業場で走るので、台本の入る前のメインブランチから切ったブランチでは台本が無い（2026-10-17 に my_notes の
-    調べものの納品が tools/deliver_check.py が無くて止まった）。"""
+    調べものの結果報告が tools/deliver_check.py が無くて止まった）。"""
     try:
         words = shlex.split(command)
     except ValueError:
@@ -879,7 +879,7 @@ def absent_files(command, place):
 
 
 def summary_text(items, required):
-    """受付箱に置く要約の本文（項目の順は必須の並び、その後に書かれた順）。"""
+    """受信箱に置く要約の本文（項目の順は必須の並び、その後に書かれた順）。"""
     order = list(required) + [k for k in items if k not in required]
     return "\n\n".join(f"## {k}" + (f"\n{items[k]}" if items[k] else "") for k in order if k in items)
 
@@ -888,7 +888,7 @@ def flat(text):
     return " / ".join(x.strip() for x in text.splitlines() if x.strip())
 
 
-# ---- 会話に渡す 1 行（台帳の知らせの文） ----
+# ---- 会話に渡す 1 行（ログの知らせの文） ----
 
 def deliver_command(run):
     """run は dispatch.py を起動する字（引用符付きの Python と dispatch.py のパス。orders.RUN）。"""
@@ -913,25 +913,25 @@ def rules_of(required):
 
 
 def tail(required, run):
-    """頼みの後ろに付ける、返し方の 1 文。要る項目と、その項目に付く決まり（URL が要るか など）を書く。"""
+    """タスクの後ろに付ける、返し方の 1 文。要る項目と、その項目に付く決まり（URL が要るか など）を書く。"""
     rules = rules_of(required)
     return (f" 終わったら、要約を {'・'.join(required)} の項目で書いたファイルにして、{deliver_command(run)} で"
-            "頼み元へ返す（項目が足りなければ送られずに返ってくる" + (f"。{'・'.join(rules)}" if rules else "") + "）。")
+            "依頼元へ返す（項目が足りなければ送られずに返ってくる" + (f"。{'・'.join(rules)}" if rules else "") + "）。")
 
 
 def ask_line(ask_id, sender, text, file, required, run):
-    """宛先の部署の会話に渡す 1 行。短い文は本文ごと、長い物は受付箱のファイルを指す。
-    「その通りに」とは書かない（頼みに異論を返してよいかは会社の形の役の本文が決める。頼みの文がそれを打ち消さないように）。"""
-    head = f"頼みです（受付 {ask_id}、{sender} から）: "
+    """宛先の部署の会話に渡す 1 行。短い文は本文ごと、長い物は受信箱のファイルを指す。
+    「その通りに」とは書かない（タスクに異論を返してよいかは会社の形の役の本文が決める。タスクの文がそれを打ち消さないように）。"""
+    head = f"タスクです（タスク番号 {ask_id}、{sender} から）: "
     body = text if text and "\n" not in text and len(text) <= SHORT_TEXT else f"{file} を読んで進めてください。"
     return head + body + tail(required, run)
 
 
 def deliver_line(ask_id, sender, branch, items, required, path):
-    """頼み元の会話に渡す 1 行（要約を本文ごと。全文は受付箱）。"""
+    """依頼元の会話に渡す 1 行（要約を本文ごと。全文は受信箱）。"""
     order = list(required) + [k for k in items if k not in required]
     body = " ".join(f"【{k}】{flat(items[k])}" for k in order if items.get(k))
-    return f"納品です（受付 {ask_id or '-'}、{sender}・ブランチ {branch or '-'} から）: {body} （全文: {path}）"
+    return f"結果報告です（タスク番号 {ask_id or '-'}、{sender}・ブランチ {branch or '-'} から）: {body} （全文: {path}）"
 
 
 # 窓に打った /clear の確かめで画面を見る回数（1 回ごとに pause）
@@ -943,7 +943,7 @@ CLEAR = chat.CLEAR   # 会話を空にする打ち込み（会話の口の物。
 
 def clear_talk(pane, h, pause, cleared, left=False):
     """窓の会話に /clear を打ち、会話が空になった（cleared() が真。会話の一覧の id が変わった）のを見てから返す。書く口。
-    (cleared・unconfirmed・failed, 訳)。入力フィールドに /clear が残っていれば Enter を 1 回足す（残ったまま頼みを打つと、頼みの頭に
+    (cleared・unconfirmed・failed, 訳)。入力フィールドに /clear が残っていれば Enter を 1 回足す（残ったままタスクを打つと、タスクの頭に
     /clear が付いて届く）。見えなくても打ち直さない（2 度打っても害は無いが、空になったかは一覧でしか分からない）。left なら、前に打って
     入力フィールドに残った /clear（wake.own_clear）を Enter で送るだけで、打ち足さない（打ち足すと /clear/clear になる）。"""
     try:
@@ -965,12 +965,12 @@ def clear_talk(pane, h, pause, cleared, left=False):
         if CLEAR in box and not entered:
             press_enter(h, pane)
             entered = True
-    return "unconfirmed", f"{CLEAR} を打ったが、会話の id が変わったのを見られなかった（前の会話のまま頼みが届いたかもしれない）"
+    return "unconfirmed", f"{CLEAR} を打ったが、会話の id が変わったのを見られなかった（前の会話のままタスクが届いたかもしれない）"
 
 
 def compact_talk(pane, h, pause, compacted, text, looks):
-    """窓の会話に text（/compact <焦点>）を打ち、済んだ（compacted() が真。compact の後の会話の始まりの待ち受けが印を外した）のを見たら
-    None。書く口。打てない・looks 回見ても済んだのを見られない訳を返す。入力フィールドに /compact が残っていれば Enter を 1 回足す
+    """窓の会話に text（/compact <焦点>）を打ち、完了した（compacted() が真。compact の後の会話の始まりの待ち受けが印を外した）のを見たら
+    None。書く口。打てない・looks 回見ても完了したのを見られない訳を返す。入力フィールドに /compact が残っていれば Enter を 1 回足す
     （clear_talk の /clear と同じ。残ったまま次の字を打つと、/compact に連なって届く）。"""
     try:
         h.prompt(pane, text, False)
@@ -989,7 +989,7 @@ def compact_talk(pane, h, pause, compacted, text, looks):
                 entered = True
         except h.Error:  # 読めない回は次の拍で見直す
             continue
-    return "打ったが、済んだのを見られない"
+    return "打ったが、完了したのを見られない"
 
 
 def wipe_box(pane, h, pause):
@@ -1035,7 +1035,7 @@ def exit_talk(pane, h, pause, looks=EXIT_LOOKS):
 
 # 外の状態（PR の検査・マージキュー・ほかの PR のマージ）を待つ部署への、待つ仕掛けの置き方。部署だけが読む文なので英語。
 # 2026-11-28 に guided-resolver の部署が、gates の waitgate に until と sleep の待ちのループを止められて「待つ仕掛けが置けない」と読み、
-# 待ちを頼み元へ渡す納品をして止まった（my_notes の受付 7eb034）。waitgate が止めるのは sleep を回す while・until で、回数の決まった for は通す
+# 待ちを依頼元へ渡す結果報告をして止まった（my_notes のタスク 7eb034）。waitgate が止めるのは sleep を回す while・until で、回数の決まった for は通す
 # terms: english-begin
 OUTSIDE_WAIT = (
     "If you are waiting for an outside state (a PR's checks, the merge queue, another PR's merge), nothing wakes you unless you "
@@ -1049,8 +1049,8 @@ OUTSIDE_WAIT = (
 
 
 def stop_verdict(payload, attrs, count, run):
-    """差し戻すなら、その訳の文。差し戻さないなら None。count はこの会話・この頼みで差し戻した回数。
-    部署が --wait で人の答え待ちにした頼み（company.waiting が今の頼み）は促さない（人がその会話に打つと印が外れ、また促す）。"""
+    """差し戻すなら、その訳の文。差し戻さないなら None。count はこの会話・このタスクで差し戻した回数。
+    部署が --wait で人の回答待ちにしたタスク（company.waiting が今のタスク）は促さない（人がその会話に打つと印が外れ、また促す）。"""
     if not attrs.get("role"):
         return None
     ask = attrs.get("ask")
@@ -1062,8 +1062,8 @@ def stop_verdict(payload, attrs, count, run):
     if count >= STOP_LIMIT:
         return None
     boss = attrs.get("boss") or "the asker"
-    # 本文の場所も添える。頼みを渡した字が会話に届かなくても、この差し戻しで本文へたどれる（my_notes の受付 4bae53 は、起動し直した
-    # 会話が受付番号だけを見て、本文を読まずに「受けている頼みは無い」と納品した）。部署だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」）
+    # 本文の場所も添える。タスクを渡した字が会話に届かなくても、この差し戻しで本文へたどれる（my_notes のタスク 4bae53 は、起動し直した
+    # 会話がタスク番号だけを見て、本文を読まずに「受けているタスクは無い」と結果報告した）。部署だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」）
     file = os.path.join(attrs.get("boss-inbox") or "", f"{ask}-ask.md")
     # terms: english-begin
     body = f"The ask's text is at {file} (read it first if you have not). " if attrs.get("boss-inbox") and os.path.isfile(file) else ""
@@ -1077,10 +1077,10 @@ def stop_verdict(payload, attrs, count, run):
 
 
 def stall_line(attrs, run):
-    """部署が頼みを納品しないまま Stop フックの差し戻しを使い切ってターンを終えたとき、頼み元へ渡す知らせの 1 行。差し戻しの後は
-    会話を再開させる物が無く、部署は知られずに止まる（2026-10-26 の見渡し。順番待ちの頼みが 45 分渡らなかった。受付 3ddd8e）。"""
+    """部署がタスクを結果報告しないまま Stop フックの差し戻しを使い切ってターンを終えたとき、依頼元へ渡す知らせの 1 行。差し戻しの後は
+    会話を再開させる物が無く、部署は知られずに止まる（2026-10-26 の見渡し。順番待ちのタスクが 45 分渡らなかった。タスク番号 3ddd8e）。"""
     ask, name = attrs.get("ask"), attrs.get("name") or "部署"
-    return (f"止まった知らせです: {name} は受付 {ask} の頼みを納品しないまま、止まる前の差し戻し（{STOP_LIMIT} 回）を使い切って"
+    return (f"止まった知らせです: {name} はタスク番号 {ask} のタスクを結果報告しないまま、止まる前の差し戻し（{STOP_LIMIT} 回）を使い切って"
             f"ターンを終えた。部署の会話を再開させる物はもう無い。続けさせるなら {run} --note {ask} --text '<続けてほしいこと>' で足しを"
             "送ると、部署の会話が再開する。")
 

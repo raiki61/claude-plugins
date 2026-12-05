@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""goal ノード: 目標（台帳の行の種類 goal・goal_update・goal_link）の射影。外には書かない。流れは goals.py（--goal・--goal-set・
+"""goal ノード: 目標（ログの行の種類 goal・goal_update・goal_link）の射影。外には書かない。流れは goals.py（--goal・--goal-set・
 --goal-update・--goal-link・--goals・--goal-import）と --ask … --under、形と決めた事は docs/ledger.md の「目標」と
 docs/specs/2026-12-05-goals-board-design.md。
 
-目標は持ち主の目標（source owner）と AI が追っている物（source ai）を同じ形の行で持ち、親（parent）で 2 段まで畳む。頼みは goal_link の
-行で目標に結ぶ（結んだ頼みの子と続きは、頼みの木で同じ目標の下に出る）。goal_update は目標の進みの一言。3 つの種類はどれも頼みの木に
-入らず、頼みの状態も変えない。
+目標は持ち主の目標（source owner）と AI が追っている物（source ai）を同じ形の行で持ち、親（parent）で 2 段まで畳む。タスクは goal_link の
+行で目標に結ぶ（結んだタスクの子と続きは、タスクの木で同じ目標の下に出る）。goal_update は目標の進みの一言。3 つの種類はどれもタスクの木に
+入らず、タスクの状態も変えない。
 
-台帳は足すだけなので、1 つの目標の行は何度でも書く。同じ id の行を時刻の順に当て、行に在るフィールドだけを上書きする（無い
+ログは足すだけなので、1 つの目標の行は何度でも書く。同じ id の行を時刻の順に当て、行に在るフィールドだけを上書きする（無い
 フィールドは前のまま。null を書けば消す）。Muse の目標の一覧（親の id を持つ項目）と、出来事の記録を正本にして今の形を射影で組み直す
 作りに倣った（my_notes の reference/primary/ai/meta-muse-*.md・reference/tertiary/ai/agent-task-persistence-*.md）。
 """
@@ -57,8 +57,8 @@ def _mine(row, kind):
 def project(rows):
     """行の並び（ledger.merge した物）から {目標の id: 目標}。目標は {"id", "title", "summary", "parent", "source", "status", "due",
     "order", "momentum", "momentum_note", "by", "children"〔子の目標の id。立てた順〕, "updates"〔goal_update の {"id", "at", "summary",
-    "ask", "by"}。時刻の順〕, "created", "updated", "closed"〔completed か retired にした時刻〕}。結んだ頼みは links で引く。
-    親は 2 段まで: 書いた親が台帳に無い・自分を指す・その親が射影で親を持つ目標は、親の無い目標として扱う（親を外された目標は、自分の子の親になれる）。"""
+    "ask", "by"}。時刻の順〕, "created", "updated", "closed"〔completed か retired にした時刻〕}。結んだタスクは links で引く。
+    親は 2 段まで: 書いた親がログに無い・自分を指す・その親が射影で親を持つ目標は、親の無い目標として扱う（親を外された目標は、自分の子の親になれる）。"""
     out = {}
     for r in rows:
         if not _mine(r, GOAL) or not ID.match(str(r.get("id") or "")):
@@ -101,7 +101,7 @@ def project(rows):
 
 
 def links(rows, goals):
-    """頼みの受付 → 結んだ目標の id（goal_link の行から）。1 つの頼みについては一番新しい行が効き、goal が null の行は外す。台帳に無い
+    """タスク番号 → 結んだ目標の id（goal_link の行から）。1 つのタスクについては一番新しい行が効き、goal が null の行は外す。ログに無い
     目標を指す行は捨てる（前の結びを残す）。"""
     out = {}
     for r in sorted((r for r in rows if _mine(r, LINK) and isinstance(r.get("ask"), str) and "goal" in r), key=lambda r: stamp(r.get("at"))):
@@ -118,7 +118,7 @@ def stamp(v):
 
 
 def resolve(goals, key):
-    """目標の id（g- 付きか、g- の後の 6 文字）から (目標の id か None, 当たった数)。受付番号の形は引かない。"""
+    """目標の id（g- 付きか、g- の後の 6 文字）から (目標の id か None, 当たった数)。タスク番号の形は引かない。"""
     key = (key or "").strip()
     gid = key if ID.match(key) else f"g-{key}" if SHORT.match(key) else None
     return (gid, 1) if gid in goals else (None, 0)
@@ -140,7 +140,7 @@ def sort_key(g):
 
 
 def new_id(goals):
-    """台帳に無い目標の id（g- と 16 進の 6 文字）。"""
+    """ログに無い目標の id（g- と 16 進の 6 文字）。"""
     while True:
         gid = "g-" + uuid.uuid4().hex[:6]
         if gid not in goals:
@@ -148,5 +148,5 @@ def new_id(goals):
 
 
 def link_row(row_id, at, ask_id, gid, by):
-    """頼み ask_id を目標 gid に結ぶ（gid が None なら外す）goal_link の行。"""
+    """タスク ask_id を目標 gid に結ぶ（gid が None なら外す）goal_link の行。"""
     return {"id": row_id, "kind": LINK, "at": at, "ask": ask_id, "goal": gid, "by": by}

@@ -12,7 +12,7 @@
 6. 赤なら、部署に失敗の要点を頼む。緑ならメインブランチを取り直し、まだ祖先ならメインブランチを fast-forward して push する（ゲートのブランチは消す）。
    進んでいれば、同じにリベースしてゲートから回し直す（リベースできなければ部署に頼む）。
 7. 入れたら、畳む部署は --clean と同じ部品（clean.departments・clean.retire）で片付ける。always の部署は残す。片付けられない
-   畳む部署（納品の直後で会話がまだ止まりきっていない、など）には入れた印（属性 company.landed）を書いて残し、次の --land
+   畳む部署（結果報告の直後で会話がまだ止まりきっていない、など）には入れた印（属性 company.landed）を書いて残し、次の --land
    （どの部署でも）が、片付けられる形になっていれば一緒に片付ける。止まるのを待たないのは、こちらから期限を足さないため（D5）。
 
 会社の形の [land] に queue（列の置き場）が有れば、3 のメインブランチの取り直しの直前に列（nodes/landqueue.py）へ申し出て、6 で push し終える
@@ -73,8 +73,8 @@ def tell(name, text, config_path, ports, cwd):
 
 
 def _ask(ports, place, text, config_path=None):
-    """部署に直しを頼む。部署の窓（herdr のペイン）には打たず、--say と同じに台帳へ知らせを置き、待ち受けが裏で渡す（持ち主 2026-11-01
-    「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。受付 9dccfe・7714db）。--land を打ったのが部署の会話そのものなら、知らせは
+    """部署に直しを頼む。部署の窓（herdr のペイン）には打たず、--say と同じにログへ知らせを置き、待ち受けが裏で渡す（持ち主 2026-11-01
+    「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe・7714db）。--land を打ったのが部署の会話そのものなら、知らせは
     置かず、文を出すだけにする（出力をその会話が読む）。置けなければ、文を出して呼んだ側に渡させる。"""
     attrs = ports.attrs(place["path"]) or {}
     name = attrs.get("name") or place.get("branch")
@@ -121,7 +121,7 @@ def _find(found, name, attrs_of):
 def main(cfg, repo, name, ports, rows, reasons, config_path=None, pause=lambda: time.sleep(RUN_PAUSE_S), today=None,
         checker=run_check, dry_run=False, keep_removal=False, after=None, hold=None):
     """--land <名前>。rows は dispatch._department_rows、reasons は片付けで残す訳（dispatch.DEPT_REASONS）。
-    after はメインブランチへ push し終えた後に、会社の形の [[land.after]]（合図。受付の設計 5.5）の並びと代表の clone と部署の属性を渡して
+    after はメインブランチへ push し終えた後に、会社の形の [[land.after]]（合図。タスク番号の設計 5.5）の並びと代表の clone と部署の属性を渡して
     呼ぶ関数（calls.fire）で、出す行の並びを返す。
     dry_run なら、することの見立てを出すだけで何も書かない（_preview）。hold は列の順番（landqueue.Hold）で、回し直し（main_again）が
     前の回の順番を持ったまま渡す。省けば、この回で持ち、終わるときに手放す。"""
@@ -331,7 +331,7 @@ def _publish(run, candidate):
         # 代表の clone が遅れていると古いゲートが走り、メインブランチの今の決まりで通るはずの push を止めた（2026-10-17 の my_notes。5d75df）
         land.advance(run.path, main, candidate, g)
     except gitx.GitError as e:
-        # 断られた訳を、メインブランチを取り直して分ける: 先に進んでいればリベースを頼み、そうでなければ（ブランチの保護・認証など）止める
+        # 断られた訳を、メインブランチを取り直して分ける: 先に進んでいればリベースを依頼し、そうでなければ（ブランチの保護・認証など）止める
         try:
             moved = not g.is_ancestor(source, land.refresh(source, main, g), candidate)
         except gitx.GitError:
@@ -459,7 +459,7 @@ def _suspects_without(run, branches, add=None):
 
 
 def _sweep_batches(run, base):
-    """受け取りの済んだ束の控えと、push されなかった束の控えを消す（束の設計 11。列の先頭を持つ処理だけが打つ）。"""
+    """受け取りの完了した束の控えと、push されなかった束の控えを消す（束の設計 11。列の先頭を持つ処理だけが打つ）。"""
     g = run.ports.git
     tip_of = lambda b: g.rev(run.source, f"refs/heads/{b}") if b else None   # noqa: E731
     try:
@@ -620,8 +620,8 @@ def _adopt(run, head, base):
 
 def catch_up(source, info, main, g):
     """代表の clone の手元のメインブランチを、origin のメインブランチの先頭へそろえる（--deliver の後）。--land の後のそろえと同じく、そろえられなければ
-    窓口に台帳の知らせで渡す。部署が --land を通さずに手で push した成果も、代表の clone に届けるため（2026-10-17 の my_notes。
-    部署が git push origin HEAD:master で入れ、代表の clone の master が黙って遅れた。受付 d3f166）。取り直せなくても（手元のネットワークの
+    窓口にログの知らせで渡す。部署が --land を通さずに手で push した成果も、代表の clone に届けるため（2026-10-17 の my_notes。
+    部署が git push origin HEAD:master で入れ、代表の clone の master が黙って遅れた。タスク番号 d3f166）。取り直せなくても（手元のネットワークの
     誤りなど）、手元の origin/<メインブランチ>（部署の push が書き換える）までそろえる。出す行の並びを返す。"""
     sha, local, err, out = _follow(source, main, g)
     if not sha:
@@ -651,7 +651,7 @@ def _follow(source, main, g, sha=None):
 
 
 def _tell_desk(source, info, main, candidate, local, g, err=None):
-    """代表の clone のメインブランチを進められなかったことを、その会社の窓口（本社の --desk の会話）に台帳の知らせで渡す。窓口の会話のフックと
+    """代表の clone のメインブランチを進められなかったことを、その会社の窓口（本社の --desk の会話）にログの知らせで渡す。窓口の会話のフックと
     決まりは代表の clone の作業ツリーから読まれるので、進まないとメインブランチに入れた物が窓口に効かない（5d75df）。出す行を返す。"""
     why, fix = {"dirty": ("git merge --ff-only が断った（書きかけがメインブランチの変更とぶつかるか、merge・rebase の途中など）",
                           f"書きかけを片付けるか commit してから、代表の clone で git merge --ff-only origin/{main} を打つ"),
@@ -673,21 +673,21 @@ def _tell_desk(source, info, main, candidate, local, g, err=None):
         far, _ = deliver.parse_target(to)
         inbox = deliver.inbox_of(g.common_dir(source))
         if far and far != company:
-            # ほかの会社の窓口: その窓口の居る会社の受付箱の台帳に置く（待ち受けはその会社の台帳を読む）
+            # ほかの会社の窓口: その窓口の居る会社の受信箱のログに置く（待ち受けはその会社のログを読む）
             inbox = next((deliver.inbox_of(g.common_dir(p)) for p in _company_roots() if tree.company_name(p, tree.read_info(p, None, g)) == far),
                          inbox)
         deliver.log(inbox, wake.notice(to, None, wake.NOTE, None, text, time.time()))
         provision.mark(source, source, {"behind": seen}, g)
     except (gitx.GitError, OSError) as e:
         return f"注記: 代表の clone の {main} を進められなかった（{why}）。窓口に知らせられなかった（{e}）"
-    return f"注記: 代表の clone の {main} を進められなかった（{why}）。窓口 {to} に台帳の知らせで渡した"
+    return f"注記: 代表の clone の {main} を進められなかった（{why}）。窓口 {to} にログの知らせで渡した"
 
 
 def _company_roots():
-    """herdr に開いている会社の代表の clone の並び（ほかの会社の窓口の受付箱を引く）。読めなければ空。"""
+    """herdr に開いている会社の代表の clone の並び（ほかの会社の窓口の受信箱を引く）。読めなければ空。"""
     try:
         return [w["repo_root"] for w in term.workspaces() if w.get("repo_root")]
-    except (term.Error, OSError):   # herdr が入っていない（FileNotFoundError）も、知らせを自分の会社の台帳に置く
+    except (term.Error, OSError):   # herdr が入っていない（FileNotFoundError）も、知らせを自分の会社のログに置く
         return []
 
 
@@ -701,7 +701,7 @@ def main_again(cfg, repo, name, ports, rows, reasons, config_path, pause, today,
 def _rebase_here(ports, place, path, branch, base, main, rules, config_path=None):
     """メインブランチが先に進んだ部署のブランチを、部署の場所で git のリベース（land.auto_rebase）でメインブランチの上に載せ、origin の部署のブランチにも出す。
     リベースした頭の commit を返す。git が機械で解けないぶつかりが残れば、リベースをやめて元のブランチに戻し、部署の会話にリベースを
-    頼んで（台帳の知らせ。_ask）None（今までどおり）。部署の会話の手直しは、git の解けないぶつかりだけに要る（持ち主 2026-10-17「gitとかの機能で
+    頼んで（ログの知らせ。_ask）None（今までどおり）。部署の会話の手直しは、git の解けないぶつかりだけに要る（持ち主 2026-10-17「gitとかの機能で
     マージをできるだけ」）。"""
     if not ports.is_clean(path):
         # ゲートを待つ間に部署の会話が書いた（窓口から打った --land）。書きかけをリベースに巻き込まない
@@ -854,7 +854,7 @@ def _tidy(cfg, repo, ports, found, path, rows, reasons, landed, dry_run=False):
         print("部署を片付けた" if got["removed"] else f"部署を片付けられなかった: {got['detail']}")
         code = 0 if got["removed"] else 1
     elif row["reason"] == "persistent":
-        # always の部署は作業場を残す。入れたブランチは、部署が次の頼みでブランチを移った後に消す（sweep_branches）ので、ブランチと入れた commit を書く
+        # always の部署は作業場を残す。入れたブランチは、部署が次のタスクでブランチを移った後に消す（sweep_branches）ので、ブランチと入れた commit を書く
         later = "入れたブランチは、部署が次のブランチに移った後の --land か --clean --apply が消す"
         if row["branch"]:
             try:

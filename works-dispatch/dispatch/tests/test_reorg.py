@@ -74,7 +74,7 @@ class Reorg(unittest.TestCase):
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["role"], attrs["lifecycle"], attrs["boss"], attrs["boss-account"]),
                          ("作業", "ephemeral", "割り振り", "a1"))
-        # 前の頼み元の会話の id とペインは消す（納品は新しい頼み元を名前で引く）
+        # 前の依頼元の会話の id とペインは消す（結果報告は新しい依頼元を名前で引く）
         self.assertNotIn("boss-session", attrs)
         self.assertNotIn("boss-pane", attrs)
         # 役の名前の書き損じは止める
@@ -162,7 +162,7 @@ class Reorg(unittest.TestCase):
 
     def test_desk_writes_the_gh_user_of_the_repo_and_falls_back_to_the_shape(self):
         # 本社の会話の gh のアカウント（role_hook が GH_TOKEN に入れる）。設定の [[repos]] の gh_user を先に、無ければ会社の形の gh_user
-        # （--task と同じ決め方）。抜けていると、本社の会話の gh が今のアカウントで動いた（2026-11-05、guided-resolver。頼み 4a8deb）
+        # （--task と同じ決め方）。抜けていると、本社の会話の gh が今のアカウントで動いた（2026-11-05、guided-resolver。タスク 4a8deb）
         shape = pathlib.Path(self.src, ".claude", "company.toml")
         shape.parent.mkdir(exist_ok=True)
         shape.write_text('gh_user = "company-user"\n', encoding="utf-8")
@@ -216,7 +216,7 @@ class Reorg(unittest.TestCase):
         # 前の役の名前で宛てても、今の役の keep の場所（本社の段取り）に当たる
         self.ports._cwd = self.place
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-dept"}   # 頼むのは部署の会話（窓口の会話が自分に頼むのは止まる）
-        with contextlib.chdir(self.place):   # --ask は打った場所（作業ディレクトリ）の会社の受付箱を使う
+        with contextlib.chdir(self.place):   # --ask は打った場所（作業ディレクトリ）の会社の受信箱を使う
             rc, out = self.main("--ask", f"{os.path.basename(self.src)}/窓口", "--text", "形を見て", "--dry-run")
         # 窓に会話が見えなければ止めた行の、見えれば（Windows は前のプロセスを見ない）頼む先の行の宛先に出る
         self.assertRegex(out, rf"(宛先の部署|頼む先:) {re.escape(os.path.basename(self.src))}/段取り[（ ]")
@@ -252,7 +252,7 @@ class Reorg(unittest.TestCase):
         self.assertIn(f"claude-a1 --name {q('窓口')} --model {q('opus')} --settings {q(str(path))}", out)
 
     def test_desk_does_not_take_the_seat_while_the_desk_talk_runs(self):
-        # 窓口の会話が動いている間に、ほかの会話（試しの claude -p など）が --desk で席を取ると、納品がそちらに届く（53d5d1・6be241）
+        # 窓口の会話が動いている間に、ほかの会話（試しの claude -p など）が --desk で席を取ると、結果報告がそちらに届く（53d5d1・6be241）
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s-old", "pid": "777"}, self.g)
         self.sessions[1]["pid"] = 4242
         self.ports._cwd = self.src
@@ -264,7 +264,7 @@ class Reorg(unittest.TestCase):
             self.assertIn(given, out)
         self.assertEqual(self.g.worktree_attrs(self.src)["session"], "s-old")
         self.assertNotIn("ttys", out)
-        self.ports.paused_chat = lambda pid: "ttys023" if pid == "777" else None   # 一時停止の会話は /exit を受けない（受付 d46e09）
+        self.ports.paused_chat = lambda pid: "ttys023" if pid == "777" else None   # 一時停止の会話は /exit を受けない（タスク番号 d46e09）
         rc, out = self.main("--desk")
         self.assertEqual(rc, 2, out)
         for given in ("777", "s-old", "ttys023", "kill -CONT 777"):   # 止まった会話の端末と、戻せないときに打つコマンド
@@ -276,7 +276,7 @@ class Reorg(unittest.TestCase):
         self.assertEqual(self.g.worktree_attrs(self.src)["session"], "s-desk")
 
     def test_desk_is_not_taken_in_a_branch_place(self):
-        # PR の作業場に座った窓口は、そのブランチへ部署を立てられず、頼みが届かずに終わった（3d3ccc）
+        # PR の作業場に座った窓口は、そのブランチへ部署を立てられず、タスクが届かずに終わった（3d3ccc）
         pr_place = str(pathlib.Path(self.root) / "pr")
         self.g.add_worktree(pr_place, "feat/1", "origin/main")
         provision.mark(pr_place, self.src, {"role": "窓口", "name": "窓口", "session": "s-old", "pid": "777"}, self.g)   # 本社から写った
@@ -317,7 +317,7 @@ class Reorg(unittest.TestCase):
 
 
 class AutoDesk(unittest.TestCase):
-    """会社の形に desk_role が在る会社の本社の会話は、初めて頼むとき（--ask）に窓口に名付く（頼み ee7368）。土台は Reorg と同じ。"""
+    """会社の形に desk_role が在る会社の本社の会話は、初めて頼むとき（--ask）に窓口に名付く（タスク ee7368）。土台は Reorg と同じ。"""
     main = Reorg.main
 
     def setUp(self):
@@ -330,7 +330,7 @@ class AutoDesk(unittest.TestCase):
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-desk"}
 
     def ask(self, *more):
-        with contextlib.chdir(self.src):   # --ask は打った場所（作業ディレクトリ）の会社の受付箱を使う
+        with contextlib.chdir(self.src):   # --ask は打った場所（作業ディレクトリ）の会社の受信箱を使う
             return self.main("--ask", "振り分け", "--text", "形を見て", *more)
 
     def asked_from(self):
@@ -345,7 +345,7 @@ class AutoDesk(unittest.TestCase):
                          {"role": "相談", "name": "相談", "lifecycle": "persistent", "account": "a1", "session": "s-desk",
                           "pid": "4242"})
         self.assertTrue([line for line in out.splitlines() if "相談" in line and "desk_role" in line], out)   # 名付けた窓口と、その元の会社の形の鍵
-        self.assertEqual(self.asked_from(), ["相談"])   # 頼み元は会話の一覧の名前 my-notes-31 でなく窓口の名前
+        self.assertEqual(self.asked_from(), ["相談"])   # 依頼元は会話の一覧の名前 my-notes-31 でなく窓口の名前
         rc, out = self.ask()   # 名付いた後は place_name が名前を返し、名付け直さない
         self.assertEqual(rc, 0, out)
         seat = ("role", "name", "lifecycle", "account", "session", "pid", "former-names")
@@ -364,7 +364,7 @@ class AutoDesk(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         attrs = self.g.worktree_attrs(self.src)
         self.assertEqual((attrs["name"], gitx.former_names(attrs)), ("相談", ["my-notes-31"]))
-        self.assertIn("my-notes-31", out)   # 前に頼んだときの名前を名指す（その納品も窓口に届く: former-names）
+        self.assertIn("my-notes-31", out)   # 前に頼んだときの名前を名指す（その結果報告も窓口に届く: former-names）
 
     def test_desk_by_hand_also_keeps_the_list_name_of_earlier_asks(self):
         self.shape.write_text('[[roles]]\nname = "相談"\n[[roles]]\nname = "担当"\n', encoding="utf-8")

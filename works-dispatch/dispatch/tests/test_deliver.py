@@ -1,4 +1,4 @@
-"""依頼と納品（会社の形の設計 4.5・4.10 の 3）: deliver ノード、orders の --ask・--deliver の流れ、Stop フック。
+"""依頼と結果報告（会社の形の設計 4.5・4.10 の 3）: deliver ノード、orders の --ask・--deliver の流れ、Stop フック。
 git は一時のフォルダの本物、herdr・claude は偽物で回す。"""
 
 import contextlib
@@ -44,7 +44,7 @@ open = []
 ## 決め手
 「要約なしで終われない」 https://example.com/spec
 """
-ONE_OPEN = '+++\n[[open]]\nquestion = "測り直す"\n+++'   # GOOD の頭書きを替える残った疑問 1 件（担当者無し）
+ONE_OPEN = '+++\n[[open]]\nquestion = "測り直す"\n+++'   # GOOD の頭書きを替える未解決の質問 1 件（担当者無し）
 
 
 class Target(unittest.TestCase):
@@ -84,7 +84,7 @@ class Target(unittest.TestCase):
         self.assertIn("宛て方では分けられない", str(e.exception))
 
     def test_a_department_name_with_a_slash_is_found_before_the_company_split(self):
-        # 部署の名前に「/」が入ると、会社「ルートの scripts」と読んで --retire が断った（頼み 6b548f）
+        # 部署の名前に「/」が入ると、会社「ルートの scripts」と読んで --retire が断った（タスク 6b548f）
         slash = dept_row(name="ルートの scripts/ のリファクタリング", path="/r/a-w3")
         a = {**self.a, "departments": self.a["departments"] + [slash]}
         for target in ("ルートの scripts/ のリファクタリング", "a/ルートの scripts/ のリファクタリング"):
@@ -147,8 +147,8 @@ class Target(unittest.TestCase):
 
 
 class Holders(unittest.TestCase):
-    """残った疑問の担当者の検査（役の holders・ask_holders。my_notes の tools/deliver_check.py から移した。24e521）。残った疑問は頭書きの
-    open に構造で書く（受付 b0df65）。担当者は受付番号・持ち主の 2 つの値・頼み元の名前だけ（部署の名前は --todo が追えない。受付 b6778d）。"""
+    """未解決の質問の担当者の検査（役の holders・ask_holders。my_notes の tools/deliver_check.py から移した。24e521）。未解決の質問は頭書きの
+    open に構造で書く（タスク番号 b0df65）。担当者はタスク番号・持ち主の 2 つの値・依頼元の名前だけ（部署の名前は --todo が追えない。タスク番号 b6778d）。"""
 
     def test_each_question_needs_a_holder_that_the_ledger_can_follow(self):
         ok = [{"question": "測り直す", "holder": "20261018-120448-b6778d"}, {"question": "どれを採るか", "holder": "owner:choose"},
@@ -157,19 +157,19 @@ class Holders(unittest.TestCase):
         self.assertEqual(deliver.holder_problems([], ["社長室"], "段取り"), [])
         bad = deliver.holder_problems([{"question": "担当者の無い疑問"}, {"question": "部署へ", "holder": "割り振り"},
                                        {"question": "中継", "holder": "社長室"}, {"question": "持ち主", "holder": "持ち主"},
-                                       {"question": "番号の混ざった字", "holder": "割り振り（受付 20261018-120448-b6778d）"}],
+                                       {"question": "番号の混ざった字", "holder": "割り振り（タスク番号 20261018-120448-b6778d）"}],
                                       ["社長室"], "段取り")
         self.assertEqual(len(bad), 5, bad)
         self.assertIn("担当者（holder）が無い: 担当者の無い疑問", bad[0])
-        self.assertIn("受付番号・owner:choose・owner:confirm・段取り のどれでもない", bad[1])
-        # 頼み元が持ち主への中継なら、頼み元の名前も担当者に書けない
+        self.assertIn("タスク番号・owner:choose・owner:confirm・段取り のどれでもない", bad[1])
+        # 依頼元が持ち主への中継なら、依頼元の名前も担当者に書けない
         self.assertEqual(len(deliver.holder_problems([{"question": "q", "holder": "社長室"}], ["社長室"], "社長室")), 1)
 
     def test_an_ask_id_holder_must_be_in_a_ledger(self):
-        # --ask の出力を待たずに書いた番号は、どの台帳にも無く --todo が追えない（my_notes の受付 20261019-022419-b50f85）
+        # --ask の出力を待たずに書いた番号は、どのログにも無く --todo が追えない（my_notes のタスク 20261019-022419-b50f85）
         qs = [{"question": "回した", "holder": "20261018-224301-4e6a26"}, {"question": "待たずに書いた", "holder": "20261018-224226-c5ec66"},
               {"question": "選ぶ", "holder": "owner:choose"}]
-        # 外れたのは台帳に無い番号の 1 件だけ（台帳に在る番号と、受付番号の形でない担当者〔owner:choose〕は見ない）。違反の文は、外れた
+        # 外れたのはログに無い番号の 1 件だけ（ログに在る番号と、タスク番号の形でない担当者〔owner:choose〕は見ない）。違反の文は、外れた
         # 番号と疑問の文を載せる
         (bad,) = deliver.unknown_asks(qs, {"20261018-224301-4e6a26"})
         self.assertIn("20261018-224226-c5ec66", bad)
@@ -184,14 +184,14 @@ class Holders(unittest.TestCase):
         self.assertIn("閉じの +++", deliver.front("+++\nopen = []\n## 結論")[2][0])
         self.assertIn("TOML として読めない", deliver.front("+++\nopen = [\n+++\n")[2][0])
         self.assertEqual(deliver.front_problems({"open": [], "title": "t"}, deliver.ASK_FIELDS), [])
-        # 頼みの種類（type）は task か question だけ。省けば task（受付 5e6029）
+        # タスクの種類（type）は task か question だけ。省けば task（タスク番号 5e6029）
         self.assertEqual(deliver.front_problems({"title": "t", "type": "question"}, deliver.ASK_FIELDS), [])
         self.assertIn("type は task・question", deliver.front_problems({"title": "t", "type": "notice"}, deliver.ASK_FIELDS)[0])
         self.assertIn("type は task・question", deliver.front_problems({"title": "t", "type": ["question"]}, deliver.ASK_FIELDS)[0])
         self.assertEqual((deliver.ask_type_of({}), deliver.ask_type_of({"type": "question"})), ("task", "question"))
         bad = deliver.front_problems({"title": "t", "holders": 1, "open": [{"question": "", "who": "x", "holder": 3}]},
                                      deliver.DELIVER_FIELDS)
-        self.assertEqual(len(bad), 5, bad)   # 納品に title は無い・知らないフィールド holders・件の知らないフィールド who・空の question・文字列でない holder
+        self.assertEqual(len(bad), 5, bad)   # 結果報告に title は無い・知らないフィールド holders・件の知らないフィールド who・空の question・文字列でない holder
         self.assertIn("表の並び", deliver.front_problems({"open": "なし"}, deliver.DELIVER_FIELDS)[0])
 
     def test_questions_are_rendered_for_the_summary_and_the_ledger(self):
@@ -200,7 +200,7 @@ class Holders(unittest.TestCase):
         self.assertEqual(deliver.render_open([]), "なし")
         self.assertEqual(deliver.holders_of(qs), [{"holder": "持ち主（価値で選ぶ）", "ask": None},
                                                   {"holder": "20261018-120448-b6778d", "ask": "20261018-120448-b6778d"}])
-        # 描いた字は、頭書きの無い古い要約の読み手（--todo の古い行と my_notes の納品のゲート）でも同じ担当者に読める
+        # 描いた字は、頭書きの無い古い要約の読み手（--todo の古い行と my_notes の結果報告のゲート）でも同じ担当者に読める
         self.assertEqual(deliver.open_holders(deliver.render_open(qs)), deliver.holders_of(qs))
         self.assertEqual(deliver.open_holders(deliver.render_open([])), [])
 
@@ -215,7 +215,7 @@ class Holders(unittest.TestCase):
         self.assertEqual(deliver.wrap("添え書き", "本文"), "添え書き\n\n---\n\n本文")
 
     def test_old_summaries_are_still_read_for_the_ledger(self):
-        # 頭書きの無い古い要約（台帳に今ある物）は、--todo が holders の無い古い行のために文から読む。前の名前「持ち手」も読む
+        # 頭書きの無い古い要約（ログに今ある物）は、--todo が holders の無い古い行のために文から読む。前の名前「持ち手」も読む
         # （前の名前は、語の置き換え〔terms.py --fix〕に書き換えられないように字の番号で書く）
         old = "\u6301\u3061\u624b"
         text = f"- 測る。{old}: 割り振り\n- 回した。担当者: 20261018-031120-52e05e"
@@ -236,19 +236,19 @@ class Holders(unittest.TestCase):
 
 class Summary(unittest.TestCase):
     def test_headings_and_labels_are_read(self):
-        got = deliver.parse("結論: 直した\n**決め手**：原文 https://x.example\n## 残った疑問\nなし\n## 補足\n関係ない",
+        got = deliver.parse("結論: 直した\n**決め手**：原文 https://x.example\n## 未解決の質問\nなし\n## 補足\n関係ない",
                             deliver.DEFAULT_ITEMS)
-        # 決まった項目の外の見出し（補足）も落とさない（受付 6a65a9）
-        self.assertEqual(got, {"結論": "直した", "決め手": "原文 https://x.example", "残った疑問": "なし", "補足": "関係ない"})
+        # 決まった項目の外の見出し（補足）も落とさない（タスク番号 6a65a9）
+        self.assertEqual(got, {"結論": "直した", "決め手": "原文 https://x.example", "未解決の質問": "なし", "補足": "関係ない"})
 
     def test_deeper_headings_and_code_blocks_stay_in_the_item_and_english_names_are_read(self):
         text = "## Conclusion\na\n### 小見出し\nb\n```\n## コードの中\n```\n## 参考になりうる点\nc\n## evidence\nhttps://x.example"
         self.assertEqual(deliver.parse(text, deliver.DEFAULT_ITEMS),
                          {"結論": "a\n### 小見出し\nb\n```\n## コードの中\n```", "参考になりうる点": "c", "決め手": "https://x.example"})
         self.assertEqual(deliver.parse("前置き\n## 結論\nx", deliver.DEFAULT_ITEMS), {deliver.PREAMBLE: "前置き", "結論": "x"})
-        # 題の見出しの下の項目も、深い見出しで書いた残った疑問も、空白の無い「##結論」も項目に読む（黙って前の項目に入れない）
-        self.assertEqual(deliver.parse("# 納品の要約\n## 結論\na\n### 残った疑問\nb\n##決め手\nc", deliver.DEFAULT_ITEMS),
-                         {"納品の要約": "", "結論": "a", deliver.OPEN: "b", "決め手": "c"})
+        # 題の見出しの下の項目も、深い見出しで書いた未解決の質問も、空白の無い「##結論」も項目に読む（黙って前の項目に入れない）
+        self.assertEqual(deliver.parse("# 結果報告\n## 結論\na\n### 未解決の質問\nb\n##決め手\nc", deliver.DEFAULT_ITEMS),
+                         {"結果報告": "", "結論": "a", deliver.OPEN: "b", "決め手": "c"})
         # 英語の名前は見出しだけ（本文の「Branch: …」の行で項目を切り替えない）
         self.assertEqual(deliver.parse("## 結論\nBranch: main に入れた", deliver.DEFAULT_ITEMS), {"結論": "Branch: main に入れた"})
         self.assertEqual(deliver.front("\ufeff+++\nopen = []\n+++\n## 結論\nx")[0], {"open": []})
@@ -257,16 +257,16 @@ class Summary(unittest.TestCase):
 
     def test_check_names_what_is_missing(self):
         items = {**deliver.parse(deliver.front(GOOD)[1], deliver.DEFAULT_ITEMS), deliver.OPEN: deliver.render_open([])}
-        self.assertEqual(deliver.check(items, ["結論", "決め手", "残った疑問"]), [])
+        self.assertEqual(deliver.check(items, ["結論", "決め手", "未解決の質問"]), [])
         self.assertIn("頭書きの open が無い", deliver.check({}, [deliver.OPEN])[0])
         self.assertEqual(deliver.check({**items, "結論": "1\n2\n3\n4"}, ["結論"]), ["結論（3 行を超える）"])
         self.assertEqual(deliver.check({**items, "決め手": "原文だけ"}, ["決め手"]), ["決め手（原典の URL が無い）"])
         self.assertEqual(deliver.check(items, ["ブランチ", "試験"]), ["ブランチ（無いか空）", "試験（無いか空）"])
 
     def test_the_review_field_is_checked_and_rendered(self):
-        # main に入れる前の見直し（頼み 5c841f。元は Anthropic の evaluator が 1 行目に返す PASS・NEEDS_WORK）。by と verdict はキーで比べる
+        # main に入れる前の見直し（タスク 5c841f。元は Anthropic の evaluator が 1 行目に返す PASS・NEEDS_WORK）。by と verdict はキーで比べる
         for ok in ({"by": "inspector", "verdict": "pass"}, {"by": "cold-reader", "verdict": "needs_work", "why": "指摘の 2 件を直した"},
-                   {"by": "none", "why": "commit の無い頼み"}):
+                   {"by": "none", "why": "commit の無いタスク"}):
             self.assertEqual(deliver.front_problems({"open": [], "review": ok}, deliver.DELIVER_FIELDS), [], ok)
         cases = [("表（[review]", "見た"), ("by は inspector・cold-reader・none", {"by": "self", "verdict": "pass"}),
                  ("by は inspector・cold-reader・none", {"verdict": "pass"}),
@@ -278,7 +278,7 @@ class Summary(unittest.TestCase):
             bad = deliver.front_problems({"review": review}, deliver.DELIVER_FIELDS)
             self.assertEqual(len(bad), 1, (review, bad))
             self.assertIn(want, bad[0], review)
-        # 頼みの頭書きには書けない（納品だけのフィールド）
+        # タスクの頭書きには書けない（結果報告だけのフィールド）
         self.assertIn("知らないフィールド「review」", deliver.front_problems({"review": {"by": "none"}}, deliver.ASK_FIELDS)[0])
         self.assertEqual(deliver.render_review({"by": "inspector", "verdict": "pass"}), "convergence-loops の inspector: 通った（pass）")
         self.assertEqual(deliver.render_review({"by": "none", "why": "commit\nが無い"}), "見直し無し。commit が無い")
@@ -296,7 +296,7 @@ class Summary(unittest.TestCase):
         self.assertIn("頭書きの [review] が無い", missing)
         self.assertIn('by = "none"', missing)
         self.assertEqual(deliver.check({**items, deliver.REVIEW: "x"}, [deliver.REVIEW]), [])
-        # 頼みの後ろに付ける返し方の文に、見直しの書き方が載るのは、役が求めるときだけ
+        # タスクの後ろに付ける返し方の文に、見直しの書き方が載るのは、役が求めるときだけ
         self.assertIn("[review]", deliver.tail(["結論", deliver.REVIEW], "py /d.py"))
         self.assertNotIn("[review]", deliver.tail(list(deliver.DEFAULT_ITEMS), "py /d.py"))
 
@@ -314,7 +314,7 @@ class Summary(unittest.TestCase):
 
     def test_short_text_is_typed_and_long_text_points_at_the_file(self):
         line = deliver.ask_line("id1", "desk", "直して", "/i/id1-ask.md", ["結論"], "py /p/dispatch.py")
-        self.assertTrue(line.startswith("頼みです（受付 id1、desk から）: 直して 終わったら"))
+        self.assertTrue(line.startswith("タスクです（タスク番号 id1、desk から）: 直して 終わったら"))
         self.assertIn("py /p/dispatch.py --deliver <要約のファイル>", line)
         line = deliver.ask_line("id1", "desk", "一\n二", "/i/id1-ask.md", ["結論"], "py /p/dispatch.py")
         self.assertIn("/i/id1-ask.md を読んで", line)
@@ -383,17 +383,17 @@ class StopVerdict(unittest.TestCase):
         self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, {**self.ATTRS, "delivered": "id1"}, 0, "/d.py"))
         self.assertIsNone(deliver.stop_verdict({"session_id": "other"}, self.ATTRS, 0, "/d.py"))
         self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, self.ATTRS, deliver.STOP_LIMIT, "/d.py"))
-        # --wait で人の答え待ちにした頼みは促さない。前の頼みの印が残っていても、今の頼みは促す
+        # --wait で人の回答待ちにしたタスクは促さない。前のタスクの印が残っていても、今のタスクは促す
         self.assertIsNone(deliver.stop_verdict({"session_id": "s1"}, {**self.ATTRS, "waiting": "id1"}, 0, "/d.py"))
         self.assertIn("ask id1", deliver.stop_verdict({"session_id": "s1"}, {**self.ATTRS, "waiting": "id0"}, 0, "/d.py"))
 
     def test_names_the_ask_file_so_a_talk_that_missed_the_ask_can_read_it(self):
-        # 渡した字が会話に届かなくても、差し戻しから本文へたどれる（my_notes の受付 4bae53）
+        # 渡した字が会話に届かなくても、差し戻しから本文へたどれる（my_notes のタスク 4bae53）
         inbox = scratch()
         attrs = {**self.ATTRS, "boss-inbox": inbox}
         self.assertNotIn("The ask's text is at", deliver.stop_verdict({"session_id": "s1"}, attrs, 0, "/d.py"))   # 本文の無い場所は書かない
         file = os.path.join(inbox, "id1-ask.md")
-        pathlib.Path(file).write_text("頼み", encoding="utf-8")
+        pathlib.Path(file).write_text("タスク", encoding="utf-8")
         self.assertIn(f"The ask's text is at {file}", deliver.stop_verdict({"session_id": "s1"}, attrs, 0, "/d.py"))
 
     def test_hook_blocks_with_json_then_gives_up_after_the_limit(self):
@@ -408,8 +408,8 @@ class StopVerdict(unittest.TestCase):
         self.assertEqual(outs[-1], "")
 
     def test_hook_tells_the_boss_once_when_the_limit_is_used_up(self):
-        # 差し戻しを使い切った部署は、会話を再開させる物が無く知られずに止まった（2026-10-26 の見渡し。受付 3ddd8e）。止まるのは通し、
-        # 頼み元の待ち受けへ台帳の知らせを 1 度だけ置く
+        # 差し戻しを使い切った部署は、会話を再開させる物が無く知られずに止まった（2026-10-26 の見渡し。タスク番号 3ddd8e）。止まるのは通し、
+        # 依頼元の待ち受けへログの知らせを 1 度だけ置く
         tmp, inbox = scratch(), scratch()
         attrs = {**self.ATTRS, "name": "見渡し", "boss-inbox": inbox}
         payload = json.dumps({"session_id": "s1", "cwd": "/w"})
@@ -421,10 +421,10 @@ class StopVerdict(unittest.TestCase):
         self.assertEqual(outs[deliver.STOP_LIMIT:], ["", ""])
         (row,) = deliver.records(inbox)
         self.assertEqual((row["to"], row["kind"]), ("co/desk", wake.NOTE))
-        self.assertNotEqual(row["id"], "id1")   # 頼みの受付で書くと、--todo がその頼みに足しが来たと数える
-        self.assertIn("見渡し は受付 id1 の頼みを納品しないまま", row["text"])
+        self.assertNotEqual(row["id"], "id1")   # タスク番号で書くと、--todo がそのタスクに足しが来たと数える
+        self.assertIn("見渡し はタスク番号 id1 のタスクを結果報告しないまま", row["text"])
         self.assertIn("--note id1 --text", row["text"])   # --note は足しの文（--text か --brief）が無いと止まる
-        # 頼み元の受付箱が分からない・会社が分からないときは知らせず、止まるのは通す
+        # 依頼元の受信箱が分からない・会社が分からないときは知らせず、止まるのは通す
         for bad, company in (({**attrs, "boss-inbox": None}, "co"), (attrs, None)):
             tmp = scratch()
             for _ in range(deliver.STOP_LIMIT + 1):
@@ -448,7 +448,7 @@ class StopVerdict(unittest.TestCase):
         self.assertEqual(out.getvalue(), "")
 
     def test_waiting_for_background_work_is_not_sent_back(self):
-        # ターンを終えて裏の処理（run_in_background の Bash。--land など）を待つ部署は、納品を差し戻さない（終われば会話が起きる）。
+        # ターンを終えて裏の処理（run_in_background の Bash。--land など）を待つ部署は、結果報告を差し戻さない（終われば会話が起きる）。
         # 待っている印を herdr に出すのは tiers の statusline の受け持ちで、このフックは herdr に書かない（herdr を渡す口も無い）
         attrs = {**self.ATTRS, "lifecycle": "persistent", "fresh": "true", "name": "割り振り"}
 
@@ -458,7 +458,7 @@ class StopVerdict(unittest.TestCase):
                              lambda: n)
             return out.getvalue()
         self.assertEqual(stop(1), "")
-        self.assertEqual(json.loads(stop(0))["decision"], "block")   # 待ち終えた: 納品していなければ差し戻す
+        self.assertEqual(json.loads(stop(0))["decision"], "block")   # 待ち終えた: 結果報告していなければ差し戻す
 
     def test_a_running_background_agent_lets_the_turn_end_and_a_finished_one_does_not(self):
         # 裏で立てたサブエージェント（Agent）は会話のプロセスの子に Bash を残さないので、ps では待っているのが見えず、差し戻された
@@ -479,7 +479,7 @@ class StopVerdict(unittest.TestCase):
 
     def test_a_queued_notice_lets_the_turn_end_until_it_is_taken(self):
         # 裏の処理が最後の答えの最中に終わると、background_tasks からは消え、終わりの知らせは入力の待ち行列に残る（2.1.311 で再現。
-        # 受付 f1d5c5 の部署はこの間に差し戻しを使い切り、止まった知らせを出された）。知らせが会話を再開させるので差し戻さない
+        # タスク番号 f1d5c5 の部署はこの間に差し戻しを使い切り、止まった知らせを出された）。知らせが会話を再開させるので差し戻さない
         # （再開しなければ待ち受けが遅れて差し戻す。test_wake の Late）
         rows = lambda *ops: "".join(json.dumps({"type": "queue-operation", "operation": op}) + "\n" for op in ops)
         def stop(*ops, head='{"type": "user"}\n', running=(), shells=lambda: 0, attrs=None):
@@ -501,7 +501,7 @@ class StopVerdict(unittest.TestCase):
         self.assertEqual(stop("enqueue", running=None, shells=lambda: None), "", "裏の処理の数が分からなくても、待ち行列で見る")
         self.assertEqual(json.loads(stop(running=None, shells=lambda: None))["decision"], "block")
         self.assertEqual(stop("enqueue", attrs={**self.ATTRS, "delivered": self.ATTRS["ask"]}), "",
-                         "納品の後に残る差し戻しも、知らせが渡るまで出さない")
+                         "結果報告の後に残る差し戻しも、知らせが渡るまで出さない")
         # 待ち行列の行でない行は、字に queue-operation を含んでも数えない（部署がこのコードを読むと、ツールの結果に出る）
         quoted = json.dumps({"type": "user", "operation": "enqueue", "text": "queue-operation"}) + "\n" + '{"type": "queue-ope'
         self.assertEqual(json.loads(stop(head=quoted + "\n"))["decision"], "block", "ほかの行と切れた行は数えない")
@@ -523,8 +523,8 @@ class StopVerdict(unittest.TestCase):
 
 
 class AskerRoute(unittest.TestCase):
-    """待ち受けの居ない頼み元へ納品の知らせを置く先（orders.asker_route）。部署は「会社/名前」、役の無い作業場は場所の鍵、本社の役の
-    無い会話と名前の無い部署には待ち受けが張られないので None（受付 7714db）。"""
+    """待ち受けの居ない依頼元へ結果報告の知らせを置く先（orders.asker_route）。部署は「会社/名前」、役の無い作業場は場所の鍵、本社の役の
+    無い会話と名前の無い部署には待ち受けが張られないので None（タスク番号 7714db）。"""
 
     def setUp(self):
         import types
@@ -553,7 +553,7 @@ class AskerRoute(unittest.TestCase):
         self.assertIsNone(orders.asker_route("s9", {"cwd": "/w/prx"}, companies, self.ports))   # 名前の頭が同じだけの別のフォルダ
 
     def test_post_with_a_listener_on_the_route_does_not_restart(self):
-        # 頼み元の名前（company.boss）と違う宛先に待ち受けが居れば、その待ち受けが渡し、会話を起動し直さない
+        # 依頼元の名前（company.boss）と違う宛先に待ち受けが居れば、その待ち受けが渡し、会話を起動し直さない
         inbox = scratch()
         self.addCleanup(rmtree, inbox)
         dept = {"path": "/w/dept", "attrs": {"role": "調べ役", "name": "調べ", "session": "s1"}}
@@ -563,7 +563,7 @@ class AskerRoute(unittest.TestCase):
                 mock.patch.object(orders, "restart_quiet") as restart, mock.patch.object(orders, "revive") as revive, \
                 mock.patch.object(orders, "start_reading"):
             self.ports.now = lambda: 100.0
-            said = orders.post_to_asker(route, "a1", "/x.md", "納品です", "P1", (), self.ports, {}, [])
+            said = orders.post_to_asker(route, "a1", "/x.md", "結果報告です", "P1", (), self.ports, {}, [])
         self.assertEqual(said, "待ち受けが渡す")
         restart.assert_not_called()
         revive.assert_not_called()
@@ -581,7 +581,7 @@ class Flow(FlowWorld, unittest.TestCase):
         runs = [w for w in self.ports.term.writes if w[0] == "run"]
         self.assertEqual(runs, [("run", self.window, "claude-a1 attach d")])   # 会話の一覧の短い id で打つ（長い id は断られる）
         self.assertIn("部署の窓に会話が居なかったので", out)
-        self.assertEqual(self.prompts(), [])   # 頼みは窓に打たず順番待ちに積む。戻った会話の始まりの待ち受けが渡す（受付 d70b23）
+        self.assertEqual(self.prompts(), [])   # タスクは窓に打たず順番待ちに積む。戻った会話の始まりの待ち受けが渡す（タスク番号 d70b23）
         self.assertEqual(len(wake.queued(self.inbox, self.g.git_dir(self.place))), 1)
 
     @unittest.skipIf(os.name == "nt", "Windows では前に居るプロセスを見る口が当てにならないので見ず、画面の exited の行で見分ける"
@@ -702,9 +702,9 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(orders.live_window(dept, self.ports), self.window)
 
     def test_tree_says_a_fallen_department_has_no_talk_in_its_window(self):
-        # PC の再起動で窓がシェルだけになった納品済みの部署が「終わった … 窓 あり」と出続けた（2026-11-01、guided-resolver。受付 29b389）
+        # PC の再起動で窓がシェルだけになった結果報告済みの部署が「終わった … 窓 あり」と出続けた（2026-11-01、guided-resolver。タスク番号 29b389）
         # 「窓 あり」に添える字は tree.away_note が --nudge と同じ見分けで組む。ここでは --tree --json の talk_away と、その字が
-        # --tree に出ることと、納品済みなら --nudge を勧めず、納品していなければ受付番号と --nudge <部署> を出すことを見る
+        # --tree に出ることと、結果報告済みなら --nudge を勧めず、結果報告していなければタスク番号と --nudge <部署> を出すことを見る
         def tree():
             rc, out = self.main(self.src, "--tree", "--json")
             self.assertEqual(rc, 0, out)
@@ -719,11 +719,11 @@ class Flow(FlowWorld, unittest.TestCase):
         dept, out = tree()
         self.assertTrue(dept["talk_away"])
         self.assertIn("窓 あり" + nodes_tree.away_note(dept), out)
-        self.assertNotIn("--nudge", nodes_tree.away_note(dept))   # 受けた頼みは納品済みなので戻さなくてよい
+        self.assertNotIn("--nudge", nodes_tree.away_note(dept))   # 受けたタスクは結果報告済みなので戻さなくてよい
         provision.mark(self.place, self.src, {"ask": "20261016-000000-aaaaaa", "boss": "desk"}, self.g)
         dept, out = tree()
         self.assertIn("窓 あり" + nodes_tree.away_note(dept), out)
-        self.assertIn("受付 20261016-000000-aaaaaa", nodes_tree.away_note(dept))
+        self.assertIn("タスク番号 20261016-000000-aaaaaa", nodes_tree.away_note(dept))
         self.assertIn("--nudge 調べ", nodes_tree.away_note(dept))
         self.assertEqual([w for w in self.ports.term.writes if w[0] in ("run", "prompt")], [], "--tree が窓に打った")
         dept = {**dept, "panes": []}
@@ -738,30 +738,30 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("窓 あり・会話が居ない", out)
 
     def test_nudge_with_an_empty_queue_revives_a_fallen_department_holding_an_ask(self):
-        # 順番待ちが空でも、納品していない頼みを持つ部署の会話が落ちていれば戻して納品を促す（受付 29b389）
+        # 順番待ちが空でも、結果報告していないタスクを持つ部署の会話が落ちていれば戻して結果報告を促す（タスク番号 29b389）
         provision.mark(self.place, self.src, {"ask": "20261016-000000-aaaaaa", "boss": "desk"}, self.g)
         self.fall()
         rc, out = self.main(self.src, "--nudge", "調べ", "--dry-run")
         self.assertEqual(rc, 0, out)
-        self.assertIn("受付 20261016-000000-aaaaaa", out)
+        self.assertIn("タスク番号 20261016-000000-aaaaaa", out)
         self.assertEqual([w for w in self.ports.term.writes if w[0] in ("run", "prompt")], [])
         self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") in (wake.SAY, "nudged")], [])   # 試しは何も置かない
         rc, out = self.main(self.src, "--nudge", "調べ")
         self.assertEqual(rc, 0, out)
-        self.assertIn("受付 20261016-000000-aaaaaa", out)
+        self.assertIn("タスク番号 20261016-000000-aaaaaa", out)
         self.assertEqual([w for w in self.ports.term.writes if w[0] == "run"], [("run", self.window, "claude-a1 attach d")])
-        self.assertEqual(self.prompts(), [])   # 戻した窓には打たない（受付 9dccfe・d70b23）
+        self.assertEqual(self.prompts(), [])   # 戻した窓には打たない（タスク番号 9dccfe・d70b23）
         [said] = [r for r in deliver.records(self.inbox) if r.get("kind") == wake.SAY]
         self.assertEqual((said["id"], said["to"]), ("20261016-000000-aaaaaa", wake.address("src", "調べ")))
-        self.assertIn("受付 20261016-000000-aaaaaa", said["text"])
+        self.assertIn("タスク番号 20261016-000000-aaaaaa", said["text"])
         self.assertIn("--deliver", said["text"])
-        # 初めての待ち受けも取りこぼさないように、知らせを置く前に読んだ所を台帳の終わりに書く
+        # 初めての待ち受けも取りこぼさないように、知らせを置く前に読んだ所をログの終わりに書く
         self.assertTrue(os.path.exists(wake.pos_path(self.inbox, self.g.git_dir(self.place))))
         nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
         self.assertEqual([(r["id"], r["status"]) for r in nudged], [("20261016-000000-aaaaaa", "revived")])
 
     def test_nudge_that_cannot_revive_says_so_and_fails(self):
-        # 戻せない（属性にも一覧にも会話の id が無い）なら、台帳に failed を書いて終了の値 1
+        # 戻せない（属性にも一覧にも会話の id が無い）なら、ログに failed を書いて終了の値 1
         provision.mark(self.place, self.src, {"ask": "20261016-000000-aaaaaa", "boss": "desk"}, self.g)
         self.fall()
         self.g.unset_worktree_attr(self.place, "session")
@@ -771,12 +771,12 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("窓に会話が居ないが、戻せなかった", out)
         nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
         self.assertEqual([(r["id"], r["status"]) for r in nudged], [("20261016-000000-aaaaaa", "failed")])
-        # 促す 1 行は台帳に残る（会話が戻れば、その始まりの待ち受けが渡す）
-        self.assertIn("促す 1 行は台帳に残り", out)
+        # 促す 1 行はログに残る（会話が戻れば、その始まりの待ち受けが渡す）
+        self.assertIn("促す 1 行はログに残り", out)
         self.assertEqual([r["id"] for r in deliver.records(self.inbox) if r.get("kind") == wake.SAY], ["20261016-000000-aaaaaa"])
 
     def test_nudge_does_not_revive_a_fallen_department_that_delivered(self):
-        # 納品し終えた部署は戻さない（する事が無く、次の --ask が戻してから頼む）
+        # 結果報告し終えた部署は戻さない（する事が無く、次の --ask が戻してから頼む）
         provision.mark(self.place, self.src, {"ask": "20261016-000000-aaaaaa", "delivered": "20261016-000000-aaaaaa"}, self.g)
         self.fall()
         rc, out = self.main(self.src, "--nudge", "調べ")
@@ -786,8 +786,8 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") in (wake.SAY, "nudged")], [])   # 促す 1 行も置かない
 
     def test_tree_and_nudge_agree_on_a_fallen_department_whose_ask_waits_for_an_answer(self):
-        # 答え待ち（--wait）の頼みを持つ部署の窓に会話が居ない。--tree は「--nudge で戻して納品を促す」と出し、--nudge は順番待ちが
-        # 在ると「止まっていない」で何もしなかった（2026-11-03、my_notes の業務改革。受付 481ed4）。どちらも同じ見分けで言い、する
+        # 回答待ち（--wait）のタスクを持つ部署の窓に会話が居ない。--tree は「--nudge で戻して結果報告を促す」と出し、--nudge は順番待ちが
+        # 在ると「止まっていない」で何もしなかった（2026-11-03、my_notes の業務改革。タスク番号 481ed4）。どちらも同じ見分けで言い、する
         held = "20261016-000000-aaaaaa"
         provision.mark(self.place, self.src, {"ask": held, "boss": "desk", "waiting": held, "waiting-why": "11-07 まで測らない"}, self.g)
         self.fall()
@@ -800,19 +800,19 @@ class Flow(FlowWorld, unittest.TestCase):
             self.assertTrue(dept["talk_away"])
             self.assertIn(nodes_tree.away_note(dept), out)   # 「窓 あり」に添える字は --nudge と同じ見分け（tree.away_note）
             return dept, out
-        # 順番待ちが空: 答え待ちの頼みは急かさない。--tree は --nudge を勧めず、--nudge は戻さず台帳に何も置かない
+        # 順番待ちが空: 回答待ちのタスクは急かさない。--tree は --nudge を勧めず、--nudge は戻さずログに何も置かない
         dept, out = tree()
         self.assertFalse(dept.get("wait_blocks"))
-        self.assertIn(f"受付 {held}", nodes_tree.away_note(dept))
+        self.assertIn(f"タスク番号 {held}", nodes_tree.away_note(dept))
         self.assertNotIn("--nudge", nodes_tree.away_note(dept))
         rc, out = self.main(self.src, "--nudge", "調べ")
         self.assertEqual(rc, 0, out)
-        self.assertIn("11-07 まで測らない", out)   # 答え待ちの訳（--wait に渡した文）が届く
+        self.assertIn("11-07 まで測らない", out)   # 回答待ちの訳（--wait に渡した文）が届く
         self.assertEqual([w for w in self.ports.term.writes if w[0] in ("run", "prompt")], [])
         self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") in (wake.SAY, "nudged")], [])
-        # 順番待ちが在る: --tree は止まっていると出して --nudge を勧め、--nudge は戻す（戻った会話の待ち受けが保留にして渡す）。納品は促さない
+        # 順番待ちが在る: --tree は止まっていると出して --nudge を勧め、--nudge は戻す（戻った会話の待ち受けが保留にして渡す）。結果報告は促さない
         place_dir = self.g.git_dir(self.place)
-        wake.enqueue(self.inbox, place_dir, {"id": "q1", "line": "頼みです（受付 q1）", "marks": {"ask": "q1", "boss": "desk"}})
+        wake.enqueue(self.inbox, place_dir, {"id": "q1", "line": "タスクです（タスク番号 q1）", "marks": {"ask": "q1", "boss": "desk"}})
         dept, out = tree()
         self.assertTrue(dept["wait_blocks"])
         self.assertIn(nodes_tree.WAIT_BLOCKS.format(*dept["wait_blocks"]), out)
@@ -825,40 +825,40 @@ class Flow(FlowWorld, unittest.TestCase):
         rc, out = self.main(self.src, "--nudge", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertEqual([w for w in self.ports.term.writes if w[0] == "run"], [("run", self.window, "claude-a1 attach d")])
-        self.assertEqual(self.prompts(), [])   # 納品を促す 1 行は打たない
+        self.assertEqual(self.prompts(), [])   # 結果報告を促す 1 行は打たない
         nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
         self.assertEqual([(r["id"], r["status"]) for r in nudged], [("q1", "revived")])
 
     def test_a_fallen_department_with_a_queue_and_an_ask_not_waiting_is_nudged_to_deliver(self):
-        # 答え待ちでない頼みを持つ部署は、順番待ちが在っても、--tree の言うとおり戻して納品を促す
+        # 回答待ちでないタスクを持つ部署は、順番待ちが在っても、--tree の言うとおり戻して結果報告を促す
         held = "20261016-000000-aaaaaa"
         provision.mark(self.place, self.src, {"ask": held, "boss": "desk"}, self.g)
-        wake.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q1", "line": "頼みです（受付 q1）", "marks": {"ask": "q1"}})
+        wake.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q1", "line": "タスクです（タスク番号 q1）", "marks": {"ask": "q1"}})
         self.fall()
         rc, out = self.main(self.src, "--tree")
-        self.assertIn("--nudge 調べ で戻して納品を促す", out)
+        self.assertIn("--nudge 調べ で戻して結果報告を促す", out)
         rc, out = self.main(self.src, "--nudge", "調べ")
         self.assertEqual(rc, 0, out)
-        self.assertIn(f"受付 {held} の納品を促す 1 行を台帳に置いた", out)
+        self.assertIn(f"タスク番号 {held} の結果報告を促す 1 行をログに置いた", out)
         self.assertEqual(self.prompts(), [])
 
     def test_fallen_department_with_a_pending_ask_is_nudged_to_deliver(self):
-        # 落ちる前の頼みを納品していない部署: 新しい頼みは順番待ちに積み、納品を促す 1 行を台帳に置いてから戻す（待っても来ない、で
-        # 止めない）。どちらも窓には打たず、戻った会話の始まりの待ち受けが渡す（受付 9dccfe・d70b23）
+        # 落ちる前のタスクを結果報告していない部署: 新しいタスクは順番待ちに積み、結果報告を促す 1 行をログに置いてから戻す（待っても来ない、で
+        # 止めない）。どちらも窓には打たず、戻った会話の始まりの待ち受けが渡す（タスク番号 9dccfe・d70b23）
         provision.mark(self.place, self.src, {"ask": "20261016-000000-aaaaaa", "boss": "desk"}, self.g)
         self.fall()
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "次")
         self.assertEqual(rc, 0, out)
-        self.assertIn("受付 20261016-000000-aaaaaa の納品を促す 1 行を台帳に置いた", out)
+        self.assertIn("タスク番号 20261016-000000-aaaaaa の結果報告を促す 1 行をログに置いた", out)
         self.assertIn(("run", self.window, "claude-a1 attach d"), self.ports.term.writes)
         self.assertEqual(self.prompts(), [])
         [said] = [r for r in deliver.records(self.inbox) if r.get("kind") == wake.SAY]
-        self.assertIn("受付 20261016-000000-aaaaaa", said["text"])
+        self.assertIn("タスク番号 20261016-000000-aaaaaa", said["text"])
         self.assertIn("--deliver", said["text"])
         self.assertEqual(len(wake.queued(self.inbox, self.g.git_dir(self.place))), 1)
 
     def test_ask_to_a_fallen_department_that_cannot_be_revived_queues_and_records_why(self):
-        # 戻せない（属性にも一覧にも会話の id が無い）部署へも頼みは積む（届いている）。戻せなかった訳は台帳の頼みの行と出力に残す
+        # 戻せない（属性にも一覧にも会話の id が無い）部署へもタスクは積む（届いている）。戻せなかった訳はログのタスクの行と出力に残す
         self.fall()
         self.g.unset_worktree_attr(self.place, "session")
         self.ports.list_sessions = lambda cdir, include_done=False: []
@@ -880,8 +880,8 @@ class Flow(FlowWorld, unittest.TestCase):
 
     def test_ask_queues_the_ask_without_typing_into_the_department_window(self):
         # 立っている部署の窓（herdr のペイン）には、部署がどの状態でも打たず、順番待ちに積む。部署の待ち受けが裏で渡し、渡すときに
-        # 頼み元の属性を書く（持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。受付 9dccfe・d70b23）。
-        # 状態の表: 待っている部署（idle）・頼みごとに空にする役（fresh）のターンの途中（busy。待ち受けが止まっている。ターンの
+        # 依頼元の属性を書く（持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe・d70b23）。
+        # 状態の表: 待っている部署（idle）・タスクごとに空にする役（fresh）のターンの途中（busy。待ち受けが止まっている。ターンの
         # 終わりの待ち受けが空にしてから渡す）・確かめの画面（許可など）で人の答えを待つ部署（waiting。打った字と Enter を確かめの
         # 画面が受ける。fresh でない役）。待ち受けの跡の有無は効かない。状態ごとに場を作り直す（前の状態の属性を持ち越さない）
         def rows(**dept):
@@ -918,15 +918,15 @@ class Flow(FlowWorld, unittest.TestCase):
                     continue
                 self.assertNotIn("ask", self.g.worktree_attrs(self.place))   # 受けるのは渡したとき
                 item = self.take_queued()
-                self.assertIn("頼みです（受付 ", item["line"])
-                self.assertIn("desk から）: これを調べて 終わったら、要約を 結論・決め手・残った疑問・ブランチ の項目で", item["line"])
+                self.assertIn("タスクです（タスク番号 ", item["line"])
+                self.assertIn("desk から）: これを調べて 終わったら、要約を 結論・決め手・未解決の質問・ブランチ の項目で", item["line"])
                 attrs = self.g.worktree_attrs(self.place)
                 self.assertEqual({k: attrs.get(k) for k in ("boss", "boss-account", "boss-session", "boss-pane")},
                                  {"boss": "desk", "boss-account": "a1", "boss-session": "s-desk", "boss-pane": self.desk})
                 self.assertEqual(os.path.realpath(attrs["boss-inbox"]), os.path.realpath(self.inbox))
                 self.assertEqual(rec["id"], attrs["ask"])
                 self.assertEqual(pathlib.Path(rec["file"]).read_text(encoding="utf-8"), "これを調べて\n")
-                # 受付箱は commit されない（共通の .git の中。作業ツリーには何も書かない）
+                # 受信箱は commit されない（共通の .git の中。作業ツリーには何も書かない）
                 self.assertTrue(os.path.realpath(self.inbox).startswith(
                     os.path.realpath(self.g.common_dir(self.src)) + os.sep))
                 self.assertEqual(sorted(p.name for p in pathlib.Path(self.src).iterdir()), [".git", ".gitignore", "frontend"])
@@ -949,8 +949,8 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual((attrs.get("boss"), attrs.get("boss-account")), ("窓口", "a2"))
 
     def test_ask_from_a_named_place_names_the_asker_by_the_place_not_the_talk(self):
-        # 窓口の待ち受けは場所の名前（company.name）で受ける。会話の一覧の名前（desk）は替わりうるので、頼み元には場所の名前を書く
-        # （段取りが会話の名前 my-notes-d7 で頼み、納品が待ち受けに届かなかった。my_notes の受付 20261017-032608-18b5f5）
+        # 窓口の待ち受けは場所の名前（company.name）で受ける。会話の一覧の名前（desk）は替わりうるので、依頼元には場所の名前を書く
+        # （段取りが会話の名前 my-notes-d7 で依頼し、結果報告が待ち受けに届かなかった。my_notes のタスク 20261017-032608-18b5f5）
         provision.mark(self.src, self.src, {"role": "窓口", "name": "段取り", "session": "s-desk"}, self.g)
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "x")
         self.assertEqual(rc, 0, out)
@@ -960,20 +960,20 @@ class Flow(FlowWorld, unittest.TestCase):
 
     def test_ask_from_the_desk_right_after_clear_names_the_asker_by_the_place(self):
         # 窓口が /clear で会話を空にした直後は、会話の id が company.session と合わない。--desk が書いた処理（company.pid）の中から
-        # 頼んだなら、場所の名前を書く（会話の一覧の名前 my-notes-d7 で頼み元を書き続けた。my_notes の受付 20261017-054115-5bc0b0）
+        # 頼んだなら、場所の名前を書く（会話の一覧の名前 my-notes-d7 で依頼元を書き続けた。my_notes のタスク 20261017-054115-5bc0b0）
         provision.mark(self.src, self.src, {"role": "窓口", "name": "段取り", "session": "s-before-clear", "pid": "4242"}, self.g)
         self.ports.same_process = lambda pid: pid == "4242"
         self.ask_taken("調べ", "--text", "x")
         self.assertEqual(self.g.worktree_attrs(self.place).get("boss"), "段取り")
 
     def test_ask_typed_in_another_clone_returns_to_the_askers_own_inbox(self):
-        # 窓口が別の会社の clone でコマンドを打っても、納品の受付箱は窓口の居る場所の会社の物（段取りが claude-plugins の clone で打ち、
-        # 返り先が claude-plugins の受付箱になった。my_notes の受付 20261017-054115-5bc0b0）
+        # 窓口が別の会社の clone でコマンドを打っても、結果報告の受信箱は窓口の居る場所の会社の物（段取りが claude-plugins の clone で打ち、
+        # 返り先が claude-plugins の受信箱になった。my_notes のタスク 20261017-054115-5bc0b0）
         other = str(pathlib.Path(self.root) / "other")
         self.other_clone(other)
         self.ask_taken("調べ", "--text", "x", cwd=other)
         self.assertEqual(os.path.realpath(self.g.worktree_attrs(self.place).get("boss-inbox")), os.path.realpath(self.inbox))
-        # 頼みの行も頼み元の受付箱に書く（--done・Stop フック・待ち受けは自分の受付箱だけを読み、返事待ちの頼みを見落とした）
+        # タスクの行も依頼元の受信箱に書く（--done・Stop フック・待ち受けは自分の受信箱だけを読み、回答待ちのタスクを見落とした）
         ask_id = self.g.worktree_attrs(self.place).get("ask")
         self.assertIn(ask_id, [r["id"] for r in deliver.records(self.inbox) if r.get("kind") == "ask"])
 
@@ -993,7 +993,7 @@ class Flow(FlowWorld, unittest.TestCase):
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "二つ目")
         self.assertEqual(rc, 0, out)
         self.assertIn("順番待ちに積んだ（1 件目", out)
-        self.assertEqual(self.g.worktree_attrs(self.place)["ask"], held)   # 前の頼み元の属性を上書きしない
+        self.assertEqual(self.g.worktree_attrs(self.place)["ask"], held)   # 前の依頼元の属性を上書きしない
         self.assertEqual(self.prompts(), [])
 
     def test_the_askers_window_is_where_the_asking_talk_is_not_the_inherited_env(self):
@@ -1015,7 +1015,7 @@ class Flow(FlowWorld, unittest.TestCase):
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "x", "--dry-run")
         self.assertEqual(rc, 0, out)
         self.assertIn("窓には打たない", out)
-        self.assertIn("会話に渡す 1 行: 頼みです", out)
+        self.assertIn("会話に渡す 1 行: タスクです", out)
         self.assertEqual(self.prompts(), [])
         self.assertNotIn("ask", self.g.worktree_attrs(self.place))
         self.assertFalse(os.path.exists(self.inbox))
@@ -1043,7 +1043,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(deliver.find_target(companies, self.src, "co/見渡し")["department"]["path"], "/r/w")
 
     def test_ask_to_a_duty_raised_only_when_asked_moves_off_a_branch_name_that_clashes_with_one_in_the_repo(self):
-        # ブランチ work が在ると work/ask-… を作れない（git が ref の名前のぶつかりで断る）ので、既定の名前を次の候補にする（my_notes の受付 e77306）
+        # ブランチ work が在ると work/ask-… を作れない（git が ref の名前のぶつかりで断る）ので、既定の名前を次の候補にする（my_notes のタスク e77306）
         self.shape('[[roles]]\nname = "担当"\nlifetime = "always"\n[[skills]]\nname = "見渡し"\nrole = "担当"\nlifetime = "until-idle"\n')
         self.g.local["work"] = self.g.local["main"]
         seen = {}
@@ -1060,7 +1060,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("在るブランチ work とぶつかる", buf.getvalue())
 
     def test_ask_to_a_duty_taken_per_ask_starts_a_department_of_its_own_for_each_ask(self):
-        # lifetime = "per-ask"（頼みごとの部署）: 受け持ちの名前の部署が立っていても積まず、頼みごとに「<受け持ち>：<受付番号の終わり 6 字>」を立てる
+        # lifetime = "per-ask"（タスクごとの部署）: 受け持ちの名前の部署が立っていても積まず、タスクごとに「<受け持ち>：<タスク番号の終わり 6 字>」を立てる
         self.shape('[[roles]]\nname = "担当"\nlifetime = "always"\n'
                    '[[skills]]\nname = "見渡し"\nrole = "担当"\nlifetime = "per-ask"\n')
         seen = []
@@ -1079,16 +1079,16 @@ class Flow(FlowWorld, unittest.TestCase):
             self.assertRegex(name, r"^見渡し：[0-9a-f]{6}$")
             self.assertEqual((branch, role_name), (f"work/ask-{name[-6:]}", "担当"))
         self.assertNotEqual(seen[0][0], seen[1][0])
-        self.assertIn("頼みごとに別の部署で受ける", buf.getvalue())
+        self.assertIn("タスクごとに別の部署で受ける", buf.getvalue())
         duty = {"name": "見渡し", "role": "担当", "lifetime": "per-ask"}
         companies = [{"name": "co", "root": self.src, "skills": [duty],
                       "departments": [dept_row(name="見渡し：abc123", role="担当", path="/r/a")]}]
-        got = deliver.find_target(companies, self.src, "co/見渡し")   # 頼みごとの部署が立っていても、次の頼みは別の部署
+        got = deliver.find_target(companies, self.src, "co/見渡し")   # タスクごとの部署が立っていても、次のタスクは別の部署
         self.assertEqual((got["department"], got["asked"], got["per_ask"]), (None, "見渡し", True))
         self.assertEqual(orders.asked_name(got, "20261026-092520-d14822"), "見渡し：d14822")
         companies[0]["departments"].append(dept_row(name="見渡し", role="担当", path="/r/w"))   # 受け持ちの名前の部署（移す前の always）へは届く
         self.assertEqual(deliver.find_target(companies, self.src, "co/見渡し")["department"]["path"], "/r/w")
-        # 頼み（ask）は、受け持ちと同じ素の名前で立った always でない部署（前の周期の起動の誤り。受付 36ea2a）に積まず、頼みごとの部署を立てる。
+        # タスク（ask）は、受け持ちと同じ素の名前で立った always でない部署（前の周期の起動の誤り。タスク番号 36ea2a）に積まず、タスクごとの部署を立てる。
         # always の部署へは今までどおり届き、名前で畳む（ask でない）ときはその部署に当たる
         got = deliver.find_target(companies, self.src, "co/見渡し", ask=True)
         self.assertEqual((got["department"], got["asked"], got["per_ask"], got["role"]), (None, "見渡し", True, "担当"))
@@ -1101,10 +1101,10 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(deliver.find_target(companies, self.src, "co/見渡し", ask=True)["department"]["path"], "/r/w")
 
     def test_an_ask_to_a_per_ask_duty_skips_a_stray_department_of_the_bare_name(self):
-        # 前の版の周期の起動は、per-ask の受け持ち「調べ」の部署を素の名前「調べ」（always でない）で立て、後の頼みがみなその順番待ちに
-        # 積まれた（受付 36ea2a）。今は頼みごとの部署を立て、積まれていた頼みも --take … --ask で頼みごとの部署へ回せる
+        # 前の版の周期の起動は、per-ask の受け持ち「調べ」の部署を素の名前「調べ」（always でない）で立て、後のタスクがみなその順番待ちに
+        # 積まれた（タスク番号 36ea2a）。今はタスクごとの部署を立て、積まれていたタスクも --take … --ask でタスクごとの部署へ回せる
         self.shape('[[roles]]\nname = "調べ役"\nlifetime = "always"\n[[skills]]\nname = "調べ"\nrole = "調べ役"\nlifetime = "until-idle"\n')
-        rc, out = self.main(self.src, "--ask", "調べ", "--text", "前に積まれた頼み")   # until-idle の間は、立っている部署に積む
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "前に積まれたタスク")   # until-idle の間は、立っている部署に積む
         self.assertEqual(rc, 0, out)
         [held] = wake.queued(self.inbox, self.g.git_dir(self.place))
         self.shape('[[roles]]\nname = "調べ役"\nlifetime = "always"\n[[skills]]\nname = "調べ"\nrole = "調べ役"\nlifetime = "per-ask"\n')
@@ -1114,19 +1114,19 @@ class Flow(FlowWorld, unittest.TestCase):
             seen.append((ns.task, ns.branch, ns.role))
             return 1
         with contextlib.chdir(self.src), contextlib.redirect_stdout(io.StringIO()) as buf:
-            orders.ask(self.ask_args(ask="調べ", text="新しい頼み"), self.ports, self.src, task)
+            orders.ask(self.ask_args(ask="調べ", text="新しいタスク"), self.ports, self.src, task)
             orders.take(self.ask_args(task=f"調べ：{held['id'][-6:]}", branch=f"work/ask-{held['id'][-6:]}", ask="src/調べ",
                                       take=held["id"]),
                         self.ports, self.src, task)
         self.assertEqual(len(seen), 2, buf.getvalue())
         self.assertRegex(seen[0][0], r"^調べ：[0-9a-f]{6}$")
         self.assertEqual(seen[1], (f"調べ：{held['id'][-6:]}", f"work/ask-{held['id'][-6:]}", "調べ役"))
-        # 素の名前の部署には積まず、どちらも新しく立てる部署へ頼む（偽の立て方が 1 を返すので、回し直した頼みは元の順番待ちに戻る）
-        self.assertIn(f"頼み {held['id']} → src/調べ：{held['id'][-6:]}（新しく立てた部署）", buf.getvalue())
+        # 素の名前の部署には積まず、どちらも新しく立てる部署へ頼む（偽の立て方が 1 を返すので、回し直したタスクは元の順番待ちに戻る）
+        self.assertIn(f"タスク {held['id']} → src/調べ：{held['id'][-6:]}（新しく立てた部署）", buf.getvalue())
         self.assertNotIn("順番待ちに積", buf.getvalue())
 
     def test_retire_spreads_the_queue_of_a_stray_department_into_departments_of_their_own(self):
-        # 素の名前の部署「調べ」に積まれた頼みは、--retire が 1 件ずつ受け持ちへ頼み直し、頼みごとの部署に分かれる（受付 36ea2a の
+        # 素の名前の部署「調べ」に積まれたタスクは、--retire が 1 件ずつ受け持ちへ頼み直し、タスクごとの部署に分かれる（タスク番号 36ea2a の
         # 足し。my_notes の『調べもの』に 7 件が積まれ、1 本ずつしか流れず、--retire も順番待ちを理由に断った）
         self.shape('[[roles]]\nname = "調べ役"\nlifetime = "always"\n[[skills]]\nname = "調べ"\nrole = "調べ役"\nlifetime = "until-idle"\n')
         for text in ("一つ目", "二つ目"):
@@ -1153,8 +1153,8 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(moved, 2, buf.getvalue())
         self.assertEqual(seen, [(f"調べ：{h['id'][-6:]}", f"work/ask-{h['id'][-6:]}", "調べ役") for h in held])
         self.assertEqual(wake.queued(self.inbox, self.g.git_dir(self.place)), [])   # 順番待ちは空になり、--retire が畳める
-        self.assertIn("順番待ちの 2 件を頼みごとの部署へ回す", buf.getvalue())
-        # always の部署・頼みごとの名前の部署は、素の名前の部署と見ない
+        self.assertIn("順番待ちの 2 件をタスクごとの部署へ回す", buf.getvalue())
+        # always の部署・タスクごとの名前の部署は、素の名前の部署と見ない
         self.assertIsNone(deliver.stray_duty(company, {"attrs": {"name": "調べ", "lifecycle": gitx.PERSISTENT}}))
         self.assertIsNone(deliver.stray_duty(company, {"attrs": {"name": f"調べ：{held[0]['id'][-6:]}"}}))
         self.assertEqual(deliver.stray_duty(company, {"attrs": {"name": "改名", "former-names": '["調べ"]'}}), "調べ")
@@ -1175,23 +1175,23 @@ class Flow(FlowWorld, unittest.TestCase):
             with contextlib.redirect_stdout(buf):
                 a = self.ask_args(ask="出荷役", task="出荷", branch="ship/1")
                 brief = pathlib.Path(self.root).parent / "b.md"
-                brief.write_text('+++\ntitle = "出荷する"\n+++\n長い頼み\n二行目', encoding="utf-8")
+                brief.write_text('+++\ntitle = "出荷する"\n+++\n長いタスク\n二行目', encoding="utf-8")
                 a.brief = str(brief)
                 rc = orders.ask(a, self.ports, self.src, task)
         self.assertEqual(rc, 0, buf.getvalue())
         self.assertEqual((seen["name"], seen["branch"], seen["role"]), ("出荷", "ship/1", "出荷役"))
         self.assertEqual(os.path.realpath(seen["source"]), os.path.realpath(self.src))
-        self.assertEqual(pathlib.Path(seen["brief"]).read_text(encoding="utf-8"), '+++\ntitle = "出荷する"\n+++\n長い頼み\n二行目\n')
+        self.assertEqual(pathlib.Path(seen["brief"]).read_text(encoding="utf-8"), '+++\ntitle = "出荷する"\n+++\n長いタスク\n二行目\n')
         self.assertIn("--deliver <要約のファイル>", seen["tail"])
         self.assertTrue(seen["refreshed"])
         self.assertEqual(seen["attrs"]["boss"], "desk")
         self.assertEqual(deliver.records(self.inbox)[0]["status"], "sent")
         self.assertIsNone(deliver.records(self.inbox)[0]["detail"])   # 会話の id を書けた
-        self.assertEqual(deliver.records(self.inbox)[0]["title"], "出荷する")   # 題は台帳の行のフィールドに残す（--todo は文から拾わない）
+        self.assertEqual(deliver.records(self.inbox)[0]["title"], "出荷する")   # 題はログの行のフィールドに残す（--todo は文から拾わない）
 
     def test_ask_that_started_a_department_without_its_talk_id_is_still_delivered(self):
-        # 会話を起動して窓につないだが、会話の id を書く git が設定の鍵の取り合いで断られた（my_notes の受付 8fc454）。頼みは届いているので
-        # sent と書き、--forward で受けた頼みを閉じる。書けなかった訳は detail に残す
+        # 会話を起動して窓につないだが、会話の id を書く git が設定の鍵の取り合いで断られた（my_notes のタスク 8fc454）。タスクは届いているので
+        # sent と書き、--forward で受けたタスクを閉じる。書けなかった訳は detail に残す
         said = "会話の id を属性に書けなかった（could not lock config file）。--clean がこの部署を片付けない"
 
         def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
@@ -1214,7 +1214,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("a-held", [r["id"] for r in deliver.records(self.inbox) if r["kind"] == "forwarded"])
 
     def test_ask_whose_department_did_not_start_is_not_delivered_even_with_its_ask_attr(self):
-        # 部署の属性に頼みを書いたが、会話を起動できなかった（立てる道が 0 以外を返した）。会話の id も無いので届いていない
+        # 部署の属性にタスクを書いたが、会話を起動できなかった（立てる道が 0 以外を返した）。会話の id も無いので届いていない
         def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
             path = str(pathlib.Path(self.root) / "new")
             self.g.add_worktree(path, ns.branch, "origin/main")
@@ -1252,8 +1252,8 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(self.main(self.src, "--ask", "調べ")[0], 2)
 
     def test_deliver_sends_the_summary_to_the_asker_and_marks_it_delivered(self):
-        # 頼み元（窓口の席の会話）に待ち受けが居なくても窓には打たず、頼み元の宛先へ台帳の知らせを置く。窓口は手前の会話なので、
-        # 次のターンの終わりに張られる待ち受けが渡す（持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。受付 7714db）
+        # 依頼元（窓口の席の会話）に待ち受けが居なくても窓には打たず、依頼元の宛先へログの知らせを置く。窓口は手前の会話なので、
+        # 次のターンの終わりに張られる待ち受けが渡す（持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 7714db）
         provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "session": "s-desk"}, self.g)
         summary = self.ask_then_summary(GOOD)
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-dept"}   # 打つのは部署の会話
@@ -1262,7 +1262,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(self.prompts(), [])
         (n,) = self.deliver_notices()
         self.assertEqual(n["to"], wake.address("src", "desk"))
-        self.assertIn("納品です（受付 ", n["text"])
+        self.assertIn("結果報告です（タスク番号 ", n["text"])
         self.assertIn("調べ・ブランチ dept/a から）: 【結論】直した。 / 試験は緑。 【決め手】", n["text"])
         self.assertIn("【ブランチ】dept/a", n["text"])   # ブランチは機械が足す
         attrs = self.g.worktree_attrs(self.place)
@@ -1272,23 +1272,23 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(recs[1]["status"], "sent")
         self.assertIn("次のターンの終わり", recs[1]["detail"])
         self.assertIn("## 結論\n直した。", pathlib.Path(recs[1]["file"]).read_text(encoding="utf-8"))
-        # 納品の後は Stop フックが差し戻さない
+        # 結果報告の後は Stop フックが差し戻さない
         self.assertIsNone(deliver.stop_verdict({"session_id": "s-dept"}, attrs, 0, "/d.py"))
 
     def test_a_brief_or_summary_not_in_utf8_stops_with_a_reason(self):
         # Shift_JIS などで書いたファイルは、traceback でなく訳を出して止める
         sjis = pathlib.Path(self.root).parent / "sjis.md"
-        sjis.write_bytes("頼み".encode("shift_jis"))
+        sjis.write_bytes("タスク".encode("shift_jis"))
         rc, out = self.main(self.src, "--ask", "調べ", "--brief", str(sjis))
         self.assertEqual(rc, 2, out)
-        self.assertIn("止めた: 頼みのファイルを読めない", out)
+        self.assertIn("止めた: タスクのファイルを読めない", out)
         self.ask_then_summary(GOOD)
         rc, out = self.main(self.place, "--deliver", str(sjis))
         self.assertEqual(rc, 2, out)
         self.assertIn("止めた: 要約のファイルを読めない", out)
 
     def test_a_second_deliver_to_the_delivered_ask_stops_until_again(self):
-        # 納品した頼みへ、--again も --for も無い 2 通目は送らない。前は、ほかの頼みの要約が済んだ頼みの納品として届いた（受付 b54685）
+        # 結果報告したタスクへ、--again も --for も無い 2 通目は送らない。前は、ほかのタスクの要約が完了したタスクの結果報告として届いた（タスク番号 b54685）
         summary = self.ask_then_summary(GOOD)
         self.assertEqual(self.main(self.place, "--deliver", summary)[0], 0)
         ask = self.g.worktree_attrs(self.place)["ask"]
@@ -1296,11 +1296,11 @@ class Flow(FlowWorld, unittest.TestCase):
         self.ports.term.writes.clear()
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 2, out)
-        self.assertIn(f"今の頼み（受付 {ask}）はもう納品した", out)
+        self.assertIn(f"今のタスク（タスク番号 {ask}）はもう結果報告した", out)
         self.assertIn(f"- 送った要約: {first}", out)
-        self.assertIn(f"- 頼みの本文: {os.path.join(self.inbox, ask + '-ask.md')}", out)
+        self.assertIn(f"- タスクの本文: {os.path.join(self.inbox, ask + '-ask.md')}", out)
         self.assertEqual(len(self.deliver_notices()), 1)
-        rc, out = self.main(self.place, "--deliver", summary, "--again")   # 同じ頼みの続き
+        rc, out = self.main(self.place, "--deliver", summary, "--again")   # 同じタスクの続き
         self.assertEqual(rc, 0, out)
         self.assertEqual(len(self.deliver_notices()), 2)
         rc, out = self.main(self.place, "--again")
@@ -1311,8 +1311,8 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("--again と --for は一緒に使わない", out)
 
     def test_place_bound_commands_read_the_callers_own_department_from_another_place(self):
-        # 部署の会話がシェルで本社へ移って打っても、本社の部署（段取り）の属性でなく、打った会話の部署の頼みを読む。前は本社の
-        # 段取りが回して閉じた頼みを読んで止まり、渡された問いを返せなかった（2026-10-20、my_notes の社長室。受付 7d7f41）
+        # 部署の会話がシェルで本社へ移って打っても、本社の部署（段取り）の属性でなく、打った会話の部署のタスクを読む。前は本社の
+        # 段取りが回して閉じたタスクを読んで止まり、渡された問いを返せなかった（2026-10-20、my_notes の社長室。タスク番号 7d7f41）
         summary = self.ask_then_summary(GOOD)
         ask = self.g.worktree_attrs(self.place)["ask"]
         provision.mark(self.src, self.src, {"role": "段取り", "name": "段取り", "session": "s-desk", "ask": "x-1", "delivered": "x-1"},
@@ -1344,8 +1344,8 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertNotIn("注記: 打った場所", out)
 
     def test_deliver_brings_the_main_clone_up_to_a_push_that_skipped_land(self):
-        # 部署が --land を通さずに手で push した成果も、納品の後に代表の clone のメインブランチへ届く（2026-10-17 の my_notes。部署が
-        # git push origin HEAD:master で入れ、代表の clone の master が黙って遅れた。受付 d3f166）
+        # 部署が --land を通さずに手で push した成果も、結果報告の後に代表の clone のメインブランチへ届く（2026-10-17 の my_notes。部署が
+        # git push origin HEAD:master で入れ、代表の clone の master が黙って遅れた。タスク番号 d3f166）
         summary = self.ask_then_summary(GOOD)
         before = self.g.rev(self.src, "refs/heads/main")
         head = self.push_from_the_department({".claude/company.toml": '[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "true"\n'})
@@ -1365,7 +1365,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertNotIn("代表の clone", out)
 
     def test_wait_marks_the_ask_until_a_prompt_or_the_delivery(self):
-        # 人の答えを待つ部署（持ち主が答えるのは数時間後もありうる）が、ターンの終わりごとに納品を促されない
+        # 人の答えを待つ部署（持ち主が答えるのは数時間後もありうる）が、ターンの終わりごとに結果報告を促されない
         summary = self.ask_then_summary(GOOD)
         self.assertEqual(self.main(self.place, "--wait", "")[0], 2)   # 何を待つかが要る
         rc, out = self.main(self.place, "--wait", "持ち主の答え（どちらの案にするか）")
@@ -1379,25 +1379,25 @@ class Flow(FlowWorld, unittest.TestCase):
         wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s-dept"})
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn("waiting", attrs)
-        # 答え待ちと外れたことは台帳にも残り、台帳の射影がその頼みを答え待ち→動いているに読む（同じ受付箱には 1 行ずつ）
+        # 回答待ちと外れたことはログにも残り、ログの射影がそのタスクを回答待ち→動いているに読む（同じ受信箱には 1 行ずつ）
         rows = [r for r in deliver.records(self.inbox) if r.get("kind") in ("waiting", "resumed")]
         self.assertEqual([(r["kind"], r["id"]) for r in rows], [("waiting", attrs["ask"]), ("resumed", attrs["ask"])])
         self.assertEqual(rows[0]["why"], "持ち主の答え（どちらの案にするか）")
         self.assertEqual(ledger.build(ledger.merge(deliver.records(self.inbox)))["tasks"][attrs["ask"]]["state"], "working")
         self.assertIn("ask ", deliver.stop_verdict({"session_id": "s-dept"}, attrs, 0, "/d.py"))
-        # 納品でも外れる
+        # 結果報告でも外れる
         self.assertEqual(self.main(self.place, "--wait", "持ち主の答え")[0], 0)
         self.assertEqual(self.main(self.place, "--deliver", summary)[0], 0)
         self.assertNotIn("waiting", self.g.worktree_attrs(self.place))
-        self.assertEqual(self.main(self.place, "--wait", "持ち主の答え")[0], 2)   # 納品した後は待つ頼みが無い
+        self.assertEqual(self.main(self.place, "--wait", "持ち主の答え")[0], 2)   # 結果報告した後は待つタスクが無い
         self.assertEqual(self.main(self.src, "--wait", "持ち主の答え")[0], 2)     # 部署でない所
 
     def test_rest_marks_a_break_only_after_the_ask_is_delivered(self):
         # 会話を引き継ぐ部署と窓口が、空にしてよい区切りを自分で印す（空にするのはターンの終わりの待ち受け）
         summary = self.ask_then_summary(GOOD)
         rc, out = self.main(self.place, "--rest")
-        self.assertEqual(rc, 2, out)   # 納品していない頼みが在る
-        self.assertIn("納品していない頼み", out)
+        self.assertEqual(rc, 2, out)   # 結果報告していないタスクが在る
+        self.assertIn("結果報告していないタスク", out)
         self.assertEqual(self.main(self.place, "--deliver", summary)[0], 0)
         rc, out = self.main(self.place, "--rest")
         self.assertEqual(rc, 0, out)
@@ -1405,7 +1405,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(self.main(self.src, "--rest")[0], 2)   # 部署でも窓口でもない所
 
     def test_rest_marks_a_break_before_delivery_when_a_move_waits_for_one(self):
-        # --move がほかのアカウントへ移す印（company.move-to）を付けた会話は、納品の前でも区切りを印せる（受付 f39d00）
+        # --move がほかのアカウントへ移す印（company.move-to）を付けた会話は、結果報告の前でも区切りを印せる（タスク番号 f39d00）
         self.ask_then_summary(GOOD)
         provision.mark(self.place, self.src, {"account": "a1", wake.MOVE_TO: "a1"}, self.g)
         self.assertEqual(self.main(self.place, "--rest")[0], 2)   # 今のアカウントを名指した印は移さない
@@ -1417,7 +1417,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(self.g.worktree_attrs(self.place)[wake.REST], "s-dept")
 
     def test_compact_marks_a_break_even_before_delivery_and_the_stop_hook_lets_the_turn_end(self):
-        # 頼みの途中でも、同じ仕事の前の部分が済んだ区切りで compact を印せる（compact するのはターンの終わりの待ち受け）
+        # タスクの途中でも、同じ仕事の前の部分が完了した区切りで compact を印せる（compact するのはターンの終わりの待ち受け）
         self.ask_then_summary(GOOD)
         inbox, place = deliver.inbox_of(self.g.common_dir(self.src)), self.g.git_dir(self.place)
         wake.compact_note(inbox, place, "s-dept", deferred=1, judged=True)   # 待ち受けが費用の判断で付けた印の控え
@@ -1432,7 +1432,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual((attrs[wake.COMPACT], attrs[wake.COMPACT_FOCUS]), ("s-dept", "次は 直しを書く"))
         self.assertIn("/compact 次は 直しを書く", out)
         self.assertEqual(self.main(self.src, "--compact")[0], 2)   # 部署でも窓口でもない所
-        # 印したターンの終わりは、納品していなくても差し戻さない
+        # 印したターンの終わりは、結果報告していなくても差し戻さない
         out = io.StringIO()
         payload = json.dumps({"session_id": "s-dept", "cwd": self.place})
         self.assertEqual(orders.stop_hook(io.StringIO(payload), out, lambda cwd: dict(attrs), scratch(), lambda: None), 0)
@@ -1491,9 +1491,9 @@ class Flow(FlowWorld, unittest.TestCase):
         summary = self.ask_then_summary("結論: 直した\n")
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 2, out)
-        for missing in ("決め手", "残った疑問", "open = []"):   # 足りない項目の名前と、頭書きに書く鍵
+        for missing in ("決め手", "未解決の質問", "open = []"):   # 足りない項目の名前と、頭書きに書く鍵
             self.assertIn(missing, out)
-        self.assertEqual(out.rstrip().splitlines()[-1], deliver.REDO)   # 直しと打ち直しを分けさせる（初見の読み手のゲートが止めない形。受付 8cac6e）
+        self.assertEqual(out.rstrip().splitlines()[-1], deliver.REDO)   # 直しと打ち直しを分けさせる（初見の読み手のゲートが止めない形。タスク番号 8cac6e）
         self.assertEqual(self.prompts(), [])
         self.assertEqual(self.deliver_notices(), [])
         attrs = self.g.worktree_attrs(self.place)
@@ -1501,7 +1501,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("ask ", deliver.stop_verdict({"session_id": "s-dept"}, attrs, 0, "/d.py"))
 
     def test_a_new_department_on_the_askers_own_branch_stops_and_says_to_go_on_here(self):
-        # 部署はブランチの作業場で起動するので、頼んだ会話の居るブランチには立たない。前は台帳に訳の無い failed を残した（3d3ccc）
+        # 部署はブランチの作業場で起動するので、頼んだ会話の居るブランチには立たない。前はログに訳の無い failed を残した（3d3ccc）
         self.shape('[[roles]]\nname = "作業"\n')
         rc, out = self.main(self.place, "--ask", "作業", "--text", "直して", "--task", "直し", "--branch", "dept/a")
         self.assertEqual(rc, 2, out)
@@ -1521,7 +1521,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual((rec["status"], rec["detail"]), ("failed", "部署 直し  b/x  -  no_account（使用率が上限に届かないアカウントが無い）"))
 
     def test_an_ask_typed_from_the_head_office_by_a_department_records_the_departments_place(self):
-        # 部署の会話がシェルで本社へ移って頼んでも、頼み元の場所は部署の場所。前は打った場所を書き、--done がこの頼みを見なかった
+        # 部署の会話がシェルで本社へ移って頼んでも、依頼元の場所は部署の場所。前は打った場所を書き、--done がこのタスクを見なかった
         self.shape('[[roles]]\nname = "作業"\n')
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-dept"}
         with mock.patch.object(sys.modules["dispatch"], "_task", lambda *a, **kw: 0):
@@ -1531,8 +1531,8 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertTrue(orders.asked_here(rec, self.g.worktree_attrs(self.place), self.place))
 
     def test_model_and_effort_go_to_a_new_department_and_stop_an_ask_to_a_standing_one(self):
-        # 部署だけのモデルと effort（my_notes の受付 bd043e）。新しく立てる部署へは --task の道に渡す。立っている部署への頼みに付けても
-        # 効かないので、黙って捨てずに止め、--move で替える道を言う（順番待ちにも台帳にも積まない）
+        # 部署だけのモデルと effort（my_notes のタスク bd043e）。新しく立てる部署へは --task の道に渡す。立っている部署へのタスクに付けても
+        # 効かないので、黙って捨てずに止め、--move で替える道を言う（順番待ちにもログにも積まない）
         self.shape('[[roles]]\nname = "作業"\n')
         seen = []
 
@@ -1564,7 +1564,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(rec["detail"], "claude が起動しなかった（exit 1）；部署 直し  b/x  p1  launch_failed")
 
     def fresh_world(self, busy_before=False):
-        """頼みごとに空にする役（fresh）の部署。/clear を打つと会話の id が変わり、頼みを打つと動き出す。"""
+        """タスクごとに空にする役（fresh）の部署。/clear を打つと会話の id が変わり、タスクを打つと動き出す。"""
         self.shape('[[roles]]\nname = "調べ役"\nlifetime = "always"\ncontext = "new"\n')
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
         sent = lambda: [w[2] for w in self.prompts() if w[1] != self.desk]   # noqa: E731
@@ -1576,8 +1576,8 @@ class Flow(FlowWorld, unittest.TestCase):
         return sent
 
     def test_fresh_role_leaves_the_clear_to_the_listener_and_queues_the_ask(self):
-        # 頼みごとに空の会話で受ける役（fresh）でも、--ask は窓に /clear も頼みも打たずに順番待ちに積む。空にするのは、渡す前の
-        # 部署の待ち受け（wake_hook.must_clear。順番待ちの件の印 fresh を渡すときに属性へ書く）（受付 9dccfe・d70b23）
+        # タスクごとに空の会話で受ける役（fresh）でも、--ask は窓に /clear もタスクも打たずに順番待ちに積む。空にするのは、渡す前の
+        # 部署の待ち受け（wake_hook.must_clear。順番待ちの件の印 fresh を渡すときに属性へ書く）（タスク番号 9dccfe・d70b23）
         sent = self.fresh_world()
         provision.mark(self.place, self.src, {"ask": "20261016-000000-aaaaaa", "delivered": "20261016-000000-aaaaaa"}, self.g)
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて")
@@ -1588,7 +1588,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(self.g.worktree_attrs(self.place)["fresh"], "true")
 
     def test_deliver_items_follow_the_role_in_the_company_shape(self):
-        # 役の起動方法のフィールド（instructions・model・settings）と納品の項目（deliver）を同じ [[roles]] の項目に書く
+        # 役の起動方法のフィールド（instructions・model・settings）と結果報告の項目（deliver）を同じ [[roles]] の項目に書く
         self.shape(test_role.SHAPE)
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて")
         self.assertEqual(rc, 0, out)
@@ -1622,7 +1622,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 2, out)   # --dry-run でも検査する（送る前に通るかを見られる）
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 2, out)
-        self.assertIn("送らなかった: 納品の検査が通らなかった（終了の値 1）", out)
+        self.assertIn("送らなかった: 結果報告の検査が通らなかった（終了の値 1）", out)
         self.assertIn("  reference/ に無い URL: https://example.com/spec", out)
         self.assertEqual(out.rstrip().splitlines()[-1], deliver.REDO)
         self.assertEqual(self.prompts(), [])
@@ -1639,12 +1639,12 @@ class Flow(FlowWorld, unittest.TestCase):
         pathlib.Path(summary).write_text(GOOD.replace("open = []", '[[open]]\nquestion = "写しは reference/spec.md"'), encoding="utf-8")
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 0, out)
-        self.assertIn("納品の検査が通った", out)
+        self.assertIn("結果報告の検査が通った", out)
         self.assertEqual(len(self.deliver_notices()), 1)
 
     def test_a_role_that_lists_the_review_item_needs_the_review_in_the_front_matter(self):
-        # 役の deliver に「見直し」を書いた会社だけ、main に入れる前の見直しを納品で確かめる（頼み 5c841f）
-        self.shape('[[roles]]\nname = "調べ役"\ndeliver = ["結論", "決め手", "見直し", "残った疑問", "ブランチ"]\n')
+        # 役の deliver に「見直し」を書いた会社だけ、main に入れる前の見直しを結果報告で確かめる（タスク 5c841f）
+        self.shape('[[roles]]\nname = "調べ役"\ndeliver = ["結論", "決め手", "見直し", "未解決の質問", "ブランチ"]\n')
         summary = self.ask_then_summary(GOOD)
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 2, out)
@@ -1667,7 +1667,7 @@ class Flow(FlowWorld, unittest.TestCase):
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 0, out)
         (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and "status" in r]
-        self.assertEqual(row["review"], {"by": "inspector", "verdict": "pass"})   # 台帳の行にも構造で残す（後で数えられる）
+        self.assertEqual(row["review"], {"by": "inspector", "verdict": "pass"})   # ログの行にも構造で残す（後で数えられる）
         text = pathlib.Path(row["file"]).read_text(encoding="utf-8")
         self.assertIn("## 見直し\nconvergence-loops の inspector: 通った（pass）", text)
 
@@ -1688,7 +1688,7 @@ class Flow(FlowWorld, unittest.TestCase):
         provision.mark(self.place, self.src, {"role": "担当"}, self.g)
         summary = self.ask_then_summary(GOOD)
         self.shape(good.replace("deliver_check =", "deliver_chek =", 1))
-        # 見本の会社の形には desk_role が在るので、上の --ask で本社の会話が窓口に名付く（reorg.auto_desk）。納品は部署の会話から打つ
+        # 見本の会社の形には desk_role が在るので、上の --ask で本社の会話が窓口に名付く（reorg.auto_desk）。結果報告は部署の会話から打つ
         # （窓口の会話が打つと、own_place が窓口の場所で読む）
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-dept"}
         rc, out = self.main(self.place, "--deliver", summary)
@@ -1740,19 +1740,19 @@ class Flow(FlowWorld, unittest.TestCase):
         with_holder = GOOD.replace("open = []", '[[open]]\nquestion = "測り直す"\nholder = "割り振り"')
         pathlib.Path(summary).write_text(with_holder, encoding="utf-8")
         rc, out = self.main(self.place, "--deliver", summary)
-        self.assertEqual(rc, 2, out)   # 部署の名前は --todo が追えない（受付 b6778d）
-        self.assertIn("「割り振り」は 受付番号・owner:choose・owner:confirm", out)
+        self.assertEqual(rc, 2, out)   # 部署の名前は --todo が追えない（タスク番号 b6778d）
+        self.assertIn("「割り振り」は タスク番号・owner:choose・owner:confirm", out)
         pathlib.Path(summary).write_text(with_holder.replace("割り振り", "20261018-120448-b6778d"), encoding="utf-8")
         rc, out = self.main(self.place, "--deliver", summary)
-        self.assertEqual(rc, 2, out)   # 受付番号の形でも、台帳に無い頼みは --todo が追えない
-        self.assertIn("担当者の受付 20261018-120448-b6778d は、たどった受付箱の台帳のどれにも無いか", out)
+        self.assertEqual(rc, 2, out)   # タスク番号の形でも、ログに無いタスクは --todo が追えない
+        self.assertIn("担当者の番号 20261018-120448-b6778d は、たどった受信箱のログのどれにも無いか", out)
         self.assertEqual(self.prompts(), [])
         (asked,) = [r["id"] for r in deliver.records(self.inbox) if r.get("kind") == "ask"]
         pathlib.Path(summary).write_text(with_holder.replace("割り振り", asked), encoding="utf-8")
         self.assertEqual(self.main(self.place, "--deliver", summary)[0], 0)
 
     def test_deliver_with_holders_finds_an_ask_in_another_companys_ledger(self):
-        # 台帳の行が指すほかの会社の受付箱も --todo と同じくたどる（ほかの会社の中で回された頼みも担当者に書ける）
+        # ログの行が指すほかの会社の受信箱も --todo と同じくたどる（ほかの会社の中で回されたタスクも担当者に書ける）
         self.shape('[[roles]]\nname = "調べ役"\nholders = true\n')
         other = pathlib.Path(self.root) / "other"
         self.other_clone(str(other))
@@ -1766,7 +1766,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
 
     def test_deliver_with_holders_stops_an_ask_in_an_unreached_ledger_or_that_failed(self):
-        # 行が指さない会社の台帳はたどらない。届かなかった頼み（failed）は --todo が閉じた物と見て追わない
+        # 行が指さない会社のログはたどらない。届かなかったタスク（failed）は --todo が閉じた物と見て追わない
         self.shape('[[roles]]\nname = "調べ役"\nholders = true\n')
         other = pathlib.Path(self.root) / "other"
         self.other_clone(str(other))
@@ -1778,14 +1778,14 @@ class Flow(FlowWorld, unittest.TestCase):
             summary = self.ask_then_summary(GOOD.replace("open = []", f'[[open]]\nquestion = "測り直す"\nholder = "{holder}"'))
             rc, out = self.main(self.place, "--deliver", summary)
             self.assertEqual(rc, 2, out)
-            self.assertIn(f"担当者の受付 {holder} は", out)
+            self.assertIn(f"担当者の番号 {holder} は", out)
             self.assertEqual(self.prompts(), [])
 
     def test_deliver_stops_free_text_open_questions_and_text_before_the_first_heading(self):
-        for text, said in ((GOOD + "\n## 残った疑問\nなし\n", "頭書きの [[open]] に 1 件ずつ書く"),
+        for text, said in ((GOOD + "\n## 未解決の質問\nなし\n", "頭書きの [[open]] に 1 件ずつ書く"),
                            (GOOD.replace("+++\n## 結論", "+++\n前置き\n## 結論"), "最初の見出しの前に字がある"),
                            (GOOD.replace("open = []", "open = []\nnote = 1"), "知らないフィールド「note」"),
-                           (GOOD.replace("+++\nopen = []\n+++\n", ""), "残った疑問（頭書きの open が無い")):
+                           (GOOD.replace("+++\nopen = []\n+++\n", ""), "未解決の質問（頭書きの open が無い")):
             summary = self.ask_then_summary(text)
             rc, out = self.main(self.place, "--deliver", summary)
             self.assertEqual(rc, 2, out)
@@ -1793,13 +1793,13 @@ class Flow(FlowWorld, unittest.TestCase):
             self.assertEqual(self.prompts(), [])
 
     def test_sections_outside_the_required_items_are_delivered(self):
-        # 決まった項目の外の見出しを、知らせずに落として送っていた（受付 6a65a9）
+        # 決まった項目の外の見出しを、知らせずに落として送っていた（タスク番号 6a65a9）
         summary = self.ask_then_summary(GOOD + "\n## 参考になりうる点\n- 1 つ目\n")
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 0, out)
         got = pathlib.Path(out.split("- 要約: ")[1].strip()).read_text(encoding="utf-8")
         self.assertIn("## 参考になりうる点\n- 1 つ目", got)
-        self.assertIn("## 残った疑問\nなし", got)
+        self.assertIn("## 未解決の質問\nなし", got)
 
     def test_an_ask_to_a_role_with_ask_holders_is_checked_when_it_has_open_items(self):
         self.shape('[[roles]]\nname = "調べ役"\nask_holders = true\n')
@@ -1807,23 +1807,23 @@ class Flow(FlowWorld, unittest.TestCase):
                             "--dry-run")
         self.assertEqual(rc, 2, out)
         self.assertIn("役の ask_holders の検査", out)
-        rc, out = self.main(self.src, "--ask", "調べ", "--text", '+++\ntitle = "問い"\n+++\n## 残った疑問\n- 文で書いた疑問', "--dry-run")
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", '+++\ntitle = "問い"\n+++\n## 未解決の質問\n- 文で書いた疑問', "--dry-run")
         self.assertEqual(rc, 2, out)
         self.assertIn("頭書きの [[open]] に 1 件ずつ書く", out)
-        # 題の無い 2 行以上の頼みは止まり、書き方が返る（題を本文の行から拾わない。受付 c705d1）
+        # 題の無い 2 行以上のタスクは止まり、書き方が返る（題を本文の行から拾わない。タスク番号 c705d1）
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "## 困りごと\n本文", "--dry-run")
         self.assertEqual(rc, 2, out)
         self.assertIn("title = ", out)
-        rc, out = self.main(self.src, "--ask", "調べ", "--text", "残った疑問のセクションの無い頼み", "--dry-run")
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "未解決の質問のセクションの無いタスク", "--dry-run")
         self.assertEqual(rc, 0, out)
 
     def test_a_refused_ask_repeats_the_reason_after_the_format(self):
-        # 断りの理由が書き方の例の前にしか無く、出力を tail で切ると理由が落ち、本文を「x」に縮めて送られた（受付 20261126-083236-dbc8b7）
+        # 断りの理由が書き方の例の前にしか無く、出力を tail で切ると理由が落ち、本文を「x」に縮めて送られた（タスク番号 20261126-083236-dbc8b7）
         self.shape('[[roles]]\nname = "調べ役"\nask_holders = true\n')
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "## 困りごと\n本文", "--dry-run")
         self.assertEqual(rc, 2, out)
         last = out.strip().splitlines()[-1]
-        self.assertIn("止めた理由（上の再掲）: 頼みの本文の頭書き", last)
+        self.assertIn("止めた理由（上の再掲）: タスクの本文の頭書き", last)
         self.assertIn("題が無い", last)
         rc, out = self.main(self.src, "--ask", "調べ", "--text", '+++\ntitle = "問い"\n[[open]]\nquestion = "担当者の無い疑問"\n+++\n問いです',
                             "--dry-run")
@@ -1831,9 +1831,9 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("役の ask_holders の検査", out.strip().splitlines()[-1])
 
     def test_an_ask_runs_the_check_of_the_receiving_role_at_the_receiving_company(self):
-        # 受ける会社の決まりで、ほかの会社から届く頼みも止める（242baa）。ゲートは受ける会社の代表の clone で走り、本文を JSON で受ける
+        # 受ける会社の決まりで、ほかの会社から届くタスクも止める（242baa）。ゲートは受ける会社の代表の clone で走り、本文を JSON で受ける
         script = pathlib.Path(self.src, "gate.py")
-        # 問いだけを受ける役のゲートは、文の語でなく頭書きの type（JSON の type。省けば task）で見分けられる（受付 5e6029）
+        # 問いだけを受ける役のゲートは、文の語でなく頭書きの type（JSON の type。省けば task）で見分けられる（タスク番号 5e6029）
         script.write_text("import json,sys,os\nd=json.load(sys.stdin)\nopen('seen.txt','w').write(os.getcwd())\n"
                           "sys.exit(1 if d['type'] != 'question' or not d.get('version') else 0)\n", encoding="utf-8")
         self.shape(f'[[roles]]\nname = "調べ役"\nask_check = {json.dumps(pathlib.Path(sys.executable).as_posix() + " gate.py")}\n')
@@ -1854,8 +1854,8 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("部署でない", out)
 
     def test_deliver_without_the_asker_window_posts_a_notice_and_closes_the_ask(self):
-        # 頼み元の会話が終わって窓が無い: 待っても窓は開かず、部署の順番待ちが止まる（2026-10-17 の点検）。頼み元の名前に宛てた
-        # 知らせを台帳に置いて納品済みにする（頼み元の名前の待ち受けが後で張られれば、その知らせで起きる）
+        # 依頼元の会話が終わって窓が無い: 待っても窓は開かず、部署の順番待ちが止まる（2026-10-17 の点検）。依頼元の名前に宛てた
+        # 知らせをログに置いて結果報告済みにする（依頼元の名前の待ち受けが後で張られれば、その知らせで起きる）
         summary = self.ask_then_summary(GOOD)
         self.ports.term._panes = [p for p in self.ports.term._panes if p["pane_id"] != self.desk]
         listed = self.ports.list_sessions
@@ -1872,8 +1872,8 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(len(self.prompts()), before)   # 窓には打たない
 
     def test_deliver_to_a_living_asker_with_no_listener_ever_posts_and_never_types(self):
-        # 頼み元が生きていて窓も在るが、待ち受けの張られない会話（役の無い本社の会話）: 前は予備の道として窓に打った。今は窓に打たず、
-        # 頼み元の名前に宛てた知らせを台帳に置いて納品済みにする（受付 7714db）
+        # 依頼元が生きていて窓も在るが、待ち受けの張られない会話（役の無い本社の会話）: 前は予備の道として窓に打った。今は窓に打たず、
+        # 依頼元の名前に宛てた知らせをログに置いて結果報告済みにする（タスク番号 7714db）
         summary = self.ask_then_summary(GOOD)
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 0, out)
@@ -1885,7 +1885,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], self.g.worktree_attrs(self.place)["ask"])
 
     def test_deliver_with_no_asker_name_fails_and_does_not_close_the_ask(self):
-        # 待ち受けが居らず、頼み元の名前（company.boss）も無い: 知らせの宛先を作れないので、納品済みにしない（窓にも打たない）
+        # 待ち受けが居らず、依頼元の名前（company.boss）も無い: 知らせの宛先を作れないので、結果報告済みにしない（窓にも打たない）
         summary = self.ask_then_summary(GOOD)
         provision.mark(self.place, self.src, {"boss": None}, self.g)
         rc, out = self.main(self.place, "--deliver", summary)
@@ -1895,15 +1895,15 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertNotIn("delivered", self.g.worktree_attrs(self.place))
 
     def test_deliver_to_a_tool_boss_with_no_talk_posts_and_closes_the_ask(self):
-        # 機械のツールが回した頼み（頼み元はツールの役の名前だけで、会話の id が無い）: 頼み元の名前に宛てた知らせを台帳に置き、
-        # 納品済みにする（受付 20261105-043534-61c373。頼み 70d941）
+        # 機械のツールが回したタスク（依頼元はツールの役の名前だけで、会話の id が無い）: 依頼元の名前に宛てた知らせをログに置き、
+        # 結果報告済みにする（タスク番号 20261105-043534-61c373。タスク 70d941）
         summary = self.ask_then_summary(GOOD)
         provision.mark(self.place, self.src, {"boss": "工場の版の見張り", "boss-session": None, "boss-account": None, "boss-pane": None},
                        self.g)
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.prompts(), [])
-        self.assertIn("頼み元は会話でなく名前だけ", out)
+        self.assertIn("依頼元は会話でなく名前だけ", out)
         (n,) = self.deliver_notices()
         self.assertEqual(n["to"], wake.address("src", "工場の版の見張り"))
         self.assertEqual(deliver.records(self.inbox)[-1]["status"], orders.POSTED)
@@ -1913,7 +1913,7 @@ class Flow(FlowWorld, unittest.TestCase):
         summary = self.ask_then_summary(GOOD)
         self.assertEqual(self.main(self.place, "--deliver", summary)[0], 0)
         self.ports.now = lambda: 1
-        self.assertEqual(self.main(self.place, "--deliver", summary, "--again")[0], 0)   # 同じ頼みの続き
+        self.assertEqual(self.main(self.place, "--deliver", summary, "--again")[0], 0)   # 同じタスクの続き
         files = [r["file"] for r in deliver.records(self.inbox) if r["kind"] == "deliver"]
         self.assertEqual(len(set(files)), 2)
         self.assertTrue(all(pathlib.Path(f).is_file() for f in files))

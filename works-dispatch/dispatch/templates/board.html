@@ -249,7 +249,7 @@
 <div id="toast" role="status"></div>
 <script>
 // TODO ボードのページ（docs/specs/2026-12-05-goals-board-design.md の 5・6、見た目は docs/specs/2026-12-06-board-look-design.md）。
-// board.py の model が返す JSON を /data と /events（SSE）で受けて描くだけで、台帳には書かない。
+// board.py の model が返す JSON を /data と /events（SSE）で受けて描くだけで、ログには書かない。
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const short = id => String(id ?? "").slice(-6);
@@ -258,14 +258,14 @@ const STATE = {working: "進行中", input_required: "回答待ち", completed: 
 const GOAL_STATUS = {active: "進行中", paused: "一時停止", completed: "達成", retired: "中止"};
 const MOMENTUM = {on_track: "順調", at_risk: "要注意", behind: "遅延"};
 const QUESTION = {choose: "選択の依頼", confirm: "確認の依頼"};
-const TEXT_KIND = {ask: "タスクの本文", deliver: "結果の報告"};
+const TEXT_KIND = {ask: "タスクの本文", deliver: "結果報告"};
 const VIEWS = [["turn", "要対応"], ["all", "すべて"], ["done", "完了"]];   // 上の帯で切り替える表示（docs/specs/2026-12-06-board-look-design.md の 2）
 const OWNERS = ["all", "owner", "ai"];   // 「すべて」の表示で、目標のまとまりを持ち主で絞り込む
 const CLOSED = new Set(["completed", "canceled"]);   // 進みの数で「完了」に数えるタスクの状態
 const DUE_DAYS = 7;      // 期限が今日からこの日数以内なら amber（board.py の DUE_DAYS と同じ）
 const DONE_FIRST = 20;   // 「完了」に最初に出す件数（「完了」は 1 つの表示になったので、ほかの並びと同じ件数）
 const DONE_STEP = 20;    // 「完了」の「さらに表示」で増やす件数
-const LIST_FIRST = 20;   // 回答待ちのタスクと「目標なし」の最初に出す件数（台帳に問いが千件を超えて溜まっても画面を埋めない）
+const LIST_FIRST = 20;   // 回答待ちのタスクと「目標なし」の最初に出す件数（ログに問いが千件を超えて溜まっても画面を埋めない）
 const LIST_STEP = 20;    // その「さらに表示」で増やす件数
 const VIEW_KEY = "works-dispatch-board:view";     // 選んだ表示と絞り込みを、開き直しても保つ
 const OWNER_KEY = "works-dispatch-board:owner";
@@ -339,7 +339,7 @@ function progress(t, what) {
 
 // ---- 行 ----
 function receipt(id) {
-  return `<button class="rid" data-text="${esc(id)}" title="押すとタスクの本文と結果の報告を開く（番号 ${esc(id)}）">${esc(short(id))}</button>`
+  return `<button class="rid" data-text="${esc(id)}" title="押すとタスクの本文と結果報告を開く（番号 ${esc(id)}）">${esc(short(id))}</button>`
     + `<button class="copy" data-copy="${esc(id)}" title="番号 ${esc(id)} をコピー" aria-label="番号 ${esc(id)} をコピー"></button>`;
 }
 function badge(state) {
@@ -605,7 +605,7 @@ function openText(id) {
       $("panel-body").innerHTML = texts.length
         ? texts.map(x => `<h3>${esc(TEXT_KIND[x.kind] || x.kind)}<span class="sub mono">${esc(short(x.id))}</span><span class="sub">${x.at ? esc(clock(x.at)) : ""}</span></h3>`
             + `<div class="path mono">${esc(x.path || "")}</div><pre>${esc(x.text)}</pre>`).join("")
-        : `<div class="empty">このタスクの本文と結果の報告のファイルが見つかりません</div>`;
+        : `<div class="empty">このタスクの本文と結果報告のファイルが見つかりません</div>`;
     })
     .catch(e => { if (panelId === id) $("panel-body").innerHTML = `<div class="note">読み込めませんでした: ${esc(e)}</div>`; });
 }
@@ -655,7 +655,7 @@ function toast(text) {
   toast.timer = setTimeout(() => { t.className = ""; }, 1500);
 }
 
-// ---- 操作（どれも画面の中だけで、台帳には書かない） ----
+// ---- 操作（どれも画面の中だけで、ログには書かない） ----
 document.addEventListener("toggle", e => {
   const k = e.target && e.target.dataset && e.target.dataset.key;
   if (k) ui.open.set(k, e.target.open);

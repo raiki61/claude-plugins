@@ -17,7 +17,7 @@ class Find(unittest.TestCase):
         self.assertEqual(terms.text_problems("一\n手番"), [(2, "手番", "ターン")])
 
     def test_ordinary_words_that_share_a_letter_are_not_found(self):
-        for ok in ("節約する", "受付番号", "一番目", "順番待ち", "根拠", "屋根", "引き起こす", "網羅する", "自分の番の PR",
+        for ok in ("節約する", "タスク番号", "一番目", "順番待ち", "根拠", "屋根", "引き起こす", "網羅する", "自分の番の PR",
                    "思い起こす", "障害を起こした", "定番", "出番", "二番", "網掛け", "空欄", "欄外", "根づく", "溜める", "溜め込む",
                    "門番", "連番", "欠番", "何番", "私の番"):
             self.assertEqual(terms.line_problems(ok), [], ok)
@@ -37,7 +37,7 @@ class Fix(unittest.TestCase):
     def test_former_names_of_department_lifetimes_are_fixed_but_ordinary_words_are_not(self):
         # 2026-10-31 に寿命の語を会社の形の鍵の値にそろえた（keep → always・clear → new・continue → carry。tmp は per-ask と
         # on-demand に分かれたので「畳む部署」）。前の語（常設・都度・永続・エフェメラル・毎回クリア・引き継ぎ・keep・tmp・clear）も直す。
-        # 2026-11-01 に on-demand を until-idle に替えた（頼み 76a031）ので、部署の話の形の on-demand も直す
+        # 2026-11-01 に on-demand を until-idle に替えた（タスク 76a031）ので、部署の話の形の on-demand も直す
         cases = {"常設の部署": "always の部署", "都度の部署": "畳む部署", "常設・毎回空": "always · new",
                  "担当は常設で 1 人": "担当は always で 1 人", "その都度の部署": "その都度の部署",
                  "その都度確かめる": "その都度確かめる", "常設の展示": "常設の展示",

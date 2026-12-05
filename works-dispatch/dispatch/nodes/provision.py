@@ -14,11 +14,11 @@
 - fork の PR（head が別のリポジトリ）は origin にブランチが無いので作らず provision_failed。
 - 最後に、herdr の worktree の並びにそのブランチの場所が在り、作業場が開いていて、checkout がそのブランチに居ることを読み戻してから返す。
 
-always の部署（頼みを終えても同じ作業場で次の頼みを受ける）の作業場は、待ち受けが次の頼みを渡す前に follow_main が origin のメインブランチの
+always の部署（タスクを終えても同じ作業場で次のタスクを受ける）の作業場は、待ち受けが次のタスクを渡す前に follow_main が origin のメインブランチの
 先頭まで fast-forward する（メインブランチに無い commit が在れば動かさない）。
 
 サブエージェント（入口の --task）の場所は prepare_task が用意する。違いはその関数の説明に書いた。部署の属性（役・アカウント・会話の名前・
-頼み元）は mark が、その場所の git の設定 company.<名前> に書く（会社の形の設計 4.2）。部署を立てる前には、refresh_shape が
+依頼元）は mark が、その場所の git の設定 company.<名前> に書く（会社の形の設計 4.2）。部署を立てる前には、refresh_shape が
 origin の既定のブランチを取り直す（会社の形を読む前に。起動するときの設定と、立てた後に役を足すフックが同じ会社の形を読むように）。
 
 issue から始めるとき（入口の --issue）に、issue に結んだブランチがまだ無ければ、link_branch が GitHub にブランチを作って issue に結ぶ
@@ -191,7 +191,7 @@ def prepare_task(row, repo, default_branch, h=term, g=gitx):
     return _read_back(out, made, seen, branch, notes, g)
 
 
-# 部署を立てる前のディスクの空きの確かめ（頼み 96620c。2026-11-28 に部署の作業場と一時の置き場で / が埋まった）。
+# 部署を立てる前のディスクの空きの確かめ（タスク 96620c。2026-11-28 に部署の作業場と一時の置き場で / が埋まった）。
 # 要る空き = 残す空き（ROOM_RESERVE）+ 新しく作る worktree に書き出す量（元の clone の HEAD の木の大きさ。読めなければ ROOM_FALLBACK）。
 # 残す空きは、立てた後に部署が少しずつ足す依存・build・一時の置き場の分と、OS とほかの会話が書く分で、1 つの部署の作業場の測った
 # 大きさ（依存とサブエージェントの作業場を含めて 2.5 GB 前後）の 2 つ分。作業場を新しく作らない回（立っている部署の場所を開き直す
@@ -300,7 +300,7 @@ def copied(office, here, keep=()):
     値（名前 → None）。keep の名前（これから書く属性）は消さない。git worktree add は、extensions.worktreeConfig のとき、作った元の
     worktree（本社）の config.worktree を新しい worktree に写す（2026-10-16 に git 2.50 と 2.56.0.windows.2 で見た）。本社に --desk が
     書いた窓口の属性が PR の作業場に写って残ると、その場所で起動した PR の会話が役を足すフックから窓口の本文を受け、窓口として振る舞った
-    （guided-resolver の PR #1987 の作業場で、自分の居るブランチに部署を立てようとした。my_notes の受付 3d3ccc）。
+    （guided-resolver の PR #1987 の作業場で、自分の居るブランチに部署を立てようとした。my_notes のタスク 3d3ccc）。
     本社の属性に書いた worktree の id（gitx.OWN_ID）が在れば、here は写しを空と読み、写しは mark が丸ごと消す。これは id を書く前の版の
     本社から写った属性のための物（そのうち窓口の属性〔company.pid を持つ〕は、here が空と読む。gitx._copy_of）。"""
     return {k: None for k, v in here.items() if k not in keep and office.get(k) == v}

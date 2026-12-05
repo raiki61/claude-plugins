@@ -22,7 +22,7 @@ graphloops/boards-archive/ に写す（keep_boards。写せなければ消さな
 - 畳む部署である（属性 company.lifecycle が persistent の always の部署は畳まない。属性が無ければ畳む部署とみなす。会社の形の設計 4.10 の 1）
 - 部署の会話が終わっている（state が stopped・failed か、done で処理の番号が無い）か、会話の一覧にもう無い（done で処理の番号の有る
   会話は、手が空いただけで生きているので残す）
-- 受けた頼みを納品していて、この部署が頼んだ返事（頼んだ先の納品）を待っていない（納品の残った疑問の担当者に書いた受付は数えない）
+- 受けたタスクを結果報告していて、この部署が頼んだ返事（頼んだ先の結果報告）を待っていない（結果報告の未解決の質問の担当者に書いたタスク番号は数えない）
 - 未コミットの変更も git に足していないファイルも、手元にしか無い commit や stash も無い
 - 部署のブランチの先頭がメインブランチ（origin の既定のブランチの手元の控え）に入っている（ブランチに乗っていない部署も、先頭が入っていれば消す）
 消す時は、会話を `claude rm` で消し（会話の worktree は下回りが作ったので、rm は worktree を残す。rm が一緒に消す会話の一時の
@@ -30,7 +30,7 @@ graphloops/boards-archive/ に写す（keep_boards。写せなければ消さな
 worktree の口で場所と作業場（attach の窓）を消し、手元のブランチも消す。メインブランチに入れる方法は会社ごとに決める（設計の 8 章）ので、
 ここは「入っていれば消す」だけを持つ。
 
-always の部署は作業場を残したまま、頼みごとにブランチを切り替える。入れ終えた前のブランチは手元に残るので、--land が入れたブランチとその commit を
+always の部署は作業場を残したまま、タスクごとにブランチを切り替える。入れ終えた前のブランチは手元に残るので、--land が入れたブランチとその commit を
 属性 company.landed-branches（JSON の ブランチ → commit）に書き、--clean --apply と次の --land が sweep_landed で消す。消すのは、
 どの worktree も開いていないブランチで、先頭がまだ入れた commit と同じ物だけ（入れた後に commit を積んだブランチは消さず、記録から外す）。
 部署の会話に「切り替えるときに前のブランチを消す」と任せず機械で消すのは、会話は前のブランチを消し忘れても止まらず、消してよいかの見極め
@@ -156,7 +156,7 @@ def release(source, path, h=term):
 # サブエージェントの作業場: Claude Code が isolation: worktree のサブエージェントに切る worktree（<元の clone>/.claude/worktrees/agent-<字>）。
 # Claude Code はサブエージェントが変更か commit を残すと作業場を残し、cleanupPeriodDays（既定 30 日）たつまで消さない
 # （https://code.claude.com/docs/en/worktrees ）。2026-11-28 に my_notes に 12 個・guided-resolver に 15 個、計 11.7 GB 溜まり、VM の / が
-# 満杯になった（頼み 96620c）。--clean は前の版では PR の無い場所（no_pr）として残し続けた
+# 満杯になった（タスク 96620c）。--clean は前の版では PR の無い場所（no_pr）として残し続けた
 AGENT_DIR = chat.AGENT_WORKTREES
 AGENT_PREFIX = "agent-"
 # 最後に触ってからこの分数たつまでは消さない。Claude Code はサブエージェントの最初の走りの間は作業場に鍵（git worktree lock）を掛けるが、
@@ -248,7 +248,7 @@ DONE = ("done", "stopped", "failed")
 
 def ended(s):
     """会話の一覧の 1 件 s が終わっているか。state が stopped・failed か、done で処理の番号（pid）が無い物。done で pid の有る会話は、
-    ターンを終えて手が空いただけで処理は生きている（受付 e7bbd1 で、手が空いた部署を --clean が「消せる」と出していた。受付 d70b23）。"""
+    ターンを終えて手が空いただけで処理は生きている（タスク番号 e7bbd1 で、手が空いた部署を --clean が「消せる」と出していた。タスク番号 d70b23）。"""
     state = s.get("state")
     return state in DONE and not (state == "done" and s.get("pid"))
 
@@ -258,14 +258,14 @@ def departments(places, attrs_of, session_of, is_clean, unpushed, merged, head_s
     """部署ごとに、消してよいか。attrs_of(場所) は部署の git の属性。session_of(属性, 場所) は会話の 1 件（{id, sessionId, state, …,
     config_dir}）か、一覧に無ければ None。会話は属性の長い id（company.session）で見分け、無ければ短い id（company.job）で見分ける
     （部署を立てた直後に会話のフックと書き込みがぶつかり、company.session だけが書かれなかった部署が在った）。どちらも無い部署と、短い id の会話が一覧に無い部署は並べない。merged(場所) はブランチの先頭がメインブランチに入っているか。queued(場所) は部署の
-    順番待ちに頼みが在るか（在る部署を消すと、積まれた頼みを渡す者が居なくなり、頼み元が返事を待ち続ける。2026-10-18 に点検の
-    部署が順番待ちの 2 件を残して消え、見渡しが半日返事を待った）。waiting(場所, 属性) は、この部署が頼んで返事（頼んだ先の納品）の
-    まだ来ていない頼みの受付の並び（orders.asked_open。納品の残った疑問の担当者に書いた受付は除く）。
+    順番待ちにタスクが在るか（在る部署を消すと、積まれたタスクを渡す者が居なくなり、依頼元が返事を待ち続ける。2026-10-18 に点検の
+    部署が順番待ちの 2 件を残して消え、見渡しが半日返事を待った）。waiting(場所, 属性) は、この部署が頼んで返事（頼んだ先の結果報告）の
+    まだ来ていないタスク番号の並び（orders.asked_open。結果報告の未解決の質問の担当者に書いたタスク番号は除く）。
     会話は ended が真のときだけ終わったとみなす（手が空いただけの会話は running）。
     返す 1 行は {path, branch, name, account, session, config_dir, state, pid, pr_head, removable, reason, waiting}。pid は会話の一覧の処理の番号で、
     動く処理の無い会話には無い。pr_head は消す時に手元のブランチの先頭と比べる commit で、今の先頭。waiting は reason が waiting のときの
-    受付の並び（ほかは空）。reason は persistent・running・queued・open_ask（受けた頼みを納品していない）・dirty・unpushed・not_merged・
-    no_branch・waiting（ほかの訳が無く、頼んだ返事だけを待つ。--retire はこの訳の部署を畳み、返事は受付箱に届く）。"""
+    タスク番号の並び（ほかは空）。reason は persistent・running・queued・open_ask（受けたタスクを結果報告していない）・dirty・unpushed・not_merged・
+    no_branch・waiting（ほかの訳が無く、頼んだ返事だけを待つ。--retire はこの訳の部署を畳み、返事は受信箱に届く）。"""
     rows = []
     for place in sorted((p for p in places if p.get("linked") and not p.get("prunable")), key=lambda p: p.get("path") or ""):
         path, branch = place["path"], place.get("branch")
@@ -289,7 +289,7 @@ def departments(places, attrs_of, session_of, is_clean, unpushed, merged, head_s
         elif queued(path):
             row["reason"] = "queued"
         elif attrs.get("ask") and attrs.get("delivered") != attrs["ask"]:
-            row["reason"] = "open_ask"   # 受けた頼みを納品していない（--done と --retire も断る）
+            row["reason"] = "open_ask"   # 受けたタスクを結果報告していない（--done と --retire も断る）
         elif not branch and not merged(path):
             # ブランチに乗っていなくても、先頭がメインブランチに入っていれば失う物は無い（読むために main の commit を開いた
             # 部署が、そのまま残った。2026-10-19 の claude-plugins の見渡し）
@@ -310,7 +310,7 @@ def departments(places, attrs_of, session_of, is_clean, unpushed, merged, head_s
 KEPT_TMP = ("company", "kept-tmp")   # 共通の .git の下の、消した部署の会話の一時の置き場の写し
 # 写しの片付け: 写すたびと --clean --apply のたびに、KEPT_DAYS 日より古い物と、合計が KEPT_LIMIT を超えた分の古い物を消す（誰も消さず、
 # 3 日で claude-plugins に 223MB、my_notes に 132MB 溜まった。2026-10-19）。写しは消した部署の一時のファイルを後で拾うための物で、要るかは
-# 数日で分かる。2026-11-28 に my_notes で 3 日で 126 件・1.2 GB になり、VM の / が満杯になった（頼み 96620c）ので、14 日・1 GiB から縮めた
+# 数日で分かる。2026-11-28 に my_notes で 3 日で 126 件・1.2 GB になり、VM の / が満杯になった（タスク 96620c）ので、14 日・1 GiB から縮めた
 KEPT_DAYS = 7
 KEPT_LIMIT = 512 * 1024 * 1024
 # 部署の会話の Bash の TMPDIR（役を足すフックが、会話の一時の置き場の下のこの名前のフォルダに向ける。role_hook.put_tmpdir）。TMPDIR に
@@ -366,7 +366,7 @@ def keep_tmp(tmp, source, session, g=gitx):
     """会話の一時の置き場 tmp に物が在れば <共通の .git>/company/kept-tmp/<会話の id> に写し、(写した数, 写した先) を返す
     （空か無ければ (0, None)）。写せなければ OSError。会話の Bash の TMPDIR（TMPDIR_NAME）と、作り直せる依存のフォルダ（REBUILT_DIRS）と、
     KEPT_FILE_LIMIT より大きいファイルは写さず、写さなかった物を写しの SKIPPED に並べる（写すために満杯に近いディスクへ同じ量を書かない。
-    2026-11-28 の VM の / の満杯。頼み 96620c）。"""
+    2026-11-28 の VM の / の満杯。タスク 96620c）。"""
     n = len(tmp_entries(tmp))
     if not n:
         return 0, None
@@ -480,7 +480,7 @@ def boards_of(path, g=gitx):
 def keep_boards(path, g=gitx):
     """場所 path の git の置き場に graphloops の盤面（graphloops/）が在れば、git worktree remove が一緒に消す前に共通の .git の
     boards-archive へ写し、写した先を返す（無ければ None）。写せなければ OSError。graphloops は works-dispatch の無いリポジトリでも
-    動くので、消す側のこちらが写す（2026-10-19、受付 5f414f）。写すたびに印の有る写しを ARCHIVE_LIMIT に収める（標準の決まり 5）。"""
+    動くので、消す側のこちらが写す（2026-10-19、タスク番号 5f414f）。写すたびに印の有る写しを ARCHIVE_LIMIT に収める（標準の決まり 5）。"""
     got = boards_of(path, g)
     if not got:
         return None

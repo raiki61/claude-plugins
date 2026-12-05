@@ -3,13 +3,13 @@
 
 会社の形の設計（docs/specs/2026-10-16-company-shape-design.md）の 4.7（役ごとに起動時の文脈を絞る）と 4.8（役の渡し方）に当たる。
 役は会社の形の [[roles]] に 1 つずつ書く。フィールドは次のとおり（一覧は known_keys.COMPANY）。知らないフィールドと外したフィールドは
-読まず、役の項目の odd に名前を残す（注記は tree.read_info が出す）。odd の有る役へは、--deliver も --ask も送らない（その役の納品と頼みの
+読まず、役の項目の odd に名前を残す（注記は tree.read_info が出す）。odd の有る役へは、--deliver も --ask も送らない（その役の結果報告とタスクの
 ゲート〔deliver_check・holders・ask_check・ask_holders〕の鍵を書き間違えたか、鍵が版で消えたかもしれず、黙って通すと検査を緩めるため。orders.gate_keys）。
 - name: 役の名前（部署の属性 company.role と同じ字）
 - instructions: 部署の会話の指示に足す役の本文。SessionStart のフックが毎回の起動で足すので短くし、AGENTS.md と同じことは書かない
 - model: 部署を起動するときの --model。省けばそのアカウントの既定のまま起動する。受け持ち（[[skills]]）に model が有れば、
   その部署ではそちらが先に効き、立てるときに部署だけの値（--ask・--task・--move の --model。属性 company.model。own_of）を渡せば、
-  それがさらに先に効く（launch_flags）。effort も同じ。inherit（頼み元と同じ）は作らない（頼み元の会話の
+  それがさらに先に効く（launch_flags）。effort も同じ。inherit（依頼元と同じ）は作らない（依頼元の会話の
   今のモデルを外から読む口が無い。Bash のツールの環境変数に無く〔hooks の文書 "There is no $CLAUDE_MODEL environment variable"〕、
   claude agents --json の 1 件にも無い）ので、書けば problems に書いて役を外す
 - account: 部署を新しく立てるときに先に使うアカウントの名前（dispatch の設定の accounts の name。例 "cheapest"）。省けば使用率の順
@@ -17,50 +17,50 @@
   使えないとき（使用率の上限・使える時間帯の外か終わる手前・終わっていない会話が在る・設定に無い）は止めずに使用率の順で選び、訳を
   注記に出す（accounts.prefer）。立っている部署を起動し直すとき（--move）は効かない（--move は今のアカウントか名指したアカウントで
   起動し直す）。起動したときの値（属性 company.launched。launch_key）には入れない（使えるかで起動する先が替わるので、入れると名指しと
-  違うアカウントで立った部署を、毎回の頼みの前に起動し直すことになる）
+  違うアカウントで立った部署を、毎回のタスクの前に起動し直すことになる）
 - effort: 部署を起動するときの --effort（low・medium・high・xhigh・max・ultracode）。省けばそのアカウントの既定のまま起動する。
-  inherit なら、呼んだ会話（頼み元）の今の effort で起動する。Claude Code は Bash のツールに今の effort を CLAUDE_EFFORT として渡す
+  inherit なら、呼んだ会話（依頼元）の今の effort で起動する。Claude Code は Bash のツールに今の effort を CLAUDE_EFFORT として渡す
   （hooks の文書）ので、入口がそれを読む。--effort はその会話にだけ効き、設定の effortLevel・modelSettings より強く、保存されない
   （CLI の文書）。知らない値は claude が注意を 1 行出すだけで既定に戻す（2.1.302 の -p で見た。裏の会話の注意は誰も読まない）ので、読むときに弾く
 - settings: 部署を起動するときの --settings に渡す Claude Code の設定（表）。enabledPlugins・permissions.deny・skillOverrides など。
   その会話にだけ効き、利用者の全体の設定とリポジトリの設定は触らない。受け持ち（[[skills]]）の settings が有れば、その部署では
   上から重ねる（settings_for。受け持ちは部署の名前で duty_of が引く）
-- deliver: その役が納品する要約の必須の項目（空でない文字列の並び）。省けば既定の項目（deliver ノードが持つ）
-- deliver_check: その役の納品の検査のコマンド（シェルの字）。--deliver が項目を確かめた後に部署の作業場のルートで走らせ、0 以外で終われば
+- deliver: その役が結果報告する要約の必須の項目（空でない文字列の並び）。省けば既定の項目（deliver ノードが持つ）
+- deliver_check: その役の結果報告の検査のコマンド（シェルの字）。--deliver が項目を確かめた後に部署の作業場のルートで走らせ、0 以外で終われば
   送らない（何を確かめるかは会社の側のスクリプトが持つ。渡す物と終わりの値は deliver ノードの gate）。省けば検査しない
-- holders: 納品の頭書きの [[open]]（残った疑問）の 1 件ごとの holder（担当者）を --deliver が確かめる（true か、持ち主の側と
-  みなす名前の並び〔例 ["社長室"]。持ち主への中継の会話。空の並びは true と同じ〕）。holder に書けるのは、受付番号（頼みか、閉じていないリマインダー）・
-  owner:choose・owner:confirm・頼み元の名前（並びの名前を除く）だけ（部署の名前は --todo が追えない）。残った疑問の外の項目の「要確認」も止める。
+- holders: 結果報告の頭書きの [[open]]（未解決の質問）の 1 件ごとの holder（担当者）を --deliver が確かめる（true か、持ち主の側と
+  みなす名前の並び〔例 ["社長室"]。持ち主への中継の会話。空の並びは true と同じ〕）。holder に書けるのは、タスク番号（タスクか、閉じていないリマインダー）・
+  owner:choose・owner:confirm・依頼元の名前（並びの名前を除く）だけ（部署の名前は --todo が追えない）。未解決の質問の外の項目の「要確認」も止める。
   欠けていれば送らない（deliver ノードの holder_problems。my_notes の tools/deliver_check.py から移した）。
 - ask_check: この役へ宛てた --ask のゲートのコマンド（シェルの字）。頼む会話がどの会社に居ても、--ask が受ける会社の origin の既定のブランチの
-  中身（一時の worktree）で走らせ、JSON（to・role・body・ask・type〔頼みの頭書きの type。省けば task〕・from・version〔works-dispatch の版〕）を標準入力に渡す。0 以外で終われば頼まない。止める中身は受ける会社の側のスクリプトが持つ。
-  --dry-run（試し打ち）でも走る（通るかを試しで見られるように）（deliver_check の頼みの側。例 my_notes の社長室あての返事の要らない知らせを止める tools/no_notice.py --ask-check）
-- ask_holders: holders と同じ形で、この役へ宛てた --ask の本文の頭書きに [[open]] が在れば、同じ検査を掛ける（頼み元の名前は頼む側の
+  中身（一時の worktree）で走らせ、JSON（to・role・body・ask・type〔タスクの頭書きの type。省けば task〕・from・version〔works-dispatch の版〕）を標準入力に渡す。0 以外で終われば頼まない。止める中身は受ける会社の側のスクリプトが持つ。
+  --dry-run（試し打ち）でも走る（通るかを試しで見られるように）（deliver_check のタスクの側。例 my_notes の社長室あての返事の要らない知らせを止める tools/no_notice.py --ask-check）
+- ask_holders: holders と同じ形で、この役へ宛てた --ask の本文の頭書きに [[open]] が在れば、同じ検査を掛ける（依頼元の名前は頼む側の
   名前に読み替える。問いを受ける相談の役に書く）
-- lifetime: その役の部署の寿命。per-ask（頼みごとに部署を立て、済んだら畳む。既定）か always（いつも立てておく。担当のように受け持ちごとに
+- lifetime: その役の部署の寿命。per-ask（タスクごとに部署を立て、完了したら畳む。既定）か always（いつも立てておく。担当のように受け持ちごとに
   置く役や、相談の役に書く）。until-idle は受け持ち（[[skills]]）にだけ書く（受け持ちごとに 1 つ立てる寿命で、役には受け持ちの単位が無い）。
   受け持ちの lifetime が役の物より先に効く（lifetime_at）。--persistent を付けたのは always と同じ
-- context: その役の部署が次の頼みを受けるときの会話。new（頼みごとに空の会話で受ける。前の頼みを納品し終えていれば、--ask が新しい頼みを
+- context: その役の部署が次のタスクを受けるときの会話。new（タスクごとに空の会話で受ける。前のタスクを結果報告し終えていれば、--ask が新しいタスクを
   打つ前に /clear を打つ）か carry（前の会話で続ける。既定）。lifetime とは別の軸で、always の席（順番を 1 本にする・宛先の名前・決まった窓）は
-  残したまま、前の頼みの記憶を引き継がない（記憶は太るうえ、覚えた中身で書き直すと、ほかの部署が入れた行を消す。まっさらな環境での
+  残したまま、前のタスクの記憶を引き継がない（記憶は太るうえ、覚えた中身で書き直すと、ほかの部署が入れた行を消す。まっさらな環境での
   2 回目の試し）。役にだけ書く（会話の扱いは役の働き方で決まり、受け持ちごとに替える例が無い）
 - rent_or_buy: false なら、その役の部署と窓口に、借りるか買うかの判断（キャッシュを温める keepalive と、会話を要約する compact。
   keepalive_for）を効かせない。書かなければ効かせる。受け持ちの rent_or_buy が役の物より先に効く
 - machine: true なら、AI の部署を持たない役（ツールだけを持つ。--ask で宛てられない。部署を立てない）
-- tools: 機械窓口のツールの並び（[[roles.tools]]。受付の設計 5.2）。フィールドは MCP の Tool に合わせた name・title・description・inputSchema と、
+- tools: 機械窓口のツールの並び（[[roles.tools]]。タスク番号の設計 5.2）。フィールドは MCP の Tool に合わせた name・title・description・inputSchema と、
   ここだけの command（走らせるコマンド）・fallback_role（片づかなかったときに回す役か受け持ちの名前。省けばその役。machine の役では要る）
-- former_names: その役の前の名前の並び。役の名前を替えたときに書くと、前の名前で宛てた頼み（--ask 会社/前の名前）と、前の名前を
+- former_names: その役の前の名前の並び。役の名前を替えたときに書くと、前の名前で宛てたタスク（--ask 会社/前の名前）と、前の名前を
   属性 company.role に持つ部署・本社が、今の役に当たる（Terraform の moved のように、名前の替え方を会社の形に書いて、属性の側を
   手で直させない）。ほかの役の名前・前の名前と重なる物は problems に書いて外す
 役ごとの項目を名前で引く表（[roles."役"]）の形は読まず、[[roles]] に移すよう problems に書く（TOML では同じ鍵 roles を
 表の並びと表の両方で書けず、二つの形を混ぜると片方が黙って効かないため）。
 会社の形の頭の gh_user は、その会社の gh のアカウント（部署の会話の Bash に GH_TOKEN として入れる。env_line）。
 会社の形の頭の shared_instructions は、どの役の部署の会話にも、役の本文の前に足す会社の共通の本文（試験の回し方など、役をまたいで
-同じ決まり。役ごとに同じ文を写すと、直すときに全部の役を同時に直す要が出る。works-factory の会社で 6 つの役に写した。受付 6ea42d）。
+同じ決まり。役ごとに同じ文を写すと、直すときに全部の役を同時に直す要が出る。works-factory の会社で 6 つの役に写した。タスク番号 6ea42d）。
 本社（--desk で名付けた窓口）の会話には足さない（窓口は部署の決まりで動かない）。
 会社の形の頭の default_role は、--task で --role を省いたときの役（[[roles]] のどれかの name）。省けば入口の既定（作業）。
 会社の形の頭の desk_role は、本社（代表の clone）で持ち主と話す会話の役（--desk で --role を省いたときの役。[[roles]] のどれかの name）。
-会社の形の頭の note_check は、足し（--note）のゲートのコマンド（シェルの字）。この会社の部署が受けている（か順番待ちに積まれた）頼みへの
+会社の形の頭の note_check は、足し（--note）のゲートのコマンド（シェルの字）。この会社の部署が受けている（か順番待ちに積まれた）タスクへの
 足しと、この会社の場所から打った足しに、その会社の origin の既定のブランチの中身（一時の worktree）で走らせ、JSON（note・ask・body・from・
 from_session・from_company・to_company・to・role・side〔from か to。どちらの会社として走らせたか〕・version）を標準入力に渡す。0 以外で
 終われば足さない。止める中身は会社の側のスクリプトが持つ（例 my_notes の足しの見出しの印。orders.note_gates）。形が違えば
@@ -81,17 +81,17 @@ import gitx
 import known_keys
 from ports import chat
 
-# 役の effort に書ける値（CLI の文書の --effort の Options）と、頼み元と同じ値で起動する印
+# 役の effort に書ける値（CLI の文書の --effort の Options）と、依頼元と同じ値で起動する印
 EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultracode")
 INHERIT = "inherit"
 
-# 部署の寿命（会社の形の lifetime の値）と、次の頼みのときの会話（context の値）。書かなければ per-ask と carry
+# 部署の寿命（会社の形の lifetime の値）と、次のタスクのときの会話（context の値）。書かなければ per-ask と carry
 LIFETIMES = PER_ASK, UNTIL_IDLE, ALWAYS = ("per-ask", "until-idle", "always")
 # 外した寿命の値 → 今の値。読まずに注記を出すだけ（古い値を読む期間は置かない。外した鍵の known_keys.COMPANY_RETIRED と同じ扱い）。
-# on-demand は「頼まれたら立てる」を言い、always との違い（手が空いたら畳むか）が名前に出なかったので until-idle に替えた（持ち主 2026-11-01。頼み 76a031）
+# on-demand は「頼まれたら立てる」を言い、always との違い（手が空いたら畳むか）が名前に出なかったので until-idle に替えた（持ち主 2026-11-01。タスク 76a031）
 LIFETIMES_RETIRED = {"on-demand": UNTIL_IDLE}
 CONTEXTS = NEW, CARRY = ("new", "carry")
-# 頼みごとに空の会話で受ける部署の属性 company.fresh の値（役の context = "new" を写す。無ければ会話を引き継ぐ）
+# タスクごとに空の会話で受ける部署の属性 company.fresh の値（役の context = "new" を写す。無ければ会話を引き継ぐ）
 FRESH = "true"
 # --role を渡さず、会社の形に default_role も無いときの役（一度きりの作業をする役。持ち主 2026-10-16 にサブエージェントから改名）
 DEFAULT = "作業"
@@ -101,7 +101,7 @@ FIXED = chat.FIXED_SETTINGS
 
 
 # 部署の席の見え方（herdr の作業場の印 kind と、--tree に役の後ろへ添える字）は「<lifetime> · <context>」の 2 語（per-ask は会話を
-# 引き継ぐ次の頼みが無いので 1 語）で、rent-or-buy を切った部署だけ「rent-or-buy off」を足す。機械が比べ・並べるのは席のキー（seat。
+# 引き継ぐ次のタスクが無いので 1 語）で、rent-or-buy を切った部署だけ「rent-or-buy off」を足す。機械が比べ・並べるのは席のキー（seat。
 # 語を「.」でつないだ ASCII の字）で、見せる語（seat_label）は表示にだけ使う（docs/standards/machine-readable-values.md の決まり 3）
 ROB_OFF = "rent-or-buy-off"
 SEAT_WORDS = {ROB_OFF: "rent-or-buy off"}
@@ -161,7 +161,7 @@ def lifetime_of(value, where, problems, allowed=LIFETIMES):
 
 def lifetime_at(role, skills, name):
     """役 role で名前 name の部署を立てるときの寿命。部署の名前で引いた受け持ち（duty_of）の寿命（受け持ちの lifetime、無ければ
-    受け持ちの役の lifetime。tree.read_info が解いた物）が、名前が受け持ちと同じ部署か per-ask の受け持ちの頼みごとの部署なら先に効き、
+    受け持ちの役の lifetime。tree.read_info が解いた物）が、名前が受け持ちと同じ部署か per-ask の受け持ちのタスクごとの部署なら先に効き、
     ほかは役の lifetime（書かなければ per-ask）。"""
     duty = duty_of(skills, name)
     if duty and duty.get("lifetime") and (duty["name"] == name or duty["lifetime"] == PER_ASK):
@@ -297,7 +297,7 @@ def load(path, text=None):
                                    f"effort は {'・'.join(EFFORTS + (INHERIT,))} のどれか）")
             continue
         if r.get("model") == INHERIT:
-            out["problems"].append(f"{where}（{r['name']}）: model の inherit は作っていない（頼み元の会話の今のモデルを外から読む口が"
+            out["problems"].append(f"{where}（{r['name']}）: model の inherit は作っていない（依頼元の会話の今のモデルを外から読む口が"
                                    f"無い）。モデルの名前を書くか、省いてアカウントの既定で起動する")
             continue
         for k in ("deliver", "deliver_check"):
@@ -403,7 +403,7 @@ def pick(shape, name, explicit):
 def seat_problem(shape, role_name, role, duties, name):
     """受け持ちの席の役（lifetime = "always" で、会社の形の受け持ち [[skills]] の role に名指される役。担当）の部署を、その役の
     受け持ちの名前でない名前で立てようとしたら、止める訳。ほかは None。席の役は、部署の名前が受け持ちの名前のときだけ席なので、
-    「<受け持ち>：<主題>」のような一度きりの仕事の名前で立てると、always の部署が誰の席でもないまま残る（my_notes の受付 90b7d8。
+    「<受け持ち>：<主題>」のような一度きりの仕事の名前で立てると、always の部署が誰の席でもないまま残る（my_notes のタスク 90b7d8。
     「調べもの：指示の細かさと下位モデルの精度」が担当の always の部署で立ち、--clean で畳まれず、使用上限で移るフックが起動し直し続けた）。
     受け持ちに名指されない always の役（相談の社長室など）は、名前を問わない。"""
     if lifetime_at(role, duties, name) != ALWAYS:
@@ -435,7 +435,7 @@ def duty_of(skills, name):
 
 def asked_of(skills, name):
     """部署の名前（name）で引く、頼まれたときだけ立てる受け持ち（lifetime が until-idle か per-ask。tree.read_info が受け持ちの役の
-    lifetime まで解いた物）。名前が until-idle の受け持ちの name と同じ物か、頼みごとの部署（per-ask の受け持ちの
+    lifetime まで解いた物）。名前が until-idle の受け持ちの name と同じ物か、タスクごとの部署（per-ask の受け持ちの
     「<受け持ち>：<何をするか>」の部署。per_ask_name が名付ける）。どちらでもなければ None。"""
     duty = duty_of(skills, name)
     life = duty.get("lifetime") if duty else None
@@ -449,14 +449,14 @@ def asked(duty):
 
 
 def per_ask_name(duty_name, ask_id):
-    """頼みごとの部署（lifetime = "per-ask" の受け持ち）の名前。「<受け持ち>：<受付番号の終わり 6 字>」（ブランチ work/ask-<同じ 6 字> と揃える）。"""
+    """タスクごとの部署（lifetime = "per-ask" の受け持ち）の名前。「<受け持ち>：<タスク番号の終わり 6 字>」（ブランチ work/ask-<同じ 6 字> と揃える）。"""
     return f"{duty_name}{DUTY_SEP}{ask_id[-6:]}"
 
 
 # 部署だけのモデルと effort（立てるときの --ask・--task と、--move の --model・--effort が渡す）を残す部署の属性 company.<名前>。
 # 会社の形の受け持ち・役の値より先に効く（launch_spec）。立っている間は属性に残り、待ち受けが起動し直すとき（--move --if-changed）も、
 # --move が起動し直すときも、この値で起動する（会社の形の値へ戻さない）。会社の形に題目の受け持ちを書かずに、汎用の役（作業）の部署を
-# 題目ごとに能力の高いモデルで動かすため（my_notes の受付 bd043e。持ち主「agcはopus mediumでいこうか。」「部署の設定にAGCって書かないでね。」）
+# 題目ごとに能力の高いモデルで動かすため（my_notes のタスク bd043e。持ち主「agcはopus mediumでいこうか。」「部署の設定にAGCって書かないでね。」）
 OWN_MODEL, OWN_EFFORT = "model", "effort"
 # --move の --model・--effort に渡すと、部署だけの値を外して会社の形の値に戻す字
 OWN_CLEAR = "-"
@@ -470,8 +470,8 @@ def own_of(attrs):
 
 def own_problem(model, effort, clear=False):
     """--model・--effort に渡した値の形が違えば、止める訳。ほかは None。clear なら OWN_CLEAR（外す字）も受ける（--move）。
-    model の inherit は役の model と同じく作らない（頼み元の会話の今のモデルを外から読む口が無い）。effort の inherit も受けない
-    （部署だけの値は起動し直すたびに使うが、起動し直す待ち受けには頼み元の会話の effort が無い）。"""
+    model の inherit は役の model と同じく作らない（依頼元の会話の今のモデルを外から読む口が無い）。effort の inherit も受けない
+    （部署だけの値は起動し直すたびに使うが、起動し直す待ち受けには依頼元の会話の effort が無い）。"""
     if model is not None and not (clear and model == OWN_CLEAR or model.strip() and model not in (INHERIT, OWN_CLEAR)):
         return ("--model は空でないモデルの名前（opus・sonnet・claude-opus-5-5 など。inherit は作っていない）"
                 + (f"か、部署だけの値を外す {OWN_CLEAR}" if clear else ""))
@@ -517,7 +517,7 @@ def desk_spec(role):
 
 def launch_key(role, duty=None, own=None):
     """部署と窓口の属性 company.launched に書く字（起動したときの launch_spec と、役の起動の設定 [roles.settings]）。待ち受けが
-    会社の形の今の値と比べ、違えば起動し直す（--move --if-changed。new の部署は次の頼みを渡す前、ほかは区切り〔--rest〕の
+    会社の形の今の値と比べ、違えば起動し直す（--move --if-changed。new の部署は次のタスクを渡す前、ほかは区切り〔--rest〕の
     ターンの終わり）。settings は役の設定に受け持ちの設定を重ねた物（_layered）。どちらにも設定が無ければ settings のフィールドを書かない
     （設定のフィールドの無かった版で起動した部署を、違うと見て起動し直さない）。
     先に使うアカウント（account。launch_account）は入れない（使えるかで起動する先が替わる。アカウントを替えるのは --move の受け持ち）。
@@ -541,7 +541,7 @@ def launch_flags(role, env, duty=None, own=None):
         return model, chat.effort_of(env), None
     who = f"部署 {duty['name']}" if duty.get("effort") else f"役 {role['name']}"
     return model, None, (f"{who} の effort は inherit だが、呼んだ会話の effort が分からない（{chat.EFFORT_ENV} が無い。"
-                         f"{chat.NAME} の外から打ったか、頼み元のモデルが effort を持たない）ので、アカウントの既定の effort で起動する")
+                         f"{chat.NAME} の外から打ったか、依頼元のモデルが effort を持たない）ので、アカウントの既定の effort で起動する")
 
 
 def _merge(base, top):
@@ -571,10 +571,10 @@ def settings_for(role, duty=None):
 # （持ち主 2026-10-24「90だと3分半で送るのでさすがにはやいのでは」。docs/specs/2026-10-24-rent-or-buy-design.md の 3.2）
 KEEPALIVE_MARGIN = 60
 # 既定の文。返事を空にすると Claude Code が見える返事を促す文を足して要求が 1 回増え、「ツールを使わず」だけではフックの止めの字と
-# 読んで何かを打つことがある（2026-10-23 の試し。受付の設計の 7 章）ので、頼みでないことと、書く一語を決めて渡す。
-# 英語の短い文にして、keepalive の要求ごとに書く分を減らす（2026-10-24、my_notes の受付 be3161。持ち主「あとは日本語じゃない方がいい。
+# 読んで何かを打つことがある（2026-10-23 の試し。タスク番号の設計の 7 章）ので、タスクでないことと、書く一語を決めて渡す。
+# 英語の短い文にして、keepalive の要求ごとに書く分を減らす（2026-10-24、my_notes のタスク be3161。持ち主「あとは日本語じゃない方がいい。
 # waitingとかのほうがいいのでは」）。約 15 トークン（前の約 45 トークンの文から、ツールを使わないことと返す一語だけを残した。
-# 割り振りの受付 20261024-091547-143751）
+# 割り振りのタスク 20261024-091547-143751）
 KEEPALIVE_TEXT = "keepalive ping, no action needed. Use no tools. Reply with exactly: waiting"
 
 
@@ -690,7 +690,7 @@ def context(role_name, role, company, duty=None, head_office=False, lifecycle=No
 
 # 頼まれたときだけ立てる受け持ちの部署の会話の始まりに足す文（役の本文がこの字で寿命を見分ける。claude-plugins の会社の形の担当）
 LIFETIME_LINES = {UNTIL_IDLE: "この受け持ちの寿命は until-idle（頼まれたときに立て、手が空いたら畳む）。",
-                  PER_ASK: "この受け持ちの寿命は per-ask（頼みごとに部署を立て、済んだら畳む）。"}
+                  PER_ASK: "この受け持ちの寿命は per-ask（タスクごとに部署を立て、完了したら畳む）。"}
 
 SETTINGS_FILE = "company-settings.json"
 

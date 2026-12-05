@@ -73,8 +73,8 @@ class Move(unittest.TestCase):
         (got,) = seen
         self.assertEqual((got["ns"].task, got["ns"].branch, got["ns"].only_account, got["ns"].role), ("調べ", "dept/a", "a2", "調べ役"))
         self.assertTrue(got["ns"].persistent)
-        self.assertEqual(got["extra"]["boss"], "desk")   # 頼み元はそのまま（納品は元の頼み元へ）
-        self.assertIn("受付 q1", got["brief"])
+        self.assertEqual(got["extra"]["boss"], "desk")   # 依頼元はそのまま（結果報告は元の依頼元へ）
+        self.assertIn("タスク番号 q1", got["brief"])
         self.assertIn("アカウント a1", got["brief"])
         self.assertIn("--deliver", got["tail"])
         self.assertNotIn("session", got["attrs"])   # 新しい会話の待ち受けが前の id を見ないよう、起動する前に消す
@@ -82,8 +82,8 @@ class Move(unittest.TestCase):
         self.assertEqual((moved["from"], moved["to"], moved["status"]), ("a1", "a2", "done"))
 
     def test_an_ask_handed_to_the_old_talk_just_before_it_stopped_is_handed_again_in_the_first_text(self):
-        # 読んだ後、止めるまでの間に前の会話の待ち受けが順番待ちの頼みを渡した（属性を書き替えた）。渡した字は止めた会話と消えるので、
-        # 最初の文でその頼みを渡し、頼み元も今の物を残す（my_notes の受付 4bae53 と同じ重なりの、--move の側）
+        # 読んだ後、止めるまでの間に前の会話の待ち受けが順番待ちのタスクを渡した（属性を書き替えた）。渡した字は止めた会話と消えるので、
+        # 最初の文でそのタスクを渡し、依頼元も今の物を残す（my_notes のタスク 4bae53 と同じ重なりの、--move の側）
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "ask": "q0", "delivered": "q0", "boss": "desk",
                                               "boss-inbox": self.inbox, "job": "d"}, self.g)
         stop = self.ports.stop_session
@@ -97,12 +97,12 @@ class Move(unittest.TestCase):
             rc, out = self.main(self.src, "--move", "調べ")
         self.assertEqual(rc, 0, out)
         (got,) = seen
-        self.assertIn("受付 q1", got["brief"])
+        self.assertIn("タスク番号 q1", got["brief"])
         self.assertEqual(got["extra"]["boss"], "段取り")
         self.assertIn("--deliver", got["tail"])
 
     def test_the_first_text_points_to_the_handoff_the_old_talk_wrote(self):
-        # 前の会話が作業場の git の場所に書いた引継ぎ（handoff.md）に、最初の文が触れず、移った先の会話が読み落としえた（受付 f39d00）
+        # 前の会話が作業場の git の場所に書いた引継ぎ（handoff.md）に、最初の文が触れず、移った先の会話が読み落としえた（タスク番号 f39d00）
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "ask": "q1", "boss-inbox": self.inbox, "job": "d"}, self.g)
         seen, task = self.fake_task()
         with mock.patch.object(dispatch, "_task", task):
@@ -119,7 +119,7 @@ class Move(unittest.TestCase):
         self.assertFalse(os.path.exists(handoff))
         with mock.patch.object(dispatch, "_task", task):
             self.assertEqual(self.main(self.src, "--move", "調べ")[0], 0)
-        self.assertNotIn("前の会話が書いた引継ぎ", seen[2]["brief"])   # 後の --move は、前の頼みの引継ぎを指さない
+        self.assertNotIn("前の会話が書いた引継ぎ", seen[2]["brief"])   # 後の --move は、前のタスクの引継ぎを指さない
 
     def test_the_desk_keeps_the_handoff_when_it_does_not_start_again_now(self):
         # 窓口の --move は、ターンの途中で今は起動し直さないと決める前に引継ぎを時刻の名前へ退けていて、次の起動し直しが引継ぎを指さなかった
@@ -163,14 +163,14 @@ class Move(unittest.TestCase):
         return [w[2] for w in self.ports.term.writes if w[0] == "prompt" and w[1] == self.window]
 
     def go_on_notices(self):
-        """台帳に置いた続きの知らせ（kind say）の文。続きは窓に打たず、知らせで渡す。"""
+        """ログに置いた続きの知らせ（kind say）の文。続きは窓に打たず、知らせで渡す。"""
         return [r["text"] for r in deliver.records(self.inbox) if r.get("kind") == wake.SAY]
 
     def attach_comes_back(self, fails=0):
         """attach を打つと窓に会話が戻る形（裏で止めた会話を起動し直す orders.restart_quiet が通る）。初めの fails 回は戻らない。
         戻らない回は、前にシェルが居る（talking に足さない）のに加え、画面の終わりに「Session … has exited.」を出す。Windows では
         orders.live_window と、orders.revive の戻ったかの見直しが前のシェルを見ず、画面の終わりで見分けるので、シェルだけでは
-        戻ったと読まれる（頼み 03acf2）。"""
+        戻ったと読まれる（タスク 03acf2）。"""
         h, real_run, real_read, tries, gone = self.ports.term, self.ports.term.run, self.ports.term.read, [], set()
 
         def run(pane, command):
@@ -202,8 +202,8 @@ class Move(unittest.TestCase):
 
     def test_if_limited_waits_while_the_account_is_under_its_limit_then_goes_on_in_the_same_talk(self):
         # 一時の混み合い（同時の要求の超過など）では移さないが、止まった会話を放っておかず、待ってから同じ会話に続きの知らせを渡す
-        # （前は「移さない」で終わり、部署が止まったまま残った。受付 e33748 の穴）。窓には打たず、台帳に知らせを置いて、止まった会話を
-        # 裏で起動し直し（attach で戻す）、始まりの待ち受けに渡させる（受付 7714db）
+        # （前は「移さない」で終わり、部署が止まったまま残った。タスク番号 e33748 の穴）。窓には打たず、ログに知らせを置いて、止まった会話を
+        # 裏で起動し直し（attach で戻す）、始まりの待ち受けに渡させる（タスク番号 7714db）
         self.attach_comes_back()
         under = {"a1": {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 20}}, "a2": None}
         self.ports.limits_seq = [under, under]
@@ -288,7 +288,7 @@ class Move(unittest.TestCase):
                 self.assertEqual(self.typed_lines(), [])
 
     def gone_while_waiting(self, gone):
-        """--if-limited が待ち始めた後、1 度目の待ちの間に gone で部署を消し、見直さずに台帳へ訳を残して終わるのを確かめる。台帳の
+        """--if-limited が待ち始めた後、1 度目の待ちの間に gone で部署を消し、見直さずにログへ訳を残して終わるのを確かめる。ログの
         moved の行の detail を返す。"""
         full = {"five_hour": {"used_percentage": 100}, "seven_day": {"used_percentage": 50}}
         self.ports.limits_seq = [{"a1": full, "a2": full}]
@@ -304,7 +304,7 @@ class Move(unittest.TestCase):
 
     def test_if_limited_stops_waiting_once_the_department_place_is_gone_and_leaves_why_in_the_ledger(self):
         # 待つ間に部署が畳まれて作業場が消えたら、宛先を引けない誤りを一時の誤りと見て待ち続けない
-        # （works-factory で、畳まれた部署を 10 分ごとに約 2254 分見直し続けた。受付 5b5019）
+        # （works-factory で、畳まれた部署を 10 分ごとに約 2254 分見直し続けた。タスク番号 5b5019）
         self.assertIn("作業場が無い", self.gone_while_waiting(lambda: shutil.rmtree(self.place)))
 
     def test_if_limited_stops_waiting_once_the_department_attrs_are_gone(self):
@@ -459,7 +459,7 @@ class Move(unittest.TestCase):
         self.assertIn("accounts に無い", out)
 
     def test_naming_the_present_account_starts_the_department_again_on_it(self):
-        # 区切りを印さない会話を引き継ぐ部署（my_notes の社長室）を、持ち主が起動し直してよいと答えたとき（受付 93d98b）
+        # 区切りを印さない会話を引き継ぐ部署（my_notes の社長室）を、持ち主が起動し直してよいと答えたとき（タスク番号 93d98b）
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "account": "a1"}, self.g)
         rc, out = self.main(self.src, "--move", "調べ", "--account", "a1", "--dry-run")
         self.assertEqual(rc, 0, out)
@@ -478,7 +478,7 @@ class Move(unittest.TestCase):
         self.assertEqual(rc, 2, out)   # 使用上限で移すのに、今のアカウントでは起動し直さない
 
     def test_model_and_effort_given_to_move_stay_on_the_department_and_it_starts_again_on_the_same_account(self):
-        # 部署だけのモデルと effort（my_notes の受付 bd043e。部署 AGC を opus・medium へ替える道）。--move で渡すと属性に書き、
+        # 部署だけのモデルと effort（my_notes のタスク bd043e。部署 AGC を opus・medium へ替える道）。--move で渡すと属性に書き、
         # アカウントを名指さなくても、ほかへ移さずに同じアカウントのまま起動し直す。値は --task の道が属性から読む
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "account": "a1"}, self.g)
         rc, out = self.main(self.src, "--move", "調べ", "--model", "opus", "--effort", "medium", "--dry-run")
@@ -511,7 +511,7 @@ class Move(unittest.TestCase):
 
     def test_a_department_talking_in_its_window_is_not_stopped_and_is_told_why(self):
         # 部署の窓で持ち主と話す会話も、窓口と同じくターンの途中と打ちかけの字の上からは止めない。会話の外から打った --move なら、
-        # 止めた訳をその会話に台帳の知らせで渡す（入力フィールドには打たない）
+        # 止めた訳をその会話にログの知らせで渡す（入力フィールドには打たない）
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "account": "a1"}, self.g)
         h = self.ports.term
         h.screen = "─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20
@@ -570,7 +570,7 @@ class Move(unittest.TestCase):
         (got,) = seen
         self.assertEqual(got["ns"].only_account, "a1")   # 空きがあれば同じアカウントで
         self.assertIn(move.CHANGED, got["brief"])
-        self.assertNotIn("q1", got["brief"])   # 納品した頼み（delivered = ask）は渡さない
+        self.assertNotIn("q1", got["brief"])   # 結果報告したタスク（delivered = ask）は渡さない
         self.assertIsNone(got["tail"])
         # 前の会話を止めたら待ち受けの印を外す。起動し直した会話は空なので、空にした印も書く
         self.assertNotIn(wake.RESTARTING, got["attrs"])
@@ -631,7 +631,7 @@ class Move(unittest.TestCase):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
             self.assertEqual(rc, 0, out)
             self.assertIn("起動し直さない", out)
-            # 印は待ち受けが外す（止めなかったと見て、前の会話に頼みを渡す）
+            # 印は待ち受けが外す（止めなかったと見て、前の会話にタスクを渡す）
             self.assertEqual(self.g.worktree_attrs(self.place)[wake.RESTARTING], "s-dept")
             # 空いたアカウントが無ければ起動し直さない（上限のアカウントで起動すると、前の会話だけが止まる）
             full = {"five_hour": {"used_percentage": 100}, "seven_day": {"used_percentage": 50}}
@@ -648,7 +648,7 @@ class Move(unittest.TestCase):
 
     def test_if_changed_moves_early_at_the_break_when_the_account_nears_its_limit(self):
         # 起動の設定は同じでも、今のアカウントの枠が早めに移す目安（既定 93%）に達し、すぐ戻らなければ、空いているアカウントへ移す
-        # （上限に当たってから移ると、ターンの途中で切られて作業が消える。受付 215886）
+        # （上限に当たってから移ると、ターンの途中で切られて作業が消える。タスク番号 215886）
         self.changed_world(role.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
         far = 10 * 3600
@@ -725,7 +725,7 @@ class Move(unittest.TestCase):
         self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "moved"], [])
 
     def test_if_changed_does_not_move_early_without_a_roomy_account_or_when_the_window_resets_soon(self):
-        # 移る先が目安に届く・達した枠がすぐ戻るときは移さず、訳を台帳に status skipped で残す
+        # 移る先が目安に届く・達した枠がすぐ戻るときは移さず、訳をログに status skipped で残す
         self.changed_world(role.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
         hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
@@ -768,8 +768,8 @@ class Move(unittest.TestCase):
                          [("a2", "持ち主か窓口が移した", "failed"), ("a2", move.EARLY, "done")])
 
     def test_a_same_account_move_stopped_mid_turn_is_kept_and_the_break_starts_again_on_it(self):
-        # 部署が自分の会話から同じアカウントのまま起動し直そうとして、ターンの途中で止まった（2026-10-20、受付 c149fa）。印を残し、
-        # 起動の設定が同じでも、次の頼みを渡す前の --if-changed が同じアカウントのまま起動し直す
+        # 部署が自分の会話から同じアカウントのまま起動し直そうとして、ターンの途中で止まった（2026-10-20、タスク番号 c149fa）。印を残し、
+        # 起動の設定が同じでも、次のタスクを渡す前の --if-changed が同じアカウントのまま起動し直す
         opus = role.launch_key({"model": "opus"})
         self.changed_world(opus)
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
@@ -838,7 +838,7 @@ class Move(unittest.TestCase):
         self.assertFalse([w for w in self.ports.term.writes if w[1] == self.desk and w[0] in ("prompt", "run", "send_keys")])
 
     def test_the_desk_that_does_not_start_again_resumes_its_former_talk(self):
-        # 新しい会話が立たなければ、前の会話を同じペインに --resume で戻し、訳を台帳に残す（窓口を消したままにしない）
+        # 新しい会話が立たなければ、前の会話を同じペインに --resume で戻し、訳をログに残す（窓口を消したままにしない）
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s-desk", "account": "a1"}, self.g)
         for p in self.ports.term._panes:
             if p["pane_id"] == self.desk:
@@ -972,7 +972,7 @@ class Move(unittest.TestCase):
         self.assertIn(("prompt", self.desk, deliver.EXIT), [w[:3] for w in h.writes])
 
     def test_if_limited_goes_on_at_the_desk_with_a_notice_only(self):
-        # 窓口は手前の会話で裏で起動し直せないので、続きの知らせを台帳に置くだけにし、窓には打たない・止めない（受付 7714db）
+        # 窓口は手前の会話で裏で起動し直せないので、続きの知らせをログに置くだけにし、窓には打たない・止めない（タスク番号 7714db）
         self.desk_world()
         under = {"a1": {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 20}}, "a2": None}
         self.ports.limits_seq = [under, under]
@@ -990,8 +990,8 @@ class Move(unittest.TestCase):
 
 
 class FirstText(unittest.TestCase):
-    """起動し直した会話への最初の文（move._first_text）を、訳（why）× 受けている頼みの有無 × 窓口か の表で見る。文の言い回しは見ず、
-    差し込む値（アカウント・受付・本文のファイル・ブランチ・窓口の名前）と、訳ごとに文が分かれることを見る。"""
+    """起動し直した会話への最初の文（move._first_text）を、訳（why）× 受けているタスクの有無 × 窓口か の表で見る。文の言い回しは見ず、
+    差し込む値（アカウント・タスク番号・本文のファイル・ブランチ・窓口の名前）と、訳ごとに文が分かれることを見る。"""
 
     WHYS = (move.LIMITED, move.CLOSED, move.CHANGED, move.SAME, move.OWN, move.EARLY, None)   # None は名指しの --move（訳の無い移し）
 
@@ -1012,15 +1012,15 @@ class FirstText(unittest.TestCase):
                             self.assertIn("a1", got)   # 移したときは前のアカウントも名指す
                         if why == move.CHANGED:
                             self.assertIn(move.CHANGED, got)
-                        self.assertEqual("q7" in got, pending)   # 納品していない頼みだけを渡す
-                        self.assertEqual("work/q7" in got, pending)   # 続きの手がかりのブランチも、渡す頼みが在るときだけ
+                        self.assertEqual("q7" in got, pending)   # 結果報告していないタスクだけを渡す
+                        self.assertEqual("work/q7" in got, pending)   # 続きの手がかりのブランチも、渡すタスクが在るときだけ
                         self.assertEqual(os.path.join(inbox, "q7-ask.md") in got, pending)   # 本文のファイルが在れば、そのパスを指す
                         self.assertEqual("--desk 窓口" in got, head)   # 窓口は、まず席を移すコマンドを打つ
         # 訳ごとに文が分かれる（どの 2 つの訳も同じ文にならない）。CLOSED は --if-limited の時間帯の分かれ
         for pending in (True, False):
             texts = [self.text(why, pending, False) for why in self.WHYS]
             self.assertEqual(len(set(texts)), len(self.WHYS), texts)
-        # 本文のファイルが無ければ、受付箱の中の名前で指す
+        # 本文のファイルが無ければ、受信箱の中の名前で指す
         empty = scratch()
         got = self.text(move.LIMITED, True, False, empty)
         self.assertIn("q7-ask.md", got)
@@ -1036,8 +1036,8 @@ class LimitHook(unittest.TestCase):
 
     def test_only_resident_departments_and_the_desk_move_on_a_rate_limit(self):
         base = {"cwd": self.place, "session_id": "s-dept", "error": "rate_limit"}
-        self.assertIsNone(limit_hook.plan(base))   # 頼みを受けていない畳む部署
-        provision.mark(self.place, self.src, {"ask": "q1"}, self.g)   # 頼みの途中の畳む部署（until-idle の受け持ち）は移す
+        self.assertIsNone(limit_hook.plan(base))   # タスクを受けていない畳む部署
+        provision.mark(self.place, self.src, {"ask": "q1"}, self.g)   # タスクの途中の畳む部署（until-idle の受け持ち）は移す
         self.assertEqual(limit_hook.plan(base)[0][2:4], ["--move", "src/調べ"])
         provision.mark(self.place, self.src, {"ask": None, "lifecycle": "persistent"}, self.g)
         argv, cwd, out = limit_hook.plan(base)

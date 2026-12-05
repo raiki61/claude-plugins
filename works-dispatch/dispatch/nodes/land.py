@@ -13,7 +13,7 @@
 4. 赤なら、部署に失敗の要点を渡す（red_text）。緑で、メインブランチがまだ候補の祖先なら、メインブランチを候補へ fast-forward して push する（advance）。
    その間にメインブランチが進んでいれば、2 と同じにリベースしてゲートから回し直す（リベースできなければ部署に頼む）。2 つの部署が同時に入れようとしても、メインブランチに入る順は
    fast-forward で 1 本ずつに決まる。
-部署に頼む文（rebase_text・red_text・taken_text）はここで作り、渡すのは入口（landing._ask。--say と同じ台帳の知らせで、窓には打たない）。
+部署に頼む文（rebase_text・red_text・taken_text）はここで作り、渡すのは入口（landing._ask。--say と同じログの知らせで、窓には打たない）。
 """
 
 import os
@@ -43,7 +43,7 @@ def _queue(raw, path, problems):
 
 
 def _after(raw, path, problems, name="land.after"):
-    """[[land.after]]（メインブランチに入れた後に呼ぶツールの並び。受付の設計 5.5）を読む。形の違う項目は problems に書いて外す。
+    """[[land.after]]（メインブランチに入れた後に呼ぶツールの並び。タスク番号の設計 5.5）を読む。形の違う項目は problems に書いて外す。
     name は注記に出す表の名前（[[task.after]] も同じ形で読む。calls.task_rules）。"""
     if not isinstance(raw, list):
         problems.append(f"{path}: {name} が表の並び（[[{name}]]）で無い")
@@ -320,7 +320,7 @@ def taken(source, since, main, head, g):
 
 
 def taken_text(branch, since, hits):
-    """部署に置く（台帳の知らせ）、消す行の知らせ。"""
+    """部署に置く（ログの知らせ）、消す行の知らせ。"""
     shown = " / ".join(f"{h['path']}:{h['line']}「{' '.join(h['text'].split())[:60]}」（{(h['commit'] or '-')[:7]} "
                        f"{(h['subject'] or '')[:40]}）" for h in hits[:TAKEN_SHOWN])
     more = f" ほか {len(hits) - TAKEN_SHOWN} 行" if len(hits) > TAKEN_SHOWN else ""
@@ -393,7 +393,7 @@ def offer_pr(source, repo, branch, main, g, gh, env=None):
     無く、ほかのブランチへの開いた PR〔積み重ねた PR〕が在るので、push だけして PR は出さない）。
     stacked で新しく出さないのは、gh pr create が同じ head でもマージ先が違えば 2 つ目の PR を作り、部署が積み重ねた PR とは別に、
     持ち主が見ていないメインブランチへの PR が立つため（2026-11-28、guided-resolver の #3098〔マージ先は #3096 のブランチ〕と同じブランチから
-    main への #3112 が立った。頼み a82db6）。push はする（その PR に今の commit が載る。2 回目の --land と同じ）。"""
+    main への #3112 が立った。タスク a82db6）。push はする（その PR に今の commit が載る。2 回目の --land と同じ）。"""
     g.push(source, g.rev(source, f"refs/heads/{branch}"), branch)
     had = gh.pr_for_branch(repo, branch, env=env, base=main)   # マージ先で絞る（ほかのマージ先の開いた PR が先に選ばれないように）
     if had and had.get("state") == "OPEN" and had.get("base") == main and had.get("url"):

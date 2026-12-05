@@ -173,7 +173,7 @@ class ProbeAll(unittest.TestCase):
 
     def test_token_file_is_read_first_and_falls_back_to_the_shared_rule(self):
         # WSL では setup-token の鍵をファイルに置き、シェルの関数が CLAUDE_CODE_OAUTH_TOKEN に入れて起動する（Keychain が無い）。
-        # 設定の token_file を最初に読み、無い・形の違うときだけ共通の決まり（account_token）で探す（受付 3c1edc）
+        # 設定の token_file を最初に読み、無い・形の違うときだけ共通の決まり（account_token）で探す（タスク番号 3c1edc）
         good, bad = self.dir / "tok-a", self.dir / "tok-b"
         good.write_text("sk-ant-oat01-file\n", encoding="utf-8")
         bad.write_text("not-a-token", encoding="utf-8")
@@ -216,7 +216,7 @@ class ProbeAll(unittest.TestCase):
         self.assertFalse((self.dir / "a0.json").exists())
 
     def test_results_say_what_happened_to_each_account(self):
-        # accounts.py --pick が、取り直しを通っていない答えを呼び手に知らせるのに使う（頼み 27f431）
+        # accounts.py --pick が、取り直しを通っていない答えを呼び手に知らせるのに使う（タスク 27f431）
         (self.dir / "a0.json").write_text(json.dumps({"five_hour": win(1, NOW + 60), "seven_day": win(1, NOW + 60)}))
 
         def down(tok):
@@ -247,7 +247,7 @@ class ProbeAll(unittest.TestCase):
         self.assertIsNone(limits.failure(self.dir, "a1"))   # 投げていないので、失敗の待ちに入れない
 
     def test_fetch_gives_up_after_the_wait_even_if_the_request_hangs(self):
-        # urlopen の待ちの上限が効かない所（名前の引きなど）で止まっても、wait 秒で OSError にする（頼み 27f431）
+        # urlopen の待ちの上限が効かない所（名前の引きなど）で止まっても、wait 秒で OSError にする（タスク 27f431）
         import threading
         from unittest import mock
         gate = threading.Event()

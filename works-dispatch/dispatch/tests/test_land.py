@@ -261,7 +261,7 @@ class LandCase(unittest.TestCase):
         self.env.start()
         self.addCleanup(self.env.stop)
         self.config = os.path.join(self.tmp, "conf", "dispatch.toml")   # 無いファイル（設定の置き場を一時のフォルダに向ける）
-        # 部署への頼みは窓に打たず、--say と同じ口（landing.tell）で台帳に知らせを置く。ここでは置いた (部署の名前, 文) を控える
+        # 部署へのタスクは窓に打たず、--say と同じ口（landing.tell）でログに知らせを置く。ここでは置いた (部署の名前, 文) を控える
         self.told, self.tell_code = [], 0
         tell = mock.patch.object(landing, "tell", self.fake_tell)
         tell.start()
@@ -501,7 +501,7 @@ class FastForwardAfterCi(LandCase):
         code, out = self.land(w, Ports(w))
         self.assertEqual(code, 0, out)
         self.assertIn("手元の main: dirty", out)
-        self.assertIn("窓口 src/窓口 に台帳の知らせで渡した", out)
+        self.assertIn("窓口 src/窓口 にログの知らせで渡した", out)
         info = {"name": None, "desk": None}
         again = landing._tell_desk(w.source, info, "main", w.origin("main"), "dirty", gitx)
         self.assertIn("同じ形は前に窓口へ知らせたので、知らせ直さない", again)   # 進められない間、--land のたびに窓口を起動しない
@@ -520,7 +520,7 @@ class FastForwardAfterCi(LandCase):
         code, out = self.land(w, ports)
         self.assertEqual(code, 0, out)
         self.assertIn("手元の main: そろえられなかった: 進められない", out)
-        self.assertIn("窓口 src/窓口 に台帳の知らせで渡した", out)
+        self.assertIn("窓口 src/窓口 にログの知らせで渡した", out)
 
     def test_land_follows_the_pushed_commit_even_when_fetch_fails_after_the_push(self):
         # push の後の取り直しが一時に落ちても、push した commit は手元に在るので、窓口を起動せずに代表の clone を進める
@@ -548,7 +548,7 @@ class FastForwardAfterCi(LandCase):
         self.assertEqual(w.g.local["main"], head)
 
     def test_catch_up_brings_the_main_clone_up_to_a_push_that_skipped_land(self):
-        # 部署が --land を通さずに手で push した形（push が手元の origin/main も書き換える）。--deliver の後のそろえ（受付 d3f166）
+        # 部署が --land を通さずに手で push した形（push が手元の origin/main も書き換える）。--deliver の後のそろえ（タスク番号 d3f166）
         w = World(self.tmp, CI_FILES)
         write(os.path.join(w.source, "diary.md"), "書きかけ\n")
         head = w.work()
@@ -568,7 +568,7 @@ class FastForwardAfterCi(LandCase):
         w.work()
         git("-C", w.dept, "push", "-q", "origin", "HEAD:refs/heads/main")
         (line,) = landing.catch_up(w.source, {"name": None, "desk": None}, "main", gitx)
-        self.assertIn("窓口 src/窓口 に台帳の知らせで渡した", line)
+        self.assertIn("窓口 src/窓口 にログの知らせで渡した", line)
         self.assertEqual(git("-C", w.source, "rev-parse", "main"), before)
         self.assertEqual(pathlib.Path(w.source, "a.txt").read_text(encoding="utf-8"), "持ち主の書きかけ\n")
 
@@ -994,7 +994,7 @@ class OtherModes(LandCase):
 
     def test_pr_mode_stops_without_a_new_pr_when_the_open_pr_is_stacked_on_another_branch(self):
         # 2026-11-28、guided-resolver: ブランチの開いた PR #3098 のマージ先が #3096 のブランチだったのに、--land が main への #3112 を
-        # 新しく立てた（頼み a82db6）。push だけして PR は出さず、止めて、待つかマージ先を替えるかを示す
+        # 新しく立てた（タスク a82db6）。push だけして PR は出さず、止めて、待つかマージ先を替えるかを示す
         w = FakeWorld(self.tmp, {".claude/company.toml": '[land]\nmode = "pr"\n'})
         head = w.work()
         gh = FakeGh(pulls=[{"number": 3112, "state": "CLOSED", "head_sha": "0" * 40, "base": "main", "url": "https://pr/3112"},
@@ -1292,10 +1292,10 @@ class Tell(unittest.TestCase):
 
         def say(a, ports, cwd):
             seen.append((a.say, a.text, a.from_name, a.config, cwd))
-            print("台帳に置いた")
+            print("ログに置いた")
             return 0
         with mock.patch.object(orders, "say", say):
-            self.assertEqual(landing.tell("a", "直して", "/c.toml", object(), "/w"), (0, "台帳に置いた"))
+            self.assertEqual(landing.tell("a", "直して", "/c.toml", object(), "/w"), (0, "ログに置いた"))
         self.assertEqual(seen, [("a", "直して", "--land", "/c.toml", "/w")])
 
 
@@ -1772,7 +1772,7 @@ class QueueRun(LandCase):
                 time.sleep(0.01)
             threads[second].start()
             # 後のほうが列で待ち始めてから先のほうを放す。時計で放すと、遅い runner では後のほうが待つ行を出す前に先のほうが
-            # 終わった（2026-10-29 の main の CI の windows。頼み 89e17d）
+            # 終わった（2026-10-29 の main の CI の windows。タスク 89e17d）
             while (second, "wait") not in events:
                 time.sleep(0.01)
             hold.set()

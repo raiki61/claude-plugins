@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""tools ノード: 機械窓口のツール（受付の設計 docs/specs/2026-10-17-reception-design.md の 5 章）の中身。ツールの定義は会社の形の
+"""tools ノード: 機械窓口のツール（タスク番号の設計 docs/specs/2026-10-17-reception-design.md の 5 章）の中身。ツールの定義は会社の形の
 [[roles.tools]]（読むのは role ノード）。流れ（--call・合図・回す）は calls.py が持つ。
 
 - 入力の確かめ（check_input）: 物であること・required の鍵が在ること・additionalProperties = false なら知らない鍵が無いこと・
   properties の各鍵の type だけを見る。ほかの決まりはツールが自分で確かめる。
 - 片づいたか: ツールの終了の値が 0 なら片づいた、0 以外なら片づかなかった（外れ）。
-- 回す頼みの本文と題（miss_text・miss_title）と、ツールが回した頼みの見分け（handed_asks。外れの行で見る）と、回す先の部署を
+- 回すタスクの本文と題（miss_text・miss_title）と、ツールが回したタスクの見分け（handed_asks。外れの行で見る）と、回す先の部署を
   自動で立てるときの名前とブランチ（auto_name・auto_branch）。
 - 走らせる場所（place）: 一時の worktree（<置き場（base）>/works-dispatch-tool-<字>/tree）。作るときに、作った処理の pid を訳にした
   鍵を掛け（OWNER）、走らせ終えたら消す。処理が殺される（Bash の持ち時間切れなど）と消す所まで行かずに残るので、次にツールを走らせる
@@ -15,7 +15,7 @@
   できずに殺された commit が載っていた）。未コミットの変更か git に足していないファイルが在る場所は、先頭の commit の上にその中身の
   commit を作って KEPT_REF に残してから消す（settle。git stash -u が変更を commit にして残すのと同じ考え。消さずに残すと、ツールが
   走るたびに場所が 1 つずつ増える。2026-11-11 に my_notes で、写しのツールが書きかけの写しを残した約 2.2 GB の場所が 5〜6 個たまって
-  tmpfs の /tmp〔13 GB〕を埋め、部署が書けなくなった。頼み e90405）。置き場は一時のフォルダ（TMPDIR。WSL や systemd の既定では
+  tmpfs の /tmp〔13 GB〕を埋め、部署が書けなくなった。タスク e90405）。置き場は一時のフォルダ（TMPDIR。WSL や systemd の既定では
   メモリの上の小さい tmpfs のことがある）でなく、ディスクの上のキャッシュの置き場（base）。
 """
 
@@ -26,7 +26,7 @@ import re
 import shutil
 import tempfile
 
-TAIL_LINES = 20   # 外れの記録と回す頼みに載せる、ツールの出力の終わりの行数
+TAIL_LINES = 20   # 外れの記録と回すタスクに載せる、ツールの出力の終わりの行数
 PREFIX = "works-dispatch-tool-"   # 走らせる場所の親のフォルダの名前の頭（tempfile.mkdtemp の prefix）
 OWNER = "works-dispatch-tool pid "   # 走らせる場所の鍵の訳。後ろに作った処理の pid
 KEPT_REF = "refs/company/kept-tools/"   # 消した場所の先頭の commit がどのブランチにも無いか、未コミットの変更が在ったとき、残す ref の頭（後ろに commit の id）
@@ -238,23 +238,23 @@ def label(tool):
 
 
 def miss_text(role_name, tool, value, code, out_tail):
-    """片づかなかったツールの仕事を、AI の部署への頼みに変えた本文。"""
+    """片づかなかったツールの仕事を、AI の部署へのタスクに変えた本文。"""
     return (f"機械のツール「{label(tool)}」（{role_name}/{tool['name']}）が片づけられなかった（終了の値 {code}）。\n\n"
             f"入力: {json.dumps(value, ensure_ascii=False)}\n\nツールの出力の終わり:\n```\n{out_tail}\n```\n\n"
             "この入力の仕事を進める。")
 
 
 def miss_title(role_name, tool_name):
-    """片づかなかったツールの仕事を回す頼みの題（「ツール <役>/<name> が片づけられなかった仕事」。台帳の行の title）。人が読む字なので、
-    ツールが自分の回した頼みを見分けるのには使わない（見分けるのは handed_asks）。"""
+    """片づかなかったツールの仕事を回すタスクの題（「ツール <役>/<name> が片づけられなかった仕事」。ログの行の title）。人が読む字なので、
+    ツールが自分の回したタスクを見分けるのには使わない（見分けるのは handed_asks）。"""
     return f"ツール {role_name}/{tool_name} が片づけられなかった仕事"
 
 
 def handed_asks(rows, tool_name):
-    """台帳の行から、ツール tool_name が片づかずに回した頼みの受付の集まり。calls.invoke が回す前に書く外れの行（kind miss）の tool と
+    """ログの行から、ツール tool_name が片づかずに回したタスク番号の集まり。calls.invoke が回す前に書く外れの行（kind miss）の tool と
     ask で見る（題は人が読む字なので読まない。docs/standards/machine-readable-values.md の決まり 1・3）。役の名前は見ない（役の名前を
-    替えても、前の名前で回した頼みを同じツールの物と数える）。同じ入力の打ち直しで回さなかった外れ（rerun_of）は ask を持たないので
-    数えない。頼みの行を書く前に落ちた外れの受付も入る（頼みの行の無い受付。tests/ci-watch.py は渡し損ねに数える）。"""
+    替えても、前の名前で回したタスクを同じツールの物と数える）。同じ入力の打ち直しで回さなかった外れ（rerun_of）は ask を持たないので
+    数えない。タスクの行を書く前に落ちた外れの番号も入る（タスクの行の無いタスク番号。tests/ci-watch.py は渡し損ねに数える）。"""
     return {r["ask"] for r in rows if r.get("kind") == "miss" and r.get("tool") == tool_name and isinstance(r.get("ask"), str) and r["ask"]}
 
 
@@ -264,6 +264,6 @@ def auto_name(role_name, tool):
 
 
 def auto_branch(tool, ask_id):
-    """回す先の部署を自動で立てるときのブランチ（work/<ツールの name を英小文字にし、英数字でない字を - にした物>-<受付番号の末尾 6 字>）。"""
+    """回す先の部署を自動で立てるときのブランチ（work/<ツールの name を英小文字にし、英数字でない字を - にした物>-<タスク番号の末尾 6 字>）。"""
     slug = re.sub(r"-+", "-", re.sub(r"[^a-z0-9]", "-", tool["name"].lower())).strip("-") or "tool"
     return f"work/{slug}-{ask_id[-6:]}"

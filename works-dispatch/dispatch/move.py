@@ -5,10 +5,10 @@
 always の部署の会話は、起動したアカウントが 5 時間か 1 週間の使用上限に当たると、上限が戻るまで止まる。--move は、移る先のアカウント
 （--account で名指すか、使用率の順で今のアカウントの次に空いている物）で、同じ役・名前・場所の会話を起動し直す。同じ役の会話が
 同時に 2 つ動かないよう、前の会話を止めてから起動する。会話の記憶は引き継がない（自動の覚え書きにも頼らない）ので、起動した会話への
-最初の文で、受けている頼み（属性 company.ask と頼みのファイル）と作業場のブランチから続きへ戻らせる。
+最初の文で、受けているタスク（属性 company.ask とタスクのファイル）と作業場のブランチから続きへ戻らせる。
 
 - 部署（裏の会話。claude --bg）: 窓の attach の画面をシェルに戻し（launch.to_shell）、前の会話を claude stop で止め、--task と同じ道
-  （dispatch._task）で同じ名前・ブランチ・役の会話を、移る先のアカウントで起動する。頼み元の属性（company.boss など）はそのまま残す。
+  （dispatch._task）で同じ名前・ブランチ・役の会話を、移る先のアカウントで起動する。依頼元の属性（company.boss など）はそのまま残す。
 - 本社の窓口（持ち主の前で動く会話。--desk で名付けた物）: 窓口の窓に /exit を打って前の会話を終え、同じペインで
   `<移る先のコマンド> --name <窓口の名前> [--model …] [--effort …] [--settings <役の設定のファイル>] <最初の文>` を打つ。窓口の役に
   起動の設定（会社の形の [roles.settings]）が有れば、代表の clone の .git の場所に書いて --settings で渡す（--task が部署に渡すのと
@@ -19,19 +19,19 @@ always の部署の会話は、起動したアカウントが 5 時間か 1 週�
   ターンの終わりまで待ちの列に回り、起動し直さずに止まった後で効いて、窓口が消えたままになりうる。窓口が自分の番の中で打った --move）。
 
 --account に今のアカウントを名指すと、同じアカウントのまま、会社の形の今の起動の設定で起動し直す（持ち主が起動し直してよいと
-答えた、区切りを印さない会話を引き継ぐ部署。受付 93d98b）。部署の窓に会話が見えていれば（窓口と同じく）、ターンの途中か入力フィールドに字が
+答えた、区切りを印さない会話を引き継ぐ部署。タスク番号 93d98b）。部署の窓に会話が見えていれば（窓口と同じく）、ターンの途中か入力フィールドに字が
 在るときは止めずに NOT_NOW で終わる（使用上限で移す --if-limited を除く）。会話の外から打った --move がそうして止まったら
-（--if-changed を除く）、起動し直さなかった訳をその会話に台帳の知らせで渡す。--account を名指したときは、そのアカウントを属性
+（--if-changed を除く）、起動し直さなかった訳をその会話にログの知らせで渡す。--account を名指したときは、そのアカウントを属性
 company.move-to に印し、区切りで --if-changed がそのアカウントで起動し直す（区切りまで待って移す口。2026-10-19 に p3 の 5 部署を手で
 移そうとして、5 つともターンの途中で止まった）。今のアカウントを名指したときも同じく印し、区切りで同じアカウントのまま起動し直す
-（2026-10-20、調べものが自分の会話から同じアカウントで起動し直そうとして、印が残らなかった。受付 c149fa）。
+（2026-10-20、調べものが自分の会話から同じアカウントで起動し直そうとして、印が残らなかった。タスク番号 c149fa）。
 知らせは待ち受けが入力フィールドに打たずに会話へ渡すので、持ち主はその会話の窓で訳を見る（打ちかけの字は消えない）。
 
 --if-limited は、上限に当たって止まったときのフック（limit_hook.py）が付ける。今のアカウントの使用率の控えが上限に達しておらず、
-使える時間帯（設定の hours）の中でもあれば（一時の混み合いの rate_limit）、移さない。移したことは会社の受付箱の台帳に kind moved で残す。
-移さないときと移る先が無いときは、止まった会話をそのままにせず待つ（止まった会話は待ち受けを張らず、ほかに続けさせる物が無い。受付 e33748）。
+使える時間帯（設定の hours）の中でもあれば（一時の混み合いの rate_limit）、移さない。移したことは会社の受信箱のログに kind moved で残す。
+移さないときと移る先が無いときは、止まった会話をそのままにせず待つ（止まった会話は待ち受けを張らず、ほかに続けさせる物が無い。タスク番号 e33748）。
 待つ長さは WAIT から LONGEST の間で、選べるアカウントが無ければ一番早く選べるようになる時刻（accounts.next_look）まで。待った後に見直し、
-今のアカウントが使えれば同じ会話に続きの知らせ（GO_ON）を台帳で渡し（会話の記憶を残す。窓には打たない）、使えずにほかのアカウントが空けば移す。続きの知らせの後も
+今のアカウントが使えれば同じ会話に続きの知らせ（GO_ON）をログで渡し（会話の記憶を残す。窓には打たない）、使えずにほかのアカウントが空けば移す。続きの知らせの後も
 また断られ続けるときは、待つ間を 2 倍ずつ延ばす（LONGEST まで）。待った後に会話がもう動いていれば何もせずにやめ、窓の入力フィールドに
 打ちかけの字が在れば待ち直す。待つ間の一時の誤り（herdr や git に届かない・設定を読めない）と、移す先で起動できなかったときと、
 続きの知らせを渡せなかった（会話を戻せない・起動し直せない）ときも待ち直す。部署を移したときも、新しい会話の初めのターンが断られうる（フックは同じ場所で 10 分の間に
@@ -40,7 +40,7 @@ company.move-to に印し、区切りで --if-changed がそのアカウント�
 （属性 company.limit-hold）が替われば（ターンが誤りなく終わった〔wake_hook.ended_well が外す〕・起動し直した・後から止まった回の
 --move が待ちを引き継いだ）、何もせずにやめる。
 
---if-changed は、待ち受け（wake_hook.py）が付ける。new の部署（役が fresh）では次の頼みを渡す前（6bdc72）、会話を引き継ぐ
+--if-changed は、待ち受け（wake_hook.py）が付ける。new の部署（役が fresh）では次のタスクを渡す前（6bdc72）、会話を引き継ぐ
 部署と本社の窓口では、会話が自分で区切りと印した（--rest）ターンの終わりに、/clear の代わりに走らせる。/clear は会話を空にしても
 起動したときの --model・--effort・--settings を残すので、会社の形の起動の設定を替えても、立っている会話には起動し直すまで効かない。
 会話の中で /model を打つと、そのアカウントの新しい会話の既定まで替わる（持ち主の会話にも効く）ので打たない。会社の形の今の値
@@ -50,11 +50,11 @@ company.move-to に印し、区切りで --if-changed がそのアカウント�
 起動の設定が同じでも、使用上限に当たる前の区切りで、空いているアカウントへ早めに移す（accounts.early）。移すのは、--move の名指し
 （company.move-to）が在るときと、今のアカウントが使える時間帯の外か、終わりまで設定の hours_margin_minutes（既定 30 分）を切ったときと、今のアカウントの 5 時間か週の枠が設定の move_early_percent（既定 93%）に達し、達した枠のどれかが
 move_early_reset_hours（既定 1 時間）より先まで戻らないとき。移る先は、使用率の高い方の枠が move_early_percent に届かないほかの
-アカウントのうち、使用率の順の頭。移る先が無いなどで移さなかった訳は、台帳に kind moved・status skipped で残す。
+アカウントのうち、使用率の順の頭。移る先が無いなどで移さなかった訳は、ログに kind moved・status skipped で残す。
 区切りの印の無い、会話を引き継ぐ部署と窓口は起動し直さない（持ち主と話している途中の会話を切らない。区切りの印は、人がその
 会話に打つと外れる）。区切りで起動し直しても、/clear で空にするのと比べて失う物は無い。前の会話を止めたら、待ち受けが付けた印
 （属性 company.restarting）と区切りの印を外す。待ち受けは --if-changed が終わるのを待ち、印が残っていれば（前の会話を止めずに終わった）、
-頼みを前の会話に渡す（wake_hook.restart_first）。窓口か部署の会話がターンの途中か窓の入力フィールドに打ちかけの字が在って止めなかったときは
+タスクを前の会話に渡す（wake_hook.restart_first）。窓口か部署の会話がターンの途中か窓の入力フィールドに打ちかけの字が在って止めなかったときは
 NOT_NOW（75）で終わり、待ち受けは今の値を残さずに次の区切りで試し直す。入力フィールドの薄字（Claude Code の次の文の候補）は打ちかけと
 数えない（claudex.typed）。
 
@@ -79,13 +79,13 @@ import role_hook  # noqa: E402
 from nodes import accounts, deliver, launch, provision, role  # noqa: E402
 from nodes import wake  # noqa: E402
 
-LIMITED = "使用上限に当たった"   # 台帳の why（--if-limited で移したとき）
-CLOSED = "使える時間帯の外か終わる手前で止まった"   # 台帳の why（--if-limited で、今のアカウントが時間帯で選べないので移したとき）
-CHANGED = "会社の形の起動の設定（model・effort・settings）が替わった"   # 台帳の why（--if-changed で起動し直したとき）
-SAME = "持ち主か窓口が同じアカウントのまま起動し直した"   # 台帳の why（--account に今のアカウントを名指したとき）
-OWN = "部署だけのモデル・effort を替えた"   # 台帳の why（--model・--effort で値を替え、同じアカウントのまま起動し直したとき）
-EARLY = wake.EARLY   # 台帳の why（--if-changed で、使用率の目安か --move の名指しで移したとき・移さなかったとき）
-# 起動し直しても残す頼み元の属性（--task が呼んだ会話で書き直す物）
+LIMITED = "使用上限に当たった"   # ログの why（--if-limited で移したとき）
+CLOSED = "使える時間帯の外か終わる手前で止まった"   # ログの why（--if-limited で、今のアカウントが時間帯で選べないので移したとき）
+CHANGED = "会社の形の起動の設定（model・effort・settings）が替わった"   # ログの why（--if-changed で起動し直したとき）
+SAME = "持ち主か窓口が同じアカウントのまま起動し直した"   # ログの why（--account に今のアカウントを名指したとき）
+OWN = "部署だけのモデル・effort を替えた"   # ログの why（--model・--effort で値を替え、同じアカウントのまま起動し直したとき）
+EARLY = wake.EARLY   # ログの why（--if-changed で、使用率の目安か --move の名指しで移したとき・移さなかったとき）
+# 起動し直しても残す依頼元の属性（--task が呼んだ会話で書き直す物）
 KEEP = ("boss", "boss-account", "boss-session", "boss-pane", "boss-inbox")
 # 前の裏の会話が止まったのを会話の一覧で見る回数（1 回ごとに ports.pause）
 STOP_LOOKS = 20
@@ -93,7 +93,7 @@ STOP_LOOKS = 20
 UNBRANCHED = "作業場のブランチが決まっていない（detached HEAD）ので移さない（--task と同じ道で起動し直せない）"
 NOT_NOW = wake.NOT_NOW   # 今は起動し直さない（ターンの途中・打ちかけの字）。待ち受けが次の区切りで試し直す
 # 今は起動し直さないで終わったときに、その会話の中か待ち受けから打った --move の出力に添える案内（外から打てば、訳を知らせで渡す）
-INSIDE = ("。--account を名指して打てば、次の区切り（new の部署は次の頼みを渡す前、ほかは頼みを納品した後にその会話で --rest を"
+INSIDE = ("。--account を名指して打てば、次の区切り（new の部署は次のタスクを渡す前、ほかはタスクを結果報告した後にその会話で --rest を"
           "打ったターンの終わり）で、待ち受けがそのアカウントで起動し直すよう印す")
 BUSY = ("working", "blocked")   # herdr が会話がターンの途中（動いている・確かめの画面で待つ）と見る状態。/exit を打たない
 # --if-limited が移さずに待つとき、次に見直すまでの最短と最長の秒。最短はフックが続けて走らない間（limit_hook.AGAIN）と同じにする
@@ -101,17 +101,17 @@ BUSY = ("working", "blocked")   # herdr が会話がターンの途中（動い�
 # 選べるアカウントが見込みより早く空くことがあるため
 WAIT = 600
 LONGEST = 3600
-GONE_ON = "使用上限か使える時間帯で止まった会話を、待った後に同じアカウントで続けた"   # 台帳の nudged の行の why
-GONE = "待っている間に部署か窓口が消えた"   # 台帳の moved の行の why（status は skipped。待つのをやめた）
-WAITING = "waiting"   # 台帳の moved の行の status: 移さずに待ち始めた（待った後に、起動し直すか、同じ会話に続きの知らせを渡す）
-# 待った後に、止まった会話へ台帳で渡す続きの知らせ（{account} は今のアカウント）
+GONE_ON = "使用上限か使える時間帯で止まった会話を、待った後に同じアカウントで続けた"   # ログの nudged の行の why
+GONE = "待っている間に部署か窓口が消えた"   # ログの moved の行の why（status は skipped。待つのをやめた）
+WAITING = "waiting"   # ログの moved の行の status: 移さずに待ち始めた（待った後に、起動し直すか、同じ会話に続きの知らせを渡す）
+# 待った後に、止まった会話へログで渡す続きの知らせ（{account} は今のアカウント）
 GO_ON = ("続きの知らせです: 前のターンは、提供元が要求を断った誤り（使用上限・使える時間帯の外・同時の要求の超過など）で途中で止まった。"
          "アカウント {account} がまた使えるようになったので、止まった所から続ける。もう続けて済ませていれば、何もせずにこのターンを終える")
 
 
 def move(a, ports, cwd, task):
     """--move。終了の値。--if-limited で移さずに待つと決めたら、決めた時刻まで待って見直す（_once が待ちを返す間、繰り返す）。
-    見直す前に、待っている部署か窓口が消えていれば（_gone）、台帳に訳を残して 0 で終える。"""
+    見直す前に、待っている部署か窓口が消えていれば（_gone）、ログに訳を残して 0 で終える。"""
     token = held = None
     while True:
         if token and held:
@@ -138,10 +138,10 @@ def _watched(dept, company):
 
 
 def _gone(held, token, ports):
-    """待っている部署か窓口が消えた（作業場が無いか、部署の属性 company.role が無い）なら、台帳に kind moved・status skipped で訳を
+    """待っている部署か窓口が消えた（作業場が無いか、部署の属性 company.role が無い）なら、ログに kind moved・status skipped で訳を
     残して 0。待ちの印（company.limit-hold）がもう token でなければ、_once と同じく何もせずに 0。居て印もそのままか、作業場の属性を
     読めなければ None（読めないのは一時の誤りと見て待ち続ける）。宛先は herdr の一覧から引くので、畳まれた部署は引けず、その誤りを
-    一時の誤りと見て 10 分ごとに見直し続けた（works-factory で約 2254 分。受付 5b5019）。そこで herdr を通さずに作業場を見る。"""
+    一時の誤りと見て 10 分ごとに見直し続けた（works-factory で約 2254 分。タスク番号 5b5019）。そこで herdr を通さずに作業場を見る。"""
     place = held["place"]
     if os.path.isdir(place):
         try:
@@ -165,7 +165,7 @@ def _gone(held, token, ports):
                     {"kind": "moved", "at": ports.now(), "name": held["name"], "path": place, "from": None, "to": None,
                      "why": GONE, "status": "skipped", "detail": detail})
     except Exception as e:   # noqa: BLE001
-        print(f"台帳に書けなかった（{type(e).__name__}: {e}）", file=sys.stderr)
+        print(f"ログに書けなかった（{type(e).__name__}: {e}）", file=sys.stderr)
     print(detail)
     return 0
 
@@ -324,7 +324,7 @@ def _set_own(a, ports, company, dept, own, notes):
     if not a.dry_run:
         provision.mark(dept["path"], company["root"], own, ports.git)
     notes.append(f"{where} の部署だけの値を {said} に{'する（--dry-run なので書かない）' if a.dry_run else 'した'}（属性 "
-                 + "・".join(f"company.{k}" for k in own) + "）。今起動し直せなければ、次の区切り（new の部署は次の頼みを渡す前、"
+                 + "・".join(f"company.{k}" for k in own) + "）。今起動し直せなければ、次の区切り（new の部署は次のタスクを渡す前、"
                  "ほかはその会話で --rest を打ったターンの終わり）で待ち受けが起動し直す")
     return {**dept, "attrs": {**attrs, **own}}
 
@@ -384,7 +384,7 @@ def _tries(inbox, place, now):
 
 def _hold(ports, company, dept, ranked, mine, notes, why, token):
     """--if-limited で移さずに待つ。初めて待つ（token が None）ときは、待ちの印（company.limit-hold）をこの処理の字で書き（前に待って
-    いた処理は、印が替わったのを見てやめる）、台帳に kind moved・status waiting で残す。{"until", "token"}。"""
+    いた処理は、印が替わったのを見てやめる）、ログに kind moved・status waiting で残す。{"until", "token"}。"""
     attrs = dept["attrs"]
     now = ports.now()
     inbox = deliver.inbox_of(ports.git.common_dir(company["root"]))
@@ -403,11 +403,11 @@ def _hold(ports, company, dept, ranked, mine, notes, why, token):
 
 def _go_on(ports, accounts_, sessions_, company, dept, mine, notes, token):
     """待った後に、止まった会話（部署か窓口）へ続きの知らせ（GO_ON）を渡す。窓には打たず（持ち主 2026-11-01「herdrが逆に直でうたれると
-    まずい。裏で送ってほしい」。受付 9dccfe・7714db）、宛先「会社/名前」への台帳の知らせ（kind say）で置き、待ち受けに渡させる。
+    まずい。裏で送ってほしい」。タスク番号 9dccfe・7714db）、宛先「会社/名前」へのログの知らせ（kind say）で置き、待ち受けに渡させる。
     誤りで終わったターンでは Stop のフックが走らず、止まった会話に待ち受けは居ないので、部署なら、窓に会話が居なければ attach で戻し
     （orders.revive）、居れば裏の会話を止めて attach で起動し直し（orders.restart_quiet）、戻った会話の始まりの待ち受けが渡す。
     窓口は手前の会話で裏で起動し直せないので、置くだけにする（窓口の会話の次のターンの終わりに張られる待ち受けが渡す）。
-    知らせは待ちの印の字（token）を受付にして 1 度だけ置き、起動し直せずに待ち直した回は置き直さない。台帳に kind nudged で残す。
+    知らせは待ちの印の字（token）をタスク番号にして 1 度だけ置き、起動し直せずに待ち直した回は置き直さない。ログに kind nudged で残す。
     会話が動いていれば置かずにやめ、入力フィールドに人の打ちかけの字が在れば待ち直す（起動し直すと消える）。終了の値か待ち。"""
     attrs = dept["attrs"]
     where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
@@ -440,20 +440,20 @@ def _go_on(ports, accounts_, sessions_, company, dept, mine, notes, token):
         status, said = "failed", "部署の名前（company.name）か作業場の git の場所が無いので、続きの知らせの宛先を作れない"
     deliver.log(inbox, {**row, "status": status, "detail": said})
     if status == "failed":
-        # 渡せなかった（戻せない・起動し直せない）: 印を残して待ち直す（試した回に数えるので、待つ間は延びていく）。知らせは台帳に残る
+        # 渡せなかった（戻せない・起動し直せない）: 印を残して待ち直す（試した回に数えるので、待つ間は延びていく）。知らせはログに残る
         now = ports.now()
         until = now + min(WAIT * 2 ** _tries(inbox, dept["path"], now), LONGEST)
         print("\n".join(notes + [f"待つ: {where} の止まった会話に続きの知らせを渡せなかった（{said}）。"
                                  f"{time.strftime('%H:%M', time.localtime(until))} に見直す"]))
         return {"until": until, "token": token}
-    print("\n".join(notes + [f"{where}: 止まった会話への、アカウント {mine['name']} のまま続ける知らせを台帳に置いた（窓には打たない。{said}）"]))
+    print("\n".join(notes + [f"{where}: 止まった会話への、アカウント {mine['name']} のまま続ける知らせをログに置いた（窓には打たない。{said}）"]))
     _unhold(dept, company, token, ports)
     return 0
 
 
 def _relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, notes, cwd=None, early_why=None, hold=None):
-    """前の会話を止めて、アカウント chosen で起動し直し、台帳に kind moved で残す。終了の値。cwd は --move を打った場所
-    （その会話の外から打って、今は起動し直さないで終わったら、訳をその会話に知らせる）。early_why は区切りで早めに移す訳（台帳に添える）。
+    """前の会話を止めて、アカウント chosen で起動し直し、ログに kind moved で残す。終了の値。cwd は --move を打った場所
+    （その会話の外から打って、今は起動し直さないで終わったら、訳をその会話に知らせる）。early_why は区切りで早めに移す訳（ログに添える）。
     hold は起動する前に書く待ちの印（company.limit-hold）の字（None なら外す）。"""
     attrs = dept["attrs"]
     old = attrs.get("account")
@@ -475,10 +475,10 @@ def _relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, n
         # 先も覚えたまま足す（1 つだけ覚えると、2 つの先を交互に選び直す）
         provision.mark(dept["path"], company["root"], {wake.MOVE_KEPT: accounts.kept_with(attrs.get(wake.MOVE_KEPT), chosen)}, ports.git)
     if rc == NOT_NOW and not (a.if_changed or a.if_limited) and a.account:
-        # 区切りまで待って移す（待ち受けの --if-changed が、new の部署は次の頼みを渡す前、ほかは --rest のターンの終わりに移す。
+        # 区切りまで待って移す（待ち受けの --if-changed が、new の部署は次のタスクを渡す前、ほかは --rest のターンの終わりに移す。
         # 今のアカウントを名指したなら、同じアカウントのまま起動し直す）
         provision.mark(dept["path"], company["root"], {wake.MOVE_TO: chosen}, ports.git)
-        said += ("。次の区切り（new の部署は次の頼みを渡す前、ほかは" + ("頼みを納品した後に " if chosen == old else "")
+        said += ("。次の区切り（new の部署は次のタスクを渡す前、ほかは" + ("タスクを結果報告した後に " if chosen == old else "")
                  + f"その会話で --rest を打ったターンの終わり）で{'起動し直す' if chosen == old else '移す'}よう印した（属性 company.{wake.MOVE_TO}）")
     if rc == NOT_NOW and not (a.if_changed or a.if_limited) and cwd and not filex.inside(cwd, dept["path"]):
         told = _tell(inbox, company["name"], dept, old, chosen, said, ports)
@@ -491,25 +491,25 @@ def _relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, n
 
 
 def _tell(inbox, company_name, dept, old, chosen, said, ports):
-    """今は起動し直さないで止めた訳を、起動し直そうとした会話に台帳の知らせで渡す（待ち受けが入力フィールドに打たずに会話へ渡すので、
+    """今は起動し直さないで止めた訳を、起動し直そうとした会話にログの知らせで渡す（待ち受けが入力フィールドに打たずに会話へ渡すので、
     持ち主はその会話の窓で訳を見る）。待ち受けが居ないか張った跡も無ければ渡さない（--note と同じ見方）。出す行。"""
     to, heard = orders.listener(inbox, company_name, dept["attrs"].get("name"))
     if not (to and (heard or wake.has_history(inbox, ports.git.git_dir(dept["path"])))):
         return f"注記: {to or '名前の無い会話'} には待ち受けの跡が無いので、起動し直さなかった訳を知らせていない"
     if chosen == old:
         text = (f"知らせ（返事は要らない）: この会話を --move で同じアカウント {chosen} のまま起動し直そうとしたが、止めた（{said}）。"
-                "次の区切り（new の部署は次の頼みを渡す前、ほかは頼みを納品した後にこの会話で dispatch.py --rest を打ったターンの"
+                "次の区切り（new の部署は次のタスクを渡す前、ほかはタスクを結果報告した後にこの会話で dispatch.py --rest を打ったターンの"
                 f"終わり）で、待ち受けが同じアカウント {chosen} のまま、会社の形の今の起動の設定で起動し直す")
     else:
         text = (f"知らせ（返事は要らない）: この会話を --move でアカウント {chosen} へ移して起動し直そうとしたが、止めた（{said}）。"
-                "区切り（new の部署は次の頼みを渡す前、ほかはこの会話で dispatch.py --rest を打ったターンの終わり）で、"
-                f"待ち受けがアカウント {chosen} へ移す。頼みの途中でも、区切りのよい所で作業場の git ディレクトリ（git rev-parse --git-dir）の"
-                f" {wake.HANDOFF} に引継ぎ（済んだこと・次の手）を書いて --rest を打てば、そのターンの終わりに移り、新しい会話が頼みを続ける")
+                "区切り（new の部署は次のタスクを渡す前、ほかはこの会話で dispatch.py --rest を打ったターンの終わり）で、"
+                f"待ち受けがアカウント {chosen} へ移す。タスクの途中でも、区切りのよい所で作業場の git ディレクトリ（git rev-parse --git-dir）の"
+                f" {wake.HANDOFF} に引継ぎ（完了したこと・次の手）を書いて --rest を打てば、そのターンの終わりに移り、新しい会話がタスクを続ける")
     try:
         deliver.log(inbox, wake.notice(to, None, wake.NOTE, None, text, ports.now()))
     except OSError as e:
         return f"注記: 止めた訳を {to} の会話に知らせられなかった（{e}）"
-    return f"注記: 止めた訳を {to} の会話に台帳の知らせで渡した（持ち主はその会話の窓で見る）"
+    return f"注記: 止めた訳を {to} の会話にログの知らせで渡した（持ち主はその会話の窓で見る）"
 
 
 def _restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
@@ -529,7 +529,7 @@ def _restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
         print("\n".join(notes + ["止めた: 起動し直すには、読める dispatch の設定が要る（アカウントと使用率の上限を読む）"]))
         return 2
     if _unbranched(dept):
-        # 待ち受けは今の会話に頼みを渡す（前の会話を止めていない）
+        # 待ち受けは今の会話にタスクを渡す（前の会話を止めていない）
         print("\n".join(notes + [f"起動し直さない: {where} は{UNBRANCHED}"]))
         return 0
     if not a.dry_run:
@@ -550,7 +550,7 @@ def _restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
     # 使用上限に当たる前の区切りで、空いているアカウントへ早めに移す（上限で移す --if-limited はターンの途中で切られ、そのターンの作業が消える）
     early = accounts.early(ranked, old, cfg.early_percent, cfg.early_reset_hours, now, attrs.get(wake.MOVE_TO), attrs.get(wake.MOVE_KEPT))
     if early and early["to"] is None and not a.dry_run:
-        # 移さなかった訳を台帳に残す（同じ訳は 1 度だけ）。待ち受けが同じ訳で何度も打たないよう、名指しの印は外す
+        # 移さなかった訳をログに残す（同じ訳は 1 度だけ）。待ち受けが同じ訳で何度も打たないよう、名指しの印は外す
         seen = f"{old}/{early['kind']}"
         if attrs.get(wake.MOVE_SKIPPED) != seen:
             deliver.log(deliver.inbox_of(ports.git.common_dir(company["root"])),
@@ -585,7 +585,7 @@ def _restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
 
 
 def _first_text(attrs, dept, old, chosen, why, head):
-    """起動し直した会話への最初の文。会話の記憶は引き継がないので、続きへ戻る手がかり（頼みとブランチ）を渡す。"""
+    """起動し直した会話への最初の文。会話の記憶は引き継がないので、続きへ戻る手がかり（タスクとブランチ）を渡す。"""
     ask = attrs.get("ask")
     pending = ask and attrs.get("delivered") != ask
     file = os.path.join(attrs.get("boss-inbox") or "", f"{ask}-ask.md") if pending else None
@@ -598,18 +598,18 @@ def _first_text(attrs, dept, old, chosen, why, head):
                  f"前の会話（アカウント {old or '-'}）を、アカウント {chosen} へ移して起動し直した（--move）。") + "前の会話の記憶は引き継いでいない。"
     if head:
         head_line += (f" まず、この会話の中から works-dispatch の --desk {attrs.get('name') or ''} を打って、窓口の席をこの会話に移す。"
-                      "次に、受付箱の台帳（log.jsonl）と、本社の属性の頼み（company.ask）から、受けていた仕事の続きへ戻る。")
+                      "次に、受信箱のログ（log.jsonl）と、本社の属性のタスク（company.ask）から、受けていた仕事の続きへ戻る。")
     if pending:
-        head_line += (f" 受けている頼みは受付 {ask}（本文: {file if file and os.path.isfile(file) else '受付箱の ' + ask + '-ask.md'}）。"
+        head_line += (f" 受けているタスクはタスク番号 {ask}（本文: {file if file and os.path.isfile(file) else '受信箱の ' + ask + '-ask.md'}）。"
                       f"作業場のブランチ {dept['branch'] or '-'} の commit と差分（git status・git log）から、続きを再開する。")
     elif not head:
-        head_line += " 受けている頼みは無い。次の頼みを待つ。"
+        head_line += " 受けているタスクは無い。次のタスクを待つ。"
     return head_line
 
 
 def _handoff_line(path):
     """前の会話が書いた引継ぎ（wake.HANDOFF）が在れば、最初の文に足す一文。引継ぎは書いた時刻の名前（handoff-<時刻>.md）に替えて
-    退け、退けた先を指す（残すと、後の頼みの --move がその頼みの物でない引継ぎを指し続ける）。名前を替えられなければ、元の場所を指す。"""
+    退け、退けた先を指す（残すと、後のタスクの --move がそのタスクの物でない引継ぎを指し続ける）。名前を替えられなければ、元の場所を指す。"""
     try:
         at = time.localtime(os.path.getmtime(path))
     except OSError:
@@ -651,14 +651,14 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
             if not any(s.get("name") == attrs.get("name") and s.get("state") not in ("done", "failed", "stopped") for s in items):
                 break
             ports.pause()
-    # 止めた後の属性で続ける。読んだ後、止めるまでの間に前の会話の待ち受けが順番待ちの頼みを渡していれば（属性の頼みと頼み元を
-    # 書き替えてから会話を起動する）、渡した字は止めた会話と一緒に消えるので、その頼みを最初の文で渡し、頼み元も今の物を残す
+    # 止めた後の属性で続ける。読んだ後、止めるまでの間に前の会話の待ち受けが順番待ちのタスクを渡していれば（属性のタスクと依頼元を
+    # 書き替えてから会話を起動する）、渡した字は止めた会話と一緒に消えるので、そのタスクを最初の文で渡し、依頼元も今の物を残す
     try:
         attrs = ports.attrs(dept["path"]) or attrs
     except (gitx.GitError, OSError):
         pass
     # 新しい会話の待ち受けが、前の会話の id を見て待たないことの無いよう、会話の id を消してから起動する（--task が新しい id を書く）
-    # 前の会話は止まったので、--if-changed の待ち受けの印も外す（新しい会話の待ち受けがすぐ渡す）。new の部署で頼みを納品し
+    # 前の会話は止まったので、--if-changed の待ち受けの印も外す（新しい会話の待ち受けがすぐ渡す）。new の部署でタスクを結果報告し
     # 終えていれば、空にした印も書く（起動し直した会話は空なので、最初の文のターンの終わりに /clear を打たない）
     ask = attrs.get("ask")
     done = ask and attrs.get("delivered") == ask and attrs.get("fresh") == role.FRESH

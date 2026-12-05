@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""ledger ノード: 受付箱の台帳（log.jsonl の行。会社をまたいで足し合わせた物）から、頼みの木と、頼みごとの今の状態を組み立てる射影。
+"""ledger ノード: 受信箱のログ（log.jsonl の行。会社をまたいで足し合わせた物）から、タスクの木と、タスクごとの今の状態を組み立てる射影。
 外には書かない。
 
-正本は台帳の行で、ここが作る物（頼みの木と状態）は保存しない。開くたびに台帳を頭から読み直して作る（Fowler の Complete Rebuild、
+正本はログの行で、ここが作る物（タスクの木と状態）は保存しない。開くたびにログを頭から読み直して作る（Fowler の Complete Rebuild、
 Marten の Live の射影）。行の形・種類・つなぎ方の決まりは docs/ledger.md。
 
-- 頼み: kind ask の行の id（受付番号）。同じ受付の行が 2 つの会社の台帳に在ることがある（頼んだ会社と受けた会社）ので、id で 1 つにまとめる。
-- 状態: 頼みごとに、状態を変える行を時刻の順に当て、最後に当たった物（Linear の "based on the last emitted activity" と同じ考え）。
-  済・取り下げ・回した（forwarded）は終わりで、後の行で戻さない。状態の名前と、JSCalendar の Task の progress への対応は STATES。
-- 親: 頼みの行の cause（その頼みを打った場所が、そのとき受けていた頼み。Marten・KurrentDB の causation id）、--forward で回した
-  forwarded の行（回した元が親）。cause のフィールドの無い古い行は、打った場所と名前が同じ部署が、その時より前に最後に受けた頼みを親と見る
-  （wake_hook.open_children と同じ見分け。parent_by は inferred）。頼みの行の causes（束の合図で回した頼み）の頼みにも子として並べる
+- タスク: kind ask の行の id（タスク番号）。同じタスク番号の行が 2 つの会社のログに在ることがある（頼んだ会社と受けた会社）ので、id で 1 つにまとめる。
+- 状態: タスクごとに、状態を変える行を時刻の順に当て、最後に当たった物（Linear の "based on the last emitted activity" と同じ考え）。
+  完了・中止・回した（forwarded）は終わりで、後の行で戻さない。状態の名前と、JSCalendar の Task の progress への対応は STATES。
+- 親: タスクの行の cause（そのタスクを打った場所が、そのとき受けていたタスク。Marten・KurrentDB の causation id）、--forward で回した
+  forwarded の行（回した元が親）。cause のフィールドの無い古い行は、打った場所と名前が同じ部署が、その時より前に最後に受けたタスクを親と見る
+  （wake_hook.open_children と同じ見分け。parent_by は inferred）。タスクの行の causes（束の合図で回したタスク）のタスクにも子として並べる
   （木の親は cause の 1 つのまま）。
-- 続き: 納品の残った疑問の担当者が受付番号なら、その頼みを続き（follows）に結ぶ。リマインダーの受付なら、リマインダーの続き
-  （reminders。頼みの木には入れない）に結ぶ。担当者が部署や持ち主の物は questions に残すだけで、開いている物には数えない（閉じる行が
-  台帳に無いため）。
-- 開いているか（open）: 自分が終わっていないか、子か続きのどれかが開いているか、続きのリマインダーが閉じていない。届かなかった頼み（failed）は、打った会話がその場で
+- 続き: 結果報告の未解決の質問の担当者がタスク番号なら、そのタスクを続き（follows）に結ぶ。リマインダーの番号なら、リマインダーの続き
+  （reminders。タスクの木には入れない）に結ぶ。担当者が部署や持ち主の物は questions に残すだけで、開いている物には数えない（閉じる行が
+  ログに無いため）。
+- 開いているか（open）: 自分が終わっていないか、子か続きのどれかが開いているか、続きのリマインダーが閉じていない。届かなかったタスク（failed）は、打った会話がその場で
   知るので、開いている物に数えない。
 """
 
@@ -26,42 +26,44 @@ import re
 
 SCHEMA = 1
 
-# 頼みの状態。値は (画面の字, JSCalendar〔RFC 8984〕の Task の progress)
+# タスクの状態。値は (画面の字, JSCalendar〔RFC 8984〕の Task の progress)
 STATES = {
     "queued": ("順番待ち", "needs-action"),
-    "working": ("動いている", "in-process"),
-    "waiting": ("答え待ち", "in-process"),
-    "done": ("済", "completed"),
-    "dropped": ("取り下げ", "cancelled"),
-    "failed": ("届かず", "failed"),
+    "working": ("進行中", "in-process"),
+    "waiting": ("回答待ち", "in-process"),
+    "done": ("完了", "completed"),
+    "dropped": ("中止", "cancelled"),
+    "failed": ("失敗", "failed"),
 }
 FINAL = ("done", "dropped")
+# 前の画面の字（2026-12-06 に用語集 docs/glossary.md の語へ替えた。前の字で打った --state も通す）
+OLD_STATE_WORDS = {"動いている": "working", "答え待ち": "waiting", "済": "done", "取り下げ": "dropped", "届かず": "failed"}
 
-# 台帳の行の種類（kind）と、行が指す頼みの受付を持つフィールド。None は頼みを指さない行（部署やツールの出来事）。
-# 知らせ（to が字の行。宛先の待ち受けが拾う）の id は、どの種類でも頼みか足しの受付（リマインダーの知らせならリマインダーの受付。
-# 頼みを指さない知らせは None）
+# ログの行の種類（kind）と、行が指すタスク番号を持つフィールド。None はタスクを指さない行（部署やツールの出来事）。
+# 知らせ（to が字の行。宛先の待ち受けが拾う）の id は、どの種類でもタスクか足しの番号（リマインダーの知らせならリマインダーの番号。
+# タスクを指さない知らせは None）
 KINDS = {
-    "ask": "id",          # 頼んだ（status: sent 届いた・queued 順番待ちに積んだ・failed 届かなかった）。cause は親の頼み
+    "ask": "id",          # 頼んだ（status: sent 届いた・queued 順番待ちに積んだ・failed 届かなかった）。cause は親のタスク
     "queued": "id",       # 知らせ: 順番待ちに積んだ
-    "handed": "id",       # 待ち受けが順番待ちの頼みを部署の会話に渡した
+    "handed": "id",       # 待ち受けが順番待ちのタスクを部署の会話に渡した
     "held": "id",         # 待ち受けが渡さずに待った（detail に訳）
     "taken": "id",        # 順番待ちから取り出した（--take。その場で受けたなら動いている）
     "reordered": "id",    # 順番待ちの先頭に回した（--first）
-    "withdrawn": "id",    # 頼みを取り下げた（--withdraw。順番待ちに無い物は was に前の状態、why に訳）
-    "forwarded": "id",    # 受けた頼み（id）を回して閉じた。child が回した先の頼み
-    "deliver": "ask",     # 納品した（id は要約のファイルの受付、ask が頼み。for は回して閉じた頼みへの返し、parked は保留にした頼みへの返し、
-                          # status self は頼み元がこの部署自身で知らせずに閉じた）。知らせの行は id が頼み
-    "note": "ask",        # 足した（id は足しの受付、ask が頼み）
-    "say": None,          # 頼みに結び付かない、返事の要らない知らせを送った（--say。id は知らせの受付で、頼みではない）
-    "waiting": "id",      # 部署が頼みを人の答え待ちと印した（--wait。why に訳。parked は --park で保留にして次の頼みを受けた）
-    "resumed": "id",      # 人の文で答え待ちの印が外れた
+    "withdrawn": "id",    # タスクを中止した（--withdraw。順番待ちに無い物は was に前の状態、why に訳）
+    "forwarded": "id",    # 受けたタスク（id）を回して閉じた。child が回した先のタスク
+    "deliver": "ask",     # 結果報告した（id は要約のファイルの番号、ask がタスク。for は回して閉じたタスクへの返し、parked は保留にしたタスクへの返し、
+                          # status self は依頼元がこの部署自身で知らせずに閉じた）。知らせの行は id がタスク
+    "note": "ask",        # 足した（id は足しの番号、ask がタスク）
+    "say": None,          # タスクに結び付かない、返事の要らない知らせを送った（--say。id は知らせの番号で、タスクではない）
+    "waiting": "id",      # 部署がタスクを人の回答待ちと印した（--wait。why に訳。parked は --park で保留にして次のタスクを受けた）
+    "resumed": "id",      # 人の文で回答待ちの印が外れた
     "nudged": "id",       # 止まった部署を動かした（--nudge）
-    "knot": "id",         # 返事待ちの輪をほどくため、輪の頼みを --take で回した
+    "knot": "id",         # 回答待ちの輪をほどくため、輪のタスクを --take で回した
     "start": "id",        # 起動方法の有る受け持ちを起動した（--start・--due）
     "moved": None,        # 部署の会話を別のアカウントで起動し直した（--move）
-    "followed": None,     # 待ち受けが always の部署の作業場をメインブランチの先頭へ進めた・進めなかった（detail に訳、next に順番待ちの先頭の頼み。wake_hook.follow_main）
-    "keepalive": None,    # 待ち受けが仕事の終わらない部署・窓口に keepalive を送った（ask に受けている頼み、sent に何回目か、
-                          # tasks に待つ物〔裏の処理の id、受けた頼みの ask:<受付>、出した頼みの child:<受付>、保留の頼みの parked:<受付>〕。
+    "followed": None,     # 待ち受けが always の部署の作業場をメインブランチの先頭へ進めた・進めなかった（detail に訳、next に順番待ちの先頭のタスク。wake_hook.follow_main）
+    "keepalive": None,    # 待ち受けが仕事の終わらない部署・窓口に keepalive を送った（ask に受けているタスク、sent に何回目か、
+                          # tasks に待つ物〔裏の処理の id、受けたタスクの ask:<タスク番号>、出したタスクの child:<タスク番号>、保留のタスクの parked:<タスク番号>〕。
                           # 借りるか買うかの部品が答えたら spent に送った費用の累計〔ドル〕と reason に部品の訳、答えなければ limit に上限と
                           # fixed に答えない訳。compact に compact を打たなかった・打った訳〔部品の reason か聞けなかった訳〕。
                           # status stopped は止めた〔部品が buy と答えたか上限〕、skipped は送らなかった〔detail に訳〕、asked は keepalive の
@@ -70,27 +72,27 @@ KINDS = {
                           # 行で when が turn-end なのは、keepalive の時刻でなくターンの終わりの判断〔Warm._turn_end〕。answered の行の
                           # reply は問いへの答えの種類〔focus・skip・end・none〕、skipped の行の reply は読めなかった訳〔unreadable・
                           # interrupted〕。wake_hook.Warm・warm_for・consult_answer・compact_turn）。
-                          # 機械が書くので、頼みの更新の時刻を進めない
+                          # 機械が書くので、タスクの更新の時刻を進めない
     "compact": None,      # compact の判断と打った口（計画 docs/specs/2026-10-25-compact-restart-plan.md の 6 の足す 7）。status marked・declined は
                           # --compact が印を付けた・付けなかった〔worth・why・context・spent・compact_cost・reason〕、compacted は compact を
                           # 打った〔mouth が mark・keepalive・forced、focus は焦点付きか、when が turn-end ならターンの終わり〕。
-                          # wake_hook.compact_log・orders.compact_here。機械が書くので、頼みの更新の時刻を進めない
+                          # wake_hook.compact_log・orders.compact_here。機械が書くので、タスクの更新の時刻を進めない
     "hopped": None,       # 前の版の待ち受けが、今入っている版の待ち受けに替わった（from・to に版の置き場。wake_hook.newer_self）
     "retired": None,      # 畳む部署を畳んだ（--retire）
     "retiring": None,     # 終わりの印の部署が裏の処理を残してターンを終えたので、待ち受けが畳むのを待った（status waiting）・猶予
                           # （wake.RETIRE_GRACE）を過ぎて会話ごと止めて畳んだ（status late）。tasks に残った裏の処理。wake_hook.checker
     "call": None,         # 機械窓口のツールを呼んで片づいた（--call）。status failed はツールを走らせる場所を作れず走らせなかった（why に訳）
     "miss": None,         # 機械窓口のツールが片づかなかった
-    "remind": None,       # リマインダーを立てた（--remind。id はリマインダーの受付で、頼みではない。nodes/remind）
+    "remind": None,       # リマインダーを立てた（--remind。id はリマインダーの番号で、タスクではない。nodes/remind）
     "reminded": None,     # 見る時の来たリマインダーを担当者に知らせた（--due）
     "remind-done": None,  # リマインダーを閉じた（--remind-done）
-    "settled": None,      # 持ち主が担当者の残った疑問を閉じた（--settle。deliver に納品の受付、ask に頼み、n に閉じた問いの番号〔無ければ
-                          # その納品の持ち主の問いの全部〕、why に訳。board.py）
-    "goal": None,         # 目標を立てた・直した（--goal・--goal-set・--goal-import。id は目標の id〔g- と 16 進の 6 文字〕で、頼みではない。
+    "settled": None,      # 持ち主が担当者の未解決の質問を閉じた（--settle。deliver に結果報告の番号、ask にタスク、n に閉じた問いの番号〔無ければ
+                          # その結果報告の持ち主の問いの全部〕、why に訳。board.py）
+    "goal": None,         # 目標を立てた・直した（--goal・--goal-set・--goal-import。id は目標の id〔g- と 16 進の 6 文字〕で、タスクではない。
                           # 同じ id の行を時刻の順に当て、行に在るフィールドだけ上書きする。parent が親の目標〔2 段まで〕。nodes/goal）
-    "goal_update": None,  # 目標の進みの一言（--goal-update。goal が目標の id、ask は任意で、どの頼みについての記録か。頼みの状態は変えない）
-    "goal_link": None,    # 頼みを目標に結んだ・外した（--ask … --under・--goal-link。ask が頼み、goal が目標の id か null〔外す〕。
-                          # 1 つの頼みについては一番新しい行が効く。頼みの状態は変えない。nodes/goal.links）
+    "goal_update": None,  # 目標の進みの一言（--goal-update。goal が目標の id、ask は任意で、どのタスクについての記録か。タスクの状態は変えない）
+    "goal_link": None,    # タスクを目標に結んだ・外した（--ask … --under・--goal-link。ask がタスク、goal が目標の id か null〔外す〕。
+                          # 1 つのタスクについては一番新しい行が効く。タスクの状態は変えない。nodes/goal.links）
     "handover": None,     # 部署か窓口の受け持ちをほかの部署へ移した（--handover。status は started と done。nodes/handover.py）。
                           # 移すときに写し直した知らせの行は、元の行の種類のまま handover に引き継ぎの id、copied に元の行の鍵を持つ
 }
@@ -99,7 +101,7 @@ SHORT_ID = re.compile(r"(?<![0-9a-f-])[0-9a-f]{6}(?![0-9a-f])")
 
 
 def subject(row):
-    """行が指す頼みの受付（無ければ None）。"""
+    """行が指すタスク番号（無ければ None）。"""
     field = KINDS.get(row.get("kind"))
     if isinstance(row.get("to"), str):   # 知らせの行
         return row.get("id")
@@ -107,8 +109,8 @@ def subject(row):
 
 
 def merge(*groups):
-    """いくつかの台帳の行を 1 つの並びにする（時刻の順。同じ中身の行は 1 つ。回した行や足しの行は、打った会社と頼み元の会社の
-    台帳の両方に書くため）。"""
+    """いくつかのログの行を 1 つの並びにする（時刻の順。同じ中身の行は 1 つ。回した行や足しの行は、打った会社と依頼元の会社の
+    ログの両方に書くため）。"""
     seen, out = set(), []
     for rows in groups:
         for r in rows:
@@ -120,7 +122,7 @@ def merge(*groups):
 
 
 def inboxes_in(rows):
-    """行が指すほかの受付箱（本文のファイルの置き場と、頼み元の受付箱）の並び。会社をまたいで台帳をたどるのに使う。"""
+    """行が指すほかの受信箱（本文のファイルの置き場と、依頼元の受信箱）の並び。会社をまたいでログをたどるのに使う。"""
     found = []
     for r in rows:
         boss = r.get("boss") if isinstance(r.get("boss"), dict) else {}
@@ -134,8 +136,8 @@ def inboxes_in(rows):
 
 
 def places_in(rows):
-    """行が指す作業場（頼みの宛先の場所・打った場所・渡した場所）の並び。その会社の受付箱を git から引くのに使う（片方の会社から
-    だけ頼んだ相手の台帳は、行の本文のファイルからはたどれないため）。"""
+    """行が指す作業場（タスクの宛先の場所・打った場所・渡した場所）の並び。その会社の受信箱を git から引くのに使う（片方の会社から
+    だけ頼んだ相手のログは、行の本文のファイルからはたどれないため）。"""
     found = []
     for r in rows:
         to = r.get("to") if isinstance(r.get("to"), dict) else {}
@@ -147,7 +149,7 @@ def places_in(rows):
 
 
 def received_at(rows, i):
-    """頼み i を最後に受けた（か、受ける）作業場のパス（無ければ None）。宛先の作業場（ask の行の to.path。届かなかった行は除く）と、
+    """タスク i を最後に受けた（か、受ける）作業場のパス（無ければ None）。宛先の作業場（ask の行の to.path。届かなかった行は除く）と、
     待ち受けが渡した場所（handed の行の place）のうち、時刻の順で最後の物。"""
     place = None
     for r in rows:
@@ -173,7 +175,7 @@ def _inside(at, root):
 
 
 def _short(asks, h):
-    """担当者の字の 6 桁の短い受付番号を、頼みの受付に引く（ちょうど 1 つに当たるときだけ）。holders のフィールドの無い古い納品の行にだけ使う。"""
+    """担当者の字の 6 桁の短いタスク番号を、タスク番号に引く（ちょうど 1 つに当たるときだけ）。holders のフィールドの無い古い結果報告の行にだけ使う。"""
     for m in SHORT_ID.findall(h):
         hits = [i for i in asks if i.endswith("-" + m)]
         if len(hits) == 1:
@@ -182,11 +184,11 @@ def _short(asks, h):
 
 
 def build(rows, title_of=None, questions_of=None, reminders=None):
-    """行の並び（merge した物）から射影 {"schema", "tasks": {受付: 頼み}, "roots": [受付], "reminders": {受付: リマインダー}} を作る。
-    reminders は同じ行の remind.project の物（{受付: リマインダー}。流れの側が渡す。省けば結ばない）で、頼みの木には入れず、納品の
-    残った疑問の担当者に書かれた物を頼みの reminders に結ぶ。題は頼みの行の title。title_of(本文のファイル) は
+    """行の並び（merge した物）から射影 {"schema", "tasks": {タスク番号: タスク}, "roots": [タスク番号], "reminders": {タスク番号: リマインダー}} を作る。
+    reminders は同じ行の remind.project の物（{タスク番号: リマインダー}。流れの側が渡す。省けば結ばない）で、タスクの木には入れず、結果報告の
+    未解決の質問の担当者に書かれた物をタスクの reminders に結ぶ。題はタスクの行の title。title_of(本文のファイル) は
     題を返し、title の無い古い行にだけ使う。
-    questions_of(納品の行) は残った疑問の担当者の並び [{"holder", "ask"}]（行の holders のフィールドと同じ形）を返す。holders のフィールドの無い古い行に
+    questions_of(結果報告の行) は未解決の質問の担当者の並び [{"holder", "ask"}]（行の holders のフィールドと同じ形）を返す。holders のフィールドの無い古い行に
     だけ使う（どちらも省けば使わない）。"""
     tasks, received = {}, []
     for r in rows:
@@ -202,7 +204,7 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
             t["file"] = t["file"] or r.get("file")
             t["title"] = t["title"] or r.get("title")
     for r in rows:
-        # 回した元の頼みの行が、読んだ台帳に無い（ほかの会社の台帳にだけ在る）: 回した行から頼みの行を組み立てる（回した先をたどれるように）
+        # 回した元のタスクの行が、読んだログに無い（ほかの会社のログにだけ在る）: 回した行からタスクの行を組み立てる（回した先をたどれるように）
         if r.get("kind") == "forwarded" and r.get("id") and r["id"] not in tasks:
             boss = r.get("boss") if isinstance(r.get("boss"), dict) else {}
             to = r.get("from") if isinstance(r.get("from"), dict) else {}
@@ -246,8 +248,8 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
             t["notes"] += 1
         if t["closed"] is None and (t["state"] in FINAL or t["state"] == "forwarded"):
             t["closed"] = at
-    # 親: 回した行が先、次に頼みの行の cause、どちらも無い古い行は打った場所と名前から（その場所がその時受けていて、まだ閉じて
-    # いない頼み。窓口のように頼みを受けては返す always の部署の会話が、閉じた前の頼みの子として頼みを出したと読まない）
+    # 親: 回した行が先、次にタスクの行の cause、どちらも無い古い行は打った場所と名前から（その場所がその時受けていて、まだ閉じて
+    # いないタスク。窓口のようにタスクを受けては返す always の部署の会話が、閉じた前のタスクの子としてタスクを出したと読まない）
     for r in rows:
         if r.get("kind") == "forwarded" and r.get("id") in tasks and r.get("child") in tasks:
             _link(tasks, r["id"], r["child"], "forwarded")
@@ -266,14 +268,14 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
                and (tasks[x[3]]["closed"] is None or tasks[x[3]]["closed"] > (t["created"] or 0))]
         if got and frm.get("place"):
             _link(tasks, got[-1][3], t["id"], "inferred")
-    # 並べた親: 頼みの行の causes（束の合図で回した頼み。どの部署の変更が原因か分からないので、乗った部署の頼みにも子として並べる）。
+    # 並べた親: タスクの行の causes（束の合図で回したタスク。どの部署の変更が原因か分からないので、乗った部署のタスクにも子として並べる）。
     # 木の親（parent）は cause の 1 つのまま
     for t in tasks.values():
         for extra in t["_row"].get("causes") or []:
             if extra in tasks and extra not in (t["id"], t["parent"]) and not _below(tasks, t["id"], extra) \
                     and t["id"] not in tasks[extra]["children"]:
                 tasks[extra]["children"].append(t["id"])
-    # 続き: 納品の残った疑問の担当者の受付（頼みか、リマインダー）
+    # 続き: 結果報告の未解決の質問の担当者の番号（タスクか、リマインダー）
     rems = reminders or {}
     for r in rows:
         if r.get("kind") != "deliver" or isinstance(r.get("to"), str) or r.get("ask") not in tasks or r.get("status") == "failed":
@@ -282,9 +284,9 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
         qs = r["holders"] if field else (questions_of(r) if questions_of else [])
         t = tasks[r["ask"]]
         for q in qs or []:
-            # 6 桁の短い受付番号を担当者の字から拾うのは、holders のフィールドの無い古い行（要約の文から読んだ担当者）だけ。フィールドの
-            # 担当者は頭書きの holder（受付番号は ask に入る）で、名前の中の 16 進の 6 字を受付と取り違えない（2026-10-19 の 4 つの受付箱で、
-            # 拾えたのは古い行の 21 件だけで、フィールドの行は 0 件。受付 0715c5）
+            # 6 桁の短いタスク番号を担当者の字から拾うのは、holders のフィールドの無い古い行（要約の文から読んだ担当者）だけ。フィールドの
+            # 担当者は頭書きの holder（タスク番号は ask に入る）で、名前の中の 16 進の 6 字をタスク番号と取り違えない（2026-10-19 の 4 つの受信箱で、
+            # 拾えたのは古い行の 21 件だけで、フィールドの行は 0 件。タスク番号 0715c5）
             got = q.get("ask") or (None if field else _short(tasks, q.get("holder") or ""))
             entry = {"holder": q.get("holder"), "ask": got if got in tasks or got in rems else None}
             t["questions"].append(entry)
@@ -297,7 +299,7 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
             t["forwarded"] = True
         t["state"] = t["state"] or "working"
         if title_of and t["file"] and not t["title"]:
-            t["title"] = title_of(t["file"])   # 題のフィールドの無い古い頼みの行は、本文のファイルから読む
+            t["title"] = title_of(t["file"])   # 題のフィールドの無い古いタスクの行は、本文のファイルから読む
         t.pop("_row", None)
     memo = {}
     for i in tasks:
@@ -349,13 +351,13 @@ def _open(tasks, i, memo, visiting, rems):
 
 
 def held(view, t):
-    """頼み t の納品の残った疑問の担当者に、閉じていないリマインダーが在るか（在れば、t は済んでいても開いている物と見る）。"""
+    """タスク t の結果報告の未解決の質問の担当者に、閉じていないリマインダーが在るか（在れば、t は完了していても開いている物と見る）。"""
     return any(not view["reminders"][r]["closed"] for r in t["reminders"])
 
 
 def forwarded_open(view, i):
-    """回した先（forwarded の線）だけをたどって、i から続く頼みのうち、自分がまだ終わっていない物の受付の並び（i 自身が終わって
-    いなければ [i]）。足し（--note）を、回して閉じた頼みから今動いている先へ回すのに使う。"""
+    """回した先（forwarded の線）だけをたどって、i から続くタスクのうち、自分がまだ終わっていない物の番号の並び（i 自身が終わって
+    いなければ [i]）。足し（--note）を、回して閉じたタスクから今動いている先へ回すのに使う。"""
     tasks = view["tasks"]
     if i not in tasks:
         return []
@@ -374,10 +376,10 @@ def forwarded_open(view, i):
 
 
 def awaited(view, i):
-    """i の答えがまだ出ていないか。i から、回した先（forwarded の線）と、納品の残った疑問の担当者の頼み（続き）だけを先へたどり、
-    自分がまだ終わっていない頼みと、担当者に書かれた閉じていないリマインダーの受付の並びを返す（無ければ空。i を知らなければ空）。子の頼み（cause）はたどらない。受けた部署が
-    頼みの途中で出した別の仕事で、i の答えを待つ物ではない（開いているか〔open〕は子もたどるので、持ち主への中継のように頼みを受けたまま
-    別の頼みを出し続ける部署の先では、いつまでも閉じない。2026-10-19 の my_notes の受付 22e6bf）。"""
+    """i の答えがまだ出ていないか。i から、回した先（forwarded の線）と、結果報告の未解決の質問の担当者のタスク（続き）だけを先へたどり、
+    自分がまだ終わっていないタスクと、担当者に書かれた閉じていないリマインダーの番号の並びを返す（無ければ空。i を知らなければ空）。子のタスク（cause）はたどらない。受けた部署が
+    タスクの途中で出した別の仕事で、i の答えを待つ物ではない（開いているか〔open〕は子もたどるので、持ち主への中継のようにタスクを受けたまま
+    別のタスクを出し続ける部署の先では、いつまでも閉じない。2026-10-19 の my_notes のタスク 22e6bf）。"""
     tasks = view["tasks"]
     out, stack, seen = [], [i] if i in tasks else [], set()
     while stack:
@@ -395,7 +397,7 @@ def awaited(view, i):
 
 
 def select(view, top=None, everything=False):
-    """見せる頼みの木 [{"task", "kids", "follows", "reminders"}]。top を渡せばその頼みから下だけ。everything でなければ、開いているブランチと
+    """見せるタスクの木 [{"task", "kids", "follows", "reminders"}]。top を渡せばそのタスクから下だけ。everything でなければ、開いているブランチと
     閉じていないリマインダーの続きだけ。reminders は続きのリマインダー（remind.project の物）の並び。"""
     tasks, rems = view["tasks"], view["reminders"]
     keep = (lambda i: True) if everything else (lambda i: tasks[i]["open"])
@@ -413,14 +415,14 @@ def select(view, top=None, everything=False):
 
 
 def state_of(word):
-    """--state に渡した 1 語（STATES の名前か、画面の字）を状態の名前にする（知らなければ None）。"""
+    """--state に渡した 1 語（STATES の名前か、画面の字か、前の画面の字）を状態の名前にする（知らなければ None）。"""
     if word in STATES:
         return word
-    return next((k for k, v in STATES.items() if v[0] == word), None)
+    return next((k for k, v in STATES.items() if v[0] == word), OLD_STATE_WORDS.get(word))
 
 
 def scope(view, top=None, to=None):
-    """数える頼みの受付の並び。top を渡せばその頼みと、子をたどった下の頼みだけ。to を渡せば宛先の部署の名前・会社の名前・
+    """数えるタスク番号の並び。top を渡せばそのタスクと、子をたどった下のタスクだけ。to を渡せば宛先の部署の名前・会社の名前・
     「会社/名前」のどれかが to と同じ物だけ。"""
     tasks = view["tasks"]
     if top is None:
@@ -441,21 +443,21 @@ def scope(view, top=None, to=None):
 
 
 def flat(view, ids, states):
-    """絞り込みの見せ方: ids のうち状態が states に入る頼みを、木にせず、更新の古い順（動きの無い間の長い順）に並べた forest。"""
+    """絞り込みの見せ方: ids のうち状態が states に入るタスクを、木にせず、更新の古い順（動きの無い間の長い順）に並べた forest。"""
     tasks = view["tasks"]
     keep = [i for i in ids if tasks[i]["state"] in states]
     return [{"task": tasks[i], "kids": [], "follows": [], "reminders": []} for i in sorted(keep, key=lambda i: tasks[i]["updated"] or 0)]
 
 
 def tally(view, ids, now):
-    """ids の頼みの数え: 状態ごとの件数・済の割合（済 ÷ 届かずを除いた全件。分母が 0 なら None）・開いている頼み（自分が順番待ち・
-    動いている・答え待ち）のうち更新のいちばん古い物と、その更新から now までの秒。"""
+    """ids のタスクの数え: 状態ごとの件数・完了の割合（完了 ÷ 失敗を除いた全件。分母が 0 なら None）・開いているタスク（自分が順番待ち・
+    動いている・回答待ち）のうち更新のいちばん古い物と、その更新から now までの秒。"""
     tasks = view["tasks"]
     counts = {k: 0 for k in STATES}
     for i in ids:
         counts[tasks[i]["state"]] += 1
     base = len(ids) - counts["failed"]
-    # 時刻の無い頼み（台帳の行に at が無い）は古さを決められないので選ばない
+    # 時刻の無いタスク（ログの行に at が無い）は古さを決められないので選ばない
     live = [i for i in ids if tasks[i]["state"] not in FINAL + ("failed",) and tasks[i]["updated"]]
     old = min(live, key=lambda i: tasks[i]["updated"]) if live else None
     return {"counts": counts, "total": len(ids), "done_ratio": round(counts["done"] / base, 3) if base else None,
@@ -474,8 +476,8 @@ def tally_line(t):
     parts = "・".join(f"{STATES[k][0]} {n}" for k, n in t["counts"].items())
     ratio = "-" if t["done_ratio"] is None else f"{round(t['done_ratio'] * 100)}%"
     old = t["oldest_open"]
-    tail = f"。開いている頼みでいちばん動きの無い物: {old['id']}（{age(old['age'])}前に更新）" if old else ""
-    return f"件数: {parts}（全 {t['total']} 件、済の割合 {ratio}）{tail}"
+    tail = f"。開いているタスクでいちばん動きの無い物: {old['id']}（{age(old['age'])}前に更新）" if old else ""
+    return f"件数: {parts}（全 {t['total']} 件、完了の割合 {ratio}）{tail}"
 
 
 def lines(forest, when=None, now=None):
@@ -490,7 +492,7 @@ def lines(forest, when=None, now=None):
             stamp += f"  宛先 {d.get('company') or '-'}/{d.get('name') or '-'}  " + (f"{age(now - t['updated'])}前" if t["updated"] else "更新の時刻なし")
         out.append(f"{'  ' * depth}- [{t['label']}] {t['title'] or '（題なし）'}  {t['id']}{stamp}")
         if t["state"] == "waiting" and t.get("why"):
-            out.append(f"{'  ' * (depth + 1)}答え待ちの訳: {t['why']}")
+            out.append(f"{'  ' * (depth + 1)}回答待ちの訳: {t['why']}")
         for f in n["follows"]:
             out.append(f"{'  ' * (depth + 1)}→ 続き: {f}")
         for r in n["reminders"]:
@@ -528,8 +530,8 @@ body.hide .closed{display:none}
 </style></head>
 <body class="%(hide)s">
 <h1>やること</h1>
-<div class="bar">開いている %(open)d 件 ・ 全部 %(all)d 件 ・ %(when)s に台帳から作った
-<label><input type="checkbox" id="all"%(checked)s> 済んだ物も出す</label></div>
+<div class="bar">開いている %(open)d 件 ・ 全部 %(all)d 件 ・ %(when)s にログから作った
+<label><input type="checkbox" id="all"%(checked)s> 完了した物も出す</label></div>
 %(tally)s<ul>
 %(body)s
 </ul>
@@ -551,9 +553,9 @@ reveal();
 
 
 def page(forest, view, made, when=None, everything=False, counted=None, flat=False):
-    """頼みの木の 1 枚の HTML。forest は select(view, everything=True) の物を渡し、済んだブランチは class closed で畳む（everything でなければ
+    """タスクの木の 1 枚の HTML。forest は select(view, everything=True) の物を渡し、完了したブランチは class closed で畳む（everything でなければ
     始めは隠す）。made は作った時刻の字。when(時刻) は日時の字を返す。counted は tally の物で、渡せばページの頭に数えの 1 行を出す。
-    flat は絞り込みの見せ方（flat の forest）で、済の印を下の頼みでなく自分の状態で付け、数えの行が絞る前の範囲の物と添える。"""
+    flat は絞り込みの見せ方（flat の forest）で、完了の印を下のタスクでなく自分の状態で付け、数えの行が絞る前の範囲の物と添える。"""
     tasks = view["tasks"]
     def title(t):
         return html.escape(t["title"] or "（題なし）")
@@ -565,7 +567,7 @@ def page(forest, view, made, when=None, everything=False, counted=None, flat=Fal
         t = n["task"]
         extra = ""
         if t["state"] == "waiting" and t.get("why"):
-            extra += f'<div class="why">答え待ちの訳: {html.escape(t["why"])}</div>'
+            extra += f'<div class="why">回答待ちの訳: {html.escape(t["why"])}</div>'
         for f in n["follows"]:
             extra += f'<div class="follow">→ 続き: <a href="#t-{f}">{title(tasks[f])}</a></div>'
         for r in n["reminders"]:

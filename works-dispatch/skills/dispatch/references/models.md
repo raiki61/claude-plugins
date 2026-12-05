@@ -32,7 +32,7 @@ dispatch のスキル（works-dispatch のプラグイン）の別ファイル�
 - FrontierCode（マージできる差分を書けるかの評価。範囲外の変更を減点する）では、Opus 5.5 は medium より上の段で点が下がる[^frontiercode]。
 - Terminal-Bench 4.0（コマンドラインの込み入った仕事）では、既定の段の Opus 5.5 が、max の Opus 5 を約 5 分の 1 の費用で上回った[^terminal]。外部の評価機関 Artificial Analysis の測りでは、Opus 5.5 の Terminal-Bench 4.0 は low 31%・medium 53%・high 57%・max 60% である[^aa-tools]。
 - 込み入ったエージェントのコーディングには Sonnet 5.5 と Opus 5.5 が向き、Haiku 5.5 は範囲の狭い仕事に向く、と Haiku 5.5 の発表記事は書く[^haiku-scope]。
-- Sonnet 5.5 は、低い effort では、プロンプトが求めない限り、確かめを走らせずに変更を済んだと報告することがある、と CodeRabbit は Anthropic の手引きから書く[^sonnet-low-check]。
+- Sonnet 5.5 は、低い effort では、プロンプトが求めない限り、確かめを走らせずに変更を完了したと報告することがある、と CodeRabbit は Anthropic の手引きから書く[^sonnet-low-check]。
 - 顧客が自社で測った声として、Factory は medium を既定にしてよいと思えた初めてのモデルだと書き[^factory]、Deloitte はいちばん低い段の Opus 5.5 が high の Opus 5 より多くバグを見つけたと書く[^deloitte]。
 
 ### ツール使い・業務の流れ・長い文脈
