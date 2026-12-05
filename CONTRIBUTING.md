@@ -40,7 +40,7 @@ uv run --no-project --with pytest python -m pytest tests/py   # ルートの pyt
 - 手順書に自作の導入コマンドと `-R` 無しの `gh` が戻っていないか。
 - 配布物に、固有の技術名と、このリポジトリの検証のツールの名前（下の宣言のセクションが名指しする物）が混ざっていないか。
 
-このリポジトリの部署（works-dispatch が頼みごとに立てる AI の会話）は、上の試験を手元で回さず、main に入った後の CI に任せる（ルートの CLAUDE.md の「試験」と docs/adr/0077-tests-run-only-in-ci.md）。手で clone して直す人は、上のコードブロックを回してよい。
+このリポジトリの部署（works-dispatch がタスクごとに立てる AI の会話）は、上の試験を手元で回さず、main に入った後の CI に任せる（ルートの CLAUDE.md の「試験」と docs/adr/0077-tests-run-only-in-ci.md）。手で clone して直す人は、上のコードブロックを回してよい。
 
 件数はここに書き写さない（腐るので、走らせた出力を見てほしい）。CI が Linux / Windows で、上のコードブロックの 3 行と同じものを回す（macOS は 2026-10-16 に外した。runner が動き出さず出荷が止まったため）。
 
@@ -72,7 +72,7 @@ uv run --no-project --with pytest python -m pytest tests/py   # ルートの pyt
 
 一覧は決まりの写しでなく索引で、決まりの中身と訳は正本が持つ。機械が止める物は、`REVIEW.md` の「固有規約の把握」の決め（機械で既に赤くなる検査は緑の確認だけに留める）のとおり、軽い検査（`bash scripts/light-check.sh`）が緑かを確かめるだけにする。
 
-- 試験を手元で回した、または回す手順を足した（`bash tests/run.sh`・`sh works/tests/run.sh`・pytest・unittest・模擬実行の台本・変異テスト。サブエージェントに回させるのも入る）。正本: ルートの `CLAUDE.md` の「試験」と `docs/adr/0077-tests-run-only-in-ci.md`。上の「動作確認」のセクション全体（コードブロックと、`FAIL_ON_SKIP=1 bash tests/run.sh` などの散文）は、手で clone して直す人のための物で、部署（works-dispatch が頼みごとに立てる AI の会話）には当たらない。
+- 試験を手元で回した、または回す手順を足した（`bash tests/run.sh`・`sh works/tests/run.sh`・pytest・unittest・模擬実行の台本・変異テスト。サブエージェントに回させるのも入る）。正本: ルートの `CLAUDE.md` の「試験」と `docs/adr/0077-tests-run-only-in-ci.md`。上の「動作確認」のセクション全体（コードブロックと、`FAIL_ON_SKIP=1 bash tests/run.sh` などの散文）は、手で clone して直す人のための物で、部署（works-dispatch がタスクごとに立てる AI の会話）には当たらない。
 - 部署のブランチの差分が `works/` と `works-factory/` のコードと試験に触った。正本: ルートの `CLAUDE.md` の「試験」（どの部署も触らない）。works の直しを流す darkfactory の run と持ち主の直しは、この決まりの外。
 - 英語の区画（`# terms: english-begin` と `# terms: english-end` で囲んだ行）に日本語の字が残った、または区画が閉じていない。正本: ルートの `CLAUDE.md` の「会話」。軽い検査の `scripts/terms.py` が止めるので、緑を確かめるだけ。
 - 確かめの試し（`claude -p` で起動する物。darkfactory の run は除く）を、1 つの直しにつき前の版と直した版の 1 対より多く走らせた、または走らせる手順を足した。正本: ルートの `CLAUDE.md` の「判断の線」と `docs/standards/skill-authoring.md` の決まり 8。
