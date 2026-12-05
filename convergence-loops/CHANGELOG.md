@@ -6,6 +6,8 @@ convergence-loops（`/review-loop`・`/research-loop`・`/doctor-loop`・`/first
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-06
+
 ### Changed
 
 - 利用者の動きは変わらない直し。`scripts/` のモジュール（記録の検証器 4 本・`dep-names.py`・共有の土台 `record_common.py`）の依存の向きを `tach.toml`（Tach〔Python のモジュールの境界を検査するツール〕の設定）に書き、循環を禁じた。今の向き（5 本が `record_common` を読むだけ）をそのまま写した（頼み 697e6a）。
