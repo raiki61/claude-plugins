@@ -4,7 +4,7 @@
 dispatch.py の流れの続きで、ノード（nodes/provision.py の mark・nodes/sync.py）を呼ぶ順をここが持つ。ほかの部署と dispatch.py を
 同時に直すので、ぶつかりを減らすために別のファイルにした（orders.py・landing.py と同じ）。
 
---reorg（reorg）: 今いる部署（属性 company.role の在る worktree）の名前・役・always か tmp か・頼み元を付け替える。
+--reorg（reorg）: 今いる部署（属性 company.role の在る worktree）の名前・役・always か tmp か・依頼元を付け替える。
 --desk [名前]（desk）: 本社（代表の clone）で持ち主と話す会話を窓口として名付ける。役（desk_role）・always・名前・アカウントと会話の id と
 会話の処理の番号を本社の git の設定に書く（手で書いていた company.role・company.name の正式な口）。役は --role、会社の形の頭の
 desk_role、本社が今持つ役、DESK_ROLE の順に決め、名前を省けば本社が今持つ名前、無ければ役の名前。会話の処理の番号（company.pid）は、
@@ -43,7 +43,7 @@ def _same(a, b):
 
 def _renamed(attrs, new_name, also=()):
     """名前を替えるときに書く former-names の値（JSON の並び。前の名前と also の名前を足し、新しい名前は外す）。足す物が無ければ None。
-    今の値が読めなければ gitx.AttrError（読めないまま空として上書きすると、前の名前で宛てた頼みが届かなくなる）。"""
+    今の値が読めなければ gitx.AttrError（読めないまま空として上書きすると、前の名前で宛てたタスクが届かなくなる）。"""
     old = attrs.get("name")
     if (not new_name or new_name == old) and not any(also):
         return None   # 足す物が無いときは前の名前を読まない（読めない値でも、名前を替えない --desk・--reorg を止めない）
@@ -56,9 +56,9 @@ def _renamed(attrs, new_name, also=()):
 
 
 def _asked_as(ports, common, talk_name):
-    """本社の会話が名付く前に、会話の一覧の名前 talk_name で頼み元を書いた頼みが受付箱の台帳に在れば [talk_name]、無ければ []。
-    名付けるときにその名前を前の名前（company.former-names）に足し、その頼みの納品も窓口の待ち受けに届ける（my_notes の本社が
-    名付かないまま my-notes-7b で 2 つ頼み、司令塔が手で前の名前を足した。受付 20261111-024844-09198b・20261111-024957-027a84）。
+    """本社の会話が名付く前に、会話の一覧の名前 talk_name で依頼元を書いたタスクが受信箱のログに在れば [talk_name]、無ければ []。
+    名付けるときにその名前を前の名前（company.former-names）に足し、そのタスクの結果報告も窓口の待ち受けに届ける（my_notes の本社が
+    名付かないまま my-notes-7b で 2 つタスク、司令塔が手で前の名前を足した。タスク番号 20261111-024844-09198b・20261111-024957-027a84）。
     見るのは本社（git の場所が共通の場所と同じ。_at_office）から頼んだ行だけで、本社の下に置いた部署の作業場の行は見ない。"""
     if not talk_name:
         return []
@@ -75,7 +75,7 @@ def _seat_changes(attrs, shape, cfg, source, ports, the_role, name, account, ses
     無ければ（会話の一覧に見えない）アカウントと会話の id は今の値のまま。前の名前が読めなければ gitx.AttrError。"""
     changes = {"role": the_role, "lifecycle": gitx.PERSISTENT, "name": name}
     # 本社の会話の gh のアカウント（role_hook.put_env が GH_TOKEN に入れる）。--task と同じ決め方（設定の [[repos]] の gh_user を先に、
-    # 無ければ会社の形の gh_user）。無ければ今の値のまま（手で書いた物を消さない）。頼み 4a8deb
+    # 無ければ会社の形の gh_user）。無ければ今の値のまま（手で書いた物を消さない）。タスク 4a8deb
     gh_user = role.gh_user(config.repo_at(cfg, source, ports.origin).gh_user if cfg else None, shape)[0]
     if gh_user:
         changes["gh-user"] = gh_user
@@ -92,7 +92,7 @@ def _seat_changes(attrs, shape, cfg, source, ports, the_role, name, account, ses
 
 def _clash(companies, place, name, g):
     """同じ会社のほかの場所が同じ名前（今の名前か、--handover で継いだ名前）を持っていれば、その場所の字。宛先が 1 つに決まらなくなるので
-    止める（継いだ名前を本社の --desk が名乗ると、前の名前で宛てた頼みと納品の返し先が、継いだ部署でなく本社に当たる）。ほかの会社の
+    止める（継いだ名前を本社の --desk が名乗ると、前の名前で宛てたタスクと結果報告の返し先が、継いだ部署でなく本社に当たる）。ほかの会社の
     同じ名前は「会社/名前」で分けられるので止めない（--task と同じ。0.48.0）。"""
     here = os.path.realpath(g.common_dir(place) or place)
     for c in companies:
@@ -229,7 +229,7 @@ def reorg(a, ports, cwd):
         if former:
             changes["former-names"] = former
     if a.boss:
-        # 頼み元を替えたら、前の頼み元の会話の id とペインは消す（納品は新しい頼み元を名前で引く）。受付箱は残す
+        # 依頼元を替えたら、前の依頼元の会話の id とペインは消す（結果報告は新しい依頼元を名前で引く）。受信箱は残す
         changes.update({"boss": a.boss, "boss-account": a.boss_account, "boss-session": None, "boss-pane": None})
     head = f"部署 {attrs.get('name') or cwd}（役 {the_role}）を組み直す"
     return _write(a, ports, cwd, source, attrs, changes, notes, head, talk_name if a.name else None)
@@ -251,9 +251,9 @@ def desk(a, ports, cwd):
         print(f"止めた: {cwd} は部署（役 {attrs['role']}）。部署の名前と役は --reorg で付け替える")
         return 2
     if linked:
-        # 窓口がブランチの作業場に座ると、そのブランチへ部署を立てられず（部署はブランチの作業場で起動する）、頼みが届かずに終わる（3d3ccc）
+        # 窓口がブランチの作業場に座ると、そのブランチへ部署を立てられず（部署はブランチの作業場で起動する）、タスクが届かずに終わる（3d3ccc）
         print(f"止めた: 窓口は本社（代表の clone {source}）で開く。{cwd} はブランチの作業場で、その会話はそのブランチの仕事をする"
-              "（頼みを配るなら本社で会話を開いて --desk を打つ）")
+              "（タスクを配るなら本社で会話を開いて --desk を打つ）")
         return 2
     the_role = desk_role(shape, attrs, a.role)
     name = (a.desk or "").strip() or attrs.get("name") or the_role
@@ -283,8 +283,8 @@ def desk(a, ports, cwd):
     if account:
         held = attrs.get("pid")
         if not linked and held and held != str(pid) and session != attrs.get("session") and ports.running_chat(held):
-            # 窓口の席は 1 つ。窓口の会話が動いている間に、ほかの会話（試しの claude -p など）が席を取ると、納品がそちらに届き、
-            # 同じ役の会話が 2 つ動く（53d5d1・6be241）。一時停止の会話は /exit を受けないので、戻し方を添える（受付 d46e09）
+            # 窓口の席は 1 つ。窓口の会話が動いている間に、ほかの会話（試しの claude -p など）が席を取ると、結果報告がそちらに届き、
+            # 同じ役の会話が 2 つ動く（53d5d1・6be241）。一時停止の会話は /exit を受けないので、戻し方を添える（タスク番号 d46e09）
             who = f"窓口 {attrs.get('name') or '-'} の会話（処理 {held}、会話 {attrs.get('session') or '-'}）"
             tty = ports.paused_chat(held)
             print("\n".join(notes + ([f"止めた: {who}が一時停止のまま残っている（ps の状態 T。端末の Ctrl+Z などで止まった物）。"
@@ -317,14 +317,14 @@ def _at_office(ports, cwd, common):
 
 
 def auto_desk(a, ports, here, sid, sessions_, cfg, companies):
-    """--ask の頼み元の名付け。会社の形に desk_role が在る会社の本社で、まだ窓口でない会話（orders.place_name が None）が頼んだとき、
-    --desk と同じ属性を本社に書いて窓口に名付ける（持ち主が新しい PC の本社で --desk を打ち忘れ、頼み元が会話の一覧の名前 my-notes-7b で
-    書かれ、PC ごとに窓口の名前がずれた。頼み ee7368）。(名付けた窓口の名前か None, 注記の並び)。
+    """--ask の依頼元の名付け。会社の形に desk_role が在る会社の本社で、まだ窓口でない会話（orders.place_name が None）が頼んだとき、
+    --desk と同じ属性を本社に書いて窓口に名付ける（持ち主が新しい PC の本社で --desk を打ち忘れ、依頼元が会話の一覧の名前 my-notes-7b で
+    書かれ、PC ごとに窓口の名前がずれた。タスク ee7368）。(名付けた窓口の名前か None, 注記の並び)。
 
-    ほかの会話を窓口に取り違えないよう、次のどれかなら名付けない（注記を返し、頼み元は今までどおり会話の一覧の名前）:
+    ほかの会話を窓口に取り違えないよう、次のどれかなら名付けない（注記を返し、依頼元は今までどおり会話の一覧の名前）:
     この会話が会話の一覧に見えない・持ち主と話す会話（kind interactive）でない（試しの claude -p や裏の処理）・前の窓口の会話
     （company.pid）がまだ動いている（--desk と同じ席の決まり）・本社にほかの持ち主の会話も居て、どれが窓口か見分けられない。
-    名付く前に会話の一覧の名前で頼んだ行が台帳に在れば、その名前を前の名前に足す（_asked_as）。空打ちでは書かない。
+    名付く前に会話の一覧の名前で頼んだ行がログに在れば、その名前を前の名前に足す（_asked_as）。空打ちでは書かない。
     名付けた後に --ask がほかの訳（担当者の検査など）で止まっても、名付けは残す（見分けを通った会話なので、窓口として正しい）。
     git や会社の形を読めなければ名付けず、注記にして --ask は続ける。"""
     if not sid or not here:
@@ -369,7 +369,7 @@ def _auto_desk(a, ports, here, sid, sessions_, cfg, companies):
         why = why and f"「{name}」という名前の部署がもう在る（{why}）"
     if why:
         # --desk を勧めるのは、持ち主の会話が 2 つ居て機械が選べないときだけ（試しの会話が読んで席を取らない。role_hook の DESK_HINT と同じ）
-        return None, [f"注記: 本社のこの会話を窓口に名付けなかった（{why}）。頼み元は会話の一覧の名前 {talk_name or '-'} で書く"
+        return None, [f"注記: 本社のこの会話を窓口に名付けなかった（{why}）。依頼元は会話の一覧の名前 {talk_name or '-'} で書く"
                       + ("（この会話が窓口なら --desk を打つ）" if pick else "")]
     try:
         changes, _ = _seat_changes(attrs, shape, cfg, source, ports, the_role, name, account, sid, pid, talk_name)
@@ -377,7 +377,7 @@ def _auto_desk(a, ports, here, sid, sessions_, cfg, companies):
         return None, [f"注記: 本社のこの会話を窓口に名付けなかった（{e}）"]
     added = [n for n in gitx.former_names({"former-names": changes.get("former-names")}) if n == talk_name]
     said = (f"本社のこの会話を窓口 {name}（役 {the_role}。会社の形の desk_role）に名付け" + ("る（空打ちなので書かない）" if a.dry_run else "た")
-            + "。--desk を手で打たなくてよい" + (f"。前に会話の一覧の名前 {talk_name} で頼んだ物の納品もこの窓口に届く" if added else ""))
+            + "。--desk を手で打たなくてよい" + (f"。前に会話の一覧の名前 {talk_name} で頼んだ物の結果報告もこの窓口に届く" if added else ""))
     if a.dry_run:
         return name, [said]
     try:

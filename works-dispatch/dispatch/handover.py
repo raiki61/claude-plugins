@@ -7,18 +7,18 @@
 移す物と、移さずに残す物:
 - 宛先: 前の名前（と前の部署の former-names）を後継の company.former-names に足す。会社の名前だけの宛先と会社の形の desk も、
   後継の company.inherited の desk（本社の窓口を継いだ）か前の名前で後継へ届く（deliver.find_target）。前の場所の company.* は全部消す。
-- 未読の知らせ: 前の部署の待ち受けが読んだ所から台帳の終わりまでの、前の宛先宛ての知らせを、後継の宛先宛てに写し直す。後継の待ち受けは、
-  前の宛先宛ての知らせを、移した時の台帳の終わり（since）より後の物だけ拾う（wake.watch の since）。重ねず、取りこぼさない。
+- 未読の知らせ: 前の部署の待ち受けが読んだ所からログの終わりまでの、前の宛先宛ての知らせを、後継の宛先宛てに写し直す。後継の待ち受けは、
+  前の宛先宛ての知らせを、移した時のログの終わり（since）より後の物だけ拾う（wake.watch の since）。重ねず、取りこぼさない。
 - 順番待ち: 前の部署の順番待ちの件を、後継の役の ask_check を通してから後継の順番待ちへ移す（通らない件が 1 つでも在れば移さずに止める）。
-- 保留にした頼み（--wait --park）: 後継の company.parked へ移す。答えは後継が --deliver --for <受付> で返す。
-- 受付番号・頼みの親子（cause・forwarded の行）・頼み元の属性: 替えない。納品の返し先は、頼み元が前の部署で、移すより前に頼んだ物なら、
-  頼み元の受付箱の台帳の handover の行で後継へ読み替える（orders.deliver_summary）。担当者の検査（役の holders）と納品の検査も、読み替えた後の
-  頼み元で見る。読み替えた先がこの部署自身なら送らずに閉じる（status self）。
-- 前の部署が納品していない頼みを持つ間は止める（その頼みは前の部署の会話が納品で閉じる。打ち直しの続きでも、前の場所の属性が残っていれば見る）。
+- 保留にしたタスク（--wait --park）: 後継の company.parked へ移す。答えは後継が --deliver --for <タスク番号> で返す。
+- タスク番号・タスクの親子（cause・forwarded の行）・依頼元の属性: 替えない。結果報告の返し先は、依頼元が前の部署で、移すより前に頼んだ物なら、
+  依頼元の受信箱のログの handover の行で後継へ読み替える（orders.deliver_summary）。担当者の検査（役の holders）と結果報告の検査も、読み替えた後の
+  依頼元で見る。読み替えた先がこの部署自身なら送らずに閉じる（status self）。
+- 前の部署が結果報告していないタスクを持つ間は止める（そのタスクは前の部署の会話が結果報告で閉じる。打ち直しの続きでも、前の場所の属性が残っていれば見る）。
 - 移す物（読んだ所と順番待ち）は錠を取る前に読み、錠の中で読み直して替わっていれば止める。続きで、始めた後に積まれた順番待ちの件も
-  後継の役の ask_check を通す。後継に読んだ所が無ければ、移した時の台帳の終わりを書く（写した行を取りこぼさない）。
+  後継の役の ask_check を通す。後継に読んだ所が無ければ、移した時のログの終わりを書く（写した行を取りこぼさない）。
 
-途中で落ちたら、同じコマンドを打ち直すと、台帳の started で done の無い handover の行から、残りの手順を続ける（どの手順も 2 度打って同じ）。
+途中で落ちたら、同じコマンドを打ち直すと、ログの started で done の無い handover の行から、残りの手順を続ける（どの手順も 2 度打って同じ）。
 """
 
 import contextlib
@@ -38,20 +38,20 @@ from nodes import deliver, handover as ho, provision, tree, wake
 def _plan_lines(old, prev, attrs, names, queue, copies, parked, children, owed, mine, since):
     out = [f"- 移す宛先: {'、'.join(names)} → {attrs.get('name')}（後継の company.former-names に足す）",
            f"- 前の場所 {prev['path']} の company.* を全部消す" + ("（本社の窓口を解く）" if prev["head"] else ""),
-           f"- 写し直す未読の知らせ: {len(copies)} 件（後継は台帳の {since} バイトより後の、前の宛先宛ての知らせを拾う）",
+           f"- 写し直す未読の知らせ: {len(copies)} 件（後継はログの {since} バイトより後の、前の宛先宛ての知らせを拾う）",
            f"- 移す順番待ち: {'、'.join(q['id'] for q in queue) or 'なし'}",
-           f"- 移す保留の頼み: {'、'.join(p['id'] for p in parked) or 'なし'}"]
+           f"- 移す保留のタスク: {'、'.join(p['id'] for p in parked) or 'なし'}"]
     if children:
-        out.append(f"- 頼み元が {old} の部署（納品の返し先を後継に読み替える）: " + "、".join(children))
+        out.append(f"- 依頼元が {old} の部署（結果報告の返し先を後継に読み替える）: " + "、".join(children))
     if owed:
-        out.append(f"- {old} が回して、まだ --for で返していない頼み（後継が --deliver --for <受付> で返す）: " + "、".join(owed))
+        out.append(f"- {old} が回して、まだ --for で返していないタスク（後継が --deliver --for <タスク番号> で返す）: " + "、".join(owed))
     if mine:
-        out.append(f"- この部署が持つ頼みのうち頼み元が {old} の物（納品すると頼み元が自分になり、送らずに閉じる）: " + "、".join(mine))
+        out.append(f"- この部署が持つタスクのうち依頼元が {old} の物（結果報告すると依頼元が自分になり、送らずに閉じる）: " + "、".join(mine))
     return out
 
 
 def _owed(records, old, prev_path):
-    """前の部署が --forward で回し、まだ --for で返していない頼み（回した元の受付）の並び。"""
+    """前の部署が --forward で回し、まだ --for で返していないタスク（回した元の番号）の並び。"""
     back = {r.get("for") for r in records if r.get("kind") == "deliver" and r.get("for") and r.get("status") != "failed"}
     out = []
     for r in records:
@@ -63,7 +63,7 @@ def _owed(records, old, prev_path):
 
 
 def _children(companies, old, inbox):
-    """頼み元が前の部署で、まだ納品していない部署（どの会社でも）の「会社/名前（受付）」の並び。"""
+    """依頼元が前の部署で、まだ結果報告していない部署（どの会社でも）の「会社/名前（タスク番号）」の並び。"""
     return [f"{c['name']}/{d['attrs'].get('name') or d['branch']}（{d['attrs'].get('ask')}）" for c in companies for d in c["departments"]
             if wake.pending(d["attrs"]) and d["attrs"].get("boss") == old
             and os.path.realpath(d["attrs"].get("boss-inbox") or "-") == os.path.realpath(inbox)]
@@ -88,14 +88,14 @@ def _find_prev(ports, source, old, here):
 
 
 def _unread(path, start, end, names):
-    """台帳の start〜end バイトの、names（宛先の並び）宛ての知らせの行の並び（待ち受けと同じ見分け。wake.mine）。"""
+    """ログの start〜end バイトの、names（宛先の並び）宛ての知らせの行の並び（待ち受けと同じ見分け。wake.mine）。"""
     if start is None or end is None or start >= end:
         return []
     return [r for r in filex.read_jsonl(path, start, end).rows if wake.mine(r, names)]
 
 
 def _line_end(log, pos):
-    """台帳の、書き終わった最後の行の終わり（バイト）。待ち受けが読む切れ目に使うので、書きかけの行の途中を指さない。"""
+    """ログの、書き終わった最後の行の終わり（バイト）。待ち受けが読む切れ目に使うので、書きかけの行の途中を指さない。"""
     if not os.path.isfile(log):
         return 0
     start = pos if pos is not None and pos <= os.path.getsize(log) else 0
@@ -153,7 +153,7 @@ def handover(a, ports, cwd):
             return 2
         if former:
             print(f"止めた: {old} を前の名前に持つほかの場所が在る（{'、'.join(f['path'] for f in former)}）。移すと、{old} 宛ての"
-                  "頼みが 1 つに決まらない")
+                  "タスクが 1 つに決まらない")
             return 2
         prev, hid = hits[0], None
     prev_attrs = prev["attrs"]
@@ -174,8 +174,8 @@ def handover(a, ports, cwd):
     queue = wake.queued(inbox, prev["place"]) if prev.get("place") else []
     bad = orders.gate_queued(queue, the_role, company, source, attrs["name"], ports)
     if bad:
-        print("\n".join(notes + ["止めた: 前の部署の順番待ちに、後継の役が受けない頼みが在る（移さない）"] + [f"  {x}" for x in bad]
-                        + ["- その件を前の部署か頼み元が取り下げるか、後継の役の ask_check が受ける形にしてから打ち直す"]))
+        print("\n".join(notes + ["止めた: 前の部署の順番待ちに、後継の役が受けないタスクが在る（移さない）"] + [f"  {x}" for x in bad]
+                        + ["- その件を前の部署か依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す"]))
         return 2
     pos = wake.read_pos(inbox, prev["place"]) if prev.get("place") else None
     end = _line_end(log, pos)
@@ -185,7 +185,7 @@ def handover(a, ports, cwd):
         notes += more
     except term.Error as e:
         companies = []
-        notes.append(f"{term.NAME} を読めないので、頼み元が {old} の部署の一覧は出さない（{e}）")
+        notes.append(f"{term.NAME} を読めないので、依頼元が {old} の部署の一覧は出さない（{e}）")
     plan = _plan_lines(old, prev, attrs, names, queue, copies, parked_prev, _children(companies, old, inbox),
                        _owed(records, old, prev["path"]),
                        [attrs["ask"]] if wake.pending(attrs) and attrs.get("boss") == old else [], end)
@@ -207,11 +207,11 @@ def handover(a, ports, cwd):
             except gitx.AttrError as e:
                 why.append(f"止めた: {e}")
         if not row and not why:
-            # 錠を取る前に読んだ所と順番待ちが、錠の中でも同じか（その間に前の待ち受けが読み進めるか、頼みが積まれたら、
+            # 錠を取る前に読んだ所と順番待ちが、錠の中でも同じか（その間に前の待ち受けが読み進めるか、タスクが積まれたら、
             # 写す知らせと ask_check を通した順番待ちが替わる）
             if (wake.read_pos(inbox, prev["place"]) if prev.get("place") else None) != pos \
                     or [q["id"] for q in wake.queued(inbox, prev["place"]) if prev.get("place")] != [q["id"] for q in queue]:
-                why = ["止めた: 移す物を読んだ後に、前の部署の待ち受けが台帳を読み進めたか、順番待ちに頼みが積まれた。前の待ち受けを止めて"
+                why = ["止めた: 移す物を読んだ後に、前の部署の待ち受けがログを読み進めたか、順番待ちにタスクが積まれた。前の待ち受けを止めて"
                        "から打ち直す（--dry-run で移す物を読み直す）"]
         if why:
             print("\n".join(why))
@@ -233,7 +233,7 @@ def handover(a, ports, cwd):
             out, ok = _apply(ports, source, inbox, log, hid, row, old, prev, attrs, here, place, me, company, the_role, parked_prev)
         except (gitx.GitError, OSError) as e:
             print("\n".join(notes + [f"止めた: 引き継ぎ {hid} の途中で書けなかった（{e}）。訳を直して同じコマンドを打ち直すと、残りの手順を"
-                                     "続ける（済んだ手順は 2 度しない）"]))
+                                     "続ける（完了した手順は 2 度しない）"]))
             return 1
         if not ok:
             print("\n".join(notes + out))
@@ -256,7 +256,7 @@ def _blockers(inbox, prev, place, prev_attrs):
                    "読み進めて、前の宛先宛ての知らせを取りこぼす）")
     held = wake.pending(prev_attrs)
     if held:
-        out.append(f"止めた: 前の部署が受けた頼み（受付 {held}）をまだ納品していない。前の部署の会話が納品で閉じるか、--wait <訳> --park で"
+        out.append(f"止めた: 前の部署が受けたタスク（タスク番号 {held}）をまだ結果報告していない。前の部署の会話が結果報告で閉じるか、--wait <訳> --park で"
                    "保留にしてから打つ")
     return out
 
@@ -271,9 +271,9 @@ def _apply(ports, source, inbox, log, hid, row, old, prev, attrs, here, place, m
     bad = orders.gate_queued([q for q in left_queue if q["id"] not in set(row.get("queue") or [])], the_role, company, source,
                              attrs["name"], ports)
     if bad:
-        return [f"止めた: 引き継ぎ {hid} を始めた後に前の部署の順番待ちに積まれた頼みを、後継の役が受けない（移さない）"] \
-            + [f"  {x}" for x in bad] + ["- その件を頼み元が取り下げるか、後継の役の ask_check が受ける形にしてから打ち直す（残りの手順を続ける）"], False
-    # 1. 後継の属性: 前の名前と継いだ物。保留の頼みは、まだ継いでいない（この引き継ぎの印が無い）ときだけ移す（打ち直しで、後継が
+        return [f"止めた: 引き継ぎ {hid} を始めた後に前の部署の順番待ちに積まれたタスクを、後継の役が受けない（移さない）"] \
+            + [f"  {x}" for x in bad] + ["- その件を依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す（残りの手順を続ける）"], False
+    # 1. 後継の属性: 前の名前と継いだ物。保留のタスクは、まだ継いでいない（この引き継ぎの印が無い）ときだけ移す（打ち直しで、後継が
     #    もう --for で返して外した物を戻さない）
     succ = ports.attrs(here)
     entries = gitx.inherited(succ)
@@ -292,7 +292,7 @@ def _apply(ports, source, inbox, log, hid, row, old, prev, attrs, here, place, m
                    ports.git)
     out.append(f"- company.former-names に {old} を足し、company.{gitx.INHERITED} に引き継ぎ {hid} を書いた")
     if moved:
-        out.append(f"- 保留の頼み {'、'.join(p['id'] for p in moved)} を移した（答えは --deliver --for <受付> で返す）")
+        out.append(f"- 保留のタスク {'、'.join(p['id'] for p in moved)} を移した（答えは --deliver --for <タスク番号> で返す）")
     # 2. 未読の知らせを写し直す（後継の待ち受けは動いていないので、写した行は後継が次に読む）
     pos, end = row["from"].get("pos"), row["from"].get("end") or 0
     records = deliver.records(inbox)
@@ -301,7 +301,7 @@ def _apply(ports, source, inbox, log, hid, row, old, prev, attrs, here, place, m
     for r in copies:
         deliver.log(inbox, ho.copied(r, me, hid))
     out.append(f"- 未読の知らせ {len(copies)} 件を {me} 宛てに写し直した")
-    # 3. 後継に読んだ所が無ければ、移した時の台帳の終わりを書く（初めての待ち受けが台帳の終わりから読み始めて、写した行を取りこぼさない）
+    # 3. 後継に読んだ所が無ければ、移した時のログの終わりを書く（初めての待ち受けがログの終わりから読み始めて、写した行を取りこぼさない）
     wake.start_pos(inbox, place, end)
     # 4. 前の場所の属性を全部消す（本社なら窓口を解く）。この後は、前の場所を宛てた --ask が錠の中で読み直して止まる（orders.moved_away）
     left = ports.attrs(prev["path"]) if prev.get("path") else {}
@@ -309,7 +309,7 @@ def _apply(ports, source, inbox, log, hid, row, old, prev, attrs, here, place, m
         provision.mark(prev["path"], source, {**{k: None for k in left}, gitx.OWN_ID: None}, ports.git)
         out.append(f"- {prev['path']} の company.* を消した")
     # 5. 順番待ちを移す。1 件ずつ、宛先を書き直してから rename で後継の順番待ちへ移す（件はいつもどちらか 1 か所にだけ在るので、
-    #    途中で落ちても 2 度渡らず、取り下げなどが片方にだけ効くこともない）。台帳の知らせの行は移す前に書き、引き継ぎの id で 2 度書かない
+    #    途中で落ちても 2 度渡らず、中止などが片方にだけ効くこともない）。ログの知らせの行は移す前に書き、引き継ぎの id で 2 度書かない
     fresh = orders.FRESH if (the_role or {}).get("context") == orders.NEW else None
     logged = {r.get("id") for r in records if r.get("kind") == wake.QUEUED and r.get(ho.KIND) == hid}
     for q in wake.queued(inbox, prev["place"]) if prev.get("place") else []:

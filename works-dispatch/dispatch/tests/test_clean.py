@@ -139,7 +139,7 @@ class LocalWork(unittest.TestCase):
         self.assertFalse(gitx.unpushed(src))
 
     def test_visited_branches_reads_only_this_worktrees_head_reflog(self):
-        # 部署が同じ作業場でブランチを替えても、前に居たブランチを HEAD の reflog（worktree ごと）から読む（頼み 759276）
+        # 部署が同じ作業場でブランチを替えても、前に居たブランチを HEAD の reflog（worktree ごと）から読む（タスク 759276）
         src, path = self.world()
         git("-C", path, "checkout", "-q", "-b", "feat/2")
         git("-C", path, "switch", "-q", "-c", "feat/3")
@@ -296,7 +296,7 @@ class Main(unittest.TestCase):
         self.assertTrue(os.path.exists(self.src))
 
     def test_apply_copies_graphloops_boards_of_a_closed_pr_place_before_removing_it(self):
-        # PR の作業場も、git の置き場の盤面（graphloops/）は git worktree remove で一緒に消えるので、消す前に写す（受付 5f414f）
+        # PR の作業場も、git の置き場の盤面（graphloops/）は git worktree remove で一緒に消えるので、消す前に写す（タスク番号 5f414f）
         here = pathlib.Path(self.g.git_dir(self.paths[1]))
         (here / "graphloops" / "review-loop").mkdir(parents=True)
         (here / "graphloops" / "review-loop" / "trace.jsonl").write_text("{}\n")

@@ -1,7 +1,7 @@
-"""ファイルの読み書きの部品: 原子的な書き込み・ファイルのロック・JSON Lines（台帳 log.jsonl など）の足しと読み。
+"""ファイルの読み書きの部品: 原子的な書き込み・ファイルのロック・JSON Lines（ログ log.jsonl など）の足しと読み。
 
 前は同じ処理を 6 か所（原子的な書き込み）と 2 か所（ロック）に写していて、名前の決まった一時ファイル（<名前>.tmp）を使う物は、
-同じ時に 2 つが書くと互いの一時ファイルを上書きしえた。台帳はロック無しで足し、読む 4 か所が読めない行を黙って飛ばしていた。
+同じ時に 2 つが書くと互いの一時ファイルを上書きしえた。ログはロック無しで足し、読む 4 か所が読めない行を黙って飛ばしていた。
 標準ライブラリに無い物なので、ここに 1 か所の実装を置く（機械が読む値の受け渡しの標準 docs/standards/machine-readable-values.md の
 決まり 4・5）。macOS 付属の Python 3.9 でも読める形で書く（limits.py が herdr のタブバーから 3.9 で引く）。
 
@@ -153,7 +153,7 @@ def warn(text, err=None):
     print(text, file=err or sys.stderr)
 
 
-def bad_text(path, bad, what="台帳"):
+def bad_text(path, bad, what="ログ"):
     """読めない行の知らせの字（1 件目と数）。"""
     first = bad[0]
     more = f"ほか {len(bad) - 1} 行。" if len(bad) > 1 else ""

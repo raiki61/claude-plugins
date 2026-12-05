@@ -64,7 +64,7 @@ class Task(TaskWorld, unittest.TestCase):
         ])
         if words:
             self.assertEqual(words[:6], ["claude-a1", "--bg", "--name", "直し", "--settings", ports.department_settings()])
-            self.assertTrue(words[6].startswith(f"作業の頼みです。{self.brief} を読んで進めてください。"), words)
+            self.assertTrue(words[6].startswith(f"作業のタスクです。{self.brief} を読んで進めてください。"), words)
             self.assertNotIn("\n", words[6])
         # 裏の会話にだけ効く設定は、会話が自分で worktree を作らないようにする
         self.assertEqual(json.loads(pathlib.Path(ports.department_settings()).read_text(encoding="utf-8")),
@@ -141,7 +141,7 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertEqual((attrs["role"], attrs["lifecycle"]), ("作業", "ephemeral"))
 
     def test_a_new_department_fires_the_task_after_tools_in_the_background_but_a_reopened_one_does_not(self):
-        # 部署を新しく立てたら、会社の形の [[task.after]] を --after-task で裏で打つ（頼み 2827a8。工場の版の見張りを部署が立つたびに呼ぶ）。
+        # 部署を新しく立てたら、会社の形の [[task.after]] を --after-task で裏で打つ（タスク 2827a8。工場の版の見張りを部署が立つたびに呼ぶ）。
         # 打った会話の印は渡さない。開き直し（--task の打ち直し・--move）では打たない
         push_shape(self.g, '[[roles]]\nname = "作業"\n[[task.after]]\nrole = "見張り"\ntool = "watch"\n[[task.after]]\nrole = ""\n')
         ports = self.ports()
@@ -169,7 +169,7 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertEqual((attrs["role"], attrs["lifecycle"]), ("担当", "ephemeral"))
 
     def test_a_department_per_ask_starts_ephemeral_under_a_resident_duty_role(self):
-        # lifetime = "per-ask" の受け持ちの「<受け持ち>：<受付番号の終わり 6 字>」の部署は、担当の役でも席の検査で止めず、畳む部署（ephemeral）で立つ
+        # lifetime = "per-ask" の受け持ちの「<受け持ち>：<タスク番号の終わり 6 字>」の部署は、担当の役でも席の検査で止めず、畳む部署（ephemeral）で立つ
         push_shape(self.g, 'default_role = "作業"\n[[roles]]\nname = "担当"\nlifetime = "always"\n[[roles]]\nname = "作業"\n'
                                           '[[skills]]\nname = "直し"\nrole = "担当"\nlifetime = "per-ask"\n')
         ports = self.ports()
@@ -186,7 +186,7 @@ class Task(TaskWorld, unittest.TestCase):
 
     def test_a_duty_role_starts_only_under_a_duty_name(self):
         # 受け持ちに名指される always の役（担当）は、受け持ちの名前でない「<受け持ち>：<主題>」では立てない（立てると誰の席でもない
-        # always の部署が残る。my_notes の受付 90b7d8）。受け持ちの名前なら always で立ち、--persistent を名指せば名前を問わない
+        # always の部署が残る。my_notes のタスク 90b7d8）。受け持ちの名前なら always で立ち、--persistent を名指せば名前を問わない
         push_shape(self.g, 'default_role = "作業"\n[[roles]]\nname = "担当"\nlifetime = "always"\n'
                                           '[[roles]]\nname = "作業"\n[[skills]]\nname = "直し"\nrole = "担当"\n')
         ports = self.ports()
@@ -235,7 +235,7 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertEqual(json.loads(launched), {"model": "haiku", "effort": None})
 
     def test_model_and_effort_given_at_start_beat_the_shape_and_stay_on_the_department(self):
-        # 部署だけのモデルと effort（my_notes の受付 bd043e。会社の形に題目の受け持ちを書かずに、立てるときに決める）。会社の形の役の
+        # 部署だけのモデルと effort（my_notes のタスク bd043e。会社の形に題目の受け持ちを書かずに、立てるときに決める）。会社の形の役の
         # model（haiku）より先に効き、属性 company.model・company.effort に残り、起動したときの値（launched）にも入る
         push_shape(self.g, SHAPE)
         ports = self.ports()
@@ -320,7 +320,7 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertEqual(self.g.worktree_attrs(src)["session"], "s-desk", "本社の属性は触らない")
 
     def test_running_task_again_on_a_standing_department_keeps_its_asker_inbox(self):
-        # 立っている部署に --task を打ち直すと、本社と同じ値の頼み元の受付箱（company.boss-inbox）が、写り込んだ物と見て消えていた（d7d50c の 2）
+        # 立っている部署に --task を打ち直すと、本社と同じ値の依頼元の受信箱（company.boss-inbox）が、写り込んだ物と見て消えていた（d7d50c の 2）
         src = gitx_source(self.cfg)
         inbox = str(pathlib.Path(src) / ".git" / "company" / "inbox")
         provision.mark(src, src, {"role": "窓口", "name": "窓口", "boss-inbox": inbox}, self.g)
@@ -360,7 +360,7 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertEqual((attrs["boss"], attrs["boss-account"]), ("窓口", "a1"))
 
     def test_other_account_caller_gets_the_say_route(self):
-        # アカウントが違えば SendMessage が届かないので、受付を通す --say で呼んだ会話へ返させる（herdr で画面に打ち込ませない。受付 23101c）
+        # アカウントが違えば SendMessage が届かないので、タスク番号を通す --say で呼んだ会話へ返させる（herdr で画面に打ち込ませない。タスク番号 23101c）
         dirs = two_accounts(self.cfg)
         ports = self.ports({dirs["a1"]: [{"sessionId": "s-caller", "name": "窓口", "cwd": "/x"}]})
         ports.limits_seq = [over("a1")]
@@ -404,7 +404,7 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertIn("役 作業 が名指したアカウント a2 は終わっていない会話が 1 件在り、設定の max_open（1）に達したので、使用率の順で選ぶ", out)
 
     def test_max_open_lets_the_named_account_take_more_departments(self):
-        # 設定の max_open まで、終わっていない会話の在る名指しのアカウントに立てる（my_notes の受付 20261021-063439-aee108。
+        # 設定の max_open まで、終わっていない会話の在る名指しのアカウントに立てる（my_notes のタスク 20261021-063439-aee108。
         # 使用率の枠の無い Foundry の口に部署を並べる）
         dirs = two_accounts(self.cfg)
         p = pathlib.Path(self.cfg)
@@ -512,7 +512,7 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertFalse(hasattr(ports, "refreshed"))
         self.assertIn("部署 直し  task/fix  a1  create", out)
         self.assertIn("- 部署の属性: company.role=作業、company.lifecycle=ephemeral、company.account=a1、company.name=直し", out)
-        self.assertIn("- 最初の文: 作業の頼みです。", out)
+        self.assertIn("- 最初の文: 作業のタスクです。", out)
         self.assertNotIn(".claude/", self.g.excludes)
 
     def test_a_conversation_with_the_same_name_elsewhere_and_no_other_account_stops(self):
@@ -576,7 +576,7 @@ class Task(TaskWorld, unittest.TestCase):
         ports = self.ports()
         rc, out = run_main(["--config", self.cfg, "--task", "直し", "--branch", "b", "--brief", "/nowhere/brief.md"], ports)
         self.assertEqual(rc, 2)
-        self.assertIn("頼みのファイルが無い", out)
+        self.assertIn("タスクのファイルが無い", out)
         self.assertEqual(ports.term.writes, [])
 
     def test_task_needs_branch_and_brief_and_takes_no_other_entry(self):

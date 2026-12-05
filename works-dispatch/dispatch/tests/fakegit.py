@@ -5,7 +5,7 @@ commit・ブランチ・origin・worktree・部署の属性を辞書で持つ。
 そのものの振る舞い（リベース・push の断り・作業ツリーの書きかけ・worktree add が属性を写すこと）は、本物の git の試験（境目の試験。
 test_land の GitBoundary・test_ports の GitWorktree・test_company の Attrs など）が確かめる。偽物の振る舞いは、その境目の試験が確かめた
 gitx の返しに合わせる。読み方の決まり（写しの属性を空と読む・前の版の寿命の読み替え）は gitx.shape_attrs をそのまま使う。
-場所（元の clone と worktree）は本物のフォルダを作る（受付箱など、製品のコードがファイルとして書く物を置く）。共通の .git と worktree の
+場所（元の clone と worktree）は本物のフォルダを作る（受信箱など、製品のコードがファイルとして書く物を置く）。共通の .git と worktree の
 管理の場所（.git/worktrees/<id>）もフォルダだけ作り、git の中身は置かない。
 偽物で書かない試験: ぶつかりはファイルの単位で決める（本物の git は同じファイルの別の hunk ならマージする）ので、同じファイルの
 別の行を両側で変える試験。commit とリベースは作業ツリーのファイルを書き換えない（--land が作業ツリーから読む CI の定義や

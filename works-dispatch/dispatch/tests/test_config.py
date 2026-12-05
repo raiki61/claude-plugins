@@ -103,12 +103,12 @@ class Load(unittest.TestCase):
     # 設定の鍵の読みの表。1 行 = 鍵の名・値を入れる本文の頭（{v} に値が入る。[[repos]] の前に置く）・良い値・読んだ値の取り出し・期待・
     # 既定（鍵を書かない本文の読み。None は見ない）・悪い値と、断り（ConfigError）の文に出るべき字の組の並び。鍵を足したら行を足す
     KEYS = (
-        # NIM（弱いモデルへ読み替わる中継）を名指しのときだけ使う。受付 20261021-031828-b45260
+        # NIM（弱いモデルへ読み替わる中継）を名指しのときだけ使う。タスク番号 20261021-031828-b45260
         ("named_only",
          'accounts = [{{ name = "p1", command = "c1" }}, {{ name = "nim", command = "claude-nim", config_dir = "~/.claude-nim", limits = false{v} }}]\n',
          ", named_only = true", lambda c: [a.named_only for a in c.accounts], [False, True], [False, False],
          ((', named_only = "yes"', "accounts[1]: named_only が true か false で無い"),)),
-        # 名指しで部署を立てるとき、そのアカウントに開いていてよい会話の数。既定 1。my_notes の受付 20261021-063439-aee108
+        # 名指しで部署を立てるとき、そのアカウントに開いていてよい会話の数。既定 1。my_notes のタスク 20261021-063439-aee108
         ("max_open",
          'accounts = [{{ name = "p1", command = "c1" }}, {{ name = "f", command = "cf", limits = false{v} }}]\n',
          ", max_open = 4", lambda c: [a.max_open for a in c.accounts], [1, 4], [1, 1],
@@ -160,7 +160,7 @@ class Load(unittest.TestCase):
         self.assertTrue(cfg.accounts[0].limits)
 
     def test_hours_need_the_time_base_and_may_cross_midnight(self):
-        # CheapestInference の Europe 枠（UTC 08:00〜16:00、日本時間 17:00〜翌 1:00）。受付 c66192
+        # CheapestInference の Europe 枠（UTC 08:00〜16:00、日本時間 17:00〜翌 1:00）。タスク番号 c66192
         self.assertEqual(config.parse_hours("08:00-16:00 UTC"), config.Hours(480, 480, "UTC", "08:00-16:00 UTC"))
         if zoneinfo.available_timezones():   # 地域の表（tzdata）の無い機械〔Windows の CI など〕では、下の test_a_region_needs_the_table で見る
             self.assertEqual(config.parse_hours("17:00-25:00 Asia/Tokyo")[:3], (1020, 480, "Asia/Tokyo"))
@@ -207,14 +207,14 @@ class Load(unittest.TestCase):
         self.assertIn("limits", str(e.exception))
 
     def test_repos_that_are_not_tables_are_listed_as_problems(self):
-        # repos = ["o/r"] で AttributeError の traceback になり、ほかの問題も並ばなかった（頼み cce9a3）
+        # repos = ["o/r"] で AttributeError の traceback になり、ほかの問題も並ばなかった（タスク cce9a3）
         with self.assertRaises(config.ConfigError) as e:
             config.load(write(self.d, "c.toml", 'limit_percent = "x"\nrepos = ["o/r"]\n'), env={})
         self.assertIn("repos[0] が表で無い", str(e.exception))
         self.assertIn("limit_percent", str(e.exception))
 
     def test_two_accounts_with_the_same_name_stop(self):
-        # 名前で引く表（使用率の控えのファイル・会話の居る場所）で、後の 1 つが前の 1 つを隠す（頼み cce9a3）
+        # 名前で引く表（使用率の控えのファイル・会話の居る場所）で、後の 1 つが前の 1 つを隠す（タスク cce9a3）
         body = ('accounts = [{ name = "a", command = "c" }, { name = "a", command = "c2" }]\n'
                 f'[[repos]]\nrepo = "o/r"\nsecond_prompt_file = \'{self.d}/second.md\'\nsource = "s"\n')
         with self.assertRaises(config.ConfigError) as e:

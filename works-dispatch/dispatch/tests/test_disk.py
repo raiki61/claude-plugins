@@ -1,4 +1,4 @@
-"""VM のディスク（/）を部署の作業場と一時の置き場で埋めないための部品（頼み 96620c）。部署の会話の Bash の TMPDIR（role_hook.put_tmpdir）・
+"""VM のディスク（/）を部署の作業場と一時の置き場で埋めないための部品（タスク 96620c）。部署の会話の Bash の TMPDIR（role_hook.put_tmpdir）・
 部署を立てる前の空きの確かめ（provision.room_need・room_short と --task）・サブエージェントの作業場の片付け（clean.agent_rows・remove_agent）・
 一時の置き場の写しで写さない物（clean.keep_tmp）。"""
 
@@ -75,7 +75,7 @@ class TaskRoom(unittest.TestCase):
         self.cfg, self.root, self.g = fake_cfg()
         fakegit.forbid_real_git(self)
         self.brief = str(pathlib.Path(self.root).parent / "brief.md")
-        pathlib.Path(self.brief).write_text("頼み", encoding="utf-8")
+        pathlib.Path(self.brief).write_text("タスク", encoding="utf-8")
 
     def run_task(self, ports, *extra):
         return run_main(["--config", self.cfg, "--task", "直し", "--branch", "task/fix", "--brief", self.brief, *extra], ports)
@@ -183,7 +183,7 @@ class AgentPlaces(unittest.TestCase):
 
 class AppliedIn(unittest.TestCase):
     """gitx.applied_in: rebase・cherry-pick でメインブランチに入ったサブエージェントのブランチは、先頭が祖先でなくても入ったとみなす
-    （my_notes で 2026-11-28 に、18 個中 10 個がこれで残った。頼み 3c8c5d）。merge の commit を含むブランチは git cherry が見ないので残す。"""
+    （my_notes で 2026-11-28 に、18 個中 10 個がこれで残った。タスク 3c8c5d）。merge の commit を含むブランチは git cherry が見ないので残す。"""
 
     def setUp(self):
         self.repo = scratch()

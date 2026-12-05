@@ -44,7 +44,7 @@ class Handover(unittest.TestCase):
                               "sys.exit(0 if d['type'] in ('task', 'question') else 3)\n", encoding="utf-8")
         shape = pathlib.Path(self.src, ".claude", "company.toml")
         shape.parent.mkdir(exist_ok=True)
-        # 担当の納品の検査: 渡された JSON を gate.json にバイトのまま写して通す（文字で書くと Windows の既定の cp1252 で日本語を書けない）
+        # 担当の結果報告の検査: 渡された JSON を gate.json にバイトのまま写して通す（文字で書くと Windows の既定の cp1252 で日本語を書けない）
         self.gate = pathlib.Path(self.root).parent / "gate.py"
         self.gate.write_text(f"import sys\nopen({str(self.gate.with_suffix('.json'))!r}, 'wb').write(sys.stdin.buffer.read())\n",
                              encoding="utf-8")
@@ -77,14 +77,14 @@ class Handover(unittest.TestCase):
         deliver.log(self.inbox, wake.notice(f"{self.company}/{to}", ask_id, kind, f"/f/{ask_id}", None, 1.0))
 
     def read_to_end(self, place):
-        """その場所の待ち受けが台帳を終わりまで読んだ形。"""
+        """その場所の待ち受けがログを終わりまで読んだ形。"""
         size = os.path.getsize(self.log) if os.path.isfile(self.log) else 0
         with open(wake.pos_path(self.inbox, place), "w", encoding="utf-8") as f:
             f.write(str(size))
 
     def queue(self, ask_id, kind="task"):
         body = pathlib.Path(self.inbox, f"{ask_id}-ask.md")
-        body.write_text(f'+++\ntype = "{kind}"\n+++\n頼み {ask_id}\n', encoding="utf-8")
+        body.write_text(f'+++\ntype = "{kind}"\n+++\nタスク {ask_id}\n', encoding="utf-8")
         wake.enqueue(self.inbox, self.desk_place, {"id": ask_id, "to": f"{self.company}/段取り", "file": str(body), "line": "x",
                                                    "digest": "d", "marks": {"boss": "窓口をたたむ"}, "at": 1.0, "from": "s-x",
                                                    "title": "t"})
@@ -134,11 +134,11 @@ class Handover(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("もうこの部署へ移してある", out)
         self.assertEqual(os.path.getsize(self.log), size)
-        # 台帳の射影は写しの行を数えない（a2 は 1 件の頼みのまま）
-        self.assertEqual(list(ledger.build(self.rows())["tasks"]), [])   # 知らせの行と写しは頼みの木に入らない
+        # ログの射影は写しの行を数えない（a2 は 1 件のタスクのまま）
+        self.assertEqual(list(ledger.build(self.rows())["tasks"]), [])   # 知らせの行と写しはタスクの木に入らない
 
     def _tail_bytes(self):
-        """台帳のうち、引き継ぎの後に書いた行（started の行から後）のバイト数。"""
+        """ログのうち、引き継ぎの後に書いた行（started の行から後）のバイト数。"""
         data = pathlib.Path(self.log).read_bytes()
         at = data.index(b'"kind": "handover"')
         return len(data) - data.rindex(b"\n", 0, at) - 1
@@ -169,7 +169,7 @@ class Handover(unittest.TestCase):
         provision.mark(self.src, self.src, {"ask": "h1"}, self.g)
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 2, out)
-        self.assertIn("まだ納品していない", out)
+        self.assertIn("まだ結果報告していない", out)
         provision.mark(self.src, self.src, {"delivered": "h1"}, self.g)
         with mock.patch.object(wake, "watching", lambda inbox, place, *a, **k: place == self.desk_place):
             rc, out = self.main("--handover", "段取り")
@@ -189,7 +189,7 @@ class Handover(unittest.TestCase):
         self.queue("q1", kind="note")
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 2, out)
-        self.assertIn("後継の役が受けない頼み", out)
+        self.assertIn("後継の役が受けないタスク", out)
         self.assertIn("q1", out)
         self.assertEqual([q["id"] for q in wake.queued(self.inbox, self.desk_place)], ["q1"])
         self.assertEqual(self.g.worktree_attrs(self.src)["name"], "段取り")
@@ -245,7 +245,7 @@ class Handover(unittest.TestCase):
         self.assertEqual(sorted(r["id"] for r in self.rows(wake.QUEUED) if r.get(handover.KIND)), ["q1", "q2"])
 
     def test_a_crash_before_clearing_the_desk_rechecks_what_it_holds(self):
-        # 後継の属性を書いた後、前の場所の属性を消す手前で落ちる。その間に前の部署が頼みを受けたら、打ち直しは止まる
+        # 後継の属性を書いた後、前の場所の属性を消す手前で落ちる。その間に前の部署がタスクを受けたら、打ち直しは止まる
         real = provision.mark
 
         def crash(place, source, marks, g):
@@ -258,10 +258,10 @@ class Handover(unittest.TestCase):
         real(self.src, self.src, {"ask": "t9", "boss": "窓口をたたむ"}, self.g)
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 2, out)
-        self.assertIn("受付 t9", out)
-        self.assertEqual(self.g.worktree_attrs(self.src).get("ask"), "t9")   # 受けた頼みの返し先を消さない
+        self.assertIn("タスク番号 t9", out)
+        self.assertEqual(self.g.worktree_attrs(self.src).get("ask"), "t9")   # 受けたタスクの返し先を消さない
         real(self.src, self.src, {"delivered": "t9"}, self.g)
-        # 始めた後に積まれた頼みも、後継の役の ask_check を通してから移す
+        # 始めた後に積まれたタスクも、後継の役の ask_check を通してから移す
         self.queue("n1", kind="note")
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 2, out)
@@ -270,7 +270,7 @@ class Handover(unittest.TestCase):
         real_lock = wake.ask_lock
 
         @contextlib.contextmanager
-        def late(inbox, place, *args, **kw):   # 続きで、錠を取るまでの間に通らない頼みが積まれる
+        def late(inbox, place, *args, **kw):   # 続きで、錠を取るまでの間に通らないタスクが積まれる
             if not wake.queued(self.inbox, self.desk_place):
                 self.queue("n2", kind="note")
             with real_lock(inbox, place, *args, **kw):
@@ -291,7 +291,7 @@ class Handover(unittest.TestCase):
         real = wake.ask_lock
 
         @contextlib.contextmanager
-        def late(inbox, place, *args, **kw):   # 錠を取るまでの間に頼みが積まれる
+        def late(inbox, place, *args, **kw):   # 錠を取るまでの間にタスクが積まれる
             if not wake.queued(self.inbox, self.desk_place):
                 self.queue("q3")
             with real(inbox, place, *args, **kw):
@@ -299,7 +299,7 @@ class Handover(unittest.TestCase):
         with mock.patch.object(wake, "ask_lock", late):
             rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 2, out)
-        self.assertIn("読み進めたか、順番待ちに頼みが積まれた", out)
+        self.assertIn("読み進めたか、順番待ちにタスクが積まれた", out)
         self.assertEqual(self.rows(handover.KIND), [])
         self.assertEqual(self.g.worktree_attrs(self.src).get("name"), "段取り")
 
@@ -326,7 +326,7 @@ class Handover(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.ports.list_sessions = lambda cdir, include_done=False: []   # 前の窓口の会話はもう止めた
         brief = pathlib.Path(self.root).parent / "brief.md"
-        brief.write_text("頼み\n", encoding="utf-8")
+        brief.write_text("タスク\n", encoding="utf-8")
         rc, out = self.main("--task", "段取り", "--branch", "work/x", "--brief", str(brief), "--role", "担当", "--dry-run")
         self.assertEqual(rc, 1, out)
         self.assertIn("--handover で継いだ名前", out)
@@ -377,7 +377,7 @@ class Handover(unittest.TestCase):
         self.assertEqual(len(wake.queued(self.inbox, self.office_place)), 1, out)
 
     def test_an_ask_raced_by_the_handover_stops_instead_of_queueing_where_no_one_reads(self):
-        # 宛先を読んだ後、頼みを置く前に、引き継ぎが前の場所を畳んだ: 誰も渡さない場所に積まず、打ち直しを促す
+        # 宛先を読んだ後、タスクを置く前に、引き継ぎが前の場所を畳んだ: 誰も渡さない場所に積まず、打ち直しを促す
         wake.claim(self.inbox, self.desk_place, [f"{self.company}/段取り"], "s-desk", os.getpid(), "t", 0)
         fold = self.fold()
         real = wake.ask_lock
@@ -409,18 +409,18 @@ class Handover(unittest.TestCase):
         # 後継が保留の p1 を返して外した後に打ち直しても、p1 を保留に戻さない
         real(self.place, self.src, {deliver.PARKED: None}, self.g)
         # 打ち直す前に、前の場所が別の名前を名乗った: 消さずに止める
-        real(self.src, self.src, {"name": "受付"}, self.g)
+        real(self.src, self.src, {"name": "タスク番号"}, self.g)
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 2, out)
-        self.assertIn("別の名前 受付", out)
-        self.assertEqual(self.g.worktree_attrs(self.src).get("name"), "受付")
+        self.assertIn("別の名前 タスク番号", out)
+        self.assertEqual(self.g.worktree_attrs(self.src).get("name"), "タスク番号")
         real(self.src, self.src, {"name": "段取り"}, self.g)
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 0, out)
         self.assertEqual(deliver.parked_of(self.g.worktree_attrs(self.place)), [])
 
     def test_a_failed_parked_write_is_finished_by_running_it_again(self):
-        # 後継の属性のうち保留の頼みを書けずに落ちても、打ち直しで保留の頼みを後継へ移す（引き継ぎの印を先に書いて落とさない）
+        # 後継の属性のうち保留のタスクを書けずに落ちても、打ち直しで保留のタスクを後継へ移す（引き継ぎの印を先に書いて落とさない）
         provision.mark(self.src, self.src, {deliver.PARKED: json.dumps([{"id": "p1", "boss": "窓口をたたむ"}])}, self.g)
         real = self.g.set_worktree_attr
         calls = []
@@ -447,7 +447,7 @@ class Handover(unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn(f"{self.company}/work/office", out)   # 継いだ名前を持つ場所（後継の部署のブランチ）を名指す
         self.assertEqual(self.g.worktree_attrs(self.src), {})
-        rc, out = self.main("--desk", "受付")   # 継いでいない名前なら名乗れる（本社の名付いた窓口が先に当たる）
+        rc, out = self.main("--desk", "タスク番号")   # 継いでいない名前なら名乗れる（本社の名付いた窓口が先に当たる）
         self.assertEqual(rc, 0, out)
 
     def test_a_reply_to_the_old_desk_goes_to_the_successor(self):
@@ -463,11 +463,11 @@ class Handover(unittest.TestCase):
         self.assertEqual(handover.successor(rows, {"name": "社長室"}, between)["name"], "総務")
         self.assertIsNone(handover.successor(rows, {"name": "段取り"}, between))   # 移した後に同じ名前で頼んだ物は読み替えない
         self.assertIsNone(handover.successor(rows, {"name": "社長室"}, after))
-        self.assertIsNone(handover.successor(rows, {"name": "段取り"}, "c1"))   # 受付番号の時刻を比べられない
+        self.assertIsNone(handover.successor(rows, {"name": "段取り"}, "c1"))   # タスク番号の時刻を比べられない
         self.assertIsNone(handover.successor(rows, {"name": "窓口をたたむ", "session": "s-x"}, before))
         # 前の会話が引き継ぎの後に --desk でほかの名前を名乗って頼んだ物は、会話の id が同じでも横取りしない
-        self.assertIsNone(handover.successor(rows, {"name": "受付", "session": "s-desk"}, before))
-        # 頼み元が自分（今の名前か継いだ名前）なら送らずに閉じる。--reorg --name で替える前の名前は自分と見ない
+        self.assertIsNone(handover.successor(rows, {"name": "タスク番号", "session": "s-desk"}, before))
+        # 依頼元が自分（今の名前か継いだ名前）なら送らずに閉じる。--reorg --name で替える前の名前は自分と見ない
         own = os.path.join(self.src, ".git", "company", "inbox")
         mine = {"name": "社長室", "former-names": '["段取り", "調べもの"]', "session": "s-a",
                 gitx.INHERITED: json.dumps([{"id": h, "from": "段取り", "names": ["段取り"], "since": 0}])}
@@ -478,15 +478,15 @@ class Handover(unittest.TestCase):
         self.assertFalse(orders.to_self(mine, {"boss": "窓口をたたむ", "boss-inbox": own}, own))
 
     def test_the_held_ask_of_the_successor_closes_as_self_after_the_handover(self):
-        # 社長室は段取りから受けた頼み c1 を持ったまま、段取りを継ぐ。納品すると頼み元が自分なので、知らせずに閉じる
+        # 社長室は段取りから受けたタスク c1 を持ったまま、段取りを継ぐ。結果報告すると依頼元が自分なので、知らせずに閉じる
         provision.mark(self.place, self.src, {"ask": "c1", "boss": "段取り", "boss-session": "s-desk", "boss-account": "a1",
                                               "boss-inbox": self.inbox}, self.g)
         rc, out = self.main("--handover", "段取り", "--dry-run")
-        self.assertIn("この部署が持つ頼みのうち頼み元が 段取り の物", out)
+        self.assertIn("この部署が持つタスクのうち依頼元が 段取り の物", out)
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 0, out)
         summary = pathlib.Path(self.root).parent / "sum.md"
-        summary.write_text('+++\nopen = []\n+++\n## 結論\n済んだ\n## 決め手\nhttps://example.com/a\n', encoding="utf-8")
+        summary.write_text('+++\nopen = []\n+++\n## 結論\n完了した\n## 決め手\nhttps://example.com/a\n', encoding="utf-8")
         with contextlib.chdir(self.place):
             rc, out = self.main("--deliver", str(summary))
         self.assertEqual(rc, 0, out)
@@ -496,12 +496,12 @@ class Handover(unittest.TestCase):
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], "c1")
         self.assertEqual(self.ports.term.writes and [w for w in self.ports.term.writes if w[0] == "prompt"], [])
 
-    # 引き継ぎの後の納品の担当者（残った疑問の holder）は、頼み元を後継に読み替えてから検査する。担当の役は社長室を中継（holders）に
-    # 持つので、ふつうは社長室を担当者に書けない。移すより前に段取りが頼んだ物だけ、頼み元の後継として書ける
-    PRE, POST = "20261021-110000-aaaaaa", "20261021-130000-bbbbbb"   # 引き継ぎ（12:00）の前と後の受付
+    # 引き継ぎの後の結果報告の担当者（未解決の質問の holder）は、依頼元を後継に読み替えてから検査する。担当の役は社長室を中継（holders）に
+    # 持つので、ふつうは社長室を担当者に書けない。移すより前に段取りが頼んだ物だけ、依頼元の後継として書ける
+    PRE, POST = "20261021-110000-aaaaaa", "20261021-130000-bbbbbb"   # 引き継ぎ（12:00）の前と後の番号
 
     def handed_over_with(self, ask, boss="段取り", inbox=None, **more):
-        """担当の部署 窓口をたたむ（頼み元 boss から受付 ask を受けている）を残して、段取りを社長室へ 12:00 に移す。その部署の場所。"""
+        """担当の部署 窓口をたたむ（依頼元 boss からタスク番号 ask を受けている）を残して、段取りを社長室へ 12:00 に移す。その部署の場所。"""
         self.ports.now = lambda: 1792584000   # 2026-10-21 12:00 UTC
         fold = self.fold()
         provision.mark(fold, self.src, {"ask": ask, "boss": boss, "boss-session": "s-desk", "boss-account": "a1",
@@ -514,7 +514,7 @@ class Handover(unittest.TestCase):
 
     def deliver_with(self, place, holder, *more):
         summary = pathlib.Path(self.root).parent / "sum.md"
-        summary.write_text(f'+++\n[[open]]\nquestion = "後で決める"\nholder = "{holder}"\n+++\n## 結論\n済んだ\n## 決め手\n'
+        summary.write_text(f'+++\n[[open]]\nquestion = "後で決める"\nholder = "{holder}"\n+++\n## 結論\n完了した\n## 決め手\n'
                            'https://example.com/a\n', encoding="utf-8")
         with contextlib.chdir(place):
             return self.main("--deliver", str(summary), *more)
@@ -529,25 +529,25 @@ class Handover(unittest.TestCase):
         self.assertIn("社長室 へ返す", out)
         self.assertEqual(self.delivered(self.PRE), [("sent", "社長室")], out)
         self.assertEqual(json.loads(self.gate.with_suffix(".json").read_text(encoding="utf-8"))["boss"], "社長室")   # 検査も後継で見る
-        self.assertEqual(self.g.worktree_attrs(fold)["boss"], "段取り")   # 部署の属性（頼み元の名前）は書き換えない
+        self.assertEqual(self.g.worktree_attrs(fold)["boss"], "段取り")   # 部署の属性（依頼元の名前）は書き換えない
 
     def test_the_old_desk_as_holder_is_checked_against_the_successor(self):
         fold = self.handed_over_with(self.PRE)
-        rc, out = self.deliver_with(fold, "段取り")   # 頼み元はもう段取りでない
+        rc, out = self.deliver_with(fold, "段取り")   # 依頼元はもう段取りでない
         self.assertEqual(rc, 2, out)
         self.assertIn("担当者「段取り」", out)
         self.assertEqual(self.delivered(self.PRE), [])
 
     def test_a_renamed_successor_is_the_holder_and_the_receiver_by_its_current_name(self):
-        # 後継（社長室）が引き継ぎの後に名前を替えた（--reorg --name か --desk。前の名前は company.former-names に残る）: 台帳の
-        # handover の行は社長室のままでも、今の名前で担当者に書け、今の名前へ返す（受付 6d331c。my_notes で 2 回、回り道の頼みが出た）
+        # 後継（社長室）が引き継ぎの後に名前を替えた（--reorg --name か --desk。前の名前は company.former-names に残る）: ログの
+        # handover の行は社長室のままでも、今の名前で担当者に書け、今の名前へ返す（タスク番号 6d331c。my_notes で 2 回、回り道のタスクが出た）
         fold = self.handed_over_with(self.PRE)
         self.ports._cwd, self.ports.env = self.place, {"CLAUDE_CODE_SESSION_ID": "s-a"}
         with contextlib.chdir(self.place):
             rc, out = self.main("--reorg", "--name", "総務")
         self.assertEqual(rc, 0, out)
         self.ports._cwd, self.ports.env = fold, {"CLAUDE_CODE_SESSION_ID": "s-x"}
-        rc, out = self.deliver_with(fold, "社長室")   # 移した時の名前はもう頼み元でない
+        rc, out = self.deliver_with(fold, "社長室")   # 移した時の名前はもう依頼元でない
         self.assertEqual(rc, 2, out)
         self.assertIn("担当者「社長室」", out)
         rc, out = self.deliver_with(fold, "総務")
@@ -565,19 +565,19 @@ class Handover(unittest.TestCase):
         self.assertIsNone(handover.renamed(None, {"name": "司令塔"}))
 
     def test_the_successor_is_not_a_holder_for_other_asks(self):
-        for case in ("無関係な頼み元", "移した後に前の名前で頼んだ物", "別の会社の段取り（引き継ぎの行が無い）"):
+        for case in ("無関係な依頼元", "移した後に前の名前で頼んだ物", "別の会社の段取り（引き継ぎの行が無い）"):
             with self.subTest(case):
                 self.setUp()
                 other = pathlib.Path(self.root) / "other-co" / ".git" / "company" / "inbox"
                 other.mkdir(parents=True)
-                ask, boss, inbox = {"無関係な頼み元": (self.PRE, "窓口をひらく", None),
+                ask, boss, inbox = {"無関係な依頼元": (self.PRE, "窓口をひらく", None),
                                     "移した後に前の名前で頼んだ物": (self.POST, "段取り", None)}.get(case, (self.PRE, "段取り", str(other)))
                 fold = self.handed_over_with(ask, boss, inbox)
                 rc, out = self.deliver_with(fold, "社長室")
                 self.assertEqual(rc, 2, out)
                 self.assertIn("担当者「社長室」", out)
                 self.assertNotIn("社長室 へ返す", out)
-                self.assertFalse(self.gate.with_suffix(".json").exists())   # 担当者の検査で止まり、納品の検査まで行かない
+                self.assertFalse(self.gate.with_suffix(".json").exists())   # 担当者の検査で止まり、結果報告の検査まで行かない
                 self.assertEqual(self.delivered(ask), [])
 
     def test_a_parked_ask_of_the_old_desk_names_the_successor_as_holder(self):
@@ -597,11 +597,11 @@ class Handover(unittest.TestCase):
         rc, out = self.deliver_with(fold, "社長室", "--for", self.PRE)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.delivered(self.PRE), [("sent", "社長室")], out)
-        self.assertEqual(self.g.worktree_attrs(fold)["ask"], "t2")   # 今の頼みは閉じない
+        self.assertEqual(self.g.worktree_attrs(fold)["ask"], "t2")   # 今のタスクは閉じない
         self.assertEqual(json.loads(self.gate.with_suffix(".json").read_text(encoding="utf-8"))["boss"], "社長室")
 
     def test_a_caused_ask_of_the_old_desk_names_the_successor_as_holder(self):
-        # cause 付きの --ask で回した子の頼みの答え: 元の頼み（段取りから引き継ぎの前に受けた物）を納品した後に、--for で返す
+        # cause 付きの --ask で回した子のタスクの答え: 元のタスク（段取りから引き継ぎの前に受けた物）を結果報告した後に、--for で返す
         fold = self.handed_over_with("t2", "窓口をひらく")
         child = "20261021-111000-dddddd"
         deliver.log(self.inbox, {"id": child, "kind": "ask", "cause": self.PRE, "at": 1.0, "status": "sent",
@@ -625,7 +625,7 @@ class Handover(unittest.TestCase):
 
 
 class Park(unittest.TestCase):
-    """--wait <訳> --park: 答え待ちの頼みを保留にして、次の頼みを受ける。"""
+    """--wait <訳> --park: 回答待ちのタスクを保留にして、次のタスクを受ける。"""
 
     def setUp(self):
         self.cfg, self.root, self.g = fake_cfg()
@@ -653,15 +653,15 @@ class Park(unittest.TestCase):
         rc, out = self.main("--wait", "持ち主の答え", "--park")
         self.assertEqual(rc, 0, out)
         attrs = self.g.worktree_attrs(self.place)
-        self.assertIsNone(wake.pending(attrs))   # 次の頼みを受けられる
-        self.assertNotIn("delivered", attrs)     # 納品済みにはしない
+        self.assertIsNone(wake.pending(attrs))   # 次のタスクを受けられる
+        self.assertNotIn("delivered", attrs)     # 結果報告済みにはしない
         parked = deliver.parked_of(attrs)
         self.assertEqual([(p["id"], p["boss"], p["boss-inbox"]) for p in parked], [("c1", "段取り", self.inbox)])
         state = {k: t["state"] for k, t in ledger.build(deliver.records(self.inbox))["tasks"].items()}
         self.assertEqual(state.get("c1"), "waiting")
         self.assertIn("c1", role_hook.parked_text(attrs))
-        self.assertIn("--for <受付>", role_hook.parked_text(attrs))
-        # 今の頼みが無いので、--for 無しの納品は止まる
+        self.assertIn("--for <タスク番号>", role_hook.parked_text(attrs))
+        # 今のタスクが無いので、--for 無しの結果報告は止まる
         summary = pathlib.Path(self.root).parent / "sum.md"
         summary.write_text('+++\nopen = []\n+++\n## 結論\n答えた\n## 決め手\nhttps://example.com/a\n', encoding="utf-8")
         rc, out = self.main("--deliver", str(summary))
@@ -679,7 +679,7 @@ class Park(unittest.TestCase):
         self.assertEqual([(r["ask"], r.get("parked"), r.get("for"), r["to"]["name"]) for r in got], [("c1", True, None, "段取り")], out)
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual(deliver.parked_of(attrs), [])
-        self.assertEqual((attrs["ask"], attrs.get("delivered")), ("t2", None))   # 今の頼みはそのまま
+        self.assertEqual((attrs["ask"], attrs.get("delivered")), ("t2", None))   # 今のタスクはそのまま
         state = {k: t["state"] for k, t in ledger.build(deliver.records(self.inbox))["tasks"].items()}
         self.assertEqual(state.get("c1"), "done")
 
@@ -688,7 +688,7 @@ class Park(unittest.TestCase):
         rc, out = self.main("--park")
         self.assertEqual(rc, 2, out)
         self.assertIn("--wait", out)   # 足りない旗を名指す
-        self.assertEqual(self.g.worktree_attrs(self.place), before)   # 頼みを保留にしない
+        self.assertEqual(self.g.worktree_attrs(self.place), before)   # タスクを保留にしない
         self.assertEqual(deliver.parked_of(before), [])
 
 

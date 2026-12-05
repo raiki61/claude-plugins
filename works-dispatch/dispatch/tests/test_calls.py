@@ -1,4 +1,4 @@
-"""機械窓口（受付の設計 5 章）: ツールのフィールド（role ノード）・入力の確かめ（tools ノード）・--call と回す・[[land.after]] の合図・--tree。
+"""機械窓口（タスク番号の設計 5 章）: ツールのフィールド（role ノード）・入力の確かめ（tools ノード）・--call と回す・[[land.after]] の合図・--tree。
 git は一時のフォルダの本物、herdr・claude は偽物で回す。"""
 
 import argparse
@@ -193,8 +193,8 @@ class Call(unittest.TestCase):
         self.assertEqual(rc, calls.CALLED, out)
         miss = [r for r in deliver.records(self.inbox) if r["kind"] == "miss"]
         self.assertEqual((len(miss), miss[0]["code"], miss[0]["tail"]), (1, 4, "p2 で失敗"))
-        self.assertIn("ツール 配布/spread-plugins は片づかなかった（終了の値 4）。調べ役 に回した: 受付 ", out)
-        # 回した頼みの題は tools.miss_title の字で、ツールはその頼みを題でなく外れの行の tool と ask で見分ける（tools.handed_asks。
+        self.assertIn("ツール 配布/spread-plugins は片づかなかった（終了の値 4）。調べ役 に回した: タスク番号 ", out)
+        # 回したタスクの題は tools.miss_title の字で、ツールはそのタスクを題でなく外れの行の tool と ask で見分ける（tools.handed_asks。
         # scripts/works-factory-pin.py・tests/ci-watch.py の mine）
         asks = [r for r in deliver.records(self.inbox) if r["kind"] == "ask"]
         self.assertEqual({r.get("title") for r in asks}, {tools.miss_title("配布", "spread-plugins")})
@@ -203,7 +203,7 @@ class Call(unittest.TestCase):
         self.assertEqual(self.prompts(), [])   # always の部署「調べ」に頼む（待ち受けが居なくても窓には打たず、順番待ちに積む）
         (item,) = wake.queued(self.inbox, self.g.git_dir(self.place))
         self.assertIn("-ask.md を読んで", item["line"])
-        self.assertEqual(item["marks"].get("boss"), "desk")   # 会話の中から打った --call の頼み元は、打った会話
+        self.assertEqual(item["marks"].get("boss"), "desk")   # 会話の中から打った --call の依頼元は、打った会話
         brief = next(pathlib.Path(self.inbox).glob("*-call.md")).read_text(encoding="utf-8")
         self.assertIn("機械のツール「全アカウントに配る」（配布/spread-plugins）が片づけられなかった（終了の値 4）", brief)
         self.assertIn("p2 で失敗", brief)
@@ -213,22 +213,22 @@ class Call(unittest.TestCase):
         self.assertEqual(companies[0]["tools"][0]["misses"], 1)
 
     def test_a_rerun_inside_the_handed_over_ask_returns_the_miss_instead_of_handing_over_again(self):
-        # 片づかずに回った頼みを受けた部署が、その頼みの中で同じ入力を打ち直しても、同じ頼みをもう 1 つ積まない（my_notes の受付 50f4d5）
+        # 片づかずに回ったタスクを受けた部署が、そのタスクの中で同じ入力を打ち直しても、同じタスクをもう 1 つ積まない（my_notes のタスク 50f4d5）
         self.use(self.script("import sys; print('まだ取れない'); sys.exit(4)"))
         rc, out = self.main(self.src, "--call", "配布", "spread-plugins", "--input", '{"dry": true}')
         self.assertEqual(rc, calls.CALLED, out)
         (first,) = [r["id"] for r in deliver.records(self.inbox) if r["kind"] == "ask"]
-        provision.mark(self.place, self.src, {"ask": first}, self.g)   # 回った頼みを部署が受けている
+        provision.mark(self.place, self.src, {"ask": first}, self.g)   # 回ったタスクを部署が受けている
         rc, out = self.main(self.place, "--call", "配布", "spread-plugins", "--input", '{"dry":  true}')
         self.assertEqual(rc, 1, out)
-        self.assertIn(f"この会話が受けている頼み（受付 {first}）が、同じ入力でこのツールが片づかずに回った頼みなので、もう一度は回さない", out)
+        self.assertIn(f"この会話が受けているタスク（タスク番号 {first}）が、同じ入力でこのツールが片づかずに回ったタスクなので、もう一度は回さない", out)
         self.assertIn("まだ取れない", out)
         rows = deliver.records(self.inbox)
         self.assertEqual([r["id"] for r in rows if r["kind"] == "ask"], [first])
         self.assertEqual([(r.get("ask"), r.get("rerun_of")) for r in rows if r["kind"] == "miss"], [(first, None), (None, first)])
-        # 別の入力は打ち直しでないので、今までどおり回しに行く（宛先の部署が今の頼みを納品していなくても、順番待ちに積む）
+        # 別の入力は打ち直しでないので、今までどおり回しに行く（宛先の部署が今のタスクを結果報告していなくても、順番待ちに積む）
         rc, out = self.main(self.place, "--call", "配布", "spread-plugins", "--input", '{"dry": false}')
-        self.assertIn("調べ役 に回した: 受付 ", out)
+        self.assertIn("調べ役 に回した: タスク番号 ", out)
         self.assertEqual([r.get("rerun_of") for r in deliver.records(self.inbox) if r["kind"] == "miss"], [None, first, None])
         # 合図（--land の後に呼ぶ）は打ち直しを見分けず、今までどおり回しに行く
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
@@ -239,18 +239,18 @@ class Call(unittest.TestCase):
         self.assertEqual((last.get("rerun_of"), bool(last.get("ask"))), (None, True))
 
     def test_a_call_from_outside_a_talk_with_no_desk_keeps_the_tool_role_as_the_boss(self):
-        # 会話の外から打った --call（頼んだ会話が無く、窓口も無い）: ツールの役の名前を頼み元に残し、納品で閉じられるようにする（頼み 70d941）
+        # 会話の外から打った --call（頼んだ会話が無く、窓口も無い）: ツールの役の名前を依頼元に残し、結果報告で閉じられるようにする（タスク 70d941）
         self.use(self.script("raise SystemExit(1)"))
         self.ports.env = {}
         rc, out = self.main(self.src, "--call", "配布", "spread-plugins")
         self.assertEqual(rc, calls.CALLED, out)
-        self.assertNotIn("頼み元が分からない", out)
+        self.assertNotIn("依頼元が分からない", out)
         (item,) = wake.queued(self.inbox, self.g.git_dir(self.place))
         self.assertEqual((item["marks"].get("boss"), item["marks"].get("boss-session"), item["marks"].get("boss-inbox")),
                          ("配布", None, self.inbox))
 
     def test_a_dry_run_that_does_not_settle_is_not_handed_over(self):
-        # 空打ち（入力の dry_run が true）は、ツールが知らせる物を出して 1 で終わっても AI に回さず、外れとも数えない（頼み 2827a8。
+        # 空打ち（入力の dry_run が true）は、ツールが知らせる物を出して 1 で終わっても AI に回さず、外れとも数えない（タスク 2827a8。
         # 工場の版の見張りの空打ちで上げ先が在ると、作業の部署が立っていた）
         self.use(self.script("import sys; print('上げ先が在る'); sys.exit(1)"))
         self.shape(shape_text(self.script("import sys; print('上げ先が在る'); sys.exit(1)")).replace("dry = ", "dry_run = "))
@@ -263,7 +263,7 @@ class Call(unittest.TestCase):
         self.assertEqual(rc, calls.CALLED, out)   # 空打ちでなければ今までどおり回す
 
     def test_after_task_calls_the_task_after_tools_with_the_desk_as_the_boss(self):
-        # 部署を立てた後の合図（[[task.after]]）。回した頼みの頼み元は会社の窓口（立った部署の頼み元はこの合図を頼んでいない）
+        # 部署を立てた後の合図（[[task.after]]）。回したタスクの依頼元は会社の窓口（立った部署の依頼元はこの合図を頼んでいない）
         self.use(self.script("raise SystemExit(1)"))
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False, after_task=self.place)
@@ -271,7 +271,7 @@ class Call(unittest.TestCase):
         self.assertEqual((rc, out.strip()), (0, "呼ぶ物は無い（会社の形に [[task.after]] が無い）"))
         with open(os.path.join(self.src, ".claude", "company.toml"), "a", encoding="utf-8") as f:
             f.write('\n[[task.after]]\nrole = "配布"\ntool = "spread-plugins"\n')
-        provision.mark(self.src, self.src, {"name": "受付", "lifecycle": "persistent"}, self.g)   # 本社の名付いた会話（窓口）
+        provision.mark(self.src, self.src, {"name": "タスク番号", "lifecycle": "persistent"}, self.g)   # 本社の名付いた会話（窓口）
         provision.mark(self.place, self.src, {"name": "調べ", "boss": "別の部署", "boss-inbox": "/elsewhere"}, self.g)
         with filex.lock(os.path.join(self.inbox, calls.TASK_AFTER_LOCK), wait=False):   # 同じ会社のほかの合図が呼んでいる
             rc, out = self.capture(lambda: calls.after_task(a, self.ports, None))
@@ -280,7 +280,7 @@ class Call(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("合図（部署 調べ を立てた後）: 配布/spread-plugins AI に回した", out)
         (row,) = [r for r in deliver.records(self.inbox) if r["kind"] == "ask"]
-        self.assertEqual((row["from"]["name"], row.get("cause")), ("受付", None))   # 立った部署の頼みは親にしない
+        self.assertEqual((row["from"]["name"], row.get("cause")), ("タスク番号", None))   # 立った部署のタスクは親にしない
 
     def capture(self, fn):
         import contextlib
@@ -366,7 +366,7 @@ class Call(unittest.TestCase):
         rc, out = calls.hand_over(self.src, tree.company_name(self.src, info), "配布", tool, {}, 1, "", self.ports, a, task, None,
                                   self.src)
         self.assertEqual((rc, seen), (calls.CALLED, {}), out)
-        self.assertNotIn("部署", out[0].rsplit("受付", 1)[1])
+        self.assertNotIn("部署", out[0].rsplit("タスク番号", 1)[1])
 
     def test_fire_after_land_hands_over_with_the_landers_boss(self):
         self.use(self.script("raise SystemExit(1)"))
@@ -375,14 +375,14 @@ class Call(unittest.TestCase):
         lines = calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, self.ports, a, None,
                            {"boss": "窓口", "boss-account": "a1", "boss-inbox": self.inbox})
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回した")
-        # 回した頼みの頼み元は、メインブランチに入れた部署の頼み元（順番待ちの件の印。渡すときに部署の属性へ書く）
+        # 回したタスクの依頼元は、メインブランチに入れた部署の依頼元（順番待ちの件の印。渡すときに部署の属性へ書く）
         (item,) = wake.queued(self.inbox, self.g.git_dir(self.place))
         self.assertEqual((item["marks"]["boss"], item["marks"]["boss-account"]), ("窓口", "a1"))
         self.assertEqual(self.prompts(), [])
 
     def test_fire_from_the_fallback_department_itself_queues_the_ask_for_after_its_turn(self):
         # 回す先の部署（調べ）が自分で --land を打った合図: 前は「宛先はこの会話自身」で止まり、訳も合図の行から離れた所に出た
-        # （2026-10-31 に点検の --land の後の CI の見張り。受付 20261031-122658-baff87。頼み c02eef）
+        # （2026-10-31 に点検の --land の後の CI の見張り。タスク番号 20261031-122658-baff87。タスク c02eef）
         self.use(self.script("print('main の CI が赤'); raise SystemExit(1)"))
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-dept", "HERDR_PANE_ID": self.window}   # --land を打ったのは部署の会話
         provision.mark(self.place, self.src, {"ask": "20261031-000000-aaaaaa", "boss": "窓口", "boss-inbox": self.inbox}, self.g)
@@ -394,9 +394,9 @@ class Call(unittest.TestCase):
         # 待ち受けの居た跡が無ければ積んでも渡す者が居ないので止める。訳は合図の行のすぐ下に出る
         lines = fire()
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回さなかったか回せなかった（訳は下の行）")
-        self.assertIn("頼みが通らなかった（終了の値 2）。--ask の出力:", lines[1])
+        self.assertIn("タスクが通らなかった（終了の値 2）。--ask の出力:", lines[1])
         self.assertIn("この会話自身（調べ）で、この作業場に待ち受けの居た跡が無い", lines[2])
-        # 跡が在れば順番待ちに積み、窓には打たない（今の頼みの納品の後に待ち受けが渡す）
+        # 跡が在れば順番待ちに積み、窓には打たない（今のタスクの結果報告の後に待ち受けが渡す）
         pos = pathlib.Path(wake.pos_path(self.inbox, place_dir))
         pos.parent.mkdir(parents=True, exist_ok=True)
         pos.write_text("0", encoding="utf-8")
@@ -406,7 +406,7 @@ class Call(unittest.TestCase):
         (item,) = wake.queued(self.inbox, place_dir)
         self.assertEqual(self.prompts(), [])
         (row,) = [r for r in deliver.records(self.inbox) if r["kind"] == "ask"]
-        # 頼み元は合図が借りた物（窓口）なので、部署が自分で出した頼み（返事を待つ子）には数えない
+        # 依頼元は合図が借りた物（窓口）なので、部署が自分で出したタスク（返事を待つ子）には数えない
         self.assertEqual((row["id"], row["from"]["name"], row["cause"]), (item["id"], "窓口", "20261031-000000-aaaaaa"))
         # 会話が自分で打つ --ask は、今までどおり自分には頼めない
         rc, out = self.main(self.place, "--ask", "調べ", "--text", "自分へ")
@@ -414,35 +414,35 @@ class Call(unittest.TestCase):
         self.assertIn("はこの会話自身（調べ）", out)
 
     def test_fire_after_a_land_by_a_department_without_a_boss_hands_over_with_the_desk(self):
-        # 機械の上げ（works-factory-pin）が自分の作業場から打った --land は、部署に頼み元が無い。頼み元の無いまま回すと、立った部署の納品が
-        # 受付箱を引けずに止まった（2026-10-29 の受付 cee7e1。頼み 2c4310）
+        # 機械の上げ（works-factory-pin）が自分の作業場から打った --land は、部署に依頼元が無い。依頼元の無いまま回すと、立った部署の結果報告が
+        # 受信箱を引けずに止まった（2026-10-29 のタスク cee7e1。タスク 2c4310）
         self.use(self.script("raise SystemExit(1)"))
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
-        provision.mark(self.src, self.src, {"name": "受付", "lifecycle": "persistent"}, self.g)   # 本社の名付いた会話（窓口）
+        provision.mark(self.src, self.src, {"name": "タスク番号", "lifecycle": "persistent"}, self.g)   # 本社の名付いた会話（窓口）
         lines = calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, self.ports, a, None, {"name": None})
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回した")
-        (item,) = wake.queued(self.inbox, self.g.git_dir(self.place))   # 回した頼みの頼み元は会社の窓口
-        self.assertEqual((item["marks"].get("boss"), item["marks"].get("boss-inbox")), ("受付", self.inbox))
+        (item,) = wake.queued(self.inbox, self.g.git_dir(self.place))   # 回したタスクの依頼元は会社の窓口
+        self.assertEqual((item["marks"].get("boss"), item["marks"].get("boss-inbox")), ("タスク番号", self.inbox))
         (row,) = [r for r in deliver.records(self.inbox) if r["kind"] == "ask"]
-        self.assertEqual((row["from"]["name"], row.get("cause")), ("受付", None))   # 立った部署の頼みは親にしない
+        self.assertEqual((row["from"]["name"], row.get("cause")), ("タスク番号", None))   # 立った部署のタスクは親にしない
 
     def test_fire_with_no_desk_keeps_the_tool_role_as_the_boss(self):
-        # 窓口も決まらない（会社の形の desk に書いた窓口の会話が開いていない）合図: 頼み元が空のまま回すと、立った部署の --deliver が
-        # 知らせの宛先を作れずに failed になり、--done も断られた（受付 20261105-043534-61c373。頼み 70d941）。ツールの役の名前を残す
+        # 窓口も決まらない（会社の形の desk に書いた窓口の会話が開いていない）合図: 依頼元が空のまま回すと、立った部署の --deliver が
+        # 知らせの宛先を作れずに failed になり、--done も断られた（タスク番号 20261105-043534-61c373。タスク 70d941）。ツールの役の名前を残す
         self.use(self.script("raise SystemExit(1)"))
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
         lines = calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, self.ports, a, None, {"name": None})
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回した")
-        self.assertNotIn("頼み元が分からない", "\n".join(lines))
+        self.assertNotIn("依頼元が分からない", "\n".join(lines))
         (item,) = wake.queued(self.inbox, self.g.git_dir(self.place))
         self.assertEqual((item["marks"].get("boss"), item["marks"].get("boss-inbox")), ("配布", self.inbox))
         (row,) = [r for r in deliver.records(self.inbox) if r["kind"] == "ask"]
         self.assertEqual(row["from"]["name"], "配布")
 
     def test_fire_after_a_land_by_a_department_without_a_boss_hands_over_with_the_held_asks_boss(self):
-        # 受付 cee7e1 の形: --land を打った場所が頼みを受けていれば、その頼みの頼み元（cause_boss）を頼み元にする
+        # タスク番号 cee7e1 の形: --land を打った場所がタスクを受けていれば、そのタスクの依頼元（cause_boss）を依頼元にする
         self.use(self.script("raise SystemExit(1)"))
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
@@ -457,16 +457,16 @@ class Call(unittest.TestCase):
 
     def test_a_handed_boss_falls_back_to_the_parent_asks_boss_then_the_desk(self):
         parent = {"name": "窓口", "session": "s0", "account": "a0", "pane": "w1:p1", "inbox": "/in"}
-        desk = {"boss": "受付", "boss-inbox": "/desk"}
-        self.assertEqual(orders.lent_boss({"ask": "x", "boss": "頼み元", "boss-inbox": "/b"}, parent, lambda: desk),
-                         {"boss": "頼み元", "boss-inbox": "/b"})
+        desk = {"boss": "タスク番号", "boss-inbox": "/desk"}
+        self.assertEqual(orders.lent_boss({"ask": "x", "boss": "依頼元", "boss-inbox": "/b"}, parent, lambda: desk),
+                         {"boss": "依頼元", "boss-inbox": "/b"})
         self.assertEqual(orders.lent_boss({"ask": "x", "boss": None, "boss-session": None}, parent, lambda: desk),
                          {"boss": "窓口", "boss-session": "s0", "boss-account": "a0", "boss-pane": "w1:p1", "boss-inbox": "/in"})
         self.assertEqual(orders.lent_boss({"boss": None}, None, lambda: desk), desk)
         self.assertEqual(orders.lent_boss({"boss": None}, None, lambda: None), {"boss": None})
 
     def test_fire_after_a_batch_names_every_member_and_parents_the_riders_asks(self):
-        # 束（束の設計 9）: 合図は 1 回。ツールに部署の名前の並びを渡し、回した頼みの親に乗った部署の受けている頼みを並べる（納品済みと束ね役と同じ頼みは除く）
+        # 束（束の設計 9）: 合図は 1 回。ツールに部署の名前の並びを渡し、回したタスクの親に乗った部署の受けているタスクを並べる（結果報告済みと束ね役と同じタスクは除く）
         self.use(self.script(f"import os, sys; print(os.environ['{calls.WORKS_LAND_MEMBERS}'].replace(chr(10), ',')); sys.exit(1)"))
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False)
@@ -570,7 +570,7 @@ class ToolPlace(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "Windows では作った処理が居るかを確かめない（os.kill は 0 を渡しても処理を止める）ので、--clean・--call は鍵の pid の処理が居ない場所を消さない（消し方は test_sweep_with_a_gone_owner で見る）")
     def test_a_commit_only_in_a_left_place_is_kept_and_a_dirty_place_is_saved_then_removed(self):
         # 2026-10-17 に my_notes に残ったツールの場所には、push できないまま殺された写しのツールの commit が載っていた。2026-11-11 には、
-        # 書きかけの写しを残した場所が消されずにたまり、/tmp を埋めた（頼み e90405）
+        # 書きかけの写しを残した場所が消されずにたまり、/tmp を埋めた（タスク e90405）
         made = self.leave()
         git("-C", made, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "来歴")
         sha = gitx.rev(made, "HEAD")
@@ -591,7 +591,7 @@ class ToolPlace(unittest.TestCase):
         self.assertIn(f"未コミットの変更を {tools.KEPT_REF}{kept} に残した。中身は git -C {self.src} show --stat {kept} で見る", out)
 
     def test_a_commit_made_by_the_tool_is_kept_and_a_dirty_place_is_saved_then_removed(self):
-        # 走り終えた場所を消すときも、sweep と同じく、どのブランチにも無い commit と未コミットの変更を残してから消す（頼み cce9a3・e90405）
+        # 走り終えた場所を消すときも、sweep と同じく、どのブランチにも無い commit と未コミットの変更を残してから消す（タスク cce9a3・e90405）
         self.use(self.script("import subprocess, sys; subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', "
                              "'-q', '--allow-empty', '-m', '来歴'], check=True); print(subprocess.run(['git', 'rev-parse', 'HEAD'], "
                              "capture_output=True, text=True).stdout.strip()); sys.exit(1)"))
@@ -625,8 +625,8 @@ class ToolPlace(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(left["path"], "half.txt")))
 
     def test_the_tool_place_is_made_under_the_cache_dir_not_the_temp_dir(self):
-        # 場所はメインブランチの中身を全部出すので大きい。/tmp はメモリの上の tmpfs のことがあり、数個で埋まる（頼み e90405）
-        # 今の場所は Python に出させる。Windows の Git Bash の pwd は /c/Users/... を出し、realpath が今のドライブの下（D:\c\Users\...）と読む（頼み fd6cfb）
+        # 場所はメインブランチの中身を全部出すので大きい。/tmp はメモリの上の tmpfs のことがあり、数個で埋まる（タスク e90405）
+        # 今の場所は Python に出させる。Windows の Git Bash の pwd は /c/Users/... を出し、realpath が今のドライブの下（D:\c\Users\...）と読む（タスク fd6cfb）
         self.use(self.script("import os; print(os.getcwd())"))
         rc, out = self.main(self.src, "--call", "配布", "spread-plugins")
         self.assertEqual(rc, 0, out)
@@ -640,7 +640,7 @@ class ToolPlace(unittest.TestCase):
             self.assertEqual(tools.base(env, "/h"), os.path.join("/h", ".cache", "works-dispatch", "tools"), env)
 
     def test_a_place_that_cannot_be_made_stops_the_call_without_a_traceback(self):
-        # git worktree add が落ちても（残ったパス・index.lock）、--land の後の合図ごと traceback で止まらず、一時のフォルダも残さない（頼み cce9a3）
+        # git worktree add が落ちても（残ったパス・index.lock）、--land の後の合図ごと traceback で止まらず、一時のフォルダも残さない（タスク cce9a3）
         from unittest import mock
         self.use("true")
         made = []
@@ -653,7 +653,7 @@ class ToolPlace(unittest.TestCase):
             rc, out = self.main(self.src, "--call", "配布", "spread-plugins")
         self.assertEqual(rc, 1, out)
         self.assertIn("止めた: ツールを走らせる場所を作れない（fatal: index.lock）", out)
-        # 失敗は台帳に残す（後から追えるように）。ツールは走っていないので外れとは数えず、ほかの部署へも回さない（頼み 2827a8）
+        # 失敗はログに残す（後から追えるように）。ツールは走っていないので外れとは数えず、ほかの部署へも回さない（タスク 2827a8）
         rows = [r for r in deliver.records(self.inbox) if r.get("kind") in ("call", "miss", "ask")]
         self.assertEqual([(r["kind"], r.get("status"), r.get("tool")) for r in rows], [("call", "failed", "spread-plugins")], rows)
         self.assertIn("fatal: index.lock", rows[0]["why"])
@@ -662,8 +662,8 @@ class ToolPlace(unittest.TestCase):
         with mock.patch.object(gitx, "add_detached", side_effect=gitx.GitError("fatal: index.lock")), \
                 mock.patch.object(deliver, "log", side_effect=OSError("disk full")):
             rc, out = self.main(self.src, "--call", "配布", "spread-plugins")
-        self.assertEqual(rc, 1, out)   # 台帳にも書けないときは、行で知らせて止まる（traceback を出さない）
-        self.assertIn("失敗の行を台帳に書けなかった（disk full）", out)
+        self.assertEqual(rc, 1, out)   # ログにも書けないときは、行で知らせて止まる（traceback を出さない）
+        self.assertIn("失敗の行をログに書けなかった（disk full）", out)
 
     def test_sweep_with_a_gone_owner_keeps_a_lone_commit_and_saves_a_dirty_place(self):
         # 居るかの見方を渡して、消し方そのものを OS に依らずに見る（Windows の既定の見方は「居る」で消さない）

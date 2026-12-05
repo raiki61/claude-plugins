@@ -37,8 +37,8 @@ PANE_ENV = "HERDR_PANE_ID"   # ペインの中の処理に渡る、そのペイ�
 
 class HerdrError(Exception):
     """herdr の呼び出しの失敗。detail は herdr の誤りの code（無ければ出力の字）で、呼ぶ側が字で比べる（agent_not_found など）。
-    message は herdr が code に添えた文（git の断りの文など。無ければ None）で、画面と台帳の detail に出す字（str）にだけ入る。
-    前は code だけを出し、作業場を作れなかった訳が「worktree_create_failed」だけで分からなかった（my_notes の受付 e77306）。"""
+    message は herdr が code に添えた文（git の断りの文など。無ければ None）で、画面とログの detail に出す字（str）にだけ入る。
+    前は code だけを出し、作業場を作れなかった訳が「worktree_create_failed」だけで分からなかった（my_notes のタスク e77306）。"""
 
     def __init__(self, argv, detail, message=None):
         super().__init__(f"{' '.join(argv[:3])}: {detail}" + (f"（{message}）" if message else ""))
@@ -241,7 +241,7 @@ def _proc_argv(pid, tries=PROC_READ_TRIES, pause=lambda: time.sleep(PROC_READ_PA
     herdr 0.9.5 は WSL の上で、会話のツールと名前で分かる処理（name が claude など）の argv も cmdline も返さない（読むと、終わりかけの
     処理で止まったままになることがあるため。herdr の src/platform/linux.rs の foreground_job_from_members と、変更履歴の 0.9.5 の
     「Linux process discovery stays responsive around stuck WSL agents」）。それでは窓の前の `claude attach` を見分けられず、
-    --retire・待ち受け・--take が窓をシェルに戻せなかった（受付 36ea2a）。
+    --retire・待ち受け・--take が窓をシェルに戻せなかった（タスク番号 36ea2a）。
     ここは herdr と同じく、状態（/proc/<pid>/stat。読んでも止まらない）が止まりかけ（D・Z・X）なら読まない。それでも読むと止まる
     隙は残るので、読むのは別の処理（cat）にさせ、終わったかを pause の間を置いて tries 回まで見に行き、終わっていなければ止めて
     諦める（待たずに離れる。この処理は止まらない）。回数と間で決まる上限（2 秒）は実質の期限で、D5 の狭い例外として設計書に書いた
@@ -435,7 +435,7 @@ def _socket_path(env=os.environ, runner=_default_runner):
 
 def _request(method, params, env=os.environ, runner=_default_runner, connect=None):
     """CLI に口の無いメソッドを、herdr のソケットの API に 1 行の JSON で頼む（herdr 0.9.3 の CLI に作業場を並べ替えるコマンドが無い）。
-    答えの result を返す。失敗は HerdrError。形は 2026-10-17 に herdr 0.9.3（protocol 22）の実物で見た（頼み {id, method, params} の
+    答えの result を返す。失敗は HerdrError。形は 2026-10-17 に herdr 0.9.3（protocol 22）の実物で見た（タスク {id, method, params} の
     1 行に、答え {id, result} か {id, error: {code, message}} の 1 行が返る）。"""
     argv = ["herdr", "api", method]
     if connect is None:

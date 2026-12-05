@@ -80,7 +80,7 @@ class Node(unittest.TestCase):
         self.assertTrue(refresh.clearing(attrs))
         self.assertTrue(refresh.clearing({"rest": "s1"}))
         self.assertFalse(refresh.clearing({**attrs, "cleared": "a1"}))
-        self.assertFalse(refresh.clearing({**attrs, "delivered": "a0"}))   # 納品前は空にしない
+        self.assertFalse(refresh.clearing({**attrs, "delivered": "a0"}))   # 結果報告前は空にしない
         w = Window("/x", status="idle")
         looks = []
 

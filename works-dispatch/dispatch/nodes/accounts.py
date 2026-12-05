@@ -5,7 +5,7 @@
 - 週の枠（seven_day）か 5 時間の枠（five_hour）の使用率が上限に達したアカウントは選ばない。使用率は 1% 刻みの整数で届き、ちょうど上限の値は上限を超えている見込みがあるので、上限ちょうども選ばない。
 - 切り替わりの時刻（resets_at）が過ぎた枠は、切り替わった後なので使用率 0 とみなす。
 - 選べるものを、次の順に並べる（持ち主の決め 2026-11-30「それなら早く使い切ったほうが良いとかっていう考え方ない？」「95ぐらいまで」。
-  頼み 8467bf。前の 2026-10-29 の pace の式〔週の残り ÷ 切り替わりまでの時間〕を置き換えた）。
+  タスク 8467bf。前の 2026-10-29 の pace の式〔週の残り ÷ 切り替わりまでの時間〕を置き換えた）。
   1. 区切りで早めに移す目安（設定の move_early_percent。既定 93）に、5 時間か週の枠が達し、その枠が move_early_reset_hours（既定 1 時間）より
      先まで戻らないアカウント（held）は後ろ。立てても区切りで early がほかへ移すので、立ててすぐ移す往復をしない。全部が held なら held の中で選ぶ。
   2. 点数（score）の高い順。点数は urgency の式で、5 時間の枠の上限までの残りの割合を、週の切り替わりまでの時間で割った物。
@@ -32,7 +32,7 @@
 全部の順（accounts）と注記（notes）と取り直しの結果（probe・unchecked）を JSON で出す。選べるアカウントが無ければ、終了の値は 1。
 --pick の取り直しは全体で PICK_PROBE_BUDGET 秒まで（1 回の問い合わせは limits.FETCH_WAIT 秒で切れる）で、取り直せなかった
 アカウントは前の控えのまま選ぶ（控えが 3 時間より古いか無ければ、使用率が分からない物として順の最後）。そのアカウントは unchecked に
-名前と訳を載せ、注記にも出す（通信が返らない間も、呼び手の時間切れより先に答えを返すため。頼み 27f431）。
+名前と訳を載せ、注記にも出す（通信が返らない間も、呼び手の時間切れより先に答えを返すため。タスク 27f431）。
 """
 
 import argparse
@@ -218,7 +218,7 @@ def rank(accounts, limits, limit_percent, now, running=None, margin_minutes=conf
 
 def count_open(items):
     """1 つのアカウントの `claude agents --json` の並びのうち、終わっていない会話の数。背景の会話は state が done・failed・stopped の
-    どれでもないもの（待機中も数える。次の頼みでいつ動き出すか分からない）、state の無い対話の会話は動いているもの（is_running）。"""
+    どれでもないもの（待機中も数える。次のタスクでいつ動き出すか分からない）、state の無い対話の会話は動いているもの（is_running）。"""
     return sum(1 for s in items if isinstance(s, dict) and (s.get("state") not in (None, "done", "failed", "stopped")
                                                              if s.get("state") is not None else is_running(s)))
 

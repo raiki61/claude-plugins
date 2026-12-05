@@ -1,6 +1,6 @@
 """目標（docs/ledger.md の「目標」。設計は docs/specs/2026-12-05-goals-board-design.md の 1〜4 章と 7 章）: 行の種類 goal・goal_update・
-goal_link の射影（時刻の順の重ね合わせ・2 段の親・進みの記録・頼みとの結び）、目標のコマンド（--goal・--goal-set・--goal-update・
---goal-link・--goals・--goal-import）と --by-owner の規則・行の置き場、--ask の結び忘れの規則（--under・--single）。台帳は一時のフォルダの本物。"""
+goal_link の射影（時刻の順の重ね合わせ・2 段の親・進みの記録・タスクとの結び）、目標のコマンド（--goal・--goal-set・--goal-update・
+--goal-link・--goals・--goal-import）と --by-owner の規則・行の置き場、--ask の結び忘れの規則（--under・--single）。ログは一時のフォルダの本物。"""
 
 import contextlib
 import io
@@ -42,7 +42,7 @@ KANBAN = """# TODO
 ### 人と話す
   - tags: []
 
-## 済
+## 完了
 
 ### 終わった札
   - due: 2026-12-01
@@ -71,13 +71,13 @@ def valid(rows):
 
 
 class Kinds(unittest.TestCase):
-    """3 つの種類は台帳の一覧と行の形に載り、頼みの木・頼みの状態に入らない（--todo・待ち受け・Stop フックが飛ばす）。"""
+    """3 つの種類はログの一覧と行の形に載り、タスクの木・タスクの状態に入らない（--todo・待ち受け・Stop フックが飛ばす）。"""
 
     def test_the_three_kinds_are_in_the_catalog_and_the_schema(self):
         enum = schemacheck.schema("ledger")["properties"]["rows"]["items"]["properties"]["kind"]["enum"]
         for kind in (G.GOAL, G.UPDATE, G.LINK):
             self.assertIn(kind, ledger.KINDS)
-            self.assertIsNone(ledger.KINDS[kind])   # 頼みを指さない（ledger.subject が None を返す）
+            self.assertIsNone(ledger.KINDS[kind])   # タスクを指さない（ledger.subject が None を返す）
             self.assertIn(kind, enum)
         self.assertEqual((G.GOAL, G.UPDATE, G.LINK), ("goal", "goal_update", "goal_link"))
 
@@ -91,7 +91,7 @@ class Kinds(unittest.TestCase):
                      momentum="at_risk", momentum_note="手土産の案が未決のまま 3 日", by="owner",
                      **{"from": {"name": "相談", "session": "s", "place": "/p"}}),
                 goal(G1, 2, due=None, order=None, momentum=None, momentum_note=None, summary=None),
-                update("20261205-000001-cccccc", 3, G1, "調べ直しの納品が来た", ask=A),
+                update("20261205-000001-cccccc", 3, G1, "調べ直しの結果報告が来た", ask=A),
                 link("20261205-000002-dddddd", 4, A, G1), link("20261205-000003-eeeeee", 5, A, None)]
         self.assertEqual(valid(rows), [])
 
@@ -109,7 +109,7 @@ class Kinds(unittest.TestCase):
         self.assertEqual(ledger.build(asks + extra)["tasks"], ledger.build(asks)["tasks"])
         self.assertEqual(ledger.build(extra)["tasks"], {})
         for r in extra:
-            self.assertIsNone(ledger.subject(r), r)   # goal_link・goal_update の ask は頼みの行の鍵として読まない
+            self.assertIsNone(ledger.subject(r), r)   # goal_link・goal_update の ask はタスクの行の鍵として読まない
 
 
 class Project(unittest.TestCase):
@@ -135,7 +135,7 @@ class Project(unittest.TestCase):
         self.assertIsNone(G.project(rows + [goal(G1, 6, status="active")])[G1]["closed"])
 
     def test_only_goal_ids_are_projected(self):
-        g = G.project([goal(G1, 1, title="一"), goal("20261205-000001-111111", 2, title="試作の受付番号の形")])
+        g = G.project([goal(G1, 1, title="一"), goal("20261205-000001-111111", 2, title="試作のタスク番号の形")])
         self.assertEqual(list(g), [G1])
 
     def test_parents_are_two_levels_and_bad_parents_become_top_level(self):
@@ -143,7 +143,7 @@ class Project(unittest.TestCase):
                 goal(G4, 4, title="自分", parent=G4), goal("g-555555", 5, title="無い親", parent="g-999999")]
         g = G.project(rows)
         self.assertEqual(g[G2]["parent"], G1)
-        for i in (G3, G4, "g-555555"):   # 親が親を持つ・自分を指す・親が台帳に無い
+        for i in (G3, G4, "g-555555"):   # 親が親を持つ・自分を指す・親がログに無い
             self.assertIsNone(g[i]["parent"], i)
         self.assertEqual(g[G1]["children"], [G2])
         self.assertEqual(g[G2]["children"], [])
@@ -190,7 +190,7 @@ class Project(unittest.TestCase):
         g = G.project([goal("g-1a2b3c", 1, title="一")])
         self.assertEqual(G.resolve(g, "g-1a2b3c")[0], "g-1a2b3c")
         self.assertEqual(G.resolve(g, "1a2b3c")[0], "g-1a2b3c")
-        self.assertIsNone(G.resolve(g, "20261205-000000-1a2b3c")[0])   # 受付番号の末尾と取り違えない
+        self.assertIsNone(G.resolve(g, "20261205-000000-1a2b3c")[0])   # タスク番号の末尾と取り違えない
         self.assertIsNone(G.resolve(g, "ffffff")[0])
 
 
@@ -202,7 +202,7 @@ class Import(unittest.TestCase):
         self.assertEqual(first["due"], "2026-12-05")
         self.assertEqual(first["steps"], [[True, "用紙を取る"], [False, "書いて出す（調べ aaaaaa）"]])
         self.assertIn("見出しに見えるメモ", first["note"])
-        self.assertEqual([c["done"] for c in cards], [False, False, True])   # 済の列のカード
+        self.assertEqual([c["done"] for c in cards], [False, False, True])   # 完了の列のカード
         self.assertIsNone(goals.kanban("## a\n### b\n  - due: 来週\n")[0]["due"])
 
     def test_refs_ignore_unknown_and_ambiguous_numbers(self):
@@ -211,7 +211,7 @@ class Import(unittest.TestCase):
 
 
 class Commands(unittest.TestCase):
-    """目標のコマンドを入口（dispatch.main の引数の定義と振り分け）から。会社 co と、co の受付箱を指す行を持つ会社 other。"""
+    """目標のコマンドを入口（dispatch.main の引数の定義と振り分け）から。会社 co と、co の受信箱を指す行を持つ会社 other。"""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -407,12 +407,12 @@ class Commands(unittest.TestCase):
     def test_goal_update_writes_a_note_on_the_goal(self):
         gid = self.made("一")
         deliver.log(str(self.inbox), ask(A, 1))
-        rc, out = self.cmd("--goal-update", gid, "--text", "調べ直しの納品が来た", "--about", A[-6:])
+        rc, out = self.cmd("--goal-update", gid, "--text", "調べ直しの結果報告が来た", "--about", A[-6:])
         self.assertEqual(rc, 0, out)
         (row,) = self.rows(G.UPDATE)
-        self.assertEqual((row["goal"], row["summary"], row["ask"]), (gid, "調べ直しの納品が来た", A))
-        self.assertNotRegex(row["id"], GID)   # 行の id は受付番号
-        self.assertEqual([u["summary"] for u in self.goals()[gid]["updates"]], ["調べ直しの納品が来た"])
+        self.assertEqual((row["goal"], row["summary"], row["ask"]), (gid, "調べ直しの結果報告が来た", A))
+        self.assertNotRegex(row["id"], GID)   # 行の id はタスク番号
+        self.assertEqual([u["summary"] for u in self.goals()[gid]["updates"]], ["調べ直しの結果報告が来た"])
         self.assertEqual(valid(self.rows()), [])
 
     def test_goal_update_needs_text_and_a_known_ask(self):
@@ -458,7 +458,7 @@ class Commands(unittest.TestCase):
     def test_rows_for_an_existing_goal_go_to_the_inbox_of_its_first_row(self):
         gid = self.made("co の目標")
         deliver.log(str(self.inbox), ask(A, 1))
-        # 会社 other の台帳から co の受付箱をたどれる（行の file が co の受付箱を指す）
+        # 会社 other のログから co の受信箱をたどれる（行の file が co の受信箱を指す）
         deliver.log(str(self.other_inbox), ask(B, 2) | {"file": str(self.inbox / "b.md")})
         mine = self.made_at_other("other の目標")
         for argv in (("--goal-set", gid, "--title", "直した"), ("--goal-update", gid, "--text", "進んだ"),
@@ -480,19 +480,19 @@ class Commands(unittest.TestCase):
     def test_goals_lists_open_goals_and_all_shows_closed_ones(self):
         top = self.made("上の目標")
         self.made("下の目標", "--under", top)
-        done = self.made("済んだ目標")
+        done = self.made("完了した目標")
         self.cmd("--goal-set", done, "--goal-status", "completed")
-        deliver.log(str(self.inbox), ask(A, 1, title="結んだ頼み"))
+        deliver.log(str(self.inbox), ask(A, 1, title="結んだタスク"))
         self.cmd("--goal-link", A, "--under", top)
         rc, out = self.cmd("--goals")
         self.assertEqual(rc, 0, out)
         for text in ("上の目標", "下の目標"):
             self.assertIn(text, out)
-        self.assertNotIn("済んだ目標", out)
+        self.assertNotIn("完了した目標", out)
         self.assertLess(out.index("上の目標"), out.index("下の目標"))
         rc, out = self.cmd("--goals", "--all")
         self.assertEqual(rc, 0, out)
-        self.assertIn("済んだ目標", out)
+        self.assertIn("完了した目標", out)
 
     # ---- --goal-import ----
 
@@ -533,7 +533,7 @@ class Commands(unittest.TestCase):
 
 
 class AskUnder(FlowWorld, unittest.TestCase):
-    """--ask の結び忘れの規則（設計 3 章）を入口から。頼み元は本社の窓（self.src）、宛先は立っている部署「調べ」。"""
+    """--ask の結び忘れの規則（設計 3 章）を入口から。依頼元は本社の窓（self.src）、宛先は立っている部署「調べ」。"""
 
     GOAL_ID = "g-1a2b3c"
 
@@ -568,12 +568,12 @@ class AskUnder(FlowWorld, unittest.TestCase):
         (row,) = self.rows("ask")
         (tie,) = self.rows(G.LINK)
         self.assertEqual((tie["ask"], tie["goal"]), (row["id"], self.GOAL_ID))
-        self.assertNotIn("goal", row)   # 頼みの行に goal は書かない
+        self.assertNotIn("goal", row)   # タスクの行に goal は書かない
         self.assertEqual(G.links(deliver.records(self.inbox), G.project(deliver.records(self.inbox))), {row["id"]: self.GOAL_ID})
         self.assertEqual(valid(deliver.records(self.inbox)), [])
 
     def test_the_same_ask_queued_again_is_linked_to_the_returned_id(self):
-        # 同じ本文の打ち直しは順番待ちの頼みの受付番号を返す（新しく積まない）。結ぶと出すので、その受付番号への goal_link も書く
+        # 同じ本文の打ち直しは順番待ちのタスク番号を返す（新しく積まない）。結ぶと出すので、そのタスク番号への goal_link も書く
         self.put_goal()
         under = ("--ask", "調べ", "--text", "調べて", "--under", "1a2b3c")
         self.assertEqual(self.main(self.src, *under)[0], 0)
@@ -585,7 +585,7 @@ class AskUnder(FlowWorld, unittest.TestCase):
         self.assertEqual((rc, len(self.rows(G.LINK))), (0, 2), out)
 
     def test_the_same_ask_already_taken_is_linked_to_the_held_id(self):
-        # 部署が受けて動いている頼みと同じ本文を打ち直すと、動いている頼みの受付番号を返す。その受付番号を目標に結ぶ
+        # 部署が受けて動いているタスクと同じ本文を打ち直すと、動いているタスク番号を返す。そのタスク番号を目標に結ぶ
         self.put_goal()
         self.assertEqual(self.main(self.src, "--ask", "調べ", "--text", "調べて", "--single")[0], 0)
         first = self.take_queued()
@@ -628,7 +628,7 @@ class AskUnder(FlowWorld, unittest.TestCase):
     def test_an_ask_with_a_cause_needs_neither(self):
         self.put_goal()
         held = "20261201-000009-999999"
-        provision.mark(self.src, self.src, {"ask": held}, self.g)   # 打った場所が受けていて、まだ納品していない頼み
+        provision.mark(self.src, self.src, {"ask": held}, self.g)   # 打った場所が受けていて、まだ結果報告していないタスク
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて")
         self.assertEqual(rc, 0, out)
         (row,) = self.rows("ask")
@@ -636,7 +636,7 @@ class AskUnder(FlowWorld, unittest.TestCase):
         self.assertEqual(self.rows(G.LINK), [])
 
     def test_internal_callers_are_not_held_by_the_rule(self):
-        # リマインダー・起動・合図・PR のスレッドの頼みは vars(a) を写して orders.ask を呼ぶ。規則は入口の --ask だけに掛かる
+        # リマインダー・起動・合図・PR のスレッドのタスクは vars(a) を写して orders.ask を呼ぶ。規則は入口の --ask だけに掛かる
         self.put_goal()
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):

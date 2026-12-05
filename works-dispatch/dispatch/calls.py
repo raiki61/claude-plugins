@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""機械窓口の流れ（受付の設計 docs/specs/2026-10-17-reception-design.md の 5 章）。入口の dispatch.py --call と、--land の合図
-（会社の形の [[land.after]]）と、部署を立てた後の合図（[[task.after]]）から呼ぶ。ツールの中身（入力の確かめ・回す頼みの字）は nodes/tools.py、ツールの定義を読むのは role ノード。
+"""機械窓口の流れ（タスク番号の設計 docs/specs/2026-10-17-reception-design.md の 5 章）。入口の dispatch.py --call と、--land の合図
+（会社の形の [[land.after]]）と、部署を立てた後の合図（[[task.after]]）から呼ぶ。ツールの中身（入力の確かめ・回すタスクの字）は nodes/tools.py、ツールの定義を読むのは role ノード。
 
 --call <会社/役> <ツール>（call）: ツールを origin の既定のブランチの中身（一時の worktree。tools.place）のルートで走らせ、入力の JSON を標準入力に渡す。終了の値 0 なら片づいた（答えを出して
-0 で終わる）。0 以外なら外れを受付箱の台帳に残し、その入力を AI への頼みに変えて回す（orders.ask と同じ宛て方。回す役の always の部署が
-在ればその順番待ちに積み、無ければ一度きりの部署を自動で立てる）。回したら受付番号を出して 3 で終わる。ただし、打った部署が受けている
-頼みが、同じツールの同じ入力が片づかずに回った頼みなら（その頼みの中での打ち直し）、回さずに失敗を出して 1 で終わる（rerun_of）。
+0 で終わる）。0 以外なら外れを受信箱のログに残し、その入力を AI へのタスクに変えて回す（orders.ask と同じ宛て方。回す役の always の部署が
+在ればその順番待ちに積み、無ければ一度きりの部署を自動で立てる）。回したらタスク番号を出して 3 で終わる。ただし、打った部署が受けている
+タスクが、同じツールの同じ入力が片づかずに回ったタスクなら（そのタスクの中での打ち直し）、回さずに失敗を出して 1 で終わる（rerun_of）。
 入力の dry_run が true の呼び（空打ち）も、片づかなければ回さずに 1 で終わる（DRY_RUN）。
-合図（fire）: --land がメインブランチへ push し終えた後に、[[land.after]] の並びの順に同じ走らせ方で呼ぶ。回した頼みの頼み元は、メインブランチに入れた
-部署の頼み元。
+合図（fire）: --land がメインブランチへ push し終えた後に、[[land.after]] の並びの順に同じ走らせ方で呼ぶ。回したタスクの依頼元は、メインブランチに入れた
+部署の依頼元。
 部署を立てた後の合図（task_later・after_task）: 部署を新しく立てたら（dispatch._task）、[[task.after]] の並びを --after-task で会話から
-切り離して裏で同じ走らせ方で呼ぶ。回した頼みの頼み元は、その会社の窓口（orders.lent_boss）。
-どの道でも頼み元が決まらない（窓口の会話が開いていない・会話の外から --call した）ときは、ツールの役の名前を頼み元にする（orders.ask の tool_boss）。
+切り離して裏で同じ走らせ方で呼ぶ。回したタスクの依頼元は、その会社の窓口（orders.lent_boss）。
+どの道でも依頼元が決まらない（窓口の会話が開いていない・会話の外から --call した）ときは、ツールの役の名前を依頼元にする（orders.ask の tool_boss）。
 """
 
 import argparse
@@ -38,8 +38,8 @@ CALLED = 3   # 片づかず AI に回した --call の終了の値
 # ツールの入力のうち、空打ち（知らせる物を出すだけで、覚えず何も打たない）を頼む鍵。この鍵が true の呼びは、片づかなくても AI に回さない
 # （ツールは知らせる物が在ると 1 で終わるので、回すと空打ちのたびに部署が立つ）
 DRY_RUN = "dry_run"
-TASK_AFTER_LOG = "task-after.log"     # 受付箱の下の、部署を立てた後の合図の出力の置き場（打つたびに書き足す。task_later）
-TASK_AFTER_LOCK = "task-after.lock"   # 受付箱の下の、部署を立てた後の合図が会社ごとに掛ける錠（after_task）
+TASK_AFTER_LOG = "task-after.log"     # 受信箱の下の、部署を立てた後の合図の出力の置き場（打つたびに書き足す。task_later）
+TASK_AFTER_LOCK = "task-after.lock"   # 受信箱の下の、部署を立てた後の合図が会社ごとに掛ける錠（after_task）
 DISPATCH_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch.py")
 WORKS_LAND_MEMBERS = "WORKS_LAND_MEMBERS"   # 束の合図でツールに渡す、束の部署の名前の並び（改行で区切る。束の設計 9）
 # ツールに渡す環境変数の名（ツールが works-dispatch を打ち返すため。docs/land.md の「外のツールが列に並ぶ」）
@@ -100,8 +100,8 @@ def _input(text):
 
 
 def invoke(root, company, role_name, tool_name, value, roles, ports, a, task, boss=None, cwd=None, env=None, causes=()):
-    """ツールを 1 つ走らせ、片づかなければ回す。(終了の値 0・3・1・2, 出す行の並び)。boss は回す頼みの頼み元の属性の上書き。
-    env はツールの環境に足す変数、causes は回す頼みの台帳の親に足す頼みの受付の並び（束の合図。calls.fire）。"""
+    """ツールを 1 つ走らせ、片づかなければ回す。(終了の値 0・3・1・2, 出す行の並び)。boss は回すタスクの依頼元の属性の上書き。
+    env はツールの環境に足す変数、causes は回すタスクのログの親に足すタスク番号の並び（束の合図。calls.fire）。"""
     found, why = tools.find(roles, role_name, tool_name)
     if why:
         return 2, [f"止めた: {why}"]
@@ -115,19 +115,19 @@ def invoke(root, company, role_name, tool_name, value, roles, ports, a, task, bo
             code, out, both = run_tool(tool["command"], here, value, env)
     except (gitx.GitError, OSError) as e:
         # 一時の worktree を作れない（残ったパス・index.lock など）。--land の後の合図（fire）も、残りのツールと片付けまで進める。
-        # ツールは走っていないので外れ（miss）とは数えず、ほかの部署へも回さない。後から追えるように失敗の行だけ台帳に残す
+        # ツールは走っていないので外れ（miss）とは数えず、ほかの部署へも回さない。後から追えるように失敗の行だけログに残す
         lines = [f"止めた: ツールを走らせる場所を作れない（{e}）"]
-        try:   # 台帳にも書けないときは行で知らせ、合図の残りのツールを止めない
+        try:   # ログにも書けないときは行で知らせ、合図の残りのツールを止めない
             deliver.log(inbox, {"kind": "call", "status": "failed", "role": role_name, "tool": tool_name, "input": value,
                                 "why": f"ツールを走らせる場所を作れない（{e}）", "at": ports.now()})
         except OSError as e2:
-            lines.append(f"失敗の行を台帳に書けなかった（{e2}）")
+            lines.append(f"失敗の行をログに書けなかった（{e2}）")
         return 1, lines
     if code == 0:
         deliver.log(inbox, {"kind": "call", "status": "done", "role": role_name, "tool": tool_name, "at": ports.now()})
         return 0, [x for x in [note, out.rstrip("\n")] if x and x.strip()]
     if isinstance(value, dict) and value.get(DRY_RUN) is True:
-        # 空打ちの外れは回さず、外れとも数えない（台帳に残さない。ツールは何も打っていない）
+        # 空打ちの外れは回さず、外れとも数えない（ログに残さない。ツールは何も打っていない）
         return 1, [x for x in [note, out.rstrip("\n")] if x and x.strip()] + [
             f"ツール {role_name}/{tool_name} は片づかなかった（終了の値 {code}）が、空打ち（入力の {DRY_RUN} が true）なので AI に回さない"]
     out_tail = tools.tail(both)
@@ -136,15 +136,15 @@ def invoke(root, company, role_name, tool_name, value, roles, ports, a, task, bo
     deliver.log(inbox, {"kind": "miss", "role": role_name, "tool": tool_name, "input": value, "code": code, "tail": out_tail,
                         "at": ports.now(), **({"rerun_of": again} if again else {"ask": ask_id})})
     if again:
-        # 片づかずに回った頼みを受けた部署が、その頼みの中で同じ入力を打ち直した: 回すと同じ頼みがもう 1 つ積まれるので、失敗を打った会話に返す
-        return 1, [f"ツール {role_name}/{tool_name} は片づかなかった（終了の値 {code}）。この会話が受けている頼み（受付 {again}）が、"
-                   "同じ入力でこのツールが片づかずに回った頼みなので、もう一度は回さない。ツールの出力の終わり:", out_tail]
+        # 片づかずに回ったタスクを受けた部署が、そのタスクの中で同じ入力を打ち直した: 回すと同じタスクがもう 1 つ積まれるので、失敗を打った会話に返す
+        return 1, [f"ツール {role_name}/{tool_name} は片づかなかった（終了の値 {code}）。この会話が受けているタスク（タスク番号 {again}）が、"
+                   "同じ入力でこのツールが片づかずに回ったタスクなので、もう一度は回さない。ツールの出力の終わり:", out_tail]
     return hand_over(root, company, role_name, tool, value, code, out_tail, ports, a, task, boss, cwd or root, ask_id, causes)
 
 
 def rerun_of(inbox, cwd, role_name, tool_name, value, ports, a):
-    """打った場所が受けている、まだ納品していない頼み（台帳の cause と同じ物）が、このツールのこの入力が片づかずに回った頼み
-    （外れの行の ask がその受付で、role・tool・input が同じ）なら、その受付。でなければ None。入力は JSON の値で比べる（鍵の順は見ない）。"""
+    """打った場所が受けている、まだ結果報告していないタスク（ログの cause と同じ物）が、このツールのこの入力が片づかずに回ったタスク
+    （外れの行の ask がその番号で、role・tool・input が同じ）なら、その番号。でなければ None。入力は JSON の値で比べる（鍵の順は見ない）。"""
     held = orders.cause_of(a, cwd, ports)
     if not held:
         return None
@@ -154,8 +154,8 @@ def rerun_of(inbox, cwd, role_name, tool_name, value, ports, a):
 
 
 def hand_over(root, company, role_name, tool, value, code, out_tail, ports, a, task, boss, cwd, ask_id=None, causes=()):
-    """片づかなかったツールの仕事を、回す役への頼みに変えて orders.ask に渡す。(終了の値, 出す行)。ask_id は回す頼みの受付（外れの行の ask）。
-    causes は頼みの行の causes（台帳の親の頼み〔cause〕に並べて結ぶ頼み）。"""
+    """片づかなかったツールの仕事を、回す役へのタスクに変えて orders.ask に渡す。(終了の値, 出す行)。ask_id は回すタスク番号（外れの行の ask）。
+    causes はタスクの行の causes（ログの親のタスク〔cause〕に並べて結ぶタスク）。"""
     ask_id = ask_id or deliver.new_id(ports.now())
     caller_inbox = deliver.inbox_of(ports.git.common_dir(cwd) or ports.git.common_dir(root))
     brief = deliver.put(caller_inbox, f"{ask_id}-call.md", tools.miss_text(role_name, tool, value, code, out_tail))
@@ -179,7 +179,7 @@ def hand_over(root, company, role_name, tool, value, code, out_tail, ports, a, t
                                "self_queue": True, "title": tools.miss_title(role_name, tool["name"])})
     head = f"ツール {role_name}/{tool['name']} は片づかなかった（終了の値 {code}）。{to} に回した"
     # --ask の出す行（止めた訳・積んだ先）は、この行の下に並べて返す。そのまま書かせると、--land の合図では合図の行より前の、
-    # 離れた所に出て、「頼みが通らなかった」の訳が読めなかった（受付 20261031-122658-baff87。頼み c02eef）
+    # 離れた所に出て、「タスクが通らなかった」の訳が読めなかった（タスク番号 20261031-122658-baff87。タスク c02eef）
     said = io.StringIO()
     try:
         with contextlib.redirect_stdout(said):
@@ -189,8 +189,8 @@ def hand_over(root, company, role_name, tool, value, code, out_tail, ports, a, t
         raise
     told = [x for x in said.getvalue().splitlines() if x.strip()]
     if rc != 0:
-        return 1, [f"{head}が、頼みが通らなかった（終了の値 {rc}）。--ask の出力:"] + [f"  {x}" for x in told]
-    return CALLED, [f"{head}: 受付 {ask_id}" + (f"（部署 {ns.task} を立てた）" if auto else "")] + [f"  {x}" for x in told]
+        return 1, [f"{head}が、タスクが通らなかった（終了の値 {rc}）。--ask の出力:"] + [f"  {x}" for x in told]
+    return CALLED, [f"{head}: タスク番号 {ask_id}" + (f"（部署 {ns.task} を立てた）" if auto else "")] + [f"  {x}" for x in told]
 
 
 def call(a, ports, cwd, task):
@@ -227,14 +227,14 @@ def call(a, ports, cwd, task):
 
 
 def annotate(companies, settings, g):
-    """--tree に受付を足す: 会社ごとにツール（役・名前・title・外れの回数）を tools に、部署ごとに順番待ちの件数と置き場を queue・
-    queue_dir に、渡す待ち受けが居なくて止まっているか（wake.stalled）を stalled に、そのうち受けたままの頼みを持つ会話がもう居ない
-    物（tree.talk_gone）を holder_gone に、本社の窓口の席の会話がもう居ない物（orders.vacant_desk）を seat_vacant に、答え待ちの頼みを持ったまま順番待ちが在る (受付, 訳)（wake.wait_blocks）を wait_blocks に、
+    """--tree にタスク番号を足す: 会社ごとにツール（役・名前・title・外れの回数）を tools に、部署ごとに順番待ちの件数と置き場を queue・
+    queue_dir に、渡す待ち受けが居なくて止まっているか（wake.stalled）を stalled に、そのうち受けたままのタスクを持つ会話がもう居ない
+    物（tree.talk_gone）を holder_gone に、本社の窓口の席の会話がもう居ない物（orders.vacant_desk）を seat_vacant に、回答待ちのタスクを持ったまま順番待ちが在る (タスク番号, 訳)（wake.wait_blocks）を wait_blocks に、
     待ち受けは居るが渡さずに待っている訳（wake.held）を
-    held に、部署の属性に会話の id（company.session）が無いかを no_talk_id に、裏の処理を残したターンの終わりから同じ頼みのまま
+    held に、部署の属性に会話の id（company.session）が無いかを no_talk_id に、裏の処理を残したターンの終わりから同じタスクのまま
     長く動いていないか（wake.long_wait）を long_wait に、終わりの印（--done）を持ったまま畳まれずに残っているか（wake.finish_stuck）を
-    finish_stuck に。外れは受付箱の台帳の kind miss の行で数える。
-    会社ごとの壊れの注記（裏の処理の失敗・誰も受けない頼み・台帳の大きさ・周期の遅れ・一時の置き場の控え。health.py）を health に。
+    finish_stuck に。外れは受信箱のログの kind miss の行で数える。
+    会社ごとの壊れの注記（裏の処理の失敗・誰も受けないタスク・ログの大きさ・周期の遅れ・一時の置き場の控え。health.py）を health に。
     会社の形の役を読んで外した物（role.load の problems）を problems に足す。"""
     for c in companies:
         common = g.common_dir(c["root"])
@@ -285,9 +285,9 @@ def _fallback_account(shape, skills, to):
 
 
 def asks_of(companies):
-    """会社ごとに、まだ閉じていない頼み（deliver.open_asks。頼み元と宛先の会社の台帳を足し合わせて見るので、会社をまたぐ頼みも
+    """会社ごとに、まだ閉じていないタスク（deliver.open_asks。依頼元と宛先の会社のログを足し合わせて見るので、会社をまたぐタスクも
     出る）を、宛先の会社の asks に足す。1 件は {id, at, from, to, state, title}。state は「順番待ち n 件目」か「渡った」か、宛先の
-    部署がもう無いときはそう書く（納品も取り下げも無いまま部署が畳まれた頼み。窓口が見て、要れば頼み直す）。"""
+    部署がもう無いときはそう書く（結果報告も中止も無いまま部署が畳まれたタスク。窓口が見て、要れば頼み直す）。"""
     inboxes = list(dict.fromkeys(c["inbox"] for c in companies if c.get("inbox")))
     records = sorted((r for x in inboxes for r in deliver.records(x)), key=lambda r: r.get("at") or 0)
     for c in companies:
@@ -316,9 +316,9 @@ def asks_of(companies):
 
 def fire(after, root, ports, a, task, attrs, members=()):
     """--land の合図: メインブランチに入れた後に [[land.after]] のツールを順に呼ぶ。出す行の並び（終了の値は --land に響かせない）。
-    attrs はメインブランチに入れた部署の属性で、その頼み元を回す頼みの頼み元に、その頼み（ask）を回す頼みの親（台帳の cause）にする。
+    attrs はメインブランチに入れた部署の属性で、その依頼元を回すタスクの依頼元に、そのタスク（ask）を回すタスクの親（ログの cause）にする。
     members は束（束の設計 9）で一緒に入れた部署の属性の並び。ツールに部署の名前の並び（$WORKS_LAND_MEMBERS。改行で区切る）を渡し、
-    どの部署の変更が原因か分からないので、乗った部署の受けている頼みも回す頼みの親に並べる（頼みの行の causes）。"""
+    どの部署の変更が原因か分からないので、乗った部署の受けているタスクも回すタスクの親に並べる（タスクの行の causes）。"""
     if not after:
         return []
     info = tree.read_info(root, os.path.dirname(config.path_of(a.config, os.environ)), ports.git)
@@ -337,7 +337,7 @@ def _signal(after, when, root, company, shape, ports, a, task, boss, env=None, c
         rc, out = invoke(root, company, role.current(shape, x["role"]), x["tool"], x.get("input") or {}, shape["roles"], ports, a, task,
                          boss=boss, env=env, causes=causes)
         # 1 は、ツールが片づけず（知らせる物が在る、など。ツールの正しい終わり方）AI に回そうとして回せなかったか、空打ちなので回さなかったか、
-        # ツールを走らせる場所を作れなかった。どれも訳は下の行に在る。前は 1 も「呼べなかった」と出し、ツールが壊れたように読めた（頼み c02eef）
+        # ツールを走らせる場所を作れなかった。どれも訳は下の行に在る。前は 1 も「呼べなかった」と出し、ツールが壊れたように読めた（タスク c02eef）
         state = {0: "片づいた", CALLED: "AI に回した", 2: "呼べなかった"}.get(rc, "AI に回さなかったか回せなかった（訳は下の行）")
         lines.append(f"合図（{when}）: {x['role']}/{x['tool']} {state}")
         lines += [f"  {line}" for item in out for line in item.splitlines()]
@@ -361,7 +361,7 @@ def task_rules(info):
 
 def task_later(a, ports, source, place):
     """部署を新しく立てた後に、会社の形の [[task.after]] を、--after-task <部署の場所> で会話から切り離して裏で呼ぶ（終わりを待たない。
-    ツールが --land まで打つと何分もかかるので、部署を立てる --task・--ask を待たせない。starts.due_later と同じ形）。出力は会社の受付箱の
+    ツールが --land まで打つと何分もかかるので、部署を立てる --task・--ask を待たせない。starts.due_later と同じ形）。出力は会社の受信箱の
     task-after.log に書き足す。打った会話の印（starts.CALLER_ENV）は渡さない。打てなければ注記の 1 行、打てたら None を返す。"""
     try:
         common = ports.git.common_dir(source)
@@ -379,7 +379,7 @@ def task_later(a, ports, source, place):
 
 def after_task(a, ports, task):
     """--after-task <部署の場所>: その部署の会社の [[task.after]] のツールを順に呼ぶ。終了の値（0 呼んだか呼ぶ物が無い・2 場所が違う）。
-    回した頼みの頼み元はその会社の窓口（頼み元を空で渡し、orders.lent_boss が窓口に決める。立った部署の頼み元は、この合図を頼んでいない）。
+    回したタスクの依頼元はその会社の窓口（依頼元を空で渡し、orders.lent_boss が窓口に決める。立った部署の依頼元は、この合図を頼んでいない）。
     同じ会社の合図が裏で並んだら、待たずに後の方を飛ばす（先の方が同じツールを呼んでいる）。"""
     place = os.path.abspath(a.after_task)
     common = ports.git.common_dir(place)

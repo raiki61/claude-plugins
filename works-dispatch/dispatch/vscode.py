@@ -4,7 +4,7 @@ dispatch は会話を何件も一度に起動するので、起動した会話�
 ATTENTION_CATCHUP_OPEN=0）。その代わり、全件を送り終えた後にここで 1 回だけ、送った件のページを扱う。
 既定（旗が未設定）では開かず、ページの path を人に見せる 1 行に出すだけにする（持ち主が端末でクリックして開く）。
 VS Code はフォーカスを取らずに開く口を持たず、開くと持ち主が打っていた端末から入力が奪われる（持ち主 2026-12-01
-「vscodeのフォーカス取らないようにできますか」。attention の /catchup の既定と同じ。頼み 10caa7）。
+「vscodeのフォーカス取らないようにできますか」。attention の /catchup の既定と同じ。タスク 10caa7）。
 ページの置き場は attention の /catchup の決まり（~/.cache/attention/catchup/<owner>-<name>/<番号>.html）で、
 attention の中は読まない（vendor の決まり）。書かれていないページは開かない。
 

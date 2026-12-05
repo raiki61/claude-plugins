@@ -77,7 +77,7 @@ PROBE_7D_STALE_MIN = 15
 PROBE_RETRY_MIN = 10
 # 1 回の問い合わせを待つ上限（秒）。上限を置かないと、届かない接続を OS の接続の時間切れ（Linux の既定で約 130 秒）まで待ち、
 # accounts.py --pick の呼び手（my_notes の research.py は 120 秒）が先に時間切れになる（2026-11-23、probe.log に約 135 秒おきの
-# 「Connection timed out」が並んだ。頼み 27f431）。ふだんは 1 秒かからない。期限を足さない決まり D5 の狭い例外
+# 「Connection timed out」が並んだ。タスク 27f431）。ふだんは 1 秒かからない。期限を足さない決まり D5 の狭い例外
 # （docs/specs/2026-10-14-catchup-dispatch-design.md の D5）。打ち切るのは自分で投げた問い合わせだけで、部署の会話の仕事は打ち切らない
 FETCH_WAIT = 10
 # herdr の tab_bar_right は 16 個まで。アカウントの表示と、取り直しの 1 個
@@ -659,7 +659,7 @@ def entry_drift(limits_dir):
 def sync_entry(limits_dir):
     """limits_dir に写した入口が元（entry_sources）と違えば写し直し、写し直した後も違う物を entry_drift の形で返す。
     入口は版に依らない物で、プラグインを上げるたびに中身だけ変わる。人が herdr-config を打ち直すのを待つと、打つまで注記が出続けた
-    （2026-10-19、my_notes の受付 50f263）。写していない物は写さない（タブバーに入口を置くかは herdr-config で人が決める）。"""
+    （2026-10-19、my_notes のタスク 50f263）。写していない物は写さない（タブバーに入口を置くかは herdr-config で人が決める）。"""
     d = pathlib.Path(limits_dir)
     for name, src in entry_sources(d).items():
         try:

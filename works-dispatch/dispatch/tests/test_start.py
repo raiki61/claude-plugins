@@ -76,19 +76,19 @@ class Start(unittest.TestCase):
         rc, out = self.main(self.src, "--start", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertIn("起動した: ", out)
-        self.assertEqual(self.prompts(), [])   # 立っている部署の窓には打たず、順番待ちに積む（受付 d70b23）
+        self.assertEqual(self.prompts(), [])   # 立っている部署の窓には打たず、順番待ちに積む（タスク番号 d70b23）
         self.take_queued()
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["boss"], attrs.get("boss-session")), ("社長室", None))   # 起動した会話でなく report_to に返る
         self.assertEqual(attrs["boss-inbox"], self.inbox)
         brief = next(r["file"] for r in deliver.records(self.inbox) if r.get("kind") == "ask")
         with open(brief, encoding="utf-8") as f:
-            self.assertIn("受け持ち「調べ」の起動方法（[skills.start]）で、コマンド（desk）が出した頼みです。", f.read())
+            self.assertIn("受け持ち「調べ」の起動方法（[skills.start]）で、コマンド（desk）が出したタスクです。", f.read())
         (rec,) = self.starts()
         self.assertEqual((rec["skill"], rec["status"], rec["report_to"]), ("調べ", "sent", "社長室"))
 
     def test_start_of_a_duty_taken_per_ask_still_goes_to_the_department_of_the_duty_name(self):
-        # per_ask = true（頼みごとの部署）の受け持ちでも、[skills.start] の起動は今までどおり受け持ちの名前の部署（調べ）へ頼む
+        # per_ask = true（タスクごとの部署）の受け持ちでも、[skills.start] の起動は今までどおり受け持ちの名前の部署（調べ）へ頼む
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
         self.shape(shape_text('report_to = "社長室"\ntext = "見直す"').replace(
             'role = "調べ役"\n[skills.start]', 'role = "調べ役"\nlifetime = "per-ask"\n[skills.start]'))
@@ -96,15 +96,15 @@ class Start(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.prompts(), [])
         self.take_queued()
-        self.assertNotIn("頼みごとに別の部署", out)
+        self.assertNotIn("タスクごとに別の部署", out)
         self.assertEqual(self.g.worktree_attrs(self.place)["boss"], "社長室")
 
     def test_start_of_a_duty_taken_per_ask_raises_a_department_of_its_own_name(self):
-        # 受け持ちの名前の always の部署が無ければ、per-ask の起動は頼みと同じく「<受け持ち>：<受付番号の終わり 6 字>」で部署を立てる。
-        # 前は素の名前「調べ」で立て、後の頼みがみなその部署の順番待ちに積まれた（受付 36ea2a）
+        # 受け持ちの名前の always の部署が無ければ、per-ask の起動はタスクと同じく「<受け持ち>：<タスク番号の終わり 6 字>」で部署を立てる。
+        # 前は素の名前「調べ」で立て、後のタスクがみなその部署の順番待ちに積まれた（タスク番号 36ea2a）
         self.shape(shape_text('report_to = "社長室"\ntext = "見直す"').replace(
             'role = "調べ役"\n[skills.start]', 'role = "調べ役"\nlifetime = "per-ask"\n[skills.start]'))
-        provision.mark(self.place, self.src, {"name": "調べ：abc123"}, self.g)   # 素の名前の部署は無く、ふつうの頼みの部署が立っている
+        provision.mark(self.place, self.src, {"name": "調べ：abc123"}, self.g)   # 素の名前の部署は無く、ふつうのタスクの部署が立っている
         seen = []
 
         def ask(ns, ports, root, task):
@@ -163,7 +163,7 @@ class Start(unittest.TestCase):
         self.assertEqual(len(self.starts()), 1)
 
     def test_ask_and_deliver_run_due_in_the_back(self):
-        # 周期を刻むのは頼みと納品: 通った --ask と --deliver の後に、--due を切り離して打つ（段取りの打ち忘れで点検が止まらない）
+        # 周期を刻むのはタスクと結果報告: 通った --ask と --deliver の後に、--due を切り離して打つ（段取りの打ち忘れで点検が止まらない）
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--dry-run")
         self.assertEqual((rc, self.ports.spawned), (0, []), out)   # 試し打ちは打たない
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて")
@@ -172,7 +172,7 @@ class Start(unittest.TestCase):
         ((argv, cwd, log, env),) = self.ports.spawned
         self.assertEqual((argv[1:], cwd), ([starts.DISPATCH_PY, "--due", "--config", self.cfg], self.src))
         self.assertEqual(log, os.path.join(self.inbox, "due.log"))
-        # 打った会話の印は渡さない（渡すと、打った部署自身の受け持ちを起動する頼みが「宛先はこの会話自身」で止まる）
+        # 打った会話の印は渡さない（渡すと、打った部署自身の受け持ちを起動するタスクが「宛先はこの会話自身」で止まる）
         self.assertEqual(env, {})
         summary = pathlib.Path(self.root).parent / "summary.md"
         summary.write_text(test_deliver.GOOD, encoding="utf-8")
@@ -181,15 +181,15 @@ class Start(unittest.TestCase):
         self.assertEqual(len(self.ports.spawned), 2)
         with open(log, encoding="utf-8") as f:
             heads = [x.split(" ", 2)[2] for x in f.read().splitlines()]
-        self.assertEqual(heads, ["頼みの後", "納品の後"])
+        self.assertEqual(heads, ["タスクの後", "結果報告の後"])
         summary.write_text("## 結論\n直した。\n", encoding="utf-8")
-        rc, out = self.main(self.place, "--deliver", str(summary))   # 送らなかった納品（項目が足りない）の後は打たない
+        rc, out = self.main(self.place, "--deliver", str(summary))   # 送らなかった結果報告（項目が足りない）の後は打たない
         self.assertEqual((rc, len(self.ports.spawned)), (2, 2), out)
 
     def test_due_in_the_back_does_not_inherit_the_callers_effort_or_job(self):
         # 打った会話の effort を渡すと、effort = "inherit" の受け持ちが最後に頼んだ会話の effort で起動する（OS の予定から打つ --due と変わる）
         self.ports.env = {"CLAUDE_EFFORT": "max", "CLAUDE_JOB_DIR": "/jobs/abc", "LANG": "C"}
-        starts.due_later(argparse.Namespace(config=self.cfg), self.ports, self.src, "頼み")
+        starts.due_later(argparse.Namespace(config=self.cfg), self.ports, self.src, "タスク")
         ((_, _, _, env),) = self.ports.spawned
         self.assertEqual(env, {"LANG": "C"})
 

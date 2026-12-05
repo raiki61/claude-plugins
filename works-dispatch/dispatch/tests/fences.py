@@ -20,7 +20,7 @@ OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 # landing.py は入口 dispatch.py の --land の流れを分けた物で、手元の検証のコマンドを回す
 # calls.py は入口 dispatch.py の --call と --land の合図の流れを分けた物で、会社の形に書かれたツールのコマンドを回す
 # installed.py は入口 dispatch.py が前の版の置き場で打たれたとき、今入っている版の dispatch.py を起動する
-# orders.py は入口 dispatch.py の --ask・--deliver の流れを分けた物で、会社の形に書かれた頼みと納品の検査（ask_check・deliver_check）のコマンドを回す
+# orders.py は入口 dispatch.py の --ask・--deliver の流れを分けた物で、会社の形に書かれたタスクと結果報告の検査（ask_check・deliver_check）のコマンドを回す
 # limit_hook.py は上限で止まった会話から切り離して --move を起動する（会話の子として待たない）
 # wake_hook.py は終わりと印した（--done）部署の会話から切り離して --retire を起動する（同じく、会話を止めるので子として待たない）
 # limits_entry.py は herdr のタブバーが呼ぶ版に依らない入口で、今入っている版の limits.py を起動する（limits_dir に写して動くので、ほかを import しない）
@@ -41,7 +41,7 @@ WRITES = {
     "report_workspace_metadata": {"nodes/sync.py"},
     "move_workspace": {"nodes/sync.py"},   # 部署の作業場を仕事の流れの順に並べる
     "prompt": {"nodes/turn.py", "nodes/deliver.py", "nodes/land.py", "nodes/refresh.py"},
-    "send_keys": {"nodes/launch.py", "nodes/deliver.py"},   # launch は止まった attach を Ctrl-C で終わらせ、deliver は残った文に Enter を足す   # deliver は頼みと納品の 1 行を、land はリベースと赤の頼みを窓に送る、refresh は古い版の会話の窓に /reload-plugins を打つ
+    "send_keys": {"nodes/launch.py", "nodes/deliver.py"},   # launch は止まった attach を Ctrl-C で終わらせ、deliver は残った文に Enter を足す   # deliver はタスクと結果報告の 1 行を、land はリベースと赤のタスクを窓に送る、refresh は古い版の会話の窓に /reload-plugins を打つ
     # herdr: ブランチの場所（元の clone の git worktree）を作る・開く・消す、作業場を畳む
     "create_worktree": {"nodes/provision.py"},
     "open_worktree": {"nodes/provision.py"},
@@ -50,7 +50,7 @@ WRITES = {
     # git: origin のブランチを取る・fast-forward する・作者の force-push に揃える・手元のブランチを消す
     "fetch": {"nodes/provision.py", "nodes/land.py"},
     "fast_forward": {"nodes/provision.py"},
-    "fast_forward_to": {"nodes/provision.py"},   # always の部署の作業場を、次の頼みを受ける前にメインブランチの先頭へ進める
+    "fast_forward_to": {"nodes/provision.py"},   # always の部署の作業場を、次のタスクを受ける前にメインブランチの先頭へ進める
     "reset_keep": {"nodes/provision.py"},
     "delete_branch": {"nodes/clean.py"},
     # git: 部署の成果をメインブランチに入れる（ゲートのブランチとメインブランチへ push・ゲートのブランチを消す・手元のメインブランチを fast-forward・版を上げる一時の場所と commit）

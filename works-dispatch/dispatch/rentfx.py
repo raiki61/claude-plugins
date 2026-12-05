@@ -157,7 +157,7 @@ class Session:
 
     def keepalive(self, table, rewrote):
         """待ちの長さと温めた物ごとの表に足す。rewrote は温めなかった待ちで寿命を超えた物の [書き直した数, 数]。
-        - avoided: 寿命を超えた待ちの後の要求が実際は読めた（WARM_SHARE）とき、読んだトークンを書き直さずに済んだ額
+        - avoided: 寿命を超えた待ちの後の要求が実際は読めた（WARM_SHARE）とき、読んだトークンを書き直さずに完了した額
         - failed・failed_sent_cost: 寿命を超えた待ちで、送ったのに後の要求が書き直した数と、その待ちで送った額（両方払った分）"""
         for w in self.waits():
             if not self._in(w["before"]["at"]):

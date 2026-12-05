@@ -104,7 +104,7 @@ class ReturnText(unittest.TestCase):
         got = deliver.tail(list(deliver.DEFAULT_ITEMS), "py d.py")
         self.assertIn("決め手には原典の http(s) の URL が要る", got)
         self.assertIn("結論は 3 行以内", got)
-        got = deliver.tail(["結論", "差分", "試験", "残った疑問", "ブランチ"], "py d.py")
+        got = deliver.tail(["結論", "差分", "試験", "未解決の質問", "ブランチ"], "py d.py")
         self.assertNotIn("URL", got)
 
 
