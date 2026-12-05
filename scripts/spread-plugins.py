@@ -11,7 +11,9 @@ works-dispatch の機械窓口のツールとして、`dispatch.py --call 配布
    を打ち（落ちたら 1 回だけ打ち直す。それでも落ちても、入った版が全部 main とそろえば失敗に数えない）、入っているこの marketplace のプラグインだけ `claude plugin update <id>` を打つ。
    marketplace の clone（HEAD の .claude-plugin/marketplace.json）に載っているのに入っていないプラグインは `claude plugin install <id>` で
    入れる（marketplace に足した新しいプラグインは update では入らない。2026-10-24 に rent-or-buy がどのアカウントにも入っていなかった）。
-   入れたくないプラグインは手元の設定の `no_install`（プラグインの名前の並び）に書く。marketplace の clone の作業ツリーから
+   入れたくないプラグインは手元の設定の `no_install`（プラグインの名前の並び）に書く。入っているのに clone の一覧に無いプラグイン
+   （marketplace から外した物）は update せず（打つと「Plugin not found」で落ちる）、失敗でない行で出す。外した物は marketplace.json の
+   renames に null で載せておく（Claude Code がそれを読んで設定から外す）。marketplace の clone の作業ツリーから
    消えたファイルは戻し、入った写しに .claude-plugin/plugin.json が無ければ失敗に数える。works-dispatch の設定に載るのは
    部署を起動する先のアカウントだけなので、Claude Code を使うが部署は起動しないアカウントは手元の設定の accounts に書く
    （書き方は works-dispatch の設定と同じ `{ name = "…", config_dir = "…" }`。同じ設定のフォルダは 1 回だけ配る）。
@@ -260,14 +262,23 @@ def update_account(name, config_dir, market, dry, runner=run, keep_out=()):
             else:
                 done.append((verb, i))
 
+    gone = set()
     if not err:
         # 入っている物を読めないときに入れると、全部を入れ直してしまうので、読めたときだけ入れる
         names, line = offered(name, market, env, runner)
         if line:
             # 確かめずに進んだ（失敗でない）行は offered の種類にし、配った後に main の一覧で入っていない物を照合する
             note("install" if line[0] else "offered", line[1], line[0])
+        else:
+            # marketplace から外したプラグイン（一覧に無い物）は update すると「Plugin not found」で落ちる（2026-12-06 に
+            # graphloops を外した後、全アカウントで実測）。外した物は marketplace.json の renames に null で載せ、Claude Code が
+            # 次の会話の始まりに設定から外す（https://code.claude.com/docs/en/plugins/host-marketplace.md#migrate-users-with-a-renames-map ）。
+            # ここでは update も uninstall もせず、外れたことを失敗でない行で出す。一覧を読めなかった回は全部を update する
+            gone = {i for i in ids if i.rsplit("@", 1)[0] not in names}
+            for i in sorted(gone):
+                note("update", f"{name}: {i} は marketplace の一覧から外れたので update しない", False)
         fire("install", sorted({f"{n}@{market}" for n in names if n not in keep_out and f"{n}@{market}" not in ids}))
-    fire("update", sorted(ids))
+    fire("update", sorted(set(ids) - gone))
     if done:
         after, err = installed_ids(name, market, env, runner)
         for verb, i in done:
