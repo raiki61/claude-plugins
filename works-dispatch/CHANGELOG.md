@@ -6,6 +6,8 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+## [0.185.0] - 2026-12-05
+
 ### Added
 
 - 目標を台帳に持つ行の種類 `goal`（目標。id は `g-` と 6 文字。状態 active・paused・retired・completed、出どころ owner〔持ち主の目標〕・ai〔AI が追っている物〕、勢い、期限、並び、親は 2 段まで）・`goal_update`（進みの記録）・`goal_link`（頼みを目標に結ぶ・外す）と、コマンド `--goal`・`--goal-set`・`--goal-update`・`--goal-link`・`--goals [--all]`・`--goal-import <md> [--dry-run]` を足した。持ち主の目標を作る・親を変える・閉じる・AI の物から上げるには `--by-owner` が要る。`--goal-import` は todo.md（Markdown Kanban の md）のカードを持ち主の目標へ 1 度だけ移し、カードに書いた受付番号を結ぶ。docs/ledger.md の「目標」・docs/specs/2026-12-05-goals-board-design.md（頼み 99f423）。
