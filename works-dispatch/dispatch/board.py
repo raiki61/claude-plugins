@@ -301,16 +301,16 @@ def assign(tasks, ties):
 
 
 class _Asks:
-    """頼みの項目を作る（状態・持ち主の問い・ファイル・木の下）。state は頼みの自分の状態、tree は木の状態（rollup）。"""
+    """頼みの項目を作る（状態・持ち主の問い・ファイル・木の下）。state は頼みの自分の状態、rolled は木の状態（rollup。メソッドの tree と別の名前）。"""
 
-    def __init__(self, view, state, tree, open_q, files, owner):
-        self.tasks, self.state, self.tree, self.open_q, self.files, self.owner = view["tasks"], state, tree, open_q, files, owner
+    def __init__(self, view, state, rolled, open_q, files, owner):
+        self.tasks, self.state, self.rolled, self.open_q, self.files, self.owner = view["tasks"], state, rolled, open_q, files, owner
 
     def entry(self, i, children=()):
         """state は木の状態（札に出す）、own は頼みの自分の状態、below は木の下で済・取り消しでない頼みの数（自分が済・取り消しで、木の
         状態を繰り上げたときだけ。ほかは空）。問いは自分の状態が入力待ちのときだけ付ける（繰り上げた入力待ちの問いは、子の項目に付く）。"""
         t, own = self.tasks[i], self.state[i]
-        state, below, _ = self.tree[i]
+        state, below, _ = self.rolled[i]
         return {"id": i, "title": (t.get("title") or "")[:TITLE_MAX] or None, "state": state, "own": own, "below": below,
                 "company": (t.get("to") or {}).get("company"), "updated": t.get("updated"), "closed": t.get("closed"),
                 "questions": self.open_q.get(i, []) if own == INPUT_REQUIRED else [],
