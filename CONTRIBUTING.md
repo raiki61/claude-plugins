@@ -60,7 +60,7 @@ uv run --no-project --with pytest python -m pytest tests/py   # ルートの pyt
 
 ### review-loop が読む検証のツール（このリポジトリの宣言）
 
-`/review-loop` の手順書とプロンプトは、テスト一式・件数のチェック（このリポジトリは持たない）を、ツールの名前でなく、要る働き（例: 期限を受け取れる・前の結果を次の回に持ち越せる）でしか書かない。どのツールでそれをするかは対象リポジトリの側が名指しし、役は `REVIEW.md` の「固有規約の把握」の読む先から拾う。このリポジトリの宣言はこのセクションである——`REVIEW.md` は convergence-loops の配布物としてほかのリポジトリでも観点の正本として読まれるので、そこには書かない（同じ宣言を読んでいた graphloops の review-loop のグラフは、2026-12-06 にプラグインごと消した）。
+`/review-loop` の手順書とプロンプトは、テスト一式と、件数のチェック（このリポジトリは件数のチェックを持たない。下の箇条）を、ツールの名前でなく、要る働き（例: 期限を受け取れる・前の結果を次の回に持ち越せる）でしか書かない。どのツールでそれをするかは対象リポジトリの側が名指しし、役は `REVIEW.md` の「固有規約の把握」の読む先から拾う。このリポジトリの宣言はこのセクションである——`REVIEW.md` は convergence-loops の配布物としてほかのリポジトリでも観点の正本として読まれるので、そこには書かない（同じ宣言を読んでいた graphloops の review-loop のグラフは、2026-12-06 にプラグインごと消した）。
 
 - **テスト一式**: ルートの `.review-checks.json`（`{"suite": [{"name": …, "argv": […]}]}`）。機械が読む書式の宣言で、works の engine（`works/.shared/core/graphloops/engine/declared.py`。消した graphloops の engine の写しで、書式の正本）と works-factory がこの書式を読んで走らせる。宣言の語は Claude Code の許可の仕組みを通らない——他人のリポジトリを回すときは、宣言とそれが呼ぶスクリプトを先に読め。宣言は CI の定義 `.github/workflows/test.yml` の段の写しで（手元は pytest を uv で入れ、CI は pip で入れるので語は揃えない）、宣言の段の名前が CI の run を持つ段に在ることを `tests/run.sh` の CI の設定の検査（CI_LINT_OK の行）が見る。shellcheck は CI だけが段として回す（手元では `scripts/shellcheck.sh` が CI と同じ版を PATH か uvx で用意して、`tests/run.sh` と軽い検査〔`scripts/light-check.sh`。main に入れるゲートと main への push の前のフックで回る〕が回す。同じ版を用意できなければ見送りの行を出す）
 - **件数のチェック**: 持たない。試験の件数を手で書いて突き合わせる定数（`tests/run.sh` の走った検査の数など）は 2026-11-18 にやめた（持ち主の決め。理由は `docs/reform/ledger.md`）。試験を足しても消しても数は直さない。消えた試験は `python3 tests/removed-tests.py` が名前で並べる（止めない）
