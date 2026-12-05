@@ -2,7 +2,7 @@
 # 読むのは works-dispatch。書き方は works-dispatch/skills/dispatch/references/roles.md の「役の中身と起動方法」。
 # 外すツールとプラグインは、持ち主のノートの測り（会話を起動しただけで読み込む量の内訳。2026-10-16）による。
 # pr-review-toolkit は外さない。convergence-loops が依存に持ち、切ると convergence-loops も消える。
-# AskUserQuestion と EnterWorktree も外す（割り振りの測り 2026-10-17。2 つで最初の要求が約 3k トークン減る）。部署の問いは納品で返す決まりで、画面で聞いても誰も答えない。
+# AskUserQuestion と EnterWorktree も外す（割り振りの測り 2026-10-17。2 つで最初の要求が約 3k トークン減る）。部署の問いは結果報告で返す決まりで、画面で聞いても誰も答えない。
 # 部署は dispatch が先に作った作業場で働くので、別の worktree に移るツールは要らない。
 # pr-review-toolkit のサブエージェントも一覧から外さない（Agent(<名前>) の deny）。/review-loop が使う review-pr が 6 つとも呼ぶ。
 # 長い文字列は """ で囲み、文の切れ目の行末に \ を置いて折る。行末の \ は改行と次の行の頭の空白を消すので、会話に入る字は 1 行で書いた時と同じ。
@@ -29,18 +29,18 @@ default_role = "作業"   # --task で --role を省いたときの役
 # - ただし model は受け持ちに書かず、役（担当・作業）のフィールドに model = "opus" と書く（受け持ちに model が無ければ役の値で起動する）。書かないと、
 #   部署はアカウントの既定のモデル（/model で替わり、そのアカウントの新しい会話の既定として保存される）で起き、会社の形を読んでも決まらない。
 #   書いた日（2026-10-18）は main・p1・p2・p3 の 4 アカウントの ~/.claude*/settings.json がどれも "model": "opus" で、動くモデルは変わらない。
-#   ただし new の部署は、起動したときの値と違うので、次の頼みの前に一度起動し直される。
-#   my_notes の .claude/company.toml（my_notes の 4 役とも model = "opus"）と同じ書き方（受付 a41972）。
-# new の担当は、次の頼みの前に新しい値で起動し直す。入れた後の外れは手元の測り（docs/model-replay.md）で見つけ、戻すのは my_notes の司令塔が持つ
+#   ただし new の部署は、起動したときの値と違うので、次のタスクの前に一度起動し直される。
+#   my_notes の .claude/company.toml（my_notes の 4 役とも model = "opus"）と同じ書き方（タスク a41972）。
+# new の担当は、次のタスクの前に新しい値で起動し直す。入れた後の外れは手元の測り（docs/model-replay.md）で見つけ、戻すのは my_notes の司令塔が持つ
 
-# always の部署と、until-idle（頼まれたときに立て、手が空いたら畳む）の部署（持ち主 2026-10-17「そうね。そうして」「作業量が増えたり依頼がふえたらスケール出来るようにね」。社長室の受付 813bb8）
+# always の部署と、until-idle（頼まれたときに立て、手が空いたら畳む）の部署（持ち主 2026-10-17「そうね。そうして」「作業量が増えたり依頼がふえたらスケール出来るようにね」。社長室のタスク 813bb8）
 # - always に残す: 本社の窓口だけ（my_notes の司令塔・調べもの・ノートの手入れは my_notes の会社の形）。仕組みも 2026-10-29 に until-idle にした（仕組みの項のコメント）。
 # - until-idle（lifetime = "until-idle"）: 仕組み・点検・見直し・見渡し・説明書・標準・業務改革・試し。--ask claude-plugins/<受け持ち> で、
-#   その受け持ちの名前の畳む部署が立ち（ブランチは受付番号から作る）、納品して main に入れたら --done で畳まれる。受け持ちの範囲と、誰が触って
-#   よいかの区切りは変えない。同じ受け持ちの部署は名前で 1 つに決まるので、立っている間の次の頼みはその部署の順番待ちに積まれる。
-# - 増えたときの広げ方: 1 つの部署に頼みが重なったら、互いに関わらない仕事を作業（--task）に分けて並べる。読む量が多いだけの仕事は、
+#   その受け持ちの名前の畳む部署が立ち（ブランチはタスク番号から作る）、結果報告して main に入れたら --done で畳まれる。受け持ちの範囲と、誰が触って
+#   よいかの区切りは変えない。同じ受け持ちの部署は名前で 1 つに決まるので、立っている間の次のタスクはその部署の順番待ちに積まれる。
+# - 増えたときの広げ方: 1 つの部署にタスクが重なったら、互いに関わらない仕事を作業（--task）に分けて並べる。読む量が多いだけの仕事は、
 #   その会話の中でサブエージェントに分けて読ませる。アカウントは使用枠に空きのあるものを自動で選ぶ。
-#   until-idle の受け持ちで、1 日 20 件を超える日が続くか、頼みの待ちの上位 1 割が 30 分を超えたら、業務改革が台帳から
+#   until-idle の受け持ちで、1 日 20 件を超える日が続くか、タスクの待ちの上位 1 割が 30 分を超えたら、業務改革がログから
 #   数えて always に上げる（lifetime = "always" にする）。下回れば下げる。上げ下げは持ち主に問わず、my_notes の司令塔に報告だけする。20 件・30 分は 10-17 の
 #   数から置いた目安で原典は無く、業務改革が次の回に測り直す。
 [[skills]]
@@ -51,22 +51,22 @@ role = "作業"
 
 # 仕組み: 前の名前は「割り振り」（works-dispatch の働き「部署に仕事を割り振る」から付けた）。部署の名前としては「仕事を振り分ける所」と読め、
 # 自分で直す中身と食い違うので、中身に合わせて替えた（持ち主 2026-10-24「割り振りって作業する場所じゃないよね」、業務改革の案 41106c-1 に「はい。」。
-# 司令塔の受付 a18228）。振り分けは窓口の仕事で、この受け持ちは works-dispatch・tiers・rent-or-buy を自分で直す。id は替えない
+# 司令塔のタスク a18228）。振り分けは窓口の仕事で、この受け持ちは works-dispatch・tiers・rent-or-buy を自分で直す。id は替えない
 # until-idle にした（2026-10-29。持ち主「あとこの仕組みはやはり積もっちゃうので、エフェメラルにするように解体してもいいのでは」。前に my_notes で
 # 2026-10-26「全部サブ部署はエフェメラルにしますか。永続にしてるメリットないですよね？」「永続辞めるって話しかなかったっけ。積まれるから」）。
-# always の部署は頼みをまたいで残り、10-29 には順番待ちに頼みが 4 件積まれて窓口が 3 件を役「作業」の部署へ移した。ほかの担当は 10-17 から until-idle（受付 813bb8）
+# always の部署はタスクをまたいで残り、10-29 には順番待ちにタスクが 4 件積まれて窓口が 3 件を役「作業」の部署へ移した。ほかの担当は 10-17 から until-idle（タスク 813bb8）
 [[skills]]
 id = "dispatch"
 name = "仕組み"
 lifetime = "until-idle"   # 持ち主 2026-10-29。上のコメント
-description = "works-dispatch・tiers・rent-or-buy の直し（部署の立て方・頼みと納品・main に入れるコマンドと、ツールの点検と、借りるか買うかの費用の判断の部品）"
+description = "works-dispatch・tiers・rent-or-buy の直し（部署の立て方・タスクと結果報告・main に入れるコマンドと、ツールの点検と、借りるか買うかの費用の判断の部品）"
 role = "担当"
 effort = "high"   # コード（works-dispatch の Python）
 
 [[skills]]
 id = "gates"
 name = "点検"
-lifetime = "until-idle"   # 持ち主 2026-10-17 承認。受付 813bb8
+lifetime = "until-idle"   # 持ち主 2026-10-17 承認。タスク 813bb8
 description = "gates の直し（書き込み前のゲート・初見読みなど）と、CI・ルートの tests/ の直し"
 role = "担当"
 effort = "high"   # コード（gates のフック・CI・ルートの tests/）
@@ -74,7 +74,7 @@ effort = "high"   # コード（gates のフック・CI・ルートの tests/）
 [[skills]]
 id = "convergence"
 name = "見直し"
-lifetime = "until-idle"   # 持ち主 2026-10-17 承認。受付 813bb8
+lifetime = "until-idle"   # 持ち主 2026-10-17 承認。タスク 813bb8
 description = "convergence-loops の直し（レビュー・調べ・初見読みなどの収束の工程と、記録の検証器）"
 role = "担当"
 effort = "high"   # コード（記録の検証器の Python）と、レビューの工程の判断
@@ -82,7 +82,7 @@ effort = "high"   # コード（記録の検証器の Python）と、レビュ�
 [[skills]]
 id = "attention"
 name = "見渡し"
-lifetime = "until-idle"   # 持ち主 2026-10-17 承認。受付 813bb8
+lifetime = "until-idle"   # 持ち主 2026-10-17 承認。タスク 813bb8
 description = "attention の直し（自分の番の PR の見渡しと /catchup）"
 role = "担当"
 effort = "high"   # コード（attention の Python）
@@ -90,7 +90,7 @@ effort = "high"   # コード（attention の Python）
 [[skills]]
 id = "docs"
 name = "説明書"
-lifetime = "until-idle"   # 持ち主 2026-10-17 承認。受付 813bb8
+lifetime = "until-idle"   # 持ち主 2026-10-17 承認。タスク 813bb8
 description = """\
 プラグインをまたぐ文書（ルートの README・CLAUDE.md・CONTRIBUTING.md・docs/。docs/trials/・docs/standards/・docs/reform/ は除く）と、会社の形（.claude/company.toml と設計の docs/specs/2026-10-16-company-shape-design.md）の直し。\
 会社の形の中身を決めるのは持ち主と窓口で、説明書は書く（業務改革の案から承認された組織の直しは、業務改革が自分で入れる）"""
@@ -100,7 +100,7 @@ effort = "medium"   # 文書と会社の形を書く。原文の照合がある�
 [[skills]]
 id = "standards"
 name = "標準"
-lifetime = "until-idle"   # 持ち主 2026-10-17 承認。受付 813bb8
+lifetime = "until-idle"   # 持ち主 2026-10-17 承認。タスク 813bb8
 description = """\
 プラグインをまたぐ標準（書き方・作りの揃え方）を docs/standards/ に作り、プラグインごとのずれを見つけて綺麗にし続ける。\
 ずれの直しは各プラグインの担当に、標準を機械で守らせる検査（CI・ルートの tests/）は点検に、ルートの README・CLAUDE.md・CONTRIBUTING.md から標準を指す直しは説明書に頼む"""
@@ -118,26 +118,26 @@ text = """\
 前の回からの続きは docs/standards/ から拾ってください。\
 前提が違う・今は要らないと思ったら、作らずにそう返してください。"""
 
-# 業務改革: claude-plugins の組織（部署・役・頼みの流れ）を外から点検し、案から、承認された直しを自分で入れて効いたかの報告までを通しでやる受け持ち（until-idle。上の段）。
-# my_notes の業務改革（受付 4582e6）と同じ形にそろえる（持ち主 2026-10-17「claudepluginsにもつくってあげて。」受付 7f0b16）。
+# 業務改革: claude-plugins の組織（部署・役・タスクの流れ）を外から点検し、案から、承認された直しを自分で入れて効いたかの報告までを通しでやる受け持ち（until-idle。上の段）。
+# my_notes の業務改革（タスク 4582e6）と同じ形にそろえる（持ち主 2026-10-17「claudepluginsにもつくってあげて。」タスク 7f0b16）。
 # 2 つが同じ物を重ねて点検しないよう、こちらは claude-plugins の組織だけを見る（my_notes の組織は my_notes の業務改革）。
 # 一度きりでは案を返すと畳まれ、持ち主が呼び直さなければ誰も見届けない（持ち主 2026-10-17「業務改革部署がたちあがったのに、
 # 割り振りにふってすぐclearされたら、最後まで面倒見ないかもしれない」「社長室を戦力換算しないで。組織でイメージして」）ので担当にする。
-# 2026-10-17 の承認（813bb8）で until-idle の形にした後も、司令塔の答えを待つ間は、自分の出した頼みに返事が来ていなければ --done が断るので、畳まれずに見届ける。
-# 会話は担当のまま new（頼みごとに空の会話）で、続きは改善の台帳と受付箱の台帳から読む。進め方は担当の本文でなく下の description に書く
+# 2026-10-17 の承認（813bb8）で until-idle の形にした後も、司令塔の答えを待つ間は、自分の出したタスクに返事が来ていなければ --done が断るので、畳まれずに見届ける。
+# 会話は担当のまま new（タスクごとに空の会話）で、続きは改善の台帳と受信箱のログから読む。進め方は担当の本文でなく下の description に書く
 # （受け持ちの中身は [[skills]] の 1 か所に置く決まりで、description は業務改革の部署にだけ足される）。
 # 改善の台帳は docs/reform/ に置き、説明書の受け持ちから外す（試しの docs/trials/・標準の docs/standards/ と同じ切り方。
-# 受付箱の .git/company/ は commit されず、案と承認と結果は持ち主の決めごとの記録なので残す）。
-# 承認の問いは my_notes の司令塔へ頼み、直しの結果の報告は起動のきっかけになった頼みへの納品（--deliver --for）で司令塔に返す。承認された組織の直し（会社の形・設計の文書・ルートの CLAUDE.md の会社の決まり）は業務改革が自分で入れ、
+# 受信箱の .git/company/ は commit されず、案と承認と結果は持ち主の決めごとの記録なので残す）。
+# 承認の問いは my_notes の司令塔へ頼み、直しの結果の報告は起動のきっかけになったタスクへの結果報告（--deliver --for）で司令塔に返す。承認された組織の直し（会社の形・設計の文書・ルートの CLAUDE.md の会社の決まり）は業務改革が自分で入れ、
 # プラグインの直しが要る案だけ my_notes の司令塔へ頼む（部署へ配るのは司令塔。下の組織の決まりの「通し」）。
-# 司令塔へ頼むコマンドは持ち主の判断が要る問いだけにする（持ち主 2026-10-17「へんじのいらないしらせは社長室にいらない」、my_notes の受付 20261017-072823-b538b0。
+# 司令塔へ頼むコマンドは持ち主の判断が要る問いだけにする（持ち主 2026-10-17「へんじのいらないしらせは社長室にいらない」、my_notes のタスク 20261017-072823-b538b0。
 # my_notes の会社の形の業務改革と同じ形。my_notes で知らせの形の頼むコマンドを止めるフック tools/no_notice.py は claude-plugins の会話のコマンドを見ないので、ここは決まりの文で塞ぐ）。
 # 起動方法は標準と同じく --start claude-plugins/業務改革 の 1 行で、every を書かない（持ち主 2026-10-17「一旦cronは不要で。…呼び出したいときに呼び出せたらいいです。」）。
 [[skills]]
 id = "reform"
 name = "業務改革"
-lifetime = "until-idle"   # 持ち主 2026-10-17 承認。受付 813bb8
-# 業務改革の部署にだけ足される進め方なので英語で書く（ルートの CLAUDE.md の「会話」。元の日本語の行との対応は docs/reform/ledger.md の頼み 79eacf）
+lifetime = "until-idle"   # 持ち主 2026-10-17 承認。タスク 813bb8
+# 業務改革の部署にだけ足される進め方なので英語で書く（ルートの CLAUDE.md の「会話」。元の日本語の行との対応は docs/reform/ledger.md のタスク 79eacf）
 # terms: english-begin
 description = """\
 Inspect claude-plugins' organization (departments, roles, and the ask flow in the company shape .claude/company.toml) from outside and carry it end to end: proposals, landing approved fixes yourself, and reporting to `my_notes/司令塔` (the control tower) whether they worked. \
@@ -160,12 +160,12 @@ by = ["司令塔"]
 text = """\
 業務改革として、claude-plugins の部署の組織を外から点検し、改善点を大きい順に挙げてください。\
 前提が違う、点検しない方がいい、と思ったら、そう返してください。\
-材料: 頼みと納品は、この会社の代表の clone の .git/company/inbox/ と、my_notes の代表の clone の同じ所（ほかの会社から頼まれた分は頼み元の受付箱に入る。\
-場所は dispatch.py --tree の会社の行）にあり、台帳は log.jsonl。claude-plugins の部署が宛先か頼み元の行を、前の回からの分だけ見る\
+材料: タスクと結果報告は、この会社の代表の clone の .git/company/inbox/ と、my_notes の代表の clone の同じ所（ほかの会社から頼まれた分は依頼元の受信箱に入る。\
+場所は dispatch.py --tree の会社の行）にあり、ログは log.jsonl。claude-plugins の部署が宛先か依頼元の行を、前の回からの分だけ見る\
 （前の回は、この会社の台帳の kind が start で skill が 業務改革 の行）。\
 会社の形 .claude/company.toml の、誰が何を受け持ち、誰に頼み、誰に返すかも点検の対象にする。\
-前の回までの案ごとの承認・頼んだ受付・入ったか・効いたかは改善の台帳 docs/reform/ledger.md（無ければこの回に作る）。\
-見るもの: 役ごとのモデルと effort、部署の読み込み、使う量（測りが有れば使い、無ければ重ねて測らない）、順番待ちの長さ、頼みの流れの手数、\
+前の回までの案ごとの承認・頼んだタスク番号・入ったか・効いたかは改善の台帳 docs/reform/ledger.md（無ければこの回に作る）。\
+見るもの: 役ごとのモデルと effort、部署の読み込み、使う量（測りが有れば使い、無ければ重ねて測らない）、順番待ちの長さ、タスクの流れの手数、\
 異論と差し戻しの数、組織そのものへの仕事の割合、前の回の改善点が効いたか。\
 改善点ごとに、回す先（部署）と、持ち主の判断が要るか（CLAUDE.md と company.toml の決まりで答えが出るか）と、確かめ方を書く。"""
 
@@ -174,37 +174,37 @@ text = """\
 # 「記録の漏れや誤りが増えたら Opus に戻す」と決めてあり、同じ日に戻した。2 回目の試しを Sonnet でやり直すと、
 # Opus で回した前の記録の詰まりのうち、同じ条件で起こりうる 10 件で、見落とし 2 件・一部だけ書いた 1 件が出た（数え方は docs/trials/2026-10-17-sonnet-replay.md）。
 # 1 回だけなので、Sonnet のせいか回ごとのばらつきかは分けていない。それでも決まりどおり戻し、もう 1 回回して確かめることはしない
-# （my_notes の段取りの頼み 20261017-091106-9b6d67）。
+# （my_notes の段取りのタスク 20261017-091106-9b6d67）。
 [[skills]]
 id = "trials"
 name = "試し"
-lifetime = "until-idle"   # 持ち主 2026-10-17 承認。受付 813bb8
+lifetime = "until-idle"   # 持ち主 2026-10-17 承認。タスク 813bb8
 description = "まっさらな環境・Windows・Linux（Colima の Docker）でプラグインを入れて試し、詰まりを docs/trials/ に記録する"
 role = "担当"
 effort = "high"   # 長い手順で入れて動かし、見たことを漏らさず記録する仕事なので下げない
 
 # 担当: 受け持ちごとに 1 つ（lifetime = "always" なので、--persistent を付けなくても always の部署で立つ。受け持ちの lifetime が until-idle なら畳む部署で立つ）。受け持ちは部署の名前で決まる
-# context = "new" で、頼みごとに空の会話で受ける（always · new。持ち主の決め 2026-10-17「担当＝常設・毎回空」。--ask が前の頼みを納品し終えた担当に /clear を打ってから頼む）
+# context = "new" で、タスクごとに空の会話で受ける（always · new。持ち主の決め 2026-10-17「担当＝常設・毎回空」。--ask が前のタスクを結果報告し終えた担当に /clear を打ってから頼む）
 [[roles]]
 name = "担当"
 model = "opus"   # 理由は頭の「受け持ちごとの model・effort」のコメントの「ただし model は」の項
 lifetime = "always"
 context = "new"
-# rent-or-buy（keepalive と compact を費用で決める）: 部署が頼みの途中でターンを終えて待つ間（裏の処理・出した頼みの納品）、待ち受けがキャッシュの寿命の前に
+# rent-or-buy（keepalive と compact を費用で決める）: 部署がタスクの途中でターンを終えて待つ間（裏の処理・出したタスクの結果報告）、待ち受けがキャッシュの寿命の前に
 # 短い文を送ってキャッシュを保つ。送る時刻と止め時は rent-or-buy の部品が決める（works-dispatch/skills/dispatch/references/roles.md の「仕事が終わるまでの keepalive」）。
 # 会社の形に書かなくても全部の部署と窓口に効く（切るときだけ rent_or_buy = false を書く。持ち主 2026-10-31）。
-# 寿命は 1 時間（[roles.settings] の promptCacheTtl）。my_notes の部署の 5 分と違うのは、この会社の部署の働き方を測った結果（業務改革の頼み b5b5c1。docs/reform/ledger.md の「頼み b5b5c1」）。
+# 寿命は 1 時間（[roles.settings] の promptCacheTtl）。my_notes の部署の 5 分と違うのは、この会社の部署の働き方を測った結果（業務改革のタスク b5b5c1。docs/reform/ledger.md の「頼み b5b5c1」）。
 # 結論: 5 分と 1 時間の費用はほぼ同点（差は 2〜3%）なので、今の動きのまま 1 時間にした。
 # 数: 2026-10-24 11〜21 時の要求 1,154 回で、5 分を超えて 1 時間以内の間が 27 回、そのうち keepalive を送れない間（ターンの中の前景の --land や、何も待たずにターンを終えた後）が 14 回。
 # 条件: my_notes の指南 llm-agent-workflow-cost-design-guide.md の 3.3 の「1 時間が得 ⇔ 5 分で切れて書き直す量 Q が、書き込み W0 の 0.625 倍を超える」。この窓では Q 165 万・0.625 × W0 185 万、10-21〜24 の窓では Q 438 万・407 万
-# 残った疑問（要約の頭書きの [[open]]）の 1 件ごとの担当者（holder）を --deliver が確かめる。書けるのは受付番号・owner:choose・owner:confirm・頼み元の名前（my_notes の司令塔は持ち主への中継を兼ねるので除く。受付 24e521・b6778d）
+# 未解決の質問（要約の頭書きの [[open]]）の 1 件ごとの担当者（holder）を --deliver が確かめる。書けるのはタスク番号・owner:choose・owner:confirm・依頼元の名前（my_notes の司令塔は持ち主への中継を兼ねるので除く。タスク 24e521・b6778d）
 holders = ["司令塔"]
-# 納品の要約の必須の項目。既定の 4 つに「見直し」（main に入れる前に変更を見せた見直し役と判定。要約の頭書きの [review]）を足し、
-# 欠ければ --deliver が送らない（役の本文の「Before landing, show your changes to a fresh reviewer」を機械で守らせる。頼み 5c841f。
+# 結果報告の必須の項目。既定の 4 つに「見直し」（main に入れる前に変更を見せた見直し役と判定。要約の頭書きの [review]）を足し、
+# 欠ければ --deliver が送らない（役の本文の「Before landing, show your changes to a fresh reviewer」を機械で守らせる。タスク 5c841f。
 # works-dispatch の skills/dispatch/references/deliver.md の「見直しのフィールド」）
-deliver = ["結論", "決め手", "見直し", "残った疑問", "ブランチ"]
+deliver = ["結論", "決め手", "見直し", "未解決の質問", "ブランチ"]
 deliver_check = "python3 works-dispatch/dispatch/terms.py --deliver"   # 要約に works-dispatch/dispatch/terms.py の語の一覧の言い方（IT の定着語でない物）が有れば止める。「」・`` ` `` の中、引用の行、コードブロックは見ない
-# AI だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」。元の日本語の行との対応は docs/reform/ledger.md の頼み 79eacf）
+# AI だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」。元の日本語の行との対応は docs/reform/ledger.md のタスク 79eacf）
 # terms: english-begin
 instructions = """\
 You hold a duty. \
@@ -236,7 +236,7 @@ Make the holder the id of the ask you routed with --ask (--todo cannot follow a 
 Only for items aimed at the owner, set holder to owner:choose (a choice of value) or owner:confirm (confirm before doing). \
 Do not make `my_notes/司令塔` (the control tower) a holder; it doubles as the relay to the owner. \
 Compact breaks (step 7-2 of works-dispatch/docs/specs/2026-10-25-compact-restart-plan.md, 5.1): in the middle of an ask, when an earlier part of the same work is done (reading finished, a fix finished, etc.) and more work follows, run dispatch.py --compact <focus> and end the turn. In the focus, write the ask id and the next step. Put anything too long for the focus in compact-next.md in the git dir of your workspace (`git rev-parse --git-dir`) and write that path in the focus; write the file only after the command's output says it set the mark, before ending the turn (the machine compacts at the end of the turn, and a refused mark would waste the writing). The machine computes whether compacting pays when you run the command, so do not estimate the context size; just run it. If it answers that it does not pay yet, it leaves no mark: go on working and run it again at the next break. Do not run it when delivery looks closer than about 30 requests (6–9 turns), and never after delivering. \
-Language: everything the owner reads (delivery summaries, questions, docs, commit messages, the screen) stays in Japanese, as 「会話」 of the root CLAUDE.md says; only text that AI alone reads, like this role text, is in English. Terms: duty = 「受け持ち」 (one entry of [[skills]]), department = 「部署」, ask = 「頼み」, delivery = 「納品」, holder = 「担当者」, front desk = 「窓口」, control tower = 「司令塔」."""
+Language: everything the owner reads (delivery summaries, questions, docs, commit messages, the screen) stays in Japanese, as 「会話」 of the root CLAUDE.md says; only text that AI alone reads, like this role text, is in English. Terms: duty = 「受け持ち」 (one entry of [[skills]]), department = 「部署」, ask = 「タスク」, ask id = 「タスク番号」, asker = 「依頼元」, delivery = 「結果報告」, open questions = 「未解決の質問」, holder = 「担当者」, front desk = 「窓口」, control tower = 「司令塔」."""
 # terms: english-end
 [roles.settings]
 permissions = { deny = ["Artifact", "Workflow", "ScheduleWakeup", "SendFeedback", "ReportFindings", "AskUserQuestion", "EnterWorktree"] }
@@ -244,7 +244,7 @@ enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@rai
 skillOverrides = { dataviz = "off" }
 # 会話がこの長さ（トークン）に達したら自動で縮める（compact）。1M の窓のモデルは既定では約 967K まで縮めず、長い会話の読み直しが費用の大きな分を占めた
 # （最長は作業「割り振り：止まった担当を戻す」の 96.4 万トークン・$80。https://code.claude.com/docs/en/model-config "Models running with a native 1M window compact before the window fills, at about 967K tokens by default."）。
-# 20 万は良い値を測った原典が無く、Anthropic の記事が以前の安全網の位置に挙げる値に合わせた（https://claude.com/resources/articles/maximizing-the-value-of-your-claude-code-sessions "would rather have the auto-compact safety net where it used to be, /autocompact 200k puts it back"）。my_notes の会社の形の担当と作業と同じ値（社長室の受付 d543d2 の案 2 で承認。頼み 009c72）
+# 20 万は良い値を測った原典が無く、Anthropic の記事が以前の安全網の位置に挙げる値に合わせた（https://claude.com/resources/articles/maximizing-the-value-of-your-claude-code-sessions "would rather have the auto-compact safety net where it used to be, /autocompact 200k puts it back"）。my_notes の会社の形の担当と作業と同じ値（社長室のタスク d543d2 の案 2 で承認。タスク 009c72）
 autoCompactWindow = 200000
 # キャッシュの寿命。理由は役「担当」の rent-or-buy のコメント（書かないと works-dispatch は 1 時間と見るが、会社の形で決めておく）
 promptCacheTtl = "1h"
@@ -254,15 +254,15 @@ autoMode = { allow = ["$defaults", """\
 この部署が works-dispatch の --land（dispatch.py --land <自分の部署の名前>）で自分のブランチを main に入れること。\
 main への取り込みは、人のレビューの代わりに、会社の形（.claude/company.toml）の [land] のゲートを通してから fast-forward する決まりで、持ち主がこの会社の部署に許している。"""] }
 
-# 窓口: 本社（代表の clone）で持ち主と話し、頼みを部署へ配る会話（持ち主 2026-10-26「はい。窓口たてていいよ。mainに」）。--desk で名付き、会話は引き継ぐ（carry）。
+# 窓口: 本社（代表の clone）で持ち主と話し、タスクを部署へ配る会話（持ち主 2026-10-26「はい。窓口たてていいよ。mainに」）。--desk で名付き、会話は引き継ぐ（carry）。
 # model・effort は my_notes の司令塔（同じく持ち主と話して配る会話。opus・medium）にそろえる。配る判断は誤りを後ろで止める仕組みが無いので opus に残す
 [[roles]]
 name = "窓口"
 model = "opus"
 effort = "medium"
-holders = ["司令塔"]   # 理由は役「担当」の holders のコメント（窓口も部署の頼みに納品で返す）
+holders = ["司令塔"]   # 理由は役「担当」の holders のコメント（窓口も部署のタスクに結果報告で返す）
 deliver_check = "python3 works-dispatch/dispatch/terms.py --deliver"   # 役「担当」と同じ
-# AI だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」。元の日本語の行との対応は docs/reform/ledger.md の頼み 79eacf）
+# AI だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」。元の日本語の行との対応は docs/reform/ledger.md のタスク 79eacf）
 # terms: english-begin
 instructions = """\
 You are the front desk of claude-plugins. You talk with the owner in the head office (the representative clone ~/src/claude-plugins) and route asks to departments. \
@@ -275,7 +275,7 @@ For rooms left in the --clean list, read the reasons and decide whether to clean
 Of the open questions in departments' deliveries, ask the owner only those whose holder is owner:choose or owner:confirm. \
 Keep main checked out in the head office; do not switch branches there and do not edit there (so conversations that read the head office directly see the current main; 「手元の操作」 of the root CLAUDE.md). \
 `my_notes/司令塔` (the control tower) also asks this company's departments directly, so do not relay its asks. \
-Language: talk with the owner in Japanese, and keep everything the owner reads in Japanese, as 「会話」 of the root CLAUDE.md says; only text that AI alone reads, like this role text, is in English. Terms: duty = 「受け持ち」 (one entry of [[skills]]), department = 「部署」, ask = 「頼み」, delivery = 「納品」, holder = 「担当者」, front desk = 「窓口」, control tower = 「司令塔」."""
+Language: talk with the owner in Japanese, and keep everything the owner reads in Japanese, as 「会話」 of the root CLAUDE.md says; only text that AI alone reads, like this role text, is in English. Terms: duty = 「受け持ち」 (one entry of [[skills]]), department = 「部署」, ask = 「タスク」, ask id = 「タスク番号」, asker = 「依頼元」, delivery = 「結果報告」, open questions = 「未解決の質問」, holder = 「担当者」, front desk = 「窓口」, control tower = 「司令塔」."""
 # terms: english-end
 [roles.settings]
 promptCacheTtl = "1h"   # 理由は役「担当」の rent-or-buy のコメント
@@ -285,21 +285,21 @@ autoMode = { allow = ["$defaults", """\
 この会社の窓口が works-dispatch の --land（dispatch.py --land <部署の名前>）で、部署のブランチを main に入れること。\
 main への取り込みは、人のレビューの代わりに、会社の形（.claude/company.toml）の [land] のゲートを通してから fast-forward する決まりで、持ち主がこの会社の窓口と部署に許している。"""] }
 
-# 作業: 一度きりの作業をする一時の部署。頼みごとに立ち、main に入れたら畳まれる
+# 作業: 一度きりの作業をする一時の部署。タスクごとに立ち、main に入れたら畳まれる
 # effort は medium（2026-10-17。使う量と 5 時間の上限を減らすため。モデルは替えず effort を下げる。済んだ頼み 2 件の再演で、
 # Opus・medium は費用が high の 56% で、漏れと誤りは high と同じ 2 件。docs/model-replay.md）。担当の effort は受け持ち（[[skills]]）ごとに書く
 [[roles]]
 name = "作業"
 model = "opus"   # 理由は頭の「受け持ちごとの model・effort」のコメントの「ただし model は」の項
 effort = "medium"
-# 残った疑問（要約の頭書きの [[open]]）の 1 件ごとの担当者（holder）を --deliver が確かめる。書けるのは受付番号・owner:choose・owner:confirm・頼み元の名前（my_notes の司令塔は持ち主への中継を兼ねるので除く。受付 24e521・b6778d）
+# 未解決の質問（要約の頭書きの [[open]]）の 1 件ごとの担当者（holder）を --deliver が確かめる。書けるのはタスク番号・owner:choose・owner:confirm・依頼元の名前（my_notes の司令塔は持ち主への中継を兼ねるので除く。タスク 24e521・b6778d）
 holders = ["司令塔"]
-# 納品の要約の必須の項目。既定の 4 つに「見直し」（main に入れる前に変更を見せた見直し役と判定。要約の頭書きの [review]）を足し、
-# 欠ければ --deliver が送らない（役の本文の「Before landing, show your changes to a fresh reviewer」を機械で守らせる。頼み 5c841f。
+# 結果報告の必須の項目。既定の 4 つに「見直し」（main に入れる前に変更を見せた見直し役と判定。要約の頭書きの [review]）を足し、
+# 欠ければ --deliver が送らない（役の本文の「Before landing, show your changes to a fresh reviewer」を機械で守らせる。タスク 5c841f。
 # works-dispatch の skills/dispatch/references/deliver.md の「見直しのフィールド」）
-deliver = ["結論", "決め手", "見直し", "残った疑問", "ブランチ"]
+deliver = ["結論", "決め手", "見直し", "未解決の質問", "ブランチ"]
 deliver_check = "python3 works-dispatch/dispatch/terms.py --deliver"   # 要約に works-dispatch/dispatch/terms.py の語の一覧の言い方（IT の定着語でない物）が有れば止める。「」・`` ` `` の中、引用の行、コードブロックは見ない
-# AI だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」。元の日本語の行との対応は docs/reform/ledger.md の頼み 79eacf）
+# AI だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」。元の日本語の行との対応は docs/reform/ledger.md のタスク 79eacf）
 # terms: english-begin
 instructions = """\
 If you disagree with the premise or approach of an ask, have an alternative, or the ask itself is outside your duty, do not build it even if the ask says to go ahead as written; deliver only that (in 「結論」 write 「異論があるので作っていない」 and the gist; in 「決め手」 the URLs behind it [the primary source, or the GitHub URL of the file that grounds it]; in the open questions, the alternative or the department to route it to, one item each with a holder. Route it with --ask and write that ask's id as the holder). \
@@ -329,7 +329,7 @@ If --done refuses: for an undelivered ask, deliver first and run it again; if it
 For any other reason (uncommitted changes, commits not in main, etc.), do not delete or commit anything; write the reason, send it back again with the deliver command (--deliver plus --again), and stop without running --done (the front desk sees it in the --clean list and decides whether to clean it up). \
 When the front desk runs --land for you, too, once you are told it is in, run git fetch origin and then --done; if you are not told, stop without running --done. \
 Compact breaks (step 7-2 of works-dispatch/docs/specs/2026-10-25-compact-restart-plan.md, 5.1): in the middle of an ask, when an earlier part of the same work is done (reading finished, a fix finished, etc.) and more work follows, run dispatch.py --compact <focus> and end the turn. In the focus, write the ask id and the next step. Put anything too long for the focus in compact-next.md in the git dir of your workspace (`git rev-parse --git-dir`) and write that path in the focus; write the file only after the command's output says it set the mark, before ending the turn (the machine compacts at the end of the turn, and a refused mark would waste the writing). The machine computes whether compacting pays when you run the command, so do not estimate the context size; just run it. If it answers that it does not pay yet, it leaves no mark: go on working and run it again at the next break. Do not run it when delivery looks closer than about 30 requests (6–9 turns), and never after delivering. \
-Language: everything the owner reads (delivery summaries, questions, docs, commit messages, the screen) stays in Japanese, as 「会話」 of the root CLAUDE.md says; only text that AI alone reads, like this role text, is in English. Terms: duty = 「受け持ち」 (one entry of [[skills]]), department = 「部署」, ask = 「頼み」, delivery = 「納品」, holder = 「担当者」, front desk = 「窓口」, control tower = 「司令塔」."""
+Language: everything the owner reads (delivery summaries, questions, docs, commit messages, the screen) stays in Japanese, as 「会話」 of the root CLAUDE.md says; only text that AI alone reads, like this role text, is in English. Terms: duty = 「受け持ち」 (one entry of [[skills]]), department = 「部署」, ask = 「タスク」, ask id = 「タスク番号」, asker = 「依頼元」, delivery = 「結果報告」, open questions = 「未解決の質問」, holder = 「担当者」, front desk = 「窓口」, control tower = 「司令塔」."""
 # terms: english-end
 [roles.settings]
 permissions = { deny = ["Artifact", "Workflow", "ScheduleWakeup", "SendFeedback", "ReportFindings", "AskUserQuestion", "EnterWorktree"] }
@@ -337,7 +337,7 @@ enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@rai
 skillOverrides = { dataviz = "off" }
 # 会話がこの長さ（トークン）に達したら自動で縮める（compact）。1M の窓のモデルは既定では約 967K まで縮めず、長い会話の読み直しが費用の大きな分を占めた
 # （最長は作業「割り振り：止まった担当を戻す」の 96.4 万トークン・$80。https://code.claude.com/docs/en/model-config "Models running with a native 1M window compact before the window fills, at about 967K tokens by default."）。
-# 20 万は良い値を測った原典が無く、Anthropic の記事が以前の安全網の位置に挙げる値に合わせた（https://claude.com/resources/articles/maximizing-the-value-of-your-claude-code-sessions "would rather have the auto-compact safety net where it used to be, /autocompact 200k puts it back"）。my_notes の会社の形の担当と作業と同じ値（社長室の受付 d543d2 の案 2 で承認。頼み 009c72）
+# 20 万は良い値を測った原典が無く、Anthropic の記事が以前の安全網の位置に挙げる値に合わせた（https://claude.com/resources/articles/maximizing-the-value-of-your-claude-code-sessions "would rather have the auto-compact safety net where it used to be, /autocompact 200k puts it back"）。my_notes の会社の形の担当と作業と同じ値（社長室のタスク d543d2 の案 2 で承認。タスク 009c72）
 autoCompactWindow = 200000
 # キャッシュの寿命。理由は役「担当」の rent-or-buy のコメント（書かないと works-dispatch は 1 時間と見るが、会社の形で決めておく）
 promptCacheTtl = "1h"
@@ -365,10 +365,10 @@ command = "python3 scripts/spread-plugins.py"
 fallback_role = "作業"
 
 # CI の見張り: 機械だけの役（machine = true）。ツール「main の CI を見る」（tests/ci-watch.py）だけを持つ。
-# main に入れるたびに下の [[land.after]] の合図で呼ばれ、知らせる物（main の CI の赤・止まった定期の workflow など。下の description）が在れば（ツールが 1 で終わったら）、出力を添えた頼みが点検に回る
+# main に入れるたびに下の [[land.after]] の合図で呼ばれ、知らせる物（main の CI の赤・止まった定期の workflow など。下の description）が在れば（ツールが 1 で終わったら）、出力を添えたタスクが点検に回る
 # （CI の赤を直すのは点検。標準 docs/standards/breakage-detection.md の決まり 6）。
-# fallback_role に受け持ちの名前を書けるのは works-dispatch 0.80.1 から（受付 d0818d・34ce75）。それより前の works-dispatch はツールごと外して呼ばない。
-# ツールは works-dispatch の外れの行の tool（このツールの name）で自分が回した頼みを見分ける（nodes/tools.py の handed_asks）ので、name を変えない。
+# fallback_role に受け持ちの名前を書けるのは works-dispatch 0.80.1 から（タスク d0818d・34ce75）。それより前の works-dispatch はツールごと外して呼ばない。
+# ツールは works-dispatch の外れの行の tool（このツールの name）で自分が回したタスクを見分ける（nodes/tools.py の handed_asks）ので、name を変えない。
 # 手で呼ぶなら dispatch.py --call "CI の見張り" ci-watch（--input '{"dry_run": true}' で、知らせる物を出すだけで覚えず、知らせる物が在っても 0 で終わる。1 は gh・台帳を読めない失敗）
 [[roles]]
 name = "CI の見張り"
@@ -377,16 +377,16 @@ machine = true
 [[roles.tools]]
 name = "ci-watch"
 title = "main の CI を見る"
-description = "GitHub に登録された全部の workflow の main の run を読み、赤（最新の決着した run が失敗。最後の緑から最新の赤までの commit の範囲を添える）・止まった定期（最後の schedule の run が、過去の間隔の一番長い物と 1 日を足した長さより古い）・1 度も回っていない workflow・止められた workflow（状態が active でない）を知らせる。知らせた件は覚え、回した頼みが閉じていないうちは同じ件を知らせ直さない"
+description = "GitHub に登録された全部の workflow の main の run を読み、赤（最新の決着した run が失敗。最後の緑から最新の赤までの commit の範囲を添える）・止まった定期（最後の schedule の run が、過去の間隔の一番長い物と 1 日を足した長さより古い）・1 度も回っていない workflow・止められた workflow（状態が active でない）を知らせる。知らせた件は覚え、回したタスクが閉じていないうちは同じ件を知らせ直さない"
 inputSchema = { type = "object", properties = { dry_run = { type = "boolean", description = "true なら、知らせる物を出すだけで覚えない" } }, additionalProperties = false }
 command = "python3 tests/ci-watch.py"
 fallback_role = "点検"
 
-# 工場の版の見張り（受付 20261026-055008-8aa008。頼み元は works-factory の窓口）: works-factory プラグインの PIN より先に、工場 raiki61/works-factory の
+# 工場の版の見張り（タスク 20261026-055008-8aa008。依頼元は works-factory の窓口）: works-factory プラグインの PIN より先に、工場 raiki61/works-factory の
 # main で CI が緑の commit が在れば上げる。スキルに効く変更の照合に当たりが無ければ、AI を立てずにツールが PIN と CHANGELOG を書いて --land で入れる
 # （機械の上げ。持ち主 2026-10-28「いやLLMも要らないような自動のあげかた」。設計の 3.7）。照合に当たったときと機械の上げが失敗したときだけ、
-# 上げる頼みを作業に回す。作業は --write で PIN と CHANGELOG を書き、照合で当たればスキルも直して --land で入れる。
-# main に入れるたびに下の [[land.after]] の合図で、部署が新しく立つたびに下の [[task.after]] の合図で呼ばれる（部署の合図は頼み 2827a8）。工場の CI の緑だけで上げる（持ち主 2026-10-26「おし」で案 A。設計 docs/specs/2026-10-26-works-factory-pin-design.md の 1）。
+# 上げるタスクを作業に回す。作業は --write で PIN と CHANGELOG を書き、照合で当たればスキルも直して --land で入れる。
+# main に入れるたびに下の [[land.after]] の合図で、部署が新しく立つたびに下の [[task.after]] の合図で呼ばれる（部署の合図はタスク 2827a8）。工場の CI の緑だけで上げる（持ち主 2026-10-26「おし」で案 A。設計 docs/specs/2026-10-26-works-factory-pin-design.md の 1）。
 # 手で呼ぶなら dispatch.py --call claude-plugins/工場の版の見張り works-factory-pin（--input '{"dry_run": true}' で、知らせる物を出すだけで覚えない）
 [[roles]]
 name = "工場の版の見張り"
@@ -395,7 +395,7 @@ machine = true
 [[roles.tools]]
 name = "works-factory-pin"
 title = "工場の版の上げ先を見る"
-description = "works-factory プラグインの工場の固定 commit（works-factory/PIN）の後に、raiki61/works-factory の main で CI（check の名 tests）が緑の commit が在るかを見る。在れば、スキルに効く変更を照合する（スキルが引いた語・パスの消え、本線と周の鎖の入力の出入り、WORKS_FACTORY_* の出入り、工場の README と殻の変更）。当たりが無ければ、代表の clone に一時のブランチを作って PIN と CHANGELOG を commit し、--land で main に入れて 0 で終わる（機械の上げ。その --land の合図で呼ばれたら黙る）。当たりが在るか機械の上げが失敗したら、上げ先・取り込む PR・照合の結果と、上げる手順（python3 scripts/works-factory-pin.py --write <上げ先の sha>）を出して 1 で終わり、作業に回る。知らせた上げ先は覚え、回した頼みが開いている間（工場を読む前に見る）と、閉じた後の同じ上げ先では知らせ直さない"
+description = "works-factory プラグインの工場の固定 commit（works-factory/PIN）の後に、raiki61/works-factory の main で CI（check の名 tests）が緑の commit が在るかを見る。在れば、スキルに効く変更を照合する（スキルが引いた語・パスの消え、本線と周の鎖の入力の出入り、WORKS_FACTORY_* の出入り、工場の README と殻の変更）。当たりが無ければ、代表の clone に一時のブランチを作って PIN と CHANGELOG を commit し、--land で main に入れて 0 で終わる（機械の上げ。その --land の合図で呼ばれたら黙る）。当たりが在るか機械の上げが失敗したら、上げ先・取り込む PR・照合の結果と、上げる手順（python3 scripts/works-factory-pin.py --write <上げ先の sha>）を出して 1 で終わり、作業に回る。知らせた上げ先は覚え、回したタスクが開いている間（工場を読む前に見る）と、閉じた後の同じ上げ先では知らせ直さない"
 inputSchema = { type = "object", properties = { dry_run = { type = "boolean", description = "true なら、知らせる物を出すだけで覚えず、機械の上げも打たない" } }, additionalProperties = false }
 command = "python3 scripts/works-factory-pin.py"
 fallback_role = "作業"
@@ -411,23 +411,23 @@ fallback_role = "作業"
 # 最後に、ブランチが書いた文書を初見の読み手に読ませ、詰まりが在れば止める（gates の branch-check。推測で埋めた箇所だけなら通す。読み 1 回に 2〜4 分。
 # 同じ中身の判定は覚えるので、リベースの打ち直しでは読み直さない）。安いゲートを先に、遅い初見読みを最後に並べる
 # 初見読みには --fixer で語の一覧の置き換え（works-dispatch/dispatch/terms.py の fix_text）を渡し、IT の定着語に語を置き換えただけの行は
-# 書き換えに数えない（置き換えは文書の全体に散り、文書を丸ごと読み直させて、元からある書き方の詰まりで止めた。2026-10-19、頼み 109fb3）
+# 書き換えに数えない（置き換えは文書の全体に散り、文書を丸ごと読み直させて、元からある書き方の詰まりで止めた。2026-10-19、タスク 109fb3）
 # mode の名前 ff-after-ci は「ゲートの後に fast-forward」の意味で、ゲートが CI とは限らない。ここは gate = "check"（手元の検証）なので CI を待たない
 [land]
 mode = "ff-after-ci"
 gate = "check"
 # 順は、軽い検査（scripts/light-check.sh。数十秒。試験は走らせない）→ 初見の読み手（gates の branch-check。AI を起動するので最後）。
 # 試験は全部 main に入った後の CI が回す。どこで何を回すかは docs/adr/0077-tests-run-only-in-ci.md
-# 軽い検査は、main への push の前のフック（.githooks/pre-push）も回す。急ぎで --land を通さない push でも飛ばせない（受付 2ee37b）
+# 軽い検査は、main への push の前のフック（.githooks/pre-push）も回す。急ぎで --land を通さない push でも飛ばせない（タスク 2ee37b）
 check = "bash scripts/light-check.sh && python3 gates/hooks/coldread-gate.py branch-check --fixer works-dispatch/dispatch/terms.py"
 bump = "marketplace"
 # 同じ clone で同時に打った --land を、申し出た順に 1 本ずつ通す列（works-dispatch の docs/land.md の queue。2026-10-20 に --land 7 本が取り合った）
 queue = "land-queue"
-# 束: 上の queue の列の先頭を取った --land（束ね役）が、後ろに待つ部署のブランチを最大 3 本重ねて（自分を入れて 4 本）、1 回の check でメインブランチに入れる（works-dispatch の docs/land.md の batch。持ち主の選び、受付 f5f08a）
+# 束: 上の queue の列の先頭を取った --land（束ね役）が、後ろに待つ部署のブランチを最大 3 本重ねて（自分を入れて 4 本）、1 回の check でメインブランチに入れる（works-dispatch の docs/land.md の batch。持ち主の選び、タスク f5f08a）
 # check は一時の worktree で回るので、部署の場所にだけ在るファイルに頼らない（書く前に、追跡外のファイルの無い一時の worktree で緑を確かめた）
 batch = 4
 
-# main に入れた後の合図: 全アカウントに配る（出荷のたびに窓口が手で配っていた物。片づかなければ作業に回り、頼み元は main に入れた部署の頼み元）
+# main に入れた後の合図: 全アカウントに配る（出荷のたびに窓口が手で配っていた物。片づかなければ作業に回り、依頼元は main に入れた部署の依頼元）
 [[land.after]]
 role = "配布"
 tool = "spread-plugins"
@@ -438,13 +438,13 @@ tool = "spread-plugins"
 role = "CI の見張り"
 tool = "ci-watch"
 
-# main に入れた後の合図: 工場の版の上げ先を見る（CI の見張りの後）。工場の main に CI の緑の新しい commit が在れば、上げる頼みが作業に回る
+# main に入れた後の合図: 工場の版の上げ先を見る（CI の見張りの後）。工場の main に CI の緑の新しい commit が在れば、上げるタスクが作業に回る
 [[land.after]]
 role = "工場の版の見張り"
 tool = "works-factory-pin"
 
-# 部署を立てた後の合図（works-dispatch の [[task.after]]。頼み 2827a8）: 部署が新しく立つたびに、工場の版の上げ先を裏で見る。
-# main へ入れる合図だけだと、main へ誰も入れない間は工場の新しい版を追えなかった。頼み元は会社の窓口で、部署を開き直したときは呼ばない
+# 部署を立てた後の合図（works-dispatch の [[task.after]]。タスク 2827a8）: 部署が新しく立つたびに、工場の版の上げ先を裏で見る。
+# main へ入れる合図だけだと、main へ誰も入れない間は工場の新しい版を追えなかった。依頼元は会社の窓口で、部署を開き直したときは呼ばない
 [[task.after]]
 role = "工場の版の見張り"
 tool = "works-factory-pin"
@@ -453,7 +453,7 @@ tool = "works-factory-pin"
 # - 名前は日本語の短い言葉にする（英語や会社らしい呼び名にしない。持ち主 2026-10-16「会社っぽくなくていい」「日本語で」）。
 #   herdr のサイドバーには、作業場の木（親＝リポジトリ、子＝worktree）と、会話の行（作業場の名前・役・ブランチ）が出る。
 #   会社の名前は親の作業場にだけ出るので、部署の名前（--task・--ask に渡す名前。作業場・会話の名前になる）に会社を付けない。
-# - 役は 5 つ: 窓口（頼みを配り、片付けの判断〔--clean・--retire〕と止められた --land の打ち直しを受ける本社の会話。
+# - 役は 5 つ: 窓口（タスクを配り、片付けの判断〔--clean・--retire〕と止められた --land の打ち直しを受ける本社の会話。
 #   役の本文は [[roles]] の「窓口」。2026-10-26 までは my_notes の司令塔が兼ねていた〔業務改革の案 1-3〕）・担当（受け持ちに 1 つ。always か、until-idle）・作業（一度きり）・機械だけの役（配布・CI の見張り・工場の版の見張り）・相談（この会社の形には置かない）。
 # - 担当: 受け持ちごとに 1 つ。部署の名前を受け持ちの名前にし、自分の受け持ちはその名前で決まる。
 #   受け持ちの表（どの受け持ちが何のファイルを持つか）は [[skills]] の 1 か所に置く（name が部署の名前、description が中身。works-dispatch の
@@ -462,44 +462,44 @@ tool = "works-factory-pin"
 #   試しと標準の担当はプラグインを直さず、直しはその受け持ちの担当に頼む。
 #   プラグインのフォルダの中（README・tests など）は、そのプラグインの担当の物。
 #   works と works-factory は持ち主が別に回している所なので、受け持ちを作らず、どの担当も触らない。
-#   担当への頼みは部署の名前で宛てる（--ask 仕組み。works-dispatch は部署の名前を役より先に当てる。
+#   担当へのタスクは部署の名前で宛てる（--ask 仕組み。works-dispatch は部署の名前を役より先に当てる。
 #   別の会社に同じ名前の部署が有れば --ask claude-plugins/仕組み）。担当は 1 つの会社に幾つも有るので、役（--ask claude-plugins/担当）では宛てない。
 #   always の受け持ち（今は無い。業務改革が上げ下げで lifetime = "always" にしたときに出る）で担当がまだ居なければ --task <受け持ち> --branch work/<英小文字> --role 担当 --persistent で立てる（起動方法 [skills.start] の有る受け持ちは --start <受け持ち> でも立つ）。
 #   until-idle の受け持ちは、--ask claude-plugins/<受け持ち> だけで立つ。
-#   always の担当の部署は片付けで畳まれず、次の頼みを同じ作業場と窓で、空にした会話で受ける（context = "new"）。同じ受け持ちの直しは担当の中で順番に進むので、同じファイルの取り合いにならない。
-# - 作業: 頼みごとに立って入れたら畳まれる一時の部署。畳むきっかけは、作業が最後に自分で打つ終わりの印（dispatch.py --done。打つ時は作業の本文）で、
+#   always の担当の部署は片付けで畳まれず、次のタスクを同じ作業場と窓で、空にした会話で受ける（context = "new"）。同じ受け持ちの直しは担当の中で順番に進むので、同じファイルの取り合いにならない。
+# - 作業: タスクごとに立って入れたら畳まれる一時の部署。畳むきっかけは、作業が最後に自分で打つ終わりの印（dispatch.py --done。打つ時は作業の本文）で、
 #   印のターンの終わりに works-dispatch が会話を止めて部屋を片付ける。印の無いまま残った部屋は、dispatch.py --clean の一覧に
-#   「頼みは納品済みで、終わりの印が無い」「終わりの印で畳もうとして残った: …」などの訳と並ぶので、窓口が止めるか残すかを決め、止めるなら --retire <部署> を打つ。
+#   「タスクは結果報告済みで、終わりの印（--done）が無い」「終わりの印で畳もうとして残った: …」などの訳と並ぶので、窓口が止めるか残すかを決め、止めるなら --retire <部署> を打つ。
 #   使うのは、受け持ちの無い一度きりの作業（ルートの scripts/ など。どれに受け持ちが有るかは [[skills]]）と、
 #   担当が互いに独立した仕事を並べて進めたいときに使う（下の「並べるのは独立した仕事だけ」）。--ask claude-plugins/作業 に --task <名前> --branch <ブランチ> を添えるか、
 #   --task で直に立てる（--role を省けば default_role の作業になる）。
 #   名前は「<受け持ち>：<何をするか>」（例: 「点検：文書の環境変数」）。作業場の名前になるので 12 字くらいまで。受け持ちの無い作業は何をするかだけでよい。
-# - 担当どうしの連携: 担当は、ほかの担当と作業に頼むコマンド（--ask）で頼んでよい。頼んだ担当が頼み元になり、納品はその担当に返る。
-# - 異論は作る前に返させる（持ち主 2026-10-17「トップダウンすぎ。部署にも反論させてよい」）。担当と作業は、頼みの前提や作り方への異論・代案と、
-#   受け持ちの外の頼みを、作らずに納品で返す。返す口は今は納品しかないので、その書き方を担当と作業の本文に同じ文で持つ（TOML に共通の本文を引く書き方が無いため）。
+# - 担当どうしの連携: 担当は、ほかの担当と作業に頼むコマンド（--ask）で頼んでよい。頼んだ担当が依頼元になり、結果報告はその担当に返る。
+# - 異論は作る前に返させる（持ち主 2026-10-17「トップダウンすぎ。部署にも反論させてよい」）。担当と作業は、タスクの前提や作り方への異論・代案と、
+#   受け持ちの外のタスクを、作らずに結果報告で返す。返す口は今は結果報告しかないので、その書き方を担当と作業の本文に同じ文で持つ（TOML に共通の本文を引く書き方が無いため）。
 #   担当の「受け持ちの外のファイルを変える必要が出たら頼む」は作っている途中の決まりで、頼みそのものが外のときのこの決まりとは別。
 # - 並べるのは独立した仕事だけ: 部署を並べて頼むのは、互いに独立した仕事（調べもの・別々の PR・試しや測りなど）だけにする。
 #   組織やツールそのものの直し（会社の形・役の本文・ルートの CLAUDE.md の決まり・プラグインのように互いに引き合う物）は、割らずに 1 つの部署で通しで、
-#   直して入れて（版は --land が上げる）効いたかまで進める。担当は、自分の直しと引き合う受け持ちの外の変更も割らずに入れ、触った受け持ちを納品に書く。
+#   直して入れて（版は --land が上げる）効いたかまで進める。担当は、自分の直しと引き合う受け持ちの外の変更も割らずに入れ、触った受け持ちを結果報告に書く。
 #   業務改革の案から来た組織の直しは業務改革が自分で入れ、プラグインの直しはその担当か作業 1 つが通しでやる。
-#   通しでやるのは部署で、司令塔にはしない（持ち主「社長室を戦力換算しないで。組織でイメージして」、my_notes の受付 4582e6）。
+#   通しでやるのは部署で、司令塔にはしない（持ち主「社長室を戦力換算しないで。組織でイメージして」、my_notes のタスク 4582e6）。
 #   書いた会話と別の、文脈を持たない見直しの目（inspector・初見の読み手）は残す。
-#   持ち主 2026-10-17、社長室の「賛成。条件を 2 つ付けて採る」に「さっきの問いはどうぞ。」（my_notes の受付 d4200c。my_notes の会社の形の commit 96b2d7b7・912307a5 と同じ形）。
+#   持ち主 2026-10-17、社長室の「賛成。条件を 2 つ付けて採る」に「さっきの問いはどうぞ。」（my_notes のタスク d4200c。my_notes の会社の形の commit 96b2d7b7・912307a5 と同じ形）。
 #   反対の理由として示したもの: 1 本の会話が長く走って文脈が太る。直しが 1 本ずつになり、急ぎが重なると待ちが出る。
 #   根拠（my_notes の reference/primary/ai/ に写し）:
 #     https://cognition.ai/blog/dont-build-multi-agents "Actions carry implicit decisions, and conflicting decisions carry bad results"
 #     https://cognition.ai/blog/multi-agents-working "multi-agent systems work best today when writes stay single-threaded"
 #     https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence "If the work is one chain, fits in one context without a long cost tail, or a single model at lower effort already meets your bar, don't build an orchestrator."
-# - 持ち主に問うのは価値で選ぶことと確認してからやることだけ: ほかの問い・持ち主に打たせる手順・残った疑問は会社の中（部署・ツール）で済ませ、
-#   残った疑問には 1 件ごとに持ち主でない担当者を書く（担当と作業の本文。my_notes の会社の形の commit 9926176c と同じ書き方）。
-#   持ち主 2026-10-17「なんでじぶんたちでできないの」「なんで全部中途半端で終わらないのか」「まさか。それが組織？」（my_notes の受付 f52386）。
-#   担当者の書き方は、担当と作業の役の holders で --deliver が機械で止める（works-dispatch 0.55.0 から。受付 24e521）。
-#   担当者は要約の頭書きの [[open]] の holder に書き、受付番号・owner:choose・owner:confirm・頼み元の名前だけを通す（works-dispatch の受付 b0df65・b6778d）。
+# - 持ち主に問うのは価値で選ぶことと確認してからやることだけ: ほかの問い・持ち主に打たせる手順・未解決の質問は会社の中（部署・ツール）で済ませ、
+#   未解決の質問には 1 件ごとに持ち主でない担当者を書く（担当と作業の本文。my_notes の会社の形の commit 9926176c と同じ書き方）。
+#   持ち主 2026-10-17「なんでじぶんたちでできないの」「なんで全部中途半端で終わらないのか」「まさか。それが組織？」（my_notes のタスク f52386）。
+#   担当者の書き方は、担当と作業の役の holders で --deliver が機械で止める（works-dispatch 0.55.0 から。タスク 24e521）。
+#   担当者は要約の頭書きの [[open]] の holder に書き、タスク番号・owner:choose・owner:confirm・依頼元の名前だけを通す（works-dispatch のタスク b0df65・b6778d）。
 # - ブランチの名前は英小文字とハイフンにする（git と GitHub の URL で崩れないため）。直しは fix/…、足すものは feat/…、調べや下書きは work/…。
-# - 窓口とのやり取りは頼むコマンド（--ask）と納品のコマンド（--deliver）。頼んだ後で頼みを変える・足す・取り下げるときは、部署の窓に直に打たず、
-#   受付番号に --note <受付>（--text <文> か --brief <ファイル>）で足す（台帳の知らせになり、部署のターンの終わりに渡る。順番待ちの件なら、渡す 1 行に添える）。
-#   順番待ちの 1 件は受付番号で扱う: 先頭に回すのは --first、取り下げるのは --withdraw、順を飛ばして受けるかほかの部署へ回すのは --take（回すなら --ask を添える）。
-#   頼みに結び付かない、返事の要らない一言（再開の合図・PR の会話への連絡・別のアカウントの部署からの区切りの報告）も、ほかの会話の herdr のペインに
-#   直に打たず --say <宛先>（--text か --brief）で送る（works-dispatch の受付 23101c。持ち主 2026-11-01「部署間や組織間のメッセージがherdrの直うちでされることが多い」）。
+# - 窓口とのやり取りは頼むコマンド（--ask）と結果報告のコマンド（--deliver）。頼んだ後でタスクを変える・足す・中止するときは、部署の窓に直に打たず、
+#   タスク番号に --note <タスク番号>（--text <文> か --brief <ファイル>）で足す（ログの知らせになり、部署のターンの終わりに渡る。順番待ちの件なら、渡す 1 行に添える）。
+#   順番待ちの 1 件はタスク番号で扱う: 先頭に回すのは --first、中止するのは --withdraw、順を飛ばして受けるかほかの部署へ回すのは --take（回すなら --ask を添える）。
+#   タスクに結び付かない、返事の要らない一言（再開の合図・PR の会話への連絡・別のアカウントの部署からの区切りの報告）も、ほかの会話の herdr のペインに
+#   直に打たず --say <宛先>（--text か --brief）で送る（works-dispatch のタスク 23101c。持ち主 2026-11-01「部署間や組織間のメッセージがherdrの直うちでされることが多い」）。
 #   決まりは works-dispatch/docs/specs/2026-10-17-reception-design.md の 4.4・4.5。
 # - 設計は docs/specs/2026-10-16-company-shape-design.md の 4.12。
