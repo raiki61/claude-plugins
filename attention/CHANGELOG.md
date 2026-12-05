@@ -6,6 +6,8 @@ attention（GitHub の PR ごとに、今どちらが動く番かを判定する
 
 ## [Unreleased]
 
+## [0.88.0] - 2026-12-05
+
 ### Changed
 
 - `/attention:my-turn-deep` と `/attention:my-turn` の本文から、毎回の呼び出しで要らない場面を別ファイルへ分けた（振る舞いは変えない）。レビュアーのときのインラインコメントの下書きの決まりは、両方とも `references/reviewer-drafts.md` へ移し、下書きを書く手順で読む（作者のときは読まない）。`/attention:my-turn-deep` の `--headless` の起動と確かめは `references/headless.md` へ移した。`/attention:my-turn` は別ファイルを置くフォルダが要るので、`commands/my-turn.md` から `skills/my-turn/SKILL.md` に移した（打つ名前は同じ）。
