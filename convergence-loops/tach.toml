@@ -1,0 +1,36 @@
+# convergence-loops の中のモジュールの依存の向き（Tach の設定。https://github.com/gauge-sh/tach ）。
+# 決まりは docs/standards/module-boundaries.md（決まり 2〜4）。CI が版を固定した Tach で、このフォルダで `tach check` を回し、
+# 書いていない向きの import と循環を赤にする。
+# 初めの形は 2026-12-06 の scripts/ の import をそのまま写した（頼み 697e6a）。モジュールを足す・分けるときは、同じ commit で
+# 置き場と depends_on を手で書く（tach sync で写し直さない。崩れた向きもそのまま通るため）。
+# 置き場の名前はファイル名から .py を除いた物。ハイフンの在る名前（review-record など）は import できないが、Tach は
+# ファイルの道から名前を出すので、置き場として書けて、その中の import は検査される（Tach 0.35.3 の src/filesystem.rs の
+# file_to_module_path と validate_module_path）。
+
+source_roots = ["scripts"]
+forbid_circular_dependencies = true
+
+# 検証器 4 本と dep-names が共有する土台。ほかを import しない。
+[[modules]]
+path = "record_common"
+depends_on = []
+
+[[modules]]
+path = "review-record"
+depends_on = ["record_common"]
+
+[[modules]]
+path = "research-record"
+depends_on = ["record_common"]
+
+[[modules]]
+path = "firstread-record"
+depends_on = ["record_common"]
+
+[[modules]]
+path = "doctor-record"
+depends_on = ["record_common"]
+
+[[modules]]
+path = "dep-names"
+depends_on = ["record_common"]
