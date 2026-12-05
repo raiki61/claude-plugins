@@ -405,6 +405,11 @@ class Single(unittest.TestCase):
         self.assertEqual(ids(got["single"]), [N, E])   # 開いた目標（G3）の頼みの子でも、閉じた目標（G4）に結んだ N は単発の頭に出る
         self.assertEqual(ids(got["single"][1]["children"]), [K])   # 閉じた目標から移した頼みの子は、その木に付いて出る
 
+    def test_a_moving_ask_under_a_finished_one_becomes_a_head(self):
+        E, K = rid(1), rid(2)
+        got = run(GOALS + [ask(E, 8), delivered(D1, E, 9, []), ask(K, 10) | {"cause": E}])
+        self.assertEqual(ids(got["single"]), [K])   # 済んだ E は出さず、その下で動いている K を頭に出す
+
 
 class Done(unittest.TestCase):
     def test_done_is_newest_first_capped_and_counts_all(self):
