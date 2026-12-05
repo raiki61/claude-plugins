@@ -170,7 +170,8 @@ bg_pane() {
   esac
   # 場所が会話と同じペインを先に、ほかは herdr がエージェントと見たペインだけを確かめる
   while IFS=' ' read -r p w; do
-    [ -n "$p" ] && shows_job "$p" "$job" || continue
+    # ループの中の herdr に、ペインの並びの入力を読ませない
+    [ -n "$p" ] && shows_job "$p" "$job" </dev/null || continue
     printf '%s %s\n' "$p" "$w" > "$cache.$$" && mv -f "$cache.$$" "$cache"
     printf '%s %s\n' "$p" "$w"
     return 0
