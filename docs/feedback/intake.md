@@ -1,5 +1,7 @@
 # 利用環境からこの repo へ問題を上げる口（実装指針）
 
+**graphloops は 2026-12-06 にプラグインごと消した（頼み 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
+
 このリポジトリのプラグイン（convergence-loops / graphloops / gates / attention。書いた当時はこのほかに、書かれる文書を検査する coldwrite も配っていた。coldwrite は 2026-10-15 に退いて gates に付け替えた）を
 **使っている環境**で踏んだ問題を、こちらへ届けるための設計。2026-09-22 時点の方針（当時は未実装。今の状態は次の段落）。
 

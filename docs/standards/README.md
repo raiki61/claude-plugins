@@ -6,7 +6,7 @@
 「担当」「点検」などは、このリポジトリの会社の形（`.claude/company.toml`）が決める部署（受け持ちを持つ Claude Code の会話）の名前。頼むと受付番号が付き、頼み先の部署が受けて、済めば納品で返す。受け持ちは次のとおり。
 
 - 見渡し: attention
-- 見直し: convergence-loops・graphloops
+- 見直し: convergence-loops（graphloops は 2026-12-06 に消した）
 - 仕組み: works-dispatch・tiers・rent-or-buy
 - 点検: gates と、CI・ルートの `tests/`
 - 説明書: ルートの README・CLAUDE.md・CONTRIBUTING.md など、プラグインをまたぐ文書
@@ -16,7 +16,7 @@
 決め方: 標準は Claude Code の公式の文書と、公式の検査のコマンド `claude plugin validate`（以下「公式の検査」）を正にして書く。手元の好みでは決めない。
 公式に決まりが無い所だけ、このリポジトリの今の多数の形を標準にする。
 
-対象: marketplace に載るプラグインのうち、works と works-factory を除く 6 つ（attention・convergence-loops・gates・graphloops・tiers・works-dispatch）。
+対象: marketplace に載るプラグインのうち、works と works-factory を除く 5 つ（attention・convergence-loops・gates・tiers・works-dispatch）。graphloops は 2026-12-06 にプラグインごと消したので、下の台帳の graphloops の行は記録として残す。
 works と works-factory は誰の受け持ちでもないので、標準の担当は見るだけで、直しを頼まない。
 ただし[スキルの書き方](skill-authoring.md)は、持ち主の頼み（2026-10-18）で works と works-factory も対象にし、直しは一度きりの直しを受ける作業に頼む。
 
@@ -258,4 +258,4 @@ BSD と GNU で振る舞いの違うコマンドを、無い時の代わりの�
 - 10-3 attention に `tach.toml` を置き（check-world の `attention/steps/world/` は外す）、catchup.py（3,188 行）を役目で分ける（10-1 の後）。状態: 頼んだ（見渡し 20261205-220030-6db4bb）
 - 10-4 tiers・rent-or-buy・works-dispatch に `tach.toml` を置き、works-dispatch の循環 2 組を解き、orders.py・dispatch.py を役目で分ける（10-1 の後。works-dispatch は仕組みのダッシュボードの直しの後）。状態: 頼んだ（仕組み 20261205-220040-431aaa）
 
-持ち主が選ぶ物: graphloops を消すか（設計の文書の「順と見込み」の 1）。消すと決まるまで、graphloops の `tach.toml`・循環・大きいファイルは頼まない。
+持ち主が選ぶ物だった、graphloops を消すか（設計の文書の「順と見込み」の 1）は、消すと決まった。2026-12-06 にプラグインごと消した（見直し 20261205-221415-1727d2）ので、graphloops の `tach.toml`・循環・大きいファイルは頼まない。

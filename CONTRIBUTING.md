@@ -4,7 +4,7 @@
 
 ## プラグインの分け方
 
-配るプラグインは並列の関係にあり、一覧の正本は `.claude-plugin/marketplace.json`（ルートの README の表はその要約）。convergence-loops・gates・graphloops の 3 本は規律（読み役は毎回新規・文脈遮断・点数を測らない）を共有するが、別々に有効化する——1 本を入れたら、ほかの 2 本の振る舞い（GitHub への投稿・ファイルへの書き込み）まで黙って変わる、を避けるため。attention はこの規律の外で、読み役を立てず GitHub の記録（自分の PR と issue のうち、自分の番になっている物）を機械で集めて一覧にする。
+配るプラグインは並列の関係にあり、一覧の正本は `.claude-plugin/marketplace.json`（ルートの README の表はその要約）。convergence-loops・gates の 2 本は規律（読み役は毎回新規・文脈遮断・点数を測らない）を共有するが、別々に有効化する——1 本を入れたら、もう 1 本の振る舞い（GitHub への投稿・ファイルへの書き込み）まで黙って変わる、を避けるため（3 本目の graphloops は 2026-12-06 にプラグインごと消した）。attention はこの規律の外で、読み役を立てず GitHub の記録（自分の PR と issue のうち、自分の番になっている物）を機械で集めて一覧にする。
 
 ## 標準
 
@@ -20,7 +20,6 @@
 git clone https://github.com/raiki61/claude-plugins
 cd claude-plugins
 bash tests/run.sh
-uv run --no-project --with pytest --with pytest-xdist python -m pytest -n auto graphloops/tests/py   # pytest の置き場（開発の間だけ入れる。方針は graphloops/README.md の「Checks」節）
 uv run --no-project --with pytest python -m pytest tests/py   # ルートの pytest の置き場（convergence-loops/scripts/review-record.py の表の検査）。CI は別の起動で回す
 ```
 
@@ -61,13 +60,11 @@ uv run --no-project --with pytest python -m pytest tests/py   # ルートの pyt
 
 ### review-loop が読む検証のツール（このリポジトリの宣言）
 
-`/review-loop` の手順書と、graphloops の review-loop のグラフ（`graphloops/graphs/review-loop.json`。入口のスキル `/review-graph` は 2026-10-19 に消し、グラフは engine の試験の材料として残した）・プロンプトは、テスト一式・件数のチェック（このリポジトリは持たない）・変異テストの実行器を、ツールの名前でなく、要る働き（例: 期限を受け取れる・前の結果を次の回に持ち越せる）でしか書かない。どのツールでそれをするかは対象リポジトリの側が名指しし、役は `REVIEW.md` の「固有規約の把握」の読む先から拾う。テスト一式と変異テストの実行器は機械が読む書式の宣言を持つ（テスト一式は engine〔graphloops のグラフを段ごとに回す実行の本体〕が走らせる。変異の実行器は engine が役のプロンプトに名指しとして貼る）。このリポジトリの宣言はこのセクションである——`REVIEW.md` は convergence-loops の配布物としてほかのリポジトリでも観点の正本として読まれるので、そこには書かない。
+`/review-loop` の手順書とプロンプトは、テスト一式・件数のチェック（このリポジトリは持たない）を、ツールの名前でなく、要る働き（例: 期限を受け取れる・前の結果を次の回に持ち越せる）でしか書かない。どのツールでそれをするかは対象リポジトリの側が名指しし、役は `REVIEW.md` の「固有規約の把握」の読む先から拾う。このリポジトリの宣言はこのセクションである——`REVIEW.md` は convergence-loops の配布物としてほかのリポジトリでも観点の正本として読まれるので、そこには書かない（同じ宣言を読んでいた graphloops の review-loop のグラフは、2026-12-06 にプラグインごと消した）。
 
-- **テスト一式**: ルートの `.review-checks.json`（`{"suite": [{"name": …, "argv": […]}]}`）。engine は、この宣言の語を人の承認なしに shell を通さずに走らせ、終了コードから CI のフィールド（`p0.local_checks`・`p4.ci`）を書く。段が正常に終わった後も、その段が残した背景のプロセス（グループの外へ出た孫など）は、試行（全段）の終わりに engine が 1 回まとめて止める。宣言が無くても、背景のプロセスは試行の終わりまでは残る（後の段からは使える）。試行が終わった後も使う背景のプロセスを残す段だけが `"keep_background": true` を宣言する（その段だけ正常終了の片付けをしない。時間切れ・止める信号・異常終了の止め方は宣言に依らない。書式の正本は `graphloops/engine/declared.py`）。全段が緑で終わった一式は、作業ツリーの中身・段の定義・OS と CPU とカーネルの版・段に渡る環境変数（結果に効かないと分かっている会話や端末の識別子などを除く全部）・各段のコマンドの先頭の語（`argv[0]`。`python3` や `bash` など）が指す実ファイル（パス・大きさ・更新時刻で見る）が同じなら、別の run・別の worktree でも走らせずにその結果を使い回す（赤は使い回さない。`keep_background` の段を含む一式は毎回走らせる。使い回した回は CI のフィールドに、元の結果の時刻と、その結果を出した run の盤面〔engine が run ごとに持つ進み具合の記録。`state.json`・`record.json`〕が載る）。必ず走らせるなら `loop.py launch` の環境に `GRAPHLOOPS_RERUN_CHECKS=1` を付ける（指紋に入れる物・入れない物と理由・置き場の消し方の正本は `graphloops/engine/checks_cache.py`）。宣言の語は Claude Code の許可の仕組みを通らない——他人のリポジトリ・他人の PR を回すときは、宣言とそれが呼ぶスクリプトを先に読め（承認を外した理由・守られなくなった物・残る物は `graphloops/engine/declared.py` の冒頭の注記）。宣言が無いリポジトリでは任せ先（engine に代わってその段をこなす子の会話。engine が `claude -p` で起動する）が CI の定義から走らせ、その周の CI は engine が確かめていない自己申告として、収束の前に人に諮られる。宣言は CI の定義 `.github/workflows/test.yml` の段の写しで（手元は pytest を uv で入れ、CI は pip で入れるので語は揃えない。並べ方も揃えない——宣言は `-n 4`、CI は `-n auto`。手元では run が並ぶので、run の数だけ worker が増えて機械を飽和させない）、宣言の段の名前が CI の run を持つ段に在ることを `tests/run.sh` の CI の設定の検査（CI_LINT_OK の行）が見る。shellcheck は CI だけが段として回す（手元では `scripts/shellcheck.sh` が CI と同じ版を PATH か uvx で用意して、`tests/run.sh` と軽い検査〔`scripts/light-check.sh`。main に入れるゲートと main への push の前のフックで回る〕が回す。同じ版を用意できなければ見送りの行を出す）
+- **テスト一式**: ルートの `.review-checks.json`（`{"suite": [{"name": …, "argv": […]}]}`）。機械が読む書式の宣言で、works の engine（`works/.shared/core/graphloops/engine/declared.py`。消した graphloops の engine の写しで、書式の正本）と works-factory がこの書式を読んで走らせる。宣言の語は Claude Code の許可の仕組みを通らない——他人のリポジトリを回すときは、宣言とそれが呼ぶスクリプトを先に読め。宣言は CI の定義 `.github/workflows/test.yml` の段の写しで（手元は pytest を uv で入れ、CI は pip で入れるので語は揃えない）、宣言の段の名前が CI の run を持つ段に在ることを `tests/run.sh` の CI の設定の検査（CI_LINT_OK の行）が見る。shellcheck は CI だけが段として回す（手元では `scripts/shellcheck.sh` が CI と同じ版を PATH か uvx で用意して、`tests/run.sh` と軽い検査〔`scripts/light-check.sh`。main に入れるゲートと main への push の前のフックで回る〕が回す。同じ版を用意できなければ見送りの行を出す）
 - **件数のチェック**: 持たない。試験の件数を手で書いて突き合わせる定数（`tests/run.sh` の走った検査の数など）は 2026-11-18 にやめた（持ち主の決め。理由は `docs/reform/ledger.md`）。試験を足しても消しても数は直さない。消えた試験は `python3 tests/removed-tests.py` が名前で並べる（止めない）
-- **到達のチェック**: `VOCAB_REACHED`・`EXPECTED_SIM_REACHED`。テストの数でなく、graphloops の模擬実行の台本（`graphloops/tests/simulate.py` などが回す、決まった筋書きの試走）が、判定語彙（レビューの判定に使う語の集まり）などのうち、どの値まで届くはずかの一覧（数でなく値を並べる。2026-12-05 に数の定数から替えた）。一覧を書く場所と実測との突合の式は `tests/run.sh` のラチェットの表（到達の一覧ごとに、実測と等しいかを比べる式を固定した表）が導く。台本を足して届く値が増えた・減ったら、その同じ commit で一覧に値を足す・消す（赤の行が、一覧に在って届かない値と、届いたが一覧に無い値を出す）。この行の名前がラチェットの表とずれると `tests/run.sh` が赤くなる
-- **変異テスト**: ルートの `.review-checks.json` の `mutation` の段（`{"argv": […], "arms": "<腕の一覧のパス>"}`）。腕の一覧は `tests/mutations.json`、実行器は `tests/mutate.py`。engine はこの段を走らせず、ゲートの検算・変異の検算の線（周の締めを待たずに並行で回す変異の検算）・最後のゲート（収束の前に最終の版で撃ち直す変異の検算）の役のプロンプトに名指しとして貼る（段が無いリポジトリでは、役が対象リポジトリの側の散文を探す）。段の書き損じはこの段だけの誤りになり、テスト一式は止めない。ツール名のチェック（`tests/run.sh`）は禁止語をこの宣言から導く。口（変わったファイルの腕だけ撃つ・起点の版から機械で腕を作る・期限を受ける・前の結果を持ち越す・返答の形を組む）の綴りは `python3 tests/mutate.py --help` が正本。腕の字列が今の版に在るかは `tests/run.sh` が毎回見る
-- **変異テストを手元で撃たない決まり**: このリポジトリは変異テストを CI だけで撃つ（持ち主の方針。置き場は `git rev-parse --git-common-dir` の下の `graphloops/policy.md`）。review-loop のグラフの run は、その決まりが効いている間、`init` に `--input gates=merge` を足す
+- **変異テスト**: 持たない。実行器 `tests/mutate.py`・腕の一覧 `tests/mutations.json`・CI の `mutation.yml` と、宣言の `mutation` の段は、2026-12-06 に graphloops と一緒に消した（腕の大半が graphloops を撃つ物だった）
 
 ### review-loop が重要として報告する、このリポジトリの決まり破り（このリポジトリの宣言）
 

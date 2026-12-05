@@ -10,7 +10,7 @@
 - 試し: 実機の Linux・Windows でプラグインを入れて確かめる部署の名前（会社の形の受け持ちの 1 つ）。
 - POSIX: シェルのコマンドの振る舞いを OS をまたいで決めた規格（[The Open Group の POSIX.1-2024 のユーティリティの一覧](https://pubs.opengroup.org/onlinepubs/9799919799/idx/utilities.html)）。macOS（BSD のツール）と Linux（GNU のツール）で同じに動くのは、ここに書かれた形とオプションだけ。
 
-対象は [README](README.md) の「対象」の 6 つのプラグイン（attention・convergence-loops・gates・graphloops・tiers・works-dispatch）に、rent-or-buy・works・works-factory と、ルートの `scripts/`・`tests/`・CI（`.github/workflows/`）を足した物。works と works-factory は誰の受け持ちでもないので、直しは一度きりの直しを受ける作業に頼む（[スキルの書き方の標準](skill-authoring.md)も、works と works-factory の直しを作業に頼む）。
+対象は [README](README.md) の「対象」の 5 つのプラグイン（attention・convergence-loops・gates・tiers・works-dispatch）に、rent-or-buy・works・works-factory と、ルートの `scripts/`・`tests/`・CI（`.github/workflows/`）を足した物。works と works-factory は誰の受け持ちでもないので、直しは一度きりの直しを受ける作業に頼む（[スキルの書き方の標準](skill-authoring.md)も、works と works-factory の直しを作業に頼む）。
 
 ## なぜ要るか
 
