@@ -12,6 +12,7 @@ docs/specs/2026-12-05-goals-board-design.md。
 作りに倣った（my_notes の reference/primary/ai/meta-muse-*.md・reference/tertiary/ai/agent-task-persistence-*.md）。
 """
 
+import math
 import re
 import uuid
 
@@ -113,7 +114,7 @@ def links(rows, goals):
 
 def stamp(v):
     """並べるための時刻（数でない物は 0。崩れた行で並べ替えが落ちないように）。"""
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else 0
 
 
 def resolve(goals, key):
