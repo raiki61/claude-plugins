@@ -81,15 +81,16 @@ def _retired(rows):
 
 
 def a2a(t, asking, gone):
-    """タスクの状態（設計 5「タスクの状態」）。上から当てる: 中止した → 取り消し。回答待ちか、閉じていない持ち主の問いが在る（asking）→
-    入力待ち。結果報告が来たか回して閉じた → 完了。届かなかったか、受けた部署が結果報告せずに畳まれた（gone）→ 失敗。ほか → 作業中。"""
-    if t["state"] == "dropped":
+    """タスクの状態（設計 5「タスクの状態」）。上から当てる: 中止した → 取り消し。出したときに断られた（自分の状態 failed。打った会話が
+    その場で知って打ち直す）→ 取り消し（A2A の REJECTED に当たる。「失敗」に出さない。タスク 2816d3）。回答待ちか、閉じていない持ち主の問いが
+    在る（asking）→ 入力待ち。結果報告が来たか回して閉じた → 完了。受けた部署が結果報告せずに畳まれた（gone）→ 失敗。ほか → 作業中。"""
+    if t["state"] in ("dropped", "failed"):
         return CANCELED
     if t["state"] == "waiting" or asking:
         return INPUT_REQUIRED
     if t["state"] == "done":
         return COMPLETED
-    if t["state"] == "failed" or gone:
+    if gone:
         return FAILED
     return WORKING
 

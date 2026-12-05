@@ -66,6 +66,13 @@ def delivered(i, ask_id, at, holders, file=None):
             "holders": [{"holder": h, "ask": None} for h in holders]}
 
 
+def gone(i, at, company="co", **kw):
+    """失敗のタスク: 受けた部署が結果報告せずに畳まれた物（タスク 2816d3 から、出したときに断られたタスク〔ask の status failed〕は失敗でなく
+    取り消し）。受けた作業場をタスクごとに分け、その作業場を畳んだ retired の行を後に置く。"""
+    place = f"/co/gone-{i[-6:]}"
+    return [ask(i, at, company=company, to={"company": company, "name": "担当", "path": place}, **kw), retired(at + 0.5, path=place)]
+
+
 def retired(at, path="/co/dept", status="done"):
     """部署を畳んだ行（--retire。retire.py が書く形）。status kept は畳まずに残した行。"""
     return {"kind": "retired", "at": at, "name": "担当", "path": path, "status": status}
@@ -208,7 +215,7 @@ class States(unittest.TestCase):
                 "b": "input_required",    # 結果報告が来ても、閉じていない持ち主の問いが在れば入力待ち
                 "c": "completed",         # 問いを settled で閉じたら完了
                 "e": "input_required",    # 回答待ち（--wait）
-                "f": "failed",            # 届かなかった
+                "f": "canceled",          # 出したときに断られた（打った会話が打ち直す。「失敗」に出さない。タスク 2816d3）
                 "h": "working", "i": "working",   # 順番待ち・作業中
                 "j": "completed"}         # 回して閉じた
         self.assertEqual({k: self.asks[x[k]]["own"] for k in want}, want)
@@ -386,11 +393,15 @@ class Turn(unittest.TestCase):
 class Single(unittest.TestCase):
     def test_unlinked_roots_that_are_not_completed_or_canceled_newest_first(self):
         E, F, H, I, K, L = (rid(n) for n in range(1, 7))
-        rows = GOALS + [ask(E, 8), ask(F, 9, status="failed"), ask(H, 3), {"id": H, "kind": "withdrawn", "at": 4},
-                        ask(I, 5), delivered(D1, I, 6, []), ask(K, 10) | {"cause": E}, ask(L, 11), link(1, 11.5, L, G1)]
+        R = rid(7)
+        rows = GOALS + [ask(E, 8), *gone(F, 9), ask(H, 3), {"id": H, "kind": "withdrawn", "at": 4},
+                        ask(I, 5), delivered(D1, I, 6, []), ask(K, 10) | {"cause": E}, ask(L, 11), link(1, 11.5, L, G1),
+                        ask(R, 12, status="failed")]
         got = run(rows)
-        self.assertEqual(ids(got["single"]), [F, E])   # 失敗は残す。子（K）と結んだタスク（L）は出さない
+        self.assertEqual(ids(got["single"]), [F, E])   # 失敗は残す。子（K）と結んだタスク（L）と、出したときに断られたタスク（R）は出さない
         self.assertEqual(ids(got["single"][1]["children"]), [K])
+        self.assertEqual(asks_of(got)[R]["state"], "canceled")   # 断られたタスクは取り消しで「完了」の側に出る（タスク 2816d3）
+        self.assertIn(R, ids(got["done"]["items"]))
 
     def test_open_asks_under_a_closed_top_goal_move_to_single(self):
         E, F, H = (rid(n) for n in range(1, 4))
@@ -475,7 +486,7 @@ class Rollup(unittest.TestCase):
         # P の子 C、C の子 K（作業中）。P の結果報告の未解決の質問の担当者にしたタスク F（続き）は失敗
         back = {"id": D1, "kind": "deliver", "ask": P, "at": 6, "from": {"name": "担当"}, "file": None,
                 "holders": [{"holder": F, "ask": F}]}
-        got = run([ask(P, 1), ask(C, 2) | {"cause": P}, ask(K, 3) | {"cause": C}, ask(F, 4, status="failed"),
+        got = run([ask(P, 1), ask(C, 2) | {"cause": P}, ask(K, 3) | {"cause": C}, *gone(F, 4),
                    delivered(D2, C, 5, []), back])
         p, c = self.entry(got, P), self.entry(got, C)
         self.assertEqual((p["state"], p["below"]), ("working", {"working": 1, "failed": 1}))   # 作業中が失敗より先
@@ -488,7 +499,7 @@ class Rollup(unittest.TestCase):
     def test_a_canceled_parent_or_only_failed_children_are_lifted_too(self):
         P, C, K, F = self.P, self.C, self.K, self.F
         got = run([ask(P, 1), ask(C, 2) | {"cause": P}, {"id": P, "kind": "withdrawn", "at": 3},
-                   ask(K, 4), ask(F, 5, status="failed") | {"cause": K}, delivered(D1, K, 6, [])])
+                   ask(K, 4), *gone(F, 5, cause=K), delivered(D1, K, 6, [])])
         self.assertEqual((self.entry(got, P)["state"], self.entry(got, P)["own"]), ("working", "canceled"))
         self.assertEqual((self.entry(got, K)["state"], self.entry(got, K)["below"]), ("failed", {"failed": 1}))
         self.assertEqual(got["done"]["items"], [])
@@ -793,7 +804,7 @@ class Page(unittest.TestCase):
             link(2, 12.5, x["wait"], g["far"]),
             ask(x["done"], 14, company="co-done", title="完了のタスク"), delivered(rid(392), x["done"], 15, []),
             ask(x["drop"], 16, company="co-drop", title="取り消しのタスク"), {"id": x["drop"], "kind": "withdrawn", "at": 17},
-            ask(x["fail"], 18, company="co-fail", title="失敗のタスク", status="failed"),
+            *gone(x["fail"], 18, company="co-fail", title="失敗のタスク"),
             ask(x["solo"], 19, company="co-solo", title="単発の作業中"),
             ask(x["aiask"], 20, company="co-ai", title="AI の目標のタスク"), link(3, 20.5, x["aiask"], g["ai"]),
         ]
@@ -953,7 +964,7 @@ class PageNotices(unittest.TestCase):
                        ask(x["wait1"], 7, title="あとで入力待ちになるタスク")]
         self.after = self.before + [delivered(rid(891), x["later"], 8, []),
                                     {"id": x["wait1"], "kind": "waiting", "at": 9, "why": "答え"},
-                                    ask(x["new"], 10, title="新しい作業中"), ask(x["fail"], 11, title="新しい失敗", status="failed")]
+                                    ask(x["new"], 10, title="新しい作業中"), *gone(x["fail"], 11, title="新しい失敗")]
         self.d0, self.d1 = projected(self.before), projected(self.after)
 
     def notified_titles(self, got):

@@ -99,10 +99,10 @@ dispatch.py --ask <宛先> --text <タスク> (--under <目標> | --single)
 
 今のログの射影（`taskcore/ledger.py` の状態）から次のように決める。上から当てる。
 
-1. 取り消し（`canceled`）: 中止した（状態 `dropped`）。
+1. 取り消し（`canceled`）: 中止した（状態 `dropped`）か、出したときに断られた（状態 `failed`。ask の行の `status` が `failed`。2026-12-06 のタスク 2816d3 で「失敗」から移した。docs/specs/2026-12-06-task-core-design.md の 5）。
 2. 入力待ち（`input_required`）: 回答待ちにした（状態 `waiting`。`--park` も含む）か、そのタスクの結果報告に、閉じていない（`settled` の行の無い）持ち主宛ての問い（担当者が `owner:choose` か `owner:confirm`）が在る。
 3. 完了（`completed`）: 結果報告が来た・回して閉じた（状態 `done`・`forwarded`）。
-4. 失敗（`failed`）: 届かなかった（状態 `failed`。ask の行の `status` が `failed`）か、タスクを受けた部署が結果報告せずに畳まれた（そのタスクを受けた部署の作業場と同じ `path` の `retired` の行が、タスクが渡った後に在り、結果報告が無い）。
+4. 失敗（`failed`）: タスクを受けた部署が結果報告せずに畳まれた（そのタスクを受けた部署の作業場と同じ `path` の `retired` の行が、タスクが渡った後に在り、結果報告が無い）。
 5. 作業中（`working`）: ほか（順番待ち・作業中）。
 
 ### 木の状態（親に繰り上げる状態）
