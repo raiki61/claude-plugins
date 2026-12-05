@@ -24,8 +24,9 @@ from unittest import mock
 
 from . import schemacheck
 import board
-from nodes import deliver, ledger
-from nodes import goal as G
+from nodes import deliver
+from taskcore import ledger
+from taskcore import goal as G
 
 A, B = "20261201-000001-aaaaaa", "20261201-000002-bbbbbb"
 D1, D2 = "20261202-000001-111111", "20261202-000002-222222"

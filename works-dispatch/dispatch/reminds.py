@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""リマインダーの流れ（入口の dispatch.py から呼ぶ）。射影と見る時の判じは nodes/remind、形と決めた事は docs/ledger.md の「リマインダー」。
+"""リマインダーの流れ（入口の dispatch.py から呼ぶ）。射影と見る時の判じは taskcore/remind、形と決めた事は docs/ledger.md の「リマインダー」。
 
 --remind <何を見るか> --on <日時> / --after <タスク番号>（put）: 打った部署か窓口を担当者に、見る日か、閉じるのを待つタスク（どちらか先に
   来た方で見る時が来る）をログに kind remind の行で残す。条件を文でしか書けない待ち（「次に X が起きたら」）は、見直す日を --on に付ける。
@@ -17,8 +17,8 @@ import gitx
 import orders
 import todo
 from ports import chat
-from nodes import deliver, ledger, wake
-from nodes import remind
+from nodes import deliver, wake
+from taskcore import ledger, remind
 
 
 def _resolve(tasks, short):

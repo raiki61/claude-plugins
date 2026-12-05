@@ -14,7 +14,8 @@ import unittest
 
 from . import DISPATCH, schemacheck
 import todo
-from nodes import deliver, ledger, wake
+from nodes import deliver, wake
+from taskcore import ledger
 
 A, B, C, D = (f"20261018-0000{n:02d}-{h}" for n, h in ((1, "aaaaaa"), (2, "bbbbbb"), (3, "cccccc"), (4, "dddddd")))
 

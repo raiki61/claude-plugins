@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""目標（ログの行の種類 goal・goal_update・goal_link）の流れ。入口の dispatch.py から呼ぶ。射影は nodes/goal、形と決めた事は
+"""目標（ログの行の種類 goal・goal_update・goal_link）の流れ。入口の dispatch.py から呼ぶ。射影は taskcore/goal、形と決めた事は
 docs/ledger.md の「目標」と docs/specs/2026-12-05-goals-board-design.md。
 
 --goal <題>（add）: 目標を立てる。--goal-source owner|ai（既定 ai。owner は --by-owner が要る）、--under <目標> で親、--text に要約、
@@ -23,8 +23,9 @@ import time
 import orders
 import todo
 from ports import chat
-from nodes import deliver, ledger
-from nodes import goal as G
+from nodes import deliver
+from taskcore import ledger
+from taskcore import goal as G
 
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CLEAR = "-"   # --goal-set で値を消す字
