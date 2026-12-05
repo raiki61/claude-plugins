@@ -6,6 +6,10 @@ gates の版ごとの、利用者に効く違いを新しい順に並べる。�
 
 ## [Unreleased]
 
+### Changed
+
+- 初見読みのフック（`coldread-gate.py` ほか）が works-dispatch の結果報告を止めたときの文と注記の語を、works-dispatch の用語集（`works-dispatch/docs/glossary.md`）に揃えた。納品の要約→結果報告、残った疑問（結果報告の `[[open]]`）→未解決の質問、頼み・受付→タスク。読み手（coldreader）自身が返す「残った疑問」の見出しは替えていない（タスク 2a5eda）。
+
 ## [0.60.0] - 2026-12-06
 
 ### Changed

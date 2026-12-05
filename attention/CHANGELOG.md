@@ -6,6 +6,10 @@ attention（GitHub の PR ごとに、今どちらが動く番かを判定する
 
 ## [Unreleased]
 
+### Changed
+
+- 利用者の動きは変わらない直し。仕様（`docs/catchup-spec.md` など）とコードの注記の、works-dispatch の管理の言葉（頼み・受付・納品など）を、works-dispatch の用語集（`works-dispatch/docs/glossary.md`）の語（タスク・タスク番号・結果報告など）に揃えた（タスク 2a5eda）。
+
 ## [0.89.0] - 2026-12-06
 
 ### Changed

@@ -6,6 +6,10 @@ convergence-loops（`/review-loop`・`/research-loop`・`/doctor-loop`・`/first
 
 ## [Unreleased]
 
+### Changed
+
+- 利用者の動きは変わらない直し。記録の検証器の共有の部品 `scripts/record_common.py` の注記の「頼み <番号>」を、works-dispatch の用語集（`works-dispatch/docs/glossary.md`）の語の「タスク <番号>」に揃えた（タスク 2a5eda）。
+
 ## [0.62.0] - 2026-12-06
 
 ### Changed
