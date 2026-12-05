@@ -1,6 +1,0 @@
-{
- "description": "S7 締め（BLOCKS.md セクション 3）。収束の判定（周の輪）",
- "nodes": [
-  "converge"
- ]
-}

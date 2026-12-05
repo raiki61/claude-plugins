@@ -17,8 +17,8 @@ resolves against tags」）うえ、同じ版の中の名前の変更は止め�
 `~/.claude/plugins/cache/claude-plugins-official/pr-review-toolkit/<版>/`（`CLAUDE_CONFIG_DIR` を設定しているなら
 その下の `plugins/cache/...`）、無ければ
 https://github.com/anthropics/claude-plugins-official の `plugins/pr-review-toolkit/` を clone した物を渡す。
-調べる置き場を省くと、このプラグインのルートと、隣に graphloops の置き場が在ればその graphs/・prompts/・skills/
-（graphloops の review-loop のグラフはレンズを 1 つずつ名指しで呼ぶ）を調べる。CHANGELOG.md は過去の記録なので除く。
+調べる置き場を省くと、このプラグインのルートを調べる。CHANGELOG.md は過去の記録なので除く（2026-12-06 までは、隣の
+graphloops の graphs/・prompts/・skills/ も調べていた。graphloops は消した）。
 
 終わりの値: 0 = 全部在る ／ 1 = 無い名前が在る ／ 2 = 照合できなかった（相手の置き場に何も無い・呼んでいる名前が
 1 件も見つからない・名指したファイルが読む対象の外・ファイルが読めない）。
@@ -95,16 +95,15 @@ def referenced(paths):
 
 
 def default_paths():
-    """このプラグインのルートと、隣の graphloops（在るときだけ。プラグインとして入れた実体の隣には無い）"""
-    gl = ROOT.parent / "graphloops"
-    return [ROOT] + [gl / d for d in ("graphs", "prompts", "skills") if (gl / d).is_dir()]
+    """このプラグインのルート"""
+    return [ROOT]
 
 
 def main():
     utf8_output()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--toolkit", required=True, type=pathlib.Path, help="pr-review-toolkit のプラグインのルート")
-    ap.add_argument("paths", nargs="*", type=pathlib.Path, help="調べる置き場（省くとこのプラグインのルートと、隣の graphloops の graphs/・prompts/・skills/）")
+    ap.add_argument("paths", nargs="*", type=pathlib.Path, help="調べる置き場（省くとこのプラグインのルート）")
     a = ap.parse_args()
     try:
         have = provided(a.toolkit)
