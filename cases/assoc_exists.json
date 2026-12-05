@@ -1,9 +1,0 @@
-{
-    // c
-    "workbench.editorAssociations": {
-        "*.md": "vscode.markdown.preview.editor", // md
-        "**/.cache/attention/**/*.html": "simpleHtmlViewer.preview"
-    },
-    "x": "a // not comment",
-    "simpleHtmlViewer.autoRefresh": "onFileChange"
-}
