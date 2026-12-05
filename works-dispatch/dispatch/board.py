@@ -1,6 +1,7 @@
 """持ち主の TODO のダッシュボード（--board）と、持ち主の問いを閉じる印（--settle）。入口の dispatch.py から呼ぶ。決めた事と採らなかった案は docs/board.md。
 
-中身（射影。保存せず毎回作り直す。model）: ログの行（目標の行 goal・goal_update・goal_link を含む。taskcore/goal）と、持ち主の問いを読む
+中身（射影。保存せず毎回作り直す。model）は、I/O の無い部分をタスク管理の芯 taskcore/views・taskcore/questions に置き、ここは要約のファイルを
+読む手（owner_questions_of・_read）を付けて呼ぶ。射影の中身: ログの行（目標の行 goal・goal_update・goal_link を含む。taskcore/goal）と、持ち主の問いを読む
 結果報告のファイルから、設計 docs/specs/2026-12-05-goals-board-design.md の 5 のセクション（「要対応」「目標」「AI が追っている物」「目標なしのタスク」「完了」）を
 作る。タスクの状態は A2A の語（working・input_required・completed・canceled・failed。a2a）で、ログの射影（taskcore/ledger）の状態と、
 閉じていない持ち主の問い（結果報告の未解決の質問のうち担当者が owner:choose・owner:confirm で、種類 settled の行〔--settle〕で閉じていない物）と、
@@ -17,7 +18,6 @@
 置き場の受信箱のログに書く。--text に訳。ログは書き換えず、行を足すだけ。
 """
 
-import datetime
 import http.server
 import json
 import os
@@ -35,31 +35,11 @@ from ports import chat
 from nodes import deliver
 from taskcore import ledger, remind
 from taskcore import goal as G
-
-SCHEMA = 2   # ページに渡す JSON の形の版（2: 設計 5 のセクション。1 は持ち主のタスクのカードと列）
-SETTLED = "settled"   # ログの行の種類: 持ち主の未解決の質問を閉じた（--settle）
-OWNER = {v: k.split(":", 1)[1] for k, v in deliver.OWNER_KEYS.items()}   # 見せる字（ログの holders）→ choose・confirm
-OWNER.update({k: k.split(":", 1)[1] for k in deliver.OWNER_KEYS})       # 頭書きの値（owner:choose）もそのまま引く
-TITLE_MAX = 80     # タスクの項目の短い題の字数
-DONE_LIMIT = 50    # 「完了」のセクションに送る件数（全件数は total で送り、ページが「さらに」を出す）
-DUE_DAYS = 7       # 「要対応」に出す持ち主の目標の期限（今日からこの日数以内か、過ぎた物）
-PROMOTE_MIN = 3    # 「目標に上げるか」の候補にする、AI が追っている物に割り振ったタスクの数（多く出すと承認が形だけになる）
-
-
-def company_of_inbox(inbox):
-    """受信箱のパス（<clone>/.git/company/inbox）から会社の名前（clone のフォルダの名前）。"""
-    return os.path.basename(os.path.dirname(deliver.common_of_inbox(inbox))) if inbox else None
-
-
-def _company_of_file(path):
-    """本文・要約のファイルのパスから会社の名前（受信箱のフォルダの上の clone の名前）。受信箱の中でなければ None。"""
-    if not path:
-        return None
-    parts = os.path.normpath(path).split(os.sep)
-    for i in range(len(parts) - 3):
-        if parts[i + 1:i + 4] == [".git", "company", "inbox"]:
-            return parts[i] or None
-    return None
+from taskcore import questions as Q
+from taskcore import views as V
+# 芯（taskcore）へ移した名前のうち、この下のコードと試験が board. から読む物を読み直して出す
+from taskcore.questions import OWNER, SETTLED, pick  # noqa: F401
+from taskcore.views import DONE_LIMIT, SCHEMA, TITLE_MAX, files_of  # noqa: F401
 
 
 def _last_holder(item):
@@ -108,328 +88,24 @@ def _read(path):
         return None
 
 
-def settled_of(rows):
-    """種類 settled の行から {結果報告の番号: {"all": 時刻か None, "n": {番号: 時刻}}}。n の無い行は、その結果報告の持ち主の問いを全部閉じる。"""
-    out = {}
-    for r in rows:
-        if r.get("kind") != SETTLED or not r.get("deliver"):
-            continue
-        got = out.setdefault(r["deliver"], {"all": None, "n": {}})
-        if r.get("n"):
-            for n in r["n"]:
-                got["n"].setdefault(n, r.get("at"))
-        elif got["all"] is None:
-            got["all"] = r.get("at")
-    return out
+# ---- --board の射影（設計 docs/specs/2026-12-05-goals-board-design.md の 5） ----
+
+def _owner_qs(read):
+    """要約のファイルのパス → 持ち主の未解決の質問の並び（owner_questions_of）か、読めなければ None。芯（taskcore）に渡す読み手。"""
+    def get(path):
+        text = read(path)
+        return owner_questions_of(text) if text is not None else None
+    return get
 
 
 def questions(rows, view, read=_read):
-    """結果報告の未解決の質問のうち、担当者が持ち主の物の並び（閉じた物も含む。各々に settled〔閉じた時刻か None〕）。1 つの結果報告の行が
-    2 つのログに在っても 1 度だけ数える。問いの字は要約のファイルから読み（owner_questions_of）、読めないか数がログの holders と合わなければ None。"""
-    settled, seen, out = settled_of(rows), set(), []
-    for r in rows:
-        if r.get("kind") != "deliver" or isinstance(r.get("to"), str) or r.get("status") == "failed" \
-                or not isinstance(r.get("holders"), list) or not r.get("id") or r["id"] in seen:
-            continue
-        kinds = [OWNER[h.get("holder")] for h in r["holders"] if isinstance(h, dict) and OWNER.get(h.get("holder"))]
-        if not kinds:
-            continue
-        seen.add(r["id"])
-        text = read(r.get("file"))
-        qs = owner_questions_of(text) if text is not None else None
-        if qs is None or len(qs) != len(kinds):
-            qs = [(k, None) for k in kinds]
-        task = view["tasks"].get(r.get("ask")) or {}
-        company = (task.get("to") or {}).get("company") or _company_of_file(r.get("file"))
-        mark = settled.get(r["id"], {"all": None, "n": {}})
-        for n, (kind, question) in enumerate(qs, 1):
-            out.append({"id": f"{r['id']}#{n}", "deliver": r["id"], "n": n, "kind": kind, "ask": r.get("ask"),
-                        "company": company, "who": (r.get("from") or {}).get("name") if isinstance(r.get("from"), dict) else None,
-                        "title": task.get("title"), "text": question, "since": r.get("at"), "file": r.get("file"),
-                        "settled": min((t for t in (mark["all"], mark["n"].get(n)) if t is not None), default=None)})
-    return out
-
-
-# ---- --board の射影（設計 docs/specs/2026-12-05-goals-board-design.md の 5） ----
-
-# タスクの状態（A2A・MCP の語）
-WORKING = "working"
-INPUT_REQUIRED = "input_required"
-COMPLETED = "completed"
-CANCELED = "canceled"
-FAILED = "failed"
-
-
-INBOX = "/company/inbox/"                                              # /text が出してよいパスの目印
-
-
-def files_of(rows):
-    """タスク番号 → /text が出してよいファイルの並び [{"kind"〔ask か deliver〕, "id", "at", "path"}]（時刻の順、同じパスは 1 度）。出してよいのは
-    ログの行の file だけ: タスクの行（知らせでない ask）の本文と、そのタスクへの結果報告の行（知らせでなく、届かなかった物でない deliver。鍵は
-    ask の番号）の要約。ログの行が崩れていてもほかのファイルを出さないよう、.. を畳んだパスに /company/inbox/ を含む物だけを出す（--ask と
-    --deliver は本文と要約をそこへ写す）。"""
-    out, seen = {}, set()
-    for r in rows:
-        path = r.get("file")
-        if isinstance(r.get("to"), str) or not isinstance(path, str) or INBOX not in os.path.normpath(path).replace(os.sep, "/"):
-            continue
-        if r.get("kind") == "ask" and r.get("id"):
-            key, kind = r["id"], "ask"
-        elif r.get("kind") == "deliver" and isinstance(r.get("ask"), str) and r["ask"] and r.get("status") != "failed":
-            key, kind = r["ask"], "deliver"
-        else:
-            continue
-        if (key, path) in seen:
-            continue
-        seen.add((key, path))
-        out.setdefault(key, []).append({"kind": kind, "id": r.get("id"), "at": r.get("at"), "path": path})
-    return out
-
-
-def _received(rows):
-    """タスク → それを最後に受けた作業場 (時刻, パス)。見る行と条件は ledger.received_at と同じ 3 つ: 届いた ask の行（status が failed
-    でない）の to.path、待ち受けが部署に渡した handed の行の place、部署の場所から --take でその場で受けた taken の行の by.place
-    （to が受けた部署の名前で、by に打った場所が在る行。ledger._took_here と同じ条件）。retired の行の時刻と比べるので、時刻も持つ。"""
-    out = {}
-    for r in rows:
-        i, kind = r.get("id"), r.get("kind")
-        if not i or isinstance(r.get("to"), str):   # 知らせの行は数えない
-            continue
-        place = None
-        if kind == "ask" and isinstance(r.get("to"), dict) and r.get("status") != "failed":
-            place = r["to"].get("path")
-        elif kind == "handed" and isinstance(r.get("place"), str):
-            place = r["place"]
-        elif kind == "taken":
-            to, by = r.get("to"), r.get("by")
-            if isinstance(to, dict) and "ask" not in to and isinstance(by, dict) and isinstance(by.get("place"), str):
-                place = by["place"]
-        if place:
-            out[i] = (G.stamp(r.get("at")), os.path.normpath(place))
-    return out
-
-
-def _retired(rows):
-    """畳んだ部署の作業場 → 畳んだ時刻の並び。retired の行（--retire。retire.py が書く）の path が畳んだ部署の作業場で、status が kept
-    の行は「畳まずに残した」行なので数えない。"""
-    out = {}
-    for r in rows:
-        if r.get("kind") == "retired" and r.get("status") != "kept" and isinstance(r.get("path"), str) and r["path"]:
-            out.setdefault(os.path.normpath(r["path"]), []).append(G.stamp(r.get("at")))
-    return out
-
-
-def a2a(t, asking, gone):
-    """タスクの状態（設計 5「タスクの状態」）。上から当てる: 中止した → 取り消し。回答待ちか、閉じていない持ち主の問いが在る（asking）→
-    入力待ち。結果報告が来たか回して閉じた → 完了。届かなかったか、受けた部署が結果報告せずに畳まれた（gone）→ 失敗。ほか → 作業中。"""
-    if t["state"] == "dropped":
-        return CANCELED
-    if t["state"] == "waiting" or asking:
-        return INPUT_REQUIRED
-    if t["state"] == "done":
-        return COMPLETED
-    if t["state"] == "failed" or gone:
-        return FAILED
-    return WORKING
-
-
-def states(rows, view, qs):
-    """タスクごとの状態 {タスク番号: 状態}。タスクを受けた部署が畳まれたかは、タスクを最後に受けた作業場（_received。ask の to.path・handed の
-    place・taken の by.place）を、retired の行の path と正規化したパスで照合し、受けた時刻より後に畳んだ行が在るかで見る。"""
-    got, gone = _received(rows), _retired(rows)
-    asking = {q["ask"] for q in qs if not q["settled"]}
-    out = {}
-    for i, t in view["tasks"].items():
-        at, place = got.get(i, (None, None))
-        dead = place is not None and any(x > at for x in gone.get(place, ()))
-        out[i] = a2a(t, i in asking, dead)
-    return out
-
-
-def _below(t):
-    """タスクの木の下（--todo の木と同じく、子と続き〔未解決の質問の担当者にしたタスク〕）。"""
-    return list(dict.fromkeys(t["children"] + t.get("follows", [])))
-
-
-CLOSED = (COMPLETED, CANCELED)
-ROLLUP = (INPUT_REQUIRED, WORKING, FAILED)   # 木の下から親へ繰り上げる状態の順（先に在る物を出す）
-
-
-def rollup(tasks, state):
-    """木の状態（設計 5「木の状態」）{タスク番号: (状態, 木の下で完了・取り消しでないタスクの数 {状態: 件数}, 終わった時刻)}。自分の状態（state）が
-    完了・取り消しでも、木の下（_below。子と続き。孫から先も、どの目標に割り振ったかによらず）に完了・取り消しでないタスクが在れば、その中の
-    状態を ROLLUP の順（入力待ち → 作業中 → 失敗）で親の状態に繰り上げる。輪は 1 度たどったタスクで止める。完了・取り消しでないタスクは
-    自分の状態のまま。終わった時刻は、木の全部が完了・取り消しのとき、木の中で一番遅く閉じた時刻（「完了」の並びの順に使う）。"""
-    out = {}
-    for i, t in tasks.items():
-        own = state[i]
-        if own not in CLOSED:
-            out[i] = (own, {}, None)
-            continue
-        live, seen, stack = {}, {i}, _below(t)
-        ended = [t.get("closed") or t.get("updated")]
-        while stack:
-            j = stack.pop()
-            if j in seen or j not in tasks:
-                continue
-            seen.add(j)
-            if state[j] in CLOSED:
-                ended.append(tasks[j].get("closed") or tasks[j].get("updated"))
-            else:
-                live[state[j]] = live.get(state[j], 0) + 1
-            stack.extend(_below(tasks[j]))
-        if live:
-            out[i] = (next(s for s in ROLLUP if s in live), live, None)
-        else:
-            out[i] = (own, {}, max((x for x in ended if x is not None), default=None))
-    return out
-
-
-def assign(tasks, ties):
-    """タスク → 割り振った目標の id。目標に結んだタスク（ties。taskcore/goal.links）が先で、そのタスクの木の下のタスクは、どの目標にも結んでいなければ
-    同じ目標に入れる（子に自分の goal_link が在れば、子の方を使う）。結んだタスクは作った順に見る。"""
-    owner = {i: gid for i, gid in sorted(ties.items(), key=lambda kv: ((tasks.get(kv[0]) or {}).get("created") or 0, kv[0]))
-             if i in tasks}
-    for i, gid in list(owner.items()):
-        stack = _below(tasks[i])
-        while stack:
-            j = stack.pop()
-            if j in owner or j not in tasks:
-                continue
-            owner[j] = gid
-            stack += _below(tasks[j])
-    return owner
-
-
-class _Asks:
-    """タスクの項目を作る（状態・持ち主の問い・ファイル・木の下）。state はタスクの自分の状態、rolled は木の状態（rollup。メソッドの tree と別の名前）。"""
-
-    def __init__(self, view, state, rolled, open_q, files, owner):
-        self.tasks, self.state, self.rolled, self.open_q, self.files, self.owner = view["tasks"], state, rolled, open_q, files, owner
-
-    def entry(self, i, children=()):
-        """state は木の状態（札に出す）、own はタスクの自分の状態、below は木の下で完了・取り消しでないタスクの数（自分が完了・取り消しで、木の
-        状態を繰り上げたときだけ。ほかは空）。問いは自分の状態が入力待ちのときだけ付ける（繰り上げた入力待ちの問いは、子の項目に付く）。"""
-        t, own = self.tasks[i], self.state[i]
-        state, below, _ = self.rolled[i]
-        return {"id": i, "title": (t.get("title") or "")[:TITLE_MAX] or None, "state": state, "own": own, "below": below,
-                "company": (t.get("to") or {}).get("company"), "updated": t.get("updated"), "closed": t.get("closed"),
-                "questions": self.open_q.get(i, []) if own == INPUT_REQUIRED else [],
-                "why": t.get("why") if t["state"] == "waiting" else None, "files": self.files.get(i, []),
-                "key": f"{i}:{state}", "children": list(children)}
-
-    def tree(self, i, gid, seen):
-        """タスク i とその木の下のタスクのうち、同じ目標（gid。結ばれていない木なら None）に割り振った物。輪は seen で止める。"""
-        seen.add(i)
-        kids = [j for j in _below(self.tasks[i]) if j in self.tasks and self.owner.get(j) == gid and j not in seen]
-        return self.entry(i, [self.tree(j, gid, seen) for j in kids if j not in seen])
-
-    def roots(self, gid):
-        """目標 gid のタスクの木の並び（結んだタスクのうち、同じ目標のほかのタスクの下に当たらない物。作った順）。"""
-        mine = sorted((i for i, g in self.owner.items() if g == gid), key=lambda i: (self.tasks[i].get("created") or 0, i))
-        kids = {k for i in mine for k in _below(self.tasks[i])}
-        top = [i for i in mine if i not in kids] or mine   # 全部が互いの下に当たる輪なら、作った順に並べて seen で止める
-        seen = set()
-        return [self.tree(i, gid, seen) for i in top if i not in seen]
-
-
-def _goal_entry(goals, gid, asks):
-    g = goals[gid]
-    kids = [] if g["parent"] else sorted(g["children"], key=lambda c: G.sort_key(goals[c]))
-    return {"id": gid, "title": g["title"], "summary": g["summary"], "source": g["source"], "status": g["status"],
-            "momentum": g["momentum"], "momentum_note": g["momentum_note"], "due": g["due"], "order": g["order"],
-            "created": g["created"], "closed": g["closed"], "latest_update": g["updates"][-1] if g["updates"] else None,
-            "asks": asks.roots(gid), "children": [_goal_entry(goals, c, asks) for c in kids]}
-
-
-def _day(text):
-    try:
-        return datetime.date.fromisoformat(text) if isinstance(text, str) else None
-    except ValueError:
-        return None
+    """taskcore.questions.questions に、要約のファイルを read で読む読み手を付けて呼ぶ。"""
+    return Q.questions(rows, view, _owner_qs(read))
 
 
 def model(rows, view, now, inboxes=(), notes=(), read=_read):
-    """ページに渡す JSON（設計 5 のセクション）。純関数で、時刻は now だけを使う。
-    - turn（「要対応」）: asks は入力待ちのタスク（どの目標の物も、結ばれていない物も）、goals は期限が今日から DUE_DAYS 日以内か過ぎた
-      開いている持ち主の目標（子の目標も）、promote は目標に上げる候補（source ai の開いている目標で、割り振ったタスクが PROMOTE_MIN 件以上。
-      count に件数）。
-    - goals（目標）: 開いている持ち主の目標（親の無い物）。子の目標と、結んだタスクの木を付ける。並びは order → due → 立てた順。
-    - tracking（AI が追っている物）: 開いている source ai の目標（親の無い物）と件数。
-    - single（目標なしのタスク）: どの目標にも割り振られていないか、割り振った目標の一番上が閉じた（completed・retired）タスクの木のうち、
-      木の状態（rollup）が完了・取り消しでないタスクを、ほかの完了・取り消しでないタスクの木（完了したタスクを挟んでも辿る）に入らない物を頭に
-      して出す（自分は完了しても木の下が動いているタスクは、木の状態が完了でないので頭に出て、動いている下のタスクを木に付ける）。下のタスクは
-      木で付け、1 つのタスクは 1 度だけ出す。更新の新しい順。
-    - done（完了）: 木の状態が完了・取り消しのタスク（木の全部が完了・取り消しになった物）と、completed・retired の目標。新しい順（タスクは木の中で
-      一番遅く閉じた時刻）に DONE_LIMIT 件と、切る前の全件数（total）。
-    タスクの項目の state は木の状態で、自分の状態は own（入力待ちのタスクの turn の集めと、問いを付けるのは own で見る）。key（タスク番号と木の
-    状態）は、ページが入力待ちと完了を 1 度だけ知らせるための鍵（設計 5「知らせ」）。"""
-    qs = questions(rows, view, read)
-    tasks = view["tasks"]
-    state = states(rows, view, qs)
-    tree = rollup(tasks, state)
-    open_q = {}
-    for q in qs:
-        if not q["settled"]:
-            open_q.setdefault(q["ask"], []).append({"kind": q["kind"], "text": q["text"]})
-    goals = G.project(rows)
-    owner = assign(tasks, G.links(rows, goals))
-    # 目標の木に出す割り振り: 割り振った目標の一番上が開いている物だけ。一番上が閉じた目標のタスクは木が出ないので、結ばれていない
-    # タスクと同じに扱い、動いていれば「目標なしのタスク」に出す（その下のタスクも、同じ木で一緒に出る）
-    placed = {i: g for i, g in owner.items() if goals[G.top_of(goals, g)]["status"] in G.OPEN}
-    asks = _Asks(view, state, tree, open_q, files_of(rows), placed)
-    newest = lambda i: -(tasks[i].get("updated") or 0)
-    live = sorted((i for i in tasks if i not in placed and tree[i][0] not in CLOSED), key=newest)
-    under, stack = set(), [k for i in live for k in _below(tasks[i])]
-    while stack:   # 動いている結ばれていないタスクの木（_Asks.tree が辿るのと同じ、結ばれていない下のタスク）に入る物。完了したタスクを挟んでも辿る
-        k = stack.pop()
-        if k in tasks and k not in placed and k not in under:
-            under.add(k)
-            stack.extend(_below(tasks[k]))
-    single, seen = [], set()
-    for i in [i for i in live if i not in under] + live:   # 後ろの live は、互いの下に当たる輪で頭が無いときの逃げ（seen で 1 度だけ）
-        if i not in seen:
-            single.append(asks.tree(i, None, seen))
-    tops = sorted((g for g in goals.values() if g["status"] in G.OPEN and not g["parent"]), key=G.sort_key)
-    today = datetime.date.fromtimestamp(now)
-    due = [g for g in goals.values() if g["source"] == G.OWNER and g["status"] in G.OPEN
-           and _day(g["due"]) is not None and (_day(g["due"]) - today).days <= DUE_DAYS]
-    count = {}
-    for gid in owner.values():
-        count[gid] = count.get(gid, 0) + 1
-    promote = [{**_goal_entry(goals, g["id"], asks), "count": count.get(g["id"], 0)}
-               for g in sorted(goals.values(), key=G.sort_key)
-               if g["source"] == G.AI and g["status"] in G.OPEN and count.get(g["id"], 0) >= PROMOTE_MIN]
-    tracking = [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.AI]
-    done = [{"type": "ask", **asks.entry(i), "at": tree[i][2]} for i in tasks if tree[i][0] in CLOSED]
-    done += [{"type": "goal", "id": g["id"], "title": g["title"], "source": g["source"], "status": g["status"], "parent": g["parent"],
-              "due": g["due"], "closed": g["closed"], "at": g["closed"]} for g in goals.values() if g["status"] in G.CLOSED]
-    done.sort(key=lambda x: -G.stamp(x["at"]))
-    return {"schema": SCHEMA, "made": now,
-            "turn": {"asks": [asks.entry(i) for i in sorted((i for i in tasks if state[i] == INPUT_REQUIRED), key=newest)],
-                     "goals": [_goal_entry(goals, g["id"], asks) for g in sorted(due, key=lambda g: (g["due"], G.sort_key(g)))],
-                     "promote": promote},
-            "goals": [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.OWNER],
-            "tracking": {"count": len(tracking), "goals": tracking},
-            "single": single,
-            "done": {"items": done[:DONE_LIMIT], "total": len(done)},
-            "inboxes": [{"path": x, "company": company_of_inbox(x)} for x in inboxes], "notes": list(notes)}
-
-
-def pick(qs, target):
-    """--settle <タスク番号>[#番号] の番号に当たる持ち主の問いの並び。タスク番号は結果報告の番号かタスク番号（どちらも末尾の 6 文字でもよい）。タスク番号
-    なら、そのタスクの結果報告の全部の持ち主の問い。#番号は、その結果報告の持ち主の問いの何番目か（1 から）。"""
-    key, _, n = target.partition("#")
-    key = key.strip()
-    if not key:
-        return []
-
-    def hit(i):
-        return bool(i) and (i == key or i.endswith("-" + key))
-    got = [q for q in qs if hit(q["deliver"])] or [q for q in qs if hit(q["ask"])]
-    if n:
-        got = [q for q in got if str(q["n"]) == n.strip()]
-    return got
+    """taskcore.views.model に、要約のファイルを read で読む読み手を付けて呼ぶ。"""
+    return V.model(rows, view, now, _owner_qs(read), inboxes, notes)
 
 
 # ---- --board の待ち受けと --settle ----
