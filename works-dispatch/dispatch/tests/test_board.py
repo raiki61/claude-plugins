@@ -410,6 +410,12 @@ class Single(unittest.TestCase):
         got = run(GOALS + [ask(E, 8), delivered(D1, E, 9, []), ask(K, 10) | {"cause": E}])
         self.assertEqual(ids(got["single"]), [K])   # 済んだ E は出さず、その下で動いている K を頭に出す
 
+    def test_a_moving_ask_below_a_finished_one_under_a_moving_root_is_drawn_once(self):
+        A_, B_, C_ = rid(1), rid(2), rid(3)
+        got = run(GOALS + [ask(A_, 8), ask(B_, 9) | {"cause": A_}, delivered(D1, B_, 10, []), ask(C_, 11) | {"cause": B_}])
+        self.assertEqual(ids(got["single"]), [A_])   # C は A の木の中（済んだ B の下）に 1 度だけ出て、頭には出ない
+        self.assertEqual(ids(got["single"][0]["children"][0]["children"]), [C_])
+
 
 class Done(unittest.TestCase):
     def test_done_is_newest_first_capped_and_counts_all(self):
