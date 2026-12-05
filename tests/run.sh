@@ -8879,7 +8879,7 @@ if len(want) != 1:
           f"どれが正本か決まらないまま片方だけ測ることになる）: {[w[:60] for w in want]}"); sys.exit(1)
 if f"**{ci} or later**" not in want[0]:
     print(f"NG CI が測る版 {ci} と README の宣言が食い違う: {want[0][:120]}"); sys.exit(1)
-# **workflow は全部見る。** test.yml だけを見ていた頃、週 1 回の全腕（mutation.yml）の版を上げ下げしても赤くならなかった。
+# **workflow は全部見る。** test.yml だけを見ていた頃、週 1 回の全腕（mutation.yml。2026-12-05 に定期の起動を止め、今は手で起動する）の版を上げ下げしても赤くならなかった。
 # 版の書き方は引用符の有無・単引用符・一覧（[..]）のどれでも拾い、setup-python を使うのに版を読めない workflow は赤にする
 # （二重引用符の形だけを拾っていた頃は、ほかの書き方の workflow を黙って飛ばした）
 for f in sorted(list((root / ".github/workflows").glob("*.yml")) + list((root / ".github/workflows").glob("*.yaml"))):
