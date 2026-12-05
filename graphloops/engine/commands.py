@@ -211,7 +211,7 @@ def cmd_next(a):
         return
     ready = [i for i in b.rd["instances"].values() if i["status"] == "pending"]
     if b.state.get("engine_runners") and b.graph.get("launch", {}).get("runner"):
-        notes = [*notes, "回す側のノードも engine が起動する run（init の既定。--no-engine-runners の run は会話がこなす）——launch を持つ runner のノードは"
+        notes = [*notes, "回す側のノードも engine が起動する run（回し役なしの run。init が盤面に印を書く）——launch を持つ runner のノードは"
                          "自分でやるな。engine が起動した子ではフックが動かないので、子の読了は reads.jsonl に載らない"]
         if not defects_only(b.state):
             notes = [*notes, "この盤面は前の版の engine で始めた——会話に返るノード（13）は今までどおり会話がこなす（13 を engine の不具合だけに"
@@ -255,13 +255,13 @@ def cmd_next(a):
                 "engine が起動できないノード（why が『前置ではない』『旗が無い』『権限の形』"
                 "『定義が読めない』『claude が無い』）は迂回を組まず人に渡せ。"
                 "unlaunched を持つノードは engine が起動できない理由を持つ——迂回せず理由を人に見せよ（回し役なしの run は loop.py run が 14 で出す）。"
-                "launch も unlaunched も持たない agent のノード（前の版の盤面・--no-engine-runners の run の、役の定義がこの環境に無い・ツールの一覧を持たない・"
+                "launch も unlaunched も持たない agent のノード（回し役なしの印の無い盤面——前の版の盤面・launch.runner を持たない graph の run——の、役の定義がこの環境に無い・ツールの一覧を持たない・"
                 "ファイルを書くツールを持つ役）は、手順書の agent のノードの"
                 "とおりに subagent_type に agent_type を渡して起動し、返答を out_path に書いて done --node <id> --agent-id <id>（agent_continue なら agent_id に SendMessage）。"
                 "**任せ先（delegate）を持つ runner のノードも launch を持つ**——engine が起動する（作業ディレクトリは本物の写しで、既定は sandbox の中。"
                 "本物の作業ツリーと .git には書けない）。自分でやるな・Agent で起動するな。背景の任せ先（delegate.background）は受領を out_path に書いて "
                 "done してから loop.py launch --node <id> を Bash の背景実行で立てよ（待たない）。任せ先のノードが launch も unfenced も持たないなら、"
-                "チェックを組めない（graph に launch.delegate が無い）——迂回せず人に渡せ。launch を持たず unfenced を持つ（前の版の盤面・--no-engine-runners の run で"
+                "チェックを組めない（graph に launch.delegate が無い）——迂回せず人に渡せ。launch を持たず unfenced を持つ（前の版の盤面で"
                 "人が init --unfenced-delegates でチェックを外した）なら、delegate.model の汎用 agent を Agent ツールで立てて prompt_file を読ませよ。"
                 "**launch を持つ runner のノード（回し役なしの run——init の既定——の、任せ先を持たない回す側のノード）は engine が起動する**——"
                 "自分でやるな・自分で直すな（同じ作業ツリーに書き手が 2 人になる）。launch を持たない "
@@ -1260,8 +1260,8 @@ def cmd_launch(a):
         if not ready:
             raise Reject("engine が起動できるノードが無い（next の ready に launch を持つノードが在るか、--node の綴りを確かめよ。"
                          "背景の任せ先は受領を done してから --node で名指しして起動する。"
-                         "unlaunched を持つノードは起動できない理由を人に見せる。launch も unlaunched も持たない役のノード——前の版の盤面・"
-                         "--no-engine-runners の run——は回す側が Agent で起動する）")
+                         "unlaunched を持つノードは起動できない理由を人に見せる。launch も unlaunched も持たない役のノード——回し役なしの印の無い盤面"
+                         "（前の版の盤面・launch.runner を持たない graph の run）——は回す側が Agent で起動する）")
         at = now()
         for i in ready:
             if i.get("launched_at"):
@@ -2693,20 +2693,16 @@ def cmd_init(a):
         "inputs": inputs, "validator": validator, "outputs": {}, "done_ever": {}, "loop": {},
         **({"notes": notes} if notes else {}),
     }
-    runners = getattr(a, "engine_runners", None)   # None＝旗なし（既定）・True＝--engine-runners・False＝--no-engine-runners
+    runners = bool(getattr(a, "engine_runners", False))   # False＝旗なし（既定）・True＝--engine-runners
     has_runner = bool((g.get("launch") or {}).get("runner"))
     if runners and not has_runner:
         notes.append("--engine-runners は、graph が launch.runner（回す側のノードを起動する語）を宣言していないので効かない——回す側のノードは会話がこなす")
         print(f"注意: {notes[-1]}", file=sys.stderr)
         state["notes"] = notes
-    if runners is False:
-        # 旧い道の撤去の予告（PEP 387 の手順 2: 消す前に、旧い使い方に警告を出す）。盤面の notes には足さない（知らせの数を変えない）
-        print("注意: --no-engine-runners（回す側のノードを会話がこなす道）は人の決定（2026-09-27）で消す予定——旗の無い init（既定）で"
-              "回し役なしに回せ（会話に返るノードは loop.py run が 13 で名指す）", file=sys.stderr)
-    if has_runner and runners is not False:
-        # 選ぶのは init の 1 か所で、盤面に残る（by は既定か旗か）。印の無い盤面（--no-engine-runners の run・前の版で始めた run・
-        # launch.runner を持たない graph の run——旗が在っても効かないので印も書かない）は今どおり会話がこなす。handoff の印は、会話に
-        # 返す（13）のが engine の不具合だけの盤面（util.defects_only）
+    if has_runner:
+        # 書くのは init の 1 か所で、盤面に残る（by は既定か旗か）。会話で回す道を選ぶ旗 --no-engine-runners は人の決定（2026-09-27）で
+        # 消した。印の無い盤面（前の版で始めた run・launch.runner を持たない graph の run——旗が在っても効かないので印も書かない）は
+        # 今どおり会話がこなす。handoff の印は、会話に返す（13）のが engine の不具合だけの盤面（util.defects_only）
         state["engine_runners"] = {"at": now(), "by": "flag" if runners else "default", "handoff": HANDOFF_DEFECTS}
     if getattr(a, "unfenced_delegates", None):
         # 人が run ごとに明示したときだけ、任せ先を sandbox で縛らずに回す側が Agent で起動する（人の決定 2026-09-25）。
@@ -2716,8 +2712,7 @@ def cmd_init(a):
     write_json(d / "record.json", record)
     append_trace(d, "init", thickness=th, decider=decider,
                   **({"unfenced_delegates": state["unfenced_delegates"]} if state.get("unfenced_delegates") else {}),
-                  **({"engine_runners": state["engine_runners"]} if state.get("engine_runners") else {}),
-                  **({"no_engine_runners": True} if runners is False else {}))
+                  **({"engine_runners": state["engine_runners"]} if state.get("engine_runners") else {}))
     fn = hook(rules, "on_init")
     if fn:
         # rules の入口が拒んだ（入力の値の検査など）ら、作った置き場を消してから抜ける——この関数の頭の『die しても空の盤面を

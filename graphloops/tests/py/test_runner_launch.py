@@ -16,6 +16,7 @@ import types
 import pytest
 
 from conftest import PLUGIN, REPO, git
+from glharness import older_board
 from engine import advance, commands, declared, role_run, runner, util
 from engine.board import Board
 from engine.rules import load_rules
@@ -673,7 +674,7 @@ def test_classify_on_an_older_board_names_why_each_node_is_handed_back():
         "p3.delta_fix": {"id": "p3.delta_fix", "status": "pending", "unlaunched": "入れ子の sandbox"}})
     c = runner.classify(st)
     why = {i["id"]: i["handoff_why"] for i in c["handoff"]}
-    assert "背景の任せ先" in why["lane"] and "--no-engine-runners" in why["p0.base"] and why["p3.fix"] == "sandbox が立たない"
+    assert "背景の任せ先" in why["lane"] and "p0.base" in why and why["p3.fix"] == "sandbox が立たない"
     assert why["p3.delta_fix"] == "入れ子の sandbox" and "起動できないレンズ" in why["p1.local_review"] and c["needs_human"] == []
     old = runner.classify({**st, "engine_runners": {"at": "t", "by": "default"}})
     assert all("前の版の engine で始めた盤面" in i["handoff_why"] for i in old["handoff"])
@@ -1026,9 +1027,9 @@ def loop(cwd, *a):
 
 
 @pytest.mark.parametrize("flags,by", [([], "default"), (["--engine-runners"], "flag"), (["--no-engine-runners"], None)])
-def test_init_default_lets_the_engine_launch_runner_nodes_and_the_opt_out_keeps_the_conversation(tmp_path, flags, by):
-    """旗の無い init は回す側のノードも engine が起動する run（既定）。--no-engine-runners の run は今どおり会話がこなす（人の決定 2026-09-27
-    『けす』に向けた一段——会話で回す道は旗で残す）。選んだ出どころ（既定か旗か）は盤面に残る"""
+def test_init_lets_the_engine_launch_runner_nodes_and_has_no_opt_out(tmp_path, flags, by):
+    """init は回す側のノードも engine が起動する run（回し役なし）。会話で回す道を選ぶ旗 --no-engine-runners は消したので、使い方の誤りで
+    止まり、盤面を作らない（人の決定 2026-09-27『けす』）。選んだ出どころ（既定か旗か）は盤面に残る"""
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q")
@@ -1038,6 +1039,9 @@ def test_init_default_lets_the_engine_launch_runner_nodes_and_the_opt_out_keeps_
     d = tmp_path / "st"
     r = loop(repo, "init", "--loop", "review-loop", "--request", "検査", "--dir", str(d),
              "--validator", str(REPO / "convergence-loops" / "scripts" / "review-record.py"), *flags)
+    if by is None:
+        assert r.returncode == 2 and "--no-engine-runners" in r.stderr and not d.exists(), r.stderr
+        return
     assert r.returncode == 0, r.stderr
     st = json.loads((d / "state.json").read_text(encoding="utf-8"))
     assert (st.get("engine_runners") or {}).get("by") == by
@@ -1045,11 +1049,8 @@ def test_init_default_lets_the_engine_launch_runner_nodes_and_the_opt_out_keeps_
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout)
     base = next(i for i in out["ready"] if i["id"] == "p0.base")
-    if by:
-        assert base["launch"]["kind"] == "runner" and base["launch"]["edits"] is False
-        assert base["launch"]["form"] in ("sandbox", "read_only") and any("--no-engine-runners" in n for n in out["notes"])
-    else:
-        assert "launch" not in base                          # 会話で回す run は今どおり会話がこなす
+    assert base["launch"]["kind"] == "runner" and base["launch"]["edits"] is False
+    assert base["launch"]["form"] in ("sandbox", "read_only")
 
 
 def test_research_init_gets_no_runner_notice_by_default(tmp_path):
@@ -1082,9 +1083,9 @@ def real_board(tmp_path, monkeypatch):
     git(repo, "commit", "-qm", "base")
     (repo / "a.py").write_text("x = 2\n", encoding="utf-8")
     d = tmp_path / "st"
-    r = loop(repo, "init", "--loop", "review-loop", "--request", "検査", "--dir", str(d), "--validator", str(REPO / "convergence-loops" / "scripts" / "review-record.py"),
-             "--no-engine-runners")
+    r = loop(repo, "init", "--loop", "review-loop", "--request", "検査", "--dir", str(d), "--validator", str(REPO / "convergence-loops" / "scripts" / "review-record.py"))
     assert r.returncode == 0, r.stderr
+    older_board(d)   # 前の版で始めた形（回し役なしの印が無い）。試験が engine_runners を書き分ける
     monkeypatch.setattr(util, "GIT_CWD", str(repo))
     return repo, d
 

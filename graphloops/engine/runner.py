@@ -117,8 +117,8 @@ def _handoff_why(i, st):
         return f"背景の任せ先（受領の形を持たない旧い盤面）——受領の done と背景の launch は会話がする（回し手は立てない）{old}"
     if i.get("launch_state") == "ended":
         return f"engine が起動した子が受け付けまで届かなかった（{_last_reason(i)}）——会話がこのノードをこなして done する{old}"
-    why = i.get("unlaunched") or i.get("runner_unlaunched") or ("engine が起動する語（launch）を持たないノード——Agent で起動する任せ先"
-                                                                  "（init --unfenced-delegates）・init --no-engine-runners の run の回す側のノードは会話がこなす")
+    why = i.get("unlaunched") or i.get("runner_unlaunched") or ("engine が起動する語（launch）を持たないノード——印の無い盤面（前の版で始めた run・launch.runner を"
+                                                                  "持たない graph の run）の回す側のノードと、Agent で起動する任せ先（init --unfenced-delegates）は会話がこなす")
     return why + old
 
 

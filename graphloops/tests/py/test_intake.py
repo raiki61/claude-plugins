@@ -283,7 +283,7 @@ def test_init_reads_the_declaration_from_the_board_cwd_not_a_leftover_git_cwd(tm
         subprocess.run(["git", "init", "-q", str(r)], check=True)
     (elsewhere / ".review-checks.json").write_text(json.dumps({"suite": [{"name": "t", "argv": ["x"]}]}), encoding="utf-8")
     monkeypatch.setattr(util, "GIT_CWD", str(elsewhere))
-    r = inproc(["init", "--loop", "review-loop", "--request", "検査", "--dir", str(tmp_path / "st"), "--no-engine-runners",
+    r = inproc(["init", "--loop", "review-loop", "--request", "検査", "--dir", str(tmp_path / "st"),
                 "--validator", str(REPO / "convergence-loops" / "scripts" / "review-record.py")], cwd=here)
     assert r.returncode == 0, r.stderr
     assert ".review-checks.json が無い" in r.stderr
@@ -512,7 +512,7 @@ def test_unhanded_rows_are_named_on_init_and_status_until_seen(tmp_path):
         loop("next", "--dir", str(tmp_path / "none"), env=env)
     loop("intake", "--what", "判定が揺れた", "--data-dir", str(data))
     board = tmp_path / "st"
-    r = loop("init", "--loop", "review-loop", "--request", "検査", "--dir", str(board), "--no-engine-runners",
+    r = loop("init", "--loop", "review-loop", "--request", "検査", "--dir", str(board),
              "--validator", str(REPO / "convergence-loops" / "scripts" / "review-record.py"), env=env, cwd=tmp_path)
     assert r.returncode == 0, r.stderr
     [note] = [n for n in json.loads(r.stdout)["notes"] if "失敗の記録" in n]

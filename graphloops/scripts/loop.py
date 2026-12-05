@@ -4,7 +4,6 @@
 使い方（回す側が呼ぶ順）:
     loop.py init   --loop research-loop --request @依頼.md [--document 文書] [--input k=v ...] [--thickness 標準]
                    [--decider <graph の thickness.deciders の値>] [--unattended] [--stop-after-round N] [--dir <置き場>] [--validator <path>]
-                   [--no-engine-runners]            # 回す側のノードを会話がこなす（既定は engine が起動する——回し役の要らない回し方。消す予定）
                    [--unfenced-delegates <理由>]   # 任せ先を sandbox で縛らない（人が明示したときだけ）
     loop.py run    [--dir] [--foreground]               # 回し手が engine の起動できるノードを回し続け、止まる所でだけ戻る（前景で打つ。下の終了コード）
     loop.py resume --reason <理由> (--stop-after-round N | --no-stop-after-round)   # init --stop-after-round で止めた run を次の周へ進める
@@ -77,12 +76,12 @@ def build_parser():
     s.add_argument("--dir")
     s.add_argument("--validator")
     s.add_argument("--lang")
-    s.add_argument("--engine-runners", action=argparse.BooleanOptionalAction, default=None,
+    s.add_argument("--engine-runners", action="store_true",
                    help="回す側のノード（修正・修正案・手直し・基準点・前提・目的・報告・局所レビューなど、任せ先を持たないノード）も engine が claude -p で"
-                        "起動する（既定。loop.py run が止まる所でだけ戻る）。--no-engine-runners で会話がこなす道を選ぶ（人の決定 2026-09-27 で消す予定）")
+                        "起動する（既定なので付けなくても同じ。盤面に旗で選んだと残るだけ。loop.py run が止まる所でだけ戻る）")
     s.add_argument("--unfenced-delegates", metavar="REASON",
-                   help="任せ先（delegate）を sandbox で縛らずに起動する（回し役なしの run は engine が sandbox の外で、--no-engine-runners の run は"
-                        "回す側が Agent ツールで起動する。人が run ごとに明示したときだけ。理由は盤面に残る）")
+                   help="任せ先（delegate）を sandbox で縛らずに起動する（engine が sandbox の外で起動する。人が run ごとに明示したときだけ。"
+                        "理由は盤面に残る）")
     s.set_defaults(fn=c.cmd_init)
 
     for name, fn in (("next", c.cmd_next), ("status", c.cmd_status), ("record", c.cmd_record), ("finalize", c.cmd_finalize)):

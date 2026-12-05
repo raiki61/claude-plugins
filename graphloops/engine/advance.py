@@ -637,7 +637,7 @@ def emit_instance(b, nid, item=None, suffix="", attempt=1, engine_fallback=None)
         inst["skills"] = skills
     if runner and n.get("delegate"):
         # 回す側のノードのうち、自分の文脈で抱えずに小さな役へ任せてよいもの。engine が起動する（launch。既定は sandbox の中）。
-        # 人がチェックを外した run は外した形で起動し、前の版の盤面と --no-engine-runners の run だけ launch を付けず、回す側が Agent で起動する
+        # 人がチェックを外した run は外した形で起動し、前の版の盤面だけ launch を付けず、回す側が Agent で起動する
         inst["delegate"] = n["delegate"]
         if b.state.get("unfenced_delegates"):
             inst["unfenced"] = b.state["unfenced_delegates"]
