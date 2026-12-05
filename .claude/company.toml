@@ -75,9 +75,9 @@ effort = "high"   # コード（gates のフック・CI・ルートの tests/）
 id = "convergence"
 name = "見直し"
 lifetime = "until-idle"   # 持ち主 2026-10-17 承認。受付 813bb8
-description = "convergence-loops と graphloops の直し（レビュー・調べ・初見読みなどの収束の工程と、そのグラフ）"
+description = "convergence-loops の直し（レビュー・調べ・初見読みなどの収束の工程と、記録の検証器）"
 role = "担当"
-effort = "high"   # コード（graphloops の Python とグラフ）と、レビューの工程の判断
+effort = "high"   # コード（記録の検証器の Python）と、レビューの工程の判断
 
 [[skills]]
 id = "attention"
@@ -240,7 +240,7 @@ Language: everything the owner reads (delivery summaries, questions, docs, commi
 # terms: english-end
 [roles.settings]
 permissions = { deny = ["Artifact", "Workflow", "ScheduleWakeup", "SendFeedback", "ReportFindings", "AskUserQuestion", "EnterWorktree"] }
-enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "graphloops@raiki61" = false, "works@raiki61" = false, "works-factory@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
+enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "works@raiki61" = false, "works-factory@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
 skillOverrides = { dataviz = "off" }
 # 会話がこの長さ（トークン）に達したら自動で縮める（compact）。1M の窓のモデルは既定では約 967K まで縮めず、長い会話の読み直しが費用の大きな分を占めた
 # （最長は作業「割り振り：止まった担当を戻す」の 96.4 万トークン・$80。https://code.claude.com/docs/en/model-config "Models running with a native 1M window compact before the window fills, at about 967K tokens by default."）。
@@ -333,7 +333,7 @@ Language: everything the owner reads (delivery summaries, questions, docs, commi
 # terms: english-end
 [roles.settings]
 permissions = { deny = ["Artifact", "Workflow", "ScheduleWakeup", "SendFeedback", "ReportFindings", "AskUserQuestion", "EnterWorktree"] }
-enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "graphloops@raiki61" = false, "works@raiki61" = false, "works-factory@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
+enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "works@raiki61" = false, "works-factory@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
 skillOverrides = { dataviz = "off" }
 # 会話がこの長さ（トークン）に達したら自動で縮める（compact）。1M の窓のモデルは既定では約 967K まで縮めず、長い会話の読み直しが費用の大きな分を占めた
 # （最長は作業「割り振り：止まった担当を戻す」の 96.4 万トークン・$80。https://code.claude.com/docs/en/model-config "Models running with a native 1M window compact before the window fills, at about 967K tokens by default."）。

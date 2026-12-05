@@ -14,7 +14,7 @@ R1 で、ここではない。記録に載らない懸念の有無も今も人�
 使い方:
     python3 review-record.py [--json] <記録のディレクトリ>
 
-`--json` を付けると、標準出力に JSON の 1 個だけを出す（プログラムが読む口。graphloops の review-loop が使う）:
+`--json` を付けると、標準出力に JSON の 1 個だけを出す（プログラムが読む口）:
 `{"exit": <終了コード>, "stop": <止める訳のキー か null>, "text": <付けないときに出す人向けの文>}`。
 stop は STOP_KEYS のキー（"premise_escalate"・"work_exhausted"）で、人向けの文から拾わせない——文言を直すと読む側の
 行き先が黙って変わる（docs/standards/machine-readable-values.md の決まり 1）。終了コードと stderr は付けないときと同じ。
@@ -197,7 +197,7 @@ LABELS = ("block", "suggest", "nit", "question", "info")
 # 一度に外れる）だった。実測: thrash が 3 本のどこにも属さず、origin に何を書いても通り、
 # 帰属と stuck の縛りを同時に外せた。表なら、種類を足して域を書き忘れた時点で下の検査が落ちる。
 # 域: unit=units の key ／ material=素材名 ／ review=R1〜R4 ／ none=出どころを持たない。
-# 「聞く時」の分岐を外のツール（graphloops の rules 等）が読めるように定数で持つ。**文言を直すときはここを直す**
+# 「聞く時」の分岐を外のツールが読めるように定数で持つ。**文言を直すときはここを直す**
 # ——本文に生リテラルで書くと、読む側が部分一致で写しを持ち、文言を変えた周に分岐が黙って倒れる。
 # 止める訳のキー → 人向けの文。**読む側は --json の stop（キー）を読み、文を読まない**——文言はここで自由に直してよい。
 STOP_PREMISE = "前提不成立が確定（escalate）"
@@ -209,7 +209,7 @@ _stop = None   # main が決めた止める訳のキー（--json の stop に出
 def bullet(s):
     """1 項目を `  - ` の行として組む。**役の自由文が何行でも、2 行目以降は字下げして続ける。**
 
-    以前は読む側（graphloops の rules の stop_branch）が「行頭が空白でない行」だけを判定行として読んでいた（今は --json の stop を読む）。
+    以前は読む側（2026-12-06 に消した graphloops の rules の stop_branch）が「行頭が空白でない行」だけを判定行として読んでいた。
     人が読む出力でも、項目の自由文が見出しの行に見えないように字下げは続ける。
     その成立条件は「印字に埋まる自由文が行頭を作らないこと」で、**条件を満たす場所はここ 1 か所**
     ——書く側（記録に文字列を置く 19 のノード）を 1 つずつ覆う形では、覆いの外が残る（実測 2026-09-13:
@@ -272,8 +272,8 @@ QUESTION_FIELDS = ("key", "kind", "status", "reason", "resolution", "options", "
 
 
 def origin_not_awaiting(q, materials):
-    """未決の問いの出どころが素材なのに、その素材が今 awaiting_human でないか（**規則の正本**。graphloops の rules も
-    フィールドを書いた時点でこの 1 本を呼ぶ——写しを持つと片方だけ変わる）"""
+    """未決の問いの出どころが素材なのに、その素材が今 awaiting_human でないか（**規則の正本**。2026-12-06 に消した graphloops の rules も
+    フィールドを書いた時点でこの 1 本を呼んでいた——写しを持つと片方だけ変わる）"""
     k = QUESTION_KINDS.get(q.get("kind"))
     if not k or k.domain != "material" or q.get("status") not in ASKING:
         return False
@@ -609,7 +609,8 @@ def is_open(u):
 # **判定役が書くフィールド（units と questions）だけで決まる規則は、違反の文の一覧を返す述語にして置く。** 検証器は周の最後に
 # 1 度だけ当たるので、式が関数の本文に埋まっていると、graphloops の rules が判定の受け付け（役に返させ直せる時点）で
 # 同じ規則を当てられず、判定のノードを済ませた後の記録の段で初めて止まった（実測 2026-09-24 の stuck_unlisted）。
-# 判定の時点で当てる述語の一覧の正本は JUDGE_TIME_RULES、当てない規則の理由は FAIL_LAYERS（どちらも下）。
+# 判定の時点で当てる述語の一覧（JUDGE_TIME_RULES）と当てない規則の理由の表（FAIL_LAYERS）は、読む側の graphloops の rules と
+# pytest を 2026-12-06 に消したので外した（読む者の無い表は 2 つ目の正本として腐る）。述語の形は残す。
 def settled_state_errors(q, units):
     """決着した問い（decided / resolved）の状態が、出どころのユニットがまだ開いているかと食い違っていないか。
     2 軸目（出どころの欠陥が開いて残っているか）はフィールドにせず記録から判定する（QUESTION_STATUS の注記）——書き手の申告に
@@ -649,28 +650,6 @@ def dropped_questions(prev_questions, questions):
             for q in prev_questions if q.get("status") in TRACKED and q.get("key") not in now_q]
 
 
-# 判定の時点（graphloops の rules の、判定のノードの受け付け）でも当てる述語。rules は validator_module が返すこのモジュールの
-# 属性として呼ぶ（写さない）。一覧に在る名前を rules が呼んでいることは graphloops の pytest（test_review_rules）が見る
-JUDGE_TIME_RULES = ("settled_state_errors", "reopened_without_evidence", "dropped_questions",
-                    "stuck_unlisted", "origin_not_awaiting")
-# fail を呼ぶ関数ごとに、その規則が判定の時点に届いているか・届かない理由。fail を持つ関数とこの表の鍵が一致することは
-# graphloops の pytest が AST で見る（関数を足して表を書き忘れると赤）。棚卸しの粒度は関数で、文言ごとではない——
-# 文言は直すたびに変わり、表が 2 つ目の正本として腐る
-FAIL_LAYERS = {
-    "require_fields": "フィールドの有無と型。判定のノードの返答は engine が schema（required と型）で先に当てる。素材と R1〜R4 のフィールドは判定の後に書かれる",
-    "validate_carry": "持ち越しの from_round。素材と R1〜R4 は判定の後に書かれ、判定の時点に入力が無い",
-    "validate": "記録の最上位・素材・R1〜R4・units の形。units の label・disposition・defer の理由は judge_output が LABELS で当てる。"
-                "units の key の重複も judge_output が当てる。ほかは判定の時点に入力が無い（記録を組むのは engine）",
-    "validate_questions": "問いの台帳の 1 周内の整合。種類・状態・状態ごとのフィールド・options・depends・開き禁止・出どころの域は judge_output が"
-                          "語彙を import して当てる。決着の状態と出どころの開きは settled_state_errors、素材を出どころにする人待ちは "
-                          "origin_not_awaiting（check_record。全部の done）。key の欠けは graph の schema、判定役が書いた行どうしの key の重複は "
-                          "judge_output が当てる。判定の後に機械が足す行（premise_question・周の記録の段）との重複は検証器だけ",
-    "validate_against": "前の周との突合。base と持ち越しの連鎖は判定の時点に入力が無い。defer の再浮上は reopened_without_evidence、"
-                        "問いの連続は dropped_questions（どちらも履歴を読む判定のノード）。台帳が動いた周の R1 は判定の後の R1 のフィールド",
-    "question_origins_exist": "未決の問いの出どころの実在。judge_output が targets で units と defer 台帳に当てる",
-    "load_dir": "記録のディレクトリの名前と連番。記録を書くのは engine（周の記録の段）で、判定役は書かない",
-    "main": "引数の形と、3 周続く [block] の振り分け（stuck_unlisted。履歴を読む判定のノードで当てる）",
-}
 
 
 def validate_against(rec, prev, carried=None):

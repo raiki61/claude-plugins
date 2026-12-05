@@ -1,9 +1,0 @@
-{
- "command": {
-  "exit": 2,
-  "out": "",
-  "err": "NG light は依頼者が明示に指定した場合だけ——依頼者がそう言ったときに限り --decider requester を添えて init する\n"
- },
- "record": {},
- "board": {}
-}

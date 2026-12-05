@@ -1,6 +1,0 @@
-{
- "description": "S5 統合（BLOCKS.md セクション 3）。判定を文書へ統合する",
- "nodes": [
-  "p2.integrate"
- ]
-}

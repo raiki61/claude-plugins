@@ -20,7 +20,7 @@
 #
 # 使い方: bash comment-ratio.sh [--json] <BASE の SHA> [<比較先の ref>]
 #   比較先を省略すると作業ツリーと比べる。
-#   --json を付けると、標準出力に JSON の 1 個だけを出す（プログラムが読む口。graphloops の review-loop が使う）:
+#   --json を付けると、標準出力に JSON の 1 個だけを出す（プログラムが読む口）:
 #   {"scalars": {"added_lines": N, "comment_lines": N[, "comment_ratio_pct": N]}, "unmeasured": [未計測のファイル]}
 #   comment_ratio_pct は追加行が 0 のときだけ無い。付けないときの `scalars: k=v` の行は人と手順書の writer が読む物で、
 #   プログラムに読ませない（docs/standards/machine-readable-values.md の決まり 1）。

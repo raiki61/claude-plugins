@@ -122,11 +122,9 @@ If you put a `REVIEW.md` at the root of the target repository, the perspectives 
 /research-loop <what to look into>   to firm up a design document's grounds, choose a technology, or weigh approaches
 /doctor-loop                         when you want to dig up improvement candidates from the current state, without waiting for a change
 /firstread-loop <the reader's task>  after finishing a document, when you want to check it gets through
-
-/research-graph <what to look into>  the executable version of the same research
 ```
 
-**Which to use**: the 4 above (prose) are the default. `/research-graph` (graphloops) is a version where a machine runs the same loop, and **the record of the run stays on disk** (it can resume across context compaction; the order of steps, so a step runs only after the steps it depends on; limits; and checks that nothing was silently skipped are enforced by the machine). Use it if you need any of these: getting a long run through, running the record through the validator afterwards, or several people following the same run. For an everyday check that ends in one pass, the 4 prose commands are enough. The machine-run review `/review-graph` (graphloops) was removed on 2026-10-19; for a machine-run review, use `/works-factory`.
+For a review that a machine runs step by step, use `/works-factory`. The graphloops plugin, which ran these loops as graphs (`/research-graph`, and `/review-graph` until 2026-10-19), was removed on 2026-12-06.
 
 
 `/review-loop` is for reviewing code changes, `/research-loop` for calibrating an assessment, and `/firstread-loop` for checking whether a document gets through to its readers. Do not use them the other way around.
@@ -154,14 +152,14 @@ Convergence means, for **2 consecutive rounds**, zero blockers, green CI, and ne
 
 ## Dependencies
 
-**Required**: `git` / Python reachable as `python3`, `python`, a versioned name such as `python3.14` (what uv installs), or `py -3` (the bundled `scripts/run-python.sh` tries them in that order, versioned names from `python3.20` down to `python3.12`, and uses the first that actually runs and is 3.12 or later, so the Windows Microsoft Store stub behind `python3` is skipped) (**3.12 or later**. CI pins and measures one minimum version — a lower bound that is not measured is not declared. It used to say 3.9, but when the local python was newer, syntax that fails only on 3.9 slipped past an all-green run and turned CI red on all 3 OSes (measured 2026-09-13). `graphlib`, used by `graphcheck.py`, was added in 3.9, so that is not the reason for the lower bound; the reason is **that the developer's machine and CI read the same syntax**) / `bash`
+**Required**: `git` / Python reachable as `python3`, `python`, a versioned name such as `python3.14` (what uv installs), or `py -3` (the bundled `scripts/run-python.sh` tries them in that order, versioned names from `python3.20` down to `python3.12`, and uses the first that actually runs and is 3.12 or later, so the Windows Microsoft Store stub behind `python3` is skipped) (**3.12 or later**. CI pins and measures one minimum version — a lower bound that is not measured is not declared. It used to say 3.9, but when the local python was newer, syntax that fails only on 3.9 slipped past an all-green run and turned CI red on all 3 OSes (measured 2026-09-13). The reason is **that the developer's machine and CI read the same syntax**) / `bash`
 
-**What the local review calls** (both `/review-loop` and graphloops' review-loop graph — the graph that `/review-graph` ran before it was removed, kept for the engine's tests; which one calls what is in the Use column):
+**What the local review calls** (`/review-loop`):
 
 | Dependency | Use | When missing |
 |---|---|---|
-| `pr-review-toolkit` plugin | `/review-loop` uses the coordinator `review-pr`. the review-loop graph names the lenses one by one (the source of truth for the list is `p1.local_review.skills` in `graphloops/graphs/review-loop.json`; the machine requires one record row per declared entry) | the "Dependencies and how you obtain them" section above is the source of truth |
-| built-in `/code-review` | local defect review (P1 of the review-loop graph; `/review-loop` stays on `review-pr`) | bundled with Claude Code itself. A plugin with the same name also exists, so in environments that have it installed the names can collide |
+| `pr-review-toolkit` plugin | `/review-loop` uses the coordinator `review-pr` | the "Dependencies and how you obtain them" section above is the source of truth |
+| built-in `/code-review` | local defect review (`/review-loop` stays on `review-pr`; `/code-review` is for running it by hand) | bundled with Claude Code itself. A plugin with the same name also exists, so in environments that have it installed the names can collide |
 | built-in `/simplify` | local review for quality (reuse, simplification, efficiency) | bundled with Claude Code itself |
 | built-in `/security-review` | when the change touches authentication, data handling, or external I/O | same as above |
 | `gh` CLI | conflict check against concurrent PRs | on other hosts, substitute the equivalent command. If it cannot be substituted, the loop is made to report "could not check" |

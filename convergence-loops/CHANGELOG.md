@@ -6,6 +6,12 @@ convergence-loops（`/review-loop`・`/research-loop`・`/doctor-loop`・`/first
 
 ## [Unreleased]
 
+### Changed
+
+- graphloops のプラグインを 2026-12-06 に消したのに合わせて、graphloops への案内を外した。`/research-loop` の description・review-loop と doctor-loop と research-loop の道具の手順（「機械が外す形は graphloops の cli モード」）・README から `/research-graph` の案内を外し、機械が段ごとに回すレビューは `/works-factory` を案内する。
+- `scripts/dep-names.py` は、調べる置き場を省いたとき、このプラグインのルートだけを調べる（隣の graphloops の graphs/・prompts/・skills/ は調べない）。
+- `scripts/review-record.py` から、graphloops の rules と pytest だけが読んでいた表 `JUDGE_TIME_RULES`・`FAIL_LAYERS` を消した。検証器の判定と出力は変わらない。
+
 ## [0.60.0] - 2026-12-06
 
 ### Changed
