@@ -824,7 +824,7 @@ compact（会話の文脈を要約に縮める操作）の計画 works-dispatch/
 
 ### 残した物（試験の件数でない）
 
-- 到達の数の定数（graphloops の `VOCAB_REACHED` と `EXPECTED_SIM_REACHED`）。テストの数でなく、筋書きがどの値まで届いたかの数で、2026-10-01 から直した commit は無い。消すかは持ち主に問う（頼み 475769 の納品の残った疑問）。
+- 到達の数の定数（graphloops の `VOCAB_REACHED` と `EXPECTED_SIM_REACHED`）。テストの数でなく、筋書きがどの値まで届いたかの数で、2026-10-01 から直した commit は無い。消すかは持ち主に問う（頼み 475769 の納品の残った疑問）。（2026-12-05 に、数でなく届くはずの値の一覧に替えた。下の頼み 613c1d）
 - 下限の検査（「72 件以上」など）、works-dispatch の tests/parallel.py の照合、語と機械が読む値の決まりの基準（scripts/terms-baseline.json など）。手で上げ下げする等値の数ではない。
 
 ## 頼み c2aa8f（2026-11-18、main に入れるゲートで shellcheck を回す）
@@ -837,3 +837,15 @@ compact（会話の文脈を要約に縮める操作）の計画 works-dispatch/
 - 版は CI と同じ shellcheck-py 0.11.0.1。PATH に同じ版の shellcheck が在ればそれを使い、無ければ uvx で取る。uv は CONTRIBUTING.md が手元の pytest に使う道具で、新しく入れる物ではない。版のずれは tests/run.sh の `SHELLCHECK_PIN_OK` が赤にする。
 - 見るのは変わった .sh だけでなく全部の .sh（直さない写しの superpowers だけ外す。tests/run.sh の前の形と同じ）。CI の段とほぼ同じ範囲にして、手元で緑・CI で赤の差を作らないため。2026-11-18 の実測で 34 本に約 15 秒、軽い検査の全体は約 9 秒から約 25 秒になった（「数十秒」の内）。
 - 同じ版を用意できない機械（uv が無い・PyPI に届かない）では、見送りの行を出して止めない。前からの決まり（tests/run.sh は手元に shellcheck が無ければ見送り、CI がどの OS でも回す。CONTRIBUTING.md の「shellcheck は CI だけが段として回す」）と同じにした。
+
+## 頼み 613c1d（2026-12-05、到達の数の定数を一覧に替え、毎週の変異テストの CI を止める）
+
+きっかけ: 持ち主「あとは、技術的に悩んでたり聞かれてることは、GoogleのSREとか見て決めれるやつは決めて」。my_notes の作業の部署（頼み cc39cf）が、この会社が持ち主に出していた問いのうち 2 件を世間の標準で決め、点検に直しを頼んだ。
+
+### 決めた事と根拠
+
+- 到達の数の定数（graphloops の `VOCAB_REACHED` 2 本と `EXPECTED_SIM_REACHED`）を、届くはずの値の一覧に替えた。突合は値の集合が等しいか（parallel.judge の `same`、fence.py の `!=`）で、一覧に在って届かない値（筋書きが縮んだ）と、届いたが一覧に無い値（足したのに一覧を直していない）の両方を赤にし、赤の行に両方の値を出す。数の定数は、1 つ届かなくなり別の 1 つが新しく届くと数が合ったまま通ったので、守る範囲は前より広い。根拠は my_notes の reference/secondary/testing/test-scope-shrink-guards-without-hand-fixed-counts.md（Jest の snapshot は参照と一致しなければ赤にし、変更が意図か参照を直すかを人が決める https://jestjs.io/docs/snapshot-testing ）。
+- 一覧の最初の値は、手元で台本を回さず（ADR 0077）、main の CI の緑の run 47485980226（commit 8e313568。その後 graphloops の変更は無い）の組の名簿（成果物 gl-shard-*）の和集合から取った。ubuntu と windows で同じ値だった。`EXPECTED_SIM_REACHED` の 2 値は test_harness.py の test_drivers_agree が回す 2 つの口（cli・inproc）。
+- 毎週 3 OS で全腕を撃つ変異テストの CI（.github/workflows/mutation.yml の schedule）を止めた。手で起動する口（workflow_dispatch）は残す。週の回は 2026-11 の 5 回のうち 4 回が赤で、直しが追いついていなかった。誰も見ない失敗の知らせは知らせとして働かない（Google SRE の本の Monitoring Distributed Systems https://sre.google/sre-book/monitoring-distributed-systems/ ）。続けるなら Google の形（変えた所だけを壊してレビューに出す。https://arxiv.org/abs/2102.11378 ）に替える。決めは ADR 0020 の「見直し」に書いた。
+- CI の見張り（tests/ci-watch.py）の止まった定期の検査は、workflow のファイルに schedule の起動が在る物だけに当てるようにした。schedule を外した workflow を「定期の run が止まっている」と知らせないため。
+

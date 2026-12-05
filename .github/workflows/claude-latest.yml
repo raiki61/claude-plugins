@@ -8,7 +8,7 @@ name: claude-latest
 # **依存先の最新との照合も同じ形でここに置く**（job の dep-names-latest。依存先の pr-review-toolkit の今の main と、呼んでいる名前を照合する。頼み 789e33）。
 # 形は Anthropic の anthropic-sdk-typescript の ecosystem-tests.yml（定期の起動で、依存の最新の版との組み合わせを見る）と同じ:
 # https://github.com/anthropics/anthropic-sdk-typescript/blob/main/.github/workflows/ecosystem-tests.yml
-# schedule は、60 日間リポジトリに活動が無いと GitHub が止める。止まったかは CI の見張りが見る（mutation.yml の頭の注と同じ）
+# schedule は、60 日間リポジトリに活動が無いと GitHub が止める。止まったかは CI の見張り（tests/ci-watch.py）が見る
 on:
   schedule:
     - cron: "41 4 * * 3"

@@ -359,14 +359,19 @@ def reopen_after_close():
 
 def age():
     d = setup()
+    # 定期の run を見るのは、リポジトリのファイルの on に schedule が在る workflow（claude-latest.yml）だけ
     wfs = [{"id": 3, "name": "cover-moved", "path": ".github/workflows/cover-moved.yml", "state": "active"},
-           {"id": 2, "name": "mutation", "path": ".github/workflows/mutation.yml", "state": "disabled_inactivity"}]
+           {"id": 2, "name": "claude-latest", "path": ".github/workflows/claude-latest.yml", "state": "disabled_inactivity"}]
     weekly = [r(22, "success", "c", "2026-10-05T03:17:00Z", "schedule"), r(21, "success", "b", "2026-09-28T03:17:00Z", "schedule"),
               r(20, "success", "a", "2026-09-21T03:17:00Z", "schedule")]
     code, out = go(Fake(d, wfs, {2: weekly}))
     check(code == 1 and "gh workflow run cover-moved.yml" in out, f"回っていない workflow を知らせない: {out}")
-    check("disabled_inactivity" in out and "gh workflow enable mutation.yml" in out, f"止められた workflow を知らせない: {out}")
+    check("disabled_inactivity" in out and "gh workflow enable claude-latest.yml" in out, f"止められた workflow を知らせない: {out}")
     check("定期の run が止まっている" in out, f"古い定期の run を知らせない: {out}")
+    # ファイルの on から schedule を外した workflow（test.yml は push の起動だけ）は、外す前の定期の run が古くても止まったと読まない
+    # （2026-12-05 に mutation.yml の schedule を外した。頼み 613c1d）
+    code, out = go(Fake(setup(), [TEST], {1: weekly}))
+    check(code == 0, f"schedule の無い workflow の古い定期の run を止まったと見た: {code} {out}")
     fresh = [r(23, "success", "d", "2026-10-12T03:17:00Z", "schedule")] + weekly
     code, out = go(Fake(setup(), [dict(wfs[1], state="active")], {2: fresh}))
     check(code == 0, f"間隔の内の定期の run を止まったと見た: {out}")

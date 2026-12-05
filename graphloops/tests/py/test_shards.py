@@ -73,19 +73,20 @@ def test_aggregate_judges_in_place_without_shard(monkeypatch):
     for k in parallel.SHARD_ENV:
         monkeypatch.delenv(k, raising=False)
     assert parallel.aggregate("d", "superset", {"a", "b"}, ["a"]) is True
-    assert parallel.aggregate("d", "count", ["a", "b"], 3) is False
-    assert parallel.aggregate("d", "count", ["a", "b", "c"], 2) is False   # 等値（下限に緩めると上げ忘れが黙って通る）
-    assert parallel.aggregate("d", "count", ["a", "a"], 1) is True
+    assert parallel.aggregate("d", "same", ["a", "b"], ["a", "b", "c"]) is False   # 一覧の値が届かない（筋書きが縮んだ）
+    assert parallel.aggregate("d", "same", ["a", "b", "c"], ["a", "b"]) is False   # 一覧に無い値が届いた（足した筋書きを一覧に足し忘れた）
+    assert parallel.aggregate("d", "same", ["a", "c"], ["a", "b"]) is False   # 数は同じでも値が違う（数の定数では通った）
+    assert parallel.aggregate("d", "same", ["a", "a"], ["a"]) is True
 
 
 def test_aggregate_defers_and_finish_writes_manifest(sharded):
-    assert parallel.aggregate("到達", "count", ["b", "a", "a"], 2) is None
+    assert parallel.aggregate("到達", "same", ["b", "a", "a"], ["a", "b"]) is None
     tests = parallel.collect(_ns(4))
     parallel.finish("/x/simulate.py", tests)
     doc = json.loads((sharded / "simulate.json").read_text(encoding="utf-8"))
     assert doc == {"group": "g1", "total": 2, "index": 1, "tests": 2, "ran": ["test_1", "test_3"],
                    "all": ["test_0", "test_1", "test_2", "test_3"],
-                   "deferred": [{"desc": "到達", "kind": "count", "seen": ["a", "b"], "want": 2}]}
+                   "deferred": [{"desc": "到達", "kind": "same", "seen": ["a", "b"], "want": ["a", "b"]}]}
 
 
 def _docs(total=2, group="g1"):
@@ -96,7 +97,7 @@ def _docs(total=2, group="g1"):
         ran = parallel.assign(names, i, total)
         out.append({"name": "counts", "group": group, "total": total, "index": i, "checks": 5, "tests": len(ran)})
         out.append({"name": "sim", "group": group, "total": total, "index": i, "tests": len(ran), "ran": ran, "all": names, "deferred": [
-            {"desc": "到達", "kind": "count", "seen": [f"v{i}"], "want": total},
+            {"desc": "到達", "kind": "same", "seen": [f"v{i}"], "want": [f"v{j}" for j in range(total)]},
             {"desc": "渡し方", "kind": "superset", "seen": [f"n{i}"], "want": [f"n{j}" for j in range(total)]}]})
     return out
 
@@ -149,7 +150,7 @@ def test_cli_merge_reads_dirs(tmp_path, capsys):
         d.mkdir()
         (d / "counts.json").write_text(json.dumps({"group": "g1", "total": 2, "index": i, "checks": 3, "tests": 1}), encoding="utf-8")
         (d / "sim.json").write_text(json.dumps({"group": "g1", "total": 2, "index": i, "tests": 1, "ran": [f"t{i}"], "all": ["t0", "t1"],
-                                                "deferred": [{"desc": "到達", "kind": "count", "seen": ["a"], "want": 1}]}),
+                                                "deferred": [{"desc": "到達", "kind": "same", "seen": ["a"], "want": ["a"]}]}),
                                     encoding="utf-8")
     assert parallel.main(["merge", "--groups", "g1", *map(str, sorted(tmp_path.iterdir()))]) == 0
     assert "SHARDS_OK" in capsys.readouterr().out
