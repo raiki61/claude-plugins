@@ -1,7 +1,7 @@
 <!-- coldread:skip 収束ループのグラフの内部の設計の記録。持ち主とエージェントが保守する -->
 # 収束ループをグラフで表す（読み方）
 
-**graphloops は 2026-12-06 にプラグインごと消した（頼み 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
+**graphloops は 2026-12-06 にプラグインごと消した（頼み 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。`graphloops/` の下のパスとそれを打つコマンド（`graphloops/scripts/graphcheck.py` など）は、今の main には無いので打っても動かない。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
 
 このディレクトリ（`docs/loop-graph/`）の 5 つのファイルの読み方を書いた案内。読み手は、`convergence-loops` のループの仕組みを図で掴みたい人と、グラフ実行版プラグイン `graphloops` を直す人。急ぎの依頼や期限は無く、各ループの文書（`review-loop.md` など）を読む前に、凡例と「規律 → グラフの属性」を引くために使う。
 

@@ -1,7 +1,7 @@
 <!-- coldread:skip review-loop のグラフの内部の設計の記録。持ち主とエージェントが保守する -->
 # review-loop の仕様（人が読む側）
 
-**graphloops は 2026-12-06 にプラグインごと消した（頼み 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
+**graphloops は 2026-12-06 にプラグインごと消した（頼み 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。`graphloops/` の下のパスとそれを打つコマンド（`graphloops/scripts/graphcheck.py` など）は、今の main には無いので打っても動かない。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
 
 ## 何の文書か
 

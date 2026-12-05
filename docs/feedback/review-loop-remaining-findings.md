@@ -1,7 +1,7 @@
 <!-- coldread:skip review-graph の実走から残った指摘の内部の記録。持ち主とエージェントが保守する -->
 # review-graph（graphloops）の残タスク
 
-**graphloops は 2026-12-06 にプラグインごと消した（頼み 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
+**graphloops は 2026-12-06 にプラグインごと消した（頼み 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。`graphloops/` の下のパスとそれを打つコマンド（`graphloops/scripts/graphcheck.py` など）は、今の main には無いので打っても動かない。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
 
 graphloops の review-graph（`graphs/review-loop.json` を engine で回すレビューループ）について、まだ片づいていない作業の一覧。続きの作業を拾う人が、どれが残っていてどこまで進んだかを知り、次に手を付ける物を選ぶための控え（各セクションの見出しの括弧に今の状態を書く）。
 散文版の `/review-loop`（convergence-loops）の話ではない（検証器 `scripts/review-record.py` と REVIEW.md は両方が共有するので、

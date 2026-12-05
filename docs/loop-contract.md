@@ -1,7 +1,7 @@
 <!-- coldread:skip 収束ループの構造を変える保守の人とエージェント向けの内部の設計の記録。持ち主とエージェントが保守する -->
 # 収束ループの契約——構造を変えるときに壊してはいけないもの
 
-**graphloops は 2026-12-06 にプラグインごと消した（頼み 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
+**graphloops は 2026-12-06 にプラグインごと消した（頼み 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。`graphloops/` の下のパスとそれを打つコマンド（`graphloops/scripts/graphcheck.py` など）は、今の main には無いので打っても動かない。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
 
 **読む人**: `convergence-loops` の 4 本のループの構造（グラフ・手順書・検証器）を変える人と、隣に新しいコマンドを作る人だけ。構造を変えないなら読む必要は無い。決めてほしいことは無く、構造を変える前に引く参照の一覧である（することは下の「読み手にしてほしいこと」）。
 
