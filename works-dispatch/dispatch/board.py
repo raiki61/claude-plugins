@@ -318,8 +318,8 @@ def model(rows, view, now, inboxes=(), notes=(), read=_read):
     - goals（目標）: 開いている持ち主の目標（親の無い物）。子の目標と、結んだ頼みの木を付ける。並びは order → due → 立てた順。
     - tracking（AI が追っている物）: 開いている source ai の目標（親の無い物）と件数。
     - single（単発の頼み）: どの目標にも割り振られていないか、割り振った目標の一番上が閉じた（completed・retired）頼みの木のうち、
-      済・取り消しでない頼みを、ルートの頼みか、ほかの済・取り消しでない頼みの下に当たらない物を頭にして出す（済んだ頼みの下で
-      動いている頼みは頭に出る）。下の頼みは木で付ける。更新の新しい順。
+      済・取り消しでない頼みを、ほかの済・取り消しでない頼みの木（済んだ頼みを挟んでも辿る）に入らない物を頭にして出す（済んだ頼み
+      の下で動いている頼みは、上に動いている頼みが無ければ頭に出る）。下の頼みは木で付け、1 つの頼みは 1 度だけ出す。更新の新しい順。
     - done（済）: 済・取り消しの頼みと、completed・retired の目標。新しい順に DONE_LIMIT 件と、切る前の全件数（total）。
     頼みの項目の key（受付と状態）は、ページが入力待ちと済を 1 度だけ知らせるための鍵（設計 5「知らせ」）。"""
     qs = questions(rows, view, read)
@@ -336,8 +336,17 @@ def model(rows, view, now, inboxes=(), notes=(), read=_read):
     placed = {i: g for i, g in owner.items() if goals[G.top_of(goals, g)]["status"] in G.OPEN}
     asks = _Asks(view, state, open_q, files_of(rows), placed)
     newest = lambda i: -(tasks[i].get("updated") or 0)
-    live = [i for i in tasks if i not in placed and state[i] not in (COMPLETED, CANCELED)]
-    under = {k for i in live for k in _below(tasks[i])}   # 動いている結ばれていない頼みの下に当たる物（その木の中で出る）
+    live = sorted((i for i in tasks if i not in placed and state[i] not in (COMPLETED, CANCELED)), key=newest)
+    under, stack = set(), [k for i in live for k in _below(tasks[i])]
+    while stack:   # 動いている結ばれていない頼みの木（_Asks.tree が辿るのと同じ、結ばれていない下の頼み）に入る物。済んだ頼みを挟んでも辿る
+        k = stack.pop()
+        if k in tasks and k not in placed and k not in under:
+            under.add(k)
+            stack.extend(_below(tasks[k]))
+    single, seen = [], set()
+    for i in [i for i in live if i not in under] + live:   # 後ろの live は、互いの下に当たる輪で頭が無いときの逃げ（seen で 1 度だけ）
+        if i not in seen:
+            single.append(asks.tree(i, None, seen))
     tops = sorted((g for g in goals.values() if g["status"] in G.OPEN and not g["parent"]), key=G.sort_key)
     today = datetime.date.fromtimestamp(now)
     due = [g for g in goals.values() if g["source"] == G.OWNER and g["status"] in G.OPEN
@@ -360,8 +369,7 @@ def model(rows, view, now, inboxes=(), notes=(), read=_read):
                      "promote": promote},
             "goals": [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.OWNER],
             "tracking": {"count": len(tracking), "goals": tracking},
-            "single": [asks.tree(i, None, set()) for i in sorted((i for i in live if i in view["roots"] or i not in under),
-                                                                 key=newest)],
+            "single": single,
             "done": {"items": done[:DONE_LIMIT], "total": len(done)},
             "inboxes": [{"path": x, "company": company_of_inbox(x)} for x in inboxes], "notes": list(notes)}
 
