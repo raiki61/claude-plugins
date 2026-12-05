@@ -76,7 +76,7 @@
     - コマンドは 1 行（頭と根拠の 1 件ずつを base64 の語にする）。here-document の複数行のコマンドは規則に当たらず、`dontAsk` で拒まれた（guided-resolver の PR 2574・2594 のヘッドレスの回で、引用の全部が照合されずに残った）。
     - path は prep の `quoteCheck` の物。規則の中で意味を持つ字（空白・かっこ・`*` など。graphloops の `engine/role_run.py` の `RULE_UNSAFE`）が在れば、この規則を足さない。
     - 足さなかったとき・規則が当たらなかったときは、照合のコマンドが拒まれ、根拠は照合していない物（`counts.quotes.unchecked`）として残る。
-    - 1 行のコマンドにこの規則が当たるのは、`claude -p` の haiku の 1 体で `dontAsk` のまま確かめた（頼み 23f909）。Workflow の中の Quotes で通るかは、下の確かめの 2 で見る。
+    - 1 行のコマンドにこの規則が当たるのは、`claude -p` の haiku の 1 体で `dontAsk` のまま確かめた（タスク 23f909）。Workflow の中の Quotes で通るかは、下の確かめの 2 で見る。
   - ファイルへの書き込みは、どの段にも許さない（前は W11 のために `Edit(//<記録のフォルダ>/**)` を許していた。記録は台本が書く）。
   - Bash の `git show`・`git blame`・`git log`・`git diff`・`git cat-file`・`git ls-files`・`git rev-parse`
   - `gh pr view`・`gh pr diff`・`gh pr list`・`gh issue view`・`gh issue list`・`gh search`
@@ -88,7 +88,7 @@
 - **モデルの照合**: 出力の JSON の `modelUsage`（使ったモデルごとの使用量）に、許すモデルに無いモデルが在れば、報告に書く（台本の出力の `models.unexpected`）。
   - 許すモデルは、段の表（[設計書](my-turn-workflow-design.md)のセクション 9。my-turn-dig.js の段ごとのモデルの表と同じ物で、opus・sonnet・haiku）のモデルと、args の `models`（段ごとにモデルを替える上書き。既定では渡さない）に書いたモデル。
   - 回った段（数えの `started` が 1 以上）のモデルのうち、`modelUsage` に無かった物は `models.expectedMissing` に出す。
-  - my_notes の納品のゲートの `deliver_check.check_model` は、1 つのモデルだけを許す照合。これは複数のモデルを許すように広げた物。
+  - my_notes の結果報告のゲートの `deliver_check.check_model` は、1 つのモデルだけを許す照合。これは複数のモデルを許すように広げた物。
   - `modelUsage` のキーは、モデルの完全な名（`claude-opus-5-5` など）。
   - 表の別名（opus・sonnet・haiku）を完全な名に当てる対応表（`ALIAS`）は、台本 `my-turn-headless.py` に持つ。
   - 完全な名が、別名の接頭辞（`claude-opus` など）を含むかで照合する。
@@ -116,7 +116,7 @@
   - 駄目だった物ごとに、次の手に戻す。
   - どの点でも、駄目だった回は「測れなかった」と書いて走らせ直さない。
 - **走らせ直したいとき**: 直した版を確かめる回は、司令塔に問う。
-  - 司令塔は、持ち主の別のリポジトリ my_notes に在る、持ち主への中継と部署への頼みの振り分けをする部署。
+  - 司令塔は、持ち主の別のリポジトリ my_notes に在る、持ち主への中継と部署へのタスクの振り分けをする部署。
   - 根拠は、このリポジトリの直下（ルート。問いのルートとは別）の CLAUDE.md の「判断の線」。
   - その決まり: 試しは前の版と直した版の 1 対まで。それより多く走らせたいときは、何を確かめるか・何回・見込みの額を添えて、走らせる前に司令塔に問う。
 

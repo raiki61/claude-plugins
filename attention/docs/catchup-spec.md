@@ -359,7 +359,7 @@ head の commit が有れば git、無ければ `gh pr diff` と GitHub の comp
 
 - 描いた後、既定では開かず、path を出すだけにする（持ち主が端末でクリックして開く）。VS Code はフォーカスを取らずに開く口を
   持たず、開くと持ち主が打っていた端末から入力が奪われる（持ち主 2026-12-01「vscodeのフォーカス取らないようにできますか」。
-  頼み 415e63）。確かめた事実: `code` の CLI の選択肢と、CLI が窓へ送る open の項目（`fileURIs`・`forceReuseWindow` など）に
+  タスク 415e63）。確かめた事実: `code` の CLI の選択肢と、CLI が窓へ送る open の項目（`fileURIs`・`forceReuseWindow` など）に
   フォーカスの指定が無い。既存の窓に開くときは窓にフォーカスを移す（`windowsMainService` の `doOpenFilesInExistingWindow`）。
   拡張 Simple HTML Viewer にも `preserveFocus` の設定や URI の受け口が無い（code 1.148.0・拡張 0.1.0）
 - `ATTENTION_CATCHUP_OPEN=1` のときだけ VS Code で開く（`0` と未設定は開かない）。CLI は PATH の `code`、無ければ
@@ -379,7 +379,7 @@ head の commit が有れば git、無ければ `gh pr diff` と GitHub の comp
   file に当たる。拡張のスクリプトは信頼したワークスペースで動く（既定の `simpleHtmlViewer.activeContent: trustedWorkspaces`）
 - ページ（報告と一覧）は外のサイトから何も読まない。head の先頭近くの CSP の meta（`default-src 'none'`）で塞ぎ、許すのは
   ページの中に直に書いたスクリプトと style（`'unsafe-inline'`）だけ。信頼したワークスペースでは拡張の CSP が `https:` を許すので、
-  外を塞ぐのはページの側の CSP（受付 e07d56。持ち主が 2026-10-31 に決めた直しの頼みの受付番号）。拡張が head の先頭に足す stylesheet は
+  外を塞ぐのはページの側の CSP（タスク e07d56。持ち主が 2026-10-31 に決めた直しのタスク番号）。拡張が head の先頭に足す stylesheet は
   この meta より前に入るので CSP の対象にならず、body の末尾に足す zoom のスクリプトは `'unsafe-inline'` で通る。どちらも
   CSP に塞がれず動く
 - 見る順の落ち方（path をクリックして開いたとき、または `ATTENTION_CATCHUP_OPEN=1` で開いたとき）: VS Code の拡張で
