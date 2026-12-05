@@ -65,6 +65,15 @@ def _company_of_file(path):
     return None
 
 
+def _last_holder(item):
+    """箇条の 1 件の、最後に始まる「担当者:」の当たり。finditer は重ならない当たりしか返さず、問いが「担当者:」の字を含むと最初の当たりが
+    行末まで食って持ち主の字を取り違えるので、始まりを 1 字ずつ送って探し直す。"""
+    last, pos = None, 0
+    while (m := deliver.HOLDER_RE.search(item, pos)):
+        last, pos = m, m.start() + 1
+    return last
+
+
 def owner_questions_of(text):
     """納品の要約のファイルから、担当者が持ち主の残った疑問の並び [(choose か confirm, 問い)]。受付箱に置いた要約は、頭書きの [[open]] を
     本文の「## 残った疑問」の箇条（`- 問い 担当者: 持ち主（価値で選ぶ）`）に直してあるので、そこを台帳の holders と同じ割り方
@@ -77,10 +86,10 @@ def owner_questions_of(text):
                 if isinstance(q, dict) and OWNER.get(str(q.get("holder") or "").strip())]
     out = []
     for item in deliver.open_items(deliver.parse(body, {deliver.OPEN}).get(deliver.OPEN) or ""):
-        found = list(deliver.HOLDER_RE.finditer(item))   # 担当者は行の末尾に付く（deliver.render_open）ので、最後の「担当者:」から読む
-        kind = OWNER.get(found[-1].group(1).strip()) if found else None
+        last = _last_holder(item)   # 担当者は行の末尾に付く（deliver.render_open）ので、最後の「担当者:」から読む
+        kind = OWNER.get(last.group(1).strip()) if last else None
         if kind:
-            out.append((kind, " ".join(deliver.ITEM_RE.sub("", item[:found[-1].start()], count=1).split()) or None))
+            out.append((kind, " ".join(deliver.ITEM_RE.sub("", item[:last.start()], count=1).split()) or None))
     return out
 
 
@@ -475,7 +484,7 @@ def _stop(info, port):
     """--restart: 動いている --board を止める。ps で読んだコマンドが dispatch.py の --board の物だけ止める（ほかの処理を止めない）。"""
     pid = info.get("pid")
     try:
-        cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+        cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
     except (OSError, subprocess.SubprocessError):
         cmd = ""
     if "dispatch.py" not in cmd or "--board" not in cmd:
