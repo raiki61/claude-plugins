@@ -1,7 +1,0 @@
-{
-    // c
-    "workbench.editorAssociations": {
-        "*.md": "vscode.markdown.preview.editor" // md
-    },
-    "x": "a // not comment"
-}

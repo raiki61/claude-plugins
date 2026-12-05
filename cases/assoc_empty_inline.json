@@ -1,3 +1,0 @@
-/* c */ {"workbench.editorAssociations": {
-    "**/.cache/attention/**/*.html": "simpleHtmlViewer.preview"
-}, "simpleHtmlViewer.autoRefresh": "onFileChange"}
