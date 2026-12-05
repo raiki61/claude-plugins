@@ -283,8 +283,8 @@ def main() -> None:
     # ここを bodies の有無に従属させると、読める本文と同居した投稿が無検査で通る。
     if analysis.blocked:
         target = analysis.target_of()[0]
-        # 部署の会話は止められた後に要約を直し、同じコマンドで打ち直してまた止まることが多かった(受付 8cac6e)ので、分け方まで書く
-        how = ("納品の要約は --deliver に渡すファイルに置き、要約を書く・直す手(Write のツールか前の Bash のコマンド)と、"
+        # 部署の会話は止められた後に要約を直し、同じコマンドで打ち直してまた止まることが多かった(タスク 8cac6e)ので、分け方まで書く
+        how = ("結果報告は --deliver に渡すファイルに置き、要約を書く・直す手(Write のツールか前の Bash のコマンド)と、"
                "--deliver <ファイル> だけを打つ Bash のコマンドを分けて再実行すること。パスは絶対パスか、"
                "%s で始まる形(持ち主に向けた問いが在るかを、送る前に読むため)。\n"
                % "・".join(["~/"] + ["$" + n for n in SHARED_ENV if os.path.isabs(os.environ.get(n) or "")])
@@ -295,8 +295,8 @@ def main() -> None:
              "外部投稿ゲート: この投稿は本文を取り出せない形をしている(%s)。検査できないものは通せない。\n"
              % "・".join(sorted(set(analysis.blocked))) + how + OWNER_NOTE)
 
-    # 納品の要約(peers)は AI の会話どうしの文なので、持ち主に向けた問いだけを長さにかかわらず文脈ゼロで読む(owner_view)。
-    # 送った要約は、読み手を走らせたかにかかわらず通すときに覚える(sent。送った後に直せない指摘を出さない。受付 5bb988)
+    # 結果報告(peers)は AI の会話どうしの文なので、持ち主に向けた問いだけを長さにかかわらず文脈ゼロで読む(owner_view)。
+    # 送った要約は、読み手を走らせたかにかかわらず通すときに覚える(sent。送った後に直せない指摘を出さない。タスク 5bb988)
     def peer(b):
         return all((sub or ())[:1] == (DISPATCH_SUB,) for sub, _, cands, _, _ in analysis.calls if b in cands)
     peers = [b for b in analysis.candidates if peer(b)]
@@ -308,7 +308,7 @@ def main() -> None:
     if bodies and owner_text:
         # 読み手は 1 回に 1 つの読み方(画面か文脈ゼロ)で読むので、外に出す本文と持ち主への問いを 1 回にまとめない
         stop("mixed",
-             "外部投稿ゲート: gh の投稿と、持ち主への問いを持つ納品(--deliver)が同じコマンドに在る。"
+             "外部投稿ゲート: gh の投稿と、持ち主への問いを持つ結果報告(--deliver)が同じコマンドに在る。"
              "別々のコマンドに分けて再実行すること(それぞれを読む)。\n" + OWNER_NOTE)
     if not bodies and not owner_text:
         if peers:
@@ -333,7 +333,7 @@ def main() -> None:
 
     screen, screen_error, screen_note = None, None, ""
     if owner_only:
-        screen_note = ("読んだのは納品の要約のうち、担当者が持ち主(owner:choose・owner:confirm)の残った疑問だけ。持ち主は会話の文脈を"
+        screen_note = ("読んだのは結果報告のうち、担当者が持ち主(owner:choose・owner:confirm)の未解決の質問だけ。持ち主は会話の文脈を"
                        "持たずに読むので、直すのはその疑問の文(要約のほかの所は AI の会話が読むので見ていない)。")
     sub, sub_args, sub_cwd = analysis.call_of(body)
     noun = NEW_ITEM_SUBS.get(sub) if dest is None else None
@@ -411,9 +411,9 @@ def main() -> None:
         record("allow\t%d\t%s" % (len(body), mode))
         drop_round(sid, target)
         # 通した本文は、手元の文書の読み(ターンの終わりの docs-check)が同じ中身を読み直さないよう覚える。本文ファイル
-        # (納品の要約・--body-file)を送った後に読み直すと、届いた物に直せない指摘を出す(受付 5bb988)。gh の本文を覚えるのは
+        # (結果報告・--body-file)を送った後に読み直すと、届いた物に直せない指摘を出す(タスク 5bb988)。gh の本文を覚えるのは
         # docs-check と同じ文脈ゼロで全体を読んで通したときだけ(画面を添えた読みと、前の回から残った物だけで止める
-        # 回は緩い)。納品の要約は、持ち主への問いだけを読んだときも覚える(AI の会話どうしの文で、送った後は直せない)
+        # 回は緩い)。結果報告は、持ち主への問いだけを読んだときも覚える(AI の会話どうしの文で、送った後は直せない)
         if mode == "cold" and round_no < CARRY_ONLY_ROUND and not owner_only:
             _remember(sent_digests(body))
         sent()

@@ -273,7 +273,7 @@ def _guess_where(root, mb):
     上げた一時の作業場で回す)なら HEAD から辿れて分かれ目(mb)から辿れないブランチが 1 本だけのときのそのブランチ。取れなければ
     (None, None)。ブランチに居ない HEAD は、そのブランチの頭と同じか、頭のちょうど 1 commit 先でその commit が目録を変え、版上げの変える
     ファイル(_bump_file)だけを変えたときに限り、後者なら頭の名前を読む commit にする(版上げの commit が書き換える CHANGELOG.md を読まないため。
-    受付 9d73b4)。ほかの形(束で重ねた先頭など)は (None, None) で、作業ツリーから読む。commit の数だけで見ると、版上げの付かない束で
+    タスク 9d73b4)。ほかの形(束で重ねた先頭など)は (None, None) で、作業ツリーから読む。commit の数だけで見ると、版上げの付かない束で
     乗った部署が 1 commit だけのとき、その commit を版上げと取り違えて乗った部署の文書を読まずに通す。"""
     name = _git(["symbolic-ref", "-q", "--short", "HEAD"], root)
     if name is not None:
@@ -435,7 +435,7 @@ def branch_check(argv):
     picked, unread = [], []
     for rel, full in docs:
         # 版上げの commit を足した一時の作業場では、ブランチの頭の版を読んで控える。版上げした版を控えると、ブランチの作業場で打ち直した
-        # 回が版上げで動いた見出しだけを書き換えとして読ませ、読み手が「見出しだけで中身が読めない」と詰まりにした(2026-10-19、受付 9d73b4。
+        # 回が版上げで動いた見出しだけを書き換えとして読ませ、読み手が「見出しだけで中身が読めない」と詰まりにした(2026-10-19、タスク 9d73b4。
         # CHANGELOG の [Unreleased] が版の見出しに替わった)。版上げは --land が機械で足す物で、書き手の書いた所はブランチの頭に在る
         text = _tip_text(root, tip, rel) if tip else None
         try:

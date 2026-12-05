@@ -78,7 +78,7 @@ DOC_WORKERS = 4      # 1 回の終わりに読む文書を並べる数
 DOC_READ_TIMEOUT = 420
 DOC_STOP_TIMEOUT = 900   # hooks.json の Stop・SubagentStop の timeout。変えたら合わせる(tests/run.sh の DOCS_CLAIM_OK が照合する)
 # 1 回の終わりに読む文書の数の上限。超えた分は待ちの一覧に戻し、次の終わりに読む。上限が無かった頃は、多く書いた役の終わりの
-# 読みが Stop の timeout を超えて切られ、切られた読みを次の終わりに全部読み直してまた切られる回りになりえた(受付 f18e0a の
+# 読みが Stop の timeout を超えて切られ、切られた読みを次の終わりに全部読み直してまた切られる回りになりえた(タスク f18e0a の
 # 見直しの指摘)。上限は、DOC_WORKERS 本ずつ並べた読みが、読みの外の手間の 60 秒を残して timeout に収まる巡の数
 DOC_READ_MAX = DOC_WORKERS * ((DOC_STOP_TIMEOUT - 60) // DOC_READ_TIMEOUT)
 DOC_SEEN_KEEP = 5000  # 読んだ中身のハッシュを覚える数
@@ -131,7 +131,7 @@ def _pending(session, agent=""):
 
 # 読みかけ。読む口は、待ちの一覧を読む前に <一覧>.<pid>-<時刻>.reading へ替えて取り、読み終えてから消す。一覧を読む前に消し、読む前に
 # 中身を読んだ物として覚えていた頃は、読みの途中で口が切られる(Stop の timeout・会話を閉じたときに切られる裏の口)と、一覧も
-# 読み直す手がかりも消え、その文書は読まれないままになった(受付 f18e0a。標準 docs/standards/breakage-detection.md の決まり 2)。
+# 読み直す手がかりも消え、その文書は読まれないままになった(タスク f18e0a。標準 docs/standards/breakage-detection.md の決まり 2)。
 # 読む前に覚えた中身のハッシュは、読みかけに DOC_SEEN_MARK の行で書き足す。切られて残った読みかけは、同じ役の次の終わりに取り戻し、
 # 覚えた中身を忘れてから読み直す
 DOC_READING = ".reading"
@@ -889,7 +889,7 @@ def _job_tmp(p, jobs_roots):
 
     場所の決まりは公式の文書(agent-view「Where state is stored」の `~/.claude/jobs/<id>/tmp/`「Per-session scratch
     directory」と、env-vars の CLAUDE_JOB_DIR。2026-10-16 に確認)。jobs は設定の置き場(CLAUDE_CONFIG_DIR)の下。
-    0.16.0 の一時の置き場のルートはこれを含まず、部署が納品のために書く要約(jobs/<id>/tmp/summary.md など)を読んでいた
+    0.16.0 の一時の置き場のルートはこれを含まず、部署が結果報告のために書く要約(jobs/<id>/tmp/summary.md など)を読んでいた
     (2026-10-16 の docs.log)。会話の id ごとに置き場が在るので、ルートの集合でなく形で見る。
     """
     for jobs in jobs_roots:
@@ -904,7 +904,7 @@ def _job_tmp(p, jobs_roots):
 
 
 def _scratch(path):
-    """git の作業ツリーの外で、一時の置き場の下に在るファイルか(書いた役が自分のために置いた写し・頼みの文書。読まない)。"""
+    """git の作業ツリーの外で、一時の置き場の下に在るファイルか(書いた役が自分のために置いた写し・タスクの文書。読まない)。"""
     roots = _tmp_roots()
     job_dir = os.environ.get("CLAUDE_JOB_DIR")   # 会話が jobs の外に置かれても、その会話の分はルートとして見る
     if job_dir:
@@ -931,10 +931,10 @@ def _in_git_dir(path):
 
     git は .git の名前を持つパスを索引に入れない(https://github.com/git/git/blob/master/read-cache.c の verify_path。手元の git でも
     update-index が「Invalid path」で断る)ので、
-    ここのファイルは commit も push もされず、書いた会話と AI だけが読む: 部署への頼みの下書き(--brief)・窓口の台帳
+    ここのファイルは commit も push もされず、書いた会話と AI だけが読む: 部署へのタスクの下書き(--brief)・窓口の台帳
     (works-factory の .git/wf-briefs/decisions.md)・段取りのメモ(my_notes の .git/company/desk-backlog.md)など。外へ出す文は
-    投稿の前の検査が、持ち主への問いは納品の前の検査が、送る時に読む。前は読んでいて、p2 の docs.log(2026-10-16〜11-04)では
-    読んだ回の 13%(211 回)・読みの秒数の 20% が .git の下で、decisions.md は 39 回読んで 39 回とも窓口を呼び起こした(頼み e27b1f)。
+    投稿の前の検査が、持ち主への問いは結果報告の前の検査が、送る時に読む。前は読んでいて、p2 の docs.log(2026-10-16〜11-04)では
+    読んだ回の 13%(211 回)・読みの秒数の 20% が .git の下で、decisions.md は 39 回読んで 39 回とも窓口を呼び起こした(タスク e27b1f)。
     """
     for p in {os.path.abspath(path), os.path.realpath(path)}:
         if ".git" in (part.lower() for part in os.path.dirname(p).split(os.sep)):
@@ -1523,7 +1523,7 @@ DOC_CLEARED = os.path.join(DOC_DIR, "cleared")   # /clear で終わった会話�
 
 # 直させるサブエージェントのモデルと作業量(effort)は、使う側のリポジトリが決める(安い後始末は能力の低い側のモデルに回す、など)。
 # 決まりは使う側の指示ファイルに在り、知らせが何も言わないと、止められた会話は自分のモデルをサブエージェントに継がせやすい
-# (2026-10-19 の頼み ca284c)。モデルの名前はここに書かず、直させるその場で、使う側の決まりに従うことだけを言う
+# (2026-10-19 のタスク ca284c)。モデルの名前はここに書かず、直させるその場で、使う側の決まりに従うことだけを言う
 DOC_FIXER = ("そのサブエージェントのモデルと作業量(effort)は、このリポジトリの指示ファイル(CLAUDE.md・AGENTS.md など)に決まりが在れば、"
              "そのとおりに Agent のツールに渡す(決まりが無ければ指定しない)。")
 
@@ -1591,7 +1591,7 @@ def docs_check(payload, background=False):
                     "%sが、/clear で終わった前の会話(id %s)が書いた文書 %d 本に指摘を出した(詰まり %d 件・推測で埋めた箇所 %d 件)。"
                     "この会話が書いた物ではなく、書いたときの意図はこの会話に無い。全文は %s 。"
                     "新しいサブエージェントにこのファイルを渡して詰まりを直させ、全文をこの会話に読み込まない(詰まりは意図が無くても直せる)。%s"
-                    "推測で埋めた箇所は、文書のほかの所・commit の記録・頼みのファイルで意図が確かめられるものだけを直させ、"
+                    "推測で埋めた箇所は、文書のほかの所・commit の記録・タスクのファイルで意図が確かめられるものだけを直させ、"
                     "確かめられないものは直さずに残す(推測を別の推測で書き換えない)。"
                     "直さずに残すと判断したものは、そのまま終えてよい——同じ中身は読み直さない。"
                     % (reader, session[:8], len(notes), counts["stuck"], counts["guess"], where, DOC_FIXER)), tail)))
