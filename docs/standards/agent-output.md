@@ -1,7 +1,7 @@
 # エージェントが読む出力の標準（量に上限・切ったら残りの在り処・止めたら次の手・毎回足す文は短く）
 
 スクリプト・フック・ツールが出す文のうち、Claude Code の会話（エージェント）が読む物を、どれだけの量と形で出すか。
-読むのは、プラグインのスクリプト（スキルが打たせるコマンド）とフックを書く・直す各担当。新しく書く物は今日からこの標準に合わせ、今ある物は [README](README.md) の台帳の 9 回目の頼みで各担当が直す（works-dispatch の分は同じ所に見送りの訳を書いた）。
+読むのは、プラグインのスクリプト（スキルが打たせるコマンド）とフックを書く・直す各担当。新しく書く物は今日からこの標準に合わせ、今ある物は [README](README.md) の台帳の 9 回目のタスクで各担当が直す（works-dispatch の分は同じ所に見送りの訳を書いた）。
 今壊れている物は無い。下の「なぜ要るか」の例は、どれも量が増えたときや稀な失敗の時に、会話を無駄に食う・次の手が分からなくなる余地。
 
 対象は [README](README.md) の「対象」の 5 つのプラグイン（attention・convergence-loops・gates・tiers・works-dispatch）と、ルートの `scripts/`。
@@ -9,7 +9,7 @@
 
 ## なぜ要るか
 
-会話に入った文は、会話が続く間、毎回の頼みで読み直される（[Best practices](https://code.claude.com/docs/en/best-practices)「Every request sends the whole conversation」）。文脈が長くなるほど、中の情報を正確に思い出す力が落ちる（[Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents)「as the number of tokens in the context window increases, the model’s ability to accurately recall information from that context decreases」）。
+会話に入った文は、会話が続く間、毎回のタスクで読み直される（[Best practices](https://code.claude.com/docs/en/best-practices)「Every request sends the whole conversation」）。文脈が長くなるほど、中の情報を正確に思い出す力が落ちる（[Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents)「as the number of tokens in the context window increases, the model’s ability to accurately recall information from that context decreases」）。
 Anthropic は、エージェントのツールの出力に、絞り込み・範囲・切り詰めと妥当な既定値を持たせ、切るときは次の手を添え、失敗は直し方の分かる文で返すよう勧める（[Writing effective tools for agents](https://www.anthropic.com/engineering/writing-tools-for-agents)「implementing some combination of pagination, range selection, filtering, and/or truncation with sensible default parameter values」「If you choose to truncate responses, be sure to steer agents with helpful instructions」「clearly communicate specific and actionable improvements, rather than opaque error codes or tracebacks」）。
 
 例（2026-12-05 に読み取り専用のサブエージェントが探し、標準の担当が実物を開いて確かめた物）:
