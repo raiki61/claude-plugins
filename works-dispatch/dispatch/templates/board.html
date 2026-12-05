@@ -3,32 +3,80 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>持ち主の TODO</title>
+<title>TODO ボード</title>
 <style>
-  :root { --bg:#f6f7f9; --panel:#fff; --ink:#1d2330; --mute:#6b7385; --line:#e3e6ec; --accent:#2f6fde;
-          --choose:#2f6fde; --confirm:#e08a1e; --waiting:#8a55d6; --card:#2c9c6a; --ask:#5a8f3a; --settled:#2f6fde; --bad:#d64545; }
+  :root { --bg:#f3f4f7; --panel:#fff; --col:#e9ebf0; --ink:#1d2330; --mute:#6b7385; --line:#dfe2e8; --accent:#2f6fde;
+          --choose:#2f6fde; --confirm:#e08a1e; --waiting:#8a55d6; --card:#2c9c6a; --ask:#5a8f3a; --settled:#2f6fde; --bad:#d64545; --warn:#d98a00; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#16181d; --panel:#1f2229; --ink:#e6e8ee; --mute:#9aa2b4; --line:#30343e; }
+    :root { --bg:#16181d; --panel:#22262e; --col:#1c1f26; --ink:#e6e8ee; --mute:#9aa2b4; --line:#343944; }
   }
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.5 system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; background:var(--bg); color:var(--ink); }
-  header { display:flex; align-items:center; gap:12px; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:2; }
+  header { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:10px 20px; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:3; }
   header h1 { font-size:18px; margin:0; }
-  #live { font-size:12px; color:var(--mute); }
+  .tabs { display:flex; gap:4px; }
+  .tabs button { border-radius:6px; }
+  .tabs button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  #live { font-size:12px; color:var(--mute); margin-left:auto; }
   #live::before { content:"●"; margin-right:4px; color:var(--mute); }
   #live.on::before { color:#2c9c6a; } #live.off::before { color:var(--bad); }
-  main { padding:16px 20px 40px; max-width:1400px; margin:0 auto; }
-  .filters { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:14px; }
+  main { padding:14px 20px 40px; }
+  .filters { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px; }
   .filters select, .filters input[type=search] { font:inherit; padding:4px 6px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--ink); }
-  .filters input[type=search] { min-width:220px; }
+  .filters input[type=search] { min-width:240px; }
   .chip { display:inline-block; padding:2px 8px; border-radius:999px; background:var(--accent); color:#fff; font-size:12px; cursor:pointer; }
   button { font:inherit; padding:4px 10px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--ink); cursor:pointer; }
-  .kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; margin-bottom:14px; }
-  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; cursor:pointer; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:12px; }
+  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 12px; cursor:pointer; }
   .kpi.sel { outline:2px solid var(--accent); }
-  .kpi .n { font-size:30px; font-weight:700; line-height:1.1; }
+  .kpi .n { font-size:24px; font-weight:700; line-height:1.15; }
   .kpi .l { color:var(--mute); font-size:12px; }
   .kpi.bad .n { color:var(--bad); }
+  .hidden { display:none !important; }
+
+  /* ボード（カンバン） */
+  .board { display:flex; gap:12px; align-items:flex-start; overflow-x:auto; padding-bottom:12px; }
+  .col { flex:0 0 300px; background:var(--col); border-radius:10px; padding:8px; max-height:calc(100vh - 210px); overflow-y:auto; }
+  .col.wide { flex-basis:360px; }
+  .col.folded { flex-basis:auto; min-width:120px; }
+  .col h2 { font-size:13px; margin:2px 4px 8px; display:flex; align-items:center; gap:6px; position:sticky; top:-8px; background:var(--col); padding:6px 0; z-index:1; }
+  .col h2 .count { font-weight:400; color:var(--mute); }
+  .col h2 button { margin-left:auto; font-size:12px; padding:1px 8px; }
+  .col h3 { font-size:12px; color:var(--mute); margin:10px 4px 6px; font-weight:600; }
+  .card { background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--card); border-radius:8px; padding:8px 10px; margin-bottom:8px; cursor:pointer; }
+  .card.choose, .card.decide { border-left-color:var(--choose); }
+  .card.waiting { border-left-color:var(--waiting); }
+  .card.done { opacity:.55; }
+  .card .t { font-weight:600; word-break:break-word; }
+  .card .meta { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; align-items:center; }
+  .card .next, .card .memo { color:var(--mute); font-size:12px; margin-top:4px; word-break:break-word; }
+  .clamp { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .open .clamp { -webkit-line-clamp:unset; display:block; }
+  .badge { display:inline-block; font-size:11px; padding:0 6px; border-radius:4px; background:var(--col); color:var(--ink); white-space:nowrap; }
+  .badge.over { background:var(--bad); color:#fff; }
+  .badge.today { background:var(--warn); color:#fff; }
+  .badge.week { background:#f3d27a; color:#3a2c00; }
+  .badge.high { color:var(--bad); }
+  .tag { display:inline-block; font-size:11px; padding:0 6px; border-radius:999px; color:#fff; white-space:nowrap; }
+  .progress { height:4px; background:var(--col); border-radius:2px; margin-top:6px; overflow:hidden; }
+  .progress > i { display:block; height:100%; background:var(--card); }
+  .checklist { list-style:none; padding:0; margin:6px 0 0; font-size:12px; }
+  .checklist li { margin:2px 0; }
+  .checklist li.x { color:var(--mute); text-decoration:line-through; }
+  pre.memo { white-space:pre-wrap; font:inherit; font-size:12px; margin:6px 0 0; }
+  .qs { list-style:none; padding:0; margin:6px 0 0; }
+  .qs li { margin:4px 0; font-size:13px; }
+  ul.asks { list-style:none; padding:0 0 0 10px; margin:4px 0 0; border-left:2px solid var(--line); }
+  ul.asks.top { padding-left:0; border-left:0; }
+  ul.asks li.ask { margin:6px 0; font-size:13px; }
+  ul.asks.top li.ask { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
+  .badge.you { background:var(--waiting); color:#fff; }
+  .company { margin-bottom:6px; }
+  .company > summary { cursor:pointer; font-size:12px; font-weight:600; color:var(--mute); margin:8px 4px 6px; }
+  .more { width:100%; font-size:12px; margin-bottom:8px; }
+  .empty { color:var(--mute); padding:8px 4px; font-size:12px; }
+
+  /* 集計と一覧 */
   .charts { display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:12px; margin-bottom:14px; }
   .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
   .panel h2 { font-size:13px; margin:0 0 8px; color:var(--mute); font-weight:600; }
@@ -41,70 +89,98 @@
   svg rect.bar:hover { opacity:.8; }
   table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
   th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
-  th { font-size:12px; color:var(--mute); font-weight:600; background:var(--panel); position:sticky; top:57px; }
+  th { font-size:12px; color:var(--mute); font-weight:600; background:var(--panel); }
   td.num { text-align:right; white-space:nowrap; }
   .kind { display:inline-block; font-size:11px; padding:1px 6px; border-radius:4px; color:#fff; white-space:nowrap; }
   .sub { color:var(--mute); font-size:12px; }
   .id { font-family:ui-monospace, Menlo, monospace; font-size:12px; cursor:copy; color:var(--accent); }
   .over { color:var(--bad); font-weight:600; }
-  .done td { opacity:.5; }
+  tr.done td { opacity:.5; }
   .notes { color:var(--bad); font-size:12px; margin-bottom:8px; }
-  .empty { color:var(--mute); padding:12px; }
+  #toast { position:fixed; bottom:16px; right:16px; background:var(--ink); color:var(--bg); padding:6px 12px; border-radius:6px; font-size:12px; opacity:0; transition:opacity .2s; }
+  #toast.on { opacity:.9; }
 </style>
 </head>
 <body>
 <header>
-  <h1>持ち主の TODO</h1>
-  <span id="live">つないでいる</span>
+  <h1>TODO ボード</h1>
+  <div class="tabs">
+    <button id="tab-board" data-view="board">ボード</button>
+    <button id="tab-stats" data-view="stats">集計と一覧</button>
+  </div>
+  <span id="live">接続中</span>
   <span id="made" class="sub"></span>
 </header>
 <main>
   <div id="notes" class="notes"></div>
   <div class="filters">
-    <select id="f-company"><option value="">会社: 全部</option></select>
-    <select id="f-kind"><option value="">種類: 全部</option></select>
-    <select id="f-tag"><option value="">タグ: 全部</option></select>
-    <input id="f-text" type="search" placeholder="中身・受付で探す">
-    <label><input id="f-done" type="checkbox"> 済の札も出す</label>
-    <select id="f-sort">
-      <option value="due">並び: 期限の近い順</option>
-      <option value="age">並び: 待った日数の長い順</option>
-      <option value="company">並び: 会社の順</option>
+    <input id="f-text" type="search" placeholder="キーワード・番号で検索">
+    <select id="f-company"><option value="">会社: すべて</option></select>
+    <select id="f-kind"><option value="">表示: すべて</option></select>
+    <select id="f-tag"><option value="">タグ: すべて</option></select>
+    <label><input id="f-done" type="checkbox"> 完了も表示</label>
+    <select id="f-sort" class="stats-only">
+      <option value="due">並び順: 期限が近い順</option>
+      <option value="age">並び順: 古い順</option>
+      <option value="company">並び順: 会社順</option>
     </select>
     <span id="chips"></span>
-    <button id="clear">絞り込みを外す</button>
+    <button id="clear">絞り込みを解除</button>
   </div>
   <div class="kpis" id="kpis"></div>
-  <div class="charts">
-    <div class="panel"><h2>会社ごとの内訳</h2><div id="c-company"></div><div class="legend" id="lg-kind"></div></div>
-    <div class="panel"><h2>タグごとの内訳（札だけ）</h2><div id="c-tag"></div></div>
-    <div class="panel"><h2>待っている日数の分布（台帳の物）</h2><div id="c-age"></div></div>
-    <div class="panel"><h2>済んだ数の週ごとの推移（直近 12 週）</h2><div id="c-week"></div><div class="legend" id="lg-week"></div></div>
-  </div>
-  <table>
-    <thead><tr><th>種類</th><th>会社</th><th>中身</th><th>受付</th><th>待った日数</th><th>期限</th><th>タグ</th></tr></thead>
-    <tbody id="rows"></tbody>
-  </table>
+
+  <section id="v-board">
+    <div class="board" id="board"></div>
+  </section>
+
+  <section id="v-stats" class="hidden">
+    <div class="charts">
+      <div class="panel"><h2>会社ごとの件数</h2><div id="c-company"></div><div class="legend" id="lg-kind"></div></div>
+      <div class="panel"><h2>タグごとの件数（自分のタスク）</h2><div id="c-tag"></div></div>
+      <div class="panel"><h2>経過日数の分布（あなたが決めること・返事待ちの依頼）</h2><div id="c-age"></div></div>
+      <div class="panel"><h2>週ごとの完了数（直近 12 週）</h2><div id="c-week"></div><div class="legend" id="lg-week"></div></div>
+    </div>
+    <table>
+      <thead><tr><th>分類</th><th>会社</th><th>内容</th><th>番号</th><th>経過</th><th>期限</th><th>タグ</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
 </main>
+<div id="toast"></div>
 <script>
 "use strict";
-const KINDS = { choose: ["選ぶ", "var(--choose)"], confirm: ["確かめる", "var(--confirm)"], waiting: ["答え待ち", "var(--waiting)"], card: ["札", "var(--card)"] };
-const OWNER = new Set(["choose", "confirm", "waiting"]);
+// 分類: md のカード（自分のタスク）と、記録（各会社の依頼と報告の記録）から集めた、あなた宛ての物
+const KINDS = { card: ["自分のタスク", "var(--card)"], choose: ["選んでほしいこと", "var(--choose)"],
+                confirm: ["実行してよいかの確認", "var(--confirm)"], waiting: ["返事待ちの依頼", "var(--waiting)"] };
+const SHORT = { choose: "選択", confirm: "承認" };
+// 依頼（カードの子。調べや作業を AI の部署に頼んだ物）の状態
+const ASK_STATES = { queued: ["順番待ち", "var(--mute)"], working: ["作業中", "var(--accent)"], waiting: ["あなたの返事待ち", "var(--waiting)"],
+                     done: ["完了", "var(--card)"], dropped: ["取り下げ", "var(--mute)"], failed: ["送れなかった", "var(--bad)"] };
+const DECIDE = new Set(["choose", "confirm"]);
+const MINE = new Set(["choose", "confirm", "waiting"]);
 const AGES = [["1 日未満", 0, 1], ["1〜2 日", 1, 3], ["3〜6 日", 3, 7], ["7〜13 日", 7, 14], ["14〜29 日", 14, 30], ["30 日以上", 30, Infinity]];
-const DONE_KINDS = { ask: ["頼みの済", "var(--ask)"], settled: ["持ち主の問いの済", "var(--settled)"] };
-const LOCAL = "（手元の札）";
+const DONE_KINDS = { ask: ["完了した依頼", "var(--ask)"], settled: ["決めて閉じた項目", "var(--settled)"] };
+const PRIORITY = { high: "優先度 高", medium: "優先度 中", low: "優先度 低" };
+const UNKNOWN = "（会社不明）";
+const FIRST = 5, STEP = 10;   // 会社ごとに最初に出す報告の数と、「さらに表示」で足す数
 let data = null;
 const f = { company: "", kind: "", tag: "", text: "", done: false, sort: "due", due: "", age: "" };
+const ui = { view: "board", more: new Map(), open: new Set(), closed: new Set(), fold: new Map() };
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const companyOf = (it) => it.company || LOCAL;
+const base = (p) => (p || "").split("/").pop();
+const companyOf = (it) => it.company || (it.kind === "card" ? base(it.file) : UNKNOWN);
 const short = (id) => (id || "").split("-").pop();
+const num = (n) => n.toLocaleString("ja-JP");
 
 function today() { return ymd(new Date()); }
 function sunday() { const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7)); return ymd(d); }
 function days(it) { return it.since ? Math.max(0, (Date.now() / 1000 - it.since) / 86400) : null; }   // 手元の PC とサーバーの時計のずれで負にしない
+function ago(it) { const d = days(it); return d === null ? "" : d < 1 ? "今日" : `${Math.floor(d)} 日前`; }
+const askOf = (id) => (data.asks || {})[id];
+const cardOf = (it) => (askOf(it.ask) || {}).card || null;   // あなた宛ての物が属するカード（その依頼の木がカードに書かれていれば）
 function ageBucket(it) { const d = days(it); if (d === null) return null; return AGES.find(([, lo, hi]) => d >= lo && d < hi)[0]; }
 function dueClass(it) {
   if (!it.due || it.done) return "";
@@ -114,21 +190,36 @@ function dueClass(it) {
   if (it.due <= sunday()) return "week";
   return "later";
 }
+function hue(s) { let h = 0; for (const c of s) h = (h * 31 + c.codePointAt(0)) % 360; return h; }
+function copyId(text) {
+  if (navigator.clipboard) navigator.clipboard.writeText(text);
+  const t = $("toast"); t.textContent = `番号 ${text} をコピーしました`; t.className = "on";
+  clearTimeout(copyId.timer); copyId.timer = setTimeout(() => { t.className = ""; }, 1500);
+}
+// 番号: あなたが決めることは「報告の番号の末尾 6 文字#何番目」（--settle に渡す字）、返事待ちの依頼は依頼の番号
+function idOf(it) {
+  if (it.kind === "card") return null;
+  const full = it.kind === "waiting" ? it.ask : `${short(it.deliver)}#${it.n}`;
+  const shown = it.kind === "waiting" ? short(it.ask) : full;
+  return `<span class="id" title="クリックで番号をコピー" data-copy="${esc(full)}">${esc(shown)}</span>`;
+}
 
 // 絞り込み（skip に名前を渡すと、その絞り込みだけ外す。グラフが自分の軸で全部の値を出すため）
 function filtered(skip) {
   const q = f.text.trim().toLowerCase();
   return data.items.filter((it) => {
-    if (it.done && !f.done) return false;
+    if (it.done && !f.done && skip !== "done") return false;
     if (skip !== "company" && f.company && companyOf(it) !== f.company) return false;
     if (skip !== "kind" && f.kind && it.kind !== f.kind) return false;
     if (skip !== "tag" && f.tag && !(it.tags || []).includes(f.tag)) return false;
     if (skip !== "age" && f.age && ageBucket(it) !== f.age) return false;
     if (skip !== "due" && f.due) {
-      if (f.due === "owner" ? !OWNER.has(it.kind) : f.due === "open" ? it.done : dueClass(it) !== f.due) return false;
+      const hit = { decide: DECIDE.has(it.kind), waiting: it.kind === "waiting", open: !it.done }[f.due];
+      if (hit === undefined ? dueClass(it) !== f.due : !hit) return false;
     }
     if (q) {
-      const hay = [it.title, it.text, it.ask, it.id, it.who, it.company, it.note, ...(it.tags || [])].join(" ").toLowerCase();
+      const hay = [it.title, it.text, it.ask, it.id, it.who, it.company, it.note, it.column, ...(it.tags || []),
+                   ...(it.checklist || []).map((s) => s[1])].join(" ").toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -136,8 +227,7 @@ function filtered(skip) {
 }
 
 function options(sel, values, label, current) {
-  const el = $(sel);
-  el.innerHTML = `<option value="">${label}: 全部</option>` + values.map((v) => `<option value="${esc(v)}"${v === current ? " selected" : ""}>${esc(v)}</option>`).join("");
+  $(sel).innerHTML = `<option value="">${label}: すべて</option>` + values.map(([v, l]) => `<option value="${esc(v)}"${v === current ? " selected" : ""}>${esc(l)}</option>`).join("");
 }
 
 function kpis() {
@@ -146,17 +236,197 @@ function kpis() {
     ["overdue", "期限切れ", items.filter((it) => dueClass(it) === "overdue").length, true],
     ["today", "今日が期限", items.filter((it) => dueClass(it) === "today").length],
     ["week", "今週が期限（明日〜日曜）", items.filter((it) => dueClass(it) === "week").length],
-    ["owner", "持ち主の答え待ち（問い・答え待ちの頼み）", items.filter((it) => OWNER.has(it.kind)).length],
-    ["open", "開いている全部", items.length],
+    ["decide", "あなたが決めること", items.filter((it) => DECIDE.has(it.kind)).length],
+    ["waiting", "返事待ちの依頼", items.filter((it) => it.kind === "waiting").length],
+    ["open", "未完了の合計", items.length],
   ];
   $("kpis").innerHTML = cards.map(([k, l, n, bad]) =>
-    `<div class="kpi${bad && n ? " bad" : ""}${f.due === k ? " sel" : ""}" data-due="${k}"><div class="n">${n}</div><div class="l">${esc(l)}</div></div>`).join("");
+    `<div class="kpi${bad && n ? " bad" : ""}${f.due === k ? " sel" : ""}" data-due="${k}" title="クリックで絞り込む"><div class="n">${num(n)}</div><div class="l">${esc(l)}</div></div>`).join("");
   for (const el of document.querySelectorAll(".kpi")) el.onclick = () => { f.due = f.due === el.dataset.due ? "" : el.dataset.due; render(); };
 }
 
+// ---- ボード（カンバン） ----
+
+// 依頼の木の 1 行（子の依頼は字下げして下に）。mine は依頼の受付 → その依頼のあなた宛ての物、card は木の属するカード（属さない木は null）
+function askLine(id, mine, seen, card) {
+  const t = askOf(id);
+  if (!t || seen.has(id) || (t.card || null) !== card) return "";
+  seen.add(id);
+  const [label, color] = ASK_STATES[t.state] || [t.state, "var(--mute)"];
+  const own = (mine.get(id) || []).map((q) => q.kind === "waiting"
+    ? `<li><span class="kind" style="background:var(--waiting)">返事</span> ${esc(q.text || "")}</li>`
+    : `<li><span class="kind" style="background:${KINDS[q.kind][1]}">${SHORT[q.kind]}</span> ${esc(q.text || "（内容を読み込めませんでした）")} ${idOf(q)}</li>`).join("");
+  const kids = (t.children || []).map((c) => askLine(c, mine, seen, card)).join("");
+  return `<li class="ask"><span class="kind" style="background:${color}">${esc(label)}</span> ${esc(t.title || "（依頼の題なし）")}`
+    + `<div class="sub">${esc([t.company, t.who, ago({ since: t.updated })].filter(Boolean).join("・"))} `
+    + `<span class="id" title="クリックで依頼の番号をコピー" data-copy="${esc(id)}">${esc(short(id))}</span></div>`
+    + (own ? `<ul class="qs">${own}</ul>` : "") + (kids ? `<ul class="asks">${kids}</ul>` : "") + `</li>`;
+}
+
+// カードの木に入る依頼の受付の全部（書かれた依頼と、そこから派生した依頼）
+function treeOf(it) {
+  const out = [], stack = [...(it.asks || [])];
+  while (stack.length) {
+    const i = stack.pop();
+    const t = askOf(i);
+    if (!t || t.card !== it.id || out.includes(i)) continue;
+    out.push(i);
+    stack.push(...(t.children || []));
+  }
+  return out;
+}
+
+// カード（親）: たたんだ形はトップライン（期限・進み・次の手・依頼の進み・あなたの返事待ち）だけ。押すと子（チェックリスト・依頼の木・メモ）を開く
+function taskCard(it, mine) {
+  const open = ui.open.has(it.id);
+  const due = it.due ? `<span class="badge ${{ overdue: "over", today: "today", week: "week" }[dueClass(it)] || ""}">期限 ${esc(it.due.slice(5).replace("-", "/"))}</span>` : "";
+  const pri = it.priority ? `<span class="badge ${esc(it.priority)}">${esc(PRIORITY[it.priority] || it.priority)}</span>` : "";
+  const tags = (it.tags || []).map((t) => `<span class="tag" style="background:hsl(${hue(t)} 45% 45%)">${esc(t)}</span>`).join("");
+  const steps = it.steps ? `<span class="badge">☑ ${it.steps[0]}/${it.steps[1]}</span>` : "";
+  const bar = it.steps ? `<div class="progress"><i style="width:${(it.steps[0] / it.steps[1]) * 100}%"></i></div>` : "";
+  const tree = treeOf(it);
+  const byState = {};
+  for (const i of tree) { const st = askOf(i).state; byState[st] = (byState[st] || 0) + 1; }
+  const asks = tree.length ? `<div class="next">依頼 ${tree.length}: ${Object.keys(ASK_STATES).filter((k) => byState[k]).map((k) => `${ASK_STATES[k][0]} ${byState[k]}`).join("・")}</div>` : "";
+  const waiting = tree.reduce((n, i) => n + (mine.get(i) || []).length, 0);
+  const you = waiting ? `<span class="badge you">あなたの返事待ち ${waiting}</span>` : "";
+  let body = (it.text ? `<div class="next clamp">次: ${esc(it.text)}</div>` : "") + asks;
+  if (open) {
+    const roots = (it.asks || []).filter((i) => askOf(i));
+    const seen = new Set();
+    body += (it.checklist && it.checklist.length ? `<ul class="checklist">${it.checklist.map(([x, t]) => `<li class="${x ? "x" : ""}">${x ? "☑" : "☐"} ${esc(t)}</li>`).join("")}</ul>` : "")
+      + (roots.length ? `<div class="sub" style="margin-top:6px">このカードの依頼</div><ul class="asks">${roots.map((i) => askLine(i, mine, seen, it.id)).join("")}</ul>` : "")
+      + (it.note ? `<pre class="memo">${esc(it.note)}</pre>` : "");
+  }
+  return `<div class="card${it.done ? " done" : ""}${open ? " open" : ""}" data-open="${esc(it.id)}" title="クリックで${open ? "たたむ" : "チェックリスト・依頼・メモを開く"}">`
+    + `<div class="t">${esc(it.title)}</div><div class="meta">${you}${due}${pri}${steps}${tags}</div>${bar}${body}</div>`;
+}
+
+function decideCard(group) {
+  const it = group[0];
+  const open = ui.open.has(it.deliver);
+  const qs = group.map((q) => `<li><span class="kind" style="background:${KINDS[q.kind][1]}">${SHORT[q.kind]}</span> `
+    + `<span class="${open ? "" : "clamp"}">${esc(q.text || "（内容を読み込めませんでした）")}</span> ${idOf(q)}</li>`).join("");
+  return `<div class="card decide${open ? " open" : ""}" data-open="${esc(it.deliver)}">`
+    + `<div class="t">${esc(it.title || "（依頼の題なし）")}</div>`
+    + `<div class="sub">${esc([it.who, ago(it)].filter(Boolean).join("・"))}</div><ul class="qs">${qs}</ul></div>`;
+}
+
+function waitCard(it) {
+  const open = ui.open.has(it.id);
+  return `<div class="card waiting${open ? " open" : ""}" data-open="${esc(it.id)}">`
+    + `<div class="t">${esc(it.title || "（依頼の題なし）")}</div>`
+    + (it.text ? `<div class="next clamp">${esc(it.text)}</div>` : "")
+    + `<div class="meta"><span class="sub">${esc([companyOf(it), it.who, ago(it)].filter(Boolean).join("・"))}</span>`
+    + `${it.parked ? '<span class="badge">保留</span>' : ""} ${idOf(it)}</div></div>`;
+}
+
+// あなた宛ての列: 返事待ちの依頼と、あなたが決めること（会社ごと・報告ごとにまとめ、新しい順に少しずつ出す）
+function mineColumn(items, inCards) {
+  const waits = items.filter((it) => it.kind === "waiting").sort((a, b) => (b.since || 0) - (a.since || 0));
+  const qs = items.filter((it) => DECIDE.has(it.kind));
+  const byCo = new Map();
+  for (const q of qs) {
+    const c = companyOf(q);
+    if (!byCo.has(c)) byCo.set(c, new Map());
+    const m = byCo.get(c);
+    if (!m.has(q.deliver)) m.set(q.deliver, []);
+    m.get(q.deliver).push(q);
+  }
+  let s = `<div class="col wide" data-key="mine"><h2>あなた宛て <span class="count">決めること ${num(qs.length)}・返事待ち ${num(waits.length)}</span></h2>`;
+  if (inCards) s += `<div class="sub" style="margin:0 4px 6px">ほかに ${num(inCards)} 件は、属するカードの中に出しています</div>`;
+  if (!qs.length && !waits.length) s += `<div class="empty">当てはまる物はありません</div>`;
+  if (waits.length) s += `<h3>返事待ちの依頼（${num(waits.length)}）</h3>` + waits.map(waitCard).join("");
+  const companies = [...byCo.entries()].map(([c, m]) => [c, [...m.values()].sort((a, b) => (b[0].since || 0) - (a[0].since || 0))])
+    .sort((a, b) => (b[1][0][0].since || 0) - (a[1][0][0].since || 0));
+  if (companies.length) s += `<h3>あなたが決めること（新しい報告の順。1 通の報告に決めることが 1 件以上）</h3>`;
+  for (const [c, groups] of companies) {
+    const n = groups.reduce((a, g) => a + g.length, 0);
+    const shown = ui.more.get(c) || FIRST;
+    const rest = groups.length - shown;
+    s += `<details class="company" data-company="${esc(c)}"${ui.closed.has(c) ? "" : " open"}><summary>${esc(c)}（決めること ${num(n)} 件・報告 ${num(groups.length)} 通）</summary>`
+      + groups.slice(0, shown).map(decideCard).join("")
+      + (rest > 0 ? `<button class="more" data-more="${esc(c)}">さらに表示（残り ${num(rest)} 通）</button>` : "")
+      + `</details>`;
+  }
+  return s + `</div>`;
+}
+
+// どのカードにも書かれていない、作業中・順番待ちの依頼（返事待ちの物は「あなた宛て」に出す）
+function looseColumn() {
+  const q = f.text.trim().toLowerCase();
+  const loose = Object.values(data.asks || {}).filter((t) => !t.card && (t.state === "working" || t.state === "queued")
+    && (!f.company || (t.company || UNKNOWN) === f.company) && (!q || [t.title, t.id, t.who, t.company].join(" ").toLowerCase().includes(q)))
+    .sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  if (!loose.length || f.kind || f.tag || f.age || (f.due && f.due !== "open")) return "";   // 依頼は分類・タグ・経過・期限の絞り込みに当たらない
+  const seen = new Set();
+  return `<div class="col" data-key="loose"><h2>カードに属さない依頼 <span class="count">${num(loose.length)}</span></h2>`
+    + `<div class="sub" style="margin:0 4px 6px">カードのチェックリストかメモに依頼の番号を書くと、そのカードの下に移ります</div>`
+    + `<ul class="asks top">${loose.map((t) => askLine(t.id, new Map(), seen, null)).join("")}</ul></div>`;
+}
+
+function taskColumn(col, cards, folded, mine) {
+  const head = `<h2>${esc(col.name)} <span class="count">${num(cards.length)}</span>`
+    + (col.done ? `<button data-fold="${esc(col.key)}">${folded ? "開く" : "たたむ"}</button>` : "") + `</h2>`;
+  if (folded) return `<div class="col folded" data-key="${esc(col.key)}">${head}</div>`;
+  return `<div class="col" data-key="${esc(col.key)}">${head}${cards.length ? cards.map((c) => taskCard(c, mine)).join("") : '<div class="empty">カードはありません</div>'}</div>`;
+}
+
+function board() {
+  const items = filtered("done");
+  const cards = items.filter((it) => it.kind === "card");
+  const key = (file, no) => `${file}\n${no}`;
+  const cols = (data.columns || []).map((c) => ({ ...c, key: key(c.file, c.no) }));
+  for (const c of cards) {   // 列の見出しより前のカードは「（列なし）」へ
+    if (!cols.some((x) => x.key === key(c.file, c.colno))) cols.unshift({ name: c.column || "（列なし）", file: c.file, done: false, key: key(c.file, c.colno) });
+  }
+  const folded = (c) => !(ui.fold.has(c.key) ? ui.fold.get(c.key) : f.done);   // 済の列: 「完了も表示」を既定に、列ごとの「開く」「たたむ」を先に効かせる
+  const of = (col) => cards.filter((c) => key(c.file, c.colno) === col.key);
+  // あなた宛ての物（絞り込みを通った物）は、依頼の木が画面に出ているカード（たたんだ済の列のカードは入らない）に書かれていれば
+  // そのカードの中に出し、ほかは「あなた宛て」の列に出す
+  const shownCards = new Set(cols.filter((c) => !(c.done && folded(c))).flatMap(of).map((c) => c.id));
+  const own = items.filter((it) => MINE.has(it.kind));
+  const mine = new Map();
+  for (const it of own) {
+    if (!shownCards.has(cardOf(it))) continue;
+    if (!mine.has(it.ask)) mine.set(it.ask, []);
+    mine.get(it.ask).push(it);
+  }
+  const free = own.filter((it) => !shownCards.has(cardOf(it)));
+  const multi = new Set(cols.map((c) => c.file)).size > 1;
+  const label = (c) => (multi ? { ...c, name: `${c.name}（${base(c.file)}）` } : c);
+  let s = cols.filter((c) => !c.done).map((c) => taskColumn(label(c), of(c), false, mine)).join("");
+  s += mineColumn(free, own.length - free.length);
+  s += looseColumn();
+  s += cols.filter((c) => c.done).map((c) => taskColumn(label(c), of(c), folded(c), mine)).join("");
+  // 描き直しても、列の中と板の横のスクロールの位置は保つ（自動更新のたびに先頭へ戻らない）
+  const keep = new Map([...document.querySelectorAll("#board .col")].map((el) => [el.dataset.key, el.scrollTop]));
+  const left = $("board").scrollLeft;
+  $("board").innerHTML = s;
+  for (const el of document.querySelectorAll("#board .col")) if (keep.get(el.dataset.key)) el.scrollTop = keep.get(el.dataset.key);
+  $("board").scrollLeft = left;
+  for (const el of document.querySelectorAll("#board [data-open]")) el.onclick = (e) => {
+    if (e.target.closest(".id")) return;
+    const k = el.dataset.open;
+    if (ui.open.has(k)) ui.open.delete(k); else ui.open.add(k);
+    render();
+  };
+  for (const el of document.querySelectorAll("#board [data-more]")) el.onclick = () => { ui.more.set(el.dataset.more, (ui.more.get(el.dataset.more) || FIRST) + STEP); render(); };
+  for (const el of document.querySelectorAll("#board [data-fold]")) el.onclick = () => {
+    const c = cols.find((x) => x.key === el.dataset.fold);
+    ui.fold.set(el.dataset.fold, folded(c));   // たたんでいれば開き、開いていればたたむ
+    render();
+  };
+  for (const el of document.querySelectorAll("#board details.company")) el.ontoggle = () => {
+    if (el.open) ui.closed.delete(el.dataset.company); else ui.closed.add(el.dataset.company);
+  };
+}
+
+// ---- 集計と一覧 ----
+
 // 横の積み上げの棒。rows: [{label, parts: {key: n}}]
 function hbar(el, rows, colors, onPick, picked) {
-  if (!rows.length) { el.innerHTML = `<div class="empty">当たる物は無い</div>`; return; }
+  if (!rows.length) { el.innerHTML = `<div class="empty">当てはまる物はありません</div>`; return; }
   const W = 520, lab = 130, rowH = 20, H = rows.length * rowH + 4;
   const max = Math.max(...rows.map((r) => Object.values(r.parts).reduce((a, b) => a + b, 0)), 1);
   let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">`;
@@ -233,7 +503,7 @@ function charts() {
   for (let i = 11; i >= 0; i--) { const d = new Date(mon); d.setDate(d.getDate() - i * 7); weeks.push(d); }
   const rows = weeks.map((d) => ({ label: `${d.getMonth() + 1}/${d.getDate()}`, parts: {} }));
   for (const e of data.done) {
-    if (f.company && (e.company || LOCAL) !== f.company) continue;
+    if (f.company && (e.company || UNKNOWN) !== f.company) continue;
     const i = Math.floor((e.at * 1000 - weeks[0]) / (7 * 86400000));
     if (i >= 0 && i < rows.length) rows[i].parts[e.what] = (rows[i].parts[e.what] || 0) + 1;
   }
@@ -248,57 +518,65 @@ function legend() {
 function table() {
   const items = filtered();
   const by = {
-    due: (a, b) => (a.due || "9999") .localeCompare(b.due || "9999") || (a.since || Infinity) - (b.since || Infinity),
+    due: (a, b) => (a.due || "9999").localeCompare(b.due || "9999") || (a.since || Infinity) - (b.since || Infinity),
     age: (a, b) => (a.since || Infinity) - (b.since || Infinity),
     company: (a, b) => companyOf(a).localeCompare(companyOf(b)) || (a.since || Infinity) - (b.since || Infinity),
   }[f.sort];
   items.sort((a, b) => (a.done - b.done) || by(a, b));
-  if (!items.length) { $("rows").innerHTML = `<tr><td colspan="7" class="empty">当たる物は無い</td></tr>`; return; }
+  if (!items.length) { $("rows").innerHTML = `<tr><td colspan="7" class="empty">当てはまる物はありません</td></tr>`; return; }
   $("rows").innerHTML = items.slice(0, 500).map((it) => {
     const [label, color] = KINDS[it.kind] || [it.kind, "var(--mute)"];
     const d = days(it);
     const due = it.due ? `<span class="${dueClass(it) === "overdue" ? "over" : ""}">${esc(it.due)}</span>` : "";
-    const steps = it.steps ? `<div class="sub">手順 ${it.steps[0]}/${it.steps[1]}${it.text ? "・次: " + esc(it.text) : ""}</div>` : "";
+    const steps = it.steps ? `<div class="sub">チェック ${it.steps[0]}/${it.steps[1]}${it.text ? "・次: " + esc(it.text) : ""}</div>` : "";
     const main = it.kind === "card"
       ? `<div>${esc(it.title)}</div>${steps}<div class="sub">${esc(it.column || "")}</div>`
-      : `<div>${esc(it.text || "（問いの字を要約から読めなかった）")}</div><div class="sub">${esc(it.title || "")}${it.who ? "・" + esc(it.who) : ""}${it.parked ? "・保留" : ""}</div>`;
-    const id = it.kind === "card" ? "" : `<span class="id" title="${esc(it.kind === "waiting" ? it.ask : it.id)}（押すと写す）" data-copy="${esc(it.kind === "waiting" ? it.ask : short(it.deliver) + "#" + it.n)}">${esc(it.kind === "waiting" ? short(it.ask) : short(it.deliver) + "#" + it.n)}</span>`;
+      : `<div>${esc(it.text || (it.kind === "waiting" ? "" : "（内容を読み込めませんでした）"))}</div><div class="sub">${esc(it.title || "")}${it.who ? "・" + esc(it.who) : ""}${it.parked ? "・保留" : ""}</div>`;
     return `<tr class="${it.done ? "done" : ""}"><td><span class="kind" style="background:${color}">${esc(label)}</span></td>`
-      + `<td>${esc(companyOf(it))}</td><td>${main}</td><td>${id}</td><td class="num">${d === null ? "" : Math.floor(d) + " 日"}</td>`
+      + `<td>${esc(companyOf(it))}</td><td>${main}</td><td>${idOf(it) || ""}</td><td class="num">${d === null ? "" : Math.floor(d) + " 日"}</td>`
       + `<td class="num">${due}</td><td>${esc((it.tags || []).join("・"))}</td></tr>`;
-  }).join("") + (items.length > 500 ? `<tr><td colspan="7" class="empty">ほか ${items.length - 500} 件（絞り込むと出る）</td></tr>` : "");
-  for (const el of document.querySelectorAll(".id")) el.onclick = () => navigator.clipboard && navigator.clipboard.writeText(el.dataset.copy);
+  }).join("") + (items.length > 500 ? `<tr><td colspan="7" class="empty">ほか ${num(items.length - 500)} 件（絞り込むと表示されます）</td></tr>` : "");
 }
 
 function chips() {
-  const on = [["company", "会社"], ["kind", "種類"], ["tag", "タグ"], ["age", "日数"], ["due", "カード"]].filter(([k]) => f[k]);
-  $("chips").innerHTML = on.map(([k, l]) => `<span class="chip" data-k="${k}">${esc(l)}: ${esc(k === "kind" ? KINDS[f[k]][0] : f[k])} ×</span>`).join(" ");
+  const due = { overdue: "期限切れ", today: "今日が期限", week: "今週が期限", decide: "あなたが決めること", waiting: "返事待ちの依頼", open: "未完了" };
+  const on = [["company", "会社"], ["kind", "表示"], ["tag", "タグ"], ["age", "経過"], ["due", "件数"]].filter(([k]) => f[k]);
+  $("chips").innerHTML = on.map(([k, l]) => `<span class="chip" data-k="${k}">${esc(l)}: ${esc(k === "kind" ? KINDS[f[k]][0] : k === "due" ? due[f[k]] : f[k])} ×</span>`).join(" ");
   for (const el of document.querySelectorAll(".chip")) el.onclick = () => { f[el.dataset.k] = ""; render(); };
 }
 
 function render() {
   if (!data) return;
   const all = data.items;
-  options("f-company", [...new Set(all.map(companyOf))].sort(), "会社", f.company);
-  $("f-kind").innerHTML = `<option value="">種類: 全部</option>` + Object.entries(KINDS).map(([k, [l]]) => `<option value="${k}"${k === f.kind ? " selected" : ""}>${l}</option>`).join("");
-  options("f-tag", [...new Set(all.flatMap((it) => it.tags || []))].sort(), "タグ", f.tag);
-  $("made").textContent = "台帳を読んだ時刻 " + new Date(data.made * 1000).toLocaleString("ja-JP");
+  options("f-company", [...new Set(all.map(companyOf))].sort().map((v) => [v, v]), "会社", f.company);
+  options("f-kind", Object.entries(KINDS).map(([k, [l]]) => [k, l]), "表示", f.kind);
+  options("f-tag", [...new Set(all.flatMap((it) => it.tags || []))].sort().map((v) => [v, v]), "タグ", f.tag);
+  $("made").textContent = "最終更新 " + new Date(data.made * 1000).toLocaleString("ja-JP");
   $("notes").innerHTML = (data.notes || []).map((n) => `<div>! ${esc(n)}</div>`).join("");
-  kpis(); charts(); table(); chips();
+  for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("on", b.dataset.view === ui.view);
+  $("v-board").classList.toggle("hidden", ui.view !== "board");
+  $("v-stats").classList.toggle("hidden", ui.view !== "stats");
+  for (const el of document.querySelectorAll(".stats-only")) el.classList.toggle("hidden", ui.view !== "stats");
+  kpis(); chips();
+  if (ui.view === "board") board(); else { charts(); table(); }
 }
 
+function setView(v) { ui.view = v === "stats" ? "stats" : "board"; history.replaceState(null, "", "#" + ui.view); render(); }
+ui.view = location.hash === "#stats" ? "stats" : "board";
+for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => setView(b.dataset.view);
 for (const [id, key] of [["f-company", "company"], ["f-kind", "kind"], ["f-tag", "tag"], ["f-sort", "sort"]]) $(id).onchange = (e) => { f[key] = e.target.value; render(); };
 $("f-text").oninput = (e) => { f.text = e.target.value; render(); };
 $("f-done").onchange = (e) => { f.done = e.target.checked; render(); };
 $("clear").onclick = () => { Object.assign(f, { company: "", kind: "", tag: "", text: "", due: "", age: "" }); $("f-text").value = ""; render(); };
+document.addEventListener("click", (e) => { const el = e.target.closest(".id"); if (el) { e.stopPropagation(); copyId(el.dataset.copy); } });
 legend();
 
-// 台帳か md が変わると、サーバーが新しい中身を流す（Server-Sent Events。切れたらブラウザーが自分でつなぎ直す）
+// 記録か md が変わると、サーバーが新しい中身を流す（Server-Sent Events。切れたらブラウザーが自分でつなぎ直す）
 const es = new EventSource("events");
 es.addEventListener("update", (e) => { data = JSON.parse(e.data); render(); });
-es.onopen = () => { $("live").textContent = "自動で更新中"; $("live").className = "on"; };
-es.onerror = () => { $("live").textContent = "サーバーにつながらない（つなぎ直している）"; $("live").className = "off"; };
-// 日付が替わると期限のカードが変わるので、1 分ごとに数え直す
+es.onopen = () => { $("live").textContent = "自動更新中"; $("live").className = "on"; };
+es.onerror = () => { $("live").textContent = "サーバーに接続できません（再接続中）"; $("live").className = "off"; };
+// 日付が替わると期限の判定が変わるので、1 分ごとに描き直す
 setInterval(render, 60000);
 </script>
 </body>

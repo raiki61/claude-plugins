@@ -1,4 +1,4 @@
-"""持ち主の TODO のダッシュボード（docs/board.md）: 札の読み方・持ち主の問いと閉じた印・--settle・待ち受けの Host の照合。台帳は一時のフォルダの本物。"""
+"""持ち主の TODO のダッシュボード（docs/board.md）: カードと列の読み方・持ち主の問いと閉じた印・--settle・待ち受けの Host の照合。台帳は一時のフォルダの本物。"""
 
 import argparse
 import contextlib
@@ -66,12 +66,20 @@ class Kanban(unittest.TestCase):
         first = cards[0]
         self.assertEqual((first["due"], first["tags"], first["priority"], first["column"]), ("2026-12-05", ["事務", "税"], "high", "今日"))
         self.assertEqual(first["steps"], [1, 2])
+        self.assertEqual(first["checklist"], [[True, "用紙を取る"], [False, "書いて出す"]])   # カードを開くと全部のチェックを出す
         self.assertEqual(first["text"], "書いて出す")   # 残った最初の手
         self.assertIn("見出しに見えるメモ", first["note"])
         self.assertEqual((cards[1]["tags"], cards[1]["steps"], cards[1]["due"]), ([], None, None))
         self.assertEqual([c["done"] for c in cards], [False, False, True])   # 済の列の札は done
         self.assertEqual({c["kind"] for c in cards}, {"card"})
         self.assertEqual(len({c["id"] for c in cards}), 3)
+
+    def test_columns_follow_the_md_order_and_keep_empty_ones(self):
+        # コードブロックの中の ## は列にしない・カードの無い列も出す
+        self.assertEqual(board.columns(KANBAN + "\n## 後で\n", "/t.md"),
+                         [{"name": "今日", "file": "/t.md", "done": False, "no": 1}, {"name": "済", "file": "/t.md", "done": True, "no": 2},
+                          {"name": "後で", "file": "/t.md", "done": False, "no": 3}])
+        self.assertEqual([c["colno"] for c in board.kanban(KANBAN)], [1, 1, 2])   # カードは何番目の列に居るかを持つ
 
     def test_a_due_that_is_not_a_date_is_dropped(self):
         self.assertIsNone(board.kanban("## a\n### b\n  - due: 来週\n")[0]["due"])
@@ -141,7 +149,8 @@ class Model(unittest.TestCase):
                 ask("20261201-000003-cccccc", 5), {"id": "20261201-000003-cccccc", "kind": "deliver", "ask": "20261201-000003-cccccc",
                                                    "at": 7, "from": {"name": "担当"}, "file": None}]
         view = ledger.build(rows)
-        got = board.model(rows, view, board.kanban(KANBAN, "/t.md"), now=10, inboxes=["/x/co/.git/company/inbox"], read=lambda _: None)
+        got = board.model(rows, view, board.kanban(KANBAN, "/t.md"), now=10, inboxes=["/x/co/.git/company/inbox"], read=lambda _: None,
+                          cols=board.columns(KANBAN, "/t.md"))
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
         kinds = [i["kind"] for i in got["items"]]
         self.assertEqual(kinds.count("choose"), 0)   # 閉じた問いは出さない
@@ -150,7 +159,40 @@ class Model(unittest.TestCase):
         self.assertEqual(kinds.count("card"), 3)
         self.assertEqual(sorted(e["what"] for e in got["done"]), ["ask", "ask", "settled"])   # A と C の納品と、D1 の問いを閉じた行
         self.assertEqual(got["inboxes"], [{"path": "/x/co/.git/company/inbox", "company": "co"}])
+        self.assertEqual([c["name"] for c in got["columns"]], ["今日", "済"])   # ページのカンバンはこの順に列を並べる
         json.dumps(got, ensure_ascii=False)   # そのままページへ流せる
+
+
+class CardAsks(unittest.TestCase):
+    """カード（親）の字に書いた受付番号から、頼み（子）と、そこから派生した頼みを結ぶ。"""
+
+    def test_cards_own_the_asks_they_name_and_their_children(self):
+        C, E = "20261201-000003-cccccc", "20261201-000004-eeeeee"
+        rows = [ask(A, 1), ask(B, 2) | {"cause": A}, ask(C, 3), ask(E, 4),
+                delivered("20261201-000009-dddddd", C, 5, [])]
+        view = ledger.build(rows)
+        md = f"## 今日\n### 調べる\n  - steps:\n      - [ ] 調べ（受付 {A[-6:]}）を読む\n### 書く\n    ```md\n    - 依頼 {C}\n    ```\n"
+        cards = board.kanban(md, "/t.md")
+        refs, asks = board.card_asks(cards, view)
+        self.assertEqual(refs, {cards[0]["id"]: [A], cards[1]["id"]: [C]})   # 末尾 6 文字でも、全部でも当てる
+        self.assertEqual((asks[A]["card"], asks[B]["card"], asks[C]["card"]), (cards[0]["id"], cards[0]["id"], cards[1]["id"]))   # 子の頼みも親のカードへ
+        self.assertEqual(asks[A]["children"], [B])
+        self.assertIsNone(asks[E]["card"])   # どのカードにも属さない動いている頼みも出す
+        self.assertEqual(asks[C]["state"], "done")   # カードに結んだ頼みは済んでいても出す
+
+    def test_an_ask_named_on_two_cards_goes_to_the_first_only(self):
+        view = ledger.build([ask(A, 1), ask(B, 2) | {"cause": A}])
+        cards = board.kanban(f"## a\n### 先 {A[-6:]}\n### 後 {A[-6:]} と {B[-6:]}\n", "/t.md")
+        refs, asks = board.card_asks(cards, view)
+        self.assertEqual(refs, {cards[0]["id"]: [A]})   # 後のカードには、先のカードの木に入った頼みを出さない（同じ依頼を 2 度描かない）
+        self.assertEqual(asks[B]["card"], cards[0]["id"])
+
+    def test_unknown_or_ambiguous_numbers_are_ignored(self):
+        X1, X2 = "20261201-000005-abcdef", "20261202-000006-abcdef"
+        view = ledger.build([ask(X1, 1), ask(X2, 2)])
+        refs, asks = board.card_asks(board.kanban("## a\n### b abcdef と 123456\n", "/t.md"), view)
+        self.assertEqual(refs, {})   # 末尾で 2 件に当たる番号・台帳に無い番号は結ばない
+        self.assertEqual({a["card"] for a in asks.values()}, {None})
 
 
 class Settle(unittest.TestCase):

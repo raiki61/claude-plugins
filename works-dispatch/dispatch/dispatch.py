@@ -434,8 +434,8 @@ def _parser():
     ap.add_argument("--after", metavar="受付", action="append", help="--remind と一緒に: この頼みが閉じたら見る（何度でも付けられ、"
                     "--on と合わせて先に来た方で知らせる）")
     ap.add_argument("--remind-done", metavar="受付", help="見たリマインダーを閉じる")
-    ap.add_argument("--board", action="store_true", help="持ち主のターンの物（持ち主が担当者の残った疑問・答え待ちの頼み）と --md の札を、"
-                    "件数のカード・グラフ・絞り込みの付いたページで出す（127.0.0.1 だけで待ち受け、台帳か md が変われば開き直さずに描き直す。"
+    ap.add_argument("--board", action="store_true", help="持ち主のターンの物（持ち主が担当者の残った疑問・答え待ちの頼み）と --md のカードを、"
+                    "md の列どおりのカンバンと、件数・グラフ・一覧のタブの付いたページで出す（127.0.0.1 だけで待ち受け、台帳か md が変われば開き直さずに描き直す。"
                     "docs/board.md）")
     ap.add_argument("--port", type=int, metavar="番号", help=f"--board と一緒に: 待ち受けるポート（省けば {board.PORT}）")
     ap.add_argument("--md", metavar="ファイル", action="append", help="--board と一緒に: 一緒に出す Markdown Kanban の板（~/todo/todo.md など。"

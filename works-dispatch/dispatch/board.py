@@ -4,7 +4,7 @@
 1. 納品の残った疑問のうち、担当者が持ち主（owner:choose・owner:confirm）の物（台帳の deliver の行の holders と、要約のファイルの
    「残った疑問」）。閉じる出来事は種類 settled の行（--settle）で、閉じていない物だけ出す。
 2. 答え待ち（--wait。保留の --park も含む）の頼み（台帳の射影の state が waiting の物）。答え・納品で台帳の状態が変われば消える。
-3. 頼みにならない持ち主の手（Markdown Kanban の形の md の札）。正本はその md で、ここでは読むだけ。
+3. 頼みにならない持ち主の手（Markdown Kanban の形の md のカード）。正本はその md で、ここでは読むだけ。
 集計（件数のカード・内訳・日数の分布・週ごとの推移）は、絞り込みと一緒に変えるため、ページのスクリプトが items から数える。
 
 --board: 手元の機械の中だけで待ち受ける小さな HTTP サーバー（127.0.0.1）でページを出す。打った場所の会社の受付箱から --todo と
@@ -45,6 +45,8 @@ FIELD = re.compile(r"^\s{1,4}-\s+(due|tags|priority|workload|steps)\s*:\s*(.*?)\
 STEP = re.compile(r"^\s+-\s+\[([ xX])\]\s+(.*?)\s*$")
 FENCE = re.compile(r"^\s*(```|~~~)")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+REF = re.compile(r"(?<![0-9A-Za-z-])((?:\d{8}-\d{6}-)?[0-9a-f]{6})(?![0-9A-Za-z])")   # カードの字に書いた受付番号（全部か末尾の 6 文字）
+OPEN = ("queued", "working", "waiting")   # どのカードにも属さない頼みのうち、ページに出す状態（動いている物だけ）
 
 
 def company_of_inbox(inbox):
@@ -163,9 +165,9 @@ def waits(rows, view):
 
 
 def kanban(text, path=None):
-    """Markdown Kanban（VS Code の拡張 holooooo.markdown-kanban）の形の md から札の並び。## が列、### が札、札の下の「- due:」
-    「- tags: [a, b]」「- priority:」「- steps:」と「- [ ]」「- [x]」の行、``` で囲んだメモを読む。済の列（DONE_COLUMNS）の札は done。"""
-    cards, column, card, fence = [], None, None, False
+    """Markdown Kanban（VS Code の拡張 holooooo.markdown-kanban）の形の md からカードの並び。## が列、### がカード、カードの下の「- due:」
+    「- tags: [a, b]」「- priority:」「- steps:」と「- [ ]」「- [x]」の行、``` で囲んだメモを読む。済の列（DONE_COLUMNS）のカードは done。"""
+    cards, column, colno, card, fence = [], None, None, None, False
     for line in (text or "").splitlines():
         if FENCE.match(line):
             fence = not fence
@@ -178,11 +180,11 @@ def kanban(text, path=None):
             continue
         m = H2.match(line)
         if m:
-            column, card = m.group(1), None
+            column, colno, card = m.group(1), (colno or 0) + 1, None
             continue
         m = H3.match(line)
         if m:
-            card = {"title": m.group(1), "column": column, "done": (column or "").strip() in DONE_COLUMNS, "due": None, "tags": [],
+            card = {"title": m.group(1), "column": column, "colno": colno, "done": (column or "").strip() in DONE_COLUMNS, "due": None, "tags": [],
                     "priority": None, "steps": [], "note": []}
             cards.append(card)
             continue
@@ -201,15 +203,74 @@ def kanban(text, path=None):
                 card["tags"] = [x.strip() for x in value.strip("[]").split(",") if x.strip()]
             elif key == "priority" and value:
                 card["priority"] = value
-    out = []
-    for n, c in enumerate(cards, 1):
+    out, seen = [], {}
+    for c in cards:
+        # id は列と題から作る（md の上の方にカードを足しても、ページで開いたカードがずれない）。同じ列に同じ題が在れば何枚目かを足す
+        base = f"t:{path or '-'}#{c['column'] or ''}#{c['title']}"
+        seen[base] = seen.get(base, 0) + 1
         done = sum(1 for s in c["steps"] if s[0])
         rest = next((s[1] for s in c["steps"] if not s[0]), None)
-        out.append({"id": f"t:{path or '-'}#{n}", "kind": "card", "ask": None, "company": None, "who": None, "title": c["title"],
+        out.append({"id": base if seen[base] == 1 else f"{base}#{seen[base]}", "kind": "card", "ask": None, "company": None, "who": None, "title": c["title"],
                     "text": rest, "since": None, "due": c["due"], "tags": c["tags"], "priority": c["priority"], "done": c["done"],
-                    "steps": [done, len(c["steps"])] if c["steps"] else None, "column": c["column"], "file": path,
+                    "steps": [done, len(c["steps"])] if c["steps"] else None, "checklist": c["steps"], "column": c["column"], "colno": c["colno"],
+                    "file": path,
                     "note": "\n".join(x for x in c["note"] if not FENCE.match(x)).strip() or None})
     return out
+
+
+def columns(text, path=None):
+    """md の列（## の見出し。コードブロックの中は数えない）の並び [{"name", "file", "done", "no"}]。カードの無い列も出す（カンバンの見え方で
+    空の列も md のとおりに並べるため）。no は md の中の何番目の列か（1 から）で、カードの colno と同じ数え方（同じ名前の列が 2 つ在っても分ける）。"""
+    out, fence = [], False
+    for line in (text or "").splitlines():
+        if FENCE.match(line):
+            fence = not fence
+            continue
+        m = None if fence else H2.match(line)
+        if m:
+            out.append({"name": m.group(1), "file": path, "done": m.group(1).strip() in DONE_COLUMNS, "no": len(out) + 1})
+    return out
+
+
+def card_asks(cards, view):
+    """カード（親）と頼み（子）を結ぶ。カードの題・チェックリスト・メモに書かれた受付番号（全部か末尾の 6 文字。末尾で 2 件以上に当たる物は
+    捨てる）を台帳の頼みに当て、その頼みから派生した頼み（--todo の木の子と続き）も同じカードに入れる。返すのは
+    ({カードの id: [書かれた頼みの受付]}, {頼みの受付: ページに渡す形})。頼みは、カードに結んだ木の全部と、どのカードにも属さない
+    動いている頼み（OPEN）。1 つの頼みが 2 枚のカードに書かれていれば、先に読んだカードに入れ、後のカードの書かれた頼みからは外す（木の親子は 1 つの親に揃える）。"""
+    tasks = view["tasks"]
+    below = lambda t: list(dict.fromkeys(t["children"] + t.get("follows", [])))   # --todo の木と同じく、子と続き（担当者にした頼み）
+    by_tail = {}
+    for i in tasks:
+        by_tail.setdefault(i.rsplit("-", 1)[-1], []).append(i)
+    refs, owner = {}, {}
+    for c in cards:
+        text = "\n".join([c.get("title") or "", *(s[1] for s in c.get("checklist") or []), c.get("note") or ""])
+        got = []
+        for m in REF.finditer(text):
+            key = m.group(1)
+            hit = [key] if key in tasks else by_tail.get(key, []) if len(key) == 6 else []
+            if len(hit) == 1 and hit[0] not in got:
+                got.append(hit[0])
+        if got:
+            refs[c["id"]] = got
+        for root in got:
+            stack = [root]
+            while stack:
+                i = stack.pop()
+                if i in owner:
+                    continue
+                owner[i] = c["id"]
+                stack += below(tasks[i])
+    refs = {c: [i for i in got if owner[i] == c] for c, got in refs.items()}   # 先のカードに入った頼みは、後のカードに出さない
+    refs = {c: got for c, got in refs.items() if got}
+    out = {}
+    for i, t in tasks.items():
+        if i not in owner and t["state"] not in OPEN:
+            continue
+        out[i] = {"id": i, "title": t.get("title"), "state": t["state"], "company": (t.get("to") or {}).get("company"),
+                  "who": (t.get("to") or {}).get("name"), "created": t.get("created"), "updated": t.get("updated"),
+                  "closed": t.get("closed"), "children": below(t), "parent": t.get("parent"), "card": owner.get(i)}
+    return refs, out
 
 
 def done_events(rows, view, qs, now):
@@ -221,13 +282,16 @@ def done_events(rows, view, qs, now):
     return sorted(out, key=lambda x: x["at"])
 
 
-def model(rows, view, cards, now, inboxes=(), notes=(), read=_read):
-    """ページに渡す JSON。items は開いている持ち主のターンの物（閉じていない問い・答え待ちの頼み）と、md の札の全部（済の列も done で）。"""
+def model(rows, view, cards, now, inboxes=(), notes=(), read=_read, cols=()):
+    """ページに渡す JSON。items は開いている持ち主のターンの物（閉じていない問い・答え待ちの頼み）と、md のカードの全部（済の列も done で）。
+    columns は md の列の並び（columns）で、ページのカンバンはこの順に列を並べる。asks はカードに結んだ頼みの木と、どのカードにも属さない
+    動いている頼み（card_asks）で、カードの items の asks に、そのカードに書かれた頼みの受付を入れる。"""
     qs = questions(rows, view, read)
     items = [{**q, "tags": [], "due": None, "done": False} for q in qs if not q["settled"]]
     items += [{**w, "tags": [], "due": None, "done": False} for w in waits(rows, view)]
-    items += cards
-    return {"schema": SCHEMA, "made": now, "items": items, "done": done_events(rows, view, qs, now),
+    refs, asks = card_asks(cards, view)
+    items += [{**c, "asks": refs.get(c["id"], [])} for c in cards]
+    return {"schema": SCHEMA, "made": now, "items": items, "columns": list(cols), "asks": asks, "done": done_events(rows, view, qs, now),
             "inboxes": [{"path": x, "company": company_of_inbox(x)} for x in inboxes], "notes": list(notes)}
 
 
@@ -293,14 +357,16 @@ class Snapshot:
             inboxes, rows = todo.inboxes_from(self.starts, self.common_dir)
             view = ledger.build(rows, title_of=lambda f: deliver.task_title(f, 80), questions_of=todo.questions,
                                 reminders=remind.project(rows))
-            cards, notes = [], []
+            cards, cols, notes = [], [], []
             for p in self.md:
                 try:
                     with open(p, encoding="utf-8") as f:
-                        cards += kanban(f.read(), p)
+                        text = f.read()
+                    cards += kanban(text, p)
+                    cols += columns(text, p)
                 except (OSError, UnicodeDecodeError) as e:
                     notes.append(f"板の md を読めない: {p}（{e}）")
-            body = json.dumps(model(rows, view, cards, self.now(), inboxes, notes), ensure_ascii=False).encode("utf-8")
+            body = json.dumps(model(rows, view, cards, self.now(), inboxes, notes, cols=cols), ensure_ascii=False).encode("utf-8")
             with self.cond:
                 self.watching = [os.path.join(x, deliver.LOG) for x in inboxes] + self.md
                 self.sig = sig if self.watching == [s[0] for s in sig] else self.signature()
