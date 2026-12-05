@@ -254,8 +254,26 @@ def cli():
             intake.failed(sys.argv[1:], e.code, e, e.__traceback__, util.LAST_DIE)
         raise
     except Exception as e:  # 契約: 想定外は 2（盤面が読めない側）に倒す
-        intake.failed(sys.argv[1:], 2, e, e.__traceback__, str(e))
-        die(f"想定外の例外（{type(e).__name__}）: {e}")
+        logged = intake.failed(sys.argv[1:], 2, e, e.__traceback__, str(e))
+        die(f"想定外の例外（{type(e).__name__}）: {e}——engine の欠陥の疑い。{_save_traceback()}"
+            + (f"。この失敗の 1 行は {logged} にも残した（/graphloops:intake で作者へ渡せる）" if logged else "")
+            + "。盤面を書きかけで止めた恐れがあるので、同じコマンドを打ち直さずに止めて人に知らせる（traceback のファイルを添える）")
+
+
+def _save_traceback():
+    """処理中の例外の traceback を一時ファイルに書き、在り処を言う句を返す（docs/standards/agent-output.md の決まり 3。
+    利用者の環境に残す行〔engine/intake.py〕は型と関数の名前だけで、どこで落ちたかの全体は残らない）。
+    書けなくても終了コードを変えないよう OSError は握り、例外の場所だけを言う"""
+    import tempfile
+    import traceback
+    try:
+        fd, path = tempfile.mkstemp(prefix="graphloops-traceback-", suffix=".txt")
+        with open(fd, "w", encoding="utf-8") as f:
+            f.write(traceback.format_exc())
+        return f"traceback は {path} に書いた"
+    except OSError:
+        frames = traceback.extract_tb(sys.exc_info()[2])
+        return "traceback はファイルに書けなかった" + (f"（例外の場所: {frames[-1].filename}:{frames[-1].lineno}）" if frames else "")
 
 
 if __name__ == "__main__":
