@@ -1,0 +1,36 @@
+"""タスクの自分の状態の決まり: どの行がタスクを閉じるか（closing）、本物の結果報告の行か（is_report）、開いているか（is_open）。
+--todo（ledger.build）・待ち受けとフック（closed_ids・open_asks）・コマンドの止める確かめ（orders.py）が、この 1 か所を読む。
+前は同じ条件が 3〜6 か所に写されて少しずつ違った（設計 docs/specs/2026-12-06-task-core-design.md の 1）。"""
+
+FINAL = ("done", "dropped")
+ENDED = FINAL + ("failed",)   # 自分の状態が開いていない物（failed は出したときに断られたタスク。打った会話がその場で知って打ち直す。タスク 2816d3）
+
+
+def is_open(state):
+    """自分の状態が開いているか（順番待ち・進行中・回答待ちと、まだ決まらない None）。"""
+    return state not in ENDED
+
+
+def is_report(row):
+    """本物の結果報告の行か: 種類 deliver で、知らせ（to が字）でなく、タスク番号（ask）を持ち、届かなかった物（status failed）でも、
+    回した先の答えを返す --for の返しでもない物。"""
+    return (row.get("kind") == "deliver" and not isinstance(row.get("to"), str) and bool(row.get("ask"))
+            and row.get("status") != "failed" and not row.get("for"))
+
+
+def closing(row):
+    """行がタスクを閉じるなら (タスク番号, 閉じた後の状態)、閉じないなら None。閉じるのは、本物の結果報告（done）・依頼元の待ち受けへの
+    結果報告の知らせ（to が字の deliver。id がタスク番号。done）・回した（forwarded。回した印。射影の最後に done へ直す）・中止した（withdrawn。dropped）。
+    引き継ぎで写し直した行（copied）は、元の行で数えるので閉じない。"""
+    if row.get("copied"):
+        return None
+    kind = row.get("kind")
+    if kind == "deliver" and isinstance(row.get("to"), str):
+        return (row["id"], "done") if row.get("id") else None
+    if is_report(row):
+        return (row["ask"], "done")
+    if kind == "forwarded" and row.get("id"):
+        return (row["id"], "forwarded")
+    if kind == "withdrawn" and row.get("id"):
+        return (row["id"], "dropped")
+    return None
