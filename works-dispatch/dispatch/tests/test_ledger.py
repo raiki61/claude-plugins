@@ -110,7 +110,10 @@ class Projection(unittest.TestCase):
         self.assertEqual((got[A]["state"], got[A]["follows"], got[A]["open"]), ("done", [B], True))   # 続きが開いているので開いている
         self.assertEqual([q["holder"] for q in got[A]["questions"]], [f"割り振り（タスク番号 {B}）", "持ち主（価値で選ぶ）"])
         rows.append({"id": "g", "kind": "deliver", "ask": B, "at": 4, "status": "sent"})
-        self.assertFalse(build(rows)[A]["open"])   # 部署や持ち主の担当者は、閉じる行が無いので開いている物に数えない
+        # 持ち主の問いが閉じていない間は開いている（--board の入力待ちと同じ答え。taskcore の設計 6 の 5）
+        self.assertTrue(build(rows)[A]["open"])
+        rows.append({"id": "s", "kind": "settled", "at": 5, "deliver": "f"})
+        self.assertFalse(build(rows)[A]["open"])   # 持ち主の問いは --settle で閉じる。部署の担当者は閉じる行が無いので開いている物に数えない
         # holders のフィールドの無い古い結果報告の行は questions_of で読み、6 桁の短いタスク番号も 1 つに当たれば結ぶ
         old = [ask(A, 1), ask(B, 2, frm={"name": "x", "place": "/x"}), {"id": "f", "kind": "deliver", "ask": A, "at": 3, "status": "sent"}]
         got = build(old, questions_of=lambda r: [{"holder": "段取り（タスク番号 bbbbbb）", "ask": None}])
@@ -182,7 +185,7 @@ class Catalog(unittest.TestCase):
     """ログに行を書くコードの種類（kind）が、みな ledger.KINDS と行の形（schemas/ledger.schema.json）に載っている。"""
 
     def written_kinds(self):
-        files = sorted(DISPATCH.glob("*.py")) + sorted(DISPATCH.glob("nodes/*.py"))
+        files = sorted(DISPATCH.glob("*.py")) + sorted(DISPATCH.glob("nodes/*.py")) + sorted(DISPATCH.glob("taskcore/*.py"))   # taskcore は芯（目標を結ぶ行を作る）
         consts = {}
         trees = {p: ast.parse(p.read_text(encoding="utf-8")) for p in files}
         for p, tree in trees.items():

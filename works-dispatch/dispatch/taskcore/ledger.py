@@ -24,7 +24,7 @@ import json
 import os
 import re
 
-from taskcore import states
+from taskcore import questions, states
 
 SCHEMA = 1
 
@@ -123,17 +123,6 @@ def common_of_inbox(inbox):
 def company_of_inbox(inbox):
     """受信箱のパス（<clone>/.git/company/inbox）から会社の名前（clone のフォルダの名前）。"""
     return os.path.basename(os.path.dirname(common_of_inbox(inbox))) if inbox else None
-
-
-def company_of_file(path):
-    """本文・要約のファイルのパスから会社の名前（受信箱のフォルダの上の clone の名前）。受信箱の中でなければ None。"""
-    if not path:
-        return None
-    parts = os.path.normpath(path).split(os.sep)
-    for i in range(len(parts) - 3):
-        if parts[i + 1:i + 4] == [".git", "company", "inbox"]:
-            return parts[i] or None
-    return None
 
 
 def closed_ids(records):
@@ -351,11 +340,9 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
         if title_of and t["file"] and not t["title"]:
             t["title"] = title_of(t["file"])   # 題のフィールドの無い古いタスクの行は、本文のファイルから読む
         t.pop("_row", None)
-    memo = {}
-    for i in tasks:
-        _open(tasks, i, memo, set(), rems)
+    live = _open(tasks, rems, questions.asking(rows))
     for i, t in tasks.items():
-        t["open"] = memo[i]
+        t["open"] = live[i]
         t["label"], t["progress"] = STATES[t["state"]]
     roots = [i for i, t in tasks.items() if not t["parent"]]
     return {"schema": SCHEMA, "tasks": tasks, "roots": roots, "reminders": rems}
@@ -386,18 +373,27 @@ def _below(tasks, top, i):
     return False
 
 
-def _open(tasks, i, memo, visiting, rems):
-    if i in memo:
-        return memo[i]
-    t = tasks[i]
-    own = states.is_open(t["state"]) or held({"reminders": rems}, t)
-    if i in visiting:   # 続きが輪になっている: 輪の中の物は自分の状態（と続きのリマインダー）だけで見る
-        return own
-    visiting.add(i)
-    below = [_open(tasks, c, memo, visiting, rems) for c in t["children"] + t["follows"]]
-    memo[i] = own or any(below)
-    visiting.discard(i)
-    return memo[i]
+def _open(tasks, rems, asked):
+    """{タスク番号: 木の下に開いている物が在るか}。自分が開いているのは、終わっていないか、閉じていないリマインダーを持つか（held）、閉じていない
+    持ち主の問いを持つ（asked。questions.asking）とき。木の下は子と続きで、輪が在っても届くタスクを全部たどる（--board の木の状態〔views.rollup〕
+    と同じたどり方。前は輪の途中で自分の状態だけを見て覚えたので、たどり始めの順で答えが変わった）。--board の木の状態が完了・取り消しでない
+    ことと同じ答え（設計 6 の 5）。答えの出たタスクは覚え、開いている物が無いと分かったタスクの下はたどり直さない。"""
+    own = {i: states.is_open(t["state"]) or held({"reminders": rems}, t) or i in asked for i, t in tasks.items()}
+    out = {}
+    for i, t in tasks.items():
+        hit, seen, stack = own[i], {i}, t["children"] + t["follows"]
+        while stack and not hit:
+            j = stack.pop()
+            if j in seen or j not in tasks:
+                continue
+            seen.add(j)
+            if j in out:
+                hit = out[j]   # 開いている物が在れば当たり。無ければ、その下は全部閉じているのでたどらない
+                continue
+            hit = own[j]
+            stack.extend(tasks[j]["children"] + tasks[j]["follows"])
+        out[i] = hit
+    return out
 
 
 def held(view, t):
