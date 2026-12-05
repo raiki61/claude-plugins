@@ -4205,14 +4205,58 @@ def section(head: str, items: list) -> str:
     return head + "\n" + "\n".join(items) if items else ""
 
 
+# 会話に返す指摘の字数の目安。超える分は項目の切れ目で切り、件数と全文の在り処を添える(標準 docs/standards/agent-output.md の
+# 決まり 1・2)。前は止める訳を detail[:1500] で行の途中で切り、何件落としたかも言わなかった。1500 はその頃の切り所
+INLINE_MAX = 1500
+
+
+def clip_sections(parts, limit=INLINE_MAX):
+    """(見出し, [項目]) の並びを、section を "\\n\\n" で繋いだ形で、limit 字までに収める。(文, 落とした件数)。
+    項目は丸ごと入れるか落とすかで、途中で切らない。並びの先の物(止めている詰まり)を先に入れ、1 件が入らなくなったら
+    残りは全部落とす(後ろの短い項目で先の項目を飛ばさない)。最初の 1 件は limit を超えても入れる(0 件では直せない)。"""
+    out, used, dropped = [], 0, 0
+    for head, items in parts:
+        kept = []
+        for item in items:
+            cost = len(item) + 1 + (0 if kept else len(head) + 2)
+            if dropped or (used and used + cost > limit):
+                dropped += 1
+                continue
+            kept.append(item)
+            used += cost
+        if kept:
+            out.append(section(head, kept))
+    return "\n\n".join(out), dropped
+
+
+def spill(session, title, full, dropped):
+    """clip_sections で落とした分の在り処の 1 行。全文 full を findings のファイルに書き、その場所を指す。書けなければ、
+    書けなかった訳を言う。落とした物が無ければ空文字。"""
+    if not dropped:
+        return ""
+    try:
+        return "ほか %d 件は省いた。全文は %s 。" % (dropped, _write_findings(session, title + "\n\n" + full))
+    except Exception as exc:   # OSError に狭めない。ここで落ちると止める投稿がフックの例外で通る
+        _lost("省いた指摘の全文を書けない(%s)" % DOC_FINDINGS, exc)
+        return "ほか %d 件は省いた(全文をファイルに書けなかった: %s)。" % (dropped, type(exc).__name__)
+
+
 def allow() -> None:
     sys.exit(0)
 
 
 def notices():
-    """人に知らせる注記(版のずれ・認証のトークンの期限・使用量記録の失敗)。無ければ空文字。読み手を起動した後で、その出力を
-    出す所でだけ呼ぶ(期限の注記は、呼んだときに今日知らせた物として覚える。_expiry_lines)。"""
+    """人に知らせる注記(版のずれ・認証のトークンの期限・使用量記録の失敗)。持ち主の画面(owner_note の systemMessage)に出す。
+    無ければ空文字。読み手を起動した後で、その出力を出す所でだけ呼ぶ(期限の注記は、呼んだときに今日知らせた物として覚える。
+    _expiry_lines)。"""
     return "\n".join(filter(None, (VERSION_NOTE, *_expiry_lines(), *sorted(READER_NOTICES))))
+
+
+def model_notices():
+    """モデルへの理由・文脈に足す注記。notices から版のずれを除いた物。版のずれは持ち主が新しいセッションを開けば済む知らせで、
+    モデルが何かをする物ではないので、持ち主の画面にだけ出す(前は止める訳・通した知らせ・ターンの終わりの知らせのたびに足していた。
+    標準 docs/standards/agent-output.md の決まり 4。systemMessage を出せない裏の口は _version_once で会話に 1 回だけ足す)。"""
+    return "\n".join(filter(None, (*_expiry_lines(), *sorted(READER_NOTICES))))
 
 
 def owner_note():
@@ -4224,7 +4268,7 @@ def owner_note():
 
 
 def deny(reason: str) -> None:
-    decide("deny", "\n".join(filter(None, (reason, notices()))))
+    decide("deny", "\n".join(filter(None, (reason, model_notices()))))
 
 
 def passed(context):
@@ -4463,6 +4507,31 @@ def installed_elsewhere():
 _INSTALLED = installed_elsewhere()
 VERSION_NOTE = ("この検査は gates %s で走った(入っている版は %s。フックの版はセッション開始時に"
                 "固定されるので、新しいセッションから反映される)" % (GATE_VERSION, _INSTALLED)) if _INSTALLED else ""
+# 裏の口(systemMessage を出せない)で版のずれをモデルに伝えた印。会話と入っている版の組ごとに空のファイルを 1 つ置く
+VERSION_TOLD = os.path.join(STATE_DIR, "version-told")
+VERSION_TOLD_KEEP = 200   # 残す印の数(古いものから消す)
+
+
+def _version_once(session):
+    """裏の口で、版のずれの注記を会話に 1 回だけ返す(入っている版が替われば、また 1 回)。印を置けなければ毎回返す
+    (知らせを落とすより、繰り返すほうがまし)。ずれが無ければ空文字。"""
+    if not VERSION_NOTE:
+        return ""
+    note = "持ち主に 1 行で伝える: " + VERSION_NOTE
+    try:
+        os.makedirs(VERSION_TOLD, exist_ok=True)
+        os.close(os.open(os.path.join(VERSION_TOLD, "%s-%s" % (_safe(session)[:64], _safe(_INSTALLED)[:32])),
+                         os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    except FileExistsError:
+        return ""
+    except OSError as exc:
+        _lost("版のずれを伝えた印を置けない(%s。次の終わりにも伝える)" % VERSION_TOLD, exc)
+        return note
+    try:
+        _drop_oldest(VERSION_TOLD, VERSION_TOLD_KEEP)
+    except OSError:
+        pass   # 古い印を消せなければ次の回にまた消す
+    return note
 
 
 # 読み手の認証のトークンの期限の注記。読み手を Keychain の段で起動したとき、その項目の書き換えた日から決める
@@ -5302,15 +5371,20 @@ def main() -> None:
         if mode == "cold" and round_no < CARRY_ONLY_ROUND and not owner_only:
             _remember(sent_digests(body))
         sent()
+        parts = (
+            ("coldreader が推測で埋めた箇所——意図と違うなら投稿を編集して直すこと:", fills),
+            ("画面に有るものを本文で説明している箇所(削ってよい。投稿を編集して短くできる):", redundant),
+            ("投稿は通したが、coldreader(初見の読み手)に残った疑問(必要なら本文に反映して編集してよい):", questions),
+        )
+        listed, dropped = clip_sections(parts)
         extra = "\n".join(filter(None, (
             SCOPE_NOTE,
             skip_note,
             screen_note,
-            notices(),
-            section("coldreader が推測で埋めた箇所——意図と違うなら投稿を編集して直すこと:", fills),
-            section("画面に有るものを本文で説明している箇所(削ってよい。投稿を編集して短くできる):", redundant),
-            section("投稿は通したが、coldreader(初見の読み手)に残った疑問"
-                    "(必要なら本文に反映して編集してよい):", questions),
+            model_notices(),
+            listed,
+            spill(sid, "外部投稿ゲート(%s)が通した投稿に残った指摘の全文。" % target,
+                  clip_sections(parts, float("inf"))[0], dropped),
         )))
         passed("coldreader の検査を通過(詰まりゼロ)\n" + extra if extra else "coldreader の検査を通過(詰まりゼロ)")
 
@@ -5328,13 +5402,17 @@ def main() -> None:
     )
     # 見出しで分ける。混ぜて並べると、直さなくてよい補完・疑問が過半を占めたまま
     # 「以下を直せ」と読め、直す量を過大に見せて逃げ道を引く方向に働く(実測で 8.9 行中 4.7 行)。
-    detail = "\n\n".join(filter(None, (
-        section("投稿を止めている詰まり(直せば通る):", blocking),
-        section("投稿を止めている、相手の言い回しを地の文に写した箇所(自分の言葉に直せば通る。説明を足すのではない):", traced),
-        section("止めてはいないが coldreader が推測で埋めた箇所(意図と違うなら直す):", fills),
-        section("画面に有るものを本文で説明している箇所(削ってよい):", redundant),
-        section("残った疑問(反映するかは判断してよい):", questions),
-    )))
+    # 長ければ項目の切れ目で切り、全文は findings のファイルに書いて指す(clip_sections・spill)
+    parts = (
+        ("投稿を止めている詰まり(直せば通る):", blocking),
+        ("投稿を止めている、相手の言い回しを地の文に写した箇所(自分の言葉に直せば通る。説明を足すのではない):", traced),
+        ("止めてはいないが coldreader が推測で埋めた箇所(意図と違うなら直す):", fills),
+        ("画面に有るものを本文で説明している箇所(削ってよい):", redundant),
+        ("残った疑問(反映するかは判断してよい):", questions),
+    )
+    detail, dropped = clip_sections(parts)
+    detail = "\n\n".join(filter(None, (detail, spill(sid, "外部投稿ゲート(%s)が止めた投稿の指摘の全文。" % target,
+                                                       clip_sections(parts, float("inf"))[0], dropped))))
     # 直し方は読み方で変える。画面モードで「同型を掃討」と言うと、画面に有るものの説明を
     # 本文全体に足す向きに働く(PR 1583 で実測: 宛先本人に本人の名前の説明が付いた)
     if mode == "screen":
@@ -5354,7 +5432,7 @@ def main() -> None:
                  "直していない所で新しく気づいた物では止めない)。") + howto
     save_round(sid, target, fp, text, found, round_no)
     stop("finding\t%d\t%s" % (len(body), mode),
-         head + "\n\n" + detail[:1500]
+         head + "\n\n" + detail
          + "\n\n" + howto + "詳細は skill『coldread』。\n" + SCOPE_NOTE
          + ("\n" + screen_note if screen_note else ""),
          len(body), fp, round_no)
@@ -6682,13 +6760,16 @@ def _generated(paths):
     return out
 
 
+DOC_FOCUS_MARK = "(書き換えたセクションだけを読んだ)"   # doc_feedback の 1 行目のパスの後ろに付ける印
+
+
 def doc_feedback(path, found, focus=False, carried=()):
     """1 本の文書の指摘を、直してほしい順のセクションにする(詰まりも補完も前からの詰まりも無ければ空)。focus は書き換えた所だけを
     読ませたとき。carried はブランチのゲートで、メインブランチの版にも在ったので止めなかった詰まり。"""
     if not (found["stuck"] or found["guess"] or carried):
         return ""
     return "\n".join(filter(None, (
-        "■ %s%s" % (path, "(書き換えたセクションだけを読んだ)" if focus else ""),
+        "■ %s%s" % (path, DOC_FOCUS_MARK if focus else ""),
         section("詰まり(直す):", finding_lines(found, "stuck")),
         section("メインブランチの版にも在った詰まり(このブランチでは止めない。直すかは判断してよい):", list(carried)),
         section("coldreader が推測で埋めた箇所(意図と違うなら直す):", finding_lines(found, "guess")),
@@ -6821,11 +6902,23 @@ def _read_claimed(session, agent, claim, paths, timeout, limit=DOC_READ_MAX):
     return notes, counts, down, len(later)
 
 
+def _clip_notes(notes, limit=INLINE_MAX):
+    """文書ごとの指摘(doc_feedback)を、先頭から limit 字までに収める。(返す物, 落とした物)。1 本は途中で切らず、
+    最初の 1 本は limit を超えても返す。"""
+    used = 0
+    for n, note in enumerate(notes):
+        used += len(note) + 2
+        if n and used > limit:
+            return notes[:n], notes[n:]
+    return notes, []
+
+
 def _write_findings(session, body):
     """親に返す指摘の全文をファイルに書き、その場所を返す。古いものは DOC_FINDINGS_KEEP 本を残して消す。"""
     os.makedirs(DOC_FINDINGS, exist_ok=True)
     path = os.path.join(DOC_FINDINGS, "%s-%s-%d.txt" % (time.strftime("%Y%m%d-%H%M%S"), _safe(session)[:8], os.getpid()))
-    with open(path, "w", encoding="utf-8") as f:
+    # 指摘は本文を引くので本人だけが読める(回の記録 save_round と同じ)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
         f.write(body + "\n")
     try:
         _drop_oldest(DOC_FINDINGS, DOC_FINDINGS_KEEP)
@@ -6909,14 +7002,14 @@ def docs_check(payload, background=False):
         head = (reader + "が、この役が書いた文書を読んだ。"
                 + ("詰まった箇所を直すこと(直した文書はこの役の終わりにまた読まれる。直さずに残すと判断したものは、"
                    "そのまま終えてよい——同じ中身は読み直さない):" if notes else ""))
-        context = "\n\n".join(filter(None, (head, *notes, tail, notices())))
+        context = "\n\n".join(filter(None, (head, *notes, tail, model_notices())))
     else:
         context = tail
         if notes:
             try:
                 where = _write_findings(session, "\n\n".join((reader + "が、親の会話で書いた文書を読んだ指摘。", *notes)))
             except OSError as exc:
-                where = None
+                where, unwritten = None, exc
                 log_line(DOC_LOG, "findings-unwritten\t%s\tsid=%s" % (type(exc).__name__, session[:8]))
             if where and background and _cleared(session):
                 context = "\n\n".join(filter(None, ((
@@ -6935,11 +7028,22 @@ def docs_check(payload, background=False):
                     "直さずに残すと判断したものは、そのまま終えてよい——同じ中身は読み直さない。"
                     % (reader, turn, len(notes), counts["stuck"], counts["guess"], where, DOC_FIXER)), tail)))
             else:
-                # 書き出せないときは全文を返す(指摘を落とすより文脈を食うほうがまし)
-                context = "\n\n".join(filter(None, (reader + "が、%sで書いた文書を読んだ。詰まった箇所を直すこと:" % turn, *notes, tail)))
-        context = "\n\n".join(filter(None, (context, left, notices())))
+                # 書き出せないときは、先頭の文書の指摘を INLINE_MAX 字まで返し、残りは文書の名前と読み直させるコマンドを返す
+                # (前は全部を返していた。文書が多いと会話を食う。標準 docs/standards/agent-output.md の決まり 1・2)
+                shown_notes, rest = _clip_notes(notes)
+                more = ""
+                if rest:
+                    paths = [note.split("\n", 1)[0].removeprefix("■ ").removesuffix(DOC_FOCUS_MARK) for note in rest]
+                    more = ("ほか %d 本の文書にも指摘が在る(全文をファイルに書けなかった: %s): %s%s。"
+                            "それらは %s <パス> で 1 本ずつ読み直させる。"
+                            % (len(rest), type(unwritten).__name__, "・".join(paths[:10]),
+                               " ほか %d 本" % (len(paths) - 10) if len(paths) > 10 else "", read_cmd()))
+                context = "\n\n".join(filter(None, (reader + "が、%sで書いた文書を読んだ。詰まった箇所を直すこと:" % turn,
+                                                    *shown_notes, more, tail)))
+        context = "\n\n".join(filter(None, (context, left, model_notices(), _version_once(session) if background else "")))
     # 裏の口(asyncRewake)は終了コード 2 と標準エラーで返し、systemMessage を出せない(標準エラーはモデルにだけ渡る)。残り物は
-    # 文の中の「持ち主に 1 行で伝え」でモデルに伝えさせ、版の注記はモデルにだけ届く(持ち主の画面に直に出すのは待って読む口だけ)
+    # 文の中の「持ち主に 1 行で伝え」でモデルに伝えさせ、版の注記は会話に 1 回だけモデルに伝えさせる(_version_once。持ち主の画面に
+    # 直に出すのは待って読む口だけ)
     if background:
         sys.stderr.write(context + "\n")
         sys.stderr.flush()

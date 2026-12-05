@@ -40,6 +40,7 @@ or a key that is present in the hook's own environment.
 A PreToolUse hook catches commands that post text to GitHub with gh (issue/PR comments and bodies, release notes, gists, etc.), and **the hook itself
 runs coldreader (a reader with zero context; a headless Claude in a separate process)** to check the text as a first-time reader.
 If there are "blockers" (詰まり: places that prevent understanding), it puts those findings in the deny reason and stops the post.
+The findings in the deny reason (and the ones listed when a post passes) are kept to about 1,500 characters, cut only between findings, blockers first. When some are left out, the text says how many and the file that holds the full list (in `$CLAUDE_CONFIG_DIR/coldread-gate/docs/findings/`, readable only by you).
 "Questions" (疑問: things the reader understood but whose answer is not in the text) do not stop it; they are passed along.
 
 The hook runs before every Bash call, and the hook itself decides which commands are posts. A command without the word `gh` or `dispatch.py` is passed in about 0.2 s without being parsed.
@@ -169,7 +170,9 @@ raised "what are #1231 #1581 #1283" and "what is the 9/2 proposal" as blockers, 
 - The titles of referenced items (#numbers the text points to) cannot be fixed by the writer, so words in those titles do not stop the post (it stops only when the text uses the word
   as its own words). The title of a new PR (`--title`) can be fixed by the writer, so it is read as before
 - Each line of `denies.log` carries the session, version, and destination (grep to find which session on which version posted where).
-  If the installed version differs from the one running, one line is added to the check result and is also shown on the owner's screen (the `systemMessage` field of the hook output); the check itself runs as usual.
+  If the installed version differs from the one running, one line is shown on the owner's screen (the `systemMessage` field of the hook output); the check itself runs as usual.
+  The line is not added to the text the model reads, because only the owner can act on it (by opening a new session). The exception is the end-of-turn check that runs in the background of an interactive session, which cannot show a `systemMessage`:
+  there the line goes to the model once per session (and again if the installed version changes) and asks the model to relay it to the owner; the marks are kept in `$CLAUDE_CONFIG_DIR/coldread-gate/version-told/`.
   The installed version is the `installPath` in Claude Code's `<config>/plugins/installed_plugins.json`; an `installPath` folder that contains a `.orphaned_at` file (Claude Code's mark on a version it will remove) does not count.
   Only entries that apply to the current project count: `user` entries, and `project`/`local` entries whose `projectPath` is the current folder, its git work tree, the main work tree of a linked worktree, or the `CLAUDE_PROJECT_DIR` environment variable (the project folder Claude Code passes to hooks).
   Among those, the narrowest scope wins (`local`, then `project`, then `user`). If that entry's `installPath` folder is missing or contains `.orphaned_at`, no note is shown; the gate does not fall back to a wider entry.
@@ -178,7 +181,7 @@ raised "what are #1231 #1581 #1283" and "what is the 9/2 proposal" as blockers, 
 - When the reader (`claude -p`) answers with a short single line that is not JSON, or with an `is_error` answer about authentication, the gate treats it as "the reader could not read"
   (an expired login or a used-up usage limit both answer this way, with exit code 0), names it as such to the writer, and, for the gate on gh posts to GitHub, logs `reader-auth` in `denies.log`.
   When the reader was started with a token from a Keychain item and that item was written 335 days ago or more (`claude setup-token` tokens last one year),
-  one line asking to remake the token goes out the same two ways as the version-mismatch line above: it is added to the check result the model receives (the hook's reason or context text),
+  one line asking to remake the token goes out two ways: it is added to the check result the model receives (the hook's reason or context text),
   and it is shown on the owner's screen through the `systemMessage` field of the hook output. This line appears at most once a day per Keychain item.
   The line is not shown by the check that `--land` runs before merging (`branch-check`), because `--land` drops that output when the check passes.
   One exception: the end-of-turn check that runs in the background of an interactive session can only send text back to the model, so there the line reaches the owner only when the model relays it (the line itself asks the model to)
@@ -364,6 +367,8 @@ How findings are returned depends on the writing role:
   「新しいサブエージェントに渡して直させる。推測で埋めた箇所のうち書き手の意図と違うものだけは親が見る」 ("hand it to a new subagent to fix; only the guesses that differ from the writer's intent are for the parent to look at").
   The notice also says to pass that subagent the model and effort that the repository's instruction files (CLAUDE.md, AGENTS.md, etc.) prescribe, if any, and to leave them unset otherwise.
   gates names no model itself; the using repository decides (for example, sending routine wording fixes to a cheaper model).
+  If that file cannot be written, the notice carries the findings of the first documents (about 1,500 characters, whole documents only), names the rest of the documents with findings,
+  and gives the command to have each of them read again by hand.
   In an interactive session it reads in the background, so if /clear is typed while it reads, the notice reaches the session after /clear. A session that ended with /clear is
   remembered by the SessionEnd hook (reason is clear) in `$CLAUDE_CONFIG_DIR/coldread-gate/docs/cleared`, and the notice for that session's documents says
   「/clear で終わった前の会話(id)が書いた文書で、意図はこの会話に無い。詰まりは直させ、推測で埋めた箇所は文書のほかの所・commit の記録・頼みのファイルで意図が確かめられるものだけを直させ、確かめられないものは残す」
@@ -545,6 +550,7 @@ The second gatekeeper, restricting a different axis from coldread: "may this be 
 - **Managing the list is a person's job**. A model that received a deny editing the list itself to get through would be disabling the gatekeeper,
   and the deny message forbids it too (it cannot be enforced by machine, so it is stated as a rule)
 - It fails closed: when the list exists, a hook input it cannot read, and a gh command it cannot parse, are stopped (the destination cannot be checked)
+  A crash of the check itself is reported the same way as searchgate's (see that section below)
 
 ## searchgate — no searches from / or the whole home
 
@@ -577,6 +583,7 @@ not reach sessions working on other repositories, and a session can still miss i
 - The decision is deterministic (no LLM) and **there is no escape hatch**. It fails closed: if the check itself fails (input it cannot read),
   the call is stopped. Stops are logged to `$CLAUDE_CONFIG_DIR/searchgate/denies.log` (the Claude Code
   settings folder, `~/.claude` by default)
+  When the check crashes with an unexpected error, the stop reason says the command may be run once more, and that if it stops the same way again the model should tell the owner instead of retrying; the traceback is appended to `$CLAUDE_CONFIG_DIR/coldread-gate/gate-errors.log` (the same for destgate, searchgate, and waitgate)
 
 ## waitgate — no hand-written waiting loops
 
@@ -606,3 +613,4 @@ The gate passes it, and when the count runs out, check the state and start it ag
   here-document read by a shell (`bash <<EOF`). Not seen: a loop inside `python3 -c`, `awk` over `ps`, or a loop in another script
 - The decision is deterministic (no LLM) and **there is no escape hatch**. It fails closed: if the check itself fails, the call is stopped.
   Stops are logged to `$CLAUDE_CONFIG_DIR/waitgate/denies.log` (`~/.claude` by default). The rules are copied from my_notes' `tools/no_wait_loop.py` (master 2d951aab)
+  A crash of the check itself is reported the same way as searchgate's (see above)
