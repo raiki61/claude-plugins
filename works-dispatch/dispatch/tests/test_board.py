@@ -25,11 +25,13 @@ from unittest import mock
 
 from . import schemacheck
 import board
+import todo
 from nodes import deliver
 from taskcore import ledger
 from taskcore import goal as G
 from taskcore import area as AR
 from taskcore.questions import asking as questions_asking, resolve as questions_resolve, unlinked as questions_unlinked
+from taskcore.questions import ACTED, forgotten as questions_forgotten
 
 A, B = "20261201-000001-aaaaaa", "20261201-000002-bbbbbb"
 D1, D2 = "20261202-000001-111111", "20261202-000002-222222"
@@ -316,20 +318,111 @@ class States(unittest.TestCase):
         # 札（state）は木の状態: 回した先 k が作業中の間は、回して閉じた j も作業中と出す（Rollup）。ほかは木の下が無いので自分の状態のまま
         self.assertEqual({k: self.asks[x[k]]["state"] for k in want}, {**want, "j": "working"})
 
+    @staticmethod
+    def q(n):
+        """結果報告 rid(n) の 1 番目の問い「一」（時刻 3 に届いた物。前に答えた問いも閉じ忘れの疑いも無い）の項目。"""
+        return {"id": f"{rid(n)}#1", "deliver": rid(n), "n": 1, "kind": "choose", "text": "一", "since": 3, "at": 3,
+                "after": None, "forgot": None}
+
     def test_entries_carry_the_key_and_owner_questions_only_when_input_required(self):
         x = self.asks
         b, c, e = (x[self.ids[k]] for k in "bce")
-        self.assertEqual(b["questions"], [{"kind": "choose", "text": "一"}])
+        self.assertEqual(b["questions"], [self.q(102)])
         self.assertEqual(b["key"], f"{self.ids['b']}:input_required")   # 知らせの鍵はタスク番号と状態（設計 5「知らせ」）
         self.assertEqual(c["questions"], [])   # 閉じた問いは出さない
         self.assertEqual(c["key"], f"{self.ids['c']}:completed")
         self.assertEqual((e["questions"], e["why"]), ([], "持ち主の答え"))
-        self.assertEqual(x[self.ids["a"]]["questions"], [{"kind": "choose", "text": "一"}])   # 中止しても、閉じていない問いは持ち主に出す
+        self.assertEqual(x[self.ids["a"]]["questions"], [self.q(101)])   # 中止しても、閉じていない問いは持ち主に出す
 
     def test_input_required_asks_are_the_owners_turn(self):
         self.assertEqual(sorted(ids(self.got["turn"]["asks"])), sorted([self.ids["a"], self.ids["b"], self.ids["e"]]))
         for e in self.got["turn"]["asks"]:
             self.assertEqual(e["state"], "input_required")
+
+
+class Followups(unittest.TestCase):
+    """答えた後に同じタスクへ届いた新しい問いと、閉じ忘れの疑い（タスク 1a8c89）。持ち主が SHA の問いに答えた後、同じタスクの別の問いが
+    同じ題のカードで出て、答えた問いがまだ待っているように見えた。問いごとに、前に答えた問い（after）と、依頼元が結果報告の後に同じタスクを
+    動かしたのに閉じていない疑い（forgot）を付ける。疑いは知らせるだけで閉じない。"""
+
+    T, U = rid(1), rid(2)
+    DESK = {"name": "窓口", "session": "s-desk"}
+
+    def deliver_to_desk(self, n, ask_id, at, kind, file):
+        """窓口（ask の依頼元）へ返した、持ち主の問い 1 件の結果報告。"""
+        return {**delivered(rid(n), ask_id, at, [kind], file), "to": dict(self.DESK)}
+
+    def questions_of(self, rows, texts):
+        got = run(rows, read={f: summary_text([{"question": t, "holder": "owner:choose"}]) for f, t in texts.items()}.get)
+        return {i: e["questions"] for i, e in asks_of(got).items()}
+
+    def test_a_new_question_after_an_answer_points_at_the_answered_one(self):
+        rows = [ask(self.T, 1), self.deliver_to_desk(201, self.T, 3, CHOOSE, "/s/1.md"),
+                {"id": rid(202), "kind": board.SETTLED, "at": 4, "deliver": rid(201), "ask": self.T, "n": None},
+                self.deliver_to_desk(203, self.T, 5, CHOOSE, "/s/2.md")]
+        self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
+        (q,) = self.questions_of(rows, {"/s/1.md": "SHA で固めるか", "/s/2.md": "次の版をどう出すか"})[self.T]
+        self.assertEqual((q["id"], q["text"], q["at"]), (f"{rid(203)}#1", "次の版をどう出すか", 5))
+        self.assertEqual(q["after"], {"id": f"{rid(201)}#1", "text": "SHA で固めるか", "settled": 4})
+        self.assertIsNone(q["forgot"])   # 前の問いを閉じたのは --settle で、閉じ忘れではない
+
+    def test_two_open_questions_on_one_ask_are_separate_entries_in_arrival_order(self):
+        rows = [ask(self.T, 1), self.deliver_to_desk(211, self.T, 5, CHOOSE, "/s/b.md"),
+                self.deliver_to_desk(212, self.T, 3, CHOOSE, "/s/a.md")]
+        qs = self.questions_of(rows, {"/s/a.md": "先", "/s/b.md": "後"})[self.T]
+        self.assertEqual([(q["text"], q["after"]) for q in qs], [("先", None), ("後", None)])   # 前の問いが閉じていなければ after は無い
+
+    def test_the_asker_moving_the_ask_after_the_question_flags_a_forgotten_settle(self):
+        base = [ask(self.T, 1), self.deliver_to_desk(221, self.T, 3, CHOOSE, None)]
+        follow = ask(self.U, 6, cause=self.T)   # ask の依頼元は窓口（ask の from）
+        cases = {"ask": follow,
+                 "for": {"id": rid(222), "kind": "deliver", "ask": rid(9), "for": self.T, "at": 6, "from": dict(self.DESK),
+                         "to": {"name": "相談"}, "file": None},
+                 "note": {"id": rid(223), "kind": "note", "ask": self.T[-6:], "at": 6, "from": dict(self.DESK), "text": "足し"}}
+        for how, row in cases.items():
+            rows = base + [row]
+            self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [], how)
+            (q,) = self.questions_of(rows, {})[self.T]
+            self.assertEqual(q["forgot"], {"how": how, "what": ACTED[how], "id": row["id"], "at": 6}, how)
+            self.assertIn(how, ACTED)   # 画面と --todo が出す訳が在る
+
+    def test_moves_that_do_not_count_leave_no_flag(self):
+        base = [ask(self.T, 1), self.deliver_to_desk(231, self.T, 3, CHOOSE, None)]
+        others = {"before": ask(self.U, 2, cause=self.T),                                       # 結果報告より前
+                  "failed": ask(self.U, 6, cause=self.T, status="failed"),                      # 断られた
+                  "someone else": {**ask(self.U, 6, cause=self.T), "from": {"name": "相談"}},   # 結果報告を受けていない会話
+                  "other ask": ask(self.U, 6, cause=rid(9))}                                    # 別のタスク
+        for why, row in others.items():
+            (q,) = self.questions_of(base + [row], {})[self.T]
+            self.assertIsNone(q["forgot"], why)
+        settled = base + [ask(self.U, 6, cause=self.T),
+                          {"id": rid(232), "kind": board.SETTLED, "at": 7, "deliver": rid(231), "ask": self.T, "n": None}]
+        self.assertEqual(questions_forgotten(settled), {})   # 閉じた問いは疑わない
+        self.assertEqual(len(questions_forgotten(base + [ask(self.U, 6, cause=self.T)])), 1)   # 疑いは知らせるだけで、閉じない
+        self.assertIn(self.T, questions_asking(base + [ask(self.U, 6, cause=self.T)]))
+
+    def test_a_same_named_desk_of_another_company_is_not_the_asker(self):
+        here = {**self.deliver_to_desk(251, self.T, 3, CHOOSE, None), "to": {**self.DESK, "company": "a"}}
+        other = {**ask(self.U, 6, cause=self.T), "from": {"name": "窓口", "company": "b"}}
+        self.assertEqual(questions_forgotten([ask(self.T, 1), here, other]), {})
+        same = {**other, "from": {"name": "窓口", "company": "a"}}
+        self.assertEqual(len(questions_forgotten([ask(self.T, 1), here, same])), 1)
+
+    def test_a_new_question_points_at_the_last_answer_before_it(self):
+        rows = [ask(self.T, 1), self.deliver_to_desk(261, self.T, 2, CHOOSE, "/s/1.md"),
+                self.deliver_to_desk(262, self.T, 3, CHOOSE, "/s/2.md"),
+                {"id": rid(263), "kind": board.SETTLED, "at": 5, "deliver": rid(262), "ask": self.T, "n": None},
+                {"id": rid(264), "kind": board.SETTLED, "at": 4, "deliver": rid(261), "ask": self.T, "n": None},
+                self.deliver_to_desk(265, self.T, 6, CHOOSE, "/s/3.md")]
+        (q,) = self.questions_of(rows, {"/s/1.md": "一", "/s/2.md": "二", "/s/3.md": "三"})[self.T]
+        self.assertEqual((q["text"], q["after"]["id"]), ("三", f"{rid(262)}#1"))   # 一番遅く閉じた問い
+
+    def test_todo_notes_a_forgotten_settle_with_the_command_to_close_it(self):
+        rows = [ask(self.T, 1), self.deliver_to_desk(241, self.T, 3, CHOOSE, None), ask(self.U, 6, cause=self.T)]
+        q = f"{rid(241)}#1"
+        self.assertEqual(todo.forgotten(rows), [f"持ち主の問い {q}（タスク番号 {self.T}）は、依頼元が結果報告の後に{ACTED['ask']}"
+                                                f"（{self.U}）のに閉じていない（答えたなら --settle {q} で閉じる）"])
+        self.assertEqual(todo.forgotten(rows[:2]), [])
 
 
 class Entry(unittest.TestCase):
@@ -609,7 +702,7 @@ class Rollup(unittest.TestCase):
         self.assertEqual((e["state"], e["own"], e["below"]), ("input_required", "completed", {"input_required": 1, "working": 1}))
         self.assertEqual(e["questions"], [])   # 問いは子の項目に付ける
         self.assertEqual(ids(got["turn"]["asks"]), [C])   # 「要対応」は自分が入力待ちの子だけ
-        self.assertEqual(self.entry(got, C)["questions"], [{"kind": "choose", "text": "どちら"}])
+        self.assertEqual([(q["kind"], q["text"]) for q in self.entry(got, C)["questions"]], [("choose", "どちら")])
 
     def test_two_levels_and_follows_lift_every_finished_ask_above_the_moving_one(self):
         P, C, K, F = self.P, self.C, self.K, self.F

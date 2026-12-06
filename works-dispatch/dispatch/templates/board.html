@@ -154,6 +154,10 @@
   .chip { display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:999px; font-size:12px; white-space:nowrap; }
   .gs { color:var(--mute); border:1px solid var(--line); }
   .below { color:var(--ink2); border:1px dashed var(--line); }   /* 自分は完了・中止で、下のサブタスクが終わっていないタスク */
+  .qnew { color:var(--violet); border:1px solid color-mix(in srgb, var(--violet) 40%, var(--line)); }   /* 答えた後に同じタスクへ届いた問い */
+  .qforgot { color:var(--amber); border:1px dashed color-mix(in srgb, var(--amber) 50%, var(--line)); }   /* 閉じ忘れの疑い */
+  .qtask { display:block; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .qtask b { color:var(--violet); font-weight:650; margin-right:6px; }
   .gs-paused { color:var(--amber); border-color:color-mix(in srgb, var(--amber) 40%, var(--line)); }
   .gs-completed { color:var(--green); border-color:color-mix(in srgb, var(--green) 40%, var(--line)); }
   .who-ai { color:var(--ink2); background:var(--gray-bg); border-radius:4px; font-weight:600; font-size:11px; padding:0 6px; height:18px; }
@@ -484,6 +488,31 @@ function askExtra(a, sec) {   // あなたへの質問と、待っている理�
   return fold(`${sec}:q:${a.id}`, false, "qs", `<span class="qhead">${esc(head)}</span><span class="qpeek">${esc(first)}</span>`,
               `<div class="qbox">${qs.join("")}</div>`);
 }
+// 持ち主の問い 1 件の行（「要対応」の回答待ちのタスク）。頭は問いの字で、タスクの題は下に小さく添える（同じタスクに問いが続けて届いても、
+// 題でなく中身で見分ける。タスク 1a8c89）。前に答えた問いの後に届いた問いと、依頼元がタスクを動かしたのに閉じていない疑いには札を付ける
+function questionRow(a, q) {
+  const text = q.text || "（質問を読み込めませんでした）";
+  const title = a.title || "（タイトルなし）";
+  const kids = (a.children || []).length ? progress(tally(a.children, {done: 0, all: 0}), "サブタスク") : "";   // タスクの行と同じ添え物
+  const after = q.after
+    ? `<span class="chip qnew" title="前の問い（${esc(q.after.id)}）は閉じた（答えたか、--settle --before でまとめて閉じた）。その後に同じタスクへ届いた別の問い。前の問い: ${esc(q.after.text || "（字なし）")}">答えた後に届いた新しい問い</span>`
+    : "";
+  const f = q.forgot;
+  const forgot = f
+    ? `<span class="chip qforgot" title="依頼元がこの問いの後に${esc(f.what || f.how)}（${esc(f.id)}）のに、問いが閉じていない。答えたなら --settle ${esc(q.id)} で閉じる（自動では閉じない）">閉じ忘れ?</span>`
+    : "";
+  return `<span class="row"><span class="lead">${badge(a.state)}</span>`
+    + `<span class="main"><span class="line1"><span class="title" title="${esc(text)}">${esc(text)}</span>${after}${forgot}${belowChip(a)}${areaTag(a)}</span>`
+    + `<span class="sub qtask" title="${esc(title)}"><b>${esc(QUESTION[q.kind] || q.kind)}</b>${esc(title)}</span></span>`
+    + `<span class="meta">${kids}<span class="co" title="${esc(a.company || "")}">${esc(a.company || "")}</span>${receipt(a.id)}`
+    + `<span class="ago" title="問いが届いた時刻">${esc(ago(q.at || a.updated))}</span></span></span>`;
+}
+function turnLeaves(a) {   // 回答待ちのタスク 1 件を、問いごとの行に分ける。問いの無いタスク（待っている理由だけ）は今までどおりタスクの行
+  const qs = a.questions || [];
+  if (!qs.length) return [`<div class="leaf">${askRow(a)}${askExtra(a, "turn")}</div>`];
+  const why = a.why ? `<div class="q"><b>待っている理由</b>${esc(a.why)}</div>` : "";
+  return qs.map((q, i) => `<div class="leaf">${questionRow(a, q)}${i === 0 ? why : ""}</div>`);
+}
 function askTree(a, sec, here) {
   const kids = a.children || [];
   if (!kids.length) return `<div class="leaf">${askRow(a, here)}${askExtra(a, sec)}</div>`;
@@ -589,8 +618,9 @@ function render(d) {
   const dueGoals = (t.goals || []).map(g => `<div class="leaf">${goalRow(g)}</div>`);
   const promote = (t.promote || []).map(promoteRow);
   const waiting = t.asks || [];
-  const turnAsks = page("turn", waiting.map(a => `<div class="leaf">${askRow(a)}${askExtra(a, "turn")}</div>`));
-  const turnCount = dueGoals.length + promote.length + waiting.length;
+  const leaves = waiting.flatMap(turnLeaves);   // 問いごとに 1 行（同じタスクの問いも別の行）
+  const turnAsks = page("turn", leaves);
+  const turnCount = dueGoals.length + promote.length + leaves.length;
   const goals = d.goals || [];
   const tr = d.tracking || {count: 0, goals: []};
   const aiGoals = tr.goals || [];
@@ -606,7 +636,7 @@ function render(d) {
   const turnBody = turnCount
     ? (dueGoals.length ? card("", "期限が近い目標", dueGoals.length, `今日から ${DUE_DAYS} 日以内か、過ぎた物`, list(dueGoals, "")) : "")
       + (promote.length ? card("", "目標にするか", promote.length, "AI のタスクが溜まっている物", list(promote, "")) : "")
-      + (waiting.length ? card("sec-turn", "回答待ちのタスク", waiting.length, "", list(turnAsks.items, "") + turnAsks.more) : "")
+      + (waiting.length ? card("sec-turn", "回答待ちのタスク", leaves.length, "問いごとに 1 行", list(turnAsks.items, "") + turnAsks.more) : "")
     : `<section class="sec"><div class="empty">要対応のものはありません</div></section>`;
   // 「すべて」: あなたの目標（開いて出す）・AI の目標（畳んで出す）を同じ並びに置き、その後に目標に入っていないタスクを領域ごとに
   // （開いて出す）。領域を付けていないタスクが在れば、最後に「領域未設定」

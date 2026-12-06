@@ -12,7 +12,8 @@ JSON で、--html <ファイル> は 1 枚の HTML のページに書く。
 どの形でも、注記とリマインダーの後、一覧の前に数え（状態ごとの件数・完了の割合・開いているタスクでいちばん動きの無い物）を出す。数えるのは、タスク番号を渡せばそのタスクと子をたどった下のタスク、--to を付ければ宛先の当たるタスクの、
 全部の状態のタスク（--state では絞らない。完了の割合の分母が要るため）。--json は summary に、--html はページの頭に出す。
 頭に、ログをたどった受信箱の壊れの注記（裏の処理の失敗・誰も受けないタスク・ログの大きさ。health.py）と、ログでは開いているのに
-順番待ちにも作業場にも無いタスク（strays）を「!」で出す。
+順番待ちにも作業場にも無いタスク（strays）と、持ち主の問いの閉じ忘れの疑い（forgotten。依頼元が結果報告の後に同じタスクを動かしたのに
+--settle していない問い。知らせるだけで閉じない）を「!」で出す。
 ログのリマインダー（--remind）のうち見る時の来た物を、木の前に出す（--all でまだ来ていない物と閉じた物も）。
 誰のターンかは出さない（部署の様子は --tree）。作った物は保存せず、開くたびにログから作り直す。
 """
@@ -23,7 +24,7 @@ import time
 import health
 import jsonio
 from nodes import deliver, wake
-from taskcore import ledger, remind
+from taskcore import ledger, questions as owner_questions, remind
 
 
 def inboxes_from(starts, common_dir, records=deliver.records):
@@ -68,6 +69,16 @@ def strays(view, rows, inboxes, isdir=os.path.isdir):
             if place and not isdir(place):
                 out.append(f"タスク番号 {i} は{t['label']}と出るが、受けた作業場 {place} がもう無い（--withdraw {i} で閉じる）")
     return out
+
+
+def forgotten(rows):
+    """持ち主の問いの閉じ忘れの疑いの注記の並び（questions.forgotten。ボードの「閉じ忘れ?」の札と同じ物）。依頼元が問いの結果報告の後に
+    同じタスクの続きを出した・--for で返した・足しを送ったのに、--settle で閉じていない問い。閉じるかは人が決めるので、知らせるだけにする
+    （動かした訳が問いと別のこともある。タスク 1a8c89）。"""
+    task = {g["id"]: g["rep"]["ask"] for g in owner_questions.groups(rows)}
+    return [f"持ち主の問い {q}（タスク番号 {task.get(q)}）は、依頼元が結果報告の後に{f['what']}"
+            f"（{f['id']}）のに閉じていない（答えたなら --settle {q} で閉じる）"
+            for q, f in sorted(owner_questions.forgotten(rows).items())]
 
 
 def when(at):
@@ -125,6 +136,7 @@ def todo(a, ports, cwd):
     forest = ledger.flat(view, ids, states) if filtering else ledger.select(view, top, everything=a.all or top is not None)
     # 裏の処理の失敗・誰も受けないタスク・ログの大きさ。受信箱が 2 つ以上なら、どの受信箱の話かを頭に付ける
     notes = [(f"{x}: " if len(inboxes) > 1 else "") + n for x in inboxes for n in health.inbox_notes(x, now)] + strays(view, rows, inboxes)
+    notes += forgotten(rows)
     rems = [] if top else reminders(rows, view, now, everything=a.all)
     if a.json:
         jsonio.dump({"schema": ledger.SCHEMA, "inboxes": inboxes, "notes": notes, "forest": forest, "reminders": rems,

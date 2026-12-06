@@ -8,8 +8,8 @@ from taskcore import goal as G
 from taskcore import area as A
 from taskcore import ledger, questions
 
-SCHEMA = 3   # ページに渡す JSON の形の版（3: 目標なしのタスク single をやめ、領域ごとの areas と領域の無い unsorted。2 は設計 5 のセクション。
-             # 1 は持ち主のタスクのカードと列）
+SCHEMA = 4   # ページに渡す JSON の形の版（4: 入力待ちのタスクの questions の各々に id・deliver・n・since・at・after・forgot。3 は目標なしの
+             # タスク single をやめ、領域ごとの areas と領域の無い unsorted。2 は設計 5 のセクション。1 は持ち主のタスクのカードと列）
 TITLE_MAX = 80     # タスクの項目の短い題の字数
 DONE_LIMIT = 50    # 「完了」のセクションに送る件数（全件数は total で送り、ページが「さらに」を出す）
 DUE_DAYS = 7       # 「要対応」に出す持ち主の目標の期限（今日からこの日数以内か、過ぎた物）
@@ -240,16 +240,23 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=()):
     - unsorted（領域未設定）: 上の頭のうち、どの領域にも割り振られていない物（領域を必須にする前のタスク。直すのは --area-link）。
     - done（完了）: 木の状態が完了・取り消しのタスク（木の全部が完了・取り消しになった物）と、completed・retired の目標。新しい順（タスクは木の中で
       一番遅く閉じた時刻）に DONE_LIMIT 件と、切る前の全件数（total）。
+    入力待ちのタスクの questions は、閉じていない持ち主の問いの並び（届いた順）で、各々 {"id"（束の id。--settle に渡す）, "deliver", "n",
+    "kind", "text", "since"（束で一番早く届いた時刻）, "at"（この問いが届いた時刻）, "after", "forgot"}。after は、同じタスクに前に答えた
+    （--settle）問いが在って、この問いがその後に届いた物なら前の問い {"id", "text", "settled"}（questions.answered_before）、forgot は、
+    依頼元が結果報告の後に同じタスクを動かしたのに閉じていない疑い {"how", "what"（訳）, "id", "at"}（questions.forgotten。知らせるだけで閉じない）。
+    ページは「要対応」のカードを問いごとに出し、頭は問いの字にする（同じタスクに続けて来た問いを、タスクの題で見分けられないため）。
     タスクの項目の state は木の状態で、自分の状態は own（入力待ちのタスクの turn の集めと、問いを付けるのは own で見る）。key（タスク番号と木の
     状態）は、ページが入力待ちと完了を 1 度だけ知らせるための鍵（設計 5「知らせ」）。"""
     qs = questions.questions(rows, view, owner_qs)
     tasks = view["tasks"]
     state = states(rows, view)
     tree = rollup(tasks, state)
-    open_q = {}
-    for q in qs:
+    open_q, after, forgot = {}, questions.answered_before(qs), questions.forgotten(rows)
+    for q in sorted(qs, key=lambda q: G.stamp(q["at"])):
         if not q["settled"]:
-            open_q.setdefault(q["ask"], []).append({"kind": q["kind"], "text": q["text"]})
+            open_q.setdefault(q["ask"], []).append({"id": q["id"], "deliver": q["deliver"], "n": q["n"], "kind": q["kind"],
+                                                    "text": q["text"], "since": q["since"], "at": q["at"],
+                                                    "after": after.get(q["id"]), "forgot": forgot.get(q["id"])})
     goals = G.project(rows)
     owner = assign(tasks, G.links(rows, goals))
     # 目標の木に出す割り振り: 割り振った目標の一番上が開いている物だけ。一番上が閉じた目標のタスクは木が出ないので、結ばれていない
