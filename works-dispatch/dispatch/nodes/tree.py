@@ -83,7 +83,7 @@ def _skills(raw, where, problems, lifetimes=None):
             problems.append(f"{where}: skills[{i}]（{s['name']}）の settings は表。外して、役の settings だけで起動する")
         elif s.get("settings"):
             got["settings"] = s["settings"]
-            # 自動の compact の割合（autoCompactPercent）の形が違えば知らせる（起動するときは外す。role.claude_settings）
+            # 自動の compact の割合（autoCompactPercent）の形が違えば知らせる（起動するときは外す。role.chat_settings）
             odd_pct = role.compact_problem(s["settings"], f"{where}: skills[{i}]（{s['name']}）の settings")
             if odd_pct:
                 problems.append(odd_pct)

@@ -296,8 +296,8 @@ depends_on = ["config", "gitx", "nodes.accounts", "nodes.deliver", "nodes.provis
 # role_hook は段 5 に居たが、持ち主の開いた問いを読む owner_open（タスク ff033d）が段 6 の board を読むので段 7 へ上げた。
 [[modules]]
 path = "role_hook"
-depends_on = ["board", "config", "filex", "gitx", "health", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tree", "ports",
-    "taskcore", "todo"]
+depends_on = ["board", "config", "filex", "gitx", "health", "nodes.clean", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role",
+    "nodes.tree", "ports", "taskcore", "todo"]
 
 # 段 8
 [[modules]]

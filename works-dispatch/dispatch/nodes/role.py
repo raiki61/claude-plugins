@@ -563,8 +563,8 @@ def _layered(role, duty=None):
 def settings_for(role, duty=None):
     """部署を起動するときに --settings に渡す設定（dict）。役の設定に受け持ち（duty。duty_of で引いた項目）の設定を重ね、
     必ず効かせる鍵（FIXED）を上から重ねる。表は鍵ごとに深く重ね、表でない値（並びを含む）は上の物で置き換える。
-    works-dispatch の鍵 autoCompactPercent は、その会話だけの環境変数に替える（claude_settings）。"""
-    return claude_settings(_merge(_layered(role, duty) or {}, FIXED))
+    works-dispatch の鍵 autoCompactPercent は、その会話だけの環境変数に替える（chat_settings）。"""
+    return chat_settings(_merge(_layered(role, duty) or {}, FIXED))
 
 
 # keepalive（仕事が終わらないままターンを終えた間、会話のプロンプトキャッシュを切らさないために待ち受けが送る文）。寿命は役と受け持ちの設定を重ねた物の
@@ -700,7 +700,7 @@ def auto_compact(written, env, percent=None):
     return min(cap * pct // 100, cap - chat.AUTO_COMPACT_BUFFER), None
 
 
-def claude_settings(data):
+def chat_settings(data):
     """--settings に書く物（dict）。works-dispatch の鍵 autoCompactPercent（chat.AUTO_COMPACT_PCT_SETTING。Claude Code の設定に無い）を
     外し、形が正しければ、その会話だけの環境変数 chat.AUTO_COMPACT_PCT_ENV に替えて env に足す（マシン全体の環境は替えない）。
     形が違えば足さない（会社の形を読むときに注記が出る。compact_problem）。設定の env にその環境変数を直に書いていれば、そちらを残す
@@ -778,7 +778,7 @@ def write_settings(folder, data):
 def write_desk_settings(folder, role):
     """本社の窓口の会話を起動するときの設定を、代表の clone の .git の場所（folder）に書いてパスを返す。役に設定が無ければ None。
     役の設定だけを書き、部署の FIXED は重ねない（裏の会話が自分で worktree を作らないための鍵で、前で動く窓口には要らない）。"""
-    data = claude_settings((role or {}).get("settings"))
+    data = chat_settings((role or {}).get("settings"))
     return write_settings(folder, data) if data else None
 
 

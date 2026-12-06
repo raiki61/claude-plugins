@@ -155,7 +155,7 @@ context = "new"
 autoMode = {{ allow = ["$defaults", {land_allow}] }}
 permissions = {{ deny = ["AskUserQuestion", "EnterWorktree"] }}   # 部署の画面は誰も見ていないので画面で問わせない。作業場からも出さない
 # 自動の compact を、モデルの窓（文脈の上限）の何 % で打つか（1〜100。works-dispatch の鍵で、起動するときにその会話だけの環境変数
-# CLAUDE_AUTOCOMPACT_PCT_OVERRIDE に替える。窓が 1M なら {pct}% は約 {pct_tokens} 万トークン。長い会話の読み直しの費用を抑える）
+# {pct_env} に替える。窓が 1M なら {pct}% は約 {pct_tokens} 万トークン。長い会話の読み直しの費用を抑える）
 autoCompactPercent = {pct}
 # enabledPlugins = {{ "<プラグイン>@<マーケットプレイス>" = false }}
 
@@ -320,7 +320,7 @@ def _init_company(a, ports, cwd):
     text = COMPANY_DRAFT.format(term=term.NAME, chat=chat.NAME, name=q(company), description=q("<この会社が受ける仕事を 1 行で>"), gh_user=q(gh_user or ""),
                                 gh_note=gh_note, plain=" ".join(company.split()), duty=q(DRAFT_DUTY.format(company=company)),
                                 work=q(DRAFT_WORK), desk=q(DRAFT_DESK.format(company=company)),
-                                land_allow=q(DRAFT_LAND_ALLOW), pct=chat.AUTO_COMPACT_PCT_DEFAULT,
+                                land_allow=q(DRAFT_LAND_ALLOW), pct=chat.AUTO_COMPACT_PCT_DEFAULT, pct_env=chat.AUTO_COMPACT_PCT_ENV,
                                 pct_tokens=chat.MODEL_WINDOW * chat.AUTO_COMPACT_PCT_DEFAULT // 100 // 10000)
     if not gh_user:
         text = text.replace('gh_user = ""', '# gh_user = "<ログイン名>"')

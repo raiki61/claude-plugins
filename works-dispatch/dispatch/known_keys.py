@@ -12,7 +12,7 @@ https://kubernetes.io/docs/reference/using-api/api-concepts/#field-validation �
 """
 
 # 役の [roles.settings] と受け持ちの settings の中で、Claude Code の設定でなく works-dispatch が読む鍵。起動するときは外し、
-# 中身に替えて渡す（autoCompactPercent は、その会話だけの環境変数 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE。role.claude_settings。
+# 中身に替えて渡す（autoCompactPercent は、その会話だけの環境変数 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE。role.chat_settings。
 # 形は role.compact_problem が見る）
 SETTINGS_OWN = ("autoCompactPercent",)
 
