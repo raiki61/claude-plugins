@@ -36,8 +36,21 @@ def install_command(here=None):
     return f"claude plugin install {NAME}@{market}"
 
 
-def _version_key(name):
-    return tuple(int(x) if x.isdigit() else -1 for x in name.split("."))
+def _recorded(installed):
+    """Claude Code の入れた物の控え（<設定のフォルダ>/plugins/installed_plugins.json）が指す tiers の置き場（無い・読めなければ None）。
+    installed は <設定のフォルダ>/plugins/cache/<マーケットプレイス>/tiers。"""
+    record = installed.parent.parent.parent / "installed_plugins.json"
+    try:
+        with open(record, encoding="utf-8") as f:
+            entries = (json.load(f).get("plugins") or {}).get(f"{NAME}@{installed.parent.name}") or []
+    except (OSError, ValueError, AttributeError):
+        return None
+    # 同じプラグインを user と project の両方に入れていれば、アカウント全体に効く user の物を先にする（installed.py と同じ）
+    for e in sorted((e for e in (entries if isinstance(entries, list) else [entries]) if isinstance(e, dict) and e.get("installPath")),
+                    key=lambda e: e.get("scope") != "user"):
+        if (pathlib.Path(e["installPath"]) / "bin" / NAME).is_file():
+            return pathlib.Path(e["installPath"])
+    return None
 
 
 def locate(env, here=None):
@@ -46,8 +59,9 @@ def locate(env, here=None):
        探すので使わない）
     2. リポジトリの checkout の隣の tiers/bin/tiers（試験・開発）
     3. プラグインの置き場の隣（Claude Code が入れたプラグインは <置き場>/<マーケットプレイス>/<名前>/<版>/ に並ぶので、
-       works-dispatch の版のフォルダの 2 つ上の tiers/<版>/bin/tiers の、いちばん新しい版）。Claude Code の会話の外から --check を
-       打つとき（PATH に依存の bin/ が無い）に要る"""
+       works-dispatch の版のフォルダの 2 つ上の tiers/<版>/bin/tiers）。Claude Code の会話の外から --check を打つとき（PATH に
+       依存の bin/ が無い）に要る。版の字は commit の SHA で新旧の順が無い（claude-plugins の docs/adr/0078）ので、入れた物の控えが
+       指す置き場を選び、控えで決まらなければ置き場のフォルダの時刻がいちばん新しい物を選ぶ"""
     for d in (env.get("PATH") or "").split(os.pathsep):
         p = os.path.join(d, NAME) if d else ""
         if p and os.path.isfile(p):
@@ -57,9 +71,13 @@ def locate(env, here=None):
     if sibling.is_file():
         return str(sibling)
     installed = root.parent.parent / NAME
-    found = sorted((d for d in installed.iterdir() if (d / "bin" / NAME).is_file()), key=lambda d: _version_key(d.name)) \
-        if installed.is_dir() else []
-    return str(found[-1] / "bin" / NAME) if found else None
+    if not installed.is_dir():
+        return None
+    chosen = _recorded(installed)
+    if chosen is None:
+        found = sorted((d for d in installed.iterdir() if (d / "bin" / NAME).is_file()), key=lambda d: d.stat().st_mtime)
+        chosen = found[-1] if found else None
+    return str(chosen / "bin" / NAME) if chosen else None
 
 
 def check(launchers, env=None, runner=subprocess.run, here=None):
