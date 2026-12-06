@@ -54,6 +54,15 @@ def _last_holder(item):
     return last
 
 
+def holder_at(line):
+    """箇条の 1 行の末尾の「担当者: <名前>」→ (「担当者」の字の始まりの位置, 名前)。末尾に無ければ None。本文のパネルの未解決の質問の札
+    （mdview.outline の holder）に渡す。読み方は結果報告の書き方（deliver.render_open）を知る deliver.HOLDER_RE の 1 か所に寄せる。"""
+    last = _last_holder(line)
+    if last and not line[last.end():].strip() and (name := last.group(1).strip()):   # 名前の後ろに句点などの字が続く物は、文の中の語と見る
+        return last.start(), name
+    return None
+
+
 def owner_questions_of(text):
     """結果報告のファイルから、担当者が持ち主の未解決の質問の並び [(choose か confirm, 問い)]。受信箱に置いた要約は、頭書きの [[open]] を
     本文の「## 未解決の質問」の箇条（`- 問い 担当者: 持ち主（価値で選ぶ）`）に直してあるので、そこをログの holders と同じ割り方
@@ -182,13 +191,13 @@ class Snapshot:
             return self.body, self.version
 
     def text(self, receipt):
-        """/text: タスク番号のタスクの本文と結果報告の字の JSON（{"id", "texts": [{"kind", "id", "at", "path", "text", "html"}]}。html は
-        text を Markdown として描いた物〔mdview.render〕）。読むのは、今のログの
+        """/text: タスク番号のタスクの本文と結果報告の字の JSON（{"id", "texts": [{"kind", "id", "at", "path", "from", "to", "text", "html", "outline"}]}。html は
+        text を Markdown として描いた物〔mdview.render〕、outline は見出しで分けたセクションの並び〔mdview.outline。分けられなければ null〕）。読むのは、今のログの
         行の file に書かれたファイル（files_of）だけで、要求からパスは受け取らない。タスク番号がログに無いか、どのファイルも読めなければ None。"""
         self.fresh()
         with self.cond:
             files = list(self.files.get(receipt) or [])
-        texts = [{**f, "text": t, "html": mdview.render(t)} for f in files if (t := _read(f["path"])) is not None]
+        texts = [{**f, "text": t, "html": mdview.render(t), "outline": mdview.outline(t, holder_at)} for f in files if (t := _read(f["path"])) is not None]
         if not texts:
             return None
         return json.dumps({"id": receipt, "texts": texts}, ensure_ascii=False).encode("utf-8")

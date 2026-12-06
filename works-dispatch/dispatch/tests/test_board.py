@@ -716,12 +716,27 @@ class Files(unittest.TestCase):
         got = board.files_of(rows)
         self.assertEqual([(f["kind"], f["id"], f["path"]) for f in got[A]], [("ask", A, i + "a.md"), ("deliver", D1, i + "d1.md")])
         self.assertFalse(got.get(B))
+        # パネルの頭に出す「依頼元 → 宛先」。名前の無い形（宛先の無い結果報告）は None
+        self.assertEqual([(f["from"], f["to"]) for f in got[A]], [("窓口", "担当"), ("担当", None)])
 
     def test_files_outside_a_company_inbox_are_not_served(self):
         rows = ledger.merge([ask(A, 1, file="/home/me/.ssh/id_ed25519"), delivered(D1, A, 2, [], file="/c/.git/company/inbox/d1.md")])
         self.assertEqual([f["id"] for f in board.files_of(rows)[A]], [D1])   # 崩れた行の file でも受信箱の外は出さない
         rows = ledger.merge([ask(A, 1, file="/x/company/inbox/../../etc/passwd")])
         self.assertFalse(board.files_of(rows).get(A))   # .. で受信箱の外へ抜ける物も出さない
+
+
+class HolderAt(unittest.TestCase):
+    """board.holder_at: 結果報告の未解決の質問の箇条の末尾の「担当者: 名前」を、deliver.HOLDER_RE で読む（本文のパネルの担当者の札）。"""
+
+    def test_reads_the_last_holder_at_the_end_of_the_line(self):
+        line = "- 担当者: の字を含む問い 担当者: owner:choose"
+        self.assertEqual(board.holder_at(line), (line.rindex("担当者"), "owner:choose"))
+        self.assertEqual(board.holder_at("- 問い 担当者：相談 "), (5, "相談"))
+
+    def test_text_after_the_name_or_no_holder_is_none(self):
+        for line in ("- 担当者: 相談。続きの文", "- 担当者の無い項目", "- 問い 担当者: "):
+            self.assertIsNone(board.holder_at(line), line)
 
 
 class SnapshotText(unittest.TestCase):
@@ -748,6 +763,8 @@ class SnapshotText(unittest.TestCase):
         self.assertEqual([(t["kind"], t["id"], t["text"]) for t in got["texts"]], [("ask", A, "タスクの本文"), ("deliver", D1, "結果報告")])
         # プレビューの HTML（mdview.render）も一緒に返す。字はそのままの text に残す
         self.assertEqual([t["html"] for t in got["texts"]], ['<div class="md"><p>タスクの本文</p></div>', '<div class="md"><p>結果報告</p></div>'])
+        # セクションに分けた形（mdview.outline）も返す。パネルの頭の結論・未解決の質問の札はこれで描く
+        self.assertEqual([t["outline"]["sections"][0]["html"] for t in got["texts"]], ["<p>タスクの本文</p>", "<p>結果報告</p>"])
 
     def test_unknown_receipts_paths_and_unreadable_files_are_none(self):
         for key in (B, "ffffff", "", "../secret.md", str(self.secret), "a.md"):

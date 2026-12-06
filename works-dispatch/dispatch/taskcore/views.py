@@ -27,7 +27,7 @@ INBOX = "/company/inbox/"                                              # /text �
 
 
 def files_of(rows):
-    """タスク番号 → /text が出してよいファイルの並び [{"kind"〔ask か deliver〕, "id", "at", "path"}]（時刻の順、同じパスは 1 度）。出してよいのは
+    """タスク番号 → /text が出してよいファイルの並び [{"kind"〔ask か deliver〕, "id", "at", "path", "from", "to"〔行の from・to の名前〕}]（時刻の順、同じパスは 1 度）。出してよいのは
     ログの行の file だけ: タスクの行（知らせでない ask）の本文と、そのタスクへの結果報告の行（知らせでなく、届かなかった物でない deliver。鍵は
     ask の番号）の要約。ログの行が崩れていてもほかのファイルを出さないよう、.. を畳んだパスに /company/inbox/ を含む物だけを出す（--ask と
     --deliver は本文と要約をそこへ写す）。"""
@@ -45,8 +45,15 @@ def files_of(rows):
         if (key, path) in seen:
             continue
         seen.add((key, path))
-        out.setdefault(key, []).append({"kind": kind, "id": r.get("id"), "at": r.get("at"), "path": path})
+        out.setdefault(key, []).append({"kind": kind, "id": r.get("id"), "at": r.get("at"), "path": path,
+                                        "from": _party(r.get("from")), "to": _party(r.get("to"))})
     return out
+
+
+def _party(x):
+    """ログの行の from・to の名前（本文のパネルの頭に「依頼元 → 宛先」として出す）。名前の無い形は None。"""
+    name = x.get("name") if isinstance(x, dict) else None
+    return name if isinstance(name, str) and name else None
 
 
 def _received(rows):
