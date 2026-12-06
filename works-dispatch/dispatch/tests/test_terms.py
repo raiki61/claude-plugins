@@ -106,6 +106,7 @@ class Fix(unittest.TestCase):
         # 未納品 は文の形を文から決めるので、見つけるだけで直さない
         self.assertEqual(terms.line_problems("未納品のタスク"), [("納品", "結果報告")])
         self.assertEqual(terms.fix_line("未納品のタスク"), "未納品のタスク")
+        self.assertEqual(terms.fix_line("未納品の要約"), "未納品の要約")
 
     def test_ascii_words_get_spaces_only_next_to_japanese_letters(self):
         self.assertEqual(terms.fix_line("本流へ早送りする"), "メインブランチへ fast-forward する")

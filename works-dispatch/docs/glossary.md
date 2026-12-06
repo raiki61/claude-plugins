@@ -37,7 +37,7 @@ works-dispatch の画面（`--board`）・コマンドの出力・エラーの�
 
 前の語で書いた物（過去のログの行・古い版の works-dispatch が書いた結果報告・人が手で打つ字）は、次の所で今の語と同じに読む。
 
-- 結果報告の項目「残った疑問」: 会社の形（`.claude/company.toml`）の役ごとの設定 `deliver`（結果報告に必ず書く項目の名前の並び）に書いても、本文の見出しに書いても、「未解決の質問」と読む（`dispatch/nodes/deliver.py` の `ITEM_ALIASES`）。
+- 結果報告の項目「残った疑問」: 会社の形（`.claude/company.toml`）の役ごとの設定 `deliver`（結果報告に必ず書く項目の名前の並び）に書いても、本文の見出しに書いても、「未解決の質問」と読む（`dispatch/nodes/deliver.py` の `ITEM_ALIASES`）。ただし、結果報告の要約の本文に前の語で書くと、送る前に語の検査（`deliver_check`）が止める（下の「前の語を止める所」）。会社の形の `deliver` に書いた前の語は、ほかの会社（my_notes など）の会社の形の分も含めて、そのまま読む。
 - `--state` の前の字（動いている・答え待ち・済・取り下げ・届かず）: 今の状態に読む（`dispatch/taskcore/ledger.py` の `OLD_STATE_WORDS`）。
 - 頭書きの無い古いタスクの題の決まり文句（「〜からの頼みです」「頼み: …」）: 題にしない（`dispatch/nodes/deliver.py` の `COVER_RE`・`LABEL_RE`）。
 - `--goal-import` の todo.md の列「済」: 完了の列として読む（`dispatch/goals.py` の `DONE_COLUMNS`）。
