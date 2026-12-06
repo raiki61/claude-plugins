@@ -36,7 +36,6 @@
 """
 
 import argparse
-import datetime
 import json
 import os
 import pathlib
@@ -47,65 +46,36 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from ports import chat  # noqa: E402
 import config  # noqa: E402
 import jsonio  # noqa: E402
-import limits as limits_  # noqa: E402
+from vendor import multi_account  # noqa: E402
 
 # Windows の既定の標準出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 
-WINDOWS = limits_.WINDOWS
-WEEK_HOURS = 7 * 24   # 週の枠の長さ。切り替わりの時刻が分からない週の枠は、今から 1 週間で切り替わるとみなす
-MIN_HOURS = 1   # 週の切り替わりまでの時間の下限。切り替わりの直前で点数が際限なく大きくならないため（1 時間を切ったアカウントは同じ速さに並ぶ）
+# 使用率と使える時間帯から順を決める部分は、複数アカウントの部品（vendor/multi_account.py。正本はリポジトリ直下の multi-account/）に在る。
+# ここからも同じ名前で読めるようにする（呼ぶ側と試験はこのモジュールの名前を使う）
+WINDOWS = multi_account.WINDOWS
+WEEK_HOURS = multi_account.WEEK_HOURS
+MIN_HOURS = multi_account.MIN_HOURS
+NAMED_ONLY = multi_account.NAMED_ONLY
+_window = multi_account.window
+opening = multi_account.opening
+shut = multi_account.shut
+_reopens = multi_account.reopens
+urgency = multi_account.urgency
+lasting_hot = multi_account.lasting_hot
+rank = multi_account.rank
+named = multi_account.named
+next_look = multi_account.next_look
+_pct = multi_account.pct
+_left = multi_account.left
+why = multi_account.why
 RUNNING_STATES = ("working", "blocked")  # 背景の会話の state のうち、動いているもの
-NAMED_ONLY = "名指しのときだけ使うアカウント（設定の named_only = true）"   # 自動で選ばない訳
 # --pick の取り直しの全体の時間の上限（秒）。多くて PICK_PROBE_BUDGET + limits.FETCH_WAIT と鍵の探しの分（50 秒ほど）で答えを返し、
 # 呼び手の時間切れ（my_notes の research.py は 120 秒）より先に返す
 PICK_PROBE_BUDGET = 30
 UNCHECKED = ("failed", "over_budget")   # 取り直しの結果（limits.probe_all）のうち、使用率を確かめられなかった物
-
-
-def _window(raw, now):
-    """控えの 1 つの枠を {used, resets_at} にする。切り替わりの過ぎた枠は used 0・resets_at None。"""
-    if not isinstance(raw, dict):
-        return {"used": None, "resets_at": None}
-    used, at = raw.get("used_percentage"), raw.get("resets_at")
-    if isinstance(at, (int, float)) and at <= now:
-        return {"used": 0, "resets_at": None}
-    return {"used": used if isinstance(used, (int, float)) else None,
-            "resets_at": int(at) if isinstance(at, (int, float)) else None}
-
-
-def opening(hours, now):
-    """使える時間帯 hours（config.Hours）の今 now の様子。{"open": 中か, "closes_at": 中なら終わりの Unix 時刻, "opens_at": 外なら次の始まり}。"""
-    tz = config.zone_of(hours.zone)
-    day = datetime.datetime.fromtimestamp(now, tz).date()
-    starts = [datetime.datetime(d.year, d.month, d.day, tzinfo=tz) + datetime.timedelta(minutes=hours.start)
-              for d in (day - datetime.timedelta(days=1), day, day + datetime.timedelta(days=1))]
-    for s in starts:
-        begin, end = s.timestamp(), (s + datetime.timedelta(minutes=hours.length)).timestamp()
-        if begin <= now < end:
-            return {"open": True, "closes_at": int(end), "opens_at": None}
-    return {"open": False, "closes_at": None, "opens_at": int(next(s.timestamp() for s in starts if s.timestamp() > now))}
-
-
-def shut(hours, now, margin_minutes):
-    """使える時間帯の外か、終わりまで margin_minutes を切ったなら、訳の文。ほかは None。"""
-    if hours is None or hours.length >= 24 * 60:
-        return None   # 一日中（00:00-24:00）は、日の境目で終わらない
-    got = opening(hours, now)
-    if not got["open"]:
-        at = datetime.datetime.fromtimestamp(got["opens_at"], config.zone_of(hours.zone)).strftime("%H:%M")
-        return f"使える時間帯（{hours.text}）の外（次は {at} {hours.zone} に始まる）"
-    if got["closes_at"] - now <= margin_minutes * 60:
-        return f"使える時間帯（{hours.text}）が {_left(got['closes_at'] - now)}後に終わる（終わりの {margin_minutes:g} 分前からは選ばない）"
-    return None
-
-
-def _reopens(hours, now):
-    """使える時間帯 hours の外か終わる手前なら、次に時間帯が始まる Unix 時刻。"""
-    got = opening(hours, now)
-    return got["opens_at"] if not got["open"] else opening(hours, got["closes_at"])["opens_at"]
 
 
 def is_running(item):
@@ -132,88 +102,6 @@ def gather_running(accounts, list_sessions):
             listed[a.name] = []
             notes.append(f"アカウント {a.name} の動いている会話を数えられない（{e}）。0 件とみなした")
     return count_running(listed), notes
-
-
-def urgency(seven_day, five_hour, limit_percent, now):
-    """選ぶ順の点数。5 時間の枠の上限までの残りの割合 ÷ 週の切り替わりまでの時間（MIN_HOURS より短くしない）。週の切り替わりの早いほど高い。
-    枠は _window の形。使用率の分からない枠と、控えに無い枠（5 時間の枠の無いアカウント）は 0% とみなす（その項は 1）。上限に達した枠が在れば 0。
-    週の残りの量は点数に入れない（残りの少ないアカウントも、切り替わりが早ければ先に上限の手前まで使う）。週の上限は eligible で外す。"""
-    used7, used5 = seven_day["used"] or 0, five_hour["used"] or 0
-    if used7 >= limit_percent:
-        return 0.0
-    at = seven_day["resets_at"]
-    left = WEEK_HOURS if at is None else max((at - now) / 3600, MIN_HOURS)
-    return (max(limit_percent - used5, 0) / limit_percent) / left
-
-
-def lasting_hot(windows, early_percent, reset_hours, now):
-    """区切りで早めに移す目安 early_percent に達し、reset_hours より先まで戻らない枠の名の並び（rank の held と early が同じ線で見る）。
-    windows は枠の名 → _window の形。"""
-    return [k for k in WINDOWS if windows[k]["used"] is not None and windows[k]["used"] >= early_percent
-            and (windows[k]["resets_at"] is None or windows[k]["resets_at"] - now > reset_hours * 3600)]
-
-
-def rank(accounts, limits, limit_percent, now, running=None, margin_minutes=config.DEFAULT_HOURS_MARGIN_MINUTES,
-         early_percent=config.DEFAULT_EARLY_PERCENT, early_reset_hours=config.DEFAULT_EARLY_RESET_HOURS):
-    """running は名 → 動いている会話の数（無い名は 0）。点数（score）は urgency。使用率の分からないアカウントは None で、選べる物の後に並ぶ。
-    held は、区切りで早めに移す目安 early_percent（設定の move_early_percent）に達した枠が early_reset_hours より先まで戻らないか
-    （lasting_hot。使用率の分かるアカウントだけ）。held のアカウントは、選べて held でないアカウントの後に並ぶ。
-    margin_minutes は、使える時間帯の終わりの何分前から選ばないか。時間帯で選ばないアカウントは shut を真にする。
-    控えが古い（limits.stale）アカウントは stale にし、known を偽にする（古い値で選ばない）。stale_over は、古い控えの最後の値で
-    上限に達していたか（--move --if-limited が、取り直せない間も移るかを最後の値で決める。一時の混み合いで移さない）。
-    eligible_at は、選べないアカウントがまた選べるようになる時刻（上限に達した枠の切り替わりと、使える時間帯の始まりの遅い方。
-    分からなければ None。名指しのときだけ使うアカウントは自動では選べるようにならないので None）。
-    named_only は設定の named_only。named_ok は、名指せば使える（named_only で、上限にも時間帯にも外れていない）か。
-    absent は、控えが新しい（known）のに null だった枠の名の並び（5 時間の枠の無いアカウントなら ["five_hour"]）。known でないときと、
-    どの枠も null のとき（枠の無いアカウントの形でなく、読めなかった控え）は空。"""
-    running = running or {}
-    rows = []
-    for i, a in enumerate(accounts):
-        raw = limits.get(a.name) if a.limits else None
-        old = limits_.stale(raw, now)   # 古い控え（取り直せていない）は、使用率が分からない物と同じに扱う
-        known = isinstance(raw, dict) and not old
-        w = {k: _window(raw.get(k) if known else None, now) for k in WINDOWS}
-        over = [k for k in WINDOWS if w[k]["used"] is not None and w[k]["used"] >= limit_percent]
-        used = [w[k]["used"] for k in WINDOWS if w[k]["used"] is not None]
-        last = [_window(raw.get(k), now)["used"] for k in WINDOWS] if old else []
-        closed = shut(a.hours, now, margin_minutes)
-        ends = [w[k]["resets_at"] for k in over] + ([_reopens(a.hours, now)] if closed else [])
-        why_not = [f"{k} が {w[k]['used']}% で上限 {limit_percent}% に達した" for k in over] + ([closed] if closed else [])
-        named_only = getattr(a, "named_only", False)
-        rows.append({
-            "name": a.name,
-            "command": a.command,
-            "config_dir": a.config_dir,
-            "seven_day": w["seven_day"],
-            "five_hour": w["five_hour"],
-            "known": known,
-            "absent": [k for k in WINDOWS if known and raw.get(k) is None and any(isinstance(raw.get(j), dict) for j in WINDOWS)],
-            "stale": old,
-            "stale_over": any(u is not None and u >= limit_percent for u in last),
-            "eligible": not why_not and not named_only,
-            "reason": "、".join(why_not) or (NAMED_ONLY if named_only else None),
-            "named_only": named_only,
-            "named_ok": named_only and not why_not,
-            "eligible_at": max(ends) if why_not and None not in ends and not named_only else None,
-            "hours": a.hours.text if a.hours else None,
-            "shut": closed is not None,
-            "score": urgency(w["seven_day"], w["five_hour"], limit_percent, now) if known else None,
-            "held": known and bool(lasting_hot(w, early_percent, early_reset_hours, now)),
-            "peak": max(used) if used else None,
-            "running": running.get(a.name, 0),
-            "_order": i,
-        })
-    rows.sort(key=lambda r: (
-        not r["eligible"],
-        not r["known"],
-        r["held"],
-        -(r["score"] or 0),
-        r["running"],
-        r["_order"],
-    ))
-    for r in rows:
-        del r["_order"]
-    return rows
 
 
 def count_open(items):
@@ -243,15 +131,6 @@ def prefer(rows, wish, open_count, who, max_open=1, strict=False):
     if bad:
         return rows, f"{who} が名指したアカウント {wish} は{bad}ので、使用率の順で選ぶ"
     return named(rows, wish), None
-
-
-def named(rows, name):
-    """名指したアカウント name を rows（rank の並び）の頭に出す。名指しのときだけ使うアカウントで名指せば使える（named_ok）なら、
-    その行を選べる（eligible）にする（--move の起動し直し〔only_account〕と prefer が使う）。ほかの行はそのまま。"""
-    row = next((r for r in rows if r["name"] == name), None)
-    if row is None:
-        return rows
-    return [{**row, "eligible": True} if row.get("named_ok") else row] + [r for r in rows if r is not row]
 
 
 def kept(value):
@@ -309,44 +188,6 @@ def early(rows, old, early_percent, reset_hours, now, wish=None, avoid=None):
     return {"to": to, "why": f"アカウント {old} の{use}が目安 {early_percent}% に達した（上限に当たる前に、区切りで移す）", "kind": "move"}
 
 
-def next_look(rows, now, wait):
-    """--move --if-limited が、移る先が無いか一時の混み合いと見て待つときに、次に見直す Unix 時刻。選べるアカウントが在れば（待つのは
-    今のアカウントが一時の混み合いのときか、使用率の分からない今のアカウントしか選べないとき）now + wait。無ければ、また選べるように
-    なる時刻（rank の eligible_at）のうち最も早い物で、now + wait より早くしない（分からなければ now + wait）。"""
-    if any(r["eligible"] for r in rows):
-        return now + wait
-    soon = [r["eligible_at"] for r in rows if r.get("eligible_at") is not None]
-    return max(min(soon, default=now + wait), now + wait)
-
-
-def _pct(v):
-    return "不明" if v is None else f"{v:g}%"
-
-
-def _left(sec):
-    h, m = divmod(max(int(sec), 0) // 60, 60)
-    return f"{h} 時間 {m} 分" if h else f"{m} 分"
-
-
-def why(row, now):
-    """順の頭に来た 1 件を選んだ訳を、人が読む 1 文にする。"""
-    tail = f"動いている会話 {row['running']} 件"
-    if row.get("stale"):
-        return f"使用率が分からない（控えが {limits_.TRUST_HOURS} 時間より古い。取り直せていない）。{tail}"
-    if not row["known"]:
-        return f"使用率が分からない（控えが無いか、使用率の枠の無いアカウント）。{tail}"
-    at = row["seven_day"]["resets_at"]
-    reset = "週の枠の切り替わりの時刻は不明" if at is None else f"週の枠は {_left(at - now)}後に切り替わる"
-    held = ("。使用率の分かるどのアカウントも区切りで早めに移す目安に達しているので、その中で選んだ" if row.get("held") else "")
-    if "five_hour" in row.get("absent", ()):
-        return (f"5 時間の枠なし・週 {_pct(row['seven_day']['used'])}（{reset}）で、"
-                f"点数 {row['score']:.3f}（1 ÷ 週の切り替わりまでの時間。5 時間の枠が無いので、その残りの割合は掛けない。"
-                f"早く切り替わる物から使い切る）が選べるものの中で最も高い{held}。{tail}")
-    return (f"5 時間 {_pct(row['five_hour']['used'])}・週 {_pct(row['seven_day']['used'])}（{reset}）で、"
-            f"点数 {row['score']:.3f}（5 時間の残りの割合 ÷ 週の切り替わりまでの時間。早く切り替わる物から使い切る）が"
-            f"選べるものの中で最も高い{held}。{tail}")
-
-
 def unchecked(probed, limits):
     """取り直しの結果 probed（limits.probe_all の返り。取り直していなければ None）のうち、確かめられなかったアカウントの
     [{"name", "reason", "since"}]。since は使った控え limits[名] の枠の updated_at の古い方（Unix 時刻。控えが無いか時刻が無ければ None）。"""
@@ -368,8 +209,8 @@ def unchecked_note(item, now):
         used = "控えの時刻が分からない（控えが無ければ、使用率の分からない物として順の最後に置いた）"
     else:
         at = f"{time.strftime('%m-%d %H:%M', time.localtime(since))}（{_left(now - since)}前）の控え"
-        used = (f"{at}は {limits_.TRUST_HOURS} 時間より古いので、使用率の分からない物として順の最後に置いた"
-                if now - since > limits_.TRUST_HOURS * 3600 else f"{at}の値で選んだ")
+        used = (f"{at}は {multi_account.TRUST_HOURS} 時間より古いので、使用率の分からない物として順の最後に置いた"
+                if now - since > multi_account.TRUST_HOURS * 3600 else f"{at}の値で選んだ")
     return f"アカウント {item['name']} の使用率を取り直せなかった（{item['reason']}）。{used}"
 
 

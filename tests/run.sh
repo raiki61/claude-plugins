@@ -6414,6 +6414,11 @@ scope
 scope rent-or-buy
 expect_output 0 "OK" "rent-or-buy: fixed の最悪 2 倍未満・問い合わせ口の 2 回の呼び方・境目の 4 つの決まり・モデル名の揃えを守る" \
     "$PY_BIN" -B -m unittest discover -s "$ROOT/rent-or-buy/tests"
+
+# ---- multi-account: 複数アカウントの部品（アカウントの選び方・CLAUDE_CONFIG_DIR と GH_TOKEN を子の環境にだけ渡す。写しは works-dispatch/dispatch/vendor/）----
+scope multi-account/ works-dispatch/dispatch/vendor/multi_account.py
+expect_output 0 "OK" "multi-account: 設定の読み方・選ぶ順・gh の鍵を子にだけ渡し出力に書かない・境目（標準ライブラリだけ・3.9 で読める・使う側の言葉を持たない）を守る" \
+    "$PY_BIN" -B -m unittest discover -s "$ROOT/multi-account/tests"
 scope
 # --out に値を取らせると `<位置引数> --out` の並びで位置引数を吸う。3 本とも並びごと固定する
 expect_output 0 "OUT_FLAG_OK" \
@@ -6842,6 +6847,8 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "AN
                   "TEMP", "TMP",
                   # 外のツール（mise・gh・herdr のインストーラ）の設定の環境変数
                   "MISE_TRUSTED_CONFIG_PATHS", "GH_REPO", "GH_CONFIG_DIR", "GH_TOKEN", "HERDR_INSTALL_DIR",
+                  # gh が GH_TOKEN の次に読む鍵の環境変数（multi-account の gh-exec が、子に古い鍵を渡さないよう消す）
+                  "GITHUB_TOKEN",
                   # Claude Code がフックに渡す、Bash のコマンドごとに先に走らせるファイルの環境変数（works-dispatch の role_hook.py が読む）
                   "CLAUDE_ENV_FILE",
                   # Claude Code が会話とその子に渡す環境変数（works-dispatch が effort の継ぎと待ち受けの窓の確かめに読む）
@@ -6969,6 +6976,11 @@ assert {"GRAPHLOOPS_ENGINE_CHILD", "GRAPHLOOPS_RERUN_CHECKS"} <= works_env, "wor
 RB_CODE = [q for q in sorted((root / "rent-or-buy").rglob("*")) if q.is_file() and (q.suffix == ".py" or q.parent.name == "bin")]
 works_env |= set().union(*(re.findall(r"\bRENT_OR_BUY_[A-Z0-9_]+", q.read_text(encoding="utf-8", errors="replace")) for q in RB_CODE))
 assert {"RENT_OR_BUY_PRICES", "RENT_OR_BUY_RECORD"} <= works_env, "rent-or-buy のコードから環境変数の名を拾えていない（走査が壊れている）"
+# multi-account（プラグインでない部品。上の CODE の */.claude-plugin から導く面に入らない）の MULTI_ACCOUNT_ で始まる名も環境変数で、
+# 定数の値として字で持つ（SETTINGS_ENV = "MULTI_ACCOUNT_CONFIG"）。部品の .py のどこかに字で在れば実在と見る
+MA_CODE = sorted((root / "multi-account").glob("*.py"))
+works_env |= set().union(*(re.findall(r"\bMULTI_ACCOUNT_[A-Z0-9_]+", q.read_text(encoding="utf-8")) for q in MA_CODE))
+assert {"MULTI_ACCOUNT_CONFIG", "MULTI_ACCOUNT_GH_OWNERS"} <= works_env, "multi-account のコードから環境変数の名を拾えていない（走査が壊れている）"
 
 def wrong_pairs(pairs, label):
     """名指しされたファイルにその定数が無い組を返す。**自己検査のために関数にしてある**
