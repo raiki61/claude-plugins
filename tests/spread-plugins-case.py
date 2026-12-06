@@ -9,7 +9,7 @@
   それでも落ちても入った版が全部メインブランチとそろえば失敗に数えない。プラグインの更新が落ちたアカウントは 1 回だけ配り直す
 - local-accounts: 手元の設定の accounts（部署を起動しないアカウント）にも配り、works-dispatch の設定と同じ設定のフォルダは 1 回だけ
 - broken-copy: 更新が 0 で終わっても、入った写しに .claude-plugin/plugin.json が無いか、版がメインブランチ（origin/main）とそろわなければ
-  失敗に数え、失敗の行を出力の終わりに並べ直す。メインブランチの版を読めなくても失敗に数える。メインブランチは全アカウントに配った後に読み、
+  失敗に数え（version の無いプラグインは commit の SHA の頭 12 字で比べ、main の commit とフォルダを最後に触った commit のどちらでも済）、失敗の行を出力の終わりに並べ直す。メインブランチの版を読めなくても失敗に数える。メインブランチは全アカウントに配った後に読み、
   版のずれたアカウントだけ 1 回配り直して照合し直す（配る間にメインブランチが進んだとき）
 - mend-clone: marketplace の clone の作業ツリーから消えたファイルが在れば、プラグインの更新の前に戻す。clone の置き場が無いとき
   （別の会話が取り直している間）は失敗に数えずに進む
@@ -55,12 +55,15 @@ def plugin_dir(whole=True):
 
 
 FIXTURES = ROOT / "tests" / "fixtures" / "spread-plugins"
+SHA = object()   # world の main に渡す、メインブランチの plugin.json に version が無い印（版は commit の SHA。ADR 0078）
+HEAD = "1234567890ab" + "c" * 28     # origin/main の commit
+FOLDER = "abcdef012345" + "d" * 28   # origin/main でプラグインのフォルダを最後に触った commit
 
 
 def world(fail=(), installed=None, gone="", version="1.0.0", main="1.0.0", flaky=(), listed=None, panes=None, offered=None):
     """(runner, 打ったコマンドの並び)。flaky は最初の 1 回だけ落ちるコマンド。installed は入った写しの場所（省けば plugin.json の在る場所）、gone は clone から消えたファイル。
     version は入った版（関数なら、その設定のフォルダで打った plugin update の数から版を返す）、main はメインブランチ（origin/main）の
-    plugin.json の版（None ならメインブランチを読めない）。listed は claude plugin list --json の並びを返す関数（入った場所と版を受ける）、
+    plugin.json の版（None ならメインブランチを読めない。SHA なら version が無く、版は commit の SHA の頭 12 字）。listed は claude plugin list --json の並びを返す関数（入った場所と版を受ける）、
     panes は herdr pane list の窓の並び（どちらも省けば手で書いた見本）。offered は marketplace の clone に載っている
     プラグインの名前の並び（省けば、claude plugin list --json に user の scope で入っている物と同じ。入っていない物が無い）。"""
     calls = []
@@ -117,8 +120,13 @@ def world(fail=(), installed=None, gone="", version="1.0.0", main="1.0.0", flaky
                                                   {"name": "attention", "source": "./attention"}]})
             if argv[4] in ("origin/main:a/.claude-plugin/plugin.json", "origin/main:gone/.claude-plugin/plugin.json",
                            "origin/main:attention/.claude-plugin/plugin.json"):
-                return 0, json.dumps({"version": main})
+                return 0, json.dumps({} if main == SHA else {"version": main})
             raise AssertionError(argv)
+        if argv[:2] == ["git", "-C"] and argv[2] == str(sp.ROOT) and argv[3:] == ["rev-parse", "origin/main"]:
+            return 0, HEAD + "\n"
+        if argv[:2] == ["git", "-C"] and argv[2] == str(sp.ROOT) and argv[3:7] == ["log", "-1", "--format=%H", "origin/main"]:
+            assert argv[7:8] == ["--"] and argv[8] in ("a", "gone", "attention"), argv
+            return 0, FOLDER + "\n"
         if argv[:4] == ["git", "-C", "/m/mine", "ls-files"]:
             return 0, gone
         if argv[:4] == ["git", "-C", "/m/mine", "checkout"]:
@@ -282,6 +290,15 @@ def broken_copy():
            and "list" not in a]
     reads = [i for i, (a, _) in enumerate(calls) if a[:1] == ["git"] and a[2] == str(sp.ROOT)]
     assert reads and min(reads) > max(seq), calls
+    for got in (HEAD[:12], FOLDER[:12]):   # version の無いプラグインは、main の commit とフォルダを最後に触った commit のどちらに合っても済
+        runner, _ = world(version=got, main=SHA)
+        rc, out = run(runner, {})
+        assert rc == 0 and out.count(f"claude plugin update a@{MARKET} 済（{got}）") == 2, out
+    runner, _ = world(version="0123456789ab", main=SHA)   # どちらとも違えば（古い SHA が入った）失敗
+    rc, out = run(runner, {})
+    tail = out.strip().splitlines()
+    assert rc == 1 and tail[-3] == "失敗 2 件:", (rc, out)
+    assert all(f"版が main とそろわない: 入った版 0123456789ab・main {min(HEAD[:12], FOLDER[:12])} か " in x for x in tail[-2:]), out
     runner, calls = world(main=None)   # メインブランチの版を読めなければ、照合できないので失敗に数える
     rc, out = run(runner, {})
     assert rc == 1 and "main の版を読めない" in out.strip().splitlines()[-1], out
