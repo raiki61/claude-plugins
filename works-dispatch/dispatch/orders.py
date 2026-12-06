@@ -275,8 +275,9 @@ def _ask(a, ports, cwd, task, sent, goal=None):
         # 受ける会社のゲート: 頼む会話の会社でなく、受ける会社の origin の既定のブランチの中身で走らせる（止める中身は受ける会社の持ち物。
         # 代表の clone の作業ツリーは古いブランチのことがあるので、機械窓口のツールと同じ場所の作り方。242baa）
         try:
-            with tools.place(company["root"], ports.git) as (here, said):
-                code, out = deliver.gate(check, here, {"to": a.ask, "role": role, "body": body, "ask": ask_id,
+            # ゲートを走らせる一時の場所は here と別の名前で受ける（here は頼んだ会話の場所で、後の依頼元の場所・窓・受信箱に使う）
+            with tools.place(company["root"], ports.git) as (gate_at, said):
+                code, out = deliver.gate(check, gate_at, {"to": a.ask, "role": role, "body": body, "ask": ask_id,
                                                        "type": deliver.ask_type_of(data), "from": chat.session_of(ports.env),
                                                        "version": own_version()},
                                          subprocess.run)
