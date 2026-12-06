@@ -17,8 +17,12 @@ works-dispatch の機械窓口のツールとして、`dispatch.py --call 配布
    消えたファイルは戻し、入った写しに .claude-plugin/plugin.json が無ければ失敗に数える。works-dispatch の設定に載るのは
    部署を起動する先のアカウントだけなので、Claude Code を使うが部署は起動しないアカウントは手元の設定の accounts に書く
    （書き方は works-dispatch の設定と同じ `{ name = "…", config_dir = "…" }`。同じ設定のフォルダは 1 回だけ配る）。
-   全アカウントに配った後に、入ったプラグインの版が main（origin/main。先に git fetch する）の plugin.json の版と同じかを
-   照合し、違えば版のずれたアカウントだけ 1 回配り直して照合し直し、まだ違えば失敗に数える。plugin update か install が落ちたアカウントも
+   全アカウントに配った後に、入ったプラグインの版が main（origin/main。先に git fetch する）の版と同じかを照合する。main の版は、
+   plugin.json に version が在ればその値、無ければ commit の SHA の頭 12 字（Claude Code の決まり。
+   https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version 。この marketplace のプラグインは version を
+   書かない。docs/adr/0078-plugin-version-is-commit-sha.md）。SHA は origin/main の commit と、そのプラグインのフォルダを最後に触った
+   commit のどちらでも合えば同じと見る（決まりの「installed directory の commit SHA」がどちらを指すかを文書が書いておらず、
+   手元で見た入った物〔source が "./" の物〕では clone の HEAD と一致した）。違えば違えば版のずれたアカウントだけ 1 回配り直して照合し直し、まだ違えば失敗に数える。plugin update か install が落ちたアカウントも
    1 回だけ配り直す（別の会話が marketplace の clone を取り直している間は「Plugin source not found」で落ちる）。main は配った後に読む。配る前に
    読むと、配る間に別の部署が main へ入れた版を marketplace が先に拾い、入った版が main より新しいのに「そろわない」と数える
    （2026-10-17 に works-dispatch 0.36.0 で実測）。配り直すのは、配る間に main が進むと先に配ったアカウントが前の版のまま
@@ -160,21 +164,36 @@ def mend_clone(name, market, env, dry, runner=run):
     return [step(name, "mend", what + (" 済" if code == 0 else f" 失敗（{out.strip()[:200]}）"), code != 0)]
 
 
+SHA_LEN = 12   # version の無いプラグインの版にする commit の SHA の長さ（Claude Code の決まり。docstring の 1）
+
+
 def expected_versions(market, root=ROOT, runner=run):
-    """(main の {id: 版}, 読めなかったときの行か None, fetch が済んだか)。main は origin/main で、先に fetch する（fetch が切れても手元の
-    origin/main で照合する。--land の push の後なら手元の origin/main も入れた commit を指す）。全アカウントに配った後に呼ぶ。"""
+    """(main の {id: 版の集まり}, 読めなかったときの行か None, fetch が済んだか)。main は origin/main で、先に fetch する（fetch が切れても
+    手元の origin/main で照合する。--land の push の後なら手元の origin/main も入れた commit を指す）。全アカウントに配った後に呼ぶ。
+    版の集まりは、plugin.json に version が在ればその 1 つ、無ければ origin/main の SHA とフォルダを最後に触った commit の SHA の頭 12 字。"""
     fetched = runner(["git", "-C", str(root), "fetch", "--quiet", "origin", "main"])[0] == 0
-    def show(path):
-        code, out = runner(["git", "-C", str(root), "show", f"origin/main:{path}"])
+    def git(*argv):
+        code, out = runner(["git", "-C", str(root), *argv])
         if code != 0:
             raise ValueError(out.strip()[:200])
-        return json.loads(out)
+        return out
+    def sha(*argv):
+        got = git(*argv).strip()
+        if len(got) < SHA_LEN:
+            raise ValueError(f"commit の SHA を読めない（git {' '.join(argv)}）")
+        return got[:SHA_LEN]
     try:
         out = {}
-        for p in show(".claude-plugin/marketplace.json").get("plugins", []):
+        head = None
+        for p in json.loads(git("show", "origin/main:.claude-plugin/marketplace.json")).get("plugins", []):
             src = p.get("source")
             if isinstance(src, str) and src.startswith("./"):
-                out[f"{p['name']}@{market}"] = show(f"{src[2:]}/.claude-plugin/plugin.json").get("version")
+                version = json.loads(git("show", f"origin/main:{src[2:]}/.claude-plugin/plugin.json")).get("version")
+                if version is None:
+                    head = head or sha("rev-parse", "origin/main")
+                    out[f"{p['name']}@{market}"] = {head, sha("log", "-1", "--format=%H", "origin/main", "--", src[2:])}
+                else:
+                    out[f"{p['name']}@{market}"] = {version}
         return out, None, fetched
     except (ValueError, TypeError, KeyError, AttributeError) as e:   # 受ける形は offered と同じ（plugins が null・項目が文字列などの TypeError も読めないに数える）
         return {}, f"main の版を読めない（{e}）", fetched
@@ -300,18 +319,19 @@ def update_account(name, config_dir, market, dry, runner=run, keep_out=()):
 
 
 def drifted(whole, want):
-    """写しの揃ったプラグインのうち、版が main の {id: 版} とそろわない物の在るアカウントの名前の集まり（main に無いプラグインは見ない）。"""
-    return {n for n, i, v, _ in whole if i in want and v != want[i]}
+    """写しの揃ったプラグインのうち、版が main の {id: 版の集まり} とそろわない物の在るアカウントの名前の集まり（main に無いプラグインは見ない）。"""
+    return {n for n, i, v, _ in whole if i in want and v not in want[i]}
 
 
 def check_versions(whole, want):
-    """写しの揃ったプラグインの版を main の {id: 版} と照合する。step の並び。「済」と出すのは版が main と同じときだけ
+    """写しの揃ったプラグインの版を main の {id: 版の集まり} と照合する。step の並び。「済」と出すのは版が main と同じときだけ
     （古い版を済と数えない）。main に無いプラグイン（marketplace から外した物）は版を照合しない。"""
     steps = []
     for name, i, version, verb in whole:
         head = f"{name}: claude plugin {verb} {i} "
-        if i in want and version != want[i]:
-            steps.append(step(name, "version", head + f"失敗（版が main とそろわない: 入った版 {version}・main {want[i]}）", True))
+        if i in want and version not in want[i]:
+            main = " か ".join(sorted(map(str, want[i])))
+            steps.append(step(name, "version", head + f"失敗（版が main とそろわない: 入った版 {version}・main {main}）", True))
         else:
             steps.append(step(name, "version", head + f"済（{version}）", False))
     return steps
