@@ -27,9 +27,11 @@ FIVE_MIN, HOUR = 300, 3600
 WARM_SHARE = 0.5      # 要求の文脈のうち読みがこの割合以上なら、キャッシュが生きていたと見る
 BUCKETS = (("≤5分", FIVE_MIN), ("5分〜1時間", HOUR), ("1〜12時間", 12 * HOUR), ("12時間超", math.inf))
 OPEN = "終わらなかった"   # 次の本当の要求が記録に無い待ち
-BASE_AUTO_LINE = 200000   # 期間に自動の compact が 1 回も無いときの、基準の世界の自動の compact の線の下の端（会社の形の autoCompactWindow）
-# 自動の compact の線を書いていない会話の線（1M の窓のモデルの既定。chat.AUTO_COMPACT_SETTING の注の文書の約 967K）
-DEFAULT_LINE = 967000
+# 期間に自動の compact が 1 回も無いときの、基準の世界の自動の compact の線の下の端。会社の形の既定の割合（autoCompactPercent）×
+# モデルの窓（chat.AUTO_COMPACT_PCT_DEFAULT・chat.MODEL_WINDOW。今は 50% × 1M = 50 万）。モデルの窓が広がれば一緒に上がる
+BASE_AUTO_LINE = chat.MODEL_WINDOW * chat.AUTO_COMPACT_PCT_DEFAULT // 100
+# 線の上の端: 窓をモデルの上限まで使ったときに Claude Code が打つ所（今は 1M − 約 3.3 万 = 約 967K。chat.AUTO_COMPACT_BUFFER の注の文書）
+DEFAULT_LINE = chat.MODEL_WINDOW - chat.AUTO_COMPACT_BUFFER
 
 
 def _stamp(t):

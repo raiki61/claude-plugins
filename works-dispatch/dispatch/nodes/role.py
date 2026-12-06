@@ -304,6 +304,9 @@ def load(path, text=None):
             if isinstance(r.get("settings"), dict) and k in r["settings"]:
                 out["problems"].append(f"{where}（{r['name']}）: {k} が [roles.settings] の中に入っている（{k} は [roles.settings] "
                                        f"より前に書く）")
+        odd_pct = compact_problem(r.get("settings"), f"{where}（{r['name']}）の [roles.settings]")
+        if odd_pct:
+            out["problems"].append(odd_pct)
         if r["name"] in out["roles"]:
             out["problems"].append(f"{where}: 役 {r['name']} が 2 度書かれている（先の物を使う）")
             continue
@@ -559,8 +562,9 @@ def _layered(role, duty=None):
 
 def settings_for(role, duty=None):
     """部署を起動するときに --settings に渡す設定（dict）。役の設定に受け持ち（duty。duty_of で引いた項目）の設定を重ね、
-    必ず効かせる鍵（FIXED）を上から重ねる。表は鍵ごとに深く重ね、表でない値（並びを含む）は上の物で置き換える。"""
-    return _merge(_layered(role, duty) or {}, FIXED)
+    必ず効かせる鍵（FIXED）を上から重ねる。表は鍵ごとに深く重ね、表でない値（並びを含む）は上の物で置き換える。
+    works-dispatch の鍵 autoCompactPercent は、その会話だけの環境変数に替える（claude_settings）。"""
+    return claude_settings(_merge(_layered(role, duty) or {}, FIXED))
 
 
 # keepalive（仕事が終わらないままターンを終えた間、会話のプロンプトキャッシュを切らさないために待ち受けが送る文）。寿命は役と受け持ちの設定を重ねた物の
@@ -632,15 +636,42 @@ _TOKENS = re.compile(r"(\d+)([kKmM]?)")
 
 
 def auto_compact_for(role, duty=None, env=None):
-    """部署か窓口の会話の、Claude Code の自動の compact の線（auto_compact。起動の設定は役と受け持ちの設定を重ねた autoCompactWindow）。"""
-    return auto_compact((_layered(role, duty) or {}).get(chat.AUTO_COMPACT_SETTING), env or {})
+    """部署か窓口の会話の、Claude Code の自動の compact の線（auto_compact。起動の設定は役と受け持ちの設定を重ねた物〔_layered〕の
+    autoCompactPercent〔chat.AUTO_COMPACT_PCT_SETTING〕と autoCompactWindow〔chat.AUTO_COMPACT_SETTING〕）。"""
+    got = _layered(role, duty) or {}
+    return auto_compact(got.get(chat.AUTO_COMPACT_SETTING), env or {}, got.get(chat.AUTO_COMPACT_PCT_SETTING))
 
 
-def auto_compact(written, env):
-    """Claude Code の自動の compact が打つ文脈の量（トークン）と、決められないときの訳（(トークン, None) か (None, 訳)）。環境変数
-    chat.AUTO_COMPACT_ENV が起動の設定の値（written）より先に効く。どちらも無いとき（Claude Code がモデルに合わせて選ぶ）と、幅の外か
-    数でない値（Claude Code は 10 万に直すか無視する）は、線が分からないので訳を返す。env は会話の環境変数（フックは会話の環境を継ぐ）。"""
+def compact_percent(value):
+    """自動の compact の割合の値（会社の形の autoCompactPercent か、環境変数の字）を読む。(1〜100 の整数, None) か、無ければ
+    (None, None)、形が違えば (None, 訳)。"""
+    if value is None or value == "":
+        return None, None
+    low, high = chat.AUTO_COMPACT_PCT_RANGE
+    text = value.strip() if isinstance(value, str) else ""
+    got = None if isinstance(value, bool) else value if isinstance(value, int) else (
+        int(text) if text.isascii() and text.isdecimal() else None)   # 外から来る環境変数の「²」などで int が落ちない
+    if got is None or not low <= got <= high:
+        return None, f"{value!r} は {low} から {high} までの整数でない"
+    return got, None
+
+
+def model_window(env):
+    """会話のモデルの文脈の上限（トークン）。今のモデルは chat.MODEL_WINDOW で、1M を切る環境変数が 1 なら chat.NO_1M_WINDOW。"""
+    return chat.NO_1M_WINDOW if env.get(chat.NO_1M_ENV) == "1" else chat.MODEL_WINDOW
+
+
+def auto_compact(written, env, percent=None):
+    """Claude Code の自動の compact が打つ文脈の量（トークン）と、決められないときの訳（(トークン, None) か (None, 訳)）。
+    窓は、環境変数 chat.AUTO_COMPACT_ENV が起動の設定の値（written）より先に効き、どちらも無ければモデルの窓（model_window）。
+    割合は、環境変数 chat.AUTO_COMPACT_PCT_ENV が会社の形の値（percent）より先に効く。割合が在れば、線は窓 × 割合（窓が頭）で、
+    モデルの窓が広がれば線も一緒に上がる。窓 × 割合が窓の chat.AUTO_COMPACT_BUFFER 手前より上なら、そこで頭を打つ（文書
+    「higher ones stop at its default threshold」）。割合が無ければ線は窓（前の版と同じ。Claude Code は窓の chat.AUTO_COMPACT_BUFFER 手前で
+    打つ。窓だけのときはモデルの窓で頭を打たない。前の版と同じで、references/roles.md の autoCompactWindow の項 2 に書いた）。
+    会話の環境変数の割合の形が違えば、使わずに会社の形の割合を読む。どれも書いていない（Claude Code がモデルに合わせて選ぶ）とき・幅の外か数でない値（Claude Code は 10 万に直すか無視する）は、
+    線が分からないので訳を返す。env は会話の環境変数（フックは会話の環境を継ぐ）。"""
     low, high = chat.AUTO_COMPACT_RANGE
+    window = None
     for name, value in ((f"環境変数 {chat.AUTO_COMPACT_ENV}", env.get(chat.AUTO_COMPACT_ENV) or None), (chat.AUTO_COMPACT_SETTING, written)):
         if value is None:
             continue
@@ -649,8 +680,48 @@ def auto_compact(written, env):
             got = int(got[1]) * {"": 1, "k": 1000, "m": 1000000}[got[2].lower()]
         if got is None or not low <= got <= high:
             return None, f"{name} の {value!r} は {low} から {high} までのトークンの数でない"
-        return got, None
-    return None, f"{chat.AUTO_COMPACT_SETTING} を書いていない（{chat.NAME} がモデルに合わせて選ぶ線は分からない）"
+        window = got
+        break
+    pct = None
+    for name, value in ((f"環境変数 {chat.AUTO_COMPACT_PCT_ENV}", env.get(chat.AUTO_COMPACT_PCT_ENV)), (chat.AUTO_COMPACT_PCT_SETTING, percent)):
+        pct, why = compact_percent(value)
+        if why and name != chat.AUTO_COMPACT_PCT_SETTING:
+            continue   # 会話の環境変数の形が違えば、Claude Code と同じく使わず、会社の形の割合を読む
+        if why:
+            return None, f"{name} の {why}"
+        if pct is not None:
+            break
+    if pct is None:
+        if window is None:
+            return None, (f"{chat.AUTO_COMPACT_PCT_SETTING} も {chat.AUTO_COMPACT_SETTING} も書いていない（{chat.NAME} がモデルに"
+                          f"合わせて選ぶ線は分からない）")
+        return window, None
+    cap = min(window or model_window(env), model_window(env))
+    return min(cap * pct // 100, cap - chat.AUTO_COMPACT_BUFFER), None
+
+
+def claude_settings(data):
+    """--settings に書く物（dict）。works-dispatch の鍵 autoCompactPercent（chat.AUTO_COMPACT_PCT_SETTING。Claude Code の設定に無い）を
+    外し、形が正しければ、その会話だけの環境変数 chat.AUTO_COMPACT_PCT_ENV に替えて env に足す（マシン全体の環境は替えない）。
+    形が違えば足さない（会社の形を読むときに注記が出る。compact_problem）。設定の env にその環境変数を直に書いていれば、そちらを残す
+    （auto_compact も環境変数を鍵より先に読むので、works-dispatch の線と Claude Code の線が揃う）。外す鍵は known_keys.SETTINGS_OWN。"""
+    if not isinstance(data, dict) or not any(k in data for k in known_keys.SETTINGS_OWN):
+        return data
+    out = {k: v for k, v in data.items() if k not in known_keys.SETTINGS_OWN}
+    pct, _ = compact_percent(data.get(chat.AUTO_COMPACT_PCT_SETTING))
+    env = out["env"] if isinstance(out.get("env"), dict) else {}
+    if pct is not None and chat.AUTO_COMPACT_PCT_ENV not in env:
+        out["env"] = {**env, chat.AUTO_COMPACT_PCT_ENV: str(pct)}
+    return out
+
+
+def compact_problem(settings, where):
+    """会社の形の設定の表（[roles.settings] か受け持ちの settings）の autoCompactPercent の形が違えば、注記の文。正しいか無ければ None。"""
+    if not isinstance(settings, dict):
+        return None
+    _, why = compact_percent(settings.get(chat.AUTO_COMPACT_PCT_SETTING))
+    return (f"{where}: {chat.AUTO_COMPACT_PCT_SETTING} の {why}（外して、{chat.NAME} の既定の線で起動する。受け持ちに書いたなら、役の"
+            f"割合も効かない）") if why else None
 
 
 def forced_line(window):
@@ -707,7 +778,7 @@ def write_settings(folder, data):
 def write_desk_settings(folder, role):
     """本社の窓口の会話を起動するときの設定を、代表の clone の .git の場所（folder）に書いてパスを返す。役に設定が無ければ None。
     役の設定だけを書き、部署の FIXED は重ねない（裏の会話が自分で worktree を作らないための鍵で、前で動く窓口には要らない）。"""
-    data = (role or {}).get("settings")
+    data = claude_settings((role or {}).get("settings"))
     return write_settings(folder, data) if data else None
 
 

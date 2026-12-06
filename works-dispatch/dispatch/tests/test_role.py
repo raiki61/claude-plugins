@@ -18,6 +18,7 @@ from .worlds import TaskWorld
 import claudex
 import dispatch
 import health
+import known_keys
 import orders
 import role_hook
 import wake_hook
@@ -344,6 +345,56 @@ class ModelAndEffort(unittest.TestCase):
             got, note = role.auto_compact(written, env)
             self.assertIsNone(got, (written, env))
             self.assertIn(why, note)
+
+    def test_the_auto_compact_percent_sets_the_line_against_the_model_window(self):
+        # 割合だけなら窓はモデルの窓（今は 1M）で、線は 1M × 50% = 50 万。受け持ちの割合が役の割合より先に効き、環境変数がさらに先
+        r = {"name": "担当", "settings": {"autoCompactPercent": 50}}
+        self.assertEqual(role.auto_compact_for(r), (500000, None))
+        self.assertEqual(role.auto_compact_for(r, {"name": "仕組み", "settings": {"autoCompactPercent": 30}}), (300000, None))
+        self.assertEqual(role.auto_compact_for(r, env={"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "70"}), (700000, None))
+        # 窓を書いた会話は、その窓に割合を掛ける。窓はモデルの窓で頭を打ち、1M を切った会話のモデルの窓は 200K
+        self.assertEqual(role.auto_compact(400000, {}, 50), (200000, None))
+        self.assertEqual(role.auto_compact(None, {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"}, 50), (100000, None))
+        self.assertEqual(role.auto_compact(1000000, {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"}, 100), (167000, None))
+        # 窓の約 3.3 万手前（Claude Code の既定の線）より上の割合は、そこで頭を打つ（"higher ones stop at its default threshold"）
+        self.assertEqual(role.auto_compact(None, {}, 99), (967000, None))
+        # 1〜100 の整数でない割合は、線が分からないので訳を返し、会社の形を読むときにも注記を出す
+        for bad in (0, 101, "half", True, 50.5, "²", "５０"):
+            got, note = role.auto_compact(None, {}, bad)
+            self.assertIsNone(got, bad)
+            self.assertIn("autoCompactPercent", note)
+            self.assertIn("autoCompactPercent", role.compact_problem({"autoCompactPercent": bad}, "見本"))
+        self.assertIsNone(role.compact_problem({"autoCompactPercent": 50}, "見本"))
+        self.assertIsNone(role.compact_problem({}, "見本"))
+        # 会社の形を読むとき（役の [roles.settings] と受け持ちの settings）にも注記が出る
+        got = role.load(write(f"{scratch()}/c.toml", '[[roles]]\nname = "担当"\n[roles.settings]\nautoCompactPercent = 0\n'))
+        self.assertTrue(any("autoCompactPercent" in p for p in got["problems"]), got["problems"])
+        problems = []
+        tree._skills([{"name": "仕組み", "settings": {"autoCompactPercent": "half"}}], "w", problems)
+        self.assertTrue(any("autoCompactPercent" in p for p in problems), problems)
+        # 会話の環境変数の形が違えば、Claude Code と同じく使わず、会社の形の割合で線を出す
+        self.assertEqual(role.auto_compact(None, {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "abc"}, 50), (500000, None))
+
+    def test_the_auto_compact_percent_reaches_claude_code_as_this_conversations_env_only(self):
+        # works-dispatch の鍵は --settings から外し、その会話の env の CLAUDE_AUTOCOMPACT_PCT_OVERRIDE に替える。役の env は残す
+        r = {"name": "担当", "settings": {"autoCompactPercent": 50, "env": {"FOO": "1"}, "promptCacheTtl": "5m"}}
+        got = role.settings_for(r)
+        self.assertNotIn("autoCompactPercent", got)
+        self.assertEqual(got["env"], {"FOO": "1", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "50"})
+        self.assertEqual(got["promptCacheTtl"], "5m")
+        self.assertEqual(role.settings_for(r, {"name": "仕組み", "settings": {"autoCompactPercent": 30}})["env"]["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"],
+                         "30")
+        path = role.write_desk_settings(scratch(), r)
+        self.assertEqual(json.loads(pathlib.Path(path).read_text(encoding="utf-8"))["env"]["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"], "50")
+        # 設定の env に直に書いた環境変数は残す（works-dispatch も環境変数を先に読むので線が揃う）。外す鍵は known_keys が持つ
+        direct = {"name": "担当", "settings": {"autoCompactPercent": 50, "env": {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "40"}}}
+        self.assertEqual(role.settings_for(direct)["env"], {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "40"})
+        self.assertEqual(known_keys.SETTINGS_OWN, (claudex.AUTO_COMPACT_PCT_SETTING,))
+        # 形の違う割合は渡さない（Claude Code の既定の線で起動する）
+        self.assertNotIn("env", role.settings_for({"name": "担当", "settings": {"autoCompactPercent": 0}}))
+        # 起動したときの値（company.launched）には会社の形のままの鍵が残り、割合を替えれば起動し直しの対象になる
+        self.assertIn("autoCompactPercent", role.launch_key(r))
+        self.assertNotEqual(role.launch_key(r), role.launch_key({"name": "担当", "settings": {**r["settings"], "autoCompactPercent": 60}}))
 
     def test_rent_or_buy_is_read_from_the_shape_for_roles_and_duties(self):
         d = scratch()

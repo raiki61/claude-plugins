@@ -10,7 +10,7 @@
 - 問い: compact の前に、待ち受けが会話に、要約に残す物を問う文（`dispatch/wake_hook.py` の `CONSULT_TEXT`。ターンの終わりの問いの 「TURN_CONSULT_TEXT」（外した名前） は、compact-restart-plan の 7-2 で外した。古い会話の記録には残っていることがある）。問いのターンの要求もキャッシュを読むので、keepalive と同じくキャッシュを温める。
 - 本当の要求: keepalive と問いで始まったターンの要求を除いた要求。待ちは、本当の要求から次の本当の要求までの間。
 - 区切り: 部署か窓口が、同じ仕事の前の部分が完了したと `dispatch.py --compact` で印した所。works-dispatch が会話へ compact を打たせる。打つかは印す時（`--compact` を打った時）に部品へ問い、元が取れなければ印さない。
-- 自動の compact の線: 文脈がこの大きさに着くと、Claude Code が自分で compact を打つ（会社の形〔`.claude/company.toml`。部署の役ごとの設定〕の `autoCompactWindow` で役ごとに変えられる）。
+- 自動の compact の線: 文脈がこの大きさに着くと、Claude Code が自分で compact を打つ（会社の形〔`.claude/company.toml`。部署の役ごとの設定〕の `autoCompactPercent`〔モデルの窓に対する割合〕か `autoCompactWindow`〔トークンの数〕で役ごとに変えられる）。
 - 基準の世界: 同じ会話の記録を、部品の判断（keepalive・問い・判断による compact）を除いて数え直した、部品の無かった世界。下の「比べる世界」。
 
 ## 打ち方
@@ -28,7 +28,7 @@ python3 dispatch/dispatch.py --rent-effect [--since 2026-10-24T00:00:00Z] [--unt
 同じ会話の記録の上で、実際の世界と基準の世界の費用を比べる。基準の世界は、部品を入れる前の決め打ちの世界:
 - keepalive は送らない。問いもしない。
 - compact は、区切りで文脈が `wake.COMPACT_FLOOR`（10 万トークン）以上のときと、自動の compact だけ。
-- キャッシュの寿命と、自動の compact の線の設定（会社の形の `promptCacheTtl`・`autoCompactWindow`）は、記録のときのまま。これらは部品より前に決めた設定で、部品の効き目に入れない。
+- キャッシュの寿命と、自動の compact の線の設定（会社の形の `promptCacheTtl`・`autoCompactPercent`・`autoCompactWindow`）は、記録のときのまま。これらは部品より前に決めた設定で、部品の効き目に入れない。
 - 人が打った compact と /clear は、両方の世界で同じ所で打つ。
 
 差はどれも「基準の世界の額 − 実際の額」で、正なら部品が安くした。額は、部品の `rent-or-buy prices <モデル>` が返す、モデルごとの API の単価（1 トークンのドル）で出す。この仕組みを使う持ち主は定額の契約なので、使用枠の減り方の目安として読む。
@@ -71,9 +71,9 @@ python3 dispatch/dispatch.py --rent-effect [--since 2026-10-24T00:00:00Z] [--unt
 - 問いのターンの額（`asks`）。
 - compact の差（`net`）= kept + first + base_first + base_summary − summary − asks。
 
-自動の compact の線は、会話ごとに幅で持つ（会社の形の `autoCompactWindow` は役ごとで、記録からは読めない）:
+自動の compact の線は、会話ごとに幅で持つ（会社の形の `autoCompactPercent`・`autoCompactWindow` は役ごとで、記録からは読めない）:
 - 会話に実際の自動の compact が在れば、その前の文脈の中央値（下の端も上の端も同じ）。
-- 無ければ、下の端は、読んだ会話の全部の自動の compact の前の文脈の中央値（期間の外の行も使う。1 つも無ければ `BASE_AUTO_LINE` の 20 万。測った値でなく、下の端として置いた値）と、その会話で縮まずに着いた最大の文脈の大きい方。上の端は `DEFAULT_LINE`（線を書いていない 1M の窓のモデルの既定の約 96.7 万。Claude Code の設定の文書の値で、出典は `dispatch/claudex.py` の `AUTO_COMPACT_SETTING` の注）と、その最大の文脈の大きい方。
+- 無ければ、下の端は、読んだ会話の全部の自動の compact の前の文脈の中央値（期間の外の行も使う。1 つも無ければ `BASE_AUTO_LINE` の 50 万〔モデルの窓 1M × 会社の形の見本の割合 50%。`claudex.AUTO_COMPACT_PCT_DEFAULT`〕。測った値でなく、下の端として置いた値）と、その会話で縮まずに着いた最大の文脈の大きい方。上の端は `DEFAULT_LINE`（線を書いていない 1M の窓のモデルの既定の約 96.7 万。Claude Code の設定の文書の値で、出典は `dispatch/claudex.py` の `AUTO_COMPACT_SETTING` の注）と、その最大の文脈の大きい方。
 
 ### 全体
 

@@ -224,6 +224,8 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
     if not existed and room["free"] is None and not a.dry_run:
         notes.append("ディスクの空きを読めないので、確かめずに作業場を作る")
     if a.dry_run:
+        launch_settings = role.settings_for(the_role, duty)
+        pct = (launch_settings.get("env") or {}).get(chat.AUTO_COMPACT_PCT_ENV)
         print("\n".join(notes + [
             f"部署 {a.task}  {a.branch}  {account}  {provision.would(row, found)}",
             "- ディスクの空き: " + ("作業場を使い直すので確かめない" if existed else "読めない（止めない）" if room["free"] is None
@@ -237,7 +239,8 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
             f"- 役の起動の設定: モデル {model or '既定'}、effort {effort or '既定'}"
             + (f"（部署だけの値: {'、'.join(f'{k} {v}' for k, v in own.items() if v)}）" if any(own.values()) else "")
             + "、--settings の鍵 "
-            + ", ".join(role.settings_for(the_role, duty))
+            + ", ".join(launch_settings)
+            + (f"（自動の compact の割合 {pct}%。env の {chat.AUTO_COMPACT_PCT_ENV} で渡す）" if pct else "")
             + (f"（受け持ち {duty['name']} の settings を重ねた）" if duty and duty.get("settings") else ""),
             "- gh のアカウント: " + (f"{gh_user}（会話の Bash がコマンドごとに鍵を取り出し、GH_TOKEN に入れる）" if gh_user else "渡さない"),
             f"- 最初の文: {_brief_text(brief, caller, account, tail)}"]))

@@ -258,17 +258,15 @@ Language: everything the owner reads (delivery summaries, questions, docs, commi
 permissions = { deny = ["Artifact", "Workflow", "ScheduleWakeup", "SendFeedback", "ReportFindings", "AskUserQuestion", "EnterWorktree", "ListAgents", "Agent(claude-code-guide)", "Agent(statusline-setup)"] }
 enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "works@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
 skillOverrides = { dataviz = "off", update-config = "off", ship-local = "off", steward = "off", claude-approvals = "off", loop = "off", run = "off", plugin-authoring = "off" }
-# 会話がこの長さ（トークン）に達したら自動で縮める（compact）。1M の窓のモデルは既定では約 967K まで縮めず、長い会話の読み直しが費用の大きな分を占めた
-# （最長は作業「割り振り：止まった担当を戻す」の 96.4 万トークン・$80。https://code.claude.com/docs/en/model-config "Models running with a native 1M window compact before the window fills, at about 967K tokens by default."）。
-# 20 万は良い値を測った原典が無く、Anthropic の記事が以前の安全網の位置に挙げる値に合わせた（https://claude.com/resources/articles/maximizing-the-value-of-your-claude-code-sessions "would rather have the auto-compact safety net where it used to be, /autocompact 200k puts it back"）。2026-10-18 に 20 万にした（社長室のタスク d543d2 の案 2 で承認。タスク 009c72）。
-# 2026-12-06 に 10 万に下げた（タスク 8a93b9）。部署の画面の % はこの線に対する割合で、持ち主「50%以上はもうしたほうが良いと思う」（50% が 10 万）。
-# 窓口の案「まず担当と作業を 10 万にして、前後を業務改革に比べさせ、悪ければ 20 万に戻す」に持ち主が「はい」。
-# 同じ日に 20 万に戻した（タスク 2738f6。持ち主「仕組みの部署がすぐ圧縮されるから」）。Claude Code は線から約 3.3 万引いた所で compact する
-# （https://code.claude.com/docs/en/model-config "On auto at 400K, compaction runs at about 367K tokens"・1M で "about 967K tokens"）。10 万の線は約 6.7 万で効き、
-# compact の直後に毎回載る分と要約で約 4 万になるので、作業に使えるのは約 2.7 万しかなく、数分ごとに compact した。測りは docs/reform/ledger.md のタスク 8a93b9。
-# 同じ日に 50 万（1M の窓の 50%）に上げた（タスク 1a0a23。持ち主「最大長はちゃんと合わせたうえで、autocompactするのを50%とかってふうにしないといけないのでは」）。
-# 約 46.7 万で compact する。窓に対する割合で決める直し（仕組みのタスク ab2b09。この鍵を消して部署ごとの割合の鍵にする）が入るまでのつなぎ
-autoCompactWindow = 500000
+# 自動で縮める（compact）線を、モデルの窓（文脈の上限）に対する割合（%）で決める。works-dispatch の鍵で、起動するときにその会話だけの
+# 環境変数 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE に替えて渡す（works-dispatch/skills/dispatch/references/roles.md）。Claude Code の文書
+# （https://code.claude.com/docs/en/env-vars ）は、この変数を "percentage (1-100) of the auto-compact window at which auto-compaction triggers" とし、
+# "On native 1M models outside cloud sessions, it makes the default window 1M" と書く。今のモデルは窓が 1M なので 50% は約 50 万で縮め、
+# モデルの窓が広がれば線も一緒に上がる（会社の形を直さなくてよい）。1M の窓のモデルの既定は約 967K まで縮めず、長い会話の読み直しが費用の大きな分を占めた
+# （https://code.claude.com/docs/en/model-config "at about 967K tokens by default"）。
+# 2026-12-06 に、トークンの数で書く autoCompactWindow（20 万→10 万→20 万→50 万）をやめて割合にした（持ち主「割合だけ設定するように全面修正すればモデルの
+# コンテキストがあがっても追随しなくていいのでは」。仕組みのタスク ab2b09。経緯は docs/reform/ledger.md の「自動の compact の線を割合で決める」）
+autoCompactPercent = 50
 # キャッシュの寿命。理由は役「担当」の rent-or-buy のコメント（書かないと works-dispatch は 1 時間と見るが、会社の形で決めておく）
 promptCacheTtl = "1h"
 # autoMode.allow は、自動の権限の判定（auto mode）の組み込みの拒否への例外（"$defaults" で組み込みの決まりを残す）。--land は main へ fast-forward するので
@@ -302,7 +300,7 @@ Language: talk with the owner in Japanese, and keep everything the owner reads i
 # terms: english-end
 [roles.settings]
 promptCacheTtl = "1h"   # 理由は役「担当」の rent-or-buy のコメント
-autoCompactWindow = 500000   # 理由は役「担当」の [roles.settings] の autoCompactWindow のコメント。2026-12-06 に担当と作業だけ 10 万に下げ（タスク 8a93b9）、同じ日に 20 万に戻し（タスク 2738f6）、窓口も含めて 50 万に上げた（タスク 1a0a23。仕組みのタスク ab2b09 で割合の鍵に置き換える）
+autoCompactPercent = 50   # 理由は役「担当」の [roles.settings] の autoCompactPercent のコメント（2026-12-06 に autoCompactWindow から替えた。仕組みのタスク ab2b09）
 # 止められた部署の --land を打ち直すので、部署と同じ例外を書く（https://code.claude.com/docs/en/auto-mode-config）
 autoMode = { allow = ["$defaults", """\
 この会社の窓口が works-dispatch の --land（dispatch.py --land <部署の名前>）で、部署のブランチを main に入れること。\
@@ -363,17 +361,15 @@ Language: everything the owner reads (delivery summaries, questions, docs, commi
 permissions = { deny = ["Artifact", "Workflow", "ScheduleWakeup", "SendFeedback", "ReportFindings", "AskUserQuestion", "EnterWorktree", "ListAgents", "Agent(claude-code-guide)", "Agent(statusline-setup)"] }
 enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "works@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
 skillOverrides = { dataviz = "off", update-config = "off", ship-local = "off", steward = "off", claude-approvals = "off", loop = "off", run = "off", plugin-authoring = "off" }
-# 会話がこの長さ（トークン）に達したら自動で縮める（compact）。1M の窓のモデルは既定では約 967K まで縮めず、長い会話の読み直しが費用の大きな分を占めた
-# （最長は作業「割り振り：止まった担当を戻す」の 96.4 万トークン・$80。https://code.claude.com/docs/en/model-config "Models running with a native 1M window compact before the window fills, at about 967K tokens by default."）。
-# 20 万は良い値を測った原典が無く、Anthropic の記事が以前の安全網の位置に挙げる値に合わせた（https://claude.com/resources/articles/maximizing-the-value-of-your-claude-code-sessions "would rather have the auto-compact safety net where it used to be, /autocompact 200k puts it back"）。2026-10-18 に 20 万にした（社長室のタスク d543d2 の案 2 で承認。タスク 009c72）。
-# 2026-12-06 に 10 万に下げた（タスク 8a93b9）。部署の画面の % はこの線に対する割合で、持ち主「50%以上はもうしたほうが良いと思う」（50% が 10 万）。
-# 窓口の案「まず担当と作業を 10 万にして、前後を業務改革に比べさせ、悪ければ 20 万に戻す」に持ち主が「はい」。
-# 同じ日に 20 万に戻した（タスク 2738f6。持ち主「仕組みの部署がすぐ圧縮されるから」）。Claude Code は線から約 3.3 万引いた所で compact する
-# （https://code.claude.com/docs/en/model-config "On auto at 400K, compaction runs at about 367K tokens"・1M で "about 967K tokens"）。10 万の線は約 6.7 万で効き、
-# compact の直後に毎回載る分と要約で約 4 万になるので、作業に使えるのは約 2.7 万しかなく、数分ごとに compact した。測りは docs/reform/ledger.md のタスク 8a93b9。
-# 同じ日に 50 万（1M の窓の 50%）に上げた（タスク 1a0a23。持ち主「最大長はちゃんと合わせたうえで、autocompactするのを50%とかってふうにしないといけないのでは」）。
-# 約 46.7 万で compact する。窓に対する割合で決める直し（仕組みのタスク ab2b09。この鍵を消して部署ごとの割合の鍵にする）が入るまでのつなぎ
-autoCompactWindow = 500000
+# 自動で縮める（compact）線を、モデルの窓（文脈の上限）に対する割合（%）で決める。works-dispatch の鍵で、起動するときにその会話だけの
+# 環境変数 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE に替えて渡す（works-dispatch/skills/dispatch/references/roles.md）。Claude Code の文書
+# （https://code.claude.com/docs/en/env-vars ）は、この変数を "percentage (1-100) of the auto-compact window at which auto-compaction triggers" とし、
+# "On native 1M models outside cloud sessions, it makes the default window 1M" と書く。今のモデルは窓が 1M なので 50% は約 50 万で縮め、
+# モデルの窓が広がれば線も一緒に上がる（会社の形を直さなくてよい）。1M の窓のモデルの既定は約 967K まで縮めず、長い会話の読み直しが費用の大きな分を占めた
+# （https://code.claude.com/docs/en/model-config "at about 967K tokens by default"）。
+# 2026-12-06 に、トークンの数で書く autoCompactWindow（20 万→10 万→20 万→50 万）をやめて割合にした（持ち主「割合だけ設定するように全面修正すればモデルの
+# コンテキストがあがっても追随しなくていいのでは」。仕組みのタスク ab2b09。経緯は docs/reform/ledger.md の「自動の compact の線を割合で決める」）
+autoCompactPercent = 50
 # キャッシュの寿命。理由は役「担当」の rent-or-buy のコメント（書かないと works-dispatch は 1 時間と見るが、会社の形で決めておく）
 promptCacheTtl = "1h"
 # autoMode.allow は、自動の権限の判定（auto mode）の組み込みの拒否への例外（"$defaults" で組み込みの決まりを残す）。--land は main へ fast-forward するので

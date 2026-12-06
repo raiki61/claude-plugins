@@ -233,7 +233,7 @@ compact:
   2. compact の判断が `consult: true` を返したら、その時刻の keepalive の文を問いに替えて送る（ターンの終わりには問いを送らない）。問いは「compact を打つ時です。残す焦点を 1 行で返すか、今は困るなら skip: と訳を返してください。仕事がもうすぐ終わるなら skip: end と返してください。ツールは使わないでください」の形で、`skip: end` は延期と数えず、その待ちでは問い直さず、延期の上限を超えても打たない（強制の線だけは打つ）。要求は 1 回のままで、足すのは数十トークン。
   3. 返事は待ち受け（works-dispatch の、知らせを待って会話を起こすフックのプロセス）が会話の記録の最後の応答から読み、2 回目の判断の `answer` に入れる。会話にコマンドを打たせない。進めるなら、今ある `--compact` の打ち方（works-dispatch の `dispatch.py --compact [焦点]`。会話が区切りを印し、待ち受けが compact を打つ）で、機械が会話の窓（その会話を映す端末の画面）に `/compact <焦点>` を打つ。skip なら延期と数え、上限を超えたら焦点なしで打つ。
   4. 役の本文から「10 万トークンを超えていそうなら」の目安を外す。`wake_hook.py` が `COMPACT_FLOOR` より小さい文脈では打たない判定は、部品が在れば中心の `action` に替え、無いときだけ今のまま残す。この判定は `--compact` を打った時（印す前。`wake_hook.mark_judge`）にする。元が取れなければ印を書かず、会話は余分なターンなしで続く。
-- Claude Code の自動の compact: 消さずに、線（設定 `autoCompactWindow`。Claude Code の自動の compact が打つ文脈の量）を文脈の上限に近い所まで上げて歯止めに残す。打つ時を選べず、ターンの途中でも打つので、ふだんの担い手にはしない。
+- Claude Code の自動の compact: 消さずに、線（設定 `autoCompactWindow`。Claude Code の自動の compact が打つ文脈の量）を文脈の上限に近い所まで上げて歯止めに残す（2026-12-06 の追記: このリポジトリの会社の形は、線を窓に対する割合の `autoCompactPercent` で書き、持ち主の決めで 50% にした。docs/reform/ledger.md の「自動の compact の線を割合で決める」）。打つ時を選べず、ターンの途中でも打つので、ふだんの担い手にはしない。
 - 部品の置き場は、Claude Code が入れたプラグインの控え（`installed_plugins.json`）から `rent-or-buy` を引き、`bin/rent-or-buy` を呼ぶ。見つからない・0 以外で終わったら今の決まった数で動く。
 
 ## 7. 置き場と版
