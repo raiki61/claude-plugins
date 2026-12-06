@@ -8,25 +8,27 @@ dispatch.py の流れの続きで、ノード（nodes/deliver.py ほか）を呼
 リポジトリ。tree と同じ読み方）、タスクの本文を頼む側の受信箱に置き、宛先の部署に知らせる。宛先（「会社/部署の名前」）の待ち受けが
 居れば、宛先の会社の受信箱のログに知らせの 1 行を足し、待ち受けが会話を再開させる（nodes/wake.py）。立っている部署へのタスクは
 いつも順番待ちに積み、待ち受けが居なければ、窓に打たずに部署の会話を attach で戻すか裏で起動し直して、始まりの待ち受けに渡させる
-（queue_ask）。宛先の部署が立っていなければ、--task と同じ道（dispatch._task）で
+（queue_ask）。宛先の部署が立っていなければ、--task と同じ道（deptstart._task）で
 立て、最初の文でタスクを渡す。宛先の部署の属性に、受けたタスク（company.ask）と依頼元（company.boss・boss-account・boss-session・
 boss-pane・boss-inbox）を書く。依頼元の名前は、頼んだ場所の名前（company.name。roster.place_name）か、会話の一覧の名前。--forward を添えれば、打った部署か窓口が受けているタスクを、このタスクで回したとして閉じる（forwarded。
 回した先はログにだけ書き、依頼元の会話は起動しない）。
 
---deliver <要約のファイル> の流れは delivers.py に在る（循環を解くために分けた。タスク 431aaa）。
+--take・--withdraw（take・withdraw）: 順番待ちのタスクを取る・取り下げる。
 
-`python3 orders.py stop`（stop_hook）: プラグインの Stop フック。部署でない場所では何もしない。
+--deliver <要約のファイル> の流れは delivers.py に在る（循環を解くために分けた。タスク 431aaa）。ほかの流れも役目で分けた（タスク 431aaa）:
+--say・--note は says.py、--nudge は nudges.py、--wait・--rest・--done と結果報告の後に部署が残る訳は endings.py、部署の会話を見る・
+起動し直す部品は convos.py、受信箱のログと順番待ちを探す部品は queues.py。
+
+`python3 orders.py stop`（stop_hook）: プラグインの Stop フック。部署でない場所では何もしない。差し戻しの文は stop_reason が決める
+（結果報告の後の文は endings.stop_after）。
 """
 
 import argparse
 import contextlib
-import datetime
 import io
 import json
 import os
 import pathlib
-import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -37,14 +39,14 @@ try:
     from ports import chat, term  # noqa: E402
     import windows  # noqa: E402
     import config  # noqa: E402
-    import filex  # noqa: E402
     import ghx  # noqa: E402
     import gitx  # noqa: E402
-    import todo  # noqa: E402
-    from nodes import deliver, land, launch, provision, role, sync, tools, tree, wake  # noqa: E402
-    from taskcore import ledger, remind, states  # noqa: E402
-    from taskcore import goal as G  # noqa: E402
+    from nodes import deliver, launch, provision, role, tools, tree, wake  # noqa: E402
+    from taskcore import ledger  # noqa: E402
     import roster  # noqa: E402
+    import convos  # noqa: E402
+    import queues  # noqa: E402
+    import endings  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # Stop のフックはどの会話の終わりにも走るので、古い Python（tomllib の無い 3.10 以前）でも traceback を出さず、短い言葉で
     # 知らせて会話を止めない（終了の値 1 は、Claude Code が会話を止めない誤りとして stderr を見せる）。ターンごとに出さず、
@@ -63,11 +65,6 @@ except (ImportError, SyntaxError) as _e:
     print(f"works-dispatch: 止まる前のフックを動かせない（Python 3.11 以上が要る: {_e}）", file=sys.stderr)
     sys.exit(1)
 
-DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
-# 部署に「この字で返せ」と渡す dispatch.py の起動コマンド。今動いている Python で、パスは / 区切りで引用符を付ける
-# （Windows の Claude Code の Bash のツールは Git Bash で、\ と空白のパスがそのままでは崩れ、python3 が無いこともある）
-RUN = " ".join(shlex.quote(pathlib.Path(x).as_posix()) for x in (sys.executable, DISPATCH_PY))
-
 
 def own_version():
     """この works-dispatch の版（plugin.json の version）。読めなければ None。ゲート（deliver_check・ask_check）に JSON の version で渡し、
@@ -81,11 +78,6 @@ def own_version():
 for _s in (sys.stdin, sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-
-
-def account_of(dept, accounts_):
-    """部署の属性のアカウント（company.account）の設定。無ければ、アカウントが 1 つだけならそれ、ほかは None。"""
-    return next((x for x in accounts_ if x.name == dept["attrs"].get("account")), accounts_[0] if len(accounts_) == 1 else None)
 
 
 def current_role(settings, g=gitx):
@@ -122,259 +114,20 @@ def gate_keys(the_role, what):
 # タスクごとに空の会話で受ける部署の属性の値と、それを写す役の context の値（ask の中では role が役の名前の字なので、ここで写す）
 FRESH, NEW = role.FRESH, role.NEW
 
-# 落ちた部署の会話を attach で戻した後、窓に会話が出るのを見る回数（1 回ごとに ports.pause）
-REVIVE_LOOKS = 20
-
-
-# attach の画面が終わったときに Claude Code がペインに出す行（「Session cb2d81c3 has exited.」。2.1.301 で見た）
-EXITED = re.compile(r"Session \S+ has exited\.")
 
 # 依頼元の属性の鍵と、ログの行の依頼元（forwarded の行の boss・cause_boss）の鍵
 BOSS_KEYS = deliver.BOSS_KEYS
 BOSS_FIELDS = dict(zip(BOSS_KEYS, ("name", "session", "account", "pane", "inbox")))
 
 
-def inbox_company(inbox, settings, g=gitx):
-    """受信箱の在る会社の名前（宛先の「会社/名前」の会社。待ち受けと同じ読み方）。"""
-    root = gitx.root_of(deliver.common_of_inbox(inbox))
-    return tree.company_name(root, tree.read_info(root, settings, g))
-
-
-def listener(inbox, company_name, name):
-    """宛先「会社/名前」の待ち受けの (宛先, 印)。名前が無いか、待ち受けが居なければ (宛先か None, None)。"""
-    if not (inbox and company_name and name):
-        return None, None
-    to = wake.address(company_name, name)
-    return to, wake.listening(inbox, to)
-
-
-def resting_listener(inbox, company_name, entry, ports):
-    """会話の一覧の 1 件 entry の依頼元の会話が、ターンの途中（status が busy か waiting。chat.MID_TURN）で待ち受けが止まっているだけなら、ターンの終わりに
-    張り直す待ち受けが受ける宛先の並び（wake_hook.plan と同じ作り方）。ほかは []。見るのは、会話の作業フォルダに待ち受けの居た跡
-    （wake.has_history）が在り、その場所の属性の会話がこの会話であること（plan は属性の会話でない会話には待ち受けを張らない。本社の
-    窓口でないほかの会話のタスクを、窓口の待ち受けに宛てない）。跡の無い場所はフックの無い前の版の会話で、--deliver は asker_route の宛先にログの知らせを置く（窓には打たない）。"""
-    cwd = (entry or {}).get("cwd")
-    if not (inbox and company_name and cwd and entry.get("status") in chat.MID_TURN):
-        return []
-    place = ports.git.git_dir(cwd)
-    if not (place and wake.has_history(inbox, place)):
-        return []
-    attrs = ports.attrs(cwd) or {}
-    if not attrs.get("role") or attrs.get("session") != entry.get("sessionId"):
-        return []
-    return wake.addresses(company_name, attrs, gitx.former_names(attrs))
-
-
-def own_place(ports, cwd):
-    """場所に結び付く口（--deliver・--wait・--rest・--compact・--done と --ask の --forward）が読む部署の場所と、読み替えたときの
-    注記（読み替えなければ None）の対。打った場所（cwd）の属性の会話（company.session）が打った会話でなく、同じリポジトリの作業場の
-    うち 1 つだけの部署の属性の会話が打った会話なら、その場所に読み替える。部署の会話がシェルで本社（代表の clone）などへ移って打つと、
-    そこの部署の属性（受けたタスク company.ask）を読み、別の部署のタスクを閉じようとした（2026-10-20、my_notes の社長室が本社で
-    --deliver を打ち、段取りが回して閉じたタスク 1a800c で止まった。渡された問い 2a4396 を返せなかった。タスク番号 7d7f41）。打った会話が
-    分からない・打った場所の会話と同じ・どの部署の会話でもない（/clear の直後で待ち受けがまだ書き直していないなど）なら、打った場所のまま。"""
-    sid = chat.session_of(ports.env)
-    try:
-        attrs = ports.attrs(cwd)
-        common = ports.git.common_dir(cwd)
-        if not sid or attrs.get("session") == sid or not common:
-            return cwd, None
-        here = ports.git.toplevel(cwd) or cwd
-        others = [(e["path"], ports.attrs(e["path"]) or {}) for e in ports.git.listed_worktrees(gitx.root_of(common))
-                  if os.path.normpath(e["path"]) != os.path.normpath(here)]
-    except (gitx.GitError, OSError):
-        return cwd, None
-    found = [(path, x) for path, x in others if x.get("role") and x.get("session") == sid]
-    if len(found) != 1:
-        return cwd, None
-    (path, mine), = found
-    return path, (f"注記: 打った場所 {here} の部署（{attrs.get('name') or '-'}）の会話はこの会話でないので、この会話の部署"
-                  f"（{mine.get('name') or '-'}）の場所 {path} で読む")
-
-
-def live_window(dept, ports):
-    """部署の窓（会話の居るペイン）か None。herdr はペインの会話の印を、attach の画面が終わってシェルに戻った後も残すので、
-    印だけでは落ちた会話を見分けられない（まっさらな環境での 6 回目の試しの 1）。前に居るのがシェルなら（macOS・Linux）、
-    画面の終わりに「Session … has exited.」が出ていれば（Windows を含む。Windows は前のプロセスを見る口が当てにならない）、
-    会話は居ないと見る。"""
-    pane = deliver.window(dept)
-    if pane is None:
-        return None
-    if dept.get("state") in roster.FALLEN:
-        # 会話の一覧が止まったと言う。裏の処理が止まった後も、窓の attach が「Waking session …」のまま前に残る（Linux で見た。
-        # まっさらな環境での 7 回目の試しの 2）ので、窓の前のプロセスだけでは見分けられない
-        return None
-    try:
-        if os.name != "nt" and ports.term.shell_in_front(pane):
-            return None
-        tail = ports.term.read(pane, 6)
-    except term.Error:
-        return pane   # 確かめられないときは、居ると見て今までどおり（打ち込んで会話を乱さない側）
-    lines = [x for x in (tail or "").splitlines() if x.strip()]
-    if lines and EXITED.search("\n".join(lines[-3:])):
-        return None
-    return pane
-
-
-def talk_away(dept, ports):
-    """部署の窓（herdr のペイン）は在るのに、そこに会話が居ない（live_window と同じ見分け）か。窓の無い部署と本社（窓口は手前の会話で、
-    attach では戻らない）は偽。--tree の「窓 あり」と、引数なしの dispatch・--nudge の言葉に、会話が落ちたままなのを出すのに使う
-    （2026-11-01 に guided-resolver で、PC の再起動で窓がシェルだけになった結果報告済みの部署が「終わった … 窓 あり」と出続けた。タスク番号 29b389）。"""
-    if dept.get("head_office") or not dept.get("panes"):
-        return False
-    try:
-        return live_window(dept, ports) is None
-    except term.Error:
-        return False   # 窓を読めないときは、居ると見て今までどおりに出す
-
-
-def place_talk(dept, sessions_):
-    """会話の一覧（アカウントの名 → 並び。終わった物も含む）のうち、作業フォルダが部署の場所の裏の会話の (アカウントの名, 1 件)。
-    属性にアカウントが残っていれば、そのアカウントの一覧だけを見る。動いている（作業中か回答待ち）物を先に、次に名前が部署の名前の
-    物を先に、その中で起きた時刻の新しい物。本社（窓口）は選ばない（代表の clone には持ち主のほかの会話も居る）。無ければ None。"""
-    if dept.get("head_office"):
-        return None
-    here = os.path.realpath(dept["path"])
-    mine = dept["attrs"].get("account")
-    hits = [(name, x) for name, items in (sessions_ or {}).items() if not mine or name == mine for x in items
-            if x.get("kind") == "background" and x.get("sessionId") and x.get("cwd") and os.path.realpath(x["cwd"]) == here]
-    live = [h for h in hits if h[1].get("state") in ("working", "blocked")]
-    named = [h for h in (live or hits) if h[1].get("name") == dept["attrs"].get("name")]
-    return max(named or live or hits, key=lambda h: h[1].get("startedAt") or 0, default=None)
-
-
-def revive(dept, accounts_, ports, sessions_=None, source=None):
-    """部署の窓に会話が居ない（PC やサーバーの再起動で attach の窓が落ちたなど）とき、部署の属性の会話の id で、部署のペインに
-    `<アカウントのコマンド> attach <id>` を打ち、窓に会話が戻るのを見る。裏の会話は落ちても記録が残り、attach で前の続きから
-    戻る（まっさらな環境での 5 回目の試しの 1。Windows で確かめた）。(戻ったペインか None, 言葉)。"""
-    full = dept["attrs"].get("session")
-    found = None if full else place_talk(dept, sessions_)
-    if not full and not found:
-        return None, "部署の属性に会話の id（company.session）が無く、会話の一覧にも部署の場所の裏の会話が無いので戻せない（部署を立て直す）"
-    if found:
-        # 属性の会話の id が消えていた（前の版の --move が前の会話を止めた直後に止められ、id を消したまま終わった。2026-10-17 の
-        # 割り振り・説明書・ノートの手入れ）: 会話の一覧の、部署の場所の裏の会話で戻し、属性も書き戻す
-        account, entry = found
-        full = entry["sessionId"]
-        dept = {**dept, "attrs": {**dept["attrs"], "session": full, "job": chat.attach_id(entry), "account": account}}
-    acc = account_of(dept, accounts_)
-    entry = next((x for items in (sessions_ or {}).values() for x in items if x.get("sessionId") == full), None)
-    # attach は短い id で打つ（部署を立てるときと同じ）。一覧に無ければ属性の短い id（company.job。/clear で会話の id が変わっても
-    # 変わらない）
-    sid = chat.attach_id(entry, full) if entry or not dept["attrs"].get("job") else dept["attrs"]["job"]
-    command = chat.attach_command(acc.command if acc else None, sid)
-    try:
-        if not dept["panes"] and source:
-            # ペインを閉じると部署の作業場も閉じる。開き直し、新しいペインのシェルで attach を打つ
-            fresh, ws = provision.reopen(source, dept["path"], dept["attrs"].get("name") or os.path.basename(dept["path"]), ports.term)
-            if fresh:
-                dept = {**dept, "panes": [{"pane_id": fresh, "agent": None}]}
-                # 開き直したペインにも、部署の名前・表示名・札を --sync と同じに付ける。開き直した作業場は新しいので、印も付け直す
-                sync.apply([sync.op(fresh, dept["attrs"], len(accounts_) > 1)], ports.term)
-                if ws:
-                    sync.apply_workspaces([sync.kind_op(ws, dept.get("seat"))], ports.term)
-                for _ in range(REVIVE_LOOKS):
-                    if ports.term.shell_in_front(fresh):
-                        break
-                    ports.pause()
-        pane = next((p["pane_id"] for p in dept["panes"] if ports.term.shell_in_front(p["pane_id"])), None)
-        if pane is None:
-            # 止まった attach が窓の前に残っていれば Ctrl+Z（2.1.302 からは続けて Esc）でシェルに戻し、シェルに戻るのを見る
-            for p in dept["panes"]:
-                if launch.to_shell(p["pane_id"], ports.term, ports.pause, REVIVE_LOOKS):
-                    pane = p["pane_id"]
-                    break
-    except term.Error as e:
-        pane = None
-        why = str(e)
-    else:
-        why = f"部署の作業場が {term.NAME} に開いていない" if not dept["panes"] else "部署のペインの前にシェルが居ない"
-    if pane is None:
-        return None, f"部署の会話を戻せなかった（{why}）。部署の作業場のペインで {command} を打って戻す"
-    got = launch.attach({"account": {"command": acc.command if acc else chat.COMMAND}}, pane, sid, ports.term)
-    if got["status"] != "attached":
-        return None, f"部署の会話を戻せなかった（{got['detail']}）。部署のペイン {pane} で {command} を打って戻す"
-    for look in range(REVIVE_LOOKS):
-        ports.pause()
-        try:
-            screen = ports.term.read(pane, 6)
-            alive = (ports.term.agent(pane) or {}).get("agent") and not EXITED.search(screen or "") \
-                and "No job matching" not in (screen or "") and (os.name == "nt" or not ports.term.shell_in_front(pane))
-        except term.Error:
-            alive = False
-        if alive:
-            said = f"部署の窓に会話が居なかったので、ペイン {pane} で {command} を打って戻した"
-            if found:
-                # 会話の一覧から選んだ会話が窓に戻ったのを見てから、属性に書き戻す（外れた会話を属性に残さない）
-                try:
-                    provision.mark(dept["path"], source or gitx.root_of(ports.git.common_dir(dept["path"])),
-                                   {k: dept["attrs"][k] for k in ("session", "job", "account")}, ports.git)
-                    said += "（属性に会話の id が無かったので、会話の一覧の部署の場所の会話で戻し、属性に書き戻した）"
-                except (gitx.GitError, OSError) as e:
-                    said += f"（会話の一覧の部署の場所の会話で戻したが、属性に書き戻せなかった: {e}）"
-            return pane, said
-    try:
-        screen = ports.term.read(pane, 6)
-    except term.Error:
-        screen = ""
-    if "00~" in screen:
-        # attach の画面を強く終わらせると、窓の端末に貼り付けの印（ESC[200~）が残り、打ったコマンドの前後に 00~ と 01~ が付いて
-        # 届く（まっさらな環境での 7 回目の試しの 4。macOS で見た）。dispatch の打つ字も同じ道を通るので、ここでは直せない
-        return None, (f"ペイン {pane} の端末に貼り付けの印が残っていて、{command} が崩れて届いた（画面に 00~ が出ている）。"
-                      f"部署の窓で reset を打って端末を戻してから、--ask を打ち直す")
-    return None, f"ペイン {pane} で {command} を打ったが、窓に会話が戻らない（画面を見て、会話が戻ったら --ask を打ち直す）"
-
-
-def dept_talk(dept, items):
-    """会話の一覧から部署の会話の 1 件。属性の会話の id（company.session）の物、無ければ部署の場所に居る裏の会話が 1 つだけならそれ。
-    部署の会話で /clear を打つと会話の id が変わり、属性の id は古いまま残る（2026-10-16 の試しの部署で、属性と一覧の id が違った）。"""
-    full = dept["attrs"].get("session")
-    mine = next((x for x in items if full and x.get("sessionId") == full), None)
-    if mine:
-        return mine
-    here = [x for x in items if x.get("kind") == "background" and x.get("state") not in ("done", "failed", "stopped")
-            and x.get("cwd") and os.path.realpath(x["cwd"]) == os.path.realpath(dept["path"])]
-    return here[0] if len(here) == 1 else None
-
-
-def busy_check(dept, accounts_, ports):
-    """部署の会話がターンの途中（会話の一覧の status が busy か waiting。chat.MID_TURN）かを見る関数。裏で起動し直す前に、ターンが始まっていないかの見直しに使う（restart_quiet）。
-    見つけた会話の id を関数の found に、確かめの画面で人の答えを待っている（waiting）かを waiting に残す（属性の id が古ければ、
-    タスクの属性と一緒に書き直す）。"""
-    acc = account_of(dept, accounts_)
-
-    def busy():
-        busy.waiting = False   # 一覧を読めない回に、前の回の印を残さない
-        try:
-            items = ports.list_sessions(acc.config_dir if acc else None)
-        except chat.Error:
-            return False
-        talk = dept_talk(dept, items)
-        if talk:
-            busy.found = talk.get("sessionId")
-        busy.waiting = bool(talk) and talk.get("status") == chat.WAITING
-        return bool(talk) and talk.get("status") in chat.MID_TURN
-    busy.found, busy.waiting = None, False
-    return busy
-
-
-def nudge_line(held, boss, now=None, fell=True):
-    """戻した部署に、落ちる前のタスクの結果報告を促す 1 行。頭に時刻を入れて、前に送った促しと字を分ける（届いたかの確かめが、画面に
-    残った前の促しを今の促しと見誤らないように）。fell が偽なら、落ちていない手の空いた会話への促し（nudge_idle）で、「落ちて戻った」と
-    書かない。"""
-    stamp = time.strftime("%H:%M:%S", time.localtime(now)) if now else ""
-    how = "落ちて戻った" if fell else "手が空いたまま"
-    return (f"再開の知らせです{f'（{stamp}）' if stamp else ''}: この会話は{how}。タスク番号 {held}（{boss or '依頼元'} から）のタスクをまだ結果報告していない。"
-            "完了していれば要約を結果報告のコマンド（--deliver）で返し、途中なら続けてから返す。")
-
-
 def ask(a, ports, cwd, task, sent=None, goal=None):
-    """--ask。task は dispatch._task（部署を立てる道）。終了の値を返す。--forward なら、打った場所が受けているタスクを、このタスクで
+    """--ask。task は deptstart._task（部署を立てる道）。終了の値を返す。--forward なら、打った場所が受けているタスクを、このタスクで
     回したとして閉じる（forwarded）。sent を渡せば、タスクが宛先に届いたとき回した先のタスクの id と宛先（to）を書く（_ask と同じ）。
     goal は入口の --ask の結び忘れの規則（goals.for_ask の辞書。_ask が cause を決めた後で判じる）。内部の呼び元（リマインダー・起動・
     合図・PR のスレッド）は渡さず、規則を掛けない。"""
     held = None
     if getattr(a, "forward", False):
-        at, moved = own_place(ports, cwd)   # 回して閉じるのは、打った会話の部署が受けたタスク（打った場所の部署の物でなく）
+        at, moved = convos.own_place(ports, cwd)   # 回して閉じるのは、打った会話の部署が受けたタスク（打った場所の部署の物でなく）
         if moved:
             print(moved)
         mine = ports.attrs(at)
@@ -406,7 +159,7 @@ def forwarded(attrs, sent, ports, cwd):
     for inbox in dict.fromkeys([deliver.inbox_of(common)] + ([boss_inbox] if boss_inbox and os.path.isdir(boss_inbox) else [])):
         deliver.log(inbox, record)
     try:
-        provision.mark(cwd, gitx.root_of(common), {"delivered": held, WAITING: None, WAITING_WHY: None}, ports.git)
+        provision.mark(cwd, gitx.root_of(common), {"delivered": held, endings.WAITING: None, endings.WAITING_WHY: None}, ports.git)
     except (gitx.GitError, OSError) as e:
         return [f"回した元の番号 {held} を結果報告済みにできなかった（{e}）。ログには回した先を書いた。--deliver で閉じる"]
     return [f"回した元の番号 {held} を閉じた（依頼元 {attrs.get('boss') or '-'} の会話は起動せず、回した先をログに書いた）"]
@@ -513,7 +266,7 @@ def _ask(a, ports, cwd, task, sent, goal=None):
     # Claude Code の外から頼んだ（会話の id が無い）なら、頼んだ会話が無いので窓も記録しない
     # 会話の一覧に見えなければ、打った会話の部署の場所（own_place。--forward で閉じるタスクと、このタスクの cause・依頼元をそろえる）
     here = next((s.get("cwd") for items in sessions_.values() for s in items if sid and s.get("sessionId") == sid and s.get("cwd")),
-                None) or own_place(ports, cwd)[0]
+                None) or convos.own_place(ports, cwd)[0]
     named = a.from_name or roster.place_name(here, sid, ports)
     if not named and sid and not getattr(a, "from_boss", None) and not getattr(a, "tool_boss", None):
         # 会社の形に desk_role が在る会社の本社の会話は、初めて頼むときに窓口に名付ける（reorg.auto_desk。タスク ee7368）
@@ -600,13 +353,13 @@ def _ask(a, ports, cwd, task, sent, goal=None):
         if pending and dept["attrs"].get("ask-digest") == digest:
             sent.update(id=held, to={"company": company["name"], "name": dept["attrs"].get("name"), "role": role})
             if not a.dry_run:   # 使い回すタスクも目標に結ぶ（結ぶと出したのに行が無い、を作らない）
-                log_goal_link(goal, held, name, ports)
+                queues.log_goal_link(goal, held, name, ports)
             print("\n".join(notes + [f"タスク {held} → {where}  同じ中身のタスクが動いている（新しく積まない）"]))
             return 0
         dest_common = ports.git.common_dir(company["root"])
         dest_inbox = deliver.inbox_of(dest_common) if dest_common else None
         place_dir = ports.git.git_dir(dept["path"])
-        to, heard = listener(dest_inbox, company["name"], dept["attrs"].get("name"))
+        to, heard = convos.listener(dest_inbox, company["name"], dept["attrs"].get("name"))
         fresh = (the_role or {}).get("context") == NEW
         def queue(d):   # 順番待ちに積み、待ち受けが渡す（タスク番号の設計 4.1）。窓には打たない（タスク番号 9dccfe・d70b23）
             return queue_ask(a, ports, notes, where, d, dest_inbox, place_dir, to, heard, digest,
@@ -636,7 +389,7 @@ def _ask(a, ports, cwd, task, sent, goal=None):
     # 宛先の役の部署が無い: タスクごとに新しい部署を立てる（会社の形の設計 4.10 の 2。ブランチの名前は頼む側が渡す）
     if target.get("asked"):
         # 頼まれたときだけ立てる受け持ち（lifetime が until-idle か per-ask）: 部署の名前は受け持ちの名前、ブランチはタスク番号から作る
-        # （--task・--branch を渡さなくてよい）。部署は畳む部署で立ち（dispatch._task が role.lifetime_at を見る）、結果報告してメインブランチに
+        # （--task・--branch を渡さなくてよい）。部署は畳む部署で立ち（deptstart._task が role.lifetime_at を見る）、結果報告してメインブランチに
         # 入れたら --done で畳まれる。per-ask の受け持ちは、タスクごとに「<受け持ち>：<タスク番号の終わり 6 字>」の部署を立てる（並べて進む）
         # 既定のブランチ名は、在るブランチと ref の名前でぶつかれば次の候補にする（ブランチ work の在るリポジトリでは work/ask-… を
         # 作れない。my_notes のタスク e77306）
@@ -677,7 +430,7 @@ def _ask(a, ports, cwd, task, sent, goal=None):
     said = io.StringIO()
     try:
         with contextlib.redirect_stdout(said):
-            rc = task(cfg, repo, ns, ports, extra_attrs=boss, tail=deliver.tail(required, RUN), refreshed=True)
+            rc = task(cfg, repo, ns, ports, extra_attrs=boss, tail=deliver.tail(required, roster.RUN), refreshed=True)
     finally:
         sys.stdout.write(said.getvalue())   # 立てる道が誤りで抜けても、そこまでに書いた物を捨てない
     try:
@@ -691,12 +444,12 @@ def _ask(a, ports, cwd, task, sent, goal=None):
     # failed と書き、--forward と未解決の質問の担当者の検査がこの番号を使えなかった（my_notes のタスク 8fc454。55ff19）。
     # 会話の id が無いまま届いたときは、書けなかった訳を detail に残す
     status = "sent" if attrs.get("ask") == ask_id and (attrs.get("session") or rc == 0) else "failed"
-    _log_ask(inbox, boss["boss-inbox"], {"id": ask_id, "kind": "ask", "at": ports.now(), "status": status,
+    queues.log_ask(inbox, boss["boss-inbox"], {"id": ask_id, "kind": "ask", "at": ports.now(), "status": status,
                         "detail": None if status == "sent" and attrs.get("session") else (why_not(said.getvalue()) or f"rc={rc}"),
                         **links, "from": origin,
                         "to": {"company": company["name"], "name": a.task, "role": role, "branch": a.branch,
                                "path": got and got["path"], "pane": None}, "file": path, "title": title})
-    log_goal_link(goal, ask_id, name, ports)
+    queues.log_goal_link(goal, ask_id, name, ports)
     if status == "sent":
         sent.update(id=ask_id, to={"company": company["name"], "name": a.task, "role": role})
     print("\n".join(notes + [f"タスク {ask_id} → {company['name']}/{a.task}（新しく立てた部署）  {status}", f"- 本文: {path}"]))
@@ -712,7 +465,7 @@ def own_branch(cwd, branch, source, g=gitx):
 
 
 def why_not(said):
-    """部署を立てる道（dispatch._task）が画面に書いた物から、立たなかった訳の 1 行（ログの detail）。止めた行が有ればその最後、
+    """部署を立てる道（deptstart._task）が画面に書いた物から、立たなかった訳の 1 行（ログの detail）。止めた行が有ればその最後、
     無ければ箇条（「- 」で始まる行）でない行を「；」でつないだ物（起動に失敗した訳は要約の行より前の行に在る）。何も書いていなければ None。"""
     lines = [x.strip() for x in said.splitlines() if x.strip()]
     told = [x for x in lines if not x.startswith("- ")]
@@ -803,12 +556,12 @@ def queue_ask(a, ports, notes, where, dept, dest_inbox, place_dir, to, heard, di
         sent.update(id=same.get("id"), to=dest)
         if not a.dry_run:
             notes += wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_, source)
-            log_goal_link(ask.get("goal"), same.get("id"), (ask.get("from") or {}).get("name"), ports)
+            queues.log_goal_link(ask.get("goal"), same.get("id"), (ask.get("from") or {}).get("name"), ports)
         print("\n".join(notes + [f"タスク {same.get('id')} → {where}  同じ中身のタスクが順番待ちに積まれている（新しく積まない）"]))
         return 0
     file = os.path.join(ask["inbox"], f"{ask['id']}-ask.md")
     if a.dry_run:
-        line = deliver.ask_line(ask["id"], ask["sender"], ask["body"], file, ask["required"], RUN)
+        line = deliver.ask_line(ask["id"], ask["sender"], ask["body"], file, ask["required"], roster.RUN)
         print("\n".join(notes + [f"頼む先: {where}  順番待ちに積む（{len(waiting) + 1} 件目。窓には打たない。"
                                  + ("待ち受けが渡す）" if heard else "待ち受けが居ないので、窓に会話が居なければ attach で戻し、"
                                     "居れば手が空いてから裏で起動し直して、会話の始まりの待ち受けが渡す）"),
@@ -816,7 +569,7 @@ def queue_ask(a, ports, notes, where, dept, dest_inbox, place_dir, to, heard, di
                                  "渡すときに書く属性: " + "、".join(f"company.{k}={v}" for k, v in ask["boss"].items() if v)]))
         return 0
     path = deliver.put(ask["inbox"], os.path.basename(file), ask["body"])
-    line = deliver.ask_line(ask["id"], ask["sender"], ask["body"], path, ask["required"], RUN)
+    line = deliver.ask_line(ask["id"], ask["sender"], ask["body"], path, ask["required"], roster.RUN)
     marks = {**ask["boss"], "fresh": FRESH if ask["fresh"] else None, "ask-digest": digest}
     with wake.ask_lock(dest_inbox, place_dir):
         # 錠の中で宛先の属性を読み直す（読んでから今までの間に --handover が宛先を畳んでいれば、誰も渡さない順番待ちに積まない）
@@ -827,20 +580,20 @@ def queue_ask(a, ports, notes, where, dept, dest_inbox, place_dir, to, heard, di
         same = next((q for q in wake.queued(dest_inbox, place_dir) if q.get("digest") == digest), None)
         if same:
             sent.update(id=same.get("id"), to=dest)
-            log_goal_link(ask.get("goal"), same.get("id"), (ask.get("from") or {}).get("name"), ports)   # dry-run は錠の前で返っている
+            queues.log_goal_link(ask.get("goal"), same.get("id"), (ask.get("from") or {}).get("name"), ports)   # dry-run は錠の前で返っている
             print("\n".join(notes + [f"タスク {same.get('id')} → {where}  同じ中身のタスクが順番待ちに積まれている（新しく積まない）"]))
             return 0
         wake.enqueue(dest_inbox, place_dir, {"id": ask["id"], "to": to, "file": path, "line": line, "digest": digest, "marks": marks,
                                              "at": ports.now(), "from": ask["sender"], "title": ask.get("title")})
-    start_reading(dest_inbox, place_dir, notes)
+    convos.start_reading(dest_inbox, place_dir, notes)
     deliver.log(dest_inbox, wake.notice(to, ask["id"], wake.QUEUED, path, None, ports.now()))
     failed = None
     if ask.get("own"):
         pass   # 宛先は頼んだこの会話（calls.hand_over）で、動いている。戻しも 1 行も要らない（ターンの終わりの待ち受けが渡す）
-    elif not heard and live_window(dept, ports) is None:
+    elif not heard and convos.live_window(dept, ports) is None:
         if not dept.get("head_office"):
-            notes += nudge_notice(dept, to, dest_inbox, ports)
-        pane, said = revive(dept, accounts_, ports, sessions_, source)
+            notes += convos.nudge_notice(dept, to, dest_inbox, ports)
+        pane, said = convos.revive(dept, accounts_, ports, sessions_, source)
         notes.append(said)
         if pane is None:
             # タスクは積んだので届いている（--forward は閉じてよい）。戻せなかったことはログのタスクの行の detail と出力に残す
@@ -851,41 +604,15 @@ def queue_ask(a, ports, notes, where, dept, dest_inbox, place_dir, to, heard, di
     detail = f"順番待ちに積んだ（{n} 件目。{'待ち受けが渡す' if heard else '部署の待ち受けが張られたら渡す'}）"
     if failed:
         detail += f"。部署の会話を戻せなかった（{failed}）。会話が戻れば、その始まりの待ち受けが渡す"
-    _log_ask(ask["inbox"], ask["boss"]["boss-inbox"], {"id": ask["id"], "kind": "ask", "at": ports.now(), "status": "queued", "detail": detail,
+    queues.log_ask(ask["inbox"], ask["boss"]["boss-inbox"], {"id": ask["id"], "kind": "ask", "at": ports.now(), "status": "queued", "detail": detail,
                                **ask["links"], "from": ask["from"], "to": {"company": ask["company"], "name": dept["attrs"].get("name"),
                                                           "role": ask["role"], "branch": dept["branch"], "path": dept["path"],
                                                           "pane": None, "wake": to}, "file": path, "title": ask.get("title")})
-    log_goal_link(ask.get("goal"), ask["id"], (ask.get("from") or {}).get("name"), ports)
+    queues.log_goal_link(ask.get("goal"), ask["id"], (ask.get("from") or {}).get("name"), ports)
     sent.update(id=ask["id"], to=dest)
     print("\n".join(notes + [f"タスク {ask['id']} → {where}  {detail}", f"- 本文: {path}"]))
     return 0
 
-
-def start_reading(dest_inbox, place_dir, notes):
-    """ログに知らせを足す前に、その場所の待ち受けの読んだ所が無ければ今の終わりを書く（wake.start_at_end。初めての待ち受けが、
-    足した知らせを取りこぼさない）。書けなければ notes に訳を足す。"""
-    try:
-        wake.start_at_end(dest_inbox, place_dir)
-    except OSError as e:
-        notes.append(f"作業場に待ち受けの読んだ所を書けなかった（{e}）。知らせはログに置くが、初めての待ち受けは渡さないことがある")
-
-
-def nudge_notice(dept, to, dest_inbox, ports, fell=True):
-    """窓に会話が居ない部署を attach で戻す前に、結果報告していないタスクが在れば、結果報告を促す 1 行（nudge_line）をログの知らせ（kind say）で
-    置く。戻った会話の始まりの待ち受けが渡し、会話を再開させる（前は戻した窓に直に打っていた。タスク番号 9dccfe・d70b23）。回答待ち（--wait）の
-    タスクは促さない（待つと決めたタスクを急かす）。fell は nudge_line へ渡す（落ちていない会話への促しなら偽）。出す注記の並び。"""
-    held = wake.pending(dept["attrs"])
-    if not held or dept["attrs"].get(WAITING) == held:
-        return []
-    if not to:   # 部署の名前（company.name）が無い: 待ち受けの宛先が作れず、置いても誰も読まない
-        return [f"部署の名前（company.name）が無いので、タスク番号 {held} の結果報告を促す 1 行をログに置けない（戻った会話で続きを頼む）"]
-    notes = []
-    start_reading(dest_inbox, ports.git.git_dir(dept["path"]), notes)
-    deliver.log(dest_inbox, wake.notice(to, held, wake.SAY, None, nudge_line(held, dept["attrs"].get("boss"), ports.now(), fell), ports.now()))
-    return notes + [f"タスク番号 {held} の結果報告を促す 1 行をログに置いた（戻った会話の始まりの待ち受けが渡す）"]
-
-
-POSTED = "posted"   # 結果報告のログの status: 依頼元の窓が無いので、依頼元の名前に宛てた知らせをログに置いた（結果報告済みにする）
 
 STALLED = "渡す待ち受けが居ない"   # stuck_why の訳のうち、ターンを終えたのに渡す待ち受けが居ない物
 
@@ -996,7 +723,7 @@ def wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_=N
     def logged(status, detail):
         deliver.log(dest_inbox, {"id": first_id, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": pane,
                                  "why": why, "status": status, "detail": detail})
-    pane = live_window(dept, ports)
+    pane = convos.live_window(dept, ports)
     lost = seat_lost(dept, pane) or vacant_desk(dept, pane, dest_inbox, place_dir)
     if lost:
         logged("failed", lost)
@@ -1006,7 +733,7 @@ def wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_=N
         logged("failed", said)
         return [f"{head}。{said}"]
     if pane is None:
-        pane, said = revive(dept, accounts_, ports, sessions_, source)
+        pane, said = convos.revive(dept, accounts_, ports, sessions_, source)
         logged("revived" if pane else "failed", said)
         if pane and moved is not None:
             moved.append(True)
@@ -1036,11 +763,11 @@ def restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_=None,
     a = dept["attrs"]
     name = a.get("name") or os.path.basename(dept["path"])
     if dept.get("head_office"):
-        return (dept.get("talk_gone") and vacant_desk(dept, live_window(dept, ports), dest_inbox, place_dir)
+        return (dept.get("talk_gone") and vacant_desk(dept, convos.live_window(dept, ports), dest_inbox, place_dir)
                 or "窓口の会話は手前の会話なので、裏で起動し直せない。窓口の会話の次のターンの終わりに待ち受けが張られる"), None
-    pane = live_window(dept, ports)
+    pane = convos.live_window(dept, ports)
     if pane is None:
-        return revive(dept, accounts_, ports, sessions_, source)[::-1]
+        return convos.revive(dept, accounts_, ports, sessions_, source)[::-1]
     job = a.get("job") or a.get("session")
     if not job:
         return "部署の属性に会話の id（company.job・company.session）が無いので、裏で起動し直せない", None
@@ -1059,11 +786,11 @@ def restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_=None,
     if kept.get("tasks"):
         return ("部署の会話は前のターンで裏の処理を残している（止めると消える）ので起動し直さなかった。処理が終われば知らせでターンが回り、"
                 "ターンの終わりに待ち受けが張られる"), None
-    acc = account_of(dept, accounts_)
+    acc = convos.account_of(dept, accounts_)
 
     def put_back(said):
         # 窓を attach の画面から外した後で止めずに終える時は、窓を attach で戻す（会話もシェルも前に居ない窓を残さない）
-        back, why = revive(dept, accounts_, ports, sessions_, source)
+        back, why = convos.revive(dept, accounts_, ports, sessions_, source)
         return f"{said}。" + ("窓は attach で戻した" if back else why), None
     try:
         shell = launch.to_shell(pane, ports.term, ports.pause)
@@ -1072,7 +799,7 @@ def restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_=None,
     if not shell:
         return put_back(f"部署の窓 {pane} をシェルに戻せないので起動し直さなかった")
     # 窓の状態を見てから attach の画面を外すまでの間にターンが始まっていないかを、会話の一覧（busy・waiting）で見直す
-    busy = busy_check(dept, accounts_, ports)
+    busy = convos.busy_check(dept, accounts_, ports)
     if busy():
         return put_back("窓を外す間に部署の会話のターンが始まったので起動し直さなかった（ターンの終わりに待ち受けが張られる）")
     ok, said = ports.stop_session(acc.config_dir if acc else None, job)
@@ -1084,241 +811,16 @@ def restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_=None,
             items = ports.list_sessions(acc.config_dir if acc else None)
         except chat.Error:
             break
-        talk = dept_talk(dept, items)
+        talk = convos.dept_talk(dept, items)
         if not talk or talk.get("state") in ("done", "failed", "stopped"):
             stopped = True
             break
         ports.pause()
     seen = "" if stopped else "（会話の一覧で止まったのを見られないまま attach で戻した）"
-    back, why = revive(dept, accounts_, ports, sessions_, source)
+    back, why = convos.revive(dept, accounts_, ports, sessions_, source)
     if not back:
         return f"部署の会話 {job} を止めたが、戻せなかった（{why}）{seen}", None
     return (f"窓に字を打たずに、部署の裏の会話 {job} を止めて attach で起動し直した（戻った会話の始まりに今の版の待ち受けが張られ、渡す）{seen}"), back
-
-
-def nudge(a, ports, cwd):
-    """--nudge <部署>。順番待ちが渡らずに止まった部署を動かす（wake_stuck）。--ask が止まった部署に積むときは同じことを自分でする
-    ので、これはタスクを足さずに動かす口（段取りが --tree の「止まっている」を見て打つ）。順番待ちが止まっていなくても、窓に会話が居ない
-    部署は戻し（nudge_away）、受けたタスクを結果報告しないまま手の空いた部署には結果報告を促す（nudge_idle）。終了の値を返す。"""
-    common = ports.git.common_dir(cwd)
-    try:
-        cfg, accounts_, sessions_, panes, companies, settings, notes = roster.survey(a.config, ports)
-        target = deliver.find_target(companies, gitx.root_of(common) if common else None, a.nudge, None, current_role(settings, ports.git))
-    except term.Error as e:
-        print(f"止めた: {term.NAME} を読めない（{e}）")
-        return 1
-    except deliver.DeliverError as e:
-        print(f"止めた: {e}")
-        return 2
-    company, dept = target["company"], target["department"]
-    where = f"{company['name']}/{(dept or {}).get('attrs', {}).get('name') or a.nudge}"
-    dest_common = ports.git.common_dir(company["root"])
-    place_dir = ports.git.git_dir(dept["path"]) if dept else None
-    if not (dest_common and place_dir):
-        print("\n".join(notes + [f"止めた: 「{a.nudge}」という立っている部署が無い"]))
-        return 2
-    dest_inbox = deliver.inbox_of(dest_common)
-    why = stuck_why(dest_inbox, place_dir, dept)
-    if not why:
-        n = len(wake.queued(dest_inbox, place_dir))
-        # 窓に会話が居なければ、順番待ちの有無によらず、--tree の「会話が居ない」（tree.away_note）と同じ見分けで戻す。以前は順番待ちが
-        # 在ると「止まっていない」で何もせず、--tree は「--nudge で戻して結果報告を促す」と出していた（2026-11-03、my_notes の業務改革。タスク番号 481ed4）
-        to = listener(dest_inbox, company["name"], dept["attrs"].get("name"))[0]
-        if talk_away(dept, ports):
-            return nudge_away(a, dept, where, dest_inbox, accounts_, ports, sessions_, company["root"], notes, to)
-        if wake.pending(dept["attrs"]) and not dept.get("head_office"):
-            # 窓に会話が居て、受けたタスクを結果報告していない部署。以前は順番待ちが空だと「止まっていない」で何もせず、--tree が「止まっている」
-            # （会話の一覧の state が blocked）と出す部署を動かす口が --say しか無かった（2026-11-21、my_notes。タスク番号 ba1e73）
-            return nudge_idle(a, dept, where, dest_inbox, place_dir, accounts_, ports, sessions_, company["root"], notes, to)
-        print("\n".join(notes + [f"{where} の順番待ち（{n} 件）は止まっていない（" + ("待ち受けが渡す）" if n else "順番待ちが空）")]))
-        return 0
-    if a.dry_run:
-        try:
-            pane = live_window(dept, ports)
-            lost = seat_lost(dept, pane) or vacant_desk(dept, pane, dest_inbox, place_dir)
-        except term.Error:
-            lost = None
-        print("\n".join(notes + [f"{where} の順番待ちが止まっている（{why}）。" + (
-            f"--nudge では動かせない: {lost}" if lost else
-            "窓に会話が居なければ attach で戻し、居れば窓に字を打たずに裏の会話を止めて attach で起動し直す")]))
-        return 0
-    moved = []
-    print("\n".join(notes + wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_, company["root"], moved)))
-    return 0 if moved else 1
-
-
-def asked_note(dept, accounts_, ports):
-    """部署の会話が人の返事を待って止まっている（会話の一覧の state が blocked で、status が確かめの画面〔waiting〕でない。Claude Code の
-    文書の「blocked always means the session needs something from you」。会話が問いを出してターンを終えた形）なら、その問い（最後の答えの頭）を
-    出す 1 行。ほかは None。--tree の「止まっている」はこの state で、タスクを結果報告していない部署は、問いが窓にしか出ず依頼元へ届かない
-    （2026-11-21、my_notes の部署が、自分で壊したフックで全部のツールを止め、窓で「この 1 コマンドを打って」と頼んだまま 5 日止まった）。"""
-    acc = account_of(dept, accounts_)
-    try:
-        talk = dept_talk(dept, ports.list_sessions(acc.config_dir if acc else None))
-    except chat.Error:
-        return None
-    if not talk or talk.get("state") != "blocked" or talk.get("status") == chat.WAITING or not talk.get("sessionId"):
-        return None
-    path = os.path.join(chat.talk_dir(acc.config_dir if acc else None, dept["path"], ports.account_env), f"{talk['sessionId']}.jsonl")
-    said = chat.last_text(chat.payload_of(talk["sessionId"], path))
-    return ("部署の会話は人の返事を待って止まっている（会話の一覧の state が blocked）。最後の答えの頭: "
-            + (f"「{said}」" if said else f"（会話の記録 {path} の終わりに字の答えが見つからない）")
-            + "。問いに答えられるのが依頼元か持ち主なら、そちらで答えを用意してから --say で渡す")
-
-
-def nudge_idle(a, dept, where, dest_inbox, place_dir, accounts_, ports, sessions_, source, notes, to):
-    """--nudge の、止まっていない（stuck_why が None）のに、窓に会話が居て受けたタスクを結果報告していない部署（本社の窓口を除く）。回答待ち
-    （--wait）のタスクと、ターンの途中の会話は促さない。ほかは、nudge_away と同じ結果報告を促す 1 行（nudge_line）をログの知らせで置く。
-    その場所の待ち受けが動いていれば（wake.watching）それが渡し、居なければ裏の会話を窓に字を打たずに起動し直す（restart_quiet。
-    戻った会話の始まりの待ち受けが渡す）。会話が人の返事を待って止まっていれば、その問いも出す（asked_note）。ログに kind nudged で
-    残す。終了の値を返す（部署の名前が無いか、裏の会話を起動し直さなければ 1）。タスク番号 ba1e73。"""
-    held = wake.pending(dept["attrs"])
-    if dept["attrs"].get(WAITING) == held:
-        print("\n".join(notes + [f"{where} の番号 {held} は回答待ち（{dept['attrs'].get(WAITING_WHY) or '-'}）なので、結果報告を促さない"]))
-        return 0
-    busy = busy_check(dept, accounts_, ports)
-    if busy():
-        print("\n".join(notes + [f"{where} の会話は" + ("確かめの画面で人の答えを待っている（部署の窓で答える）" if busy.waiting else "ターンの途中")
-                                 + f"なので、タスク番号 {held} の結果報告を促さない（ターンの終わりに待ち受けが張られる）"]))
-        return 0
-    if not to:   # 部署の名前（company.name）が無い: 待ち受けの宛先が作れず、置いても誰も読まない（--dry-run でも同じに止める）
-        print("\n".join(notes + [f"止めた: {where} は部署の名前（company.name）が無いので、タスク番号 {held} の結果報告を促す 1 行をログに置けない"]))
-        return 1
-    asked = asked_note(dept, accounts_, ports)
-    notes = notes + ([asked] if asked else [])
-    listening = wake.watching(dest_inbox, place_dir)
-    if a.dry_run:
-        print("\n".join(notes + [f"{where} の会話は手が空いていて、タスク番号 {held} をまだ結果報告していない。結果報告を促す 1 行をログに置き、"
-                                 + ("その場所の待ち受けが渡す" if listening else
-                                    "待ち受けが居ないので、窓に字を打たずに裏の会話を止めて attach で起動し直す（戻った会話の始まりの待ち受けが渡す）")]))
-        return 0
-    notes += nudge_notice(dept, to, dest_inbox, ports, fell=False)
-    if listening:
-        deliver.log(dest_inbox, {"id": held, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": None,
-                                 "why": "受けたタスクを結果報告していない", "status": "noticed", "detail": "結果報告を促す 1 行をログに置いた（待ち受けが渡す）"})
-        print("\n".join(notes + [f"{where} の会話は手が空いていて、タスク番号 {held} をまだ結果報告していないので、その場所の待ち受けが促しの 1 行を渡す"]))
-        return 0
-    said, pane = restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_, source)
-    deliver.log(dest_inbox, {"id": held, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": pane,
-                             "why": "受けたタスクを結果報告していない", "status": "restarted" if pane else "failed", "detail": said})
-    print("\n".join(notes + [f"{where} の待ち受けが居ないので、{said}" if pane else
-                             f"止めた: {where} の待ち受けが居ないが、裏の会話を起動し直さなかった（{said}）。促しの 1 行はログに残り、"
-                             "会話の次のターンの終わりか次の始まりの待ち受けが渡す（訳が窓の打ちかけの字か読めない窓なら、窓を見てから打ち直す）"]))
-    return 0 if pane else 1
-
-
-def nudge_away(a, dept, where, dest_inbox, accounts_, ports, sessions_, source, notes, to):
-    """--nudge の、止まっていない（stuck_why が None）のに窓に会話が居ない部署（talk_away）。結果報告していないタスクが回答待ち（--wait）で
-    なければ、--ask が落ちた部署に頼むときと同じに、結果報告を促す 1 行（nudge_line）を宛先 to のログの知らせで置いてから attach で戻す
-    （nudge_notice。戻った会話の始まりの待ち受けが渡す。窓には打たない。タスク番号 9dccfe・d70b23）（タスクが無くても、受けたままのタスクを済ませる会話を戻す口。PC の再起動で途中の
-    部署が落ちると、順番待ちが空なら誰も戻さなかった）。結果報告し終えた部署は戻さない: する事が無く、次の --ask が戻してから依頼し、
-    PR のマージを待つ部署は引数なしの dispatch が会話を戻さずに畳む。回答待ちのタスクも戻さない（順番待ちが在って渡せずに止まって
-    いれば、手前の stuck_why が wake.wait_blocks で見て戻すので、ここに来るのは順番待ちが空か、今の版の待ち受けが保留にして渡す
-    とき）。終了の値を返す。タスク番号 29b389・481ed4。"""
-    held = wake.pending(dept["attrs"])
-    n = len(wake.queued(dest_inbox, ports.git.git_dir(dept["path"])))
-    # 順番待ちが在るのに止まっていない（stuck_why が None）のは、裏の会話の待ち受けが動いていて渡す形（窓に attach の画面が無いだけ）
-    queue = f"順番待ち（{n} 件）は裏の会話の待ち受けが渡す" if n else "順番待ちは空"
-    if not held:
-        print("\n".join(notes + [f"{where} の窓に会話は居ないが、受けたタスクは結果報告済みなので戻さない（次の --ask が attach で"
-                                 f"戻してから頼む。{queue}）"]))
-        return 0
-    if dept["attrs"].get(WAITING) == held:
-        # 回答待ちのタスクに結果報告を促すと、待つと決めたタスクを急かす。渡さずに止まっていれば stuck_why が見て戻す（wake.wait_blocks）
-        print("\n".join(notes + [f"{where} の窓に会話は居ないが、タスク番号 {held} は回答待ち（{dept['attrs'].get(WAITING_WHY) or '-'}）なので戻さない（"
-                                 + ("順番待ちは裏の会話の待ち受けがそのタスクを保留にして渡す）" if n else
-                                    "順番待ちは空。順番待ちにタスクが来たら --ask が戻し、戻った会話の待ち受けがそのタスクを保留にして渡す）")]))
-        return 0
-    if a.dry_run:
-        print("\n".join(notes + [f"{where} の窓に会話が居ない。タスク番号 {held} をまだ結果報告していないので、結果報告を促す 1 行をログに置いて"
-                                 "attach で戻す（戻った会話の始まりの待ち受けが渡す。窓には打たない）"]))
-        return 0
-    notes += nudge_notice(dept, to, dest_inbox, ports)
-    pane, said = revive(dept, accounts_, ports, sessions_, source)
-    notes.append(said)
-    if pane is None:
-        deliver.log(dest_inbox, {"id": held, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": None,
-                                 "why": "窓に会話が居ない", "status": "failed", "detail": said})
-        print("\n".join(notes + [f"止めた: {where} の窓に会話が居ないが、戻せなかった（促す 1 行はログに残り、会話が戻れば"
-                                 "その始まりの待ち受けが渡す）"]))
-        return 1
-    deliver.log(dest_inbox, {"id": held, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": pane,
-                             "why": "窓に会話が居ない", "status": "revived",
-                             "detail": f"{said}。結果報告を促す 1 行をログに置いた"})
-    print("\n".join(notes + [f"{where} の窓に会話が居なかったので戻し、タスク番号 {held} の結果報告を促す 1 行をログに置いた"
-                             "（戻った会話の始まりの待ち受けが渡す）"]))
-    return 0
-
-
-def _queue_inbox(item):
-    """順番待ちの件のファイル（<受信箱>/queue/<場所の鍵>/<タスク番号>.json）から、その受信箱。"""
-    return os.path.dirname(os.path.dirname(os.path.dirname(item["path"])))
-
-
-def _forwarded_to(ask_id, ports, cwd, companies):
-    """タスク番号 ask_id が回して閉じたタスク（ログに kind forwarded の行が在る）なら、回した先をたどった、まだ終わっていないタスク番号の
-    並び（ログの射影の taskcore/ledger。docs/ledger.md）。回していなければ None。ログは打った場所の会社と herdr に開いている会社の物から、
-    --todo と同じく行が指すほかの会社の受信箱へたどる（開いていない会社にだけ在る回した先も見つける）。"""
-    rows = _ledger(ports, cwd, companies)[1]
-    if not any(r.get("kind") == "forwarded" and r.get("id") == ask_id for r in rows):
-        return None
-    return [i for i in ledger.forwarded_open(ledger.build(rows), ask_id) if i != ask_id]
-
-
-def _ledger(ports, cwd, companies):
-    """打った場所の会社と herdr に開いている会社の受信箱から、--todo と同じく行が指すほかの会社の受信箱へたどった (受信箱の並び, 全部の行)。"""
-    return todo.inboxes_from(_inboxes(ports, cwd, companies), ports.git.common_dir)
-
-
-def _inboxes(ports, cwd, companies):
-    """打った場所の会社と、companies（会社の並び）の受信箱の並び。"""
-    return [deliver.inbox_of(got) for got in [ports.git.common_dir(cwd)] + [ports.git.common_dir(c["root"]) for c in companies] if got]
-
-
-def _find_queued(ask_id, config_path, ports, cwd, companies=None):
-    """タスク番号 ask_id の順番待ちの件を、打った場所の会社と herdr に開いている会社の受信箱から探す。(件か None, 注記)。
-    companies（survey の会社の並び）を渡せば herdr を読み直さない。"""
-    notes = []
-    if companies is None:
-        try:
-            companies = roster.survey(config_path, ports)[4]
-        except term.Error as e:
-            companies = []
-            notes.append(f"{term.NAME} を読めないので、打った場所の会社の順番待ちだけを探した（{e}）")
-    for inbox in dict.fromkeys(_inboxes(ports, cwd, companies)):
-        item = wake.find(inbox, ask_id)
-        if item:
-            return item, notes
-    return None, notes
-
-
-def _log_taken(item, record, also=()):
-    """順番待ちから取った知らせを、順番待ちの在る受信箱と依頼元の受信箱（と also の受信箱）のログに足す（中止と回した先を
-    両方に残す）。記録の行なので、to は辞書にする（to が字の行は待ち受けが知らせと読み、宛先の会話を再開させる。設計の 3.1）。"""
-    boss_inbox = (item.get("marks") or {}).get("boss-inbox")
-    _log_each([_queue_inbox(item), boss_inbox, *also], record)
-
-
-def log_goal_link(goal, ask_id, by, ports):
-    """--ask … --under <目標>: タスクの行を書いた時（同じ中身のタスクを使い回した時はそのタスク番号で）に、タスクを目標に結ぶ goal_link の行を、目標の最初の行が在る受信箱
-    （goal の inbox。goals.for_ask）に書く。目標の無いタスク（--single・内部の呼び元）は何も書かない。"""
-    if goal and goal.get("goal"):
-        deliver.log(goal["inbox"], G.link_row(deliver.new_id(ports.now()), ports.now(), ask_id, goal["goal"], by))
-
-
-def _log_ask(inbox, boss_inbox, record):
-    """タスクの行を、打った場所の受信箱と、依頼元の受信箱（boss-inbox）の両方に書く。ほかの会社の clone で打ったタスクを、打った場所の
-    受信箱にだけ書くと、依頼元の部署の --done・Stop フック・待ち受け（asked_open・open_children）が自分の受信箱だけを読むので、
-    回答待ちのタスクを見落とし、部署を畳めた。"""
-    deliver.log(inbox, record)
-    if boss_inbox and boss_inbox != inbox:
-        _log_each([boss_inbox], record)
-
-
-def _log_each(inboxes, record):
-    """在る受信箱のそれぞれのログに 1 行ずつ足す（同じ受信箱には 1 行だけ）。"""
-    for inbox in dict.fromkeys(x for x in inboxes if x and os.path.isdir(x)):
-        deliver.log(inbox, record)
 
 
 def take(a, ports, cwd, task):
@@ -1328,7 +830,7 @@ def take(a, ports, cwd, task):
     元の依頼元に返る）。--text は回す側の添え書きで、元の本文の前に置く。取り出しと回した先はログに kind taken で残す。終了の値を返す。"""
     if a.ask is None:
         return _take_here(a, ports, cwd)
-    item, notes = _find_queued(a.take, a.config, ports, cwd)
+    item, notes = queues.find_queued(a.take, a.config, ports, cwd)
     if item is None:
         print("\n".join(notes + [f"止めた: タスク番号 {a.take} はどの順番待ちにも無い（もう渡ったか、中止された）"]))
         return 2
@@ -1350,7 +852,7 @@ def take(a, ports, cwd, task):
             print(f"止めた: タスク番号 {a.take} のタスクのファイルを読めないので、元の順番待ちに戻した（{e}）")
             return 2
         common = ports.git.common_dir(cwd)
-        brief = deliver.put(deliver.inbox_of(common) if common else _queue_inbox(item), f"{item.get('id')}-ask.md",
+        brief = deliver.put(deliver.inbox_of(common) if common else queues.queue_inbox(item), f"{item.get('id')}-ask.md",
                             deliver.wrap(a.text, body))
     ns = argparse.Namespace(**{**vars(a), "brief": brief, "text": None, "ask_id": item.get("id"), "title": item.get("title"),
                                "from_boss": {k: v for k, v in marks.items() if k == "boss" or k.startswith("boss-")}})
@@ -1367,7 +869,7 @@ def take(a, ports, cwd, task):
         print(f"タスク番号 {a.take} を {a.ask} に頼み直せなかったので、元の順番待ちの同じ場所に戻した")
         return rc
     # 0 以外でも、タスクが宛先に届いていれば（部署の会話は起動したが窓につなげなかったなど）戻さない。戻すと同じタスクが 2 度渡る
-    _log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
+    queues.log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "to": {"ask": a.ask}, "name": a.task, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     return rc
 
@@ -1403,7 +905,7 @@ def _take_locked(a, ports, cwd, common, inbox, place_dir):
         print(f"止めた: タスク番号 {a.take} はほかが先に取った")
         return 2
     provision.mark(cwd, gitx.root_of(common), item.get("marks") or {}, ports.git)
-    _log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
+    queues.log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "to": {"name": attrs.get("name"), "role": attrs.get("role")}, "skipped": skipped, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join([f"タスク番号 {a.take} を順番待ちから取った（先に積まれた {len(skipped)} 件" + (f"〔{'・'.join(skipped)}〕" if skipped else "")
                       + "は順番待ちに残る）。このタスクを今受ける:", item.get("line") or wake.wake_text([item])]))
@@ -1418,10 +920,10 @@ def withdraw(a, ports, cwd):
         companies, notes = roster.survey(a.config, ports)[4], []
     except term.Error as e:
         companies, notes = [], [f"{term.NAME} を読めないので、打った場所の会社と、そのログがたどれる会社だけを探した（{e}）"]
-    item = _find_queued(a.withdraw, a.config, ports, cwd, companies)[0]
+    item = queues.find_queued(a.withdraw, a.config, ports, cwd, companies)[0]
     found = rows = None
     if item is None:   # herdr に開いていない会社の順番待ちも、ログがたどれれば探す
-        found, rows = _ledger(ports, cwd, companies)
+        found, rows = queues.read_ledger(ports, cwd, companies)
         item = next((got for got in (wake.find(x, a.withdraw) for x in found) if got), None)
     if item is None:
         return _withdraw_stray(a, ports, cwd, found, rows, notes)
@@ -1431,7 +933,7 @@ def withdraw(a, ports, cwd):
     if not wake.pull(item):
         print("\n".join(notes + [f"止めた: タスク番号 {a.withdraw} はほかが先に取った"]))
         return 2
-    _log_taken(item, {"id": item.get("id"), "kind": "withdrawn", "at": ports.now(), "from": os.path.dirname(item["path"]),
+    queues.log_taken(item, {"id": item.get("id"), "kind": "withdrawn", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join(notes + [f"タスク番号 {a.withdraw} を順番待ちから中止した（ログに残した）"]))
     return 0
@@ -1467,7 +969,7 @@ def _withdraw_stray(a, ports, cwd, found, rows, notes):
             print("\n".join(notes + [f"タスク番号 {i} は、{why}ので、ログで「{t['label']}」と出るタスクを中止で閉じる"]))
             return 0
         # タスクの行の在る受信箱のそれぞれに足す（頼んだ会社と受けた会社）
-        _log_each([x for x in found if any(ledger.subject(r) == i for r in deliver.records(x))],
+        queues.log_each([x for x in found if any(ledger.subject(r) == i for r in deliver.records(x))],
                   {"id": i, "kind": "withdrawn", "at": ports.now(), "was": t["state"], "why": why,
                    "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join(notes + [f"タスク番号 {i} は、{why}ので、ログで「{t['label']}」と出るタスクを中止で閉じた（ログに行を足した）"]))
@@ -1477,7 +979,7 @@ def _withdraw_stray(a, ports, cwd, found, rows, notes):
 def first(a, ports, cwd):
     """--first <タスク番号>。順番待ちの 1 件を、その順番待ちの先頭に回す（急ぐ物を先にする。渡すのは今までどおり待ち受けで、今のタスクの
     結果報告の後）。後から回した物ほど前に並ぶ。ログに kind reordered で、追い越した件と一緒に残す。終了の値を返す。"""
-    item, notes = _find_queued(a.first, a.config, ports, cwd)
+    item, notes = queues.find_queued(a.first, a.config, ports, cwd)
     if item is None:
         print("\n".join(notes + [f"止めた: タスク番号 {a.first} はどの順番待ちにも無い（もう渡ったか、中止された）"]))
         return 2
@@ -1490,806 +992,11 @@ def first(a, ports, cwd):
         print("\n".join(notes + [f"止めた: タスク番号 {a.first} はほかが先に取った"]))
         return 2
     wake.put_back({**item, "front": ports.now()})
-    _log_taken(item, {"id": item.get("id"), "kind": "reordered", "at": ports.now(), "from": os.path.dirname(item["path"]),
+    queues.log_taken(item, {"id": item.get("id"), "kind": "reordered", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "passed": passed, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join(notes + [f"タスク番号 {a.first} を順番待ちの先頭に回した（{len(passed)} 件" + (f"〔{'・'.join(passed)}〕" if passed else "")
                               + "を追い越した。ログに残した）。今のタスクの結果報告の後に待ち受けが渡す"]))
     return 0
-
-
-def note_line(ask_id, note_id, sender, text, file):
-    """今受けているタスクへの足しを、部署の会話に渡す 1 行。短い文は本文ごと、長い物は受信箱のファイルを指す。"""
-    body = text if text and "\n" not in text and len(text) <= deliver.SHORT_TEXT else f"{file} を読む。"
-    return (f"タスクの足しです（タスク番号 {ask_id} への、{sender} から。足しの番号 {note_id}）: {body} "
-            "今のタスクの進め方に入れて続ける（足しに別の結果報告はしない。今のタスクの結果報告にまとめる。中止なら、そこで止めて、"
-            "どこまで済んだかを結果報告で返す）。")
-
-
-def _sender(a, ports, cwd, sessions_):
-    """--note と --say を打った会話の (会話の id, 名前, ログの by)。名前は --from-name、打った場所の部署の名前、会話の一覧の名前の順。
-    アカウントは --from-account、無ければ会話の一覧で引いた物。"""
-    sid = chat.session_of(ports.env)
-    found_account, found_name = ports.caller(sessions_)
-    name = a.from_name or roster.place_name(cwd, sid, ports) or found_name
-    return sid, name, {"name": name, "account": a.from_account or found_account, "session": sid, "place": cwd}
-
-
-def _inbox_company(inbox, companies, ports):
-    """受信箱 inbox を持つ会社（companies の 1 つ）。無ければ None。"""
-    for c in companies:
-        common = ports.git.common_dir(c["root"])
-        if common and os.path.realpath(deliver.inbox_of(common)) == os.path.realpath(inbox):
-            return c
-    return None
-
-
-def note_gates(ports, settings, companies, here_root, dest, payload):
-    """足し（--note）のゲート: 打った場所の会社（here_root がルートの会社）と、足す先の会社（dest。順番待ちの在る会社か、タスクを
-    受けている部署の会社）の会社の形の頭の note_check を、その会社の origin の既定のブランチの中身で走らせる（--ask の ask_check と同じ
-    場所の作り方）。同じ会社は 1 度だけ。payload に from_company・to_company・side（from か to）・version を足して標準入力に渡す。
-    (止めた訳の並び, 注記の並び)。止めた訳が空なら通した。会社の足しの決まり（my_notes の「## 持ち主の言葉」「## 司令塔の見立て」の
-    見出しの印）を、その会社のフックが見えない所（ほかの会社の会話・フックの外・変数を挟んだコマンド）から打った足しにも効かせる
-    （タスク 6b548f）。"""
-    here = next((c for c in companies if here_root and os.path.realpath(c["root"]) == os.path.realpath(here_root)), None)
-    sides = [(dest, "to")] + ([(here, "from")] if here is not None and (dest is None or here["root"] != dest["root"]) else [])
-    bad, said_all = [], []
-    for company, side in sides:
-        if company is None:
-            continue
-        try:
-            info = tree.read_info(company["root"], settings, ports.git)
-        except (gitx.GitError, OSError) as e:   # 会社の形を読めなければ、検査を緩めないように足さない
-            bad.append(f"会社 {company['name']} の会社の形を読めないので、足しのゲート（note_check）を確かめられず足さない（{e}）")
-            continue
-        shape = role.load(info["path"], info["text"])
-        if shape["note_check_bad"]:
-            bad.append(f"会社 {company['name']} の会社の形の note_check の形が違うので、検査を緩めないように足さない（{shape['note_check_bad']}）")
-            continue
-        check = shape["note_check"]
-        if not check:
-            continue
-        given = {**payload, "from_company": here["name"] if here else None, "to_company": dest["name"] if dest else None,
-                 "side": side, "version": own_version()}
-        try:
-            with tools.place(company["root"], ports.git) as (place, said):
-                code, out = deliver.gate(check, place, given, subprocess.run)
-        except (gitx.GitError, OSError) as e:
-            code, out, said = 1, str(e), None
-        if said:
-            said_all.append(said)
-        if code != 0:
-            bad += [f"会社 {company['name']} の足しのゲート（会社の形の note_check: {check}）が通さなかった（終了の値 {code}）"] \
-                + [f"  {x}" for x in out.splitlines()]
-    return bad, said_all
-
-
-def note(a, ports, cwd):
-    """--note <タスク番号>（--text か --brief）。タスク番号のタスクに、変更・足し・中止を届ける。順番待ちに積まれていれば、その件に足しを
-    添える（渡すときにタスクの 1 行と一緒に出る）。部署が今受けている（未結果報告の）タスクなら、宛先の会社のログに足しの知らせ
-    （kind note）を足し、部署の待ち受けが渡す（--say と同じ _say_handoff。ターンの途中ならターンの終わりの待ち受けが渡し、待ち受けが
-    居なければ窓の無い会話は attach で戻し、手が空いた会話は裏で起動し直して、会話の始まりの待ち受けが渡す）。部署の窓には打たない
-    （持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe・d70b23）。打った場所・依頼元・宛先の
-    受信箱のログに kind note で残す。終了の値を返す。"""
-    body = text_of(a, "--note", "足し")
-    if body is None:
-        return 2
-    common = ports.git.common_dir(cwd)
-    if not common:
-        print(f"止めた: 打った場所 {cwd} が git でないので、受信箱を置けない（会社の本社か部署の場所から打つ）")
-        return 2
-    try:
-        cfg, accounts_, sessions_, panes, companies, settings, notes = roster.survey(a.config, ports)
-    except term.Error as e:
-        print(f"止めた: {term.NAME} を読めない（{e}）")
-        return 1
-    inbox = deliver.inbox_of(common)
-    sid, name, by = _sender(a, ports, cwd, sessions_)
-    sender = name or "名の無い会話"
-    note_id = deliver.new_id(ports.now())
-    item, more = _find_queued(a.note, a.config, ports, cwd, companies)
-    notes += more
-    gate = {"note": note_id, "ask": a.note, "body": body, "from": name, "from_session": sid}
-    if item is not None:
-        bad, said = note_gates(ports, settings, companies, gitx.root_of(common), _inbox_company(_queue_inbox(item), companies, ports),
-                               {**gate, "to": None, "role": None})
-        notes += said
-        if bad:
-            print("\n".join(notes + ["止めた: 足しのゲートが通さなかった"] + bad))
-            return 2
-        if a.dry_run:
-            print("\n".join(notes + [f"タスク番号 {a.note} は順番待ち（{os.path.dirname(item['path'])}）に在る。渡すときの 1 行に足しを添える"]))
-            return 0
-        if not wake.pull(item):
-            print("\n".join(notes + [f"止めた: タスク番号 {a.note} は今ちょうど渡った。もう一度打つと、受けた部署に足しを届ける"]))
-            return 2
-        path = deliver.put(inbox, f"{note_id}-note.md", body)
-        line = note_line(a.note, note_id, sender, body, path)
-        wake.put_back({**item, "line": f"{item.get('line') or wake.wake_text([item])}\n{line}",
-                       "notes": (item.get("notes") or []) + [{"id": note_id, "file": path, "from": sender, "at": ports.now()}]})
-        _log_taken(item, {"id": note_id, "kind": "note", "ask": a.note, "at": ports.now(), "status": "queued", "from": by,
-                          "file": path}, also=[inbox])
-        print("\n".join(notes + [f"足し {note_id} → タスク番号 {a.note}（順番待ちに在る）  渡すときの 1 行に添えた", f"- 本文: {path}"]))
-        return 0
-    held = [(c, d) for c in companies for d in c["departments"] if d["attrs"].get("ask") == a.note]
-    if not held or held[0][1]["attrs"].get("delivered") == a.note:
-        leaves = _forwarded_to(a.note, ports, cwd, companies)
-        if leaves is not None:
-            # 回して閉じたタスク（--forward）: 回した先をたどり、まだ終わっていない先に足す（社長室の足しが「もう結果報告した」で止まった）
-            if len(leaves) == 1:
-                print("\n".join(notes + [f"タスク番号 {a.note} は回して閉じたタスクなので、回した先の番号 {leaves[0]} に足す"]))
-                return note(argparse.Namespace(**{**vars(a), "note": leaves[0]}), ports, cwd)
-            if not leaves:
-                print("\n".join(notes + [f"止めた: タスク番号 {a.note} は回して閉じたタスクで、回した先もみな閉じた（足すなら新しいタスクとして "
-                                         "--ask で頼む）"]))
-                return 2
-            print("\n".join(notes + [f"止めた: タスク番号 {a.note} は回して閉じたタスクで、回した先の開いているタスクが {len(leaves)} 件ある。"
-                                     "どれに足すかを決めて、その番号で打ち直す"] + [f"  {x}" for x in leaves]))
-            return 2
-    if not held:
-        print("\n".join(notes + [f"止めた: タスク番号 {a.note} はどの部署も受けておらず、どの順番待ちにも無い（会社が {term.NAME} に開いているか、"
-                                 "タスク番号を確かめる）"]))
-        return 2
-    company, dept = held[0]
-    where = f"{company['name']}/{dept['attrs'].get('name') or dept['branch']}"
-    if dept["attrs"].get("delivered") == a.note:
-        print("\n".join(notes + [f"止めた: {where} はタスク番号 {a.note} をもう結果報告した（足すなら新しいタスクとして --ask で頼む）"]))
-        return 2
-    bad, said = note_gates(ports, settings, companies, gitx.root_of(common), company,
-                           {**gate, "to": dept["attrs"].get("name"), "role": dept["attrs"].get("role")})
-    notes += said
-    if bad:
-        print("\n".join(notes + ["止めた: 足しのゲートが通さなかった"] + bad))
-        return 2
-    dest_common = ports.git.common_dir(company["root"])
-    dest_inbox = deliver.inbox_of(dest_common) if dest_common else None
-    place_dir = ports.git.git_dir(dept["path"])
-    to, heard = listener(dest_inbox, company["name"], dept["attrs"].get("name"))
-    path = os.path.join(inbox, f"{note_id}-note.md")
-    line = note_line(a.note, note_id, sender, body, path)
-    if not (to and dest_inbox and place_dir):
-        print("\n".join(notes + [f"止めた: {where} の名前（company.name）・受信箱・作業場の git の場所のどれかを引けないので、足しの知らせを置けない"
-                                 "（部署の窓には打たない。--tree で部署の場所を確かめる）"]))
-        return 1
-    pane = None if heard else live_window(dept, ports)
-    if a.dry_run:
-        print("\n".join(notes + [f"足す先: {where}（タスク番号 {a.note} を受けている）  ログに知らせを足す（窓には打たない。"
-                                 + ("待ち受けが渡す）" if heard else "窓に会話が居なければ attach で戻し、ターンの途中ならターンの"
-                                    "終わりの待ち受けが、手が空いていれば裏で起動し直した会話の始まりの待ち受けが渡す）"),
-                                 f"会話に渡す 1 行: {line}"]))
-        return 0
-    path = deliver.put(inbox, f"{note_id}-note.md", body)
-    start_reading(dest_inbox, place_dir, notes)
-    deliver.log(dest_inbox, wake.notice(to, note_id, wake.NOTE, path, line, ports.now()))
-    status, detail = "noticed", _say_handoff(dept, heard, pane, False, dest_inbox, place_dir, accounts_, ports, sessions_,
-                                             company["root"])
-    _log_each([inbox, dest_inbox, dept["attrs"].get("boss-inbox")],
-              {"id": note_id, "kind": "note", "ask": a.note, "at": ports.now(), "status": status, "detail": detail, "from": by,
-               "to": {"company": company["name"], "name": dept["attrs"].get("name"), "path": dept["path"], "pane": pane,
-                      "wake": to}, "file": path})
-    print("\n".join(notes + [f"足し {note_id} → {where}（タスク番号 {a.note}）  {status}" + (f"（{detail}）" if detail else ""),
-                             f"- 本文: {path}"]))
-    return 0
-
-
-SAY_PR = re.compile(r"^(?:(?P<company>.+)/)?#(?P<number>\d+)$")   # --say の宛先の「#番号」か「会社/#番号」（PR の番号）
-SAY_COMMAND = re.compile(r"^/[A-Za-z][\w:-]*(?:\s|$)")   # --say が断る、会話のコマンドの形（/model・/exit。名前の後に / が続くパスは当たらない）
-
-
-def say_line(say_id, sender, text, file):
-    """返事の要らない知らせ（--say）を、宛先の会話に渡す 1 行。短い文は本文ごと、長い物は受信箱のファイルを指す。"""
-    body = text if text and "\n" not in text and len(text) <= deliver.SHORT_TEXT else f"{file} を読む。"
-    return (f"知らせです（{sender} から。タスク番号 {say_id}）: {body} "
-            "返事は要らない（今の作業に入れて続ける。返すことがあれば、受けているタスクの結果報告に書くか、--ask で頼む）。")
-
-
-def _say_target(a, ports, cwd, cfg, companies, settings):
-    """--say の宛先から (会社, 部署の 1 行（tree.build の物）)。当たらなければ DeliverError。引く順は、PR の番号（「#番号」か
-    「会社/#番号」。その PR のブランチの作業場）、部署の名前・前の名前・「会社/名前」・会社の名前（その会社の窓口。deliver.find_target）、
-    作業場のブランチの名前（--pr・--issue で開いた、役の無い会話の作業場も引ける）。役で当たって立っている部署が無いときは止める
-    （--say は部署を立てない）。"""
-    common = ports.git.common_dir(cwd)
-    here_root = gitx.root_of(common) if common else None
-    target = a.say.strip()
-    pr = SAY_PR.match(target)
-    if pr:
-        name = pr.group("company")
-        pool = [c for c in companies if ((c["name"] == name or os.path.basename(os.path.normpath(c["root"])) == name) if name
-                                         else here_root and os.path.realpath(c["root"]) == os.path.realpath(here_root))]
-        if not pool:
-            raise deliver.DeliverError(f"「{target}」の会社が {term.NAME} に開いていない" + (
-                "" if name else "（ほかの会社の PR なら「会社/#番号」で宛てる）"))
-        company = deliver.one_company(pool, pool[0]["name"])
-        if cfg is None:
-            raise deliver.DeliverError(f"設定を読めないので、PR #{pr.group('number')} のリポジトリを決められない"
-                                       "（部署の名前かブランチの名前で宛てる）")
-        try:
-            info = ports.pr_info(config.repo_at(cfg, company["root"], ports.origin), int(pr.group("number"))) or {}
-        except ghx.GhError as e:
-            raise deliver.DeliverError(f"PR #{pr.group('number')} を読めない（{e}）") from e
-        if info.get("fork"):
-            # fork の PR のブランチの名前は別のリポジトリの物で、この会社の同じ名前のブランチ（main など）と取り違える
-            raise deliver.DeliverError(f"PR #{pr.group('number')} は fork の PR で、ブランチの名前から作業場を引けない"
-                                       "（開いた作業場のブランチの名前で宛てる）")
-        head = info.get("head")
-        hits = [d for d in company["departments"] if head and d.get("branch") == head]
-        if len(hits) != 1:
-            raise deliver.DeliverError(f"PR #{pr.group('number')} のブランチ {head or '-'} の作業場が {company['name']} に"
-                                       + ("無い（--pr で開いてから打つ）" if not hits else "2 つ以上ある"))
-        return company, hits[0]
-    try:
-        got = deliver.find_target(companies, here_root, target, None, current_role(settings, ports.git))
-        if got["department"] is not None:
-            return got["company"], got["department"]
-        why = f"「{target}」の役の部署が立っていない（--say は部署を立てない。頼むなら --ask で頼む）"
-    except deliver.DeliverError as e:
-        why = str(e)
-    hits = [(c, d) for c in companies for d in c["departments"] if d.get("branch") == target]
-    if len(hits) == 1:
-        return hits[0]
-    if hits:
-        raise deliver.DeliverError(f"ブランチ {target} の作業場が 2 つ以上ある（{'、'.join(c['name'] for c, _ in hits)}）。"
-                                   "部署の名前か「会社/#番号」で宛てる")
-    raise deliver.DeliverError(f"{why}。ブランチの名前の作業場も無い（宛先は --tree で見る）")
-
-
-def _say_handoff(dept, heard, pane, plain, dest_inbox, place_dir, accounts_, ports, sessions_, source):
-    """ログに置いた --say の知らせが、どう渡るか（ログの detail と画面に出す言葉）。窓には打たない。
-    - 待ち受けが居れば、待ち受けが渡す。
-    - 役の無い会話（--pr・--issue で開いた物）は、ターンの終わりに張られる待ち受けか、その場所で次に始まる会話の始まりの待ち受けが
-      渡す（手前の会話なので、裏で起動し直せない）。
-    - 窓口（本社の手前の会話）は、ターンの終わりに張られる待ち受けが渡す（裏で起動し直せない）。席の会話がもう居なければ、そうは
-      ならないので、vacant_desk の言葉（席に付いていない会話を再開させる待ち受けが居るか、窓に打たずに済ませる手）を返す。
-    - 部署で窓に会話が居なければ、attach で戻し（revive）、戻った会話の始まりの待ち受けが渡す。
-    - 部署の会話がターンの途中なら、ターンの終わりの待ち受けが渡す。手が空いていれば、裏の会話を止めて attach で起動し直し
-      （restart_quiet）、戻った会話の始まりの待ち受けが渡す。起動し直せない訳が在れば、その訳と、次のターンの終わりに渡ることを返す。"""
-    if heard:
-        return "待ち受けが渡す"
-    if plain:
-        return ("待ち受けが居ない。その会話の次のターンの終わりに張られる待ち受けか、その場所で次に始まる会話の始まりの待ち受けが渡す"
-                + ("（窓に会話が居ない）" if pane is None else ""))
-    if dept.get("head_office"):
-        vacant = vacant_desk(dept, pane, dest_inbox, place_dir)
-        return f"待ち受けが居ない。{vacant}" if vacant else \
-            "待ち受けが居ない。窓口は手前の会話なので裏で起動し直さず、窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
-    if pane is None:
-        back, said = revive(dept, accounts_, ports, sessions_, source)
-        return f"窓に会話が居なかった。{said}" + ("。戻った会話の始まりに待ち受けが渡す" if back else "。会話が戻れば、その始まりに待ち受けが渡す")
-    try:
-        status = (ports.term.agent(pane) or {}).get("agent_status")
-    except term.Error:
-        status = None
-    if status in ("working", "blocked"):
-        return "部署の会話がターンの途中なので、ターンの終わりの待ち受けが渡す"
-    said, back = restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_, source)
-    return said if back else f"{said}。知らせはログに置いたので、部署の会話の次のターンの終わりに待ち受けが渡す"
-
-
-def asker_route(sid, entry, companies, ports):
-    """待ち受けの居ない、生きた依頼元の会話（--deliver の依頼元）へ知らせを置く先。{company, dept, to, inbox, place, plain} か None。
-    依頼元の会話は、部署の属性の会話（company.session）が sid の部署（本社の窓口を含む）か、会話の一覧の作業フォルダ（entry の cwd）の
-    部署（本社は除く。本社には窓口のほかの会話も居る）で引く。宛先は、役の在る場所なら「会社/名前」、dispatch が開いた役の無い作業場なら
-    場所の鍵（--say と同じ。wake.place_address）。役の無い本社の会話・名前の無い部署・1 つに決まらないときは None（待ち受けが張られない）。"""
-    hits = [(c, d) for c in companies or () for d in c["departments"] if sid and d["attrs"].get("session") == sid]
-    cwd = (entry or {}).get("cwd")
-    if not hits and cwd:
-        here = os.path.realpath(cwd)
-        hits = [(c, d) for c in companies or () for d in c["departments"]
-                if not d.get("head_office") and (here + os.sep).startswith(os.path.realpath(d["path"]) + os.sep)]   # 作業場の中のフォルダの会話も
-    if len(hits) != 1:
-        return None
-    company, dept = hits[0]
-    common, place = ports.git.common_dir(company["root"]), ports.git.git_dir(dept["path"])
-    attrs = dept["attrs"]
-    if not (common and place) or (attrs.get("role") and not attrs.get("name")) or (not attrs.get("role") and dept.get("head_office")):
-        return None
-    to = wake.address(company["name"], attrs["name"]) if attrs.get("role") else wake.place_address(place)
-    return {"company": company, "dept": dept, "to": to, "inbox": deliver.inbox_of(common), "place": place, "plain": not attrs.get("role")}
-
-
-def route_plan(route, pane):
-    """asker_route の先へ置いた知らせが、どう渡るかの見立て（--deliver --dry-run の言葉。_say_handoff と同じ分け方）。"""
-    if route["plain"]:
-        return "その会話の次のターンの終わりに張られる待ち受けか、その場所で次に始まる会話の始まりの待ち受けが渡す"
-    if route["dept"].get("head_office"):
-        return vacant_desk(route["dept"], pane, route["inbox"], route["place"]) or "窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
-    if pane is None:
-        return "窓に会話が居なければ attach で戻し、戻った会話の始まりの待ち受けが渡す"
-    return "ターンの途中ならターンの終わりの待ち受けが渡し、手が空いていれば裏の会話を起動し直して、始まりの待ち受けが渡す"
-
-
-def post_to_asker(route, ask_id, path, line, pane, accounts_, ports, sessions_, notes):
-    """待ち受けの居ない依頼元の会話（asker_route）へ、結果報告の知らせをログに置き、--say と同じに待ち受けに渡させる（_say_handoff。
-    窓には打たない。タスク番号 7714db）。ログの detail に書く言葉を返す。"""
-    dept, inbox, place = route["dept"], route["inbox"], route["place"]
-    if route["plain"] and not dept["attrs"].get(wake.OPENED):
-        try:
-            # 前の版の dispatch や手で開いた作業場には、開いた印が無い。印が無いと待ち受けが張られない（wake_hook.plain_plan）
-            provision.mark(dept["path"], route["company"]["root"], {wake.OPENED: "deliver"}, ports.git)
-        except (gitx.GitError, OSError) as e:
-            notes.append(f"依頼元の作業場に待ち受けの印を書けなかった（{e}）。知らせはログに置くが、待ち受けが渡さないことがある")
-    start_reading(inbox, place, notes)
-    deliver.log(inbox, wake.notice(route["to"], ask_id, "deliver", path, line, ports.now()))
-    heard = wake.listening(inbox, route["to"])   # 依頼元の名前（company.boss）と違う宛先の待ち受けが居れば、起動し直さない
-    if not (heard or route["plain"] or dept.get("head_office")):
-        pane = live_window(dept, ports)   # 依頼元の窓（boss_window）は印だけで選ぶので、落ちた会話を見分け直す
-    return _say_handoff(dept, heard, pane, route["plain"], inbox, place, accounts_, ports, sessions_, route["company"]["root"])
-
-
-def say(a, ports, cwd):
-    """--say <宛先>（--text か --brief）。タスクに結び付かない、返事の要らない知らせを、部署・窓口・--pr や --issue で開いた会話に届ける。
-    herdr のペインに直に打つ（pane send-text・pane run）代わりの口（タスク番号 23101c。窓口が PR の会話へのタスク・再開の合図・返しを直に打って
-    いた）。窓には打たず、いつも宛先の会社のログに知らせ（kind say）を足し、待ち受けが裏で渡す（_say_handoff。持ち主 2026-11-01
-    「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe）。宛先は、部署なら「会社/名前」、役の無い会話なら場所の鍵
-    （wake.place_address）。役の無い会話の作業場に開いた印（company.opened）が無ければ書く（待ち受けが張られるように）。
-    コマンドの形の字（/model・/exit など）は断る（知らせの文の中に入るだけで効かず、効いたと取り違える）。打った場所と宛先の受信箱のログに kind say で残す。終了の値を返す。"""
-    body = text_of(a, "--say", "知らせ")
-    if body is None:
-        return 2
-    if SAY_COMMAND.match(body.lstrip()):
-        print("止めた: --say はコマンド（/model・/exit など）を送らない（知らせの文の中に入るだけで効かない）。モデル・effort を替えるなら会社の形を直して --move、"
-              "部署を畳むなら --retire、PR の会話を閉じるなら dispatch を引数なしで打つ。確かめの画面（許可など）は持ち主が答える")
-        return 2
-    common = ports.git.common_dir(cwd)
-    if not common:
-        print(f"止めた: 打った場所 {cwd} が git でないので、受信箱を置けない（会社の本社か部署の場所から打つ）")
-        return 2
-    try:
-        cfg, accounts_, sessions_, panes, companies, settings, notes = roster.survey(a.config, ports)
-        company, dept = _say_target(a, ports, cwd, cfg, companies, settings)
-    except term.Error as e:
-        print(f"止めた: {term.NAME} を読めない（{e}）")
-        return 1
-    except deliver.DeliverError as e:
-        print(f"止めた: {e}")
-        return 2
-    inbox = deliver.inbox_of(common)
-    sid, name, by = _sender(a, ports, cwd, sessions_)
-    say_id = deliver.new_id(ports.now())
-    where = f"{company['name']}/{dept['attrs'].get('name') or dept.get('branch') or dept['path']}"
-    dest_common = ports.git.common_dir(company["root"])
-    dest_inbox = deliver.inbox_of(dest_common) if dest_common else None
-    place_dir = ports.git.git_dir(dept["path"])
-    attrs = dept["attrs"]
-    if not (dest_inbox and place_dir):
-        print("\n".join(notes + [f"止めた: {where} の受信箱か作業場の git の場所を引けない（知らせを置けない）"]))
-        return 1
-    plain = not attrs.get("role")
-    if plain and dept.get("head_office"):
-        print("\n".join(notes + [f"止めた: {where} は役の無い本社（代表の clone）で、知らせを受ける待ち受けが張られない（--desk で席に付いた窓口に宛てる）"]))
-        return 2
-    to = wake.place_address(place_dir) if plain else wake.address(company["name"], attrs.get("name"))
-    heard = wake.listening(dest_inbox, to)
-    path = os.path.join(inbox, f"{say_id}-say.md")
-    line = say_line(say_id, name or "名の無い会話", body, path)
-    pane = None if heard else live_window(dept, ports)
-    if a.dry_run:
-        if heard:
-            how = "待ち受けが渡す"
-        elif dept.get("head_office"):
-            how = vacant_desk(dept, pane, dest_inbox, place_dir) or "窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
-        elif pane is None:
-            how = "窓に会話が居ないので、" + ("その場所で次に始まる会話の始まりに待ち受けが渡す" if plain
-                                          else "attach で戻した会話の始まりに待ち受けが渡す")
-        else:
-            how = ("その会話の次のターンの終わりに張られる待ち受けが渡す" if plain
-                   else "ターンの終わりの待ち受けが渡す（手が空いた部署の会話は裏で起動し直す）")
-        print("\n".join(notes + [f"知らせる先: {where}  ログに知らせを足す（窓には打たない。{how}）", f"会話に渡す 1 行: {line}"]))
-        return 0
-    path = deliver.put(inbox, f"{say_id}-say.md", body)
-    try:
-        if plain and not attrs.get(wake.OPENED):
-            # 前の版の dispatch が開いた作業場や手で開いた作業場には、開いた印が無い。印が無いと待ち受けが張られない（wake_hook.plain_plan）
-            provision.mark(dept["path"], gitx.root_of(dest_common), {wake.OPENED: "say"}, ports.git)
-        # 初めての待ち受けはログの終わりから読み始める。読んだ所が無ければ、知らせを足す前の終わりを書いておき、取りこぼさせない
-        wake.start_at_end(dest_inbox, place_dir)
-    except (gitx.GitError, OSError) as e:
-        notes.append(f"作業場に待ち受けの印か読んだ所を書けなかった（{e}）。知らせはログに置くが、待ち受けが渡さないことがある")
-    deliver.log(dest_inbox, wake.notice(to, say_id, wake.SAY, path, line, ports.now()))
-    status, detail = "noticed", _say_handoff(dept, heard, pane, plain, dest_inbox, place_dir, accounts_, ports, sessions_,
-                                             company["root"])
-    _log_each([inbox, dest_inbox],
-              {"id": say_id, "kind": "say", "at": ports.now(), "status": status, "detail": detail, "from": by,
-               "to": {"company": company["name"], "name": attrs.get("name"), "branch": dept.get("branch"),
-                      "path": dept["path"], "pane": pane, "wake": to}, "file": path})
-    print("\n".join(notes + [f"知らせ {say_id} → {where}  {status}" + (f"（{detail}）" if detail else ""), f"- 本文: {path}"]))
-    return 0
-
-
-# 人の回答待ちの印（部署の属性）。値はタスク番号と訳。A2A の input-required（人の入力が要って止まっているタスク）に当たる
-WAITING, WAITING_WHY = deliver.WAITING, deliver.WAITING_WHY
-PARKED, parked_of = deliver.PARKED, deliver.parked_of   # 保留にしたタスク（--wait <訳> --park）
-
-
-def wait_for_input(a, ports, cwd):
-    """--wait <訳>。部署が今のタスクを、人の答えが要って止まっている（回答待ち）と印す。その間、止まる前のフックは結果報告を促さない。
-    人がその会話に打つと、文を受けたフック（wake_hook.py --pause）が印を外す。印は結果報告でも外れる。打った場所の会社と依頼元の
-    受信箱のログに kind waiting で残す。終了の値を返す。"""
-    attrs = ports.attrs(cwd)
-    ask = attrs.get("ask")
-    why = (a.wait or "").strip()
-    if not attrs.get("role"):
-        print(f"止めた: {cwd} は部署でない（git の設定 company.role が無い）。回答待ちは頼まれた部署の場所で印す")
-        return 2
-    if not ask or attrs.get("delivered") == ask:
-        print("止めた: 結果報告していないタスクが無い（回答待ちにするタスクが無い）")
-        return 2
-    if not why:
-        print("止めた: 何の答えを誰から待つのかを --wait に書く")
-        return 2
-    common = ports.git.common_dir(cwd)
-    park = getattr(a, "park", False)
-    if park:
-        # 保留: 受けたタスクと依頼元を company.parked に移し、今のタスクを空ける（次のタスクを受けられる）。結果報告済みの印は書かない
-        # （タスクはログで回答待ちのまま閉じず、--todo にも残る）。答えは --deliver --for <タスク番号> で返す
-        try:
-            marks, entry = deliver.park_marks(attrs, why, ports.now())
-        except gitx.AttrError as e:
-            print(f"止めた: {e}")
-            return 2
-    else:
-        marks = {WAITING: ask, WAITING_WHY: why}
-    try:
-        provision.mark(cwd, gitx.root_of(common), marks, ports.git)
-    except (gitx.GitError, OSError) as e:
-        print(f"止めた: 回答待ちの印を書けなかった（{e}）")
-        return 1
-    # 回答待ちをログにも残す（タスクの状態をログから読めるように。印は git の属性で、ログの射影からは見えない。docs/ledger.md）
-    _log_each([deliver.inbox_of(common), attrs.get("boss-inbox")],
-              deliver.park_record(attrs, cwd, why, ports.now()) if park else
-              {"id": ask, "kind": "waiting", "at": ports.now(), "why": why,
-               "from": {"name": attrs.get("name"), "session": attrs.get("session"), "place": cwd}})
-    if park:
-        print(f"タスク番号 {ask} を回答待ちのまま保留にした（{why}）。今のタスクは空いたので、順番待ちの次のタスクをターンの終わりに待ち受けが渡す。"
-              f"タスク番号 {ask} はログで回答待ちのまま閉じない。答えが出たら --deliver <要約> --for {ask} で依頼元 {entry['boss'] or '-'} へ返す")
-        return 0
-    print(f"タスク番号 {ask} を回答待ちにした（{why}）。止まる前のフックは結果報告を促さない。人がこの会話に打つと印が外れる。"
-          "答えが出たら --deliver で返す（答えを待つ間にこの部署の順番待ちにタスクが来たら、待ち受けがこのタスクを --park と同じに保留にして"
-          f"次を渡す。保留の答えは --deliver <要約> --for {ask} で返す）")
-    return 0
-
-
-def rest_here(a, ports, cwd):
-    """--rest。部署か窓口の会話が、今は会話を空にしてよい区切りだと印す（属性 company.rest に場所の会話の id。待ち受けが会話の
-    始まりに今の会話の id へ書き直す属性なので、打った会話の id になる。待ち受けは、この印が自分の会話の id のときだけ区切りと見る）。このターンの終わりに
-    待ち受け（wake_hook.py）が、窓の入力フィールドが空なら窓に /clear を打って空にし、印を外す。区切りかどうかは会話が役の本文の決まりで
-    判断する（ここでは決めない）。人がその会話に打つと印が外れる（人と話している途中の会話を空にしない）。終了の値を返す。"""
-    attrs = ports.attrs(cwd)
-    if not attrs.get("role") or not attrs.get("name"):
-        print(f"止めた: {cwd} は部署でも窓口でもない（git の設定 company.role と company.name が無い）。区切りは部署か窓口の場所で印す")
-        return 2
-    ask = attrs.get("ask")
-    pending = ask and attrs.get("delivered") != ask
-    moving = attrs.get(wake.MOVE_TO) and attrs[wake.MOVE_TO] != attrs.get("account")
-    if pending and not moving:
-        print(f"止めた: 結果報告していないタスク（タスク番号 {ask}）が在る。区切りは、受けたタスクを結果報告で閉じてから印す（--move がほかのアカウントへ"
-              f"移す印 company.{wake.MOVE_TO} を付けた会話だけは、結果報告の前でも印せる）")
-        return 2
-    common = ports.git.common_dir(cwd)
-    try:
-        provision.mark(cwd, gitx.root_of(common), {wake.REST: attrs.get("session") or "1"}, ports.git)
-    except (gitx.GitError, OSError) as e:
-        print(f"止めた: 区切りの印を書けなかった（{e}）")
-        return 1
-    if pending:
-        # --move が移す印を付けたが、会話がターンの途中で移せなかった。区切りの印が結果報告の後にしか打てないと、タスクが長いと移す時が
-        # 来ない（2026-10-19、p3 の週の枠が尽きる前に移そうとした部署。タスク番号 20261019-004101-f39d00 の困りごと）
-        print(f"区切りと印した。このターンの終わりに、待ち受けがこの会話をアカウント {attrs[wake.MOVE_TO]} へ移して起動し直し、"
-              f"新しい会話にタスク番号 {ask} を渡す（会話は空にしない。移せなければ区切りの印 company.{wake.REST} を外し、この会話のまま続ける。"
-              f"移す先の印 company.{wake.MOVE_TO} は残るので、次の --rest でまた試す）。新しい会話は前の会話の記憶を持たないので、"
-              f"このターンを終える前に、作業場の git ディレクトリの {wake.HANDOFF}（{os.path.join(ports.git.git_dir(cwd), wake.HANDOFF)}）に"
-              "引継ぎ（完了したこと・次の手）を書く。新しい会話への最初の文がそのファイルを指す")
-        return 0
-    print("区切りと印した。このターンの終わりに、窓の入力フィールドが空なら、機械がこの会話の窓に /clear を打って空にする"
-          "（空にした後の会話の始まりに役の本文が足される。会社の形の起動の設定が起動したときと違えば、/clear の代わりに"
-          "その設定で起動し直す）。人がこの会話に打つと印が外れる")
-    return 0
-
-
-def finish_here(a, ports, cwd):
-    """--done。畳む部署の会話が、結果報告してメインブランチに入れ終えたので片付けてよいと印す（属性 company.finished に場所の会話の id）。このターンの
-    終わりに待ち受け（wake_hook.py）が --retire を会話から切り離して走らせ、会話を止めて部屋を --clean と同じ決まりで片付ける。
-    断るのは、部署でない・窓口・always・会話の id が属性に無く、打った会話が部署の裏の会話とも確かめられない・結果報告していないタスクか順番待ちのタスクが在る・未コミットの変更か手元にしか無い
-    commit が在る・ブランチがメインブランチに入っていない（landed。マージ済みの PR に入った物も入ったとみなす）時（commit の無い部署は入っているとみなす）。前の --retire が
-    残した訳（company.retire-kept）は消す。人がその会話に打つと印が外れる。終了の値を返す。
-    この部署が頼んで返事の来ていないタスクが在る時も断る（結果報告の未解決の質問の担当者に書いたタスクは数えない。asked_open）。"""
-    attrs = ports.attrs(cwd)
-    if not attrs.get("role") or not attrs.get("name"):
-        print(f"止めた: {cwd} は部署でない（git の設定 company.role と company.name が無い）。終わりは畳む部署の場所で印す")
-        return 2
-    common, place = ports.git.common_dir(cwd), ports.git.git_dir(cwd)
-    if not common or not place or os.path.realpath(place) == os.path.realpath(common):
-        print("止めた: 窓口は畳まない。会話を空にしてよい区切りなら --rest で印す")
-        return 2
-    if attrs.get("lifecycle") == gitx.PERSISTENT:
-        print("止めた: always の部署は畳まない。会話を空にしてよい区切りなら --rest で印す")
-        return 2
-    # 属性に会話の id（company.session）が無ければ、打ったこの会話が部署の裏の会話（短い id が company.job と同じ）のときだけ、この会話の
-    # id で埋める（部署を立てた直後に会話のフックと書き込みがぶつかり、書かれなかった部署が在った。2026-10-20）。ほかの会話が部署の
-    # 場所で打った id を書くと、部署の会話を見失う
-    own = attrs.get("job") and chat.job_of(ports.env) == attrs["job"]
-    talk = attrs.get("session") or (chat.session_of(ports.env) if own else None)
-    if not talk:
-        print("止めた: 部署の属性に会話の id（company.session）が無く、打ったこの会話が部署の裏の会話（短い id が company.job と同じ）とも"
-              "確かめられないので、機械が会話を止めて畳めない。部署の会話の中から打ち直す")
-        return 2
-    ask = attrs.get("ask")
-    if ask and attrs.get("delivered") != ask:
-        print(f"止めた: 結果報告していないタスク（タスク番号 {ask}）が在る。終わりは、受けたタスクを結果報告で閉じてから印す")
-        return 2
-    if wake.queued(deliver.inbox_of(common), place):
-        print("止めた: 順番待ちにタスクが在る。待ち受けが渡す次のタスクを済ませてから印す")
-        return 2
-    waiting = asked_open(deliver.inbox_of(common), attrs, ports.git.toplevel(cwd) or cwd)
-    if waiting:
-        # この部署が頼んで、まだ返事（結果報告）の来ていないタスク。畳むと、返事が届いても受ける会話が居ない（業務改革が社長室の答えを待つ間など）。
-        # この部署の結果報告の未解決の質問の担当者に書いたタスク番号は数えない（handed_over）
-        print(f"止めた: この部署が頼んで返事の来ていないタスクが在る（タスク番号 {'・'.join(waiting)}）。返事を受けて済ませてから印す"
-              "（返事をこの部署で受けなくてよいなら、その番号を結果報告の未解決の質問の担当者〔holder〕に書いて --deliver --again で"
-              "返し直してから印す。--todo がその番号で追う）")
-        return 2
-    if not ports.is_clean(cwd):
-        print("止めた: 未コミットの変更か、git に足していないファイルが在る（片付けると消える）。commit するか消してから印す")
-        return 2
-    root = gitx.root_of(common)
-    try:
-        main = ports.git.default_branch(root)
-    except gitx.GitError as e:
-        print(f"止めた: ブランチがメインブランチに入っているかを読めない（{e}）")
-        return 1
-    merged = landed(cwd, main, attrs, ports.git, ports.gh)
-    if ports.unpushed(cwd, landed=lambda: merged):
-        print("止めた: 手元にしか無い commit か stash が在る（片付けると消える）。メインブランチに入れてから印す")
-        return 2
-    if not merged:
-        # 読むだけの部署がほかのブランチを detached で開いたまま打つと、そのブランチの commit で断られる。手を添える（2026-10-19 の
-        # works-factory の会社で、部署が自分で手を考えた）
-        here = ports.git.branch(cwd)
-        print(f"止めた: ブランチがメインブランチ（origin/{main} の手元の控え）に入っておらず、先頭の commit を含む PR も {main} に"
-              "マージされていない。--land で入れるか、PR で入れる会社なら PR がマージされてから印す"
-              "（ほかの会話が入れたなら、git fetch してから打ち直す）"
-              + ("。今はブランチに乗っていない（detached）。読むためにほかのブランチを開いたなら、自分のブランチ（部署を立てたときのブランチ）を"
-                 "checkout し直してから打ち直す" if not here else
-                 "。自分の commit が無くても、ほかのブランチの上に切ったブランチ（--task の --base）は、そのブランチがメインブランチに入るまで"
-                 "入っていないと見る（入れるのが人の会社なら、--done を打たずに止まり、入った後に窓口が --retire で畳む）。"
-                 "タスクを中止されて入れないなら、--done を打たずに、ブランチを origin に push して止まる（ブランチは origin に残り、"
-                 "依頼元が --retire で畳む）"))
-        return 2
-    try:
-        provision.mark(cwd, root, {"session": talk, wake.FINISHED: talk, wake.RETIRE_KEPT: None}, ports.git)
-    except (gitx.GitError, OSError) as e:
-        print(f"止めた: 終わりの印を書けなかった（{e}）")
-        return 1
-    print("終わりと印した。このターンの終わりに、機械がこの会話を止め、部屋（作業場・worktree・会話・手元のブランチ）を --clean と同じ決まりで"
-          "片付ける。片付けられなければ部屋を残し、訳は --clean の一覧に出る。人がこの会話に打つと印が外れる。"
-          "裏の処理（run_in_background の Bash・裏のサブエージェントなど）が残っていれば、要らない物は止めてからターンを終える"
-          f"（残したままなら、終わるか {wake.RETIRE_GRACE // 60} 分たつまで待ち、会話ごと止めて畳む）")
-    return 0
-
-
-def asked_open(inbox, attrs, cwd):
-    """この部署（名前と場所）が頼んで、まだ返事（結果報告）の来ていないタスク番号の並び。タスクの行は頼んだ側の会社の受信箱に残る。
-    この部署の結果報告で、未解決の質問の担当者に書いたタスク番号（handed_over）は除く。"""
-    handed = handed_over(inbox, attrs)
-    return [r["id"] for r in deliver.open_asks(deliver.records(inbox)) if asked_here(r, attrs, cwd) and r["id"] not in handed]
-
-
-def asked_here(row, attrs, top):
-    """ログのタスクの行 row を、この部署（名前と作業場 top）が出したか。行の場所は頼んだ会話の部署の場所で、作業場の下のフォルダのことも在る（前の版の行は --ask を打った所）ので、下のフォルダも当てる。"""
-    sender = row.get("from") or {}
-    if sender.get("name") != attrs.get("name") or not sender.get("place"):
-        return False
-    place, top = os.path.realpath(sender["place"]), os.path.realpath(top)
-    return place == top or place.startswith(top + os.sep)
-
-
-def handed_over(inbox, attrs):
-    """この部署（名前）が結果報告の未解決の質問の担当者（結果報告の行の holders の ask）に書いたタスク番号の集まり。今のタスクの結果報告に限らず、順番待ちから
-    受けた前のタスクの結果報告・--again で返し直した結果報告・--for で返した結果報告の分も足す（--todo のログ〔ledger.build〕も --for の行の担当者を追う）。
-    届かなかった結果報告（status が failed）は数えない。結果報告の行は依頼元の受信箱（attrs の boss-inbox）に在るので、inbox と両方を見る。
-    結果報告の行の場所は打った所（作業場の下のフォルダのこともある）なので、名前で当てる（タスクの側は asked_open が場所でも当てる）。
-    担当者に書いたタスクの返事は、部署が畳まれても受信箱に届き、--todo がその番号で追うので、この部署が残って受けなくてよい（2026-10-20 に
-    my_notes の作業の部署が、役の本文どおり業務改革への測りのタスクを担当者に書いて結果報告したのに、--done に断られて畳めなかった。
-    タスク番号 20261020-054702-182900）。"""
-    rows = ledger.merge(*[deliver.records(x) for x in dict.fromkeys([inbox, attrs.get("boss-inbox")]) if x and os.path.isdir(x)])
-    return {q["ask"] for r in rows
-            if r.get("kind") == "deliver" and r.get("status") != "failed" and (r.get("from") or {}).get("name") == attrs.get("name")
-            for q in r.get("holders") or [] if isinstance(q, dict) and q.get("ask")}
-
-
-def handed_open(common, attrs, cwd, g=gitx):
-    """この部署が今のタスク（attrs の ask）を受けてから出したタスクのうち、ログの射影（taskcore/ledger）で答えがまだ出ていない物（ledger.awaited）の
-    タスク番号の並び。返事（結果報告）が来ても、返事の未解決の質問の担当者のタスクが終わっていなければ答えは出ていない（--todo にも開いているタスクとして出る）。
-    入れられない訳を別のタスクに預けた部署（--land を窓口や段取りに依頼し、その返事が「持ち主の回答待ち」の番号を担当者に書いて返った形）を、
-    預けた先の答えが出るまで差し戻さないのに使う（2026-10-19 に my_notes の写しの部署が、段取りに預けた後も 3 回差し戻された。
-    タスク番号 2a2001）。出したタスクは、タスクの行の cause が今のタスクの物（結果報告の前に出した物）と、cause が無く、今のタスクを結果報告した後に出した物
-    （--ask は結果報告の後には cause を書かない。cause_of）。前のタスクを受けていた間に出した物と、ほかの部署のタスクは数えない。
-    会社をまたいでログをたどるので、ブランチが入っていないときだけ呼び、手元の受信箱に出したタスクが無ければたどらない。"""
-    ask = attrs.get("ask")
-
-    def mine(rows):
-        # 今のタスクを結果報告した時（結果報告の行は依頼元の受信箱に在る）。cause の無いタスクは、この時より後に出した物だけ数える
-        done = [r.get("at") or 0 for r in rows if states.is_report(r) and r["ask"] == ask]
-        after = min(done) if done else None
-        return [r["id"] for r in rows if r.get("kind") == "ask" and r.get("id") and not isinstance(r.get("to"), str)
-                and (r.get("cause") == ask or "cause" in r and r["cause"] is None and after is not None and (r.get("at") or 0) >= after)
-                and asked_here(r, attrs, cwd)]
-
-    # 手元と依頼元の受信箱だけで出したタスクが無ければ、会社をまたいでたどらない
-    starts = [x for x in dict.fromkeys([deliver.inbox_of(common), attrs.get("boss-inbox")]) if x and os.path.isdir(x)]
-    if not mine(ledger.merge(*[deliver.records(x) for x in starts])):
-        return []
-    _, rows = todo.inboxes_from(starts, g.common_dir)
-    got = mine(rows)
-    view = ledger.build(rows, questions_of=todo.questions, reminders=remind.project(rows))
-    return [i for i in dict.fromkeys(got) if ledger.awaited(view, i)]
-
-
-def landed(cwd, main, attrs, g=gitx, gh=ghx):
-    """部署のブランチの先頭がメインブランチ main に入ったか。origin/<main> の手元の控えの祖先なら入った。祖先でなくても、先頭の commit を
-    含む PR が GitHub で main にマージ済みなら入ったとみなす（squash でのマージと、束ねた別の PR で入れた形。どちらも先頭は祖先にならない。
-    2026-10-19 に works-factory の #776・#789・#790 で、マージ済みの部署が --done・--retire・--clean で止まった）。gh に問う鍵は部署の
-    属性 company.gh-user（無ければこの処理の環境のまま）。origin が GitHub でない・gh で読めないときは入っていないとみなす（消さない側に倒す）。"""
-    if g.is_merged(cwd, f"refs/remotes/origin/{main}"):
-        return True
-    repo, sha = g.origin_repo(cwd), g.head_sha(cwd)
-    if not repo or not sha:
-        return False
-    try:
-        env = gh.env_for(attrs["gh-user"], dict(os.environ)) if attrs.get("gh-user") else None
-        return gh.merged_pr_of(repo, sha, main, env=env) is not None
-    except (gh.GhError, OSError):
-        return False
-
-
-def merged_into(cwd, attrs, g=gitx, gh=ghx):
-    """部署のブランチの先頭の commit を含み、GitHub でマージ済みの PR の (番号, マージ先のブランチ) の並び。メインブランチ以外へのマージ
-    （ほかの部署のブランチへ積み重ねた PR）も含む。squash で入ると先頭はどのブランチの祖先にもならず、マージの後に head のブランチも
-    消えるので、成果の在りかはここでしか分からない（2026-11-01、guided-resolver の #2280。タスク番号 bc8c0b）。gh に問う鍵は landed と同じ。
-    origin が GitHub でない・gh で読めないときは空（消さない側に倒す）。"""
-    repo, sha = g.origin_repo(cwd), g.head_sha(cwd)
-    if not repo or not sha or gh is None:
-        return []
-    try:
-        env = gh.env_for(attrs["gh-user"], dict(os.environ)) if attrs.get("gh-user") else None
-        return gh.merged_prs_of(repo, sha, env=env)
-    except (gh.GhError, OSError):
-        return []
-
-
-def leftover(cwd, attrs, g=gitx, gh=ghx):
-    """受けたタスクを結果報告し終えた部署が、ターンを終えて残る訳。(種類, 中身) か None。種類は waiting（この部署が頼んだ返事を待つ。中身は
-    タスク番号の並び）・handed（ブランチがメインブランチに入っていないが、この部署が今のタスクを受けてから出したタスクの答えがまだ出ていない
-    〔handed_open〕。中身はタスク番号の並び）・unlanded（ブランチの先頭がメインブランチに入っていない〔landed〕。中身はメインブランチの名前）・
-    finish（tmp の
-    部署で、ブランチもメインブランチに入っているのに終わりの印〔--done〕が無い）。部署でない・窓口・結果報告していないタスクが在る・終わりの印が在る・
-    順番待ちにタスクが在る（待ち受けが次を渡す）・メインブランチを読めない・always の部署でブランチが入っている、ときは None。
-    --clean の一覧（入れ損ねた部署と、返事を待つだけの部署を分けて出す）と Stop フック（stop_after）が使う。2026-10-17 に my_notes で、
-    --land が止まって入れ損ねた部署が、未解決の質問に「担当者: 段取り」と書いただけで段取りに頼まず、1 日残った。--clean はこれを、
-    返事を待つだけの部署と同じ一行で出していた。"""
-    ask = attrs.get("ask")
-    if not attrs.get("role") or not ask or attrs.get("delivered") != ask or attrs.get(wake.FINISHED):
-        return None
-    common, place = g.common_dir(cwd), g.git_dir(cwd)
-    if not common or not place or os.path.realpath(place) == os.path.realpath(common):
-        return None
-    inbox = deliver.inbox_of(common)
-    if wake.queued(inbox, place):
-        return None
-    root = g.toplevel(cwd) or cwd
-    waiting = asked_open(inbox, attrs, root)
-    if waiting:
-        return "waiting", waiting
-    try:
-        main = g.default_branch(gitx.root_of(common))
-    except g.GitError:
-        return None
-    if not landed(root, main, attrs, g, gh):
-        handed = handed_open(common, attrs, root, g)
-        return ("handed", handed) if handed else ("unlanded", main)
-    return None if attrs.get("lifecycle") == gitx.PERSISTENT else ("finish", main)
-
-
-def stop_after(payload, cwd, attrs, count, settings, g=gitx, rearm=None, gh=ghx):
-    """結果報告し終えた部署のターンの終わりに差し戻す訳（leftover が unlanded か finish のとき）。差し戻さないなら None。count はこの会話・
-    このタスクで差し戻した回数（deliver.STOP_LIMIT まで）。unlanded は --land を使う会社（会社の形の [land] の取り込み方が
-    ff-after-ci）だけ（PR で入れる会社は、ブランチがメインブランチに入るのを人の見直しが待つ）。未解決の質問に担当者を書いただけでは、その担当者が
-    タスクを受けていなければ誰も追わない。leftover が waiting（頼んだ返事を待つ）か handed（入れる手を別のタスクに預けた）なら、rearm() で
-    差し戻した回数を 0 に戻す（預ける前に上限まで差し戻した部署にも、返事や預けた先の答えが出て入っていなければ、また差し戻す）。"""
-    sid = payload.get("session_id")
-    if attrs.get("session") and sid and attrs["session"] != sid:
-        return None
-    got = leftover(cwd, attrs, g, gh)
-    if got is not None and got[0] in ("waiting", "handed") and rearm:
-        rearm()
-    if count >= deliver.STOP_LIMIT or got is None or got[0] in ("waiting", "handed"):
-        return None
-    kind, main = got
-    name = attrs.get("name") or attrs.get("branch") or "<department>"
-    # 部署だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」）
-    # terms: english-begin
-    limit = f" (this send-back fires up to {deliver.STOP_LIMIT} times; this is #{count + 1})."
-    if kind == "finish":
-        return (f"Ask {attrs['ask']} is delivered and the branch is in the main branch. This is a tmp department, so end the turn "
-                f"with {RUN} --done (the machine stops the conversation and cleans up the room). If you are in the middle of a talk "
-                f"with the owner, you may end the turn without running --done{limit}")
-    # terms: english-end
-    root = gitx.root_of(g.common_dir(cwd))
-    info = tree.read_info(root, settings, g)
-    if land.read_rules(info.get("path"), attrs.get("role"), info.get("text"))["mode"] != "ff-after-ci":
-        return None
-    # terms: english-begin
-    return (f"Ask {attrs['ask']} is delivered, but the branch is not in the main branch (the local copy of origin/{main}). Before "
-            f"you stop, land it with {RUN} --land {shlex.quote(name)} (if another conversation landed it, run git fetch origin and "
-            f"then stop). If auto mode's permission check blocked --land, do not retry; ask the front desk (「窓口」) to land it with "
-            f"{RUN} --ask {shlex.quote(tree.company_name(root, info))} (this send-back stays off until that ask is answered; even "
-            "after a reply, it counts as unanswered until the asks of the reply's open-question holders close; both show in "
-            "--todo). Writing a holder in the open questions alone does not deliver an ask to that holder. If the ask was "
-            "withdrawn and you will not land, push the branch to origin and end the turn (the asker cleans up with --retire). "
-            f"If you are in the middle of a talk with the owner, you may end the turn without landing{limit}")
-    # terms: english-end
-
-
-def delivered_at(inboxes, ask, place):
-    """部署（作業場 place）がタスク ask を最初に結果報告した時刻（ログの kind deliver の行の at。--again の分より前の物）。見つからなければ None。
-    結果報告の行は依頼元の受信箱に書くので、呼ぶ側が部署の会社の受信箱と依頼元の受信箱（company.boss-inbox）を渡す。"""
-    times = [r["at"] for inbox in inboxes if inbox and os.path.isdir(inbox) for r in deliver.records(inbox)
-             if r.get("kind") == "deliver" and r.get("ask") == ask and isinstance(r.get("at"), (int, float))
-             and (r.get("from") or {}).get("place") and filex.inside((r.get("from") or {})["place"], place)]
-    return min(times) if times else None
-
-
-def talked_since(transcript, since):
-    """会話の記録（transcript。Claude Code の <会話の id>.jsonl）に、時刻 since より後の人の文が在るか。True（在る）・False（無い）・
-    None（記録を読めない・人の文の印を書かない Claude Code で見分けられない）。人の文は、Claude Code が行に書く origin の kind が human の
-    文（入力フィールドに打った文。窓に打ち込まれたタスクもここに入る）。待ち受けが渡した知らせ（origin の kind が task-notification）と、
-    /clear・/compact・/exit などのコマンドの行（origin を書かない）は人の文と数えない。引数なしの dispatch が、結果報告した後に人がその会話へ
-    打ったか（人と話している途中か）を、会話を再開させずに見分けるのに使う（--done の印が人の文で外れるのと同じ守り）。"""
-    try:
-        with open(transcript, encoding="utf-8") as f:
-            lines = f.readlines()
-    except (OSError, UnicodeDecodeError):
-        return None
-    marked = False   # origin を書く Claude Code か（一度も見なければ、人の文を見分けられない）
-    for i, line in enumerate(lines):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except ValueError:
-            if i == len(lines) - 1 and not line.endswith("\n"):
-                continue   # 改行の無い最後の行は書きかけ（Claude Code が書いている途中）。前の行までで決める
-            return None   # 読めない行が人の文かもしれない。見分けられないとして、畳まずに合図の側へ倒す
-        if not isinstance(row, dict) or row.get("type") != "user" or row.get("isSidechain"):
-            continue
-        origin = row.get("origin")
-        if not isinstance(origin, dict):
-            continue
-        marked = True
-        if origin.get("kind") != "human":
-            continue
-        try:
-            at = datetime.datetime.fromisoformat(str(row.get("timestamp")).replace("Z", "+00:00")).timestamp()
-        except ValueError:
-            return None
-        if at > since:
-            return True
-    return False if marked else None
-
-
-# 部署の属性 company.fold-told: 引数なしの dispatch が、畳んでよいかの合図（fold_line）を送ったタスク番号。同じタスクには 2 度送らない
-# （合図 1 本ごとに、手の空いた会話を再開させて文脈を読み直す費用がかかる）
-FOLD_TOLD = "fold-told"
-# 部署の属性 company.fold-tried: 引数なしの dispatch が会話を再開させずに畳もうとして、--retire の手が断ったタスク番号。同じタスクでは
-# 試し直さない（回ごとにログへ同じ retired の行を足さない。断った訳は --retire が company.retire-kept とログに残す）
-FOLD_TRIED = "fold-tried"
-
-
-def fold_line(ask):
-    """main に入ったのに終わりの印の無い部署へ、引数なしの dispatch が送る合図の本文（--say の知らせの本文。部署だけが読むので英語）。
-    読み直す物を増やさないよう、短い決まった 1 行にする。"""
-    # terms: english-begin
-    return f"Ask {ask} is delivered and its branch is in main. Run --done unless you are in a talk with the owner."
-    # terms: english-end
 
 
 def stalled(attrs, settings_dir, company_of=None, now=time.time):
@@ -2298,11 +1005,11 @@ def stalled(attrs, settings_dir, company_of=None, now=time.time):
     inbox, boss = attrs.get("boss-inbox"), attrs.get("boss")
     if not (inbox and boss and os.path.isdir(inbox)):
         return False
-    company = (company_of or (lambda x: inbox_company(x, settings_dir, gitx)))(inbox)
+    company = (company_of or (lambda x: convos.inbox_company(x, settings_dir, gitx)))(inbox)
     if not company:
         return False
     at = now()   # 知らせの番号は新しく取る（タスク番号で書くと、--todo がそのタスクに足しが来たと数える。ledger.subject）
-    deliver.log(inbox, wake.notice(wake.address(company, boss), deliver.new_id(at), wake.NOTE, None, deliver.stall_line(attrs, RUN), at))
+    deliver.log(inbox, wake.notice(wake.address(company, boss), deliver.new_id(at), wake.NOTE, None, deliver.stall_line(attrs, roster.RUN), at))
     return True
 
 
@@ -2324,8 +1031,8 @@ def stop_reason(payload, cwd, attrs, tmp_dir=None, company_of=None):
     if attrs.get(wake.COMPACT) and attrs[wake.COMPACT] == payload.get("session_id"):
         return None   # 会話が compact の区切りと印して（--compact）ターンを終える。待ち受けが compact し、続きをさせる
     path, count = read_sent_back(payload, attrs["ask"], tmp_dir)
-    reason = deliver.stop_verdict(payload, attrs, count, RUN)
-    if reason is None and count == deliver.STOP_LIMIT and deliver.stop_verdict(payload, attrs, 0, RUN):
+    reason = deliver.stop_verdict(payload, attrs, count, roster.RUN)
+    if reason is None and count == deliver.STOP_LIMIT and deliver.stop_verdict(payload, attrs, 0, roster.RUN):
         # 差し戻しを使い切った: 止まるのは通すが、知られずに止まらないよう依頼元へ 1 度だけ知らせる（数を上限より 1 つ進めて、2 度は知らせない）
         try:
             stalled(attrs, os.path.dirname(config.path_of(attrs.get("config"), os.environ)), company_of)
@@ -2336,7 +1043,7 @@ def stop_reason(payload, cwd, attrs, tmp_dir=None, company_of=None):
     if reason is None and attrs.get("delivered") == attrs["ask"]:
         # 結果報告の後: ブランチをメインブランチに入れずに、か畳む部署が終わりの印を打たずに、ターンを終えて残らない（leftover）。数えるのは別の控え
         path, count = read_sent_back(payload, f"{attrs['ask']}-after", tmp_dir)
-        reason = stop_after(payload, cwd, attrs, count, os.path.dirname(config.path_of(attrs.get("config"), os.environ)), gitx,
+        reason = endings.stop_after(payload, cwd, attrs, count, os.path.dirname(config.path_of(attrs.get("config"), os.environ)), gitx,
                             rearm=lambda: pathlib.Path(path).unlink(missing_ok=True), gh=ghx)   # gh の口も呼ぶ時に引く（試験は偽物に替える）
     if reason is None:
         return None

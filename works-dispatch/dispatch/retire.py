@@ -37,6 +37,7 @@ from ports import chat, term  # noqa: E402
 import config  # noqa: E402
 import gitx  # noqa: E402
 import orders  # noqa: E402
+import endings  # noqa: E402
 import roster  # noqa: E402
 from nodes import clean, deliver, launch, provision, wake  # noqa: E402
 
@@ -45,7 +46,7 @@ STOP_LOOKS = 20
 
 
 def retire(a, ports, cwd, rows, reasons, task=None):
-    """--retire。rows は dispatch._department_rows、reasons は dispatch.DEPT_REASONS。task は dispatch._task（部署を立てる道。
+    """--retire。rows は cleans._department_rows、reasons は cleans.DEPT_REASONS。task は deptstart._task（部署を立てる道。
     渡せば、per-ask の受け持ちの素の名前の部署の順番待ちをタスクごとの部署へ回す。spread）。終了の値（2 は確かめで断った）。"""
     common = ports.git.common_dir(cwd)
     try:
@@ -107,12 +108,12 @@ def retire(a, ports, cwd, rows, reasons, task=None):
     if ask and attrs.get("delivered") != ask:
         return kept(f"結果報告していないタスク（タスク番号 {ask}）が在る", 2)
     parked = None   # 入れずに origin に残したブランチ（メインブランチに入っていないが、origin に同じ先頭が在る）
-    merged = []   # 先頭を含むマージ済みの PR（orders.merged_into。ほかの部署のブランチへ squash で入った部署の成果の在りか）
+    merged = []   # 先頭を含むマージ済みの PR（endings.merged_into。ほかの部署のブランチへ squash で入った部署の成果の在りか）
     held = kept_here(before, ports)   # 部署の先頭を持つ手元のほかのブランチ（控え）
     if held or before["reason"] == "waiting":
         pass   # 回答待ちだけが残す訳なら畳む（返事は受信箱に届き、--todo で追える。--clean の一覧と --done は残す）
     elif before["reason"] == "not_merged":
-        merged = orders.merged_into(path, attrs, ports.git, ports.gh)
+        merged = endings.merged_into(path, attrs, ports.git, ports.gh)
         parked, why = on_origin(before, ports.git, merged)
         if not parked:
             return kept(why, 2)
@@ -240,7 +241,7 @@ def kept_here(row, ports):
 
 def on_origin(row, g, merged=()):
     """メインブランチに入っていない部署の行（reason が not_merged）の先頭が、origin のどれかのブランチに在るか（parked_on。merged は
-    orders.merged_into の並び）。(ブランチ, None) か (None, 残す訳)。手元の origin/* の控えは古いことがあるので、origin に問い合わせる。"""
+    endings.merged_into の並び）。(ブランチ, None) か (None, 残す訳)。手元の origin/* の控えは古いことがあるので、origin に問い合わせる。"""
     branch = row["branch"]
     try:
         there = parked_on(row["path"], row["pr_head"], branch, g, fetch=True, merged=merged)
@@ -264,7 +265,7 @@ def parked_on(path, sha, branch, g, fetch=False, merged=()):
     返す。ほかはブランチの名前の順で、メインブランチは最後。無ければ None。origin を読めなければ GitError。fetch なら、手元に無い先頭を取ってから比べる（書く口）。
     部署の PR が main でなくほかの部署のブランチに入り（積み重ねた PR）、GitHub が head のブランチを消しても、成果はそのブランチに
     残る（2026-10-29、guided-resolver の #2240 が feat/design-doc-writing-form に入り、--retire が push を求めた。タスク番号 5f175e）。
-    squash で入った形（sha がどこからも辿れない）は、merged（orders.merged_into の (PR の番号, マージ先のブランチ) の並び）のマージ先が
+    squash で入った形（sha がどこからも辿れない）は、merged（endings.merged_into の (PR の番号, マージ先のブランチ) の並び）のマージ先が
     origin に在れば、そのブランチを返す（2026-11-01、guided-resolver の #2280 が feat/llm-provider-switch に squash で入り、
     --retire が push を求めた。タスク番号 bc8c0b）。"""
     heads = g.remote_heads(path)

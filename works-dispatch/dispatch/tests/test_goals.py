@@ -14,6 +14,7 @@ import unittest
 from . import schemacheck
 from .worlds import FlowWorld
 import dispatch
+import deptstart
 import goals
 import orders
 from nodes import deliver, provision, wake
@@ -641,7 +642,7 @@ class AskUnder(FlowWorld, unittest.TestCase):
         self.put_goal()
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = orders.ask(self.ask_args(ask="調べ", text="調べて"), self.ports, self.src, dispatch._task)
+            rc = orders.ask(self.ask_args(ask="調べ", text="調べて"), self.ports, self.src, deptstart._task)
         self.assertEqual(rc, 0, buf.getvalue())
         self.assertEqual(len(self.rows("ask")), 1)
 

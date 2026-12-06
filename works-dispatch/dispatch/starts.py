@@ -4,7 +4,7 @@
 --start <受け持ち>（start_now）: 受け持ちを今起動する（コマンド）。受け持ちは名前か「会社/名前」。会社を省けば打った場所の会社。
 --due（due_all）: herdr に開いている会社の、周期（every）の来た受け持ちを全部起動する。何度打っても、周期の来た物だけを 1 回起動する。
   見る時の来たリマインダー（--remind）も、担当者に 1 度だけ知らせる（reminds.notify）。
-  結果報告して main に入ったのに終わりの印（--done）の無い畳む部署も、引数なしの dispatch と同じ決まり（dispatch._fold_departments）で片付ける。
+  結果報告して main に入ったのに終わりの印（--done）の無い畳む部署も、引数なしの dispatch と同じ決まり（catchups._fold_departments）で片付ける。
   刻むのはタスクと結果報告（due_later）: 入口の --ask と --deliver が通るたびに、--due を会話から切り離して裏で打つ（タスク番号の設計の 9 章）。
   タスクも結果報告も来ない間も刻みたい人は、手元の OS の予定（macOS の launchd・Linux の cron か systemd の timer・Windows のタスク
   スケジューラ）に、例えば 10 分ごとに --due を打たせる。
@@ -191,7 +191,7 @@ def _due_lock(inbox):
 
 def due_all(a, ports, task, fold=None):
     """--due。周期の来た受け持ちを全部起動する。終了の値（0 起動できなかった物が無い・1 1 つでも起動できなかった）。
-    fold（会社の代表の clone を受けて報告の行を返す関数。dispatch._fold_company）が在れば、同じ錠の中で、結果報告して main に入ったのに
+    fold（会社の代表の clone を受けて報告の行を返す関数。catchups._fold_company）が在れば、同じ錠の中で、結果報告して main に入ったのに
     終わりの印（--done）の無い畳む部署を、引数なしの dispatch と同じ決まりで片付ける（片付けの行は報告の最後に足すだけで、終了の値を変えない）。"""
     try:
         _, _, _, _, companies, settings, notes = roster.survey(a.config, ports)

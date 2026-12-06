@@ -12,7 +12,7 @@ from unittest import mock
 
 from . import scratch, test_deliver
 import claudex
-import dispatch
+import deptstart
 import limit_hook
 import move
 from nodes import deliver, launch, provision, role, wake
@@ -64,7 +64,7 @@ class Move(unittest.TestCase):
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "ask": "q1", "boss": "desk", "boss-inbox": self.inbox,
                                               "job": "d"}, self.g)
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.stopped, [("c1", "d")])   # 前の会話を前のアカウントで止めてから
@@ -93,7 +93,7 @@ class Move(unittest.TestCase):
             return stop(cdir, job)
         self.ports.stop_session = handed_then_stopped
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ")
         self.assertEqual(rc, 0, out)
         (got,) = seen
@@ -105,19 +105,19 @@ class Move(unittest.TestCase):
         # 前の会話が作業場の git の場所に書いた引継ぎ（handoff.md）に、最初の文が触れず、移った先の会話が読み落としえた（タスク番号 f39d00）
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "ask": "q1", "boss-inbox": self.inbox, "job": "d"}, self.g)
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             self.assertEqual(self.main(self.src, "--move", "調べ")[0], 0)
         self.assertNotIn(wake.HANDOFF, seen[0]["brief"])   # 書いていなければ触れない
         handoff = os.path.join(self.g.git_dir(self.place), wake.HANDOFF)
         pathlib.Path(handoff).write_text("# 引継ぎ\n", encoding="utf-8")
         provision.mark(self.place, self.src, {"job": "d"}, self.g)
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             self.assertEqual(self.main(self.src, "--move", "調べ")[0], 0)
         kept = [n for n in os.listdir(self.g.git_dir(self.place)) if n.startswith("handoff-")]
         self.assertEqual(len(kept), 1, kept)   # 指した引継ぎは時刻の名前に退ける
         self.assertIn(f"前の会話が書いた引継ぎ {os.path.join(self.g.git_dir(self.place), kept[0])}（", seen[1]["brief"])
         self.assertFalse(os.path.exists(handoff))
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             self.assertEqual(self.main(self.src, "--move", "調べ")[0], 0)
         self.assertNotIn("前の会話が書いた引継ぎ", seen[2]["brief"])   # 後の --move は、前のタスクの引継ぎを指さない
 
@@ -142,14 +142,14 @@ class Move(unittest.TestCase):
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "session": "s-dept", "account": "a1"}, self.g)
         seen, task = self.fake_task(rc=1)
         listed = self.ports.list_sessions
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ")   # 移る先に同じ名前の会話が見える（窓につなぐ所だけ落ちた）
         self.assertEqual(rc, 1, out)
         self.assertEqual([w for w in self.ports.term.writes if w[0] == "run"], [])   # 2 つ立てない
         self.ports.term.writes.clear()
         provision.mark(self.place, self.src, {"job": "d", "session": "s-dept", "account": "a1"}, self.g)
         self.ports.list_sessions = lambda cdir, include_done=False: [] if cdir and cdir.endswith("c2") else listed(cdir, include_done)
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ")
         self.assertEqual(rc, 1, out)
         self.assertEqual([w[2] for w in self.ports.term.writes if w[0] == "run"], ["claude-a1 attach d"])
@@ -169,7 +169,7 @@ class Move(unittest.TestCase):
     def attach_comes_back(self, fails=0):
         """attach を打つと窓に会話が戻る形（裏で止めた会話を起動し直す orders.restart_quiet が通る）。初めの fails 回は戻らない。
         戻らない回は、前にシェルが居る（talking に足さない）のに加え、画面の終わりに「Session … has exited.」を出す。Windows では
-        orders.live_window と、orders.revive の戻ったかの見直しが前のシェルを見ず、画面の終わりで見分けるので、シェルだけでは
+        convos.live_window と、convos.revive の戻ったかの見直しが前のシェルを見ず、画面の終わりで見分けるので、シェルだけでは
         戻ったと読まれる（タスク 03acf2）。"""
         h, real_run, real_read, tries, gone = self.ports.term, self.ports.term.run, self.ports.term.read, [], set()
 
@@ -210,7 +210,7 @@ class Move(unittest.TestCase):
         self.ports.term.screen = self.READY
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "ask": "q1", "rest": "s-dept"}, self.g)
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-limited")
         self.assertEqual(rc, 0, out)
         self.assertEqual((seen, self.stopped), ([], [("c1", "d")]))   # 移さず、同じアカウントのまま裏で止めて attach で戻す
@@ -241,7 +241,7 @@ class Move(unittest.TestCase):
         self.ports.term.screen = self.READY
         self.attach_comes_back()
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-limited")
         self.assertEqual(rc, 0, out)
         self.assertIn("一時の混み合いと見る", out)
@@ -256,7 +256,7 @@ class Move(unittest.TestCase):
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d"}, self.g)
         seen, task = self.fake_task()
         self.ports.on_sleep = self.ends_well_after(seen)
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-limited")
         self.assertEqual(rc, 0, out)
         self.assertIn("移れるアカウントが無い", out)
@@ -385,7 +385,7 @@ class Move(unittest.TestCase):
         self.ports.limits_seq = [{"a1": full, "a2": full}, {"a1": full, "a2": {"five_hour": {"used_percentage": 0}}}]
         self.ports.term.agent = lambda pane: {"agent": "claude", "agent_status": "working" if self.ports.slept else "idle"}
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-limited")
         self.assertEqual(rc, 0, out)
         self.assertIn("もう動いている", out)
@@ -409,7 +409,7 @@ class Move(unittest.TestCase):
         def task(*args, **kw):
             return first(*args, **kw) if len(seen) == 0 else first(*args, **kw) and 0   # 初めの起動だけ落ちる
         self.ports.on_sleep = self.ends_well_after(seen, 2)
-        with mock.patch.object(move.roster, "survey", flaky), mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(move.roster, "survey", flaky), mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-limited")
         self.assertEqual(rc, 0, out)
         self.assertIn("見直せなかった", out)
@@ -465,7 +465,7 @@ class Move(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("アカウント a1 のまま起動し直す", out)
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--account", "a1")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.stopped, [("c1", "d")])
@@ -486,7 +486,7 @@ class Move(unittest.TestCase):
         self.assertIn("アカウント a1 のまま起動し直す", out)
         self.assertNotIn(role.OWN_MODEL, self.g.worktree_attrs(self.place))   # --dry-run では書かない
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--model", "opus", "--effort", "medium")
             self.assertEqual(rc, 0, out)
             (got,) = seen
@@ -516,7 +516,7 @@ class Move(unittest.TestCase):
         h = self.ports.term
         h.screen = "─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--account", "a1")   # 待ち受けの跡が無ければ知らせない（届かない）
             self.assertEqual(rc, move.NOT_NOW, out)
             self.assertIn("待ち受けの跡が無い", out)
@@ -563,7 +563,7 @@ class Move(unittest.TestCase):
     def test_if_changed_restarts_a_fresh_department_on_the_same_account_when_the_model_changed(self):
         self.changed_world(role.launch_key(None))
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.stopped, [("c1", "d")])
@@ -587,7 +587,7 @@ class Move(unittest.TestCase):
                      encoding="utf-8")
         self.changed_world(role.launch_key(None))
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
             self.assertEqual(rc, 0, out)
             self.assertEqual(seen[-1]["ns"].only_account, "a1")
@@ -617,7 +617,7 @@ class Move(unittest.TestCase):
         provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "ask": "q1", "rest": "s-dept"}, self.g)
         self.attach_comes_back()
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-limited")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.stopped, [("c1", "d")])   # 止まった会話を裏で止めて、同じアカウントで attach で戻す（移さない）
@@ -627,7 +627,7 @@ class Move(unittest.TestCase):
     def test_if_changed_keeps_the_talk_when_the_values_are_the_same_or_it_carries_its_talk(self):
         self.changed_world(role.launch_key({"model": "opus"}))
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
             self.assertEqual(rc, 0, out)
             self.assertIn("起動し直さない", out)
@@ -655,7 +655,7 @@ class Move(unittest.TestCase):
         self.ports.limits_seq = [{"a1": {"five_hour": {"used_percentage": 94, "resets_at": far}, "seven_day": {"used_percentage": 50}},
                                   "a2": {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}}]
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
         self.assertEqual(rc, 0, out)
         (got,) = seen
@@ -674,7 +674,7 @@ class Move(unittest.TestCase):
         cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
         self.ports.limits_seq = [{"a1": hot, "a2": cool}, {"a1": hot, "a2": cool}]
         seen, task = self.fake_task(rc=1)
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
             self.assertEqual(rc, 1, out)
             self.assertEqual(self.g.worktree_attrs(self.place)[wake.MOVE_KEPT], "a2")
@@ -692,7 +692,7 @@ class Move(unittest.TestCase):
         cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
         self.ports.limits_seq = [{"a1": hot, "a2": cool}]
         seen, task = self.fake_task(rc=1)
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
         self.assertEqual(rc, 1, out)
         self.assertEqual(self.g.worktree_attrs(self.place)[wake.MOVE_KEPT], "a2,a3")
@@ -708,7 +708,7 @@ class Move(unittest.TestCase):
         full = {"five_hour": {"used_percentage": 100, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
         self.ports.limits_seq = [{"a1": hot, "a2": cool}, {"a1": full, "a2": cool}, {"a1": full, "a2": cool}]   # --if-changed は控えを読む前に断る
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
             self.assertEqual(rc, 0, out)
             self.assertIn(move.UNBRANCHED, out)
@@ -734,7 +734,7 @@ class Move(unittest.TestCase):
         self.ports.limits_seq = [{"a1": hot, "a2": {"five_hour": {"used_percentage": 93}, "seven_day": {"used_percentage": 1}}},
                                  {"a1": soon, "a2": cool}]
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
             self.assertEqual(rc, 0, out)
             self.assertIn("ほかのアカウントが無いので移さない", out)
@@ -757,7 +757,7 @@ class Move(unittest.TestCase):
         self.assertEqual(self.g.worktree_attrs(self.place)[wake.MOVE_TO], "a2")
         h.agent = lambda pane: {"agent": "claude", "agent_status": "idle"}
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")   # 使用率は分からなくても、名指しで移す
         self.assertEqual(rc, 0, out)
         (got,) = seen
@@ -784,7 +784,7 @@ class Move(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn(move.SAME, out)
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
         self.assertEqual(rc, 0, out)
         (got,) = seen
@@ -804,7 +804,7 @@ class Move(unittest.TestCase):
         self.ports.limits_seq = [{"a1": full, "a2": cool}]
         provision.mark(self.place, self.src, {wake.MOVE_TO: "a1"}, self.g)
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
         self.assertEqual(rc, 0, out)
         self.assertIn("同じアカウントのまま起動し直さない", out)
@@ -936,7 +936,7 @@ class Move(unittest.TestCase):
         h = self.ports.term
         h.screen = "─" * 20 + "\n❯ /clear [name]\n" + "─" * 20
         seen, task = self.fake_task()
-        with mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--account", "a1")
             self.assertEqual(rc, move.NOT_NOW, out)   # 前の会話で打った物は、人の字と同じに見る
             provision.mark(self.place, self.src, {wake.CLEAR_TYPED: "s1"}, self.g)

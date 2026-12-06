@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stop のフック（裏で走る）: 会社の形が、前に表示を揃えた時から替わっていたら、その会社の部署と本社の属性と herdr の表示を
-揃え直す（--sync と同じ中身を、その会社の分だけ。dispatch.sync_companies）。
+揃え直す（--sync と同じ中身を、その会社の分だけ。shapes.sync_companies）。
 
 会社の形（.claude/company.toml）の役の名前・fresh・会社の名前を替えても、herdr の表示（ペインの表示名・札・作業場の名前）は、
 誰かが手で --sync を打つまで古いまま残った（my_notes で役の名前を 窓口 → 段取り に替えたとき。2026-10-17）。会社の形は origin の
@@ -40,8 +40,9 @@ def mark_path(common):
 
 
 def _sync(config_path, root):
-    import dispatch   # 替わったときだけ読む（全部の部品を読むので重い）
-    return dispatch.sync_companies(config_path, dispatch.Ports(), only=root)
+    import shapes   # 替わったときだけ読む（会社を読む部品と外への口の束を読むので重い）
+    import wiring
+    return shapes.sync_companies(config_path, wiring.Ports(), only=root)
 
 
 def run(payload, env=os.environ, sync=_sync):

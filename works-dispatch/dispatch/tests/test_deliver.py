@@ -18,6 +18,10 @@ from .worlds import FlowWorld
 import gitx
 import claudex
 import orders
+import delivers
+import says
+import endings
+import convos
 import roster
 import retire
 import wake_hook
@@ -525,7 +529,7 @@ class StopVerdict(unittest.TestCase):
 
 
 class AskerRoute(unittest.TestCase):
-    """待ち受けの居ない依頼元へ結果報告の知らせを置く先（orders.asker_route）。部署は「会社/名前」、役の無い作業場は場所の鍵、本社の役の
+    """待ち受けの居ない依頼元へ結果報告の知らせを置く先（says.asker_route）。部署は「会社/名前」、役の無い作業場は場所の鍵、本社の役の
     無い会話と名前の無い部署には待ち受けが張られないので None（タスク番号 7714db）。"""
 
     def setUp(self):
@@ -542,17 +546,17 @@ class AskerRoute(unittest.TestCase):
         head = {"path": "/r", "attrs": {"session": "s0"}, "head_office": True}
         nameless = {"path": "/w/x", "attrs": {"role": "調べ役", "session": "s2"}}
         companies = self.company(dept, plain, head, nameless)
-        got = orders.asker_route("s1", None, companies, self.ports)
+        got = says.asker_route("s1", None, companies, self.ports)
         self.assertEqual((got["to"], got["plain"], got["inbox"]), ("co/調べ", False, deliver.inbox_of("/r/.git")))
-        got = orders.asker_route("s9", {"cwd": "/w/pr"}, companies, self.ports)   # 会話の id で引けなければ、場所で引く
+        got = says.asker_route("s9", {"cwd": "/w/pr"}, companies, self.ports)   # 会話の id で引けなければ、場所で引く
         self.assertEqual((got["to"], got["plain"]), (wake.place_address("/r/.git/worktrees/pr"), True))
-        self.assertIsNone(orders.asker_route("s0", None, companies, self.ports))   # 本社の役の無い会話
-        self.assertIsNone(orders.asker_route("s9", {"cwd": "/r"}, companies, self.ports))
-        self.assertIsNone(orders.asker_route("s2", None, companies, self.ports))   # 名前の無い部署
-        self.assertIsNone(orders.asker_route("s9", None, companies, self.ports))   # 見つからない
-        got = orders.asker_route("s9", {"cwd": "/w/pr/src"}, companies, self.ports)   # 作業場の中のフォルダで動く会話も引く
+        self.assertIsNone(says.asker_route("s0", None, companies, self.ports))   # 本社の役の無い会話
+        self.assertIsNone(says.asker_route("s9", {"cwd": "/r"}, companies, self.ports))
+        self.assertIsNone(says.asker_route("s2", None, companies, self.ports))   # 名前の無い部署
+        self.assertIsNone(says.asker_route("s9", None, companies, self.ports))   # 見つからない
+        got = says.asker_route("s9", {"cwd": "/w/pr/src"}, companies, self.ports)   # 作業場の中のフォルダで動く会話も引く
         self.assertEqual(got["to"], wake.place_address("/r/.git/worktrees/pr"))
-        self.assertIsNone(orders.asker_route("s9", {"cwd": "/w/prx"}, companies, self.ports))   # 名前の頭が同じだけの別のフォルダ
+        self.assertIsNone(says.asker_route("s9", {"cwd": "/w/prx"}, companies, self.ports))   # 名前の頭が同じだけの別のフォルダ
 
     def test_post_with_a_listener_on_the_route_does_not_restart(self):
         # 依頼元の名前（company.boss）と違う宛先に待ち受けが居れば、その待ち受けが渡し、会話を起動し直さない
@@ -562,10 +566,10 @@ class AskerRoute(unittest.TestCase):
         route = {"company": {"name": "co", "root": "/r"}, "dept": dept, "to": "co/調べ", "inbox": inbox,
                  "place": "/r/.git/worktrees/dept", "plain": False}
         with mock.patch.object(orders.wake, "listening", return_value={"names": ["co/調べ"]}), \
-                mock.patch.object(orders, "restart_quiet") as restart, mock.patch.object(orders, "revive") as revive, \
-                mock.patch.object(orders, "start_reading"):
+                mock.patch.object(orders, "restart_quiet") as restart, mock.patch.object(convos, "revive") as revive, \
+                mock.patch.object(convos, "start_reading"):
             self.ports.now = lambda: 100.0
-            said = orders.post_to_asker(route, "a1", "/x.md", "結果報告です", "P1", (), self.ports, {}, [])
+            said = says.post_to_asker(route, "a1", "/x.md", "結果報告です", "P1", (), self.ports, {}, [])
         self.assertEqual(said, "待ち受けが渡す")
         restart.assert_not_called()
         revive.assert_not_called()
@@ -609,11 +613,11 @@ class Flow(FlowWorld, unittest.TestCase):
         old = {"kind": "background", "sessionId": "s-old", "id": "o", "cwd": self.place, "name": "調べ", "state": "done", "startedAt": 9}
         talk = {"kind": "background", "sessionId": "s-now", "id": "n", "cwd": self.place, "name": "調べ", "state": "working", "startedAt": 1}
         here = {"attrs": {"name": "調べ"}, "path": self.place}
-        self.assertEqual(orders.place_talk(here, {"a1": [old, talk]})[1]["id"], "n")   # 動いている物を先に
-        self.assertEqual(orders.place_talk({**here, "attrs": {"name": "調べ", "account": "a2"}}, {"a1": [talk]}), None)
-        self.assertIsNone(orders.place_talk({**here, "head_office": True}, {"a1": [talk]}))   # 本社は選ばない
+        self.assertEqual(convos.place_talk(here, {"a1": [old, talk]})[1]["id"], "n")   # 動いている物を先に
+        self.assertEqual(convos.place_talk({**here, "attrs": {"name": "調べ", "account": "a2"}}, {"a1": [talk]}), None)
+        self.assertIsNone(convos.place_talk({**here, "head_office": True}, {"a1": [talk]}))   # 本社は選ばない
         self.ports.list_sessions = lambda cdir, include_done=False: []   # 一覧にも無ければ、今までどおり立て直しを頼む
-        pane, said = orders.revive({"attrs": {}, "path": self.place, "panes": []}, [], self.ports, {})
+        pane, said = convos.revive({"attrs": {}, "path": self.place, "panes": []}, [], self.ports, {})
         self.assertIsNone(pane)
         self.assertIn("company.session", said)   # 戻せない訳は、無い属性の名前で言う
 
@@ -691,17 +695,17 @@ class Flow(FlowWorld, unittest.TestCase):
 
     def test_nudge_lines_differ_by_time(self):
         # 促しの 1 行は時刻で前の促しと字を分ける
-        import orders
-        self.assertNotEqual(orders.nudge_line("X", "desk", 1_000_000)[:20], orders.nudge_line("X", "desk", 1_000_007)[:20])
+        import convos
+        self.assertNotEqual(convos.nudge_line("X", "desk", 1_000_000)[:20], convos.nudge_line("X", "desk", 1_000_007)[:20])
 
     def test_exited_line_on_the_screen_counts_as_fallen(self):
         # Windows では前のプロセスを見る口が当てにならないので、画面の「Session … has exited.」でも見分ける
         orders = __import__("orders")
         self.ports.term.screen = "Session d has exited.\nPS C:\\w> "
         dept = {"panes": [{"pane_id": self.window, "agent": "claude"}]}
-        self.assertIsNone(orders.live_window(dept, self.ports))
+        self.assertIsNone(convos.live_window(dept, self.ports))
         self.ports.term.screen = "> 作業中"
-        self.assertEqual(orders.live_window(dept, self.ports), self.window)
+        self.assertEqual(convos.live_window(dept, self.ports), self.window)
 
     def test_tree_says_a_fallen_department_has_no_talk_in_its_window(self):
         # PC の再起動で窓がシェルだけになった結果報告済みの部署が「終わった … 窓 あり」と出続けた（2026-11-01、guided-resolver。タスク番号 29b389）
@@ -729,8 +733,8 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("--nudge 調べ", nodes_tree.away_note(dept))
         self.assertEqual([w for w in self.ports.term.writes if w[0] in ("run", "prompt")], [], "--tree が窓に打った")
         dept = {**dept, "panes": []}
-        self.assertFalse(orders.talk_away(dept, self.ports))                          # 窓の無い部署は「窓 なし」のまま
-        self.assertFalse(orders.talk_away({**dept, "head_office": True, "panes": [{"pane_id": self.window}]}, self.ports))  # 本社
+        self.assertFalse(convos.talk_away(dept, self.ports))                          # 窓の無い部署は「窓 なし」のまま
+        self.assertFalse(convos.talk_away({**dept, "head_office": True, "panes": [{"pane_id": self.window}]}, self.ports))  # 本社
 
     @unittest.skipIf(os.name == "nt", "Windows では前に居るプロセスを見ない（test_exited_line_on_the_screen_counts_as_fallen）")
     def test_tree_says_no_talk_even_if_herdr_keeps_the_mark(self):
@@ -876,7 +880,7 @@ class Flow(FlowWorld, unittest.TestCase):
         # 部署の名前（company.name）が無ければ待ち受けの宛先が作れないので、促しの 1 行を「会社/None」宛てに置かない
         provision.mark(self.place, self.src, {"ask": "20261016-000000-aaaaaa", "boss": "desk"}, self.g)
         dept = {"path": self.place, "attrs": self.g.worktree_attrs(self.place)}
-        said = orders.nudge_notice(dept, None, self.inbox, self.ports)
+        said = convos.nudge_notice(dept, None, self.inbox, self.ports)
         self.assertIn("部署の名前（company.name）が無い", said[0])
         self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == wake.SAY], [])
 
@@ -986,8 +990,8 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(self.g.worktree_attrs(self.place).get("boss"), "desk")
 
     def test_the_command_handed_to_the_department_is_quoted_with_forward_slashes(self):
-        self.assertNotIn("\\", orders.RUN)
-        self.assertTrue(orders.RUN.endswith("/dispatch.py") or orders.RUN.endswith("/dispatch.py'"))
+        self.assertNotIn("\\", roster.RUN)
+        self.assertTrue(roster.RUN.endswith("/dispatch.py") or roster.RUN.endswith("/dispatch.py'"))
 
     def test_a_second_ask_waits_in_the_queue_until_the_first_is_delivered(self):
         self.ask_taken("調べ", "--text", "一つ目")
@@ -1516,7 +1520,7 @@ class Flow(FlowWorld, unittest.TestCase):
         def not_started(cfg, repo, a, ports, **kw):
             print(f"部署 {a.task}  {a.branch}  -  no_account（使用率が上限に届かないアカウントが無い）")
             return 0
-        with mock.patch.object(sys.modules["dispatch"], "_task", not_started):
+        with mock.patch.object(sys.modules["deptstart"], "_task", not_started):
             rc, out = self.main(self.src, "--ask", "作業", "--text", "直して", "--task", "直し", "--branch", "b/x")
         self.assertEqual(rc, 1, out)
         (rec,) = deliver.records(self.inbox)
@@ -1526,11 +1530,11 @@ class Flow(FlowWorld, unittest.TestCase):
         # 部署の会話がシェルで本社へ移って頼んでも、依頼元の場所は部署の場所。前は打った場所を書き、--done がこのタスクを見なかった
         self.shape('[[roles]]\nname = "作業"\n')
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-dept"}
-        with mock.patch.object(sys.modules["dispatch"], "_task", lambda *a, **kw: 0):
+        with mock.patch.object(sys.modules["deptstart"], "_task", lambda *a, **kw: 0):
             self.main(self.src, "--ask", "作業", "--text", "直して", "--task", "直し", "--branch", "b/x")
         (rec,) = deliver.records(self.inbox)
         self.assertEqual(rec["from"]["place"], self.place)
-        self.assertTrue(orders.asked_here(rec, self.g.worktree_attrs(self.place), self.place))
+        self.assertTrue(endings.asked_here(rec, self.g.worktree_attrs(self.place), self.place))
 
     def test_model_and_effort_go_to_a_new_department_and_stop_an_ask_to_a_standing_one(self):
         # 部署だけのモデルと effort（my_notes のタスク bd043e）。新しく立てる部署へは --task の道に渡す。立っている部署へのタスクに付けても
@@ -1541,7 +1545,7 @@ class Flow(FlowWorld, unittest.TestCase):
         def started(cfg, repo, a, ports, **kw):
             seen.append((a.task, a.model, a.effort))
             return 0
-        with mock.patch.object(sys.modules["dispatch"], "_task", started):
+        with mock.patch.object(sys.modules["deptstart"], "_task", started):
             self.main(self.src, "--ask", "作業", "--text", "直して", "--task", "直し", "--branch", "b/x", "--model", "opus",
                       "--effort", "medium")
         self.assertEqual(seen, [("直し", "opus", "medium")])
@@ -1559,7 +1563,7 @@ class Flow(FlowWorld, unittest.TestCase):
         def failed(cfg, repo, a, ports, **kw):
             print(f"claude が起動しなかった（exit 1）\n部署 {a.task}  {a.branch}  p1  launch_failed\n- ペイン 1（x）")
             return 1
-        with mock.patch.object(sys.modules["dispatch"], "_task", failed):
+        with mock.patch.object(sys.modules["deptstart"], "_task", failed):
             rc, out = self.main(self.src, "--ask", "作業", "--text", "直して", "--task", "直し", "--branch", "b/x")
         self.assertEqual(rc, 1, out)
         (rec,) = deliver.records(self.inbox)
@@ -1867,7 +1871,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("見つからない", out)
         notice, record = deliver.records(self.inbox)[-2:]   # 打ち直しの分
-        self.assertEqual((record["status"], record["kind"]), (orders.POSTED, "deliver"))
+        self.assertEqual((record["status"], record["kind"]), (delivers.POSTED, "deliver"))
         self.assertTrue(pathlib.Path(record["file"]).is_file())
         self.assertEqual((notice["kind"], notice["to"], notice["file"]), ("deliver", wake.address("src", "desk"), record["file"]))
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], self.g.worktree_attrs(self.place)["ask"])
@@ -1883,7 +1887,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("待ち受けが張られない", out)
         (n,) = self.deliver_notices()
         self.assertEqual(n["to"], wake.address("src", "desk"))
-        self.assertEqual(deliver.records(self.inbox)[-1]["status"], orders.POSTED)
+        self.assertEqual(deliver.records(self.inbox)[-1]["status"], delivers.POSTED)
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], self.g.worktree_attrs(self.place)["ask"])
 
     def test_deliver_with_no_asker_name_fails_and_does_not_close_the_ask(self):
@@ -1908,7 +1912,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("依頼元は会話でなく名前だけ", out)
         (n,) = self.deliver_notices()
         self.assertEqual(n["to"], wake.address("src", "工場の版の見張り"))
-        self.assertEqual(deliver.records(self.inbox)[-1]["status"], orders.POSTED)
+        self.assertEqual(deliver.records(self.inbox)[-1]["status"], delivers.POSTED)
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], self.g.worktree_attrs(self.place)["ask"])
 
     def test_each_delivery_gets_its_own_file(self):

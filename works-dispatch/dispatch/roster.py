@@ -5,6 +5,9 @@ orders.py から下ろした（orders.py と reorg.py が互いを import する
 """
 
 import os
+import pathlib
+import shlex
+import sys
 
 import config
 from nodes import provision, tree
@@ -13,7 +16,7 @@ from ports import chat, term
 
 def load_accounts(config_path, notes):
     """dispatch の設定を読む。(設定か None, アカウントの並び, 設定のパス)。読めなければ既定のアカウント 1 つとして見て、設定のファイルが
-    在れば読めない訳を notes に足す（survey と dispatch.survey_companies の読み方）。"""
+    在れば読めない訳を notes に足す（survey と shapes.survey_companies の読み方）。"""
     path = config.path_of(config_path, os.environ)
     try:
         cfg = config.load(config_path, os.environ, missing_ok=True)
@@ -25,7 +28,7 @@ def load_accounts(config_path, notes):
 
 
 def survey(config_path, ports):
-    """herdr に開いている会社と部署を読む（dispatch.survey_companies と同じ読み方）。(設定か None, アカウントの並び, 会話の一覧, ペイン,
+    """herdr に開いている会社と部署を読む（shapes.survey_companies と同じ読み方）。(設定か None, アカウントの並び, 会話の一覧, ペイン,
     会社の並び, 設定の置き場, 注記)。herdr を読めなければ term.Error。"""
     notes = []
     cfg, accounts_, path = load_accounts(config_path, notes)
@@ -50,7 +53,7 @@ def survey(config_path, ports):
 
 def companies_of(roots, panes, sessions_, settings, ports, notes):
     """会社のルートの並び（tree.roots）から、会社ごとの部署を組み立てる（tree.build）。worktree を並べられない会社は部署を空にし、
-    訳を notes に足す（survey と dispatch.survey_companies が同じ読み方をする）。"""
+    訳を notes に足す（survey と shapes.survey_companies が同じ読み方をする）。"""
     places_of = {}
     for root in roots:
         try:
@@ -77,3 +80,11 @@ def place_name(here, sid, ports):
     place, common = ports.git.git_dir(here), ports.git.common_dir(here)
     desk = provision.desk_seat(place, common, attrs)
     return attrs["name"] if not desk or (sid and attrs.get("session") == sid) or ports.same_process(attrs.get("pid")) else None
+
+
+DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
+
+
+# 部署に「この字で返せ」と渡す dispatch.py の起動コマンド。今動いている Python で、パスは / 区切りで引用符を付ける
+# （Windows の Claude Code の Bash のツールは Git Bash で、\ と空白のパスがそのままでは崩れ、python3 が無いこともある）
+RUN = " ".join(shlex.quote(pathlib.Path(x).as_posix()) for x in (sys.executable, DISPATCH_PY))

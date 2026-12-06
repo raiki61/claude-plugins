@@ -23,6 +23,7 @@ from unittest import mock
 
 from . import DISPATCH  # noqa: F401
 import dispatch
+import shapes
 import ghx
 import gitx
 import herdr as real_herdr
@@ -1277,24 +1278,24 @@ class DryRun(LandCase):
     def test_the_entry_passes_dry_run_to_land(self):
         got = {}
         with mock.patch.object(dispatch.config, "load", lambda *a, **k: None), \
-                mock.patch.object(dispatch, "_department_repo", lambda cfg, r, ports, cwd: "repo"), \
+                mock.patch.object(shapes, "_department_repo", lambda cfg, r, ports, cwd: "repo"), \
                 mock.patch.object(dispatch.landing, "main", lambda *a, **k: got.update(k) or 0):
             self.assertEqual(dispatch.main(["--land", "a", "--dry-run"], ports=type("P", (), {"cwd": lambda self: "/"})()), 0)
         self.assertTrue(got.get("dry_run"))
 
 
 class Tell(unittest.TestCase):
-    """landing.tell は --say と同じ口（orders.say）に、部署の名前と文を渡し、出した行を返す。"""
+    """landing.tell は --say と同じ口（says.say）に、部署の名前と文を渡し、出した行を返す。"""
 
     def test_tell_hands_the_text_to_say(self):
-        import orders
+        import says
         seen = []
 
         def say(a, ports, cwd):
             seen.append((a.say, a.text, a.from_name, a.config, cwd))
             print("ログに置いた")
             return 0
-        with mock.patch.object(orders, "say", say):
+        with mock.patch.object(says, "say", say):
             self.assertEqual(landing.tell("a", "直して", "/c.toml", object(), "/w"), (0, "ログに置いた"))
         self.assertEqual(seen, [("a", "直して", "--land", "/c.toml", "/w")])
 
@@ -1696,7 +1697,7 @@ class Queue(LandCase):
         self.assertIn("- は指定を消すとき", out.getvalue())
         with contextlib.redirect_stdout(io.StringIO()) as out, \
                 mock.patch.object(dispatch.config, "load", lambda *a, **k: None), \
-                mock.patch.object(dispatch, "_department_repo", lambda cfg, r, ports, cwd: "repo"):
+                mock.patch.object(shapes, "_department_repo", lambda cfg, r, ports, cwd: "repo"):
             self.assertEqual(dispatch.main(["--land-order", "--land", "a"], ports=type("P", (), {"cwd": lambda self: "/"})()), 2)
         self.assertIn("--land-order はほかの入口", out.getvalue())
 
@@ -1800,7 +1801,7 @@ class QueueRun(LandCase):
         ports.cwd = lambda: self.w.source
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \
                 mock.patch.object(dispatch.config, "load", lambda *a, **k: None), \
-                mock.patch.object(dispatch, "_department_repo", lambda cfg, r, ports, cwd: self.repo):
+                mock.patch.object(shapes, "_department_repo", lambda cfg, r, ports, cwd: self.repo):
             self.assertEqual(dispatch.main(argv, ports=ports), 3)
         self.assertEqual(os.listdir(self.queue), ["lock"])
 

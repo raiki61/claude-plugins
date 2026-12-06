@@ -87,9 +87,6 @@
  "works-dispatch/dispatch/claudex.py": {
   "rule4": 1
  },
- "works-dispatch/dispatch/dispatch.py": {
-  "rule4": 1
- },
  "works-dispatch/dispatch/landing.py": {
   "rule4": 1
  },
@@ -111,6 +108,9 @@
   "rule4": 3
  },
  "works-dispatch/dispatch/shape_hook.py": {
+  "rule4": 1
+ },
+ "works-dispatch/dispatch/shapes.py": {
   "rule4": 1
  },
  "works-dispatch/dispatch/terms.py": {

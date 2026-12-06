@@ -75,7 +75,7 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 
 DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
-# 会話に「この字で頼め」と渡す dispatch.py の起動コマンド（orders.RUN と同じ作り。この会話のフックは orders を読み込まずに済ませる）
+# 会話に「この字で頼め」と渡す dispatch.py の起動コマンド（roster.RUN と同じ作り。この会話のフックは orders を読み込まずに済ませる）
 RUN = " ".join(shlex.quote(pathlib.Path(x).as_posix()) for x in (sys.executable, DISPATCH_PY))
 
 # 部署でない会話に足す、ほかの会社への頼み方（毎回の起動の量に入るので 1 行に保つ）

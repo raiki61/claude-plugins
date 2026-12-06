@@ -1,5 +1,5 @@
-"""終わりの印（--done。orders.finish_here）と、畳む部署を止めて畳む --retire（retire.py）と、結果報告し終えた部署がターンを終えて残る訳
-（orders.leftover・stop_after）。git（tests/fakegit.py）・gh・herdr・claude は偽物で回す。"""
+"""終わりの印（--done。endings.finish_here）と、畳む部署を止めて畳む --retire（retire.py）と、結果報告し終えた部署がターンを終えて残る訳
+（endings.leftover・stop_after）。git（tests/fakegit.py）・gh・herdr・claude は偽物で回す。"""
 
 import io
 import json
@@ -12,9 +12,13 @@ from unittest import mock
 
 from .worlds import FlowWorld
 import dispatch
+import deptstart
+import cleans
 import ghx
 import gitx
 import orders
+import says
+import endings
 import retire
 from nodes import deliver, provision, wake
 from . import rmtree, scratch
@@ -66,8 +70,8 @@ class RetireWorld(FlowWorld):
         return next((x for x in out.splitlines() if x.startswith(head)), "")
 
     def kind(self):
-        """orders.leftover の種類（結果報告し終えた部署が残る訳。None なら残る訳が無い）。"""
-        got = orders.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh)
+        """endings.leftover の種類（結果報告し終えた部署が残る訳。None なら残る訳が無い）。"""
+        got = endings.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh)
         return got and got[0]
 
     def squash_into_another_branch(self):
@@ -143,10 +147,10 @@ class Retire(RetireWorld, unittest.TestCase):
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
         self.assertIn("返事の来ていないタスクが在る（タスク番号 c2）", out)
-        self.assertEqual(orders.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh), ("waiting", ["c2"]))
+        self.assertEqual(endings.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh), ("waiting", ["c2"]))
         deliver.log(self.inbox, {"kind": "deliver", "id": "d2", "ask": "q1", "status": "sent", "at": 5,   # --again で c2 も担当者にした
                                  "from": {"name": "調べ", "place": self.place}, "holders": [{"holder": "c2", "ask": "c2"}]})
-        self.assertEqual(orders.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh)[0], "finish")
+        self.assertEqual(endings.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh)[0], "finish")
         self.assertEqual(self.main(self.place, "--done")[0], 0)
 
     def test_done_passes_a_department_without_commits_and_refuses_desks_and_residents(self):
@@ -192,11 +196,11 @@ class Retire(RetireWorld, unittest.TestCase):
         rc, out = self.main(self.src, "--retire", "調べ")   # 部署のブランチの stash は控えのブランチに残らない
         self.assertEqual(rc, 2, out)
         self.assertEqual((self.stopped, self.retired()[-1]["status"]), ([], "kept"))
-        self.assertIn(dispatch.DEPT_REASONS["unpushed"], self.g.worktree_attrs(self.place)[wake.RETIRE_KEPT])
+        self.assertIn(cleans.DEPT_REASONS["unpushed"], self.g.worktree_attrs(self.place)[wake.RETIRE_KEPT])
         self.g.stashes.clear()
         self.g.local["backup/dept-a"] = head
         row = self.clean_row()   # 一覧は今までどおり残す（控えを作ったと決めた人が --retire で畳む）
-        self.assertIn(dispatch.DEPT_REASONS["unpushed"], row)
+        self.assertIn(cleans.DEPT_REASONS["unpushed"], row)
         self.assertNotIn("消せる", row)
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
@@ -257,7 +261,7 @@ class Retire(RetireWorld, unittest.TestCase):
         def fail(cfg, repo, ns, ports, **kw):
             made.append(ns.task)
             return 1
-        with mock.patch.object(dispatch, "_task", fail):   # 立てられなければ元の順番待ちに戻り、畳まない
+        with mock.patch.object(deptstart, "_task", fail):   # 立てられなければ元の順番待ちに戻り、畳まない
             rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 2, out)
         self.assertEqual(made, ["調べ：abc123"])
@@ -272,7 +276,7 @@ class Retire(RetireWorld, unittest.TestCase):
             self.g.add_worktree(path, ns.branch, "origin/main")
             provision.mark(path, self.src, {**(kw.get("extra_attrs") or {}), "role": ns.role, "session": "s-new"}, self.g)
             return 0
-        with mock.patch.object(dispatch, "_task", ok):   # 回せたら順番待ちが空になり、そのまま畳む
+        with mock.patch.object(deptstart, "_task", ok):   # 回せたら順番待ちが空になり、そのまま畳む
             rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(wake.queued(self.inbox, place_dir), [], out)
         self.assertNotIn("順番待ちにタスクが在る", out)
@@ -425,7 +429,7 @@ class Retire(RetireWorld, unittest.TestCase):
         del self.g.origin["dept/a"]   # head のブランチは消えた
         self.assertEqual(self.kind(), "unlanded")
         row = self.clean_row()   # 先頭を持つ origin のブランチと、畳む手を出す（入れ先は部署のブランチでないので --land は勧めない）
-        self.assertIn(dispatch.DEPT_REASONS["running"], row)
+        self.assertIn(cleans.DEPT_REASONS["running"], row)
         self.assertIn("feat/x", row)
         self.assertIn("--retire 調べ", row)
         self.assertNotIn("--land 調べ", row)
@@ -442,7 +446,7 @@ class Retire(RetireWorld, unittest.TestCase):
         rc, out = self.main(self.src, "--retire", "調べ")   # GitHub がマージを知らなければ、前と同じく手元の作業として残す
         self.assertEqual(rc, 2, out)
         self.assertEqual((self.stopped, self.retired()[-1]["status"]), ([], "kept"))
-        self.assertIn(dispatch.DEPT_REASONS["unpushed"], self.g.worktree_attrs(self.place)[wake.RETIRE_KEPT])
+        self.assertIn(cleans.DEPT_REASONS["unpushed"], self.g.worktree_attrs(self.place)[wake.RETIRE_KEPT])
         self.ports.gh.merged_into[head] = merged_into
         provision.mark(self.place, self.src, {wake.RETIRE_KEPT: None}, self.g)   # 残した訳が --clean の行に先に出る
         row = self.clean_row()
@@ -458,7 +462,7 @@ class Retire(RetireWorld, unittest.TestCase):
     def test_retire_of_a_department_another_run_already_folded_ends_quietly(self):
         # 同じ部署を畳む回が 2 つ重なり、先の回が作業場を消した後に、後の回が順番待ちを読む（2026-10-30、guided-resolver の
         # 「不具合のissue起こし」の裏の --retire が git_dir の None で落ちた。タスク番号 bc8c0b）
-        rows, calls = dispatch._department_rows, []
+        rows, calls = cleans._department_rows, []
 
         def then_gone(*args):   # 止める前と止めた後の見立て（2 回）を読んだ後に、先の回が作業場を消す
             got = rows(*args)
@@ -466,7 +470,7 @@ class Retire(RetireWorld, unittest.TestCase):
             if len(calls) == 2:
                 self.g.remove_worktree(self.place)
             return got
-        with mock.patch.object(dispatch, "_department_rows", then_gone):
+        with mock.patch.object(cleans, "_department_rows", then_gone):
             rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertIn("部署 src/調べ はもう無い（作業場", out)
@@ -543,7 +547,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual(self.retired()[-1]["status"], "kept")
         self.assertIn("No job matching", self.g.worktree_attrs(self.place)[wake.RETIRE_KEPT])
         row = self.clean_row()   # 残した訳（止められなかった会話の id と、止める手の答え）を一覧の行に出す
-        self.assertIn(dispatch.DEPT_REASONS["running"], row)
+        self.assertIn(cleans.DEPT_REASONS["running"], row)
         self.assertIn(self.g.worktree_attrs(self.place)[wake.RETIRE_KEPT], row)
         self.assertIn("No job matching", row)
 
@@ -551,7 +555,7 @@ class Retire(RetireWorld, unittest.TestCase):
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         self.assertEqual(self.kind(), "finish")
         row = self.clean_row()
-        self.assertIn(dispatch.DEPT_REASONS["running"], row)
+        self.assertIn(cleans.DEPT_REASONS["running"], row)
         self.assertIn("--done", row)
         self.assertIn("--retire 調べ", row)
 
@@ -560,13 +564,13 @@ class Retire(RetireWorld, unittest.TestCase):
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         self.state = "done"
         row = self.clean_row()
-        self.assertIn(dispatch.DEPT_REASONS["running"], row)
+        self.assertIn(cleans.DEPT_REASONS["running"], row)
         self.assertIn("--done", row)
         self.assertNotIn("消せる", row)
         self.pid = None   # 処理が無くなった会話は終わり
         row = self.clean_row()
         self.assertIn("消せる", row)
-        self.assertNotIn(dispatch.DEPT_REASONS["running"], row)
+        self.assertNotIn(cleans.DEPT_REASONS["running"], row)
 
     def test_clean_keeps_a_stopped_department_that_has_not_delivered_or_waits_for_a_reply(self):
         self.state = "stopped"
@@ -597,7 +601,7 @@ class Retire(RetireWorld, unittest.TestCase):
     LAND = '[land]\nmode = "ff-after-ci"\ncheck = "true"\n'
 
     def after(self, count=0):
-        return orders.stop_after({"session_id": "s-dept"}, self.place, self.g.worktree_attrs(self.place), count, os.path.dirname(self.cfg),
+        return endings.stop_after({"session_id": "s-dept"}, self.place, self.g.worktree_attrs(self.place), count, os.path.dirname(self.cfg),
                                  self.g, gh=self.ports.gh)
 
     def test_a_delivered_but_unlanded_department_is_sent_back_and_clean_tells_it_from_waiting(self):
@@ -621,9 +625,9 @@ class Retire(RetireWorld, unittest.TestCase):
         deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "sent", "at": 1,
                                  "from": {"name": "調べ", "place": self.place}, "to": {"company": "src", "name": "desk"}})
         self.assertIsNone(self.after())
-        self.assertEqual(orders.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh), ("waiting", ["c1"]))
+        self.assertEqual(endings.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh), ("waiting", ["c1"]))
         row = self.clean_row()
-        self.assertIn(dispatch.DEPT_REASONS["running"], row)
+        self.assertIn(cleans.DEPT_REASONS["running"], row)
         self.assertIn("タスク番号 c1", row)
         self.assertNotIn("--land 調べ", row)
 
@@ -638,9 +642,9 @@ class Retire(RetireWorld, unittest.TestCase):
         deliver.log(self.inbox, {"kind": "ask", "id": "c2", "status": "sent", "at": 2, "from": {"name": "段取り"}, "to": {"name": "社長室"}})
         deliver.log(self.inbox, {"kind": "deliver", "id": "d1", "ask": "c1", "status": "sent", "at": 3, "holders": [{"holder": "c2", "ask": "c2"}]})
         self.assertIsNone(self.after())
-        self.assertEqual(orders.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh), ("handed", ["c1"]))
+        self.assertEqual(endings.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh), ("handed", ["c1"]))
         row = self.clean_row()   # 預けたタスク番号と、追う手（--todo）と、入れる手を出す
-        self.assertIn(dispatch.DEPT_REASONS["running"], row)
+        self.assertIn(cleans.DEPT_REASONS["running"], row)
         self.assertIn("タスク番号 c1", row)
         self.assertIn("--todo", row)
         self.assertIn("--land 調べ", row)
@@ -703,7 +707,7 @@ class Retire(RetireWorld, unittest.TestCase):
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         self.g.commit(self.place, {}, "x")
         self.assertIsNone(self.after())
-        self.assertEqual(orders.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh)[0], "unlanded")
+        self.assertEqual(endings.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh)[0], "unlanded")
 
     def test_a_landed_one_time_department_is_sent_back_to_mark_done(self):
         self.shape(self.LAND)
@@ -716,7 +720,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertIn("q1", got)
         self.assertNotIn("--land", got)
         self.assertIsNone(self.after(count=deliver.STOP_LIMIT))
-        self.assertIsNone(orders.stop_after({"session_id": "other"}, self.place, self.g.worktree_attrs(self.place), 0,
+        self.assertIsNone(endings.stop_after({"session_id": "other"}, self.place, self.g.worktree_attrs(self.place), 0,
                                             os.path.dirname(self.cfg), self.g))   # 同じ作業場の別の会話
         wake.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
         self.assertIsNone(self.after())   # 順番待ちは待ち受けが渡す
@@ -725,7 +729,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertIsNone(self.after())
         provision.mark(self.place, self.src, {wake.FINISHED: None, "lifecycle": "persistent"}, self.g)
         self.assertIsNone(self.after())   # always の部署は畳まない
-        self.assertIsNone(orders.stop_after({"session_id": "s-desk"}, self.src, {"role": "窓口", "name": "desk", "ask": "q1",
+        self.assertIsNone(endings.stop_after({"session_id": "s-desk"}, self.src, {"role": "窓口", "name": "desk", "ask": "q1",
                                                                                 "delivered": "q1"}, 0, os.path.dirname(self.cfg), self.g))
 
     def test_the_stop_hook_sends_back_after_delivery_up_to_the_limit(self):
@@ -752,7 +756,7 @@ class Retire(RetireWorld, unittest.TestCase):
 
 
 class Landed(unittest.TestCase):
-    """orders.landed（祖先か、マージ済みの PR に入ったか）と ghx.merged_pr_of。git と gh は偽物。"""
+    """endings.landed（祖先か、マージ済みの PR に入ったか）と ghx.merged_pr_of。git と gh は偽物。"""
 
     class G:
         GitError = gitx.GitError
@@ -786,16 +790,16 @@ class Landed(unittest.TestCase):
 
     def test_an_ancestor_is_landed_without_asking_github(self):
         gh = self.Gh(None)
-        self.assertTrue(orders.landed("/w", "main", {}, self.G(True), gh))
+        self.assertTrue(endings.landed("/w", "main", {}, self.G(True), gh))
         self.assertEqual(gh.asked, [])
 
     def test_a_merged_pr_counts_and_anything_unreadable_does_not(self):
         gh = self.Gh(7)
-        self.assertTrue(orders.landed("/w", "main", {"gh-user": "u"}, self.G(False), gh))
+        self.assertTrue(endings.landed("/w", "main", {"gh-user": "u"}, self.G(False), gh))
         self.assertEqual(gh.asked, [("o/r", "h" * 40, "main", {"GH_TOKEN": "u"})])
-        self.assertFalse(orders.landed("/w", "main", {}, self.G(False), self.Gh(None)))
-        self.assertFalse(orders.landed("/w", "main", {}, self.G(False), self.Gh(ghx.GhError("no"))))
-        self.assertFalse(orders.landed("/w", "main", {}, self.G(False, repo=None), self.Gh(7)))   # origin が GitHub でない
+        self.assertFalse(endings.landed("/w", "main", {}, self.G(False), self.Gh(None)))
+        self.assertFalse(endings.landed("/w", "main", {}, self.G(False), self.Gh(ghx.GhError("no"))))
+        self.assertFalse(endings.landed("/w", "main", {}, self.G(False, repo=None), self.Gh(7)))   # origin が GitHub でない
 
     def test_merged_pr_of_reads_only_prs_merged_into_the_base(self):
         class P:
@@ -841,7 +845,7 @@ class RetireStaleMain(RetireWorld, unittest.TestCase):
 
 class FoldFromListing(RetireWorld, unittest.TestCase):
     """引数なしの dispatch（一覧の回）が、結果報告し終えてブランチが main に入ったのに終わりの印の無い部署を、会話を再開させずに畳むか、
-    合図を 1 行送る（dispatch._fold_departments。タスク番号 0d6927）。場は Retire の物（部署「調べ」。commit の無いブランチは main に入っている）。"""
+    合図を 1 行送る（catchups._fold_departments。タスク番号 0d6927）。場は Retire の物（部署「調べ」。commit の無いブランチは main に入っている）。"""
 
     def setUp(self):
         super().setUp()
@@ -917,8 +921,8 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
         self.assertTrue(os.path.exists(self.place))
         said = self.said()
         self.assertEqual(len(said), 1)
-        self.assertIn(f": {orders.fold_line('q1')} ", said[0]["text"])   # 本文を指すファイルでなく、1 行に本文ごと載る
-        self.assertEqual(self.g.worktree_attrs(self.place)[orders.FOLD_TOLD], "q1")
+        self.assertIn(f": {endings.fold_line('q1')} ", said[0]["text"])   # 本文を指すファイルでなく、1 行に本文ごと載る
+        self.assertEqual(self.g.worktree_attrs(self.place)[endings.FOLD_TOLD], "q1")
         rc, out = self.main(self.src)   # 次の回は 2 度送らない。畳む手を示す
         self.assertIn("--retire '調べ'", self.line(out))
         self.assertTrue(os.path.exists(self.place))
@@ -935,7 +939,7 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
                 self.assertTrue(self.line(out), out)
                 self.assertTrue(os.path.exists(self.place))   # 畳まずに、合図を 1 行送って印す
                 self.assertEqual(len(self.said()), 1, out)
-                self.assertEqual(self.g.worktree_attrs(self.place)[orders.FOLD_TOLD], "q1")
+                self.assertEqual(self.g.worktree_attrs(self.place)[endings.FOLD_TOLD], "q1")
 
     def test_departments_with_work_left_are_neither_folded_nor_signaled(self):
         for case, why in (("busy", "会話が作業中か回答待ち"), ("dirty", "未コミットの変更が有る"),
@@ -1000,7 +1004,7 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
         self.assertIn("--retire '調べ'", got)
         self.assertTrue(os.path.exists(self.place))
         self.assertEqual(self.said(), [])
-        self.assertNotIn(orders.FOLD_TOLD, self.g.worktree_attrs(self.place))
+        self.assertNotIn(endings.FOLD_TOLD, self.g.worktree_attrs(self.place))
 
     def test_an_unlanded_department_without_a_merged_pr_says_nothing(self):
         # PR のレビューか --land を待つ部署（PR で入れる会社のふつうの形）。回ごとに行を出さない
@@ -1013,7 +1017,7 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
 
     def test_already_signaled_department_is_folded_once_the_transcript_says_nobody_typed(self):
         self.transcript(self.user("human", "1970-01-01T00:10:00Z"))
-        provision.mark(self.place, self.src, {orders.FOLD_TOLD: "q1"}, self.g)
+        provision.mark(self.place, self.src, {endings.FOLD_TOLD: "q1"}, self.g)
         rc, out = self.main(self.src)
         self.assertIn("会話を再開させずに畳んだ", out)
 
@@ -1029,7 +1033,7 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
             rc, out = self.main(self.src)
             self.assertIn("部署 co/調べ は残した（訳）", self.line(out))   # --retire の手の最後の行をそのまま添える
             self.assertTrue(os.path.exists(self.place))
-            self.assertEqual(self.g.worktree_attrs(self.place)[orders.FOLD_TRIED], "q1")
+            self.assertEqual(self.g.worktree_attrs(self.place)[endings.FOLD_TRIED], "q1")
             rc, out = self.main(self.src)
             got = self.line(out)
             self.assertIn("--retire '調べ'", got)
@@ -1038,27 +1042,27 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
 
     def test_a_failed_signal_is_not_marked_and_errors_do_not_stop_the_listing(self):
         self.transcript(self.user("human", "1970-01-01T00:30:00Z"))
-        with mock.patch.object(orders, "say", lambda *args: print("止めた: 訳") or 1):
+        with mock.patch.object(says, "say", lambda *args: print("止めた: 訳") or 1):
             rc, out = self.main(self.src)
         self.assertEqual(rc, 0, out)
         self.assertIn("止めた: 訳", self.line(out))   # --say の手の最後の行をそのまま添える
         self.assertTrue(os.path.exists(self.place))
-        self.assertNotIn(orders.FOLD_TOLD, self.g.worktree_attrs(self.place))
+        self.assertNotIn(endings.FOLD_TOLD, self.g.worktree_attrs(self.place))
 
         why = "書けない"
 
         def broken(*args):
             raise OSError(why)
-        with mock.patch.object(orders, "say", broken):
+        with mock.patch.object(says, "say", broken):
             rc, out = self.main(self.src)
         self.assertEqual(rc, 0, out)
         self.assertTrue(any(self.DEPT in x and why in x for x in out.splitlines()), out)   # 部署の名前と、止めた訳を 1 行に出す
         self.assertTrue(os.path.exists(self.place))
-        self.assertNotIn(orders.FOLD_TOLD, self.g.worktree_attrs(self.place))
+        self.assertNotIn(endings.FOLD_TOLD, self.g.worktree_attrs(self.place))
 
 
 class DeliveredAndTalked(unittest.TestCase):
-    """orders.delivered_at と orders.talked_since（引数なしの dispatch が、部署の会話を再開させずに畳めるかを決める材料）。"""
+    """endings.delivered_at と endings.talked_since（引数なしの dispatch が、部署の会話を再開させずに畳めるかを決める材料）。"""
 
     def setUp(self):
         self.dir = scratch()
@@ -1074,8 +1078,8 @@ class DeliveredAndTalked(unittest.TestCase):
                   {"kind": "deliver", "ask": "q2", "at": 1, "from": {"place": place}},             # ほかのタスク
                   {"kind": "ask", "id": "q1", "at": 2, "from": {"place": place}}):
             deliver.log(self.inbox, r)
-        self.assertEqual(orders.delivered_at([None, self.inbox, os.path.join(self.dir, "none")], "q1", place), 20)
-        self.assertIsNone(orders.delivered_at([self.inbox], "q9", place))
+        self.assertEqual(endings.delivered_at([None, self.inbox, os.path.join(self.dir, "none")], "q1", place), 20)
+        self.assertIsNone(endings.delivered_at([self.inbox], "q9", place))
 
     def test_talked_since_reads_only_human_rows_after_the_time(self):
         path = os.path.join(self.dir, "t.jsonl")
@@ -1087,18 +1091,18 @@ class DeliveredAndTalked(unittest.TestCase):
         note = {"type": "user", "timestamp": "1970-01-01T00:01:40Z", "origin": {"kind": "task-notification"}}
         side = {"type": "user", "timestamp": "1970-01-01T00:01:40Z", "origin": {"kind": "human"}, "isSidechain": True}
         write(human, note, side, {"type": "assistant", "timestamp": "1970-01-01T00:01:40Z"})
-        self.assertIs(orders.talked_since(path, 10 + 40), False)   # 人の文は 50 秒。since と同じ時刻は数えない
-        self.assertIs(orders.talked_since(path, 49), True)
+        self.assertIs(endings.talked_since(path, 10 + 40), False)   # 人の文は 50 秒。since と同じ時刻は数えない
+        self.assertIs(endings.talked_since(path, 49), True)
         with open(path, "a", encoding="utf-8") as f:
             f.write('{"type": "user", "timestamp": "1970-01-01T00:01:4')   # 改行の無い書きかけの最後の行は読まない
-        self.assertIs(orders.talked_since(path, 50), False)
+        self.assertIs(endings.talked_since(path, 50), False)
         write({"type": "user", "timestamp": "1970-01-01T00:01:40Z"})   # origin を書かない Claude Code
-        self.assertIsNone(orders.talked_since(path, 0))
+        self.assertIsNone(endings.talked_since(path, 0))
         write(human, "{broken")   # 読めない行は人の文かもしれない
-        self.assertIsNone(orders.talked_since(path, 100))
+        self.assertIsNone(endings.talked_since(path, 100))
         write({**human, "timestamp": "not a time"})
-        self.assertIsNone(orders.talked_since(path, 0))
-        self.assertIsNone(orders.talked_since(os.path.join(self.dir, "missing.jsonl"), 0))
+        self.assertIsNone(endings.talked_since(path, 0))
+        self.assertIsNone(endings.talked_since(os.path.join(self.dir, "missing.jsonl"), 0))
 
 
 if __name__ == "__main__":

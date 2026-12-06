@@ -12,6 +12,7 @@ from .test_dispatch import FakePorts, fake_cfg, gitx_source, run_main
 from .test_provision import WorktreeHerdr
 from .worlds import TaskWorld
 import dispatch
+import deptstart
 import gitx
 from config import Repo
 from nodes import provision, role
@@ -304,7 +305,7 @@ class Task(TaskWorld, unittest.TestCase):
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 1, out)   # 起きなかったことを終了の値でも知らせる
         self.assertIn("task/fix  a1  launch_failed", out)
-        self.assertIn(f"「直し」の裏の会話が出ない（{dispatch.STARTED_LOOKS} 回見た。画面の終わり: Error: something $）", out)
+        self.assertIn(f"「直し」の裏の会話が出ない（{deptstart.STARTED_LOOKS} 回見た。画面の終わり: Error: something $）", out)
         self.assertFalse([w for w in ports.term.writes if w[0] == "run" and " attach " in w[2]])
 
     def test_desk_attributes_copied_by_git_worktree_add_are_not_kept(self):
@@ -370,12 +371,12 @@ class Task(TaskWorld, unittest.TestCase):
         [command] = self.sent(ports)
         self.assertTrue(command.startswith("claude-a2 --bg "), command)
         self.assertIn(("run", "P0", "claude-a2 attach bg0"), ports.term.writes)
-        # 連絡の道の 1 文は dispatch._contact が組む。--say の道で、宛先は呼んだ会話の名前。同じアカウントの道（SendMessage）と
+        # 連絡の道の 1 文は deptstart._contact が組む。--say の道で、宛先は呼んだ会話の名前。同じアカウントの道（SendMessage）と
         # 画面に書く道の文は出さない
         self.assertIn("--say", command)
         self.assertIn("窓口", command)
-        for other in (dispatch._contact({"name": "窓口", "account": "a2"}, "a2"), dispatch._contact({"name": None, "account": None}, "a2"),
-                      dispatch._contact({"name": None, "account": "a1"}, "a2")):
+        for other in (deptstart._contact({"name": "窓口", "account": "a2"}, "a2"), deptstart._contact({"name": None, "account": None}, "a2"),
+                      deptstart._contact({"name": None, "account": "a1"}, "a2")):
             self.assertNotIn(other, command)
 
     def test_account_with_fewer_running_conversations_gets_the_department(self):
@@ -465,9 +466,9 @@ class Task(TaskWorld, unittest.TestCase):
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 0, out)
         [command] = self.sent(ports)
-        # 呼んだ会話もアカウントも分からないので、画面に書く道（dispatch._contact が組む 1 文）。名前を渡すフラグを出力に添える
-        self.assertIn(dispatch._contact({"name": None, "account": None}, "a1"), command)
-        self.assertNotIn(dispatch._contact({"name": None, "account": "a1"}, "a1"), command)
+        # 呼んだ会話もアカウントも分からないので、画面に書く道（deptstart._contact が組む 1 文）。名前を渡すフラグを出力に添える
+        self.assertIn(deptstart._contact({"name": None, "account": None}, "a1"), command)
+        self.assertNotIn(deptstart._contact({"name": None, "account": "a1"}, "a1"), command)
         self.assertIn("--from-name", out)
         self.assertIn("--from-account", out)
 
@@ -485,8 +486,8 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         [command] = self.sent(ports)
         # アカウントは分かるが名前が分からないので、画面に書く道（名前の分からない側の 1 文）
-        self.assertIn(dispatch._contact({"name": None, "account": "a1"}, "a1"), command)
-        self.assertNotIn(dispatch._contact({"name": None, "account": None}, "a1"), command)
+        self.assertIn(deptstart._contact({"name": None, "account": "a1"}, "a1"), command)
+        self.assertNotIn(deptstart._contact({"name": None, "account": None}, "a1"), command)
 
     def test_from_account_not_in_the_config_stops(self):
         ports = self.ports()

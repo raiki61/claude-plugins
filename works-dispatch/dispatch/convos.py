@@ -1,0 +1,285 @@
+"""部署の会話と待ち受けの様子を見て、止まった会話を起動し直す部品。頼む（orders.py）・知らせる（says.py）・催促する（nudges.py）・
+結果報告する（delivers.py）・部署を移す（move.py）の流れが共に使う。
+
+orders.py から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク 431aaa）。
+"""
+
+import os
+import re
+import time
+
+import endings
+import gitx
+import roster
+from nodes import deliver, launch, provision, sync, tree, wake
+from ports import chat, term
+
+
+def account_of(dept, accounts_):
+    """部署の属性のアカウント（company.account）の設定。無ければ、アカウントが 1 つだけならそれ、ほかは None。"""
+    return next((x for x in accounts_ if x.name == dept["attrs"].get("account")), accounts_[0] if len(accounts_) == 1 else None)
+
+
+# 落ちた部署の会話を attach で戻した後、窓に会話が出るのを見る回数（1 回ごとに ports.pause）
+REVIVE_LOOKS = 20
+
+
+# attach の画面が終わったときに Claude Code がペインに出す行（「Session cb2d81c3 has exited.」。2.1.301 で見た）
+EXITED = re.compile(r"Session \S+ has exited\.")
+
+
+def inbox_company(inbox, settings, g=gitx):
+    """受信箱の在る会社の名前（宛先の「会社/名前」の会社。待ち受けと同じ読み方）。"""
+    root = gitx.root_of(deliver.common_of_inbox(inbox))
+    return tree.company_name(root, tree.read_info(root, settings, g))
+
+
+def listener(inbox, company_name, name):
+    """宛先「会社/名前」の待ち受けの (宛先, 印)。名前が無いか、待ち受けが居なければ (宛先か None, None)。"""
+    if not (inbox and company_name and name):
+        return None, None
+    to = wake.address(company_name, name)
+    return to, wake.listening(inbox, to)
+
+
+def resting_listener(inbox, company_name, entry, ports):
+    """会話の一覧の 1 件 entry の依頼元の会話が、ターンの途中（status が busy か waiting。chat.MID_TURN）で待ち受けが止まっているだけなら、ターンの終わりに
+    張り直す待ち受けが受ける宛先の並び（wake_hook.plan と同じ作り方）。ほかは []。見るのは、会話の作業フォルダに待ち受けの居た跡
+    （wake.has_history）が在り、その場所の属性の会話がこの会話であること（plan は属性の会話でない会話には待ち受けを張らない。本社の
+    窓口でないほかの会話のタスクを、窓口の待ち受けに宛てない）。跡の無い場所はフックの無い前の版の会話で、--deliver は asker_route の宛先にログの知らせを置く（窓には打たない）。"""
+    cwd = (entry or {}).get("cwd")
+    if not (inbox and company_name and cwd and entry.get("status") in chat.MID_TURN):
+        return []
+    place = ports.git.git_dir(cwd)
+    if not (place and wake.has_history(inbox, place)):
+        return []
+    attrs = ports.attrs(cwd) or {}
+    if not attrs.get("role") or attrs.get("session") != entry.get("sessionId"):
+        return []
+    return wake.addresses(company_name, attrs, gitx.former_names(attrs))
+
+
+def own_place(ports, cwd):
+    """場所に結び付く口（--deliver・--wait・--rest・--compact・--done と --ask の --forward）が読む部署の場所と、読み替えたときの
+    注記（読み替えなければ None）の対。打った場所（cwd）の属性の会話（company.session）が打った会話でなく、同じリポジトリの作業場の
+    うち 1 つだけの部署の属性の会話が打った会話なら、その場所に読み替える。部署の会話がシェルで本社（代表の clone）などへ移って打つと、
+    そこの部署の属性（受けたタスク company.ask）を読み、別の部署のタスクを閉じようとした（2026-10-20、my_notes の社長室が本社で
+    --deliver を打ち、段取りが回して閉じたタスク 1a800c で止まった。渡された問い 2a4396 を返せなかった。タスク番号 7d7f41）。打った会話が
+    分からない・打った場所の会話と同じ・どの部署の会話でもない（/clear の直後で待ち受けがまだ書き直していないなど）なら、打った場所のまま。"""
+    sid = chat.session_of(ports.env)
+    try:
+        attrs = ports.attrs(cwd)
+        common = ports.git.common_dir(cwd)
+        if not sid or attrs.get("session") == sid or not common:
+            return cwd, None
+        here = ports.git.toplevel(cwd) or cwd
+        others = [(e["path"], ports.attrs(e["path"]) or {}) for e in ports.git.listed_worktrees(gitx.root_of(common))
+                  if os.path.normpath(e["path"]) != os.path.normpath(here)]
+    except (gitx.GitError, OSError):
+        return cwd, None
+    found = [(path, x) for path, x in others if x.get("role") and x.get("session") == sid]
+    if len(found) != 1:
+        return cwd, None
+    (path, mine), = found
+    return path, (f"注記: 打った場所 {here} の部署（{attrs.get('name') or '-'}）の会話はこの会話でないので、この会話の部署"
+                  f"（{mine.get('name') or '-'}）の場所 {path} で読む")
+
+
+def live_window(dept, ports):
+    """部署の窓（会話の居るペイン）か None。herdr はペインの会話の印を、attach の画面が終わってシェルに戻った後も残すので、
+    印だけでは落ちた会話を見分けられない（まっさらな環境での 6 回目の試しの 1）。前に居るのがシェルなら（macOS・Linux）、
+    画面の終わりに「Session … has exited.」が出ていれば（Windows を含む。Windows は前のプロセスを見る口が当てにならない）、
+    会話は居ないと見る。"""
+    pane = deliver.window(dept)
+    if pane is None:
+        return None
+    if dept.get("state") in roster.FALLEN:
+        # 会話の一覧が止まったと言う。裏の処理が止まった後も、窓の attach が「Waking session …」のまま前に残る（Linux で見た。
+        # まっさらな環境での 7 回目の試しの 2）ので、窓の前のプロセスだけでは見分けられない
+        return None
+    try:
+        if os.name != "nt" and ports.term.shell_in_front(pane):
+            return None
+        tail = ports.term.read(pane, 6)
+    except term.Error:
+        return pane   # 確かめられないときは、居ると見て今までどおり（打ち込んで会話を乱さない側）
+    lines = [x for x in (tail or "").splitlines() if x.strip()]
+    if lines and EXITED.search("\n".join(lines[-3:])):
+        return None
+    return pane
+
+
+def talk_away(dept, ports):
+    """部署の窓（herdr のペイン）は在るのに、そこに会話が居ない（live_window と同じ見分け）か。窓の無い部署と本社（窓口は手前の会話で、
+    attach では戻らない）は偽。--tree の「窓 あり」と、引数なしの dispatch・--nudge の言葉に、会話が落ちたままなのを出すのに使う
+    （2026-11-01 に guided-resolver で、PC の再起動で窓がシェルだけになった結果報告済みの部署が「終わった … 窓 あり」と出続けた。タスク番号 29b389）。"""
+    if dept.get("head_office") or not dept.get("panes"):
+        return False
+    try:
+        return live_window(dept, ports) is None
+    except term.Error:
+        return False   # 窓を読めないときは、居ると見て今までどおりに出す
+
+
+def place_talk(dept, sessions_):
+    """会話の一覧（アカウントの名 → 並び。終わった物も含む）のうち、作業フォルダが部署の場所の裏の会話の (アカウントの名, 1 件)。
+    属性にアカウントが残っていれば、そのアカウントの一覧だけを見る。動いている（作業中か回答待ち）物を先に、次に名前が部署の名前の
+    物を先に、その中で起きた時刻の新しい物。本社（窓口）は選ばない（代表の clone には持ち主のほかの会話も居る）。無ければ None。"""
+    if dept.get("head_office"):
+        return None
+    here = os.path.realpath(dept["path"])
+    mine = dept["attrs"].get("account")
+    hits = [(name, x) for name, items in (sessions_ or {}).items() if not mine or name == mine for x in items
+            if x.get("kind") == "background" and x.get("sessionId") and x.get("cwd") and os.path.realpath(x["cwd"]) == here]
+    live = [h for h in hits if h[1].get("state") in ("working", "blocked")]
+    named = [h for h in (live or hits) if h[1].get("name") == dept["attrs"].get("name")]
+    return max(named or live or hits, key=lambda h: h[1].get("startedAt") or 0, default=None)
+
+
+def revive(dept, accounts_, ports, sessions_=None, source=None):
+    """部署の窓に会話が居ない（PC やサーバーの再起動で attach の窓が落ちたなど）とき、部署の属性の会話の id で、部署のペインに
+    `<アカウントのコマンド> attach <id>` を打ち、窓に会話が戻るのを見る。裏の会話は落ちても記録が残り、attach で前の続きから
+    戻る（まっさらな環境での 5 回目の試しの 1。Windows で確かめた）。(戻ったペインか None, 言葉)。"""
+    full = dept["attrs"].get("session")
+    found = None if full else place_talk(dept, sessions_)
+    if not full and not found:
+        return None, "部署の属性に会話の id（company.session）が無く、会話の一覧にも部署の場所の裏の会話が無いので戻せない（部署を立て直す）"
+    if found:
+        # 属性の会話の id が消えていた（前の版の --move が前の会話を止めた直後に止められ、id を消したまま終わった。2026-10-17 の
+        # 割り振り・説明書・ノートの手入れ）: 会話の一覧の、部署の場所の裏の会話で戻し、属性も書き戻す
+        account, entry = found
+        full = entry["sessionId"]
+        dept = {**dept, "attrs": {**dept["attrs"], "session": full, "job": chat.attach_id(entry), "account": account}}
+    acc = account_of(dept, accounts_)
+    entry = next((x for items in (sessions_ or {}).values() for x in items if x.get("sessionId") == full), None)
+    # attach は短い id で打つ（部署を立てるときと同じ）。一覧に無ければ属性の短い id（company.job。/clear で会話の id が変わっても
+    # 変わらない）
+    sid = chat.attach_id(entry, full) if entry or not dept["attrs"].get("job") else dept["attrs"]["job"]
+    command = chat.attach_command(acc.command if acc else None, sid)
+    try:
+        if not dept["panes"] and source:
+            # ペインを閉じると部署の作業場も閉じる。開き直し、新しいペインのシェルで attach を打つ
+            fresh, ws = provision.reopen(source, dept["path"], dept["attrs"].get("name") or os.path.basename(dept["path"]), ports.term)
+            if fresh:
+                dept = {**dept, "panes": [{"pane_id": fresh, "agent": None}]}
+                # 開き直したペインにも、部署の名前・表示名・札を --sync と同じに付ける。開き直した作業場は新しいので、印も付け直す
+                sync.apply([sync.op(fresh, dept["attrs"], len(accounts_) > 1)], ports.term)
+                if ws:
+                    sync.apply_workspaces([sync.kind_op(ws, dept.get("seat"))], ports.term)
+                for _ in range(REVIVE_LOOKS):
+                    if ports.term.shell_in_front(fresh):
+                        break
+                    ports.pause()
+        pane = next((p["pane_id"] for p in dept["panes"] if ports.term.shell_in_front(p["pane_id"])), None)
+        if pane is None:
+            # 止まった attach が窓の前に残っていれば Ctrl+Z（2.1.302 からは続けて Esc）でシェルに戻し、シェルに戻るのを見る
+            for p in dept["panes"]:
+                if launch.to_shell(p["pane_id"], ports.term, ports.pause, REVIVE_LOOKS):
+                    pane = p["pane_id"]
+                    break
+    except term.Error as e:
+        pane = None
+        why = str(e)
+    else:
+        why = f"部署の作業場が {term.NAME} に開いていない" if not dept["panes"] else "部署のペインの前にシェルが居ない"
+    if pane is None:
+        return None, f"部署の会話を戻せなかった（{why}）。部署の作業場のペインで {command} を打って戻す"
+    got = launch.attach({"account": {"command": acc.command if acc else chat.COMMAND}}, pane, sid, ports.term)
+    if got["status"] != "attached":
+        return None, f"部署の会話を戻せなかった（{got['detail']}）。部署のペイン {pane} で {command} を打って戻す"
+    for look in range(REVIVE_LOOKS):
+        ports.pause()
+        try:
+            screen = ports.term.read(pane, 6)
+            alive = (ports.term.agent(pane) or {}).get("agent") and not EXITED.search(screen or "") \
+                and "No job matching" not in (screen or "") and (os.name == "nt" or not ports.term.shell_in_front(pane))
+        except term.Error:
+            alive = False
+        if alive:
+            said = f"部署の窓に会話が居なかったので、ペイン {pane} で {command} を打って戻した"
+            if found:
+                # 会話の一覧から選んだ会話が窓に戻ったのを見てから、属性に書き戻す（外れた会話を属性に残さない）
+                try:
+                    provision.mark(dept["path"], source or gitx.root_of(ports.git.common_dir(dept["path"])),
+                                   {k: dept["attrs"][k] for k in ("session", "job", "account")}, ports.git)
+                    said += "（属性に会話の id が無かったので、会話の一覧の部署の場所の会話で戻し、属性に書き戻した）"
+                except (gitx.GitError, OSError) as e:
+                    said += f"（会話の一覧の部署の場所の会話で戻したが、属性に書き戻せなかった: {e}）"
+            return pane, said
+    try:
+        screen = ports.term.read(pane, 6)
+    except term.Error:
+        screen = ""
+    if "00~" in screen:
+        # attach の画面を強く終わらせると、窓の端末に貼り付けの印（ESC[200~）が残り、打ったコマンドの前後に 00~ と 01~ が付いて
+        # 届く（まっさらな環境での 7 回目の試しの 4。macOS で見た）。dispatch の打つ字も同じ道を通るので、ここでは直せない
+        return None, (f"ペイン {pane} の端末に貼り付けの印が残っていて、{command} が崩れて届いた（画面に 00~ が出ている）。"
+                      f"部署の窓で reset を打って端末を戻してから、--ask を打ち直す")
+    return None, f"ペイン {pane} で {command} を打ったが、窓に会話が戻らない（画面を見て、会話が戻ったら --ask を打ち直す）"
+
+
+def dept_talk(dept, items):
+    """会話の一覧から部署の会話の 1 件。属性の会話の id（company.session）の物、無ければ部署の場所に居る裏の会話が 1 つだけならそれ。
+    部署の会話で /clear を打つと会話の id が変わり、属性の id は古いまま残る（2026-10-16 の試しの部署で、属性と一覧の id が違った）。"""
+    full = dept["attrs"].get("session")
+    mine = next((x for x in items if full and x.get("sessionId") == full), None)
+    if mine:
+        return mine
+    here = [x for x in items if x.get("kind") == "background" and x.get("state") not in ("done", "failed", "stopped")
+            and x.get("cwd") and os.path.realpath(x["cwd"]) == os.path.realpath(dept["path"])]
+    return here[0] if len(here) == 1 else None
+
+
+def busy_check(dept, accounts_, ports):
+    """部署の会話がターンの途中（会話の一覧の status が busy か waiting。chat.MID_TURN）かを見る関数。裏で起動し直す前に、ターンが始まっていないかの見直しに使う（restart_quiet）。
+    見つけた会話の id を関数の found に、確かめの画面で人の答えを待っている（waiting）かを waiting に残す（属性の id が古ければ、
+    タスクの属性と一緒に書き直す）。"""
+    acc = account_of(dept, accounts_)
+
+    def busy():
+        busy.waiting = False   # 一覧を読めない回に、前の回の印を残さない
+        try:
+            items = ports.list_sessions(acc.config_dir if acc else None)
+        except chat.Error:
+            return False
+        talk = dept_talk(dept, items)
+        if talk:
+            busy.found = talk.get("sessionId")
+        busy.waiting = bool(talk) and talk.get("status") == chat.WAITING
+        return bool(talk) and talk.get("status") in chat.MID_TURN
+    busy.found, busy.waiting = None, False
+    return busy
+
+
+def nudge_line(held, boss, now=None, fell=True):
+    """戻した部署に、落ちる前のタスクの結果報告を促す 1 行。頭に時刻を入れて、前に送った促しと字を分ける（届いたかの確かめが、画面に
+    残った前の促しを今の促しと見誤らないように）。fell が偽なら、落ちていない手の空いた会話への促し（nudge_idle）で、「落ちて戻った」と
+    書かない。"""
+    stamp = time.strftime("%H:%M:%S", time.localtime(now)) if now else ""
+    how = "落ちて戻った" if fell else "手が空いたまま"
+    return (f"再開の知らせです{f'（{stamp}）' if stamp else ''}: この会話は{how}。タスク番号 {held}（{boss or '依頼元'} から）のタスクをまだ結果報告していない。"
+            "完了していれば要約を結果報告のコマンド（--deliver）で返し、途中なら続けてから返す。")
+
+
+def start_reading(dest_inbox, place_dir, notes):
+    """ログに知らせを足す前に、その場所の待ち受けの読んだ所が無ければ今の終わりを書く（wake.start_at_end。初めての待ち受けが、
+    足した知らせを取りこぼさない）。書けなければ notes に訳を足す。"""
+    try:
+        wake.start_at_end(dest_inbox, place_dir)
+    except OSError as e:
+        notes.append(f"作業場に待ち受けの読んだ所を書けなかった（{e}）。知らせはログに置くが、初めての待ち受けは渡さないことがある")
+
+
+def nudge_notice(dept, to, dest_inbox, ports, fell=True):
+    """窓に会話が居ない部署を attach で戻す前に、結果報告していないタスクが在れば、結果報告を促す 1 行（nudge_line）をログの知らせ（kind say）で
+    置く。戻った会話の始まりの待ち受けが渡し、会話を再開させる（前は戻した窓に直に打っていた。タスク番号 9dccfe・d70b23）。回答待ち（--wait）の
+    タスクは促さない（待つと決めたタスクを急かす）。fell は nudge_line へ渡す（落ちていない会話への促しなら偽）。出す注記の並び。"""
+    held = wake.pending(dept["attrs"])
+    if not held or dept["attrs"].get(endings.WAITING) == held:
+        return []
+    if not to:   # 部署の名前（company.name）が無い: 待ち受けの宛先が作れず、置いても誰も読まない
+        return [f"部署の名前（company.name）が無いので、タスク番号 {held} の結果報告を促す 1 行をログに置けない（戻った会話で続きを頼む）"]
+    notes = []
+    start_reading(dest_inbox, ports.git.git_dir(dept["path"]), notes)
+    deliver.log(dest_inbox, wake.notice(to, held, wake.SAY, None, nudge_line(held, dept["attrs"].get("boss"), ports.now(), fell), ports.now()))
+    return notes + [f"タスク番号 {held} の結果報告を促す 1 行をログに置いた（戻った会話の始まりの待ち受けが渡す）"]

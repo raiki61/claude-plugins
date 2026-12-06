@@ -63,7 +63,7 @@
 会社の形の頭の note_check は、足し（--note）のゲートのコマンド（シェルの字）。この会社の部署が受けている（か順番待ちに積まれた）タスクへの
 足しと、この会社の場所から打った足しに、その会社の origin の既定のブランチの中身（一時の worktree）で走らせ、JSON（note・ask・body・from・
 from_session・from_company・to_company・to・role・side〔from か to。どちらの会社として走らせたか〕・version）を標準入力に渡す。0 以外で
-終われば足さない。止める中身は会社の側のスクリプトが持つ（例 my_notes の足しの見出しの印。orders.note_gates）。形が違えば
+終われば足さない。止める中身は会社の側のスクリプトが持つ（例 my_notes の足しの見出しの印。says.note_gates）。形が違えば
 （空でない文字列でなければ）、検査を緩めないように、その会社に触れる足しを止める（note_check_bad）。
 
 入口の dispatch.py --task が起動するときに load・pick・settings_for・write_settings・gh_user・warnings を呼び、プラグインのフック

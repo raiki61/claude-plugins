@@ -22,6 +22,10 @@ import gitx
 import health
 import herdr as real_herdr
 import orders
+import nudges
+import says
+import endings
+import convos
 import delivers
 import rentfx
 import role_hook
@@ -984,7 +988,7 @@ class Late(unittest.TestCase):
         def after(payload, cwd, attrs, count, settings, g, rearm=None, gh=None):
             seen.append(count)
             return "main に入れていない"
-        with mock.patch.object(tempfile, "gettempdir", lambda: tmp), mock.patch.object(orders, "stop_after", after):
+        with mock.patch.object(tempfile, "gettempdir", lambda: tmp), mock.patch.object(endings, "stop_after", after):
             self.assertEqual(late(), wake_hook.LATE_NOTE + "main に入れていない")
         self.assertEqual(seen, [0])
         self.assertEqual(pathlib.Path(deliver.stop_count_path(tmp, "s1", "a1-after")).read_text(encoding="utf-8"), "1")
@@ -3268,7 +3272,7 @@ class WakeFlow(unittest.TestCase):
     del Flow
 
     def listen(self, name, place, owner=None):
-        to = wake.address(orders.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), name)
+        to = wake.address(convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), name)
         wake.claim(self.inbox, place, [to], "s", owner or os.getpid(), "t", time.time())
         if owner:   # 居ない会話の印は古くもする（Windows は処理の番号でなく印の更新の新しさで居るかを見る）
             old = time.time() - wake.FRESH - 60
@@ -3439,7 +3443,7 @@ class WakeFlow(unittest.TestCase):
         # 受けたままのタスクの結果報告を促す（nudge_idle。タスク番号 ba1e73）
         with self.subTest('会話が一覧に居れば、受けたままのタスクの間はターンの終わりに張られるので、順番待ち'):
             self.ports.list_sessions = living
-            with mock.patch.object(orders, "nudge_idle", wraps=orders.nudge_idle) as idle:
+            with mock.patch.object(nudges, "nudge_idle", wraps=nudges.nudge_idle) as idle:
                 rc, out = self.main(self.src, "--nudge", "調べ", "--dry-run")
             self.assertEqual((rc, idle.call_count), (0, 1), out)
             self.assertNotIn(orders.STALLED, out)
@@ -3478,8 +3482,8 @@ class WakeFlow(unittest.TestCase):
         self.assertEqual((said["id"], said["to"]), ("a0", wake.address("src", "調べ")))
         self.assertIn("--deliver", said["text"])
         # 落ちていない会話への促し（fell が偽）の文で、落ちて戻った会話への促しの文でない（頭の時刻は比べない）
-        self.assertTrue(said["text"].endswith(orders.nudge_line("a0", "desk", fell=False).split(": ", 1)[1]), said["text"])
-        self.assertFalse(said["text"].endswith(orders.nudge_line("a0", "desk", fell=True).split(": ", 1)[1]), said["text"])
+        self.assertTrue(said["text"].endswith(convos.nudge_line("a0", "desk", fell=False).split(": ", 1)[1]), said["text"])
+        self.assertFalse(said["text"].endswith(convos.nudge_line("a0", "desk", fell=True).split(": ", 1)[1]), said["text"])
         nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
         self.assertEqual([(r["id"], r["status"]) for r in nudged], [("a0", "noticed")])
 
@@ -3538,9 +3542,9 @@ class WakeFlow(unittest.TestCase):
         # 部署の名前（company.name）が無いと待ち受けの宛先が作れない: --dry-run でも「ログに置く」と言わずに 1 で止める
         a = types.SimpleNamespace(dry_run=True)
         dept = {"path": self.dept_place(), "attrs": {"ask": "a0"}}
-        with mock.patch.object(orders, "busy_check", lambda *x: (lambda: False)):
+        with mock.patch.object(convos, "busy_check", lambda *x: (lambda: False)):
             with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
-                rc = orders.nudge_idle(a, dept, "調べ", self.inbox, self.dept_place(), [], self.ports, {}, self.src, [], None)
+                rc = nudges.nudge_idle(a, dept, "調べ", self.inbox, self.dept_place(), [], self.ports, {}, self.src, [], None)
         self.assertEqual(rc, 1, out.getvalue())
         self.assertIn("company.name", out.getvalue())   # 欠けた属性の名前
         self.assertIn("a0", out.getvalue())
@@ -3583,12 +3587,12 @@ class WakeFlow(unittest.TestCase):
         self.restartable()
         h, keys = self.ports.term, self.ports.term.send_keys
         h.send_keys = lambda pane, *k: (keys(pane, *k), h.talking.add(pane))   # 会話の一覧の画面が残り、シェルが前に出ない
-        backs, real = [], orders.revive
+        backs, real = [], convos.revive
 
         def revive(*args, **kw):
             backs.append(real(*args, **kw))
             return backs[-1]
-        with mock.patch.object(orders, "revive", revive):
+        with mock.patch.object(convos, "revive", revive):
             rc, out = self.main(self.src, "--nudge", "調べ")
         self.assertEqual((rc, self.prompts(), self.stopped), (1, [], []), out)
         self.assertIn(self.window, out)
@@ -3599,10 +3603,10 @@ class WakeFlow(unittest.TestCase):
     def test_say_to_the_front_desk_without_a_listener_never_revives_or_restarts_it(self):
         # 窓口は手前の会話なので、窓に会話が居なくても attach を打たず、裏で起動し直しもしない
         ports = types.SimpleNamespace(term=None)   # 窓にも一覧にも触れば落ちる
-        said = orders._say_handoff({"head_office": True, "attrs": {"role": "窓口"}, "path": "/x"}, False, None, False,
+        said = says._say_handoff({"head_office": True, "attrs": {"role": "窓口"}, "path": "/x"}, False, None, False,
                                    "/i", "/g", [], ports, {}, None)
         self.assertTrue(said)
-        plain = orders._say_handoff({"head_office": True, "attrs": {}, "path": "/x"}, False, None, True, "/i", "/g", [], ports, {}, None)
+        plain = says._say_handoff({"head_office": True, "attrs": {}, "path": "/x"}, False, None, True, "/i", "/g", [], ports, {}, None)
         self.assertNotEqual(said, plain)   # 役の無い会話の渡り方と取り違えない
 
     def test_nudge_does_not_restart_a_talk_that_left_background_tasks(self):
@@ -3656,12 +3660,12 @@ class WakeFlow(unittest.TestCase):
         # 上書きした。タスク番号 20261017-082903-87f45f。今は窓に打たず、属性は渡すときに待ち受けが書く）
         provision.mark(self.place, self.src, {"ask": "a0", "delivered": "a0", "boss": "desk"}, self.g)
         self.listen("調べ", self.dept_place(), owner=dead_pid())
-        real = orders.live_window
+        real = convos.live_window
 
         def handed_meanwhile(dept, ports):
             provision.mark(self.place, self.src, {"ask": "a1", "boss": "段取り"}, self.g)
             return real(dept, ports)
-        with mock.patch.object(orders, "live_window", handed_meanwhile):
+        with mock.patch.object(convos, "live_window", handed_meanwhile):
             rc, out = self.main(self.src, "--ask", "調べ", "--text", "これを調べて")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.prompts(), [])
@@ -3699,7 +3703,7 @@ class WakeFlow(unittest.TestCase):
         taken = [r for r in deliver.records(self.inbox) if r.get("kind") == "taken"]
         self.assertEqual([(r["id"], r["skipped"], r["to"]["name"]) for r in taken], [(urgent["id"], [first["id"]], attrs["name"])])
         # 記録の行で、受けた部署の会話を知らせと取り違えて起動しない（to が字の行だけが知らせ。設計の 3.1）
-        me = wake.address(orders.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), attrs["name"])
+        me = wake.address(convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), attrs["name"])
         self.assertFalse([r for r in taken if wake.mine(r, {me})])
 
     def test_take_waits_until_the_current_ask_is_delivered_and_only_takes_its_own_queue(self):
@@ -4261,7 +4265,7 @@ class WakeFlow(unittest.TestCase):
         # 前の版が会話の一覧の名前（my-notes-d7）を依頼元に書いた部署: 名前では待ち受けが引けないので、頼んだ会話の id で引く
         summary = self.ask_then_summary(test_deliver.GOOD)
         provision.mark(self.place, self.src, {"boss": "my-notes-d7"}, self.g)
-        to = wake.address(orders.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), "段取り")
+        to = wake.address(convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), "段取り")
         wake.claim(self.inbox, self.g.git_dir(self.src), [to], "s-desk", os.getpid(), "t", time.time())
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 0, out)
@@ -4281,17 +4285,17 @@ class WakeFlow(unittest.TestCase):
         listed = self.ports.list_sessions
         self.ports.list_sessions = lambda cdir, include_done=False: [
             {**s, "status": "busy"} if s["sessionId"] == "s-desk" else s for s in listed(cdir, include_done)]
-        company = orders.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g)
+        company = convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g)
         talk = self.ports.list_sessions(None)[0]
-        self.assertEqual(orders.resting_listener(self.inbox, company, {**talk, "status": "idle"}, self.ports), [])   # 手が空いている
+        self.assertEqual(convos.resting_listener(self.inbox, company, {**talk, "status": "idle"}, self.ports), [])   # 手が空いている
         # 確かめの画面で人の答えを待つ（waiting）のもターンの途中。窓に打たずログに置く（打つと確かめの画面が受ける）
-        self.assertEqual(orders.resting_listener(self.inbox, company, {**talk, "status": "waiting"}, self.ports),
-                         orders.resting_listener(self.inbox, company, talk, self.ports))
-        self.assertNotEqual(orders.resting_listener(self.inbox, company, talk, self.ports), [])
+        self.assertEqual(convos.resting_listener(self.inbox, company, {**talk, "status": "waiting"}, self.ports),
+                         convos.resting_listener(self.inbox, company, talk, self.ports))
+        self.assertNotEqual(convos.resting_listener(self.inbox, company, talk, self.ports), [])
         provision.mark(self.src, self.src, {"session": "s-other"}, self.g)   # 属性の会話が依頼元でない場所（本社のほかの会話のタスク）
-        self.assertEqual(orders.resting_listener(self.inbox, company, talk, self.ports), [])
+        self.assertEqual(convos.resting_listener(self.inbox, company, talk, self.ports), [])
         provision.mark(self.src, self.src, {"session": "s-desk"}, self.g)
-        self.ports.env = {**self.ports.env, "CLAUDE_CODE_SESSION_ID": "s-dept"}   # 結果報告は部署の会話が打つ（orders.own_place）
+        self.ports.env = {**self.ports.env, "CLAUDE_CODE_SESSION_ID": "s-dept"}   # 結果報告は部署の会話が打つ（convos.own_place）
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.prompts(), [])
@@ -4306,11 +4310,11 @@ class WakeFlow(unittest.TestCase):
         # 待ち受けの居た跡の無い依頼元（フックの無い前の版の会話）にも窓に打たず、依頼元の宛先へログの知らせを置く（タスク 7714db）
         summary = self.ask_then_summary(test_deliver.GOOD)
         provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "session": "s-desk"}, self.g)
-        self.ports.env = {**self.ports.env, "CLAUDE_CODE_SESSION_ID": "s-dept"}   # 結果報告は部署の会話が打つ（orders.own_place）
+        self.ports.env = {**self.ports.env, "CLAUDE_CODE_SESSION_ID": "s-dept"}   # 結果報告は部署の会話が打つ（convos.own_place）
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.prompts(), [])
-        to = wake.address(orders.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), "desk")
+        to = wake.address(convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), "desk")
         self.assertTrue([r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and r.get("to") == to and "text" in r], out)
 
 

@@ -9,7 +9,7 @@
 入力の dry_run が true の呼び（空打ち）も、片づかなければ回さずに 1 で終わる（DRY_RUN）。
 合図（fire）: --land がメインブランチへ push し終えた後に、[[land.after]] の並びの順に同じ走らせ方で呼ぶ。回したタスクの依頼元は、メインブランチに入れた
 部署の依頼元。
-部署を立てた後の合図（task_later・after_task）: 部署を新しく立てたら（dispatch._task）、[[task.after]] の並びを --after-task で会話から
+部署を立てた後の合図（task_later・after_task）: 部署を新しく立てたら（deptstart._task）、[[task.after]] の並びを --after-task で会話から
 切り離して裏で同じ走らせ方で呼ぶ。回したタスクの依頼元は、その会社の窓口（orders.lent_boss）。
 どの道でも依頼元が決まらない（窓口の会話が開いていない・会話の外から --call した）ときは、ツールの役の名前を依頼元にする（orders.ask の tool_boss）。
 """

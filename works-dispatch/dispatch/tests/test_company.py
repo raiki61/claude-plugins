@@ -16,6 +16,8 @@ from . import fakegit, schemacheck
 from .test_dispatch import FakeHerdr, FakePorts, fake_cfg, gitx_source, run_main
 from .test_provision import git, make_world
 import dispatch
+import shapes
+import cleans
 import gitx
 import herdr as real_herdr
 import orders
@@ -651,7 +653,7 @@ class FlowOrder(unittest.TestCase):
                                       for path, attrs in self.ATTRS.items() if path != "/w/c"]}]
         listed = [{"workspace_id": w, "label": w, "repo_root": root, "path": path, "linked": linked} for w, root, path, linked in self.WS]
         listed.insert(6, {"workspace_id": "c2", "label": "c2", "repo_root": "/r/plugins", "path": "/w/c2", "linked": True})
-        moves = sync.flow_order(*dispatch._flow_inputs(companies, listed))
+        moves = sync.flow_order(*shapes._flow_inputs(companies, listed))
         self.assertEqual(self.play([w["workspace_id"] for w in listed], moves), ["d", "x", "p", "b", "a", "c", "c2", "t1", "t2", "h"])
 
     def test_apply_order_stops_after_the_first_failure(self):
@@ -807,7 +809,7 @@ class Entry(unittest.TestCase):
     def hook(self, sync_=None):
         env = {"WORKS_DISPATCH_CONFIG": self.cfg}
         return shape_hook.run({"cwd": self.place}, env,
-                              sync_ or (lambda config_path, root: dispatch.sync_companies(self.cfg, self.ports, only=root)))
+                              sync_ or (lambda config_path, root: shapes.sync_companies(self.cfg, self.ports, only=root)))
 
     def test_shape_hook_syncs_the_company_once_per_change_of_the_shape(self):
         # 会社の形を替えたら、どの会話のターンの終わりでも、その会社の部署の属性と herdr の表示が揃う（手で --sync を打たない。
@@ -847,7 +849,7 @@ class Entry(unittest.TestCase):
         self.assertEqual(shape_hook.run({"cwd": scratch()}, {}, never), (False, []))
 
     def test_sync_of_one_company_leaves_the_others(self):
-        lines, rc = dispatch.sync_companies(self.cfg, self.ports, only=scratch())
+        lines, rc = shapes.sync_companies(self.cfg, self.ports, only=scratch())
         self.assertEqual((rc, lines), (0, ["付け直す部署は無い（属性を持つ部署が無い）"]))
         self.assertEqual(self.ports.term.writes, [])
 
@@ -880,6 +882,8 @@ class Departments(unittest.TestCase):
 
     def clean(self, *extra):
         import dispatch
+        import shapes
+        import cleans
         real = dispatch.chat.remove_session
         dispatch.chat.remove_session = lambda cdir, sid, **kw: (self.removed.append((cdir, sid)) or self.rm_env.append(kw.get("base_env"))
                                                                    or (True, "removed"))
@@ -914,15 +918,15 @@ class Departments(unittest.TestCase):
         self.g.commit(self.dept("dept/b", "s-b"), {}, "x")
         self.state["s-b"] = "done"
         rc, out = self.clean("--apply")
-        # 残す訳は dispatch.DEPT_REASONS の 1 か所の定義から引く（訳の文を直しても、どの部署をどの訳で残したかの照合は替わらない）
-        self.assertIn(f"部署 dept/a dept/a  working  残す（{dispatch.DEPT_REASONS['running']}）", out)
-        self.assertIn(f"部署 dept/b dept/b  done  残す（{dispatch.DEPT_REASONS['unpushed']}）", out)
+        # 残す訳は cleans.DEPT_REASONS の 1 か所の定義から引く（訳の文を直しても、どの部署をどの訳で残したかの照合は替わらない）
+        self.assertIn(f"部署 dept/a dept/a  working  残す（{cleans.DEPT_REASONS['running']}）", out)
+        self.assertIn(f"部署 dept/b dept/b  done  残す（{cleans.DEPT_REASONS['unpushed']}）", out)
         self.assertEqual(self.removed, [])
 
     def test_resident_department_is_never_removed(self):
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
         rc, out = self.clean("--apply")
-        self.assertIn(f"部署 dept/a dept/a  done  残す（{dispatch.DEPT_REASONS['persistent']}）", out)
+        self.assertIn(f"部署 dept/a dept/a  done  残す（{cleans.DEPT_REASONS['persistent']}）", out)
         self.assertEqual(self.removed, [])
         self.assertTrue(os.path.exists(self.place))
 

@@ -629,7 +629,7 @@ def compact_turn(got, payload, attrs, h=term, me=lambda: chat.host()[0], pause=N
 
 
 DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
-RUN = " ".join(shlex.quote(pathlib.Path(x).as_posix()) for x in (sys.executable, DISPATCH_PY))   # orders.RUN と同じ字
+RUN = " ".join(shlex.quote(pathlib.Path(x).as_posix()) for x in (sys.executable, DISPATCH_PY))   # roster.RUN と同じ字
 RETIRES = "retires"   # 受信箱の下の、--retire を走らせた出力の置き場
 MOVES = "moves"   # 受信箱の下の、--move を走らせた出力の置き場（limit_hook.py と同じ）
 

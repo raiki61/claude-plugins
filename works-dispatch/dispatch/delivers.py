@@ -4,7 +4,7 @@
 役に結果報告の検査（会社の形の deliver_check）が在れば走らせ（0 以外で終われば送らずに検査の出力を返す。deliver.gate）、
 依頼元の受信箱に置き、依頼元（「依頼元の会社/company.boss」。引けなければ company.boss-session の会話）の待ち受けが居ればその
 ログに知らせの 1 行を足す。居なければ、窓に打たずに依頼元の会話の宛先へログの知らせを置き、--say と同じに待ち受けに渡させる
-（orders.asker_route・orders.post_to_asker）。属性に結果報告済み（company.delivered）を書く。
+（says.asker_route・says.post_to_asker）。属性に結果報告済み（company.delivered）を書く。
 --for <タスク番号> を添えれば、--forward で回して閉じたタスクの依頼元（ログの forwarded の行）か、cause 付きの --ask で回した子のタスクの
 元のタスクの依頼元（元のタスクの kind ask の行）へ返し、今受けているタスクは閉じない。
 
@@ -19,10 +19,13 @@ import subprocess
 import sys
 
 import config
+import convos
+import endings
 import gitx
 import landing
 import orders
 import roster
+import says
 import todo
 from nodes import deliver, handover, land, provision, tools, tree, wake
 from ports import term
@@ -134,7 +137,7 @@ def deliver_summary(a, ports, cwd):
         return 2
     for_ask = getattr(a, "for_ask", None)
     mine = attrs   # この部署の属性（--for でタスクと依頼元を替える前の物）
-    shelved = next((p for p in orders.parked_of(attrs) if p["id"] == for_ask), None) if for_ask else None
+    shelved = next((p for p in endings.parked_of(attrs) if p["id"] == for_ask), None) if for_ask else None
     if shelved:
         # 保留にしたタスク（--wait --park）へ返す: タスクと依頼元を保留の件の物に替える（今受けているタスクは閉じない）
         attrs = {**attrs, "ask": shelved["id"], **{k: shelved.get(k) for k in orders.BOSS_KEYS}}
@@ -163,8 +166,8 @@ def deliver_summary(a, ports, cwd):
             print(why)
             return 2
         attrs = for_attrs(attrs, record)
-    elif not attrs.get("ask") and orders.parked_of(attrs):
-        print("止めた: 今受けているタスクが無い。保留にしたタスク（" + "、".join(p["id"] for p in orders.parked_of(attrs))
+    elif not attrs.get("ask") and endings.parked_of(attrs):
+        print("止めた: 今受けているタスクが無い。保留にしたタスク（" + "、".join(p["id"] for p in endings.parked_of(attrs))
               + "）へ返すなら、その番号を --for に渡す")
         return 2
     elif attrs.get("ask") and attrs.get("delivered") == attrs["ask"] and not getattr(a, "again", False):
@@ -255,7 +258,7 @@ def deliver_summary(a, ports, cwd):
         notes.append(f"結果報告の検査が通った: {check}")
     if common and inbox and to_self(mine, attrs, deliver.inbox_of(common)):
         return deliver_self(a, ports, cwd, mine, attrs, for_ask, shelved, branch, items, required, questions, review, notes)
-    to, heard = orders.listener(inbox, inbox and orders.inbox_company(inbox, settings, ports.git), attrs.get("boss"))
+    to, heard = convos.listener(inbox, inbox and convos.inbox_company(inbox, settings, ports.git), attrs.get("boss"))
     if not heard and inbox and attrs.get("boss-session"):
         # 依頼元の名前で待ち受けが引けない（前の版は会話の一覧の名前を依頼元に書いた。place_name）: 頼んだ会話の id で引く
         heard = wake.listening_session(inbox, attrs["boss-session"])
@@ -282,7 +285,7 @@ def deliver_summary(a, ports, cwd):
             return 1
         pane, how = deliver.boss_window(attrs, sid, entry, panes, companies)
         living = [s for items in sessions_.values() for s in items if s.get("sessionId") == sid and s.get("state") not in roster.FALLEN]
-        names = orders.resting_listener(inbox, orders.inbox_company(inbox, settings, ports.git), entry if living else None, ports)
+        names = convos.resting_listener(inbox, convos.inbox_company(inbox, settings, ports.git), entry if living else None, ports)
         if names:
             # 依頼元の会話はターンの途中で、その場所に待ち受けの居た跡が在る: 人の文で始まったターンの途中で待ち受けが止まっているだけ。
             # 窓に打ち込まず（持ち主の入力に割り込む）、ログに置いてターンの終わりに張り直した待ち受けに渡させる（--ask・--note と
@@ -293,13 +296,13 @@ def deliver_summary(a, ports, cwd):
             # 依頼元の会話が終わった（窓が無く、会話の一覧にも居ないか止まっている）: 依頼元の名前に宛てた知らせをログに置き、結果報告済みにする。
             # 会話が生きているときは下の else（窓に打たず、依頼元の宛先へ知らせを置く）。待ち続けても終わった会話の窓は開かず、部署は次のタスクを受けられないまま止まる（2026-10-17 の点検。依頼元 my-notes-ad が終わり、
             # 順番待ちが 5 時間渡らなかった）。依頼元の名前の待ち受けが後で張られれば、ログの知らせで起きる
-            to, gone = wake.address(orders.inbox_company(inbox, settings, ports.git), attrs["boss"]), True
+            to, gone = wake.address(convos.inbox_company(inbox, settings, ports.git), attrs["boss"]), True
         else:
             # 依頼元の会話は生きているが、待ち受けが居ない: 窓に打たず（持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送って
             # ほしい」。タスク番号 9dccfe・d70b23・7714db）、--say と同じに依頼元の宛先へログの知らせを置き、待ち受けに渡させる（_say_handoff）
             # 知らせを置けば結果報告済みにする（--say と同じく、置いた知らせは後で張られる待ち受けが渡すので、渡し方〔戻す・起動し直す〕が
             # 今できなくても打ち直しは要らない。渡し方はログの detail に残る）。依頼元の名前も無いときだけ結果報告済みにしない
-            route = orders.asker_route(sid, entry, companies, ports)
+            route = says.asker_route(sid, entry, companies, ports)
             if route:
                 to, how = route["to"], None
             elif to:
@@ -317,7 +320,7 @@ def deliver_summary(a, ports, cwd):
         if heard:
             where = how
         elif route:
-            where = f"{to} への知らせをログに置く（窓には打たない。待ち受けが居ないので、{orders.route_plan(route, pane)}）"
+            where = f"{to} への知らせをログに置く（窓には打たない。待ち受けが居ないので、{says.route_plan(route, pane)}）"
         else:
             where = f"窓なし（{how}）" + (f"。{to} への知らせをログに置く" if gone else "")
         print("\n".join(notes + [f"送り先: {attrs.get('boss') or '-'}  {where}", f"受信箱: {target}",
@@ -329,30 +332,30 @@ def deliver_summary(a, ports, cwd):
         status, detail = "sent", how
     elif gone:
         deliver.log(inbox, wake.notice(to, ask_id, "deliver", path, line, ports.now()))
-        status, detail = orders.POSTED, f"{how}。{to} への知らせをログに置いた（依頼元の待ち受けが張られたら届く）"
+        status, detail = POSTED, f"{how}。{to} への知らせをログに置いた（依頼元の待ち受けが張られたら届く）"
     elif route:
-        status, detail = "sent", orders.post_to_asker(route, ask_id, path, line, pane, accounts_, ports, sessions_, notes)
+        status, detail = "sent", says.post_to_asker(route, ask_id, path, line, pane, accounts_, ports, sessions_, notes)
     else:
         status, detail = "failed", how
     deliver.log(inbox, {"id": file_id, "kind": "deliver", "ask": ask_id, "at": ports.now(), "status": status, "detail": detail,
                         "from": {"name": attrs.get("name"), "account": attrs.get("account"), "session": attrs.get("session"),
                                  "branch": branch, "place": cwd},
                         "to": {"name": attrs.get("boss"), "account": attrs.get("boss-account"), "session": sid, "pane": pane,
-                               "wake": to if heard or route or status == orders.POSTED else None},
+                               "wake": to if heard or route or status == POSTED else None},
                         "file": path, "holders": deliver.holders_of(questions), "review": review,
                         **for_fields(for_ask, shelved)})
-    if status in ("sent", orders.POSTED):
+    if status in ("sent", POSTED):
         notes += closed_marks(cwd, common, mine, ask_id, for_ask, shelved, ports)
     if common:
         notes += follow_main(gitx.root_of(common), settings, attrs.get("role"), ports.git)
-    if status == orders.POSTED:
+    if status == POSTED:
         notes.append("依頼元の会話が見つからないか、待ち受けが張られない会話なので、要約と知らせを依頼元の受信箱に置いて結果報告済みにした（次のタスクを受けられる）。"
                      "依頼元の代わりに読む人（窓口など）が要れば、受信箱のログのこの行から要約を渡す")
     elif status != "sent":
         notes.append("要約は受信箱に置いたが、依頼元に知らせられなかったので結果報告済みにしない。依頼元が分かる形（依頼元の会話が一覧に見える・依頼元の名前が在る）になったら打ち直す")
     print("\n".join(notes + [f"結果報告 {file_id} → {attrs.get('boss') or '依頼元'}  {status}" + (f"（{detail}）" if detail else ""),
                              f"- 要約: {path}"]))
-    return 0 if status in ("sent", orders.POSTED) else 1
+    return 0 if status in ("sent", POSTED) else 1
 
 
 def gate_queued(queue, the_role, company, root, name, ports):
@@ -384,6 +387,7 @@ def gate_queued(queue, the_role, company, root, name, ports):
     return bad
 
 
+POSTED = "posted"   # 結果報告のログの status: 依頼元の窓が無いので、依頼元の名前に宛てた知らせをログに置いた（結果報告済みにする）
 SELF = "self"   # 結果報告のログの status: 依頼元がこの部署自身（引き継ぎで依頼元の受け持ちを継いだ）なので、知らせずに閉じた
 
 
@@ -410,16 +414,16 @@ def closed_marks(cwd, common, mine, ask_id, for_ask, shelved, ports):
     """結果報告が届いた（か、知らせを置いた・自分宛てで閉じた）後の印: 今のタスクなら結果報告済み、保留のタスクなら保留から外す。--for で回して
     閉じたタスクへ返したなら印は変えない。出す行の並び。"""
     if shelved:
-        rest = [p for p in orders.parked_of(mine) if p["id"] != shelved["id"]]
-        marks = {orders.PARKED: json.dumps(rest, ensure_ascii=False) if rest else None}
+        rest = [p for p in endings.parked_of(mine) if p["id"] != shelved["id"]]
+        marks = {endings.PARKED: json.dumps(rest, ensure_ascii=False) if rest else None}
     elif ask_id and not for_ask:
-        marks = {"delivered": ask_id, orders.WAITING: None, orders.WAITING_WHY: None}
+        marks = {"delivered": ask_id, endings.WAITING: None, endings.WAITING_WHY: None}
     else:
         return []
     try:
         provision.mark(cwd, gitx.root_of(common), marks, ports.git)
     except (gitx.GitError, OSError) as e:
-        what = f"保留のタスク {ask_id} を company.{orders.PARKED} から外せなかった" if shelved else "結果報告済みの印（company.delivered）を書けなかった"
+        what = f"保留のタスク {ask_id} を company.{endings.PARKED} から外せなかった" if shelved else "結果報告済みの印（company.delivered）を書けなかった"
         return [f"{what}（{e}）。Stop フックが差し戻し続ける（上限まで）"]
     return []
 

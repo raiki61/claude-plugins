@@ -249,11 +249,11 @@ class Agents(unittest.TestCase):
     def test_waiting_is_mid_turn_and_marked(self):
         # waiting（確かめの画面で人の答えを待つ）はターンの途中。部署の busy は真で、窓に打たない印 waiting が立つ
         import types
-        import orders
+        import convos
         dept = {"attrs": {"session": "s1"}, "path": "/r/co-w"}
         for status, mid, waiting in (("busy", True, False), ("waiting", True, True), ("idle", False, False)):
             ports = types.SimpleNamespace(list_sessions=lambda cdir, s=status: [{"sessionId": "s1", "status": s}])
-            busy = orders.busy_check(dept, (), ports)
+            busy = convos.busy_check(dept, (), ports)
             self.assertEqual((busy(), busy.waiting), (mid, waiting), status)
 
     @unittest.skipIf(os.name == "nt", "見本は macOS のパス（Windows では abspath がドライブを足す）")
