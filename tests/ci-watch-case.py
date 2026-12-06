@@ -186,11 +186,11 @@ def told_while_open():
     check(go(fake)[0] == 1, "最初の赤を知らせない")
     code, out = go(fake)
     check(code == 0 and "知らせ済み" in out, f"タスクが開いているのに知らせ直した: {code} {out}")
-    mutation = {"id": 2, "name": "mutation", "path": ".github/workflows/mutation.yml", "state": "active"}
-    fake.workflows.append(mutation)
+    moved = {"id": 2, "name": "cover-moved", "path": ".github/workflows/cover-moved.yml", "state": "active"}
+    fake.workflows.append(moved)
     fake.runs[2] = [r(20, "failure", "d", event="schedule")]
     code, out = go(fake)
-    check(code == 1 and "mutation" in out and "test.yml" not in out, f"新しい件だけを知らせない: {out}")
+    check(code == 1 and "cover-moved" in out and "test.yml" not in out, f"新しい件だけを知らせない: {out}")
     # 回した時刻が在り、REPEAT の内なら黙り、過ぎたら同じ件を、開いたタスクのタスク番号を添えて知らせ直す
     old = {"kind": "ask", "status": "queued", "id": "20261017-000000-bbbbbb", "title": TITLE,
            "at": (NOW - cw.REPEAT - datetime.timedelta(hours=2)).timestamp()}
@@ -470,11 +470,11 @@ def fixed_by_commit():
     code, out = go(Fake(d, [TEST], runs, log=(0, fix)))
     check(code == 0 and told(d) == [key], f"知らせた赤が直し済みになったら、知らせた記録を消した: {code} {out} {told(d)}")
     # 直し済みの赤と、ほかの workflow の直していない赤が並べば、直していない方だけを知らせて覚える
-    mutation = {"id": 2, "name": "mutation", "path": ".github/workflows/mutation.yml", "state": "active"}
+    moved = {"id": 2, "name": "cover-moved", "path": ".github/workflows/cover-moved.yml", "state": "active"}
     both = {**runs, 2: [r(42609686720, "failure", "c"), r(5, "success", "0")]}
     d2 = setup()
-    code, out = go(Fake(d2, [TEST, mutation], both, log={"aaaaaaaa..origin/main": (0, fix)}))
-    check(code == 1 and "/runs/42609686720" in out and "/runs/42609686710" not in out and told(d2) == [f"{mutation['path']}:red:5"],
+    code, out = go(Fake(d2, [TEST, moved], both, log={"aaaaaaaa..origin/main": (0, fix)}))
+    check(code == 1 and "/runs/42609686720" in out and "/runs/42609686710" not in out and told(d2) == [f"{moved['path']}:red:5"],
           f"直し済みの赤とほかの赤が並ぶ回に、直していない赤だけを知らせて覚えない: {code} {out} {told(d2)}")
     near = commits(("1111111a", "run 426096867101 と 142609686710 の話"))
     code, out = go(Fake(setup(), [TEST], runs, log=(0, near)))

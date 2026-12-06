@@ -6915,7 +6915,8 @@ root = pathlib.Path(sys.argv[1])
 # **除外は明示の表で持つ**——表に無い名前を名指しした瞬間に赤くなるので、足し忘れは
 # fail-closed 側に倒れる。接頭辞はホストの環境変数、名前は git の用語。
 # WORKS_FACTORY_ は外のリポジトリ raiki61/works-factory（2026-12-06 にアーカイブ）の殻が読んだ環境変数で、工場の版の見張りの設計の記録が名指す（定義はこのリポジトリに無い）
-EXTERNAL_PREFIX = ("CLAUDE_CODE_", "COLDREAD_", "WORKS_FACTORY_")
+# TASK_STATE_ は A2A の仕様の TaskState の値（https://a2a-protocol.org/latest/specification/ 。works-dispatch の用語集が、タスクの状態を標準と照合するときに名指す）
+EXTERNAL_PREFIX = ("CLAUDE_CODE_", "COLDREAD_", "WORKS_FACTORY_", "TASK_STATE_")
 EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
                   # Claude Code のゲートウェイの環境変数（gates の CHANGELOG と attention の文書が名指す）
                   "ANTHROPIC_BASE_URL",
@@ -6974,7 +6975,17 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "AN
                   # works のファイル名（写しの印・pack の版・盤面の止め札）
                   "COPIED_FROM", "VERSION", "STOP",
                   # プラグインの直下のファイル名（works-dispatch の --land が版の上げ幅を決めるとき文書に数える。docs/releasing.md も書く）
-                  "LICENSE"}
+                  "LICENSE",
+                  # GitHub の API の値（レビューのコメントの diffSide の LEFT〔削除された側の行〕と、GraphQL の誤りの型 NOT_FOUND。attention の CHANGELOG が名指す。
+                  # https://docs.github.com/en/graphql/reference/enums#diffside ）
+                  "LEFT", "NOT_FOUND",
+                  # A2A の TaskState の、受ける側が始める前に断った状態（works-dispatch のボードの説明が、中止の状態を標準と照合するときに名指す）
+                  "REJECTED"}
+# 2026-12-06 に消した graphloops のプラグインが定めていた名（消す前の最後の形 https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops ）。
+# docs/loop-contract.md などは graphloops の記述を記録として書き換えずに残し（その文書の頭書き）、works の設計の記録（works/docs/specs/）は
+# どの部署も直さないので、定義の無くなった名を名指したまま残る。文書を外すと同じ文書の今の名の照合まで外れるので、名で外す。
+# 下の未使用の検査で、どの文書も名指さなくなった名と、また定義された名は赤にする（run 47600938709 で main の CI を赤にした）
+GONE_NAMES = {"HIST", "LOOKUP_HEADS", "REJUDGE_PASSES", "GRAPHLOOPS_AUTH_NOTE", "VOCAB_REACHED", "EXPECTED_SIM_REACHED"}
 # HEAD と CLAUDE_CONFIG_DIR は表から外した——works の python・shell が同じ名前を定数に持つので定義の在る
 # 名前として通る（下の未使用の検査が表に残すことを拒む）。CLAUDE_KEYCHAIN_SERVICE は
 # このリポジトリが定める環境変数で、モジュールの定数ではない（os.environ から読む）——COLDREAD_* が
@@ -7080,7 +7091,7 @@ for f in NAMED_IN:
     missing += wrong_pairs(pairs, f.name)
     for tok in sorted(set(re.findall(TOKEN, body))):
         used.add(tok)
-        if tok.startswith(EXTERNAL_PREFIX) or tok in EXTERNAL_NAMES or tok in names or tok in works_env:
+        if tok.startswith(EXTERNAL_PREFIX) or tok in EXTERNAL_NAMES or tok in GONE_NAMES or tok in names or tok in works_env:
             continue
         missing.append(f"{f.name}: {tok}")
 assert not missing, "名指しされた定数が在るべき場所に無い: " + ", ".join(missing)
@@ -7093,6 +7104,7 @@ assert len(NAMED_IN) >= 29, f"走査対象が {len(NAMED_IN)} 件しかない（
 # ——表に「今も名指しされていて、かつ定義が無い名前」を 1 つ足せば、真の破れをそのまま
 # 恒久的に隠せる（実測）。隠す使い方を止める仕掛けではない、と読める形で書いておく。
 stale = sorted(n for n in EXTERNAL_NAMES if n not in used or n in names)
+stale += sorted(f"{n}（消した graphloops の名）" for n in GONE_NAMES if n not in used or n in names or n in works_env)
 # 接頭辞は面で黙らせるので、**定義が在る名前を覆っていないか**も見る。`"MATERIAL"` を足せば
 # `MATERIALS` の破れをそのまま隠せた（実測。名前の表と同じ穴が接頭辞側に残っていた）。
 stale += [p for p in EXTERNAL_PREFIX if not any(t.startswith(p) for t in used)]
