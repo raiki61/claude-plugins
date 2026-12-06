@@ -48,7 +48,7 @@ def main(argv):
         prev = None
         ka = False
         fresh = False   # compact の直後の要求（要約から文脈を書き直すのは切れではないので、書き直しに数えない）
-        for line in open(path, encoding="utf-8"):
+        for line in open(path, encoding="utf-8", errors="replace"):
             try:
                 d = json.loads(line)
             except ValueError:

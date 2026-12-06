@@ -4,7 +4,7 @@
 数えるのは、claude-plugins と my_notes の代表の clone の受付箱の台帳（.git/company/inbox/log.jsonl）に出る会話（行の
 session と from.session）のうち、作業場が両社の本社か部署の作業場の物。会話の記録（~/.claude*/projects/*/<会話>.jsonl。
 アカウントごとに写しが在れば一番大きい物）の本体の行（isSidechain でない行）を順に読み、要求（requestId で 1 回）ごとに
-費用を出す。費用はドル（モデルごとの単価は rent-or-buy/prompt_cache/snapshot.json。無いモデルは claude-opus-5-5 の値）で、
+費用を出す。費用はドル（モデルごとの単価は rent-or-buy/prompt_cache/prices.py の lookup。値段表に無いモデルは 0 にして名前を出す）で、
 入力の側（入力・5 分の書き込み・1 時間の書き込み・読み）と出力の側を分けて持つ。
 
 仕組みが足す分の数え方は 2 つ。
@@ -37,7 +37,6 @@ CLONES = {"claude-plugins": (f"{HOME}/src/claude-plugins", f"{HOME}/src/github.c
 LOGS = {company: [f"{c}/.git/company/inbox/log.jsonl" for c in clones] for company, clones in CLONES.items()}
 PLACES = {"claude-plugins": (f"{HOME}/.herdr/worktrees/claude-plugins/",) + CLONES["claude-plugins"],
           "my_notes": (f"{HOME}/.herdr/worktrees/my-notes/", f"{HOME}/.herdr/worktrees/my_notes/") + CLONES["my_notes"]}
-SNAPSHOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../rent-or-buy/prompt_cache/snapshot.json")
 STOP = "Stop hook blocking error from command"
 # 仕組みが始めるターンの種類（そのターンの要求の費用を全部、その種類に付ける）
 TRIGGERED = ("keepalive", "compact_q", "undelivered", "deliver_retry", "gates_retry")
@@ -65,13 +64,22 @@ def tokens(text):
 
 
 def prices():
-    models = json.load(open(SNAPSHOT, encoding="utf-8"))["models"]
+    """モデル → (入力・5 分の書き込み・1 時間の書き込み・読み・出力) の 1 トークンの単価。rent-or-buy の値段表（prompt_cache/prices.py の
+    lookup。LiteLLM の表で、ccusage と同じ引き方）から引く。値段表に無いモデルは 0 にし、標準エラーに一度だけ名前を出す（ほかのモデルの
+    値で埋めない）。"""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../rent-or-buy"))
+    from prompt_cache import prices as rob_prices
+    cache = {}
 
     def get(model):
-        m = models.get(model) or models["claude-opus-5-5"]
-        return (m["input_cost_per_token"], m["cache_creation_input_token_cost"],
-                m["cache_creation_input_token_cost_above_1hr"], m["cache_read_input_token_cost"],
-                m["output_cost_per_token"])
+        if model not in cache:
+            try:
+                p = rob_prices.lookup(model or "")
+                cache[model] = tuple(p.rate(k) for k in ("input", "write_5m", "write_1h", "read", "output"))
+            except (rob_prices.PricesError, AttributeError):
+                print(f"値段表に無いモデル {model!r} の要求はドルを 0 にした", file=sys.stderr)
+                cache[model] = (0, 0, 0, 0, 0)
+        return cache[model]
     return get
 
 
