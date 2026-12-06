@@ -7,8 +7,13 @@
 # 置き場は 2 つのパッケージ（芯の rent_or_buy/ と、Claude の事情を知る prompt_cache/）。向きは prompt_cache → rent_or_buy の 1 本だけ。
 # 芯が標準ライブラリと自分しか読まないこと、prompt_cache が芯の公開の名前しか使わないこと、外が import しないこと、芯に Claude の語が
 # 無いことは、tests/test_boundary.py が見る（docs/design.md の 2.1）。ここで守るのは、芯が prompt_cache を読まない向きと循環だけ。
-# bin/rent-or-buy は拡張子の無い台本で、Tach は見ない。tests/ と docs/ は Tach の既定で外れる。
+# bin/rent-or-buy は拡張子の無い台本で、Tach は見ない。tests/ と docs/ は下の exclude で外す（tests/ は 2 つのパッケージを両方読む
+# 一番上の層で、境界は tests/test_boundary.py が見る）。Tach 0.35.3 は tach.toml に exclude を書かないと何も外さない
+# （src/config/project.rs の exclude は serde の既定の空の並びで、「**/tests」などの 5 つは ProjectConfig の Default の実装でだけ使われ、
+# tach.toml を読むときには入らない）ので、5 つを並べる。
+# 書く前は tests/ の import 7 件が <root> から芯と prompt_cache への向きとして赤になっていた（タスク 465cc3）。
 source_roots = ["."]
+exclude = ["**/tests", "**/docs", "**/*__pycache__", "**/*egg-info", "**/venv"]
 forbid_circular_dependencies = true
 # 書いた depends_on のうち使っていない物も赤にする（書いた向きと今の import を揃えたままにする）
 exact = true
