@@ -201,7 +201,7 @@ def _held_alive(attrs, env, listed=None):
     return next((x for x in listed if x.get("sessionId") == attrs.get("session") and x.get("state") not in ENDED), None)
 
 
-def _attach_later(blocked, job, h=term, pause=None, looks=ATTACH_LOOKS):
+def _attach_later(blocked, job, cwd, h=term, pause=None, looks=ATTACH_LOOKS):
     """確認の画面で止まった起動の印（provision.BLOCKED_START の JSON）のペインに、シェルが前に戻るのを待って attach を打つ。打てなければ訳。"""
     pause = pause or (lambda: time.sleep(ATTACH_PAUSE))
     try:
@@ -210,6 +210,12 @@ def _attach_later(blocked, job, h=term, pause=None, looks=ATTACH_LOOKS):
     except (ValueError, TypeError, KeyError) as e:
         return f"確認で止まった起動の印を読めない（{e}）"
     try:
+        # 印のペインがほかの場所に使い直されていたら打たない（印は確認に答えずに置かれた間だけ残る。残っている間に、ペインが
+        # 別の作業場に移っていることがある）
+        info = next((p for p in h.panes() if p.get("pane_id") == pane), None)
+        top = gitx.toplevel(cwd) or cwd
+        if not info or not info.get("cwd") or not filex.inside(info["cwd"], top):
+            return f"ペイン {pane} がこの作業場に無いので attach を打たなかった（窓で {chat.attach_command(command, job)} を打つ）"
         for look in range(looks):
             if look:
                 pause()
@@ -250,7 +256,7 @@ def take_seat(payload, cwd, attrs, env=os.environ, listed=None, h=term, pause=No
             return attrs, None, notes
         provision.mark(cwd, gitx.root_of(common), {"session": sid, "job": job, provision.BLOCKED_START: None}, gitx)
         attrs = gitx.worktree_attrs(cwd)
-    why = _attach_later(blocked, job, h, pause)
+    why = _attach_later(blocked, job, cwd, h, pause)
     notes.append(f"確認の画面で止まっていた起動の後に始まったこの会話を、部署の会話として属性に書いた（会話 {job}）"
                  + (f"。{why}" if why else "。窓に attach を打った"))
     return attrs, None, notes
@@ -261,6 +267,8 @@ STANDDOWN_TEXT = ("This conversation is a second background conversation in a de
                   "(the department conversation is job {held}). It most likely started from a launch command pasted into the window. "
                   "Do not work in this workspace and do not run any works-dispatch command. End the turn now. "
                   "The machine blocks every prompt to this conversation; remove it with `{remove}`.")
+STANDDOWN_AGAIN = ("This conversation was stopped as a second background conversation in a department workspace. "
+                   "Do not work here and do not run any works-dispatch command. End the turn now.")
 # terms: english-end
 STANDDOWN_REASON = ("works-dispatch: この会話は、部署の会話（{held}）が動いている作業場で始まった 2 本目の裏の会話なので、発言を止めた。"
                     "要らないので `{remove}` で消す（部署の会話は `{attach}` で窓に開く）")
@@ -670,6 +678,10 @@ def main(stdin=sys.stdin, env=os.environ):
     payload = _payload(stdin)
     if chat.in_subagent(payload):
         return 0   # サブエージェントの compact の SessionStart。役の本文は本体の会話の物で、サブエージェントに部署を名乗らせない
+    if stood_down(env):
+        # 2 本目と見て止めた会話の /clear・compact・resume: 属性の会話の id を書き直さず（部署の会話の席を奪わない）、役の本文も足さない
+        print(chat.added_context(chat.START, STANDDOWN_AGAIN))
+        return 0
     cwd = payload.get("cwd") or os.getcwd()
     attrs = gitx.worktree_attrs(cwd)
     held, seat_notes = None, []
