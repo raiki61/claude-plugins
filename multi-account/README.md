@@ -20,8 +20,8 @@ python3 multi_account.py gh-exec (--user U | --owner O | --repo O/N) [--owners F
 ```
 
 - `exec` runs `COMMAND` with the picked account's `CLAUDE_CONFIG_DIR`. `--account` names the account instead of picking one. An account without `config_dir` inherits the parent's `CLAUDE_CONFIG_DIR` (or Claude Code's default folder).
-- `gh-exec` runs `COMMAND` with `GH_TOKEN` set and `GITHUB_TOKEN` removed. `--owner` and `--repo` look the account up in the owners file. If the owner is not in the file, the command runs with your current gh setup and a note goes to standard error.
-- Exit codes: `pick` returns 1 when no account can be used and 2 when the settings are wrong. `exec` and `gh-exec` return the child's exit code.
+- `gh-exec` runs `COMMAND` with `GH_TOKEN` set and `GITHUB_TOKEN` removed. `--owner` and `--repo` look the account up in the owners file. If the owners file does not exist, it stops with exit code 2. If the owner is not in the file, the command runs with your current gh setup and a note goes to standard error.
+- Exit codes: `pick` returns 1 when no account can be used and 2 when the settings are wrong. `exec` and `gh-exec` return the child's exit code, or 2 when their own arguments or files are wrong. `exec --account` returns 1 when the named account cannot be used now.
 
 The token is never written to standard output, standard error or any file.
 
