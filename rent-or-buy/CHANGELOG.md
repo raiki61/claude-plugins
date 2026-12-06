@@ -6,6 +6,10 @@ rent-or-buy（「借りるか買うか」を計算だけで決める Claude Code
 
 ## [Unreleased]
 
+### Added
+
+- モジュールの境界の検査（Tach。モジュールの間の import の向きを検査するツール）の設定 `tach.toml` を置いた。今の import の向きをそのまま書き、循環を禁じる。判断の出力は変えていない。検査は CI が回す（タスク 431aaa）。
+
 ## [0.8.1] - 2026-11-28
 
 ### Changed

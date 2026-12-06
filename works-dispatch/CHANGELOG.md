@@ -6,6 +6,13 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+### Changed
+
+- 動きを変えずに、中のファイルを役目で分けた（タスク 431aaa）。`dispatch.py` と Stop フックの `orders.py stop` のパスとコマンドは前のまま。
+  - `dispatch/orders.py` から `says.py`（`--say`・`--note`）・`nudges.py`（`--nudge`）・`endings.py`（`--wait`・`--rest`・`--done`）・`convos.py`・`queues.py` を、`dispatch/dispatch.py` から `catchups.py`（PR と issue を開く回）・`deptstart.py`（`--task`）・`shapes.py`（`--tree`・`--sync`）・`inits.py`（`--init`・`--init-company`）・`cleans.py`（`--clean`）を分けた。
+  - モジュールの間の import の循環 2 つを解いた（`roster.py`・`delivers.py`・`compacts.py`・`limits.py` へ移した）。モジュールの境界の検査（Tach）の設定 `tach.toml` を置き、循環を禁じる。
+  - フックが起動時に読み込むコードは増えていない。
+
 ## [0.190.0] - 2026-12-06
 
 ### Added
