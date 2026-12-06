@@ -1,0 +1,125 @@
+"""--board の本文のパネルの描き手（mdview.render。docs/board.md の「本文のパネル」）: 見出し・箇条（番号・入れ子・チェックの印）・表・囲み・
+引用・リンク・頭書きを HTML にし、字は全部エスケープし、生の HTML と http(s)・mailto でないリンクは描かない。"""
+
+import re
+import unittest
+
+import mdview
+
+
+def norm(h):
+    return re.sub(r"\s+", " ", h)
+
+
+class Blocks(unittest.TestCase):
+    def test_headings_paragraphs_and_line_breaks(self):
+        h = mdview.render("# 一\n## 結論\n一行目\n二行目\n\n次の段落\n#タグ")
+        self.assertIn('<div class="h h1" role="heading" aria-level="4">一</div>', h)
+        self.assertIn('<div class="h h2" role="heading" aria-level="5">結論</div>', h)
+        self.assertIn("<p>一行目<br>二行目</p>", h)   # 段落の中の改行は改行のまま出す（日本語の文を空白でつながない）
+        self.assertIn("<p>次の段落<br>#タグ</p>", h)    # # の後に空白が無ければ見出しにしない
+
+    def test_ordered_nested_and_shallow_nested_lists(self):
+        h = mdview.render("1. 一つ目\n   - 入れ子 A\n     1. 孫\n2. 二つ目\n  - 2 つだけ下げた入れ子\n3. 三つ目")
+        self.assertEqual(h, '<div class="md"><ol><li>一つ目<ul><li>入れ子 A<ol><li>孫</li></ol></li></ul></li>'
+                            '<li>二つ目<ul><li>2 つだけ下げた入れ子</li></ul></li><li>三つ目</li></ol></div>')
+
+    def test_list_start_kinds_tasks_and_loose_items(self):
+        h = mdview.render("3. 三\n4. 四\n\n- [ ] まだ\n- [x] 済み\n\n* a\n\n* b")
+        self.assertIn('<ol start="3"><li>三</li><li>四</li></ol>', h)
+        self.assertIn('<li><span class="box">☐</span> まだ</li><li><span class="box">☑</span> 済み</li>', h)
+        self.assertIn("<ul><li><p>a</p></li><li><p>b</p></li></ul>", h)   # 項目の間を空けた箇条は段落で包む
+
+    def test_a_different_list_after_a_blank_line_does_not_loosen_the_first(self):
+        h = mdview.render("1. 一\n2. 二\n\n- 記号")
+        self.assertIn("<ol><li>一</li><li>二</li></ol><ul><li>記号</li></ul>", h)
+
+    def test_tables_with_alignment_escaped_pipes_and_code(self):
+        h = mdview.render("| 列 A | 列 B |\n|:--|--:|\n| `x|y` | 2 |\n| a \\| b | **c** |\n\n後")
+        self.assertIn('<th style="text-align:left">列 A</th><th style="text-align:right">列 B</th>', h)
+        self.assertIn('<td style="text-align:left"><code>x|y</code></td>', h)
+        self.assertIn('<td style="text-align:left">a | b</td><td style="text-align:right"><strong>c</strong></td>', h)
+        self.assertIn("<p>後</p>", h)
+
+    def test_a_pipe_line_without_a_matching_delimiter_row_is_a_paragraph(self):
+        self.assertNotIn("<table", mdview.render("a | b\n|---|---|---|"))
+
+    def test_fences_quotes_and_rules(self):
+        h = mdview.render("```python\nx = '<b>'\n  y\n```\n> 引用\n続き\n> - 箇条\n\n---\n~~~\n閉じない囲み")
+        self.assertIn("<pre><code>x = &#x27;&lt;b&gt;&#x27;\n  y</code></pre>", h)
+        self.assertIn("<blockquote><p>引用<br>続き</p><ul><li>箇条</li></ul></blockquote>", h)
+        self.assertIn("<hr>", h)
+        self.assertIn("<pre><code>閉じない囲み</code></pre>", h)   # 閉じが無ければ最後まで囲みの中
+
+
+class FrontMatter(unittest.TestCase):
+    def test_toml_front_matter_is_folded_into_a_table(self):
+        h = mdview.render('+++\ntitle = "題 <b>"\n[review]\nby = "inspector"\n[[open]]\nquestion = "どうする"\nholder = "owner:choose"\n+++\n## 結論\n本文')
+        self.assertTrue(h.startswith('<div class="md"><details class="front">'), h)   # 本文の頭に畳んで置く
+        self.assertIn("<summary>頭書き（title・review・open）</summary><table>", h)
+        self.assertIn("<tr><th>title</th><td>題 &lt;b&gt;</td></tr>", h)
+        self.assertIn("<b>by</b>: inspector", h)
+        self.assertIn("<ul><li><b>question</b>: どうする<br><b>holder</b>: owner:choose</li></ul>", h)
+        self.assertIn('</details><div class="h h2"', h)   # 頭書きの後から本文を描く
+
+    def test_yaml_and_broken_toml_are_folded_as_they_are(self):
+        h = mdview.render("---\ntitle: 題\ntags: [a]\n---\n本文")
+        self.assertIn("<summary>頭書き（title・tags）</summary><pre><code>title: 題\ntags: [a]</code></pre></details><p>本文</p>", h)
+        self.assertIn("<pre><code>title = 閉じていない</code></pre>", mdview.render("+++\ntitle = 閉じていない\n+++\n"))
+
+    def test_an_unclosed_or_late_mark_is_not_front_matter(self):
+        self.assertNotIn("<details", mdview.render("+++\ntitle = \"x\"\n本文"))
+        self.assertNotIn("<details", mdview.render("本文\n---\nあと\n---"))
+
+
+class Inline(unittest.TestCase):
+    def test_emphasis_code_and_strikethrough(self):
+        h = mdview.render("**太字**と*斜体*と~~消し~~と`a **b**`と snake_case_name と __強__")
+        self.assertIn("<strong>太字</strong>と<em>斜体</em>と<del>消し</del>と<code>a **b**</code>と snake_case_name と <strong>強</strong>", h)
+
+    def test_links_and_bare_urls(self):
+        h = mdview.render("[字](https://example.com/a_(b)) と https://example.com/x.html。と（https://example.com/y）と <https://e.com/z>")
+        attrs = 'target="_blank" rel="noopener noreferrer"'
+        self.assertIn(f'<a href="https://example.com/a_(b)" {attrs}>字</a>', h)
+        self.assertIn(f'<a href="https://example.com/x.html" {attrs}>https://example.com/x.html</a>。', h)   # 終わりの句読点は入れない
+        self.assertIn(f'<a href="https://example.com/y" {attrs}>https://example.com/y</a>）', h)
+        self.assertIn(f'<a href="https://e.com/z" {attrs}>https://e.com/z</a>', h)
+
+    def test_a_url_in_a_link_label_is_not_linked_twice(self):
+        h = mdview.render("[https://a.example/](https://b.example/)")
+        self.assertEqual(h.count("<a "), 1)
+        self.assertIn('href="https://b.example/"', h)
+
+
+class Escaping(unittest.TestCase):
+    """守り: 生の HTML は字で出し、http(s)・mailto でない行き先はリンクにしない。属性の中の字もエスケープする。"""
+
+    BAD = ["<script>alert(1)</script>", "<img src=x onerror=alert(1)>", '<a href="javascript:alert(1)">x</a>', "<!-- c -->"]
+
+    def test_raw_html_anywhere_is_text(self):
+        for bad in self.BAD:
+            for doc in (bad, f"# {bad}", f"- {bad}", f"| a |\n|---|\n| {bad} |", f"> {bad}", f"```\n{bad}\n```",
+                        f'+++\ntitle = "{bad.replace(chr(34), "")}"\n+++\n', f"**{bad}**", f"[{bad}](https://e.com)"):
+                h = mdview.render(doc)
+                self.assertNotRegex(h, r"<(script|img|!--)|<a href=\"javascript", (bad, doc))
+
+    def test_unsafe_link_targets_stay_text(self):
+        for href in ("javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,x", "vbscript:x", "docs/a.md", "//evil.example/"):
+            h = mdview.render(f"[押す]({href})")
+            self.assertNotIn("<a ", h, href)
+            self.assertIn("押す", h)
+
+    def test_quotes_in_urls_cannot_leave_the_attribute(self):
+        h = mdview.render('[x](https://e.com/"onmouseover="alert(1)) https://e.com/a"b')
+        self.assertNotRegex(h, r'href="[^"]*"\s*onmouseover', h)
+        for m in re.finditer(r'<a ([^>]*)>', h):
+            self.assertEqual(set(re.findall(r'(\w+)="', m.group(1))), {"href", "target", "rel"}, h)
+
+    def test_nul_characters_cannot_forge_the_held_marks(self):
+        h = mdview.render("\x000\x00 `<b>`")
+        self.assertNotIn("\x00", h)
+        self.assertIn("<code>&lt;b&gt;</code>", h)
+
+
+if __name__ == "__main__":
+    unittest.main()

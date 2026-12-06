@@ -30,6 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import mdview
 import todo
 from ports import chat
 from nodes import deliver
@@ -173,12 +174,13 @@ class Snapshot:
             return self.body, self.version
 
     def text(self, receipt):
-        """/text: タスク番号のタスクの本文と結果報告の字の JSON（{"id", "texts": [{"kind", "id", "at", "path", "text"}]}）。読むのは、今のログの
+        """/text: タスク番号のタスクの本文と結果報告の字の JSON（{"id", "texts": [{"kind", "id", "at", "path", "text", "html"}]}。html は
+        text を Markdown として描いた物〔mdview.render〕）。読むのは、今のログの
         行の file に書かれたファイル（files_of）だけで、要求からパスは受け取らない。タスク番号がログに無いか、どのファイルも読めなければ None。"""
         self.fresh()
         with self.cond:
             files = list(self.files.get(receipt) or [])
-        texts = [{**f, "text": t} for f in files if (t := _read(f["path"])) is not None]
+        texts = [{**f, "text": t, "html": mdview.render(t)} for f in files if (t := _read(f["path"])) is not None]
         if not texts:
             return None
         return json.dumps({"id": receipt, "texts": texts}, ensure_ascii=False).encode("utf-8")

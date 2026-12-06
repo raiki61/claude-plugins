@@ -1,0 +1,313 @@
+"""--board の本文のパネルで、タスクの本文と結果報告（Markdown のファイル）を描いた形で読むための HTML を作る（docs/board.md の「本文のパネル」）。
+
+標準ライブラリだけで書いた、CommonMark と GitHub Flavored Markdown のうち、本文と結果報告で使う物だけの描き手。
+- 描く物: 頭書き（1 行目の +++ の TOML か --- の YAML）・見出し（# の形）・段落・箇条（記号・番号・入れ子・チェックの印）・表（GFM の表）・
+  囲み（``` か ~~~）・引用（>）・区切りの線・字の中のコード・リンク（[字](URL) と、地の文の http(s) の URL）・太字・斜体・取り消し線。
+- 守り: 字は全部エスケープしてから組む。生の HTML は描かずに字で出す（< はそのまま < と見える）。リンクにするのは http・https・mailto の
+  URL だけで、ほかの形（javascript: や手元のパス）は字のまま出す。リンクは別のタブで開き、開いた先にこのページを触らせない（noopener）。
+描き手は字を返すだけで、ファイルを読まない（読むのは board.Snapshot.text が、ログの行の file に書かれた受信箱の物だけ）。
+"""
+
+import html
+import re
+import tomllib
+
+__all__ = ["render"]
+
+FENCE = re.compile(r"^( {0,3})(`{3,}|~{3,})(.*)$")
+HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
+RULE = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
+QUOTE = re.compile(r"^ {0,3}> ?(.*)$")
+ITEM = re.compile(r"^( *)([-*+]|\d{1,9}[.)])( +|\t|$)(.*)$")
+TASK = re.compile(r"^\[([ xX])\][ \t]+")
+DELIM = re.compile(r"^ *\|? *:?-+:? *(\| *:?-+:? *)*\|? *$")
+URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
+SAFE_HREF = re.compile(r"^(?:https?://|mailto:)", re.I)
+HOLD = "\x00"   # 字の中のコードとリンクを、太字などの置き換えから外しておく印（本文の \x00 は先に消す）
+
+
+def render(text):
+    """Markdown の字 → HTML の字（<div class="md"> で包む）。"""
+    text = (text or "").replace("\x00", "").lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.split("\n")
+    head, lines = _front(lines)
+    return f'<div class="md">{head}{_blocks(lines)}</div>'
+
+
+# ---- 頭書き ----
+
+def _front(lines):
+    """1 行目が +++ か --- で、同じ行で閉じていれば、そこまでを頭書きとして畳む。TOML（+++）として読めれば表にし、
+    読めない物と YAML（---）は元の字のまま出す。"""
+    if not lines or lines[0].strip() not in ("+++", "---"):
+        return "", lines
+    mark = lines[0].strip()
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() == mark), None)
+    if end is None:
+        return "", lines
+    raw = "\n".join(lines[1:end])
+    data = None
+    if mark == "+++":
+        try:
+            data = tomllib.loads(raw)
+        except tomllib.TOMLDecodeError:
+            data = None
+    if isinstance(data, dict) and data:
+        keys = list(data)
+        body = "<table>" + "".join(f"<tr><th>{_esc(k)}</th><td>{_value(v)}</td></tr>" for k, v in data.items()) + "</table>"
+    else:
+        keys = [m.group(1) for m in re.finditer(r"^([A-Za-z0-9_.\-\[\]]+)\s*[:=]", raw, re.M)]
+        body = f"<pre><code>{_esc(raw)}</code></pre>"
+    name = "・".join(dict.fromkeys(k.strip("[]") for k in keys))
+    summary = f"頭書き（{_esc(name)}）" if name else "頭書き"
+    return f'<details class="front"><summary>{summary}</summary>{body}</details>', lines[end + 1:]
+
+
+def _value(v):
+    """頭書きの値を字にする。表は「名前: 値」の並び、表の並び（[[open]] など）は 1 件ずつの箇条にする。"""
+    if isinstance(v, dict):
+        return "<br>".join(f"<b>{_esc(k)}</b>: {_value(x)}" for k, x in v.items()) or "（空）"
+    if isinstance(v, list):
+        if not v:
+            return "（なし）"
+        return "<ul>" + "".join(f"<li>{_value(x)}</li>" for x in v) + "</ul>"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    return _esc(v)
+
+
+# ---- ブロック ----
+
+def _blocks(lines):
+    out = []
+    i, n = 0, len(lines)
+    while i < n:
+        line = lines[i]
+        if not line.strip():
+            i += 1
+            continue
+        if m := FENCE.match(line):
+            i = _fence(lines, i, m, out)
+            continue
+        if m := HEADING.match(line):
+            level = len(m.group(1))
+            out.append(f'<div class="h h{level}" role="heading" aria-level="{min(level + 3, 6)}">{_inline(m.group(2) or "")}</div>')
+            i += 1
+            continue
+        if RULE.match(line):
+            out.append("<hr>")
+            i += 1
+            continue
+        if QUOTE.match(line):
+            body = []
+            while i < n and lines[i].strip():
+                if q := QUOTE.match(lines[i]):
+                    body.append(q.group(1))
+                elif not _starts_block(lines[i]):   # > を付けない続きの行（段落の続き）
+                    body.append(lines[i])
+                else:
+                    break
+                i += 1
+            out.append(f"<blockquote>{_blocks(body)}</blockquote>")
+            continue
+        if ITEM.match(line):
+            i = _list(lines, i, out)
+            continue
+        if i + 1 < n and "|" in line and DELIM.match(lines[i + 1]) and len(_cells(lines[i + 1])) == len(_cells(line)):
+            i = _table(lines, i, out)
+            continue
+        para = [line]
+        i += 1
+        while i < n and lines[i].strip() and not _starts_block(lines[i]):
+            para.append(lines[i])
+            i += 1
+        out.append("<p>" + "<br>".join(_inline(p.strip()) for p in para) + "</p>")
+    return "".join(out)
+
+
+def _starts_block(line):
+    """段落を切る行か（囲み・見出し・区切り・引用・箇条の頭）。"""
+    return bool(FENCE.match(line) or HEADING.match(line) or RULE.match(line) or QUOTE.match(line) or ITEM.match(line))
+
+
+def _fence(lines, i, m, out):
+    indent, mark = len(m.group(1)), m.group(2)
+    close = re.compile(rf"^ {{0,3}}{re.escape(mark[0])}{{{len(mark)},}}[ \t]*$")
+    body = []
+    i += 1
+    while i < len(lines) and not close.match(lines[i]):
+        body.append(re.sub(rf"^ {{0,{indent}}}", "", lines[i]))
+        i += 1
+    out.append(f"<pre><code>{_esc(chr(10).join(body))}</code></pre>")
+    return i + 1   # 閉じの行を飛ばす（閉じが無ければ最後まで囲みの中）
+
+
+def _list(lines, i, out):
+    """箇条を 1 つ読む。同じ字下げで同じ種類（記号の箇条は同じ記号、番号の箇条は同じ . か )）の頭が続く間を 1 つの箇条にし、頭より深く下げた行を、その項目の中身として
+    読み直す（入れ子の箇条・続きの段落・囲み）。中身の字下げが頭の字の幅に足りなくても、頭より 2 つ以上下げた行は中身に入れる。"""
+    first = ITEM.match(lines[i])
+    base = len(first.group(1))
+    ordered = first.group(2)[0].isdigit()
+    kind = first.group(2)[-1]   # 記号（- * +）か、番号の後の . か )。替わると別の箇条（CommonMark と同じ）
+    items, loose = [], False
+    n = len(lines)
+
+    def same(k):   # k 行目が、この箇条の次の項目の頭か
+        m = k < n and ITEM.match(lines[k])
+        return bool(m) and len(m.group(1)) == base and m.group(2)[-1] == kind and m.group(2)[0].isdigit() == ordered
+
+    while same(i):
+        m = ITEM.match(lines[i])
+        width = base + len(m.group(2)) + (len(m.group(3)) if m.group(3) and m.group(3) != "\t" else 1)
+        deep = min(width, base + 2)
+        body = [m.group(4)]
+        i += 1
+        blank = False
+        while i < n:
+            line = lines[i]
+            if not line.strip():
+                blank = True
+                body.append("")
+                i += 1
+                continue
+            indent = len(line) - len(line.lstrip(" "))
+            if indent >= deep:
+                if blank and body[-1] == "" and any(x.strip() for x in body[:-1]):
+                    loose = loose or not ITEM.match(line[deep:])
+                body.append(line[min(indent, width):] if indent >= width else line[deep:])
+                blank = False
+                i += 1
+                continue
+            if not blank and not _starts_block(line):   # 字下げしない続きの行（段落の続き）
+                body.append(line.strip())
+                i += 1
+                continue
+            break
+        while body and not body[-1].strip():
+            body.pop()
+        if blank and same(i):
+            loose = True   # 項目の間に空の行を置いた箇条
+        items.append((int(m.group(2)[:-1]) if ordered else None, body))
+    tag = "ol" if ordered else "ul"
+    attr = f' start="{items[0][0]}"' if ordered and items[0][0] != 1 else ""
+    out.append(f"<{tag}{attr}>" + "".join(f"<li>{_item(body, loose)}</li>" for _, body in items) + f"</{tag}>")
+    return i
+
+
+def _item(body, loose):
+    box = ""
+    if body and (t := TASK.match(body[0])):
+        box = '<span class="box">☑</span> ' if t.group(1) in "xX" else '<span class="box">☐</span> '
+        body = [body[0][t.end():]] + body[1:]
+    inner = _blocks(body)
+    if not inner.startswith("<p>"):
+        return box + inner
+    if loose:
+        return "<p>" + box + inner[3:]
+    end = inner.find("</p>")   # 項目の間を詰めた箇条は、項目の頭の段落を <p> で包まない（字の間が空かない）
+    return box + inner[3:end] + inner[end + 4:]
+
+
+def _cells(line):
+    """表の 1 行を枡に分ける。\\| と、字の中のコード（` で囲んだ所）の | では切らない。"""
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    cells, cur, code = [], [], False
+    k = 0
+    while k < len(s):
+        c = s[k]
+        if c == "\\" and k + 1 < len(s) and s[k + 1] == "|":
+            cur.append("|")
+            k += 2
+            continue
+        if c == "`":
+            code = not code
+        if c == "|" and not code:
+            cells.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(c)
+        k += 1
+    cells.append("".join(cur).strip())
+    return cells
+
+
+def _table(lines, i, out):
+    head = _cells(lines[i])
+    aligns = []
+    for c in _cells(lines[i + 1]):
+        c = c.strip()
+        aligns.append("center" if c.startswith(":") and c.endswith(":") else "right" if c.endswith(":") else "left" if c.startswith(":") else "")
+    i += 2
+    rows = []
+    while i < len(lines) and lines[i].strip() and "|" in lines[i] and not _starts_block(lines[i]):
+        rows.append(_cells(lines[i]))
+        i += 1
+
+    def cell(tag, k, text):
+        a = aligns[k] if k < len(aligns) else ""
+        style = f' style="text-align:{a}"' if a else ""
+        return f"<{tag}{style}>{_inline(text)}</{tag}>"
+
+    width = len(head)
+    body = "".join("<tr>" + "".join(cell("td", k, (r + [""] * width)[k]) for k in range(width)) + "</tr>" for r in rows)
+    out.append('<div class="tbl"><table><thead><tr>' + "".join(cell("th", k, h) for k, h in enumerate(head))
+               + f"</tr></thead><tbody>{body}</tbody></table></div>")
+    return i
+
+
+# ---- 行の中 ----
+
+def _inline(text):
+    """行の中の字を HTML にする。コード・リンク・URL を先に取り出して印に置き換え、残りをエスケープしてから太字などを当て、最後に戻す。"""
+    held = []
+
+    def hold(s):
+        held.append(s)
+        return f"{HOLD}{len(held) - 1}{HOLD}"
+
+    text = _spans(text, hold, bare=True)
+    while HOLD in text:   # リンクの字の中にも印が在るので、無くなるまで戻す
+        text = re.sub(f"{HOLD}(\\d+){HOLD}", lambda m: held[int(m.group(1))], text)
+    return text
+
+
+def _spans(text, hold, bare):
+    """_inline の中身。印に置き換えた所（hold が返す字）は戻さずに返す。リンクの字（bare=False）では、地の文の URL をリンクにしない
+    （リンクの中にリンクを作らない）。"""
+    text = re.sub(r"(`+)(.+?)(?<!`)\1(?!`)", lambda m: hold(f"<code>{_esc(m.group(2).strip() or m.group(2))}</code>"), text)
+    text = re.sub(r"\\([\\`*_{}\[\]()#+\-.!|~<>])", lambda m: hold(_esc(m.group(1))), text)
+    if bare:
+        text = re.sub(r"<(https?://[^\s<>]+|mailto:[^\s<>]+)>", lambda m: hold(_link(m.group(1), _esc(m.group(1)))), text)
+        text = re.sub(r"\[([^\[\]]*)\]\(\s*([^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+\"[^\"]*\")?\s*\)",
+                      lambda m: hold(_link(m.group(2), _spans(m.group(1), hold, bare=False))), text)
+        text = URL.sub(lambda m: _bare(m.group(0), hold), text)
+    text = _esc(text)
+    text = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<strong>\1</strong>", text)
+    text = re.sub(r"(?<![\w*])__(?=\S)(.+?)(?<=\S)__(?![\w*])", r"<strong>\1</strong>", text)
+    text = re.sub(r"(?<!\*)\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?!\*)", r"<em>\1</em>", text)
+    return re.sub(r"~~(?=\S)(.+?)(?<=\S)~~", r"<del>\1</del>", text)
+
+
+def _bare(url, hold):
+    """地の文の URL をリンクにする。終わりの句読点と、対になっていない閉じ括弧はリンクに入れない。"""
+    tail = ""
+    while url and (url[-1] in ".,;:!?'" or (url[-1] == ")" and url.count("(") < url.count(")"))):
+        tail = url[-1] + tail
+        url = url[:-1]
+    return hold(_link(url, _esc(url))) + tail
+
+
+def _link(href, label):
+    """label は HTML にした後の字。http・https・mailto でない行き先はリンクにせず、字と行き先を並べて出す。"""
+    href = href.strip()
+    if not SAFE_HREF.match(href):
+        return f'{label}<span class="href">（{_esc(href)}）</span>' if href else label
+    return f'<a href="{_esc(href)}" target="_blank" rel="noopener noreferrer">{label}</a>'
+
+
+def _esc(s):
+    return html.escape(str(s), quote=True)

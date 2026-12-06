@@ -195,13 +195,38 @@
   #scrim { position:fixed; inset:0; z-index:9; background:rgba(10,12,16,.28); }
   #panel { position:fixed; top:0; right:0; bottom:0; width:min(760px, 100%); z-index:10; display:flex; flex-direction:column; background:var(--panel);
            border-left:1px solid var(--line); box-shadow:-12px 0 32px rgba(0,0,0,.18); }
-  #panel-head { display:flex; gap:8px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); }
+  #panel-head { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); }
   #panel-title { font-weight:650; margin-right:auto; }
   #panel-body { overflow:auto; padding:6px 16px 32px; }
   #panel-body h3 { font-size:13px; margin:18px 0 4px; display:flex; gap:8px; align-items:baseline; }
   #panel-body .path { font-size:11px; color:var(--mute); margin-bottom:6px; overflow-wrap:anywhere; }
   #panel-body pre { white-space:pre-wrap; word-break:break-word; font:13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
            background:var(--raise); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:0; }
+  /* 本文のプレビュー（board.py が mdview.render で Markdown から作った HTML）とソース（ファイルのままの字）。選んだ方だけ出す */
+  #panel[data-text-view="md"] .raw, #panel[data-text-view="raw"] .md { display:none; }
+  .md { font-size:14px; line-height:1.7; overflow-wrap:anywhere; }
+  .md > :first-child { margin-top:4px; }
+  .md p, .md ul, .md ol, .md blockquote, .md pre, .md .tbl, .md details { margin:0 0 10px; }
+  .md .h { font-weight:650; line-height:1.4; margin:18px 0 8px; }
+  .md .h1 { font-size:18px; padding-bottom:4px; border-bottom:1px solid var(--line); }
+  .md .h2 { font-size:16px; padding-bottom:3px; border-bottom:1px solid var(--line2); }
+  .md .h3 { font-size:15px; } .md .h4, .md .h5, .md .h6 { font-size:14px; }
+  .md ul, .md ol { padding-left:1.6em; } .md li > ul, .md li > ol { margin:2px 0; } .md li + li { margin-top:2px; }
+  .md li > p { margin:0 0 6px; }
+  .md code { font:12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background:var(--gray-bg); border-radius:4px; padding:1px 4px; }
+  .md pre code { background:none; padding:0; font-size:13px; }
+  .md blockquote { border-left:3px solid var(--line); padding:0 0 0 12px; color:var(--ink2); }
+  .md hr { border:none; border-top:1px solid var(--line); margin:16px 0; }
+  .md a { color:var(--blue); }
+  .md .href, .md .box { color:var(--mute); }
+  .md .tbl { overflow-x:auto; }
+  .md table { border-collapse:collapse; font-size:13px; overflow-wrap:break-word; }   /* anywhere だと狭い画面で列が 1 字幅まで縮む */
+  .md th, .md td { border:1px solid var(--line); padding:4px 8px; vertical-align:top; text-align:left; }
+  .md th { background:var(--raise); font-weight:600; }
+  .md details.front { border:1px solid var(--line); border-radius:8px; padding:6px 10px; background:var(--raise); }
+  .md details.front summary { cursor:pointer; color:var(--mute); font-size:12px; }
+  .md details.front[open] summary { margin-bottom:6px; }
+  .md details.front table { width:100%; } .md details.front th { width:1%; white-space:nowrap; } .md details.front ul { margin:0; padding-left:1.2em; }
   #toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--ink); color:var(--panel); padding:7px 14px;
            border-radius:8px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; z-index:20; }
   #toast.on { opacity:1; }
@@ -250,7 +275,9 @@
 <footer id="foot"></footer>
 <div id="scrim" hidden></div>
 <aside id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" hidden>
-  <div id="panel-head"><span id="panel-title"></span><button id="panel-copy">番号をコピー</button><button id="panel-close">閉じる</button></div>
+  <div id="panel-head"><span id="panel-title"></span>
+    <span id="text-view" class="seg" role="group" aria-label="本文の表示（Markdown のプレビューか、ファイルのままの字か）"><button data-text-view="md" aria-pressed="true">プレビュー</button><button data-text-view="raw" aria-pressed="false">ソース</button></span>
+    <button id="panel-copy">番号をコピー</button><button id="panel-close">閉じる</button></div>
   <div id="panel-body" tabindex="0" role="region" aria-label="本文"></div>
 </aside>
 <div id="toast" role="status"></div>
@@ -266,6 +293,8 @@ const GOAL_STATUS = {active: "進行中", paused: "一時停止", completed: "�
 const MOMENTUM = {on_track: "順調", at_risk: "要注意", behind: "遅延"};
 const QUESTION = {choose: "選択の依頼", confirm: "確認の依頼"};
 const TEXT_KIND = {ask: "タスクの本文", deliver: "結果報告"};
+const TEXT_VIEW_KEY = "works-dispatch-board:text-view";   // 本文のパネルの表示（md はプレビュー、raw はソース）
+const TEXT_VIEWS = ["md", "raw"];
 const VIEWS = [["turn", "要対応"], ["all", "すべて"], ["done", "完了"]];   // 上の帯で切り替える表示（docs/specs/2026-12-06-board-look-design.md の 2）
 const OWNERS = ["all", "owner", "ai"];   // 「すべて」の表示で、目標のまとまりを持ち主で絞り込む
 const CLOSED = new Set(["completed", "canceled"]);   // 進みの数で「完了」に数えるタスクの状態
@@ -291,7 +320,7 @@ function store(key, v) {
 // 表示は、覚えた物が無ければ最初の描き方で、要対応の物が在れば「要対応」、無ければ「すべて」にする
 const ui = {open: new Map(), shown: {done: DONE_FIRST, turn: LIST_FIRST, single: LIST_FIRST},
             view: stored(VIEW_KEY, VIEWS.map(v => v[0])), owner: stored(OWNER_KEY, OWNERS) || "all",
-            notice: stored(NOTICE_KEY, NOTICES) || "on"};
+            notice: stored(NOTICE_KEY, NOTICES) || "on", textView: stored(TEXT_VIEW_KEY, TEXT_VIEWS) || "md"};
 const STEP = {done: DONE_STEP, turn: LIST_STEP, single: LIST_STEP};
 let last = null;
 
@@ -623,12 +652,19 @@ function openText(id) {
     .then(j => {
       if (panelId !== id) return;
       const texts = (j && j.texts) || [];
+      // プレビューの HTML は board.py が作る（mdview.render。字は全部エスケープし、生の HTML は字で出す）。無ければソースだけ出す
       $("panel-body").innerHTML = texts.length
         ? texts.map(x => `<h3>${esc(TEXT_KIND[x.kind] || x.kind)}<span class="sub mono">${esc(short(x.id))}</span><span class="sub">${x.at ? esc(clock(x.at)) : ""}</span></h3>`
-            + `<div class="path mono">${esc(x.path || "")}</div><pre>${esc(x.text)}</pre>`).join("")
+            + `<div class="path mono">${esc(x.path || "")}</div>`
+            + (typeof x.html === "string" ? `${x.html}<pre class="raw">${esc(x.text)}</pre>` : `<pre>${esc(x.text)}</pre>`)).join("")
         : `<div class="empty">このタスクの本文と結果報告のファイルが見つかりません</div>`;
     })
     .catch(e => { if (panelId === id) $("panel-body").innerHTML = `<div class="note">読み込めませんでした: ${esc(e)}</div>`; });
+}
+function setTextView(v) {   // 本文のパネルの「プレビュー｜ソース」。選んだ方を覚え、開き直しても保つ
+  ui.textView = v;
+  $("panel").setAttribute("data-text-view", v);
+  for (const b of document.querySelectorAll("button[data-text-view]")) b.setAttribute("aria-pressed", String(b.getAttribute("data-text-view") === v));
 }
 function closePanel() {
   if (panelId === null) return;
@@ -643,7 +679,7 @@ function closePanel() {
   panelFrom = null;
 }
 function trapFocus(e) {   // パネルを開いている間は、Tab でパネルの外へ出さない
-  const f = [$("panel-copy"), $("panel-close"), $("panel-body")];
+  const f = [...document.querySelectorAll("#text-view button"), $("panel-copy"), $("panel-close"), $("panel-body")];
   const i = f.indexOf(document.activeElement);
   if (i === -1 || (e.shiftKey ? i === 0 : i === f.length - 1)) {
     e.preventDefault();
@@ -698,6 +734,8 @@ document.addEventListener("click", e => {
   const notice = t.closest("[data-notice]");
   if (notice) { const v = notice.getAttribute("data-notice"); if (NOTICES.includes(v)) { store(NOTICE_KEY, v); setNotice(v); } return; }
   if (t.closest("#banner-close")) { banners.length = 0; drawBanner(); return; }
+  const view = t.closest("button[data-text-view]");
+  if (view) { const v = view.getAttribute("data-text-view"); if (TEXT_VIEWS.includes(v)) { store(TEXT_VIEW_KEY, v); setTextView(v); } return; }
   if (t.closest("#panel-close") || t.closest("#scrim")) { closePanel(); return; }
   if (t.closest("#panel-copy") && panelId) { copyId(panelId); return; }
   if (t.closest("#ask-permission") && "Notification" in window) {
@@ -731,6 +769,7 @@ function receive(d) {
 }
 drawNotice();
 drawFilters();
+setTextView(ui.textView);
 fetch("data").then(r => r.json()).then(receive).catch(e => { $("live").textContent = `読み込めませんでした: ${e}`; $("live").className = "bad"; });
 const es = new EventSource("events");
 es.addEventListener("update", e => { linked = true; receive(JSON.parse(e.data)); });
