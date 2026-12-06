@@ -10,7 +10,7 @@
 --area-link <タスク番号> --area <領域>|-（link）: タスクを領域に結ぶ・結び直す（- で外す。外したタスクは木の親の領域に戻る）。
 --areas [--all]（show）: 領域の並びと、領域ごとの終わっていないタスクの数を出す（--all で archived も）。
 --goal-move <目標> --area <領域> [--by-owner]（move）: 終わりの無い分類だった目標を領域へ移す。目標は目標の一覧から消え、結んだタスクは
-  移した先の領域に入る（goal の行に moved_to を書く。持ち主の目標は --by-owner が要る。子の目標を持つ目標は先に子を移す）。
+  移した先の領域に入る（goal の行に moved_to を書く。持ち主の目標は --by-owner が要る。子の目標を持つ目標は先に子を移す。archived の領域へは移さない）。
 
 行は領域を立てた会社の受信箱に置く: --area-add は打った場所の会社の受信箱、--area-set・--area-link はその領域の最初の行が在る受信箱、
 --goal-move はその目標の最初の行が在る受信箱。
@@ -172,6 +172,9 @@ def move(a, ports, cwd):
         return 2
     aid = _area(areas, a.area)
     if aid is None:
+        return 2
+    if areas[aid]["status"] != A.ACTIVE:
+        print(f"止めた: 領域 {aid}（{areas[aid]['title']}）はもう使わない（archived）。移す先には使っている領域を渡す")
         return 2
     g = goals[gid]
     if g["source"] == G.OWNER and not a.by_owner:

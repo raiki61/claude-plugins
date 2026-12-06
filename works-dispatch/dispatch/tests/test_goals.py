@@ -635,6 +635,9 @@ class Commands(unittest.TestCase):
         self.made("下", "--under", top)
         self.assertEqual(self.cmd("--goal-move", top, "--area", aid)[0], 2)   # 子の目標を持つ目標は先に子を移す
         self.assertEqual(self.cmd("--goal-move", top)[0], 2)
+        shelf = self.made_area("もう使わない")
+        self.assertEqual(self.cmd("--area-set", shelf, "--area-status", "archived")[0], 0)
+        self.assertEqual(self.cmd("--goal-move", self.made("移す"), "--area", shelf)[0], 2)   # archived の領域へは移さない
         self.assertEqual(self.cmd("--goal-move", owner, "--area", aid, "--by-owner")[0], 0)
         self.assertNotIn(owner, self.goals())
         self.assertEqual(valid(self.rows()), [])
