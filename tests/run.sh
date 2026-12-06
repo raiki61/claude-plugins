@@ -6214,9 +6214,9 @@ expect_output 0 "SHAPE_CHANGED_OK" \
     "spread-plugins: 外のツールの形が変わったら（id が無い・この marketplace の物が 0 件・claude の窓が 0 件・知らない状態）、配ったと出さずに失敗に数える" \
     "$PY_BIN" "$SPREAD_CASE" shape-changed
 
-# ---- 一時の場所の残り: ci-watch と works-factory-pin の場合は、TMPDIR に空のディレクトリを渡して回し、回し終えて空のままかを見る ----
-# 2 つの試験が mkdtemp で作った場所を消さずにいたとき、/private/tmp に 5 日で ci-watch-* が 1,500 余り・works-factory-pin-* が 2,700 余り
-# 残った（タスク 24f62a）。試験の側の場所も、本体（scripts/works-factory-pin.py の land_pin）の場所も、残ればここで赤になる。
+# ---- 一時の場所の残り: ci-watch の場合は、TMPDIR に空のディレクトリを渡して回し、回し終えて空のままかを見る ----
+# 試験が mkdtemp で作った場所を消さずにいたとき、/private/tmp に 5 日で ci-watch-* が 1,500 余り残った（タスク 24f62a。同じ時に
+# 見ていた works-factory-pin は 2026-12-06 に消した）。試験の側の場所が残ればここで赤になる。
 # Windows の Python は Git Bash の形のパスを読めず、黙って既定の一時の場所に作るので、cygpath が在ればネイティブの形で渡す
 LEAK_TMP="$WORK/leak-tmp"
 mkdir -p "$LEAK_TMP"
@@ -6263,49 +6263,9 @@ expect_output 0 "TITLE_OK" \
     "ci-watch: works-dispatch がタスクに付ける題の形が、ツールが自分のタスクを見分ける形のまま" \
     "$PY_BIN" "$CIW_CASE" title
 
-# ---- scripts/works-factory-pin.py: 会社の形の役「工場の版の見張り」のツール（works-factory の PIN を工場の main の緑に上げる。照合に当たればタスクを作る） ----
-# gh は偽物の runner で回し、工場は一時の git のリポジトリに作る。本物の GitHub と受信箱には触らない
-WFP_CASE="$ROOT/tests/works-factory-pin-case.py"
-expect_output 0 "TARGET_OK" \
-    "works-factory-pin: PIN の後の工場の main で CI（tests）が緑の一番新しい commit を上げ先にし、緑が無いか PIN が頭なら黙る" \
-    "$PY_BIN" "$WFP_CASE" target
-expect_output 0 "TOLD_OK" \
-    "works-factory-pin: 知らせた上げ先は、回したタスクが開いている間と、閉じた後の同じ上げ先では知らせ直さず、タスクが立たなかったか上げ先が進めば知らせる" \
-    "$PY_BIN" "$WFP_CASE" told
-expect_output 0 "CROSS_OK" \
-    "works-factory-pin: 結果報告の行がほかの会社の受信箱にだけ在るタスクは、ログの行が指す受信箱まで足し合わせて閉じたとみる" \
-    "$PY_BIN" "$WFP_CASE" cross
-expect_output 0 "SURFACE_OK" \
-    "works-factory-pin: スキルが引いた語・パスの消え・本線の inputs の出入り・WORKS_FACTORY_* の出入り・README と殻の変更を拾い、中だけの上げは当たり無し" \
-    "$PY_BIN" "$WFP_CASE" surface
-expect_output 0 "WRITE_OK" \
-    "works-factory-pin: --write が PIN と CHANGELOG の [Unreleased] の Changed を書き、緑でない・PIN の後に無い commit は書かずに止める" \
-    "$PY_BIN" "$WFP_CASE" write
-expect_output 0 "UNREADABLE_OK" \
-    "works-factory-pin: gh が落ちたら黙らずに知らせ（回したタスクが開いていれば黙る）、読めない入力は 2 で止める" \
-    "$PY_BIN" "$WFP_CASE" unreadable
-expect_output 0 "LIMITED_OK" \
-    "works-factory-pin: GitHub の利用制限で断られた回はタスクにせず黙って時刻を覚え、1 日を過ぎても続けば知らせ、読めた回に時刻を消す" \
-    "$PY_BIN" "$WFP_CASE" limited
-expect_output 0 "PAGE_OK" \
-    "works-factory-pin: 比べの一覧をページで繰り、main の先の本数まで読む" \
-    "$PY_BIN" "$WFP_CASE" page
-expect_output 0 "EDGES_OK" \
-    "works-factory-pin: CHANGELOG の Changed の空行の無い形・最後のセクションの Unreleased と、inputs の下げた続きの行・列 0 の注記を読み違えない" \
-    "$PY_BIN" "$WFP_CASE" edges
-expect_output 0 "TITLE_OK" \
-    "works-factory-pin: works-dispatch がタスクに付ける題の形が、ツールが自分のタスクを見分ける形のまま" \
-    "$PY_BIN" "$WFP_CASE" title
-expect_output 0 "AUTO_OK" \
-    "works-factory-pin: 照合に当たりの無い上げは AI を立てずに --land で main に入れ、入らなければ作業に回し、作ったブランチを origin にも手元にも残さず、合図の再入では黙る" \
-    "$PY_BIN" "$WFP_CASE" auto
-expect_output 0 "OVERLAP_OK" \
-    "works-factory-pin: ほかの見張りが走っている間は工場を読まずに黙り、殺された fetch が残した shallow.lock は消してから取る" \
-    "$PY_BIN" "$WFP_CASE" overlap
-
 if [ -n "$LEAK_HAD_TMPDIR" ]; then export TMPDIR="$LEAK_OLD_TMPDIR"; else unset TMPDIR; fi
 expect_output 0 "TMP_CLEAN_OK" \
-    "一時の場所の残り: ci-watch と works-factory-pin の場合を回し終えた TMPDIR に、試験も本体も一時の場所を残さない（check が失敗した回も消す）" \
+    "一時の場所の残り: ci-watch の場合を回し終えた TMPDIR に、試験が一時の場所を残さない" \
     "$PY_BIN" -c 'import os, sys; left = sorted(os.listdir(sys.argv[1])); print("TMP_CLEAN_OK" if not left else "残った: " + " ".join(left)); sys.exit(1 if left else 0)' "$LEAK_TMP_NATIVE"
 
 scope attention tests/my-turn
@@ -6550,12 +6510,6 @@ scope
 scope rent-or-buy
 expect_output 0 "OK" "rent-or-buy: fixed の最悪 2 倍未満・問い合わせ口の 2 回の呼び方・境目の 4 つの決まり・モデル名の揃えを守る" \
     "$PY_BIN" -B -m unittest discover -s "$ROOT/rent-or-buy/tests"
-scope
-# ---- works-factory: 起動の殻 bin/works-factory（止めた commit の取り寄せ・引数の受け渡し・Python の選び方・同時起動の取り寄せ）----
-# sh で起動して頭の python の選びを通す腕と、sh の台本の見本を使う腕は、Windows では試験の側の skipIf が見送る
-scope works-factory
-expect_output 0 "OK" "works-factory: 殻が止めた commit の取り置きを 1 度だけ取り寄せ、引数をそのまま渡し、3.12 以上の python を選び、スキルの本文が長すぎず参照の先が在る" \
-    "$PY_BIN" -B -m unittest discover -s "$ROOT/works-factory/tests"
 scope
 # --out に値を取らせると `<位置引数> --out` の並びで位置引数を吸う。3 本とも並びごと固定する
 expect_output 0 "OUT_FLAG_OK" \
@@ -6960,12 +6914,12 @@ for _s in (sys.stdout, sys.stderr):
 root = pathlib.Path(sys.argv[1])
 # **除外は明示の表で持つ**——表に無い名前を名指しした瞬間に赤くなるので、足し忘れは
 # fail-closed 側に倒れる。接頭辞はホストの環境変数、名前は git の用語。
-# WORKS_FACTORY_ は外のリポジトリ raiki61/works-factory の殻が読む環境変数で、works-factory プラグインのスキルが名指す（定義はこのリポジトリに無い）
+# WORKS_FACTORY_ は外のリポジトリ raiki61/works-factory（2026-12-06 にアーカイブ）の殻が読んだ環境変数で、工場の版の見張りの設計の記録が名指す（定義はこのリポジトリに無い）
 EXTERNAL_PREFIX = ("CLAUDE_CODE_", "COLDREAD_", "WORKS_FACTORY_")
 EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
-                  # Claude Code のゲートウェイの環境変数（works-factory のスキルの認証の手引きが名指す）
+                  # Claude Code のゲートウェイの環境変数（gates の CHANGELOG と attention の文書が名指す）
                   "ANTHROPIC_BASE_URL",
-                  # Claude Code の会話のキャッシュの寿命の環境変数（works-factory のスキルの認証の手引きが名指す）
+                  # Claude Code の会話のキャッシュの寿命の環境変数（works-dispatch と attention の文書が名指す）
                   "FORCE_PROMPT_CACHING_5M",
                   # 同じ寿命と、キャッシュを切る環境変数（works-dispatch の keepalive が読み、CHANGELOG と受付の設計が名指す）
                   "ENABLE_PROMPT_CACHING_1H", "DISABLE_PROMPT_CACHING",
