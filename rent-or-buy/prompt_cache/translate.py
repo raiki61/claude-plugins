@@ -29,9 +29,17 @@ class FactsError(ValueError):
     """事実の形が違う（足りない鍵・知らない鍵・型の違い）。"""
 
 
-def version() -> str:
-    return json.loads((Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json")
-                      .read_text(encoding="utf-8"))["version"]
+def version(root: Path = Path(__file__).resolve().parent.parent) -> str:
+    """このプラグインの版。plugin.json に version が在ればそれ、無ければ置き場（~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版>）の
+    フォルダの名前（版の番号を持たないプラグインは、Claude Code が commit の SHA の頭 12 字をそこに使う。
+    https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version ）。置き場の外（clone から直に読むときなど）は "?"。"""
+    try:
+        got = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")).get("version")
+    except (OSError, ValueError):
+        got = None
+    if got:
+        return str(got)
+    return root.name if root.parent.parent.name == "cache" else "?"
 
 
 def _check(facts: dict, required, optional) -> None:

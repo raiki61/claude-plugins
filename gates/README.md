@@ -410,17 +410,14 @@ How findings are returned depends on the writing role:
   could let an unfixed blocker pass on the reader's variation. Only blockers found in this run are compared with the mainline version (a blocker the mainline version also has does not stop the branch; see above).
   A run is not kept when the reader could not be started, or when the re-ask or the mainline comparison could not run; the next run starts again from the version kept before (verdicts already read are remembered, so this costs no new read).
   The kept versions are not used when the reader's request text, the model, or the effort changes (such as after updating gates to a new version).
-  `--land` runs the check in a temporary worktree with no branch checked out (a detached HEAD, with the version bump commit on top of the branch);
-  there the gate looks for a local branch whose latest commit is in HEAD's history and comes after the split point (the commit where the branch left the mainline); the mainline and other branches whose latest commit is at or before the split point do not match.
-  Normally this is exactly one branch, the branch being merged, because the temporary worktree is that branch plus the version bump commit; the gate then uses that branch's last run.
-  When HEAD is exactly one commit ahead of that branch's latest commit and that commit changes the root `.claude-plugin/marketplace.json` and only files a version bump writes (that file, and a plugin folder's `.claude-plugin/plugin.json` and `CHANGELOG.md`),
-  the gate reads each document as it is in the branch's latest commit, not as it is in the worktree,
-  and keeps that version. The bump is added by `--land`, not written by the author. If the gate kept the bumped version, a rerun in the branch's own worktree (before the bump) would see the moved headings
-  (such as `## [Unreleased]` becoming a version heading in a CHANGELOG) as the only rewrite. The reader would get only those headings and report that it cannot read any content (2026-10-19).
-  If zero or several local branches match, or HEAD is ahead of the branch in any other way, it uses no last run and reads from the split point in the worktree.
-  The other way covers a batch: works-dispatch's `--land` can copy other departments' commits onto the merged branch and check them together, and reading the merged branch's latest commit there would show those departments' documents as unchanged and pass them unread.
+  When the worktree has no branch checked out (a detached HEAD, such as the temporary worktree where works-dispatch's `--land` checks a batch),
+  the gate looks for a local branch whose latest commit is in HEAD's history and comes after the split point (the commit where the branch left the mainline); the mainline and other branches whose latest commit is at or before the split point do not match.
+  When exactly one branch matches and its latest commit is HEAD itself, the gate uses that branch's last run.
+  If zero or several local branches match, or HEAD is ahead of the branch, it uses no last run and reads from the split point in the worktree.
+  This covers a batch: works-dispatch's `--land` can copy other departments' commits onto the merged branch and check them together, and reading the merged branch's latest commit there would show those departments' documents as unchanged and pass them unread.
+  (Before 2026-12-06 `--land` added a version bump commit on top of the branch, and the gate read the branch's latest commit below it; `--land` no longer bumps versions, see the repository's `docs/adr/0078-plugin-version-is-commit-sha.md`.)
   When `--land` (works-dispatch) runs the check, it passes three environment variables, and the gate uses them instead of guessing from HEAD when any of them is set:
-  `WORKS_LAND_TIP` is the commit whose documents are read (the top before the version bump); if it is not in HEAD's history, the gate stops with exit code 2 instead of falling back to the worktree.
+  `WORKS_LAND_TIP` is the commit whose documents are read (the branch's latest commit); if it is not in HEAD's history, the gate stops with exit code 2 instead of falling back to the worktree.
   `WORKS_LAND_KEY` is used only as the key of the last run (the branch name, or for a batch the merging branch's name followed by a space and `batch`, which cannot clash with a real branch name).
   `WORKS_LAND_BRANCH` is the real branch whose worktree gives the department and request ID in the reader usage record.
   This is because fixing one line made the reader read the unfixed paragraphs of the same extract again, and the reader picks different places on each read,

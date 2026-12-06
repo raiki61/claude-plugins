@@ -6,6 +6,10 @@ rent-or-buy（「借りるか買うか」を計算だけで決める Claude Code
 
 ## [Unreleased]
 
+### Changed
+
+- 出力の `version` は、`plugin.json` に版の番号が無いとき、入った置き場のフォルダの名前（commit の SHA の頭 12 字）を返す。置き場の外では `?`。前は版の番号が無いと落ちた。このリポジトリは版の番号をやめ、版を commit の SHA に任せる（ルートの docs/adr/0078-plugin-version-is-commit-sha.md。タスク 95a51c）。
+
 ## [0.9.1] - 2026-12-06
 
 ### Fixed

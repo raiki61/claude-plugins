@@ -226,22 +226,13 @@ def _still_stuck(stuck, text, premise=""):
 # --land(works-dispatch)が check を回すときに渡す環境変数(works-dispatch/docs/specs/2026-10-26-land-batch-design.md の 5.3)。在れば推し量り
 # (_guess_where)より先に使う。束(複数のブランチを重ねて 1 回のゲートで入れる)では、HEAD から辿れるブランチの頭が乗った部署の変更を
 # 含まないので、推し量りでは乗った部署の文書をメインブランチと同じ字で読んで通してしまう
-LAND_TIP = "WORKS_LAND_TIP"         # 文書を読む commit(版上げの前の先頭)。HEAD の祖先でなければ 2 で止める
+LAND_TIP = "WORKS_LAND_TIP"         # 文書を読む commit(部署のブランチの先頭)。HEAD の祖先でなければ 2 で止める
 LAND_KEY = "WORKS_LAND_KEY"         # 前の回の控えの鍵だけに使う字(束なら「束ね役のブランチ batch」で、実在のブランチの鍵とぶつからない)
 LAND_BRANCH = "WORKS_LAND_BRANCH"   # 読み手の呼び出しの記録の帰属を引く、実在のブランチ
 
 
 class WhereError(Exception):
     """--land が渡した文書を読む commit を使えない(作業ツリーに黙って戻さず、branch-check を 2 で止める)。"""
-
-
-MARKETPLACE = ".claude-plugin/marketplace.json"
-
-
-def _bump_file(rel):
-    """版上げの commit(works-dispatch の bump.make)が書き換えるファイルか: 目録 .claude-plugin/marketplace.json と、各プラグインの
-    <フォルダ>/.claude-plugin/plugin.json と <フォルダ>/CHANGELOG.md。"""
-    return rel == MARKETPLACE or rel.endswith("/.claude-plugin/plugin.json") or rel.endswith("/CHANGELOG.md")
 
 
 def _branch_where(root, mb, env=None):
@@ -269,12 +260,11 @@ def _branch_where(root, mb, env=None):
 
 
 def _guess_where(root, mb):
-    """環境変数の無いときの推し量り: (ブランチの名前, 文書を読む commit)。今のブランチの名前か、ブランチに居ない HEAD(--land は版を
-    上げた一時の作業場で回す)なら HEAD から辿れて分かれ目(mb)から辿れないブランチが 1 本だけのときのそのブランチ。取れなければ
-    (None, None)。ブランチに居ない HEAD は、そのブランチの頭と同じか、頭のちょうど 1 commit 先でその commit が目録を変え、版上げの変える
-    ファイル(_bump_file)だけを変えたときに限り、後者なら頭の名前を読む commit にする(版上げの commit が書き換える CHANGELOG.md を読まないため。
-    タスク 9d73b4)。ほかの形(束で重ねた先頭など)は (None, None) で、作業ツリーから読む。commit の数だけで見ると、版上げの付かない束で
-    乗った部署が 1 commit だけのとき、その commit を版上げと取り違えて乗った部署の文書を読まずに通す。"""
+    """環境変数の無いときの推し量り: (ブランチの名前, 文書を読む commit)。今のブランチの名前か、ブランチに居ない HEAD なら、HEAD から
+    辿れて分かれ目(mb)から辿れないブランチが 1 本だけで、その頭が HEAD と同じときのそのブランチ。文書を読む commit はいつも None(作業
+    ツリーから読む)。ほかの形(束で重ねた先頭など)は (None, None) で、前の回を使わず作業ツリーから読む。頭と HEAD が違う形を受けると、
+    束で乗った部署の文書を、そのブランチの頭と同じ字として読まずに通す。--land は版を上げる commit を足さなくなった(claude-plugins の
+    docs/adr/0078-plugin-version-is-commit-sha.md)ので、頭の 1 commit 先を頭として読む形は消した。"""
     name = _git(["symbolic-ref", "-q", "--short", "HEAD"], root)
     if name is not None:
         names = name.decode("utf-8", "replace").split()
@@ -285,17 +275,7 @@ def _guess_where(root, mb):
         return None, None
     heads = _git(["rev-parse", "HEAD", names[0]], root)
     heads = heads.decode("ascii", "replace").split() if heads else []
-    if len(heads) != 2:
-        return None, None
-    if heads[0] == heads[1]:
-        return names[0], None
-    parent = _git(["rev-parse", "-q", "--verify", "HEAD^"], root)
-    if not parent or parent.decode("ascii", "replace").strip() != heads[1]:
-        return None, None
-    changed = _git(["diff", "--name-only", "-z", "--no-renames", "HEAD^", "HEAD", "--"], root)
-    rels = [r for r in (changed or b"").decode("utf-8", "replace").split("\0") if r]
-    return (names[0], names[0]) if changed is not None and MARKETPLACE in rels and all(_bump_file(r) for r in rels) \
-        else (None, None)
+    return (names[0], None) if len(heads) == 2 and heads[0] == heads[1] else (None, None)
 
 
 def _tip_text(root, tip, rel):
@@ -434,9 +414,7 @@ def branch_check(argv):
     moved = _moved_lines(root, mb) if docs else set()
     picked, unread = [], []
     for rel, full in docs:
-        # 版上げの commit を足した一時の作業場では、ブランチの頭の版を読んで控える。版上げした版を控えると、ブランチの作業場で打ち直した
-        # 回が版上げで動いた見出しだけを書き換えとして読ませ、読み手が「見出しだけで中身が読めない」と詰まりにした(2026-10-19、タスク 9d73b4。
-        # CHANGELOG の [Unreleased] が版の見出しに替わった)。版上げは --land が機械で足す物で、書き手の書いた所はブランチの頭に在る
+        # --land が文書を読む commit(WORKS_LAND_TIP)を HEAD と別に渡したときは、その commit の字を読んで控える
         text = _tip_text(root, tip, rel) if tip else None
         try:
             if text is None:
