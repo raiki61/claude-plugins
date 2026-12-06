@@ -8,11 +8,11 @@ gates の版ごとの、利用者に効く違いを新しい順に並べる。�
 
 ### Changed
 
-- 版の番号をやめ、版は commit の SHA に任せる（リポジトリのルートの `docs/adr/0078-plugin-version-is-commit-sha.md`。タスク 95a51c）。`plugin.json` に `version` が無いとき、初見読みのフックが記録に書く版（`GATE_VERSION`）は、置き場（`~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版>`）のフォルダの名前（commit の SHA）を使う。置き場の外から読むときは今までどおり `?`。
+- 版の番号をやめ、版は commit の SHA に任せる（リポジトリのルートの `docs/adr/0078-plugin-version-is-commit-sha.md`。タスク 95a51c）。`plugin.json` に `version` が無いとき、初見読みの検査を動かすフックが記録に書く版（`GATE_VERSION`）は、置き場（`~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版>`）のフォルダの名前（commit の SHA）を使う。置き場の外から読むときは今までどおり `?`（版が分からない印）。
 
 ### Removed
 
-- 手元の文書の検査（`branch-check`）が、ブランチの頭の 1 commit 先に版上げの commit（目録・`plugin.json`・`CHANGELOG.md` だけを書き換える物）が乗っていたら頭の版を読む推し量りを消した。works-dispatch の `--land` が版上げの commit を足さなくなったため。ブランチに居ない HEAD は、HEAD がちょうど 1 本のブランチの頭と同じときだけ、そのブランチの前の回を使う。
+- 手元の文書の検査（`branch-check`）が、ブランチに居ない HEAD（`--land` の一時の作業場）が、ブランチの頭の上に積まれた版上げの commit（頭の子。マーケットの一覧 `marketplace.json`・`plugin.json`・`CHANGELOG.md` だけを書き換える物）のとき、その commit でなく頭の commit の版を読む推し量り（環境変数が無いときに、読む commit を決める処理）を消した。works-dispatch の `--land`（部署のブランチを main に入れるコマンド）が版上げの commit を足さなくなったため。ブランチに居ない HEAD は、HEAD がちょうど 1 本のブランチの頭と同じときだけ、そのブランチで前に検査した回の記録（読み終えた版の控え）を使う。
 
 ## [0.61.0] - 2026-12-06
 

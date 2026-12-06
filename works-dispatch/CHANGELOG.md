@@ -2,17 +2,17 @@
 
 works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスクリプト）の、利用者に効く違いを新しい順に並べる。形は [Keep a Changelog 1.1.0](https://keepachangelog.com/ja/1.1.0/) に従う。0.193.3 より後は版の番号を振らず、プラグインの版は commit の SHA に任せる（リポジトリのルートの `docs/adr/0078-plugin-version-is-commit-sha.md`）。それより後の違いは `## [Unreleased]` に書き足し続ける。節は Added（足した）・Changed（変えた）・Deprecated（やめる予定）・Removed（消した）・Fixed（直した）・Security（安全の直し）のうち、中身の有るものだけを使う。
 
-出し方（この記録を書き足す段。git の tag は作らない）は、リポジトリのルートの `docs/releasing.md` に在る。0.1.0 は出していない。作った時に付けた版の後に変更を積んだので、初めて出す版を 0.1.1 にした。
+出し方（この記録を書き足す段。git の tag は作らない）は、リポジトリのルートの `docs/releasing.md` に在る。0.1.0 は出していない。作った時に付けた版の後に変更を積んだので、番号を振っていた間の最初の版を 0.1.1 にした（最後は 0.193.3）。
 
 ## [Unreleased]
 
 ### Changed
 
-- `--deliver`・`--ask` のゲート（`deliver_check`・`ask_check`）に JSON の `version` で渡す版と、ボード（`--board`）が見る版は、`plugin.json` に `version` が無ければ、入った置き場のフォルダの名前（`~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版>` の `<版>`。commit の SHA）を使う。作業場から直に動かすときは前と同じく無し（`None`）。SHA は大小を比べられないので、版の下限の確かめには使えない。
+- `--deliver`・`--ask` のゲート（`deliver_check`・`ask_check`）に JSON の `version` で渡す版と、ボード（`--board`）が見る版は、`plugin.json` に `version` が無ければ（前は版が決まらず、この欄は空だった）、入った置き場のフォルダの名前（`~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版>` の `<版>`。commit の SHA）を使う。プラグインとして入れず、作業場のフォルダのスクリプトを直に動かすとき（置き場の外）は、前と同じく無し（`None`）。SHA は大小を比べられないので、版の下限の確かめには使えない。
 
 ### Removed
 
-- `--land` の版上げを消した（タスク 95a51c）。会社の形の `[land]`・`[land.roles.<役>]` の `bump` は外した鍵になり、書いてあれば注記を出して `--land` を止める（会社の形から消せば通る）。`--land` はもう版を上げる commit を作らず、変更の記録の `## [Unreleased]` が空でも止めない。`--dry-run` の見立てからも上げる版を消した。
+- `--land`（部署のブランチを main に入れるコマンド）の版上げを消した（版を commit の SHA に任せる変更の一部。タスク 95a51c）。会社の形の `[land]`・`[land.roles.<役>]` の `bump` は外した鍵になり、書いてあれば注記を出して `--land` を止める（会社の形から消せば通る）。`--land` はもう版を上げる commit を作らず、変更の記録の `## [Unreleased]` が空でも止めない。`--dry-run` の見立てからも上げる版を消した。
 
 ### Fixed
 
