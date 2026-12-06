@@ -6,6 +6,8 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+## [0.191.0] - 2026-12-06
+
 ### Changed
 
 - 動きを変えずに、中のファイルを役目で分けた（タスク 431aaa）。`dispatch.py` と Stop フックの `orders.py stop` のパスとコマンドは前のまま。
