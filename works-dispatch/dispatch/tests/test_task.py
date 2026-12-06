@@ -620,6 +620,16 @@ class PrepareTask(unittest.TestCase):
         self.assertEqual(self.g.head_sha(got["path"]), self.g.tracking["main"])
         self.assertEqual((pathlib.Path(got["path"]) / "frontend" / ".env.local").read_text(), "SECRET=1\n")
 
+    def test_new_branch_made_from_the_default_branch_does_not_keep_main_as_its_upstream(self):
+        # herdr は origin/main を元に worktree を作り、git の branch.autoSetupMerge の既定（true）で upstream が origin/main になる（タスク 83ef4d）
+        old = self.g.add_worktree(str(pathlib.Path(self.root) / "old"), "work/old", "origin/main")   # 直す前に立てた部署の場所
+        self.assertEqual(self.g.upstreams.get("work/old"), "refs/heads/main")
+        got = provision.prepare_task({"head": "task/new", "label": "x"}, self.repo, "main", WorktreeHerdr(self.root, self.g), self.g)
+        self.assertEqual(got["status"], "ready", got)
+        self.assertEqual(self.g.branch(old), "work/old")
+        self.assertNotIn("task/new", self.g.upstreams)
+        self.assertNotIn("work/old", self.g.upstreams)
+
     def test_existing_local_branch_is_checked_out_as_it_is(self):
         self.g.local["task/mine"] = self.g.tracking["feat/1"]   # git branch task/mine origin/feat/1
         h = WorktreeHerdr(self.root, self.g)

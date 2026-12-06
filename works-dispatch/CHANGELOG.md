@@ -6,6 +6,10 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+### Fixed
+
+- 部署の作業場のブランチが、upstream に origin/main を持っていた（タスク 83ef4d）。herdr が origin/main を元に新しいブランチの worktree を作ると、git の `branch.autoSetupMerge` の既定（true）で upstream が付き、`push.default` を upstream にした機械で引数なしの `git push` を打つと部署のブランチが main に入りうる（既定の simple では断られるので、今は入らない）。`--task`・`--ask` の部署と PR の作業場を用意するたびに、そのブランチと同じ元の clone のほかの作業場のブランチの upstream が別の名前のブランチを指していれば外す（`git branch --unset-upstream`）。同じ名前の origin のブランチを指す upstream（PR のブランチ）は残す。前から在る作業場も、次にそのリポジトリで作業場を用意するときに外れる。
+
 ## [0.194.1] - 2026-12-06
 
 ### Fixed

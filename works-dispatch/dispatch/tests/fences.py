@@ -54,6 +54,7 @@ WRITES = {
     "fast_forward": {"nodes/provision.py"},
     "fast_forward_to": {"nodes/provision.py"},   # always の部署の作業場を、次のタスクを受ける前にメインブランチの先頭へ進める
     "reset_keep": {"nodes/provision.py"},
+    "drop_stray_upstreams": {"nodes/provision.py"},   # 部署の作業場のブランチの upstream が origin/main などを指していれば外す（タスク 83ef4d）
     "delete_branch": {"nodes/clean.py"},
     # git: 部署の成果をメインブランチに入れる（ゲートのブランチとメインブランチへ push・ゲートのブランチを消す・手元のメインブランチを fast-forward・版を上げる一時の場所と commit）
     # tools は機械窓口のツールを origin の既定のブランチの中身で走らせる一時の場所を作って消す

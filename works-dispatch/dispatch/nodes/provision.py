@@ -12,6 +12,8 @@
   head に揃えてから渡す）。祖先でなくても、HEAD が前に送った時の head（行の sent_head）のままで場所がきれいなら、作者の
   force-push なので `git reset --keep` で origin に揃える。それ以外（手元にしか無い commit が有る）は動かさず、注記に書く。
 - fork の PR（head が別のリポジトリ）は origin にブランチが無いので作らず provision_failed。
+- どちらでも、そのブランチと元の clone のほかの作業場のブランチの upstream が別の名前のブランチ（origin/main など）を指していれば外す
+  （_drop_upstreams。引数なしの git push がメインブランチに入らないように）。
 - 最後に、herdr の worktree の並びにそのブランチの場所が在り、作業場が開いていて、checkout がそのブランチに居ることを読み戻してから返す。
 
 always の部署（タスクを終えても同じ作業場で次のタスクを受ける）の作業場は、待ち受けが次のタスクを渡す前に follow_main が origin のメインブランチの
@@ -92,6 +94,16 @@ def _copy(repo, path):
     return notes
 
 
+def _drop_upstreams(repo, places, branch, g):
+    """作った・開いたブランチと、元の clone のほかの作業場（linked worktree）のブランチのうち、upstream が別の名前のブランチ（origin/main など）を
+    指す物の upstream を外す（タスク 83ef4d）。herdr が origin の既定のブランチを元に worktree を作ると、git の branch.autoSetupMerge の
+    既定（true）で upstream が origin/main になり、引数なしの git push がメインブランチに入りうる。前から在る作業場も、次にその
+    リポジトリで場所を用意するときに外れる。外すのは誤って付いた設定を正すだけなので、注記にしない（部署を立てるたびに出る行になる）。
+    外した [(ブランチ, 外す前の ref)] を返す。"""
+    mine = [p.get("branch") for p in places if p.get("linked")]
+    return g.drop_stray_upstreams(repo.source, [branch] + mine)
+
+
 def prepare(row, repo, h=term, g=gitx):
     branch = row.get("head")
     out = {"number": row["number"], "branch": branch, "path": None, "pane": None, "workspace": None,
@@ -117,6 +129,7 @@ def prepare(row, repo, h=term, g=gitx):
             notes += _copy(repo, made["path"])
         else:
             made = h.open_worktree(repo.source, place["path"], label(repo, branch))
+        _drop_upstreams(repo, places, branch, g)
         moved = g.fast_forward(made["path"], branch)
         if moved == "local_only":
             sent_head = row.get("sent_head")
@@ -184,6 +197,7 @@ def prepare_task(row, repo, default_branch, h=term, g=gitx):
             notes += _copy(repo, made["path"])
         else:
             made = h.open_worktree(repo.source, place["path"], name)
+        _drop_upstreams(repo, places, branch, g)
         seen = find(h.worktrees(repo.source), branch)
     except (gitx.GitError, h.Error, OSError) as e:
         out["detail"] = "／".join(notes + [str(e)])
