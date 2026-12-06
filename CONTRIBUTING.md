@@ -62,7 +62,7 @@ uv run --no-project --with pytest python -m pytest tests/py   # ルートの pyt
 
 `/review-loop` の手順書とプロンプトは、テスト一式と、件数のチェック（このリポジトリは件数のチェックを持たない。下の箇条）を、ツールの名前でなく、要る働き（例: 期限を受け取れる・前の結果を次の回に持ち越せる）でしか書かない。どのツールでそれをするかは対象リポジトリの側が名指しし、役は `REVIEW.md` の「固有規約の把握」の読む先から拾う。このリポジトリの宣言はこのセクションである——`REVIEW.md` は convergence-loops の配布物としてほかのリポジトリでも観点の正本として読まれるので、そこには書かない（同じ宣言を読んでいた graphloops の review-loop のグラフは、2026-12-06 にプラグインごと消した）。
 
-- **テスト一式**: ルートの `.review-checks.json`（`{"suite": [{"name": …, "argv": […]}]}`）。機械が読む書式の宣言で、works の engine（`works/.shared/core/graphloops/engine/declared.py`。消した graphloops の engine の写しで、書式の正本）と works-factory がこの書式を読んで走らせる。宣言の語は Claude Code の許可の仕組みを通らない——他人のリポジトリを回すときは、宣言とそれが呼ぶスクリプトを先に読め。宣言は CI の定義 `.github/workflows/test.yml` の段の写しで（手元は pytest を uv で入れ、CI は pip で入れるので語は揃えない）、宣言の段の名前が CI の run を持つ段に在ることを `tests/run.sh` の CI の設定の検査（CI_LINT_OK の行）が見る。shellcheck は CI だけが段として回す（手元では `scripts/shellcheck.sh` が CI と同じ版を PATH か uvx で用意して、`tests/run.sh` と軽い検査〔`scripts/light-check.sh`。main に入れるゲートと main への push の前のフックで回る〕が回す。同じ版を用意できなければ見送りの行を出す）
+- **テスト一式**: ルートの `.review-checks.json`（`{"suite": [{"name": …, "argv": […]}]}`）。機械が読む書式の宣言で、works の engine（`works/.shared/core/graphloops/engine/declared.py`。消した graphloops の engine の写しで、書式の正本）がこの書式を読んで走らせる。宣言の語は Claude Code の許可の仕組みを通らない——他人のリポジトリを回すときは、宣言とそれが呼ぶスクリプトを先に読め。宣言は CI の定義 `.github/workflows/test.yml` の段の写しで（手元は pytest を uv で入れ、CI は pip で入れるので語は揃えない）、宣言の段の名前が CI の run を持つ段に在ることを `tests/run.sh` の CI の設定の検査（CI_LINT_OK の行）が見る。shellcheck は CI だけが段として回す（手元では `scripts/shellcheck.sh` が CI と同じ版を PATH か uvx で用意して、`tests/run.sh` と軽い検査〔`scripts/light-check.sh`。main に入れるゲートと main への push の前のフックで回る〕が回す。同じ版を用意できなければ見送りの行を出す）
 - **件数のチェック**: 持たない。試験の件数を手で書いて突き合わせる定数（`tests/run.sh` の走った検査の数など）は 2026-11-18 にやめた（持ち主の決め。理由は `docs/reform/ledger.md`）。試験を足しても消しても数は直さない。消えた試験は `python3 tests/removed-tests.py` が名前で並べる（止めない）
 - **変異テスト**: 持たない。実行器 `tests/mutate.py`・腕の一覧 `tests/mutations.json`・CI の `mutation.yml` と、宣言の `mutation` の段は、2026-12-06 に graphloops と一緒に消した（腕の大半が graphloops を撃つ物だった）
 
@@ -73,7 +73,7 @@ uv run --no-project --with pytest python -m pytest tests/py   # ルートの pyt
 一覧は決まりの写しでなく索引で、決まりの中身と訳は正本が持つ。機械が止める物は、`REVIEW.md` の「固有規約の把握」の決め（機械で既に赤くなる検査は緑の確認だけに留める）のとおり、軽い検査（`bash scripts/light-check.sh`）が緑かを確かめるだけにする。
 
 - 試験を手元で回した、または回す手順を足した（`bash tests/run.sh`・`sh works/tests/run.sh`・pytest・unittest・模擬実行の台本・変異テスト。サブエージェントに回させるのも入る）。正本: ルートの `CLAUDE.md` の「試験」と `docs/adr/0077-tests-run-only-in-ci.md`。上の「動作確認」のセクション全体（コードブロックと、`FAIL_ON_SKIP=1 bash tests/run.sh` などの散文）は、手で clone して直す人のための物で、部署（works-dispatch がタスクごとに立てる AI の会話）には当たらない。
-- 部署のブランチの差分が `works/` と `works-factory/` のコードと試験に触った。正本: ルートの `CLAUDE.md` の「試験」（どの部署も触らない）。works の直しを流す darkfactory の run と持ち主の直しは、この決まりの外。
+- 部署のブランチの差分が `works/` のコードと試験に触った。正本: ルートの `CLAUDE.md` の「試験」（どの部署も触らない）。works の直しを流す darkfactory の run と持ち主の直しは、この決まりの外。
 - 英語の区画（`# terms: english-begin` と `# terms: english-end` で囲んだ行）に日本語の字が残った、または区画が閉じていない。正本: ルートの `CLAUDE.md` の「会話」。軽い検査の `scripts/terms.py` が止めるので、緑を確かめるだけ。
 - 確かめの試し（`claude -p` で起動する物。darkfactory の run は除く）を、1 つの直しにつき前の版と直した版の 1 対より多く走らせた、または走らせる手順を足した。正本: ルートの `CLAUDE.md` の「判断の線」と `docs/standards/skill-authoring.md` の決まり 8。
 - 基準のファイル（`scripts/terms-baseline.json`・`tests/value-rules-baseline.json`）を `--update` で書き直したのに、件数の変わった訳が commit のメッセージにも差分にも無い。決まりは「直したら書き直して一緒に commit する」なので、訳が無ければ次の 2 つを報告する。

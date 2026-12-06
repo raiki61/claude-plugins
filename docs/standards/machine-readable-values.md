@@ -54,7 +54,7 @@ works-dispatch がタスクと結果報告の題・担当者を日本語の語�
 
 決まり 3 と 4 の一部は、ルートの `tests/` の検査で、数が増える差分を赤にする。今ある物を一度に直せないので、ファイルごとの数を基準のファイルに置き、増えたら赤・減ったら基準を書き直させる（`scripts/terms.py` と基準の `scripts/terms-baseline.json` と同じ形。基準のファイルの名前と置き場は検査を書く点検が決める）。
 
-- 見るファイル: 対象の 6 つのプラグインとルートの `scripts/`・`tests/` の、git に載った `.py`。シェルは見ない（構文木で読めないので、レビューで見る）。works・works-factory は見ない。
+- 見るファイル: 対象の 6 つのプラグインとルートの `scripts/`・`tests/` の、git に載った `.py`。シェルは見ない（構文木で読めないので、レビューで見る）。works は見ない。
 - 決まり 3 の数: Python の構文木（`ast`）で、CJK の字（ひらがな・カタカナ・漢字・全角の記号）を含む文字列の定数が、次のどれかに入る所を 1 件と数える。
   - 比べる式（`==`・`!=`・`in`・`not in`）の左右のどちらか。右がタプル・リスト・集合のときは、その中の定数も数える。
   - `startswith`・`endswith` の引数（タプルの中も）。
@@ -74,5 +74,5 @@ works-dispatch がタスクと結果報告の題・担当者を日本語の語�
 - Claude Code の会話の記録（`projects/*/<id>.jsonl`）を読む所。記録の形は公開の約束が無いが、ほかに読む口が無い。ただし置き場は、フックの入力の `transcript_path` が取れる所ではそれを使い、取れない所は 1 か所の写しにまとめる（attention と graphloops の 2 か所を、attention の担当〔見渡し〕と graphloops の担当〔見直し〕へのタスクに入れた）。
 - ルートの `tests/run.sh` の自作の試験の枠組み。pytest への移し替えが進んでいる（tests/py/MIGRATION.md）ので、別に頼まない。
 - 標準出力を UTF-8 にする 2 行（`reconfigure(encoding="utf-8")`）が約 70 本に写っている物。壊れる余地が無く、まとめると各スクリプトが写しの仕組みに依るようになる。
-- works と works-factory の中の写し（review-record.py の写しが割れている物など）。2 つは誰の受け持ちでもない（[README](README.md) の「対象」）。
+- works の中の写し（review-record.py の写しが割れている物など）。works は誰の受け持ちでもない（[README](README.md) の「対象」）。
 - タスク 20261018-204211-b0df65（works-dispatch のタスクと結果報告を構造で受け取る）とタスク 20261018-191631-f0a028（works-dispatch の herdr と Claude Code への縛りを層で切り分ける）が触っている所。2 つに任せる。

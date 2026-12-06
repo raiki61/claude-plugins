@@ -5,7 +5,7 @@
 
 ## 決まり
 
-1. **公式の検査で、対象の 6 つのプラグインの警告と助言を 0 にする。** リポジトリのルートで `claude plugin validate .` を打つ。works・works-factory は標準の対象の外なので、その 2 つの author の警告（一覧の plugins[4]・plugins[5]）は残り、警告 2 件の後に `✔ Validation passed with warnings` で終わる（2026-10-17 に実測）（標準の対象は [README](README.md) の「対象」）。
+1. **公式の検査で、対象の 6 つのプラグインの警告と助言を 0 にする。** リポジトリのルートで `claude plugin validate .` を打つ。works は標準の対象の外なので、その author の警告は残り、警告の後に `✔ Validation passed with warnings` で終わる（2026-10-17 に works と works-factory の 2 件で実測。works-factory は 2026-12-06 に消した）（標準の対象は [README](README.md) の「対象」）。
    ルートで打つと、marketplace の項目と、相対パスで載る各プラグインの plugin.json を一度に見る（[Create a marketplace の Problems that validation reports](https://code.claude.com/docs/en/plugin-marketplaces#problems-that-validation-reports)）。
    警告は読み込みを止めないが、公式は CI では `--strict` で警告を失敗にする道を用意している（[Plugin manifest reference の Validate the manifest](https://code.claude.com/docs/en/plugins-reference#validate-the-manifest)「Pass `--strict` to turn warnings into failures in CI」）。下の 2〜4 は、今の警告と助言を消すための個別の決まり。
 2. **plugin.json に author を書く。** 形は `"author": { "name": "raiki61" }`（marketplace の `owner.name` と同じ）。
@@ -29,7 +29,7 @@
 
 CI（`.github/workflows/test.yml` の validate の job）が Claude Code を npm で入れ、ルートの `tests/plugin-validate.py`（出力の印 `PLUGIN_VALIDATE_OK`）を回す。入れ方は Anthropic の claude-plugins-official の CI と同じ（[validate-plugins.yml](https://github.com/anthropics/claude-plugins-official/blob/0fbfda5a91f4adc311daca25acc99132f40f0b6e/.github/workflows/validate-plugins.yml)）で、版は固定する（向こうは最新の版。固定する理由は test.yml の注記）。
 
-- 決まり 1 は、台本が公式の検査を `--json` で回して見る。`--strict` の終了の値では見ない。助言は `--strict` でも失敗にならず（2.1.332 で実測）、works・works-factory の警告まで失敗にするため。
+- 決まり 1 は、台本が公式の検査を `--json` で回して見る。`--strict` の終了の値では見ない。助言は `--strict` でも失敗にならず（2.1.332 で実測）、works の警告まで失敗にするため。
 - 決まり 2〜4 のうち公式の検査が見ない所は、同じ台本が手書きで見る。作者の名前が owner と同じか・項目の description と version・説明が空白だけでないか・README の marketplace を足す行と `<名前>@raiki61` の行がそれ。
-- works・works-factory は台本の外す一覧に載る。2 つが標準を満たすと台本が赤で知らせ、外す一覧から消させる。
+- works は台本の外す一覧に載る。標準を満たすと台本が赤で知らせ、外す一覧から消させる。
 - 手元では、直した後に `python3 tests/plugin-validate.py` か、ルートで `claude plugin validate .` を打って確かめる。

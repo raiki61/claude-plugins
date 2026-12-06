@@ -91,7 +91,7 @@ md にするのは観点だけ。持ち主が資産として直す文で、訳�
 
 ## 写した観点（LENSES）
 
-段の指示文に載せる観点の一部は、別の会社のリポジトリ works-factory の観点（`perspectives/<名>/SKILL.md`）を 1 字も変えずに写した物で、19 本ある。
+段の指示文に載せる観点の一部は、別の会社のリポジトリ works-factory の観点（`perspectives/<名>/SKILL.md`）を 1 字も変えずに写した物で、19 本ある。works-factory は 2026-12-06 にアーカイブした（GitHub の raiki61/works-factory。読み取り専用）ので、元の観点はもう変わらない。下の取り込み直す手順は、アーカイブを clone して元と写しの差を見るときに使う。
 
 - 写しの置き場: `attention/perspectives/<名>/SKILL.md`（英語）と `SKILL.ja.md`（訳）。写した元の commit と、写したファイルごとの sha256 は `attention/perspectives/COPIED_FROM` に書く。写しは手で直さない。
 - script に入れる範囲: `SKILL.md` のうち、題の行・題と最初の `## ` の間の段落（核の決まりと訳）・`## Pitfalls`・`## Steps`・`## Done when`（小見出しごと）だけ。frontmatter・`## How to report`・`## Example`・`## Works well with` は入れない。段の文が `## Stage <段>` を使うので、見出しは 2 段下げる（`#`→`###`、`##`→`####`）。

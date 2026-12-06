@@ -124,7 +124,7 @@ If you put a `REVIEW.md` at the root of the target repository, the perspectives 
 /firstread-loop <the reader's task>  after finishing a document, when you want to check it gets through
 ```
 
-For a review that a machine runs step by step, use `/works-factory`. The graphloops plugin, which ran these loops as graphs (`/research-graph`, and `/review-graph` until 2026-10-19), was removed on 2026-12-06.
+The graphloops plugin, which ran these loops as graphs (`/research-graph`, and `/review-graph` until 2026-10-19), was removed on 2026-12-06.
 
 
 `/review-loop` is for reviewing code changes, `/research-loop` for calibrating an assessment, and `/firstread-loop` for checking whether a document gets through to its readers. Do not use them the other way around.
