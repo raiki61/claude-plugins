@@ -25,7 +25,7 @@ import convos
 import roster
 import retire
 import wake_hook
-from nodes import deliver, provision, wake
+from nodes import deliver, provision, role, wake
 from taskcore import ledger
 from nodes import tree as nodes_tree
 from . import rmtree, scratch
@@ -1407,6 +1407,23 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertNotIn("waiting", self.g.worktree_attrs(self.place))
         self.assertEqual(self.main(self.place, "--wait", "持ち主の答え")[0], 2)   # 結果報告した後は待つタスクが無い
         self.assertEqual(self.main(self.src, "--wait", "持ち主の答え")[0], 2)     # 部署でない所
+
+    def test_a_keepalive_turn_keeps_the_wait_mark(self):
+        # 待ちの間の keepalive（Stop フックの asyncRewake）で始まるターンも UserPromptSubmit を通る。その文は人の答えでないので、
+        # 回答待ちの印を外さず、ログに resumed も足さない（my_notes の ABCD で、keepalive に waiting と返すたびに印が外れ、
+        # 止まる前のフックが結果報告を促した。タスク 5e3da4）
+        self.ask_then_summary(GOOD)
+        self.assertEqual(self.main(self.place, "--wait", "持ち主の答え")[0], 0)
+        wrapped = ("<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\n"
+                   "Stop hook blocking error from command \"Stop\": ")
+        for text in (role.KEEPALIVE_TEXT, wake_hook.CONSULT_TEXT):
+            for prompt in (text, wrapped + text + "\n</system-reminder>"):
+                wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s-dept", "prompt": prompt})
+                self.assertIn("waiting", self.g.worktree_attrs(self.place), prompt)
+        self.assertNotIn("resumed", [r.get("kind") for r in deliver.records(self.inbox)])
+        # 人の文では今までどおり外れる
+        wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s-dept", "prompt": "A にします"})
+        self.assertNotIn("waiting", self.g.worktree_attrs(self.place))
 
     def test_rest_marks_a_break_only_after_the_ask_is_delivered(self):
         # 会話を引き継ぐ部署と窓口が、空にしてよい区切りを自分で印す（空にするのはターンの終わりの待ち受け）
