@@ -61,14 +61,14 @@ def land_env(tip, key, branch):
 
 
 def tell(name, text, config_path, ports, cwd):
-    """部署 name に返事の要らない知らせを --say と同じ口（orders.say）で置く。(終わりの値, 出した行)。試験が差し替える。"""
+    """部署 name に返事の要らない知らせを --say と同じ口（says.say）で置く。(終わりの値, 出した行)。試験が差し替える。"""
     import contextlib
     import io
-    import orders   # orders は入口の層で landing より重いので、要るときだけ読む
+    import says   # says は orders を読み、orders は入口の層で landing より重いので、要るときだけ読む
     out = io.StringIO()
     a = types.SimpleNamespace(say=name, text=text, brief=None, from_name="--land", from_account=None, dry_run=False, config=config_path)
     with contextlib.redirect_stdout(out):
-        code = orders.say(a, ports, cwd)
+        code = says.say(a, ports, cwd)
     return code, out.getvalue().strip()
 
 
@@ -120,7 +120,7 @@ def _find(found, name, attrs_of):
 
 def main(cfg, repo, name, ports, rows, reasons, config_path=None, pause=lambda: time.sleep(RUN_PAUSE_S), today=None,
         checker=run_check, dry_run=False, keep_removal=False, after=None, hold=None):
-    """--land <名前>。rows は dispatch._department_rows、reasons は片付けで残す訳（dispatch.DEPT_REASONS）。
+    """--land <名前>。rows は cleans._department_rows、reasons は片付けで残す訳（cleans.DEPT_REASONS）。
     after はメインブランチへ push し終えた後に、会社の形の [[land.after]]（合図。タスク番号の設計 5.5）の並びと代表の clone と部署の属性を渡して
     呼ぶ関数（calls.fire）で、出す行の並びを返す。
     dry_run なら、することの見立てを出すだけで何も書かない（_preview）。hold は列の順番（landqueue.Hold）で、回し直し（main_again）が

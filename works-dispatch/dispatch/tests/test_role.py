@@ -189,7 +189,7 @@ deliver_check = ""
 
 
     def test_note_check_is_read_from_the_head_and_a_bad_one_is_kept_as_a_stop(self):
-        # 足しのゲート（タスク 6b548f）。形の違う値は、検査を緩めないように --note を止める印に残す（orders.note_gates）
+        # 足しのゲート（タスク 6b548f）。形の違う値は、検査を緩めないように --note を止める印に残す（says.note_gates）
         shape = role.load(write(f"{self.d}/c.toml", 'note_check = " python3 tools/check_note.py "\n' + SHAPE))
         self.assertEqual((shape["note_check"], shape["note_check_bad"], shape["problems"]), ("python3 tools/check_note.py", None, []))
         bad = role.load(write(f"{self.d}/d.toml", 'note_check = ""\n' + SHAPE))

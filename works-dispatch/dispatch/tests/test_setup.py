@@ -1,5 +1,5 @@
 """始めの手間を減らす所。部署の回（--task・--ask・--land・--tree）が設定の [[repos]] 無しで、代表の clone の場所から会社を決めること
-（config.repo_at・dispatch._department_repo）と、会社の形の下書き（--init-company）。git は偽物（tests/fakegit.py）で回す
+（config.repo_at・shapes._department_repo）と、会社の形の下書き（--init-company）。git は偽物（tests/fakegit.py）で回す
 （--land の組 LandGhUser は test_land の World の本物）。"""
 
 import os
@@ -13,6 +13,8 @@ from .worlds import FlowWorld
 from .test_dispatch import FakePorts, fake_cfg, gitx_source, run_main
 import config
 import dispatch
+import inits
+import deptstart
 import ghx
 from nodes import land, role, tree
 from . import scratch
@@ -204,8 +206,8 @@ class InitCompany(unittest.TestCase):
         # 役の本文は役ごとの雛形（dispatch.DRAFT_*）で、会社の名前 r が --ask の例に入る。文の言い回しは雛形の側で決め、ここでは
         # どの役にどの雛形が届くかと、本文に出るコマンドが dispatch の引数に在るか（部署が打って断られない）を見る
         company = "r"
-        drafts = {"担当": dispatch.DRAFT_DUTY.format(company=company), "作業": dispatch.DRAFT_WORK,
-                  "窓口": dispatch.DRAFT_DESK.format(company=company)}
+        drafts = {"担当": inits.DRAFT_DUTY.format(company=company), "作業": inits.DRAFT_WORK,
+                  "窓口": inits.DRAFT_DESK.format(company=company)}
         for name, draft in drafts.items():
             self.assertEqual(shape["roles"][name]["instructions"], draft.strip())
         self.assertIn(f"--ask {company}/作業 ", shape["roles"]["担当"]["instructions"])
@@ -224,12 +226,12 @@ class InitCompany(unittest.TestCase):
                     self.assertIn(flag, shape["roles"][name]["instructions"])
         # --land は自動の権限の判定（auto mode）に「Merge Without Review」で止められうる。担当と作業の設定で例外を文で書く
         for name in ("担当", "作業"):
-            self.assertEqual(shape["roles"][name]["settings"]["autoMode"]["allow"], ["$defaults", dispatch.DRAFT_LAND_ALLOW])
+            self.assertEqual(shape["roles"][name]["settings"]["autoMode"]["allow"], ["$defaults", inits.DRAFT_LAND_ALLOW])
             # 部署の画面は誰も見ていないので、画面で問うツールと作業場を出るツールを外す
             self.assertEqual(shape["roles"][name]["settings"]["permissions"]["deny"], ["AskUserQuestion", "EnterWorktree"])
         # 役は担当（受け持ちごとに always）と作業（一度きり。--role を省いたときの役）。受け持ちは受ける仕事の項目で、役は担当
         self.assertEqual([(s["name"], s["role"]) for s in info["skills"]], [("<受け持ち>", "担当"), ("一度きりの作業", "作業")])
-        self.assertEqual((shape["default_role"], dispatch.DEFAULT_ROLE), ("作業", "作業"))
+        self.assertEqual((shape["default_role"], deptstart.DEFAULT_ROLE), ("作業", "作業"))
         self.assertEqual([(shape["roles"][n]["lifetime"], shape["roles"][n]["context"]) for n in ("担当", "作業")], [("always", "new"), (None, None)])
         # 前の役の名前は下書きに戻さない
         text = path.read_text(encoding="utf-8")

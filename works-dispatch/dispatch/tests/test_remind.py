@@ -14,6 +14,7 @@ from unittest import mock
 from . import schemacheck
 import gitx
 import orders
+import convos
 import delivers
 import reminds
 import todo
@@ -87,7 +88,7 @@ class Flow(unittest.TestCase):
                                       git_dir=lambda cwd: common),
             env={}, now=lambda: self.now, attrs=lambda here: self.attrs,
             same_process=lambda pid: False)
-        for patch in (mock.patch.object(orders, "inbox_company", lambda inbox, settings, g: "co"),
+        for patch in (mock.patch.object(convos, "inbox_company", lambda inbox, settings, g: "co"),
                       mock.patch.object(reminds.chat, "session_of", lambda env: "s1")):
             patch.start()
             self.addCleanup(patch.stop)

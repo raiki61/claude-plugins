@@ -21,7 +21,7 @@
   止まる前に結果報告のコマンドで返すよう差し戻す（外の状態を待つ部署へは、待つ仕掛けの置き方 OUTSIDE_WAIT も足す）。同じ会話・同じタスクで差し戻すのは STOP_LIMIT 回まで（使い切って止まるときは、依頼元へ
   stall_line の知らせを 1 度置く。orders.stalled）。裏の処理（裏の Bash・サブエージェント）が
   動いている間と、その終わりの知らせが会話に渡る前は差し戻さない（どう見るかは claudex.resumers。知らせで会話が再開しなければ、待ち受けが少し待って同じ差し戻しを送る。wake_hook.Late）。結果報告した後の差し戻し（メインブランチに入れていない・終わりの印が無い）は
-  orders.stop_after が持つ。
+  endings.stop_after が持つ。
 """
 
 import contextlib
@@ -842,7 +842,7 @@ def flat(text):
 # ---- 会話に渡す 1 行（ログの知らせの文） ----
 
 def deliver_command(run):
-    """run は dispatch.py を起動する字（引用符付きの Python と dispatch.py のパス。orders.RUN）。"""
+    """run は dispatch.py を起動する字（引用符付きの Python と dispatch.py のパス。roster.RUN）。"""
     return f"{run} --deliver <要約のファイル>"
 
 

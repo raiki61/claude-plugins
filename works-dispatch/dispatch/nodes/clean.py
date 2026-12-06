@@ -260,7 +260,7 @@ def departments(places, attrs_of, session_of, is_clean, unpushed, merged, head_s
     （部署を立てた直後に会話のフックと書き込みがぶつかり、company.session だけが書かれなかった部署が在った）。どちらも無い部署と、短い id の会話が一覧に無い部署は並べない。merged(場所) はブランチの先頭がメインブランチに入っているか。queued(場所) は部署の
     順番待ちにタスクが在るか（在る部署を消すと、積まれたタスクを渡す者が居なくなり、依頼元が返事を待ち続ける。2026-10-18 に点検の
     部署が順番待ちの 2 件を残して消え、見渡しが半日返事を待った）。waiting(場所, 属性) は、この部署が頼んで返事（頼んだ先の結果報告）の
-    まだ来ていないタスク番号の並び（orders.asked_open。結果報告の未解決の質問の担当者に書いたタスク番号は除く）。
+    まだ来ていないタスク番号の並び（endings.asked_open。結果報告の未解決の質問の担当者に書いたタスク番号は除く）。
     会話は ended が真のときだけ終わったとみなす（手が空いただけの会話は running）。
     返す 1 行は {path, branch, name, account, session, config_dir, state, pid, pr_head, removable, reason, waiting}。pid は会話の一覧の処理の番号で、
     動く処理の無い会話には無い。pr_head は消す時に手元のブランチの先頭と比べる commit で、今の先頭。waiting は reason が waiting のときの

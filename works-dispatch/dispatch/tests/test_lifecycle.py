@@ -23,6 +23,7 @@ from .test_launch_turn import CATCHUP, SECOND
 from .test_launch_turn import FakeHerdr as TurnHerdr
 import claudex
 import dispatch
+import catchups
 import filex
 import wiring
 import ghx
@@ -268,12 +269,12 @@ class Flow(unittest.TestCase):
         self.assertFalse(hasattr(ports, "saved_cost"))   # /catchup を待っていないので 1 件あたりの使用率を測らない
         path = self.linked(ports)[0]["path"]
         sent = json.loads(pathlib.Path(self.root).parent.joinpath("limits", wiring.SENT_FILE).read_text())
-        self.assertEqual(sent["o/r#1"], {"at": 4242.0, "head": self.g.head_sha(path), "via": dispatch.OPEN_ONLY})
+        self.assertEqual(sent["o/r#1"], {"at": 4242.0, "head": self.g.head_sha(path), "via": catchups.OPEN_ONLY})
 
     def test_open_only_conversation_is_not_refreshed_by_the_listing_but_naming_it_does(self):
         # 印が控えに残る間は、相手の新しい返事が有っても一覧の回は /catchup を送り直さない。--pr で名指せば送り直し、印を消す
         path = self.place(1)
-        self.sent({"o/r#1": {"at": 100.0, "head": self.g.head_sha(path), "via": dispatch.OPEN_ONLY}})
+        self.sent({"o/r#1": {"at": 100.0, "head": self.g.head_sha(path), "via": catchups.OPEN_ONLY}})
         ports = FakePorts([pr(1)], git=self.g)
         self.talking_in(ports, path)
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
@@ -304,7 +305,7 @@ class Flow(unittest.TestCase):
     def test_open_only_conversation_is_never_closed_as_off_turn(self):
         # 持ち主が手で打つ会話なので、自分の番でなくなっても一覧の回は閉じない（一覧の回の印 via: listing が無い）
         path, ports, _ = self.off_turn()
-        self.sent({"o/r#3": {"at": 200.0, "head": self.g.head_sha(path), "via": dispatch.OPEN_ONLY}})
+        self.sent({"o/r#3": {"at": 200.0, "head": self.g.head_sha(path), "via": catchups.OPEN_ONLY}})
         rc, out = run_main(self.cfg, ports)
         self.assertEqual(rc, 0, out)
         self.assertEqual(ports.term.writes, [])
@@ -375,7 +376,7 @@ class Flow(unittest.TestCase):
         self.talking_in(ports, path)
         rc, out = run_main(self.cfg, ports, "--pr", "1", "--then", "/a", "--dry-run")
         self.assertEqual(rc, 0, out)
-        self.assertTrue(line(out, 1).endswith(dispatch.THEN_IN), out)
+        self.assertTrue(line(out, 1).endswith(catchups.THEN_IN), out)
         self.assertEqual(ports.term.writes, [])
 
     def test_naming_a_pr_whose_conversation_has_work_keeps_it_and_says_why_at_the_end(self):
@@ -918,7 +919,7 @@ class Flow(unittest.TestCase):
         path, ports, _ = self.off_turn()
 
         def boom(repo):
-            raise dispatch.prs.PrsError("whose-turn --json（o/r）が読めない: boom")
+            raise catchups.prs.PrsError("whose-turn --json（o/r）が読めない: boom")
         ports.fetch_prs = boom
         rc, out = run_main(self.cfg, ports)
         self.assertEqual(rc, 1)

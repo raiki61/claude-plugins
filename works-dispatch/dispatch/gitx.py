@@ -407,7 +407,7 @@ def exclude(source, pattern, runner=_default_runner):
 
 def is_merged(cwd, target, runner=_default_runner):
     """その場所の HEAD が target（例: refs/remotes/origin/main）の祖先か。読めなければ偽（消さない側に倒す）。squash でマージした PR の
-    ブランチは祖先にならない。部署のブランチが入ったかは orders.landed で見る（マージ済みの PR も見る）。"""
+    ブランチは祖先にならない。部署のブランチが入ったかは endings.landed で見る（マージ済みの PR も見る）。"""
     return _is_ancestor(cwd, "HEAD", target, runner)
 
 

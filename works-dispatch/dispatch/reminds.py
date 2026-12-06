@@ -15,6 +15,7 @@ import os
 import config
 import gitx
 import orders
+import convos
 import roster
 import todo
 from ports import chat
@@ -68,7 +69,7 @@ def put(a, ports, cwd):
             after.append(got)
     # 会社の名前は待ち受けと同じ読み方で決める（wake_hook.plan。設定の置き場の会社の形も読む。違えば知らせが届かない）
     settings = os.path.dirname(config.path_of(ports.attrs(cwd).get("config"), ports.env))
-    holder = wake.address(orders.inbox_company(inbox, settings, ports.git), name)
+    holder = wake.address(convos.inbox_company(inbox, settings, ports.git), name)
     rid = deliver.new_id(ports.now())
     waits = remind.waits_for({"on": on, "after": after})
     if a.dry_run:
@@ -197,7 +198,7 @@ def notify(inbox, common_dir, now, dry_run=False, reach=None):
     for r, why in due(rems, tasks, now):
         if not r["holder"]:
             continue
-        line = (f"リマインダーです（タスク番号 {r['id']}。{why}）: {r['text']}。見たら {orders.RUN} --remind-done {r['id']} で閉じる"
+        line = (f"リマインダーです（タスク番号 {r['id']}。{why}）: {r['text']}。見たら {roster.RUN} --remind-done {r['id']} で閉じる"
                 "（まだ早ければ閉じて、見る日を替えて --remind で立て直す）")
         asked = reach(r, line, dry_run) if reach else None
         if asked:

@@ -8,7 +8,7 @@ always の部署の会話は、起動したアカウントが 5 時間か 1 週�
 最初の文で、受けているタスク（属性 company.ask とタスクのファイル）と作業場のブランチから続きへ戻らせる。
 
 - 部署（裏の会話。claude --bg）: 窓の attach の画面をシェルに戻し（launch.to_shell）、前の会話を claude stop で止め、--task と同じ道
-  （dispatch._task）で同じ名前・ブランチ・役の会話を、移る先のアカウントで起動する。依頼元の属性（company.boss など）はそのまま残す。
+  （deptstart._task）で同じ名前・ブランチ・役の会話を、移る先のアカウントで起動する。依頼元の属性（company.boss など）はそのまま残す。
 - 本社の窓口（持ち主の前で動く会話。--desk で名付けた物）: 窓口の窓に /exit を打って前の会話を終え、同じペインで
   `<移る先のコマンド> --name <窓口の名前> [--model …] [--effort …] [--settings <役の設定のファイル>] <最初の文>` を打つ。窓口の役に
   起動の設定（会社の形の [roles.settings]）が有れば、代表の clone の .git の場所に書いて --settings で渡す（--task が部署に渡すのと
@@ -75,6 +75,7 @@ import config  # noqa: E402
 import filex  # noqa: E402
 import gitx  # noqa: E402
 import orders  # noqa: E402
+import convos  # noqa: E402
 import roster  # noqa: E402
 import role_hook  # noqa: E402
 from nodes import accounts, deliver, launch, provision, role  # noqa: E402
@@ -339,11 +340,11 @@ def _unbranched(dept):
 
 
 def _pane_of(dept, ports):
-    """止まった会話の居るペイン。窓口は属性の会話の居るペイン、部署は会話の居る窓（orders.live_window）。無ければ None。"""
+    """止まった会話の居るペイン。窓口は属性の会話の居るペイン、部署は会話の居る窓（convos.live_window）。無ければ None。"""
     if dept.get("head_office"):
         sid = dept["attrs"].get("session")
         return next((p["pane_id"] for p in dept["panes"] if sid and p.get("agent_session") == sid), None)
-    return orders.live_window(dept, ports)
+    return convos.live_window(dept, ports)
 
 
 def _stay(dept, pane, ports, company, token, notes, where):
@@ -406,7 +407,7 @@ def _go_on(ports, accounts_, sessions_, company, dept, mine, notes, token):
     """待った後に、止まった会話（部署か窓口）へ続きの知らせ（GO_ON）を渡す。窓には打たず（持ち主 2026-11-01「herdrが逆に直でうたれると
     まずい。裏で送ってほしい」。タスク番号 9dccfe・7714db）、宛先「会社/名前」へのログの知らせ（kind say）で置き、待ち受けに渡させる。
     誤りで終わったターンでは Stop のフックが走らず、止まった会話に待ち受けは居ないので、部署なら、窓に会話が居なければ attach で戻し
-    （orders.revive）、居れば裏の会話を止めて attach で起動し直し（orders.restart_quiet）、戻った会話の始まりの待ち受けが渡す。
+    （convos.revive）、居れば裏の会話を止めて attach で起動し直し（orders.restart_quiet）、戻った会話の始まりの待ち受けが渡す。
     窓口は手前の会話で裏で起動し直せないので、置くだけにする（窓口の会話の次のターンの終わりに張られる待ち受けが渡す）。
     知らせは待ちの印の字（token）をタスク番号にして 1 度だけ置き、起動し直せずに待ち直した回は置き直さない。ログに kind nudged で残す。
     会話が動いていれば置かずにやめ、入力フィールドに人の打ちかけの字が在れば待ち直す（起動し直すと消える）。終了の値か待ち。"""
@@ -425,14 +426,14 @@ def _go_on(ports, accounts_, sessions_, company, dept, mine, notes, token):
     said = None
     if to and place:
         if not any(r.get("kind") == wake.SAY and r.get("id") == token and r.get("to") == to for r in deliver.records(inbox)):
-            orders.start_reading(inbox, place, notes)
+            convos.start_reading(inbox, place, notes)
             deliver.log(inbox, wake.notice(to, token, wake.SAY, None, GO_ON.format(account=mine["name"]), ports.now()))
         if wake.listening(inbox, to):
             status, said = "noticed", "待ち受けが渡す"
         elif head:
             status, said = "noticed", "窓口は手前の会話で裏で起動し直せないので、窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
         elif pane is None:
-            back, said = orders.revive(dept, accounts_, ports, sessions_, company["root"])
+            back, said = convos.revive(dept, accounts_, ports, sessions_, company["root"])
             status = "revived" if back else "failed"
         else:
             said, back = orders.restart_quiet(dept, inbox, place, accounts_, ports, sessions_, company["root"])
@@ -494,7 +495,7 @@ def _relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, n
 def _tell(inbox, company_name, dept, old, chosen, said, ports):
     """今は起動し直さないで止めた訳を、起動し直そうとした会話にログの知らせで渡す（待ち受けが入力フィールドに打たずに会話へ渡すので、
     持ち主はその会話の窓で訳を見る）。待ち受けが居ないか張った跡も無ければ渡さない（--note と同じ見方）。出す行。"""
-    to, heard = orders.listener(inbox, company_name, dept["attrs"].get("name"))
+    to, heard = convos.listener(inbox, company_name, dept["attrs"].get("name"))
     if not (to and (heard or wake.has_history(inbox, ports.git.git_dir(dept["path"])))):
         return f"注記: {to or '名前の無い会話'} には待ち受けの跡が無いので、起動し直さなかった訳を知らせていない"
     if chosen == old:
@@ -671,7 +672,7 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
                                    encoding="utf-8")
     pending = ask and attrs.get("delivered") != ask
     the_role, _ = orders.shape_role(company["root"], settings, attrs.get("role"), ports.git)
-    tail = deliver.tail(deliver.required_items(the_role), orders.RUN) if pending else None
+    tail = deliver.tail(deliver.required_items(the_role), roster.RUN) if pending else None
     ns = argparse.Namespace(**{**vars(a), "task": attrs.get("name"), "branch": dept["branch"], "brief": brief,
                                "role": attrs.get("role"), "persistent": attrs.get("lifecycle") == gitx.PERSISTENT, "from_name": None,
                                "from_account": None, "only_account": chosen, "base": None, "dry_run": False,
