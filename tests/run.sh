@@ -4140,10 +4140,18 @@ for mark, first in (("印QUOTEX", "印QUOTEX の文。"), ("印QUOTEP", "印QUOT
     assert rc == 1 and any(mark in p for p in prompts(".recheck")[rbefore:]), (mark, rc, out)
     git("rm", "-q", name)
     git("commit", "-q", "-m", "drop " + mark)
+# 別のブランチが全文を新しく読むのを見分けるため、先に feat で inc.md の字を変えて前の回を進めておく。上のブランチに居ない HEAD の回が
+# 分かれ目から今の inc.md の全文を読んで覚えたので、字を変えないと別のブランチの読みは覚えた判定になり、依頼文が増えない
+# (run 47614396467 で main の CI を赤にした)
+(repo / "inc.md").write_text(doc(("X", "印X3 を足した。\n"), ("Y", "語の意味を書いた。\n"), ("Z", "")), encoding="utf-8")
+git("commit", "-q", "-am", "inc x3")
+before = len(prompts())
+rc, out = check()
+assert rc == 0 and not any("印Z の 39 行目" in p for p in prompts()[before:]), (rc, out)   # feat は前の回から変えたセクションだけを読む
 before = len(prompts())
 git("switch", "-q", "-c", "other")
 rc, out = check()
-assert rc == 0 and any("印X の 0 行目" in p and "印Z の 39 行目" in p for p in prompts()[before:]), (rc, out)
+assert rc == 0 and any("印X3" in p and "印X の 0 行目" in p and "印Z の 39 行目" in p for p in prompts()[before:]), (rc, out)
 print("DOCS_BRANCH_OK")
 PY
 # --land の束(works-dispatch/docs/specs/2026-10-26-land-batch-design.md の 5.3): ブランチに居ない HEAD がブランチの頭のちょうど 1 commit 先で、
@@ -6851,9 +6859,6 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "AN
                   "HERDR_PANE_ID", "HERDR_SOCKET_PATH", "PATH",
                   # プロキシの環境変数（works-dispatch の limits.py の問い合わせが urllib の既定で従う）
                   "HTTPS_PROXY",
-                  # 端末・接続・会話ごとに外のツールが渡す識別子（Claude Code の AI_AGENT・tmux の TMUX_PANE・ssh の SSH_CONNECTION）。
-                  # works の works/.shared/core/tree_run.py が、試験結果の控えの指紋からこれらを外す（元は graphloops の engine/checks_cache.py）
-                  "AI_AGENT", "TMUX_PANE", "SSH_CONNECTION",
                   # 端末が殻に渡す、端末の種類の環境変数（attention の /whose-turn の返答の手引き reply.md が、Claude Code が
                   # リンクに対応する端末かを決める材料として名指す。このリポジトリのコードは読まない）
                   "TERM_PROGRAM",
