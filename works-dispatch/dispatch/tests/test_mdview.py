@@ -48,6 +48,10 @@ class Blocks(unittest.TestCase):
         self.assertNotIn("<table", h)
         self.assertTrue(h.startswith('<div class="md"><pre><code>|a|a|'), h[:60])
 
+    def test_an_unclosed_backtick_in_a_cell_does_not_join_the_cells(self):
+        h = mdview.render("| it`s | b |\n|---|---|\n| 1 | 2 |")
+        self.assertIn("<th>it`s</th><th>b</th>", h)
+
     def test_a_pipe_line_without_a_matching_delimiter_row_is_a_paragraph(self):
         self.assertNotIn("<table", mdview.render("a | b\n|---|---|---|"))
 
@@ -70,7 +74,8 @@ class Blocks(unittest.TestCase):
         docs = {"見出しの空白": "# a" + " " * 20000 + "b", "` の並び": "a" + "`" * 6000, "閉じの無い印": "*a " * 20000,
                 "広い表": "|" + "a|" * 5000 + "\n|" + "-|" * 5000 + "\n|" + "a|" * 5000, "空けた項目": "- a\n" + "\n  x\n" * 5000,
                 "広い頭と多い行": "|" + "a|" * 5000 + "\n|" + "-|" * 5000 + "\n" + "|\n" * 5000, "閉じ括弧で終わる URL": "https://a" + ")" * 100000,
-                "点で終わる URL": "https://a" + "." * 100000, "枡の中の ` の並び": "| a |\n|---|\n|" + "`` " * 30000}
+                "点で終わる URL": "https://a" + "." * 100000, "枡の中の ` の並び": "| a |\n|---|\n|" + "`` " * 30000,
+                "区切りの行の空白": "|\n" + " " * 20000 + "x", "リンクの括弧の中の空白": "[a](" + " " * 20000 + "x"}
         for name, doc in docs.items():
             start = time.monotonic()
             mdview.render(doc)
