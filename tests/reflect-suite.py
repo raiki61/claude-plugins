@@ -588,7 +588,7 @@ class Description(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = pathlib.Path(d) / "SKILL.md"
             p.write_text("---\nname: x\n---\n", encoding="utf-8")
-            self.assertIn("説明が無い", rf.first_line(p))
+            self.assertIn("説明がない", rf.first_line(p))
             self.assertIn("読めなかった", rf.first_line(pathlib.Path(d) / "none.md"))
 
 
@@ -636,7 +636,7 @@ class PromptSources(unittest.TestCase):
     def test_a_record_without_any_prompt_source_is_told(self):
         _, background, notes = self.run_on(real_lines(promptSource=None))
         self.assertEqual(len(background), 1)
-        self.assertTrue(any("1 つも無い" in n for n in notes), notes)
+        self.assertTrue(any("1 つもない" in n for n in notes), notes)
 
     def test_renamed_human_values_are_told_even_as_unknown(self):
         rows = real_lines()
@@ -691,7 +691,7 @@ class Coverage(unittest.TestCase):
             dirs = rf.config_dirs(env)
             notes = rf.dir_notes(env, dirs)
             self.assertEqual(dirs, [home / ".claude", home / ".claude-a"])
-            self.assertTrue(any(".claude-gone" in n and "無い" in n for n in notes), notes)
+            self.assertTrue(any(".claude-gone" in n and "ない" in n for n in notes), notes)
             unread = [n for n in notes if "読んでいない" in n]
             self.assertEqual(len(unread), 1)
             self.assertIn(".claude-b", unread[0])

@@ -1,4 +1,4 @@
-"""/catchup の変更の地図の材料。変更ファイルの木（changemap）・並びのフォルダ・merge 済みの PR の規模・関数ごとの差分。
+"""/catchup の変更の地図の入力データ。変更ファイルのツリー（changemap）・並びのフォルダ・merge 済みの PR の規模・関数ごとの差分。
 
 入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
 モジュール名を付けて呼ぶ（試験が置き場のモジュールの属性を差し替えると、どこからの呼び出しにも効くように）。"""
@@ -11,23 +11,23 @@ import catchup_fetch
 
 
 # PR なら作者を問わず出す。戻るとき「何の PR か」も失われている——自分の PR でも（理由は冒頭の
-# 〈末尾の材料〉）。それでも行の要約は出さない（思い出す助けにならず、AI が要約すると実物と違う
-# 言葉になる）。出すのは置き場所・骨組み・配線の材料で、判断はしない。AI はここから選んで並べ、散文
+# 〈末尾の入力データ〉）。それでも行の要約は出さない（思い出す助けにならず、AI が要約すると実物と違う
+# 言葉になる）。出すのは置き場所・骨組み・配線の入力データで、判断はしない。AI はここから選んで並べ、散文
 # だけ自分で書く。部品は scripts/lib/changemap.py（/what-am-i-doing と共用）。
 #
 # 出すもの:
 #   - 変更ファイルの一覧（種別と ±行数）と、直近マージの規模の目安
-#   - 変更ファイルの木（周辺の既存を薄く並べたもの。そのまま diff の枠に貼れる）
+#   - 変更ファイルのツリー（周辺の既存を薄く並べたもの。そのまま diff のコードブロックに貼れる）
 #   - 名前の言及（追加行が他の変更ファイルの名前を含む関係と、その行。呼び出しの当たり）
 #   - 新規ファイルの先頭コメント / docstring（作者の自己紹介）と骨組み（step 名・def・上位 key）
-#   - 既存ファイルの変更（今の姿に帯を入れた枠。関数まるごと。lib/changemap.py の「変更の枠」）
+#   - 既存ファイルの変更（今の姿に帯を入れたコードブロック。関数まるごと。lib/changemap.py の「変更の枠」）
 #
 # 行は 1 文字も変えずに `| ` の後ろに出す。AI が写す元になるので、ここで整えると写した先が実物と
 # 違ってしまう。
 
-TREE_NOTE = "  変更ファイルの木（行頭 + が新規・~ が変更・- が削除。そのまま diff の枠に貼る）:"
-MAP_SIBLINGS_CAP = 40    # 同じ階層の名前の上限（材料の一覧。木は lib が数件に絞る）
-MAP_DIFF_CAP = 400_000   # 取った diff（手元なら git diff -W、無ければ gh pr diff）がこの文字数を超えたら中身の
+TREE_NOTE = "  変更ファイルのツリー（行頭 + が新規・~ が変更・- が削除。そのまま diff のコードブロックに貼る）:"
+MAP_SIBLINGS_CAP = 40    # 同じ階層の名前の上限（入力データの一覧。ツリーは lib が数件に絞る）
+MAP_DIFF_CAP = 400_000   # 取った diff（手元なら git diff -W、なければ gh pr diff）がこの文字数を超えたら中身の
 
 
 def sibling_dirs(owner, name, paths):
@@ -69,7 +69,7 @@ def render_map(node, owner, name):
     paths = [f["path"] for f in nodes]
     kinds = {f["path"]: f["changeType"] for f in nodes}
 
-    w("## 変更の地図（材料。PR なら作者を問わず出る。焦点で他の材料に絞ったときだけ出ない）")
+    w("## 変更の地図（入力データ。PR なら作者を問わず出る。焦点で他の入力データに絞ったときだけ出ない）")
     w("  `| ` の後ろは 1 文字も変えていない。写すときはそのまま使う")
     w("  規模: " + scale_text(node, owner, name))
     if files.get("totalCount", 0) > len(nodes):
@@ -85,7 +85,7 @@ def render_map(node, owner, name):
         w("  同じ階層の既存（ローカルの HEAD が追跡しているファイル。変更ファイル自身も含む）:")
         for d, names in sib:
             if names is None:
-                w(f"    {d}/: ローカルに無い階層")
+                w(f"    {d}/: ローカルにない階層")
                 continue
             shown = names[:MAP_SIBLINGS_CAP]
             more = f" …ほか {len(names) - len(shown)}" if len(names) > len(shown) else ""
@@ -99,7 +99,7 @@ def render_map(node, owner, name):
     w(TREE_NOTE)
     out.extend(changemap.render_tree(entries, dict(sib) if sib else None, root_label=name))
 
-    # diff は手元に base と head があれば git（コードは関数まるごと、散文は前後 PROSE_CONTEXT 行）、無ければ gh pr diff（文脈 3 行）。
+    # diff は手元に base と head があれば git（コードは関数まるごと、散文は前後 PROSE_CONTEXT 行）、なければ gh pr diff（文脈 3 行）。
     # 先頭・骨組み・名前の言及は + の行しか見ないので、文脈の広さで変わらない
     text, note = pr_function_diff(owner, name, node, lambda: catchup_fetch.gh_pr_diff(owner, name, node["number"]))
     if text is None:
@@ -126,7 +126,7 @@ def render_map(node, owner, name):
             lines = changemap.added_lines(hunks.get(p, []))
             w(f"    === {p}  ({len(lines)} 行) {changemap.lang_tag(p)}")
             if not lines:
-                w("    | （中身が diff に無い。バイナリか空）")
+                w("    | （中身が diff にない。バイナリか空）")
                 continue
             out.extend("    " + prefix + ln for prefix, ln in changemap.head_and_outline(
                 p, lines, more="。続きは gh pr diff で見る。切れた文を作者の言葉として写さない"))
@@ -145,11 +145,11 @@ def render_map(node, owner, name):
             info = frames.get(f["path"])
             if not info:
                 w("    （改名のみ。中身の変更なし）" if old and not (f["additions"] or f["deletions"])
-                  else "    （中身が diff に無い。バイナリか空）")
+                  else "    （中身が diff にない。バイナリか空）")
                 continue
             rows = changemap.frame_lines(f["path"], info)
             # 合計の上限（/what-am-i-doing と同じ）。地図だけ青天井だと、散文の多い PR で報告が
-            # 材料に埋もれる。先頭の file はそれ 1 本で超えても出す
+            # 入力データに埋もれる。先頭の file はそれ 1 本で超えても出す
             if total and total + len(rows) > changemap.FRAME_TOTAL_CAP:
                 w(f"    （合計の上限 {changemap.FRAME_TOTAL_CAP} 行。--frame {f['path']} で出る）")
                 continue
@@ -159,8 +159,8 @@ def render_map(node, owner, name):
 
 
 def pr_function_diff(owner, name, node, get_text):
-    """PR の diff を枠の文脈で（コードは関数まるごと、散文は 3 行）。手元がこのリポジトリの checkout で
-    base と head の commit を持っていれば changemap.frame_diff(base...head)。無ければ get_text()
+    """PR の diff をコードブロックの文脈で（コードは関数まるごと、散文は 3 行）。手元がこのリポジトリの checkout で
+    base と head の commit を持っていれば changemap.frame_diff(base...head)。なければ get_text()
     （gh pr diff。文脈 3 行）をそのまま使い、理由を返す。戻り値は (diff の本文 or None, 見出しに添える
     断り。関数まるごとなら "")。"""
     top = catchup_fetch.local_checkout(owner, name)
@@ -168,6 +168,6 @@ def pr_function_diff(owner, name, node, get_text):
         return get_text(), "文脈は 3 行——ローカルがこのリポジトリの checkout ではない"
     base, head = node.get("baseRefOid"), node.get("headRefOid")
     if not catchup_fetch.local_range(owner, name, base, head):
-        return get_text(), "文脈は 3 行——ローカルに base と head の commit が無い。fetch すれば関数まるごとになる"
+        return get_text(), "文脈は 3 行——ローカルに base と head の commit がない。fetch すれば関数まるごとになる"
     wide = changemap.frame_diff(cwd=top, rev=f"{base}...{head}")
     return (wide, "") if wide is not None else (get_text(), "文脈は 3 行——ローカルの git diff が失敗した")

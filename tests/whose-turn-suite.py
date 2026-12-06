@@ -948,7 +948,7 @@ class Recall(unittest.TestCase):
         self.assertEqual(flow.recall_since(p, "bob"), T2)
         self.assertIn(("bob", "recall", T2), flow.pr_balls(p))
         self.assertEqual(tiers(p)["bob"], 0)
-        self.assertIn("bob の最後の発言の後に push と @ の呼びかけ", " ".join(flow.pr_facts(p, "bob")))
+        self.assertIn("bob の最後の発言の後に push と @ のメンション", " ".join(flow.pr_facts(p, "bob")))
         # 呼びかけが push より前でも、どちらも最後の発言の後なら立ち、始まりは遅い方
         early = pr(reviews=conn(review(user("bob"), "COMMENTED", T0)), commits=self.pushed(T2),
                    comments=conn(comment(user("alice"), T1, "@bob 直します。済んだら見てください")))
@@ -1199,9 +1199,9 @@ class PrFacts(unittest.TestCase):
     def test_silence_names_an_owner_who_never_spoke(self):
         question = conn(thread(comment(user("carol"), T2, "これは？")))
         received = pr(assignees=conn(user("bob")), timelineItems=conn(assigned("bob", T1)), reviewThreads=question)
-        self.assertIn("bob は 08-02 00:00 以降 発言なし（この PR で発言が無い）", flow.pr_facts(received, "carol"))
+        self.assertIn("bob は 08-02 00:00 以降 発言なし（この PR で発言がない）", flow.pr_facts(received, "carol"))
         unknown = pr(assignees=conn(user("bob")), reviewThreads=question)
-        self.assertIn("bob は 08-01 00:00 以降 発言なし（この PR で発言が無い）", flow.pr_facts(unknown, "carol"))
+        self.assertIn("bob は 08-01 00:00 以降 発言なし（この PR で発言がない）", flow.pr_facts(unknown, "carol"))
         held = pr(assignees=conn(user("alice")), timelineItems=conn(assigned("alice", T1)), reviewThreads=question)
         # 作者は作成日に本文を書いている
         self.assertIn("alice は 08-01 00:00 以降 発言なし", flow.pr_facts(held, "carol"))
@@ -1214,14 +1214,14 @@ class PrFacts(unittest.TestCase):
             for owner, received in (("bob", conn(user("bob"))), ("alice", conn())):
                 with self.subTest(cut_off=list(cut_off), owner=owner):
                     p = pr(assignees=received, reviewThreads=question, **cut_off)
-                    self.assertIn(f"{owner} は 08-01 00:00 以降 発言なし（見た範囲で発言が無い）", flow.pr_facts(p, "carol"))
+                    self.assertIn(f"{owner} は 08-01 00:00 以降 発言なし（見た範囲で発言がない）", flow.pr_facts(p, "carol"))
 
     def test_silence_past_a_cut_history_says_only_what_was_seen(self):
         question = conn(thread(comment(user("carol"), T2, "これは？")))
         lost = pr(assignees=conn(user("bob")), timelineItems=full_history(), reviewThreads=question)
-        self.assertIn("bob は 08-01 00:00 以降 発言なし（見た範囲で発言が無い）", flow.pr_facts(lost, "carol"))
+        self.assertIn("bob は 08-01 00:00 以降 発言なし（見た範囲で発言がない）", flow.pr_facts(lost, "carol"))
         kept = pr(assignees=conn(user("bob")), timelineItems=full_history(assigned("bob", T1)), reviewThreads=question)
-        self.assertIn("bob は 08-02 00:00 以降 発言なし（この PR で発言が無い）", flow.pr_facts(kept, "carol"))
+        self.assertIn("bob は 08-02 00:00 以降 発言なし（この PR で発言がない）", flow.pr_facts(kept, "carol"))
 
     def test_a_review_without_a_body_counts_as_having_spoken(self):
         p = pr(
@@ -1231,7 +1231,7 @@ class PrFacts(unittest.TestCase):
         )
         facts = flow.pr_facts(p, "carol")
         self.assertIn("bob は 08-02 00:00 以降 発言なし", facts)
-        self.assertEqual([f for f in facts if "この PR で発言が無い" in f], [])
+        self.assertEqual([f for f in facts if "この PR で発言がない" in f], [])
 
     def test_the_reader_who_owes_and_spoke_last_is_not_named_silent(self):
         question = conn(thread(comment(user("carol"), T1, "これは？")))

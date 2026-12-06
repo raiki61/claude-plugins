@@ -12,7 +12,7 @@ import atomic  # 同じ lib/ にある。書きかけを残さない書き方
 # my-turn-dig.js の RECORD_VERSION と同じ値にそろえる。違う版の記録は使い回さない（my-turn-prep.py の --prior）
 # 3: ノードに worth・findingKind・locations・cost・finePremise を足し、記録に purpose と指摘の台帳（ledger）を足した
 RECORD_VERSION = 3
-# 前の版で、記録を書いた段（W11）が足していた項目。今の戻り値には無いが、古い材料から写したときに残さない
+# 前の版で、記録を書いた段（W11）が足していた項目。今の戻り値にはないが、古い材料から写したときに残さない
 DROP_KEYS = ("recordPath", "recordWritten", "recordError", "recordModel")
 
 
@@ -21,7 +21,7 @@ class RecordError(Exception):
 
 
 def unwrap(val):
-    """出力のファイルの包み（result を持つ物）を外して、戻り値を返す。result が JSON の文字列でも読む。"""
+    """出力のファイルの包み（result を持つもの）を外して、戻り値を返す。result が JSON の文字列でも読む。"""
     if isinstance(val, dict) and "result" in val and "version" not in val and "stopped" not in val:
         val = val["result"]
         if isinstance(val, str):
@@ -49,7 +49,7 @@ def load_result(path):
         with open(path, encoding="utf-8") as f:
             val = json.load(f)
     except (OSError, ValueError):
-        raise RecordError("%s を読めません（無いか、JSON でない）" % path)
+        raise RecordError("%s を読めません（ないか、JSON でない）" % path)
     return check(unwrap(val))
 
 

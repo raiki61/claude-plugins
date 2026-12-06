@@ -1,4 +1,4 @@
-"""/catchup の HTML の材料（--out のときに書き、--render が描く）を組む。PR・commit・範囲・手元のブランチごとの page_*。
+"""/catchup の HTML の入力データ（--out のときに書き、--render が描く）を組む。PR・commit・範囲・手元のブランチごとの page_*。
 
 入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
 モジュール名を付けて呼ぶ（試験が置き場のモジュールの属性を差し替えると、どこからの呼び出しにも効くように）。"""
@@ -20,7 +20,7 @@ import catchup_local
 import catchup_text
 
 
-# 端末の報告（AI が読む文字の材料）と同じ取得から、雛形（attention/templates/catchup.html）が描く構造を組む。
+# 端末の報告（AI が読む文字の入力データ）と同じ取得から、雛形（attention/templates/catchup.html）が描く構造を組む。
 # ここも事実だけで判断はしない。AI のフィールド（headline・where・turn・next・unseen・explain・figure）は別の JSON で
 # 来て、catchup_html が 2 つを雛形に流し込む。形の正本は catchup_html.py の見本（SAMPLE_DATA）と仕様のセクション 5。
 
@@ -40,13 +40,13 @@ def page_event(e, me):
 
 
 def page_turn(node, me, reasons):
-    """ターンの札。閉じた件は誰のターンでもない（済み）。理由が無ければ待ちで、誰を待っているかを添える。"""
+    """ターンの札。閉じた件は誰のターンでもない（済み）。理由がなければ待ちで、誰を待っているかを添える。"""
     if node["state"] != "OPEN":
         return {"kind": "done", "label": "済み", "reasons": [],
                 "detail": "merge 済み" if node["state"] == "MERGED" else "close 済み"}
     if not reasons:
         return {"kind": "wait", "label": "待ち", "reasons": [], "detail": catchup_judge.waiting_on(node, me)}
-    return {"kind": "mine", "label": "私の番", "reasons": reasons, "detail": ""}
+    return {"kind": "mine", "label": "自分の番", "reasons": reasons, "detail": ""}
 
 
 def page_status(node, me, red, running, green):
@@ -85,8 +85,8 @@ def page_status(node, me, red, running, green):
 
 
 def page_threads(node, me, url, by_path, read_lines, since_paths, full):
-    """指摘（人が入っている未解決スレッド）。GitHub のスレッドと同じ形にする材料: 指摘の行を含む差分の抜粋
-    （差分に無い行なら head の前後の行）・私の最後の発言・相手の最後の発言・前回から file が変わったか。"""
+    """指摘（人が入っている未解決スレッド）。GitHub のスレッドと同じ形にする入力データ: 指摘の行を含む差分の抜粋
+    （差分にない行なら head の前後の行）・私の最後の発言・相手の最後の発言・前回から file が変わったか。"""
     threads = catchup_judge.unresolved_threads(node, me)
     out = []
     for th in (threads if full else threads[:catchup_threads.THREAD_CAP]):
@@ -108,7 +108,7 @@ def page_threads(node, me, url, by_path, read_lines, since_paths, full):
 
 def since_diff_text(owner, name, node, since):
     """私の痕跡以降に作者側が触った file の差分（基準の commit から head まで）。手元に commit が有れば git、
-    無ければ GitHub の compare。取り込み（merge）が挟まると base 側の変更がその file に混ざりうる。"""
+    なければ GitHub の compare。取り込み（merge）が挟まると base 側の変更がその file に混ざりうる。"""
     if not since or since.get("outside") or since.get("rewritten") or not since.get("files"):
         return None
     base, head = since["base_oid"], node.get("headRefOid")
@@ -122,7 +122,7 @@ def since_diff_text(owner, name, node, since):
 
 def pr_views(owner, name, node, since):
     """変更のセクションの見え方: 前回から（私の痕跡以降）と PR 全体。PR 全体は GitHub の Files changed と同じ
-    base...head の文脈 3 行（手元に commit が有れば git、無ければ gh pr diff）。"""
+    base...head の文脈 3 行（手元に commit が有れば git、なければ gh pr diff）。"""
     url = node["url"]
     base, head = node.get("baseRefOid"), node.get("headRefOid")
     top = catchup_fetch.local_range(owner, name, base, head) if base and head else None
@@ -151,8 +151,8 @@ def pr_views(owner, name, node, since):
                                        else f"差分が {len(text)} 文字で大きいので載せない（上限 {catchup_map.MAP_DIFF_CAP}）。"))
     else:
         views.append(catchup_html.view("all", label, text, since_paths=since_paths))
-    # 指摘の「前回から変わったか」は差分の文字でなく file の一覧で決める（差分を取れなくても一覧は在る）。
-    # 基準を置けない（私の痕跡が無い・窓の外・書き換え）なら分からないので None
+    # 指摘の「前回から変わったか」は差分の文字でなく file の一覧で決める（差分を取れなくても一覧はある）。
+    # 基準を置けない（私の痕跡がない・窓の外・書き換え）なら分からないので None
     valid = since is not None and not since.get("outside") and not since.get("rewritten")
     return views, ({p for _, p in since["files"]} if valid else None)
 
@@ -172,14 +172,14 @@ def page_unseen(caps, unlinked, since, more_threads, ci_more, threads, ask):
         out.extend(catchup_since.since_unseen(since))
     if unlinked:
         out.append(f"GitHub の login に結び付いていない commit（名前: {', '.join(unlinked)}）が誰のものか")
-    out.append("名指しの無い発言が私への問いかどうか"
-               + ("（私の件なので、最後の 1 件だけは材料に出した）" if ask and ask.get("unaddressed") else ""))
+    out.append("名指しのない発言が私への問いかどうか"
+               + ("（私の件なので、最後の 1 件だけは入力データに出した）" if ask and ask.get("unaddressed") else ""))
     return out
 
 
 def page_item(node, owner, name, me, ev, refs, unlinked, anchor, anchor_kind, caps, *, full, stacked, since,
               with_map, with_threads, ci, read_lines, local_text):
-    """PR / issue の材料。ci は ci_failures の戻り値（取っていなければ None）。"""
+    """PR / issue の入力データ。ci は ci_failures の戻り値（取っていなければ None）。"""
     is_pr = node["__typename"] == "PullRequest"
     red, running, green = catchup_judge.check_state(node) if is_pr else ([], 0, 0)
     reasons, ask, _, _ = catchup_judge.turn_reasons(node, me, ev, red)
@@ -257,18 +257,18 @@ def page_range(rev, cwd=None):
 
 
 def page_local(cwd=None, pre_lines=()):
-    """PR も番号も無いブランチ。未コミットの変更（追跡している file）と、既定ブランチより先の commit の差。
-    pre_lines はブランチ名で移った行で、手元のセクションの前に置く（PR の page_item と同じ並び）。"""
+    """PR も番号もないブランチ。未コミットの変更（追跡している file）と、既定ブランチより先の commit の差。
+    pre_lines はブランチ名で切り替えた行で、手元のセクションの前に置く（PR の page_item と同じ並び）。"""
     cwd = cwd or changemap.repo_top() or os.getcwd()
     branch = changemap.current_branch(cwd) or ""
     slug, repo = catchup_fetch.local_slug(cwd)
     head = catchup_fetch.local_head("local", branch or "（detached）", f"今のブランチ {branch or '（detached）'}")
     page = page_base("local", f"{slug}/branch-{catchup_html._safe(branch or 'detached')}", repo, head)
     views = []
-    text = catchup_fetch.plain_diff(changemap.diff_base("HEAD", cwd), cwd)  # commit がまだ無ければ空の木と比べる（端末と同じ）
+    text = catchup_fetch.plain_diff(changemap.diff_base("HEAD", cwd), cwd)  # commit がまだなければ空のツリーと比べる（端末と同じ）
     if text:
         views.append(files_view("local", "未コミット", text,
-                                note="追跡している file だけ。未追跡の新規 file はローカルのセクションの木に出る。"))
+                                note="追跡している file だけ。未追跡の新規 file はローカルのセクションのツリーに出る。"))
     base = changemap.default_branch_ref(cwd)
     mb = (changemap.git("merge-base", base, "HEAD", cwd=cwd) or "").strip() if base else ""
     ahead = catchup_fetch.plain_diff(f"{mb}..HEAD", cwd) if mb else ""
@@ -276,6 +276,6 @@ def page_local(cwd=None, pre_lines=()):
         views.append(files_view("ahead", f"{base} より先", ahead))
     page["views"] = views
     page["local"] = "\n".join([ln.strip() for ln in pre_lines] + [catchup_local.render_local(why="this で呼んだので出す", cwd=cwd)])
-    page["unseen"] = ["GitHub の PR / issue（今のブランチに PR が無く、名前にも番号が無い。番号か URL を渡せば出る）",
+    page["unseen"] = ["GitHub の PR / issue（今のブランチに PR がなく、名前にも番号がない。番号か URL を渡せば出る）",
                       "他のブランチ・他の worktree の状態"]
     return page

@@ -10,7 +10,7 @@
   my-turn-prep.py --save-record <記録.json> <Workflow の出力のファイル>
                                           Workflow が返した記録を、記録のファイルに書く
   my-turn-prep.py --check-report <記録.json> <報告.md>
-                                          記録の台帳の id と下書きの場所が、会話の報告に全部在るかを照合する
+                                          記録の台帳の id と下書きの場所が、会話の報告に全部あるかを照合する
 
 PR の作業場（cwd）で打つ。判定はしない——材料を集めて Workflow（my-turn-dig.js）へ渡す形に
 するだけ。終了の値は、続けてよいとき 0、止めるとき 1（`ok: false`）、使い方の誤りは 2。
@@ -127,7 +127,7 @@ def pr_remote(repo_name):
 
 
 def blobs(rev, paths):
-    """{path: その版の object の sha（無ければ None）}。git cat-file --batch-check の 1 回で引く。"""
+    """{path: その版の object の sha（なければ None）}。git cat-file --batch-check の 1 回で引く。"""
     paths = list(paths)
     asked = [p for p in paths if "\n" not in p and "\r" not in p]  # 改行を含む path は 1 行の問いにならない
     if not asked:
@@ -141,7 +141,7 @@ def blobs(rev, paths):
 
 
 def record_complete(rec):
-    """前の回の記録に、何も返さなかったエージェントが 1 体も無いか（段の一部だけ落ちた回も欠けに数える）。"""
+    """前の回の記録に、何も返さなかったエージェントが 1 体もないか（段の一部だけ落ちた回も欠けに数える）。"""
     counts = rec.get("counts")
     stages = counts.get("stages") if isinstance(counts, dict) else None
     if not isinstance(stages, dict):
@@ -154,7 +154,7 @@ def load_record(path):
         with open(path, encoding="utf-8") as f:
             rec = json.load(f)
     except (OSError, ValueError):
-        raise Stop("prior-unreadable", "記録 %s を読めません（無いか、JSON でない）。パスを確かめてください" % path)
+        raise Stop("prior-unreadable", "記録 %s を読めません（ないか、JSON でない）。パスを確かめてください" % path)
     if not isinstance(rec, dict):
         raise Stop("prior-unreadable", "記録 %s の形が違います（JSON のオブジェクトでない）" % path)
     return rec
@@ -174,7 +174,7 @@ def patch_id_of(patch):
     """差分のバイトの patch-id。空の差分は ""。"""
     if not patch:
         return ""
-    # --verbatim は空白と改行の字も比べる（字下げ・CRLF だけの直しを「変わっていない」にしない）。無い git（2.39 より前）は --stable
+    # --verbatim は空白と改行の字も比べる（字下げ・CRLF だけの直しを「変わっていない」にしない）。ない git（2.39 より前）は --stable
     rc, out = git_bytes("patch-id", "--verbatim", stdin=patch)
     if rc != 0:
         rc, out = git_bytes("patch-id", "--stable", stdin=patch)
@@ -195,7 +195,7 @@ def diff_key(a, b):
 
 
 def write_diff(path, a, b, a7, b7):
-    """差分ファイルを書く: 見出し・commit 一覧・stat・本文（lock file を除く）。(変えたファイル, 外した物, stat) を返す。"""
+    """差分ファイルを書く: 見出し・commit 一覧・stat・本文（lock file を除く）。(変えたファイル, 外したもの, stat) を返す。"""
     files = changed_files(a, b)
     excluded = [p for p in files if is_lock(p)]
     # log.showSignature を切る（gpg の検証の行が commit の一覧に混ざる）
@@ -226,7 +226,7 @@ def ancestor_dirs(paths):
 
 
 def rule_paths(changed, base):
-    # ルートの .claude/ の下の決まりも Claude Code は読む（AGENTS.md は CLAUDE.md の代わりに使うリポジトリが在る）
+    # ルートの .claude/ の下の決まりも Claude Code は読む（AGENTS.md は CLAUDE.md の代わりに使うリポジトリがある）
     cands = {".claude/AGENTS.md", ".claude/CLAUDE.md"}
     cands |= {d + "/" + name if d else name for d in ancestor_dirs(changed) for name in RULE_NAMES}
     keep = [p for p, sha in blobs(base, sorted(cands)).items() if sha]
@@ -238,7 +238,7 @@ def rule_paths(changed, base):
 # どれも、git が失敗しても下ごしらえを止めない（空の値と stage0Errors に訳を足す）
 
 CLASSES = ("impl", "test", "check", "ci", "docs", "config", "generated")
-# ファイルの区分の表。上から順に当てる（最初に当たった物）。残りは impl
+# ファイルの区分の表。上から順に当てる（最初に当たったもの）。残りは impl
 TEST_DIRS = ("tests", "test", "__tests__")
 TEST_NAME_RE = re.compile(r"(^test_.*\.py$|_test\.[^/]+$|\.test\.[^/]+$|\.spec\.[^/]+$)")
 CHECK_RE = re.compile(r"(^|/)scripts/check[^/]*$|(^|/)[^/]*lint[^/]*$|(^|/)\.pre-commit-config\.yaml$|(^|/)[^/]*check[^/]*\.(py|sh|mjs)$")
@@ -247,7 +247,7 @@ CONFIG_EXTS = (".json", ".toml", ".yaml", ".yml", ".ini", ".cfg")
 
 
 def classify(path, binary=False):
-    """ファイルの path から区分（CLASSES のどれか）を返す。lock file と数えられない（バイナリ）物は generated。"""
+    """ファイルの path から区分（CLASSES のどれか）を返す。lock file と数えられない（バイナリ）ものは generated。"""
     base = path.rsplit("/", 1)[-1]
     parts = path.split("/")
     if is_lock(path) or binary:
@@ -333,14 +333,14 @@ def test_name_finder(path):
 
 
 def show_text(rev, path):
-    """その版のファイルの字。無ければ None。"""
+    """その版のファイルの字。なければ None。"""
     rc, out = git_bytes("show", "%s:%s" % (rev, path))
     return out.decode("utf-8", "replace") if rc == 0 else None
 
 
 def deleted_tests(changed, base, head):
-    """base に在って head に無い試験の関数・ケース。ファイルごと消えた物は files にも、中の名前は names にも載せる。
-    名前を取れない言語の試験のファイル（base に在る物）は uncounted。"""
+    """base にあって head にない試験の関数・ケース。ファイルごと消えたものは files にも、中の名前は names にも載せる。
+    名前を取れない言語の試験のファイル（base にあるもの）は uncounted。"""
     from collections import Counter
     files, names, uncounted = [], [], []
     for path in changed:
@@ -348,7 +348,7 @@ def deleted_tests(changed, base, head):
             continue
         old, new = show_text(base, path), show_text(head, path)
         if old is None:
-            continue  # base に無い（足した）試験は、消えようが無い
+            continue  # base にない（足した）試験は、消えようがない
         if new is None:
             files.append(path)
         find = test_name_finder(path)
@@ -370,7 +370,7 @@ RULES_EXTRA_CAP = 40
 
 
 def extra_rule_paths(changed, base, old):
-    """決まりの文書に足す物（base の版）: 構成・貢献の文書、ADR のフォルダの下、名前に ledger・台帳・decisions を含む物。
+    """決まりの文書に足すもの（base の版）: 構成・貢献の文書、ADR のフォルダの下、名前に ledger・台帳・decisions を含むもの。
     (足す path の一覧〔上限で切った後〕, 上限で外した数)。old は今までの決まりの path（重ねて足さない）。"""
     dirs = {""} | ancestor_dirs(changed)
     tree = must_git(*QUOTE_OFF, "ls-tree", "-r", "--name-only", "-z", base)
@@ -408,7 +408,7 @@ def signal_of(path, text):
 
 
 def identity_signals(base, head):
-    """差分（-U0）が足した行のうち、新しい身元・権限の印に見える物。(一覧〔上限で切った後〕, 上限で外した数)。"""
+    """差分（-U0）が足した行のうち、新しい身元・権限の印に見えるもの。(一覧〔上限で切った後〕, 上限で外した数)。"""
     rc, raw = git_bytes(*QUOTE_OFF, "diff", *DIFF_PLAIN, "--no-renames", "-U0", base, head)
     if rc != 0:
         raise Stop("git-failed", "git diff -U0 が失敗しました")
@@ -418,7 +418,7 @@ def identity_signals(base, head):
             path, skip = None, False
         elif row.startswith("+++ "):
             path = row[4:].rstrip("\r")
-            path = path[2:] if path.startswith("b/") else None  # /dev/null（消したファイル）は足した行が無い
+            path = path[2:] if path.startswith("b/") else None  # /dev/null（消したファイル）は足した行がない
             skip = bool(path) and is_lock(path)
         elif row.startswith("@@"):
             m = re.match(r"^@@ -\S+ \+(\d+)", row)
@@ -463,10 +463,10 @@ def is_pr_branch(cur, pr, info, repo_name):
 
 def sync(pr):
     """PR のブランチに居て手元が遅れているだけなら、PR の先頭まで fast-forward する（/my-turn・/my-turn-deep の手順 2）。
-    進めるのは、PR のブランチに居て・追跡ファイルに未コミットの変更が無く・手元の先頭が PR の先頭の祖先のときだけ。
+    進めるのは、PR のブランチに居て・追跡ファイルに未コミットの変更がなく・手元の先頭が PR の先頭の祖先のときだけ。
     それ以外は動かさずに止まる（別のブランチ・detached は /catchup で移る。手元が先に進んでいる・分かれているときは、
     どちらを残すかを人が決める）。git pull --ff-only でなく PR の先頭の commit へ merge --ff-only するのは、追跡先の
-    設定の無いブランチでも、追跡先が PR の head と別の所を指していても、行き先を PR の先頭に決めるため。"""
+    設定のないブランチでも、追跡先が PR の head と別の所を指していても、行き先を PR の先頭に決めるため。"""
     rc, out = run(["gh", "pr", "view", str(pr), "--json",
                    "headRefOid,headRefName,isCrossRepository,headRepository,headRepositoryOwner,url"], timeout=60)
     try:
@@ -499,8 +499,8 @@ def sync(pr):
                        % (head_oid[:7], remote, remote))
     if git("merge-base", "--is-ancestor", old, head_oid)[0] != 0:
         if git("merge-base", "--is-ancestor", head_oid, old)[0] == 0:
-            raise Stop("ahead", "ローカルの %s は PR の先頭より先に進んでいます（push していない commit が在る）。push してから呼び直してください" % cur)
-        raise Stop("diverged", "ローカルの %s と PR の先頭が分かれています（ローカルにだけ在る commit と、PR にだけ在る commit が両方在る。"
+            raise Stop("ahead", "ローカルの %s は PR の先頭より先に進んでいます（push していない commit がある）。push してから呼び直してください" % cur)
+        raise Stop("diverged", "ローカルの %s と PR の先頭が分かれています（ローカルにだけある commit と、PR にだけある commit が両方ある。"
                    "force push の後など）。どちらを残すかを決めて揃えてから呼び直してください" % cur)
     # 書く操作は timeout で殺さない（途中で殺すと書きかけの木と index.lock が残る）
     git_rc = run(["git", "merge", "--ff-only", "-q", head_oid], timeout=None)[0]
@@ -516,9 +516,9 @@ def own_base(base_ref, merge_base):
     """(範囲の始まり, 訳)。取り込み先のブランチが書き換わった（rebase の後に force push された）PR では、merge-base が
     取り込み先の今の先頭でなく、もっと前（多くは main）に落ち、取り込み先の前の版の commit まで PR の差分に載る
     （guided-resolver の #2653。取り込み先 issue-1732 が書き換わり、merge でない 22 commit のうち 10 が #2531 の前の版だった）。
-    取り込み先に同じ変更（patch-id）の無い commit（PR 自身の commit）が、先頭から first-parent で続く所（間の merge の
-    commit は PR のブランチが取り込んだ物として通す）だけに在るなら、その下の commit（取り込み先の前の版の先頭）を始まりに
-    する。間に merge の commit が在れば、取り込んだ側をその前の版の先頭に同じ順で merge した commit を作り（ref は作らない）、
+    取り込み先に同じ変更（patch-id）のない commit（PR 自身の commit）が、先頭から first-parent で続く所（間の merge の
+    commit は PR のブランチが取り込んだものとして通す）だけにあるなら、その下の commit（取り込み先の前の版の先頭）を始まりに
+    する。間に merge の commit があれば、取り込んだ側をその前の版の先頭に同じ順で merge した commit を作り（ref は作らない）、
     それを始まりにする。そうでない（PR 自身の commit が混ざっている・作った merge がぶつかる）なら merge-base のままにし、
     訳に書く。訳は、範囲を変えたときと、変えられなかったときだけ。
     取り込み先が remote の既定のブランチ（`<remote>/HEAD` の指す先。ふつうは main）なら照合しない。既定のブランチは
@@ -534,7 +534,7 @@ def own_base(base_ref, merge_base):
     rest = [c for c in must_git("rev-list", "--no-merges", "%s..HEAD" % merge_base).split() if c]
     if not own or len(own) == len(rest):
         return merge_base, ""
-    keep = ("%s との merge-base の後の、merge でない %d commit のうち %d は同じ変更が %s に在る（取り込み先が書き換わった）が、"
+    keep = ("%s との merge-base の後の、merge でない %d commit のうち %d は同じ変更が %s にある（取り込み先が書き換わった）が、"
             "PR 自身の commit と分けられないので、範囲は merge-base から取った。PR を %s に rebase すると分かれる"
             % (base_ref, len(rest), len(rest) - len(own), base_ref, base_ref))
     merged, seen, old_tip = [], 0, None
@@ -553,10 +553,10 @@ def own_base(base_ref, merge_base):
     if merged:
         env = dict(os.environ, GIT_AUTHOR_NAME="attention", GIT_AUTHOR_EMAIL="attention@invalid",
                    GIT_COMMITTER_NAME="attention", GIT_COMMITTER_EMAIL="attention@invalid")
-        # 同じ PR の先頭からは同じ commit になるよう、日時は PR の先頭の物にする
+        # 同じ PR の先頭からは同じ commit になるよう、日時は PR の先頭のものにする
         env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = must_git("log", "-1", "--format=%cI", "HEAD").strip()
-        unmerged = ("%s との merge-base の後の、merge でない %d commit のうち %d は同じ変更が %s に在る（取り込み先が書き換わった）が、"
-                    "%s の前の版の先頭 %s に PR のブランチが取り込んだ物を merge できなかった（ぶつかった・git が 2.38 より古い）"
+        unmerged = ("%s との merge-base の後の、merge でない %d commit のうち %d は同じ変更が %s にある（取り込み先が書き換わった）が、"
+                    "%s の前の版の先頭 %s に PR のブランチが取り込んだものを merge できなかった（ぶつかった・git が 2.38 より古い）"
                     "ので、範囲は merge-base から取った" % (base_ref, len(rest), len(rest) - len(own), base_ref, base_ref, old_tip[:7]))
         for side in reversed(merged):  # 古い merge から
             rc, tree = git("merge-tree", "--write-tree", base, side)  # --write-tree は git 2.38 から
@@ -564,12 +564,12 @@ def own_base(base_ref, merge_base):
                 return merge_base, unmerged
             # 利用者の commit.gpgsign で署名させない（pinentry で止まる・回ごとに commit が変わる）
             rc, made = run(["git", "-c", "commit.gpgsign=false", "commit-tree", tree.split()[0], "-p", base, "-p", side,
-                            "-m", "attention: %s の前の版の先頭に、PR のブランチが取り込んだ物を merge した始まり" % base_ref],
+                            "-m", "attention: %s の前の版の先頭に、PR のブランチが取り込んだものを merge した始まり" % base_ref],
                            env=env)
             if rc != 0 or not made.strip():
                 return merge_base, unmerged
             base = made.strip()
-    return base, ("%s との merge-base の後の、merge でない %d commit のうち %d は同じ変更が %s に在る（取り込み先が書き換わった）"
+    return base, ("%s との merge-base の後の、merge でない %d commit のうち %d は同じ変更が %s にある（取り込み先が書き換わった）"
                   "ので、範囲を %s から取った"
                   % (base_ref, len(rest), len(rest) - len(own), base_ref,
                      ("%s の前の版の先頭 %s に、PR のブランチが merge で取り込んだ %d 件を merge した commit %s"
@@ -605,9 +605,9 @@ def prep(pr, prior, headless):
     base, base_note = own_base(remote + "/" + base_ref, out.strip())
     commits = [c for c in must_git("rev-list", "--reverse", "%s..HEAD" % base).split() if c]
     if not commits:
-        raise Stop("empty-range", "base..HEAD に commit がありません。見る差分が無いので止めます")
+        raise Stop("empty-range", "base..HEAD に commit がありません。見る差分がないので止めます")
 
-    # 読めない記録（書きかけで切れたなど）で毎回止まらないよう、前の回が無いものとして全部を掘る
+    # 読めない記録（書きかけで切れたなど）で毎回止まらないよう、前の回がないものとして全部を掘る
     rec, prior_unreadable = None, None
     if prior:
         try:
@@ -644,13 +644,13 @@ def prep(pr, prior, headless):
     paths = set(changed) | set(rule_list)
     # 形の違う記録（版 1: checked の中の files・evidence の at）は使い回さず、近道も取らない（その PR は 1 回掘り直す）
     old_shape = rec is not None and rec.get("version") != my_turn_record.RECORD_VERSION
-    unknown = old_shape  # 前の回が読んだのに指紋を取れないファイル（repo の外・git dir の中・改行を含む path）が在るか
+    unknown = old_shape  # 前の回が読んだのに指紋を取れないファイル（repo の外・git dir の中・改行を含む path）があるか
     if rec is not None and not old_shape:
         for p in record_paths(rec):
             if in_record_dir(p, top, record_dir):
-                continue  # 記録のフォルダは commit に無い（差分は patch-id で、thread などは手順 6 で見る）
+                continue  # 記録のフォルダは commit にない（差分は patch-id で、thread などは手順 6 で見る）
             n = norm_path(p, top)
-            # git dir の中は commit に無い。改行を含む path（名前を 2 つ繋いだ写し違い）も問えない
+            # git dir の中は commit にない。改行を含む path（名前を 2 つ繋いだ写し違い）も問えない
             if n and not n.startswith(".git/") and "\n" not in n and "\r" not in n:
                 paths.add(n)
             else:
@@ -665,16 +665,16 @@ def prep(pr, prior, headless):
     prior_diff = None
     diff_same = False
     if rec is not None:
-        # 前の回に結果を返さなかった段が在れば、記録は欠けているので使い回さずに掘り直す。
+        # 前の回に結果を返さなかった段があれば、記録は欠けているので使い回さずに掘り直す。
         # patch-id が同じでも、ノードが読んだ PR の外のファイル（呼ぶ先・決まりの文書）が rebase で変わりうるので、指紋も全部同じときだけ
         if (rec.get("patchId") is not None and rec.get("patchId") == patch_id and record_complete(rec)
                 and then_ok and not unknown
-                # 変えていないファイルが前の回も今も無い（untracked・ignored）なら、中身を比べられないので同じとみなさない
+                # 変えていないファイルが前の回も今もない（untracked・ignored）なら、中身を比べられないので同じとみなさない
                 and all(f["then"] == f["now"] and (f["then"] is not None or p in changed_set)
                         for p, f in fingerprints.items())):
             unchanged = True
-        # 2 本目の差分は、前の head が今の head の祖先で、その間に merge の commit が無いときだけ作る。rebase の後や
-        # base を merge した後に作ると、base の側の動きが全部「前の回の後に足された物」に載る（そのときは 1 本目だけで
+        # 2 本目の差分は、前の head が今の head の祖先で、その間に merge の commit がないときだけ作る。rebase の後や
+        # base を merge した後に作ると、base の側の動きが全部「前の回の後に足されたもの」に載る（そのときは 1 本目だけで
         # 掘り、使い回しは指紋で決める）
         if (then_ok and not unchanged and prior_head != head
                 and git("merge-base", "--is-ancestor", prior_head, head)[0] == 0
@@ -682,16 +682,16 @@ def prep(pr, prior, headless):
             p7 = prior_head[:7]
             prior_diff = os.path.join(record_dir, "%s..%s.diff" % (p7, head7))
             write_diff(prior_diff, prior_head, head, p7, head7)
-        # 差分のファイルを読んだノードは、前の回の差分のファイルと今の物の中身が同じときだけ使い回す
+        # 差分のファイルを読んだノードは、前の回の差分のファイルと今のものの中身が同じときだけ使い回す
         # （変えたファイルの指紋で比べると、消したファイルで毎回掘り直し、PR から外したファイルを見落とす）
-        # 比べは git を 10 回ほど呼ぶので、差分のファイルを読んだノードが在るときだけ（unchanged でも、前の回の後に
+        # 比べは git を 10 回ほど呼ぶので、差分のファイルを読んだノードがあるときだけ（unchanged でも、前の回の後に
         # 来た指摘で近道を取らない回は使い回すので比べる）
         if (then_ok and isinstance(pb, str) and pb and changemap.has_commit(pb)
                 and reads_diff(rec, top, record_dir)):
             diff_same = diff_key(pb, prior_head) == diff_key(base, head)
 
     # 前の回の 1 本目の差分のファイルの名前。差分を読んだノードは、これだけを読んだときに使い回す（前の回の 2 本目の
-    # 差分は「その前の回の後に足された物」で、今の回には当てはまらない）
+    # 差分は「その前の回の後に足されたもの」で、今の回には当てはまらない）
     prior_run_diff = "%s..%s.diff" % (pb[:7], prior_head[:7]) if (then_ok and isinstance(pb, str) and pb) else None
     reuse = (prior_reuse(rec, fingerprints, top, record_dir, diff_same and prior_run_diff)
              if (rec is not None and then_ok and not old_shape) else None)
@@ -725,15 +725,15 @@ def prep(pr, prior, headless):
         "stage0Errors": stage0_errors,
         "claudeMdChanged": any(p.rsplit("/", 1)[-1] == "CLAUDE.md" for p in changed),
         "fingerprints": {p: file_state(f) for p, f in fingerprints.items()}, "priorReuse": reuse, "scriptPath": script_path,
-        # Workflow の写しの照合の段が打つ物（my-turn-dig.js の Quotes。run-python.sh で打つ --quotes --b64）
+        # Workflow の写しの照合の段が打つもの（my-turn-dig.js の Quotes。run-python.sh で打つ --quotes --b64）
         "quoteCheck": {"runPython": os.path.join(here, "run-python.sh"), "prep": os.path.abspath(__file__)},
     }
 
 
 def file_state(f):
     """指紋の組を、Workflow に渡す短い印にする（会話が args に写すので、sha の組を写させない）。
-    same: 前の回の head と今の head で同じ中身。moved: 違う（前の回に無く今在るも）。gone: 今の head に無い（前の回は在った）。
-    absent: どちらにも無い。前の回の head が無いときは、在るファイルは全部 moved。"""
+    same: 前の回の head と今の head で同じ中身。moved: 違う（前の回になく今あるも）。gone: 今の head にない（前の回はあった）。
+    absent: どちらにもない。前の回の head がないときは、あるファイルは全部 moved。"""
     if f["then"] is not None and f["then"] == f["now"]:
         return "same"
     if f["now"] is None:
@@ -743,7 +743,7 @@ def file_state(f):
 
 def record_paths(rec):
     """前の回の記録が読んだ・分けた・根拠にした path の全部: ノードの files と parts と、記録のどこかの根拠
-    （ノード・反証・臭いの問いの evidence の path）と、指摘の在り処（priorFindings の at）。"""
+    （ノード・反証・臭いの問いの evidence の path）と、指摘のあり処（priorFindings の at）。"""
     out = []
 
     def walk(v):
@@ -793,7 +793,7 @@ def ev_path(e):
 
 
 def loc_path(at):
-    """文の中の在り処（[<commit の印>:]path:行）の path。前の指摘（priorFindings）の at に使う。URL は None。"""
+    """文の中のあり処（[<commit の印>:]path:行）の path。前の指摘（priorFindings）の at に使う。URL は None。"""
     s = at.strip() if isinstance(at, str) else ""
     if not s or is_url(s):
         return None
@@ -818,7 +818,7 @@ def verdict_paths(node):
 
 
 def reads_diff(rec, top, record_dir):
-    """前の回の記録に、記録のフォルダの差分のファイル（*.diff）を読んだ・部品に挙げたノードが在るか。"""
+    """前の回の記録に、記録のフォルダの差分のファイル（*.diff）を読んだ・部品に挙げたノードがあるか。"""
     for node in rec.get("nodes") or []:
         if isinstance(node, dict):
             _, read, parts = node_paths(node)
@@ -827,7 +827,7 @@ def reads_diff(rec, top, record_dir):
     return False
 
 
-# GitHub の issue・PR・検索の URL。答えが gh で読んだ今の状態に頼っている印（ノードは gh で読んだ物の URL を urls に書く）
+# GitHub の issue・PR・検索の URL。答えが gh で読んだ今の状態に頼っている印（ノードは gh で読んだものの URL を urls に書く）
 LIVE_GITHUB_RE = re.compile(r"^https?://(api\.)?github\.com/(search|repos/[^/]+/[^/]+/(issues|pulls)|[^/]+/[^/]+/(issues|pulls?))([/?#]|$)", re.I)
 
 
@@ -850,7 +850,7 @@ def prior_reuse(rec, fingerprints, top, record_dir, same_diff):
 
     def considered(paths):
         # 記録のフォルダの差分のファイルは、ファイルごとには数えない（same_diff〔本文が今と同じ、前の回の 1 本目の
-        # 差分のファイルの名前。無ければ None〕で見る）
+        # 差分のファイルの名前。なければ None〕で見る）
         return [p for p in paths if not is_diff(p)]
 
     def same(p):
@@ -892,7 +892,7 @@ def prior_reuse(rec, fingerprints, top, record_dir, same_diff):
 
 
 def walk_quotes(node, found):
-    """記録の中の根拠（{path, line, quote}）の全部。照合できるのは、行の番号が在り写しが空でない物だけ。"""
+    """記録の中の根拠（{path, line, quote}）の全部。照合できるのは、行の番号があり写しが空でないものだけ。"""
     if isinstance(node, dict):
         if is_evidence(node) and isinstance(node.get("quote"), str) and node["quote"].strip():
             found.append(node)
@@ -918,7 +918,7 @@ class QuoteReader:
 
     path の頭の commit の印は版を選ぶ: base の印なら base、ほかの印は解いた commit（使い回したノードの前の回の
     base）。解けなければ、名前が 16 進の字だけのファイルかもしれないので head の path として読む。記録のフォルダ
-    （差分・会話・正当化のファイル）は commit に無いので、ディスクのファイルを読む。"""
+    （差分・会話・正当化のファイル）は commit にないので、ディスクのファイルを読む。"""
 
     def __init__(self, base, head, top, record_dir):
         self.base, self.head, self.top, self.record_dir = base, head, top, record_dir
@@ -963,10 +963,10 @@ class QuoteReader:
             if not shown:
                 return "場所がリポジトリの外です"
             if rev is None:
-                return "base か head が無く、どの版を読むか決まりません"
+                return "base か head がなく、どの版を読むか決まりません"
             where, lines = rev[:7], self.lines(rev, shown)
         if lines is None:
-            return ("%s に %s が無い" % (where, shown)
+            return ("%s に %s がない" % (where, shown)
                     + ("（%s は commit の印としても解けない。短い印が曖昧か、force-push の後に消えた）" % unresolved
                        if unresolved else ""))
         if line > len(lines):
@@ -992,15 +992,15 @@ def check_quotes(record_path):
     base, head = rec.get("base"), rec.get("head")
     found = []
     walk_quotes(rec, found)
-    top = must_git("rev-parse", "--show-toplevel").strip()  # 在り処が作業場の絶対の path でも読む（Workflow の norm と同じ）
-    record_dir = os.path.dirname(os.path.realpath(record_path))  # 記録は <記録のフォルダ>/<番号>.json に在る
+    top = must_git("rev-parse", "--show-toplevel").strip()  # あり処が作業場の絶対の path でも読む（Workflow の norm と同じ）
+    record_dir = os.path.dirname(os.path.realpath(record_path))  # 記録は <記録のフォルダ>/<番号>.json にある
     reader = QuoteReader(base if isinstance(base, str) and base else None,
                          head if isinstance(head, str) and head else None, top, record_dir)
     checked, missing = 0, []
     for q in found:
         path, line, quote = q["path"], q.get("line"), q["quote"]
         if is_url(path) or line == 0:
-            continue  # web のページと行の無い在り処は、照合の外
+            continue  # web のページと行のないあり処は、照合の外
         checked += 1
         why = bad_shape(path, line, quote) or reader.why_missing(path, line, quote)
         if why:
@@ -1013,7 +1013,7 @@ def b64_rows(words):
     1 行のコマンドにするのは、ヘッドレスの許しの規則 Bash(bash <run-python.sh> <この台本> --quotes --b64 *) に
     当てるため（here-document の複数行は規則に当たらず、dontAsk で拒まれた。PR 2574・2594 のヘッドレスの回）。
     戻せない語と、id が中の行と違う語は、id だけの切れた行にして garbled に数えさせる。id も読めない語は捨てる
-    （checked に数えないので、Workflow は数の違う束を丸ごと確かめていない物にする）。"""
+    （checked に数えないので、Workflow は数の違う束を丸ごと確かめていないものにする）。"""
     def unb64(word):
         try:
             return base64.b64decode(word, validate=True).decode("utf-8")
@@ -1036,7 +1036,7 @@ def check_rows(rows):
 
     1 行目は {workdir, base, head, recordDir}、続く行は 1 件ずつ [id, path, line, quote, sum]。sum が合わない行と
     読めない行は照合せず garbled に数える。id も読めない行と、前の行と同じ id の行は checked に数えない（Workflow は
-    数の違う束を丸ごと確かめていない物にする。同じ id を数えると、1 件を重ねて別の 1 件を落とした写しの数が合い、
+    数の違う束を丸ごと確かめていないものにする。同じ id を数えると、1 件を重ねて別の 1 件を落とした写しの数が合い、
     落ちた件が照合済みに数わる）。"""
     rows = [l for l in (x.rstrip("\r\n") for x in rows) if l.strip()]
     try:
@@ -1093,7 +1093,7 @@ def save_record(out_path, src_path):
 
 
 def check_report(record_path, report_path):
-    """記録の台帳の全部の id が報告に在るか、行き先が下書きの件の「path:行」が報告に在るかを照合する。
+    """記録の台帳の全部の id が報告にあるか、行き先が下書きの件の「path:行」が報告にあるかを照合する。
     読めない・版や形が違うときは (None, 訳)。"""
     try:
         rec = my_turn_record.load_result(record_path)
@@ -1110,7 +1110,7 @@ def check_report(record_path, report_path):
     missing_ids, missing_locs = [], []
     for item in ledger:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"]:
-            return None, "台帳に id の無い件があります"
+            return None, "台帳に id のない件があります"
         if not re.search(r"(?<![A-Za-z0-9/._-])%s(?!\d)" % re.escape(item["id"]), report):
             missing_ids.append(item["id"])
         if item.get("route") != "draft":

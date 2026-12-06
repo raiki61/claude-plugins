@@ -150,7 +150,7 @@ def _box():
     out = "\n".join(g_lines + b_lines + l_lines + t_lines)
     return verdict({"good": g_code == 0,
                     "bad": b_code == 1 and "行 4 桁 0: 箱がずれ（上辺は行 1 で 5 桁、下辺は 6 桁）" in b_lines,
-                    "lone": l_code == 1 and "行 1 桁 0: 箱がずれ（同じ行に対の罫線が無い）" in l_lines,
+                    "lone": l_code == 1 and "行 1 桁 0: 箱がずれ（同じ行に対の罫線がない）" in l_lines,
                     "top_only": t_code == 1 and "箱がずれ（上辺 ┌┐ が 1 組、下辺 └┘ が 0 組）" in t_lines},
                    out)
 

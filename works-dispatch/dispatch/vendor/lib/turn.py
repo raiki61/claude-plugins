@@ -1,13 +1,13 @@
 """PR のターンの持ち主と、持ち主に指摘対応が残るかの判定。/whose-turn と /catchup で共用。
 
 同じ規則を 2 本のスクリプトに別々に書くと、片方だけ直って食い違う（実測 2026-10-02: 変更要求の後にその
-レビュアーへ再依頼しても、両方が同じ近道で作者に指摘対応を立て続けた。持ち主の判定も /whose-turn にしか無く、
+レビュアーへ再依頼しても、両方が同じ近道で作者に指摘対応を立て続けた。持ち主の判定も /whose-turn にしかなく、
 /catchup は作者を持ち主と決め打ちしていて、担当に渡した PR の CI 赤を渡した作者のターンと出していた）。
 素の dict だけで決める純関数にしてあるので、gh に触らず全分岐を試験できる。
 誰が担当者か・返答できる人か、などの人の事実は people.py に置き、ここはその上にターンの規則だけを組む。
 """
 
-# この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/turn.py、写しは works-dispatch/dispatch/vendor/lib/turn.py。
+# この本文は複数のプラグインに写しである。正本は attention/scripts/lib/turn.py、写しは works-dispatch/dispatch/vendor/lib/turn.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/turn.py。
 
 from ghtext import is_bot
@@ -92,7 +92,7 @@ def reviews_by_others(pr, reviews):
 def request_kind(pr, reviews, asked):
     """依頼が残っていない（要修正・承認済みでもない）PR で、持ち主（owners）に立つ依頼先を決めるターンの種別:
     rerequest（持ち主の側でない人のレビューが付き、依頼が消えたまま）・review_requested（人宛に依頼したが、
-    レビューが付かないまま依頼も消えた）・unrequested（人宛に依頼したことが無い）。asked は人宛の依頼の記録の有無。
+    レビューが付かないまま依頼も消えた）・unrequested（人宛に依頼したことがない）。asked は人宛の依頼の記録の有無。
 
     ターンは種別に依らず持ち主に立てる。作者が自分を入れずに人を assignee に付けた PR は、渡す前に人のレビューや
     依頼の記録があっても、受けた担当が決め直す。作者に残すと、/catchup が作者、/whose-turn が担当と、持ち主が

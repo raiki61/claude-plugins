@@ -14,7 +14,7 @@ reflect の雛形（ある期間の自分の作業を振り返る持ち主向け
 
 ■ 読者の仕事から組んだ順
   5 秒  見出しと一言: 期間と数（人の会話・裏の会話・commit・GitHub の動き・トークン）。
-  1 分  改善の提案: 回数 × 手間の大きい順。1 件ずつ、種類・根拠・直す場所・既に有る物・最初の一手。
+  1 分  改善の提案: 回数 × 手間の大きい順。1 件ずつ、種類・根拠・直す場所・既に有るもの・最初の一手。
         気づきとヒント。
   5 分  裏で起動された会話の表、繰り返した頼み方、会話・commit・GitHub の動き（畳む）、見ていないもの。
 
@@ -202,10 +202,10 @@ ul.plain { margin: 6px 0 0; padding-left: 20px; }
         el("span", { class: "item-title" }, x.title),
         x.status && x.status !== "open" ? el("span", { class: `label status-${x.status}` }, STATUS[x.status]) : null,
         el("span", { class: "score" }, sc)),
-      facts([["根拠", x.evidence], ["直す場所", x.where], ["既に有る物", x.existing], ["最初の一手", x.action],
+      facts([["根拠", x.evidence], ["直す場所", x.where], ["既に有るもの", x.existing], ["最初の一手", x.action],
              ["台帳の id", el("code", null, x.id)]])));
   }
-  if (!props.length) pbox.append(el("div", { class: "empty" }, "提案は無い。"));
+  if (!props.length) pbox.append(el("div", { class: "empty" }, "提案はない。"));
   const dropped = fields.dropped || [];
   app.append(section("改善の提案", `${props.length} 件`, pbox,
     dropped.length ? el("p", { class: "note" }, `台帳で却下済みなので出していない: ${dropped.join(", ")}`) : null,
@@ -216,7 +216,7 @@ ul.plain { margin: 6px 0 0; padding-left: 20px; }
   const ibox = el("div", { class: "box" });
   for (const x of ins) ibox.append(el("div", { class: "item" },
     el("div", { class: "item-title" }, x.title), el("p", { class: "body" }, x.body), el("p", { class: "muted" }, x.evidence)));
-  if (!ins.length) ibox.append(el("div", { class: "empty" }, "気づきは無い。"));
+  if (!ins.length) ibox.append(el("div", { class: "empty" }, "気づきはない。"));
   app.append(section("気づきとヒント", `${ins.length} 件`, ibox));
 
   if (fields.diary) app.append(section("日記に書いたセクション", null, el("div", { class: "box diary" }, fields.diary)));
@@ -232,7 +232,7 @@ ul.plain { margin: 6px 0 0; padding-left: 20px; }
     el("td", null, byModel(r.models)),
     el("td", { class: "num" }, num(r.errors))));
   app.append(section("裏で起動された会話", `${bg.length} 種類・${num(c.background_sessions)} 本`,
-    bg.length ? el("div", { class: "box wrap" }, bt) : el("div", { class: "box empty" }, "無い。")));
+    bg.length ? el("div", { class: "box wrap" }, bt) : el("div", { class: "box empty" }, "ない。")));
 
   // 繰り返し
   const rep = data.repeats || {};
@@ -242,7 +242,7 @@ ul.plain { margin: 6px 0 0; padding-left: 20px; }
     cmds.length ? el("ul", { class: "stats" }, cmds.map(([k, n]) => el("li", null, el("b", null, num(n)), el("code", null, k)))) : null,
     asks.length ? el("div", { class: "box" }, asks.map((a) => el("div", { class: "item" },
       el("div", { class: "item-head" }, el("span", { class: "label" }, `${a.count} 回・${a.sessions} 会話`), el("span", null, a.text))))) :
-      el("div", { class: "box empty" }, "2 回以上出た頼み方は無い。")));
+      el("div", { class: "box empty" }, "2 回以上出た頼み方はない。")));
 
   // 材料（畳む）
   const ses = data.sessions || [];
@@ -260,8 +260,8 @@ ul.plain { margin: 6px 0 0; padding-left: 20px; }
       el("span", { class: "muted" }, Object.entries(g.kinds || {}).map(([k, n]) => `${k} ${n}`).join("・"))),
     el("ul", { class: "plain" }, (g.events || []).slice(0, 60).map((e) => el("li", null,
       el("span", { class: "muted mono" }, (e.at || "").slice(5, 16).replace("T", " ")), " ", `${e.type} ${e.action || ""} ${e.repo || ""}${e.number ? " #" + e.number : ""} ${e.title || ""}`))),
-    // 素の append は null を文字の "null" にするので、無いときは何も渡さない
-    ...(g.search ? [el("p", { class: "muted" }, `検索で補った PR・issue（期間に更新のあった物。全 ${num(g.search.total)} 件）`),
+    // 素の append は null を文字の "null" にするので、ないときは何も渡さない
+    ...(g.search ? [el("p", { class: "muted" }, `検索で補った PR・issue（期間に更新のあったもの。全 ${num(g.search.total)} 件）`),
       el("ul", { class: "plain" }, (g.search.items || []).slice(0, 60).map((it) => el("li", null,
         el("span", { class: "muted mono" }, (it.at || "").slice(5, 16).replace("T", " ")), " ",
         `${it.kind === "pr" ? "PR" : "issue"} ${it.state || ""} ${it.repo || ""}${it.number ? " #" + it.number : ""} ${it.title || ""}`)))] : []));

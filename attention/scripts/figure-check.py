@@ -11,13 +11,13 @@
 桁は 0 始まり（行頭の文字が桁 0）。
 
 〈縦線の列〉2 行以上に現れる `│` の桁を「縦線の列」と呼び、それ以外の桁にある `│` を「ずれ」
-とする。列が 1 行にしか無ければ、隣の行の線と繋がらないので崩れて見える。全角のラベルの後ろで
+とする。列が 1 行にしかなければ、隣の行の線と繋がらないので崩れて見える。全角のラベルの後ろで
 桁が 1 つずれるのが典型で、目視では気付きにくい。
 
 〈箱〉同じ行の ┌ と ┐ を左から順に対にし、└ と ┘ も同じく対にして、i 番目どうしの幅を比べる。
 入れ子や複数行にまたがる箱は厳密には追わない（簡易。無理に厳密にしない）。
 
-〈使い方〉`python3 figure-check.py [file]`。file が無ければ標準入力から読む。通れば
+〈使い方〉`python3 figure-check.py [file]`。file がなければ標準入力から読む。通れば
 `通った（N 行、最大 M 桁）` で 0、落ちたら 1 件 1 行で出して 1。
 """
 
@@ -70,7 +70,7 @@ def check_lines(lines):
 
 def check_bars(lines):
     cols = vertical_columns(lines)
-    where = ", ".join(str(c) for c in cols) if cols else "無い"
+    where = ", ".join(str(c) for c in cols) if cols else "ない"
     return [f"行 {i} 桁 {col}: {BAR} がずれ（縦線の列は {where}）"
             for i, line in enumerate(lines, 1)
             for col, _ in columns_of(line, BAR) if col not in cols]
@@ -91,7 +91,7 @@ def box_edges(lines, open_ch, close_ch):
 def check_boxes(lines):
     tops = box_edges(lines, "┌", "┐")
     bottoms = box_edges(lines, "└", "┘")
-    out = [f"行 {i} 桁 {c}: 箱がずれ（同じ行に対の罫線が無い）"
+    out = [f"行 {i} 桁 {c}: 箱がずれ（同じ行に対の罫線がない）"
            for i, c, w in tops + bottoms if w is None]
     for (ti, tc, tw), (bi, bc, bw) in zip(tops, bottoms):
         if tw is not None and bw is not None and tw != bw:
@@ -114,7 +114,7 @@ def report(text):
 
 def read_input(argv):
     if len(argv) > 1:
-        sys.exit("使い方: figure-check.py [file]（無ければ標準入力）")
+        sys.exit("使い方: figure-check.py [file]（なければ標準入力）")
     if argv:
         with open(argv[0], encoding="utf-8", errors="replace") as f:
             return f.read()

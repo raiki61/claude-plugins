@@ -143,7 +143,7 @@ def _moved(tmp):
     repo = make_repo(tmp)
     out, on = call(repo)
     # 行は等値で見る——きれいな木で移ったときは注釈が 0 行（Switched to は落とす）
-    return verdict({"line": out == f"ブランチ {HEAD_REF}: main から移った",
+    return verdict({"line": out == f"ブランチ {HEAD_REF}: main から切り替えた",
                     "branch": current(repo) == HEAD_REF, "on": on == HEAD_REF}, out)
 
 
@@ -168,7 +168,7 @@ def _untracked(tmp):
     repo = make_repo(tmp)
     write(repo, "stray.txt", "u\n")
     out, on = call(repo)
-    return verdict({"line": "から移った（未追跡 1 件は持ち越した）" in out,
+    return verdict({"line": "から切り替えた（未追跡 1 件は持ち越した）" in out,
                     "branch": current(repo) == HEAD_REF, "on": on,
                     "kept": "?? stray.txt" in git(repo, "status", "--porcelain")}, out)
 
@@ -187,7 +187,7 @@ def _ignored(tmp):
         f.write(".vscode/\n")
     write(repo, ".vscode/settings.json", "PRIVATE\n")
     out, on = call(repo)
-    return verdict({"line": "移れなかった" in out and "settings.json" in out,
+    return verdict({"line": "切り替えられなかった" in out and "settings.json" in out,
                     "branch": current(repo) == "main", "not_on": not on,
                     "kept": read(repo, ".vscode/settings.json").strip() == "PRIVATE"}, out)
 
@@ -198,7 +198,7 @@ def _already(tmp):
     repo = make_repo(tmp)
     git(repo, "switch", "-q", HEAD_REF)
     out, on = call(repo)
-    return verdict({"line": "既に居る" in out and "移った" not in out,
+    return verdict({"line": "既に居る" in out and "切り替えた" not in out,
                     "branch": current(repo) == HEAD_REF, "on": on == HEAD_REF}, out)
 
 
@@ -214,7 +214,7 @@ def _worktree(tmp):
     out2, on2 = call(repo)
     return verdict({"line": "別の worktree に checkout 済み" in out and "fatal:" not in out,
                     "branch": current(repo) == "main", "not_on": not on,
-                    "gone": "dir が無い" in out2 and "git worktree prune" in out2 and not on2
+                    "gone": "dir がない" in out2 and "git worktree prune" in out2 and not on2
                     and "そこで続ける" not in out2,
                     "still": current(repo) == "main"}, out + "\n" + out2)
 
@@ -259,17 +259,17 @@ def _branch_name(tmp):
         "exists": exists and local_exists and not none_exists,
         "head_is_not_a_branch": not_a_branch,
         "main_nothing": on_main == [],
-        "made_line": "ブランチ only-origin: ローカルに無かったので origin/only-origin から作って main から移った" in "\n".join(lines1),
+        "made_line": "ブランチ only-origin: ローカルになかったので origin/only-origin から作って main から切り替えた" in "\n".join(lines1),
         "made_on": on1 is True,
         "made_tip": tip1 == new,
         "made_upstream": upstream1 == "refs/remotes/origin/only-origin",
-        "ahead": "## origin/main より先の commit 1 件の変更（材料。ブランチ全体の差。未コミットは含まない）" in ahead
+        "ahead": "## origin/main より先の commit 1 件の変更（入力データ。ブランチ全体の差。未コミットは含まない）" in ahead
         and "a.txt" in ahead and "飛び先 a.txt:" in ahead and "git diff -W" in ahead,
         "big_new_is_head_and_outline": "=== docs/big.md （新規。342 行。先頭と骨組みだけ——全文は git diff -W" in ahead
         and "    飛び先 docs/big.md:1" in ahead and "    | ## セクション 3" in ahead and "    | 本文 100" not in ahead
         and "残り 1 枠" not in ahead,
         "already": lines2 == ["ブランチ only-origin: 既に居る"] and on2 is True,
-        "local": f"ブランチ {HEAD_REF}: only-origin から移った" in "\n".join(lines3) and on3 is True
+        "local": f"ブランチ {HEAD_REF}: only-origin から切り替えた" in "\n".join(lines3) and on3 is True
         and current(repo) == HEAD_REF,
         "dirty": on4 is False and "未コミット" in lines4[0] and f"（ローカルは {HEAD_REF} のまま）" in lines4[0]
         and current(repo) == HEAD_REF,
@@ -292,7 +292,7 @@ def _remote_only(tmp):
     git(repo, "update-ref", "refs/heads/origin/pr-head", old)  # 短縮名 origin/pr-head を曖昧にする同名のブランチ
     write(repo, "stray.txt", "u\n")
     out, on = call(repo, node(repo, headRefName="pr-head", head={"nodes": [{"commit": {"oid": new}}]}))
-    return verdict({"line": "ブランチ pr-head: ローカルに無かったので origin/pr-head から作って main から移った"
+    return verdict({"line": "ブランチ pr-head: ローカルになかったので origin/pr-head から作って main から切り替えた"
                     "（未追跡 1 件は持ち越した）" in out and "gh pr checkout" not in out,
                     "branch": current(repo) == "pr-head", "on": on == "pr-head",
                     "tip": git(repo, "rev-parse", "HEAD") == new,
@@ -361,7 +361,7 @@ def _none(tmp):
     # 応答が無ければ FETCH_TIMEOUT 秒で切る（ssh を sleep する script に差し替えて再現）。
     # 待つのは検査の実時間なので、切る秒数は縮めて借りる（timeout は float を受ける）
     short = 0.2
-    out3 = f"origin から取れなかった（{short} 秒で応答が無い）"
+    out3 = f"origin から取れなかった（{short} 秒で応答がない）"
     if git_runs_sh(tmp):
         git(repo, "remote", "set-url", "origin", "ssh://nowhere.invalid/o/r.git")
         slow = write(tmp, "slow-ssh", "#!/bin/sh\nsleep 5\n")
@@ -374,11 +374,11 @@ def _none(tmp):
         del os.environ["GIT_SSH_COMMAND"]
     else:
         print("  ok   応答の無い origin は FETCH_TIMEOUT 秒で切る # SKIP sh: git が ssh の代役の script を起動する sh が無い")
-    return verdict({"gone": "origin にももう無い（PR は merge 済みで、ブランチは削除済み）" in out
+    return verdict({"gone": "origin にももうない（PR は merge 済みで、ブランチは削除済み）" in out
                     and f"git fetch origin refs/pull/{NUM}/head" in out and "（ローカルは main のまま）" in out,
                     "unreachable": "origin から取れなかった（git fetch が失敗）" in out2
                     and "does not appear to be a git repository" in out2,
-                    "timeout": f"origin から取れなかった（{short} 秒で応答が無い）" in out3,
+                    "timeout": f"origin から取れなかった（{short} 秒で応答がない）" in out3,
                     "branch": current(repo) == "main", "not_on": not on and not on2,
                     "no_new_branch": "refs/heads/nope" not in heads(repo)}, "\n".join((out, out2, out3)))
 
@@ -421,8 +421,8 @@ def _fork_remote(tmp):
     out4, on4 = call(repo, n)
     os.remove(lock)
     return verdict({
-        "line": f"ブランチ fork-feat: ローカルに無かったので PR の head（origin の refs/pull/{NUM}/head。fork other/r）"
-                "から作って main から移った" in out1,
+        "line": f"ブランチ fork-feat: ローカルになかったので PR の head（origin の refs/pull/{NUM}/head。fork other/r）"
+                "から作って main から切り替えた" in out1,
         "moved": moved1 and on1 == "fork-feat" and moved2 and on2 == "fork-feat",
         "track_pull_ref": cfg1 == ("origin", "origin", f"refs/pull/{NUM}/head"),
         "track_fork": cfg2 == (fork_bare, fork_bare, "refs/heads/fork-feat"),
@@ -444,7 +444,7 @@ def _origin_mismatch(tmp):
     out2, on2 = call(repo)
     # 別のリポジトリで呼ぶのは普通に起きるので、この行にも今どこに居るかが要る
     return verdict({"mismatch": "origin が o/r でない" in out1 and "x/y" in out1 and not on1,
-                    "no_origin": "origin が無い" in out2 and not on2,
+                    "no_origin": "origin がない" in out2 and not on2,
                     "where": out1.endswith("（ローカルは main のまま）") and out2.endswith("（ローカルは main のまま）"),
                     "branch": current(repo) == "main"}, out1 + "\n" + out2)
 
@@ -457,7 +457,7 @@ def _no_git(tmp):
     lines, on = catchup.catchup_switch.switch_branch("o", "r", NUM, {"__typename": "PullRequest",
                                                      "headRefName": HEAD_REF}, cwd=plain)
     out = "\n".join(lines)
-    return verdict({"line": "git の checkout が無い" in out, "not_on": not on}, out)
+    return verdict({"line": "git の checkout がない" in out, "not_on": not on}, out)
 
 
 @case("status-none")
@@ -493,7 +493,7 @@ def _fork(tmp):
                                         head={"nodes": [{"commit": {"oid": "0" * 40}}]}))
     still = current(repo) == "main"
     return verdict({
-        "ahead_moves": "から移った" in out_ahead and on_ahead == HEAD_REF and moved,
+        "ahead_moves": "から切り替えた" in out_ahead and on_ahead == HEAD_REF and moved,
         "older_stays": "含まない" in out_old and "fork other/r のブランチ" in out_old and not on_old,
         "unrelated": "別物" in out_unrel and not on_unrel,
         "no_oid": "照合できない" in out_none and not on_none,
@@ -529,9 +529,9 @@ def _fork_main(tmp):
                                                   head={"nodes": [{"commit": {"oid": head}}]}))
     return verdict({
         "no_default_stays": "既に居る" not in out_nodef and "含まない" in out_nodef and not on_nodef and stayed,
-        "made": "ブランチ other/main: ローカルに無かったので PR の head" in out_made and on_made == "other/main"
+        "made": "ブランチ other/main: ローカルになかったので PR の head" in out_made and on_made == "other/main"
         and made and git(repo, "rev-parse", "main") == base,
-        "prefixed": "ブランチ other/main: main から移った" in out_pref and on_pref == "other/main" and moved,
+        "prefixed": "ブランチ other/main: main から切り替えた" in out_pref and on_pref == "other/main" and moved,
         "gone_default": "作る名前を決められない" in out_null_main and f"refs/pull/{NUM}/head" in out_null_main
         and not on_null_main,
         "gone_fork": "消えた fork" in out_null and "含まない" in out_null and not on_null,
@@ -545,7 +545,7 @@ def _triangular(tmp):
     repo = make_repo(tmp)
     git(repo, "remote", "set-url", "origin", "https://github.com/other/r.git")
     out, on = call(repo, node(repo, headRepository={"nameWithOwner": "other/r"}))
-    return verdict({"line": f"ブランチ {HEAD_REF}: main から移った" in out,
+    return verdict({"line": f"ブランチ {HEAD_REF}: main から切り替えた" in out,
                     "branch": current(repo) == HEAD_REF, "on": on == HEAD_REF}, out)
 
 
@@ -561,7 +561,7 @@ def _hook(tmp):
     runs_sh = git_runs_sh(tmp)
     if not runs_sh:
         print("  ok   hook の言い分を行に添える # SKIP sh: git が hook を起動する sh が無い")
-    return verdict({"line": f"ブランチ {HEAD_REF}: main から移った" in out,
+    return verdict({"line": f"ブランチ {HEAD_REF}: main から切り替えた" in out,
                     "branch": current(repo) == HEAD_REF, "on": on,
                     "note": not runs_sh or "hook-said-no" in out}, out)
 
@@ -572,7 +572,7 @@ def _lock(tmp):
     repo = make_repo(tmp)
     write(repo, os.path.join(".git", "index.lock"), "")
     out, on = call(repo)
-    return verdict({"line": "移れなかった" in out and "index.lock" in out,
+    return verdict({"line": "切り替えられなかった" in out and "index.lock" in out,
                     "branch": current(repo) == "main", "not_on": not on}, out)
 
 
@@ -582,7 +582,7 @@ def _tag_shadow(tmp):
     repo = make_repo(tmp)
     git(repo, "tag", HEAD_REF)
     out, on = call(repo)
-    return verdict({"line": "から移った" in out, "branch": current(repo) == HEAD_REF, "on": on}, out)
+    return verdict({"line": "から切り替えた" in out, "branch": current(repo) == HEAD_REF, "on": on}, out)
 
 
 @case("dash-name")
@@ -591,7 +591,7 @@ def _dash_name(tmp):
     repo = make_repo(tmp)
     git(repo, "update-ref", "refs/heads/-foo", "HEAD")
     out, on = call(repo, node(repo, headRefName="-foo"))
-    return verdict({"line": "ブランチ -foo: main から移った" in out,
+    return verdict({"line": "ブランチ -foo: main から切り替えた" in out,
                     "branch": current(repo) == "-foo", "on": on}, out)
 
 
@@ -606,7 +606,7 @@ def _detached(tmp):
     git(repo, "checkout", "-q", "--", "same.txt")
     out, on = call(repo)
     return verdict({"stay": out_stay.endswith("（ローカルは detached HEAD のまま）") and not on_stay,
-                    "line": "（detached） から移った" in out, "warn": "leaving 1 commit behind" in out,
+                    "line": "（detached） から切り替えた" in out, "warn": "leaving 1 commit behind" in out,
                     "branch": current(repo) == HEAD_REF, "on": on}, out_stay + "\n" + out)
 
 
@@ -659,9 +659,9 @@ def _issue(tmp):
     git(repo, "branch", "fix/1513-b")
     out2, on2 = call(repo, issue, num=1513)
     out0, on0 = call(repo, issue, num=99)
-    return verdict({"one": "ブランチ chore/1513-a: main から移った" in out1 and on1 == "chore/1513-a" and moved,
+    return verdict({"one": "ブランチ chore/1513-a: main から切り替えた" in out1 and on1 == "chore/1513-a" and moved,
                     "two": "2 本ある（chore/1513-a, fix/1513-b）" in out2 and not on2,
-                    "zero": "名前に #99 を持つローカルのブランチは無い" in out0 and not on0,
+                    "zero": "名前に #99 を持つローカルのブランチはない" in out0 and not on0,
                     "still": current(repo) == "main"}, "\n".join((out1, out2, out0)))
 
 

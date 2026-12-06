@@ -5763,14 +5763,14 @@ expect_output 0 "人にしか判断できない 3 点" \
 expect_output 0 "で私に渡された" \
     "catchup: 未発言の件はそう言う（作成時に落とさず、渡された時点を出す）" \
     "$PY_BIN" "$CU_CASE" ask-before-handover
-expect_output 0 "レビュアー · ● 私の番" \
+expect_output 0 "レビュアー · ● 自分の番" \
     "catchup: レビュー依頼が来ていれば立場はレビュアー" "$PY_BIN" "$CU_CASE" ask-before-handover
 expect_output 0 "レビュー依頼 を出している" \
     "catchup: 本文の依頼を優先しつつ、後から押された依頼ボタンも申し送る" \
     "$PY_BIN" "$CU_CASE" ask-prefers-text
 expect_output 0 "未参加 · ○ 待ち — レビュー待ち: someone" \
     "catchup: 依頼も担当も発言も無ければ「私の番」ではなく、立場は未参加" "$PY_BIN" "$CU_CASE" waiting
-expect_output 0 "実装者（作者） · ● 私の番" \
+expect_output 0 "実装者（作者） · ● 自分の番" \
     "catchup: 作者なら立場は実装者" "$PY_BIN" "$CU_CASE" ci-unknown-conclusion
 expect_output 0 "    - CI 赤は作者（私）しか外せない" \
     "catchup: 知らない conclusion は赤に倒す。理由が複数なら箇条書き" \
@@ -5819,13 +5819,13 @@ expect_output 0 "私の最後の発言（" \
 expect_output 0 "レビュー依頼が誰にも出ていない（依頼先を決めるのは私）" \
     "catchup: 自分の PR でレビュー依頼が誰にも出ていなければ、渡すのは私" \
     "$PY_BIN" "$CU_CASE" own-pr-unrequested
-expect_output 0 "未参加 · ● 私の番 — 私宛の依頼が来ていて" \
+expect_output 0 "未参加 · ● 自分の番 — 私宛の依頼が来ていて" \
     "catchup: 名指しで呼ばれただけの件は「未参加 · 私の番」（どちらでもないと断定しない）" \
     "$PY_BIN" "$CU_CASE" mentioned-outsider
 expect_output 0 "再確認をお願いします" \
     "catchup: push は返事ではない——最後の痕跡が push でも、依頼は最後の発言より後から探す" \
     "$PY_BIN" "$CU_CASE" push-not-cutoff
-expect_output 0 "名指しは無い。私の件への発言" \
+expect_output 0 "名指しはない。私の件への発言" \
     "catchup: 自分の件では名指しの無い発言も最後の 1 件を拾い、名指しが無いと断る" \
     "$PY_BIN" "$CU_CASE" ask-on-my-item
 expect_output 0 "問いかは本文で確かめる" \
@@ -5839,7 +5839,7 @@ expect_output 0 "#99 別の PR" \
 expect_output 0 "○ 待ち — レビュー待ち: someone" \
     "catchup: 自分の PR の assignee は、それだけでは「私の番」の理由にならない" \
     "$PY_BIN" "$CU_CASE" assignee-own-pr
-expect_output 0 "担当 · ● 私の番 — 私が担当（assignee）" \
+expect_output 0 "担当 · ● 自分の番 — 私が担当（assignee）" \
     "catchup: issue では担当がターンの根拠で、立場も担当" "$PY_BIN" "$CU_CASE" issue-assignee
 expect_output 0 "ISSUE_UNSEEN_OK" \
     "catchup: issue の「見ていないもの」に diff を書かず、本文は上限で切れた分だけ申告する" \

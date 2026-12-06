@@ -15,7 +15,7 @@
   - queries: 探す役が打った検索語（会話の記録の WebSearch）に、対象の名前が出た数
   - cost: 費用・時間・エージェントの数（--headless の出力と返りの counts から）
   - heavy: 重い版の記録の、世界の解の問い（origin が world のノード）の答えた数と、引用の照合の数
-  - gate: 返りの head が札の head と同じで（別の head の返りを合にしない）、札のうち gate が true の物が全部拾えたか（8.4 の合否）
+  - gate: 返りの head が札の head と同じで（別の head の返りを合にしない）、札のうち gate が true のものが全部拾えたか（8.4 の合否）
 出力は JSON 1 つ。読めない入力は止める（docs/standards/machine-readable-values.md の決まり 4）。
 """
 import argparse
@@ -141,7 +141,7 @@ def excerpts_part(world):
 
 
 def leak_names(args, extra):
-    """対象の名前: 依頼の行から機械が取った名前（dig-world.js の bannedTokens と同じ取り方）から、依存の名と版を除いた物と、--name"""
+    """対象の名前: 依頼の行から機械が取った名前（dig-world.js の bannedTokens と同じ取り方）から、依存の名と版を除いたものと、--name"""
     names = set()
     for ln in (args or {}).get("lines") or []:
         for v in ln.values():
@@ -162,7 +162,7 @@ def tool_calls(folder):
     """会話の記録（jsonl）の中の WebSearch の検索語と WebFetch の URL。読めない行は数えて返す。
 
     記録は同じツールの呼び出しを、assistant の行と api-request-blob の行の 2 度持つので、
-    tool_use の id で 1 度だけ数える（id の無い行は 1 行ずつ数える）"""
+    tool_use の id で 1 度だけ数える（id のない行は 1 行ずつ数える）"""
     queries, fetches, files, bad = [], [], 0, 0
     seen = set()
     for root, _dirs, names in os.walk(folder):
@@ -198,7 +198,7 @@ def queries_part(folder, names):
     if not folder:
         return None
     if not os.path.isdir(folder):
-        raise Stop("会話の記録のフォルダ（%s）が在りません" % folder)
+        raise Stop("会話の記録のフォルダ（%s）がありません" % folder)
     queries, fetches, files, bad = tool_calls(folder)
     leaks = []
     for q in queries:

@@ -7,7 +7,7 @@
 〈私が最後にしたこと〉このツールの中心は diff ではなく**自分の最後の痕跡**である。本文コメント・
 レビュー・レビュースレッド・push を全部見て最も新しい自分の痕跡を「私が最後にしたこと」に置き、
 その後に起きたことだけを並べる。自分がまだ一度も触っていないときは、自分に渡された時点
-（レビュー依頼・assign・メンションのうち最も新しいもの）に落とし、それも無ければ作成時に落とす。
+（レビュー依頼・assign・メンションのうち最も新しいもの）に落とし、それもなければ作成時に落とす。
 
 〈依頼を探す範囲〉push は返事ではない。私宛の依頼を探す範囲は、最後の push ではなく最後の
 **発言**（コメント・レビュー・スレッド）より後で切る。push で切ると、push の前に来ていた問いが
@@ -18,35 +18,35 @@ commit していると author の login は空で、名前とメールだけが�
 一致する commit は自分の push として扱う——これを怠ると、自分の push が「その後に起きたこと」に
 他人の出来事として混ざり、「私が最後にしたこと」が実際より古くなる（実測: 個人メールで commit
 している PR で 1 か月ずれた）。名前では照合しない（同名の他人の push を私にしてしまう）。照合に
-使う config は実行した場所のものなので、一致しなかった結び付き無しの commit は末尾で申告する。
+使う config は実行した場所のものなので、一致しなかった結び付きなしの commit は末尾で申告する。
 
 〈参照は出来事ではない〉他の PR / issue がこの番号を書いた（CrossReferenced）だけでは、この件の
 状態は変わらない。時系列に混ぜると表示上限を食い、本当の出来事（コメント・レビュー）を押し出す。
 「つながっている先」にだけ置く。
 
-〈本文〉作者の本文は、末尾の材料の先頭に全文（60 行まで。--full で全部）を出す。閉じる issue と、本文が
-# で指す issue / PR（3 件まで）の本文の冒頭も添える——背景は Closes の無い参照先に書いてあることが多い
+〈本文〉作者の本文は、末尾の入力データの先頭に全文（60 行まで。--full で全部）を出す。閉じる issue と、本文が
+# で指す issue / PR（3 件まで）の本文の冒頭も添える——背景は Closes のない参照先に書いてあることが多い
 （実測: 本文が「あわせて #1105」とだけ書く PR で、AI が gh issue view を自分で引いた）。戻るとき「何の PR か」も失われていて、題名と diff だけでは内容が分からない（実測: 28 file の
 PR で、型の 1〜2 文と地図の 1 文だけでは初見に内容が読めなかった）。AI は本文と地図の先頭コメントから
 「説明」（背景と課題・何をどう変えるか・使う側の変化）を書く。機械は要約しない。
 
-〈末尾の材料〉行の要約は出さない。それは思い出す助けにならず、AI が要約すると実物と違う言葉に
-なる。末尾に付けるのは実物の行の材料——指摘（相手の発言と head のその行）・CI（落ちた step の
-ログ）・地図（置き場所・骨組み・配線）——で、**有れば出す、無ければ出さない**。作者が私かどうかでは
+〈末尾の入力データ〉行の要約は出さない。それは思い出す助けにならず、AI が要約すると実物と違う言葉に
+なる。末尾に付けるのは実物の行の入力データ——指摘（相手の発言と head のその行）・CI（落ちた step の
+ログ）・地図（置き場所・骨組み・配線）——で、**有れば出す、なければ出さない**。作者が私かどうかでは
 出し分けない。このツールを呼ぶこと自体が、自分の PR でも中身を忘れている印だから（実測: 自分の PR で
-木が出ず、欲しかった）。焦点の語（指摘・地図・CI）は、その 1 つに絞る口。材料でも判断はせず、行は
+ツリーが出ず、欲しかった）。焦点の語（指摘・地図・CI）は、その 1 つに絞る口。入力データでも判断はせず、行は
 1 文字も変えない。
 
 〈短さ〉既定の出力は画面 1 つに収める。全文が要るときだけ --full を付ける。長い抜粋を既定に
 すると、思い出すためのツールが読み直しの作業になり、目的と衝突する。
 
 〈手元〉戻るとき、会話の位置と一緒に手元のブランチも失われている。--switch を付けると、該当ブランチ（PR は
-head のブランチ、issue は名前に番号を持つ手元のブランチが 1 本のとき）へ git switch で移る。PR のブランチが
-手元に無ければ、origin からその元を 1 本だけ fetch して git switch -c で作って移る（名前と追跡先は
+head のブランチ、issue は名前に番号を持つ手元のブランチが 1 本のとき）へ git switch で切り替える。PR のブランチが
+手元になければ、origin からその元を 1 本だけ fetch して git switch -c で作って切り替える（名前と追跡先は
 gh pr checkout と同じ）。手元を変える操作はこの git switch と、その 1 本の fetch だけで、手元にあるブランチは
-動かさない（pull・merge・stash・commit・gh pr checkout はしない）。移った・移らなかった理由は見出しの
-「ブランチ」の行に出し、移った（または既に居た）ときは末尾に「手元のブランチ」のセクションが付く。移らない条件と
-その実測は「該当ブランチへ移る」のセクションに。
+動かさない（pull・merge・stash・commit・gh pr checkout はしない）。切り替えた・切り替えなかった理由は見出しの
+「ブランチ」の行に出し、切り替えた（または既に居た）ときは末尾に「手元のブランチ」のセクションが付く。切り替えない条件と
+その実測は「該当ブランチへ切り替える」のセクションに。
 """
 
 import argparse
@@ -57,7 +57,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-import changemap  # noqa: E402 — 変更の地図と手元の木の部品。/what-am-i-doing と共用
+import changemap  # noqa: E402 — 変更の地図と手元のツリーの部品。/what-am-i-doing と共用
 import outfile  # noqa: E402 — 報告をファイルへ逃がす共通部。/whose-turn と共用
 from ghcli import gh  # noqa: E402 — gh を呼ぶ共通部。/whose-turn と共用
 import catchup_html  # noqa: E402 — 報告を 1 枚の HTML に描く部品（--render と --setup）
@@ -65,13 +65,13 @@ import catchup_html  # noqa: E402 — 報告を 1 枚の HTML に描く部品（
 import catchup_fetch  # noqa: E402 — GitHub と git から読む口（GraphQL の取得・対象の決め方・gh と git の小さな呼び出し）
 import catchup_judge  # noqa: E402 — 出来事の並び・状態・誰のターンかの判定と、整形の補助
 import catchup_since  # noqa: E402 — 積まれている先・依頼先の候補・私の痕跡以降に変わった file
-import catchup_body  # noqa: E402 — 本文（材料）
-import catchup_map  # noqa: E402 — 変更の地図（材料）
-import catchup_threads  # noqa: E402 — 指摘・CI（材料）
-import catchup_switch  # noqa: E402 — 該当ブランチへ移る（--switch）
-import catchup_local  # noqa: E402 — commit・範囲・PR の無いブランチのローカルの報告
+import catchup_body  # noqa: E402 — 本文（入力データ）
+import catchup_map  # noqa: E402 — 変更の地図（入力データ）
+import catchup_threads  # noqa: E402 — 指摘・CI（入力データ）
+import catchup_switch  # noqa: E402 — 該当ブランチへ切り替える（--switch）
+import catchup_local  # noqa: E402 — commit・範囲・PR のないブランチのローカルの報告
 import catchup_text  # noqa: E402 — 端末の報告の文字
-import catchup_page  # noqa: E402 — HTML の材料（--out のときに書き、--render が描く）
+import catchup_page  # noqa: E402 — HTML の入力データ（--out のときに書き、--render が描く）
 
 # Windows では stdio が locale 既定の code page になり(GitHub Actions windows-latest で
 # cp1252 を実測。日本語 Windows なら cp932)、日本語の出力が UnicodeEncodeError で落ちる。
@@ -81,7 +81,7 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 
-# 焦点の語。番号の後ろに付けると、末尾の材料をその 1 つに絞る（付けなければ有るものを全部）。
+# 焦点の語。番号の後ろに付けると、末尾の入力データをその 1 つに絞る（付けなければ有るものを全部）。
 # 内部のキー（threads / map / ci）そのものでも受ける——日本語の語だけだと英語で使う人が絞れない。
 # 大文字小文字は問わない。表示は FOCUS_LABELS の日本語の語
 FOCUS_LABELS = {"threads": "指摘", "map": "地図", "ci": "CI"}
@@ -89,7 +89,7 @@ FOCUS = {**{k: k for k in FOCUS_LABELS}, **{v.lower(): k for k, v in FOCUS_LABEL
 
 
 def split_words(words):
-    """引数の語を (対象, 焦点の集合) に分ける。対象が無ければ今のブランチ（this）。
+    """引数の語を (対象, 焦点の集合) に分ける。対象がなければ今のブランチ（this）。
     焦点だけを渡した `catchup 指摘` も、今のブランチの指摘として通る。"""
     focus, rest = set(), []
     for w in words:
@@ -109,11 +109,11 @@ def focus_words(focus):
 
 
 def pick_tails(is_pr, focus, has_threads, has_red):
-    """末尾に付ける材料 (地図, 指摘, CI) を決める。有れば出す——地図は PR なら常に、指摘は人が
+    """末尾に付ける入力データ (地図, 指摘, CI) を決める。有れば出す——地図は PR なら常に、指摘は人が
     入っている未解決スレッドが有れば、CI は赤が有れば。作者が私かどうかは見ない（このツールを呼ぶこと
-    自体が、自分の PR でも中身を忘れている印）。焦点を付けたときはその材料だけで、無くても出して
-    「無い」と言わせる——黙って落とすと、絞った側が「出なかった」のか「無かった」のか分からない。
-    issue には何も無い。"""
+    自体が、自分の PR でも中身を忘れている印）。焦点を付けたときはその入力データだけで、なくても出して
+    「ない」と言わせる——黙って落とすと、絞った側が「出なかった」のか「なかった」のか分からない。
+    issue には何もない。"""
     if not is_pr:
         return False, False, False
     if focus:
@@ -122,7 +122,7 @@ def pick_tails(is_pr, focus, has_threads, has_red):
 
 
 def render_command(data_path, fields_path):
-    """--render: 材料（--out が書いた JSON。会話の話題なら -）と AI のフィールドを雛形に流し込み、path と 1 行を出す。"""
+    """--render: 入力データ（--out が書いた JSON。会話の話題なら -）と AI のフィールドを雛形に流し込み、path と 1 行を出す。"""
     def load(path, what):
         try:
             with open(path, encoding="utf-8") as f:
@@ -131,12 +131,12 @@ def render_command(data_path, fields_path):
             sys.exit(f"{what} {path} が読めない（{e.strerror or e}）")
         except ValueError as e:
             sys.exit(f"{what} {path} が JSON として読めない（{e}）")
-    data = None if data_path == "-" else load(data_path, "材料")
+    data = None if data_path == "-" else load(data_path, "入力データ")
     if data is not None and (not isinstance(data, dict) or data.get("schema") != catchup_html.SCHEMA):
-        sys.exit(f"材料 {data_path} の形が違う（版 {catchup_html.SCHEMA} の catchup.py --out が書いたものを渡す。"
+        sys.exit(f"入力データ {data_path} の形が違う（版 {catchup_html.SCHEMA} の catchup.py --out が書いたものを渡す。"
                  "走らせ直せば新しく書く）")
     fields = load(fields_path, "フィールドの JSON")
-    # 図や変更点が差分の外のファイルを指したら、PR の先頭の版から読む（手元に同じ commit が有れば git show、無ければ GitHub）
+    # 図や変更点が差分の外のファイルを指したら、PR の先頭の版から読む（手元に同じ commit が有れば git show、なければ GitHub）
     owner, _, name = ((data or {}).get("repo") or "").partition("/")
     oid = ((data or {}).get("head") or {}).get("oid")
     read = catchup_fetch.head_reader(owner, name, oid) if owner and name and oid else None
@@ -179,8 +179,8 @@ def parser():
     p.add_argument("words", nargs="*", metavar="対象 [焦点]",
                    help="対象は番号か PR / issue の URL、またはローカルの commit（sha・HEAD~2・タグ・ブランチ名。"
                         "GitHub は見ない）、または commit の範囲 A..B（2971ea2..HEAD・HEAD~4..HEAD。差は A の版と"
-                        " B の版の間）。無ければ（または this なら）今のブランチの "
-                        "PR、それも無ければブランチ名の番号を引く。末尾の材料は有れば全部出る"
+                        " B の版の間）。なければ（または this なら）今のブランチの "
+                        "PR、それもなければブランチ名の番号を引く。末尾の入力データは有れば全部出る"
                         "（地図は PR なら常に、指摘は人が入っている未解決スレッドが有れば、CI は赤が"
                         "有れば）。焦点の語 指摘・地図・CI を後ろに付けると、その 1 つに絞る")
     p.add_argument("-R", "--repo", help="owner/repo（URL を渡すときは不要）")
@@ -192,16 +192,16 @@ def parser():
     p.add_argument("--limit", type=int, default=12,
                    help="その後に起きたことの表示件数（既定 12）")
     p.add_argument("--frame", metavar="path",
-                   help="本体の報告を出さず、この file の変更だけを関数まるごとの枠で全部出す（上限なし。"
+                   help="本体の報告を出さず、この file の変更だけを関数まるごとのコードブロックで全部出す（上限なし。"
                         "PR と commit で使える。ローカルの未コミットは what-am-i-doing.py --frame）")
     p.add_argument("--switch", action="store_true",
-                   help="該当ブランチへ git switch で移る（PR は head のブランチ、issue は名前に番号を持つ"
-                        "ローカルのブランチが 1 本のとき）。PR のブランチがローカルに無ければ origin からその 1 本だけ"
+                   help="該当ブランチへ git switch で切り替える（PR は head のブランチ、issue は名前に番号を持つ"
+                        "ローカルのブランチが 1 本のとき）。PR のブランチがローカルになければ origin からその 1 本だけ"
                         " fetch して作る（名前と追跡先は gh pr checkout と同じ）。追跡ファイルに未コミットが"
-                        "あれば移らない。ローカルにあるブランチは動かさない（pull・stash・gh pr checkout はしない）。"
+                        "あれば切り替えない。ローカルにあるブランチは動かさない（pull・stash・gh pr checkout はしない）。"
                         "this では何もしない")
-    p.add_argument("--render", nargs=2, metavar=("材料.json", "フィールド.json"),
-                   help="--out が書いた材料（会話の話題なら -）と AI が書いたフィールドの JSON を雛形に流し込み、"
+    p.add_argument("--render", nargs=2, metavar=("入力データ.json", "フィールド.json"),
+                   help="--out が書いた入力データ（会話の話題なら -）と AI が書いたフィールドの JSON を雛形に流し込み、"
                         "~/.cache/attention/catchup/<owner>-<repo>/<番号>.html を書いて index を組み直す。"
                         "出すのはページの path と 1 行の要約。既定では開かない（VS Code は開くと端末からフォーカスを取る）。ATTENTION_CATCHUP_OPEN=1 なら VS Code のウィンドウで開く")
     p.add_argument("--setup", action="store_true",
@@ -216,7 +216,7 @@ def main(argv=None):
     a = parser().parse_args(argv)
     if a.render:
         if a.words or a.setup or a.check:
-            sys.exit("--render は材料とフィールドの JSON の 2 つだけを取る（対象・--setup と一緒に使えない）")
+            sys.exit("--render は入力データとフィールドの JSON の 2 つだけを取る（対象・--setup と一緒に使えない）")
         return render_command(*a.render)
     if a.setup:
         if a.words:
@@ -225,15 +225,15 @@ def main(argv=None):
     if a.check:
         sys.exit("--check は --setup と一緒に使う（何も変えずに準備を確かめる）")
 
-    sink = {}  # HTML の材料。--out のときだけ組んで JSON に書く（組むのに gh と git を余分に呼ぶ）
+    sink = {}  # HTML の入力データ。--out のときだけ組んで JSON に書く（組むのに gh と git を余分に呼ぶ）
     if not a.out:
         return report(a)
     code = outfile.run_to_file(lambda: report(a, sink), "catchup")
     if sink.get("page"):
         path = catchup_html.save_data(sink["page"])
-        print(f"描く材料は {path} に書いた。フィールドの JSON を書いて catchup.py --render {path} <フィールドの JSON> で描く")
+        print(f"描く入力データは {path} に書いた。フィールドの JSON を書いて catchup.py --render {path} <フィールドの JSON> で描く")
     elif sink.get("error"):
-        print(f"描く材料を組めなかった（{sink['error']}）。ページは描けない——報告のファイルを読んで端末で返す")
+        print(f"描く入力データを組めなかった（{sink['error']}）。ページは描けない——報告のファイルを読んで端末で返す")
     return code
 
 
@@ -241,53 +241,53 @@ def report_rev(a, local, num, focus, keep):
     """commit か commit の範囲の報告。"""
     is_range = local == "range"
     if a.switch:
-        print(f"ブランチ: {'commit の範囲' if is_range else 'commit '}には移る先が無い（--switch は何もしない）")
+        print(f"ブランチ: {'commit の範囲' if is_range else 'commit '}には切り替える先がない（--switch は何もしない）")
         print()
     print((catchup_local.render_range if is_range else catchup_local.render_commit)(num, frame=a.frame, full=a.full))
     keep(lambda: (catchup_page.page_range if is_range else catchup_page.page_commit)(num))
-    # 地図は commit にも出る（上で出した）。指摘・CI だけが PR / issue の材料。語は人の語で
+    # 地図は commit にも出る（上で出した）。指摘・CI だけが PR / issue の入力データ。語は人の語で
     # （内部 key の threads / ci を出すと、スキルの文書のどの語にも結び付かない。実測）
     rest = focus_words(focus - {"map"})
     if rest:
         print()
-        print(f"（{rest} の材料は PR / issue のもの。commit には無い）")
+        print(f"（{rest} の入力データは PR / issue のもの。commit にはない）")
     return 0
 
 
 def report_no_target(a, focus, pre_lines, keep):
-    """PR も番号も無い今のブランチの報告。GitHub には聞かず、手元のブランチだけ出す（gh も走らせない）。"""
+    """PR も番号もない今のブランチの報告。GitHub には聞かず、手元のブランチだけ出す（gh も走らせない）。"""
     if a.frame:
-        sys.exit("--frame は PR か commit でだけ使える（今のブランチに PR が無い。ローカルの未コミットの 1 file は"
+        sys.exit("--frame は PR か commit でだけ使える（今のブランチに PR がない。ローカルの未コミットの 1 file は"
                  " what-am-i-doing.py --frame path で）")
     if pre_lines:
-        # ブランチ名で移った先に PR も番号も無い。移ったことは見出しに残す（「移らない」と言わない）
+        # ブランチ名で切り替えた先に PR も番号もない。切り替えたことは見出しに残す（「切り替えない」と言わない）
         print("\n".join("  " + ln for ln in pre_lines))
         print()
     elif a.switch:
-        print("ブランチ: this では移らない（今のブランチのまま）")
+        print("ブランチ: this では切り替えない（今のブランチのまま）")
         print()
     print(catchup_local.render_no_target())
     keep(lambda: catchup_page.page_local(pre_lines=pre_lines))
     if focus:
         print()
-        print(f"（{focus_words(focus)} の材料は PR / issue のもの。今のブランチには PR が無い）")
+        print(f"（{focus_words(focus)} の入力データは PR / issue のもの。今のブランチには PR がない）")
     return 0
 
 
 def report_frame(a, owner, name, num):
-    """PR の 1 file の変更だけを、関数まるごとの枠で出す（--frame）。地図の 1 file の上限で切れた続きを見るための口。"""
-    # 本体の報告は組まないので、gh は base と head の 2 値を取る 1 回（と手元に commit が無いときの
+    """PR の 1 file の変更だけを、関数まるごとのコードブロックで出す（--frame）。地図の 1 file の上限で切れた続きを見るための口。"""
+    # 本体の報告は組まないので、gh は base と head の 2 値を取る 1 回（と手元に commit がないときの
     # pr diff）だけ——本体の GraphQL（発言・レビュー・スレッド・commit・timeline）は要らない
     got = catchup_fetch.gh_try("pr", "view", str(num), "-R", f"{owner}/{name}", "--json", "baseRefOid,headRefOid")
     if got is None:
-        sys.exit("--frame は PR でだけ使える（issue には diff が無い）。PR なら gh pr view が失敗した")
+        sys.exit("--frame は PR でだけ使える（issue には diff がない）。PR なら gh pr view が失敗した")
     node = json.loads(got)
     wide, note = catchup_map.pr_function_diff(owner, name, node, lambda: catchup_fetch.gh_pr_diff(owner, name, num))
     if wide is None:
         sys.exit("diff が取れない（gh pr diff が失敗した）")
     info = changemap.framed_diff(wide).get(a.frame)
     if not info:
-        sys.exit(f"{a.frame} はこの PR の変更に無い（改名だけの file も含む。path はリポジトリのルートからの相対）")
+        sys.exit(f"{a.frame} はこの PR の変更にない（改名だけの file も含む。path はリポジトリのルートからの相対）")
     print(f"    === {a.frame} " + ("（新規）" if info["new"] else f"（{changemap.JUMP_NOTE}）")
           + (f"（{note}）" if note else "") + changemap.lang_tag(a.frame))
     print("\n".join(changemap.frame_lines(a.frame, info, cap=None)))
@@ -295,22 +295,22 @@ def report_frame(a, owner, name, num):
 
 
 def report(a, sink=None):
-    """端末の報告を出す。sink（dict）を渡すと、HTML の材料を sink["page"] に入れる（--frame では入れない）。"""
+    """端末の報告を出す。sink（dict）を渡すと、HTML の入力データを sink["page"] に入れる（--frame では入れない）。"""
     def keep(build):
-        # 描く材料は文字の材料の後で組む。組めなくても文字の材料（AI が読む本体）は落とさない
+        # 描く入力データは文字の入力データの後で組む。組めなくても文字の入力データ（AI が読む本体）は落とさない
         if sink is not None and not a.frame:
             try:
                 sink["page"] = build()
-            except Exception as e:  # noqa: BLE001 — 落とすと、取り終えた文字の材料まで失われる
+            except Exception as e:  # noqa: BLE001 — 落とすと、取り終えた文字の入力データまで失われる
                 sink["error"] = f"{type(e).__name__}: {e}"
     target, focus = split_words(a.words)
     owner, name, num, local = catchup_fetch.resolve_target(target, a.repo)
-    pre_lines = []  # ブランチ名で移った・移らなかったの行（見出しに足す）
+    pre_lines = []  # ブランチ名で切り替えた・切り替えなかったの行（見出しに足す）
     if local == "branchname":
-        # 原則 1: 指定があればそこへ移ってから追いつく。移れたら this と同じに解く。移れなければ、そのブランチの
-        # PR が有れば PR として（手元のセクションは無し）、無ければブランチの tip の commit として出す
+        # 原則 1: 指定があればそこへ切り替えてから追いつく。切り替えられたら this と同じに解く。切り替えられなければ、そのブランチの
+        # PR が有れば PR として（手元のセクションはなし）、なければブランチの tip の commit として出す
         pre_lines, on = catchup_switch.switch_to_branch(num) if a.switch else (
-            ["ブランチ: --switch を付けていないので移らない（今のブランチのまま）"], False)
+            ["ブランチ: --switch を付けていないので切り替えない（今のブランチのまま）"], False)
         if on:
             owner, name, num, local = catchup_fetch.resolve_target("this", a.repo)
         else:
@@ -321,14 +321,14 @@ def report(a, sink=None):
             else:
                 print("\n".join("  " + ln for ln in pre_lines))
                 print()
-                # origin にだけ在るブランチは、短い名前では rev-parse が解けない（refs/remotes/origin/ を付けて引く）
+                # origin にだけあるブランチは、短い名前では rev-parse が解けない（refs/remotes/origin/ を付けて引く）
                 oid = changemap.commit_oid(num) or changemap.commit_oid(f"refs/remotes/origin/{num}")
                 if not oid:
-                    sys.exit(f"ブランチ {num} の tip の commit が引けない（ローカルにも origin/{num} にも無い）")
+                    sys.exit(f"ブランチ {num} の tip の commit が引けない（ローカルにも origin/{num} にもない）")
                 print(catchup_local.render_commit(oid, frame=a.frame, full=a.full))
                 keep(lambda: dict(catchup_page.page_commit(oid), local="\n".join(ln.strip() for ln in pre_lines)))
                 print()
-                print(f"（移っていないので、ブランチ {num} の tip の commit として出した。ブランチ全体の差は移ってから this で）")
+                print(f"（切り替えていないので、ブランチ {num} の tip の commit として出した。ブランチ全体の差は切り替えてから this で）")
                 return 0
     if local in ("range", "commit"):
         return report_rev(a, local, num, focus, keep)
@@ -341,12 +341,12 @@ def report(a, sink=None):
     my_email = "" if a.me else catchup_fetch.local_email()
     node = catchup_fetch.fetch(owner, name, num)
     is_pr = node["__typename"] == "PullRequest"
-    # 移るのは render より前——地図の「同じ階層の既存」は手元の HEAD から数えるので、移った後のブランチで描く。
+    # 切り替えるのは render より前——地図の「同じ階層の既存」は手元の HEAD から数えるので、切り替えた後のブランチで描く。
     # this で呼んだときは今のブランチが対象なので何もしない
-    # ブランチ名で移った（または移れなかった）行は見出しに足す。PR のブランチへの switch は重ねない
+    # ブランチ名で切り替えた（または切り替えられなかった）行は見出しに足す。PR のブランチへの switch は重ねない
     branch_lines, on_branch = list(pre_lines), None
     if a.switch and not pre_lines:
-        branch_lines, on_branch = (["ブランチ: this では移らない（今のブランチのまま）"], None) if local \
+        branch_lines, on_branch = (["ブランチ: this では切り替えない（今のブランチのまま）"], None) if local \
             else catchup_switch.switch_branch(owner, name, num, node)
     ev, refs, unlinked = catchup_judge.collect_events(node, me, my_email)
     anchor, anchor_kind = catchup_judge.find_anchor(ev, node, me)
@@ -354,8 +354,8 @@ def report(a, sink=None):
         is_pr, focus, bool(catchup_judge.unresolved_threads(node, me)),
         bool(catchup_judge.check_state(node)[0]) if is_pr else False)
     # 積まれている先（gh 1 回）と私の痕跡以降に変わった file（git 1 回か gh 数回）は独立で、どちらも
-    # 本体の前に要る。直列だと足し算の待ちになるので、片方を裏で走らせる。私の痕跡が無い（渡された
-    # だけ・作成時）なら基準が無いので後者は無い
+    # 本体の前に要る。直列だと足し算の待ちになるので、片方を裏で走らせる。私の痕跡がない（渡された
+    # だけ・作成時）なら基準がないので後者はない
     stacked, since = (), None
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
         job = ex.submit(catchup_since.fetch_stacked, owner, name, node) if is_pr else None
@@ -367,8 +367,8 @@ def report(a, sink=None):
     print(catchup_text.render(node, me, ev, refs, unlinked, anchor, anchor_kind, a.full, a.limit,
                  collect_caps(node), with_map=with_map, with_threads=with_threads,
                  with_ci=with_ci, branch_lines=branch_lines, stacked=stacked, since=since))
-    # 並びは、作者の言葉（本文。どの呼び方でも出る）→ 私が動く材料（指摘・CI）→ 読み直す材料（地図）
-    # → GitHub に無い手元の状態
+    # 並びは、作者の言葉（本文。どの呼び方でも出る）→ 私が動く入力データ（指摘・CI）→ 読み直す入力データ（地図）
+    # → GitHub にない手元の状態
     tails = [catchup_body.render_body(node, a.full, lambda n: catchup_body.fetch_ref(owner, name, n))]
     pr_head = catchup_fetch.head_oid(node)  # issue なら None
     read_lines = catchup_fetch.head_reader(owner, name, pr_head) if with_threads else None
@@ -392,7 +392,7 @@ def report(a, sink=None):
         stacked=stacked, since=since, with_map=with_map, with_threads=with_threads, ci=ci, read_lines=read_lines,
         local_text="\n".join([ln.strip() for ln in branch_lines] + ([local_text] if local_text else []))))
     if not is_pr and focus:
-        tails.append("（issue には地図・指摘・CI の材料は無い）")
+        tails.append("（issue には地図・指摘・CI の入力データはない）")
     for t in tails:
         print()
         print(t)

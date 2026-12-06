@@ -564,7 +564,7 @@ def _threads_material():
         "my_turn": "=== 1/4 app/main.py:10  ← 私が返すターン （言語名 python）" in out,
         "body": "[block] ここは握り潰し" in out and "引用は落とす" not in out,
         "window": "|    5 line 5" in out and "|   15 line 15" in out and "line 16" not in out,
-        "gone": "=== 2/4 app/gone.py  ←" in out and "今の head に無い" in out,
+        "gone": "=== 2/4 app/gone.py  ←" in out and "今の head にない" in out,
         "outside": "行 10 は head のファイル（3 行）の外" in out and "|    1 a" not in out,
         "skip": "util.py" not in out and "only-me" not in out,
         "human_count": len(catchup.catchup_judge.unresolved_threads(node, ME)) == 4,
@@ -666,7 +666,7 @@ def _pass3_fixes():
         "ask_unaddressed": bool(fresh) and fresh.get("unaddressed") is True,
         "handed_not_my_turn": catchup.catchup_judge.my_turn(handed, ME, False) == [],
         "resolved_mention_not_ask": catchup.catchup_judge.find_ask(ev3, done, ME, None, False) is None,
-        "ci_section_unseen": "取った分に赤いチェックは無い（残り 20 件は見ていない）" in ci,
+        "ci_section_unseen": "取った分に赤いチェックはない（残り 20 件は見ていない）" in ci,
         "left_no_whole_file": "削除された側の行 10（base の版）への指摘" in left_out and "以降のこの file の変更" not in left_out,
         "page_side_last": page[0].get("side_last") == "bob" and page[0]["my_turn"] is False,
         "empty_repo_page_diff": len(views) == 1,
@@ -969,7 +969,7 @@ def _threads_since():
         "file_unchanged": "以降、この file は変わっていない（作者側の commit 1 本）" in util and "|   10 line 10" in util,
         "func_unchanged": "この関数は変わっていない（file の他の所に 1 枠。作者側の commit 1 本）" in other
                           and "|   10 line 10" in other,
-        "no_diff": "以降の変更: 出せない（ローカルにこの PR の commit が無い" in nogit and "|   10 line 10" in nogit,
+        "no_diff": "以降の変更: 出せない（ローカルにこの PR の commit がない" in nogit and "|   10 line 10" in nogit,
         # 2 行の関数は窓（前後 5 行）より小さいので file 全体（1〜5 行）が範囲。行の無い指摘は変わった所の関数
         "file_level": "飛び先 app/whole.py:1（head の 1〜5 行）" in whole_s and "  | #│  return 0" in whole_s
                       and "  |     return 1" in whole_s and "（指摘の行の前後 5 行）" not in whole_s,
@@ -1025,10 +1025,10 @@ def _branch_line():
         anchor, kind = catchup.catchup_judge.find_anchor(ev, node, ME)
         return catchup.catchup_text.render(node, ME, ev, refs, unlinked, anchor, kind, False, 12,
                               catchup.collect_caps(node), **flags).splitlines()
-    with_line = draw(branch_lines=["ブランチ feat/1: main から移った", "    note"])
+    with_line = draw(branch_lines=["ブランチ feat/1: main から切り替えた", "    note"])
     without = draw()
     i = with_line.index("  https://example.invalid/pull/1")
-    want = {"after_url": with_line[i + 1] == "  ブランチ feat/1: main から移った",
+    want = {"after_url": with_line[i + 1] == "  ブランチ feat/1: main から切り替えた",
             "note_indented": with_line[i + 2] == "      note",
             "absent": without[without.index("  https://example.invalid/pull/1") + 1] == ""}
     bad = [k for k, v in want.items() if not v]
@@ -1104,11 +1104,11 @@ def _stacked():
         "stacked": "## つながっている先" in out and "  上に積む  #1601 上の PR" in out,
         "fourth": "#1603" in four and "#1604" not in four and "上に積む PR は他にもある" in four,
         "gone": "  取り込み先: feat/x（ブランチは消えている）" in gone and "そのブランチの PR" not in gone,
-        "none": "  そのブランチの PR: 無い" in none,
+        "none": "  そのブランチの PR: ない" in none,
         "newest_first": many.index("#1595") < many.index("#1590") < many.index("#1585"),
         "cap": "#1580" not in many and "  （そのブランチの PR は他に 6 件。fork の分も含む。gh pr list --head feat/x --state all で見る）" in many,
         "mine": "  そのブランチの PR: #1585 merged・承認・要修正の判定なし（reviewDecision なし——まだ誰もレビューして"
-                "いないか、承認の規則が無い base。後者では承認しても付かない）・作者 私" in many,
+                "いないか、承認の規則がない base。後者では承認しても付かない）・作者 私" in many,
         "forks_only": "  そのブランチの PR: 新しい 1 件は fork の同名のブランチの分（全 748 件。gh pr list --head feat/x --state all で見る）" in forks,
         "no_section_without": "## つながっている先" not in render(node),
     }
@@ -1171,7 +1171,7 @@ def _formal_state():
 
     reason = "レビュー依頼が誰にも出ていない（依頼先を決めるのは私）"
     rereq = "作者以外の人のレビューが付き、依頼は残っていない（再依頼か指摘対応は私）"
-    norec = "作者以外の人のレビューが付いた。人宛のレビュー依頼を出した記録は無い（依頼先を決めるか指摘対応は私）"
+    norec = "作者以外の人のレビューが付いた。人宛のレビュー依頼を出した記録はない（依頼先を決めるか指摘対応は私）"
     merge = "承認済みで依頼も残っていない（マージは私）"
     person_ev = review_requested(T1, ME, "rev")
     asked = conn([person_ev])
@@ -1309,7 +1309,7 @@ def _formal_state():
     opinions_line = "  - 人ごとの意見の残り 30 件（31 件中、1 件だけ取った）。変更要求の全員に依頼し直したかを見ずに"
     query = catchup.catchup_fetch.QUERY
     want = {
-        "rereq": all(rereq in h and "● 私の番" in h and reason not in h and norec not in h
+        "rereq": all(rereq in h and "● 自分の番" in h and reason not in h and norec not in h
                      and "依頼先の候補" not in h for h in reviewed),
         "passerby": all(norec in h and rereq not in h and reason not in h and "依頼先の候補" in h
                         for h in passerby),
@@ -1338,25 +1338,25 @@ def _formal_state():
         "received_red": "CI 赤は担当（私）しか外せない" in received_red and "私が担当（assignee）" not in received_red,
         "received_asking": "○ 待ち — レビュー待ち: carol" in received_asking
         and "私が担当（assignee）" not in received_asking,
-        "received_unasked": f"● 私の番 — {reason}" in received_unasked and cand in received_unasked
+        "received_unasked": f"● 自分の番 — {reason}" in received_unasked and cand in received_unasked
         and "私が担当（assignee）" not in received_unasked,
-        "received_before": all(f"● 私の番 — {reason}" in h and cand in h and "私が担当（assignee）" not in h
+        "received_before": all(f"● 自分の番 — {reason}" in h and cand in h and "私が担当（assignee）" not in h
                                for h in received_before)
-        and f"● 私の番 — {norec}" in received_reviewed and cand in received_reviewed,
-        "handed_before": all("○ 待ち — 担当 rev 待ち" in h and "● 私の番" not in h and cand not in h
+        and f"● 自分の番 — {norec}" in received_reviewed and cand in received_reviewed,
+        "handed_before": all("○ 待ち — 担当 rev 待ち" in h and "● 自分の番" not in h and cand not in h
                              for h in handed_before),
         "received_draft_conflict": all(r in received_draft_conflict
-                                       for r in ("● 私の番", "下書きのまま（渡すのは私）", "衝突の解消は担当（私）"))
+                                       for r in ("● 自分の番", "下書きのまま（渡すのは私）", "衝突の解消は担当（私）"))
         and "○ 待ち — 担当 rev 待ち" in handed_draft_conflict
         and all(r not in handed_draft_conflict for r in ("下書きのまま（渡すのは私）", "衝突の解消は")),
-        "received_changes": f"● 私の番 — {fix}" in received_changes,
-        "received_merge": f"● 私の番 — {merge}" in received_merge,
+        "received_changes": f"● 自分の番 — {fix}" in received_changes,
+        "received_merge": f"● 自分の番 — {merge}" in received_merge,
         "two_assignees": all("○ 待ち — 担当 bob, carol 待ち" in h for h in two_assignees)
-        and f"● 私の番 — {reason}" in two_with_me[0] and cand in two_with_me[0]
+        and f"● 自分の番 — {reason}" in two_with_me[0] and cand in two_with_me[0]
         and "CI 赤は担当（私）しか外せない" in two_with_me[1],
         "deleted_author": all("○ 待ち — 作者 （不明） 待ち" in h for h in deleted_author)
-        and f"● 私の番 — {reason}" in deleted_handed and f"● 私の番 — {norec}" in deleted_reviewed,
-        "co_assignee": "● 私の番 — 私が担当（assignee）" in co_assignee,
+        and f"● 自分の番 — {reason}" in deleted_handed and f"● 自分の番 — {norec}" in deleted_reviewed,
+        "co_assignee": "● 自分の番 — 私が担当（assignee）" in co_assignee,
         "issue_waits": "○ 待ち — 担当 bob 待ち" in issue_waits[0] and "○ 待ち — 担当 bob 待ち" in issue_waits[1]
         and "○ 待ち — 起票者 alice 待ち" in issue_waits[2] and "○ 待ち — 起票者 alice 待ち" in issue_waits[3]
         and "○ 待ち — 待っている相手は記録に無い" in issue_waits[4],
@@ -1560,7 +1560,7 @@ def _since_rewritten():
     sect = out.split("## 私の痕跡以降に変わった file")[1].split("\n\n")[0]
     want = {
         "rewritten": since["rewritten"] and not asked,
-        "line": sect.strip() == "基準の commit 0ld0ld0 は今の head の履歴に無い（履歴が書き換えられた）。git range-diff で見る",
+        "line": sect.strip() == "基準の commit 0ld0ld0 は今の head の履歴にない（履歴が書き換えられた）。git range-diff で見る",
         "no_count": "件（作者側" not in out,
     }
     return verdict("SINCE", want, out)
@@ -1643,7 +1643,7 @@ def _map_jumps():
         "jump": "    飛び先 src/a.py:1\n    | def f():" in out,
         "note": "各枠の前の『飛び先 path:行』は head（ローカル）の行番号" in out,
         "prose_framed": "    飛び先 docs/guide.md:8\n" in out and "    | 足した行" in out
-                        and "枠は出さない" not in out,
+                        and "コードブロックは出さない" not in out,
         "new_jump": "    飛び先 src/n.py:1\n" in out,
         "deleted_no_jump": "飛び先 gone.py" not in out and "削除" in out,
         "lang": "=== src/a.py  (MODIFIED +1/-0) （言語名 python）" in out
@@ -1681,7 +1681,7 @@ def _no_target():
          cm.frames_section, catchup.catchup_local.ahead_of_default) = saved
     want = {
         "resolved": target == (None, None, None, "none"),
-        "head": out.startswith("# 今のブランチ main（PR も、名前の番号も無い）"),
+        "head": out.startswith("# 今のブランチ main（PR も、名前の番号もない）"),
         "says_github_untouched": "GitHub 側は見ていない——この呼び方で出るのはローカルの git だけ" in out,
         "local": "## ローカルのブランチ main（this で呼んだので出す）" in out,
         "unseen": "番号か URL を渡せば出る" in out and "what-am-i-doing.py で出る" in out,
@@ -1887,14 +1887,14 @@ def _main_wiring():
     finally:
         catchup.catchup_fetch.resolve_target, catchup.catchup_local.render_commit, catchup.catchup_local.render_no_target = saved
     want = {
-        "commit_note_in_ja": rc1 == 0 and "（指摘・CI の材料は PR / issue のもの。commit には無い）" in out1
+        "commit_note_in_ja": rc1 == 0 and "（指摘・CI の入力データは PR / issue のもの。commit にはない）" in out1
                              and "threads" not in out1 and "COMMIT" in out1,
-        "commit_map_no_note": rc2 == 0 and "材料は PR / issue のもの" not in out2,
-        "commit_switch_full": rc3 == 0 and "移る先が無い" in out3 and "full=True" in out3,
-        "none_note_in_ja": rc4 == 0 and "（地図 の材料は PR / issue のもの。今のブランチには PR が無い）" in out4
+        "commit_map_no_note": rc2 == 0 and "入力データは PR / issue のもの" not in out2,
+        "commit_switch_full": rc3 == 0 and "切り替える先がない" in out3 and "full=True" in out3,
+        "none_note_in_ja": rc4 == 0 and "（地図 の入力データは PR / issue のもの。今のブランチには PR がない）" in out4
                            and "map" not in out4 and "NONE" in out4,
         "none_frame_stops": rc5 is None and "PR か commit" in out5 and "what-am-i-doing.py --frame" in out5,
-        "none_switch_note": rc6 == 0 and "ブランチ: this では移らない（今のブランチのまま）" in out6,
+        "none_switch_note": rc6 == 0 and "ブランチ: this では切り替えない（今のブランチのまま）" in out6,
     }
     return verdict("WIRING", want, out1 + out4 + (out5 or ""))
 
@@ -1917,8 +1917,8 @@ def _branch_wiring():
     catchup.catchup_fetch.resolve_target = lambda token, repo: ((None, None, None, "none") if token == "this"
                                                   else (None, None, "feat-x", "branchname"))
     catchup.catchup_switch.switch_to_branch = lambda name, cwd=None: (
-        (["ブランチ feat-x: main から移った"], True) if state["moved"]
-        else (["ブランチ feat-x: 未コミットの変更 1 件があるので移らない（ローカルは main のまま）"], False))
+        (["ブランチ feat-x: main から切り替えた"], True) if state["moved"]
+        else (["ブランチ feat-x: 未コミットの変更 1 件があるので切り替えない（ローカルは main のまま）"], False))
     catchup.catchup_fetch.gh_try = lambda *args, **kw: ""
     catchup.changemap.commit_oid = lambda token, cwd=None: state["oids"].get(token)
     catchup.changemap.current_branch = lambda cwd=None: "feat-x"
@@ -1952,9 +1952,9 @@ def _branch_wiring():
     want = {
         "origin_only_tip": rc1 == 0 and "COMMIT OID" in out1,
         "no_tip_stops": rc2 is None and "tip の commit が引けない" in out2,
-        "moved_line": rc3 == 0 and "ブランチ feat-x: main から移った" in out3 and "移らない" not in out3
+        "moved_line": rc3 == 0 and "ブランチ feat-x: main から切り替えた" in out3 and "切り替えない" not in out3
                       and "NONE" in out3,
-        "moved_in_page": local3.startswith("ブランチ feat-x: main から移った") and "LOCAL" in local3,
+        "moved_in_page": local3.startswith("ブランチ feat-x: main から切り替えた") and "LOCAL" in local3,
     }
     return verdict("BRANCH_WIRING", want, out1 + out2 + out3 + local3 + str(sink3.get("error")))
 

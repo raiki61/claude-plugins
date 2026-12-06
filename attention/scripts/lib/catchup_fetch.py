@@ -87,7 +87,7 @@ query($owner:String!,$name:String!,$num:Int!){
 """
 
 QUERY = query(turn.ASSIGNEES)
-# assignedActors の無い GitHub（GHES）で取り直す形。assignee の種別は取れない
+# assignedActors のない GitHub（GHES）で取り直す形。assignee の種別は取れない
 LEGACY_QUERY = query(turn.LEGACY_ASSIGNEES)
 
 
@@ -96,29 +96,29 @@ LEGACY_QUERY = query(turn.LEGACY_ASSIGNEES)
 
 def local_email():
     """手元の git config の user.email（小文字）。GitHub の login に結び付いていない commit を
-    自分のものと見分けるのに使う。git が無い・未設定・応答が無いなら空文字で、その場合は照合しない
+    自分のものと見分けるのに使う。git がない・未設定・応答がないなら空文字で、その場合は照合しない
     （本体の報告は成り立つ）。待つ秒は lib/changemap.py の run の既定、gh の秒は lib/ghcli.py。"""
     return (changemap.git("config", "--get", "user.email") or "").strip().lower()
 URL_RE = re.compile(r"https?://[^/]+/([^/]+)/([^/]+)/(?:pull|issues)/(\d+)")
 
 
-# ブランチ名の日付（release/2026-10-30・hotfix/2026-10・backup-20261030）。年を issue の番号に読むと、関係の無い
-# #2026 の報告を出すか「#2026 が無い」で止まる
+# ブランチ名の日付（release/2026-10-30・hotfix/2026-10・backup-20261030）。年を issue の番号に読むと、関係のない
+# #2026 の報告を出すか「#2026 がない」で止まる
 DATE_IN_BRANCH = re.compile(r"(?<!\d)(?:19|20)\d{2}(?:[-_.](?:0[1-9]|1[0-2])(?:[-_.](?:0[1-9]|[12]\d|3[01]))?"
                             r"|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))(?!\d)")
 
 
 def branch_number(branch):
     """ブランチ名の中の issue / PR 番号。区切り（/ _ -）に挟まれた数字だけを取る——`python3.12` の
-    12 や `node-20.x` の 20 を番号にしない。1 桁も通す（issue-9）。日付（DATE_IN_BRANCH）は番号にしない。無ければ None。"""
+    12 や `node-20.x` の 20 を番号にしない。1 桁も通す（issue-9）。日付（DATE_IN_BRANCH）は番号にしない。なければ None。"""
     m = re.search(r"(?:^|[/_-])#?(\d+)(?=[/_-]|$)", DATE_IN_BRANCH.sub("/", branch or ""))
     return int(m.group(1)) if m else None
 
 
 def current_pr_url():
-    """今のブランチの PR の URL。無ければ ""。gh が無い・未認証・失敗は止まる——「PR が無い」に潰すと、
-    認証切れのときに「今のブランチに PR は無い」と断定した報告が出る（突合で実測）。GitHub の remote が
-    無いリポジトリだけは PR が有り得ないので「無い」と同じに扱う（手元だけの repo でも this が使える）。"""
+    """今のブランチの PR の URL。なければ ""。gh がない・未認証・失敗は止まる——「PR がない」に潰すと、
+    認証切れのときに「今のブランチに PR はない」と断定した報告が出る（突合で実測）。GitHub の remote が
+    ないリポジトリだけは PR が有り得ないので「ない」と同じに扱う（手元だけの repo でも this が使える）。"""
     exe = shutil.which("gh")
     if not exe:
         sys.exit("gh が見つからない（PATH に通す）")
@@ -131,11 +131,11 @@ def current_pr_url():
     if r.returncode == 0:
         return r.stdout.strip()
     err = r.stderr.strip()
-    # no git remotes found / none of the git remotes（remote 無し）、not on any branch（detached）は PR が有り得ない
+    # no git remotes found / none of the git remotes（remote なし）、not on any branch（detached）は PR が有り得ない
     if ("no pull requests found" in err or "git remotes" in err or "not on any branch" in err
             or "could not determine current branch" in err):
         return ""
-    sys.exit("gh pr view が失敗（今のブランチに PR が無いのとは別。理由: " + err + "）")
+    sys.exit("gh pr view が失敗（今のブランチに PR がないのとは別。理由: " + err + "）")
 
 
 # 両端は . を含んでよい（v1.2.0 のタグ・release/1.2 のブランチ）。ref の名前に .. は使えないので、最初の .. が区切り
@@ -161,9 +161,9 @@ def resolve_range(token, cwd=None):
 
 def resolve_target(token, repo_opt):
     """番号・URL・this から (owner, name, number, 今のブランチとの関係) を決める。関係は None
-    （番号や URL で呼んだ）／"pr"（今のブランチの PR）／"branch"（PR が無く、ブランチ名の番号を
-    issue と見た。chore/1513-fold-remainders → #1513）／"none"（PR も番号も無い。GitHub 側の材料は
-    無く、手元のブランチだけを出す——止めると、main で書きかけの人に何も返らない）。URL なら -R は要らない。"""
+    （番号や URL で呼んだ）／"pr"（今のブランチの PR）／"branch"（PR がなく、ブランチ名の番号を
+    issue と見た。chore/1513-fold-remainders → #1513）／"none"（PR も番号もない。GitHub 側の入力データは
+    なく、手元のブランチだけを出す——止めると、main で書きかけの人に何も返らない）。URL なら -R は要らない。"""
     m = URL_RE.match(token)
     if m:
         return m.group(1), m.group(2), int(m.group(3)), None
@@ -206,7 +206,7 @@ def resolve_target(token, repo_opt):
 
 
 def fetch(owner, name, num):
-    """assignedActors の無い GitHub では種別なしで取り直し、assigneeKindsUnknown の印を付ける——止めると、
+    """assignedActors のない GitHub では種別なしで取り直し、assigneeKindsUnknown の印を付ける——止めると、
     その GitHub では /catchup が丸ごと走らない"""
     def ask(q):
         return json.loads(gh("api", "graphql", "-f", "query=" + q, "-f", "owner=" + owner,
@@ -219,14 +219,14 @@ def fetch(owner, name, num):
         sys.exit("GraphQL エラー: " + json.dumps(data["errors"], ensure_ascii=False))
     node = data["data"]["repository"]["issueOrPullRequest"]
     if not node:
-        sys.exit(f"{owner}/{name} に #{num} が無い")
+        sys.exit(f"{owner}/{name} に #{num} がない")
     if legacy:
         node["assigneeKindsUnknown"] = True
     return node
 
 
 def local_range(owner, name, *oids):
-    """手元がこのリポジトリの checkout で、oids の commit を全部持っていればそのルート。無ければ None。
+    """手元がこのリポジトリの checkout で、oids の commit を全部持っていればそのルート。なければ None。
     関数まるごとの diff（pr_function_diff）と痕跡以降の file（since_files_git）が同じ門を通る。"""
     top = local_checkout(owner, name)
     return top if top and all(changemap.has_commit(o, top) for o in oids) else None
@@ -234,7 +234,7 @@ def local_range(owner, name, *oids):
 
 
 def gh_try(*args):
-    """gh を呼ぶが、失敗しても止めない。地図の材料は無くても本体の報告は成り立つ。"""
+    """gh を呼ぶが、失敗しても止めない。地図の入力データはなくても本体の報告は成り立つ。"""
     exe = shutil.which("gh")
     if not exe:
         return None
@@ -244,7 +244,7 @@ def gh_try(*args):
             timeout=GH_TIMEOUT_SEC,
         )
     except subprocess.TimeoutExpired:
-        return None     # 地図の材料は無くても本体の報告は成り立つ
+        return None     # 地図の入力データはなくても本体の報告は成り立つ
     return r.stdout if r.returncode == 0 else None
 
 
@@ -252,14 +252,14 @@ def gh_try(*args):
 def local_checkout(owner, name):
     """手元（cwd）がこのリポジトリの checkout ならそのルート、違えば None。地図・指摘・手元のセクションがそれぞれ聞くので
     覚えておく（同じ rev-parse と remote get-url を 1 回の実行で 4〜5 回 spawn していた）。ルートと origin は
-    git switch でブランチを移っても変わらない。"""
+    git switch でブランチを切り替えても変わらない。"""
     top = changemap.repo_top()
     return top if top and changemap.origin_matches(top, owner, name) else None
 
 
 @functools.lru_cache(maxsize=None)
 def gh_pr_diff(owner, name, num):
-    """gh pr diff（文脈 3 行）。地図（手元に commit が無いとき）と HTML の差分が同じ 1 回を使う。"""
+    """gh pr diff（文脈 3 行）。地図（手元に commit がないとき）と HTML の差分が同じ 1 回を使う。"""
     return gh_try("pr", "diff", str(num), "-R", f"{owner}/{name}")
 
 
@@ -271,7 +271,7 @@ def head_oid(node):
 def head_reader(owner, name, oid):
     """PR の head にあるファイルの行を返す関数を作る。手元の checkout が同じリポジトリで、その
     commit を持っていれば `git show <oid>:<path>` で（working tree は読まない——未コミットの編集が
-    「head の行」に混ざる。実測: 手元で短くした file の窓が空で出た）、無ければ GitHub から取る
+    「head の行」に混ざる。実測: 手元で短くした file の窓が空で出た）、なければ GitHub から取る
     （取れなければ None）。同じ path は 1 回だけ読む。"""
     top = local_checkout(owner, name)
     local = bool(top and oid)
@@ -292,7 +292,7 @@ GONE = "消えた fork"  # headRepository が null（fork が消えている）�
 
 def fork_of(node, owner, name):
     """PR の head が別のリポジトリ（fork）なら、その owner/name。同じなら None。fork が消えていると
-    headRepository は null——出所が分からないので GONE を返し、fork として扱う（名前だけでは移らない）。"""
+    headRepository は null——出所が分からないので GONE を返し、fork として扱う（名前だけでは切り替えない）。"""
     if "headRepository" in node and node["headRepository"] is None:
         return GONE
     repo = (node.get("headRepository") or {}).get("nameWithOwner") or ""
@@ -300,12 +300,12 @@ def fork_of(node, owner, name):
 
 
 def default_branch(node):
-    """base リポジトリの既定ブランチ名。node に無ければ ""。"""
+    """base リポジトリの既定ブランチ名。node になければ ""。"""
     return ((node.get("baseRepository") or {}).get("defaultBranchRef") or {}).get("name") or ""
 
 
 def local_slug(cwd=None):
-    """手元の git の対象（commit・範囲・手元のブランチ）の置き場の名前と owner/repo。origin が無ければルートの名前。"""
+    """手元の git の対象（commit・範囲・手元のブランチ）の置き場の名前と owner/repo。origin がなければルートの名前。"""
     top = changemap.repo_top(cwd)
     repo = changemap.repo_of(changemap.origin_url(top)) if top else None
     if repo:
@@ -314,8 +314,8 @@ def local_slug(cwd=None):
 
 
 def plain_diff(rev, cwd=None, paths=(), opts=()):
-    """git diff の本文。失敗なら None。複写の探し（diff.renames=copies）は止める——端末の枠（changemap.no_copies）と同じく、
-    複写先を元との差にすると、そのままの複写は中身が無い。"""
+    """git diff の本文。失敗なら None。複写の探し（diff.renames=copies）は止める——端末に出すコードブロック（changemap.no_copies）と同じく、
+    複写先を元との差にすると、そのままの複写は中身がない。"""
     return changemap.git("-c", "core.quotePath=false", "diff", *changemap.DIFF_SANE, *changemap.no_copies(cwd), *opts,
                          rev, "--",
                          *changemap.pathspecs(paths), cwd=cwd)

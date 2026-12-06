@@ -10,10 +10,10 @@ GitHub から取れる範囲で全部、決定的に集める。判断（返信�
 ASCII のキーで持ち（判定が比べるだけで、印字はしない）、括弧の中は日本語の呼び名。
 返答できる人は User のアカウント（Bot・Mannequin・Organization・退会済みでない人）。持ち主は、
 返答できる assignee がいて作者がその中にいなければその全員（作者は渡し終えている）、それ以外は作者。
-assignee の種別が取れない GitHub（assignedActors が無い）では作者。
+assignee の種別が取れない GitHub（assignedActors がない）では作者。
 持ち主の側は作者と持ち主で、スレッドではこの側が答える:
   draft              持ち主。draft のまま。draft の間は下の review は、最後に draft へ戻した時（戻していなければ
-                     作成）より後に出た依頼だけに立つ——戻す前の依頼は「直すから待って」で消えずに残った物
+                     作成）より後に出た依頼だけに立つ——戻す前の依頼は「直すから待って」で消えずに残ったもの
   ci_red（CI 赤）    持ち主。head commit のチェックに SUCCESS / NEUTRAL / SKIPPED / PENDING /
                      EXPECTED / CANCELLED / STALE 以外の結論がある（未知の値は赤に倒す）
   changes_requested（指摘対応）
@@ -22,14 +22,14 @@ assignee の種別が取れない GitHub（assignedActors が無い）では作�
   review（レビュー） 依頼先。Bot 以外（人か Team）へのレビュー依頼が未消化（copilot 等の Bot 宛は数えない）。
                      draft の PR では上の draft の行の条件に合う依頼だけ
   awaiting_review（レビュー待ち）
-                     持ち主。その依頼が残っている間。持ち主に動かせることは無いが、行を立てないと
+                     持ち主。その依頼が残っている間。持ち主に動かせることはないが、行を立てないと
                      open な PR が持ち主のどの段にも出ず、依頼を出したことごと一覧から消える
   merge（マージ）    持ち主。APPROVED で依頼も残っていない（main 未追従なら併記）
   rerequest（再依頼）持ち主。持ち主の側でない人のレビューが付いて依頼が消えたまま
   review_requested（レビュー依頼）
                      持ち主。Bot 以外へ依頼を出したが、レビューが付かないまま依頼も消えた
   unrequested（未依頼）
-                     持ち主。Bot 以外へレビューを依頼したことが一度も無い。相手はこの PR を知らないので、
+                     持ち主。Bot 以外へレビューを依頼したことが一度もない。相手はこの PR を知らないので、
                      「待ち」は作成日ではなく最後に動かした日（head commit）から数える
   unclassified（分類なし）
                      持ち主。reviewDecision が上のどれでもない値
@@ -45,7 +45,7 @@ assignee の種別が取れない GitHub（assignedActors が無い）では作�
   recall（呼び戻し） レビューを出した人（持ち主でなく、レビュー依頼も残っていない）。その人の最後の発言の後に、
                      PR の head commit が新しくなり（push。commit の時刻で見る）、持ち主がコメントでその人を @ で呼んだ。
                      依頼のボタンを使わずに見直しや承認を頼む形（Gerrit の attention set の「作者が返事をしたら
-                     レビュアーに戻す」を、GitHub の @ の呼びかけと push で写した物）。push の無い呼びかけ
+                     レビュアーに戻す」を、GitHub の @ のメンションと push で写したもの）。push のないメンション
                      （直す前の「先にお知らせ」）では立てない
   assigned（担当）   返答できる assignee のうち持ち主でない人（作者も assignee の PR の、作者と別の人）。
                      種別が取れない GitHub では作者以外の assignee 全員
@@ -64,7 +64,7 @@ assignee の種別が取れない GitHub（assignedActors が無い）では作�
                                         相手にも返すターンが残っているもの
   まだ誰にも渡していない                draft・未依頼・未送信のレビュー。待っている人はいないが、
                                         動かせるのはその人だけ
-  相手が動くまで進まない                その人が最後に発言してターンも無い（レビューを依頼されている人は
+  相手が動くまで進まない                その人が最後に発言してターンもない（レビューを依頼されている人は
                                         依頼より後の発言だけ数え、本人が解決済みスレッドに書いた
                                         発言は数えない。依頼か呼び戻しより前に本人が返事を待ち始めた
                                         スレッドも数えない）、依頼したレビューが返って
@@ -76,13 +76,13 @@ assignee の種別が取れない GitHub（assignedActors が無い）では作�
 「相手待ち」と混ぜると本当に動かせる件が沈むため。最下段は形式上の状態だけで信号が立ち続け、
 待ちの日数だけが伸びるので、混ぜると上を占めて実際に人を止めている行が沈む。
 
-〈呼びかけ〉issue の本文・コメント、PR のコメント・レビュー・スレッドで @login と呼ばれ、
-その後に本人のコメントが無いもの。Bot の呼びかけと、コード・引用（>）の中は数えない。
+〈メンション〉issue の本文・コメント、PR のコメント・レビュー・スレッドで @login と呼ばれ、
+その後に本人のコメントがないもの。Bot のメンションと、コード・引用（>）の中は数えない。
 要返信かは判定せず、抜粋・本人の 👍・直前が本人の発言か・参照する open PR を添える。draft の PR の
-呼びかけには、最後に draft へ戻した時より前の物かも添える（戻す前のレビューの頼みは、作者が直している間は
+メンションには、最後に draft へ戻した時より前のものかも添える（戻す前のレビューの頼みは、作者が直している間は
 返さなくてよい。中身がレビューの頼みかは読む側が決める）。
 
-〈材料〉--materials は呼びかけの全文に加え、返すターンがあるスレッドの最後の発言も全文で出す。
+〈材料〉--materials はメンションの全文に加え、返すターンがあるスレッドの最後の発言も全文で出す。
 数だけでは「相手が直した報告（見て resolve するだけ）」と「相手が問いを返した（答えないと
 止まる）」が区別できず、読む側が段の言い直ししか書けなくなる。
 
@@ -94,7 +94,7 @@ assignee の種別が取れない GitHub（assignedActors が無い）では作�
 Bash の出力に乗って、また退避される。
 """
 
-# この本文は複数のプラグインに写しで在る。正本は attention/scripts/whose-turn.py、写しは works-dispatch/dispatch/vendor/whose-turn.py。
+# この本文は複数のプラグインに写しである。正本は attention/scripts/whose-turn.py、写しは works-dispatch/dispatch/vendor/whose-turn.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/whose-turn.py。
 
 import argparse
@@ -121,7 +121,7 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-# 赤でないもの。終わって赤でない物（lib/ghtext.py）に、実行中（PENDING と空文字）を足す——ここは
+# 赤でないもの。終わって赤でないもの（lib/ghtext.py）に、実行中（PENDING と空文字）を足す——ここは
 # 「作者が今直すものがあるか」を見るので、まだ終わっていない実行は赤に数えない
 GREEN = DONE_NOT_RED | {"PENDING", ""}
 
@@ -145,9 +145,9 @@ HANDOFF = {"draft", "unrequested", "pending_review"}
 
 NOT_SEEN = """\
 見ていないもの:
-  - 呼びかけの中身（質問か FYI か）と、返信が要るかの判断。抜粋と事実だけ出す
+  - メンションの中身（質問か FYI か）と、返信が要るかの判断。抜粋と事実だけ出す
   - GitHub の外（チャット・口頭）での返答
-  - Projects のフィールドと通知 API（トークンに read:project / notifications が無い）
+  - Projects のフィールドと通知 API（トークンに read:project / notifications がない）
   - Team 宛のレビュー依頼の所属展開{teams}
   - どこにも記録されていない担当（assignee 未設定の件数は上に出す）
   - 本文コメントで来た指摘と返信の噛み合い。スレッドと違い返信が紐づかないので、最後の
@@ -156,7 +156,7 @@ NOT_SEEN = """\
   - 逃がした先は「この PR より後に立った open な issue / PR」に限る。close 済み・
     別リポジトリの行き先は見ない{kinds}"""
 
-# assignedActors の無い GitHub（GHES。cli/cli の featuredetection も actor の API を github.com に限る）
+# assignedActors のない GitHub（GHES。cli/cli の featuredetection も actor の API を github.com に限る）
 KINDS_NOT_SEEN = """
   - PR の assignee が人か Bot か（この GitHub は assignedActors を返さない。assignee の種別が
     取れないので、作者のターンを assignee へ移さず起票者が持つ形で出した。Bot の assignee も人として
@@ -203,7 +203,7 @@ query($owner: String!, $name: String!, $cursor: String) {{
 PR_QUERY = pr_query(turn.ASSIGNEES)
 LEGACY_PR_QUERY = pr_query(turn.LEGACY_ASSIGNEES)
 
-# 呼びかけ候補の投稿だけ、本人のリアクション（👍 で済ませた返答）を後から引く。
+# メンション候補の投稿だけ、本人のリアクション（👍 で済ませた返答）を後から引く。
 # 本体クエリに入れると GraphQL の資源上限に当たる（実測: issue 40 件/ページで "Resource limits exceeded"）
 REACTIONS_QUERY = """
 query($ids: [ID!]!) {
@@ -258,8 +258,8 @@ def local_time(ts, fmt="%m-%d %H:%M"):
 
 
 def fetch_kinds(query, legacy, owner, name, field):
-    """open な PR か issue の全件。assignedActors の無い GitHub では種別なしで取り直す——止めると、その GitHub では
-    /whose-turn が丸ごと走らない。取り直した物には assigneeKindsUnknown の印を付ける"""
+    """open な PR か issue の全件。assignedActors のない GitHub では種別なしで取り直す——止めると、その GitHub では
+    /whose-turn が丸ごと走らない。取り直したものには assigneeKindsUnknown の印を付ける"""
     try:
         return fetch_all(query, owner, name, field, optional={turn.KINDS_FIELD})
     except MissingField:
@@ -334,7 +334,7 @@ def to_owners(pr, rows):
 
 
 def received_at(pr, who):
-    """その人がこの PR を受けた日。作者は作成日、ほかは assign された日（履歴に無ければ None）。
+    """その人がこの PR を受けた日。作者は作成日、ほかは assign された日（履歴になければ None）。
     作者が自分を assign した日へ寄せない——自分で書いた PR の待ちは assign で始まらない。"""
     return pr["createdAt"] if who == login(pr["author"]) else assigned_at(pr, who)
 
@@ -354,10 +354,10 @@ def pr_balls(pr):
     """[(誰のターンか, 種別, いつから)]。形式上の状態と会話の状態を別々に出し、同じ人は呼び出し側でまとめる。"""
     rows = to_owners(pr, formal_rows(pr))
     conv = conversation_balls(pr)
-    # awaiting_review は、持ち主に他の行が 1 本も無いときだけ残す——既にある行に足すと merge_rows が since を
+    # awaiting_review は、持ち主に他の行が 1 本もないときだけ残す——既にある行に足すと merge_rows が since を
     # min() で倒し、直近に動かした PR の日数が依頼日まで引き戻されて放置に見える（実測 2026-08-26・
     # IL-SW-AI/guided-resolver: 無条件に積むと #1207 が 4 日 → 29 日、#1450 が 2 日 → 4 日になった）。
-    # 持ち主へ写した後で見る——写す前の名義（作者）で見ると、受けた人の行が有っても無いことになる
+    # 持ち主へ写した後で見る——写す前の名義（作者）で見ると、受けた人の行が有ってもないことになる
     busy = {who for who, kind, _ in rows + conv if kind != "awaiting_review"}
     rows = [r for r in rows if r[1] != "awaiting_review" or r[0] not in busy]
     return not_before_received(pr, rows + conv)
@@ -411,7 +411,7 @@ def formal_rows(pr):
     if not pending and not rows:
         if pr["reviewDecision"] == "APPROVED":
             rows.append((author, "merge", last_review(lambda r: r["state"] == "APPROVED") or created))
-        # reviewDecision はレビューが 1 件も無い間 null で、Bot の COMMENTED が 1 件付いた
+        # reviewDecision はレビューが 1 件もない間 null で、Bot の COMMENTED が 1 件付いた
         # 瞬間に REVIEW_REQUIRED になる（実測 2026-08-23・IL-SW-AI/guided-resolver: レビュー 0 件の
         # #1478 は null、Copilot の COMMENTED だけ付いた #1476 は REVIEW_REQUIRED）。null を
         # unclassified に落とすと、立てたばかりの PR が unrequested ではなく最上段に出る
@@ -448,7 +448,7 @@ def formal_rows(pr):
 
 
 def requested_at(pr, who):
-    """その依頼先に最後にレビューを依頼した日時。履歴に無ければ None"""
+    """その依頼先に最後にレビューを依頼した日時。履歴になければ None"""
     return latest(
         e["createdAt"]
         for e in pr["timelineItems"]["nodes"]
@@ -458,7 +458,7 @@ def requested_at(pr, who):
 
 
 def back_to_draft_at(pr):
-    """draft の PR を最後に draft へ戻した日時。draft でないか、戻した記録が無ければ None"""
+    """draft の PR を最後に draft へ戻した日時。draft でないか、戻した記録がなければ None"""
     if not pr["isDraft"]:
         return None
     return latest(e["createdAt"] for e in pr["timelineItems"]["nodes"] if e["__typename"] == "ConvertToDraftEvent")
@@ -467,8 +467,8 @@ def back_to_draft_at(pr):
 def before_draft(pr, at):
     """draft の PR で、その日時が最後に draft へ戻した時以前か。戻す前の依頼・頼みは「直すから待って」で止まっている——
     GitHub は draft へ戻してもレビュー依頼を消さないので、数えると作者が直している最中の PR がレビュアーの自分の番に
-    出続ける。戻した記録の無い draft（最初から draft）では偽——draft の間に付けた依頼は作者が意図して出した「今見て
-    ほしい」の合図（GitHub は CODEOWNERS への依頼を ready for review にした時に出すので、draft の間の依頼は人が付けた物。
+    出続ける。戻した記録のない draft（最初から draft）では偽——draft の間に付けた依頼は作者が意図して出した「今見て
+    ほしい」の合図（GitHub は CODEOWNERS への依頼を ready for review にした時に出すので、draft の間の依頼は人が付けたもの。
     実測 2026-10-28・IL-SW-AI/guided-resolver #2233: draft のまま設計書のレビューを頼まれ、レビュアーの一覧に出なかった）"""
     back = back_to_draft_at(pr)
     return bool(back) and at <= back
@@ -476,8 +476,8 @@ def before_draft(pr, at):
 
 def counted_requests(pr):
     """ターンに数えるレビュー依頼の依頼先（reviewer() の値。Bot 宛は除く）。draft へ戻した記録のある PR では、最後に戻した
-    時より後に出た依頼だけ——依頼の日時が履歴に無い物は戻す前の物と区別できないので数えない（作者の draft のまま残す）。
-    戻した記録が無ければ全部数える。履歴が切れて戻した記録を取りこぼすと戻す前の依頼まで数えるので、その PR は
+    時より後に出た依頼だけ——依頼の日時が履歴にないものは戻す前のものと区別できないので数えない（作者の draft のまま残す）。
+    戻した記録がなければ全部数える。履歴が切れて戻した記録を取りこぼすと戻す前の依頼まで数えるので、その PR は
     limits と limited に出る"""
     asked = [w for w in (reviewer(rq["requestedReviewer"]) for rq in pr["reviewRequests"]["nodes"]) if w]
     back = back_to_draft_at(pr)
@@ -497,7 +497,7 @@ def turn_posts(pr, who):
     """その人のターンを決める発言。依頼された人のターンは依頼した時点で始まるので、依頼より前の発言と、依頼の後に
     本人が解決済みスレッドに書いた発言は数えない。依頼より前の本人の発言（変更要求の本文など）や、解決済みの
     スレッドの「確認しました」で相手待ちに下げると、再依頼した PR が依頼した側にもされた側にも相手のターンに
-    なり、誰の自分の番にも出ない（実測 #1843）。依頼の日時が履歴に無ければ全部の発言で見る"""
+    なり、誰の自分の番にも出ない（実測 #1843）。依頼の日時が履歴になければ全部の発言で見る"""
     posts = posts_of_pr(pr)
     since = review_since(pr, who)
     if since is None:
@@ -509,11 +509,11 @@ def turn_posts(pr, who):
 def recall_since(pr, who):
     """その人の呼び戻し（recall）のターンが始まった日時。立たなければ None。
 
-    レビューを出した人（持ち主でなく、数えるレビュー依頼も無い人）の最後の発言（本文の無いレビューも含む）の後に、
+    レビューを出した人（持ち主でなく、数えるレビュー依頼もない人）の最後の発言（本文のないレビューも含む）の後に、
     head commit が新しくなり、持ち主がコメント・レビュー・スレッドでその人を @ で呼んだら、そのターン。始まりは push と、
-    その後の最初の呼びかけの遅い方。依頼のボタンを使わずに承認を頼まれた PR が、誰の自分の番にも出なかった
+    その後の最初のメンションの遅い方。依頼のボタンを使わずに承認を頼まれた PR が、誰の自分の番にも出なかった
     （実測 2026-10-30・IL-SW-AI/guided-resolver #2131）。push を条件に入れるのは、直す前の「先にお知らせ」
-    （#2181）を見直しの頼みに数えないため。push の時刻は GitHub の記録に無いので、head commit の時刻で見る——
+    （#2181）を見直しの頼みに数えないため。push の時刻は GitHub の記録にないので、head commit の時刻で見る——
     前に作った commit を後で push すると時刻が古く、呼び戻しを取りこぼす向きにずれる。最後のレビューが承認の人にも立てる
     （承認の後の push で承認し直しを頼む形。Gerrit の attention set も、作者の返事でレビュアー全員をターンに戻す）。draft の PR
     でも立てる（draft の間に出した依頼を「今見てほしい」と数えるのと同じ）"""
@@ -563,7 +563,7 @@ def conversation_balls(pr):
     rows = []
     # 下書きのレビューは相手を待たせないが、送れるのは書いた本人だけ。行を立てないと、
     # 依頼が既に消えている PR では 16 件書いたまま誰の一覧にも出ない。持ち主が書いた下書きは
-    # pr_balls の「まだ行が無い」判定で持ち主の行に数える——awaiting_review を足すと merge_rows が
+    # pr_balls の「まだ行がない」判定で持ち主の行に数える——awaiting_review を足すと merge_rows が
     # since を依頼日へ倒し、書きかけを送るだけの PR が放置に見える。段は届いていない下書きの段 2
     draft = pr.get("pendingReview")
     if draft:
@@ -666,7 +666,7 @@ def tier(pr, who, kinds, reviewers, waiting, shared=False):
     # 動かせるのは本人だけで、相手待ちと同じ段に入れると本当のボールが沈む
     if set(kinds) <= HANDOFF:
         return 2
-    # 依頼中の持ち主は相手が返すまで手が無い。waiting は「最後に発言したのが本人」で判定するので、
+    # 依頼中の持ち主は相手が返すまで手がない。waiting は「最後に発言したのが本人」で判定するので、
     # 依頼を出しただけでまだ誰も発言していない PR では立たず、既定の 0（自分の番）に落ちる
     if kinds == ["awaiting_review"]:
         return 3
@@ -704,7 +704,7 @@ def merge_rows(rows):
 
 
 def check_time(c):
-    # 実行中の再実行には completedAt が無い。時刻の無いものを最新に倒さないと古い失敗が残る
+    # 実行中の再実行には completedAt がない。時刻のないものを最新に倒さないと古い失敗が残る
     return c.get("completedAt") or c.get("createdAt") or "\uffff"
 
 
@@ -761,7 +761,7 @@ def turn_threads(pr, who):
 
 def intro_line(body):
     """本文の最初の 1 文。見出し・空行・HTML コメント・コードブロックを飛ばし、句点か行末で
-    切る。無ければ空。"""
+    切る。なければ空。"""
     text = re.sub(r"<!--.*?-->", "", body or "", flags=re.S)
     text = text.split("<!--", 1)[0]  # 閉じていないコメントは以降を捨てる（テンプレートの残骸）
     fenced = False
@@ -806,7 +806,7 @@ def pr_facts(pr, who=None, targets=None, repo="", intro=False):
     counted = counted_requests(pr)
     if counted:
         facts.append("レビュー依頼: " + ", ".join(sorted(counted)))
-    # draft の PR で数えない依頼（最後に draft へ戻す前の物か、日時が履歴に無い物）。依頼先には相手の番にも出ない
+    # draft の PR で数えない依頼（最後に draft へ戻す前のものか、日時が履歴にないもの）。依頼先には相手の番にも出ない
     held = sorted(
         w for w in (reviewer(rq["requestedReviewer"]) for rq in pr["reviewRequests"]["nodes"]) if w and w not in counted
     )
@@ -899,7 +899,7 @@ def pr_facts(pr, who=None, targets=None, repo="", intro=False):
         )
     recall = recall_since(pr, who) if who else None
     if recall:
-        facts.append(f"{who} の最後の発言の後に push と @ の呼びかけ（{local_time(recall)}）")
+        facts.append(f"{who} の最後の発言の後に push と @ のメンション（{local_time(recall)}）")
     facts += review_state_fact(pr, who)
     facts += last_speaker_facts(pr, who)
     facts += stale_reference_facts(pr, targets, repo)
@@ -988,7 +988,7 @@ def last_speaker_facts(pr, who):
     author = login(pr["author"])
     cut_off = any(truncated(c, w, "") for c, w in post_conns(pr))
     for target in sorted(owing - {who}, key=str):
-        # 本文の無いレビュー（承認だけなど）も、その PR に居た印
+        # 本文のないレビュー（承認だけなど）も、その PR に居た印
         spoke = latest(
             [said.get(target)] + [r["submittedAt"] for r in pr["reviews"]["nodes"] if login(r["author"]) == target]
         )
@@ -996,15 +996,15 @@ def last_speaker_facts(pr, who):
             facts.append(f"{target} は {local_time(spoke)} 以降 発言なし")
             continue
         if target == author and not answerable(pr["author"]):
-            continue  # 返答できない作者は催促の宛先にならない（Bot は発言にも数えないので、いつも「発言が無い」になる）
+            continue  # 返答できない作者は催促の宛先にならない（Bot は発言にも数えないので、いつも「発言がない」になる）
         # 一度も発言していない人は、受けた日から黙っている
         received = received_at(pr, target)
-        # 取れた窓の外に発言か受けた日が残っていれば、無いと言えるのは見た範囲だけ。作者は作成日に本文を
-        # 書いているので、この PR で発言が無いとは言えない（「作成日 以降 発言なし」だけで真）
+        # 取れた窓の外に発言か受けた日が残っていれば、ないと言えるのは見た範囲だけ。作者は作成日に本文を
+        # 書いているので、この PR で発言がないとは言えない（「作成日 以降 発言なし」だけで真）
         if cut_off or (received is None and timeline_cut(pr)):
-            tail = "（見た範囲で発言が無い）"
+            tail = "（見た範囲で発言がない）"
         else:
-            tail = "" if target == author else "（この PR で発言が無い）"
+            tail = "" if target == author else "（この PR で発言がない）"
         facts.append(f"{target} は {local_time(received or pr['createdAt'])} 以降 発言なし{tail}")
     return facts
 
@@ -1017,7 +1017,7 @@ def stale_reference_facts(pr, targets, repo):
     上限を PR #1452 へ委ねており、行き先が止まればこの PR の指摘ごと止まる）。
 
     絞りは 2 つ。解決済みスレッドは追跡の合意が済んでいるので見ない。この PR より前からある
-    行き先も見ない——元からある追跡先で、参照しただけで動く義務は無い。この PR のレビュー中に
+    行き先も見ない——元からある追跡先で、参照しただけで動く義務はない。この PR のレビュー中に
     立った行き先だけが「逃がした先」で、それが止まっているのは指摘が落ちた印。"""
     if not targets:
         return []
@@ -1043,7 +1043,7 @@ def stale_reference_facts(pr, targets, repo):
     ]
 
 
-# ---- 呼びかけ -------------------------------------------------------------------
+# ---- メンション -------------------------------------------------------------------
 
 
 def posts_of_issue(issue):
@@ -1084,9 +1084,9 @@ def issue_refs(text, repo):
 def unverified_replies(pr, who):
     """本文コメントで who が呼ばれ、その後に who が発言しているもの。返したかは見ていない。
 
-    呼びかけは「後に本人の発言があれば返した」で倒している。スレッドと違い本文コメントは
+    メンションは「後に本人の発言があれば返した」で倒している。スレッドと違い本文コメントは
     返信が紐づかないので、別の話で発言しただけでも返したことになる。ここは機械では決められ
-    ないので、件数と在り処だけ出して読む側が見に行けるようにする（黙って倒したままにすると、
+    ないので、件数とあり処だけ出して読む側が見に行けるようにする（黙って倒したままにすると、
     見ていないことが報告のどこにも残らない）。"""
     posts = [p for p in posts_of_pr(pr) if not is_bot(p["author"])]
     body = {c["id"] for c in pr["comments"]["nodes"]}
@@ -1112,7 +1112,7 @@ def excerpt(body, who, width=60):
 
 
 def unanswered(posts, known=()):
-    """{呼ばれた login: 材料}。その後に本人のコメントがあれば外す。材料は最初の未返信の呼びかけのもの。
+    """{呼ばれた login: 材料}。その後に本人のコメントがあれば外す。材料は最初の未返信のメンションのもの。
 
     login は大文字小文字を区別せず突き合わせる。キーは、この PR の発言者か known（呼ぶ側が知っている login）に
     いればその正しい綴りで、いなければ本文に打たれたまま。"""
@@ -1140,8 +1140,8 @@ def unanswered(posts, known=()):
 
 
 def pr_unanswered(pr, known=()):
-    """PR の呼びかけ（unanswered）。draft へ戻した PR では、戻した後にも返していない呼びかけがある人は、その最初の物を
-    材料にする——戻す前の呼びかけが残ったまま戻した後に新しく頼まれると、最初の 1 件だけでは before_draft が真になり、
+    """PR のメンション（unanswered）。draft へ戻した PR では、戻した後にも返していないメンションがある人は、その最初のものを
+    材料にする——戻す前のメンションが残ったまま戻した後に新しく頼まれると、最初の 1 件だけでは before_draft が真になり、
     後の頼みの本文も読む側に届かない"""
     posts = posts_of_pr(pr)
     # 戻した後の発言だけで呼ぶ回も、PR 全体の発言者の綴りで突き合わせる（@Bob と bob を 2 人にしない）
@@ -1151,14 +1151,14 @@ def pr_unanswered(pr, known=()):
     if back:
         for who, info in unanswered([q for q in posts if q["at"] > back], known).items():
             out = {k: v for k, v in out.items() if not same_login(k, who)}
-            # 直前の発言は戻す前の物も含めて見る（戻した後の最初の呼びかけで「直前はあなたの発言」を落とさない）
+            # 直前の発言は戻す前のものも含めて見る（戻した後の最初のメンションで「直前はあなたの発言」を落とさない）
             prev = latest_human_post([q for q in posts if q["at"] < info["since"]])
             out[who] = {**info, "reply_to_own": bool(prev) and same_login(login(prev["author"]), who)}
     return out
 
 
 def participants(node):
-    """PR・issue の作者・assignee・レビューを頼まれた人。呼びかけの login の正しい綴りを引くのに使う"""
+    """PR・issue の作者・assignee・レビューを頼まれた人。メンションの login の正しい綴りを引くのに使う"""
     asked = (reviewer(rq["requestedReviewer"]) for rq in node.get("reviewRequests", {}).get("nodes", []))
     return [login(node.get("author")), *map(login, assignee_nodes(node)), *asked]
 
@@ -1198,7 +1198,7 @@ def timeline_cut(item):
 
 
 def post_conns(pr):
-    """発言を運ぶ接続（posts_of_pr が読む物）と、上限の行に出す名前"""
+    """発言を運ぶ接続（posts_of_pr が読むもの）と、上限の行に出す名前"""
     conns = [
         (pr["reviews"], "レビュー"),
         (pr["comments"], "コメント"),
@@ -1235,7 +1235,7 @@ def limits_of_issue(issue):
 
 
 def fill_reactions(waits):
-    """呼びかけ候補の投稿に、呼ばれた本人がリアクションしているかを埋める。戻り値は上限到達の行。"""
+    """メンション候補の投稿に、呼ばれた本人がリアクションしているかを埋める。戻り値は上限到達の行。"""
     ids = sorted({info["post_id"] for _, info, _ in waits})
     reactors, limits = {}, []
     for start in range(0, len(ids), 50):
@@ -1287,15 +1287,15 @@ def parser():
     ap.add_argument(
         "--materials",
         action="store_true",
-        help="末尾に、呼びかけの投稿と、返すターンがあるスレッドの最後の発言の全文を判定の材料として付ける（印より下は貼らない前提。gh で読み直さずに済む）",
+        help="末尾に、メンションの投稿と、返すターンがあるスレッドの最後の発言の全文を判定の材料として付ける（印より下は貼らない前提。gh で読み直さずに済む）",
     )
     ap.add_argument(
         "--json",
         action="store_true",
         help="「自分の番」の PR だけを機械が読む JSON で出す（番号・URL・タイトル・head のブランチ・役割・日数）。"
         "集合と並びは報告の「自分の番」のセクションと同じ。limited に、判定に使う材料（コメント・レビュー・スレッド・チェック・"
-        "履歴）が走査の上限に当たった open な PR の番号（自分の番かの判定が取りこぼしで外れうる物。prs に無い物も含む）。"
-        "--materials・--all・--out と一緒に使え、報告と同じ中身（人ごとのセクション・呼びかけ・担当 issue・上限・見ていないもの・材料）を鍵で出す",
+        "履歴）が走査の上限に当たった open な PR の番号（自分の番かの判定が取りこぼしで外れうるもの。prs にないものも含む）。"
+        "--materials・--all・--out と一緒に使え、報告と同じ中身（人ごとのセクション・メンション・担当 issue・上限・見ていないもの・材料）を鍵で出す",
     )
     outfile.add_flag(ap)
     return ap
@@ -1407,7 +1407,7 @@ def report(a):
                 f"{indent}  #{item['number']:<5} {local_time(info['since'], '%Y-%m-%d')} から {days(info['since']):>3} 日  {cut(item['title'], 56)}"
             )
             lines.append(f"{indent}    {item['url']}")
-            # PR の呼びかけには役割の行を添える。読む側がその番号を自分の番へ移すとき、役割を引き直さずに済む
+            # PR のメンションには役割の行を添える。読む側がその番号を自分の番へ移すとき、役割を引き直さずに済む
             if is_pr:
                 lines += [f"{indent}    {f}" for f in role_facts(item, who)]
             lines.append(
@@ -1430,7 +1430,7 @@ def report(a):
     # 自分の番か・誰のスレッドかなどの見出しの外の値（日数・役割・URL・数）は、ここで構造に組んでから出す。
     # --json は全部を構造で、文の報告は同じ値から人向けに組む（docs/standards/machine-readable-values.md の決まり 1）
     people = sorted({w for w, _ in balls}, key=str) if a.all else [me]
-    # 呼びかけは古い順。ここで一度並べ、絞った部分集合も同じ順のまま使う
+    # メンションは古い順。ここで一度並べ、絞った部分集合も同じ順のまま使う
     waits_all = sorted(pr_waits + issue_waits, key=lambda w: w[1]["since"])
     waits = waits_all if a.all else [w for w in waits_all if same_login(w[0], me)]
     asg = [i for i in issues if me in assigned_people(i)]
@@ -1461,7 +1461,7 @@ def report(a):
         + (ISSUE_KINDS_NOT_SEEN if bot_only is None else ""),
         teams=f"（該当 {teams} 件）",
         unverified=(
-            "\n    該当 {} 件（返したことにしている分の在り処）: {}".format(
+            "\n    該当 {} 件（返したことにしている分のあり処）: {}".format(
                 sum(unverified.values()),
                 " ".join(f"#{n}" for n in sorted(unverified)),
             )
@@ -1482,7 +1482,7 @@ def report(a):
                 "author": author,
                 "role": role_key(p, who),
                 "days": days(since),
-                # 文の報告の各行の下に並ぶ事実の行（人向けの文。読む側が写す物で、語で分岐しない）
+                # 文の報告の各行の下に並ぶ事実の行（人向けの文。読む側が写すもので、語で分岐しない）
                 "facts": pr_facts(p, who, targets, repo, intro=intro),
             }
             if intro and author != who:
@@ -1509,9 +1509,9 @@ def report(a):
                 "reply_to_own": bool(info["reply_to_own"]),
                 "reacted": bool(info["reacted"]),
                 "referenced_by_open_prs": refs,
-                # PR の呼びかけの役割（sections の role と同じ決め方）。issue には PR の役割が無いので null
+                # PR のメンションの役割（sections の role と同じ決め方）。issue には PR の役割がないので null
                 "role": role_key(item, who) if kind == "pr" else None,
-                # draft の PR で、最後に draft へ戻した時以前の呼びかけか。戻す前のレビューの頼みは、作者が直している間は
+                # draft の PR で、最後に draft へ戻した時以前のメンションか。戻す前のレビューの頼みは、作者が直している間は
                 # 返さなくてよい（中身がレビューの頼みかは読む側が決める）。issue は false
                 "before_draft": kind == "pr" and before_draft(item, info["since"]),
             }
@@ -1539,7 +1539,7 @@ def report(a):
                 }
                 for t, since, n in pr_rows(me) if t in MINE
             ],
-            # 走査の上限に当たった open な PR の番号（prs に無い物も含む）。自分の番かの判定が取りこぼしで外れうる。
+            # 走査の上限に当たった open な PR の番号（prs にないものも含む）。自分の番かの判定が取りこぼしで外れうる。
             # 判定に効かないリアクションの上限は入れない
             "limited": sorted(limited),
             "all": bool(a.all),
@@ -1557,7 +1557,7 @@ def report(a):
                 }
                 for who in people
             ],
-            # 返していない呼びかけ（古い順）。--materials なら text に投稿の全文（1500 字まで）
+            # 返していないメンション（古い順）。--materials なら text に投稿の全文（1500 字まで）
             "waits": [wait_item(*w) for w in waits],
             # 担当 issue（me の分。文の報告は --all のときは出さない）
             "assigned_issues": [
@@ -1616,7 +1616,7 @@ def report(a):
                     continue
                 print(f"  {who} — {len(rows)} 件")
                 print("\n".join(pr_lines(who, rows, "  ", intro=key == "mine")))
-        print("\n## 返していない呼びかけ")
+        print("\n## 返していないメンション")
         for who in sorted({w for w, _, _ in waits_all}):
             mine = [w for w in waits_all if w[0] == who]
             print(f"  {who} — {len(mine)} 件")
@@ -1627,8 +1627,8 @@ def report(a):
             bucket = [r for r in rows if keep(r[0])]
             print(f"\n## {title} — PR {len(bucket)} 件")
             print("\n".join(pr_lines(me, bucket, intro=key == "mine")))
-        # PR と issue は番号が 1 本なので、呼びかけは種別で分けずに古い順に並べる
-        print(f"\n## 返していない呼びかけ — {len(waits)} 件")
+        # PR と issue は番号が 1 本なので、メンションは種別で分けずに古い順に並べる
+        print(f"\n## 返していないメンション — {len(waits)} 件")
         print("\n".join(wait_lines(waits)))
         print(f"\n## 担当 issue — {len(asg)} 件")
         print("\n".join(issue_lines(asg)))

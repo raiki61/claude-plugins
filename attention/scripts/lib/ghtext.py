@@ -4,7 +4,7 @@
 緩く、`@bob` が `@bob-smith` にも当たっていた。2026-10-19 の見渡し）。読み方はここに 1 つだけ置く。
 """
 
-# この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/ghtext.py、写しは works-dispatch/dispatch/vendor/lib/ghtext.py。
+# この本文は複数のプラグインに写しである。正本は attention/scripts/lib/ghtext.py、写しは works-dispatch/dispatch/vendor/lib/ghtext.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/ghtext.py。
 
 import re
@@ -20,8 +20,8 @@ def is_bot(actor):
     return (actor or {}).get("__typename") == "Bot"
 
 
-# GFM のコードブロックの囲みは ``` と ~~~ の両方。行の頭（リストの中なら 4 つ以上の字下げも在る）で開き、開いた囲みと
-# 同じ文字だけの行で閉じる。閉じが無ければ文の終わりまで。行の頭に限らないと、文の中の 2 つの ~~~（ありがとう~~~）の
+# GFM のコードブロックの囲みは ``` と ~~~ の両方。行の頭（リストの中なら 4 つ以上の字下げもある）で開き、開いた囲みと
+# 同じ文字だけの行で閉じる。閉じがなければ文の終わりまで。行の頭に限らないと、文の中の 2 つの ~~~（ありがとう~~~）の
 # 間を消す。``` の後ろに ` を含む行（```npm test``` は失敗）は囲みでなく行内のコード（GFM の決まり）。閉じは開きと
 # 同じ字で開き以上の長さ。行末の \r も許す——GitHub の画面で書いた本文は改行が \r\n で、閉じが見つからないと
 # 囲みの後ろを全部消す（3 巡目の直しの戻り。実測）
@@ -30,7 +30,7 @@ _FENCE = re.compile(r"^[ \t]*(`{3,}(?=[^`\n]*$)|~{3,})(?:.*?^[ \t]*\1(?:(?<=`)`*
 _INLINE = re.compile(r"`[^`\n]*`")
 _QUOTE = re.compile(r"^[ \t]*>.*$", re.M)
 _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-# GitHub の login は英数字とハイフン。メールアドレスの @ と @org/team は除く。末尾の lookahead が無いと
+# GitHub の login は英数字とハイフン。メールアドレスの @ と @org/team は除く。末尾の lookahead がないと
 # @org/team を org/tea... まで後退して拾い、@bob-smith を @bob と読む
 _MENTION = re.compile(
     r"(?<![A-Za-z0-9_.@/])@([A-Za-z0-9][A-Za-z0-9_-]*)(?![A-Za-z0-9_/-])"
@@ -43,8 +43,8 @@ _REF_RE = re.compile(_REF)
 
 
 def clean(text):
-    """呼びかけと参照を数える用。コードブロック・インラインコード・引用を落とし、リンクは表示の文字だけ残す。
-    コードの中の @name や #12 を呼びかけ・参照に数えない。"""
+    """メンションと参照を数える用。コードブロック・インラインコード・引用を落とし、リンクは表示の文字だけ残す。
+    コードの中の @name や #12 をメンション・参照に数えない。"""
     return _LINK.sub(r"\1", _QUOTE.sub("", _INLINE.sub("", _FENCE.sub("", text or ""))))
 
 
@@ -59,12 +59,12 @@ def readable(text):
 
 
 def mentions(text):
-    """本文が呼びかけている login の集合（コード・引用の中は数えない）。"""
+    """本文がメンションしている login の集合（コード・引用の中は数えない）。"""
     return set(_MENTION.findall(clean(text)))
 
 
 def mentioned(text, who):
-    """本文が who を呼びかけているか。GitHub の login は大文字小文字を区別しない（@Bob は bob を呼んでいる）"""
+    """本文が who をメンションしているか。GitHub の login は大文字小文字を区別しない（@Bob は bob を呼んでいる）"""
     return bool(who) and who.casefold() in {m.casefold() for m in mentions(text)}
 
 

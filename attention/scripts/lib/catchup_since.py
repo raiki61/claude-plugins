@@ -21,7 +21,7 @@ BASE_PRS_SHOWN = 3       # 取り込み先のブランチの PR を出す数（G
 SINCE_COMMIT_CAP = 20    # gh 経路で file を取る commit の上限（新しい方から）
 SINCE_FILE_CAP = 20      # 変わった file を並べる行数の上限
 GH_FILES_CAP = 300       # gh api の commits/{sha} が返す files の上限。ちょうど届いたら切れている
-# gh api の files[].status を git の 1 文字に寄せる。無い値は頭文字（大文字）で出す
+# gh api の files[].status を git の 1 文字に寄せる。ない値は頭文字（大文字）で出す
 STATUS_LETTER = {"modified": "M", "added": "A", "removed": "D", "renamed": "R", "copied": "C",
                  "changed": "T", "unchanged": "U"}
 COMMIT_FILES_JQ = ".files[]|[.status,.filename]|@tsv"
@@ -32,7 +32,7 @@ SUGGESTED_WHY = {(True, True): "発言あり・commit 者", (True, False): "こ�
 
 def base_lines(node, me):
     """取り込み先が既定ブランチでない PR の、そのブランチとブランチの PR の行。既定と同じなら空。既定が分からなければ
-    （baseRepository が無い）比べられないので空。fork からの同名のブランチの PR（isCrossRepository）は
+    （baseRepository がない）比べられないので空。fork からの同名のブランチの PR（isCrossRepository）は
     そのブランチの PR ではない。GraphQL は古い順なので新しい 5 件を取り、新しい順に並べる（長寿のブランチは同名の
     PR を何十件も持つ——最古の 5 件では今 open のものが窓に入らない。実測: release ブランチで 748 件）。"""
     base, default = node.get("baseRefName"), catchup_fetch.default_branch(node)
@@ -40,7 +40,7 @@ def base_lines(node, me):
         return []
     ref = node.get("baseRef")
     if ref is None:
-        # ブランチが消えているので、そのブランチの PR は分からない（「無い」とは言えない）
+        # ブランチが消えているので、そのブランチの PR は分からない（「ない」とは言えない）
         return [f"  取り込み先: {base}（ブランチは消えている）"]
     out = [f"  取り込み先: {base}（既定 {default} ではない）"]
     assoc = ref.get("associatedPullRequests") or {}
@@ -52,7 +52,7 @@ def base_lines(node, me):
                    f"・作者 {catchup_judge.me_or(catchup_judge.name_of(p.get('author')), me)}")
     see = f"gh pr list --head {base} --state all で見る"
     if not prs:
-        out.append("  そのブランチの PR: 無い" if not total else
+        out.append("  そのブランチの PR: ない" if not total else
                    f"  そのブランチの PR: 新しい {len(fetched)} 件は fork の同名のブランチの分（全 {total} 件。{see}）")
     elif total > len(prs):
         out.append(f"  （そのブランチの PR は他に {total - len(prs)} 件。fork の分も含む。{see}）")
@@ -79,7 +79,7 @@ def commit_window(node):
 
 def since_base(anchor, node):
     """「私の痕跡以降」の基準の commit。(oid, 近似か) か None。痕跡が commit を指していれば（レビュー・
-    スレッドの最初の発言・push）それを厳密に使う。本文コメントとスレッドへの返信には commit が無いので、
+    スレッドの最初の発言・push）それを厳密に使う。本文コメントとスレッドへの返信には commit がないので、
     その時刻以前の最新の commit で置く（近似。rebase や merge で前後していればずれる）。発言が取った
     commit の全部より前なら基準を置けない。"""
     if anchor.get("oid"):
@@ -92,8 +92,8 @@ def since_base(anchor, node):
 
 def since_commits(node, base_oid):
     """基準より後ろの commit を allCommits の並び（古い→新しい）で切る。戻り値は (作者側の oid の列,
-    取り込みの数, 基準が nodes に無いか)。parents が 2 つ以上の commit は取り込み（base の merge 等）で、
-    file を取ると base 側の変更が全部混ざるので数だけ数える。基準が nodes に無いのは、履歴が書き換えられた
+    取り込みの数, 基準が nodes にないか)。parents が 2 つ以上の commit は取り込み（base の merge 等）で、
+    file を取ると base 側の変更が全部混ざるので数だけ数える。基準が nodes にないのは、履歴が書き換えられた
     （rebase / amend）か、窓（last:100）より古いか——どちらかは呼び手が総数で見分ける。"""
     cs, _ = commit_window(node)
     idx = next((i for i, c in enumerate(cs) if c["oid"] == base_oid), None)
@@ -149,8 +149,8 @@ def since_files_gh(oids, get):
 
 
 def collect_since(node, anchor, get_git, get_gh):
-    """「私の痕跡以降に変わった file」の材料。anchor は私の痕跡（find_anchor の mine）。get_git(base, head)
-    は手元の経路（無ければ None）、get_gh(sha) は gh の経路（1 commit の TSV か None）——検査で差し替える口。
+    """「私の痕跡以降に変わった file」の入力データ。anchor は私の痕跡（find_anchor の mine）。get_git(base, head)
+    は手元の経路（なければ None）、get_gh(sha) は gh の経路（1 commit の TSV か None）——検査で差し替える口。
     基準を置けなければ None。戻り値の dict は render_since と since_unseen が読む。"""
     nodes, total = commit_window(node)
     truncated = total > len(nodes)
@@ -160,7 +160,7 @@ def collect_since(node, anchor, get_git, get_gh):
     found = since_base(anchor, node)
     if not found:
         if not truncated:
-            return None  # 発言が最初の commit より前——全 file が対象で、材料として役に立たない
+            return None  # 発言が最初の commit より前——全 file が対象で、入力データとして役に立たない
         since["outside"] = True  # 窓の中に基準を置けない。古い側に有るかは取っていない
         return since
     base, approx = found
@@ -183,7 +183,7 @@ def collect_since(node, anchor, get_git, get_gh):
 
 
 def render_since(since):
-    """「私の痕跡以降に変わった file」のセクション。基準が窓の外か履歴に無ければ、その 1 行だけ。"""
+    """「私の痕跡以降に変わった file」のセクション。基準が窓の外か履歴になければ、その 1 行だけ。"""
     out = []
     w = out.append
     if since["outside"] or since["rewritten"]:
@@ -193,7 +193,7 @@ def render_since(since):
             w(f"  基準（{since['base'] or '私の痕跡の時点'}）は取った新しい {got} 本より前（commit {total} 本中）。"
               "履歴の書き換えかどうかは分からず、古い方の commit は見ていない")
         else:
-            w(f"  基準の commit {since['base']} は今の head の履歴に無い（履歴が書き換えられた）。"
+            w(f"  基準の commit {since['base']} は今の head の履歴にない（履歴が書き換えられた）。"
               "git range-diff で見る")
         return out
     files = since["files"]
@@ -226,7 +226,7 @@ def since_unseen(since):
 
 def fetch_stacked(owner, name, node):
     """このブランチを base にする open PR（積まれている先）。fork の PR と既定ブランチ自身では探さない——
-    fork のブランチは base リポジトリの --base に無く、既定ブランチを base にする PR は全部になる。gh が失敗すれば None（「積まれた PR は無い」の () と分ける）。"""
+    fork のブランチは base リポジトリの --base になく、既定ブランチを base にする PR は全部になる。gh が失敗すれば None（「積まれた PR はない」の () と分ける）。"""
     if catchup_fetch.fork_of(node, owner, name) is not None or node.get("headRefName") == catchup_fetch.default_branch(node):
         return ()
     got = catchup_fetch.gh_try("pr", "list", "-R", f"{owner}/{name}", "--base", node["headRefName"],

@@ -99,12 +99,12 @@ def when(entry):
 
 
 def named_dirs(env, extra=()):
-    """足すと言われた設定のフォルダ（ATTENTION_REFLECT_CONFIG_DIRS と --config-dir）。在るかは見ない。"""
+    """足すと言われた設定のフォルダ（ATTENTION_REFLECT_CONFIG_DIRS と --config-dir）。あるかは見ない。"""
     return [p.strip() for p in (env.get(DIRS_ENV) or "").split(os.pathsep) if p.strip()] + list(extra)
 
 
 def config_dirs(env, extra=()):
-    """今の設定のフォルダと、足すと言われたフォルダ（在るものだけ、重なりを除いて）。"""
+    """今の設定のフォルダと、足すと言われたフォルダ（あるものだけ、重なりを除いて）。"""
     out, seen = [], set()
     for p in [claude_auth.config_dir(env), *named_dirs(env, extra)]:
         path = pathlib.Path(os.path.expanduser(p.strip()))
@@ -120,21 +120,21 @@ def config_dirs(env, extra=()):
 
 
 def dir_notes(env, dirs, extra=()):
-    """読む設定のフォルダの欠け。足すと言われたのに無いフォルダと、在るのに読んでいないフォルダと、読んでいるかを
+    """読む設定のフォルダの欠け。足すと言われたのにないフォルダと、あるのに読んでいないフォルダと、読んでいるかを
     確かめられなかったフォルダの注記の文。
 
-    在るのに読んでいないフォルダは、ホームの `.claude*` のうち会話の記録（projects/）を持つ物。アカウントを
+    あるのに読んでいないフォルダは、ホームの `.claude*` のうち会話の記録（projects/）を持つもの。アカウントを
     足しても ATTENTION_REFLECT_CONFIG_DIRS を書き足し忘れると、その会話が黙って数えられない"""
     notes = []
     gone = [p for p in named_dirs(env, extra) if not pathlib.Path(os.path.expanduser(p)).is_dir()]
     if gone:
-        notes.append("読むと言われた設定のフォルダが無い: " + "・".join(home_short(os.path.expanduser(p)) for p in gone))
+        notes.append("読むと言われた設定のフォルダがない: " + "・".join(home_short(os.path.expanduser(p)) for p in gone))
     home = pathlib.Path(env.get("HOME") or os.path.expanduser("~"))
     read = set()
     for d in dirs:
         try:
             read.add(d.resolve())
-        except OSError:  # 既定の resolve はパスが無くても投げず、投げるのは symlink のループなど。外したフォルダは「読んでいない」側に多めに出るだけで、黙って欠けない
+        except OSError:  # 既定の resolve はパスがなくても投げず、投げるのは symlink のループなど。外したフォルダは「読んでいない」側に多めに出るだけで、黙って欠けない
             pass
     unread, unknown = [], []
     for p in sorted(home.glob(".claude*")):
@@ -155,7 +155,7 @@ def dir_notes(env, dirs, extra=()):
 def records_from(dirs, start):
     """設定のフォルダごとの、残っている一番古い会話の記録の時刻（ファイルを最後に書いた時刻）と、期間の始まりより
     新しければその注記。Claude Code は最後の動きから cleanupPeriodDays（既定 30 日）を過ぎた記録を消すので、
-    それより前に終わった会話は、記録に無いまま数えられない"""
+    それより前に終わった会話は、記録にないまま数えられない"""
     rows, notes = [], []
     for d in dirs:
         oldest, unreadable = None, 0
@@ -173,7 +173,7 @@ def records_from(dirs, start):
         when_ = dt.datetime.fromtimestamp(oldest).astimezone() if oldest is not None else None
         rows.append({"config_dir": d.name, "from": when_.isoformat(timespec="minutes") if when_ else None})
         if when_ is None:
-            notes.append(f"会話の記録: {home_short(str(d))} に会話の記録が 1 つも無い")
+            notes.append(f"会話の記録: {home_short(str(d))} に会話の記録が 1 つもない")
         elif when_ > start:
             notes.append(f"会話の記録: {home_short(str(d))} は {when_:%Y-%m-%d %H:%M} から"
                          "（それより前に終わった会話は残っていない。Claude Code は古い記録を消す）")
@@ -189,7 +189,7 @@ def source_notes(human, background):
     notes = [n for n in [transcript.unknown_sources_note(dict(unknown))] if n]
     replies = sum(len(s["out"]) for s in every)
     if replies and not any(s["sourced"] for s in every):
-        notes.append(f"返答が {replies} 件あるのに、promptSource（発言の出どころ）の付いた行が 1 つも無い。"
+        notes.append(f"返答が {replies} 件あるのに、promptSource（発言の出どころ）の付いた行が 1 つもない。"
                      "Claude Code が記録の形を変えたかもしれない（人の発言はコマンドの行しか数えていない）")
     elif not human and any(s["interactive"] and s["out"] for s in background):
         n = sum(1 for s in background if s["interactive"] and s["out"])
@@ -229,7 +229,7 @@ def human_ask(entry, text):
 
 
 def scan(path, start, end):
-    """1 つの会話の記録から期間の中の分を数える。期間に 1 行も無ければ None。記録を読めなければ OSError。"""
+    """1 つの会話の記録から期間の中の分を数える。期間に 1 行もなければ None。記録を読めなければ OSError。"""
     s = {"id": path.stem, "cwd": None, "first": None, "last": None, "asks": [], "first_prompt": None,
          "tools": collections.Counter(), "marks": collections.Counter(), "out": {}, "models": {}, "errors": 0,
          "unknown_sources": collections.Counter(), "sourced": 0, "interactive": False}
@@ -397,7 +397,7 @@ def repeats(human):
 
 
 def run(args, cwd=None, env=None):
-    """外部コマンドの標準出力。失敗・時間切れ・無いコマンドは None（材料が減るだけで止まらない）。"""
+    """外部コマンドの標準出力。失敗・時間切れ・ないコマンドは None（材料が減るだけで止まらない）。"""
     try:
         p = subprocess.run(args, cwd=cwd, env=env, capture_output=True, encoding="utf-8",  # noqa: S603 — 引数はこのファイルの組み立て
                            errors="replace", timeout=GIT_TIMEOUT_SEC)
@@ -422,15 +422,15 @@ def gh_env(login):
 
 
 def url_host(url):
-    """remote URL の host（小文字）。host の無い URL（手元の path・file://）は空。"""
+    """remote URL の host（小文字）。host のない URL（手元の path・file://）は空。"""
     m = (re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/]*@)?([^/:]+)", url)
          or re.match(r"^(?:[^@/:]*@)?([^/:]+):(?!//)", url))
     return m.group(1).lower() if m else ""
 
 
 def repo_label(top):
-    """リポジトリの呼び名。origin の "owner/name"（読み方は lib/changemap.py の repo_of）か、無ければフォルダの名前。
-    origin が手元の path（host の無い URL）なら origin の無い物と同じに扱う——path の末尾 2 つは owner/name でない"""
+    """リポジトリの呼び名。origin の "owner/name"（読み方は lib/changemap.py の repo_of）か、なければフォルダの名前。
+    origin が手元の path（host のない URL）なら origin のないものと同じに扱う——path の末尾 2 つは owner/name でない"""
     url = changemap.origin_url(top)
     return (changemap.repo_of(url) if url_host(url) else None) or os.path.basename(top)
 
@@ -458,7 +458,7 @@ def on_github(top):
 def local_repos(human, background=(), facets=()):
     """privacy の local: 会話の作業フォルダのリポジトリ [(呼び名, origin が github.com か, そこでの会話の文)]。会話の文は
     人の頼み・裏の claude -p の最初の頼み・/insights の会話の要約（facets）——どれも AI に渡るので、非公開のリポジトリ
-    なら中の番号も書かせない。裏の claude -p だけが動いたリポジトリも入れる。origin の無いリポジトリ（呼び名がフォルダの
+    なら中の番号も書かせない。裏の claude -p だけが動いたリポジトリも入れる。origin のないリポジトリ（呼び名がフォルダの
     名前。手元の path の origin も）も入れる——privacy は名前を並べず（docs・notes などの一般の語を書けなくなる）、
     非公開として番号だけ集める。
     作業フォルダが消えた会話（main に入れた後に畳んだ worktree など）は、どのリポジトリか分からないので呼び名 "" に
@@ -508,7 +508,7 @@ def commits(cwds, start, end):
     - --first-parent。取り込み（subrepo pull・main の取り込み）で第 2 親から入った他所の commit を外す
     - 同じ origin の別の clone は 1 つのリポジトリにまとめ、同じ commit は 1 回だけ数える
     author は <email> の固定の文字で当てる——正規表現で読むと、grep.patternType の設定で + を含む noreply の email が
-    何にも当たらず、囲みが無いと bob@x が jimbob@x にも当たる"""
+    何にも当たらず、囲みがないと bob@x が jimbob@x にも当たる"""
     by_label, seen = {}, set()
     for top in repo_tops(cwds).values():
         email = (run(["git", "-C", top, "config", "user.email"]) or "").strip()
@@ -535,7 +535,7 @@ def gh_logins(unseen=None):
     raw = run(["gh", "auth", "status", "--json", "hosts"])
     logins = []
     if raw is None:
-        unseen.append("GitHub の動き: gh auth status が失敗した（gh が無いか、ログインしていない）。どのアカウントも読んでいない")
+        unseen.append("GitHub の動き: gh auth status が失敗した（gh がないか、ログインしていない）。どのアカウントも読んでいない")
         return logins
     try:
         hosts = json.loads(raw).get("hosts") or {}
@@ -629,7 +629,7 @@ def github_notes(rows):
     for g in rows:
         if not g.get("truncated"):
             continue
-        line = (f"GitHub の動き: {g['login']} の出来事は {(g.get('from') or '?').replace('T', ' ')[:16]} からしか無い"
+        line = (f"GitHub の動き: {g['login']} の出来事は {(g.get('from') or '?').replace('T', ' ')[:16]} からしかない"
                 f"（GitHub が返すのは新しい {EVENT_PAGES * 100} 件まで）")
         found = g.get("search")
         if found:
@@ -667,19 +667,19 @@ def insights(dirs, session_ids):
 
 def first_line(path):
     """コマンド・スキルの説明（先頭の `---` の間の `description:`）。ファイルが読めなければ読めなかったと、
-    説明が書かれていなければ無いと書いた文を返す（空にすると 2 つが「説明が空」と同じに見える）。"""
+    説明が書かれていなければないと書いた文を返す（空にすると 2 つが「説明が空」と同じに見える）。"""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError as e:
         return f"（読めなかった: {type(e).__name__}）"
     about = frontmatter_description(text)
-    return clip(about, 160) if about is not None else "（説明が無い: 先頭の --- の間に description が無い）"
+    return clip(about, 160) if about is not None else "（説明がない: 先頭の --- の間に description がない）"
 
 
 def frontmatter_description(text):
-    """先頭の `---` の間の `description:` の値。無ければ None。
+    """先頭の `---` の間の `description:` の値。なければ None。
 
-    YAML を読む物が標準ライブラリに無く、プラグインは pip の物を持てない（docs/standards/machine-readable-values.md
+    YAML を読むものが標準ライブラリになく、プラグインは pip のものを持てない（docs/standards/machine-readable-values.md
     の決まり 5）。ここで要るのは説明の 1 項目だけなので、この 1 か所で読む。本文の中の `description:` は拾わない。
     折り返し（`>`・`|`）と、次の行へ続く字下げの値は、続きの行を空白でつないで 1 行にする。"""
     lines = text.lstrip("\ufeff").splitlines()  # 先頭の BOM は frontmatter の --- の前に来る
@@ -691,7 +691,7 @@ def frontmatter_description(text):
             break
         head.append(line)
     else:
-        return None  # 閉じの --- が無い。frontmatter でない
+        return None  # 閉じの --- がない。frontmatter でない
     for i, line in enumerate(head):
         if not line.startswith("description:"):
             continue
@@ -744,7 +744,7 @@ def ledger_path(env=None):
 
 
 def read_ledger(path):
-    """台帳。無ければ空。在るのに読めない・形が違うなら ValueError——空として上書きすると、却下の記録が消えて
+    """台帳。なければ空。あるのに読めない・形が違うなら ValueError——空として上書きすると、却下の記録が消えて
     同じ提案が戻る（台帳をキャッシュでなく状態の置き場に置いた狙いと逆になる）。"""
     path = pathlib.Path(path)
     if not path.exists():
@@ -754,7 +754,7 @@ def read_ledger(path):
     except (OSError, ValueError) as e:
         raise ValueError(f"台帳 {path} が読めない（{e}）。直すか、別の名前に退けてから走らせ直す") from None
     if not isinstance(obj, dict) or not isinstance(obj.get("proposals"), list):
-        raise ValueError(f"台帳 {path} の形が違う（proposals の並びが無い）。直すか、別の名前に退けてから走らせ直す")
+        raise ValueError(f"台帳 {path} の形が違う（proposals の並びがない）。直すか、別の名前に退けてから走らせ直す")
     return obj
 
 
@@ -774,7 +774,7 @@ def decide(path, pid, status, note="", today=None):
                 p["note"] = note
             write_ledger(path, ledger)
             return p
-    raise ValueError(f"台帳に無い id: {pid}")
+    raise ValueError(f"台帳にない id: {pid}")
 
 
 # ---- 材料 ------------------------------------------------------------------------
@@ -794,10 +794,10 @@ def repo_private(label):
 def privacy(commit_rows, gh_rows, ask=repo_private, local=()):
     """非公開のリポジトリの名前と、そこで出てきた PR・issue の番号。AI の文に書かせない（render が見る）。
 
-    公開・非公開は、GitHub の動きの記録の public の印を先に使い、無いリポジトリだけ問い合わせる。local は会話の
-    作業フォルダのリポジトリ [(呼び名, origin が github.com か, そこでの会話の文)]——commit の無いリポジトリも、フォルダの
-    名前と会話が AI に渡る。github.com でない物は問い合わせずに非公開で、非公開のリポジトリの会話の文に出た番号も集める。
-    動きの記録は、ページで切った後の 200 件でなく全件を見る。origin の無いリポジトリ（呼び名に / が無い。commit の側から
+    公開・非公開は、GitHub の動きの記録の public の印を先に使い、ないリポジトリだけ問い合わせる。local は会話の
+    作業フォルダのリポジトリ [(呼び名, origin が github.com か, そこでの会話の文)]——commit のないリポジトリも、フォルダの
+    名前と会話が AI に渡る。github.com でないものは問い合わせずに非公開で、非公開のリポジトリの会話の文に出た番号も集める。
+    動きの記録は、ページで切った後の 200 件でなく全件を見る。origin のないリポジトリ（呼び名に / がない。commit の側から
     来る。作業フォルダが消えた会話の呼び名 "" も）は名前を並べない——フォルダの名前は docs・notes などの一般の語で、書けなく
     なる。番号は集める。"""
     known = {}
@@ -866,7 +866,7 @@ def leaks(fields, data):
         names = {repo} | ({repo.split("/", 1)[1]} if "/" in repo and len(repo.split("/", 1)[1]) >= 4 else set())
         # 語の切れ目で当てる（名前が一般の語のとき、id の「unknown-one」のような語の一部に当てない）。切れ目は ASCII の
         # 英数字で見る——\w は日本語の字も語に数え、「secret-appで直した」の名前を見逃す。GitHub の名前は大小を区別しない。
-        # 名前そのものに - を含む物（secret-app）は一般の語でないので、- も切れ目に数える（id の「fix-secret-app」に当てる）
+        # 名前そのものに - を含むもの（secret-app）は一般の語でないので、- も切れ目に数える（id の「fix-secret-app」に当てる）
         def word(n):
             edge = "A-Za-z0-9_" if "-" in n else "A-Za-z0-9_-"
             return rf"(?<![{edge}])" + re.escape(n) + rf"(?![{edge}])"
@@ -1019,7 +1019,7 @@ def score(p):
 
 
 def rank(proposals):
-    """回数 × 手間の大きい順。両方有るものが先で、無いものは AI の並びのまま後ろ。"""
+    """回数 × 手間の大きい順。両方有るものが先で、ないものは AI の並びのまま後ろ。"""
     scored = [p for p in proposals if score(p) is not None]
     rest = [p for p in proposals if score(p) is None]
     return sorted(scored, key=score, reverse=True) + rest
@@ -1057,7 +1057,7 @@ def page_path(data, root=None):
 
 def build_html(template, data, fields):
     if DATA_SLOT not in template or TITLE_SLOT not in template:
-        raise ValueError("雛形に差し込み口が無い")
+        raise ValueError("雛形に差し込み口がない")
     title = f"reflect {data['period']['start']}〜{data['period']['end']}"
     payload = catchup_html._script_json({"data": data, "fields": fields})
     # 差し込みは 1 回だけ。中身に差し込み口の字が有っても 2 度目の置き換えに巻き込まない
@@ -1072,7 +1072,7 @@ def write_diary(diary_dir, data, text):
         return "日記には書いていない（1 日の期間のときだけ書く）"
     folder = pathlib.Path(os.path.expanduser(diary_dir))
     if not folder.is_dir():
-        return f"日記には書いていない（{DIARY_ENV} のフォルダが無い: {folder}）"
+        return f"日記には書いていない（{DIARY_ENV} のフォルダがない: {folder}）"
     path = folder / f"{p['start']}.md"
     try:
         body = path.read_text(encoding="utf-8") if path.exists() else f"# {p['start']}\n"

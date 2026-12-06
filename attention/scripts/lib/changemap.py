@@ -12,7 +12,7 @@
 〈path〉GitHub のサーバ側 diff は日本語名を "\\346…" の引用形で出す。戻さないと GraphQL の path と
 突き合わせられず、その file の中身が黙って落ちる（実測）。手元の git の path の一覧（status・numstat・
 ls-tree・name-status）は -z（NUL 区切り）で読む——引用形にならず、改名の矢印（" -> "・"{old => new}"）を
-文字列から割らずに済む（矢印を割る読み方は、path に " -> " や改行が入ると別の path に化ける）。-z の無い
+文字列から割らずに済む（矢印を割る読み方は、path に " -> " や改行が入ると別の path に化ける）。-z のない
 diff の本文は core.quotePath=false を付けて読む。"""
 
 import os
@@ -186,7 +186,7 @@ OUTLINE_PATTERNS["js"] = OUTLINE_PATTERNS["ts"]
 
 
 def _ext(path):
-    """拡張子（小文字）。無ければ ""。"""
+    """拡張子（小文字）。なければ ""。"""
     base = path.rsplit("/", 1)[-1]
     return base.rsplit(".", 1)[-1].lower() if "." in base else ""
 
@@ -232,27 +232,27 @@ def call_refs(paths, hunks, hits_cap=6):
 # ---- 変更の枠（今の姿に、機械が帯を入れる） ---------------------------------------------
 #
 # 読む人が判断に使うのは diff ではなく「今のコードの中で、どこが変わったか」。unified diff は patch の
-# 形式で、@@ の行は人に意味が無く、行頭の +/- は構文の色を消す（端末の highlight は diff か言語かの
+# 形式で、@@ の行は人に意味がなく、行頭の +/- は構文の色を消す（端末の highlight は diff か言語かの
 # どちらか）。そこで今の姿（言語の色が付く）をそのまま出し、変わった所だけをコメント行の帯で囲む——
 # IntelliJ の gutter（構文色は残し、変更は脇の帯で示す）の端末版。
 #   実線の枠 ┏ … ┗ ＝ ここが変わった（追加・変更・削除）。中で行頭が `#│`（コメント記号＋│）の薄い行は
 #   前、色の行は今。前の行の印は専用にする——コメント記号だけだと、今足したコメント行（コメントアウト・
 #   設計コメント）と同じ字面になり、読み方が 2 つになる（実測）
-#   点線 ┅ ＝ 行が無い（長い関数で変わっていない区間を畳んだ。前の行が多すぎて省いた）
+#   点線 ┅ ＝ 行がない（長い関数で変わっていない区間を畳んだ。前の行が多すぎて省いた）
 # 帯はその言語のコメント記法で入れるので、枠は有効なコードのまま。帯の幅は東アジア幅で揃える
 # （揃わないと罫線でなく雑音に見える——実測）。近い変更（間 3 行以内）は 1 つの枠にまとめ、挟まった
 # 変わっていない行の数を帯に書く（1 行ごとに枠 2 行を払うと枠の山になる——実測）。行番号・変更の断片は
 # 入れない（実測: 要らない、ごちゃつく）。
 # 単位は関数まるごと（git diff -W）。削るのは関数の数で、行ではない——関数の途中を省くと読む人は
 # そこで判断を止める（実測）。長い関数だけ、変わっていない区間を点線で畳む。散文・設定（md・json 等）は
-# 関数が無く -W だと文脈が file 全体に広がるので、そこだけ行数の文脈（PROSE_CONTEXT）で取る——枠は出す（file の種類で
+# 関数がなく -W だと文脈が file 全体に広がるので、そこだけ行数の文脈（PROSE_CONTEXT）で取る——枠は出す（file の種類で
 # 地図の中身を出し分けない。出し分けると md が主のリポジトリでは木しか出ず、飛び先も消える。実測）。
 
 FRAME_WIDTH = 78   # 帯の全幅（字下げ込み。東アジア幅で数える）
 FRAME_GAP = 3      # 変わっていない行がこの数以内で隣り合う変更は 1 つの枠
 FRAME_WHOLE = 200  # hunk（-W なら関数まるごと）がこの行数以内なら畳まず全部出す（前後は長めに。仕様の原則 4）
 FOLD_KEEP = 30     # 畳むとき、変更の前後に残す行数
-PROSE_CONTEXT = 10  # 散文・設定（関数の境目が無い file）の文脈の行数。-W が使えないので行数で広げる
+PROSE_CONTEXT = 10  # 散文・設定（関数の境目がない file）の文脈の行数。-W が使えないので行数で広げる
 OLD_CAP = 15       # 枠の中に残す前の行の上限。超えたら先頭 3 行と行数
 FRAME_FILE_CAP = 300  # 1 file の枠の行数の目安。超えたら関数の切れ目で止めて、残りは --frame で
 FRAME_TOTAL_CAP = 800  # 変更の中身の合計の目安。超えた file は名前だけ（大きい変更で報告が材料に埋もれない）
@@ -267,15 +267,15 @@ COMMENT_BY_EXT = {
     ("/*", " */"): {"css"},
     ("<!--", " -->"): {"md", "html", "htm", "xml", "svg", "vue"},  # 散文・markup
 }
-# 関数の境目が無い file。-W は「行頭が字下げ無しの行」を関数の頭とみなすので、ここで -W を使うと
+# 関数の境目がない file。-W は「行頭が字下げなしの行」を関数の頭とみなすので、ここで -W を使うと
 # yaml の 1 行の変更が top-level key から 60 行の枠になり、飛び先も 28 行ずれる（実測）
 PROSE_EXT = {"md", "txt", "adoc", "rst", "html", "htm", "xml", "json", "jsonc", "csv", "lock",
              "yml", "yaml", "toml", "ini", "cfg"}
 
 
 # 枠に付ける言語名（highlight.js の名前）。AI が ```<言語名> に写す。機械が決めるのは、AI に選ばせると
-# スキルの文書の例に無い .md を plaintext にして色が消えた（実走で実測）から。表に無い種類は拡張子をそのまま出す——
-# highlight.js が知らなければ色が付かないだけで害は無く、別の描画器なら付く。plaintext は拡張子が無い file だけ
+# スキルの文書の例にない .md を plaintext にして色が消えた（実走で実測）から。表にない種類は拡張子をそのまま出す——
+# highlight.js が知らなければ色が付かないだけで害はなく、別の描画器なら付く。plaintext は拡張子がない file だけ
 FENCE_BY_EXT = {
     "python": {"py", "pyi"}, "markdown": {"md", "markdown"}, "bash": {"sh", "bash", "zsh", "bats"},
     "yaml": {"yml", "yaml"}, "json": {"json", "jsonc"}, "typescript": {"ts", "tsx"},
@@ -291,7 +291,7 @@ FENCE_BY_EXT = {
 
 
 def fence_lang(path):
-    """その file の枠に付ける言語名（highlight.js の名前）。表に無い種類は拡張子そのまま、拡張子の無い file は plaintext。"""
+    """その file の枠に付ける言語名（highlight.js の名前）。表にない種類は拡張子そのまま、拡張子のない file は plaintext。"""
     base = path.rsplit("/", 1)[-1].lower()
     if base.startswith("dockerfile") or base.endswith(".dockerfile"):
         return "dockerfile"
@@ -319,7 +319,7 @@ def comment_marks(path):
 
 
 def is_prose(path):
-    """散文・設定（md・txt・json など）。関数が無く git diff -W の文脈が file 全体に広がるので、diff は
+    """散文・設定（md・txt・json など）。関数がなく git diff -W の文脈が file 全体に広がるので、diff は
     文脈 PROSE_CONTEXT 行で取る（frame_diff）。枠と飛び先はコードと同じに出す。"""
     return _ext(path) in PROSE_EXT
 
@@ -501,7 +501,7 @@ def framed_diff(text):
     """git diff（frame_diff 推奨）の全文を、path → {"new": 新規か, "blocks": [hunk ごとの枠の行],
     "gaps": [hunk の間の行数], "starts": [hunk の新側の開始行。None は飛び先を置かない]} にする。全行が
     + の file（新規）は帯を入れず 1 枠で、starts は [1]——印は何も伝えないが、開く場所は要る。飛び先が
-    無いのは file ごと削除（新側が 0 行）だけ——head にその file がもう無いので開けない。blocks と
+    ないのは file ごと削除（新側が 0 行）だけ——head にその file がもうないので開けない。blocks と
     starts は同じ hunk から同時に足すので長さが揃う。
 
     starts は AI が箇所の見出し（path:行）と枠の上の注釈に写す飛び先。-W なら関数の先頭、文脈 3 行の
@@ -524,7 +524,7 @@ def framed_diff(text):
                     starts.append(start)
                 cur = []
                 head, count = int(m.group(1)), int(m.group(2) or 1)
-                # 新側が 0 行（file ごと削除）なら head に開く行が無い——飛び先は置かない
+                # 新側が 0 行（file ごと削除）なら head に開く行がない——飛び先は置かない
                 start = head if count else None
                 if prev_end is not None:
                     gaps.append(max(head - prev_end, 0))
@@ -563,7 +563,7 @@ def head_and_outline(path, lines, more=""):
     head, cut = file_head(path, lines)
     out.extend(("| ", ln) for ln in head)
     if not head:
-        out.append(("", "（先頭にコメントも docstring も無い）"))
+        out.append(("", "（先頭にコメントも docstring もない）"))
     elif cut:
         out.append(("", f"（先頭は {HEAD_LINES} 行で切った{more}）"))
     ol = outline(path, lines)
@@ -580,7 +580,7 @@ def join_frames(path, info, cap=FRAME_FILE_CAP, frame_cmd="--frame"):
     申告する（関数の途中では切らない）。返すのは (prefix, text) の列。"| " は貼る行、"" は機械の説明。
 
     各枠の前に「飛び先 path:行」を機械の説明として 1 行置く（枠の行には触らない）。行は framed_diff の
-    starts＝hunk の新側の開始行で、AI が箇所の見出しと枠の上の注釈に写す。head に行が無い枠（file ごと
+    starts＝hunk の新側の開始行で、AI が箇所の見出しと枠の上の注釈に写す。head に行がない枠（file ごと
     削除）にだけ置かない。"""
     marks = comment_marks(path)
     out, total = [], 0
@@ -604,7 +604,7 @@ def join_frames(path, info, cap=FRAME_FILE_CAP, frame_cmd="--frame"):
 
 # 読み手の git 設定で diff の形が変わるのを止める。color.ui=always は tty でなくても ANSI を出し、
 # diff.external と .gitattributes の diff driver は unified diff を出さず、textconv は行を書き換える。
-# 前の 2 つは split_diff の "diff --git " 一致を外して全 file が「中身が diff に無い」という嘘の断りになり、
+# 前の 2 つは split_diff の "diff --git " 一致を外して全 file が「中身が diff にない」という嘘の断りになり、
 # textconv は嘘の行を枠に貼る（どれも実測）。他人の checkout（fork）は相手の .gitattributes を持つ。
 # diff.mnemonicPrefix=true は `git diff HEAD` の接頭辞を c/ w/ にし、GIT_DIFF_HEAD（a/ b/ だけ）が外れる。
 # diff.relative=true は下の階層から呼ぶと path が cwd からの相対になり、cwd の外の file が落ちる。これは run() が
@@ -669,7 +669,7 @@ def changed_pairs(cwd=None, rev="HEAD"):
 
 
 def diff_base(rev="HEAD", cwd=None):
-    """diff の比べる元。HEAD がまだ無い（git init の直後で commit が 1 つも無い）なら空の木——HEAD のまま
+    """diff の比べる元。HEAD がまだない（git init の直後で commit が 1 つもない）なら空の木——HEAD のまま
     渡すと git diff が失敗し、木は出るのに中身が「出せない」になる（実測）。HEAD 以外はそのまま。"""
     if rev == "HEAD" and git("rev-parse", "--verify", "-q", "HEAD", cwd=cwd) is None:
         return EMPTY_TREE
@@ -678,7 +678,7 @@ def diff_base(rev="HEAD", cwd=None):
 
 def no_copies(cwd=None):
     """中身と行数を取る git diff に足す引数。diff.renames=copies だと git は複写先を元との差にし、そのままの
-    複写は hunk も行数も無い（commit の木で「+0」、枠で「中身が diff に無い。…改名だけ」。元も変わった
+    複写は hunk も行数もない（commit の木で「+0」、枠で「中身が diff にない。…改名だけ」。元も変わった
     commit では、元を一緒に渡すので複写先だけ渡しても防げない。実測）。-M で改名だけを探す既定に戻す。
     木の振り分け（name_status・working_tree）も複写が出たら -M の組に取り直し、「複写元」だけ添える。設定が copies でなければ何も
     足さない（false のときに -M を足すと、name_status が削除と新規に分けた対を diff だけが改名に組む）。"""
@@ -688,15 +688,15 @@ def no_copies(cwd=None):
 
 def frame_diff(cwd=None, rev="HEAD", paths=()):
     """枠のための diff。コードは関数まるごと（git diff -W）、散文・設定は文脈 PROSE_CONTEXT 行（-W は関数の境目を
-    探すので、境目の無い file では文脈が file 全体に広がる）。rev は比べる元（手元なら HEAD、PR なら
-    base...head。HEAD がまだ無ければ空の木と比べる）。paths を省くと rev の変更 file を git に聞いて振り分ける
+    探すので、境目のない file では文脈が file 全体に広がる）。rev は比べる元（手元なら HEAD、PR なら
+    base...head。HEAD がまだなければ空の木と比べる）。paths を省くと rev の変更 file を git に聞いて振り分ける
     （改名は新旧を同じ側に入れる——割ると対が作れない）。paths を渡しても改名の新側には旧側を足す（--frame
     新しい名前で、全行 + の「新規」にしない。changed_pairs の注意と同じ）。どれか 1 本でも失敗したら None
     （半分の diff を返すと、落ちた側の file が「変更なし」に見える）。"""
     rev = diff_base(rev, cwd)
     pairs = changed_pairs(cwd=cwd, rev=rev)
     if pairs is not None and paths:
-        # 変更の一覧に無い path（未追跡・変更なし）はそのまま渡す
+        # 変更の一覧にない path（未追跡・変更なし）はそのまま渡す
         known = dict(pairs)
         pairs = [(p, known.get(p, (p,))) for p in paths]
     if pairs is None:
@@ -720,7 +720,7 @@ def frame_diff(cwd=None, rev="HEAD", paths=()):
 
 def run(*args, cwd=None, timeout=15, env=None):
     """git を呼んで (終了コード, stdout, stderr) を返す。失敗の言い分（stderr）が要るとき用（/catchup の
-    git switch）。git が無い・timeout・起動できないなら (None, "", 理由)。timeout は読むだけの呼び出し用
+    git switch）。git がない・timeout・起動できないなら (None, "", 理由)。timeout は読むだけの呼び出し用
     ——書く操作（switch）は timeout=None で呼ぶ。途中で殺すと書きかけの木と index.lock が残る（実測）。
     stdin は閉じる（hook や filter が入力待ちで固まらない）。env は環境に足す変数（/catchup の fetch が
     GIT_TERMINAL_PROMPT=0 を足す。git は認証を stdin でなく端末に聞くので、stdin を閉じるだけでは固まる）。
@@ -735,14 +735,14 @@ def run(*args, cwd=None, timeout=15, env=None):
             timeout=timeout, stdin=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C", **(env or {})},
         )
     except subprocess.TimeoutExpired:
-        return None, "", f"{timeout} 秒で応答が無い"
+        return None, "", f"{timeout} 秒で応答がない"
     except (OSError, subprocess.SubprocessError) as e:
         return None, "", str(e)
     return r.returncode, r.stdout, r.stderr
 
 
 def git(*args, cwd=None):
-    """git を呼ぶ。無い・失敗なら None（地図の材料は無くても本体の報告は成り立つ）。"""
+    """git を呼ぶ。ない・失敗なら None（地図の材料はなくても本体の報告は成り立つ）。"""
     rc, out, _ = run(*args, cwd=cwd)
     return out if rc == 0 else None
 
@@ -753,7 +753,7 @@ def repo_top(cwd=None):
 
 
 def has_commit(oid, cwd=None):
-    """commit oid を手元に持っているか（^{commit} で tag / blob を除く）。oid が無ければ False。"""
+    """commit oid を手元に持っているか（^{commit} で tag / blob を除く）。oid がなければ False。"""
     return bool(oid) and git("cat-file", "-e", f"{oid}^{{commit}}", cwd=cwd) is not None
 
 
@@ -764,12 +764,12 @@ def current_branch(cwd=None):
 
 
 def origin_url(top):
-    """origin の URL。無ければ ""。"""
+    """origin の URL。なければ ""。"""
     return (git("remote", "get-url", "origin", cwd=top) or "").strip()
 
 
 # remote URL の末尾「<区切り><owner>/<name>[.git]」。読む（origin_is）のと差し替える（swap_repo）のとで
-# 同じ形を 2 度書かないための 1 本——ssh の : ・.git・末尾 / の扱いが、片方だけ直る余地を無くす。
+# 同じ形を 2 度書かないための 1 本——ssh の : ・.git・末尾 / の扱いが、片方だけ直る余地をなくす。
 # **区切りに `\` も数える。** Windows の checkout では remote が `C:\...\o\r.git` の形で来るので、
 # `/` 固定だと末尾が取れず、origin が当のリポジトリでも「手元の origin が o/r でない」と読んで
 # --switch が何もしない（実測 2026-09-16: windows-latest だけで catchup --switch の 6 件が赤かった）。
@@ -803,7 +803,7 @@ def origin_matches(top, owner, name):
 
 
 def tracked_names(top, d):
-    """階層 d（"." はルート）の、HEAD が追跡している名前。無ければ None。
+    """階層 d（"." はルート）の、HEAD が追跡している名前。なければ None。
     os.listdir だと .venv や __pycache__ が「既存」に混ざるので ls-tree で数える。"""
     args = ["ls-tree", "-z", "HEAD"]
     args += [] if d == "." else ["--", d + "/"]
@@ -986,10 +986,10 @@ def change_note(mark, a, d, whole_dir=False, old=None, label="旧"):
 
 
 def working_tree(cwd=None):
-    """手元の未コミットの変更を (パスの一覧, 木の行) で返す。変更が無ければ ([], [])。git が失敗したら
+    """手元の未コミットの変更を (パスの一覧, 木の行) で返す。変更がなければ ([], [])。git が失敗したら
     (None, None)——[] で返すと、呼び手が読めなかったのを「未コミットの変更なし」と断定する（15 秒の timeout など）。
     /catchup（今のブランチで呼んだとき）と /what-am-i-doing が共用。"""
-    # -uall: 未追跡の階層を中のファイルに展開する（既定は "newdir/" の 1 行で、木に名前の無い行が出る）
+    # -uall: 未追跡の階層を中のファイルに展開する（既定は "newdir/" の 1 行で、木に名前のない行が出る）
     porcelain = git("status", "--porcelain", "-z", "--untracked-files=all", cwd=cwd)
     if porcelain is None:
         return None, None
@@ -1008,7 +1008,7 @@ def working_tree(cwd=None):
     return _tree(entries, cwd)
 
 
-EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git の空の木。最初の commit には親が無い
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git の空の木。最初の commit には親がない
 
 
 def branch_exists(token, cwd=None):
@@ -1023,7 +1023,7 @@ def branch_exists(token, cwd=None):
 
 
 def default_branch_ref(cwd=None):
-    """既定ブランチの追跡 ref（origin/main など）。origin/HEAD が無ければ origin/main・origin/master を試す。"""
+    """既定ブランチの追跡 ref（origin/main など）。origin/HEAD がなければ origin/main・origin/master を試す。"""
     out = git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD", cwd=cwd)
     if out and out.strip().startswith("refs/remotes/"):
         return out.strip()[len("refs/remotes/"):]
@@ -1040,7 +1040,7 @@ def commit_oid(token, cwd=None):
 
 
 def commit_range(oid, cwd=None):
-    """その commit 1 つ分の diff の範囲。親が無い（最初の commit）なら空の木と比べる。
+    """その commit 1 つ分の diff の範囲。親がない（最初の commit）なら空の木と比べる。
     merge commit は第 1 親との差（git show の既定と同じ）。"""
     parent = git("rev-parse", "--verify", "--quiet", f"{oid}^", cwd=cwd)
     return f"{(parent or '').strip() or EMPTY_TREE}..{oid}"
@@ -1129,13 +1129,13 @@ def frames_section(cwd, paths, rev="HEAD", frame_cmd="--frame", new_from_file=Tr
     「変更の中身」、/catchup の手元だけの報告、/catchup の commit が共用する。rev は比べる元
     （手元なら HEAD、commit なら 親..その commit）、frame_cmd は続きを出す呼び手のコマンド。
     new_from_file が真なら新規 file は手元の file から先頭と骨組みだけ（未コミットの新規は diff に
-    無いか全行 + で、枠が何も伝えない）。偽なら diff の中身をそのまま枠にする（commit の新規）。
-    追跡 file で diff に hunk が無ければ（バイナリ・mode・改名だけ）その旨。"""
+    ないか全行 + で、枠が何も伝えない）。偽なら diff の中身をそのまま枠にする（commit の新規）。
+    追跡 file で diff に hunk がなければ（バイナリ・mode・改名だけ）その旨。"""
     out = []
     w = out.append
     text = frame_diff(cwd=cwd, rev=rev)
     if text is None:
-        # 失敗を "" で飲むと、全 file を「中身が diff に無い」と嘘の断りで断定する（実測）
+        # 失敗を "" で飲むと、全 file を「中身が diff にない」と嘘の断りで断定する（実測）
         return ["  変更の中身: 出せない（git diff が失敗した。木と件数だけが上の材料）"]
     frames = framed_diff(text)
     hunks, _ = split_diff(text)
@@ -1146,7 +1146,7 @@ def frames_section(cwd, paths, rev="HEAD", frame_cmd="--frame", new_from_file=Tr
     for path in sorted(paths):
         info = frames.get(path)
         if info is None and path in tracked:
-            w(f"    === {path} （中身が diff に無い。バイナリ・mode・改名だけ）")
+            w(f"    === {path} （中身が diff にない。バイナリ・mode・改名だけ）")
             continue
         if info is None or (info["new"] and new_from_file):
             out.extend(new_file_rows(cwd, path, "add 済みの新規" if info else "未追跡の新規", frame_cmd))

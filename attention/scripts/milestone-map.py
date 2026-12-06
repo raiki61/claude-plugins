@@ -8,23 +8,23 @@
 〈母集団〉open のマイルストーン全部と、その open の issue（blocked by と、閉じる予定の open の PR）と、マイルストーンの
 付いていない open の issue（右の端の「No milestone」の枠に、マイルストーン 1 本と同じ形で置く）。
 
-〈渡す日付〉GitHub の issue には期日のフィールドが無い。--dates に「issue の番号 → 日付」の JSON を渡すと、マイルストーンの付いて
-いない issue のうち日付の在る物を、日付ごとの「No milestone」の枠にしてその日の列に置く（マイルストーンの在る issue は
+〈渡す日付〉GitHub の issue には期日のフィールドがない。--dates に「issue の番号 → 日付」の JSON を渡すと、マイルストーンの付いて
+いない issue のうち日付のあるものを、日付ごとの「No milestone」の枠にしてその日の列に置く（マイルストーンのある issue は
 マイルストーンの期日で置き、渡した日付は使わない）。日付をどこから取るか（Projects の日付のフィールドなど）はこのスクリプトの外の
 固有の部品が決める。Projects の日付のフィールドから取る部品は scripts/project-dates.py。
 
 〈図〉左から右へ期日の列が並ぶ（期日なしは右の端）。issue 1 件を番号と題名のカード 1 枚にし、マイルストーン 1 本を、
-その issue を包む薄い枠 1 つにする。枠は期日の列に置き、空いた所へ詰める（クリティカルパスの在る枠を先に上へ置く）。
-枠は開け閉めできる。列の中は依存の順番で、線の在るカードは止めている側ほど左の段に置き、鎖を横 1 本に並べる。線の
-無いカードはその下に格子で並べ、地図に線が 1 本でも在れば、そのうち灰のカードを枠ごとに畳む（押すと開く）。カードの色を GitHub の
+その issue を包む薄い枠 1 つにする。枠は期日の列に置き、空いた所へ詰める（クリティカルパスのある枠を先に上へ置く）。
+枠は開け閉めできる。列の中は依存の順番で、線のあるカードは止めている側ほど左の段に置き、鎖を横 1 本に並べる。線の
+ないカードはその下に格子で並べ、地図に線が 1 本でもあれば、そのうち灰のカードを枠ごとに畳む（押すと開く）。カードの色を GitHub の
 事実で分ける:
   - 赤: Blocked（open の blocked by を 1 件以上持つ。相手がどこに居ても）
-  - 緑: Linked PR（この issue を閉じる予定の open の PR が在る。GitHub の closedByPullRequestsReferences）
+  - 緑: Linked PR（この issue を閉じる予定の open の PR がある。GitHub の closedByPullRequestsReferences）
   - 灰: それ以外
   赤と緑の両方に当たる issue は赤にする（止まっている方を先に見せる）。
 
 〈線〉open の issue の blocked by のうち、相手もこの地図に載っている（このリポジトリの open のマイルストーンの open の
-issue）物を、カードからカードへの矢印にする（向きは「止めている側 → 待つ側」）。待つ側の issue より左の列へ止めている側を
+issue）ものを、カードからカードへの矢印にする（向きは「止めている側 → 待つ側」）。待つ側の issue より左の列へ止めている側を
 寄せ、同じ期日の列の中では止めている側を左の段に置くので、矢印は右へ向かう（輪の中の線だけは向きを揃えられない）。
 同じマイルストーンの中の線も引く。閉じた枠の issue の線は、枠の帯のうちその issue の列の端から引く（帯が列をまたいでも、線を右向きに保つため）。相手が
 地図に載っていない blocked by（別のリポジトリ・閉じた issue・閉じたマイルストーン）は線にせず、カードを赤くして、
@@ -40,7 +40,7 @@ issue）物を、カードからカードへの矢印にする（向きは「止
 
 〈粒度〉ページの上の切り替え（M のキー）で、マイルストーン 1 本を 1 つの塊にした引きの地図にする。マイルストーンをまたぐ
 blocked by を、マイルストーンの組ごとに 1 本へ束ねて件数を添え（削る前の全部の線で数える。milestone_level）、issue の
-クリティカルパスが通るマイルストーンを紫で縁取る。引きの地図のクリティカルパスは issue の鎖をマイルストーンに写した物で、
+クリティカルパスが通るマイルストーンを紫で縁取る。引きの地図のクリティカルパスは issue の鎖をマイルストーンに写したもので、
 組の線で測り直さない（組の線は輪になりやすく、issue の鎖とずれるため）。塊を押すと issue の粒度に戻ってその枠を開く。
 
 〈誰が〉実質の担当を、issue の担当者（GitHub の assignee）と、その issue を閉じる PR を出した人とする（担当者のフィールドに
@@ -50,13 +50,13 @@ open の PR、閉じた issue は閉じた PR（GitHub の最後の ClosedEvent 
 人の一覧で人を押すと、その人のカードだけを光らせる。
 
 〈期間〉ページの上で期間（既定は今日までの 14 日）を選ぶと、その間に閉じた issue（closedAt）と作られた issue
-（createdAt）を数え、日ごとの棒と、残りの数の線で描く。残りの数は「今そのマイルストーンに在る issue のうち、その日に
-作られていて、まだ閉じていなかった物」の数（マイルストーンを移した・外した日は GitHub の timeline を読まないと分からない
+（createdAt）を数え、日ごとの棒と、残りの数の線で描く。残りの数は「今そのマイルストーンにある issue のうち、その日に
+作られていて、まだ閉じていなかったもの」の数（マイルストーンを移した・外した日は GitHub の timeline を読まないと分からない
 ので数えない）。期間の中で閉じた issue は、枠の中に薄いカードで残し、期間の中で作られた open の issue には「New」を付ける。
 日付は手元の時刻の日付で切る。
 
-〈クリティカルパス〉線をつないだ鎖のうち、issue の件数がいちばん多い鎖。issue ごとの所要日数は GitHub に無いので、
-日数でなく件数で測る。線が 1 本も無ければ無い（ページには何も出さない）。輪の中の線は鎖から外し、ページに輪を 1 行出す。
+〈クリティカルパス〉線をつないだ鎖のうち、issue の件数がいちばん多い鎖。issue ごとの所要日数は GitHub にないので、
+日数でなく件数で測る。線が 1 本もなければない（ページには何も出さない）。輪の中の線は鎖から外し、ページに輪を 1 行出す。
 削る前の全部の線で測る（いちばん長い鎖の隣どうしの線は削られないので、描いた線の上にそのまま乗る）。
 """
 
@@ -88,27 +88,27 @@ TITLE_SLOT = "<title>milestone-map</title>"
 DATA_SLOT = "/*__DATA__*/null"
 
 BLOCKED_FIRST = 50  # 1 件の issue の blocked by を取る数。GitHub の上限（種類ごとに 50 件）と同じ
-# 1 件の issue を閉じる予定の PR を取る数。色は open の物が 1 件在るかだけで決まるが、作者は「誰が進めているか」に入るので、
+# 1 件の issue を閉じる予定の PR を取る数。色は open のものが 1 件あるかだけで決まるが、作者は「誰が進めているか」に入るので、
 # 超えたら上限の行に出す（取れなかった PR の作者は入らない）
 PR_FIRST = 10
-# 1 件の issue の担当者を取る数（GitHub の assignee の上限と同じ）。断片は people.py の物を使う。「誰が進めているか」は
-# Bot も数えるので種別は取らず（logins）、assignedActors の無い GitHub でも落ちない種別なしの断片にする
+# 1 件の issue の担当者を取る数（GitHub の assignee の上限と同じ）。断片は people.py のものを使う。「誰が進めているか」は
+# Bot も数えるので種別は取らず（logins）、assignedActors のない GitHub でも落ちない種別なしの断片にする
 WHO_FIRST = ASSIGNEES_FIRST
 
 SINCE_DAYS = 400  # マイルストーンの付いていない閉じた issue を取る日数。ページで選べる期間の上限と同じ
 
 NOT_SEEN = f"""\
 見ていないもの:
-  - issue の本文やコメントにだけ書かれた依存（blocked by になっていない物）。線は blocked by だけから引く
+  - issue の本文やコメントにだけ書かれた依存（blocked by になっていないもの）。線は blocked by だけから引く
   - 別のリポジトリとの依存の線。blocked by の相手が別のリポジトリならカードを赤くするだけで線は引かない。
     別のリポジトリから止められている向き（blocking）は相手のリポジトリを読まないので見ていない
   - GitHub の外（口頭・チャット・文書）で決めた順番と、マイルストーンの説明文に書かれた順番
-  - Projects のフィールドの中身（Start Date・Target Date・見積もりなど）。トークンに read:project が無くても走るよう、
+  - Projects のフィールドの中身（Start Date・Target Date・見積もりなど）。トークンに read:project がなくても走るよう、
     このスクリプトは取りに行かない（日付は --dates で外から渡せる）
   - 閉じたマイルストーンと、その issue
   - 見込み（いつ終わりそうか）と、AI の推定した依存。まだ載せない
   - issue がマイルストーンへ足された日・移された日（timeline を読まない）。期間の数は作られた日と閉じた日だけで数える
-  - マイルストーンの付いていない閉じた issue のうち、閉じた日が {SINCE_DAYS} 日より前の物（期間の数には効かない。
+  - マイルストーンの付いていない閉じた issue のうち、閉じた日が {SINCE_DAYS} 日より前のもの（期間の数には効かない。
     選べる期間は {SINCE_DAYS} 日まで）
   - 本文で issue を閉じると書いていない PR（GitHub が issue に結び付けていない PR は、緑に数えない）"""
 
@@ -163,7 +163,7 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String) {{
 # 検索は 1 つの問いに 1000 件までしか返さないので、それを超えたら上限の行に出す。
 SEARCH_FIRST = 50
 def search_query(fields):
-    """検索（search）で issue を 1 ページずつ取る問い合わせ。open と閉じた物で、取る中身（fields）だけが違う。"""
+    """検索（search）で issue を 1 ページずつ取る問い合わせ。open と閉じたもので、取る中身（fields）だけが違う。"""
     return f"""
 query($q: String!, $cursor: String) {{
   search(type: ISSUE, query: $q, first: {SEARCH_FIRST}, after: $cursor) {{
@@ -199,7 +199,7 @@ def search_all(query, q):
 
 
 def fetch(owner, name, today):
-    """母集団の生の材料。戻り値は (マイルストーンの並び, マイルストーンの付いていない issue をマイルストーンと同じ形にした物)。"""
+    """母集団の生の材料。戻り値は (マイルストーンの並び, マイルストーンの付いていない issue をマイルストーンと同じ形にしたもの)。"""
     milestones = fetch_all(MILESTONES_QUERY, owner, name, "milestones")
 
     def one(m):
@@ -238,7 +238,7 @@ def local_day(ts):
 
 def doers(who, others):
     """その issue を進めている人（実質の担当）。担当者（Assignees）に、閉じる PR を出した人と手で閉じた人（others）を
-    足した物で、担当者が先、足した人は担当者に居ない人だけを後ろに並べる。持ち主 2026-11-04「PRをやってclosesに
+    足したもので、担当者が先、足した人は担当者に居ない人だけを後ろに並べる。持ち主 2026-11-04「PRをやってclosesに
     入れた人も実質担当じゃないかな」。open の issue は open の Linked PR の作者、閉じた issue は closer_of の人を足す。
     人の一覧の数・人を押したときに光らせるカード・「Assigned to nobody」（これが空の open の issue）は全部これで決まり、
     ページの JS は数え直さない（規則を 1 か所に置き、この試験で止めるため）。"""
@@ -326,7 +326,7 @@ def cycles_of(edges):
 
 
 def critical_path(edges):
-    """issue の件数がいちばん多い鎖（止めている側から順）と、外した輪。線が無ければ鎖は空。
+    """issue の件数がいちばん多い鎖（止めている側から順）と、外した輪。線がなければ鎖は空。
     輪の中の線だけを外し、残りの線で鎖を測る（輪の手前や先の鎖は残す）。
     同じ長さの鎖が複数あるときは、番号の並びが小さい方を採る（毎回同じ答えにするため）。"""
     cycles = cycles_of(edges)
@@ -358,7 +358,7 @@ def reduce_edges(edges):
     """描く線（推移的な削減。Graphviz の tred と同じ考え）。A → C は、ほかの線で A → … → C と辿れるなら描かない。
     削るのは輪の外の線だけで、輪の中の線（互いに行き来できる issue の間の線）はそのまま残す。辿れるかも輪の外の線だけで
     見る（輪を通り抜けて辿れる線は残す。少し多めに描く側へ倒す）。issue の件数で測るいちばん長い鎖の隣どうしは、
-    ほかの道で辿れるならもっと長い鎖が在ることになるので、クリティカルパスの線は必ず残る。"""
+    ほかの道で辿れるならもっと長い鎖があることになるので、クリティカルパスの線は必ず残る。"""
     comp = {n: k for k, c in enumerate(cycles_of(edges)) for n in c}
     inner = [list(e) for e in edges if e[0] in comp and comp[e[0]] == comp.get(e[1])]
     dag = [tuple(e) for e in edges if not (e[0] in comp and comp[e[0]] == comp.get(e[1]))]
@@ -387,8 +387,8 @@ FAR = float("inf")
 
 
 def part_rows(nodes, rank, pred, crit, order):
-    """1 つの区画（枠 1 つの、期日の列 1 つの分）の、線の端に在るカードの行（上から 0, 1, …）。段（列の中の依存の順番）の
-    小さい方から上へ詰め、止めている側が同じ区画に在れば、その行より上には置かない（鎖が横 1 本に並ぶ）。止めている側の
+    """1 つの区画（枠 1 つの、期日の列 1 つの分）の、線の端にあるカードの行（上から 0, 1, …）。段（列の中の依存の順番）の
+    小さい方から上へ詰め、止めている側が同じ区画にあれば、その行より上には置かない（鎖が横 1 本に並ぶ）。止めている側の
     行が同じカードの間は、クリティカルパスのカード → order（交差を減らす順番）→ 番号の順に上から並べる。"""
     row, free = {}, {}
     for r in sorted({rank[n] for n in nodes}):
@@ -420,14 +420,14 @@ def crossings_of(segs):
 
 
 def card_order(data, col, rank, due_col):
-    """線の端に在るカードの、区画の中の行と、線の在る枠を上から置く順番。交差を減らすため、Sugiyama の方法の重心
+    """線の端にあるカードの、区画の中の行と、線のある枠を上から置く順番。交差を減らすため、Sugiyama の方法の重心
     （barycenter）で並べ替える: カードを、線の相手（左から右へ見る回は止めている側、右から左へ見る回は待つ側）の高さの
-    平均の順にし、枠は、枠のカードが行きたい高さの平均の順にする（クリティカルパスの在る枠はいつも先に上へ置き、
+    平均の順にし、枠は、枠のカードが行きたい高さの平均の順にする（クリティカルパスのある枠はいつも先に上へ置き、
     区画の中でもクリティカルパスのカードを先に上へ置く。ページは鎖を地図の上に横 1 本で通すため）。
     交差の数は、ページと同じ置き方（区画の行は part_rows、枠は列ごとに上から順に積む）で座標を出し、線を真っ直ぐな
-    線分として数えた目安。枠の中の線の無いカードの段の数・列の幅は大まかに見積もるので、ページの上の数とは合わない
+    線分として数えた目安。枠の中の線のないカードの段の数・列の幅は大まかに見積もるので、ページの上の数とは合わない
     ことがある。最初の並び（前の版の順番: カードは番号の順、枠はクリティカルパス・帯の幅・左の列・高さの順）も候補に
-    入れ、目安の交差がいちばん少ない並びを採る（同じなら先に見た物）ので、目安の交差は前の版より増えない。
+    入れ、目安の交差がいちばん少ない並びを採る（同じなら先に見たもの）ので、目安の交差は前の版より増えない。
     同じ材料なら毎回同じ答え。戻り値は ({番号: 区画の中の行}, {マイルストーンの番号: 枠を置く順番}, 目安の交差 (前, 後))。"""
     edges = data["drawn"]
     nodes = sorted({n for e in edges for n in e})
@@ -443,7 +443,7 @@ def card_order(data, col, rank, due_col):
     parts = {}
     for n in nodes:
         parts.setdefault((frame[n], col[n]), []).append(n)
-    # 枠の帯の幅（列）と、区画の中の線の無いカードの高さの見積もり（畳まずに出る赤と緑と、期間の中で閉じた物。2 枚ずつ並ぶとみる）
+    # 枠の帯の幅（列）と、区画の中の線のないカードの高さの見積もり（畳まずに出る赤と緑と、期間の中で閉じたもの。2 枚ずつ並ぶとみる）
     since = (dt.date.fromisoformat(data["today"]) - dt.timedelta(days=13)).isoformat()
     span, rest, linked = {}, {}, {frame[n] for n in nodes}
     for m in data["milestones"]:
@@ -505,14 +505,14 @@ def card_order(data, col, rank, due_col):
 
 
 def is_late(da, db):
-    """止めている側の期日 da が、待つ側の期日 db より後ろか（期日なしは右の端に置くので、期日の在る側を待たせれば後ろ）。"""
+    """止めている側の期日 da が、待つ側の期日 db より後ろか（期日なしは右の端に置くので、期日のある側を待たせれば後ろ）。"""
     return (da is None and db is not None) or bool(da and db and da > db)
 
 
 def milestone_level(data):
     """引いて見たときの、マイルストーン 1 本を 1 つの点にした地図の材料。線はマイルストーンをまたぐ blocked by を
     （削る前の全部から）マイルストーンの組ごとに束ね、本数を添える。同じマイルストーンの中の線は束ねない。
-    クリティカルパスは issue の鎖（critical_path）をマイルストーンに写した物で、鎖が通るマイルストーンを順に並べ、
+    クリティカルパスは issue の鎖（critical_path）をマイルストーンに写したもので、鎖が通るマイルストーンを順に並べ、
     続けて同じマイルストーンに居る issue はまとめる（同じマイルストーンへ戻れば、もう一度並ぶ）。マイルストーンの組の
     線だけで鎖を測り直さない（組の線は輪になりやすく、issue の鎖とずれるため）。"""
     where = {i["number"]: m for m in data["milestones"] for i in m["issues"]}
@@ -538,9 +538,9 @@ def order_key(m):
 
 
 def loose_frames(loose, dates, repo):
-    """マイルストーンの付いていない issue を、マイルストーンと同じ形の枠にする。dates（issue の番号 → 日付）に在る issue は
-    日付ごとの枠（その日を期日として置く）に、無い issue は期日なしの枠 1 つに入れる。日付の枠は open の issue の在る日だけ作り、
-    閉じた issue は、同じ日付の枠が在ればそこへ、無ければ期日なしの枠へ入れる（閉じた issue だけの枠を古い日付の列に並べないため）。
+    """マイルストーンの付いていない issue を、マイルストーンと同じ形の枠にする。dates（issue の番号 → 日付）にある issue は
+    日付ごとの枠（その日を期日として置く）に、ない issue は期日なしの枠 1 つに入れる。日付の枠は open の issue のある日だけ作り、
+    閉じた issue は、同じ日付の枠があればそこへ、なければ期日なしの枠へ入れる（閉じた issue だけの枠を古い日付の列に並べないため）。
     番号は 0（期日なし）と負の数（日付の枠）。
     閉じた数は、日付の枠は取った閉じた issue の数、期日なしの枠は残り（全部の閉じた数から日付の枠の分を引いた数）。"""
     if not loose or not (loose["openIssues"] or loose["closedIssueList"]):
@@ -578,7 +578,7 @@ def read_dates(text):
 
 def build(raw, loose, repo, today, now=None, dates=None):
     """取得した生の材料から、ページに描く事実を組む。loose はマイルストーンの付いていない issue（fetch の 2 つ目。
-    無ければ None）で、loose_frames が「No milestone」の枠にする。dates は --dates の日付（read_dates）。"""
+    なければ None）で、loose_frames が「No milestone」の枠にする。dates は --dates の日付（read_dates）。"""
     limits, ms = list((loose or {}).get("limits") or []), []
     raw = list(raw) + loose_frames(loose, dates, repo)
     for m in raw:
@@ -627,8 +627,8 @@ def md(iso, year):
 def columns(data):
     """issue の横の位置。左から右へ時間が流れる。基本は期日で、同じ期日の列の中は依存の順番。
     列は期日の順（期日なしは右の端）。issue はまず自分のマイルストーンの期日の列に置き、待たせている issue が
-    もっと左の列に在れば、その列まで寄せる（間に合わせるには先に終える必要があるので。クリティカルパスの遅い開始と
-    同じ考え方）。同じ列の中では、同じ列に在る止めている側の段より 1 つ右の段に置く（段 = 列の中の依存の順番。0 から）。
+    もっと左の列にあれば、その列まで寄せる（間に合わせるには先に終える必要があるので。クリティカルパスの遅い開始と
+    同じ考え方）。同じ列の中では、同じ列にある止めている側の段より 1 つ右の段に置く（段 = 列の中の依存の順番。0 から）。
     輪の中の線は数えない。戻り値は ({番号: 列}, {番号: 段}, {列: 見出しの期日（期日なしは None）}, 列の数)。"""
     dues = sorted({m["due"] for m in data["milestones"] if m["due"]})
     base_of = {d: k for k, d in enumerate(dues)}
@@ -771,7 +771,7 @@ def body_html(data):
 def build_html(template, data):
     for slot in (BODY_SLOT, TITLE_SLOT, DATA_SLOT):
         if slot not in template:
-            raise ValueError(f"雛形に差し込み口 {slot} が無い")
+            raise ValueError(f"雛形に差し込み口 {slot} がない")
     head, tail = template.split(BODY_SLOT, 1)
     title = f"<title>{esc('マイルストーンの地図 ' + data['repo'])}</title>"
     return (head.replace(TITLE_SLOT, title, 1) + body_html(data)

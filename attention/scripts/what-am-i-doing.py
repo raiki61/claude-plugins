@@ -58,10 +58,10 @@ def pick_reference(asks):
 
 
 def gh(cwd, failures, *args):
-    """gh を呼ぶ。認証切れ・ネット無し・PR 無しは失敗であって異常ではないので、止めずに空文字を返し、
+    """gh を呼ぶ。認証切れ・ネットなし・PR なしは失敗であって異常ではないので、止めずに空文字を返し、
     呼び出し側でセクションごと落とす（材料が減るだけで、判定は壊れない）。ただし失敗は failures に
     「何を打って何と言われたか」で積み、報告の「見ていないもの」に出す——黙って落とすと、
-    「読めなかった」が「扱っている PR は無い」と同じに見える。失敗の文は読んで分岐しない（出すだけ）。"""
+    「読めなかった」が「扱っている PR はない」と同じに見える。失敗の文は読んで分岐しない（出すだけ）。"""
     try:
         r = subprocess.run(  # noqa: S603 — 引数はこのファイル内のリテラルと数字だけ
             # encoding を明示する——Windows の既定は cp1252 で、日本語を含む子の出力が
@@ -215,8 +215,8 @@ def render(title, turns, started, touched, cwd, full, limit, topic=None, note=No
         w(f"  注意: {note}")
     total = len(turns)
     if topic:
-        # 話題で絞る（/catchup が番号でない語で呼ばれたとき）。会話にしか無い話題は GitHub に
-        # 見に行く先が無いので、その語が出た往復だけを背骨として出す
+        # 話題で絞る（/catchup が番号でない語で呼ばれたとき）。会話にしかない話題は GitHub に
+        # 見に行く先がないので、その語が出た往復だけを背骨として出す
         turns = [t for t in turns if about(t, topic)]
         w(f"  話題「{topic}」が出た往復 {len(turns)} 件だけを出す（全 {total} 往復）")
     w("")
@@ -228,7 +228,7 @@ def render(title, turns, started, touched, cwd, full, limit, topic=None, note=No
         elided = len(turns) - limit
     w("## 経過（依頼と、それに対して何をしたか）")
     if not turns:
-        w("  この話題が出た往復は無い" if topic else "  依頼の記録がまだ無い")
+        w("  この話題が出た往復はない" if topic else "  依頼の記録がまだない")
     for item in shown:
         w("")
         if item is None:
@@ -309,7 +309,7 @@ def render(title, turns, started, touched, cwd, full, limit, topic=None, note=No
     if pr and len(others) > OTHERS_SHOWN:
         w(f"  - 会話に出てきた他の番号のうち、呼ばれた回数の少ない（同じ回数なら前に呼ばれた） {len(others) - OTHERS_SHOWN} 件。その件が今の作業に効いていれば見落とす")
     if not pr and failures:
-        # 扱っている件を出せなかった訳。番号が issue だった・ブランチに PR が無い、もここに出る
+        # 扱っている件を出せなかった訳。番号が issue だった・ブランチに PR がない、もここに出る
         w("  - 扱っている件と立場（gh で引けなかった: " + " / ".join(failures[:4])
           + (f" ほか {len(failures) - 4} 件" if len(failures) > 4 else "") + "）")
     w("  - 記録に残らないやり取り（別のセッション・チャット・口頭）")
@@ -319,8 +319,8 @@ def render(title, turns, started, touched, cwd, full, limit, topic=None, note=No
 
 def frame_one(cwd, path):
     """--frame path: 1 file の未コミットの変更を枠で上限なしに（コードは関数まるごと、散文は前後 PROSE_CONTEXT 行）。
-    追跡 file で diff に中身が無ければ（変更なし・バイナリ・mode・改名だけ）止まる。未追跡の新規は先頭と
-    骨組み。file が無ければ []。"""
+    追跡 file で diff に中身がなければ（変更なし・バイナリ・mode・改名だけ）止まる。未追跡の新規は先頭と
+    骨組み。file がなければ []。"""
     text = changemap.frame_diff(cwd=cwd, rev="HEAD", paths=(path,))
     if text is None:
         sys.exit("ローカルの git diff が失敗した（枠は出せない）")
@@ -330,7 +330,7 @@ def frame_one(cwd, path):
                 + changemap.lang_tag(path)] \
             + changemap.frame_lines(path, info, cap=None)
     if path in changemap.tracked_set(cwd, [path]):
-        sys.exit(f"{path} は追跡 file で、未コミットの変更が diff に無い（変更なし・バイナリ・mode・改名だけ）")
+        sys.exit(f"{path} は追跡 file で、未コミットの変更が diff にない（変更なし・バイナリ・mode・改名だけ）")
     return changemap.new_file_rows(cwd, path, "未追跡の新規")
 
 
@@ -368,7 +368,7 @@ def report(a):
     if a.frame:
         lines = frame_one(cwd, a.frame)
         if not lines:
-            sys.exit(f"{a.frame} が無い（path はリポジトリのルートからの相対）")
+            sys.exit(f"{a.frame} がない（path はリポジトリのルートからの相対）")
         print("\n".join(lines))
         return 0
     path, note = transcript.transcript_path(
