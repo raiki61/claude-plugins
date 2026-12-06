@@ -959,7 +959,7 @@ class PageFile(unittest.TestCase):
 
     def test_the_page_loads_nothing_from_outside(self):
         refs = re.findall(r"""\b(?:src|href)\s*=\s*["']?([^"'\s>]+)""", self.text, re.I)
-        self.assertEqual([r for r in refs if not r.startswith(("#", "data:"))], [])   # script・link・img で外を読まない（data URI はページの中）
+        self.assertEqual([r for r in refs if not r.startswith(("#", "data:image/"))], [])   # script・link・img で外を読まない（絵の data URI はページの中）
         self.assertEqual(re.findall(r"@import|\burl\(\s*['\"]?(?!data:)[^)]", self.text), [])   # CSS でも読まない
         self.assertEqual(re.findall(r"\bimport\s*\(|\bimportScripts\s*\(", self.text), [])
 
