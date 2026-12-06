@@ -323,7 +323,8 @@ class Prepare(unittest.TestCase):
 
 def merge_of(src, branch):
     """手元のブランチの upstream（git の設定 branch.<名前>.merge）。無ければ None。"""
-    p = subprocess.run(["git", "-C", src, "config", "--get", f"branch.{branch}.merge"], capture_output=True, text=True)
+    p = subprocess.run(["git", "-C", src, "config", "--get", f"branch.{branch}.merge"], capture_output=True, text=True,
+                       encoding="utf-8")
     return p.stdout.strip() if p.returncode == 0 else None
 
 
