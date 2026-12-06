@@ -66,20 +66,20 @@ except (ImportError, SyntaxError) as _e:
     sys.exit(1)
 
 
-def own_version():
+def own_version(root=None):
     """この works-dispatch の版。plugin.json に version が在ればそれ、無ければ入った置き場のフォルダの名前（Claude Code は version の無い
     プラグインを commit の SHA で版を付け、~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版> に置く。
     https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version ）。どちらも無ければ None（作業場から直に動かすとき）。
     ゲート（deliver_check・ask_check）に JSON の version で渡す。表示にだけ使う値で、SHA は大小を比べられないので版の下限の確かめには使えない
     （claude-plugins の docs/adr/0078-plugin-version-is-commit-sha.md）。"""
-    root = pathlib.Path(__file__).resolve().parent.parent
+    root = pathlib.Path(root) if root else pathlib.Path(__file__).resolve().parent.parent
     try:
         got = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")).get("version")
     except (OSError, ValueError, AttributeError):
         got = None
     if got:
         return got
-    return root.name if root.parent.parent.name == "cache" else None
+    return root.name if root.parent.parent.parent.name == "cache" else None
 
 for _s in (sys.stdin, sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):

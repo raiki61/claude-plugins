@@ -1978,6 +1978,26 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertTrue(all(pathlib.Path(f).is_file() for f in files))
 
 
+class OwnVersion(unittest.TestCase):
+    """版の番号の無い works-dispatch の版は、置き場（cache/<マーケット>/<プラグイン>/<版>）のフォルダの名前（docs/adr/0078）。"""
+
+    def put(self, *parts, version=None):
+        root = pathlib.Path(scratch(prefix="dispatch-version-")).joinpath(*parts)
+        (root / ".claude-plugin").mkdir(parents=True)
+        (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "works-dispatch", "version": version}), encoding="utf-8")
+        return root
+
+    def test_in_the_cache_the_version_is_the_folder_name(self):
+        self.assertEqual(orders.own_version(self.put("cache", "raiki61", "works-dispatch", "0123456789ab")), "0123456789ab")
+
+    def test_outside_the_cache_there_is_no_version(self):
+        self.assertIsNone(orders.own_version(self.put("src", "claude-plugins", "works-dispatch")))
+        self.assertIsNone(orders.own_version(self.put("cache", "works-dispatch", "0123456789ab")))   # 1 段浅い所は置き場でない
+
+    def test_a_written_version_wins(self):
+        self.assertEqual(orders.own_version(self.put("cache", "raiki61", "works-dispatch", "0123456789ab", version="1.2.3")), "1.2.3")
+
+
 if __name__ == "__main__":
     # 試験の偽物が日本語を print するので、Windows の既定のコードページ（cp1252 など）に依らず UTF-8 で書く
     for _s in (sys.stdout, sys.stderr):

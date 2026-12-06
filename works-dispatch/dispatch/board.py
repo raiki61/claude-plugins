@@ -124,10 +124,10 @@ PAGE = os.path.join(HERE, "templates", "board.html")
 LOG = "~/.cache/works-dispatch/board.log"
 
 
-def version():
+def version(root=None):
     """動いているボードの版。plugin.json の version、無ければ入った置き場のフォルダの名前（版の付かないプラグインは commit の SHA の
     フォルダに入る。orders.own_version と同じ読み方）。同じ版かを等しさで比べるだけなので、SHA でよい。"""
-    root = os.path.dirname(HERE)
+    root = root or os.path.dirname(HERE)
     try:
         with open(os.path.join(root, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
             got = json.load(f).get("version")
@@ -135,7 +135,7 @@ def version():
         got = None
     if got:
         return got
-    return os.path.basename(root) if os.path.basename(os.path.dirname(os.path.dirname(root))) == "cache" else None
+    return os.path.basename(root) if os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(root)))) == "cache" else None
 
 
 class Snapshot:
