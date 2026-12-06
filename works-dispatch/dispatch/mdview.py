@@ -16,7 +16,7 @@ import tomllib
 __all__ = ["render"]
 
 FENCE = re.compile(r"^( {0,3})(?:(`{3,})([^`]*)|(~{3,})(.*))$")   # ` の囲みの情報欄に ` は入らない（CommonMark 4.5）
-HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
+HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*))?$")   # 閉じの # は _heading で外す（正規表現で外すと空白の多い行で遅い）
 RULE = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 QUOTE = re.compile(r"^ {0,3}> ?(.*)$")
 ITEM = re.compile(r"^( *)([-*+]|\d{1,9}[.)])( +|\t|$)(.*)$")
@@ -97,7 +97,7 @@ def _blocks(lines, depth=0):
             continue
         if m := HEADING.match(line):
             level = len(m.group(1))
-            out.append(f'<div class="h h{level}" role="heading" aria-level="{min(level + 3, 6)}">{_inline(m.group(2) or "")}</div>')
+            out.append(f'<div class="h h{level}" role="heading" aria-level="{min(level + 3, 6)}">{_inline(_heading(m.group(2)))}</div>')
             i += 1
             continue
         if RULE.match(line):
@@ -136,6 +136,15 @@ def _starts_block(line):
     return bool(FENCE.match(line) or HEADING.match(line) or RULE.match(line) or QUOTE.match(line) or ITEM.match(line))
 
 
+def _heading(text):
+    """見出しの字から、終わりの空白と閉じの #（空白の後に続く # の並び）を外す。"""
+    text = (text or "").rstrip(" \t")
+    bare = text.rstrip("#")
+    if not bare:
+        return ""
+    return bare.rstrip(" \t") if bare != text and bare[-1] in " \t" else text
+
+
 def _fence(lines, i, m, out):
     indent, mark = len(m.group(1)), m.group(2) or m.group(4)
     close = re.compile(rf"^ {{0,3}}{re.escape(mark[0])}{{{len(mark)},}}[ \t]*$")
@@ -167,6 +176,7 @@ def _list(lines, i, out, depth):
         width = base + len(m.group(2)) + (len(m.group(3)) if m.group(3) and m.group(3) != "\t" else 1)
         deep = min(width, base + 2)
         body = [m.group(4)]
+        filled = bool(m.group(4).strip())   # 項目に字の在る行がもう在るか（空の行の後の行で、箇条を空けた形と見るため）
         i += 1
         blank = False
         while i < n:
@@ -178,14 +188,16 @@ def _list(lines, i, out, depth):
                 continue
             indent = len(line) - len(line.lstrip(" "))
             if indent >= deep:
-                if blank and body[-1] == "" and any(x.strip() for x in body[:-1]):
+                if blank and body[-1] == "" and filled:
                     loose = loose or not ITEM.match(line[deep:])
                 body.append(line[min(indent, width):] if indent >= width else line[deep:])
+                filled = True
                 blank = False
                 i += 1
                 continue
             if not blank and not _starts_block(line):   # 字下げしない続きの行（段落の続き）
                 body.append(line.strip())
+                filled = True
                 i += 1
                 continue
             break
@@ -259,7 +271,7 @@ def _table(lines, i, out):
         return f"<{tag}{style}>{_inline(text)}</{tag}>"
 
     width = len(head)
-    body = "".join("<tr>" + "".join(cell("td", k, (r + [""] * width)[k]) for k in range(width)) + "</tr>" for r in rows)
+    body = "".join("<tr>" + "".join(cell("td", k, t) for k, t in enumerate((r + [""] * width)[:width])) + "</tr>" for r in rows)
     out.append('<div class="tbl"><table><thead><tr>' + "".join(cell("th", k, h) for k, h in enumerate(head))
                + f"</tr></thead><tbody>{body}</tbody></table></div>")
     return i
@@ -284,10 +296,10 @@ def _inline(text):
 def _spans(text, hold, bare):
     """_inline の中身。印に置き換えた所（hold が返す字）は戻さずに返す。リンクの字（bare=False）では、地の文の URL をリンクにしない
     （リンクの中にリンクを作らない）。"""
-    text = re.sub(r"(`+)(.+?)(?<!`)\1(?!`)", lambda m: hold(f"<code>{_esc(m.group(2).strip() or m.group(2))}</code>"), text)
+    text = _code_spans(text, hold)
     text = re.sub(r"\\([\\`*_{}\[\]()#+\-.!|~<>])", lambda m: hold(_esc(m.group(1))), text)
     if bare:
-        text = re.sub(r"<(https?://[^\s<>]+|mailto:[^\s<>]+)>", lambda m: hold(_link(m.group(1), _esc(m.group(1)))), text)
+        text = re.sub(r"<(https?://[^\s<>\x00]+|mailto:[^\s<>\x00]+)>", lambda m: hold(_link(m.group(1), _esc(m.group(1)))), text)
         text = re.sub(r"\[([^\[\]]*)\]\(\s*([^\s()\x00]*(?:\([^\s()\x00]*\)[^\s()\x00]*)*)(?:\s+\"[^\"]*\")?\s*\)",
                       lambda m: hold(_link(m.group(2), _spans(m.group(1), hold, bare=False))), text)
         text = URL.sub(lambda m: _bare(m.group(0), hold), text)
@@ -297,6 +309,26 @@ def _spans(text, hold, bare):
     text = re.sub(r"(?<![\w*])__(?=\S)((?:[^_]|_(?!_))+?)(?<=\S)__(?![\w*])", r"<strong>\1</strong>", text)
     text = re.sub(r"(?<!\*)\*(?=[^\s*])([^*]+?)(?<=[^\s*])\*(?!\*)", r"<em>\1</em>", text)
     return re.sub(r"~~(?=\S)((?:[^~]|~(?!~))+?)(?<=\S)~~", r"<del>\1</del>", text)
+
+
+def _code_spans(text, hold):
+    """` の並びで開き、同じ長さの次の ` の並びで閉じた所をコードにする。並びを 1 度だけ数えて、閉じの位置を後ろから引く（行の長さに比例する手間）。"""
+    runs = [(m.start(), m.end()) for m in re.finditer(r"`+", text)]
+    after, seen = [None] * len(runs), {}
+    for k in range(len(runs) - 1, -1, -1):   # 各並びについて、同じ長さの次の並び
+        size = runs[k][1] - runs[k][0]
+        after[k] = seen.get(size)
+        seen[size] = k
+    parts, pos, k = [], 0, 0
+    while k < len(runs):
+        j = after[k]
+        if j is None:
+            k += 1
+            continue
+        inner = text[runs[k][1]:runs[j][0]]
+        parts += [text[pos:runs[k][0]], hold(f"<code>{_esc(inner.strip() or inner)}</code>")]
+        pos, k = runs[j][1], j + 1
+    return "".join(parts) + text[pos:]
 
 
 def _bare(url, hold):
