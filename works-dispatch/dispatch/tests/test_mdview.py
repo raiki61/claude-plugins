@@ -2,6 +2,7 @@
 引用・リンク・頭書きを HTML にし、字は全部エスケープし、生の HTML と http(s)・mailto でないリンクは描かない。"""
 
 import re
+import time
 import unittest
 
 import mdview
@@ -54,6 +55,19 @@ class Blocks(unittest.TestCase):
     def test_a_backtick_line_with_backticks_after_it_is_not_a_fence(self):
         self.assertEqual(mdview.render("```code``` の説明\n次"), '<div class="md"><p><code>code</code> の説明<br>次</p></div>')
 
+    def test_headings_drop_only_a_closing_run_of_hashes(self):
+        self.assertIn(">結論</div>", mdview.render("# 結論 ##"))
+        self.assertIn(">a #b</div>", mdview.render("# a #b"))
+        self.assertIn('aria-level="4"></div>', mdview.render("# ###"))
+
+    def test_lines_that_make_naive_patterns_slow_render_quickly(self):
+        docs = {"見出しの空白": "# a" + " " * 20000 + "b", "` の並び": "a" + "`" * 6000, "閉じの無い印": "*a " * 20000,
+                "広い表": "|" + "a|" * 5000 + "\n|" + "-|" * 5000 + "\n|" + "a|" * 5000, "空けた項目": "- a\n" + "\n  x\n" * 5000}
+        for name, doc in docs.items():
+            start = time.monotonic()
+            mdview.render(doc)
+            self.assertLess(time.monotonic() - start, 3, name)   # 行の長さに比例する手間なら 0.1 秒ほど
+
     def test_deep_nesting_and_odd_input_do_not_raise(self):
         for doc in (">" * 3000 + " x", "- " * 5000 + "x", "+++\na = " + "[" * 3000 + "\n+++\nb"):
             self.assertTrue(mdview.render(doc).startswith('<div class="md">'))
@@ -80,6 +94,10 @@ class FrontMatter(unittest.TestCase):
 
 
 class Inline(unittest.TestCase):
+    def test_code_spans_close_on_a_run_of_the_same_length(self):
+        h = mdview.render("`a` ``b ` c`` ```x` `y`")
+        self.assertIn("<code>a</code> <code>b ` c</code> ```x<code> </code>y`", h)   # 閉じの無い ``` は字のまま
+
     def test_emphasis_code_and_strikethrough(self):
         h = mdview.render("**太字**と*斜体*と~~消し~~と`a **b**`と snake_case_name と __強__")
         self.assertIn("<strong>太字</strong>と<em>斜体</em>と<del>消し</del>と<code>a **b**</code>と snake_case_name と <strong>強</strong>", h)
@@ -123,7 +141,7 @@ class Escaping(unittest.TestCase):
             self.assertEqual(set(re.findall(r'(\w+)="', m.group(1))), {"href", "target", "rel"}, h)
 
     def test_a_held_link_or_code_inside_a_link_target_cannot_open_the_attribute(self):
-        for doc in ("[a](http://x<http://a/onmouseover=alert(1);//>)", "[a](http://x`c`)"):
+        for doc in ("[a](http://x<http://a/onmouseover=alert(1);//>)", "[a](http://x`c`)", "<http://a/`x`>"):
             h = mdview.render(doc)
             self.assertNotRegex(h, r'href="[^"]*<', doc)   # 行き先の中に別のタグが入らない
             for m in re.finditer(r'<a ([^>]*)>', h):
