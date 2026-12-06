@@ -54,7 +54,7 @@ uv run --no-project --with pytest python -m pytest tests/py   # ルートの pyt
 
 件数をここに書き写さない——数えて書いた瞬間に腐る。確かめたいなら、上の 1・2 のガードのどちらかを壊して `bash tests/run.sh` が赤くなるかを見てほしい（3 は今の表では落ちる分岐に入らず、壊しても緑のままなのが正常なので、この確かめの対象に入れない）。
 
-環境（OS・ツール・権限）のせいで走れなかった検査は、合格の行と別に `# SKIP <能力>: <理由>` の印つきの行（欠けた能力の名前が頭に付く。例: `fifo`・`process-group`・`shellcheck`）で出て、末尾に「見送り N 件」の一覧が出る。見送りを失敗に数えるなら `FAIL_ON_SKIP=1 bash tests/run.sh`（既定では数えない）。そのうえで欠けてよい能力の一覧（空白かカンマ区切り。既定は空＝何も許さない）を `FAIL_ON_SKIP=1 SKIP_ALLOW="fifo process-group" bash tests/run.sh` の形で渡すと、名前がその一覧に在る見送りだけを失敗から除く——名前の無い見送りと一覧に無い名前は失敗に数える。CI（試験の job は ubuntu と windows の 2 つ）はどちらの OS でも `FAIL_ON_SKIP=1` を渡し、欠けてよい能力の一覧は OS ごとに `.github/workflows/test.yml` の matrix（`skip_allow`）が持つ（その OS で本当にできない物だけ。ツールで無くせる見送りはツールを入れて無くす）。例外は `version-bump` の 1 つで、OS でなくブランチの都合で両方の OS で許す——plugin の中身を変えたのに `plugin.json` の version が据え置きなら赤にする検査は、CI が main か `release/*` のブランチを見ているときと、手元で `VERSION_BUMP_STRICT=1` を渡したときだけ赤にし、ほかのブランチでは据え置きの一覧を見送りの行に出す。
+環境（OS・ツール・権限）のせいで走れなかった検査は、合格の行と別に `# SKIP <能力>: <理由>` の印つきの行（欠けた能力の名前が頭に付く。例: `fifo`・`process-group`・`shellcheck`）で出て、末尾に「見送り N 件」の一覧が出る。見送りを失敗に数えるなら `FAIL_ON_SKIP=1 bash tests/run.sh`（既定では数えない）。そのうえで欠けてよい能力の一覧（空白かカンマ区切り。既定は空＝何も許さない）を `FAIL_ON_SKIP=1 SKIP_ALLOW="fifo process-group" bash tests/run.sh` の形で渡すと、名前がその一覧に在る見送りだけを失敗から除く——名前の無い見送りと一覧に無い名前は失敗に数える。CI（試験の job は ubuntu と windows の 2 つ）はどちらの OS でも `FAIL_ON_SKIP=1` を渡し、欠けてよい能力の一覧は OS ごとに `.github/workflows/test.yml` の matrix（`skip_allow`）が持つ（その OS で本当にできない物だけ。ツールで無くせる見送りはツールを入れて無くす）。
 
 `review-record.py` の終了コードは `0`（今ラウンドにも前ラウンドにも阻害なし＝連続 2 ラウンド）/ `1`（阻害あり）/ `2`（記録が不正）の 3 値。**2 と 1 を取り違えないこと**——2 は記録を直して再実行する合図で、非収束の判定ではない。
 

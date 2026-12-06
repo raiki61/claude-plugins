@@ -3,7 +3,7 @@ name: test
 # **走らせるのは main と release/** への push と手での起動（gh workflow run test.yml --ref <ブランチ>）。** wip/* への push・pull_request では走らせない。
 # main で走らせるのは、取り込みのコマンド（works-dispatch の --land）がゲートを手元の検証で済ませて main へ直接 push し、release/* を通らないから
 # ——main で走らないと、入った後に赤を見つける役を誰も果たさない（2026-10-16）。入る前のゲートにはしない（main の CI は待たない）。
-# 版の据え置きを赤にする検査（tests/run.sh の VERSION_BUMP_OK）は main・release/* で厳しく効く。形は tests/run.sh の CI_LINT_OK が縛る
+# 形は tests/run.sh の CI_LINT_OK が縛る
 on:
   push:
     branches: [main, "release/**"]
@@ -39,17 +39,15 @@ jobs:
         # **欠けてよい能力の一覧（tests/run.sh の SKIP_ALLOW）は OS ごとに書き、既定は空。** include に無い OS は何も許さない。
         # 書くのはその OS で本当にできない物だけ——ツールで無くせる見送り（shellcheck）はツールを入れて無くす。
         # 名前は見送りの行の「# SKIP <能力>:」の頭。一覧に無い名前の見送りは、下の FAIL_ON_SKIP=1 で赤になる
-        # version-bump だけは OS でなくブランチの都合: 版の据え置きは main・release/* のブランチでだけ赤にし、ほかのブランチ（手での起動）では見送りで一覧を出す
-        # （tests/run.sh の VERSION_BUMP_OK）。main・release/* ではその検査が見送りを出さないので、許しても効かない
         include: &skip_allow
           - os: ubuntu-latest
-            skip_allow: "version-bump"
+            skip_allow: ""
           - os: windows-latest
-            skip_allow: "posix-mode process-group fifo read-permission version-bump"
+            skip_allow: "posix-mode process-group fifo read-permission"
     runs-on: ${{ matrix.os }}
     steps:
-      # 履歴を丸ごと取る。tests/run.sh の VERSION_BUMP_OK が、plugin.json の version を最後に変えた commit より後の変更を
-      # 履歴から引く（既定の深さ 1 では辿れず、その検査は赤になる）
+      # 履歴を丸ごと取る。履歴を引いていた版の据え置きの検査は消した（docs/adr/0078-plugin-version-is-commit-sha.md）が、
+      # 深さ 1 の clone で tests/run.sh を回したことが無いので、浅くして赤を出す危険を避けて残す
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0

@@ -1853,22 +1853,21 @@ for old_name in mk.get("renames") or {}:
     assert old_name not in listed, f"renames の {old_name} が plugins にまだ在る"
 pl = json.loads((root/"convergence-loops/.claude-plugin/plugin.json").read_text(encoding="utf-8"))
 
-# **同梱プラグインも版を宣言する。** 利用者が『手元の実体と配布の実体が同じか』を見分ける手段は
-# version だけで、docs/loop-graph/README.md はその見分け方を読者に約束している。宣言が欠けると
-# 見分けようがない（挙動を変えたのに版を上げ忘れる形は、履歴を見る下の VERSION_BUMP_OK が止める。
-# ここで見るのは宣言の実在まで）。
+# **配る plugin は版の番号を書かない。** 版は commit の SHA に任せる（docs/adr/0078-plugin-version-is-commit-sha.md）。plugin.json の
+# version とマーケットの項目の version は SHA より先に効くので、書いたまま中身だけ変えると、版を上げ忘れた回に利用者の手元が古いまま残る
+# （https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version ）。works だけは自分の出荷の決まり
+# （works/CLAUDE.md）で版を持つので外す
 import re as _re
-def _bad_version(d):
-    """版の宣言として受け取れない理由（無ければ None）。**チェックの射程を標本で示す**ためにここに切り出す。"""
-    if not d.get("version"):
-        return "version が無い"
-    if not _re.fullmatch(r"\d+\.\d+\.\d+", d["version"]):
-        return f"version が x.y.z でない: {d['version']!r}"
+_VERSIONED_OK = {"works"}
+def _bad_version(name, d):
+    """plugin name の宣言 d（plugin.json かマーケットの項目）が版の番号を書いている理由（無ければ None）。**チェックの射程を標本で示す**ためにここに切り出す。"""
+    if name not in _VERSIONED_OK and "version" in d:
+        return f"version を書いている: {d['version']!r}（版は commit の SHA に任せる。消す）"
     return None
 # **チェックそのものを標本で測る**（違反が今 0 件でも、チェックが生きていることを毎回踏む）
-assert _bad_version({}) and _bad_version({"version": ""}) and _bad_version({"version": "1.2"}) \
-    and _bad_version({"version": "v1.2.3"}), "版のチェックが、宣言の欠けや形の違いを拾えていない"
-assert _bad_version({"version": "0.15.0"}) is None, "版のチェックが、正しい宣言まで拾っている"
+assert _bad_version("a", {"version": "0.1.0"}) and _bad_version("a", {"version": ""}), "版のチェックが、書いた version を拾えていない"
+assert _bad_version("a", {}) is None and _bad_version("works", {"version": "0.10.1"}) is None, \
+    "版のチェックが、version の無い宣言か、外した works まで拾っている"
 # **配る plugin の一覧は marketplace.json の plugins[] から導く。** glob の列挙も残し、一覧に無い置き場も照合する。
 _dist = {}
 for p in mk["plugins"]:
@@ -1896,32 +1895,18 @@ assert not (_UNLISTED_OK - {f.name for f in _found}), f"_UNLISTED_OK に、plugi
 for sub in sorted({*_dist.values(), *_found}):
     _pj = (sub/".claude-plugin/plugin.json").relative_to(root.resolve()).as_posix()
     d = json.loads((sub/".claude-plugin/plugin.json").read_text(encoding="utf-8"))
-    why = _bad_version(d)
+    why = _bad_version(sub.name, d)
     assert why is None, f"{_pj}: {why}"
+for p in mk["plugins"]:
+    why = _bad_version(p["name"], p)
+    assert why is None, f".claude-plugin/marketplace.json の {p['name']} の項目: {why}"
+assert "version" not in (mk.get("metadata") or {}), \
+    ".claude-plugin/marketplace.json の metadata に version が在る（上げる人がいない番号は、中身とずれた版を見せる。消す）"
 
-# **配る plugin の今の版は、それぞれのルートの変更の記録（CHANGELOG.md）に見出しを持つ。** 版を上げて記録を書き忘れると、
-# 利用者が手元の版の番号から中身へ辿れない（手順は docs/releasing.md）。射程は見出しが在ることまで——中身が Unreleased
-# に残った形は見ない。
-def _changelog_gap(version, text):
-    """版 version の見出しが記録の本文 text に無い理由（在れば None）。ファイルが無いときは空の本文を渡す。"""
-    if not _re.search(rf"^## \[{_re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}(?: \[YANKED\])?[ \t]*$", text, _re.M):
-        return f"## [{version}] - YYYY-MM-DD の見出しが無い"
-    return None
-assert _changelog_gap("0.2.0", "") and _changelog_gap("0.2.0", "## [0.2.0]\n") \
-    and _changelog_gap("0.2.0", "## [Unreleased]\n") and _changelog_gap("0.2.0", "## [0.1.0] - 2026-01-01\n") \
-    and _changelog_gap("0.2.0", "## [0x2x0] - 2026-01-01\n") and _changelog_gap("0.2.0", "- ## [0.2.0] - 2026-01-01\n"), \
-    "記録の見出しのチェックが、見出しの欠け・日付の欠け・別の版を拾えていない"
-assert _changelog_gap("0.2.0", "# t\n\n## [Unreleased]\n\n## [0.2.0] - 2026-01-01\n") is None \
-    and _changelog_gap("0.2.0", "## [0.2.0] - 2026-01-01 [YANKED]\n") is None, \
-    "記録の見出しのチェックが、正しい見出しまで拾っている"
 for name, sub in sorted(_dist.items()):
     d = json.loads((sub/".claude-plugin/plugin.json").read_text(encoding="utf-8"))
     assert d.get("name") == name, \
-        f"marketplace.json の {name} の source が指す plugin.json の name が {d.get('name')!r}（記録と tag の名前を取り違える）"
-    _cl = sub/"CHANGELOG.md"
-    why = _changelog_gap(d["version"], _cl.read_text(encoding="utf-8") if _cl.is_file() else "")
-    assert why is None, \
-        f"{_cl.relative_to(root.resolve()).as_posix()}（{name}）: {why}（版を上げた commit で見出しを足す。手順は docs/releasing.md）"
+        f"marketplace.json の {name} の source が指す plugin.json の name が {d.get('name')!r}（記録と配る名前を取り違える）"
 
 # 局所レビューの依存は公式の宣言機構で入れる。宣言が消えると pr-review-toolkit が
 # 入らないまま「欠陥の観点が 1 つ静かに欠けたレビュー」が通るので、宣言の実在を検査する。
@@ -1979,100 +1964,6 @@ PY
 # 配る形の標準（docs/standards/plugin-manifest.md）は tests/plugin-validate.py が見る（公式の検査 `claude plugin validate` を回し、
 # 重ならない決まりを手書きで足す）。claude が要るので、CI は test.yml の validate の job で回す（この台本では回さない）
 
-# **中身を変えたら版も上げる。** marketplace の更新は plugin の version が変わった時だけ中身を取り直すので、中身だけ変えて版を
-# 据え置くと、利用者の手元は古い中身のまま残る（実測 2026-09-27: 検証器 scripts/review-record.py に関数を足したのに
-# convergence-loops が 0.40.0 のままで、graphloops 0.21.5 の engine がその関数を見つけられずに止まった）。
-# 見るのは commit 済みの履歴だけ——作業ツリーの未 commit の変更は見ない。
-# **据え置きを赤にするのは、CI が main か release/* のブランチを見ているとき（GITHUB_REF_NAME）と、手元で VERSION_BUMP_STRICT=1 を
-# 渡したときだけ。** 作業ブランチ（wip）は版を上げずに手で CI を起動する（test.yml の workflow_dispatch）ので、そこで赤にすると毎回赤になる。それ以外では
-# チェックの標本だけを走らせ、据え置きの一覧を「# SKIP version-bump:」の見送りの行で出す（CI はどの OS も SKIP_ALLOW でこの能力を許す）。
-# 赤にするブランチで浅い clone（履歴の無い checkout）なら測れないので、黙って緑にせず赤にする（CI の test の job は fetch-depth: 0 で取る）。
-expect_output 0 "VERSION_BUMP_OK" "配る plugin の置き場のファイルが、その plugin.json の version を最後に変えた commit より後に変わっていれば、version も上がっている（main・release/* の CI と VERSION_BUMP_STRICT=1 のときだけ赤）" \
-    "$PY_BIN" - "$ROOT" <<'PYBUMP'
-import json, pathlib, posixpath, subprocess, sys, tempfile
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
-root = pathlib.Path(sys.argv[1])
-def git(repo, *a):
-    r = subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, encoding="utf-8")
-    assert r.returncode == 0, f"git {' '.join(a)} が失敗（{r.returncode}）: {r.stderr.strip()}"
-    return r.stdout
-
-def stale(repo, plugins):
-    """版が据え置きの plugin の {名前: 版を最後に変えた commit より後に置き場を変えた commit の短い id の一覧}。
-    plugins は marketplace.json の plugins[]（name と source）"""
-    srcs = {p["name"]: posixpath.normpath(p["source"]) for p in plugins}
-    out = {}
-    for name, src in sorted(srcs.items()):
-        pjpath = posixpath.join(src, ".claude-plugin/plugin.json")
-        pj = json.loads((pathlib.Path(repo) / pjpath).read_text(encoding="utf-8"))
-        # 今の版を持つ commit が続く一番古い物が、版をその値にした commit。作業ツリーの版がどの commit にも無ければ上げ途中で、据え置きでない
-        bump = None
-        for c in git(repo, "log", "--format=%H", "--", pjpath).split():
-            # ./ を付けて -C の場所からの相対にする（別のリポジトリの下に取り込まれても同じ物を指す）
-            if json.loads(git(repo, "show", f"{c}:./{pjpath}")).get("version") != pj.get("version"):
-                break
-            bump = c
-        if bump is None:
-            continue
-        after = git(repo, "log", "--format=%h", f"{bump}..HEAD", "--", src).split()
-        if after:
-            out[name] = after
-    return out
-
-# **チェックそのものを標本で測る**（据え置きが今 0 件でも、チェックが生きていることを毎回踏む）。置き場を持つ plugin の 2 本で、
-# 置き場の外（tests/・docs/・catalog・他の plugin の置き場）の変更は据え置きに数えず、中身の変更は数え、版を上げれば消える
-with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
-    t = pathlib.Path(d)
-    def put(rel, text):
-        (t / rel).parent.mkdir(parents=True, exist_ok=True)
-        (t / rel).write_text(text, encoding="utf-8")
-    def commit():
-        git(t, "add", "-A")
-        git(t, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "x")
-    git(t, "init", "-q")
-    pls = [{"name": "one", "source": "./one"}, {"name": "two", "source": "./two"}]
-    for rel in ("one/.claude-plugin/plugin.json", "two/.claude-plugin/plugin.json"):
-        put(rel, '{"version": "0.1.0"}')
-    for rel in ("one/scripts/a.py", "tests/t.sh", "docs/d.md", "two/x.md"):
-        put(rel, "1")
-    commit()
-    assert stale(t, pls) == {}, f"チェックが、版を付けたばかりの plugin を据え置きと拾う: {stale(t, pls)}"
-    put(".claude-plugin/marketplace.json", "{}")
-    for rel in ("tests/t.sh", "docs/d.md", "two/x.md"):
-        put(rel, "2")
-    commit()
-    got = stale(t, pls)
-    assert set(got) == {"two"}, f"チェックが、置き場の中の変更を拾わないか、置き場の外（tests/・docs/・catalog・他の plugin）の変更を据え置きに数える: {got}"
-    put("one/scripts/a.py", "2")
-    commit()
-    assert set(stale(t, pls)) == {"one", "two"}, f"チェックが、置き場の中の scripts の変更を拾わない: {stale(t, pls)}"
-    put("one/.claude-plugin/plugin.json", '{"version": "0.1.1"}')
-    put("two/.claude-plugin/plugin.json", '{"version": "0.1.1"}')
-    commit()
-    assert stale(t, pls) == {}, f"チェックが、版を上げた後も据え置きと拾う: {stale(t, pls)}"
-
-import os
-ref = os.environ.get("GITHUB_REF_NAME", "")
-in_ci = os.environ.get("GITHUB_ACTIONS") == "true"
-# CI の上でブランチの名前が取れないなら、赤にすべきブランチかを決められない——見送りに倒さず赤にする
-assert ref or not in_ci, "CI の上なのに GITHUB_REF_NAME が空で、据え置きを赤にするブランチ（main・release/*）かを決められない"
-strict = os.environ.get("VERSION_BUMP_STRICT") == "1" or (in_ci and (ref == "main" or ref.startswith("release/")))
-shallow = git(root, "rev-parse", "--is-shallow-repository").strip() != "false"
-assert not (strict and shallow), "浅い clone で、版を最後に変えた commit を辿れない（CI は actions/checkout に fetch-depth: 0 を渡す）"
-mk = json.loads((root / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
-bad = {} if shallow else stale(root, mk["plugins"])
-listed = " / ".join(f"{n}（版を最後に変えた後の commit: {' '.join(cs[:5])}{' ほか' if len(cs) > 5 else ''}）" for n, cs in sorted(bad.items()))
-if strict:
-    assert not bad, f"中身を変えたのに version が据え置きの plugin: {listed}——plugin.json の version を上げる（手順は docs/releasing.md）"
-    print(f"VERSION_BUMP_OK（{len(mk['plugins'])} 本の版が中身の変更に追いついている）")
-else:
-    why = f"CI のブランチ {ref} は main でも release/* でもない" if in_ci else "手元では VERSION_BUMP_STRICT=1 を渡したときだけ赤にする"
-    what = "浅い clone で一覧を出せない" if shallow else (f"据え置き {len(bad)} 本: {listed}" if bad else "据え置き 0 本")
-    print(f"  ok   据え置きの版を赤にする # SKIP version-bump: {why}ので、チェックの標本だけを走らせた（{what}）")
-    print("VERSION_BUMP_OK（チェックの標本だけ。据え置きは見送りの行に出した）")
-PYBUMP
 
 # **番人を置く。** 隣の定数実在検査は出力（末尾の合図の語）まで見るのに、ここだけ終了コード
 # しか見ていなかった。**引用を拾う正規表現を絶対に一致しない形に変えても全件緑**になる（実測）
@@ -6696,7 +6587,7 @@ hits = [r for r in runs if re.search(r"(^|[\s|;&])shellcheck(\s|$)", r)]
 assert hits, f"{wf}: shellcheck を実際に回す run: の段が無い（注記に語が在るだけでは通さない）"
 assert all("-S warning" in r for r in hits), f"{wf}: shellcheck の深さ（-S warning）が手元の検査と揃っていない: {hits}"
 # **走らせるのは main と release/** への push と手での起動。** push のブランチの絞りが外れると wip の push のたびに全部が走り、main が外れると
-# 取り込みのコマンド（--land）が手元の検証で入れた main で CI が起きず、release/** が外れるとゲートのブランチ（VERSION_BUMP_OK の release/*）で起きない。
+# 取り込みのコマンド（--land）が手元の検証で入れた main で CI が起きず、release/** が外れると release/* のブランチへの push で起きない。
 # 鍵の on は YAML 1.1 の真偽値の綴りなので、PyYAML は True の鍵として読む（GitHub は文字列の on として読む）
 on = doc.get("on", doc.get(True))
 want_on = {"push": {"branches": ["main", "release/**"]}, "workflow_dispatch": None}
@@ -7041,7 +6932,7 @@ for p in CODE:
     # 同じ名前のファイル（tests/run.sh と、ほかのプラグインの tests/run.sh など）は和で持つ——上書きすると先に読んだ方の定数が消える
     by_file.setdefault(p.name, set()).update(defined(p.read_text(encoding="utf-8")))
 names = set().union(*by_file.values())
-# この台本の検査の合格の印（`expect_output 0 "VERSION_BUMP_OK" …` の期待文字列）も、文書が検査を指す名として名指す。
+# この台本の検査の合格の印（`expect_output 0 "DOC_SYMBOLS_OK" …` の期待文字列）も、文書が検査を指す名として名指す。
 # 代入の行は無いので、印として台本に在れば実在と見る（除外の表に足さない——印を改名すれば文書の側が赤くなる）。
 # 拾うのは `_OK` で終わる印だけ——期待文字列には環境変数の名（`COLDREAD_MAX_LEN`）も並ぶので、全部を拾うと接頭辞の除外と重なる
 markers = set(re.findall(r'^expect_output \d+ "([A-Z][A-Z0-9_]*_OK)"', (root / "tests/run.sh").read_text(encoding="utf-8"), re.M))
