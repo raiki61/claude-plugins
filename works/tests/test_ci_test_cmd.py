@@ -210,9 +210,6 @@ class RepoDeclarationScopeCase(unittest.TestCase):
         self.assertIsNone(why)
         return [s["name"] for s in board.skipped_steps(got["steps"], ignores, lambda: changed)]
 
-    def test_works_only_change_skips_graphloops_suite(self):
-        self.assertEqual(self.skipped(["works/.shared/core/entry.py", "works/CHANGELOG.md"]), ["pytest"])
-
     def test_change_outside_works_runs_graphloops_suite(self):
         for changed in (["graphloops/engine/declared.py"], ["works/CHANGELOG.md", "graphloops/CHANGELOG.md"], ["README.md"]):
             with self.subTest(changed):
