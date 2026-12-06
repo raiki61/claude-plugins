@@ -212,7 +212,7 @@ Your duty is set by the workspace name (the department name), and its content is
 If the duty is raised only when asked (the start of the conversation says 「この受け持ちの寿命は until-idle」 or 「この受け持ちの寿命は per-ask」), after you deliver the ask and land it in main, run dispatch.py --done and end the turn (it refuses while asks wait in your queue, so first finish the next ask the watcher (「待ち受け」) hands you). \
 Do the work of one ask in this conversation; do not route it to departments. Split work that is just a lot of reading to subagents in this conversation. \
 Boundaries: the inside of a plugin's folder (README, tests, etc.) belongs to that plugin's 「担当」. \
-works and works-factory belong to no duty; do not touch them. \
+works belongs to no duty; do not touch it. \
 The 「担当」 of 「試し」 and 「標準」 do not fix plugins; they ask the 「担当」 of the duty for the fix. \
 If you disagree with the premise or approach of an ask, have an alternative, or the ask itself is outside your duty, do not build it even if the ask says to go ahead as written; deliver only that (in 「結論」 write 「異論があるので作っていない」 and the gist; in 「決め手」 the URLs behind it [the primary source, or the GitHub URL of the file that grounds it]; in the open questions, the alternative or the department to route it to, one item each with a holder. Route it with --ask and write that ask's id as the holder). \
 When you take an ask, either do it yourself or, to run mutually independent work in parallel, ask 「作業」 (`--ask claude-plugins/作業` with `--task <受け持ち>：<何をするか> --branch <ブランチ>`). \
@@ -240,7 +240,7 @@ Language: everything the owner reads (delivery summaries, questions, docs, commi
 # terms: english-end
 [roles.settings]
 permissions = { deny = ["Artifact", "Workflow", "ScheduleWakeup", "SendFeedback", "ReportFindings", "AskUserQuestion", "EnterWorktree"] }
-enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "works@raiki61" = false, "works-factory@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
+enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "works@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
 skillOverrides = { dataviz = "off" }
 # 会話がこの長さ（トークン）に達したら自動で縮める（compact）。1M の窓のモデルは既定では約 967K まで縮めず、長い会話の読み直しが費用の大きな分を占めた
 # （最長は作業「割り振り：止まった担当を戻す」の 96.4 万トークン・$80。https://code.claude.com/docs/en/model-config "Models running with a native 1M window compact before the window fills, at about 967K tokens by default."）。
@@ -333,7 +333,7 @@ Language: everything the owner reads (delivery summaries, questions, docs, commi
 # terms: english-end
 [roles.settings]
 permissions = { deny = ["Artifact", "Workflow", "ScheduleWakeup", "SendFeedback", "ReportFindings", "AskUserQuestion", "EnterWorktree"] }
-enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "works@raiki61" = false, "works-factory@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
+enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "works@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
 skillOverrides = { dataviz = "off" }
 # 会話がこの長さ（トークン）に達したら自動で縮める（compact）。1M の窓のモデルは既定では約 967K まで縮めず、長い会話の読み直しが費用の大きな分を占めた
 # （最長は作業「割り振り：止まった担当を戻す」の 96.4 万トークン・$80。https://code.claude.com/docs/en/model-config "Models running with a native 1M window compact before the window fills, at about 967K tokens by default."）。
@@ -382,24 +382,6 @@ inputSchema = { type = "object", properties = { dry_run = { type = "boolean", de
 command = "python3 tests/ci-watch.py"
 fallback_role = "点検"
 
-# 工場の版の見張り（タスク 20261026-055008-8aa008。依頼元は works-factory の窓口）: works-factory プラグインの PIN より先に、工場 raiki61/works-factory の
-# main で CI が緑の commit が在れば上げる。スキルに効く変更の照合に当たりが無ければ、AI を立てずにツールが PIN と CHANGELOG を書いて --land で入れる
-# （機械の上げ。持ち主 2026-10-28「いやLLMも要らないような自動のあげかた」。設計の 3.7）。照合に当たったときと機械の上げが失敗したときだけ、
-# 上げるタスクを作業に回す。作業は --write で PIN と CHANGELOG を書き、照合で当たればスキルも直して --land で入れる。
-# main に入れるたびに下の [[land.after]] の合図で、部署が新しく立つたびに下の [[task.after]] の合図で呼ばれる（部署の合図はタスク 2827a8）。工場の CI の緑だけで上げる（持ち主 2026-10-26「おし」で案 A。設計 docs/specs/2026-10-26-works-factory-pin-design.md の 1）。
-# 手で呼ぶなら dispatch.py --call claude-plugins/工場の版の見張り works-factory-pin（--input '{"dry_run": true}' で、知らせる物を出すだけで覚えない）
-[[roles]]
-name = "工場の版の見張り"
-machine = true
-
-[[roles.tools]]
-name = "works-factory-pin"
-title = "工場の版の上げ先を見る"
-description = "works-factory プラグインの工場の固定 commit（works-factory/PIN）の後に、raiki61/works-factory の main で CI（check の名 tests）が緑の commit が在るかを見る。在れば、スキルに効く変更を照合する（スキルが引いた語・パスの消え、本線と周の鎖の入力の出入り、WORKS_FACTORY_* の出入り、工場の README と殻の変更）。当たりが無ければ、代表の clone に一時のブランチを作って PIN と CHANGELOG を commit し、--land で main に入れて 0 で終わる（機械の上げ。その --land の合図で呼ばれたら黙る）。当たりが在るか機械の上げが失敗したら、上げ先・取り込む PR・照合の結果と、上げる手順（python3 scripts/works-factory-pin.py --write <上げ先の sha>）を出して 1 で終わり、作業に回る。知らせた上げ先は覚え、回したタスクが開いている間（工場を読む前に見る）と、閉じた後の同じ上げ先では知らせ直さない"
-inputSchema = { type = "object", properties = { dry_run = { type = "boolean", description = "true なら、知らせる物を出すだけで覚えず、機械の上げも打たない" } }, additionalProperties = false }
-command = "python3 scripts/works-factory-pin.py"
-fallback_role = "作業"
-
 # 部署の成果を main に入れる決まり（works-dispatch の --land）。持ち主の方針（2026-10-16）: CI は待たない。
 # 試験は手元でもここでも回さず、main に入った後の CI に任せる（持ち主 2026-11-23「重いのでテストはCIで回すようにしてね」。docs/adr/0077-tests-run-only-in-ci.md）。
 # ここでは試験を走らせない照合だけを、下の check の順に機械で確かめる。版は取り込むときに上げる
@@ -438,30 +420,19 @@ tool = "spread-plugins"
 role = "CI の見張り"
 tool = "ci-watch"
 
-# main に入れた後の合図: 工場の版の上げ先を見る（CI の見張りの後）。工場の main に CI の緑の新しい commit が在れば、上げるタスクが作業に回る
-[[land.after]]
-role = "工場の版の見張り"
-tool = "works-factory-pin"
-
-# 部署を立てた後の合図（works-dispatch の [[task.after]]。タスク 2827a8）: 部署が新しく立つたびに、工場の版の上げ先を裏で見る。
-# main へ入れる合図だけだと、main へ誰も入れない間は工場の新しい版を追えなかった。依頼元は会社の窓口で、部署を開き直したときは呼ばない
-[[task.after]]
-role = "工場の版の見張り"
-tool = "works-factory-pin"
-
 # 組織の決まり（この会社の作り方。スキルの決まりではない）
 # - 名前は日本語の短い言葉にする（英語や会社らしい呼び名にしない。持ち主 2026-10-16「会社っぽくなくていい」「日本語で」）。
 #   herdr のサイドバーには、作業場の木（親＝リポジトリ、子＝worktree）と、会話の行（作業場の名前・役・ブランチ）が出る。
 #   会社の名前は親の作業場にだけ出るので、部署の名前（--task・--ask に渡す名前。作業場・会話の名前になる）に会社を付けない。
 # - 役は 5 つ: 窓口（タスクを配り、片付けの判断〔--clean・--retire〕と止められた --land の打ち直しを受ける本社の会話。
-#   役の本文は [[roles]] の「窓口」。2026-10-26 までは my_notes の司令塔が兼ねていた〔業務改革の案 1-3〕）・担当（受け持ちに 1 つ。always か、until-idle）・作業（一度きり）・機械だけの役（配布・CI の見張り・工場の版の見張り）・相談（この会社の形には置かない）。
+#   役の本文は [[roles]] の「窓口」。2026-10-26 までは my_notes の司令塔が兼ねていた〔業務改革の案 1-3〕）・担当（受け持ちに 1 つ。always か、until-idle）・作業（一度きり）・機械だけの役（配布・CI の見張り）・相談（この会社の形には置かない）。
 # - 担当: 受け持ちごとに 1 つ。部署の名前を受け持ちの名前にし、自分の受け持ちはその名前で決まる。
 #   受け持ちの表（どの受け持ちが何のファイルを持つか）は [[skills]] の 1 か所に置く（name が部署の名前、description が中身。works-dispatch の
 #   役を足すフックが、部署の名前と同じ name の description を会話の始まりに足す）。役の本文と、このコメントに写さない。
 #   役の本文とここに書くのは、表に載らない境目の決まりだけ（次の 3 行）:
 #   試しと標準の担当はプラグインを直さず、直しはその受け持ちの担当に頼む。
 #   プラグインのフォルダの中（README・tests など）は、そのプラグインの担当の物。
-#   works と works-factory は持ち主が別に回している所なので、受け持ちを作らず、どの担当も触らない。
+#   works は持ち主が別に回している所なので、受け持ちを作らず、どの担当も触らない。
 #   担当へのタスクは部署の名前で宛てる（--ask 仕組み。works-dispatch は部署の名前を役より先に当てる。
 #   別の会社に同じ名前の部署が有れば --ask claude-plugins/仕組み）。担当は 1 つの会社に幾つも有るので、役（--ask claude-plugins/担当）では宛てない。
 #   always の受け持ち（今は無い。業務改革が上げ下げで lifetime = "always" にしたときに出る）で担当がまだ居なければ --task <受け持ち> --branch work/<英小文字> --role 担当 --persistent で立てる（起動方法 [skills.start] の有る受け持ちは --start <受け持ち> でも立つ）。
