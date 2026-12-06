@@ -6,6 +6,8 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+## [0.194.1] - 2026-12-06
+
 ### Fixed
 
 - 部署（works-dispatch が立てる作業ごとの会話）が `--wait` で「持ち主の答えを待っている」印を立てても、待ちの間に届く keepalive（会話のキャッシュを保つために待ち受けが送る短い知らせ）に部署が waiting と返すと印が外れ、そのターンの終わりに止まる前のフックが結果報告を促した（my_notes の部署で 3 回。タスク 5e3da4）。keepalive は Stop フックが会話を起こす形（asyncRewake）で届き、人の文と同じくターンの始まりのフック（UserPromptSubmit の `--resume`）も通るので、人の答えが来たと数えて印を外していた。keepalive の文で始まるターン（compact してよいかを keepalive と一緒に聞く文で始まるターンも含む）では、どの印も外さず、受信箱のログに「印が外れた」行（kind resumed）も足さない。人の文で始まるターンでは、今までどおり外す。
