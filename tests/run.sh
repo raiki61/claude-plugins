@@ -4049,7 +4049,7 @@ assert "--- 前提: SKILL.md ---" in prompts()[before], prompts()[before][:300]
 # 10) 同じブランチで打ち直したら、前の回に読んだ版から変えたセクションだけを新しく読む(読むたびに直していない段落から別の詰まりが出て、
 #     直しが収まらなかった)。前の回の詰まりは、字か前提が変わったら今の版の全体を渡してまだ詰まるかを問い、still なら止め、fixed なら通す。
 #     字も前提も同じなら問わずに止める(問うたびに揺れで通りうる)。問えなければ前の回の詰まりを止めたままにし、次の回に問い直す。
-#     ブランチに居ない HEAD(--land が版を上げた一時の作業場)は、HEAD から辿れて分かれ目から辿れないブランチの前の回を使う。
+#     ブランチに居ない HEAD は、HEAD から辿れて分かれ目から辿れないブランチが 1 本でその頭が HEAD と同じなら、そのブランチの前の回を使う。
 #     別のブランチは前の回を持たないので、メインブランチとの分かれ目から読む
 (repo / "inc.md").write_text(doc(("X", ""), ("Y", "印STUCK を足した。\n"), ("Z", "")), encoding="utf-8")
 git("add", "inc.md")
@@ -4082,16 +4082,21 @@ git("commit", "-q", "-m", "changelog")
 rc, out = check()
 assert rc == 0 and len(prompts()) == before + 2, (rc, len(prompts()) - before, out)
 git("switch", "-q", "--detach")
+rc, out = check()
+assert rc == 0 and len(prompts()) == before + 2, (rc, len(prompts()) - before, out)   # ブランチの頭と同じ所に居るブランチに居ない HEAD は feat の前の回を使う
 (repo / ".claude-plugin").mkdir()
 (repo / ".claude-plugin/marketplace.json").write_text('{"metadata": {"version": "1"}}\n', encoding="utf-8")
 (repo / "p/CHANGELOG.md").write_text((repo / "p/CHANGELOG.md").read_text(encoding="utf-8").replace("## セクションV", "## セクションV 1"), encoding="utf-8")
 git("add", ".claude-plugin/marketplace.json", "p/CHANGELOG.md")
 git("commit", "-q", "-m", "bump")
 rc, out = check()
-assert rc == 0 and len(prompts()) == before + 2, (rc, len(prompts()) - before, out)   # 版上げの commit を足した候補でも feat の前の回を使い、版上げで動いた見出しは読まない
+# 頭の 1 commit 先は、版上げに見える commit でも feat の前の回を使わず、分かれ目から読む(--land は版を上げる commit を足さなくなった。
+# docs/adr/0078-plugin-version-is-commit-sha.md。前は feat の前の回を使う形を試していて、run 47609325835 で main の CI を赤にした)
+assert rc == 0 and len(prompts()) > before + 2, (rc, len(prompts()) - before, out)
 git("switch", "-q", "feat")
+before = len(prompts())
 rc, out = check()
-assert rc == 0 and len(prompts()) == before + 2, (rc, len(prompts()) - before, out)   # 一時の作業場の回はブランチの頭の版を控えたので、打ち直しても見出しだけを読ませない(タスク 9d73b4)
+assert rc == 0 and len(prompts()) == before, (rc, len(prompts()) - before, out)   # 前の回を使わない読みは feat の控えを書き換えない
 # スキルの別ファイルの詰まりは、前提の SKILL.md を直せば、別ファイルを読み直さずに今の前提で問い直す
 (skill / "references/c.md").write_text("# 詰まる別ファイル\n\n" + lines("RC") + "印STUCK を足した。\n", encoding="utf-8")
 git("add", ".")
@@ -4494,7 +4499,7 @@ COLDREAD_TEST_SESSION=bbbb2222 "$CR_CASE" "$CR_SID_CFG" "$CR_STUB_CLEAN" "$CR_PO
 expect_output 0 "3 回続けて止まった" "他セッションの通過を挟んでも、自分の 3 回目で知らせる" \
     env COLDREAD_TEST_SESSION=aaaa1111 "$CR_CASE" "$CR_SID_CFG" "$CR_STUB_CARRY" "$CR_POST"
 expect_output 0 "to=issue:cwd:1" "log の各行に session・版・投稿先が残る(どの版のどのセッションがどこへ出したかを grep で引く)" \
-    grep -E $'deny\tfinding\t[0-9]+\tcold\tsid=aaaa1111\tv=[0-9.]+\tto=issue:cwd:1' "$CR_SID_CFG/coldread-gate/denies.log"
+    grep -E $'deny\tfinding\t[0-9]+\tcold\tsid=aaaa1111\tv=[^\t]+\tto=issue:cwd:1' "$CR_SID_CFG/coldread-gate/denies.log"
 # 本文を読めずに止めた回(本文を取り出せない形など)は、書き直しの回に数えない。読めた回の連続も切らない。前は本文ファイルを
 # 同じコマンドの中で書き換えて止まった回が「4 回続けて止まった」に数えられた(2026-10-17 の works-factory)
 CR_UNREAD_CFG="$WORK/coldread-cfg-unread"; mkdir -p "$CR_UNREAD_CFG"
@@ -6868,6 +6873,9 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "AN
 # どの部署も直さないので、定義の無くなった名を名指したまま残る。文書を外すと同じ文書の今の名の照合まで外れるので、名で外す。
 # 下の未使用の検査で、どの文書も名指さなくなった名と、また定義された名は赤にする（run 47600938709 で main の CI を赤にした）
 GONE_NAMES = {"HIST", "LOOKUP_HEADS", "REJUDGE_PASSES", "GRAPHLOOPS_AUTH_NOTE", "VOCAB_REACHED", "EXPECTED_SIM_REACHED"}
+# 版の番号を消したとき（docs/adr/0078-plugin-version-is-commit-sha.md）に消した名。ADR は何を消したかの記録として名指し、
+# works/CLAUDE.md（どの部署も直さない）と works-dispatch の受付の設計の記録も名指したまま残る（run 47609325835 で main の CI を赤にした）
+GONE_NAMES |= {"VERSION_BUMP_OK", "BUMPS"}
 # HEAD と CLAUDE_CONFIG_DIR は表から外した——works の python・shell が同じ名前を定数に持つので定義の在る
 # 名前として通る（下の未使用の検査が表に残すことを拒む）。CLAUDE_KEYCHAIN_SERVICE は
 # このリポジトリが定める環境変数で、モジュールの定数ではない（os.environ から読む）——COLDREAD_* が
@@ -6986,7 +6994,7 @@ assert len(NAMED_IN) >= 29, f"走査対象が {len(NAMED_IN)} 件しかない（
 # ——表に「今も名指しされていて、かつ定義が無い名前」を 1 つ足せば、真の破れをそのまま
 # 恒久的に隠せる（実測）。隠す使い方を止める仕掛けではない、と読める形で書いておく。
 stale = sorted(n for n in EXTERNAL_NAMES if n not in used or n in names)
-stale += sorted(f"{n}（消した graphloops の名）" for n in GONE_NAMES if n not in used or n in names or n in works_env)
+stale += sorted(f"{n}（消した名）" for n in GONE_NAMES if n not in used or n in names or n in works_env)
 # 接頭辞は面で黙らせるので、**定義が在る名前を覆っていないか**も見る。`"MATERIAL"` を足せば
 # `MATERIALS` の破れをそのまま隠せた（実測。名前の表と同じ穴が接頭辞側に残っていた）。
 stale += [p for p in EXTERNAL_PREFIX if not any(t.startswith(p) for t in used)]
