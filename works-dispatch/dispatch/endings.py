@@ -197,7 +197,7 @@ def finish_here(a, ports, cwd):
 def asked_open(inbox, attrs, cwd):
     """この部署（名前と場所）が頼んで、まだ返事（結果報告）の来ていないタスク番号の並び。タスクの行は頼んだ側の会社の受信箱に残る。
     この部署の結果報告で、未解決の質問の担当者に書いたタスク番号（handed_over）は除く。"""
-    handed = handed_over(inbox, attrs)
+    handed = handed_over(inbox, attrs, cwd)
     return [r["id"] for r in deliver.open_asks(deliver.records(inbox)) if asked_here(r, attrs, cwd) and r["id"] not in handed]
 
 
@@ -206,19 +206,40 @@ def asked_here(row, attrs, top):
     sender = row.get("from") or {}
     if sender.get("name") != attrs.get("name") or not sender.get("place"):
         return False
-    place, top = os.path.realpath(sender["place"]), os.path.realpath(top)
-    return place == top or place.startswith(top + os.sep)
+    return inside(sender["place"], top)
 
 
-def handed_over(inbox, attrs):
+def inside(path, top):
+    """path が作業場 top か、その下のフォルダか。"""
+    path, top = os.path.realpath(path), os.path.realpath(top)
+    return path == top or path.startswith(top + os.sep)
+
+
+def received_inboxes(rows, top):
+    """この部署（作業場 top）が受けたタスクの依頼元の受信箱の並び。rows は手元の会社の受信箱のログの行。受けたタスクは、待ち受けが渡した行
+    （kind が handed。場所は渡した部署の作業場）と、部署を立てたタスクの行（宛先の場所 to.path）で当て、そのタスク番号の行が指す受信箱
+    （本文のファイルの置き場と依頼元の受信箱。ledger.inboxes_in）を返す。ほかの会社から受けたタスクの結果報告の行は、その会社の受信箱に在る。"""
+    got = {r.get("id") for r in rows if r.get("id") and (
+        (r.get("kind") == "handed" and isinstance(r.get("place"), str) and r["place"] and inside(r["place"], top))
+        or (isinstance(r.get("to"), dict) and isinstance(r["to"].get("path"), str) and r["to"]["path"] and inside(r["to"]["path"], top)))}
+    return ledger.inboxes_in([r for r in rows if r.get("id") in got])
+
+
+def handed_over(inbox, attrs, top=None):
     """この部署（名前）が結果報告の未解決の質問の担当者（結果報告の行の holders の ask）に書いたタスク番号の集まり。今のタスクの結果報告に限らず、順番待ちから
     受けた前のタスクの結果報告・--again で返し直した結果報告・--for で返した結果報告の分も足す（--todo のログ〔ledger.build〕も --for の行の担当者を追う）。
     届かなかった結果報告（status が failed）は数えない。結果報告の行は依頼元の受信箱（attrs の boss-inbox）に在るので、inbox と両方を見る。
     結果報告の行の場所は打った所（作業場の下のフォルダのこともある）なので、名前で当てる（タスクの側は asked_open が場所でも当てる）。
     担当者に書いたタスクの返事は、部署が畳まれても受信箱に届き、--todo がその番号で追うので、この部署が残って受けなくてよい（2026-10-20 に
     my_notes の作業の部署が、役の本文どおり業務改革への測りのタスクを担当者に書いて結果報告したのに、--done に断られて畳めなかった。
-    タスク番号 20261020-054702-182900）。"""
-    rows = ledger.merge(*[deliver.records(x) for x in dict.fromkeys([inbox, attrs.get("boss-inbox")]) if x and os.path.isdir(x)])
+    タスク番号 20261020-054702-182900）。
+    前に受けたタスクの依頼元がほかの会社なら、その結果報告の行はその会社の受信箱にだけ在り、今の依頼元の受信箱（boss-inbox）とも違うので、
+    作業場 top を渡されたときは、この部署が受けたタスクの依頼元の受信箱（received_inboxes）も見る（2026-12-06 に claude-plugins の
+    部署「仕組み」が、my_notes から受けたタスク 3d08a5 の結果報告で担当者に書いたタスク 5e268b を数えてもらえず、点検から受けた次の
+    タスクの後の --done に断られた。タスク番号 20261206-051921-10c396）。"""
+    local = deliver.records(inbox) if inbox and os.path.isdir(inbox) else []
+    more = received_inboxes(local, top) if top else []
+    rows = ledger.merge(*[deliver.records(x) for x in dict.fromkeys([inbox, attrs.get("boss-inbox"), *more]) if x and os.path.isdir(x)])
     return {q["ask"] for r in rows
             if r.get("kind") == "deliver" and r.get("status") != "failed" and (r.get("from") or {}).get("name") == attrs.get("name")
             for q in r.get("holders") or [] if isinstance(q, dict) and q.get("ask")}
