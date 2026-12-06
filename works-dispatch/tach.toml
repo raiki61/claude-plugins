@@ -254,10 +254,6 @@ path = "goals"
 depends_on = ["nodes.deliver", "ports", "roster", "taskcore", "todo"]
 
 [[modules]]
-path = "areas"
-depends_on = ["goals", "nodes.deliver", "taskcore"]
-
-[[modules]]
 path = "nodes.accounts"
 depends_on = ["config", "jsonio", "limits", "ports", "wiring"]
 
@@ -275,6 +271,10 @@ depends_on = ["config", "gitx", "nodes.deliver", "nodes.launch", "nodes.provisio
     "nodes.wake", "ports", "roster"]
 
 # 段 7
+[[modules]]
+path = "areas"
+depends_on = ["goals", "nodes.deliver", "taskcore"]
+
 [[modules]]
 path = "endings"
 depends_on = ["filex", "ghx", "gitx", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree", "nodes.wake", "ports",
