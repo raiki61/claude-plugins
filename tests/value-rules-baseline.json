@@ -64,7 +64,7 @@
   "rule3": 3
  },
  "tests/spread-plugins-case.py": {
-  "rule3": 25
+  "rule3": 26
  },
  "tests/value-rules.py": {
   "rule3": 1
