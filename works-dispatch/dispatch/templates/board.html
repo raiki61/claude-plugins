@@ -40,7 +40,7 @@
   header { position:sticky; top:0; z-index:5; display:flex; gap:14px; align-items:center; padding:10px 24px; min-height:52px;
            background:color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); }
   header h1 { font-size:15px; font-weight:650; margin:0; white-space:nowrap; letter-spacing:.01em; }
-  #nav { display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; min-width:0; }
+  #nav { display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; min-width:0; flex:none; }   /* 幅が足りないときは右の接続の印から詰める */
   #nav button { border:none; border-radius:6px; padding:4px 10px; color:var(--ink2); white-space:nowrap; font-size:13px; }
   #nav button .n { color:var(--mute); margin-left:6px; font-variant-numeric:tabular-nums; }
   #nav button[aria-pressed="true"] { background:var(--gray-bg); color:var(--ink); font-weight:600; }
@@ -53,7 +53,9 @@
   .seg button[aria-pressed="true"] { background:var(--gray-bg); color:var(--ink); font-weight:600; }
   body:not([data-view="all"]) #owner-filter { display:none; }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
-  .tools { margin-left:auto; display:flex; gap:10px; align-items:center; white-space:nowrap; min-width:0; }
+  .tools { margin-left:auto; display:flex; gap:10px; align-items:center; white-space:nowrap; min-width:0;
+           flex-wrap:wrap; justify-content:flex-end; row-gap:6px; }   /* 持ち主・通知・許しのボタンが横に入りきらなければ折り返す */
+  #notice-filter { display:inline-flex; align-items:center; gap:6px; flex:none; }
   #ask-permission { font-size:12px; }
   #live { font-size:12px; color:var(--mute); display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; }
   #live::before { content:""; display:inline-block; vertical-align:1px; margin-right:6px; width:7px; height:7px; border-radius:50%; background:var(--mute); }
@@ -207,9 +209,11 @@
   /* ---- 狭い画面（スマホ・VS Code の細い窓） ---- */
   @media (max-width: 720px) {
     header { padding:8px 12px; gap:8px; flex-wrap:wrap; }
-    .tools { flex:1 1 0; justify-content:flex-end; }
+    header h1 { flex:none; }
+    .tools { flex:1 1 auto; }   /* 題の横に入りきらなければ次の行へ回す（題に重ねない） */
     #nav { order:3; flex:1 0 100%; margin:0 -4px; }
     .seg-label { display:none; }
+    #notice-filter .seg-label { display:inline; }   /* 「オン・オフ」だけでは何の切り替えか分からないので、狭い画面でも出す */
     #live { flex:1 1 auto; }
     main { padding:12px 10px 48px; }
     footer { padding:0 12px 20px; }
@@ -232,6 +236,9 @@
   <div class="tools">
     <span id="owner-filter" role="group" aria-label="目標の持ち主で絞り込む"><span class="seg-label">持ち主</span><span class="seg">
       <button data-owner-filter="all" aria-pressed="true">あなたと AI</button><button data-owner-filter="owner" aria-pressed="false">あなた</button><button data-owner-filter="ai" aria-pressed="false">AI</button>
+    </span></span>
+    <span id="notice-filter" role="group" aria-label="通知（ブラウザーの通知とページの上のお知らせ）" title="オフにすると、ブラウザーの通知もページの上のお知らせも出しません。ブラウザーの通知の許しそのものは、ブラウザーのサイトの設定で外します"><span class="seg-label">通知</span><span class="seg">
+      <button data-notice="on" aria-pressed="true">オン</button><button data-notice="off" aria-pressed="false">オフ</button>
     </span></span>
     <button id="ask-permission" hidden>ブラウザーの通知を使う</button>
     <span id="live" aria-live="off">接続中…</span>
@@ -269,6 +276,8 @@ const LIST_FIRST = 20;   // 回答待ちのタスクと「目標なし」の最�
 const LIST_STEP = 20;    // その「さらに表示」で増やす件数
 const VIEW_KEY = "works-dispatch-board:view";     // 選んだ表示と絞り込みを、開き直しても保つ
 const OWNER_KEY = "works-dispatch-board:owner";
+const NOTICE_KEY = "works-dispatch-board:notice";   // 通知のオン・オフ（ページの中の切り替え。ブラウザーの許しとは別）
+const NOTICES = ["on", "off"];
 const NOTIFIED_KEY = "works-dispatch-board:notified";
 const NOTIFIED_MAX = 2000;
 
@@ -278,10 +287,11 @@ function stored(key, allowed) {
 function store(key, v) {
   try { localStorage.setItem(key, v); } catch (e) { console.warn("localStorage に書けない", e); }
 }
-// 描き直しをまたいで保つ物: 開け閉じ（キーは表示・種類・id）と、各並びに出す件数と、選んだ表示と絞り込み。
+// 描き直しをまたいで保つ物: 開け閉じ（キーは表示・種類・id）と、各並びに出す件数と、選んだ表示と絞り込みと、通知のオン・オフ。
 // 表示は、覚えた物が無ければ最初の描き方で、要対応の物が在れば「要対応」、無ければ「すべて」にする
 const ui = {open: new Map(), shown: {done: DONE_FIRST, turn: LIST_FIRST, single: LIST_FIRST},
-            view: stored(VIEW_KEY, VIEWS.map(v => v[0])), owner: stored(OWNER_KEY, OWNERS) || "all"};
+            view: stored(VIEW_KEY, VIEWS.map(v => v[0])), owner: stored(OWNER_KEY, OWNERS) || "all",
+            notice: stored(NOTICE_KEY, NOTICES) || "on"};
 const STEP = {done: DONE_STEP, turn: LIST_STEP, single: LIST_STEP};
 let last = null;
 
@@ -520,6 +530,8 @@ function choose(view) {   // 上の帯の切り替え: 表示を替え、覚え�
 }
 
 // ---- 知らせ（回答待ちと完了に新しく入ったタスクを 1 度だけ） ----
+// 通知がオフの間も、知らせる物は知らせた物として覚える。オンに戻したときに、オフの間に変わった物をまとめて出さない
+// （変わった物は「要対応」の件数とその表示で見える。docs/board.md の「知らせ」）
 const notified = (() => {
   let keys = [];
   try { keys = JSON.parse(localStorage.getItem(NOTIFIED_KEY) || "[]"); } catch (e) { keys = []; }
@@ -576,12 +588,21 @@ function notify(d) {
   for (const a of fresh) {
     if (notified.has(a.key)) continue;   // 同じタスクが 2 つの表示に出ても 1 度
     notified.add(a.key);
-    announce(a);
+    if (ui.notice === "on") announce(a);
   }
   saveNotified();
 }
-function showPermissionButton() {
-  $("ask-permission").hidden = !("Notification" in window && Notification.permission === "default");
+function showPermissionButton() {   // 通知がオンで、ブラウザーにまだ許しを聞いていないときだけ出す
+  $("ask-permission").hidden = !(ui.notice === "on" && "Notification" in window && Notification.permission === "default");
+}
+function drawNotice() {
+  for (const b of document.querySelectorAll("[data-notice]")) b.setAttribute("aria-pressed", String(b.getAttribute("data-notice") === ui.notice));
+  showPermissionButton();
+}
+function setNotice(v) {   // 通知のオン・オフ。オフにしたら、出ているお知らせの帯も消す
+  ui.notice = v;
+  if (v === "off") { banners.length = 0; drawBanner(); }
+  drawNotice();
 }
 
 // ---- 本文のパネル ----
@@ -674,12 +695,17 @@ document.addEventListener("click", e => {
   if (tab) { choose(tab.getAttribute("data-tab")); return; }
   const owner = t.closest("[data-owner-filter]");
   if (owner) { ui.owner = owner.getAttribute("data-owner-filter"); store(OWNER_KEY, ui.owner); drawFilters(); return; }
+  const notice = t.closest("[data-notice]");
+  if (notice) { const v = notice.getAttribute("data-notice"); if (NOTICES.includes(v)) { store(NOTICE_KEY, v); setNotice(v); } return; }
   if (t.closest("#banner-close")) { banners.length = 0; drawBanner(); return; }
   if (t.closest("#panel-close") || t.closest("#scrim")) { closePanel(); return; }
   if (t.closest("#panel-copy") && panelId) { copyId(panelId); return; }
   if (t.closest("#ask-permission") && "Notification" in window) {
     Notification.requestPermission().then(showPermissionButton);
   }
+});
+window.addEventListener("storage", e => {   // ほかのタブで通知のオン・オフを替えたら、このタブもそろえる
+  if (e.key === NOTICE_KEY) setNotice(stored(NOTICE_KEY, NOTICES) || "on");
 });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") closePanel();
@@ -703,7 +729,7 @@ function receive(d) {
   render(d);
   notify(d);
 }
-showPermissionButton();
+drawNotice();
 drawFilters();
 fetch("data").then(r => r.json()).then(receive).catch(e => { $("live").textContent = `読み込めませんでした: ${e}`; $("live").className = "bad"; });
 const es = new EventSource("events");

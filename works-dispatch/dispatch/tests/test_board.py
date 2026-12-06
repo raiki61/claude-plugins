@@ -1007,6 +1007,27 @@ class PageNotices(unittest.TestCase):
             got = browse(self.d0, [self.d1], permission=permission)
             self.assertEqual(got["errors"], [], permission)
             self.assertEqual(got["notifications"], [], permission)   # 許されていなければページの中の帯で知らせる
+            self.assertIn("お知らせ", shown(got), permission)
+
+    def test_turned_off_it_tells_nothing_and_does_not_burst_when_turned_on(self):
+        # 通知をオフにしたページ（localStorage の works-dispatch-board:notice が off）は、ブラウザーの通知も帯も出さない
+        off = {"works-dispatch-board:notice": "off"}
+        for permission in ("granted", "denied", "default"):
+            got = browse(self.d0, [self.d1], permission=permission, storage=off)
+            self.assertEqual(got["errors"], [], permission)
+            self.assertEqual(got["notifications"], [], permission)
+            self.assertNotIn("お知らせ", shown(got), permission)
+        # オフの間に変わった物も知らせた物として覚え、オンに戻して開き直しても、まとめて知らせない
+        stored = "\n".join(got["storage"].values())
+        for key in (f"{self.x['later']}:completed", f"{self.x['wait1']}:input_required"):
+            self.assertIn(key, stored)
+        again = browse(self.d0, [self.d1], storage=got["storage"] | {"works-dispatch-board:notice": "on"})
+        self.assertEqual(again["notificationsAfter"][-1], 0)
+        # オンに戻した後に変わった物は知らせる。覚えた値が壊れていればオン（前の振る舞い）
+        later = projected(self.after + [delivered(rid(892), self.x["work"], 12, [])])
+        for value in ("on", "nope"):
+            got = browse(self.d1, [later], storage={"works-dispatch-board:notice": value})
+            self.assertEqual(got["notificationsAfter"][-1], 1, value)
 
 
 if __name__ == "__main__":
