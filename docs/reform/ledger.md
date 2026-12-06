@@ -913,3 +913,20 @@ compact（会話の文脈を要約に縮める操作）の計画 works-dispatch/
 1. 費用: タスク 1 件あたりの費用（入力・キャッシュ読み・出力のトークン）。
 2. compact の回数: タスク中の自動の compact の回数。
 3. やり直し: compact の後のやり直しの兆し（同じファイルの読み直し・照合役の差し戻し）。
+
+## タスク de98cb（2026-12-06、作業場のブランチの upstream が残らなくなったかを測る。直しはタスク 83ef4d）
+
+タスク 83ef4d の直し（works-dispatch が部署の作業場を用意するとき、ブランチの push 先〔upstream〕に名前の違う main/master が残っていれば `git branch --unset-upstream` で外す）が効いたかを測る（タスク 83ef4d の部署が、直しと一緒に業務改革へ頼んだ測り）。根拠は git の branch.autoSetupMerge（https://git-scm.com/docs/git-config#Documentation/git-config.txt-branchautoSetupMerge ）。
+
+### 2026-12-06 13:02 の時点（直しの版が入った直後の基準）
+
+- 直しは main に入った（commit b3062b64）。この機械に works-dispatch 0.194.2（直しを含む）が入ったのは 13:02:25 で、この時点では、その後に立った部署はまだ無い。なので、効いたかはまだ測れない。
+- 数え方: `git -C <clone> config -z --get-regexp '^branch\..*\.merge$'` を読み、ブランチ名と merge の値（refs/heads/ を外した物）が違う物を、`git worktree list` に作業場が在るブランチだけ数えた。作業場の無い古いブランチは、直しの対象外なので除いた（片付けは各会社へ頼んである。タスク d6a19b・adc3a8）。
+- claude-plugins: 2 本（work/ask-048ea5 と work/ask-de98cb。どちらも main を指す）。本社で手で 0 本にした後に立った部署で、作業場ができたのは 12:58 と 12:59（0.194.2 が入る前）。
+- my_notes: 2 本（work/mn-core-rules と work/ask-ad31db。どちらも master を指す）。作業場ができたのは 13:00:50 と 13:02:11 で、0.194.2 が入る前。
+- IL-SW-AI/guided-resolver: 1 本（fix/messages-sources-comment-document-reference が main を指す。作業場ができたのは 12:19）。作業場の無い古いブランチの不一致は 303 本で、除いた。
+- 5 本とも直しの版が入る前に作られた物なので、直しの効き目を測る数には入らない。直しは、同じ clone に部署を用意するたびに作業場の在るブランチから外す作りなので、今の 5 本も、その clone に次の部署が立てば外れるはず（まだ確かめていない。次の測りで見る）。
+
+### 次に測ること
+
+0.194.2 以降の版で 3 つの clone に部署が新しく立った後に、同じ数え方で 0 本かを数える。0 本でなければ、どのブランチがどこで作られたかを添えて works-dispatch の担当（claude-plugins/仕組み）へ返す。見る時はリマインダー（タスク番号 20261206-040319-eb0a63、見る日 2026-12-08）で立てた。その日までに部署の立っていない clone があれば、日を延ばして立て直す。
