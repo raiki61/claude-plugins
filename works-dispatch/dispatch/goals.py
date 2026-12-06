@@ -3,14 +3,16 @@
 docs/ledger.md の「目標」と docs/specs/2026-12-05-goals-board-design.md。
 
 --goal <題>（add）: 目標を立てる。--goal-source owner|ai（既定 ai。owner は --by-owner が要る）、--under <目標> で親、--text に要約、
-  --on <YYYY-MM-DD> に期限、--order <数> に並び。
+  --on <YYYY-MM-DD> に期限、--order <数> に並び、--done-when <1 行> に終わりの条件（AI の目標〔source ai〕では要る。何をしたら終わるかを
+  1 行で書けない物は目標にせず、領域〔--area-add。areas.py〕にする）。
 --goal-set <目標>（change）: 書いたフィールドだけ直す。値を - にすると消す（--under - で親を外す）。持ち主の目標の親を変える・completed か
   retired にする・owner に上げるには --by-owner が要る。
 --goal-update <目標> --text <一言> [--about <タスク番号>]（note）: 進みの記録を書く。
 --goal-link <タスク番号> (--under <目標> | --single)（link）: タスクを目標に結ぶ・結び直す・外す。
 --goals [--all]（show）: 開いている目標の木と、結んだタスクの数と状態を出す。
 --goal-import <md>（migrate）: Markdown Kanban の md（~/todo/todo.md）のカードを持ち主の目標に移す（1 度だけ）。
---ask … (--under <目標> | --single)（for_ask）: 入口の --ask の結び忘れの規則を作る（判じるのは orders._ask）。
+--ask … [--area <領域>] [--under <目標> | --single]（for_ask）: 入口の --ask の結び忘れの規則を作る（判じるのは orders._ask）。ログに
+  領域の在る会社のルートのタスクは --area が要り、領域の無い会社でログに目標の在る物は --under か --single が要る。
 
 行は目標を立てた会社の受信箱に置く: --goal・--goal-import は打った場所の会社の受信箱、--goal-set・--goal-update・--goal-link・
 --ask … --under はその目標の最初の行が在る受信箱。
@@ -26,6 +28,7 @@ from ports import chat
 from nodes import deliver
 from taskcore import ledger
 from taskcore import goal as G
+from taskcore import area as A
 
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CLEAR = "-"   # --goal-set で値を消す字
@@ -84,10 +87,10 @@ def _by(a, origin):
     return G.OWNER if a.by_owner else origin["name"]
 
 
-def _home(inboxes, gid):
-    """目標 gid の最初の行が在る受信箱（無ければ None）。"""
+def _home(inboxes, gid, kind=G.GOAL):
+    """目標 gid（kind が area なら領域）の最初の行が在る受信箱（無ければ None）。"""
     for inbox in inboxes:
-        if any(r.get("kind") == G.GOAL and r.get("id") == gid for r in deliver.records(inbox)):
+        if any(r.get("kind") == kind and r.get("id") == gid for r in deliver.records(inbox)):
             return inbox
     return None
 
@@ -99,7 +102,7 @@ def _clearable(value):
 
 
 def _fields(a, goals, me=None):
-    """--title・--text・--on・--order・--under・--goal-status・--goal-source・--momentum・--momentum-note から、行に書くフィールド。
+    """--title・--text・--on・--order・--under・--goal-status・--goal-source・--momentum・--momentum-note・--done-when から、行に書くフィールド。
     me は直す目標（--goal-set）。誤りなら (None, 文)。"""
     row = {}
     if getattr(a, "goal_title", None) is not None:
@@ -137,6 +140,11 @@ def _fields(a, goals, me=None):
     if a.momentum_note is not None:
         gone, text = _clearable(a.momentum_note)
         row["momentum_note"] = None if gone or not text else " ".join(text.split())
+    if getattr(a, "done_when", None) is not None:
+        gone, text = _clearable(a.done_when)
+        if "\n" in text:
+            return None, "止めた: --done-when は 1 行で書く（何をしたら終わるか。1 行で書けないなら目標でなく領域にする）"
+        row["done_when"] = None if gone or not text else " ".join(text.split())
     if a.under is not None:
         gone, text = _clearable(a.under)
         if gone:
@@ -187,6 +195,10 @@ def add(a, ports, cwd):
     source = fields.pop("source", G.AI)
     if source == G.OWNER and not a.by_owner:
         return _refuse_owner("持ち主の目標（--goal-source owner）を立てる")
+    if source == G.AI and not fields.get("done_when"):
+        print("止めた: AI の目標は、何をしたら終わるかを 1 行で書ける物だけ立てる。--done-when <終わりの条件の 1 行> を足して打ち直す。"
+              "終わりの無い分類（「〇〇の直し」のような、続けて来るタスクの束）なら、目標でなく領域にする（--area-add <題>。--areas で見る）")
+        return 2
     origin = _origin(ports, cwd)
     gid = G.new_id(goals)
     row = {"id": gid, "kind": G.GOAL, "at": ports.now(), "by": _by(a, origin), "title": title, "source": source,
@@ -216,7 +228,8 @@ def change(a, ports, cwd):
             print(err)
         return 2
     if not fields:
-        print("止めた: 直すフィールドが無い（--title・--text・--on・--order・--under・--goal-status・--goal-source・--momentum・--momentum-note）")
+        print("止めた: 直すフィールドが無い（--title・--text・--on・--order・--under・--goal-status・--goal-source・--momentum・--momentum-note・"
+              "--done-when）")
         return 2
     g = goals[gid]
     owner = G.OWNER in (g["source"], fields.get("source"))
@@ -287,7 +300,7 @@ def link(a, ports, cwd):
         if gid is None:
             return 2
     elif now is None:
-        print(f"タスク {ask_id} はどの目標にも結ばれていない（目標なしのタスクのまま。書いていない）")
+        print(f"タスク {ask_id} はどの目標にも結ばれていない（書いていない）")
         return 0
     what = f"目標 {gid}（{goals[gid]['title']}）に結ぶ" if gid else f"目標 {now}（{goals[now]['title']}）から外す"
     if a.dry_run:
@@ -334,9 +347,11 @@ def show(a, ports, cwd):
     lines = []
     for g in tops:
         lines.append(f"- {g['title'] or '（題なし）'}  {g['id']}  {_line(g)}")
+        lines += [f"  終わりの条件: {g['done_when']}"] if g["done_when"] else []
         lines += asks_of(g["id"], 1)
         for c in sorted((goals[c] for c, _ in G.descendants(goals, g["id"]) if keep(goals[c])), key=G.sort_key):
             lines.append(f"  - {c['title'] or '（題なし）'}  {c['id']}  {_line(c)}")
+            lines += [f"    終わりの条件: {c['done_when']}"] if c["done_when"] else []
             lines += asks_of(c["id"], 2)
     print("\n".join(lines))
     return 0
@@ -461,19 +476,34 @@ def migrate(a, ports, cwd):
 
 def for_ask(a, ports, cwd):
     """入口の --ask の結び忘れの規則（orders.ask の goal）。(規則か None, 誤りの文か None)。規則は {"required"〔打った場所の会社の
-    ログに goal の行が在る〕, "goal"〔--under の目標の id か None〕, "title", "inbox"〔その目標の最初の行が在る受信箱〕, "single"}。
-    --under の目標が引けなければ、タスクを出す前に断る文を返す。git でなければ規則を作らない（orders._ask がその場所を断る）。"""
+    ログに goal の行が在る〕, "goal"〔--under の目標の id か None〕, "title", "inbox"〔その目標の最初の行が在る受信箱〕, "single",
+    "area_required"〔打った場所の会社のログに area の行が在る〕, "area"〔--area の領域の id か None〕, "area_title", "area_inbox"〔その
+    領域の最初の行が在る受信箱〕}。--under の目標・--area の領域が引けないか、もう使わない（archived）領域なら、タスクを出す前に断る文を
+    返す。git でなければ規則を作らない（orders._ask がその場所を断る）。"""
     common = ports.git.common_dir(cwd)
     if not common:
         return None, None
     here = deliver.inbox_of(common)
-    rule = {"required": any(r.get("kind") == G.GOAL for r in deliver.records(here)), "goal": None, "title": None, "inbox": None,
-            "single": bool(a.single)}
-    if a.under is None:
+    mine = deliver.records(here)
+    rule = {"required": any(r.get("kind") == G.GOAL for r in mine), "goal": None, "title": None, "inbox": None,
+            "single": bool(a.single), "area_required": any(r.get("kind") == A.AREA for r in mine), "area": None, "area_title": None,
+            "area_inbox": None}
+    if a.under is None and getattr(a, "area", None) is None:
         return rule, None
     inboxes, rows = todo.inboxes_from([here], ports.git.common_dir)
-    goals = G.project(rows)
-    gid, _ = G.resolve(goals, a.under)
-    if gid is None:
-        return None, f"止めた: --under の目標 {a.under} がログに無い（g- 付きの id か g- の後の 6 文字で渡す。--goals で見る）。タスクは出していない"
-    return {**rule, "goal": gid, "title": goals[gid]["title"], "inbox": _home(inboxes, gid) or here}, None
+    if a.under is not None:
+        goals = G.project(rows)
+        gid, _ = G.resolve(goals, a.under)
+        if gid is None:
+            return None, f"止めた: --under の目標 {a.under} がログに無い（g- 付きの id か g- の後の 6 文字で渡す。--goals で見る）。タスクは出していない"
+        rule.update(goal=gid, title=goals[gid]["title"], inbox=_home(inboxes, gid) or here)
+    if getattr(a, "area", None) is not None:
+        areas = A.project(rows)
+        aid, hits = A.resolve(areas, a.area)
+        if aid is None:
+            return None, (f"止めた: --area の領域 {a.area} が" + ("ログに無い" if not hits else f" {hits} 件に当たる")
+                          + "（a- 付きの id か a- の後の 6 文字か題で渡す。--areas で見る）。タスクは出していない")
+        if areas[aid]["status"] != A.ACTIVE:
+            return None, f"止めた: 領域 {aid}（{areas[aid]['title']}）はもう使わない（archived）。ほかの領域を --area に渡す。タスクは出していない"
+        rule.update(area=aid, area_title=areas[aid]["title"], area_inbox=_home(inboxes, aid, A.AREA) or here)
+    return rule, None

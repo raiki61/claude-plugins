@@ -3,7 +3,8 @@
 --goal-update・--goal-link・--goals・--goal-import）と --ask … --under、形と決めた事は docs/ledger.md の「目標」と
 docs/specs/2026-12-05-goals-board-design.md。
 
-目標は持ち主の目標（source owner）と AI が追っている物（source ai）を同じ形の行で持ち、親（parent）で 2 段まで畳む。タスクは goal_link の
+目標は持ち主の目標（source owner）と AI が追っている物（source ai）を同じ形の行で持ち、終わりの有る物だけを目標にする（終わりの無い
+分類は領域。taskcore/area）。親（parent）で 2 段まで畳む。タスクは goal_link の
 行で目標に結ぶ（結んだタスクの子と続きは、タスクの木で同じ目標の下に出る）。goal_update は目標の進みの一言。3 つの種類はどれもタスクの木に
 入らず、タスクの状態も変えない。
 
@@ -30,7 +31,7 @@ OWNER = "owner"   # 持ち主の目標（source）・持ち主の言葉で書い
 AI = "ai"         # AI が追っている物（source）
 SOURCES = (OWNER, AI)
 MOMENTUM = ("on_track", "at_risk", "behind")
-TEXTS = ("title", "summary", "parent", "due", "momentum_note", "by")   # 文字か null のフィールド
+TEXTS = ("title", "summary", "parent", "due", "momentum_note", "by", "done_when", "moved_to")   # 文字か null のフィールド
 FIELDS = TEXTS + ("source", "status", "order", "momentum")   # 行に在れば上書きするフィールド
 ID = re.compile(r"^g-[0-9a-f]{6}$")
 SHORT = re.compile(r"^[0-9a-f]{6}$")
@@ -54,11 +55,8 @@ def _mine(row, kind):
     return row.get("kind") == kind and not isinstance(row.get("to"), str)
 
 
-def project(rows):
-    """行の並び（ledger.merge した物）から {目標の id: 目標}。目標は {"id", "title", "summary", "parent", "source", "status", "due",
-    "order", "momentum", "momentum_note", "by", "children"〔子の目標の id。立てた順〕, "updates"〔goal_update の {"id", "at", "summary",
-    "ask", "by"}。時刻の順〕, "created", "updated", "closed"〔completed か retired にした時刻〕}。結んだタスクは links で引く。
-    親は 2 段まで: 書いた親がログに無い・自分を指す・その親が射影で親を持つ目標は、親の無い目標として扱う（親を外された目標は、自分の子の親になれる）。"""
+def overlay(rows):
+    """同じ id の goal の行を時刻の順に当てた {目標の id: 目標}（領域へ移した目標も含み、親の置き直しと updates は無い）。"""
     out = {}
     for r in rows:
         if not _mine(r, GOAL) or not ID.match(str(r.get("id") or "")):
@@ -67,13 +65,29 @@ def project(rows):
         g = out.get(i)
         if g is None:
             g = out[i] = {"id": i, "title": None, "summary": None, "parent": None, "source": AI, "status": ACTIVE, "due": None,
-                          "order": None, "momentum": None, "momentum_note": None, "by": None, "children": [], "updates": [],
-                          "created": at, "updated": at, "closed": None}
+                          "order": None, "momentum": None, "momentum_note": None, "by": None, "done_when": None, "moved_to": None,
+                          "children": [], "updates": [], "created": at, "updated": at, "closed": None}
         for k in FIELDS:
             if k in r and _fits(k, r[k]):
                 g[k] = r[k]
         g["updated"] = max(g["updated"], at)
         g["closed"] = (g["closed"] or at) if g["status"] in CLOSED else None
+    return out
+
+
+def moved(rows):
+    """領域へ移した目標 → 移した先の領域の id（goal の行の moved_to。--goal-move が書く）。"""
+    return {i: g["moved_to"] for i, g in overlay(rows).items() if g["moved_to"]}
+
+
+def project(rows):
+    """行の並び（ledger.merge した物）から {目標の id: 目標}。目標は {"id", "title", "summary", "parent", "source", "status", "due",
+    "order", "momentum", "momentum_note", "by", "done_when"〔終わりの条件の 1 行〕, "moved_to"〔常に None〕, "children"〔子の目標の id。
+    立てた順〕, "updates"〔goal_update の {"id", "at", "summary", "ask", "by"}。時刻の順〕, "created", "updated", "closed"〔completed か
+    retired にした時刻〕}。結んだタスクは links で引く。
+    領域へ移した目標（moved_to の在る物。終わりの無い分類だった物）は目標でなくなったので入れない（移した先は moved で引く）。
+    親は 2 段まで: 書いた親がログに無い・自分を指す・その親が射影で親を持つ目標は、親の無い目標として扱う（親を外された目標は、自分の子の親になれる）。"""
+    out = {i: g for i, g in overlay(rows).items() if not g["moved_to"]}
     written = {i: g["parent"] for i, g in out.items()}
     placed = {}   # 目標 → 射影の親（None は親の無い目標）。親になれるのは、射影で親を持たない目標だけ
     for i in out:   # 親を辿って輪になる目標は、輪の全部を親の無い目標にする（行の順で片方だけ切らない）

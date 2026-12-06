@@ -7,6 +7,7 @@ import os
 
 import roster
 from taskcore import goal as G
+from taskcore import area as A
 import todo
 from nodes import deliver, wake
 from ports import term
@@ -63,10 +64,13 @@ def log_taken(item, record, also=()):
 
 
 def log_goal_link(goal, ask_id, by, ports):
-    """--ask … --under <目標>: タスクの行を書いた時（同じ中身のタスクを使い回した時はそのタスク番号で）に、タスクを目標に結ぶ goal_link の行を、目標の最初の行が在る受信箱
-    （goal の inbox。goals.for_ask）に書く。目標の無いタスク（--single・内部の呼び元）は何も書かない。"""
+    """--ask … --under <目標>・--area <領域>: タスクの行を書いた時（同じ中身のタスクを使い回した時はそのタスク番号で）に、タスクを目標に
+    結ぶ goal_link の行を目標の最初の行が在る受信箱（goal の inbox。goals.for_ask）に、領域に結ぶ area_link の行を領域の最初の行が在る
+    受信箱（goal の area_inbox）に書く。目標も領域も無いタスク（--single・内部の呼び元）は何も書かない。"""
     if goal and goal.get("goal"):
         deliver.log(goal["inbox"], G.link_row(deliver.new_id(ports.now()), ports.now(), ask_id, goal["goal"], by))
+    if goal and goal.get("area"):
+        deliver.log(goal["area_inbox"], A.link_row(deliver.new_id(ports.now()), ports.now(), ask_id, goal["area"], by))
 
 
 def log_ask(inbox, boss_inbox, record):

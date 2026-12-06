@@ -6,6 +6,16 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+### Added
+
+- 終わりの無い分類を、終わりの有る目標と分けて「領域」（行の種類 `area`・`area_link`）として持つようにした（タスク fcc86a・足し 1f24bb。設計は `docs/specs/2026-12-05-goals-board-design.md` の 10）。コマンド `--area-add`・`--area-set`・`--area-link`・`--areas`・`--goal-move`（終わりの無い分類だった目標を領域へ移す。goal の行に `moved_to` を書き、目標の一覧から外す）を足した。どのタスクも領域を 1 つ持ち、子と続きはタスクの木で親の領域に入る。
+
+### Changed
+
+- ログに領域の行が在る会社では、ルートのタスクの `--ask` に `--area <領域>` が要る（無ければ送る前に止まる。`--under` は任意になり、`--single` は要らない）。領域の無い会社は前のまま（`--under` か `--single`）。
+- AI の目標（`--goal` の `source = ai`）は、終わりの条件 `--done-when <1 行>` が無いと立てられない（終わりの無い物は `--area-add` で領域にするよう案内する）。`--goal-set` でも直せる。
+- `--board` の「すべて」で、「目標なし」の箱をやめ、目標に入っていないタスクを領域ごとのまとまりで出し、領域の無いタスクは最後の「領域未設定」に出す。タスクの行に領域の札、AI の目標の行に終わりの条件を添える。ページに渡す JSON は版 3（`single` を `areas` と `unsorted` に替えた）。
+
 ## [0.192.0] - 2026-12-06
 
 ### Changed

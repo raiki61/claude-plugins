@@ -1,6 +1,8 @@
 """目標（docs/ledger.md の「目標」。設計は docs/specs/2026-12-05-goals-board-design.md の 1〜4 章と 7 章）: 行の種類 goal・goal_update・
 goal_link の射影（時刻の順の重ね合わせ・2 段の親・進みの記録・タスクとの結び）、目標のコマンド（--goal・--goal-set・--goal-update・
---goal-link・--goals・--goal-import）と --by-owner の規則・行の置き場、--ask の結び忘れの規則（--under・--single）。ログは一時のフォルダの本物。"""
+--goal-link・--goals・--goal-import）と --by-owner の規則・行の置き場、--ask の結び忘れの規則（--under・--single）。領域（設計 10 章。行の
+種類 area・area_link と goal の行の moved_to）の射影とコマンド（--area-add・--area-set・--area-link・--areas・--goal-move）と --ask … --area。
+ログは一時のフォルダの本物。"""
 
 import contextlib
 import io
@@ -20,10 +22,13 @@ import orders
 from nodes import deliver, provision, wake
 from taskcore import ledger
 from taskcore import goal as G
+from taskcore import area as AR
 
 A, B = "20261201-000001-aaaaaa", "20261201-000002-bbbbbb"
 G1, G2, G3, G4 = "g-111111", "g-222222", "g-333333", "g-444444"
 GID = re.compile(r"^g-[0-9a-f]{6}$")
+AID = re.compile(r"^a-[0-9a-f]{6}$")
+R1, R2 = "a-aaaaaa", "a-bbbbbb"
 
 KANBAN = """# TODO
 
@@ -68,6 +73,14 @@ def link(i, at, ask_id, gid):
     return {"id": i, "kind": G.LINK, "at": at, "ask": ask_id, "goal": gid, "by": "相談"}
 
 
+def area(i, at, **kw):
+    return {"id": i, "kind": AR.AREA, "at": at, **kw}
+
+
+def area_link(i, at, ask_id, aid):
+    return AR.link_row(i, at, ask_id, aid, "相談")
+
+
 def valid(rows):
     return schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger"))
 
@@ -82,6 +95,22 @@ class Kinds(unittest.TestCase):
             self.assertIsNone(ledger.KINDS[kind])   # タスクを指さない（ledger.subject が None を返す）
             self.assertIn(kind, enum)
         self.assertEqual((G.GOAL, G.UPDATE, G.LINK), ("goal", "goal_update", "goal_link"))
+
+    def test_the_area_kinds_are_in_the_catalog_and_the_schema_and_leave_the_tree_alone(self):
+        enum = schemacheck.schema("ledger")["properties"]["rows"]["items"]["properties"]["kind"]["enum"]
+        for kind in (AR.AREA, AR.LINK):
+            self.assertIn(kind, ledger.KINDS)
+            self.assertIsNone(ledger.KINDS[kind])
+            self.assertIn(kind, enum)
+        self.assertEqual((AR.AREA, AR.LINK), ("area", "area_link"))
+        asks = [ask(A, 1), ask(B, 2, cause=A)]
+        extra = [area(R1, 3, title="仕組み", summary=None, status="active", order=None, by="相談"),
+                 area_link("20261205-000002-dddddd", 4, A, R1), area_link("20261205-000003-eeeeee", 5, B, None),
+                 goal(G1, 6, title="一", done_when="main に入る", moved_to=R1)]
+        self.assertEqual(ledger.build(asks + extra)["tasks"], ledger.build(asks)["tasks"])
+        for r in extra:
+            self.assertIsNone(ledger.subject(r), r)
+        self.assertEqual(valid(asks + extra), [])
 
     def test_prototype_fields_are_gone_from_the_schema(self):
         props = schemacheck.schema("ledger")["properties"]["rows"]["items"]["properties"]
@@ -196,6 +225,47 @@ class Project(unittest.TestCase):
         self.assertIsNone(G.resolve(g, "ffffff")[0])
 
 
+class AreaProject(unittest.TestCase):
+    """領域の射影（taskcore/area）と、目標から領域へ移した目標（goal の行の moved_to）。設計 10 章。"""
+
+    def test_rows_overlay_in_time_order_and_bad_rows_are_skipped(self):
+        rows = [area(R1, 1, title="仕組み", summary="要約", order=2), area(R1, 2, summary=None, status="archived"),
+                area("a-zz", 3, title="壊れた id"), area(R2, 4, title="ノート", status="bogus")]
+        got = AR.project(rows)
+        self.assertEqual(set(got), {R1, R2})
+        self.assertEqual((got[R1]["title"], got[R1]["summary"], got[R1]["order"], got[R1]["status"]), ("仕組み", None, 2, "archived"))
+        self.assertEqual(got[R2]["status"], "active")   # 知らない status は捨てる
+        self.assertEqual([x["id"] for x in sorted(got.values(), key=AR.sort_key)], [R1, R2])   # order の有る方が上
+
+    def test_links_take_the_newest_row_and_null_unlinks(self):
+        areas = AR.project([area(R1, 1, title="一"), area(R2, 2, title="二")])
+        rows = [area_link("x1", 3, A, R1), area_link("x2", 4, A, R2), area_link("x3", 5, B, R1), area_link("x4", 6, B, None),
+                area_link("x5", 7, A, "a-ffffff")]   # ログに無い領域は捨てて前の結びを残す
+        self.assertEqual(AR.links(rows, areas), {A: R2})
+
+    def test_a_moved_goal_leaves_the_goal_list_and_its_tasks_go_to_the_area(self):
+        rows = [area(R1, 1, title="仕組み"), goal(G1, 2, title="仕組みの直し", source="ai", status="active"),
+                goal(G2, 3, title="残る", source="ai", status="active", done_when="main に入る"),
+                link("l1", 4, A, G1), link("l2", 5, B, G2), goal(G1, 6, moved_to=R1)]
+        self.assertEqual(set(G.project(rows)), {G2})
+        self.assertEqual(G.project(rows)[G2]["done_when"], "main に入る")
+        self.assertEqual(G.moved(rows), {G1: R1})
+        areas = AR.project(rows)
+        self.assertEqual(AR.ties(rows, areas), {A: R1})
+        # 直の結び（area_link）は移した目標の結びに勝つ
+        rows.append(area(R2, 7, title="ノート"))
+        rows.append(area_link("l3", 8, A, R2))
+        self.assertEqual(AR.ties(rows, AR.project(rows)), {A: R2})
+
+    def test_resolve_takes_the_id_the_six_letters_or_the_exact_title(self):
+        areas = AR.project([area(R1, 1, title="仕組み"), area(R2, 2, title="仕組み"), area("a-cccccc", 3, title="ノート")])
+        self.assertEqual(AR.resolve(areas, R1), (R1, 1))
+        self.assertEqual(AR.resolve(areas, "bbbbbb"), (R2, 1))
+        self.assertEqual(AR.resolve(areas, " ノート "), ("a-cccccc", 1))
+        self.assertEqual(AR.resolve(areas, "仕組み"), (None, 2))
+        self.assertEqual(AR.resolve(areas, "無い"), (None, 0))
+
+
 class Import(unittest.TestCase):
     def test_kanban_reads_cards_due_steps_and_memo(self):
         cards = goals.kanban(KANBAN)
@@ -260,8 +330,10 @@ class Commands(unittest.TestCase):
         return G.project(self.rows())
 
     def made(self, *argv):
-        """--goal <argv> を打ち、立った目標の id。"""
+        """--goal <argv> を打ち、立った目標の id。AI の目標には終わりの条件（--done-when）が要るので、argv に無ければ足す。"""
         before = set(self.goals())
+        if "--done-when" not in argv and "owner" not in argv:
+            argv += ("--done-when", "終わりの条件")
         rc, out = self.cmd("--goal", *argv)
         self.assertEqual(rc, 0, out)
         (gid,) = set(self.goals()) - before
@@ -283,8 +355,26 @@ class Commands(unittest.TestCase):
         self.assertEqual(row["from"]["session"], "s1")
         self.assertEqual(valid(self.rows()), [])
 
+    def test_an_ai_goal_needs_a_one_line_done_when(self):
+        # 終わりの無い分類（「〇〇の直し」）は目標にせず領域にする（設計 10）。AI の目標は、何をしたら終わるかを 1 行で書ける物だけ
+        rc, out = self.cmd("--goal", "仕組みの直し")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("--done-when", out)
+        self.assertIn("--area-add", out)
+        rc, out = self.cmd("--goal", "仕組みの直し", "--done-when", "一行目\n二行目")
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(self.rows(), [])
+        gid = self.made("領域を入れる", "--done-when", "領域の行が main に入る")
+        self.assertEqual(self.goals()[gid]["done_when"], "領域の行が main に入る")
+        owner = self.owner_goal("持ち主の目標")   # 持ち主の目標には要らない
+        self.assertIsNone(self.goals()[owner]["done_when"])
+        self.assertEqual(self.cmd("--goal-set", gid, "--done-when", "-")[0], 0)
+        self.assertIsNone(self.goals()[gid]["done_when"])
+        rc, out = self.cmd("--goals")
+        self.assertEqual(rc, 0, out)
+
     def test_goal_dry_run_writes_nothing(self):
-        rc, out = self.cmd("--goal", "見るだけ", "--dry-run")
+        rc, out = self.cmd("--goal", "見るだけ", "--dry-run", "--done-when", "見たら終わり")
         self.assertEqual((rc, self.rows()), (0, []), out)
 
     def test_an_owner_goal_needs_by_owner(self):
@@ -455,6 +545,100 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.cmd("--goal-link", A, "--single")[0], 0)
         self.assertEqual(self.rows(G.LINK), [])
 
+    # ---- 領域（--area-add・--area-set・--area-link・--areas・--goal-move） ----
+
+    def areas(self):
+        return AR.project(self.rows())
+
+    def made_area(self, title, *argv):
+        before = set(self.areas())
+        rc, out = self.cmd("--area-add", title, *argv)
+        self.assertEqual(rc, 0, out)
+        (aid,) = set(self.areas()) - before
+        return aid
+
+    def test_area_add_writes_one_area_row_and_refuses_the_same_title(self):
+        aid = self.made_area("仕組み", "--text", "ツールの直し", "--order", "2")
+        self.assertRegex(aid, AID)
+        x = self.areas()[aid]
+        self.assertEqual((x["title"], x["summary"], x["order"], x["status"]), ("仕組み", "ツールの直し", 2, "active"))
+        self.assertEqual(self.cmd("--area-add", " 仕組み ")[0], 2)
+        self.assertEqual(self.cmd("--area-add", "見るだけ", "--dry-run")[0], 0)
+        self.assertEqual(len(self.rows(AR.AREA)), 1)
+        self.assertEqual(valid(self.rows()), [])
+
+    def test_area_set_changes_only_the_given_fields(self):
+        aid, other = self.made_area("仕組み", "--text", "ツール"), self.made_area("ノート")
+        self.assertEqual(self.cmd("--area-set", aid[2:], "--title", "ツールの手入れ")[0], 0)
+        self.assertEqual(self.cmd("--area-set", aid, "--area-status", "archived", "--text", "-")[0], 0)
+        x = self.areas()[aid]
+        self.assertEqual((x["title"], x["summary"], x["status"]), ("ツールの手入れ", None, "archived"))
+        for argv in (("--area-set", aid), ("--area-set", aid, "--title", "ノート"), ("--area-set", "ffffff", "--title", "x"),
+                     ("--area-set", other, "--area-status", "done")):
+            self.assertEqual(self.cmd(*argv)[0], 2, argv)
+        self.assertEqual(self.areas()[other]["title"], "ノート")
+
+    def test_area_link_links_relinks_unlinks_and_refuses_archived(self):
+        one, two = self.made_area("一"), self.made_area("二")
+        deliver.log(str(self.inbox), ask(A, 1))
+        self.assertEqual(self.cmd("--area-link", A[-6:], "--area", "一")[0], 0)
+        self.assertEqual(AR.links(self.rows(), self.areas()), {A: one})
+        self.assertEqual(self.cmd("--area-link", A, "--area", two)[0], 0)
+        self.assertEqual(AR.links(self.rows(), self.areas()), {A: two})
+        self.assertEqual(self.cmd("--area-link", A, "--area", "-")[0], 0)
+        self.assertEqual(AR.links(self.rows(), self.areas()), {})
+        n = len(self.rows(AR.LINK))
+        self.assertEqual(self.cmd("--area-link", A, "--area", "-")[0], 0)   # 結んでいないタスクを外しても書かない
+        self.assertEqual(self.cmd("--area-set", one, "--area-status", "archived")[0], 0)
+        for argv in (("--area-link", A), ("--area-link", A, "--area", one), ("--area-link", A, "--area", "ffffff"),
+                     ("--area-link", "ffffff", "--area", two)):
+            self.assertEqual(self.cmd(*argv)[0], 2, argv)
+        self.assertEqual(len(self.rows(AR.LINK)), n)
+        self.assertEqual(valid(self.rows()), [])
+
+    def test_area_only_goes_with_ask_area_link_and_goal_move(self):
+        aid = self.made_area("一")
+        self.assertEqual(self.cmd("--goals", "--area", aid)[0], 2)
+
+    def test_areas_lists_active_areas_with_open_task_counts(self):
+        rc, out = self.cmd("--areas")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("--area-add", out)
+        one, two = self.made_area("一"), self.made_area("二")
+        deliver.log(str(self.inbox), ask(A, 1))
+        deliver.log(str(self.inbox), ask(B, 2, cause=A))   # 子は木で親の領域に入る
+        self.assertEqual(self.cmd("--area-link", A, "--area", one)[0], 0)
+        self.assertEqual(self.cmd("--area-set", two, "--area-status", "archived")[0], 0)
+        rc, out = self.cmd("--areas")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("一", out)
+        self.assertIn("終わっていないタスク 2 件", out)
+        self.assertNotIn(two, out)
+        rc, out = self.cmd("--areas", "--all")
+        self.assertIn(two, out)
+
+    def test_goal_move_turns_a_goal_into_an_area_and_keeps_owner_goals_and_parents(self):
+        aid = self.made_area("仕組み")
+        gid = self.made("仕組みの直し")
+        deliver.log(str(self.inbox), ask(A, 1))
+        self.assertEqual(self.cmd("--goal-link", A, "--under", gid)[0], 0)
+        self.assertEqual(self.cmd("--goal-move", gid, "--area", aid, "--dry-run")[0], 0)
+        self.assertIn(gid, self.goals())
+        rc, out = self.cmd("--goal-move", gid, "--area", "仕組み")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn(gid, self.goals())
+        self.assertEqual(AR.ties(self.rows(), self.areas()), {A: aid})
+        self.assertEqual(self.rows(G.GOAL)[-1]["moved_to"], aid)
+        owner = self.owner_goal()
+        self.assertEqual(self.cmd("--goal-move", owner, "--area", aid)[0], 2)   # 持ち主の目標は --by-owner が要る
+        top = self.made("上")
+        self.made("下", "--under", top)
+        self.assertEqual(self.cmd("--goal-move", top, "--area", aid)[0], 2)   # 子の目標を持つ目標は先に子を移す
+        self.assertEqual(self.cmd("--goal-move", top)[0], 2)
+        self.assertEqual(self.cmd("--goal-move", owner, "--area", aid, "--by-owner")[0], 0)
+        self.assertNotIn(owner, self.goals())
+        self.assertEqual(valid(self.rows()), [])
+
     # ---- 置き場 ----
 
     def test_rows_for_an_existing_goal_go_to_the_inbox_of_its_first_row(self):
@@ -472,7 +656,7 @@ class Commands(unittest.TestCase):
         self.assertEqual([r["kind"] for r in self.rows()], [G.GOAL, "ask", G.GOAL, G.UPDATE, G.LINK])
 
     def made_at_other(self, title):
-        rc, out = self.run_at(self.other, "--goal", title)
+        rc, out = self.run_at(self.other, "--goal", title, "--done-when", "終わりの条件")
         self.assertEqual(rc, 0, out)
         (row,) = self.rows(G.GOAL, inbox=self.other_inbox)
         return row["id"]
@@ -636,6 +820,53 @@ class AskUnder(FlowWorld, unittest.TestCase):
         (row,) = self.rows("ask")
         self.assertEqual(row["cause"], held)
         self.assertEqual(self.rows(G.LINK), [])
+
+    # ---- 領域（設計 10 章） ----
+
+    AREA_ID = "a-1a2b3c"
+
+    def put_area(self, status="active"):
+        deliver.log(self.inbox, area(self.AREA_ID, 1.0, title="仕組み", status=status, by="相談"))
+
+    def test_a_root_ask_without_area_is_refused_where_areas_exist(self):
+        self.put_area()
+        self.put_goal()
+        for extra in ((), ("--single",), ("--under", self.GOAL_ID)):
+            rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", *extra)
+            self.assertEqual(rc, 2, (extra, out))
+            self.assertIn("--area", out)
+        self.nothing_sent()
+
+    def test_area_writes_an_area_link_with_the_ask_and_under_is_optional(self):
+        self.put_area()
+        self.put_goal()
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--area", "仕組み")
+        self.assertEqual(rc, 0, out)
+        (row,) = self.rows("ask")
+        (tie,) = self.rows(AR.LINK)
+        self.assertEqual((tie["ask"], tie["area"]), (row["id"], self.AREA_ID))
+        self.assertEqual(self.rows(G.LINK), [])
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "別の調べ", "--area", "1a2b3c", "--under", self.GOAL_ID)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.rows(AR.LINK)), 2)
+        self.assertEqual(len(self.rows(G.LINK)), 1)
+        self.assertEqual(valid(deliver.records(self.inbox)), [])
+
+    def test_an_unknown_or_archived_area_is_refused_before_sending(self):
+        self.put_area("archived")
+        for key in ("ffffff", self.AREA_ID):
+            rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--area", key)
+            self.assertEqual(rc, 2, out)
+        self.nothing_sent()
+        self.assertEqual(self.rows(AR.LINK), [])
+
+    def test_an_ask_with_a_cause_needs_no_area(self):
+        self.put_area()
+        held = "20261201-000009-999999"
+        provision.mark(self.src, self.src, {"ask": held}, self.g)
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.rows(AR.LINK), [])
 
     def test_internal_callers_are_not_held_by_the_rule(self):
         # リマインダー・起動・合図・PR のスレッドのタスクは vars(a) を写して orders.ask を呼ぶ。規則は入口の --ask だけに掛かる

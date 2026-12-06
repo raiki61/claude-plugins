@@ -1,6 +1,7 @@
 """持ち主の TODO のダッシュボード（docs/board.md・docs/specs/2026-12-05-goals-board-design.md の 5・6・8）: タスクの状態（A2A の 5 値）・
-目標の木と結んだタスクの木・「要対応」「AI が追っている物」「目標なしのタスク」「完了」のセクション（射影の turn・tracking・single・done。ページでは
-「要対応」「すべて」の目標ごとのまとまりと「目標なし」「完了」に描く。docs/specs/2026-12-06-board-look-design.md）・持ち主の問いと閉じた印・
+目標の木と結んだタスクの木・「要対応」「AI が追っている物」「領域ごとのタスク」「完了」のセクション（射影の turn・tracking・areas・unsorted・done。
+ページでは「要対応」「すべて」の目標ごと・領域ごとのまとまりと「領域未設定」「完了」に描く。docs/specs/2026-12-06-board-look-design.md・
+設計 10）・持ち主の問いと閉じた印・
 --settle・/text・待ち受けの Host の照合。ログは一時のフォルダの本物。"""
 
 import argparse
@@ -27,6 +28,7 @@ import board
 from nodes import deliver
 from taskcore import ledger
 from taskcore import goal as G
+from taskcore import area as AR
 
 A, B = "20261201-000001-aaaaaa", "20261201-000002-bbbbbb"
 D1, D2 = "20261202-000001-111111", "20261202-000002-222222"
@@ -48,6 +50,18 @@ def goal(i, at, **kw):
 def link(n, at, ask_id, gid):
     """タスクを目標に結ぶ行（goal_link）。"""
     return {"id": f"20261205-00000{n}-00000{n}", "kind": G.LINK, "at": at, "ask": ask_id, "goal": gid, "by": "相談"}
+
+
+R1, R2 = "a-aaaaaa", "a-bbbbbb"
+
+
+def area(i, at, **kw):
+    return {"id": i, "kind": AR.AREA, "at": at, **kw}
+
+
+def area_link(n, at, ask_id, aid):
+    """タスクを領域に結ぶ行（area_link）。"""
+    return AR.link_row(f"20261206-00000{n}-00000{n}", at, ask_id, aid, "相談")
 
 
 GOALS = [goal(G1, 1, title="書類を出す", status="active", due="2026-12-08", summary="メモ", source="owner", by="owner"),
@@ -109,7 +123,9 @@ def asks_of(got):
     _walk_asks(got["turn"]["asks"], out)
     _walk_goals(got["goals"], out)
     _walk_goals(got["tracking"]["goals"], out)
-    _walk_asks(got["single"], out)
+    for x in got["areas"]:
+        _walk_asks(x["asks"], out)
+    _walk_asks(got["unsorted"], out)
     _walk_asks([i for i in got["done"]["items"] if i["type"] == "ask"], out)
     return out
 
@@ -295,7 +311,7 @@ class Trees(unittest.TestCase):
         self.assertEqual(ids(g3["asks"]), [A])   # 子の目標に結んだタスクは、親でなくその子の目標の下
         self.assertEqual(ids(g3["asks"][0]["children"]), [B])
         self.assertEqual(g3["children"], [])   # 目標は 2 段まで
-        self.assertEqual(ids(got["single"]), [E])   # 結んでいないルートのタスクだけ
+        self.assertEqual(ids(got["unsorted"]), [E])   # 結んでいないルートのタスクだけ
         done = {(i["type"], i["id"]) for i in got["done"]["items"]}
         self.assertTrue({("goal", G4), ("goal", G2), ("ask", C)} <= done, done)
 
@@ -372,7 +388,7 @@ class Turn(unittest.TestCase):
         got = run(rows)
         self.assertEqual(sorted(ids(got["turn"]["asks"])), sorted([A, B]))
         self.assertEqual(ids(goal_in(got["goals"], G1)["asks"]), [A, C])   # 目標の木にも出る
-        self.assertEqual(ids(got["single"]), [B])
+        self.assertEqual(ids(got["unsorted"]), [B])
 
     def test_promotion_candidates_are_ai_goals_with_three_asks_or_more(self):
         P1, P2, P3, O1 = "g-c00001", "g-c00002", "g-c00003", "g-c00004"
@@ -390,7 +406,9 @@ class Turn(unittest.TestCase):
         self.assertEqual((got["tracking"]["count"], sorted(ids(got["tracking"]["goals"]))), (2, sorted([P1, P2])))
 
 
-class Single(unittest.TestCase):
+class Heads(unittest.TestCase):
+    """目標の木に出ないタスクの木の頭（領域の無いログでは、みな unsorted に出る。領域で束ねるのは Areas）。"""
+
     def test_unlinked_roots_that_are_not_completed_or_canceled_newest_first(self):
         E, F, H, I, K, L = (rid(n) for n in range(1, 7))
         R = rid(7)
@@ -398,47 +416,81 @@ class Single(unittest.TestCase):
                         ask(I, 5), delivered(D1, I, 6, []), ask(K, 10) | {"cause": E}, ask(L, 11), link(1, 11.5, L, G1),
                         ask(R, 12, status="failed")]
         got = run(rows)
-        self.assertEqual(ids(got["single"]), [F, E])   # 失敗は残す。子（K）と結んだタスク（L）と、出したときに断られたタスク（R）は出さない
-        self.assertEqual(ids(got["single"][1]["children"]), [K])
+        self.assertEqual(ids(got["unsorted"]), [F, E])   # 失敗は残す。子（K）と結んだタスク（L）と、出したときに断られたタスク（R）は出さない
+        self.assertEqual(ids(got["unsorted"][1]["children"]), [K])
         self.assertEqual(asks_of(got)[R]["state"], "canceled")   # 断られたタスクは取り消しで「完了」の側に出る（タスク 2816d3）
         self.assertIn(R, ids(got["done"]["items"]))
 
-    def test_open_asks_under_a_closed_top_goal_move_to_single(self):
+    def test_open_asks_under_a_closed_top_goal_move_to_the_heads(self):
         E, F, H = (rid(n) for n in range(1, 4))
         rows = GOALS + [ask(E, 8), link(1, 8.5, E, G4), ask(F, 9), link(2, 9.5, F, G2), ask(H, 10), link(3, 10.5, H, G4),
                         delivered(D1, H, 11, [])]
         got = run(rows)
-        self.assertEqual(ids(got["single"]), [E])   # 閉じた一番上（G4）のタスクは単発に出る。完了（H）は出さない
+        self.assertEqual(ids(got["unsorted"]), [E])   # 閉じた一番上（G4）のタスクは単発に出る。完了（H）は出さない
         self.assertNotIn(E, {a["id"] for g in got["goals"] for a in g["asks"]})
         self.assertIn(F, asks_of(got))   # 閉じた子の目標（G2）でも、一番上（G1）が開いていれば木に出る
-        self.assertNotIn(F, ids(got["single"]))
+        self.assertNotIn(F, ids(got["unsorted"]))
 
-    def test_the_tree_of_an_ask_moved_to_single_keeps_its_children(self):
+    def test_the_tree_of_an_ask_moved_to_the_heads_keeps_its_children(self):
         E, K, M, N = (rid(n) for n in range(1, 5))
         rows = GOALS + [ask(E, 8), link(1, 8.5, E, G4), ask(K, 9) | {"cause": E},
                         ask(M, 10), link(2, 10.5, M, G3), ask(N, 11) | {"cause": M}, link(3, 11.5, N, G4)]
         got = run(rows)
-        self.assertEqual(ids(got["single"]), [N, E])   # 開いた目標（G3）のタスクの子でも、閉じた目標（G4）に結んだ N は単発の頭に出る
-        self.assertEqual(ids(got["single"][1]["children"]), [K])   # 閉じた目標から移したタスクの子は、その木に付いて出る
+        self.assertEqual(ids(got["unsorted"]), [N, E])   # 開いた目標（G3）のタスクの子でも、閉じた目標（G4）に結んだ N は単発の頭に出る
+        self.assertEqual(ids(got["unsorted"][1]["children"]), [K])   # 閉じた目標から移したタスクの子は、その木に付いて出る
 
     def test_a_finished_ask_with_a_moving_child_stays_the_head(self):
         E, K = rid(1), rid(2)
         got = run(GOALS + [ask(E, 8), delivered(D1, E, 9, []), ask(K, 10) | {"cause": E}])
-        self.assertEqual(ids(got["single"]), [E])   # 結果報告の来た E も、下の K が動いている間は木の頭に出し、K を木に付ける
-        self.assertEqual(ids(got["single"][0]["children"]), [K])
-        self.assertEqual(got["single"][0]["state"], "working")
+        self.assertEqual(ids(got["unsorted"]), [E])   # 結果報告の来た E も、下の K が動いている間は木の頭に出し、K を木に付ける
+        self.assertEqual(ids(got["unsorted"][0]["children"]), [K])
+        self.assertEqual(got["unsorted"][0]["state"], "working")
 
     def test_a_moving_ask_under_a_finished_one_in_a_closed_goal_becomes_a_head(self):
         E, K = rid(1), rid(2)
         got = run(GOALS + [ask(E, 8), link(1, 8.5, E, G1), delivered(D1, E, 9, []), ask(K, 10) | {"cause": E}, link(2, 10.5, K, G4)])
-        self.assertEqual(ids(got["single"]), [K])   # 親が開いた目標の木に出て、K だけが閉じた目標に結ばれていれば、K を頭に出す
+        self.assertEqual(ids(got["unsorted"]), [K])   # 親が開いた目標の木に出て、K だけが閉じた目標に結ばれていれば、K を頭に出す
         self.assertEqual(goal_in(got["goals"], G1)["asks"][0]["state"], "working")   # 親の札は、目標をまたいでも下から繰り上げる
 
     def test_a_moving_ask_below_a_finished_one_under_a_moving_root_is_drawn_once(self):
         A_, B_, C_ = rid(1), rid(2), rid(3)
         got = run(GOALS + [ask(A_, 8), ask(B_, 9) | {"cause": A_}, delivered(D1, B_, 10, []), ask(C_, 11) | {"cause": B_}])
-        self.assertEqual(ids(got["single"]), [A_])   # C は A の木の中（完了した B の下）に 1 度だけ出て、頭には出ない
-        self.assertEqual(ids(got["single"][0]["children"][0]["children"]), [C_])
+        self.assertEqual(ids(got["unsorted"]), [A_])   # C は A の木の中（完了した B の下）に 1 度だけ出て、頭には出ない
+        self.assertEqual(ids(got["unsorted"][0]["children"][0]["children"]), [C_])
+
+
+class Areas(unittest.TestCase):
+    """目標の木に出ないタスクの木の頭を、領域（設計 10）ごとに束ねる。領域はタスクの木で子へ広がり、領域へ移した目標に結んだタスクは移した先に入る。"""
+
+    def test_heads_are_grouped_by_area_in_order_and_the_rest_stay_unsorted(self):
+        E, F, H, K = (rid(n) for n in range(1, 5))
+        rows = GOALS + [area(R1, 1, title="仕組み", summary="ツール", status="active"), area(R2, 2, title="ノート", order=1, status="active"),
+                        ask(E, 8), area_link(1, 8.5, E, R1), ask(K, 9) | {"cause": E},
+                        ask(F, 10), area_link(2, 10.5, F, R2), ask(H, 11)]
+        got = run(rows)
+        self.assertEqual([x["id"] for x in got["areas"]], [R2, R1])   # order の有る方が上
+        self.assertEqual((got["areas"][1]["title"], got["areas"][1]["summary"], got["areas"][1]["status"]), ("仕組み", "ツール", "active"))
+        self.assertEqual([ids(x["asks"]) for x in got["areas"]], [[F], [E]])
+        self.assertEqual(ids(got["areas"][1]["asks"][0]["children"]), [K])
+        self.assertEqual(ids(got["unsorted"]), [H])
+        found = asks_of(got)
+        self.assertEqual((found[E]["area"], found[K]["area"], found[F]["area"], found[H]["area"]), ("仕組み", "仕組み", "ノート", None))
+
+    def test_asks_of_a_goal_moved_to_an_area_go_to_that_area(self):
+        E, F = rid(1), rid(2)
+        rows = GOALS + [area(R1, 1, title="仕組み", status="active"), goal(G5, 2, title="仕組みの直し", source="ai", status="active"),
+                        ask(E, 8), link(1, 8.5, E, G5), ask(F, 9), link(2, 9.5, F, G1), area_link(3, 9.6, F, R1),
+                        goal(G5, 10, moved_to=R1)]
+        got = run(rows)
+        self.assertIsNone(goal_in(got["tracking"]["goals"], G5))   # 移した目標は目標の一覧から消える
+        self.assertEqual(ids(got["areas"][0]["asks"]), [E])
+        self.assertIn(F, ids(goal_in(got["goals"], G1)["asks"]))   # 目標に結んだタスクは目標の木に出る（領域の札だけ付く）
+        self.assertEqual(asks_of(got)[F]["area"], "仕組み")
+        self.assertEqual(got["unsorted"], [])
+
+    def test_ai_goals_carry_their_done_when(self):
+        got = run(GOALS + [goal(G5, 2, title="領域を入れる", source="ai", status="active", done_when="main に入る")])
+        self.assertEqual(goal_in(got["tracking"]["goals"], G5)["done_when"], "main に入る")
 
 
 class Rollup(unittest.TestCase):
@@ -457,7 +509,7 @@ class Rollup(unittest.TestCase):
         e = self.entry(got, P)
         self.assertEqual((e["state"], e["own"], e["below"], e["key"]), ("working", "completed", {"working": 1}, f"{P}:working"))
         self.assertNotIn(P, {i["id"] for i in got["done"]["items"]})
-        self.assertEqual(ids(got["single"]), [P])
+        self.assertEqual(ids(got["unsorted"]), [P])
         self.assertEqual(self.entry(got, C)["below"], {})   # 自分が完了でないタスクは繰り上げない
 
     def test_a_parent_whose_children_are_all_finished_is_done_at_the_last_close(self):
@@ -466,7 +518,7 @@ class Rollup(unittest.TestCase):
                    delivered(D2, C, 5, []), {"id": K, "kind": "withdrawn", "at": 6}])
         e = self.entry(got, P)
         self.assertEqual((e["state"], e["own"], e["below"], e["key"]), ("completed", "completed", {}, f"{P}:completed"))
-        self.assertEqual(got["single"], [])
+        self.assertEqual(got["unsorted"], [])
         at = {i["id"]: i["at"] for i in got["done"]["items"]}
         self.assertEqual((at[P], at[C]), (6, 5))   # 「完了」の並びの時刻は、木の中で一番遅く閉じた時刻（P は取り消しの K の 6）
 
@@ -491,9 +543,9 @@ class Rollup(unittest.TestCase):
         p, c = self.entry(got, P), self.entry(got, C)
         self.assertEqual((p["state"], p["below"]), ("working", {"working": 1, "failed": 1}))   # 作業中が失敗より先
         self.assertEqual((c["state"], c["own"], c["below"]), ("working", "completed", {"working": 1}))
-        self.assertEqual(ids(got["single"]), [P])
-        self.assertEqual(ids(got["single"][0]["children"]), [C, F])
-        self.assertEqual(ids(got["single"][0]["children"][0]["children"]), [K])
+        self.assertEqual(ids(got["unsorted"]), [P])
+        self.assertEqual(ids(got["unsorted"][0]["children"]), [C, F])
+        self.assertEqual(ids(got["unsorted"][0]["children"][0]["children"]), [K])
         self.assertEqual(got["done"]["items"], [])
 
     def test_a_canceled_parent_or_only_failed_children_are_lifted_too(self):
@@ -539,7 +591,8 @@ class Model(unittest.TestCase):
         rows = GOALS + [ask(A, 1), delivered(D1, A, 2, [CHOOSE])]
         got = run(rows, inboxes=["/x/co/.git/company/inbox"], notes=["注記"])
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
-        self.assertTrue({"schema", "made", "turn", "goals", "tracking", "single", "done", "inboxes", "notes"} <= set(got), set(got))
+        self.assertTrue({"schema", "made", "turn", "goals", "tracking", "areas", "unsorted", "done", "inboxes", "notes"} <= set(got), set(got))
+        self.assertNotIn("single", got)   # 「目標なし」の箱はやめた（設計 10）
         self.assertEqual(got["schema"], board.SCHEMA)
         self.assertEqual(got["made"], NOW)
         self.assertEqual(set(got["turn"]), {"asks", "goals", "promote"})
@@ -716,8 +769,9 @@ class Server(unittest.TestCase):
 
 NODE = shutil.which("node")
 HARNESS = pathlib.Path(__file__).with_name("board_page.js")
-# ページの画面の言葉（docs/board.md の「画面の言葉」）。射影の turn は「要対応」、single は「すべて」の最後の「目標なし」、done は「完了」の表示に描く
-TURN_HEAD, SINGLE_HEAD, DONE_HEAD, MORE = "要対応", "目標なし", "完了", "さらに表示"
+# ページの画面の言葉（docs/board.md の「画面の言葉」）。射影の turn は「要対応」、unsorted は「すべて」の最後の「領域未設定」、done は「完了」の
+# 表示に描く
+TURN_HEAD, UNSORTED_HEAD, DONE_HEAD, MORE = "要対応", "領域未設定", "完了", "さらに表示"
 STATE_LABELS = {"working": "進行中", "input_required": "回答待ち", "completed": "完了", "canceled": "中止", "failed": "失敗"}
 
 
@@ -823,21 +877,34 @@ class Page(unittest.TestCase):
     def test_sections_come_in_the_design_order_with_counts(self):
         _, text = last_render(browse(self.data))
         tn = len(self.data["turn"]["asks"]) + len(self.data["turn"]["goals"]) + len(self.data["turn"]["promote"])
-        self.assertEqual((tn, self.data["tracking"]["count"], len(self.data["single"])), (3, 1, 2))   # 下の件数の前提
+        self.assertEqual((tn, self.data["tracking"]["count"], len(self.data["unsorted"]), self.data["areas"]), (3, 1, 2, []))   # 下の件数の前提
         pos = {}
-        for head in (TURN_HEAD, SINGLE_HEAD, DONE_HEAD):
-            m = re.search(re.escape(head) + r"\D{0,20}?(\d+)", text[pos.get(SINGLE_HEAD, 0):] if head == DONE_HEAD else text)
+        for head in (TURN_HEAD, UNSORTED_HEAD, DONE_HEAD):
+            m = re.search(re.escape(head) + r"\D{0,20}?(\d+)", text[pos.get(UNSORTED_HEAD, 0):] if head == DONE_HEAD else text)
             self.assertIsNotNone(m, head)
-            pos[head] = m.start() + (pos[SINGLE_HEAD] if head == DONE_HEAD else 0)
-            want = {TURN_HEAD: tn, SINGLE_HEAD: 2, DONE_HEAD: self.data["done"]["total"]}[head]
-            self.assertEqual(int(m.group(1)), want, head)   # 見出しに件数（「完了」は「目標なし」より後の、完了の表示の見出し）
-        # 「すべて」の表示: あなたの目標・AI の目標を同じ並びに置き、最後に「目標なし」（目標は「要対応」にも出るので最後の所）
+            pos[head] = m.start() + (pos[UNSORTED_HEAD] if head == DONE_HEAD else 0)
+            want = {TURN_HEAD: tn, UNSORTED_HEAD: 2, DONE_HEAD: self.data["done"]["total"]}[head]
+            self.assertEqual(int(m.group(1)), want, head)   # 見出しに件数（「完了」は「領域未設定」より後の、完了の表示の見出し）
+        # 「すべて」の表示: あなたの目標・AI の目標を同じ並びに置き、最後に「領域未設定」（目標は「要対応」にも出るので最後の所）
         goals_at = text.rfind(self.data["goals"][0]["title"])
         ai_at = text.rfind(self.data["tracking"]["goals"][0]["title"])
         self.assertLess(pos[TURN_HEAD], goals_at)
         self.assertLess(goals_at, ai_at)
-        self.assertLess(ai_at, pos[SINGLE_HEAD])
-        self.assertLess(pos[SINGLE_HEAD], pos[DONE_HEAD])
+        self.assertLess(ai_at, pos[UNSORTED_HEAD])
+        self.assertLess(pos[UNSORTED_HEAD], pos[DONE_HEAD])
+
+    def test_area_groups_come_after_the_ai_goals_and_before_unsorted(self):
+        rows = self.rows + [area(R1, 30, title="領域の題", summary="領域の要約", status="active"),
+                            area_link(4, 30.5, self.ids["solo"], R1)]
+        data = projected(rows, now=time.time(), read=self.read)
+        self.assertEqual((len(data["areas"]), len(data["unsorted"])), (1, 1))   # 下の並びの前提
+        got = browse(data)
+        self.assertEqual(got["errors"], [])
+        _, text = last_render(got)
+        area_at = text.rfind("領域の題")
+        self.assertLess(text.rfind(data["tracking"]["goals"][0]["title"]), area_at)
+        self.assertLess(area_at, text.rfind(UNSORTED_HEAD))
+        self.assertIn("領域の要約", text)
 
     def test_ask_lines_show_state_title_company_and_the_short_receipt(self):
         got = browse(self.data)
