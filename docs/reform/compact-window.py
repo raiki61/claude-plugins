@@ -208,7 +208,7 @@ def measure(path, start, end, price):
 
 
 def started(path):
-    """会話の記録の最初の行の時刻（会話を起こした時。会社の形の設定は起こした時の物が効く）。"""
+    """会話の記録の最初の行の時刻（会話を起動した時。会社の形の設定は起動した時の物が効く）。"""
     for d in lines(path):
         t = ts(d)
         if t is not None:
@@ -244,7 +244,7 @@ def main(argv):
     ap.add_argument("--since", default="2026-11-05")
     ap.add_argument("--until", default="2026-12-07")
     ap.add_argument("--json")
-    ap.add_argument("--started-after", help="会話を起こした時刻がこれより後のタスクだけを数える（設定を替えた後に起こした部署だけを見る）")
+    ap.add_argument("--started-after", help="会話を起動した時刻がこれより後のタスクだけを数える（設定を替えた後に起動した部署だけを見る）")
     a = ap.parse_args(argv[1:])
     tz = datetime.datetime.now().astimezone().tzinfo
     since = datetime.datetime.fromisoformat(a.since).replace(tzinfo=tz).timestamp()
