@@ -6,6 +6,8 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+## [0.193.0] - 2026-12-06
+
 ### Added
 
 - 終わりの無い分類を、終わりの有る目標と分けて「領域」（行の種類 `area`・`area_link`）として持つようにした（タスク fcc86a・足し 1f24bb。設計は `docs/specs/2026-12-05-goals-board-design.md` の 10）。コマンド `--area-add`・`--area-set`・`--area-link`・`--areas`・`--goal-move`（終わりの無い分類だった目標を領域へ移す。goal の行に `moved_to` を書き、目標の一覧から外す）を足した。どのタスクも領域を 1 つ持ち、子と続きはタスクの木で親の領域に入る。
