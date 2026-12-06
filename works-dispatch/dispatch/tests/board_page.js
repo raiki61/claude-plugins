@@ -272,7 +272,10 @@ const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(r => 
     await flush();
   }
   out.storage = localStorage._dump();
-  out.body = {view: document.body.dataset.view ?? null, owner: document.body.dataset.owner ?? null};   // 選んだ表示と絞り込み（CSS が出し分ける）
+  // The page's `document` is documentProxy, whose body is docExtra.body. The bare `document` here is the raw fake element,
+  // and its `body` would be a new fake element on every read, so read the page's body through docExtra.
+  const body = docExtra.body;
+  out.body = {view: body.dataset.view ?? null, owner: body.dataset.owner ?? null};   // 選んだ表示と絞り込み（CSS が出し分ける）
   process.stdout.write(JSON.stringify(out));
   process.exit(0);
 })();
