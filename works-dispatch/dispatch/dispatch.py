@@ -294,6 +294,8 @@ def _parser():
                     "#番号でその結果報告の何番目の問いだけ。--text に訳。--board から消える）")
     ap.add_argument("--before", metavar="日付", help="--settle と一緒に: この日時（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）より前に"
                     "結果報告された持ち主の問いを全部閉じる（溜まった物の片づけ。--dry-run で数だけ見る）")
+    ap.add_argument("--copies", action="store_true", help="--settle と一緒に: 上へ写して返した問いの写しの側だけ閉じて、元の側（下のタスクの"
+                    "結果報告）が開いたまま残った物を拾って閉じる（of の無かった頃の写しの片づけ。--dry-run で先に見る）")
     ap.add_argument("--deliver", metavar="要約のファイル", help="部署の場所から、要約を依頼元へ返す（項目が足りなければ送らない。- は標準入力）")
     ap.add_argument("--for", dest="for_ask", metavar="タスク番号", help="--deliver と一緒に: --ask … --forward で回して閉じたタスク（回した元か"
                     "回した先の番号）か、cause 付きの --ask で回した子のタスク（子かその元の番号）の、元の依頼元へ返す。--wait --park で保留にした"
@@ -473,8 +475,8 @@ def main(argv=None, ports=None):
     if (a.port is not None or a.detach or a.restart) and not a.board:
         print("止めた: --port・--detach・--restart は --board と一緒にだけ使う")
         return 2
-    if a.before is not None and a.settle is None:
-        print("止めた: --before は --settle と一緒にだけ使う")
+    if (a.before is not None or a.copies) and a.settle is None:
+        print("止めた: --before と --copies は --settle と一緒にだけ使う")
         return 2
     if a.board:
         return board.serve(a, ports, os.getcwd())

@@ -48,7 +48,8 @@
             "items": {
               "type": "object",
               "required": ["holder", "ask"],
-              "properties": {"holder": {"type": "string"}, "ask": {"type": ["string", "null"]}}
+              "properties": {"holder": {"type": "string"}, "ask": {"type": ["string", "null"]},
+                             "of": {"type": "string", "description": "上へ写して返した持ち主の問いの元（束の id。元の問いの「結果報告の番号#番号」）。--deliver が [[open]] の of から引いて書く"}}
             }
           }
         }

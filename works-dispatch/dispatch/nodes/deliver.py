@@ -380,6 +380,7 @@ def park_record(attrs, cwd, why, at, auto=None):
 FRONT = "+++"
 ASK_ID_RE = re.compile(r"\b\d{8}-\d{6}-[0-9a-f]{6}\b")
 ASK_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
+OF_RE = re.compile(r"(?:\d{8}-\d{6}-)?[0-9a-f]{6}(?:#\d+)?")   # 結果報告の [[open]] の of（元の問いの「結果報告かタスクの番号[#番号]」）
 ASK_FIELDS = ("title", "type", "open")     # タスクの頭書きのフィールド
 # タスクの種類（頭書きの type）→ 見せる字。省けば task。受ける会社のゲート（役の ask_check）に JSON の type で渡し、問いだけを受ける役
 # （my_notes の社長室の役「相談」など）は文の語でなくこの値で見分ける（言語で崩れない。Zendesk の ticket の type の question・task と同じ値の名前。
@@ -387,7 +388,7 @@ ASK_FIELDS = ("title", "type", "open")     # タスクの頭書きのフィー�
 ASK_TYPES = {"task": "仕事を頼む", "question": "答えか判断を求める問い"}
 ASK_TYPE = "task"
 DELIVER_FIELDS = ("open", "review")   # 結果報告の頭書きのフィールド
-QUESTION_FIELDS = ("question", "holder")
+QUESTION_FIELDS = ("question", "holder", "of")   # of は結果報告だけ（上へ写して返す問いの、元の問いの番号）
 
 
 def front(text):
@@ -420,11 +421,18 @@ def front_problems(data, fields):
             out.append("頭書きの open は表の並び（[[open]] を 1 件ずつ。疑問が無ければ open = []）にする")
         else:
             for n, q in enumerate(qs, 1):
-                out += [f"頭書きの open の {n} 件目に知らないフィールド「{k}」がある（使えるフィールド: question・holder）" for k in q if k not in QUESTION_FIELDS]
+                usable = QUESTION_FIELDS if "review" in fields else tuple(k for k in QUESTION_FIELDS if k != "of")   # of は結果報告だけ
+                out += [f"頭書きの open の {n} 件目に知らないフィールド「{k}」がある（使えるフィールド: {'・'.join(usable)}）" for k in q if k not in usable]
                 if not (isinstance(q.get("question"), str) and q["question"].strip()):
                     out.append(f"頭書きの open の {n} 件目の question が無いか空")
                 if "holder" in q and not isinstance(q["holder"], str):
                     out.append(f"頭書きの open の {n} 件目の holder は文字列にする")
+                if "of" in q and "of" in usable and not (isinstance(q["of"], str) and OF_RE.fullmatch(q["of"].strip())):
+                    out.append(f"頭書きの open の {n} 件目の of は、元の問いの「結果報告かタスクの番号[#番号]」の文字列にする（例: "
+                               f"\"20261205-221630-738b1a#1\"。番号は末尾の 6 文字でもよい）")
+                elif "of" in q and "of" in usable and isinstance(q.get("holder"), str) and q["holder"].strip() not in OWNER_KEYS:
+                    out.append(f"頭書きの open の {n} 件目に of があるが、holder が {'・'.join(OWNER_KEYS)} でない（of は持ち主への問いを"
+                               "上へ返すときの印。ほかの担当者へ回すなら of を消し、元の問いは --settle で閉じる）")
     if "review" in data and "review" in fields:
         out += review_problems(data["review"])
     return out
@@ -503,7 +511,8 @@ OPEN_IN_BODY = "「未解決の質問」を本文の見出しで書いた。頭�
 REVIEW_IN_BODY = ("「見直し」を本文の見出しで書いた。頭書きの [review] に by（誰が見たか）・verdict（判定）・why（訳）で書く")
 _OPEN_EXAMPLE = ('[[open]]\n'
                  'question = "…を決める"\n'
-                 'holder = "20261018-120448-b6778d"   # タスク番号（--ask で回したタスクか --remind のリマインダー）・owner:choose・owner:confirm・依頼元の名前のどれか\n')
+                 'holder = "20261018-120448-b6778d"   # タスク番号（--ask で回したタスクか --remind のリマインダー）・owner:choose・owner:confirm・依頼元の名前のどれか\n'
+                 '# of = "20261205-221630-738b1a#1"   # 結果報告だけ: 下のタスクの結果報告の持ち主の問いを上へ返すとき、元の問い（結果報告の番号#何番目の持ち主の問いか）を指す\n')
 ASK_FORMAT = ("- タスクの本文の書き方（1 行目と閉じの行が +++ の TOML の頭書きに機械が読むフィールド、その下に本文）:\n"
               "+++\ntitle = \"一覧に出す題（1 行）\"\n"
               + f"type = \"{ASK_TYPE}\"   # タスクの種類: " + "・".join(f"{k}（{v}）" for k, v in ASK_TYPES.items())
@@ -535,15 +544,22 @@ def render_open(questions):
     for q in questions or []:
         text = " ".join(str(q.get("question") or "").split())
         holder = (q.get("holder") or "").strip()
-        lines.append(f"- {text}" + (f" 担当者: {holder_text(holder)}" if holder else ""))
+        of = (q.get("of") or "").strip() if isinstance(q.get("of"), str) else ""
+        lines.append(f"- {text}" + (f"（元の問い: {of}）" if of else "") + (f" 担当者: {holder_text(holder)}" if holder else ""))
     return "\n".join(lines) or "なし"
 
 
 def holders_of(questions):
     """未解決の質問（頭書きの open）の担当者の並び [{"holder": 見せる字, "ask": タスク番号か None}]（結果報告のログの行の holders。担当者の
-    タスク番号を、ログの射影がタスクの続きに結ぶ。docs/ledger.md）。担当者の無い件は数えない。"""
-    return [{"holder": holder_text(h), "ask": h if ASK_ID.fullmatch(h) else None}
-            for h in ((q.get("holder") or "").strip() for q in questions or []) if h]
+    タスク番号を、ログの射影がタスクの続きに結ぶ。docs/ledger.md）。担当者の無い件は数えない。of（上へ写して返した元の問い。--deliver が
+    束の id に引いた物）が在れば "of" に入れる（taskcore/questions.groups が元と写しを 1 つの問いに束ねる）。"""
+    out = []
+    for q in questions or []:
+        h = (q.get("holder") or "").strip()
+        if h:
+            of = q.get("of").strip() if isinstance(q.get("of"), str) and q.get("of").strip() else None
+            out.append({"holder": holder_text(h), "ask": h if ASK_ID.fullmatch(h) else None, **({"of": of} if of else {})})
+    return out
 
 
 def ask_title_of(text, width=60):
