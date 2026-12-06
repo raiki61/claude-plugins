@@ -5,7 +5,7 @@
   囲み（``` か ~~~）・引用（>）・区切りの線・字の中のコード・リンク（[字](URL) と、地の文の http(s) の URL）・太字・斜体・取り消し線。
 - 守り: 字は全部エスケープしてから組む。生の HTML は描かずに字で出す（< はそのまま < と見える）。リンクにするのは http・https・mailto の
   URL だけで、ほかの形（javascript: や手元のパス）は字のまま出す。行き先の中にコードやリンクの形が在る物もリンクにしない（属性の中に
-  タグを入れない）。リンクは別のタブで開き、開いた先にこのページを触らせない（noopener）。深すぎる入れ子などで描けない字は、元の字のまま出す。
+  タグを入れない）。リンクは別のタブで開き、開いた先にこのページを触らせない（noopener）。深すぎる入れ子・枡の多すぎる表など描けない字は、元の字のまま出す。
 描き手は字を返すだけで、ファイルを読まない（読むのは board.Snapshot.text が、ログの行の file に書かれた受信箱の物だけ）。
 """
 
@@ -25,6 +25,8 @@ DELIM = re.compile(r"^ *\|? *:?-+:? *(\| *:?-+:? *)*\|? *$")
 URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
 SAFE_HREF = re.compile(r"^(?:https?://|mailto:)", re.I)
 DEPTH = 24     # 箇条と引用の入れ子の深さの上限。より深い所は囲みの形で字のまま出す（「- - - …」の行で再帰が尽きない）
+CELLS = 20000  # 表の枡の数の上限。より多い表は字のまま出す（広い頭の行の後に短い行を並べても、出す量が入力の二乗に増えない）
+TICKS = re.compile(r"`+")
 HOLD = "\x00"   # 字の中のコードとリンクを、太字などの置き換えから外しておく印（本文の \x00 は先に消す）
 
 
@@ -233,7 +235,7 @@ def _cells(line):
         s = s[1:]
     if s.endswith("|") and not s.endswith("\\|"):
         s = s[:-1]
-    cells, cur, code = [], [], False
+    cells, cur, code = [], [], 0   # code: 開いているコードの ` の並びの長さ（0 は外）
     k = 0
     while k < len(s):
         c = s[k]
@@ -241,8 +243,12 @@ def _cells(line):
             cur.append("|")
             k += 2
             continue
-        if c == "`":
-            code = not code
+        if c == "`":   # 同じ長さの並びで閉じる（_code_spans と同じ規則）
+            run = len(TICKS.match(s, k).group(0))
+            code = run if not code else 0 if run == code else code
+            cur.append(s[k:k + run])
+            k += run
+            continue
         if c == "|" and not code:
             cells.append("".join(cur).strip())
             cur = []
@@ -259,11 +265,15 @@ def _table(lines, i, out):
     for c in _cells(lines[i + 1]):
         c = c.strip()
         aligns.append("center" if c.startswith(":") and c.endswith(":") else "right" if c.endswith(":") else "left" if c.startswith(":") else "")
+    start = i
     i += 2
     rows = []
     while i < len(lines) and lines[i].strip() and "|" in lines[i] and not _starts_block(lines[i]):
         rows.append(_cells(lines[i]))
         i += 1
+    if len(head) * (len(rows) + 1) > CELLS:
+        out.append(f"<pre><code>{_esc(chr(10).join(lines[start:i]))}</code></pre>")
+        return i
 
     def cell(tag, k, text):
         a = aligns[k] if k < len(aligns) else ""
@@ -313,7 +323,7 @@ def _spans(text, hold, bare):
 
 def _code_spans(text, hold):
     """` の並びで開き、同じ長さの次の ` の並びで閉じた所をコードにする。並びを 1 度だけ数えて、閉じの位置を後ろから引く（行の長さに比例する手間）。"""
-    runs = [(m.start(), m.end()) for m in re.finditer(r"`+", text)]
+    runs = [(m.start(), m.end()) for m in TICKS.finditer(text)]
     after, seen = [None] * len(runs), {}
     for k in range(len(runs) - 1, -1, -1):   # 各並びについて、同じ長さの次の並び
         size = runs[k][1] - runs[k][0]
@@ -333,11 +343,11 @@ def _code_spans(text, hold):
 
 def _bare(url, hold):
     """地の文の URL をリンクにする。終わりの句読点と、対になっていない閉じ括弧はリンクに入れない。"""
-    tail = ""
-    while url and (url[-1] in ".,;:!?'" or (url[-1] == ")" and url.count("(") < url.count(")"))):
-        tail = url[-1] + tail
-        url = url[:-1]
-    return hold(_link(url, _esc(url))) + tail
+    end, opened, closed = len(url), url.count("("), url.count(")")   # 括弧は 1 度だけ数え、削るたびに引く
+    while end and (url[end - 1] in ".,;:!?'" or (url[end - 1] == ")" and opened < closed)):
+        closed -= url[end - 1] == ")"
+        end -= 1
+    return hold(_link(url[:end], _esc(url[:end]))) + url[end:]
 
 
 def _link(href, label):
