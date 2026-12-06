@@ -253,7 +253,7 @@ compact の翻訳を、会話の記録から計った実測値と項ごとに照
   2. compact の判断が `consult: true` を返したら、その回の keepalive の文を問いに替える。問いは「compact する時です。残す焦点を 1 行で返すか、今は困るなら skip: と訳を返してください。ツールは使わないでください」の形。要求は 1 本のままで、増えるのは答えの出力（数百トークン）。その分を `consult_output_tokens` で渡す。仕事がもうすぐ終わるなら `skip: end` と返すよう添える。
   3. 答えを会話の記録の最後の応答から読み、2 回目の呼び出しの `answer` に入れる。進めるなら、呼ぶ側が会話に `/compact <焦点>` を打つ。skip なら延期と数え、上限を超えたら焦点なしで compact する。`skip: end` は延期に数えず、その待ちでは問い直さない（終わり際の会話を上限で縮めない）。答えが 1 行の焦点でも `skip:` でもなければ、`{"go": true}` を渡す（焦点なしで compact。3.4 の関数の呼び出しが、読めない答えを買いにするのに合わせる）。
   4. 部品があるときは、決め打ちのしきい値（「10 万トークンを超えたら compact」など）を中心の `action` に替え、しきい値は部品が無いときの代わりにだけ残す。
-- Claude Code の自動の compact: 歯止めとして残すが、動き出す文脈の大きさ（書いた時点の Claude Code の設定 `autoCompactWindow`。今の名前・単位・既定値は [Claude Code の設定](https://code.claude.com/docs/en/settings)で確かめる）を文脈の上限の近くまで上げる。自動の compact は時を選べず、ターンの途中でも動くので、ふだんの道にはしない。
+- Claude Code の自動の compact: 歯止めとして残すが、動き出す文脈の大きさ（書いた時点では、トークンの数で書く Claude Code の設定 `autoCompactWindow` か、窓に対する割合で書く環境変数 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`。割合ならモデルの文脈の上限が替わっても一緒に動く。今の名前・単位・既定値は [Claude Code の設定](https://code.claude.com/docs/en/settings)と[環境変数](https://code.claude.com/docs/en/env-vars)で確かめる）を文脈の上限の近くまで上げる。自動の compact は時を選べず、ターンの途中でも動くので、ふだんの道にはしない。
 - 部品の見つけ方: Claude Code が入れたプラグインの控え（`installed_plugins.json`）から `rent-or-buy` を引き、その `bin/rent-or-buy` を起動する。無いか 0 以外で終わったら、決め打ちの数で動く。
 
 ## 8. 置き場と版

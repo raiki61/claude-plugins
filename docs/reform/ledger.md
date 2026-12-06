@@ -933,8 +933,24 @@ compact（会話の文脈を要約に縮める操作）の計画 works-dispatch/
 
 - 役「担当」「作業」「窓口」の `autoCompactWindow` を 200000 から 500000（1M の窓の 50%）に上げた。Claude Code は線から約 3.3 万引いた所、約 46.7 万で compact する（https://code.claude.com/docs/en/model-config ）。
 - works-dispatch（部署を立て、タスクを渡す道具）は `autoCompactWindow` を読んで、部署に compact を求める線（この値の 8 割、今は 40 万）を出すので、値を替えるだけで整合する。
-- これはつなぎ。窓に対する割合で決める全面の直し（仕組みのタスク 20261206-083725-ab2b09。`autoCompactWindow` を消して部署ごとの割合の鍵にする）が仕組みの順番待ちで、すぐには始まらないため先に入れた。ab2b09 が入ったら、この値とコメントはそちらに置き換わる。
+- これはつなぎ。窓に対する割合で決める全面の直し（仕組みのタスク 20261206-083725-ab2b09。`autoCompactWindow` を消して部署ごとの割合の鍵にする）が仕組みの順番待ちで、すぐには始まらないため先に入れた。ab2b09 が入ったら、この値とコメントはそちらに置き換わる（置き換えた。下のタスク ab2b09 のセクション）。
 - 今動いている部署には、起動し直した後から効く（設定は works-dispatch が部署を起こす時に書く。それまでは古い線のまま動く）。
+
+## タスク ab2b09（2026-12-06、自動の compact の線を割合で決める）
+
+きっかけ: 持ち主「最大長はちゃんと合わせたうえで、autocompactするのを50%とかってふうにしないといけないのでは」「割合だけ設定するように全面修正すればモデルのコンテキストがあがっても追随しなくていいのでは」。追加の依頼 f472ac（窓口がタスクに足した知らせ）で持ち主「autoCompactWindowみたいなのにいれるのをそれにしたら？部署ごとに割合きめれるように」。線をトークンの数（`autoCompactWindow`）で書くと、モデルの窓（一度に持てる文脈の最大長）が広がるたびに会社の形を直す必要がある。前の値の移りは、上のタスク e1c4f1（10 万に下げる前後を比べる測り）・8a93b9（10 万に下げた）・2738f6（20 万に戻した）・1a0a23（50 万のつなぎ）。
+
+### 決めた事と根拠
+
+- works-dispatch に、役の `[roles.settings]` と受け持ちの `settings` に書く鍵 `autoCompactPercent`（1〜100 の整数）を足した。受け持ちの値が役の値より先に効く。部署と窓口を起動するときに鍵を外し、その会話だけの環境変数 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` に替えて `--settings` の `env` に書く（マシン全体の環境と利用者の設定は替えない）。1〜100 の整数でなければ、会社の形を読むときに注記を出して渡さない。
+- 根拠の文書: https://code.claude.com/docs/en/env-vars は、この変数を "percentage (1-100) of the auto-compact window at which auto-compaction triggers" とし、"On native 1M models outside cloud sessions, it makes the default window 1M" "Applies to both main conversations and subagents" と書く（it は、この環境変数を指す）。https://code.claude.com/docs/en/model-config は、窓をモデルの文脈の上限で頭打ちにすると書く。窓を書かずに割合だけ書けば、線は「モデルの窓 × 割合」で、モデルの窓が広がれば線も一緒に上がる。
+- 会社の形（`.claude/company.toml`）の役「担当」「作業」「窓口」の `autoCompactWindow = 500000` を消し、`autoCompactPercent = 50` にした（1M の窓で約 50 万。1a0a23 の 50 万と同じ所から始める）。新しい会社の形の下書き（works-dispatch の `--init`）の担当と作業にも 50 を書く。
+- works-dispatch が強制の線（部署に compact を求める線。自動の compact の線の 8 割）を出すときは、窓 × 割合を線にする。窓を書いていない会話のモデルの窓は `works-dispatch/dispatch/claudex.py` の `MODEL_WINDOW`（今は 1M、`CLAUDE_CODE_DISABLE_1M_CONTEXT=1` の会話は 200K）。会話の記録にも、Claude Code が画面の下のステータス行に渡す入力の JSON にも、works-dispatch が読める窓の値が無いので、定数に置いた。窓の広いモデルが出たら、直すのはこの定数 1 か所で、会社の形は直さない。50% なら線は 50 万、強制の線は 40 万で、1a0a23 と同じ。
+- `autoCompactWindow` と環境変数 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` を書いた会話は、今までどおりその値を窓として読む（割合も在れば、窓 × 割合）。消していない。
+- 借りるか買うかの部品（rent-or-buy。keepalive や compact を打つかを判断する別のプラグイン）が費用をどれだけ減らしたかを、会話の記録から数える `--rent-effect`（works-dispatch/docs/rent-effect.md、コードは `rentfx.py`）は、部品が無かった世界（部品の判断が無く、Claude Code の自動の compact だけが線で打つ場合）の費用を再演して比べる。その自動の compact の線は、記録から読めない会話では 2 つの端で見積もり、費用の差を幅で出す。低い方の端（下の端。`rentfx.BASE_AUTO_LINE`）を 20 万から 50 万（モデルの窓 × 50%）に上げた。高い方の端（上の端。約 96.7 万の Claude Code の既定の線）は替えていない。
+- 会社の形の役の設定が替わったので、動いている部署は、待ち受けが起動したときの値（`company.launched`）と比べて違うと見て、次のタスクの前か区切りで起動し直す（設定は起動したときに効く）。
+- docs/reform/compact-window.py は線の値を持たず、記録の compact の前の文脈（preTokens）から効いていた線を読むので、直しは説明の文だけ。
+- my_notes の会社の形は `autoCompactWindow = 1000000` を書いている（my_notes の持ち物なので、このタスクでは直さず、my_notes に `--ask` で頼んだ。頼んだ件のタスク番号は、タスク ab2b09 の結果報告の `[[open]]` の `holder` に書く）。
 
 ## タスク de98cb（2026-12-06、作業場のブランチの upstream が残らなくなったかを測る。直しはタスク 83ef4d）
 

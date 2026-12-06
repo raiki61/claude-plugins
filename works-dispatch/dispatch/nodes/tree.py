@@ -83,6 +83,10 @@ def _skills(raw, where, problems, lifetimes=None):
             problems.append(f"{where}: skills[{i}]（{s['name']}）の settings は表。外して、役の settings だけで起動する")
         elif s.get("settings"):
             got["settings"] = s["settings"]
+            # 自動の compact の割合（autoCompactPercent）の形が違えば知らせる（起動するときは外す。role.claude_settings）
+            odd_pct = role.compact_problem(s["settings"], f"{where}: skills[{i}]（{s['name']}）の settings")
+            if odd_pct:
+                problems.append(odd_pct)
         # 起動方法（周期かコマンド・返す先。start ノード）。形が違えば外し、その受け持ちは起動しない
         got["start"] = start.parse(s.get("start"), f"{where}: skills[{i}]（{s['name']}）", problems)
         # lifetime（部署の寿命）: until-idle は受け持ちの名前の部署を頼まれたときだけ立て（--ask が立て、手が空いたら --done で畳む）、

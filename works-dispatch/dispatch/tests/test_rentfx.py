@@ -181,7 +181,7 @@ class Compact(unittest.TestCase):
             # 縮めた後の最初の要求（入力の側）: 基準は前の文脈 151000 を読み、ターンの分（ターンの最初の要求の新しい部分 1001 と
             # 101 の中央値 1001）を書く
             self.assertAlmostEqual(c["first"], (151000 * 2e-7 + 1001 * 8e-6) - (1 * 4e-6 + 12000 * 8e-6))
-        # 自動の compact が記録に無いので、線の下の端は 20 万と最大の文脈の大きい方、上の端は既定の線。どちらも着かない
+        # 自動の compact が記録に無いので、線の下の端は BASE_AUTO_LINE と最大の文脈の大きい方、上の端は既定の線。どちらも着かない
         # 基準は実際より 151000 + 1001 − 12001 = 140000 大きい
         self.assertAlmostEqual(got["compact"]["high"]["kept"], 140000 * 2e-7)
         self.assertEqual((got["compact"]["turn_new"], got["compact"]["rebuild"]), (1001, 11000))

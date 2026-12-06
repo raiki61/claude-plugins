@@ -49,6 +49,23 @@ CACHE_OFF_ENV = "DISABLE_PROMPT_CACHING"
 # 「autoCompactWindow」、https://code.claude.com/docs/en/model-config の「Set the auto-compact window」。2026-10-24 に読んだ）
 AUTO_COMPACT_SETTING, AUTO_COMPACT_ENV = "autoCompactWindow", "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 AUTO_COMPACT_RANGE = (100000, 1000000)
+# 自動の compact を窓の何 % で打つか。会社の形の [roles.settings] と受け持ちの settings に書く works-dispatch の鍵（Claude Code の設定には
+# 無い）で、起動するときに外し、その会話の --settings の env の環境変数 AUTO_COMPACT_PCT_ENV に替える（role.claude_settings）。
+# 環境変数は「Set the percentage (1-100) of the auto-compact window at which auto-compaction triggers. Lower values compact earlier in
+# that window, and higher ones stop at its default threshold」「On native 1M models outside cloud sessions, it makes the default window
+# 1M」（https://code.claude.com/docs/en/env-vars 。2026-12-06 に読んだ）。窓を書かなければ窓はモデルの文脈の上限になるので、モデルの
+# 窓が広がっても割合を書き直さずに済む
+AUTO_COMPACT_PCT_SETTING, AUTO_COMPACT_PCT_ENV = "autoCompactPercent", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"
+AUTO_COMPACT_PCT_RANGE = (1, 100)
+AUTO_COMPACT_PCT_DEFAULT = 50   # 会社の形の見本（inits）と、記録から線を読めないときの下の端（rentfx.BASE_AUTO_LINE）に使う割合
+# 窓を書いていない会話の窓（モデルの文脈の上限）。今のモデル（Fable・Sonnet 5 以降・Haiku 5.5・Opus 4.7 以降）は 1M で、
+# NO_1M_ENV が 1 なら 200K（https://code.claude.com/docs/en/model-config の「Default auto-compact thresholds」「Turn off 1M context」）。
+# Claude Code は書いた窓もモデルの窓で頭を打つ。モデルの窓が替わったら、直すのはここ 1 か所。役の model は見ないので、1M の窓でない
+# モデルの役は会社の形に autoCompactWindow でそのモデルの窓を書く（references/roles.md の autoCompactPercent）
+MODEL_WINDOW, NO_1M_ENV, NO_1M_WINDOW = 1000000, "CLAUDE_CODE_DISABLE_1M_CONTEXT", 200000
+# 自動の compact は窓のこの量だけ手前で打つ（同じ文書の「On auto at 400K, compaction runs at about 367K」「compaction runs at about
+# 967K」）。割合が窓からこの量を引いた所より上なら、その所で止まる（「higher ones stop at its default threshold」）
+AUTO_COMPACT_BUFFER = 33000
 # キャッシュの書き込みと読みの値段の、ふつうの入力の値段への倍率（寿命の秒 → 書き込みの倍率）。読みはモデルで違い、表に無いモデルは
 # 0.1 倍（https://platform.claude.com/docs/en/about-claude/pricing の「Model pricing」の表と注。2026-10-23 に読んだ）。表の鍵はモデルの名前の頭
 CACHE_WRITE_RATE = {300: 1.25, 3600: 2.0}

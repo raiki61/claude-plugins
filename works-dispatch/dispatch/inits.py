@@ -154,6 +154,9 @@ context = "new"
 [roles.settings]
 autoMode = {{ allow = ["$defaults", {land_allow}] }}
 permissions = {{ deny = ["AskUserQuestion", "EnterWorktree"] }}   # 部署の画面は誰も見ていないので画面で問わせない。作業場からも出さない
+# 自動の compact を、モデルの窓（文脈の上限）の何 % で打つか（1〜100。works-dispatch の鍵で、起動するときにその会話だけの環境変数
+# CLAUDE_AUTOCOMPACT_PCT_OVERRIDE に替える。窓が 1M なら {pct}% は約 {pct_tokens} 万トークン。長い会話の読み直しの費用を抑える）
+autoCompactPercent = {pct}
 # enabledPlugins = {{ "<プラグイン>@<マーケットプレイス>" = false }}
 
 # 作業: 一度きりの作業をする一時の部署（タスクごとに立ち、結果報告して --done を打つと、そのターンの終わりに畳まれる）。
@@ -166,6 +169,7 @@ deliver = ["結論", "差分", "試験", "未解決の質問", "ブランチ"]
 [roles.settings]
 autoMode = {{ allow = ["$defaults", {land_allow}] }}
 permissions = {{ deny = ["AskUserQuestion", "EnterWorktree"] }}   # 部署の画面は誰も見ていないので画面で問わせない。作業場からも出さない
+autoCompactPercent = {pct}   # 理由は役「担当」の autoCompactPercent のコメント
 
 # 相談: 持ち主が直接話して考えを詰める会話。要る会社だけ # を外して足す。always で、話の流れを引き継ぐ（context は省いて carry）
 # [[roles]]
@@ -316,7 +320,8 @@ def _init_company(a, ports, cwd):
     text = COMPANY_DRAFT.format(term=term.NAME, chat=chat.NAME, name=q(company), description=q("<この会社が受ける仕事を 1 行で>"), gh_user=q(gh_user or ""),
                                 gh_note=gh_note, plain=" ".join(company.split()), duty=q(DRAFT_DUTY.format(company=company)),
                                 work=q(DRAFT_WORK), desk=q(DRAFT_DESK.format(company=company)),
-                                land_allow=q(DRAFT_LAND_ALLOW))
+                                land_allow=q(DRAFT_LAND_ALLOW), pct=chat.AUTO_COMPACT_PCT_DEFAULT,
+                                pct_tokens=chat.MODEL_WINDOW * chat.AUTO_COMPACT_PCT_DEFAULT // 100 // 10000)
     if not gh_user:
         text = text.replace('gh_user = ""', '# gh_user = "<ログイン名>"')
     tomllib.loads(text)   # 下書きは必ず TOML として読める形にする（読めなければ書かずに例外で止める。作り手の誤り）

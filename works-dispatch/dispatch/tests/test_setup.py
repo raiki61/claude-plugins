@@ -11,6 +11,7 @@ from . import DISPATCH, fakegit  # noqa: F401
 from . import test_deliver, test_land
 from .worlds import FlowWorld
 from .test_dispatch import FakePorts, fake_cfg, gitx_source, run_main
+import claudex
 import config
 import dispatch
 import inits
@@ -229,6 +230,8 @@ class InitCompany(unittest.TestCase):
             self.assertEqual(shape["roles"][name]["settings"]["autoMode"]["allow"], ["$defaults", inits.DRAFT_LAND_ALLOW])
             # 部署の画面は誰も見ていないので、画面で問うツールと作業場を出るツールを外す
             self.assertEqual(shape["roles"][name]["settings"]["permissions"]["deny"], ["AskUserQuestion", "EnterWorktree"])
+            # 自動の compact はモデルの窓に対する割合で書く（モデルの窓が広がっても会社の形を直さない）
+            self.assertEqual(shape["roles"][name]["settings"]["autoCompactPercent"], claudex.AUTO_COMPACT_PCT_DEFAULT)
         # 役は担当（受け持ちごとに always）と作業（一度きり。--role を省いたときの役）。受け持ちは受ける仕事の項目で、役は担当
         self.assertEqual([(s["name"], s["role"]) for s in info["skills"]], [("<受け持ち>", "担当"), ("一度きりの作業", "作業")])
         self.assertEqual((shape["default_role"], deptstart.DEFAULT_ROLE), ("作業", "作業"))

@@ -382,8 +382,8 @@ def cache_ttl_of(cwd, attrs, env=os.environ):
 
 
 def auto_compact_of(cwd, attrs, env=os.environ):
-    """その場所の会話の、Claude Code の自動の compact の線（role.auto_compact。会社の形の役と受け持ちの autoCompactWindow と会話の
-    環境変数から読む）。(トークン, None) か、決められなければ (None, 訳)。役が無ければ環境変数だけで決める。"""
+    """その場所の会話の、Claude Code の自動の compact の線（role.auto_compact。会社の形の役と受け持ちの autoCompactPercent・
+    autoCompactWindow と会話の環境変数から読む）。(トークン, None) か、決められなければ (None, 訳)。役が無ければ環境変数だけで決める。"""
     found = _role_duty(cwd, attrs, env)
     return role.auto_compact_for(*found, env) if found else role.auto_compact(None, env)
 
