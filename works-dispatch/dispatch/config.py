@@ -9,61 +9,34 @@
 書かなければ 2 ターン目の文は空（PR を開く回は始める前の確かめが止める）。
 """
 
-import datetime
 import os
-import re
 import tomllib
-import zoneinfo
 
 import known_keys
 from ports import chat
 from vendor import claude_auth
+from vendor import multi_account
 from typing import NamedTuple
 
 DEFAULT_PATH = "~/.config/works-dispatch/dispatch.toml"
 ENV = "WORKS_DISPATCH_CONFIG"
-DEFAULT_LIMIT = 95
-DEFAULT_LIMITS_DIR = "~/.cache/claude-limits"
-# 区切りで早めに移す（--move --if-changed）目安。今のアカウントの 5 時間か週の枠がこの使用率に達し、その枠が DEFAULT_EARLY_RESET_HOURS より
-# 先まで戻らなければ、使用率がこれに届かないほかのアカウントへ移す。limit_percent より手前で、上限に当たってターンの途中で切られる前に移す
-DEFAULT_EARLY_PERCENT = 93
-DEFAULT_EARLY_RESET_HOURS = 1.0   # 達した枠がこの時間以内に戻るなら移さない（移すと会話の記憶を失い、移る先の週の枠も使う）
-# 使える時間帯（アカウントの hours）の終わりのこの分数より手前から、そのアカウントを選ばず、区切りでほかへ移す。終わりで要求が断られ、
-# ターンの途中で切られる前に移すため
-DEFAULT_HOURS_MARGIN_MINUTES = 30
-HOURS_FORM = re.compile(r"(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2}) +(\S+)")
-HOURS_EXAMPLE = 'hours = "08:00-16:00 UTC" か hours = "17:00-25:00 Asia/Tokyo"'
+# アカウントの一覧と選び方の値は、複数アカウントの部品（vendor/multi_account.py。正本はリポジトリ直下の multi-account/）に在る。
+# ここからも同じ名前で読めるようにする
+DEFAULT_LIMIT = multi_account.DEFAULT_LIMIT
+DEFAULT_LIMITS_DIR = multi_account.DEFAULT_LIMITS_DIR
+DEFAULT_EARLY_PERCENT = multi_account.DEFAULT_EARLY_PERCENT
+DEFAULT_EARLY_RESET_HOURS = multi_account.DEFAULT_EARLY_RESET_HOURS
+DEFAULT_HOURS_MARGIN_MINUTES = multi_account.DEFAULT_HOURS_MARGIN_MINUTES
+HOURS_FORM = multi_account.HOURS_FORM
+HOURS_EXAMPLE = multi_account.HOURS_EXAMPLE
+Hours = multi_account.Hours
+Account = multi_account.Account
+zone_of = multi_account.zone_of
+parse_hours = multi_account.parse_hours
 
 
 class ConfigError(Exception):
     """設定が読めない・形が違う。足りない物を全部 1 つの文にして持つ。"""
-
-
-class Hours(NamedTuple):
-    """アカウントの使える時間帯。毎日 start 分（0 時からの分）から length 分の間。zone は時刻の基準（UTC か IANA の地域の名前）。"""
-    start: int
-    length: int
-    zone: str
-    text: str  # 設定に書いた字のまま（表示と訳に使う）
-
-
-class Account(NamedTuple):
-    name: str  # 使用率の控えのファイル名（<limits_dir>/<name>.json）
-    command: str  # そのアカウントで Claude Code を起動するシェルのコマンド
-    config_dir: str | None = None  # Claude Code の設定のフォルダ。None は既定のフォルダ
-    keychain_service: str | None = None  # 鍵を置いた Keychain の項目の名前。None は共通の決まり（scripts/claude_auth.py）で探す
-    limits: bool = True  # 使用率の枠があるか。false は Ollama・Foundry のような枠の無いアカウントで、控えを読まず使用率で外さない
-    plan: str | None = None  # 持ち主が教えたプラン（例 default_claude_max_20x）。ログインの記録からプランが読めないときだけ limits.plan_of が使う
-    hours: Hours | None = None  # 使える時間帯。None は一日中使える。外では部署の起動にも移し先にも選ばない（accounts.rank）
-    # 名指しのときだけ使うか。真なら自動の選び方（起動・移し先・PR を開く回）に入れず、会社の形の役か受け持ちの account と、
-    # --move --account で名指したときだけ使う（accounts.rank の named_only。弱いモデルへ読み替わる口を自動で選ばないため）
-    named_only: bool = False
-    # 会社の形の account で名指して部署を立てるとき、そのアカウントに開いていてよい終わっていない会話の数（accounts.prefer）。
-    # 達していれば名指しを使わない。既定の 1 は同時に 1 件しか走らない口（cheapest など）に合わせた数
-    max_open: int = 1
-    # `claude setup-token` で作った鍵を、中身がその鍵だけのファイルに置いたときのパス。使用率の問い合わせ（limits.probe_all）は
-    # ここを最初に読む。Keychain の無い環境（Linux・WSL）で、シェルの関数がこのファイルを CLAUDE_CODE_OAUTH_TOKEN に入れて起動する形のため
-    token_file: str | None = None
 
 
 class Repo(NamedTuple):
@@ -103,40 +76,6 @@ def _odd(table, d, where):
     return [known_keys.say(where, k, g) for k, g in known_keys.odd(table, d, known_keys.CONFIG, known_keys.CONFIG_RETIRED)]
 
 
-def zone_of(name):
-    """時刻の基準の名前の tzinfo。UTC は地域の表（tzdata）の無い環境〔Windows など〕でも読めるよう、表を引かない。読めなければ None。"""
-    if name == "UTC":
-        return datetime.timezone.utc
-    # 地域の名前（「/」を含み、表にちょうど同じ字で在る物）だけ受ける。EST・Japan のような略や別名は、夏時間の有無などで書き手の思う
-    # 基準とずれうる。大文字と小文字の違う名前は、macOS では通り Linux では止まるので、表の字と比べて揃える
-    if "/" not in name or name not in zoneinfo.available_timezones():
-        return None
-    try:
-        return zoneinfo.ZoneInfo(name)
-    except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError):
-        return None   # 表に在っても読めない物は、読めない基準として呼び手が止める
-
-
-def parse_hours(text):
-    """「HH:MM-HH:MM <時刻の基準>」を Hours にする。形が違えば、直し方を添えた訳の文（str）を返す。
-    時刻の基準は書き落としを許さない（日本時間か UTC かを書き手が取り違えないため）。終わりが始まり以下か 24:00 を超えれば、翌日にまたぐ。"""
-    m = HOURS_FORM.fullmatch(text.strip()) if isinstance(text, str) else None
-    if not m:
-        return f"hours が「HH:MM-HH:MM <時刻の基準>」の形で無い（時刻の基準は UTC か Asia/Tokyo などの地域の名前を必ず書く。例 {HOURS_EXAMPLE}）"
-    sh, sm, eh, em, zone = int(m[1]), int(m[2]), int(m[3]), int(m[4]), m[5]
-    if sh > 23 or sm > 59 or em > 59 or eh > 48:
-        return f"hours の時刻が範囲の外（始まりは 00:00〜23:59、終わりは 48:00 まで。例 {HOURS_EXAMPLE}）"
-    start, end = sh * 60 + sm, eh * 60 + em
-    length = end - start if end > start else end + 24 * 60 - start if end < start else 0   # 同じ時刻は長さ 0（一日中は 00:00-24:00）
-    if not 0 < length <= 24 * 60:
-        return f"hours の長さが 0 分か 24 時間を超える（例 {HOURS_EXAMPLE}）"
-    if zone_of(zone) is None:
-        if not zoneinfo.available_timezones():
-            return f"hours の時刻の基準 {zone} を読めない（この機械には地域の時刻の表〔tzdata〕が無いので、UTC で書く）"
-        return f"hours の時刻の基準 {zone} を読めない（UTC か Asia/Tokyo などの IANA の地域の名前を書く。JST・EST のような略は読まない）"
-    return Hours(start, length, zone, text.strip())
-
-
 def path_of(path=None, env=os.environ):
     """設定のファイルの場所。引数 → 環境変数 WORKS_DISPATCH_CONFIG → 既定の順。"""
     return _path(path or env.get(ENV) or DEFAULT_PATH)
@@ -156,82 +95,12 @@ def load(path=None, env=os.environ, missing_ok=False):
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"設定のファイルを TOML として読めない: {path}（{e}）")
 
-    problems = []
     notes = _odd("", raw, path)
-    limit = raw.get("limit_percent", DEFAULT_LIMIT)
-    if not isinstance(limit, int) or isinstance(limit, bool):
-        problems.append("limit_percent が整数で無い")
-    limits_dir = raw.get("limits_dir", DEFAULT_LIMITS_DIR)
-    if not isinstance(limits_dir, str):
-        problems.append("limits_dir が文字列で無い")
-        limits_dir = DEFAULT_LIMITS_DIR
-    early = raw.get("move_early_percent", DEFAULT_EARLY_PERCENT)
-    if not isinstance(early, int) or isinstance(early, bool):
-        problems.append("move_early_percent が整数で無い")
-        early = DEFAULT_EARLY_PERCENT
-    early_hours = raw.get("move_early_reset_hours", DEFAULT_EARLY_RESET_HOURS)
-    if not isinstance(early_hours, (int, float)) or isinstance(early_hours, bool) or early_hours < 0:
-        problems.append("move_early_reset_hours が 0 以上の数で無い")
-        early_hours = DEFAULT_EARLY_RESET_HOURS
-    margin = raw.get("hours_margin_minutes", DEFAULT_HOURS_MARGIN_MINUTES)
-    if not isinstance(margin, (int, float)) or isinstance(margin, bool) or margin < 0:
-        problems.append("hours_margin_minutes が 0 以上の数で無い")
-        margin = DEFAULT_HOURS_MARGIN_MINUTES
-
-    accounts, seen = [], {}
     for i, a in enumerate(raw.get("accounts", [])):
-        where = f"accounts[{i}]"
-        if not isinstance(a, dict):
-            problems.append(f"{where} が表で無い")
-            continue
-        notes += _odd("accounts", a, f"{path}: {where}")
-        name, command = _str(a, "name", where, problems), _str(a, "command", where, problems)
-        if name in seen:
-            # 名前で引く表（会話の居る場所・使用率の控えのファイル <limits_dir>/<name>.json）で、後の 1 つが前の 1 つを隠す
-            problems.append(f"{where}: name の {name} が {seen[name]} と重なる")
-        elif name:
-            seen[name] = where
-        cdir = a.get("config_dir")
-        if cdir is not None and not isinstance(cdir, str):
-            problems.append(f"{where}: config_dir が文字列で無い")
-            cdir = None
-        service = a.get("keychain_service")
-        if service is not None and not isinstance(service, str):
-            problems.append(f"{where}: keychain_service が文字列で無い")
-            service = None
-        token_file = a.get("token_file")
-        if token_file is not None and (not isinstance(token_file, str) or not token_file):
-            problems.append(f"{where}: token_file が空でない文字列で無い")
-            token_file = None
-        has_limits = a.get("limits", True)
-        if not isinstance(has_limits, bool):
-            problems.append(f"{where}: limits が true か false で無い")
-            has_limits = True
-        plan = a.get("plan")
-        if plan is not None and (not isinstance(plan, str) or not re.fullmatch(r"[a-z0-9_]+", plan)):
-            problems.append(f"{where}: plan がログインの記録と同じ形（英小文字・数字・_ の語。例 default_claude_max_20x）で無い")
-            plan = None
-        elif plan is not None and not has_limits:
-            problems.append(f"{where}: limits = false のアカウントにはプランが無いので、plan は書かない")
-            plan = None
-        named_only = a.get("named_only", False)
-        if not isinstance(named_only, bool):
-            problems.append(f"{where}: named_only が true か false で無い")
-            named_only = False
-        max_open = a.get("max_open", 1)
-        if isinstance(max_open, bool) or not isinstance(max_open, int) or max_open < 1:
-            problems.append(f"{where}: max_open が 1 以上の整数で無い")
-            max_open = 1
-        hours = a.get("hours")
-        if hours is not None:
-            hours = parse_hours(hours)
-            if isinstance(hours, str):
-                problems.append(f"{where}: {hours}")
-                hours = None
-        if hours is not None and hours.length < 24 * 60 and margin >= hours.length:
-            problems.append(f"{where}: hours_margin_minutes（{margin:g} 分）が hours の長さ以上なので、このアカウントは一度も選ばれない")
-        accounts.append(Account(name, command, _path(cdir) if cdir else None, service or None, has_limits, plan, hours,
-                                named_only, max_open, _path(token_file) if token_file else None))
+        if isinstance(a, dict):
+            notes += _odd("accounts", a, f"{path}: accounts[{i}]")
+    picked, problems = multi_account.parse_settings(raw)
+    accounts = list(picked.accounts)
     if not raw.get("accounts"):
         accounts = [Account("default", chat.COMMAND, None)]
 
@@ -270,7 +139,8 @@ def load(path=None, env=os.environ, missing_ok=False):
                           _path(copy_from) if copy_from else None, gh_user or None))
     if problems:
         raise ConfigError(f"設定の形が違う（{path}）: " + "／".join(problems))
-    return Config(limit, _path(limits_dir), tuple(accounts), tuple(repos), tuple(notes), early, early_hours, margin)
+    return Config(picked.limit_percent, picked.limits_dir, tuple(accounts), tuple(repos), tuple(notes), picked.early_percent,
+                  picked.early_reset_hours, picked.hours_margin_minutes)
 
 
 def pick_repo(cfg, name):

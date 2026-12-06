@@ -24,7 +24,7 @@ five_hour は null のことがある。5 時間の枠を持たないプラン�
 
 アカウントの写し（<limits_dir>/accounts.json）は、herdr-config が dispatch の設定から書く JSON。herdr のタブバーから呼ぶ道は
 設定の TOML を読まずにこれを読む。herdr がタブバーのコマンドに渡す PATH の python3 は、macOS では OS に付いてくる 3.9 のことがあり、
-TOML を読む tomllib（3.11 から）が無いため。タブバーから呼ぶ道（このファイルと vendor/claude_auth.py）は 3.9 の文法で書く。
+TOML を読む tomllib（3.11 から）が無いため。タブバーから呼ぶ道（このファイルと vendor/claude_auth.py・vendor/multi_account.py）は 3.9 の文法で書く。
 
 タブバーの行は、版ごとのフォルダのこのファイルでなく、herdr-config が limits_dir に写した入口（limits_entry.py。起動のたびに
 今入っている版のこのファイルを探して起動する）を指す。プラグインを上げても行を書き直さなくてよい。
@@ -52,11 +52,19 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import filex  # noqa: E402
 import limits_entry  # noqa: E402
 from vendor import claude_auth  # noqa: E402
+from vendor import multi_account  # noqa: E402
 
 # 写しから読んだアカウント。dispatch の設定の Account と同じ名前のフィールドを持つ（config は tomllib を引くので、ここでは import しない）
 Snap = collections.namedtuple("Snap", "name command config_dir keychain_service limits plan token_file", defaults=(None,))
 SNAPSHOT_NAME = "accounts.json"
-WINDOWS = ("seven_day", "five_hour")   # 控えの枠の鍵（週の枠を先に）
+# 控えの枠の鍵・古さの線・読み方は、複数アカウントの部品（vendor/multi_account.py。正本はリポジトリ直下の multi-account/）に在る。
+# ここからも同じ名前で読めるようにする
+WINDOWS = multi_account.WINDOWS
+TRUST_HOURS = multi_account.TRUST_HOURS
+stale = multi_account.stale
+_windows = multi_account.windows_of
+_num = multi_account.is_num
+read_limits = multi_account.read_usage
 
 # Windows の既定の標準入出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):
@@ -94,7 +102,6 @@ HEADER_PREFIX = "anthropic-ratelimit-unified-"
 # （外の形が変わったのを黙って読み落とさない。tests/samples/ratelimit-headers.json は 2026-10-19 に採った実物の応答ヘッダ）
 KNOWN_STATUS = ("allowed", "allowed_warning", "rejected")
 STATUS, ERROR = ":status", ":error"   # fetch が応答ヘッダに添える HTTP の状態と、誤りの応答の本文の頭（ヘッダの名前と重ならない）
-TRUST_HOURS = 3   # 控えがこれより古ければ当てにしない（取り直しは 15〜60 分ごとなので、何回も続けて取れていない）
 FAILED = "probe-failed-{}.json"   # 取り直しに失敗したアカウントの {at, reason}。取れたら消す
 
 
@@ -131,19 +138,6 @@ def from_headers(headers, now):
     if unknown:
         snap["unknown"] = unknown
     return snap if snap["five_hour"] or snap["seven_day"] else None
-
-
-def stale(snap, now):
-    """控えが古くて当てにならないか: どれかの枠の updated_at が TRUST_HOURS より古い。100% の枠がまだ切り替わっていない間は、
-    取り直さない（need_probe）ので古くない。控えが無ければ False（無いことは呼ぶ側が見る）。"""
-    if not isinstance(snap, dict):
-        return False
-    ws = _windows(snap)
-    if any(_num(w.get("used_percentage")) and w["used_percentage"] >= 100 and _num(w.get("resets_at")) and w["resets_at"] > now
-           for w in ws):
-        return False
-    times = [w["updated_at"] for w in ws if _num(w.get("updated_at"))]
-    return bool(times) and now - min(times) > TRUST_HOURS * 3600   # 時刻の無い控え（試験の形など）は古さが分からないので信じる
 
 
 def failure(limits_dir, name):
@@ -187,14 +181,6 @@ def expiry_notes(accounts, env, platform=sys.platform, note=claude_auth.expiry_n
         if line:
             out.append(f"アカウント {a.name}: {line}")
     return out
-
-
-def _windows(snap):
-    return [w for w in (snap.get("five_hour"), snap.get("seven_day")) if isinstance(w, dict)]
-
-
-def _num(v):
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def need_probe(snap, now):
@@ -395,21 +381,6 @@ def _read(path):
     except (OSError, ValueError):
         return None
     return raw if isinstance(raw, dict) else None
-
-
-def read_limits(limits_dir, names):
-    """<limits_dir>/<名>.json を読む。無い・JSON でない・枠が表でないものは None。枠が null（429 で断られた枠の片方だけが見出しに
-    載った控えなど）は、その枠だけ分からないとして読む（全体を None にすると、断られているアカウントを使用率の分からない物として選ぶ）。"""
-    out = {}
-    for n in names:
-        try:
-            raw = json.loads((pathlib.Path(limits_dir) / f"{n}.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raw = None
-        if not isinstance(raw, dict) or not all(raw.get(k) is None or isinstance(raw[k], dict) for k in WINDOWS):
-            raw = None
-        out[n] = raw
-    return out
 
 
 def _write(path, data):

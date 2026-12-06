@@ -7,8 +7,9 @@
 # 並びは下の層から上へ（段 N は、段 N より下の置き場だけを読む）。
 # - 芯（taskcore。設計 docs/specs/2026-12-06-task-core-design.md の 7）は芯の外を読まない（depends_on が空）。
 # - dispatch/vendor/ はほかの場所からの写し（claude_auth.py の正本はリポジトリ直下の scripts/claude_auth.py、残りは attention。
-#   scripts/shared-copies.py が見張る）。config と limits が import する vendor/claude_auth.py
-#   だけを置き場（vendor.claude_auth。ほかを読まない）に書き、残り（vendor/lib/ と vendor/whose-turn.py。dispatch の .py は import せず、
+#   scripts/shared-copies.py が見張る）。config と limits が import する vendor/claude_auth.py と、config・limits・ghx・nodes.accounts が
+#   import する vendor/multi_account.py（複数アカウントの部品。正本はリポジトリ直下の multi-account/）だけを置き場（vendor.claude_auth・
+#   vendor.multi_account。ほかを読まない）に書き、残り（vendor/lib/ と vendor/whose-turn.py。dispatch の .py は import せず、
 #   パスで起動するだけ）は向きの対象から外す。vendor/ をまるごと外すと、claude_auth を読む import が <root>（どの置き場にも入らない物）
 #   への向きになり、root_module = "allow" の下で赤になる（タスク 465cc3）。
 # - tests/ と docs/ は下の exclude で外す。Tach 0.35.3 は tach.toml に exclude を書かないと何も外さない（src/config/project.rs の
@@ -39,10 +40,6 @@ root_module = "allow"
 # 段 0
 [[modules]]
 path = "filex"
-depends_on = []
-
-[[modules]]
-path = "ghx"
 depends_on = []
 
 [[modules]]
@@ -106,7 +103,15 @@ depends_on = []
 path = "vendor.claude_auth"
 depends_on = []
 
+[[modules]]
+path = "vendor.multi_account"
+depends_on = []
+
 # 段 1
+[[modules]]
+path = "ghx"
+depends_on = ["vendor.multi_account"]
+
 [[modules]]
 path = "claudex"
 depends_on = ["filex"]
@@ -143,7 +148,7 @@ depends_on = ["claudex", "herdr"]
 # 段 3
 [[modules]]
 path = "config"
-depends_on = ["known_keys", "ports", "vendor.claude_auth"]
+depends_on = ["known_keys", "ports", "vendor.claude_auth", "vendor.multi_account"]
 
 [[modules]]
 path = "nodes.clean"
@@ -192,7 +197,7 @@ depends_on = ["filex", "nodes.clean", "nodes.start", "nodes.wake", "ports"]
 
 [[modules]]
 path = "limits"
-depends_on = ["config", "filex", "limits_entry", "vendor.claude_auth"]
+depends_on = ["config", "filex", "limits_entry", "vendor.claude_auth", "vendor.multi_account"]
 
 [[modules]]
 path = "nodes.assign"
@@ -259,7 +264,7 @@ depends_on = ["nodes.deliver", "ports", "roster", "taskcore", "todo"]
 
 [[modules]]
 path = "nodes.accounts"
-depends_on = ["config", "jsonio", "limits", "ports", "wiring"]
+depends_on = ["config", "jsonio", "ports", "vendor.multi_account", "wiring"]
 
 [[modules]]
 path = "queuerun"

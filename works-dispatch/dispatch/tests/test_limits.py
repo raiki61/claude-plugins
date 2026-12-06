@@ -465,7 +465,7 @@ class HerdrConfig(unittest.TestCase):
 
     def test_tab_bar_path_reads_as_python_3_9(self):
         # macOS に付いてくる python3 は 3.9。タブバーから呼ぶファイルは、その文法で読めること
-        for rel in ("limits.py", "vendor/claude_auth.py"):
+        for rel in ("limits.py", "vendor/claude_auth.py", "vendor/multi_account.py"):
             with self.subTest(file=rel):
                 ast.parse((DISPATCH / rel).read_text(encoding="utf-8"), feature_version=(3, 9))
 

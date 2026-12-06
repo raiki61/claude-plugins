@@ -14,6 +14,8 @@ import datetime
 import json
 import subprocess
 
+from vendor import multi_account
+
 
 def _default_runner(argv, env=None):
     return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
@@ -24,13 +26,12 @@ class GhError(Exception):
 
 
 def env_for(user, base_env, runner=_default_runner):
-    """base_env の写しに、gh のアカウント user の鍵を GH_TOKEN として入れて返す。base_env は変えない。"""
-    p = runner(["gh", "auth", "token", "--user", user], env=dict(base_env))
-    token = p.stdout.strip()
-    if p.returncode != 0 or not token:
-        raise GhError(f"gh のアカウント {user} の鍵を取り出せない（gh auth status で、ログインしているかを確かめる）: "
-                      f"{p.stderr.strip()[:200]}")
-    return {**base_env, "GH_TOKEN": token}
+    """base_env の写しに、gh のアカウント user の鍵を GH_TOKEN として入れて返す。base_env は変えない。
+    鍵の取り出しは複数アカウントの部品（vendor/multi_account.py の gh_env。正本はリポジトリ直下の multi-account/）に在る。"""
+    try:
+        return multi_account.gh_env(user, base_env, runner)
+    except multi_account.TokenError as e:
+        raise GhError(str(e)) from None
 
 
 def pr_info(repo, number, runner=_default_runner, env=None):
