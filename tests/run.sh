@@ -6853,6 +6853,9 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "AN
                   "CLAUDE_ENV_FILE",
                   # Claude Code が会話とその子に渡す環境変数（works-dispatch が effort の継ぎと待ち受けの窓の確かめに読む）
                   "CLAUDE_EFFORT", "CLAUDE_JOB_DIR",
+                  # Claude Code の自動の compact の線を窓に対する割合で決める環境変数（works-dispatch が役の autoCompactPercent を起動の env に
+                  # 替えて渡し、claudex.py は AUTO_COMPACT_PCT_ENV の値に持つ。https://code.claude.com/docs/en/env-vars 。run 47638430237 で main の CI を赤にした）
+                  "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE",
                   # gates の reader_source が書き手の会話番号の補助に読む環境変数。モジュールの定数ではなく os.environ.get から読む
                   "CLAUDE_SESSION_ID",
                   # Claude Code がプラグインのスキルの本文で置き換える、プラグインの入った場所の変数（スキルがコマンドの中のパスに書く。
