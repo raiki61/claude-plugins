@@ -128,7 +128,6 @@ effort = "high"
 mode = "ff-after-ci"
 gate = "check"
 check = "true"
-bump = "marketplace"
 
 [[land.after]]
 role = "配布"

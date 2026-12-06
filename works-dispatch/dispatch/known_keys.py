@@ -20,8 +20,8 @@ COMPANY = {
     "roles.tools": ("name", "title", "description", "inputSchema", "command", "fallback_role"),
     "skills": ("id", "name", "description", "role", "model", "effort", "settings", "account", "start", "lifetime", "rent_or_buy"),
     "skills.start": ("report_to", "brief", "text", "every", "by"),
-    "land": ("mode", "gate", "check", "bump", "main", "queue", "batch", "roles", "after"),
-    "land.roles": ("mode", "gate", "check", "bump", "main"),
+    "land": ("mode", "gate", "check", "main", "queue", "batch", "roles", "after"),
+    "land.roles": ("mode", "gate", "check", "main"),
     "land.after": ("role", "tool", "input"),
     "task": ("after",),
     "task.after": ("role", "tool", "input"),
@@ -31,6 +31,8 @@ COMPANY = {
 # 寿命・会話・keepalive の鍵（RETIRED_UNGATED）は止めない（会社の形を書き直すまで、その会社の部署がタスクも結果報告もできなくなるため）
 _LIFE = "部署の寿命は lifetime（per-ask・until-idle・always）に替えた"
 _ROB = "keepalive と要約（compact）の判断は、書かなくても全部の部署で効く。切るときだけ rent_or_buy = false を書く"
+_BUMP = ("main に入れるコマンドは版を上げなくなった。プラグインの版は commit の SHA に任せる（claude-plugins の "
+         "docs/adr/0078-plugin-version-is-commit-sha.md）。会社の形から消してよい")
 COMPANY_RETIRED = {
     "roles": {"persistent": f"{_LIFE}。persistent = true は lifetime = \"always\"",
               "fresh": "次のタスクのときの会話は context（new・carry）に替えた。fresh = true は context = \"new\"",
@@ -38,6 +40,8 @@ COMPANY_RETIRED = {
     "skills": {"on_demand": f"{_LIFE}。on_demand = true は lifetime = \"until-idle\"",
                "per_ask": f"{_LIFE}。on_demand = true と per_ask = true は lifetime = \"per-ask\"",
                "keepalive": _ROB},
+    "land": {"bump": _BUMP},
+    "land.roles": {"bump": _BUMP},
 }
 
 RETIRED_UNGATED = ("persistent", "fresh", "keepalive")

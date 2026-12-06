@@ -51,4 +51,4 @@ bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch
 - 回答待ち `--wait`（`--park`）・区切り `--rest`・compact の区切り `--compact`・止める前の差し戻し: [references/rest.md](references/rest.md)
 - 機械窓口 `--call`（タスクを AI でなくスクリプトが受ける）と合図（メインブランチに入れた後などにスクリプトを呼ぶ）（`[[roles.tools]]`）: [references/call.md](references/call.md)
 - 受け持ちを起動する `--start`・`--due`（`[skills.start]`）: [references/start.md](references/start.md)
-- メインブランチに入れる `--land 部署`（`[land]`・リベース・版上げ・書き換えの取り合いのゲート・`[[land.after]]`）: [references/land.md](references/land.md)
+- メインブランチに入れる `--land 部署`（`[land]`・リベース・書き換えの取り合いのゲート・`[[land.after]]`）: [references/land.md](references/land.md)

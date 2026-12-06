@@ -1,8 +1,8 @@
-"""部署の成果をメインブランチに入れる（入口の --land。landing.py と nodes/land.py・nodes/bump.py）。
+"""部署の成果をメインブランチに入れる（入口の --land。landing.py と nodes/land.py）。
 
 判断の筋（ゲートの結果・push の断り・メインブランチが先に進んだ・部署に頼む文など）は、git の偽物（fakegit.FakeGit を ports.git に渡す。
 FakeWorld・FakePorts）で試す。本物の git は、git との境目を確かめる試験（World・Ports）だけで使う: リベースとぶつかりの解き方・
-代表の clone の書きかけとフック・属性の書き読み・片付け・版上げの一時の worktree・diff と blame の字の読み方。境目の試験は、一時の
+代表の clone の書きかけとフック・属性の書き読み・片付け・束の一時の worktree・diff と blame の字の読み方。境目の試験は、一時の
 フォルダに、GitHub に見立てた裸のリポジトリと、それを origin にした元の clone と、部署の worktree を作る。
 本物の GitHub と本物の main には触らない。herdr と gh は偽物にする（gh の偽物は、ゲートの CI の結果を試験が決める）。
 """
@@ -31,7 +31,7 @@ import landing
 import landorder
 import queuerun
 from config import Repo
-from nodes import bump, land, landqueue
+from nodes import land, landqueue
 
 from . import fakegit
 from . import rmtree, scratch, write
@@ -55,31 +55,6 @@ def isolated_git(tmp):
     return mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": empty, "GIT_CONFIG_NOSYSTEM": "1",
                                         "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
                                         "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
-
-
-MARKET = """{
-  "name": "m",
-  "metadata": {
-    "description": "d",
-    "version": "0.9.0"
-  },
-  "plugins": [
-    {"name": "one", "source": "./one"},
-    {"name": "two", "source": "./two"}
-  ]
-}
-"""
-
-CHANGELOG = """# 変更の記録
-
-## [Unreleased]
-
-## [0.1.0] - 2026-01-01
-
-### Added
-
-- 始め
-"""
 
 
 class World:
@@ -430,7 +405,7 @@ class FastForwardAfterCi(LandCase):
         self.assertFalse(w.g.rebasing(w.dept), "リベースを途中のまま残した")
         self.assertEqual(len(self.told), 1)
         self.assertIn("リベースし", self.told[0][1])
-        self.assertIn("版を上げ直して", self.told[0][1])
+        self.assertIn("push し直して", self.told[0][1])
         self.assertIn("ぶつかるファイル: b.txt", self.told[0][1])
 
     def test_a_changelog_conflict_at_the_top_of_unreleased_is_solved_with_the_department_lines_first(self):
@@ -1089,132 +1064,6 @@ class OtherModes(LandCase):
         self.assertIn("land.gate", out)
 
 
-def marketplace_files():
-    return {".claude-plugin/marketplace.json": MARKET,
-            "one/.claude-plugin/plugin.json": '{\n  "name": "one",\n  "version": "0.1.0"\n}\n',
-            "one/CHANGELOG.md": CHANGELOG, "one/x.py": "1\n",
-            "two/.claude-plugin/plugin.json": '{\n  "name": "two",\n  "version": "0.2.3"\n}\n',
-            "two/CHANGELOG.md": CHANGELOG.replace("0.1.0", "0.2.3"), "two/y.py": "1\n"}
-
-
-class BumpAtLand(LandCase):
-    def test_bumps_on_a_scratch_place_and_lands_the_bump_commit(self):
-        files = marketplace_files()
-        files[".claude/company.toml"] = '[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "c"\nbump = "marketplace"\n'
-        w = World(self.tmp, files)
-        write(os.path.join(w.dept, "one", "x.py"), "2\n")
-        write(os.path.join(w.dept, "one", "CHANGELOG.md"), CHANGELOG.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Added\n\n- 新しい口\n"))
-        head = commit(w.dept, "one を直す")
-        seen = []
-
-        def checker(cmd, cwd, env=None):
-            seen.append(json.loads(pathlib.Path(cwd, "one/.claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"])
-            seen.append(env)
-            return 0, ""
-        code, out = self.land(w, Ports(w), checker=checker)
-        self.assertEqual(code, 0, out)
-        self.assertEqual(seen[0], "0.2.0", "ゲートが版を上げた後の木を見ていない")
-        # 初見の読み手のゲートが文書を読むのは版上げの前の部署の先頭（束の設計 5.3）
-        self.assertEqual(seen[1], {"WORKS_LAND_TIP": head, "WORKS_LAND_KEY": "feat/a", "WORKS_LAND_BRANCH": "feat/a"})
-        landed = w.origin("main")
-        self.assertEqual(git("--git-dir", w.remote, "rev-parse", f"{landed}^"), head)
-        self.assertEqual(git("--git-dir", w.remote, "log", "-1", "--format=%s", landed),
-                         "chore(one): 版を上げる（one 0.2.0 / marketplace 0.10.0）")
-        self.assertEqual(git("-C", w.dept, "rev-parse", "HEAD"), head, "部署のブランチを動かした")
-        self.assertEqual(git("-C", w.source, "worktree", "list", "--porcelain").count("worktree "), 2, "一時の場所が残った")
-
-    def test_bump_plan_and_files(self):
-        w = World(self.tmp, marketplace_files())
-        src = w.source
-        self.assertEqual(bump.plan(src, gitx), ([], None))
-        write(os.path.join(src, "two", "y.py"), "2\n")
-        write(os.path.join(src, "two", "CHANGELOG.md"),
-              CHANGELOG.replace("0.1.0", "0.2.3").replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n\n- 直した\n"))
-        commit(src, "two を直す")
-        got = bump.make(src, "2026-10-16", gitx)
-        self.assertEqual([(r["name"], r["new"]) for r in got["rows"]], [("two", "0.2.4")])
-        self.assertEqual(got["marketplace"], "0.9.1")
-        text = pathlib.Path(src, "two/CHANGELOG.md").read_text(encoding="utf-8")
-        self.assertIn("## [Unreleased]\n\n## [0.2.4] - 2026-10-16\n\n### Fixed\n\n- 直した\n\n## [0.2.3] - 2026-01-01", text)
-        self.assertEqual(pathlib.Path(src, "one/.claude-plugin/plugin.json").read_text(encoding="utf-8"),
-                         marketplace_files()["one/.claude-plugin/plugin.json"])
-        mk = pathlib.Path(src, ".claude-plugin/marketplace.json").read_text(encoding="utf-8")
-        self.assertEqual(mk, MARKET.replace('"version": "0.9.0"', '"version": "0.9.1"'))
-        self.assertEqual(bump.plan(src, gitx), ([], None), "版を上げた後も据え置きと数える")
-
-
-    def test_a_plugin_json_without_a_version_stops_with_a_reason(self):
-        # 版の無い plugin.json は据え置きと数えられ、版を読むところで KeyError で落ち、--land が訳を出さずに死んでいた
-        files = marketplace_files()
-        files["one/.claude-plugin/plugin.json"] = '{\n  "name": "one"\n}\n'
-        w = World(self.tmp, files)
-        src = w.source
-        write(os.path.join(src, "one", "x.py"), "2\n")
-        write(os.path.join(src, "one", "CHANGELOG.md"), CHANGELOG.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n\n- 直した\n"))
-        commit(src, "one を直す")
-        with self.assertRaises(bump.BumpError) as e:
-            bump.plan(src, gitx)
-        self.assertIn("one/.claude-plugin/plugin.json に version が無い", str(e.exception))
-
-    def test_tests_and_docs_only_are_a_patch_even_under_changed(self):
-        # 記録が Changed のセクションでも、版を最後に上げた後に変えたのが試験と文書だけなら patch。利用者が動かす物を変えたら minor
-        w = World(self.tmp, marketplace_files())
-        src = w.source
-        changed = CHANGELOG.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Changed\n\n- 同梱の試験を直した\n")
-        write(os.path.join(src, "one", "tests", "test_x.py"), "assert True\n")
-        write(os.path.join(src, "one", "docs", "a.md"), "直した\n")
-        write(os.path.join(src, "one", "CHANGELOG.md"), changed)
-        write(os.path.join(src, "two", "y.py"), "2\n")
-        write(os.path.join(src, "two", "CHANGELOG.md"), changed.replace("0.1.0", "0.2.3"))
-        commit(src, "one は試験と文書、two は中身")
-        rows, market = bump.plan(src, gitx)
-        self.assertEqual([(r["name"], r["new"], r["level"], bool(r["why"])) for r in rows],
-                         [("one", "0.1.1", "patch", True), ("two", "0.3.0", "minor", False)])
-        self.assertEqual(market, ("0.9.0", "0.10.0"))
-        self.assertTrue(bump.quiet("one/README.md", "one"))
-        self.assertFalse(bump.quiet("one/skills/x/SKILL.md", "one"), "SKILL.md は Claude Code が読んで動く物")
-
-    def test_a_manifest_description_only_edit_is_a_patch_but_other_keys_are_not(self):
-        # tiers 0.5.0: plugin.json の説明の言い回しだけを直して Changed に書き、minor に上がった。説明の字は文書と同じに数える
-        w = World(self.tmp, marketplace_files())
-        src = w.source
-        changed = CHANGELOG.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Changed\n\n- 説明を直した\n")
-        pj = pathlib.Path(src, "one/.claude-plugin/plugin.json")
-        manifest = json.loads(pj.read_text(encoding="utf-8"))
-        pj.write_text(json.dumps({**manifest, "description": "言い回しを直した"}, ensure_ascii=False), encoding="utf-8")
-        write(os.path.join(src, "one", "CHANGELOG.md"), changed)
-        commit(src, "one の説明を直す")
-        rows, _ = bump.plan(src, gitx)
-        self.assertEqual([(r["name"], r["level"]) for r in rows], [("one", "patch")])
-        pj.write_text(json.dumps({**manifest, "description": "言い回しを直した", "dependencies": ["two"]}, ensure_ascii=False),
-                      encoding="utf-8")
-        commit(src, "one に依存を足す")
-        rows, _ = bump.plan(src, gitx)
-        self.assertEqual([(r["name"], r["level"]) for r in rows], [("one", "minor")])
-
-    def test_empty_unreleased_stops_without_a_version(self):
-        """中身の無い版は作らない: 置き場を変えたのに `## [Unreleased]` が空なら、版を上げずに止め、メインブランチに入れない。"""
-        files = marketplace_files()
-        files[".claude/company.toml"] = '[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "c"\nbump = "marketplace"\n'
-        w = World(self.tmp, files)
-        before = w.origin("main")
-        write(os.path.join(w.dept, "one", "x.py"), "2\n")
-        write(os.path.join(w.dept, "one", "CHANGELOG.md"), CHANGELOG.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n"))
-        commit(w.dept, "one を直す（記録は見出しだけ）")
-        ran = []
-        code, out = self.land(w, Ports(w), checker=lambda cmd, cwd, env=None: ran.append(cmd) or (0, ""))
-        self.assertEqual(code, 1, out)
-        self.assertIn("one（one/CHANGELOG.md）", out)
-        self.assertEqual(ran, [], "版を上げられないのにゲートを回した")
-        self.assertEqual(w.origin("main"), before)
-        self.assertEqual(git("-C", w.source, "worktree", "list", "--porcelain").count("worktree "), 2, "一時の場所が残った")
-
-    def test_has_entries(self):
-        self.assertFalse(bump.has_entries(CHANGELOG))
-        self.assertFalse(bump.has_entries(CHANGELOG.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n\n")))
-        self.assertTrue(bump.has_entries(CHANGELOG.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n\n- 直した\n")))
-
-
 class DryRun(LandCase):
     """--land --dry-run は決まりと見立てを出すだけで、origin・手元の ref・部署の窓・ゲートのどれにも書かない。"""
 
@@ -1222,20 +1071,16 @@ class DryRun(LandCase):
         return (git("--git-dir", w.remote, "for-each-ref"), git("-C", w.source, "for-each-ref"),
                 git("-C", w.source, "worktree", "list", "--porcelain"))
 
-    def test_ci_gate_with_bump_reports_the_plan_and_writes_nothing(self):
-        files = {**marketplace_files(), **CI_FILES}
-        files[".claude/company.toml"] = CI_RULES + 'bump = "marketplace"\n'
-        w = World(self.tmp, files)
-        write(os.path.join(w.dept, "one", "x.py"), "2\n")
-        write(os.path.join(w.dept, "one", "CHANGELOG.md"), CHANGELOG.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n\n- 直した\n"))
-        head = commit(w.dept, "one を直す")
+    def test_ci_gate_reports_the_plan_and_writes_nothing(self):
+        w = World(self.tmp, {**CI_FILES, "x.py": "1\n"})
+        head = w.work(rel="x.py", text="2\n")
         before = self.snapshot(w)
         ports = Ports(w)
         code, out = self.land(w, ports, dry_run=True)
         self.assertEqual(code, 0, out)
-        self.assertIn("取り込み方 ff-after-ci、ゲート release/*、版上げ marketplace", out)
-        self.assertIn(f"- {head[:7]} one を直す", out)
-        self.assertIn("one 0.1.0 → 0.1.1（patch） / marketplace 0.9.0 → 0.9.1", out)
+        self.assertIn("取り込み方 ff-after-ci、ゲート release/*", out)
+        self.assertNotIn("版上げ", out)
+        self.assertIn(f"- {head[:7]} ", out)
         self.assertIn("release/a", out)
         self.assertEqual(self.snapshot(w), before, "空打ちなのに ref か worktree を書いた")
         self.assertEqual(git("-C", w.dept, "status", "--porcelain"), "", "空打ちなのに部署の場所のファイルを書き換えた")
@@ -1252,16 +1097,6 @@ class DryRun(LandCase):
         self.assertIn("リベースし", out)
         self.assertEqual(w.g.snapshot(), before, "空打ちなのにメインブランチを取り直した")
         self.assertEqual(self.told, [])
-
-    def test_empty_unreleased_is_reported(self):
-        files = marketplace_files()
-        files[".claude/company.toml"] = '[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "c"\nbump = "marketplace"\n'
-        w = World(self.tmp, files)
-        write(os.path.join(w.dept, "two", "y.py"), "2\n")
-        commit(w.dept, "two を直す")
-        code, out = self.land(w, Ports(w), dry_run=True)
-        self.assertEqual(code, 1, out)
-        self.assertIn("two（two/CHANGELOG.md）", out)
 
     def test_local_check_is_not_run(self):
         w = FakeWorld(self.tmp, {".claude/company.toml": '[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "tools/check"\n'})
@@ -1398,7 +1233,7 @@ class Rules(unittest.TestCase):
             ('[land]\nmode = "ff-after-ci"\ngate = "release"\n', "land.gate"),
             ('[land]\nmode = "ff-after-ci"\ngate = "*"\n', "land.gate"),
             ('[land]\nmode = "ff-after-ci"\ngate = "release-*"\n', "land.gate"),
-            ('[land]\nmode = "pr"\nbump = "npm"\n', "land.bump"),
+            ('[land]\nmode = "pr"\nbump = "marketplace"\n', "外した鍵 bump"),
             ('[land]\nmode = 3\n', "land の mode"),
             ('[land\n', "TOML"),
         )
@@ -1407,8 +1242,7 @@ class Rules(unittest.TestCase):
                 problems = self.read(text)["problems"]
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn(key, problems[0])
-        for text in ('[land]\nmode = "ff-after-ci"\ngate = "release/*"\n', '[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "true"\n',
-                     '[land]\nmode = "pr"\nbump = "marketplace"\n'):
+        for text in ('[land]\nmode = "ff-after-ci"\ngate = "release/*"\n', '[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "true"\n'):
             with self.subTest(text=text):
                 self.assertEqual(self.read(text)["problems"], [])
 

@@ -37,7 +37,7 @@
   dispatch.py --move <部署> --if-changed で起動し直す（/clear は起動したときの --model・--effort を残すため。restart_due）。
   タスクを渡す・空にするなどの確かめ（checker）の前に毎回、Claude Code の入れた物の控え（installed_plugins.json）がこのプラグインの今の置き場を
   別の版と言っていれば、今の版の wake_hook.py に同じ引数とフックの入力で替わる（POSIX だけで exec。newer_self・hop。ログに hopped の行）。
-  /reload-plugins は裏で待っている待ち受けを止めないので、替わらないと、版を上げる前に立った待ち受けが前の版のまま何時間も後に渡す。
+  /reload-plugins は裏で待っている待ち受けを止めないので、替わらないと、プラグインを更新する前に立った待ち受けが前の版のまま何時間も後に渡す。
   仕事が終わらないままターンを終えた会話（受けたタスクがまだ閉じていないか、出したタスクと保留のタスクの返事を待つ。裏の処理の有無は
   問わない。work_of）で、役か受け持ちに rent_or_buy = false を書いていない部署と窓口は、知らせの無いまま keepalive の間が過ぎれば、keepalive の文で
   会話を起動してプロンプトキャッシュを切らさない（Warm・warm_for。タスク番号の設計の 3.4）。送る時刻と止め時は借りるか買うかの部品に聞き
@@ -1806,7 +1806,7 @@ HANDED_OVER = "WORKS_DISPATCH_WAKE_FROM"   # 前の版の待ち受けから替�
 
 def newer_self(script=__file__, look=installed.look, posix=os.name != "nt"):
     """今入っている版の wake_hook.py が、この待ち受けの版と別の置き場に在れば、そのパス（無い・この版なら None）。
-    /reload-plugins は裏で待っている待ち受けを止めないので（nodes/refresh.py）、版を上げる前に立った待ち受けは、何時間も前の版のまま
+    /reload-plugins は裏で待っている待ち受けを止めないので（nodes/refresh.py）、プラグインを更新する前に立った待ち受けは、何時間も前の版のまま
     タスクを渡しうる（2026-10-21 に my_notes の調べものへ、0.103.1 で足した作業場を進める直しの無い前の版が、入ってから 9 時間半後に渡した。
     my_notes のタスク 35aa1b）。環境の乗り換えた先の印（installed.HOPPED）は見ない（dispatch.py の乗り換えた先が起動した会話にも継がれている）。
     Windows では替わらない（os.execv が呼んだ側に先に戻るので子として起動するしかなく、子の親が会話の処理でなくなり、会話が終わっても

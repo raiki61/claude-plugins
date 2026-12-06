@@ -74,10 +74,6 @@ path = "nodes.batch"
 depends_on = []
 
 [[modules]]
-path = "nodes.bump"
-depends_on = []
-
-[[modules]]
 path = "nodes.fresh"
 depends_on = []
 
@@ -347,7 +343,7 @@ depends_on = ["gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "ports",
 
 [[modules]]
 path = "landing"
-depends_on = ["config", "ghx", "gitx", "nodes.batch", "nodes.bump", "nodes.clean", "nodes.deliver", "nodes.land",
+depends_on = ["config", "ghx", "gitx", "nodes.batch", "nodes.clean", "nodes.deliver", "nodes.land",
     "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "ports", "says"]
 
 [[modules]]

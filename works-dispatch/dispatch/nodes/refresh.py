@@ -3,7 +3,7 @@
 流れ（いつ呼ぶか）はターンの終わりのフック refresh_hook.py が持つ。
 
 起きている会話は、起きた時か最後の /reload-plugins の時に読んだプラグインのまま動く。/clear では替わらない（2026-10-17 に
-Claude Code 2.1.302 の実物で、版を上げた後の /clear の SessionStart のフックが前の版の置き場から走るのを見た）。替えるのは
+Claude Code 2.1.302 の実物で、プラグインを更新した後の /clear の SessionStart のフックが前の版の置き場から走るのを見た）。替えるのは
 /reload-plugins か起動し直し（Claude Code の文書 plugins/loading の「Loaded, in the running session」）。
 
 古いかは時刻で決める。会話の処理（Claude Code）が起きた時刻と、この会話に前に /reload-plugins を打った時刻（属性 company.reloaded。

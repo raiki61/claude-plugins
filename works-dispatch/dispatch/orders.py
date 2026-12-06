@@ -67,13 +67,19 @@ except (ImportError, SyntaxError) as _e:
 
 
 def own_version():
-    """この works-dispatch の版（plugin.json の version）。読めなければ None。ゲート（deliver_check・ask_check）に JSON の version で渡し、
-    会社の側の台本が版の下限を確かめられるようにする（古い版は知らないフィールドを読み飛ばすので、会社の形に下限を書いても止まらない。3c9a61）。"""
+    """この works-dispatch の版。plugin.json に version が在ればそれ、無ければ入った置き場のフォルダの名前（Claude Code は version の無い
+    プラグインを commit の SHA で版を付け、~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版> に置く。
+    https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version ）。どちらも無ければ None（作業場から直に動かすとき）。
+    ゲート（deliver_check・ask_check）に JSON の version で渡す。表示にだけ使う値で、SHA は大小を比べられないので版の下限の確かめには使えない
+    （claude-plugins の docs/adr/0078-plugin-version-is-commit-sha.md）。"""
+    root = pathlib.Path(__file__).resolve().parent.parent
     try:
-        return json.loads((pathlib.Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json")
-                          .read_text(encoding="utf-8")).get("version")
+        got = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")).get("version")
     except (OSError, ValueError, AttributeError):
-        return None
+        got = None
+    if got:
+        return got
+    return root.name if root.parent.parent.name == "cache" else None
 
 for _s in (sys.stdin, sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):

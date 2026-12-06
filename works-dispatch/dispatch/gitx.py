@@ -8,7 +8,7 @@ enable_worktree_config・set_worktree_attr）。値は元の clone の `.git/wor
 混ざらず、commit されず、`git worktree remove` で一緒に消える（会社の形の設計 4.2）。
 
 書く関数は fetch・fast_forward・fast_forward_to・reset_always・drop_stray_upstreams・delete_branch・enable_worktree_config・set_worktree_attr・unset_worktree_attr・exclude と、
-メインブランチに入れる（取り込みのコマンド）ための push・drop_remote・advance_branch・add_detached・remove_detached・commit_all と、メインブランチが先に
+メインブランチに入れる（取り込みのコマンド）ための push・drop_remote・advance_branch・add_detached・remove_detached と、メインブランチが先に
 進んだブランチをリベースするための rebase・rebase_continue・rebase_abort・add_path・push_rebased で、
 呼んでよいノードはチェック（tests/fences.py の D4 の表 WRITES）が構文木で見る。
 """
@@ -475,7 +475,7 @@ def set_worktree_attr(cwd, name, value, runner=_default_runner):
     _config_write(["git", "-C", cwd, "config", "--worktree", f"{ATTR}{name}", value], runner)
 
 
-# メインブランチに入れる（取り込みのコマンド --land。nodes/land.py と nodes/bump.py）ための口
+# メインブランチに入れる（取り込みのコマンド --land。nodes/land.py）ための口
 
 
 def rev(cwd, ref, runner=_default_runner):
@@ -763,7 +763,7 @@ def advance_branch(source, branch, sha, runner=_default_runner):
 
 
 def add_detached(source, path, sha, runner=_default_runner, lock=None):
-    """ブランチに乗らない一時の worktree を path に sha で作る（取り込みのときに版を上げる commit を作る場所・機械のツールを走らせる場所）。
+    """ブランチに乗らない一時の worktree を path に sha で作る（取り込みの束を重ねる場所・機械のツールを走らせる場所）。
     lock を渡せば、作ると同時にその訳で鍵を掛ける（git worktree add --lock --reason。後から lock を打つのと違い、鍵の無い間が無い。
     2026-10-18 に git 2.50 で、作っている途中〔post-checkout のフックの中〕から訳の鍵が在るのを見た）。
     書く口。git の worktree add は、extensions.worktreeConfig が入っていると元の worktree の config.worktree を新しい worktree に
@@ -855,8 +855,3 @@ def save_changes(cwd, message, runner=_default_runner):
                   "-p", "HEAD", "-m", message], runner)
 
 
-def commit_all(cwd, message, runner=_default_runner):
-    """cwd の変更を全部足して commit し、その commit の id を返す。書く口。"""
-    _must(["git", "-C", cwd, "add", "--all"], runner)
-    _must(["git", "-C", cwd, "commit", "--quiet", "-m", message], runner)
-    return _git(cwd, ["rev-parse", "HEAD"], runner)

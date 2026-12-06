@@ -12,7 +12,7 @@
 
 1. 会社の本社か部署の場所（例: my_notes の clone）で `dispatch.py --board --detach` を打つ（裏で動き続ける。同じポートでもう動いていれば URL を出して終わる）。
 2. VS Code の Remote-SSH でこのマシンにつないでいれば、`http://localhost:8790/` を開く（VS Code のポートの転送で、手元のブラウザーか VS Code の中のブラウザーに出る）。
-3. 版を上げた後は `--board --restart --detach` で入れ替える。前の版を `--md` 付きで起動していても、`--restart` で止めて、ログだけを読む形で起動し直す。
+3. プラグインを更新した後は `--board --restart --detach` で入れ替える。前の版を `--md` 付きで起動していても、`--restart` で止めて、ログだけを読む形で起動し直す。
 
 同じポートを応答しない別のプログラムが握っていると、`--board` は確かめの応答を待ったまま進まない（そのときは Ctrl+C で止め、`--port` で替える）。`--port <番号>` でポートを替える。前景で打てば Ctrl+C で止まる。裏の物の記録は `~/.cache/works-dispatch/board.log`。`--md` は無くなった（打つと止まり、下の `--goal-import` を案内する）。
 
