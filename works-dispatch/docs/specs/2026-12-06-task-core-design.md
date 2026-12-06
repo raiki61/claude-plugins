@@ -20,7 +20,7 @@
 works-dispatch の中を洗い出すと（2026-12-06、main f0e6e0ed）、抜け穴の元は同じ決まりの書き直しだった。
 
 - 「タスクが閉じたか」を 3 か所が別々に決めている: `nodes/ledger.py` の `build`、`nodes/deliver.py` の `closed_ids` と `open_asks`（この 2 つは同じ条件の写し）。ほかに `orders.py` の 3 か所が同じ条件を行の中に書いている。引き継ぎで写した行（`copied`）を数えるか、`failed` を閉じたと見るか、子を見るかが、3 つで違う。
-- 「終わっていない」（`done`・`dropped`・`failed` のどれでもない）の判定が `nodes/ledger.py` の中に同じ形で 6 か所、`nodes/remind.py` に 1 か所。`board.py` の `CLOSED` は `failed` を閉じたと見ず、`ledger.py` の `_open` は閉じたと見る。`--todo` と `--board` で、失敗したタスクの親の扱いが違う。
+- 「終わっていない」（`done`・`dropped`・`failed` のどれでもない）の判定が `nodes/ledger.py` の中に同じ形で 6 か所、`nodes/remind.py` に 1 か所。当時の `board.py` が持っていた `CLOSED`（今は taskcore/views.py に移した）は `failed` を閉じたと見ず、`ledger.py` の `_open` は閉じたと見る。`--todo` と `--board` で、失敗したタスクの親の扱いが違う。
 - 「どこで受けたか」（`ledger.received_at` と `board._received`）、「木の下」（`ledger._open` と `board._below`）、「本物の結果報告の行」（3 か所）、「担当者の読み取り」（`deliver.open_holders` と `board._last_holder`）、「6 文字の短い番号の引き方」（5 か所）が 2〜5 通りずつ在る。
 - 持ち主への質問は `--board` だけが見る（`board.questions`）。`--todo` の「開いているか」は質問も `settled`（閉じた印）も見ない。質問の番号（`<結果報告の番号>#<n>`）は `--board` の中でだけ作られ、ログには無い。写した質問と元の質問を結ぶ物は無い。
 - 試験は手で書いた例だけで、入力を作って性質を確かめる試験は無い。例に無い組み合わせ（親が完了・子が動いている、など）は、持ち主が画面で見つけるまで分からなかった。
