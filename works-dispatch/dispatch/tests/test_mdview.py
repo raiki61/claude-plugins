@@ -42,6 +42,12 @@ class Blocks(unittest.TestCase):
         self.assertIn('<td style="text-align:left">a | b</td><td style="text-align:right"><strong>c</strong></td>', h)
         self.assertIn("<p>後</p>", h)
 
+    def test_a_table_with_too_many_cells_is_shown_as_text(self):
+        doc = "|" + "a|" * 300 + "\n|" + "-|" * 300 + "\n" + "|\n" * 100   # 300 列 × 101 行 = 30300 枡（上限 mdview.CELLS は 20000）
+        h = mdview.render(doc)
+        self.assertNotIn("<table", h)
+        self.assertTrue(h.startswith('<div class="md"><pre><code>|a|a|'), h[:60])
+
     def test_a_pipe_line_without_a_matching_delimiter_row_is_a_paragraph(self):
         self.assertNotIn("<table", mdview.render("a | b\n|---|---|---|"))
 
@@ -62,7 +68,9 @@ class Blocks(unittest.TestCase):
 
     def test_lines_that_make_naive_patterns_slow_render_quickly(self):
         docs = {"見出しの空白": "# a" + " " * 20000 + "b", "` の並び": "a" + "`" * 6000, "閉じの無い印": "*a " * 20000,
-                "広い表": "|" + "a|" * 5000 + "\n|" + "-|" * 5000 + "\n|" + "a|" * 5000, "空けた項目": "- a\n" + "\n  x\n" * 5000}
+                "広い表": "|" + "a|" * 5000 + "\n|" + "-|" * 5000 + "\n|" + "a|" * 5000, "空けた項目": "- a\n" + "\n  x\n" * 5000,
+                "広い頭と多い行": "|" + "a|" * 5000 + "\n|" + "-|" * 5000 + "\n" + "|\n" * 5000, "閉じ括弧で終わる URL": "https://a" + ")" * 100000,
+                "点で終わる URL": "https://a" + "." * 100000, "枡の中の ` の並び": "| a |\n|---|\n|" + "`` " * 30000}
         for name, doc in docs.items():
             start = time.monotonic()
             mdview.render(doc)
