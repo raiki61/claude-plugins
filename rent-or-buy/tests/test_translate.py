@@ -237,10 +237,23 @@ class TranslateTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             out = json.loads(r.stdout)
             self.assertIn(out["action"], ("rent", "buy"))
-            self.assertEqual(out["version"], json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"])
+            self.assertEqual(out["version"], translate.version())
         r = subprocess.run([sys.executable, str(PLUGIN / "bin" / "rent-or-buy"), "prices", "no-such-model"],
                            capture_output=True, text=True, encoding="utf-8", env=self.env)
         self.assertEqual((r.returncode, json.loads(r.stdout)["error"]), (3, "unknown_model"))
+
+    def test_version_without_a_number_is_the_cache_folder_name(self):
+        # plugin.json に version が無いとき、版は置き場のフォルダの名前（Claude Code が commit の SHA の頭 12 字を使う）。置き場の外は "?"
+        cache = pathlib.Path(self.tmp.name) / "cache" / "raiki61" / "rent-or-buy" / "0123456789ab"
+        (cache / ".claude-plugin").mkdir(parents=True)
+        (cache / ".claude-plugin" / "plugin.json").write_text('{"name": "rent-or-buy"}', encoding="utf-8")
+        self.assertEqual(translate.version(cache), "0123456789ab")
+        clone = pathlib.Path(self.tmp.name) / "src" / "rent-or-buy"
+        (clone / ".claude-plugin").mkdir(parents=True)
+        (clone / ".claude-plugin" / "plugin.json").write_text('{"name": "rent-or-buy"}', encoding="utf-8")
+        self.assertEqual(translate.version(clone), "?")
+        (clone / ".claude-plugin" / "plugin.json").write_text('{"name": "rent-or-buy", "version": "1.2.3"}', encoding="utf-8")
+        self.assertEqual(translate.version(clone), "1.2.3")
 
     def run_cli(self, *args, stdin="{}", **env):
         return subprocess.run([sys.executable, str(PLUGIN / "bin" / "rent-or-buy"), *args], input=stdin,

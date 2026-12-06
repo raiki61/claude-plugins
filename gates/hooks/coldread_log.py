@@ -131,11 +131,18 @@ PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def plugin_version():
+    """このプラグインの版。plugin.json に version が在ればそれ、無ければ置き場(~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版>)の
+    フォルダの名前(版を書かないプラグインは commit の SHA が入る。https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version )。
+    置き場の外(clone から直に読む --plugin-dir など)は "?"。"""
     try:
         with open(os.path.join(PLUGIN_DIR, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
-            return str(json.load(f).get("version") or "?")
+            got = json.load(f).get("version")
     except (OSError, ValueError):
-        return "?"
+        got = None
+    if got:
+        return str(got)
+    in_cache = os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(PLUGIN_DIR)))) == "cache"
+    return os.path.basename(PLUGIN_DIR) if in_cache else "?"
 
 
 GATE_VERSION = plugin_version()

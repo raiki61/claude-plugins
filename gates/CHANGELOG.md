@@ -6,6 +6,14 @@ gates の版ごとの、利用者に効く違いを新しい順に並べる。�
 
 ## [Unreleased]
 
+### Changed
+
+- 版の番号をやめ、版は commit の SHA に任せる（リポジトリのルートの `docs/adr/0078-plugin-version-is-commit-sha.md`。タスク 95a51c）。`plugin.json` に `version` が無いとき、初見読みのフックが記録に書く版（`GATE_VERSION`）は、置き場（`~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版>`）のフォルダの名前（commit の SHA）を使う。置き場の外から読むときは今までどおり `?`。
+
+### Removed
+
+- 手元の文書の検査（`branch-check`）が、ブランチの頭の 1 commit 先に版上げの commit（目録・`plugin.json`・`CHANGELOG.md` だけを書き換える物）が乗っていたら頭の版を読む推し量りを消した。works-dispatch の `--land` が版上げの commit を足さなくなったため。ブランチに居ない HEAD は、HEAD がちょうど 1 本のブランチの頭と同じときだけ、そのブランチの前の回を使う。
+
 ## [0.61.0] - 2026-12-06
 
 ### Changed
