@@ -31,8 +31,8 @@ for _s in (sys.stdout, sys.stderr):
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REPO = "raiki61/claude-plugins"   # README で marketplace を足す行の宛先（標準の決まり 4 の例）
-# 標準の対象から外す物（docs/standards/README.md の「対象」）。works と works-factory は誰の受け持ちでもなく、直す担当がいない
-EXEMPT = {"works", "works-factory"}
+# 標準の対象から外す物（docs/standards/README.md の「対象」）。works は誰の受け持ちでもなく、直す担当がいない
+EXEMPT = {"works"}
 
 
 def official_gaps(report, plugins, root):
