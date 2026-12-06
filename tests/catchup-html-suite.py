@@ -113,7 +113,7 @@ class FieldsTest(unittest.TestCase):
             "edges": [{"from": "a", "to": "q", "in": "later"}]}
         errs = ch.validate_fields(fields(figure=bad))
         for want in ("figure.dir は LR", "nodes[0] に知らないフィールド x", "nodes[0].group は figure.groups", "nodes[0].tone は good か bad",
-                     "nodes[1].id a が重なっている", "nodes[1].text は 40 字まで", "nodes[1].was（変更前の字）",
+                     "nodes[1].id a が重なっている", "nodes[1].text は 40 文字まで", "nodes[1].was（変更前の文字）",
                      "nodes[1].points は points.items を書いたときだけ", "edges[0].to は figure.nodes の id", "edges[0].in は before"):
             self.assertTrue(any(want in e for e in errs), (want, errs))
         too_many = {"kind": "graph", "nodes": [{"id": str(i), "text": "n"} for i in range(21)]}
@@ -208,7 +208,7 @@ class FieldsTest(unittest.TestCase):
         self.assertIn("POINT_EDGES", page)
         long = {"kind": "graph", "nodes": [{"id": "a", "text": "入口"}, {"id": "b", "text": "出口"}],
                 "edges": [{"from": "a", "to": "b", "text": "あ" * (ch.EDGE_TEXT_CAP + 1)}]}
-        self.assertTrue(any(f"edges[0].text は {ch.EDGE_TEXT_CAP} 字まで" in e for e in ch.validate_fields(fields(figure=long))))
+        self.assertTrue(any(f"edges[0].text は {ch.EDGE_TEXT_CAP} 文字まで" in e for e in ch.validate_fields(fields(figure=long))))
 
     def test_id_fields_given_a_list_or_object_are_reported_not_crashed(self):
         # id を書く所に並びや辞書を書いても、TypeError（unhashable）で落とさず、直す所として返す
@@ -249,17 +249,17 @@ class FieldsTest(unittest.TestCase):
 
     def test_lead_is_one_short_sentence(self):
         self.assertEqual(ch.validate_fields(fields(lead="包まれた切断も終了コード 4 にする。")), [])
-        self.assertTrue(any("lead は 120 字まで" in e for e in ch.validate_fields(fields(lead="あ" * 121))))
+        self.assertTrue(any("lead は 120 文字まで" in e for e in ch.validate_fields(fields(lead="あ" * 121))))
 
     def test_where_and_turn_are_lists_of_short_facts(self):
         self.assertEqual(ch.validate_fields(fields(where=["昨日指摘した", "作者が返信した"], turn=["止めているのは私の返事"])), [])
         errs = ch.validate_fields(fields(where=["あ" * 61], turn=["a"] * 5))
-        self.assertTrue(any("where[0] は 60 字まで" in e for e in errs), errs)
+        self.assertTrue(any("where[0] は 60 文字まで" in e for e in errs), errs)
         self.assertTrue(any("turn は 1〜4 個" in e for e in errs), errs)
         # 一言と次の一手も短く（番号と件名はページの頭に出る）
         errs = ch.validate_fields(fields(headline="あ" * 61, next=["い" * 61]))
-        self.assertTrue(any("headline は 60 字まで" in e for e in errs), errs)
-        self.assertTrue(any("next[0] は 60 字まで" in e for e in errs), errs)
+        self.assertTrue(any("headline は 60 文字まで" in e for e in errs), errs)
+        self.assertTrue(any("next[0] は 60 文字まで" in e for e in errs), errs)
         self.assertIn('facts(A.where, "nb-where")', ch.TEMPLATE.read_text(encoding="utf-8"))  # 箇条で描く
 
     def test_points_are_short_enough_to_compare_side_by_side(self):
@@ -267,7 +267,7 @@ class FieldsTest(unittest.TestCase):
         self.assertEqual(ch.validate_fields(fields(points=ok)), [])
         long = {"items": [{"title": "あ" * 31, "before": "い" * 81, "after": "う" * 81}]}
         errs = ch.validate_fields(fields(points=long))
-        for want in ("title は 30 字まで", "before は 80 字まで", "after は 80 字まで"):
+        for want in ("title は 30 文字まで", "before は 80 文字まで", "after は 80 文字まで"):
             self.assertTrue(any(want in e for e in errs), (want, errs))
 
     def test_terms_define_local_words_outside_the_sentences(self):
@@ -276,7 +276,7 @@ class FieldsTest(unittest.TestCase):
         errs = ch.validate_fields(fields(terms=ok + [{"term": "ターン", "means": "x", "see": "y"}]))
         self.assertTrue(any("重なっている" in e for e in errs) and any("知らないフィールド see" in e for e in errs))
         self.assertTrue(any("terms は 1〜16 個" in e for e in ch.validate_fields(fields(terms=ok * 17))))
-        self.assertTrue(any("means は 160 字まで" in e for e in ch.validate_fields(fields(terms=[{"term": "a", "means": "あ" * 161}]))))
+        self.assertTrue(any("means は 160 文字まで" in e for e in ch.validate_fields(fields(terms=[{"term": "a", "means": "あ" * 161}]))))
         page = ch.TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("このセクションに出てくる語", page)  # 説明の前に一覧で出す
         self.assertIn("termify(", page)          # 文の中の同じ語に意味を付ける
@@ -424,7 +424,7 @@ class FieldsTest(unittest.TestCase):
         for want in ("<script> は使えない", "onload（イベント）", "<image> は使えない", "url( / @import", "<a> は使えない",
                      "<style> に url( / @import", "javascript:"):
             self.assertTrue(any(want in e for e in errs), (want, errs))
-        self.assertTrue(any("20000 字まで" in e for e in ch.validate_fields(fields(figure={"kind": "html", "html": "<p>a</p>" * 3000}))))
+        self.assertTrue(any("20000 文字まで" in e for e in ch.validate_fields(fields(figure={"kind": "html", "html": "<p>a</p>" * 3000}))))
 
     def test_play_frames_light_declared_boxes_and_lines(self):
         g = {"kind": "graph", "nodes": [{"id": "a", "text": "壊す"}, {"id": "b", "text": "回す"}], "edges": [{"from": "a", "to": "b"}],
