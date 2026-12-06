@@ -240,11 +240,6 @@ path = "refresh_hook"
 depends_on = ["gitx", "nodes.provision", "nodes.refresh", "ports", "windows"]
 
 [[modules]]
-path = "role_hook"
-depends_on = ["board", "config", "filex", "gitx", "health", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tree", "ports",
-    "taskcore", "todo"]
-
-[[modules]]
 path = "roster"
 depends_on = ["config", "nodes.provision", "nodes.tree", "ports"]
 
@@ -296,6 +291,12 @@ depends_on = ["filex", "ghx", "gitx", "nodes.deliver", "nodes.land", "nodes.prov
 [[modules]]
 path = "limit_hook"
 depends_on = ["config", "gitx", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.tree", "nodes.wake"]
+
+# role_hook は段 5 に居たが、持ち主の開いた問いを読む owner_open（タスク ff033d）が段 6 の board を読むので段 7 へ上げた。
+[[modules]]
+path = "role_hook"
+depends_on = ["board", "config", "filex", "gitx", "health", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tree", "ports",
+    "taskcore", "todo"]
 
 # 段 8
 [[modules]]
