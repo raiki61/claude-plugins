@@ -6,6 +6,8 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+## [0.193.4] - 2026-12-06
+
 ### Fixed
 
 - モジュールの境界の検査（Tach。モジュールの間の import の向きを検査するツール）が、`dispatch/config.py` と `dispatch/limits.py` が写しの `dispatch/vendor/claude_auth.py` を読む 2 か所を、どの置き場にも入らない物への向きとして赤にしていた（CI の Tach の段。タスク 465cc3）。`tach.toml` に `vendor.claude_auth`（ほかを読まない置き場）を書き、`config` と `limits` の `depends_on` に足した。`vendor/` のほかの写しは import されないので外したままにし、`tests/` と `docs/` を外す設定も明示した。スクリプトの動きは変わらない。
