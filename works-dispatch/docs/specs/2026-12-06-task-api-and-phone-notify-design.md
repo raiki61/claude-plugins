@@ -79,7 +79,7 @@ HTTP の処理は `board.py` に置き、受け口の層（`api_core.py`）は�
   - 検査が通ったら、受け口の層がこのファイルを作る。中身を書いた一時のファイル（同じディレクトリ）を `os.link` で予約の名前に結ぶ形にし、名前が在れば失敗する（`O_CREAT|O_EXCL` と同じ排他で、中身の無いファイルを読む者が出ない）。作れた要求だけが起動に進む。後で起動の結果を書き足すときも、一時のファイルに書いて `os.replace` で置き換える。中身は本文の digest（`deliver.digest`）・トークンの名前・起動の結果。プロセスの中の錠でなくファイルの作成で決めるので、プロセスが 2 つでも割り込まれない。
   - 既に在れば、digest が同じなら前の応答（202 か起動の結果）をそのまま返し、違えば 409 で断る。前の起動が `failed` でも、同じ番号では起動し直さず `failed` を返す。やり直しは新しい番号で送る。同じ鍵の 2 度目には、成否に依らず 1 度目の結果を返す（https://docs.stripe.com/api/idempotent_requests の「Subsequent requests with the same key return the same result, including 500 errors」）。不変の条件 11（出し直しを断られても状態は変わらない）とも当たらない。
   - 今の `orders.ask` は、同じ宛先に同じ中身のタスクが動いていれば、新しく積まずにそのタスクの番号を返す。そのときは予約に「要求の番号 → 寄せた先の番号」を書き、応答に寄せた先の番号を `held` として返す。要求の番号で GET すると、予約を引いて寄せた先のタスクを返す。
-- 閉じたタスクへの足しは、CLI の `--note` と同じに断る（今の `--note` は「もう結果報告した」で止める）。閉じた問いの閉じ直しは、`--settle` と同じに「もう閉じている」と返す。どちらも入口の決まりで、API は同じ入口を通るだけ。
+- 閉じたタスクへの足しは、CLI の `--note` と同じに断る（今の `--note` は「もう結果報告した」で止める）。閉じた問いの閉じ直しは、`--settle` と同じに「もう閉じている」と返す。API の答えは 200 に `already: true` を付けた物にし、4xx にしない（送り直しで閉じ直しが届いても、誤りに見せないため。7 の「再送と冪等」）。どちらも入口の決まりで、API は同じ入口を通るだけ。
 - 行の種類は、下の「タスクを取る（claim）」の `claim` を 1 つだけ足す。ほかは増やさない。API から来た行は、`from` の `name` にトークンに結んだ名前を入れ、行の直下（`from` の中でなく）にフィールド `via`（`api`・`mcp`）を足す。持ち主の問いを閉じる行（`settled`）の `from` は今 `session`・`place` しか持たないので、`name` を足す。どれもフィールドを足すだけなので、版を上げない（[docs/ledger.md](../ledger.md) の「古い行の扱い」の「フィールドを足すだけなら版は上げない」）。`dispatch/schemas/ledger.schema.json` にも同じフィールドを足す。
 
 ### タスクを取る（claim）
@@ -102,7 +102,7 @@ HTTP の処理は `board.py` に置き、受け口の層（`api_core.py`）は�
 - **「閉じている」の定義**: このセクションと下の表では、射影の状態が `states.is_open` で偽になること（射影の後の状態が `states.ENDED` の `done`・`dropped`・`failed` のどれか。`forwarded` は `build` が最後に `done` へ直した後の値で読む）。`failed` は最初の出しを断られたタスクで、取る物が無いので、取れなくするのは意図した決め。芯の 5 では `failed` が後の行で動きうるが、射影がほかの状態に動けば、その時から取れる。
 - **切れの定義**: 比べる時刻を `t` として、`t >= lease_expires_at` なら切れている。この 1 つにそろえる（射影の決まりの中では `t` は読んでいる行の `at`、読む側と入口では今の時刻）。
 - **期限切れの戻し**: Beads の `bd reclaim` に当たる書きは作らない。期限の切れた lease は誰も持っていないと読み、次の `acquire` がそのまま取れる。戻す行が要らないので、戻し忘れも起きない。
-- **並べ方**: タスクごとの `claim` の行を `(at, op の順, claimant)` で並べ、その順に読む。`at` の無い行は 0 として読む。op の順は `release`・`acquire`・`renew`（同じ時刻なら、外してから取る）。同じ時刻・同じ op の別の取り手は、名前の辞書順で小さい方を先に読む（2 者が同じ時刻に取ると、小さい方が勝つ）。並べ方を決めているので、行の集まりから 1 つに決まる。
+- **並べ方**: タスクごとの `claim` の行を `(fence, op の順, at, claimant)` で並べ、その順に読む。`fence`（7 の「古い取り手を弾く番号」）は `acquire` のたびに 1 ずつ増え、`renew` と `release` はその lease の `fence` を持つので、書いた順を表す。`at` で並べないのは、入口が `at` を前の行の `at` 以上にそろえる（下の「期限の長さ」）ため同じ時刻の行が起こりえて、時刻では外す・取るの順が決まらないから。op の順は `acquire`・`renew`・`release`（1 つの lease の中では、取ってから延ばし、外す）。`at` の無い行は 0 として読む。同じ `fence`・同じ op の行が 2 つ在る（錠の外で手で足したなど）ときは、`at`、次に名前の辞書順で小さい方を先に読む。並べ方を決めているので、行の集まりから 1 つに決まる。
 - **読む決まり**（行ごとに、その行の `at` を `t` とする）:
   1. `acquire`: 生きた lease が無ければ、その行の `claimant`・`lease_expires_at`・`fence` が lease になる。生きた lease が在れば（自分の物も、ほかの者の物も）無いものとして読む。自分の物を延ばさないのは、送り直しの答えを 1 度目と同じにするため。そのタスクの `assignee`（下の「横取りの防止」）がほかの者なら、無いものとして読む。
   2. `renew`: 今の lease の取り手と `fence` が同じで、その lease が生きていれば、`lease_expires_at` をその行の値に置き換える。ほかは無いものとして読む。
@@ -136,8 +136,8 @@ HTTP の処理は `board.py` に置き、受け口の層（`api_core.py`）は�
 
 - 409・403 は本文の `reason`（表の `closed`・`assigned`・`held`・`not_holder`・`stale`）で見分ける。400 はタスク番号・`claimant`・`ttl_seconds`・`fence` の形の外れと、`renew`・`release` の `fence` の書き忘れ。
 - 200 は今の lease（`claimant`・`lease_expires_at`・`fence`。外したなら `lease: null`）を返す。409 は、そのときの取り手と期限（閉じているなら状態）を返す。同じ取り手の `acquire` の送り直しは期限を延ばさず、同じ lease を返す（延ばすのは `renew` だけ）。
-- **期限の長さ**: `acquire` と `renew` の本文の `ttl_seconds`（CLI は `--ttl`）。既定 300（Beads の既定 5 分に合わせる）。60〜3600 の外は 400。`renew` で書かなければ、今の lease の `ttl_seconds`（最後に効いた `acquire` か `renew` の行の値）を引き継ぐ。`lease_expires_at` は、書いた場所の時計で `at` に足して決める。入口は `at` を「今の時刻」と「そのタスクの最後の `claim` の行の `at`」の大きい方にする（時計が戻っても、後から足した行が前の行より前に並ばず、入口の答えと射影がずれない）。
-- **冪等の限界**: 冪等にするのは「同じ取り手の、今の lease への送り直し」まで。外れる場合は 2 つ。1 つは、`release` の後に遅れて届いた `acquire` の送り直しで、新しく取ってしまう（期限で切れる）。もう 1 つは、`release` の送り直しの間にほかの者が取った場合で、1 度目は 200、2 度目は 409 `held` になる（送った側は「もう自分の物ではない」と読めばよい）。3 の POST のような要求の番号は、claim には足さない。取りは今の lease を上書きする操作で、答えは今の lease から決まり、外れる 2 つも期限か読み替えで済むので、番号を覚える置き場を増やすほどの益が無い。
+- **期限の長さ**: `acquire` と `renew` の本文の `ttl_seconds`（CLI は `--ttl`）。既定 300（Beads の既定 5 分に合わせる）。60〜3600 の外は 400。`renew` で書かなければ、今の lease の `ttl_seconds`（最後に効いた `acquire` か `renew` の行の値）を引き継ぐ。`lease_expires_at` は、サーバーの入口の時計で `at` に足して決める（`claim` の行を書くのはサーバーの入口だけ。7）。入口は `at` を「今の時刻」と「そのタスクの最後の `claim` の行の `at`」の大きい方にする（時計が戻っても、後から足した行が前の行より前に並ばず、入口の答えと射影がずれない）。
+- **冪等の限界**: 冪等にするのは「同じ取り手の、今の lease への送り直し」まで。外れる場合は 2 つ。1 つは、`release` の後に遅れて届いた `acquire` の送り直しで、新しく取ってしまう（期限で切れる）。もう 1 つは、`release` の送り直しの間にほかの者が取った場合で、1 度目は 200、2 度目は 409 `held` になる（送った側は「もう自分の物ではない」と読めばよい）。`fence` を足したので、同じ取り手が取り直した後に古い lease の `renew`・`release` の送り直しが届くと 409 `stale` になる。これも「もう自分の物ではない」と読めばよい。`fence` が弾くのは古い番号を持ったままの延ばし・外しだけで、同じ名前の古い処理が `acquire` を送り直すと、今の lease と今の `fence` を受け取る（取り手の名前を処理ごとに分けるのは、名前を渡す側の役目）。3 の POST のような要求の番号は、claim には足さない。取りは今の lease を上書きする操作で、答えは今の lease から決まり、外れる 2 つも期限か読み替えで済むので、番号を覚える置き場を増やすほどの益が無い。
 - **場所をまたいだ取り合いは起きない**: 取りはサーバーの入口だけが受け、端末で貯めて後で送ることもしない（7 の「操作ごとの線」）。二か所がそれぞれの錠で同じタスクを取り、どちらも 200 を返す形にはならない。
 
 #### 作り
@@ -285,18 +285,18 @@ Taskwarrior のフックの形（https://taskwarrior.org/docs/hooks/ ）は、�
 ### 持ち主の言葉との合わせ方
 
 - 「どこからでも取れる・更新できる」: サーバー（本社の機械の部署と CLI）・Memoria・Muse のどれからも、同じ入口（3 の値を返す入口と受け口の層）で、タスクを足す・足しを書く・問いを閉じる・取るができる。
-- 「連携したらオンライン限定」: 操作が成り立つのは、サーバーに届いたときだけにする。Memoria はつながらない間も、読む・足す・答えるを手元でできるが、書きは「送り待ち」で、まだ成り立っていない。取る操作は送り待ちにしない（下の「操作ごとの線」）。
+- 「てことでmemoriaはオンライン限定になるな」「連携したらオンライン限定かな」: 操作が成り立つのは、サーバーに届いたときだけにする。Memoria はつながらない間も、読む・足す・答えるを手元でできるが、書きは「送り待ち」で、まだ成り立っていない。取る操作は送り待ちにしない（下の「操作ごとの線」）。この線は、このセクションを頼んだタスク 368ed2 の文が、持ち主の言葉との合わせ方を仕組みが決めると任せ、例に挙げた線（読む・足す・答えるは端末で貯めて後で送れる。取るはサーバーに届いたときだけ）に合わせた。オンライン限定を操作の成り立ちに当て、つながらない間の手元の操作までは止めない。
 - Muse は記録を持たない: Muse は Meta のクラウドから呼ぶ AI で、写しや送り待ちの列を置く端末が無い。呼んだときに成り立つだけなので、いつもオンライン限定。
 
 ### 正本の置き場
 
 - **サーバー**: 本社の機械の、会社ごとのログ（`log.jsonl`）を正本にする。行を書くのは、いつもサーバーの入口（10 の「ログに直に書く道を作らない」）。
 - **Memoria**: 射影の写し（最後に読んだ GET の答え）と、送り待ちの列を持つ。ログは持たない。
-- 端末ごとにログを持たせて重ねる形（前の版の 7 の「場所ごとのログを番号で重ねる」）は採らない。訳は 3 つ。
+- 端末ごとにログを持たせて重ねる形（このセクションの前の版〔commit 8134e37b の時点。git の履歴で見る〕が見込みに挙げていた「場所ごとのログを番号で重ねる」）は採らない。訳は 3 つ。
   - 取る操作の「1 者だけ」は、重ねて揃う（収束する）だけでは作れない。一意性の制約は、コミットの前にほかの更新を止めるか断る必要が在り、自動の収束はその問題の全部を解かない（「uniqueness constraints, where one update has to block, validate, or reject another before commit. Automatic convergence isn't the whole problem there」。https://redis.io/blog/how-crdts-power-active-active-database-replication/ ）。決める者が 1 か所に要る。
   - タスク管理の同期の実例も、順を 1 か所で決める。Taskwarrior 3 の同期の仕組み TaskChampion のサーバーは、版を 1 本の列に保つため、親の版がサーバーの最新と一致したときだけ受ける（「the server will only accept a proposed version from a replica if its parent version matches the latest version on the server」。https://docs.rs/crate/taskchampion/3.1.0/source/docs/src/sync-model.md ）。Todoist は、前の同期で受けた `sync_token` を送ると、サーバーが変わった物だけを返す（https://developer.todoist.com/sync/v9 ）。
   - 今の作りの事実: タスクを足すときの検査（領域・目標の結び忘れ・閉じたタスクへの足し）と取る操作の錠（3）は、サーバーの入口の中に在る。端末で書いた行を後で重ねると、その行はこの検査と錠を通らない。
-- 前の版の 7 で挙げた「場所ごとに取りを許し、Beads の `leases.granted_node` のように与えた場所を行に残す」案も採らない。上の 1 つ目の訳のとおり、場所ごとに与えると同じタスクを二か所で取れてしまう。
+- 前の版のこのセクションが挙げた「場所ごとに取りを許し、Beads の `leases.granted_node` のように与えた場所を行に残す」案も採らない。上の 1 つ目の訳のとおり、場所ごとに与えると同じタスクを二か所で取れてしまう。
 
 ### 操作ごとの線
 
@@ -312,15 +312,22 @@ Taskwarrior のフックの形（https://taskwarrior.org/docs/hooks/ ）は、�
 - 送り待ちの操作は、画面で「送り待ち」と出し、成り立った物と分ける。
 - 送り待ちの列は、アプリを閉じても消えない所（端末の保存域）に置く。Todoist は、同期が済む前にアプリを閉じる・ログアウトする・手元のデータを消すと、オフラインの変更を消す（「Don’t close Todoist, shut down your computer, log out, or clear local data before your offline changes have finished syncing, because those changes are deleted.」。https://www.todoist.com/help/articles/205144561-Can-I-use-Todoist-offline- ）。
 - 取る操作を貯めない訳: 取れたかどうかは、届いたときの lease で決まる（3 の「入口の答え」）。貯めて後で送ると、端末は取れたつもりで手を動かし、届いたときに 409 `held` になりうる。
-- 取りの期限はサーバーの時計だけで決まる。`claim` の行を書くのはサーバーの入口だけなので、`at` と `lease_expires_at` はサーバーの時計の値。端末は自分の時計と比べず、API の答え（切れていれば `lease: null`）を使う。前の版の 7 の心配（場所の時計がずれると期限の切れ目がずれる）は、これで起きない。
+- 取りの期限はサーバーの時計だけで決まる。`claim` の行を書くのはサーバーの入口だけなので、`at` と `lease_expires_at` はサーバーの時計の値。端末は自分の時計と比べず、API の答え（切れていれば `lease: null`）を使う。前の版のこのセクションの心配（場所の時計がずれると期限の切れ目がずれる）は、これで起きない。
 
 ### 再送と冪等
 
 - 送り待ちの操作は、貯めたときに番号を付け、送り直しでも同じ番号で送る。オフラインの操作の再送には、操作ごとに安定した識別子が要り、時刻や列の位置だけでは足りない（「Each logical action needs a stable identity of its own. Not just a timestamp. Not just array position.」）。冪等でないと、再送で記録が重なり、副作用が繰り返される（「Without idempotency, replay can cause: duplicate records, duplicate payments, repeated side effects」）。どちらも https://dev.to/crisiscoresystems/offline-queue-replay-and-idempotency-in-offline-first-pwas-3hpg 。
   - タスクを足す: 本文の `id`（タスク番号。3 の「不変の条件との当たり」）。端末で作る。
   - 足しを書く: 本文に任意の `id`（足しの番号。`deliver.new_id` と同じ形）を足し、タスクを足すときと同じ予約のファイル（3。`api-requests/<番号>.json`）で、同じ番号の 2 度目を 1 つにする。今の `--note` は足しの番号を入口の中で作る（`says.note` の `note_id`）ので、値を返す入口に、外から番号を渡す引数を足す。
+    - 足しには起動の結果を予約に書き足す段が無いので、予約を作ってから行を足すまでの間にプロセスが落ちると、再送が 1 度目の答えを返すだけで行が載らない。そこで足しの受け付けは全体を、予約と同じ名前の錠（`api-requests/<番号>.lock`。今の `filex.lock`）の中で行う。予約が在っても結果が書かれていなければ、錠の中でログに同じ足しの番号の行が在るかを見て、無ければ足してから結果を書く。
+    - 足しの番号で `GET /api/v1/tasks/<番号>` を引いても、足しの予約は返さない（404）。予約を引くのはタスクの番号のときだけ。
+    - 宛先のタスクの番号に予約が在り、まだ `starting`（起動の途中で、ログに `ask` の行が無い。3 の「応答は起動を待たない」）なら、足しは 404 でなく 503 と `Retry-After` で答える。端末で足したタスクへの足しを、タスクを足した直後に送っても捨てられない。
   - 問いを閉じる: 番号を足さない。閉じ直しは「もう閉じている」と答えるだけで行を足さない（3）ので、送り直しても行が増えない。
-- 答えの扱い: 3 の予約は、同じ番号の 2 度目に 1 度目の答えをそのまま返す。そこで端末は、答えが返ったら（2xx でも 4xx でも）その操作を列から外し、4xx なら止めた訳を持ち主に見せる。401（トークンの外れ）だけは列に残し、トークンを直してから送る。答えが返らなかったとき（つながらない・5xx）は、同じ番号で送り直す。この扱いは 3 の予約の決まりから導いた物で、調べで確からしい止まりだったオフライン復帰の 409 の扱いには拠らない。
+- 答えの扱い: 3 の予約は、同じ番号の 2 度目に 1 度目の答えをそのまま返す。そこで端末は、答えで次のように分ける。
+  - 列から外す: 2xx と、中身で断られた 4xx（400・404・409・413・415・422）。4xx は止めた訳を持ち主に見せる。問いの閉じ直しは 200（`already: true`。3 の「不変の条件との当たり」）なので、誤りに見せない。
+  - 列に残して後で送る: 中身でなく、つなぎ方や時機で断られた物（401 トークンの外れ・403 範囲の外か Serve の口の Host・許可リストの外れ・408・429）。設定を直すか時間を置いてから、同じ番号で送る。
+  - 同じ番号で送り直す: 答えが返らなかった物（つながらない）と 5xx（足しの 503 を含む）。
+  - この分け方は 3 の予約の決まりと HTTP の状態の意味から導いた。調べでは、オフラインから戻ったときの 409 の扱いの原典が確からしい止まりで（下の「試すまで分からない事」）、それには拠らない。
 - 列は貯めた順に 1 件ずつ送る。同じ端末で足したタスクへの足しは、タスクを足す操作より後に届く。
 - 貯めた間に変わった物（ほかの所で閉じたタスク・閉じた問い）への再送は、入口の決まりで答える。閉じたタスクへの足しは断られ、閉じた問いの閉じ直しは「もう閉じている」。端末の側で合わせる決まりは持たない。
 
@@ -328,14 +335,14 @@ Taskwarrior のフックの形（https://taskwarrior.org/docs/hooks/ ）は、�
 
 - ログの順は、サーバーの入口が行を足した順。行の `at` はサーバーの入口が書く時刻で、端末の時計の時刻は行に入れない。射影は順に依らない（不変の条件 1）。
 - 時計の後勝ち（同じ値を上書きし合ったとき、時刻の新しい方を残す。LWW）は使わない。Jepsen の Riak の試験では、LWW の設定（lww-sloppy-quorum）で、分断の無い健全なクラスターでも、確認を返した書き込みの約 7 割を失った（「Riak lost 71% of acknowledged writes on a fully-connected, healthy cluster.」。https://www.aphyr.com/posts/285-jepsen-riak ）。そもそも端末から来る操作（足す・足しを書く・閉じる）に、同じ値を上書きし合う物は無い。閉じた物は閉じたまま（不変の条件 2）。
-- 端末の時計をそろえる仕組み（HLC など）も入れない。行を書くのはサーバーだけなので要らない。
+- 端末の時計をそろえる仕組み（壁時計に論理の数を組み合わせた時計 HLC〔Hybrid Logical Clock〕など）も入れない。行を書くのはサーバーだけなので要らない。
 
 ### 古い取り手を弾く番号（`fence`）
 
 - 取りの lease に、タスクごとに 1 ずつ増える番号 `fence`（フェンシングトークン）を付ける。`acquire` で新しく取れたとき、入口が錠の中で、そのタスクの今までの `claim` の行の `fence` の最大に 1 を足して行に書き、答えで返す（初めては 1）。`renew` と `release` は本文に `fence` が要り、今の lease の `fence` と違えば 409 `stale` で断る（3 の「入口の答え」）。
 - 防ぐ場面: 同じ取り手の名前で、前の lease が切れた後に取り直した物に、古い側（止まっていた処理や、遅れて届いた送り直し）の延ばし・外しが当たる場面。名前を比べるだけでは分けられない。
-- 形は原典に合わせる。フェンシングトークンを使う資源の側は、処理した一番大きいトークンを覚え、それより小さいトークンの書きを断る（「The resource server records the highest token it has processed; it rejects any write whose token is lower than this high-water mark.」。https://alivedise.github.io/backend-engineering-essentials/distributed-systems/fencing-tokens ）。
-- 効く範囲: 番号を確かめるのは、ログに `claim` の行を足す入口だけ。取り手が lease の外でする作業（commit・push・結果報告）は番号を確かめないので、古い取り手のその作業は止まらない。資源の側がトークンを確かめられないなら、その錠はよくて効率のための錠にとどまる（「If your storage layer cannot check fencing tokens, you do not have a safe distributed lock. You have an efficiency lock at best.」。https://hackernoon.com/building-distributed-leases-with-consensus-heartbeats-and-fencing-tokens ）。取る操作が守るのは「同じタスクを二重に始めない」までで、効率のための錠と読む。効率のための錠なら、多数決の錠のような重い仕組みは要らない（Kleppmann。https://pages.cs.wisc.edu/~remzi/Classes/739/Papers/leases-redis-problem.pdf ）。
+- 原典の形: フェンシングトークンを使う資源の側は、処理した一番大きいトークンを覚え、それより小さいトークンの書きを断る（「The resource server records the highest token it has processed; it rejects any write whose token is lower than this high-water mark.」。https://alivedise.github.io/backend-engineering-essentials/distributed-systems/fencing-tokens ）。ここでは「一番大きいトークン」を、ログから出る今の lease の `fence` に置き換え、それと等しくなければ断る。番号を出すのも確かめるのも同じ入口の錠の中なので、今の lease の番号が一番大きい番号に当たり、等しいかを見れば足りる。
+- 効く範囲: 番号を確かめるのは、ログに `claim` の行を足す入口だけ。取り手が lease の外でする作業（commit・push・結果報告）は番号を確かめないので、古い取り手のその作業は止まらない。資源の側がトークンを確かめられないなら、その錠はよくて効率のための錠にとどまる（「If your storage layer cannot check fencing tokens, you do not have a safe distributed lock. You have an efficiency lock at best.」。https://hackernoon.com/building-distributed-leases-with-consensus-heartbeats-and-fencing-tokens ）。取る操作が守るのは「同じタスクを二重に始めない」までで、効率のための錠と読む。効率のための錠なら、多数決の錠のような重い仕組みは要らない（Kleppmann「if you are using locks merely for efficiency purposes, it is unnecessary to incur the cost and complexity of Redlock, running 5 Redis servers and checking for a majority to acquire your lock」。https://pages.cs.wisc.edu/~remzi/Classes/739/Papers/leases-redis-problem.pdf ）。
 - 番号を出すのはサーバーの入口だけにする。同じ会社のサーバーを 2 台の機械で立てると、錠（3。機械ごとの `XDG_STATE_HOME` の下のファイル）と番号が 2 本に割れるので、サーバーは本社の clone の在る 1 台だけにする。
 
 ### 同期の口
