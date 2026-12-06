@@ -4,8 +4,7 @@
     "name": "raiki61"
   },
   "metadata": {
-    "description": "レビュー・調査・診断ループと外部投稿ゲートのプラグイン",
-    "version": "0.469.2"
+    "description": "レビュー・調査・診断ループと外部投稿ゲートのプラグイン"
   },
   "allowCrossMarketplaceDependenciesOn": [
     "claude-plugins-official",

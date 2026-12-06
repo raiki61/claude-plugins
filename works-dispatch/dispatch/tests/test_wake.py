@@ -3919,7 +3919,7 @@ class WakeFlow(unittest.TestCase):
         script = pathlib.Path(self.src, "note_gate.py")
         script.write_text("import json,sys\nd=json.load(sys.stdin)\n"
                           "ok = d['body'].startswith('## 持ち主の言葉') and (d['side'], d['ask'], d['to']) == ('to', 'a0', '調べ') "
-                          "and d.get('version')\nprint('見出しの印が無い。')\nsys.exit(0 if ok else 1)\n", encoding="utf-8")
+                          "and 'version' in d\nprint('見出しの印が無い。')\nsys.exit(0 if ok else 1)\n", encoding="utf-8")
         self.shape(f'note_check = {json.dumps(pathlib.Path(sys.executable).as_posix() + " note_gate.py")}\n'
                    '[[roles]]\nname = "調べ役"\n')
         self.g.push(self.src, self.g.commit(self.src, {"note_gate.py": script.read_text(encoding="utf-8")}, "gate"), "main")
