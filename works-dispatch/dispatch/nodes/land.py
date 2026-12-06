@@ -10,7 +10,7 @@
    残れば、リベースを元に戻して、部署にリベースを頼む（rebase_text。渡すのは入口）。
 3. ゲートに出す。ゲートが CI のブランチの形（例 release/*。* に部署の名前）なら、そのブランチへ候補の commit を push し（publish）、その commit の
    run を待つ（wait_gate）。ゲートが check なら、入口が手元の検証のコマンドを回す。
-4. 赤なら、部署に失敗の要点を渡す（red_text）。緑で、メインブランチがまだ候補の祖先なら、メインブランチを候補へ fast-forward して push する（advance）。
+4. 赤なら、部署に失敗の要点を渡す（red_text。エラーの行を先に、警告は数だけにする）。緑で、メインブランチがまだ候補の祖先なら、メインブランチを候補へ fast-forward して push する（advance）。
    その間にメインブランチが進んでいれば、2 と同じにリベースしてゲートから回し直す（リベースできなければ部署に頼む）。2 つの部署が同時に入れようとしても、メインブランチに入る順は
    fast-forward で 1 本ずつに決まる。
 部署に頼む文（rebase_text・red_text・taken_text）はここで作り、渡すのは入口（landing._ask。--say と同じログの知らせで、窓には打たない）。
@@ -255,8 +255,35 @@ def adopt(place, branch, row, step, g):
     return new, _push_branch(place, branch, new, g)
 
 
+# エラーと警告の行の見分け方。警告を先に見る（「WARN ... error」は警告）。CI の「落ちた job」の行（ghx.run_failure）はどちらでもない行として残す
+WARN_LINE = re.compile(r"\s*(::)?warn(ing)?\b", re.I)
+# 例外の名前（AssertionError・ValueError など）は大小の字を見て拾う
+ERROR_LINE = re.compile(r"(?i:\b(errors?|fail(s|ed|ure)?|fatal|traceback)\b)|\w(Error|Exception)\b")
+
+
+def _kind(line):
+    return "warn" if WARN_LINE.match(line) else "error" if ERROR_LINE.search(line) else None
+
+
+def fail_points(lines, tail=FAIL_LINES):
+    """手元の検証の出力から要点の行を選ぶ: 終わりの tail 行と、それより前のエラーと警告の行（警告は red_text が数だけにする）。
+    出力の終わりが警告の山でも、前に出たエラーの行を落とさないため（タスク e7c495）。"""
+    lines = [x for x in lines if x.strip()]
+    early = lines[:-tail] if len(lines) > tail else []
+    return [x for x in early if _kind(x)] + lines[-tail:]
+
+
 def red_text(branch, where, points):
-    body = " / ".join(x.strip() for x in points if x.strip())
+    """赤のときに部署に渡す文。エラーの行を先に置き、エラーが在れば警告の行は数だけにし、残りの行はその後ろに元の順で置く。
+    ASK_CHARS で切るのは後ろからなので、警告の山がエラーを押し出さない（Google の SRE 本の見張りの章。読まれない知らせは邪魔になる。タスク e7c495）。
+    エラーの行が無いとき（警告を誤りとして止めるゲートなど）は、警告の行も元の順のまま残す。"""
+    lines = [x.strip() for x in points if x.strip()]
+    errors = [x for x in lines if _kind(x) == "error"]
+    if errors:
+        warned = sum(1 for x in lines if _kind(x) == "warn")
+        rest = [x for x in lines if _kind(x) is None]
+        lines = errors + ([f"警告の行 {warned} 本は省いた"] if warned else []) + rest
+    body = " / ".join(lines)
     text = f"ゲート（{where}）が赤だったので、ブランチ {branch} をメインブランチに入れなかった。直して push し直し、--land を打ち直す。失敗の要点: {body}"
     return text[:ASK_CHARS]
 

@@ -6,6 +6,10 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+### Fixed
+
+- `--land` のゲートが赤のとき部署に渡す失敗の要点（2000 字で切る）が、警告の行で埋まり、本物のエラーの行が見えなかった（タスク e7c495）。要点はエラーの行（ERROR・FAIL・fatal・Traceback・AssertionError などの例外の名前を含む行）を先に置き、エラーが在れば警告の行（WARN・warning で始まる行）は数だけにする。`check` のゲートでは、出力の終わりの 20 行より前に出たエラーの行も拾う。エラーの行が無いときは、警告の行をそのまま残す。
+
 ## [0.193.1] - 2026-12-06
 
 ### Fixed
