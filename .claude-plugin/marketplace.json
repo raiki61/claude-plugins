@@ -34,12 +34,6 @@
       "strict": false
     },
     {
-      "name": "works-factory",
-      "description": "修正の工場 works-factory（raiki61/works-factory。Archon の上に載る pack）の Claude Code 側の薄い入口。/works-factory スキルが、今いるリポジトリを対象に修正依頼を工場へ回す（起動・承認ノードでの答え方・差分の当て方）。工場は止めた commit を取り置いて使う。今の /works と並べて置く。",
-      "source": "./works-factory",
-      "strict": false
-    },
-    {
       "name": "works-dispatch",
       "source": "./works-dispatch",
       "strict": false
@@ -57,6 +51,7 @@
   ],
   "renames": {
     "coldwrite": "gates",
-    "graphloops": null
+    "graphloops": null,
+    "works-factory": null
   }
 }

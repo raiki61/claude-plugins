@@ -1,6 +1,4 @@
 *.sh text eol=lf
-# 拡張子の無い sh の台本（頭を sh が読む）も LF で持つ。Windows の core.autocrlf=true の clone で CR が付くと、sh が頭の行を読み違える
-works-factory/bin/works-factory text eol=lf
 # 写した superpowers（第三者の文）はバイトのまま持つ。改行の変換で borrow.json の pin の sha256 がずれないように変換しない
 works/.shared/borrow/superpowers/** -text
 # canary の固定材料（works/dev/canary_fixture.py build が作る。手で書かない）はバイトのまま持つ。改行の変換で控え fixture.json の
@@ -22,7 +20,7 @@ attention/prompts/world/*.md -coldread
 # dig-lines の指示文の部品も同じ（生成の先は attention/workflows/dig-lines.js、正しさは tests/dig-lines-dry.mjs の texts が受け持つ）
 attention/prompts/lines/*.md -coldread
 # works-factory の perspectives/ から 1 字も変えずに写した観点（sha256 を attention/perspectives/COPIED_FROM が控え、空回しの試験
-# tests/my-turn-dig-dry.mjs の prompts が一致を見る）。写しは直さないので、初見読みの詰まりはここで直せない。直すなら元の works-factory で直して写し直す。
+# tests/my-turn-dig-dry.mjs の prompts が一致を見る）。写しは直さないので、初見読みの詰まりはここで直せない。元の works-factory は 2026-12-06 にアーカイブした（読み取り専用。直して写し直す元はもう無い）。
 # 写しはバイトのまま持つ（-text）。Windows の core.autocrlf=true の clone で改行が CRLF になると、控えの sha256 と合わずに prompts が赤になる（CI run 44469842272）
 attention/perspectives/** -text -coldread
 # works-factory から 1 字も変えずに写した世界の解の部品（sha256 を attention/steps/world/COPIED_FROM が控え、空回しの試験
