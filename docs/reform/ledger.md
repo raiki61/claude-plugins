@@ -981,3 +981,48 @@ compact（会話の文脈を要約に縮める操作）の計画 works-dispatch/
 - 母数: kind が waiting の行から、同じ ask id の resumed か deliver の行まで（どちらも無い依頼は、数える時点まで）の間に送った keepalive（skipped でない物）で、13:03:29 より後に送った物。13:03:29 より前に起動した会話（古いフックのまま）は除く。母数が 0 なら効いたかを言わずに日を延ばして立て直す。
 - 効いたとする線（2 つとも満たす）: 母数が 1 以上で、直しの後の keepalive の外れが 0 行。1 行でも在れば、その会話の起動時刻（13:03:29 より前か後か）を見る。前なら除き、後なら、原因を添えて works-dispatch の担当（claude-plugins/仕組み）へ返す。
 - 副作用の確かめ（人の答えでは今までどおり外れるか）: 人の答えの外れが 1 行以上在れば足りる。0 行で、`--wait` の後に持ち主が答えた会話が在ったときは、人の答えでも外れなくなった疑いとして仕組みへ返す。答えた会話が無ければ日を延ばす。
+
+## タスク 8d1492（2026-12-06、CHANGELOG を消した後に、変更の記録が commit の本文に移ったかを測る。直しはタスク 6f1b3c）
+
+困りごと: 版を commit の SHA に任せた（ADR 0078。docs/adr/0078-plugin-version-is-commit-sha.md）後は、各プラグインの `CHANGELOG.md` は `## [Unreleased]` の下に足し続けるだけで、commit の本文と同じ事を 2 か所に書いていた。タスク 6f1b3c の直し（ADR 0079。docs/adr/0079-*.md）は、works の外の 6 本（attention・convergence-loops・gates・rent-or-buy・tiers・works-dispatch）の `CHANGELOG.md` を消し、利用者に効く違い（足した口・変えた動き・直した不具合）を commit の本文に書く決まりに替える（docs/releasing.md の「作業ブランチで」）。この効き目を、入った後の 2 週間で測る（依頼元はタスク 6f1b3c の部署）。
+
+語:
+
+- 「プラグインの commit」: origin/main の merge でない commit のうち、上の 6 本のフォルダの下で `CHANGELOG.md` 以外のファイルを変えた物。6 本は固定し、窓の間に増えたプラグインは数えない。
+- 「利用者に効く commit」: そのうち 1 行目が `feat` か `fix` で始まり、すぐ後が `(`・`!`・`:` の物（`feat(works-dispatch):`・`fix!:` を含む）。
+- 「本文が在る」: 1 行目の後に、空行と `Co-Authored-By:`・`Signed-off-by:` の行を除いて 1 行以上在ること。
+- 「中身が在る」: 本文に、利用者に効く違い（足した口・変えた動き・直した不具合）が書いてあること。変えた訳だけ・ファイルの一覧だけ・試験や CI や開発の道具だけの違いの物は数えない。本文の在る物を commit の古い順に並べ、n 件のうち i 番目（i = 0〜9）に floor(i×n/10)+1 行目を取る 10 件を読んで数える（n が 10 未満なら全部）。
+- 「基準の窓」: 2026-11-22 00:00 から 2026-12-06 13:35（+0900）。「測る窓」: 直しの commit が origin/main に入った時刻から 2 週間。
+
+数え方（6f1b3c の直しが入った後の origin/main で打つ。引数は窓の始めと終わりで、`2026-12-06T13:35+0900` の形に +0900 を付けて打つ。測る窓の始めの commit は直しの commit 自身なので、その 1 件は数えない。出る行は「commit 本文の行数 CHANGELOG を変えたか 1行目」で、利用者に効く commit だけ）:
+
+```sh
+P="attention convergence-loops gates rent-or-buy tiers works-dispatch"
+git log origin/main --no-merges --reverse --since="$1" --until="$2" --format=%H -- $P | while read c; do
+  f=$(git show --name-only --format= "$c" -- $P)
+  echo "$f" | grep -qv '/CHANGELOG.md$' || continue
+  s=$(git log -1 --format=%s "$c"); echo "$s" | grep -qE '^(feat|fix)[(!:]' || continue
+  b=$(git log -1 --format=%b "$c" | grep -vE '^\s*$|^(Co-Authored-By|Signed-off-by):' | wc -l)
+  cl=$(echo "$f" | grep -c '/CHANGELOG.md$')
+  echo "$c $b $cl $s"
+done
+```
+
+行の数が利用者に効く commit、2 列目が 0 より大きい行が本文の在る物、2 列目か 3 列目が 0 より大きい行が本文か CHANGELOG のどちらかに記録の在る物。
+
+### 2026-12-06 13:35 の時点（直しが入る前の基準）
+
+- 直しはまだ main に入っていない。ブランチ work/ask-6f1b3c の commit bc235b36 にだけ在り、`docs/adr/0079-*.md` は origin/main（93cd2777）に無い。
+- 基準（1）: 基準の窓のプラグインの commit 304 件のうち、6 本の `CHANGELOG.md` を変えた物は 206 件（68%。約 7 割の commit が変更の記録を書いていた）。頼みの数え方（下の（1）のコマンド）は、基準の窓では 0 件。ファイルが在る間は書き足し（M）しか起きず、新しく作る（A）は起きないので、直しの前の基準にはならない。
+- 基準（2）: 利用者に効く commit は 113 件（fix 90・feat 23）。本文が在る物は 45 件（40%。fix 30・feat 15）。本文か `CHANGELOG.md` のどちらかに記録が在る物は 78 件（69%）で、どちらにも無い物が 35 件（31%）。上の数え方で 2026-12-06 に打ち直して同じ数が出た。
+- 基準（中身）: 本文の在る 45 件から上の選び方で取った 10 件（c0703b05・a98ae388・19809689・57b2d36d・3861c19b・903ffc05・07acfbe6・c6a00edb・e90e3ec6・48ab31c2）のうち、中身が在る物は 7 件。外れた 3 件は、変えた訳だけの c0703b05（試験の直し）、試験を Linux でも走らせる 19809689、Tach の設定の e90e3ec6。
+
+### 次に測ること
+
+2026-12-20 に、リマインダー（works-dispatch の `--remind` で立てたタスク 20261206-043153-41a4f7）を受けた業務改革の部署が、測る窓で数え、タスク 20261206-042928-8d1492 の依頼元へ `--again`（works-dispatch のオプション。結果報告を返し終えた依頼へ、続きの結果を同じ依頼元へ返す）で返す。直しが 12-06 より後に入ったときは、入った日から 2 週間後へリマインダーを立て直す。測る窓の利用者に効く commit が 30 件より少ないとき（基準は 113 件）は、効いたかを言わずに窓を延ばして立て直す。
+
+- （1）works の外に `CHANGELOG.md` を作り直した・書き足した commit: 消した後は書くと必ず新しく作る（A）ことになるので、`git log origin/main --no-merges --since=<測る窓の始め> --until=<終わり> --diff-filter=A --name-only --format=%h -- "*/CHANGELOG.md" ":!works/"` で数え、念のため `--diff-filter=AM`（M は書き足し）でも数える。効いたとする線は 0 件。測る窓の間に新しく足したプラグインの `CHANGELOG.md` は、新しいプラグインの最初の形として別に書き、0 件の判定からは外す（新しいプラグインに CHANGELOG を作ってよいかは ADR 0079 を読んで添える）。6 本で 1 件でも在れば、その commit の部署と、どの決まりを読んで書いたか（古い決まりを写した文書・スキルが残っていないか）を見て、直す所の受け持ちの担当へ返す。
+- （2）効いたとする線（2 つとも満たす）:
+  - 利用者に効く commit のうち本文が在る割合が、基準の「本文か CHANGELOG のどちらかに記録が在る」69% 以上（CHANGELOG が担っていた記録が本文に移った）。
+  - 本文の在る物から同じ選び方で取った 10 件のうち、中身が在る物が基準と同じ 7 件以上（本文の数だけ増えて中身が薄くなっていない）。
+- 線に届かなければ、本文の無い・中身の無い commit の部署と、部署が commit を書く時に読む文（docs/releasing.md・works-dispatch の役の本文）を見て、決まりの届き方の直しを案にする。
