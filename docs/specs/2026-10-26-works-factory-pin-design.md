@@ -1,5 +1,7 @@
 # 工場の版の自動の上げ（works-factory プラグインの PIN）
 
+**works-factory のプラグインと、この設計の工場の版の見張り（scripts/works-factory-pin.py）は 2026-12-06 に消した（タスク 1e61b2。持ち主が works-factory をやめ、raiki61/works-factory をアーカイブした）。** この文書は記録として書き換えずに残す。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/4edacf7b/works-factory と https://github.com/raiki61/claude-plugins/blob/4edacf7b/scripts/works-factory-pin.py 。
+
 works-factory プラグインの殻（`works-factory/bin/works-factory`）は、工場 raiki61/works-factory の決まった commit（`works-factory/PIN` に書いた 40 桁の sha。以下 PIN）を取ってきて使う。PIN はこれまで手で上げていた（works-factory の窓口が `--ask` で頼み、作業の部署が PIN・CHANGELOG・要ればスキルを直す。受付 20261023-040706-fb72dd・20261023-084220-ad35ba）。持ち主の問い（2026-10-26「常に自動であげれないのか」）を受けて、工場の main が進んで CI が緑になったら上げる頼みが自動で立つ形にした（受付 20261026-055008-8aa008）。その後、持ち主の言葉（2026-10-28「都度最新にできないのかな。自動で。」「いやLLMも要らないような自動のあげかた」）を受けて、スキルに効く変更の照合（3.4）に当たりが無い上げは、作業の部署（AI の会話）を立てずにツールが自分で main に入れる形にした（機械の上げ。3.7。受付 20261027-220658-b1fdf1）。
 
 ## 1. 決め: 工場の CI の緑だけで上げる（案 A）
