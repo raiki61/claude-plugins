@@ -1,25 +1,316 @@
-# works-dispatch のモジュールの依存の向き。決まりは docs/standards/module-boundaries.md の 2〜4、検査は scripts/tach.sh（CI と軽い検査）。
+# works-dispatch のモジュールの依存の向き（Tach の設定。https://github.com/gauge-sh/tach ）。決まりは docs/standards/module-boundaries.md の 2〜4、
+# 検査は scripts/tach.sh（CI と軽い検査。Tach の入った機械だけ）。depends_on に無い先への import を赤にする。
 # モジュールを足す・分けるときは、同じ commit でここに置き場と depends_on を書く（tach sync で写し直さない。崩れた向きもそのまま通るため）。
 #
-# 今書いているのは、タスク管理の芯（dispatch/taskcore/。設計 docs/specs/2026-12-06-task-core-design.md の 7）だけ。
-# - 芯は芯の外を読まない（depends_on が空）。芯から流れ（orders・gitx・herdr など）を import すると赤になる。
-# - 芯の外の 60 余りのモジュール（入口・流れ・フック・ノード）は、まだ [[modules]] に書かず「<root>」（どのモジュールにも入らない
-#   コードの集まり）に置く。root_module = "allow" なので、<root> の import も検査され、<root> が読んでよい先を下の depends_on に書く。
-# - 今在る関数の中の import を含む循環（orders・landing・reorg・wake_hook と、nodes.accounts・wiring）は全部 <root> の中なので、
-#   forbid_circular_dependencies を初めから付ける。<root> を役目のモジュールに分けて循環を解くのは、部品の整理の設計
-#   （docs/specs/2026-12-06-parts-and-boundaries-design.md）の 3〜5 で行う。
+# 置き場は dispatch/ の .py 1 本ずつ（nodes/ の中も 1 本ずつ）と、タスク管理の芯 taskcore/（フォルダごと 1 つ）。
+# 初めの形は 2026-12-06 の import をそのまま写した（タスク 431aaa）。関数の中の import も数える（Tach の既定）。
+# 並びは下の層から上へ（段 N は、段 N より下の置き場だけを読む。循環の組の 4 本の戻りの向きは段の計算から外した）。
+# - 芯（taskcore。設計 docs/specs/2026-12-06-task-core-design.md の 7）は芯の外を読まない（depends_on が空）。
+# - dispatch/vendor/ は attention からの写し（scripts/shared-copies.py が見張る）で、向きの対象から外す。tests/ は Tach の既定で外れる。
+#   exclude を書くと既定が置き換わるので、既定の 5 つも並べる。
+#
+# forbid_circular_dependencies を今は外している（決まり 3）。関数の中の import を含む循環が 2 組在るため:
+# - orders・landing・reorg・wake_hook（orders → landing・reorg・wake_hook と、その 3 本 → orders）
+# - nodes.accounts と wiring
+# 解いて付けるのはタスク 431aaa の続きの commit。
 source_roots = ["dispatch"]
-forbid_circular_dependencies = true
+exclude = ["**/tests", "**/docs", "**/*__pycache__", "**/*egg-info", "**/venv", "dispatch/vendor"]
 # 書いた depends_on のうち使っていない物も赤にする（書いた向きと今の import を揃えたままにする）
 exact = true
+# 置き場に書いていない新しいファイル（<root>）を import したときも赤にする
 root_module = "allow"
 
-# 入口・流れ・フック・ノード（芯の外の全部）
+# 段 0
 [[modules]]
-path = "<root>"
-depends_on = ["taskcore"]
+path = "filex"
+depends_on = []
 
-# タスク管理の芯。I/O を持たず、芯の外を読まない
+[[modules]]
+path = "ghx"
+depends_on = []
+
+[[modules]]
+path = "herdr"
+depends_on = []
+
+[[modules]]
+path = "installed"
+depends_on = []
+
+[[modules]]
+path = "jsonio"
+depends_on = []
+
+[[modules]]
+path = "known_keys"
+depends_on = []
+
+[[modules]]
+path = "limits_entry"
+depends_on = []
+
+[[modules]]
+path = "mdview"
+depends_on = []
+
+[[modules]]
+path = "nodes.batch"
+depends_on = []
+
+[[modules]]
+path = "nodes.bump"
+depends_on = []
+
+[[modules]]
+path = "nodes.fresh"
+depends_on = []
+
+[[modules]]
+path = "nodes.start"
+depends_on = []
+
+[[modules]]
+path = "nodes.tools"
+depends_on = []
+
 [[modules]]
 path = "taskcore"
 depends_on = []
+
+[[modules]]
+path = "terms"
+depends_on = []
+
+[[modules]]
+path = "tierx"
+depends_on = []
+
+[[modules]]
+path = "vscode"
+depends_on = []
+
+# 段 1
+[[modules]]
+path = "claudex"
+depends_on = ["filex"]
+
+[[modules]]
+path = "gitx"
+depends_on = ["filex"]
+
+[[modules]]
+path = "nodes.cost"
+depends_on = ["filex"]
+
+[[modules]]
+path = "nodes.land"
+depends_on = ["known_keys"]
+
+[[modules]]
+path = "nodes.landqueue"
+depends_on = ["filex"]
+
+[[modules]]
+path = "nodes.prs"
+depends_on = ["jsonio"]
+
+# 段 2
+[[modules]]
+path = "nodes.handover"
+depends_on = ["gitx"]
+
+[[modules]]
+path = "ports"
+depends_on = ["claudex", "herdr"]
+
+# 段 3
+[[modules]]
+path = "config"
+depends_on = ["known_keys", "ports"]
+
+[[modules]]
+path = "nodes.clean"
+depends_on = ["filex", "gitx", "ports"]
+
+[[modules]]
+path = "nodes.deliver"
+depends_on = ["filex", "gitx", "ports", "taskcore"]
+
+[[modules]]
+path = "nodes.launch"
+depends_on = ["jsonio", "ports"]
+
+[[modules]]
+path = "nodes.report"
+depends_on = ["jsonio", "ports"]
+
+[[modules]]
+path = "nodes.role"
+depends_on = ["gitx", "known_keys", "ports"]
+
+[[modules]]
+path = "nodes.turn"
+depends_on = ["jsonio", "ports"]
+
+[[modules]]
+path = "nodes.wake"
+depends_on = ["filex", "ports"]
+
+[[modules]]
+path = "rentx"
+depends_on = ["ports"]
+
+[[modules]]
+path = "windows"
+depends_on = ["ports"]
+
+# 段 4
+[[modules]]
+path = "activity"
+depends_on = ["claudex", "herdr", "windows"]
+
+[[modules]]
+path = "health"
+depends_on = ["filex", "nodes.clean", "nodes.start", "nodes.wake", "ports"]
+
+[[modules]]
+path = "limits"
+depends_on = ["config", "filex", "limits_entry"]
+
+[[modules]]
+path = "nodes.assign"
+depends_on = ["config", "filex", "jsonio"]
+
+[[modules]]
+path = "nodes.provision"
+depends_on = ["config", "ghx", "gitx", "jsonio", "ports"]
+
+[[modules]]
+path = "nodes.refresh"
+depends_on = ["nodes.role", "nodes.wake", "ports"]
+
+[[modules]]
+path = "nodes.sessions"
+depends_on = ["config", "gitx", "jsonio", "ports"]
+
+[[modules]]
+path = "nodes.sync"
+depends_on = ["nodes.role"]
+
+[[modules]]
+path = "nodes.tree"
+depends_on = ["filex", "gitx", "known_keys", "nodes.role", "nodes.start", "ports"]
+
+[[modules]]
+path = "rentfx"
+depends_on = ["nodes.wake", "ports", "rentx"]
+
+# 段 5
+[[modules]]
+path = "landing"
+depends_on = ["config", "ghx", "gitx", "nodes.batch", "nodes.bump", "nodes.clean", "nodes.deliver", "nodes.land",
+    "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports"]
+
+[[modules]]
+path = "landorder"
+depends_on = ["config", "filex", "gitx", "nodes.batch", "nodes.land", "nodes.landqueue", "nodes.tree"]
+
+[[modules]]
+path = "nodes.accounts"
+depends_on = ["config", "jsonio", "limits", "ports", "wiring"]
+
+[[modules]]
+path = "refresh_hook"
+depends_on = ["gitx", "nodes.provision", "nodes.refresh", "ports", "windows"]
+
+[[modules]]
+path = "reorg"
+depends_on = ["config", "gitx", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role", "nodes.sync", "nodes.tree",
+    "nodes.wake", "orders", "ports"]
+
+[[modules]]
+path = "role_hook"
+depends_on = ["config", "filex", "gitx", "health", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tree", "ports"]
+
+[[modules]]
+path = "todo"
+depends_on = ["health", "jsonio", "nodes.deliver", "nodes.wake", "taskcore"]
+
+# 段 6
+[[modules]]
+path = "board"
+depends_on = ["mdview", "nodes.deliver", "ports", "taskcore", "todo"]
+
+[[modules]]
+path = "limit_hook"
+depends_on = ["config", "gitx", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.tree", "nodes.wake"]
+
+[[modules]]
+path = "queuerun"
+depends_on = ["gitx", "landorder", "nodes.landqueue"]
+
+[[modules]]
+path = "wake_hook"
+depends_on = ["config", "filex", "gitx", "installed", "nodes.accounts", "nodes.batch", "nodes.deliver", "nodes.land",
+    "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports", "rentx", "role_hook",
+    "windows"]
+
+[[modules]]
+path = "wiring"
+depends_on = ["config", "filex", "ghx", "gitx", "limits", "limits_entry", "nodes.accounts", "nodes.clean", "nodes.cost",
+    "nodes.prs", "ports", "tierx", "vscode"]
+
+# 段 7
+[[modules]]
+path = "orders"
+depends_on = ["config", "filex", "ghx", "gitx", "landing", "nodes.deliver", "nodes.handover", "nodes.land", "nodes.launch",
+    "nodes.provision", "nodes.role", "nodes.sync", "nodes.tools", "nodes.tree", "nodes.wake", "ports", "reorg", "taskcore",
+    "todo", "wake_hook", "windows"]
+
+# 段 8
+[[modules]]
+path = "goals"
+depends_on = ["nodes.deliver", "orders", "ports", "taskcore", "todo"]
+
+[[modules]]
+path = "handover"
+depends_on = ["config", "filex", "gitx", "nodes.deliver", "nodes.handover", "nodes.provision", "nodes.tree", "nodes.wake",
+    "orders", "ports", "reorg", "windows"]
+
+[[modules]]
+path = "move"
+depends_on = ["config", "filex", "gitx", "nodes.accounts", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role",
+    "nodes.wake", "orders", "ports", "role_hook"]
+
+[[modules]]
+path = "reminds"
+depends_on = ["config", "gitx", "nodes.deliver", "nodes.wake", "orders", "ports", "taskcore", "todo"]
+
+[[modules]]
+path = "retire"
+depends_on = ["config", "gitx", "nodes.clean", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.wake", "orders", "ports"]
+
+# 段 9
+[[modules]]
+path = "starts"
+depends_on = ["filex", "gitx", "nodes.deliver", "nodes.role", "nodes.start", "nodes.tree", "orders", "ports", "reminds"]
+
+# 段 10
+[[modules]]
+path = "calls"
+depends_on = ["config", "filex", "gitx", "health", "nodes.clean", "nodes.deliver", "nodes.land", "nodes.role", "nodes.tools",
+    "nodes.tree", "nodes.wake", "orders", "ports", "starts"]
+
+# 段 11
+[[modules]]
+path = "dispatch"
+depends_on = ["board", "calls", "config", "filex", "ghx", "gitx", "goals", "handover", "installed", "jsonio", "landing",
+    "landorder", "limits", "move", "nodes.accounts", "nodes.assign", "nodes.clean", "nodes.cost", "nodes.deliver", "nodes.fresh",
+    "nodes.launch", "nodes.provision", "nodes.prs", "nodes.report", "nodes.role", "nodes.sessions", "nodes.sync", "nodes.tools",
+    "nodes.tree", "nodes.turn", "nodes.wake", "orders", "ports", "queuerun", "reminds", "rentfx", "rentx", "reorg", "retire",
+    "starts", "tierx", "todo", "wiring"]
+
+# 段 12
+[[modules]]
+path = "shape_hook"
+depends_on = ["config", "dispatch", "gitx", "nodes.tree", "ports"]

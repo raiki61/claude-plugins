@@ -48,7 +48,7 @@ rent-or-buy は、この判断を費用だけから出す小さな部品。状�
 
 決まりごとに見る形: 決まり 1 と 2 は構文木を `ast` で全部たどるので、関数や条件の中の import も数える。決まり 1 は `import` と `from ... import` の文を見る（相対の import は同じフォルダのファイルを指す `from .x import y` の形だけで、`from ..x` は禁止）。決まり 2 は `rent_or_buy` に対する `__import__` と `getattr` も見る。決まり 3 は、プラグインの外の、プラグインを置いたリポジトリ（プラグインの 1 つ上のフォルダ）の Python のファイル全部で、import の文と `import_module("...")` を文字列として照合する。見ない形: `rent_or_buy/` の中の `importlib` や `__import__`（決まり 1）、`prompt_cache/` からの `importlib.import_module`（決まり 2）、実行時に文字列を組み立てる import、`exec`・`eval` の中の物。プラグインを単独のリポジトリに移したら、決まり 3 の照合先を新しいリポジトリに向け直す。
 
-フレームワークは入れない。import の向きを守る定番のツールは import-linter の layers の契約（[import-linter: layers](https://import-linter.readthedocs.io/en/stable/contract_types.html#layers)）で、Spring Modulith や Packwerk も同じ種類のツール。どれも数十のモジュールを持つコード向けで、ここは 2 つしかない。決まり 1（標準ライブラリだけを許す一覧）も決まり 3・4 もどのツールでも書けないので、入れても手元の試験は残る。モジュールが 4 つ以上になるか、アルゴリズムを別のリポジトリから使う人が出たら、import-linter に移す。
+2 つのパッケージの間の向き（`prompt_cache` は `rent_or_buy` を読んでよく、逆は無い）と循環の無いことは、このリポジトリのほかのプラグインと同じく、プラグインの直下の `tach.toml` にも書き、CI で Tach（[gauge-sh/tach](https://github.com/gauge-sh/tach)）が見る（リポジトリの `docs/standards/module-boundaries.md`）。決まり 1（標準ライブラリだけを許す一覧）・決まり 2 のうち公開の名前だけを使う所・決まり 3・4 は Tach では書けないので、手元の試験は残る。import-linter の layers の契約（[import-linter: layers](https://import-linter.readthedocs.io/en/stable/contract_types.html#layers)）は使わない。ルートにパッケージしか取れず、このリポジトリのほかのプラグインの平らなスクリプトの並びに当たらない。
 
 ## 3. 中心: decide（`rent_or_buy/`）
 
