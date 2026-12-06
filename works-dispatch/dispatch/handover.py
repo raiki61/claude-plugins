@@ -12,7 +12,7 @@
 - 順番待ち: 前の部署の順番待ちの件を、後継の役の ask_check を通してから後継の順番待ちへ移す（通らない件が 1 つでも在れば移さずに止める）。
 - 保留にしたタスク（--wait --park）: 後継の company.parked へ移す。答えは後継が --deliver --for <タスク番号> で返す。
 - タスク番号・タスクの親子（cause・forwarded の行）・依頼元の属性: 替えない。結果報告の返し先は、依頼元が前の部署で、移すより前に頼んだ物なら、
-  依頼元の受信箱のログの handover の行で後継へ読み替える（orders.deliver_summary）。担当者の検査（役の holders）と結果報告の検査も、読み替えた後の
+  依頼元の受信箱のログの handover の行で後継へ読み替える（delivers.deliver_summary）。担当者の検査（役の holders）と結果報告の検査も、読み替えた後の
   依頼元で見る。読み替えた先がこの部署自身なら送らずに閉じる（status self）。
 - 前の部署が結果報告していないタスクを持つ間は止める（そのタスクは前の部署の会話が結果報告で閉じる。打ち直しの続きでも、前の場所の属性が残っていれば見る）。
 - 移す物（読んだ所と順番待ち）は錠を取る前に読み、錠の中で読み直して替わっていれば止める。続きで、始めた後に積まれた順番待ちの件も
@@ -30,6 +30,8 @@ import filex
 import gitx
 from ports import term
 import orders
+import delivers
+import roster
 import reorg
 import windows
 from nodes import deliver, handover as ho, provision, tree, wake
@@ -172,7 +174,7 @@ def handover(a, ports, cwd):
         return 2
     the_role, notes = orders.shape_role(source, settings, attrs["role"], ports.git)
     queue = wake.queued(inbox, prev["place"]) if prev.get("place") else []
-    bad = orders.gate_queued(queue, the_role, company, source, attrs["name"], ports)
+    bad = delivers.gate_queued(queue, the_role, company, source, attrs["name"], ports)
     if bad:
         print("\n".join(notes + ["止めた: 前の部署の順番待ちに、後継の役が受けないタスクが在る（移さない）"] + [f"  {x}" for x in bad]
                         + ["- その件を前の部署か依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す"]))
@@ -181,7 +183,7 @@ def handover(a, ports, cwd):
     end = _line_end(log, pos)
     copies = _unread(log, end if pos is None else pos, end, names)
     try:
-        _, _, _, _, companies, _, more = orders.survey(a.config, ports)
+        _, _, _, _, companies, _, more = roster.survey(a.config, ports)
         notes += more
     except term.Error as e:
         companies = []
@@ -268,7 +270,7 @@ def _apply(ports, source, inbox, log, hid, row, old, prev, attrs, here, place, m
     names = row["from"].get("names") or []
     # 0. 引き継ぎを始めた後に前の部署の順番待ちに積まれた件は、ここで後継の役の ask_check を通す（通らなければ何も替えずに止める）
     left_queue = wake.queued(inbox, prev["place"]) if prev.get("place") else []
-    bad = orders.gate_queued([q for q in left_queue if q["id"] not in set(row.get("queue") or [])], the_role, company, source,
+    bad = delivers.gate_queued([q for q in left_queue if q["id"] not in set(row.get("queue") or [])], the_role, company, source,
                              attrs["name"], ports)
     if bad:
         return [f"止めた: 引き継ぎ {hid} を始めた後に前の部署の順番待ちに積まれたタスクを、後継の役が受けない（移さない）"] \

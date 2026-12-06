@@ -15,6 +15,7 @@ import os
 import config
 import gitx
 import orders
+import roster
 import todo
 from ports import chat
 from nodes import deliver, wake
@@ -47,7 +48,7 @@ def put(a, ports, cwd):
         print(f"止めた: {cwd} が git でないので、受信箱が決まらない（会社の部署か窓口の場所から打つ）")
         return 2
     sid = chat.session_of(ports.env)
-    name = orders.place_name(cwd, sid, ports)
+    name = roster.place_name(cwd, sid, ports)
     if not name:
         print("止めた: 知らせを受けられるのは名前の有る部署か窓口の会話だけ（待ち受けはそこにだけ張られる）。部署か窓口の場所から打つ")
         return 2

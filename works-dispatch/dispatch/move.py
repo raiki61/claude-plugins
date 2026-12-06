@@ -75,6 +75,7 @@ import config  # noqa: E402
 import filex  # noqa: E402
 import gitx  # noqa: E402
 import orders  # noqa: E402
+import roster  # noqa: E402
 import role_hook  # noqa: E402
 from nodes import accounts, deliver, launch, provision, role  # noqa: E402
 from nodes import wake  # noqa: E402
@@ -175,7 +176,7 @@ def _once(a, ports, cwd, task, token):
     前に書いた待ちの印の字（初めは None）。"""
     common = ports.git.common_dir(cwd)
     try:
-        cfg, accounts_, sessions_, _, companies, settings, notes = orders.survey(a.config, ports)
+        cfg, accounts_, sessions_, _, companies, settings, notes = roster.survey(a.config, ports)
         target = deliver.find_target(companies, gitx.root_of(common) if common else None, a.move)
     except term.Error as e:
         if token:

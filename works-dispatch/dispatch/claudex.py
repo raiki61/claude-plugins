@@ -746,7 +746,7 @@ def transcript(payload):
 
 def payload_of(session, path):
     """会話の id（session）と記録の場所（path）から、フックの入力の形（transcript・session_id で読める物）を作る。フックの入力を
-    持たないコマンド（orders.compact_here の --compact）が、フックと同じ判断の口を使うため。"""
+    持たないコマンド（compacts.compact_here の --compact）が、フックと同じ判断の口を使うため。"""
     return {"session_id": session, "transcript_path": path}
 
 
@@ -892,7 +892,7 @@ _COMMAND_NAME = re.compile(r"<command-name>([^<]*)</command-name>")
 def talk_of(session, home=None):
     """会話の id（session）の記録（アカウントごとの設定のフォルダ〔config_dirs〕の projects/<フォルダ>/<会話の id>.jsonl）のパス。
     同じ id の記録が複数のアカウントに在れば（部署が別のアカウントへ移ると写る）一番大きい物。無ければ None。フックの入力を持たない
-    コマンド（orders.compact_here）が、属性の会話の id から記録を引くのに使う。"""
+    コマンド（compacts.compact_here）が、属性の会話の id から記録を引くのに使う。"""
     if not isinstance(session, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,180}", session):
         return None
     home = home or os.path.expanduser("~")

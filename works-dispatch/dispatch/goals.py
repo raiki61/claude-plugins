@@ -20,7 +20,7 @@ import os
 import re
 import time
 
-import orders
+import roster
 import todo
 from ports import chat
 from nodes import deliver
@@ -76,7 +76,7 @@ def _goal(goals, key, what="目標"):
 
 def _origin(ports, cwd):
     sid = chat.session_of(ports.env)
-    return {"name": orders.place_name(cwd, sid, ports), "session": sid, "place": cwd}
+    return {"name": roster.place_name(cwd, sid, ports), "session": sid, "place": cwd}
 
 
 def _by(a, origin):

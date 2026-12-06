@@ -30,6 +30,7 @@ import filex
 import gitx
 from ports import term
 import orders
+import roster
 import health
 import starts
 from nodes import clean, deliver, land, role, tools, tree, wake
@@ -69,7 +70,7 @@ def _company_root(target, ports, cwd, config_path):
     settings = os.path.dirname(config.path_of(config_path, os.environ))
     if sep and company:
         try:
-            *_, companies, _, _ = orders.survey(config_path, ports)
+            *_, companies, _, _ = roster.survey(config_path, ports)
         except term.Error as e:
             return None, f"{term.NAME} を読めないので会社「{company}」を探せない（{e}）"
         hit = [c for c in companies if c["name"] == company or os.path.basename(os.path.normpath(c["root"])) == company]
@@ -161,7 +162,7 @@ def hand_over(root, company, role_name, tool, value, code, out_tail, ports, a, t
     brief = deliver.put(caller_inbox, f"{ask_id}-call.md", tools.miss_text(role_name, tool, value, code, out_tail))
     to = tool["fallback_role"]
     try:
-        *_, companies, settings, _ = orders.survey(a.config, ports)
+        *_, companies, settings, _ = roster.survey(a.config, ports)
         # 前の役の名前（former_names）を属性に持つ部署にも当たるように、--ask と同じく今の役の名前に引き直して探す
         target = deliver.find_target(companies, root, f"{company}/{to}", None, orders.current_role(settings, ports.git))
     except (term.Error, deliver.DeliverError) as e:

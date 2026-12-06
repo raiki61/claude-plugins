@@ -24,7 +24,7 @@ import limits
 import limits_entry
 import tierx
 import vscode
-from nodes import accounts, clean, cost, prs
+from nodes import clean, cost, prs
 from ports import chat, term
 
 # 手元の herdr の API に要るメソッド（herdr の文書は、手元の版の API を api schema で確かめるよう求めている）。PR を開く道が使う物。
@@ -389,7 +389,7 @@ class Ports:
         return self.git.default_branch(repo.source)
 
     def read_limits(self, limits_dir, names):
-        return accounts.read_limits(limits_dir, names)
+        return limits.read_limits(limits_dir, names)
 
     def refresh_limits(self, cfg, names, force=True, budget=None):
         """名指したアカウントの使用率を API に問い合わせて取り直す（出力 0 トークン。失敗は probe.log）。

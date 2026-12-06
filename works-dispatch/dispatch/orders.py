@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""依頼と結果報告の流れ（会社の形の設計 4.5・4.10 の 3・9.2）。入口の dispatch.py --ask・--deliver と、プラグインの Stop フックから呼ぶ。
+"""依頼の流れ（会社の形の設計 4.5・4.10 の 3・9.2）。入口の dispatch.py --ask ほかと、プラグインの Stop フックから呼ぶ。
 
 dispatch.py の流れの続きで、ノード（nodes/deliver.py ほか）を呼ぶ順をここが持つ。ほかの部署と dispatch.py を同時に直すので、
 ぶつかりを減らすために別のファイルにした。
@@ -10,16 +10,10 @@ dispatch.py の流れの続きで、ノード（nodes/deliver.py ほか）を呼
 いつも順番待ちに積み、待ち受けが居なければ、窓に打たずに部署の会話を attach で戻すか裏で起動し直して、始まりの待ち受けに渡させる
 （queue_ask）。宛先の部署が立っていなければ、--task と同じ道（dispatch._task）で
 立て、最初の文でタスクを渡す。宛先の部署の属性に、受けたタスク（company.ask）と依頼元（company.boss・boss-account・boss-session・
-boss-pane・boss-inbox）を書く。依頼元の名前は、頼んだ場所の名前（company.name。place_name）か、会話の一覧の名前。--forward を添えれば、打った部署か窓口が受けているタスクを、このタスクで回したとして閉じる（forwarded。
+boss-pane・boss-inbox）を書く。依頼元の名前は、頼んだ場所の名前（company.name。roster.place_name）か、会話の一覧の名前。--forward を添えれば、打った部署か窓口が受けているタスクを、このタスクで回したとして閉じる（forwarded。
 回した先はログにだけ書き、依頼元の会話は起動しない）。
 
---deliver <要約のファイル>（deliver）: 部署の場所から、要約の項目がそろっているかを確かめ（欠けていれば送らずに欠けた項目を返す）、
-役に結果報告の検査（会社の形の deliver_check）が在れば走らせ（0 以外で終われば送らずに検査の出力を返す。deliver.gate）、
-依頼元の受信箱に置き、依頼元（「依頼元の会社/company.boss」。引けなければ company.boss-session の会話）の待ち受けが居ればその
-ログに知らせの 1 行を足す。居なければ、窓に打たずに依頼元の会話の宛先へログの知らせを置き、--say と同じに待ち受けに渡させる
-（asker_route・post_to_asker）。属性に結果報告済み（company.delivered）を書く。
---for <タスク番号> を添えれば、--forward で回して閉じたタスクの依頼元（ログの forwarded の行）か、cause 付きの --ask で回した子のタスクの
-元のタスクの依頼元（元のタスクの kind ask の行）へ返し、今受けているタスクは閉じない。
+--deliver <要約のファイル> の流れは delivers.py に在る（循環を解くために分けた。タスク 431aaa）。
 
 `python3 orders.py stop`（stop_hook）: プラグインの Stop フック。部署でない場所では何もしない。
 """
@@ -47,9 +41,10 @@ try:
     import ghx  # noqa: E402
     import gitx  # noqa: E402
     import todo  # noqa: E402
-    from nodes import deliver, handover, land, launch, provision, role, sync, tools, tree, wake  # noqa: E402
+    from nodes import deliver, land, launch, provision, role, sync, tools, tree, wake  # noqa: E402
     from taskcore import ledger, remind, states  # noqa: E402
     from taskcore import goal as G  # noqa: E402
+    import roster  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # Stop のフックはどの会話の終わりにも走るので、古い Python（tomllib の無い 3.10 以前）でも traceback を出さず、短い言葉で
     # 知らせて会話を止めない（終了の値 1 は、Claude Code が会話を止めない誤りとして stderr を見せる）。ターンごとに出さず、
@@ -86,56 +81,6 @@ def own_version():
 for _s in (sys.stdin, sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-
-
-def load_accounts(config_path, notes):
-    """dispatch の設定を読む。(設定か None, アカウントの並び, 設定のパス)。読めなければ既定のアカウント 1 つとして見て、設定のファイルが
-    在れば読めない訳を notes に足す（survey と dispatch.survey_companies の読み方）。"""
-    path = config.path_of(config_path, os.environ)
-    try:
-        cfg = config.load(config_path, os.environ, missing_ok=True)
-    except config.ConfigError as e:
-        if os.path.exists(path):
-            notes.append(f"dispatch の設定を読めないので、既定のアカウント 1 つとして見る（{e}）")
-        return None, (config.Account("default", chat.COMMAND),), path
-    return cfg, cfg.accounts, path
-
-
-def survey(config_path, ports):
-    """herdr に開いている会社と部署を読む（dispatch.survey_companies と同じ読み方）。(設定か None, アカウントの並び, 会話の一覧, ペイン,
-    会社の並び, 設定の置き場, 注記)。herdr を読めなければ term.Error。"""
-    notes = []
-    cfg, accounts_, path = load_accounts(config_path, notes)
-    sessions_ = {}
-    for acc in accounts_:
-        try:
-            sessions_[acc.name] = ports.list_sessions(acc.config_dir, include_done=True)
-        except chat.Error as e:
-            notes.append(f"アカウント {acc.name} の会話の一覧を読めないので、そのアカウントの会話を見ない（{e}）")
-            continue
-        odd = chat.unknown_values(sessions_[acc.name])
-        if odd:
-            notes.append(f"アカウント {acc.name} の会話の一覧（{chat.LIST_COMMAND}）に、読み方を知らない値がある: "
-                         f"{', '.join(f'{k} が {n} 件' for k, n in sorted(odd.items()))}（claudex.py の KNOWN_STATUS・KNOWN_STATE と読む所を見直す）")
-    panes = ports.term.panes()
-    roots = tree.roots(ports.term.workspaces(), panes, ports.common_of,
-                       list(dict.fromkeys(s["cwd"] for items in sessions_.values() for s in items if s.get("cwd"))))
-    settings = os.path.dirname(path)
-    companies = companies_of(roots, panes, sessions_, settings, ports, notes)
-    return cfg, accounts_, sessions_, panes, companies, settings, notes
-
-
-def companies_of(roots, panes, sessions_, settings, ports, notes):
-    """会社のルートの並び（tree.roots）から、会社ごとの部署を組み立てる（tree.build）。worktree を並べられない会社は部署を空にし、
-    訳を notes に足す（survey と dispatch.survey_companies が同じ読み方をする）。"""
-    places_of = {}
-    for root in roots:
-        try:
-            places_of[root] = ports.term.worktrees(root)
-        except term.Error as e:
-            places_of[root] = []
-            notes.append(f"{root}: worktree を並べられない（{e}）")
-    return tree.build(roots, places_of, panes, ports.attrs, lambda root: tree.read_info(root, settings, ports.git), sessions_)
 
 
 def account_of(dept, accounts_):
@@ -181,7 +126,6 @@ FRESH, NEW = role.FRESH, role.NEW
 REVIVE_LOOKS = 20
 
 
-FALLEN = tree.FALLEN   # 会話の一覧の状態のうち、会話が落ちている物
 # attach の画面が終わったときに Claude Code がペインに出す行（「Session cb2d81c3 has exited.」。2.1.301 で見た）
 EXITED = re.compile(r"Session \S+ has exited\.")
 
@@ -221,21 +165,6 @@ def resting_listener(inbox, company_name, entry, ports):
     return wake.addresses(company_name, attrs, gitx.former_names(attrs))
 
 
-def place_name(here, sid, ports):
-    """頼んだ場所の名前（属性 company.name）か None。窓口と部署の待ち受けはこの名前で宛先を受ける（wake_hook.plan）ので、依頼元の
-    名前に会話の一覧の名前より先に使う（一覧の名前は替わりうる。段取りが会話の名前 my-notes-d7 で依頼し、結果報告が待ち受けに届かず
-    窓に打ち込まれた。my_notes のタスク 20261017-032608-18b5f5）。本社（代表の clone）は持ち主のほかの会話も居るので、--desk が書いた
-    会話（company.session）か、その会話の処理（company.pid）の中から頼んだときだけ。窓口が /clear で会話を空にすると会話の id が
-    替わり、待ち受けが company.session を書き直すまでの間は id が合わない（その間のタスクが会話の一覧の名前 my-notes-d7 で依頼元を
-    書き、結果報告が窓に直に打ち込まれ続けた。my_notes のタスク 20261017-054115-5bc0b0）ので、処理でも見る（wake_hook.plan と同じ見分け方）。"""
-    attrs = ports.attrs(here)
-    if not attrs.get("role") or not attrs.get("name"):
-        return None
-    place, common = ports.git.git_dir(here), ports.git.common_dir(here)
-    desk = provision.desk_seat(place, common, attrs)
-    return attrs["name"] if not desk or (sid and attrs.get("session") == sid) or ports.same_process(attrs.get("pid")) else None
-
-
 def own_place(ports, cwd):
     """場所に結び付く口（--deliver・--wait・--rest・--compact・--done と --ask の --forward）が読む部署の場所と、読み替えたときの
     注記（読み替えなければ None）の対。打った場所（cwd）の属性の会話（company.session）が打った会話でなく、同じリポジトリの作業場の
@@ -270,7 +199,7 @@ def live_window(dept, ports):
     pane = deliver.window(dept)
     if pane is None:
         return None
-    if dept.get("state") in FALLEN:
+    if dept.get("state") in roster.FALLEN:
         # 会話の一覧が止まったと言う。裏の処理が止まった後も、窓の attach が「Waking session …」のまま前に残る（Linux で見た。
         # まっさらな環境での 7 回目の試しの 2）ので、窓の前のプロセスだけでは見分けられない
         return None
@@ -530,7 +459,7 @@ def _ask(a, ports, cwd, task, sent, goal=None):
         print(f"止めた: 頼む会話の場所 {cwd} が git でないので、受信箱を置けない（会社の本社か部署の場所から頼む）")
         return 2
     try:
-        cfg, accounts_, sessions_, panes, companies, settings, notes = survey(a.config, ports)
+        cfg, accounts_, sessions_, panes, companies, settings, notes = roster.survey(a.config, ports)
         target = deliver.find_target(companies, gitx.root_of(common), a.ask, a.task, current_role(settings, ports.git), ask=True)
     except term.Error as e:
         print(f"止めた: {term.NAME} を読めない（{e}）")
@@ -585,10 +514,10 @@ def _ask(a, ports, cwd, task, sent, goal=None):
     # 会話の一覧に見えなければ、打った会話の部署の場所（own_place。--forward で閉じるタスクと、このタスクの cause・依頼元をそろえる）
     here = next((s.get("cwd") for items in sessions_.values() for s in items if sid and s.get("sessionId") == sid and s.get("cwd")),
                 None) or own_place(ports, cwd)[0]
-    named = a.from_name or place_name(here, sid, ports)
+    named = a.from_name or roster.place_name(here, sid, ports)
     if not named and sid and not getattr(a, "from_boss", None) and not getattr(a, "tool_boss", None):
         # 会社の形に desk_role が在る会社の本社の会話は、初めて頼むときに窓口に名付ける（reorg.auto_desk。タスク ee7368）
-        import reorg   # reorg は orders を読むので、ここで読む
+        import reorg   # 窓口の名付けは --ask のときだけ要る。Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
         named, more = reorg.auto_desk(a, ports, here, sid, sessions_, cfg, companies)
         notes += more
     account, name = a.from_account or found_account, named or found_name
@@ -1173,7 +1102,7 @@ def nudge(a, ports, cwd):
     部署は戻し（nudge_away）、受けたタスクを結果報告しないまま手の空いた部署には結果報告を促す（nudge_idle）。終了の値を返す。"""
     common = ports.git.common_dir(cwd)
     try:
-        cfg, accounts_, sessions_, panes, companies, settings, notes = survey(a.config, ports)
+        cfg, accounts_, sessions_, panes, companies, settings, notes = roster.survey(a.config, ports)
         target = deliver.find_target(companies, gitx.root_of(common) if common else None, a.nudge, None, current_role(settings, ports.git))
     except term.Error as e:
         print(f"止めた: {term.NAME} を読めない（{e}）")
@@ -1352,7 +1281,7 @@ def _find_queued(ask_id, config_path, ports, cwd, companies=None):
     notes = []
     if companies is None:
         try:
-            companies = survey(config_path, ports)[4]
+            companies = roster.survey(config_path, ports)[4]
         except term.Error as e:
             companies = []
             notes.append(f"{term.NAME} を読めないので、打った場所の会社の順番待ちだけを探した（{e}）")
@@ -1486,7 +1415,7 @@ def withdraw(a, ports, cwd):
     残す。依頼元が中止を頼んだときや、段取りが同じタスクを別の道で出し直したとき）。順番待ちに無ければ、ログがまだ開いていると
     出すタスクを、中止の行を足して閉じる（_withdraw_stray）。終了の値を返す。"""
     try:
-        companies, notes = survey(a.config, ports)[4], []
+        companies, notes = roster.survey(a.config, ports)[4], []
     except term.Error as e:
         companies, notes = [], [f"{term.NAME} を読めないので、打った場所の会社と、そのログがたどれる会社だけを探した（{e}）"]
     item = _find_queued(a.withdraw, a.config, ports, cwd, companies)[0]
@@ -1581,7 +1510,7 @@ def _sender(a, ports, cwd, sessions_):
     アカウントは --from-account、無ければ会話の一覧で引いた物。"""
     sid = chat.session_of(ports.env)
     found_account, found_name = ports.caller(sessions_)
-    name = a.from_name or place_name(cwd, sid, ports) or found_name
+    name = a.from_name or roster.place_name(cwd, sid, ports) or found_name
     return sid, name, {"name": name, "account": a.from_account or found_account, "session": sid, "place": cwd}
 
 
@@ -1649,7 +1578,7 @@ def note(a, ports, cwd):
         print(f"止めた: 打った場所 {cwd} が git でないので、受信箱を置けない（会社の本社か部署の場所から打つ）")
         return 2
     try:
-        cfg, accounts_, sessions_, panes, companies, settings, notes = survey(a.config, ports)
+        cfg, accounts_, sessions_, panes, companies, settings, notes = roster.survey(a.config, ports)
     except term.Error as e:
         print(f"止めた: {term.NAME} を読めない（{e}）")
         return 1
@@ -1905,7 +1834,7 @@ def say(a, ports, cwd):
         print(f"止めた: 打った場所 {cwd} が git でないので、受信箱を置けない（会社の本社か部署の場所から打つ）")
         return 2
     try:
-        cfg, accounts_, sessions_, panes, companies, settings, notes = survey(a.config, ports)
+        cfg, accounts_, sessions_, panes, companies, settings, notes = roster.survey(a.config, ports)
         company, dept = _say_target(a, ports, cwd, cfg, companies, settings)
     except term.Error as e:
         print(f"止めた: {term.NAME} を読めない（{e}）")
@@ -2053,56 +1982,6 @@ def rest_here(a, ports, cwd):
     print("区切りと印した。このターンの終わりに、窓の入力フィールドが空なら、機械がこの会話の窓に /clear を打って空にする"
           "（空にした後の会話の始まりに役の本文が足される。会社の形の起動の設定が起動したときと違えば、/clear の代わりに"
           "その設定で起動し直す）。人がこの会話に打つと印が外れる")
-    return 0
-
-
-def compact_here(a, ports, cwd, judge=None, find=None):
-    """--compact [焦点]。部署か窓口の会話が、同じ仕事の前の部分が済み、続きは要約で足りるので、ここで compact してよい区切りだと印す（属性
-    company.compact に場所の会話の id、company.compact-focus に焦点）。印す前に、compact の費用の元が取れるかをその場で判断する（計画
-    docs/specs/2026-10-25-compact-restart-plan.md の 4.2。wake_hook.mark_judge。会話の記録は属性の会話の id から全アカウントの記録を引く
-    〔chat.talk_of〕。借りるか買うかの部品の判断で、部品が無ければ文脈が COMPACT_FLOOR トークン以上か）。取れないと見たら印を書かず、
-    このまま続けて次の区切りで改めて打ってよいと返す。取れると見たか、記録を読めずに決められないときは印を書き、このターンの終わりに
-    待ち受け（wake_hook.py）が、窓の入力フィールドが空なら、窓に /compact <焦点> を打ち、compact の後の会話の始まりの待ち受けが印を外して、
-    会話に続きをさせる 1 行を渡す。判断は受信箱のログに compact の行で残す（計画の 6 の足す 7）。--rest と違い、結果報告していないタスクが在っても
-    印せる（タスクの途中の区切りのための口）。区切りかどうかとどの役が打つかは、会社の形の役の本文の決まりで判断する（ここでは決めない）。
-    人がその会話に打つと印が外れる。終了の値を返す。judge・find は試験が差し替える口（mark_judge・chat.talk_of。find は会話の id とホームのフォルダを受ける）。"""
-    attrs = ports.attrs(cwd)
-    if not attrs.get("role") or not attrs.get("name"):
-        print(f"止めた: {cwd} は部署でも窓口でもない（git の設定 company.role と company.name が無い）。compact の区切りは部署か窓口の場所で印す")
-        return 2
-    if not attrs.get("session"):
-        print(f"止めた: {cwd} の属性に会話の id（company.session）が無く、印がこの会話の物かを待ち受けが見分けられない")
-        return 2
-    focus = " ".join((a.compact or "").split())
-    common = ports.git.common_dir(cwd)
-    inbox = deliver.inbox_of(common)
-    import wake_hook   # 判断の口は待ち受けと同じ物を使う。読むのは --compact のときだけ（ほかのコマンドの起動を重くしない）
-    try:
-        talk = (find or chat.talk_of)(attrs["session"], ports.env.get("HOME"))
-        judged = (judge or wake_hook.mark_judge)(cwd, attrs, talk)
-    except Exception as e:   # 会社の形や記録が読めないなどで判断が落ちても、決められないときと同じく印を書く（計画の 4.2）
-        judged = {"worth": None, "context": None, "spent": None, "compact_cost": None, "reason": None, "why": f"判断できない（{e}）"}
-    row = {k: judged.get(k) for k in ("worth", "context", "spent", "compact_cost", "reason", "why")}
-    got = {"cwd": cwd, "session": attrs["session"], "inbox": inbox}
-    if judged["worth"] is False:   # 待ち受けが keepalive の時刻の判断で付けた印と控えは残す（それはそれで次のターンの終わりに打つ）
-        wake_hook.compact_log(got, attrs, status="declined", **row)
-        print(f"まだ compact の費用の元が取れない（{judged['why']}）。印を付けなかったので、このまま続けて、次の区切りで改めて打ってよい")
-        return 0
-    try:
-        provision.mark(cwd, gitx.root_of(common), {wake.COMPACT: attrs["session"], wake.COMPACT_FOCUS: focus or None},
-                       ports.git)
-    except (gitx.GitError, OSError) as e:
-        print(f"止めた: compact の区切りの印を書けなかった（{e}）")
-        return 1
-    with contextlib.suppress(OSError):   # 待ち受けが費用の判断で付けた印の控えを消す（この印は会話が付けた物として扱わせる）
-        wake.compact_forget(inbox, ports.git.git_dir(cwd))
-    wake_hook.compact_log(got, attrs, status="marked", **row)
-    seen = ("compact の費用の元が取れると見たので" if judged["worth"]
-            else f"compact の費用の元が取れるかを決められなかった（{judged['why']}）。決められないときは印を付けるので")
-    print(f"{seen}、compact の区切りと印した。このターンの終わりに、窓の入力フィールドが空なら、機械がこの会話の窓に "
-          f"{chat.COMPACT}{' ' + focus if focus else ''} を打ち、完了したら続きをさせる 1 行をこの会話に渡す（打てなかったときは、"
-          "compact せずに訳を添えた 1 行を渡す）。ここでターンを終える。止まる前のフックは、このターンの終わりに結果報告を促さない。続きに要ることで、"
-          "焦点に書けない長いものは、このターンを終える前にファイルに書いておく。人がこの会話に打つと印が外れる")
     return 0
 
 
@@ -2411,443 +2290,6 @@ def fold_line(ask):
     # terms: english-begin
     return f"Ask {ask} is delivered and its branch is in main. Run --done unless you are in a talk with the owner."
     # terms: english-end
-
-
-def forwarded_ask(inbox, ask_id):
-    """--deliver --for の引き当て: 受信箱のログから、回した元のタスク（id）か回した先のタスク（child）が ask_id の forwarded の行の
-    最後の 1 件。無ければ None。"""
-    rows = [r for r in deliver.records(inbox) if r.get("kind") == "forwarded" and ask_id in (r.get("id"), r.get("child"))]
-    return rows[-1] if rows else None
-
-
-def caused_ask(rows, ask_id):
-    """--deliver --for の 2 つ目の引き当て: cause 付きの --ask で回した子のタスク（受けたタスクを閉じずに、未解決の質問などをほかの部署へ
-    回した物）。ask_id が子の番号（kind ask の行の id）か、子を出した元の番号（その行の cause）なら、子の行の cause_boss（--ask が
-    書く）か、それが無ければ元の番号の kind ask の行（依頼元の受信箱のログに在る。依頼元が部署でない会話でも、別の会社でも在る）から
-    依頼元を組み立て、forwarded の行と同じ形（id と boss）で返す。無ければ None。rows は会社をまたいでたどったログの行（todo.inboxes_from）。"""
-    asks = [r for r in rows if r.get("kind") == "ask" and r.get("cause")]
-    # 子の番号に当たる行を先に見る（cause で当てると、子がさらに回した孫の行を拾う）。同じタスク番号の行が何本も在れば最初の行
-    # （--take で回し直した行は、回し直した部署が受けているタスクを cause に書く）
-    children = [r for r in asks if r.get("id") == ask_id] or [r for r in asks if r.get("cause") == ask_id]
-    if not children:
-        return None
-    origin = children[0]["cause"]
-    if isinstance(children[0].get("cause_boss"), dict):
-        return {"id": origin, "boss": children[0]["cause_boss"], "from": children[0].get("from")}
-    # cause_boss を書く前の版の行: 元のタスクの行の依頼元（ログの行のファイルの置き場や作業場からたどれた受信箱に在る物だけ）
-    asks = [r for r in rows if r.get("kind") == "ask" and r.get("id") == origin and r.get("file") and r.get("from")]
-    if not asks:
-        return None
-    sender = asks[-1]["from"]
-    return {"id": origin, "from": children[0].get("from"),
-            "boss": {"name": sender.get("name"), "session": sender.get("session"), "account": sender.get("account"),
-                                   "pane": None, "inbox": os.path.dirname(asks[-1]["file"])}}
-
-
-def sent_elsewhere(record, rows, ask_id, attrs, top):
-    """--deliver --for で引き当てた行（forwarded の行か、cause 付きの子のタスクの行）を書いたのがこの部署でなければ、止める訳を返す。
-    この部署なら None。この部署かは、行の from の名前が属性 company.name か前の名前（company.former-names。--handover で継いだ名前も
-    入る）と同じか、from の場所がこの作業場（top）の中かで見る（from の無い前の版の行は通す）。ほかの部署が回したタスク番号を --for に渡すと、その部署の依頼元へ届く（2026-10-18 の割り振り。点検から
-    受けたタスク 481db2 の要約を --for 481db2 で返そうとし、届け先が割り振り自身に決まった。my_notes の段取りのタスク b54685）。"""
-    sender = record.get("from")
-    if not isinstance(sender, dict):
-        return None
-    if attrs.get("name") and sender.get("name") in [attrs["name"]] + gitx.former_names(attrs):
-        return None
-    place = sender.get("place")
-    if place and top and (os.path.normpath(place) == os.path.normpath(top)
-                          or os.path.normpath(place).startswith(os.path.normpath(top) + os.sep)):
-        return None
-    lines = [f"止めた: タスク番号 {ask_id} を回したのはこの部署（{attrs.get('name') or top}）でなく {sender.get('name') or place or '-'}。--for は、"
-             "この部署が回したタスクの答えを、この部署の依頼元へ返す口。この部署が受けたタスクの答えは、そのタスクを受けている間に --for を"
-             "付けずに --deliver で返す"]
-    done = [r for r in rows if states.is_report(r) and r["ask"] == ask_id]
-    if done:
-        lines.append(f"- タスク番号 {ask_id} は、{(done[-1].get('from') or {}).get('name') or '-'} が結果報告 {done[-1].get('id')} で返して閉じている。"
-                     "この要約は送らない")
-    return "\n".join(lines)
-
-
-def delivered_already(attrs):
-    """今受けているタスク（company.ask）を結果報告した後に、--again も --for も無く --deliver を打ったときの、止める訳。前は黙って同じタスク番号へ
-    2 通目を送り、ほかのタスクの要約が完了したタスクの結果報告として依頼元に届いた（2026-10-18 の割り振り。タスク番号 311e99 の結果報告の 26 秒後に、
-    別のタスク 481db2 の要約を --for を付けずに送った。my_notes の段取りのタスク b54685）。"""
-    ask = attrs["ask"]
-    inbox = attrs.get("boss-inbox")
-    if inbox and os.path.isdir(inbox) and any(r.get("kind") == "forwarded" and r.get("id") == ask for r in deliver.records(inbox)):
-        return (f"止めた: 今のタスク（タスク番号 {ask}）は --forward で回して閉じた。回した先の結果か問いを返すなら --for {ask} を付けて打ち直す"
-                "（--again は要らない）")
-    lines = [f"止めた: 今のタスク（タスク番号 {ask}）はもう結果報告した。この要約がそのタスクの続き（結果報告の後に出た、判断の要ること・直し）なら、"
-             "下のタスクの本文と送った要約を見比べてから --again を付けて打ち直す。ほかのタスクの答えなら、そのタスク番号を --for に渡す"
-             "（この部署が --forward で回して閉じたタスクか、この部署がタスクを受けている間に --ask で回したタスク）。この部署が前に受けたタスクの要約は送らない"
-             "（そのタスクは、受けていた間の結果報告か、回した先の部署の結果報告で閉じている）"]
-    if inbox and os.path.isdir(inbox):
-        body = os.path.join(inbox, f"{ask}-ask.md")
-        if os.path.isfile(body):
-            lines.append(f"- タスクの本文: {body}")
-        sent = [r for r in deliver.records(inbox) if states.is_report(r) and r["ask"] == ask and r.get("file")]
-        if sent:
-            lines.append(f"- 送った要約: {sent[-1]['file']}")
-    return "\n".join(lines)
-
-
-def for_attrs(attrs, record):
-    """回して閉じたタスクへ結果報告するときの属性: 受けたタスクと依頼元を forwarded の行の物に替える（ほかの属性は今の場所の物）。"""
-    return {**attrs, "ask": record["id"], **{k: (record.get("boss") or {}).get(f) for k, f in BOSS_FIELDS.items()}}
-
-
-def ledger_asks(attrs, ports, cwd):
-    """ログの、届いたタスクと閉じていないリマインダーの番号の集まり（結果報告の未解決の質問の担当者を確かめる）。打った場所の会社と依頼元の
-    受信箱から、--todo と同じく行が指すほかの会社の受信箱へたどる（ほかの会社に回したタスクも担当者に書ける）。届かなかったタスク（failed）は
-    --todo が閉じた物と見て追わないので入れない。リマインダーは、後でしか起きない事を追う疑問の担当者に書け、閉じるまで --todo が
-    続きとして追う。閉じたリマインダーは追う物が無いので入れない（my_notes のタスク 20261020-195701-cbef3b）。"""
-    common = ports.git.common_dir(cwd)
-    starts = ([deliver.inbox_of(common)] if common else []) + ([attrs["boss-inbox"]] if attrs.get("boss-inbox") else [])
-    rows = todo.inboxes_from(starts, ports.git.common_dir)[1]
-    view = ledger.build(rows, reminders=remind.project(rows))
-    return ({i for i, t in view["tasks"].items() if t["state"] != "failed"}
-            | {i for i, r in view["reminders"].items() if not r["closed"]})
-
-
-def deliver_summary(a, ports, cwd):
-    """--deliver。終了の値を返す（2 は要約の項目が足りず送らなかった）。--for <タスク番号> なら、--forward で回して閉じたタスクか、cause
-    付きの --ask で回した子のタスクの元のタスクの依頼元へ返し、今受けているタスク（company.ask）は閉じない。"""
-    attrs = ports.attrs(cwd)
-    if not attrs.get("role"):
-        print(f"止めた: {cwd} は部署でない（git の設定 company.role が無い）。結果報告は頼まれた部署の場所から返す")
-        return 2
-    for_ask = getattr(a, "for_ask", None)
-    mine = attrs   # この部署の属性（--for でタスクと依頼元を替える前の物）
-    shelved = next((p for p in parked_of(attrs) if p["id"] == for_ask), None) if for_ask else None
-    if shelved:
-        # 保留にしたタスク（--wait --park）へ返す: タスクと依頼元を保留の件の物に替える（今受けているタスクは閉じない）
-        attrs = {**attrs, "ask": shelved["id"], **{k: shelved.get(k) for k in BOSS_KEYS}}
-    elif for_ask:
-        common = ports.git.common_dir(cwd)
-        record = forwarded_ask(deliver.inbox_of(common), for_ask) if common else None
-        rows = todo.inboxes_from([deliver.inbox_of(common)], ports.git.common_dir)[1] if common else []
-        if not record and common:
-            record = caused_ask(rows, for_ask)
-            why = record and sent_elsewhere(record, rows, for_ask, attrs, ports.git.toplevel(cwd) or cwd)
-            if why:
-                print(why)
-                return 2
-            if record and record["id"] not in deliver.closed_ids(rows):
-                # 依頼元への知らせの行は元の番号を閉じたと読まれる。元のタスクを受けている部署がまだ結果報告していないなら、その結果報告で返す
-                print(f"止めた: タスク番号 {for_ask} の元のタスク（タスク番号 {record['id']}）がまだ結果報告されていない。--for は元のタスクを結果報告した後に"
-                      "届いた子のタスクの答えを返す口なので、答えは元のタスクの結果報告に含めて返す")
-                return 2
-        if not record:
-            print(f"止めた: タスク番号 {for_ask} を回した行がログに無い（この会社の受信箱の kind forwarded の行も、cause 付きの kind ask の行と"
-                  "その元のタスクの行も無い）。--for には、--ask … --forward で回した元の番号か回した先の番号、または cause 付きの --ask で"
-                  "回した子の番号かその元の番号を渡す")
-            return 2
-        why = sent_elsewhere(record, rows, for_ask, attrs, ports.git.toplevel(cwd) or cwd)   # forwarded の行（cause の子は上で見た）
-        if why:
-            print(why)
-            return 2
-        attrs = for_attrs(attrs, record)
-    elif not attrs.get("ask") and parked_of(attrs):
-        print("止めた: 今受けているタスクが無い。保留にしたタスク（" + "、".join(p["id"] for p in parked_of(attrs))
-              + "）へ返すなら、その番号を --for に渡す")
-        return 2
-    elif attrs.get("ask") and attrs.get("delivered") == attrs["ask"] and not getattr(a, "again", False):
-        print(delivered_already(attrs))
-        return 2
-    try:
-        text = sys.stdin.read() if a.deliver == "-" else \
-            pathlib.Path(os.path.expanduser(a.deliver)).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as e:
-        print(f"止めた: 要約のファイルを読めない（{e}）")
-        return 2
-    def refuse(lines):
-        """要約を送らずに止まる（直しと打ち直しを分けさせる REDO を最後の行に出す）。"""
-        print("\n".join(lines + [deliver.REDO]))
-        return 2
-
-    common = ports.git.common_dir(cwd)
-    settings = os.path.dirname(config.path_of(a.config, os.environ))
-    the_role, problems = shape_role(gitx.root_of(common) if common else None, settings, attrs["role"], ports.git)
-    required = deliver.required_items(the_role)
-    data, body, bad = deliver.front(text)
-    bad += deliver.front_problems(data, deliver.DELIVER_FIELDS)
-    items = deliver.parse(body, set(required) | set(deliver.DEFAULT_ITEMS))
-    if deliver.PREAMBLE in items:
-        bad.append("最初の見出しの前に字がある（どの項目にも入らないので送れない）。見出しの下に移す")
-    if deliver.OPEN in items:
-        bad.append(deliver.OPEN_IN_BODY)
-    if deliver.REVIEW in items and (deliver.REVIEW in required or "review" in data):
-        bad.append(deliver.REVIEW_IN_BODY)   # 「見直し」を求めない役が、決まった項目の外の見出しとして書いた物は通す
-    if bad:
-        return refuse(["送らなかった: 要約の頭書き（機械が読むフィールド）か見出しの形が違う"] + [f"  {x}" for x in bad] + [deliver.DELIVER_FORMAT])
-    questions = data.get("open")
-    if questions is not None:
-        items[deliver.OPEN] = deliver.render_open(questions)
-    review = data.get("review")
-    if review is not None:
-        items[deliver.REVIEW] = deliver.render_review(review)
-    branch = ports.branch(cwd)
-    if deliver.BRANCH_ITEM in required and not items.get(deliver.BRANCH_ITEM) and branch:
-        items[deliver.BRANCH_ITEM] = branch
-    missing = deliver.check(items, required)
-    notes = list(problems)
-    why = gate_keys(the_role, "送らなかった")
-    if why:
-        return refuse(notes + [f"送らなかった: {why}"])
-    if missing:
-        return refuse(notes + ["送らなかった: 要約に足りない項目がある: " + "、".join(missing),
-                               f"- 必須の項目（{attrs['role']}）: " + "・".join(required)
-                               + f"。{deliver.OPEN}の外は見出し（## 結論）で書く。結論は 3 行以内、決め手には原典の URL",
-                               deliver.DELIVER_FORMAT])
-    inbox = attrs.get("boss-inbox")
-    heir = handover.successor(deliver.records(inbox), {"name": attrs.get("boss"), "session": attrs.get("boss-session"),
-                                                       "account": attrs.get("boss-account"), "pane": attrs.get("boss-pane")},
-                              attrs.get("ask")) if inbox and os.path.isdir(inbox) else None
-    if heir and heir.get("path") and os.path.isdir(heir["path"]):
-        heir = handover.renamed(heir, ports.attrs(heir["path"]))   # 後継が後で名前を替えていれば、今の名前で返して検査する
-    if heir:
-        # 依頼元の部署が --handover で受け持ちを移した: 後継へ返す（前の会話の窓に打ち込まない。nodes/handover.py）。担当者の検査と
-        # 結果報告の検査より前に読み替える（依頼元が持つ疑問は後継が持つ。--for・保留のタスクへの返しも、タスクと依頼元を替えた後に読み替える）
-        notes.append(f"依頼元 {attrs.get('boss') or '-'} は引き継ぎ {heir['via']} で {heir['name']} へ移ったので、{heir['name']} へ返す")
-        attrs = {**attrs, "boss": heir["name"], "boss-session": heir["session"], "boss-account": heir["account"],
-                 "boss-pane": heir["pane"]}
-    relays = (the_role or {}).get("holders")
-    if relays is not None:
-        # 後継が中継の会話（holders）でも、移すより前に前の部署が頼んだこのタスクでは依頼元として担当者に書ける（ほかのタスクでは書けない）
-        own = [r for r in relays if not heir or r != heir["name"]]
-        bad = deliver.holder_problems(questions, own, attrs.get("boss")) + deliver.unsure_problems(items)
-        if not bad and any(deliver.ASK_ID.fullmatch((q.get("holder") or "").strip()) for q in questions or []):
-            bad = deliver.unknown_asks(questions, ledger_asks(attrs, ports, cwd))
-        if bad:
-            return refuse(notes + ["送らなかった: 未解決の質問の担当者が足りない（役の holders の検査）"] + [f"  {x}" for x in bad]
-                          + [deliver.DELIVER_FORMAT])
-    check = (the_role or {}).get("deliver_check")
-    if check:
-        place = ports.git.toplevel(cwd) or cwd
-        code, out = deliver.gate(check, place, {"role": attrs["role"], "ask": attrs.get("ask"), "boss": attrs.get("boss"),
-                                                "branch": branch, "place": place,
-                                                "items": items, "open": questions or [], "summary": deliver.summary_text(items, required),
-                                                "version": own_version()},
-                                 subprocess.run)
-        if code != 0:
-            return refuse(notes + [f"送らなかった: 結果報告の検査が通らなかった（終了の値 {code}）: {check}"]
-                          + [f"  {x}" for x in out.splitlines()]
-                          + [f"- 検査の台本 {x} がこの作業場に無い（会社の形は origin のメインブランチから読むが、検査は作業場で走る）。"
-                             "ブランチをメインブランチの上にリベースしてから（git fetch origin && git rebase origin/main）打ち直す"
-                             for x in deliver.absent_files(check, place)]
-                          + [f"- 検査は会社の形の役 {attrs['role']} の deliver_check。上の訳を直す"])
-        notes.append(f"結果報告の検査が通った: {check}")
-    if common and inbox and to_self(mine, attrs, deliver.inbox_of(common)):
-        return deliver_self(a, ports, cwd, mine, attrs, for_ask, shelved, branch, items, required, questions, review, notes)
-    to, heard = listener(inbox, inbox and inbox_company(inbox, settings, ports.git), attrs.get("boss"))
-    if not heard and inbox and attrs.get("boss-session"):
-        # 依頼元の名前で待ち受けが引けない（前の版は会話の一覧の名前を依頼元に書いた。place_name）: 頼んだ会話の id で引く
-        heard = wake.listening_session(inbox, attrs["boss-session"])
-        to = heard["names"][0] if heard else to
-    gone = False   # 依頼元の会話が終わった（窓も会話の一覧の生きた会話も無い）
-    route = None   # 待ち受けの居ない、生きた依頼元の会話へ知らせを置く先（asker_route）
-    accounts_ = sessions_ = None
-    if heard:
-        # 依頼元の待ち受けが居る: herdr の窓を探さない（知らせはログの 1 行で届く）
-        sid, pane, how = attrs.get("boss-session"), None, f"{to} の待ち受けが会話を再開させる"
-    else:
-        try:
-            _, accounts_, sessions_, panes, companies, _, more = survey(a.config, ports)
-        except term.Error as e:
-            print(f"止めた: {term.NAME} を読めない（{e}）")
-            return 1
-        notes += more
-        sid, entry = deliver.boss_session(attrs, sessions_)
-        if not inbox and entry and entry.get("cwd"):
-            boss_common = ports.git.common_dir(entry["cwd"])
-            inbox = deliver.inbox_of(boss_common) if boss_common else None
-        if not inbox:
-            print("\n".join(notes + ["止めた: 依頼元の受信箱が分からない（属性 company.boss-inbox が無く、依頼元の会話も一覧に見えない）"]))
-            return 1
-        pane, how = deliver.boss_window(attrs, sid, entry, panes, companies)
-        living = [s for items in sessions_.values() for s in items if s.get("sessionId") == sid and s.get("state") not in FALLEN]
-        names = resting_listener(inbox, inbox_company(inbox, settings, ports.git), entry if living else None, ports)
-        if names:
-            # 依頼元の会話はターンの途中で、その場所に待ち受けの居た跡が在る: 人の文で始まったターンの途中で待ち受けが止まっているだけ。
-            # 窓に打ち込まず（持ち主の入力に割り込む）、ログに置いてターンの終わりに張り直した待ち受けに渡させる（--ask・--note と
-            # 同じ見分け。2026-10-20 に works-factory-co の工場窓口で、結果報告が持ち主の入力として窓に打ち込まれた）
-            to = to if to in names else names[0]
-            heard, pane, how = True, None, f"{to} の待ち受けがターンの終わりに渡す"
-        elif pane is None and attrs.get("boss") and sid and not living:
-            # 依頼元の会話が終わった（窓が無く、会話の一覧にも居ないか止まっている）: 依頼元の名前に宛てた知らせをログに置き、結果報告済みにする。
-            # 会話が生きているときは下の else（窓に打たず、依頼元の宛先へ知らせを置く）。待ち続けても終わった会話の窓は開かず、部署は次のタスクを受けられないまま止まる（2026-10-17 の点検。依頼元 my-notes-ad が終わり、
-            # 順番待ちが 5 時間渡らなかった）。依頼元の名前の待ち受けが後で張られれば、ログの知らせで起きる
-            to, gone = wake.address(inbox_company(inbox, settings, ports.git), attrs["boss"]), True
-        else:
-            # 依頼元の会話は生きているが、待ち受けが居ない: 窓に打たず（持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送って
-            # ほしい」。タスク番号 9dccfe・d70b23・7714db）、--say と同じに依頼元の宛先へログの知らせを置き、待ち受けに渡させる（_say_handoff）
-            # 知らせを置けば結果報告済みにする（--say と同じく、置いた知らせは後で張られる待ち受けが渡すので、渡し方〔戻す・起動し直す〕が
-            # 今できなくても打ち直しは要らない。渡し方はログの detail に残る）。依頼元の名前も無いときだけ結果報告済みにしない
-            route = asker_route(sid, entry, companies, ports)
-            if route:
-                to, how = route["to"], None
-            elif to:
-                # 待ち受けの張られない会話（役の無い本社の会話・部署の一覧に見えない会話）: 依頼元の名前に宛てて置き、結果報告済みにする
-                gone, how = True, (f"依頼元の会話には待ち受けが張られない（役の無い本社の会話か、{term.NAME} の部署の一覧に見えない会話）" if sid
-                                   else "依頼元は会話でなく名前だけ（機械のツールの役か、開いていない窓口）なので、待ち受けが張られない")
-            else:
-                how = f"{how}。依頼元の名前（company.boss）も無いので、知らせの宛先を作れない"
-    ask_id = attrs.get("ask")
-    sender = attrs.get("name") or os.path.basename(os.path.normpath(cwd))
-    file_id = deliver.new_id(ports.now())   # 結果報告ごとに別のファイル（打ち直しで前の要約を消さない）
-    target = os.path.join(inbox, f"{file_id}-deliver.md")
-    line = deliver.deliver_line(ask_id, sender, branch, items, required, target)
-    if a.dry_run:
-        if heard:
-            where = how
-        elif route:
-            where = f"{to} への知らせをログに置く（窓には打たない。待ち受けが居ないので、{route_plan(route, pane)}）"
-        else:
-            where = f"窓なし（{how}）" + (f"。{to} への知らせをログに置く" if gone else "")
-        print("\n".join(notes + [f"送り先: {attrs.get('boss') or '-'}  {where}", f"受信箱: {target}",
-                                 f"会話に渡す 1 行: {line}"]))
-        return 0
-    path = deliver.put(inbox, os.path.basename(target), deliver.summary_text(items, required))
-    if heard:
-        deliver.log(inbox, wake.notice(to, ask_id, "deliver", path, line, ports.now()))
-        status, detail = "sent", how
-    elif gone:
-        deliver.log(inbox, wake.notice(to, ask_id, "deliver", path, line, ports.now()))
-        status, detail = POSTED, f"{how}。{to} への知らせをログに置いた（依頼元の待ち受けが張られたら届く）"
-    elif route:
-        status, detail = "sent", post_to_asker(route, ask_id, path, line, pane, accounts_, ports, sessions_, notes)
-    else:
-        status, detail = "failed", how
-    deliver.log(inbox, {"id": file_id, "kind": "deliver", "ask": ask_id, "at": ports.now(), "status": status, "detail": detail,
-                        "from": {"name": attrs.get("name"), "account": attrs.get("account"), "session": attrs.get("session"),
-                                 "branch": branch, "place": cwd},
-                        "to": {"name": attrs.get("boss"), "account": attrs.get("boss-account"), "session": sid, "pane": pane,
-                               "wake": to if heard or route or status == POSTED else None},
-                        "file": path, "holders": deliver.holders_of(questions), "review": review,
-                        **for_fields(for_ask, shelved)})
-    if status in ("sent", POSTED):
-        notes += closed_marks(cwd, common, mine, ask_id, for_ask, shelved, ports)
-    if common:
-        notes += follow_main(gitx.root_of(common), settings, attrs.get("role"), ports.git)
-    if status == POSTED:
-        notes.append("依頼元の会話が見つからないか、待ち受けが張られない会話なので、要約と知らせを依頼元の受信箱に置いて結果報告済みにした（次のタスクを受けられる）。"
-                     "依頼元の代わりに読む人（窓口など）が要れば、受信箱のログのこの行から要約を渡す")
-    elif status != "sent":
-        notes.append("要約は受信箱に置いたが、依頼元に知らせられなかったので結果報告済みにしない。依頼元が分かる形（依頼元の会話が一覧に見える・依頼元の名前が在る）になったら打ち直す")
-    print("\n".join(notes + [f"結果報告 {file_id} → {attrs.get('boss') or '依頼元'}  {status}" + (f"（{detail}）" if detail else ""),
-                             f"- 要約: {path}"]))
-    return 0 if status in ("sent", POSTED) else 1
-
-
-def gate_queued(queue, the_role, company, root, name, ports):
-    """順番待ちの件（wake.queued の並び）を、受ける部署（会社 company の name）の役の ask_check で確かめる（--ask と同じ検査を、
-    --handover が後継の役で回す）。通らない件の訳の並び。"""
-    check = (the_role or {}).get("ask_check")
-    if not check or not queue:
-        return []
-    bad = []
-    try:
-        with tools.place(root, ports.git) as (place, _):
-            for q in queue:
-                try:
-                    with open(q["file"], encoding="utf-8") as f:
-                        body = f.read()
-                except (OSError, KeyError, TypeError) as e:
-                    bad.append(f"順番待ちの {q.get('id')} の本文を読めない（{e}）")
-                    continue
-                data = deliver.front(body)[0]
-                code, out = deliver.gate(check, place, {"to": f"{company}/{name}", "role": the_role.get("name"), "body": body,
-                                                        "ask": q["id"], "type": deliver.ask_type_of(data),
-                                                        "from": (q.get("marks") or {}).get("boss-session"),
-                                                        "version": own_version()}, subprocess.run)
-                if code != 0:
-                    bad.append(f"順番待ちの {q['id']} が後継の役の ask_check（{check}）を通らない（終了の値 {code}）: "
-                               + " / ".join(out.splitlines()[-3:]))
-    except (gitx.GitError, OSError) as e:
-        bad.append(f"後継の役の ask_check を走らせる場所を作れなかった（{e}）")
-    return bad
-
-
-SELF = "self"   # 結果報告のログの status: 依頼元がこの部署自身（引き継ぎで依頼元の受け持ちを継いだ）なので、知らせずに閉じた
-
-
-def to_self(mine, attrs, own_inbox):
-    """依頼元（attrs の boss 一式。引き継ぎで読み替えた後の物）がこの部署自身か: 依頼元の受信箱がこの部署の会社の物で、依頼元の名前が
-    この部署の今の名前か --handover で継いだ名前か、依頼元の会話の id がこの部署の会話の id。--reorg --name で替える前の名前は見ない
-    （替えた後にその名前を名乗ったほかの部署への結果報告を、自分宛てと見て閉じない）。"""
-    inbox = attrs.get("boss-inbox")
-    if not inbox or os.path.realpath(inbox) != os.path.realpath(own_inbox):
-        return False
-    names = [mine.get("name")] + gitx.inherited_names(mine)
-    return bool(attrs.get("boss") and attrs["boss"] in names
-                or attrs.get("boss-session") and attrs["boss-session"] == mine.get("session"))
-
-
-def for_fields(for_ask, shelved):
-    """結果報告の行に足す鍵。保留のタスクへの返しは、そのタスクを閉じる結果報告なので for を書かない（parked を書く）。"""
-    if shelved:
-        return {"parked": True}
-    return {"for": for_ask} if for_ask else {}
-
-
-def closed_marks(cwd, common, mine, ask_id, for_ask, shelved, ports):
-    """結果報告が届いた（か、知らせを置いた・自分宛てで閉じた）後の印: 今のタスクなら結果報告済み、保留のタスクなら保留から外す。--for で回して
-    閉じたタスクへ返したなら印は変えない。出す行の並び。"""
-    if shelved:
-        rest = [p for p in parked_of(mine) if p["id"] != shelved["id"]]
-        marks = {PARKED: json.dumps(rest, ensure_ascii=False) if rest else None}
-    elif ask_id and not for_ask:
-        marks = {"delivered": ask_id, WAITING: None, WAITING_WHY: None}
-    else:
-        return []
-    try:
-        provision.mark(cwd, gitx.root_of(common), marks, ports.git)
-    except (gitx.GitError, OSError) as e:
-        what = f"保留のタスク {ask_id} を company.{PARKED} から外せなかった" if shelved else "結果報告済みの印（company.delivered）を書けなかった"
-        return [f"{what}（{e}）。Stop フックが差し戻し続ける（上限まで）"]
-    return []
-
-
-def deliver_self(a, ports, cwd, mine, attrs, for_ask, shelved, branch, items, required, questions, review, notes):
-    """依頼元がこの部署自身の結果報告: 知らせずに、要約を受信箱に置き、ログに status self で書いて閉じる。終了の値。引き継ぎ（--handover）で
-    依頼元の受け持ちを継いだとき、継ぐ前に依頼元の部署から受けたタスク（と、その部署が回したタスクの --for の返し）がこれになる。
-    自分の窓に打ち込むと、自分の入力に割り込む。"""
-    inbox = attrs["boss-inbox"]
-    common = ports.git.common_dir(cwd)
-    ask_id = attrs.get("ask")
-    file_id = deliver.new_id(ports.now())
-    target = os.path.join(inbox, f"{file_id}-deliver.md")
-    how = f"依頼元 {attrs.get('boss') or '-'} はこの部署自身（引き継ぎで継いだ受け持ち）。知らせずに閉じる"
-    if a.dry_run:
-        print("\n".join(notes + [f"送り先: {attrs.get('boss') or '-'}  {how}", f"受信箱: {target}"]))
-        return 0
-    path = deliver.put(inbox, os.path.basename(target), deliver.summary_text(items, required))
-    deliver.log(inbox, {"id": file_id, "kind": "deliver", "ask": ask_id, "at": ports.now(), "status": SELF, "detail": how,
-                        "from": {"name": mine.get("name"), "account": mine.get("account"), "session": mine.get("session"),
-                                 "branch": branch, "place": cwd},
-                        "to": {"name": attrs.get("boss"), "account": attrs.get("boss-account"), "session": attrs.get("boss-session"),
-                               "pane": None, "wake": None},
-                        "file": path, "holders": deliver.holders_of(questions), "review": review, **for_fields(for_ask, shelved)})
-    notes += closed_marks(cwd, common, mine, ask_id, for_ask, shelved, ports)
-    if common:
-        notes += follow_main(gitx.root_of(common), os.path.dirname(config.path_of(a.config, os.environ)), attrs.get("role"), ports.git)
-    print("\n".join(notes + [f"結果報告 {file_id} → {attrs.get('boss') or '依頼元'}  {SELF}（{how}）", f"- 要約: {path}"]))
-    return 0
-
-
-def follow_main(source, settings, role_name, g):
-    """結果報告の後に、部署の会社の代表の clone のメインブランチを origin のメインブランチにそろえる（そろえられなければ窓口に知らせる。landing.catch_up）。
-    --land（取り込み方 ff-after-ci）を使う会社だけ。部署が --land を通さずに手で push しても、成果が代表の clone に届く。出す行の並び。"""
-    info = tree.read_info(source, settings, g)
-    rules = land.read_rules(info.get("path"), role_name, info.get("text"))
-    if rules["mode"] != "ff-after-ci":
-        return []
-    try:
-        main = rules["main"] or g.default_branch(source)
-    except gitx.GitError as e:
-        return [f"注記: メインブランチの名前を読めないので、代表の clone をそろえていない（{e}）"]
-    import landing   # --land の流れは Stop フックでは要らないので、ここで読む（フックが読み込む物を増やさない）
-    return landing.catch_up(source, info, main, g) if main else []
 
 
 def stalled(attrs, settings_dir, company_of=None, now=time.time):

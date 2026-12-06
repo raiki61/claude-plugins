@@ -121,6 +121,9 @@ import rentfx  # noqa: E402
 import tierx  # noqa: E402
 from nodes import accounts, assign, clean, cost, deliver, fresh, launch, provision, prs, report, role, sessions, sync, tools, tree, turn, wake  # noqa: E402
 import orders  # noqa: E402
+import compacts  # noqa: E402
+import delivers  # noqa: E402
+import roster  # noqa: E402
 import starts  # noqa: E402
 import todo  # noqa: E402
 import reminds  # noqa: E402
@@ -681,7 +684,7 @@ def main(argv=None, ports=None):
         if moved:
             print(moved)
     if a.deliver is not None:
-        rc = orders.deliver_summary(a, ports, cwd)
+        rc = delivers.deliver_summary(a, ports, cwd)
         if rc == 0 and not a.dry_run:
             starts.due_later(a, ports, cwd, "結果報告")
         return rc
@@ -690,7 +693,7 @@ def main(argv=None, ports=None):
     if a.rest:
         return orders.rest_here(a, ports, cwd)
     if a.compact is not None:
-        return orders.compact_here(a, ports, cwd)
+        return compacts.compact_here(a, ports, cwd)
     if a.done:
         return orders.finish_here(a, ports, cwd)
     if a.retire is not None:
@@ -2024,7 +2027,7 @@ def survey_companies(config_path, ports, only=None, plugins=False):
     設定の置き場, 注記)。plugins が真なら、注記に wiring.setting_notes（使えない版を指す設定など）と limits.expiry_notes
     （Keychain のトークンの期限）も足す（どちらも --tree だけが出す）。herdr を読めなければ term.Error。"""
     notes = []
-    cfg, accounts_, path = orders.load_accounts(config_path, notes)
+    cfg, accounts_, path = roster.load_accounts(config_path, notes)
     limits_dir = cfg.limits_dir if cfg else None
     if plugins:
         notes += wiring.setting_notes(os.environ, [config.effective_config_dir(a, os.environ) for a in accounts_], limits_dir)
@@ -2043,7 +2046,7 @@ def survey_companies(config_path, ports, only=None, plugins=False):
     if only:
         roots = [r for r in roots if os.path.realpath(r) == os.path.realpath(only)]
     settings = os.path.dirname(path)
-    companies = orders.companies_of(roots, panes, sessions_, settings, ports, notes)
+    companies = roster.companies_of(roots, panes, sessions_, settings, ports, notes)
     for d in (d for c in companies for d in c["departments"]):
         d["tool_place"] = not d["branch"] and tools.is_place(d["path"])   # 機械のツールを走らせる一時の worktree（--tree が「（ブランチ無し）」と分けて出す）
     return accounts_, workspaces_, companies, settings, notes

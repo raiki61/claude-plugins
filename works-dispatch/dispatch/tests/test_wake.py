@@ -22,6 +22,7 @@ import gitx
 import health
 import herdr as real_herdr
 import orders
+import delivers
 import rentfx
 import role_hook
 import wake_hook
@@ -4224,14 +4225,14 @@ class WakeFlow(unittest.TestCase):
                  "from": {"name": "fc", "session": "s-fc", "account": "p1", "place": "/x/other"}},
                 {"kind": "ask", "id": "c1", "cause": "a0", "file": "/y/.git/company/inbox/c1-ask.md", "from": {"name": "調べもの"}}]
         for key in ("a0", "c1"):
-            got = orders.caused_ask(rows, key)
+            got = delivers.caused_ask(rows, key)
             self.assertEqual((got["id"], got["boss"]["name"], got["boss"]["session"], got["boss"]["inbox"]), ("a0", "fc", "s-fc", theirs))
-        self.assertIsNone(orders.caused_ask(rows, "nope"))
+        self.assertIsNone(delivers.caused_ask(rows, "nope"))
         # 子が回した孫の行（cause が子）と、--take で回し直した子の行（cause が回し直した部署のタスク）が後に在っても、子の最初の行で引く
         later = rows + [{"kind": "ask", "id": "g1", "cause": "c1", "cause_boss": {"name": "調べもの"}},
                         {"kind": "ask", "id": "c1", "cause": "b9", "cause_boss": {"name": "ほか"}}]
-        self.assertEqual(orders.caused_ask(later, "c1")["id"], "a0")
-        self.assertIsNone(orders.caused_ask(rows[1:], "c1"))   # 元のタスクの行が読めなければ引けない
+        self.assertEqual(delivers.caused_ask(later, "c1")["id"], "a0")
+        self.assertIsNone(delivers.caused_ask(rows[1:], "c1"))   # 元のタスクの行が読めなければ引けない
 
     def test_a_machine_role_cannot_be_asked(self):
         self.shape('[[roles]]\nname = "配布"\nmachine = true\n')
