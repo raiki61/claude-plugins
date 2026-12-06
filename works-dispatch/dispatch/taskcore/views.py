@@ -1,13 +1,15 @@
-"""--board のページに渡す射影（設計 docs/specs/2026-12-05-goals-board-design.md の 5）。タスクの状態（A2A の語）・木の状態の繰り上げ・
-目標への割り振り・セクションの組み立て。I/O を持たず、時刻は引数の now だけを使う。HTTP の待ち受けと --settle は board.py。"""
+"""--board のページに渡す射影（設計 docs/specs/2026-12-05-goals-board-design.md の 5 と 10）。タスクの状態（A2A の語）・木の状態の繰り上げ・
+目標と領域への割り振り・セクションの組み立て。I/O を持たず、時刻は引数の now だけを使う。HTTP の待ち受けと --settle は board.py。"""
 
 import datetime
 import os
 
 from taskcore import goal as G
+from taskcore import area as A
 from taskcore import ledger, questions
 
-SCHEMA = 2   # ページに渡す JSON の形の版（2: 設計 5 のセクション。1 は持ち主のタスクのカードと列）
+SCHEMA = 3   # ページに渡す JSON の形の版（3: 目標なしのタスク single をやめ、領域ごとの areas と領域の無い unsorted。2 は設計 5 のセクション。
+             # 1 は持ち主のタスクのカードと列）
 TITLE_MAX = 80     # タスクの項目の短い題の字数
 DONE_LIMIT = 50    # 「完了」のセクションに送る件数（全件数は total で送り、ページが「さらに」を出す）
 DUE_DAYS = 7       # 「要対応」に出す持ち主の目標の期限（今日からこの日数以内か、過ぎた物）
@@ -150,8 +152,9 @@ def rollup(tasks, state):
 
 
 def assign(tasks, ties):
-    """タスク → 割り振った目標の id。目標に結んだタスク（ties。taskcore/goal.links）が先で、そのタスクの木の下のタスクは、どの目標にも結んでいなければ
-    同じ目標に入れる（子に自分の goal_link が在れば、子の方を使う）。結んだタスクは作った順に見る。"""
+    """タスク → 割り振った目標の id（領域の割り振りにも使う。ties が taskcore/area.ties）。目標に結んだタスク（ties。taskcore/goal.links）が先で、
+    そのタスクの木の下のタスクは、どの目標にも結んでいなければ同じ目標に入れる（子に自分の goal_link が在れば、子の方を使う）。結んだタスクは
+    作った順に見る。"""
     owner = {i: gid for i, gid in sorted(ties.items(), key=lambda kv: ((tasks.get(kv[0]) or {}).get("created") or 0, kv[0]))
              if i in tasks}
     for i, gid in list(owner.items()):
@@ -168,19 +171,21 @@ def assign(tasks, ties):
 class _Asks:
     """タスクの項目を作る（状態・持ち主の問い・ファイル・木の下）。state はタスクの自分の状態、rolled は木の状態（rollup。メソッドの tree と別の名前）。"""
 
-    def __init__(self, view, state, rolled, open_q, files, owner):
+    def __init__(self, view, state, rolled, open_q, files, owner, area=None):
         self.tasks, self.state, self.rolled, self.open_q, self.files, self.owner = view["tasks"], state, rolled, open_q, files, owner
+        self.area = area or {}   # タスク番号 → 領域の題
 
     def entry(self, i, children=()):
         """state は木の状態（札に出す）、own はタスクの自分の状態、below は木の下で完了・取り消しでないタスクの数（自分が完了・取り消しで、木の
-        状態を繰り上げたときだけ。ほかは空）。問いは自分の状態が入力待ちのときだけ付ける（繰り上げた入力待ちの問いは、子の項目に付く）。"""
+        状態を繰り上げたときだけ。ほかは空）。area は割り振った領域の題（無ければ None）。問いは自分の状態が入力待ちのときだけ付ける
+        （繰り上げた入力待ちの問いは、子の項目に付く）。"""
         t, own = self.tasks[i], self.state[i]
         state, below, _ = self.rolled[i]
         return {"id": i, "title": (t.get("title") or "")[:TITLE_MAX] or None, "state": state, "own": own, "below": below,
                 "company": (t.get("to") or {}).get("company"), "updated": t.get("updated"), "closed": t.get("closed"),
                 "questions": self.open_q.get(i, []) if own == INPUT_REQUIRED else [],
                 "why": t.get("why") if t["state"] == "waiting" else None, "files": self.files.get(i, []),
-                "key": f"{i}:{state}", "children": list(children)}
+                "area": self.area.get(i), "key": f"{i}:{state}", "children": list(children)}
 
     def tree(self, i, gid, seen):
         """タスク i とその木の下のタスクのうち、同じ目標（gid。結ばれていない木なら None）に割り振った物。輪は seen で止める。"""
@@ -200,7 +205,7 @@ class _Asks:
 def _goal_entry(goals, gid, asks):
     g = goals[gid]
     kids = [] if g["parent"] else sorted(g["children"], key=lambda c: G.sort_key(goals[c]))
-    return {"id": gid, "title": g["title"], "summary": g["summary"], "source": g["source"], "status": g["status"],
+    return {"id": gid, "title": g["title"], "summary": g["summary"], "done_when": g["done_when"], "source": g["source"], "status": g["status"],
             "momentum": g["momentum"], "momentum_note": g["momentum_note"], "due": g["due"], "order": g["order"],
             "created": g["created"], "closed": g["closed"], "latest_update": g["updates"][-1] if g["updates"] else None,
             "asks": asks.roots(gid), "children": [_goal_entry(goals, c, asks) for c in kids]}
@@ -220,10 +225,12 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=()):
       count に件数）。
     - goals（目標）: 開いている持ち主の目標（親の無い物）。子の目標と、結んだタスクの木を付ける。並びは order → due → 立てた順。
     - tracking（AI が追っている物）: 開いている source ai の目標（親の無い物）と件数。
-    - single（目標なしのタスク）: どの目標にも割り振られていないか、割り振った目標の一番上が閉じた（completed・retired）タスクの木のうち、
-      木の状態（rollup）が完了・取り消しでないタスクを、ほかの完了・取り消しでないタスクの木（完了したタスクを挟んでも辿る）に入らない物を頭に
-      して出す（自分は完了しても木の下が動いているタスクは、木の状態が完了でないので頭に出て、動いている下のタスクを木に付ける）。下のタスクは
-      木で付け、1 つのタスクは 1 度だけ出す。更新の新しい順。
+    - areas（領域ごとのタスク。設計 10）: どの目標にも割り振られていないか、割り振った目標の一番上が閉じた（completed・retired）タスクの木の
+      うち、木の状態（rollup）が完了・取り消しでないタスクを、ほかの完了・取り消しでないタスクの木（完了したタスクを挟んでも辿る）に入らない物を
+      頭にして出す（自分は完了しても木の下が動いているタスクは、木の状態が完了でないので頭に出て、動いている下のタスクを木に付ける）。下の
+      タスクは木で付け、1 つのタスクは 1 度だけ出す。頭のタスクの領域（taskcore/area.ties を木で下へ広げた物）で束ね、頭を持つ領域だけを
+      領域の並び（order → 立てた順）で出す。束の中は更新の新しい順。
+    - unsorted（領域未設定）: 上の頭のうち、どの領域にも割り振られていない物（領域を必須にする前のタスク。直すのは --area-link）。
     - done（完了）: 木の状態が完了・取り消しのタスク（木の全部が完了・取り消しになった物）と、completed・retired の目標。新しい順（タスクは木の中で
       一番遅く閉じた時刻）に DONE_LIMIT 件と、切る前の全件数（total）。
     タスクの項目の state は木の状態で、自分の状態は own（入力待ちのタスクの turn の集めと、問いを付けるのは own で見る）。key（タスク番号と木の
@@ -239,9 +246,11 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=()):
     goals = G.project(rows)
     owner = assign(tasks, G.links(rows, goals))
     # 目標の木に出す割り振り: 割り振った目標の一番上が開いている物だけ。一番上が閉じた目標のタスクは木が出ないので、結ばれていない
-    # タスクと同じに扱い、動いていれば「目標なしのタスク」に出す（その下のタスクも、同じ木で一緒に出る）
+    # タスクと同じに扱い、動いていれば領域ごとのタスクに出す（その下のタスクも、同じ木で一緒に出る）
     placed = {i: g for i, g in owner.items() if goals[G.top_of(goals, g)]["status"] in G.OPEN}
-    asks = _Asks(view, state, tree, open_q, files_of(rows), placed)
+    areas = A.project(rows)
+    area_of = assign(tasks, A.ties(rows, areas))
+    asks = _Asks(view, state, tree, open_q, files_of(rows), placed, {i: areas[a]["title"] for i, a in area_of.items()})
     newest = lambda i: -(tasks[i].get("updated") or 0)
     live = sorted((i for i in tasks if i not in placed and tree[i][0] not in CLOSED), key=newest)
     under, stack = set(), [k for i in live for k in _below(tasks[i])]
@@ -250,10 +259,12 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=()):
         if k in tasks and k not in placed and k not in under:
             under.add(k)
             stack.extend(_below(tasks[k]))
-    single, seen = [], set()
+    grouped, seen = {}, set()
     for i in [i for i in live if i not in under] + live:   # 後ろの live は、互いの下に当たる輪で頭が無いときの逃げ（seen で 1 度だけ）
         if i not in seen:
-            single.append(asks.tree(i, None, seen))
+            grouped.setdefault(area_of.get(i), []).append(asks.tree(i, None, seen))
+    by_area = [{"id": x["id"], "title": x["title"], "summary": x["summary"], "status": x["status"], "asks": grouped[x["id"]]}
+               for x in sorted(areas.values(), key=A.sort_key) if x["id"] in grouped]
     tops = sorted((g for g in goals.values() if g["status"] in G.OPEN and not g["parent"]), key=G.sort_key)
     today = datetime.date.fromtimestamp(now)
     due = [g for g in goals.values() if g["source"] == G.OWNER and g["status"] in G.OPEN
@@ -275,6 +286,6 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=()):
                      "promote": promote},
             "goals": [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.OWNER],
             "tracking": {"count": len(tracking), "goals": tracking},
-            "single": single,
+            "areas": by_area, "unsorted": grouped.get(None, []),
             "done": {"items": done[:DONE_LIMIT], "total": len(done)},
             "inboxes": [{"path": x, "company": ledger.company_of_inbox(x)} for x in inboxes], "notes": list(notes)}

@@ -95,6 +95,10 @@ KINDS = {
     "goal_update": None,  # 目標の進みの一言（--goal-update。goal が目標の id、ask は任意で、どのタスクについての記録か。タスクの状態は変えない）
     "goal_link": None,    # タスクを目標に結んだ・外した（--ask … --under・--goal-link。ask がタスク、goal が目標の id か null〔外す〕。
                           # 1 つのタスクについては一番新しい行が効く。タスクの状態は変えない。taskcore/goal.links）
+    "area": None,         # 領域（終わりの無い分類）を立てた・直した（--area-add・--area-set。id は領域の id〔a- と 16 進の 6 文字〕で、タスクでは
+                          # ない。同じ id の行を時刻の順に当て、行に在るフィールドだけ上書きする。taskcore/area）
+    "area_link": None,    # タスクを領域に結んだ・外した（--ask … --area・--area-link。ask がタスク、area が領域の id か null〔外す〕。
+                          # 1 つのタスクについては一番新しい行が効く。タスクの状態は変えない。taskcore/area.links）
     "handover": None,     # 部署か窓口の受け持ちをほかの部署へ移した（--handover。status は started と done。nodes/handover.py）。
                           # 移すときに写し直した知らせの行は、元の行の種類のまま handover に引き継ぎの id、copied に元の行の鍵を持つ
 }

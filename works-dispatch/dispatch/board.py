@@ -2,7 +2,7 @@
 
 中身（射影。保存せず毎回作り直す。model）は、I/O の無い部分をタスク管理の芯 taskcore/views・taskcore/questions に置き、ここは要約のファイルを
 読む手（owner_questions_of・_read）を付けて呼ぶ。射影の中身: ログの行（目標の行 goal・goal_update・goal_link を含む。taskcore/goal）と、持ち主の問いを読む
-結果報告のファイルから、設計 docs/specs/2026-12-05-goals-board-design.md の 5 のセクション（「要対応」「目標」「AI が追っている物」「目標なしのタスク」「完了」）を
+結果報告のファイルから、設計 docs/specs/2026-12-05-goals-board-design.md の 5 のセクション（「要対応」「目標」「AI が追っている物」「領域」「完了」）を
 作る。タスクの状態は A2A の語（working・input_required・completed・canceled・failed。a2a）で、ログの射影（taskcore/ledger）の状態と、
 閉じていない持ち主の問い（結果報告の未解決の質問のうち担当者が owner:choose・owner:confirm で、種類 settled の行〔--settle〕で閉じていない物）と、
 受けた部署を畳んだ retired の行から決める。自分が完了・取り消しでも、木の下（子と続き）に完了・取り消しでないタスクが在れば、

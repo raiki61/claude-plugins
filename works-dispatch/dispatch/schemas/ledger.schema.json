@@ -11,7 +11,8 @@
         "properties": {
           "kind": {"type": "string", "enum": ["ask", "queued", "handed", "held", "taken", "reordered", "withdrawn", "forwarded", "deliver",
                                               "note", "say", "waiting", "resumed", "nudged", "knot", "start", "moved", "followed", "keepalive", "compact", "hopped", "retired", "retiring", "call", "miss",
-                                              "remind", "reminded", "remind-done", "goal", "goal_update", "goal_link", "handover", "settled"]},
+                                              "remind", "reminded", "remind-done", "goal", "goal_update", "goal_link", "area", "area_link", "handover",
+                                              "settled"]},
           "id": {"type": ["string", "null"]},
           "at": {"type": "number"},
           "status": {"type": ["string", "null"]},
@@ -39,6 +40,9 @@
           "momentum_note": {"type": ["string", "null"]},
           "by": {"type": ["string", "object", "null"]},
           "goal": {"type": ["string", "null"]},
+          "done_when": {"type": ["string", "null"]},
+          "moved_to": {"type": ["string", "null"]},
+          "area": {"type": ["string", "null"]},
           "holders": {
             "type": "array",
             "items": {

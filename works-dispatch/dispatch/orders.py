@@ -308,7 +308,14 @@ def _ask(a, ports, cwd, task, sent, goal=None):
             "boss-inbox": deliver.inbox_of(here_common) if here_common else inbox}
     cause = cause_of(a, here, ports)
     goal = goal or {}
-    if goal.get("required") and not cause and not goal.get("goal") and not goal.get("single"):
+    if goal.get("area_required") and not cause and not goal.get("area"):
+        # 領域の付け忘れを止める（設計 docs/specs/2026-12-05-goals-board-design.md の 10）。ログに領域の在る会社のルートのタスクは、
+        # どの領域（終わりの無い分類）の物かを言う。目標（--under）は付けても付けなくてもよい
+        print("\n".join(notes + ["止めた: この会社のログには領域（area の行）が在るので、ルートのタスク（打った場所が受けているタスクが無い）は"
+                                 "領域を付ける。--area <領域>（a- 付きの id か 6 文字か題。--areas で見る）を足して打ち直す。"
+                                 "終わりの有る目標に結ぶなら --under <目標> も足す。合う領域が無ければ --area-add <題> で立てる"]))
+        return 2
+    if goal.get("required") and not goal.get("area_required") and not cause and not goal.get("goal") and not goal.get("single"):
         # 結び忘れを止める（設計 docs/specs/2026-12-05-goals-board-design.md の 3）。ログに目標の在る会社のルートのタスクは、目標に結ぶか単発と言う
         print("\n".join(notes + ["止めた: この会社のログには目標（goal の行）が在るので、ルートのタスク（打った場所が受けているタスクが無い）は"
                                  "目標に結ぶか単発と言う。--under <目標>（g- 付きの id か 6 文字。--goals で見る）で結ぶか、"
@@ -317,6 +324,8 @@ def _ask(a, ports, cwd, task, sent, goal=None):
     if goal.get("goal"):
         named_goal = goal.get("title") or goal["goal"]
         notes.append(f"目標『{named_goal}』（{goal['goal']}）の下に結ぶ。報告に「目標『{named_goal}』の下」と添える")
+    if goal.get("area"):
+        notes.append(f"領域『{goal.get('area_title') or goal['area']}』（{goal['area']}）に結ぶ")
     cause_boss = cause_boss_of(a, here, ports, cause)
     tool = getattr(a, "tool_boss", None)   # 機械のツールが片づかずに回したタスク（calls.hand_over）の、ツールの役の名前
     if getattr(a, "from_boss", None) or (tool and not (name or sid)):
