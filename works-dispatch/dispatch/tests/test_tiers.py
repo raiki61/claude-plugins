@@ -110,16 +110,32 @@ class Locate(unittest.TestCase):
         got = tierx.locate({"PATH": ""}, here=here)
         self.assertEqual(pathlib.Path(got), here.resolve().parent.parent.parent / "tiers" / "bin" / "tiers")
 
-    def test_falls_back_to_the_newest_installed_tiers_next_to_the_installed_plugin(self):
-        # Claude Code の会話の外（PATH に依存の bin/ が無い）から --check を打つとき。プラグインの置き場は <マーケットプレイス>/<名前>/<版>/
+    def put_installed(self, d):
+        # プラグインの置き場は <設定のフォルダ>/plugins/cache/<マーケットプレイス>/<名前>/<版>/。版の字は commit の SHA（docs/adr/0078）
+        cache = pathlib.Path(d).resolve() / "plugins" / "cache"
+        for v, when in (("0123456789ab", 300), ("ffffffffffff", 100), ("aaaaaaaaaaaa", 200)):
+            entry = cache / "m" / "tiers" / v / "bin" / "tiers"
+            entry.parent.mkdir(parents=True)
+            entry.write_text("", encoding="utf-8")
+            os.utime(entry.parent.parent, (when, when))
+        return cache, cache / "m" / "works-dispatch" / "0.19.0" / "dispatch" / "tierx.py"
+
+    def test_falls_back_to_the_tiers_the_install_record_points_to(self):
+        # Claude Code の会話の外（PATH に依存の bin/ が無い）から --check を打つとき。入れた物の控えが指す置き場を選ぶ
         with tempfile.TemporaryDirectory() as d:
-            here = pathlib.Path(d) / "m" / "works-dispatch" / "0.19.0" / "dispatch" / "tierx.py"
-            for v in ("0.4.1", "0.4.10", "0.3.9"):
-                entry = pathlib.Path(d) / "m" / "tiers" / v / "bin" / "tiers"
-                entry.parent.mkdir(parents=True)
-                entry.write_text("", encoding="utf-8")
+            cache, here = self.put_installed(d)
+            (cache.parent / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {"tiers@m": [
+                {"scope": "project", "installPath": str(cache / "m" / "tiers" / "0123456789ab")},
+                {"scope": "user", "installPath": str(cache / "m" / "tiers" / "aaaaaaaaaaaa")}]}}), encoding="utf-8")
             got = tierx.locate({"PATH": ""}, here=here)
-            self.assertEqual(pathlib.Path(got), pathlib.Path(d).resolve() / "m" / "tiers" / "0.4.10" / "bin" / "tiers")
+            self.assertEqual(pathlib.Path(got), cache / "m" / "tiers" / "aaaaaaaaaaaa" / "bin" / "tiers")
+
+    def test_falls_back_to_the_newest_folder_when_the_record_is_missing(self):
+        # 控えが無ければ、版の字（SHA）に順が無いので、置き場のフォルダの時刻がいちばん新しい物
+        with tempfile.TemporaryDirectory() as d:
+            cache, here = self.put_installed(d)
+            got = tierx.locate({"PATH": ""}, here=here)
+            self.assertEqual(pathlib.Path(got), cache / "m" / "tiers" / "0123456789ab" / "bin" / "tiers")
 
     def test_none_when_nowhere(self):
         with tempfile.TemporaryDirectory() as d:
