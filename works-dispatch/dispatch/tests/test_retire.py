@@ -153,6 +153,27 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual(endings.leftover(self.place, self.g.worktree_attrs(self.place), self.g, self.ports.gh)[0], "finish")
         self.assertEqual(self.main(self.place, "--done")[0], 0)
 
+    def test_done_counts_holders_of_a_delivery_returned_to_another_company(self):
+        # ほかの会社から受けた前のタスクの結果報告の行は、その会社の受信箱にだけ在る。待ち受けが渡した行（handed）からその受信箱をたどり、
+        # 担当者に書いたタスクを返事待ちに数えない（2026-12-06、部署「仕組み」が my_notes へ返した 3d08a5 の担当者 5e268b で断られた。タスク番号 10c396）
+        provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
+        other = os.path.join(self.root, "other", ".git", "company", "inbox")
+        os.makedirs(other)
+        deliver.log(self.inbox, {"kind": "ask", "id": "q0", "status": "queued", "at": 1, "file": os.path.join(other, "q0-ask.md"),
+                                 "to": {"name": "調べ"}})
+        deliver.log(self.inbox, {"id": "q0", "kind": "handed", "at": 2, "place": self.place})
+        deliver.log(self.inbox, {"kind": "ask", "id": "c1", "status": "queued", "at": 3,
+                                 "from": {"name": "調べ", "place": self.place}, "to": {"company": "co", "name": "見渡し"}})
+        deliver.log(self.inbox, {"kind": "ask", "id": "x0", "status": "queued", "at": 4,   # この部署が受けていないタスクの依頼元の受信箱は見ない
+                                 "file": os.path.join(self.root, "stray", ".git", "company", "inbox", "x0-ask.md"), "to": {"name": "見直し"}})
+        rc, out = self.main(self.place, "--done")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("返事の来ていないタスクが在る（タスク番号 c1）", out)
+        deliver.log(other, {"kind": "deliver", "id": "d0", "ask": "q0", "status": "sent", "at": 5,
+                            "from": {"name": "調べ", "place": self.place}, "holders": [{"holder": "c1", "ask": "c1"}]})
+        self.assertEqual(endings.received_inboxes(deliver.records(self.inbox), self.place), [other])
+        self.assertEqual(self.main(self.place, "--done")[0], 0)
+
     def test_done_passes_a_department_without_commits_and_refuses_desks_and_residents(self):
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 0, out)   # commit の無い部署はメインブランチに入っているとみなす
