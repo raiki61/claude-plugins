@@ -927,6 +927,15 @@ compact（会話の文脈を要約に縮める操作）の計画 works-dispatch/
 - 会社の形のコメントにも、この訳と原典を残した。今動いている部署には、起動し直した後から効く。
 - タスク e1c4f1 の「10 万に替えた後の比べ方」は要らなくなった。2026-12-16 のリマインダーが出たら、比べずに閉じてよい。
 
+### 50 万に上げた（タスク 1a0a23、同じ日。つなぎ）
+
+持ち主「最大長はちゃんと合わせたうえで、autocompactするのを50%とかってふうにしないといけないのでは」「まだ仕組みの部署のプロンプト上限治ってないね」。20 万に戻した後も、仕組みの部署は 1M の窓の 2 割ほどで compact していた。
+
+- 役「担当」「作業」「窓口」の `autoCompactWindow` を 200000 から 500000（1M の窓の 50%）に上げた。Claude Code は線から約 3.3 万引いた所、約 46.7 万で compact する（https://code.claude.com/docs/en/model-config ）。
+- works-dispatch は `autoCompactWindow` を読んで強制の compact の線を出すので、値を替えるだけで整合する。
+- これはつなぎ。窓に対する割合で決める全面の直し（仕組みのタスク 20261206-083725-ab2b09。`autoCompactWindow` を消して部署ごとの割合の鍵にする）が仕組みの順番待ちで、すぐには始まらないため先に入れた。ab2b09 が入ったら、この値とコメントはそちらに置き換わる。
+- 今動いている部署には、起動し直した後から効く。
+
 ## タスク de98cb（2026-12-06、作業場のブランチの upstream が残らなくなったかを測る。直しはタスク 83ef4d）
 
 タスク 83ef4d の直し（works-dispatch が部署の作業場を用意するとき、ブランチの push 先〔upstream〕に名前の違う main/master が残っていれば `git branch --unset-upstream` で外す）が効いたかを測る（タスク 83ef4d の部署が、直しと一緒に業務改革へ頼んだ測り）。根拠は git の branch.autoSetupMerge（https://git-scm.com/docs/git-config#Documentation/git-config.txt-branchautoSetupMerge ）。
