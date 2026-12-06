@@ -1,0 +1,26 @@
+# rent-or-buy の中のモジュールの依存の向き（Tach の設定。https://github.com/gauge-sh/tach ）。
+# 決まりは docs/standards/module-boundaries.md（決まり 2〜4）。main の CI と軽い検査（scripts/tach.sh。Tach の入った機械だけ）が、
+# このフォルダで `tach check` を回し、depends_on に無い先への import と循環を赤にする。
+# 初めの形は 2026-12-06 の import をそのまま写した（タスク 431aaa）。モジュールを足す・分けるときは、同じ commit で
+# 置き場と depends_on を手で書く（tach sync で写し直さない。崩れた向きもそのまま通るため）。
+#
+# 置き場は 2 つのパッケージ（芯の rent_or_buy/ と、Claude の事情を知る prompt_cache/）。向きは prompt_cache → rent_or_buy の 1 本だけ。
+# 芯が標準ライブラリと自分しか読まないこと、prompt_cache が芯の公開の名前しか使わないこと、外が import しないこと、芯に Claude の語が
+# 無いことは、tests/test_boundary.py が見る（docs/design.md の 2.1）。ここで守るのは、芯が prompt_cache を読まない向きと循環だけ。
+# bin/rent-or-buy は拡張子の無い台本で、Tach は見ない。tests/ と docs/ は Tach の既定で外れる。
+source_roots = ["."]
+forbid_circular_dependencies = true
+# 書いた depends_on のうち使っていない物も赤にする（書いた向きと今の import を揃えたままにする）
+exact = true
+# 置き場に書いていない新しいフォルダやファイル（<root>）を import したときも赤にする
+root_module = "allow"
+
+# 借りるか買うかの判断の芯。標準ライブラリと自分だけを読む
+[[modules]]
+path = "rent_or_buy"
+depends_on = []
+
+# プロンプトのキャッシュの値段と会話の記録を、芯の入力に訳す
+[[modules]]
+path = "prompt_cache"
+depends_on = ["rent_or_buy"]

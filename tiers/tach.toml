@@ -1,0 +1,29 @@
+# tiers の中のモジュールの依存の向き（Tach の設定。https://github.com/gauge-sh/tach ）。
+# 決まりは docs/standards/module-boundaries.md（決まり 2〜4）。main の CI と軽い検査（scripts/tach.sh。Tach の入った機械だけ）が、
+# このフォルダで `tach check` を回し、depends_on に無い先への import と循環を赤にする。
+# 初めの形は 2026-12-06 の lib/ の import をそのまま写した（タスク 431aaa）。モジュールを足す・分けるときは、同じ commit で
+# 置き場と depends_on を手で書く（tach sync で写し直さない。崩れた向きもそのまま通るため）。
+#
+# source_roots は lib だけ。bin/ の入口（tiers・tiers-settings・tiers-statusline）は拡張子の無い台本で、lib/ を sys.path に足して
+# `import tiers_check` の形で読む。Tach は .py の無いファイルを見ないので、入口の向きは数えない（入口は誰からも import されない一番上の層）。
+source_roots = ["lib"]
+forbid_circular_dependencies = true
+# 書いた depends_on のうち使っていない物も赤にする（書いた向きと今の import を揃えたままにする）
+exact = true
+# 置き場に書いていない新しいファイル（<root>）を import したときも赤にする
+root_module = "allow"
+
+# ステータスラインの表示。ほかを import しない
+[[modules]]
+path = "tiers_statusline"
+depends_on = []
+
+# アカウントの settings.json に点検が待つ設定を書く
+[[modules]]
+path = "tiers_settings"
+depends_on = ["tiers_statusline"]
+
+# 要るツールの段ごとの点検
+[[modules]]
+path = "tiers_check"
+depends_on = ["tiers_settings", "tiers_statusline"]
