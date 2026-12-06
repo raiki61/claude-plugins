@@ -290,7 +290,7 @@ works-dispatch の外（claude-plugins のリポジトリ）に置く。
 2. **載せ直しのタスクの字**（`nodes/land.py` の `rebase_text`）: 版上げの決まりが無い会社にも「版を上げ直して push し直して」と頼む。
 3. **結果報告の項目ごとの決まり**（`nodes/deliver.py` の `check`・`rules_of`）: 項目の名前が「結論」なら 3 行以内、「決め手」なら URL が要る、を名前で決め打ちしている。項目の並びは役の `deliver` で替えられるが、項目ごとの決まりを書く欄が無い。調べものの決まりで、コードの役には合わない。`--deliver` が足りないときの案内（`orders.py`）は役の項目に関係なく「結論は 3 行以内、決め手には原典の URL」と出し、止まる前のフックの差し戻し（`deliver.stop_verdict`）は役に無くても「未解決の質問」に書けと言う。
 4. **役の名前の決め打ち**: 窓口の役 `DESK_ROLE = "窓口"`（`reorg.py`。2026-10-17 に、会社の形の頭の `desk_role` と本社が今持つ役が無いときだけ使う形にした。役の名前を替えたときは `[[roles]]` の `former_names` で前の名前を今の役に引く）と、`--task` で役を省いたときの既定 `DEFAULT_ROLE = "作業"`（`dispatch.py`。会社の形の `default_role` が在れば効かない）。最初の文の頭「作業のタスクです。」（`dispatch.py` の `_brief_text`）も役に関係なく出る。
-5. **`--init-company` の下書き**（`dispatch.py` の `COMPANY_DRAFT`）: 持ち主の組織の決まり（4 つの役・枝の名前の付け方・部署の名前の付け方・結果報告の項目・`--land` の後に結果報告・auto mode の許し）を丸ごと書く。下書きなので消せるが、ほかの形の下書きが無い。
+5. **`--init-company` の下書き**（`inits.py` の `COMPANY_DRAFT`）: 持ち主の組織の決まり（4 つの役・枝の名前の付け方・部署の名前の付け方・結果報告の項目・`--land` の後に結果報告・auto mode の許し）を丸ごと書く。下書きなので消せるが、ほかの形の下書きが無い。
 6. **CI と PR は GitHub**（`nodes/land.py` の `ci_on`・`landing.py`・`ghx.py` の `create_pr`・`--issue` の `gh issue develop`）: 関門の CI は GitHub Actions、`mode = "pr"` は `gh pr create`。`gate = "check"` なら GitHub に頼らない。
 7. **手元の無視の決まり**（`nodes/provision.py` の `LOCAL_EXCLUDES` の `__pycache__/`）: Python の会社の都合をどの会社にも足す。
 8. **PR を開く流れ**（`nodes/prs.py`・`nodes/turn.py`・`claudex.py` の `/catchup` 探し・`vscode.py`）: 1 ターン目は attention の `/catchup`、2 ターン目はレビューの文で、勤め先（guided-resolver）の PR の回し方に合わせている。会社と部署の流れとは別の入口（`dispatch.py` を引数なしで打つ物）。

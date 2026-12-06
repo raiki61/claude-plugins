@@ -194,11 +194,16 @@ class Catalog(unittest.TestCase):
                     consts.update({(p.stem, t.id): n.value.value for t in n.targets if isinstance(t, ast.Name)})
         aliases = {p: {a.asname: a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names if a.asname}
                    for p, tree in trees.items()}
+        # from で引いた定数（board.py の from taskcore.questions import SETTLED）は、引いた元のファイルの定数で引く
+        # （CI の run 47600938709 で、引けずに名前の字 SETTLED のまま残り、KINDS に無いと赤になった）
+        imported = {p: {a.asname or a.name: (n.module.rsplit(".", 1)[-1], a.name) for n in ast.walk(tree)
+                        if isinstance(n, ast.ImportFrom) and n.module for a in n.names}
+                    for p, tree in trees.items()}
         def value(p, v):
             if isinstance(v, ast.Constant):
                 return v.value
             if isinstance(v, ast.Name):
-                return consts.get((p.stem, v.id), v.id)
+                return consts.get((p.stem, v.id), consts.get(imported[p].get(v.id), v.id))
             if isinstance(v, ast.Attribute) and isinstance(v.value, ast.Name):   # import の別名（from nodes import handover as ho）も引く
                 mod = aliases[p].get(v.value.id, v.value.id)
                 return consts.get((mod, v.attr), ast.unparse(v))

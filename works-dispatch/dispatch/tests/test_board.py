@@ -281,7 +281,8 @@ class Copies(unittest.TestCase):
 
 
 class States(unittest.TestCase):
-    """タスクの状態（設計 5「タスクの状態」）: 取り消し → 入力待ち → 完了 → 失敗 → 作業中 の順に当てる。"""
+    """タスクの状態（設計 5「タスクの状態」）: 入力待ち → 取り消し → 完了 → 失敗 → 作業中 の順に当てる（入力待ちを先にするのは
+    タスク 0dace0。--todo の「開いている」と答えをそろえる。docs/specs/2026-12-05-goals-board-design.md）。"""
 
     def setUp(self):
         self.ids = {k: rid(n) for n, k in enumerate("abcefhijk", 1)}
@@ -304,7 +305,7 @@ class States(unittest.TestCase):
     def test_each_ask_gets_one_state_by_the_precedence(self):
         x = self.ids
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": self.rows}, schemacheck.schema("ledger")), [])
-        want = {"a": "canceled",          # 中止が、閉じていない問いより先
+        want = {"a": "input_required",    # 閉じていない持ち主の問いが、中止より先（タスク 0dace0）
                 "b": "input_required",    # 結果報告が来ても、閉じていない持ち主の問いが在れば入力待ち
                 "c": "completed",         # 問いを settled で閉じたら完了
                 "e": "input_required",    # 回答待ち（--wait）
@@ -323,10 +324,10 @@ class States(unittest.TestCase):
         self.assertEqual(c["questions"], [])   # 閉じた問いは出さない
         self.assertEqual(c["key"], f"{self.ids['c']}:completed")
         self.assertEqual((e["questions"], e["why"]), ([], "持ち主の答え"))
-        self.assertEqual(x[self.ids["a"]]["questions"], [])   # 取り消しのタスクに問いを付けない
+        self.assertEqual(x[self.ids["a"]]["questions"], [{"kind": "choose", "text": "一"}])   # 中止しても、閉じていない問いは持ち主に出す
 
     def test_input_required_asks_are_the_owners_turn(self):
-        self.assertEqual(sorted(ids(self.got["turn"]["asks"])), sorted([self.ids["b"], self.ids["e"]]))
+        self.assertEqual(sorted(ids(self.got["turn"]["asks"])), sorted([self.ids["a"], self.ids["b"], self.ids["e"]]))
         for e in self.got["turn"]["asks"]:
             self.assertEqual(e["state"], "input_required")
 
