@@ -955,3 +955,29 @@ compact（会話の文脈を要約に縮める操作）の計画 works-dispatch/
 - （3）の照らしで、持ち主が答えていないのに閉じた物が 0 行。
 
 線に届かなければ、原因と次の手を添えて works-dispatch の担当（claude-plugins/仕組み）へ返す。直しが 12-07 より後に main に入ったときは、入った日から 1 週間後へリマインダーを立て直す。
+
+## タスク d78f29（2026-12-06、keepalive で回答待ちの印が外れなくなったかを測る。直しはタスク 5e3da4）
+
+困りごと: 部署が `--wait`（持ち主の答えを待つ印を立てる works-dispatch のオプション）を立てても、待ちの間に待ち受け（部署の待ちを見て keepalive を送る仕組み）が送る keepalive（会話のキャッシュを保つ短い知らせ）でターンが始まると、ターンの始まりのフックが人の答えと数えて印を外していた。タスク 5e3da4 の直し（main の 1bec1e40。works-dispatch/dispatch/wake_hook.py の `pinged`）は、keepalive の文で始まるターンでは印を外さず、受信箱のログに resumed の行も足さない。この効き目を測る（依頼元は claude-plugins の部署「仕組み：keepalive と回答待ち」。この節のタスク d78f29 は、タスク番号 20261206-040521-d78f29 のこと）。
+
+語: 受信箱のログは各 clone の `.git/company/inbox/log.jsonl`（JSON Lines。時刻は +0900）。行どうしは session でなく依頼の番号（ask の id。以下 ask id）でつなぐ（waiting の id = resumed の id = keepalive の ask = deliver の ask）。
+- at は UNIX 時刻の秒（小数付き）。session は Claude Code の会話の識別子。
+- kind が waiting の行（`--wait` で印を立てた印）: ask id は `id`、session は `from.session`。
+- kind が resumed の行（回答待ちの印が外れた印。ターンの始まりのフックが書く）: ask id は `id`、session は直下の `session`。
+- kind が keepalive の行（待ち受けが keepalive を扱った印）: ask id は `ask`、session は直下の `session`。at は送った時刻で、status が skipped の物は送っていない。
+- kind が deliver の行（結果報告の行。部署が `--deliver` で依頼元へ結果を返した印）: ask id は `ask`、session は `from.session`。
+
+### 2026-12-06 13:20 の時点（直しが入った直後の基準）
+
+- 直しの入った版: `pinged` は works-dispatch 0.194.1 から在り、0.194.0 には無い（プラグインの置き場 `~/.claude*/plugins/cache/<マーケット>/works-dispatch/<版>/` の各版の wake_hook.py で確かめた。置き場は 3 つのアカウント p1〜p3 に 1 つずつ在る）。0.194.1 が 3 つの置き場に入ったのは 13:02:25〜13:03:29。commit 1bec1e40（12:59:17）は main に入った時刻で、会話が使う版は置き場に入った時刻で決まるので、分ける線は 13:03:29 に統一する。動いている会話は起動した時の版のフックを使い続けるので、13:03:29 より前に起動した会話は古いフックのまま。見分け方は、会話の起動時刻が 13:03:29 より前か後か（フックの出力に版が出ていればそれでもよい）。
+- 数え方: `~/src/github.com/raiki61/claude-plugins` と `~/src/github.com/raiki61/my_notes` のログを両方読み、kind・session・at が同じ行は 1 行に数える（2 つのログに同じ行が載っている物が在る）。resumed の行ごとに、同じ ask id の keepalive の行（status が skipped でない物）で「resumed の at − keepalive の at」が 0 以上 2 以下の物が 1 行でも在れば「keepalive の外れ」、無ければ「人の答えの外れ」とする。2 秒は、タスク 5e3da4 で見た本番の跡（keepalive を送ってから 0.15 秒で resumed）に余裕を見た幅で、人が keepalive の 2 秒以内に答える偶然は無視する。
+- 基準: 直しの前（at が 2026-12-06 12:59:17 +0900 = UNIX 1796529557 より前。ログの最初の resumed は 2026-11-23 なので 11-23〜12-06 の約 2 週間分）の resumed は、重なりを除いて 19 行（重なりを数えると 21 行）。内訳は keepalive の外れが 13 行（4 つの会話: タスク d3bf1a・977b38・1b3620・99f423）と、人の答えの外れが 6 行（13 + 6 = 19）。タスク 5e3da4 が数えた 21 件（重なりを含む）のうち keepalive の外れが 13 件で、この 13 行と合う（重なり 2 行は keepalive の外れでない側）。再現は、2 つのログを読み、(kind, session, at) で重なりを除き、at が 1796529557 より前の resumed を数える。12:59:17〜13:03:29 の resumed は 0 行で、どちらに入れるかの迷いは無い。
+- 直しの後（13:20 まで約 20 分）: resumed は 0 行。keepalive（skipped でない物）は 12:59:17 より後に 41 行在るが、そのとき `--wait` の印を立てていた会話が在ったかは見ていない。0 行は「外れなかった」の証拠にならず、効いたかはまだ言えない。
+
+### 次に測ること
+
+2026-12-09 に、次の回の業務改革が、リマインダー（works-dispatch の `--remind` で立てたタスク 20261206-041927-72b416。72b416 はこのタスクの番号）を受けて上の数え方で直しの後を数え、タスク 20261206-040521-d78f29 の依頼元へ `--again`（works-dispatch のオプション。結果報告を返し終えた依頼へ、続きの結果を同じ依頼元へ返す）で返す。
+
+- 母数: kind が waiting の行から、同じ ask id の resumed か deliver の行まで（どちらも無い依頼は、数える時点まで）の間に送った keepalive（skipped でない物）で、13:03:29 より後に送った物。13:03:29 より前に起動した会話（古いフックのまま）は除く。母数が 0 なら効いたかを言わずに日を延ばして立て直す。
+- 効いたとする線（2 つとも満たす）: 母数が 1 以上で、直しの後の keepalive の外れが 0 行。1 行でも在れば、その会話の起動時刻（13:03:29 より前か後か）を見る。前なら除き、後なら、原因を添えて works-dispatch の担当（claude-plugins/仕組み）へ返す。
+- 副作用の確かめ（人の答えでは今までどおり外れるか）: 人の答えの外れが 1 行以上在れば足りる。0 行で、`--wait` の後に持ち主が答えた会話が在ったときは、人の答えでも外れなくなった疑いとして仕組みへ返す。答えた会話が無ければ日を延ばす。
