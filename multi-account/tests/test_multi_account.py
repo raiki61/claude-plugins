@@ -138,6 +138,15 @@ class Gh(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertNotIn(SECRET, out.getvalue() + err.getvalue())
 
+    def test_gh_exec_stops_when_owners_file_is_missing(self):
+        # 対応表のパスの書き違いで、黙って gh の今のアカウントのまま走らせない
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stderr(err):
+            rc = ma.main(["gh-exec", "--owner", "acme", "--owners", os.path.join(d, "no-such-file"),
+                          "--", sys.executable, "-c", "pass"], env=dict(os.environ))
+        self.assertEqual(rc, 2)
+        self.assertIn("no-such-file", err.getvalue())
+
 
 class Cli(unittest.TestCase):
     def setUp(self):

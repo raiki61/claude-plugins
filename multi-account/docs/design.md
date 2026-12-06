@@ -6,9 +6,11 @@
 この文書で使う語:
 
 - **部品**: このフォルダの `multi_account.py` 1 本。ライブラリとしても、コマンドとしても使う。
-- **使う側**: 部品を写して使うプログラム。今は works-dispatch（このリポジトリのプラグイン）で、次は arsenal（Archon のワークフローを置く、持ち主の公開のリポジトリ）。
+- **使う側**: 部品を写して使うプログラム。works-dispatch（このリポジトリのプラグイン。もう使っている）と arsenal（Archon のワークフローを置く、持ち主の公開の別のリポジトリ。これから写して使う）の 2 つ。
+- **部署・会社の形**: このリポジトリで仕事ごとに立てる、役を持った AI の会話と作業場が部署。その役と受け持ちの決めが会社の形。arsenal にも別の会社（arsenal を直す AI の会話の一式）が在る。
 - **控え**: アカウントごとの使用率を書いた JSON（`<limits_dir>/<名前>.json`）。部品は読むだけで、書くのは使う側。
-- **写し**: 正本と中身がバイトで同じファイル。このリポジトリでは `scripts/shared-copies.py` が、印の文を持つファイルを名前で組にして揃いを見る（[部品の共有とモジュールの境界の標準](../../docs/standards/module-boundaries.md)の決まり 1）。
+- **1 段目・2 段目**: 1 段目は、この文書と同じ commit（タスク b03c1d）で部品に移した範囲（2）。2 段目は、まだ移していない使用率の取り直しとフォルダの信頼の継ぎ（2・6）。
+- **写し**: 正本と中身がバイトで同じファイル。このリポジトリでは `scripts/shared-copies.py` が、「この本文は複数のプラグインに写しで在る」という印の文を持つファイルを、名前で組にして揃いを見る（[部品の共有とモジュールの境界の標準](../../docs/standards/module-boundaries.md)の決まり 1）。
 
 ## 1. 結論
 
@@ -18,48 +20,48 @@
 
 ## 2. 何を入れるか
 
-入れる物（1 段目。この commit で入れた）:
+入れる物（1 段目。この文書と同じ commit で入れた）:
 
 - 設定: `Account`・`Hours`・`parse_hours`・`zone_of`・`parse_accounts`・`parse_settings`。TOML を読んだ表から、アカウントの並びと選び方の値を作る。ほかの鍵は見ないので、使う側の設定のファイル（works-dispatch の dispatch.toml など）をそのまま渡せる。
 - 控えの読み方: `read_usage`・`stale`（`TRUST_HOURS` より古い控えを当てにしない）。
-- 選び方: `rank`（上限・時間帯・名指しのときだけのアカウントで外し、週の枠の切り替わりの早い順に並べる）・`named`・`next_look`・`why`。
+- 選び方: `rank`（使用率が上限に達したアカウント・今の時間帯に使えないアカウント・名指しのときだけ使うアカウント（名指しが無いとき）を外し、週の枠の切り替わりの早い順に並べる）・`named`・`next_look`・`why`。
 - 起動の環境: `config_env`（子の環境に CLAUDE_CONFIG_DIR を入れる）。Claude Code はログインの記録を設定のフォルダごとに持つので、フォルダを替えればアカウントが替わる（https://code.claude.com/docs/en/env-vars 、https://code.claude.com/docs/en/authentication ）。
 - gh の鍵: `gh_env`（`gh auth token --user` で取り出した鍵を、子の環境の GH_TOKEN にだけ入れる）・`owner_of`・`read_owners`・`user_for`。gh にはフォルダごとにアカウントを替える仕組みが無く、GH_TOKEN が保存したログインより優先される（https://cli.github.com/manual/gh_help_environment 、https://cli.github.com/manual/gh_auth_token ）。マシン全体の有効なアカウントを替える `gh auth switch` は、並行するほかの作業まで巻き込むので使わない。
 - コマンド: `rank`・`pick`・`exec`・`gh-exec`。Python で書いていない使う側（arsenal の Archon は TypeScript と Bun）が、ファイルを写してコマンドとして呼べるようにする。
 
 入れない物と、その訳:
 
-- 使用率の取り直し（works-dispatch の `limits.py` の probe。API に出力 0 トークンの要求を投げて応答ヘッダを読む）と statusline の取り込み。Anthropic の API のヘッダの形に縛られ、変わる理由が選び方と違う。使う側が 2 つになり、同じ取り直しを両方が要ると分かった時に 2 段目として移す。
+- 使用率の取り直し（works-dispatch の `limits.py` の probe。API に出力 0 トークンの要求を投げて応答ヘッダを読む）と statusline（Claude Code が下端に出す状態表示。そこから使用率を取り込める）の取り込み。Anthropic の API のヘッダの形に縛られ、変わる理由が選び方と違う。使う側が 2 つになり、同じ取り直しを両方が要ると分かった時に 2 段目として移す。
 - 作業場のフォルダの信頼（`.claude.json` の hasTrustDialogAccepted を新しいアカウントへ継ぐ）。Claude Code の手元のファイルの形に縛られ、使う側がまだ 1 つ。
 - works-dispatch の言葉の付いた判断（区切りで移す `early`・会社の形の名指し `prefer`・起動できなかったアカウントの覚え `kept`・動いている会話の数え方 `is_running`）。部署・会社の形の言葉を部品に持ち込まないため、works-dispatch に残す。`rank` は動いている会話の数を引数（running）で受け取るだけにした。
-- macOS の Keychain から Claude Code の鍵を読む所。リポジトリ直下の `scripts/claude_auth.py` が正本で、works（どの部署も触らない）にも写しが在り、移すと works の写しが割れる。部品は CLAUDE_CONFIG_DIR を替えるだけで、鍵は Claude Code 自身がそのフォルダの分を読む。
+- macOS の Keychain から Claude Code の鍵を読む所。リポジトリ直下の `scripts/claude_auth.py` が正本で、このリポジトリの works/ にも写しが在り（works のコードと試験は、どの部署も触らない決まり）、移すと works の写しが割れる。部品は CLAUDE_CONFIG_DIR を替えるだけで、鍵は Claude Code 自身がそのフォルダの分を読む。
 - gh の呼び出しのたびに鍵を差し替える gh のラッパ。gh を呼ぶたびに Python を起動すると遅いので、ラッパはシェルのままにし、OWNER → アカウントの対応表の形（1 行に「OWNER アカウント」、`#` から注記、OWNER は大文字と小文字を区別しない）を部品と共通の約束にした。部品の `read_owners` は同じ表を読む。
 
 ## 3. 境目
 
-部品は次を守る。`tests/test_multi_account.py` の `Boundary` が機械で見る。
+部品は次を守る。`tests/test_multi_account.py` の `Boundary`（1〜3）と `Gh`（4）の試験が機械で見る。
 
 1. 標準ライブラリだけで書き、1 ファイルで写せる。
-2. Python 3.9 で読める文法で書く。works-dispatch の `limits.py` は herdr のタブバーから macOS の 3.9 で起動されることがあり、部品を import する。TOML を読むコマンドだけは tomllib の在る 3.11 からで、関数の中で import する。
+2. Python 3.9 で読める文法で書く。works-dispatch の `limits.py` は herdr（複数の AI の会話を並べて動かす端末のツール）のタブバーから macOS の 3.9 で起動されることがあり、部品を import する。TOML を読むコマンドだけは tomllib の在る 3.11 からで、関数の中で import する。
 3. 使う側の言葉（部署・会社の形・works-dispatch・herdr）と、手元の値（パス・アカウントの名前・持ち主のほかのリポジトリの名前）を持たない。値は設定のファイルと引数から入る。arsenal も、このリポジトリも公開なので、写しに手元の値を残さない。
 4. 鍵とトークンを、標準出力・標準エラー・ファイルに書かない。鍵は子のプロセスの環境にだけ入れる。
 
-依存の向きは使う側から部品への 1 方向だけ。works-dispatch では `tach.toml` に置き場 `vendor.multi_account`（depends_on は空）を書き、config・limits・ghx・nodes.accounts だけが読む。
+依存の向きは使う側から部品への 1 方向だけ。works-dispatch では `tach.toml`（Tach は、Python のどのモジュールがどれを import してよいかを検査するツールで、その設定）に置き場 `vendor.multi_account`（import してよい先の一覧 depends_on は空）を書き、config・limits・ghx・nodes.accounts だけが読む。
 
 ## 4. 配り方と版の固定
 
 - このリポジトリの中: 正本は `multi-account/multi_account.py`。works-dispatch には `works-dispatch/dispatch/vendor/multi_account.py` に写す。直すのは正本だけで、`python3 scripts/shared-copies.py --sync multi-account/multi_account.py` で配る。写しが割れると shared-copies が赤にする。プラグインは入れた後の置き場に自分のフォルダしか無いので、実行の時に正本を読む道は無い（標準の決まり 1）。
-- ほかのリポジトリ（arsenal など）: 正本の commit の SHA を決め、`https://raw.githubusercontent.com/raiki61/claude-plugins/<SHA>/multi-account/multi_account.py` を写し、写した元の SHA を写しの隣（例 `vendor/multi_account.SOURCE` か README）に書く。上げるときは、新しい SHA から写し直し、書いた SHA を替える。動くブランチ（main）から直に読まない。pip が依存を写して持つ時の決まり（写した元と版を記録し、直さずに写し直す。https://github.com/pypa/pip/blob/main/src/pip/_vendor/README.rst ）と同じ形にした。
-- 公開の置き場を別に作らない訳: 使う側は 2 つで、どちらも 1 ファイルを写すだけで足りる。パッケージ（PyPI）や別のリポジトリにすると、版の付け方と出荷の手順が 1 つ増える。使う側が 3 つを超えるか、写しの手間が目立ってきたら、別のリポジトリへ出すかを持ち主に問う（外への公開なので、作る前に問う）。
+- ほかのリポジトリ（arsenal など）: 正本の commit の SHA を決め、`https://raw.githubusercontent.com/raiki61/claude-plugins/<SHA>/multi-account/multi_account.py` を写し、写した元の SHA を写しの隣（例 `vendor/multi_account.SOURCE` か README）に書く。上げるときは、新しい SHA から写し直し、書いた SHA を替える。動くブランチ（main）から直に読まない。shared-copies はこのリポジトリの中の写しだけを見るので、ほかのリポジトリの写しが古くなっていないかは、その使う側の持ち主が版を上げる時に確かめる（arsenal は、arsenal の会社にタスクで頼む。6）。pip が依存を写して持つ時の決まり（写した元と版を記録し、直さずに写し直す。https://github.com/pypa/pip/blob/main/src/pip/_vendor/README.rst ）と同じ形にした。
+- 公開の置き場を別に作らない訳: 使う側は 2 つ（works-dispatch と arsenal）で、どちらも 1 ファイルを写すだけで足りる。パッケージ（PyPI）や別のリポジトリにすると、版の付け方と出荷の手順が 1 つ増える。使う側が 3 つを超えるか、写しの手間が目立ってきたら、別のリポジトリへ出すかを持ち主に問う（外への公開なので、作る前に問う）。
 
 ## 5. works-dispatch の移し方
 
 使う側の名前は変えない。部品へ移した関数と定数は、元のモジュール（`config`・`limits`・`ghx`・`nodes/accounts`）から同じ名前で読めるように、元のモジュールが部品の物を名前に結ぶ。呼ぶ側と試験は直さない（タスク管理の芯 taskcore を切り出した時と同じ形。works-dispatch/docs/specs/2026-12-06-task-core-design.md）。
 
-- `config.load` は、知らない鍵の注記と既定のアカウント（`claude` 1 つ）と [[repos]] を受け持ち、アカウントと選び方の値は `parse_settings` で読む。問題の文と順は前と同じ。
+- `config.load` は、知らない鍵の注記と既定のアカウント（`claude` 1 つ）と [[repos]] を受け持ち、アカウントと選び方の値は `parse_settings` で読む。設定の誤りで出す警告・エラーの文と、出す順は前と同じ。
 - `ghx.env_for` は `gh_env` を呼び、部品の `TokenError` を works-dispatch の `GhError` に替える。
 
 ## 6. 次に要る物
 
-- arsenal が部品を写して使う。arsenal のリポジトリにはこのリポジトリから直に書かず、arsenal の会社にタスクで頼む。
+- arsenal が部品を写して使う。arsenal のリポジトリにはこのリポジトリから直に書かない。arsenal を受け持つ側（arsenal の会社）に、タスクで頼む。
 - 2 段目（使用率の取り直し・フォルダの信頼の継ぎ）は、arsenal が同じ物を要るときに移す。
