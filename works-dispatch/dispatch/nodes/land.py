@@ -255,7 +255,7 @@ def adopt(place, branch, row, step, g):
     return new, _push_branch(place, branch, new, g)
 
 
-# エラーと警告の行の見分け方。警告を先に見る（「WARN ... error」は警告）。CI の「落ちた job」の行（ghx.run_failure）はどちらでもない行として残す
+# エラーと警告の行の見分け方。警告を先に見る（「WARN ... error」は警告）。CI の「落ちた job」の行（ghx.run_failure）はどちらでもない行として、エラーの行の後ろに残す
 WARN_LINE = re.compile(r"\s*(::)?warn(ing)?\b", re.I)
 # 例外の名前（AssertionError・ValueError など）は大小の字を見て拾う
 ERROR_LINE = re.compile(r"(?i:\b(errors?|fail(s|ed|ure)?|fatal|traceback)\b)|\w(Error|Exception)\b")
