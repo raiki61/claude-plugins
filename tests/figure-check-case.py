@@ -132,7 +132,7 @@ def _bar_lone():
     code, lines = fc.report("a │ b\nc\n")
     out = "\n".join(lines)
     return verdict({"exit": code == 1,
-                    "line": "行 1 桁 2: │ がずれ（縦線の列は 無い）" in lines}, out)
+                    "line": "行 1 桁 2: │ がずれ（縦線の列は ない）" in lines}, out)
 
 
 @case("box")

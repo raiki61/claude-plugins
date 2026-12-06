@@ -78,7 +78,7 @@ class FieldsTest(unittest.TestCase):
         del f["where"]
         f["headlin"] = "typo"
         errs = ch.validate_fields(f)
-        self.assertTrue(any("where が無い" in e for e in errs), errs)
+        self.assertTrue(any("where がない" in e for e in errs), errs)
         self.assertTrue(any("知らないフィールド headlin" in e for e in errs), errs)
 
     def test_lists_have_bounds(self):
@@ -126,7 +126,7 @@ class FieldsTest(unittest.TestCase):
                                           {"id": "b", "text": "出口", "points": [2], "code": [{"path": "nope.py"}]}]}
         errs = ch.validate_fields(fields(points=pts, figure=fig), data=data)
         self.assertTrue(any("nodes[1].points は変更点の番号（1〜1）" in e for e in errs), errs)
-        self.assertTrue(any("nodes[1].code[0].path nope.py は差分に無い" in e for e in errs), errs)
+        self.assertTrue(any("nodes[1].code[0].path nope.py は差分にない" in e for e in errs), errs)
         self.assertFalse(any("nodes[0]" in e for e in errs), errs)
         code = ch.point_code(data, fields(points=pts, figure=fig))
         self.assertEqual(list(code["nodes"]), ["0.a"])  # 図の番号.箱の id
@@ -158,7 +158,7 @@ class FieldsTest(unittest.TestCase):
         self.assertTrue(any("edges[2].code[0].path app/none.py は差分になく、PR の先頭の版でも読めない" in e for e in errs), errs)
         self.assertTrue(any("edges[3].code[0].find 'class Nope'" in e for e in errs), errs)
         # 読めないとき（材料に head.oid が無い）は、差分の外は今まで通り止める
-        self.assertTrue(any("edges[0].code[0].path app/schema.py は差分に無い" in e for e in ch.validate_fields(f, data=data)))
+        self.assertTrue(any("edges[0].code[0].path app/schema.py は差分にない" in e for e in ch.validate_fields(f, data=data)))
         code = ch.point_code(data, f, read)["edges"]["0.0"][0]
         self.assertTrue(code["outside"])
         self.assertIn("@@ -1,5 +1,5 @@", code["text"])
@@ -442,7 +442,7 @@ class FieldsTest(unittest.TestCase):
 
     def test_title_is_required_only_without_material(self):
         self.assertEqual(ch.validate_fields(fields()), [])
-        self.assertTrue(any("title が無い" in e for e in ch.validate_fields(fields(), need_title=True)))
+        self.assertTrue(any("title がない" in e for e in ch.validate_fields(fields(), need_title=True)))
         self.assertEqual(ch.validate_fields(fields(title="今の修正"), need_title=True), [])
 
     def test_not_an_object(self):
@@ -1097,7 +1097,7 @@ class OutWiringTest(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(len(files), 1, out)
             self.assertIn("COMMIT", pathlib.Path(files[0]).read_text(encoding="utf-8"))
-            self.assertIn("描く材料を組めなかった（RuntimeError: 壊れた）", out)
+            self.assertIn("描く入力データを組めなかった（RuntimeError: 壊れた）", out)
         finally:
             for f in files:
                 os.unlink(f)
@@ -1134,7 +1134,7 @@ class RenderCliTest(unittest.TestCase):
             r = self.run_cli("--render", "-", str(flds), home=home)
             self.assertEqual(r.returncode, 2)
             self.assertIn("直す所が", r.stderr)
-            self.assertIn("title が無い", r.stderr)
+            self.assertIn("title がない", r.stderr)
             self.assertFalse((home / ".cache").exists())
 
     def test_wrong_material_version_stops(self):
