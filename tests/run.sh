@@ -6822,6 +6822,12 @@ root = pathlib.Path(sys.argv[1])
 # TASK_STATE_ は A2A の仕様の TaskState の値（https://a2a-protocol.org/latest/specification/ 。works-dispatch の用語集が、タスクの状態を標準と照合するときに名指す）
 EXTERNAL_PREFIX = ("CLAUDE_CODE_", "COLDREAD_", "WORKS_FACTORY_", "TASK_STATE_")
 EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+                  # A2A の仕様の TaskState の値の後ろ半分（https://a2a-protocol.org/latest/specification/ 。works-dispatch のタスク管理の芯の
+                  # 設計が、芯に持たない状態として名指す。run 47620822955 で main の CI を赤にした）
+                  "AUTH_REQUIRED",
+                  # works-dispatch の電話への通知と MCP の設計が名指す、まだ作っていない設定の名（ntfy のサーバーの URL）と環境変数
+                  # （stdio の MCP の範囲）。CLAUDE_KEYCHAIN_SERVICE と同じく os.environ や設定のファイルから読み、モジュールの定数ではない
+                  "NTFY_BASE", "WORKS_DISPATCH_SCOPE",
                   # Claude Code のゲートウェイの環境変数（attention の文書が名指す）
                   "ANTHROPIC_BASE_URL",
                   # Claude Code の会話のキャッシュの寿命の環境変数（works-dispatch と attention の文書が名指す）
