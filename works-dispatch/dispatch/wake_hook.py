@@ -51,7 +51,7 @@
   （Late・late_for）。毎回のターンの終わりに、裏の処理を残したかを控えに書く（wake.waiting_note。--tree が、同じタスクのまま長く動かない
   部署を出す）。
 - UserPromptSubmit（`--resume`。裏で走らせない）: 人の文でターンが始まったら、部署の回答待ちの印（--wait）と区切りの印（--rest）と
-  終わりの印（--done）を外す。会話が文を読む前に済ませる（裏で走らせると、同じターンの中で会話が打った --wait より後に走って、付けたばかりの印を外しうる。
+  終わりの印（--done）を外す。待ち受けの送った keepalive の文か compact の焦点の問いで始まるターンでは外さない（pinged）。会話が文を読む前に済ませる（裏で走らせると、同じターンの中で会話が打った --wait より後に走って、付けたばかりの印を外しうる。
   そうなると止まる前のフックが回答待ちのタスクを「結果報告していない」と差し戻し続ける。社長室で 3 回続いた）。
 - UserPromptSubmit（`--pause`。async）: 人の文でターンが始まったら、その場所の待ち受けを止める（待ち受けは印の token を書き替えるだけ）。
   窓に打ち込まれた知らせも人の文と同じに数える。席の空いた本社の待ち受け（下）も止める。
@@ -1358,12 +1358,23 @@ def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: cha
     return check
 
 
+def pinged(text):
+    """文が、待ち受けの送る keepalive の文か compact の焦点の問いを含むか（asyncRewake の文は「Stop hook blocking error from
+    command ...: 」などで包まれて届くので、含むかで見る）。"""
+    return any(t in (text or "") for t in (role.KEEPALIVE_TEXT, CONSULT_TEXT))
+
+
 def resume_from_wait(payload, attrs_of=_attrs, now=time.time):
     """人の文でターンが始まった: 部署の会話が --wait で印した回答待ちを外す（答えを受けたので、止まる前のフックがまた結果報告を促す）。
     --rest の区切りの印と --done の終わりの印と --compact の区切りの印も外す（人と話している途中の会話を空にも畳みも compact もしない）。印を外すのは、場所の属性の会話（company.session）が文を
     受けたときだけ（同じ場所のほかの会話の文では外さない）。回答待ちを外したら、場所の会社と依頼元の受信箱のログに kind resumed を
-    足す（タスクの状態をログから読めるように。docs/ledger.md）。"""
+    足す（タスクの状態をログから読めるように。docs/ledger.md）。
+    待ち受けの送った keepalive の文か compact の焦点の問い（Stop フックの asyncRewake。UserPromptSubmit も通る）で始まるターンでは
+    どの印も外さない（人の答えでない。外すと keepalive に waiting と返したターンの終わりに、止まる前のフックが回答待ちのタスクの
+    結果報告を促す。my_notes の ABCD で 3 回。タスク 5e3da4）。"""
     cwd = payload.get("cwd") or os.getcwd()
+    if pinged(payload.get("prompt")):
+        return
     attrs = attrs_of(cwd)
     # 待ち受けが打った /compact で始まるターンでは、compact の区切りの印を外さない（外すと compact の後に続きをさせる者が居ない）
     compact = not (payload.get("prompt") or "").startswith(chat.COMPACT) and attrs.get(wake.COMPACT)
