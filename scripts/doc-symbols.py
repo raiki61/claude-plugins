@@ -8,6 +8,7 @@
 このリポジトリのコードが定めない名）を `` ` `` で囲んで名指すときは、同じファイルのどこかで、名の直後の括弧の中に出典の URL を書く
 （例: `AUTH_REQUIRED`（A2A の TaskState の値。https://a2a-protocol.org/latest/specification/ ））。印の付いた名は、そのファイルの中では
 どこに書いても数えない。出典はこのリポジトリの外の URL に限る（このリポジトリの URL は、内部の名を外の名と言い張る形になるので印に数えない）。
+印は書き手の申告で、機械が見るのは URL がこのリポジトリの物でないことだけ（名が本当に外の名かは見ない。除外の表と同じく、見直しで確かめる）。
 下の除外の表 EXTERNAL_NAMES は、書き手が直せない文書（works の設計の記録など）と表に在る今の名のために残す。新しい外の名は文書に印を付ける
 （2026-12-06、タスク 1a899f。表に 1 行足すだけの直しが同じ日に 3 回〔run 47620822955・run 47638430237・GET〕main の CI を赤にした後で、
 赤は main に入った後に見つかり、表は点検の受け持ちで書き手の部署が直せなかった）。
@@ -141,7 +142,7 @@ TOKEN = r"`([A-Z][A-Z0-9_]{2,})`"
 # 外の名の印（頭の docstring の決まり）: 名の直後の括弧（全角か半角）の中で、ほかの `` ` ``・閉じ括弧・改行を挟まずに 80 字以内に
 # 出典の URL が始まる形。括弧の外の URL や、同じ行の別の名の後ろの URL は数えない（印の無い名まで黙らせないため）
 MARK = r"`([A-Z][A-Z0-9_]{2,})`\s*[（(][^`）)\n]{0,80}?(https?://[^\s）)]+)"
-HOME = "github.com/raiki61/claude-plugins"
+HOME = "raiki61/claude-plugins"  # github.com・raw.githubusercontent.com・api.github.com/repos のどれの URL も含む
 
 def marked(text):
     """文書が出典の URL で外の名と印を付けた名。このリポジトリの URL は印に数えない（内部の名を外の名と言い張れないように）"""
@@ -151,6 +152,11 @@ _q = "`"
 assert marked(f"{_q}AB_CD{_q}（外の仕様の値。https://example.com/spec ）と {_q}EF_GH{_q} (https://example.org)") == {"AB_CD", "EF_GH"}, \
     "自己検査: 外の名の印を拾えていない"
 assert not marked(f"{_q}AB_CD{_q}（https://github.com/raiki61/claude-plugins/blob/main/a.py）"), "自己検査: このリポジトリの URL を印に数えている"
+assert not marked(f"{_q}AB_CD{_q}（https://raw.githubusercontent.com/raiki61/claude-plugins/main/a.py）"), "自己検査: このリポジトリの raw の URL を印に数えている"
+# 赤の出力が書き手に見せる例も、印として拾える形かを見る（例の文はソースに `` ` `` で囲んだ名を書かないよう字で組む。囲むと、このファイルが
+# 例の名を名指したと数え、除外の表の行を使用済みに保つ）
+EXAMPLE = f"{_q}GET{_q}（HTTP のメソッド。https://www.rfc-editor.org/rfc/rfc9110 ）"
+assert marked(EXAMPLE) == {"GET"}, "自己検査: 赤の出力の例が印の形になっていない"
 assert not marked(f"{_q}AB_CD{_q}（説明）の後の https://example.com"), "自己検査: 括弧の外の URL を印に数えている"
 assert marked(f"{_q}AB_CD{_q} と {_q}EF_GH{_q}（https://example.com）") == {"EF_GH"}, "自己検査: 別の名の後ろの URL を印に数えている"
 # **ファイル名つきの名指しは、そのファイルに在ることを要求する。** 定義を全ファイル横断の
@@ -240,8 +246,7 @@ if missing:
     for m in missing:
         print(f"  {m}", file=sys.stderr)
     print("直し方（scripts/doc-symbols.py の頭の決まり）: 内部の定数なら、改名・削除に合わせて名指しを直す。外の名（外の仕様・外のツールの"
-          "環境変数など）なら、同じファイルで名の直後に括弧を置き、その中に出典の URL を書く（例: `GET`（HTTP のメソッド。"
-          "https://www.rfc-editor.org/rfc/rfc9110 ））。除外の表 EXTERNAL_NAMES には足さない", file=sys.stderr)
+          f"環境変数など）なら、同じファイルで名の直後に括弧を置き、その中に出典の URL を書く（例: {EXAMPLE}）。除外の表 EXTERNAL_NAMES には足さない", file=sys.stderr)
     sys.exit(1)
 # 組の下限。正規表現が壊れて 0 件になると、上の組の検査が黙って空振りする。
 assert paired >= 4, f"ファイル名つきの名指しを {paired} 件しか拾えていない（4 件以上を期待）"
