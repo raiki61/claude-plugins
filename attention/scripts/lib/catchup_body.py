@@ -1,4 +1,4 @@
-"""/catchup の本文の材料。作者の本文と閉じる issue の本文の冒頭、本文が指す issue・PR の冒頭。
+"""/catchup の本文の入力データ。作者の本文と閉じる issue の本文の冒頭、本文が指す issue・PR の冒頭。
 
 入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
 モジュール名を付けて呼ぶ（試験が置き場のモジュールの属性を差し替えると、どこからの呼び出しにも効くように）。"""
@@ -17,7 +17,7 @@ def closing_issues(node):
 
 
 # 作者の本文と、閉じる issue の本文の冒頭。PR でも issue でも、焦点に関係なく末尾の先頭に出す——
-# 件名（型の 1 段落目）と「説明」の材料で、どの呼び方でも要る。行は 1 文字も変えない。
+# 件名（型の 1 段落目）と「説明」の入力データで、どの呼び方でも要る。行は 1 文字も変えない。
 
 BODY_CAP = 60          # 本文を出す行数の上限（--full で外れる）
 ISSUE_HEAD_LINES = 12  # 閉じる issue・本文が指す番号の本文の冒頭を出す行数
@@ -33,7 +33,7 @@ def body_refs(body, self_number, exclude):
 
 def fetch_ref(owner, name, num):
     """本文が指す番号の題名と本文。REST の issues は PR も返す（pull_request キーで見分ける）。
-    取れなければ None——材料は無くても本体の報告は成り立つ。"""
+    取れなければ None——入力データはなくても本体の報告は成り立つ。"""
     out = catchup_fetch.gh_try("api", f"repos/{owner}/{name}/issues/{num}")
     if not out:
         return None
@@ -72,8 +72,8 @@ def render_body(node, full, get_ref=None):
     kind = "PR" if is_pr else "issue"
     out = []
     w = out.append
-    w("## 本文（材料。作者の言葉。件名と「説明」はここと地図の先頭コメントから書く）" if is_pr
-      else "## 本文（材料。作者の言葉。件名はここから書く）")
+    w("## 本文（入力データ。作者の言葉。件名と「説明」はここと地図の先頭コメントから書く）" if is_pr
+      else "## 本文（入力データ。作者の言葉。件名はここから書く）")
     w("  `| ` の後ろは 1 文字も変えていない。写すときはそのまま使う")
     rows = body_rows(node.get("body"))
     if not rows:

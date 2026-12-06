@@ -5,7 +5,7 @@ fetch_all() はカーソルで最後のページまで取り、GraphQL のエラ
 取り直せるようにする。truncated() は、ページを取らない入れ子の一覧（first: N）が上限に当たったかを 1 行で言う。
 """
 
-# この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/ghpage.py、写しは works-dispatch/dispatch/vendor/lib/ghpage.py。
+# この本文は複数のプラグインに写しである。正本は attention/scripts/lib/ghpage.py、写しは works-dispatch/dispatch/vendor/lib/ghpage.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/ghpage.py。
 
 import json
@@ -20,7 +20,7 @@ class MissingField(Exception):
 
 
 def stop_on_errors(data):
-    """GraphQL の答えにエラーがあれば止める。無ければそのまま返す"""
+    """GraphQL の答えにエラーがあれば止める。なければそのまま返す"""
     if data.get("errors"):
         sys.exit("GraphQL エラー: " + json.dumps(data["errors"], ensure_ascii=False))
     return data
@@ -36,7 +36,7 @@ def dig(data, path):
 
 def fetch_all(query, owner, name, field, optional=(), variables=()):
     """field（"pullRequests" や "milestone.issues"）の全ページ。variables は gh の -F に渡す "key=value" の並び
-    （数は -F で Int になる）。optional に挙げたフィールドが無いと返ったときだけ MissingField を投げ、ほかのエラーは止める"""
+    （数は -F で Int になる）。optional に挙げたフィールドがないと返ったときだけ MissingField を投げ、ほかのエラーは止める"""
     nodes, cursor = [], None
     while True:
         args = ["api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name]

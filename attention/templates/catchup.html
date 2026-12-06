@@ -17,7 +17,7 @@ catchup の雛形（1 件の PR に戻ってきた当事者向け）
   - id="catchup-index": 一覧（index.html）の 1 行。一覧は各ページの頭のこれだけを読んで組み直す
   - id="data": {"data": catchup.py が組んだ事実（見出し・ターン・出来事・指摘・CI・差分・ローカル）, "fields": AI が書いたフィールド
     （headline・where・turn・next・unseen・explain・figure）}。形は catchup_html.py と attention/docs/catchup-spec.md のセクション 5
-  PR でない対象（issue・commit・commit の範囲・ローカルのブランチ・会話の話題）は、材料の無いセクションを出さないだけで同じ雛形を使う。
+  PR でない対象（issue・commit・commit の範囲・ローカルのブランチ・会話の話題）は、入力データのないセクションを出さないだけで同じ雛形を使う。
 
 ■ 読者の仕事から組んだ 3 段（Endsley の状況認識: 知覚 → 理解 → 予測）
   5 秒  いまのターン: 誰のターンか・次の 1 手・止めているもの（CI・承認・未解決の会話）。最初の画面にこれだけを置く。
@@ -28,29 +28,29 @@ catchup の雛形（1 件の PR に戻ってきた当事者向け）
         変更: Files changed 相当。既定は「前回から」（私の最後の発言の後の commit）で、「PR 全体」に切り替えられる。
 
 ■ 削ったもの・畳んだもの
-  - 材料の ASCII の帯（┏━━・#│・▼）は使わない。差分は本物の unified diff から作る。
+  - 入力データの ASCII の帯（┏━━・#│・▼）は使わない。差分は本物の unified diff から作る。
   - 「その後に起きたこと」の 1 件ずつの行は出さない。ターンの受け渡しの図にまとめ、発言の本文は指摘のスレッドで読む。
   - 「つながっている先」は、閉じる issue だけを見出しに出す。ほかの番号は本文の中でリンクになる。
-  - 変更ファイルの木・同じ階層の既存ファイル・PR の本文の写しは出さない（GitHub の Files changed へのリンクで足りる）。
+  - 変更ファイルのツリー・同じ階層の既存ファイル・PR の本文の写しは出さない（GitHub の Files changed へのリンクで足りる）。
   - 「見ていないもの」は末尾に畳む。
 
 ■ 先行例から採ったもの（原典は各製品の公式の文書と画面）
   - 誰のターンかを一番上に、理由つきで: Gerrit の Attention Set（ダッシュボードの一番上が「Your turn」、なぜ足されたかを出す）、
-    Reviewable の「waiting on」、Graphite の inbox の「Returned to you」。ここでは「私の番」の札と、止めているものの行に理由を書く。
+    Reviewable の「waiting on」、Graphite の inbox の「Returned to you」。ここでは「自分の番」の札と、止めているものの行に理由を書く。
   - 止めているものの一覧: GitHub のマージボックス（merge box。checks・review の要否・未解決の会話を行で並べる）の形をそのまま使う。
   - 既定は「前回から」の差分: Reviewable は開くと次に見るべきと考える差分を出し（前回見ていたものとは限らない）、file の行列で
     最後に review した revision から最新までに一度で揃えられる。Graphite は review の後に
     更新されると「hide reviewed changes」で最後に見た版との比べに替え、Gerrit は前に見た patch set と今の patch set を比べられる。
     GitHub は Viewed の後で file が変わると「Changed since last view」を付ける。ここでは「前回から変更あり / 変わっていない」の札と、
     変更のセクションの既定を「前回から（私の最後の発言の後の commit）」にした。
-  - 指摘は GitHub のレビューのスレッドの形（コードの断片 → 発言の順）。resolved のスレッドは GitHub が畳むので、材料も未解決だけを出す。
+  - 指摘は GitHub のレビューのスレッドの形（コードの断片 → 発言の順）。resolved のスレッドは GitHub が畳むので、入力データも未解決だけを出す。
     発言の本文は GitHub と同じく Markdown として描く（太字・コードの囲み・箇条・リンク）。
-  - ターンの動き: GitHub の PR の会話の流れ（左の縦線の上に出来事の印、横に誰が・何を・いつ）。以前の横の帯の図は、字が小さく
+  - ターンの動き: GitHub の PR の会話の流れ（左の縦線の上に出来事の印、横に誰が・何を・いつ）。以前の横の帯の図は、文字が小さく
     点の名前が重なって読めなかった（2026-10-16）ので替えた。
 ■ 先行例から採らなかったもの
   - タブ（GitHub の Conversation / Files changed、Gerrit のコメントのタブ）: 1 列の webview で上から読むので、3 段を 1 枚に縦に並べた。
   - Viewed の印・review 済みの印（GitHub・Gerrit・Reviewable）: 印の状態は GitHub 側にあり、この 1 枚は読むだけで書き戻さない。
-  - Reviewable の討議の disposition（Blocking・Satisfied など）と Graphite の stack: GitHub に対応するフィールドが無い。
+  - Reviewable の討議の disposition（Blocking・Satisfied など）と Graphite の stack: GitHub に対応するフィールドがない。
 
 ■ 採ったもの（部品）
   - 見た目の土台: GitHub Primer の色の token（@primer/primitives 11.10.0（MIT）の functional/themes の light / dark の値。10.3.4 と同じ値）。
@@ -165,7 +165,7 @@ code { font: 85%/1.4 var(--fontStack-mono); background: var(--bgColor-neutral-mu
 .mono { font-family: var(--fontStack-mono); font-size: 12px; }
 .muted { color: var(--fgColor-muted); }
 /* ページは窓の幅いっぱい（1600px まで。デスクトップで最も多い 1920 幅の画面の VS Code の枠に合わせる）。読む文の 1 行は
-   --measure（46 字前後。WCAG 1.4.8 の日本語 40 字の目安に近い）にそろえ、図・凡例・差分だけを広く使う（2026-10-16） */
+   --measure（46 文字前後。WCAG 1.4.8 の日本語 40 文字の目安に近い）にそろえ、図・凡例・差分だけを広く使う（2026-10-16） */
 :root { --measure: 46em; }
 .wrap { max-width: 1600px; margin: 0 auto; padding-block: 24px 64px;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
@@ -246,7 +246,7 @@ body.toc-on.toc-shut .wrap { padding-left: 56px; }
 body.toc-on.toc-shut .toc, body.toc-narrow.toc-shut .toc { width: 28px; overflow: visible; }
 body.toc-shut .toc-top { display: block; margin: 0; }
 body.toc-shut .toc-h, body.toc-shut .toc ol { display: none; }
-/* 縦に並べるのは 1 字ずつの折り返しでする（writing-mode の縦書きは、縦の字形を持たない和文の書体で字が潰れた） */
+/* 縦に並べるのは 1 文字ずつの折り返しでする（writing-mode の縦書きは、縦の字形を持たない和文の書体で文字が潰れた） */
 body.toc-shut .toc-btn { margin: 0; width: 28px; padding: 8px 6px; white-space: normal; word-break: break-all; line-height: 1.25; text-align: center; }
 .toc ol { list-style: none; margin: 0; padding: 0; }
 .toc li a { display: flex; gap: 6px; align-items: baseline; padding: 5px 10px; border-left: 2px solid var(--borderColor-muted); color: var(--fgColor-default); text-decoration: none; }
@@ -297,7 +297,7 @@ body.toc-shut .toc-btn { margin: 0; width: 28px; padding: 8px 6px; white-space: 
 .terms .term { text-decoration: none; cursor: auto; }
 figure.fig { margin: 0 0 20px; padding: 16px; border: 1px solid var(--borderColor-default); border-radius: 6px; overflow-x: auto; }
 figure.fig figcaption { font-size: 12px; color: var(--fgColor-muted); margin-top: 10px; }
-/* 図（graph）: AI が宣言した箱と線を、dagre が置き場所を決めて描く。前後で在る無しが違えば、同じ置き場所の
+/* 図（graph）: AI が宣言した箱と線を、dagre が置き場所を決めて描く。前後であるなしが違えば、同じ置き場所の
    まま「変更前」「変更後」の 2 枚に分けて上下に並べる（同じ箱は同じ位置に来るので、変わった所だけが目に入る） */
 .g-scroll { overflow-x: auto; }
 /* 窓より狭い図は真ん中に置く（左に寄ると右が空いて、図が小さく見える） */
@@ -655,9 +655,9 @@ details.foot ul { margin: 6px 0 0; padding-left: 1.4em; }
 // DOM に触らない計算（数え方・並べ方・置き場所・class の付け方）。下のページのスクリプトがこれを呼び、
 // 試験（tests/page_js.py）はこの塊だけを node で読んで呼ぶ。ここでは document・window・要素に触らない
 const CALC = {
-  // 図の形の候補（向きと並べ方ごと）から 1 つを選ぶ。字が等倍以上で読める形を先に取り、その中で高さが一番低いもの。
+  // 図の形の候補（向きと並べ方ごと）から 1 つを選ぶ。文字が等倍以上で読める形を先に取り、その中で高さが一番低いもの。
   // どれも縮めないと入らなければ、縮め方が一番小さいもの。高さだけで選ぶと、縮めた形ほど低くなって勝ち、
-  // 横に長い図の字が 9px まで小さくなった（2026-10-16）
+  // 横に長い図の文字が 9px まで小さくなった（2026-10-16）
   pickLayout(cands) {
     const readable = cands.filter(c => c.zoom >= 1 && c.cost < 1e6);
     return readable.length ? readable.reduce((a, b) => (b.cost < a.cost ? b : a))
@@ -725,7 +725,7 @@ const CALC = {
 <script>
 "use strict";
 // 下に埋め込んだ highlight.js と diff2html を読み終えてから組む。
-// 材料は id="data" の 1 か所: {"data": catchup.py が組んだ事実, "fields": AI が書いたフィールド}。形は lib/catchup_html.py
+// 入力データは id="data" の 1 か所: {"data": catchup.py が組んだ事実, "fields": AI が書いたフィールド}。形は lib/catchup_html.py
 document.addEventListener("DOMContentLoaded", () => {
 const D = JSON.parse(document.getElementById("data").textContent) || {};
 const M = D.data || {}, A = D.fields || {}, H = M.head || {};
@@ -989,7 +989,7 @@ function player(frames, apply) {
     if (!("IntersectionObserver" in window)) return;
     new IntersectionObserver(es => {
       for (const e of es) {
-        // 画面より背の高い図は 6 割入ることが無いので、画面の半分以上を占めたら見えているとする
+        // 画面より背の高い図は 6 割入ることがないので、画面の半分以上を占めたら見えているとする
         seen = e.isIntersecting && (e.intersectionRatio >= 0.6 || e.intersectionRect.height >= window.innerHeight * 0.5);
         if (!seen) { if (anim) anim.pause(); continue; }
         if (!playing && !userStopped && !REDUCED) start();
@@ -999,7 +999,7 @@ function player(frames, apply) {
   });
   return root;
 }
-// 箱と線（figure.kind = graph）。前後で在る無しが違う（in・was がある）なら、1 つの配置で 2 枚に描き分ける
+// 箱と線（figure.kind = graph）。前後であるなしが違う（in・was がある）なら、1 つの配置で 2 枚に描き分ける
 function graphFigure(F) {
   if (!window.dagre) return el("p", { class: "note" }, "図を並べる部品（dagre）が読めなかった。");
   const nodes = F.nodes || [], edges = F.edges || [], groups = F.groups || [];
@@ -1031,7 +1031,7 @@ function graphFigure(F) {
       })) : null,
       (n.points || []).length ? el("span", { class: "chips" }, n.points.map(p => el("span", { class: "chip" }, String(p)))) : null);
   };
-  // 大きさは実物の箱を見えない所に置いて測る（字の幅を推し量らない）
+  // 大きさは実物の箱を見えない所に置いて測る（文字の幅を推し量らない）
   const host = el("div", { class: "g-measure" });
   document.body.append(host);
   const measure = e => { host.append(e); const r = { w: Math.ceil(e.offsetWidth) + 1, h: Math.ceil(e.offsetHeight) }; e.remove(); return r; };
@@ -1039,7 +1039,7 @@ function graphFigure(F) {
     const rs = panels.filter(ph => inPanel(n, ph)).map(ph => measure(nodeEl(n, ph)));
     return [n.id, { w: Math.max(...rs.map(r => r.w)), h: Math.max(...rs.map(r => r.h)) }];
   }));
-  // 線も番号（points）かコードを持てば押せる。字の無い線でも、番号の札だけの字を置いて押せるようにする
+  // 線も番号（points）かコードを持てば押せる。文字のない線でも、番号の札だけの文字を置いて押せるようにする
   // 線の鍵は図の番号と線の番号（同じ箱の間に平行する線が 2 本あっても、光り方とコードが混ざらない）。コマ送りの "from>to" は data-e に別に持つ
   const ekey = e => `${FIGS.indexOf(F)}.${edges.indexOf(e)}`;
   const edgeHit = e => (e.points || []).length || (CODE.edges || {})[ekey(e)];
@@ -1083,7 +1083,7 @@ function graphFigure(F) {
       cands.push({ g: lg, side: true, zoom: zl, cost: (h * zl + (need * zl > room + 1 ? 1e6 : 0)) * (k ? 1.25 : 1) });
     }
   });
-  // 字が等倍以上で読める形を先に取る（選び方は CALC.pickLayout）
+  // 文字が等倍以上で読める形を先に取る（選び方は CALC.pickLayout）
   const best = CALC.pickLayout(cands);
   const g = best.g, zoom = best.zoom, side = best.side;
   const gw = Math.ceil(g.graph().width), gh = Math.ceil(g.graph().height);
@@ -1093,7 +1093,7 @@ function graphFigure(F) {
     const q = pts[i + 1];
     return `Q${p.x},${p.y} ${(p.x + q.x) / 2},${(p.y + q.y) / 2}`;
   }).join(" ");
-  // 囲みは、その枚に在る箱だけを包む（dagre の囲みは前後の両方の箱を包むので、片方の枚では空の所まで伸びる）
+  // 囲みは、その枚にある箱だけを包む（dagre の囲みは前後の両方の箱を包むので、片方の枚では空の所まで伸びる）
   const groupBox = (gr, ph) => {
     const inside = nodes.filter(n => n.group === gr.id && inPanel(n, ph));
     if (!inside.length) return null;
@@ -1103,7 +1103,7 @@ function graphFigure(F) {
     return { x, y, w: Math.max(...xs) + 14 - x, h: Math.max(...ys) + 12 - y };
   };
   const panel = ph => {
-    // 横の位置は 2 枚で同じに保ち、縦はその枚に在るものの高さに詰める（無い箱の分の空白を残さない）
+    // 横の位置は 2 枚で同じに保ち、縦はその枚にあるものの高さに詰める（ない箱の分の空白を残さない）
     const ys = [];
     for (const n of nodes) if (inPanel(n, ph)) { const p = g.node(n.id), sz = size.get(n.id); ys.push(p.y - sz.h / 2, p.y + sz.h / 2); }
     for (const gr of groups) { const b = groupBox(gr, ph); if (b) ys.push(b.y, b.y + b.h); }
@@ -1143,9 +1143,9 @@ function graphFigure(F) {
       ? el("div", { class: "g-row" }, el("div", { class: "ph" }, ph === "before" ? "変更前" : "変更後"), panel(ph))
       : panel(null)));
   const legend = [phased && nodes.some(n => n.in === "after" || n.was) ? [el("span", {}, el("i", { class: "lg-new" }), "この PR で増える・変わった後")] : null,
-    phased && nodes.some(n => n.in === "before" || n.was) ? [el("span", {}, el("i", { class: "lg-gone" }), "この PR で無くなる・変わる前")] : null,
+    phased && nodes.some(n => n.in === "before" || n.was) ? [el("span", {}, el("i", { class: "lg-gone" }), "この PR でなくなる・変わる前")] : null,
     nodes.some(nodeHit) || edges.some(edgeHit)
-      ? el("span", {}, el("i", { class: "lg-hit" }), edges.some(edgeHit) ? "数字の付いた箱と線の字はクリックできる（変えたことが横に出る）" : "数字の付いた箱はクリックできる（変えたことが横に出る）") : null].filter(Boolean);
+      ? el("span", {}, el("i", { class: "lg-hit" }), edges.some(edgeHit) ? "数字の付いた箱と線の文字はクリックできる（変えたことが横に出る）" : "数字の付いた箱はクリックできる（変えたことが横に出る）") : null].filter(Boolean);
   // 押した箱や線のすぐ横に札を出す（ページを動かさず、コードの窓も勝手に開かない。凡例の項へ飛ばしたり、
   // 窓をいきなり開いたりすると、読んでいた所を見失って「ストレスが大きい」と言われた。2026-10-16）
   function openEdge(e, ev) {
@@ -1166,14 +1166,14 @@ function graphFigure(F) {
       const mv = el("svg:animateMotion", { dur: "1.6s", begin: "indefinite", fill: "freeze", calcMode: "spline", keyPoints: "0;1", keyTimes: "0;1",
         keySplines: "0.45 0 0.25 1", path: p.getAttribute("d") });
       p.parentNode.append(el("svg:circle", { class: "g-run", r: 5.5 }, mv));
-      try { mv.beginElement(); } catch (e) { /* SMIL が無い窓では点を出さない */ }
+      try { mv.beginElement(); } catch (e) { /* SMIL がない窓では点を出さない */ }
     });
   };
   return [el("figure", { class: "fig", "aria-label": F.caption || "図" }, F.play ? player(F.play, applyGraph) : null, scroll,
     legend.length ? el("div", { class: "g-legend" }, legend) : null, F.caption ? el("figcaption", {}, rich(F.caption)) : null)];
 }
 
-// やり取り（figure.kind = sequence）: 役者を等分の列に、やり取りを上から順に。増えたものは緑、無くなるものは赤の点線
+// やり取り（figure.kind = sequence）: 役者を等分の列に、やり取りを上から順に。増えたものは緑、なくなるものは赤の点線
 function sequenceFigure(F) {
   const actors = F.actors || [], n = actors.length, idx = new Map(actors.map((a, i) => [a.id, i]));
   const ctr = i => (i + 0.5) / n * 100;
@@ -1203,7 +1203,7 @@ function sequenceFigure(F) {
     el("div", { class: "g-scroll" }, seq),
     phased ? el("div", { class: "g-legend" },
       F.steps.some(s => s.in === "after") ? el("span", {}, el("i", { class: "lg-new" }), "この PR で増えるやり取り") : null,
-      F.steps.some(s => s.in === "before") ? el("span", {}, el("i", { class: "lg-gone" }), "この PR で無くなるやり取り") : null) : null,
+      F.steps.some(s => s.in === "before") ? el("span", {}, el("i", { class: "lg-gone" }), "この PR でなくなるやり取り") : null) : null,
     F.caption ? el("figcaption", {}, rich(F.caption)) : null);
 }
 // 値の前後（figure.kind = compare）: 名前・変更前・変更後を 1 行に
@@ -1212,9 +1212,9 @@ function compareFigure(F) {
   for (const r of F.rows || []) {
     const t = r.tone || "";
     g.append(el("div", { class: "nm" }, rich(r.name)),
-      el("div", { class: "bf " + t }, r.before ? rich(r.before) : el("span", { class: "none" }, "（無し）")),
+      el("div", { class: "bf " + t }, r.before ? rich(r.before) : el("span", { class: "none" }, "（なし）")),
       el("div", { class: "ar" }, "→"),
-      el("div", { class: "af " + t }, r.after ? rich(r.after) : el("span", { class: "none" }, "（無くなる）")));
+      el("div", { class: "af " + t }, r.after ? rich(r.after) : el("span", { class: "none" }, "（なくなる）")));
   }
   return el("figure", { class: "fig" }, g, F.caption ? el("figcaption", {}, rich(F.caption)) : null);
 }
@@ -1355,7 +1355,7 @@ function screenFigure(F) {
   };
   const panes = phased ? ["before", "after"].map(ph => el("div", { class: "sc-pane" }, el("div", { class: "ph" }, ph === "before" ? "変更前" : "変更後"), screen(ph))) : [screen(null)];
   return el("figure", { class: "fig", "aria-label": F.caption || "画面" }, el("div", { class: "sc-panes" + (phased ? " two" : "") }, panes),
-    phased ? el("div", { class: "g-legend" }, el("span", {}, el("i", { class: "lg-new" }), "この PR で増える・変わった後"), el("span", {}, el("i", { class: "lg-gone" }), "この PR で無くなる・変わる前")) : null,
+    phased ? el("div", { class: "g-legend" }, el("span", {}, el("i", { class: "lg-new" }), "この PR で増える・変わった後"), el("span", {}, el("i", { class: "lg-gone" }), "この PR でなくなる・変わる前")) : null,
     F.caption ? el("figcaption", {}, rich(F.caption)) : null);
 }
 // 表（figure.kind = table）: 行と列と升。変わった升は「前 → 後」で色を付ける
@@ -1406,7 +1406,7 @@ function htmlFigure(F) {
   root.append(el("style", {}, `:host { display: block; color: var(--fgColor-default); font: 13px/1.5 var(--fontStack-system); }
 svg { max-width: 100%; height: auto; overflow: visible; } svg text { fill: currentColor; } .muted { color: var(--fgColor-muted); }`), tpl.content);
   const fig = el("figure", { class: "fig", "aria-label": F.caption || "図" }, host, F.caption ? el("figcaption", {}, rich(F.caption)) : null);
-  // 描いた後に、SVG の字が枠からはみ出していないかだけを見る（AI が座標を書いた図の崩れを、読む人に知らせる）
+  // 描いた後に、SVG の文字が枠からはみ出していないかだけを見る（AI が座標を書いた図の崩れを、読む人に知らせる）
   requestAnimationFrame(() => {
     let bad = 0;
     root.querySelectorAll("svg").forEach(svg => {
@@ -1414,7 +1414,7 @@ svg { max-width: 100%; height: auto; overflow: visible; } svg text { fill: curre
       if (!vb || !vb.width) return;
       svg.querySelectorAll("text").forEach(t => { try { const b = t.getBBox(); if (b.x < vb.x - 2 || b.y < vb.y - 2 || b.x + b.width > vb.x + vb.width + 2 || b.y + b.height > vb.y + vb.height + 2) bad++; } catch (e) { /* 描かれていない */ } });
     });
-    if (bad) fig.append(el("p", { class: "note" }, `この図は AI が座標を書いた図で、字が ${bad} か所で枠からはみ出している。`));
+    if (bad) fig.append(el("p", { class: "note" }, `この図は AI が座標を書いた図で、文字が ${bad} か所で枠からはみ出している。`));
   });
   return fig;
 }
@@ -1502,7 +1502,7 @@ function thread(th, i) {
   const box = el("article", { class: "thread", id: "thread-" + (i + 1) });
   const status = th.changed === false ? el("span", { class: "label" }, "前回から変わっていない")
     : th.changed ? el("span", { class: "label severe-outline" }, "前回から変更あり") : null;
-  // 削除された行への指摘（diffSide が LEFT）は、行番号が base の版の物。端末の thread_where と同じ言葉を添える
+  // 削除された行への指摘（diffSide が LEFT）は、行番号が base の版のもの。端末の thread_where と同じ言葉を添える
   const where = [pathEl(th.path, th.line), th.left && th.line ? "（削除された側。base の版の行）" : null].filter(Boolean);
   box.append(el("div", { class: "thread-head" }, th.href ? el("a", { href: th.href, class: "path-link" }, where) : el("span", { class: "path-link" }, where),
     el("span", { class: "right" }, th.outdated ? el("span", { class: "label" }, "行がずれている") : null, status,

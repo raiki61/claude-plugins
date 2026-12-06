@@ -155,7 +155,7 @@ class FieldsTest(unittest.TestCase):
         errs = ch.validate_fields(f, data=data, read=read)
         self.assertFalse(any("edges[0]" in e for e in errs), errs)
         self.assertTrue(any("edges[1] はこの PR で増える・消える線" in e for e in errs), errs)
-        self.assertTrue(any("edges[2].code[0].path app/none.py は差分に無く、PR の先頭の版でも読めない" in e for e in errs), errs)
+        self.assertTrue(any("edges[2].code[0].path app/none.py は差分になく、PR の先頭の版でも読めない" in e for e in errs), errs)
         self.assertTrue(any("edges[3].code[0].find 'class Nope'" in e for e in errs), errs)
         # 読めないとき（材料に head.oid が無い）は、差分の外は今まで通り止める
         self.assertTrue(any("edges[0].code[0].path app/schema.py は差分に無い" in e for e in ch.validate_fields(f, data=data)))
@@ -304,10 +304,10 @@ class FieldsTest(unittest.TestCase):
             {"title": "t", "after": "a", "code": [{"path": "app/retry.py", "find": "無い語"}]}]}
         errs = ch.validate_fields(fields(points=bad), data=data)
         self.assertTrue(any("items[0] に知らないフィールド lane" in e for e in errs), errs)
-        self.assertTrue(any("nope.py は差分に無い" in e for e in errs), errs)
+        self.assertTrue(any("nope.py は差分にない" in e for e in errs), errs)
         # 行番号では指さない（行を知るには差分の枠まで読むことになり、読む量が大きく増える）
         self.assertTrue(any("items[1].code[0] に知らないフィールド lines（使えるフィールドは path・find）" in e for e in errs), errs)
-        self.assertTrue(any("items[2].code[0] に当たる変更の塊が無い" in e for e in errs), errs)
+        self.assertTrue(any("items[2].code[0] に当たる変更の塊がない" in e for e in errs), errs)
         # 材料が無い（会話の話題）なら、指す先の在る無しは見ない
         self.assertEqual(ch.validate_fields(fields(points={"items": [{"title": "t", "after": "a",
                                                                        "code": [{"path": "x"}]}]})), [])
@@ -532,7 +532,7 @@ class PageTest(unittest.TestCase):
             t1, t2 = ch.dt.datetime(2026, 10, 15, 9), ch.dt.datetime(2026, 10, 15, 10)
             p1, line = ch.write_page(self.data("o-r/1", "一つ目"), fields(), root, tpl, t1)
             self.assertEqual(p1, root / "o-r" / "1.html")
-            self.assertEqual(line, "#1 一つ目 — 私の番。次: 差分を読む")
+            self.assertEqual(line, "#1 一つ目 — 自分の番。次: 差分を読む")
             wait = {"kind": "wait", "label": "待ち", "reasons": [], "detail": "作者 hanako 待ち"}
             ch.write_page(self.data("o-r/2", "二つ目", wait), fields(next=["待つ"]), root, tpl, t2)
             ch.write_page(self.data("o-r/1", "一つ目の直し"), fields(), root, tpl, t1)  # 同じ件は上書き
@@ -746,7 +746,7 @@ class VscodeTest(unittest.TestCase):
         settings.write_text('{"git.repositoryScanMaxDepth": 3}\n', encoding="utf-8")
         msg = ch.open_in_vscode("/p", env={"TMPDIR": self.env["TMPDIR"]}, home=self.dir, run=run, which=lambda n: "/bin/code")
         self.assertTrue(msg.startswith(ch.NO_FOCUS_NOTE))
-        self.assertIn("紐付けが無い", msg)
+        self.assertIn("紐付けがない", msg)
         self.assertEqual(calls, [])
 
     def test_open_says_when_the_preview_association_is_missing(self):
@@ -756,7 +756,7 @@ class VscodeTest(unittest.TestCase):
         settings.parent.mkdir(parents=True)
         settings.write_text('// 注記\n{"git.repositoryScanMaxDepth": 3}\n', encoding="utf-8")
         msg = ch.open_in_vscode("/p", env=self.env, home=self.dir, run=run, which=lambda n: "/bin/code")
-        self.assertIn("紐付けが無い", msg)
+        self.assertIn("紐付けがない", msg)
         self.assertIn("/catchup setup", msg)
         self.assertTrue(ch.merge_settings(settings)[1])
         msg = ch.open_in_vscode("/p", env=self.env, home=self.dir, run=run, which=lambda n: "/bin/code")
@@ -914,7 +914,7 @@ class SettingsTest(unittest.TestCase):
                                which=lambda n: "/bin/code")
         self.assertEqual(code, 1)
         text = "\n".join(lines)
-        self.assertIn("生きている VS Code のウィンドウが無い", text)
+        self.assertIn("生きている VS Code のウィンドウがない", text)
         self.assertIn("拡張 Simple HTML Viewer が入っていない", text)
         self.assertIn(ch.ASSOC_GLOB, text)
         self.assertEqual(list((home / ".vscode-server").iterdir()), [])
@@ -1122,7 +1122,7 @@ class RenderCliTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             out = r.stdout.splitlines()
             page = home / ".cache" / "attention" / "catchup" / "o-r" / "1.html"
-            self.assertEqual(out, [str(page), "#1 見本: 包まれた切断も終了コード 4 にする — 私の番。次: 差分を読む"])
+            self.assertEqual(out, [str(page), "#1 見本: 包まれた切断も終了コード 4 にする — 自分の番。次: 差分を読む"])
             self.assertTrue((page.parent.parent / "index.html").exists())
             self.assertIn("ATTENTION_CATCHUP_OPEN=0", r.stderr)
 

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """マイルストーンの付いていない issue の、Projects の日付のフィールド（Target Date など）を、/milestone-map の --dates の JSON にする。
 
-〈目的〉GitHub の issue には期日のフィールドが無い。日付を Projects の日付のフィールドに書いているリポジトリ向けの、固有の部品。
+〈目的〉GitHub の issue には期日のフィールドがない。日付を Projects の日付のフィールドに書いているリポジトリ向けの、固有の部品。
 /milestone-map の本体（milestone-map.py）は日付をどこから取るかを知らず、--dates の JSON だけを読む。ほかの所（別の
 Projects のフィールド・表計算の書き出しなど）から日付を取るときは、同じ形の JSON を出す部品を別に書けばよい。
 
 〈出力〉標準出力に {"issue の番号": "YYYY-MM-DD"}。マイルストーンの付いていない open の issue 全部と、閉じた issue の
-うち閉じた日が 400 日の中の物（milestone-map.py の SINCE_DAYS と同じ）を見て、フィールドに日付が在る物だけを書く。issue が
-Projects の 2 つ以上に載り、どれにも同じ名前のフィールドが在るときは、--project で 1 つに絞らない限り、いちばん早い日付を取る。
+うち閉じた日が 400 日の中のもの（milestone-map.py の SINCE_DAYS と同じ）を見て、フィールドに日付があるものだけを書く。issue が
+Projects の 2 つ以上に載り、どれにも同じ名前のフィールドがあるときは、--project で 1 つに絞らない限り、いちばん早い日付を取る。
 
-〈要るもの〉トークンに read:project（または project）。無ければ GitHub のエラーを出して止まる。
+〈要るもの〉トークンに read:project（または project）。なければ GitHub のエラーを出して止まる。
 
 使い方: milestone-map.py --dates <(project-dates.py --field 'Target Date' [--project 9] [--repo OWNER/NAME])
 """

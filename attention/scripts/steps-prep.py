@@ -12,8 +12,8 @@
       <PR>-steps/lines.json に書く。外れたら書かずに止める。
   steps-prep.py --next world <PR 番号> [--record <記録.json>] [--lang Japanese] [--caller <起動の合図>]
       世界の解の DW の args を組み、<PR>-steps/world-args.json に書く。依頼の行・目的・手段は、--record の記録から写す。
-      --record が無ければ、今の HEAD と同じ head で仕組みの一覧を持つ記録を、重い版の記録（<PR>.json）・依頼の行の DW の記録（<PR>-steps/lines.json）
-      の順に探す。どちらも無ければ no-record で止める（スキルは --next lines から依頼の行の DW を回す）。依存の一覧は、記録の
+      --record がなければ、今の HEAD と同じ head で仕組みの一覧を持つ記録を、重い版の記録（<PR>.json）・依頼の行の DW の記録（<PR>-steps/lines.json）
+      の順に探す。どちらもなければ no-record で止める（スキルは --next lines から依頼の行の DW を回す）。依存の一覧は、記録の
       head のマニフェストとロックファイルから機械が取る。
   steps-prep.py --save world <PR 番号> <Workflow の出力のファイル>
       DW の返りの形を照合してから <PR>-steps/world.json に書く。外れたら書かずに止める。
@@ -163,7 +163,7 @@ def py_deps(text):
 
 
 def uv_lock(text):
-    """uv.lock の [[package]]。{正規化の名: (版, 自前か)}。自前は source が editable・virtual・workspace の物"""
+    """uv.lock の [[package]]。{正規化の名: (版, 自前か)}。自前は source が editable・virtual・workspace のもの"""
     out = {}
     for block in re.split(r"(?m)^\[\[package\]\]\s*$", text)[1:]:
         block = re.split(r"(?m)^\[", block)[0]
@@ -199,7 +199,7 @@ def npm_lock(text):
 
 
 def nearest(files, start, names):
-    """start（フォルダ）から上へ、names のどれかの在る最初のフォルダの (フォルダ, 名)。無ければ None"""
+    """start（フォルダ）から上へ、names のどれかのある最初のフォルダの (フォルダ, 名)。なければ None"""
     d = start
     while True:
         for n in names:
@@ -280,8 +280,8 @@ def collect_deps(head, touched):
 
 
 # ---- PR の中の名前（設計の 3.2・3.7）----
-# 依頼の行の識別子（excerpts.banned_tokens）のうち、PR の差分かリポジトリの中で定義された物だけを、PR の中の名前に数える。
-# 依頼の行に書かれた世の中の製品・標準の名前（PostgreSQL・pg_stat_activity など）は、依存の一覧に無くても数えない
+# 依頼の行の識別子（excerpts.banned_tokens）のうち、PR の差分かリポジトリの中で定義されたものだけを、PR の中の名前に数える。
+# 依頼の行に書かれた世の中の製品・標準の名前（PostgreSQL・pg_stat_activity など）は、依存の一覧になくても数えない
 # （#2637 の 1 回目で、探す役の行 2・行 12 が PostgreSQL で 3 周差し戻されて落ちた。attention/docs/measures/2637-world-result.md）。
 # 定義の形は、ファイルのパス（とその後ろの部分）・コードの定義の文（def・class・const など）・行の頭のキーか代入・SQL の CREATE。
 # 文書（.md・.mdx・.markdown・.adoc・.rst・.txt）の中の言及と、コードのコメントの行の言及は定義に数えない。
@@ -302,7 +302,7 @@ def defined_patterns(token):
 
 
 def own_names(lines, base, head):
-    """依頼の行の識別子のうち、PR の差分（base と head）かリポジトリの中で定義された物（並べた一覧）"""
+    """依頼の行の識別子のうち、PR の差分（base と head）かリポジトリの中で定義されたもの（並べた一覧）"""
     tokens = sorted(excerpts.banned_tokens(lines))
     paths = set()
     for rev in (base, head):
@@ -388,7 +388,7 @@ def next_lines(pr, caller):
     heavy = heavy_prep()
     try:
         # 重い版の第 3 の値（headless）は、全部の段を 1 つのモデルにする環境変数を止めるかで、依頼の行の DW には別のモデルを
-        # 求める段が無いので止めない
+        # 求める段がないので止めない
         p = heavy.prep(int(pr), None, True)
     except heavy.Stop as e:
         msg = e.message.replace("/my-turn-deep を呼び直して", "/attention:check-world を打ち直して")
@@ -405,7 +405,7 @@ def next_lines(pr, caller):
 
 
 def pick_record(pr):
-    """--record の無い --next world の記録: 今の HEAD と同じ head で仕組みの一覧を持つ、重い版の記録か依頼の行の DW の記録"""
+    """--record のない --next world の記録: 今の HEAD と同じ head で仕組みの一覧を持つ、重い版の記録か依頼の行の DW の記録"""
     now = must_git("rev-parse", "HEAD").strip()
     sdir = steps_dir(pr)
     stale = []
@@ -419,7 +419,7 @@ def pick_record(pr):
         except (OSError, ValueError):
             rec = None
         if not isinstance(rec, dict) or str(rec.get("pr")) != str(pr):
-            stale.append("%s（読めないか、別の PR の物）" % path)
+            stale.append("%s（読めないか、別の PR のもの）" % path)
             continue
         mech = (rec.get("structure") or {}).get("mechanisms") if isinstance(rec.get("structure"), dict) else None
         if not (isinstance(mech, list) and mech):
@@ -437,7 +437,7 @@ def pick_record(pr):
 def lines_from_record(rec):
     mech = ((rec.get("structure") or {}).get("mechanisms")) if isinstance(rec, dict) else None
     if not isinstance(mech, list) or not mech:
-        raise Stop("no-lines", "記録に structure.mechanisms が無いので、依頼の行を組めません")
+        raise Stop("no-lines", "記録に structure.mechanisms がないので、依頼の行を組めません")
     out = []
     for i, m in enumerate(mech, 1):
         text = str((m or {}).get("mechanism") or "").strip()
@@ -501,23 +501,23 @@ def shape_problems(val):
     out = []
     for k, t in {"ok": bool, "status": str, "rows": list, "missing": list, "excerpts": dict, "counts": dict}.items():
         if not isinstance(val.get(k), t):
-            out.append("%s が無いか形が違います" % k)
+            out.append("%s がないか形が違います" % k)
     if val.get("status") not in ("ok", "partial", "failed"):
         out.append("status は ok・partial・failed のどれか")
     for i, r in enumerate(val.get("rows") or []):
         for k, t in ROW_KEYS.items():
             if not isinstance((r or {}).get(k), t):
-                out.append("rows[%d].%s が無いか形が違います" % (i, k))
+                out.append("rows[%d].%s がないか形が違います" % (i, k))
         af = (r or {}).get("arises_from")
         if af is not None and not (isinstance(af, int) and not isinstance(af, bool) and af > 0):
             out.append("rows[%d].arises_from は null か依頼の行の番号" % i)
-        ru = (r or {}).get("restate_unchecked")  # 前の版の結果には無い
+        ru = (r or {}).get("restate_unchecked")  # 前の版の結果にはない
         if ru is not None and not (isinstance(ru, list) and all(isinstance(x, str) for x in ru)):
             out.append("rows[%d].restate_unchecked は文字列の list" % i)
         for j, c in enumerate((r or {}).get("comparisons") or []):
             for k, t in CMP_KEYS.items():
                 if not isinstance((c or {}).get(k), t):
-                    out.append("rows[%d].comparisons[%d].%s が無いか形が違います" % (i, j, k))
+                    out.append("rows[%d].comparisons[%d].%s がないか形が違います" % (i, j, k))
             for k, ok in (("verdict", ("same", "differs", "none")), ("level", ("line", "origin")),
                           ("basis", ("web", "knowledge"))):
                 if (c or {}).get(k) not in ok:
@@ -529,7 +529,7 @@ def shape_problems(val):
 
 
 def unwrap(val):
-    """Workflow の出力のファイルの包み（result を持つ物）を外す"""
+    """Workflow の出力のファイルの包み（result を持つもの）を外す"""
     if isinstance(val, dict) and "result" in val and "rows" not in val and "mechanisms" not in val and "stopped" not in val:
         val = val["result"]
         if isinstance(val, str):
@@ -549,7 +549,7 @@ def lines_shape_problems(val):
         return ["返りが JSON のオブジェクトでありません"]
     if "stopped" in val:
         return ["DW が止まった回です（stopped: %s）" % val.get("stopped")]
-    out = ["%s が無いか形が違います" % k for k, t in LINES_DW_KEYS.items() if not isinstance(val.get(k), t)]
+    out = ["%s がないか形が違います" % k for k, t in LINES_DW_KEYS.items() if not isinstance(val.get(k), t)]
     if val.get("status") not in ("ok", "partial", "failed"):
         out.append("status は ok・partial・failed のどれか")
     pur = val.get("purpose") if isinstance(val.get("purpose"), dict) else {}

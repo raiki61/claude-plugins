@@ -7,7 +7,7 @@
 `roles`（段ごとの役の名前）と `caller`（/attention:my-turn-deep からの起動の合図）を足して
 <recordDir>/<pr>-args-headless.json に書き、
 Workflow の戻り値（記録）は、裏の会話でなくこの台本が files.record に書く（設計の 7）。
-裏の会話には設定・フック・CLAUDE.md・環境変数のうち CLAUDE/ANTHROPIC で始まる物（設定のフォルダと認証は除く）を渡さない。
+裏の会話には設定・フック・CLAUDE.md・環境変数のうち CLAUDE/ANTHROPIC で始まるもの（設定のフォルダと認証は除く）を渡さない。
 走らせる会話は Bash の run_in_background で打つ。設計は attention/docs/my-turn-workflow-design.md の 2。
 """
 
@@ -29,17 +29,17 @@ for _stream in (sys.stdout, sys.stderr):
 # Workflow（my-turn-dig.js）の CALLER と同じ値。args の caller がこれでないと、Workflow はエージェントを立てずに止まる
 CALLER = "attention:my-turn-deep"
 ROLE_KEYS = ["Purpose", "W1", "W2", "W3", "W4", "W6", "Redig", "W7", "W8", "Lines", "W9", "W10answers", "W10fixes", "Quotes"]
-# アカウントを決める設定のフォルダと、認証の経路（claude_auth が足した物か、親が持っていた物）だけを残す
+# アカウントを決める設定のフォルダと、認証の経路（claude_auth が足したものか、親が持っていたもの）だけを残す
 KEEP_ENV = {"CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS",
-            # mTLS の代理を通る利用者のクライアント証明書（無いと子が接続で落ちる）
+            # mTLS の代理を通る利用者のクライアント証明書（ないと子が接続で落ちる）
             "CLAUDE_CODE_CLIENT_CERT", "CLAUDE_CODE_CLIENT_KEY", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
-            # Windows で Git Bash が既定の所に無いときの在り処（無いと子が Bash のツールを持てない）
+            # Windows で Git Bash が既定の所にないときのあり処（ないと子が Bash のツールを持てない）
             "CLAUDE_CODE_GIT_BASH_PATH",
             *claude_auth.INHERITED}
 # Bedrock・Vertex・Foundry の経路の付き物（地域・プロジェクト・認証を飛ばす旗）。モデルの読み替えの変数はここに入らない
 KEEP_PREFIXES = ("ANTHROPIC_BEDROCK_", "ANTHROPIC_VERTEX_", "ANTHROPIC_FOUNDRY_", "CLAUDE_CODE_SKIP_")
 # CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0: 子がターンを終えた後も、裏の Workflow が終わるまで待たせる（既定は 10 分で
-# 止めて途中の結果を捨てる。2026-11-18 の PR #2574 で材料が返らなかった）。時間の歯止めは無く、額の歯止めは --max-budget-usd
+# 止めて途中の結果を捨てる。2026-11-18 の PR #2574 で材料が返らなかった）。時間の歯止めはなく、額の歯止めは --max-budget-usd
 ADD_ENV = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK": "1",
            "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"}
 # 1 回の掘る段を回し切る額より上に置く。上限に当たると claude -p は裏の Workflow を止め、材料は返らず、使った額は無駄になる
@@ -121,7 +121,7 @@ def quote_rule(quote_check):
     """写しの照合の段（Quotes）が打つコマンドの許可。my-turn-dig.js の quoteCommand と同じ頭
     （bash <run-python.sh> <my-turn-prep.py> --quotes --b64 と、その後の 1 行ずつの base64 の語。1 行のコマンドにするのは、
     here-document の複数行がこの規則に当たらず dontAsk で拒まれたため。PR 2574・2594 のヘッドレスの回）。path に規則の中で意味を持つ字が
-    在れば組めないので None（照合の段のコマンドは拒まれ、Workflow は根拠を確かめていない物として数えて残す）。"""
+    あれば組めないので None（照合の段のコマンドは拒まれ、Workflow は根拠を確かめていないものとして数えて残す）。"""
     qc = quote_check if isinstance(quote_check, dict) else {}
     rp, pp = qc.get("runPython"), qc.get("prep")
     if not (isinstance(rp, str) and isinstance(pp, str) and rp and pp) or RULE_UNSAFE & set(rp + pp):
@@ -130,7 +130,7 @@ def quote_rule(quote_check):
 
 
 def allowed_tools(quote_check):
-    # Read は全部のファイルに通す（読むだけの段が作業場・記録のフォルダ・args のファイルを読む）。書ける所は無い
+    # Read は全部のファイルに通す（読むだけの段が作業場・記録のフォルダ・args のファイルを読む）。書ける所はない
     rule = quote_rule(quote_check)
     return (["Workflow", "Read", "Grep", "Glob", "WebFetch", "WebSearch"] + ["Bash(%s)" % r for r in BASH_RULES]
             + ([rule] if rule else []))
@@ -143,7 +143,7 @@ def override_aliases(models):
 
 def check_models(used, models, counts):
     """used（子の modelUsage の名）を、段の表と args の models の名と比べる。expectedMissing は、回った段
-    （counts.stages の started が 1 以上）に Workflow が渡したモデルのうち、使われなかった物。数えが無ければ None。"""
+    （counts.stages の started が 1 以上）に Workflow が渡したモデルのうち、使われなかったもの。数えがなければ None。"""
     prefixes = [ALIAS.get(a, a) for a in BASE_ALIASES + override_aliases(models)]
     # 前方一致でなく含むかで見る（Bedrock・Vertex の名は us.anthropic.claude-opus-… などの形）
     unexpected = [u for u in used if not any(p in u for p in prefixes)]
@@ -190,7 +190,7 @@ def build_materials(result, rec_path):
         return val, str(e), None
     try:
         if not isinstance(rec_path, str) or not rec_path:
-            raise my_turn_record.RecordError("args の files.record が無いので、記録を書けません")
+            raise my_turn_record.RecordError("args の files.record がないので、記録を書けません")
         my_turn_record.write(rec_path, rec)
     except my_turn_record.RecordError as e:
         return rec, str(e), None
@@ -229,7 +229,7 @@ def main(argv):
               "--system-prompt", SYSTEM.format(args=args_file, script=script),
               "--agents", json.dumps(agents(), ensure_ascii=False),
               # Workflow の scriptPath は作業場か足したフォルダの下のファイルしか受けない。記録のフォルダも、
-              # worktree では作業場の外（clone の .git の下）に在るので足す（段が差分を読む）
+              # worktree では作業場の外（clone の .git の下）にあるので足す（段が差分を読む）
               "--add-dir", os.path.dirname(os.path.abspath(script)), "--add-dir", record_dir,
               "--disallowedTools", *["Bash(%s)" % r for r in DENY_BASH],
               "--permission-mode", "dontAsk", "--allowedTools", *allowed_tools(prep.get("quoteCheck"))]
@@ -267,7 +267,7 @@ def main(argv):
     auth_out = bool(claude_auth.auth_failed(raw))
     if out is None or auth_out:
         why = ("認証の失敗か使用枠の上限で止まった形です（出力の頭: %s）" % raw.strip()[:120]
-               if auth_out else "claude の出力が無いか、JSON ではありません（上限の額で止まった可能性）")
+               if auth_out else "claude の出力がないか、JSON ではありません（上限の額で止まった可能性）")
         print(json.dumps({"ok": False, "exit": rc, "output": out_path, "auth": auth, "authFailed": auth_out,
                           "message": "%s。%s を見てください" % (why, out_path)}, ensure_ascii=False))
         return 1

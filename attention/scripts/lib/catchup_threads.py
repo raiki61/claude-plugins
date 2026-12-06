@@ -1,4 +1,4 @@
-"""/catchup の指摘と CI の材料。未解決スレッドの相手の発言と head のその行の前後、私の発言以降の変更、
+"""/catchup の指摘と CI の入力データ。未解決スレッドの相手の発言と head のその行の前後、私の発言以降の変更、
 落ちた step のログの末尾、CI の 1 行（ci_summary）。
 
 入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
@@ -21,7 +21,7 @@ def ci_unseen(node):
 def ci_summary(red, running, green, unseen=0):
     """CI の 1 行の値。端末の「いまの状態」と HTML の札が同じ文を使う。unseen は取得の上限で取れなかったチェックの数で、
     あれば取った分だけで「全 pass」と言い切らない（残りに赤があっても見えていない）。"""
-    # チェックが 1 本も無い状態を「全 pass」と言うと、検査が無いことが緑に化ける
+    # チェックが 1 本もない状態を「全 pass」と言うと、検査がないことが緑に化ける
     if not (red or running or green):
         return "報告なし"
     if not (red or running):
@@ -45,18 +45,18 @@ def ci_summary(red, running, green, unseen=0):
 # PR で作者が返してきた件でも。人が入っている未解決スレッドが有れば、作者を問わず出す。
 # 未解決スレッドごとに、相手の最後の発言の全文と head のその行の前後を出す。AI はこれを地図の
 # file ごとのセクションと同じ「箇所」の形（見出し・誰が何を求めているか・実物の行・直すなら）に並べる。
-# CI は落ちた step のログの末尾、手元のブランチは push していない commit と未コミットの木。
+# CI は落ちた step のログの末尾、手元のブランチは push していない commit と未コミットのツリー。
 # どれも判断はせず、行は 1 文字も変えない。
 
 THREAD_CONTEXT = 5    # 指摘の行の前後に出す行数
-THREAD_CAP = 10       # 指摘の材料に出すスレッド数の上限
+THREAD_CAP = 10       # 指摘の入力データに出すスレッド数の上限
 THREAD_BODY_CAP = 40  # 相手の発言を出す行数の上限
 CI_TAIL = 30          # 落ちた step のログの末尾の行数
 RUN_URL = re.compile(r"/actions/runs/(\d+)/job/(\d+)")
 
 
 FUNC_SPAN_CAP = 200   # 関数まるごとの上限。超えたら前後 THREAD_CONTEXT 行に戻す
-THREAD_DIFF_CAP = 200  # 私の発言以降の変更の枠の行数の上限（1 スレッドあたり。--full で外す）
+THREAD_DIFF_CAP = 200  # 私の発言以降の変更のコードブロックの行数の上限（1 スレッドあたり。--full で外す）
 
 
 DEF_RE = re.compile(r"^\s*(?:async\s+def|def|class)\s")  # 字下げのある def / class（Python のメソッド等）
@@ -66,7 +66,7 @@ def func_span(lines, n, cap=FUNC_SPAN_CAP):
     """指摘の行 n を含む関数の範囲 (lo, hi, 関数まるごとか)。境目は git diff -W の既定の funcname と同じ
     「行頭が空白でない行」に、字下げのある def / class を足したもの（class の行まで遡ると Python のメソッドは
     class 全体になり、200 行超で前後 5 行に落ちる。実測: 指摘の行 264 の関数 200〜282 行を AI が head から
-    足していた）。長すぎる（cap 超）・境目が無い（散文）ときは前後 THREAD_CONTEXT 行（仕様の原則 4「前後は
+    足していた）。長すぎる（cap 超）・境目がない（散文）ときは前後 THREAD_CONTEXT 行（仕様の原則 4「前後は
     長めに」。指摘の行だけの数行では読む人が file を開いて前後を確かめに行く）。"""
     def top(i):
         s = lines[i - 1]
@@ -80,7 +80,7 @@ def func_span(lines, n, cap=FUNC_SPAN_CAP):
     hi -= 1
     while hi > n and not lines[hi - 1].strip():
         hi -= 1
-    # 境目が無い・長すぎる・関数が前後の窓より小さい（行頭に空白の無い file——yaml・md・平らな設定——は
+    # 境目がない・長すぎる・関数が前後の窓より小さい（行頭に空白のない file——yaml・md・平らな設定——は
     # 1 行ごとが「関数」になる）ときは、前後 THREAD_CONTEXT 行の窓
     if not top(lo) or hi - lo + 1 > cap or hi - lo < 2 * THREAD_CONTEXT:
         return max(1, n - THREAD_CONTEXT), min(len(lines), n + THREAD_CONTEXT), False
@@ -150,9 +150,9 @@ def render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=True):
     """私が返すターンで、私の発言の後に相手が返している件——私の発言以降にこの file がどう変わったかを、今の姿に
     帯を入れた関数まるごとで出す（相手が「直した」と言う件で確かめるのは関数の今の姿でなく、私の発言以降の
     差分。関数まるごとを head から写すと 1 行の修正に 83 行を読む——実測）。lo〜hi（指摘の行の関数）に掛かる
-    hunk だけ。行の無い指摘（file 全体）は、変わった所ごとにその関数。戻り値は (行の列, 枠を出したか)。出せない
-    理由も行で返す（黙って落とさない）。frame が偽なら、変わったかどうかの行だけで枠は出さない（削除された側の行への
-    指摘。head に行が無く、どの関数かを決められない）。"""
+    hunk だけ。行のない指摘（file 全体）は、変わった所ごとにその関数。戻り値は (行の列, コードブロックを出したか)。出せない
+    理由も行で返す（黙って落とさない）。frame が偽なら、変わったかどうかの行だけでコードブロックは出さない（削除された側の行への
+    指摘。head に行がなく、どの関数かを決められない）。"""
     out = []
     w = out.append
     when = f"私の発言（{catchup_judge.hhmm(th['mine_t'])}）"
@@ -166,22 +166,22 @@ def render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=True):
     base, _ = found
     authored, merges, missing = catchup_since.since_commits(node, base)
     if missing:
-        return no(f"以降の変更: 基準の commit {base[:7]} が今の head の履歴に無い（履歴の書き換えか、窓の外）")
+        return no(f"以降の変更: 基準の commit {base[:7]} が今の head の履歴にない（履歴の書き換えか、窓の外）")
     if not authored and not merges:
-        return no("以降、commit は無い")
+        return no("以降、commit はない")
     tally = f"作者側の commit {len(authored)} 本" + (f"。取り込み {merges} 本の分も含む" if merges else "")
     head = node.get("headRefOid")
     text = diff_since(th["path"], base, head) if diff_since and head else None
     if text is None:
-        return no("以降の変更: 出せない（ローカルにこの PR の commit が無い。gh pr diff で見る）")
+        return no("以降の変更: 出せない（ローカルにこの PR の commit がない。gh pr diff で見る）")
     hunks = split_hunks(changemap.split_diff(text)[0].get(th["path"], []))
     if not hunks:
         return no(f"以降、この file は変わっていない（{tally}）")
     if not frame:
-        return no(f"以降、この file は {len(hunks)} か所変わっている（{tally}。削除された側の行への指摘なので枠にしない。"
+        return no(f"以降、この file は {len(hunks)} か所変わっている（{tally}。削除された側の行への指摘なのでコードブロックにしない。"
                   "gh pr diff で見る）")
     if lines is None:
-        return no(f"以降の変更: 変わっている（{tally}）が、head の file が読めないので枠にできない。gh pr diff で見る")
+        return no(f"以降の変更: 変わっている（{tally}）が、head の file が読めないのでコードブロックにできない。gh pr diff で見る")
     if lo is None:
         spans = merge_spans(func_span(lines, min(max(s, 1), len(lines)))[:2] for s, _, _ in hunks)
     else:
@@ -189,7 +189,7 @@ def render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=True):
     picked = [(a, b, [h for h in hunks if hunk_overlaps(h, a, b)]) for a, b in spans]
     picked = [p for p in picked if p[2]]
     if not picked:
-        return no(f"以降、この関数は変わっていない（file の他の所に {len(hunks)} 枠。{tally}）")
+        return no(f"以降、この関数は変わっていない（file の他の所に {len(hunks)} か所。{tally}）")
     w(f"  {when}以降のこの file の変更（{tally}）。今の姿に帯（前の行は #│、色の行は今。`| ` の後ろをそのまま写す）:")
     total = 0
     for i, (a, b, hs) in enumerate(picked):
@@ -197,8 +197,8 @@ def render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=True):
         prefix = changemap.common_indent([t for _, t in items])
         frame = changemap.frame_hunk(th["path"], [m + t for m, t in zip((m for m, _ in items),
                                                                         changemap.dedent([t for _, t in items], prefix))])
-        if not full and total and total + len(frame) > THREAD_DIFF_CAP:   # 最初の枠は上限を超えても出す（render_map と同じ）
-            w(f"  （残り {len(picked) - i} 枠は --full か gh pr diff で）")
+        if not full and total and total + len(frame) > THREAD_DIFF_CAP:   # 最初のコードブロックは上限を超えても出す（render_map と同じ）
+            w(f"  （残り {len(picked) - i} 個のコードブロックは --full か gh pr diff で）")
             break
         w(f"  飛び先 {th['path']}:{a}（head の {a}〜{b} 行" + (f"。共通の字下げ {len(prefix)} 桁を落とした" if prefix else "") + "）")
         out.extend("  | " + ln for ln in frame)
@@ -223,10 +223,10 @@ def render_threads(node, me, read_lines, full=False, diff_since=None):
     threads = catchup_judge.unresolved_threads(node, me)
     out = []
     w = out.append
-    w("## 指摘（材料。未解決スレッドごとに、相手の最後の発言の全文と head のその行の前後）")
+    w("## 指摘（入力データ。未解決スレッドごとに、相手の最後の発言の全文と head のその行の前後）")
     w("  `| ` の後ろは head の実物の行（行番号つき。共通の字下げは落としてある——字下げ分は戻さない）。写すときはそのまま使う")
     if not threads:
-        w("  人が入っている未解決スレッドは無い")
+        w("  人が入っている未解決スレッドはない")
         return "\n".join(out)
     for i, th in enumerate(threads if full else threads[:THREAD_CAP], 1):
         w(f"  === {i}/{len(threads)} {catchup_judge.thread_where(th)}  {thread_turn_label(th)} {changemap.lang_tag(th['path'])}")
@@ -236,8 +236,8 @@ def render_threads(node, me, read_lines, full=False, diff_since=None):
         out.extend("    " + ln for ln in body[:THREAD_BODY_CAP])
         if len(body) > THREAD_BODY_CAP:
             w(f"    （発言はあと {len(body) - THREAD_BODY_CAP} 行。gh api で見る）")
-        # 削除された側の行への指摘は head に行が無く、どの関数かを決められない。私の発言以降に変わったかは出し、
-        # 枠は出さない（file の変わった所ごとの関数を並べると、指摘と関係の無い関数ばかりになる）
+        # 削除された側の行への指摘は head に行がなく、どの関数かを決められない。私の発言以降に変わったかは出し、
+        # コードブロックは出さない（file の変わった所ごとの関数を並べると、指摘と関係のない関数ばかりになる）
         since_turn = th["my_turn"] and bool(th["mine_t"])
         lines = read_lines(th["path"]) if (th["line"] or since_turn) and not th["left"] else None
         lo = hi = whole = None
@@ -249,13 +249,13 @@ def render_threads(node, me, read_lines, full=False, diff_since=None):
             if framed:
                 continue  # 変更に帯を入れた関数まるごとが出た。今の姿だけの行を重ねない
         if not th["line"]:
-            w("  行: 今の head に無い（消えた行か、diff の外）")
+            w("  行: 今の head にない（消えた行か、diff の外）")
             continue
         if th["left"]:
-            w(f"  行: 削除された側の行 {th['line']}（base の版）への指摘。head にこの行は無い（gh pr diff で見る）")
+            w(f"  行: 削除された側の行 {th['line']}（base の版）への指摘。head にこの行はない（gh pr diff で見る）")
             continue
         if lines is None:
-            w("  行: 取れない（ローカルにその commit が無く、GitHub からも読めなかった）")
+            w("  行: 取れない（ローカルにその commit がなく、GitHub からも読めなかった）")
             continue
         if lo is None:
             w(f"  行 {th['line']} は head のファイル（{len(lines)} 行）の外")
@@ -292,7 +292,7 @@ CI_RED_CAP = 3  # ログを取る赤の件数（--full で外す）
 
 def ci_failures(node, owner, name, run_log=None, full=False):
     """赤いチェックごとに {name, url, log（落ちた step のログの末尾の行。取れなければ None）, note}。
-    run_log は検査用の差し替え口。端末の報告（render_ci）と HTML の材料が同じ取得を使う（ログを 2 回取らない）。"""
+    run_log は検査用の差し替え口。端末の報告（render_ci）と HTML の入力データが同じ取得を使う（ログを 2 回取らない）。"""
     red, _, _ = catchup_judge.check_state(node)
     out = []
     for cname, url in (red if full else red[:CI_RED_CAP]):
@@ -315,11 +315,11 @@ def render_ci(node, owner, name, run_log=None, full=False, failures=None):
     fails, more = failures if failures is not None else ci_failures(node, owner, name, run_log, full)
     out = []
     w = out.append
-    w("## CI が落ちた理由（材料。赤いチェックごとに、失敗した step のログの末尾）")
+    w("## CI が落ちた理由（入力データ。赤いチェックごとに、失敗した step のログの末尾）")
     if not fails:
         unseen = ci_unseen(node)
-        # 取得の上限を超えた PR は、見ていない残りに赤が在りうる（ci_summary と同じ断り）
-        w(f"  取った分に赤いチェックは無い（残り {unseen} 件は見ていない）" if unseen else "  赤いチェックは無い")
+        # 取得の上限を超えた PR は、見ていない残りに赤がありうる（ci_summary と同じ断り）
+        w(f"  取った分に赤いチェックはない（残り {unseen} 件は見ていない）" if unseen else "  赤いチェックはない")
         return "\n".join(out)
     for f in fails:
         w(f"  === {f['name']}  {f['url'] or '（URL なし）'} （言語名 plaintext）")

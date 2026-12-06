@@ -10,10 +10,10 @@ steps-prep.py --next <DW の名> が書いた <PR>-steps/<DW の名>-args.json �
 同じ照合をしてから <PR>-steps/<DW の名>.json に書く。--budget-usd の既定は、world が 40、lines が 10。
 裏の会話には設定・フック・CLAUDE.md を渡さない
 （重い版の my-turn-headless.py と同じ絞り。部品はそこから読み込む。my-turn-headless.py は変えない）。
---config-dir は走らせるアカウントの設定のフォルダ（無ければ親の CLAUDE_CONFIG_DIR）。
+--config-dir は走らせるアカウントの設定のフォルダ（なければ親の CLAUDE_CONFIG_DIR）。
 
-設計の 4 はヘッドレスの形を最初は使わないとしたが、この会話には Workflow のツールが無いので、測りの 1 回をこの形で回す
-（裏のエージェントに CLAUDE.md が足されないので、探す役が対象の名前を知る道も無くなる）。
+設計の 4 はヘッドレスの形を最初は使わないとしたが、この会話には Workflow のツールがないので、測りの 1 回をこの形で回す
+（裏のエージェントに CLAUDE.md が足されないので、探す役が対象の名前を知る道もなくなる）。
 走らせる会話は Bash の run_in_background で打つ。
 """
 
@@ -104,7 +104,7 @@ SHQ_PLAIN = re.compile(r"^[A-Za-z0-9_@%+=:,./-]+$")   # dig-world.js の shq が
 
 
 def excerpt_check():
-    """取り直しの台本は、Workflow（SCRIPT）と同じ checkout の物を渡す。world-args.json の excerptCheck は、書いた
+    """取り直しの台本は、Workflow（SCRIPT）と同じ checkout のものを渡す。world-args.json の excerptCheck は、書いた
     steps-prep.py の checkout の path を持ち、その作業場が消えると取り直しが全部「照合できなかった」になる
     （#2555 の 4 回目。excerptCheck は sum に入らない）"""
     xc = {"runPython": os.path.join(HERE, "run-python.sh"),
@@ -115,7 +115,7 @@ def excerpt_check():
 
 def recheck_rule(xc):
     """取り直しの段が打つコマンドの許し（dig-world.js の EXCERPT_COMMAND と同じ頭）。path に規則の中で意味を持つ字が
-    在れば組めないので None（取り直しは拒まれ、DW は抜き書きを照合できなかった物として数える）"""
+    あれば組めないので None（取り直しは拒まれ、DW は抜き書きを照合できなかったものとして数える）"""
     rp, sc = (xc or {}).get("runPython"), (xc or {}).get("script")
     if not (isinstance(rp, str) and isinstance(sc, str) and rp and sc) or heavy.RULE_UNSAFE & set(rp + sc):
         return None
@@ -154,13 +154,13 @@ def main(argv):
     if dw == "world":
         args["excerptCheck"], missing = excerpt_check()
         if missing:
-            print(json.dumps({"ok": False, "message": "取り直しの台本が在りません: %s" % ", ".join(missing)}, ensure_ascii=False))
+            print(json.dumps({"ok": False, "message": "取り直しの台本がありません: %s" % ", ".join(missing)}, ensure_ascii=False))
             return 1
         rule = recheck_rule(args.get("excerptCheck"))
     args_file = os.path.join(sdir, "%s-args-headless.json" % dw)
     prep.write_json(args_file, args)
     script = spec["script"]
-    # 依頼の行の段は、<PR>-steps の 1 つ上（重い版の記録の置き場）に在る差分のファイルを読む
+    # 依頼の行の段は、<PR>-steps の 1 つ上（重い版の記録の置き場）にある差分のファイルを読む
     read_dir = os.path.dirname(sdir) if dw == "lines" else sdir
     allowed = ["Workflow", "Read", *(["Grep", "Glob"] if dw == "lines" else ["WebFetch", "WebSearch"])]
     argv_c = ["claude", "-p", PROMPT.format(args=args_file, name=spec["name"]), "--model", "sonnet", "--output-format", "json",

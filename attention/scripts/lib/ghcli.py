@@ -1,12 +1,12 @@
 """gh を呼ぶ共通部。/whose-turn と /catchup で共用。
 
-gh(*args) は、gh の標準出力を返す。gh が無い・失敗した・返らないときは、理由の 1 行で止める（sys.exit）。
+gh(*args) は、gh の標準出力を返す。gh がない・失敗した・返らないときは、理由の 1 行で止める（sys.exit）。
 GraphQL の 504 は過負荷のときに単発で出る（実測）ので、1 回だけやり直し、2 回目も落ちたら止める。返らないのも同じ扱いにする。
 graphql_errors=True のときだけ、GraphQL のエラー（gh は本文の JSON を標準出力に出して非 0 で終わる。cli/cli の pkg/cmd/api の
-processResponse）を止めずに本文で返す——呼ぶ側が errors を読んで決める（フィールドの無い GitHub で別の問い合わせに取り直すなど）。
+processResponse）を止めずに本文で返す——呼ぶ側が errors を読んで決める（フィールドのない GitHub で別の問い合わせに取り直すなど）。
 """
 
-# この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/ghcli.py、写しは works-dispatch/dispatch/vendor/lib/ghcli.py。
+# この本文は複数のプラグインに写しである。正本は attention/scripts/lib/ghcli.py、写しは works-dispatch/dispatch/vendor/lib/ghcli.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/ghcli.py。
 
 import json

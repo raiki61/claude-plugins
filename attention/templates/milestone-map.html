@@ -162,7 +162,7 @@ a:hover { text-decoration: underline; }
 .col.alt { background: var(--col-alt); }
 .col.late { background: var(--col-late); }
 .today { position: absolute; top: 0; width: 0; border-left: 2px dashed var(--bgColor-accent-emphasis); opacity: .7; z-index: 1; }
-/* 枠は見出しの帯と、issue の在る列ごとの区画でできる（早い列へ寄せた issue が在ると、帯が列をまたいで区画をつなぐ。
+/* 枠は見出しの帯と、issue のある列ごとの区画でできる（早い列へ寄せた issue があると、帯が列をまたいで区画をつなぐ。
    間の列は空くので、ほかの枠が入れる） */
 .frame, .pane { position: absolute; border: 1px solid var(--borderColor-default); background: var(--frame-bg); z-index: 1; }
 .frame { border-radius: 12px 12px 0 0; border-bottom-color: transparent; }
@@ -303,9 +303,9 @@ a:hover { text-decoration: underline; }
 const CALC = {
   // 期間 period（{from, to}。YYYY-MM-DD の文字）の中の日か。日付は文字のまま比べる
   inPeriod(period, d) { return !!d && d >= period.from && d <= period.to; },
-  // issue のクリティカルパス（マイルストーンの粒度の path）のうち、マイルストーン mn に在る issue の数
+  // issue のクリティカルパス（マイルストーンの粒度の path）のうち、マイルストーン mn にある issue の数
   pathCount(path, mn) { return path.filter(s => s.m === mn).reduce((k, s) => k + s.issues.length, 0); },
-  // 枠に付ける class。shut は畳んだ枠、bare は open の issue の無い枠、wide は枠より広い（か 2 つ以上の）区画を持つ枠、
+  // 枠に付ける class。shut は畳んだ枠、bare は open の issue のない枠、wide は枠より広い（か 2 つ以上の）区画を持つ枠、
   // mcrit は一番長い道に載るマイルストーンの枠（.frame.mcrit の縁）。f は枠、s は place() が組んだその枠の置き方
   frameClasses(f, s) {
     return { shut: !!f.shut, bare: !!s.bare, wide: s.panes.length > 1 || (s.panes.length === 1 && s.panes[0].w < s.head.w - 1),
@@ -323,7 +323,7 @@ const CALC = {
     return { rows, nobody: openAll.filter(i => !i.doers.length).length };
   },
   // 人を押したときに光らせる issue の番号。nobody はだれも進めていない印（その人が居ない open の issue）。
-  // その人の doers に入る issue のうち、open の物と、期間の中で閉じた物
+  // その人の doers に入る issue のうち、open のものと、期間の中で閉じたもの
   whoSet(who, nobody, openAll, all, period) {
     if (who === nobody) return openAll.filter(i => !i.doers.length).map(i => i.n);
     return all.filter(i => i.doers.includes(who) && (i.state !== "done" || CALC.inPeriod(period, i.shut))).map(i => i.n);
@@ -345,7 +345,7 @@ const CALC = {
   let P = { from: dayAdd(TODAY, -13), to: TODAY };
   const inP = d => CALC.inPeriod(P, d);
   const days = () => { const out = []; for (let d = P.from; d <= P.to && out.length < 400; d = dayAdd(d, 1)) out.push(d); return out; };
-  // その日の終わりに残っていた数: 作られていて、まだ閉じていなかった issue（今そのマイルストーンに在る物で数える）
+  // その日の終わりに残っていた数: 作られていて、まだ閉じていなかった issue（今そのマイルストーンにあるもので数える）
   const leftOn = (list, d) => list.reduce((k, i) => k + (i.made <= d && !(i.shut && i.shut <= d) ? 1 : 0), 0);
   // 人の頭文字の丸。色は login から決める（同じ人はどのページでも同じ色）
   const hue = w => { let h = 7; for (const ch of w) h = (h * 31 + ch.charCodeAt(0)) % 360; return `hsl(${h} 58% 42%)`; };
@@ -354,7 +354,7 @@ const CALC = {
   const NS = "http://www.w3.org/2000/svg";
   const key = e => e[0] + ">" + e[1];
   const onPath = new Set(D.path.map(key)), late = new Set(D.late.map(key));
-  // by は担当者のフィールドに居ない人の言い方（点線の丸）。無ければ担当者
+  // by は担当者のフィールドに居ない人の言い方（点線の丸）。なければ担当者
   const avatar = (w, by) => el("span", { class: "av" + (by ? " by" : ""), style: `background:${hue(w)}`,
     title: (by || "Assignee") + ": " + w }, ini(w));
   // 実質の担当: 担当者のフィールドの人と、閉じる PR を出した人（担当者のフィールドに居ない人は点線の丸）
@@ -380,11 +380,11 @@ const CALC = {
     if (!adj.down.has(a)) adj.down.set(a, []); adj.down.get(a).push(b);
     if (!adj.up.has(b)) adj.up.set(b, []); adj.up.get(b).push(a);
   }
-  // 線の端に在る issue は、列の中の段（依存の順番。止めている側ほど左）に置く。線の無い issue は、その下に格子で並べる。
-  // 地図に線が 1 本でも在るときは、線の無い issue のうち赤でも緑でもない物を、枠ごとに畳む（押すと開く）
+  // 線の端にある issue は、列の中の段（依存の順番。止めている側ほど左）に置く。線のない issue は、その下に格子で並べる。
+  // 地図に線が 1 本でもあるときは、線のない issue のうち赤でも緑でもないものを、枠ごとに畳む（押すと開く）
   const linkedSet = new Set(D.edges.flat());
   const FOLD = D.edges.length > 0, CHIP = 34, step = CW + G, rowH = CH + G, rstep = CW + 64;   // rstep: 段と段の間（矢印が見える幅を空ける）
-  // 列ごとに、線の無い issue を横に何枚まで並べるか（K[c]）。最初に、地図全体が画面の形にいちばん大きく収まる K を選ぶ
+  // 列ごとに、線のない issue を横に何枚まで並べるか（K[c]）。最初に、地図全体が画面の形にいちばん大きく収まる K を選ぶ
   let K = D.columns.map(() => 1);
   // 粒度: issue（カード 1 枚が issue 1 件）か milestone（マイルストーン 1 本を 1 つにまとめ、マイルストーンをまたぐ線を束ねる）
   let level = "issue", pinned = null;   // 粒度（issue かマイルストーン）と、押して固定したカードの番号
@@ -401,7 +401,7 @@ const CALC = {
   // 人を選んでいる間は、畳んだ所からもその人のカードだけを出す（畳みを全部開くと、ほかの人のカードで地図が組み変わるため）
   let picked = null;
   const shown = (p, f) => f.folded ? p.loose.filter(i => i.state !== "idle" || (picked && picked.has(i.n))) : p.loose;
-  const doneIn = p => p.done.filter(i => inP(i.shut));   // 期間の中で閉じた issue（線の無いカードの後ろに薄く並べる）
+  const doneIn = p => p.done.filter(i => inP(i.shut));   // 期間の中で閉じた issue（線のないカードの後ろに薄く並べる）
   const live = p => p.list.length + doneIn(p).length > 0;
   const off = p => p.r0 * rstep;   // 区画の左の端の、列の左の端からのずれ（いちばん左の段の位置）
   // 区画の中身の大きさ。open が真なら畳んだ issue も開いたとして数える（列の幅を開け閉めで動かさないため）
@@ -443,7 +443,7 @@ const CALC = {
   const todayLine = el("div", { class: "today" });
   const svg = el("svg:svg", { id: "wires", "aria-hidden": "true" });
   world.append(...cols, todayLine, svg);
-  if (!frames.length) world.append(el("div", { class: "none" }, "open のマイルストーンが無い"));
+  if (!frames.length) world.append(el("div", { class: "none" }, "open のマイルストーンがない"));
 
   for (const f of frames) {
     const m = f.m, tot = Math.max(1, m.open);
@@ -451,7 +451,7 @@ const CALC = {
       ["blocked", "pr", "idle"].map(s => el("i", { class: s, style: `width:${100 * m.count[s] / tot}%` })));
     const head = el("div", { class: "fhead", role: "button", tabindex: "0", title: "クリックすると開閉する" },
       el("div", { class: "fname" }, m.none ? null : el("span", { class: "no" }, "#" + m.n), el("span", { class: "tt", title: m.title }, m.title),
-        el("a", { href: m.url, title: m.none ? "GitHub でマイルストーンの付いていない open の issue を全部開く（日付ごとの枠に分けた物も含む）" : "GitHub のマイルストーンを開く" }, "↗")),
+        el("a", { href: m.url, title: m.none ? "GitHub でマイルストーンの付いていない open の issue を全部開く（日付ごとの枠に分けたものも含む）" : "GitHub のマイルストーンを開く" }, "↗")),
       el("div", { class: "fmeta" }, el("span", {}, m.due), m.overdue ? el("span", { class: "over" }, `Past due ${m.overdue} 日`) : null,
         el("span", {}, `Open ${m.open}・Closed ${m.closed}`), m.open ? stack : null),
       f.pulse = el("div", { class: "fpulse" }));
@@ -466,8 +466,8 @@ const CALC = {
     head.addEventListener("blur", () => { if (level === "milestone") mfocus(null); });
     const onPathN = CALC.pathCount(D.mlevel.path, m.n);
     f.mcrit = onPathN > 0;
-    f.el = el("div", { class: "frame" + (m.none ? " loose" : ""), "data-m": m.n }, head, el("div", { class: "empty" }, "open の issue は無い"),
-      onPathN ? el("span", { class: "mbadge", title: "issue のクリティカルパスのうち、このマイルストーンに在る件数" }, `クリティカルパス ${onPathN} 件`) : null);
+    f.el = el("div", { class: "frame" + (m.none ? " loose" : ""), "data-m": m.n }, head, el("div", { class: "empty" }, "open の issue はない"),
+      onPathN ? el("span", { class: "mbadge", title: "issue のクリティカルパスのうち、このマイルストーンにある件数" }, `クリティカルパス ${onPathN} 件`) : null);
     f.panes = new Map([...f.parts.keys()].map(c => [c, el("div", { class: "pane" + (m.none ? " loose" : "") })]));
     world.append(f.el, ...f.panes.values());
     f.chips = new Map();
@@ -509,9 +509,9 @@ const CALC = {
   // 枠の形は見出しの帯 1 本と列ごとの区画。重なりは帯と区画の 1 つずつで見るので、帯の下の空いた列にはほかの枠が入る ──
   let worldH = 400;
   function shape(f, x) {
-    // x は 1 列だけで線の無い枠の左の端（列の中で左右にずらせる）。線の在る枠は、段の位置に合わせて置き場が決まる。
+    // x は 1 列だけで線のない枠の左の端（列の中で左右にずらせる）。線のある枠は、段の位置に合わせて置き場が決まる。
     // 戻り値は枠の帯と区画（y は枠の上の端からの距離）。
-    // 閉じた枠も、issue の在る列の幅に帯を残す（線を issue の列の位置から引き、左から右の流れを保つため）
+    // 閉じた枠も、issue のある列の幅に帯を残す（線を issue の列の位置から引き、左から右の流れを保つため）
     // マイルストーンの粒度では、枠をマイルストーンの期日の列に 1 つだけ置く（早い列へ寄せた issue の帯は描かない）
     if (level === "milestone") return { head: { x: X[f.m.col], w: SHUT_W, h: HEAD }, panes: [], bare: false };
     const one = f.c0 === f.c1, x1 = one && f.linked ? X[f.c0] + off(f.parts.get(f.c0)) : x;
@@ -527,12 +527,12 @@ const CALC = {
     const x0 = Math.min(...panes.map(p => p.x)), xe = Math.max(...panes.map(p => p.x + p.w));
     return { head: { x: x0, w: Math.max(SHUT_W, xe - x0), h: HEAD }, panes: panes.map(p => Object.assign(p, { y: HEAD })) };
   }
-  // 枠を置く場所だけを決める（画面には触らない。K を選ぶ試しでも使う）。クリティカルパスの在る枠から先に上へ置き、
+  // 枠を置く場所だけを決める（画面には触らない。K を選ぶ試しでも使う）。クリティカルパスのある枠から先に上へ置き、
   // 鎖が地図の上に横 1 本で通るようにする。列をまたぐ枠は帯が横に長く、下の枠を押し下げるので、同じ組の中では後に置く
   function place() {
     const placed = [], out = [];
     const bottom = f => { const s = shape(f, X[f.c0]); return Math.max(s.head.h, ...s.panes.map(p => p.y + p.h)); };
-    // 線の在る枠どうしは、Python の決めた順番（key: 交差を減らす重心の順）で上から置く
+    // 線のある枠どうしは、Python の決めた順番（key: 交差を減らす重心の順）で上から置く
     const key = f => f.m.key ?? 0;
     const order = frames.slice().sort((a, b) => (b.crit - a.crit) || (b.linked - a.linked) || key(a) - key(b) || (a.c1 - a.c0) - (b.c1 - b.c0) || a.c0 - b.c0 || bottom(b) - bottom(a));
     for (const f of order) {
@@ -556,10 +556,10 @@ const CALC = {
     }
     return { out, h: Math.max(400, ...placed.map(p => p.y + p.h + BOTTOM)) };
   }
-  // K を選ぶ: 列ごとの高さの目安をそろえる候補を作り、実際に置いてみて、画面に全体を収めたときの倍率がいちばん大きい物を採る
+  // K を選ぶ: 列ごとの高さの目安をそろえる候補を作り、実際に置いてみて、画面に全体を収めたときの倍率がいちばん大きいものを採る
   function optimize() {
     const vw = Math.max(400, view.clientWidth), vh = Math.max(300, view.clientHeight);
-    // 線の無いカードは畳まずに数える（開いたときに 1 列で縦に伸びないよう。列の幅も開いたときの形で決めている）
+    // 線のないカードは畳まずに数える（開いたときに 1 列で縦に伸びないよう。列の幅も開いたときの形で決めている）
     const sizes = D.columns.map((_, c) => frames.filter(f => f.parts.has(c)).map(f => ({ p: f.parts.get(c), n: f.parts.get(c).loose.length + doneIn(f.parts.get(c)).length })));
     const kmax = sizes.map(l => Math.max(1, ...l.map(x => x.n)));
     const est = (c, k) => sizes[c].reduce((h, { p, n }) => h + HEAD + PAD + FGAP + (p.nrows + (n ? Math.ceil(n / Math.min(n, k)) : 0)) * rowH + (p.fold.length ? CHIP : 0), 0);
@@ -611,8 +611,8 @@ const CALC = {
         for (const i of part.loose.concat(part.done)) if (!on.has(i)) put(i, { x: bx, y: yy }, true);
         if (chip) {
           chip.classList.remove("gone");
-          chip.textContent = `Blocked by・Blocking・Linked PR の無い issue ${part.fold.length} 件 ${f.folded ? "▸ 開く" : "▾ 畳む"}`;
-          chip.title = "Blocked by も Blocking も無く、open の Linked PR も無い issue。" + (f.folded ? "クリックすると開く" : "クリックすると折りたたむ");
+          chip.textContent = `Blocked by・Blocking・Linked PR のない issue ${part.fold.length} 件 ${f.folded ? "▸ 開く" : "▾ 畳む"}`;
+          chip.title = "Blocked by も Blocking もなく、open の Linked PR もない issue。" + (f.folded ? "クリックすると開く" : "クリックすると折りたたむ");
           Object.assign(chip.style, { left: bx + "px", top: yy + "px", width: CW + "px", height: CHIP + "px" });
         }
       }
@@ -724,7 +724,7 @@ const CALC = {
         y: g.far ? g.lane - 4 : (g.ay + g.by) / 2 - 7, "text-anchor": "middle",
         "data-n": ns, "data-m": ms }, label));
     }
-    // ほかの線で辿れるので描かない blocked by（推移的な削減で外した線）。カードを光らせたときだけ、そのカードに付く物を点線で出す
+    // ほかの線で辿れるので描かない blocked by（推移的な削減で外した線）。カードを光らせたときだけ、そのカードに付くものを点線で出す
     if (level !== "milestone") for (const e of D.implied || []) {
       const a = end(e[0], true), b = end(e[1], false);
       if (!a || !b || a.id === b.id || a.id[0] !== "i" || b.id[0] !== "i") continue;
@@ -820,7 +820,7 @@ const CALC = {
     for (const i of openAll) { i.el.classList.toggle("pin", i.n === pinned); i.el.setAttribute("aria-pressed", String(i.n === pinned)); }
     focusOn(resting(), pinned);
   }
-  // キーで送ったカードが見えない所に在れば、そこまで地図を動かす（拡大の倍率は変えない）
+  // キーで送ったカードが見えない所にあれば、そこまで地図を動かす（拡大の倍率は変えない）
   function reveal(i) {
     if (!i.pos) return;
     const x = i.pos.x * z + tx, y = i.pos.y * z + ty, vw = view.clientWidth, vh = view.clientHeight;
@@ -891,7 +891,7 @@ const CALC = {
   function searched() { return q.value.trim() ? new Set(hitList.map(i => i.n)) : null; }
   // カードから離れたときに戻す光り方: 押して固定した鎖 → 選んだ人 → 探した字 → なし
   function resting() { return (pinned != null ? chain(pinned) : null) || whoSet() || searched(); }
-  // 人を選ぶ・探すと、issue の粒度へ戻し、押して固定した鎖を外す（最後に触った物を光らせる）
+  // 人を選ぶ・探すと、issue の粒度へ戻し、押して固定した鎖を外す（最後に触ったものを光らせる）
   function toIssues() { setLevel("issue"); if (pinned != null) pin(pinned); }
   q.addEventListener("input", () => {
     toIssues();
@@ -978,8 +978,8 @@ const CALC = {
   let who = null;
   const NOBODY = "\u0000";
 
-  // 光らせる組（選んだ人のカードか、探して当たったカード）が替わったときの描き直し。組のカードが閉じた枠に在れば枠を開き、
-  // 畳んだ所に在ればそのカードだけを出す（shown）。地図を組み直すのは、出すカードが替わったときだけ（relayout を渡せばそれで組む）
+  // 光らせる組（選んだ人のカードか、探して当たったカード）が替わったときの描き直し。組のカードが閉じた枠にあれば枠を開き、
+  // 畳んだ所にあればそのカードだけを出す（shown）。地図を組み直すのは、出すカードが替わったときだけ（relayout を渡せばそれで組む）
   const inFold = set => set ? [...set].filter(n => { const i = issueOf.get(n); return i && i.state === "idle" && frameOf.get(n).folded; }).join() : "";
   function refresh(move, relayout) {
     // マイルストーンの粒度では枠を開けず画面も送らない（issue の粒度へ戻るときに組み直して光らせる）
@@ -1045,7 +1045,7 @@ const CALC = {
     people.append(el("span", { class: "lab" }, "誰が進めているか", tourNav));
     for (const [w, v] of rows) {
       const b = el("button", { type: "button", class: "who" + (who === w ? " on" : ""),
-        title: w + "（クリックすると、その人のカードへスクロールする。‹ › で次のカードへ）\nOpen: Assignees に居るか、Linked PR を出している open の issue\nPR: 出している open の Linked PR\nClosed: 期間の中で閉じた issue のうち、Assignees に居たか、閉じた Linked PR を出した物（PR でなく手で閉じ Assignees も居ない物は、閉じた人）" }, avatar(w), w,
+        title: w + "（クリックすると、その人のカードへスクロールする。‹ › で次のカードへ）\nOpen: Assignees に居るか、Linked PR を出している open の issue\nPR: 出している open の Linked PR\nClosed: 期間の中で閉じた issue のうち、Assignees に居たか、閉じた Linked PR を出したもの（PR でなく手で閉じ Assignees も居ないものは、閉じた人）" }, avatar(w), w,
         el("small", {}, ...num("Open ", v.open), ...num("PR ", v.prs.length), ...num("Closed ", v.done)));
       b.addEventListener("click", () => pick(w));
       people.append(b);
@@ -1076,7 +1076,7 @@ const CALC = {
   }
   function setPeriod(from, to) {
     // 選べる期間の上限。スクリプトは、ページを作った日から since_days 日の分の閉じた issue を取った（マイルストーンの
-    // 付いていない物）ので、終わりの日を前へずらしても、始まりはその日より前にしない
+    // 付いていないもの）ので、終わりの日を前へずらしても、始まりはその日より前にしない
     const first = dayAdd(TODAY, 1 - D.since_days);
     P = { from: from < first ? first : from, to };
     drawPeriod();

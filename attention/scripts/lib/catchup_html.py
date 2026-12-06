@@ -1,9 +1,9 @@
 """/catchup の報告を 1 枚の HTML に描く部品。catchup.py の --render と --setup が使う。
 
-〈なぜ HTML か〉端末の返答は 4,000〜28,000 字（中央値は約 15,000 字）で、その約 9 割は AI が機械の
-枠を写しただけのコードだった（2026-10-15 実測）。AI が自分で書いた部分は約 1,000 字しかない。
+〈なぜ HTML か〉端末の返答は 4,000〜28,000 文字（中央値は約 15,000 文字）で、その約 9 割は AI が機械の
+枠を写しただけのコードだった（2026-10-15 実測）。AI が自分で書いた部分は約 1,000 文字しかない。
 写すだけの部分は機械が描けば割れず、AI の手間も減る。そこで、機械が決まった雛形
-（attention/templates/catchup.html）に材料を流し込み、AI は小さなフィールドの JSON（headline・where・turn・
+（attention/templates/catchup.html）に入力データを流し込み、AI は小さなフィールドの JSON（headline・where・turn・
 next・unseen・explain・figure）だけを書く。端末に出すのはページの path と 1 行の要約だけ。
 
 〈置き場〉~/.cache/attention/catchup/<owner>-<repo>/<番号>.html。同じ件は上書きする。同じ置き場の
@@ -16,7 +16,7 @@ path を出すだけにする（持ち主が端末でクリックして開く）
 ウィンドウのすべてで開く。開けなくても catchup は失敗にしない（path は必ず出す）。
 
 〈部品の出どころ〉差分の文字列から file ごとの増減と、指摘の行を含む hunk の抜粋を作る所は、
-2026-10-15 に承認された試作（render.py）を写した。試作は catchup.py の文字の材料を読み直していたが、
+2026-10-15 に承認された試作（render.py）を写した。試作は catchup.py の文字の入力データを読み直していたが、
 ここは catchup.py が組んだ構造をそのまま受け取る。
 """
 
@@ -57,9 +57,9 @@ ASSOC_KEY = "workbench.editorAssociations"
 TONES = ("good", "bad")
 NEXT_CAP = 6        # 次の一手の数の上限
 FACT_CAP = 4        # 前回から（where）・止めているもの（turn）の項の数の上限
-FACT_TEXT_CAP = 60  # その 1 項の字数（1 文 1 事実）
-HEADLINE_CAP = 60   # いまのターンの一言の字数（番号と件名はページの頭に出るので書かない）
-NEXT_TEXT_CAP = 60  # 次にやることの 1 項の字数
+FACT_TEXT_CAP = 60  # その 1 項の文字数（1 文 1 事実）
+HEADLINE_CAP = 60   # いまのターンの一言の文字数（番号と件名はページの頭に出るので書かない）
+NEXT_TEXT_CAP = 60  # 次にやることの 1 項の文字数
 EXPLAIN_CAP = 6     # 説明の段落の上限（前提・背景・変更 1〜2・一般の構造との違い・使う側。初見向けに詳しく書くので 5〜6 つ）
 
 
@@ -138,7 +138,7 @@ def summary(files, since_paths=()):
 
 
 def excerpt(f, line, before=5, after=4, old=False):
-    """指摘の行を含む hunk から、その行の前後を抜いた小さな unified diff を作る（無ければ None）。
+    """指摘の行を含む hunk から、その行の前後を抜いた小さな unified diff を作る（なければ None）。
     GitHub のレビューのスレッドが出す断片と同じ形。old は削除された側（diffSide が LEFT）への指摘で、line は
     base の版の行番号。"""
     col = 1 if old else 2
@@ -157,7 +157,7 @@ def excerpt(f, line, before=5, after=4, old=False):
 
 
 def context_excerpt(path, lines, line, before=5, after=4):
-    """差分に無い行への指摘は、head の行を変わっていない行だけの断片にして見せる（行番号は head のもの）。"""
+    """差分にない行への指摘は、head の行を変わっていない行だけの断片にして見せる（行番号は head のもの）。"""
     if not lines or not line or line > len(lines):
         return None
     lo, hi = max(1, line - before), min(len(lines), line + after)
@@ -195,15 +195,15 @@ def view(view_id, name, text, url="", note="", since_paths=()):
 FIELD_KEYS = ("headline", "where", "turn", "next", "unseen", "lead", "terms", "explain", "figure", "points", "title")
 FIGURE_KINDS = ("graph", "sequence", "compare", "screen", "table", "steps", "html")
 FIGURE_CAP = 3      # 1 件に描く図の数の上限（形の違う図を並べるため）
-LEAD_CAP = 120      # ひとことの字数の上限（1 文で読める長さ）
+LEAD_CAP = 120      # ひとことの文字数の上限（1 文で読める長さ）
 TERMS_CAP = 16      # 語の一覧の上限（このリポジトリ・この件の中でしか通じない語。文の中に括弧で定義を足すと 1 文が長くなる）
 POINT_CAP = 10      # 変更点の数の上限（1 点は題・前・後の短い文。作者の本文の表を丸ごと写さない）
-POINT_TITLE_CAP = 30  # 変更点の題の字数（何がどう変わるかの一言）
-POINT_TEXT_CAP = 80   # 変更点の前・後の字数（1 文。長いと横に並べた 2 枚を見比べられない。2026-10-16 は後の中央が 90 字で「頭に入らない」と言われた）
+POINT_TITLE_CAP = 30  # 変更点の題の文字数（何がどう変わるかの一言）
+POINT_TEXT_CAP = 80   # 変更点の前・後の文字数（1 文。長いと横に並べた 2 枚を見比べられない。2026-10-16 は後の中央が 90 文字で「頭に入らない」と言われた）
 CODE_REF_CAP = 4    # 1 つの変更点・箱に結ぶコードの数の上限
-LABEL_CAP = 40      # 図の箱・線・役者の字数の上限（箱の幅 200px で 3 行まで）
-SUB_CAP = 60        # 箱の下の補足の字数の上限
-EDGE_TEXT_CAP = 18  # 線の字数の上限（流れる物の名前だけ。細かい形は線を押すと出る札とコードへ。長い字は図を横に広げて縮めた）
+LABEL_CAP = 40      # 図の箱・線・役者の文字数の上限（箱の幅 200px で 3 行まで）
+SUB_CAP = 60        # 箱の下の補足の文字数の上限
+EDGE_TEXT_CAP = 18  # 線の文字数の上限（流れるものの名前だけ。細かい形は線を押すと出る札とコードへ。長い文字は図を横に広げて縮めた）
 GRAPH_CAPS = {"nodes": 20, "edges": 30, "groups": 6}  # 1 枚で読み切れる数（全部を 1 画面に入れるため）
 SEQ_CAPS = {"actors": 6, "steps": 20}
 SCREEN_CAP = 24     # 画面の部品の数の上限
@@ -211,14 +211,14 @@ SCREEN_TYPES = ("heading", "text", "field", "textarea", "select", "radio", "chec
                 "tabs", "list", "alert")
 TABLE_CAPS = {"columns": 8, "rows": 16}
 STEPS_CAPS = {"lanes": 5, "steps": 16}
-HTML_CAP = 20000    # 自由に書く図（html）の字数の上限
+HTML_CAP = 20000    # 自由に書く図（html）の文字数の上限
 PLAY_CAP = 10       # コマ送り（play）のコマの数の上限
-PHASES = ("before", "after")  # in: その箱・線が変更前だけ・変更後だけに在る
+PHASES = ("before", "after")  # in: その箱・線が変更前だけ・変更後だけにある
 
 
 def validate_fields(obj, need_title=False, data=None, read=None):
     """AI が書いたフィールドを確かめる。直す所を日本語で 1 件 1 行に並べて返す（空なら通った）。
-    data（描く材料）を渡すと、変更点（points）と図の箱が指すコードが差分の中に在るかも確かめる。"""
+    data（描く入力データ）を渡すと、変更点（points）と図の箱が指すコードが差分の中にあるかも確かめる。"""
     errs = []
     if not isinstance(obj, dict):
         return ["フィールドの JSON は {…}（オブジェクト）にする"]
@@ -230,7 +230,7 @@ def validate_fields(obj, need_title=False, data=None, read=None):
         v = obj.get(k)
         if v is None:
             if required:
-                errs.append(f"{k} が無い（文字列で書く）")
+                errs.append(f"{k} がない（文字列で書く）")
             return
         if not isinstance(v, str) or not v.strip():
             errs.append(f"{k} は空でない文字列にする")
@@ -247,23 +247,23 @@ def validate_fields(obj, need_title=False, data=None, read=None):
             return
         for i, x in enumerate(v):
             if len(x) > FACT_TEXT_CAP:
-                errs.append(f"{k}[{i}] は {FACT_TEXT_CAP} 字までの 1 文にする（今 {len(x)} 字。1 項に 1 つの事実）")
+                errs.append(f"{k}[{i}] は {FACT_TEXT_CAP} 文字までの 1 文にする（今 {len(x)} 文字。1 項に 1 つの事実）")
 
     text("headline")
     if isinstance(obj.get("headline"), str) and len(obj["headline"]) > HEADLINE_CAP:
-        errs.append(f"headline は {HEADLINE_CAP} 字までの 1 文にする（今 {len(obj['headline'])} 字。番号と件名はページの頭に出るので書かない）")
+        errs.append(f"headline は {HEADLINE_CAP} 文字までの 1 文にする（今 {len(obj['headline'])} 文字。番号と件名はページの頭に出るので書かない）")
     facts("where")
     facts("turn")
     text("title", required=need_title)
     text("lead", required=False)
     if isinstance(obj.get("lead"), str) and len(obj["lead"]) > LEAD_CAP:
-        errs.append(f"lead は {LEAD_CAP} 字までの 1 文にする（今 {len(obj['lead'])} 字）")
+        errs.append(f"lead は {LEAD_CAP} 文字までの 1 文にする（今 {len(obj['lead'])} 文字）")
 
     def str_list(k, lo, hi, required):
         v = obj.get(k)
         if v is None:
             if required:
-                errs.append(f"{k} が無い（[\"…\", …] の形で書く）")
+                errs.append(f"{k} がない（[\"…\", …] の形で書く）")
             return
         if not isinstance(v, list) or not all(isinstance(s, str) and s.strip() for s in v):
             errs.append(f"{k} は空でない文字列の並び（[\"…\", …]）にする")
@@ -274,7 +274,7 @@ def validate_fields(obj, need_title=False, data=None, read=None):
     str_list("next", 1, NEXT_CAP, True)
     for i, x in enumerate(obj["next"] if isinstance(obj.get("next"), list) else []):
         if isinstance(x, str) and len(x) > NEXT_TEXT_CAP:
-            errs.append(f"next[{i}] は {NEXT_TEXT_CAP} 字までの 1 手にする（今 {len(x)} 字。理由は止めているものへ）")
+            errs.append(f"next[{i}] は {NEXT_TEXT_CAP} 文字までの 1 手にする（今 {len(x)} 文字。理由は止めているものへ）")
     str_list("unseen", 0, 20, False)
     str_list("explain", 0, EXPLAIN_CAP, False)
 
@@ -320,7 +320,7 @@ def _label(v, at, cap=LABEL_CAP, required=True):
     if not isinstance(v, str) or not v.strip():
         return [f"{at} は空でない文字列にする"]
     if len(v) > cap:
-        return [f"{at} は {cap} 字までにする（今 {len(v)} 字。長い説明は説明の段落か変更点へ）"]
+        return [f"{at} は {cap} 文字までにする（今 {len(v)} 文字。長い説明は説明の段落か変更点へ）"]
     return []
 
 
@@ -336,7 +336,7 @@ def _tone(obj, at):
 
 def _phase(obj, at):
     if "in" in obj and obj["in"] not in PHASES:
-        return [f"{at}.in は before（変更前だけに在る）か after（変更後だけに在る）。両方に在るなら書かない"]
+        return [f"{at}.in は before（変更前だけにある）か after（変更後だけにある）。両方にあるなら書かない"]
     return []
 
 
@@ -359,7 +359,7 @@ def _has(ids, v):
 
 
 def _named(items, k, what):
-    """id と text だけを持つ物（囲み・役者・担い手）の並びの誤りと、id の集合。items は _list が通した並び"""
+    """id と text だけを持つもの（囲み・役者・担い手）の並びの誤りと、id の集合。items は _list が通した並び"""
     errs, ids = _ids(items, f"figure.{k}", what)
     for i, x in enumerate(items):
         errs += _keys(x, f"figure.{k}[{i}]", ("id", "text")) + _label(x.get("text"), f"figure.{k}[{i}].text")
@@ -428,14 +428,14 @@ def _graph_errors(fig, files, n_points):
             errs += _label(n.get("text"), f"{at}.text") + _label(n.get("was"), f"{at}.was", required=False)
             errs += _label(n.get("sub"), f"{at}.sub", cap=SUB_CAP, required=False) + _tone(n, at) + _phase(n, at)
             if "was" in n and "in" in n:
-                errs.append(f"{at}.was（変更前の字）は前後の両方に在る箱にだけ書く（in と一緒に書かない）")
+                errs.append(f"{at}.was（変更前の文字）は前後の両方にある箱にだけ書く（in と一緒に書かない）")
             if "group" in n and not _has(gids, n["group"]):
                 errs.append(f"{at}.group は figure.groups の id のどれか（{'・'.join(sorted(gids)) or 'なし'}）にする")
             errs += _point_refs(n.get("points", []), at, n_points)
-            # 増える・消える・変わる箱に番号が無いと、押してもコードが開かず、凡例の項も「図の外」になる（付け忘れが起きた）
+            # 増える・消える・変わる箱に番号がないと、押してもコードが開かず、凡例の項も「図の外」になる（付け忘れが起きた）
             if n_points and ("in" in n or "was" in n) and "points" not in n and "code" not in n:
                 errs.append(f"{at} はこの PR で増える・消える・変わる箱なので、その変更点の番号を points に書く"
-                            "（差分の外で作る物なら \"points\": [] と書いて、コードが無いことを示す）")
+                            "（差分の外で作るものなら \"points\": [] と書いて、コードがないことを示す）")
             errs += _code_errors(n.get("code", []), at, files)
     if edges is not None:
         for i, ed in enumerate(edges):
@@ -451,7 +451,7 @@ def _graph_errors(fig, files, n_points):
             errs += _point_refs(ed.get("points", []), at, n_points)
             if n_points and "in" in ed and "points" not in ed and "code" not in ed:
                 errs.append(f"{at} はこの PR で増える・消える線なので、その変更点の番号を points に書く"
-                            "（差分の外でつなぐ物なら \"points\": [] と書いて、コードが無いことを示す）")
+                            "（差分の外でつなぐものなら \"points\": [] と書いて、コードがないことを示す）")
             errs += _code_errors(ed.get("code", []), at, files)
     errs += _graph_play_errors(fig.get("play"), nids, {f"{e.get('from')}>{e.get('to')}" for e in edges or [] if isinstance(e, dict)})
     return errs
@@ -478,7 +478,7 @@ def _graph_play_errors(play, nids, eids):
         if not isinstance(ns, list) or not all(_has(nids, n) for n in ns):
             errs.append(f"{at}.nodes は figure.nodes の id の並びにする")
         if not isinstance(es, list) or not all(_has(eids, e) for e in es):
-            errs.append(f"{at}.edges は figure.edges の線を \"from>to\" で書いた並びにする（在る線: {'・'.join(sorted(eids)) or 'なし'}）")
+            errs.append(f"{at}.edges は figure.edges の線を \"from>to\" で書いた並びにする（ある線: {'・'.join(sorted(eids)) or 'なし'}）")
         if not ns and not es:
             errs.append(f"{at} は光らせる箱か線を 1 つ以上書く")
     return errs
@@ -528,12 +528,12 @@ def _screen_errors(fig):
             errs.append(f"{at} は label か value に文を書く")
         opts = it.get("options", [])
         if not isinstance(opts, list) or len(opts) > 8 or not all(isinstance(o, str) and o.strip() and len(o) <= 30 for o in opts):
-            errs.append(f"{at}.options は 0〜8 個の 30 字までの文字列にする（選択肢・タブ・一覧の行）")
+            errs.append(f"{at}.options は 0〜8 個の 30 文字までの文字列にする（選択肢・タブ・一覧の行）")
         for k in ("disabled", "primary", "inline"):
             if k in it and not isinstance(it[k], bool):
                 errs.append(f"{at}.{k} は true か false")
         if "was" in it and "in" in it:
-            errs.append(f"{at}.was（変更前の字）は前後の両方に在る部品にだけ書く")
+            errs.append(f"{at}.was（変更前の文字）は前後の両方にある部品にだけ書く")
         errs += _tone(it, at) + _phase(it, at)
     return errs
 
@@ -542,7 +542,7 @@ def _table_errors(fig):
     errs = _keys(fig, "figure", ("kind", "caption", "columns", "rows"))
     cols = fig.get("columns")
     if not isinstance(cols, list) or not 1 <= len(cols) <= TABLE_CAPS["columns"] or not all(isinstance(c, str) and c.strip() and len(c) <= LABEL_CAP for c in cols):
-        return errs + [f"figure.columns は 1〜{TABLE_CAPS['columns']} 個の列の名前（{LABEL_CAP} 字まで）にする"]
+        return errs + [f"figure.columns は 1〜{TABLE_CAPS['columns']} 個の列の名前（{LABEL_CAP} 文字まで）にする"]
     rows, e = _list(fig, "rows", "figure", 1, TABLE_CAPS["rows"], "行")
     errs += e
     for i, r in enumerate(rows or []):
@@ -651,7 +651,7 @@ def html_errors(text):
     if not isinstance(text, str) or not text.strip():
         return ["figure.html は空でない文字列にする（HTML か <svg>…</svg>）"]
     if len(text) > HTML_CAP:
-        return [f"figure.html は {HTML_CAP} 字までにする（今 {len(text)} 字）"]
+        return [f"figure.html は {HTML_CAP} 文字までにする（今 {len(text)} 文字）"]
     chk = _HtmlCheck()
     try:
         chk.feed(text)
@@ -675,7 +675,7 @@ def _compare_errors(rows):
             errs.append(f"{at}.name は空でない文字列にする（比べるものの名前）")
         for k in ("before", "after"):
             if k in r and not isinstance(r[k], str):
-                errs.append(f"{at}.{k} は文字列にする（無かった・無くなったなら書かない）")
+                errs.append(f"{at}.{k} は文字列にする（なかった・なくなったなら書かない）")
         if not any(isinstance(r.get(k), str) and r[k].strip() for k in ("before", "after")):
             errs.append(f"{at} は before か after の少なくとも一方を書く")
     return errs
@@ -702,7 +702,7 @@ def _points_errors(pts, files):
             if not isinstance(v, str) or not v.strip():
                 errs.append(f"{at}.{k} は空でない文字列にする")
             elif len(v) > cap:
-                errs.append(f"{at}.{k} は {cap} 字までの 1 文にする（今 {len(v)} 字。理由・経緯・前の番号は説明へ、細部はコードへ）")
+                errs.append(f"{at}.{k} は {cap} 文字までの 1 文にする（今 {len(v)} 文字。理由・経緯・前の番号は説明へ、細部はコードへ）")
         errs += _code_errors(it.get("code", []), at, files)
     return errs
 
@@ -716,11 +716,11 @@ def _code_errors(code, at, files):
 def _ref_errors(ref, at, files):
     if not isinstance(ref, dict) or not isinstance(ref.get("path"), str) or not ref["path"].strip():
         return [f"{at} は {{\"path\": \"…\"}} の形にする（path は差分の file の path）"]
-    # 行番号では指さない。行を知るには差分の枠まで読むことになり、読む量が 1 件 4 万〜6 万字増える（2026-10-16 実測）。
+    # 行番号では指さない。行を知るには差分のコードブロックまで読むことになり、読む量が 1 件 4 万〜6 万文字増える（2026-10-16 実測）。
     # 関数・テスト・設定の名前は、もともと読む骨組みに出ているので、それで指す
     errs = _keys(ref, at, ("path", "find"))
     if "find" in ref and (not isinstance(ref["find"], str) or not ref["find"].strip()):
-        errs.append(f"{at}.find は差分の中に在る空でない文字列にする")
+        errs.append(f"{at}.find は差分の中にある空でない文字列にする")
     if errs or files is None:
         return errs
     f = files.get(ref["path"])
@@ -728,15 +728,15 @@ def _ref_errors(ref, at, files):
         # 差分の外のファイル（この PR で変えていない受け先の API の形など）は、PR の先頭の版で find を探す
         got = files.read(ref["path"])
         if got is None:
-            return [f"{at}.path {ref['path']} は差分に無く、PR の先頭の版でも読めない"]
+            return [f"{at}.path {ref['path']} は差分になく、PR の先頭の版でも読めない"]
         if not any(ref["find"] in x for x in got):
-            return [f"{at}.find {ref['find']!r} は {ref['path']}（差分の外。PR の先頭の版）に無い"]
+            return [f"{at}.find {ref['find']!r} は {ref['path']}（差分の外。PR の先頭の版）にない"]
         return errs
     if f is None:
-        return [f"{at}.path {ref['path']} は差分に無い（差分の file: {'・'.join(sorted(files)) or 'なし'}。"
+        return [f"{at}.path {ref['path']} は差分にない（差分の file: {'・'.join(sorted(files)) or 'なし'}。"
                 "変えていない file を指すなら find も書く。PR の先頭の版から読む）"]
     if not pick_hunks(f, ref.get("find")):
-        return [f"{at} に当たる変更の塊が無い（find の {ref.get('find')!r} が {ref['path']} の差分に無い）"]
+        return [f"{at} に当たる変更の塊がない（find の {ref.get('find')!r} が {ref['path']} の差分にない）"]
     return []
 
 
@@ -744,12 +744,12 @@ def _ref_errors(ref, at, files):
 
 
 class _Files(dict):
-    """差分の file を path ごとに。read は差分の外の file の行を PR の先頭の版から返す関数（無ければ None）。"""
+    """差分の file を path ごとに。read は差分の外の file の行を PR の先頭の版から返す関数（なければ None）。"""
     read = None
 
 
 def _diff_files(data, read=None):
-    """描く材料の差分のうち、いちばん広い見え方（PR 全体・この commit など）を path ごとに。"""
+    """描く入力データの差分のうち、いちばん広い見え方（PR 全体・この commit など）を path ごとに。"""
     out = _Files()
     out.read = read
     views = [v for v in (data or {}).get("views") or [] if v.get("text")]
@@ -783,7 +783,7 @@ def _outside_text(path, lines, find):
 
 
 def pick_hunks(f, find=None):
-    """file の変更の塊（hunk）のうち、find の文字列を含むもの。find が無ければ全部。"""
+    """file の変更の塊（hunk）のうち、find の文字列を含むもの。find がなければ全部。"""
     return [h for h in f["hunks"] if not find or find in h["ctx"] or any(find in r[3] for r in h["rows"])]
 
 
@@ -839,7 +839,7 @@ def _safe(s):
 
 
 def page_rel(data, fields):
-    """置き場からの相対 path（index のリンクにそのまま使う）。材料が無い（会話の話題）なら件名から。"""
+    """置き場からの相対 path（index のリンクにそのまま使う）。入力データがない（会話の話題）なら件名から。"""
     if data and data.get("page"):
         return data["page"] + ".html"
     title = (fields or {}).get("title") or ""
@@ -861,7 +861,7 @@ def index_entry(data, fields, rel, now):
 
 def _script_json(obj):
     """<script type="application/json"> に埋める JSON。`<` を全部 \\u003c にする——`</script>` や `<!--` で
-    script の中身が閉じない（JSON の構文に `<` は無いので、文字列の中だけが変わる）。"""
+    script の中身が閉じない（JSON の構文に `<` はないので、文字列の中だけが変わる）。"""
     return json.dumps(obj, ensure_ascii=False).replace("<", "\\u003c")
 
 
@@ -869,7 +869,7 @@ def build_html(template, data, fields, entry, read=None):
     title = " ".join(x for x in (entry["ref"], entry["title"]) if x) or "catchup"
     for slot in (DATA_SLOT, INDEX_SLOT, TITLE_SLOT):
         if slot not in template:
-            raise ValueError(f"雛形に差し込み口 {slot} が無い")
+            raise ValueError(f"雛形に差し込み口 {slot} がない")
     # 3 つを 1 回の走査で差し込む。順に replace すると、先に入れた件名などに後の差し込み口の文字列が
     # 含まれていたとき、そちらに当たって本物の口が空のまま残る
     filled = {TITLE_SLOT: f"<title>{html.escape(title)}</title>", INDEX_SLOT: _script_json(entry),
@@ -922,7 +922,7 @@ def read_entry(path):
 
 
 def collect_entries(root):
-    """置き場の下のページ（1 階層下の *.html）から index の行を拾う。頭に行の無いページ（試しの見本など）は並べない。"""
+    """置き場の下のページ（1 階層下の *.html）から index の行を拾う。頭に行のないページ（試しの見本など）は並べない。"""
     root = pathlib.Path(root)
     out = []
     for p in sorted(root.glob("*/*.html")):
@@ -984,7 +984,7 @@ def index_html(entries):
                 f'<div class="when">{turn}{html.escape(when)}</div>'
                 f'<div class="next">次: {html.escape(e.get("next") or "")}</div></li>')
     body = ("<ul>" + "".join(row(e) for e in entries) + "</ul>") if entries else \
-        '<p class="empty">まだページが無い。/catchup を打つと、ここに 1 件ずつ並ぶ。</p>'
+        '<p class="empty">まだページがない。/catchup を打つと、ここに 1 件ずつ並ぶ。</p>'
     # 雛形と同じく外から何も読まない。一覧はスクリプトを持たないが、HTML ビューアの拡張が body の末尾に足す zoom の
     # スクリプトを止めないよう、ページの中のスクリプトは許す
     return ("<!doctype html>\n<html lang=\"ja\">\n<head>\n<meta charset=\"utf-8\">\n"
@@ -1016,7 +1016,7 @@ def run_code(args, env):
 
 
 def code_cli(home=None, which=shutil.which):
-    """VS Code の CLI。PATH の code、無ければ Remote の server が置いた remote-cli の code のうち新しいもの。"""
+    """VS Code の CLI。PATH の code、なければ Remote の server が置いた remote-cli の code のうち新しいもの。"""
     exe = which("code")
     if exe:
         return exe
@@ -1034,7 +1034,7 @@ def _mtime(p):
 
 
 def ipc_sockets(env):
-    """VS Code のウィンドウが CLI に開く socket（vscode-ipc-*.sock）を新しい順に。TMPDIR（無ければ /tmp）と
+    """VS Code のウィンドウが CLI に開く socket（vscode-ipc-*.sock）を新しい順に。TMPDIR（なければ /tmp）と
     XDG_RUNTIME_DIR を探し、環境の VSCODE_IPC_HOOK_CLI も候補に入れる（古いことがあるので生死は別に見る）。"""
     dirs = [env.get("TMPDIR") or "/tmp", env.get("XDG_RUNTIME_DIR") or ""]
     found = set()
@@ -1059,9 +1059,9 @@ def live_sockets(cli, socks, env, run=run_code):
 
 
 # 既定で開かない訳。VS Code はフォーカスを取らずに開く口を持たない: code の CLI の選択肢と、CLI が窓へ送る open の
-# 項目（fileURIs・forceReuseWindow など）にフォーカスの指定が無く、既存の窓に開くときは窓にフォーカスを移し
+# 項目（fileURIs・forceReuseWindow など）にフォーカスの指定がなく、既存の窓に開くときは窓にフォーカスを移し
 # （windowsMainService の doOpenFilesInExistingWindow）、エディタもフォーカスを取る。拡張 Simple HTML Viewer にも
-# preserveFocus の設定や URI の受け口が無い（2026-12-01 に code 1.148.0 と拡張 0.1.0 で確かめた。タスク 415e63）
+# preserveFocus の設定や URI の受け口がない（2026-12-01 に code 1.148.0 と拡張 0.1.0 で確かめた。タスク 415e63）
 NO_FOCUS_NOTE = ("開いていない（VS Code は開くと打っていた端末からフォーカスを取るので、既定では開かない。"
                  f"上の path をクリックして開く。描くたびに開くなら {OPEN_ENV}=1）")
 
@@ -1072,7 +1072,7 @@ def open_in_vscode(path, env=None, home=None, run=run_code, which=shutil.which):
     if env.get(OPEN_ENV) == "0":
         return f"開いていない（{OPEN_ENV}=0）"
     if env.get(OPEN_ENV) != "1":
-        return NO_FOCUS_NOTE + _assoc_note(home)  # 持ち主がクリックして開くときも、紐付けが無ければソースのまま出る
+        return NO_FOCUS_NOTE + _assoc_note(home)  # 持ち主がクリックして開くときも、紐付けがなければソースのまま出る
     try:
         cli = code_cli(home, which)
         if not cli:
@@ -1087,7 +1087,7 @@ def open_in_vscode(path, env=None, home=None, run=run_code, which=shutil.which):
 
 
 def _assoc_note(home=None):
-    """Remote の Machine の設定にページの紐付けが無ければ、そう添える 1 句。code は紐付けが無いと HTML をソースのまま開き、
+    """Remote の Machine の設定にページの紐付けがなければ、そう添える 1 句。code は紐付けがないと HTML をソースのまま開き、
     開いたことは成功に見える（2026-11-30 に持ち主の窓で起きた。Machine の設定は注記付きで setup が書かずにいた）。
     ローカルの User の設定に紐付けが有れば効くので、断定せずに添える。Remote でないマシン・読めない設定には何も添えない。"""
     if not _vscode_server(home).is_dir():
@@ -1095,7 +1095,7 @@ def _assoc_note(home=None):
     obj, _, _ = read_settings(settings_path(home))
     if obj is None or not any(ASSOC_KEY in g for g in settings_gaps(obj)):
         return ""
-    return "（このマシンの VS Code の設定に、ページをプレビューで開く紐付けが無い。ソースのまま出たら /catchup setup）"
+    return "（このマシンの VS Code の設定に、ページをプレビューで開く紐付けがない。ソースのまま出たら /catchup setup）"
 
 
 # ---- 準備（/catchup setup） ------------------------------------------------------
@@ -1129,7 +1129,7 @@ def _strip_jsonc(text):
 
 
 def _string_end(text, i):
-    """text[i] の '"' で始まる文字列の、閉じの次の位置（閉じが無ければ末尾）。"""
+    """text[i] の '"' で始まる文字列の、閉じの次の位置（閉じがなければ末尾）。"""
     j = i + 1
     while j < len(text) and text[j] != '"':
         j += 2 if text[j] == "\\" else 1
@@ -1170,7 +1170,7 @@ def settings_gaps(obj):
 
 
 def read_settings(path):
-    """(設定の dict か None, 注記が有ったか, 読めない理由)。file が無ければ空の dict。"""
+    """(設定の dict か None, 注記が有ったか, 読めない理由)。file がなければ空の dict。"""
     path = pathlib.Path(path)
     if not path.exists():
         return {}, False, ""
@@ -1189,7 +1189,7 @@ def read_settings(path):
 
 
 def _jsonc_tokens(text):
-    """注記と空白の外の字を (位置, 字) で順に返す。文字列は頭の '"' の位置と、引用符ごとの全体で 1 つ。"""
+    """注記と空白の外の文字を (位置, 文字) で順に返す。文字列は頭の '"' の位置と、引用符ごとの全体で 1 つ。"""
     toks, i, n = [], 0, len(text)
     while i < n:
         c = text[i]
@@ -1212,7 +1212,7 @@ def _jsonc_tokens(text):
 
 
 def _close_of(toks, k):
-    """toks[k] が開きの括弧のとき、対の閉じの添字（無ければ None）。"""
+    """toks[k] が開きの括弧のとき、対の閉じの添字（なければ None）。"""
     depth = 0
     for m in range(k, len(toks)):
         t = toks[m][1]
@@ -1226,7 +1226,7 @@ def _close_of(toks, k):
 
 
 def _member_value(toks, start, close, key):
-    """toks[start] の '{' の直下で key の値が始まる添字（無ければ None）。同じ key が 2 つ有れば、json.loads と同じく後の方。"""
+    """toks[start] の '{' の直下で key の値が始まる添字（なければ None）。同じ key が 2 つ有れば、json.loads と同じく後の方。"""
     depth, m, found = 0, start + 1, None
     while m < close:
         t = toks[m][1]
@@ -1235,7 +1235,7 @@ def _member_value(toks, start, close, key):
                 if json.loads(t) == key:
                     found = m + 2
             except ValueError:
-                pass  # 閉じの無い文字列。key でないので次へ
+                pass  # 閉じのない文字列。key でないので次へ
         if t in ("{", "["):
             depth += 1
         elif t in ("}", "]"):
@@ -1245,7 +1245,7 @@ def _member_value(toks, start, close, key):
 
 
 def _line_indent(text, pos):
-    """pos の在る行の頭の空白。"""
+    """pos のある行の頭の空白。"""
     s = text.rfind("\n", 0, pos) + 1
     e = s
     while e < len(text) and text[e] in " \t":
@@ -1254,7 +1254,7 @@ def _line_indent(text, pos):
 
 
 def _jsonc_add(text, key, value, inside=None):
-    """注記を残したまま、JSONC の {…}（inside を渡せば、その key の値の {…}）の末尾に "key": value を足した字を返す。
+    """注記を残したまま、JSONC の {…}（inside を渡せば、その key の値の {…}）の末尾に "key": value を足した文字を返す。
     形が読めなければ None。"""
     toks = _jsonc_tokens(text)
     if not toks or toks[0][1] != "{":
@@ -1271,7 +1271,7 @@ def _jsonc_add(text, key, value, inside=None):
     pos = toks[close][0]
     first = toks[k + 1][0] if close > k + 1 else None
     if first is not None and not text[text.rfind("\n", 0, first) + 1:first].strip():
-        indent = _line_indent(text, first)  # 中の key が行の頭に在れば、その字下げにそろえる
+        indent = _line_indent(text, first)  # 中の key が行の頭にあれば、その字下げにそろえる
     else:
         indent = _line_indent(text, toks[k][0]) + "    "
     nl = "\r\n" if "\r\n" in text else "\n"  # 元の改行にそろえる
@@ -1280,13 +1280,13 @@ def _jsonc_add(text, key, value, inside=None):
     end = last[0] + len(last[1])
     comma = "" if last[1] in ("{", ",") else ","  # 中が空か、もう , で終わっていれば足さない
     line_start = text.rfind("\n", 0, pos) + 1
-    if not text[line_start:pos].strip():  # 閉じが行の頭に在る: その行の前に 1 行足す
+    if not text[line_start:pos].strip():  # 閉じが行の頭にある: その行の前に 1 行足す
         return text[:end] + comma + text[end:line_start] + member + nl + text[line_start:]
     return text[:end] + comma + text[end:pos] + nl + member + nl + _line_indent(text, toks[k][0]) + text[pos:]
 
 
 def _add_keeping_comments(raw, obj):
-    """注記の有る設定の字に、足りない 2 つを字で差し込む。戻り値は (新しい字, 手で直す訳)。値の違う key は書き換えない。"""
+    """注記の有る設定の文字に、足りない 2 つを文字で差し込む。戻り値は (新しい文字, 手で直す訳)。値の違う key は書き換えない。"""
     assoc = obj.get(ASSOC_KEY)
     if ASSOC_KEY in obj and not isinstance(assoc, dict):  # null も入る（足すと key が 2 つになる）
         return None, f"{ASSOC_KEY} が {{…}} の形でない"
@@ -1319,7 +1319,7 @@ def _add_keeping_comments(raw, obj):
 
 def merge_settings(path, now=None):
     """2 つの設定を足す。他の key は消さない。書く前に同じ階層へ控えを置く。戻り値は人に見せる行の並び。
-    注記（// や /* */）の有る file は、書き直すと注記が消えるので、注記を残したまま字で差し込む（dotfiles の chezmoi が
+    注記（// や /* */）の有る file は、書き直すと注記が消えるので、注記を残したまま文字で差し込む（dotfiles の chezmoi が
     頭に注記の 1 行を付けて作る。2026-11-30 に、ここで止まって紐付けが入らず、ページがソースのまま開いていた）。"""
     path = pathlib.Path(path)
     obj, comments, why = read_settings(path)
@@ -1356,8 +1356,8 @@ def extension_dirs(home=None):
 
 
 def setup(check=False, home=None, env=None, root=None, run=run_code, which=shutil.which, now=None):
-    """準備を確かめ、check でなければ足りない物を入れる。戻り値は (終了コード, 人に見せる行)。
-    終了コードは、全部揃えば 0、足りない物が残れば 1。"""
+    """準備を確かめ、check でなければ足りないものを入れる。戻り値は (終了コード, 人に見せる行)。
+    終了コードは、全部揃えば 0、足りないものが残れば 1。"""
     env = dict(os.environ if env is None else env)
     did, missing = [], []
     cli = code_cli(home, which)
@@ -1365,16 +1365,16 @@ def setup(check=False, home=None, env=None, root=None, run=run_code, which=shuti
     if not cli:
         missing.append("VS Code の CLI（code）が見つからない。VS Code の Remote-SSH で一度このマシンに繋ぐ")
     elif not live:
-        missing.append("生きている VS Code のウィンドウが無い（VS Code が繋がっていない）。繋いでから /catchup setup をもう一度")
+        missing.append("生きている VS Code のウィンドウがない（VS Code が繋がっていない）。繋いでから /catchup setup をもう一度")
     else:
         did.append(f"VS Code のウィンドウ {len(live)} 個が繋がっている（{live[0]} ほか）")
 
     server = _vscode_server(home)
     if not server.is_dir():
-        # Remote-SSH で繋いだことの無いマシン。ローカルの VS Code は拡張と設定を別の置き場から読むので、ここに書いても効かない。
-        # 置き場を作らずに訳を返す（code が無いときの訳は上で出している）
+        # Remote-SSH で繋いだことのないマシン。ローカルの VS Code は拡張と設定を別の置き場から読むので、ここに書いても効かない。
+        # 置き場を作らずに訳を返す（code がないときの訳は上で出している）
         if cli:
-            missing.append(f"このマシンに VS Code の Remote-SSH の置き場（{server}）が無い。/catchup setup は Remote-SSH"
+            missing.append(f"このマシンに VS Code の Remote-SSH の置き場（{server}）がない。/catchup setup は Remote-SSH"
                            "で繋いだ先のマシンの準備だけをする（ローカルの VS Code は拡張と設定を別の置き場から読み、ここに書いても"
                            "効かない）。Remote-SSH で繋いだウィンドウの端末から打ち直す")
         return _setup_report(did, missing)
@@ -1442,7 +1442,7 @@ SAMPLE_DATA = {
     "schema": SCHEMA, "kind": "pr", "page": "", "repo": "example/app", "generated": "",
     "head": {"kind": "pr", "ref": "#1", "title": "見本: 包まれた切断も終了コード 4 にする", "url": "",
              "state": "open", "draft": False, "author": "hanako", "role": "レビュアー",
-             "turn": {"kind": "mine", "label": "私の番", "reasons": ["レビュー依頼が私に来ている"], "detail": ""},
+             "turn": {"kind": "mine", "label": "自分の番", "reasons": ["レビュー依頼が私に来ている"], "detail": ""},
              "files": 1, "additions": 3, "deletions": 1, "notes": ["これは /catchup setup が描いた見本"]},
     "anchor": "mine", "anchor_label": "前回から",
     "mine": {"when": "10-15 09:41", "min": 0, "who": "私", "kind": "スレッド app/retry.py:12（未解決）", "cat": "spoken",
@@ -1464,7 +1464,7 @@ SAMPLE_DATA = {
                "files": summary(parse_diff(SAMPLE_DIFF))}],
 }
 SAMPLE_FIELDS = {
-    "headline": "私の指摘に作者が直して返してきた。私が確かめて返すターン。",
+    "headline": "自分の指摘に作者が直して返してきた。私が確かめて返すターン。",
     "where": ["09:41 に、包まれた例外も見てほしいと指摘した", "作者が 15:32 に push し、15:44 に返信した"],
     "turn": ["止めているのは私の返事だけ"],
     "next": ["差分を読み、包まれた切断が 4 になるかを確かめる", "返信して解決にする"],
@@ -1482,12 +1482,12 @@ SAMPLE_FIELDS = {
         "edges": [{"from": "err", "to": "walk"}, {"from": "walk", "to": "four", "text": "外が切断"},
                   {"from": "walk", "to": "four", "text": "中に切断", "in": "after", "points": [1]},
                   {"from": "walk", "to": "one", "text": "中に切断", "in": "before", "tone": "bad", "points": [1]},
-                  {"from": "walk", "to": "one", "text": "切断が無い"}]},
+                  {"from": "walk", "to": "one", "text": "切断がない"}]},
 }
 
 
 def save_data(data, stem="catchup-data"):
-    """catchup.py が組んだ材料を一時ファイル（0600）に書き、path を返す。--out の報告と同じ置き場。"""
+    """catchup.py が組んだ入力データを一時ファイル（0600）に書き、path を返す。--out の報告と同じ置き場。"""
     fd, path = tempfile.mkstemp(prefix=f"{stem}-{dt.datetime.now():%Y%m%d-%H%M%S}-", suffix=".json")
     with open(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)

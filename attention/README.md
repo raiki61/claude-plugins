@@ -241,7 +241,7 @@ The terminal gets only the path and one line:
 
 ```
 /home/me/.cache/attention/catchup/example-app/482.html
-#482 fix(api): 添付ファイルの取りこぼしを塞ぐ — 私の番。次: e5096175 を読み、[block] の直しを確かめる
+#482 fix(api): 添付ファイルの取りこぼしを塞ぐ — 自分の番。次: e5096175 を読み、[block] の直しを確かめる
 ```
 
 The AI writes only the fields JSON, using the machine output (the author's description is also printed at the end) as material, and checks what is missing (why CI failed, whether the request has been handled) before writing. Each field holds one paragraph of the old prose:
@@ -320,7 +320,7 @@ This is the machine output (the material the AI reads; what is printed when you 
 
 ```
 # #482 fix(api): 添付ファイルの取りこぼしを塞ぐ
-  レビュアー · ● 私の番 — レビュー依頼が私に来ている
+  レビュアー · ● 自分の番 — レビュー依頼が私に来ている
   PR open · 作者 hanako · 21 ファイル +328/-381
   https://github.com/example/app/pull/482
 
@@ -466,7 +466,7 @@ It outputs **pairs of a request and what was done about it**. Either one alone i
 ## 経過（依頼と、それに対して何をしたか）
 
   [09-01 19:23] 残件を教えて
-      → 3 行で: open PR 33・issue 348 を全件走査。返信が要る呼びかけが 8 件…
+      → 3 行で: open PR 33・issue 348 を全件走査。返信が要るメンションが 8 件…
       道具 Skill×1, Bash×1
 
   [09-02 06:26] 一番重要なのは理解できることだよね。だから教えるとこのトークンは…

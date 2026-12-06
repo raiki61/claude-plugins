@@ -7,10 +7,10 @@
 
 機械がすること:
 
-1. 生きている VS Code の窓を探す（`code --status` が通る socket）。このマシンに `~/.vscode-server` が無ければ（Remote-SSH で繋いだことの無いマシン）、何も書かずに訳を返して終わる。
-2. 拡張が `~/.vscode-server/extensions` に無ければ、`code --install-extension austin-spagnolo.simple-html-viewer` で入れる。
-3. `~/.vscode-server/data/Machine/settings.json` に 2 つを足す: `workbench.editorAssociations` の `"**/.cache/attention/**/*.html": "simpleHtmlViewer.preview"` と、`"simpleHtmlViewer.autoRefresh": "onFileChange"`。ほかのキーは消さず、書く前に同じ階層へ控え（`settings.json.bak-<日時>`）を置く。注記（`//`）の有るファイルは、注記を残したまま足りないキーだけを字で差し込む（同じキーに別の値が有れば書かずに、足す行を示す）。
+1. 生きている VS Code の窓を探す（`code --status` が通る socket）。このマシンに `~/.vscode-server` がなければ（Remote-SSH で繋いだことのないマシン）、何も書かずに訳を返して終わる。
+2. 拡張が `~/.vscode-server/extensions` になければ、`code --install-extension austin-spagnolo.simple-html-viewer` で入れる。
+3. `~/.vscode-server/data/Machine/settings.json` に 2 つを足す: `workbench.editorAssociations` の `"**/.cache/attention/**/*.html": "simpleHtmlViewer.preview"` と、`"simpleHtmlViewer.autoRefresh": "onFileChange"`。ほかのキーは消さず、書く前に同じ階層へ控え（`settings.json.bak-<日時>`）を置く。注記（`//`）の有るファイルは、注記を残したまま足りないキーだけを文字で差し込む（同じキーに別の値が有れば書かずに、足す行を示す）。
 4. 見本のページを描いて開く。
 
-紐付けが無いと、VS Code は /catchup のページを開いてもソースのまま出す。/catchup はページの path の後の、開いたか（既定では開かない）を言う行に、このマシンの設定に紐付けが無いことを添える。
-5. したことと、まだ足りない物を並べる。
+紐付けがないと、VS Code は /catchup のページを開いてもソースのまま出す。/catchup はページの path の後の、開いたか（既定では開かない）を言う行に、このマシンの設定に紐付けがないことを添える。
+5. したことと、まだ足りないものを並べる。

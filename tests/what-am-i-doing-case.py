@@ -207,7 +207,7 @@ def _dotted(tmp):
     want = {
         "sid": "ドットの作業場のお願い" in with_sid and "注意:" not in with_sid,
         "no_sid": "ドットの作業場のお願い" in without
-                  and "注意: CLAUDE_CODE_SESSION_ID が無いので" in without,
+                  and "注意: CLAUDE_CODE_SESSION_ID がないので" in without,
     }
     return verdict("DOTTED", want, with_sid + "\n" + without)
 
@@ -221,7 +221,7 @@ def _other(tmp):
     try:
         out = run()
     except SystemExit as e:
-        return "OTHER_OK" if "記録が無い" in str(e) else f"OTHER_NG {e}"
+        return "OTHER_OK" if "記録がない" in str(e) else f"OTHER_NG {e}"
     return "OTHER_NG 別の会話の記録を出した\n" + out
 
 
@@ -248,7 +248,7 @@ def _topic(tmp):
         "count": "往復 2 件だけを出す" in out,
         "kept": "A の話" in out and "C の話" in out,
         "dropped": "B の話" not in out,
-        "none": "この話題が出た往復は無い" in run(["--topic", "Z"]),
+        "none": "この話題が出た往復はない" in run(["--topic", "Z"]),
         # 複数の語は 1 つの語句として当てる（語ごとの OR だと「の」でほぼ全部残る）
         "phrase": "往復 1 件だけを出す" in run(["--topic", "A", "の話"]),
     }
@@ -363,7 +363,7 @@ def _frames(tmp):
         "staged_new": "=== src/s.py （add 済みの新規" in out and "    | def h():" in out and "def h():" not in one,
         "binary": "=== img.bin （中身が diff に無い" in out,
         "frame_option": "=== src/x.py" in one and "    | #│  x = 1" in one and "変更の中身" not in one,
-        "frame_refuses_no_diff": "diff に無い" in refused,
+        "frame_refuses_no_diff": "diff にない" in refused,
         "jump": "    飛び先 src/x.py:1\n    | def f():" in out and "    飛び先 src/x.py:1\n    | def f():" in one,
         "jump_in_heading": wai.changemap.JUMP_NOTE in out,
         "jump_for_new": "    飛び先 src/n.py:1" in out and "    飛び先 src/s.py:1" in out,
@@ -380,7 +380,7 @@ def _frames(tmp):
         failed = "\n".join(wai.changemap.frames_section(cwd, ["src/x.py"]))
     # 文の言い回しは見ない。失敗と言い、file ごとの枠や「diff に無い」の断定（変更なしに読める）を出さないこと
     want["diff_failure_is_not_a_verdict"] = (
-        "失敗" in failed and "===" not in failed and "diff に無い" not in failed)
+        "失敗" in failed and "===" not in failed and "diff にない" not in failed)
     return verdict("FRAMES", want, out + "\n" + failed + "\n---\n" + one)
 
 

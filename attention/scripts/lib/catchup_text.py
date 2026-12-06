@@ -1,4 +1,4 @@
-"""/catchup の文字の報告（端末と --out の材料）を組む render。見出しと、セクション（私が最後にしたこと・私に求められて
+"""/catchup の文字の報告（端末と --out の入力データ）を組む render。見出しと、セクション（私が最後にしたこと・私に求められて
 いること・その後に起きたこと・いまの状態・つながっている先・見ていないもの）ごとの行。
 
 入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
@@ -14,10 +14,10 @@ import catchup_threads
 def render(node, me, ev, refs, unlinked, anchor, anchor_kind, full, limit, caps,
            with_map=False, with_threads=False, with_ci=False, branch_lines=(),
            stacked=(), since=None):
-    """branch_lines は --switch の結果（見出しの URL の行の後ろに足す。無ければ何も足さない）。
+    """branch_lines は --switch の結果（見出しの URL の行の後ろに足す。なければ何も足さない）。
     stacked はこのブランチを base にする open PR の列（main() が gh pr list で取る。gh が失敗すれば None）、
-    since は「私の痕跡以降に変わった file」（collect_since の戻り値。無ければ None）。ここは gh も
-    git も叩かない——取得は全部 main() で済ませ、材料だけ受け取る。セクションは下の *_lines が 1 つずつ書き、
+    since は「私の痕跡以降に変わった file」（collect_since の戻り値。なければ None）。ここは gh も
+    git も叩かない——取得は全部 main() で済ませ、入力データだけ受け取る。セクションは下の *_lines が 1 つずつ書き、
     出さないセクションは None を返す。"""
     is_pr = node["__typename"] == "PullRequest"
     red, running, green = catchup_judge.check_state(node) if is_pr else ([], 0, 0)
@@ -57,7 +57,7 @@ def cap_text(label, total, got):
 
 
 def head_lines(node, me, ev, reasons, branch_lines):
-    """見出し: 件名・立場と私の番か・件の種別と大きさ・URL・ブランチの行。"""
+    """見出し: 件名・立場と自分の番か・件の種別と大きさ・URL・ブランチの行。"""
     is_pr = node["__typename"] == "PullRequest"
     author = catchup_judge.name_of(node["author"])
     kind = "PR" if is_pr else "issue"
@@ -65,18 +65,18 @@ def head_lines(node, me, ev, reasons, branch_lines):
     w = out.append
     w(f"# #{node['number']} {node['title']}")
     role = catchup_judge.role_of(node, me, ev)
-    # 理由が 1 つなら 1 行、複数なら箇条書き。／で繋ぐと 3 つで 100 字を超え、端末で折り返して
+    # 理由が 1 つなら 1 行、複数なら箇条書き。／で繋ぐと 3 つで 100 文字を超え、端末で折り返して
     # 1 行目の役目（一目でターンと理由）を失う。閉じた件は誰のターンでもない——merged の PR で「作者 待ち」と
     # 出すと読む人が迷う（実走で実測）
     if node["state"] != "OPEN":
-        w(f"  {role} · 済み — " + ("merge 済み。動くものは無い" if node["state"] == "MERGED"
-                                   else "close 済み。動くものは無い"))
+        w(f"  {role} · 済み — " + ("merge 済み。動くものはない" if node["state"] == "MERGED"
+                                   else "close 済み。動くものはない"))
     elif not reasons:
         w(f"  {role} · ○ 待ち — " + catchup_judge.waiting_on(node, me))
     elif len(reasons) == 1:
-        w(f"  {role} · ● 私の番 — " + reasons[0])
+        w(f"  {role} · ● 自分の番 — " + reasons[0])
     else:
-        w(f"  {role} · ● 私の番")
+        w(f"  {role} · ● 自分の番")
         out.extend(f"    - {r}" for r in reasons)
     head = [f"{kind} {node['state'].lower()}"]
     if author != me:
@@ -116,19 +116,19 @@ def asked_lines(me, ask, spoke, own, full):
     w = out.append
     w("## 私に求められていること")
     if ask:
-        note = "（名指しは無い。私の件への発言）" if ask.get("unaddressed") else ""
+        note = "（名指しはない。私の件への発言）" if ask.get("unaddressed") else ""
         w(f"  {catchup_judge.hhmm(ask['t'])}  {catchup_judge.me_or(ask['who'], me)} の {ask['kind']}{note}")
-        # 依頼の抜粋だけ長めに取る。220 字だと結論の前で切れて用件が読めない（実測: 対象ファイルの
+        # 依頼の抜粋だけ長めに取る。220 文字だと結論の前で切れて用件が読めない（実測: 対象ファイルの
         # パスの途中で切れ、初見の読み手 2 人が「何を直せばよいか分からない」で止まった）
         w("  " + catchup_judge.excerpt(ask["text"], 0 if full else 400, keep_quotes=full))
         f = ask.get("followup")
         if f:
             w(f"  （その後 {catchup_judge.hhmm(f['t'])} に {catchup_judge.me_or(f['who'], me)} が {f['kind']} を出している）")
     elif spoke:
-        w(f"  私の最後の発言（{catchup_judge.hhmm(spoke['t'])}）より後には無い"
+        w(f"  私の最後の発言（{catchup_judge.hhmm(spoke['t'])}）より後にはない"
           + ("（名指しも、私の件への発言も）" if own else ""))
     else:
-        w("  無い")
+        w("  ない")
     return out
 
 
@@ -153,7 +153,7 @@ def after_lines(me, ev, anchor_t, full, limit):
 
 
 def state_lines(node, me, red, running, green, human):
-    """「いまの状態」のセクション。書く行が無ければ None。human は unresolved_threads の戻り値。"""
+    """「いまの状態」のセクション。書く行がなければ None。human は unresolved_threads の戻り値。"""
     is_pr = node["__typename"] == "PullRequest"
     state = []
     st = state.append
@@ -164,14 +164,14 @@ def state_lines(node, me, red, running, green, human):
         if catchup_judge.shows_candidates(node, me):
             st(catchup_since.suggested_line(node))
         st("  CI: " + catchup_threads.ci_summary(red, running, green, catchup_threads.ci_unseen(node)))
-        # 赤の行き先を出す。「CI 赤は作者しか外せない」と告げておいて理由への道が無いと、
+        # 赤の行き先を出す。「CI 赤は作者しか外せない」と告げておいて理由への道がないと、
         # 読む人は自分で探しに行くことになる
         for n, url in red[:3]:
             if url:
                 st(f"      {n}  {url}")
         unresolved = [t for t in node["reviewThreads"]["nodes"] if not t["isResolved"]]
-        # 「人が入っている」は指摘の材料と同じ数え方（私以外の人の発言があるもの）。私だけの
-        # スレッドや bot だけのスレッドを数えると、本体の数字と末尾の材料が食い違う（実測）
+        # 「人が入っている」は指摘の入力データと同じ数え方（私以外の人の発言があるもの）。私だけの
+        # スレッドや bot だけのスレッドを数えると、本体の数字と末尾の入力データが食い違う（実測）
         st(f"  未解決スレッド: {len(unresolved)} 件"
            f"（うち人が入っているもの {len(human)} 件）")
     else:
@@ -188,7 +188,7 @@ def state_lines(node, me, red, running, green, human):
 
 
 def linked_lines(node, refs, stacked):
-    """「つながっている先」のセクション。閉じる issue・上に積む PR・参照のどれも無ければ None。"""
+    """「つながっている先」のセクション。閉じる issue・上に積む PR・参照のどれもなければ None。"""
     linked = catchup_body.closing_issues(node)
     if not (linked or refs or stacked or stacked is None):
         return None
@@ -222,7 +222,7 @@ def unseen_lines(node, me, caps, unlinked, ask, since, full, red, human,
     out.extend("  - " + line for line in catchup_judge.judge_cap_lines(node, me))
     w("  - GitHub の外（チャット・口頭・メール）でのやり取り")
     if is_pr:
-        # 有るのに末尾に無い材料（焦点で他に絞ったとき）は、出す口を添える
+        # 有るのに末尾にない入力データ（焦点で他に絞ったとき）は、出す口を添える
         w(("  - diff の全文（下の地図は置き場所と骨組みと抜粋。gh pr diff で見る）" if with_map
            else "  - diff の中身（gh pr diff で見る。地図 を付けて呼ぶと末尾に出る）")
           + ("、CI が落ちた理由（上の URL か gh pr checks で見る）。CI を付けて呼ぶと末尾に出る"
@@ -233,7 +233,7 @@ def unseen_lines(node, me, caps, unlinked, ask, since, full, red, human,
             w("  - 未解決スレッドの中身（指摘 を付けて呼ぶと末尾に出る）")
     if since is not None:
         out.extend("  - " + ln for ln in catchup_since.since_unseen(since))
-    # 本文は末尾の材料に出る。上限で切れた分だけ申告する
+    # 本文は末尾の入力データに出る。上限で切れた分だけ申告する
     cut = 0 if full else max(0, len(catchup_body.body_rows(node.get("body"))) - catchup_body.BODY_CAP)
     if cut:
         w(f"  - 本文の残り {cut} 行（--full か gh {kind.lower()} view で見る）")
@@ -241,7 +241,7 @@ def unseen_lines(node, me, caps, unlinked, ask, since, full, red, human,
         w(f"  - GitHub の login に結び付いていない commit（名前: {', '.join(unlinked)}）が誰のものか。"
           "自分のものなら「私が最後にしたこと」は実際より古い（ローカルの git config の user.email と"
           "一致すれば私の push と数える）")
-    w("  - 名指しの無い発言が私への問いかどうか"
+    w("  - 名指しのない発言が私への問いかどうか"
       + ("（私の件なので、最後の 1 件だけは上に出した）" if ask and ask.get("unaddressed") else ""))
     if not full:
         w("  - 発言の全文。--full で出る")

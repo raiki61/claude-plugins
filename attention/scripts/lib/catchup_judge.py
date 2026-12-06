@@ -17,14 +17,14 @@ import people
 GREEN = DONE_NOT_RED
 
 # API の値をそのまま出さず、中身を先に書いて括弧で原語を添える。戻ってきた人が読む報告で
-# REVIEW_REQUIRED と書かれても、承認が無いのか承認が要らないのかは読み取れない。原語を残すのは
+# REVIEW_REQUIRED と書かれても、承認がないのか承認が要らないのかは読み取れない。原語を残すのは
 # grep で追えるようにするためで、消すと GitHub の画面や他のツールの出力と突き合わせられなくなる
 APPROVAL = {
     "REVIEW_REQUIRED": "まだ承認されていない（REVIEW_REQUIRED）",
     "CHANGES_REQUESTED": "要修正が付いている（CHANGES_REQUESTED）",
     "APPROVED": "承認済み（APPROVED）",
-    # null は「まだ誰もレビューしていない」だけでなく、承認の規則が無い base でも返る（そこでは承認しても null のまま）
-    None: "承認・要修正の判定なし（reviewDecision なし——まだ誰もレビューしていないか、承認の規則が無い base。"
+    # null は「まだ誰もレビューしていない」だけでなく、承認の規則がない base でも返る（そこでは承認しても null のまま）
+    None: "承認・要修正の判定なし（reviewDecision なし——まだ誰もレビューしていないか、承認の規則がない base。"
           "後者では承認しても付かない）",
 }
 
@@ -68,15 +68,15 @@ UNKNOWN = "（不明）"
 
 
 def name_of(actor):
-    """名前を出すときの字。比べるのは people.login（退会済みは None。turn.py のターンの判定と同じ値）で、名前を出す所で
+    """名前を出すときの文字。比べるのは people.login（退会済みは None。turn.py のターンの判定と同じ値）で、名前を出す所で
     だけ「（不明）」にする。比べる値を「（不明）」にすると、退会済みの作者が、持ち主の側（turn.owner_side。退会済みの
     作者は None で入る）の外の人に数えられる（タスク 48676c）"""
     return people.login(actor) or UNKNOWN
 
 
 def thread_where(th):
-    """スレッドの場所（path:行。行が無ければ path だけ）。削除された行への指摘（diffSide が LEFT）は、行番号が base の版の
-    物なので、そう添える（head の同じ番号の行を開くと別のコードを読む）"""
+    """スレッドの場所（path:行。行がなければ path だけ）。削除された行への指摘（diffSide が LEFT）は、行番号が base の版の
+    ものなので、そう添える（head の同じ番号の行を開くと別のコードを読む）"""
     left = th.get("left") or th.get("diffSide") == "LEFT"
     return th["path"] + (f":{th['line']}" if th["line"] else "") + ("（削除された側。base の版の行）" if left and th["line"] else "")
 
@@ -95,7 +95,7 @@ def their_lines(body):
 
 def threads_awaiting(node, me):
     """未解決スレッドのうち、私が返すターンのもの。判定は unresolved_threads の my_turn そのもの（bot の発言は数えない。
-    自分の件で私がまだ入っていない新しい指摘も数える——指摘の一覧で「私が返すターン」と出る物を 1 行目の理由から落とさない）。"""
+    自分の件で私がまだ入っていない新しい指摘も数える——指摘の一覧で「私が返すターン」と出るものを 1 行目の理由から落とさない）。"""
     return [th for th in unresolved_threads(node, me) if th["my_turn"]]
 
 
@@ -105,10 +105,10 @@ def threads_awaiting(node, me):
 def collect_events(node, me, my_email=""):
     """全部の発言・push・受け渡しを 1 本の時系列にする。基準探しも表示もこれを使う。
 
-    戻り値は (出来事, 参照, 結び付き無し)。参照（他の PR / issue がこの番号を書いた）は出来事に
+    戻り値は (出来事, 参照, 結び付きなし)。参照（他の PR / issue がこの番号を書いた）は出来事に
     混ぜない——この件の状態を変えないのに表示枠を食う。my_email は手元の git config の
     user.email（小文字）で、login に結び付いていない commit をこれで自分のものと見分ける。
-    結び付き無しは、それでも誰のものか決められなかった commit の author 名（申告用）。"""
+    結び付きなしは、それでも誰のものか決められなかった commit の author 名（申告用）。"""
     ev, refs, unlinked = [], [], set()
 
     def add(t, who, kind, text, cat, bot=False, oid=None, key=None, to=None, resolved=None):
@@ -116,7 +116,7 @@ def collect_events(node, me, my_email=""):
         # resolved（スレッドが解決済みか）で見る。表示の語を比べると、文言を直すと黙って判定が変わる。
         # oid は出来事が指す commit（レビューは提出時の head、スレッドの最初の発言は付けた時点の commit、
         # push はその commit）。「私の痕跡以降に変わった file」の基準になる。本文コメントとスレッドへの
-        # 返信には無い——返信の originalCommit は元の発言の commit を継ぐので、返信の時点を指さない
+        # 返信にはない——返信の originalCommit は元の発言の commit を継ぐので、返信の時点を指さない
         ev.append({"t": ts(t), "who": who, "kind": kind, "text": text,
                    "bot": bot, "cat": cat, "oid": oid, "key": key, "to": to, "resolved": resolved})
 
@@ -160,7 +160,7 @@ def collect_events(node, me, my_email=""):
             who = pusher
         elif who != me and pusher == me:
             who = me
-        # login に結びつかない作者の commit でも、私の push に数えた物は「私の commit かもしれない」に挙げない
+        # login に結びつかない作者の commit でも、私の push に数えたものは「私の commit かもしれない」に挙げない
         if name is not None and who == name:
             unlinked.add(name)
         add(c["committedDate"], who, "push",
@@ -224,7 +224,7 @@ def last_spoken(ev, me):
 
 
 def head_rollup(node):
-    """head commit のチェックの束（statusCheckRollup）。head が無ければ None"""
+    """head commit のチェックの束（statusCheckRollup）。head がなければ None"""
     heads = node.get("head", {}).get("nodes")
     return heads[0]["commit"].get("statusCheckRollup") if heads else None
 
@@ -268,7 +268,7 @@ def role_of(node, me, ev):
 
 
 def my_turn(node, me, red):
-    """「なぜ今それが私の番なのか」を機械で列挙する。空なら私の番ではない。
+    """「なぜ今それが自分の番なのか」を機械で列挙する。空なら自分の番ではない。
 
     理由を出すのは、ターンだけ告げられても戻れないため——戻ったときに要るのは、自分が何を
     期待されているかの中身の方である。持ち主（作者か、作者から渡された担当）の分は reason_table が決める。"""
@@ -293,7 +293,7 @@ def reason_table(node, red):
     """形式上の理由の表 {login: [理由]}。見る人に依らない——my_turn は自分の分を、waiting_on は待ち先を読む。
 
     持ち主は /whose-turn と同じ turn.owners: 作者が自分を入れずに人を assignee に付けた PR は、下書き・CI 赤・衝突・
-    指摘対応・マージ・依頼先を決めるターンが担当へ移る。"""
+    指摘対応・マージ・依頼先を決めるターンが担当に回る。"""
     author = turn.login(node["author"])
     table = {}
     if node["__typename"] != "PullRequest":
@@ -327,7 +327,7 @@ def reason_table(node, red):
         elif kind == "rerequest":
             table.setdefault(who, []).append(
                 "作者以外の人のレビューが付き、依頼は残っていない（再依頼か指摘対応は私）" if asked else
-                "作者以外の人のレビューが付いた。人宛のレビュー依頼を出した記録は無い（依頼先を決めるか指摘対応は私）")
+                "作者以外の人のレビューが付いた。人宛のレビュー依頼を出した記録はない（依頼先を決めるか指摘対応は私）")
     # 作者が assignee にもなっているのは普通の運用で、それだけではターンの理由にならない。持ち主でない assignee は、
     # 担当がターンの根拠
     for a in people.logins(node):
@@ -340,7 +340,7 @@ def reason_table(node, red):
 is_person = people.requested_person
 
 
-# レビューの依頼先の名前。User は login、Team は org/slug（/whose-turn と同じ字。事実は people.py）
+# レビューの依頼先の名前。User は login、Team は org/slug（/whose-turn と同じ文字。事実は people.py）
 reviewer_name = people.reviewer
 
 
@@ -351,25 +351,25 @@ def requested_reviewers(node):
 
 def request_window_cut(node):
     """依頼の出来事の窓（REQUEST_WINDOW 件）が埋まり、それより前が有りうるか。timelineItems の totalCount は
-    itemTypes で絞る前の総数で比べられず、hasPreviousPage が絞った後の意味かは GitHub の文書に無い。どちらの意味でも
-    偽なら前は無いので、件数と両方で見る。"""
+    itemTypes で絞る前の総数で比べられず、hasPreviousPage が絞った後の意味かは GitHub の文書にない。どちらの意味でも
+    偽なら前はないので、件数と両方で見る。"""
     req = node.get("requestEvents") or {}
     return len(req.get("nodes", [])) >= REQUEST_WINDOW \
         and (req.get("pageInfo") or {}).get("hasPreviousPage") is not False
 
 
 def formal_state(node):
-    """今の依頼が無い PR を、人ごとに、もう渡したかで分けた {login: 分け方} と、人宛のレビュー依頼を出したか（asked）の組。
+    """今の依頼がない PR を、人ごとに、もう渡したかで分けた {login: 分け方} と、人宛のレビュー依頼を出したか（asked）の組。
     対象外（issue・下書き・依頼が残る・要修正・承認済み）は ({}, None)。分け方のキーは、持ち主（turn.owners）に立つ
     依頼先を決めるターンの種別（turn.request_kind。/whose-turn と同じ判定で、rerequest・review_requested・
-    unrequested）と、渡し終えた作者の assigned（依頼先を決めるのは担当で、作者のターンは無い）。
+    unrequested）と、渡し終えた作者の assigned（依頼先を決めるのは担当で、作者のターンはない）。
     今の依頼の一覧だけで見ないのは、レビューを送った人を GitHub が依頼から外すため（#1901）。レビューは人ごとの
     最新（latestReviews）から、依頼は依頼の出来事だけの窓（requestEvents）から読み、他の出来事と窓を取り合わない。"""
     if not (node["__typename"] == "PullRequest"
             and not node["isDraft"] and not requested_reviewers(node)
             and node["reviewDecision"] not in ("CHANGES_REQUESTED", "APPROVED")):
         return {}, None
-    # 窓に無くても前が有りうるなら None。分け方は依頼していない側に倒し、見ていないものに読み違いを添える
+    # 窓になくても前が有りうるなら None。分け方は依頼していない側に倒し、見ていないものに読み違いを添える
     asked = any(is_person(it.get("requestedReviewer")) for it in node["requestEvents"]["nodes"]) \
         or (None if request_window_cut(node) else False)
     author = turn.login(node["author"])
@@ -384,8 +384,8 @@ def formal_state(node):
 
 
 def shows_candidates(node, me):
-    """依頼先の候補を出すか。依頼先を決める（決め直す）のが私の PR——誰にも渡していない・依頼がレビュー無しで外れた・
-    人宛の依頼の記録が無いままレビューだけ付いた。my_turn の理由と、端末と HTML の候補が同じ述語を見る。"""
+    """依頼先の候補を出すか。依頼先を決める（決め直す）のが私の PR——誰にも渡していない・依頼がレビューなしで外れた・
+    人宛の依頼の記録がないままレビューだけ付いた。my_turn の理由と、端末と HTML の候補が同じ述語を見る。"""
     kinds, asked = formal_state(node)
     kind = kinds.get(me)
     return kind in ("unrequested", "review_requested") or (kind == "rerequest" and not asked)
@@ -433,9 +433,9 @@ def judge_cap_lines(node, me):
 
 
 def waiting_on(node, me):
-    """私の番でないときに待っている相手。PR は依頼先、無ければ形式上の理由を持つ人（持ち主を先に、次に返答できる
-    作者）、それも無ければ担当がターンの根拠の人。issue は担当、いなければ起票者。担当の印だけで選ばない——作者が持ち主のまま担当を付けた PR（assignee の種別が
-    取れない GitHub）で依頼先を決めるターンが作者にあるとき、作者本人には私の番と出しながら第三者には担当待ちと出す"""
+    """自分の番でないときに待っている相手。PR は依頼先、なければ形式上の理由を持つ人（持ち主を先に、次に返答できる
+    作者）、それもなければ担当がターンの根拠の人。issue は担当、いなければ起票者。担当の印だけで選ばない——作者が持ち主のまま担当を付けた PR（assignee の種別が
+    取れない GitHub）で依頼先を決めるターンが作者にあるとき、作者本人には自分の番と出しながら第三者には担当待ちと出す"""
     is_pr = node["__typename"] == "PullRequest"
     author = turn.login(node["author"])
     # 退会済みの作者は None で比べ、名前を出す所でだけ「（不明）」にする
@@ -456,12 +456,12 @@ def waiting_on(node, me):
         if author != me:
             return f"作者 {shown} 待ち"
     # issue を持つのは、担当（返答できる assignee）がいれば担当で、いなければ起票者（turn_reasons の own と同じ。Bot だけが
-    # assignee の issue は起票者が持つ）。私が担当なら私の番なので、ここへは来ない
+    # assignee の issue は起票者が持つ）。私が担当なら自分の番なので、ここへは来ない
     elif assigned := [a for a in turn.assigned_people(node) if a != me]:
         return "担当 " + ", ".join(assigned) + " 待ち"
     elif author != me:
         return f"起票者 {shown} 待ち"
-    return "待っている相手は記録に無い"
+    return "待っている相手は記録にない"
 
 
 def approval(decision):
@@ -487,17 +487,17 @@ def find_ask(ev, node, me, cutoff, own):
     限ると、その依頼が丸ごと消えて「依頼は来ていない」と出る（実測: レビュー依頼の 27 分前に
     本文で 3 点を名指しで委ねられていた PR で発生）。
 
-    own（私が持っている自分の PR〔担当に渡していない〕/ 担当の issue・assignee の無い自分の issue）では、名指しの無い発言も最後の 1 件だけ拾う。自分の件への
+    own（私が持っている自分の PR〔担当に渡していない〕/ 担当の issue・assignee のない自分の issue）では、名指しのない発言も最後の 1 件だけ拾う。自分の件への
     発言は宛先を書かないのが普通で（実測: 「main を取り込むと lint が赤になるので合わせて
-    ほしい」が @ 無しで来ていた）、名指しだけを待つと丸ごと落ちる。unaddressed=True を付けて
-    返し、表示側で「名指しは無い」と断る。拾うのは本文のある発言だけで、解決済みスレッドは
+    ほしい」が @ なしで来ていた）、名指しだけを待つと丸ごと落ちる。unaddressed=True を付けて
+    返し、表示側で「名指しはない」と断る。拾うのは本文のある発言だけで、解決済みスレッドは
     見ない——本文なしの承認や、push で直して閉じたスレッドが「求められていること」に化ける。"""
     later = [e for e in ev if cutoff is None or e["t"] > cutoff]
     hits = [e for e in later if (
         (e["cat"] == SPOKEN and mentioned(e["text"], me) and not e["resolved"])
         or (e["key"] == "review_request" and e["to"] == me))]
     if hits:
-        # 本文を持つ発言を、レビュー依頼ボタンより優先する。ボタンは中身が無く、押された順序も
+        # 本文を持つ発言を、レビュー依頼ボタンより優先する。ボタンは中身がなく、押された順序も
         # 本文の依頼と前後する（本文で頼んでからボタンを押す運用が普通）。新しい方を機械的に
         # 取ると、実際の用件が書いてある方が消える
         spoken = [h for h in hits if h["cat"] == SPOKEN]
@@ -507,14 +507,14 @@ def find_ask(ev, node, me, cutoff, own):
             chosen = dict(chosen, followup=buttons[-1])
         return chosen
 
-    # 名指しが無くても、私が返すターンの未解決スレッドに相手が返していれば、それが依頼にあたる。新しい返事のものを取る。
+    # 名指しがなくても、私が返すターンの未解決スレッドに相手が返していれば、それが依頼にあたる。新しい返事のものを取る。
     # 私が入っているスレッドは、そのスレッドの私の発言の後に相手が返している（my_turn）ので、cutoff（ほかの所の私の
     # 発言かもしれない）で落とさない。落とすと、まだ返していない返事が「求められていること」から消える。私がまだ
-    # 入っていないスレッド（自分の件の新しい指摘）は、cutoff より後の物だけを取り、名指しが無いと断る
+    # 入っていないスレッド（自分の件の新しい指摘）は、cutoff より後のものだけを取り、名指しがないと断る
     waiting = [th for th in threads_awaiting(node, me)
                if th["mine_last"] or cutoff is None or ts(th["last"]["createdAt"]) > cutoff]
     if waiting:
-        # 私が入っているスレッドの返事を、私がまだ入っていない新しい指摘より先に取る（名指しの無い方を取ると、私への
+        # 私が入っているスレッドの返事を、私がまだ入っていない新しい指摘より先に取る（名指しのない方を取ると、私への
         # 返事が「求められていること」から消え、理由も「問いかは本文で確かめる」に弱まる）
         th = max(waiting, key=lambda th: (bool(th["mine_last"]), ts(th["last"]["createdAt"])))
         c = th["last"]
@@ -535,14 +535,14 @@ def find_ask(ev, node, me, cutoff, own):
 
 
 def turn_reasons(node, me, ev, red):
-    """私の番の理由と、それを決めた材料。戻り値は (理由の列, 私宛の依頼か None, 私の最後の発言か None,
-    名指しの無い発言も見たか〔自分の件を私が持っている〕)。
-    端末の報告（render）と HTML の材料（page_item）が同じ式を通る。"""
+    """自分の番の理由と、それを決めた入力データ。戻り値は (理由の列, 私宛の依頼か None, 私の最後の発言か None,
+    名指しのない発言も見たか〔自分の件を私が持っている〕)。
+    端末の報告（render）と HTML の入力データ（page_item）が同じ式を通る。"""
     reasons = my_turn(node, me, red)
     spoke = last_spoken(ev, me)
-    # 名指しの無い発言も私への依頼に読むのは、自分の件を私が持っているときだけ。担当に渡した自分の PR は担当のターン
-    # で、名指しの無い発言を見ない。issue も、ほかの人だけが assignee の物は起票者でなく assignee が持つ（/whose-turn
-    # も issue のターンを assignee と名指しで決める）。見ていないのに「私の件への発言も無い」と言わないよう、戻り値の
+    # 名指しのない発言も私への依頼に読むのは、自分の件を私が持っているときだけ。担当に渡した自分の PR は担当のターン
+    # で、名指しのない発言を見ない。issue も、ほかの人だけが assignee のものは起票者でなく assignee が持つ（/whose-turn
+    # も issue のターンを assignee と名指しで決める）。見ていないのに「私の件への発言もない」と言わないよう、戻り値の
     # 4 つ目もこれにする
     if node["__typename"] == "PullRequest":
         own = owns(node, me) and me in turn.owners(node)
@@ -551,9 +551,9 @@ def turn_reasons(node, me, ev, red):
         assigned = turn.assigned_people(node)
         own = me in assigned or (people.login(node.get("author")) == me and not assigned)
     ask = find_ask(ev, node, me, spoke["t"] if spoke else None, own)
-    # 名指しで頼まれて返していない状態は、依頼ボタンも未解決スレッドも無いまま成立する。
+    # 名指しで頼まれて返していない状態は、依頼ボタンも未解決スレッドもないまま成立する。
     # 形式の信号が 1 つも立たないときの取りこぼしを、これで塞ぐ。他の理由があっても足す——
-    # 別の事実で、片方だけ告げると依頼の存在が 1 行目から消える。名指しの無い発言（unaddressed）は
+    # 別の事実で、片方だけ告げると依頼の存在が 1 行目から消える。名指しのない発言（unaddressed）は
     # 問いかどうか機械では決められないが、自分の件で相手が最後に発言していれば少なくとも読むのは私
     if ask:
         reasons.append("私の件に相手の発言があり、その後に私は発言していない（問いかは本文で確かめる）"

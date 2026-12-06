@@ -649,7 +649,7 @@ class RealGitConfig(unittest.TestCase):
         self.assertNotIn("旧:", text)
         frames = "\n".join(cm.frames_section(self.top, paths))
         self.assertIn("=== sub/big2.txt （add 済みの新規", frames)
-        self.assertNotIn("中身が diff に無い", frames)
+        self.assertNotIn("中身が diff にない", frames)
         # --frame 複写先: 元と組にせず新規の diff にする（組にすると元との差で hunk が無い）
         info = cm.framed_diff(cm.frame_diff(cwd=self.top, paths=("sub/big2.txt",))).get("sub/big2.txt")
         self.assertTrue(info and info["new"])
@@ -670,7 +670,7 @@ class RealGitConfig(unittest.TestCase):
         text = "\n".join(tree)
         self.assertRegex(text, r"(?m)^\+\s+big2\.txt\s+\+50  複写元: sub/big\.txt")
         frames = "\n".join(cm.frames_section(self.top, paths, rev=rev, new_from_file=False))
-        self.assertNotIn("中身が diff に無い", frames)
+        self.assertNotIn("中身が diff にない", frames)
         self.assertIn("=== sub/big2.txt", frames)
         self.assertIn("50", frames.split("=== sub/big2.txt")[1])    # 複写先の中身（元との差でなく新規）
 

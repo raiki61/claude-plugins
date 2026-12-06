@@ -1,8 +1,8 @@
 """Claude Code の会話の記録（`<設定のフォルダ>/projects/<置き場>/<session id>.jsonl`）を読む共通部。
 /what-am-i-doing と /reflect で共用。
 
-記録の形と置き場の名前の作り方はハーネスの持ち物で、公開の約束が無い。ほかに読む口が無いので読むが、
-読み方はここに 1 つだけ置く（docs/standards/machine-readable-values.md の「直さないと決めた物」）。
+記録の形と置き場の名前の作り方はハーネスの持ち物で、公開の約束がない。ほかに読む口がないので読むが、
+読み方はここに 1 つだけ置く（docs/standards/machine-readable-values.md の「直さないと決めたもの」）。
 """
 
 import datetime as dt
@@ -23,17 +23,17 @@ LANDMARK_LABELS = {"commit": "コミット", "push": "push", "rebase": "rebase",
                    "review_comment": "レビュー・コメント", "ci": "CI 確認", "test": "テスト実行"}
 
 
-# user の行の promptSource（その発言の出どころ）。人が打った物と、人でない物（`claude -p` と SDK の sdk・
-# ハーネスが差し込む system）を分ける。どちらにも無い値は、Claude Code が足した新しい種類として数えて出す——
+# user の行の promptSource（その発言の出どころ）。人が打ったものと、人でないもの（`claude -p` と SDK の sdk・
+# ハーネスが差し込む system）を分ける。どちらにもない値は、Claude Code が足した新しい種類として数えて出す——
 # 黙ってどちらかに混ぜると、人の発言が落ちても数が減るだけで誰も気づかない（2026-10-19、
-# suggestion_accepted〔出された提案の文を人が受けて送った物〕を知らずに 6 件落としていた）。
+# suggestion_accepted〔出された提案の文を人が受けて送ったもの〕を知らずに 6 件落としていた）。
 # 2026-10-19 に 5 つのアカウントの直近 3 日の記録で見た値は、この 5 つだけ
 HUMAN_SOURCES = frozenset({"typed", "queued", "suggestion_accepted"})
 OTHER_SOURCES = frozenset({"sdk", "system"})
 
 
 def prompt_source(entry):
-    """user の行の出どころのキー: "human"・"other"・"unknown"（知らない値）・None（promptSource が無い）。"""
+    """user の行の出どころのキー: "human"・"other"・"unknown"（知らない値）・None（promptSource がない）。"""
     src = entry.get("promptSource")
     if src is None:
         return None
@@ -69,7 +69,7 @@ def landmarks(command):
 
 
 def project_folder(config, cwd):
-    """cwd の記録の置き場。session id が無いときと、同じ id の記録が複数あるときの絞り込みに使う。
+    """cwd の記録の置き場。session id がないときと、同じ id の記録が複数あるときの絞り込みに使う。
 
     実物は英数字以外を全部 `-` に替えた名前（例: `/Users/me/.herdr/wt` → `-Users-me--herdr-wt`）。
     `/` だけを替えていたとき、`.herdr` を含む作業場で記録が見つからなかった（2026-10-19）。長いパスは名前が
@@ -78,19 +78,19 @@ def project_folder(config, cwd):
 
 
 def transcript_path(config, session_id, cwd):
-    """記録の実体と、読む人に添える注記（無ければ None）。見つからなければ (None, 理由)。
+    """記録の実体と、読む人に添える注記（なければ None）。見つからなければ (None, 理由)。
 
     session id が取れれば、置き場の名前を自分で作らずに `projects/*/<id>.jsonl` を探す
     （graphloops の rules/research-loop.py の transcript_path と同じ形）。見つからなくても
-    最新の記録へは倒さない——並んだ会話の別の記録を、この会話の物として見せてしまう。
+    最新の記録へは倒さない——並んだ会話の別の記録を、この会話のものとして見せてしまう。
     session id が取れないときだけ、cwd の置き場の最新を出し、そう出したと注記する。"""
     if session_id:
         hits = sorted(config.glob(f"projects/*/{session_id}.jsonl"))
         if len(hits) == 1:
             return hits[0], None
         if not hits:
-            return None, f"{config}/projects/*/{session_id}.jsonl に記録が無い"
-        # 同じ id が 2 つの置き場に在るのは、記録を写したときくらい。cwd の置き場の物なら選べる
+            return None, f"{config}/projects/*/{session_id}.jsonl に記録がない"
+        # 同じ id が 2 つの置き場にあるのは、記録を写したときくらい。cwd の置き場のものなら選べる
         mine = [h for h in hits if h.parent == project_folder(config, cwd)]
         if len(mine) == 1:
             return mine[0], None
@@ -99,6 +99,6 @@ def transcript_path(config, session_id, cwd):
     folder = project_folder(config, cwd)
     files = sorted(folder.glob("*.jsonl"), key=lambda p: p.stat().st_mtime)
     if not files:
-        return None, f"{folder} に記録が無い（CLAUDE_CODE_SESSION_ID も無い）"
-    return files[-1], ("CLAUDE_CODE_SESSION_ID が無いので、この作業場の最新の記録を出した"
+        return None, f"{folder} に記録がない（CLAUDE_CODE_SESSION_ID もない）"
+    return files[-1], ("CLAUDE_CODE_SESSION_ID がないので、この作業場の最新の記録を出した"
                        "（並んだ会話があれば、別の会話の記録かもしれない）")

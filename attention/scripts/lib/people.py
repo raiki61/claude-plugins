@@ -12,14 +12,14 @@
 - ghtext.is_bot: Bot か。人の発言か、に使う（Mannequin と退会済みは人の側）。
 - assigned_people: 担当者のうち返答できる人。種別の取れない GitHub（assigneeKindsUnknown）では login の取れた全員。
 - logins: 担当者の login を種別を見ずに全部。/milestone-map の「誰が進めているか」は、Copilot の coding agent など
-  Bot に振った issue も、その Bot が進めている物として数える（GitHub では Copilot を Assignees に入れると、Copilot が
+  Bot に振った issue も、その Bot が進めているものとして数える（GitHub では Copilot を Assignees に入れると、Copilot が
   進めて PR を出す。https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/use-cloud-agent-on-github
   の「Assigning an issue to Copilot」）。ターンの持ち主の規則（返答できる人にしか渡さない。turn.owners と /whose-turn の
   判定）とは問いが違うので、揃えない。
   /catchup と /whose-turn の担当者の表示と「担当未設定」の数も logins で Bot を含む（Copilot に振った issue は担当の
   居る issue で、/milestone-map の「Assigned to nobody」にも入らない）。自分が担当かの理由（/catchup の reason_table）と
   issue を持つ人（/catchup の waiting_on）は assigned_people で、Bot だけに振った issue は起票者が持つ。
-  ただし手で閉じた人（closer_of）は Bot を数えない（stale の Bot が閉じた物は、誰かが進め終えた物ではない）。
+  ただし手で閉じた人（closer_of）は Bot を数えない（stale の Bot が閉じたものは、誰かが進め終えたものではない）。
 - requested_person: レビューの依頼先が人か（User か Team）。Bot（Copilot など）宛の依頼は依頼に数えない。
 - team_slug: レビューの依頼先が Team なら、その org/slug。
 - reviewer: レビューの依頼先の名前（User の login か Team の org/slug）。
@@ -28,7 +28,7 @@ GraphQL で取る断片（担当者の ASSIGNEES・LEGACY_ASSIGNEES と、レビ
 自分で書かない（取り方が割れると、同じ名前の事実が片方だけ別の形で来る）。
 """
 
-# この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/people.py、写しは works-dispatch/dispatch/vendor/lib/people.py。
+# この本文は複数のプラグインに写しである。正本は attention/scripts/lib/people.py、写しは works-dispatch/dispatch/vendor/lib/people.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/people.py。
 
 from ghtext import is_bot
@@ -41,11 +41,11 @@ KINDS_FIELD = "assignedActors"
 ASSIGNEES_FIRST = 10
 ASSIGNEES = (f"assignees: {KINDS_FIELD}(first: {ASSIGNEES_FIRST}) "
              "{ totalCount nodes { __typename ... on Actor { login } } }")
-# UserConnection の __typename はいつも User で、Bot も人と名乗る。種別は取らない。assignedActors の無い GitHub で
+# UserConnection の __typename はいつも User で、Bot も人と名乗る。種別は取らない。assignedActors のない GitHub で
 # 取り直すときと、種別を使わない問い（/milestone-map は logins と担当者の有無だけを読む）で使う
 LEGACY_ASSIGNEES = f"assignees(first: {ASSIGNEES_FIRST}) {{ totalCount nodes {{ login }} }}"
 # レビューの依頼先。Team は名前（name）でなく org/slug（combinedSlug）で取る。名前は表示用で、GitHub の画面の
-# 依頼先と @ の呼びかけは org/slug（/whose-turn と /catchup で同じ Team が別の字で出ていた。タスク 48676c）。
+# 依頼先と @ のメンションは org/slug（/whose-turn と /catchup で同じ Team が別の字で出ていた。タスク 48676c）。
 # Bot には fragment を書かない（requested_person の注を見る）
 REVIEWER = "{ __typename ... on User { login } ... on Team { combinedSlug } }"
 
@@ -62,7 +62,7 @@ def answerable(actor):
 
 
 def assignee_nodes(node):
-    """担当者の生の並び（種別と login）。材料に担当者が無ければ空"""
+    """担当者の生の並び（種別と login）。材料に担当者がなければ空"""
     return (node.get("assignees") or {}).get("nodes") or []
 
 
@@ -79,8 +79,8 @@ def logins(node):
 
 def requested_person(reviewer):
     """レビューの依頼先が人（User か Team）か。Copilot などの Bot 宛の依頼は依頼に数えない（/whose-turn・/catchup）。
-    クエリは Bot に login を取らない（GHES の古い版の RequestedReviewer には Bot が無く、fragment を書くとクエリごと
-    落ちる）ので、login の有無で見分けると Bot 宛が名前の無い依頼先として残る"""
+    クエリは Bot に login を取らない（GHES の古い版の RequestedReviewer には Bot がなく、fragment を書くとクエリごと
+    落ちる）ので、login の有無で見分けると Bot 宛が名前のない依頼先として残る"""
     return (reviewer or {}).get("__typename") in ("User", "Team")
 
 
@@ -95,7 +95,7 @@ def reviewer(requested):
 
 
 def linked_prs(issue, state="OPEN"):
-    """issue を閉じる Linked PR（closedByPullRequestsReferences）のうち state の物の [番号, 作者の login] の並び。
+    """issue を閉じる Linked PR（closedByPullRequestsReferences）のうち state のものの [番号, 作者の login] の並び。
     退会済みの作者は None。Bot の作者も入る"""
     nodes = (issue.get("closedByPullRequestsReferences") or {}).get("nodes") or []
     return [[p["number"], login(p.get("author"))] for p in nodes if p.get("state") == state]
@@ -103,9 +103,9 @@ def linked_prs(issue, state="OPEN"):
 
 def closer_of(issue):
     """閉じた人と閉じ方 (login, "pr" か "hand")。最後の ClosedEvent の、閉じたのが PR ならその PR を出した人（"pr"）。
-    PR でなく閉じた物（手で閉じた・commit で閉じた・PR の作者のアカウントが消えた）は、担当者が居なければ閉じる操作を
-    した人（"hand"）、居れば (None, None)（担当者を実質の担当とする）。ただし手で閉じた物は、完了（stateReason が
-    COMPLETED）で閉じた物だけを数え、Bot が閉じた物と、not planned・duplicate で閉じた物は誰の仕事にもしない（stale の
+    PR でなく閉じたもの（手で閉じた・commit で閉じた・PR の作者のアカウントが消えた）は、担当者が居なければ閉じる操作を
+    した人（"hand"）、居れば (None, None)（担当者を実質の担当とする）。ただし手で閉じたものは、完了（stateReason が
+    COMPLETED）で閉じたものだけを数え、Bot が閉じたものと、not planned・duplicate で閉じたものは誰の仕事にもしない（stale の
     Bot や、重複を閉じて回った人が、仕事を終えた人に見えないように）。"""
     ev = ((issue.get("timelineItems") or {}).get("nodes") or [None])[-1] or {}
     by = login((ev.get("closer") or {}).get("author"))
