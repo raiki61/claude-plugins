@@ -2,6 +2,8 @@
 """配る形の標準（docs/standards/plugin-manifest.md）を CI で守らせる。
 
 公式の検査 `claude plugin validate <ルート> --json` を回して JSON を読み、決まり 1（対象のプラグインの誤り・警告・助言を 0 にする）を見る。
+ただし plugin.json に version が無い警告は、受け入れる警告（ACCEPTED_WARNINGS）として数えない。版は commit の SHA に任せ、
+plugin.json に version を書かない決め（docs/adr/0078-plugin-version-is-commit-sha.md の決定 1）を採ったので、この警告は消せない。
 公式の検査は `--strict` で警告を失敗にできるが、助言（README の入れ方の行など）は `--strict` でも 0 で終わる（2.1.332 で実測）うえ、
 外す一覧（EXEMPT）の物の警告も失敗にするので、終了の値でなく JSON の中身で判じる。
 公式の検査が見ない、このリポジトリだけの決まり（決まり 2〜4 のうち公式の検査と重ならない所）は、下の手書きのチェックで見る:
@@ -33,12 +35,21 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 REPO = "raiki61/claude-plugins"   # README で marketplace を足す行の宛先（標準の決まり 4 の例）
 # 標準の対象から外す物（docs/standards/README.md の「対象」）。works は誰の受け持ちでもなく、直す担当がいない
 EXEMPT = {"works"}
+# 受け入れる公式の検査の警告（path の終わり, message の頭）。version の無い plugin.json の警告は、版を commit の SHA に任せる決め
+# （docs/adr/0078-plugin-version-is-commit-sha.md の決定 1）の結果なので数えない（版を消した後の CI の run 47609325835 で赤になった）
+ACCEPTED_WARNINGS = [("plugin.json → version", "No version specified")]
+
+
+def accepted(w):
+    """公式の検査の警告 w が、受け入れる警告（ACCEPTED_WARNINGS）に当たるか。"""
+    path, msg = w.get("path") or "", w.get("message") or ""
+    return any(path.endswith(p) and msg.startswith(m) for p, m in ACCEPTED_WARNINGS)
 
 
 def official_gaps(report, plugins, root):
     """公式の検査の JSON report の、誤り・警告・助言を (プラグインの名前か None, 種別, 文) の並びで返す。種別は error・warning・advice。
 
-    plugins は marketplace.json の plugins の並び。警告の path の頭の plugins[<番号>] と、助言の file の置き場から、どのプラグインの物かを引く。
+    受け入れる警告（ACCEPTED_WARNINGS）は返さない。plugins は marketplace.json の plugins の並び。警告の path の頭の plugins[<番号>] と、助言の file の置き場から、どのプラグインの物かを引く。
     どのプラグインの物でもない物（marketplace の誤り・警告）は名前を None にする。誤りは名前を引かない（外す一覧でも外さない）。
     """
     out = []
@@ -48,6 +59,8 @@ def official_gaps(report, plugins, root):
         errors.append({"path": "", "message": "success が false（誤りの一覧は空）"})
     out += [(None, "error", f"誤り {e.get('path')}: {e.get('message')}") for e in errors]
     for w in manifest.get("warnings") or []:
+        if accepted(w):
+            continue
         m = re.match(r"plugins\[(\d+)\]", w.get("path") or "")
         name = plugins[int(m.group(1))]["name"] if m and int(m.group(1)) < len(plugins) else None
         out.append((name, "warning", f"警告 {w.get('path')}: {w.get('message')}"))
@@ -103,6 +116,12 @@ def self_check():
         "公式の検査の読み取りが、誤りの一覧の無い失敗を見落としている"
     assert official_gaps({"success": True, "manifest": {"errors": [], "warnings": []}, "advice": []}, pl, root) == [], \
         "公式の検査の読み取りが、何も無い結果から何かを拾っている"
+    ver = {"path": "plugins[0] plugin.json → version", "message": "No version specified. Consider adding a version"}
+    assert official_gaps({"success": True, "manifest": {"warnings": [ver]}}, pl, root) == [], \
+        "公式の検査の読み取りが、受け入れる version の無い警告を拾っている"
+    assert [(n, k) for n, k, _ in official_gaps({"success": True, "manifest": {"warnings": [
+        {**ver, "message": "Invalid version"}, {**ver, "path": "plugins[0] plugin.json → author"}]}}, pl, root)] == \
+        [("a", "warning"), ("a", "warning")], "公式の検査の読み取りが、version の無い警告と違う警告まで捨てている"
     assert entry_gap({"name": "a", "description": "x"}) and entry_gap({"name": "a", "version": "1.0.0"}), \
         "配る形のチェックが、項目の説明・版を拾えていない"
     assert entry_gap({"name": "a", "source": "./a", "strict": False}) is None, "配る形のチェックが、説明の無い項目まで拾っている"
