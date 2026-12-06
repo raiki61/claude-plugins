@@ -43,7 +43,7 @@ def requests(paths, start, end):
     """会話の記録（アカウントごとに写しが在りうる）から、期間の中の要求を requestId ごとに 1 回、時刻の順で返す。"""
     seen = {}
     for path in paths:
-        for line in open(path, encoding="utf-8"):
+        for line in open(path, encoding="utf-8", errors="replace"):
             try:
                 d = json.loads(line)
             except ValueError:
