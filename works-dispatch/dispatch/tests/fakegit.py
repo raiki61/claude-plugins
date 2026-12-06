@@ -67,6 +67,7 @@ class FakeGit:
         self.dirty = set()   # 未コミットの変更が有る場所
         self.rebases = {}    # リベースの途中の場所 → (ブランチ, 元の先頭, 解けていないファイル)
         self.visits = {}     # worktree の場所 → {居たことのあるブランチ: 最後に居た時刻}（HEAD の reflog のブランチを替えた行から読む物）
+        self.upstreams = {}  # 手元のブランチ → upstream の ref（git の設定 branch.<名前>.merge。例 refs/heads/main）
 
     # 試験が世界を作る口
 
@@ -86,6 +87,8 @@ class FakeGit:
             raise gitx.GitError(f"fatal: '{branch}' is already used by worktree")
         if branch not in self.local:
             self.local[branch] = self._resolve(self.source, start)
+            if start and start.startswith("origin/"):   # branch.autoSetupMerge の既定（true）: origin のブランチから作ると upstream が付く
+                self.upstreams[branch] = f"refs/heads/{start[len('origin/'):]}"
         self.heads[path] = branch
         self._admin(path)
         os.makedirs(path, exist_ok=True)
@@ -507,6 +510,16 @@ class FakeGit:
     def on_some_ref(self, source, sha, prefixes=("refs/heads", "refs/remotes", "refs/company")):
         refs = [*self.local.values(), *self.tracking.values(), *getattr(self, "kept", {}).values()]
         return any(sha in self._line(r) for r in refs if r)
+
+    def drop_stray_upstreams(self, source, branches):
+        """upstream が別の名前のブランチを指す物だけ外し、[(ブランチ, 外す前の ref)] を返す。"""
+        dropped = []
+        for b in dict.fromkeys(x for x in branches if x):
+            ref = self.upstreams.get(b)
+            if ref and ref != f"refs/heads/{b}":
+                del self.upstreams[b]
+                dropped.append((b, ref))
+        return dropped
 
     def delete_branch(self, source, branch, expected_sha):
         now = self.local.get(branch)

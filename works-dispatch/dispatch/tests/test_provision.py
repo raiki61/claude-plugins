@@ -321,6 +321,44 @@ class Prepare(unittest.TestCase):
         self.assertEqual(schemacheck.check(out, schemacheck.schema("provision")), [])
 
 
+def merge_of(src, branch):
+    """手元のブランチの upstream（git の設定 branch.<名前>.merge）。無ければ None。"""
+    p = subprocess.run(["git", "-C", src, "config", "--get", f"branch.{branch}.merge"], capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+class Upstream(unittest.TestCase):
+    """部署の作業場のブランチが upstream に origin/main を持たない（タスク 83ef4d）。本物の git の branch.autoSetupMerge の既定（true）は、
+    origin/main を元に作ったブランチの upstream を origin/main にする。引数なしの git push がメインブランチに入らないよう、場所を用意するときに外す。"""
+
+    def setUp(self):
+        self.src, self.root = make_world()
+        self.repo = Repo("o/r", "second", self.src, ())
+
+    def test_new_task_branch_made_from_the_default_branch_has_no_upstream(self):
+        got = provision.prepare_task({"head": "task/new", "label": "x"}, self.repo, "main", WorktreeHerdr(self.root), gitx)
+        self.assertEqual(got["status"], "ready", got)
+        self.assertIsNone(merge_of(self.src, "task/new"))
+
+    def test_other_places_lose_a_stray_upstream_when_another_place_is_prepared(self):
+        h = WorktreeHerdr(self.root)
+        # 直す前の部署の形（herdr が origin/main を元に作り、git の既定で upstream が付いた）。--track で、試験を回す機械の git の設定によらず付ける
+        git("-C", self.src, "worktree", "add", "-q", "--track", "-b", "work/old", str(pathlib.Path(self.root) / "old"), "origin/main")
+        self.assertEqual(merge_of(self.src, "work/old"), "refs/heads/main")
+        got = provision.prepare({"number": 7, "head": "feat/7"}, self.repo, h, gitx)
+        self.assertEqual(got["status"], "ready", got)
+        self.assertIsNone(merge_of(self.src, "work/old"))
+
+    def test_drop_stray_upstreams_returns_what_it_dropped_and_skips_unknown_branches(self):
+        git("-C", self.src, "branch", "--track", "work/a", "origin/main")
+        git("-C", self.src, "branch", "--no-track", "work/b", "origin/main")
+        git("-C", self.src, "branch", "--track", "feat/2", "origin/feat/2")   # 同じ名前のブランチを指す upstream（PR の場所の形）は残す
+        got = gitx.drop_stray_upstreams(self.src, ["work/a", "work/b", "feat/2", "nowhere", None, "work/a"])
+        self.assertEqual(got, [("work/a", "refs/heads/main")])
+        self.assertIsNone(merge_of(self.src, "work/a"))
+        self.assertEqual(merge_of(self.src, "feat/2"), "refs/heads/feat/2")
+
+
 class Would(unittest.TestCase):
     def test_dry_run_says_create_reuse_or_branch_busy(self):
         places = [{"path": "/s", "branch": "main", "linked": False},

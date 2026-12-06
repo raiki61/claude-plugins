@@ -7,7 +7,7 @@
 enable_worktree_config・set_worktree_attr）。値は元の clone の `.git/worktrees/<部署>/config.worktree` に入り、ほかの部署と元の clone に
 混ざらず、commit されず、`git worktree remove` で一緒に消える（会社の形の設計 4.2）。
 
-書く関数は fetch・fast_forward・fast_forward_to・reset_always・delete_branch・enable_worktree_config・set_worktree_attr・unset_worktree_attr・exclude と、
+書く関数は fetch・fast_forward・fast_forward_to・reset_always・drop_stray_upstreams・delete_branch・enable_worktree_config・set_worktree_attr・unset_worktree_attr・exclude と、
 メインブランチに入れる（取り込みのコマンド）ための push・drop_remote・advance_branch・add_detached・remove_detached・commit_all と、メインブランチが先に
 進んだブランチをリベースするための rebase・rebase_continue・rebase_abort・add_path・push_rebased で、
 呼んでよいノードはチェック（tests/fences.py の D4 の表 WRITES）が構文木で見る。
@@ -143,6 +143,30 @@ def delete_branch(source, branch, expected_sha, runner=_default_runner):
         return "moved"
     _must(["git", "-C", source, "branch", "--quiet", "-D", branch], runner)
     return "deleted"
+
+
+def drop_stray_upstreams(source, branches, runner=_default_runner):
+    """手元のブランチ（branches）のうち、upstream（git の設定 branch.<名前>.merge）が別の名前のブランチ（origin/main など）を指す物の
+    upstream を外す（git branch --unset-upstream）。書く口。外したブランチと、外す前に指していた ref の [(ブランチ, ref)] を返す。
+
+    git の worktree add -b <ブランチ> <場所> origin/main は、branch.autoSetupMerge の既定（true）で、新しいブランチの upstream を
+    origin/main にする（https://git-scm.com/docs/git-config#Documentation/git-config.txt-branchautoSetupMerge ）。そのまま引数なしの
+    git push を、push.default が upstream の設定で打つと、部署のブランチが main に入る（https://git-scm.com/docs/git-config#Documentation/git-config.txt-pushdefault 。
+    既定の simple は名前の違う push を断るので、今は入らない）。外した後は、同じ名前の origin のブランチだけを upstream に持つ形
+    （autoSetupMerge の simple と同じ）になる。同じ名前のブランチを指す upstream（PR のブランチの origin/<ブランチ>）は残す。
+    設定を読めなければ外さない（空を返す）。1 つ外せなくても、ほかは外す（外せた物だけを返す）。"""
+    raw = _git(source, ["config", "-z", "--get-regexp", r"^branch\..*\.merge$"], runner)
+    merges = {}
+    for item in (raw or "").split("\0"):
+        key, _, value = item.partition("\n")
+        if key.startswith("branch.") and key.endswith(".merge"):
+            merges[key[len("branch."):-len(".merge")]] = value
+    dropped = []
+    for b in dict.fromkeys(x for x in branches if x):
+        ref = merges.get(b)
+        if ref and ref != f"refs/heads/{b}" and _git(source, ["branch", "--unset-upstream", b], runner) is not None:
+            dropped.append((b, ref))
+    return dropped
 
 
 def stashed(cwd, branch, runner=_default_runner):
