@@ -136,6 +136,53 @@ class Inline(unittest.TestCase):
         self.assertIn('href="https://b.example/"', h)
 
 
+def at(line):
+    """試験の担当者の読み手: 行の末尾の「 @名前」。本物の読み手（結果報告の「担当者:」を読む board.holder_at）は test_board で見る。"""
+    i = line.rfind(" @")
+    return (i, line[i + 2:]) if i >= 0 else None
+
+
+class Outline(unittest.TestCase):
+    """本文のパネルのセクション分け（mdview.outline）: 2 つ以上ある一番浅い見出しでセクションに切り、それより浅い頭の見出しは題にし、
+    箇条の最後の行から呼ぶ側の読み手（holder）が見つけた担当者は項目ごとに抜き出す。字は render と同じにエスケープする。"""
+
+    DOC = ("# 題\n前置き\n\n## 結論\n直した。\n\n## 未解決の質問\n- 一つ目 @相談\n"
+           "- <b>二</b> @owner:choose\n- 担当者の無い項目\n\n## 決め手\n```\n## 囲みの中\n```\n\n---\n")
+
+    def test_splits_at_the_level_with_two_or_more_headings_and_keeps_the_lead(self):
+        o = mdview.outline(self.DOC, at)
+        self.assertEqual(o["title"], "題")
+        self.assertEqual([(s["plain"], s["level"]) for s in o["sections"]],
+                         [("", 0), ("結論", 2), ("未解決の質問", 2), ("決め手", 2)])   # 囲みの中の ## は見出しにしない
+        self.assertEqual(o["sections"][0]["html"], "<p>前置き</p>")
+        self.assertEqual(o["sections"][1]["html"], "<p>直した。</p>")
+        self.assertEqual(o["sections"][3]["html"], "<pre><code>## 囲みの中</code></pre>")   # 末尾の --- は落とす
+        self.assertIsNone(o["sections"][1]["items"])
+
+    def test_holder_suffixes_become_items_and_html_stays_text(self):
+        items = mdview.outline(self.DOC, at)["sections"][2]["items"]
+        self.assertEqual(items, [{"html": "一つ目", "holder": "相談"},
+                                 {"html": "&lt;b&gt;二&lt;/b&gt;", "holder": "owner:choose"},
+                                 {"html": "担当者の無い項目", "holder": None}])
+
+    def test_without_a_holder_reader_no_items_are_made(self):
+        self.assertIsNone(mdview.outline(self.DOC)["sections"][2]["items"])
+
+    def test_too_long_holder_text_is_not_a_chip(self):
+        o = mdview.outline("## a\n- q @" + "x" * (mdview.HOLDER_MAX + 1) + "\n## b\n", at)
+        self.assertIsNone(o["sections"][0]["items"])
+
+    def test_text_without_headings_is_one_section(self):
+        o = mdview.outline("本文だけ")
+        self.assertEqual((o["title"], len(o["sections"]), o["sections"][0]["html"]), ("", 1, "<p>本文だけ</p>"))
+
+    def test_raw_html_in_titles_and_sections_is_text(self):
+        o = mdview.outline("## <script>x</script>\n<img src=x onerror=y>\n## b\n- c @<i>d</i>", at)
+        html = [o["title"]] + [x for s in o["sections"] for x in [s["title"], s["html"]] + [i["html"] for i in s["items"] or []]]
+        self.assertNotRegex("".join(html), r"<(script|img|i>)")
+        self.assertEqual(o["sections"][1]["items"][0]["holder"], "<i>d</i>")   # 字のままの値（plain・holder）はページの esc で出す
+
+
 class Escaping(unittest.TestCase):
     """守り: 生の HTML は字で出し、http(s)・mailto でない行き先はリンクにしない。属性の中の字もエスケープする。"""
 

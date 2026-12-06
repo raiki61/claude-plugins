@@ -195,39 +195,91 @@
   .q { margin:2px 0; font-size:13px; overflow-wrap:anywhere; }
   .q b { color:var(--violet); font-weight:650; margin-right:4px; }
 
-  /* ---- 本文のパネル（右から出る。下のページは暗くして押すと閉じる） ---- */
+  /* ---- 本文のパネル（右から出る。下のページは暗くして押すと閉じる）。型と訳は docs/specs/2026-12-06-board-look-design.md の 8 ---- */
   #scrim[hidden], #panel[hidden] { display:none; }
   #scrim { position:fixed; inset:0; z-index:9; background:rgba(10,12,16,.28); }
-  #panel { position:fixed; top:0; right:0; bottom:0; width:min(760px, 100%); z-index:10; display:flex; flex-direction:column; background:var(--panel);
+  #panel { position:fixed; top:0; right:0; bottom:0; width:min(880px, 100%); z-index:10; display:flex; flex-direction:column; background:var(--panel);
            border-left:1px solid var(--line); box-shadow:-12px 0 32px rgba(0,0,0,.18); }
-  #panel-head { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); }
-  #panel-title { font-weight:650; margin-right:auto; }
-  #panel-body { overflow:auto; padding:6px 16px 32px; }
-  #panel-body h3 { font-size:13px; margin:18px 0 4px; display:flex; gap:8px; align-items:baseline; }
-  #panel-body .path { font-size:11px; color:var(--mute); margin-bottom:6px; overflow-wrap:anywhere; }
-  #panel-body pre { white-space:pre-wrap; word-break:break-word; font:13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-           background:var(--raise); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:0; }
-  /* 本文のプレビュー（board.py が mdview.render で Markdown から作った HTML）とソース（ファイルのままの字）。選んだ方だけ出す */
+  /* 頭の帯: 状態・題・閉じる / 番号・依頼元 → 宛先・時刻 / タブとプレビュー｜ソース。本文だけが流れ、帯は上に残る */
+  #panel-head { flex:none; padding:14px 20px 0; border-bottom:1px solid var(--line); background:var(--panel); }
+  .ph-top { display:flex; gap:10px; align-items:flex-start; }
+  .ph-top .badge { margin-top:2px; flex:none; }
+  #panel-title { flex:1; min-width:0; margin:0; font-size:16px; line-height:1.45; font-weight:650; overflow-wrap:anywhere;
+           display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  #panel-close { flex:none; }
+  .ph-meta { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; margin:6px 0 0; font-size:12px; color:var(--mute); }
+  .ph-meta #panel-id { color:var(--ink2); }
+  #panel-copy { font-size:12px; padding:0 7px; }
+  #panel-meta { display:contents; }
+  #panel-meta > span { white-space:nowrap; }
+  .ph-bar { display:flex; gap:12px; align-items:flex-end; justify-content:space-between; margin-top:10px; }
+  .ph-bar #text-view { margin-bottom:6px; }
+  #panel-tabs { display:flex; gap:2px; min-width:0; }
+  #panel-tabs button { border:none; border-radius:0; padding:6px 10px 8px; color:var(--mute); font-size:13px; font-weight:600;
+           border-bottom:2px solid transparent; margin-bottom:-1px; white-space:nowrap; }
+  #panel-tabs button:hover { color:var(--ink); background:none; }
+  #panel-tabs button[aria-selected="true"] { color:var(--ink); border-bottom-color:var(--focus); }
+  #panel-tabs .n { margin-left:6px; padding:0 6px; border-radius:999px; background:var(--gray-bg); color:var(--ink2); font-variant-numeric:tabular-nums; }
+  #panel-body { flex:1; overflow:auto; padding:16px 20px 48px; }
+  #panel-body > .empty, #panel-body > .note { margin:8px 0; }
+  #panel-body [data-pane][hidden] { display:none; }
+  #panel-body pre { white-space:pre-wrap; word-break:break-word; font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+           background:var(--raise); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin:0; }
+  /* 1 つのファイル（タスクの本文か結果報告）。読む列は 72 字ほどに絞る（WCAG 1.4.8 の「80 字以内・CJK は 40 字以内」に寄せた妥協） */
+  .doc { max-width:72ch; }
+  .doc + .doc, .older { margin-top:24px; }
+  .doc-meta { display:flex; flex-wrap:wrap; gap:2px 10px; align-items:baseline; font-size:12px; color:var(--mute); margin-bottom:12px; }
+  .doc-meta .path { font-size:11px; overflow-wrap:anywhere; min-width:0; }
+  .doc-title { font-size:17px; font-weight:650; line-height:1.45; margin:0 0 12px; }
+  .callout { border:1px solid color-mix(in srgb, var(--green) 35%, var(--line)); background:var(--green-bg); border-radius:8px; padding:10px 14px; margin:0 0 16px; }
+  .callout > .label { font-size:12px; font-weight:650; color:var(--green); margin-bottom:4px; letter-spacing:.02em; }
+  .callout > :last-child { margin-bottom:0; }
+  details.part { border-top:1px solid var(--line2); }
+  details.part > summary, .part.none { display:flex; gap:8px; align-items:baseline; padding:10px 0; cursor:pointer; list-style:none; }
+  details.part > summary::-webkit-details-marker { display:none; }
+  details.part > summary::before { content:""; flex:0 0 9px; height:9px; align-self:center; background:var(--mute); clip-path:polygon(30% 15%, 75% 50%, 30% 85%);
+           transition:transform .12s; }
+  details.part[open] > summary::before { transform:rotate(90deg); }
+  .sec-t { font-size:15px; font-weight:650; color:var(--ink); }
+  .sec-t .h { margin:0; font-size:inherit; padding:0; border:none; display:inline; }
+  .sec-n { font-size:12px; color:var(--mute); font-variant-numeric:tabular-nums; }
+  details.part[open] > summary .sec-n.size { display:none; }
+  .sec-b { padding:0 0 12px 17px; }
+  .part.none { cursor:default; border-top:1px solid var(--line2); padding-left:17px; }
+  .part.none .sec-t { font-weight:600; color:var(--ink2); }
+  .part.none .sec-n { font-size:13px; }
+  .items { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
+  .items > li { border:1px solid var(--line); border-radius:8px; padding:8px 12px; background:var(--raise); }
+  .items > li + li { margin:0; }
+  .items .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  .chip { display:inline-block; font-size:12px; line-height:18px; padding:0 8px; border-radius:999px; background:var(--violet-bg); color:var(--violet);
+           font-weight:600; overflow-wrap:anywhere; }
+  .chip.owner { background:var(--amber-bg); color:var(--amber); }
+  details.older { border:1px solid var(--line); border-radius:8px; padding:0 14px; }
+  details.older > summary { cursor:pointer; padding:10px 0; font-size:13px; color:var(--ink2); }
+  details.older[open] > summary { border-bottom:1px solid var(--line2); margin-bottom:12px; }
+  /* 本文のプレビュー（board.py が mdview.render・outline で Markdown から作った HTML）とソース（ファイルのままの字）。選んだ方だけ出す */
   #panel[data-text-view="md"] .raw, #panel[data-text-view="raw"] .md { display:none; }
-  .md { font-size:14px; line-height:1.7; overflow-wrap:anywhere; }
-  .md > :first-child { margin-top:4px; }
-  .md p, .md ul, .md ol, .md blockquote, .md pre, .md .tbl, .md details { margin:0 0 10px; }
-  .md .h { font-weight:650; line-height:1.4; margin:18px 0 8px; }
+  .md { font-size:15px; line-height:1.75; overflow-wrap:anywhere; }
+  .md > :first-child { margin-top:0; }
+  .md p, .md ul, .md ol, .md blockquote, .md pre, .md .tbl, .md details.front { margin:0 0 12px; }
+  .md .h { font-weight:650; line-height:1.4; margin:20px 0 8px; }
   .md .h1 { font-size:18px; padding-bottom:4px; border-bottom:1px solid var(--line); }
   .md .h2 { font-size:16px; padding-bottom:3px; border-bottom:1px solid var(--line2); }
-  .md .h3 { font-size:15px; } .md .h4, .md .h5, .md .h6 { font-size:14px; }
-  .md ul, .md ol { padding-left:1.6em; } .md li > ul, .md li > ol { margin:2px 0; } .md li + li { margin-top:2px; }
+  .md .h3 { font-size:15px; } .md .h4, .md .h5, .md .h6 { font-size:15px; color:var(--ink2); }
+  .md ul, .md ol { padding-left:1.6em; } .md li > ul, .md li > ol { margin:2px 0; } .md li + li { margin-top:4px; }
   .md li > p { margin:0 0 6px; }
-  .md code { font:12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background:var(--gray-bg); border-radius:4px; padding:1px 4px; }
+  .md code { font:.85em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background:var(--gray-bg); border-radius:6px; padding:.2em .4em; }
   .md pre code { background:none; padding:0; font-size:13px; }
-  .md blockquote { border-left:3px solid var(--line); padding:0 0 0 12px; color:var(--ink2); }
+  .md blockquote { border-left:.25em solid var(--line); padding:0 0 0 1em; color:var(--ink2); }
   .md hr { border:none; border-top:1px solid var(--line); margin:16px 0; }
   .md a { color:var(--blue); }
   .md .href, .md .box { color:var(--mute); }
   .md .tbl { overflow-x:auto; }
-  .md table { border-collapse:collapse; font-size:13px; overflow-wrap:break-word; }   /* anywhere だと狭い画面で列が 1 字幅まで縮む */
-  .md th, .md td { border:1px solid var(--line); padding:4px 8px; vertical-align:top; text-align:left; }
+  .md table { border-collapse:collapse; font-size:13px; line-height:1.55; overflow-wrap:break-word; }   /* anywhere だと狭い画面で列が 1 字幅まで縮む */
+  .md th, .md td { border:1px solid var(--line); padding:6px 13px; vertical-align:top; text-align:left; }
   .md th { background:var(--raise); font-weight:600; }
+  .md tbody tr:nth-child(2n) { background:var(--raise); }
   .md details.front { border:1px solid var(--line); border-radius:8px; padding:6px 10px; background:var(--raise); }
   .md details.front summary { cursor:pointer; color:var(--mute); font-size:12px; }
   .md details.front[open] summary { margin-bottom:6px; }
@@ -255,6 +307,12 @@
     .badge { min-width:0; }
     details.qs { padding-left:4px; }
     .copy { opacity:1; }
+    #panel-head { padding:10px 12px 0; }
+    #panel-body { padding:12px 12px 40px; }
+    .ph-bar { flex-wrap:wrap-reverse; gap:6px; }
+    .ph-bar #text-view { margin-left:auto; }
+    .sec-b { padding-left:0; }
+    .md { font-size:15px; line-height:1.7; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style>
@@ -280,9 +338,12 @@
 <footer id="foot"></footer>
 <div id="scrim" hidden></div>
 <aside id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" hidden>
-  <div id="panel-head"><span id="panel-title"></span>
-    <span id="text-view" class="seg" role="group" aria-label="本文の表示（Markdown のプレビューか、ファイルのままの字か）"><button data-text-view="md" aria-pressed="true">プレビュー</button><button data-text-view="raw" aria-pressed="false">ソース</button></span>
-    <button id="panel-copy">番号をコピー</button><button id="panel-close">閉じる</button></div>
+  <div id="panel-head">
+    <div class="ph-top"><span id="panel-state"></span><h2 id="panel-title"></h2><button id="panel-close">閉じる</button></div>
+    <div class="ph-meta"><span id="panel-id" class="mono"></span><button id="panel-copy">番号をコピー</button><span id="panel-meta"></span></div>
+    <div class="ph-bar"><div id="panel-tabs" role="tablist" aria-label="本文の種類"></div>
+      <span id="text-view" class="seg" role="group" aria-label="本文の表示（Markdown のプレビューか、ファイルのままの字か）"><button data-text-view="md" aria-pressed="true">プレビュー</button><button data-text-view="raw" aria-pressed="false">ソース</button></span></div>
+  </div>
   <div id="panel-body" tabindex="0" role="region" aria-label="本文"></div>
 </aside>
 <div id="toast" role="status"></div>
@@ -662,15 +723,23 @@ function setNotice(v) {   // 通知のオン・オフ。オフにしたら、出
   drawNotice();
 }
 
-// ---- 本文のパネル ----
+// ---- 本文のパネル（型と訳は docs/specs/2026-12-06-board-look-design.md の 8） ----
+// 頭の帯（状態・題・番号・依頼元 → 宛先・時刻）は上に残し、本文だけを流す。タスクの本文と結果報告はタブで分け、結果報告が在ればそちらを先に開く。
+// 結果報告は結論を先に色で囲み、未解決の質問は担当者の札にし、長いセクションは畳む。プレビューの HTML は board.py が作る
+// （mdview.render・outline。字は全部エスケープし、生の HTML は字で出す）。outline の題・見出しの字・担当者は生の字なので、ここで esc する
+const PART_OPEN = 1400;   // 結果報告のセクションは、中身がこの字数以下なら開いて出す（長いセクションは畳み、見出しに字数を出す）
+const PTABS = ["ask", "deliver"];
 let panelId = null;
 let panelFrom = null;   // 閉じたときにフォーカスを戻す先（パネルを開いた番号のボタン）
+let panelTab = "ask";
 function openText(id) {
   panelId = id;
   // Safari はボタンを押してもフォーカスを移さないので、番号のボタンでなければ覚えない（閉じたら同じ番号のボタンを探す）
   const a = document.activeElement;
   panelFrom = a && a.getAttribute && a.getAttribute("data-text") === id ? a : null;
-  $("panel-title").textContent = `タスク ${short(id)}`;
+  const ask = last ? allAsks(last).find(x => x.id === id) : null;
+  panelHead(id, ask, []);
+  $("panel-tabs").innerHTML = "";
   $("panel-body").innerHTML = `<div class="empty">読み込み中…</div>`;
   $("panel").hidden = false;
   $("scrim").hidden = false;
@@ -680,14 +749,90 @@ function openText(id) {
     .then(j => {
       if (panelId !== id) return;
       const texts = (j && j.texts) || [];
-      // プレビューの HTML は board.py が作る（mdview.render。字は全部エスケープし、生の HTML は字で出す）。無ければソースだけ出す
-      $("panel-body").innerHTML = texts.length
-        ? texts.map(x => `<h3>${esc(TEXT_KIND[x.kind] || x.kind)}<span class="sub mono">${esc(short(x.id))}</span><span class="sub">${x.at ? esc(clock(x.at)) : ""}</span></h3>`
-            + `<div class="path mono">${esc(x.path || "")}</div>`
-            + (typeof x.html === "string" ? `${x.html}<pre class="raw">${esc(x.text)}</pre>` : `<pre>${esc(x.text)}</pre>`)).join("")
-        : `<div class="empty">このタスクの本文と結果報告のファイルが見つかりません</div>`;
+      if (!texts.length) {
+        $("panel-body").innerHTML = `<div class="empty">このタスクの本文と結果報告のファイルが見つかりません</div>`;
+        return;
+      }
+      panelHead(id, ask, texts);
+      const by = {ask: texts.filter(x => x.kind !== "deliver"), deliver: texts.filter(x => x.kind === "deliver").sort((p, q) => (q.at || 0) - (p.at || 0))};
+      $("panel-tabs").innerHTML = PTABS.map(k => `<button role="tab" id="ptab-${k}" data-ptab="${k}" aria-controls="pane-${k}" aria-selected="false" tabindex="-1">`
+        + `${esc(TEXT_KIND[k])}${k === "deliver" ? `<span class="n">${by.deliver.length}</span>` : ""}</button>`).join("");
+      const title = $("panel-title").textContent;
+      $("panel-body").innerHTML = PTABS.map(k => `<section role="tabpanel" id="pane-${k}" data-pane="${k}" aria-labelledby="ptab-${k}" hidden>`
+        + (k === "ask" ? askPane(by.ask, title) : deliverPane(by.deliver, title)) + `</section>`).join("");
+      setPtab(by.deliver.length ? "deliver" : "ask", false);
     })
     .catch(e => { if (panelId === id) $("panel-body").innerHTML = `<div class="note">読み込めませんでした: ${esc(e)}</div>`; });
+}
+function panelHead(id, ask, texts) {   // 頭の帯。題はボードのタスクの題、無ければタスクの本文の頭の見出し
+  const askText = texts.find(x => x.kind === "ask");
+  const dl = texts.filter(x => x.kind === "deliver");
+  const newest = Math.max(0, ...dl.map(x => x.at || 0));
+  $("panel-title").textContent = (ask && ask.title) || (askText && askText.outline && askText.outline.title) || `タスク ${short(id)}`;
+  $("panel-state").innerHTML = ask ? badge(ask.state) : "";
+  $("panel-id").textContent = id;
+  const party = askText && (askText.from || askText.to) ? `${askText.from || "?"} → ${askText.to || "?"}` : "";
+  $("panel-meta").innerHTML = [
+    ask && ask.company ? `<span>${esc(ask.company)}</span>` : "",
+    party ? `<span>${esc(party)}</span>` : "",
+    askText && askText.at ? `<span title="${esc(clock(askText.at))}">受けた ${esc(clock(askText.at))}（${esc(ago(askText.at))}）</span>` : "",
+    dl.length ? `<span>結果報告 ${dl.length} 件・最新 ${esc(clock(newest))}（${esc(ago(newest))}）</span>` : "",
+  ].join("");
+}
+function askPane(list, title) {
+  return list.length ? list.map(x => doc(x, title, true)).join("") : `<div class="empty">タスクの本文のファイルが見つかりません</div>`;
+}
+function deliverPane(list, title) {   // 新しい結果報告を上に出し、前の物は 1 つの畳みに入れる
+  if (!list.length) return `<div class="empty">まだ結果報告はありません</div>`;
+  const [now, ...old] = list;
+  return doc(now, title, false)
+    + (old.length ? fold(`older:${panelId}`, false, "older", `前の結果報告 ${old.length} 件`, old.map(x => doc(x, title, false)).join("")) : "");
+}
+function doc(x, title, ask) {   // 1 つのファイル。頭に番号・時刻・依頼元 → 宛先・置き場を小さく出す
+  const party = x.from || x.to ? `${x.from || "?"} → ${x.to || "?"}` : "";
+  const meta = `<div class="doc-meta"><span class="mono">${esc(short(x.id))}</span>`
+    + (x.at ? `<span>${esc(clock(x.at))}（${esc(ago(x.at))}）</span>` : "")
+    + (party ? `<span>${esc(party)}</span>` : "")
+    + `<span class="path mono">${esc(x.path || "")}</span></div>`;
+  const raw = `<pre class="raw">${esc(x.text)}</pre>`;
+  if (typeof x.html !== "string") return `<article class="doc">${meta}<pre>${esc(x.text)}</pre></article>`;
+  if (!x.outline) return `<article class="doc">${meta}${x.html}${raw}</article>`;
+  return `<article class="doc">${meta}<div class="md">${outlined(x, title, ask)}</div>${raw}</article>`;
+}
+const isConclusion = s => /^結論/.test(s.plain || "");
+const isNone = s => !s.items && /^(なし|無し|ありません|特になし)。?$/.test(String(s.html).replace(/<[^>]*>/g, "").trim());
+function outlined(x, title, ask) {
+  const o = x.outline;
+  const secs = o.sections || [];
+  const top = secs.find(isConclusion);
+  let out = o.title && o.title !== title ? `<h3 class="doc-title">${esc(o.title)}</h3>` : "";
+  out += o.front || "";
+  if (top) out += `<div class="callout"><div class="label">${top.title}</div>${top.html}</div>`;
+  for (const s of secs) {
+    if (s === top) continue;
+    if (!s.plain) { out += s.html; continue; }   // 頭の見出しの前の字
+    const head = `<span class="sec-t"><span class="h">${s.title}</span></span>`;
+    if (isNone(s)) { out += `<div class="part none">${head}<span class="sec-n">なし</span></div>`; continue; }
+    const key = `sec:${x.id}:${s.plain}`;
+    if (s.items) {
+      const body = `<ul class="items">${s.items.map(i => `<li><div>${i.html}</div>`
+        + (i.holder ? `<div class="chips"><span class="chip${/^(owner:|持ち主)/.test(i.holder) ? " owner" : ""}" title="担当者">${esc(i.holder)}</span></div>` : "") + `</li>`).join("")}</ul>`;
+      out += fold(key, true, "part", `${head}<span class="sec-n">${s.items.length} 件</span>`, `<div class="sec-b">${body}</div>`);
+      continue;
+    }
+    out += fold(key, ask || s.size <= PART_OPEN, "part", `${head}<span class="sec-n size">約 ${s.size} 字</span>`, `<div class="sec-b">${s.html}</div>`);
+  }
+  return out;
+}
+function setPtab(k, focus) {   // タスクの本文｜結果報告のタブ（WAI-ARIA の tabs の型。矢印で動かし、選んだタブだけ Tab で入る）
+  panelTab = k;
+  for (const t of PTABS) {
+    const b = $(`ptab-${t}`), p = $(`pane-${t}`);
+    if (b) { b.setAttribute("aria-selected", String(t === k)); b.tabIndex = t === k ? 0 : -1; }
+    if (p) p.hidden = t !== k;
+  }
+  $("panel-body").scrollTop = 0;
+  if (focus && $(`ptab-${k}`)) $(`ptab-${k}`).focus();
 }
 function setTextView(v) {   // 本文のパネルの「プレビュー｜ソース」。選んだ方を覚え、開き直しても保つ
   ui.textView = v;
@@ -706,13 +851,22 @@ function closePanel() {
   if (back && back.focus) back.focus();
   panelFrom = null;
 }
-function trapFocus(e) {   // パネルを開いている間は、Tab でパネルの外へ出さない
-  const f = [...document.querySelectorAll("#text-view button"), $("panel-copy"), $("panel-close"), $("panel-body")];
+function trapFocus(e) {   // パネルを開いている間は、Tab でパネルの外へ出さない（中の見えているボタン・リンク・畳みの間で回す）
+  const f = [...$("panel").querySelectorAll('button, a[href], summary, [tabindex="0"]')].filter(x => x.tabIndex >= 0 && x.getClientRects().length);
+  if (!f.length) return;
   const i = f.indexOf(document.activeElement);
   if (i === -1 || (e.shiftKey ? i === 0 : i === f.length - 1)) {
     e.preventDefault();
     f[i === -1 ? 0 : e.shiftKey ? f.length - 1 : 0].focus();
   }
+}
+function tabKey(e) {   // タブの上の ← → Home End
+  const i = PTABS.indexOf(panelTab);
+  const j = {ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: PTABS.length - 1}[e.key];
+  if (j === undefined) return false;
+  e.preventDefault();
+  setPtab(PTABS[(j + PTABS.length) % PTABS.length], true);
+  return true;
 }
 
 function copyId(id) {
@@ -765,6 +919,8 @@ document.addEventListener("click", e => {
   const view = t.closest("button[data-text-view]");
   if (view) { const v = view.getAttribute("data-text-view"); if (TEXT_VIEWS.includes(v)) { store(TEXT_VIEW_KEY, v); setTextView(v); } return; }
   if (t.closest("#panel-close") || t.closest("#scrim")) { closePanel(); return; }
+  const ptab = t.closest("[data-ptab]");
+  if (ptab) { const k = ptab.getAttribute("data-ptab"); if (PTABS.includes(k)) setPtab(k, false); return; }
   if (t.closest("#panel-copy") && panelId) { copyId(panelId); return; }
   if (t.closest("#ask-permission") && "Notification" in window) {
     Notification.requestPermission().then(showPermissionButton);
@@ -776,6 +932,7 @@ window.addEventListener("storage", e => {   // ほかのタブで通知のオン
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") closePanel();
   else if (e.key === "Tab" && panelId !== null) trapFocus(e);
+  else if (panelId !== null && e.target && e.target.closest && e.target.closest("#panel-tabs")) tabKey(e);
 });
 
 // ---- 受け取り ----
