@@ -50,4 +50,4 @@ works-dispatch の画面（`--board`）・コマンドの出力・エラーの�
 
 ## 揃っていない所
 
-works-dispatch の外（このリポジトリのルートの `CLAUDE.md`・`.claude/company.toml` の役の本文・ルートの `scripts/terms.py`、my_notes の `AGENTS.md`・会社の形・スキル）は、まだ前の語で書いてある。前の語の文も読み替えれば同じ物を指すので壊れはしないが、揃えるのは各リポジトリの持ち主の部署の仕事にする。CHANGELOG.md は過去の版の記録なので書き換えない。
+works-dispatch の外（このリポジトリのルートの `CLAUDE.md`・`.claude/company.toml` の役の本文・ルートの `scripts/terms.py`、my_notes の `AGENTS.md`・会社の形・スキル）は、まだ前の語で書いてある。前の語の文も読み替えれば同じ物を指すので壊れはしないが、揃えるのは各リポジトリの持ち主の部署の仕事にする。

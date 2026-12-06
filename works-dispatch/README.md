@@ -93,4 +93,4 @@ Other uses (opening the PRs where it is your turn [your own PRs where it is your
 - [docs/glossary.md](docs/glossary.md): the Japanese terms that the board, the command output, and the docs share (タスク for a request, 結果報告 for a delivery, ログ for the ledger, and so on), the old terms they replaced, and why the flag names and the ledger keys stay as they are.
 - [docs/internals.md](docs/internals.md): the internal structure (nodes, interfaces to the outside, guards D1–D8, tests). For people who modify it.
 - [docs/observed.md](docs/observed.md): a record of how herdr, Claude Code, and others behave, tested and confirmed by hand.
-- [CHANGELOG.md](CHANGELOG.md): change log.
+- Change log: the commit messages (https://github.com/raiki61/claude-plugins/commits/main). There is no CHANGELOG.

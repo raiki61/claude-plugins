@@ -123,5 +123,5 @@ tiers-settings setup --config-dir ~/.claude --config-dir ~/.claude-p2
 
 - [docs/design.md](docs/design.md): decisions (why it installs nothing, why it is a shared plugin) and what was tested and confirmed.
 - [docs/from-other-plugins.md](docs/from-other-plugins.md): how to connect tiers from other plugins. For plugin authors.
-- [CHANGELOG.md](CHANGELOG.md): change log.
+- Change log: the commit messages (https://github.com/raiki61/claude-plugins/commits/main). There is no CHANGELOG.
 - Tests: from the repository root, `python3 -B -m unittest discover -s tiers/tests`. They do not start external tools; the probe interface (`Probe`) is replaced with a fake. They are also part of the full test run (`tests/run.sh`).

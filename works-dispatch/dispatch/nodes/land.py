@@ -137,7 +137,7 @@ UNRELEASED = "## [Unreleased]"   # 変更の記録（Keep a Changelog の形）�
 def resolve_changelog(path):
     """変更の記録（名前が CHANGELOG.md）のぶつかりを、どれも Unreleased のセクションの頭で起きた物なら解いて書き直し、True。
     リベースの途中のぶつかりの印は、<<<<<<< の側がリベースする先（メインブランチと、もうリベースした commit）、>>>>>>> の側が今リベースする commit。
-    部署は版の見出しを作らない（claude-plugins はプラグインの版を commit の SHA に任せる。docs/adr/0078-plugin-version-is-commit-sha.md）ので、
+    部署が版の見出しを作らない会社（部署は Unreleased の下に書き足すだけの会社）では、
     部署の側の書き足しはいつも Unreleased の頭に在り、メインブランチの側はそこへほかの部署の書き足しを入れた。解き方は、部署の側の書き足しを Unreleased のすぐ下に、メインブランチの側を
     その後に置く（2026-10-17 に手で 3 度解いた形）。ほかの所のぶつかり・ほかのファイルは解かない（False。部署の会話に頼む）。"""
     if os.path.basename(path) != "CHANGELOG.md":

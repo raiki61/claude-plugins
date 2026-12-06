@@ -6,7 +6,7 @@ This plugin distributes hooks that stop an operation until a check passes: outwa
 
 The coldread skill's instructions and description are written in Japanese.
 
-Changes per version are in [CHANGELOG.md](CHANGELOG.md). How versions are released (the step of adding to the change log; no git tags are made) is in [docs/releasing.md](../docs/releasing.md) (relative to the repository root; it is not in the copy installed as a plugin. Read it in a clone or on GitHub: https://github.com/raiki61/claude-plugins).
+There is no CHANGELOG; changes are in the commit messages (https://github.com/raiki61/claude-plugins/commits/main). How versions are released (the version is the commit SHA; no git tags are made) is in [docs/releasing.md](../docs/releasing.md) (relative to the repository root; it is not in the copy installed as a plugin. Read it in a clone or on GitHub: https://github.com/raiki61/claude-plugins).
 
 ## Install
 

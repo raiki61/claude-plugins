@@ -6,7 +6,7 @@
 
 This plugin ships four loops that run until they converge. This README is for people who install the plugin and run the loops. If you want to change the review criteria, see the `REVIEW.md` paragraphs in [Dependencies and how you obtain them](#dependencies-and-how-you-obtain-them).
 
-Changes per version are in [CHANGELOG.md](CHANGELOG.md) (the log for convergence-loops; each other plugin has its own CHANGELOG.md in its own directory). How versions are released (the step that appends to the change log; no git tags are created) is in [docs/releasing.md](../docs/releasing.md).
+There is no CHANGELOG; changes are in the commit messages (https://github.com/raiki61/claude-plugins/commits/main). How versions are released (the version is the commit SHA; no git tags are created) is in [docs/releasing.md](../docs/releasing.md) (relative to the repository root; it is not in the copy installed as a plugin).
 
 - **`/review-loop`** — takes a code change you implemented and repeats review and fix until it converges
 - **`/research-loop`** — calibrates your assessment of a design, method, or technology choice against primary sources from industry and academia, then optimizes it for your domain

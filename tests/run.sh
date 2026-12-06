@@ -6809,11 +6809,11 @@ root = pathlib.Path(sys.argv[1])
 # TASK_STATE_ は A2A の仕様の TaskState の値（https://a2a-protocol.org/latest/specification/ 。works-dispatch の用語集が、タスクの状態を標準と照合するときに名指す）
 EXTERNAL_PREFIX = ("CLAUDE_CODE_", "COLDREAD_", "WORKS_FACTORY_", "TASK_STATE_")
 EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
-                  # Claude Code のゲートウェイの環境変数（gates の CHANGELOG と attention の文書が名指す）
+                  # Claude Code のゲートウェイの環境変数（attention の文書が名指す）
                   "ANTHROPIC_BASE_URL",
                   # Claude Code の会話のキャッシュの寿命の環境変数（works-dispatch と attention の文書が名指す）
                   "FORCE_PROMPT_CACHING_5M",
-                  # 同じ寿命と、キャッシュを切る環境変数（works-dispatch の keepalive が読み、CHANGELOG と受付の設計が名指す）
+                  # 同じ寿命と、キャッシュを切る環境変数（works-dispatch の keepalive が読み、受付の設計が名指す）
                   "ENABLE_PROMPT_CACHING_1H", "DISABLE_PROMPT_CACHING",
                   # Archon がノードと子に渡す環境変数・Archon の設定の環境変数
                   "ARTIFACTS_DIR", "TITLE_GENERATION_MODEL",
@@ -6823,8 +6823,6 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "AN
                   "TEMP", "TMP",
                   # 外のツール（mise・gh・herdr のインストーラ）の設定の環境変数
                   "MISE_TRUSTED_CONFIG_PATHS", "GH_REPO", "GH_CONFIG_DIR", "GH_TOKEN", "HERDR_INSTALL_DIR",
-                  # git が宛先の repo を引く環境変数と、ヒアドキュメントの終わりの語（gates の CHANGELOG が名指す）
-                  "GIT_DIR", "GIT_WORK_TREE", "EOF",
                   # Claude Code がフックに渡す、Bash のコマンドごとに先に走らせるファイルの環境変数（works-dispatch の role_hook.py が読む）
                   "CLAUDE_ENV_FILE",
                   # Claude Code が会話とその子に渡す環境変数（works-dispatch が effort の継ぎと待ち受けの窓の確かめに読む）
@@ -6856,8 +6854,6 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "AN
                   "TERM_PROGRAM",
                   # works-dispatch の設定の置き場を替える環境変数（CLAUDE_KEYCHAIN_SERVICE と同じく、モジュールの定数でなく os.environ から読む）
                   "WORKS_DISPATCH_CONFIG",
-                  # works-dispatch の試験を並べて回す数（dispatch/tests/parallel.py が同じく os.environ から読む）
-                  "DISPATCH_TEST_WORKERS",
                   # attention の /reflect が読む環境変数（読む設定のフォルダを足す・日記の置き場。同じく os.environ から読む）
                   "ATTENTION_REFLECT_CONFIG_DIRS", "ATTENTION_REFLECT_DIARY_DIR",
                   # 共通の認証の部品（scripts/claude_auth.py）が読む、利用者の鍵の窓口の環境変数（CLAUDE_KEYCHAIN_SERVICE と同じく
@@ -6865,11 +6861,6 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "AN
                   "CLAUDE_TOKEN_HELPER",
                   # works のファイル名（写しの印・pack の版・盤面の止め札）
                   "COPIED_FROM", "VERSION", "STOP",
-                  # プラグインの直下のファイル名（works-dispatch の --land が版の上げ幅を決めるとき文書に数える。docs/releasing.md も書く）
-                  "LICENSE",
-                  # GitHub の API の値（レビューのコメントの diffSide の LEFT〔削除された側の行〕と、GraphQL の誤りの型 NOT_FOUND。attention の CHANGELOG が名指す。
-                  # https://docs.github.com/en/graphql/reference/enums#diffside ）
-                  "LEFT", "NOT_FOUND",
                   # A2A の TaskState の、受ける側が始める前に断った状態（works-dispatch のボードの説明が、中止の状態を標準と照合するときに名指す）
                   "REJECTED"}
 # 2026-12-06 に消した graphloops のプラグインが定めていた名（消す前の最後の形 https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops ）。

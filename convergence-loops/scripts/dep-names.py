@@ -17,7 +17,7 @@ resolves against tags」）うえ、同じ版の中の名前の変更は止め�
 `~/.claude/plugins/cache/claude-plugins-official/pr-review-toolkit/<版>/`（`CLAUDE_CONFIG_DIR` を設定しているなら
 その下の `plugins/cache/...`）、無ければ
 https://github.com/anthropics/claude-plugins-official の `plugins/pr-review-toolkit/` を clone した物を渡す。
-調べる置き場を省くと、このプラグインのルートを調べる。CHANGELOG.md は過去の記録なので除く（2026-12-06 までは、隣の
+調べる置き場を省くと、このプラグインのルートを調べる。CHANGELOG.md は過去の記録なので、在れば除く（2026-12-06 までは、隣の
 graphloops の graphs/・prompts/・skills/ も調べていた。graphloops は消した）。
 
 終わりの値: 0 = 全部在る ／ 1 = 無い名前が在る ／ 2 = 照合できなかった（相手の置き場に何も無い・呼んでいる名前が

@@ -12,7 +12,7 @@
 
 - dispatch 自身の判断に AI は使わない（起動した Claude Code の会話は別）。全部 Python の標準ライブラリだけのスクリプト（`dispatch/`）で、`/works-dispatch:dispatch` のスキル（`skills/dispatch/SKILL.md`）はそれを走らせて出力を見せるだけ。
 - 設計の正本: [`docs/specs/2026-10-14-catchup-dispatch-design.md`](specs/2026-10-14-catchup-dispatch-design.md)。
-- 変更の記録: [CHANGELOG.md](../CHANGELOG.md)。
+- 変更の記録: commit の本文（このリポジトリのルートの [`docs/adr/0079-no-changelog-commit-messages-are-the-record.md`](../../docs/adr/0079-no-changelog-commit-messages-are-the-record.md)）。
 
 ## 形（ノードと外への口）
 

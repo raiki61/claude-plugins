@@ -4,7 +4,7 @@ Tools for **getting an overview of parallel work and getting back into it**. Two
 
 The instructions and descriptions of the commands are written in Japanese, and so is most of their output.
 
-Changes in each version are in [CHANGELOG.md](CHANGELOG.md). How versions are released (the step that adds to the change log; no git tags are created) is in [docs/releasing.md](../docs/releasing.md). That path is relative to the repository root and is not part of the installed plugin; read it in a clone or on GitHub: https://github.com/raiki61/claude-plugins.
+There is no CHANGELOG; changes are in the commit messages (https://github.com/raiki61/claude-plugins/commits/main). How versions are released (the version is the commit SHA; no git tags are created) is in [docs/releasing.md](../docs/releasing.md). That path is relative to the repository root and is not part of the installed plugin; read it in a clone or on GitHub: https://github.com/raiki61/claude-plugins.
 
 | Command | When to use it | What you have lost |
 |---|---|---|

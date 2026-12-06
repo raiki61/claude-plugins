@@ -261,7 +261,7 @@ compact の翻訳を、会話の記録から計った実測値と項ごとに照
 ```
 rent-or-buy/
   .claude-plugin/plugin.json
-  README.md, CHANGELOG.md
+  README.md
   docs/design.md, docs/design.ja.md   この文書と訳
   bin/rent-or-buy             コマンド（5）
   rent_or_buy/                アルゴリズム（3）

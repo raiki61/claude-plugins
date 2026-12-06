@@ -74,7 +74,7 @@ class Login(unittest.TestCase):
 
 
 class Answerable(unittest.TestCase):
-    """返答できる人は User だけ（attention の CHANGELOG「人に数えるのは返答できるアカウント（User）だけで、Copilot
+    """返答できる人は User だけ（attention の決まり「人に数えるのは返答できるアカウント（User）だけで、Copilot
     などの Bot・Mannequin（他のサービスから移した履歴の、実在しない名義）・退会済みは数えない」）。"""
 
     def test_user_only(self):
@@ -220,7 +220,7 @@ class IssueAssignee(unittest.TestCase):
 
 class RequestedPerson(unittest.TestCase):
     def test_user_or_team(self):
-        # attention の CHANGELOG「Copilot などの Bot だけへの依頼は依頼に数えない（`/whose-turn` と同じ）」
+        # attention の決まり「Copilot などの Bot だけへの依頼は依頼に数えない（`/whose-turn` と同じ）」
         self.assertTrue(people.requested_person(user("a")))
         self.assertTrue(people.requested_person({"__typename": "Team", "name": "t"}))
         for nobody in (bot("Copilot"), mannequin("m"), {"login": "x"}, None):
