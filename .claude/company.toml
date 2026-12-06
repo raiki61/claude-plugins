@@ -265,7 +265,7 @@ skillOverrides = { dataviz = "off", update-config = "off", ship-local = "off", s
 # 窓口の案「まず担当と作業を 10 万にして、前後を業務改革に比べさせ、悪ければ 20 万に戻す」に持ち主が「はい」。
 # 同じ日に 20 万に戻した（タスク 2738f6。持ち主「仕組みの部署がすぐ圧縮されるから」）。Claude Code は線から約 3.3 万引いた所で compact する
 # （https://code.claude.com/docs/en/model-config "On auto at 400K, compaction runs at about 367K tokens"・1M で "about 967K tokens"）。10 万の線は約 6.7 万で効き、
-# compact の直後に毎回載る分と要約で約 4 万になるので、作業に使えるのは約 2.7 万しかなく、数分ごとに compact した。測りは docs/reform/ledger.md のタスク 8a93b9
+# compact の直後に毎回載る分と要約で約 4 万になるので、作業に使えるのは約 2.7 万しかなく、数分ごとに compact した。測りは docs/reform/ledger.md のタスク 8a93b9。
 # 同じ日に 50 万（1M の窓の 50%）に上げた（タスク 1a0a23。持ち主「最大長はちゃんと合わせたうえで、autocompactするのを50%とかってふうにしないといけないのでは」）。
 # 約 46.7 万で compact する。窓に対する割合で決める直し（仕組みのタスク ab2b09。この鍵を消して部署ごとの割合の鍵にする）が入るまでのつなぎ
 autoCompactWindow = 500000
@@ -370,7 +370,7 @@ skillOverrides = { dataviz = "off", update-config = "off", ship-local = "off", s
 # 窓口の案「まず担当と作業を 10 万にして、前後を業務改革に比べさせ、悪ければ 20 万に戻す」に持ち主が「はい」。
 # 同じ日に 20 万に戻した（タスク 2738f6。持ち主「仕組みの部署がすぐ圧縮されるから」）。Claude Code は線から約 3.3 万引いた所で compact する
 # （https://code.claude.com/docs/en/model-config "On auto at 400K, compaction runs at about 367K tokens"・1M で "about 967K tokens"）。10 万の線は約 6.7 万で効き、
-# compact の直後に毎回載る分と要約で約 4 万になるので、作業に使えるのは約 2.7 万しかなく、数分ごとに compact した。測りは docs/reform/ledger.md のタスク 8a93b9
+# compact の直後に毎回載る分と要約で約 4 万になるので、作業に使えるのは約 2.7 万しかなく、数分ごとに compact した。測りは docs/reform/ledger.md のタスク 8a93b9。
 # 同じ日に 50 万（1M の窓の 50%）に上げた（タスク 1a0a23。持ち主「最大長はちゃんと合わせたうえで、autocompactするのを50%とかってふうにしないといけないのでは」）。
 # 約 46.7 万で compact する。窓に対する割合で決める直し（仕組みのタスク ab2b09。この鍵を消して部署ごとの割合の鍵にする）が入るまでのつなぎ
 autoCompactWindow = 500000
