@@ -52,6 +52,13 @@ class Blocks(unittest.TestCase):
         h = mdview.render("| it`s | b |\n|---|---|\n| 1 | 2 |")
         self.assertIn("<th>it`s</th><th>b</th>", h)
 
+    def test_a_table_can_follow_a_paragraph_line_and_keeps_code_pipes_and_titles(self):
+        h = mdview.render('説明:\n | a | b | \n|:-:| --- |\n| `p\\|q` | [t](https://e.com "題") |')
+        self.assertIn("<p>説明:</p><div class=\"tbl\"><table>", h)
+        self.assertIn('<th style="text-align:center">a</th><th>b</th>', h)
+        self.assertIn('<td style="text-align:center"><code>p|q</code></td>'
+                      '<td><a href="https://e.com" target="_blank" rel="noopener noreferrer">t</a></td>', h)
+
     def test_a_pipe_line_without_a_matching_delimiter_row_is_a_paragraph(self):
         self.assertNotIn("<table", mdview.render("a | b\n|---|---|---|"))
 

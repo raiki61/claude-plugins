@@ -121,16 +121,22 @@ def _blocks(lines, depth=0):
         if ITEM.match(line):
             i = _list(lines, i, out, depth)
             continue
-        if i + 1 < n and "|" in line and DELIM.match(lines[i + 1].strip()) and len(_cells(lines[i + 1])) == len(_cells(line)):
+        if _starts_table(lines, i):
             i = _table(lines, i, out)
             continue
         para = [line]
         i += 1
-        while i < n and lines[i].strip() and not _starts_block(lines[i]):
+        while i < n and lines[i].strip() and not _starts_block(lines[i]) and not _starts_table(lines, i):   # 表は段落の途中からも始まる（GFM）
             para.append(lines[i])
             i += 1
         out.append("<p>" + "<br>".join(_inline(p.strip()) for p in para) + "</p>")
     return "".join(out)
+
+
+def _starts_table(lines, i):
+    """i 行目が表の頭の行か（次の行が、枡の数の同じ区切りの行）。"""
+    line = lines[i]
+    return i + 1 < len(lines) and "|" in line and bool(DELIM.match(lines[i + 1].strip())) and len(_cells(lines[i + 1])) == len(_cells(line))
 
 
 def _starts_block(line):
