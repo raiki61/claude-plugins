@@ -522,7 +522,7 @@ class FindClaude(unittest.TestCase):
         self.assertEqual(self.find("2.1.302", "/usr/bin/node"), "")
 
 
-# macOS だけで走らせていたが、CI は tiers を ubuntu と windows でしか回さず、一度も走っていなかった（2026-11-28 の点検の頼み 900eef）。
+# macOS だけで走らせていたが、CI は tiers を ubuntu と windows でしか回さず、一度も走っていなかった（2026-11-28 の点検のタスク 900eef）。
 # 起きた時刻は ps の経過時間（etime）で出すので Linux の ps でも読める。見送るのは bg-count.sh の動かない Windows だけ（下の BgAgentsBornEtime と同じ）
 @unittest.skipIf(os.name == "nt", "bg-count.sh は macOS と Linux だけで動く（Windows の bash は WSL の bash.exe に当たることもある）")
 class BgAgentsBorn(unittest.TestCase):
@@ -583,7 +583,7 @@ class BgPidsNarrowPane(unittest.TestCase):
     """bg-count.sh の bg_pids が、幅の狭いペイン（Claude Code が statusline に渡す COLUMNS が小さい）でも裏のシェルを数える所。"""
 
     def test_a_long_command_line_is_not_cut_by_columns(self):
-        # ps はコマンド行を COLUMNS の幅で切る。幅 86 のペインでは目印の shell-snapshots/snapshot- が切れて 0 本と数えた（頼み 7518c4）。
+        # ps はコマンド行を COLUMNS の幅で切る。幅 86 のペインでは目印の shell-snapshots/snapshot- が切れて 0 本と数えた（タスク 7518c4）。
         # 本物の ps に、長いコマンド行の子を数えさせる（子の bash は、最後の : があるので sleep に置き換わらず、コマンド行が残る）
         script = (sl.ROOT / "statusline" / "bg-count.sh").read_text(encoding="utf-8")
         func = re.search(r"^bg_pids\(\) \{\n.*?^\}\n", script, re.M | re.S).group(0)

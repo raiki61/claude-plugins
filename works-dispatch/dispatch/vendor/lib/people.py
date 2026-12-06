@@ -45,7 +45,7 @@ ASSIGNEES = (f"assignees: {KINDS_FIELD}(first: {ASSIGNEES_FIRST}) "
 # 取り直すときと、種別を使わない問い（/milestone-map は logins と担当者の有無だけを読む）で使う
 LEGACY_ASSIGNEES = f"assignees(first: {ASSIGNEES_FIRST}) {{ totalCount nodes {{ login }} }}"
 # レビューの依頼先。Team は名前（name）でなく org/slug（combinedSlug）で取る。名前は表示用で、GitHub の画面の
-# 依頼先と @ の呼びかけは org/slug（/whose-turn と /catchup で同じ Team が別の字で出ていた。頼み 48676c）。
+# 依頼先と @ の呼びかけは org/slug（/whose-turn と /catchup で同じ Team が別の字で出ていた。タスク 48676c）。
 # Bot には fragment を書かない（requested_person の注を見る）
 REVIEWER = "{ __typename ... on User { login } ... on Team { combinedSlug } }"
 

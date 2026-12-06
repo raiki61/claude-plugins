@@ -41,7 +41,7 @@ find_claude() {
 # ps には -ww を付けて、コマンド行を幅で切らせない。ps はコマンド行を環境変数 COLUMNS の幅で切り（Linux の procps も macOS の ps も）、
 # Claude Code は statusline を走らせる前に COLUMNS を端末の幅にする。幅 86 桁のペインでは行が「…/.claude-p3/shell-snapshots/」で切れて
 # 目印の snapshot- が消え、裏のシェルが走っていても 0 本と数えていた（2026-12-05、my_notes の調べものの部署 3 つで「1 shell still running」
-# なのに印が出ず、herdr が done と出した。頼み 7518c4。設定のフォルダの名前が長いアカウントほど、幅の広いペインでも切れる）。
+# なのに印が出ず、herdr が done と出した。タスク 7518c4。設定のフォルダの名前が長いアカウントほど、幅の広いペインでも切れる）。
 bg_pids() {
   ps -ww -Ao pid=,ppid=,command= | awk -v c="$1" '$2==c && /shell-snapshots\/snapshot-/ && !/herdr:ignore/ {print $1}'
 }
