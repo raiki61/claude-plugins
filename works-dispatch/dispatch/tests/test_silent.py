@@ -13,7 +13,7 @@ import wiring
 import filex
 import gitx
 import terms
-from nodes import bump, clean, tools, wake
+from nodes import clean, tools, wake
 from . import scratch
 
 
@@ -123,19 +123,6 @@ class Schema(unittest.TestCase):
         found, why = tools.find({"担当": {"tools": [tool]}}, "担当", "t")
         self.assertIsNone(found)
         self.assertIn("enum", why)
-
-
-class Bump(unittest.TestCase):
-    def test_version_is_replaced_only_where_it_is_meant(self):
-        text = '{\n  "name": "x",\n  "version": "0.1.0"\n}\n'
-        self.assertEqual(bump._set_version("p.json", text, bump._VERSION, "0.2.0", ["version"]),
-                         '{\n  "name": "x",\n  "version": "0.2.0"\n}\n')
-        # 先に当たる "version" が別の所（依存の版）なら書かずに止める
-        nested = '{\n  "deps": {"version": "1.0.0"},\n  "version": "0.1.0"\n}\n'
-        with self.assertRaises(bump.BumpError):
-            bump._set_version("p.json", nested, bump._VERSION, "0.2.0", ["version"])
-        with self.assertRaises(bump.BumpError):
-            bump._set_version("p.json", '{"name": "x"}', bump._VERSION, "0.2.0", ["version"])
 
 
 class SentTimes(unittest.TestCase):

@@ -25,8 +25,7 @@ import known_keys
 
 MODES = ("ff-after-ci", "pr", "none")
 GATE_CHECK = "check"   # ゲートを CI でなく手元の検証にする印
-BUMPS = ("marketplace",)
-FIELDS = ("mode", "gate", "check", "bump", "main")
+FIELDS = ("mode", "gate", "check", "main")
 FAIL_LINES = 20  # 赤の要点に載せる記録の行数
 ASK_CHARS = 2000  # 部署に渡す文の上限の字数
 
@@ -71,10 +70,10 @@ def _batch(raw, path, problems):
 
 def read_rules(path, role=None, text=None):
     """会社の形のファイルの [land] の表を読み、役 role の [land.roles.<役>] を上に重ねる。text を渡せば、それを中身として読む
-    （tree.read_info が読んだ物。path は注記に出す場所の札）。{mode, gate, check, bump, main, problems}。ファイルが無い・表が
+    （tree.read_info が読んだ物。path は注記に出す場所の札）。{mode, gate, check, main, problems}。ファイルが無い・表が
     無ければ mode は none。queue（メインブランチへ入れる列の置き場。共通の .git の下のフォルダの名前。nodes/landqueue.py）は頂きの [land] にだけ書ける
     （列は clone ごとに 1 つなので、役で替えない）。batch（束の上限。_batch）も同じく頂きの [land] にだけ書ける。"""
-    out = {"mode": "none", "gate": None, "check": None, "bump": None, "main": None, "queue": None, "batch": 1, "after": [],
+    out = {"mode": "none", "gate": None, "check": None, "main": None, "queue": None, "batch": 1, "after": [],
            "problems": []}
     if not path or text is None and not os.path.isfile(path):
         return out
@@ -118,8 +117,6 @@ def read_rules(path, role=None, text=None):
             out["problems"].append(f"{path}: land.gate が check なのに land.check（手元の検証のコマンド）が無い")
         elif out["gate"] != GATE_CHECK and not re.fullmatch(r"[^*]+/\*", out["gate"]):
             out["problems"].append(f"{path}: land.gate は check か、固定の頭の後ろに /* を付けたブランチの形（例 release/*）")
-    if out["bump"] and out["bump"] not in BUMPS:
-        out["problems"].append(f"{path}: land.bump は {'・'.join(BUMPS)} だけ（{out['bump']} は知らない）")
     return out
 
 
@@ -129,10 +126,9 @@ def gate_branch(gate, name, branch):
     return gate.replace("*", part)
 
 
-def rebase_text(branch, main, bump):
-    again = "版は上げずに" if bump else "版を上げ直して"
+def rebase_text(branch, main):
     return (f"メインブランチ {main} が先に進んだので、ブランチ {branch} を入れられなかった。{branch} を origin/{main} の上にリベースし（rebase）、"
-            f"{again} push し直して、--land を打ち直す。")
+            "push し直して、--land を打ち直す。")
 
 
 UNRELEASED = "## [Unreleased]"   # 変更の記録（Keep a Changelog の形）の、まだ版に入れていないセクションの見出し
@@ -141,8 +137,8 @@ UNRELEASED = "## [Unreleased]"   # 変更の記録（Keep a Changelog の形）�
 def resolve_changelog(path):
     """変更の記録（名前が CHANGELOG.md）のぶつかりを、どれも Unreleased のセクションの頭で起きた物なら解いて書き直し、True。
     リベースの途中のぶつかりの印は、<<<<<<< の側がリベースする先（メインブランチと、もうリベースした commit）、>>>>>>> の側が今リベースする commit。
-    部署は版を上げない（版はメインブランチに入れるコマンドが上げる）ので、部署の側の書き足しはいつも Unreleased の頭に在り、メインブランチの側はそこへ
-    ほかの部署の書き足しを入れたか、Unreleased を版の見出しにした。解き方は、部署の側の書き足しを Unreleased のすぐ下に、メインブランチの側を
+    部署は版の見出しを作らない（claude-plugins はプラグインの版を commit の SHA に任せる。docs/adr/0078-plugin-version-is-commit-sha.md）ので、
+    部署の側の書き足しはいつも Unreleased の頭に在り、メインブランチの側はそこへほかの部署の書き足しを入れた。解き方は、部署の側の書き足しを Unreleased のすぐ下に、メインブランチの側を
     その後に置く（2026-10-17 に手で 3 度解いた形）。ほかの所のぶつかり・ほかのファイルは解かない（False。部署の会話に頼む）。"""
     if os.path.basename(path) != "CHANGELOG.md":
         return False
@@ -166,7 +162,7 @@ def resolve_changelog(path):
             return False
         ours = lines[i + 1:mid]
         if any(x.startswith("## [") for x in lines[mid + 1:end]):
-            return False   # 部署の側に版の見出しが在る（部署が版を上げる会社）。ほかの部署の書き足しを部署の版に入れない
+            return False   # 部署の側に版の見出しが在る（版の見出しを書く会社）。ほかの部署の書き足しを部署の版に入れない
         base = next((j for j in range(i + 1, mid) if lines[j].startswith("||||||| ")), None)   # diff3 の形なら共通の祖先を外す
         if base is not None:
             ours = lines[i + 1:base]
@@ -442,7 +438,7 @@ def stacked_text(branch, url, base, main):
 
 
 def stage(source, path, sha, g):
-    """版を上げる commit を作る一時の場所を sha で作る。"""
+    """束で部署のブランチを重ねる一時の場所を sha で作る。"""
     g.add_detached(source, path, sha)
 
 

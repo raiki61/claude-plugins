@@ -245,7 +245,7 @@ def talk_gone(attrs, sessions):
 def copied_from(office, attrs):
     """部署の場所の属性 attrs が、本社の属性 office を git の worktree add が写した物か。git は extensions.worktreeConfig が入って
     いると、作った worktree に元の worktree の config.worktree を写すので、代表の clone から作った worktree（ツールの一時の場所・
-    --land の版を上げる一時の場所・herdr が作る部署の場所）は、作ってから属性を消すか書き直すまで、本社と同じ名前の部署に見える。
+    --land の束の一時の場所・herdr が作る部署の場所）は、作ってから属性を消すか書き直すまで、本社と同じ名前の部署に見える。
     git は中身を出す前に写すので、その間には出し終えるまでの時間が入る（my_notes の写しで出すのに 1.2 秒かかった。2026-10-18 に
     --ask 段取り がツールの一時の場所と本社の「2 つ以上ある」で止まった。タスク番号 596ed5）。名前と役が本社と同じで、部署の立て方が書く
     メインブランチを知った位置（company.base）が無い物を写しとみる。会話の id（company.session）では見ない。本社の窓口が会話を替えると本社の

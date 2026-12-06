@@ -1,31 +1,30 @@
 #!/usr/bin/env python3
 """入口の --land（部署の成果をメインブランチに入れる）の流れ。dispatch.py の一部で、同じ入口の層に置く（ほかの部署と同時に dispatch.py を
-触るぶつかりを減らすため、別のファイルにした）。ノード（nodes/land.py・nodes/bump.py・nodes/clean.py）を並べる順だけを持つ。
+触るぶつかりを減らすため、別のファイルにした）。ノード（nodes/land.py・nodes/clean.py）を並べる順だけを持つ。
 
 順（会社の形の設計 8 章。決まりのフィールドは nodes/land.py の read_rules）:
 1. 部署を名前（属性 company.name。無ければ前の名前 company.former-names）かブランチの名前で探し、会社の形の [land] を、部署の役で読む。取り込み方が none なら何もしない。
 2. pr: 部署のブランチを origin に出し、メインブランチへの PR を出して止める。
 3. ff-after-ci: メインブランチを取り直す。もう入っていれば片付けへ。メインブランチが部署のブランチの祖先でなければ、部署の場所で git でリベースする
    （nodes/land.py の auto_rebase）。機械で解けないぶつかりが残れば、元に戻して部署にリベースを頼んで止める。
-4. 版上げ（bump = "marketplace"）があれば、一時の場所で部署のブランチの先頭の上に版を上げる commit を作る（部署のブランチは動かさない）。
-5. ゲート: CI のブランチの形なら、そのブランチの頭を GitHub Actions の設定が書いていることを確かめ、そのブランチへ候補を push して run を待つ。check なら、手元の検証のコマンドを候補の場所で回す。
-6. 赤なら、部署に失敗の要点を頼む。緑ならメインブランチを取り直し、まだ祖先ならメインブランチを fast-forward して push する（ゲートのブランチは消す）。
+4. ゲート: CI のブランチの形なら、そのブランチの頭を GitHub Actions の設定が書いていることを確かめ、そのブランチへ部署のブランチの先頭を push して run を待つ。check なら、手元の検証のコマンドを部署の場所で回す。
+   版の番号は上げない（プラグインの版は commit の SHA に任せる。claude-plugins の docs/adr/0078-plugin-version-is-commit-sha.md）。
+5. 赤なら、部署に失敗の要点を頼む。緑ならメインブランチを取り直し、まだ祖先ならメインブランチを fast-forward して push する（ゲートのブランチは消す）。
    進んでいれば、同じにリベースしてゲートから回し直す（リベースできなければ部署に頼む）。
-7. 入れたら、畳む部署は --clean と同じ部品（clean.departments・clean.retire）で片付ける。always の部署は残す。片付けられない
+6. 入れたら、畳む部署は --clean と同じ部品（clean.departments・clean.retire）で片付ける。always の部署は残す。片付けられない
    畳む部署（結果報告の直後で会話がまだ止まりきっていない、など）には入れた印（属性 company.landed）を書いて残し、次の --land
    （どの部署でも）が、片付けられる形になっていれば一緒に片付ける。止まるのを待たないのは、こちらから期限を足さないため（D5）。
 
-会社の形の [land] に queue（列の置き場）が有れば、3 のメインブランチの取り直しの直前に列（nodes/landqueue.py）へ申し出て、6 で push し終える
+会社の形の [land] に queue（列の置き場）が有れば、3 のメインブランチの取り直しの直前に列（nodes/landqueue.py）へ申し出て、5 で push し終える
 （か、止まる）まで列の先頭を持つ。同じ clone で同時に打った --land と、同じ列に並ぶほかの処理（my_notes の collect など）は、申し出た順に
 1 本ずつ「リベース → ゲート → push」を通り、互いの push でメインブランチが先に進んでやり直すことが無い。
 
---dry-run（_preview）は 1 の後で分かれ、決まりと、することの見立て（リベースが要るか・入れる commit・上げる版・ゲート・片付け）を
-出すだけにする。何も書かない: メインブランチの先頭は fetch せず origin に問い合わせて読み（ls-remote。手元の ref は変えない）、版は
-一時の場所を作らず、部署の場所で本当の流れと同じ bump.plan を回して見積もり、ゲートに出さず、手元の検証を回さず、
+--dry-run（_preview）は 1 の後で分かれ、決まりと、することの見立て（リベースが要るか・入れる commit・ゲート・片付け）を
+出すだけにする。何も書かない: メインブランチの先頭は fetch せず origin に問い合わせて読み（ls-remote。手元の ref は変えない）、
+ゲートに出さず、手元の検証を回さず、
 部署に知らせを置かず、片付けない。本当の流れが止まる所と、見立てそのものの失敗では 1 を返す。
 """
 
-import datetime
 import json
 import os
 import shutil
@@ -38,7 +37,7 @@ from ports import chat, term
 import config
 import ghx
 import gitx
-from nodes import batch, bump, clean, deliver, land, landqueue, provision, role, tree, wake
+from nodes import batch, clean, deliver, land, landqueue, provision, role, tree, wake
 
 RUN_PAUSE_S = 10  # ゲートのブランチに push した後、run が現れるのを見に行く間
 FAILED = "failed"   # 代表の clone のメインブランチをそろえる git が誤りを返した（gitx.advance_branch の値に並べる、こちらの札）
@@ -56,7 +55,7 @@ def run_check(command, cwd, env=None):
 
 def land_env(tip, key, branch):
     """手元の検証に渡す環境変数（束の設計 5.3）。初見の読み手のゲート（gates の branch-check）が、推し量りより先に使う。
-    tip は文書を読む commit（版上げの前の先頭）、key は前の回の控えの鍵、branch は読み手の記録の帰属を引く部署のブランチ。"""
+    tip は文書を読む commit（部署のブランチの先頭）、key は前の回の控えの鍵、branch は読み手の記録の帰属を引く部署のブランチ。"""
     return {WORKS_LAND_TIP: tip, WORKS_LAND_KEY: key, WORKS_LAND_BRANCH: branch}
 
 
@@ -158,8 +157,7 @@ def _main(cfg, repo, name, ports, rows, reasons, config_path, pause, today, chec
     # gh のアカウントは --task と同じ決め方（dispatch の設定の [[repos]] の gh_user を先に、無ければ会社の形の gh_user）
     repo = repo._replace(gh_user=role.gh_user(repo.gh_user, role.load(info.get("path"), info.get("text")))[0])
     gate = rules["gate"] or "-"
-    print(f"部署 {attrs.get('name') or name}（ブランチ {branch or '-'}）: 取り込み方 {rules['mode']}、ゲート {gate}"
-          + (f"、版上げ {rules['bump']}" if rules["bump"] else ""))
+    print(f"部署 {attrs.get('name') or name}（ブランチ {branch or '-'}）: 取り込み方 {rules['mode']}、ゲート {gate}")
     if rules["mode"] == "none":
         print("取り込みの決まりが none なので、何もしない（会社の形の [land] で決める）")
         return 0
@@ -184,8 +182,6 @@ def _main(cfg, repo, name, ports, rows, reasons, config_path, pause, today, chec
             return _preview(cfg, repo, ports, found, place, attrs.get("name") or name, rules, main, head, rows, reasons,
                             attrs, keep_removal)
         if rules["mode"] == "pr":
-            if rules["bump"]:
-                print("注記: 取り込み方 pr では版を上げない（版上げは PR の側で）")
             url, how, onto = land.offer_pr(source, repo.repo, branch, main, g, ports.gh, env)
             if how == "stacked":
                 print(land.stacked_text(branch, url, onto, main))
@@ -231,24 +227,17 @@ def _main(cfg, repo, name, ports, rows, reasons, config_path, pause, today, chec
         code, head = _batch(run, head, base)
         if code is not None:
             return code
-    stage = tempfile.mkdtemp(prefix="dispatch-land-") if rules["bump"] else None
     try:
-        if stage:
-            land.stage(source, stage, head, g)
-        candidate = _bump(run, head, stage) if stage else head
-        verdict, label, points, ref = _gate(run, head, candidate, stage or path)
-    except (gitx.GitError, ghx.GhError, bump.BumpError, OSError, ValueError) as e:
+        verdict, label, points, ref = _gate(run, head, head, path)
+    except (gitx.GitError, ghx.GhError, OSError, ValueError) as e:
         print(f"止めた: {e}")
         return 1
-    finally:
-        if stage:
-            _unstage(run, stage)
     print(f"ゲート（{label}）: {'緑' if verdict['result'] == 'green' else '赤'}")
     if verdict["result"] == "red":
         print(_ask(ports, place, land.red_text(branch, label, points), config_path))
         return 1
-    code = _publish(run, candidate)
-    return _finish(run, candidate, ref) if code is None else code
+    code = _publish(run, head)
+    return _finish(run, head, ref) if code is None else code
 
 
 def _unstage(run, stage):
@@ -262,24 +251,10 @@ def _unstage(run, stage):
         print(f"注記: 一時のフォルダ {stage} が消えずに残った。手で消す")
 
 
-def _bump(run, head, stage):
-    """版上げの段: 一時の場所 stage（HEAD が head に居る）に版を上げる commit を作る。候補の commit を返す（据え置きが無ければ head）。"""
-    g = run.ports.git
-    got = bump.make(stage, run.today or datetime.date.today().isoformat(), g)
-    if not got["sha"]:
-        print("版の据え置きは無い（版を上げる commit は作らない）")
-        return head
-    print(f"版を上げた: {got['subject']}（commit {got['sha'][:7]}）")
-    for r in got["rows"]:
-        if r.get("why"):
-            print(f"注記: {r['name']} は{r['why']}")
-    return got["sha"]
-
-
 def _gate(run, head, candidate, where, riders=()):
     """ゲートの段: 候補 candidate を、手元の検証なら場所 where で回し、CI のブランチの形ならゲートのブランチに出して run を待つ。
     (結末, ゲートの名前, 失敗の要点, ゲートのブランチ〔手元の検証なら None〕)。手元の検証には、初見の読み手のゲート（gates の branch-check）が
-    文書を読む commit（版上げの前の head）と前の回の控えの鍵と帰属を引くブランチを、環境変数で渡す（束の設計 5.3）。
+    文書を読む commit（head。束なら束ね役の先頭）と前の回の控えの鍵と帰属を引くブランチを、環境変数で渡す（束の設計 5.3）。
     riders は束に乗せた部署のブランチの並び。束なら控えの鍵に束の印を付け、ゲートのブランチの名前を全員のブランチと比べ、
     ゲートのブランチへの push を一時の場所 where から打つ（束の設計 5.2）。"""
     g, rules = run.ports.git, run.rules
@@ -416,15 +391,9 @@ def _look(run, base, only=None):
 
 def _stack(run, head, base, riders, stage):
     """重ねる段（束の設計 4.3）: 一時の場所を束ね役の先頭 head で作り、乗る札のブランチを順に写す。ぶつかる・ほかの部署が入れた行を消す・
-    変更の記録を書いていない札に当たったら、その札を外してそこで閉じる。(重ねた先頭, 乗せた札の並び〔各札に元 original と写し stacked を
-    足す〕)。束ね役が変更の記録を書いていなければ None（束の数 1 の道で、版上げが今と同じに止める）。"""
+    札に当たったら、その札を外してそこで閉じる。(重ねた先頭, 乗せた札の並び〔各札に元 original と写し stacked を足す〕)。"""
     g = run.ports.git
     land.stage(run.source, stage, head, g)
-    if run.rules["bump"]:
-        miss = bump.misses(stage, base, g)
-        if miss:
-            print(f"束: 束ね役のブランチが変更の記録を書いていない（{'・'.join(miss)}）ので、束にせず 1 本で通す")
-            return None
     top, kept = head, []
     for f in riders:
         fork = g.merge_base(stage, f["head"], base) or base
@@ -436,9 +405,6 @@ def _stack(run, head, base, riders, stage):
                 why = f"ほかの部署が入れた行を {len(hits)} 行消す" if hits else None
             except gitx.GitError as e:
                 why = f"書き換えの取り合いを見られない（{e}）"
-        if why is None and run.rules["bump"]:
-            miss = bump.misses(stage, top, g)
-            why = f"変更の記録を書いていない（{'・'.join(miss)}）" if miss else None
         if why:
             if new:
                 land.drop_to(stage, top, g)
@@ -471,23 +437,20 @@ def _sweep_batches(run, base):
 
 
 def _batch_once(run, head, base, riders, stage):
-    """束を 1 回作って回す（重ねる → 版上げ → ゲート → 出す）。(結末, 値)。結末は single（束にしない）・red（赤。束をほどいた）・
+    """束を 1 回作って回す（重ねる → ゲート → 出す）。(結末, 値)。結末は single（束にしない）・red（赤。束をほどいた）・
     gone（乗る札が抜けた。値は残す札の並び）・moved（メインブランチが進んだ。値は新しい先頭）・stop（値は終わりの値）・
     pushed（値は (候補, ゲートのブランチ, 乗せた札の並び)）。"""
     g, queue = run.ports.git, run.hold.queue
     try:
-        got = _stack(run, head, base, riders, stage)
-        if got is None:
-            return "single", None
-        top, kept = got
+        top, kept = _stack(run, head, base, riders, stage)
         if not kept:
             print("束: 乗せられる札が無いので、1 本で通す")
             return "single", None
         landqueue.mark_riders(queue, [f["ticket"] for f in kept], run.name)
         print(f"束: {run.name} と {'・'.join(f['name'] for f in kept)} の {1 + len(kept)} 本を、1 回のゲートで入れる")
-        candidate = _bump(run, top, stage) if run.rules["bump"] else top
+        candidate = top
         verdict, label, points, ref = _gate(run, top, candidate, stage, [f["branch"] for f in kept])
-    except (gitx.GitError, ghx.GhError, bump.BumpError, OSError, ValueError) as e:
+    except (gitx.GitError, ghx.GhError, OSError, ValueError) as e:
         print(f"止めた: {e}")
         return "stop", 1
     print(f"ゲート（{label}）: {'緑' if verdict['result'] == 'green' else '赤'}")
@@ -526,7 +489,7 @@ def _batch_once(run, head, base, riders, stage):
 
 
 def _batch(run, head, base):
-    """束の道（束の設計 4〜8）。列の先頭を取ったこの --land が束ね役になり、後ろに待つ札の部署のブランチを一時の場所に重ねて、1 回の版上げと
+    """束の道（束の設計 4〜8）。列の先頭を取ったこの --land が束ね役になり、後ろに待つ札の部署のブランチを一時の場所に重ねて、1 回の
     ゲートで入れる。束にしない・ほどいたなら (None, head)（呼ぶ側が束の数 1 の道を head で回す）、止まるか入れたなら (終わりの値, head)。"""
     g, queue = run.ports.git, run.hold.queue
     if landqueue.suspects(queue).get(run.branch) == head:
@@ -599,7 +562,7 @@ def _adopt(run, head, base):
         return 1, head
     if new is None:
         print(f"束（束ね役 {leader}）で入った中身の上に、その後の commit を移すとぶつかりが残った（{'・'.join(said)}）。元に戻した")
-        print(_ask(ports, run.place, land.rebase_text(run.branch, run.main, run.rules["bump"]) + f" ぶつかるファイル: {'・'.join(said)}", run.config_path))
+        print(_ask(ports, run.place, land.rebase_text(run.branch, run.main) + f" ぶつかるファイル: {'・'.join(said)}", run.config_path))
         return 1, head
     for n in said:
         print(f"注記: {n}")
@@ -705,7 +668,7 @@ def _rebase_here(ports, place, path, branch, base, main, rules, config_path=None
     マージをできるだけ」）。"""
     if not ports.is_clean(path):
         # ゲートを待つ間に部署の会話が書いた（窓口から打った --land）。書きかけをリベースに巻き込まない
-        print(_ask(ports, place, land.rebase_text(branch, main, rules["bump"]), config_path))
+        print(_ask(ports, place, land.rebase_text(branch, main), config_path))
         return None
     try:
         new, left = land.auto_rebase(path, branch, base, ports.git)
@@ -716,7 +679,7 @@ def _rebase_here(ports, place, path, branch, base, main, rules, config_path=None
               + (f"。注記: {'・'.join(left)}" if left else f"。origin の {branch} にも出した"))
         return new
     print(f"メインブランチ {main} が先に進んでいて、git でリベースするとぶつかりが残った（{'・'.join(left)}）。リベースは元に戻した")
-    print(_ask(ports, place, land.rebase_text(branch, main, rules["bump"]) + f" ぶつかるファイル: {'・'.join(left)}", config_path))
+    print(_ask(ports, place, land.rebase_text(branch, main) + f" ぶつかるファイル: {'・'.join(left)}", config_path))
     return None
 
 
@@ -751,8 +714,6 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
     """--land --dry-run の見立て。本当の流れ（main）と同じ所で止まると見立てたら、同じ終わりの値を返す。"""
     g, branch, path, source = ports.git, place["branch"], place["path"], repo.source
     if rules["mode"] == "pr":
-        if rules["bump"]:
-            print("注記: 取り込み方 pr では版を上げない（版上げは PR の側で）")
         print(f"する事: 部署のブランチ {branch}（{head[:7]}）を origin に push し、メインブランチ {main} への PR を出す"
               "（開いた PR が既に在れば push だけ。マージ先がメインブランチでない開いた PR しか無ければ、push だけして PR は出さずに止める）")
         return 0
@@ -775,7 +736,7 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
     if not (known and g.is_ancestor(source, base, head)):
         print(f"見立て: メインブランチが部署のブランチの祖先でないので、本当に打てば部署の場所で git でリベースしてからゲートに出す（空打ちでは"
               f"リベースしないので、ここで止まる）。機械で解けないぶつかりが残れば、部署に頼む文:\n"
-              f"{land.rebase_text(branch, main, rules['bump'])}")
+              f"{land.rebase_text(branch, main)}")
         return 1
     stop = _overwrite_gate(ports, place, attrs or {}, branch, base, head, keep_removal, dry_run=True)
     if stop is not None:
@@ -784,20 +745,12 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
     try:
         got = g.subjects(source, base, head)
         print(f"入れる commit（{len(got)} 件）:\n" + "\n".join(f"- {c}" for c in got))
-        if rules["bump"]:
-            plan, market = bump.plan(path, g)
-            if plan:
-                print("上げる版: " + " / ".join(f"{r['name']} {r['old']} → {r['new']}（{r['level']}" + (f"。{r['why']}" if r.get("why") else "") + "）"
-                                       for r in plan)
-                      + f" / marketplace {market[0]} → {market[1]}（一時の場所で、部署のブランチの先頭の上に commit を足す）")
-            else:
-                print("上げる版: 無い（版の据え置きが無いので、版を上げる commit は作らない）")
         if rules["gate"] == land.GATE_CHECK:
-            print(f"ゲート: 手元の検証 {rules['check']} を、" + ("版を上げた一時の場所" if rules["bump"] else "部署の場所") + "で回す")
+            print(f"ゲート: 手元の検証 {rules['check']} を部署の場所で回す")
         else:
             ref = _gate_ref(rules["gate"], name, branch, path, (main, branch))
             print(f"ゲート: 候補の commit をブランチ {ref} に push し、その run の結末を待つ（緑ならゲートのブランチを消す）")
-    except (gitx.GitError, bump.BumpError, OSError, ValueError) as e:
+    except (gitx.GitError, OSError, ValueError) as e:
         print(f"止めた: {e}")
         return 1
     print(f"緑なら: メインブランチをもう一度取り直し、まだ祖先ならメインブランチ {main} を候補へ fast-forward して push する。赤なら失敗の要点を部署に頼む")
@@ -858,7 +811,7 @@ def _tidy(cfg, repo, ports, found, path, rows, reasons, landed, dry_run=False):
         later = "入れたブランチは、部署が次のブランチに移った後の --land か --clean --apply が消す"
         if row["branch"]:
             try:
-                # 書くのは部署のブランチの先頭（版を上げる commit はメインブランチの側にだけ在り、部署のブランチの先頭と違う）。
+                # 書くのは部署のブランチの先頭（束で入れたときは、メインブランチの側の写しが部署のブランチの先頭と違う）。
                 # ゲートを待つ間に部署が commit を足していれば、先頭は入れた物に含まれない。書くと、入っていない commit ごとブランチが消える
                 tip = ports.git.rev(path, "HEAD")
                 if ports.git.is_ancestor(path, tip, landed):

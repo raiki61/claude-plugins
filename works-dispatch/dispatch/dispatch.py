@@ -289,7 +289,7 @@ def _parser():
                     "--area-link・--goal-move と一緒に: 結ぶ・移す先の領域")
     ap.add_argument("--area-status", metavar="状態", help="--area-set と一緒に: active・archived")
     ap.add_argument("--detach", action="store_true", help="--board と一緒に: 裏で起動して終わる（記録は ~/.cache/works-dispatch/board.log）")
-    ap.add_argument("--restart", action="store_true", help="--board と一緒に: 同じポートで動いている --board を止めてから起動し直す（版を上げた後など）")
+    ap.add_argument("--restart", action="store_true", help="--board と一緒に: 同じポートで動いている --board を止めてから起動し直す（プラグインを更新した後など）")
     ap.add_argument("--settle", metavar="タスク番号[#番号]", nargs="*", help="持ち主が担当者の未解決の質問を閉じた印をログに残す（結果報告かタスク番号。"
                     "#番号でその結果報告の何番目の問いだけ。--text に訳。--board から消える）")
     ap.add_argument("--before", metavar="日付", help="--settle と一緒に: この日時（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）より前に"

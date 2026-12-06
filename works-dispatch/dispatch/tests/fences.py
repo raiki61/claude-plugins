@@ -56,7 +56,7 @@ WRITES = {
     "reset_keep": {"nodes/provision.py"},
     "drop_stray_upstreams": {"nodes/provision.py"},   # 部署の作業場のブランチの upstream が origin/main などを指していれば外す（タスク 83ef4d）
     "delete_branch": {"nodes/clean.py"},
-    # git: 部署の成果をメインブランチに入れる（ゲートのブランチとメインブランチへ push・ゲートのブランチを消す・手元のメインブランチを fast-forward・版を上げる一時の場所と commit）
+    # git: 部署の成果をメインブランチに入れる（ゲートのブランチとメインブランチへ push・ゲートのブランチを消す・手元のメインブランチを fast-forward・束の一時の場所）
     # tools は機械窓口のツールを origin の既定のブランチの中身で走らせる一時の場所を作って消す
     "push": {"nodes/land.py"},
     # git: メインブランチが先に進んだ部署のブランチを、メインブランチに入れるコマンドがリベースして origin に出す
@@ -72,7 +72,6 @@ WRITES = {
     "advance_branch": {"nodes/land.py"},
     "add_detached": {"nodes/land.py", "nodes/tools.py"},
     "remove_detached": {"nodes/land.py", "nodes/tools.py"},
-    "commit_all": {"nodes/bump.py"},
     "keep_commit": {"nodes/tools.py"},   # 消すツールの場所の、どのブランチにも無い先頭の commit を ref に残す
     # git: 部署の属性（worktree ごとの設定）を書く
     "enable_worktree_config": {"nodes/provision.py"},

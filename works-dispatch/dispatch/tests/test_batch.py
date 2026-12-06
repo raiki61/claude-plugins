@@ -1,7 +1,7 @@
 """束（[land] batch を 2 以上にした会社で、列の先頭の --land が後ろに待つ部署のブランチを重ねて 1 回のゲートで入れる。
-docs/specs/2026-10-26-land-batch-design.md。landing.py・nodes/batch.py・nodes/land.py・nodes/landqueue.py・nodes/bump.py）。
+docs/specs/2026-10-26-land-batch-design.md。landing.py・nodes/batch.py・nodes/land.py・nodes/landqueue.py）。
 
-決めるだけの関数（batch.select・adopt_step・upcoming・finished、bump.added_entries）は表で試す。重ねる・受け取る・ゲートの流れは、git の
+決めるだけの関数（batch.select・adopt_step・upcoming・finished）は表で試す。重ねる・受け取る・ゲートの流れは、git の
 振る舞い（rebase --onto・reset --keep・merge-tree）そのものを見るので、一時のフォルダの本物の git で試す（test_land の World と同じ形）。
 乗る札は、列の置き場に後ろの時刻の札と名乗りを置いて作る（作ったばかりの札はロックが無くても生きていると見る。landqueue.GRACE）。
 """
@@ -16,7 +16,7 @@ import gitx
 import landing
 import landorder
 import wake_hook
-from nodes import batch, bump, land, landqueue
+from nodes import batch, land, landqueue
 
 from .test_land import QUEUE_RULES, LandCase, Ports, World, commit, git, write
 from . import scratch
@@ -62,17 +62,6 @@ class Select(unittest.TestCase):
         self.assertEqual(batch.upcoming([("1", a), ("2", b), ("3", c)], 3, {"feat/b": "x"}), ["1"])
         self.assertEqual(batch.upcoming([("1", a), ("2", b)], 3, {"feat/a": "x"}), ["1"])
         self.assertEqual(batch.upcoming([], 3, {}), [])
-
-
-class AddedEntries(unittest.TestCase):
-    def test_counts_lines_added_under_unreleased(self):
-        before = "# c\n\n## [Unreleased]\n\n- 前から\n\n## [0.1.0]\n"
-        self.assertFalse(bump.added_entries(before, before))
-        self.assertFalse(bump.added_entries(before, before.replace("- 前から\n", "")))
-        self.assertTrue(bump.added_entries(before, before.replace("- 前から\n", "- 前から\n- 前から\n")))   # 同じ字の 2 行目も足した行
-        self.assertTrue(bump.added_entries(None, before))
-        with self.assertRaises(bump.BumpError):
-            bump.added_entries(before, "# c\n")
 
 
 class ReadRules(unittest.TestCase):
