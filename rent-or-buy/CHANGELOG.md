@@ -6,6 +6,10 @@ rent-or-buy（「借りるか買うか」を計算だけで決める Claude Code
 
 ## [Unreleased]
 
+### Fixed
+
+- モジュールの境界の検査（Tach）が `tests/` の中の import 7 件を赤にしていた（CI の Tach の段。タスク 465cc3）。Tach 0.35.3 は `tach.toml` に `exclude` を書かないと `tests/` を外さないので、`tach.toml` に `exclude` を書いて `tests/` と `docs/` などを外した。`tests/` は 2 つのパッケージを両方読む一番上の層で、境界は `tests/test_boundary.py` が見る。判断の出力は変えていない。
+
 ## [0.9.0] - 2026-12-06
 
 ### Added

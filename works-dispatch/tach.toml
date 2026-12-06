@@ -6,8 +6,14 @@
 # 初めの形は 2026-12-06 の import をそのまま写した（タスク 431aaa）。関数の中の import も数える（Tach の既定）。
 # 並びは下の層から上へ（段 N は、段 N より下の置き場だけを読む）。
 # - 芯（taskcore。設計 docs/specs/2026-12-06-task-core-design.md の 7）は芯の外を読まない（depends_on が空）。
-# - dispatch/vendor/ は attention からの写し（scripts/shared-copies.py が見張る）で、向きの対象から外す。tests/ は Tach の既定で外れる。
-#   exclude を書くと既定が置き換わるので、既定の 5 つも並べる。
+# - dispatch/vendor/ はほかの場所からの写し（claude_auth.py の正本はリポジトリ直下の scripts/claude_auth.py、残りは attention。
+#   scripts/shared-copies.py が見張る）。config と limits が import する vendor/claude_auth.py
+#   だけを置き場（vendor.claude_auth。ほかを読まない）に書き、残り（vendor/lib/ と vendor/whose-turn.py。dispatch の .py は import せず、
+#   パスで起動するだけ）は向きの対象から外す。vendor/ をまるごと外すと、claude_auth を読む import が <root>（どの置き場にも入らない物）
+#   への向きになり、root_module = "allow" の下で赤になる（タスク 465cc3）。
+# - tests/ と docs/ は下の exclude で外す。Tach 0.35.3 は tach.toml に exclude を書かないと何も外さない（src/config/project.rs の
+#   exclude は serde の既定の空の並びで、「**/tests」などの 5 つは ProjectConfig の Default の実装でだけ使われ、tach.toml を読むときには
+#   入らない）ので、5 つも並べる。
 #
 # 循環は禁じる（決まり 3）。初めに写した時に在った 2 組は、両方が使う物を移して解いた（タスク 431aaa）:
 # - orders・landing・reorg・wake_hook: 会社と部署の一覧を読む部品を roster へ下ろし、結果報告（--deliver）を delivers へ、
@@ -23,7 +29,8 @@
 #   --init-company）・cleans（--clean）。
 forbid_circular_dependencies = true
 source_roots = ["dispatch"]
-exclude = ["**/tests", "**/docs", "**/*__pycache__", "**/*egg-info", "**/venv", "dispatch/vendor"]
+exclude = ["**/tests", "**/docs", "**/*__pycache__", "**/*egg-info", "**/venv", "dispatch/vendor/lib",
+    "dispatch/vendor/whose-turn.py"]
 # 書いた depends_on のうち使っていない物も赤にする（書いた向きと今の import を揃えたままにする）
 exact = true
 # 置き場に書いていない新しいファイル（<root>）を import したときも赤にする
@@ -98,6 +105,11 @@ depends_on = []
 path = "vscode"
 depends_on = []
 
+# リポジトリ直下の scripts/claude_auth.py の写し（別プロセスの claude を起動するときに認証だけを子の環境へ足す）
+[[modules]]
+path = "vendor.claude_auth"
+depends_on = []
+
 # 段 1
 [[modules]]
 path = "claudex"
@@ -135,7 +147,7 @@ depends_on = ["claudex", "herdr"]
 # 段 3
 [[modules]]
 path = "config"
-depends_on = ["known_keys", "ports"]
+depends_on = ["known_keys", "ports", "vendor.claude_auth"]
 
 [[modules]]
 path = "nodes.clean"
@@ -184,7 +196,7 @@ depends_on = ["filex", "nodes.clean", "nodes.start", "nodes.wake", "ports"]
 
 [[modules]]
 path = "limits"
-depends_on = ["config", "filex", "limits_entry"]
+depends_on = ["config", "filex", "limits_entry", "vendor.claude_auth"]
 
 [[modules]]
 path = "nodes.assign"
