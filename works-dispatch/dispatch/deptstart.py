@@ -266,7 +266,8 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
             # company.pid は --desk だけが本社に書く（--desk は部署の worktree で止まる）ので、部署の場所に在れば写った物。使い直した
             # 場所（前の版で作った PR の作業場など）でも消す（残ると部署が窓口の席と見られ、役の本文を受けない）
             copied = {**provision.copied(office, ports.attrs(prov["path"]), attrs), "pid": None}
-            provision.mark(prov["path"], repo.source, {**copied, **attrs}, ports.git)
+            # 前の回の確認で止まった起動の印は消す（残ると、今から起動する会話もフックが印を見て attach を打ち、この後の attach と重なる）
+            provision.mark(prov["path"], repo.source, {**copied, **attrs, provision.BLOCKED_START: None}, ports.git)
             if not ports.attrs(prov["path"]).get("base"):
                 # この部署がメインブランチを知った位置（ブランチを作ったときの origin のメインブランチ）。--land の書き換えの取り合いのゲートが、ここより後に
                 # ほかの部署が入れた行を、この部署のブランチが消していないかを見る。--land の後は入れた後のメインブランチに進む
@@ -294,6 +295,15 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
         if got["detail"]:
             notes.append(got["detail"])
         result = got["status"]
+        if got["status"] == "blocked":
+            # 確認に答えた後に始まる会話が、この印を見て自分を部署の会話として属性に書き、このペインに attach を打つ
+            # （role_hook.take_seat。2026-12-06、my_notes のタスク 265241）
+            try:
+                provision.mark(prov["path"], repo.source, {provision.BLOCKED_START: json.dumps(
+                    {"pane": pane, "command": row["account"].get("command")}, ensure_ascii=False)}, ports.git)
+                notes.append("確認に答えて始まった会話は、自分を部署の会話として属性に書き、このペインに attach を打つ")
+            except (gitx.GitError, OSError) as e:
+                notes.append(f"確認で止まった起動の印を書けなかった（{e}）。確認に答えて始まった会話は属性に書かれない")
         if got["status"] == "sent":
             talk, why = _started(ports, row["account"].get("config_dir"), a.task, prov["path"], pane)
             if talk is None:
@@ -302,7 +312,8 @@ def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
             else:
                 sid = chat.attach_id(talk)
                 try:
-                    provision.mark(prov["path"], repo.source, {"session": talk["sessionId"], "job": sid}, ports.git)
+                    provision.mark(prov["path"], repo.source, {"session": talk["sessionId"], "job": sid, provision.BLOCKED_START: None},
+                                   ports.git)
                 except (gitx.GitError, OSError) as e:
                     notes.append(f"会話の id を属性に書けなかった（{e}）。--clean がこの部署を片付けない")
                 got = launch.attach(row, pane, sid, ports.term)

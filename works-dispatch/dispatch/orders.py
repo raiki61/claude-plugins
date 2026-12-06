@@ -227,6 +227,29 @@ def _ask(a, ports, cwd, task, sent, goal=None):
         print(f"止めた: {e}")
         return 2
     company, dept, role = target["company"], target["department"], target["role"]
+    sid = chat.session_of(ports.env)
+    # 依頼元の窓は、頼んだ会話の居るペイン（windows.own_pane。環境変数 HERDR_PANE_ID は裏の会話では別のペインを指すことがある）。
+    # Claude Code の外から頼んだ（会話の id が無い）なら、頼んだ会話が無いので窓も記録しない
+    # 会話の一覧に見えなければ、打った会話の部署の場所（own_place。--forward で閉じるタスクと、このタスクの cause・依頼元をそろえる）
+    here = next((s.get("cwd") for items in sessions_.values() for s in items if sid and s.get("sessionId") == sid and s.get("cwd")),
+                None) or convos.own_place(ports, cwd)[0]
+    # 断る検査（領域・目標の結び忘れ）は、どの副作用（会社の形の取り直し・受ける会社のゲート・窓口の名付け・部署を起動する）よりも先に
+    # する（断るタスクは何も変えない。2026-12-06、my_notes のタスク 265241）
+    cause = cause_of(a, here, ports)
+    goal = goal or {}
+    if goal.get("area_required") and not cause and not goal.get("area"):
+        # 領域の付け忘れを止める（設計 docs/specs/2026-12-05-goals-board-design.md の 10）。ログに領域の在る会社のルートのタスクは、
+        # どの領域（終わりの無い分類）の物かを言う。目標（--under）は付けても付けなくてもよい
+        print("\n".join(notes + ["止めた: この会社のログには領域（area の行）が在るので、ルートのタスク（打った場所が受けているタスクが無い）は"
+                                 "領域を付ける。--area <領域>（a- 付きの id か 6 文字か題。--areas で見る）を足して打ち直す。"
+                                 "終わりの有る目標に結ぶなら --under <目標> も足す。合う領域が無ければ --area-add <題> で立てる"]))
+        return 2
+    if goal.get("required") and not goal.get("area_required") and not cause and not goal.get("goal") and not goal.get("single"):
+        # 結び忘れを止める（設計 docs/specs/2026-12-05-goals-board-design.md の 3）。ログに目標の在る会社のルートのタスクは、目標に結ぶか単発と言う
+        print("\n".join(notes + ["止めた: この会社のログには目標（goal の行）が在るので、ルートのタスク（打った場所が受けているタスクが無い）は"
+                                 "目標に結ぶか単発と言う。--under <目標>（g- 付きの id か 6 文字。--goals で見る）で結ぶか、"
+                                 "--single で目標なしのタスクにする"]))
+        return 2
     own = [f"--{k} {v}" for k, v in (("model", getattr(a, "model", None)), ("effort", getattr(a, "effort", None))) if v]
     if dept is not None and own:
         # 部署だけのモデルと effort は立てるときに渡す物。立っている部署のタスクに付けても効かないので、黙って捨てずに止める
@@ -267,12 +290,6 @@ def _ask(a, ports, cwd, task, sent, goal=None):
             return 2
     found_account, found_name = ports.caller(sessions_)
     inbox = deliver.inbox_of(common)
-    sid = chat.session_of(ports.env)
-    # 依頼元の窓は、頼んだ会話の居るペイン（windows.own_pane。環境変数 HERDR_PANE_ID は裏の会話では別のペインを指すことがある）。
-    # Claude Code の外から頼んだ（会話の id が無い）なら、頼んだ会話が無いので窓も記録しない
-    # 会話の一覧に見えなければ、打った会話の部署の場所（own_place。--forward で閉じるタスクと、このタスクの cause・依頼元をそろえる）
-    here = next((s.get("cwd") for items in sessions_.values() for s in items if sid and s.get("sessionId") == sid and s.get("cwd")),
-                None) or convos.own_place(ports, cwd)[0]
     named = a.from_name or roster.place_name(here, sid, ports)
     if not named and sid and not getattr(a, "from_boss", None) and not getattr(a, "tool_boss", None):
         # 会社の形に desk_role が在る会社の本社の会話は、初めて頼むときに窓口に名付ける（reorg.auto_desk。タスク ee7368）
@@ -312,21 +329,6 @@ def _ask(a, ports, cwd, task, sent, goal=None):
     boss = {"ask": ask_id, "boss": name, "boss-account": account, "boss-session": sid,
             "boss-pane": windows.own_pane(here, sid, panes) if sid else None,
             "boss-inbox": deliver.inbox_of(here_common) if here_common else inbox}
-    cause = cause_of(a, here, ports)
-    goal = goal or {}
-    if goal.get("area_required") and not cause and not goal.get("area"):
-        # 領域の付け忘れを止める（設計 docs/specs/2026-12-05-goals-board-design.md の 10）。ログに領域の在る会社のルートのタスクは、
-        # どの領域（終わりの無い分類）の物かを言う。目標（--under）は付けても付けなくてもよい
-        print("\n".join(notes + ["止めた: この会社のログには領域（area の行）が在るので、ルートのタスク（打った場所が受けているタスクが無い）は"
-                                 "領域を付ける。--area <領域>（a- 付きの id か 6 文字か題。--areas で見る）を足して打ち直す。"
-                                 "終わりの有る目標に結ぶなら --under <目標> も足す。合う領域が無ければ --area-add <題> で立てる"]))
-        return 2
-    if goal.get("required") and not goal.get("area_required") and not cause and not goal.get("goal") and not goal.get("single"):
-        # 結び忘れを止める（設計 docs/specs/2026-12-05-goals-board-design.md の 3）。ログに目標の在る会社のルートのタスクは、目標に結ぶか単発と言う
-        print("\n".join(notes + ["止めた: この会社のログには目標（goal の行）が在るので、ルートのタスク（打った場所が受けているタスクが無い）は"
-                                 "目標に結ぶか単発と言う。--under <目標>（g- 付きの id か 6 文字。--goals で見る）で結ぶか、"
-                                 "--single で目標なしのタスクにする"]))
-        return 2
     if goal.get("goal"):
         named_goal = goal.get("title") or goal["goal"]
         notes.append(f"目標『{named_goal}』（{goal['goal']}）の下に結ぶ。報告に「目標『{named_goal}』の下」と添える")
