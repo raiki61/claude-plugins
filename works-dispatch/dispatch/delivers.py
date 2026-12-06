@@ -30,6 +30,7 @@ import todo
 from nodes import deliver, handover, land, provision, tools, tree, wake
 from ports import term
 from taskcore import ledger, remind, states
+from taskcore import questions as Q
 
 
 def forwarded_ask(inbox, ask_id):
@@ -128,6 +129,40 @@ def ledger_asks(attrs, ports, cwd):
             | {i for i, r in view["reminders"].items() if not r["closed"]})
 
 
+def copy_problems(questions, attrs, ports, cwd):
+    """持ち主の問いの写しの検査（タスク 327e3d）。頭書きの [[open]] の of（上へ返す問いの元）を、たどったログで束の id（元の問いの「結果報告の
+    番号#番号」。taskcore/questions.resolve）に引いて questions の中に書き戻し、引けない物と、今のタスク（attrs の ask）の下のタスクの結果報告の
+    閉じていない持ち主の問いのうち、of でも前の結果報告でも指していない物（questions.unlinked）を、止める訳の並びで返す。写して返した問いと元を
+    機械が同じ問いと知らないと、写しを閉じても元が開いたまま --board の回答待ちに残る（guided-resolver の窓口の結果報告 93beed）。--for で
+    回した子の答えを返すときも、attrs の ask は元のタスクなので同じに見る。"""
+    common = ports.git.common_dir(cwd)
+    starts = ([deliver.inbox_of(common)] if common else []) + ([attrs["boss-inbox"]] if attrs.get("boss-inbox") else [])
+    if not starts:
+        return []
+    rows = todo.inboxes_from(starts, ports.git.common_dir)[1]
+    out = []
+    for n, q in enumerate(questions or [], 1):
+        if isinstance(q.get("of"), str) and q["of"].strip():
+            root, why = Q.resolve(rows, q["of"].strip())
+            if why:
+                out.append(f"頭書きの open の {n} 件目の of {q['of'].strip()}: {why}")
+            else:
+                q["of"] = root
+    ask_id = attrs.get("ask")
+    if out or not ask_id:
+        return out
+    view = ledger.build(rows)
+    task = view["tasks"].get(ask_id) or {}
+    below = list(dict.fromkeys((task.get("children") or []) + (task.get("follows") or [])))
+    linked = {q["of"] for q in questions or [] if isinstance(q.get("of"), str)}
+    for g in Q.unlinked(rows, below, ask_id, linked):
+        m = next(m for m in g["members"] if m["ask"] in below)
+        out.append(f"下のタスク {m['ask']} の結果報告 {m['deliver']} の持ち主の問い #{m['n']} が閉じていない（{m['file'] or '要約のファイル不明'}）。"
+                   f"上へ返すなら、その問いを [[open]] に書き、of = \"{m['deliver']}#{m['n']}\" で元を指す（文は書き直してよい）。"
+                   f"自分で答えたか要らなくなったなら、--settle {m['deliver']}#{m['n']} --text <訳> で閉じてから打ち直す")
+    return out
+
+
 def deliver_summary(a, ports, cwd):
     """--deliver。終了の値を返す（2 は要約の項目が足りず送らなかった）。--for <タスク番号> なら、--forward で回して閉じたタスクか、cause
     付きの --ask で回した子のタスクの元のタスクの依頼元へ返し、今受けているタスク（company.ask）は閉じない。"""
@@ -200,6 +235,10 @@ def deliver_summary(a, ports, cwd):
     if bad:
         return refuse(["送らなかった: 要約の頭書き（機械が読むフィールド）か見出しの形が違う"] + [f"  {x}" for x in bad] + [deliver.DELIVER_FORMAT])
     questions = data.get("open")
+    bad = copy_problems(questions, attrs, ports, cwd)   # of を束の id に引くので、要約の本文とログの holders を作るより前に見る
+    if bad:
+        return refuse(["送らなかった: 持ち主の問いの写しを元の問いに結べない（同じ問いを 2 か所で持つと、片方を閉じても片方が残る）"]
+                      + [f"  {x}" for x in bad] + [deliver.DELIVER_FORMAT])
     if questions is not None:
         items[deliver.OPEN] = deliver.render_open(questions)
     review = data.get("review")

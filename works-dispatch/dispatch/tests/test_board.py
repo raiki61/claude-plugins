@@ -29,6 +29,7 @@ from nodes import deliver
 from taskcore import ledger
 from taskcore import goal as G
 from taskcore import area as AR
+from taskcore.questions import asking as questions_asking, resolve as questions_resolve, unlinked as questions_unlinked
 
 A, B = "20261201-000001-aaaaaa", "20261201-000002-bbbbbb"
 D1, D2 = "20261202-000001-111111", "20261202-000002-222222"
@@ -78,6 +79,12 @@ def ask(i, at, company="co", **kw):
 def delivered(i, ask_id, at, holders, file=None):
     return {"id": i, "kind": "deliver", "ask": ask_id, "at": at, "from": {"name": "担当"}, "file": file,
             "holders": [{"holder": h, "ask": None} for h in holders]}
+
+
+def copied(i, ask_id, at, of, file=None, kind=None):
+    """上へ写して返した持ち主の問い 1 件の結果報告（[[open]] の of で元の問いを指した物。holders の of は --deliver が束の id に引いた物）。"""
+    return {"id": i, "kind": "deliver", "ask": ask_id, "at": at, "from": {"name": "窓口"}, "file": file,
+            "holders": [{"holder": kind or CHOOSE, "ask": None, "of": of}]}
 
 
 def gone(i, at, company="co", **kw):
@@ -201,6 +208,76 @@ class Questions(unittest.TestCase):
         self.assertEqual([q["id"] for q in board.pick(qs, B)], [f"{D2}#1"])   # タスク番号なら、その結果報告の問い
         self.assertEqual(board.pick(qs, "ffffff"), [])
         self.assertEqual(board.pick(qs, "#1"), [])
+
+
+class Copies(unittest.TestCase):
+    """上へ写して返した問いと元は 1 つの問い（taskcore.questions.groups）。どこで閉じても全部の画面から消え、回答待ちには 1 か所だけ出る
+    （guided-resolver の窓口の結果報告 93beed が、子の結果報告 738b1a・b40d72 の問いを写して返し、写しを閉じても元が残った。タスク 327e3d）。"""
+
+    C1, C2, C3 = rid(201), rid(202), rid(203)        # 子・窓口・相談のタスク（C1 の親が C2、C2 の親が C3）
+    E1, E2, E3 = rid(301), rid(302), rid(303)        # それぞれの結果報告
+
+    def rows(self, *more):
+        return ledger.merge([ask(self.C3, 1), ask(self.C2, 2, cause=self.C3), ask(self.C1, 3, cause=self.C2),
+                             delivered(self.E1, self.C1, 4, [CHOOSE], "/co/.git/company/inbox/e1.md"),
+                             copied(self.E2, self.C2, 5, f"{self.E1}#1", "/co/.git/company/inbox/e2.md"), *more])
+
+    def qs(self, rows):
+        return board.questions(rows, ledger.build(rows), read=lambda _: None)
+
+    def test_a_copy_and_its_original_are_one_question_held_by_the_top_copy(self):
+        rows = self.rows()
+        (q,) = self.qs(rows)
+        self.assertEqual((q["id"], q["ask"], q["deliver"], q["since"]), (f"{self.E1}#1", self.C2, self.E2, 4))
+        self.assertEqual([m["deliver"] for m in q["members"]], [self.E1, self.E2])
+        got = asks_of(run(rows))
+        self.assertEqual(ids(run(rows)["turn"]["asks"]), [self.C2])   # 回答待ちには写しの側の 1 か所だけ
+        self.assertEqual(got[self.C1]["own"], "completed")
+        self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
+
+    def test_settling_the_copy_closes_the_original_and_the_other_way(self):
+        for closed in ((self.E2, self.C2), (self.E1, self.C1)):
+            rows = self.rows({"id": rid(401), "kind": board.SETTLED, "at": 9, "deliver": closed[0], "ask": closed[1], "n": None})
+            (q,) = self.qs(rows)
+            self.assertEqual(q["settled"], 9, closed)
+            self.assertEqual(run(rows)["turn"]["asks"], [], closed)
+            self.assertNotIn(self.C1, questions_asking(rows), closed)
+
+    def test_three_levels_of_copies_point_at_the_bottom_and_close_together(self):
+        rows = self.rows(copied(self.E3, self.C3, 6, f"{self.E1}#1"))
+        (q,) = self.qs(rows)
+        self.assertEqual((q["ask"], [m["deliver"] for m in q["members"]]), (self.C3, [self.E1, self.E2, self.E3]))
+        self.assertEqual(ids(run(rows)["turn"]["asks"]), [self.C3])
+        for target in (self.E1, self.E2[-6:], self.C3):   # どの段の番号でも同じ束に当たる
+            self.assertEqual([x["id"] for x in board.pick(self.qs(rows), target)], [f"{self.E1}#1"], target)
+        rows = rows + [{"id": rid(402), "kind": board.SETTLED, "at": 9, "deliver": self.E2, "ask": self.C2, "n": None}]
+        self.assertEqual([x["settled"] for x in self.qs(rows)], [9])
+        self.assertEqual(run(rows)["turn"]["asks"], [])
+
+    def test_a_copy_whose_original_is_in_an_unread_ledger_still_groups_with_its_siblings(self):
+        far = "20261101-000000-ffffff#1"
+        rows = ledger.merge([ask(self.C2, 2), ask(self.C3, 1), copied(self.E2, self.C2, 5, far), copied(self.E3, self.C3, 6, far)])
+        (q,) = self.qs(rows)
+        self.assertEqual((q["id"], q["ask"]), (far, self.C3))
+
+    def test_resolve_follows_a_copy_down_to_its_original(self):
+        rows = self.rows()
+        self.assertEqual(questions_resolve(rows, f"{self.E2[-6:]}"), (f"{self.E1}#1", None))
+        self.assertEqual(questions_resolve(rows, self.C1), (f"{self.E1}#1", None))
+        self.assertIn("無い", questions_resolve(rows, "ffffff")[1])
+        two = ledger.merge(rows + [delivered(rid(305), rid(205), 7, [CHOOSE, CONFIRM]), ask(rid(205), 6)])
+        self.assertIn("#番号で何番目か", questions_resolve(two, rid(305))[1])
+        self.assertEqual(questions_resolve(two, rid(305) + "#2"), (rid(305) + "#2", None))
+
+    def test_unlinked_finds_a_childs_open_question_not_pointed_at(self):
+        rows = ledger.merge([ask(self.C2, 2), ask(self.C1, 3, cause=self.C2), delivered(self.E1, self.C1, 4, [CHOOSE])])
+        (g,) = questions_unlinked(rows, [self.C1], self.C2, set())
+        self.assertEqual(g["id"], f"{self.E1}#1")
+        self.assertEqual(questions_unlinked(rows, [self.C1], self.C2, {f"{self.E1}#1"}), [])   # of で指した
+        settled = rows + [{"id": rid(403), "kind": board.SETTLED, "at": 5, "deliver": self.E1, "ask": self.C1, "n": None}]
+        self.assertEqual(questions_unlinked(settled, [self.C1], self.C2, set()), [])   # 自分で答えて閉じた
+        again = self.rows()   # 同じタスクの前の結果報告が指していれば、打ち直し（--again）では指さなくてよい
+        self.assertEqual(questions_unlinked(again, [self.C1], self.C2, set()), [])
 
 
 class States(unittest.TestCase):
@@ -682,7 +759,7 @@ class Settle(unittest.TestCase):
             deliver.log(str(self.inbox), r)
 
     def call(self, **kw):
-        a = argparse.Namespace(**{"settle": None, "before": None, "text": None, "dry_run": False, **kw})
+        a = argparse.Namespace(**{"settle": None, "before": None, "text": None, "dry_run": False, "copies": False, **kw})
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = board.settle(a, self.ports, str(self.root))
@@ -713,6 +790,63 @@ class Settle(unittest.TestCase):
         got = self.settled()
         self.assertEqual([(r["deliver"], r["n"]) for r in got], [(D1, None)])   # 結果報告の問いを全部閉じるなら n は無し
         self.assertNotIn("why", got[0])
+
+    def copies(self):
+        """子 C1 の結果報告 E1 の問いを、窓口 C2（E2）と相談 C3（E3）が of で写して上へ返した 3 段。E1 は別の会社の受信箱に在る。"""
+        other = pathlib.Path(self.tmp.name, "other", ".git", "company", "inbox")
+        other.mkdir(parents=True)
+        C1, C2, C3, E1, E2, E3 = rid(201), rid(202), rid(203), rid(301), rid(302), rid(303)
+        deliver.log(str(other), ask(C1, 10, company="other"))   # 向こうのログ（--settle は元の結果報告の在る受信箱に書く）
+        for r in (ask(C3, 10), ask(C2, 11, cause=C3), ask(C1, 12, cause=C2, company="other"),
+                  delivered(E1, C1, 200, [CHOOSE], str(other / "e1.md")),
+                  copied(E2, C2, 300, f"{E1}#1", str(self.inbox / "e2.md")), copied(E3, C3, 400, f"{E1}#1", str(self.inbox / "e3.md"))):
+            deliver.log(str(self.inbox), r)
+        return other, (E1, E2, E3), (C1, C2, C3)
+
+    def test_settling_any_copy_closes_the_original_and_every_copy(self):
+        other, (E1, E2, E3), _ = self.copies()
+        rc, out = self.call(settle=[E2[-6:]], text="写しで答えた")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("写しと元を一緒に閉じた", out)
+        self.assertEqual(sorted((r["deliver"], r["n"], r["why"]) for r in self.settled()), [(E2, None, "写しで答えた"), (E3, None, "写しで答えた")])
+        there = [r for r in deliver.records(str(other)) if r.get("kind") == board.SETTLED]
+        self.assertEqual([(r["deliver"], r["n"]) for r in there], [(E1, None)])
+        self.assertIn("もう閉じている", self.call(settle=[E1])[1])
+        self.assertIn("もう閉じている", self.call(settle=[E3])[1])
+
+    def test_settling_the_original_closes_the_copies(self):
+        other, (E1, E2, E3), (C1, _, _) = self.copies()
+        rc, out = self.call(settle=[C1])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(sorted(r["deliver"] for r in self.settled()), [E2, E3])
+        self.assertEqual([r["deliver"] for r in deliver.records(str(other)) if r.get("kind") == board.SETTLED], [E1])
+
+    def test_copies_closes_the_open_original_of_an_answered_copy(self):
+        """of の無かった頃の写し: 窓口 C2 が子 C1 の問いを指さずに写して返し（E2）、持ち主が E2 を閉じた。元の E1 が開いたまま残る。"""
+        C1, C2, E1, E2, E4 = rid(211), rid(212), rid(311), rid(312), rid(314)
+        for r in (ask(C2, 10), ask(C1, 11, cause=C2), delivered(E1, C1, 200, [CHOOSE]), delivered(E2, C2, 300, [CONFIRM]),
+                  {"id": rid(401), "kind": board.SETTLED, "at": 350, "deliver": E2, "ask": C2, "n": None},
+                  delivered(E4, C1, 500, [CHOOSE])):   # 写しの後に届いた子の問いは写しでない（拾わない）
+            deliver.log(str(self.inbox), r)
+        rc, out = self.call(settle=[], copies=True, dry_run=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(E1, out)
+        self.assertNotIn(E4, out)
+        self.assertIn("全 1 件", out)
+        self.assertEqual([r["deliver"] for r in self.settled()], [E2])
+        self.call(settle=[], copies=True)
+        got = [r for r in self.settled() if r["deliver"] != E2]
+        self.assertEqual([(r["deliver"], r["n"], r["why"]) for r in got], [(E1, None, board.COPIES_WHY.format(E2))])
+        self.assertIn("閉じる問いは無い", self.call(settle=[], copies=True)[1])
+
+    def test_copies_leaves_an_open_copy_made_with_of_after_the_answered_delivery(self):
+        """C2 の E2 を閉じた後に、C2 が子 C1 の問いを of で写して E5 で返した（まだ開いている）。--copies は拾わない。"""
+        C1, C2, E1, E2, E5 = rid(221), rid(222), rid(321), rid(322), rid(325)
+        for r in (ask(C2, 10), ask(C1, 11, cause=C2), delivered(E1, C1, 200, [CHOOSE]), delivered(E2, C2, 300, [CONFIRM]),
+                  {"id": rid(402), "kind": board.SETTLED, "at": 350, "deliver": E2, "ask": C2, "n": None},
+                  copied(E5, C2, 500, f"{E1}#1")):
+            deliver.log(str(self.inbox), r)
+        self.assertIn("閉じる問いは無い", self.call(settle=[], copies=True)[1])
 
     def test_it_refuses_unknown_targets_and_missing_arguments(self):
         self.assertEqual(self.call(settle=["ffffff"])[0], 2)

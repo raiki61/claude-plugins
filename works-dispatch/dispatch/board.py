@@ -14,8 +14,10 @@
 （files_of）。外へは何も送らない。同じポートで動いていれば URL を出して終わる。--detach は裏で起動して終わる。
 --restart は動いている --board（ps でコマンドを確かめた物だけ）を止めてから起動し直す。
 
---settle <タスク番号>[#番号] … / --settle --before <日付>: 持ち主が担当者の未解決の質問を閉じた印（種類 settled の行）を、その結果報告の
-置き場の受信箱のログに書く。--text に訳。ログは書き換えず、行を足すだけ。
+--settle <タスク番号>[#番号] … / --settle --before <日付> / --settle --copies: 持ち主が担当者の未解決の質問を閉じた印（種類 settled の行）を、
+その結果報告の置き場の受信箱のログに書く。--text に訳。ログは書き換えず、行を足すだけ。上へ返した写し（結果報告の [[open]] の of で元の問いを
+指した物）と元は 1 つの問いとして束ね（taskcore.questions.groups）、どれを閉じても束の全部の結果報告に印を書く。--copies は、of の無かった頃に
+写して返した問いのうち、写しの側だけ閉じて元の側が開いたまま残った物を拾って閉じる（taskcore.questions.stale_copies）。
 """
 
 import http.server
@@ -361,22 +363,34 @@ def serve(a, ports, cwd):
     return 0
 
 
+def below_of(view):
+    """タスク番号 → そのタスクの木の下（子と続き）の番号の並び。写しの検査（taskcore.questions.unlinked・stale_copies）に渡す。"""
+    return lambda i: list(dict.fromkeys(((view["tasks"].get(i) or {}).get("children") or [])
+                                        + ((view["tasks"].get(i) or {}).get("follows") or [])))
+
+
+COPIES_WHY = "写しの結果報告 {} の問いを閉じた後に、元の側が開いたまま残っていた（--settle --copies）"
+
+
 def settle(a, ports, cwd):
-    """--settle。終了の値を返す。"""
+    """--settle。終了の値を返す。写しで束ねた問い（taskcore.questions.groups。元と、of で元を指した写し）は、どれを指しても束の全部
+    （元と写しの各々の結果報告）に閉じた印を書く。"""
     common = ports.git.common_dir(cwd)
     if not common:
         print(f"止めた: {cwd} が git でないので、受信箱が決まらない（会社の本社か部署の場所から打つ）")
         return 2
-    if not a.settle and not a.before:
-        print("止めた: 閉じる問いの番号（結果報告かタスク番号。何番目かは #番号）か、--before <日付> を付ける")
+    copies = getattr(a, "copies", False)
+    if not a.settle and not a.before and not copies:
+        print("止めた: 閉じる問いの番号（結果報告かタスク番号。何番目かは #番号）か、--before <日付> か、--copies を付ける")
         return 2
     _, rows = todo.inboxes_from([deliver.inbox_of(common)], ports.git.common_dir)
     view = ledger.build(rows)
     qs = questions(rows, view, read=lambda _: None)   # 閉じるのに問いの字は要らない（数だけ holders から）
-    chosen = {}
+    chosen, whys = {}, {}
     for target in a.settle or []:
         got = pick(qs, target)
-        ids = {q["deliver"] for q in got}
+        hit = Q.hit(target.partition("#")[0].strip())
+        ids = {m["deliver"] for q in got for m in q["members"] if hit(m["deliver"]) or hit(m["ask"])}   # 番号が当たった結果報告（束の代表でなく）
         if len(ids) > 1:
             print(f"止めた: {target} に当たる結果報告が {len(ids)} 件ある（長いタスク番号で渡す）: {'・'.join(sorted(ids))}")
             return 2
@@ -393,28 +407,43 @@ def settle(a, ports, cwd):
             print(f"止めた: --before {a.before} を日時に読めない（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）")
             return 2
         chosen.update({q["id"]: q for q in qs if not q["settled"] and G.stamp(q["since"]) < cut})
+    if copies:
+        found = Q.stale_copies(rows, below_of(view))
+        for q in qs:
+            if q["id"] in found and q["id"] not in chosen:
+                chosen[q["id"]] = q
+                whys[q["id"]] = COPIES_WHY.format(found[q["id"]])
     if not chosen:
         print("閉じる問いは無い")
         return 0
-    groups = {}
+    marks = {}   # 結果報告の番号 → {"ask", "file", "n": {番号}, "why"}（束の元と写しの全部）
     for q in chosen.values():
-        groups.setdefault(q["deliver"], []).append(q)
-    whole = {d: len(v) == sum(1 for q in qs if q["deliver"] == d) for d, v in groups.items()}
+        for m in q["members"]:
+            got = marks.setdefault(m["deliver"], {"ask": m["ask"], "file": m["file"], "n": set(), "why": whys.get(q["id"])})
+            got["n"].add(m["n"])
+    count = {}
+    for q in qs:
+        for m in q["members"]:
+            count[m["deliver"]] = count.get(m["deliver"], 0) + 1
+    whole = {d: len(v["n"]) == count.get(d, 0) for d, v in marks.items()}
+    linked = sum(1 for q in chosen.values() if len(q["members"]) > 1)
     if a.dry_run:
-        for d, v in groups.items():
-            print(f"閉じる: 結果報告 {d}（タスク {v[0]['ask']}）の持ち主の問い " + ("全部" if whole[d] else "・".join(f"#{q['n']}" for q in v)))
-        print(f"全 {len(chosen)} 件")
+        for d, v in marks.items():
+            print(f"閉じる: 結果報告 {d}（タスク {v['ask']}）の持ち主の問い " + ("全部" if whole[d] else "・".join(f"#{n}" for n in sorted(v["n"])))
+                  + (f"（{v['why']}）" if v["why"] else ""))
+        print(f"全 {len(chosen)} 件" + (f"（うち {linked} 件は写しと元を一緒に閉じる）" if linked else ""))
         return 0
     here = deliver.inbox_of(common)
     sid = chat.session_of(ports.env)
     why = " ".join((a.text or "").split())
-    for d, v in groups.items():
-        place = os.path.dirname(v[0]["file"] or "")
+    for d, v in marks.items():
+        place = os.path.dirname(v["file"] or "")
         inbox = place if place and os.path.isfile(os.path.join(place, deliver.LOG)) else here
-        row = {"id": deliver.new_id(ports.now()), "kind": SETTLED, "at": ports.now(), "deliver": d, "ask": v[0]["ask"],
-               "n": None if whole[d] else sorted(q["n"] for q in v), "from": {"session": sid, "place": cwd}}
-        if why:
-            row["why"] = why
+        row = {"id": deliver.new_id(ports.now()), "kind": SETTLED, "at": ports.now(), "deliver": d, "ask": v["ask"],
+               "n": None if whole[d] else sorted(v["n"]), "from": {"session": sid, "place": cwd}}
+        if why or v["why"]:
+            row["why"] = why or v["why"]
         deliver.log(inbox, row)
-    print(f"閉じた: 持ち主の問い {len(chosen)} 件（結果報告 {len(groups)} 件）。--board のページから消える")
+    print(f"閉じた: 持ち主の問い {len(chosen)} 件（結果報告 {len(marks)} 件"
+          + (f"。うち {linked} 件は写しと元を一緒に閉じた" if linked else "") + "）。--board のページから消える")
     return 0

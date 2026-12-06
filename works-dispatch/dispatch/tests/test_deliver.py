@@ -210,6 +210,16 @@ class Holders(unittest.TestCase):
         self.assertEqual(deliver.open_holders(deliver.render_open(qs)), deliver.holders_of(qs))
         self.assertEqual(deliver.open_holders(deliver.render_open([])), [])
 
+    def test_of_is_only_for_owner_questions_in_a_delivery(self):
+        q = {"question": "選ぶ", "holder": "owner:choose", "of": "738b1a#1"}
+        self.assertEqual(deliver.front_problems({"open": [q]}, deliver.DELIVER_FIELDS), [])
+        self.assertIn("of があるが、holder が", deliver.front_problems({"open": [{**q, "holder": "20261018-120448-b6778d"}]},
+                                                                      deliver.DELIVER_FIELDS)[0])
+        self.assertIn("of は、元の問い", deliver.front_problems({"open": [{**q, "of": "あの問い"}]}, deliver.DELIVER_FIELDS)[0])
+        self.assertIn("知らないフィールド「of」", deliver.front_problems({"title": "t", "open": [q]}, deliver.ASK_FIELDS)[0])
+        self.assertEqual(deliver.front_problems({"open": [{**q, "holder": 5}]}, deliver.DELIVER_FIELDS),
+                         ["頭書きの open の 1 件目の holder は文字列にする"])   # 文字列でない holder で落ちない
+
     def test_an_ask_title_comes_from_the_front_matter_or_a_one_line_body(self):
         self.assertEqual(deliver.ask_title_of('+++\ntitle = "題"\n+++\n## 困りごと\n本文'), "題")
         self.assertEqual(deliver.ask_title_of("直して"), "直して")
@@ -1786,6 +1796,32 @@ class Flow(FlowWorld, unittest.TestCase):
             self.assertEqual(rc, 2, out)
             self.assertIn(f"担当者の番号 {holder} は", out)
             self.assertEqual(self.prompts(), [])
+
+    def test_a_childs_open_owner_question_must_be_pointed_at_or_settled_before_delivering(self):
+        # 下のタスクの持ち主の問いを指さずに写して上へ返すと、写しを閉じても元が回答待ちに残った（guided-resolver の窓口の結果報告 93beed。タスク 327e3d）
+        summary = self.ask_then_summary(GOOD)
+        mine = self.g.worktree_attrs(self.place)["ask"]
+        child, theirs = "20261205-221356-039cdf", "20261205-221630-738b1a"
+        deliver.log(self.inbox, {"id": child, "kind": "ask", "at": 1, "status": "sent", "cause": mine, "to": {"name": "x"}})
+        deliver.log(self.inbox, {"id": theirs, "kind": "deliver", "ask": child, "at": 2, "from": {"name": "x"}, "file": None,
+                                 "holders": [{"holder": deliver.OWNER_KEYS["owner:choose"], "ask": None}]})
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 2, out)
+        self.assertIn(f"結果報告 {theirs} の持ち主の問い #1 が閉じていない", out)
+        self.assertIn(f'of = "{theirs}#1"', out)
+        self.assertEqual(self.prompts(), [])
+        pathlib.Path(summary).write_text(GOOD.replace("open = []", '[[open]]\nquestion = "A か B か"\nholder = "owner:choose"\nof = "738b1a#2"'),
+                                         encoding="utf-8")
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 2, out)   # 元に無い番号は引けない
+        self.assertIn("#2 が無い", out)
+        pathlib.Path(summary).write_text(GOOD.replace("open = []", '[[open]]\nquestion = "A か B か"\nholder = "owner:choose"\nof = "738b1a"'),
+                                         encoding="utf-8")
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 0, out)
+        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and r.get("ask") == mine]
+        self.assertEqual(row["holders"], [{"holder": deliver.OWNER_KEYS["owner:choose"], "ask": None, "of": f"{theirs}#1"}])
+        self.assertIn(f"（元の問い: {theirs}#1）", pathlib.Path(row["file"]).read_text(encoding="utf-8"))
 
     def test_deliver_stops_free_text_open_questions_and_text_before_the_first_heading(self):
         for text, said in ((GOOD + "\n## 未解決の質問\nなし\n", "頭書きの [[open]] に 1 件ずつ書く"),

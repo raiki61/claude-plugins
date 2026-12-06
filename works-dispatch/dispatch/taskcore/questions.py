@@ -36,17 +36,18 @@ def settled_of(rows):
 
 
 def _owner_rows(rows):
-    """持ち主の問いを持つ結果報告の行と、その問いの種類の並び [(行, [choose か confirm])]。本物の結果報告（失敗の行と、待ち受けへの知らせを
-    除く）で、同じ番号の行は最初の 1 つだけ（2 つのログに在っても 1 度だけ数える）。"""
+    """持ち主の問いを持つ結果報告の行と、その問いの並び [(行, [(choose か confirm, 元の問い〔holders の of〕か None)])]。本物の結果報告（失敗の行と、
+    待ち受けへの知らせを除く）で、同じ番号の行は最初の 1 つだけ（2 つのログに在っても 1 度だけ数える）。"""
     seen, out = set(), []
     for r in rows:
         if r.get("kind") != "deliver" or isinstance(r.get("to"), str) or r.get("status") == "failed" \
                 or not isinstance(r.get("holders"), list) or not r.get("id") or r["id"] in seen:
             continue
-        kinds = [OWNER[h.get("holder")] for h in r["holders"] if isinstance(h, dict) and OWNER.get(h.get("holder"))]
-        if kinds:
+        owned = [(OWNER[h.get("holder")], h.get("of") if isinstance(h.get("of"), str) and h.get("of") else None)
+                 for h in r["holders"] if isinstance(h, dict) and OWNER.get(h.get("holder"))]
+        if owned:
             seen.add(r["id"])
-            out.append((r, kinds))
+            out.append((r, owned))
     return out
 
 
@@ -54,45 +55,150 @@ def _settled(mark, n):
     return min((t for t in (mark["all"], mark["n"].get(n)) if t is not None), default=None)
 
 
+def groups(rows):
+    """持ち主の問いを、同じ問いの写し（結果報告の [[open]] の of で元の問いを指した物）ごとに束ねた並び。1 つの束が 1 つの問いで、
+    id は元の問い（一番下の結果報告の「結果報告の番号#番号」。番号は、その結果報告の持ち主の問いを書かれた順に 1 から数えた物で、
+    --settle の #番号と同じ）。members は束に入る問いの並び（元と写し。時刻の順）で、各々 {"key", "deliver", "ask", "n", "kind", "at",
+    "file", "row"}。settled は、束のどれかを閉じた一番早い時刻（元と写しのどこで閉じても、束の全部が閉じる）か None。rep は持ち主に
+    出す代表（一番遅く届いた問い。上へ返した一番上の写しで、持ち主はそのタスクの問いとして見る）。of の指す先がたどったログに無ければ、
+    of の字をそのまま束の id にする（元が別の会社のログに在って読めなくても、写しどうしは同じ束に入る）。"""
+    settled, members, link = settled_of(rows), [], {}
+    for r, owned in _owner_rows(rows):
+        mark = settled.get(r["id"], {"all": None, "n": {}})
+        for n, (kind, of) in enumerate(owned, 1):
+            key = f"{r['id']}#{n}"
+            members.append({"key": key, "deliver": r["id"], "ask": r.get("ask"), "n": n, "kind": kind, "at": r.get("at"),
+                            "file": r.get("file"), "row": r, "closed": _settled(mark, n)})
+            if of:
+                link[key] = of
+
+    def root(key):
+        seen = set()
+        while key in link and key not in seen:   # 輪（壊れたログ）は 1 度たどった所で止める
+            seen.add(key)
+            key = link[key]
+        return key
+    out = {}
+    for m in members:
+        out.setdefault(root(m["key"]), []).append(m)
+    got = []
+    for gid, ms in out.items():
+        ms.sort(key=lambda m: (_stamp(m["at"]), m["key"]))
+        closed = min((m["closed"] for m in ms if m["closed"] is not None), default=None)
+        got.append({"id": gid, "members": ms, "rep": ms[-1], "settled": closed})
+    return got
+
+
+def _stamp(at):
+    return at if isinstance(at, (int, float)) else 0
+
+
 def asking(rows):
     """閉じていない持ち主の問いが在るタスクの番号の集まり。行だけで決まる（問いの数はログの holders の数）ので、要約のファイルを読まない。
-    --todo の開いているか（ledger.build）と --board の入力待ち（views.states）が同じ答えを出すのに使う（設計 6 の 5）。"""
-    settled = settled_of(rows)
-    return {r.get("ask") for r, kinds in _owner_rows(rows)
-            if any(_settled(settled.get(r["id"], {"all": None, "n": {}}), n) is None for n in range(1, len(kinds) + 1))}
+    --todo の開いているか（ledger.build）と --board の入力待ち（views.states）が同じ答えを出すのに使う（設計 6 の 5）。写しで束ねた問いは、
+    束の代表（groups の rep。上へ返した一番上の写し）のタスクだけが持つ（同じ問いを 2 つのタスクの回答待ちに出さない）。"""
+    return {g["rep"]["ask"] for g in groups(rows) if g["settled"] is None}
 
 
 def questions(rows, view, owner_qs):
-    """結果報告の未解決の質問のうち、担当者が持ち主の物の並び（閉じた物も含む。各々に settled〔閉じた時刻か None〕）。1 つの結果報告の行が
-    2 つのログに在っても 1 度だけ数える。問いの字は owner_qs（要約のファイルのパス → [(choose か confirm, 問い)] か、読めなければ None。流れの board.py が渡す）で引き、
-    読めないか数がログの holders と合わなければ None。"""
-    settled, out = settled_of(rows), []
-    for r, kinds in _owner_rows(rows):
-        qs = owner_qs(r.get("file"))
-        if qs is None or len(qs) != len(kinds):
-            qs = [(k, None) for k in kinds]
-        task = view["tasks"].get(r.get("ask")) or {}
-        company = (task.get("to") or {}).get("company") or company_of_file(r.get("file"))
-        mark = settled.get(r["id"], {"all": None, "n": {}})
-        for n, (kind, question) in enumerate(qs, 1):
-            out.append({"id": f"{r['id']}#{n}", "deliver": r["id"], "n": n, "kind": kind, "ask": r.get("ask"),
-                        "company": company, "who": (r.get("from") or {}).get("name") if isinstance(r.get("from"), dict) else None,
-                        "title": task.get("title"), "text": question, "since": r.get("at"), "file": r.get("file"),
-                        "settled": _settled(mark, n)})
+    """持ち主の問いの並び（閉じた物も含む。各々に settled〔閉じた時刻か None〕）。1 つの束（groups。元と、of で指した写し）を 1 件にし、
+    ask・deliver・n・text は代表（rep）の物、id は束の id（元の問い）、since は束で一番早く届いた時刻、members は束の全部の問い
+    （{"deliver", "ask", "n", "file"}。--settle が全部に閉じた印を書く）。1 つの結果報告の行が 2 つのログに在っても 1 度だけ数える。問いの字は
+    owner_qs（要約のファイルのパス → [(choose か confirm, 問い)] か、読めなければ None。流れの board.py が渡す）で引き、読めないか数が
+    ログの holders と合わなければ None。"""
+    out, texts = [], {}
+
+    def text_of(m):
+        path = m["file"]
+        if path not in texts:
+            texts[path] = owner_qs(path)
+        qs = texts[path]
+        return qs[m["n"] - 1][1] if qs is not None and len(qs) == len(_owned(m["row"])) else None
+    for g in groups(rows):
+        rep = g["rep"]
+        task = view["tasks"].get(rep["ask"]) or {}
+        company = (task.get("to") or {}).get("company") or company_of_file(rep["file"])
+        row = rep["row"]
+        out.append({"id": g["id"], "deliver": rep["deliver"], "n": rep["n"], "kind": rep["kind"], "ask": rep["ask"],
+                    "company": company, "who": (row.get("from") or {}).get("name") if isinstance(row.get("from"), dict) else None,
+                    "title": task.get("title"), "text": text_of(rep), "since": g["members"][0]["at"], "file": rep["file"],
+                    "settled": g["settled"],
+                    "members": [{"deliver": m["deliver"], "ask": m["ask"], "n": m["n"], "file": m["file"]} for m in g["members"]]})
     return out
+
+
+def _owned(row):
+    return [h for h in row["holders"] if isinstance(h, dict) and OWNER.get(h.get("holder"))]
+
+
+def hit(key):
+    """番号の当たり（そのままか、末尾の 6 文字）。"""
+    return lambda i: bool(key) and bool(i) and (i == key or i.endswith("-" + key))
 
 
 def pick(qs, target):
     """--settle <タスク番号>[#番号] の番号に当たる持ち主の問いの並び。タスク番号は結果報告の番号かタスク番号（どちらも末尾の 6 文字でもよい）。タスク番号
-    なら、そのタスクの結果報告の全部の持ち主の問い。#番号は、その結果報告の持ち主の問いの何番目か（1 から）。"""
+    なら、そのタスクの結果報告の全部の持ち主の問い。#番号は、その結果報告の持ち主の問いの何番目か（1 から）。写しで束ねた問い（questions の
+    members）は、束の元と写しのどれの番号でも当たる。"""
     key, _, n = target.partition("#")
-    key = key.strip()
-    if not key:
-        return []
+    match, n = hit(key.strip()), n.strip()
 
-    def hit(i):
-        return bool(i) and (i == key or i.endswith("-" + key))
-    got = [q for q in qs if hit(q["deliver"])] or [q for q in qs if hit(q["ask"])]
+    def where(field):
+        return [q for q in qs if any(match(m[field]) and (not n or str(m["n"]) == n) for m in q["members"])]
+    return where("deliver") or where("ask")
+
+
+def resolve(rows, target):
+    """結果報告の [[open]] の of（元の問いの「結果報告かタスクの番号[#番号]」）を、束の id（元の問いの「結果報告の番号#番号」）に引く。
+    (束の id, None) か、引けなければ (None, 訳)。番号は末尾の 6 文字でもよく、#番号を省けるのは当たる持ち主の問いが 1 つだけのとき。
+    写しを指しても、その写しの元（束の id）に引く（3 段の写しも一番下の元を指す）。"""
+    key, _, n = str(target).partition("#")
+    match, n = hit(key.strip()), n.strip()
+    gs = groups(rows)
+    for field in ("deliver", "ask"):
+        got = [(g["id"], m) for g in gs for m in g["members"] if match(m[field])]
+        if got:
+            break
+    else:
+        return None, "たどったログに、その番号の結果報告かタスクの、持ち主が担当者の未解決の質問が無い（結果報告かタスクの番号。何番目かは #番号）"
+    if len({m["deliver"] for _, m in got}) > 1:
+        return None, "当たる結果報告が 2 つ以上ある（結果報告の長い番号で指す）: " + "・".join(sorted({m["deliver"] for _, m in got}))
     if n:
-        got = [q for q in got if str(q["n"]) == n.strip()]
-    return got
+        got = [(g, m) for g, m in got if str(m["n"]) == n]
+        if not got:
+            return None, f"その結果報告の持ち主の問いに #{n} が無い（番号は持ち主が担当者の問いだけを 1 から数える。--settle の #番号と同じ）"
+    if len(got) > 1:
+        return None, f"その結果報告に持ち主の問いが {len(got)} つある。#番号で何番目かを指す（持ち主が担当者の問いだけを 1 から数える）"
+    return got[0][0], None
+
+
+def unlinked(rows, below, ask_id, linked):
+    """--deliver の写しの検査: タスク ask_id の下のタスク（below。ledger の子と続き）の結果報告の、閉じていない持ち主の問いのうち、
+    この結果報告の of（linked。束の id の集まり）でも、同じタスクの前の結果報告でも指していない物の並び（各々は groups の束）。
+    上へ返すなら of で指し、自分で答えたか要らなくなったなら --settle で閉じる（同じ問いを指さずに写すと、写しを閉じても元が開いたまま残る）。"""
+    below = set(below)
+    return [g for g in groups(rows) if g["settled"] is None and g["id"] not in linked
+            and any(m["ask"] in below for m in g["members"]) and not any(m["ask"] == ask_id for m in g["members"])]
+
+
+def stale_copies(rows, below_of):
+    """--settle --copies: of で指さずに写した問いの、元の側の残り。持ち主の問いを全部閉じた結果報告 P（タスク T）より前に、T の下のタスク
+    （below_of(T)。ledger の子と続き）が結果報告した、閉じていない持ち主の問いの束を、{束の id: P の結果報告の番号} で返す（P は写しの側で、
+    写しを閉じても元が開いたまま残った物。持ち主が答えたのは写しの側なので、元も閉じてよい）。束のどれかが P より後に届いたか、T 自身の
+    結果報告に在る（of で写して、まだ開いている）束は拾わない（持ち主がまだ答えていない問い）。"""
+    gs = groups(rows)
+    by_deliver = {}
+    for g in gs:
+        for m in g["members"]:
+            by_deliver.setdefault(m["deliver"], []).append((g, m))
+    out = {}
+    for d, pairs in by_deliver.items():
+        if not all(g["settled"] is not None for g, _ in pairs):
+            continue
+        rep = pairs[0][1]
+        below = set(below_of(rep["ask"]))
+        for g in gs:
+            if g["settled"] is None and g["id"] not in out and any(m["ask"] in below for m in g["members"]) \
+                    and all(_stamp(m["at"]) < _stamp(rep["at"]) and m["ask"] != rep["ask"] for m in g["members"]):
+                out[g["id"]] = d
+    return out
