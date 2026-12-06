@@ -159,7 +159,8 @@ def _holders(body, holder):
         lines = list(lines)
         name = None
         k = max((j for j, x in enumerate(lines) if x.strip()), default=None)
-        if k is not None and (hit := holder(lines[k])) and len(hit[1]) <= HOLDER_MAX:
+        nested = k and ITEM.match(lines[k])   # 最後の行が入れ子の箇条なら、その担当者は入れ子の物なので親の札にしない
+        if k is not None and not nested and (hit := holder(lines[k])) and len(hit[1]) <= HOLDER_MAX:
             start, name = hit
             lines[k] = lines[k][:start].rstrip()
         out.append({"html": _item(lines, loose, 1), "holder": name})

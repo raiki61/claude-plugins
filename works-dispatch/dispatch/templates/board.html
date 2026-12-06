@@ -808,20 +808,20 @@ function outlined(x, title, ask) {
   let out = o.title && o.title !== title ? `<h3 class="doc-title">${esc(o.title)}</h3>` : "";
   out += o.front || "";
   if (top) out += `<div class="callout"><div class="label">${top.title}</div>${top.html}</div>`;
-  for (const s of secs) {
-    if (s === top) continue;
-    if (!s.plain) { out += s.html; continue; }   // 頭の見出しの前の字
+  secs.forEach((s, n) => {
+    if (s === top) return;
+    if (!s.level) { out += s.html; return; }   // 頭の見出しの前の字（見出しが空の ## は level が 1 以上なので枠を出す）
     const head = `<span class="sec-t"><span class="h">${s.title}</span></span>`;
-    if (isNone(s)) { out += `<div class="part none">${head}<span class="sec-n">なし</span></div>`; continue; }
-    const key = `sec:${x.id}:${s.plain}`;
+    if (isNone(s)) { out += `<div class="part none">${head}<span class="sec-n">なし</span></div>`; return; }
+    const key = `sec:${x.id}:${n}:${s.plain}`;   // 同じ名前の見出しが 2 つ在っても開閉を分ける
     if (s.items) {
       const body = `<ul class="items">${s.items.map(i => `<li><div>${i.html}</div>`
         + (i.holder ? `<div class="chips"><span class="chip${/^(owner:|持ち主)/.test(i.holder) ? " owner" : ""}" title="担当者">${esc(i.holder)}</span></div>` : "") + `</li>`).join("")}</ul>`;
       out += fold(key, true, "part", `${head}<span class="sec-n">${s.items.length} 件</span>`, `<div class="sec-b">${body}</div>`);
-      continue;
+      return;
     }
     out += fold(key, ask || s.size <= PART_OPEN, "part", `${head}<span class="sec-n size">約 ${s.size} 字</span>`, `<div class="sec-b">${s.html}</div>`);
-  }
+  });
   return out;
 }
 function setPtab(k, focus) {   // タスクの本文｜結果報告のタブ（WAI-ARIA の tabs の型。矢印で動かし、選んだタブだけ Tab で入る）
@@ -860,7 +860,8 @@ function trapFocus(e) {   // パネルを開いている間は、Tab でパネ�
     f[i === -1 ? 0 : e.shiftKey ? f.length - 1 : 0].focus();
   }
 }
-function tabKey(e) {   // タブの上の ← → Home End
+function tabKey(e) {   // タブの上の ← → Home End（Alt・Ctrl・Meta 付きはブラウザーの「戻る」などに渡す）
+  if (e.altKey || e.ctrlKey || e.metaKey) return false;
   const i = PTABS.indexOf(panelTab);
   const j = {ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: PTABS.length - 1}[e.key];
   if (j === undefined) return false;
