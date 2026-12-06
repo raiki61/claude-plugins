@@ -595,6 +595,8 @@ class SnapshotText(unittest.TestCase):
         got = json.loads(self.snap.text(A))
         self.assertEqual(got["id"], A)
         self.assertEqual([(t["kind"], t["id"], t["text"]) for t in got["texts"]], [("ask", A, "タスクの本文"), ("deliver", D1, "結果報告")])
+        # プレビューの HTML（mdview.render）も一緒に返す。字はそのままの text に残す
+        self.assertEqual([t["html"] for t in got["texts"]], ['<div class="md"><p>タスクの本文</p></div>', '<div class="md"><p>結果報告</p></div>'])
 
     def test_unknown_receipts_paths_and_unreadable_files_are_none(self):
         for key in (B, "ffffff", "", "../secret.md", str(self.secret), "a.md"):
@@ -948,6 +950,18 @@ class Page(unittest.TestCase):
         self.assertNotIn("<script>x()</script>", html_writes(got, step))
         self.assertEqual(got["navigations"], [])   # ページを移らない
         self.assertEqual(got["errors"], [])
+
+    def test_the_panel_shows_the_preview_and_keeps_the_source(self):
+        r = self.ids["done"]
+        source = "## 結論\n- 箇条 <b>x</b>"
+        preview = board.mdview.render(source)
+        texts = {r: {"id": r, "texts": [{"kind": "ask", "id": r, "at": 14, "path": "/i/a.md", "text": source, "html": preview}]}}
+        got = browse(self.data, texts=texts, click=r)
+        h = html_writes(got, len([self.data]))
+        self.assertIn(preview, h)   # board.py が作ったプレビューをそのまま入れる
+        self.assertIn('<pre class="raw">## 結論\n- 箇条 &lt;b&gt;x&lt;/b&gt;</pre>', h)   # ソースは切り替え用に字のまま持つ
+        self.assertEqual(got["errors"], [])
+        self.assertIn('data-text-view="md"', pathlib.Path(board.PAGE).read_text(encoding="utf-8"))   # 「プレビュー｜ソース」の切り替え
 
 
 @unittest.skipUnless(NODE, "node が無い")
