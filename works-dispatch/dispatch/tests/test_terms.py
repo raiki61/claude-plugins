@@ -86,6 +86,27 @@ class Fix(unittest.TestCase):
         self.assertEqual(terms.line_problems("回帰の網に掛かる"), [("網", "ネットワーク（検出の範囲の意味ならゲートかテスト）")])
         self.assertEqual(terms.fix_line("回帰の網に掛かる"), "回帰の網に掛かる")
 
+    def test_former_words_of_dispatch_are_fixed_but_ordinary_words_are_not(self):
+        # 用語集（works-dispatch/docs/glossary.md）の前の語。名詞の 頼み・受付 は番号を添えた形だけ当てる（タスク fe73e7）
+        cases = {
+            "頼み元の会話": "依頼元の会話",
+            "頼み先へ送る": "依頼先へ送る",
+            "受付番号を書く": "タスク番号を書く",
+            "受付箱の置き場": "受信箱の置き場",
+            "頼み 1f27bb で決めた": "タスク 1f27bb で決めた",
+            "受付 20261205-233659-fe73e7 の": "タスク 20261205-233659-fe73e7 の",
+            "納品する": "結果報告する",
+            "納品の要約を送る": "結果報告を送る",
+            "残った疑問に書く": "未解決の質問に書く",
+        }
+        for text, want in cases.items():
+            self.assertEqual(terms.fix_line(text), want)
+        for text in ("頼みを受ける", "受付の窓", "頼みの綱", "読み手に残った疑問", "読み終えて残った疑問", "台帳に残す", "答え待ち", "頼み deadbeef0"):
+            self.assertEqual(terms.line_problems(text), [], text)
+        # 未納品 は文の形を文から決めるので、見つけるだけで直さない
+        self.assertEqual(terms.line_problems("未納品のタスク"), [("納品", "結果報告")])
+        self.assertEqual(terms.fix_line("未納品のタスク"), "未納品のタスク")
+
     def test_ascii_words_get_spaces_only_next_to_japanese_letters(self):
         self.assertEqual(terms.fix_line("本流へ早送りする"), "メインブランチへ fast-forward する")
         self.assertEqual(terms.fix_line("窓口・本流", main="main"), "窓口・main")

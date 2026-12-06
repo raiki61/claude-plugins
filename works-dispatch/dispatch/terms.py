@@ -69,6 +69,14 @@ _PLAN_OF = (r"(?:契約|サブスク(?:リプション)?|購読|課金|料金|�
             r"(?<![A-Za-z])(?:Free|Pro|Max(?:\s*\d+[xX×](?:/\d+[xX×])*)?|Team|Enterprise))\s*の?")
 _PLAN_TAIL = r"段(?![取落階組差数位目々ボご])"
 _PLAN_NAMED = r"段(?=\s*[（(]\s*(?:Pro|Max|Team|Enterprise|plan)(?![A-Za-z0-9_]))"
+# works-dispatch の管理の前の言葉。2026-12-06 に works-dispatch の中（タスク a8b7bb）とその外（タスク 2a5eda）を用語集
+# （works-dispatch/docs/glossary.md）の語に揃えたので、前の語で書いた結果報告を止める（タスク 896907 の決まり。タスク fe73e7）。
+# ふつうの日本語にも使う語は当てない: 名詞の 頼み と 受付（番号を添えた形だけ当てる）、台帳（決めた事の台帳・レビューの記録にも
+# 使う）、状態の字の 動いている・済・取り下げ・届かず、答え待ち・返事待ち（attention の「誰のターンか」や、レビューの記録の状態にも
+# 使う）。残った疑問 は、初見の読み手の「読み手に残った疑問」「読み終えて残った疑問」を当てない
+_ASK_ID = r"(?=(?:\d{8}-\d{6}-)?[0-9a-f]{6}(?![0-9A-Za-z]))"   # タスク番号（20261205-233659-fe73e7 か末尾 6 文字）
+_OLD_ASK = r"(?:頼み|受付) ?" + _ASK_ID
+_OLD_OPEN = r"(?<![にてがの])残った疑問"
 
 # (正しい表記, 当たる言い方の正規表現)
 TERMS = (
@@ -99,6 +107,13 @@ TERMS = (
     ("new", _CLEARED),
     ("carry", _CARRY),
     ("until-idle", _UNTIL_IDLE),
+    ("依頼元", r"頼み元"),
+    ("依頼先", r"頼み先"),
+    ("タスク番号", r"受付番号"),
+    ("受信箱", r"受付箱"),
+    ("タスク（番号を添えた頼み・受付）", _OLD_ASK),
+    ("結果報告", r"納品"),
+    ("未解決の質問", _OLD_OPEN),
 )
 PATTERNS = tuple((expected, re.compile(p)) for expected, p in TERMS)
 SKIPPED_LINE = re.compile(r"^\s*(>|\[\^[^\]]+\]:)")
@@ -183,6 +198,15 @@ FIXES = (
     (_CLEARED, "\x01new\x02"),
     (_PERSISTENT, "\x01always\x02"),
     (_UNTIL_IDLE, "\x01until-idle\x02"),
+    # works-dispatch の管理の前の言葉。未納品は文の形（結果報告していない・結果報告の無い）を文から決めるので、見つけるだけで直さない
+    (r"頼み元", "依頼元"),
+    (r"頼み先", "依頼先"),
+    (r"受付番号", "タスク番号"),
+    (r"受付箱", "受信箱"),
+    (_OLD_ASK, "タスク "),
+    (r"納品の要約", "結果報告"),
+    (r"(?<!未)納品", "結果報告"),
+    (_OLD_OPEN, "未解決の質問"),
 )
 FIX_PATTERNS = tuple((re.compile(p), r) for p, r in FIXES)
 

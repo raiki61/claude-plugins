@@ -151,7 +151,7 @@ command -v herdr >/dev/null 2>&1 || exit 0
 # 裏の会話（claude --bg で立て、窓で claude attach <job の id> で開く会話。statusline に CLAUDE_JOB_DIR〔~/.claude*/jobs/<job の id>〕が来る）は
 # 除く。裏の会話は daemon が前もって起動した控えの処理（bg-spare）の中で動き、statusline もその子で走るので、環境変数は会話を開いた窓でなく、
 # daemon を起動した窓の値のまま。2026-12-05 に、p3 の部署の会話が全部、ほかの部署のペイン w1RX:p1 の値を持ち、そこへ計器とブランチを送って
-# いた（自分のペインのサイドバーは空。頼み 7518c4）。そこで、窓の前のプロセスが `claude attach <job の id>` のペインを herdr に聞いて送る。
+# いた（自分のペインのサイドバーは空。タスク 7518c4）。そこで、窓の前のプロセスが `claude attach <job の id>` のペインを herdr に聞いて送る。
 # 前に当てたペインは控え（${TMPDIR:-/tmp}/tiers-bg-pane-<job の id>）に置き、次からは 1 回の問い合わせで確かめる。どの窓も開いていなければ送らず、
 # 1 分は探し直さない。窓の前の argv の形は works-dispatch の claudex.attached と同じ。
 shows_job() {
