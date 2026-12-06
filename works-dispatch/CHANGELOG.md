@@ -6,6 +6,10 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+### Changed
+
+- 利用者の動きは変わらない直し。main に入れる手引き（`skills/dispatch/references/land.md`）の機械の上げの例から、消した works-factory-pin の名前を外し、消した旨を書いた（タスク 1e61b2）。
+
 ## [0.191.0] - 2026-12-06
 
 ### Changed
