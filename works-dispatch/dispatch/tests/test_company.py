@@ -216,7 +216,7 @@ class Info(unittest.TestCase):
         got = tree.read_info(self.root, self.settings)
         self.assertEqual((got["source"], got["name"]), ("settings", "ノート"))
         self.assertEqual(got["skills"], [{"id": "r", "name": "調べもの", "description": None, "role": None, "model": None, "effort": None, "settings": None, "account": None, "start": None,
-                                          "lifetime": "per-ask", "rent_or_buy": None}])
+                                          "lifetime": "per-ask", "rent_or_buy": None, "paths": None}])
 
     def test_lifetime_is_read_and_falls_back_to_the_role(self):
         # lifetime（部署の寿命）: 受け持ちに書けばそれ、無ければ受け持ちの役の lifetime、役も無ければ per-ask。形が違えば外して役の値
@@ -234,6 +234,17 @@ class Info(unittest.TestCase):
             f"{got['path']}: skills[4]（e）: lifetime は {'・'.join(role.LIFETIMES)} のどれか。外す",
             f"{got['path']}: skills[5]（f）の rent_or_buy は true か false。外して、役の値で扱う",
             f"{got['path']}: skills[6]（g）: 外した値 lifetime = \"on-demand\" は読まない（until-idle に名前を替えた。lifetime = \"until-idle\" と書く）"])
+
+    def test_paths_are_read_and_bad_ones_are_dropped(self):
+        # paths（受け持ちが預かるファイル。--land が受け持ちの外の変更を知らせる）: 空でない文字列の並びだけ読み、形が違えば外して照合しない
+        write(os.path.join(self.root, ".claude", "company.toml"),
+              '[[skills]]\nname = "a"\npaths = [" a/ ", "*.md"]\n[[skills]]\nname = "b"\npaths = "b/"\n'
+              '[[skills]]\nname = "c"\npaths = ["c/", ""]\n')
+        got = tree.read_info(self.root, self.settings)
+        self.assertEqual([s["paths"] for s in got["skills"]], [["a/", "*.md"], None, None])
+        self.assertEqual(got["problems"], [
+            f"{got['path']}: skills[1]（b）の paths は空でないパスの並び。外して、受け持ちの外の照合をしない",
+            f"{got['path']}: skills[2]（c）の paths は空でないパスの並び。外して、受け持ちの外の照合をしない"])
 
     def test_repo_file_wins_and_unknown_fields_are_skipped(self):
         write(tree.settings_info_path(self.settings, self.root), 'name = "手元"\n')

@@ -846,6 +846,99 @@ class OverwriteGate(LandCase):
         self.assertEqual(self.told, [])
 
 
+class Notices(LandCase):
+    """--land の止めない知らせ（タスク 3d08a5）: 検査の基準のファイル（[land] の baselines）を緩める書き換えと、部署の受け持ち（[[skills]] の
+    paths）の外のファイルの変更を、出力に必ず出す。どちらもゲートを止めない。"""
+
+    SHAPE = ('[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "c"\nbaselines = ["base.json"]\n\n'
+             '[[skills]]\nname = "a"\npaths = ["a/"]\n\n[[skills]]\nname = "b"\npaths = ["b/", "b/c/"]\n')
+
+    def world(self, shape=None):
+        return FakeWorld(self.tmp, {".claude/company.toml": shape or self.SHAPE, "base.json": '{"x.py": 1}\n', "README.md": "r\n"})
+
+    def test_loosened_baseline_and_files_outside_the_duty_are_noted_and_still_land(self):
+        w = self.world()
+        head = w.g.commit(w.dept, {"a/1.txt": "1\n", "b/2.txt": "2\n", "c.txt": "c\n", "base.json": '{"x.py": 2, "y.py": 1}\n'}, "作業")
+        code, out = self.land(w, FakePorts(w), checker=lambda cmd, cwd, env=None: (0, ""))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(w.origin("main"), head, "知らせだけで止めない")
+        self.assertIn("検査の基準を緩める書き換え", out)
+        self.assertIn("base.json で 2 件緩めた（x.py 1→2、y.py 新規→1）", out)
+        self.assertIn("受け持ち「a」の paths の外", out)
+        self.assertIn("- b: b/2.txt", out)
+        self.assertIn("- 受け持ちの無いファイル（作業）: c.txt\n", out)
+        self.assertNotIn("a/1.txt", out)
+        self.assertNotIn("- 受け持ちの無いファイル（作業）: base.json", out, "基準のファイルは受け持ちの外の照合に入れない")
+
+    def test_inside_the_duty_and_tightened_baseline_say_nothing(self):
+        w = self.world()
+        w.g.commit(w.dept, {"a/1.txt": "1\n", "base.json": '{"x.py": 0}\n'}, "作業")
+        code, out = self.land(w, FakePorts(w), checker=lambda cmd, cwd, env=None: (0, ""))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("検査の基準を緩める", out)
+        self.assertNotIn("paths の外", out)
+
+    def test_duty_without_paths_is_not_checked(self):
+        w = self.world(self.SHAPE.replace('name = "a"\npaths = ["a/"]\n', 'name = "a"\n'))
+        w.g.commit(w.dept, {"b/2.txt": "2\n"}, "作業")
+        code, out = self.land(w, FakePorts(w), checker=lambda cmd, cwd, env=None: (0, ""))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("paths の外", out)
+
+    def test_dry_run_shows_the_notices_too(self):
+        w = self.world()
+        w.g.commit(w.dept, {"c.txt": "c\n"}, "作業")
+        code, out = self.land(w, FakePorts(w), dry_run=True)
+        self.assertEqual(code, 0, out)
+        self.assertIn("- 受け持ちの無いファイル（作業）: c.txt\n", out)
+
+
+class NoticeParts(unittest.TestCase):
+    """受け持ちの外と基準の緩みを見る部品（land.owners・outside・loosened・read_rules の baselines）。"""
+
+    SKILLS = [{"name": "docs", "paths": ["docs/"]}, {"name": "std", "paths": ["docs/standards/"]},
+              {"name": "top", "paths": ["*.md"]}, {"name": "any", "paths": None}]
+
+    def test_longest_pattern_owns_the_file(self):
+        self.assertEqual(land.owners(self.SKILLS, "docs/standards/a.md"), ["std"])
+        self.assertEqual(land.owners(self.SKILLS, "docs/a.md"), ["docs"])
+        self.assertEqual(land.owners(self.SKILLS, "README.md"), ["top"])
+        self.assertEqual(land.owners(self.SKILLS, "x/y.py"), [])
+
+    def test_same_length_shares_the_file(self):
+        skills = [{"name": "p", "paths": ["x/"]}, {"name": "q", "paths": ["x/"]}]
+        self.assertEqual(land.owners(skills, "x/1"), ["p", "q"])
+        self.assertEqual(land.outside(skills, skills[1], ["x/1"]), {})
+
+    def test_outside_groups_by_owner_and_skips_duties_without_paths(self):
+        got = land.outside(self.SKILLS, self.SKILLS[0], ["docs/a.md", "docs/standards/b.md", "z.py"])
+        self.assertEqual(got, {"std": ["docs/standards/b.md"], "": ["z.py"]})
+        self.assertIsNone(land.outside(self.SKILLS, self.SKILLS[3], ["z.py"]))
+        self.assertIsNone(land.outside(self.SKILLS, None, ["z.py"]))
+
+    def test_outside_text_caps_the_list(self):
+        text = land.outside_text("docs", {"": [f"f{i}" for i in range(land.SHOWN + 2)]})
+        self.assertIn("ほか 2 件", text)
+
+    def test_loosened(self):
+        self.assertIsNone(land.loosened("b.json", '{"a": 1}', '{"a": 1}'))
+        self.assertIsNone(land.loosened("b.json", '{"a": 2}', '{"a": 1}'))
+        self.assertEqual(land.loosened("b.json", '{"f": {"r": 1}}', '{"f": {"r": 3}}'), "b.json で 1 件緩めた（f の r 1→3）")
+        self.assertEqual(land.loosened("b.json", None, '{"a": 0}'), "b.json で 1 件緩めた（a 新規→0）")
+        self.assertEqual(land.loosened("b.json", '{"a": 1}', None), "b.json を消した")
+        self.assertIn("JSON として読めない", land.loosened("b.json", '{"a": 1}', "{"))
+
+    def test_baselines_rule(self):
+        d = scratch(prefix="dispatch-rules-")
+        path = os.path.join(d, "company.toml")
+        write(path, '[land]\nmode = "none"\nbaselines = ["a.json"]\n')
+        self.assertEqual(land.read_rules(path)["baselines"], ["a.json"])
+        write(path, '[land]\nmode = "none"\nbaselines = "a.json"\n')
+        got = land.read_rules(path)
+        self.assertEqual(got["baselines"], [])
+        self.assertTrue(any("land.baselines" in p for p in got["problems"]), got["problems"])
+
+
 class OverwriteGateRenames(LandCase):
     """書き換えの取り合いのゲートと、ファイルの名前の付け替え: 名前を替えて新しい名前へ運んだ行は消したと数えず、本当に消した行では止める。"""
 

@@ -180,7 +180,7 @@ def _main(cfg, repo, name, ports, rows, reasons, config_path, pause, today, chec
         head = g.rev(path, "HEAD")
         if dry_run:
             return _preview(cfg, repo, ports, found, place, attrs.get("name") or name, rules, main, head, rows, reasons,
-                            attrs, keep_removal)
+                            attrs, keep_removal, info)
         if rules["mode"] == "pr":
             url, how, onto = land.offer_pr(source, repo.repo, branch, main, g, ports.gh, env)
             if how == "stacked":
@@ -223,6 +223,7 @@ def _main(cfg, repo, name, ports, rows, reasons, config_path, pause, today, chec
     if stop is not None:
         print(stop)
         return 1
+    _notices(g, source, info, attrs, rules, base, head)
     if bundles:
         code, head = _batch(run, head, base)
         if code is not None:
@@ -710,7 +711,27 @@ def _overwrite_gate(ports, place, attrs, branch, main_sha, head, keep_removal, d
     return _ask(ports, place, text, config_path)
 
 
-def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reasons, attrs=None, keep_removal=False):
+def _notices(g, source, info, attrs, rules, base, head):
+    """止めない知らせを 2 つ出す（タスク 3d08a5）。1 つは検査の基準のファイル（[land] の baselines）を緩める書き換え（--update など）で、
+    結果報告に理由を書かせるため。もう 1 つは部署の受け持ち（[[skills]] の paths）の外のファイルの変更で、触った受け持ちを結果報告に書くか、
+    その受け持ちに --ask で頼むかを促すため。どちらも、受け持ちの外を一続きに直す正しい場合が有るので止めない。"""
+    try:
+        changed = g.forked_paths(source, base, head)
+        hits = [h for h in (land.loosened(p, g.file_at(source, base, p), g.file_at(source, head, p))
+                            for p in rules["baselines"] if p in changed) if h]
+    except gitx.GitError as e:
+        print(f"注記: 変えたファイルを読めないので、基準の書き換えと受け持ちの外の照合をしなかった（{e}）")
+        return
+    if hits:
+        print(land.loosened_text(hits))
+    skills = (info or {}).get("skills") or []
+    duty = role.duty_of(skills, attrs.get("name"))
+    groups = land.outside(skills, duty, [p for p in changed if p not in rules["baselines"]])
+    if groups:
+        print(land.outside_text(duty["name"], groups))
+
+
+def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reasons, attrs=None, keep_removal=False, info=None):
     """--land --dry-run の見立て。本当の流れ（main）と同じ所で止まると見立てたら、同じ終わりの値を返す。"""
     g, branch, path, source = ports.git, place["branch"], place["path"], repo.source
     if rules["mode"] == "pr":
@@ -742,6 +763,7 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
     if stop is not None:
         print(stop)
         return 1
+    _notices(g, source, info, attrs or {}, rules, base, head)
     try:
         got = g.subjects(source, base, head)
         print(f"入れる commit（{len(got)} 件）:\n" + "\n".join(f"- {c}" for c in got))

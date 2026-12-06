@@ -16,6 +16,8 @@
 部署に頼む文（rebase_text・red_text・taken_text）はここで作り、渡すのは入口（landing._ask。--say と同じログの知らせで、窓には打たない）。
 """
 
+import fnmatch
+import json
 import os
 import pathlib
 import re
@@ -28,6 +30,7 @@ GATE_CHECK = "check"   # ゲートを CI でなく手元の検証にする印
 FIELDS = ("mode", "gate", "check", "main")
 FAIL_LINES = 20  # 赤の要点に載せる記録の行数
 ASK_CHARS = 2000  # 部署に渡す文の上限の字数
+SHOWN = 5  # 知らせ（受け持ちの外・基準の緩み）に名前を並べる上限の件数
 
 
 def _queue(raw, path, problems):
@@ -68,13 +71,24 @@ def _batch(raw, path, problems):
     return raw
 
 
+def _baselines(raw, path, problems):
+    """[land] の baselines（検査の基準のファイルの並び。リポジトリのルートからの相対）を読む。省けば空。空でない文字列の並びだけを通す。"""
+    if raw is None:
+        return []
+    if not (isinstance(raw, list) and all(isinstance(x, str) and x.strip() for x in raw)):
+        problems.append(f"{path}: land.baselines は、検査の基準のファイルのパス（リポジトリのルートからの相対）の並び")
+        return []
+    return [x.strip() for x in raw]
+
+
 def read_rules(path, role=None, text=None):
     """会社の形のファイルの [land] の表を読み、役 role の [land.roles.<役>] を上に重ねる。text を渡せば、それを中身として読む
     （tree.read_info が読んだ物。path は注記に出す場所の札）。{mode, gate, check, main, problems}。ファイルが無い・表が
     無ければ mode は none。queue（メインブランチへ入れる列の置き場。共通の .git の下のフォルダの名前。nodes/landqueue.py）は頂きの [land] にだけ書ける
-    （列は clone ごとに 1 つなので、役で替えない）。batch（束の上限。_batch）も同じく頂きの [land] にだけ書ける。"""
+    （列は clone ごとに 1 つなので、役で替えない）。batch（束の上限。_batch）と baselines（検査の基準のファイル。loosened）も同じく頂きの
+    [land] にだけ書ける。"""
     out = {"mode": "none", "gate": None, "check": None, "main": None, "queue": None, "batch": 1, "after": [],
-           "problems": []}
+           "baselines": [], "problems": []}
     if not path or text is None and not os.path.isfile(path):
         return out
     try:
@@ -95,6 +109,7 @@ def read_rules(path, role=None, text=None):
     out["after"] = _after(raw.get("after", []), path, out["problems"])
     out["queue"] = _queue(raw.get("queue"), path, out["problems"])
     out["batch"] = _batch(raw.get("batch"), path, out["problems"])
+    out["baselines"] = _baselines(raw.get("baselines"), path, out["problems"])
     if out["batch"] > 1 and not out["queue"]:
         out["problems"].append(f"{path}: land.batch を 2 以上にするなら land.queue（列の置き場）が要る（束は列で待つ札から作る）")
     layers = [raw]
@@ -450,3 +465,88 @@ def refresh(source, main, g):
     """origin のメインブランチを取り直し、その commit を返す。"""
     g.fetch(source, main)
     return g.rev(source, f"refs/remotes/origin/{main}")
+
+
+def _match(pattern, path):
+    """受け持ちの paths の 1 件 pattern が path に当たれば、当たりの強さ（pattern の字数。長いほど細かい）。当たらなければ None。
+    / で終わる pattern はフォルダ（その下の全部）、ほかは fnmatch の形（* は / もまたぐ）。"""
+    if pattern.endswith("/"):
+        return len(pattern) if path.startswith(pattern) else None
+    return len(pattern) if fnmatch.fnmatchcase(path, pattern) else None
+
+
+def owners(skills, path):
+    """path を受け持つ受け持ちの名前の並び。paths が当たる受け持ちのうち、一番長い pattern で当たった物（CODEOWNERS と同じく、
+    細かい決まりが勝つ）。同じ長さで当たった物は全部。どれにも当たらなければ空。"""
+    best, out = -1, []
+    for s in skills:
+        for p in s.get("paths") or ():
+            n = _match(p, path)
+            if n is None or n < best:
+                continue
+            if n > best:
+                best, out = n, []
+            if s["name"] not in out:
+                out.append(s["name"])
+    return out
+
+
+def outside(skills, duty, changed):
+    """部署の受け持ち duty（[[skills]] の 1 件）の paths の外の、変えたファイル。{受け持ちの名前（複数なら・で結ぶ。どれにも当たらなければ ""）: [パス]}。
+    duty に paths が無ければ None（照合しない。一度きりの直しや作業など、どこでも直す受け持ち）。"""
+    if not duty or not duty.get("paths"):
+        return None
+    out = {}
+    for path in changed:
+        who = owners(skills, path)
+        if duty["name"] not in who:
+            out.setdefault("・".join(who), []).append(path)
+    return out
+
+
+def outside_text(name, groups):
+    """受け持ちの外のファイルの知らせ（止めない）。groups は outside の返す物。"""
+    def files(xs):
+        more = f" ほか {len(xs) - SHOWN} 件" if len(xs) > SHOWN else ""
+        return "、".join(xs[:SHOWN]) + more
+    lines = [f"- {who or '受け持ちの無いファイル（作業）'}: {files(xs)}" for who, xs in sorted(groups.items())]
+    return (f"注記: 受け持ち「{name}」の paths の外のファイルを変えている（止めない。頼みで受け持ちの外を直したなら、結果報告に触った受け持ちの"
+            f"名前を書く。頼んでいないなら、その受け持ちに --ask で頼む）:\n" + "\n".join(lines))
+
+
+def _leaves(raw, head=()):
+    """基準の JSON の数の葉を {キーの並び: 数}。表は下へたどり、数でない葉は外す。"""
+    if isinstance(raw, dict):
+        out = {}
+        for k, v in raw.items():
+            out.update(_leaves(v, head + (str(k),)))
+        return out
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return {head: raw}
+    return {}
+
+
+def loosened(path, old, new):
+    """検査の基準のファイル path の、base の中身 old から head の中身 new への書き換えのうち、基準を緩める物（数が増えた・新しい項目）の知らせ。
+    緩めていなければ None。どちらかが読めない JSON なら、読めないと言う知らせ（基準の書き換えを黙って通さない）。ファイルを消したときも知らせる。"""
+    if old == new:
+        return None
+    if new is None:
+        return f"{path} を消した"
+    try:
+        before = _leaves(json.loads(old)) if old is not None else {}
+        after = _leaves(json.loads(new))
+    except ValueError:
+        return f"{path} を書き換えた（JSON として読めないので、緩めたかを照合していない）"
+    rose = [(k, before.get(k), v) for k, v in after.items() if v > before.get(k, 0) or k not in before]
+    if not rose:
+        return None
+    shown = "、".join(f"{' の '.join(k)} {'新規' if a is None else a}→{v}" for k, a, v in rose[:SHOWN])
+    more = f" ほか {len(rose) - SHOWN} 件" if len(rose) > SHOWN else ""
+    return f"{path} で {len(rose)} 件緩めた（{shown}{more}）"
+
+
+def loosened_text(hits):
+    """基準を緩める書き換えの知らせ（止めない。--land の出力に必ず出す）。hits は loosened の返した文の並び。"""
+    return ("注記: 検査の基準を緩める書き換え（--update など）が入っている。結果報告の決め手に、何を緩めたかと理由を書く:\n"
+            + "\n".join(f"- {h}" for h in hits))
