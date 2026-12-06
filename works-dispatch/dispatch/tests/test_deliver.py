@@ -1667,8 +1667,8 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(payload["place"], payload["cwd"])
         self.assertIn("決め手", payload["items"])
         self.assertTrue(payload["summary"].startswith("## 結論\n直した。"))
-        self.assertEqual(payload["version"], orders.own_version())   # 会社の側の台本が版の下限を確かめる（3c9a61）
-        self.assertRegex(payload["version"], r"^\d+\.\d+\.\d+$")
+        # 会社の側の台本は版を表示に使う（3c9a61）。版の番号は無く、置き場の外（この試験）では None（docs/adr/0078）
+        self.assertEqual(payload["version"], orders.own_version())
         pathlib.Path(summary).write_text(GOOD.replace("open = []", '[[open]]\nquestion = "写しは reference/spec.md"'), encoding="utf-8")
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 0, out)
@@ -1894,7 +1894,7 @@ class Flow(FlowWorld, unittest.TestCase):
         script = pathlib.Path(self.src, "gate.py")
         # 問いだけを受ける役のゲートは、文の語でなく頭書きの type（JSON の type。省けば task）で見分けられる（タスク番号 5e6029）
         script.write_text("import json,sys,os\nd=json.load(sys.stdin)\nopen('seen.txt','w').write(os.getcwd())\n"
-                          "sys.exit(1 if d['type'] != 'question' or not d.get('version') else 0)\n", encoding="utf-8")
+                          "sys.exit(1 if d['type'] != 'question' or 'version' not in d else 0)\n", encoding="utf-8")
         self.shape(f'[[roles]]\nname = "調べ役"\nask_check = {json.dumps(pathlib.Path(sys.executable).as_posix() + " gate.py")}\n')
         self.g.push(self.src, self.g.commit(self.src, {"gate.py": script.read_text(encoding="utf-8")}, "gate"), "main")
         self.g.fetch(self.src, "main")
