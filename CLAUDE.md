@@ -36,7 +36,7 @@
 ## 試験
 
 - 試験は手元で回さず、main に入った後の CI に任せる。作業場でも `--land` のゲートでも、`bash tests/run.sh`・`sh works/tests/run.sh`・pytest・unittest・模擬実行の台本（simulate.py など）・変異テスト（tests/mutate.py・mutmut・works/dev/selfcheck.py）は打たず、サブエージェントにも回させない（docs/adr/0077-tests-run-only-in-ci.md）。works の試験の決まり（works/CLAUDE.md の「出荷」の 1）も同じで、works のコードと試験はどの部署も触らない。経緯 9。
-- 手元で回してよいのは、試験を走らせない数十秒の照合だけ: `bash scripts/light-check.sh`（shared-copies・removed-tests・terms・value-rules・action-pins・shellcheck・actionlint・tach〔同じ版の Tach が PATH に在る機械だけ〕を回す）と、`python3 works-dispatch/dispatch/terms.py --fix <ファイル>`。
+- 手元で回してよいのは、試験を走らせない数十秒の照合だけ: `bash scripts/light-check.sh`（shared-copies・removed-tests・terms・value-rules・action-pins・works-dispatch の決まりのチェック fences・shellcheck・actionlint・tach〔同じ版の Tach が PATH に在る機械だけ〕を回す）と、`python3 works-dispatch/dispatch/terms.py --fix <ファイル>`。
 - 試験の件数の定数は持たない。試験を消した・説明を書き換えたブランチは、結果報告の前に `python3 tests/removed-tests.py` を打ち、出た一覧を要約の決め手に書いて照合役（結果を検める別の役）にも見せる（止めない。意図どおりかを人と照合役が見る）。経緯 10。
 
 ## 手元の操作

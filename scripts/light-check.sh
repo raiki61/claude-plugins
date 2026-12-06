@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 7 つ（共有の写し・語・機械が読む値の決まり・action の SHA の固定・shellcheck・
-# actionlint・モジュールの依存の向きの Tach）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
+# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 8 つ（共有の写し・語・機械が読む値の決まり・action の SHA の固定・
+# works-dispatch の決まり D1〜D9 のチェック・shellcheck・actionlint・モジュールの依存の向きの Tach）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
 # （2026-11-18 の実測で、shellcheck を足す前が約 9 秒、shellcheck だけで約 15 秒）。
 # 回すのは 2 か所: main へ入れるコマンド（works-dispatch の --land）のゲート（.claude/company.toml の [land] の check の頭）と、
 # main への push の前のフック（.githooks/pre-push）。--land を通さない急ぎの直接の push でも、フックがこれを回し、落ちれば push を止める
@@ -10,7 +10,8 @@
 # 回し直さない（--land はゲートで回した後に同じ commit を push するので、二度回さない）。
 # 止めない道: --no-verify の push と GitHub の画面での変更。サーバの側（GitHub の ruleset の必須の status check）で止めると、
 # --land も main へ入れる前に CI を待つことになり、「main の CI は待たない」決め（持ち主 2026-10-16。ルートの CLAUDE.md の「判断の線」）とぶつかる。
-# 入った後の赤は main の CI（.github/workflows/test.yml。tests/run.sh が actionlint と Tach のほかの 5 つを回し、actionlint と Tach は test.yml の段が回す）が見つける。
+# 入った後の赤は main の CI（.github/workflows/test.yml。tests/run.sh が actionlint と Tach のほかの 6 つを回し〔works-dispatch の決まりのチェックは
+# その試験 test_rules の中で〕、actionlint と Tach は test.yml の段が回す）が見つける。
 # core.hooksPath がどの設定（clone・global など）にも無ければ、この clone に .githooks を書く（clone ごとの入れ忘れを、--land のゲートで塞ぐ。worktree は設定を共有する）。
 # 別の値なら止める（持ち主の他のフックを黙って外さない）。終わりの値: 0 は緑、それ以外は赤。
 set -euo pipefail
@@ -32,6 +33,11 @@ PY_BIN=$(command -v python3 || command -v python || true)
 "$PY_BIN" tests/value-rules.py
 # 外の action を commit の SHA で固定しているか（足した訳は scripts/action-pins.py の頭。tests/run.sh の ACTION_PINS_OK も同じ口）
 "$PY_BIN" scripts/action-pins.py
+# works-dispatch の決まり D1〜D9（外に書く関数を呼んでよい所・外のツールの名前を書いてよい所など。works-dispatch/dispatch/tests/fences.py の頭）。
+# 構文木を読むだけで約 1 秒。main の CI はこの照合を試験（test_rules の RealTree）で回すが、2026-12-06 に役のフックの違反が main に入り、
+# CI を赤にした（run 47632087952、タスク e138bf）。持ち主の決め（2026-12-05、タスク 20b983 の答え: 赤を減らすなら速い物だけを
+# main へ入れる前に回す。作るかは点検が決める）に沿って足した
+"$PY_BIN" works-dispatch/dispatch/tests/fences.py --check
 # 静的検査の shellcheck（CI と同じ版。足した訳と版の選び方は scripts/shellcheck.sh の頭）。同じ版を用意できない機械（uv が無い・PyPI に届かない）では
 # 見送りの行を出して止めない。tests/run.sh も手元に shellcheck が無ければ見送り、入った後の CI がどの OS でも回す（docs/reform/ledger.md のタスク c2aa8f）
 sc_rc=0

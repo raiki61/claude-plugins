@@ -332,12 +332,19 @@ def check_all(root):
 
 if __name__ == "__main__":
     # python3 tests/fences.py --lockin [ファイル…]: D9 が数える所を行ごとに出す（ファイルを省けば、口の外の全部の数）
+    # python3 tests/fences.py --check: 今の木で全部の決まりを照合し、誤りを 1 行ずつ出す。誤りが在れば終わりの値 1。リポジトリの
+    # 軽い検査（scripts/light-check.sh）が main へ入れる前に回す（試験の RealTree と同じ照合。構文木を読むだけで約 1 秒）
     import sys
     # 出すパスと語に日本語が混ざりうるので、Windows の既定のコードページ（cp1252 など）に依らず UTF-8 で書く
     for _s in (sys.stdout, sys.stderr):
         if hasattr(_s, "reconfigure"):
             _s.reconfigure(encoding="utf-8")
     here = pathlib.Path(__file__).resolve().parent.parent
+    if sys.argv[1:] == ["--check"]:
+        errors = check_all(here)
+        for e in errors:
+            print(f"fences: {e}")
+        sys.exit(1 if errors else 0)
     args = [a for a in sys.argv[1:] if a != "--lockin"]
     if not args:
         for rel, n in sorted(lockin_counts(here).items()):
