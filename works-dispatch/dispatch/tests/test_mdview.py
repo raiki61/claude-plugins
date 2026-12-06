@@ -172,6 +172,13 @@ class Outline(unittest.TestCase):
         o = mdview.outline("## a\n- q @" + "x" * (mdview.HOLDER_MAX + 1) + "\n## b\n", at)
         self.assertIsNone(o["sections"][0]["items"])
 
+    def test_holder_on_a_nested_item_stays_in_the_nested_text(self):
+        o = mdview.outline("## a\n- p @x\n- q\n  - r @y\n- s\n  more @z\n", at)
+        self.assertEqual(o["sections"][0]["items"], [
+            {"html": "p", "holder": "x"},
+            {"html": "q<ul><li>r @y</li></ul>", "holder": None},
+            {"html": "s<br>more", "holder": "z"}])
+
     def test_text_without_headings_is_one_section(self):
         o = mdview.outline("本文だけ")
         self.assertEqual((o["title"], len(o["sections"]), o["sections"][0]["html"]), ("", 1, "<p>本文だけ</p>"))
