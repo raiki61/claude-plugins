@@ -50,7 +50,7 @@ CACHE_OFF_ENV = "DISABLE_PROMPT_CACHING"
 AUTO_COMPACT_SETTING, AUTO_COMPACT_ENV = "autoCompactWindow", "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 AUTO_COMPACT_RANGE = (100000, 1000000)
 # 自動の compact を窓の何 % で打つか。会社の形の [roles.settings] と受け持ちの settings に書く works-dispatch の鍵（Claude Code の設定には
-# 無い）で、起動するときに外し、その会話の --settings の env の環境変数 AUTO_COMPACT_PCT_ENV に替える（role.claude_settings）。
+# 無い）で、起動するときに外し、その会話の --settings の env の環境変数 AUTO_COMPACT_PCT_ENV に替える（role.chat_settings）。
 # 環境変数は「Set the percentage (1-100) of the auto-compact window at which auto-compaction triggers. Lower values compact earlier in
 # that window, and higher ones stop at its default threshold」「On native 1M models outside cloud sessions, it makes the default window
 # 1M」（https://code.claude.com/docs/en/env-vars 。2026-12-06 に読んだ）。窓を書かなければ窓はモデルの文脈の上限になるので、モデルの
@@ -257,6 +257,12 @@ MODEL_ENV = (("opus", "ANTHROPIC_DEFAULT_OPUS_MODEL"), ("sonnet", "ANTHROPIC_DEF
 def _config_folder(config_dir, env):
     """そのアカウントの設定のフォルダ（config_dir、無ければ env の CLAUDE_CONFIG_DIR、無ければ ~/.claude。~ は広げない）。"""
     return config_dir or env.get("CLAUDE_CONFIG_DIR") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude")
+
+
+def config_folder(config_dir, env):
+    """そのアカウントの設定のフォルダの実の路（_config_folder の ~ を広げ、リンクを解いた物）。2 つのアカウントが同じフォルダかを
+    比べるときに使う。env に {} を渡せば、config_dir が無いときは環境変数を見ずに ~/.claude になる。"""
+    return os.path.realpath(os.path.expanduser(_config_folder(config_dir, env)))
 
 
 def model_aliases(config_dir, env):

@@ -125,6 +125,24 @@ def start_background(row, pane, name, settings, text, h=term, posix=None, pause=
     return result
 
 
+# run_when_shell が、ペインの前にシェルが戻るのを見る回数と間（秒）。確認の画面に答えた後、起動の打ち込み（claude --bg）がシェルに
+# 戻るのを待つ（役のフックの role_hook.take_seat が使う）
+ATTACH_LOOKS, ATTACH_PAUSE = 20, 0.5
+
+
+def run_when_shell(pane, command, h=term, pause=None, looks=ATTACH_LOOKS):
+    """ペインの前にシェルが戻るのを looks 回まで見て、戻ったら command を打ち込む。打てたら True、戻らなければ False。
+    口の誤り（h.Error）は呼ぶ側へ投げる。"""
+    pause = pause or (lambda: time.sleep(ATTACH_PAUSE))
+    for look in range(looks):
+        if look:
+            pause()
+        if h.shell_in_front(pane):
+            h.run(pane, command)
+            return True
+    return False
+
+
 def attach(row, pane, session_id, h=term):
     """同じペインで `<アカウントのコマンド> attach <id>` を打ち込み、裏の会話の画面をペインに出す。ペインを閉じても会話は続く
     （2026-10-16 に試した）。{pane, status: attached|launch_failed, detail}。"""

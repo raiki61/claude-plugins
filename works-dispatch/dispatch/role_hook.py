@@ -67,7 +67,6 @@ import pathlib
 import shlex
 import sys
 import tempfile
-import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
@@ -76,7 +75,7 @@ try:
     import filex  # noqa: E402
     import gitx  # noqa: E402
     import health  # noqa: E402
-    from nodes import clean, deliver, provision, role, tree  # noqa: E402
+    from nodes import clean, deliver, launch, provision, role, tree  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # どの会話の始まりにも走るので、PATH の python3 が古い（tomllib の無い 3.10 以前）ときも会話を邪魔しない
     print(f"works-dispatch: 役を足すフックを動かせない（Python 3.11 以上が要る: {_e}）", file=sys.stderr)
@@ -184,8 +183,6 @@ def refresh_session(payload, cwd, attrs, same=lambda attrs: chat.in_process(attr
 # 2 本目の会話の印（裏の会話の置き場 CLAUDE_JOB_DIR の下のファイル）。会話の始まり（take_seat）が書き、UserPromptSubmit（prompt）が
 # 見て、この会話への発言を止める。置き場は会話を消すと一緒に消える
 STANDDOWN = "works-dispatch-standdown"
-# 確認に答えた後、起動の打ち込み（claude --bg）がシェルに戻るのを待つ回数（ATTACH_PAUSE 秒ごと）
-ATTACH_LOOKS, ATTACH_PAUSE = 20, 0.5
 ENDED = ("done", "failed", "stopped")
 
 
@@ -201,9 +198,9 @@ def _held_alive(attrs, env, listed=None):
     return next((x for x in listed if x.get("sessionId") == attrs.get("session") and x.get("state") not in ENDED), None)
 
 
-def _attach_later(blocked, job, cwd, h=term, pause=None, looks=ATTACH_LOOKS):
-    """確認の画面で止まった起動の印（provision.BLOCKED_START の JSON）のペインに、シェルが前に戻るのを待って attach を打つ。打てなければ訳。"""
-    pause = pause or (lambda: time.sleep(ATTACH_PAUSE))
+def _attach_later(blocked, job, cwd, h=term, pause=None, looks=launch.ATTACH_LOOKS):
+    """確認の画面で止まった起動の印（provision.BLOCKED_START の JSON）のペインに、シェルが前に戻るのを待って attach を打つ
+    （打つのは launch ノード。D4）。打てなければ訳。"""
     try:
         mark = json.loads(blocked)
         pane, command = mark["pane"], mark.get("command")
@@ -216,12 +213,8 @@ def _attach_later(blocked, job, cwd, h=term, pause=None, looks=ATTACH_LOOKS):
         top = gitx.toplevel(cwd) or cwd
         if not info or not info.get("cwd") or not filex.inside(info["cwd"], top):
             return f"ペイン {pane} がこの作業場に無いので attach を打たなかった（窓で {chat.attach_command(command, job)} を打つ）"
-        for look in range(looks):
-            if look:
-                pause()
-            if h.shell_in_front(pane):
-                h.run(pane, chat.attach_command(command, job))
-                return None
+        if launch.run_when_shell(pane, chat.attach_command(command, job), h, pause, looks):
+            return None
     except h.Error as e:
         return f"ペイン {pane} に attach を打てなかった（{e}）"
     return f"ペイン {pane} の前にシェルが戻らないので attach を打たなかった（窓で {chat.attach_command(command, job)} を打つ）"
@@ -286,8 +279,8 @@ def standdown_words(held, job, attrs, env):
     """2 本目の会話に出す (会話に足す英語の文, 持ち主に見せる止めの訳)。消すコマンドはこの会話のアカウント（CLAUDE_CONFIG_DIR）の物、
     開くコマンドは部署の会話のアカウント（company.account）の物。"""
     accounts_ = _accounts(attrs, env)
-    mine = os.path.realpath(os.path.expanduser(env.get(chat.CONFIG_ENV) or "~/.claude"))
-    own = next((x.command for x in accounts_ if os.path.realpath(os.path.expanduser(x.config_dir or "~/.claude")) == mine), None)
+    mine = chat.config_folder(None, env)
+    own = next((x.command for x in accounts_ if chat.config_folder(x.config_dir, {}) == mine), None)
     theirs = next((x.command for x in accounts_ if x.name == attrs.get("account")), None)
     remove = f"{own or chat.COMMAND} rm {job}"
     shown = held.get("id") or attrs.get("job") or held.get("sessionId")
