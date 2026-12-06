@@ -34,7 +34,7 @@ uv run --no-project --with pytest python -m pytest tests/py   # ルートの pyt
   - 問いが新しく載った周は、台帳を監査する R1 を走らせる（R1〜R4 は review-loop が最後に回す 4 つの俯瞰で、冗長と最小性・ゼロベース再導出・全体整合・差分の外の横断リスク。R1 はその 1 つ目）。
 - `comment-ratio.sh` の注釈カウントと、計測漏れの扱い。
 - 依存の宣言と marketplace の許可リストの整合と、マニフェストの必須フィールド。
-- 配る全部の plugin（marketplace.json の一覧）の今の版の見出しが、それぞれのプラグインのディレクトリの直下にある変更の記録（`<プラグイン>/CHANGELOG.md`）に在るか（版の出し方は [docs/releasing.md](docs/releasing.md)）。
+- 配る plugin（works を除く）の plugin.json と marketplace.json に版の番号（`version`）が書かれていないか。版は commit の SHA に任せる（版の出し方は [docs/releasing.md](docs/releasing.md)）。
 - 文書とコメントが名指しする `REVIEW.md` のセクションと機械の定数が実在するか（ファイル名つきの名指しは、そのファイルに在ることまで見る）。
 - 手順書が名指しする役割 agent が `agents/` に実在するか。どの役も書くツールを持たないか。文脈を遮断する役（cold-reader・blind-judge のように、渡された本文だけで考える役）がツールを 1 つも持たないか。手順書にモデル名の写しが戻っていないか。
 - 手順書に自作の導入コマンドと `-R` 無しの `gh` が戻っていないか。

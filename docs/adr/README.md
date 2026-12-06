@@ -123,8 +123,9 @@ graphloops の設計で決まったこと（人が決めたこと・判定を経
 | [0070](0070-works-entry-does-not-classify-requests.md) | /works の入口は依頼を分類しない（何をどう直すかはラインが単位ごとに決める） | 採用 | 2026-09-28 |
 | [0071](0071-test-sizes-and-where-they-run.md) | 試験は使う資源の大きさで分け、大きさで回す場所を決める（重い試験と変異テストは手元で回さない） | 採用 | 2026-09-29 |
 | [0072](0072-works-post-fix-lens-block.md) | works の修正の後の局所レビューは、レンズを 1 本ずつ独立のノードにしたブロック blk-lens に置く | 採用 | 2026-10-01 |
-| [0073](0073-land-bumps-and-no-tags.md) | 版は --land（部署のブランチを main に入れる works-dispatch のコマンド）が上げて手元のゲートで main に入れ、tag は作らず、CI は入った後に回す | 採用 | 2026-10-16 |
+| [0073](0073-land-bumps-and-no-tags.md) | 版は --land（部署のブランチを main に入れる works-dispatch のコマンド）が上げて手元のゲートで main に入れ、tag は作らず、CI は入った後に回す | 採用（一部置き換え済み。版を上げる決定と版の見出しの照合は 0078 に置き換わり、手元のゲートで main に入れる・tag を作らない・CI は入った後に回す決定は今も効く） | 2026-10-16 |
 | [0074](0074-graphloops-edits-by-desk-and-land.md) | graphloops の直しは受け持ちの担当が当てて --land で入れ、review-graph の run は持ち主が頼んだときだけ回す | 採用 | 2026-10-16 |
 | [0075](0075-retire-review-graph.md) | /review-graph を退役させる（使う人は /works-factory へ移る。graphloops を受け持つ部署「見直し」が 2026-10-19 に /review-graph のスキルを消した） | 採用 | 2026-10-18 |
 | [0076](0076-land-runs-affected-tests.md) | --land の検査は、変更が入力に当たるテストだけを回し、全部のテストは main に入った後の CI が回す | 採用（一部置き換え済み。決定 1〜4＝試験を回す場所・選び方・速さ・落ちた試験の名前の出し方は 0077 に置き換わり、決定 5＝入れる順を決める `--land-order` は今も効く） | 2026-10-20 |
 | [0077](0077-tests-run-only-in-ci.md) | 試験は、部署の作業場でも --land のゲートでも回さず、main に入った後の CI だけが回す（試験を走らせない軽い検査 `scripts/light-check.sh` と初見読みだけ手元に残す。赤は 0073 の git revert で戻す。0076 の決定 1〜4 と、0071・0073・0074 の「手元で試験を回す」記述を置き換える。`tests/land-check.py` はゲートから外すがファイルは残す） | 採用 | 2026-11-23 |
+| [0078](0078-plugin-version-is-commit-sha.md) | プラグインは版の番号を持たず、版は commit の SHA に任せる（`--land` の版上げと版の見出しの照合をやめる。0073 の一部を置き換える。works だけは版を残す） | 採用 | 2026-12-06 |
