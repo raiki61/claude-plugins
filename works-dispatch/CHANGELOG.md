@@ -6,6 +6,8 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+## [0.193.3] - 2026-12-06
+
 ### Fixed
 
 - ボードの試験の偽のブラウザー（`dispatch/tests/board_page.js`）が、ページの選んだ表示（`body` の `data-view`・`data-owner`）を読めず、最初の表示の試験が全 OS で赤だった（CI run 47576104679。タスク bcda68）。ページが書いた `body` を読むように直した。スクリプトとボードの動きは変わらない。
