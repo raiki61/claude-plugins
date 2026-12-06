@@ -261,7 +261,7 @@ The component does not decide policy. A caller that wires it into a session disp
 ```
 rent-or-buy/
   .claude-plugin/plugin.json
-  README.md, CHANGELOG.md
+  README.md
   docs/design.md, docs/design.ja.md   this document and its translation
   bin/rent-or-buy             the command (5)
   rent_or_buy/                the algorithm (3)

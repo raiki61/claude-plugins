@@ -116,7 +116,7 @@ graphloops の設計で決まったこと（人が決めたこと・判定を経
 | [0063](0063-roles-as-child-processes.md) | 役は engine が claude -p の子プロセスとして起動し、子の終了を直接待つ（手順 1） | 採用 | 2026-09-25（09-27 に補足） |
 | [0064](0064-refer-by-number.md) | 役は一覧を番号で指し、engine が名前に戻す（手順 2） | 採用 | 2026-09-25 |
 | [0065](0065-roles-without-user-settings.md) | engine が起動する役には利用者の CLAUDE.md・設定・フックを読ませない | 採用 | 2026-09-25 |
-| [0066](0066-release-tags-and-changelog.md) | 版ごとに plugin の tag と変更の記録を残す | 置き換え（0073） | 2026-09-27 |
+| [0066](0066-release-tags-and-changelog.md) | 版ごとに plugin の tag と変更の記録を残す | 置き換え（0073。変更の記録の決めは 0079 が引き継いだ） | 2026-09-27 |
 | [0067](0067-test-migration-layer2-and-removal-conditions.md) | テストの移し替えの中身: 層 2（筋書きをデータで書くテストの層）の筋書きの形・通しに残す 10 本・台本を消す条件 | 採用 | 2026-09-27 |
 | [0068](0068-engine-launches-runner-nodes.md) | 回す側のノードと comment-analyzer も engine が claude -p で起動する（手順 H3） | 採用 | 2026-09-27 |
 | [0069](0069-engine-launches-skill-node-and-lanes.md) | 局所レビューの skill のノードも engine が起動し、背景の線は回し手が立てる | 採用 | 2026-09-27 |
@@ -128,4 +128,5 @@ graphloops の設計で決まったこと（人が決めたこと・判定を経
 | [0075](0075-retire-review-graph.md) | /review-graph を退役させる（使う人は /works-factory へ移る。graphloops を受け持つ部署「見直し」が 2026-10-19 に /review-graph のスキルを消した） | 採用 | 2026-10-18 |
 | [0076](0076-land-runs-affected-tests.md) | --land の検査は、変更が入力に当たるテストだけを回し、全部のテストは main に入った後の CI が回す | 採用（一部置き換え済み。決定 1〜4＝試験を回す場所・選び方・速さ・落ちた試験の名前の出し方は 0077 に置き換わり、決定 5＝入れる順を決める `--land-order` は今も効く） | 2026-10-20 |
 | [0077](0077-tests-run-only-in-ci.md) | 試験は、部署の作業場でも --land のゲートでも回さず、main に入った後の CI だけが回す（試験を走らせない軽い検査 `scripts/light-check.sh` と初見読みだけ手元に残す。赤は 0073 の git revert で戻す。0076 の決定 1〜4 と、0071・0073・0074 の「手元で試験を回す」記述を置き換える。`tests/land-check.py` はゲートから外すがファイルは残す） | 採用 | 2026-11-23 |
-| [0078](0078-plugin-version-is-commit-sha.md) | プラグインは版の番号を持たず、版は commit の SHA に任せる（`--land` の版上げと版の見出しの照合をやめる。0073 の一部を置き換える。works プラグインだけは `plugin.json` の版の番号を残す） | 採用 | 2026-12-06 |
+| [0078](0078-plugin-version-is-commit-sha.md) | プラグインは版の番号を持たず、版は commit の SHA に任せる（`--land` の版上げと版の見出しの照合をやめる。0073 の一部を置き換える。works プラグインだけは `plugin.json` の版の番号を残す） | 採用（一部置き換え済み。決定 5＝各プラグインの CHANGELOG を残す決めは 0079 に置き換わり、ほかの決定は今も効く） | 2026-12-06 |
+| [0079](0079-no-changelog-commit-messages-are-the-record.md) | 各プラグインの CHANGELOG.md を消し、変更の記録は commit の本文に一本化する（0066・0073 の変更の記録の決まりと 0078 の決定 5 を置き換える。works プラグインだけは `works/CHANGELOG.md` を残す） | 採用 | 2026-12-06 |

@@ -3,10 +3,10 @@
 プラグインを直す人と部署に関わる決め。急ぎの対応は要らない。plugin.json とマーケットの一覧（`.claude-plugin/marketplace.json`）に版の番号（`version`）を書かない。版は Claude Code が commit の SHA の頭 12 字で決める。`--land`（部署のブランチを main に入れる works-dispatch のコマンド）は版を上げる commit を足さなくなった。
 works だけは版の番号を残す（works は誰の受け持ちでもなく、どの部署も触らないため）。
 
-- 状態: 採用
+- 状態: 採用（一部置き換え済み。決定 5＝CHANGELOG を残す決めは [0079](0079-no-changelog-commit-messages-are-the-record.md) が置き換えた）
 - 一部の置き換え: [0073](0073-land-bumps-and-no-tags.md) の決定のうち「版は `--land` が上げる（`[land]` の `bump = "marketplace"`）」と「`tests/run.sh` が今の版の見出しの在ることを確かめる決まり」を置き換える（後者は [0066](0066-release-tags-and-changelog.md) から 0073 が引き継いだ物）。0073 のほかの決定（手元のゲートで main に入れる・CI は入った後に回す・tag を作らない）はそのまま
 - 日付: 2026-12-06
-- 決めた人: 持ち主（版を上げる commit をやめる案 A と案 B のうち、案 B〔版の番号を消して commit の SHA に任せる〕を選んだ。my_notes の相談のタスク 95a51c）。直す範囲の線引き（works の版を残す・CHANGELOG を残す・試験の job の fetch-depth を残す）は、頼みを受けた仕組みの部署の推し（覆せる）
+- 決めた人: 持ち主（版を上げる commit をやめる案 A と案 B のうち、案 B〔版の番号を消して commit の SHA に任せる〕を選んだ。my_notes の相談のタスク 95a51c）。直す範囲の線引き（works の版を残す・CHANGELOG を残す〔後に 0079 が置き換えた〕・試験の job の fetch-depth を残す）は、頼みを受けた仕組みの部署の推し（覆せる）
 - 実装: 入った（works-dispatch の `--land` から版上げを消した。会社の形 `.claude/company.toml` の `[land]` の `bump` を消した。各 plugin.json と marketplace.json の `version` を消した。`tests/run.sh` の版の据え置きの検査 `VERSION_BUMP_OK` を消し、版の番号を書いた plugin.json を赤にする照合に替えた）
 
 ## 文脈
@@ -25,7 +25,7 @@ works だけは版の番号を残す（works は誰の受け持ちでもなく�
 2. `--land` は版を上げない。会社の形の `[land]` と `[land.roles.<役>]` の `bump` は外した鍵になり、書いてあれば読まずに注記を出す（works-dispatch の `known_keys.py`）。
 3. 版の番号を読んでいた所は、plugin.json に `version` が無ければ、置き場のフォルダの名前（`cache/<マーケット>/<プラグイン>/<版>/` の `<版>`）を版として読む。置き場の外（clone から直に読むときなど）では `?` にする。
 4. `scripts/spread-plugins.py`（入った版が main と合うかの照合）は、`version` の無いプラグインを、origin/main の SHA の頭 12 字か、そのプラグインのフォルダを最後に変えた commit の SHA の頭 12 字のどちらかと合えば通す。
-5. 各プラグインの `CHANGELOG.md` は残し、変更は `## [Unreleased]` の下に足し続ける。版の見出しを切る決まりと、今の版の見出しの在ることを確かめる検査はやめる。
+5. 各プラグインの `CHANGELOG.md` は残し、変更は `## [Unreleased]` の下に足し続ける。版の見出しを切る決まりと、今の版の見出しの在ることを確かめる検査はやめる。（[0079](0079-no-changelog-commit-messages-are-the-record.md) が置き換えた。CHANGELOG は消し、変更の記録は commit の本文に一本化した。版の見出しを切らない・見出しを確かめない決めは今も効く）
 6. `tests/run.sh` は、works の外の plugin.json とマーケットの一覧に `version` が書かれていたら赤にする（消した版の番号が戻らないための柵）。版の据え置きを止める検査（`VERSION_BUMP_OK`）は消した。
 7. works は `version`（0.10.1）を残す。works は誰の受け持ちでもなくどの部署も触らない（ルートの `CLAUDE.md` の「試験」）ので、works の版と works の試験・出荷の決まり（`works/CLAUDE.md`）を直すかは別に決める。
 
@@ -33,7 +33,7 @@ works だけは版の番号を残す（works は誰の受け持ちでもなく�
 
 - **案 A: 版の番号を残し、版を上げる commit を main に入れる commit と 1 つにまとめる**（持ち主が採らなかった案）: commit の本数は減るが、版を決めて書く手間は残る。
 - **案 B: 版の番号を消し、commit の SHA に任せる**（採った案）: 版を決める・書く・据え置きを見張る仕組みが全部要らなくなる。
-- **`CHANGELOG.md` も消す（案 c）**（今回は採らない）: 版の見出しが無くなった後の変更の記録は、commit の本文と同じ中身を二重に書くことになる。ただ、消すかは記録の値打ちの選びで、この頼みの範囲（版を上げる commit をやめる）の外。次の候補にする。
+- **`CHANGELOG.md` も消す（案 c）**（今回は採らない）: 版の見出しが無くなった後の変更の記録は、commit の本文と同じ中身を二重に書くことになる。ただ、消すかは記録の値打ちの選びで、この頼みの範囲（版を上げる commit をやめる）の外。次の候補にする。（後に [0079](0079-no-changelog-commit-messages-are-the-record.md) がこの案を採った）
 - **試験の job の `fetch-depth: 0` を 1 に戻す**（今回は採らない）: 履歴を引いていた版の据え置きの検査は消えたが、深さ 1 の clone で `tests/run.sh` を回したことが無い。CI を速くする値打ちより、入った後の CI を赤にする危険を避けた。
 
 ## 理由
