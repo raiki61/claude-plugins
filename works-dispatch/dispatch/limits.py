@@ -56,6 +56,7 @@ from vendor import claude_auth  # noqa: E402
 # 写しから読んだアカウント。dispatch の設定の Account と同じ名前のフィールドを持つ（config は tomllib を引くので、ここでは import しない）
 Snap = collections.namedtuple("Snap", "name command config_dir keychain_service limits plan token_file", defaults=(None,))
 SNAPSHOT_NAME = "accounts.json"
+WINDOWS = ("seven_day", "five_hour")   # 控えの枠の鍵（週の枠を先に）
 
 # Windows の既定の標準入出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):
@@ -394,6 +395,21 @@ def _read(path):
     except (OSError, ValueError):
         return None
     return raw if isinstance(raw, dict) else None
+
+
+def read_limits(limits_dir, names):
+    """<limits_dir>/<名>.json を読む。無い・JSON でない・枠が表でないものは None。枠が null（429 で断られた枠の片方だけが見出しに
+    載った控えなど）は、その枠だけ分からないとして読む（全体を None にすると、断られているアカウントを使用率の分からない物として選ぶ）。"""
+    out = {}
+    for n in names:
+        try:
+            raw = json.loads((pathlib.Path(limits_dir) / f"{n}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw = None
+        if not isinstance(raw, dict) or not all(raw.get(k) is None or isinstance(raw[k], dict) for k in WINDOWS):
+            raw = None
+        out[n] = raw
+    return out
 
 
 def _write(path, data):

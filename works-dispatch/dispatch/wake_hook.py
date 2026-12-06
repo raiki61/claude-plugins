@@ -93,6 +93,7 @@ try:
     import role_hook  # noqa: E402
     import filex  # noqa: E402
     import installed  # noqa: E402
+    import limits  # noqa: E402
     import rentx  # noqa: E402
     from nodes import accounts, batch, deliver, land, landqueue, provision, role, tree, wake  # noqa: E402
 except (ImportError, SyntaxError) as _e:
@@ -559,7 +560,7 @@ def consult_answer(got, payload, attrs, ttl_of=role_hook.cache_ttl_of, line_of=f
 
 
 def mark_judge(cwd, attrs, transcript, ttl_of=role_hook.cache_ttl_of, line_of=forced_line):
-    """--compact の印を打った時に、compact の費用の元が取れるか（計画の 4.2。orders.compact_here が呼ぶ）。transcript はその会話の
+    """--compact の印を打った時に、compact の費用の元が取れるか（計画の 4.2。compacts.compact_here が呼ぶ）。transcript はその会話の
     記録（無ければ None）。{worth, why, context, reason, spent, compact_cost} を返す。worth は、取れるなら真、取れないなら偽、記録を
     読めず決められないなら None（呼ぶ側は印を書く）。部品が答えれば、その action で決める（問いの費用は入れない。印のコマンドの要求は
     判断より前に払い終わっている）。答えなければ、文脈が強制の線に着いたか wake.COMPACT_FLOOR 以上かで決める。"""
@@ -585,7 +586,7 @@ def compact_turn(got, payload, attrs, h=term, me=lambda: chat.host()[0], pause=N
                  line_of=forced_line):
     """会話が compact の区切りと印した（--compact）か、keepalive の時刻の判断で印を付けた（consult_answer）ターンの終わり（Stop）か、
     compact の後の会話の始まり（SessionStart の compact）に、check が返す物。印がこの会話の物でなければ None。費用の判断は
-    印を付けた時に完了している（--compact は orders.compact_here が mark_judge で、keepalive の時刻は consult_answer で。印からターンの
+    印を付けた時に完了している（--compact は compacts.compact_here が mark_judge で、keepalive の時刻は consult_answer で。印からターンの
     終わりまでに、前の compact から余分に読んだ額は減らない）ので、ここでは判断し直さずに打つ。判断で付けた印
     （wake.compact_state の judged）は、打てなければ会話を起動せずに印を外す（会話は待ちを続ける）。打てたら、ログの compact の行に
     打った口（mark か keepalive。keepalive の時刻の判断が強制の線で付けた印なら forced）を書く。"""
@@ -927,7 +928,7 @@ def early_due(got, attrs, env=os.environ, now=time.time):
         cfg = config.load(attrs.get("config"), env, missing_ok=True)
         metered = [x.name for x in cfg.accounts if x.limits]
         at = now()
-        rows = accounts.rank(cfg.accounts, accounts.read_limits(cfg.limits_dir, metered), cfg.limit_percent, at, None,
+        rows = accounts.rank(cfg.accounts, limits.read_limits(cfg.limits_dir, metered), cfg.limit_percent, at, None,
                              margin_minutes=cfg.hours_margin_minutes, early_percent=cfg.early_percent,
                              early_reset_hours=cfg.early_reset_hours)
         got_ = accounts.early(rows, attrs.get("account"), cfg.early_percent, cfg.early_reset_hours, at, attrs.get(wake.MOVE_TO),

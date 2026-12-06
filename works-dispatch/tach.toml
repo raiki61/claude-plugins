@@ -4,15 +4,18 @@
 #
 # 置き場は dispatch/ の .py 1 本ずつ（nodes/ の中も 1 本ずつ）と、タスク管理の芯 taskcore/（フォルダごと 1 つ）。
 # 初めの形は 2026-12-06 の import をそのまま写した（タスク 431aaa）。関数の中の import も数える（Tach の既定）。
-# 並びは下の層から上へ（段 N は、段 N より下の置き場だけを読む。循環の組の 4 本の戻りの向きは段の計算から外した）。
+# 並びは下の層から上へ（段 N は、段 N より下の置き場だけを読む）。
 # - 芯（taskcore。設計 docs/specs/2026-12-06-task-core-design.md の 7）は芯の外を読まない（depends_on が空）。
 # - dispatch/vendor/ は attention からの写し（scripts/shared-copies.py が見張る）で、向きの対象から外す。tests/ は Tach の既定で外れる。
 #   exclude を書くと既定が置き換わるので、既定の 5 つも並べる。
 #
-# forbid_circular_dependencies を今は外している（決まり 3）。関数の中の import を含む循環が 2 組在るため:
-# - orders・landing・reorg・wake_hook（orders → landing・reorg・wake_hook と、その 3 本 → orders）
-# - nodes.accounts と wiring
-# 解いて付けるのはタスク 431aaa の続きの commit。
+# 循環は禁じる（決まり 3）。初めに写した時に在った 2 組は、両方が使う物を移して解いた（タスク 431aaa）:
+# - orders・landing・reorg・wake_hook: 会社と部署の一覧を読む部品を roster へ下ろし、結果報告（--deliver）を delivers へ、
+#   compact の区切り（--compact）を compacts へ、orders の上に分けた。
+# - nodes.accounts と wiring: 使用率の控えを読む read_limits を limits へ下ろした。
+# 残る関数の中の import（landing → orders・wake_hook → orders・orders → reorg・compacts → wake_hook・nodes.accounts → wiring）は
+# 起動を軽くするための物で、循環は作らない。
+forbid_circular_dependencies = true
 source_roots = ["dispatch"]
 exclude = ["**/tests", "**/docs", "**/*__pycache__", "**/*egg-info", "**/venv", "dispatch/vendor"]
 # 書いた depends_on のうち使っていない物も赤にする（書いた向きと今の import を揃えたままにする）
@@ -207,34 +210,29 @@ depends_on = ["nodes.wake", "ports", "rentx"]
 
 # 段 5
 [[modules]]
-path = "landing"
-depends_on = ["config", "ghx", "gitx", "nodes.batch", "nodes.bump", "nodes.clean", "nodes.deliver", "nodes.land",
-    "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports"]
-
-[[modules]]
 path = "landorder"
 depends_on = ["config", "filex", "gitx", "nodes.batch", "nodes.land", "nodes.landqueue", "nodes.tree"]
-
-[[modules]]
-path = "nodes.accounts"
-depends_on = ["config", "jsonio", "limits", "ports", "wiring"]
 
 [[modules]]
 path = "refresh_hook"
 depends_on = ["gitx", "nodes.provision", "nodes.refresh", "ports", "windows"]
 
 [[modules]]
-path = "reorg"
-depends_on = ["config", "gitx", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role", "nodes.sync", "nodes.tree",
-    "nodes.wake", "orders", "ports"]
-
-[[modules]]
 path = "role_hook"
 depends_on = ["config", "filex", "gitx", "health", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tree", "ports"]
 
 [[modules]]
+path = "roster"
+depends_on = ["config", "nodes.provision", "nodes.tree", "ports"]
+
+[[modules]]
 path = "todo"
 depends_on = ["health", "jsonio", "nodes.deliver", "nodes.wake", "taskcore"]
+
+[[modules]]
+path = "wiring"
+depends_on = ["config", "filex", "ghx", "gitx", "limits", "limits_entry", "nodes.clean", "nodes.cost", "nodes.prs", "ports",
+    "tierx", "vscode"]
 
 # 段 6
 [[modules]]
@@ -242,75 +240,94 @@ path = "board"
 depends_on = ["mdview", "nodes.deliver", "ports", "taskcore", "todo"]
 
 [[modules]]
-path = "limit_hook"
-depends_on = ["config", "gitx", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.tree", "nodes.wake"]
+path = "goals"
+depends_on = ["nodes.deliver", "ports", "roster", "taskcore", "todo"]
+
+[[modules]]
+path = "nodes.accounts"
+depends_on = ["config", "jsonio", "limits", "ports", "wiring"]
 
 [[modules]]
 path = "queuerun"
 depends_on = ["gitx", "landorder", "nodes.landqueue"]
 
 [[modules]]
-path = "wake_hook"
-depends_on = ["config", "filex", "gitx", "installed", "nodes.accounts", "nodes.batch", "nodes.deliver", "nodes.land",
-    "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports", "rentx", "role_hook",
-    "windows"]
-
-[[modules]]
-path = "wiring"
-depends_on = ["config", "filex", "ghx", "gitx", "limits", "limits_entry", "nodes.accounts", "nodes.clean", "nodes.cost",
-    "nodes.prs", "ports", "tierx", "vscode"]
+path = "reorg"
+depends_on = ["config", "gitx", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role", "nodes.sync", "nodes.tree",
+    "nodes.wake", "ports", "roster"]
 
 # 段 7
 [[modules]]
+path = "limit_hook"
+depends_on = ["config", "gitx", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.tree", "nodes.wake"]
+
+[[modules]]
 path = "orders"
-depends_on = ["config", "filex", "ghx", "gitx", "landing", "nodes.deliver", "nodes.handover", "nodes.land", "nodes.launch",
-    "nodes.provision", "nodes.role", "nodes.sync", "nodes.tools", "nodes.tree", "nodes.wake", "ports", "reorg", "taskcore",
-    "todo", "wake_hook", "windows"]
+depends_on = ["config", "filex", "ghx", "gitx", "nodes.deliver", "nodes.land", "nodes.launch", "nodes.provision", "nodes.role",
+    "nodes.sync", "nodes.tools", "nodes.tree", "nodes.wake", "ports", "reorg", "roster", "taskcore", "todo", "windows"]
 
 # 段 8
 [[modules]]
-path = "goals"
-depends_on = ["nodes.deliver", "orders", "ports", "taskcore", "todo"]
-
-[[modules]]
-path = "handover"
-depends_on = ["config", "filex", "gitx", "nodes.deliver", "nodes.handover", "nodes.provision", "nodes.tree", "nodes.wake",
-    "orders", "ports", "reorg", "windows"]
+path = "landing"
+depends_on = ["config", "ghx", "gitx", "nodes.batch", "nodes.bump", "nodes.clean", "nodes.deliver", "nodes.land",
+    "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports"]
 
 [[modules]]
 path = "move"
 depends_on = ["config", "filex", "gitx", "nodes.accounts", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role",
-    "nodes.wake", "orders", "ports", "role_hook"]
+    "nodes.wake", "orders", "ports", "role_hook", "roster"]
 
 [[modules]]
 path = "reminds"
-depends_on = ["config", "gitx", "nodes.deliver", "nodes.wake", "orders", "ports", "taskcore", "todo"]
+depends_on = ["config", "gitx", "nodes.deliver", "nodes.wake", "orders", "ports", "roster", "taskcore", "todo"]
 
 [[modules]]
 path = "retire"
-depends_on = ["config", "gitx", "nodes.clean", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.wake", "orders", "ports"]
+depends_on = ["config", "gitx", "nodes.clean", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.wake", "orders",
+    "ports", "roster"]
+
+[[modules]]
+path = "wake_hook"
+depends_on = ["config", "filex", "gitx", "installed", "limits", "nodes.accounts", "nodes.batch", "nodes.deliver", "nodes.land",
+    "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports", "rentx", "role_hook",
+    "windows"]
 
 # 段 9
 [[modules]]
+path = "compacts"
+depends_on = ["gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "wake_hook"]
+
+[[modules]]
+path = "delivers"
+depends_on = ["config", "gitx", "landing", "nodes.deliver", "nodes.handover", "nodes.land", "nodes.provision", "nodes.tools",
+    "nodes.tree", "nodes.wake", "orders", "ports", "roster", "taskcore", "todo"]
+
+[[modules]]
 path = "starts"
-depends_on = ["filex", "gitx", "nodes.deliver", "nodes.role", "nodes.start", "nodes.tree", "orders", "ports", "reminds"]
+depends_on = ["filex", "gitx", "nodes.deliver", "nodes.role", "nodes.start", "nodes.tree", "orders", "ports", "reminds", "roster"]
 
 # 段 10
 [[modules]]
 path = "calls"
 depends_on = ["config", "filex", "gitx", "health", "nodes.clean", "nodes.deliver", "nodes.land", "nodes.role", "nodes.tools",
-    "nodes.tree", "nodes.wake", "orders", "ports", "starts"]
+    "nodes.tree", "nodes.wake", "orders", "ports", "roster", "starts"]
+
+[[modules]]
+path = "handover"
+depends_on = ["config", "delivers", "filex", "gitx", "nodes.deliver", "nodes.handover", "nodes.provision", "nodes.tree",
+    "nodes.wake", "orders", "ports", "reorg", "roster", "windows"]
 
 # 段 11
 [[modules]]
 path = "dispatch"
-depends_on = ["board", "calls", "config", "filex", "ghx", "gitx", "goals", "handover", "installed", "jsonio", "landing",
-    "landorder", "limits", "move", "nodes.accounts", "nodes.assign", "nodes.clean", "nodes.cost", "nodes.deliver", "nodes.fresh",
-    "nodes.launch", "nodes.provision", "nodes.prs", "nodes.report", "nodes.role", "nodes.sessions", "nodes.sync", "nodes.tools",
-    "nodes.tree", "nodes.turn", "nodes.wake", "orders", "ports", "queuerun", "reminds", "rentfx", "rentx", "reorg", "retire",
-    "starts", "tierx", "todo", "wiring"]
+depends_on = ["board", "calls", "compacts", "config", "delivers", "filex", "ghx", "gitx", "goals", "handover", "installed",
+    "jsonio", "landing", "landorder", "limits", "move", "nodes.accounts", "nodes.assign", "nodes.clean", "nodes.cost",
+    "nodes.deliver", "nodes.fresh", "nodes.launch", "nodes.provision", "nodes.prs", "nodes.report", "nodes.role",
+    "nodes.sessions", "nodes.sync", "nodes.tools", "nodes.tree", "nodes.turn", "nodes.wake", "orders", "ports", "queuerun",
+    "reminds", "rentfx", "rentx", "reorg", "retire", "roster", "starts", "tierx", "todo", "wiring"]
 
 # 段 12
 [[modules]]
 path = "shape_hook"
 depends_on = ["config", "dispatch", "gitx", "nodes.tree", "ports"]
+

@@ -37,6 +37,7 @@ from ports import chat, term  # noqa: E402
 import config  # noqa: E402
 import gitx  # noqa: E402
 import orders  # noqa: E402
+import roster  # noqa: E402
 from nodes import clean, deliver, launch, provision, wake  # noqa: E402
 
 # 会話が止まったのを読み戻す回数（1 回ごとに ports.pause。--move と同じ）
@@ -48,7 +49,7 @@ def retire(a, ports, cwd, rows, reasons, task=None):
     渡せば、per-ask の受け持ちの素の名前の部署の順番待ちをタスクごとの部署へ回す。spread）。終了の値（2 は確かめで断った）。"""
     common = ports.git.common_dir(cwd)
     try:
-        cfg, _, _, _, companies, _, notes = orders.survey(a.config, ports)
+        cfg, _, _, _, companies, _, notes = roster.survey(a.config, ports)
         target = deliver.find_target(companies, gitx.root_of(common) if common else None, a.retire)
     except term.Error as e:
         print(f"止めた: {term.NAME} を読めない（{e}）")

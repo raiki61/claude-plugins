@@ -397,7 +397,7 @@ class Move(unittest.TestCase):
         full = {"five_hour": {"used_percentage": 100}, "seven_day": {"used_percentage": 50}}
         free = {"five_hour": {"used_percentage": 0}}
         self.ports.limits_seq = [{"a1": full, "a2": full}, {"a1": full, "a2": free}, {"a1": full, "a2": free}]
-        survey, calls = move.orders.survey, []
+        survey, calls = move.roster.survey, []
 
         def flaky(*args):
             calls.append(1)
@@ -409,7 +409,7 @@ class Move(unittest.TestCase):
         def task(*args, **kw):
             return first(*args, **kw) if len(seen) == 0 else first(*args, **kw) and 0   # 初めの起動だけ落ちる
         self.ports.on_sleep = self.ends_well_after(seen, 2)
-        with mock.patch.object(move.orders, "survey", flaky), mock.patch.object(dispatch, "_task", task):
+        with mock.patch.object(move.roster, "survey", flaky), mock.patch.object(dispatch, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-limited")
         self.assertEqual(rc, 0, out)
         self.assertIn("見直せなかった", out)

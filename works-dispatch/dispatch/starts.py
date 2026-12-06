@@ -30,6 +30,7 @@ import filex
 import gitx
 from ports import chat, term
 import orders
+import roster
 import reminds
 from nodes import deliver, role, start, tree
 
@@ -131,13 +132,13 @@ def _caller(a, ports, cwd, sessions_):
     sid = chat.session_of(ports.env)
     if not sid:
         return None
-    return a.from_name or orders.place_name(cwd, sid, ports) or ports.caller(sessions_)[1] or "名の無い会話"
+    return a.from_name or roster.place_name(cwd, sid, ports) or ports.caller(sessions_)[1] or "名の無い会話"
 
 
 def start_now(a, ports, cwd, task):
     """--start。終了の値（0 起動した・1 起動できなかった・2 使い方の誤りか起動しなかった）。"""
     try:
-        _, _, sessions_, _, companies, settings, notes = orders.survey(a.config, ports)
+        _, _, sessions_, _, companies, settings, notes = roster.survey(a.config, ports)
     except term.Error as e:
         print(f"止めた: {term.NAME} を読めない（{e}）")
         return 1
@@ -193,7 +194,7 @@ def due_all(a, ports, task, fold=None):
     fold（会社の代表の clone を受けて報告の行を返す関数。dispatch._fold_company）が在れば、同じ錠の中で、結果報告して main に入ったのに
     終わりの印（--done）の無い畳む部署を、引数なしの dispatch と同じ決まりで片付ける（片付けの行は報告の最後に足すだけで、終了の値を変えない）。"""
     try:
-        _, _, _, _, companies, settings, notes = orders.survey(a.config, ports)
+        _, _, _, _, companies, settings, notes = roster.survey(a.config, ports)
     except term.Error as e:
         print(f"止めた: {term.NAME} を読めない（{e}）")
         return 1

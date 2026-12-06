@@ -18,6 +18,7 @@ from .worlds import FlowWorld
 import gitx
 import claudex
 import orders
+import roster
 import retire
 import wake_hook
 from nodes import deliver, provision, wake
@@ -1144,7 +1145,7 @@ class Flow(FlowWorld, unittest.TestCase):
             self.g.add_worktree(path, ns.branch, "origin/main")
             provision.mark(path, self.src, {**extra_attrs, "role": ns.role, "session": f"s-{len(seen)}"}, self.g)
             return 0
-        companies = orders.survey(self.cfg, self.ports)[4]
+        companies = roster.survey(self.cfg, self.ports)[4]
         company = next(c for c in companies if c["name"] == "src")
         dept = next(d for d in company["departments"] if os.path.realpath(d["path"]) == os.path.realpath(self.place))
         self.assertEqual(deliver.stray_duty(company, dept), "調べ")

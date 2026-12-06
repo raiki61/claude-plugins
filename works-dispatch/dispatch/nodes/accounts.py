@@ -54,7 +54,7 @@ for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 
-WINDOWS = ("seven_day", "five_hour")
+WINDOWS = limits_.WINDOWS
 WEEK_HOURS = 7 * 24   # 週の枠の長さ。切り替わりの時刻が分からない週の枠は、今から 1 週間で切り替わるとみなす
 MIN_HOURS = 1   # 週の切り替わりまでの時間の下限。切り替わりの直前で点数が際限なく大きくならないため（1 時間を切ったアカウントは同じ速さに並ぶ）
 RUNNING_STATES = ("working", "blocked")  # 背景の会話の state のうち、動いているもの
@@ -400,24 +400,11 @@ def overview_lines(items):
     return out
 
 
-def read_limits(limits_dir, names):
-    """<limits_dir>/<名>.json を読む。無い・JSON でない・枠が表でないものは None。枠が null（429 で断られた枠の片方だけが見出しに
-    載った控えなど）は、その枠だけ分からないとして読む（全体を None にすると、断られているアカウントを使用率の分からない物として選ぶ）。"""
-    out = {}
-    for n in names:
-        try:
-            raw = json.loads((pathlib.Path(limits_dir) / f"{n}.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raw = None
-        if not isinstance(raw, dict) or not all(raw.get(k) is None or isinstance(raw[k], dict) for k in WINDOWS):
-            raw = None
-        out[n] = raw
-    return out
-
-
 def _default_ports(env):
     """会話の一覧・控えの取り直しの口。入口（dispatch.py）と同じ口の束（wiring.Ports）を使う。config_dir の無いアカウントの会話は、
-    このコマンドを打った会話のアカウントでなく、作業場のペインで新しく起きるログインのシェルのフォルダで読むため（wiring.Ports.account_env）。"""
+    このコマンドを打った会話のアカウントでなく、作業場のペインで新しく起きるログインのシェルのフォルダで読むため（wiring.Ports.account_env）。
+    wiring は関数の中で読む。このモジュールを読む待ち受け（wake_hook.py）と入口は rank などだけを使うので、外への口の束を起動の時に
+    読まずに済ませる（循環を避けるためではない。wiring はこのモジュールを読まない）。"""
     import wiring
     return wiring.Ports(env=env)
 

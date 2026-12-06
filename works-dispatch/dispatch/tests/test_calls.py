@@ -15,6 +15,7 @@ from .test_provision import git
 import calls
 import filex
 import orders
+import roster
 import gitx
 from nodes import deliver, land, provision, role, tools, tree, wake
 from . import rmtree, scratch
@@ -149,11 +150,10 @@ class ToolEnv(unittest.TestCase):
 class CompanyRoot(unittest.TestCase):
     def test_two_clones_with_the_same_company_name_stop_unless_one_has_departments(self):
         from unittest import mock
-        import orders
         clone = {"name": "co", "root": "/x/co-work", "departments": []}
         real = {"name": "co", "root": "/x/co", "departments": [{"attrs": {"role": "作業"}}]}
         for found, want in (([clone, real], "/x/co"), ([clone, dict(clone, root="/x/co2")], None)):
-            with self.subTest(want=want), mock.patch.object(orders, "survey", return_value=([], [], found, None, [])), \
+            with self.subTest(want=want), mock.patch.object(roster, "survey", return_value=([], [], found, None, [])), \
                     mock.patch.object(calls.tree, "read_info", return_value={}):
                 got, why = calls._company_root("co/調べ", mock.Mock(), "/", None)   # 口は survey と read_info を差し替えたので使わない
                 if want:

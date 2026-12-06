@@ -26,7 +26,7 @@ import os
 import config
 import gitx
 from ports import chat, term
-import orders
+import roster
 from nodes import deliver, launch, provision, role, sync, tree, wake
 
 DESK_ROLE = "窓口"   # 会社の形に desk_role も本社の役も無いときの、本社の会話の役（持ち主 2026-10-16）
@@ -107,7 +107,7 @@ def _clash(companies, place, name, g):
 def _resync(a, ports, place, notes):
     """その場所の分だけ、herdr の表示を属性から付け直す（--sync と同じ部品）。出す行の並び。"""
     try:
-        _, accounts_, _, _, companies, _, more = orders.survey(a.config, ports)
+        _, accounts_, _, _, companies, _, more = roster.survey(a.config, ports)
         workspaces_ = ports.term.workspaces()
     except term.Error as e:
         return [f"{term.NAME} を読めないので表示を付け直せなかった（{e}）。{term.NAME} が戻ったら --sync を打つ"]
@@ -212,7 +212,7 @@ def reorg(a, ports, cwd):
         changes["fresh"] = role.FRESH if got["context"] == role.NEW else None   # 役の context を写す（--task と揃える）
     if a.name:
         try:
-            _, _, sessions_, _, companies, _, _ = orders.survey(a.config, ports)
+            _, _, sessions_, _, companies, _, _ = roster.survey(a.config, ports)
         except term.Error:
             sessions_, companies = {}, []   # 名前のぶつかりを確かめられないだけ（属性は書ける）
         talk_name = ports.caller(sessions_)[1]
@@ -266,7 +266,7 @@ def desk(a, ports, cwd):
         notes.append(f"会社の形に役 {the_role} が無いので、窓口の会話に足す役の本文は無い（要るなら会社の形の頭に "
                      f"desk_role = \"<役>\" を書くか、--role で名指す。在る役: {', '.join(shape['roles'])}）")
     try:
-        cfg, _, sessions_, _, companies, _, more = orders.survey(a.config, ports)
+        cfg, _, sessions_, _, companies, _, more = roster.survey(a.config, ports)
     except term.Error as e:
         cfg, sessions_, companies, more = None, {}, [], [f"{term.NAME} を読めないので、名前のぶつかりと会話のアカウントを確かめられない（{e}）"]
     notes += more
@@ -317,7 +317,7 @@ def _at_office(ports, cwd, common):
 
 
 def auto_desk(a, ports, here, sid, sessions_, cfg, companies):
-    """--ask の依頼元の名付け。会社の形に desk_role が在る会社の本社で、まだ窓口でない会話（orders.place_name が None）が頼んだとき、
+    """--ask の依頼元の名付け。会社の形に desk_role が在る会社の本社で、まだ窓口でない会話（roster.place_name が None）が頼んだとき、
     --desk と同じ属性を本社に書いて窓口に名付ける（持ち主が新しい PC の本社で --desk を打ち忘れ、依頼元が会話の一覧の名前 my-notes-7b で
     書かれ、PC ごとに窓口の名前がずれた。タスク ee7368）。(名付けた窓口の名前か None, 注記の並び)。
 
@@ -352,7 +352,7 @@ def _auto_desk(a, ports, here, sid, sessions_, cfg, companies):
     name = attrs.get("name") or the_role
     held = attrs.get("pid")
     others = sorted({s.get("name") or s.get("sessionId") or "-" for items in sessions_.values() for s in items
-                     if s.get("sessionId") != sid and s.get("kind") == "interactive" and s.get("state") not in orders.FALLEN
+                     if s.get("sessionId") != sid and s.get("kind") == "interactive" and s.get("state") not in roster.FALLEN
                      and _at_office(ports, s.get("cwd"), common)})
     pick = False   # 持ち主の会話が 2 つ以上居て、機械が窓口を選べない
     if not account or not entry:
