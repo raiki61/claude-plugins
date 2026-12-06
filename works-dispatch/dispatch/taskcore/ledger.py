@@ -239,7 +239,7 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
     題を返し、title の無い古い行にだけ使う。
     questions_of(結果報告の行) は未解決の質問の担当者の並び [{"holder", "ask"}]（行の holders のフィールドと同じ形）を返す。holders のフィールドの無い古い行に
     だけ使う（どちらも省けば使わない）。"""
-    tasks, received = {}, []
+    tasks, received, asked = {}, [], set()
     for r in rows:
         if r.get("kind") != "ask" or not r.get("id") or isinstance(r.get("to"), str):
             continue
@@ -269,9 +269,11 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
                 t["notes"] += 1
             continue
         if kind == "ask" and not isinstance(r.get("to"), str):
-            # failed は、そのタスク番号の最初の ask の行（状態がまだ無い）でだけ当てる。2 つ目からの failed は、順番待ちのタスクを --take で
+            # failed は、そのタスク番号の最初の ask の行でだけ当てる。2 つ目からの failed は、順番待ちのタスクを --take で
             # 頼み直して断られた行で、タスクは順番待ちに戻っている（open_asks も前の行で開いたと見る。設計 docs/specs/2026-12-06-task-core-design.md の 5）
-            if r.get("status") != "failed" or t["state"] is None:
+            first = i not in asked
+            asked.add(i)
+            if r.get("status") != "failed" or first:
                 t["state"] = {"sent": "working", "queued": "queued", "failed": "failed"}.get(r.get("status"), t["state"])
             to = r.get("to") or {}
             if r.get("status") == "sent" and to.get("path"):

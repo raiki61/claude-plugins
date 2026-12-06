@@ -73,6 +73,8 @@ class Projection(unittest.TestCase):
         self.assertEqual([r["id"] for r in ledger.open_asks(ledger.merge(refused))], [A])
         self.assertEqual(build(refused + [ask(A, 3)])[A]["state"], "working")
         self.assertEqual(build([ask(A, 1, "failed")])[A]["state"], "failed")
+        # 最初の ask の行より前にほかの行（handed）が在っても、最初の ask の failed は失敗にする（状態の有無でなく、ask の行の順で見る）
+        self.assertEqual(build([{"id": A, "kind": "handed", "at": 1, "place": "/p"}, ask(A, 2, "failed")])[A]["state"], "failed")
 
     def test_the_rows_of_one_ask_in_two_ledgers_are_one_task(self):
         sent = ask(A, 1, "queued")
