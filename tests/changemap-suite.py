@@ -567,10 +567,10 @@ class RealGitConfig(unittest.TestCase):
         paths, _ = cm.working_tree(self.sub)
         self.assertCountEqual(paths, ["sub/in.py", "out.py", "blob.bin", "new.txt"])  # cwd の外も落ちない
         text = "\n".join(cm.frames_section(self.sub, paths))
-        self.assertNotIn("out.py （中身が diff に無い", text)
-        self.assertNotIn("sub/in.py （中身が diff に無い", text)
+        self.assertNotIn("out.py （中身が diff にない", text)
+        self.assertNotIn("sub/in.py （中身が diff にない", text)
         self.assertIn("=== out.py", text)
-        self.assertIn("blob.bin （中身が diff に無い", text)   # バイナリは追跡 file として断る（tracked_set が当たる）
+        self.assertIn("blob.bin （中身が diff にない", text)   # バイナリは追跡 file として断る（tracked_set が当たる）
         self.assertIn("=== new.txt （未追跡の新規", text)       # 下の階層から呼んでもルートに繋いで読める
 
     def commit_all(self):

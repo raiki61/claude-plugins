@@ -967,7 +967,7 @@ def _threads_since():
                   and "  | #│ old 10" in main and "  | line 10" in main and "┏━━ 変更" in main,
         "no_plain_when_framed": "（指摘の行の前後 5 行）" not in main and "|   10 line 10" not in main,
         "file_unchanged": "以降、この file は変わっていない（作者側の commit 1 本）" in util and "|   10 line 10" in util,
-        "func_unchanged": "この関数は変わっていない（file の他の所に 1 枠。作者側の commit 1 本）" in other
+        "func_unchanged": "この関数は変わっていない（file の他の所に 1 か所。作者側の commit 1 本）" in other
                           and "|   10 line 10" in other,
         "no_diff": "以降の変更: 出せない（ローカルにこの PR の commit がない" in nogit and "|   10 line 10" in nogit,
         # 2 行の関数は窓（前後 5 行）より小さいので file 全体（1〜5 行）が範囲。行の無い指摘は変わった所の関数
@@ -1359,7 +1359,7 @@ def _formal_state():
         "co_assignee": "● 自分の番 — 私が担当（assignee）" in co_assignee,
         "issue_waits": "○ 待ち — 担当 bob 待ち" in issue_waits[0] and "○ 待ち — 担当 bob 待ち" in issue_waits[1]
         and "○ 待ち — 起票者 alice 待ち" in issue_waits[2] and "○ 待ち — 起票者 alice 待ち" in issue_waits[3]
-        and "○ 待ち — 待っている相手は記録に無い" in issue_waits[4],
+        and "○ 待ち — 待っている相手は記録にない" in issue_waits[4],
         "third_party": "○ 待ち — 担当 rev 待ち" in third and "○ 待ち — 作者 other 待ち" in render(pr()),
         "third_before": all("○ 待ち — 担当 rev 待ち" in h for h in third_before + [third_before_red, third_deleted_before]),
         "before_red": "○ 待ち — 担当 rev 待ち" in before_red and all(

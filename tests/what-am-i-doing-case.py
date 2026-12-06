@@ -361,7 +361,7 @@ def _frames(tmp):
         "whole_function": "    | def f():" in out and "    |     return x" in out,
         "untracked": "=== src/n.py （未追跡の新規" in out and '    | """new one"""' in out and "    | def g():" in out,
         "staged_new": "=== src/s.py （add 済みの新規" in out and "    | def h():" in out and "def h():" not in one,
-        "binary": "=== img.bin （中身が diff に無い" in out,
+        "binary": "=== img.bin （中身が diff にない" in out,
         "frame_option": "=== src/x.py" in one and "    | #│  x = 1" in one and "変更の中身" not in one,
         "frame_refuses_no_diff": "diff にない" in refused,
         "jump": "    飛び先 src/x.py:1\n    | def f():" in out and "    飛び先 src/x.py:1\n    | def f():" in one,
