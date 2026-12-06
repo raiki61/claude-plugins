@@ -1,6 +1,6 @@
 """タスク管理の芯（taskcore）の性質の試験（docs/specs/2026-12-06-task-core-design.md の 6）。標準ライブラリの random に種（seed）を渡して、
-行の種類の小さな文法（タスクを出す・順番待ちから出し直す・渡す・待つ・再開する・回す・結果報告する・質問を書く・持ち主の問いを閉じる・
-中止する・部署を畳む・足し・結果報告の知らせ）から行の並びを作り、種ごとに不変の条件を確かめる。崩れたら種を出す（World(種) で同じ並びを
+行の種類の小さな文法（タスクを出す・順番待ちから出し直す・出し直しを断られる・渡す・部署が順番待ちから取る・待つ・再開する・回す・
+結果報告する・質問を書く・持ち主の問いを閉じる・中止する・部署を畳む・足し・結果報告の知らせ）から行の並びを作り、種ごとに不変の条件を確かめる。崩れたら種を出す（World(種) で同じ並びを
 作り直せる）。条件の 6〜8（質問の写し・セクション・領域）は、タスク 327e3d・fcc86a の手順で足す。10（行の種類の一覧）は test_ledger.py の
 Catalog が見て、ここでは作った行が一覧とログのスキーマに載ることだけを見る。"""
 
@@ -48,8 +48,8 @@ class World:
     def step(self):
         rnd = self.rnd
         live = self.live()
-        act = rnd.choice(["ask"] * 4 + ["handed", "waiting", "resumed", "report", "report", "notice", "forwarded",
-                                         "withdrawn", "note", "settled", "retired", "resend"])
+        act = rnd.choice(["ask"] * 4 + ["handed", "taken", "waiting", "resumed", "report", "report", "notice", "forwarded",
+                                         "withdrawn", "note", "settled", "retired", "resend", "refused"])
         if act == "ask" or not live:
             i = tid(len(self.tasks) + 1)
             status = rnd.choice(["sent"] * 3 + ["queued", "failed"])
@@ -66,8 +66,14 @@ class World:
             if self.status[i] == "queued":
                 self.add({"id": i, "kind": "ask", "status": "sent", "title": f"題 {i[-6:]}", "from": {"name": "窓口", "place": "/desk"},
                           "to": {"company": "co", "name": "担当", "path": f"/co/d-{i[-6:]}"}, "file": None})
+        elif act == "refused":   # 順番待ちのタスクを --take で頼み直して断られた（同じタスク番号の ask failed。タスクは順番待ちに戻る）
+            if self.status[i] == "queued":
+                self.add({"id": i, "kind": "ask", "status": "failed", "title": f"題 {i[-6:]}", "from": {"name": "窓口", "place": "/desk"},
+                          "to": {"company": "co", "name": "担当", "path": f"/co/d-{i[-6:]}"}, "file": None})
         elif act == "handed":
             self.add({"id": i, "kind": "handed", "place": f"/co/d-{i[-6:]}"})
+        elif act == "taken":   # 部署が順番待ちのタスクを自分で取った（--take。queued のときだけ作業中になる）
+            self.add({"id": i, "kind": "taken", "to": {"name": "担当"}, "by": {"session": "s", "place": f"/co/d-{i[-6:]}"}})
         elif act == "waiting":
             self.add({"id": i, "kind": "waiting", "why": "持ち主の答え"})
         elif act == "resumed":
@@ -213,6 +219,20 @@ class Invariants(unittest.TestCase):
                     self.assertEqual((t["state"], own[i]), ("failed", V.CANCELED), i)
                 if own[i] == V.FAILED:   # 「失敗」は、受けた部署が結果報告せずに畳まれた物だけ（自分の状態は開いたまま）
                     self.assertTrue(states.is_open(t["state"]), i)
+        self.each(check)
+
+    def test_11_a_refused_resend_does_not_change_the_state(self):
+        """同じタスク番号の 2 つ目からの ask の行が status failed（順番待ちのタスクを --take で頼み直して断られ、順番待ちに戻った）でも、
+        そのタスクの状態は行の前と後で変わらない。開いたまま一覧（--todo）と待ち受け（open_asks）の答えがそろう（test_5 も同じ並びを見る）。"""
+        def check(w, rows):
+            seen = set()
+            for k, r in enumerate(rows):
+                if r["kind"] != "ask":
+                    continue
+                if r["status"] == "failed" and r["id"] in seen:
+                    before, after = ledger.build(rows[:k])["tasks"], ledger.build(rows[:k + 1])["tasks"]
+                    self.assertEqual(after[r["id"]]["state"], before[r["id"]]["state"], (r["id"], k))
+                seen.add(r["id"])
         self.each(check)
 
 
