@@ -31,10 +31,12 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 
 HOME = os.path.expanduser("~")
-LOGS = {"claude-plugins": f"{HOME}/src/claude-plugins/.git/company/inbox/log.jsonl",
-        "my_notes": f"{HOME}/src/my_notes/.git/company/inbox/log.jsonl"}
-PLACES = {"claude-plugins": (f"{HOME}/.herdr/worktrees/claude-plugins/", f"{HOME}/src/claude-plugins"),
-          "my_notes": (f"{HOME}/.herdr/worktrees/my-notes/", f"{HOME}/.herdr/worktrees/my_notes/", f"{HOME}/src/my_notes")}
+# 代表の clone は ~/src/<名> から ~/src/github.com/raiki61/<名> に移った。前の場所も過去の期間のために残し、在る方の台帳を全部読む
+CLONES = {"claude-plugins": (f"{HOME}/src/claude-plugins", f"{HOME}/src/github.com/raiki61/claude-plugins"),
+          "my_notes": (f"{HOME}/src/my_notes", f"{HOME}/src/github.com/raiki61/my_notes")}
+LOGS = {company: [f"{c}/.git/company/inbox/log.jsonl" for c in clones] for company, clones in CLONES.items()}
+PLACES = {"claude-plugins": (f"{HOME}/.herdr/worktrees/claude-plugins/",) + CLONES["claude-plugins"],
+          "my_notes": (f"{HOME}/.herdr/worktrees/my-notes/", f"{HOME}/.herdr/worktrees/my_notes/") + CLONES["my_notes"]}
 SNAPSHOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../rent-or-buy/prompt_cache/snapshot.json")
 STOP = "Stop hook blocking error from command"
 # 仕組みが始めるターンの種類（そのターンの要求の費用を全部、その種類に付ける）
@@ -75,8 +77,8 @@ def prices():
 
 def sessions():
     found = {}
-    for company, path in LOGS.items():
-        for line in open(path, encoding="utf-8"):
+    for company, path in ((c, p) for c, ps in LOGS.items() for p in ps if os.path.isfile(p)):
+        for line in open(path, encoding="utf-8", errors="replace"):  # 壊れたバイトの行は json で読めずに飛ばす
             try:
                 r = json.loads(line)
             except ValueError:
@@ -93,6 +95,19 @@ def sessions():
     return {sid: (company, max(paths[sid], key=os.path.getsize)) for sid, company in found.items() if sid in paths}
 
 
+def undelivered(body):
+    """Stop のフックの、未納品か main に未入の差し戻しの文か。works-dispatch 0.138.0（頼み 79eacf）より前は日本語の「頼み（受付 …）を
+    まだ納品していない」「…は納品済みだが、ブランチが」、後は英語の「You have not delivered ask」「Ask … is delivered, but the branch」。
+    0.187.0（タスク a8b7bb）の言葉の揃えでは、この文は替わっていない。前の文は過去の期間のために残す。"""
+    if body.startswith("頼み（受付"):
+        return "まだ納品していない" in body[:80] or "納品済みだが" in body[:80]
+    return body.startswith("You have not delivered ask") or (body.startswith("Ask ") and "is delivered, but the branch" in body[:120])
+
+
+# 頼み・納品・足しの本文の頭。前に付いた知らせだけが仕組みの文（0.187.0 より前は「受付」、後は「タスク番号」）
+WORK_HEADS = re.compile(r"(頼みです（受付|納品です（受付|頼みの足しです（受付|タスクです（タスク番号|結果報告です（タスク番号|タスクの足しです（タスク番号)")
+
+
 def stop_kind(text):
     """Stop のフックが渡した文の種類と、仕組みの文の部分（頼み・納品の本文は仕事なので除く）。"""
     body = text.split(STOP, 1)[1]
@@ -105,11 +120,11 @@ def stop_kind(text):
         return "role_reread", body
     if body.startswith(("coldread", "初見読み", "読み手を")):
         return "gates", body
-    if body.startswith(("頼み（受付",)) and ("まだ納品していない" in body[:80] or "納品済みだが" in body[:80]):
+    if undelivered(body):
         return "undelivered", body
     if body.startswith(("（", "知らせ（")):
         # 頭の知らせだけが仕組みの文で、後ろに続く頼みの本文は仕事
-        head = re.split(r"(頼みです（受付|納品です（受付|頼みの足しです（受付)", body, maxsplit=1)[0]
+        head = WORK_HEADS.split(body, maxsplit=1)[0]
         return "notice", head
     return None, body
 
@@ -140,7 +155,7 @@ def walk(path, company, price, since, until, out):
     first = True
     skill = None        # 最初に dispatch のスキルを読んだ後の最初の要求を待つ間 True、測ったら False
     mark = 0            # 最後の要求の時の items の長さ（/clear より前に足された役の本文は、/clear の後の文脈に入る）
-    for line in open(path, encoding="utf-8"):
+    for line in open(path, encoding="utf-8", errors="replace"):  # 壊れたバイトの行は json で読めずに飛ばす
         try:
             d = json.loads(line)
         except ValueError:
@@ -160,7 +175,7 @@ def walk(path, company, price, since, until, out):
             elif a.get("type") == "hook_blocking_error" and a.get("hookEvent") == "Stop":
                 be = a.get("blockingError")
                 text = be.get("blockingError") if isinstance(be, dict) else str(be or "")
-                if text and text.startswith("頼み（受付") and text not in last_texts:
+                if text and undelivered(text) and text not in last_texts:
                     last_texts.append(text)
                     items.append(["undelivered", tokens(text)])
                     turn = "undelivered"
@@ -186,7 +201,7 @@ def walk(path, company, price, since, until, out):
                         items.append([kind, tokens(body)])
                     turn = kind if kind in TRIGGERED else None
                     continue
-                if m.startswith("Stop hook feedback:\n頼み（受付"):
+                if m.startswith("Stop hook feedback:\n") and undelivered(m.split("\n", 1)[1]):
                     body = m.split("\n", 1)[1]
                     if body not in last_texts:
                         last_texts.append(body)
@@ -283,7 +298,7 @@ def subagents(sid, path, price, since, until, out):
     """会話が立てたサブエージェント（<会話>/subagents/*.jsonl）の要求の費用を日ごとに足す。仕組みの文は入らないので、全体の分母にだけ使う。"""
     seen = set()
     for f in glob.glob(os.path.join(os.path.dirname(path), sid, "subagents", "*.jsonl")):
-        for line in open(f, encoding="utf-8"):
+        for line in open(f, encoding="utf-8", errors="replace"):
             try:
                 d = json.loads(line)
             except ValueError:
