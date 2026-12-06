@@ -95,7 +95,12 @@ def _skills(raw, where, problems, lifetimes=None):
             problems.append(f"{where}: skills[{i}]（{s['name']}）の rent_or_buy は true か false。外して、役の値で扱う")
         else:
             got["rent_or_buy"] = s.get("rent_or_buy")
-        out.append({"model": None, "effort": None, "settings": None, "account": None, "rent_or_buy": None, **got})
+        # paths: この受け持ちが預かるファイル（/ で終わればフォルダ、ほかは fnmatch の形）。--land が受け持ちの外の変更を知らせる（land.outside）。形が違えば外す
+        if "paths" in s and not (isinstance(s["paths"], list) and all(isinstance(x, str) and x.strip() for x in s["paths"])):
+            problems.append(f"{where}: skills[{i}]（{s['name']}）の paths は空でないパスの並び。外して、受け持ちの外の照合をしない")
+        elif s.get("paths"):
+            got["paths"] = [x.strip() for x in s["paths"]]
+        out.append({"model": None, "effort": None, "settings": None, "account": None, "rent_or_buy": None, "paths": None, **got})
     return out
 
 
