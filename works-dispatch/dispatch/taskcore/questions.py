@@ -102,7 +102,7 @@ def asking(rows):
 
 def questions(rows, view, owner_qs):
     """持ち主の問いの並び（閉じた物も含む。各々に settled〔閉じた時刻か None〕）。1 つの束（groups。元と、of で指した写し）を 1 件にし、
-    ask・deliver・n・text は代表（rep）の物、id は束の id（元の問い）、since は束で一番早く届いた時刻、members は束の全部の問い
+    ask・deliver・n・text・at（届いた時刻）は代表（rep）の物、id は束の id（元の問い）、since は束で一番早く届いた時刻、members は束の全部の問い
     （{"deliver", "ask", "n", "file"}。--settle が全部に閉じた印を書く）。1 つの結果報告の行が 2 つのログに在っても 1 度だけ数える。問いの字は
     owner_qs（要約のファイルのパス → [(choose か confirm, 問い)] か、読めなければ None。流れの board.py が渡す）で引き、読めないか数が
     ログの holders と合わなければ None。"""
@@ -121,9 +121,101 @@ def questions(rows, view, owner_qs):
         row = rep["row"]
         out.append({"id": g["id"], "deliver": rep["deliver"], "n": rep["n"], "kind": rep["kind"], "ask": rep["ask"],
                     "company": company, "who": (row.get("from") or {}).get("name") if isinstance(row.get("from"), dict) else None,
-                    "title": task.get("title"), "text": text_of(rep), "since": g["members"][0]["at"], "file": rep["file"],
+                    "title": task.get("title"), "text": text_of(rep), "since": g["members"][0]["at"], "at": rep["at"],
+                    "file": rep["file"],
                     "settled": g["settled"],
                     "members": [{"deliver": m["deliver"], "ask": m["ask"], "n": m["n"], "file": m["file"]} for m in g["members"]]})
+    return out
+
+
+ACTED = {"ask": "続きのタスクを出した", "for": "--for で元の依頼元へ返した", "note": "足し（--note）を送った"}   # 閉じ忘れの疑いの訳
+
+
+def _same_party(a, b):
+    """2 つの行の from・to（辞書）が同じ会話か。会社が両方に在って違えば別。名前が両方に在れば名前で（アカウントを替えると会話の id が替わる）、無ければ会話の id で見る。"""
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return False
+    if a.get("company") and b.get("company") and a["company"] != b["company"]:
+        return False   # 別の会社に同じ名前の部署が在っても、同じ会話とは見ない
+    if a.get("name") and b.get("name"):
+        return a["name"] == b["name"]
+    return bool(a.get("session")) and a.get("session") == b.get("session")
+
+
+def _acting_keys(r):
+    """行 r がタスクを動かしうるなら、そのタスクの番号（そのままか末尾の 6 文字）の並び。_acted_on の索引に使う。"""
+    kind = r.get("kind")
+    if kind == "ask":
+        causes = r.get("causes") if isinstance(r.get("causes"), list) else []
+        return [k for k in [r.get("cause"), *causes] if isinstance(k, str) and k]
+    key = r.get("for") if kind == "deliver" else r.get("ask") if kind == "note" else None
+    return [key] if isinstance(key, str) and key else []
+
+
+def _acted_on(r, task):
+    """行 r が、タスク task を動かした行なら ACTED の鍵（ask・for・note）、でなければ None。失敗の行と知らせの行は数えない。"""
+    if r.get("status") == "failed" or isinstance(r.get("to"), str):
+        return None
+    kind = r.get("kind")
+    if kind == "ask" and (r.get("cause") == task or task in (r.get("causes") or [])):
+        return "ask"
+    if kind == "deliver" and r.get("for") and hit(r["for"])(task):
+        return "for"
+    if kind == "note" and r.get("ask") and hit(r["ask"])(task):
+        return "note"
+    return None
+
+
+def forgotten(rows):
+    """閉じ忘れの疑い: 閉じていない持ち主の問いの束のうち、代表（rep。持ち主に出す問い）の結果報告を受けた依頼元が、その結果報告より後に
+    同じタスクを動かした物。{束の id: {"how"（ACTED の鍵）, "what"（ACTED の訳）, "id"（動かした行の番号）, "at"}}（動かした行の一番早い物）。動かしたと見るのは、
+    そのタスクを cause か causes に書いた --ask（続きのタスク）・--deliver --for（元の依頼元へ返した）・--note（足し）で、失敗の行と知らせの行は
+    数えない。依頼元が答えを決めて先へ進めたのに --settle を忘れた問いを、持ち主の画面で疑いとして知らせるだけで、閉じはしない
+    （動かした訳が問いと別のこともある。閉じるのは --settle）。"""
+    acting = {}   # タスク番号の末尾の区切り（「-」の後）→ 動かしうる行。問いの束ごとに全部の行を見直さないための索引
+    for r in rows:
+        for key in _acting_keys(r):
+            acting.setdefault(key.rsplit("-", 1)[-1], []).append(r)
+    out = {}
+    for g in groups(rows):
+        if g["settled"] is not None:
+            continue
+        rep = g["rep"]
+        task, since, to = rep["ask"], _stamp(rep["at"]), rep["row"].get("to")
+        if not task:
+            continue
+        seen, acted = set(), []
+        for r in acting.get(task.rsplit("-", 1)[-1], []):
+            if id(r) in seen:
+                continue
+            seen.add(id(r))
+            if _stamp(r.get("at")) > since and r.get("id") != rep["deliver"] and _same_party(r.get("from"), to):
+                how = _acted_on(r, task)
+                if how:
+                    acted.append((r, how))
+        if acted:
+            r, how = min(acted, key=lambda a: (_stamp(a[0].get("at")), a[0].get("id") or ""))
+            out[g["id"]] = {"how": how, "what": ACTED[how], "id": r.get("id"), "at": r.get("at")}
+    return out
+
+
+def answered_before(qs):
+    """{束の id: 前に答えた問い}。qs は questions の出力。閉じていない問いのうち、同じタスク（代表の ask）に、その問いが届く（at）より前に
+    閉じた（--settle）問いが在る物を、答えた後に同じタスクへ届いた新しい問いとして、前に答えた問い（一番遅く閉じた物）の
+    {"id", "text", "settled"} を返す。持ち主の画面で、新しい問いを答えた問いと見分けて出すのに使う（タスクの題は同じなので、題では見分けられない）。"""
+    closed = {}   # タスク番号 → そのタスクの閉じた問い。問いごとに全部の問いを見直さないための索引
+    for p in qs:
+        if p["settled"] is not None:
+            for task in {m["ask"] for m in p["members"]}:
+                closed.setdefault(task, []).append(p)
+    out = {}
+    for q in qs:
+        if q["settled"] is not None:
+            continue
+        prior = [p for p in closed.get(q["ask"], []) if _stamp(p["settled"]) <= _stamp(q["at"])]
+        if prior:
+            p = max(prior, key=lambda p: (_stamp(p["settled"]), p["id"]))
+            out[q["id"]] = {"id": p["id"], "text": p["text"], "settled": p["settled"]}
     return out
 
 
