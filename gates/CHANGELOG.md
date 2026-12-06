@@ -12,7 +12,7 @@ gates の版ごとの、利用者に効く違いを新しい順に並べる。�
 
 ### Removed
 
-- 手元の文書の検査（`branch-check`）が、ブランチに居ない HEAD（`--land` の一時の作業場）が、ブランチの頭の上に積まれた版上げの commit（頭の子。マーケットの一覧 `marketplace.json`・`plugin.json`・`CHANGELOG.md` だけを書き換える物）のとき、その commit でなく頭の commit の版を読む推し量り（環境変数が無いときに、読む commit を決める処理）を消した。works-dispatch の `--land`（部署のブランチを main に入れるコマンド）が版上げの commit を足さなくなったため。ブランチに居ない HEAD は、HEAD がちょうど 1 本のブランチの頭と同じときだけ、そのブランチで前に検査した回の記録（読み終えた版の控え）を使う。
+- 手元の文書の検査（`branch-check`）から、読む commit を推し量る処理を消した。前は、works-dispatch の `--land`（部署のブランチを main に入れるコマンド）が一時の作業場でブランチの頭の上に版上げの commit（マーケットの一覧 `marketplace.json`・`plugin.json`・`CHANGELOG.md` だけを書き換える物）を積むので、HEAD がその commit のときは、代わりに頭の commit を読んでいた。`--land` が版上げの commit を足さなくなったので、この処理は要らない。ブランチに居ない HEAD は、HEAD がちょうど 1 本のブランチの頭と同じときだけ、そのブランチで前に検査した回の記録（読み終えた版の控え）を使う。
 
 ## [0.61.0] - 2026-12-06
 
