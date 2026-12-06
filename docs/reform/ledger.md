@@ -1039,3 +1039,49 @@ done
   - 利用者に効く commit のうち本文が在る割合が、基準の「本文か CHANGELOG のどちらかに記録が在る」69% 以上（CHANGELOG が担っていた記録が本文に移った）。
   - 本文の在る物から同じ選び方で取った 10 件のうち、中身が在る物が基準と同じ 7 件以上（本文の数だけ増えて中身が薄くなっていない）。
 - 線に届かなければ、本文の無い・中身の無い commit の部署と、部署が commit を書く時に読む文（docs/releasing.md・works-dispatch の役の本文）を見て、決まりの届き方の直しを案にする。
+
+## タスク 49b0e4（2026-12-06、部署の会話に毎回載る固定の文脈を測って減らす。窓口から）
+
+持ち主「compactしても一気に40％とかになるからコンテキストおかしいんじゃない」を受けた測り。結論: おかしな物が溜まったのではなく、毎回載る固定の分が約 2.7 万トークン在る。compact の直後は、それに要約と残した最後の手（約 0.7〜1 万）と読み直したファイルが足されて約 3.5〜4.6 万になる。
+
+### 測り方
+
+- 会話の記録（`~/.claude-p*/projects/<作業場>/<会話>.jsonl`）は、API に送った要求の形（`api-request-shape` にシステムの文とツールの定義、`api-request-blob` にメッセージ）と、次の応答の `usage`（入力・キャッシュの書き込み・読み出し）を持つ。count_tokens の API は使えないので、字数からトークンを推し量る係数を、claude-plugins の部署の要求 473 回で合わせた: ツールの定義の JSON の ASCII 0.348・ほかの ASCII 0.33・日本語など ASCII 以外 1.15（トークン／字）。誤差は中央値 0.6%・上から 10% の所で 6.4%。
+- 起動して最初の要求は、部署の会話 199 本の中央値で 29,008 トークン（最小 20,925・最大 37,871）。この会話（業務改革）は 27,027 で、係数での合計 27,008 と合う。
+
+### 最初の要求の内訳（この会話。単位はトークン、係数での推し量り）
+
+- Claude Code 本体のツールの定義 6,138（Agent 1,683・Bash 1,206・ListAgents 709・Read 696・Skill 649・ToolSearch 519・Edit 360・Write 242 など）とシステムの文 2,318。ツールとシステムの文の頭 6,834 は全アカウントで共有のキャッシュから読む。
+- CLAUDE.md 8,915: `~/.claude-p2/CLAUDE.md`（持ち主の全体の決まり）1,675、ルートの CLAUDE.md 7,240。
+- サブエージェントの一覧 3,499: pr-review-toolkit の 6 件 2,166（code-simplifier 767 は例が 3 つ付く・silent-failure-hunter 492）、claude-code-guide 352、Explore 179、Plan 120、convergence-loops の 6 件 436 など。
+- スキルの一覧 3,317: 同梱の物（code-review 403・claude-api 396・update-config 233 など 14 件）と、プラグインの物（convergence-loops の 4 件 861・gates:coldread 234・works-dispatch:dispatch 224・pr-review-toolkit:review-pr 26）。
+- フックが足す文（works-dispatch の役の本文）910: 業務改革だけは役の本文が 12,509 字で、フックの上限 1 万字を超えるので、頭の 2,000 字だけが入り、残りはファイルを Read で読む（約 4,400 トークンを別に払う）。ほかの受け持ち（見渡し・仕組み・点検など 187 本）は上限を超えていない。
+- そのほか: 環境の説明 538・言語 158・後で読み込むツールの名前 165・gitStatus 454・タスクの文 422。
+- superpowers の using-superpowers は部署では載っていない（`[roles.settings]` の enabledPlugins で切ってあり、最近の会話 25 本で 0 件）。MCP のサーバーは載っていない。
+
+### compact の後に足し直される物
+
+- 同じ物がもう一度全部載る: CLAUDE.md・gitStatus・サブエージェントとスキルの一覧・環境・フックの役の本文（SessionStart の compact で足し直す）。
+- 足される物: 要約（この会話で 4,439）、compact の直前の最後の手と結果（約 2,200〜3,000）、compact の前に読んだファイルの中身か、その「読んだ」の印（この会話は受信箱のタスクの文 747、仕組みの会話 work-ask-766b6b は views.py・board.html で約 1 万）。
+- 測り: この会話の compact の直後 34,753（固定 約 2.7 万 + 要約と最後の手 約 0.75 万）。仕組みの会話 3bbbb736 は 45,802（読んだファイルの中身が多い）。
+
+### 入れた直し（会社の形の役「担当」と「作業」の `[roles.settings]`）
+
+部署の会話 196 本で使った回数を数え、使っていない物で、ほかの手順が呼ばない物だけを外した（ListAgents だけ 1 本で 2 回）。見込みは 1 回の要求で約 2,100 トークン（固定の約 8%）。
+
+- 同梱のスキル 7 件を skillOverrides で off（約 1,000）: update-config・ship-local・steward・claude-approvals・loop・run・plugin-authoring。使った物（code-review・simplify・workflow-authoring・claude-api）は残した。security-review は 0 回だが、/review-loop の手順（convergence-loops/skills/review-loop/references/p1-materials.md）が認証などに触れる差分で呼ぶので残した。
+- ツール ListAgents を deny（約 700）。名前だけの deny は文脈からツールを消す（https://code.claude.com/docs/en/permissions）。
+- サブエージェント claude-code-guide・statusline-setup を deny（約 430）。deny が一覧からも消すかは文書に書いてない（呼べなくなることだけ書いてある）ので、次に起動した部署の最初の要求の一覧で確かめる。
+
+### ほかの受け持ちと持ち主の設定に当たる案（入れていない）
+
+- pr-review-toolkit のサブエージェントの一覧（約 2,200）: 部署では 6 件も review-pr も 0 回（レビューは inspector 156 本で 355 回と code-review）。ただしプラグインを切ると依存に持つ convergence-loops も消え（会社の形の頭のコメント）、サブエージェントを deny すると /review-loop の review-pr が呼べなくなるので、会社の形では外さなかった（main に入れる前の見直し役 inspector の指摘で取り下げた）。外すなら convergence-loops の側で依存を外すか、review-pr を使わない手順に替える。convergence-loops の受け持ちの直し。
+- ルートの CLAUDE.md 7,240 トークン（固定で一番大きい）: 決まりの本文はそのままに、経緯（持ち主の言葉・タスク番号・日付）を docs/reform/ledger.md など台帳に移すと半分ほど（約 3,500）減る見込み。持ち主の決めた文を動かすので持ち主に問う。
+- convergence-loops のループのスキル 4 件（861）: 本文が「AI は自分から起動しない」と書いていて、部署では 0 回。skillOverrides はプラグインのスキルに効かない（https://code.claude.com/docs/en/skills "Plugin skills are not affected by `skillOverrides`"）ので、プラグインの側で frontmatter に `disable-model-invocation: true` を書けば一覧から消える。convergence-loops の受け持ちの直し。
+- 業務改革の役の本文が上限を超える（頭の 2,000 字が二重に載り、Read の手が 1 つ増える。約 900 トークン）: 受け持ちの description を 2,600 字ほど削れば上限に収まるが、手順を落とすので今回は入れない。works-dispatch の側でコマンドの行（同じ長いパスが 6 回並ぶ、約 1,300 字）を短くすれば、ほかの受け持ちの余裕も増える。仕組みの直し。
+- 持ち主の `~/.claude-p*/CLAUDE.md`（1,675）と `settings.json`: 部署にだけ要らない物は、上の `[roles.settings]` で切れる分は切った。残りは持ち主の判断。
+
+### 2026-12-16 の比べ（タスク abdd98）へ
+
+- compact の線を 10 万にした期間（2026-12-06 からタスク 8a93b9 の戻しまで）は「compact が詰まった例」として扱う（窓口の足し bae803）。10 万の線は出力の取り置き約 3.3 万を引いた約 6.7 万で compact し、直後の約 3.5〜4.5 万を引くと作業に 2.2〜3.2 万しか残らない。
+- 比べでは、固定の分（直しの前は中央値 29,008。直しの後に起動した部署の最初の要求で測り直す）を、compact の線から引いた「作業に使える量」で並べる。直しの効き目は、直しの後に起動した部署の最初の要求の中央値が、約 2,100 下がって約 2.7 万になったかで見る。

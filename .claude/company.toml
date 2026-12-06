@@ -250,9 +250,14 @@ Compact breaks (step 7-2 of works-dispatch/docs/specs/2026-10-25-compact-restart
 Language: everything the owner reads (delivery summaries, questions, docs, commit messages, the screen) stays in Japanese, as 「会話」 of the root CLAUDE.md says; only text that AI alone reads, like this role text, is in English. Terms: duty = 「受け持ち」 (one entry of [[skills]]), department = 「部署」, ask = 「タスク」, ask id = 「タスク番号」, asker = 「依頼元」, delivery = 「結果報告」, open questions = 「未解決の質問」, holder = 「担当者」, front desk = 「窓口」, control tower = 「司令塔」."""
 # terms: english-end
 [roles.settings]
-permissions = { deny = ["Artifact", "Workflow", "ScheduleWakeup", "SendFeedback", "ReportFindings", "AskUserQuestion", "EnterWorktree"] }
+# 部署で使わない物を、毎回載る文脈（ツールの定義・サブエージェントとスキルの一覧）から外す（タスク 49b0e4。docs/reform/ledger.md）。
+# 2026-12-06 までの部署の会話 196 本で使っていない物（ListAgents だけ 1 本で 2 回）: 同梱のスキル 7 件（約 1,000 トークン）、
+# ツール ListAgents（約 700）、サブエージェント claude-code-guide・statusline-setup（約 430）。security-review は /review-loop の手順が呼ぶので残す。
+# ツールの名前だけの deny は文脈からツールを消す（https://code.claude.com/docs/en/permissions "A bare tool name like `Bash` removes the tool from Claude's context entirely"）。
+# skillOverrides の off は一覧から消す（https://code.claude.com/docs/en/skills の「Override skill visibility from settings」）。プラグインのスキルには効かない。
+permissions = { deny = ["Artifact", "Workflow", "ScheduleWakeup", "SendFeedback", "ReportFindings", "AskUserQuestion", "EnterWorktree", "ListAgents", "Agent(claude-code-guide)", "Agent(statusline-setup)"] }
 enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "works@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
-skillOverrides = { dataviz = "off" }
+skillOverrides = { dataviz = "off", update-config = "off", ship-local = "off", steward = "off", claude-approvals = "off", loop = "off", run = "off", plugin-authoring = "off" }
 # 会話がこの長さ（トークン）に達したら自動で縮める（compact）。1M の窓のモデルは既定では約 967K まで縮めず、長い会話の読み直しが費用の大きな分を占めた
 # （最長は作業「割り振り：止まった担当を戻す」の 96.4 万トークン・$80。https://code.claude.com/docs/en/model-config "Models running with a native 1M window compact before the window fills, at about 967K tokens by default."）。
 # 20 万は良い値を測った原典が無く、Anthropic の記事が以前の安全網の位置に挙げる値に合わせた（https://claude.com/resources/articles/maximizing-the-value-of-your-claude-code-sessions "would rather have the auto-compact safety net where it used to be, /autocompact 200k puts it back"）。2026-10-18 に 20 万にした（社長室のタスク d543d2 の案 2 で承認。タスク 009c72）。
@@ -348,9 +353,14 @@ Compact breaks (step 7-2 of works-dispatch/docs/specs/2026-10-25-compact-restart
 Language: everything the owner reads (delivery summaries, questions, docs, commit messages, the screen) stays in Japanese, as 「会話」 of the root CLAUDE.md says; only text that AI alone reads, like this role text, is in English. Terms: duty = 「受け持ち」 (one entry of [[skills]]), department = 「部署」, ask = 「タスク」, ask id = 「タスク番号」, asker = 「依頼元」, delivery = 「結果報告」, open questions = 「未解決の質問」, holder = 「担当者」, front desk = 「窓口」, control tower = 「司令塔」."""
 # terms: english-end
 [roles.settings]
-permissions = { deny = ["Artifact", "Workflow", "ScheduleWakeup", "SendFeedback", "ReportFindings", "AskUserQuestion", "EnterWorktree"] }
+# 部署で使わない物を、毎回載る文脈（ツールの定義・サブエージェントとスキルの一覧）から外す（タスク 49b0e4。docs/reform/ledger.md）。
+# 2026-12-06 までの部署の会話 196 本で使っていない物（ListAgents だけ 1 本で 2 回）: 同梱のスキル 7 件（約 1,000 トークン）、
+# ツール ListAgents（約 700）、サブエージェント claude-code-guide・statusline-setup（約 430）。security-review は /review-loop の手順が呼ぶので残す。
+# ツールの名前だけの deny は文脈からツールを消す（https://code.claude.com/docs/en/permissions "A bare tool name like `Bash` removes the tool from Claude's context entirely"）。
+# skillOverrides の off は一覧から消す（https://code.claude.com/docs/en/skills の「Override skill visibility from settings」）。プラグインのスキルには効かない。
+permissions = { deny = ["Artifact", "Workflow", "ScheduleWakeup", "SendFeedback", "ReportFindings", "AskUserQuestion", "EnterWorktree", "ListAgents", "Agent(claude-code-guide)", "Agent(statusline-setup)"] }
 enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "works@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
-skillOverrides = { dataviz = "off" }
+skillOverrides = { dataviz = "off", update-config = "off", ship-local = "off", steward = "off", claude-approvals = "off", loop = "off", run = "off", plugin-authoring = "off" }
 # 会話がこの長さ（トークン）に達したら自動で縮める（compact）。1M の窓のモデルは既定では約 967K まで縮めず、長い会話の読み直しが費用の大きな分を占めた
 # （最長は作業「割り振り：止まった担当を戻す」の 96.4 万トークン・$80。https://code.claude.com/docs/en/model-config "Models running with a native 1M window compact before the window fills, at about 967K tokens by default."）。
 # 20 万は良い値を測った原典が無く、Anthropic の記事が以前の安全網の位置に挙げる値に合わせた（https://claude.com/resources/articles/maximizing-the-value-of-your-claude-code-sessions "would rather have the auto-compact safety net where it used to be, /autocompact 200k puts it back"）。2026-10-18 に 20 万にした（社長室のタスク d543d2 の案 2 で承認。タスク 009c72）。
