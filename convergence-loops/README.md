@@ -81,7 +81,7 @@ To update, run the following 2 lines. You do not need to restart the session (`/
 
 `/review-loop` (the loop that reviews a code change) uses the official plugin `pr-review-toolkit` for local defect review. This is declared in `dependencies` in `plugin.json`, so **it is installed together when you install this plugin** (it is in the official marketplace `claude-plugins-official`) — **as long as that marketplace is registered on your machine**.
 
-**If you install only from your shell (`claude plugin install`) on a machine where no one has started an interactive Claude Code session yet, register the official marketplace first.** Claude Code registers `claude-plugins-official` the first time you start an interactive session, so on such a machine it is not registered yet ([Install from your shell](https://code.claude.com/docs/en/discover-plugins#install-from-your-shell)). Then `pr-review-toolkit` fails (Claude Code 2.1.310 printed "no marketplace you have added lists it"), this plugin fails to load, and so does graphloops (another plugin in this repository that runs the same loops in a machine-run engine), which depends on this plugin. Run this before installing:
+**If you install only from your shell (`claude plugin install`) on a machine where no one has started an interactive Claude Code session yet, register the official marketplace first.** Claude Code registers `claude-plugins-official` the first time you start an interactive session, so on such a machine it is not registered yet ([Install from your shell](https://code.claude.com/docs/en/discover-plugins#install-from-your-shell)). Then `pr-review-toolkit` fails (Claude Code 2.1.310 printed "no marketplace you have added lists it"), and this plugin fails to load. Run this before installing:
 
 ```bash
 claude plugin marketplace add anthropics/claude-plugins-official
@@ -97,7 +97,7 @@ claude plugin install pr-review-toolkit@claude-plugins-official
 claude plugin list
 ```
 
-The dependency is declared without a version range. `pr-review-toolkit`'s marketplace publishes no git tags, so a range cannot pin it, and an installed copy outside the range would disable this whole plugin ([How a constraint resolves against tags](https://code.claude.com/docs/en/plugins/dependencies#how-a-constraint-resolves-against-tags)). Instead, `scripts/dep-names.py` checks that every `pr-review-toolkit:<name>` called by this plugin's procedures (and, when a `graphloops` folder sits next to this plugin as in this repository, by graphloops' graphs, prompts, and skills) still exists in the dependency. Pass it the dependency's plugin folder: an installed copy (`~/.claude/plugins/cache/claude-plugins-official/pr-review-toolkit/<version>/`, or the same path under `CLAUDE_CONFIG_DIR` if you set it), or `plugins/pr-review-toolkit/` in a clone of https://github.com/anthropics/claude-plugins-official. Run it from this plugin's folder:
+The dependency is declared without a version range. `pr-review-toolkit`'s marketplace publishes no git tags, so a range cannot pin it, and an installed copy outside the range would disable this whole plugin ([How a constraint resolves against tags](https://code.claude.com/docs/en/plugins/dependencies#how-a-constraint-resolves-against-tags)). Instead, `scripts/dep-names.py` checks that every `pr-review-toolkit:<name>` called by this plugin's procedures still exists in the dependency. Pass it the dependency's plugin folder: an installed copy (`~/.claude/plugins/cache/claude-plugins-official/pr-review-toolkit/<version>/`, or the same path under `CLAUDE_CONFIG_DIR` if you set it), or `plugins/pr-review-toolkit/` in a clone of https://github.com/anthropics/claude-plugins-official. Run it from this plugin's folder:
 
 ```bash
 python3 scripts/dep-names.py --toolkit <pr-review-toolkit plugin folder>
@@ -123,9 +123,6 @@ If you put a `REVIEW.md` at the root of the target repository, the perspectives 
 /doctor-loop                         when you want to dig up improvement candidates from the current state, without waiting for a change
 /firstread-loop <the reader's task>  after finishing a document, when you want to check it gets through
 ```
-
-The graphloops plugin, which ran these loops as graphs (`/research-graph`, and `/review-graph` until 2026-10-19), was removed on 2026-12-06.
-
 
 `/review-loop` is for reviewing code changes, `/research-loop` for calibrating an assessment, and `/firstread-loop` for checking whether a document gets through to its readers. Do not use them the other way around.
 
