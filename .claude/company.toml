@@ -49,6 +49,8 @@ name = "一度きりの直し"
 description = "受け持ちの無い一度きりの直しと、担当が並べて進めたい直しを、一時の作業の部署で受ける"
 role = "作業"
 
+# paths: 受け持ちが預かるファイル。--land が部署の受け持ちの外のファイルの変更を、止めずに出力に出す（タスク 3d08a5。works-dispatch の docs/land.md の 2b）。
+# 書かない受け持ち（一度きりの直しなど）はどこでも直すので照合しない。works/ はどの受け持ちにも入れない（どの部署も触らない）
 # 仕組み: 前の名前は「割り振り」（works-dispatch の働き「部署に仕事を割り振る」から付けた）。部署の名前としては「仕事を振り分ける所」と読め、
 # 自分で直す中身と食い違うので、中身に合わせて替えた（持ち主 2026-10-24「割り振りって作業する場所じゃないよね」、業務改革の案 41106c-1 に「はい。」。
 # 司令塔のタスク a18228）。振り分けは窓口の仕事で、この受け持ちは works-dispatch・tiers・rent-or-buy を自分で直す。id は替えない
@@ -60,6 +62,7 @@ id = "dispatch"
 name = "仕組み"
 lifetime = "until-idle"   # 持ち主 2026-10-29。上のコメント
 description = "works-dispatch・tiers・rent-or-buy の直し（部署の立て方・タスクと結果報告・main に入れるコマンドと、ツールの点検と、借りるか買うかの費用の判断の部品）"
+paths = ["works-dispatch/", "tiers/", "rent-or-buy/"]
 role = "担当"
 effort = "high"   # コード（works-dispatch の Python）
 
@@ -68,6 +71,7 @@ id = "gates"
 name = "点検"
 lifetime = "until-idle"   # 持ち主 2026-10-17 承認。タスク 813bb8
 description = "gates の直し（書き込み前のゲート・初見読みなど）と、CI・ルートの tests/ の直し"
+paths = ["gates/", "tests/", ".github/"]
 role = "担当"
 effort = "high"   # コード（gates のフック・CI・ルートの tests/）
 
@@ -76,6 +80,7 @@ id = "convergence"
 name = "見直し"
 lifetime = "until-idle"   # 持ち主 2026-10-17 承認。タスク 813bb8
 description = "convergence-loops の直し（レビュー・調べ・初見読みなどの収束の工程と、記録の検証器）"
+paths = ["convergence-loops/"]
 role = "担当"
 effort = "high"   # コード（記録の検証器の Python）と、レビューの工程の判断
 
@@ -84,6 +89,7 @@ id = "attention"
 name = "見渡し"
 lifetime = "until-idle"   # 持ち主 2026-10-17 承認。タスク 813bb8
 description = "attention の直し（自分の番の PR の見渡しと /catchup）"
+paths = ["attention/"]
 role = "担当"
 effort = "high"   # コード（attention の Python）
 
@@ -94,6 +100,7 @@ lifetime = "until-idle"   # 持ち主 2026-10-17 承認。タスク 813bb8
 description = """\
 プラグインをまたぐ文書（ルートの README・CLAUDE.md・CONTRIBUTING.md・docs/。docs/trials/・docs/standards/・docs/reform/ は除く）と、会社の形（.claude/company.toml と設計の docs/specs/2026-10-16-company-shape-design.md）の直し。\
 会社の形の中身を決めるのは持ち主と窓口で、説明書は書く（業務改革の案から承認された組織の直しは、業務改革が自分で入れる）"""
+paths = ["README.md", "CLAUDE.md", "CONTRIBUTING.md", "docs/", ".claude/company.toml"]
 role = "担当"
 effort = "medium"   # 文書と会社の形を書く。原文の照合があるのでモデルは Opus のまま
 
@@ -104,6 +111,7 @@ lifetime = "until-idle"   # 持ち主 2026-10-17 承認。タスク 813bb8
 description = """\
 プラグインをまたぐ標準（書き方・作りの揃え方）を docs/standards/ に作り、プラグインごとのずれを見つけて綺麗にし続ける。\
 ずれの直しは各プラグインの担当に、標準を機械で守らせる検査（CI・ルートの tests/）は点検に、ルートの README・CLAUDE.md・CONTRIBUTING.md から標準を指す直しは説明書に頼む"""
+paths = ["docs/standards/"]
 role = "担当"
 effort = "medium"   # 標準を書き、ずれを見つけて頼む。規約の判断なのでモデルは Opus のまま
 # 起動方法: 持ち主が my_notes の司令塔から呼びたいときに --start claude-plugins/標準 の 1 行で起動する（every を書かないので周期では起きない。
@@ -152,6 +160,7 @@ For a proposal needing a plugin fix, ask the control tower (`--ask my_notes/司�
 What you asked the control tower in 2 comes back as a delivery to that ask id; check it the same way and report. \
 Check effects not measurable right away in the next round you are started, and report them with a delivery (--for) to the previous round's question ask (not attached to that round's question). If the owner reads the report and asks for a fix, it arrives as an ask from the control tower: proceed from 2 and close it with a delivery."""
 # terms: english-end
+paths = ["docs/reform/"]
 role = "担当"
 effort = "medium"   # 台帳を読んで組織を点検し、案と報告を書く。判断なのでモデルは Opus のまま
 [skills.start]
@@ -180,6 +189,7 @@ id = "trials"
 name = "試し"
 lifetime = "until-idle"   # 持ち主 2026-10-17 承認。タスク 813bb8
 description = "まっさらな環境・Windows・Linux（Colima の Docker）でプラグインを入れて試し、詰まりを docs/trials/ に記録する"
+paths = ["docs/trials/"]
 role = "担当"
 effort = "high"   # 長い手順で入れて動かし、見たことを漏らさず記録する仕事なので下げない
 
@@ -411,6 +421,8 @@ queue = "land-queue"
 # 束: 上の queue の列の先頭を取った --land（束ね役）が、後ろに待つ部署のブランチを最大 3 本重ねて（自分を入れて 4 本）、1 回の check でメインブランチに入れる（works-dispatch の docs/land.md の batch。持ち主の選び、タスク f5f08a）
 # check は一時の worktree で回るので、部署の場所にだけ在るファイルに頼らない（書く前に、追跡外のファイルの無い一時の worktree で緑を確かめた）
 batch = 4
+# 検査の基準のファイル（--update で書き直す件数の控え）。部署のブランチがこれを緩めたら、--land が止めずに出力に出す（タスク 3d08a5。works-dispatch の docs/land.md の baselines）
+baselines = ["scripts/terms-baseline.json", "tests/value-rules-baseline.json"]
 
 # main に入れた後の合図: 全アカウントに配る（出荷のたびに窓口が手で配っていた物。片づかなければ作業に回り、依頼元は main に入れた部署の依頼元）
 [[land.after]]
