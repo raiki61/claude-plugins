@@ -683,6 +683,27 @@ class Model(unittest.TestCase):
             self.assertFalse(hasattr(board, name), name)   # 置き換えた古い射影は残さない
 
 
+class Version(unittest.TestCase):
+    """版の番号の無いボードの版は、置き場（cache/<マーケット>/<プラグイン>/<版>）のフォルダの名前（orders.own_version と同じ読み方）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def put(self, *parts):
+        root = pathlib.Path(self.tmp.name).joinpath(*parts)
+        (root / ".claude-plugin").mkdir(parents=True)
+        (root / ".claude-plugin" / "plugin.json").write_text('{"name": "works-dispatch"}', encoding="utf-8")
+        return str(root)
+
+    def test_in_the_cache_the_version_is_the_folder_name(self):
+        self.assertEqual(board.version(self.put("cache", "raiki61", "works-dispatch", "0123456789ab")), "0123456789ab")
+
+    def test_outside_the_cache_there_is_no_version(self):
+        self.assertIsNone(board.version(self.put("src", "claude-plugins", "works-dispatch")))
+        self.assertIsNone(board.version(self.put("cache", "works-dispatch", "0123456789ab")))   # 1 段浅い所は置き場でない
+
+
 class Files(unittest.TestCase):
     """/text が出してよいファイル（ログの行の file だけ。設計 6・8）。"""
 

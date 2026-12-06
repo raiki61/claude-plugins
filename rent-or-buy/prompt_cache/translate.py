@@ -39,7 +39,7 @@ def version(root: Path = Path(__file__).resolve().parent.parent) -> str:
         got = None
     if got:
         return str(got)
-    return root.name if root.parent.parent.name == "cache" else "?"
+    return root.name if root.parent.parent.parent.name == "cache" else "?"
 
 
 def _check(facts: dict, required, optional) -> None:
