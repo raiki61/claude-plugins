@@ -6,6 +6,10 @@ works-dispatch（`/works-dispatch:dispatch` スキルと、`dispatch/` のスク
 
 ## [Unreleased]
 
+### Added
+
+- `--board` のページ（TODO ボード）に、ブラウザーのタブとブックマークに出るアイコン（favicon。青い角丸に白いチェックの 2 行）を付けた（タスク a5f801）。外のファイルを読まないように、SVG を data URI でページに埋める。ページの外を読まない試験は、data URI だけを許すように直した。
+
 ## [0.193.4] - 2026-12-06
 
 ### Fixed
