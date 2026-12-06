@@ -23,13 +23,13 @@ works は誰の受け持ちでもないので、標準の担当は見るだけ�
 ## 標準の一覧
 
 - [配る形（plugin.json・marketplace の項目・README の入れ方）](plugin-manifest.md)
-- [スキルの書き方（本文の長さ・別ファイルへの分け方・description）](skill-authoring.md)。対象は上の 6 つに加え works も含む（標準の中の「対象」）
-- [機械が読む値の受け渡し（構造で渡す・外のツールは機械向けの出力で読む・言語に依らないキー・黙って崩さない・自作も写しもしない）](machine-readable-values.md)。対象は上の 6 つに加えルートの `scripts/`・`tests/`
-- [壊れたら機械が知らせる（ログだけで終えない・年齢で見る・外の形は実物の見本で試験する・版のずれ・足し続ける物の上限・CI の赤を直す担当へ）](breakage-detection.md)。対象は上の 6 つに加えルートの `scripts/`・`tests/`・CI
-- [エージェントが読む出力（量に上限・切ったら残りの在り処・止めたら次の手・フックが毎回足す文は短く）](agent-output.md)。対象は上の 6 つに加えルートの `scripts/`
+- [スキルの書き方（本文の長さ・別ファイルへの分け方・description）](skill-authoring.md)。対象は上の 5 つに加え works も含む（標準の中の「対象」）
+- [機械が読む値の受け渡し（構造で渡す・外のツールは機械向けの出力で読む・言語に依らないキー・黙って崩さない・自作も写しもしない）](machine-readable-values.md)。対象は上の 5 つに加えルートの `scripts/`・`tests/`
+- [壊れたら機械が知らせる（ログだけで終えない・年齢で見る・外の形は実物の見本で試験する・版のずれ・足し続ける物の上限・CI の赤を直す担当へ）](breakage-detection.md)。対象は上の 5 つに加えルートの `scripts/`・`tests/`・CI
+- [エージェントが読む出力（量に上限・切ったら残りの在り処・止めたら次の手・フックが毎回足す文は短く）](agent-output.md)。対象は上の 5 つに加えルートの `scripts/`
 - 標準ではないが、外の技を照合した記録: [Anthropic の公開リポジトリの技を照合した記録](anthropic-techniques.md)（2026-11-30。当たる物・同じ形の物・当てない物）
-- [OS をまたいで動かす（Python は起きるかで選ぶ・POSIX の形で書く・一時の置き場は標準の関数で引く・OS の形の一覧・1 つの OS 専用は入口で止まる・確かめは CI の Linux と Windows に載せる）](cross-os.md)。対象は上の 6 つに加え rent-or-buy・works と、ルートの `scripts/`・`tests/`・CI
-- [部品の共有とモジュールの境界（プラグインの間は写して揃える・プラグインの中は Tach で向きを書いて守る・循環を作らない・役目で分ける）](module-boundaries.md)。対象は上の 6 つに加え rent-or-buy
+- [OS をまたいで動かす（Python は起きるかで選ぶ・POSIX の形で書く・一時の置き場は標準の関数で引く・OS の形の一覧・1 つの OS 専用は入口で止まる・確かめは CI の Linux と Windows に載せる）](cross-os.md)。対象は上の 5 つに加え rent-or-buy・works と、ルートの `scripts/`・`tests/`・CI
+- [部品の共有とモジュールの境界（プラグインの間は写して揃える・プラグインの中は Tach で向きを書いて守る・循環を作らない・役目で分ける）](module-boundaries.md)。対象は上の 5 つに加え rent-or-buy
 
 ## 進め方（標準の担当がすること）
 

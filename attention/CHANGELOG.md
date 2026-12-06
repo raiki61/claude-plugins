@@ -6,6 +6,10 @@ attention（GitHub の PR ごとに、今どちらが動く番かを判定する
 
 ## [Unreleased]
 
+### Changed
+
+- 利用者の動きは変わらない直し。写した観点の手引き（`prompts/README.md`）に、写した元の works-factory を 2026-12-06 にアーカイブし、元の観点はもう変わらないと書いた（タスク 1e61b2）。
+
 ## [0.90.0] - 2026-12-06
 
 ### Changed

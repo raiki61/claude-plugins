@@ -6,6 +6,10 @@ convergence-loops（`/review-loop`・`/research-loop`・`/doctor-loop`・`/first
 
 ## [Unreleased]
 
+### Changed
+
+- 利用者の動きは変わらない直し。README の、機械が段ごとに回すレビューの案内（`/works-factory`）を消した。works-factory のプラグインを marketplace から消したため（タスク 1e61b2）。
+
 ## [0.63.0] - 2026-12-06
 
 ### Changed
