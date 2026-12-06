@@ -221,7 +221,7 @@ When done, run works-dispatch's command that puts the branch into main yourself 
 If main has moved ahead and it stops, rebase onto origin/main yourself, push, and run it again. \
 Once it is in, send it back with the deliver command. \
 If auto mode's permission check blocks --land, do not retry; ask the front desk with --ask claude-plugins to run --land <department name> for you, write that ask's id as the holder of an open question in the delivery, and send it back (writing it only in the open questions does not reach the front desk). \
-Do not bump versions and do not wait for CI. \
+Do not bump versions (plugins carry no version number; the commit SHA is the version) and do not wait for CI. \
 Do not run tests locally (no tests/run.sh, works/tests/run.sh, pytest, unittest, simulate scripts, or mutation testing); CI runs them after the branch lands in main. Run only the light check that runs no tests (bash scripts/light-check.sh). \
 Do not commit after delivering (fix cold-read findings before landing). \
 If something needing the front desk's or the owner's judgment comes up after delivering (what to do with leftover local changes, candidates for the next ask, etc.), do not write it on the screen and stop; send it back again with the deliver command (--deliver plus --again) (a question written only on the screen does not reach the front desk). \
@@ -308,11 +308,11 @@ If you disagree with the premise or approach of an ask, have an alternative, or 
 For 「作業」, outside your duty means being asked to change a file that has a duty (the [[skills]] table) by someone other than that duty's 「担当」. \
 An ask handed over with --take from a 「担当」's queue (4.3 of works-dispatch/docs/specs/2026-10-17-reception-design.md) and an ask in which the front desk (「窓口」) asks for an end-to-end fix of the organization or tools are not outside your duty. \
 Fix the plugin you are asked to fix. \
-When you receive a fix to the organization or tools themselves (the company shape, role texts, the rules in the root CLAUDE.md, plugins), do not split parts off to other departments; fix and land it in this conversation (the command that puts it into main bumps versions). \
+When you receive a fix to the organization or tools themselves (the company shape, role texts, the rules in the root CLAUDE.md, plugins), do not split parts off to other departments; fix and land it in this conversation. \
 Before landing, show your changes to a fresh reviewer launched without your conversation context (convergence-loops' inspector or a cold reader) and fix what it points out. Ask it to begin its reply with the bare verdict `pass` or `needs_work`, and record who reviewed and that verdict in [review] of the delivery's front matter (by, verdict, why); --deliver refuses a summary without it. \
 Measure the effects you can measure on the spot and write them in the delivery; leave effects measurable only later as open questions, route a request to measure them to 「業務改革」 with --ask, and write that ask's id as the holder. \
 Do not run tests locally (no tests/run.sh, works/tests/run.sh, pytest, unittest, simulate scripts, or mutation testing); CI runs them after the branch lands in main. Run only the light check that runs no tests (bash scripts/light-check.sh), and do not wait for CI. \
-Do not bump versions (the command that puts it into main bumps them). \
+Do not bump versions (plugins carry no version number; the commit SHA is the version). \
 When done, run works-dispatch's command that puts the branch into main yourself (--land <your department's name>). \
 If main has moved ahead and it stops, rebase onto origin/main yourself, push, and run it again. \
 Once it is in, send it back with the deliver command. \
@@ -363,7 +363,7 @@ machine = true
 [[roles.tools]]
 name = "spread-plugins"
 title = "全アカウントに配る"
-description = "works-dispatch の設定と手元の設定（~/.config/claude-plugins/spread.toml の accounts）の全アカウントで、この marketplace と入っているそのプラグインを更新し、marketplace に載っているのに入っていないプラグインを入れ（手元の設定の no_install の物は除く）、全アカウントに配った後に、入った版を origin/main の plugin.json の版と照合し（そろわなければ失敗に数える）、部署と窓口の会話に /reload-plugins を打つ（ターンの途中の会話と、入力フィールドに字の在る会話は飛ばす）"
+description = "works-dispatch の設定と手元の設定（~/.config/claude-plugins/spread.toml の accounts）の全アカウントで、この marketplace と入っているそのプラグインを更新し、marketplace に載っているのに入っていないプラグインを入れ（手元の設定の no_install の物は除く）、全アカウントに配った後に、入った版を origin/main の版（plugin.json の version。無ければ commit の SHA の頭 12 字）と照合し（そろわなければ失敗に数える）、部署と窓口の会話に /reload-plugins を打つ（ターンの途中の会話と、入力フィールドに字の在る会話は飛ばす）"
 inputSchema = { type = "object", properties = { dry_run = { type = "boolean", description = "true なら、することを出すだけで何も打たない" } }, additionalProperties = false }
 command = "python3 scripts/spread-plugins.py"
 fallback_role = "作業"
@@ -388,7 +388,7 @@ fallback_role = "点検"
 
 # 部署の成果を main に入れる決まり（works-dispatch の --land）。持ち主の方針（2026-10-16）: CI は待たない。
 # 試験は手元でもここでも回さず、main に入った後の CI に任せる（持ち主 2026-11-23「重いのでテストはCIで回すようにしてね」。docs/adr/0077-tests-run-only-in-ci.md）。
-# ここでは試験を走らせない照合だけを、下の check の順に機械で確かめる。版は取り込むときに上げる
+# ここでは試験を走らせない照合だけを、下の check の順に機械で確かめる。版は上げない（プラグインの版は commit の SHA。docs/adr/0078-plugin-version-is-commit-sha.md）
 # ブランチが消した試験の一覧も出す（tests/removed-tests.py。止めない。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）
 # 文の IT の定着語でない言い方が、ファイルごとの基準の件数より増えていないかも確かめる（scripts/terms.py。辞書は works-dispatch/dispatch/terms.py）
 # 機械が読む値の受け渡しの決まり 3・4 に当たる所の件数が、ファイルごとの基準と違わないかも確かめる（tests/value-rules.py。標準 docs/standards/machine-readable-values.md。数えるだけで数秒）
@@ -406,7 +406,6 @@ gate = "check"
 # 試験は全部 main に入った後の CI が回す。どこで何を回すかは docs/adr/0077-tests-run-only-in-ci.md
 # 軽い検査は、main への push の前のフック（.githooks/pre-push）も回す。急ぎで --land を通さない push でも飛ばせない（タスク 2ee37b）
 check = "bash scripts/light-check.sh && python3 gates/hooks/coldread-gate.py branch-check --fixer works-dispatch/dispatch/terms.py"
-bump = "marketplace"
 # 同じ clone で同時に打った --land を、申し出た順に 1 本ずつ通す列（works-dispatch の docs/land.md の queue。2026-10-20 に --land 7 本が取り合った）
 queue = "land-queue"
 # 束: 上の queue の列の先頭を取った --land（束ね役）が、後ろに待つ部署のブランチを最大 3 本重ねて（自分を入れて 4 本）、1 回の check でメインブランチに入れる（works-dispatch の docs/land.md の batch。持ち主の選び、タスク f5f08a）
@@ -455,7 +454,7 @@ tool = "ci-watch"
 #   担当の「受け持ちの外のファイルを変える必要が出たら頼む」は作っている途中の決まりで、頼みそのものが外のときのこの決まりとは別。
 # - 並べるのは独立した仕事だけ: 部署を並べて頼むのは、互いに独立した仕事（調べもの・別々の PR・試しや測りなど）だけにする。
 #   組織やツールそのものの直し（会社の形・役の本文・ルートの CLAUDE.md の決まり・プラグインのように互いに引き合う物）は、割らずに 1 つの部署で通しで、
-#   直して入れて（版は --land が上げる）効いたかまで進める。担当は、自分の直しと引き合う受け持ちの外の変更も割らずに入れ、触った受け持ちを結果報告に書く。
+#   直して入れて効いたかまで進める。担当は、自分の直しと引き合う受け持ちの外の変更も割らずに入れ、触った受け持ちを結果報告に書く。
 #   業務改革の案から来た組織の直しは業務改革が自分で入れ、プラグインの直しはその担当か作業 1 つが通しでやる。
 #   通しでやるのは部署で、司令塔にはしない（持ち主「社長室を戦力換算しないで。組織でイメージして」、my_notes のタスク 4582e6）。
 #   書いた会話と別の、文脈を持たない見直しの目（inspector・初見の読み手）は残す。
