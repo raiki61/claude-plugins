@@ -111,7 +111,8 @@ def accounts(env=os.environ, local=LOCAL):
 
 def step(account, kind, text, failed):
     """1 つの手の結果。成否と種類はフィールドで持ち、text は人に見せるだけ（後で text を読んで分岐しない）。
-    kind は marketplace-update・mend・list・offered・install・update・version・main・talk・reload のどれか。"""
+    kind は marketplace-update・mend・list・offered・left・install・update・version・main・talk・reload のどれか。
+    left（入っているが clone の一覧に無いので update しなかった物）だけは、その id を id のフィールドに持つ。"""
     return {"account": account, "kind": kind, "text": text, "failed": failed}
 
 
@@ -278,8 +279,10 @@ def update_account(name, config_dir, market, dry, runner=run, keep_out=()):
             # 次の会話の始まりに設定から外す（https://code.claude.com/docs/en/plugins/host-marketplace.md#migrate-users-with-a-renames-map ）。
             # ここでは update も uninstall もせず、外れたことを失敗でない行で出す。一覧を読めなかった回は全部を update する
             gone = {i for i in ids if i.rsplit("@", 1)[0] not in names}
+            # 入っている物には違いないので、id を持たせて reconcile の照合で入った物に数える（数えないと、更新の落ちた clone に
+            # 無いだけで main に在る物を「入っていない」と失敗に数える。CI の run 47600938709 で落ちた）
             for i in sorted(gone):
-                note("update", f"{name}: {i} は marketplace の一覧から外れたので update しない", False)
+                steps.append(dict(step(name, "left", f"{name}: {i} は marketplace の一覧から外れたので update しない", False), id=i))
         fire("install", sorted({f"{n}@{market}" for n in names if n not in keep_out and f"{n}@{market}" not in ids}))
     fire("update", sorted(set(ids) - gone))
     if done:
@@ -390,7 +393,7 @@ def reconcile(steps, whole, want, fetched, keep_out):
     blind = {s["account"] for s in steps if s["kind"] == "offered"}
     for n in sorted(even | blind):
         fell = [s for s in steps if s["account"] == n and s["kind"] == "marketplace-update" and s["failed"]]
-        have = {i for m, i, *_ in whole if m == n}
+        have = {i for m, i, *_ in whole if m == n} | {s["id"] for s in steps if s["account"] == n and s["kind"] == "left"}
         miss = sorted(i for i in want if i not in have and i.rsplit("@", 1)[0] not in keep_out)
         if miss and (fell or n in blind):
             why = "marketplace の更新が落ち" if fell else "marketplace の clone が無く"

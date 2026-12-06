@@ -24,6 +24,7 @@ commit 534be7ad の版を渡すと赤になる。79・80 は land の前のレ�
 全部が通れば FIX_OK を出し、1 件でも落ちれば落ちた番号を出して 1 で終わる。
 """
 import contextlib
+import glob
 import importlib.util
 import io
 import json
