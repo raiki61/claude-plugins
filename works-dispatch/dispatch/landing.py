@@ -290,7 +290,7 @@ def _gate(run, head, candidate, where, riders=()):
         if where == run.path:
             _sweep(where, g.untracked(where) - before)
         return ({"result": "green" if code == 0 else "red"}, f"手元の検証 {rules['check']}",
-                said.splitlines()[-land.FAIL_LINES:], None)
+                land.fail_points(said.splitlines()), None)
     ref = _gate_ref(rules["gate"], run.name, run.branch, where, (run.main, run.branch, *riders))
     land.publish(where if riders else run.path, candidate, ref, g)   # push は部署の作業場から（下の advance と同じ訳）。束は候補の木から
     print(f"ゲートに出した: {ref}（commit {candidate[:7]}）")

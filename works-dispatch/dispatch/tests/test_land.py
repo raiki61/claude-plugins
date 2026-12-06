@@ -1049,6 +1049,27 @@ class OtherModes(LandCase):
         self.assertEqual(w.origin("main"), before)
         self.assertIn("壊れた", self.told[0][1])
 
+    def test_local_check_red_shows_the_error_before_a_pile_of_warnings(self):
+        # 警告の行が上限の字数を超え、エラーの行が後ろ（終わりの行の外の前も）に在っても、要点にエラーの行が出る（タスク e7c495）
+        w = FakeWorld(self.tmp, {".claude/company.toml": '[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "tools/check"\n'})
+        w.work()
+        warns = [f"WARN  reference/{'x' * 120}-{i}.md: 古い" for i in range(40)]
+        said = "\n".join(["ERROR 先の誤り", *warns, "ERROR 後ろの誤り", "check: all / 2 errors / 40 warnings"])
+        self.assertGreater(len("".join(warns)), land.ASK_CHARS)
+        code, out = self.land(w, FakePorts(w), checker=lambda cmd, cwd, env=None: (1, said))
+        self.assertEqual(code, 1)
+        told = self.told[0][1]
+        self.assertIn("失敗の要点: ERROR 先の誤り / ERROR 後ろの誤り / check: all / 2 errors / 40 warnings / 警告の行 40 本は省いた", told)
+        self.assertNotIn("WARN", told)
+
+    def test_red_text_keeps_the_warnings_when_no_line_is_an_error(self):
+        # 警告を誤りとして止めるゲートでは、警告の行が赤の訳なので残す
+        self.assertIn("失敗の要点: WARN a / WARN b", land.red_text("b", "w", ["WARN a", "WARN b"]))
+
+    def test_red_text_reads_a_warning_that_names_an_error_as_a_warning(self):
+        text = land.red_text("b", "w", ["WARN link error in x", "壊れた", "FAILED test_a", "AssertionError: 版が据え置き"])
+        self.assertIn("失敗の要点: FAILED test_a / AssertionError: 版が据え置き / 警告の行 1 本は省いた / 壊れた", text)
+
     def test_python_cache_the_department_made_does_not_stop_the_landing(self):
         # .gitignore の無いリポジトリで、部署が試しに import して作った __pycache__ は、手元だけの無視の決まりで数えない
         w = World(self.tmp, {".claude/company.toml": '[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "c"\n'})
