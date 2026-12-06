@@ -241,7 +241,8 @@ depends_on = ["gitx", "nodes.provision", "nodes.refresh", "ports", "windows"]
 
 [[modules]]
 path = "role_hook"
-depends_on = ["config", "filex", "gitx", "health", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tree", "ports"]
+depends_on = ["board", "config", "filex", "gitx", "health", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tree", "ports",
+    "taskcore", "todo"]
 
 [[modules]]
 path = "roster"
