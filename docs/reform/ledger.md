@@ -850,3 +850,14 @@ compact（会話の文脈を要約に縮める操作）の計画 works-dispatch/
 - 毎週 3 OS で全腕を撃つ変異テストの CI（.github/workflows/mutation.yml の schedule）を止めた。手で起動する口（workflow_dispatch）は残す。週の回は 2026-11 の 5 回のうち 4 回が赤で、直しが追いついていなかった。誰も見ない失敗の知らせは知らせとして働かない（Google SRE の本の Monitoring Distributed Systems https://sre.google/sre-book/monitoring-distributed-systems/ ）。続けるなら Google の形（変えた所だけを壊してレビューに出す。https://arxiv.org/abs/2102.11378 ）に替える。決めは ADR 0020 の「見直し」に書いた。
 - CI の見張り（tests/ci-watch.py）の止まった定期の検査は、workflow のファイルに schedule の起動が在る物だけに当てるようにした。schedule を外した workflow を「定期の run が止まっている」と知らせないため。
 
+## タスク 230022（2026-12-06、測りのツール 2 本を works-dispatch 0.187.0 の新しい文に追いつかせる）
+
+きっかけ: works-dispatch 0.187.0（タスク a8b7bb。commit c1787c16）で、仕組みの文の「頼み・受付・納品」が「タスク・タスク番号・結果報告」に替わった。docs/reform/misread-count.py と docs/reform/dispatch-overhead.py は前の文で会話の記録を拾うので、0.187.0 より後の期間を数え漏らす（窓口がタスク 5f75bf・a6d1c7 をまとめて出し直した物）。
+
+### 決めた事と根拠
+
+- 新しい文を前の文と並べて拾う形にした（前の文は過去の期間を測り直すために残す）。足したのは、通った結果報告の出力「結果報告 <タスク番号> →」（misread-count の commit_after）、届いたタスクの頭「タスクです（タスク番号」（commit_after を数える区間の終わり）、本文の頭「結果報告です（タスク番号」「タスクの足しです（タスク番号」（dispatch-overhead が知らせの部分だけを切り出す所）。
+- Stop のフックの差し戻しの文は 0.138.0（頼み 79eacf）から英語で、0.187.0 では替わっていない。このタスクが挙げた「タスクは結果報告済みだが、ブランチが…」などは --clean の一覧の文（dispatch.py の _running_note）で、部署の会話には届かないので拾わない。misread-count は英語の文をもう拾っていた。
+- dispatch-overhead は、未納品・main に未入の差し戻しを日本語の「頼み（受付」の頭でしか拾っておらず、0.138.0 から数え漏らしていた。英語の「You have not delivered ask」「Ask … is delivered, but the branch」も拾うようにした（関数 undelivered）。
+- 代表の clone が ~/src/<名> から ~/src/github.com/raiki61/<名> に移り、受信箱のログを読めずに 2 本とも止まっていた。両方の場所を並べ、在る方を全部読む。会話の記録に壊れたバイトの行が在って止まったので、その行は読み飛ばす（errors="replace" で読み、json で読めない行として飛ばす）。
+- 確かめ（会話の記録に前の版と直した版を当てた）: misread-count は 2026-12-06 07:50〜（0.187.0 の後）で commit_after が 0 件から 1 件になり、ほかの数は同じ。dispatch-overhead は 2026-12-03〜12-06 で「未納品・main に未入の差し戻し」が 0 回から 114 回（$4.4、本体の 0.72%）になり、仕組みの割合は 10.6% から 11.2% になった。前の測り（頼み 3ca5fe・d32ad0）の数のうち、0.138.0 より後の期間の dispatch-overhead の undelivered は少なく出ていた。

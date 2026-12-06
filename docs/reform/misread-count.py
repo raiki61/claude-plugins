@@ -18,6 +18,11 @@ lang の en・ja は役の本文の言語だけを指す。
 - holder_reject: 納品の検査が担当者（holder）の値で止めた（「担当者「…」は … のどれでもない」）。うち司令塔（前の名前の社長室・段取りも）か自分の受け持ちの名前を書いた物は holder_relay_or_self
 - commit_after: 通った納品（出力に「納品 <受付> →」）の後、次の頼み（「頼みです（受付」）が届く前に git commit を打った（--again の納品の前の commit も数える）
 
+拾う文の版: works-dispatch 0.187.0（タスク a8b7bb）で、納品の出力は「結果報告 <タスク番号> →」に、届いた頼みの頭は「タスクです（タスク番号」に
+替わった。前の文は過去の期間のために残し、新しい文と並べて拾う（DELIVERED・ASK_HEADS）。Stop のフックの差し戻しの文は 0.138.0 から英語で、
+0.187.0 では替わっていない（日本語の文は 0.138.0 より前の期間のために残す）。--clean の一覧の「タスクは結果報告済みだが、ブランチが…」は
+Stop のフックの文でなく、会話には届かないので拾わない。
+
 会話の数は、期間の中に出来事（記録の行）が 1 つでも在った会話。割合は「1 回でも在った会話 ÷ 会話の数」。
 
 使い方: python3 docs/reform/misread-count.py --since 2026-10-22T12:01 --until 2026-10-29T12:01
@@ -50,6 +55,10 @@ AGAIN = re.compile(r"(\d+) 回目）|this is #(\d+)")
 COMMIT = re.compile(r"\bgit(\s+-\S+(\s+\S+)?)*\s+commit(?![\w-])")
 # 英語にした役の本文にだけ在る文（担当・作業・窓口のどれにも在る Language の行の頭）
 EN_ROLE = "Language: everything the owner reads"
+# 通った納品の出力の行（0.187.0 より前は「納品」、後は「結果報告」）
+DELIVERED = re.compile(r"(?:納品|結果報告) \d{8}-\d{6}-[0-9a-f]{6} →")
+# 部署に届いた頼みの頭（0.187.0 より前は「頼みです（受付」、後は「タスクです（タスク番号」）
+ASK_HEADS = ("頼みです（受付", "タスクです（タスク番号")
 
 
 def stop_kinds(text):
@@ -83,7 +92,7 @@ def walk(path, since, until, active, hit, total):
         if role and since <= at < until:
             seen[(role, lang, kind)] += k
 
-    for line in open(path, encoding="utf-8"):
+    for line in open(path, encoding="utf-8", errors="replace"):  # 壊れたバイトの行は json で読めずに飛ばす
         try:
             d = json.loads(line)
         except ValueError:
@@ -101,7 +110,8 @@ def walk(path, since, until, active, hit, total):
                 saved = re.match(r"<persisted-output>\s*Output too large[^\n]*Full output saved to: (\S+)", text)
                 if saved and os.path.isfile(saved.group(1)):
                     # 1 万字を超えた文は、Claude Code がファイルに置き、会話には頭の 2,000 字だけを入れる（頼み d32ad0）
-                    text = open(saved.group(1), encoding="utf-8").read()
+                    with open(saved.group(1), encoding="utf-8", errors="replace") as f:
+                        text = f.read()
                 r = re.search(r"^この会話は会社「[^」]+」の部署で、役は「([^」]+)」", text)
                 if r:
                     role = r.group(1)
@@ -121,7 +131,7 @@ def walk(path, since, until, active, hit, total):
                     texts.append((False, b.get("text") or ""))
                 elif b.get("type") == "tool_result" and b.get("tool_use_id") in deliver_ids:
                     t = oh.result_text(b)
-                    if re.search(r"納品 \d{8}-\d{6}-[0-9a-f]{6} →", t):
+                    if DELIVERED.search(t):
                         delivered = True
                     for h in re.findall(r"担当者「([^」]*)」は [^\n]*のどれでもない", t):
                         count("holder_reject", at)
@@ -136,7 +146,7 @@ def walk(path, since, until, active, hit, total):
                     if delivered and COMMIT.search(cmd):
                         count("commit_after", at)
         for stop, t in texts:
-            if "頼みです（受付" in t:
+            if any(h in t for h in ASK_HEADS):
                 delivered = False   # 常駐の部署は次の頼みを同じ会話で受ける。commit を数えるのは納品から次の頼みまで
             if not (stop or any(s in t for s in STOP) or t.startswith(LATE)):
                 continue
