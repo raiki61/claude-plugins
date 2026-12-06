@@ -6,6 +6,10 @@ attention（GitHub の PR ごとに、今どちらが動く番かを判定する
 
 ## [Unreleased]
 
+### Added
+
+- 文書だけの足し（振る舞いは変えない）。作り直した `/attention:my-turn-deep` が見落としを減らしたかを、もう走らせた 42 回の記録から数えた結果を `docs/measures/my-turn-deep-misses-after-redesign.md` に書いた。型ごとの見落としの数・前の基準との比べ・繰り返し見落とす段・直しの案を載せた（タスク 4e1acb）。
+
 ## [0.91.0] - 2026-12-06
 
 ### Changed
