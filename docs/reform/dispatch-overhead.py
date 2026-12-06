@@ -4,7 +4,7 @@
 数えるのは、claude-plugins と my_notes の代表の clone の受付箱の台帳（.git/company/inbox/log.jsonl）に出る会話（行の
 session と from.session）のうち、作業場が両社の本社か部署の作業場の物。会話の記録（~/.claude*/projects/*/<会話>.jsonl。
 アカウントごとに写しが在れば一番大きい物）の本体の行（isSidechain でない行）を順に読み、要求（requestId で 1 回）ごとに
-費用を出す。費用はドル（モデルごとの単価は rent-or-buy/prompt_cache/prices.py の lookup。値段表に無いモデルは 0 にして名前を出す）で、
+費用を出す。費用はドル（モデルごとの単価は rent-or-buy のコマンド `rent-or-buy prices <モデル>`。値段表に無いモデルは 0 にして名前を出す）で、
 入力の側（入力・5 分の書き込み・1 時間の書き込み・読み）と出力の側を分けて持つ。
 
 仕組みが足す分の数え方は 2 つ。
@@ -24,6 +24,7 @@ import glob
 import json
 import os
 import re
+import subprocess
 import sys
 
 for _s in (sys.stdout, sys.stderr):
@@ -63,22 +64,37 @@ def tokens(text):
     return 1.07 * (len(text) - ascii_n) + 0.42 * ascii_n
 
 
+# rent-or-buy の値段表は、プラグインのコマンドを通して引く（中のモジュールを読み込まない。rent-or-buy/docs/design.md の 2.1 の決まり 3）
+ROB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../rent-or-buy/bin/rent-or-buy")
+
+
+def rob_prices(model):
+    """`rent-or-buy prices <モデル>` の出力（rates に 1 トークンの単価、entry に LiteLLM の項目）。値段表に無いモデルと、コマンドが
+    失敗したときは None を返し、標準エラーに名前と訳を出す。"""
+    try:
+        r = subprocess.run([ROB, "prices", model or ""], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        out = json.loads(r.stdout)
+    except (OSError, ValueError) as e:
+        print(f"rent-or-buy prices {model!r} を読めない: {e}", file=sys.stderr)
+        return None
+    if r.returncode != 0 or not isinstance(out, dict) or not isinstance(out.get("rates"), dict):
+        why = out.get("why") if isinstance(out, dict) else None
+        print(f"値段表に無いモデル {model!r} の要求はドルに入れない（{why or r.stderr.strip()}）", file=sys.stderr)
+        return None
+    return out
+
+
 def prices():
-    """モデル → (入力・5 分の書き込み・1 時間の書き込み・読み・出力) の 1 トークンの単価。rent-or-buy の値段表（prompt_cache/prices.py の
-    lookup。LiteLLM の表で、ccusage と同じ引き方）から引く。値段表に無いモデルは 0 にし、標準エラーに一度だけ名前を出す（ほかのモデルの
-    値で埋めない）。"""
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../rent-or-buy"))
-    from prompt_cache import prices as rob_prices
+    """モデル → (入力・5 分の書き込み・1 時間の書き込み・読み・出力) の 1 トークンの単価。rent-or-buy の値段表（LiteLLM の表で、ccusage と
+    同じ引き方）を、コマンド `rent-or-buy prices <モデル>` で引く（モデルごとに 1 回）。値段表に無いモデルは 0 にし、標準エラーに一度だけ
+    名前を出す（ほかのモデルの値で埋めない）。"""
     cache = {}
 
     def get(model):
         if model not in cache:
-            try:
-                p = rob_prices.lookup(model or "")
-                cache[model] = tuple(p.rate(k) for k in ("input", "write_5m", "write_1h", "read", "output"))
-            except (rob_prices.PricesError, AttributeError):
-                print(f"値段表に無いモデル {model!r} の要求はドルを 0 にした", file=sys.stderr)
-                cache[model] = (0, 0, 0, 0, 0)
+            p = rob_prices(model)
+            cache[model] = (0, 0, 0, 0, 0) if p is None else tuple(
+                p["rates"][k] for k in ("input", "write_5m", "write_1h", "read", "output"))
         return cache[model]
     return get
 

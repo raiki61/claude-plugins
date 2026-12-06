@@ -11,7 +11,7 @@
 
 タスクごとに出す物（要求は requestId で 1 回）:
 - 費用: 入力・キャッシュの書き込み（5 分と 1 時間の和）・キャッシュの読み・出力のトークン（会話の記録の message.usage の実数）と、
-  ドル（単価は rent-or-buy/prompt_cache/prices.py の lookup。LiteLLM の値段表で、ccusage と同じ引き方。値段表に無いモデルの要求は
+  ドル（単価は rent-or-buy のコマンド `rent-or-buy prices <モデル>`。LiteLLM の値段表で、ccusage と同じ引き方。値段表に無いモデルの要求は
   ドルに入れず、回数を出す）。本体の会話とサブエージェント（<会話>/subagents/*.jsonl）を分けて持ち、和も出す
 - compact: 本体の会話の compact_boundary の行の数（trigger が auto と manual）と、auto の compact の直前の文脈の長さ（preTokens）。
   preTokens の中央値で、その会話に効いていた autoCompactWindow がどちらかを確かめる
@@ -44,9 +44,6 @@ _spec = importlib.util.spec_from_file_location(
     "dispatch_overhead", os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch-overhead.py"))
 oh = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(oh)
-# 単価は rent-or-buy の値段表（LiteLLM の表。ccusage と同じ引き方）から引く。自前の表や、名前が合わないときの決め打ちは持たない
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../rent-or-buy"))
-from prompt_cache import prices as rob_prices  # noqa: E402
 
 ROLES = ("担当", "作業")
 
@@ -95,16 +92,35 @@ def ts(d):
     return datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
 
 
+# 単価は rent-or-buy の値段表（LiteLLM の表。ccusage と同じ引き方）を、コマンド `rent-or-buy prices <モデル>` で引く（呼ぶのは
+# dispatch-overhead.py の rob_prices）。自前の表や、名前が合わないときの決め打ちは持たない。送る文が 10 万トークンを超えると上がる単価は、
+# 出力の entry の LiteLLM の項目（名前の末尾が _above_100k_tokens）から取る（項目の名前と境は rent-or-buy/docs/design.md の 4.1 Prices）
+FIELDS = {"input": "input_cost_per_token", "write_5m": "cache_creation_input_token_cost",
+          "write_1h": "cache_creation_input_token_cost_above_1hr", "read": "cache_read_input_token_cost",
+          "output": "output_cost_per_token"}
+TIER_SUFFIX, TIER_LIMIT = "_above_100k_tokens", 100_000
+
+
+class Price:
+    def __init__(self, out):
+        self.rates, self.entry = out["rates"], out.get("entry") or {}
+        self.source, self.origin = out.get("source"), out.get("origin") or {}  # 出力の終わりに出す単価の出どころ
+
+    def rate(self, kind, prompt_tokens=0):
+        tier = FIELDS[kind] + TIER_SUFFIX
+        if prompt_tokens > TIER_LIMIT and tier in self.entry:
+            return self.entry[tier]
+        return self.rates[kind]
+
+
 _PRICE = {}
 
 
 def price(model):
     """rent-or-buy の値段表の単価（知らないモデルは None で、ドルに足さずに数える）。"""
     if model not in _PRICE:
-        try:
-            _PRICE[model] = rob_prices.lookup(model or "")
-        except (rob_prices.PricesError, AttributeError):
-            _PRICE[model] = None
+        out = oh.rob_prices(model)
+        _PRICE[model] = None if out is None else Price(out)
     return _PRICE[model]
 
 
