@@ -65,6 +65,15 @@ class Projection(unittest.TestCase):
         # 依頼元の待ち受けへの知らせ（to が字の行）は、id がタスク
         self.assertEqual(build([ask(A, 1), {"id": A, "kind": "deliver", "at": 2, "to": "co/desk", "file": "/f.md"}])[A]["state"], "done")
 
+    def test_a_refused_resend_leaves_a_queued_task_queued(self):
+        # 順番待ちのタスクを --take で頼み直して断られた（同じ番号の ask failed）: 順番待ちに戻るので、状態は queued のまま開いている。
+        # 待ち受け（open_asks）も前の queued の行で開いたと見るので、答えがそろう。最初の ask が failed なら failed（閉じている）
+        refused = [ask(A, 1, "queued"), ask(A, 2, "failed")]
+        self.assertEqual((build(refused)[A]["state"], build(refused)[A]["open"]), ("queued", True))
+        self.assertEqual([r["id"] for r in ledger.open_asks(ledger.merge(refused))], [A])
+        self.assertEqual(build(refused + [ask(A, 3)])[A]["state"], "working")
+        self.assertEqual(build([ask(A, 1, "failed")])[A]["state"], "failed")
+
     def test_the_rows_of_one_ask_in_two_ledgers_are_one_task(self):
         sent = ask(A, 1, "queued")
         got = ledger.build(ledger.merge([sent, {"id": A, "kind": "queued", "at": 1, "to": "co/調べ"}],

@@ -3,7 +3,7 @@
 前は同じ条件が 3〜6 か所に写されて少しずつ違った（設計 docs/specs/2026-12-06-task-core-design.md の 1）。"""
 
 FINAL = ("done", "dropped")
-ENDED = FINAL + ("failed",)   # 自分の状態が開いていない物（failed は出したときに断られたタスク。打った会話がその場で知って打ち直す。タスク 2816d3）
+ENDED = FINAL + ("failed",)   # 自分の状態が開いていない物（failed は最初に出したときに断られたタスク。打った会話がその場で知って打ち直す。タスク 2816d3。出し直しで断られても failed にしない。設計の 5）
 
 
 def is_open(state):
