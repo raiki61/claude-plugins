@@ -4,7 +4,8 @@
 - 描く物: 頭書き（1 行目の +++ の TOML か --- の YAML）・見出し（# の形）・段落・箇条（記号・番号・入れ子・チェックの印）・表（GFM の表）・
   囲み（``` か ~~~）・引用（>）・区切りの線・字の中のコード・リンク（[字](URL) と、地の文の http(s) の URL）・太字・斜体・取り消し線。
 - 守り: 字は全部エスケープしてから組む。生の HTML は描かずに字で出す（< はそのまま < と見える）。リンクにするのは http・https・mailto の
-  URL だけで、ほかの形（javascript: や手元のパス）は字のまま出す。リンクは別のタブで開き、開いた先にこのページを触らせない（noopener）。
+  URL だけで、ほかの形（javascript: や手元のパス）は字のまま出す。行き先の中にコードやリンクの形が在る物もリンクにしない（属性の中に
+  タグを入れない）。リンクは別のタブで開き、開いた先にこのページを触らせない（noopener）。深すぎる入れ子などで描けない字は、元の字のまま出す。
 描き手は字を返すだけで、ファイルを読まない（読むのは board.Snapshot.text が、ログの行の file に書かれた受信箱の物だけ）。
 """
 
@@ -14,7 +15,7 @@ import tomllib
 
 __all__ = ["render"]
 
-FENCE = re.compile(r"^( {0,3})(`{3,}|~{3,})(.*)$")
+FENCE = re.compile(r"^( {0,3})(?:(`{3,})([^`]*)|(~{3,})(.*))$")   # ` の囲みの情報欄に ` は入らない（CommonMark 4.5）
 HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
 RULE = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 QUOTE = re.compile(r"^ {0,3}> ?(.*)$")
@@ -23,15 +24,18 @@ TASK = re.compile(r"^\[([ xX])\][ \t]+")
 DELIM = re.compile(r"^ *\|? *:?-+:? *(\| *:?-+:? *)*\|? *$")
 URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
 SAFE_HREF = re.compile(r"^(?:https?://|mailto:)", re.I)
+DEPTH = 24     # 箇条と引用の入れ子の深さの上限。より深い所は囲みの形で字のまま出す（「- - - …」の行で再帰が尽きない）
 HOLD = "\x00"   # 字の中のコードとリンクを、太字などの置き換えから外しておく印（本文の \x00 は先に消す）
 
 
 def render(text):
     """Markdown の字 → HTML の字（<div class="md"> で包む）。"""
     text = (text or "").replace("\x00", "").lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n")
-    lines = text.split("\n")
-    head, lines = _front(lines)
-    return f'<div class="md">{head}{_blocks(lines)}</div>'
+    try:
+        head, lines = _front(text.split("\n"))
+        return f'<div class="md">{head}{_blocks(lines)}</div>'
+    except Exception:   # 描けない字でも本文のパネルを落とさず、元の字のまま出す
+        return f'<div class="md"><pre><code>{_esc(text)}</code></pre></div>'
 
 
 # ---- 頭書き ----
@@ -50,7 +54,7 @@ def _front(lines):
     if mark == "+++":
         try:
             data = tomllib.loads(raw)
-        except tomllib.TOMLDecodeError:
+        except Exception:   # 読めない TOML（深すぎる入れ子の RecursionError も）は元の字のまま出す
             data = None
     if isinstance(data, dict) and data:
         keys = list(data)
@@ -78,7 +82,9 @@ def _value(v):
 
 # ---- ブロック ----
 
-def _blocks(lines):
+def _blocks(lines, depth=0):
+    if depth >= DEPTH:
+        return f"<pre><code>{_esc(chr(10).join(lines))}</code></pre>"
     out = []
     i, n = 0, len(lines)
     while i < n:
@@ -108,10 +114,10 @@ def _blocks(lines):
                 else:
                     break
                 i += 1
-            out.append(f"<blockquote>{_blocks(body)}</blockquote>")
+            out.append(f"<blockquote>{_blocks(body, depth + 1)}</blockquote>")
             continue
         if ITEM.match(line):
-            i = _list(lines, i, out)
+            i = _list(lines, i, out, depth)
             continue
         if i + 1 < n and "|" in line and DELIM.match(lines[i + 1]) and len(_cells(lines[i + 1])) == len(_cells(line)):
             i = _table(lines, i, out)
@@ -131,7 +137,7 @@ def _starts_block(line):
 
 
 def _fence(lines, i, m, out):
-    indent, mark = len(m.group(1)), m.group(2)
+    indent, mark = len(m.group(1)), m.group(2) or m.group(4)
     close = re.compile(rf"^ {{0,3}}{re.escape(mark[0])}{{{len(mark)},}}[ \t]*$")
     body = []
     i += 1
@@ -142,7 +148,7 @@ def _fence(lines, i, m, out):
     return i + 1   # 閉じの行を飛ばす（閉じが無ければ最後まで囲みの中）
 
 
-def _list(lines, i, out):
+def _list(lines, i, out, depth):
     """箇条を 1 つ読む。同じ字下げで同じ種類（記号の箇条は同じ記号、番号の箇条は同じ . か )）の頭が続く間を 1 つの箇条にし、頭より深く下げた行を、その項目の中身として
     読み直す（入れ子の箇条・続きの段落・囲み）。中身の字下げが頭の字の幅に足りなくても、頭より 2 つ以上下げた行は中身に入れる。"""
     first = ITEM.match(lines[i])
@@ -190,16 +196,16 @@ def _list(lines, i, out):
         items.append((int(m.group(2)[:-1]) if ordered else None, body))
     tag = "ol" if ordered else "ul"
     attr = f' start="{items[0][0]}"' if ordered and items[0][0] != 1 else ""
-    out.append(f"<{tag}{attr}>" + "".join(f"<li>{_item(body, loose)}</li>" for _, body in items) + f"</{tag}>")
+    out.append(f"<{tag}{attr}>" + "".join(f"<li>{_item(body, loose, depth)}</li>" for _, body in items) + f"</{tag}>")
     return i
 
 
-def _item(body, loose):
+def _item(body, loose, depth):
     box = ""
     if body and (t := TASK.match(body[0])):
         box = '<span class="box">☑</span> ' if t.group(1) in "xX" else '<span class="box">☐</span> '
         body = [body[0][t.end():]] + body[1:]
-    inner = _blocks(body)
+    inner = _blocks(body, depth + 1)
     if not inner.startswith("<p>"):
         return box + inner
     if loose:
@@ -282,14 +288,15 @@ def _spans(text, hold, bare):
     text = re.sub(r"\\([\\`*_{}\[\]()#+\-.!|~<>])", lambda m: hold(_esc(m.group(1))), text)
     if bare:
         text = re.sub(r"<(https?://[^\s<>]+|mailto:[^\s<>]+)>", lambda m: hold(_link(m.group(1), _esc(m.group(1)))), text)
-        text = re.sub(r"\[([^\[\]]*)\]\(\s*([^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:\s+\"[^\"]*\")?\s*\)",
+        text = re.sub(r"\[([^\[\]]*)\]\(\s*([^\s()\x00]*(?:\([^\s()\x00]*\)[^\s()\x00]*)*)(?:\s+\"[^\"]*\")?\s*\)",
                       lambda m: hold(_link(m.group(2), _spans(m.group(1), hold, bare=False))), text)
         text = URL.sub(lambda m: _bare(m.group(0), hold), text)
     text = _esc(text)
-    text = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<strong>\1</strong>", text)
-    text = re.sub(r"(?<![\w*])__(?=\S)(.+?)(?<=\S)__(?![\w*])", r"<strong>\1</strong>", text)
-    text = re.sub(r"(?<!\*)\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?!\*)", r"<em>\1</em>", text)
-    return re.sub(r"~~(?=\S)(.+?)(?<=\S)~~", r"<del>\1</del>", text)
+    # 中身は次の同じ印を越えない形にする（閉じの無い印が多い行でも、行の長さに比例する手間で済む）
+    text = re.sub(r"\*\*(?=\S)((?:[^*]|\*(?!\*))+?)(?<=\S)\*\*", r"<strong>\1</strong>", text)
+    text = re.sub(r"(?<![\w*])__(?=\S)((?:[^_]|_(?!_))+?)(?<=\S)__(?![\w*])", r"<strong>\1</strong>", text)
+    text = re.sub(r"(?<!\*)\*(?=[^\s*])([^*]+?)(?<=[^\s*])\*(?!\*)", r"<em>\1</em>", text)
+    return re.sub(r"~~(?=\S)((?:[^~]|~(?!~))+?)(?<=\S)~~", r"<del>\1</del>", text)
 
 
 def _bare(url, hold):
@@ -304,6 +311,8 @@ def _bare(url, hold):
 def _link(href, label):
     """label は HTML にした後の字。http・https・mailto でない行き先はリンクにせず、字と行き先を並べて出す。"""
     href = href.strip()
+    if HOLD in href:   # 印（先に置き換えたコードやリンク）を含む行き先は、戻すと属性の中に HTML が入るのでリンクにしない
+        return label
     if not SAFE_HREF.match(href):
         return f'{label}<span class="href">（{_esc(href)}）</span>' if href else label
     return f'<a href="{_esc(href)}" target="_blank" rel="noopener noreferrer">{label}</a>'

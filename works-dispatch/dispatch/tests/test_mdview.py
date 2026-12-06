@@ -51,6 +51,13 @@ class Blocks(unittest.TestCase):
         self.assertIn("<hr>", h)
         self.assertIn("<pre><code>閉じない囲み</code></pre>", h)   # 閉じが無ければ最後まで囲みの中
 
+    def test_a_backtick_line_with_backticks_after_it_is_not_a_fence(self):
+        self.assertEqual(mdview.render("```code``` の説明\n次"), '<div class="md"><p><code>code</code> の説明<br>次</p></div>')
+
+    def test_deep_nesting_and_odd_input_do_not_raise(self):
+        for doc in (">" * 3000 + " x", "- " * 5000 + "x", "+++\na = " + "[" * 3000 + "\n+++\nb"):
+            self.assertTrue(mdview.render(doc).startswith('<div class="md">'))
+
 
 class FrontMatter(unittest.TestCase):
     def test_toml_front_matter_is_folded_into_a_table(self):
@@ -114,6 +121,13 @@ class Escaping(unittest.TestCase):
         self.assertNotRegex(h, r'href="[^"]*"\s*onmouseover', h)
         for m in re.finditer(r'<a ([^>]*)>', h):
             self.assertEqual(set(re.findall(r'(\w+)="', m.group(1))), {"href", "target", "rel"}, h)
+
+    def test_a_held_link_or_code_inside_a_link_target_cannot_open_the_attribute(self):
+        for doc in ("[a](http://x<http://a/onmouseover=alert(1);//>)", "[a](http://x`c`)"):
+            h = mdview.render(doc)
+            self.assertNotRegex(h, r'href="[^"]*<', doc)   # 行き先の中に別のタグが入らない
+            for m in re.finditer(r'<a ([^>]*)>', h):
+                self.assertEqual(set(re.findall(r'([\w:/;=()]+)="', m.group(1))), {"href", "target", "rel"}, h)
 
     def test_nul_characters_cannot_forge_the_held_marks(self):
         h = mdview.render("\x000\x00 `<b>`")
