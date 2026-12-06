@@ -21,7 +21,7 @@ RULE = re.compile(r"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 QUOTE = re.compile(r"^ {0,3}> ?(.*)$")
 ITEM = re.compile(r"^( *)([-*+]|\d{1,9}[.)])( +|\t|$)(.*)$")
 TASK = re.compile(r"^\[([ xX])\][ \t]+")
-DELIM = re.compile(r"^ *\|? *:?-+:? *(\| *:?-+:? *)*\|? *$")
+DELIM = re.compile(r"^\|? *:?-+:? *(?:\| *:?-+:? *)*\|?$")   # 両端の空白を外した行に当てる（空白の並びを 2 つの * で取り合わせない）
 URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
 SAFE_HREF = re.compile(r"^(?:https?://|mailto:)", re.I)
 DEPTH = 24     # 箇条と引用の入れ子の深さの上限。より深い所は囲みの形で字のまま出す（「- - - …」の行で再帰が尽きない）
@@ -121,7 +121,7 @@ def _blocks(lines, depth=0):
         if ITEM.match(line):
             i = _list(lines, i, out, depth)
             continue
-        if i + 1 < n and "|" in line and DELIM.match(lines[i + 1]) and len(_cells(lines[i + 1])) == len(_cells(line)):
+        if i + 1 < n and "|" in line and DELIM.match(lines[i + 1].strip()) and len(_cells(lines[i + 1])) == len(_cells(line)):
             i = _table(lines, i, out)
             continue
         para = [line]
@@ -229,13 +229,14 @@ def _item(body, loose, depth):
 
 
 def _cells(line):
-    """表の 1 行を枡に分ける。\\| と、字の中のコード（` で囲んだ所）の | では切らない。"""
+    """表の 1 行を枡に分ける。\\| と、字の中のコード（` の並びで開いて同じ長さの並びで閉じた所。閉じの無い ` は字）の | では切らない。"""
     s = line.strip()
     if s.startswith("|"):
         s = s[1:]
     if s.endswith("|") and not s.endswith("\\|"):
         s = s[:-1]
-    cells, cur, code = [], [], 0   # code: 開いているコードの ` の並びの長さ（0 は外）
+    spans = {start: end for start, _, _, end in _tick_pairs(s)}   # コードの開きの位置 → 閉じの後の位置
+    cells, cur = [], []
     k = 0
     while k < len(s):
         c = s[k]
@@ -243,13 +244,11 @@ def _cells(line):
             cur.append("|")
             k += 2
             continue
-        if c == "`":   # 同じ長さの並びで閉じる（_code_spans と同じ規則）
-            run = len(TICKS.match(s, k).group(0))
-            code = run if not code else 0 if run == code else code
-            cur.append(s[k:k + run])
-            k += run
+        if k in spans:   # 字の中のコード（_code_spans と同じ組み）の中の | では切らない
+            cur.append(s[k:spans[k]].replace("\\|", "|"))
+            k = spans[k]
             continue
-        if c == "|" and not code:
+        if c == "|":
             cells.append("".join(cur).strip())
             cur = []
         else:
@@ -310,7 +309,7 @@ def _spans(text, hold, bare):
     text = re.sub(r"\\([\\`*_{}\[\]()#+\-.!|~<>])", lambda m: hold(_esc(m.group(1))), text)
     if bare:
         text = re.sub(r"<(https?://[^\s<>\x00]+|mailto:[^\s<>\x00]+)>", lambda m: hold(_link(m.group(1), _esc(m.group(1)))), text)
-        text = re.sub(r"\[([^\[\]]*)\]\(\s*([^\s()\x00]*(?:\([^\s()\x00]*\)[^\s()\x00]*)*)(?:\s+\"[^\"]*\")?\s*\)",
+        text = re.sub(r"\[([^\[\]]*)\]\(\s*+([^\s()\x00]*+(?:\([^\s()\x00]*+\)[^\s()\x00]*+)*+)(?:\s++\"[^\"]*+\")?\s*+\)",
                       lambda m: hold(_link(m.group(2), _spans(m.group(1), hold, bare=False))), text)
         text = URL.sub(lambda m: _bare(m.group(0), hold), text)
     text = _esc(text)
@@ -322,23 +321,33 @@ def _spans(text, hold, bare):
 
 
 def _code_spans(text, hold):
-    """` の並びで開き、同じ長さの次の ` の並びで閉じた所をコードにする。並びを 1 度だけ数えて、閉じの位置を後ろから引く（行の長さに比例する手間）。"""
+    """` の並びで開き、同じ長さの次の ` の並びで閉じた所をコードにする（組みは _tick_pairs）。"""
+    parts, pos = [], 0
+    for start, inner_start, inner_end, end in _tick_pairs(text):
+        inner = text[inner_start:inner_end]
+        parts += [text[pos:start], hold(f"<code>{_esc(inner.strip() or inner)}</code>")]
+        pos = end
+    return "".join(parts) + text[pos:]
+
+
+def _tick_pairs(text):
+    """字の中のコードの組み（開きの頭・中身の頭・中身の終わり・閉じの後）を前から順に返す。` の並びは、同じ長さの次の並びで閉じ、
+    閉じの無い並びは字のまま。並びを 1 度だけ数えて、閉じの位置を後ろから引く（行の長さに比例する手間）。"""
     runs = [(m.start(), m.end()) for m in TICKS.finditer(text)]
     after, seen = [None] * len(runs), {}
     for k in range(len(runs) - 1, -1, -1):   # 各並びについて、同じ長さの次の並び
         size = runs[k][1] - runs[k][0]
         after[k] = seen.get(size)
         seen[size] = k
-    parts, pos, k = [], 0, 0
+    pairs, k = [], 0
     while k < len(runs):
         j = after[k]
         if j is None:
             k += 1
             continue
-        inner = text[runs[k][1]:runs[j][0]]
-        parts += [text[pos:runs[k][0]], hold(f"<code>{_esc(inner.strip() or inner)}</code>")]
-        pos, k = runs[j][1], j + 1
-    return "".join(parts) + text[pos:]
+        pairs.append((runs[k][0], runs[k][1], runs[j][0], runs[j][1]))
+        k = j + 1
+    return pairs
 
 
 def _bare(url, hold):
