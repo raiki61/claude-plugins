@@ -1146,16 +1146,34 @@ def park_waiting(got, attrs, now, trouble):
     return entry
 
 
+# ほかの部署が取っていて渡さなかったタスクを取り直す間（秒）。取るたびに受信箱のログを読み直すので、待ち受けの見直し（wake.BEAT）ごとには取らない
+CLAIM_RETRY = 60
+
+
+def claim_item(got, item):
+    """順番待ちから取った件 item のタスクを、この部署（clone とブランチ）が取る（taskclaim.take。同じタスクに会話を 2 本立てない。
+    my_notes のタスク f0e56a）。(答え〔taskclaim の TAKEN・HELD・SKIP の字〕, 属性 company.claim に書く値, 訳の文)。取りの仕組みが
+    動かなければ、取らずに渡す答え。"""
+    try:
+        import taskclaim   # 待ち受けが渡すときだけ要る。フックが読み込む物を増やさないため、ここで読む
+        return taskclaim.take(item.get("id"), got["root"], gitx.branch(got["cwd"]), [got["inbox"], (item.get("marks") or {}).get("boss-inbox")],
+                              gitx)
+    except Exception as e:   # noqa: BLE001（取りの仕組みの外れで、タスクを渡すのを止めない）
+        return "skip", None, f"タスクを取れなかった（{e}）。取らずに渡す"
+
+
 def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: chat.host()[0],
-            spawn=subprocess.Popen, restart=restart_first, key_of=role_hook.launch_key, unknot=untie, follow=follow_main, lag=lag_note):
+            spawn=subprocess.Popen, restart=restart_first, key_of=role_hook.launch_key, unknot=untie, follow=follow_main, lag=lag_note,
+            claim=claim_item):
     """wake.watch に渡す check（タスク番号の設計 4.2 の順）。me は clear_now に渡す（この会話の処理の番号）。spawn は --retire を起動する口。
     restart は起動し直す口（restart_first）、key_of は会社の形の今の model・effort を読む口（role_hook.launch_key）。
     unknot は回答待ちの輪をほどく口（untie。(got, 輪のタスクの並び) を受ける）。follow は always の部署の作業場をメインブランチの先頭へ
     進める口（follow_main。(got, 属性) を受け、渡す字に添える文か None を返す）。lag は会話の裏の処理が動いていて進めないときに
-    代わりに呼ぶ口（lag_note。同じ形）。"""
+    代わりに呼ぶ口（lag_note。同じ形）。claim は渡す前にタスクを取る口（claim_item。ほかの部署が生きた lease を持てば渡さずに待つ）。"""
     # fresh の部署をすぐ替わる訳で空にできないときは、前の会話のまま次のタスクを渡さず wake.HOLD を返す（watch が間を置いて見直す）。
     # 順番待ちに次が在れば、渡さない訳を順番待ちの受信箱のログに 1 度だけ残す（段取りがログで見て、--nudge で動かせる）
     told, untied, follows = set(), {}, {}   # follows: 順番待ちの先頭のタスク → 作業場を進めて添える文（follow）
+    claim_waits = {}   # ほかの部署が取っていて渡さなかったタスク → 次に取り直す時刻
     finishing = []   # [終わりの印を見た時刻, その時の会話の記録の大きさ]（裏の処理が残って畳むのを待つ間の猶予と、会話が動いたかを測る）。
                      # 待つのをやめたか --retire を走らせたら [None]
 
@@ -1336,8 +1354,24 @@ def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: cha
             item = wake.take(got["inbox"], got["place"])
             if item is None:
                 return None
-            # 次のタスクを受けたら、前の終わりの印は外す（終わりは、受けたタスクを済ませてから --done で印し直す）
-            provision.mark(got["cwd"], got["root"], {**(item.get("marks") or {}), wake.FINISHED: None}, gitx)
+            # 同じタスクをほかの部署が生きた lease で取っていれば渡さず、順番待ちの同じ場所に戻して待つ（期限が切れるか、そのタスクが
+            # 閉じれば渡す）。訳はタスクごとに 1 度だけログに残す
+            if now() < claim_waits.get(item.get("id"), 0):   # 取れなかった件は CLAIM_RETRY 秒ごとにだけ取り直す（ログを読み直す費用）
+                wake.put_back(item)
+                return wake.HOLD
+            answer, stamp, why = claim(got, item)
+            if answer == "held":
+                claim_waits[item.get("id")] = now() + CLAIM_RETRY
+                wake.put_back(item)
+                if (item.get("id"), "claim") not in told:
+                    told.add((item.get("id"), "claim"))
+                    deliver.log(got["inbox"], {"id": item.get("id"), "kind": "held", "at": now(), "place": got["cwd"],
+                                               "session": got["session"], "detail": f"渡さずに待つ（{why}）"})
+                return wake.HOLD
+            # 次のタスクを受けたら、前の終わりの印は外す（終わりは、受けたタスクを済ませてから --done で印し直す）。取りの印は取れたときだけ
+            # 書き、取らなかったときは前のタスクの物を消す
+            provision.mark(got["cwd"], got["root"], {**(item.get("marks") or {}), wake.FINISHED: None,
+                                                     "claim": stamp if answer == "taken" else None}, gitx)
         deliver.log(got["inbox"], {"id": item.get("id"), "kind": "handed", "at": now(), "place": got["cwd"],
                                    "session": got["session"], **({"unrested": unrested[0]} if unrested else {}),
                                    **({"kept": kept[0]} if kept else {}), **({"followed": followed} if followed else {})})
