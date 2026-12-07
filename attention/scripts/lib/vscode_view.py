@@ -1,5 +1,7 @@
 """描いたページ（/catchup・/reflect・/milestone-map）を VS Code で開く部品と、/catchup setup が整える VS Code の側の準備
-（code の CLI・生きた窓・拡張 Simple HTML Viewer・Remote の Machine の設定）。
+（code の CLI・生きた窓・拡張 Simple HTML Viewer・フォーカスを取らずに開く拡張・Remote の Machine の設定）。
+開くのは、フォーカスを取らずに開く拡張に頼む形だけ（受け渡しは vscode_opener）。code の CLI で開くと端末からフォーカスを取るので、
+CLI は setup が拡張を入れるときにだけ使う。
 
 catchup_html.py から分けた（分け方は attention/docs/code-layout.md）。見本のページを描く所は
 catchup_html の setup に残した（ページの書き方に頼るため）。呼び手は catchup_html の同じ名前で読む。
@@ -12,10 +14,12 @@ import os
 import pathlib
 import shutil
 import subprocess
+import time
 
 import atomic  # 同じ lib/ にある。書きかけを残さない書き方
+import vscode_opener  # 同じ lib/ にある。フォーカスを取らずに開く拡張との受け渡し
 
-OPEN_ENV = "ATTENTION_CATCHUP_OPEN"  # 1 のときだけ描いた後に VS Code で開く。既定と 0 は開かない（0 は works-dispatch が起動する会話）
+OPEN_ENV = "ATTENTION_CATCHUP_OPEN"  # 0 なら描いた後に開かない（works-dispatch が起動する会話）。ほかは、フォーカスを取らない拡張で開く
 # 外部コマンドを無制限に待たない（reflect.py の GIT_TIMEOUT_SEC と同じ秒）。code --status は生きた窓なら数秒、
 # 死んだ socket ならすぐ失敗する
 CODE_TIMEOUT_SEC = 20
@@ -75,43 +79,39 @@ def ipc_sockets(env):
     return sorted(found, key=_mtime, reverse=True)
 
 
-def _open_all(cli, socks, path, env, run=run_code):
-    """socks の窓のすべてで path を開き、開けた窓の数を返す。"""
-    return sum(1 for s in socks if run([cli, "--reuse-window", str(path)], {**env, "VSCODE_IPC_HOOK_CLI": s}) == 0)
-
-
 def live_sockets(cli, socks, env, run=run_code):
     """`code --status` が 0 で返る socket だけ。herdr などの中の会話は、起動した時の古い VSCODE_IPC_HOOK_CLI を
     継いでいる。持ち主が見ていた窓は 2 つの生きた socket の古い方で答えた（2026-10-15 実測）ので、全部を試す。"""
     return [s for s in socks if run([cli, "--status"], {**env, "VSCODE_IPC_HOOK_CLI": s}) == 0]
 
 
-# 既定で開かない訳。VS Code はフォーカスを取らずに開く口を持たない: code の CLI の選択肢と、CLI が窓へ送る open の
-# 項目（fileURIs・forceReuseWindow など）にフォーカスの指定がなく、既存の窓に開くときは窓にフォーカスを移し
-# （windowsMainService の doOpenFilesInExistingWindow）、エディタもフォーカスを取る。拡張 Simple HTML Viewer にも
-# preserveFocus の設定や URI の受け口がない（2026-12-01 に code 1.148.0 と拡張 0.1.0 で確かめた。タスク 415e63）
-NO_FOCUS_NOTE = ("開いていない（VS Code は開くと打っていた端末からフォーカスを取るので、既定では開かない。"
-                 f"上の path をクリックして開く。描くたびに開くなら {OPEN_ENV}=1）")
+def open_in_vscode(path, env=None, home=None):
+    """フォーカスを取らずに開く拡張（vscode_opener）に、動いている窓のすべてで path を開かせる。OPEN_ENV=0 なら開かない。
+    戻り値は人に見せる 1 行（開けなくても例外にしない。開けなければ、path をクリックして開くよう添える）。"""
+    return open_page(path, env, home)[1]
 
 
-def open_in_vscode(path, env=None, home=None, run=run_code, which=shutil.which):
-    """OPEN_ENV=1 のときだけ、生きている窓のすべてで path を開く。戻り値は人に見せる 1 行（開けなくても例外にしない）。"""
+def open_page(path, env=None, home=None):
+    """open_in_vscode の中身。戻り値は (開けた窓の数, 人に見せる 1 行)。"""
     env = dict(os.environ if env is None else env)
     if env.get(OPEN_ENV) == "0":
-        return f"開いていない（{OPEN_ENV}=0）"
-    if env.get(OPEN_ENV) != "1":
-        return NO_FOCUS_NOTE + _assoc_note(home)  # 持ち主がクリックして開くときも、紐付けがなければソースのまま出る
+        return 0, f"開いていない（{OPEN_ENV}=0）"
     try:
-        cli = code_cli(home, which)
-        if not cli:
-            return "開いていない（VS Code の CLI の code が見つからない）"
-        live = live_sockets(cli, ipc_sockets(env), env, run)
-        if not live:
-            return "開いていない（VS Code が繋がっていない。path を開く）"
-        ok = _open_all(cli, live, path, env, run)
-        return f"VS Code のウィンドウ {ok} 個で開いた{_assoc_note(home)}" if ok else "開けなかった（code --reuse-window が失敗した）"
+        got = vscode_opener.request_open(path, VIEW_TYPE, home)
     except Exception as e:  # noqa: BLE001 — 開けないことで catchup を落とさない
-        return f"開けなかった（{type(e).__name__}: {e}）"
+        return 0, f"開けなかった（{type(e).__name__}: {e}。上の path をクリックして開く）"
+    if got is None:
+        why = ("VS Code が繋がっていない" if vscode_opener.installed_dirs(home)
+               else "フォーカスを取らずに開く拡張が入っていない。/catchup setup で入れる")
+        return 0, f"開いていない（{why}。上の path をクリックして開く）{_assoc_note(home)}"
+    waited, acks = got
+    opened = sum(1 for a in acks if a.get("ok"))
+    if opened:
+        return opened, f"VS Code のウィンドウ {opened} 個で、フォーカスを取らずに開いた{_assoc_note(home)}"
+    if acks:
+        return 0, f"開けなかった（拡張の答え: {acks[0].get('error') or '訳なし'}。上の path をクリックして開く）"
+    return 0, (f"開いていない（拡張が {waited} 個の窓で動いているはずが、{vscode_opener.ACK_WAIT_SEC} 秒のうちに応えなかった。"
+               "上の path をクリックして開く）")
 
 
 def _assoc_note(home=None):
@@ -383,9 +383,8 @@ def extension_dirs(home=None):
     return sorted(glob.glob(str(_vscode_server(home) / "extensions" / f"{EXTENSION_ID}-*")))
 
 
-
 # ---- /catchup setup の VS Code の側（見本のページを描く所は catchup_html の setup） ----------------------------
-# 3 つの段は did（した・確かめたこと）と missing（まだ足りないもの）に人に見せる行を足す。並びは setup の報告の並び。
+# 段は did（した・確かめたこと）と missing（まだ足りないもの）に人に見せる行を足す。並びは setup の報告の並び。
 
 
 def check_windows(home, env, run, which, did, missing):
@@ -427,6 +426,42 @@ def ensure_extension(check, home, env, run, cli, live, did, missing):
             did.append(f"拡張 Simple HTML Viewer を入れた（{EXTENSION_ID}）")
         else:
             missing.append(f"拡張 Simple HTML Viewer を入れられなかった（code --install-extension {EXTENSION_ID} が失敗）")
+
+
+OPENER = "フォーカスを取らずに開く拡張"
+RELOAD = "VS Code の窓でコマンドパレットの Developer: Reload Window を打ち、/catchup setup をもう一度"
+
+
+def ensure_opener(check, home, env, run, cli, live, did, missing):
+    """フォーカスを取らずに開く拡張（attention/vscode-opener/）が元と同じ中身で入っているかを見て、check でなく窓が生きていれば
+    vsix を作って入れる（元が変わっていれば入れ直す）。戻り値は、この回に入れたか。"""
+    ext_id = vscode_opener.extension_id()
+    if vscode_opener.up_to_date(home):
+        if live and not vscode_opener.receivers(home):
+            missing.append(f"{OPENER}（{ext_id}）は入っているが動いていない。{RELOAD}")
+        else:
+            did.append(f"{OPENER}は入っている（{ext_id}）")
+        return False
+    state = "古い中身のまま" if vscode_opener.installed_dirs(home) else "入っていない"
+    if check or not live:
+        missing.append(f"{OPENER}（{ext_id}）が{state}（/catchup setup で入れる）")
+        return False
+    vsix = vscode_opener.build_vsix(vscode_opener.root(home) / f"{vscode_opener.manifest()['name']}.vsix")
+    rc = run([cli, "--install-extension", str(vsix), "--force"], {**env, "VSCODE_IPC_HOOK_CLI": live[0]})
+    if rc != 0:
+        missing.append(f"{OPENER}を入れられなかった（code --install-extension {vsix} --force が失敗）")
+        return False
+    did.append(f"{OPENER}を入れた（{ext_id}。{vsix} から）")
+    return True
+
+
+def wait_for_opener(home, tries=20, sleep=time.sleep):
+    """入れたばかりの拡張が動き出すのを、0.5 秒ごとに tries 回まで待つ。動いている窓が在れば真。"""
+    for _ in range(tries):
+        if vscode_opener.receivers(home):
+            return True
+        sleep(0.5)
+    return bool(vscode_opener.receivers(home))
 
 
 def ensure_settings(check, home, now, did, missing):

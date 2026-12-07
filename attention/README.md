@@ -90,7 +90,7 @@ The definitions of the judgments and what is not looked at are in `--help`. The 
 /milestone-map --repo OWNER/NAME   # another repository
 ```
 
-It reads all open milestones of one repository, their open and closed issues with `blocked by` and assignees, the open PRs that will close them, and the issues that have no milestone, and writes one self-contained HTML page (the scripts are inside the page; nothing is loaded from outside) to `~/.cache/attention/milestone-map/<owner>-<name>/map.html`. Like `/catchup`, it prints the path and does not open the page by default (`ATTENTION_CATCHUP_OPEN=1` opens it in VS Code). It draws only facts taken from GitHub: no AI inference and no forecast. It never writes to GitHub: the point is to see the current state first, so that people add `blocked by` where they see it is missing.
+It reads all open milestones of one repository, their open and closed issues with `blocked by` and assignees, the open PRs that will close them, and the issues that have no milestone, and writes one self-contained HTML page (the scripts are inside the page; nothing is loaded from outside) to `~/.cache/attention/milestone-map/<owner>-<name>/map.html`. Like `/catchup`, it prints the path and opens the page in VS Code without taking focus (`ATTENTION_CATCHUP_OPEN=0` keeps it closed). It draws only facts taken from GitHub: no AI inference and no forecast. It never writes to GitHub: the point is to see the current state first, so that people add `blocked by` where they see it is missing.
 
 The page has:
 
@@ -132,7 +132,7 @@ The authoritative description of what it takes in, what it does, and what it ret
 /catchup                      # 今のブランチの PR（無ければブランチ名の番号を issue と見る）
 /catchup 1569 指摘             # 焦点の語を後ろに付けると、末尾の材料をその 1 つに絞る（指摘・地図・CI）
 /catchup 新しく出たもの        # 番号でない語は会話の中の話題（会話が材料。番号に結び付いていれば機械で補う）
-/catchup setup                # VS Code で見る準備（拡張と設定 2 つ。下の「前提（HTML で見る）」）
+/catchup setup                # VS Code で見る準備（拡張 2 つと設定 2 つ。下の「前提（HTML で見る）」）
 ```
 
 In order:
@@ -141,7 +141,7 @@ In order:
 - No argument: the PR of the current branch. If there is none, the number in the branch name is treated as an issue.
 - A focus word after the number narrows the material at the end to that one kind: 指摘 (review comments), 地図 (map), CI.
 - A word that is not a number is a topic in the conversation (新しく出たもの, "the new ones", is an example). The conversation is the material; if the topic is tied to a number, the machine fills in the rest.
-- `setup`: prepares viewing in VS Code (an extension and two settings; see "Prerequisites (viewing as HTML)" below).
+- `setup`: prepares viewing in VS Code (two extensions and two settings; see "Prerequisites (viewing as HTML)" below).
 
 **The reply is one HTML page.** The terminal shows only the page's path and a one-line summary. (This started on 2026-10-15. Before that it was long prose in the terminal: 4,000 to 28,000 characters per item, median about 15,000, and about 90% of it was code the AI had just copied from the machine's frames.) The machine draws the page from a fixed template (`templates/catchup.html`), and the AI writes only small fields: whose turn, since last time, what is blocking, next step, explanation, figure. The page is stored at `~/.cache/attention/catchup/<owner>-<repo>/<番号>.html` (`<番号>` is the item number; the same item overwrites its page). An `index.html` in the same place lists the drawn pages, one row per item (item, title, whose turn, next step, updated).
 
@@ -151,14 +151,15 @@ This format assumes the following viewing setup:
 
 - You are connected with **VS Code Remote-SSH** to the machine where catchup runs (the page is written to that machine's `~/.cache`)
 - The extension **Simple HTML Viewer** (`austin-spagnolo.simple-html-viewer`) is installed on the Remote side
+- This plugin's own extension **attention page opener** (`raiki61.attention-page-opener`, source in `vscode-opener/`) is installed on the Remote side, so that drawn pages open without taking focus
 - Two entries in the Remote Machine settings (`~/.vscode-server/data/Machine/settings.json`): in `workbench.editorAssociations`,
   `"**/.cache/attention/**/*.html": "simpleHtmlViewer.preview"` (opens catchup pages with the extension), and
   `"simpleHtmlViewer.autoRefresh": "onFileChange"` (an open page changes when it is redrawn)
 - The workspace is trusted (by default the extension runs the page's scripts only in trusted workspaces)
 
-`/catchup setup` (`catchup.py --setup`) finds the live windows, installs the extension if it is missing, adds the two settings (without deleting other keys, and saving a backup before writing), and draws and opens a sample page. To only check without changing anything, use `--setup --check`. On a machine that has no `~/.vscode-server` (never connected to with Remote-SSH, such as your local machine), it writes nothing and says why: a local VS Code reads extensions and settings from other places, so writing there would have no effect.
+`/catchup setup` (`catchup.py --setup`) finds the live windows, installs Simple HTML Viewer if it is missing, installs the opening extension from a VSIX it builds (again whenever the extension's source in this plugin changes), adds the two settings (without deleting other keys, and saving a backup before writing), and draws a sample page and opens it without taking focus (if the newly installed extension does not start within 10 seconds, it asks you to run Developer: Reload Window and run `/catchup setup` again). To only check without changing anything, use `--setup --check`. On a machine that has no `~/.vscode-server` (never connected to with Remote-SSH, such as your local machine), it writes nothing and says why: a local VS Code reads extensions and settings from other places, so writing there would have no effect.
 
-After drawing, the machine prints the path of the page and, by default, does not open it: click the path in the terminal to open it. VS Code has no way to open a file without taking focus (neither the `code` CLI, nor its settings, nor the Simple HTML Viewer extension offers one), so opening the page would take keyboard input away from the terminal you were typing in. With `ATTENTION_CATCHUP_OPEN=1` the machine opens the page in every live VS Code window (it tries every socket for which `code --status` succeeds; a conversation inside herdr (a terminal multiplexer) may have inherited an old socket). `ATTENTION_CATCHUP_OPEN=0` also keeps it closed (conversations that works-dispatch, another plugin in this repository, starts set it). What you see degrades in this order of completeness: the page drawn by the extension inside VS Code → if the extension or the settings are missing, the HTML source opens → if VS Code is not connected, only the path is printed. **The page is a single HTML file that loads nothing from outside**, and opens in any browser (diff2html for drawing diffs and highlight.js for syntax colors are embedded inside, at pinned versions).
+After drawing, the machine prints the path of the page and opens it in every VS Code window that is connected, without taking focus from the terminal you were typing in. The `code` CLI has no way to open a file without taking focus, so the page is opened by a small extension in this plugin (`vscode-opener/`, id `raiki61.attention-page-opener`; it runs on the Remote-SSH host and calls `vscode.openWith` / `vscode.open` with `preserveFocus: true` beside the active editor). The script hands the page to the extension through files under `~/.cache/attention/opener/` and waits up to 5 seconds for its answer. `/catchup setup` packs the extension into a VSIX and installs it with `code --install-extension`; it is not published to the Marketplace. If the extension is not installed or no window is connected, the page is not opened: click the path in the terminal to open it. `ATTENTION_CATCHUP_OPEN=0` keeps it closed (conversations that works-dispatch, another plugin in this repository, starts set it). What you see degrades in this order of completeness: the page drawn by Simple HTML Viewer inside VS Code → if Simple HTML Viewer or the settings are missing, the HTML source opens → if the opening extension is missing or VS Code is not connected, only the path is printed. **The page is a single HTML file that loads nothing from outside**, and opens in any browser (diff2html for drawing diffs and highlight.js for syntax colors are embedded inside, at pinned versions).
 
 **There are 6 kinds of target: a number, a URL, a branch name, no argument (`this`), a commit, and a topic in the conversation.** When you pass only a number, it looks at the repository you are in. For an item in another repository, pass a URL or add `-R owner/repo`. With no argument (also when there is only a focus word), the target is the PR of the current branch. If there is none, the number in the branch name (`chore/1513-…` → #1513) is treated as an issue, and the local state (commits not pushed, the uncommitted tree) is appended at the end. On a branch with neither a PR nor a number (for example, work in progress on main), it does not ask GitHub and outputs only the local state and the content of the uncommitted changes (the same frames and jump targets as `/what-am-i-doing`). It does not stop, because stopping would return nothing to someone in the middle of writing.
 When you pass a branch name, it moves to that branch first (if the branch is not local and exists only on origin, it creates a branch that tracks origin/<name>) and then resolves it the same way as no argument.
@@ -187,11 +188,11 @@ You can also run the script directly.
 
 ```
 python3 scripts/catchup.py [1505|URL|this|<commit>] [指摘] [地図] [CI] [--switch] [-R owner/repo] [--full] [--limit 12] [--me <login>] [--frame path] [--out]
-python3 scripts/catchup.py --render <描く材料.json> <欄.json>   # ページを描いて一覧を組み直す。出すのは path と 1 行（開くのは ATTENTION_CATCHUP_OPEN=1 のとき）
+python3 scripts/catchup.py --render <描く材料.json> <欄.json>   # ページを描いて一覧を組み直す。出すのは path と 1 行（フォーカスを取らずに開く。ATTENTION_CATCHUP_OPEN=0 なら開かない）
 python3 scripts/catchup.py --setup [--check]                     # VS Code で見る準備
 ```
 
-(`--render <drawing material JSON> <fields JSON>` draws the page and rebuilds the index, printing the path and one line (it opens the page in VS Code only with `ATTENTION_CATCHUP_OPEN=1`). `--setup` prepares viewing in VS Code.)
+(`--render <drawing material JSON> <fields JSON>` draws the page and rebuilds the index, printing the path and one line (it opens the page in VS Code without taking focus; `ATTENTION_CATCHUP_OPEN=0` keeps it closed). `--setup` prepares viewing in VS Code.)
 
 Only with `--switch` does it change your local branch (by default it only reads). With `this` it does nothing. `--out` writes, along with the text material, the structure that the page template draws (the drawing material) as JSON to a temporary directory and prints its path. The shape and checks of the fields JSON are in sections 5.1 to 5.3 of
 [docs/catchup-spec.md](docs/catchup-spec.md).

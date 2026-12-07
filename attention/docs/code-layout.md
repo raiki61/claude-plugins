@@ -33,7 +33,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   catchup_switch（--switch）→ catchup_fetch・localgit・gitremote・filetree     catchup_body（本文）→ catchup_fetch・ghtext
   catchup_fetch（取得）→ catchup_html・localgit・gitremote・turn・people・ghcli     catchup_judge（判定）→ turn・people・stance・ghtext
   ページを書く: catchup_html → catchup_fields（AI が書くフィールドの検査）→ catchup_code（変更点が指すコード）→ catchup_diff（差分の解析）→ gitdiff
-                catchup_html → vscode_view（VS Code で開く）→ atomic
+                catchup_html → vscode_view（VS Code で開く）→ vscode_opener（フォーカスを取らずに開く拡張との受け渡し）→ atomic
   ▼
 共用の部品（scripts/lib/。2 つ以上のコマンドが使う）
   turn（PR のターン）→ people（関わる人）→ ghtext     ghpage（一覧を全ページ）→ ghcli・turn
@@ -54,6 +54,8 @@ Workflow（workflows/*.js）: スキルが Workflow のツールで回す。ほ�
   my-turn-dig.js: my-turn-prep.py が材料を作り、my-turn-headless.py が `claude -p` で回す
   dig-lines.js・dig-world.js: steps-prep.py と steps-headless.py が回す（/check-world）
 雛形（templates/*.html）: catchup.html・reflect.html・milestone-map.html。入口か catchup_html が材料を流し込む
+VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH の先の VS Code で動き、vscode_opener が書いた頼みのページを
+  フォーカスを取らずに開く。/catchup setup が vscode_opener で vsix に詰めて入れる（marketplace には出さない）
 ```
 
 `attention/tach.toml` の `source_roots` は `scripts/lib` だけで、入口（`scripts/*.py`）は誰からも import されない一番上の層として Tach の外に置いている（訳は tach.toml の頭）。
@@ -92,6 +94,7 @@ Workflow（workflows/*.js）: スキルが Workflow のツールで回す。ほ�
 - `catchup_code.py`: 変更点と図の箱が指すコードを差分から引く（`catchup_diff` を読む）。
 - `catchup_fields.py`: AI が書くフィールドと図の形の検査（ページの形の決まりが変わるときに直す。`catchup_code` で指した先の在るかを見る）。
 - `vscode_view.py`: 描いたページを VS Code で開く所と、`/catchup setup` の VS Code の側（CLI・窓・拡張・Machine の設定）。VS Code と拡張の版が変わるときに直す。/reflect と /milestone-map も使う。
+- `vscode_opener.py`（2026-12-08、タスク e126e7 で足した）: フォーカスを取らずに開く拡張（`attention/vscode-opener/` の `package.json` と `extension.js`）との受け渡し（`~/.cache/attention/opener/` の下の動いている印・頼み・返事）と、拡張の vsix を作る所。拡張との受け渡しの形を変えるときは、`extension.js` と同じ commit で直す。
 - `catchup_html.py`: ページを書く・index を組み直す・`setup` の入口・見本のページ。上の 4 本の公開の名前を出し直す。`setup` は VS Code の側の 4 つの段（`vscode_view` の `check_windows`・`no_server`・`ensure_extension`・`ensure_settings`）と見本を描く段に分けた。
 
 ### /whose-turn の報告（`scripts/whose-turn.py` の `report` 341 行・`pr_facts` 121 行）

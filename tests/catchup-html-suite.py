@@ -16,10 +16,13 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import zipfile
 from unittest import mock
 
 for _stream in (sys.stdout, sys.stderr):
@@ -32,6 +35,7 @@ sys.path.insert(0, str(SCRIPTS / "lib"))
 sys.path.append(str(ROOT / "tests"))
 import page_js  # noqa: E402  雛形の DOM に触らない計算（<script id="calc">）を node で呼ぶ
 import gitdiff  # noqa: E402  diff の本文の読み（ページの差分の解析と path の読み方が同じかを比べる）
+import vscode_opener  # noqa: E402  フォーカスを取らずに開く拡張との受け渡し（偽の返事を置く）
 
 
 def load(name, path):
@@ -686,6 +690,9 @@ class TemplateTest(unittest.TestCase):
 
 
 class VscodeTest(unittest.TestCase):
+    """描いたページは、フォーカスを取らずに開く拡張（attention/vscode-opener/）にファイルで頼んで開かせる。code の CLI では開かない
+    （開くと打っていた端末からフォーカスを取る。タスク 415e63・e126e7）。拡張の側は偽物の返事で置き換える。"""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = pathlib.Path(self.tmp.name)
@@ -695,78 +702,103 @@ class VscodeTest(unittest.TestCase):
             p.write_text("")
             os.utime(p, (1000 + i, 1000 + i))
             self.socks.append(str(p))
-        # 開くのは ATTENTION_CATCHUP_OPEN=1 のときだけ（既定は開かない。test_default_does_not_open）
-        self.env = {"TMPDIR": str(self.dir) + os.sep, "ATTENTION_CATCHUP_OPEN": "1"}
+        self.env = {"TMPDIR": str(self.dir) + os.sep}
+        self.opener = vscode_opener.root(self.dir)
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def fake(self, live):
-        calls = []
+    def alive(self, *pids, age=0):
+        for pid in pids:
+            p = self.opener / "alive" / f"{pid}.json"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("{}", encoding="utf-8")
+            t = time.time() - age
+            os.utime(p, (t, t))
 
-        def run(args, env):
-            calls.append((args[1:], env.get("VSCODE_IPC_HOOK_CLI")))
-            return 0 if env.get("VSCODE_IPC_HOOK_CLI") in live else 1
-        return run, calls
+    def answering(self, acks):
+        """sleep の代わり。呼ばれたら、書かれた頼みに acks（pid → 返事）で答える偽の拡張。"""
+        def sleep(_sec):
+            for req in (self.opener / "requests").glob("*.json"):
+                rid = json.loads(req.read_text(encoding="utf-8"))["id"]
+                for pid, ack in acks.items():
+                    (self.opener / "acks").mkdir(parents=True, exist_ok=True)
+                    (self.opener / "acks" / f"{rid}.{pid}.json").write_text(json.dumps(ack), encoding="utf-8")
+        return sleep
+
+    def open(self, sleep=lambda _s: None, env=None):
+        with mock.patch("time.sleep", sleep), mock.patch.object(vscode_opener, "ACK_WAIT_SEC", 0.3):
+            return ch.open_in_vscode("/p/1.html", env=self.env if env is None else env, home=self.dir)
 
     def test_sockets_newest_first_with_stale_hook(self):
         env = dict(self.env, VSCODE_IPC_HOOK_CLI=self.socks[0])
         self.assertEqual(ch.ipc_sockets(env), list(reversed(self.socks)))
 
-    def test_opens_on_every_live_socket_including_the_older_one(self):
-        run, calls = self.fake({self.socks[0], self.socks[2]})
-        msg = ch.open_in_vscode("/p/1.html", env=self.env, home=self.dir, run=run, which=lambda n: "/bin/code")
-        self.assertEqual(msg, "VS Code のウィンドウ 2 個で開いた")
-        opened = [s for a, s in calls if a[0] == "--reuse-window"]
-        self.assertEqual(opened, [self.socks[2], self.socks[0]])
-        self.assertEqual(sum(1 for a, _ in calls if a == ["--status"]), 3)
+    def test_opens_through_every_live_extension_without_focus(self):
+        self.alive("111", "222")
+        self.alive("333", age=vscode_opener.BEAT_STALE_SEC + 5)  # 書き直されていない印は死んだ窓
+        msg = self.open(self.answering({"111": {"ok": True}, "222": {"ok": True}}))
+        self.assertEqual(msg, "VS Code のウィンドウ 2 個で、フォーカスを取らずに開いた")
+        reqs = [json.loads(p.read_text(encoding="utf-8")) for p in (self.opener / "requests").glob("*.json")]
+        self.assertEqual([(r["path"], r["view_type"]) for r in reqs], [("/p/1.html", ch.VIEW_TYPE)])
 
-    def test_no_live_socket_or_no_cli_or_disabled_is_not_an_error(self):
-        run, calls = self.fake(set())
-        self.assertIn("繋がっていない", ch.open_in_vscode("/p", env=self.env, run=run, which=lambda n: "/bin/code"))
-        self.assertIn("code が見つからない", ch.open_in_vscode("/p", env=self.env, home=self.dir, run=run,
-                                                         which=lambda n: None))
-        calls.clear()
-        self.assertIn("ATTENTION_CATCHUP_OPEN=0", ch.open_in_vscode("/p", env=dict(self.env, ATTENTION_CATCHUP_OPEN="0"),
-                                                                   run=run, which=lambda n: "/bin/code"))
-        self.assertEqual(calls, [])
+    def test_no_extension_or_no_window_does_not_open_and_writes_nothing(self):
+        msg = self.open()
+        self.assertIn("フォーカスを取らずに開く拡張が入っていない", msg)
+        self.assertIn("/catchup setup", msg)
+        self.assertIn("path をクリック", msg)
+        ext = self.dir / ".vscode-server" / "extensions" / f"{vscode_opener.extension_id()}-0.1.0"
+        ext.mkdir(parents=True)
+        self.alive("111", age=vscode_opener.BEAT_STALE_SEC + 5)
+        msg = self.open()
+        self.assertIn("VS Code が繋がっていない", msg)
+        self.assertFalse((self.opener / "requests").exists())
 
-    def test_default_does_not_open(self):
-        # VS Code は開くと打っていた端末からフォーカスを取り、取らずに開く口が無い。既定では code を 1 度も呼ばず、
-        # path をクリックして開くことと、開かせる旗を 1 行で言う（タスク 415e63）
-        run, calls = self.fake(set(self.socks))
-        for env in ({"TMPDIR": self.env["TMPDIR"]}, dict(self.env, ATTENTION_CATCHUP_OPEN="yes")):
-            msg = ch.open_in_vscode("/p", env=env, home=self.dir, run=run, which=lambda n: "/bin/code")
-            self.assertEqual(msg, ch.NO_FOCUS_NOTE)
-            self.assertIn("ATTENTION_CATCHUP_OPEN=1", msg)
-            self.assertIn("フォーカス", msg)
-        self.assertEqual(calls, [])
-        # 開かなくても、持ち主がクリックして開くページがソースのまま出るなら添える
-        settings = ch.settings_path(self.dir)
-        settings.parent.mkdir(parents=True)
-        settings.write_text('{"git.repositoryScanMaxDepth": 3}\n', encoding="utf-8")
-        msg = ch.open_in_vscode("/p", env={"TMPDIR": self.env["TMPDIR"]}, home=self.dir, run=run, which=lambda n: "/bin/code")
-        self.assertTrue(msg.startswith(ch.NO_FOCUS_NOTE))
-        self.assertIn("紐付けがない", msg)
-        self.assertEqual(calls, [])
+    def test_disabled_writes_nothing(self):
+        self.alive("111")
+        self.assertEqual(self.open(env=dict(self.env, ATTENTION_CATCHUP_OPEN="0")), "開いていない（ATTENTION_CATCHUP_OPEN=0）")
+        self.assertFalse((self.opener / "requests").exists())
+        # 前の「開く」旗の 1 も、ほかの値も、0 でなければ開く
+        self.assertIn("フォーカスを取らずに開いた", self.open(self.answering({"111": {"ok": True}}),
+                                                             env=dict(self.env, ATTENTION_CATCHUP_OPEN="1")))
+
+    def test_silent_or_failed_extension_says_so(self):
+        self.alive("111")
+        msg = self.open()
+        self.assertIn("応えなかった", msg)
+        self.assertIn("path をクリック", msg)
+        msg = self.open(self.answering({"111": {"ok": False, "error": "壊れた"}}))
+        self.assertIn("開けなかった（拡張の答え: 壊れた", msg)
+
+    def test_old_requests_and_answers_are_swept(self):
+        self.alive("111")
+        old = self.opener / "requests" / "old.json"
+        old.parent.mkdir(parents=True)
+        old.write_text("{}", encoding="utf-8")
+        t = time.time() - vscode_opener.KEEP_SEC - 5
+        os.utime(old, (t, t))
+        self.open(self.answering({"111": {"ok": True}}))
+        self.assertFalse(old.exists())
 
     def test_open_says_when_the_preview_association_is_missing(self):
-        # 紐付けが無いと code は HTML をソースのまま開き、開いたこと自体は成功に見える。黙らずに添える
-        run, _ = self.fake({self.socks[0]})
+        # 紐付けが無いと HTML はソースのまま出て、開いたこと自体は成功に見える。黙らずに添える
         settings = ch.settings_path(self.dir)
         settings.parent.mkdir(parents=True)
         settings.write_text('// 注記\n{"git.repositoryScanMaxDepth": 3}\n', encoding="utf-8")
-        msg = ch.open_in_vscode("/p", env=self.env, home=self.dir, run=run, which=lambda n: "/bin/code")
+        self.alive("111")
+        msg = self.open(self.answering({"111": {"ok": True}}))
         self.assertIn("紐付けがない", msg)
         self.assertIn("/catchup setup", msg)
         self.assertTrue(ch.merge_settings(settings)[1])
-        msg = ch.open_in_vscode("/p", env=self.env, home=self.dir, run=run, which=lambda n: "/bin/code")
-        self.assertEqual(msg, "VS Code のウィンドウ 1 個で開いた")
+        self.assertEqual(self.open(self.answering({"111": {"ok": True}})), "VS Code のウィンドウ 1 個で、フォーカスを取らずに開いた")
+        # 開かないときも、持ち主がクリックして開くページがソースのまま出るなら添える
+        settings.write_text('{"git.repositoryScanMaxDepth": 3}\n', encoding="utf-8")
+        shutil.rmtree(self.opener)
+        self.assertIn("紐付けがない", self.open())
 
     def test_failure_inside_is_swallowed(self):
-        def boom(args, env):
-            raise RuntimeError("x")
-        self.assertIn("開けなかった", ch.open_in_vscode("/p", env=self.env, run=boom, which=lambda n: "/bin/code"))
+        with mock.patch.object(vscode_opener, "request_open", side_effect=RuntimeError("x")):
+            self.assertIn("開けなかった", ch.open_in_vscode("/p", env=self.env, home=self.dir))
 
     def test_remote_cli_fallback_picks_newest_server(self):
         for i, sid in enumerate(["Stable-a", "Stable-b"]):
@@ -775,6 +807,50 @@ class VscodeTest(unittest.TestCase):
             p.write_text("")
             os.utime(p, (2000 - i * 500, 2000 - i * 500))
         self.assertIn("Stable-a", ch.code_cli(self.dir, which=lambda n: None))
+
+
+class OpenerExtensionTest(unittest.TestCase):
+    """フォーカスを取らずに開く拡張の元（attention/vscode-opener/）と、受け渡しの相手の vscode_opener が同じ約束を持つか。"""
+
+    def setUp(self):
+        self.js = (vscode_opener.SOURCE / "extension.js").read_text(encoding="utf-8")
+        self.manifest = vscode_opener.manifest()
+
+    def test_runs_on_the_remote_and_starts_with_the_window(self):
+        self.assertEqual(self.manifest["extensionKind"], ["workspace"])
+        self.assertEqual(self.manifest["activationEvents"], ["onStartupFinished"])
+        self.assertEqual(self.manifest["main"], "./extension.js")
+
+    def test_opens_without_focus_through_the_shared_files(self):
+        self.assertIn("preserveFocus: true", self.js)
+        self.assertIn("'vscode.openWith'", self.js)
+        self.assertIn("path.join(os.homedir(), '.cache', 'attention', 'opener')", self.js)
+        self.assertEqual(vscode_opener.root(pathlib.Path("/h")), pathlib.Path("/h/.cache/attention/opener"))
+        for name in ("'alive'", "'requests'", "'acks'", "`${req.id}.${host}.json`", "req.view_type"):
+            self.assertIn(name, self.js)
+        # 印を書き直す間（ミリ秒）の 3 回ぶんが、描く側が生きていると見る秒に収まり、頼みを見る間が返事を待つ秒より短い
+        beat = int(re.search(r"const BEAT_MS = (\d+);", self.js).group(1))
+        poll = int(re.search(r"const POLL_MS = (\d+);", self.js).group(1))
+        self.assertLessEqual(beat * 3, vscode_opener.BEAT_STALE_SEC * 1000)
+        self.assertLess(poll * 2, vscode_opener.ACK_WAIT_SEC * 1000)
+
+    def test_vsix_holds_the_source_and_matches_what_is_installed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = pathlib.Path(tmp)
+            vsix = vscode_opener.build_vsix(home / "o.vsix")
+            with zipfile.ZipFile(vsix) as z:
+                self.assertEqual(sorted(z.namelist()), sorted(["[Content_Types].xml", "extension.vsixmanifest",
+                                                               "extension/package.json", "extension/extension.js"]))
+                self.assertEqual(z.read("extension/extension.js"), self.js.encode("utf-8"))
+                self.assertIn('Publisher="raiki61"', z.read("extension.vsixmanifest").decode("utf-8"))
+            self.assertFalse(vscode_opener.up_to_date(home))
+            ext = home / ".vscode-server" / "extensions" / f"{vscode_opener.extension_id()}-0.1.0"
+            ext.mkdir(parents=True)
+            for n in vscode_opener.SOURCE_FILES:
+                shutil.copy(vscode_opener.SOURCE / n, ext / n)
+            self.assertTrue(vscode_opener.up_to_date(home))
+            (ext / "extension.js").write_text("// 古い中身\n", encoding="utf-8")
+            self.assertFalse(vscode_opener.up_to_date(home))
 
 
 class SettingsTest(unittest.TestCase):
@@ -917,9 +993,49 @@ class SettingsTest(unittest.TestCase):
         text = "\n".join(lines)
         self.assertIn("生きている VS Code のウィンドウがない", text)
         self.assertIn("拡張 Simple HTML Viewer が入っていない", text)
+        self.assertIn(f"フォーカスを取らずに開く拡張（{vscode_opener.extension_id()}）が入っていない", text)
         self.assertIn(ch.ASSOC_GLOB, text)
         self.assertEqual(list((home / ".vscode-server").iterdir()), [])
         self.assertFalse((home / ".cache").exists())
+
+    def test_setup_installs_the_opener_from_a_vsix_and_opens_the_sample_without_focus(self):
+        home = pathlib.Path(self.tmp.name)
+        (home / ".vscode-server").mkdir()
+        (home / "vscode-ipc-1.sock").write_text("")
+        calls = []
+        code, lines = ch.setup(home=home, env={"TMPDIR": str(home)}, run=lambda a, e: calls.append(a) or 0,
+                               which=lambda n: "/bin/code", sleep=lambda _s: None)
+        text = "\n".join(lines)
+        vsix = vscode_opener.root(home) / "attention-page-opener.vsix"
+        self.assertIn(["/bin/code", "--install-extension", str(vsix), "--force"], calls)
+        self.assertTrue(zipfile.is_zipfile(vsix))
+        self.assertIn("フォーカスを取らずに開く拡張を入れた", text)
+        # 入れたばかりの拡張が動き出さなければ、窓の読み直しを足りないものに出す（code の CLI で見本を開かない）
+        self.assertEqual(code, 1)
+        self.assertIn("Developer: Reload Window", text)
+        self.assertEqual([a for a in calls if "--reuse-window" in a], [])
+        # 入っていて動いていれば、入れ直さず、見本をフォーカスを取らずに開く
+        ext = home / ".vscode-server" / "extensions" / f"{vscode_opener.extension_id()}-0.1.0"
+        ext.mkdir(parents=True)
+        for n in vscode_opener.SOURCE_FILES:
+            shutil.copy(vscode_opener.SOURCE / n, ext / n)
+        alive = vscode_opener.root(home) / "alive" / "111.json"
+        alive.parent.mkdir(parents=True)
+        alive.write_text("{}", encoding="utf-8")
+        calls.clear()
+
+        def answer(_sec):
+            for req in (vscode_opener.root(home) / "requests").glob("*.json"):
+                rid = json.loads(req.read_text(encoding="utf-8"))["id"]
+                (vscode_opener.root(home) / "acks").mkdir(exist_ok=True)
+                (vscode_opener.root(home) / "acks" / f"{rid}.111.json").write_text('{"ok": true}', encoding="utf-8")
+        with mock.patch("time.sleep", answer):
+            code, lines = ch.setup(home=home, env={"TMPDIR": str(home)}, run=lambda a, e: calls.append(a) or 0,
+                                   which=lambda n: "/bin/code", sleep=lambda _s: None)
+        text = "\n".join(lines)
+        self.assertEqual([a for a in calls if a[1:2] == ["--install-extension"] and str(vsix) in a], [])
+        self.assertIn("フォーカスを取らずに開く拡張は入っている", text)
+        self.assertIn("見本: VS Code のウィンドウ 1 個で、フォーカスを取らずに開いた", text)
 
     def test_machine_without_remote_server_gets_reason_and_nothing_written(self):
         # 手元の VS Code の端末から打たれた形: code も生きた窓も有るが、Remote-SSH の置き場が無い

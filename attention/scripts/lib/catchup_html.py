@@ -10,10 +10,10 @@ next・unseen・explain・figure）だけを書く。端末に出すのはペー
 index.html が、ページごとに 1 行（件・件名・誰のターン・次の一手・更新・相対リンク）を並べる。index は
 各ページの頭に埋めた小さな JSON から毎回組み直す（並行して描くセッションが互いの行を消さない）。
 
-〈開き方〉持ち主は VS Code の Remote-SSH で、拡張 Simple HTML Viewer を使って見る。描いた後は既定では開かず、
-path を出すだけにする（持ち主が端末でクリックして開く）。VS Code はフォーカスを取らずに開く口を持たず、開くと
-持ち主が打っていた端末から入力が奪われる（2026-12-01）。ATTENTION_CATCHUP_OPEN=1 なら、生きている VS Code の
-ウィンドウのすべてで開く。開けなくても catchup は失敗にしない（path は必ず出す）。
+〈開き方〉持ち主は VS Code の Remote-SSH で、拡張 Simple HTML Viewer を使って見る。描いた後は、フォーカスを取らずに開く
+拡張（attention/vscode-opener/。/catchup setup が入れる）に、動いている窓のすべてで開かせる。code の CLI で開くと持ち主が
+打っていた端末から入力が奪われる（2026-12-01）ので CLI では開かない。拡張が無い・窓が無いときは開かず、path を出すだけ
+（持ち主が端末でクリックして開く）。ATTENTION_CATCHUP_OPEN=0 なら開かない。開けなくても catchup は失敗にしない（path は必ず出す）。
 
 〈分け方〉このファイルはページを書く・index を組み直す・/catchup setup の入口で、部品は役目ごとに別のファイルに在る
 （attention/docs/code-layout.md）: 差分の解析と抜粋は catchup_diff、変更点と図の箱が指すコードは
@@ -31,6 +31,7 @@ import pathlib
 import re
 import shutil
 import tempfile
+import time
 
 import atomic  # 同じ lib/ にある。書きかけを残さない書き方
 import vscode_view
@@ -38,7 +39,7 @@ import vscode_view
 from catchup_code import point_code  # noqa: F401
 from catchup_diff import anchor, context_excerpt, excerpt, file_lines, filter_diff, parse_diff, summary, view  # noqa: F401
 from catchup_fields import EDGE_TEXT_CAP, validate_fields  # noqa: F401
-from vscode_view import (ASSOC_GLOB, ASSOC_KEY, AUTO_REFRESH, NO_FOCUS_NOTE, VIEW_TYPE,  # noqa: F401
+from vscode_view import (ASSOC_GLOB, ASSOC_KEY, AUTO_REFRESH, VIEW_TYPE,  # noqa: F401
                          code_cli, ipc_sockets, merge_settings, open_in_vscode, read_settings, run_code, settings_gaps,
                          settings_path)
 
@@ -222,23 +223,24 @@ def index_html(entries):
             f"{body}\n</main>\n</body>\n</html>\n")
 
 
-def setup(check=False, home=None, env=None, root=None, run=run_code, which=shutil.which, now=None):
+def setup(check=False, home=None, env=None, root=None, run=run_code, which=shutil.which, now=None, sleep=None):
     """準備を確かめ、check でなければ足りないものを入れる。戻り値は (終了コード, 人に見せる行)。
-    終了コードは、全部揃えば 0、足りないものが残れば 1。"""
+    終了コードは、全部揃えば 0、足りないものが残れば 1。sleep は入れたばかりの拡張が動き出すのを待つ間（試験が差し替える）。"""
     env = dict(os.environ if env is None else env)
     did, missing = [], []
     cli, live = vscode_view.check_windows(home, env, run, which, did, missing)
     if vscode_view.no_server(home, cli, missing):
         return _setup_report(did, missing)
     vscode_view.ensure_extension(check, home, env, run, cli, live, did, missing)
+    fresh = vscode_view.ensure_opener(check, home, env, run, cli, live, did, missing)
     vscode_view.ensure_settings(check, home, now, did, missing)
     if not check:
-        _draw_sample(root, home, now, env, run, cli, live, did)
+        _draw_sample(root, home, now, env, fresh, sleep, did, missing)
     return _setup_report(did, missing)
 
 
-def _draw_sample(root, home, now, env, run, cli, live, did):
-    """見本のページを描き、窓が生きていれば開く。"""
+def _draw_sample(root, home, now, env, fresh, sleep, did, missing):
+    """見本のページを描き、フォーカスを取らずに開く拡張が動いていれば開かせる。入れたばかりなら動き出すのを少し待つ。"""
     root = pathlib.Path(root) if root else cache_root(home)
     sample = root / "setup-sample.html"
     template = TEMPLATE.read_text(encoding="utf-8")
@@ -246,10 +248,14 @@ def _draw_sample(root, home, now, env, run, cli, live, did):
     atomic.write_text(sample, build_html(template, SAMPLE_DATA, SAMPLE_FIELDS, dict(entry, page="")))
     rebuild_index(root)
     did.append(f"見本のページを {sample} に描いた")
-    if live:
-        opened = vscode_view._open_all(cli, live, sample, env, run)
-        did.append(f"見本を VS Code のウィンドウ {opened} 個で開いた（色付きのページが出れば準備は済み。"
-                   "ソースのまま出たら、拡張が入っていないか設定が効いていない）")
+    if fresh and not vscode_view.wait_for_opener(home, sleep=sleep or time.sleep):
+        missing.append(f"入れた{vscode_view.OPENER}がまだ動いていない。{vscode_view.RELOAD}（見本が開けば準備は済み）")
+        return
+    opened, line = vscode_view.open_page(sample, env, home)
+    if opened:
+        line += ("。色付きのページが出れば準備は済み（ソースのまま出たら、拡張 Simple HTML Viewer が入っていないか設定が効いていない）。"
+                 "打っていた端末からフォーカスが動かず、VS Code の窓も前に出なければ、フォーカスを取らない開き方も効いている")
+    did.append(f"見本: {line}")
 
 
 def _setup_report(did, missing):
