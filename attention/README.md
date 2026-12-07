@@ -524,3 +524,7 @@ The idea of making the turn explicit has prior art in the **Attention Set** of G
 "取り込み先 (merge target) / that branch's PR / 上に積む (stacked on top)" has prior art in Gerrit's **Related Changes** (which shows the parent-child relations of stacked changes on one item's page).
 "依頼先の候補 (reviewer candidates)" uses GitHub's **suggested reviewers** (the suggestions shown on the PR page) as material as is;
 this tool does not choose.
+
+## For developers
+
+How the scripts are split into modules, why, and the order of the remaining splits are in [docs/code-layout.md](docs/code-layout.md) (in Japanese). The allowed import directions between the modules under `scripts/lib/` are in [tach.toml](tach.toml).
