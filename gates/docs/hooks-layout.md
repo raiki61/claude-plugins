@@ -28,3 +28,8 @@ gates のフック（`hooks/`）を、役目ごとの部品のファイルに分
 入口に残すのは、入力の読み（`main`）・コマンドを単純コマンドに割って見る流れ（`check_command`・`check_simple`・`before_scope`）・止め方（`deny`）。
 coldread-gate.py は重いので、今までどおり探すツールの語が在るときだけ読み込み、そのときに `Scope` の型を作る。部品は coldread の部品を import せず、入口が読んだ物を引数 `cr` で受ける（Tach の向きに coldread を入れない）。
 試験は searchgate をプロセスとして起動するだけで、中の名前を引かない（`tests/searchgate-suite.py`）。中の名前を動かしても試験の側は直さなくてよい。ただし、`re.split` などの書き方を見る検査（`tests/coldread-fix-case.py` の 53）は部品のファイルを glob で集める。
+
+## waitgate（手で書いた待ちのループを止める）
+
+- `waitgate_text`: コマンドの字から、シェルが走らせる所だけを取り出す（`executed_text`）。読み方の迷う所（コメントか分からない `#`・`$( )` の中のヒアドキュメントの閉じ方）は、このモジュールの旗（`COMMENTS`・`EARLY_CLOSE`）で読み方を選ぶ。旗を替えて読み直すのは `read_both_ways` だけで、旗と旗を読む関数は同じモジュールに置く（別のモジュールに分けると、書き換えた旗が読む側に届かない）。`#` の読み方を決める `hash_kinds` の 1 回の読みは `_HashScan` で、字の種類ごとのメソッドに分けた。
+- 入口の `wait-gate.py` に残すのは、ループと待ちの語の形・止める訳の文・判定（`reason_in`）。
