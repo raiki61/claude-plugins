@@ -257,6 +257,39 @@ def dest_of(args, sub, cwd, here_unknown=False, resolve=None):
     resolve は語の $名前 を同じコマンドの中の代入で解く関数(coldread の Analysis.resolvers。解けなければ None)。"""
     if fed_dest(args, sub):
         return None
+    got = _explicit_dests(args, sub, resolve)
+    if got is None:
+        return None
+    repos, urls, selector = got
+    explicit = repos | urls
+    if None in explicit or len(explicit) > 1:
+        return None
+    if sub and sub[0] == "api":
+        return _api_dest(sub, explicit, cwd, here_unknown)
+    if sub and sub[0] == "gist":
+        return {"gist"} | explicit
+    if repos:
+        return explicit
+    # サブコマンドを読めない(`gh api --知らない旗 …`)なら、URL がどの位置かも決まらず、宛先は -R でしか決まらない。
+    # 走る場所の repo に倒さない(前は倒していて、`gh api --bogus repos/外/x/… -f body=…` を走る場所の repo と取り違えて通していた)
+    if sub is None:
+        return None
+    # URL が投稿先を選ぶ位置(サブコマンドの後の最初の位置引数)に在れば、それが宛先。旗の後ろの URL(`--approve <URL>`)は
+    # 旗の値か投稿先かを決めきれないので、URL の repo と、-R の無いときの宛先の両方を宛先になりうると見る
+    if urls and selector and ITEM_URL_RE.match(selector):
+        return explicit
+    # 明示が無ければ gh が GH_REPO か、走る場所のリポジトリから選んだ repo へ投稿する。GH_REPO・GIT_DIR などの値と走る場所が
+    # 読み切れないとき・同じコマンドの中で宛先の repo を替えうるとき(`gh repo set-default 外/repo && gh pr create …`・
+    # `git remote set-url …`)は宛先不明にする(フックの cwd で引くと、別のリポジトリへの投稿を許可一覧の repo と取り違える)
+    if here_unknown or not cwd:
+        return None
+    here = current_repo(cwd)
+    return None if here is None else explicit | {here}
+
+
+def _explicit_dests(args, sub, resolve):
+    """dest_of の、コマンドに書いた宛先 → (-R・--repo の repo の集まり, 投稿先の URL の repo の集まり, 投稿先を選ぶ語か None)。
+    -R の語が本文・題の値と区別できなければ None。"""
     # -R / --repo が最優先(gh 自身の解決順もこれが勝つ)。旗の読み方は coldread と同じ 1 本(cr.flag_value)。
     # 何度も書けば gh は最後の値を使うので、全部を読み、食い違えば宛先不明にする(前は最初の値だけを見ていて、
     # `-R 許可した/repo -R 外/repo` を許可一覧の repo と取り違えて通していた)
@@ -279,54 +312,36 @@ def dest_of(args, sub, cwd, here_unknown=False, resolve=None):
         if m:
             selector = value
             urls.add(f"{m['o']}/{m['r']}")
-    explicit = repos | urls
-    if None in explicit or len(explicit) > 1:
+    return repos, urls, selector
+
+
+def _api_dest(sub, explicit, cwd, here_unknown):
+    """dest_of の、gh api の宛先(パスの repos/・orgs/・gists)。分からなければ None。"""
+    if len(sub) < 2:
         return None
-    if sub and sub[0] == "api":
-        if len(sub) < 2:
-            return None
-        # GraphQL(`graphql`・`/graphql`・`https://api.github.com/graphql`)は宛先の repo をパスに持たない。パスの . と ..
-        # (`repos/許可した/repo/../../外/repo/…`)は、送る先で畳まれると別の repo を指しうるので、宛先と読まない
-        if cr.api_is_graphql(sub[1]) or cr.api_endpoint_path(sub[1])[1]:
-            return None
-        if cr.api_is_gist(sub[1]):
-            # gist の作成・書き換え(`gists`・`gists/<id>`。GitHub Enterprise Server の `api/v3/gists` も)の宛先は、gh gist create と
-            # 同じ gist。前は repos/・orgs/ でないパスと見て宛先不明にし、一覧に gist が在っても -R の明示を求めて止めていた
-            return {"gist"} | explicit
-        path = re.sub(r"^[a-z+]+://[^/]+", "", sub[1]).lstrip("/")
-        if API_OWNER_RE.search(path) or API_REPO_RE.search(path):
-            # `repos/{owner}/{repo}/…` の印は、gh が -R の無い投稿と同じ repo で埋める。同じ解き方で引いて埋める
-            # (前は字のまま `{owner}/{repo}` を宛先と読み、一覧の repo への投稿まで止めていた)
-            here = None if here_unknown or not cwd else current_repo(cwd)
-            if here is None:
-                return None
-            owner, name = here.split("/")
-            path = API_REPO_RE.sub(lambda _: name, API_OWNER_RE.sub(lambda _: owner, path))
-        seg = [p for p in path.split("/") if p]
-        if len(seg) >= 3 and seg[0] == "repos":
-            return {f"{seg[1]}/{seg[2]}"} | explicit
-        if len(seg) >= 2 and seg[0] == "orgs":
-            return {f"{seg[1]}/*"} | explicit
-        return None  # users/... 等は宛先を特定できない
-    if sub and sub[0] == "gist":
+    # GraphQL(`graphql`・`/graphql`・`https://api.github.com/graphql`)は宛先の repo をパスに持たない。パスの . と ..
+    # (`repos/許可した/repo/../../外/repo/…`)は、送る先で畳まれると別の repo を指しうるので、宛先と読まない
+    if cr.api_is_graphql(sub[1]) or cr.api_endpoint_path(sub[1])[1]:
+        return None
+    if cr.api_is_gist(sub[1]):
+        # gist の作成・書き換え(`gists`・`gists/<id>`。GitHub Enterprise Server の `api/v3/gists` も)の宛先は、gh gist create と
+        # 同じ gist。前は repos/・orgs/ でないパスと見て宛先不明にし、一覧に gist が在っても -R の明示を求めて止めていた
         return {"gist"} | explicit
-    if repos:
-        return explicit
-    # サブコマンドを読めない(`gh api --知らない旗 …`)なら、URL がどの位置かも決まらず、宛先は -R でしか決まらない。
-    # 走る場所の repo に倒さない(前は倒していて、`gh api --bogus repos/外/x/… -f body=…` を走る場所の repo と取り違えて通していた)
-    if sub is None:
-        return None
-    # URL が投稿先を選ぶ位置(サブコマンドの後の最初の位置引数)に在れば、それが宛先。旗の後ろの URL(`--approve <URL>`)は
-    # 旗の値か投稿先かを決めきれないので、URL の repo と、-R の無いときの宛先の両方を宛先になりうると見る
-    if urls and selector and ITEM_URL_RE.match(selector):
-        return explicit
-    # 明示が無ければ gh が GH_REPO か、走る場所のリポジトリから選んだ repo へ投稿する。GH_REPO・GIT_DIR などの値と走る場所が
-    # 読み切れないとき・同じコマンドの中で宛先の repo を替えうるとき(`gh repo set-default 外/repo && gh pr create …`・
-    # `git remote set-url …`)は宛先不明にする(フックの cwd で引くと、別のリポジトリへの投稿を許可一覧の repo と取り違える)
-    if here_unknown or not cwd:
-        return None
-    here = current_repo(cwd)
-    return None if here is None else explicit | {here}
+    path = re.sub(r"^[a-z+]+://[^/]+", "", sub[1]).lstrip("/")
+    if API_OWNER_RE.search(path) or API_REPO_RE.search(path):
+        # `repos/{owner}/{repo}/…` の印は、gh が -R の無い投稿と同じ repo で埋める。同じ解き方で引いて埋める
+        # (前は字のまま `{owner}/{repo}` を宛先と読み、一覧の repo への投稿まで止めていた)
+        here = None if here_unknown or not cwd else current_repo(cwd)
+        if here is None:
+            return None
+        owner, name = here.split("/")
+        path = API_REPO_RE.sub(lambda _: name, API_OWNER_RE.sub(lambda _: owner, path))
+    seg = [p for p in path.split("/") if p]
+    if len(seg) >= 3 and seg[0] == "repos":
+        return {f"{seg[1]}/{seg[2]}"} | explicit
+    if len(seg) >= 2 and seg[0] == "orgs":
+        return {f"{seg[1]}/*"} | explicit
+    return None  # users/... 等は宛先を特定できない
 
 
 def main():
