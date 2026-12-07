@@ -23,6 +23,16 @@ def _close(text, i):
         memo = _CLOSES[text] = {}
     if i in memo:
         return memo[i]
+    read = _close_scan(text, i, memo)
+    SPENT["reads"] += read
+    if SPENT["reads"] > READS_MAX:
+        raise ValueError("$( ) と引用が多く、探す場所を読み切れない")
+    return memo[i]
+
+
+def _close_scan(text, i, memo):
+    """_close の読み。i の $( から字を 1 度ずつ読み、閉じた $( ごとに閉じる ) の次の位置を memo に置く(閉じなかった物は None)。
+    → 読んだ字の数。"""
     n, read = len(text), 0
     # 読んでいる途中の $( ごとに [始まり, 括弧の深さ, 二重引用の中か]。内側の $( が閉じたら外側の続きに戻る
     stack, j = [[i, 1, False]], i + 2
@@ -73,10 +83,7 @@ def _close(text, i):
         read += 1
     for start, _, _ in stack:   # 閉じなかった $( (中の $( が閉じないなら外も閉じない)
         memo[start] = None
-    SPENT["reads"] += read
-    if SPENT["reads"] > READS_MAX:
-        raise ValueError("$( ) と引用が多く、探す場所を読み切れない")
-    return memo[i]
+    return read
 
 
 # _count_close の答え(text → {( の位置: 引用を見ずに数えて閉じる ) の次の位置})
@@ -150,32 +157,7 @@ def substitutions(text, bare=True, heredoc=False):
             j = jq or j
             if bare or quote == '"':
                 if jq and (jc is None or jq < jc):
-                    # 引用を見る閉じが数え方の閉じより手前のときは、数え方の中身も読む(引用を見る閉じは case の型・# の注釈・${ } の
-                    # 中の ) を知らないので、`x="$(echo "(" ; case a in a) :;; esac; rg foo /)"` を手前で閉じ、rg を落としていた)。
-                    # 数え方が閉じないときは、引用を見る閉じの後ろにすぐ " ・` ・$( が来るなら、そこで閉じたと見て足さない(終わりまで
-                    # 読むと、`echo "$(echo '(')"; git commit -m "note; find / -name x"` の後ろの引用の中の字をコマンドと読んで止めすぎ、
-                    # 引用した ( を持つ置換を 600 並べた語で 30 秒を超えていた)。ほかの字が続くなら、手前で閉じたと読み違えた見込みが
-                    # あるので終わりまで読む(次の " の手前までにすると、`…; esac; echo "hi"; rg foo /)"` の rg を落とす)。読んだ字は
-                    # 予算に数える。終わりまで読むときは、後ろの " ごとにその手前で切った中身と、終わりの 1 字を落とした中身も読む
-                    # (外の閉じの " まで中身にすると、`x="$(…; rg foo /)"; echo ok` の中の rg を引用の中と読む)。切るのは、後ろの
-                    # 初めの CUT_QUOTES 個の " と、その先は ) ごとにその後ろの次の " だけ(" ごとに全部切ると、`echo "$(grep -c "(" f) done"` の後ろに
-                    # echo "step" を 150 行続けた 11KB の台本で、読んだ量が " の数と長さの積で増えて予算に当たり、止めすぎていた。) の直後の
-                    # " だけにすると、`x="$(…; rg foo /) tail"; echo ok` の rg を落とす)
-                    end = jc - 1 if jc else n if _plain_end(text, jq) > jq else jq
-                    if end > jq:
-                        cuts, shut = [end], False
-                        if end == n:
-                            cuts = []
-                            for k in range(jq, n):
-                                if text[k] == '"' and (len(cuts) < CUT_QUOTES or shut):
-                                    cuts.append(k)
-                                shut = text[k] == ")" or (shut and text[k] != '"')
-                            cuts += [n - 1, n]
-                        for cut in cuts:
-                            out.append(text[i + 2:cut])
-                            SPENT["reads"] += cut - i
-                        if SPENT["reads"] > READS_MAX:
-                            raise ValueError("$( ) と引用が多く、探す場所を読み切れない")
+                    _read_past_close(text, i, jc, jq, out)
                 out.append(text[i + 2:j - 1])
             else:
                 if "`" in text[i + 2:j - 1]:
@@ -192,6 +174,38 @@ def substitutions(text, bare=True, heredoc=False):
             i = j
         i += 1
     return out
+
+
+def _read_past_close(text, i, jc, jq, out):
+    """substitutions の、i の $( を引用を見て閉じる所(jq)が、引用を見ない数え方の閉じ(jc。閉じなければ None)より手前のとき、
+    数え方の中身も out に足す。読んだ字は予算(SPENT)に数える。"""
+    # 引用を見る閉じが数え方の閉じより手前のときは、数え方の中身も読む(引用を見る閉じは case の型・# の注釈・${ } の
+    # 中の ) を知らないので、`x="$(echo "(" ; case a in a) :;; esac; rg foo /)"` を手前で閉じ、rg を落としていた)。
+    # 数え方が閉じないときは、引用を見る閉じの後ろにすぐ " ・` ・$( が来るなら、そこで閉じたと見て足さない(終わりまで
+    # 読むと、`echo "$(echo '(')"; git commit -m "note; find / -name x"` の後ろの引用の中の字をコマンドと読んで止めすぎ、
+    # 引用した ( を持つ置換を 600 並べた語で 30 秒を超えていた)。ほかの字が続くなら、手前で閉じたと読み違えた見込みが
+    # あるので終わりまで読む(次の " の手前までにすると、`…; esac; echo "hi"; rg foo /)"` の rg を落とす)。読んだ字は
+    # 予算に数える。終わりまで読むときは、後ろの " ごとにその手前で切った中身と、終わりの 1 字を落とした中身も読む
+    # (外の閉じの " まで中身にすると、`x="$(…; rg foo /)"; echo ok` の中の rg を引用の中と読む)。切るのは、後ろの
+    # 初めの CUT_QUOTES 個の " と、その先は ) ごとにその後ろの次の " だけ(" ごとに全部切ると、`echo "$(grep -c "(" f) done"` の後ろに
+    # echo "step" を 150 行続けた 11KB の台本で、読んだ量が " の数と長さの積で増えて予算に当たり、止めすぎていた。) の直後の
+    # " だけにすると、`x="$(…; rg foo /) tail"; echo ok` の rg を落とす)
+    n = len(text)
+    end = jc - 1 if jc else n if _plain_end(text, jq) > jq else jq
+    if end > jq:
+        cuts, shut = [end], False
+        if end == n:
+            cuts = []
+            for k in range(jq, n):
+                if text[k] == '"' and (len(cuts) < CUT_QUOTES or shut):
+                    cuts.append(k)
+                shut = text[k] == ")" or (shut and text[k] != '"')
+            cuts += [n - 1, n]
+        for cut in cuts:
+            out.append(text[i + 2:cut])
+            SPENT["reads"] += cut - i
+        if SPENT["reads"] > READS_MAX:
+            raise ValueError("$( ) と引用が多く、探す場所を読み切れない")
 
 
 # ${名前} のうち、中に引用も置換も持たない物(without_quoted_bodies が読み飛ばせる形)
@@ -260,111 +274,154 @@ def without_quoted_bodies(cr, command):
     `x=$[1+1]; bash <<'EOF'` の本文の `find / -name x` を通していた)。開始行が \\ で次の行へつながるときは、つないだ行の後から
     本文を読む(bash と同じ。つないだ行はコマンドとして残る)。置換の中では、終わりの語に ) を続けた行(`EOF)`)でも本文を閉じる
     (bash 5 の読み。zsh は `EOF` だけの行で閉じるので、zsh の本文はこれより長く、除く字はどちらでも本文の中に在る)。"""
-    stack, pending, spans = [], [], []
-    i, n, escaped = 0, len(command), -1
-    while i < n:
-        c = command[i]
-        top = stack[-1][0] if stack else None
-        if c == "\\":
-            escaped = i + 1
-            i += 2
-            continue
-        if c == "`" or command.startswith(("$((", "$'", '$"'), i):
-            return None
-        if command.startswith("${", i):
-            m = _PLAIN_BRACE_RE.match(command, i)
-            if m is None:
-                return None
-            i = m.end()
-            continue
-        if command.startswith("$(", i):
-            stack.append(("$(", i))
-            i += 2
-            continue
-        if top == '"':
-            if c == '"':
-                stack.pop()
-            i += 1
-            continue
-        if c == "'":
-            j = command.find("'", i + 1)
-            if j < 0:
-                return None
-            i = j + 1
-            continue
-        if c == '"':
-            stack.append(('"', i))
-        elif c == "(":
-            if command.startswith("((", i):
-                return None
-            stack.append(("(", i))
-        elif c == ")":
-            if not stack:
-                return None
-            stack.pop()
-        elif c == "#":
-            prev = command[i - 1] if i else "\n"
-            if i - 1 != escaped and prev in " \t\n;&|":
-                nl = command.find("\n", i)
-                i = n if nl < 0 else nl
-                continue
-            if i - 1 != escaped and prev in "()<>":
-                return None   # zsh はパターンの字と読みうる(`(#i)`)
-        elif c in "ce" and _CASE_RE.match(command, i):
-            return None   # 型の閉じの ) を括弧と数えてしまう
-        elif command.startswith("<<<", i):
-            i += 3
-            continue
-        elif command.startswith("<<", i):
-            head = _HERE_HEAD_RE.match(command, i)
-            j, parts = head.end(), []
-            while True:
-                p = cr._DELIM_PART_RE.match(command, j)
-                if p is None:
-                    break
-                parts.append(p.group(0))
-                j = p.end()
-            delim = "".join(w[1:] if w[0] == "\\" else w[1:-1] if w[0] in "'\"" else w for w in parts)
-            if not cr._DELIM_RE.fullmatch(delim) or not cr._WORD_END_RE.match(command, j):
-                return None
-            pending.append((any(w[0] in "\\'\"" for w in parts), bool(head.group(1)), delim,
-                            [at for kind, at in stack if kind == "$("], top == "$(", i))
-            i = j
-            continue
-        elif c == "\n" and pending:
-            i += 1
-            for quoted, dash, delim, subs, in_sub, at in pending:
-                start, close = i, None
-                while close is None:
-                    if i >= n:
-                        return None   # 終わりの行が無い
-                    nl = command.find("\n", i)
-                    end = n if nl < 0 else nl
-                    line = command[i:end]
-                    word = line.lstrip("\t") if dash else line
-                    if word.rstrip("\r") == delim:
-                        close = end + 1
-                    elif in_sub and word.startswith(delim + ")"):
-                        if len(pending) > 1:
-                            return None
-                        close = i + len(line) - len(word) + len(delim)   # ) からはコマンド
-                    else:
-                        i = end + 1
-                if any(_closes_in(command, s, i, comments) for s in subs for comments in (True, False)):
-                    return None
-                if quoted and i > start and not _SHELL_WORD_RE.search(_opening_lines(command, at, start)):
-                    spans.append((start, i))
-                i = close
-            pending = []
-            continue
-        i += 1
-    if stack or pending or not spans:
+    try:
+        spans = _QuotedBodies(cr, command).run()
+    except _Unreadable:
+        return None
+    if not spans:
         return None
     out, at = [], 0
     for start, end in spans:
         out.append(command[at:start])
         at = end
     return "".join(out) + command[at:]
+
+
+class _Unreadable(Exception):
+    """without_quoted_bodies が読み切れない形。without_quoted_bodies は None を返す。"""
+
+
+class _QuotedBodies:
+    """without_quoted_bodies の 1 回の読み。字を左から 1 度だけ読み、読みの状態(開いた $( ・( ・二重引用の積み・次の行から本文を
+    読むヒアドキュメント・\\ で引用した字の位置)と、除く本文の範囲(spans)を持つ。字の種類ごとの読みは _in_code と _on_* の
+    メソッドで、どれも次に読む位置を返す。読み切れない形なら _Unreadable を投げる。"""
+
+    def __init__(self, cr, command):
+        self.cr, self.command = cr, command
+        self.stack, self.pending, self.spans = [], [], []
+        self.n, self.escaped = len(command), -1
+
+    def run(self):
+        """→ 除く本文の (始まり, 終わり) の並び。"""
+        command, n, stack = self.command, self.n, self.stack
+        i = 0
+        while i < n:
+            c = command[i]
+            top = stack[-1][0] if stack else None
+            if c == "\\":
+                self.escaped = i + 1
+                i += 2
+                continue
+            if c == "`" or command.startswith(("$((", "$'", '$"'), i):
+                raise _Unreadable
+            if command.startswith("${", i):
+                m = _PLAIN_BRACE_RE.match(command, i)
+                if m is None:
+                    raise _Unreadable
+                i = m.end()
+                continue
+            if command.startswith("$(", i):
+                stack.append(("$(", i))
+                i += 2
+                continue
+            if top == '"':
+                if c == '"':
+                    stack.pop()
+                i += 1
+                continue
+            if c == "'":
+                j = command.find("'", i + 1)
+                if j < 0:
+                    raise _Unreadable
+                i = j + 1
+                continue
+            i = self._in_code(i, c, top)
+        if stack or self.pending:
+            raise _Unreadable
+        return self.spans
+
+    def _in_code(self, i, c, top):
+        """引用の外の、二重引用の頭・括弧・#・case・<< と、本文を読み待ちのときの改行。"""
+        command, stack = self.command, self.stack
+        if c == '"':
+            stack.append(('"', i))
+        elif c == "(":
+            if command.startswith("((", i):
+                raise _Unreadable
+            stack.append(("(", i))
+        elif c == ")":
+            if not stack:
+                raise _Unreadable
+            stack.pop()
+        elif c == "#":
+            prev = command[i - 1] if i else "\n"
+            if i - 1 != self.escaped and prev in " \t\n;&|":
+                nl = command.find("\n", i)
+                i = self.n if nl < 0 else nl
+                return i
+            if i - 1 != self.escaped and prev in "()<>":
+                raise _Unreadable   # zsh はパターンの字と読みうる(`(#i)`)
+        elif c in "ce" and _CASE_RE.match(command, i):
+            raise _Unreadable   # 型の閉じの ) を括弧と数えてしまう
+        elif command.startswith("<<<", i):
+            i += 3
+            return i
+        elif command.startswith("<<", i):
+            i = self._on_heredoc_head(i, top)
+            return i
+        elif c == "\n" and self.pending:
+            i = self._on_bodies(i)
+            return i
+        i += 1
+        return i
+
+    def _on_heredoc_head(self, i, top):
+        """<<。区切りの語を読み、次の行から読む本文として pending に積む。"""
+        command, cr = self.command, self.cr
+        head = _HERE_HEAD_RE.match(command, i)
+        j, parts = head.end(), []
+        while True:
+            p = cr._DELIM_PART_RE.match(command, j)
+            if p is None:
+                break
+            parts.append(p.group(0))
+            j = p.end()
+        delim = "".join(w[1:] if w[0] == "\\" else w[1:-1] if w[0] in "'\"" else w for w in parts)
+        if not cr._DELIM_RE.fullmatch(delim) or not cr._WORD_END_RE.match(command, j):
+            raise _Unreadable
+        self.pending.append((any(w[0] in "\\'\"" for w in parts), bool(head.group(1)), delim,
+                             [at for kind, at in self.stack if kind == "$("], top == "$(", i))
+        i = j
+        return i
+
+    def _on_bodies(self, i):
+        """本文を読み待ちのときの改行。この行で始まったヒアドキュメントの本文を順に読み、除く物を spans に足す。"""
+        command, n, pending = self.command, self.n, self.pending
+        i += 1
+        for quoted, dash, delim, subs, in_sub, at in pending:
+            start, close = i, None
+            while close is None:
+                if i >= n:
+                    raise _Unreadable   # 終わりの行が無い
+                nl = command.find("\n", i)
+                end = n if nl < 0 else nl
+                line = command[i:end]
+                word = line.lstrip("\t") if dash else line
+                if word.rstrip("\r") == delim:
+                    close = end + 1
+                elif in_sub and word.startswith(delim + ")"):
+                    if len(pending) > 1:
+                        raise _Unreadable
+                    close = i + len(line) - len(word) + len(delim)   # ) からはコマンド
+                else:
+                    i = end + 1
+            if any(_closes_in(command, s, i, comments) for s in subs for comments in (True, False)):
+                raise _Unreadable
+            if quoted and i > start and not _SHELL_WORD_RE.search(_opening_lines(command, at, start)):
+                self.spans.append((start, i))
+            i = close
+        self.pending = []
+        return i
 
 
 def _filled_copy(cr, text):
