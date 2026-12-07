@@ -5055,8 +5055,15 @@ assert "validate" in jobs, f"{wf}: 公式の検査で配る形を見る job vali
 vs = step("claude plugin validate")
 assert any(s is vs for s in jobs["validate"].get("steps") or []) and vs.get("run") == "python tests/plugin-validate.py", (
     f"{wf}: validate の job に tests/plugin-validate.py を回す段が無い: {vs}")
-assert any(re.search(r"npm install -g [^\n]*@anthropic-ai/claude-code@[0-9]+\.[0-9]+\.[0-9]+(\s|$)", str(s.get("run", "")))
-           for s in jobs["validate"]["steps"]), f"{wf}: validate の job が claude を版を固定して（@anthropic-ai/claude-code@x.y.z）入れていない"
+# 入れ方は .github/actions/install-claude に 1 つだけ置き、test.yml（版を固定）と claude-latest.yml（latest）が版を渡して使う
+assert any(s.get("uses") == "./.github/actions/install-claude"
+           and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", str((s.get("with") or {}).get("version", "")))
+           for s in jobs["validate"]["steps"]), f"{wf}: validate の job が claude を版を固定して（.github/actions/install-claude に version: x.y.z）入れていない"
+ia = yaml.safe_load((pathlib.Path(sys.argv[1]) / ".github" / "actions" / "install-claude" / "action.yml").read_text(encoding="utf-8"))
+ia_runs = [str(s.get("run", "")) for s in (ia.get("runs") or {}).get("steps") or []]
+assert (ia.get("runs") or {}).get("using") == "composite" and any(
+    re.search(r"npm install -g [^\n]*\"@anthropic-ai/claude-code@\$\{CLAUDE_VERSION\}\"", r) for r in ia_runs), (
+    f".github/actions/install-claude: 渡された版（CLAUDE_VERSION）の claude を npm で入れていない: {ia_runs}")
 # **依存先の名前の照合（convergence-loops/scripts/dep-names.py）は dep-names の job だけが回す。** job か段が消えると照合が黙って消え、
 # 依存先を commit で固定せずに取ると、相手が改名した日に commit と関わりなく main が赤になる（固定する訳は test.yml のその job の上の注）
 assert "dep-names" in jobs, f"{wf}: 依存先の名前を照合する job dep-names が無い（{sorted(jobs)}）"
@@ -5094,7 +5101,8 @@ assert isinstance(on, dict) and set(on) == {"schedule", "workflow_dispatch"}, f"
 assert doc.get("permissions") == {"contents": "read"}, f"{wf}: 権限が読むだけでない: {doc.get('permissions')}"
 steps = [s for j in (doc.get("jobs") or {}).values() for s in j.get("steps") or []]
 runs = [str(s.get("run", "")) for s in steps]
-assert any(re.search(r"npm install -g [^\n]*@anthropic-ai/claude-code@latest(\s|$)", r) for r in runs), f"{wf}: claude を @latest で入れていない"
+assert any(s.get("uses") == "./.github/actions/install-claude" and (s.get("with") or {}).get("version") == "latest" for s in steps), (
+    f"{wf}: claude を @latest で入れていない（.github/actions/install-claude に version: latest）")
 assert any(re.search(r"(^|\s)python tests/plugin-validate\.py(\s|$)", r) for r in runs), f"{wf}: tests/plugin-validate.py を回していない"
 # 依存先の今の main と、呼んでいる名前を照合する（test.yml の dep-names の job は依存先を固定するので、相手の改名はここでしか拾わない）
 assert any(re.search(r"(^|\s)python convergence-loops/scripts/dep-names\.py --toolkit ", r) for r in runs), f"{wf}: convergence-loops/scripts/dep-names.py を回していない"
