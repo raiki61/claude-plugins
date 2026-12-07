@@ -1277,6 +1277,19 @@ class Page(unittest.TestCase):
         self.assertLess(text.rfind("遠い期限の目標"), text.rfind("子の目標の題"))   # 木: 目標の下に子の目標
         self.assertLess(text.rfind("作業中のタスク"), text.rfind("子のタスク"))         # タスクの木: タスクの下に子のタスク
 
+    def test_goals_start_folded_and_the_tree_inside_starts_open(self):
+        # 「目標」の表示は目標を畳んだ 1 行で並べ、押した目標だけ開く。開いた中のタスクの木は開いて出す（設計 2026-12-06 の 9.4。タスク efe122）
+        got = browse(self.data)
+        step, _ = last_render(got)
+        h = html_writes(got, step)
+        def tag(key):
+            m = re.search(r"<details\b[^>]*data-key=\"" + re.escape(key) + r"\"[^>]*>", h)
+            self.assertIsNotNone(m, key)
+            return m.group(0)
+        for k in ("far", "ai"):
+            self.assertNotRegex(tag(f"all:g:{self.G[k]}"), r"\sopen\b")
+        self.assertRegex(tag(f"all:a:{self.ids['work']}"), r"\sopen\b")
+
     def test_due_dates_are_coloured_when_overdue_or_within_seven_days(self):
         got = browse(self.data)
         step, _ = last_render(got)
