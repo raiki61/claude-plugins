@@ -220,7 +220,17 @@ def render(title, turns, started, touched, cwd, full, limit, topic=None, note=No
         turns = [t for t in turns if about(t, topic)]
         w(f"  話題「{topic}」が出た往復 {len(turns)} 件だけを出す（全 {total} 往復）")
     w("")
+    elided = turn_lines(out, turns, full, limit, topic)
+    pr, others, failures = item_lines(out, cwd, turns, branch)
+    commit_lines(out, cwd, started)
+    local_lines(out, cwd)
+    unseen_lines(out, turns, total, topic, elided, pr, others, failures)
+    return "\n".join(out)
 
+
+def turn_lines(out, turns, full, limit, topic):
+    """経過のセクション。上限を超えた往復は間を省く。戻り値は省いた往復の数。"""
+    w = out.append
     shown, elided = turns, 0
     if not full and len(turns) > limit:
         head = limit // 3
@@ -249,11 +259,16 @@ def render(title, turns, started, touched, cwd, full, limit, topic=None, note=No
         if detail:
             w("      " + " / ".join(detail))
     w("")
+    return elided
 
+
+def item_lines(out, cwd, turns, branch):
+    """扱っている件と私の立場のセクション。戻り値は (PR か None, 会話に出てきた他の番号, gh で引けなかった訳)。"""
+    w = out.append
     numbers = pick_reference([turn["ask"] for turn in turns])
     # 呼ばれた頻度の高い番号から順に当てる。issue の番号や消えた PR は gh が
     # 失敗して None になるので次の候補へ、全部外れたらブランチの PR に落とす
-    pr, failures = None, []
+    pr, failures, others = None, [], []
     for number in numbers[:3]:
         pr = role_on(cwd, failures, number)
         if pr:
@@ -272,16 +287,24 @@ def render(title, turns, started, touched, cwd, full, limit, topic=None, note=No
             w("  会話に出てきた他の番号: " + ", ".join("#" + n for n in others[:OTHERS_SHOWN])
               + (f" ほか {len(others) - OTHERS_SHOWN} 件" if len(others) > OTHERS_SHOWN else ""))
         w("")
+    return pr, others, failures
 
+
+def commit_lines(out, cwd, started):
+    """このセッションの間に入ったコミットのセクション（開始の時刻が分かり、コミットがあるときだけ）。"""
     if started:
         since = started.strftime("%Y-%m-%dT%H:%M:%S")
         log = (changemap.git("log", "--oneline", f"--since={since}", "-20", cwd=cwd) or "").strip()
         if log:
             lines = log.splitlines()
-            w(f"## このセッションの間に入ったコミット — {len(lines)} 件")
+            out.append(f"## このセッションの間に入ったコミット — {len(lines)} 件")
             out.extend("  " + line for line in lines)
-            w("")
+            out.append("")
 
+
+def local_lines(out, cwd):
+    """いまローカルに残っているもののセクション。"""
+    w = out.append
     dirty, tree = changemap.working_tree(cwd)
     w("## いまローカルに残っているもの")
     if dirty is None:
@@ -298,9 +321,12 @@ def render(title, turns, started, touched, cwd, full, limit, topic=None, note=No
         w("  未コミットの変更なし")
     w("")
 
+
+def unseen_lines(out, turns, total, topic, elided, pr, others, failures):
+    """見ていないもの。上限や話題で外した分は、件数と「それで何を見落としうるか」まで書く（/catchup と同じ）。
+    件数だけでは、読む人がこの報告のどこを疑えばよいか分からない。"""
+    w = out.append
     w("見ていないもの:")
-    # 上限や話題で外した分は、件数と「それで何を見落としうるか」まで書く（/catchup と同じ）。
-    # 件数だけでは、読む人がこの報告のどこを疑えばよいか分からない
     w("  - 私の返答は各ターンの冒頭だけ。続きと、ツールに渡した中身は記録の側にある")
     if elided:
         w(f"  - 間の {elided} 往復（--full で出る）。そこで決めたことがあれば見落とす")
@@ -314,7 +340,6 @@ def render(title, turns, started, touched, cwd, full, limit, topic=None, note=No
           + (f" ほか {len(failures) - 4} 件" if len(failures) > 4 else "") + "）")
     w("  - 記録に残らないやり取り（別のセッション・チャット・口頭）")
     w("  - 題は序盤に付いたまま更新されない。古い可能性がある")
-    return "\n".join(out)
 
 
 def frame_one(cwd, path):

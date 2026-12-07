@@ -265,22 +265,10 @@ def switch_branch(owner, name, num, node, cwd=None):
         fork = None
     if branches is None:
         return stay(["ブランチ: ローカルのブランチ一覧が読めないので切り替えない"])
-    head_ref = node.get("headRefName")
     who = "" if not fork else (catchup_fetch.GONE if fork == catchup_fetch.GONE else f"fork {fork}")
-    fresh = False  # 手元になく、origin から取って作る
-    if is_pr:
-        # 番号では探さない——別のブランチに切り替えるのは危ない。名前は gh pr checkout と同じ
-        names, make = pr_branch_names(head_ref, fork, catchup_fetch.default_branch(node))
-        target = next((n for n in names if n in branches), None)
-        if target is None:
-            if make is None:
-                return stay([f"ブランチ {head_ref}: {who} の PR で head が既定ブランチ名なので、作る名前を決められない"
-                             f"（git fetch origin {pull_ref(num)} → git switch -c <名前> FETCH_HEAD で取る）"])
-            target, fresh = make, True
-    else:
-        target, why = issue_branch(num, branches)
-        if target is None:
-            return stay([f"ブランチ: {why}"])
+    target, fresh, why = _target_branch(node, num, branches, fork, who, is_pr)
+    if target is None:
+        return stay([why])
     label = f"ブランチ {target}: "
     if fork and not fresh:
         has = contains_head(target, catchup_fetch.head_oid(node), top)
@@ -296,11 +284,36 @@ def switch_branch(owner, name, num, node, cwd=None):
     block, untracked = switch_blocker(top, target, branches.get(target), nxt)
     if block:
         return stay([label + block])
+    lines, moved = _switch(top, cur, url, num, node, fork, who, target, fresh, untracked)
+    return (lines, target) if moved else stay(lines)
+
+
+def _target_branch(node, num, branches, fork, who, is_pr):
+    """切り替える先のブランチ。戻り値は (名前 or None, origin から取って作るか, 決められない訳の行)。
+    PR は番号では探さない——別のブランチに切り替えるのは危ない。名前は gh pr checkout と同じ。"""
+    if not is_pr:
+        target, why = issue_branch(num, branches)
+        return target, False, (None if target is not None else f"ブランチ: {why}")
+    head_ref = node.get("headRefName")
+    names, make = pr_branch_names(head_ref, fork, catchup_fetch.default_branch(node))
+    target = next((n for n in names if n in branches), None)
+    if target is not None:
+        return target, False, None
+    if make is None:
+        return None, False, (f"ブランチ {head_ref}: {who} の PR で head が既定ブランチ名なので、作る名前を決められない"
+                             f"（git fetch origin {pull_ref(num)} → git switch -c <名前> FETCH_HEAD で取る）")
+    return make, True, None  # 手元になく、origin から取って作る
+
+
+def _switch(top, cur, url, num, node, fork, who, target, fresh, untracked):
+    """守りを全部通った後で切り替える（fresh なら origin から取って作る）。戻り値は (行, 切り替えたか)。"""
+    label = f"ブランチ {target}: "
+    head_ref = node.get("headRefName")
     if fresh:
         # guard を全部通ってから fetch する——止まるツリーのために origin を叩かない
         src, fail = fetch_source(top, num, node, fork)
         if fail:
-            return stay([label + fail[0], *("    " + n for n in fail[1:])])
+            return [label + fail[0], *("    " + n for n in fail[1:])], False
         args = ("-c", target, "--", src) if fork else ("--track", "-c", target, "--", src)
         # fork の側は「）」で閉じるので、続く「から」の前に空白を置かない
         whence = f"PR の head（origin の {pull_ref(num)}。{who}）" if fork else f"origin/{head_ref} "
@@ -314,12 +327,12 @@ def switch_branch(owner, name, num, node, cwd=None):
             failed_keys = track_fork(top, target, num, node, fork, url)
             if failed_keys:
                 notes.append(f"追跡先を書けなかった（branch.{target}.{' / '.join(failed_keys)}）")
-        return [moved_line(label + made, cur, untracked), *("    " + n for n in notes)], target
+        return [moved_line(label + made, cur, untracked), *("    " + n for n in notes)], True
     verb, refused = (("作れなかった", "（origin からは取れたが git switch -c が拒んだ）") if fresh
                      else ("切り替えられなかった", "（git switch が拒んだ）"))
     if rc is None:
-        return stay([label + f"{verb}（{err}）"])
-    return stay([label + verb + refused, *("    " + n for n in git_notes(err, failed=True))])
+        return [label + f"{verb}（{err}）"], False
+    return [label + verb + refused, *("    " + n for n in git_notes(err, failed=True))], False
 
 
 def switch_to_branch(name, cwd=None):

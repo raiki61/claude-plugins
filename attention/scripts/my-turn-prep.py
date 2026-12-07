@@ -582,30 +582,9 @@ def prep(pr, prior, headless):
         raise Stop("subagent-model-env",
                    "環境変数 %s が設定されています。Workflow の段のモデル指定が効かなくなるので、"
                    "unset してから /my-turn-deep を呼び直してください（ヘッドレスの形なら --headless）" % ENV_SUBAGENT_MODEL)
-    rc, out = run(["gh", "pr", "view", str(pr), "--json", "headRefOid,baseRefName,url"], timeout=60)
-    try:
-        info = json.loads(out)
-        head_oid, base_ref, url = info["headRefOid"], info["baseRefName"], info["url"]
-        m = re.match(r"https?://[^/]+/([^/]+/[^/]+)/pull/\d+", url)
-        if rc != 0 or not (head_oid and base_ref and m):
-            raise ValueError
-        repo_name = m.group(1)
-    except (ValueError, KeyError, TypeError):
-        raise Stop("gh-failed", "gh pr view %s が失敗したか、読めない答えでした。gh auth status と PR の番号を確かめてください" % pr)
+    head_oid, base_ref, repo_name = _pr_view(pr)
     remote, remote_matched = pr_remote(repo_name)
-    # refspec を明示する（single-branch の clone や狭い remote.<名>.fetch でも <remote>/<base> を今にする）
-    if git("fetch", remote, "+refs/heads/%s:refs/remotes/%s/%s" % (base_ref, remote, base_ref))[0] != 0:
-        raise Stop("fetch-failed", "git fetch %s %s が失敗しました。ネットワークと %s の設定を確かめてください" % (remote, base_ref, remote))
-    head = must_git("rev-parse", "HEAD").strip()
-    if head != head_oid:
-        raise Stop("head-mismatch", "ローカルの HEAD が PR の先頭と違います。my-turn-prep.py --sync %s で PR の先頭に追いついてから（止まったら、その訳に従ってから）/my-turn-deep を呼び直してください" % pr)
-    rc, out = git("merge-base", remote + "/" + base_ref, "HEAD")
-    if rc != 0 or not out.strip():
-        raise Stop("no-merge-base", "%s/%s と HEAD の共通の祖先が見つかりません（履歴が別、または浅い clone）。git fetch --unshallow などで履歴を取ってください" % (remote, base_ref))
-    base, base_note = own_base(remote + "/" + base_ref, out.strip())
-    commits = [c for c in must_git("rev-list", "--reverse", "%s..HEAD" % base).split() if c]
-    if not commits:
-        raise Stop("empty-range", "base..HEAD に commit がありません。見る差分がないので止めます")
+    head, base, base_note, commits = _pr_range(pr, remote, base_ref, head_oid)
 
     # 読めない記録（書きかけで切れたなど）で毎回止まらないよう、前の回がないものとして全部を掘る
     rec, prior_unreadable = None, None
@@ -639,11 +618,81 @@ def prep(pr, prior, headless):
         prior_missing = bool(prior_head) and not changemap.has_commit(prior_head)
     then_ok = bool(prior_head) and not prior_missing
 
-    # 指紋: 変えたファイルと、段が従う決まりの文書と、前回の記録が読んだ・分けた・根拠にしたファイル
     rule_list = rule_paths(changed, base)
-    paths = set(changed) | set(rule_list)
     # 形の違う記録（版 1: checked の中の files・evidence の at）は使い回さず、近道も取らない（その PR は 1 回掘り直す）
     old_shape = rec is not None and rec.get("version") != my_turn_record.RECORD_VERSION
+    fingerprints, unknown = _fingerprints(rec, old_shape, changed, rule_list, top, record_dir, prior_head, then_ok)
+
+    unchanged = False
+    prior_diff = None
+    diff_same = False
+    if rec is not None:
+        unchanged, prior_diff, diff_same = _compare_prior(rec, patch_id, then_ok, unknown, fingerprints, set(changed),
+                                                          prior_head, pb, base, head, head7, top, record_dir)
+
+    # 前の回の 1 本目の差分のファイルの名前。差分を読んだノードは、これだけを読んだときに使い回す（前の回の 2 本目の
+    # 差分は「その前の回の後に足されたもの」で、今の回には当てはまらない）
+    prior_run_diff = "%s..%s.diff" % (pb[:7], prior_head[:7]) if (then_ok and isinstance(pb, str) and pb) else None
+    reuse = (prior_reuse(rec, fingerprints, top, record_dir, diff_same and prior_run_diff)
+             if (rec is not None and then_ok and not old_shape) else None)
+    stage0 = _stage0(changed, base, head, base7, rule_list)
+    here = os.path.dirname(os.path.abspath(__file__))
+    script_path = os.path.abspath(os.path.join(here, "..", "workflows", "my-turn-dig.js"))
+    return {
+        "ok": True, "pr": pr, "repo": repo_name, "baseRef": base_ref, "remote": remote, "remoteMatched": remote_matched,
+        "base": base, "baseNote": base_note, "head": head, "base7": base7, "head7": head7,
+        "recordDir": record_dir, "record": os.path.join(record_dir, "%d.json" % pr),
+        "diff": diff_path, "priorDiff": prior_diff, "priorHead": prior_head,
+        "priorHeadMissing": prior_missing, "priorUnreadable": prior_unreadable, "unchanged": unchanged,
+        "diffSame": diff_same, "priorRunDiff": prior_run_diff,
+        "patchId": patch_id, "stat": stat_lines[-1] if stat_lines else "",
+        "commits": commits, "changed": changed, "excluded": excluded, "rules": stage0["rules"], "rulesCut": stage0["rulesCut"],
+        "lines": stage0["lines"], "deletedTests": stage0["deletedTests"], "identitySignals": stage0["identitySignals"],
+        "identitySignalsCut": stage0["identitySignalsCut"],
+        "stage0Errors": stage0["stage0Errors"],
+        "claudeMdChanged": any(p.rsplit("/", 1)[-1] == "CLAUDE.md" for p in changed),
+        "fingerprints": {p: file_state(f) for p, f in fingerprints.items()}, "priorReuse": reuse, "scriptPath": script_path,
+        # Workflow の写しの照合の段が打つもの（my-turn-dig.js の Quotes。run-python.sh で打つ --quotes --b64）
+        "quoteCheck": {"runPython": os.path.join(here, "run-python.sh"), "prep": os.path.abspath(__file__)},
+    }
+
+
+def _pr_view(pr):
+    """gh pr view で PR の先頭・base のブランチ・owner/name を引く。"""
+    rc, out = run(["gh", "pr", "view", str(pr), "--json", "headRefOid,baseRefName,url"], timeout=60)
+    try:
+        info = json.loads(out)
+        head_oid, base_ref, url = info["headRefOid"], info["baseRefName"], info["url"]
+        m = re.match(r"https?://[^/]+/([^/]+/[^/]+)/pull/\d+", url)
+        if rc != 0 or not (head_oid and base_ref and m):
+            raise ValueError
+        return head_oid, base_ref, m.group(1)
+    except (ValueError, KeyError, TypeError):
+        raise Stop("gh-failed", "gh pr view %s が失敗したか、読めない答えでした。gh auth status と PR の番号を確かめてください" % pr)
+
+
+def _pr_range(pr, remote, base_ref, head_oid):
+    """base を今にし、HEAD が PR の先頭かを確かめ、見る範囲（base..HEAD）を決める。戻り値は (HEAD, base, base の注記, commit の並び)。"""
+    # refspec を明示する（single-branch の clone や狭い remote.<名>.fetch でも <remote>/<base> を今にする）
+    if git("fetch", remote, "+refs/heads/%s:refs/remotes/%s/%s" % (base_ref, remote, base_ref))[0] != 0:
+        raise Stop("fetch-failed", "git fetch %s %s が失敗しました。ネットワークと %s の設定を確かめてください" % (remote, base_ref, remote))
+    head = must_git("rev-parse", "HEAD").strip()
+    if head != head_oid:
+        raise Stop("head-mismatch", "ローカルの HEAD が PR の先頭と違います。my-turn-prep.py --sync %s で PR の先頭に追いついてから（止まったら、その訳に従ってから）/my-turn-deep を呼び直してください" % pr)
+    rc, out = git("merge-base", remote + "/" + base_ref, "HEAD")
+    if rc != 0 or not out.strip():
+        raise Stop("no-merge-base", "%s/%s と HEAD の共通の祖先が見つかりません（履歴が別、または浅い clone）。git fetch --unshallow などで履歴を取ってください" % (remote, base_ref))
+    base, base_note = own_base(remote + "/" + base_ref, out.strip())
+    commits = [c for c in must_git("rev-list", "--reverse", "%s..HEAD" % base).split() if c]
+    if not commits:
+        raise Stop("empty-range", "base..HEAD に commit がありません。見る差分がないので止めます")
+    return head, base, base_note, commits
+
+
+def _fingerprints(rec, old_shape, changed, rule_list, top, record_dir, prior_head, then_ok):
+    """指紋: 変えたファイルと、段が従う決まりの文書と、前回の記録が読んだ・分けた・根拠にしたファイルの、前の回と今の blob。
+    戻り値は ({path: {"then", "now"}}, 指紋を取れないファイルが在るか)。"""
+    paths = set(changed) | set(rule_list)
     unknown = old_shape  # 前の回が読んだのに指紋を取れないファイル（repo の外・git dir の中・改行を含む path）があるか
     if rec is not None and not old_shape:
         for p in record_paths(rec):
@@ -658,50 +707,52 @@ def prep(pr, prior, headless):
     paths = sorted(paths)
     then = blobs(prior_head, paths) if then_ok else {}
     now = blobs("HEAD", paths)
-    fingerprints = {p: {"then": then.get(p), "now": now[p]} for p in paths}
-    changed_set = set(changed)
+    return {p: {"then": then.get(p), "now": now[p]} for p in paths}, unknown
 
+
+def _compare_prior(rec, patch_id, then_ok, unknown, fingerprints, changed_set, prior_head, pb, base, head, head7, top,
+                   record_dir):
+    """前の回の記録と今を比べる。戻り値は (掘り直さずに済むか unchanged, 2 本目の差分のパス, 差分のファイルが同じか diffSame)。"""
     unchanged = False
     prior_diff = None
     diff_same = False
-    if rec is not None:
-        # 前の回に結果を返さなかった段があれば、記録は欠けているので使い回さずに掘り直す。
-        # patch-id が同じでも、ノードが読んだ PR の外のファイル（呼ぶ先・決まりの文書）が rebase で変わりうるので、指紋も全部同じときだけ
-        if (rec.get("patchId") is not None and rec.get("patchId") == patch_id and record_complete(rec)
-                and then_ok and not unknown
-                # 変えていないファイルが前の回も今もない（untracked・ignored）なら、中身を比べられないので同じとみなさない
-                and all(f["then"] == f["now"] and (f["then"] is not None or p in changed_set)
-                        for p, f in fingerprints.items())):
-            unchanged = True
-        # 2 本目の差分は、前の head が今の head の祖先で、その間に merge の commit がないときだけ作る。rebase の後や
-        # base を merge した後に作ると、base の側の動きが全部「前の回の後に足されたもの」に載る（そのときは 1 本目だけで
-        # 掘り、使い回しは指紋で決める）
-        if (then_ok and not unchanged and prior_head != head
-                and git("merge-base", "--is-ancestor", prior_head, head)[0] == 0
-                and git("rev-list", "--merges", "-n", "1", "%s..%s" % (prior_head, head)) == (0, "")):
-            p7 = prior_head[:7]
-            prior_diff = os.path.join(record_dir, "%s..%s.diff" % (p7, head7))
-            write_diff(prior_diff, prior_head, head, p7, head7)
-        # 差分のファイルを読んだノードは、前の回の差分のファイルと今のものの中身が同じときだけ使い回す
-        # （変えたファイルの指紋で比べると、消したファイルで毎回掘り直し、PR から外したファイルを見落とす）
-        # 比べは git を 10 回ほど呼ぶので、差分のファイルを読んだノードがあるときだけ（unchanged でも、前の回の後に
-        # 来た指摘で近道を取らない回は使い回すので比べる）
-        if (then_ok and isinstance(pb, str) and pb and changemap.has_commit(pb)
-                and reads_diff(rec, top, record_dir)):
-            diff_same = diff_key(pb, prior_head) == diff_key(base, head)
+    # 前の回に結果を返さなかった段があれば、記録は欠けているので使い回さずに掘り直す。
+    # patch-id が同じでも、ノードが読んだ PR の外のファイル（呼ぶ先・決まりの文書）が rebase で変わりうるので、指紋も全部同じときだけ
+    if (rec.get("patchId") is not None and rec.get("patchId") == patch_id and record_complete(rec)
+            and then_ok and not unknown
+            # 変えていないファイルが前の回も今もない（untracked・ignored）なら、中身を比べられないので同じとみなさない
+            and all(f["then"] == f["now"] and (f["then"] is not None or p in changed_set)
+                    for p, f in fingerprints.items())):
+        unchanged = True
+    # 2 本目の差分は、前の head が今の head の祖先で、その間に merge の commit がないときだけ作る。rebase の後や
+    # base を merge した後に作ると、base の側の動きが全部「前の回の後に足されたもの」に載る（そのときは 1 本目だけで
+    # 掘り、使い回しは指紋で決める）
+    if (then_ok and not unchanged and prior_head != head
+            and git("merge-base", "--is-ancestor", prior_head, head)[0] == 0
+            and git("rev-list", "--merges", "-n", "1", "%s..%s" % (prior_head, head)) == (0, "")):
+        p7 = prior_head[:7]
+        prior_diff = os.path.join(record_dir, "%s..%s.diff" % (p7, head7))
+        write_diff(prior_diff, prior_head, head, p7, head7)
+    # 差分のファイルを読んだノードは、前の回の差分のファイルと今のものの中身が同じときだけ使い回す
+    # （変えたファイルの指紋で比べると、消したファイルで毎回掘り直し、PR から外したファイルを見落とす）
+    # 比べは git を 10 回ほど呼ぶので、差分のファイルを読んだノードがあるときだけ（unchanged でも、前の回の後に
+    # 来た指摘で近道を取らない回は使い回すので比べる）
+    if (then_ok and isinstance(pb, str) and pb and changemap.has_commit(pb)
+            and reads_diff(rec, top, record_dir)):
+        diff_same = diff_key(pb, prior_head) == diff_key(base, head)
+    return unchanged, prior_diff, diff_same
 
-    # 前の回の 1 本目の差分のファイルの名前。差分を読んだノードは、これだけを読んだときに使い回す（前の回の 2 本目の
-    # 差分は「その前の回の後に足されたもの」で、今の回には当てはまらない）
-    prior_run_diff = "%s..%s.diff" % (pb[:7], prior_head[:7]) if (then_ok and isinstance(pb, str) and pb) else None
-    reuse = (prior_reuse(rec, fingerprints, top, record_dir, diff_same and prior_run_diff)
-             if (rec is not None and then_ok and not old_shape) else None)
-    stage0_errors = []
+
+def _stage0(changed, base, head, base7, rule_list):
+    """段 0 の足し（決まりの文書の広げ・lines・deletedTests・identitySignals）。1 つが止まっても残りは出し、止まった訳は
+    stage0Errors に並べる。戻り値は prep の答えの同じ名前のキーの値。"""
+    errors = []
 
     def stage0(name, fn, empty):
         try:
             return fn()
         except Stop as e:
-            stage0_errors.append("%s: %s" % (name, e.message))
+            errors.append("%s: %s" % (name, e.message))
             return empty
 
     extra, rules_cut = stage0("rules", lambda: extra_rule_paths(changed, base, rule_list), ([], 0))
@@ -710,24 +761,8 @@ def prep(pr, prior, headless):
                    {"byClass": {c: {"added": 0, "deleted": 0, "files": 0} for c in CLASSES}, "testToImpl": None})
     deleted = stage0("deletedTests", lambda: deleted_tests(changed, base, head), {"files": [], "names": [], "uncounted": []})
     signals, signals_cut = stage0("identitySignals", lambda: identity_signals(base, head), ([], 0))
-    here = os.path.dirname(os.path.abspath(__file__))
-    script_path = os.path.abspath(os.path.join(here, "..", "workflows", "my-turn-dig.js"))
-    return {
-        "ok": True, "pr": pr, "repo": repo_name, "baseRef": base_ref, "remote": remote, "remoteMatched": remote_matched,
-        "base": base, "baseNote": base_note, "head": head, "base7": base7, "head7": head7,
-        "recordDir": record_dir, "record": os.path.join(record_dir, "%d.json" % pr),
-        "diff": diff_path, "priorDiff": prior_diff, "priorHead": prior_head,
-        "priorHeadMissing": prior_missing, "priorUnreadable": prior_unreadable, "unchanged": unchanged,
-        "diffSame": diff_same, "priorRunDiff": prior_run_diff,
-        "patchId": patch_id, "stat": stat_lines[-1] if stat_lines else "",
-        "commits": commits, "changed": changed, "excluded": excluded, "rules": rules, "rulesCut": rules_cut,
-        "lines": lines, "deletedTests": deleted, "identitySignals": signals, "identitySignalsCut": signals_cut,
-        "stage0Errors": stage0_errors,
-        "claudeMdChanged": any(p.rsplit("/", 1)[-1] == "CLAUDE.md" for p in changed),
-        "fingerprints": {p: file_state(f) for p, f in fingerprints.items()}, "priorReuse": reuse, "scriptPath": script_path,
-        # Workflow の写しの照合の段が打つもの（my-turn-dig.js の Quotes。run-python.sh で打つ --quotes --b64）
-        "quoteCheck": {"runPython": os.path.join(here, "run-python.sh"), "prep": os.path.abspath(__file__)},
-    }
+    return {"rules": rules, "rulesCut": rules_cut, "lines": lines, "deletedTests": deleted,
+            "identitySignals": signals, "identitySignalsCut": signals_cut, "stage0Errors": errors}
 
 
 def file_state(f):

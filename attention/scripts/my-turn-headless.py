@@ -213,26 +213,9 @@ def main(argv):
         print(json.dumps({"ok": False, "message": "args.json を読めないか、pr・workdir・prep.recordDir・prep.scriptPath が足りません"},
                          ensure_ascii=False))
         return 1
-    args["roles"] = {k: "my-turn-" + k for k in ROLE_KEYS}
-    # この台本を打つのは /attention:my-turn-deep の手順 9 だけなので、Workflow が受ける合図をここで渡す（タスク 839571）
-    args["caller"] = CALLER
-    os.makedirs(record_dir, exist_ok=True)
-    args_file = os.path.abspath(os.path.join(record_dir, "%s-args-headless.json" % pr))
-    with open(args_file, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(args, f, ensure_ascii=False, indent=2)
+    args_file = write_args(args, pr, record_dir)
     _, dropped = child_env(os.environ)  # dry-run で見せる分。認証は起動の直前に足す
-    argv_c = ["claude", "-p", PROMPT.format(args=args_file), "--model", "sonnet", "--output-format", "json",
-              "--max-budget-usd", str(a.budget_usd),
-              "--tools", "Read,Grep,Glob,Bash,Workflow,WebFetch,WebSearch", "--setting-sources", "",
-              "--disable-slash-commands", "--strict-mcp-config",
-              "--settings", '{"disableAllHooks":true}',
-              "--system-prompt", SYSTEM.format(args=args_file, script=script),
-              "--agents", json.dumps(agents(), ensure_ascii=False),
-              # Workflow の scriptPath は作業場か足したフォルダの下のファイルしか受けない。記録のフォルダも、
-              # worktree では作業場の外（clone の .git の下）にあるので足す（段が差分を読む）
-              "--add-dir", os.path.dirname(os.path.abspath(script)), "--add-dir", record_dir,
-              "--disallowedTools", *["Bash(%s)" % r for r in DENY_BASH],
-              "--permission-mode", "dontAsk", "--allowedTools", *allowed_tools(prep.get("quoteCheck"))]
+    argv_c = claude_argv(args_file, script, record_dir, a.budget_usd, prep.get("quoteCheck"))
     if a.dry_run:
         print(json.dumps({"argv": argv_c, "envDropped": dropped, "envAdded": ADD_ENV, "argsFile": args_file},
                          ensure_ascii=False))
@@ -252,6 +235,41 @@ def main(argv):
         print(json.dumps({"ok": False, "exit": -1, "output": out_path, "message": "claude を起動できません: %s" % e.strerror},
                          ensure_ascii=False))
         return 1
+    summary = summarize(rc, out_path, auth, args, pr, record_dir, a.budget_usd)
+    print(json.dumps(summary, ensure_ascii=False))
+    return 0 if summary["ok"] else 1
+
+
+def write_args(args, pr, record_dir):
+    """args に段ごとの役と起動の合図を足して、記録のフォルダの <PR>-args-headless.json に書く。戻り値はそのパス。"""
+    args["roles"] = {k: "my-turn-" + k for k in ROLE_KEYS}
+    # この台本を打つのは /attention:my-turn-deep の手順 9 だけなので、Workflow が受ける合図をここで渡す（タスク 839571）
+    args["caller"] = CALLER
+    os.makedirs(record_dir, exist_ok=True)
+    args_file = os.path.abspath(os.path.join(record_dir, "%s-args-headless.json" % pr))
+    with open(args_file, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(args, f, ensure_ascii=False, indent=2)
+    return args_file
+
+
+def claude_argv(args_file, script, record_dir, budget_usd, quote_check):
+    """裏の会話を起動する claude -p の引数。設定・フック・CLAUDE.md を渡さず、ツールを絞る。"""
+    return ["claude", "-p", PROMPT.format(args=args_file), "--model", "sonnet", "--output-format", "json",
+            "--max-budget-usd", str(budget_usd),
+            "--tools", "Read,Grep,Glob,Bash,Workflow,WebFetch,WebSearch", "--setting-sources", "",
+            "--disable-slash-commands", "--strict-mcp-config",
+            "--settings", '{"disableAllHooks":true}',
+            "--system-prompt", SYSTEM.format(args=args_file, script=script),
+            "--agents", json.dumps(agents(), ensure_ascii=False),
+            # Workflow の scriptPath は作業場か足したフォルダの下のファイルしか受けない。記録のフォルダも、
+            # worktree では作業場の外（clone の .git の下）にあるので足す（段が差分を読む）
+            "--add-dir", os.path.dirname(os.path.abspath(script)), "--add-dir", record_dir,
+            "--disallowedTools", *["Bash(%s)" % r for r in DENY_BASH],
+            "--permission-mode", "dontAsk", "--allowedTools", *allowed_tools(quote_check)]
+
+
+def summarize(rc, out_path, auth, args, pr, record_dir, budget_usd):
+    """裏の会話の出力を読み、材料を <PR>-materials.json に書いて、呼び手に返す 1 つの JSON を組む。"""
     try:
         with open(out_path, encoding="utf-8", errors="replace") as f:
             raw = f.read()
@@ -268,14 +286,13 @@ def main(argv):
     if out is None or auth_out:
         why = ("認証の失敗か使用枠の上限で止まった形です（出力の頭: %s）" % raw.strip()[:120]
                if auth_out else "claude の出力がないか、JSON ではありません（上限の額で止まった可能性）")
-        print(json.dumps({"ok": False, "exit": rc, "output": out_path, "auth": auth, "authFailed": auth_out,
-                          "message": "%s。%s を見てください" % (why, out_path)}, ensure_ascii=False))
-        return 1
+        return {"ok": False, "exit": rc, "output": out_path, "auth": auth, "authFailed": auth_out,
+                "message": "%s。%s を見てください" % (why, out_path)}
     val, note, record = build_materials(out.get("result"), (args.get("files") or {}).get("record"))
     if out.get("subtype") == "error_max_budget_usd":
         # 上限の額に当たると claude -p は裏の Workflow も止める。「Workflow が動かなかった」と取り違えさせない
         note = ("上限の額（--max-budget-usd %s ドル）で止まり、Workflow も止められました。--budget-usd を上げて回し直してください"
-                % a.budget_usd)
+                % budget_usd)
     materials = None
     if val is not None:
         materials = os.path.join(record_dir, "%s-materials.json" % pr)
@@ -289,8 +306,7 @@ def main(argv):
                "models": check_models(used, args.get("models"), val.get("counts") if isinstance(val, dict) else None)}
     if note:
         summary["message"] = note
-    print(json.dumps(summary, ensure_ascii=False))
-    return 0 if ok else 1
+    return summary
 
 
 if __name__ == "__main__":
