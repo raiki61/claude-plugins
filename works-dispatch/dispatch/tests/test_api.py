@@ -1,0 +1,347 @@
+"""受け口の層（api_core）と --board の /api/v1/ の道の試験。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3・7。"""
+
+import http.client
+import http.server
+import json
+import os
+import stat
+import tempfile
+import threading
+import types
+import unittest
+
+import api_core
+import board
+from nodes import deliver
+
+TID = "20261207-010203-abcdef"
+TID2 = "20261207-010204-123456"
+NID = "20261207-010205-fedcba"
+
+
+class Env(unittest.TestCase):
+    """XDG の置き場を一時のフォルダに向ける。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.env = {"XDG_STATE_HOME": os.path.join(self.tmp.name, "state"), "XDG_CONFIG_HOME": os.path.join(self.tmp.name, "config")}
+
+    def inbox(self, name="co"):
+        path = os.path.join(self.tmp.name, name, ".git", "company", "inbox")
+        os.makedirs(path, exist_ok=True)
+        return path
+
+
+class Tokens(Env):
+    def test_new_writes_only_the_hash_with_mode_600_and_who_finds_it(self):
+        path = api_core.tokens_path(self.env)
+        value = api_core.new_token(path, "memoria", "owner")
+        text = open(path, encoding="utf-8").read()
+        self.assertNotIn(value, text)
+        self.assertIn(api_core._hash(value), text)
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        self.assertEqual(api_core.Tokens(path).who(value), {"name": "memoria", "scope": "owner"})
+        self.assertIsNone(api_core.Tokens(path).who("wrong"))
+        self.assertIsNone(api_core.Tokens(path).who(""))
+
+    def test_refuses_local_bad_names_bad_scope_and_duplicates(self):
+        path = api_core.tokens_path(self.env)
+        for name, scope in (("local", "ask"), ("Bad", "ask"), ("a/b", "ask"), ("x" * 65, "ask"), ("muse", "admin")):
+            with self.assertRaises(ValueError):
+                api_core.new_token(path, name, scope)
+        api_core.new_token(path, "muse", "ask")
+        with self.assertRaises(ValueError):
+            api_core.new_token(path, "muse", "read")
+
+    def test_revoke_takes_effect_without_restart(self):
+        path = api_core.tokens_path(self.env)
+        value = api_core.new_token(path, "muse", "ask")
+        tokens = api_core.Tokens(path)
+        self.assertIsNotNone(tokens.who(value))
+        self.assertTrue(api_core.revoke_token(path, "muse"))
+        self.assertIsNone(tokens.who(value))
+        self.assertFalse(api_core.revoke_token(path, "muse"))
+
+    def test_scopes_are_ordered(self):
+        self.assertTrue(api_core.allowed("owner", "ask"))
+        self.assertTrue(api_core.allowed("ask", "read"))
+        self.assertFalse(api_core.allowed("ask", "owner"))
+        self.assertFalse(api_core.allowed("read", "ask"))
+
+
+class Reservations(Env):
+    def test_create_is_exclusive_and_update_replaces(self):
+        res = api_core.Reservations(os.path.join(self.tmp.name, "r"))
+        self.assertTrue(res.create(TID, {"id": TID, "state": "starting"}))
+        self.assertFalse(res.create(TID, {"id": TID, "state": "other"}))
+        self.assertEqual(res.read(TID)["state"], "starting")
+        res.update(TID, {"id": TID, "state": "sent"})
+        self.assertEqual(res.read(TID)["state"], "sent")
+        self.assertEqual([n for n in os.listdir(res.folder) if n.endswith(".tmp")], [])
+
+    def test_starting_with_a_dead_pid_turns_failed(self):
+        res = api_core.Reservations(os.path.join(self.tmp.name, "r"))
+        res.create(TID, {"id": TID, "state": "starting", "pid": 2 ** 22 + 12345})
+        self.assertEqual(res.live(TID)["state"], "failed")
+        res.create(TID2, {"id": TID2, "state": "starting", "pid": os.getpid()})
+        self.assertEqual(res.live(TID2)["state"], "starting")
+
+
+class Fake:
+    """値を返す入口の代わり。呼ばれた要求を覚え、決めた答えを返す。"""
+
+    def __init__(self, check=None, launch=None, note=None, settle=None):
+        self.calls = []
+        self.check = check or {"rc": 0, "said": "ok"}
+        self.launch = launch
+        self.note_answer = note or {"rc": 0, "said": "ok"}
+        self.settle_answer = settle or {"rc": 0, "said": "ok", "closed": 1}
+
+    def ask(self, req, check):
+        self.calls.append(("check" if check else "launch", req))
+        if check:
+            return self.check
+        return self.launch or {"rc": 0, "said": "ok", "id": req["id"]}
+
+    def note(self, req):
+        self.calls.append(("note", req))
+        return self.note_answer
+
+    def settle(self, req):
+        self.calls.append(("settle", req))
+        return self.settle_answer
+
+
+def core(env, fake, inbox_for=lambda i: None, spawn=None):
+    return api_core.Core(fake.ask, fake.note, fake.settle, inbox_for, now=lambda: 1800000000.0, env=env,
+                         spawn=spawn or (lambda f: f()))
+
+
+class AddTask(Env):
+    BODY = {"to": "claude-plugins", "title": "題", "text": "本文", "single": True, "id": TID}
+
+    def test_check_refusal_is_422_and_leaves_no_reservation(self):
+        fake = Fake(check={"rc": 2, "said": "止めた: 結び忘れ"})
+        c = core(self.env, fake)
+        code, got = c.add_task(dict(self.BODY), "memoria")
+        self.assertEqual((code, got["said"]), (422, "止めた: 結び忘れ"))
+        self.assertIsNone(c.res.read(TID))
+
+    def test_accepted_is_202_then_launch_writes_the_result(self):
+        fake = Fake()
+        pending = []
+        c = core(self.env, fake, spawn=pending.append)
+        code, got = c.add_task(dict(self.BODY), "memoria")
+        self.assertEqual((code, got), (202, {"id": TID, "state": "starting"}))
+        req = fake.calls[0][1]
+        self.assertEqual((req["boss"], req["via"], req["id"]), ("memoria", "api", TID))
+        self.assertEqual(c.res.read(TID)["state"], "starting")
+        pending[0]()
+        self.assertEqual(c.res.read(TID)["state"], "sent")
+
+    def test_same_id_same_body_returns_the_first_answer_even_when_failed(self):
+        fake = Fake(launch={"rc": 1, "said": "起動できない"})
+        c = core(self.env, fake)
+        c.add_task(dict(self.BODY), "memoria")
+        code, got = c.add_task(dict(self.BODY), "memoria")
+        self.assertEqual((code, got["state"]), (200, "failed"))
+        self.assertEqual([k for k, _ in fake.calls], ["check", "launch"])   # 2 度目は起動し直さない
+
+    def test_same_id_other_body_or_token_is_409(self):
+        c = core(self.env, Fake())
+        c.add_task(dict(self.BODY), "memoria")
+        self.assertEqual(c.add_task({**self.BODY, "text": "別"}, "memoria")[0], 409)
+        self.assertEqual(c.add_task(dict(self.BODY), "muse")[0], 409)
+
+    def test_held_points_get_at_the_running_task(self):
+        c = core(self.env, Fake(launch={"rc": 0, "said": "同じ中身", "id": TID2}))
+        c.add_task(dict(self.BODY), "memoria")
+        self.assertEqual(c.res.read(TID)["held"], TID2)
+        view = {"tasks": {TID2: {"id": TID2, "children": [], "lease": None}}}
+        code, got = c.task_view(view, TID, now=0)
+        self.assertEqual((code, got["requested"], got["task"]["id"]), (200, TID, TID2))
+
+    def test_bad_fields_are_400(self):
+        c = core(self.env, Fake())
+        for bad in ({"to": "x", "title": "t"}, {**self.BODY, "title": "a\nb"}, {**self.BODY, "id": "x"},
+                    {**self.BODY, "assignee": "noslash"}, {**self.BODY, "single": "yes"}):
+            self.assertEqual(c.add_task(bad, "memoria")[0], 400, bad)
+
+
+class AddNote(Env):
+    def test_starting_target_is_503_with_retry_after(self):
+        c = core(self.env, Fake())
+        c.res.create(TID, {"kind": "ask", "id": TID, "state": "starting", "pid": os.getpid()})
+        code, got = c.add_note(TID, {"text": "足し"}, "memoria")
+        self.assertEqual((code, got["retry_after"]), (503, api_core.RETRY_AFTER))
+
+    def test_held_target_redirects_the_note(self):
+        fake = Fake()
+        c = core(self.env, fake)
+        c.res.create(TID, {"kind": "ask", "id": TID, "state": "held", "held": TID2})
+        code, got = c.add_note(TID, {"text": "足し"}, "memoria")
+        self.assertEqual((code, got["task"], fake.calls[0][1]["task"]), (200, TID2, TID2))
+
+    def test_resend_with_the_same_note_id_returns_the_first_answer(self):
+        fake = Fake()
+        c = core(self.env, fake)
+        first = c.add_note(TID, {"text": "足し", "id": NID}, "memoria")
+        again = c.add_note(TID, {"text": "足し", "id": NID}, "memoria")
+        self.assertEqual(first, again)
+        self.assertEqual(len([k for k, _ in fake.calls if k == "note"]), 1)
+        self.assertEqual(c.add_note(TID, {"text": "違う", "id": NID}, "memoria")[0], 409)
+
+    def test_reserved_but_unanswered_note_found_in_the_log_is_not_added_twice(self):
+        inbox = self.inbox()
+        deliver.log(inbox, {"id": NID, "kind": "note", "ask": TID, "at": 1.0})
+        fake = Fake()
+        c = core(self.env, fake, inbox_for=lambda i: (inbox, inbox))
+        dig = api_core._digest({"task": TID, "text": "足し"}, "memoria")
+        c.res.create(NID, {"kind": "note", "id": NID, "task": TID, "digest": dig})
+        self.assertEqual(c.add_note(TID, {"text": "足し", "id": NID}, "memoria")[0], 200)
+        self.assertEqual(fake.calls, [])
+
+    def test_refused_note_is_422(self):
+        c = core(self.env, Fake(note={"rc": 2, "said": "止めた: もう結果報告した"}))
+        self.assertEqual(c.add_note(TID, {"text": "足し"}, "memoria")[0], 422)
+
+
+class Settle(Env):
+    def test_already_closed_is_200_with_already(self):
+        c = core(self.env, Fake(settle={"rc": 0, "said": "もう閉じている", "already": True, "closed": 0}))
+        code, got = c.settle("abcdef#1", {}, "memoria")
+        self.assertEqual((code, got["already"]), (200, True))
+
+    def test_bad_question_id_is_400(self):
+        self.assertEqual(core(self.env, Fake()).settle("../x", {}, "memoria")[0], 400)
+
+
+class Claim(Env):
+    def setUp(self):
+        super().setUp()
+        self.box = self.inbox()
+        deliver.log(self.box, {"id": TID, "kind": "ask", "at": 1.0, "status": "sent", "title": "t",
+                               "to": {"company": "co", "name": "dept"}, "from": {"name": "memoria"}})
+        self.now = [1000.0]
+        self.c = api_core.Core(None, None, None, lambda i: (self.box, self.box) if i == TID else None, now=lambda: self.now[0], env=self.env)
+
+    def test_acquire_heartbeat_release_write_claim_rows(self):
+        code, got = self.c.claim("acquire", TID, "memoria", "phone")
+        self.assertEqual((code, got["lease"]["claimant"], got["lease"]["fence"]), (200, "memoria/phone", 1))
+        self.assertEqual(self.c.claim("acquire", TID, "muse", "ai")[0], 409)
+        self.now[0] += 10
+        self.assertEqual(self.c.claim("renew", TID, "memoria", "phone", fence=1)[0], 200)
+        self.assertEqual(self.c.claim("release", TID, "memoria", "phone", fence=1)[0], 200)
+        rows = [r for r in deliver.records(self.box) if r.get("kind") == "claim"]
+        self.assertEqual([r["op"] for r in rows], ["acquire", "renew", "release"])
+        self.assertTrue(all(r["id"] == TID and r["from"] == {"name": "memoria"} and r["via"] == "api" for r in rows))
+
+    def test_unknown_task_is_404_and_bad_input_is_400(self):
+        self.assertEqual(self.c.claim("acquire", TID2, "memoria", "phone")[0], 404)
+        self.assertEqual(self.c.claim("acquire", TID, "memoria", "Bad/Name")[0], 400)
+        self.assertEqual(self.c.claim("renew", TID, "memoria", "phone")[0], 400)   # fence の書き忘れ
+
+    def test_public_task_hides_an_expired_lease(self):
+        t = {"id": TID, "lease": {"claimant": "memoria/phone", "lease_expires_at": 10.0, "ttl_seconds": 300, "fence": 1}}
+        self.assertIsNotNone(api_core.public_task(t, 9.0)["lease"])
+        self.assertIsNone(api_core.public_task(t, 10.0)["lease"])
+
+
+class Routes(Env):
+    """--board の /api/v1/ の道（受け口の層は偽物）。"""
+
+    def setUp(self):
+        super().setUp()
+        path = api_core.tokens_path(self.env)
+        self.owner = api_core.new_token(path, "memoria", "owner")
+        self.reader = api_core.new_token(path, "viewer", "read")
+        self.seen = []
+        fake_core = types.SimpleNamespace(
+            add_task=lambda body, who: (self.seen.append(("add", body, who)) or (202, {"id": TID, "state": "starting"})),
+            add_note=lambda tid, body, who: (200, {"id": NID, "task": tid}),
+            settle=lambda qid, body, who: (self.seen.append(("settle", qid)) or (200, {"question": qid, "already": False, "closed": 1})),
+            claim=lambda op, tid, prefix, claimant, ttl, fence: (self.seen.append(("claim", op, prefix, claimant)) or (200, {"lease": None})),
+            task_view=lambda view, tid, now: (404, {"reason": "not_found"}))
+        snap = types.SimpleNamespace(fresh=lambda: (b"{}", 1), view={"schema": 1, "tasks": {}, "roots": []}, qs=[],
+                                     cond=threading.Condition())
+        api = {"core": fake_core, "tokens": api_core.Tokens(path), "fails": board.Fails(pause=lambda s: None)}
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), board.handler(snap, b"<html></html>", api))
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def call(self, method, path, token=None, body=None, kind="application/json", host="localhost"):
+        c = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=5)
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        headers = {"Host": host}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        if data is not None:
+            headers["Content-Type"] = kind
+        c.request(method, path, body=data, headers=headers)
+        r = c.getresponse()
+        got = r.status, json.loads(r.read() or b"null"), dict(r.getheaders())
+        c.close()
+        return got
+
+    def test_no_or_wrong_token_is_401(self):
+        self.assertEqual(self.call("GET", "/api/v1/tasks")[0], 401)
+        self.assertEqual(self.call("GET", "/api/v1/tasks", token="nope")[0], 401)
+
+    def test_read_scope_reads_but_cannot_write(self):
+        self.assertEqual(self.call("GET", "/api/v1/tasks", token=self.reader)[0], 200)
+        self.assertEqual(self.call("POST", "/api/v1/tasks", token=self.reader, body={})[0], 403)
+
+    def test_owner_posts_a_task_and_settles(self):
+        code, got, _ = self.call("POST", "/api/v1/tasks", token=self.owner, body={"to": "x", "title": "t", "text": ""})
+        self.assertEqual((code, got["id"]), (202, TID))
+        self.assertEqual(self.seen[0][2], "memoria")
+        self.assertEqual(self.call("POST", "/api/v1/questions/abcdef%231/settle", token=self.owner, body={})[0], 200)
+        self.assertIn(("settle", "abcdef#1"), self.seen)
+
+    def test_claim_route_maps_the_verb_and_prefixes_the_token_name(self):
+        self.assertEqual(self.call("POST", f"/api/v1/tasks/{TID}/heartbeat", token=self.owner, body={"claimant": "phone", "fence": 1})[0], 200)
+        self.assertIn(("claim", "renew", "memoria", "phone"), self.seen)
+
+    def test_post_checks_content_type_and_json(self):
+        self.assertEqual(self.call("POST", "/api/v1/tasks", token=self.owner, body={}, kind="text/plain")[0], 415)
+        c = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=5)
+        c.request("POST", "/api/v1/tasks", body=b"{x", headers={"Host": "localhost", "Content-Type": "application/json",
+                                                                 "Authorization": f"Bearer {self.owner}"})
+        self.assertEqual(c.getresponse().status, 400)
+        c.close()
+
+    def test_foreign_host_is_refused_and_no_cors_header(self):
+        self.assertEqual(self.call("GET", "/api/v1/tasks", token=self.owner, host="evil.example")[0], 403)
+        _, _, headers = self.call("GET", "/api/v1/tasks", token=self.owner)
+        self.assertNotIn("Access-Control-Allow-Origin", headers)
+
+    def test_unknown_api_path_is_404(self):
+        self.assertEqual(self.call("GET", "/api/v1/nope", token=self.owner)[0], 404)
+
+
+class Entries(unittest.TestCase):
+    """dispatch.py の値を返す入口が、CLI と同じコマンドを、会話の id を外した環境で打つこと。"""
+
+    def test_ask_runs_the_cli_with_front_matter_and_without_the_session(self):
+        import dispatch
+        seen = {}
+
+        def run(cmd, **kw):
+            seen["cmd"], seen["env"] = cmd, kw["env"]
+            return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
+        ask, note, settle = dispatch._api_entries("/x", env={"CLAUDE_CODE_SESSION_ID": "s", "HOME": "/h"}, run=run)
+        got = ask({"to": "co", "title": "題 \"q\"", "text": "本文", "boss": "memoria", "via": "api", "id": TID, "single": True}, True)
+        self.assertEqual(got["rc"], 0)
+        self.assertNotIn("CLAUDE_CODE_SESSION_ID", seen["env"])
+        cmd = seen["cmd"]
+        self.assertIn("--dry-run", cmd)
+        self.assertIn("--single", cmd)
+        text = cmd[cmd.index("--text") + 1]
+        self.assertTrue(text.startswith('+++\ntitle = "題 \\"q\\""\n+++\n'))
+        self.assertEqual(cmd[cmd.index("--id") + 1], TID)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,6 +17,8 @@ Marten の Live の射影）。行の形・種類・つなぎ方の決まりは 
   ログに無いため）。
 - 開いているか（open）: 自分が終わっていないか、子か続きのどれかが開いているか、続きのリマインダーが閉じていない。届かなかったタスク（failed）は、打った会話がその場で
   知るので、開いている物に数えない。
+- 取り（lease）: claim の行から、タスクを期限つきで受け持つ取り手（taskcore/claim.lease_of）。期限の切れた物も残し、生きているかは読む側が
+  今の時刻と比べる。閉じたタスク（states.is_open が偽）は持たない。横取りを防ぐ assignee は、そのタスク番号の最初の ask の行の物だけ。
 """
 
 import html
@@ -24,7 +26,7 @@ import json
 import os
 import re
 
-from taskcore import questions, states
+from taskcore import claim, questions, states
 
 SCHEMA = 1
 
@@ -101,6 +103,9 @@ KINDS = {
                           # 1 つのタスクについては一番新しい行が効く。タスクの状態は変えない。taskcore/area.links）
     "handover": None,     # 部署か窓口の受け持ちをほかの部署へ移した（--handover。status は started と done。nodes/handover.py）。
                           # 移すときに写し直した知らせの行は、元の行の種類のまま handover に引き継ぎの id、copied に元の行の鍵を持つ
+    "claim": None,        # タスクを期限つきで取った・延ばした・外した（op が acquire・renew・release。id がタスク、claimant が取り手の名前の全体、
+                          # fence が lease の番号。taskcore/claim）。延ばしのたびにタスクの更新の時刻を進めないよう、どのタスクにも結ばず、
+                          # build の別の走査で id からタスクの lease だけを組み立てる
 }
 
 SHORT_ID = re.compile(r"(?<![0-9a-f-])[0-9a-f]{6}(?![0-9a-f])")
@@ -349,6 +354,10 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
         if title_of and t["file"] and not t["title"]:
             t["title"] = title_of(t["file"])   # 題のフィールドの無い古いタスクの行は、本文のファイルから読む
         t.pop("_row", None)
+    # 取り（lease）: claim の行を id でタスクに結ぶ別の走査（KINDS で結ぶと updated が進む）。閉じたタスクは lease を持たない
+    got = claim.leases(rows, {i: t["assignee"] for i, t in tasks.items()})
+    for i, t in tasks.items():
+        t["lease"] = got.get(i) if states.is_open(t["state"]) else None
     live = _open(tasks, rems, questions.asking(rows))
     for i, t in tasks.items():
         t["open"] = live[i]
@@ -361,7 +370,7 @@ def _task(i, row, sender, to):
     return {"id": i, "title": row.get("title"), "state": None, "created": row.get("at"), "updated": row.get("at"), "parent": None,
             "parent_by": None, "children": [], "follows": [], "reminders": [], "questions": [], "notes": 0, "from": sender,
             "to": {"company": to.get("company"), "name": to.get("name")}, "file": row.get("file"), "why": None, "closed": None,
-            "_row": row}
+            "assignee": row.get("assignee") if isinstance(row.get("assignee"), str) else None, "lease": None, "_row": row}
 
 
 def _link(tasks, parent, child, by):

@@ -85,11 +85,52 @@ From setting up one department and asking it something, until the summary comes 
 
 Other uses (opening the PRs where it is your turn [your own PRs where it is your turn to fix, and PRs where it is your turn to review], how to write accounts, per-role settings, herdr's appearance) are in [SKILL.md](skills/dispatch/SKILL.md) and the separate files it points to by topic (`skills/dispatch/references/`).
 
+## Keep the board running and get phone notifications
+
+`--board` can push a short notice to your phone through [ntfy](https://docs.ntfy.sh/) when an owner question opens (ntfy priority 5, 4, or 3 for severity P0, P1, or P2), a request fails (4), a request under an owner goal delivers (2), or a request that came in through the API delivers (3). Other deliveries are not sent. Notices go out only while `--board` runs, so run it as a systemd user service:
+
+```ini
+# ~/.config/systemd/user/works-dispatch-board.service
+[Unit]
+Description=works-dispatch board
+
+[Service]
+WorkingDirectory=/path/to/the/company/main/clone
+ExecStart=/usr/bin/python3 /path/to/works-dispatch/dispatch/dispatch.py --board
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now works-dispatch-board
+loginctl enable-linger "$USER"   # keep user services running after you log out
+```
+
+`WorkingDirectory` is the company's main clone (where the front desk runs). `ExecStart` points to the installed plugin's `dispatch/dispatch.py`; after the plugin updates, change the path and run `systemctl --user restart works-dispatch-board`.
+
+Notifications are off until `~/.config/works-dispatch/notify.toml` (under `XDG_CONFIG_HOME` if set) exists with `base` and `topic`:
+
+```toml
+base = "https://ntfy.example.ts.net"   # the ntfy server; the NTFY_BASE environment variable overrides it
+topic = "works-k3v9q2xr7m"
+token = "tk_..."                        # optional: access token of a ntfy user that may only write to this topic
+# click_base = "https://machine.tailnet.ts.net"   # optional: adds a Click link to the board page; leave unset for now
+```
+
+- Privacy: a notice carries only the event kind and the last 6 characters of the request number (for example 「問い 1 件（P0）: 2284f6」, "1 question (P0)"). Request titles, question text, and summaries are never sent, and the token is never printed.
+- Recommended server: your own ntfy behind Tailscale Serve, with `auth-default-access = deny-all`, one ntfy user that can only write the topic (for `token`), and another that can only read it (for the phone).
+- The public ntfy.sh works too, but anyone who knows the topic name can read it: use a long random topic and leave `click_base` unset (it would reveal your tailnet name; the board drops it for ntfy.sh). `click_base` is meant only for a self-hosted ntfy behind Tailscale Serve, and the Serve-facing board port it would open is not built yet.
+- What was sent is kept in `~/.local/state/works-dispatch/notify-sent.jsonl` (under `XDG_STATE_HOME` if set), shared by every `--board`, so a restart or a second board does not send the same event twice. The first time, everything already open is recorded without sending. After 3 failed sends in a row the board stops sending and tries one notice every 10 minutes; when more than 5 notices wait, it sends one summary instead. `http://localhost:8790/health` shows the state under `notify` (`enabled`, `stopped`, `failures`, `pending`, `last_error`, `next_try`).
+
 ## More detail
 
 - [docs/prerequisites.md](docs/prerequisites.md): the requirements and why each is needed.
 - [docs/land.md](docs/land.md): the rules for merging a department's work into the mainline (`--land` and the company shape's `[land]`).
 - [docs/rent-effect.md](docs/rent-effect.md): how `--rent-effect` measures what the rent-or-buy judgments saved, and what it cannot measure.
+- [docs/api.md](docs/api.md): the HTTP API under `/api/v1/` on the `--board` port (tokens, adding requests and notes, settling owner questions, claiming a request with a lease), and how to check Tailscale Serve before the Serve port is built.
 - [docs/glossary.md](docs/glossary.md): the Japanese terms that the board, the command output, and the docs share (タスク for a request, 結果報告 for a delivery, ログ for the ledger, and so on), the old terms they replaced, and why the flag names and the ledger keys stay as they are.
 - [docs/internals.md](docs/internals.md): the internal structure (nodes, interfaces to the outside, guards D1–D8, tests). For people who modify it.
 - [docs/observed.md](docs/observed.md): a record of how herdr, Claude Code, and others behave, tested and confirmed by hand.

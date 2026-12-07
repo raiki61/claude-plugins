@@ -202,13 +202,38 @@ class Holders(unittest.TestCase):
 
     def test_questions_are_rendered_for_the_summary_and_the_ledger(self):
         qs = [{"question": "どれを採るか", "holder": "owner:choose"}, {"question": "測る", "holder": "20261018-120448-b6778d"}]
-        self.assertEqual(deliver.render_open(qs), "- どれを採るか 担当者: 持ち主（価値で選ぶ）\n- 測る 担当者: 20261018-120448-b6778d")
+        self.assertEqual(deliver.render_open(qs), "- どれを採るか [severity: P2] 担当者: 持ち主（価値で選ぶ）\n- 測る 担当者: 20261018-120448-b6778d")
         self.assertEqual(deliver.render_open([]), "なし")
-        self.assertEqual(deliver.holders_of(qs), [{"holder": "持ち主（価値で選ぶ）", "ask": None},
+        self.assertEqual(deliver.holders_of(qs), [{"holder": "持ち主（価値で選ぶ）", "ask": None, "severity": "P2"},
                                                   {"holder": "20261018-120448-b6778d", "ask": "20261018-120448-b6778d"}])
         # 描いた字は、頭書きの無い古い要約の読み手（--todo の古い行と my_notes の結果報告のゲート）でも同じ担当者に読める
         self.assertEqual(deliver.open_holders(deliver.render_open(qs)), deliver.holders_of(qs))
         self.assertEqual(deliver.open_holders(deliver.render_open([])), [])
+
+    def test_severity_is_carried_into_holders_and_the_summary_for_owner_questions_only(self):
+        qs = [{"question": "止まる", "holder": "owner:choose", "severity": "P0"},
+              {"question": "確かめる", "holder": "owner:confirm", "severity": "P1", "of": "738b1a#1"},
+              {"question": "部署で追う", "holder": "20261018-120448-b6778d", "severity": "P0"}]
+        self.assertEqual([h.get("severity") for h in deliver.holders_of(qs)], ["P0", "P1", None])
+        self.assertEqual(deliver.holders_of(qs[:1] + [{"question": "x", "holder": "owner:choose", "severity": "P9"}])[1]["severity"], "P2")
+        text = deliver.render_open(qs)
+        self.assertEqual(text.splitlines()[0], "- 止まる [severity: P0] 担当者: 持ち主（価値で選ぶ）")
+        self.assertEqual(text.splitlines()[1], "- 確かめる（元の問い: 738b1a#1） [severity: P1] 担当者: 持ち主（確認してからやる）")
+        self.assertEqual(text.splitlines()[2], "- 部署で追う 担当者: 20261018-120448-b6778d")   # 持ち主の問いでなければ書かない
+        self.assertEqual(deliver.open_holders(text), deliver.holders_of(qs[:2] + [{**qs[2], "severity": None}]))
+
+    def test_the_delivery_check_refuses_a_severity_outside_p0_to_p2(self):
+        for good in ("P0", "P1", "P2"):
+            q = {"question": "選ぶ", "holder": "owner:choose", "severity": good}
+            self.assertEqual(deliver.front_problems({"open": [q]}, deliver.DELIVER_FIELDS), [], good)
+        self.assertEqual(deliver.front_problems({"open": [{"question": "選ぶ", "holder": "owner:choose"}]}, deliver.DELIVER_FIELDS), [])
+        for bad in ("P3", "p0", "", 0, ["P0"]):
+            got = deliver.front_problems({"open": [{"question": "選ぶ", "holder": "owner:choose", "severity": bad}]}, deliver.DELIVER_FIELDS)
+            self.assertEqual(len(got), 1, bad)
+            self.assertIn("severity は P0・P1・P2", got[0])
+        # タスクの頭書き（ASK_FIELDS）では severity は使えない（of と同じく結果報告だけ）
+        got = deliver.front_problems({"open": [{"question": "選ぶ", "holder": "owner:choose", "severity": "P0"}]}, deliver.ASK_FIELDS)
+        self.assertIn("知らないフィールド「severity」", got[0])
 
     def test_of_is_only_for_owner_questions_in_a_delivery(self):
         q = {"question": "選ぶ", "holder": "owner:choose", "of": "738b1a#1"}

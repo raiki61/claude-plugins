@@ -12,12 +12,21 @@
           "kind": {"type": "string", "enum": ["ask", "queued", "handed", "held", "taken", "reordered", "withdrawn", "forwarded", "deliver",
                                               "note", "say", "waiting", "resumed", "nudged", "knot", "start", "moved", "followed", "keepalive", "compact", "hopped", "retired", "retiring", "call", "miss",
                                               "remind", "reminded", "remind-done", "goal", "goal_update", "goal_link", "area", "area_link", "handover",
-                                              "settled"]},
+                                              "settled", "claim"]},
           "id": {"type": ["string", "null"]},
           "at": {"type": "number"},
           "status": {"type": ["string", "null"]},
           "cause": {"type": ["string", "null"]},
           "cause_boss": {"type": "object"},
+          "from": {"type": ["object", "string", "null"],
+                   "properties": {"name": {"type": ["string", "null"], "description": "打った側の名前。API から来た行と claim の行はトークンに結んだ名前（CLI と stdio の MCP は local）。settled の行は session・place に加えて持つ"}}},
+          "via": {"type": "string", "enum": ["api", "mcp"], "description": "API か stdio の MCP から来た行の入口（from の中でなく行の直下）"},
+          "assignee": {"type": "string", "description": "ask の行の横取りの防止: 取れる取り手の名前の全体（<トークンの名前>/<名前> か local/<名前>）。効くのはそのタスク番号の最初の ask の行の物だけ"},
+          "op": {"type": "string", "enum": ["acquire", "renew", "release"], "description": "claim の行の操作（取る・延ばす・外す）"},
+          "claimant": {"type": "string", "description": "claim の行の取り手の名前の全体（<トークンの名前>/<名前> か local/<名前>）"},
+          "lease_expires_at": {"type": "number", "description": "claim の行（acquire と renew）の期限。at に ttl_seconds を足した時刻"},
+          "ttl_seconds": {"type": "integer", "description": "claim の行（acquire と renew）の期限の長さ（秒。60〜3600）"},
+          "fence": {"type": "integer", "description": "claim の行の lease の番号（タスクごとに acquire のたびに 1 ずつ増える）"},
           "causes": {"type": "array", "items": {"type": "string"}},
           "ask": {"type": ["string", "null"]},
           "deliver": {"type": "string"},
@@ -49,7 +58,8 @@
               "type": "object",
               "required": ["holder", "ask"],
               "properties": {"holder": {"type": "string"}, "ask": {"type": ["string", "null"]},
-                             "of": {"type": "string", "description": "上へ写して返した持ち主の問いの元（束の id。元の問いの「結果報告の番号#番号」）。--deliver が [[open]] の of から引いて書く"}}
+                             "of": {"type": "string", "description": "上へ写して返した持ち主の問いの元（束の id。元の問いの「結果報告の番号#番号」）。--deliver が [[open]] の of から引いて書く"},
+                             "severity": {"enum": ["P0", "P1", "P2"], "description": "持ち主の問い（owner:choose・owner:confirm）の重大度。P0 は部署が止まっていて答えまで進めない物、P1 は今日中に答えが要る物、P2 はそれ以外。持ち主の問いにだけ付け、無い古い行は P2 と読む"}}
             }
           }
         }
