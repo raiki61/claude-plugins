@@ -365,86 +365,104 @@ def pr_balls(pr):
 
 def formal_rows(pr):
     """形式上の状態の行。持ち主の分は作者の名義で積み、pr_balls が持ち主へ写す。"""
-    author = login(pr["author"])
-    created = pr["createdAt"]
-    events = pr["timelineItems"]["nodes"]
-
-    def last_event(kind):
-        return latest(e["createdAt"] for e in events if e["__typename"] == kind)
-
-    # 持ち主の側がレビューコメントに返信すると、その人の名義の COMMENTED レビューができる。それを
-    # 「人のレビュー」に数えると、誰にも頼んでいない PR が rerequest に化ける
-    side = owner_side(pr)
-    reviews = [r for r in pr["reviews"]["nodes"] if login(r["author"]) not in side]
-
-    def last_review(pred):
-        return latest(r["submittedAt"] for r in reviews if pred(r))
-
-    rows = []
+    f = _Formal(pr)
     # draft は形式上の状態だけを止める。会話と assignee の行は pr_balls が別に積む——作者が下書きに
     # 戻しても、人が付けた未解決の指摘は生きたままで、返すターンは消えない（実測 2026-08-23・
     # IL-SW-AI/guided-resolver #1308: draft のため、作者が返すターンの 21 スレッドが誰の一覧にも出ていなかった）。
     # draft の間に出たレビュー依頼（counted_requests）は依頼先の review の行にする。作者の行は draft のまま——
     # ready for review にするのは作者にしかできず、作者も手を止めていない（#2233 は「コードは後から足す」）
     if pr["isDraft"]:
-        draft = [(author, "draft", last_event("ConvertToDraftEvent") or created)]
-        return draft + [(who, "review", requested_at(pr, who) or created) for who in counted_requests(pr)]
+        draft = [(f.author, "draft", f.last_event("ConvertToDraftEvent") or f.created)]
+        return draft + [(who, "review", requested_at(pr, who) or f.created) for who in counted_requests(pr)]
 
-    red = red_checks(pr)
-    if red:
-        since = latest(c.get("completedAt") or c.get("createdAt") for c in red)
-        rows.append((author, "ci_red", since or head_commit(pr)["committedDate"]))
-    elif turn.owes_change_requests(pr):
-        since = last_review(lambda r: r["state"] == "CHANGES_REQUESTED")
-        rows.append((author, "changes_requested", since or created))
-
-    pending = []
-    for rq in pr["reviewRequests"]["nodes"]:
-        who = reviewer(rq["requestedReviewer"])
-        if who is None:
-            continue
-        asked = requested_at(pr, who)
-        pending.append(asked or created)
-        rows.append((who, "review", asked or created))
+    rows = f.blocking_rows()
+    pending, review_rows = f.request_rows()
+    rows += review_rows
 
     # 形式上の状態（依頼が残っていなければ持ち主のターン）。CI 赤・指摘対応があればそちらが持ち主の行
     if not pending and not rows:
-        if pr["reviewDecision"] == "APPROVED":
-            rows.append((author, "merge", last_review(lambda r: r["state"] == "APPROVED") or created))
-        # reviewDecision はレビューが 1 件もない間 null で、Bot の COMMENTED が 1 件付いた
-        # 瞬間に REVIEW_REQUIRED になる（実測 2026-08-23・IL-SW-AI/guided-resolver: レビュー 0 件の
-        # #1478 は null、Copilot の COMMENTED だけ付いた #1476 は REVIEW_REQUIRED）。null を
-        # unclassified に落とすと、立てたばかりの PR が unrequested ではなく最上段に出る
-        # 種別と、どのレビューを数えるかは /catchup と同じ turn.request_kind で決める
-        elif pr["reviewDecision"] in ("REVIEW_REQUIRED", None, ""):
-            asked = latest(
-                e["createdAt"]
-                for e in events
-                if e["__typename"] == "ReviewRequestedEvent"
-                and reviewer(e.get("requestedReviewer"))
-            )
-            kind = turn.request_kind(pr, pr["reviews"]["nodes"], asked)
-            if kind == "rerequest":
-                human = latest(r["submittedAt"] for r in turn.reviews_by_others(pr, pr["reviews"]["nodes"]))
-                rows.append((author, kind, human))
-            elif kind == "review_requested":
-                rows.append((author, kind, asked))
-            else:
-                # 誰にも頼んでいない PR には待たせている相手がいない。作成日から数えると、書きかけを
-                # 寝かせた期間まで「待ち」に入る（実測: #1276 は作成 21 日前・最後の push は 3 日前で、
-                # 21 日と出ると放置に見える）。最後に動かした日から数えて、本当に止まった分だけ伸ばす
-                moved = latest((last_event("ReadyForReviewEvent"), head_commit(pr)["committedDate"], created))
-                rows.append((author, "unrequested", moved))
-        else:
-            rows.append((author, "unclassified", created))
+        rows.append(f.owner_row())
 
     # 依頼が生きている間、上の分岐は持ち主に 1 行も積まない。そのままだと open な PR が持ち主の
     # どの段にも出ず、一覧から丸ごと消える（実測 2026-08-26・IL-SW-AI/guided-resolver
     # #1413 #1492 #1494: 依頼を出した瞬間に作者の一覧から落ち、出したこと自体が見えなくなった）。
     # 他の行があれば pr_balls が外す
     if pending:
-        rows.append((author, "awaiting_review", latest(pending) or created))
+        rows.append((f.author, "awaiting_review", latest(pending) or f.created))
     return rows
+
+
+class _Formal:
+    """formal_rows の 1 件の PR。作者・作成日時・出来事と、持ち主の側を除いたレビューを持ち、行の種類ごとの段を出す。"""
+
+    def __init__(self, pr):
+        self.pr = pr
+        self.author = login(pr["author"])
+        self.created = pr["createdAt"]
+        self.events = pr["timelineItems"]["nodes"]
+        # 持ち主の側がレビューコメントに返信すると、その人の名義の COMMENTED レビューができる。それを
+        # 「人のレビュー」に数えると、誰にも頼んでいない PR が rerequest に化ける
+        side = owner_side(pr)
+        self.reviews = [r for r in pr["reviews"]["nodes"] if login(r["author"]) not in side]
+
+    def last_event(self, kind):
+        return latest(e["createdAt"] for e in self.events if e["__typename"] == kind)
+
+    def last_review(self, pred):
+        return latest(r["submittedAt"] for r in self.reviews if pred(r))
+
+    def blocking_rows(self):
+        """作者が止めている行: CI の赤か、要修正のレビューへの対応（CI の赤が先）。無ければ []。"""
+        pr = self.pr
+        red = red_checks(pr)
+        if red:
+            since = latest(c.get("completedAt") or c.get("createdAt") for c in red)
+            return [(self.author, "ci_red", since or head_commit(pr)["committedDate"])]
+        if turn.owes_change_requests(pr):
+            since = self.last_review(lambda r: r["state"] == "CHANGES_REQUESTED")
+            return [(self.author, "changes_requested", since or self.created)]
+        return []
+
+    def request_rows(self):
+        """残っているレビュー依頼の、依頼先の review の行。戻り値は (依頼の日時の列, 行)。"""
+        pending, rows = [], []
+        for rq in self.pr["reviewRequests"]["nodes"]:
+            who = reviewer(rq["requestedReviewer"])
+            if who is None:
+                continue
+            asked = requested_at(self.pr, who)
+            pending.append(asked or self.created)
+            rows.append((who, "review", asked or self.created))
+        return pending, rows
+
+    def owner_row(self):
+        """依頼も止めている物も無いときの、持ち主（作者の名義）の 1 行: merge・rerequest・review_requested・unrequested・unclassified。"""
+        pr, author, created = self.pr, self.author, self.created
+        if pr["reviewDecision"] == "APPROVED":
+            return author, "merge", self.last_review(lambda r: r["state"] == "APPROVED") or created
+        # reviewDecision はレビューが 1 件もない間 null で、Bot の COMMENTED が 1 件付いた
+        # 瞬間に REVIEW_REQUIRED になる（実測 2026-08-23・IL-SW-AI/guided-resolver: レビュー 0 件の
+        # #1478 は null、Copilot の COMMENTED だけ付いた #1476 は REVIEW_REQUIRED）。null を
+        # unclassified に落とすと、立てたばかりの PR が unrequested ではなく最上段に出る
+        # 種別と、どのレビューを数えるかは /catchup と同じ turn.request_kind で決める
+        if pr["reviewDecision"] not in ("REVIEW_REQUIRED", None, ""):
+            return author, "unclassified", created
+        asked = latest(
+            e["createdAt"]
+            for e in self.events
+            if e["__typename"] == "ReviewRequestedEvent"
+            and reviewer(e.get("requestedReviewer"))
+        )
+        kind = turn.request_kind(pr, pr["reviews"]["nodes"], asked)
+        if kind == "rerequest":
+            return author, kind, latest(r["submittedAt"] for r in turn.reviews_by_others(pr, pr["reviews"]["nodes"]))
+        if kind == "review_requested":
+            return author, kind, asked
+        # 誰にも頼んでいない PR には待たせている相手がいない。作成日から数えると、書きかけを
+        # 寝かせた期間まで「待ち」に入る（実測: #1276 は作成 21 日前・最後の push は 3 日前で、
+        # 21 日と出ると放置に見える）。最後に動かした日から数えて、本当に止まった分だけ伸ばす
+        moved = latest((self.last_event("ReadyForReviewEvent"), head_commit(pr)["committedDate"], created))
+        return author, "unrequested", moved
 
 
 def requested_at(pr, who):

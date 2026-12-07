@@ -109,20 +109,37 @@ def collect_events(node, me, my_email=""):
     混ぜない——この件の状態を変えないのに表示枠を食う。my_email は手元の git config の
     user.email（小文字）で、login に結び付いていない commit をこれで自分のものと見分ける。
     結び付きなしは、それでも誰のものか決められなかった commit の author 名（申告用）。"""
-    ev, refs, unlinked = [], [], set()
+    tl = _Timeline()
+    _spoken_events(node, tl)
+    _push_events(node, me, my_email, tl)
+    _request_events(node, tl)
+    _timeline_events(node, tl)
+    tl.ev.sort(key=lambda e: e["t"])
+    tl.refs.sort(key=lambda e: e["t"])
+    return tl.ev, tl.refs, sorted(tl.unlinked)
 
-    def add(t, who, kind, text, cat, bot=False, oid=None, key=None, to=None, resolved=None):
+
+class _Timeline:
+    """collect_events が積む 3 つの列: 出来事・参照・結び付きなしの commit の author 名。"""
+
+    def __init__(self):
+        self.ev, self.refs, self.unlinked = [], [], set()
+
+    def add(self, t, who, kind, text, cat, bot=False, oid=None, key=None, to=None, resolved=None):
         # kind は表示の語で、判定には使わない。判定は key（言語に依らない種類）・to（受け渡しの宛先の login）・
         # resolved（スレッドが解決済みか）で見る。表示の語を比べると、文言を直すと黙って判定が変わる。
         # oid は出来事が指す commit（レビューは提出時の head、スレッドの最初の発言は付けた時点の commit、
         # push はその commit）。「私の痕跡以降に変わった file」の基準になる。本文コメントとスレッドへの
         # 返信にはない——返信の originalCommit は元の発言の commit を継ぐので、返信の時点を指さない
-        ev.append({"t": ts(t), "who": who, "kind": kind, "text": text,
-                   "bot": bot, "cat": cat, "oid": oid, "key": key, "to": to, "resolved": resolved})
+        self.ev.append({"t": ts(t), "who": who, "kind": kind, "text": text,
+                        "bot": bot, "cat": cat, "oid": oid, "key": key, "to": to, "resolved": resolved})
 
+
+def _spoken_events(node, tl):
+    """発言: 本文のコメント・送信済みのレビュー・スレッドの発言。"""
     for c in node["comments"]["nodes"]:
-        add(c["createdAt"], name_of(c["author"]), "コメント", c["body"], SPOKEN,
-            is_bot(c["author"]), key="comment")
+        tl.add(c["createdAt"], name_of(c["author"]), "コメント", c["body"], SPOKEN,
+               is_bot(c["author"]), key="comment")
 
     for r in node.get("reviews", {}).get("nodes", []):
         # 未送信（PENDING）は submittedAt が null で、相手にも届いていない。時系列には入れず
@@ -131,68 +148,78 @@ def collect_events(node, me, my_email=""):
             continue
         label = {"APPROVED": "レビュー（承認）",
                  "CHANGES_REQUESTED": "レビュー（要修正）"}.get(r["state"], "レビュー")
-        add(r["submittedAt"], name_of(r["author"]), label, r["body"], SPOKEN,
-            is_bot(r["author"]), oid=(r.get("commit") or {}).get("oid"), key="review")
+        tl.add(r["submittedAt"], name_of(r["author"]), label, r["body"], SPOKEN,
+               is_bot(r["author"]), oid=(r.get("commit") or {}).get("oid"), key="review")
 
     for th in node.get("reviewThreads", {}).get("nodes", []):
         state = "解決済" if th["isResolved"] else "未解決"
         for k, c in enumerate(th["comments"]["nodes"]):
-            add(c["createdAt"], name_of(c["author"]), f"スレッド {thread_where(th)}（{state}）",
-                c["body"], SPOKEN, is_bot(c["author"]),
-                oid=(c.get("originalCommit") or {}).get("oid") if k == 0 else None,
-                key="thread", resolved=bool(th["isResolved"]))
+            tl.add(c["createdAt"], name_of(c["author"]), f"スレッド {thread_where(th)}（{state}）",
+                   c["body"], SPOKEN, is_bot(c["author"]),
+                   oid=(c.get("originalCommit") or {}).get("oid") if k == 0 else None,
+                   key="thread", resolved=bool(th["isResolved"]))
 
+
+def _push_events(node, me, my_email, tl):
+    """push: commit ごとに、誰の push に数えるかを決めて積む。誰のものか決められなかった author 名は tl.unlinked へ。"""
     for n in node.get("allCommits", {}).get("nodes", []):
         c = n["commit"]
-        actor = c.get("author") or {}
-        who = (actor.get("user") or {}).get("login")
-        name = None
-        if not who:
-            name, email = (actor.get("name") or "（不明）"), (actor.get("email") or "").lower()
-            who = me if my_email and email == my_email else name
-        # 私の commit を他の人が rebase して push すると、作者は私のまま committedDate だけ新しくなる。それを私の push
-        # に数えると「私が最後にしたこと」が rebase の時刻へ進み、その間の相手の発言が「その後」から消える。committer
-        # が私でない人なら、その人の push にする（web-flow は GitHub の画面で私が出した commit。提案の取り込みなど）。
-        # 逆に、他の人の commit を私が rebase して push したら私の push にする——相手の push に数えると、私の push の
-        # 後に「相手が push」が並ぶ
-        pusher = ((c.get("committer") or {}).get("user") or {}).get("login")
-        if who == me and pusher and pusher not in (me, "web-flow"):
-            who = pusher
-        elif who != me and pusher == me:
-            who = me
+        who, name = _pusher(c, me, my_email)
         # login に結びつかない作者の commit でも、私の push に数えたものは「私の commit かもしれない」に挙げない
         if name is not None and who == name:
-            unlinked.add(name)
-        add(c["committedDate"], who, "push",
-            f"{c['oid'][:9]} {c['messageHeadline']} (+{c['additions']}/-{c['deletions']})",
-            PUSH, oid=c["oid"], key="push")
+            tl.unlinked.add(name)
+        tl.add(c["committedDate"], who, "push",
+               f"{c['oid'][:9]} {c['messageHeadline']} (+{c['additions']}/-{c['deletions']})",
+               PUSH, oid=c["oid"], key="push")
 
-    # 依頼の出来事は他の出来事と窓を取り合わないよう別に取る（QUERY の requestEvents）
+
+def _pusher(c, me, my_email):
+    """commit を誰の push に数えるか。戻り値は (誰, author 名)。author 名は login に結び付いていないときだけで、ほかは None。"""
+    actor = c.get("author") or {}
+    who = (actor.get("user") or {}).get("login")
+    name = None
+    if not who:
+        name, email = (actor.get("name") or "（不明）"), (actor.get("email") or "").lower()
+        who = me if my_email and email == my_email else name
+    # 私の commit を他の人が rebase して push すると、作者は私のまま committedDate だけ新しくなる。それを私の push
+    # に数えると「私が最後にしたこと」が rebase の時刻へ進み、その間の相手の発言が「その後」から消える。committer
+    # が私でない人なら、その人の push にする（web-flow は GitHub の画面で私が出した commit。提案の取り込みなど）。
+    # 逆に、他の人の commit を私が rebase して push したら私の push にする——相手の push に数えると、私の push の
+    # 後に「相手が push」が並ぶ
+    pusher = ((c.get("committer") or {}).get("user") or {}).get("login")
+    if who == me and pusher and pusher not in (me, "web-flow"):
+        who = pusher
+    elif who != me and pusher == me:
+        who = me
+    return who, name
+
+
+def _request_events(node, tl):
+    """レビュー依頼。依頼の出来事は他の出来事と窓を取り合わないよう別に取る（QUERY の requestEvents）。"""
     for it in node.get("requestEvents", {}).get("nodes", []):
         r = it.get("requestedReviewer") or {}
         to = reviewer_name(r) if is_person(r) else f"{r.get('__typename') or '（不明）'}（依頼に数えない）"
-        add(it["createdAt"], name_of(it.get("actor")), "レビュー依頼", "→ " + to, EVENT,
-            key="review_request", to=reviewer_name(r))
+        tl.add(it["createdAt"], name_of(it.get("actor")), "レビュー依頼", "→ " + to, EVENT,
+               key="review_request", to=reviewer_name(r))
 
+
+def _timeline_events(node, tl):
+    """受け渡し（担当・下書きの出し入れ）と、ほかの PR・issue からの参照（出来事に混ぜず tl.refs へ）。"""
     for it in node.get("timelineItems", {}).get("nodes", []):
         k = it["__typename"]
         if k == "AssignedEvent":
-            add(it["createdAt"], name_of(it.get("actor")), "担当",
-                "→ " + name_of(it.get("assignee")), EVENT,
-                key="assign", to=(it.get("assignee") or {}).get("login"))
+            tl.add(it["createdAt"], name_of(it.get("actor")), "担当",
+                   "→ " + name_of(it.get("assignee")), EVENT,
+                   key="assign", to=(it.get("assignee") or {}).get("login"))
         elif k == "ReadyForReviewEvent":
-            add(it["createdAt"], name_of(it.get("actor")), "下書き解除", "", EVENT, key="ready")
+            tl.add(it["createdAt"], name_of(it.get("actor")), "下書き解除", "", EVENT, key="ready")
         elif k == "ConvertToDraftEvent":
-            add(it["createdAt"], name_of(it.get("actor")), "下書きへ戻す", "", EVENT, key="draft")
+            tl.add(it["createdAt"], name_of(it.get("actor")), "下書きへ戻す", "", EVENT, key="draft")
         elif k == "CrossReferencedEvent":
             s = it.get("source") or {}
             if s.get("number"):
-                refs.append({"t": ts(it["createdAt"]),
-                             "text": f"#{s['number']} {s.get('title', '')}"})
-
-    ev.sort(key=lambda e: e["t"])
-    refs.sort(key=lambda e: e["t"])
-    return ev, refs, sorted(unlinked)
+                tl.refs.append({"t": ts(it["createdAt"]),
+                                "text": f"#{s['number']} {s.get('title', '')}"})
 
 
 def find_anchor(ev, node, me):

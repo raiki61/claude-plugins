@@ -126,12 +126,17 @@ Workflow（workflows/*.js）: スキルが Workflow のツールで回す。ほ�
 
 名前の頭の `_` を外したのは、ほかのモジュールから呼ぶようになった 2 つ（`_ext` → `filelang.ext_of`、`_parent` → `filetree.parent_dir`）。works の `.shared/core/changemap.py` は前の 1 本の写しで、写した commit（`COPIED_FROM.changemap` の 1 行目）に留めてあるので、この分けでは替わらない。
 
+### 部品の長い関数（3 本。ファイルの中で段ごとに分けた）
+
+- `catchup_judge.collect_events`（91 行）: 出来事を積む入れ物 `_Timeline` と、出どころごとの段（発言の `_spoken_events`・push の `_push_events` と誰の push に数えるかの `_pusher`・レビュー依頼の `_request_events`・受け渡しと参照の `_timeline_events`）。
+- `milestone-map.py` の `card_order`（83 行）: 材料（線の向き・区画・枠の帯の幅・線のないカードの高さ）と置き方を持つ `_CardLayout`（座標と交差を出す `place`・前の版の枠の順 `first_key`・重心で並べ替える `barycenter`・枠を置く順 `frame_order`）。`card_order` には、並べ替えを繰り返して交差のいちばん少ない並びを採る所だけを残した。
+- `whose-turn.py` の `formal_rows`（82 行）: PR 1 件の `_Formal`（作者が止めている行 `blocking_rows`・依頼先の行 `request_rows`・依頼も止めている物も無いときの持ち主の行 `owner_row`）。works-dispatch の写しも同じ commit でそろえた。
+
 ## 直す順（残り）
 
 効き目が大きく、壊す余地の小さい物から。「長さ」は関数の行数。
 
-1. 部品の長い関数: `catchup_judge.collect_events`（91 行）・`milestone-map.py` の `card_order`（83 行）・`whose-turn.py` の `formal_rows`（82 行）。
-2. 重なった処理: 外のコマンドを時間の上限つきで呼ぶ小さな関数（`run`・`git`・`gh`）が、`localgit.py`・`reflect.py`・`my-turn-prep.py`・`what-am-i-doing.py` に別々に在る。上限の秒と失敗の返し方がそれぞれ違うので、寄せるときは呼び手ごとの違いを先に並べる。
-3. `scripts/reflect.py`（約 1170 行）は、セクション（期間・設定のフォルダ・会話・git と GitHub・台帳・描く）が分かれているので、試験（`tests/reflect-suite.py`）が差し替える関数を見てから部品に下ろす。`catchup_html` の名前（上の「今ある例外」）も同じ回に見る。
-4. /check-world の `steps-prep.py`・`steps-headless.py` は、my_notes の作り直しを待つ（上の「今ある例外」）。
-5. `workflows/my-turn-dig.js`（1798 行）と `workflows/dig-world.js`（836 行）: ファイルには分けない。`my-turn-dig.js` の約 400 行は `prompts/*.md` から生成した観点の文で、手で直す所ではない。関数の分けは、空回しの試験（`tests/my-turn-dig-dry.mjs`）が本文の字を照合しているので、照合の表（`tests/my-turn-dig-map.json`）と一緒に直す別の回にする。
+1. 重なった処理: 外のコマンドを時間の上限つきで呼ぶ小さな関数（`run`・`git`・`gh`）が、`localgit.py`・`reflect.py`・`my-turn-prep.py`・`what-am-i-doing.py` に別々に在る。上限の秒と失敗の返し方がそれぞれ違うので、寄せるときは呼び手ごとの違いを先に並べる。
+2. `scripts/reflect.py`（約 1170 行）は、セクション（期間・設定のフォルダ・会話・git と GitHub・台帳・描く）が分かれているので、試験（`tests/reflect-suite.py`）が差し替える関数を見てから部品に下ろす。`catchup_html` の名前（上の「今ある例外」）も同じ回に見る。
+3. /check-world の `steps-prep.py`・`steps-headless.py` は、my_notes の作り直しを待つ（上の「今ある例外」）。
+4. `workflows/my-turn-dig.js`（1798 行）と `workflows/dig-world.js`（836 行）: ファイルには分けない。`my-turn-dig.js` の約 400 行は `prompts/*.md` から生成した観点の文で、手で直す所ではない。関数の分けは、空回しの試験（`tests/my-turn-dig-dry.mjs`）が本文の字を照合しているので、照合の表（`tests/my-turn-dig-map.json`）と一緒に直す別の回にする。
