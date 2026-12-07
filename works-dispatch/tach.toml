@@ -269,6 +269,11 @@ depends_on = ["config", "filex", "ghx", "gitx", "limits", "limits_entry", "nodes
 path = "board"
 depends_on = ["api_core", "mdview", "nodes.deliver", "notify", "ports", "taskcore", "todo"]
 
+# 部署がタスクを取る所（同じタスクに会話を 2 本立てない。my_notes のタスク f0e56a）。取る操作は api_core の入口を、読む受信箱は board.inbox_for を使う
+[[modules]]
+path = "taskclaim"
+depends_on = ["api_core", "board", "nodes.deliver"]
+
 [[modules]]
 path = "goals"
 depends_on = ["nodes.deliver", "ports", "roster", "taskcore", "todo"]
@@ -320,7 +325,7 @@ depends_on = ["endings", "gitx", "nodes.deliver", "nodes.launch", "nodes.provisi
 [[modules]]
 path = "orders"
 depends_on = ["config", "convos", "endings", "ghx", "gitx", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role",
-    "nodes.tools", "nodes.tree", "nodes.wake", "ports", "queues", "reorg", "roster", "taskcore", "windows"]
+    "nodes.tools", "nodes.tree", "nodes.wake", "ports", "queues", "reorg", "roster", "taskclaim", "taskcore", "windows"]
 
 # 段 10
 [[modules]]
@@ -350,7 +355,7 @@ depends_on = ["config", "convos", "ghx", "gitx", "nodes.deliver", "nodes.provisi
 path = "wake_hook"
 depends_on = ["config", "filex", "gitx", "installed", "limits", "nodes.accounts", "nodes.batch", "nodes.deliver", "nodes.land",
     "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports", "rentx", "role_hook",
-    "windows"]
+    "taskclaim", "windows"]
 
 # 段 11
 [[modules]]

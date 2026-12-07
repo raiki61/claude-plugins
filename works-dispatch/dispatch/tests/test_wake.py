@@ -1490,6 +1490,42 @@ class Hook(unittest.TestCase):
         self.assertEqual(deliver.records(self.inbox)[-1]["kind"], "handed")
         self.assertIsNone(self.checker()())   # 渡した物は順番待ちから消える
 
+    def test_an_ask_another_department_holds_is_not_handed_until_the_claim_lets_it(self):
+        # 同じタスクに会話を 2 本立てない（my_notes のタスク f0e56a）: ほかの部署が生きた lease を持つタスクは、順番待ちに戻して待ち、
+        # 訳はログに 1 度だけ残す。取り直すのは CLAIM_RETRY 秒ごと。取れたら渡し、取りの印を属性に書く
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0", "claim": "前のタスクの物"}, self.g)
+        self.put("a1")
+        clock, asked, answers = [5.0], [], [("held", None, "ほかの取り手 local/dept-x が取っている")]
+
+        def claim(got, item):
+            asked.append(item["id"])
+            return answers[-1]
+
+        check = wake_hook.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: clock[0], me=lambda: ME,
+                                  claim=claim)
+        self.assertEqual(check(), wake.HOLD)
+        self.assertEqual([q["id"] for q in wake.queued(self.inbox, self.g.git_dir(self.place))], ["a1"])   # 同じ場所に戻した
+        clock[0] += 1
+        self.assertEqual(check(), wake.HOLD)
+        self.assertEqual(asked, ["a1"], "取り直すのは CLAIM_RETRY 秒ごと")
+        clock[0] += wake_hook.CLAIM_RETRY
+        self.assertEqual(check(), wake.HOLD)
+        held = [r for r in deliver.records(self.inbox) if r.get("kind") == "held"]
+        self.assertEqual(len(held), 1, "訳はタスクごとに 1 度だけ")
+        self.assertIn("local/dept-x", held[0]["detail"])
+        answers.append(("taken", '{"ask": "a1"}', None))
+        clock[0] += wake_hook.CLAIM_RETRY
+        self.assertEqual(check(), ("wake", "タスクです（タスク番号 a1）"))
+        self.assertEqual(self.g.worktree_attrs(self.place)["claim"], '{"ask": "a1"}')
+
+    def test_a_handed_ask_without_a_claim_clears_the_last_claim_mark(self):
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0", "claim": "前のタスクの物"}, self.g)
+        self.put("a1")
+        check = wake_hook.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+                                  claim=lambda got, item: ("skip", None, "ログにまだ無い"))
+        self.assertEqual(check(), ("wake", "タスクです（タスク番号 a1）"))
+        self.assertNotIn("claim", self.g.worktree_attrs(self.place))
+
     def test_an_ask_waiting_for_an_answer_is_parked_when_the_next_ask_is_queued(self):
         # 回答待ち（--wait）のタスクを持つ部署に順番待ちが来たら、--park と同じに保留にして次を渡す（2026-10-31 から 4 日、my_notes の
         # 業務改革に 2 件が積まれたまま渡らなかった。タスク番号 481ed4）。保留の間は会話を空にしない（答えを返す会話の中身を残す）

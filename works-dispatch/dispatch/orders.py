@@ -449,6 +449,16 @@ def _ask(a, ports, cwd, task, sent, goal=None):
                                  f"- 受信箱: {inbox}",
                                  "- 書く属性: " + "、".join(f"company.{k}={v}" for k, v in boss.items() if v)]))
         return 0
+    # 同じタスクに会話を 2 本立てない（taskclaim。my_notes のタスク f0e56a）: 立てる前に、立てる部署（clone とブランチ）がタスクを取る。
+    # 頼み直し（--take --ask）のタスクはログに在るので、ほかの部署が生きた lease を持てば止める。新しい番号はまだログに無いので、
+    # 立てた後に取る
+    import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
+    dest_common = ports.git.common_dir(company["root"])
+    claim_boxes = [deliver.inbox_of(dest_common) if dest_common else None, inbox, boss["boss-inbox"]]
+    pre, stamp, claim_why = taskclaim.take(ask_id, repo.source, a.branch, claim_boxes, ports.git, ports.env)
+    if pre == taskclaim.HELD:
+        print("\n".join(notes + [f"止めた: {claim_why}"]))
+        return 1
     path = deliver.put(inbox, f"{ask_id}-ask.md", body)
     ns = argparse.Namespace(**{**vars(a), "brief": path, "role": role})
     said = io.StringIO()
@@ -474,6 +484,17 @@ def _ask(a, ports, cwd, task, sent, goal=None):
                         "to": {"company": company["name"], "name": a.task, "role": role, "branch": a.branch,
                                "path": got and got["path"], "pane": None}, "file": path, "title": title})
     queues.log_goal_link(goal, ask_id, name, ports)
+    if status == "sent" and pre != taskclaim.TAKEN:
+        pre, stamp, claim_why = taskclaim.take(ask_id, repo.source, a.branch, claim_boxes, ports.git, ports.env)
+        if pre == taskclaim.HELD:   # 番号を知る者がほかに無いので起きないはず。起きたら訳を出す（立てた部署は止めない）
+            notes.append(f"注記: {claim_why}")
+    if status == "sent" and pre == taskclaim.TAKEN and got:
+        try:
+            provision.mark(got["path"], repo.source, {taskclaim.ATTR: stamp}, ports.git)
+        except (gitx.GitError, OSError) as e:
+            notes.append(f"タスクの取り（claim）を部署の属性に書けなかった（{e}）。期限〔{taskclaim.TTL // 60} 分〕を延ばせない")
+    elif pre == taskclaim.TAKEN:
+        notes += [f"注記: {x}" for x in [taskclaim.release(stamp, claim_boxes, ports.git, ports.env)] if x]
     if status == "sent":
         sent.update(id=ask_id, to={"company": company["name"], "name": a.task, "role": role})
     print("\n".join(notes + [f"タスク {ask_id} → {company['name']}/{a.task}（新しく立てた部署）  {status}", f"- 本文: {path}"]))
@@ -925,10 +946,19 @@ def _take_locked(a, ports, cwd, common, inbox, place_dir):
     if a.dry_run:
         print(f"タスク番号 {a.take} を順番待ちから取り、この部署で今受ける（先に積まれた {len(skipped)} 件を飛ばす）")
         return 0
+    # 同じタスクに会話を 2 本立てない（taskclaim。my_notes のタスク f0e56a）: ほかの部署が生きた lease を持つタスクは取らない
+    import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
+    root = gitx.root_of(common)
+    boxes = [inbox, (item.get("marks") or {}).get("boss-inbox")]
+    answer, stamp, why = taskclaim.take(item.get("id"), root, ports.git.branch(cwd), boxes, ports.git, ports.env)
+    if answer == taskclaim.HELD:
+        print(f"止めた: {why}")
+        return 1
     if not wake.pull(item):
-        print(f"止めた: タスク番号 {a.take} はほかが先に取った")
+        print("\n".join([f"止めた: タスク番号 {a.take} はほかが先に取った"]
+                        + [f"注記: {x}" for x in [answer == taskclaim.TAKEN and taskclaim.release(stamp, boxes, ports.git, ports.env)] if x]))
         return 2
-    provision.mark(cwd, gitx.root_of(common), item.get("marks") or {}, ports.git)
+    provision.mark(cwd, root, {**(item.get("marks") or {}), taskclaim.ATTR: stamp if answer == taskclaim.TAKEN else None}, ports.git)
     queues.log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "to": {"name": attrs.get("name"), "role": attrs.get("role")}, "skipped": skipped, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join([f"タスク番号 {a.take} を順番待ちから取った（先に積まれた {len(skipped)} 件" + (f"〔{'・'.join(skipped)}〕" if skipped else "")
@@ -1091,12 +1121,31 @@ def stop_hook(stdin=sys.stdin, out=sys.stdout, attrs_of=None, tmp_dir=None, shel
     payload = json.loads(stdin.read() or "{}")
     cwd = payload.get("cwd") or os.getcwd()
     attrs = (attrs_of or gitx.worktree_attrs)(cwd)   # git の口は呼ぶ時に引く（試験は gitx を偽物に替える。tests/fakegit.wire）
+    told = keep_claim(cwd, attrs) if attrs.get("role") else None
     if not attrs.get("role") or not attrs.get("ask") or chat.resumers(payload, shells):
+        if told:
+            out.write(json.dumps({"systemMessage": told}, ensure_ascii=False))
         return 0
     reason = stop_reason(payload, cwd, attrs, tmp_dir, company_of)
-    if reason:
-        out.write(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+    if reason or told:
+        out.write(json.dumps({**({"decision": "block", "reason": reason} if reason else {}),
+                              **({"systemMessage": told} if told else {})}, ensure_ascii=False))
     return 0
+
+
+def keep_claim(cwd, attrs, now=time.time):
+    """部署の会話のターンの終わりに、受けたタスクの取り（属性 company.claim。taskclaim）を延ばし、属性を書き直す。持ち主に見せる訳か None。
+    取りの印の無い場所では何も読まない。延ばせなくても会話は止めない。"""
+    if not attrs.get("claim"):
+        return None
+    try:
+        import taskclaim   # 印の在る部署だけが読む（Stop フックの起動を軽くする）
+        stamp, told = taskclaim.keep(attrs, cwd, gitx, clock=now)
+        if stamp is not ...:
+            provision.mark(cwd, gitx.root_of(gitx.common_dir(cwd)), {taskclaim.ATTR: stamp}, gitx)
+    except Exception as e:   # noqa: BLE001（取りの延ばしの外れで、ターンの終わりを止めない）
+        return f"works-dispatch: 受けたタスクの取り（claim）を延ばせなかった（{e}）"
+    return told
 
 
 if __name__ == "__main__":

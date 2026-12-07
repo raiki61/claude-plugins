@@ -87,6 +87,8 @@ POST /api/v1/tasks/<番号>/release    {"claimant": "phone", "fence": 1}
 - 期限は 60〜3600 秒（既定 300）。延ばすのは `heartbeat` だけ。`claim` の送り直しは同じ lease を返す。
 - 答えは 200（今の lease。外したなら `lease: null`）か、409 の `reason`（`closed`・`held`・`not_holder`・`stale`）か 403 `assigned`。
 - 同じことを CLI で: `--claim <番号> --claimant <名前> [--ttl 秒]`・`--heartbeat <番号> --claimant <名前> --fence <claim の答えの fence>`・`--release …`。
+- 部署も、タスクを受けるときに `local/dept-<ブランチ>-<8 字>` の名前で取る（期限 3600 秒。ターンの終わりに延ばす）。API で部署の受けたタスクを取ると、
+  部署の取りが生きている間は 409 `held` になる。作りは設計の 12（[2026-12-06-task-api-and-phone-notify-design.md](specs/2026-12-06-task-api-and-phone-notify-design.md)）。
 
 ## Serve の確かめ（Serve の口を作る前に）
 

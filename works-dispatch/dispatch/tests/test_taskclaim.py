@@ -1,0 +1,97 @@
+"""部署がタスクを取る所（taskclaim）の試験。同じタスクに会話を 2 本立てない（my_notes のタスク f0e56a）。"""
+
+import json
+import os
+import tempfile
+import types
+import unittest
+
+import taskclaim
+from nodes import deliver
+from taskcore import claim as C
+
+TID = "20261207-010203-abcdef"
+GIT = types.SimpleNamespace(common_dir=lambda path: None)
+
+
+class TaskClaim(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.env = {"XDG_STATE_HOME": os.path.join(self.tmp.name, "state")}
+        self.box = os.path.join(self.tmp.name, "co", ".git", "company", "inbox")
+        os.makedirs(self.box)
+        deliver.log(self.box, {"id": TID, "kind": "ask", "at": 1.0, "status": "queued", "title": "t",
+                               "to": {"company": "co", "name": "dept"}, "from": {"name": "相談"}})
+        self.now = [1000.0]
+        self.src = os.path.join(self.tmp.name, "co")
+
+    def take(self, branch, ask_id=TID):
+        return taskclaim.take(ask_id, self.src, branch, [self.box], GIT, self.env, clock=lambda: self.now[0])
+
+    def test_the_claimant_is_a_valid_short_name_per_clone_and_branch(self):
+        a = taskclaim.claimant_of(self.src, "work/ask-f0e56a")
+        self.assertTrue(C.NAME.fullmatch(a))
+        self.assertTrue(a.startswith("dept-work-ask-f0e56a-"))
+        self.assertEqual(a, taskclaim.claimant_of(self.src, "work/ask-f0e56a"))
+        self.assertNotEqual(a, taskclaim.claimant_of(os.path.join(self.tmp.name, "other"), "work/ask-f0e56a"))
+        self.assertTrue(C.NAME.fullmatch(taskclaim.claimant_of(self.src, "仕組み/" + "x" * 80)))
+        self.assertIsNone(taskclaim.claimant_of(self.src, None))
+
+    def test_another_department_cannot_take_a_task_held_by_a_live_department(self):
+        answer, stamp, _ = self.take("work/a")
+        self.assertEqual(answer, taskclaim.TAKEN)
+        mine = json.loads(stamp)
+        self.assertEqual((mine["ask"], mine["fence"], mine["until"]), (TID, 1, 1000.0 + taskclaim.TTL))
+        self.assertEqual(self.take("work/a")[0], taskclaim.TAKEN, "同じ部署の起動し直しは通る")
+        answer, stamp, why = self.take("work/b")
+        self.assertEqual((answer, stamp), (taskclaim.HELD, None))
+        self.assertIn(mine["claimant"], why)
+        self.now[0] += taskclaim.TTL   # 落ちた部署の lease は期限で切れる
+        self.assertEqual(self.take("work/b")[0], taskclaim.TAKEN)
+
+    def test_release_lets_another_department_take_it_at_once(self):
+        _, stamp, _ = self.take("work/a")
+        self.assertIsNone(taskclaim.release(stamp, [self.box], GIT, self.env, clock=lambda: self.now[0]))
+        self.assertEqual(self.take("work/b")[0], taskclaim.TAKEN)
+
+    def test_unknown_or_closed_tasks_are_handed_without_a_claim(self):
+        self.assertEqual(self.take("work/a", "20261207-010203-000000")[0], taskclaim.SKIP)
+        deliver.log(self.box, {"id": TID, "kind": "withdrawn", "at": 2.0})
+        self.assertEqual(self.take("work/a")[0], taskclaim.SKIP)
+        self.assertEqual(taskclaim.take(TID, self.src, None, [self.box], GIT, self.env)[0], taskclaim.SKIP)
+
+    def keep(self, attrs):
+        return taskclaim.keep(attrs, self.tmp.name, GIT, self.env, clock=lambda: self.now[0])
+
+    def test_keep_renews_only_past_half_the_ttl_and_retakes_a_lapsed_lease(self):
+        _, stamp, _ = self.take("work/a")
+        attrs = {"ask": TID, "claim": stamp, "boss-inbox": self.box}
+        self.assertEqual(self.keep(attrs), (..., None))   # まだ半分より長く残る
+        self.now[0] += taskclaim.TTL * 0.75
+        stamp2, told = self.keep(attrs)
+        self.assertIsNone(told)
+        self.assertEqual(json.loads(stamp2)["until"], self.now[0] + taskclaim.TTL)
+        self.now[0] += taskclaim.TTL * 2   # 長いターンで切れた: 誰も持たなければ取り直す
+        stamp3, told = self.keep({**attrs, "claim": stamp2})
+        self.assertIsNone(told)
+        self.assertEqual(json.loads(stamp3)["fence"], 2)
+
+    def test_keep_drops_the_mark_when_another_holds_the_task_or_it_closed(self):
+        _, stamp, _ = self.take("work/a")
+        attrs = {"ask": TID, "claim": stamp, "boss-inbox": self.box}
+        self.now[0] += taskclaim.TTL
+        self.assertEqual(self.take("work/b")[0], taskclaim.TAKEN)
+        stamp2, told = self.keep(attrs)
+        self.assertIsNone(stamp2)
+        self.assertIn("ほかの取り手", told)
+        self.assertEqual(self.keep({**attrs, "ask": "20261207-010203-111111"}), (None, None), "前のタスクの印は消す")
+        self.assertEqual(self.keep({"ask": TID}), (..., None), "印が無ければ何もしない")
+        _, stamp_b, _ = self.take("work/b")
+        deliver.log(self.box, {"id": TID, "kind": "withdrawn", "at": 3.0})
+        self.now[0] += taskclaim.TTL * 0.75   # 延ばす時刻まで進める
+        self.assertEqual(self.keep({**attrs, "claim": stamp_b}), (None, None), "閉じたタスクの印は消す")
+
+
+if __name__ == "__main__":
+    unittest.main()
