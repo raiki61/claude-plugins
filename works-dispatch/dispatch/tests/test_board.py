@@ -1347,6 +1347,31 @@ class Page(unittest.TestCase):
         for key in (f"all:g:{self.G['child']}", f"all:a:{self.ids['work']}"):
             self.assertRegex(tag(key), r"\sopen\b")
 
+    def test_areas_start_folded_like_goals_and_the_tree_inside_starts_open(self):
+        # 「領域」の表示も、目標と同じ畳みの種類（FOLDS の group）で領域を畳んだ 1 行で並べ、押した領域だけ開く。開いた中のタスクの木は
+        # 開いて出す。「領域未設定」も同じ。畳んだ行に、最後に済んだのは何日前かを出す（タスク 76933f）
+        top, sub = rid(396), rid(397)
+        rows = self.rows + [area(R1, 30, title="動いている領域", status="active"), area(R2, 31, title="毎日のレビュー", status="active"),
+                            ask(top, 32, title="領域の親のタスク"), ask(sub, 33, title="領域の子のタスク") | {"cause": top},
+                            area_link(4, 34, top, R1), area_link(5, 35, self.ids["done"], R2)]
+        data = projected(rows, now=time.time(), read=self.read)
+        self.assertEqual([len(x["asks"]) for x in data["areas"]], [1, 0])   # 下の前提: R1 に木が 1 本、R2 は動いているタスクが無い
+        self.assertTrue(data["unsorted"])
+        got = browse(data)
+        self.assertEqual(got["errors"], [])
+        step, text = last_render(got)
+        h = html_writes(got, step)
+        def tag(key):
+            m = re.search(r"<details\b[^>]*data-key=\"" + re.escape(key) + r"\"[^>]*>", h)
+            self.assertIsNotNone(m, key)
+            return m.group(0)
+        for key in (f"areas:area:{R1}", f"areas:area:{R2}", "areas:area:none"):
+            self.assertNotRegex(tag(key), r"\sopen\b")
+        self.assertRegex(tag(f"all:a:{top}"), r"\sopen\b")
+        self.assertIn("領域の子のタスク", text)   # 畳んでも中身は描いておく
+        at = text.find("毎日のレビュー")
+        self.assertLess(at, text.find("済み", at))   # 畳んだ行に最後に済んだ時期
+
     def test_due_dates_are_coloured_when_overdue_or_within_seven_days(self):
         got = browse(self.data)
         step, _ = last_render(got)

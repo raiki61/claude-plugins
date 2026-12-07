@@ -88,7 +88,6 @@
   /* ---- カード（要対応の中のまとまり・目標ごとのまとまり・領域ごとのまとまり・完了） ---- */
   .sec { background:var(--panel); border:1px solid var(--line); border-radius:10px; margin-bottom:14px; box-shadow:var(--shadow); }
   .sec-head { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; padding:10px 14px; border-bottom:1px solid var(--line2); }
-  details.sec:not([open]) > .sec-head { border-bottom:none; }
   .sec-head h3 { font-size:14px; font-weight:650; margin:0; white-space:nowrap; }
   .count { font-size:12px; color:var(--mute); background:var(--gray-bg); border-radius:999px; padding:0 8px; line-height:20px;
            font-variant-numeric:tabular-nums; }
@@ -104,12 +103,17 @@
   .more { display:block; width:calc(100% - 12px); margin:2px 6px 8px; padding:5px; color:var(--mute); font-size:12px; border-style:dashed; text-align:center; }
   .more:is(div) { border:none; }
 
+  /* ---- 畳み。どれも fold() が details.fold で描く（種類と最初の開け閉じはスクリプトの FOLDS）。印は全部同じ三角で、開くと 90 度回す。
+     印の大きさと位置は種類ごとに下で決める。.peek は畳んでいる間だけ出す添え物（問いの頭・字数） ---- */
+  details.fold > summary { list-style:none; cursor:pointer; }
+  details.fold > summary::-webkit-details-marker { display:none; }
+  details.fold > summary::before { content:""; background:var(--mute); clip-path:polygon(32% 22%, 72% 50%, 32% 78%); transition:transform .12s; }
+  details.fold[open] > summary::before { transform:rotate(90deg); }
+  details.fold[open] > summary .peek { display:none; }
+
   /* ---- 木。子のある行は details.tree（summary に行）、子の無い行は .leaf。どちらも左に --mark の幅を取って題を揃える ---- */
-  details.tree > summary { display:flex; align-items:flex-start; list-style:none; cursor:pointer; border-radius:6px; }
-  details.tree > summary::-webkit-details-marker { display:none; }
-  details.tree > summary::before { content:""; flex:0 0 var(--mark); height:var(--mark); margin-top:calc((var(--row) - var(--mark)) / 2);
-           background:var(--mute); clip-path:polygon(32% 22%, 72% 50%, 32% 78%); transition:transform .12s; }
-  details.tree[open] > summary::before { transform:rotate(90deg); }
+  details.tree > summary { display:flex; align-items:flex-start; border-radius:6px; }
+  details.tree > summary::before { flex:0 0 var(--mark); height:var(--mark); margin-top:calc((var(--row) - var(--mark)) / 2); }
   details.tree > summary > .row, details.tree > summary > .grow { flex:1; min-width:0; }
   details.tree > summary:hover, .leaf:hover { background:var(--hover); }
   details.tree > summary:hover .copy::after, .leaf:hover .copy::after { background:var(--hover); }
@@ -196,15 +200,10 @@
 
   /* 持ち主への問い: 行の下に件数と最初の問いの頭だけ出して畳む */
   details.qs { margin:-2px 0 4px; padding-left:calc(var(--badge) + 14px); }   /* 札の幅＋行の左の空き（4px）＋列の間（10px）: 題の始まりに揃える */
-  details.qs > summary { list-style:none; cursor:pointer; display:flex; gap:6px; align-items:center; font-size:12px; color:var(--violet);
-           min-width:0; padding:1px 0; }
-  details.qs > summary::-webkit-details-marker { display:none; }
-  details.qs > summary::before { content:""; flex:0 0 10px; height:10px; background:currentColor; clip-path:polygon(30% 15%, 75% 50%, 30% 85%);
-           transition:transform .12s; }
-  details.qs[open] > summary::before { transform:rotate(90deg); }
+  details.qs > summary { display:flex; gap:6px; align-items:center; font-size:12px; color:var(--violet); min-width:0; padding:1px 0; }
+  details.qs > summary::before { flex:0 0 10px; height:10px; background:currentColor; }
   details.qs > summary .qhead { font-weight:600; white-space:nowrap; }
   details.qs > summary .qpeek { color:var(--mute); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
-  details.qs[open] > summary .qpeek { display:none; }
   .qbox { margin:4px 8px 6px 16px; padding:6px 10px; border-left:2px solid var(--violet); background:var(--violet-bg); border-radius:0 6px 6px 0; }
   .q { margin:2px 0; font-size:13px; overflow-wrap:anywhere; }
   .q b { color:var(--violet); font-weight:650; margin-right:4px; }
@@ -249,15 +248,11 @@
   .callout > .label { font-size:12px; font-weight:650; color:var(--green); margin-bottom:4px; letter-spacing:.02em; }
   .callout > :last-child { margin-bottom:0; }
   details.part { border-top:1px solid var(--line2); }
-  details.part > summary, .part.none { display:flex; gap:8px; align-items:baseline; padding:10px 0; cursor:pointer; list-style:none; }
-  details.part > summary::-webkit-details-marker { display:none; }
-  details.part > summary::before { content:""; flex:0 0 9px; height:9px; align-self:center; background:var(--mute); clip-path:polygon(30% 15%, 75% 50%, 30% 85%);
-           transition:transform .12s; }
-  details.part[open] > summary::before { transform:rotate(90deg); }
+  details.part > summary, .part.none { display:flex; gap:8px; align-items:baseline; padding:10px 0; }
+  details.part > summary::before, details.older > summary::before { flex:0 0 9px; height:9px; align-self:center; }
   .sec-t { font-size:15px; font-weight:650; color:var(--ink); }
   .sec-t .h { margin:0; font-size:inherit; padding:0; border:none; display:inline; }
   .sec-n { font-size:12px; color:var(--mute); font-variant-numeric:tabular-nums; }
-  details.part[open] > summary .sec-n.size { display:none; }
   .sec-b { padding:0 0 12px 17px; }
   .part.none { cursor:default; border-top:1px solid var(--line2); padding-left:17px; }
   .part.none .sec-t { font-weight:600; color:var(--ink2); }
@@ -271,7 +266,7 @@
            font-weight:600; overflow-wrap:anywhere; }
   .items .chip.owner { background:var(--amber-bg); color:var(--amber); }
   details.older { border:1px solid var(--line); border-radius:8px; padding:0 14px; }
-  details.older > summary { cursor:pointer; padding:10px 0; font-size:13px; color:var(--ink2); }
+  details.older > summary { display:flex; gap:8px; align-items:baseline; padding:10px 0; font-size:13px; color:var(--ink2); }
   details.older[open] > summary { border-bottom:1px solid var(--line2); margin-bottom:12px; }
   /* 本文のプレビュー（board.py が mdview.render・outline で Markdown から作った HTML）とソース（ファイルのままの字）。選んだ方だけ出す */
   #panel[data-text-view="md"] .raw, #panel[data-text-view="raw"] .md { display:none; }
@@ -443,9 +438,22 @@ function dueHtml(due) {
 }
 
 // ---- 開け閉じ ----
+// 畳みは全部 fold() で描き、種類ごとの最初の開け閉じをこの表の 1 か所で決める（タスク 76933f。前は呼ぶ所ごとに true・false を渡していた）。
+// 押して替えた開け閉じは、描き直しの間は ui.open がキー（data-key）で覚え、ページを読み込み直すとこの表の形に戻す（読み込み直しても
+// 開いたまま残すと、「最初は畳む」の形が一度開いた物で崩れていく。docs/specs/2026-12-06-board-look-design.md の 9.4）
+const FOLDS = {
+  group: {cls: "tree", open: false},   // 表示の 1 段目のまとまり（目標・領域・お知らせの完了の束）: 畳んだ 1 行で並べ、押した物だけ開く
+  tree: {cls: "tree", open: true},     // 開いたまとまりの中の木（子の目標・子の在るタスク）: 開いて出し、完了したタスクの行まで見せる
+  qs: {cls: "qs", open: false},        // タスクの行の下の、持ち主への問い: 畳んで件数と最初の問いの頭（.peek）を出す
+  older: {cls: "older", open: false},  // 本文のパネルの「前の結果報告 N 件」
+  part: {cls: "part", open: true},     // 結果報告のセクション。長いセクションは呼ぶ側が open に false を渡し、字数（.peek）を出す
+};
 function isOpen(key, byDefault) { return ui.open.has(key) ? ui.open.get(key) : byDefault; }
-function fold(key, byDefault, cls, head, body, attrs = "") {
-  return `<details class="${cls}" data-key="${esc(key)}"${attrs}${isOpen(key, byDefault) ? " open" : ""}><summary>${head}</summary>${body}</details>`;
+function fold(kind, key, head, body, open = FOLDS[kind].open) {
+  return `<details class="fold ${FOLDS[kind].cls}" data-key="${esc(key)}"${isOpen(key, open) ? " open" : ""}><summary>${head}</summary>${body}</details>`;
+}
+function groupCard(who, inner) {   // 1 段目のまとまり 1 つを 1 枚のカードにする（目標・領域。who は「持ち主」の絞り込みの印）
+  return `<div class="sec grp" data-owner="${who}"><div class="list">${inner}</div></div>`;
 }
 
 // ---- 進み（木の下のタスクのうち、完了・中止の数） ----
@@ -507,7 +515,7 @@ function askExtra(a, sec) {   // あなたへの質問と、待っている理�
   for (const q of a.questions || []) { const w = QUESTION[q.kind] || q.kind; count[w] = (count[w] || 0) + 1; }
   const head = Object.entries(count).map(([w, n]) => `${w} ${n}`).concat(a.why ? ["待っている理由"] : []).join("・");
   const first = ((a.questions || []).find(q => q.text) || {}).text || a.why || "";
-  return fold(`${sec}:q:${a.id}`, false, "qs", `<span class="qhead">${esc(head)}</span><span class="qpeek">${esc(first)}</span>`,
+  return fold("qs", `${sec}:q:${a.id}`, `<span class="qhead">${esc(head)}</span><span class="qpeek peek">${esc(first)}</span>`,
               `<div class="qbox">${qs.join("")}</div>`);
 }
 // 持ち主の問い 1 件の行（「要対応」の回答待ちのタスク）。頭は問いの字で、タスクの題は下に小さく添える（同じタスクに問いが続けて届いても、
@@ -538,7 +546,7 @@ function turnLeaves(a) {   // 回答待ちのタスク 1 件を、問いごと�
 function askTree(a, sec, here) {
   const kids = a.children || [];
   if (!kids.length) return `<div class="leaf">${askRow(a, here)}${askExtra(a, sec)}</div>`;
-  return fold(`${sec}:a:${a.id}`, true, "tree", askRow(a, here),
+  return fold("tree", `${sec}:a:${a.id}`, askRow(a, here),
               askExtra(a, sec) + `<div class="kids">${kids.map(k => askTree(k, sec, here)).join("")}</div>`);
 }
 function page(name, items) {   // 長い並びを ui.shown の件数で切り、残りを「さらに表示」で足す
@@ -560,12 +568,11 @@ function goalRow(g) {
     + (u ? `<div class="update">${esc(u.summary)}<span class="ago">（${esc(ago(u.at))}）</span></div>` : "")
     + `</span><span class="meta">${dueHtml(g.due)}${progress(goalTally(g, {done: 0, all: 0}), "この目標のタスク")}</span></span>`;
 }
-// 目標の木。一番上の目標は畳んで出し（押すと開く。描き直しの間は ui.open が開け閉じを保つ）、開いた目標の中の子の目標とタスクの木は
-// 開いて出す（開けば、完了したタスクの行まで進みの手がかりが見える。docs/specs/2026-12-06-board-look-design.md の 9.4）
-function goalTree(g, sec, byDefault = true) {
+// 目標の木。一番上の目標は畳みの種類 group（畳んで出す）、その中の子の目標は tree（開いて出す）で描く（FOLDS）
+function goalTree(g, sec, kind = "tree") {
   const inner = (g.children || []).map(c => goalTree(c, sec)).join("") + (g.asks || []).map(a => askTree(a, sec)).join("");
   if (!inner) return `<div class="leaf">${goalRow(g)}</div>`;
-  return fold(`${sec}:g:${g.id}`, byDefault, "tree", goalRow(g), `<div class="kids">${inner}</div>`);
+  return fold(kind, `${sec}:g:${g.id}`, goalRow(g), `<div class="kids">${inner}</div>`);
 }
 function doneRow(x) {
   if (x.type === "goal") {
@@ -593,11 +600,12 @@ function card(cls, title, n, sub, body) {   // 見出しの在るカード。中
     + `<span class="count">${esc(n)}</span>${sub ? `<span class="sec-sub">${sub}</span>` : ""}</div>${body}</section>`;
 }
 function group(g, who) {   // 目標ごとのまとまり: 畳んだ目標の行が見出しで、開くとその下に子の目標とタスクの木
-  return `<div class="sec grp" data-owner="${who}"><div class="list">${goalTree(g, "all", false)}</div></div>`;
+  return groupCard(who, goalTree(g, "all", "group"));
 }
-// 領域ごとのまとまり（領域〔終わりの無い、続けてやる仕事〕と、その下の、目標に入っていない終わっていないタスク）: 領域の行が見出しで、
-// その下にタスクの木。動いているタスクの無い領域も出し、最後に済んだタスクを添える（毎日のレビューのような仕事が、その日の分が済んでも
-// 見える）。x が null なら「領域未設定」（領域を付けていないタスク）
+// 領域ごとのまとまり（領域〔終わりの無い、続けてやる仕事〕と、その下の、目標に入っていない終わっていないタスク）: 目標と同じに、畳んだ
+// 領域の行（題・終わっていないタスクの木の数・最後に済んだのは何日前）が見出しで、開くとその下にタスクの木（タスク 76933f）。動いている
+// タスクの無い領域も出し、開くと最後に済んだタスクを添える（毎日のレビューのような仕事が、その日の分が済んでも見え、畳んだままでも
+// 止まっていないかが分かる）。x が null なら「領域未設定」（領域を付けていないタスク）
 function areaGroup(x, asks) {
   const key = x ? `area:${x.id}` : "area:none";
   const title = x ? (x.title || "（タイトルなし）") : "領域未設定";
@@ -609,12 +617,12 @@ function areaGroup(x, asks) {
     + (x && x.status === "archived" ? `<span class="chip gs" title="もう使わない領域（新しいタスクを結べない）">使っていない</span>` : "")
     + `</span>`
     + (sub ? `<div class="update">${esc(sub)}</div>` : "")
-    + `</span><span class="meta"></span></span>`;
+    + `</span><span class="meta">${last ? `<span class="ago" title="最後に済んだタスク: ${esc(last.title || "（タイトルなし）")}（${esc(clock(Number(last.at) || 0))}）">`
+      + `済み ${esc(ago(last.at))}</span>` : ""}</span></span>`;
   const p = page(key, asks.map(a => askTree(a, "all", x ? x.title : null)));
   const idle = asks.length ? "" : `<div class="empty">動いているタスクは無い${last ? "。最後に済んだ物:" : ""}</div>`;
   const lastRow = last && !asks.length ? doneRow({...last, type: "ask", area: null}) : "";
-  return `<div class="sec grp" data-owner="area"><div class="list">`
-    + fold(`areas:${key}`, true, "tree", head, `<div class="kids">${p.items.join("")}${p.more}${idle}${lastRow}</div>`) + `</div></div>`;
+  return groupCard("area", fold("group", `areas:${key}`, head, `<div class="kids">${p.items.join("")}${p.more}${idle}${lastRow}</div>`));
 }
 
 // 描き直すとフォーカスの在ったボタンや畳みの見出しは消えるので、同じ印の、見えている物へ戻す
@@ -798,7 +806,7 @@ function inboxGroups(xs) {
       + `<div class="update">${esc(top.title || "（タイトルなし）")}${list.length > 1 ? ` ほか ${esc(list.length - 1)} 件` : ""}</div></span>`
       + `<span class="meta"><span class="ago">${esc(ago(Math.max(...list.map(x => Number(x.at) || 0))))}</span></span></span>`;
     return `<div${fresh ? "" : ` class="seen"`}>`
-      + fold(`inbox:g:${k}`, false, "tree", head, `<div class="kids">${list.map(x => inboxRow(x, true)).join("")}</div>`) + `</div>`;
+      + fold("group", `inbox:g:${k}`, head, `<div class="kids">${list.map(x => inboxRow(x, true)).join("")}</div>`) + `</div>`;
   });
 }
 function inboxView(d) {
@@ -963,7 +971,7 @@ function deliverPane(list, title) {   // 新しい結果報告を上に出し、
   if (!list.length) return `<div class="empty">まだ結果報告はありません</div>`;
   const [now, ...old] = list;
   return doc(now, title, false)
-    + (old.length ? fold(`older:${panelId}`, false, "older", `前の結果報告 ${old.length} 件`, old.map(x => doc(x, title, false)).join("")) : "");
+    + (old.length ? fold("older", `older:${panelId}`, `前の結果報告 ${old.length} 件`, old.map(x => doc(x, title, false)).join("")) : "");
 }
 function doc(x, title, ask) {   // 1 つのファイル。頭に番号・時刻・依頼元 → 宛先・置き場を小さく出す
   const party = x.from || x.to ? `${x.from || "?"} → ${x.to || "?"}` : "";
@@ -994,10 +1002,10 @@ function outlined(x, title, ask) {
     if (s.items) {
       const body = `<ul class="items">${s.items.map(i => `<li><div>${i.html}</div>`
         + (i.holder ? `<div class="chips"><span class="chip${/^(owner:|持ち主)/.test(i.holder) ? " owner" : ""}" title="担当者">${esc(i.holder)}</span></div>` : "") + `</li>`).join("")}</ul>`;
-      out += fold(key, true, "part", `${head}<span class="sec-n">${s.items.length} 件</span>`, `<div class="sec-b">${body}</div>`);
+      out += fold("part", key, `${head}<span class="sec-n">${s.items.length} 件</span>`, `<div class="sec-b">${body}</div>`);
       return;
     }
-    out += fold(key, ask || s.size <= PART_OPEN, "part", `${head}<span class="sec-n size">約 ${s.size} 字</span>`, `<div class="sec-b">${s.html}</div>`);
+    out += fold("part", key, `${head}<span class="sec-n peek">約 ${s.size} 字</span>`, `<div class="sec-b">${s.html}</div>`, ask || s.size <= PART_OPEN);
   });
   return out;
 }
