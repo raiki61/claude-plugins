@@ -433,75 +433,107 @@ def card_order(data, col, rank, due_col):
     nodes = sorted({n for e in edges for n in e})
     if not nodes:
         return {}, {}, (0, 0)
-    frame = {i["number"]: m["number"] for m in data["milestones"] for i in m["issues"]}
-    crit = set(data["critical"]["path"])
-    hot = {frame[n] for n in crit}
-    pred, succ = {}, {}
-    for a, b in edges:
-        succ.setdefault(a, []).append(b)
-        pred.setdefault(b, []).append(a)
-    parts = {}
-    for n in nodes:
-        parts.setdefault((frame[n], col[n]), []).append(n)
-    # 枠の帯の幅（列）と、区画の中の線のないカードの高さの見積もり（畳まずに出る赤と緑と、期間の中で閉じたもの。2 枚ずつ並ぶとみる）
-    since = (dt.date.fromisoformat(data["today"]) - dt.timedelta(days=13)).isoformat()
-    span, rest, linked = {}, {}, {frame[n] for n in nodes}
-    for m in data["milestones"]:
-        f = m["number"]
-        if f not in linked:
-            continue
-        cs = {col[i["number"]] for i in m["issues"]} | {due_col[m["due"]]}
-        span[f] = (min(cs), max(cs))
-        for i in m["issues"]:
-            if i["number"] not in pred and i["number"] not in succ:
-                c = col[i["number"]]
-                rest.setdefault((f, c), [0, 0])
-                rest[(f, c)][0 if i["state"] != "idle" else 1] += 1
-        for d in m["done"]:
-            if d["shut"] and d["shut"] >= since:
-                rest.setdefault((f, due_col[m["due"]]), [0, 0])[0] += 1
-    width = (max(rank[n] for n in nodes) + 2) * RSTEP
+    lay = _CardLayout(data, col, rank, due_col, edges, nodes)
+    # 前の版の並び: カードは番号の順、枠は前の版のページの順（クリティカルパス・帯の幅・左の列・高さ）
+    order = {n: k for k, n in enumerate(nodes)}
+    first = lay.place(order, {f: 0 for f in lay.span})
+    key = lay.first_key(first[0])
+    rows, ys, top, before = lay.place(order, key)
+    best = (before, rows, key)
+    for sweep in range(SWEEPS):
+        order, key = lay.barycenter(pred_side=sweep % 2 == 0, ys=ys, top=top, order=order)
+        rows, ys, top, got = lay.place(order, key)
+        if got < best[0]:
+            best = (got, rows, key)
+    got, rows, key = best
+    return rows, lay.frame_order(key), (before, got)
 
-    def place(order, key):
+
+class _CardLayout:
+    """card_order の材料（線の向き・区画・枠の帯の幅・線のないカードの高さの見積もり）と、並びから座標と交差を出す置き方。"""
+
+    def __init__(self, data, col, rank, due_col, edges, nodes):
+        self.col, self.rank, self.edges, self.nodes = col, rank, edges, nodes
+        self.frame = {i["number"]: m["number"] for m in data["milestones"] for i in m["issues"]}
+        self.crit = set(data["critical"]["path"])
+        self.hot = {self.frame[n] for n in self.crit}
+        self.pred, self.succ = {}, {}
+        for a, b in edges:
+            self.succ.setdefault(a, []).append(b)
+            self.pred.setdefault(b, []).append(a)
+        self.parts = {}
+        for n in nodes:
+            self.parts.setdefault((self.frame[n], col[n]), []).append(n)
+        self.span, self.rest = self._spans_and_rest(data, due_col)
+        self.width = (max(rank[n] for n in nodes) + 2) * RSTEP
+
+    def _spans_and_rest(self, data, due_col):
+        """枠の帯の幅（列）と、区画の中の線のないカードの高さの見積もり（畳まずに出る赤と緑と、期間の中で閉じたもの。
+        2 枚ずつ並ぶとみる）。"""
+        since = (dt.date.fromisoformat(data["today"]) - dt.timedelta(days=13)).isoformat()
+        span, rest, linked = {}, {}, {self.frame[n] for n in self.nodes}
+        for m in data["milestones"]:
+            f = m["number"]
+            if f not in linked:
+                continue
+            cs = {self.col[i["number"]] for i in m["issues"]} | {due_col[m["due"]]}
+            span[f] = (min(cs), max(cs))
+            for i in m["issues"]:
+                if i["number"] not in self.pred and i["number"] not in self.succ:
+                    c = self.col[i["number"]]
+                    rest.setdefault((f, c), [0, 0])
+                    rest[(f, c)][0 if i["state"] != "idle" else 1] += 1
+            for d in m["done"]:
+                if d["shut"] and d["shut"] >= since:
+                    rest.setdefault((f, due_col[m["due"]]), [0, 0])[0] += 1
+        return span, rest
+
+    def place(self, order, key):
+        """カードの順 order と枠の順の鍵 key で置き、(区画の中の行, カードの高さ, 枠の上端, 目安の交差) を返す。"""
         rows, height = {}, {}
-        for p in set(parts) | set(rest):
-            got = part_rows(parts.get(p, []), rank, pred, crit, order)
+        for p in set(self.parts) | set(self.rest):
+            got = part_rows(self.parts.get(p, []), self.rank, self.pred, self.crit, order)
             rows.update(got)
-            shown, folded = rest.get(p, (0, 0))
+            shown, folded = self.rest.get(p, (0, 0))
             hs = [h for h in ((max(got.values()) + 1) * ROW - G if got else 0, -(-shown // 2) * ROW - G if shown else 0,
                               CHIP if folded else 0) if h > 0]
             height[p] = PAD + sum(hs) + (len(hs) - 1) * G
         bottom, top = {}, {}
-        for f in sorted(span, key=lambda f: (f not in hot, key[f], f)):
-            c0, c1 = span[f]
+        for f in sorted(self.span, key=lambda f: (f not in self.hot, key[f], f)):
+            c0, c1 = self.span[f]
             y = max([bottom.get(c, 0) for c in range(c0, c1 + 1)])
             top[f] = y
             for c in range(c0, c1 + 1):
                 bottom[c] = y + HEAD + height.get((f, c), 0) + FGAP
-        ys = {n: top[frame[n]] + HEAD + rows[n] * ROW + CH / 2 for n in nodes}
-        segs = [((col[a] * width + rank[a] * RSTEP + CW, ys[a]), (col[b] * width + rank[b] * RSTEP, ys[b]), a, b) for a, b in edges]
+        col, rank, width = self.col, self.rank, self.width
+        ys = {n: top[self.frame[n]] + HEAD + rows[n] * ROW + CH / 2 for n in self.nodes}
+        segs = [((col[a] * width + rank[a] * RSTEP + CW, ys[a]), (col[b] * width + rank[b] * RSTEP, ys[b]), a, b)
+                for a, b in self.edges]
         return rows, ys, top, crossings_of(segs)
 
-    # 前の版の並び: カードは番号の順、枠は前の版のページの順（クリティカルパス・帯の幅・左の列・高さ）
-    order = {n: k for k, n in enumerate(nodes)}
-    first = place(order, {f: 0 for f in span})
-    key = {f: k for k, f in enumerate(sorted(span, key=lambda f: (span[f][1] - span[f][0], span[f][0],
-                                                                  -max(first[0][n] for n in nodes if frame[n] == f), f)))}
-    rows, ys, top, before = place(order, key)
-    best = (before, rows, key)
-    for sweep in range(SWEEPS):
-        near = pred if sweep % 2 == 0 else succ
+    def first_key(self, first_rows):
+        """前の版の枠の順（帯の幅・左の列・高さ）の鍵。first_rows は枠の鍵をそろえて置いたときの区画の中の行。"""
+        span, frame, nodes = self.span, self.frame, self.nodes
+
+        def old_order(f):
+            return span[f][1] - span[f][0], span[f][0], -max(first_rows[n] for n in nodes if frame[n] == f), f
+        return {f: k for k, f in enumerate(sorted(span, key=old_order))}
+
+    def barycenter(self, pred_side, ys, top, order):
+        """重心で並べ替えた (カードの順, 枠の順の鍵)。pred_side が真なら止めている側、偽なら待つ側の高さの平均で見る。"""
+        near = self.pred if pred_side else self.succ
+        nodes = self.nodes
         bary = {n: sum(ys[m] for m in near[n]) / len(near[n]) if n in near else ys[n] for n in nodes}
         order = {n: k for k, n in enumerate(sorted(nodes, key=lambda n: (bary[n], order[n])))}
         key = {}
-        for f in span:
-            ws = [bary[n] for n in nodes if frame[n] == f and n in near]
+        for f in self.span:
+            ws = [bary[n] for n in nodes if self.frame[n] == f and n in near]
             key[f] = sum(ws) / len(ws) if ws else top[f]
-        rows, ys, top, got = place(order, key)
-        if got < best[0]:
-            best = (got, rows, key)
-    got, rows, key = best
-    return rows, {f: k for k, f in enumerate(sorted(span, key=lambda f: (f not in hot, key[f], f)))}, (before, got)
+        return order, key
+
+    def frame_order(self, key):
+        """枠を置く順番（クリティカルパスのある枠が先）。"""
+        return {f: k for k, f in enumerate(sorted(self.span, key=lambda f: (f not in self.hot, key[f], f)))}
 
 
 def is_late(da, db):
