@@ -65,7 +65,7 @@ import sys
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import (  # noqa: E402
-    _rows, exit_on_blockers, fail, load, print_list, require_bool, require_dict, require_fields, require_int, require_labels, require_list,
+    _rows, exit_on_blockers, fail, load, print_list, require_bool, require_dict, require_fields, require_int, require_key, require_labels, require_list,
     require_record, require_round, require_str, run, utf8_output,
 )
 
@@ -169,7 +169,8 @@ def _check_fixes(rec, path):
     # **直しの側にも、集める側と同じ規律を通す**（冒頭 docstring 参照）。
     # 直していない周は空配列——フィールド自体が無いのは「直したのに書いていない」と
     # 区別が付かないので許さない。
-    fixes = require_list(rec.get("fixes"), f"{path}: 'fixes'", "（直していない周は空配列 []。フィールドの省略は許さない）")
+    fixes = require_list(require_key(rec, "fixes", path, "（直していない周は空配列 []。フィールドの省略は許さない）"),
+                         f"{path}: 'fixes'", "（直していない周は空配列 []）")
     for i, fx in enumerate(fixes):
         require_dict(fx, f"{path}: fixes[{i}]")
         for field, why in (
@@ -196,7 +197,7 @@ def _check_fixes(rec, path):
 
 def _check_errands(rec, path):
     """用事: 空でなく、各項に用事・想定した行き先・辿り着いた先と、見つかったかの真偽値がある（validate の一部）"""
-    if not isinstance(rec["errands"], list) or not rec["errands"]:
+    if not require_list(rec["errands"], f"{path}: 'errands'"):
         fail(f"{path}: 'errands' が空（用事を渡さないと、探せるかを測れない）")
     for i, e in enumerate(rec["errands"]):
         require_dict(e, f"{path}: errands[{i}]")
@@ -238,7 +239,7 @@ def _check_structure_gate(rec, path):
 
 def _check_size(rec, path):
     """行数の増減（足す側への偏りを測る元）（validate の一部）"""
-    size = require_dict(rec.get("size"), f"{path}: 'size'", "（行数で増減を記録しろ）")
+    size = require_dict(require_key(rec, "size", path, "（行数で増減を記録しろ）"), f"{path}: 'size'")
     for field in ("lines_before", "lines_after"):
         require_int(size, field, f"{path}: size")
 

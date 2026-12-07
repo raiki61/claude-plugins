@@ -34,7 +34,7 @@ import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import (  # noqa: E402
     DECIDERS, THICKNESS, check_convergence, check_gate, check_lists, check_sampling, check_thickness, fail, is_str_list,
-    not_applicable, publish_main, require_bool, require_dict, require_int, require_labels, require_list, require_record,
+    not_applicable, publish_main, require_bool, require_dict, require_int, require_key, require_labels, require_list, require_record,
     require_str, require_str_list, run, utf8_output,
 )
 
@@ -188,7 +188,7 @@ def _check_triage(rec, path, adoptable):
     """消化の三分類: 各分類が文字列の配列で、採用候補があるなら全部は空でない（validate の一部）"""
     tri = require_dict(rec["triage"], f"{path}: 'triage'")
     for k in ("discretion", "verification_decides", "human_only"):
-        require_str_list(tri.get(k), f"{path}: triage.{k}")
+        require_str_list(require_key(tri, k, f"{path}: triage"), f"{path}: triage.{k}")
     if adoptable > 0 and not any(
         tri[k] for k in ("discretion", "verification_decides", "human_only")
     ):
@@ -240,7 +240,7 @@ def _check_rescan(rec, path):
     # 再走査の手引き——候補は腐るが被覆の指定は腐らない。報告を捨てても掘り直せる形。
     rs = require_dict(rec["rescan"], f"{path}: 'rescan'")
     require_str(rs, "coverage", f"{path}: rescan（面積×レンズ×層の指定）")
-    require_str_list(rs.get("instruments"), f"{path}: rescan.instruments")
+    require_str_list(require_key(rs, "instruments", f"{path}: rescan"), f"{path}: rescan.instruments")
 
 
 def validate(rec, path):

@@ -5,14 +5,15 @@
 `comment_ratio.py <BASE の SHA> <比較先の ref か空> <1 か 0（--json の有無）>` の形で起動する。手順書から直に打たない。
 以前は comment-ratio.sh の中のヒアドキュメントに埋め込んでいた（2026-12-08 に分けた。理由は docs/structure.md）。
 """
-import json, re, subprocess, sys, io, tokenize
+import json, pathlib, re, subprocess, sys, io, tokenize
 
-# Windows の既定コンソール（cp932 等）では本文の記号を encode できずに落ちるため、
-# 出力を UTF-8 に固定する。落ちた場合の終了コードが、測れなかったことを示す 2 と
-# 混ざらないようにするのが目的。
-for _stream in (sys.stdout, sys.stderr):
-    if hasattr(_stream, "reconfigure"):
-        _stream.reconfigure(encoding="utf-8")
+# 隣の record_common の utf8_output（Windows の既定コンソール〔cp932 など〕で本文の記号を書いて落ちないように、
+# 出力を UTF-8 に固定する。落ちた場合の終了コードが、測れなかったことを示す 2 と混ざらないようにする）。
+# 検証器と同じく、自分の在り処から明示でパスに足す。
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from record_common import utf8_output  # noqa: E402
+
+utf8_output()
 
 
 # 認証待ちで固まる git 操作（credential helper のプロンプト等）で無制限に待たない。
