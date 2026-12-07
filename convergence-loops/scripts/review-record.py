@@ -16,7 +16,7 @@ R1 で、ここではない。記録に載らない懸念の有無も今も人�
 
 `--json` を付けると、標準出力に JSON の 1 個だけを出す（プログラムが読む口）:
 `{"exit": <終了コード>, "stop": <止める訳のキー か null>, "text": <付けないときに出す人向けの文>}`。
-stop は STOP_KEYS のキー（"premise_escalate"・"work_exhausted"）で、人向けの文から拾わせない——文言を直すと読む側の
+stop は review_report.py の STOP_KEYS のキー（"premise_escalate"・"work_exhausted"）で、人向けの文から拾わせない——文言を直すと読む側の
 行き先が黙って変わる（docs/standards/machine-readable-values.md の決まり 1）。終了コードと stderr は付けないときと同じ。
 
 **入口はこれ 1 つ。** 以前はファイル 1〜2 個を渡す入口も在ったが、隣り合う 1 ラウンドしか
@@ -86,6 +86,11 @@ import sys
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import fail, print_list, run, utf8_output  # noqa: E402
+
+# 出力を UTF-8 にするのは部品の import より前——部品は import の時に表を組み、壊れていれば日本語の診断を出して 2 で落ちる。
+# 後ろに置くと、cp932 などのコンソールでその診断が書けずに exit 1 に化ける（理由は record_common.utf8_output）
+utf8_output()
+
 # 中身は 3 つのモジュールに分けてある（分け方と理由は convergence-loops/docs/scripts.md）: 語彙の表と述語（review_rules）・
 # 記録の不正（2）に倒す検査（review_checks）・阻害要因（1）と履歴の出力（review_report）。このファイルは入口と順番だけを持つ。
 from review_checks import load_dir, question_origins_exist, stuck_unlisted, validate_against  # noqa: E402
@@ -93,8 +98,6 @@ from review_report import (  # noqa: E402
     blockers, bullet, carry_summary, history, print_blockers, round_accounting, scalar_changes,
 )
 from review_rules import ASKING  # noqa: E402
-
-utf8_output()   # Windows の既定コンソール（cp932 等）対策。理由は record_common.utf8_output
 
 _stop = None   # main が決めた止める訳のキー（--json の stop に出す）
 
