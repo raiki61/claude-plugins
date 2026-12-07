@@ -177,7 +177,7 @@ def _check_oneshot(rec, path, keys):
         require_int(one, "descendants_with_unverifiable", f"{path}: oneshot")
         if require_key(one, "feasibility", f"{path}: oneshot") not in FEASIBILITY:
             fail(f"{path}: oneshot の feasibility が不正: {one['feasibility']!r}（{choices(FEASIBILITY)}）")
-        votes = one.get("votes")
+        votes = require_key(one, "votes", f"{path}: oneshot")
         if not is_str_list(votes) or len(votes) != 3:
             fail(f"{path}: oneshot の votes は 3 票の文字列——prospector が自分の統合を自分で確定するな")
     else:

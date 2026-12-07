@@ -1398,6 +1398,7 @@ MUT = {
         key="log_service/logger 置換案: 例外の握り潰しを logger 化する"
     ),
     "dr-votes-two": lambda r: r["oneshot"].update(votes=["票1", "票2"]),
+    "dr-votes-missing": lambda r: r["oneshot"].pop("votes"),
     "dr-escalation-stale": lambda r: r["nodes"][0].update(weight="library"),
     "dr-modcheck-restored-without-note": lambda r: r.update(mod_check={"status": "restored"}),
     "dr-rescan-empty": lambda r: r["rescan"].update(coverage=" "),
@@ -1432,6 +1433,7 @@ dr-scout-unreturned-not-unseen|「見つからなかった」と読むな
 dr-height-five|高さは固定 4 段
 dr-oneshot-on-rejected|一撃に選べるのは推奨・条件付きのノードだけ
 dr-votes-two|3 票
+dr-votes-missing|oneshot: 'votes' が無い
 dr-escalation-stale|申告の腐り
 dr-modcheck-restored-without-note|'note' が無い
 dr-rescan-empty|'coverage' が空か文字列でない
