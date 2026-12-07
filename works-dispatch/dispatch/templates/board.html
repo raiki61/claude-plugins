@@ -617,7 +617,7 @@ function areaGroup(x, asks) {
     + (x && x.status === "archived" ? `<span class="chip gs" title="もう使わない領域（新しいタスクを結べない）">使っていない</span>` : "")
     + `</span>`
     + (sub ? `<div class="update">${esc(sub)}</div>` : "")
-    + `</span><span class="meta">${last ? `<span class="ago" title="最後に済んだタスク: ${esc(last.title || "（タイトルなし）")}（${esc(clock(Number(last.at) || 0))}）">`
+    + `</span><span class="meta">${last && last.at ? `<span class="ago" title="最後に済んだタスク: ${esc(last.title || "（タイトルなし）")}（${esc(clock(Number(last.at) || 0))}）">`
       + `済み ${esc(ago(last.at))}</span>` : ""}</span></span>`;
   const p = page(key, asks.map(a => askTree(a, "all", x ? x.title : null)));
   const idle = asks.length ? "" : `<div class="empty">動いているタスクは無い${last ? "。最後に済んだ物:" : ""}</div>`;
