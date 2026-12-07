@@ -17,17 +17,16 @@ import codecs
 import json
 import os
 import re
-import subprocess
 import time
 
+import cmdrun
 import filex
 
 # git@host:o/r.git・ssh://git@host/o/r.git・https://host/o/r(.git)・手元のパス（Windows では C:\…\o\r.git）の末尾 2 つを OWNER/NAME として取る
 _REPO = re.compile(r"[:/\\]([^/:\\]+)[/\\]([^/\\]+?)(?:\.git)?[/\\]?$")
 
 
-def _default_runner(argv, env=None):
-    return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+_default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）
 
 
 class GitError(Exception):

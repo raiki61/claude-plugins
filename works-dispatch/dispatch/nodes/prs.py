@@ -11,10 +11,10 @@ attention の whose-turn を works へ写した `vendor/whose-turn.py` を `--js
 import argparse
 import json
 import pathlib
-import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import cmdrun  # noqa: E402
 import jsonio  # noqa: E402
 
 WHOSE_TURN = pathlib.Path(__file__).resolve().parent.parent / "vendor" / "whose-turn.py"
@@ -24,8 +24,7 @@ class PrsError(Exception):
     pass
 
 
-def _default_runner(argv, env=None):
-    return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+_default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）
 
 
 def read(repo, runner=_default_runner, env=None):

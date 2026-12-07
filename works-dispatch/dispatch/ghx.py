@@ -12,13 +12,12 @@ gh にはフォルダごとにアカウントを替える仕組みが無い。�
 
 import datetime
 import json
-import subprocess
 
+import cmdrun
 from vendor import multi_account
 
 
-def _default_runner(argv, env=None):
-    return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+_default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）
 
 
 class GhError(Exception):

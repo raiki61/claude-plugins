@@ -9,7 +9,7 @@ import time
 
 import gitx
 import windows
-from nodes import deliver, provision, wake
+from nodes import keys, provision, wake
 from ports import chat, term
 
 
@@ -61,7 +61,7 @@ def clear_now(got, payload, attrs, h=term, pause=lambda: time.sleep(1), marks=No
     if not left:
         # 打った /clear が送られずに残ったとき（打った直後に会話がまた動き出したなど）、次の試しと --move・--nudge が人の字と見分ける
         provision.mark(got["cwd"], got["root"], {wake.CLEAR_TYPED: got["session"]}, gitx)
-    status, detail = deliver.clear_talk(pane, h, pause, cleared, left)
+    status, detail = keys.clear_talk(pane, h, pause, cleared, left)
     if status == "failed":
         return no(f"{chat.CLEAR} を打てない（{detail}）")
     if status != "cleared":
@@ -121,6 +121,6 @@ def compact_now(got, payload, attrs, h=term, pause=lambda: time.sleep(5), me=lam
     except h.Error as e:
         return f"{term.NAME} を読めない（{e}）"
     focus = attrs.get(wake.COMPACT_FOCUS)
-    why = deliver.compact_talk(pane, h, pause, lambda: not gitx.worktree_attrs(got["cwd"]).get(wake.COMPACT),
+    why = keys.compact_talk(pane, h, pause, lambda: not gitx.worktree_attrs(got["cwd"]).get(wake.COMPACT),
                                f"{chat.COMPACT} {focus}" if focus else chat.COMPACT, COMPACT_LOOKS if looks is None else looks)
     return why and f"{chat.COMPACT} を{why}"

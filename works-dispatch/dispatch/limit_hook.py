@@ -25,6 +25,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
     import config  # noqa: E402
     import gitx  # noqa: E402
+    import placeattrs  # noqa: E402
     from nodes import accounts, deliver, provision, tree, wake  # noqa: E402
 except (ImportError, SyntaxError):
     sys.exit(0)
@@ -33,11 +34,6 @@ DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
 AGAIN = 600   # 同じ場所で続けて走らせない秒数
 MOVES = "moves"   # 受信箱の下の、走らせた出力の置き場
 LABEL = "limit-"   # このフックの出力の名前の頭（wake_hook.py の起動し直しの出力と分ける）
-
-
-def _attrs(cwd):
-    """場所の部署の属性。git の口はこのモジュールの gitx を呼ぶ時に引く（試験は gitx を偽物に替える。tests/fakegit.wire）。"""
-    return gitx.worktree_attrs(cwd)
 
 
 def closed(attrs, now=time.time, env=os.environ):
@@ -50,7 +46,7 @@ def closed(attrs, now=time.time, env=os.environ):
     return bool(acc and acc.hours and accounts.shut(acc.hours, now(), cfg.hours_margin_minutes))
 
 
-def plan(payload, attrs_of=_attrs, closed_of=closed):
+def plan(payload, attrs_of=placeattrs.read, closed_of=closed):
     """走らせるコマンドの並びと、走らせる場所と出力の置き場の (argv, cwd, 出力のファイル)。移さないなら None。"""
     if not payload.get("error"):
         return None
