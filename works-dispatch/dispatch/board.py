@@ -376,6 +376,8 @@ def handler(snap, page, api=None):
                     size = int(self.headers.get("Content-Length") or "0")
                 except ValueError:
                     return self._json(400, {"reason": "bad_request", "said": "Content-Length が数でない"})
+                if size < 0:
+                    return self._json(400, {"reason": "bad_request", "said": "Content-Length が負"})
                 if size > BODY_MAX:
                     return self._json(413, {"reason": "too_large", "said": f"本文は {BODY_MAX} バイトまで"})
                 try:
@@ -395,7 +397,11 @@ def handler(snap, page, api=None):
                     return self._json(200, api_core.public_tree(view, now))
                 if name == "questions":
                     # 問いの並びは集まり（set）などを含みうるので、字にできない値は字に直して返す
-                    return self._json(200, {"questions": json.loads(json.dumps([q for q in qs if not q.get("settled")], default=str))})
+                    # 受信箱のファイルのパス（file）は端末に見せない
+                    return self._json(200, {"questions": [
+                        {**{k: v for k, v in q.items() if k not in ("file", "members")},
+                         "members": [{k: v for k, v in m.items() if k != "file"} for m in q.get("members") or []]}
+                        for q in qs if not q.get("settled")]})
                 code, got = core.task_view(view, args[0], now)
                 return self._json(code, got)
             if name == "add":
@@ -420,6 +426,8 @@ def handler(snap, page, api=None):
             return self._api("POST")
 
         def do_GET(self):
+            if not self._local() and self.path.startswith(API):
+                return self._json(403, {"reason": "host"})
             if not self._local():
                 return self._send(403, "text/plain; charset=utf-8", "手元の名前（localhost）で開く\n".encode("utf-8"))
             if self.path.startswith(API):

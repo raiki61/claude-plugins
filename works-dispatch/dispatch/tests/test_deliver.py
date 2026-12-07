@@ -1862,7 +1862,7 @@ class Flow(FlowWorld, unittest.TestCase):
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 0, out)
         (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and r.get("ask") == mine]
-        self.assertEqual(row["holders"], [{"holder": deliver.OWNER_KEYS["owner:choose"], "ask": None, "of": f"{theirs}#1"}])
+        self.assertEqual(row["holders"], [{"holder": deliver.OWNER_KEYS["owner:choose"], "ask": None, "of": f"{theirs}#1", "severity": "P2"}])
         self.assertIn(f"（元の問い: {theirs}#1）", pathlib.Path(row["file"]).read_text(encoding="utf-8"))
 
     def test_deliver_stops_free_text_open_questions_and_text_before_the_first_heading(self):

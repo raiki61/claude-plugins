@@ -332,15 +332,29 @@ class Entries(unittest.TestCase):
             seen["cmd"], seen["env"] = cmd, kw["env"]
             return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
         ask, note, settle = dispatch._api_entries("/x", env={"CLAUDE_CODE_SESSION_ID": "s", "HOME": "/h"}, run=run)
-        got = ask({"to": "co", "title": "題 \"q\"", "text": "本文", "boss": "memoria", "via": "api", "id": TID, "single": True}, True)
+        got = ask({"to": "co", "title": "T \"q\"", "text": "本文", "boss": "memoria", "via": "api", "id": TID, "single": True}, True)
         self.assertEqual(got["rc"], 0)
         self.assertNotIn("CLAUDE_CODE_SESSION_ID", seen["env"])
         cmd = seen["cmd"]
         self.assertIn("--dry-run", cmd)
         self.assertIn("--single", cmd)
-        text = cmd[cmd.index("--text") + 1]
-        self.assertTrue(text.startswith('+++\ntitle = "題 \\"q\\""\n+++\n'))
-        self.assertEqual(cmd[cmd.index("--id") + 1], TID)
+        (text,) = [x for x in cmd if x.startswith("--text=")]
+        self.assertTrue(text.startswith('--text=+++\ntitle = "T \\"q\\""\n+++\n'))
+        self.assertIn(f"--id={TID}", cmd)
+
+    def test_values_starting_with_a_dash_stay_values(self):
+        import dispatch
+        seen = {}
+
+        def run(cmd, **kw):
+            seen["cmd"] = cmd
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        _, note, _ = dispatch._api_entries("/x", env={}, run=run)
+        note({"task": TID, "text": "--board", "boss": "-x", "via": "api", "id": NID})
+        self.assertIn("--text=--board", seen["cmd"])
+        self.assertIn("--from-name=-x", seen["cmd"])
+        args = dispatch._parser().parse_args(seen["cmd"][2:])
+        self.assertEqual((args.text, args.from_name, args.note), ("--board", "-x", TID))
 
 
 if __name__ == "__main__":

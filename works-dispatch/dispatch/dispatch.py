@@ -395,18 +395,20 @@ def _api_entries(cwd, env=None, run=subprocess.run):
 
     def ask(req, check):
         head = "+++\ntitle = " + json.dumps(req["title"], ensure_ascii=False) + "\n+++\n"
-        args = ["--ask", req["to"], "--text", head + (req.get("text") or ""), "--from-name", req["boss"], "--via", req["via"],
-                "--id", req["id"]]
-        args += [x for k in ("under", "area", "assignee") if req.get(k) for x in (f"--{k}", req[k])]
+        # 値は「--名前=値」の 1 つの要素で渡す（- で始まる本文や名前を、argparse がオプションと読まない）
+        args = [f"--ask={req['to']}", "--text=" + head + (req.get("text") or ""), f"--from-name={req['boss']}", f"--via={req['via']}",
+                f"--id={req['id']}"]
+        args += [f"--{k}={req[k]}" for k in ("under", "area", "assignee") if req.get(k)]
         args += ["--single"] if req.get("single") else []
         return call(args + (["--dry-run"] if check else []))
 
     def note(req):
-        return call(["--note", req["task"], "--text", req["text"], "--from-name", req["boss"], "--via", req["via"], "--id", req["id"]])
+        return call([f"--note={req['task']}", f"--text={req['text']}", f"--from-name={req['boss']}", f"--via={req['via']}",
+                     f"--id={req['id']}"])
 
     def settle(req):
-        return call(["--settle", req["question"], "--from-name", req["boss"], "--via", req["via"]]
-                    + (["--text", req["why"]] if req.get("why") else []))
+        return call(["--settle", req["question"], f"--from-name={req['boss']}", f"--via={req['via']}"]
+                    + ([f"--text={req['why']}"] if req.get("why") else []))
 
     return ask, note, settle
 
