@@ -19,8 +19,8 @@ boss-pane・boss-inbox）を書く。依頼元の名前は、頼んだ場所の�
 --say・--note は says.py、--nudge は nudges.py、--wait・--rest・--done と結果報告の後に部署が残る訳は endings.py、部署の会話を見る・
 起動し直す部品は convos.py、受信箱のログと順番待ちを探す部品は queues.py。順番待ちが渡らずに止まった部署を動かす部品は unstick.py（タスク 4f1797）。
 
-`python3 orders.py stop`（stop_hook）: プラグインの Stop フック。部署でない場所では何もしない。差し戻しの文は stop_reason が決める
-（結果報告の後の文は endings.stop_after）。
+`python3 orders.py stop`: プラグインの Stop フックの入口（パスは替えない）。判定の本体は stops.py（stops.stop_hook）。部署でない場所では
+何もしない。差し戻しの文は stops.stop_reason が決める（結果報告の後の文は endings.stop_after）。
 """
 
 import argparse
@@ -32,14 +32,12 @@ import pathlib
 import subprocess
 import sys
 import tempfile
-import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
     from ports import chat, term  # noqa: E402
     import windows  # noqa: E402
     import config  # noqa: E402
-    import ghx  # noqa: E402
     import gitx  # noqa: E402
     import installed  # noqa: E402
     from nodes import deliver, provision, role, tools, tree, wake  # noqa: E402
@@ -49,6 +47,7 @@ try:
     import queues  # noqa: E402
     import endings  # noqa: E402
     import unstick  # noqa: E402
+    import stops  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # Stop のフックはどの会話の終わりにも走るので、古い Python（tomllib の無い 3.10 以前）でも traceback を出さず、短い言葉で
     # 知らせて会話を止めない（終了の値 1 は、Claude Code が会話を止めない誤りとして stderr を見せる）。ターンごとに出さず、
@@ -831,106 +830,10 @@ def first(a, ports, cwd):
     return 0
 
 
-def stalled(attrs, settings_dir, company_of=None, now=time.time):
-    """差し戻しを使い切って止まった部署を、依頼元の待ち受けへログの知らせ（wake.NOTE）で知らせる。依頼元の受信箱か会社が分からなければ
-    知らせない（真偽を返す）。依頼元の待ち受けが今いなくても、張られればログの知らせで届く（結果報告の知らせと同じ宛て方）。"""
-    inbox, boss = attrs.get("boss-inbox"), attrs.get("boss")
-    if not (inbox and boss and os.path.isdir(inbox)):
-        return False
-    company = (company_of or (lambda x: convos.inbox_company(x, settings_dir, gitx)))(inbox)
-    if not company:
-        return False
-    at = now()   # 知らせの番号は新しく取る（タスク番号で書くと、--todo がそのタスクに足しが来たと数える。ledger.subject）
-    deliver.log(inbox, wake.notice(wake.address(company, boss), deliver.new_id(at), wake.NOTE, None, deliver.stall_line(attrs, roster.RUN), at))
-    return True
-
-
-def read_sent_back(payload, key, tmp_dir):
-    """この会話・key（タスク番号）で差し戻した数の控えの (置き場, 数)。読めなければ数は 0。"""
-    path = deliver.stop_count_path(tmp_dir or tempfile.gettempdir(), payload.get("session_id") or "-", key)
-    try:
-        return path, int(pathlib.Path(path).read_text(encoding="utf-8").strip() or 0)
-    except (OSError, ValueError):
-        return path, 0
-
-
-def stop_reason(payload, cwd, attrs, tmp_dir=None, company_of=None):
-    """部署の会話がターンを終えるときの差し戻しの文か None（差し戻さない）。差し戻すなら、この会話・このタスクで差し戻した数を控えに
-    1 つ進める。結果報告の前は deliver.stop_verdict、結果報告の後（ブランチをメインブランチに入れていない・畳む部署が終わりの印を
-    打っていない）は stop_after が文を決める。結果報告の前の差し戻しを使い切ったときは、止まるのを通し、知られずに止まらないよう依頼元へ
-    1 度だけ止まった知らせを置く（stalled）。呼ぶのは Stop フック（stop_hook）と、ターンの終わりに残った知らせで会話が再開しなかったときの
-    待ち受け（wake_hook.Late）。"""
-    if attrs.get(wake.COMPACT) and attrs[wake.COMPACT] == payload.get("session_id"):
-        return None   # 会話が compact の区切りと印して（--compact）ターンを終える。待ち受けが compact し、続きをさせる
-    path, count = read_sent_back(payload, attrs["ask"], tmp_dir)
-    reason = deliver.stop_verdict(payload, attrs, count, roster.RUN)
-    if reason is None and count == deliver.STOP_LIMIT and deliver.stop_verdict(payload, attrs, 0, roster.RUN):
-        # 差し戻しを使い切った: 止まるのは通すが、知られずに止まらないよう依頼元へ 1 度だけ知らせる（数を上限より 1 つ進めて、2 度は知らせない）
-        try:
-            stalled(attrs, os.path.dirname(config.path_of(attrs.get("config"), os.environ)), company_of)
-        except Exception as e:  # 知らせの誤りで Stop フックや待ち受けを落とさない（止まるのは通す）。訳は利用者に見せる
-            print(f"works-dispatch が、止まった知らせを依頼元へ置けなかった: {e}", file=sys.stderr)
-        pathlib.Path(path).write_text(str(count + 1), encoding="utf-8")
-        return None
-    if reason is None and attrs.get("delivered") == attrs["ask"]:
-        # 結果報告の後: ブランチをメインブランチに入れずに、か畳む部署が終わりの印を打たずに、ターンを終えて残らない（leftover）。数えるのは別の控え
-        path, count = read_sent_back(payload, f"{attrs['ask']}-after", tmp_dir)
-        reason = endings.stop_after(payload, cwd, attrs, count, os.path.dirname(config.path_of(attrs.get("config"), os.environ)), gitx,
-                            rearm=lambda: pathlib.Path(path).unlink(missing_ok=True), gh=ghx)   # gh の口も呼ぶ時に引く（試験は偽物に替える）
-    if reason is None:
-        return None
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    pathlib.Path(path).write_text(str(count + 1), encoding="utf-8")
-    return reason
-
-
-def stop_hook(stdin=sys.stdin, out=sys.stdout, attrs_of=None, tmp_dir=None, shells=chat.background_shells, company_of=None):
-    """プラグインの Stop フック。部署の会話で受けたタスクを結果報告していないか、結果報告の後に残ってはいけないまま止まるなら、止まるのを
-    差し戻す（{"decision": "block"}。文と数え方は stop_reason）。
-    部署の会話が裏の処理（run_in_background の Bash・裏で立てたサブエージェントなど）を待っている間は差し戻さない（裏の処理が
-    終わると Claude Code が会話を再開させるので、結果報告はその後でよい。差し戻すと待つだけのターンを回数の上限まで繰り返した。裏の
-    サブエージェントは 0.50.5 まで数えておらず、待つ手の無い会話が 1 つの返答で待つ字を出し続けた。2026-10-17 の割り振り）。裏の処理の
-    終わりの知らせが入力の待ち行列に残っている間も差し戻さない（ターンの終わりの後に Claude Code がそれを渡して会話を再開させる。
-    差し戻すと、差し戻しの文が先に渡り、知らせは待ち行列に残ったまま差し戻しを使い切った。2026-10-27、タスク番号 f1d5c5）。どちらも
-    数え方は会話の口の resumers。待ち行列に残った知らせが会話を再開させないこともある（会話の記録で、積まれたまま渡らない知らせを
-    見た）ので、そのときは待ち受けが少し待ってから同じ差し戻しを送る（wake_hook.Late）。動いているのを確かめられないとき
-    （一覧も ps も無く、待ち行列も空）は差し戻す。待っている印を herdr に出すのは tiers の statusline
-    （tiers-statusline setup で入れる。全部の会話に効き、30 秒ごとに描き直す）の受け持ちで、ここでは出さない。"""
-    payload = json.loads(stdin.read() or "{}")
-    cwd = payload.get("cwd") or os.getcwd()
-    attrs = (attrs_of or gitx.worktree_attrs)(cwd)   # git の口は呼ぶ時に引く（試験は gitx を偽物に替える。tests/fakegit.wire）
-    told = keep_claim(cwd, attrs) if attrs.get("role") else None
-    if not attrs.get("role") or not attrs.get("ask") or chat.resumers(payload, shells):
-        if told:
-            out.write(json.dumps({"systemMessage": told}, ensure_ascii=False))
-        return 0
-    reason = stop_reason(payload, cwd, attrs, tmp_dir, company_of)
-    if reason or told:
-        out.write(json.dumps({**({"decision": "block", "reason": reason} if reason else {}),
-                              **({"systemMessage": told} if told else {})}, ensure_ascii=False))
-    return 0
-
-
-def keep_claim(cwd, attrs, now=time.time):
-    """部署の会話のターンの終わりに、受けたタスクの取り（属性 company.claim。taskclaim）を延ばし、属性を書き直す。持ち主に見せる訳か None。
-    取りの印の無い場所では何も読まない。延ばせなくても会話は止めない。"""
-    if not attrs.get("claim"):
-        return None
-    try:
-        import taskclaim   # 印の在る部署だけが読む（Stop フックの起動を軽くする）
-        stamp, told = taskclaim.keep(attrs, cwd, gitx, clock=now)
-        # 読んだ後に待ち受けが次のタスクを渡して印を書き替えていれば、古いタスクの印で上書きしない
-        if stamp is not ... and gitx.worktree_attrs(cwd).get(taskclaim.ATTR) == attrs.get(taskclaim.ATTR):
-            provision.mark(cwd, gitx.root_of(gitx.common_dir(cwd)), {taskclaim.ATTR: stamp}, gitx)
-    except Exception as e:   # noqa: BLE001（取りの延ばしの外れで、ターンの終わりを止めない）
-        return f"works-dispatch: 受けたタスクの取り（claim）を延ばせなかった（{e}）"
-    return told
-
-
 if __name__ == "__main__":
     if sys.argv[1:] == ["stop"]:
         try:
-            sys.exit(stop_hook())
+            sys.exit(stops.stop_hook())
         except Exception as e:  # フックの誤りで会話を止めない。訳は利用者に見せる（終了の値 1 は止めずに stderr を出す）
             print(f"works-dispatch の Stop フックが動かなかった: {e}", file=sys.stderr)
             sys.exit(1)

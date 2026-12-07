@@ -20,6 +20,7 @@ import dispatch
 import health
 import known_keys
 import orders
+import stops
 import role_hook
 import wake_hook
 import wake_compact
@@ -486,7 +487,7 @@ class Launch(unittest.TestCase):
 class Hook(unittest.TestCase):
     def setUp(self):
         self.g, self.src, root = fakegit.world()
-        fakegit.wire(self, self.g, role_hook, orders, wake_hook, wake_window, wake_compact, wake_knot, wake_spawn)
+        fakegit.wire(self, self.g, role_hook, orders, stops, wake_hook, wake_window, wake_compact, wake_knot, wake_spawn)
         self.place = self.g.add_worktree(str(pathlib.Path(root) / "dept"), "dept/a", "origin/main")
         self.env = {"WORKS_DISPATCH_CONFIG": str(pathlib.Path(root).parent / "conf" / "dispatch.toml"),
                     "TMPDIR": scratch()}   # 会話に足した文の控えの置き場

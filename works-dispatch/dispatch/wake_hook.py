@@ -50,7 +50,7 @@
   docs/specs/2026-10-25-compact-restart-plan.md の 4.3）。
   送らなかったとき（仕事が終わった・区切りの印が在る・keepalive が無いなど）は、訳をログに keepalive の skipped の行で残す（残すターンの終わりの
   決まりは warm_for）。Stop フックが、終わりの知らせが入力の待ち行列に残っているので差し戻さずにターンを終えさせたのに、その知らせで
-  会話が再開しないまま LATE_WAIT が過ぎたら、Stop フックと同じ差し戻し（orders.stop_reason。数える控えも同じ）を 1 度だけ送る
+  会話が再開しないまま LATE_WAIT が過ぎたら、Stop フックと同じ差し戻し（stops.stop_reason。数える控えも同じ）を 1 度だけ送る
   （Late・late_for）。毎回のターンの終わりに、裏の処理を残したかを控えに書く（wake.waiting_note。--tree が、同じタスクのまま長く動かない
   部署を出す）。
 - UserPromptSubmit（`--resume`。裏で走らせない）: 人の文でターンが始まったら、部署の回答待ちの印（--wait）と区切りの印（--rest）と
@@ -1052,7 +1052,7 @@ class Warm:
         if wake.queued(self.got["inbox"], self.got["place"]):
             return None
         if not self.running and deliver.stop_verdict(self.payload, attrs, 0, RUN):
-            # 結果報告していないタスクが在り、裏の処理も無い: orders の Stop フックがこのターンの終わりを差し戻している（ターンは終わっていない）か、
+            # 結果報告していないタスクが在り、裏の処理も無い: Stop フック（stops.stop_hook）がこのターンの終わりを差し戻している（ターンは終わっていない）か、
             # 入力の待ち行列に残った知らせで会話がすぐ再開する（再開しなければ Late が差し戻しを送る）。打たない
             # （2026-10-26 の見渡し。タスク番号 3ddd8e）
             return None
@@ -1113,11 +1113,11 @@ LATE_NOTE = ("(A notice left in the input queue at the end of the turn did not r
 
 
 class Late:
-    """止まる前の差し戻しを、待ち受けが遅れて送る口（wake.watch の idle）。Stop フック（orders.stop_hook）は、入力の待ち行列に
+    """止まる前の差し戻しを、待ち受けが遅れて送る口（wake.watch の idle）。Stop フック（stops.stop_hook）は、入力の待ち行列に
     積まれた知らせが残る間は差し戻さない（知らせが会話を再開させる。chat.queued_inputs）。ただ、積まれたまま渡らない知らせもある
     （会話の記録で、Monitor の知らせや、取り出しの行を書かずに消えた知らせを見た）。そのときは差し戻しも止まった知らせも出ないまま
     部署が止まるので、ターンの終わりから LATE_WAIT 秒たっても会話の記録にターンの行が足されていなければ（still_since）、
-    Stop フックと同じ差し戻し（orders.stop_reason。回数も止まった知らせも同じ控えで数える）を 1 度だけ送る。足されていれば、そのターンの
+    Stop フックと同じ差し戻し（stops.stop_reason。回数も止まった知らせも同じ控えで数える）を 1 度だけ送る。足されていれば、そのターンの
     終わりの Stop フックと待ち受けが決め直すので、この待ちでは送らない。"""
 
     def __init__(self, got, payload, attrs_of=_attrs, now=time.time, nudge=None):
@@ -1133,8 +1133,8 @@ class Late:
             if not self.still() or not attrs.get("ask"):
                 return None
             if self.nudge is None:
-                import orders   # 差し戻しの文と数え方は Stop フックと同じ物を使う。読むのはここに来たときだけ（待ち受けの起動を重くしない）
-                self.nudge = orders.stop_reason
+                import stops   # 差し戻しの文と数え方は Stop フックと同じ物を使う。読むのはここに来たときだけ（待ち受けの起動を重くしない）
+                self.nudge = stops.stop_reason
             reason = self.nudge(self.payload, self.got["cwd"], attrs)
         except Exception as e:  # 差し戻しを決められなくても待ち受けは止めない（止めると順番待ちを渡す者が居なくなる）。訳は待ち受けの出力に残す
             filex.warn(f"注記: 待ち行列に残った知らせで会話が再開しないので差し戻そうとしたが、決められない（{type(e).__name__}: {e}）")

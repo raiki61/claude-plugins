@@ -22,6 +22,7 @@ import gitx
 import health
 import herdr as real_herdr
 import orders
+import stops
 import nudges
 import says
 import endings
@@ -981,7 +982,7 @@ class Late(unittest.TestCase):
         late = wake_hook.Late(self.got, self.payload, lambda cwd: self.attrs, lambda: self.clock[0])
         self.clock[0] += wake_hook.LATE_WAIT
         with mock.patch.object(tempfile, "gettempdir", lambda: tmp), \
-                mock.patch.object(orders, "stalled", lambda attrs, settings, company_of=None: sent.append(attrs["ask"])):
+                mock.patch.object(stops, "stalled", lambda attrs, settings, company_of=None: sent.append(attrs["ask"])):
             self.assertIsNone(late())
         self.assertEqual(sent, ["a1"])
         self.assertEqual(count.read_text(encoding="utf-8"), str(deliver.STOP_LIMIT + 1), "2 度は知らせない")
@@ -1029,7 +1030,7 @@ class Hook(unittest.TestCase):
         self.src = self.g.source
         self.place = self.g.add_worktree(str(d / "dept"), "dept/a", "main")
         self.repos = fakegit.Repos(self.g)   # フックの git の口（ほかの会社の clone を足せる）
-        fakegit.wire(self, self.repos, wake_hook, wake_window, wake_compact, wake_knot, wake_spawn, role_hook, orders)
+        fakegit.wire(self, self.repos, wake_hook, wake_window, wake_compact, wake_knot, wake_spawn, role_hook, orders, stops)
         self.inbox = deliver.inbox_of(self.g.common_dir(self.src))
         self.env = {"WORKS_DISPATCH_CONFIG": "/none/c.toml", "TMPDIR": scratch()}   # 会話に足した役の文の控え（role_hook.seen_path）の置き場
         quiet = mock.patch.object(wake_compact, "RENT", lambda *a, **k: (None, "試験では部品に聞かない"))   # 決まった数で動く
@@ -2622,11 +2623,11 @@ class Hook(unittest.TestCase):
         self.assertEqual(typed, [])
 
     def test_the_turn_end_judgment_does_not_compact_while_the_stop_hook_sends_the_turn_back(self):
-        # 結果報告していないタスクが在り、裏の処理も無いターンの終わりは、orders の Stop フックが差し戻している（ターンは終わっていない）。
+        # 結果報告していないタスクが在り、裏の処理も無いターンの終わりは、Stop フック（stops.stop_hook）が差し戻している（ターンは終わっていない）。
         # 強制の線に着いていても打たない（2026-10-26 の見渡し。タスク番号 3ddd8e）
         log, clock = self.transcript(150000), [1000.0]
         typed = []
-        for running in (0, None):   # None は裏の処理を数えられないとき（orders の Stop フックも差し戻す）
+        for running in (0, None):   # None は裏の処理を数えられないとき（Stop フックも差し戻す）
             with self.subTest(running=running):
                 payload, warm = self.judged_warm(log, clock, running=running)
                 warm.ended, warm.line = True, 150000

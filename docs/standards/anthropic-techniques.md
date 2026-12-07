@@ -138,7 +138,7 @@ my_notes（持ち主の、このリポジトリとは別のノートのリポジ
 - **評価役に書くツールを持たせない・別の文脈で採点する**（cwc の evaluator、defending-code の patch）: convergence-loops/agents/ の inspector・judge・reader。上の 1 の疑いを除く。
 - **見直し役 2 人と、割れた分を裁く 3 人目・合格でなく不合格を宣言させる**（code-migration-kit）: review-loop の judge と、収束の決まり（convergence-loops/skills/review-loop/references/stop.md）。
 - **推し量った承認では進まない・人のゲートで止める**（code-migration-kit・single-agent-loop-kit）: 結果報告の `[[open]]` と holder、CLAUDE.md の「判断の線」。
-- **止まる時のフックが訳を返して差し戻す・回数に上限**: works-dispatch/dispatch/orders.py の stop_hook（上限 3 回）。
+- **止まる時のフックが訳を返して差し戻す・回数に上限**: works-dispatch/dispatch/stops.py の stop_hook（上限 3 回。入口は orders.py stop）。
 - **必須の事をフックで守らせる・Write だけでなく Bash の書き込みも見る**（cwc の verify-gate の穴）: gates/hooks/hooks.json（初見読みの記録は Bash と mcp にも掛かる）。
 - **既知の失敗の一覧**（buffa の known_failures）: tests/land-known-red.txt と tests/land-check.py（緑になったら赤）。
 - **生成物・写しの印と、作り直しての照合**（buffa）: .gitattributes の linguist-generated、scripts/shared-copies.py、各所の COPIED_FROM。

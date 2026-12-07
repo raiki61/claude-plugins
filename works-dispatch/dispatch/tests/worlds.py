@@ -20,6 +20,7 @@ from .test_provision import git
 import dispatch
 import gitx
 import orders
+import stops
 import wake_hook
 import wake_compact
 import wake_window
@@ -45,7 +46,7 @@ class FlowWorld:
             self.g = gitx
         else:
             self.cfg, self.root, self.g = fake_cfg()
-            fakegit.wire(self, self.g, orders, wake_hook, wake_window, wake_compact, wake_knot, wake_spawn, role_hook,
+            fakegit.wire(self, self.g, orders, stops, wake_hook, wake_window, wake_compact, wake_knot, wake_spawn, role_hook,
                          limit_hook, refresh_hook, shape_hook)
         self.src = gitx_source(self.cfg)
         self.place = str(pathlib.Path(self.root) / "dept")
@@ -56,7 +57,7 @@ class FlowWorld:
         provision.mark(self.place, self.src, {"role": "調べ役", "account": "a1", "name": "調べ", "session": "s-dept"}, self.g)
         self.ports = FakePorts([], git=None if real else self.g)
         self.ports.term = CompanyHerdr(self.src, None if real else self.g)
-        patcher = mock.patch.object(orders, "ghx", self.ports.gh)   # フック（orders.stop_hook）が呼ぶ時に引く gh の口も偽物にする
+        patcher = mock.patch.object(stops, "ghx", self.ports.gh)   # フック（stops.stop_hook）が呼ぶ時に引く gh の口も偽物にする
         patcher.start()
         self.addCleanup(patcher.stop)
         self.desk = self.ports.term.open_at(self.src, agent="claude")["pane_id"]
