@@ -20,7 +20,7 @@
 # - orders・landing・reorg・wake_hook: 会社と部署の一覧を読む部品を roster へ下ろし、結果報告（--deliver）を delivers へ、
 #   compact の区切り（--compact）を compacts へ、orders の上に分けた。
 # - nodes.accounts と wiring: 使用率の控えを読む read_limits を limits へ下ろした。
-# 残る関数の中の import（landing → says・wake_hook → orders・orders → reorg・compacts → wake_hook・nodes.accounts → wiring・
+# 残る関数の中の import（landing → says・wake_hook → orders・orders → reorg・compacts → wake_compact・nodes.accounts → wiring・
 # shape_hook → shapes・wiring）は起動を軽くするための物で、循環は作らない。
 #
 # 大きかった入口の 2 本は役目で分けた（決まり 5。タスク 431aaa）。入口のパスとコマンド（dispatch.py・Stop フックの orders.py stop）は替えない。
@@ -28,6 +28,8 @@
 #   convos（部署の会話を見る・起動し直す部品）・queues（受信箱のログと順番待ちを探す部品）。Stop フックの判定は orders に残した。
 # - dispatch.py から: catchups（PR と issue を開く回）・deptstart（--task）・shapes（--tree・--sync・--check）・inits（--init・
 #   --init-company）・cleans（--clean）。
+# 待ち受けのフック wake_hook.py も役目で分けた（タスク 4f1797。入口のパスは替えない。形は docs/internals.md の「待ち受けのモジュール」）:
+# - wake_window（止まった会話の窓に /clear と /compact を打つ）・wake_compact（compact と keepalive の判断と、compact の区切りの回）。
 forbid_circular_dependencies = true
 source_roots = ["dispatch"]
 exclude = ["**/tests", "**/docs", "**/*__pycache__", "**/*egg-info", "**/venv", "dispatch/vendor/lib",
@@ -234,6 +236,10 @@ path = "rentfx"
 depends_on = ["nodes.wake", "ports", "rentx"]
 
 # 段 5
+[[modules]]
+path = "wake_window"
+depends_on = ["gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "windows"]
+
 # 電話への通知（ntfy。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 4）。--board の見張りが射影の差分を渡す
 [[modules]]
 path = "notify"
@@ -323,6 +329,11 @@ depends_on = ["board", "config", "filex", "gitx", "health", "nodes.clean", "node
 
 # 段 8
 [[modules]]
+path = "wake_compact"
+depends_on = ["filex", "gitx", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.wake", "ports", "rentx", "role_hook",
+    "wake_window"]
+
+[[modules]]
 path = "convos"
 depends_on = ["endings", "gitx", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.sync", "nodes.tree", "nodes.wake",
     "ports", "roster"]
@@ -360,13 +371,13 @@ depends_on = ["config", "convos", "ghx", "gitx", "nodes.deliver", "nodes.provisi
 [[modules]]
 path = "wake_hook"
 depends_on = ["config", "filex", "gitx", "installed", "limits", "nodes.accounts", "nodes.batch", "nodes.deliver", "nodes.land",
-    "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports", "rentx", "role_hook",
-    "taskclaim", "windows"]
+    "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports", "role_hook",
+    "taskclaim", "wake_compact", "wake_window"]
 
 # 段 11
 [[modules]]
 path = "compacts"
-depends_on = ["gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "wake_hook"]
+depends_on = ["gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "wake_compact"]
 
 [[modules]]
 path = "landing"

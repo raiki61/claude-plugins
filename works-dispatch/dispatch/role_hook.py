@@ -369,7 +369,7 @@ def _role_duty(cwd, attrs, env):
 
 def cache_ttl_of(cwd, attrs, env=os.environ):
     """その場所の会話のプロンプトキャッシュの寿命の秒（role.cache_ttl。会社の形の役と受け持ちの promptCacheTtl と会話の環境変数から読む）。
-    役が無ければ環境変数だけで決める。決められなければ None。rent-or-buy を切った場所でも読む（wake_hook.compact_turn）。"""
+    役が無ければ環境変数だけで決める。決められなければ None。rent-or-buy を切った場所でも読む（wake_compact.compact_turn）。"""
     found = _role_duty(cwd, attrs, env)
     return (role.cache_ttl_for(*found, env) if found else role.cache_ttl(None, env))[0]
 

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """待ち受けのフック（タスク番号の設計 docs/specs/2026-10-17-reception-design.md の 3・4 章。仕組みは nodes/wake.py）。
+窓に /clear と /compact を打つ部品は wake_window.py、compact と keepalive の判断と compact の区切りの回は wake_compact.py に分けた
+（分けた形は docs/internals.md の「待ち受けのモジュール」）。
 
 - Stop と SessionStart（asyncRewake）: 部署と窓口の会話で、タスクと結果報告の知らせを待ち、来たら会話を再開させる。順番待ちの次の 1 件を
   渡し（属性にタスクを書いてから起動する）、役が fresh の部署は結果報告して止まった時点で自分の窓に /clear を打って会話を空にする。
@@ -74,28 +76,26 @@ import contextlib
 import json
 import os
 import pathlib
-import re
 import shlex
 import signal
 import subprocess
 import sys
 import tempfile
 import time
-import unicodedata
-from datetime import datetime
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
     from ports import chat, term  # noqa: E402
-    import windows  # noqa: E402
     import config  # noqa: E402
     import gitx  # noqa: E402
     import role_hook  # noqa: E402
     import filex  # noqa: E402
     import installed  # noqa: E402
     import limits  # noqa: E402
-    import rentx  # noqa: E402
     from nodes import accounts, batch, deliver, land, landqueue, provision, role, tree, wake  # noqa: E402
+    from wake_window import MOVED, NOT_CLEARED_BACKGROUND, clear_now, compact_now, still_since, talk_window  # noqa: E402
+    from wake_compact import (CONSULT_TEXT, compact_judge, compact_log, compact_turn, forced_buy, forced_line,  # noqa: E402
+                              keepalive_plan, warm_log)
 except (ImportError, SyntaxError) as _e:
     # 待ち受けは裏で走るので、古い Python（tomllib の無い 3.10 以前）でも会話を止めない。知らせは止まる前のフック
     # （orders.py stop）が会話ごとに 1 回出す
@@ -268,364 +268,6 @@ def watch_vacant(got, err, h=term, me=lambda: chat.host()[0], attrs_of=_attrs, n
             err.flush()
             return 2
         pause(wake.POLL)
-
-
-# herdr が会話の手が空いたと見る状態（done はターンを終えたまま見られていない物）
-IDLE = ("idle", "done")
-
-
-def talk_window(cwd, h=term, pids=(), jobs=()):
-    """会話を消す打ち込み（/clear）の打ち先（windows.talk_window。tomllib の無い Python でも読めるよう windows に置く）。"""
-    return windows.talk_window(cwd, h, pids, jobs)
-
-
-NOT_CLEARED_BACKGROUND = "裏の処理が残っている"   # clear_now が空にしない訳のうち、checker が前の会話のまま次を渡す物
-
-
-def clear_now(got, payload, attrs, h=term, pause=lambda: time.sleep(1), marks=None, me=lambda: chat.host()[0], why=None):
-    """止まった会話を、自分の窓に /clear を打って空にする。空になった（空にした後の会話の始まりの待ち受けが印を書いた）のを見たら
-    True（属性に marks を書く。省けば、結果報告し終えた fresh の部署の company.cleared）。裏の処理が残る・会話がまだ動いている・窓の
-    入力フィールドに字が在る・自分の会話の居る窓だと確かめられない（talk_window。me はこのフックを起動した Claude Code の処理の番号を返す）・
-    herdr が受け付けない・打ったが空になったのを見られないときは False（印も書かない）。入力フィールドの字が、前に打って送られずに
-    残った /clear（wake.own_clear。打つ直前に属性 company.clear-typed を書く）なら、打ちかけと見ずに Enter で送り直す。見られないまま True を返すと、この待ち受けは
-    終わるのに次の待ち受けが張られず、順番待ちを渡す者が居なくなる（2026-10-17 に my_notes のノートの手入れで、別の窓に /clear を
-    打った後に約 70 分止まった）。why に並びを渡せば、空にしなかった訳を 1 つ足す。"""
-    def no(reason):
-        if why is not None:
-            why.append(reason)
-        return False
-    if payload.get("background_tasks"):
-        return no(NOT_CLEARED_BACKGROUND)
-    try:
-        jobs = (attrs.get("job"), got.get("job"), chat.attach_id(None, payload.get("session_id")))
-        pane = talk_window(got["cwd"], h, [me()], jobs)
-        if pane is None:
-            return no("この会話の居る窓を 1 つに確かめられない（部署の窓で attach を開けば続く）")
-        if (h.agent(pane) or {}).get("agent_status") not in IDLE:
-            return no("会話がまだ動いている")   # ほかの止まる前のフックがターンを続けさせたなど
-        box = chat.typed(h.read(pane, 40, ansi=True))
-        if box is None:
-            return no("窓の入力フィールドが見えない")
-        left = bool(box) and wake.own_clear(box, attrs, got["session"])   # 前に打って送られずに残った /clear は送り直す
-        if box and not left:
-            return no(f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」。薄字の候補は数えない）")
-    except h.Error as e:
-        return no(f"{term.NAME} を読めない（{e}）")
-
-    def cleared():   # /clear の後の会話の始まりで張った待ち受けが、新しい会話の id で印を書く
-        held = wake.read_mark(got["inbox"], got["place"]) or {}
-        return bool(held.get("session")) and held.get("session") != got["session"]
-    if not left:
-        # 打った /clear が送られずに残ったとき（打った直後に会話がまた動き出したなど）、次の試しと --move・--nudge が人の字と見分ける
-        provision.mark(got["cwd"], got["root"], {wake.CLEAR_TYPED: got["session"]}, gitx)
-    status, detail = deliver.clear_talk(pane, h, pause, cleared, left)
-    if status == "failed":
-        return no(f"{chat.CLEAR} を打てない（{detail}）")
-    if status != "cleared":
-        return no(f"{chat.CLEAR} を打ったが、会話が空になったのを見られない")   # この待ち受けが続く（次の待ち受けが張られたかが分からない）
-    provision.mark(got["cwd"], got["root"], {**(marks or {"cleared": attrs["ask"]}), wake.CLEAR_TYPED: None}, gitx)
-    return True
-
-
-COMPACT_LOOKS = 120   # /compact を打ってから、完了した（compact の後の会話の始まりの待ち受けが印を外した）のを見る回数（5 秒ごと。10 分）
-IDLE_LOOKS = 6   # ターンの終わりの直後に会話がまだ動いていると見えたとき、手が空くのを見直す回数（5 秒ごと。--rest は次の拍で見直す）
-MOVED = "会話が動いた（会話の記録にターンの行が足された）"   # compact_now が still で打たなかった訳
-
-
-def still_since(path):
-    """今の会話の記録の終わりから、ターンの行が足されていなければ真を返す口（compact_now の still。wake.turned）。記録の場所が
-    分からなければ None（会話が動いたかを見られない）。"""
-    if not path:
-        return None
-    try:
-        start = os.path.getsize(path)
-    except OSError:
-        start = 0   # 記録がまだ無い・読めない（読めるようになった後の行は、全部を足された行と見る）
-    return lambda: not wake.turned(path, start)[0]
-
-
-def context_of(path, tail=2_000_000):
-    """会話の記録（transcript_path）の最後の応答が読んだ文脈のトークン（input + cache_read + cache_creation）。読めなければ None。
-    数が全部 0 の行（Claude Code が書く <synthetic> の応答。エラーや割り込みの行）は飛ばす。"""
-    try:
-        with open(path, "rb") as f:
-            f.seek(max(0, os.path.getsize(path) - tail))
-            lines = f.read().splitlines()
-    except (OSError, TypeError):
-        return None
-    for line in reversed(lines):
-        if b'"usage"' not in line:
-            continue
-        try:
-            usage = (json.loads(line).get("message") or {}).get("usage") or {}
-        except ValueError:  # 書きかけの行は飛ばし、前の応答の数を使う
-            continue
-        size = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
-        if size:
-            return size
-    return None
-
-
-def compact_now(got, payload, attrs, h=term, pause=lambda: time.sleep(5), me=lambda: chat.host()[0], looks=None, still=None):
-    """止まった会話の窓に /compact <焦点> を打ち、完了した（compact の後の会話の始まりの待ち受けが印 company.compact を外した）のを見たら
-    None。打たなかった・完了したのを見られなかった訳を返す（印は外さない）。窓の確かめは clear_now と同じ（自分の会話の居る窓・手が空いて
-    いる・入力フィールドが空）。裏の処理（background_tasks）が残る会話は、herdr がターンを終えていても working と出すので、窓の会話の
-    状態の代わりに still（呼ぶ側が見始めた所から、会話の記録にターンの行が足されていなければ真。still_since）で手が空いたと見る。
-    still が無ければ打たない。裏の処理が残ったまま打ってよいのは、compact の後も裏の処理が動き続け、終わりの知らせが縮めた後の
-    会話に届くため（2026-10-25 に手元の全アカウントの会話の記録で、裏の処理の起動と終わりの間に compact が挟まった 325 件は、どれも知らせが
-    compact の後に届いた。compact の後の会話には Claude Code が動いている処理を task_status の行で添える。my_notes のタスク 807aee）。"""
-    busy = payload.get("background_tasks")
-    if busy and still is None:
-        return NOT_CLEARED_BACKGROUND
-    try:
-        jobs = (attrs.get("job"), got.get("job"), chat.attach_id(None, payload.get("session_id")))
-        pane = talk_window(got["cwd"], h, [me()], jobs)
-        if pane is None:
-            return "この会話の居る窓を 1 つに確かめられない"
-        if busy:
-            pause()   # Stop の直後は、窓に入力フィールドがまだ戻っていないことがある
-            if not still():
-                return MOVED
-        for n in range(0 if busy else IDLE_LOOKS):   # Stop の直後は、herdr の会話の状態がまだ動いているのままのことがある
-            if (h.agent(pane) or {}).get("agent_status") in IDLE:
-                break
-            if n == IDLE_LOOKS - 1:
-                return "会話がまだ動いている"
-            pause()
-        box = chat.typed(h.read(pane, 40, ansi=True))
-        if box is None:
-            return "窓の入力フィールドが見えない"
-        if box:
-            return f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」）"
-    except h.Error as e:
-        return f"{term.NAME} を読めない（{e}）"
-    focus = attrs.get(wake.COMPACT_FOCUS)
-    why = deliver.compact_talk(pane, h, pause, lambda: not gitx.worktree_attrs(got["cwd"]).get(wake.COMPACT),
-                               f"{chat.COMPACT} {focus}" if focus else chat.COMPACT, COMPACT_LOOKS if looks is None else looks)
-    return why and f"{chat.COMPACT} を{why}"
-
-
-RENT = rentx.ask   # 借りるか買うかの部品（rent-or-buy）に聞く口（rentx.ask。試験が差し替える）
-# keepalive の時刻の compact で、会話の skip（今は困る）を受けて延ばす回数の上限。越えたら聞かずに焦点なしで打つ（設計書
-# docs/specs/2026-10-24-rent-or-buy-design.md の 6 の compact の指針 3）。延ばすたびに最悪の費用の倍率が悪くなる（同じ設計書の 2.3）ので、
-# 区切りの悪い時を 2 回まで避けるだけにする。記録（受信箱のログの keepalive の行の compact）で skip の数を見てから詰める
-DEFER_LIMIT = 2
-# compact の焦点を問う文（keepalive の文の代わりに送る。設計書の 6 の compact の指針 2。英語なのは keepalive の文と同じく書く分を減らすため）。
-# 仕事の終わり際の会話は skip: end と答え、延期の数に数えずにその待ちでは問い直さない（計画 works-dispatch/docs/specs/
-# 2026-10-25-compact-restart-plan.md の 4.2。数えると、終わり際だと答えた会話を延期の上限で縮める）
-CONSULT_TEXT = ("keepalive ping, and a good time to compact. Use no tools. Reply with one line naming what the summary must keep, "
-                "or with skip: and the reason if compacting now would hurt. If your work is about to end, reply skip: end.")
-END_SKIP = "end"   # 終わり際の skip の訳（CONSULT_TEXT の skip: end）
-# 問いで増える出力のトークン（計画の 4.2 の Q_k ≈ (300 − 5)·p_o。300 は問いの答え、5 は差し替わる keepalive の答え。どちらも 2.1 で
-# 測った数）。額にするのは部品で、単価は写さない（consult_output_tokens）
-CONSULT_OUTPUT_TOKENS = 300 - 5
-# 問いで焦点が返らない割合（計画の 4.2 の w_k。ログの consult の行で役ごとに数えるまでは 0 と置く）
-CONSULT_MISS = 0
-FOCUS_CHARS = 300   # 会話の答えから焦点に採る字の上限（窓に打つ 1 行）
-
-
-def _iso(t):
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
-
-
-def _epoch(text):
-    """部品の時刻（ISO 8601。Z か時差付き）の秒。読めなければ None。"""
-    try:
-        return datetime.fromisoformat(text).timestamp()
-    except (TypeError, ValueError):
-        return None
-
-
-def decision_key(payload):
-    """部品の判断の記録に残す鍵（{"key": "<会話の id>/<8 桁の hex>"}。会話の id が無ければ空の表）。後で --rent-effect（rentfx）が、
-    判断の時刻を含む待ちの実際の費用を、この鍵に結果の行として足す（docs/rent-effect.md）。"""
-    sid = payload.get("session_id")
-    return {"key": f"{sid}/{os.urandom(4).hex()}"} if isinstance(sid, str) and sid and len(sid) <= 180 else {}
-
-
-def forced_line(got, attrs, window_of=role_hook.auto_compact_of):
-    """その場所の会話の強制の線（role.forced_line。Claude Code の自動の compact の線の手前）。(トークン, None) か、無ければ (None, 訳)。"""
-    window, why = window_of(got["cwd"], attrs)
-    return (role.forced_line(window), None) if window else (None, why)
-
-
-def forced_buy(payload, line):
-    """会話の文脈が強制の線 line（forced_line。無ければ None）に着いていれば、部品に聞かずに打つ答え（reason は forced）。着いていない・
-    文脈を読めないなら None。"""
-    size = context_of(chat.transcript(payload)) if line else None
-    if size is None or size < line:
-        return None
-    return {"action": "buy", "reason": "forced", "consult": False, "prep": None,
-            "why": f"文脈が {size} トークンで、強制の線 {line} トークンに着いた", "context": size}
-
-
-def compact_judge(payload, ttl, ask, deferred=0, answer=None, line=None):
-    """compact を打つかを部品に聞く（rent-or-buy compact。文脈の大きさ・モデル・前の compact からの余分な読みの累計は部品が会話の記録から
-    読む）。(部品の答え, None) か、聞けなければ (None, 訳)。ask は打つ前に会話に焦点を問うか、answer は問いへの会話の答え（2 回目）。
-    line は強制の線（forced_line。無ければ None）で、会話の文脈がそこに着いていれば forced を真にして渡す（部品は聞かずに buy と答える。
-    設計書 docs/specs/2026-10-24-rent-or-buy-design.md の 2.3）。部品が答えない・buy でない（forced を知らない古い版）ときも、着いて
-    いれば buy（reason は forced）を返す（部品が無い会社でも、自動の compact の線を上げた後に会話が伸び続けない）。
-    問う前の判断（ask が真で answer が無い）には、問いで増える費用（CONSULT_OUTPUT_TOKENS と CONSULT_MISS）を足す（計画の 6 の足す 4）。
-    その入力を知らない古い部品が断ったら（訳にその鍵の名が出る）、足さずに聞き直す。"""
-    forced = forced_buy(payload, line)
-    if ttl:
-        facts = {"lifetime": ttl, "ask": ask, "deferred": deferred, "defer_limit": DEFER_LIMIT if ask else 0,
-                 "forced": forced is not None, **decision_key(payload)}
-        if answer is not None:
-            facts["answer"] = answer
-        consult = {"consult_output_tokens": CONSULT_OUTPUT_TOKENS, "consult_miss": CONSULT_MISS} if ask and answer is None else {}
-        found, why = RENT("compact", {**facts, **consult}, chat.transcript(payload))
-        if found is None and consult and "consult_" in (why or ""):   # 古い部品は知らない鍵の名を添えて断る（unknown keys）
-            found, why = RENT("compact", facts, chat.transcript(payload))
-    else:
-        found, why = None, "キャッシュの寿命が分からない"
-    if forced and (found is None or found.get("action") != "buy"):
-        heard = f"部品に聞けない: {why}" if found is None else f"部品の答えは {found.get('action')!r}"
-        return {**forced, "why": f"{forced['why']}（{heard}）"}, None
-    return found, why
-
-
-def reply_answer(reply):
-    """焦点の問い（CONSULT_TEXT）への会話の答えを部品の answer の形にする。最初の空でない行が skip: で始まれば延ばす（訳はその後ろ。
-    skip の後ろに : の無い字〔Skip list…〕は焦点と読む）、ほかの字なら進めて、その行を焦点にする。答えが無ければ延ばす。"""
-    line = next((x.strip() for x in (reply or "").splitlines() if x.strip()), "")
-    if not line:
-        return {"go": False, "why": "no reply"}
-    flat = unicodedata.normalize("NFKC", line)   # 全角のコロンも : と読む
-    if flat[:4].lower() == "skip" and flat[4:].lstrip(" ").startswith(":"):
-        return {"go": False, "why": flat[4:].lstrip(" :").strip() or "skip"}
-    return {"go": True, "prep": {"focus": line[:FOCUS_CHARS]}}
-
-
-def ending(answer):
-    """問いへの答え（reply_answer）が終わり際の skip（skip: end。訳の頭の語が end で、その後が行末か記号）か。"""
-    why = "" if answer.get("go") else str(answer.get("why") or "")
-    return re.match(rf"{END_SKIP}\s*(?:$|[^\w\s])", why.strip().lower()) is not None   # end の後が語なら（end user ...）当てない
-
-
-def reply_kind(answer):
-    """ログの consult の行に書く答えの種類（focus・end・skip・none。読めない答えは consult_answer が unreadable と書く）。"""
-    if answer.get("go"):
-        return "focus"
-    return "end" if ending(answer) else "none" if answer.get("why") == "no reply" else "skip"
-
-
-def compact_log(got, attrs, now=time.time, **extra):
-    """受信箱のログに compact の行を残す（印のコマンドの判断と、compact を打った口。計画の 6 の足す 7 と 8 の測り。to が無いので知らせ
-    としては読まれない）。書けなくても止めない。"""
-    row = {"kind": "compact", "at": now(), "place": got["cwd"], "session": got["session"], "ask": attrs.get("ask"), **extra}
-    try:
-        deliver.log(got["inbox"], row)
-    except OSError as e:
-        filex.warn(f"注記: compact の行をログに書けない（{e}）")
-
-
-def consult_answer(got, payload, attrs, ttl_of=role_hook.cache_ttl_of, line_of=forced_line):
-    """keepalive の時刻に compact の焦点を問うた（Warm が CONSULT_TEXT を送った）ターンの終わり（Stop）に、
-    会話の最後の答えを読んで部品に 2 回目の判断を聞く。打つなら compact の印（company.compact・company.compact-focus）を付けて、
-    印を足した属性を返す。打たないなら延ばした回数を 1 足し、attrs をそのまま返す。問うていない・そのターンが問いで始まっていない（間に人の文などが入った）なら何もしない。
-    終わり際の skip（skip: end。ending）は延ばした回数に数えず、控えの ending を立てて、その待ちでは問い直さない（Warm._compact。
-    次の、待ち受けの送った文で始まっていないターンの終わりに warm_for が下ろす）。ログの keepalive の行の reply に、答えの種類
-    （reply_kind か unreadable・interrupted）を書く（計画の 6 の足す 7）。"""
-    inbox, place, session = got["inbox"], got["place"], got["session"]
-    mine = wake.compact_state(inbox, place, session)
-    if not mine["asked"]:
-        return attrs
-    kept = {"deferred": mine["deferred"], "ending": mine["ending"]}
-    got_reply = chat.last_reply(payload)
-    if got_reply is None or CONSULT_TEXT not in got_reply[1]:
-        wake.compact_note(inbox, place, session, **kept)   # 延ばした回数は足さない（次の keepalive の時刻にまた問う）
-        warm_log(got, attrs, [], status="skipped", reply="unreadable" if got_reply is None else "interrupted",
-                 detail="会話の記録を読めず、焦点の問いへの答えを読めない" if got_reply is None
-                 else "そのターンが焦点の問いで始まっていない（間に人の文か知らせが入った）ので、答えを読まない")
-        return attrs
-    reply = got_reply[0]
-    answer = reply_answer(reply)
-    found, why = compact_judge(payload, ttl_of(got["cwd"], attrs), True, kept["deferred"], answer, line_of(got, attrs)[0])
-    row = {"status": "answered", "answer": answer, "reply": reply_kind(answer)}
-    if found and found["action"] == "buy":
-        prep = found.get("prep") if isinstance(found.get("prep"), dict) else answer.get("prep")   # 強制の buy は prep を返さない
-        focus = (prep or {}).get("focus")
-        marks = {wake.COMPACT: session, wake.COMPACT_FOCUS: " ".join(str(focus).split()) if focus else None}
-        provision.mark(got["cwd"], got["root"], marks, gitx)
-        wake.compact_note(inbox, place, session, **kept, judged=True, forced=found.get("reason") == "forced")
-        warm_log(got, attrs, [], **row, compact=found.get("reason"))
-        return {**attrs, **marks}
-    if ending(answer):
-        wake.compact_note(inbox, place, session, deferred=kept["deferred"], ending=True)
-    else:
-        wake.compact_note(inbox, place, session, **{**kept, "deferred": kept["deferred"] + (1 if found else 0)})
-    warm_log(got, attrs, [], **row, compact=found.get("reason") if found else why)
-    return attrs
-
-
-def mark_judge(cwd, attrs, transcript, ttl_of=role_hook.cache_ttl_of, line_of=forced_line):
-    """--compact の印を打った時に、compact の費用の元が取れるか（計画の 4.2。compacts.compact_here が呼ぶ）。transcript はその会話の
-    記録（無ければ None）。{worth, why, context, reason, spent, compact_cost} を返す。worth は、取れるなら真、取れないなら偽、記録を
-    読めず決められないなら None（呼ぶ側は印を書く）。部品が答えれば、その action で決める（問いの費用は入れない。印のコマンドの要求は
-    判断より前に払い終わっている）。答えなければ、文脈が強制の線に着いたか wake.COMPACT_FLOOR 以上かで決める。"""
-    size = context_of(transcript) if transcript else None
-    if size is None:   # 部品も同じ記録から読むので、聞かない
-        return {"worth": None, "context": None, "reason": None, "spent": None, "compact_cost": None,
-                "why": "会話の記録が見つからない" if not transcript else "会話の記録から文脈の大きさを読めない"}
-    payload = chat.payload_of(attrs.get("session"), transcript)
-    found, heard = compact_judge(payload, ttl_of(cwd, attrs), False, line=line_of({"cwd": cwd}, attrs)[0])
-    row = {"context": size, "reason": None, "spent": None, "compact_cost": None}
-    if found:
-        row.update(reason=found.get("reason"), spent=found.get("spent"), compact_cost=found.get("compact_cost"))
-        if found["action"] == "buy":
-            return {**row, "worth": True, "why": found.get("why")}
-        return {**row, "worth": False, "why": f"借りるか買うかの部品が、まだ compact の費用の元が取れないと答えた（{found.get('why')}）"}
-    if size < wake.COMPACT_FLOOR:
-        return {**row, "worth": False, "reason": "floor",
-                "why": f"文脈が {size} トークンで、{wake.COMPACT_FLOOR} トークンより小さく、compact の費用の元が取れない（{heard}）"}
-    return {**row, "worth": True, "reason": "floor", "why": f"文脈が {size} トークンで、{wake.COMPACT_FLOOR} トークン以上（{heard}）"}
-
-
-def compact_turn(got, payload, attrs, h=term, me=lambda: chat.host()[0], pause=None, looks=None, ttl_of=role_hook.cache_ttl_of,
-                 line_of=forced_line):
-    """会話が compact の区切りと印した（--compact）か、keepalive の時刻の判断で印を付けた（consult_answer）ターンの終わり（Stop）か、
-    compact の後の会話の始まり（SessionStart の compact）に、check が返す物。印がこの会話の物でなければ None。費用の判断は
-    印を付けた時に完了している（--compact は compacts.compact_here が mark_judge で、keepalive の時刻は consult_answer で。印からターンの
-    終わりまでに、前の compact から余分に読んだ額は減らない）ので、ここでは判断し直さずに打つ。判断で付けた印
-    （wake.compact_state の judged）は、打てなければ会話を起動せずに印を外す（会話は待ちを続ける）。打てたら、ログの compact の行に
-    打った口（mark か keepalive。keepalive の時刻の判断が強制の線で付けた印なら forced）を書く。"""
-    if chat.event(payload) == "Stop" and not attrs.get(wake.REST) and not attrs.get(wake.FINISHED):
-        attrs = consult_answer(got, payload, attrs, ttl_of, line_of)
-    if not attrs.get(wake.COMPACT) or attrs.get(wake.COMPACT) != got["session"]:
-        return None
-    clear = {wake.COMPACT: None, wake.COMPACT_FOCUS: None}
-    judged = wake.compact_state(got["inbox"], got["place"], got["session"])
-    mouth = "forced" if judged["forced"] else "keepalive" if judged["judged"] else "mark"
-    judged = judged["judged"]
-    focus = attrs.get(wake.COMPACT_FOCUS)
-    if chat.event(payload) == chat.START and payload.get("source") == "compact":
-        provision.mark(got["cwd"], got["root"], clear, gitx)
-        wake.compact_forget(got["inbox"], got["place"])
-        said = f"。焦点: {focus}" if focus else ""
-        if judged:
-            return "wake", (f"（待ちの間に、費用の判断で会話を compact した{said}。compact の前に受けていたタスクと待っていた物を要約から読む。"
-                            "待つ物がまだ届いていなければ、そのままターンを終える。裏の処理の終わりの知らせは compact の後にも届く）")
-        return "wake", (f"（区切り〔--compact〕で会話を compact した{said}。compact の前に受けていたタスクと"
-                        "次の手を要約から読み、続ける。続きが回答待ちなどで今は無ければ、そのままターンを終える。裏の処理の終わりの知らせは"
-                        " compact の後にも届く）")
-    if chat.event(payload) != "Stop" or attrs.get(wake.REST) or attrs.get(wake.FINISHED):
-        return None
-    still = still_since(chat.transcript(payload))   # 裏の処理が残るときに、窓の会話の状態の代わりに見る（compact_now）
-    why = compact_now(got, payload, attrs, h, me=me, looks=looks, still=still, **({"pause": pause} if pause else {}))
-    if why is None:
-        compact_log(got, attrs, status="compacted", mouth=mouth, focus=bool(focus))
-        return "end", None   # compact の後の会話の始まりの待ち受けが、続きをさせる
-    if why == MOVED and not judged:
-        return None   # 会話は裏の処理の知らせで動いている。起動せずに印を残し、そのターンの終わりにまた試す
-    provision.mark(got["cwd"], got["root"], clear, gitx)
-    if judged:
-        mine = wake.compact_state(got["inbox"], got["place"], got["session"])
-        wake.compact_note(got["inbox"], got["place"], got["session"], deferred=mine["deferred"], ending=mine["ending"])
-        warm_log(got, attrs, [], status="compact-failed", detail=why)
-        return None   # 判断で付けた印は会話が頼んだ物でないので、起動せずに待ちを続ける（次の keepalive の時刻にまた判断する）
-    return "wake", (f"（区切り〔--compact〕で compact できなかった: {why}。この会話のまま続ける。続きが今は無ければ、そのままターンを"
-                    "終える）")
 
 
 DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
@@ -1527,16 +1169,6 @@ def work_unwanted(got, attrs):
     return f"{head}、閉じていない出したタスクも保留のタスクも無い"
 
 
-def warm_log(got, attrs, tasks, now=time.time, **extra):
-    """受信箱のログに keepalive の行を残す（送った・上限で止めた・送らなかった。to が無いので知らせとしては読まれない）。"""
-    row = {"kind": "keepalive", "at": now(), "place": got["cwd"], "session": got["session"], "ask": attrs.get("ask"),
-           "tasks": tasks, **extra}
-    try:
-        deliver.log(got["inbox"], row)
-    except OSError as e:
-        filex.warn(f"注記: keepalive をログに書けない（{e}）")   # 書けなくても送る・止める（控えの本数で上限は効く）
-
-
 class Warm:
     """keepalive の時計（タスク番号の設計の 3.4）。仕事が終わらないままターンを終えた会話に、プロンプトキャッシュの寿命が切れる
     前に、会社の形の keepalive の文を渡す（wake.watch の idle）。会話の記録（transcript_path）にターンの行（人の文か答え。type が user か assistant）が
@@ -1815,24 +1447,6 @@ def ours(payload, conf):
     会話の記録を読めなければ真（聞かない）。"""
     got = chat.last_reply(payload)
     return got is None or any(t and t in got[1] for t in (conf["text"], CONSULT_TEXT))
-
-
-def keepalive_plan(payload, conf, spent, now=time.time):
-    """この待ちで keepalive を送るか（action が rent なら送る、buy なら止める）と送る時刻（due。秒）を、借りるか買うかの部品に聞く
-    （rent-or-buy keepalive。設計書 docs/specs/2026-10-24-rent-or-buy-design.md の 6）。spent はこの待ちで送った分の費用の累計（ドル。
-    wake.warm_state）。({action, due, rent, reason, why}, None) か、聞けなければ (None, 訳)（Warm は conf の every と limit で動く）。
-    due は部品の next_at（会話の記録の最後の要求の始まり + 寿命 − 部品の余裕 margin_s）。rent か next_at が読めない答えは、聞けなかったのと同じに扱う。"""
-    got, why = RENT("keepalive", {"lifetime": conf["ttl"], "spent": spent, "certain": True, "turn_end_at": _iso(now()),
-                                  **decision_key(payload)}, chat.transcript(payload))
-    if why:
-        return None, why
-    rent = got.get("rent")
-    if isinstance(rent, bool) or not isinstance(rent, (int, float)) or not rent >= 0:
-        return None, f"借りるか買うかの部品の答えの rent が 0 以上の数でない（{rent!r}）"   # 費用が数えられないと止め時が来ない
-    due = _epoch(got.get("next_at"))
-    if due is None:
-        return None, f"借りるか買うかの部品の答えの next_at を読めない（{got.get('next_at')!r}）"
-    return {"action": got["action"], "due": due, "rent": rent, "reason": got.get("reason"), "why": got.get("why")}, None
 
 
 HANDED_OVER = "WORKS_DISPATCH_WAKE_FROM"   # 前の版の待ち受けから替わった印（値は前の待ち受けの印の token）
