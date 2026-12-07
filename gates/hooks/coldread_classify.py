@@ -543,18 +543,23 @@ def subcommand(args):
     return SUB_ALIASES.get(tuple(words), tuple(words))
 
 
-def _body_sink(heredoc_bodies, live_substitution, ctx, live_variable):
-    """本文旗の値を判定して積む口 → (本文候補, 検査できない本文の説明, add, field)。
+class BodySink:
+    """本文旗の値を判定して積む口。積んだ物は candidates(読ませる本文候補)と blocked(検査できない本文の説明)。
 
     gh の引数列(classify)と works-dispatch の送るコマンド(classify_dispatch)が同じ口で積む——ファイル・変数・
     標準入力の倒れ方を 2 か所に書くと、片方だけ外れる。引数の意味は classify と同じ。
     """
-    candidates, blocked = [], []
-    # live_substitution は真偽か、展開される置換の頭の並び(live_substitutions)。並びなら、値の途中の置換も見分ける
-    heads = live_substitution if isinstance(live_substitution, list) else []
 
-    def file_failed(why):
+    def __init__(self, heredoc_bodies, live_substitution, ctx, live_variable):
+        self.heredoc_bodies, self.live_substitution, self.ctx, self.live_variable = (
+            heredoc_bodies, live_substitution, ctx, live_variable)
+        self.candidates, self.blocked = [], []
+        # live_substitution は真偽か、展開される置換の頭の並び(live_substitutions)。並びなら、値の途中の置換も見分ける
+        self.heads = live_substitution if isinstance(live_substitution, list) else []
+
+    def _file_failed(self, why):
         """本文ファイルを読まなかった理由を blocked へ積む(理由ごとに直し方が違うので語を分ける)。"""
+        blocked = self.blocked
         if why == "path":
             blocked.append("本文ファイルのパスが決まらない")
         elif why == "writer":
@@ -572,14 +577,14 @@ def _body_sink(heredoc_bodies, live_substitution, ctx, live_variable):
         else:   # ctx の無い呼び手(destgate)
             blocked.append("実ファイル指定")
 
-    def read_file(value):
+    def _read_file(self, value):
         """本文ファイルの中身。読めなければ理由を blocked へ積んで None。"""
-        text, why = ctx.read(value) if ctx else (None, "noctx")
+        text, why = self.ctx.read(value) if self.ctx else (None, "noctx")
         if text is None:
-            file_failed(why)
+            self._file_failed(why)
         return text
 
-    def add(kind, value):
+    def add(self, kind, value):
         """本文旗 1 つ分を判定し、candidates(読ませる)か blocked(止める)へ必ず積む。
 
         積まないのは「本文でないと確かめた」ときだけで、それは not_body で明示する。
@@ -587,97 +592,114 @@ def _body_sink(heredoc_bodies, live_substitution, ctx, live_variable):
         積み忘れは取り損ねを黙って素通しにする——`--input -` でヒアドキュメントを
         取り損ねた投稿が実際にこの形で allow に落ちていた(回帰テストは tests/run.sh)。
         """
+        candidates, blocked = self.candidates, self.blocked
         mark = len(candidates) + len(blocked)
         not_body = False
         if ANSI_C_MARK in value:
             # $'…' の中身を開けなかった(\c・UTF-8 にならない字。shield_heredocs の _ansi_c)。字のままでは出る本文と違う
             blocked.append("$'…' の引用を読めない")
         elif kind == "json":
-            # gh api --input の中身は本文とは限らない(secrets の暗号値・設定の JSON 等)。
-            # 本文の位置(.body と review の comments[].body)の中身だけを読ませる。
-            if value in ("-", ""):
-                raws = heredoc_bodies
-                if any(isinstance(b, Expands) for b in raws):
-                    file_failed("expand")
-                    raws = []
-                elif not raws:
-                    # パイプ・別プロセスからの stdin と、ヒアドキュメントを取り損ねた形は
-                    # ここでは区別できない。兄弟の file 分岐と同じ向きに倒す。
-                    blocked.append("別プロセスからの stdin 渡し")
-            else:
-                raws = [t for t in (read_file(value),) if t is not None]
-            for raw in raws:
-                body, why = json_bodies(raw)
-                if why == "json":
-                    blocked.append("JSON として読めない --input")
-                elif why == "pos":
-                    # 本文の位置の外に長い文字列がある。投稿本文なのか設定値なのか
-                    # 判らないので、読み役へ送らず「検査できない」として止める。
-                    blocked.append("JSON の本文の位置を特定できない")
-                elif body is not None:
-                    candidates.append(body)
-                else:
-                    not_body = True  # 本文らしい長さの文字列を持たない JSON
+            not_body = self._add_json(value)
         elif kind == "text":
-            # 変数・コマンド置換は実行時まで中身が無い。変数だけは、同じコマンドの中の代入から
-            # 静的に解けるなら読む(ctx.var)。解けなければ検査できない。
-            # 引用されていない $(...) や `...` は shlex が演算子で割るので、値が "$" や
-            # "`cat" のような断片になって届く。断片かどうかは形だけでは決まらない
-            # (単一引用の中の ``` や $ は普通の文字)ので、生の文字列側の判定と併せて見る。
-            # 本文の一部だけが変数の形("See: $B")も同じ——字のまま読ませると、実際に出る本文と違う。
-            # 語の印(mark_words)が有れば、値の語の中で展開される $・` だけを見る。単一引用の中の $( や ` は字で、
-            # ほかの語の置換の頭とも、ほかの語の同じ名前の変数とも関わらない。印が無ければコマンド全体で見る(止める側)。
-            marked = getattr(value, "marked", None)
-            if marked is not None:
-                looks_sub = (value == "" or LIVE_TICK in marked or LIVE_DOLLAR + "(" in marked
-                             or marked.endswith(LIVE_DOLLAR))
-            else:
-                looks_sub = (value in ("$", "") or value.endswith("$")
-                             or value.startswith("`") or value.startswith("$(")
-                             or any(h in value for h in heads))
-            # 置換の形を変数より先に見る。変数を解けた値でも、同じ語の置換(`--body "Fixed `cat f` in $HOME"`)は実行時に中身が替わる
-            if live_substitution and looks_sub:
-                blocked.append("変数・コマンド置換渡し")
-            elif "$" in value and (live_variable or VAR_RE.match(value)):
-                got = ctx.var(value, marked) if ctx else None
-                if got is None:
-                    blocked.append("変数・コマンド置換渡し")
-                else:
-                    candidates.append(got)
-            else:
-                candidates.append(value)
+            self._add_text(value)
         elif kind == "file":
-            if value in ("-", "@-"):
-                if any(isinstance(b, Expands) for b in heredoc_bodies):
-                    file_failed("expand")
-                elif heredoc_bodies:
-                    candidates.extend(heredoc_bodies)
-                else:
-                    blocked.append("別プロセスからの stdin 渡し")
-            else:
-                text = read_file(value)
-                if text is not None:
-                    candidates.append(text)
+            self._add_file(value)
         if not not_body and len(candidates) + len(blocked) == mark:
             # 引き金は 2 つ: 表に知らない種別が足された・分岐が倒れ先を書き忘れた。
             blocked.append("本文旗の値を判定できない")
 
-    def field(typed, value):
+    def _add_json(self, value):
+        """gh api --input の値。本文らしい長さの文字列を持たない JSON だった(本文でないと確かめた)なら真。"""
+        candidates, blocked = self.candidates, self.blocked
+        not_body = False
+        # gh api --input の中身は本文とは限らない(secrets の暗号値・設定の JSON 等)。
+        # 本文の位置(.body と review の comments[].body)の中身だけを読ませる。
+        if value in ("-", ""):
+            raws = self.heredoc_bodies
+            if any(isinstance(b, Expands) for b in raws):
+                self._file_failed("expand")
+                raws = []
+            elif not raws:
+                # パイプ・別プロセスからの stdin と、ヒアドキュメントを取り損ねた形は
+                # ここでは区別できない。兄弟の file 分岐と同じ向きに倒す。
+                blocked.append("別プロセスからの stdin 渡し")
+        else:
+            raws = [t for t in (self._read_file(value),) if t is not None]
+        for raw in raws:
+            body, why = json_bodies(raw)
+            if why == "json":
+                blocked.append("JSON として読めない --input")
+            elif why == "pos":
+                # 本文の位置の外に長い文字列がある。投稿本文なのか設定値なのか
+                # 判らないので、読み役へ送らず「検査できない」として止める。
+                blocked.append("JSON の本文の位置を特定できない")
+            elif body is not None:
+                candidates.append(body)
+            else:
+                not_body = True  # 本文らしい長さの文字列を持たない JSON
+        return not_body
+
+    def _add_text(self, value):
+        """本文の字を直に渡す旗(--body など)の値。"""
+        # 変数・コマンド置換は実行時まで中身が無い。変数だけは、同じコマンドの中の代入から
+        # 静的に解けるなら読む(ctx.var)。解けなければ検査できない。
+        # 引用されていない $(...) や `...` は shlex が演算子で割るので、値が "$" や
+        # "`cat" のような断片になって届く。断片かどうかは形だけでは決まらない
+        # (単一引用の中の ``` や $ は普通の文字)ので、生の文字列側の判定と併せて見る。
+        # 本文の一部だけが変数の形("See: $B")も同じ——字のまま読ませると、実際に出る本文と違う。
+        # 語の印(mark_words)が有れば、値の語の中で展開される $・` だけを見る。単一引用の中の $( や ` は字で、
+        # ほかの語の置換の頭とも、ほかの語の同じ名前の変数とも関わらない。印が無ければコマンド全体で見る(止める側)。
+        candidates, blocked = self.candidates, self.blocked
+        marked = getattr(value, "marked", None)
+        if marked is not None:
+            looks_sub = (value == "" or LIVE_TICK in marked or LIVE_DOLLAR + "(" in marked
+                         or marked.endswith(LIVE_DOLLAR))
+        else:
+            looks_sub = (value in ("$", "") or value.endswith("$")
+                         or value.startswith("`") or value.startswith("$(")
+                         or any(h in value for h in self.heads))
+        # 置換の形を変数より先に見る。変数を解けた値でも、同じ語の置換(`--body "Fixed `cat f` in $HOME"`)は実行時に中身が替わる
+        if self.live_substitution and looks_sub:
+            blocked.append("変数・コマンド置換渡し")
+        elif "$" in value and (self.live_variable or VAR_RE.match(value)):
+            got = self.ctx.var(value, marked) if self.ctx else None
+            if got is None:
+                blocked.append("変数・コマンド置換渡し")
+            else:
+                candidates.append(got)
+        else:
+            candidates.append(value)
+
+    def _add_file(self, value):
+        """本文をファイルで渡す旗(--body-file など)の値。- と @- は標準入力(ヒアドキュメント)。"""
+        candidates, blocked = self.candidates, self.blocked
+        if value in ("-", "@-"):
+            if any(isinstance(b, Expands) for b in self.heredoc_bodies):
+                self._file_failed("expand")
+            elif self.heredoc_bodies:
+                candidates.extend(self.heredoc_bodies)
+            else:
+                blocked.append("別プロセスからの stdin 渡し")
+        else:
+            text = self._read_file(value)
+            if text is not None:
+                candidates.append(text)
+
+    def field(self, typed, value):
         """gh api の -f(typed が偽)・-F のフィールドの値 1 つを、本文の旗と同じ決まりで読む。graphql の query と、mutation の
         本文の変数に使う。読めれば中身、読めなければ None(理由は blocked へ積む)。-F の @名前 はファイル、@- は標準入力。
 
         前は値を字のまま使い、`-f b="$(cat f)"`・`-f b="$B"`・`-F b=@- <<EOF` の本文を字のまま読ませ、query が変数・置換・
         @- のときは mutation でないと見て通していた。"""
-        mark, before = len(candidates), len(blocked)
+        candidates = self.candidates
+        mark, before = len(candidates), len(self.blocked)
         if typed and value.startswith("@"):
-            add("file", "@-" if value == "@-" else value[1:])
+            self.add("file", "@-" if value == "@-" else value[1:])
         else:
-            add("text", value)
+            self.add("text", value)
         got = candidates[mark:]
         del candidates[mark:]
-        return None if len(blocked) > before else "\n".join(got)
-
-    return candidates, blocked, add, field
+        return None if len(self.blocked) > before else "\n".join(got)
 
 
 def dispatch_flag(tok):
@@ -703,7 +725,8 @@ def dispatch_mode(args):
 def classify_dispatch(args, heredoc_bodies, live_substitution=False, ctx=None, live_variable=True):
     """works-dispatch の dispatch.py の引数列から (本文候補, 検査できない本文の説明) を返す。引数の意味は classify と同じ。"""
     heredoc_bodies = own_heredocs(args, heredoc_bodies)
-    candidates, blocked, add, _ = _body_sink(heredoc_bodies, live_substitution, ctx, live_variable)
+    sink = BodySink(heredoc_bodies, live_substitution, ctx, live_variable)
+    candidates, blocked, add = sink.candidates, sink.blocked, sink.add
     if "--" in args:
         args = args[:args.index("--")]   # argparse は -- より後を旗と読まない
     if any(t in ("--help", "-h") or (len(t) > 3 and DRY_RUN.startswith(t)) for t in args):
@@ -791,135 +814,184 @@ def classify(args, heredoc_bodies, live_substitution=False, ctx=None, live_varia
     # 一つずつ実際に発火させて突合するため、ここだけは別経路(return の直書き)を作らない。
     # 縛れるのは倒れ先だけで、候補(candidates)側の網羅は機械では言えない——抽出した文字列が
     # 本文かどうかは判定できないので、候補を足す経路は人が読んで守る。
-    candidates, blocked, add, field = _body_sink(heredoc_bodies, live_substitution, ctx, live_variable)
-    sub = subcommand(args)
-    if help_requested(args, sub):
-        # --help・-h・--version は旗がどこに在っても gh が案内を出して終わる(投稿しない)。短いコマンドを解析の前に
-        # 通していた頃は `gh --version` も通っていたので、ここで止めると逆戻りになる
-        return candidates, blocked
-    if sub is None:
-        # サブコマンドが読めない以上、本文を運ぶ旗があるかも判らない。素通しにすると
-        # 「読めなかった」が「投稿でない」に化けるので、検査できない側に倒す。
-        blocked.append("サブコマンドを特定できない")
-        return candidates, blocked
-    if sub in NON_POSTING:
-        return candidates, blocked  # 投稿でないので本文検出も検査もしない
-    if sub not in FED_READ_SUBS and (any(FED_MARK in a for a in args) or fed_word_risk(args, sub)):
-        # xargs・parallel・find -exec が足す語(gh_calls の FED_MARK・FED_WORD)は、本文の旗にも本文ファイルの名前にもなりうる
-        blocked.append("xargs・find -exec などが足す引数")
-        return candidates, blocked
-    is_api = sub[:1] == ("api",)
-    is_graphql = is_api and len(sub) > 1 and api_is_graphql(sub[1])
-    # gist の作成・書き換え(POST gists・PATCH gists/<id>)は、ファイルの中身(files[<名前>][content])が本文。前は body の
-    # フィールドだけを見て、`gh api gists -f 'files[notes.md][content]=…' -F public=true` を読まずに通していた(gh gist create の
-    # ファイルは読んでいる)。GitHub Enterprise Server の REST の頭(https://<host>/api/v3/)は落として見る(api_is_graphql と同じ。
-    # 前は `gh api https://ghe.example.com/api/v3/gists -f 'files[a.md][content]=…'` を gist と見ず、中身を読まずに通していた)
-    is_gist = is_api and len(sub) > 1 and api_is_gist(sub[1])
-    # xargs -I・find -exec の {} などが宛先のパス(? より前)に差し込む語(FED_WORD)は、`graphql`・`gists` にも `../../graphql` にも
-    # なり、宛先の種類(REST・graphql・gist)を変えうる。種類は埋める前のパスで決めているので、埋めた後に種類を変えると本文になる
-    # 物(graphql の query・gist のファイルの中身)を運ぶときと、埋める前のパスで graphql か gist と決めたときは止める。前は
-    # `echo graphql | xargs -I{} gh api /{} -f query='mutation{…}'` を REST と見て、mutation の本文を読まずに通していた。
-    # 語の途中の {} の読むだけの宛先(`repos/o/r/pulls/{}/comments`)と、REST の body のフィールドは今までどおり読む。
-    # 埋める前のパスが gist のときは止めずに読む: ファイルの中身は下のフィールドの読みで止め、body のフィールドは gist でも読むので、
-    # 埋めた後に REST の投稿になっても本文は読める。前はここで一律に止め、読むだけの `… | xargs -I{} gh api gists/{}` と、
-    # 本文を読めていた `xargs -I{} gh api gists/{}/comments -f body=…` まで止めていた。graphql は変数のフィールドを本文と読まない
-    # (`graphql/{}/.. -f body=…` は埋めた後に REST の投稿になりうる)ので、今までどおり止める
-    fed_path = is_api and len(sub) > 1 and FED_WORD in re.split(r"[?#]", sub[1], maxsplit=1)[0]
-    if fed_path and is_graphql:
-        blocked.append("xargs・find -exec などが足す引数")
-        return candidates, blocked
-    gql_fields = {}   # graphql の -f/-F のフィールド(名前 → (型付きか, 値))。query と変数を後でまとめて見る
+    # 試験は `blocked.append("…")` の形の字だけを集めるので、メソッドの中でも blocked の名前で積む(self.… で積まない)。
+    sink = BodySink(heredoc_bodies, live_substitution, ctx, live_variable)
+    _GhArgs(args, sink).read()
+    return sink.candidates, sink.blocked
 
-    i, n, seen_ddash = 0, len(args), False
-    while i < n:
-        tok = args[i]
-        if tok == "--":
-            seen_ddash = True
-        elif not seen_ddash and tok.startswith("-") and tok != "-":
-            name, val = tok, None
-            if tok.startswith("--") and "=" in tok:
-                name = tok.split("=", 1)[0]
-                val = word_tail(tok, len(name) + 1)   # 値の側に語の印(mark_words)を残す
-            elif not tok.startswith("--") and len(tok) > 2:
-                name, val = tok[:2], word_tail(tok, 2)  # -b本文 の密着形
-            if is_api:
-                if name in ("-f", "-F", "--field", "--raw-field"):
-                    if val is None and i + 1 < n:
-                        i += 1
-                        val = args[i]
-                    if val and "=" in val:
-                        key = val.split("=", 1)[0]
-                        fval = word_tail(val, len(key) + 1)
-                        typed = name in ("-F", "--field")
-                        if fed_path and (key == "query" or GIST_CONTENT_RE.fullmatch(key)):
-                            blocked.append("xargs・find -exec などが足す引数")
-                        elif is_graphql:
-                            gql_fields[key] = (typed, fval)
-                        elif key == "body" or key.endswith("[body]") or (is_gist and GIST_CONTENT_RE.fullmatch(key)):
-                            # comments[][body] は review の行コメント(gh api の配列のフィールドの書き方)
-                            if typed and fval.startswith("@"):
-                                add("file", "@-" if fval == "@-" else fval[1:])
-                            else:
-                                add("text", fval)
-                elif name == "--input":
-                    if val is None and i + 1 < n:
-                        i += 1
-                        val = args[i]
-                    add("json", val or "")
-            else:
-                kind = LONG_TEXT_FLAGS.get(name)
-                if (name, sub) in LONG_FLAG_NOT_BODY:
-                    kind = None
-                if kind is None and name in SHORT_TEXT_FLAGS:
-                    short_kind, posting = SHORT_TEXT_FLAGS[name]
-                    kind = short_kind if sub in posting else None
-                if kind:
-                    if val is None and i + 1 < n:
-                        i += 1
-                        val = args[i]
-                    add(kind, val or "")
-        i += 1
 
-    # gist は本文旗を持たず、位置引数(- は stdin)が本文そのもの。
-    # -d/--desc・-f/--filename は値を取るので、その値を位置引数と数えない。
-    # ファイルの名前が 1 つも無ければ、gh は - と同じに標準入力を読む(`cat a.md | gh gist create`。cli/cli の
-    # pkg/cmd/gist/create/create.go)。名前が在れば、- の無い限り標準入力を読まないので、ヒアドキュメントは名前の代わりに読まない。
-    # 前は名前の無い形を本文と見ず、標準入力の中身を読まずに通し、`gh gist create a.md <<'E' 短い字 E` はヒアドキュメントだけを読んでいた。
-    # 名前のファイルは、--body-file のファイルと同じ読み方(read_file。読めない・glob のまま・同じコマンドの中で書き換えうるなら止める)で
-    # 1 つずつ読む。前は手元のファイルを読まずに一律に止め、gh の help の例の `gh gist create hello.py -d …` まで止めていた
-    if sub == ("gist", "create"):
-        files = gist_positionals(args, GIST_VALUE_FLAGS[sub])[0]
-        if not files or "-" in files:
-            add("file", "-")
-        for name in dict.fromkeys(t for t in files if t != "-"):
-            add("file", name)
-    # gh gist edit は、id の後ろの位置引数(- は stdin)の中身で -f のファイル(無ければ gist の唯一のファイル)を置き換え、-a は
-    # そのファイルを足す(位置引数が無ければ -a の名前の手元のファイルを読む。cli/cli の pkg/cmd/gist/edit/edit.go)。中身は
-    # gist create の位置引数と同じに読む(- はヒアドキュメント、手元のファイルは --body-file と同じに読む)。前はどちらも読まず、
-    # `gh gist edit <id> -f a.md x.md` で gist の中身を読まずに通していた。位置引数も -a も無い形(エディタで直す)と、
-    # -d(説明)・-r(ファイルを消す)だけの形は、gist create の -d と同じく本文と見ない
-    if sub == ("gist", "edit"):
-        pos, flags = gist_positionals(args, GIST_VALUE_FLAGS[sub])
-        # -a の値は、位置引数が無ければ手元のファイルの名前(- でも標準入力でなく、- という名前のファイル)。位置引数は 2 つまでで、
-        # 3 つ目からは gh が止まるが、在れば読む(止める側に倒す)
-        if len(pos) > 1:
-            for name in dict.fromkeys(pos[1:]):
+class _GhArgs:
+    """classify の 1 回の読み。gh の引数列・サブコマンド・gh api の宛先の種類を持ち、本文の旗の値を sink(BodySink)に積む。
+    段の順は、読みに進むかの判定(_posting)・旗(_flags)・位置引数が本文のサブコマンド(_positionals)・graphql(_graphql)。"""
+
+    def __init__(self, args, sink):
+        self.args, self.sink = args, sink
+        self.n = len(args)
+        self.sub = subcommand(args)
+        self.is_api = self.is_graphql = self.is_gist = self.fed_path = False   # _posting が決める
+        self.gql_fields = {}   # graphql の -f/-F のフィールド(名前 → (型付きか, 値))。query と変数を後でまとめて見る
+
+    def read(self):
+        if not self._posting():
+            return
+        self._flags()
+        self._positionals()
+        if self.is_graphql:
+            self._graphql()
+
+    def _posting(self):
+        """本文を読みに進むか。進まないとき、検査できない物は blocked へ積む。gh api の宛先の種類もここで決める。"""
+        args, sub, blocked = self.args, self.sub, self.sink.blocked
+        if help_requested(args, sub):
+            # --help・-h・--version は旗がどこに在っても gh が案内を出して終わる(投稿しない)。短いコマンドを解析の前に
+            # 通していた頃は `gh --version` も通っていたので、ここで止めると逆戻りになる
+            return False
+        if sub is None:
+            # サブコマンドが読めない以上、本文を運ぶ旗があるかも判らない。素通しにすると
+            # 「読めなかった」が「投稿でない」に化けるので、検査できない側に倒す。
+            blocked.append("サブコマンドを特定できない")
+            return False
+        if sub in NON_POSTING:
+            return False  # 投稿でないので本文検出も検査もしない
+        if sub not in FED_READ_SUBS and (any(FED_MARK in a for a in args) or fed_word_risk(args, sub)):
+            # xargs・parallel・find -exec が足す語(gh_calls の FED_MARK・FED_WORD)は、本文の旗にも本文ファイルの名前にもなりうる
+            blocked.append("xargs・find -exec などが足す引数")
+            return False
+        self.is_api = sub[:1] == ("api",)
+        self.is_graphql = self.is_api and len(sub) > 1 and api_is_graphql(sub[1])
+        # gist の作成・書き換え(POST gists・PATCH gists/<id>)は、ファイルの中身(files[<名前>][content])が本文。前は body の
+        # フィールドだけを見て、`gh api gists -f 'files[notes.md][content]=…' -F public=true` を読まずに通していた(gh gist create の
+        # ファイルは読んでいる)。GitHub Enterprise Server の REST の頭(https://<host>/api/v3/)は落として見る(api_is_graphql と同じ。
+        # 前は `gh api https://ghe.example.com/api/v3/gists -f 'files[a.md][content]=…'` を gist と見ず、中身を読まずに通していた)
+        self.is_gist = self.is_api and len(sub) > 1 and api_is_gist(sub[1])
+        # xargs -I・find -exec の {} などが宛先のパス(? より前)に差し込む語(FED_WORD)は、`graphql`・`gists` にも `../../graphql` にも
+        # なり、宛先の種類(REST・graphql・gist)を変えうる。種類は埋める前のパスで決めているので、埋めた後に種類を変えると本文になる
+        # 物(graphql の query・gist のファイルの中身)を運ぶときと、埋める前のパスで graphql か gist と決めたときは止める。前は
+        # `echo graphql | xargs -I{} gh api /{} -f query='mutation{…}'` を REST と見て、mutation の本文を読まずに通していた。
+        # 語の途中の {} の読むだけの宛先(`repos/o/r/pulls/{}/comments`)と、REST の body のフィールドは今までどおり読む。
+        # 埋める前のパスが gist のときは止めずに読む: ファイルの中身は下のフィールドの読みで止め、body のフィールドは gist でも読むので、
+        # 埋めた後に REST の投稿になっても本文は読める。前はここで一律に止め、読むだけの `… | xargs -I{} gh api gists/{}` と、
+        # 本文を読めていた `xargs -I{} gh api gists/{}/comments -f body=…` まで止めていた。graphql は変数のフィールドを本文と読まない
+        # (`graphql/{}/.. -f body=…` は埋めた後に REST の投稿になりうる)ので、今までどおり止める
+        self.fed_path = self.is_api and len(sub) > 1 and FED_WORD in re.split(r"[?#]", sub[1], maxsplit=1)[0]
+        if self.fed_path and self.is_graphql:
+            blocked.append("xargs・find -exec などが足す引数")
+            return False
+        return True
+
+    def _flags(self):
+        """旗を左から読み(-- より後ろは位置引数)、本文の旗の値を積む。gh api の旗は _api_flag、ほかは _gh_flag。"""
+        args, n = self.args, self.n
+        i, seen_ddash = 0, False
+        while i < n:
+            tok = args[i]
+            if tok == "--":
+                seen_ddash = True
+            elif not seen_ddash and tok.startswith("-") and tok != "-":
+                name, val = tok, None
+                if tok.startswith("--") and "=" in tok:
+                    name = tok.split("=", 1)[0]
+                    val = word_tail(tok, len(name) + 1)   # 値の側に語の印(mark_words)を残す
+                elif not tok.startswith("--") and len(tok) > 2:
+                    name, val = tok[:2], word_tail(tok, 2)  # -b本文 の密着形
+                if self.is_api:
+                    i = self._api_flag(i, name, val)
+                else:
+                    i = self._gh_flag(i, name, val)
+            i += 1
+
+    def _api_flag(self, i, name, val):
+        """gh api の旗 1 つ。-f・-F のフィールドのうち本文の物と、--input の中身を積む。値に次の語を取ったら、その位置を返す。"""
+        args, n, add = self.args, self.n, self.sink.add
+        blocked, fed_path, is_graphql, is_gist = self.sink.blocked, self.fed_path, self.is_graphql, self.is_gist
+        if name in ("-f", "-F", "--field", "--raw-field"):
+            if val is None and i + 1 < n:
+                i += 1
+                val = args[i]
+            if val and "=" in val:
+                key = val.split("=", 1)[0]
+                fval = word_tail(val, len(key) + 1)
+                typed = name in ("-F", "--field")
+                if fed_path and (key == "query" or GIST_CONTENT_RE.fullmatch(key)):
+                    blocked.append("xargs・find -exec などが足す引数")
+                elif is_graphql:
+                    self.gql_fields[key] = (typed, fval)
+                elif key == "body" or key.endswith("[body]") or (is_gist and GIST_CONTENT_RE.fullmatch(key)):
+                    # comments[][body] は review の行コメント(gh api の配列のフィールドの書き方)
+                    if typed and fval.startswith("@"):
+                        add("file", "@-" if fval == "@-" else fval[1:])
+                    else:
+                        add("text", fval)
+        elif name == "--input":
+            if val is None and i + 1 < n:
+                i += 1
+                val = args[i]
+            add("json", val or "")
+        return i
+
+    def _gh_flag(self, i, name, val):
+        """gh api でないサブコマンドの旗 1 つ。本文の旗(LONG_TEXT_FLAGS・SHORT_TEXT_FLAGS)なら値を積む。値に次の語を取ったら、
+        その位置を返す。"""
+        args, n, sub, add = self.args, self.n, self.sub, self.sink.add
+        kind = LONG_TEXT_FLAGS.get(name)
+        if (name, sub) in LONG_FLAG_NOT_BODY:
+            kind = None
+        if kind is None and name in SHORT_TEXT_FLAGS:
+            short_kind, posting = SHORT_TEXT_FLAGS[name]
+            kind = short_kind if sub in posting else None
+        if kind:
+            if val is None and i + 1 < n:
+                i += 1
+                val = args[i]
+            add(kind, val or "")
+        return i
+
+    def _positionals(self):
+        """位置引数が本文かファイルの名前になるサブコマンド(gh gist create・edit と gh agent-task create)の本文を積む。"""
+        args, sub, add = self.args, self.sub, self.sink.add
+        # gist は本文旗を持たず、位置引数(- は stdin)が本文そのもの。
+        # -d/--desc・-f/--filename は値を取るので、その値を位置引数と数えない。
+        # ファイルの名前が 1 つも無ければ、gh は - と同じに標準入力を読む(`cat a.md | gh gist create`。cli/cli の
+        # pkg/cmd/gist/create/create.go)。名前が在れば、- の無い限り標準入力を読まないので、ヒアドキュメントは名前の代わりに読まない。
+        # 前は名前の無い形を本文と見ず、標準入力の中身を読まずに通し、`gh gist create a.md <<'E' 短い字 E` はヒアドキュメントだけを読んでいた。
+        # 名前のファイルは、--body-file のファイルと同じ読み方(BodySink._read_file。読めない・glob のまま・同じコマンドの中で書き換えうるなら
+        # 止める)で 1 つずつ読む。前は手元のファイルを読まずに一律に止め、gh の help の例の `gh gist create hello.py -d …` まで止めていた
+        if sub == ("gist", "create"):
+            files = gist_positionals(args, GIST_VALUE_FLAGS[sub])[0]
+            if not files or "-" in files:
+                add("file", "-")
+            for name in dict.fromkeys(t for t in files if t != "-"):
                 add("file", name)
-        elif "-a" in flags:
-            add("file", "./-" if flags["-a"] == "-" else flags["-a"])
+        # gh gist edit は、id の後ろの位置引数(- は stdin)の中身で -f のファイル(無ければ gist の唯一のファイル)を置き換え、-a は
+        # そのファイルを足す(位置引数が無ければ -a の名前の手元のファイルを読む。cli/cli の pkg/cmd/gist/edit/edit.go)。中身は
+        # gist create の位置引数と同じに読む(- はヒアドキュメント、手元のファイルは --body-file と同じに読む)。前はどちらも読まず、
+        # `gh gist edit <id> -f a.md x.md` で gist の中身を読まずに通していた。位置引数も -a も無い形(エディタで直す)と、
+        # -d(説明)・-r(ファイルを消す)だけの形は、gist create の -d と同じく本文と見ない
+        if sub == ("gist", "edit"):
+            pos, flags = gist_positionals(args, GIST_VALUE_FLAGS[sub])
+            # -a の値は、位置引数が無ければ手元のファイルの名前(- でも標準入力でなく、- という名前のファイル)。位置引数は 2 つまでで、
+            # 3 つ目からは gh が止まるが、在れば読む(止める側に倒す)
+            if len(pos) > 1:
+                for name in dict.fromkeys(pos[1:]):
+                    add("file", name)
+            elif "-a" in flags:
+                add("file", "./-" if flags["-a"] == "-" else flags["-a"])
 
-    # gh agent-task create(GitHub Copilot のエージェントに仕事を渡す。本文は GitHub へ出る)は、位置引数の 1 つ目が仕事の説明の本文で、
-    # -F・--from-file のファイル(- は標準入力)からも読む(gh 2.102.0 の `gh agent-task create --help`)。-b は --base(ブランチ)で
-    # 本文でない。前はどちらも読まず、未検査の説明を外へ出していた(持ち主 2026-11-01、タスク 76475f)。説明もファイルも無い形は
-    # エディタで書くので、gh pr create --fill と同じく本文と見ない
-    if sub == AGENT_TASK_CREATE:
-        pos, flags = agent_task_parts(args)
-        for text in pos[:1]:
-            add("text", text)
-        if "-F" in flags:
-            add("file", flags["-F"])
+        # gh agent-task create(GitHub Copilot のエージェントに仕事を渡す。本文は GitHub へ出る)は、位置引数の 1 つ目が仕事の説明の本文で、
+        # -F・--from-file のファイル(- は標準入力)からも読む(gh 2.102.0 の `gh agent-task create --help`)。-b は --base(ブランチ)で
+        # 本文でない。前はどちらも読まず、未検査の説明を外へ出していた(持ち主 2026-11-01、タスク 76475f)。説明もファイルも無い形は
+        # エディタで書くので、gh pr create --fill と同じく本文と見ない
+        if sub == AGENT_TASK_CREATE:
+            pos, flags = agent_task_parts(args)
+            for text in pos[:1]:
+                add("text", text)
+            if "-F" in flags:
+                add("file", flags["-F"])
 
-    if is_graphql:
+    def _graphql(self):
+        """gh api graphql。query を読み、mutation なら本文のフィールドの値だけを候補に積む。"""
+        candidates, blocked = self.sink.candidates, self.sink.blocked
+        gql_fields, field = self.gql_fields, self.sink.field
         query = None
         if "query" in gql_fields:
             # query も本文の旗と同じ決まりで読む(変数・置換・ファイル・@-)。読めなければ mutation かも分からないので止める
@@ -935,8 +1007,6 @@ def classify(args, heredoc_bodies, live_substitution=False, ctx=None, live_varia
                 blocked.append("graphql mutation の本文を取り出せない")
             elif texts:
                 candidates.append("\n\n".join(texts))
-
-    return candidates, blocked
 
 
 # gh gist create・edit の旗のうち値を取る物(gh 2.102.0 の `gh gist create --help`・`gh gist edit --help`)。長い形 → 短い形。
@@ -1048,7 +1118,7 @@ def graphql_bodies(query, fields, field):
 
     値はブロック文字列・文字列・変数($名前 は -f/-F の同じ名前のフィールド)。変数として使われなかった
     body・…[body] のフィールド(input[body]= のように入れ物ごと渡す形)も本文として読む。フィールドの値は
-    field(_body_sink の field。型付きか, 値)で、本文の旗と同じ決まりで読む。
+    field(BodySink.field。型付きか, 値)で、本文の旗と同じ決まりで読む。
     """
     texts, used = [], set()
     for m in GQL_BODY_FIELD_RE.finditer(query):

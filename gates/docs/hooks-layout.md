@@ -52,6 +52,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 部品の名前の頭を `coldread_` に揃えるのは、試験の一部（`tests/run.sh` の、配る版の置き場（plugin cache）へ入口と部品を `coldread_*.py` で写す所と、`tests/coldread-fix-case.py`・`coldread-table-case.py`・`coldread-usage-case.py`）が `coldread_*.py` の glob で部品を集めるため。頭の違う部品を足すと、その試験の写しから漏れる。
 works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、シェルの字の解析ではないので `coldread_shell` から `coldread_dispatch` へ移した（`coldread_shell` の変わる理由をシェルの文法だけにする）。
 `coldread_shell` の `shield_heredocs`（ヒアドキュメントの盾。196 行）と `normalize_shell`（行継続と注釈の除去。186 行）は、1 回の読みを `_Shield`・`_Normalize` の class にし、段ごとの読み（`_in_*`）と字の種類ごとの読み（`_on_*`）のメソッドに分けた。読めないと決めた所は `_Unreadable` を投げ、`run` が元の返り値（`(None, 本文の並び)`・`None`）に替える。
+投稿の判定の `coldread_classify` は、本文の旗の値を積む口（`_body_sink`。135 行の関数が中の関数を返していた）を `BodySink` の class にし、値の種類ごとのメソッド（`_add_json`・`_add_text`・`_add_file`）に分けた。158 行の `classify` の 1 回の読みは `_GhArgs` で、段（読みに進むかの判定・旗・位置引数・graphql）ごとのメソッドに分けた。試験（`tests/coldread-table-case.py`）は実装の `blocked.append("…")` の字を AST で集めて止めた理由の一覧と照合するので、メソッドの中でも `self.blocked` でなく `blocked` の名前で積む。`coldread_body` の `analyze`（86 行）は、単純コマンドごとの段（`_calls_in`・`_read_calls`・`_note_miss`）と置換の中の足し（`_add_inner`）に、`BodyFiles.writer`（66 行）は、外から見える書き手と置換の中の書き手のメソッドに分けた。
 
 ### 手元の文書の初見読み（coldread_doc_* と coldread_docs）
 
@@ -103,8 +104,7 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 
 字を 1 字ずつ読む状態機械で、局所の変数を多くの段が読み書きするため、関数に分けると状態を class に移す（`waitgate_text._HashScan` と同じ形）ことになる。振る舞いを変えずに移すには、1 本ずつ進めて main に入れ、CI の試験に掛ける。手元では試験を回さず、元の if の分岐の中身と新しいメソッドの本体を AST で突き合わせて確かめる（`self.x` を `x` に、元の `continue` をメソッドの `return i` に、元の読めないときの `return` を `raise _Unreadable` に読み替えて比べる）。直す順は、試験の厚い物から:
 
-1. `coldread_classify.classify`（158 行）・`coldread_classify._body_sink`（135 行。中の `add` 82 行を含む）・`coldread_body.analyze`（86 行）・`writer`（66 行）。
-2. `searchgate_text.without_quoted_bodies`（115 行）・`substitutions`（70 行）・`_close`（67 行）・`searchgate_scope.layout`（97 行）・`_walk`（84 行）・`search-gate.py` の `check_command`（95 行）。
-3. `dest-gate.py` の `dest_of`（79 行）・`coldread_screen.screen_for`（64 行）。
+1. `searchgate_text.without_quoted_bodies`（115 行）・`substitutions`（70 行）・`_close`（67 行）・`searchgate_scope.layout`（97 行）・`_walk`（84 行）・`search-gate.py` の `check_command`（95 行）。
+2. `dest-gate.py` の `dest_of`（79 行）・`coldread_screen.screen_for`（64 行）。
 
 60 行を少し超えるだけの `coldread_doc_record._bash_docs`（62 行）は、段が 1 画面で追えるので分けていない。
