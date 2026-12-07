@@ -1139,6 +1139,11 @@ class PageFile(unittest.TestCase):
         self.assertEqual(re.findall(r"""method\s*:\s*["'`]\s*(?!get\b)\w+""", self.text, re.I), [])   # fetch は GET だけ
         self.assertEqual(re.findall(r"<form\b|\bsendBeacon\s*\(|\bXMLHttpRequest\b|\bWebSocket\b", self.text, re.I), [])
 
+    def test_the_chip_base_rule_is_written_once(self):
+        # 札（.chip）の土台の決まりは 1 つだけ。本文のパネルの担当者の札は .items の中に絞る。前は後に書いた .chip の決まりが
+        # 行の札（領域・重大度・サブタスクの数）まで「回答待ち」と同じ紫にした（タスク a74425）
+        self.assertEqual(len(re.findall(r"^\s*\.chip\s*\{", self.text, re.M)), 1)
+
 
 @unittest.skipUnless(NODE, "node が無い")
 class Page(unittest.TestCase):

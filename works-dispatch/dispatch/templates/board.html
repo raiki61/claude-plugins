@@ -151,7 +151,7 @@
   .goal-mark.ai { border-style:dashed; }
   .area-mark { width:13px; height:13px; border-radius:3px; border:2px solid var(--ink2); flex:0 0 13px; box-sizing:border-box; }   /* 領域（終わりの無い分類）の印。目標の的と形で分ける */
   .area-mark.none { border-style:dashed; }
-  .area-tag { color:var(--ink2); border:1px solid var(--line); border-radius:4px; font-size:11px; padding:0 6px; height:18px; }
+  .chip.area-tag { color:var(--ink2); border:1px solid var(--line); border-radius:4px; font-size:11px; padding:0 6px; height:18px; }
   .goal-title { font-weight:650; overflow-wrap:anywhere; }
   .kids .goal-title { font-weight:600; }
   .chip { display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:999px; font-size:12px; white-space:nowrap; }
@@ -262,9 +262,10 @@
   .items > li { border:1px solid var(--line); border-radius:8px; padding:8px 12px; background:var(--raise); }
   .items > li + li { margin:0; }
   .items .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
-  .chip { display:inline-block; font-size:12px; line-height:18px; padding:0 8px; border-radius:999px; background:var(--violet-bg); color:var(--violet);
+  /* 担当者の札は、本文のパネルの項目のカード（.items）の中だけに効かせる。前は .chip 全体に効き、後に書いたので行の札（領域・重大度・サブタスクの数など）まで「回答待ち」と同じ紫になった（タスク a74425） */
+  .items .chip { display:inline-block; font-size:12px; line-height:18px; padding:0 8px; border-radius:999px; background:var(--violet-bg); color:var(--violet);
            font-weight:600; overflow-wrap:anywhere; }
-  .chip.owner { background:var(--amber-bg); color:var(--amber); }
+  .items .chip.owner { background:var(--amber-bg); color:var(--amber); }
   details.older { border:1px solid var(--line); border-radius:8px; padding:0 14px; }
   details.older > summary { cursor:pointer; padding:10px 0; font-size:13px; color:var(--ink2); }
   details.older[open] > summary { border-bottom:1px solid var(--line2); margin-bottom:12px; }
