@@ -35,6 +35,9 @@ OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 SUBPROCESS_OK = {"cmdrun.py", "herdr.py", "gitx.py", "claudex.py", "ghx.py", "vscode.py", "tierx.py", "dispatch.py", "landing.py",
                  "calls.py", "installed.py", "orders.py", "delivers.py", "says.py", "limit_hook.py", "wake_hook.py", "limits_entry.py", "wiring.py",
                  "queuerun.py", "rentx.py", "board.py", "wake_spawn.py"}
+# D4: 外のコマンドの既定の起動 cmdrun を import してよい所。cmdrun は subprocess を包んだだけなので、ここを見ないと subprocess の一覧の外から
+# cmdrun.run で外のコマンドを起動できる。外への口（PORTS）と、whose-turn を呼ぶ nodes/prs.py だけ（タスク a1e13d）
+CMDRUN_OK = {"herdr.py", "gitx.py", "claudex.py", "ghx.py", "nodes/prs.py"}
 # D4: 外に書く関数（herdr・git・gh の口が持つ）と、それを呼んでよいノード。口を引数で渡されて呼ぶ形（h.run(...)）も数える。
 # 口そのもの（herdr.py・gitx.py・ghx.py）は定義する側なので照合しない。subprocess.run は herdr の run ではないので数えない
 WRITES = {
@@ -181,9 +184,13 @@ def d4_outward(root):
             if isinstance(node, ast.Import):
                 if any(a.name == "subprocess" for a in node.names) and rel not in SUBPROCESS_OK:
                     out.append(f"D4 {rel}: subprocess を import している（外への口の外）")
+                if any(a.name == "cmdrun" for a in node.names) and rel not in CMDRUN_OK:
+                    out.append(f"D4 {rel}: cmdrun を import している（外のコマンドの起動は外への口の中だけ。{sorted(CMDRUN_OK)}）")
             elif isinstance(node, ast.ImportFrom):
                 if node.module == "subprocess" and rel not in SUBPROCESS_OK:
                     out.append(f"D4 {rel}: subprocess から import している（外への口の外）")
+                if node.module == "cmdrun" and rel not in CMDRUN_OK:
+                    out.append(f"D4 {rel}: cmdrun から import している（外のコマンドの起動は外への口の中だけ。{sorted(CMDRUN_OK)}）")
                 if node.module in ("herdr", "gitx", "ghx", "claudex"):
                     for a in node.names:
                         if a.name in WRITES and rel not in WRITES[a.name]:

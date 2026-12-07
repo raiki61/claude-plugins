@@ -130,7 +130,7 @@
 
 - フック・スキル・使う側が打つ入口のファイル（`wake_hook.py`・`dispatch.py`・`orders.py` など。`hooks/hooks.json` が指す物）のパスは替えず、中身だけを移す。
 - 移した名前は、移した先のモジュールの名前で呼ぶ。元のファイルは自分が使う名前だけを import し、試験のためだけに名前を置き直さない（試験が `mock.patch.object` で差し替える先は、その名前を引く関数の在るモジュールでないと効かない）。
-- フックなど単独の入口から分けたモジュールが、モジュールの `gitx` を git の口に使うなら、試験の `fakegit.wire`（`dispatch/tests/fakegit.py`。渡したモジュールの `gitx` だけを偽物に替える）の呼び出しに、元のモジュールと並べてそのモジュールも足す（足さないと、偽の git の試験で本物の git を起動して赤になる）。
+- フックなど単独の入口から分けたモジュールが、モジュールの `gitx` を git の口に使うなら、試験の `fakegit.wire`（`dispatch/tests/fakegit.py`。渡したモジュールの `gitx` と、フックが場所の部署の属性を読む既定の口 `placeattrs` の `gitx` を偽物に替える）の呼び出しに、元のモジュールと並べてそのモジュールも足す（足さないと、偽の git の試験で本物の git を起動して赤になる）。
 - 新しいモジュールは、同じ commit で [`tach.toml`](../tach.toml) に置き場と `depends_on` を書く。循環を作らない。
 - ほかのモジュールから呼ぶ名前には、頭に `_` を付けない（分けたときに外から呼ばれるようになった名前は、`_` を外した名前に替え、呼ぶ側も同じ commit で直す）。
 
@@ -152,7 +152,7 @@ PR と issue を開く回 `dispatch/catchups.py`（引数なしの dispatch の�
 
 ### Stop フックの判定
 
-Stop フック（`hooks/hooks.json` が `orders.py stop` で起動する）の判定の本体を、依頼の流れ `dispatch/orders.py` から `dispatch/stops.py` に分けた（タスク 4f1797）。`orders.py` の `__main__` は `stops.stop_hook` を呼ぶだけになり、待ち受け（`wake_hook.Late`）は依頼の流れ全部を読まずに `stops.stop_reason` だけを読む。差し戻しの文と数え方（`stop_reason`・`read_sent_back`）・差し戻しを使い切った部署を依頼元に知らせる `stalled`・受けたタスクの取りを延ばす `keep_claim` もここに在る。`stops.py` はモジュールの `gitx` と `ghx` を引くので、試験の `fakegit.wire` と `gh` の口の差し替え（`tests/worlds.py`）は `stops` に当てる。
+Stop フック（`hooks/hooks.json` が `orders.py stop` で起動する）の判定の本体を、依頼の流れ `dispatch/orders.py` から `dispatch/stops.py` に分けた（タスク 4f1797）。`orders.py` の `__main__` は `stops.stop_hook` を呼ぶだけになり、待ち受け（`wake_hook.Late`）は依頼の流れ全部を読まずに `stops.stop_reason` だけを読む。差し戻しの文と数え方（`stop_reason`・`read_sent_back`）・差し戻しを使い切った部署を依頼元に知らせる `stalled`・受けたタスクの取りを延ばす `keep_claim` もここに在る。`stops.py` はモジュールの `gitx` と `ghx` を引くので、試験の `fakegit.wire` と `gh` の口の差し替え（`tests/worlds.py`）は `stops` に当てる（場所の部署の属性は `placeattrs.read` で読み、`wire` がいつも替える）。
 
 ### 止まった順番待ちを動かす部品
 
