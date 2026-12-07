@@ -6,7 +6,8 @@
   run は決着に数えない。読む数の中に緑が無ければ、成功の run を別に引く。1 度も緑が無ければそう書く。dry_run は覚えない
   読む数の全部が取り消しなら、決着ごとに最新を引いて赤を見る。リポジトリにファイルの無い workflow は見ない。
   赤の run の落ちた job がどれも step を 1 つも走らせずに取り消された物なら、範囲の代わりにそう書いて回し直しの手を添える（step の
-  有る落ちた job や、step の無い failure が 1 つでも在れば範囲のまま）。job を読めない回は範囲を添えたまま読めなかったと書き、利用制限と通信の失敗なら黙る
+  有る落ちた job や、step の無い failure が 1 つでも在れば範囲のまま）。その赤より後の run が途中なら、決着まで 0 で黙り、前に知らせた
+  記録は消さない（範囲のままの赤と、後の run が決着した後は知らせる）。job を読めない回は範囲を添えたまま読めなかったと書き、利用制限と通信の失敗なら黙る
 - told-while-open: 知らせた件は、このツールから回したタスクが開いているうちは知らせない（0 で終わる）。新しい件だけは知らせる。
   開いたタスクのうち一番新しい物を回してから REPEAT を過ぎたら、開いたタスクのタスク番号を添えて知らせ直す（回した時刻の無いタスクでは黙る）
 - cross: 依頼元がほかの会社の会話で、結果報告の行がその会社の受信箱にだけ在るタスクは、--todo と同じくログの行が指す受信箱まで足し合わせて
@@ -172,6 +173,19 @@ def red_range():
         code, out = go(Fake(setup(), [TEST], red, jobs={7: odd}))
         want = "rerun" in out if "steps" not in odd[0] else "rerun" not in out
         check(code == 1 and want, f"step の無い failure を取り消しと見たか、steps の無い取り消しを見分けない: {odd} {out}")
+    # その赤より後の push の run が途中なら、その run が赤の commit を含めて試すので決着まで黙る（2026-12-07 の run 47784705804 の形）
+    later = {1: [r(8, None, "b", at="2026-10-18T11:00:00Z", status="in_progress"), r(7, "failure", "a"), r(6, "success", "0")]}
+    d = setup()
+    with open(os.path.join(d, cw.STATE), "w", encoding="utf-8") as f:
+        json.dump({"told": [".github/workflows/test.yml:red:6"]}, f)
+    code, out = go(Fake(d, [TEST], later, jobs={7: idle}))
+    check(code == 0 and "run 8" in out and "rerun" not in out, f"後の run が途中なのに、ランナーの取り消しの赤を知らせた: {code} {out}")
+    check(told(d) == [".github/workflows/test.yml:red:6"], f"後の run を待つ間に、前に知らせた記録を消した: {told(d)}")
+    code, out = go(Fake(setup(), [TEST], later, jobs={7: idle + [job("test 2", "failure", 12)]}))
+    check(code == 1 and "git log 00000000..aaaaaaaa" in out, f"後の run が途中でも、commit の赤は知らせる: {out}")
+    done = {1: [r(8, "cancelled", "b", at="2026-10-18T11:00:00Z"), r(7, "failure", "a"), r(6, "success", "0")]}
+    code, out = go(Fake(setup(), [TEST], done, jobs={7: idle}))
+    check(code == 1 and "gh run rerun 7 --failed" in out, f"後の run が途中でないのに、ランナーの取り消しの赤を黙った: {out}")
     code, out = go(Fake(setup(), [TEST], red, view_err="HTTP 502"))
     check(code == 1 and "git log 00000000..aaaaaaaa" in out and "HTTP 502" in out, f"job を読めない回に赤を黙った: {out}")
     code, out = go(Fake(setup(), [TEST], red, view_err="gh: API rate limit exceeded (HTTP 403)"))
