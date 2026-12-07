@@ -36,6 +36,11 @@ depends_on = [
     "coldread_docs",
     "coldread_post",
     "coldread_branch",
+    "searchgate_limits",
+    "searchgate_paths",
+    "searchgate_text",
+    "searchgate_tools",
+    "searchgate_scope",
 ]
 
 # Claude Code の設定の置き場と読み手の資格の決め方。リポジトリの中の複数の置き場に写しで在り、隣のモジュールを読まない（写しは scripts/shared-copies.py が揃える）
@@ -122,3 +127,31 @@ depends_on = [
 [[modules]]
 path = "coldread_branch"
 depends_on = ["coldread_common", "coldread_log", "coldread_verdict", "coldread_reader", "coldread_docs"]
+
+# ---- search-gate.py の部品。並びは読む向きの順で、後ろの物は前の物だけを読む。coldread の部品は import せず、入口が
+# gate_shell.load_coldread() で読んだ物を引数(cr)で渡す ----
+
+# 1 つのコマンドの検査で読む量の上限と、読んだ量
+[[modules]]
+path = "searchgate_limits"
+depends_on = []
+
+# 起点の場所の決まり(広い場所・パスを比べる形・起点の解き方)
+[[modules]]
+path = "searchgate_paths"
+depends_on = []
+
+# コマンドの字の読み(置換の中身・引用したヒアドキュメントの本文を除く)
+[[modules]]
+path = "searchgate_text"
+depends_on = ["searchgate_limits"]
+
+# 探すツールごとの引数の読み
+[[modules]]
+path = "searchgate_tools"
+depends_on = ["searchgate_limits"]
+
+# cd と変数の追い(coldread の BodyFiles に足す ScopeFlow)
+[[modules]]
+path = "searchgate_scope"
+depends_on = ["searchgate_limits", "searchgate_paths"]
