@@ -35,7 +35,7 @@ VIA = "mcp"
 NAME = "works-dispatch"
 
 # JSON-RPC 2.0 の誤りの番号（https://www.jsonrpc.org/specification#error_object ）
-PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32700, -32600, -32601, -32602
+PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
 
 _ID = {"type": "string", "pattern": r"^\d{8}-\d{6}-[0-9a-f]{6}$"}
 _CLAIMANT = {"type": "string", "pattern": "^[a-z0-9._-]{1,64}$"}
@@ -133,7 +133,8 @@ class Server:
             return None   # クライアントからの答え（こちらは要求を送らないので、読まずに捨てる）
         if "id" not in msg:
             return None   # 知らせ（notifications/initialized・notifications/cancelled など）。答えない
-        i, params = msg["id"], msg.get("params") or {}
+        i, params = msg["id"], msg.get("params")
+        params = {} if params is None else params
         if not isinstance(params, dict):
             return _error(i, INVALID_PARAMS, "params must be an object")
         if method == "initialize":
@@ -148,8 +149,9 @@ class Server:
         if method == "tools/list":
             return {"jsonrpc": "2.0", "id": i, "result": {"tools": [_listed(t) for t in self.tools.values()]}}
         if method == "tools/call":
-            name, args = params.get("name"), params.get("arguments") or {}
-            if name not in self.tools:
+            name, args = params.get("name"), params.get("arguments")
+            args = {} if args is None else args
+            if not isinstance(name, str) or name not in self.tools:
                 return _error(i, INVALID_PARAMS, f"unknown tool: {name}")
             if not isinstance(args, dict):
                 return _error(i, INVALID_PARAMS, "arguments must be an object")
@@ -199,10 +201,16 @@ def run(server, stdin, stdout):
         except (ValueError, UnicodeDecodeError):
             out = _error(None, PARSE_ERROR, "parse error")
         else:
-            out = server.handle(msg)
+            try:
+                out = server.handle(msg)
+            except Exception:   # 1 つの要求の誤りでサーバーを落とさない（落ちると、裏で回している起動も道連れになる）
+                traceback.print_exc(file=sys.stderr)
+                out = _error(msg.get("id") if isinstance(msg, dict) else None, INTERNAL_ERROR, "internal error")
         if out is not None:
-            # 字の中の改行は \n に直るので、1 つのメッセージは 1 行に収まる（stdio の決まり: メッセージに改行を入れない）
-            stdout.write(json.dumps(out, ensure_ascii=False, default=str).encode("utf-8") + b"\n")
+            # 字の中の改行は \n に直るので、1 つのメッセージは 1 行に収まる（stdio の決まり: メッセージに改行を入れない）。
+            # U+2028・U+2029 は JSON ではそのまま書けるが、行の区切りと読む読み手（splitlines など）が在るので、これも \u で書く
+            line = json.dumps(out, ensure_ascii=False, default=str).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+            stdout.write(line.encode("utf-8") + b"\n")
             stdout.flush()
 
 
