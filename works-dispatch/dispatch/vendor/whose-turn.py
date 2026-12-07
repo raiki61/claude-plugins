@@ -788,21 +788,43 @@ def pr_facts(pr, who=None, targets=None, repo="", intro=False):
     intro は自分の番の人の PR にだけ付ける「何の PR か」（作者の本文の 1 文）と規模——件名だけでは
     次の問いが「内容は？」になる（実測）。相手の番には付けない（読まない件で行が増える）。"""
     author = login(pr["author"])
-    holders = owners(pr)
     facts = []
     if pr["isDraft"]:
         facts.append("下書き")
     facts += role_facts(pr, who)
     # 担当に渡した作者は自分の PR でも直す側ではないが、本文は自分が書いたので添えない
     if intro and who and author != who:
-        line = intro_line(pr.get("body"))
-        if line:
-            facts.append("本文: " + line)
-        if pr.get("changedFiles") is not None:
-            facts.append(
-                f"規模: {pr['changedFiles']} ファイル "
-                f"+{pr.get('additions', 0)}/-{pr.get('deletions', 0)}"
-            )
+        facts += _intro_facts(pr)
+    facts += _request_facts(pr, who)
+    facts += _decision_facts(pr, who)
+    facts += _assignee_facts(pr, who, author)
+    facts += _thread_facts(pr, author)
+    recall = recall_since(pr, who) if who else None
+    if recall:
+        facts.append(f"{who} の最後の発言の後に push と @ のメンション（{local_time(recall)}）")
+    facts += review_state_fact(pr, who)
+    facts += last_speaker_facts(pr, who)
+    facts += stale_reference_facts(pr, targets, repo)
+    return facts
+
+
+def _intro_facts(pr):
+    """何の PR か（作者の本文の 1 文）と規模。"""
+    facts = []
+    line = intro_line(pr.get("body"))
+    if line:
+        facts.append("本文: " + line)
+    if pr.get("changedFiles") is not None:
+        facts.append(
+            f"規模: {pr['changedFiles']} ファイル "
+            f"+{pr.get('additions', 0)}/-{pr.get('deletions', 0)}"
+        )
+    return facts
+
+
+def _request_facts(pr, who):
+    """数えるレビュー依頼・draft の間は数えない依頼・未送信のレビュー。"""
+    facts = []
     counted = counted_requests(pr)
     if counted:
         facts.append("レビュー依頼: " + ", ".join(sorted(counted)))
@@ -817,6 +839,12 @@ def pr_facts(pr, who=None, targets=None, repo="", intro=False):
         facts.append(
             f"未送信のレビュー {pending['comments']} 件。書いただけで相手には届いていない"
         )
+    return facts
+
+
+def _decision_facts(pr, who):
+    """レビューの判定・CI 赤・main 未追従。"""
+    facts = []
     if pr["reviewDecision"] == "CHANGES_REQUESTED":
         facts.append("変更要求が付いている")
     # 承認したのが読んでいる本人なら review_state_fact が同じことをより詳しく言う
@@ -835,75 +863,75 @@ def pr_facts(pr, who=None, targets=None, repo="", intro=False):
             "main 未追従（BEHIND）。マージ前に取り込みが要る"
             + only_owner_can(who, pr)
         )
+    return facts
+
+
+def _assignee_facts(pr, who, author):
     # 事実の行なので Bot の assignee も並べる。役割の行（担当に渡した／担当として受けた）で名指した人は重ねない
+    holders = owners(pr)
     named = {author}
     if who and who == author:
         named |= set(holders)
     elif who in holders:
         named.add(who)
     others = [n for n in map(login, assignee_nodes(pr)) if n and n not in named]
-    if others:
-        facts.append("assignee: " + ", ".join(others))
+    return ["assignee: " + ", ".join(others)] if others else []
+
+
+def _thread_facts(pr, author):
+    """未解決のスレッドの数と、誰のターンかの内訳。"""
     unresolved = [t for t in pr["reviewThreads"]["nodes"] if not t["isResolved"]]
-    if unresolved:
-        humans = [
-            [
-                login(c["author"])
-                for c in t["comments"]["nodes"]
-                if not is_bot(c["author"])
-            ]
-            for t in unresolved
+    if not unresolved:
+        return []
+    humans = [
+        [
+            login(c["author"])
+            for c in t["comments"]["nodes"]
+            if not is_bot(c["author"])
         ]
-        # 行は人ごとに出るので、内訳も「作者 / 相手」ではなく誰のターンかで書く。作者でない人の行に
-        # 「相手の発言で止まっている」と出すと、その「相手」は読んでいる本人を指してしまう。
-        # 返すターンも持ち主が 2 人なら人ごとに書く——名前を 1 つに結ぶと、内訳の区切りと見分けられない
-        rechecks, owed = answered_threads(pr)
+        for t in unresolved
+    ]
+    # 行は人ごとに出るので、内訳も「作者 / 相手」ではなく誰のターンかで書く。作者でない人の行に
+    # 「相手の発言で止まっている」と出すと、その「相手」は読んでいる本人を指してしまう。
+    # 返すターンも持ち主が 2 人なら人ごとに書く——名前を 1 つに結ぶと、内訳の区切りと見分けられない
+    rechecks, owed = answered_threads(pr)
 
-        def part(n, label, moved=0):
-            if not n:
-                return None
-            return f"{label} {n}" + (f"（{moved} は差分が動いた）" if moved else "")
+    def part(n, label, moved=0):
+        if not n:
+            return None
+        return f"{label} {n}" + (f"（{moved} は差分が動いた）" if moved else "")
 
-        def per_person(turns, label):
-            return [
-                part(sum(o == w for o, _, _ in turns), label(w), sum(o == w and m for o, _, m in turns))
-                for w in sorted({o for o, _, _ in turns}, key=str)
-            ]
-
-        # 退会済みは login が None
-        parts = per_person(rechecks, lambda w: f"{w or '退会済み'} が再確認")
-        parts += per_person(owed, lambda w: f"{w or '作者'} が返答")
-        # 人が書いたのにターンが 1 つも立たないスレッドは、答えられる人のいない自注（thread_turns）。
-        # 書いた人の名で数える——数えないと「未解決 N」の合計にだけ入り、内訳のどこにも出ない。
-        # 退会済みの書き手を作者の名へ寄せるのは、作者自身が退会済みのときだけ
-        turned = {id(t) for t, _, _, _ in thread_turns(pr)}
-        notes = {}
-        for t, h in zip(unresolved, humans):
-            if h and id(t) not in turned:
-                label = ", ".join(sorted({w or ("退会済み" if author else "作者") for w in h}))
-                notes[label] = notes.get(label, 0) + 1
-        parts += [part(n, f"人は {label} だけ") for label, n in sorted(notes.items())]
-        parts += [
-            # Bot だけのスレッドにも差分が動いた数を添える。人が誰も発言していないので誰のターンでも
-            # なく、指摘した行が動いていれば対応済みで resolve するだけ——数に混ざったまま
-            # 「未解決 N」を膨らませると、生きている指摘が何件なのかが読めなくなる
-            part(
-                sum(1 for h in humans if not h),
-                "Bot だけ",
-                sum(1 for t, h in zip(unresolved, humans) if not h and t["isOutdated"]),
-            ),
+    def per_person(turns, label):
+        return [
+            part(sum(o == w for o, _, _ in turns), label(w), sum(o == w and m for o, _, m in turns))
+            for w in sorted({o for o, _, _ in turns}, key=str)
         ]
-        detail = "・".join(p for p in parts if p)
-        facts.append(
-            f"未解決 {len(unresolved)} スレッド" + (f"（{detail}）" if detail else "")
-        )
-    recall = recall_since(pr, who) if who else None
-    if recall:
-        facts.append(f"{who} の最後の発言の後に push と @ のメンション（{local_time(recall)}）")
-    facts += review_state_fact(pr, who)
-    facts += last_speaker_facts(pr, who)
-    facts += stale_reference_facts(pr, targets, repo)
-    return facts
+
+    # 退会済みは login が None
+    parts = per_person(rechecks, lambda w: f"{w or '退会済み'} が再確認")
+    parts += per_person(owed, lambda w: f"{w or '作者'} が返答")
+    # 人が書いたのにターンが 1 つも立たないスレッドは、答えられる人のいない自注（thread_turns）。
+    # 書いた人の名で数える——数えないと「未解決 N」の合計にだけ入り、内訳のどこにも出ない。
+    # 退会済みの書き手を作者の名へ寄せるのは、作者自身が退会済みのときだけ
+    turned = {id(t) for t, _, _, _ in thread_turns(pr)}
+    notes = {}
+    for t, h in zip(unresolved, humans):
+        if h and id(t) not in turned:
+            label = ", ".join(sorted({w or ("退会済み" if author else "作者") for w in h}))
+            notes[label] = notes.get(label, 0) + 1
+    parts += [part(n, f"人は {label} だけ") for label, n in sorted(notes.items())]
+    parts += [
+        # Bot だけのスレッドにも差分が動いた数を添える。人が誰も発言していないので誰のターンでも
+        # なく、指摘した行が動いていれば対応済みで resolve するだけ——数に混ざったまま
+        # 「未解決 N」を膨らませると、生きている指摘が何件なのかが読めなくなる
+        part(
+            sum(1 for h in humans if not h),
+            "Bot だけ",
+            sum(1 for t, h in zip(unresolved, humans) if not h and t["isOutdated"]),
+        ),
+    ]
+    detail = "・".join(p for p in parts if p)
+    return [f"未解決 {len(unresolved)} スレッド" + (f"（{detail}）" if detail else "")]
 
 
 def role_facts(pr, who):
@@ -1312,346 +1340,411 @@ def main(argv=None):
 
 
 def report(a):
-    repo = (
-        a.repo
-        or gh(
-            "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"
-        ).strip()
-    )
-    owner, name = repo.split("/", 1)
-    me = a.login or gh("api", "user", "--jq", ".login").strip()
-    now = dt.datetime.now(dt.timezone.utc)
+    s = Scan.run(a)
+    if a.json:
+        print(json.dumps(json_report(s), ensure_ascii=False, indent=2))
+        return
+    text_report(s)
 
-    def days(ts):
-        return (now - dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))).days
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        prs_f = pool.submit(fetch_prs, owner, name)
-        issues_f = pool.submit(fetch_issues, owner, name)
-        prs, issues = prs_f.result(), issues_f.result()
+class Scan:
+    """report が 1 回の走査で集めて判定した事実。--json（json_report）と文の報告（text_report）は同じ値から組む。
+    自分の番か・誰のスレッドかなどの見出しの外の値（日数・役割・URL・数）は、ここで構造に組んでから出す
+    （docs/standards/machine-readable-values.md の決まり 1）。"""
 
-    # 判定に入る前に一度だけ落とす。読む側が 1 箇所でも生データを見ると、そこだけ下書きが混ざる
-    for p in prs:
-        drop_pending(p)
+    @classmethod
+    def run(cls, a):
+        repo = (
+            a.repo
+            or gh(
+                "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"
+            ).strip()
+        )
+        owner, name = repo.split("/", 1)
+        me = a.login or gh("api", "user", "--jq", ".login").strip()
+        now = dt.datetime.now(dt.timezone.utc)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            prs_f = pool.submit(fetch_prs, owner, name)
+            issues_f = pool.submit(fetch_issues, owner, name)
+            prs, issues = prs_f.result(), issues_f.result()
+        # 判定に入る前に一度だけ落とす。読む側が 1 箇所でも生データを見ると、そこだけ下書きが混ざる
+        for p in prs:
+            drop_pending(p)
+        return cls(a, repo, me, now, prs, issues)
 
-    limits = []
-    limited = set()  # 走査の上限に当たった PR の番号（--json の limited。判定が取りこぼしの上に立っている）
-    balls = {}  # (who, pr number) -> (段, いつから)
-    pr_waits = []  # (who, info, pr)
-    for p in prs:
-        hit = [w for w in limits_of_pr(p) if w]
-        # 履歴（timelineItems）は上限の行に出さない（totalCount が使えない）が、ターンの判定はレビュー依頼などの出来事で
-        # 決まるので、last: 100 で 100 件ちょうど取れたら古い方が切れている恐れがあるとして limited に入れる
-        if hit or timeline_cut(p):
-            limited.add(p["number"])
-        limits += hit
-        # draft の PR は、最後に draft へ戻した時でレビュー依頼を数えるかが変わる（counted_requests）。履歴が切れていると
-        # 戻した時も依頼の時も取りこぼしうるので、limited だけでなく limits（走査の上限に当たったものの一覧）にも出す
-        if p["isDraft"] and timeline_cut(p):
-            limits.append(f"#{p['number']}: 履歴が {TIMELINE_LAST} 件で切れている。最後に draft へ戻した時を取りこぼし、"
-                          "戻す前のレビュー依頼をレビュアーのターンに数えた恐れがある")
-        for who, ball in pr_tiers(p).items():
-            balls[(who, p["number"])] = ball
-        pr_waits += [(who, info, p) for who, info in pr_unanswered(p, [me, *participants(p)]).items()]
-    issue_waits = []
-    for i in issues:
-        limits += limits_of_issue(i)
-        issue_waits += [
-            (who, info, i) for who, info in unanswered(posts_of_issue(i), [me, *participants(i)]).items()
-        ]
-    limits += fill_reactions(pr_waits + issue_waits)
-    limits = [w for w in limits if w]
-    # 担当未設定は Bot も担当に数える（Copilot に振った issue は担当の居る issue。/milestone-map の「Assigned to nobody」と
-    # 同じ）。Bot だけが担当の issue は返答できる人が居らず、それも誰の一覧にも出ないので、別に数える。種別の取れない
-    # GitHub では見分けられないので None
-    unassigned = sum(1 for i in issues if not assignee_nodes(i))
-    bot_only = None if any(i.get("assigneeKindsUnknown") for i in issues) else \
-        sum(1 for i in issues if assignee_nodes(i) and not assigned_people(i))
-    by_number = {p["number"]: p for p in prs}
-    # 逃がした先は issue とは限らない。open な PR も行き先として引ける形にする
-    targets = {x["number"]: x for x in issues + prs}
+    def __init__(self, a, repo, me, now, prs, issues):
+        self.a, self.repo, self.me, self.now, self.prs, self.issues = a, repo, me, now, prs, issues
+        self.limits = []
+        self.limited = set()  # 走査の上限に当たった PR の番号（--json の limited。判定が取りこぼしの上に立っている）
+        self.balls = {}  # (who, pr number) -> (段, いつから)
+        pr_waits = self._judge_prs()
+        issue_waits = self._judge_issues()
+        self.limits += fill_reactions(pr_waits + issue_waits)
+        self.limits = [w for w in self.limits if w]
+        self._count_scope()
+        self.by_number = {p["number"]: p for p in prs}
+        # 逃がした先は issue とは限らない。open な PR も行き先として引ける形にする
+        self.targets = {x["number"]: x for x in issues + prs}
+        self.people = sorted({w for w, _ in self.balls}, key=str) if a.all else [me]
+        # メンションは古い順。ここで一度並べ、絞った部分集合も同じ順のまま使う
+        self.waits_all = sorted(pr_waits + issue_waits, key=lambda w: w[1]["since"])
+        self.waits = self.waits_all if a.all else [w for w in self.waits_all if same_login(w[0], me)]
+        self.asg = [i for i in issues if me in assigned_people(i)]
+        self._blind_spots()
 
-    def pr_rows(who):
+    def _judge_prs(self):
+        """PR ごとに、走査の上限・人ごとの段・返していないメンションを集める。戻り値は PR のメンション [(誰, 情報, PR)]。"""
+        pr_waits = []  # (who, info, pr)
+        for p in self.prs:
+            hit = [w for w in limits_of_pr(p) if w]
+            # 履歴（timelineItems）は上限の行に出さない（totalCount が使えない）が、ターンの判定はレビュー依頼などの出来事で
+            # 決まるので、last: 100 で 100 件ちょうど取れたら古い方が切れている恐れがあるとして limited に入れる
+            if hit or timeline_cut(p):
+                self.limited.add(p["number"])
+            self.limits += hit
+            # draft の PR は、最後に draft へ戻した時でレビュー依頼を数えるかが変わる（counted_requests）。履歴が切れていると
+            # 戻した時も依頼の時も取りこぼしうるので、limited だけでなく limits（走査の上限に当たったものの一覧）にも出す
+            if p["isDraft"] and timeline_cut(p):
+                self.limits.append(f"#{p['number']}: 履歴が {TIMELINE_LAST} 件で切れている。最後に draft へ戻した時を取りこぼし、"
+                                   "戻す前のレビュー依頼をレビュアーのターンに数えた恐れがある")
+            for who, ball in pr_tiers(p).items():
+                self.balls[(who, p["number"])] = ball
+            pr_waits += [(who, info, p) for who, info in pr_unanswered(p, [self.me, *participants(p)]).items()]
+        return pr_waits
+
+    def _judge_issues(self):
+        """issue ごとに、走査の上限と返していないメンションを集める。戻り値は issue のメンション [(誰, 情報, issue)]。"""
+        issue_waits = []
+        for i in self.issues:
+            self.limits += limits_of_issue(i)
+            issue_waits += [
+                (who, info, i) for who, info in unanswered(posts_of_issue(i), [self.me, *participants(i)]).items()
+            ]
+        return issue_waits
+
+    def _count_scope(self):
+        # 担当未設定は Bot も担当に数える（Copilot に振った issue は担当の居る issue。/milestone-map の「Assigned to nobody」と
+        # 同じ）。Bot だけが担当の issue は返答できる人が居らず、それも誰の一覧にも出ないので、別に数える。種別の取れない
+        # GitHub では見分けられないので None
+        issues = self.issues
+        self.unassigned = sum(1 for i in issues if not assignee_nodes(i))
+        self.bot_only = None if any(i.get("assigneeKindsUnknown") for i in issues) else \
+            sum(1 for i in issues if assignee_nodes(i) and not assigned_people(i))
+
+    def _blind_spots(self):
+        """見ていないもの（not_seen）と、死角の確認（スキルの手順 5）が引く数（teams・unverified）。"""
+        prs = self.prs
+        # draft へ戻す前の Team 宛の依頼は数えない——死角の確認（スキルの手順 5）が Team の所属を引いて自分の番に足すため
+        self.teams = sum(
+            1
+            for p in prs
+            for r in p["reviewRequests"]["nodes"]
+            if team_slug(r["requestedReviewer"]) in counted_requests(p)
+        )
+        unverified = {}
+        for who in self.people:
+            for p in prs:
+                n = len(unverified_replies(p, who))
+                if n:
+                    unverified[p["number"]] = unverified.get(p["number"], 0) + n
+        self.unverified = unverified
+        self.not_seen = NOT_SEEN.format(
+            kinds=(KINDS_NOT_SEEN if any(p.get("assigneeKindsUnknown") for p in prs) else "")
+            + (ISSUE_KINDS_NOT_SEEN if self.bot_only is None else ""),
+            teams=f"（該当 {self.teams} 件）",
+            unverified=(
+                "\n    該当 {} 件（返したことにしている分のあり処）: {}".format(
+                    sum(unverified.values()),
+                    " ".join(f"#{n}" for n in sorted(unverified)),
+                )
+                if unverified
+                else "（該当 0 件）"
+            ),
+        )
+
+    def days(self, ts):
+        return (self.now - dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))).days
+
+    def pr_rows(self, who):
         """(段, いつから, 番号) を段の順・古い順で。段は並びのキーで、印字はしない"""
-        return sorted((t, since, n) for (w, n), (t, since) in balls.items() if w == who)
+        return sorted((t, since, n) for (w, n), (t, since) in self.balls.items() if w == who)
 
-    # 各行の 2 行目は URL。読む側が番号をリンクにする材料で、番号から組み立てさせない——
-    # GHES では host が違い、issue と PR で path も違う（/issues と /pull）
-    def pr_lines(who, rows, indent="", intro=False):
-        lines = []
-        for _, since, n in rows:
-            p = by_number[n]
-            lines.append(
-                f"{indent}  #{n:<5} {days(since):>3} 日  {cut(p['title'], 62)}"
-            )
-            lines.append(f"{indent}    {p['url']}")
-            for f in pr_facts(p, who, targets, repo, intro=intro):
-                lines.append(f"{indent}    {f}")
-        return lines
-
-    def wait_lines(waits, indent=""):
-        lines = []
-        for who, info, item in waits:
-            tags = []
-            if info["reply_to_own"]:
-                tags.append("直前はあなたの発言")
-            if info["reacted"]:
-                tags.append("あなたが 👍 済み")
-            is_pr = "reviewThreads" in item
-            refs = [] if is_pr else open_prs_referencing(item, prs)
-            if refs:
-                tags.append("open PR " + ", ".join(f"#{r}" for r in refs) + " が参照")
-            if is_pr and before_draft(item, info["since"]):
-                tags.append("draft へ戻す前")
-            lines.append(
-                f"{indent}  #{item['number']:<5} {local_time(info['since'], '%Y-%m-%d')} から {days(info['since']):>3} 日  {cut(item['title'], 56)}"
-            )
-            lines.append(f"{indent}    {item['url']}")
-            # PR のメンションには役割の行を添える。読む側がその番号を自分の番へ移すとき、役割を引き直さずに済む
-            if is_pr:
-                lines += [f"{indent}    {f}" for f in role_facts(item, who)]
-            lines.append(
-                f"{indent}         {info['by']}: 「{info['excerpt']}」"
-                + (f"  [{' / '.join(tags)}]" if tags else "")
-            )
-        return lines
-
-    def issue_lines(items, indent=""):
-        lines = []
-        for i in sorted(items, key=lambda i: assigned_at(i, me) or i["createdAt"]):
-            at = assigned_at(i, me)
-            stamp = f"{days(at):>3} 日" if at else f"最終更新 {local_time(i['updatedAt'], '%Y-%m-%d')}"
-            refs = open_prs_referencing(i, prs)
-            tag = f"  [open PR {', '.join('#' + str(r) for r in refs)} が参照]" if refs else ""
-            lines.append(f"{indent}  #{i['number']:<5} {stamp}  {cut(i['title'], 62)}{tag}")
-            lines.append(f"{indent}    {i['url']}")
-        return lines
-
-    # 自分の番か・誰のスレッドかなどの見出しの外の値（日数・役割・URL・数）は、ここで構造に組んでから出す。
-    # --json は全部を構造で、文の報告は同じ値から人向けに組む（docs/standards/machine-readable-values.md の決まり 1）
-    people = sorted({w for w, _ in balls}, key=str) if a.all else [me]
-    # メンションは古い順。ここで一度並べ、絞った部分集合も同じ順のまま使う
-    waits_all = sorted(pr_waits + issue_waits, key=lambda w: w[1]["since"])
-    waits = waits_all if a.all else [w for w in waits_all if same_login(w[0], me)]
-    asg = [i for i in issues if me in assigned_people(i)]
-
-    def owed_threads():
+    def owed_threads(self):
         """返すターンがあるスレッド。[(誰, 番号, スレッド, 読む発言)] を人の順・番号の順で"""
         return [
             (who, n, t, last)
-            for who in people
-            for n in sorted(n for w, n in balls if w == who)
-            for t, last in turn_threads(by_number[n], who)
+            for who in self.people
+            for n in sorted(n for w, n in self.balls if w == who)
+            for t, last in turn_threads(self.by_number[n], who)
         ]
-    # draft へ戻す前の Team 宛の依頼は数えない——死角の確認（スキルの手順 5）が Team の所属を引いて自分の番に足すため
-    teams = sum(
-        1
-        for p in prs
-        for r in p["reviewRequests"]["nodes"]
-        if team_slug(r["requestedReviewer"]) in counted_requests(p)
-    )
-    unverified = {}
-    for who in people:
-        for p in prs:
-            n = len(unverified_replies(p, who))
-            if n:
-                unverified[p["number"]] = unverified.get(p["number"], 0) + n
-    not_seen = NOT_SEEN.format(
-        kinds=(KINDS_NOT_SEEN if any(p.get("assigneeKindsUnknown") for p in prs) else "")
-        + (ISSUE_KINDS_NOT_SEEN if bot_only is None else ""),
-        teams=f"（該当 {teams} 件）",
-        unverified=(
-            "\n    該当 {} 件（返したことにしている分のあり処）: {}".format(
-                sum(unverified.values()),
-                " ".join(f"#{n}" for n in sorted(unverified)),
-            )
-            if unverified
-            else "（該当 0 件）"
-        ),
-    )
 
-    if a.json:
-        def pr_item(who, since, n, intro):
-            p = by_number[n]
-            author = login(p["author"])
-            item = {
+    def assigned_sorted(self):
+        """担当 issue（me の分）を、担当になった時（無ければ作成）の古い順で。"""
+        return sorted(self.asg, key=lambda i: assigned_at(i, self.me) or i["createdAt"])
+
+
+# ---- --json ----
+
+
+def json_report(s):
+    a, me, by_number = s.a, s.me, s.by_number
+    data = {
+        "schema": 1,
+        "repo": s.repo,
+        "login": me,
+        "generated_at": s.now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        # 「自分の番」の PR（読む側: works-dispatch の dispatch）。集合と並びは sections の me の mine と同じ
+        "prs": [
+            {
                 "number": n,
-                "url": p["url"],
-                "title": p["title"],
-                "head": p["headRefName"],
-                "author": author,
-                "role": role_key(p, who),
-                "days": days(since),
-                # 文の報告の各行の下に並ぶ事実の行（人向けの文。読む側が写すもので、語で分岐しない）
-                "facts": pr_facts(p, who, targets, repo, intro=intro),
+                "url": by_number[n]["url"],
+                "title": by_number[n]["title"],
+                "head": by_number[n]["headRefName"],
+                "role": role_key(by_number[n], me),
+                "days": s.days(since),
+                # 返すターンが自分にある、人の未解決スレッドの数（Bot だけのスレッドは数えない）。dispatch が、部署の PR を
+                # 部署に回すかと、前に送った後に相手が動いていない PR を開き直すかを、この数で決める
+                "owed_threads": owed_count(by_number[n], me),
             }
-            if intro and author != who:
-                item["intro"] = intro_line(p.get("body")) or None
-                item["size"] = (
-                    {"files": p["changedFiles"], "additions": p.get("additions", 0), "deletions": p.get("deletions", 0)}
-                    if p.get("changedFiles") is not None else None
-                )
-            return item
-
-        def wait_item(who, info, item):
-            kind = "pr" if "reviewThreads" in item else "issue"
-            refs = open_prs_referencing(item, prs) if kind == "issue" else []
-            out = {
+            for t, since, n in s.pr_rows(me) if t in MINE
+        ],
+        # 走査の上限に当たった open な PR の番号（prs にないものも含む）。自分の番かの判定が取りこぼしで外れうる。
+        # 判定に効かないリアクションの上限は入れない
+        "limited": sorted(s.limited),
+        "all": bool(a.all),
+        "scope": {"open_prs": len(s.prs), "open_issues": len(s.issues), "unassigned_issues": s.unassigned,
+                  # Bot だけが担当の open な issue の数。種別の取れない GitHub では null
+                  "bot_only_issues": s.bot_only},
+        # 人ごとの 2 つのセクション。並びは文の報告と同じ（段の順・古い順）。--all でなければ me だけ
+        "sections": [
+            {
                 "who": who,
-                "kind": kind,
-                "number": item["number"],
-                "url": item["url"],
-                "title": item["title"],
-                "since": info["since"],
-                "days": days(info["since"]),
-                "by": info["by"],
-                "excerpt": info["excerpt"],
-                "reply_to_own": bool(info["reply_to_own"]),
-                "reacted": bool(info["reacted"]),
-                "referenced_by_open_prs": refs,
-                # PR のメンションの役割（sections の role と同じ決め方）。issue には PR の役割がないので null
-                "role": role_key(item, who) if kind == "pr" else None,
-                # draft の PR で、最後に draft へ戻した時以前のメンションか。戻す前のレビューの頼みは、作者が直している間は
-                # 返さなくてよい（中身がレビューの頼みかは読む側が決める）。issue は false
-                "before_draft": kind == "pr" and before_draft(item, info["since"]),
+                **{
+                    key: [_pr_item(s, who, since, n, key == "mine") for t, since, n in s.pr_rows(who) if keep(t)]
+                    for key, _title, keep in BUCKETS
+                },
             }
-            if a.materials:
-                out["text"] = cut(info["text"], 1500)
-            return out
+            for who in s.people
+        ],
+        # 返していないメンション（古い順）。--materials なら text に投稿の全文（1500 字まで）
+        "waits": [_wait_item(s, *w) for w in s.waits],
+        # 担当 issue（me の分。文の報告は --all のときは出さない）
+        "assigned_issues": [
+            {
+                "number": i["number"],
+                "url": i["url"],
+                "title": i["title"],
+                "assigned_days": s.days(assigned_at(i, me)) if assigned_at(i, me) else None,
+                "updated_at": i["updatedAt"],
+                "referenced_by_open_prs": open_prs_referencing(i, s.prs),
+            }
+            for i in s.assigned_sorted()
+        ],
+        "limits": s.limits,
+        # 見ていないもの。死角の確認（スキルの手順 5）が引く数は blind_spots に、全文は not_seen に
+        "blind_spots": {
+            "team_review_requests": s.teams,
+            "unverified_replies": [{"number": n, "count": s.unverified[n]} for n in sorted(s.unverified)],
+        },
+        "not_seen": s.not_seen,
+    }
+    if a.materials:
+        # 返すターンがあるスレッドの、相手の最後の発言の全文（1500 字まで）
+        data["threads"] = [
+            {
+                "who": who,
+                "number": n,
+                "url": by_number[n]["url"],
+                "path": t["path"],
+                "line": t["line"],
+                "outdated": bool(t["isOutdated"]),
+                "author": login(last["author"]),
+                "at": last["createdAt"],
+                "text": cut(readable(last["body"]), 1500),
+            }
+            for who, n, t, last in s.owed_threads()
+        ]
+    return data
 
-        data = {
-            "schema": 1,
-            "repo": repo,
-            "login": me,
-            "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            # 「自分の番」の PR（読む側: works-dispatch の dispatch）。集合と並びは sections の me の mine と同じ
-            "prs": [
-                {
-                    "number": n,
-                    "url": by_number[n]["url"],
-                    "title": by_number[n]["title"],
-                    "head": by_number[n]["headRefName"],
-                    "role": role_key(by_number[n], me),
-                    "days": days(since),
-                    # 返すターンが自分にある、人の未解決スレッドの数（Bot だけのスレッドは数えない）。dispatch が、部署の PR を
-                    # 部署に回すかと、前に送った後に相手が動いていない PR を開き直すかを、この数で決める
-                    "owed_threads": owed_count(by_number[n], me),
-                }
-                for t, since, n in pr_rows(me) if t in MINE
-            ],
-            # 走査の上限に当たった open な PR の番号（prs にないものも含む）。自分の番かの判定が取りこぼしで外れうる。
-            # 判定に効かないリアクションの上限は入れない
-            "limited": sorted(limited),
-            "all": bool(a.all),
-            "scope": {"open_prs": len(prs), "open_issues": len(issues), "unassigned_issues": unassigned,
-                      # Bot だけが担当の open な issue の数。種別の取れない GitHub では null
-                      "bot_only_issues": bot_only},
-            # 人ごとの 2 つのセクション。並びは文の報告と同じ（段の順・古い順）。--all でなければ me だけ
-            "sections": [
-                {
-                    "who": who,
-                    **{
-                        key: [pr_item(who, since, n, key == "mine") for t, since, n in pr_rows(who) if keep(t)]
-                        for key, _title, keep in BUCKETS
-                    },
-                }
-                for who in people
-            ],
-            # 返していないメンション（古い順）。--materials なら text に投稿の全文（1500 字まで）
-            "waits": [wait_item(*w) for w in waits],
-            # 担当 issue（me の分。文の報告は --all のときは出さない）
-            "assigned_issues": [
-                {
-                    "number": i["number"],
-                    "url": i["url"],
-                    "title": i["title"],
-                    "assigned_days": days(assigned_at(i, me)) if assigned_at(i, me) else None,
-                    "updated_at": i["updatedAt"],
-                    "referenced_by_open_prs": open_prs_referencing(i, prs),
-                }
-                for i in sorted(asg, key=lambda i: assigned_at(i, me) or i["createdAt"])
-            ],
-            "limits": limits,
-            # 見ていないもの。死角の確認（スキルの手順 5）が引く数は blind_spots に、全文は not_seen に
-            "blind_spots": {
-                "team_review_requests": teams,
-                "unverified_replies": [{"number": n, "count": unverified[n]} for n in sorted(unverified)],
-            },
-            "not_seen": not_seen,
-        }
-        if a.materials:
-            # 返すターンがあるスレッドの、相手の最後の発言の全文（1500 字まで）
-            data["threads"] = [
-                {
-                    "who": who,
-                    "number": n,
-                    "url": by_number[n]["url"],
-                    "path": t["path"],
-                    "line": t["line"],
-                    "outdated": bool(t["isOutdated"]),
-                    "author": login(last["author"]),
-                    "at": last["createdAt"],
-                    "text": cut(readable(last["body"]), 1500),
-                }
-                for who, n, t, last in owed_threads()
-            ]
-        print(json.dumps(data, ensure_ascii=False, indent=2))
-        return
 
+def _pr_item(s, who, since, n, intro):
+    p = s.by_number[n]
+    author = login(p["author"])
+    item = {
+        "number": n,
+        "url": p["url"],
+        "title": p["title"],
+        "head": p["headRefName"],
+        "author": author,
+        "role": role_key(p, who),
+        "days": s.days(since),
+        # 文の報告の各行の下に並ぶ事実の行（人向けの文。読む側が写すもので、語で分岐しない）
+        "facts": pr_facts(p, who, s.targets, s.repo, intro=intro),
+    }
+    if intro and author != who:
+        item["intro"] = intro_line(p.get("body")) or None
+        item["size"] = (
+            {"files": p["changedFiles"], "additions": p.get("additions", 0), "deletions": p.get("deletions", 0)}
+            if p.get("changedFiles") is not None else None
+        )
+    return item
+
+
+def _wait_item(s, who, info, item):
+    kind = "pr" if "reviewThreads" in item else "issue"
+    refs = open_prs_referencing(item, s.prs) if kind == "issue" else []
+    out = {
+        "who": who,
+        "kind": kind,
+        "number": item["number"],
+        "url": item["url"],
+        "title": item["title"],
+        "since": info["since"],
+        "days": s.days(info["since"]),
+        "by": info["by"],
+        "excerpt": info["excerpt"],
+        "reply_to_own": bool(info["reply_to_own"]),
+        "reacted": bool(info["reacted"]),
+        "referenced_by_open_prs": refs,
+        # PR のメンションの役割（sections の role と同じ決め方）。issue には PR の役割がないので null
+        "role": role_key(item, who) if kind == "pr" else None,
+        # draft の PR で、最後に draft へ戻した時以前のメンションか。戻す前のレビューの頼みは、作者が直している間は
+        # 返さなくてよい（中身がレビューの頼みかは読む側が決める）。issue は false
+        "before_draft": kind == "pr" and before_draft(item, info["since"]),
+    }
+    if s.a.materials:
+        out["text"] = cut(info["text"], 1500)
+    return out
+
+
+# ---- 文の報告 ----
+# 各行の 2 行目は URL。読む側が番号をリンクにする材料で、番号から組み立てさせない——
+# GHES では host が違い、issue と PR で path も違う（/issues と /pull）
+
+
+def text_report(s):
+    a = s.a
     print(
-        f"# 残件 — {repo} — {'全員' if a.all else me} — {now.astimezone(LOCAL_TZ):%Y-%m-%d %H:%M %Z}"
+        f"# 残件 — {s.repo} — {'全員' if a.all else s.me} — {s.now.astimezone(LOCAL_TZ):%Y-%m-%d %H:%M %Z}"
     )
     print(
-        f"  open PR {len(prs)} 件・open issue {len(issues)} 件を全件判定"
-        f"（issue の担当未設定 {unassigned} 件" + (f"と Bot だけが担当の {bot_only} 件" if bot_only else "")
+        f"  open PR {len(s.prs)} 件・open issue {len(s.issues)} 件を全件判定"
+        f"（issue の担当未設定 {s.unassigned} 件" + (f"と Bot だけが担当の {s.bot_only} 件" if s.bot_only else "")
         + "は誰の一覧にも出ない）。"
         "N 日 = 今の状態になってからの日数"
     )
     if a.all:
-        for key, title, keep in BUCKETS:
-            print(f"\n## {title} — PR")
-            for who in people:
-                rows = [r for r in pr_rows(who) if keep(r[0])]
-                if not rows:
-                    continue
-                print(f"  {who} — {len(rows)} 件")
-                print("\n".join(pr_lines(who, rows, "  ", intro=key == "mine")))
-        print("\n## 返していないメンション")
-        for who in sorted({w for w, _, _ in waits_all}):
-            mine = [w for w in waits_all if w[0] == who]
-            print(f"  {who} — {len(mine)} 件")
-            print("\n".join(wait_lines(mine, "  ")))
+        _text_everyone(s)
     else:
-        rows = pr_rows(me)
-        for key, title, keep in BUCKETS:
-            bucket = [r for r in rows if keep(r[0])]
-            print(f"\n## {title} — PR {len(bucket)} 件")
-            print("\n".join(pr_lines(me, bucket, intro=key == "mine")))
-        # PR と issue は番号が 1 本なので、メンションは種別で分けずに古い順に並べる
-        print(f"\n## 返していないメンション — {len(waits)} 件")
-        print("\n".join(wait_lines(waits)))
-        print(f"\n## 担当 issue — {len(asg)} 件")
-        print("\n".join(issue_lines(asg)))
-    print("\n走査の上限に当たったもの: " + ("なし" if not limits else ""))
-    for w in limits:
+        _text_me(s)
+    print("\n走査の上限に当たったもの: " + ("なし" if not s.limits else ""))
+    for w in s.limits:
         print("  " + w)
-    print("\n" + not_seen)
+    print("\n" + s.not_seen)
     if a.materials:
-        print(f"\n{MATERIALS_MARK}")
-        for who, info, item in waits:
-            kind = "PR" if "reviewThreads" in item else "issue"
-            print(
-                f"\n### {kind} #{item['number']} → {who}  {info['by']} {local_time(info['since'], '%Y-%m-%d')}"
-            )
-            print(cut(info["text"], 1500))
-        for who, n, t, last in owed_threads():
-            where = t["path"] + (f":{t['line']}" if t["line"] else "")
-            moved = "・差分が動いた" if t["isOutdated"] else ""
-            print(
-                f"\n### PR #{n} スレッド → {who}  {where}"
-                f"  {login(last['author'])} {local_time(last['createdAt'], '%Y-%m-%d')}{moved}"
-            )
-            print(cut(readable(last["body"]), 1500))
+        _text_materials(s)
+
+
+def _text_everyone(s):
+    """--all: セクションごとに、人ごとの PR。メンションも人ごと。担当 issue は出さない。"""
+    for key, title, keep in BUCKETS:
+        print(f"\n## {title} — PR")
+        for who in s.people:
+            rows = [r for r in s.pr_rows(who) if keep(r[0])]
+            if not rows:
+                continue
+            print(f"  {who} — {len(rows)} 件")
+            print("\n".join(_pr_lines(s, who, rows, "  ", intro=key == "mine")))
+    print("\n## 返していないメンション")
+    for who in sorted({w for w, _, _ in s.waits_all}):
+        mine = [w for w in s.waits_all if w[0] == who]
+        print(f"  {who} — {len(mine)} 件")
+        print("\n".join(_wait_lines(s, mine, "  ")))
+
+
+def _text_me(s):
+    rows = s.pr_rows(s.me)
+    for key, title, keep in BUCKETS:
+        bucket = [r for r in rows if keep(r[0])]
+        print(f"\n## {title} — PR {len(bucket)} 件")
+        print("\n".join(_pr_lines(s, s.me, bucket, intro=key == "mine")))
+    # PR と issue は番号が 1 本なので、メンションは種別で分けずに古い順に並べる
+    print(f"\n## 返していないメンション — {len(s.waits)} 件")
+    print("\n".join(_wait_lines(s, s.waits)))
+    print(f"\n## 担当 issue — {len(s.asg)} 件")
+    print("\n".join(_issue_lines(s)))
+
+
+def _text_materials(s):
+    """--materials: メンションと、返すターンがあるスレッドの相手の発言の全文（1500 字まで）。"""
+    print(f"\n{MATERIALS_MARK}")
+    for who, info, item in s.waits:
+        kind = "PR" if "reviewThreads" in item else "issue"
+        print(
+            f"\n### {kind} #{item['number']} → {who}  {info['by']} {local_time(info['since'], '%Y-%m-%d')}"
+        )
+        print(cut(info["text"], 1500))
+    for who, n, t, last in s.owed_threads():
+        where = t["path"] + (f":{t['line']}" if t["line"] else "")
+        moved = "・差分が動いた" if t["isOutdated"] else ""
+        print(
+            f"\n### PR #{n} スレッド → {who}  {where}"
+            f"  {login(last['author'])} {local_time(last['createdAt'], '%Y-%m-%d')}{moved}"
+        )
+        print(cut(readable(last["body"]), 1500))
+
+
+def _pr_lines(s, who, rows, indent="", intro=False):
+    lines = []
+    for _, since, n in rows:
+        p = s.by_number[n]
+        lines.append(
+            f"{indent}  #{n:<5} {s.days(since):>3} 日  {cut(p['title'], 62)}"
+        )
+        lines.append(f"{indent}    {p['url']}")
+        for f in pr_facts(p, who, s.targets, s.repo, intro=intro):
+            lines.append(f"{indent}    {f}")
+    return lines
+
+
+def _wait_lines(s, waits, indent=""):
+    lines = []
+    for who, info, item in waits:
+        tags = []
+        if info["reply_to_own"]:
+            tags.append("直前はあなたの発言")
+        if info["reacted"]:
+            tags.append("あなたが 👍 済み")
+        is_pr = "reviewThreads" in item
+        refs = [] if is_pr else open_prs_referencing(item, s.prs)
+        if refs:
+            tags.append("open PR " + ", ".join(f"#{r}" for r in refs) + " が参照")
+        if is_pr and before_draft(item, info["since"]):
+            tags.append("draft へ戻す前")
+        lines.append(
+            f"{indent}  #{item['number']:<5} {local_time(info['since'], '%Y-%m-%d')} から {s.days(info['since']):>3} 日  {cut(item['title'], 56)}"
+        )
+        lines.append(f"{indent}    {item['url']}")
+        # PR のメンションには役割の行を添える。読む側がその番号を自分の番へ移すとき、役割を引き直さずに済む
+        if is_pr:
+            lines += [f"{indent}    {f}" for f in role_facts(item, who)]
+        lines.append(
+            f"{indent}         {info['by']}: 「{info['excerpt']}」"
+            + (f"  [{' / '.join(tags)}]" if tags else "")
+        )
+    return lines
+
+
+def _issue_lines(s, indent=""):
+    lines = []
+    for i in s.assigned_sorted():
+        at = assigned_at(i, s.me)
+        stamp = f"{s.days(at):>3} 日" if at else f"最終更新 {local_time(i['updatedAt'], '%Y-%m-%d')}"
+        refs = open_prs_referencing(i, s.prs)
+        tag = f"  [open PR {', '.join('#' + str(r) for r in refs)} が参照]" if refs else ""
+        lines.append(f"{indent}  #{i['number']:<5} {stamp}  {cut(i['title'], 62)}{tag}")
+        lines.append(f"{indent}    {i['url']}")
+    return lines
 
 
 if __name__ == "__main__":
