@@ -526,9 +526,10 @@ class _Picked:
         """(投稿先の記録の名前, 画面を引く宛先)。投稿先の解釈で例外が出てもゲートを落とさない(落ちるとフックのクラッシュ=
         無検査で通る)。解釈できないときは文脈ゼロ側(厳しい側)へ倒れる。"""
         try:
-            return self.analysis.target_of(self.body)
+            target, dest = self.analysis.target_of(self.body)
         except Exception:
-            return "-", None
+            target, dest = "-", None
+        return target, dest
 
 
 class _View:
