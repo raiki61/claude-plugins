@@ -56,97 +56,124 @@ def check_command(cr, command, cwd, depth=0, outer=None, held=None):
     """Bash のコマンド 1 本を見る。止める起点が在れば Hit を投げる。outer は、このコマンドが外のコマンドの $( … )・bash -c・eval・
     ヒアドキュメントの中身のとき、外の Scope(その単純コマンドの位置に合わせた物)。中で解けない変数を外の代入で解く。held は、
     command が外のコマンドの $( … )・<( … )・` … ` の中身のとき、外の prepare が抜いたヒアドキュメントの本文の並び。"""
-    if depth > MAX_DEPTH:
-        # 読む段の終わりより深い中身(二重引用の中の $( )・bash -c・eval など)に探すツールの語が在れば、読み切れないとして止める
-        # (前は黙って通し、9 段より深い `$(echo …"$(rg foo /)"…)`・`$(… bash -c 'rg foo /' …)` を通していた)
-        if WORD_RE.search(command.replace("\\n", "\n").replace("\\t", "\t")):
-            raise ValueError("$( )・bash -c などの入れ子が深く、探す場所を読み切れない")
+    if not _worth_reading(command, depth):
         return
-    if not command.strip():
-        return
-    if depth == 0:
-        SPENT.update(reads=0, walks=0, steps=0)
-    else:
-        SPENT["reads"] += len(command) + READ_COST   # 中身の読み直しは掛け算で増えうる(READS_MAX)
-        if SPENT["reads"] > READS_MAX:
-            raise ValueError("入れ子の $( ) と cd が多く、探す場所を読み切れない")
     text, bodies = cr.prepare(command)
     if held and not bodies:
         # 外の prepare が本文を印(__HEREDOC0__)に替えた後の中身なので、中の印は外の本文を指す(前は本文を持たずに読み直し、
         # `x=$(bash <<'EOF'` の本文の rg foo /・`$(cat <<EOF` の本文の `$(find / …)` を通していた)
         bodies = held
     if text is None:
-        # 正規化で読めない形(`$[`・`$$(`・`<<\EOF` など。prepare が None を返す)は、どのコマンドがどこで走るかを決められない
-        # ので止める(検査自体の失敗として)。字面の find だけを拾うと、`: $[0]; rg foo /`・`: $[0]; cd / && find .` を通す。
-        # ただし、探すツールの語が、区切りを引用したヒアドキュメントの本文(シェルが展開も実行もしない字)の中にしか無ければ
-        # 通す(前は `git commit -m "$(cat <<'EOF'` の本文の「grep -r」「find (x)」の字で止めていた)
-        rest = without_quoted_bodies(cr, command)
-        if rest is not None and not WORD_RE.search(rest.replace("\\n", "\n").replace("\\t", "\t")):
-            return
-        raise ValueError("コマンドを読めない形(`$[ ]`・`<<\\EOF` など)なので、探す起点を決められない")
+        _unparsed(cr, command)
+        return
     # 中に " を持つ二重引用の中の置換は、shlex が置換の途中で引用を閉じ、語の切れ目が bash と違う(`x="$(echo "(" ; true)" find / -name x`
     # の ( をコマンドの名前と読み、後ろの find を引数と見て通していた)。投稿の前のゲートと同じく中身を埋め草に替えた写しでも、
     # 語に割ってコマンドを見る(中身は替える前の写しで見る)
     filled = _filled_copy(cr, text)
     for text in [text] + ([filled] if filled else []):
-        # 引用の外の $( … ) は 1 段ごとに中を読み直すので、読む段の終わり(MAX_DEPTH)では、前の割り方(中も単純コマンドに割る)で
-        # 読む。語に留めたままだと、9 段より深い `$(echo $(…$(rg foo /)…))` の中を読まずに通す
-        tokens = cr.tokenize(text, words=depth < MAX_DEPTH)
-        if tokens is None:
-            # 引用が閉じないなどで読めない: 素の find / だけは字面で拾う(シェルもたいてい走らせないが、落とすと黙って通る)
-            m = re.search(r"(?:^|[\s;&|(`])(?:find|bfs|gfind)\s+(?:-[HLP]\s+)*(\S+)", text)
-            if m:
-                check_path(m.group(0).split()[0].lstrip(";&|(`"), m.group(1).strip("'\""), cwd)
-            continue
-        cmds = cr.split_commands(tokens)
-        files = Scope(cmds, cwd, bodies, text, tokens)
-        files.outer = outer
-        seen, places, ticks = set(), {cwd}, set()
-        for k, c in enumerate(cmds):
-            at = cr.command_start(c.args)
-            heres = files.at(k, c.args[:at]).cwds_here()
-            places.update(heres)
-            if any("`" in a for a in c.args):
-                ticks.update(heres)
-            # 引用の外の $( … )・<( … ) などは、tokenize が 1 語に留めて中身を語の subs に残す(リダイレクトの行き先の `< <(…)` も)。
-            # 語の残りの字(二重引用の中の $( … ) と ` … `)は語から読む
-            # 代入だけのコマンド(`D=/ x=$(rg foo $D)`)は、bash が左から順に代入するので、語の中の置換は前の語の代入を見る
-            # (前は同じコマンドの代入を見ず、起点の $D を解けずに通していた)。中身ごとに、前の語までの代入を足した Scope で見る。
-            # その語の置換は inners に入れない(前の語までの代入を足した Scope は、files.at の解く変数も解く。前は両方で読み、
-            # 置換ごとに読む数が 2 倍になって、長いスクリプトで読む字の上限に当たっていた)
-            # 頭に並んだ代入の語(`D=/ x=$(rg foo $D) true` の x=…)も同じ(前は代入だけのコマンドでしか前の語を見ず、通していた)
-            lead = next((i for i, a in enumerate(c.args) if not cr.ENV_PREFIX_RE.match(a)), len(c.args))
-            chained = range(1, lead)
-            assigns = [(x, before_scope(cr, cmds, k, files, bodies, x, upto=i)) for i in chained
-                       for x in dict.fromkeys(tuple(getattr(c.args[i], "subs", ())) + tuple(word_substitutions(c.args[i])))]
-            own = [a for i, a in enumerate(c.args) if i not in chained]
-            inners = {x for a in own + [d for _, d in c.redirects] for x in getattr(a, "subs", ())}
-            inners |= {x for a in own for x in word_substitutions(a)}
-            # 区切りを引用しないヒアドキュメントの本文の $( … ) と ` … ` は、どのコマンドの本文でも、そのコマンドの場所で走る
-            # (前は本文をシェルに渡すときだけ読み、`cat <<EOF > out.txt` の次の行の `$(find / …)` を通していた)。
-            # 区切りを引用した本文(Expands でない)は展開しないので読まない
-            inners |= {x for b in cr.own_heredocs(c.args, bodies) if isinstance(b, cr.Expands)
-                       for x in substitutions(b, heredoc=True)}
-            seen |= inners
-            seen.update(x for x, _ in assigns)
-            for here in heres:
-                # 1 語に残った $( … )(二重引用の中)は、その語を持つコマンドの cwd と、外の代入で見る(前はフックの cwd だけで見て、
-                # `cd / && echo "$(find . …)"` を通し、`cd /tmp && echo "$(find . …)"` をホームの cwd で止めていた)
-                for inner in inners:
-                    check_command(cr, inner, here, depth + 1, files.at(k, c.args[:at]), bodies)
-                for inner, before in assigns:
-                    check_command(cr, inner, here, depth + 1, before, bodies)
-                check_simple(cr, files.at(k, c.args[:at]), cmds, k, c.args[at:], bodies, here, depth)
-        # 語に割れなかった中身(` … ` など)は、どのコマンドの中かを語の列から決められないので、` を語に持つコマンドの走りうる
-        # 場所のどれでも見る(` の語が無ければ、フックの cwd と各コマンドの cwd)。前はフックの cwd だけで見て、
-        # `cd / && a=`find . …`` を通していた。後ろの cd の行き先では見ない(`cd ~/p && n=`find .` && cd ~` を止めない)。
-        # 引用の外の $( … ) は、トークン化が語の subs に残したか単純コマンドに割ったかで、上で見た
-        if cmds:
-            files.at(len(cmds) - 1, ())   # 変数は、このコマンドの中のどの代入からでも解く
-        for inner in substitutions(text, bare=False):
-            if inner not in seen:
-                for place in ticks or places:
-                    check_command(cr, inner, place, depth + 1, files if cmds else outer, bodies)
+        _check_text(cr, text, cwd, depth, outer, bodies)
+
+
+def _worth_reading(command, depth):
+    """command を読みに進むか。入れ子が深すぎる中身に探すツールの語が在るときと、読む字が上限を超えたときは ValueError を投げる。
+    depth が 0 なら、1 つのコマンドの検査で読んだ量(SPENT)を 0 に戻し、中身(depth が 1 以上)なら読む字を SPENT に足す。"""
+    if depth > MAX_DEPTH:
+        # 読む段の終わりより深い中身(二重引用の中の $( )・bash -c・eval など)に探すツールの語が在れば、読み切れないとして止める
+        # (前は黙って通し、9 段より深い `$(echo …"$(rg foo /)"…)`・`$(… bash -c 'rg foo /' …)` を通していた)
+        if WORD_RE.search(command.replace("\\n", "\n").replace("\\t", "\t")):
+            raise ValueError("$( )・bash -c などの入れ子が深く、探す場所を読み切れない")
+        return False
+    if not command.strip():
+        return False
+    if depth == 0:
+        SPENT.update(reads=0, walks=0, steps=0)
+    else:
+        SPENT["reads"] += len(command) + READ_COST   # 中身の読み直しは掛け算で増えうる(READS_MAX)
+        if SPENT["reads"] > READS_MAX:
+            raise ValueError("入れ子の $( ) と cd が多く、探す場所を読み切れない")
+    return True
+
+
+def _unparsed(cr, command):
+    """prepare が読めなかったコマンド。探すツールの語が、区切りを引用したヒアドキュメントの本文の中にしか無ければ通し、ほかは
+    ValueError を投げる。"""
+    # 正規化で読めない形(`$[`・`$$(`・`<<\EOF` など。prepare が None を返す)は、どのコマンドがどこで走るかを決められない
+    # ので止める(検査自体の失敗として)。字面の find だけを拾うと、`: $[0]; rg foo /`・`: $[0]; cd / && find .` を通す。
+    # ただし、探すツールの語が、区切りを引用したヒアドキュメントの本文(シェルが展開も実行もしない字)の中にしか無ければ
+    # 通す(前は `git commit -m "$(cat <<'EOF'` の本文の「grep -r」「find (x)」の字で止めていた)
+    rest = without_quoted_bodies(cr, command)
+    if rest is not None and not WORD_RE.search(rest.replace("\\n", "\n").replace("\\t", "\t")):
+        return
+    raise ValueError("コマンドを読めない形(`$[ ]`・`<<\\EOF` など)なので、探す起点を決められない")
+
+
+def _check_text(cr, text, cwd, depth, outer, bodies):
+    """check_command の、prepare した字(か、二重引用の中の置換を埋め草に替えた写し)1 つを、単純コマンドに割って見る。"""
+    # 引用の外の $( … ) は 1 段ごとに中を読み直すので、読む段の終わり(MAX_DEPTH)では、前の割り方(中も単純コマンドに割る)で
+    # 読む。語に留めたままだと、9 段より深い `$(echo $(…$(rg foo /)…))` の中を読まずに通す
+    tokens = cr.tokenize(text, words=depth < MAX_DEPTH)
+    if tokens is None:
+        # 引用が閉じないなどで読めない: 素の find / だけは字面で拾う(シェルもたいてい走らせないが、落とすと黙って通る)
+        m = re.search(r"(?:^|[\s;&|(`])(?:find|bfs|gfind)\s+(?:-[HLP]\s+)*(\S+)", text)
+        if m:
+            check_path(m.group(0).split()[0].lstrip(";&|(`"), m.group(1).strip("'\""), cwd)
+        return
+    cmds = cr.split_commands(tokens)
+    files = Scope(cmds, cwd, bodies, text, tokens)
+    files.outer = outer
+    seen, places, ticks = set(), {cwd}, set()
+    for k in range(len(cmds)):
+        _check_one(cr, cmds, k, files, bodies, depth, seen, places, ticks)
+    # 語に割れなかった中身(` … ` など)は、どのコマンドの中かを語の列から決められないので、` を語に持つコマンドの走りうる
+    # 場所のどれでも見る(` の語が無ければ、フックの cwd と各コマンドの cwd)。前はフックの cwd だけで見て、
+    # `cd / && a=`find . …`` を通していた。後ろの cd の行き先では見ない(`cd ~/p && n=`find .` && cd ~` を止めない)。
+    # 引用の外の $( … ) は、トークン化が語の subs に残したか単純コマンドに割ったかで、上で見た
+    if cmds:
+        files.at(len(cmds) - 1, ())   # 変数は、このコマンドの中のどの代入からでも解く
+    for inner in substitutions(text, bare=False):
+        if inner not in seen:
+            for place in ticks or places:
+                check_command(cr, inner, place, depth + 1, files if cmds else outer, bodies)
+
+
+def _check_one(cr, cmds, k, files, bodies, depth, seen, places, ticks):
+    """k 番目の単純コマンドを、走りうる場所ごとに見る(語の中の置換・代入の語の置換・ヒアドキュメントの本文の置換は check_command で
+    読み直す)。見た置換を seen に、走りうる場所を places に、` を語に持つコマンドの場所を ticks に足す。"""
+    c = cmds[k]
+    at = cr.command_start(c.args)
+    heres = files.at(k, c.args[:at]).cwds_here()
+    places.update(heres)
+    if any("`" in a for a in c.args):
+        ticks.update(heres)
+    # 引用の外の $( … )・<( … ) などは、tokenize が 1 語に留めて中身を語の subs に残す(リダイレクトの行き先の `< <(…)` も)。
+    # 語の残りの字(二重引用の中の $( … ) と ` … `)は語から読む
+    # 代入だけのコマンド(`D=/ x=$(rg foo $D)`)は、bash が左から順に代入するので、語の中の置換は前の語の代入を見る
+    # (前は同じコマンドの代入を見ず、起点の $D を解けずに通していた)。中身ごとに、前の語までの代入を足した Scope で見る。
+    # その語の置換は inners に入れない(前の語までの代入を足した Scope は、files.at の解く変数も解く。前は両方で読み、
+    # 置換ごとに読む数が 2 倍になって、長いスクリプトで読む字の上限に当たっていた)
+    # 頭に並んだ代入の語(`D=/ x=$(rg foo $D) true` の x=…)も同じ(前は代入だけのコマンドでしか前の語を見ず、通していた)
+    lead = next((i for i, a in enumerate(c.args) if not cr.ENV_PREFIX_RE.match(a)), len(c.args))
+    chained = range(1, lead)
+    assigns = [(x, before_scope(cr, cmds, k, files, bodies, x, upto=i)) for i in chained
+               for x in dict.fromkeys(tuple(getattr(c.args[i], "subs", ())) + tuple(word_substitutions(c.args[i])))]
+    own = [a for i, a in enumerate(c.args) if i not in chained]
+    inners = {x for a in own + [d for _, d in c.redirects] for x in getattr(a, "subs", ())}
+    inners |= {x for a in own for x in word_substitutions(a)}
+    # 区切りを引用しないヒアドキュメントの本文の $( … ) と ` … ` は、どのコマンドの本文でも、そのコマンドの場所で走る
+    # (前は本文をシェルに渡すときだけ読み、`cat <<EOF > out.txt` の次の行の `$(find / …)` を通していた)。
+    # 区切りを引用した本文(Expands でない)は展開しないので読まない
+    inners |= {x for b in cr.own_heredocs(c.args, bodies) if isinstance(b, cr.Expands)
+               for x in substitutions(b, heredoc=True)}
+    seen |= inners
+    seen.update(x for x, _ in assigns)
+    for here in heres:
+        # 1 語に残った $( … )(二重引用の中)は、その語を持つコマンドの cwd と、外の代入で見る(前はフックの cwd だけで見て、
+        # `cd / && echo "$(find . …)"` を通し、`cd /tmp && echo "$(find . …)"` をホームの cwd で止めていた)
+        for inner in inners:
+            check_command(cr, inner, here, depth + 1, files.at(k, c.args[:at]), bodies)
+        for inner, before in assigns:
+            check_command(cr, inner, here, depth + 1, before, bodies)
+        check_simple(cr, files.at(k, c.args[:at]), cmds, k, c.args[at:], bodies, here, depth)
 
 
 def check_simple(cr, files, cmds, k, words, bodies, here, depth):

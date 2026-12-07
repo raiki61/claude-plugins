@@ -19,94 +19,128 @@ def layout(cr, tokens, kinds=None, negs=None, braces=None):
 
     道は外から順の (ブロックの番号, 区画の番号, 条件の区画か)。区画は if の条件・then・elif の条件・else、繰り返しの条件と do の後、
     case の ;; ごとに分ける。case の型の閉じ `a)` は括弧に数えない(coldread の深さはそこで負になり、cd が届くかを読み違える)。"""
-    out, stack, ops, depth, cur, head, nid, neg, opened = [], [], [], 0, [], None, 0, None, []
-    taken = ([], None)   # 今のコマンドの頭で取った前の区切りと `!`(`time` を捨てるときに戻す)
+    return _Layout(cr, tokens, kinds, negs, braces).run()
 
-    def close():
-        if cur:
-            out.append(head)
-            cur.clear()
 
-    i = 0
-    while i < len(tokens):
-        tok = tokens[i]
-        if tok and all(ch in cr.OP_CHARS for ch in tok):
-            if tok in cr.REDIRECT_OPS:
-                if cur and cur[-1].isdigit():
-                    cur.pop()
-                # 行き先が、shlex が区切りに割ったプロセス置換(`< <(…)`)なら、split_commands と同じく `(` をサブシェルの開きに数える
-                i += 1 if cr.procsub_split(tokens[i + 1:i + 2]) else 2
+class _Layout:
+    """layout の 1 回の読み。語を左から 1 度だけ読み、読みの状態(開いたブロックの積み・括弧の深さ・前の区切り・今のコマンドの語と
+    頭・`!` の裏返し・開いた `{`)を持つ。区切りの語は _on_operator、ほかの語は _on_word で読み、どちらも次に読む位置を返す。"""
+
+    def __init__(self, cr, tokens, kinds, negs, braces):
+        self.cr, self.tokens, self.kinds, self.negs, self.braces = cr, tokens, kinds, negs, braces
+        self.out, self.stack, self.ops, self.depth, self.cur, self.head, self.nid, self.neg, self.opened = (
+            [], [], [], 0, [], None, 0, None, [])
+        self.taken = ([], None)   # 今のコマンドの頭で取った前の区切りと `!`(`time` を捨てるときに戻す)
+
+    def _close(self):
+        """今のコマンドに語が在れば、その頭を out に足して、今のコマンドを空にする。"""
+        if self.cur:
+            self.out.append(self.head)
+            self.cur.clear()
+
+    def run(self):
+        tokens = self.tokens
+        i = 0
+        while i < len(tokens):
+            tok = tokens[i]
+            if tok and all(ch in self.cr.OP_CHARS for ch in tok):
+                i = self._on_operator(i, tok)
                 continue
-            close()
-            if neg and "(" in tok:
-                neg = "?"
-            for op in cr._OP_RE.findall(tok):
-                top = stack[-1] if stack else None
-                if top and top[1] == "case" and top[4] and op in "()":
-                    top[4] = op == "("   # 型の頭の ( と閉じの ): 括弧ではない
-                    continue
-                if op == ";;" and top and top[1] == "case":
-                    top[2], top[4] = top[2] + 1, True
-                if op == ")" and not depth:
-                    continue   # 開いていない閉じ括弧は引用符で囲んだ字(`echo ')'`。トークン化で引用符が落ちる)。区切りでない
-                if op == ")":
-                    depth -= 1
-                ops.append((op, depth))
-                if op == "(":
-                    depth += 1
-            i += 1
-            continue
-        brk = cr.head_break(cur, tok)
+            i = self._on_word(i, tok)
+        self._close()
+        return self.out
+
+    def _on_operator(self, i, tok):
+        """区切りの語(;・&&・|・( など)。リダイレクトは行き先ごと飛ばし、ほかは今のコマンドを閉じて区切りを覚える。"""
+        cr, cur, tokens = self.cr, self.cur, self.tokens
+        if tok in cr.REDIRECT_OPS:
+            if cur and cur[-1].isdigit():
+                cur.pop()
+            # 行き先が、shlex が区切りに割ったプロセス置換(`< <(…)`)なら、split_commands と同じく `(` をサブシェルの開きに数える
+            i += 1 if cr.procsub_split(tokens[i + 1:i + 2]) else 2
+            return i
+        self._close()
+        if self.neg and "(" in tok:
+            self.neg = "?"
+        for op in cr._OP_RE.findall(tok):
+            top = self.stack[-1] if self.stack else None
+            if top and top[1] == "case" and top[4] and op in "()":
+                top[4] = op == "("   # 型の頭の ( と閉じの ): 括弧ではない
+                continue
+            if op == ";;" and top and top[1] == "case":
+                top[2], top[4] = top[2] + 1, True
+            if op == ")" and not self.depth:
+                continue   # 開いていない閉じ括弧は引用符で囲んだ字(`echo ')'`。トークン化で引用符が落ちる)。区切りでない
+            if op == ")":
+                self.depth -= 1
+            self.ops.append((op, self.depth))
+            if op == "(":
+                self.depth += 1
+        i += 1
+        return i
+
+    def _on_word(self, i, tok):
+        """区切りでない語。`time`・`function` の頭を読み替え、予約語は _on_reserved、コマンドの頭の語は _on_head で読む。"""
+        brk = self.cr.head_break(self.cur, tok)
         if brk == "time":
             # split_commands と同じく `time`・`time -p` を捨てて、後ろの予約語からをコマンドにする。`time` の頭で取った前の区切りと
             # `!` は後ろのコマンドに戻す(`[ -d x ] && time { cd x; }` の cd の前は &&)
-            cur.clear()
-            ops, neg = taken
-            if negs is not None:
-                negs.pop(len(out), None)
+            self.cur.clear()
+            self.ops, self.neg = self.taken
+            if self.negs is not None:
+                self.negs.pop(len(self.out), None)
         elif brk == "function":
-            close()   # `function f { …; }` の `function f` は 1 つのコマンド(`f() { …; }` と同じ)
-        if not cur and tok in cr.RESERVED:
-            top = stack[-1] if stack else None
-            if tok == "{":
-                opened.append(len(out))
-            if tok == "!":
-                neg = True if neg is None else "?"
-            elif neg and tok in ("{", "if", "while", "until"):
-                neg = "?"
-            if tok in ("if", "while", "until"):
-                nid += 1
-                stack.append([nid, tok, 0, True, False])
-                if kinds is not None:
-                    kinds[nid] = tok
-            elif top and tok in ("then", "do", "else"):
-                top[2], top[3] = top[2] + 1, False
-            elif top and tok == "elif":
-                top[2], top[3] = top[2] + 1, True
-            i += 1
-            continue
-        if not cur:
-            head = (tuple((e[0], e[2], e[3]) for e in stack), depth, ops, tok)
-            taken = (ops, neg)
-            ops = []
-            if neg and negs is not None:
-                negs[len(out)] = neg
-            neg = None
-            if tok == "}" and opened:
-                at = opened.pop()
-                if braces is not None:
-                    braces[at] = len(out)
-            if tok in ("for", "select", "case"):
-                nid += 1
-                stack.append([nid, tok, 1 if tok == "case" else 0, False, tok == "case"])
-                if kinds is not None:
-                    kinds[nid] = tok
-            elif tok in ("fi", "done", "esac") and stack:
-                stack.pop()
-        cur.append(tok)
+            self._close()   # `function f { …; }` の `function f` は 1 つのコマンド(`f() { …; }` と同じ)
+        if not self.cur and tok in self.cr.RESERVED:
+            return self._on_reserved(i, tok)
+        if not self.cur:
+            self._on_head(tok)
+        self.cur.append(tok)
         i += 1
-    close()
-    return out
+        return i
+
+    def _on_reserved(self, i, tok):
+        """コマンドの頭の予約語。`{`・`!` と、if・while・until のブロックの開きと区画の替わり(then・do・else・elif)を覚える。"""
+        stack = self.stack
+        top = stack[-1] if stack else None
+        if tok == "{":
+            self.opened.append(len(self.out))
+        if tok == "!":
+            self.neg = True if self.neg is None else "?"
+        elif self.neg and tok in ("{", "if", "while", "until"):
+            self.neg = "?"
+        if tok in ("if", "while", "until"):
+            self.nid += 1
+            stack.append([self.nid, tok, 0, True, False])
+            if self.kinds is not None:
+                self.kinds[self.nid] = tok
+        elif top and tok in ("then", "do", "else"):
+            top[2], top[3] = top[2] + 1, False
+        elif top and tok == "elif":
+            top[2], top[3] = top[2] + 1, True
+        i += 1
+        return i
+
+    def _on_head(self, tok):
+        """コマンドの頭の語。頭(囲むブロックの道・深さ・前の区切り・語)を決め、for・select・case のブロックの開きと閉じを覚える。"""
+        stack, out = self.stack, self.out
+        self.head = (tuple((e[0], e[2], e[3]) for e in stack), self.depth, self.ops, tok)
+        self.taken = (self.ops, self.neg)
+        self.ops = []
+        if self.neg and self.negs is not None:
+            self.negs[len(out)] = self.neg
+        self.neg = None
+        if tok == "}" and self.opened:
+            at = self.opened.pop()
+            if self.braces is not None:
+                self.braces[at] = len(out)
+        if tok in ("for", "select", "case"):
+            self.nid += 1
+            stack.append([self.nid, tok, 1 if tok == "case" else 0, False, tok == "case"])
+            if self.kinds is not None:
+                self.kinds[self.nid] = tok
+        elif tok in ("fi", "done", "esac") and stack:
+            stack.pop()
 
 
 LOOPS = {"for", "select", "while", "until"}
@@ -468,16 +502,7 @@ class ScopeFlow:
                 places, closed = self._through(loop, places, k), self._inside(loop)[-1]
                 continue
             if (j, k) not in self._flow:
-                self._spend(STEP_COST)   # 届き方を k ごとに引く(_reaches・_surely・_escapes)
-                self._via = False
-                flow = (self._reaches(j, k), self._surely(j, k)) if self.lay else (True, False)
-                via = flow[1] and self._via
-                # 逃げ口(`cd x || { cd ..; exit 1; }`)は、cd が落ちたときに走って抜けるので、中の cd は k に来る場所を変えない
-                # (前は中の `cd ..` を移れた側の場所にも当て、`cd sub || { cd ..; exit 1; }; cd ../..; rg foo .` を止めていた)
-                # return で終わる逃げ口は除く: 関数の中では呼んだ所に戻って後ろが走り、関数の外では return が落ちて後ろが走る
-                # ので、中の cd は後ろに届く(前は除かず、`cd sub || { cd /; return 1; }; rg foo .` を通していた)
-                out = self._escapes(j, k, ("exit",)) if self.lay and flow[0] else None
-                self._flow[j, k] = flow + (via, -1 if out is None else out)
+                self._flow[j, k] = self._flow_of(j, k)
             reach, surely, via, out = self._flow[j, k]
             if not reach:
                 continue
@@ -497,33 +522,53 @@ class ScopeFlow:
             if end is not None:
                 stays = sorted(stays + [(end, p) for p in places], key=lambda e: e[0])
             alone = surely or end is not None   # 落ちた側の場所は stays で then・do を飛ばす
-            move = (j, alone, tuple(places))
-            if move in self._moves:
-                # 同じ cd を同じ場所の列から引くのは、後ろのコマンド(k)ごとに頭からたどり直すときに繰り返す。控えから引き、
-                # 列を写す分だけ数える(前は毎回場所ごとに引き直し、長いスクリプトで、読む字の上限より先にたどる数の上限に当たった)
-                self._spend(len(places))
-                places = list(self._moves[move])
-                continue
-            self._spend(STEP_COST * len(places))
-            new = []
-            for place in places:
-                if (j, place) not in self._dests:
-                    if len(self._dests) >= DESTS_MAX:
-                        raise ValueError("繰り返しの中の cd が多く、探す場所を読み切れない")
-                    # コマンド名の位置の展開だけの語(`$(true) cd /`・`$X cd /`)も越える: 展開が空なら cd が走る(前はその語を
-                    # コマンド名と読み、cd の行き先を見ずに通していた)
-                    dest = self.cd_dest(c.args[self._cr.command_start(c.args, skipped=[]):], place)
-                    self._dests[j, place] = self._cr.native_path(dest) if dest else None
-                dest = self._dests[j, place]
-                if not (dest and os.path.isabs(dest)):
-                    new += [None] if alone else [None, place]
-                else:
-                    new += [dest] if alone else [dest, place]
-            places = _shallow(list(dict.fromkeys(new)))
-            self._moves[move] = tuple(places)
+            places = self._cd_places(j, c, places, alone)
         # then・do を飛ばした場所は、k が then・do の後ろなら k に来る(k が then・do の中なら、cd が移れたときにだけ走る)
         passed += [p for r, p in stays if r <= k]
         return _shallow(list(dict.fromkeys(places + passed))) if passed else places
+
+    def _flow_of(self, j, k):
+        """j 番目の cd から k 番目への届き方 (届くか, 必ず走ったか, continue・break で後ろの cd を飛ばして k に来るか,
+        逃げ口の最後のコマンドの番号か -1)。_walk が (j, k) ごとに 1 度だけ引いて self._flow に覚える。"""
+        self._spend(STEP_COST)   # 届き方を k ごとに引く(_reaches・_surely・_escapes)
+        self._via = False
+        flow = (self._reaches(j, k), self._surely(j, k)) if self.lay else (True, False)
+        via = flow[1] and self._via
+        # 逃げ口(`cd x || { cd ..; exit 1; }`)は、cd が落ちたときに走って抜けるので、中の cd は k に来る場所を変えない
+        # (前は中の `cd ..` を移れた側の場所にも当て、`cd sub || { cd ..; exit 1; }; cd ../..; rg foo .` を止めていた)
+        # return で終わる逃げ口は除く: 関数の中では呼んだ所に戻って後ろが走り、関数の外では return が落ちて後ろが走る
+        # ので、中の cd は後ろに届く(前は除かず、`cd sub || { cd /; return 1; }; rg foo .` を通していた)
+        out = self._escapes(j, k, ("exit",)) if self.lay and flow[0] else None
+        return flow + (via, -1 if out is None else out)
+
+    def _cd_places(self, j, c, places, alone):
+        """j 番目の cd(単純コマンド c)を、places の場所ごとに当てた後の場所の列。alone が偽なら、cd が落ちて元の場所に残る物も
+        並べる。行き先が解けない物は None。同じ cd を同じ場所の列から引いた答えは self._moves に覚える。"""
+        move = (j, alone, tuple(places))
+        if move in self._moves:
+            # 同じ cd を同じ場所の列から引くのは、後ろのコマンド(k)ごとに頭からたどり直すときに繰り返す。控えから引き、
+            # 列を写す分だけ数える(前は毎回場所ごとに引き直し、長いスクリプトで、読む字の上限より先にたどる数の上限に当たった)
+            self._spend(len(places))
+            places = list(self._moves[move])
+            return places
+        self._spend(STEP_COST * len(places))
+        new = []
+        for place in places:
+            if (j, place) not in self._dests:
+                if len(self._dests) >= DESTS_MAX:
+                    raise ValueError("繰り返しの中の cd が多く、探す場所を読み切れない")
+                # コマンド名の位置の展開だけの語(`$(true) cd /`・`$X cd /`)も越える: 展開が空なら cd が走る(前はその語を
+                # コマンド名と読み、cd の行き先を見ずに通していた)
+                dest = self.cd_dest(c.args[self._cr.command_start(c.args, skipped=[]):], place)
+                self._dests[j, place] = self._cr.native_path(dest) if dest else None
+            dest = self._dests[j, place]
+            if not (dest and os.path.isabs(dest)):
+                new += [None] if alone else [None, place]
+            else:
+                new += [dest] if alone else [dest, place]
+        places = _shallow(list(dict.fromkeys(new)))
+        self._moves[move] = tuple(places)
+        return places
 
     def _then_end(self, j):
         """j 番目の cd が if・elif・while の条件の最後のコマンドで、then・do が cd の移れたときにだけ走るなら、then・do の後ろの

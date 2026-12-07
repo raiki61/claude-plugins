@@ -84,6 +84,7 @@ works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、
 - `searchgate_scope`: cd と変数の追い。`ScopeFlow` を関数の外の class にし、`scope_class(cr)` が coldread の `BodyFiles` と合わせた型を作る（中で coldread を指すのは `self._cr`）。
 
 入口に残すのは、入力の読み（`main`）・コマンドを単純コマンドに割って見る流れ（`check_command`・`check_simple`・`before_scope`）・止め方（`deny`）。
+長かった字の読みは、1 回の読みを class にした: `without_quoted_bodies`（115 行）は `_QuotedBodies`、`layout`（97 行）は `_Layout`（どちらも字の種類ごとの `_on_*` のメソッド。読み切れない形は `_Unreadable` を投げる）。`_close`（67 行）は読みの本体 `_close_scan` を、`substitutions`（70 行）は数え方の中身も読む所 `_read_past_close` を、`ScopeFlow._walk`（84 行）は届き方の引き `_flow_of` と cd を場所ごとに当てる所 `_cd_places` を分けた。入口の `check_command`（95 行）は、読みに進むかの確かめ（`_worth_reading`）・読めない形（`_unparsed`）・1 つの写しの読み（`_check_text`）・単純コマンド 1 つの読み（`_check_one`）に分けた。
 coldread-gate.py は重いので、今までどおり探すツールの語が在るときだけ読み込み、そのときに `Scope` の型を作る。部品は coldread の部品を import せず、入口が読んだ物を引数 `cr` で受ける（Tach の向きに coldread を入れない）。
 試験は searchgate をプロセスとして起動するだけで、中の名前を引かない（`tests/searchgate-suite.py`）。中の名前を動かしても試験の側は直さなくてよい。ただし、`re.split` などの書き方を見る検査（`tests/coldread-fix-case.py` の 53）は部品のファイルを glob で集める。
 
@@ -104,7 +105,6 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 
 字を 1 字ずつ読む状態機械で、局所の変数を多くの段が読み書きするため、関数に分けると状態を class に移す（`waitgate_text._HashScan` と同じ形）ことになる。振る舞いを変えずに移すには、1 本ずつ進めて main に入れ、CI の試験に掛ける。手元では試験を回さず、元の if の分岐の中身と新しいメソッドの本体を AST で突き合わせて確かめる（`self.x` を `x` に、元の `continue` をメソッドの `return i` に、元の読めないときの `return` を `raise _Unreadable` に読み替えて比べる）。直す順は、試験の厚い物から:
 
-1. `searchgate_text.without_quoted_bodies`（115 行）・`substitutions`（70 行）・`_close`（67 行）・`searchgate_scope.layout`（97 行）・`_walk`（84 行）・`search-gate.py` の `check_command`（95 行）。
-2. `dest-gate.py` の `dest_of`（79 行）・`coldread_screen.screen_for`（64 行）。
+1. `dest-gate.py` の `dest_of`（79 行）・`coldread_screen.screen_for`（64 行）。
 
 60 行を少し超えるだけの `coldread_doc_record._bash_docs`（62 行）は、段が 1 画面で追えるので分けていない。
