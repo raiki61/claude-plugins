@@ -946,9 +946,10 @@ def f53():
         segs = g.api_endpoint_path("https://api.github.com/repos/o/r/issues?per_page=1")[0]
     check(53, segs == ["repos", "o", "r", "issues"], "宛先のパスを読み違えた: %r" % segs)
     hooks = os.path.join(ROOT, "gates", "hooks")
-    # 入口と、隣の役目ごとに分けた部品(coldread_*.py)も見る
+    # 入口と、隣の役目ごとに分けた部品(coldread_*.py・searchgate_*.py)も見る
     parts = sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(GATE)), "coldread_*.py")))
-    for path in (GATE, *parts, os.path.join(hooks, "dest-gate.py"), os.path.join(hooks, "search-gate.py")):
+    sg_parts = sorted(glob.glob(os.path.join(hooks, "searchgate_*.py")))
+    for path in (GATE, *parts, os.path.join(hooks, "dest-gate.py"), os.path.join(hooks, "search-gate.py"), *sg_parts):
         with open(path, encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for node in ast.walk(tree):
