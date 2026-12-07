@@ -17,7 +17,7 @@ DUE_DAYS = 7       # 「要対応」に出す持ち主の目標の期限（今�
 PROMOTE_MIN = 3    # 「目標に上げるか」の候補にする、AI が追っている物に割り振ったタスクの数（多く出すと承認が形だけになる）
 INBOX_DAYS = 7     # お知らせ（inbox）に送る出来事の古さの上限（日）。それより古い物は「要対応」と「完了」の表示とログで追う
 INBOX_LIMIT = 200  # お知らせに送る件数の上限（新しい順。作業が多い日でもページに届く JSON を膨らませない）
-GIST_MAX = 120     # お知らせの完了の行に添える、結果報告の結論の 1 行の字数
+GIST_MAX = 120     # お知らせの行に添える 1 行の字数（完了は結果報告の結論の 1 行、回答待ちは問いの字か待っている理由。問いは千字を超える物も在る）
 
 # タスクの状態（A2A・MCP の語）
 WORKING = "working"
@@ -233,15 +233,16 @@ def _inbox(tasks, state, tree, open_q, group, files, now, gist):
     """お知らせ（設計 docs/specs/2026-12-06-board-look-design.md の 10）: ページが 1 度だけ知らせる物と同じ、回答待ち（自分の状態）と完了（木の
     全部が終わった物）の出来事のうち、INBOX_DAYS 日より新しい物を新しい順に INBOX_LIMIT 件。各々 {"key", "kind"（input_required か completed）, "id",
     "title", "company", "at", "group"（目標の一番上の題か領域の題。無ければ None）, "note"（回答待ちは一番新しい開いた問いの字か待っている
-    理由、完了は結果報告の結論の 1 行。無ければ None）}。key は、同じ出来事なら作り直しても変わらない字で、ページが既読と済みを覚える鍵
-    （回答待ちは一番新しい開いた問いの id を足すので、答えた後に届いた新しい問いは別のお知らせになる）。gist は結果報告のファイルのパス →
-    結論の 1 行（I/O は呼ぶ側。None なら添えない）。"""
+    理由、完了は結果報告の結論の 1 行。どちらも空白を詰めて GIST_MAX 字まで。無ければ None）}。key は、同じ出来事なら作り直しても変わらない
+    字で、ページが既読と済みを覚える鍵（回答待ちは一番新しい開いた問いの id を足すので、答えた後に届いた新しい問いは別のお知らせになる）。
+    gist は結果報告のファイルのパス → 結論の 1 行（I/O は呼ぶ側。None なら添えない）。"""
     out = []
     for i, t in tasks.items():
         if state[i] == INPUT_REQUIRED:
             qs = open_q.get(i) or []
             at = qs[-1]["at"] if qs else t.get("updated")
-            key, note = f"{i}:{INPUT_REQUIRED}:{qs[-1]['id'] if qs else 'wait'}", (qs[-1]["text"] if qs else t.get("why"))
+            key = f"{i}:{INPUT_REQUIRED}:{qs[-1]['id'] if qs else 'wait'}"
+            note = _cut(qs[-1]["text"] if qs else t.get("why"), GIST_MAX)
             kind = INPUT_REQUIRED
         elif tree[i][0] == COMPLETED:
             at, key, kind, note = tree[i][2], f"{i}:{COMPLETED}", COMPLETED, None

@@ -47,6 +47,7 @@
   #nav button .n { color:var(--mute); margin-left:6px; font-variant-numeric:tabular-nums; }
   #nav button[aria-pressed="true"] { background:var(--gray-bg); color:var(--ink); font-weight:600; }
   #nav button.hot .n { color:var(--panel); background:var(--violet); border-radius:999px; padding:0 6px; font-weight:600; }
+  #nav button.fresh .n { color:var(--ink); background:var(--gray-bg); border-radius:999px; padding:0 6px; font-weight:600; }   /* 読むだけの未読（完了）。紫は回答待ちだけ */
   #owner-filter { display:inline-flex; align-items:center; gap:6px; flex:none; }
   .seg-label { font-size:12px; color:var(--mute); }
   .seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
@@ -77,10 +78,19 @@
   .view { display:none; }
   body[data-view="inbox"] #view-inbox, body[data-view="turn"] #view-turn, body[data-view="goals"] #view-goals, body[data-view="areas"] #view-areas,
   body[data-view="done"] #view-done { display:block; }
-  /* お知らせ: 前に開いたときに見た物（既読）は薄くして下へ寄せる。次に開いたときに消える */
-  .seen { opacity:.55; }
-  .seen .seen { opacity:1; }   /* 既読の束の中の既読の行を 2 度薄くしない */
+  /* お知らせ（docs/specs/2026-12-06-board-look-design.md の 10.5）: 未読は左の点と太い題、既読（前に開いたときに見た物）は点の無い細い題で、
+     「前に見た物」の区切りの下へ寄せる。透かして薄くすると字の濃さが地に対して 4.5:1 を割るので、字の色と太さで分ける（WCAG 1.4.3）。
+     点の色は状態の札に使わない --focus（状態の色と取り違えない） */
   .view-head #inbox-clear { margin-left:auto; font-size:12px; }
+  .inbox .lead { width:12px; justify-content:center; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--focus); }
+  .inbox .title, .inbox .goal-title { font-weight:650; color:var(--ink); }
+  .inbox .seen .title, .inbox .seen .goal-title { font-weight:400; color:var(--ink2); }
+  .inbox .update { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }   /* 添えは 1 行。全文は tooltip */
+  .inbox .fresh-n { font-size:12px; color:var(--ink2); }
+  .divider { font-size:12px; color:var(--mute); padding:8px 10px 4px; margin-top:4px; border-top:1px solid var(--line2); }
+  .sec-head .go { margin-left:auto; font-size:12px; }
+  .empty button { font-size:13px; padding:0 8px; margin:0 4px; }
   .view-head { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:4px 2px 12px; }
   .view-head h2 { font-size:18px; font-weight:650; margin:0; }
   body[data-owner="owner"] .grp[data-owner="ai"], body[data-owner="ai"] .grp[data-owner="owner"] { display:none; }
@@ -378,7 +388,7 @@ const TEXT_VIEWS = ["md", "raw"];
 // 分け、領域の置き場所を上の帯の名前で見せる（タスク fc2a90。持ち主「領域って場所がわかりにくいかも」の「場所」は、ページのどこに出るか）
 // 「お知らせ」は、回答待ちと完了の知らせを貯める受信箱（タスク 390056。持ち主「お知らせはどこかに貯めておいて、一度見たら消える感じにする？」）
 const VIEWS = [["inbox", "お知らせ"], ["turn", "要対応"], ["goals", "目標"], ["areas", "領域"], ["done", "完了"]];
-const VIEW_TIPS = {inbox: "回答待ちと完了の知らせ。見た物は次に開いたときに薄くなり、その次に開いたときに消える",
+const VIEW_TIPS = {inbox: "回答待ちと完了の知らせ。見た物は次に開いたときに「前に開いたときに見た物」の下へ移り、その次に開いたときに消える",
                    goals: "終わりの有る仕事（達成か中止で閉じる）", areas: "終わりの無い、続けてやる仕事（毎日のレビューなど）"};
 const OWNERS = ["all", "owner", "ai"];   // 「目標」の表示で、目標のまとまりを持ち主で絞り込む
 const CLOSED = new Set(["completed", "canceled"]);   // 進みの数で「完了」に数えるタスクの状態
@@ -549,9 +559,10 @@ function askTree(a, sec, here) {
   return fold("tree", `${sec}:a:${a.id}`, askRow(a, here),
               askExtra(a, sec) + `<div class="kids">${kids.map(k => askTree(k, sec, here)).join("")}</div>`);
 }
-function page(name, items) {   // 長い並びを ui.shown の件数で切り、残りを「さらに表示」で足す
-  const n = Math.min(ui.shown[name] ?? LIST_FIRST, items.length);
-  const more = n < items.length ? `<button class="more" data-more="${name}">さらに表示（残り ${items.length - n} 件）</button>` : "";
+function page(name, items, first = LIST_FIRST) {   // 長い並びを ui.shown の件数で切り、残りを「さらに表示」で足す（最初は first 件）
+  if (ui.shown[name] === undefined) ui.shown[name] = first;
+  const n = Math.min(ui.shown[name], items.length);
+  const more = n < items.length ? `<button class="more" data-more="${esc(name)}">さらに表示（残り ${items.length - n} 件）</button>` : "";
   return {items: items.slice(0, n), more, n};
 }
 function goalRow(g) {
@@ -595,9 +606,9 @@ function viewHead(title, n, sub) {
   return `<div class="view-head"><h2>${title}</h2>${n === null ? "" : `<span class="count">${esc(n)}</span>`}`
     + (sub ? `<span class="sec-sub">${sub}</span>` : "") + `</div>`;
 }
-function card(cls, title, n, sub, body) {   // 見出しの在るカード。中身が無ければ描かない（要対応の中のまとまり）
+function card(cls, title, n, sub, body, tail = "") {   // 見出しの在るカード（要対応とお知らせの中のまとまり）。tail は見出しの右端に置く物
   return `<section class="sec ${cls}" aria-label="${esc(title)}"><div class="sec-head"><h3>${title}</h3>`
-    + `<span class="count">${esc(n)}</span>${sub ? `<span class="sec-sub">${sub}</span>` : ""}</div>${body}</section>`;
+    + `<span class="count">${esc(n)}</span>${sub ? `<span class="sec-sub">${sub}</span>` : ""}${tail}</div>${body}</section>`;
 }
 function group(g, who) {   // 目標ごとのまとまり: 畳んだ目標の行が見出しで、開くとその下に子の目標とタスクの木
   return groupCard(who, goalTree(g, "all", "group"));
@@ -703,12 +714,14 @@ function render(d) {
     + `<section id="view-done" class="view" aria-label="完了">`
     + viewHead("完了", done.total, `完了・中止したタスクと、達成・中止した目標。新しい順に直近 ${donePage.n} 件を表示`)
     + `<section class="sec">${list(donePage.items, "まだありません")}${more}</section></section>`
-    + inboxView(d);
-  // 上の帯の切り替えは main の後に描く（同じ字の見出しより前に出さない）。「お知らせ」の数は未読の数
-  const unread = inboxItems(d).filter(x => !inboxState.marks[x.key]).length;
-  const counts = {inbox: unread, turn: turnCount, goals: null, areas: null, done: done.total};
-  const hot = {inbox: unread > 0, turn: turnCount > 0};
-  $("nav").innerHTML = VIEWS.map(([v, w]) => `<button data-tab="${v}" aria-pressed="${ui.view === v}"${hot[v] ? ` class="hot"` : ""}`
+    + inboxView(d, turnCount);
+  // 上の帯の切り替えは main の後に描く（同じ字の見出しより前に出さない）。「お知らせ」の数は未読の数で、未読に回答待ちが在れば
+  // 「要対応」と同じ紫、完了だけなら色の無い地にする（手の要る物と読むだけの物を、上の帯から見分ける）
+  const unreadItems = inboxItems(d).filter(x => !isSeen(x));
+  const counts = {inbox: unreadItems.length, turn: turnCount, goals: null, areas: null, done: done.total};
+  const navMark = {inbox: unreadItems.some(x => x.kind === "input_required") ? "hot" : unreadItems.length ? "fresh" : "",
+                turn: turnCount > 0 ? "hot" : ""};
+  $("nav").innerHTML = VIEWS.map(([v, w]) => `<button data-tab="${v}" aria-pressed="${ui.view === v}"${navMark[v] ? ` class="${navMark[v]}"` : ""}`
     + `${VIEW_TIPS[v] ? ` title="${esc(VIEW_TIPS[v])}"` : ""}>`
     + `${w}${counts[v] === null ? "" : `<span class="n">${esc(counts[v])}</span>`}</button>`).join("");
   drawFilters();
@@ -732,7 +745,7 @@ function choose(view) {   // 上の帯の切り替え: 表示を替え、覚え�
 
 // ---- お知らせ（受信箱。docs/specs/2026-12-06-board-look-design.md の 10） ----
 // サーバーが送る inbox（回答待ちと完了の出来事。7 日・200 件まで）を、ブラウザーに覚えた印で出し分ける。印はお知らせの表示を見て離れたとき
-// （ほかの表示へ移る・タブを隠す・閉じる）に付ける: 未読 → 既読（次に開いたときは薄くして下へ寄せる）→ 済み（その次に開いたときは出さない）。
+// （ほかの表示へ移る・タブを隠す・閉じる）に付ける: 未読 → 既読（次に開いたときは点を外して「前に開いたときに見た物」の区切りの下へ寄せる）→ 済み（その次に開いたときは出さない）。
 // 開いた瞬間に消さないので、流し読みして離れても、次に開いたときにもう 1 度見える。「全部済みにする」で今の物を全部消す。
 // 初めて開いたときに既に在った物は済みにする（since。過去の 7 日分を一度に出さない）
 const inboxState = (() => {
@@ -782,17 +795,27 @@ function clearInbox() {   // 「全部済みにする」: 今出ている物を�
 }
 const isSeen = x => inboxState.marks[x.key] === SEEN;
 const unreadFirst = xs => xs.filter(x => !isSeen(x)).concat(xs.filter(isSeen));
+const INBOX_GROUP_FIRST = 5;   // 完了の束を開いたときに最初に出す件数（35 件の束を開いても画面を埋めない。残りは「さらに表示」）
+// 未読の印（左の点）。読み上げには「未読」の字で伝える（WCAG 1.4.1。点の色だけに頼らない）
+const unreadDot = fresh => `<span class="lead">${fresh ? `<span class="dot" aria-hidden="true"></span><span class="sr">未読</span>` : ""}</span>`;
+// 「前に見た物」の区切り。未読の物の後、既読の物の前に 1 本だけ引く（既読は次に開いたときに消えると、ここで伝える）
+function withDivider(rows) {   // rows は [{seen, html}]（未読が先）
+  const i = rows.findIndex(r => r.seen);
+  const line = `<div class="divider">前に開いたときに見た物（次に開くと消える）</div>`;
+  return rows.map((r, n) => (n === i ? line : "") + r.html);
+}
+// お知らせの 1 行: 未読の点 ｜ 題（未読は太く）と添えの 1 行 ｜ 会社・番号・時刻。種類（回答待ち・完了）はカードの見出しで分かるので、行には札を出さない
 function inboxRow(x, inGroup) {
   const title = x.title || "（タイトルなし）";
-  return `<div class="leaf${isSeen(x) ? " seen" : ""}"><span class="row"><span class="lead">${badge(x.kind)}</span>`
+  return `<div class="leaf${isSeen(x) ? " seen" : ""}"><span class="row">${unreadDot(!isSeen(x))}`
     + `<span class="main"><span class="line1"><span class="title" title="${esc(title)}">${esc(title)}</span>`
     + (x.group && !inGroup ? `<span class="chip area-tag" title="目標か領域: ${esc(x.group)}">${esc(x.group)}</span>` : "") + `</span>`
     + (x.note ? `<div class="update" title="${esc(x.note)}">${esc(x.note)}</div>` : "")
     + `</span><span class="meta"><span class="co" title="${esc(x.company || "")}">${esc(x.company || "")}</span>${receipt(x.id)}`
     + `<span class="ago" title="${esc(clock(Number(x.at) || 0))}">${esc(ago(x.at))}</span></span></span></div>`;
 }
-// 完了は、目標（一番上の目標）か領域ごとに 1 行に畳む（「工場: 3 件完了」。作業が多くてもお知らせが伸びない）。押すと中身の行が開く。
-// 未読の在る束を上に、中は新しい順
+// 完了は、目標（一番上の目標）か領域ごとに 1 行に畳む（「工場: 3 件完了」。作業が多くてもお知らせが伸びない）。押すと中身の行が開く
+// （最初は INBOX_GROUP_FIRST 件）。未読の在る束を上に、中は未読を上に新しい順
 function inboxGroups(xs) {
   const by = new Map();
   for (const x of xs) { const k = x.group || ""; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
@@ -800,30 +823,38 @@ function inboxGroups(xs) {
   return groups.filter(g => g.fresh).concat(groups.filter(g => !g.fresh)).map(({k, list, fresh}) => {
     const name = k || "領域未設定";
     const top = list[0];
-    const head = `<span class="row"><span class="lead">${badge("completed")}</span>`
+    const head = `<span class="row">${unreadDot(fresh > 0)}`
       + `<span class="main"><span class="line1"><span class="goal-title">${esc(name)}: ${esc(list.length)} 件完了</span>`
-      + (fresh && fresh < list.length ? `<span class="chip" title="前に開いたときに無かった物">新着 ${esc(fresh)}</span>` : "") + `</span>`
-      + `<div class="update">${esc(top.title || "（タイトルなし）")}${list.length > 1 ? ` ほか ${esc(list.length - 1)} 件` : ""}</div></span>`
+      + (fresh && fresh < list.length ? `<span class="fresh-n" title="前に開いたときに無かった物">新着 ${esc(fresh)}</span>` : "") + `</span>`
+      + `<div class="update peek">${esc(top.title || "（タイトルなし）")}${list.length > 1 ? ` ほか ${esc(list.length - 1)} 件` : ""}</div></span>`
       + `<span class="meta"><span class="ago">${esc(ago(Math.max(...list.map(x => Number(x.at) || 0))))}</span></span></span>`;
-    return `<div${fresh ? "" : ` class="seen"`}>`
-      + fold("group", `inbox:g:${k}`, head, `<div class="kids">${list.map(x => inboxRow(x, true)).join("")}</div>`) + `</div>`;
+    const p = page(`inbox:${k}`, list.map(x => inboxRow(x, true)), INBOX_GROUP_FIRST);
+    return {seen: !fresh, html: `<div${fresh ? "" : ` class="seen"`}>`
+      + fold("group", `inbox:g:${k}`, head, `<div class="kids">${p.items.join("")}${p.more}</div>`) + `</div>`};
   });
 }
-function inboxView(d) {
+// 「お知らせ」の表示。上に手の要る回答待ち（紫のカード・「要対応」へのボタン）、下に読むだけの完了（束ねた 1 行）。
+// 空のときは、手の要る物と済んだ物がどこに在るかを示す（turnN は上の帯の「要対応」の数と同じ物）
+function inboxView(d, turnN) {
   const items = inboxItems(d);
   if (visit) for (const x of items) visit.add(x.key);
   const waits = unreadFirst(items.filter(x => x.kind === "input_required"));
   const dones = items.filter(x => x.kind !== "input_required");
   const unread = items.filter(x => !isSeen(x)).length;
+  const goTurn = `<button class="go" data-tab="turn">「要対応」で答える</button>`;
   const body = items.length
-    ? (waits.length ? card("sec-turn", "回答待ちになったタスク", waits.length, "答えるのは「要対応」の表示から", list(waits.map(x => inboxRow(x, false)), "")) : "")
-      + (dones.length ? card("", "完了したタスク", dones.length, "目標か領域ごとに 1 行。押すと中身", list(inboxGroups(dones), "")) : "")
-    : `<section class="sec"><div class="empty">お知らせはありません</div></section>`;
+    ? (waits.length ? card("sec-turn", "回答待ちになったタスク", waits.length, "あなたの答えが要る",
+        list(withDivider(waits.map(x => ({seen: isSeen(x), html: inboxRow(x, false)}))), ""), goTurn) : "")
+      + (dones.length ? card("", "完了したタスク", dones.length, "読むだけ。目標か領域ごとに 1 行で、押すと中身",
+        list(withDivider(inboxGroups(dones)), "")) : "")
+    : `<section class="sec"><div class="empty">お知らせはありません。`
+      + (turnN ? `手の要る物は<button data-tab="turn">要対応</button>に ${esc(turnN)} 件。` : "")
+      + `済んだタスクは<button data-tab="done">完了</button>に残る</div></section>`;
   const clear = items.length
     ? `<button id="inbox-clear" title="今出ているお知らせを全部消す（タスクは「要対応」と「完了」の表示に残る）">全部済みにする</button>` : "";
-  return `<section id="view-inbox" class="view" aria-label="お知らせ"><div class="view-head"><h2>お知らせ</h2>`
-    + `<span class="count" title="未読の数">${esc(unread)}</span>`
-    + `<span class="sec-sub">回答待ちと完了の知らせ（7 日まで）。見た物は次に開いたときに薄くなり、その次に開いたときに消える</span>${clear}</div>`
+  return `<section id="view-inbox" class="view inbox" aria-label="お知らせ"><div class="view-head"><h2>お知らせ</h2>`
+    + `<span class="count" title="未読の数">未読 ${esc(unread)}</span>`
+    + `<span class="sec-sub">回答待ちと完了の知らせ（7 日まで）</span>${clear}</div>`
     + body + `</section>`;
 }
 
@@ -1128,7 +1159,7 @@ window.addEventListener("storage", e => {   // ほかのタブで通知のオン
     }
   }
 });
-// お知らせの表示を見て離れたとき（タブを隠す・閉じる）に印を進め、戻ったら描き直す（既読を薄くし、済みを消す）
+// お知らせの表示を見て離れたとき（タブを隠す・閉じる）に印を進め、戻ったら描き直す（既読を区切りの下へ寄せ、済みを消す）
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") leaveInbox();
   else if (last) render(last);

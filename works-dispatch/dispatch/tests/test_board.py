@@ -862,6 +862,16 @@ class Inbox(unittest.TestCase):
         self.assertNotEqual(first[0]["key"], later[0]["key"])   # ページは別のお知らせとして未読に出す
         self.assertEqual(later[0]["note"], "後の問い")
 
+    def test_a_long_question_is_cut_to_one_line(self):
+        # 問いは千字を超える物も在る。お知らせの行に添えるのは、空白を詰めて 120 字まで（タスク 6fb9fb。前は全文を出し、1 件で画面が埋まった）
+        long = "長い問い。" * 60 + "\n\n次の段落"
+        rows = [ask(A, NOW - 300, title="長い問いのタスク"), delivered(D1, A, NOW - 200, [CHOOSE], file=self.F + "1.md")]
+        texts = {self.F + "1.md": summary_text([{"question": long, "holder": "owner:choose"}])}
+        note = run(rows, read=texts.get)["inbox"][0]["note"]
+        self.assertEqual(len(note), 120)
+        self.assertRegex(note, r"^長い問い。長い問い。.*…$")
+        self.assertNotIn("\n", note)
+
     def test_the_gist_is_the_first_line_of_the_conclusion(self):
         self.assertEqual(board.gist_of("## 結論\n\n1. 直した。\n2. 次\n## 決め手\nx\n"), "直した。")
         self.assertEqual(board.gist_of("結論: 行の頭の札で書いた\n\n## 決め手\nx\n"), "行の頭の札で書いた")
@@ -1544,7 +1554,7 @@ def plain(part):
 @unittest.skipUnless(NODE, "node が無い")
 class PageInbox(unittest.TestCase):
     """お知らせ（受信箱。docs/specs/2026-12-06-board-look-design.md の 10。タスク 390056）: 初めて開いたときに在った物は出さず、後に届いた物を
-    貯める。完了は目標か領域ごとに 1 行に束ねる。既読（前に開いたときに見た物）は薄くして下へ寄せ、済みは出さない。上の帯の数は未読の数。
+    貯める。完了は目標か領域ごとに 1 行に束ねる。既読（前に開いたときに見た物）は点を外して区切りの下へ寄せ、済みは出さない。上の帯の数は未読の数。
     印を進める（離れたとき）・「全部済みにする」は、偽のブラウザーがタブを隠せず、そのボタンも押せないので、実物のブラウザーで確かめた。"""
 
     def setUp(self):
@@ -1579,7 +1589,7 @@ class PageInbox(unittest.TestCase):
         self.assertEqual(nav[-1], "4")   # 上の帯の「お知らせ」は未読の数
         self.assertIn('data-tab="inbox" aria-pressed="true" class="hot"', html_writes(got))
 
-    def test_seen_notices_are_dimmed_below_and_cleared_ones_are_gone(self):
+    def test_seen_notices_sit_below_and_cleared_ones_are_gone(self):
         x = self.x
         marks = {f"{x['a']}:completed": 1, f"{x['c']}:completed": 2}   # 1 は既読、2 は済み
         got = browse(self.d1, storage={INBOX_STATE: json.dumps({"since": 0, "marks": marks})})
@@ -1591,9 +1601,54 @@ class PageInbox(unittest.TestCase):
         self.assertIn("工場: 2 件完了", text)
         self.assertIn("新着 1", text)   # 束の中の、前に見ていない物の数
         self.assertLess(text.index("二つ目の完了"), text.rindex("一つ目の完了"))   # 束の中も未読が上
-        self.assertRegex(part, r'<div class="leaf seen">(?:(?!<div class="leaf).)*一つ目の完了')   # 既読の行は薄い
+        self.assertRegex(part, r'<div class="leaf seen">(?:(?!<div class="leaf).)*一つ目の完了')   # 既読の行は点の無い seen の行
         nav = re.findall(r'<button data-tab="inbox"[^>]*>[^<]*<span class="n">(\d+)</span>', html_writes(got))
         self.assertEqual(nav[-1], "2")   # 未読は二つ目の完了と回答待ち
+
+    def test_unread_has_a_dot_and_seen_ones_sit_under_a_divider(self):
+        # 未読は左の点（読み上げには「未読」の字）、既読は点が無く「前に開いたときに見た物」の区切りの下（タスク 6fb9fb。前は透かして薄くした
+        # だけで、未読の印が無かった）。行に状態の札は出さない（種類はカードの見出しで分かる）
+        x = self.x
+        marks = {f"{x['a']}:completed": 1, f"{x['c']}:completed": 1}
+        got = browse(self.d1, storage={INBOX_STATE: json.dumps({"since": 0, "marks": marks})})
+        self.assertEqual(got["errors"], [])
+        part = inbox_part(got)
+        self.assertRegex(part, r'<div class="leaf"><span class="row"><span class="lead"><span class="dot"[^>]*></span><span class="sr">未読</span>'
+                               r'(?:(?!<div class="leaf).)*二つ目の完了')
+        self.assertRegex(part, r'<div class="leaf seen"><span class="row"><span class="lead"></span>(?:(?!<div class="leaf).)*一つ目の完了')
+        self.assertNotIn('class="badge', part)
+        done = part[part.index("完了したタスク"):]
+        self.assertLess(done.index("工場"), done.index("前に開いたときに見た物"))   # 未読の在る束が上、全部既読の束は区切りの下
+        self.assertLess(done.index("前に開いたときに見た物"), done.index("領域未設定"))
+
+    def test_the_inbox_tab_is_purple_only_when_an_unread_wait_is_in_it(self):
+        x = self.x
+        cases = {"hot": {}, "fresh": {f"{x['w']}:input_required:wait": 1}}   # 未読に回答待ちが在れば紫、完了だけなら色の無い地
+        for cls, marks in cases.items():
+            got = browse(self.d1, storage={INBOX_STATE: json.dumps({"since": 0, "marks": marks})})
+            self.assertEqual(got["errors"], [], cls)
+            last = re.findall(r'<button data-tab="inbox"[^>]*>', html_writes(got))[-1]
+            self.assertIn(f'class="{cls}"', last)
+
+    def test_an_open_group_shows_five_first_and_the_rest_by_more(self):
+        now = time.time()
+        many = [rid(n) for n in range(720, 727)]
+        rows = [area(R1, now - 900, title="工場", status="active")]
+        for n, i in enumerate(many):
+            rows += [ask(i, now - 800 + n, title=f"完了 {n}"), area_link(10 + n, now - 800 + n, i, R1)]
+        after = rows + [delivered(rid(800 + n), i, now - 400 + n, []) for n, i in enumerate(many)]
+        got = browse(projected(rows, now=now - 450), [projected(after, now=now)], storage={VIEW_STATE: "inbox"})
+        self.assertEqual(got["errors"], [])
+        part = inbox_part(got)
+        self.assertIn("工場: 7 件完了", plain(part))
+        self.assertEqual(part.count("さらに表示（残り 2 件）"), 1)
+        self.assertEqual(part.count('<span class="title" title="完了 '), 5)   # 開いた中の行は 5 行
+
+    def test_the_empty_inbox_points_to_where_the_tasks_are(self):
+        got = browse(self.d1)
+        part = inbox_part(got)
+        self.assertIn('<button data-tab="turn">要対応</button>に 1 件', part)   # 回答待ちのタスクが 1 件（上の帯の「要対応」と同じ数）
+        self.assertIn('<button data-tab="done">完了</button>に残る', part)
 
     def test_broken_stored_marks_start_over(self):
         for value in ("{", "[]", '{"since": "x", "marks": []}'):
