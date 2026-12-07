@@ -5,7 +5,7 @@ import importlib.util
 import json
 import os
 
-from coldread_common import _git, _lost, READER_NOTICES
+from coldread_common import _git, _git_text, _lost, READER_NOTICES
 from coldread_log import _drop_oldest, _replace_text, log_line
 from coldread_verdict import COLD_KINDS, COLD_PROMPT, finding_line, finding_lines, ReaderShape
 from coldread_reader import READER_SOURCE, reader_source, run_reader
@@ -41,8 +41,8 @@ def _branch_docs(root, base):
 
 def _diff_docs(root, mb, kinds):
     """分かれ目 mb から HEAD までに、kinds(git diff の --diff-filter の字)の変わり方をした文書の、作業ツリーのルートからのパス。"""
-    out = _git(["diff", "--name-only", "-z", "--no-renames", "--diff-filter=" + kinds, mb, "HEAD", "--"], root) or b""
-    return [r for r in out.decode("utf-8", "replace").split("\0") if r.lower().endswith(DOC_EXTS)]
+    out = _git_text(["diff", "--name-only", "-z", "--no-renames", "--diff-filter=" + kinds, mb, "HEAD", "--"], root) or ""
+    return [r for r in out.split("\0") if r.lower().endswith(DOC_EXTS)]
 
 
 # ブランチが足した文書のうち、ブランチが消した・変えた文書の分かれ目の版に在った行は、移しただけの行として読み直さない(git の copy の
@@ -240,10 +240,10 @@ def _branch_where(root, mb, env=None):
     名前で、取れなければ None(前の回を使わず、分かれ目から読む)。文書を読む commit が None なら作業ツリーから読む。--land の環境変数
     (LAND_TIP・LAND_KEY・LAND_BRANCH)が 1 つでも在れば、それだけを使う。読む commit が HEAD の祖先でなければ WhereError。"""
     env = os.environ if env is None else env
-    common = _git(["rev-parse", "--path-format=absolute", "--git-common-dir"], root)
+    common = _git_text(["rev-parse", "--path-format=absolute", "--git-common-dir"], root)
     if not common:
         return None, None, None
-    common = common.decode("utf-8", "replace").strip()
+    common = common.strip()
     if not any(env.get(k) for k in (LAND_TIP, LAND_KEY, LAND_BRANCH)):
         name, tip = _guess_where(root, mb)
         return ("%s\0%s" % (common, name) if name else None), tip, name
@@ -265,12 +265,12 @@ def _guess_where(root, mb):
     ツリーから読む)。ほかの形(束で重ねた先頭など)は (None, None) で、前の回を使わず作業ツリーから読む。頭と HEAD が違う形を受けると、
     束で乗った部署の文書を、そのブランチの頭と同じ字として読まずに通す。--land は版を上げる commit を足さなくなった(claude-plugins の
     docs/adr/0078-plugin-version-is-commit-sha.md)ので、頭の 1 commit 先を頭として読む形は消した。"""
-    name = _git(["symbolic-ref", "-q", "--short", "HEAD"], root)
+    name = _git_text(["symbolic-ref", "-q", "--short", "HEAD"], root)
     if name is not None:
-        names = name.decode("utf-8", "replace").split()
+        names = name.split()
         return (names[0], None) if len(names) == 1 else (None, None)
-    name = _git(["for-each-ref", "--format=%(refname:short)", "--merged", "HEAD", "--no-merged", mb, "refs/heads/"], root)
-    names = name.decode("utf-8", "replace").split() if name else []
+    name = _git_text(["for-each-ref", "--format=%(refname:short)", "--merged", "HEAD", "--no-merged", mb, "refs/heads/"], root)
+    names = name.split() if name else []
     if len(names) != 1:
         return None, None
     heads = _git(["rev-parse", "HEAD", names[0]], root)
@@ -391,14 +391,14 @@ def branch_check(argv):
         except Exception as exc:
             print("coldread branch-check: --fixer の %s から fix_text を読めない(%s)" % (where or "(パスが無い)", str(exc)[:150]))
             return 2
-    top = _git(["rev-parse", "--show-toplevel"], os.getcwd())
+    top = _git_text(["rev-parse", "--show-toplevel"], os.getcwd())
     if not top:
         print("coldread branch-check: git の作業ツリーの中で走らせる")
         return 2
-    root = top.decode("utf-8", "replace").strip()
+    root = top.strip()
     if not base:
-        head = _git(["rev-parse", "--abbrev-ref", "origin/HEAD"], root)
-        base = head.decode("utf-8", "replace").strip() if head else "origin/main"
+        head = _git_text(["rev-parse", "--abbrev-ref", "origin/HEAD"], root)
+        base = head.strip() if head else "origin/main"
     got = _branch_docs(root, base)
     if got is None:
         print("coldread branch-check: %s との分かれ目が取れない(--base <メインブランチの ref> で渡す)" % base)
@@ -410,6 +410,20 @@ def branch_check(argv):
         print("coldread branch-check: %s" % exc)
         return 2
     READER_SOURCE.update(reader_source(cwd=root, branch=branch))
+    picked, unread = _branch_picked(root, mb, docs, where, tip, fixer)
+    notes, stuck, counts, down, fresh, failed = _branch_read(picked)
+    # ターンの終わりの読みと重ねない。覚えるのは読み終えた文書だけ(読み手が落ちた文書を覚えると、ターンの終わりの読みも
+    # 読んだ物として飛ばし、どこでも読まれない。_read_claimed が読めなかった物を _forget するのと同じ)
+    _remember([hashlib.sha256(text.encode("utf-8")).hexdigest() for rel, text, *_ in picked if rel not in failed])
+    where = _write_findings("branch", "\n\n".join(("coldread が、メインブランチに入れる前にブランチの文書を読んだ指摘(分かれ目 %s)。" % mb[:8], *notes))) \
+        if notes else None
+    _branch_report(picked, stuck, counts, down, fresh, unread, where)
+    return 1 if stuck or down or unread else 0
+
+
+def _branch_picked(root, mb, docs, where, tip, fixer):
+    """ブランチの文書 docs のうち読む物 [(rel, 字, 読ませる本文, 抜き出しか, 判定の鍵, 前の版, 前提, 前の回, 前の回の控え)] と、
+    開けなかった文書の訳の並び。生成物の印・短い・読まない印・分かれ目から書き換えの無い物と、前の回から変わらない物は外す。"""
     generated = _generated([full for _, full in docs]) if docs else set()
     moved = _moved_lines(root, mb) if docs else set()
     picked, unread = [], []
@@ -427,8 +441,7 @@ def branch_check(argv):
             continue
         if full in generated or len(text) < DOC_MIN_LEN or any(m in text.split("\n", 1)[0] for m in DOC_SKIP_MARKS):
             continue
-        old = _git(["show", "%s:%s" % (mb, rel)], root)
-        old = old.decode("utf-8", "replace") if old is not None else None
+        old = _git_text(["show", "%s:%s" % (mb, rel)], root)
         part = doc_excerpt(full, text, old if old is not None else _moved_base(text, moved), fixer)
         if part == "":
             continue
@@ -440,6 +453,12 @@ def branch_check(argv):
         premise = skill_premise(full)
         key = _cache_key(doc_prompt(body, bool(part), premise)) if body is not None else None
         picked.append((rel, text, body, bool(part), key, old, premise, last, lpath))
+    return picked, unread
+
+
+def _branch_read(picked):
+    """picked を DOC_WORKERS 本ずつ並べて判定させ、(指摘のセクション, 止める詰まりの行, 件数, 読めなかった文書, 新しく読んだ数,
+    読めなかった rel の集合) にまとめる。判定は _branch_verdict(覚えた判定が在れば読み直さない)。"""
     notes, stuck, counts, down, fresh, failed = [], [], {"stuck": 0, "guess": 0, "carried": 0}, [], 0, set()
     with concurrent.futures.ThreadPoolExecutor(max_workers=DOC_WORKERS) as pool:
         futures = [(pool.submit(_branch_verdict, key, body, focus, old, premise, text, last), rel, text, focus, lpath, premise)
@@ -467,11 +486,11 @@ def branch_check(argv):
         counts["stuck"] += len(found["stuck"])
         counts["guess"] += len(found["guess"])
         counts["carried"] += len(carried)
-    # ターンの終わりの読みと重ねない。覚えるのは読み終えた文書だけ(読み手が落ちた文書を覚えると、ターンの終わりの読みも
-    # 読んだ物として飛ばし、どこでも読まれない。_read_claimed が読めなかった物を _forget するのと同じ)
-    _remember([hashlib.sha256(text.encode("utf-8")).hexdigest() for rel, text, *_ in picked if rel not in failed])
-    where = _write_findings("branch", "\n\n".join(("coldread が、メインブランチに入れる前にブランチの文書を読んだ指摘(分かれ目 %s)。" % mb[:8], *notes))) \
-        if notes else None
+    return notes, stuck, counts, down, fresh, failed
+
+
+def _branch_report(picked, stuck, counts, down, fresh, unread, where):
+    """--land が部署の窓に返す末尾の行を出す(止める詰まり・読めなかった文書・注記・まとめの 1 行)。"""
     for line in stuck:
         print(line)
     if down:
@@ -486,4 +505,3 @@ def branch_check(argv):
              "(ほかにメインブランチの版にも在った詰まり %d 件は止めない)" % counts["carried"] if counts["carried"] else "",
              counts["guess"], "・読めなかった %d 本" % len(down + unread) if down or unread else "",
              ("全文: " + where) if where else "指摘なし"))
-    return 1 if stuck or down or unread else 0

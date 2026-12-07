@@ -107,6 +107,7 @@ reader-usage.jsonl〔READER_LOG。中身は gates/README.md〕・期限の注記
 後ろの物は前の物だけを読む(循環しない。向きは gates/tach.toml に書き、CI の Tach が見る):
   coldread_common       記録と状態の置き場・帳面のロック・失敗の知らせ・git の呼び方
   coldread_shell        シェルの字の解析(ヒアドキュメント・置換・トークン化・単純コマンドへの区切り)
+  coldread_dispatch     works-dispatch の結果報告の読み(持ち主への問いの取り出し・送った本文の鍵)
   coldread_classify     コマンドの見分け(gh の投稿か・本文を運ぶ旗。投稿の判定の正本)
   coldread_screen       投稿先の画面
   coldread_body         本文の取り出し(本文ファイルを読む)
@@ -143,7 +144,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # 部品は、この入口を読み込むたびに読み直す。1 つのプロセスで入口を 2 度読む(試験が別の置き場の写しを読むなど)と、前に読んだ
 # 部品(別の置き場の物や、値を差し替えた物)を使い回してしまうため。1 本のファイルだった頃と同じく、読み込みごとに別の中身にする。
-_PART_NAMES = ("coldread_common", "coldread_shell", "coldread_classify", "coldread_screen", "coldread_body", "coldread_log",
+_PART_NAMES = ("coldread_common", "coldread_shell", "coldread_dispatch", "coldread_classify", "coldread_screen", "coldread_body", "coldread_log",
                "coldread_verdict", "coldread_reader", "coldread_doc_state", "coldread_doc_writes", "coldread_doc_base",
                "coldread_doc_excerpt", "coldread_doc_pick", "coldread_doc_queue", "coldread_doc_read", "coldread_doc_record",
                "coldread_docs", "coldread_post", "coldread_branch")
@@ -153,6 +154,7 @@ del _name
 
 import coldread_common  # noqa: E402
 import coldread_shell  # noqa: E402
+import coldread_dispatch  # noqa: E402
 import coldread_classify  # noqa: E402
 import coldread_screen  # noqa: E402
 import coldread_body  # noqa: E402
@@ -171,7 +173,7 @@ import coldread_docs  # noqa: E402
 import coldread_post  # noqa: E402
 import coldread_branch  # noqa: E402
 
-_PARTS = (coldread_common, coldread_shell, coldread_classify, coldread_screen, coldread_body, coldread_log,
+_PARTS = (coldread_common, coldread_shell, coldread_dispatch, coldread_classify, coldread_screen, coldread_body, coldread_log,
           coldread_verdict, coldread_reader, coldread_doc_state, coldread_doc_writes, coldread_doc_base, coldread_doc_excerpt,
           coldread_doc_pick, coldread_doc_queue, coldread_doc_read, coldread_doc_record, coldread_docs, coldread_post, coldread_branch)
 

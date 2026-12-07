@@ -6,7 +6,7 @@ import re
 import stat
 import time
 
-from coldread_common import _git, _locked, _lost, _safe
+from coldread_common import _git, _git_text, _locked, _lost, _safe
 from coldread_doc_state import DOC_DIR, DOC_EXTS, DOC_PENDING_LOCK, DOC_SNAP_KEEP, docs_off, _ledger, _note, _pending, _role, _who
 from coldread_doc_writes import _named, _tool_docs, _written_by_command
 from coldread_doc_base import _base_dir, _base_file, _keep_base, _prune_bases, _rev_entry
@@ -26,11 +26,11 @@ DOC_SNAP_DIR = os.path.join(DOC_DIR, "snap")
 
 def _git_docs(root):
     """git の作業ツリー root の変更一覧(追跡外も含む)のうち文書 → {実パス: [mtime_ns, 大きさ]}。取れなければ None。"""
-    out = _git(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], root)
+    out = _git_text(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"], root)
     if out is None:
         return None
     docs = {}
-    for ent in out.decode("utf-8", "replace").split("\0"):
+    for ent in out.split("\0"):
         if len(ent) < 4 or not ent[3:].lower().endswith(DOC_EXTS) or ent[:2] in UNMERGED:
             continue
         full = os.path.realpath(os.path.join(root, ent[3:]))   # porcelain のパスは作業ツリーのルートから
@@ -68,8 +68,8 @@ REFLOG_MAX = 500   # 1 回のコマンドの間に足された移動を探す上
 
 def _reflog(root, n):
     """HEAD の移動の記録を新しい順に n 件まで [[移した先の commit, 時刻つきの位置, 見出し], …]。無い・取れなければ []。"""
-    out = _git(["log", "-g", "-n", str(n), "--date=raw", "--format=%H%x1f%gd%x1f%gs%x1e", "HEAD", "--"], root)
-    rows = [r.lstrip("\n").split("\x1f") for r in (out or b"").decode("utf-8", "replace").split("\x1e")]
+    out = _git_text(["log", "-g", "-n", str(n), "--date=raw", "--format=%H%x1f%gd%x1f%gs%x1e", "HEAD", "--"], root)
+    rows = [r.lstrip("\n").split("\x1f") for r in (out or "").split("\x1e")]
     return [r for r in rows if len(r) == 3]
 
 
@@ -190,8 +190,8 @@ def docs_snapshot(payload):
         return
     t0 = time.time()   # 変更一覧を取る前の時刻。差に出る書き込みは、この後に起きている
     cwd = payload.get("cwd") or ""
-    top = _git(["rev-parse", "--show-toplevel"], cwd) if os.path.isdir(cwd) else None
-    root = top.decode("utf-8", "replace").strip() if top else None
+    top = _git_text(["rev-parse", "--show-toplevel"], cwd) if os.path.isdir(cwd) else None
+    root = top.strip() if top else None
     docs = _git_docs(root) if root else None
     head = _git(["rev-parse", "--verify", "-q", "HEAD"], root) if docs is not None else None   # 書く前の版の在り処
     last = _reflog(root, 1) if docs is not None else []   # 走る前の HEAD の移動の記録の頭(走った間に足された分を見分ける)
@@ -238,10 +238,10 @@ def _bash_docs(payload):
         if (head or b"").decode("ascii", "replace").strip() != (snap.get("head") or "") or snap.get("reflog") is None:
             steps, moved = _head_moves(snap)
             for old, new, when, lo in steps:
-                diff = (_git(["diff", "--name-only", "-z", "--no-renames", old, new, "--"], snap["root"]) if old else
-                        _git(["diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", new],
-                             snap["root"]))
-                for rel in (diff or b"").decode("utf-8", "replace").split("\0"):
+                diff = (_git_text(["diff", "--name-only", "-z", "--no-renames", old, new, "--"], snap["root"]) if old else
+                        _git_text(["diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", new],
+                                  snap["root"]))
+                for rel in (diff or "").split("\0"):
                     full = os.path.realpath(os.path.join(snap["root"], rel)) if rel.lower().endswith(DOC_EXTS) else ""
                     if full and os.path.isfile(full):
                         commits.append(full)

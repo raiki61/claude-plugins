@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import time
 
-from coldread_common import _git, GIT_TIMEOUT
+from coldread_common import _git_text, GIT_TIMEOUT
 from coldread_doc_state import DOC_DIR, DOC_SNAP_KEEP, _role
 
 
@@ -26,8 +26,8 @@ def _base_file(where, path):
 def _rev_entry(path, root=None, head=None):
     """文書の HEAD の版の在り処 {"rev", "root", "rel"}。git の外・HEAD の無い checkout・作業ツリーの外なら {}(全体を読む)。"""
     if not (root and head):
-        out = _git(["rev-parse", "--show-toplevel", "--verify", "-q", "HEAD"], os.path.dirname(path) or ".")
-        lines = out.decode("utf-8", "replace").split("\n") if out else []
+        out = _git_text(["rev-parse", "--show-toplevel", "--verify", "-q", "HEAD"], os.path.dirname(path) or ".")
+        lines = out.split("\n") if out else []
         if len(lines) < 2 or not lines[1].strip():
             return {}
         root, head = lines[0].strip(), lines[1].strip()
