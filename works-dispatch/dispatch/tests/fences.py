@@ -128,7 +128,8 @@ def d2_no_sh(root):
 
 # D3: ノードが流れを知らないよう、ノードから読んではいけない物。ほかのノードと、流れを持つ側（入口・入口から分けた流れ・フック）
 UPWARD = {"dispatch", "orders", "delivers", "compacts", "roster", "landing", "calls", "move", "reorg", "retire", "starts", "installed",
-          "queuerun", "convos", "queues", "endings", "says", "nudges", "catchups", "deptstart", "shapes", "inits", "cleans"}
+          "queuerun", "convos", "queues", "endings", "says", "nudges", "catchups", "catchup_depts", "deptstart", "shapes", "inits",
+          "cleans"}
 # D3 を破っていると分かっていて、まだ直していない読み（ノード, 読む物）。増やさない。直したら消す（消し忘れはチェックが誤りにする）
 # - refresh・tree・sync が読むのは、役の名前と並べ方（role）・属性の名前（wake.REST）・起動方法のフィールド
 #   （start.parse）で、どれも流れではなく共有の読み取り。ノードの外の共有の置き場に出すまで外す
