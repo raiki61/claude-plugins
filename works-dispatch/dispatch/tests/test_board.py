@@ -1,6 +1,6 @@
 """持ち主の TODO のダッシュボード（docs/board.md・docs/specs/2026-12-05-goals-board-design.md の 5・6・8）: タスクの状態（A2A の 5 値）・
 目標の木と結んだタスクの木・「要対応」「AI が追っている物」「領域ごとのタスク」「完了」のセクション（射影の turn・tracking・areas・unsorted・done。
-ページでは「要対応」「すべて」の目標ごと・領域ごとのまとまりと「領域未設定」「完了」に描く。docs/specs/2026-12-06-board-look-design.md・
+ページでは「要対応」、「目標」の目標ごとのまとまり、「領域」の領域ごとのまとまりと「領域未設定」、「完了」に描く。docs/specs/2026-12-06-board-look-design.md・
 設計 10）・持ち主の問いと閉じた印・
 --settle・/text・待ち受けの Host の照合。ログは一時のフォルダの本物。"""
 
@@ -688,6 +688,17 @@ class Areas(unittest.TestCase):
         self.assertEqual(asks_of(got)[F]["area"], "仕組み")
         self.assertEqual(got["unsorted"], [])
 
+    def test_active_areas_stay_listed_without_moving_asks_and_carry_the_last_finished_one(self):
+        E, F = rid(1), rid(2)   # 毎日のレビューのような続けてやる仕事: その日のタスクが済んでも、領域は一覧から消えない（タスク fc2a90）
+        rows = GOALS + [area(R1, 1, title="毎日のレビュー", status="active"), area(R2, 2, title="畳んだ領域", status="archived"),
+                        ask(E, 8, title="昨日のレビュー"), area_link(1, 8.5, E, R1), delivered(rid(5), E, 9, []),
+                        ask(F, 10, title="今日のレビュー"), area_link(2, 10.5, F, R1), delivered(rid(6), F, 11, [])]
+        got = run(rows)
+        self.assertEqual([x["id"] for x in got["areas"]], [R1])   # 動いているタスクの無い archived の領域は出さない
+        self.assertEqual(got["areas"][0]["asks"], [])
+        self.assertEqual((got["areas"][0]["last_done"]["id"], got["areas"][0]["last_done"]["title"]), (F, "今日のレビュー"))   # 一番遅く閉じた物
+        self.assertIsNone(run(GOALS + [area(R1, 1, title="空の領域", status="active")])["areas"][0]["last_done"])
+
     def test_ai_goals_carry_their_done_when(self):
         got = run(GOALS + [goal(G5, 2, title="領域を入れる", source="ai", status="active", done_when="main に入る")])
         self.assertEqual(goal_in(got["tracking"]["goals"], G5)["done_when"], "main に入る")
@@ -1064,7 +1075,7 @@ class Server(unittest.TestCase):
 
 NODE = shutil.which("node")
 HARNESS = pathlib.Path(__file__).with_name("board_page.js")
-# ページの画面の言葉（docs/board.md の「画面の言葉」）。射影の turn は「要対応」、unsorted は「すべて」の最後の「領域未設定」、done は「完了」の
+# ページの画面の言葉（docs/board.md の「画面の言葉」）。射影の turn は「要対応」、unsorted は「領域」の最後の「領域未設定」、done は「完了」の
 # 表示に描く
 TURN_HEAD, UNSORTED_HEAD, DONE_HEAD, MORE = "要対応", "領域未設定", "完了", "さらに表示"
 STATE_LABELS = {"working": "進行中", "input_required": "回答待ち", "completed": "完了", "canceled": "中止", "failed": "失敗"}
@@ -1180,7 +1191,7 @@ class Page(unittest.TestCase):
             pos[head] = m.start() + (pos[UNSORTED_HEAD] if head == DONE_HEAD else 0)
             want = {TURN_HEAD: tn, UNSORTED_HEAD: 2, DONE_HEAD: self.data["done"]["total"]}[head]
             self.assertEqual(int(m.group(1)), want, head)   # 見出しに件数（「完了」は「領域未設定」より後の、完了の表示の見出し）
-        # 「すべて」の表示: あなたの目標・AI の目標を同じ並びに置き、最後に「領域未設定」（目標は「要対応」にも出るので最後の所）
+        # 「目標」の表示: あなたの目標・AI の目標を同じ並びに置き、その後の「領域」の表示の最後に「領域未設定」（目標は「要対応」にも出るので最後の所）
         goals_at = text.rfind(self.data["goals"][0]["title"])
         ai_at = text.rfind(self.data["tracking"]["goals"][0]["title"])
         self.assertLess(pos[TURN_HEAD], goals_at)
@@ -1188,7 +1199,7 @@ class Page(unittest.TestCase):
         self.assertLess(ai_at, pos[UNSORTED_HEAD])
         self.assertLess(pos[UNSORTED_HEAD], pos[DONE_HEAD])
 
-    def test_area_groups_come_after_the_ai_goals_and_before_unsorted(self):
+    def test_area_groups_come_in_the_areas_view_after_the_ai_goals_and_before_unsorted(self):
         rows = self.rows + [area(R1, 30, title="領域の題", summary="領域の要約", status="active"),
                             area_link(4, 30.5, self.ids["solo"], R1)]
         data = projected(rows, now=time.time(), read=self.read)
@@ -1200,6 +1211,19 @@ class Page(unittest.TestCase):
         self.assertLess(text.rfind(data["tracking"]["goals"][0]["title"]), area_at)
         self.assertLess(area_at, text.rfind(UNSORTED_HEAD))
         self.assertIn("領域の要約", text)
+        self.assertEqual(re.findall(r'data-tab="(\w+)"', html_writes(got, last_render(got)[0]))[-4:], ["turn", "goals", "areas", "done"])   # 上の帯に「領域」の表示
+        self.assertLess(text.rfind("領域の題"), text.rfind(data["done"]["items"][0]["title"]))   # 「領域」の表示は「完了」の表示の前
+
+    def test_an_area_without_moving_asks_shows_that_and_the_last_finished_ask(self):
+        rows = self.rows + [area(R1, 30, title="毎日のレビュー", status="active"), area_link(4, 30.5, self.ids["done"], R1)]
+        data = projected(rows, now=time.time(), read=self.read)
+        self.assertEqual((data["areas"][0]["asks"], data["areas"][0]["last_done"]["id"]), ([], self.ids["done"]))   # 下の前提
+        got = browse(data)
+        self.assertEqual(got["errors"], [])
+        _, text = last_render(got)
+        at = text.find("毎日のレビュー")   # 「領域」の表示の見出し（「完了」の表示の行にも領域の札で出るので、最初の所）
+        self.assertLess(at, text.find("動いているタスクは無い", at))
+        self.assertLess(text.find("動いているタスクは無い", at), text.find("完了のタスク", at))   # 最後に済んだタスクを領域の下に添える
 
     def test_ask_lines_show_state_title_company_and_the_short_receipt(self):
         got = browse(self.data)
@@ -1234,7 +1258,7 @@ class Page(unittest.TestCase):
     def test_the_first_view_is_the_inbox_when_something_waits_and_the_chosen_view_is_kept(self):
         self.assertEqual(browse(self.data)["body"]["view"], "turn")   # 要対応に物が在れば「要対応」から
         quiet = dict(self.data, turn={"asks": [], "goals": [], "promote": []})
-        self.assertEqual(browse(quiet)["body"]["view"], "all")   # 無ければ「すべて」から
+        self.assertEqual(browse(quiet)["body"]["view"], "goals")   # 無ければ「目標」から
         got = browse(self.data, storage={"works-dispatch-board:view": "done", "works-dispatch-board:owner": "ai"})
         self.assertEqual((got["body"]["view"], got["body"]["owner"]), ("done", "ai"))   # 覚えた表示と絞り込みで開く
         got = browse(self.data, storage={"works-dispatch-board:view": "nope"})
@@ -1252,7 +1276,7 @@ class Page(unittest.TestCase):
         got = browse(self.data)
         step, _ = last_render(got)
         h = html_writes(got, step)
-        titles = ["遠い期限の目標", "近い期限の目標", "過ぎた期限の目標"]   # order の順に「すべて」の表示に並ぶ（その後に AI の目標）
+        titles = ["遠い期限の目標", "近い期限の目標", "過ぎた期限の目標"]   # order の順に「目標」の表示に並ぶ（その後に AI の目標）
         starts = [h.rfind(t) for t in titles]
         self.assertTrue(all(s >= 0 for s in starts), starts)
         ends = starts[1:] + [h.find("AI の目標の題", starts[-1])]

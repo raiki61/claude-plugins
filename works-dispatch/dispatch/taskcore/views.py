@@ -8,8 +8,9 @@ from taskcore import goal as G
 from taskcore import area as A
 from taskcore import ledger, questions
 
-SCHEMA = 4   # ページに渡す JSON の形の版（4: 入力待ちのタスクの questions の各々に id・deliver・n・since・at・after・forgot。3 は目標なしの
-             # タスク single をやめ、領域ごとの areas と領域の無い unsorted。2 は設計 5 のセクション。1 は持ち主のタスクのカードと列）
+SCHEMA = 5   # ページに渡す JSON の形の版（5: areas に動いているタスクの無い active の領域も出し、各々に last_done。4 は入力待ちのタスクの
+             # questions の各々に id・deliver・n・since・at・after・forgot。3 は目標なしのタスク single をやめ、領域ごとの areas と領域の無い
+             # unsorted。2 は設計 5 のセクション。1 は持ち主のタスクのカードと列）
 TITLE_MAX = 80     # タスクの項目の短い題の字数
 DONE_LIMIT = 50    # 「完了」のセクションに送る件数（全件数は total で送り、ページが「さらに」を出す）
 DUE_DAYS = 7       # 「要対応」に出す持ち主の目標の期限（今日からこの日数以内か、過ぎた物）
@@ -235,8 +236,10 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=()):
     - areas（領域ごとのタスク。設計 10）: どの目標にも割り振られていないか、割り振った目標の一番上が閉じた（completed・retired）タスクの木の
       うち、木の状態（rollup）が完了・取り消しでないタスクを、ほかの完了・取り消しでないタスクの木（完了したタスクを挟んでも辿る）に入らない物を
       頭にして出す（自分は完了しても木の下が動いているタスクは、木の状態が完了でないので頭に出て、動いている下のタスクを木に付ける）。下の
-      タスクは木で付け、1 つのタスクは 1 度だけ出す。頭のタスクの領域（taskcore/area.ties を木で下へ広げた物）で束ね、頭を持つ領域だけを
-      領域の並び（order → 立てた順）で出す。束の中は更新の新しい順。
+      タスクは木で付け、1 つのタスクは 1 度だけ出す。頭のタスクの領域（taskcore/area.ties を木で下へ広げた物）で束ね、使っている（active）
+      領域は頭が無くても全部、もう使わない（archived）領域は頭を持つ物だけを、領域の並び（order → 立てた順）で出す（毎日のレビューのような
+      続けてやる仕事は、その日のタスクが済んでも領域の一覧から消えない。設計 10）。束の中は更新の新しい順。last_done は、その領域に
+      割り振ったタスクのうち木の状態が完了・取り消しの物で一番遅く閉じた物（タスクの項目に閉じた時刻の at を足した物。無ければ None）。
     - unsorted（領域未設定）: 上の頭のうち、どの領域にも割り振られていない物（領域を必須にする前のタスク。直すのは --area-link）。
     - done（完了）: 木の状態が完了・取り消しのタスク（木の全部が完了・取り消しになった物）と、completed・retired の目標。新しい順（タスクは木の中で
       一番遅く閉じた時刻）に DONE_LIMIT 件と、切る前の全件数（total）。
@@ -277,8 +280,14 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=()):
     for i in [i for i in live if i not in under] + live:   # 後ろの live は、互いの下に当たる輪で頭が無いときの逃げ（seen で 1 度だけ）
         if i not in seen:
             grouped.setdefault(area_of.get(i), []).append(asks.tree(i, None, seen))
-    by_area = [{"id": x["id"], "title": x["title"], "summary": x["summary"], "status": x["status"], "asks": grouped[x["id"]]}
-               for x in sorted(areas.values(), key=A.sort_key) if x["id"] in grouped]
+    last = {}   # 領域の id → その領域で一番遅く閉じたタスク（木の状態が完了・取り消しの物）
+    for i in tasks:
+        aid = area_of.get(i)
+        if aid and tree[i][0] in CLOSED and (aid not in last or G.stamp(tree[i][2]) > G.stamp(tree[last[aid]][2])):
+            last[aid] = i
+    by_area = [{"id": x["id"], "title": x["title"], "summary": x["summary"], "status": x["status"], "asks": grouped.get(x["id"], []),
+                "last_done": {**asks.entry(last[x["id"]]), "at": tree[last[x["id"]]][2]} if x["id"] in last else None}
+               for x in sorted(areas.values(), key=A.sort_key) if x["id"] in grouped or x["status"] == A.ACTIVE]
     tops = sorted((g for g in goals.values() if g["status"] in G.OPEN and not g["parent"]), key=G.sort_key)
     today = datetime.date.fromtimestamp(now)
     due = [g for g in goals.values() if g["source"] == G.OWNER and g["status"] in G.OPEN
