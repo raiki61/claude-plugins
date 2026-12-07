@@ -40,7 +40,8 @@ class Tokens(Env):
         text = open(path, encoding="utf-8").read()
         self.assertNotIn(value, text)
         self.assertIn(api_core._hash(value), text)
-        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        if os.name != "nt":   # Windows の chmod は読み取り専用の印しか持たず、0o600 は 0o666 と読める（POSIX の権限が無い）
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
         self.assertEqual(api_core.Tokens(path).who(value), {"name": "memoria", "scope": "owner"})
         self.assertIsNone(api_core.Tokens(path).who("wrong"))
         self.assertIsNone(api_core.Tokens(path).who(""))
@@ -83,7 +84,9 @@ class Reservations(Env):
     def test_starting_with_a_dead_pid_turns_failed(self):
         res = api_core.Reservations(os.path.join(self.tmp.name, "r"))
         res.create(TID, {"id": TID, "state": "starting", "pid": 2 ** 22 + 12345})
-        self.assertEqual(res.live(TID)["state"], "failed")
+        # Windows では処理が居るかを確かめない（os.kill は 0 を渡しても処理を止める）ので、居ない pid でも starting のまま
+        self.assertEqual(res.live(TID)["state"], "failed" if os.name != "nt" else "starting")
+        self.assertTrue(api_core.pid_alive(2 ** 22 + 12345, posix=False))
         res.create(TID2, {"id": TID2, "state": "starting", "pid": os.getpid()})
         self.assertEqual(res.live(TID2)["state"], "starting")
 

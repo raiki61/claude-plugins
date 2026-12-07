@@ -193,7 +193,7 @@ class Questions(unittest.TestCase):
                                                           ("confirm", "今日中に [severity: P2] の字を含む", "P1"),
                                                           ("choose", "急がない", "P2")])
         line = "- 止まっている [severity: P0] 担当者: 持ち主（価値で選ぶ）"
-        self.assertEqual(board.holder_at(line), (line.rindex("担当者"), "owner:choose"))
+        self.assertEqual(board.holder_at(line), (line.rindex("担当者"), "持ち主（価値で選ぶ）"))   # 札は書かれた字のまま（重大度の札を名前に入れない）
 
     def test_only_owner_holders_count_and_settled_closes_them(self):
         f1 = self.summary("d1.md", [{"question": "一", "holder": "owner:choose"}, {"question": "二", "holder": "owner:confirm"}])
@@ -1036,7 +1036,7 @@ class Server(unittest.TestCase):
         def text(i):
             self.asked.append(i)
             return b'{"id": "x"}' if i == A else None
-        snap = types.SimpleNamespace(fresh=lambda: (b'{"schema": 1}', 1), text=text)
+        snap = types.SimpleNamespace(fresh=lambda: (b'{"schema": 1}', 1), text=text, notifier=None)   # 通知の無いボード（/health が読む）
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), board.handler(snap, b"<html></html>"))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)

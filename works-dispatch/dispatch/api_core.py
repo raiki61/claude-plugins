@@ -159,7 +159,11 @@ def allowed(scope, need):
 
 # ---- 予約 ----
 
-def pid_alive(pid):
+def pid_alive(pid, posix=os.name != "nt"):
+    """その処理が居るか。Windows では確かめない（os.kill は 0 を渡しても処理を止める。nodes/tools._alive と同じ）ので、居るとみなす
+    （starting の予約を failed に倒さない側）。"""
+    if not posix:
+        return True
     try:
         os.kill(int(pid), 0)
     except ProcessLookupError:
