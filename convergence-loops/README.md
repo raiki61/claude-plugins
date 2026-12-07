@@ -177,6 +177,10 @@ Convergence means, for **2 consecutive rounds**, zero blockers, green CI, and ne
 - **It starts many subagents**. A few graders per round, and a few at the convergence gate. Not suited to light checks
 - **Round limits** (5 for review-loop, 4 for research-loop). Beyond that it stops as "did not converge" and hands the decision back to a human. Not cutting off silently takes priority
 
+## For developers
+
+What each file in `scripts/` is responsible for, and why the review-loop validator is split into an entry point (`review-record.py`) and 3 modules, is in `docs/scripts.md` (Japanese).
+
 ## License
 
 MIT.

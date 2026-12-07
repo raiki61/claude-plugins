@@ -20,9 +20,22 @@ root_module = "allow"
 path = "record_common"
 depends_on = []
 
+# review-record.py の中身を分けた 3 つの部品（分け方は docs/scripts.md）。向きは 表と述語 ← 検査・出力 ← 入口 の一方向。
+[[modules]]
+path = "review_rules"
+depends_on = ["record_common"]
+
+[[modules]]
+path = "review_checks"
+depends_on = ["record_common", "review_rules"]
+
+[[modules]]
+path = "review_report"
+depends_on = ["record_common", "review_rules"]
+
 [[modules]]
 path = "review-record"
-depends_on = ["record_common"]
+depends_on = ["record_common", "review_rules", "review_checks", "review_report"]
 
 [[modules]]
 path = "research-record"
