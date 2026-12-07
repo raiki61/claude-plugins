@@ -12,7 +12,11 @@ works-dispatch の機械窓口のツールとして、main に入れた後の合
   （main の run は後の push に替えられて取り消されることが多く、どの commit が赤にしたか 1 つに決まらないため）。
   赤の run の落ちた job がどれも、step を 1 つも走らせずに取り消された（cancelled）物なら、commit の範囲の代わりにそう書く（GitHub が
   ランナーを割り当てられずに job を落とした回で、commit の中身は試されていない。step の無い failure などが 1 本でも在れば範囲のまま。2026-11-04 の run 41853036922 は macOS の job 4 本が
-  "The job was not acquired by Runner" で段 0 のまま取り消され、run が赤になった。タスク b163a1）
+  "The job was not acquired by Runner" で段 0 のまま取り消され、run が赤になった。タスク b163a1）。その赤の後に、後の push の run が
+  まだ途中なら、その run の決着まで知らせない（後の run が赤の commit を含めて試すので、手は待つことだけ。main へ入れた後の合図で
+  呼ばれると、入れたばかりの commit の run は必ず途中なので、待てば済む赤をタスクにしていた。2026-12-07 の run 47784705804 は macOS の
+  job 3 本がランナー不足で取り消され、後の run 47927553556 が途中のうちにタスク 7c3b0f が回った）。後の run が決着しないまま
+  残る間（承認待ちなど）は黙り続けるが、GitHub は待ちの run を期限で落とすので、決着した後の合図で知らせる
 - 止まった定期: schedule の run の間隔（過去の schedule の run の間の、一番長い間）と 1 日を足した長さより、最後の schedule の run が古い。
   GitHub は動きの無いリポジトリの定期の workflow を 60 日で止める。schedule の run は別に引く（push の run が多いと読む数から外れる）。
   schedule の run が 1 件しか無い間は、間隔が分からないので見ない。workflow のファイルの on に schedule が無い物も見ない（定期の起動を
@@ -205,8 +209,9 @@ def fixed_by(run_id, sha, runner, root=ROOT):
 
 
 def findings(runner, now, root=ROOT):
-    """知らせる物の並び。1 件は {key, text, since, fixed}。fixed は、赤の run の番号を書いた後の main の commit の短い印（直し済み。
-    知らせない。無ければ None）。since は赤の件の最新の赤の run が決着した時刻（タスクが閉じた後に知らせ直すかの
+    """知らせる物の並び。1 件は {key, text, since, fixed, wait}。fixed は、赤の run の番号を書いた後の main の commit の短い印（直し済み。
+    知らせない。無ければ None）。wait は、落ちた job がどれもランナーの取り消し（unstarted_count）の赤の後に、まだ途中の run の
+    番号（その run の決着を待つ。知らせない。無ければ None）。fixed と wait は赤の件だけが持つ。since は赤の件の最新の赤の run が決着した時刻（タスクが閉じた後に知らせ直すかの
     見分け。始まった時刻で見ると、戻しの commit を push してすぐ結果報告し、その後に赤で決着した run を見落とす）で、ほかの件は None。
     gh を読めなければ RuntimeError。"""
     found = []
@@ -239,6 +244,9 @@ def findings(runner, now, root=ROOT):
                 raise
             except RuntimeError as e:   # job を読めないだけで赤の知らせは止めない（範囲は添えたまま、読めなかったと書く）
                 idle, span = 0, f"{span}（落ちた job を読めなかった: {e}）"
+            # ランナーの取り消しだけの赤の後に、後の push の run が途中なら、その run が赤の commit を含めて試す（手は待つことだけ）
+            wait = next((x["databaseId"] for x in runs if idle and x["status"] != "completed"
+                         and when(x["createdAt"]) > when(last["createdAt"])), None)
             if idle:
                 span = (f"落ちた job {idle} 本はどれも step を 1 つも走らせずに取り消された（GitHub がランナーを割り当てられなかったなど。"
                         f"commit の中身は試されていない）。gh run rerun {last['databaseId']} --failed で回し直すか、main の次の run が"
@@ -248,7 +256,7 @@ def findings(runner, now, root=ROOT):
                          f"知らせ直さない）")
             # 鍵は最後の緑で決める（赤の続いた run が読む数を超えても、同じ赤の続きを別の件と数えない）
             found.append({"key": f"{path}:red:{green['databaseId'] if green else 'never-green'}", "since": when(last.get("updatedAt") or last["createdAt"]),
-                          "fixed": fixed_by(last["databaseId"], last["headSha"], runner, root),
+                          "fixed": fixed_by(last["databaseId"], last["headSha"], runner, root), "wait": wait,
                           "text": f"{name}（{path}）が main で赤: run {last['databaseId']}（{last['conclusion']}・{last['event']}・"
                                   f"{last['createdAt']}）{last['url']}。{span}"})
         if hit := often(wf, runs, decided, runner, now):
@@ -395,7 +403,8 @@ def main(stdin=None, runner=run, now=None):
         return 1
     keys = {x["key"] for x in found}
     fixed = [x for x in found if x.get("fixed")]
-    found = [x for x in found if not x.get("fixed")]
+    waiting = [x for x in found if x.get("wait") and not x.get("fixed")]
+    found = [x for x in found if not x.get("fixed") and not x.get("wait")]
     # 知らせ済みの件は、タスクが開いている間は黙り、閉じた後は閉じた後に新しく決着した赤だけ知らせ直す（閉じた記録の無い件は、タスクに
     # なったかが分からないので知らせ直す）。開いている間も、一番新しいタスクを回してから REPEAT を過ぎたら知らせ直す（回した時刻の
     # 分からないタスクは、古いと決められないので黙る）。タスクに渡せなかった後（relay）は、渡せたタスクが積まれるまで知らせ直す
@@ -404,11 +413,13 @@ def main(stdin=None, runner=run, now=None):
     tell = [x for x in found if x["key"] not in told or late or relay
             or (not still and (closed_at is None or (x["since"] is not None and x["since"] > closed_at)))]
     if not tell:
-        wait = f"。{max(sent) + REPEAT:%Y-%m-%d %H:%M} UTC を過ぎても続けば知らせ直す" if sent else ""
-        print("知らせる物は無い" + (f"（{len(found)} 件は知らせ済みで、" + (f"そのタスクが開いている{wait}）" if still else
+        until = f"。{max(sent) + REPEAT:%Y-%m-%d %H:%M} UTC を過ぎても続けば知らせ直す" if sent else ""
+        print("知らせる物は無い" + (f"（{len(found)} 件は知らせ済みで、" + (f"そのタスクが開いている{until}）" if still else
                                                                  "そのタスクが閉じた後に新しく決着した赤は無い）") if found else "")
               + "".join(f"（赤の run を直し済みとみた: commit {x['fixed']} がその run の番号を書いている。次の run が決着するまで知らせない）"
-                        for x in fixed))
+                        for x in fixed)
+              + "".join(f"（落ちた job がどれもランナーの取り消しの赤の後に、run {x['wait']} が途中。その run の決着まで知らせない）"
+                        for x in waiting))
         if not dry:
             save_state(state_path, told & keys)   # 直った件は忘れる（また壊れたら知らせ直す）
         return 0
