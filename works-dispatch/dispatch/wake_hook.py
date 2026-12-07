@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """待ち受けのフック（タスク番号の設計 docs/specs/2026-10-17-reception-design.md の 3・4 章。仕組みは nodes/wake.py）。
-窓に /clear と /compact を打つ部品は wake_window.py、compact と keepalive の判断と compact の区切りの回は wake_compact.py に分けた
+窓に /clear と /compact を打つ部品は wake_window.py、compact と keepalive の判断と compact の区切りの回は wake_compact.py、
+子のタスクの返事待ちと回答待ちの輪を読む部品は wake_knot.py、dispatch.py を切り離して走らせる回は wake_spawn.py に分けた
 （分けた形は docs/internals.md の「待ち受けのモジュール」）。
 
 - Stop と SessionStart（asyncRewake）: 部署と窓口の会話で、タスクと結果報告の知らせを待ち、来たら会話を再開させる。順番待ちの次の 1 件を
@@ -96,6 +97,8 @@ try:
     from wake_window import MOVED, NOT_CLEARED_BACKGROUND, clear_now, compact_now, still_since, talk_window  # noqa: E402
     from wake_compact import (CONSULT_TEXT, compact_judge, compact_log, compact_turn, forced_buy, forced_line,  # noqa: E402
                               keepalive_plan, warm_log)
+    from wake_knot import knot, open_children  # noqa: E402
+    from wake_spawn import DISPATCH_PY, UntieError, restart_first, retire_later, untie  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # 待ち受けは裏で走るので、古い Python（tomllib の無い 3.10 以前）でも会話を止めない。知らせは止まる前のフック
     # （orders.py stop）が会話ごとに 1 回出す
@@ -270,42 +273,7 @@ def watch_vacant(got, err, h=term, me=lambda: chat.host()[0], attrs_of=_attrs, n
         pause(wake.POLL)
 
 
-DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
 RUN = " ".join(shlex.quote(pathlib.Path(x).as_posix()) for x in (sys.executable, DISPATCH_PY))   # roster.RUN と同じ字
-RETIRES = "retires"   # 受信箱の下の、--retire を走らせた出力の置き場
-MOVES = "moves"   # 受信箱の下の、--move を走らせた出力の置き場（limit_hook.py と同じ）
-
-
-def _run_logged(argv, folder, label, cwd, spawn, now, detach):
-    """argv を会話から切り離して走らせ、出力を folder/<label の英数字>-<秒>.log に残す（detach が既定の None なら、POSIX で本物の Popen のとき
-    detached の殻で走らせ、終わりの値を .done に書く）。(出力のファイル, 終わりを見る口〔殻なら _DoneFile、そうでなければ spawn の返り値〕)。
-    走らせられなければ OSError。"""
-    out = os.path.join(folder, f"{''.join(c for c in label if c.isalnum())}-{int(now())}.log")
-    detach = os.name != "nt" and spawn is subprocess.Popen if detach is None else detach
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    if detach:
-        done = out[:-len(".log")] + ".done"
-        spawn(wake.detached(argv, out, done), cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-              stderr=subprocess.DEVNULL, start_new_session=True).wait()
-        return out, _DoneFile(done)
-    with open(out, "w", encoding="utf-8") as f:
-        return out, spawn(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
-
-
-def retire_later(got, attrs, spawn=subprocess.Popen, now=time.time, detach=None):
-    """終わりと印した畳む部署（--done）の印を外し、dispatch.py --retire <会社/部署> を会話から切り離して裏で走らせる。走らせたら True。
-    走らせられなければ、残った訳を属性に書いて False（印は外したまま。打ち直しはしない）。detach（既定は POSIX で本物の Popen のとき）
-    なら detached の殻で走らせ、終わりの値を .done に書く（0 でなければ --tree と --todo が出す。health.py）。"""
-    name = attrs["name"]
-    argv = ([sys.executable, "-u", DISPATCH_PY, "--retire", f"{got['company']}/{name}"]
-            + (["--config", attrs["config"]] if attrs.get("config") else []))
-    provision.mark(got["cwd"], got["root"], {wake.FINISHED: None}, gitx)
-    try:
-        _run_logged(argv, os.path.join(got["inbox"], RETIRES), name, got["root"], spawn, now, detach)
-    except OSError as e:
-        provision.mark(got["cwd"], got["root"], {wake.RETIRE_KEPT: f"--retire を走らせられなかった（{e}）"}, gitx)
-        return False
-    return True
 
 
 # 会話の始まり（SessionStart）のうち、会話が空で始まった物（source）。ほかの始まり（resume・compact）は前の会話を持っている
@@ -369,36 +337,6 @@ def again_text(attrs, run):
             f"{boss} へ返す（足りない項目はコマンドが教える）。")
 
 
-def open_children(got, attrs, records=None, read=None):
-    """この部署が出して、まだ閉じていないタスク番号の並び。数えるのは、タスクの行の from が部署（今の名前か前の名前で、場所が部署の
-    作業場の中）で、今の会話が出した物（前の会話が残した古い行で順番待ちを止めない）。今の会話が出した物とは、会話の id（got の
-    session か、属性 company.session）が同じ物と、今の会話が始まった後に出した物。始まりは、今のタスク（company.ask）を渡した時から、
-    空にしないまま渡した（handed の kept）タスクを前へたどった、最初のタスクを渡した時（子の返事を待つ間も次のタスクを前の会話のまま渡すので、
-    次のタスクの結果報告で空にすると、子の返事を受ける会話が黙って居なくなる。compact・resume で会話の id が替わっても、時刻で数え落とさない。
-    会話の id の無い古い版の行も時刻で数える）。閉じたとみるのは、待ち受けが読み終えた所（read。省けばログの全部）までに、
-    その番号への結果報告・中止・回して閉じる、の行が在る物（返事の知らせを会話が受ける前に空にしない）。"""
-    root = _root_of(got["cwd"])
-    names = {attrs.get("name"), *gitx.former_names(attrs)} - {None}
-    talk = got.get("session") or attrs.get("session")
-    rows = deliver.records(got["inbox"]) if records is None else records
-    seen = rows if read is None else read
-    # 渡し直し（again）は受けた時を動かさない（unseen）
-    handed = [r for r in rows if r.get("kind") == "handed" and not r.get("again")
-              and filex.inside(r.get("place") or "", root)]
-    first = max((i for i, r in enumerate(handed) if r.get("id") == attrs.get("ask")), default=None)
-    while first and handed[first].get("kept"):
-        first -= 1
-    since = 0 if first is None else handed[first].get("at") or 0
-
-    def ours(sender, at):
-        said = sender.get("session")
-        return bool(said and said == talk) or at >= since
-    mine = {r["id"] for r in rows if r.get("kind") == "ask" and r.get("id")
-            and (r.get("from") or {}).get("name") in names and ours(r.get("from") or {}, r.get("at") or 0)
-            and filex.inside((r.get("from") or {}).get("place") or "", root)}
-    return sorted(mine - deliver.closed_ids(seen))
-
-
 def _read_part(got):
     """ログのうち、この場所の待ち受けが読み終えた所（wake の pos）までの行。読めなければ None（全部を読んだと見る）。"""
     pos = wake.read_pos(got["inbox"], got["place"])
@@ -414,139 +352,10 @@ def _read_part(got):
     return read.rows
 
 
-TAKES = "takes"   # 受信箱の下の、輪をほどく --take を走らせた出力の置き場
 RESUMED = "resumed"   # ログの種類: 人の文で回答待ちの印が外れた（id は回答待ちだったタスク）
-KNOT = "knot"     # ログの種類: 回答待ちの輪を見つけ、輪のタスクを --take で回した（chain に輪の部署の名前、edges に輪のタスク）
 
 
 UNTIE_TRIES = 3   # 1 つの待ち受けが同じ輪のタスクを回す回数の上限（最初の回を含む。--take が 0 以外で終わったときだけ回し直す）
-
-
-def _root_of(path):
-    return os.path.realpath(gitx.toplevel(path) or path)
-
-
-def blocked(attrs, inbox, place):
-    """部署がターンを終えて（待ち受けが動いている）、順番待ちを渡さずに止まっているか: 受けたタスクを結果報告していない。結果報告し終えた
-    fresh の部署は、子のタスクの返事を待って空にしない間も、順番待ちを前の会話のまま渡すので、止まっていると見ない。"""
-    return bool(wake.pending(attrs)) and wake.watching(inbox, place)
-
-
-def queued_children(children, records):
-    """子のタスクのうち、宛先の部署の順番待ちに積まれたまま（まだ渡っていない）物の並び [(子の番号, 宛先の部署の場所)]。宛先はログの
-    その番号の最後のタスクの行の to.path（--take で回し直されたら、回した先）。"""
-    out = []
-    for c in children:
-        dest = next(((r.get("to") or {}).get("path") for r in reversed(records)
-                     if r.get("kind") == "ask" and r.get("id") == c and isinstance(r.get("to"), dict)), None)
-        common, place = (gitx.common_dir(dest), gitx.git_dir(dest)) if dest and os.path.isdir(dest) else (None, None)
-        if not common or not place:
-            continue
-        inbox = deliver.inbox_of(common)
-        item = wake.find(inbox, c)
-        if item and os.path.dirname(item["path"]) == wake.queue_dir(inbox, place):
-            out.append((c, _root_of(dest)))
-    return out
-
-
-def knot(got, attrs, children, records=None):
-    """この部署が渡さずに止まっている間に、回答待ちが輪になっているか。輪なら、ほどく 1 つの輪のタスクの並び [(タスク番号, 頼んだ部署の名前,
-    積まれた部署の名前, 積まれた部署の場所)]（先頭がほどくタスク）、輪でなければ None。
-    たどるのは「止まっている部署（blocked）が出して返事の来ていないタスクが、ほかの部署の順番待ちに積まれたまま」の線だけ。会社を
-    またぐタスクも、タスクの行の宛先の場所からその会社の受信箱を読んでたどる。children はこの部署の子のタスク（open_children）。
-    ほどくタスクは、この部署からたどれて、この部署へ戻れる部署どうしの線（輪に載る線）のうちタスク番号の一番小さい物（一番古く出された
-    物）。輪がいくつ重なっていても、その輪のどの部署から見ても同じ線の集まりなので、どの待ち受けが見つけても同じタスクを選ぶ。"""
-    here = _root_of(got["cwd"])
-    rows = deliver.records(got["inbox"]) if records is None else records
-    names, todo = {here: attrs.get("name") or here}, [here]
-    out_of = {here: queued_children(children, rows)}
-    while todo:
-        node = todo.pop(0)
-        for _, dest in out_of[node]:
-            if dest in names:
-                continue
-            a = gitx.worktree_attrs(dest)
-            common, place = gitx.common_dir(dest), gitx.git_dir(dest)
-            if not common or not place or not a.get("role"):
-                continue
-            inbox = deliver.inbox_of(common)
-            if not blocked(a, inbox, place):
-                continue
-            names[dest] = a.get("name") or dest
-            out_of[dest] = queued_children(open_children({"cwd": dest, "inbox": inbox}, a), deliver.records(inbox))
-            todo.append(dest)
-    lines = [(c, node, dest) for node, outs in out_of.items() for c, dest in outs if dest in out_of]
-    back, grew = {here}, True   # この部署へ戻れる部署（たどった部署はどれもこの部署から行ける）
-    while grew:
-        grew = False
-        for _, node, dest in lines:
-            if dest in back and node not in back:
-                back.add(node)
-                grew = True
-    ring = [x for x in lines if x[1] in back and x[2] in back]
-    if not ring:
-        return None
-    first = min(ring)
-    came, todo = {first[2]: None}, [first[2]]   # ほどく線の先から元へ戻る道（輪の残り）
-    while todo and first[1] not in came:
-        node = todo.pop(0)
-        for x in ring:
-            if x[1] == node and x[2] not in came:
-                came[x[2]] = x
-                todo.append(x[2])
-    path, cur = [], first[1]
-    while came.get(cur):
-        path.append(came[cur])
-        cur = came[cur][1]
-    return [(c, names[node], names[dest], dest) for c, node, dest in [first] + path[::-1]]
-
-
-class UntieError(Exception):
-    """untie が回す先（会社と既定の役）を決められない。訳は待ち受けがログに残す（loose）。"""
-
-
-def untie(got, edges, spawn=subprocess.Popen, now=time.time, detach=None, env=os.environ):
-    """回答待ちの輪（knot の返り）をほどく: 先頭のタスクを、積まれた部署の会社に、積まれた部署の受け持ちの名前を付けた作業の部署を
-    立てて、dispatch.py --take <タスク番号> --ask <会社>/<既定の役> --task <受け持ち>：<タスク番号の末尾> --branch work/ask-<タスク番号の末尾> で回す
-    （ブランチ名は、在るブランチとぶつかれば gitx.ask_branch の次の候補）
-    （段取りが手で打っていた物。タスク番号と依頼元はそのまま）。会社と既定の役は、積まれた部署の会社の会社の形から読み、--take は
-    その会社の代表の clone で打つ（回すタスクの本文の写しをその会社の受信箱に置く）。会話から切り離して走らせ、終わりを待たない
-    （--take は herdr を読んで部署を立てる。取り合いは --take が順番待ちのファイルを消す所で 1 つに決まる）。出力は輪を見つけた部署の
-    受信箱の takes/ に残し、ログに kind knot の行を足す。走らせたら (回したタスク番号, 終わりを見る口〔poll で終わりの値。まだなら None〕)、
-    走らせられなければ None。
-    会社の形を読めない・既定の役が会社の形に無いときは、回さずに UntieError を投げる。"""
-    ask_id, _, owner, where = edges[0]
-    attrs = gitx.worktree_attrs(got["cwd"])
-    common = gitx.common_dir(where)
-    root = gitx.root_of(common) if common else got["root"]
-    try:
-        info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), env)), gitx)
-        if info.get("problems"):
-            raise ValueError("; ".join(info["problems"]))
-        company = tree.company_name(root, info)
-        crew, why = role.default(role.load(info["path"], info["text"]), role.DEFAULT)
-    except Exception as e:
-        # 前は場所の名前の会社と既定の役（作業）に倒して回し、役の名前を英語で書いた会社では役の無い部署を立てえた
-        raise UntieError(f"{root} の会社の形を読めない（{type(e).__name__}: {e}）") from e
-    if why:
-        raise UntieError(why)
-    chain = [edges[0][1]] + [e[2] for e in edges]
-    note = (f"（待ち受けが回したタスク: 部署どうしが互いに出したタスクの返事を待ち、順番待ちが渡らない輪になっていた（{' → '.join(chain)}。"
-            f"矢印は、左の部署が出したタスクが右の部署の順番待ちに積まれたまま）。止まらないよう、このタスクを {owner} の順番待ちから"
-            f"取り出し、タスク番号と依頼元はそのままに{crew}の部署で受ける。受け持ちは {owner}。）")
-    tail = ask_id[-6:]
-    # ブランチ名はタスクの部署の既定と同じ選び方（在るブランチとぶつかれば次の候補。my_notes のタスク e77306）
-    argv = ([sys.executable, "-u", DISPATCH_PY, "--take", ask_id, "--ask", f"{company}/{crew}", "--task", f"{owner}：{tail}",
-             "--branch", gitx.ask_branch(tail, gitx.branch_names(root)), "--text", note] + (["--config", attrs["config"]] if attrs.get("config") else []))
-    try:   # 会話の処理が止まっても --take を止めない（restart_first と同じ殻）
-        out, waiter = _run_logged(argv, os.path.join(got["inbox"], TAKES), ask_id, root, spawn, now, detach)
-    except OSError:
-        return None
-    deliver.log(got["inbox"], {"id": ask_id, "kind": KNOT, "at": now(), "place": got["cwd"], "session": got["session"],
-                               "chain": chain, "edges": [e[0] for e in edges], "out": out,
-                               "detail": f"回答待ちの輪（{' → '.join(chain)}）をほどくため、タスク番号 {ask_id} を {owner} の順番待ちから"
-                                         f"{company} の{crew}の部署へ回す"})
-    return ask_id, waiter
 
 
 def must_clear(payload, attrs):
@@ -715,52 +524,6 @@ def restart_due(got, payload, attrs, key_of=role_hook.launch_key, at_rest=False,
     return key if early_of(got, attrs) else None
 
 
-def restart_first(got, key, spawn=subprocess.Popen, now=time.time, pause=time.sleep, parent=os.getppid, detach=None):
-    """dispatch.py --move <会社/部署> --if-changed を会話から切り離して走らせ、終わるまで待つ。--move がこの会話を止めて起動し直したら
-    True（新しい会話の待ち受けがタスクを渡す）。止めずに終わったら（起動し直さない・起動できない）、印を外して今の値を
-    company.restart-kept に残し、False（この会話にタスクを渡す。前の model・effort のまま受ける）。--move が今は起動し直さない
-    （wake.NOT_NOW。ターンの途中・打ちかけの字）で終わったときは今の値を残さない（次の区切りでまた試す）。待つ間も印の更新の時刻を進め、
-    会話の処理が替わる（止められた）か待ち受けが替わったら True。detach（既定は POSIX で本物の Popen のとき）なら detached の殻で
-    走らせ、殻の書く終わりの値のファイルで終わりを見る（--move は前の会話を止めても走り続け、起動し直すか、起動できなければ訳をログに書く）。"""
-    attrs = gitx.worktree_attrs(got["cwd"])
-    name = attrs["name"]
-    argv = ([sys.executable, "-u", DISPATCH_PY, "--move", f"{got['company']}/{name}", "--if-changed"]
-            + (["--config", attrs["config"]] if attrs.get("config") else []))   # -u: 途中で止まっても、そこまでの出力を残す
-    provision.mark(got["cwd"], got["root"], {wake.RESTARTING: got["session"]}, gitx)
-    token = (wake.read_mark(got["inbox"], got["place"]) or {}).get("token")
-    try:
-        _, proc = _run_logged(argv, os.path.join(got["inbox"], MOVES), name, got["cwd"], spawn, now, detach)
-    except OSError:
-        proc = None
-    while proc is not None and proc.poll() is None:
-        if parent() != got["owner"] or (wake.read_mark(got["inbox"], got["place"]) or {}).get("token") != token:
-            return True
-        wake.touch_mark(got["inbox"], got["place"])
-        pause(wake.POLL)
-    if not gitx.worktree_attrs(got["cwd"]).get(wake.RESTARTING):
-        return True   # --move が前の会話を止めた
-    # 今は起動し直さない（ターンの途中・打ちかけの字）で終わったなら、今の値を残さない（次の区切りで試し直す）
-    later = proc is not None and proc.poll() == wake.NOT_NOW
-    provision.mark(got["cwd"], got["root"], {wake.RESTARTING: None, **({} if later else {wake.RESTART_KEPT: key})}, gitx)
-    return False
-
-
-class _DoneFile:
-    """切り離して走らせたコマンドの終わりを、殻が書く終わりの値のファイルで見る（Popen の poll と同じ形。数でない値は 1）。"""
-
-    def __init__(self, path):
-        self.path = path
-
-    def poll(self):
-        try:
-            text = pathlib.Path(self.path).read_text(encoding="utf-8").strip()
-        except OSError:
-            return None
-        if not text:
-            return None   # 殻が書いている途中
-        return int(text) if text.isdigit() else 1
-
-
 # 待ち受けが回答待ちのタスクを保留にした訳（ログの waiting の行の auto）
 AUTO_PARK = "回答待ちの間に順番待ちに次のタスクが来た"
 
@@ -847,7 +610,7 @@ def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: cha
             if not edges:
                 return
             tries = untied.get(edges[0][0], [])
-            # 終わりは _run_logged の口で見る（殻の .done は POSIX でだけ書かれる。Windows は Popen の poll）
+            # 終わりは wake_spawn._run_logged の口で見る（殻の .done は POSIX でだけ書かれる。Windows は Popen の poll）
             if tries and (len(tries) >= UNTIE_TRIES or tries[-1] and tries[-1].poll() in (None, 0)):
                 return
         except Exception as e:

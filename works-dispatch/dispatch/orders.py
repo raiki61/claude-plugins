@@ -363,7 +363,7 @@ def _ask(a, ports, cwd, task, sent, goal=None):
              **({"assignee": a.assignee} if getattr(a, "assignee", None) else {}),
              **({"via": a.via} if getattr(a, "via", None) else {})}
     # 依頼元の場所は、頼んだ会話の部署の場所（here）。打った場所（cwd）を書くと、部署の会話がシェルで本社へ移って打ったタスクを、
-    # --done と Stop フックが部署の出したタスクと見ず（asked_here・wake_hook.open_children）、返事を待たずに畳めた
+    # --done と Stop フックが部署の出したタスクと見ず（asked_here・wake_knot.open_children）、返事を待たずに畳めた
     origin = {"name": name, "account": account, "session": boss["boss-session"], "place": here}
     where = f"{company['name']}/{(dept or {}).get('attrs', {}).get('name') or role}"
     if (the_role or {}).get("machine"):
