@@ -6775,7 +6775,7 @@ CM = "attention/scripts/lib/changemap.py"
 _s = importlib.util.spec_from_file_location("changemap", root / CM); cm = importlib.util.module_from_spec(_s); _s.loader.exec_module(cm)
 lang = cm.lang_tag("a.py").replace(cm.fence_lang("a.py"), "X")   # 枠の見出しの（言語名 X）。X は highlight.js の名前の置き場
 assert lang != cm.lang_tag("a.py") and "X" in lang, lang
-open_env = re.search(r'^OPEN_ENV = "([^"]+)"', (root / "attention/scripts/lib/catchup_html.py").read_text(encoding="utf-8"), re.M).group(1)
+open_env = re.search(r'^OPEN_ENV = "([^"]+)"', (root / "attention/scripts/lib/vscode_view.py").read_text(encoding="utf-8"), re.M).group(1)
 assert (root / "attention/scripts/figure-check.py").is_file()
 for word, files in [(spoken("飛び先", CM), frames), ("figure-check.py", frames), (lang, frames), (spoken("取り込み先", CU), others),
                     (spoken("上に積む", CU), others), (spoken("依頼先の候補", CU), others), (spoken("私の痕跡以降に変わった file", CU), others),
