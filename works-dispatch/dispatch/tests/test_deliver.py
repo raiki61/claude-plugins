@@ -26,6 +26,7 @@ import roster
 import retire
 import wake_hook
 import wake_compact
+import installed
 from nodes import deliver, provision, role, wake
 from taskcore import ledger
 from nodes import tree as nodes_tree
@@ -1694,7 +1695,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("決め手", payload["items"])
         self.assertTrue(payload["summary"].startswith("## 結論\n直した。"))
         # 会社の側の台本は版を表示に使う（3c9a61）。版の番号は無く、置き場の外（この試験）では None（docs/adr/0078）
-        self.assertEqual(payload["version"], orders.own_version())
+        self.assertEqual(payload["version"], installed.plugin_version())
         pathlib.Path(summary).write_text(GOOD.replace("open = []", '[[open]]\nquestion = "写しは reference/spec.md"'), encoding="utf-8")
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 0, out)
@@ -2014,14 +2015,14 @@ class OwnVersion(unittest.TestCase):
         return root
 
     def test_in_the_cache_the_version_is_the_folder_name(self):
-        self.assertEqual(orders.own_version(self.put("cache", "raiki61", "works-dispatch", "0123456789ab")), "0123456789ab")
+        self.assertEqual(installed.plugin_version(self.put("cache", "raiki61", "works-dispatch", "0123456789ab")), "0123456789ab")
 
     def test_outside_the_cache_there_is_no_version(self):
-        self.assertIsNone(orders.own_version(self.put("src", "claude-plugins", "works-dispatch")))
-        self.assertIsNone(orders.own_version(self.put("cache", "works-dispatch", "0123456789ab")))   # 1 段浅い所は置き場でない
+        self.assertIsNone(installed.plugin_version(self.put("src", "claude-plugins", "works-dispatch")))
+        self.assertIsNone(installed.plugin_version(self.put("cache", "works-dispatch", "0123456789ab")))   # 1 段浅い所は置き場でない
 
     def test_a_written_version_wins(self):
-        self.assertEqual(orders.own_version(self.put("cache", "raiki61", "works-dispatch", "0123456789ab", version="1.2.3")), "1.2.3")
+        self.assertEqual(installed.plugin_version(self.put("cache", "raiki61", "works-dispatch", "0123456789ab", version="1.2.3")), "1.2.3")
 
 
 if __name__ == "__main__":

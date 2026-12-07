@@ -744,11 +744,6 @@ def typed(screen):
     return " ".join(" ".join(x for _, x in rows[rules[-2] + 1:rules[-1]]).split()).lstrip("❯").strip()
 
 
-def ready(screen):
-    """会話の画面が字を受けられる形か（入力フィールドが出ている）。"""
-    return input_box(screen) is not None
-
-
 # ---- フックの入出力（Claude Code のフックが標準入力に渡す JSON と、会話に字を足す答えの形） ----
 
 def event(payload):

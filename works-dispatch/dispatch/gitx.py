@@ -572,11 +572,6 @@ def subjects(cwd, a, b, runner=_default_runner):
     return _must(["git", "-C", cwd, "log", "--format=%h %s", f"{a}..{b}"], runner).splitlines()
 
 
-def commits_touching(cwd, path, since=None, runner=_default_runner):
-    """path（cwd からの相対）を変えた commit の id を新しい順に。since を渡せば since..HEAD の中だけ。読めなければ GitError。"""
-    return _must(["git", "-C", cwd, "log", "--format=%H", *([f"{since}..HEAD"] if since else []), "--", path], runner).split()
-
-
 def changed_paths(cwd, since, path, runner=_default_runner):
     """since から HEAD までに変わった、path（cwd からの相対）の下のファイルの並び（リポジトリのルートからの相対）。読めなければ GitError。
     ASCII でない名前も引用符で囲まずに出させ、名前の付け替えは前の名前も出す（持ち主の設定 core.quotePath・diff.renames に依らない）。"""

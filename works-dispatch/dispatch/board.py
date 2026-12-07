@@ -34,6 +34,7 @@ import urllib.parse
 import urllib.request
 
 import api_core
+import installed
 import mdview
 import notify
 import todo
@@ -159,20 +160,6 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, "templates", "board.html")
 LOG = "~/.cache/works-dispatch/board.log"
-
-
-def version(root=None):
-    """動いているボードの版。plugin.json の version、無ければ入った置き場のフォルダの名前（版の付かないプラグインは commit の SHA の
-    フォルダに入る。orders.own_version と同じ読み方）。同じ版かを等しさで比べるだけなので、SHA でよい。"""
-    root = root or os.path.dirname(HERE)
-    try:
-        with open(os.path.join(root, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
-            got = json.load(f).get("version")
-    except (OSError, ValueError, AttributeError):
-        got = None
-    if got:
-        return got
-    return os.path.basename(root) if os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(root)))) == "cache" else None
 
 
 def read_view(starts, common_dir):
@@ -462,7 +449,7 @@ def handler(snap, page, api=None):
                 return self._send(200, "application/json; charset=utf-8", snap.fresh()[0])
             if path == "/health":
                 return self._send(200, "application/json; charset=utf-8",
-                                  json.dumps({"app": APP, "version": version(), "pid": os.getpid(), "cwd": os.getcwd(),
+                                  json.dumps({"app": APP, "version": installed.plugin_version(), "pid": os.getpid(), "cwd": os.getcwd(),
                                               "notify": snap.notifier.state() if snap.notifier is not None else {"enabled": False}},
                                              ensure_ascii=False).encode("utf-8"))
             if path == "/events":
@@ -565,7 +552,7 @@ def serve(a, ports, cwd, api=None):
             return 1
         info = None
     if info:
-        mine = version()
+        mine = installed.plugin_version()
         print(f"もう動いている: {url}（pid {info.get('pid')}・版 {info.get('version')}・場所 {info.get('cwd')}）"
               + (f"。この版は {mine} なので、--restart を付けて打てば入れ替える" if info.get("version") != mine else ""))
         return 0

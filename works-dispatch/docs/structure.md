@@ -1,0 +1,207 @@
+# works-dispatch の構成図と、新しいファイルを置く場所
+
+works-dispatch の `dispatch/` の下の、どのファイルが何を持ち、何を読むか（import するか）を 1 か所にまとめた物。次にファイルを足す・直す人（文脈の無い部署の会話でもよい）が、迷わずに持ち主のファイルと置き場を見つけるために読む。
+層ごとの細かい決まりは [internals.md](internals.md) の「形（ノードと外への口）」に、ファイルの分け方は同じファイルの「モジュールの分け方」に在る。ここは地図と置き場の決まりだけで、それらを写さない。
+向きの正本は [tach.toml](../tach.toml)（各モジュールの段と `depends_on`）。パスは特に書かない限り `dispatch/` の下。
+
+## 構成図
+
+import の向きは上から下だけで、tach が見る（段 N のモジュールは、段 N より下のモジュールだけを import する。循環は禁止）。
+
+```
+入口（フックとコマンド）  dispatch.py  *_hook.py  orders.py(Stop)  limits_entry.py  mcp_stdio.py
+   │
+   ▼
+流れ（入口から分けた、コマンドごとの回）  landing  deliver 系  move  reorg ...      待ち受けの部品  wake_*
+   │            │
+   │            └──────────────▶ 共有の部品  windows  wiring  roster  health  mdview ...
+   ▼                                  │
+ノード  nodes/*（1 つの仕事を JSON の入出力で持つ。ノードどうし・流れは import しない）
+   │                                  │
+   ▼                                  ▼
+外への口  ports（束ね役）  herdr  claudex  gitx  ghx  tierx  rentx  vscode
+   │
+   ▼
+下回り  filex  jsonio  config  known_keys  installed
+
+タスク管理の芯  taskcore/（芯の外を何も読まない。流れとノードが読む）
+写し  vendor/（ほかの場所の正本の写し。claude_auth と multi_account だけが tach の対象）
+流れの外のツール  limits  activity  terms ...（どの層にも入れない任意のツール）
+```
+
+守る向きは 3 つ。
+
+- ノードは、ほかのノードも流れも import しない（チェック D3。ただし今は借りている 5 件が既知の例外で、増やさない）。
+- 外への口は、`dispatch/` の中のほかのファイルを何も読まない（口どうしの例外は `ports.py` が束ねる側だけ）。
+- 芯は芯の外を何も読まない。
+
+段の数字（tach.toml の並び）は直す度に変わるので、ここには書かない。調べるときは tach.toml を見る。
+
+## ファイルの一覧（役目ごと）
+
+どのモジュールも 1 回だけ載せる。
+
+### 入口（フックとコマンド）
+
+`hooks/hooks.json` が起動するファイルと、使う側が直に打つファイル。パスは替えず、中身は分けて持たせる（internals.md の「モジュールの分け方」）。
+
+- `dispatch.py` — コマンドの入口。自分の番の PR ごとに作業場を用意して Claude Code を起動し、`/catchup` を送る流れの本体と、各コマンドの振り分け。
+- `orders.py` — 依頼（`--ask`）の流れ。Stop フックの判定（`stop_hook`）もここに在り、`hooks.json` が起動する。
+- `wake_hook.py` — 待ち受けのフック。会話のターンの終わりに、タスクと知らせを届ける・会話を空にする・起動し直すを決める。
+- `role_hook.py` — SessionStart のフック。部署か本社の窓口の会話に、役の本文を指示として足す。
+- `limit_hook.py` — StopFailure のフック。always の部署の会話が使用上限で止まったら、ほかのアカウントで起動し直す。
+- `refresh_hook.py` — Stop のフック（裏で走る）。古い版のプラグインで動く会話の窓に `/reload-plugins` を打つ（中身は `nodes/refresh.py`）。
+- `shape_hook.py` — Stop のフック（裏で走る）。会社の形が替わっていたら、その会社の部署の属性と herdr の表示を揃え直す。
+- `limits_entry.py` — herdr のタブバーが呼ぶ、版に依らない入口。今入っている版の `limits.py` を起動する。
+- `mcp_stdio.py` — MCP の stdio のサーバー（`dispatch.py --mcp`）。
+
+### 流れ（入口から分けた、コマンドごとの回）
+
+`dispatch.py` や `orders.py` の流れを、変わる理由ごとに分けたファイル。どのノードをどの順に呼ぶかを持つ。ノードはこれらを import しない（チェック D3 の `UPWARD`）。
+
+- `catchups.py` — PR と issue を開く回（`--pr`・`--issue` と、引数なしの一覧）。
+- `catchup_depts.py` — 一覧の回で、部署の作業場を扱う部品（窓を閉じる・スレッドの残る部署の PR を部署に頼む）。
+- `deptstart.py` — 部署を 1 つ立てる回（`--task`）。
+- `shapes.py` — 会社を決めて読み、herdr の表示をそろえる回（`--tree`・`--sync`・`--check`）。
+- `inits.py` — 初めの設定（`--init`・`--init-company`）。
+- `cleans.py` — 片付け（`--clean`）。
+- `compacts.py` — compact の区切りの印（`--compact`）。
+- `landing.py` — `--land` の流れ（部署の成果を main に入れる）。
+- `landorder.py` — `--land-order`（main へ入れる列の順を判断役が決める）。
+- `queuerun.py` — `--queue-run`（main へ入れる列に並んで外のツールのコマンドを 1 つ走らせる）。
+- `calls.py` — 機械窓口の流れ（ツールの呼び出しと `--land` の合図）。
+- `delivers.py` — 結果報告の流れ（`--deliver`）。
+- `says.py` — 返事の要らない知らせ（`--say`）と、頼んだ後の足し・変更（`--note`）。
+- `nudges.py` — 止まって見える部署への催促（`--nudge`）。
+- `endings.py` — 部署の止まり方と終わり方（`--wait`・`--rest`・`--done`）。
+- `starts.py` — 受け持ちを起動する流れ。
+- `move.py` — `--move`。立っている部署か窓口の会話を、ほかのアカウントで起動し直す。
+- `retire.py` — `--retire`。畳む部署の会話を止め、作業場と手元のブランチを片付ける。
+- `reorg.py` — 組み直しの流れ（`--reorg`・`--desk`）。
+- `handover.py` — 引き継ぎの流れ（`--handover`）。
+- `reminds.py` — リマインダーの流れ。
+- `goals.py` — 目標（`--goal` など）の流れ。
+- `areas.py` — 領域（`--area-add` など）の流れ。
+- `taskclaim.py` — 部署がタスクを取る（claim）所。
+- `todo.py` — `--todo` の流れ。
+- `board.py` — 持ち主の TODO のダッシュボード（`--board`）と、問いを閉じる印（`--settle`）。
+- `rentfx.py` — `--rent-effect`（借りるか買うかの部品が効いたかの集計）。
+- `api_core.py` — 受け口の層。`--board` の API と MCP の stdio が共に使う。
+- `notify.py` — 電話への通知（ntfy）。`--board` の見張りが出来事を渡す。
+
+### 待ち受けの部品（`wake_*`）
+
+`wake_hook.py` から役目ごとに分けた 4 本（詳しくは internals.md の「待ち受けのモジュール」）。
+
+- `wake_window.py` — 止まった会話の窓に `/clear` と `/compact` を打つ。
+- `wake_compact.py` — compact と keepalive の判断と、compact の区切りのターンの終わりに打つ回。
+- `wake_knot.py` — 子のタスクの返事待ちと、返事待ちが部署どうしで輪になったか（回答待ちの輪）を読む。読むだけで書かない。
+- `wake_spawn.py` — `--retire`・`--take`・`--move` を会話から切り離して走らせる回。
+
+### 共有の部品
+
+流れとノードの両方が使う、役目の小さな部品。
+
+- `windows.py` — 会話の窓（その会話を映すペイン）の決め方。
+- `wiring.py` — 口の束（`Ports`）の組み立て（composition root）。どの口にどのアダプタを差すかを決める 1 か所。
+- `roster.py` — herdr に開いている会社と部署を読み、頼んだ場所の名前を引く。
+- `convos.py` — 部署の会話と待ち受けの様子を見て、止まった会話を起動し直す。
+- `queues.py` — 受信箱のログを書き、順番待ちのタスクを探す。
+- `health.py` — 受信箱のまわりの、壊れても知らせが来ない所を見て、`--tree` と `--todo` の注記にする。
+- `mdview.py` — `--board` の本文のパネルに出す HTML を作る。
+
+### ノード（`nodes/`）
+
+1 つの仕事と入出力の JSON（`schemas/`）を持つ。ほかのノードも流れも import しない（D3）。
+
+- `nodes/prs.py` — 自分の番の PR を集める。
+- `nodes/sessions.py` — 開いている会話を、Claude Code 自身から集める。
+- `nodes/fresh.py` — 会話の開いている PR を送り直すかを決める。
+- `nodes/accounts.py` — 使用率の控えと動いている会話の数から、選べるアカウントとその順を決める。
+- `nodes/assign.py` — PR ごとに結末を 1 つ決める。
+- `nodes/cost.py` — 1 件の PR を開くと使用率がどれだけ増えるかを測って覚える。
+- `nodes/provision.py` — ブランチごとの作業場（git worktree と herdr の作業場）を作る・使い直す。
+- `nodes/launch.py` — 作業場のペインで、アカウントの Claude Code を起動する。
+- `nodes/turn.py` — 会話にターンを送る。
+- `nodes/report.py` — 報告の行を作る。
+- `nodes/role.py` — 会社の形から役の項目と gh のアカウントを読み、部署に渡す物を組み立てる。
+- `nodes/start.py` — 受け持ちの起動方法 `[skills.start]` の中身。
+- `nodes/tools.py` — 機械窓口のツールの中身。
+- `nodes/tree.py` — 会社ごとに、会社の情報と部署の様子を組み立てる。
+- `nodes/sync.py` — 部署の git の属性から、herdr の表示を組み立て直す。
+- `nodes/refresh.py` — 古い版のプラグインで動く会話を、手が空いた時に新しい版へ替える。
+- `nodes/deliver.py` — 依頼と結果報告の中身（宛先と依頼元の窓を決め、受信箱に置く）。
+- `nodes/wake.py` — 知らせの待ち受けの印・読んだ所・順番待ち。
+- `nodes/handover.py` — 部署か窓口の受け持ちを、後継へ移す。
+- `nodes/clean.py` — 消してよい作業場を選び、消す。
+- `nodes/land.py` — 部署の成果を main に入れる決まり（ゲートのブランチ・CI の待ち・リベース・fast-forward）。
+- `nodes/landqueue.py` — main へ入れる処理を、申し出た順に 1 本ずつ通す列。
+- `nodes/batch.py` — 束（1 回のゲートでまとめて入れる部署のブランチの組）を決めるだけの関数。
+
+### 外への口
+
+外のツール 1 つにつき 1 ファイル。`dispatch/` の中のほかのファイルを読まない。herdr と Claude Code は、ほかの層から名指しせず `ports.py` から用途の名前（`term`・`chat`）で取る（D9）。
+
+- `ports.py` — 移り変わりの激しい外のツールの口を、どのツールが受け持つかを決める 1 か所（`term` は今 herdr、`chat` は今 Claude Code）。
+- `herdr.py` — herdr への口。
+- `claudex.py` — Claude Code への口。
+- `gitx.py` — git への口。
+- `ghx.py` — gh への口（PR と issue・アカウントの鍵・issue へのブランチの結び）。
+- `tierx.py` — 要るツールの段の点検（tiers プラグイン）への口。
+- `rentx.py` — 借りるか買うかの判断（rent-or-buy プラグイン）への口。
+- `vscode.py` — VS Code への口。
+
+### 下回り
+
+- `filex.py` — ファイルの原子的な書き込み・ロック・JSON Lines の足しと読み。
+- `jsonio.py` — ノードの入出力の JSON。
+- `config.py` — dispatch の設定（TOML）を読む。
+- `known_keys.py` — 会社の形と dispatch の設定の、読む鍵と外した鍵の一覧。
+- `installed.py` — Claude Code の入れた物の控えを読む。前の版の置き場で打たれたときに今入っている版の `dispatch.py` へ乗り換える回と、このプラグインの版（`plugin_version`。タスクの行・結果報告・ボードが使う）。乗り換えの回を持つので、ノードからは import しない（D3 の `UPWARD` に入っている）。
+
+### 芯（`taskcore/`）
+
+- `taskcore/` — タスク管理の芯（設計は `docs/specs/2026-12-06-task-core-design.md`）。受信箱のログの行から、タスク・質問・目標・領域・リマインダーの状態を作る決まりだけを持つ。I/O を持たず、芯の外を読まない。中は `ledger.py`・`states.py`・`claim.py`・`goal.py`・`area.py`・`remind.py`・`questions.py`・`views.py` に分かれる（tach では 1 つのモジュール）。
+
+### 写し（`vendor/`）
+
+ほかの場所の正本の写し。直接直さず、正本を直して配り直す。
+
+- `vendor/claude_auth.py` — 別プロセスの claude を起動するときに、認証だけを子の環境へ足す（正本はリポジトリ直下の `scripts/claude_auth.py`）。
+- `vendor/multi_account.py` — 複数アカウントの Claude Code と gh を使い分ける部品（正本は `multi-account/`）。
+- `vendor/lib/`・`vendor/whose-turn.py` — attention の写し。パスで起動するだけで import しないので、tach の対象外。
+
+### 流れの外のツール
+
+どの層にも入れていない任意のツール。
+
+- `limits.py` — アカウントごとの使用率の控えを作って読み、herdr のタブバーに出す。
+- `activity.py` — Claude Code のフックから、herdr のサイドバーへ作業内容を 1 行で送る。
+- `terms.py` — 定着語でない言い方を見つけ、定着語に直す（`--fix`）。
+
+## 新しいファイルを置く場所
+
+上から当てて、最初に当たった規則に従う。
+
+1. フックやコマンドの入口を足す・大きくなった入口を分ける: 入口のパスは替えず（`hooks.json` と使う側が指すため）、中身を役目ごとに隣のモジュールへ移す。移した名前は移した先のモジュールの名前で呼ぶ。決まりは internals.md の「モジュールの分け方」。機械の検査は無い。
+2. 新しいコマンドの流れ: 入口の隣に新しいモジュールを置く。流れを持つ側なので、`dispatch/tests/fences.py` の `UPWARD` に名前を足す（足さないと、ノードがそれを import しても D3 が止めない）。検査は tach（向き）と D3。
+3. 入出力が JSON で決まる、1 つの純粋な判断や仕事: `nodes/` に置く。ほかのノードも流れも import しない。ノードをまたいで使いたい物は、ノードに置かず共有の部品として下げる。検査は D3。
+4. 外のツールを呼ぶ（subprocess・コマンド・API）: 外への口のファイルにだけ書く。新しいツールなら口を 1 ファイル足し、`fences.py` の `SUBPROCESS_OK`（subprocess を import してよい一覧）と、書き込みなら `PORTS`・`WRITES` に載せる。herdr と Claude Code の名前は口の外に書かない。検査は D4・D9 と tach。
+5. 複数のモジュールが使う小さな部品: それを使う全部のモジュールが読める、一番下の段に置く。使う側の一つに置いて、ほかが上向きに読む形にしない。tach が向きと循環を止める。
+6. 受信箱のログの行から、タスクや目標の状態を決める決まり（I/O を持たない物）: `taskcore/` に置く。tach が、芯から外への import を止める。
+7. ほかのプラグインの物の写し: `vendor/` に置く。正本を別に持ち、`scripts/shared-copies.py` が一致を見る。写しを直接直さない。tach に載せるのは、dispatch が import する写しだけ。
+8. どれにも当たらない任意のツール: 「流れの外のツール」に置く。検査は無いので、これを増やす前に 1〜7 に当たらないかをよく見る。
+
+どの場合も共通の決まり。
+
+- 新しいモジュールは、同じ commit で `tach.toml` に段と `depends_on` を書く。書かない・使っていない向きを書くと、tach（`exact = true`）が赤にする。
+- ほかのモジュールから呼ぶ名前には、頭に `_` を付けない。
+- 名前は、そのファイルが持つ物で付ける（`wake_knot` は待ち受けの輪の読み、のように）。`utils`・`helpers` のような、持ち物の見えない名前は付けない。
+- フックなどの単独の入口から分けたモジュールが、モジュールの `gitx` を git の口に使うなら、`dispatch/tests/fakegit.py` の `wire` の呼び出しにも足す。
+- 試験は手元で回さず、main に入った後の CI に任せる（リポジトリの CLAUDE.md）。手元の確かめは `bash scripts/light-check.sh`。
+
+## この文書を新しく保つ
+
+モジュールを足す・分ける・消す・名前を替えるときは、同じ commit でこの文書の一覧の行も直す（足す行・移す行・消す行）。新しいモジュールを、どの役目のセクションに入れるかは上の「新しいファイルを置く場所」で決める。
+
+一覧と tach.toml の食い違いは、決まりのチェック D10（`dispatch/tests/fences.py`。`bash scripts/light-check.sh` と CI が回す）が赤にする。tach.toml の `[[modules]]` の `path` が一覧に 1 行ずつ在るか、一覧の行のファイルが在るかを見る。一覧の行は、箇条書きの頭にファイルの名前をコードの印（バッククォート）で囲んで置き、その後に「 — 説明」を続ける（チェックはこの形の行だけを数える）。

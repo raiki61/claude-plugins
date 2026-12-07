@@ -41,6 +41,7 @@ try:
     import config  # noqa: E402
     import ghx  # noqa: E402
     import gitx  # noqa: E402
+    import installed  # noqa: E402
     from nodes import deliver, launch, provision, role, tools, tree, wake  # noqa: E402
     from taskcore import ledger  # noqa: E402
     import roster  # noqa: E402
@@ -65,21 +66,6 @@ except (ImportError, SyntaxError) as _e:
     print(f"works-dispatch: 止まる前のフックを動かせない（Python 3.11 以上が要る: {_e}）", file=sys.stderr)
     sys.exit(1)
 
-
-def own_version(root=None):
-    """この works-dispatch の版。plugin.json に version が在ればそれ、無ければ入った置き場のフォルダの名前（Claude Code は version の無い
-    プラグインを commit の SHA で版を付け、~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版> に置く。
-    https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version ）。どちらも無ければ None（作業場から直に動かすとき）。
-    ゲート（deliver_check・ask_check）に JSON の version で渡す。表示にだけ使う値で、SHA は大小を比べられないので版の下限の確かめには使えない
-    （claude-plugins の docs/adr/0078-plugin-version-is-commit-sha.md）。"""
-    root = pathlib.Path(root) if root else pathlib.Path(__file__).resolve().parent.parent
-    try:
-        got = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")).get("version")
-    except (OSError, ValueError, AttributeError):
-        got = None
-    if got:
-        return got
-    return root.name if root.parent.parent.parent.name == "cache" else None
 
 for _s in (sys.stdin, sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
@@ -282,7 +268,7 @@ def _ask(a, ports, cwd, task, sent, goal=None):
             with tools.place(company["root"], ports.git) as (gate_at, said):
                 code, out = deliver.gate(check, gate_at, {"to": a.ask, "role": role, "body": body, "ask": ask_id,
                                                        "type": deliver.ask_type_of(data), "from": chat.session_of(ports.env),
-                                                       "version": own_version()},
+                                                       "version": installed.plugin_version()},
                                          subprocess.run)
         except (gitx.GitError, OSError) as e:
             code, out, said = 1, str(e), None

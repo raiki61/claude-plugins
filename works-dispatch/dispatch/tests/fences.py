@@ -1,4 +1,4 @@
-"""設計書のセクション 4 の決まり D1〜D6・D8 と、外のツールの口の決まり D9 を照合するチェック。各関数は照合するルート（`works-dispatch/dispatch` か、試験の一時の木）を受け、誤りの文の一覧を返す。
+"""設計書のセクション 4 の決まり D1〜D6・D8 と、外のツールの口の決まり D9 と、構成図の一覧の決まり D10 を照合するチェック。各関数は照合するルート（`works-dispatch/dispatch` か、試験の一時の木）を受け、誤りの文の一覧を返す。
 
 `tests/` と `vendor/`（attention から写した whose-turn）は照合しない。試験は破った例を字で持ち、写しは正本の決まりに従うため。
 字で探すのは D1・D2・D5・D6 だけで、構造の決まり（D3・D4・D9）は Python の構文木で見る。
@@ -325,8 +325,30 @@ def compiles_clean(root):
     return out
 
 
+# D10: 構成図（プラグインの docs/structure.md）の一覧に、tach.toml の置き場（[[modules]] の path）が 1 行ずつ載り、一覧の行の
+# ファイルが在る。モジュールを足す・分ける・消すときに一覧を直し忘れると赤にする（docs/structure.md の「この文書を新しく保つ」）。
+# 構成図か tach.toml の無い木（試験の一時の木）では照合しない
+def d10_structure_lists_modules(root):
+    root = pathlib.Path(root)
+    doc, tach = root.parent / "docs" / "structure.md", root.parent / "tach.toml"
+    if not doc.is_file() or not tach.is_file():
+        return []
+    text = doc.read_text(encoding="utf-8")
+    out = []
+    for name in re.findall(r'^path = "([^"]+)"', tach.read_text(encoding="utf-8"), re.M):
+        rel = name.replace(".", "/")
+        tail = r"/?`" if (root / rel).is_dir() else r"\.py`"
+        n = len(re.findall(r"^\s*- `(?:dispatch/)?" + re.escape(rel) + tail, text, re.M))
+        if n != 1:
+            out.append(f"D10 docs/structure.md: {rel} の行が {n} 本（一覧に 1 行ずつ載せる）")
+    for rel in re.findall(r"^\s*- `(?:dispatch/)?([\w/]+\.py)`", text, re.M):
+        if not (root / rel).is_file():
+            out.append(f"D10 docs/structure.md: 一覧の {rel} が無い（消した・名前を替えたモジュールの行を直す）")
+    return out
+
+
 FENCES = (d1_old_works, d2_no_sh, d3_nodes_blind, d4_outward, d5_no_timeout, d6_no_owner_env, d8_schemas, d9_tools_behind_ports,
-          compiles_clean)
+          compiles_clean, d10_structure_lists_modules)
 
 
 def check_all(root):
