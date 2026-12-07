@@ -97,7 +97,7 @@ def _git(args, cwd):
     """git を読み取りで走らせ、標準出力(bytes)を返す。失敗・時間切れは None。index の lock を取らない(並行の会話と競らない)。"""
     try:
         r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, timeout=GIT_TIMEOUT,
-                           env=dict(os.environ, GIT_OPTIONAL_LOCKS="0", LC_ALL="C"))   # 訳されない形で読む(coldread_docs の OWN_COMMIT_MSGS)
+                           env=dict(os.environ, GIT_OPTIONAL_LOCKS="0", LC_ALL="C"))   # 訳されない形で読む(coldread_doc_record の OWN_COMMIT_MSGS)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout if r.returncode == 0 else None

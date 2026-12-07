@@ -18,7 +18,8 @@ from coldread_verdict import (
     ReaderAuth, ReaderShape, SCREEN_ITEMS, sort_findings, STOP_KINDS, UNSURE_NOTE,
 )
 from coldread_reader import READER_SOURCE, reader_source, run_reader
-from coldread_docs import _remember, _write_findings, DOC_FINDINGS, docs_snapshot
+from coldread_doc_state import _remember, _write_findings, DOC_FINDINGS
+from coldread_doc_record import docs_snapshot
 
 
 def spill(session, title, full, dropped):

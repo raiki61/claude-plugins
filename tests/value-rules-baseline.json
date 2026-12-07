@@ -18,7 +18,7 @@
  "attention/steps/world/copied/webget.py": {
   "rule4": 1
  },
- "gates/hooks/coldread_docs.py": {
+ "gates/hooks/coldread_doc_excerpt.py": {
   "rule3": 1
  },
  "gates/hooks/coldread_verdict.py": {

@@ -9,11 +9,11 @@ from coldread_common import _git, _lost, READER_NOTICES
 from coldread_log import _drop_oldest, _replace_text, log_line
 from coldread_verdict import COLD_KINDS, COLD_PROMPT, finding_line, finding_lines, ReaderShape
 from coldread_reader import READER_SOURCE, reader_source, run_reader
-from coldread_docs import (
-    _cat_blobs, _down_reason, _generated, _remember, _write_findings, DOC_DIR, DOC_EFFORT, doc_excerpt, DOC_EXTS,
-    doc_feedback, DOC_FOCUS_NOTE, DOC_LOG, DOC_MIN_LEN, DOC_MODEL, doc_prompt, DOC_READ_TIMEOUT, DOC_SKIP_MARKS,
-    DOC_WORKERS, read_cmd, read_doc, skill_premise,
-)
+from coldread_doc_state import _remember, _write_findings, DOC_DIR, DOC_EXTS, DOC_LOG, DOC_READ_TIMEOUT, DOC_WORKERS
+from coldread_doc_base import _cat_blobs
+from coldread_doc_excerpt import doc_excerpt, DOC_FOCUS_NOTE
+from coldread_doc_pick import _generated, DOC_MIN_LEN, DOC_SKIP_MARKS
+from coldread_doc_read import _down_reason, DOC_EFFORT, doc_feedback, DOC_MODEL, doc_prompt, read_cmd, read_doc, skill_premise
 
 
 # ---- メインブランチに入れる前のゲート: ブランチが書いた文書を読む ----

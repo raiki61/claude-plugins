@@ -1,0 +1,159 @@
+"""coldread-gate.py の部品: 手元の文書の初見読みの状態の置き場と帳面。
+置き場のパス・1 回の終わりの読みの時間と数の上限・役の名前と待ちの一覧の場所・帳面(JSON の行)の読み書き・読んだ中身の一覧・
+指摘の全文の書き出しを持つ。ほかの coldread_doc_* の部品はここを読み、ここは文書の部品を読まない。"""
+import json
+import os
+import time
+
+from coldread_common import _locked, _lost, _safe, STATE_DIR
+from coldread_log import _drop_oldest, _replace_text
+
+
+# 文書と見なす拡張子。記録の口はこれで終わるファイルだけを待ちの一覧に載せる
+DOC_EXTS = (".md", ".mdx", ".adoc", ".asciidoc", ".rst", ".txt")
+DOC_WORKERS = 4      # 1 回の終わりに読む文書を並べる数
+# 手元の文書の読み役 1 回の上限。裏で読む口も待って読む口(サブエージェントの終わり・claude -p の終わり・手の read・ブランチのゲート)も同じにする。
+# 待って読む口だけ投稿の読み役と同じ 210 秒で切っていた頃は、xhigh の読みが 210 秒を超える文書をサブエージェントが何度書き直しても
+# 時間切れで指摘が出なかった(2026-10-17 に my_notes の約 8 千字のメモで、待って読む口は 210 秒で 6 回続けて切れ、裏の口は
+# 同じメモを 299 秒・333 秒で読み終えた。docs.log の時間切れ 95 件は全部 210 秒の上限で、読み終えた読みの最長は 412 秒)。
+# hooks.json の Stop・SubagentStop の timeout(900s)に、DOC_WORKERS 本ずつ 2 巡で収める
+DOC_READ_TIMEOUT = 420
+DOC_STOP_TIMEOUT = 900   # hooks.json の Stop・SubagentStop の timeout。変えたら合わせる(tests/run.sh の DOCS_CLAIM_OK が照合する)
+# 1 回の終わりに読む文書の数の上限。超えた分は待ちの一覧に戻し、次の終わりに読む。上限が無かった頃は、多く書いた役の終わりの
+# 読みが Stop の timeout を超えて切られ、切られた読みを次の終わりに全部読み直してまた切られる回りになりえた(タスク f18e0a の
+# 見直しの指摘)。上限は、DOC_WORKERS 本ずつ並べた読みが、読みの外の手間の 60 秒を残して timeout に収まる巡の数
+DOC_READ_MAX = DOC_WORKERS * ((DOC_STOP_TIMEOUT - 60) // DOC_READ_TIMEOUT)
+DOC_SEEN_KEEP = 5000  # 読んだ中身のハッシュを覚える数
+DOC_FINDINGS_KEEP = 200  # 親に返す指摘を書き出したファイルを残す数(古いものから消す)
+DOC_DIR = os.path.join(STATE_DIR, "docs")
+DOC_LOG = os.path.join(STATE_DIR, "docs.log")
+DOC_SEEN = os.path.join(DOC_DIR, "seen")
+DOC_FINDINGS = os.path.join(DOC_DIR, "findings")
+# 待ちの一覧に書き足す・一覧を取る・一覧に戻すときのロック(全部の役で 1 つ。役ごとに置くと、ロックのファイルが会話の数だけ残る)
+DOC_PENDING_LOCK = os.path.join(DOC_DIR, "pending")
+DOC_SNAP_KEEP = 24 * 3600   # 控えを残す秒数。投稿のゲートに止められた Bash は後のフックが走らないので、古い控えを消す
+LEDGER_MAX = 1 << 20   # 帳面がこの大きさ(バイト)を超えたら、DOC_SNAP_KEEP より古い行を捨てて書き直す
+
+
+def docs_off():
+    """手元の文書のゲートだけを切る(投稿のゲートは残す)。"""
+    return os.environ.get("COLDREAD_DOCS_OFF") == "1"
+
+
+def _pending(session, agent=""):
+    """書いた役ごとの待ちの一覧。親は <session>.pending、サブエージェントは <session>.<agent_id>.pending。
+
+    区切りの「.」は _safe が両方の名前から消すので、親の名前とサブエージェントの名前は重ならない。
+    """
+    name = _safe(session or "nosession") + ("." + _safe(agent) if agent else "")
+    return os.path.join(DOC_DIR, "%s.pending" % name)
+
+
+def _who(payload):
+    """(session_id, agent_id)。agent_id はサブエージェントの中のフックにだけ付く(親では空)。"""
+    return str(payload.get("session_id") or ""), str(payload.get("agent_id") or "")
+
+
+def _role(session, agent):
+    """役の名前(待ちの一覧と同じ)。"""
+    return os.path.basename(_pending(session, agent))[:-len(".pending")]
+
+
+def _ledger(path):
+    """帳面の行(JSON)を読む。大きくなりすぎたら古い行を捨てる。帳面が無ければ []。
+
+    読み書きは _locked の中でする(並ぶ役のフックが足した行を、古い行を捨てる書き直しで消さない)。読めない行は
+    _lost で知らせて飛ばす(帳面の行は見分けの材料で、欠けると見分けずに拾う側に倒れる)。"""
+    with _locked(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                lines = [line for line in f if line.strip()]
+        except FileNotFoundError:
+            return []
+        except (OSError, UnicodeDecodeError) as exc:
+            _lost("帳面を読めない(%s)" % path, exc)
+            return []
+        rows, bad = [], 0
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except ValueError as exc:
+                _lost("帳面の行を読めない(%s)" % path, exc)
+                bad += 1
+                continue
+            if isinstance(row, dict):
+                rows.append(row)
+            else:
+                _lost("帳面の行が object でない(%s)" % path, line[:80])
+                bad += 1
+        try:
+            if os.path.getsize(path) > LEDGER_MAX:
+                cut = time.time() - DOC_SNAP_KEEP
+                rows = [r for r in rows if (r.get("t1") or r.get("t") or 0) >= cut]
+                _replace_text(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), "%s.%d" % (path, os.getpid()))
+                if bad:   # 書き直しは読めた行だけを残す。読めなかった行も消えたことを、消えた後に分かるように残す
+                    _lost("帳面の古い行を捨てるときに、読めない行も捨てた(%s)" % path, "%d 行" % bad)
+        except OSError as exc:
+            _lost("帳面の古い行を捨てられない(%s)" % path, exc)
+    return rows
+
+
+def _note(path, rows):
+    try:
+        os.makedirs(DOC_DIR, exist_ok=True)
+        with _locked(path), open(path, "a", encoding="utf-8") as f:
+            f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    except OSError as exc:
+        _lost("帳面に書けない(%s)" % path, exc)   # 書けなければ見分けずに拾う側(前と同じ)に倒れる
+
+
+def _seen():
+    return set(_seen_list())
+
+
+def _remember(digests):
+    if digests:
+        _rewrite_seen(lambda old: [*old, *digests][-DOC_SEEN_KEEP:], "読んだ中身の一覧に書けない(同じ中身をまた読む)")
+
+
+def _forget(digests):
+    """覚えた中身のハッシュから digests を外す(読む前に覚えたが、読めなかった物)。"""
+    if digests:
+        drop = set(digests)
+        _rewrite_seen(lambda old: [d for d in old if d not in drop], "読んだ中身の一覧から外せない(読めなかった中身を次も読まない)")
+
+
+def _rewrite_seen(new_lines, failed):
+    """覚えた中身の一覧を new_lines(今の一覧) に書き直す。書けなければ failed を残す。"""
+    try:
+        with _locked(DOC_SEEN):   # 並んだ読みどうしで、片方が覚えた分を書き直しで消さない
+            lines = new_lines(_seen_list())
+            # 一時のファイルは口ごとに分ける(並んだ読みどうしで同じ一時のファイルを取り合わない)
+            _replace_text(DOC_SEEN, "\n".join(lines) + ("\n" if lines else ""), "%s.%d.tmp" % (DOC_SEEN, os.getpid()))
+    except OSError as exc:
+        _lost(failed, exc)
+
+
+def _seen_list():
+    try:
+        with open(DOC_SEEN, encoding="utf-8") as f:
+            return f.read().split()
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeDecodeError) as exc:
+        _lost("読んだ中身の一覧を読めない(全部を読み直す)", exc)
+        return []
+
+
+def _write_findings(session, body):
+    """親に返す指摘の全文をファイルに書き、その場所を返す。古いものは DOC_FINDINGS_KEEP 本を残して消す。"""
+    os.makedirs(DOC_FINDINGS, exist_ok=True)
+    path = os.path.join(DOC_FINDINGS, "%s-%s-%d.txt" % (time.strftime("%Y%m%d-%H%M%S"), _safe(session)[:8], os.getpid()))
+    # 指摘は本文を引くので本人だけが読める(回の記録 save_round と同じ)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        f.write(body + "\n")
+    try:
+        _drop_oldest(DOC_FINDINGS, DOC_FINDINGS_KEEP)
+    except OSError:
+        pass   # 古い指摘のファイルを消せなければ次の回にまた消す(今の指摘は上で書けている)
+    return path

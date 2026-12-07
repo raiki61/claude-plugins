@@ -105,17 +105,25 @@ reader-usage.jsonl〔READER_LOG。中身は gates/README.md〕・期限の注記
 
 中身は役目ごとに隣の coldread_*.py に分けてある(このファイルは入口で、フックと手で打つコマンドが起動する)。並びは読む向きの順で、
 後ろの物は前の物だけを読む(循環しない。向きは gates/tach.toml に書き、CI の Tach が見る):
-  coldread_common    記録と状態の置き場・帳面のロック・失敗の知らせ・git の呼び方
-  coldread_shell     シェルの字の解析(ヒアドキュメント・置換・トークン化・単純コマンドへの区切り)
-  coldread_classify  コマンドの見分け(gh の投稿か・本文を運ぶ旗。投稿の判定の正本)
-  coldread_screen    投稿先の画面
-  coldread_body      本文の取り出し(本文ファイルを読む)
-  coldread_log       記録の書き方・続けて止まった回数・入っている版と期限の知らせ
-  coldread_verdict   読み手への依頼文(初見で読む観点の正本 COLD_PROMPT)・答えの形・指摘・allow と deny
-  coldread_reader    読み手(claude -p)の起動
-  coldread_docs      手元の文書の初見読み(docs-record・docs-check)
-  coldread_post      投稿のゲートの本体(main)
-  coldread_branch    main に入れる前のゲート(branch-check)
+  coldread_common       記録と状態の置き場・帳面のロック・失敗の知らせ・git の呼び方
+  coldread_shell        シェルの字の解析(ヒアドキュメント・置換・トークン化・単純コマンドへの区切り)
+  coldread_classify     コマンドの見分け(gh の投稿か・本文を運ぶ旗。投稿の判定の正本)
+  coldread_screen       投稿先の画面
+  coldread_body         本文の取り出し(本文ファイルを読む)
+  coldread_log          記録の書き方・続けて止まった回数・入っている版と期限の知らせ
+  coldread_verdict      読み手への依頼文(初見で読む観点の正本 COLD_PROMPT)・答えの形・指摘・allow と deny
+  coldread_reader       読み手(claude -p)の起動
+  coldread_doc_state    手元の文書の初見読みの状態の置き場と帳面・読みの時間と数の上限・指摘の全文の書き出し
+  coldread_doc_writes   書いた文書の見分け(Bash のコマンドの字と、書くツールの入力)
+  coldread_doc_base     書く前の版の控えと取り出し
+  coldread_doc_excerpt  書き換えた所を含むセクションの抜き出し
+  coldread_doc_pick     待ちの一覧の文書のうち、読む物の選び
+  coldread_doc_queue    書いた役ごとの待ちの一覧の取り方(読みかけ)
+  coldread_doc_read     文書 1 本の読み(依頼文・読み手の起動・指摘の文の形・手で読ませるコマンド)
+  coldread_doc_record   書いた文書の記録(docs-record)
+  coldread_docs         書いた役の終わりの読みと知らせ(docs-check)
+  coldread_post         投稿のゲートの本体(main)
+  coldread_branch       main に入れる前のゲート(branch-check)
 """
 import json
 import os
@@ -136,7 +144,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # 部品は、この入口を読み込むたびに読み直す。1 つのプロセスで入口を 2 度読む(試験が別の置き場の写しを読むなど)と、前に読んだ
 # 部品(別の置き場の物や、値を差し替えた物)を使い回してしまうため。1 本のファイルだった頃と同じく、読み込みごとに別の中身にする。
 _PART_NAMES = ("coldread_common", "coldread_shell", "coldread_classify", "coldread_screen", "coldread_body", "coldread_log",
-               "coldread_verdict", "coldread_reader", "coldread_docs", "coldread_post", "coldread_branch")
+               "coldread_verdict", "coldread_reader", "coldread_doc_state", "coldread_doc_writes", "coldread_doc_base",
+               "coldread_doc_excerpt", "coldread_doc_pick", "coldread_doc_queue", "coldread_doc_read", "coldread_doc_record",
+               "coldread_docs", "coldread_post", "coldread_branch")
 for _name in _PART_NAMES:
     sys.modules.pop(_name, None)
 del _name
@@ -149,12 +159,21 @@ import coldread_body  # noqa: E402
 import coldread_log  # noqa: E402
 import coldread_verdict  # noqa: E402
 import coldread_reader  # noqa: E402
+import coldread_doc_state  # noqa: E402
+import coldread_doc_writes  # noqa: E402
+import coldread_doc_base  # noqa: E402
+import coldread_doc_excerpt  # noqa: E402
+import coldread_doc_pick  # noqa: E402
+import coldread_doc_queue  # noqa: E402
+import coldread_doc_read  # noqa: E402
+import coldread_doc_record  # noqa: E402
 import coldread_docs  # noqa: E402
 import coldread_post  # noqa: E402
 import coldread_branch  # noqa: E402
 
 _PARTS = (coldread_common, coldread_shell, coldread_classify, coldread_screen, coldread_body, coldread_log,
-          coldread_verdict, coldread_reader, coldread_docs, coldread_post, coldread_branch)
+          coldread_verdict, coldread_reader, coldread_doc_state, coldread_doc_writes, coldread_doc_base, coldread_doc_excerpt,
+          coldread_doc_pick, coldread_doc_queue, coldread_doc_read, coldread_doc_record, coldread_docs, coldread_post, coldread_branch)
 
 # 1 本のファイルだった頃の名前を、この入口からも全部引けるようにする。隣のフック(gate_shell.load_coldread)と試験は、
 # この入口を読み込んで cr.log_line・g.KINDS のように名前で引く。
@@ -168,8 +187,10 @@ from coldread_common import READER_NOTICES, _lost  # noqa: E402
 from coldread_log import _expiry_lines  # noqa: E402
 from coldread_verdict import COLD_PROMPT, finding_lines, section  # noqa: E402
 from coldread_reader import READER_SOURCE, reader_source  # noqa: E402
-from coldread_docs import (  # noqa: E402
-    _down_reason, doc_feedback, docs_check, docs_off, docs_record, docs_session_end, read_doc, skill_premise)
+from coldread_doc_state import docs_off  # noqa: E402
+from coldread_doc_read import _down_reason, doc_feedback, read_doc, skill_premise  # noqa: E402
+from coldread_doc_record import docs_record  # noqa: E402
+from coldread_docs import docs_check, docs_session_end  # noqa: E402
 from coldread_post import main  # noqa: E402
 from coldread_branch import branch_check  # noqa: E402
 
