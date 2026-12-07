@@ -370,107 +370,118 @@ def shield_heredocs(command):
     本文が、置換を閉じた後の行に在る形(`` x=`cat <<EOF` `` と次の行の本文、`$(cat <<EOF)`)は、bash がその行をコマンドとして
     走らせる(`$( )` は bash 3.2。bash 5 は本文と読む)ので、読めない物とする。
     """
-    bodies = []
-    text, i = command, 0
-    # 文脈と、$( の段なら開いた括弧の数、`…` の段なら閉じる ` の位置と入る前の括弧の積み。None=引用の外、'"'=二重引用、
-    # "("=$(…)、"`"=`…`、"{"=${ }
-    stack = [[None, 0]]
-    ticks = []      # stack の中の `…` の段の番号(内側が後ろ)
-    pending = []    # 置換の中のヒアドキュメントの (段の深さ, 開始行の終わりの改行の位置)。段がそれより前で閉じれば読めない
-    parens, closed, joins = [], {}, {}   # 引用の外の ( の積み(_open_paren)と、閉じた ) の種類と、行継続の後の位置 → 直前の字の位置
-    case_marks = []   # 開いている case ごとの、case の所の括弧の積みの深さ(_case_word)
-    escaped_at = -2
-    case_at = _case_at(text)
+    return _Shield(command).run()
 
-    def pop_to(k, at):
+
+class _Unreadable(Exception):
+    """読む所を言い切れない。shield_heredocs は解析用の文字列を None にし、normalize_shell は None を返す。"""
+
+
+class _Shield:
+    """shield_heredocs の 1 回の読み。字を左から 1 度だけ読み、読みの状態(書き換えた字・取り出した本文・引用と置換の段・
+    括弧と case の積み・行継続)を持つ。段ごとの読みは _in_* のメソッド、引用の外の字の種類ごとの読みは _on_* のメソッドで、
+    どれも次に読む位置を返す。読む所を言い切れないときは _Unreadable を投げる。"""
+
+    def __init__(self, command):
+        self.bodies = []
+        self.text = command
+        # 文脈と、$( の段なら開いた括弧の数、`…` の段なら閉じる ` の位置と入る前の括弧の積み。None=引用の外、'"'=二重引用、
+        # "("=$(…)、"`"=`…`、"{"=${ }
+        self.stack = [[None, 0]]
+        self.ticks = []      # stack の中の `…` の段の番号(内側が後ろ)
+        self.pending = []    # 置換の中のヒアドキュメントの (段の深さ, 開始行の終わりの改行の位置)。段がそれより前で閉じれば読めない
+        # 引用の外の ( の積み(_open_paren)と、閉じた ) の種類と、行継続の後の位置 → 直前の字の位置
+        self.parens, self.closed, self.joins = [], {}, {}
+        self.case_marks = []   # 開いている case ごとの、case の所の括弧の積みの深さ(_case_word)
+        self.escaped_at = -2
+        self.case_at = _case_at(self.text)
+
+    def run(self):
+        """→ (解析用の文字列, 本文の並び)。読む所を言い切れなければ (None, 本文の並び)。"""
+        try:
+            return self._read()
+        except _Unreadable:
+            return None, self.bodies
+
+    def _read(self):
+        i = 0
+        while True:
+            m = _SHIELD_EVENT_RE.search(self.text, i)
+            if self.ticks and (m is None or m.start() >= self.stack[self.ticks[-1]][1]):
+                end = self.stack[self.ticks[-1]][1]
+                if not self._pop_to(self.ticks[-1], end):
+                    raise _Unreadable
+                i = end + 1
+                continue
+            if m is None:
+                return self.text, self.bodies
+            i, c, top = m.start(), m.group(0), self.stack[-1]
+            if top[0] == '"':
+                i = self._in_double_quote(i, c)
+                continue
+            if top[0] == "{":
+                i = self._in_brace(i, c)
+                continue
+            i = self._in_code(i, c, top)
+
+    def _pop_to(self, k, at):
         """stack を k 段に戻す。戻す段の中のヒアドキュメントの本文が、閉じる所(at)より後の行に在れば読めない。
         `…` の段を戻すときは、括弧の積みを入る前に戻す(normalize_shell は `…` の中の括弧を数えない)。"""
+        stack, ticks, pending = self.stack, self.ticks, self.pending
         while pending and pending[-1][0] > k:
             if at < pending.pop()[1]:
                 return False
         while ticks and ticks[-1] >= k:
-            parens[:] = stack[ticks.pop()][2]
+            self.parens[:] = stack[ticks.pop()][2]
         del stack[k:]
         return True
 
-    def open_tick(at):
-        ticks.append(len(stack))
-        stack.append(["`", _tick_end(text, at), parens[:]])
+    def _open_tick(self, at):
+        self.ticks.append(len(self.stack))
+        self.stack.append(["`", _tick_end(self.text, at), self.parens[:]])
 
-    def shift(at, end, delta):
+    def _shift(self, at, end, delta):
         """text の at から end の手前までを書き換えて、長さが delta だけ変わった後に、後ろの位置をずらす。
         書き換えた所に在った case(ヒアドキュメントの本文の中など)は、書き換えた所から探し直す。"""
-        nonlocal case_at
-        for k in ticks:
+        stack, pending = self.stack, self.pending
+        for k in self.ticks:
             if stack[k][1] > at:
                 stack[k][1] += delta
         k = len(pending) - 1
         while k >= 0 and pending[k][1] > at:   # 改行の位置の順に並ぶ
             pending[k] = (pending[k][0], pending[k][1] + delta)
             k -= 1
-        if case_at >= end - 1:
-            case_at += delta
-        elif case_at >= at:
-            case_at = _case_at(text, at)
+        if self.case_at >= end - 1:
+            self.case_at += delta
+        elif self.case_at >= at:
+            self.case_at = _case_at(self.text, at)
 
-    while True:
-        m = _SHIELD_EVENT_RE.search(text, i)
-        if ticks and (m is None or m.start() >= stack[ticks[-1]][1]):
-            end = stack[ticks[-1]][1]
-            if not pop_to(ticks[-1], end):
-                return None, bodies
-            i = end + 1
-            continue
-        if m is None:
-            return text, bodies
-        i, c, top = m.start(), m.group(0), stack[-1]
-        if top[0] == '"':
-            if c == "\\":
-                i = _skip_escape(text, i, bool(ticks))
-            elif c == '"':
-                stack.pop()
-                i += 1
-            elif c == "`":
-                open_tick(i)
-                i += 1
-            elif text.startswith("$(", i):
-                stack.append(["(", 1])
-                i += 2
-            elif text.startswith("${", i):
-                stack.append(["{", 0])
-                i += 2
-            else:
-                i += 1
-            continue
-        if top[0] == "{":   # ${ } の中: 引用と入れ子だけを追う(# も << も字。normalize_shell の ${ } の段と同じ)
-            if c == "\\":
-                i = _skip_escape(text, i, bool(ticks))
-            elif c == "'":
-                j = text.find("'", i + 1)
-                i = len(text) if j < 0 else j + 1
-            elif c == '"':
-                stack.append(['"', 0])
-                i += 1
-            elif c == "`":
-                open_tick(i)
-                i += 1
-            elif text.startswith("${", i):
-                stack.append(["{", 0])
-                i += 2
-            elif c == "}":
-                stack.pop()
-                i += 1
-            else:
-                i += 1
-            continue
+    def _in_double_quote(self, i, c):
+        """二重引用の中。見るのは \\・閉じる "・`…`・$( )・${ } の頭だけ。"""
+        text, stack = self.text, self.stack
         if c == "\\":
-            if text.startswith(("\\\n", "\\\r\n"), i):
-                k = i + (3 if text[i + 1] == "\r" else 2)
-                joins[k] = joins.get(i, i - 1)
-                i = k
-            else:
-                i = _skip_escape(text, i, bool(ticks))
-                escaped_at = i - 1
+            i = _skip_escape(text, i, bool(self.ticks))
+        elif c == '"':
+            stack.pop()
+            i += 1
+        elif c == "`":
+            self._open_tick(i)
+            i += 1
+        elif text.startswith("$(", i):
+            stack.append(["(", 1])
+            i += 2
+        elif text.startswith("${", i):
+            stack.append(["{", 0])
+            i += 2
+        else:
+            i += 1
+        return i
+
+    def _in_brace(self, i, c):
+        """${ } の中: 引用と入れ子だけを追う(# も << も字。normalize_shell の ${ } の段と同じ)。"""
+        text, stack = self.text, self.stack
+        if c == "\\":
+            i = _skip_escape(text, i, bool(self.ticks))
         elif c == "'":
             j = text.find("'", i + 1)
             i = len(text) if j < 0 else j + 1
@@ -478,76 +489,134 @@ def shield_heredocs(command):
             stack.append(['"', 0])
             i += 1
         elif c == "`":
-            open_tick(i)
+            self._open_tick(i)
+            i += 1
+        elif text.startswith("${", i):
+            stack.append(["{", 0])
+            i += 2
+        elif c == "}":
+            stack.pop()
+            i += 1
+        else:
+            i += 1
+        return i
+
+    def _in_code(self, i, c, top):
+        """引用の外(と、$(…)・`…` の中)。字の種類ごとに読む。"""
+        text = self.text
+        if c == "\\":
+            i = self._on_backslash(i)
+        elif c == "'":
+            j = text.find("'", i + 1)
+            i = len(text) if j < 0 else j + 1
+        elif c == '"':
+            self.stack.append(['"', 0])
+            i += 1
+        elif c == "`":
+            self._open_tick(i)
             i += 1
         elif c == "$":
-            if text.startswith("$'", i):
-                got = _ansi_c(text, i)
-                if got is None:
-                    i += 2   # 閉じの無い $'…'。字句解析が引用の閉じ忘れとして止める
-                else:
-                    text = text[:i] + got[0] + text[got[1]:]
-                    shift(i, got[1], len(got[0]) - (got[1] - i))
-                    i += len(got[0])
-            elif text.startswith("$(", i):
-                stack.append(["(", 1])
-                i += 2
-            elif text.startswith("${", i):
-                stack.append(["{", 0])
-                i += 2
-            else:
-                i += 2 if text.startswith("$$", i) else 1   # $$'…' の $$ は番号の展開で、後ろの ' は単一引用
+            i = self._on_dollar(i)
         elif c == "(":
             if top[0] == "(":
                 top[1] += 1
-            _open_paren(text, i, parens)
+            _open_paren(text, i, self.parens)
             i += 1
         elif c == ")":
-            if top[0] == "(":
-                top[1] -= 1
-                if not top[1]:
-                    if not pop_to(len(stack) - 1, i):
-                        return None, bodies
-                    closed[i] = "word" if i < case_at else None
-                    i += 1
-                    continue
-            _close_paren(i, parens, closed, case_at, case_marks)
-            i += 1
+            i = self._on_close_paren(i, top)
         elif c in ("case", "esac"):
-            _case_word(text, i, c, parens, case_marks)
+            _case_word(text, i, c, self.parens, self.case_marks)
             i += 4
         elif c == "#":
-            if _comment_at(text, joins.get(i, i - 1), escaped_at, closed) is False:
-                i += 1
-            else:   # 注釈か、言い切れない(normalize_shell が読めない物とする)
-                nl = text.find("\n", i)
-                i = len(text) if nl < 0 else nl
+            i = self._on_hash(i)
         elif text.startswith("<<<", i):
             i += 3   # ヒア文字列
         elif text.startswith("<<", i):
-            hd = _heredoc_at(text, i, top[0] == "(", len(stack) == 1)
-            if hd is None:
-                i += 2   # 読めない形(`<<1`・`<<E\$` など)。normalize_shell が、残った << を読めない物として止める
-                continue
-            quoted, rest, body, end = hd
-            if ticks and end > stack[ticks[-1]][1]:
-                return None, bodies   # 本文が閉じる ` の後の行に在る。bash はその行をコマンドとして走らせる
-            if _line_runs_on(rest):
-                return None, bodies   # 開始行が次の行へつながる。bash は本文を、つないだ行の後から読む
-            if parens and parens[-1][1]:
-                # 算術の中の << は桁送りで、bash は後ろの行をコマンドとして走らせる(`$((1<<x))` の後の行)。`((cat <<x)` のように
-                # (( を 2 つのサブシェルと読み直す形ではヒアドキュメントになるので、どちらか言い切れない
-                return None, bodies
-            bodies.append(Expands(body) if not quoted and re.search(r"[$`]", body) else body)
-            head = " " + (HEREDOC_MARK % (len(bodies) - 1)) + " "
-            new = head + rest + "\n"
-            text = text[:i] + new + text[end:]
-            shift(i, end, len(new) - (end - i))
-            if len(stack) > 1:
-                pending.append((len(stack), i + len(new) - 1))
-            i += len(head)
+            i = self._on_heredoc(i, top)
         else:
             i += 1
+        return i
+
+    def _on_backslash(self, i):
+        """\\ と改行(行継続)は、つないだ後の位置から直前の字を引けるように覚える。ほかの \\ は次の字を引用する。"""
+        text = self.text
+        if text.startswith(("\\\n", "\\\r\n"), i):
+            k = i + (3 if text[i + 1] == "\r" else 2)
+            self.joins[k] = self.joins.get(i, i - 1)
+            i = k
+        else:
+            i = _skip_escape(text, i, bool(self.ticks))
+            self.escaped_at = i - 1
+        return i
+
+    def _on_dollar(self, i):
+        """$。$'…' は単一引用の形に書き直し、$( と ${ は段を開く。"""
+        if self.text.startswith("$'", i):
+            got = _ansi_c(self.text, i)
+            if got is None:
+                i += 2   # 閉じの無い $'…'。字句解析が引用の閉じ忘れとして止める
+            else:
+                self.text = self.text[:i] + got[0] + self.text[got[1]:]
+                self._shift(i, got[1], len(got[0]) - (got[1] - i))
+                i += len(got[0])
+        elif self.text.startswith("$(", i):
+            self.stack.append(["(", 1])
+            i += 2
+        elif self.text.startswith("${", i):
+            self.stack.append(["{", 0])
+            i += 2
+        else:
+            i += 2 if self.text.startswith("$$", i) else 1   # $$'…' の $$ は番号の展開で、後ろの ' は単一引用
+        return i
+
+    def _on_close_paren(self, i, top):
+        """)。$( の段の最後の ) なら段を閉じ、ほかは引用の外の ( の積みから下ろす。"""
+        if top[0] == "(":
+            top[1] -= 1
+            if not top[1]:
+                if not self._pop_to(len(self.stack) - 1, i):
+                    raise _Unreadable
+                self.closed[i] = "word" if i < self.case_at else None
+                i += 1
+                return i
+        _close_paren(i, self.parens, self.closed, self.case_at, self.case_marks)
+        i += 1
+        return i
+
+    def _on_hash(self, i):
+        """#。注釈か言い切れない(normalize_shell が読めない物とする)なら、行の終わりまで飛ばす。"""
+        text = self.text
+        if _comment_at(text, self.joins.get(i, i - 1), self.escaped_at, self.closed) is False:
+            i += 1
+        else:   # 注釈か、言い切れない(normalize_shell が読めない物とする)
+            nl = text.find("\n", i)
+            i = len(text) if nl < 0 else nl
+        return i
+
+    def _on_heredoc(self, i, top):
+        """<<。本文を取り出し、解析用の文字列では番号付きの印と開始行の続きに置き換える。"""
+        hd = _heredoc_at(self.text, i, top[0] == "(", len(self.stack) == 1)
+        if hd is None:
+            i += 2   # 読めない形(`<<1`・`<<E\$` など)。normalize_shell が、残った << を読めない物として止める
+            return i
+        quoted, rest, body, end = hd
+        if self.ticks and end > self.stack[self.ticks[-1]][1]:
+            raise _Unreadable   # 本文が閉じる ` の後の行に在る。bash はその行をコマンドとして走らせる
+        if _line_runs_on(rest):
+            raise _Unreadable   # 開始行が次の行へつながる。bash は本文を、つないだ行の後から読む
+        if self.parens and self.parens[-1][1]:
+            # 算術の中の << は桁送りで、bash は後ろの行をコマンドとして走らせる(`$((1<<x))` の後の行)。`((cat <<x)` のように
+            # (( を 2 つのサブシェルと読み直す形ではヒアドキュメントになるので、どちらか言い切れない
+            raise _Unreadable
+        self.bodies.append(Expands(body) if not quoted and re.search(r"[$`]", body) else body)
+        head = " " + (HEREDOC_MARK % (len(self.bodies) - 1)) + " "
+        new = head + rest + "\n"
+        self.text = self.text[:i] + new + self.text[end:]
+        self._shift(i, end, len(new) - (end - i))
+        if len(self.stack) > 1:
+            self.pending.append((len(self.stack), i + len(new) - 1))
+        i += len(head)
+        return i
 
 
 def has_live_variable(text):
@@ -878,146 +947,199 @@ def normalize_shell(text, marks=None):
     盾が置いた番号(marks 個。None なら番号を問わない)の印の形の字だけで、引用の中の「__HEREDOC」の字(`grep '__HEREDOC' f`)は
     印と見ない(前は見て、そうしたコマンドを読めない物として止めた)。
     """
+    return _Normalize(text, marks).run()
 
-    def real_mark(k):
-        got = HEREDOC_MARK_RE.match(text, k)
-        return bool(got) and (marks is None or int(got.group(0)[9:-2]) < marks)
 
-    if _live(text, lambda t, k: t.startswith(UNREADABLE_OPENERS, k)):
-        return None
-    out, i, n, copied = [], 0, len(text), 0
-    escaped_at = -2   # \ で引用した字の位置。その後の # は語の途中(`a\ #x`。行継続をまたいでも同じ)
-    # 直前に出力した字の位置。複製待ちの区間が空のとき(行継続・注釈を落とした直後)に、# の前の字として見る
-    gap_at = -1
-    # 引用の外の ( の積み(_open_paren)と、閉じた ) の位置ごとの種類(_comment_at が # の前の ) を見る)
-    parens, closed, case_marks = [], {}, []
-    case_at = _case_at(text)
-    # 開いた [[ の積み。1 つの [[ ごとに [段の数, 括弧の積みの数, その中の =~ の正規表現の範囲に居るか](_cond_word)。]] は同じ深さの
-    # 一番上の [[ だけを閉じる。前は 1 つしか覚えず、=~ の左の $( ) の中の [[ … ]](`[[ $([[ -n a ]] && echo a) =~ ^(a)#x ]]`)が外の
-    # [[ を忘れさせ、=~ の右の # を注釈と読んで後ろの gh を落とした。どれかの [[ の正規表現の範囲に居れば、# は読めない物とする
-    cond = []
-    stack = [[None, 0]]   # 段と、$( の段なら開いた括弧の数。None=引用の外、"'"・'"'=引用、"`"=`…`、"("=二重引用の中の $( )、"{"=${ }
-    while True:
-        m = _EVENT_RE.search(text, i)
-        if m is None:
-            break
-        i = m.start()
-        c, top = text[i], stack[-1]
-        if c == "_":   # 盾の印
-            if top[0] in ("'", '"', "{") and real_mark(i):
-                return None
-            i += len("__HEREDOC")
-        elif top[0] == "'":
-            if c == "'":
-                stack.pop()
-            i += 1
-        elif c == "\\":
-            if text.startswith(("\\\r\n", "\\\n"), i):
-                # 連結するので gap_at(直前に出力した 1 文字)は据え置く。ここを改行や空白に
-                # すると `echo x\<改行>#y` の # が語頭に見え、注釈として次の gh まで消える
-                gap_at = i - 1 if i > copied else gap_at
-                out.append(text[copied:i])
-                i += 3 if text[i + 1] == "\r" else 2
-                copied = i
-            else:
-                escaped_at = i + 1
-                i += 2  # 退避された 1 文字は事象として見ない(`\#` は注釈の開始ではない)
-        elif c == "`":
-            if top[0] == "`":
-                stack.pop()
-            else:
-                stack.append(["`", 0])
-            i += 1
-        elif top[0] == "`":
-            i += 1
-        elif c == '"':
-            if top[0] == '"':
-                stack.pop()
-            else:
-                stack.append(['"', 0])
-            i += 1
-        elif top[0] == '"':
-            if text.startswith("$(", i):
-                stack.append(["(", 1])
-                i += 2
+class _Normalize:
+    """normalize_shell の 1 回の読み。字を左から 1 度だけ読み、読みの状態(出力の切れ端と複製待ちの区間の頭・直前に出力した字・
+    引用と置換の段・括弧と case の積み・開いた [[)を持つ。引用の外の字の種類ごとの読みは _on_* のメソッドで、どれも次に読む
+    位置を返す。読めない物と決めたときは _Unreadable を投げる(normalize_shell は None を返す)。"""
+
+    def __init__(self, text, marks):
+        self.text, self.marks = text, marks
+        self.out, self.n, self.copied = [], len(text), 0
+        self.escaped_at = -2   # \ で引用した字の位置。その後の # は語の途中(`a\ #x`。行継続をまたいでも同じ)
+        # 直前に出力した字の位置。複製待ちの区間が空のとき(行継続・注釈を落とした直後)に、# の前の字として見る
+        self.gap_at = -1
+        # 引用の外の ( の積み(_open_paren)と、閉じた ) の位置ごとの種類(_comment_at が # の前の ) を見る)
+        self.parens, self.closed, self.case_marks = [], {}, []
+        self.case_at = _case_at(text)
+        # 開いた [[ の積み。1 つの [[ ごとに [段の数, 括弧の積みの数, その中の =~ の正規表現の範囲に居るか](_cond_word)。]] は同じ深さの
+        # 一番上の [[ だけを閉じる。前は 1 つしか覚えず、=~ の左の $( ) の中の [[ … ]](`[[ $([[ -n a ]] && echo a) =~ ^(a)#x ]]`)が外の
+        # [[ を忘れさせ、=~ の右の # を注釈と読んで後ろの gh を落とした。どれかの [[ の正規表現の範囲に居れば、# は読めない物とする
+        self.cond = []
+        # 段と、$( の段なら開いた括弧の数。None=引用の外、"'"・'"'=引用、"`"=`…`、"("=二重引用の中の $( )、"{"=${ }
+        self.stack = [[None, 0]]
+
+    def run(self):
+        """→ 行継続と注釈を落とした字。読めない物なら None。"""
+        if _live(self.text, lambda t, k: t.startswith(UNREADABLE_OPENERS, k)):
+            return None
+        try:
+            self._read()
+        except _Unreadable:
+            return None
+        if not self.out:
+            return self.text  # 落とす物が 1 件も無ければ複製しない
+        self.out.append(self.text[self.copied:])
+        return "".join(self.out)
+
+    def _real_mark(self, k):
+        got = HEREDOC_MARK_RE.match(self.text, k)
+        return bool(got) and (self.marks is None or int(got.group(0)[9:-2]) < self.marks)
+
+    def _read(self):
+        """引用と置換の段を追う。引用の外(と $( ) の中)の字は _in_code に渡す。"""
+        text, stack = self.text, self.stack
+        i = 0
+        while True:
+            m = _EVENT_RE.search(text, i)
+            if m is None:
+                break
+            i = m.start()
+            c, top = text[i], stack[-1]
+            if c == "_":   # 盾の印
+                if top[0] in ("'", '"', "{") and self._real_mark(i):
+                    raise _Unreadable
+                i += len("__HEREDOC")
+            elif top[0] == "'":
+                if c == "'":
+                    stack.pop()
+                i += 1
+            elif c == "\\":
+                i = self._on_backslash(i)
+            elif c == "`":
+                if top[0] == "`":
+                    stack.pop()
+                else:
+                    stack.append(["`", 0])
+                i += 1
+            elif top[0] == "`":
+                i += 1
+            elif c == '"':
+                if top[0] == '"':
+                    stack.pop()
+                else:
+                    stack.append(['"', 0])
+                i += 1
+            elif top[0] == '"':
+                if text.startswith("$(", i):
+                    stack.append(["(", 1])
+                    i += 2
+                elif text.startswith("${", i):
+                    stack.append(["{", 0])
+                    i += 2
+                else:
+                    i += 1
+            elif c == "'":
+                stack.append(["'", 0])
+                i += 1
             elif text.startswith("${", i):
                 stack.append(["{", 0])
                 i += 2
-            else:
+            elif top[0] == "{":
+                if c == "}":
+                    stack.pop()
                 i += 1
-        elif c == "'":
-            stack.append(["'", 0])
-            i += 1
-        elif text.startswith("${", i):
-            stack.append(["{", 0])
-            i += 2
-        elif top[0] == "{":
-            if c == "}":
-                stack.pop()
-            i += 1
-        elif m.group(0) in ("case", "esac"):
-            _case_word(text, i, m.group(0), parens, case_marks)
+            else:
+                i = self._in_code(i, c, top, m)
+
+    def _in_code(self, i, c, top, m):
+        """引用の外(と $( ) の中)の、case・esac・[[ ]] と =~・括弧・<・#。"""
+        text = self.text
+        if m.group(0) in ("case", "esac"):
+            _case_word(text, i, m.group(0), self.parens, self.case_marks)
             i += 4
         elif c in "=[]":   # 引用の外の =~・[[・]]
-            word = _cond_word(text, i, i - 1 if i > copied else gap_at, escaped_at)
-            if c == "[" and word:
-                cond.append([len(stack), len(parens), False])
-            elif c == "=" and word and cond:
-                cond[-1][2] = True
-            elif c == "]" and word and cond and cond[-1][:2] == [len(stack), len(parens)]:
-                cond.pop()
-            i += 2
+            i = self._on_cond(i, c)
         elif c == "(":
             if top[0] == "(":
                 top[1] += 1
-            _open_paren(text, i, parens)
+            _open_paren(text, i, self.parens)
             i += 1
         elif c == ")":
             if top[0] == "(":
                 top[1] -= 1
             if top[0] == "(" and not top[1]:
-                stack.pop()
-                closed[i] = "word" if i < case_at else None
+                self.stack.pop()
+                self.closed[i] = "word" if i < self.case_at else None
             else:
                 # 開きの無い ) は case のパターンか、置換の中の case が置換の括弧を先に閉じた後の ) で、どちらか言い切れない
-                _close_paren(i, parens, closed, case_at, case_marks)
+                _close_paren(i, self.parens, self.closed, self.case_at, self.case_marks)
             i += 1
         elif c == "<":
-            if text.startswith("<<<", i):
-                i += 3   # ヒア文字列
-            elif not text.startswith("<<", i):
-                i += 1
-            elif parens and parens[-1][1] and not _QUOTED_DELIM_RE.match(text, i + 2):
-                i += 2   # 算術の桁送り
-            else:
-                return None   # 盾が読めなかったヒアドキュメント
+            i = self._on_redirect(i)
         elif c == "#":
-            # # の前の字は、入力側の text[i-1] でなく直前に出力した字で見る。複製待ちの区間が残っていればその末尾、
-            # 区間が空なら直前に落とした物の手前の字(gap_at)。`echo x\<改行>#y` は行継続を落とした後の直前の出力が x なので
-            # # は語の途中。入力側で見ると改行が直前になり、注釈として後ろの gh まで消える
-            at = i - 1 if i > copied else gap_at
-            head = _comment_at(text, at, escaped_at, closed)
-            if head is False:
-                i += 1
-                continue
-            if head is None or (parens and parens[-1][1]) or any(e[2] for e in cond):
-                # 注釈か言い切れない。算術の (( ))・$(( )) の中の # は字で bash は注釈にしないが、どこで閉じるかを
-                # 括弧の数え方だけでは言い切れない。=~ の右の # も字(_cond_word)
-                return None
-            nl = text.find("\n", i)
-            nl = n if nl < 0 else nl
-            if any(real_mark(k.start()) for k in HEREDOC_MARK_RE.finditer(text, i, nl)):
-                return None   # 盾は注釈と読まず、印を置いた
-            gap_at = i - 1 if i > copied else gap_at
-            out.append(text[copied:i])
-            i = nl  # 改行は残す(単純コマンドの区切り)
-            copied = i
+            i = self._on_hash(i)
         else:  # 引用の中の #、語中の #、引用の外の $ はどれも、ここで落とす物の境目ではない
             i += 1
-    if not out:
-        return text  # 落とす物が 1 件も無ければ複製しない
-    out.append(text[copied:])
-    return "".join(out)
+        return i
+
+    def _on_backslash(self, i):
+        """\\。改行の前なら行継続として落とし、ほかは次の字を引用する。"""
+        text = self.text
+        if text.startswith(("\\\r\n", "\\\n"), i):
+            # 連結するので gap_at(直前に出力した 1 文字)は据え置く。ここを改行や空白に
+            # すると `echo x\<改行>#y` の # が語頭に見え、注釈として次の gh まで消える
+            self.gap_at = i - 1 if i > self.copied else self.gap_at
+            self.out.append(text[self.copied:i])
+            i += 3 if text[i + 1] == "\r" else 2
+            self.copied = i
+        else:
+            self.escaped_at = i + 1
+            i += 2  # 退避された 1 文字は事象として見ない(`\#` は注釈の開始ではない)
+        return i
+
+    def _on_cond(self, i, c):
+        """引用の外の =~・[[・]]。1 つの語なら、開いた [[ の積みと、=~ の正規表現の範囲に居るかを覚える。"""
+        cond = self.cond
+        word = _cond_word(self.text, i, i - 1 if i > self.copied else self.gap_at, self.escaped_at)
+        if c == "[" and word:
+            cond.append([len(self.stack), len(self.parens), False])
+        elif c == "=" and word and cond:
+            cond[-1][2] = True
+        elif c == "]" and word and cond and cond[-1][:2] == [len(self.stack), len(self.parens)]:
+            cond.pop()
+        i += 2
+        return i
+
+    def _on_redirect(self, i):
+        """<。盾が印に替えなかった << が残っていれば読めない(算術の桁送りは除く)。"""
+        text = self.text
+        if text.startswith("<<<", i):
+            i += 3   # ヒア文字列
+        elif not text.startswith("<<", i):
+            i += 1
+        elif self.parens and self.parens[-1][1] and not _QUOTED_DELIM_RE.match(text, i + 2):
+            i += 2   # 算術の桁送り
+        else:
+            raise _Unreadable   # 盾が読めなかったヒアドキュメント
+        return i
+
+    def _on_hash(self, i):
+        """#。注釈なら行の終わりまでを落とす(改行は残す)。注釈か言い切れなければ読めない。"""
+        text = self.text
+        # # の前の字は、入力側の text[i-1] でなく直前に出力した字で見る。複製待ちの区間が残っていればその末尾、
+        # 区間が空なら直前に落とした物の手前の字(gap_at)。`echo x\<改行>#y` は行継続を落とした後の直前の出力が x なので
+        # # は語の途中。入力側で見ると改行が直前になり、注釈として後ろの gh まで消える
+        at = i - 1 if i > self.copied else self.gap_at
+        head = _comment_at(text, at, self.escaped_at, self.closed)
+        if head is False:
+            i += 1
+            return i
+        if head is None or (self.parens and self.parens[-1][1]) or any(e[2] for e in self.cond):
+            # 注釈か言い切れない。算術の (( ))・$(( )) の中の # は字で bash は注釈にしないが、どこで閉じるかを
+            # 括弧の数え方だけでは言い切れない。=~ の右の # も字(_cond_word)
+            raise _Unreadable
+        nl = text.find("\n", i)
+        nl = self.n if nl < 0 else nl
+        if any(self._real_mark(k.start()) for k in HEREDOC_MARK_RE.finditer(text, i, nl)):
+            raise _Unreadable   # 盾は注釈と読まず、印を置いた
+        self.gap_at = i - 1 if i > self.copied else self.gap_at
+        self.out.append(text[self.copied:i])
+        i = nl  # 改行は残す(単純コマンドの区切り)
+        self.copied = i
+        return i
 
 
 def prepare(command):
