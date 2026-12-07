@@ -32,6 +32,8 @@ import role_hook
 import wake_hook
 import wake_compact
 import wake_window
+import wake_knot
+import wake_spawn
 import windows
 from ports import chat
 from nodes import deliver, provision, role, tree, wake
@@ -1026,7 +1028,7 @@ class Hook(unittest.TestCase):
         self.src = self.g.source
         self.place = self.g.add_worktree(str(d / "dept"), "dept/a", "main")
         self.repos = fakegit.Repos(self.g)   # フックの git の口（ほかの会社の clone を足せる）
-        fakegit.wire(self, self.repos, wake_hook, wake_window, wake_compact, role_hook, orders)
+        fakegit.wire(self, self.repos, wake_hook, wake_window, wake_compact, wake_knot, wake_spawn, role_hook, orders)
         self.inbox = deliver.inbox_of(self.g.common_dir(self.src))
         self.env = {"WORKS_DISPATCH_CONFIG": "/none/c.toml", "TMPDIR": scratch()}   # 会話に足した役の文の控え（role_hook.seen_path）の置き場
         quiet = mock.patch.object(wake_compact, "RENT", lambda *a, **k: (None, "試験では部品に聞かない"))   # 決まった数で動く
@@ -1202,13 +1204,13 @@ class Hook(unittest.TestCase):
         self.assertNotIn("a1", text.splitlines()[0])
         self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "held"], [])
         # 次のタスクを受けた後も、同じ会話が前のタスクで出した子は数える
-        self.assertEqual(wake_hook.open_children(self.plan(), self.g.worktree_attrs(self.place)), ["c1"])
+        self.assertEqual(wake_knot.open_children(self.plan(), self.g.worktree_attrs(self.place)), ["c1"])
         provision.mark(self.place, self.src, {"session": "s2"}, self.g)   # compact・resume で会話の id が替わっても数える
-        self.assertEqual(wake_hook.open_children(self.plan(sid="s2"), self.g.worktree_attrs(self.place)), ["c1"])
+        self.assertEqual(wake_knot.open_children(self.plan(sid="s2"), self.g.worktree_attrs(self.place)), ["c1"])
         # 空にしてから渡したタスク（kept の無い handed）より前の物は、前の会話の子なので数えない
         deliver.log(self.inbox, {"kind": "handed", "id": "a2", "at": 9, "place": self.place, "session": "s3"})
         provision.mark(self.place, self.src, {"session": "s3", "ask": "a2"}, self.g)
-        self.assertEqual(wake_hook.open_children(self.plan(sid="s3"), self.g.worktree_attrs(self.place)), [])
+        self.assertEqual(wake_knot.open_children(self.plan(sid="s3"), self.g.worktree_attrs(self.place)), [])
 
     def test_children_count_only_since_the_ask_and_close_only_in_what_the_waiter_has_read(self):
         attrs = {"name": "調べ", "ask": "a0"}
@@ -1218,15 +1220,15 @@ class Hook(unittest.TestCase):
         log({"kind": "ask", "id": "old", "status": "queued", "at": 1, "from": {"name": "調べ", "place": self.place}})   # 前の会話の古いタスク
         log({"kind": "handed", "id": "a0", "at": 5, "place": self.place})
         log({"kind": "ask", "id": "c1", "status": "queued", "at": 6, "from": {"name": "調べ", "place": os.path.join(self.place, "sub")}})
-        self.assertEqual(wake_hook.open_children(got, attrs), ["c1"])   # 今のタスクを受けた後の物だけ（作業場の下のフォルダも）
+        self.assertEqual(wake_knot.open_children(got, attrs), ["c1"])   # 今のタスクを受けた後の物だけ（作業場の下のフォルダも）
         place = self.g.git_dir(self.place)
         size = os.path.getsize(os.path.join(self.inbox, wake.LOG))
         os.makedirs(os.path.dirname(wake.pos_path(self.inbox, place)), exist_ok=True)
         pathlib.Path(wake.pos_path(self.inbox, place)).write_text(str(size))   # 待ち受けはここまで読んだ
         log({"kind": "deliver", "id": "d1", "ask": "c1", "status": "sent", "at": 7})
-        self.assertEqual(wake_hook.open_children(got, attrs, read=wake_hook._read_part(got)), ["c1"])   # 返事をまだ会話が受けていない
+        self.assertEqual(wake_knot.open_children(got, attrs, read=wake_hook._read_part(got)), ["c1"])   # 返事をまだ会話が受けていない
         pathlib.Path(wake.pos_path(self.inbox, place)).write_text(str(os.path.getsize(os.path.join(self.inbox, wake.LOG))))
-        self.assertEqual(wake_hook.open_children(got, attrs, read=wake_hook._read_part(got)), [])
+        self.assertEqual(wake_knot.open_children(got, attrs, read=wake_hook._read_part(got)), [])
 
     def dept(self, branch, **attrs):
         """同じ会社にもう 1 つ部署を立てる（場所を返す）。"""
@@ -1258,7 +1260,7 @@ class Hook(unittest.TestCase):
         self.asked("20261018-000002-q00002", "点検", other, self.place)
         tied, done = [], os.path.join(self.inbox, "take.done")
         check = wake_hook.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
-                                  unknot=lambda got, edges: tied.append(edges) or (edges[0][0], wake_hook._DoneFile(done)))
+                                  unknot=lambda got, edges: tied.append(edges) or (edges[0][0], wake_spawn._DoneFile(done)))
         self.assertIsNone(check())
         self.assertEqual(tied, [], "点検の待ち受けが居ない間は、点検は止まっていると見ない")
         self.listens(other, "点検")
@@ -1307,7 +1309,7 @@ class Hook(unittest.TestCase):
         self.asked("20261018-000001-cccccc", "点検", other, review)
         for path, name in ((other, "点検"), (review, "見直し")):
             self.listens(path, name)
-        edges = wake_hook.knot(self.plan(), self.g.worktree_attrs(self.place), ["20261018-000003-aaaaaa"])
+        edges = wake_knot.knot(self.plan(), self.g.worktree_attrs(self.place), ["20261018-000003-aaaaaa"])
         self.assertEqual(self.ring(edges), [("20261018-000002-bbbbbb", "点検", "調べ"), ("20261018-000003-aaaaaa", "調べ", "点検")])
 
     def test_overlapping_rings_pick_the_same_ask_from_every_department(self):
@@ -1322,9 +1324,9 @@ class Hook(unittest.TestCase):
         self.asked("20261018-000003-dddddd", "見直し", review, self.place)
         for path, name in ((self.place, "割り振り"), (check_, "点検"), (review, "見直し")):
             self.listens(path, name)
-        here = wake_hook.knot(self.plan(), self.g.worktree_attrs(self.place), ["20261018-000005-aaaaaa"])
+        here = wake_knot.knot(self.plan(), self.g.worktree_attrs(self.place), ["20261018-000005-aaaaaa"])
         got = wake_hook.plan({"cwd": review, "session_id": "s-見直し"}, env=self.env, parent=lambda: 7, same=lambda pid: False)
-        there = wake_hook.knot(got, self.g.worktree_attrs(review), ["20261018-000003-dddddd"])
+        there = wake_knot.knot(got, self.g.worktree_attrs(review), ["20261018-000003-dddddd"])
         self.assertEqual(self.ring(here)[0], ("20261018-000001-cccccc", "点検", "見直し"))
         self.assertEqual(self.ring(there)[0], ("20261018-000001-cccccc", "点検", "見直し"))
         self.assertEqual([e[0] for e in here], ["20261018-000001-cccccc", "20261018-000003-dddddd", "20261018-000005-aaaaaa"])
@@ -1337,7 +1339,7 @@ class Hook(unittest.TestCase):
         self.asked("c1", "調べ", self.place, other)
         self.asked("q1", "点検", other, self.place)
         self.listens(other, "点検")
-        self.assertIsNone(wake_hook.knot(self.plan(), self.g.worktree_attrs(self.place), ["c1"]))
+        self.assertIsNone(wake_knot.knot(self.plan(), self.g.worktree_attrs(self.place), ["c1"]))
 
     def test_a_ring_through_three_departments_with_an_undelivered_one_in_the_middle_is_found_from_each(self):
         # 割り振りは今のタスクを結果報告せずに点検への c1 の返事を待ち、点検は見直しへの c2 を、見直しは割り振りへの c3 を待つ（10-18 の
@@ -1385,10 +1387,10 @@ class Hook(unittest.TestCase):
                              "to": {"company": "co", "path": self.place}})
         wake.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q1", "marks": {"ask": "q1"}})
         wake.claim(inbox2, g2.git_dir(other), ["co2/調べもの"], "s2", 7, "t2", 0)
-        edges = wake_hook.knot(self.plan(), self.g.worktree_attrs(self.place), ["c1"])
+        edges = wake_knot.knot(self.plan(), self.g.worktree_attrs(self.place), ["c1"])
         self.assertEqual(self.ring(edges), [("c1", "割り振り", "調べもの"), ("q1", "調べもの", "割り振り")])
         runs = []
-        wake_hook.untie(self.plan(), edges, spawn=lambda argv, **kw: runs.append((argv, kw["cwd"])), now=lambda: 9, detach=False)
+        wake_spawn.untie(self.plan(), edges, spawn=lambda argv, **kw: runs.append((argv, kw["cwd"])), now=lambda: 9, detach=False)
         argv, cwd = runs[0]
         # 作業の部署は、タスクが積まれていた部署の会社（co2）に立てる。--take もその会社の代表の clone で打つ
         self.assertEqual(argv[argv.index("--ask") + 1], f"{os.path.basename(src2)}/作業")
@@ -1402,7 +1404,7 @@ class Hook(unittest.TestCase):
         self.asked("q1", "点検", other, self.place)
         self.listens(other, "点検")
         wake.take(self.inbox, self.g.git_dir(other))   # 点検が c1 を受けた（動いている）
-        self.assertIsNone(wake_hook.knot(self.plan(), self.g.worktree_attrs(self.place), ["c1"]))
+        self.assertIsNone(wake_knot.knot(self.plan(), self.g.worktree_attrs(self.place), ["c1"]))
 
     def test_untie_takes_the_ask_to_a_task_named_after_its_owner_and_logs_the_ring(self):
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ"}, self.g)
@@ -1412,7 +1414,7 @@ class Hook(unittest.TestCase):
             runs.append((argv, kw["cwd"]))
         edges = [("20261018-000001-bbbbbb", "点検", "調べ", self.place), ("20261018-000002-aaaaaa", "調べ", "点検", "/x/点検")]
         got = self.plan()
-        self.assertEqual(wake_hook.untie(got, edges, spawn=spawn, now=lambda: 9, detach=False)[0], "20261018-000001-bbbbbb")
+        self.assertEqual(wake_spawn.untie(got, edges, spawn=spawn, now=lambda: 9, detach=False)[0], "20261018-000001-bbbbbb")
         argv, cwd = runs[0]
         self.assertEqual(argv[argv.index("--take") + 1], "20261018-000001-bbbbbb")
         self.assertEqual(argv[argv.index("--ask") + 1], "co/作業")   # 会社の形に default_role が無ければ既定の役
@@ -1421,7 +1423,7 @@ class Hook(unittest.TestCase):
         self.assertIn("点検 → 調べ → 点検", argv[argv.index("--text") + 1])
         self.assertEqual(cwd, got["root"])
         line = deliver.records(self.inbox)[-1]
-        self.assertEqual((line["kind"], line["id"], line["chain"]), (wake_hook.KNOT, "20261018-000001-bbbbbb", ["点検", "調べ", "点検"]))
+        self.assertEqual((line["kind"], line["id"], line["chain"]), (wake_spawn.KNOT, "20261018-000001-bbbbbb", ["点検", "調べ", "点検"]))
 
     def test_untie_without_the_detached_shell_watches_the_take_itself(self):
         # Windows（殻で切り離さない）では .done が書かれない。前は .done だけを見て、落ちた --take を「まだ走っている」と見て回し直さなかった
@@ -1431,7 +1433,7 @@ class Hook(unittest.TestCase):
             def poll(self):
                 return 2
         edges = [("20261018-000001-bbbbbb", "点検", "調べ", self.place), ("20261018-000002-aaaaaa", "調べ", "点検", "/x/点検")]
-        ask_id, waiter = wake_hook.untie(self.plan(), edges, spawn=lambda argv, **kw: Run(), now=lambda: 9, detach=False)
+        ask_id, waiter = wake_spawn.untie(self.plan(), edges, spawn=lambda argv, **kw: Run(), now=lambda: 9, detach=False)
         self.assertEqual(waiter.poll(), 2)
 
     def test_untie_stops_when_the_default_role_is_not_in_the_shape(self):
@@ -1440,8 +1442,8 @@ class Hook(unittest.TestCase):
         edges = [("20261018-000001-bbbbbb", "点検", "調べ", self.place)]
         runs = []
         with mock.patch.object(role, "default", return_value=(None, "既定の役 作業 が会社の形に無い")):
-            with self.assertRaises(wake_hook.UntieError) as got:
-                wake_hook.untie(self.plan(), edges, spawn=lambda argv, **kw: runs.append(argv), now=lambda: 9, detach=False)
+            with self.assertRaises(wake_spawn.UntieError) as got:
+                wake_spawn.untie(self.plan(), edges, spawn=lambda argv, **kw: runs.append(argv), now=lambda: 9, detach=False)
         self.assertIn("会社の形に無い", str(got.exception))
         self.assertEqual(runs, [])
 
@@ -2016,9 +2018,9 @@ class Hook(unittest.TestCase):
             seen.append((argv, kw["cwd"]))
             self.assertEqual(self.g.worktree_attrs(self.place)[wake.RESTARTING], "j1")   # 走らせる前に印を付ける
             return Done()
-        self.assertFalse(wake_hook.restart_first(got, opus, spawn=spawn, now=lambda: 5))
+        self.assertFalse(wake_spawn.restart_first(got, opus, spawn=spawn, now=lambda: 5))
         (argv, cwd), = seen
-        self.assertEqual(argv[1:], ["-u", wake_hook.DISPATCH_PY, "--move", "co/調べ", "--if-changed"])
+        self.assertEqual(argv[1:], ["-u", wake_spawn.DISPATCH_PY, "--move", "co/調べ", "--if-changed"])
         self.assertEqual(cwd, self.place)
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn(wake.RESTARTING, attrs)
@@ -2027,13 +2029,13 @@ class Hook(unittest.TestCase):
         def stopped(argv, **kw):   # --move が前の会話を止めて印を外した
             provision.mark(self.place, self.src, {wake.RESTARTING: None}, self.g)
             return Done()
-        self.assertTrue(wake_hook.restart_first(got, opus, spawn=stopped, now=lambda: 5))
+        self.assertTrue(wake_spawn.restart_first(got, opus, spawn=stopped, now=lambda: 5))
 
         class Later:   # --move が今は起動し直さない（ターンの途中・打ちかけの字）で終わった
             def poll(self):
                 return wake.NOT_NOW
         provision.mark(self.place, self.src, {wake.RESTART_KEPT: None}, self.g)
-        self.assertFalse(wake_hook.restart_first(got, opus, spawn=lambda argv, **kw: Later(), now=lambda: 5))
+        self.assertFalse(wake_spawn.restart_first(got, opus, spawn=lambda argv, **kw: Later(), now=lambda: 5))
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn(wake.RESTARTING, attrs)
         self.assertNotIn(wake.RESTART_KEPT, attrs)   # 次の区切りでまた試す
@@ -2051,12 +2053,12 @@ class Hook(unittest.TestCase):
             time.sleep(0.05)
         self.assertEqual(pathlib.Path(done).read_text().strip(), "0")
         self.assertEqual(pathlib.Path(log).read_text(encoding="utf-8").strip(), "動いた")
-        self.assertIsNone(wake_hook._DoneFile(log + ".x").poll())
-        self.assertEqual(wake_hook._DoneFile(done).poll(), 0)
+        self.assertIsNone(wake_spawn._DoneFile(log + ".x").poll())
+        self.assertEqual(wake_spawn._DoneFile(done).poll(), 0)
         pathlib.Path(done).write_text("75\n")
-        self.assertEqual(wake_hook._DoneFile(done).poll(), wake.NOT_NOW)   # 終わりの値を読む（今は起動し直さない、を見分ける）
+        self.assertEqual(wake_spawn._DoneFile(done).poll(), wake.NOT_NOW)   # 終わりの値を読む（今は起動し直さない、を見分ける）
         pathlib.Path(done).write_text("")
-        self.assertIsNone(wake_hook._DoneFile(done).poll())   # 殻が書いている途中
+        self.assertIsNone(wake_spawn._DoneFile(done).poll())   # 殻が書いている途中
 
     def test_a_break_marked_by_an_earlier_talk_does_not_restart_this_one(self):
         # 区切りの印は打った会話の id。前の会話の印が残っていても、今の会話（持ち主と話している）を起動し直さない（16:03 の段取り）
@@ -2841,7 +2843,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(argv[1:2] + argv[3:], ["-u", "--retire", "co/調べ"])
         self.assertTrue(kw["start_new_session"])
         self.assertEqual(os.path.realpath(kw["cwd"]), os.path.realpath(self.src))   # 消える部署の場所の外で走らせる
-        self.assertTrue(kw["stdout"].name.startswith(os.path.join(self.inbox, wake_hook.RETIRES)))
+        self.assertTrue(kw["stdout"].name.startswith(os.path.join(self.inbox, wake_spawn.RETIRES)))
         self.assertEqual(w.writes, [], "fresh の部署でも /clear は打たない（空にすると印の会話が居なくなる）")
         self.assertNotIn(wake.FINISHED, self.g.worktree_attrs(self.place))   # 印は 1 度で外れる
 
@@ -2853,8 +2855,8 @@ class Hook(unittest.TestCase):
 
         def spawn(argv, **kw):   # --retire の代わりに、終わりの値 3 で終わる物を殻で走らせる
             return subprocess.Popen(argv[:argv.index(sys.executable)] + ["/bin/sh", "-c", "echo gone; exit 3"], **kw)
-        self.assertTrue(wake_hook.retire_later(got, {"name": "調べ"}, spawn, now=lambda: 7, detach=True))
-        done = os.path.join(self.inbox, wake_hook.RETIRES, "調べ-7.done")
+        self.assertTrue(wake_spawn.retire_later(got, {"name": "調べ"}, spawn, now=lambda: 7, detach=True))
+        done = os.path.join(self.inbox, wake_spawn.RETIRES, "調べ-7.done")
         for _ in range(100):
             if os.path.isfile(done) and open(done).read().strip():
                 break

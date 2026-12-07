@@ -10,7 +10,7 @@ Marten の Live の射影）。行の形・種類・つなぎ方の決まりは 
   完了・中止・回した（forwarded）は終わりで、後の行で戻さない。状態の名前と、JSCalendar の Task の progress への対応は STATES。
 - 親: タスクの行の cause（そのタスクを打った場所が、そのとき受けていたタスク。Marten・KurrentDB の causation id）、--forward で回した
   forwarded の行（回した元が親）。cause のフィールドの無い古い行は、打った場所と名前が同じ部署が、その時より前に最後に受けたタスクを親と見る
-  （wake_hook.open_children と同じ見分け。parent_by は inferred）。タスクの行の causes（束の合図で回したタスク）のタスクにも子として並べる
+  （wake_knot.open_children と同じ見分け。parent_by は inferred）。タスクの行の causes（束の合図で回したタスク）のタスクにも子として並べる
   （木の親は cause の 1 つのまま）。
 - 続き: 結果報告の未解決の質問の担当者がタスク番号なら、そのタスクを続き（follows）に結ぶ。リマインダーの番号なら、リマインダーの続き
   （reminders。タスクの木には入れない）に結ぶ。担当者が部署や持ち主の物は questions に残すだけで、開いている物には数えない（閉じる行が

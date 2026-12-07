@@ -1071,7 +1071,7 @@ class LimitHook(unittest.TestCase):
         self.assertTrue(os.listdir(os.path.join(self.inbox, limit_hook.MOVES)))
 
     def test_a_restart_for_a_changed_shape_in_the_same_folder_does_not_hold_back_the_move(self):
-        # 会社の形の model・effort が変わって起動し直した --move（wake_hook の restart_first）も moves/ に <名前>-<秒>.log を残す。
+        # 会社の形の model・effort が変わって起動し直した --move（wake_spawn の restart_first）も moves/ に <名前>-<秒>.log を残す。
         # それを上限の --move の跡と読んで、10 分の間の上限の --move を走らせていなかった
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
         moves = os.path.join(self.inbox, limit_hook.MOVES)

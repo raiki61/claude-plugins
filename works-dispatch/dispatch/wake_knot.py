@@ -1,0 +1,120 @@
+"""待ち受け（wake_hook.py）が、部署の出したタスク（子のタスク）の返事待ちと、返事待ちが部署どうしで輪になったか（回答待ちの輪）を
+読む部品。読むだけで、ファイルも git の属性も書かない。輪をほどく --take を走らせるのは wake_spawn.untie。
+
+wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「待ち受けのモジュール」）。
+"""
+
+import os
+
+import filex
+import gitx
+from nodes import deliver, wake
+
+
+def open_children(got, attrs, records=None, read=None):
+    """この部署が出して、まだ閉じていないタスク番号の並び。数えるのは、タスクの行の from が部署（今の名前か前の名前で、場所が部署の
+    作業場の中）で、今の会話が出した物（前の会話が残した古い行で順番待ちを止めない）。今の会話が出した物とは、会話の id（got の
+    session か、属性 company.session）が同じ物と、今の会話が始まった後に出した物。始まりは、今のタスク（company.ask）を渡した時から、
+    空にしないまま渡した（handed の kept）タスクを前へたどった、最初のタスクを渡した時（子の返事を待つ間も次のタスクを前の会話のまま渡すので、
+    次のタスクの結果報告で空にすると、子の返事を受ける会話が黙って居なくなる。compact・resume で会話の id が替わっても、時刻で数え落とさない。
+    会話の id の無い古い版の行も時刻で数える）。閉じたとみるのは、待ち受けが読み終えた所（read。省けばログの全部）までに、
+    その番号への結果報告・中止・回して閉じる、の行が在る物（返事の知らせを会話が受ける前に空にしない）。"""
+    root = _root_of(got["cwd"])
+    names = {attrs.get("name"), *gitx.former_names(attrs)} - {None}
+    talk = got.get("session") or attrs.get("session")
+    rows = deliver.records(got["inbox"]) if records is None else records
+    seen = rows if read is None else read
+    # 渡し直し（again）は受けた時を動かさない（unseen）
+    handed = [r for r in rows if r.get("kind") == "handed" and not r.get("again")
+              and filex.inside(r.get("place") or "", root)]
+    first = max((i for i, r in enumerate(handed) if r.get("id") == attrs.get("ask")), default=None)
+    while first and handed[first].get("kept"):
+        first -= 1
+    since = 0 if first is None else handed[first].get("at") or 0
+
+    def ours(sender, at):
+        said = sender.get("session")
+        return bool(said and said == talk) or at >= since
+    mine = {r["id"] for r in rows if r.get("kind") == "ask" and r.get("id")
+            and (r.get("from") or {}).get("name") in names and ours(r.get("from") or {}, r.get("at") or 0)
+            and filex.inside((r.get("from") or {}).get("place") or "", root)}
+    return sorted(mine - deliver.closed_ids(seen))
+
+
+def _root_of(path):
+    return os.path.realpath(gitx.toplevel(path) or path)
+
+
+def blocked(attrs, inbox, place):
+    """部署がターンを終えて（待ち受けが動いている）、順番待ちを渡さずに止まっているか: 受けたタスクを結果報告していない。結果報告し終えた
+    fresh の部署は、子のタスクの返事を待って空にしない間も、順番待ちを前の会話のまま渡すので、止まっていると見ない。"""
+    return bool(wake.pending(attrs)) and wake.watching(inbox, place)
+
+
+def queued_children(children, records):
+    """子のタスクのうち、宛先の部署の順番待ちに積まれたまま（まだ渡っていない）物の並び [(子の番号, 宛先の部署の場所)]。宛先はログの
+    その番号の最後のタスクの行の to.path（--take で回し直されたら、回した先）。"""
+    out = []
+    for c in children:
+        dest = next(((r.get("to") or {}).get("path") for r in reversed(records)
+                     if r.get("kind") == "ask" and r.get("id") == c and isinstance(r.get("to"), dict)), None)
+        common, place = (gitx.common_dir(dest), gitx.git_dir(dest)) if dest and os.path.isdir(dest) else (None, None)
+        if not common or not place:
+            continue
+        inbox = deliver.inbox_of(common)
+        item = wake.find(inbox, c)
+        if item and os.path.dirname(item["path"]) == wake.queue_dir(inbox, place):
+            out.append((c, _root_of(dest)))
+    return out
+
+
+def knot(got, attrs, children, records=None):
+    """この部署が渡さずに止まっている間に、回答待ちが輪になっているか。輪なら、ほどく 1 つの輪のタスクの並び [(タスク番号, 頼んだ部署の名前,
+    積まれた部署の名前, 積まれた部署の場所)]（先頭がほどくタスク）、輪でなければ None。
+    たどるのは「止まっている部署（blocked）が出して返事の来ていないタスクが、ほかの部署の順番待ちに積まれたまま」の線だけ。会社を
+    またぐタスクも、タスクの行の宛先の場所からその会社の受信箱を読んでたどる。children はこの部署の子のタスク（open_children）。
+    ほどくタスクは、この部署からたどれて、この部署へ戻れる部署どうしの線（輪に載る線）のうちタスク番号の一番小さい物（一番古く出された
+    物）。輪がいくつ重なっていても、その輪のどの部署から見ても同じ線の集まりなので、どの待ち受けが見つけても同じタスクを選ぶ。"""
+    here = _root_of(got["cwd"])
+    rows = deliver.records(got["inbox"]) if records is None else records
+    names, todo = {here: attrs.get("name") or here}, [here]
+    out_of = {here: queued_children(children, rows)}
+    while todo:
+        node = todo.pop(0)
+        for _, dest in out_of[node]:
+            if dest in names:
+                continue
+            a = gitx.worktree_attrs(dest)
+            common, place = gitx.common_dir(dest), gitx.git_dir(dest)
+            if not common or not place or not a.get("role"):
+                continue
+            inbox = deliver.inbox_of(common)
+            if not blocked(a, inbox, place):
+                continue
+            names[dest] = a.get("name") or dest
+            out_of[dest] = queued_children(open_children({"cwd": dest, "inbox": inbox}, a), deliver.records(inbox))
+            todo.append(dest)
+    lines = [(c, node, dest) for node, outs in out_of.items() for c, dest in outs if dest in out_of]
+    back, grew = {here}, True   # この部署へ戻れる部署（たどった部署はどれもこの部署から行ける）
+    while grew:
+        grew = False
+        for _, node, dest in lines:
+            if dest in back and node not in back:
+                back.add(node)
+                grew = True
+    ring = [x for x in lines if x[1] in back and x[2] in back]
+    if not ring:
+        return None
+    first = min(ring)
+    came, todo = {first[2]: None}, [first[2]]   # ほどく線の先から元へ戻る道（輪の残り）
+    while todo and first[1] not in came:
+        node = todo.pop(0)
+        for x in ring:
+            if x[1] == node and x[2] not in came:
+                came[x[2]] = x
+                todo.append(x[2])
+    path, cur = [], first[1]
+    while came.get(cur):
+        path.append(came[cur])
+        cur = came[cur][1]
+    return [(c, names[node], names[dest], dest) for c, node, dest in [first] + path[::-1]]

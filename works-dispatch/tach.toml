@@ -29,7 +29,8 @@
 # - dispatch.py から: catchups（PR と issue を開く回）・deptstart（--task）・shapes（--tree・--sync・--check）・inits（--init・
 #   --init-company）・cleans（--clean）。
 # 待ち受けのフック wake_hook.py も役目で分けた（タスク 4f1797。入口のパスは替えない。形は docs/internals.md の「待ち受けのモジュール」）:
-# - wake_window（止まった会話の窓に /clear と /compact を打つ）・wake_compact（compact と keepalive の判断と、compact の区切りの回）。
+# - wake_window（止まった会話の窓に /clear と /compact を打つ）・wake_compact（compact と keepalive の判断と、compact の区切りの回）・
+#   wake_knot（子のタスクの返事待ちと回答待ちの輪を読む）・wake_spawn（dispatch.py の --retire・--take・--move を切り離して走らせる）。
 forbid_circular_dependencies = true
 source_roots = ["dispatch"]
 exclude = ["**/tests", "**/docs", "**/*__pycache__", "**/*egg-info", "**/venv", "dispatch/vendor/lib",
@@ -189,6 +190,10 @@ path = "windows"
 depends_on = ["ports"]
 
 # 段 4
+[[modules]]
+path = "wake_knot"
+depends_on = ["filex", "gitx", "nodes.deliver", "nodes.wake"]
+
 # 受け口の層（API と MCP の stdio が共通に呼ぶ。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3・8）。流れの入口（orders など）は
 # import せず、関数で受ける
 [[modules]]
@@ -236,6 +241,10 @@ path = "rentfx"
 depends_on = ["nodes.wake", "ports", "rentx"]
 
 # 段 5
+[[modules]]
+path = "wake_spawn"
+depends_on = ["config", "gitx", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake"]
+
 [[modules]]
 path = "wake_window"
 depends_on = ["gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "windows"]
@@ -372,7 +381,7 @@ depends_on = ["config", "convos", "ghx", "gitx", "nodes.deliver", "nodes.provisi
 path = "wake_hook"
 depends_on = ["config", "filex", "gitx", "installed", "limits", "nodes.accounts", "nodes.batch", "nodes.deliver", "nodes.land",
     "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports", "role_hook",
-    "taskclaim", "wake_compact", "wake_window"]
+    "taskclaim", "wake_compact", "wake_knot", "wake_spawn", "wake_window"]
 
 # 段 11
 [[modules]]
