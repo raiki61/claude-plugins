@@ -13,7 +13,8 @@ import subprocess
 import sys
 from urllib.parse import quote
 
-import changemap
+import gitremote
+import localgit
 from ghcli import GH_TIMEOUT_SEC, gh
 import turn
 import people
@@ -97,8 +98,8 @@ LEGACY_QUERY = query(turn.LEGACY_ASSIGNEES)
 def local_email():
     """手元の git config の user.email（小文字）。GitHub の login に結び付いていない commit を
     自分のものと見分けるのに使う。git がない・未設定・応答がないなら空文字で、その場合は照合しない
-    （本体の報告は成り立つ）。待つ秒は lib/changemap.py の run の既定、gh の秒は lib/ghcli.py。"""
-    return (changemap.git("config", "--get", "user.email") or "").strip().lower()
+    （本体の報告は成り立つ）。待つ秒は lib/localgit.py の run の既定、gh の秒は lib/ghcli.py。"""
+    return (localgit.git("config", "--get", "user.email") or "").strip().lower()
 URL_RE = re.compile(r"https?://[^/]+/([^/]+)/([^/]+)/(?:pull|issues)/(\d+)")
 
 
@@ -149,11 +150,11 @@ def resolve_range(token, cwd=None):
     m = RANGE_RE.match(token)
     if not m:
         return None
-    a, b = changemap.commit_oid(m["a"], cwd), changemap.commit_oid(m["b"], cwd)
+    a, b = localgit.commit_oid(m["a"], cwd), localgit.commit_oid(m["b"], cwd)
     if not (a and b):
         return None
     if m["sep"] == "...":
-        a = (changemap.git("merge-base", a, b, cwd=cwd) or "").strip()
+        a = (localgit.git("merge-base", a, b, cwd=cwd) or "").strip()
         if not a:
             return None
     return f"{a}..{b}"
@@ -173,7 +174,7 @@ def resolve_target(token, repo_opt):
         m = URL_RE.match(url)
         if m:
             return m.group(1), m.group(2), int(m.group(3)), "pr"
-        branch = changemap.current_branch() or ""
+        branch = localgit.current_branch() or ""
         num = branch_number(branch)
         if num is None:
             return None, None, None, "none"
@@ -185,12 +186,12 @@ def resolve_target(token, repo_opt):
         if rng:
             return None, None, rng, "range"
         sys.exit(f"範囲 {token} の両端がローカルの commit に解けない（A..B の A と B は sha・HEAD~n・タグ・ブランチ名）")
-    if not digits and changemap.branch_exists(token):
+    if not digits and localgit.branch_exists(token):
         return None, None, token, "branchname"
     # 数字だけの語は番号が先。ただし 7 桁以上（PR / issue の番号はそこまで行かない）で手元の commit に
     # 解けるなら短縮 sha（git log --oneline の 7 桁は 3 本に 1 本ほどが全数字。実測 113 本中 6 本）
     if not digits or (len(token) >= 7 and not token.startswith("#")):
-        oid = changemap.commit_oid(token)
+        oid = localgit.commit_oid(token)
         if oid:
             return None, None, oid, "commit"
     if not digits:
@@ -229,7 +230,7 @@ def local_range(owner, name, *oids):
     """手元がこのリポジトリの checkout で、oids の commit を全部持っていればそのルート。なければ None。
     関数まるごとの diff（pr_function_diff）と痕跡以降の file（since_files_git）が同じ門を通る。"""
     top = local_checkout(owner, name)
-    return top if top and all(changemap.has_commit(o, top) for o in oids) else None
+    return top if top and all(localgit.has_commit(o, top) for o in oids) else None
                          # 抽出をやめる。-W は文脈が関数まるごとに広がるので、同じ PR でも gh より早く当たる
 
 
@@ -253,8 +254,8 @@ def local_checkout(owner, name):
     """手元（cwd）がこのリポジトリの checkout ならそのルート、違えば None。地図・指摘・手元のセクションがそれぞれ聞くので
     覚えておく（同じ rev-parse と remote get-url を 1 回の実行で 4〜5 回 spawn していた）。ルートと origin は
     git switch でブランチを切り替えても変わらない。"""
-    top = changemap.repo_top()
-    return top if top and changemap.origin_matches(top, owner, name) else None
+    top = localgit.repo_top()
+    return top if top and gitremote.origin_matches(top, owner, name) else None
 
 
 @functools.lru_cache(maxsize=None)
@@ -280,7 +281,7 @@ def head_reader(owner, name, oid):
     def read(path):
         if path in cache:
             return cache[path]
-        text = changemap.git("show", f"{oid}:{path}", cwd=top) if local else None
+        text = localgit.git("show", f"{oid}:{path}", cwd=top) if local else None
         if text is None and oid:
             text = gh_try("api", "-H", "Accept: application/vnd.github.raw",
                           f"repos/{owner}/{name}/contents/{quote(path)}?ref={oid}")
@@ -306,19 +307,19 @@ def default_branch(node):
 
 def local_slug(cwd=None):
     """手元の git の対象（commit・範囲・手元のブランチ）の置き場の名前と owner/repo。origin がなければルートの名前。"""
-    top = changemap.repo_top(cwd)
-    repo = changemap.repo_of(changemap.origin_url(top)) if top else None
+    top = localgit.repo_top(cwd)
+    repo = gitremote.repo_of(gitremote.origin_url(top)) if top else None
     if repo:
         return repo.replace("/", "-"), repo
     return "local-" + catchup_html._safe(os.path.basename(top) if top else "unknown"), ""
 
 
 def plain_diff(rev, cwd=None, paths=(), opts=()):
-    """git diff の本文。失敗なら None。複写の探し（diff.renames=copies）は止める——端末に出すコードブロック（changemap.no_copies）と同じく、
+    """git diff の本文。失敗なら None。複写の探し（diff.renames=copies）は止める——端末に出すコードブロック（localgit.no_copies）と同じく、
     複写先を元との差にすると、そのままの複写は中身がない。"""
-    return changemap.git("-c", "core.quotePath=false", "diff", *changemap.DIFF_SANE, *changemap.no_copies(cwd), *opts,
+    return localgit.git("-c", "core.quotePath=false", "diff", *localgit.DIFF_SANE, *localgit.no_copies(cwd), *opts,
                          rev, "--",
-                         *changemap.pathspecs(paths), cwd=cwd)
+                         *localgit.pathspecs(paths), cwd=cwd)
 
 
 def local_head(kind, ref, title, author="", notes=()):

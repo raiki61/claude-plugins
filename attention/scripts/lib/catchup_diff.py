@@ -8,7 +8,7 @@ attention/docs/code-layout.md）。呼び手は catchup_html の同じ名前で�
 import hashlib
 import re
 
-import changemap  # 同じ lib/ にある。呼び手が lib/ を sys.path に足してから読む
+import gitdiff  # 同じ lib/ にある。呼び手が lib/ を sys.path に足してから読む
 
 
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
@@ -29,8 +29,8 @@ def parse_diff(text):
     o = n = 0
     for raw in file_lines(text):
         if raw.startswith("diff --git "):
-            # path の読み方（引用形・a/ b/ の外し方・' b/' を含む path）は changemap と 1 つにしてある
-            old, new = changemap.head_paths(raw) or ("", raw[len("diff --git "):])
+            # path の読み方（引用形・a/ b/ の外し方・' b/' を含む path）は gitdiff と 1 つにしてある
+            old, new = gitdiff.head_paths(raw) or ("", raw[len("diff --git "):])
             f = {"path": new, "old": old, "add": 0, "del": 0, "hunks": [], "head": [raw]}
             files.append(f)
             h = None
@@ -38,7 +38,7 @@ def parse_diff(text):
             continue
         elif h is None and not raw.startswith("@@"):
             f["head"].append(raw)
-            side = changemap.side_path(raw) if raw.startswith(("+++ ", "--- ")) else None
+            side = gitdiff.side_path(raw) if raw.startswith(("+++ ", "--- ")) else None
             if raw.startswith("+++ ") and side:
                 f["path"] = side
             elif raw.startswith("--- ") and side and not f["old"]:

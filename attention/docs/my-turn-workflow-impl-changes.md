@@ -109,8 +109,8 @@
   - 見つからなければ `origin` で取り、`remoteMatched` を偽にして報告に出す。
 - **fetch の refspec**: `+refs/heads/<base>:refs/remotes/<remote>/<base>` を明示する。
   - single-branch の clone や、狭い `remote.<名>.fetch` の設定でも、`<remote>/<base>` を今の版にするため。
-- **使う人の git の設定で中身を変えない**: 差分の本文・`--stat`・patch-id の元の差分は、/what-am-i-doing と同じ `changemap.DIFF_SANE` で取る。
-  - `changemap.DIFF_SANE` は、`--no-ext-diff --no-textconv --no-color` と、接頭辞を a/ b/ に決める 2 つ。
+- **使う人の git の設定で中身を変えない**: 差分の本文・`--stat`・patch-id の元の差分は、/what-am-i-doing と同じ `localgit.DIFF_SANE` で取る。
+  - `localgit.DIFF_SANE`（`attention/scripts/lib/localgit.py`）は、`--no-ext-diff --no-textconv --no-color` と、接頭辞を a/ b/ に決める 2 つ。
   - lock file の除外は `:(exclude,literal)` で、名前を glob として読まない。
   - 使う人の git の設定（外の diff のツール・textconv・色・接頭辞）で中身を変えない。
 - **決まりの文書を足した**: CLAUDE.md と同じ場所の AGENTS.md と、ルートの `.claude/` の下の CLAUDE.md・AGENTS.md（セクション 6）。

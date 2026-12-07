@@ -28,7 +28,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-import changemap  # noqa: E402 — 差分の取り方の部品（DIFF_SANE）を /what-am-i-doing と共用
+import localgit  # noqa: E402 — 手元の git の部品（DIFF_SANE・has_commit）を /what-am-i-doing と共用
 import my_turn_record  # noqa: E402 — 記録の版と書き方（my-turn-headless.py と共用）
 from fnv import fnv32  # noqa: E402 — my-turn-dig.js の fnv と同じ値（steps-prep.py・world-excerpts.py と共用）
 
@@ -41,7 +41,7 @@ LOCK_NAMES = {"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yar
               "go.sum", "bun.lockb", "packages.lock.json", "Package.resolved"}
 ENV_SUBAGENT_MODEL = "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"
 # 使う人の git の設定（diff.external・textconv・color.ui=always・接頭辞）で差分の本文と patch-id を変えない
-DIFF_PLAIN = changemap.DIFF_SANE
+DIFF_PLAIN = localgit.DIFF_SANE
 # 日本語などの path を \350… の形に書き換えない（段が読む差分のファイルの path を、変えたファイルの一覧と同じ綴りにする）
 QUOTE_OFF = ("-c", "core.quotepath=off")
 
@@ -491,10 +491,10 @@ def sync(pr):
     if dirty:
         raise Stop("dirty", "追跡ファイルに未コミットの変更が %d 件あるので、PR の先頭へ更新しません。自分の編集か確かめ、"
                    "commit か stash してから呼び直してください" % len(dirty))
-    if not changemap.has_commit(head_oid):
+    if not localgit.has_commit(head_oid):
         remote, _ = pr_remote(repo_name)
         git("fetch", "--no-tags", remote, "refs/pull/%s/head" % pr)
-        if not changemap.has_commit(head_oid):
+        if not localgit.has_commit(head_oid):
             raise Stop("fetch-failed", "PR の先頭の commit %s を %s から取れませんでした。ネットワークと %s の設定を確かめてください"
                        % (head_oid[:7], remote, remote))
     if git("merge-base", "--is-ancestor", old, head_oid)[0] != 0:
@@ -615,7 +615,7 @@ def prep(pr, prior, headless):
     if rec is not None:
         ph, pb = rec.get("head"), rec.get("base")
         prior_head = ph if isinstance(ph, str) and ph else None
-        prior_missing = bool(prior_head) and not changemap.has_commit(prior_head)
+        prior_missing = bool(prior_head) and not localgit.has_commit(prior_head)
     then_ok = bool(prior_head) and not prior_missing
 
     rule_list = rule_paths(changed, base)
@@ -737,7 +737,7 @@ def _compare_prior(rec, patch_id, then_ok, unknown, fingerprints, changed_set, p
     # （変えたファイルの指紋で比べると、消したファイルで毎回掘り直し、PR から外したファイルを見落とす）
     # 比べは git を 10 回ほど呼ぶので、差分のファイルを読んだノードがあるときだけ（unchanged でも、前の回の後に
     # 来た指摘で近道を取らない回は使い回すので比べる）
-    if (then_ok and isinstance(pb, str) and pb and changemap.has_commit(pb)
+    if (then_ok and isinstance(pb, str) and pb and localgit.has_commit(pb)
             and reads_diff(rec, top, record_dir)):
         diff_same = diff_key(pb, prior_head) == diff_key(base, head)
     return unchanged, prior_diff, diff_same

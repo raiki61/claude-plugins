@@ -6,7 +6,9 @@
 
 import re
 
-import changemap
+import changeframe
+import filelang
+import gitdiff
 import catchup_fetch
 import catchup_judge
 import catchup_since
@@ -91,7 +93,7 @@ def split_hunks(lines):
     """split_diff が返す 1 file の行（@@ と +/-/空白の行）を hunk ごとに [(新側の開始行, 新側の行数, 行の列)] に。"""
     out, cur = [], None
     for ln in lines:
-        m = changemap.HUNK_RE.match(ln)
+        m = gitdiff.HUNK_RE.match(ln)
         if m:
             cur = (int(m.group(1)), int(m.group(2) or 1), [])
             out.append(cur)
@@ -174,7 +176,7 @@ def render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=True):
     text = diff_since(th["path"], base, head) if diff_since and head else None
     if text is None:
         return no("以降の変更: 出せない（ローカルにこの PR の commit がない。gh pr diff で見る）")
-    hunks = split_hunks(changemap.split_diff(text)[0].get(th["path"], []))
+    hunks = split_hunks(gitdiff.split_diff(text)[0].get(th["path"], []))
     if not hunks:
         return no(f"以降、この file は変わっていない（{tally}）")
     if not frame:
@@ -194,9 +196,9 @@ def render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=True):
     total = 0
     for i, (a, b, hs) in enumerate(picked):
         items = framed_span(lines, a, b, hs)
-        prefix = changemap.common_indent([t for _, t in items])
-        frame = changemap.frame_hunk(th["path"], [m + t for m, t in zip((m for m, _ in items),
-                                                                        changemap.dedent([t for _, t in items], prefix))])
+        prefix = changeframe.common_indent([t for _, t in items])
+        frame = changeframe.frame_hunk(th["path"], [m + t for m, t in zip((m for m, _ in items),
+                                                                        changeframe.dedent([t for _, t in items], prefix))])
         if not full and total and total + len(frame) > THREAD_DIFF_CAP:   # 最初のコードブロックは上限を超えても出す（render_map と同じ）
             w(f"  （残り {len(picked) - i} 個のコードブロックは --full か gh pr diff で）")
             break
@@ -229,7 +231,7 @@ def render_threads(node, me, read_lines, full=False, diff_since=None):
         w("  人が入っている未解決スレッドはない")
         return "\n".join(out)
     for i, th in enumerate(threads if full else threads[:THREAD_CAP], 1):
-        w(f"  === {i}/{len(threads)} {catchup_judge.thread_where(th)}  {thread_turn_label(th)} {changemap.lang_tag(th['path'])}")
+        w(f"  === {i}/{len(threads)} {catchup_judge.thread_where(th)}  {thread_turn_label(th)} {filelang.lang_tag(th['path'])}")
         c = th["last"]
         w(f"  {catchup_judge.name_of(c['author'])}（{catchup_judge.hhmm(catchup_judge.ts(c['createdAt']))}）:")
         body = catchup_judge.their_lines(c["body"])
@@ -261,12 +263,12 @@ def render_threads(node, me, read_lines, full=False, diff_since=None):
             w(f"  行 {th['line']} は head のファイル（{len(lines)} 行）の外")
             continue
         span = lines[lo - 1:hi]
-        prefix = changemap.common_indent(span)
+        prefix = changeframe.common_indent(span)
         w(f"  head の {lo}〜{hi} 行" + ("（指摘の行を含む関数まるごと）" if whole else f"（指摘の行の前後 {THREAD_CONTEXT} 行）")
           + (f"（共通の字下げ {len(prefix)} 桁を落とした）" if prefix else "")
           + ("（指摘した時点から行がずれている。isOutdated）" if th["outdated"] else "") + ":")
         out.extend((f"  | {lo + k:4} {ln}" if k is not None else f"  |      {ln}")
-                   for k, ln in changemap.fold_literals(changemap.dedent(span, prefix), th["path"]))
+                   for k, ln in changeframe.fold_literals(changeframe.dedent(span, prefix), th["path"]))
     if not full and len(threads) > THREAD_CAP:
         w(f"  （スレッドは他に {len(threads) - THREAD_CAP} 件。--full で全部）")
     return "\n".join(out)

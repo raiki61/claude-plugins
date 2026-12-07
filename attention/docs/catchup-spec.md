@@ -3,7 +3,7 @@
 「これどうなってたっけ」への答えを出すツール /catchup（attention プラグインのコマンド。並行作業から戻った人に、PR などの件のどこで止まっていたか・次に何をするかを出す）が、何を受け取り、何をして、何を返すかを決める文書。
 読むのは /catchup を直す側（人と、直す AI）で、直す前にここを読み、直す物をここに合わせる。
 スキルの文書（`attention/skills/catchup/SKILL.md` と、そこから指す `references/` の別ファイル。AI が実行時に読む指示書）・README（`attention/README.md`。人が読む説明）・
-機械（`attention/scripts/catchup.py` と、そこから役目ごとに分けた `attention/scripts/lib/catchup_*.py`、`attention/scripts/lib/changemap.py`、雛形 `attention/templates/catchup.html`）・テスト（`tests/catchup-case.py` ほか）は
+機械（`attention/scripts/catchup.py` と、そこから役目ごとに分けた `attention/scripts/lib/catchup_*.py`、変更の地図の部品 `attention/scripts/lib/changemap.py`（と、そこから役目ごとに分けた `changeframe.py`・`filetree.py`・`localgit.py` など。置き場は `attention/docs/code-layout.md`）、雛形 `attention/templates/catchup.html`）・テスト（`tests/catchup-case.py` ほか）は
 この文書に従う。食い違ったら、この文書を直すか、相手をこの文書に合わせる。どちらにするかは人が決める。
 実行時の AI が読むのはスキルの文書（本文と別ファイル）だけで、この文書は読まない。現状との差（セクション 10）が残る間、実行時の挙動はスキルの文書と
 コードのとおり。

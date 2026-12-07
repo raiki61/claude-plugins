@@ -12,34 +12,41 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
 スキル・コマンド（skills/*/SKILL.md・commands/*.md）が打つ
   ▼
 入口（scripts/*.py。引数を読み、処理の部品を順に呼び、出す。誰からも import されない）
-  catchup.py → catchup_ を略した fetch・judge・since・body・map・threads・switch・local・text・page・html と、changemap・outfile・ghcli
+  catchup.py → catchup_ を略した fetch・judge・since・body・map・threads・switch・local・text・page・html と、changeframe・filelang・localgit・outfile・ghcli
   whose-turn.py → turn・people・ghpage・ghcli・ghtext・outfile
   milestone-map.py → catchup_html・ghpage・ghcli・people・atomic
-  what-am-i-doing.py → changemap・stance・ghtext・transcript・claude_auth・outfile
-  reflect.py → catchup_html・changemap・transcript・claude_auth・atomic
-  my-turn-prep.py → changemap・my_turn_record・fnv     my-turn-headless.py → my_turn_record・claude_auth
-  project-dates.py → ghpage・ghcli     figure-check.py → changemap
+  what-am-i-doing.py → changemap・changeframe・filelang・localgit・stance・ghtext・transcript・claude_auth・outfile
+  reflect.py → catchup_html・gitremote・transcript・claude_auth・atomic
+  my-turn-prep.py → localgit・my_turn_record・fnv     my-turn-headless.py → my_turn_record・claude_auth
+  project-dates.py → ghpage・ghcli     figure-check.py → eawidth
   steps-prep.py → atomic・people・fnv（と my-turn-prep.py をパスで読む）
   steps-headless.py → claude_auth（と my-turn-headless.py・steps-prep.py をパスで読む）
   ▼
 処理の部品（scripts/lib/。/catchup の役目ごと。読む先は attention/tach.toml の depends_on）
   catchup_page（ページの材料）→ catchup_text・catchup_local・catchup_threads・catchup_since・catchup_map・
-                                catchup_body・catchup_judge・catchup_fetch・catchup_html
+                                catchup_body・catchup_judge・catchup_fetch・catchup_html・localgit
   catchup_text（文字の報告）→ catchup_threads・catchup_since・catchup_body・catchup_judge
-  catchup_local（PR でない対象）→ catchup_map・catchup_body
-  catchup_threads（指摘と CI）→ catchup_since・catchup_judge・catchup_fetch・changemap
-  catchup_since（積まれている先と私の痕跡以降）→ catchup_judge・catchup_fetch・changemap
-  catchup_map（変更の地図）・catchup_switch（--switch）→ catchup_fetch・changemap     catchup_body（本文）→ catchup_fetch・ghtext
-  catchup_fetch（取得）→ catchup_html・turn・people・ghcli     catchup_judge（判定）→ turn・people・stance・ghtext
-  ページを書く: catchup_html → catchup_fields（AI が書くフィールドの検査）→ catchup_code（変更点が指すコード）→ catchup_diff（差分の解析）→ changemap
+  catchup_local（PR でない対象）→ catchup_map・catchup_body・changemap・changeframe・filelang・localgit
+  catchup_threads（指摘と CI）→ catchup_since・catchup_judge・catchup_fetch・changeframe・filelang・gitdiff
+  catchup_since（積まれている先と私の痕跡以降）→ catchup_judge・catchup_fetch・localgit
+  catchup_map（変更の地図）→ catchup_fetch・changemap・changeframe・filetree・fileoutline・filelang・gitdiff
+  catchup_switch（--switch）→ catchup_fetch・localgit・gitremote・filetree     catchup_body（本文）→ catchup_fetch・ghtext
+  catchup_fetch（取得）→ catchup_html・localgit・gitremote・turn・people・ghcli     catchup_judge（判定）→ turn・people・stance・ghtext
+  ページを書く: catchup_html → catchup_fields（AI が書くフィールドの検査）→ catchup_code（変更点が指すコード）→ catchup_diff（差分の解析）→ gitdiff
                 catchup_html → vscode_view（VS Code で開く）→ atomic
   ▼
 共用の部品（scripts/lib/。2 つ以上のコマンドが使う）
   turn（PR のターン）→ people（関わる人）→ ghtext     ghpage（一覧を全ページ）→ ghcli・turn
   my_turn_record（/my-turn の記録）→ atomic
+  変更の地図（/catchup・/what-am-i-doing が共用）:
+    changemap（手元の git の答えで木と変更の中身のセクションを組む）→ changeframe・filetree・fileoutline・filelang・gitdiff・localgit
+    changeframe（「変更の枠」＝現在のコードの抜粋に変更行の帯を付けた物を描く）→ gitdiff・filelang・eawidth
+    filetree（「木」＝変更ファイルを周りの追跡ファイルの中に置いた表示。IDE の変更一覧と同じ形）→ filelang・eawidth
+    fileoutline（新しいファイルの先頭のコメントと骨組み）→ filelang     gitremote（origin の URL の owner/name）→ localgit
   ▼
 下回り（scripts/lib/。ほかの部品を読まない。depends_on = []）
-  ghcli（gh を呼ぶ）  ghtext（発言の読み）  changemap（変更の地図。「変更の枠」は現在のコードの抜粋に変更行の帯を付けた物、「木」は変更ファイルを周りの追跡ファイルの中に置いた木の表示で IDE の変更一覧と同じ形）  stance（立場）  transcript（会話の記録）
+  ghcli（gh を呼ぶ）  ghtext（発言の読み）  stance（立場）  transcript（会話の記録）
+  localgit（git を上限の秒つきで呼び、ブランチ・commit・変わったファイルを問い合わせる）  gitdiff（diff の本文の読み）  filelang（拡張子ごとの表）  eawidth（東アジア幅の桁）
   atomic（書きかけを残さない書き方）  outfile（報告をファイルへ）  fnv（FNV-1a 32 ビットのハッシュ。Workflow の台本 my-turn-dig.js・dig-world.js 内の `fnv` 関数と同じ値を出し、写した引用の照合に使う）
   claude_auth（子の claude に認証を足す。正本はリポジトリのルートの `scripts/claude_auth.py` で、これは他のプラグインにもある写し。`scripts/shared-copies.py` が同一に保つ）
 
@@ -54,8 +61,7 @@ Workflow（workflows/*.js）: スキルが Workflow のツールで回す。ほ�
 ### 今ある例外（直していない）
 
 - 入口から入口を読む形が 2 つ在る: `steps-prep.py` が `my-turn-prep.py` を、`steps-headless.py` が `my-turn-headless.py` と `steps-prep.py` を、ファイルのパスで読み込む。/check-world（`steps/world/` とこの 2 本）は持ち主の別のリポジトリ my_notes（別の部署を持つ会社のリポジトリ）で作り直し中で、Tach の外に置いている（tach.toml の頭）。作り直しのときに、共用する関数を `scripts/lib/` へ下ろす。
-- `catchup_html`・`vscode_view` は /reflect と /milestone-map も使うのに、/catchup の部品の名前（と置き場）のままになっている（下の「新しいファイルを置く場所」の 2「2 つ以上のコマンドが使う部品は役目だけの名」に外れる。/catchup の接頭辞を持つか /catchup の部品の中に在る）。名前を替えると呼び手と試験の import も替わるので、changemap を分ける回に一緒に見る。
-- `scripts/lib/changemap.py`（約 1170 行）は、差分の解析・変更の枠・手元の git・木の 4 つの役目を 1 本に持つ。/catchup・/what-am-i-doing・/reflect・my-turn-prep.py・figure-check.py が読み、試験（`tests/changemap-suite.py` など）がこの名前で読む。分けるなら呼び手の import も同じ commit で替える。
+- `catchup_html` は /reflect と /milestone-map も使うのに、/catchup の部品の名前のままになっている（下の「新しいファイルを置く場所」の 2「2 つ以上のコマンドが使う部品は役目だけの名」に外れる）。`vscode_view` は名前は役目だけだが、/catchup の HTML の部品の組（`catchup_html` が出し直す）の中に在る。`catchup_html` の名前を替えると、3 つの入口と、ファイルのパスで読む試験（`tests/catchup-html-suite.py` など）の読み先も替わるので、別の回にする。
 
 ## 新しいファイルを置く場所
 
@@ -73,6 +79,7 @@ Workflow（workflows/*.js）: スキルが Workflow のツールで回す。ほ�
 
 - 外から呼ばれる入口は替えない: コマンドの引数、スキルが打つファイルのパス（`scripts/*.py`・`workflows/*.js`）、ほかのプラグインと試験が import する名前。
 - 部品を別のファイルへ移したときは、呼び手と試験が読んでいた名前を元のファイルから出し直してよい（例: `catchup_html.validate_fields` は `catchup_fields` が正本で、`catchup_html` は出し直すだけ）。試験は `mock.patch.object(<元のモジュール>, ...)` で差し替えるので、差し替えられている関数は、差し替える側と同じファイルに残す。
+- 出し直さずに呼び手を新しいモジュールへ向けるときは、試験の差し替えの当て先も同じ commit で新しいモジュールに替える。部品どうしは `localgit.git(...)` のようにモジュール名を付けて呼ぶ（`from localgit import git` で読むと、試験が `localgit.git` を差し替えても、読んだ側には効かない）。
 - 長い関数は 1 画面（約 50 行）で追える大きさを目安に、名前の付いた段に分ける。入れ物の dict を 1 つ返すだけの関数（`json_report` など）は、項目が並ぶだけなので長くてもよい。
 
 ## 分けた物
@@ -103,12 +110,28 @@ Workflow（workflows/*.js）: スキルが Workflow のツールで回す。ほ�
 - `catchup_map.render_map`（95 行）: 地図のセクションごとの `_sibling_lines`・`_tree_lines`・`_mention_lines`・`_new_file_lines`・`_changed_file_lines`。
 - `catchup_switch.switch_branch`（80 行）: 切り替える先を決める `_target_branch` と、守りを通った後に切り替える `_switch`。
 
+### 変更の地図の部品（`scripts/lib/changemap.py`、1171 行を 9 本に）
+
+差分の解析・変更の枠・手元の git・木・新しいファイルの骨組みが 1 本に在り、/reflect は remote URL の読み方 1 つのために、figure-check.py は桁の物差し 1 つのために全体を読んでいた。役目ごとに分け、呼び手は使う部品を直に読む（`changemap` から出し直さない）。
+
+- `localgit.py`: git を上限の秒つきで呼ぶ `run`・`git` と、リポジトリ・ブランチ・commit・変わったファイルの一覧の問い合わせ。読み手の git の設定で形が変わらないための `DIFF_SANE` もここ。
+- `gitremote.py`: origin の URL の末尾（owner/name）を読み、比べ、fork の URL に差し替える（/catchup と /reflect）。
+- `gitdiff.py`: unified diff の本文を path ごとの hunk に分け、追加行・hunk の見出し・ほかの変更ファイルの名前の言及を拾う。git は呼ばない。
+- `filelang.py`: 拡張子ごとの表（コメントの記号・散文か・枠の言語名）。
+- `changeframe.py`: 「変更の枠」を描く（帯・畳み・飛び先・上限）。枠の数値の定数（仕様書のセクション 7 と同じ値）もここ。
+- `filetree.py`: git の一覧（status・name-status・numstat）を木の材料に読み、木を描く。
+- `fileoutline.py`: 新しいファイルの先頭のコメントと骨組み。
+- `eawidth.py`: 東アジア幅の物差し（枠・木・figure-check.py が同じ物で数える）。
+- `changemap.py`: 上の部品を手元の git の答えで繋ぐ所だけ（枠のための diff の取り方 `frame_diff`・手元と commit の木 `working_tree`・`commit_tree`・変更の中身のセクション `frames_section`）。手元と commit の木が別々に持っていた行数の取り方は `_numstat` の 1 つにした。
+
+名前の頭の `_` を外したのは、ほかのモジュールから呼ぶようになった 2 つ（`_ext` → `filelang.ext_of`、`_parent` → `filetree.parent_dir`）。works の `.shared/core/changemap.py` は前の 1 本の写しで、写した commit（`COPIED_FROM.changemap` の 1 行目）に留めてあるので、この分けでは替わらない。
+
 ## 直す順（残り）
 
 効き目が大きく、壊す余地の小さい物から。「長さ」は関数の行数。
 
 1. 部品の長い関数: `catchup_judge.collect_events`（91 行）・`milestone-map.py` の `card_order`（83 行）・`whose-turn.py` の `formal_rows`（82 行）。
-2. 重なった処理: 外のコマンドを時間の上限つきで呼ぶ小さな関数（`run`・`git`・`gh`）が、`changemap.py`・`reflect.py`・`my-turn-prep.py`・`what-am-i-doing.py` に別々に在る。上限の秒と失敗の返し方がそれぞれ違うので、寄せるときは呼び手ごとの違いを先に並べる。
-3. `scripts/lib/changemap.py` を役目ごとに分ける（上の「今ある例外」）。`scripts/reflect.py`（約 1170 行）は、セクション（期間・設定のフォルダ・会話・git と GitHub・台帳・描く）が分かれているので、試験（`tests/reflect-suite.py`）が差し替える関数を見てから部品に下ろす。
+2. 重なった処理: 外のコマンドを時間の上限つきで呼ぶ小さな関数（`run`・`git`・`gh`）が、`localgit.py`・`reflect.py`・`my-turn-prep.py`・`what-am-i-doing.py` に別々に在る。上限の秒と失敗の返し方がそれぞれ違うので、寄せるときは呼び手ごとの違いを先に並べる。
+3. `scripts/reflect.py`（約 1170 行）は、セクション（期間・設定のフォルダ・会話・git と GitHub・台帳・描く）が分かれているので、試験（`tests/reflect-suite.py`）が差し替える関数を見てから部品に下ろす。`catchup_html` の名前（上の「今ある例外」）も同じ回に見る。
 4. /check-world の `steps-prep.py`・`steps-headless.py` は、my_notes の作り直しを待つ（上の「今ある例外」）。
 5. `workflows/my-turn-dig.js`（1798 行）と `workflows/dig-world.js`（836 行）: ファイルには分けない。`my-turn-dig.js` の約 400 行は `prompts/*.md` から生成した観点の文で、手で直す所ではない。関数の分けは、空回しの試験（`tests/my-turn-dig-dry.mjs`）が本文の字を照合しているので、照合の表（`tests/my-turn-dig-map.json`）と一緒に直す別の回にする。

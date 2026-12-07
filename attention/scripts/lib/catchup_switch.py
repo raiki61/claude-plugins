@@ -6,7 +6,9 @@
 
 import os
 
-import changemap
+import filetree
+import gitremote
+import localgit
 import catchup_fetch
 
 
@@ -53,7 +55,7 @@ def local_branches(cwd=None):
     """(手元のブランチ名 → それを checkout している worktree の path（していなければ ""）, 今のブランチ名
     （detached なら ""）)。読めなければ (None, None)。for-each-ref 1 回で全部取る。
     %(refname:short) は同名のタグがあると heads/x になる（実測）ので、%(refname) から refs/heads/ を剥ぐ。"""
-    out = changemap.git("for-each-ref", "--format=%(HEAD)\t%(refname)\t%(worktreepath)",
+    out = localgit.git("for-each-ref", "--format=%(HEAD)\t%(refname)\t%(worktreepath)",
                         "refs/heads/", cwd=cwd)
     if out is None:
         return None, None
@@ -83,14 +85,14 @@ def issue_branch(num, branches):
 
 def contains_head(branch, oid, cwd=None):
     """手元の branch が commit oid を含む（先端かその先祖）か。True／False／None（oid を手元に持っていない）。"""
-    if not changemap.has_commit(oid, cwd):
+    if not localgit.has_commit(oid, cwd):
         return None
-    return changemap.git("merge-base", "--is-ancestor", oid, f"refs/heads/{branch}", cwd=cwd) is not None
+    return localgit.git("merge-base", "--is-ancestor", oid, f"refs/heads/{branch}", cwd=cwd) is not None
 
 
 def in_progress(top):
     """merge / rebase / cherry-pick / revert の途中か。git が置く印の有無で見る（git 1 回）。読めなければ None。"""
-    out = changemap.git("rev-parse", *(a for n in IN_PROGRESS for a in ("--git-path", n)), cwd=top)
+    out = localgit.git("rev-parse", *(a for n in IN_PROGRESS for a in ("--git-path", n)), cwd=top)
     if out is None:
         return None
     return any(os.path.exists(os.path.join(top, p)) for p in out.splitlines() if p)
@@ -103,7 +105,7 @@ def tree_blocker(text, nxt):
     （git switch は失敗するか、古い追跡 ref から DWIM で作る）ので、呼び手が「もう一度 /catchup」を渡す。"""
     if text is None:
         return "ローカルの状態が読めないので切り替えない", 0
-    rows = changemap.porcelain_records(text)
+    rows = filetree.porcelain_records(text)
     tracked = [r for r in rows if r[0] != "??"]
     untracked = len(rows) - len(tracked)
     if tracked:
@@ -128,7 +130,7 @@ def switch_blocker(top, target, worktree, nxt):
         return ("merge / rebase / cherry-pick / revert の途中なので切り替えない"
                 "（終えるか --quit で止める。別に取るなら git worktree add）"), 0
     # submodule の変更は switch がそのまま持ち越すので数えない
-    return tree_blocker(changemap.git("status", "--porcelain", "-z", "--ignore-submodules=all", cwd=top), nxt)
+    return tree_blocker(localgit.git("status", "--porcelain", "-z", "--ignore-submodules=all", cwd=top), nxt)
 
 
 def git_notes(err, failed=False):
@@ -169,7 +171,7 @@ def fetch_source(top, num, node, fork):
     file で、他のセッションの fetch が書き換えるので名前では使わない）。"""
     head_ref = node.get("headRefName")
     spec = pull_ref(num) if fork else f"+refs/heads/{head_ref}:refs/remotes/origin/{head_ref}"
-    rc, _, err = changemap.run("fetch", "--no-tags", "origin", spec, cwd=top, timeout=FETCH_TIMEOUT,
+    rc, _, err = localgit.run("fetch", "--no-tags", "origin", spec, cwd=top, timeout=FETCH_TIMEOUT,
                                env=NO_PROMPT)
     if rc is None:
         return None, [f"origin から取れなかった（{err}）"]
@@ -185,7 +187,7 @@ def fetch_source(top, num, node, fork):
     if not fork:
         # 完全名で渡す。短縮名 origin/<head> は手元に同名のブランチかタグがあると ambiguous で拒まれる（実測）
         return f"refs/remotes/origin/{head_ref}", []
-    oid = (changemap.git("rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}", cwd=top) or "").strip()
+    oid = (localgit.git("rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}", cwd=top) or "").strip()
     if not oid:
         return None, [f"origin から取った {pull_ref(num)} の commit が読めない"]
     return oid, []
@@ -197,18 +199,18 @@ def track_fork(top, branch, num, node, fork, origin):
     効き、push は上流名が違うので git が拒む）。書けなかった key を返す。"""
     remote, merge = "origin", pull_ref(num)
     if node.get("maintainerCanModify") and fork != catchup_fetch.GONE:
-        remote, merge = changemap.swap_repo(origin, fork), f"refs/heads/{node.get('headRefName')}"
+        remote, merge = gitremote.swap_repo(origin, fork), f"refs/heads/{node.get('headRefName')}"
     return [k for k, v in (("remote", remote), ("pushRemote", remote), ("merge", merge))
-            if changemap.git("config", f"branch.{branch}.{k}", v, cwd=top) is None]
+            if localgit.git("config", f"branch.{branch}.{k}", v, cwd=top) is None]
 
 
 def branch_state(cwd=None):
     """(ルート, 手元のブランチの一覧, 今のブランチ)。ルートがなければ (None, None, None)。"""
-    top = changemap.repo_top(cwd)
+    top = localgit.repo_top(cwd)
     # ブランチの一覧と今のブランチは同じ for-each-ref 1 回で取る。一覧が読めなかったときだけ、位置を単独で聞く
     branches, cur = local_branches(top) if top else (None, None)
     if top and branches is None:
-        cur = changemap.current_branch(top)
+        cur = localgit.current_branch(top)
     return top, branches, cur
 
 
@@ -223,8 +225,8 @@ def git_switch(top, target, args):
     """git switch を打つ。戻り値は (target に切り替えられたか, 終了コード, stderr)。成否は前後のブランチ名で決める。"""
     # 書く操作は timeout で殺さない——途中で殺すと HEAD は元のまま file だけ書き換わり、index.lock が残る
     # （実測: smudge filter に sleep を仕込んで 15 秒で殺した）
-    rc, _, err = changemap.run("switch", "--no-guess", "--no-overwrite-ignore", *args, cwd=top, timeout=None)
-    moved = changemap.current_branch(top) == target
+    rc, _, err = localgit.run("switch", "--no-guess", "--no-overwrite-ignore", *args, cwd=top, timeout=None)
+    moved = localgit.current_branch(top) == target
     if moved:
         # プロセスの cwd の階層が切り替えた先のブランチにないと消え、以後の cwd なしの git が全部落ちる
         # （render_local が「持っていない」「変更なし」と嘘を出す）。ルートに寄せる
@@ -254,12 +256,12 @@ def switch_branch(owner, name, num, node, cwd=None):
 
     if not top:
         return stay(["ブランチ: 切り替えない"])
-    url = changemap.origin_url(top)
+    url = gitremote.origin_url(top)
     fork = catchup_fetch.fork_of(node, owner, name) if is_pr else None
     # 三角 workflow（origin が自分の fork で、PR の head がその fork）なら手元は head の側。名前一致でよく、
     # 手元になければ同じリポジトリの PR と同じく origin の refs/heads/<head> から作る
-    on_fork = bool(fork) and fork != catchup_fetch.GONE and changemap.origin_is(url, *fork.split("/", 1))
-    if not on_fork and not changemap.origin_is(url, owner, name):
+    on_fork = bool(fork) and fork != catchup_fetch.GONE and gitremote.origin_is(url, *fork.split("/", 1))
+    if not on_fork and not gitremote.origin_is(url, owner, name):
         return stay([f"ブランチ: ローカルの origin が {owner}/{name} でない（{url or 'origin がない'}）ので切り替えない"])
     if on_fork:
         fork = None

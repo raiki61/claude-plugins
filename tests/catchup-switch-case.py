@@ -241,11 +241,11 @@ def _branch_name(tmp):
     git(repo, "push", "-q", "origin", f"{new}:refs/heads/only-origin")
     git(repo, "switch", "-q", "main")
     git(repo, "branch", "-q", "-D", "tmp-work")
-    exists = catchup.changemap.branch_exists("only-origin", cwd=repo)
-    local_exists = catchup.changemap.branch_exists(HEAD_REF, cwd=repo)
-    none_exists = catchup.changemap.branch_exists("nope", cwd=repo)
+    exists = catchup.localgit.branch_exists("only-origin", cwd=repo)
+    local_exists = catchup.localgit.branch_exists(HEAD_REF, cwd=repo)
+    none_exists = catchup.localgit.branch_exists("nope", cwd=repo)
     git(repo, "remote", "set-head", "origin", "main")   # origin/HEAD が有っても HEAD・HEAD~1 はブランチではない
-    not_a_branch = not any(catchup.changemap.branch_exists(t, cwd=repo) for t in ("HEAD", "HEAD~1", "main~1"))
+    not_a_branch = not any(catchup.localgit.branch_exists(t, cwd=repo) for t in ("HEAD", "HEAD~1", "main~1"))
     on_main = catchup.catchup_local.ahead_of_default(cwd=repo)
     lines1, on1 = catchup.catchup_switch.switch_to_branch("only-origin", cwd=repo)   # origin から作って移る
     tip1 = git(repo, "rev-parse", "HEAD")
@@ -692,7 +692,7 @@ def main():
         sys.exit("使い方: catchup-switch-case.py <" + "|".join(CASES) + ">")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         # 開発者の global / system の git 設定（core.hooksPath・status.showUntrackedFiles・commit.gpgsign）を
-        # 読ませない。検査側の git も機械側（changemap.run は環境を継ぐ）も同じ空の設定で動く
+        # 読ませない。検査側の git も機械側（localgit.run は環境を継ぐ）も同じ空の設定で動く
         os.environ["GIT_CONFIG_GLOBAL"] = write(tmp, "gitconfig", "")
         os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
         print(CASES[sys.argv[1]](tmp))
