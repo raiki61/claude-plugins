@@ -8,7 +8,8 @@
 import os
 import re
 
-from record_common import fail, is_int, load, require_dict, require_list, require_round
+from record_common import fail, load, require_dict, require_list, require_round
+from record_common import require_fields as common_require_fields
 from review_rules import (
     ASKING, KIND_FOR_REVIEW_STATUS, LABELS, MATERIALS, NO_OPEN_ORIGIN, NUMERIC_FIELDS, ORIGIN_DOMAINS, QUESTION_FIELDS,
     QUESTION_KINDS, QUESTION_STATUS, REVIEW_STATUS, REVIEW_STATUS_FOR_KIND, REVIEW_TO_HUMAN, REVIEWS, STATUS, TRACKED,
@@ -18,25 +19,9 @@ from review_rules import (
 
 
 def require_fields(obj, fields, what, why, cond):
-    """`what` が `cond` なので `fields` が要る、を検査する。**欠落と空を別の診断に分ける**——
-    `not obj.get(...)` だと 0 や "" を欠落と同じ扱いにし、入れてあるフィールドについて「要る」と
-    嘘の診断を出して、書き手が探す先を間違える（`from_round: 0` で実際に起きた）。
-
-    素材・俯瞰・問いの台帳の 3 箇所が同じ骨格を持つので 1 本にしてある。3 つに写していた
-    とき、空の定義だけが 1 箇所で `in ("", None, [])` に分かれて、同じファイルの中に空の
-    意味が 2 つある状態になった。"""
-    for field in fields:
-        if field not in obj:
-            fail(f"{what} は {cond} なので '{field}' が要る")
-        # **縮退値を「埋まっている」と扱わない。** 免除の単位は型でなくフィールドの名前（理由と実測は
-        # review_rules.py の NUMERIC_FIELDS の定義）。docstring に「中身は機械が保証しない」と書くのは ④注記で、
-        # 書いても構造は変わらない。
-        v = obj[field]
-        if field in NUMERIC_FIELDS:
-            if not is_int(v):
-                fail(f"{what} の '{field}' は数で書け: {v!r}")
-        elif not isinstance(v, (str, list)) or not v:
-            fail(f"{what} の '{field}' が空（{why}）")
+    """record_common.require_fields に、review の数のフィールド（review_rules.NUMERIC_FIELDS）を渡す。
+    素材・俯瞰・問いの台帳の 3 箇所がこれを呼ぶ——数のフィールドを渡し忘れる呼び手を作らないために 1 本に包む。"""
+    common_require_fields(obj, fields, what, why, cond, NUMERIC_FIELDS)
 
 
 def validate_carry(entry, rec, path, what):
@@ -68,9 +53,9 @@ def _check_scalars(rec, path):
 def _check_materials(rec, path):
     """素材: 全素材に明示返答があり、状態ごとに要るフィールドと持ち越しの周（validate の一部）"""
     for name in MATERIALS:
-        m = rec["materials"].get(name)
-        if not isinstance(m, dict):
+        if name not in rec["materials"]:
             fail(f"{path}: 素材 '{name}' の返答が無い（明示返答は全素材に要る）")
+        m = require_dict(rec["materials"][name], f"{path}: 素材 '{name}' の返答")
         status = m.get("status")
         if status not in STATUS:
             fail(
@@ -85,9 +70,9 @@ def _check_materials(rec, path):
 def _check_reviews(rec, path):
     """R1〜R4: 全部に判定があり、その R に許す値で、状態ごとに要るフィールドと持ち越しの周（validate の一部）"""
     for name in REVIEWS:
-        r = rec["reviews"].get(name)
-        if not isinstance(r, dict):
+        if name not in rec["reviews"]:
             fail(f"{path}: {name} の verdict が無い（R1〜R4 は全て明示返答が要る）")
+        r = require_dict(rec["reviews"][name], f"{path}: {name} の verdict")
         status = r.get("status")
         if status not in REVIEW_STATUS:
             fail(
@@ -110,8 +95,10 @@ def _check_units(rec, path):
     seen_keys = {}
     for i, u in enumerate(rec["units"]):
         require_dict(u, f"{path}: units[{i}]")
-        if not u.get("key"):
+        if "key" not in u:
             fail(f"{path}: units[{i}] に key が無い（ラウンド間の突合に使う）")
+        if not u["key"]:
+            fail(f"{path}: units[{i}] の key が空: {u['key']!r}（ラウンド間の突合に使う）")
         # 後勝ちで潰れると、重い方が消えて受容していないものが受容扱いになる。
         if u["key"] in seen_keys:
             fail(
@@ -133,10 +120,15 @@ def _check_units(rec, path):
         if u.get("label") not in LABELS:
             fail(f"{path}: units[{i}] の label が不正: {u.get('label')!r}")
         if u["label"] == "suggest":
-            if u.get("disposition") not in ("do-now", "defer"):
+            if "disposition" not in u:
                 fail(f"{path}: units[{i}] は suggest なので disposition が要る")
-            if u["disposition"] == "defer" and not u.get("reason"):
-                fail(f"{path}: units[{i}] の defer に構造的理由が無い")
+            if u["disposition"] not in ("do-now", "defer"):
+                fail(f"{path}: units[{i}] の disposition が不正: {u['disposition']!r}（do-now/defer）")
+            if u["disposition"] == "defer":
+                if "reason" not in u:
+                    fail(f"{path}: units[{i}] の defer に構造的理由が無い")
+                if not u["reason"]:
+                    fail(f"{path}: units[{i}] の defer の構造的理由（reason）が空: {u['reason']!r}")
     return seen_keys
 
 
@@ -171,8 +163,10 @@ def validate_questions(rec, path, unit_index):
     for i, q in enumerate(rec["questions"]):
         where = f"{path}: questions[{i}]"
         require_dict(q, where)
-        if not q.get("key"):
+        if "key" not in q:
             fail(f"{where} に key が無い（周をまたぐ突合に使う。何を決めるかを一文で）")
+        if not q["key"]:
+            fail(f"{where} の key が空: {q['key']!r}（周をまたぐ突合に使う。何を決めるかを一文で）")
         if q["key"] in seen:
             fail(f"{where} の key が重複: {q['key']}（突合の識別子なので 1 ラウンドに 1 つ）")
         seen.add(q["key"])
@@ -229,8 +223,10 @@ def _check_question_origin(rec, q, where, unit_index):
                     "（人に聞く前に直す義務が消える。defer にして構造的理由を書け）"
                 )
     if domain == "unit":
-        if not origin:
+        if "origin" not in q:
             fail(f"{where} は kind={kind} なので origin（units の key）が要る")
+        if not origin:
+            fail(f"{where} の origin が空: {origin!r}（kind={kind} は units の key を書く）")
     elif domain == "material":
         if origin not in MATERIALS:
             fail(f"{where} は kind={kind} なので origin は素材名: {origin!r}")

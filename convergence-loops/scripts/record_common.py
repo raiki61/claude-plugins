@@ -187,23 +187,51 @@ def require_str_list(v, what):
         fail(f"{what} が文字列の配列でない")
     return v
 
-def require_str(rec, key, where):
-    v = rec.get(key)
+# **フィールドの検査は、欠落と中身の誤りを別の診断に分ける。** `rec.get(key)` で 1 つにまとめて見ると、無いフィールドに
+# 「空か文字列でない」と出て書き手が値を探し、入れてあるフィールドに「要る」「無い」と出て書き手が足す先を探す——
+# どちらも探す先を間違える（review の `from_round: 0` に「要る」と出たのが実測。2026-12-08 に 3 本へ広げた。タスク f79cb2）。
+# `why` は診断の末尾に足す訳（括弧ごと渡す）。
+
+def _require_key(rec, key, where, why):
+    if key not in rec:
+        fail(f"{where}: '{key}' が無い{why}")
+    return rec[key]
+
+def require_str(rec, key, where, why=""):
+    v = _require_key(rec, key, where, why)
     if not isinstance(v, str) or not v.strip():
-        fail(f"{where}: '{key}' が空か文字列でない")
+        fail(f"{where}: '{key}' が空か文字列でない: {v!r}{why}")
     return v
 
-def require_int(rec, key, where, minimum=0):
-    v = rec.get(key)
+def require_int(rec, key, where, minimum=0, why=""):
+    v = _require_key(rec, key, where, why)
     if not is_int(v) or v < minimum:
-        fail(f"{where}: '{key}' が {minimum} 以上の整数でない")
+        fail(f"{where}: '{key}' が {minimum} 以上の整数でない: {v!r}{why}")
     return v
 
-def require_bool(rec, key, where):
-    v = rec.get(key)
+def require_bool(rec, key, where, why=""):
+    v = _require_key(rec, key, where, why)
     if not isinstance(v, bool):
-        fail(f"{where}: '{key}' が bool でない")
+        fail(f"{where}: '{key}' が bool でない: {v!r}{why}")
     return v
+
+def require_fields(obj, fields, what, why, cond, numeric=()):
+    """`what` が `cond` なので `fields` が要る、を検査する。**欠落と空を別の診断に分ける**（上の注記）。
+    状態ごとに要るフィールドを表に持つ検査（review の素材・俯瞰・問いの台帳と、firstread の素材）が共有する。
+    以前は本ごとに写していて、firstread だけが `not m.get(...)` のまま「要る」の誤りを残していた。
+
+    `numeric` は数で書くフィールドの名前。**縮退値を「埋まっている」と扱わない**ために、空の判定は
+    型でなくフィールドの名前で免除する（0 が正しい値になるのは数のフィールドだけ。review の表は
+    review_rules.NUMERIC_FIELDS）。"""
+    for field in fields:
+        if field not in obj:
+            fail(f"{what} は {cond} なので '{field}' が要る")
+        v = obj[field]
+        if field in numeric:
+            if not is_int(v):
+                fail(f"{what} の '{field}' は数で書け: {v!r}")
+        elif not isinstance(v, (str, list)) or not v:
+            fail(f"{what} の '{field}' が空（{why}）")
 
 def not_applicable(v):
     """「該当なし」の共通形。理由なしの該当なしは認めない。"""
@@ -230,9 +258,9 @@ def check_gate(g, v, path):
     """走ったゲート 1 つの形。cold_reader は周ごとの判定の並び、他は判定と理由"""
     require_dict(v, f"{path}: gates.{g}")
     if g == "cold_reader":
-        rounds = v.get("rounds")
+        rounds = _require_key(v, "rounds", f"{path}: gates.cold_reader", "")
         if not isinstance(rounds, list) or not rounds:
-            fail(f"{path}: cold_reader の rounds が空")
+            fail(f"{path}: cold_reader の rounds が空か配列でない: {rounds!r}")
         for i, r in enumerate(rounds):
             if not isinstance(r, dict) or r.get("verdict") not in GATE_VERDICTS:
                 fail(f"{path}: cold_reader rounds[{i}] の verdict が不正")
@@ -247,9 +275,9 @@ def check_sampling(smp, path, field, known, noun):
     if not_applicable(smp):
         return
     if isinstance(smp, dict) and smp.get("status") == "done":
-        sampled = smp.get(field)
+        sampled = _require_key(smp, field, f"{path}: sampling", "")
         if not isinstance(sampled, list) or not sampled:
-            fail(f"{path}: sampling.{field} が空")
+            fail(f"{path}: sampling.{field} が空か配列でない: {sampled!r}")
         unknown = [s for s in sampled if s not in known]
         if unknown:
             fail(f"{path}: sampling.{field} に無い{noun}: {unknown}")

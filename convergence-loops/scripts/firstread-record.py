@@ -65,8 +65,8 @@ import sys
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import (  # noqa: E402
-    _rows, exit_on_blockers, fail, is_int, load, print_list, require_dict, require_labels, require_list, require_record, require_round,
-    run, utf8_output,
+    _rows, exit_on_blockers, fail, load, print_list, require_bool, require_dict, require_fields, require_int, require_labels, require_list,
+    require_record, require_round, require_str, run, utf8_output,
 )
 
 utf8_output()   # Windows の既定コンソール（cp932 等）対策。理由は record_common.utf8_output
@@ -135,33 +135,27 @@ def _check_materials(rec, path):
     """素材ごとの明示返答と、見つけた詰まりの items の形を見る（validate の一部）。"""
     require_dict(rec["materials"], f"{path}: 'materials'")
     for name in MATERIALS:
-        m = rec["materials"].get(name)
-        if not isinstance(m, dict):
+        if name not in rec["materials"]:
             fail(f"{path}: 素材 '{name}' の返答が無い（明示返答は全素材に要る）")
+        m = require_dict(rec["materials"][name], f"{path}: 素材 '{name}' の返答")
         status = m.get("status")
         if status not in STATUS:
             fail(f"{path}: 素材 '{name}' の status が不正: {status!r}（{'/'.join(STATUS)}）")
-        for field in STATUS[status].fields:
-            if not m.get(field):
-                fail(f"{path}: 素材 '{name}' は status={status} なので '{field}' が要る")
+        # 無いと空を分ける（record_common の注記）。review の素材と同じ部品を呼ぶ
+        require_fields(m, STATUS[status].fields, f"{path}: 素材 '{name}'",
+                       "found は出てきた物を、none は何を聞いたかを、not_asked は聞かなかった訳を書け", f"status={status}")
         if status == "found":
             for j, it in enumerate(require_list(m["items"], f"{path}: 素材 '{name}' の 'items'")):
-                require_dict(it, f"{path}: 素材 '{name}' の items[{j}]")
+                where = f"{path}: 素材 '{name}' の items[{j}]"
+                require_dict(it, where)
                 # key は周をまたいだ突合に使う。無いと「同じ場所でまた詰まった」が測れない。
-                if not it.get("key"):
-                    fail(f"{path}: 素材 '{name}' の items[{j}] に key が無い（周をまたぐ突合に使う）")
+                require_str(it, "key", where, "（周をまたぐ突合に使う）")
                 # 読み役の原文。要約すると手触りが消えるので、フィールドとして要求する。
-                if not it.get("verbatim"):
-                    fail(f"{path}: 素材 '{name}' の items[{j}] に 'verbatim'（読み役の原文）が無い")
+                require_str(it, "verbatim", where, "（読み役の原文）")
                 if name in STUCK:
-                    if not isinstance(it.get("in_scope"), bool):
-                        fail(f"{path}: 素材 '{name}' の items[{j}] の 'in_scope' が真偽値でない")
                     # 行き先の無い「範囲外」は、消したのと同じ（冒頭 docstring 参照）。
-                    if not it["in_scope"] and not it.get("disposition"):
-                        fail(
-                            f"{path}: 素材 '{name}' の items[{j}] は範囲外なので "
-                            "'disposition'（行き先: issue・台帳・次のブランチ）が要る"
-                        )
+                    if not require_bool(it, "in_scope", where):
+                        require_str(it, "disposition", f"{where}（範囲外）", "（行き先: issue・台帳・次のブランチ）")
                     # 印だけ付けて理由を書かせないと、再出を消す逃げ道になる（冒頭 docstring 参照）。
                     if "structural" in it and not (isinstance(it["structural"], str) and it["structural"]):
                         fail(
@@ -185,8 +179,7 @@ def _check_fixes(rec, path):
             ("tax_verdict", "当てる前に叩かせた検証役の判定"),
             ("tax_reason", "検証役の理由"),
         ):
-            if not fx.get(field):
-                fail(f"{path}: fixes[{i}] に '{field}' が無い（{why}）")
+            require_str(fx, field, f"{path}: fixes[{i}]", f"（{why}）")
         if fx["tax_verdict"] not in TAX_VERDICTS:
             fail(
                 f"{path}: fixes[{i}] の tax_verdict が不正: {fx['tax_verdict']!r}"
@@ -196,11 +189,9 @@ def _check_fixes(rec, path):
         # 判定が示した代案に作り直したのかは、記録の上では同じ空欄に見える。
         # 「省略」は判定に反していないので override_reason は要らない（指定の中身は
         # tax_reason 側。上の必須フィールド検査が既に要求している）。
-        if fx["tax_verdict"] not in TAX_UNOPPOSED and not fx.get("override_reason"):
-            fail(
-                f"{path}: fixes[{i}] は検証役が『{TAX_LABELS[fx['tax_verdict']]}』なのに当てている——"
-                "'override_reason'（押し切ったのか、代案に作り直したのか）が要る"
-            )
+        if fx["tax_verdict"] not in TAX_UNOPPOSED:
+            require_str(fx, "override_reason", f"{path}: fixes[{i}]（検証役が『{TAX_LABELS[fx['tax_verdict']]}』なのに当てている）",
+                        "（押し切ったのか、代案に作り直したのか）")
 
 
 def _check_errands(rec, path):
@@ -212,8 +203,7 @@ def _check_errands(rec, path):
         for field in ("errand", "expected", "reached"):
             if field not in e:
                 fail(f"{path}: errands[{i}] に '{field}' が無い")
-        if not isinstance(e.get("found"), bool):
-            fail(f"{path}: errands[{i}] の 'found' が真偽値でない")
+        require_bool(e, "found", f"{path}: errands[{i}]")
         # 見つからなかったこと自体は阻害要因として後で数える。ここでは記録の形だけ見る。
         if e["found"] and not e["reached"]:
             fail(f"{path}: errands[{i}] は found なのに 'reached' が空")
@@ -223,41 +213,34 @@ def _check_unresolved(rec, path):
     """回収されなかった疑問の仕分けと、書き落としの書き足し・範囲外の行き先（validate の一部）"""
     for i, u in enumerate(rec.get("unresolved") or []):
         require_dict(u, f"{path}: unresolved[{i}]")
-        if not u.get("question"):
-            fail(f"{path}: unresolved[{i}] に 'question' が無い")
+        require_str(u, "question", f"{path}: unresolved[{i}]")
         if u.get("verdict") not in VERDICTS:
             fail(f"{path}: unresolved[{i}] の verdict が不正: {u.get('verdict')!r}（{'/'.join(VERDICTS)}）")
         if u["verdict"] == "missing_writeup":
-            if not isinstance(u.get("written"), bool):
-                fail(f"{path}: unresolved[{i}] は書き落としなので、書き足したかの 'written' が要る")
+            require_bool(u, "written", f"{path}: unresolved[{i}]（書き落とし）", "（書き足したか）")
             # **収束を判定するのは範囲内だけ**——手順書と同じ規則をここにも通す。既定は
             # 範囲内（黙って外へ倒せないように）で、外へ倒すなら行き先を書かせる。
-            if u.get("in_scope") is False and not u.get("disposition"):
-                fail(f"{path}: unresolved[{i}] は範囲外の書き落としなので 'disposition'（行き先）が要る")
+            if u.get("in_scope") is False:
+                require_str(u, "disposition", f"{path}: unresolved[{i}]（範囲外の書き落とし）", "（行き先）")
 
 
 def _check_structure_gate(rec, path):
     """導線の引き金 4 つを見たか・立ったか・立ったときの判断（validate の一部）"""
     # 導線の引き金。見たかどうかを毎周書く——見ていない引き金は「立っていない」と
     # 記録の上で区別が付かない（聞いていない素材の 'asked' と同じ理屈）。
-    gate = rec.get("structure_gate")
-    if not isinstance(gate, dict):
+    if "structure_gate" not in rec:
         fail(f"{path}: 'structure_gate' が無い（導線の引き金 4 つを見たかどうかは毎周書く）")
-    if not gate.get("checked"):
-        fail(f"{path}: structure_gate.checked が空（4 つの引き金をそれぞれ何で見たか）")
-    if not isinstance(gate.get("fired"), bool):
-        fail(f"{path}: structure_gate.fired が真偽値でない")
-    if gate["fired"] and not gate.get("decision"):
-        fail(f"{path}: structure_gate は fired なのに 'decision'（構造の判断と根拠）が無い")
+    gate = require_dict(rec["structure_gate"], f"{path}: 'structure_gate'")
+    require_str(gate, "checked", f"{path}: structure_gate", "（4 つの引き金をそれぞれ何で見たか）")
+    if require_bool(gate, "fired", f"{path}: structure_gate"):
+        require_str(gate, "decision", f"{path}: structure_gate（fired）", "（構造の判断と根拠）")
 
 
 def _check_size(rec, path):
     """行数の増減（足す側への偏りを測る元）（validate の一部）"""
     size = require_dict(rec.get("size"), f"{path}: 'size'", "（行数で増減を記録しろ）")
     for field in ("lines_before", "lines_after"):
-        v = size.get(field)
-        if not is_int(v) or v < 0:
-            fail(f"{path}: size.{field} が 0 以上の整数でない: {v!r}")
+        require_int(size, field, f"{path}: size")
 
 
 def validate(rec, path):
@@ -273,9 +256,7 @@ def validate(rec, path):
 
     # **答えを見る前に書いたことは機械では確かめられないが、書いたこと自体は確かめられる。**
     # 頭の中に置くだけを許すと、答えを見てから正解を決める後付けになる。
-    pre = rec["pre_answers"]
-    if not isinstance(pre, str) or not pre:
-        fail(f"{path}: 'pre_answers' に先に書いた答えのパスが無い")
+    pre = require_str(rec, "pre_answers", path, "（先に書いた答えのパス）")
     if not os.path.exists(pre):
         fail(f"{path}: 'pre_answers' の指す先が無い: {pre}")
 

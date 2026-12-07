@@ -48,7 +48,7 @@ import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import (  # noqa: E402
     DECIDERS, GATE_VERDICTS, THICKNESS, _rows, _tables, check_convergence, check_gate, check_lists, check_sampling,
-    check_thickness, fail, is_str_list, not_applicable, publish_main, require_dict, require_int, require_labels,
+    check_thickness, fail, is_str_list, not_applicable, publish_main, require_bool, require_dict, require_int, require_labels,
     require_list, require_record, require_str, require_str_list, run, utf8_output,
 )
 
@@ -209,14 +209,14 @@ def _check_claims(rec, path, gaps):
         for field in VERDICT_FIELDS[verdict].fields:
             require_str(cl, field, f"{path}: 主張 '{cid}'（verdict={verdict}）")
         for flag in ("load_bearing", "refuted"):
-            if not isinstance(cl.get(flag), bool):
-                fail(f"{path}: 主張 '{cid}' の '{flag}' が bool でない")
+            require_bool(cl, flag, f"{path}: 主張 '{cid}'")
         if cl["load_bearing"]:
             load_bearing_count += 1
-        sources = cl.get("sources")
         if verdict != "unverifiable":
-            if not is_str_list(sources) or not sources:
-                fail(f"{path}: 主張 '{cid}' の sources が空——出典なしの判定は認めない")
+            if "sources" not in cl:
+                fail(f"{path}: 主張 '{cid}' に 'sources' が無い——出典なしの判定は認めない")
+            if not is_str_list(cl["sources"]) or not cl["sources"]:
+                fail(f"{path}: 主張 '{cid}' の sources が空か文字列の配列でない: {cl['sources']!r}——出典なしの判定は認めない")
 
     # 件数の照合。散文の「突合しろ」を機械の等式に置き換えたフィールド——ここが赤なら
     # 判定の欠落（無言の省略）が起きている。
@@ -283,8 +283,8 @@ def _check_process(rec, path, gaps, ids, load_bearing_count):
     unknown = [s for s in declared if s not in ids]
     if unknown:
         fail(f"{path}: process.unrefuted_load_bearing に無い主張 id: {unknown}")
-    if declared and not (isinstance(proc.get("reason"), str) and proc["reason"].strip()):
-        fail(f"{path}: 反証を経ていない荷重があるのに process.reason が無い")
+    if declared:
+        require_str(proc, "reason", f"{path}: process（反証を経ていない荷重がある）")
     # 荷重と反証の整合。「荷重なのに反証していない」は起こりうる——起きたこと自体は
     # 正さず、無申告だけを塞ぐ（存在の可視化がこのツールの役割）。
     for cl in rec["claims"]:
