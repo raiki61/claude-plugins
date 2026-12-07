@@ -1,4 +1,4 @@
-"""/catchup の変更の地図の入力データ。変更ファイルのツリー（changemap）・並びのフォルダ・merge 済みの PR の規模・関数ごとの差分。
+"""/catchup の変更の地図の入力データ。変更ファイルのツリー（filetree）・並びのフォルダ・merge 済みの PR の規模・関数ごとの差分。
 
 入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
 モジュール名を付けて呼ぶ（試験が置き場のモジュールの属性を差し替えると、どこからの呼び出しにも効くように）。"""
@@ -6,21 +6,26 @@
 import functools
 import json
 
+import changeframe
 import changemap
+import filelang
+import fileoutline
+import filetree
+import gitdiff
 import catchup_fetch
 
 
 # PR なら作者を問わず出す。戻るとき「何の PR か」も失われている——自分の PR でも（理由は冒頭の
 # 〈末尾の入力データ〉）。それでも行の要約は出さない（思い出す助けにならず、AI が要約すると実物と違う
 # 言葉になる）。出すのは置き場所・骨組み・配線の入力データで、判断はしない。AI はここから選んで並べ、散文
-# だけ自分で書く。部品は scripts/lib/changemap.py（/what-am-i-doing と共用）。
+# だけ自分で書く。部品は scripts/lib/ の changemap・changeframe・filetree など（/what-am-i-doing と共用。置き場は attention/docs/code-layout.md）。
 #
 # 出すもの:
 #   - 変更ファイルの一覧（種別と ±行数）と、直近マージの規模の目安
 #   - 変更ファイルのツリー（周辺の既存を薄く並べたもの。そのまま diff のコードブロックに貼れる）
 #   - 名前の言及（追加行が他の変更ファイルの名前を含む関係と、その行。呼び出しの当たり）
 #   - 新規ファイルの先頭コメント / docstring（作者の自己紹介）と骨組み（step 名・def・上位 key）
-#   - 既存ファイルの変更（今の姿に帯を入れたコードブロック。関数まるごと。lib/changemap.py の「変更の枠」）
+#   - 既存ファイルの変更（今の姿に帯を入れたコードブロック。関数まるごと。lib/changeframe.py の「変更の枠」）
 #
 # 行は 1 文字も変えずに `| ` の後ろに出す。AI が写す元になるので、ここで整えると写した先が実物と
 # 違ってしまう。
@@ -90,7 +95,7 @@ def render_map(node, owner, name):
     if len(text) > MAP_DIFF_CAP:
         w(f"  中身: 出さない（diff が {len(text)} 文字で上限 {MAP_DIFF_CAP} を超える）")
         return "\n".join(out)
-    hunks, renames = changemap.split_diff(text)
+    hunks, renames = gitdiff.split_diff(text)
     _mention_lines(out, paths, hunks)
     _new_file_lines(out, [p for p in paths if kinds[p] == "ADDED"], hunks)
     _changed_file_lines(out, [f for f in nodes if f["changeType"] != "ADDED"], text, renames, note)
@@ -119,14 +124,14 @@ def _tree_lines(out, nodes, sib, name):
     for f in nodes:
         mark = {"ADDED": "+", "DELETED": "-"}.get(f["changeType"], "~")
         entries.append({"path": f["path"], "mark": mark,
-                        "note": changemap.change_note(mark, f["additions"], f["deletions"])})
+                        "note": filetree.change_note(mark, f["additions"], f["deletions"])})
     out.append(TREE_NOTE)
-    out.extend(changemap.render_tree(entries, dict(sib) if sib else None, root_label=name))
+    out.extend(filetree.render_tree(entries, dict(sib) if sib else None, root_label=name))
 
 
 def _mention_lines(out, paths, hunks):
     """追加行がほかの変更ファイルの名前を含む所（呼び出しか言及）。"""
-    rel = changemap.call_refs([p for p in paths if not p.endswith((".adoc", ".md", ".txt"))], hunks)
+    rel = gitdiff.call_refs([p for p in paths if not p.endswith((".adoc", ".md", ".txt"))], hunks)
     if rel:
         out.append("  名前の言及（追加行が他の変更ファイルの名前を含む。下の行が uses:・run:・-f・import なら"
                    "呼び出し、コメントなら言及だけ）:")
@@ -142,12 +147,12 @@ def _new_file_lines(out, new, hunks):
     if new:
         w("  新規ファイルの先頭と骨組み:")
         for p in new:
-            lines = changemap.added_lines(hunks.get(p, []))
-            w(f"    === {p}  ({len(lines)} 行) {changemap.lang_tag(p)}")
+            lines = gitdiff.added_lines(hunks.get(p, []))
+            w(f"    === {p}  ({len(lines)} 行) {filelang.lang_tag(p)}")
             if not lines:
                 w("    | （中身が diff にない。バイナリか空）")
                 continue
-            out.extend("    " + prefix + ln for prefix, ln in changemap.head_and_outline(
+            out.extend("    " + prefix + ln for prefix, ln in fileoutline.head_and_outline(
                 p, lines, more="。続きは gh pr diff で見る。切れた文を作者の言葉として写さない"))
 
 
@@ -155,25 +160,25 @@ def _changed_file_lines(out, mod, text, renames, note):
     """既存ファイルの変更の枠。合計の上限を超えた file は --frame で出す案内だけにする。"""
     w = out.append
     if mod:
-        frames = changemap.framed_diff(text)
+        frames = changeframe.framed_diff(text)
         total = 0
-        w("  既存ファイルの変更（" + changemap.FRAME_NOTE + changemap.FRAME_CAP_NOTE + "。" + changemap.JUMP_NOTE
+        w("  既存ファイルの変更（" + changeframe.FRAME_NOTE + changeframe.FRAME_CAP_NOTE + "。" + changeframe.JUMP_NOTE
           + (f"。{note}" if note else "") + "）:")
         for f in mod:
             old = renames.get(f["path"])
             frm = f"  旧: {old}" if old else ""
             w(f"    === {f['path']}  ({f['changeType']} +{f['additions']}/-{f['deletions']}){frm} "
-              + changemap.lang_tag(f['path']))
+              + filelang.lang_tag(f['path']))
             info = frames.get(f["path"])
             if not info:
                 w("    （改名のみ。中身の変更なし）" if old and not (f["additions"] or f["deletions"])
                   else "    （中身が diff にない。バイナリか空）")
                 continue
-            rows = changemap.frame_lines(f["path"], info)
+            rows = changeframe.frame_lines(f["path"], info)
             # 合計の上限（/what-am-i-doing と同じ）。地図だけ青天井だと、散文の多い PR で報告が
             # 入力データに埋もれる。先頭の file はそれ 1 本で超えても出す
-            if total and total + len(rows) > changemap.FRAME_TOTAL_CAP:
-                w(f"    （合計の上限 {changemap.FRAME_TOTAL_CAP} 行。--frame {f['path']} で出る）")
+            if total and total + len(rows) > changeframe.FRAME_TOTAL_CAP:
+                w(f"    （合計の上限 {changeframe.FRAME_TOTAL_CAP} 行。--frame {f['path']} で出る）")
                 continue
             out.extend(rows)
             total += len(rows)

@@ -26,11 +26,15 @@ path = "atomic"
 depends_on = []
 
 [[modules]]
-path = "changemap"
+path = "claude_auth"
 depends_on = []
 
 [[modules]]
-path = "claude_auth"
+path = "eawidth"
+depends_on = []
+
+[[modules]]
+path = "filelang"
 depends_on = []
 
 [[modules]]
@@ -43,6 +47,14 @@ depends_on = []
 
 [[modules]]
 path = "ghtext"
+depends_on = []
+
+[[modules]]
+path = "gitdiff"
+depends_on = []
+
+[[modules]]
+path = "localgit"
 depends_on = []
 
 [[modules]]
@@ -74,12 +86,35 @@ depends_on = ["ghcli", "turn"]
 path = "my_turn_record"
 depends_on = ["atomic"]
 
+# 変更の地図の部品（/catchup・/what-am-i-doing・/reflect が共用。2026-12-08、タスク 70d84c で changemap から役目ごとに分けた）。
+# 下から: 物差し（eawidth）・拡張子の表（filelang）・diff の本文の読み（gitdiff）・手元の git（localgit）は上の下の層 →
+# remote URL（gitremote）・新しいファイルの頭と骨組み（fileoutline）・木（filetree）・枠（changeframe）→ 手元の git の答えで繋ぐ changemap。
+[[modules]]
+path = "gitremote"
+depends_on = ["localgit"]
+
+[[modules]]
+path = "fileoutline"
+depends_on = ["filelang"]
+
+[[modules]]
+path = "filetree"
+depends_on = ["eawidth", "filelang"]
+
+[[modules]]
+path = "changeframe"
+depends_on = ["eawidth", "filelang", "gitdiff"]
+
+[[modules]]
+path = "changemap"
+depends_on = ["changeframe", "filelang", "fileoutline", "filetree", "gitdiff", "localgit"]
+
 # /catchup の報告を 1 枚の HTML に描く部品（catchup.py・reflect.py・milestone-map.py が読む）。ページを書く・index・setup の入口が
 # catchup_html で、下の 4 つは役目ごとに分けた部品（attention/docs/code-layout.md）。
 # 下から: 差分の解析（diff）→ 変更点が指すコード（code）→ フィールドの検査（fields）。VS Code で開く所（vscode_view）はほかの 3 つを読まない。
 [[modules]]
 path = "catchup_diff"
-depends_on = ["changemap"]
+depends_on = ["gitdiff"]
 
 [[modules]]
 path = "catchup_code"
@@ -95,13 +130,13 @@ depends_on = ["atomic"]
 
 [[modules]]
 path = "catchup_html"
-depends_on = ["atomic", "catchup_code", "catchup_diff", "catchup_fields", "changemap", "vscode_view"]
+depends_on = ["atomic", "catchup_code", "catchup_diff", "catchup_fields", "vscode_view"]
 
 # /catchup の部品（入口の scripts/catchup.py から役目ごとに分けた。標準の決まり 5。2026-12-06 の頼み 6db4bb）。
 # 下から: 取得（fetch）と判定（judge）→ 集めて行にする物（since・body・map・threads・switch）→ 報告（local・text）→ HTML の材料（page）。
 [[modules]]
 path = "catchup_fetch"
-depends_on = ["catchup_html", "changemap", "ghcli", "people", "turn"]
+depends_on = ["catchup_html", "ghcli", "gitremote", "localgit", "people", "turn"]
 
 [[modules]]
 path = "catchup_judge"
@@ -109,7 +144,7 @@ depends_on = ["ghtext", "people", "stance", "turn"]
 
 [[modules]]
 path = "catchup_since"
-depends_on = ["catchup_fetch", "catchup_judge", "changemap"]
+depends_on = ["catchup_fetch", "catchup_judge", "localgit"]
 
 [[modules]]
 path = "catchup_body"
@@ -117,19 +152,19 @@ depends_on = ["catchup_fetch", "ghtext"]
 
 [[modules]]
 path = "catchup_map"
-depends_on = ["catchup_fetch", "changemap"]
+depends_on = ["catchup_fetch", "changeframe", "changemap", "filelang", "fileoutline", "filetree", "gitdiff"]
 
 [[modules]]
 path = "catchup_threads"
-depends_on = ["catchup_fetch", "catchup_judge", "catchup_since", "changemap"]
+depends_on = ["catchup_fetch", "catchup_judge", "catchup_since", "changeframe", "filelang", "gitdiff"]
 
 [[modules]]
 path = "catchup_switch"
-depends_on = ["catchup_fetch", "changemap"]
+depends_on = ["catchup_fetch", "filetree", "gitremote", "localgit"]
 
 [[modules]]
 path = "catchup_local"
-depends_on = ["catchup_body", "catchup_map", "changemap"]
+depends_on = ["catchup_body", "catchup_map", "changeframe", "changemap", "filelang", "localgit"]
 
 [[modules]]
 path = "catchup_text"
@@ -138,4 +173,4 @@ depends_on = ["catchup_body", "catchup_judge", "catchup_since", "catchup_threads
 [[modules]]
 path = "catchup_page"
 depends_on = ["catchup_body", "catchup_fetch", "catchup_html", "catchup_judge", "catchup_local", "catchup_map",
-              "catchup_since", "catchup_text", "catchup_threads", "changemap", "people"]
+              "catchup_since", "catchup_text", "catchup_threads", "localgit", "people"]

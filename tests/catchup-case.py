@@ -1657,8 +1657,8 @@ def _map_jumps():
 def _no_target():
     """PR も番号も無いブランチ（main 等）でも止まらず、手元のブランチだけを出す。GitHub には聞かない
     （gh を呼んだら落ちるスタブで確かめる）。--frame と焦点の語はその旨を書く。"""
-    cm = catchup.changemap
-    saved = (catchup.catchup_fetch.current_pr_url, cm.current_branch, catchup.catchup_local.render_local, cm.working_tree,
+    cm, lg = catchup.catchup_local.changemap, catchup.localgit
+    saved = (catchup.catchup_fetch.current_pr_url, lg.current_branch, catchup.catchup_local.render_local, cm.working_tree,
              cm.frames_section, catchup.catchup_local.ahead_of_default)
     catchup.catchup_fetch.current_pr_url = lambda: ""            # 今のブランチに PR は無い（gh は通った）
     # 既定ブランチより先の差は実物の git で見るので、このリポジトリの push 状態で結果が変わる。
@@ -1666,7 +1666,7 @@ def _no_target():
     # 下の未コミット用のスタブ（cwd, dirty, frame_cmd）が TypeError で落ちた（2026-09-06 実測）。
     # この検査が見るのは中身の出し方なので、先の差は固定の行にする（並びを見る）
     catchup.catchup_local.ahead_of_default = lambda cwd=None: ["", "## origin/main より先の commit 1 件の変更", "  AHEAD"]
-    cm.current_branch = lambda cwd=None: "main"
+    lg.current_branch = lambda cwd=None: "main"
     catchup.catchup_local.render_local = lambda **kw: "## ローカルのブランチ main（" + kw["why"] + "）\n  未コミット 1 件"
     cm.working_tree = lambda cwd=None: (["src/a.py"], [" work/", "~  src/a.py  +1"])
     seen = {}
@@ -1677,7 +1677,7 @@ def _no_target():
         target = catchup.catchup_fetch.resolve_target("this", None)
         out = catchup.catchup_local.render_no_target()
     finally:
-        (catchup.catchup_fetch.current_pr_url, cm.current_branch, catchup.catchup_local.render_local, cm.working_tree,
+        (catchup.catchup_fetch.current_pr_url, lg.current_branch, catchup.catchup_local.render_local, cm.working_tree,
          cm.frames_section, catchup.catchup_local.ahead_of_default) = saved
     want = {
         "resolved": target == (None, None, None, "none"),
@@ -1698,18 +1698,18 @@ def _no_target():
 def _git_failed():
     """git が読めなかった（15 秒の timeout など）とき、「変更なし」「未コミットの変更なし」と断定せず、
     読めなかったと書く。commit_tree・working_tree は失敗を (None, None) で返す。"""
-    cm = catchup.changemap
-    saved = (cm.commit_tree, cm.working_tree, cm.git, cm.default_branch_ref)
+    cm, lg = catchup.catchup_local.changemap, catchup.localgit
+    saved = (cm.commit_tree, cm.working_tree, lg.git, lg.default_branch_ref)
     cm.commit_tree = lambda rev, cwd=None: (None, None)
     cm.working_tree = lambda cwd=None: (None, None)
-    cm.default_branch_ref = lambda cwd=None: "origin/main"
-    cm.git = lambda *a, cwd=None: "3\n" if a[0] == "rev-list" else "mmmmmmm3\n" if a[0] == "merge-base" else ""
+    lg.default_branch_ref = lambda cwd=None: "origin/main"
+    lg.git = lambda *a, cwd=None: "3\n" if a[0] == "rev-list" else "mmmmmmm3\n" if a[0] == "merge-base" else ""
     try:
         rng = catchup.catchup_local.render_range("aaaaaaa1..bbbbbbb2")
         ahead = catchup.catchup_local.ahead_of_default()
         local = catchup.catchup_local.render_local(why="確かめ", wt=cm.working_tree())
     finally:
-        cm.commit_tree, cm.working_tree, cm.git, cm.default_branch_ref = saved
+        cm.commit_tree, cm.working_tree, lg.git, lg.default_branch_ref = saved
     want = {
         "range": "分からない ファイル" in rng and "変更の地図: 出せない" in rng and "変更なし" not in rng,
         "ahead": "読めない（git diff が失敗した）" in "\n".join(ahead) and "変更なし" not in "\n".join(ahead),
@@ -1723,13 +1723,13 @@ def _range_dotted():
     """範囲の両端は . を含んでよい（v1.2.0..v1.3.0 のタグ・release/1.2...HEAD）。前は両端に . があると範囲と読まず、
     「タグ・ブランチ名は通る」と言いながら止まった。"""
     oids = {"v1.2.0": "a" * 40, "v1.3.0": "b" * 40, "release/1.2": "c" * 40, "HEAD": "d" * 40}
-    saved = catchup.changemap.commit_oid, catchup.changemap.git
-    catchup.changemap.commit_oid = lambda token, cwd=None: oids.get(token)
-    catchup.changemap.git = lambda *a, cwd=None: "e" * 40 + "\n" if a[0] == "merge-base" else None
+    saved = catchup.localgit.commit_oid, catchup.localgit.git
+    catchup.localgit.commit_oid = lambda token, cwd=None: oids.get(token)
+    catchup.localgit.git = lambda *a, cwd=None: "e" * 40 + "\n" if a[0] == "merge-base" else None
     try:
         got = {t: catchup.catchup_fetch.resolve_range(t) for t in ("v1.2.0..v1.3.0", "release/1.2...HEAD", "v1.2.0..nope")}
     finally:
-        catchup.changemap.commit_oid, catchup.changemap.git = saved
+        catchup.localgit.commit_oid, catchup.localgit.git = saved
     want = {
         "tags": got["v1.2.0..v1.3.0"] == f"{'a' * 40}..{'b' * 40}",
         "three_dots": got["release/1.2...HEAD"] == f"{'e' * 40}..{'d' * 40}",
@@ -1742,13 +1742,13 @@ def _range_dotted():
 def _range():
     """commit の範囲 A..B（A...B は merge-base から）を渡すと、1 commit と同じ形で範囲の差を出す——commit の
     一覧（古い順）・木・変更の中身（枠と飛び先は B の版）。--frame はその 1 file を上限なしで。"""
-    cm = catchup.changemap
-    saved = (catchup.catchup_fetch.gh_try, cm.commit_oid, cm.commit_tree, cm.frames_section, cm.git, cm.frame_diff,
-             cm.framed_diff, cm.frame_lines, cm.branch_exists)
+    cm, lg, cf = catchup.catchup_local.changemap, catchup.localgit, catchup.changeframe
+    saved = (catchup.catchup_fetch.gh_try, lg.commit_oid, cm.commit_tree, cm.frames_section, lg.git, cm.frame_diff,
+             cf.framed_diff, cf.frame_lines, lg.branch_exists)
     catchup.catchup_fetch.gh_try = lambda *a, **k: (_ for _ in ()).throw(AssertionError("gh を呼んだ"))
-    cm.branch_exists = lambda token, cwd=None: False
+    lg.branch_exists = lambda token, cwd=None: False
     oids = {"aaa": "aaaaaaa1", "bbb": "bbbbbbb2", "HEAD": "bbbbbbb2", "aaa^": "0000000a"}
-    cm.commit_oid = lambda token, cwd=None: oids.get(token)
+    lg.commit_oid = lambda token, cwd=None: oids.get(token)
     cm.commit_tree = lambda rev, cwd=None: (["src/a.py", "docs/x.md"], [" work/", "~  src/a.py  +1", "~  docs/x.md  +2"])
     calls = []
 
@@ -1759,14 +1759,14 @@ def _range():
         if args[0] == "merge-base":
             return "mmmmmmm3\n"
         return ""
-    cm.git = git
+    lg.git = git
     seen = {}
     cm.frames_section = lambda cwd, paths, rev="HEAD", frame_cmd="--frame", new_from_file=True, jump_note="": (
         seen.update(rev=rev, cmd=frame_cmd, new_from_file=new_from_file, jump=jump_note)
         or ["  変更の中身（…）:", "    === src/a.py （言語名 python）", "    飛び先 src/a.py:1", "    | def f():"])
     cm.frame_diff = lambda cwd=None, rev="HEAD", paths=(): "diff"
-    cm.framed_diff = lambda text: {"src/a.py": {"new": False, "blocks": [["def f():"]], "gaps": [], "starts": [1]}}
-    cm.frame_lines = lambda path, info, cap=None, **kw: ["    | def f():"]
+    cf.framed_diff = lambda text: {"src/a.py": {"new": False, "blocks": [["def f():"]], "gaps": [], "starts": [1]}}
+    cf.frame_lines = lambda path, info, cap=None, **kw: ["    | def f():"]
     try:
         target = catchup.catchup_fetch.resolve_target("aaa..bbb", None)
         caret = catchup.catchup_fetch.resolve_target("aaa^..HEAD", None)
@@ -1779,8 +1779,8 @@ def _range():
         out = catchup.catchup_local.render_range("aaaaaaa1..bbbbbbb2")
         one = catchup.catchup_local.render_range("aaaaaaa1..bbbbbbb2", frame="src/a.py")
     finally:
-        (catchup.catchup_fetch.gh_try, cm.commit_oid, cm.commit_tree, cm.frames_section, cm.git, cm.frame_diff,
-         cm.framed_diff, cm.frame_lines, cm.branch_exists) = saved
+        (catchup.catchup_fetch.gh_try, lg.commit_oid, cm.commit_tree, cm.frames_section, lg.git, cm.frame_diff,
+         cf.framed_diff, cf.frame_lines, lg.branch_exists) = saved
     want = {
         "resolved": target == (None, None, "aaaaaaa1..bbbbbbb2", "range"),
         "caret": caret == (None, None, "0000000a..bbbbbbb2", "range"),
@@ -1805,23 +1805,23 @@ def _range():
 def _commit():
     """commit（sha・HEAD~2・タグ・ブランチ名）を渡すと、GitHub に聞かずにその commit を出す——題と
     本文・変更ファイルの木・変更の中身（枠と飛び先）。--frame はその 1 file を上限なしで。"""
-    cm = catchup.changemap
-    saved = (catchup.catchup_fetch.gh_try, cm.commit_oid, cm.commit_range, cm.commit_tree, cm.frames_section,
-             cm.git, cm.frame_diff, cm.framed_diff, cm.frame_lines, cm.branch_exists)
+    cm, lg, cf = catchup.catchup_local.changemap, catchup.localgit, catchup.changeframe
+    saved = (catchup.catchup_fetch.gh_try, lg.commit_oid, lg.commit_range, cm.commit_tree, cm.frames_section,
+             lg.git, cm.frame_diff, cf.framed_diff, cf.frame_lines, lg.branch_exists)
     catchup.catchup_fetch.gh_try = lambda *a, **k: (_ for _ in ()).throw(AssertionError("gh を呼んだ"))
-    cm.branch_exists = lambda token, cwd=None: token == "feat/x"
-    cm.commit_oid = lambda token, cwd=None: "2971ea2f" if token in ("2971ea2", "HEAD~2", "1234567") else None
-    cm.commit_range = lambda oid, cwd=None: f"parent..{oid}"
+    lg.branch_exists = lambda token, cwd=None: token == "feat/x"
+    lg.commit_oid = lambda token, cwd=None: "2971ea2f" if token in ("2971ea2", "HEAD~2", "1234567") else None
+    lg.commit_range = lambda oid, cwd=None: f"parent..{oid}"
     cm.commit_tree = lambda rev, cwd=None: (["src/a.py"], [" work/", "~  src/a.py  +1"])
     seen = {}
     cm.frames_section = lambda cwd, paths, rev="HEAD", frame_cmd="--frame", new_from_file=True, jump_note="": (
         seen.update(rev=rev, cmd=frame_cmd, new_from_file=new_from_file, jump=jump_note)
         or ["  変更の中身（…）:", "    === src/a.py", "    飛び先 src/a.py:1", "    | def f():"])
-    cm.git = lambda *a, cwd=None: "2971ea2\nraiki61\n2026-09-06\n題です\n本文 1 行目\n"
+    lg.git = lambda *a, cwd=None: "2971ea2\nraiki61\n2026-09-06\n題です\n本文 1 行目\n"
     cm.frame_diff = lambda cwd=None, rev="HEAD", paths=(): "diff"
-    cm.framed_diff = lambda text: {"src/a.py": {"new": False, "blocks": [["def f():"]],
+    cf.framed_diff = lambda text: {"src/a.py": {"new": False, "blocks": [["def f():"]],
                                                 "gaps": [], "starts": [1]}}
-    cm.frame_lines = lambda path, info, cap=None, **kw: ["    | def f():"]
+    cf.frame_lines = lambda path, info, cap=None, **kw: ["    | def f():"]
     try:
         target = catchup.catchup_fetch.resolve_target("2971ea2", None)
         digits = catchup.catchup_fetch.resolve_target("1234567", None)   # 数字だけでも 7 桁以上で commit に解ければ commit
@@ -1829,8 +1829,8 @@ def _commit():
         out = catchup.catchup_local.render_commit("2971ea2f")
         one = catchup.catchup_local.render_commit("2971ea2f", frame="src/a.py")
     finally:
-        (catchup.catchup_fetch.gh_try, cm.commit_oid, cm.commit_range, cm.commit_tree, cm.frames_section,
-         cm.git, cm.frame_diff, cm.framed_diff, cm.frame_lines, cm.branch_exists) = saved
+        (catchup.catchup_fetch.gh_try, lg.commit_oid, lg.commit_range, cm.commit_tree, cm.frames_section,
+         lg.git, cm.frame_diff, cf.framed_diff, cf.frame_lines, lg.branch_exists) = saved
     want = {
         "resolved": target == (None, None, "2971ea2f", "commit"),
         "digits_sha": digits == (None, None, "2971ea2f", "commit"),
@@ -1912,7 +1912,7 @@ def _branch_wiring():
              ("catchup_local", "render_commit"), ("catchup_page", "page_commit"), ("catchup_local", "render_no_target"),
              ("catchup_local", "render_local"), ("catchup_fetch", "plain_diff"), ("catchup_fetch", "local_slug"))
     saved = {(m, n): getattr(getattr(catchup, m), n) for m, n in names}
-    saved_oid, saved_branch = catchup.changemap.commit_oid, catchup.changemap.current_branch
+    saved_oid, saved_branch = catchup.localgit.commit_oid, catchup.localgit.current_branch
     state = {"moved": False, "oids": {"refs/remotes/origin/feat-x": "OID"}}
     catchup.catchup_fetch.resolve_target = lambda token, repo: ((None, None, None, "none") if token == "this"
                                                   else (None, None, "feat-x", "branchname"))
@@ -1920,8 +1920,8 @@ def _branch_wiring():
         (["ブランチ feat-x: main から切り替えた"], True) if state["moved"]
         else (["ブランチ feat-x: 未コミットの変更 1 件があるので切り替えない（ローカルは main のまま）"], False))
     catchup.catchup_fetch.gh_try = lambda *args, **kw: ""
-    catchup.changemap.commit_oid = lambda token, cwd=None: state["oids"].get(token)
-    catchup.changemap.current_branch = lambda cwd=None: "feat-x"
+    catchup.localgit.commit_oid = lambda token, cwd=None: state["oids"].get(token)
+    catchup.localgit.current_branch = lambda cwd=None: "feat-x"
     catchup.catchup_local.render_commit = lambda oid, cwd=None, frame=None, full=False: f"COMMIT {oid}"
     catchup.catchup_page.page_commit = lambda oid, cwd=None: {"local": ""}
     catchup.catchup_local.render_no_target = lambda cwd=None: "NONE"
@@ -1947,7 +1947,7 @@ def _branch_wiring():
     finally:
         for (m, n), f in saved.items():
             setattr(getattr(catchup, m), n, f)
-        catchup.changemap.commit_oid, catchup.changemap.current_branch = saved_oid, saved_branch
+        catchup.localgit.commit_oid, catchup.localgit.current_branch = saved_oid, saved_branch
     local3 = (sink3.get("page") or {}).get("local", "")
     want = {
         "origin_only_tip": rc1 == 0 and "COMMIT OID" in out1,

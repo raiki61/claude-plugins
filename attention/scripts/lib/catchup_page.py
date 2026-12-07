@@ -7,7 +7,7 @@ import datetime as dt
 import os
 import re
 
-import changemap
+import localgit
 import people
 import catchup_html
 import catchup_fetch
@@ -231,8 +231,8 @@ def files_view(vid, label, text, **kw):
 
 
 def page_commit(oid, cwd=None):
-    rev = changemap.commit_range(oid, cwd)
-    short, author, date, subject = ((changemap.git("show", "-s", "--format=%h%n%an%n%ad%n%s", "--date=short", oid,
+    rev = localgit.commit_range(oid, cwd)
+    short, author, date, subject = ((localgit.git("show", "-s", "--format=%h%n%an%n%ad%n%s", "--date=short", oid,
                                                    cwd=cwd) or "").split("\n") + ["", "", "", ""])[:4]
     slug, repo = catchup_fetch.local_slug(cwd)
     text = catchup_fetch.plain_diff(rev, cwd)
@@ -246,7 +246,7 @@ def page_commit(oid, cwd=None):
 def page_range(rev, cwd=None):
     a, b = rev.split("..", 1)
     sa, sb = a[:7], b[:7]
-    n = len([ln for ln in (changemap.git("log", "--format=%h", rev, cwd=cwd) or "").splitlines() if ln.strip()])
+    n = len([ln for ln in (localgit.git("log", "--format=%h", rev, cwd=cwd) or "").splitlines() if ln.strip()])
     slug, repo = catchup_fetch.local_slug(cwd)
     text = catchup_fetch.plain_diff(rev, cwd)
     head = catchup_fetch.local_head("range", f"{sa}..{sb}", f"commit {n} 件")
@@ -259,18 +259,18 @@ def page_range(rev, cwd=None):
 def page_local(cwd=None, pre_lines=()):
     """PR も番号もないブランチ。未コミットの変更（追跡している file）と、既定ブランチより先の commit の差。
     pre_lines はブランチ名で切り替えた行で、手元のセクションの前に置く（PR の page_item と同じ並び）。"""
-    cwd = cwd or changemap.repo_top() or os.getcwd()
-    branch = changemap.current_branch(cwd) or ""
+    cwd = cwd or localgit.repo_top() or os.getcwd()
+    branch = localgit.current_branch(cwd) or ""
     slug, repo = catchup_fetch.local_slug(cwd)
     head = catchup_fetch.local_head("local", branch or "（detached）", f"今のブランチ {branch or '（detached）'}")
     page = page_base("local", f"{slug}/branch-{catchup_html._safe(branch or 'detached')}", repo, head)
     views = []
-    text = catchup_fetch.plain_diff(changemap.diff_base("HEAD", cwd), cwd)  # commit がまだなければ空のツリーと比べる（端末と同じ）
+    text = catchup_fetch.plain_diff(localgit.diff_base("HEAD", cwd), cwd)  # commit がまだなければ空のツリーと比べる（端末と同じ）
     if text:
         views.append(files_view("local", "未コミット", text,
                                 note="追跡している file だけ。未追跡の新規 file はローカルのセクションのツリーに出る。"))
-    base = changemap.default_branch_ref(cwd)
-    mb = (changemap.git("merge-base", base, "HEAD", cwd=cwd) or "").strip() if base else ""
+    base = localgit.default_branch_ref(cwd)
+    mb = (localgit.git("merge-base", base, "HEAD", cwd=cwd) or "").strip() if base else ""
     ahead = catchup_fetch.plain_diff(f"{mb}..HEAD", cwd) if mb else ""
     if ahead:
         views.append(files_view("ahead", f"{base} より先", ahead))

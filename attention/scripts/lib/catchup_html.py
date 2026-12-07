@@ -33,7 +33,6 @@ import shutil
 import tempfile
 
 import atomic  # 同じ lib/ にある。書きかけを残さない書き方
-import changemap  # noqa: F401 — 同じ lib/ にある。試験が catchup_html.changemap で読む。呼び手（catchup.py）が lib/ を sys.path に足してから読む
 import vscode_view
 # 呼び手と試験が catchup_html の名前で読む部品の名前（下の各ファイルが正本）
 from catchup_code import point_code  # noqa: F401

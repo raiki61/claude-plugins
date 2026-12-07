@@ -7,7 +7,7 @@
 import concurrent.futures
 import json
 
-import changemap
+import localgit
 import catchup_fetch
 import catchup_judge
 
@@ -117,7 +117,7 @@ def since_files_git(owner, name, base, head):
     top = catchup_fetch.local_range(owner, name, base, head)
     if not top:
         return None
-    out = changemap.git("-c", "core.quotePath=false", "log", "--first-parent", "--no-merges",
+    out = localgit.git("-c", "core.quotePath=false", "log", "--first-parent", "--no-merges",
                         "--format=", "--name-status", f"{base}..{head}", cwd=top)
     if out is None:
         return None

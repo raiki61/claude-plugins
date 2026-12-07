@@ -26,7 +26,10 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-import changemap  # noqa: E402 — 変更ファイルの木。/catchup と共用
+import changeframe  # noqa: E402 — 変更の枠（--frame の 1 file）。/catchup と共用
+import changemap  # noqa: E402 — 変更ファイルの木と変更の中身のセクション。/catchup と共用
+import filelang  # noqa: E402 — 枠の見出しの言語名
+import localgit  # noqa: E402 — 手元の git（ブランチ・log・追跡の有無）
 import claude_auth  # noqa: E402 — 設定のフォルダの決め方（リポジトリの scripts/ の写し）
 from stance import stance  # noqa: E402 — 立場の判定。/catchup と共用
 import outfile  # noqa: E402 — 報告をファイルへ逃がす共通部。/catchup と共用
@@ -207,7 +210,7 @@ def render(title, turns, started, touched, cwd, full, limit, topic=None, note=No
     out = []
     w = out.append
     w(f"# このスレッド — {title or '（題が付いていない）'}")
-    branch = changemap.current_branch(cwd) or ""
+    branch = localgit.current_branch(cwd) or ""
     w(f"  {cwd}" + (f" · ブランチ {branch}" if branch else ""))
     span = f"開始 {started:%m-%d %H:%M}" if started else "開始 不明"
     w(f"  {span} · 最後の動き {touched:%m-%d %H:%M} · やり取り {len(turns)} 往復")
@@ -294,7 +297,7 @@ def commit_lines(out, cwd, started):
     """このセッションの間に入ったコミットのセクション（開始の時刻が分かり、コミットがあるときだけ）。"""
     if started:
         since = started.strftime("%Y-%m-%dT%H:%M:%S")
-        log = (changemap.git("log", "--oneline", f"--since={since}", "-20", cwd=cwd) or "").strip()
+        log = (localgit.git("log", "--oneline", f"--since={since}", "-20", cwd=cwd) or "").strip()
         if log:
             lines = log.splitlines()
             out.append(f"## このセッションの間に入ったコミット — {len(lines)} 件")
@@ -349,12 +352,12 @@ def frame_one(cwd, path):
     text = changemap.frame_diff(cwd=cwd, rev="HEAD", paths=(path,))
     if text is None:
         sys.exit("ローカルの git diff が失敗した（枠は出せない）")
-    info = changemap.framed_diff(text).get(path)
+    info = changeframe.framed_diff(text).get(path)
     if info:
-        return [f"    === {path} " + ("（新規）" if info["new"] else f"（{changemap.JUMP_NOTE}）")
-                + changemap.lang_tag(path)] \
-            + changemap.frame_lines(path, info, cap=None)
-    if path in changemap.tracked_set(cwd, [path]):
+        return [f"    === {path} " + ("（新規）" if info["new"] else f"（{changeframe.JUMP_NOTE}）")
+                + filelang.lang_tag(path)] \
+            + changeframe.frame_lines(path, info, cap=None)
+    if path in localgit.tracked_set(cwd, [path]):
         sys.exit(f"{path} は追跡 file で、未コミットの変更が diff にない（変更なし・バイナリ・mode・改名だけ）")
     return changemap.new_file_rows(cwd, path, "未追跡の新規")
 

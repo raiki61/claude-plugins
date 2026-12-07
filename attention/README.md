@@ -482,7 +482,7 @@ It outputs **pairs of a request and what was done about it**. Either one alone i
 ```
 
 When there are uncommitted local changes in 3 or more files, a tree of the changed files (with surrounding existing files shown faintly and only new ones in green) is pasted as is in a
-`diff` frame. The component is `scripts/lib/changemap.py`, shared with the `/catchup` map. Below the tree comes
+`diff` frame. The component is `scripts/lib/changemap.py` (with the frames drawn by `changeframe.py` and the tree by `filetree.py`), shared with the `/catchup` map. Below the tree comes
 "変更の中身" (the content of the changes), in the same form as the `/catchup` map (frames of the current state with bands added by the machine; code as whole functions
 via `git diff -W HEAD`, prose and settings with 10 lines of context). New files (untracked or added) show only their leading comment and skeleton. If one file exceeds 300 lines or the total exceeds 800 lines,
 it stops at a function boundary; for the rest, use `what-am-i-doing.py --frame <path>` (one file, without a limit).

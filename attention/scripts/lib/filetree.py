@@ -1,0 +1,197 @@
+"""変更ファイルの木。git の一覧（status --porcelain・--name-status・--numstat の出力）を木の行の材料に読み、木を描く。
+
+git は呼ばない（呼ぶのは changemap）。
+
+〈木〉IDE の変更ファイル一覧と同じ形にする。path と ±行数だけで説明語を書かない。周辺の既存も
+薄く並べる（同じ階層で名前の近いものを数件と「… ほか N」）——変更ファイルだけの木では
+「全体のどこか」が読めない（実測）。新規は行頭 `+`（diff の枠に入れると緑になる）、既存への
+変更は `~`、削除は `-`。"""
+
+import re
+
+import eawidth  # 同じ lib/ にある。呼び手が lib/ を sys.path に足してから読む
+import filelang
+
+
+SIBLINGS_SHOWN = 4   # 木で 1 階層に薄く並べる周辺の名前の数
+TREE_NOTE_COL = 42   # 木の ±行数を置く桁
+
+
+def _tokens(name):
+    name = name.rstrip("/")
+    stem = name.rsplit(".", 1)[0] if "." in name else name
+    # check / checks を同じ語に
+    return {t[:-1] if len(t) > 3 and t.endswith("s") else t for t in re.split(r"[-_.]+", stem.lower()) if len(t) >= 3}
+
+
+def rank_siblings(names, changed, shown=SIBLINGS_SHOWN):
+    """周辺から薄く見せる名前を選ぶ。変更ファイルと語（-_. 区切り）と拡張子を共有するものを
+    先に。判断ではなく近さの目安で、読む人が「同じ階層の何の隣か」を掴むためのもの。"""
+    if not names:
+        return []
+    ctoks = set().union(*map(_tokens, changed))
+    cexts = {e for e in map(filelang.ext_of, changed) if e}
+    def score(n):
+        ext = filelang.ext_of(n)
+        # 語の共有 → 拡張子の一致 → dotfile でない → 名前順。dotfile は設定で、隣として掴む相手ではない
+        return (-len(_tokens(n) & ctoks), -(ext in cexts and ext != ""), n.startswith("."), n)
+    pool = [n for n in names if n.rstrip("/") not in changed]
+    return sorted(pool, key=score)[:shown]
+
+
+def parent_dir(path):
+    return path.rsplit("/", 1)[0] if "/" in path else "."
+
+
+def render_tree(entries, siblings=None, root_label="."):
+    """変更ファイルの木。entries は {path, mark, note} の列（mark は "+" 新規 / "~" 変更 / "-" 削除、
+    note は "+526" や "+5/-1"）。siblings は 階層 → 追跡ファイル名（None なら周辺は出さない）。
+    行頭 1 桁が mark。diff の枠に入れると + が緑、- が赤になる。"""
+    siblings = siblings or {}
+    by_dir = {}
+    for e in entries:
+        d, base = (e["path"].rsplit("/", 1) if "/" in e["path"] else (".", e["path"]))
+        by_dir.setdefault(d, []).append((base, e))
+    # 木に出る階層: 変更のある階層と、その親
+    dirs = set()
+    for d in by_dir:
+        parts = [] if d == "." else d.split("/")
+        for i in range(len(parts) + 1):
+            dirs.add("/".join(parts[:i]) or ".")
+    out = []
+
+    def label(d, depth, marker=" "):
+        names = siblings.get(d)
+        shown_children = {b for b, _ in by_dir.get(d, [])}
+        shown_children |= {c.split("/")[-1] for c in dirs if c != "." and parent_dir(c) == d}
+        picked = rank_siblings(names, shown_children) if names else []
+        bare = {n.rstrip("/") for n in names} if names else set()
+        rest = len(names) - len(shown_children & bare) - len(picked) if names else 0
+        text = (root_label + "/") if d == "." else (d.rsplit("/", 1)[-1] + "/")
+        line = marker + "  " * depth + text
+        if rest > 0:
+            line += f"  … ほか {rest}"
+        out.append(line)
+        return picked
+
+    def walk(d, depth):
+        picked = label(d, depth)
+        if picked:
+            row = " " + "  " * (depth + 1)
+            joined = row + "  ".join(picked)
+            if eawidth.width(joined) <= 60:
+                out.append(joined)
+            else:
+                for n in picked:
+                    out.append(row + n)
+        for base, e in sorted(by_dir.get(d, []), key=lambda x: x[0]):
+            line = e.get("mark", "~") + "  " * (depth + 1) + base
+            note = e.get("note") or ""
+            if note:
+                pad = max(2, TREE_NOTE_COL - eawidth.width(line))
+                if eawidth.width(line) + pad + eawidth.width(note) <= 60:
+                    line += " " * pad + note
+                else:
+                    # 長い名前は注記を次の行に落とす。折り返すと行頭の印が消える
+                    out.append(line)
+                    line = " " + "  " * (depth + 1) + "  " + note
+            out.append(line)
+        children = sorted(c for c in dirs if c != "." and c != d and parent_dir(c) == d)
+        for c in children:
+            walk(c, depth + 1)
+
+    walk(".", 0)
+    return out
+
+
+def porcelain_records(porcelain):
+    """git status --porcelain -z の出力を (XY, path, 改名・複写の元の path か None) の列にする。
+    -z では 1 件が "XY path" の NUL 区切りで、改名・複写（X か Y が R / C）だけ次のフィールドが元の path。"""
+    out = []
+    fields = (porcelain or "").split("\0")
+    i = 0
+    while i < len(fields):
+        field = fields[i]
+        i += 1
+        # 位置で切らない。出力全体を strip されると 1 件目の先頭空白が消えて桁がずれる
+        # （" M docs/a.md" → "M docs/a.md"。3 桁目から切ると "ocs/a.md" になる。実測）
+        parts = field.split(maxsplit=1)
+        if len(parts) < 2:
+            continue
+        xy, path = parts
+        old = None
+        if "R" in xy or "C" in xy:
+            old = fields[i] if i < len(fields) else None
+            i += 1
+        out.append((xy, path, old))
+    return out
+
+
+def status_mark(codes):
+    """状態の文字（git status --porcelain の XY か、--name-status の 1 字目）を (木の印, 元の path の呼び名) に。
+    手元の木（entries_from_porcelain）と commit の木（commit_tree）が共用する——片方だけ直すと、同じ複写が
+    手元では改名、commit では新規に読める。複写（C。status.renames か diff.renames が copies）は元が残る
+    新規なので "+" と「複写元」。"~" と「旧」だと改名に読める（元は消えていない）。"""
+    if "?" in codes or "A" in codes or "C" in codes:
+        return "+", "複写元" if "C" in codes else "旧"
+    if "D" in codes:
+        return "-", "旧"
+    return "~", "旧"
+
+
+def entries_from_porcelain(porcelain, numstat=None):
+    """git status --porcelain -z の出力を木の entries にする。numstat は path → (追加, 削除)。"""
+    return entries_from_records(porcelain_records(porcelain), numstat)
+
+
+def entries_from_records(records, numstat=None):
+    """porcelain_records の列を木の entries にする。"""
+    numstat = numstat or {}
+    entries = []
+    for xy, path, old in records:
+        whole_dir = path.endswith("/")  # "?? newdir/"（-uall なし）。階層ごと新規
+        path = path.rstrip("/")
+        if not path:
+            continue
+        mark, label = status_mark(xy)
+        note = change_note(mark, *numstat.get(path, (None, None)), whole_dir=whole_dir, old=old, label=label)
+        entries.append({"path": path, "mark": mark, "note": note})
+    return entries
+
+
+def change_note(mark, a, d, whole_dir=False, old=None, label="旧"):
+    """木の行の右に出す ±行数（と改名の旧名。複写なら label="複写元"）。手元の未コミットと commit の両方が使う。"""
+    if mark == "+" and a is None:
+        note = "新規（階層ごと。中は git status -uall で）" if whole_dir else "新規"
+    elif a is None:
+        note = ""
+    elif mark == "-":
+        note = f"-{d}"
+    else:
+        note = f"+{a}" if not d else f"+{a}/-{d}"
+    return (note + "  " if note else "") + f"{label}: " + old if old else note
+
+
+def parse_numstat(text):
+    """git diff --numstat -z の出力を path → (追加, 削除) にする。バイナリは (None, None)。
+    -z では 1 件が "追加 TAB 削除 TAB path" の NUL 区切りで、改名・複写だけ path が空になり、
+    続く 2 つのフィールドが元の path と新しい path。"""
+    out = {}
+    fields = (text or "").split("\0")
+    i = 0
+    while i < len(fields):
+        parts = fields[i].split("\t", 2)  # path にタブが入っても割らない
+        i += 1
+        if len(parts) != 3:
+            continue
+        a, d, path = parts
+        if not path:
+            path = fields[i + 1] if i + 1 < len(fields) else ""
+            i += 2
+        if not path:
+            continue
+        try:
+            out[path] = (int(a), int(d))
+        except ValueError:
+            out[path] = (None, None)  # バイナリは "-"
+    return out

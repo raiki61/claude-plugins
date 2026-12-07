@@ -31,6 +31,7 @@ SCRIPTS = ROOT / "attention" / "scripts"
 sys.path.insert(0, str(SCRIPTS / "lib"))
 sys.path.append(str(ROOT / "tests"))
 import page_js  # noqa: E402  雛形の DOM に触らない計算（<script id="calc">）を node で呼ぶ
+import gitdiff  # noqa: E402  diff の本文の読み（ページの差分の解析と path の読み方が同じかを比べる）
 
 
 def load(name, path):
@@ -462,13 +463,13 @@ class DiffTest(unittest.TestCase):
              '--- "a/docs/\\346\\227\\245.md"\n+++ "b/docs/\\346\\227\\245.md"\n@@ -1 +1 @@\n-a\n+b\n')
         self.assertEqual(ch.parse_diff(d)[0]["path"], "docs/日.md")
 
-    def test_paths_read_the_same_as_changemap(self):
-        """path の読み方は changemap.split_diff と同じ。見出しの ' b/' を含む path や引用の中の \" で食い違わない。"""
+    def test_paths_read_the_same_as_gitdiff(self):
+        """path の読み方は gitdiff.split_diff と同じ。見出しの ' b/' を含む path や引用の中の \" で食い違わない。"""
         d = ('diff --git a/x b/y.md b/x b/y.md\n--- a/x b/y.md\n+++ b/x b/y.md\n@@ -1 +1 @@\n-a\n+b\n'
              'diff --git "a/q\\"t.md" "b/q\\"t.md"\n--- "a/q\\"t.md"\n+++ "b/q\\"t.md"\n@@ -1 +1 @@\n-a\n+b\n')
         got = [f["path"] for f in ch.parse_diff(d)]
         self.assertEqual(got, ["x b/y.md", 'q"t.md'])
-        self.assertEqual(got, list(ch.changemap.split_diff(d)[0]))
+        self.assertEqual(got, list(gitdiff.split_diff(d)[0]))
 
     def test_lines_split_only_at_newlines(self):
         """改ページ（^L）や U+2028 を含む行で 1 行を 2 行に分けない。分けると後ろの行番号が 1 つずれ、指摘の行の

@@ -7,7 +7,10 @@
 import os
 import sys
 
+import changeframe
 import changemap
+import filelang
+import localgit
 import catchup_body
 import catchup_map
 
@@ -37,11 +40,11 @@ def frame_only(rev, frame, jump, what, cwd=None):
     text = changemap.frame_diff(cwd=cwd, rev=rev, paths=(frame,))
     if text is None:
         sys.exit("git diff が失敗した（コードブロックは出せない）")
-    info = changemap.framed_diff(text).get(frame)
+    info = changeframe.framed_diff(text).get(frame)
     if not info:
         sys.exit(f"{frame} は{what}にない（path はリポジトリのルートからの相対）")
-    return f"    === {frame} （{jump}）{changemap.lang_tag(frame)}\n" + "\n".join(
-        changemap.frame_lines(frame, info, cap=None))
+    return f"    === {frame} （{jump}）{filelang.lang_tag(frame)}\n" + "\n".join(
+        changeframe.frame_lines(frame, info, cap=None))
 
 
 def rev_map(out, rev, paths, tree, cwd, frame_cmd, jump, empty, unseen):
@@ -63,8 +66,8 @@ def render_commit(oid, cwd=None, frame=None, full=False):
     立てずに main へ直接 commit する運用では、変更を読み直す口が他にない。出す形は PR の地図と
     同じ（ツリー → 変更の中身のコードブロックと飛び先）——読む人が commit と PR で読み方を変えなくていい。
     frame を渡すとその 1 file だけを上限なしで出す。"""
-    rev = changemap.commit_range(oid, cwd)
-    head = changemap.git("show", "-s", "--format=%h%n%an%n%ad%n%s%n%b", "--date=short", oid,
+    rev = localgit.commit_range(oid, cwd)
+    head = localgit.git("show", "-s", "--format=%h%n%an%n%ad%n%s%n%b", "--date=short", oid,
                          cwd=cwd) or ""
     short, author, date, subject, *body = head.split("\n")
     jump = commit_jump(short)
@@ -95,7 +98,7 @@ def render_range(rev, cwd=None, frame=None, full=False):
     jump = commit_jump(sb)
     if frame:
         return frame_only(rev, frame, jump, "この範囲の変更", cwd)
-    log = changemap.git("log", "--format=%h%x09%ad%x09%an%x09%s", "--date=short", rev, cwd=cwd) or ""
+    log = localgit.git("log", "--format=%h%x09%ad%x09%an%x09%s", "--date=short", rev, cwd=cwd) or ""
     commits = [ln for ln in log.splitlines() if ln.strip()]
     paths, tree = changemap.commit_tree(rev, cwd)
     ends = ""
@@ -121,13 +124,13 @@ def ahead_of_default(cwd=None):
     期待するのはブランチ全体の差で、未コミットや tip の 1 commit ではない（読み役の実測。仕様のセクション 11 で決めた）。
     既定ブランチに居る・先の commit がない・origin がないときは []。続きの口は git diff -W（この経路の
     --frame はない）。"""
-    base = changemap.default_branch_ref(cwd)
+    base = localgit.default_branch_ref(cwd)
     if not base:
         return []
-    count = (changemap.git("rev-list", "--count", f"{base}..HEAD", cwd=cwd) or "0").strip()
+    count = (localgit.git("rev-list", "--count", f"{base}..HEAD", cwd=cwd) or "0").strip()
     if not count.isdigit() or int(count) == 0:
         return []
-    mb = (changemap.git("merge-base", base, "HEAD", cwd=cwd) or "").strip()
+    mb = (localgit.git("merge-base", base, "HEAD", cwd=cwd) or "").strip()
     if not mb:
         return []
     rev = f"{mb}..HEAD"
@@ -153,8 +156,8 @@ def render_no_target(cwd=None):
     ため（file の一覧は「どこ」しか言わない）。"""
     # 新規 file の先頭は path（ルートからの相対）を cwd に繋いで読むので、ルートを渡す。渡さないと未追跡の
     # 新規 file が 1 つでも有れば Path(None) で落ちて報告が一切出ない（実測）
-    cwd = cwd or changemap.repo_top() or os.getcwd()
-    branch = changemap.current_branch(cwd) or ""
+    cwd = cwd or localgit.repo_top() or os.getcwd()
+    branch = localgit.current_branch(cwd) or ""
     wt = changemap.working_tree(cwd)
     frames = changemap.frames_section(cwd, wt[0], frame_cmd="what-am-i-doing.py --frame") if wt[0] else []
     ahead = ahead_of_default(cwd)
@@ -182,7 +185,7 @@ def render_local(derived=None, why="", pr_head=None, cwd=None, wt=None, derived_
     working_tree の戻り値——呼び手が既に取っていれば渡す（同じ git を 2 回叩かない）。"""
     out = []
     w = out.append
-    branch = changemap.current_branch(cwd) or ""
+    branch = localgit.current_branch(cwd) or ""
     w(f"## ローカルのブランチ {branch or '（detached）'}（{why}）")
     if derived:
         w(f"  今のブランチに PR がないので、ブランチ名の番号から #{derived} を引いた（{derived_kind} だった。"
@@ -191,12 +194,12 @@ def render_local(derived=None, why="", pr_head=None, cwd=None, wt=None, derived_
     # 切って -u なしで push したブランチは追跡先が origin/main のままで、push 済みの commit まで
     # 「push していない」に数える（実測）
     remote = f"origin/{branch}" if branch else ""
-    if remote and changemap.git("rev-parse", "--verify", "--quiet", remote, cwd=cwd) is not None:
-        ahead = changemap.git("log", "--oneline", f"{remote}..HEAD", cwd=cwd)
+    if remote and localgit.git("rev-parse", "--verify", "--quiet", remote, cwd=cwd) is not None:
+        ahead = localgit.git("log", "--oneline", f"{remote}..HEAD", cwd=cwd)
         label = "push していない commit"
     else:
-        upstream = (changemap.git("rev-parse", "--abbrev-ref", "@{upstream}", cwd=cwd) or "").strip()
-        ahead = changemap.git("log", "--oneline", "@{upstream}..HEAD", cwd=cwd) if upstream else None
+        upstream = (localgit.git("rev-parse", "--abbrev-ref", "@{upstream}", cwd=cwd) or "").strip()
+        ahead = localgit.git("log", "--oneline", "@{upstream}..HEAD", cwd=cwd) if upstream else None
         label = f"origin に {branch or 'このブランチ'} がない（未 push）。{upstream} より先の commit"
     if ahead is None:
         w("  push していない commit: 分からない（origin に同名のブランチも、追跡先もない）")
@@ -208,7 +211,7 @@ def render_local(derived=None, why="", pr_head=None, cwd=None, wt=None, derived_
         w(f"  {label}: なし")
     if pr_head:
         # 持っていない commit を範囲に書くと rev-list が落ちる（None）。それで「持っていない」が分かる
-        behind = changemap.git("rev-list", "--count", f"HEAD..{pr_head}", cwd=cwd)
+        behind = localgit.git("rev-list", "--count", f"HEAD..{pr_head}", cwd=cwd)
         if behind is None:
             w(f"  PR の head {pr_head[:7]} をローカルに持っていない（fetch していない）")
         elif behind.strip() != "0":

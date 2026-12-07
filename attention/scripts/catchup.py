@@ -57,7 +57,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-import changemap  # noqa: E402 — 変更の地図と手元のツリーの部品。/what-am-i-doing と共用
+import changeframe  # noqa: E402 — 変更の枠（--frame の 1 file）。/what-am-i-doing と共用
+import filelang  # noqa: E402 — 枠の見出しの言語名
+import localgit  # noqa: E402 — 手元の git（ブランチの tip の commit）
 import outfile  # noqa: E402 — 報告をファイルへ逃がす共通部。/whose-turn と共用
 from ghcli import gh  # noqa: E402 — gh を呼ぶ共通部。/whose-turn と共用
 import catchup_html  # noqa: E402 — 報告を 1 枚の HTML に描く部品（--render と --setup）
@@ -285,12 +287,12 @@ def report_frame(a, owner, name, num):
     wide, note = catchup_map.pr_function_diff(owner, name, node, lambda: catchup_fetch.gh_pr_diff(owner, name, num))
     if wide is None:
         sys.exit("diff が取れない（gh pr diff が失敗した）")
-    info = changemap.framed_diff(wide).get(a.frame)
+    info = changeframe.framed_diff(wide).get(a.frame)
     if not info:
         sys.exit(f"{a.frame} はこの PR の変更にない（改名だけの file も含む。path はリポジトリのルートからの相対）")
-    print(f"    === {a.frame} " + ("（新規）" if info["new"] else f"（{changemap.JUMP_NOTE}）")
-          + (f"（{note}）" if note else "") + changemap.lang_tag(a.frame))
-    print("\n".join(changemap.frame_lines(a.frame, info, cap=None)))
+    print(f"    === {a.frame} " + ("（新規）" if info["new"] else f"（{changeframe.JUMP_NOTE}）")
+          + (f"（{note}）" if note else "") + filelang.lang_tag(a.frame))
+    print("\n".join(changeframe.frame_lines(a.frame, info, cap=None)))
     return 0
 
 
@@ -335,7 +337,7 @@ def report_branch_name(a, branch, keep):
     print("\n".join("  " + ln for ln in pre_lines))
     print()
     # origin にだけあるブランチは、短い名前では rev-parse が解けない（refs/remotes/origin/ を付けて引く）
-    oid = changemap.commit_oid(branch) or changemap.commit_oid(f"refs/remotes/origin/{branch}")
+    oid = localgit.commit_oid(branch) or localgit.commit_oid(f"refs/remotes/origin/{branch}")
     if not oid:
         sys.exit(f"ブランチ {branch} の tip の commit が引けない（ローカルにも origin/{branch} にもない）")
     print(catchup_local.render_commit(oid, frame=a.frame, full=a.full))

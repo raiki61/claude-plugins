@@ -231,7 +231,7 @@ def _dirty(tmp):
 
     出力全体を strip すると 1 行目の先頭空白が消え、桁で切ると 1 文字欠ける。"""
     stripped = "M deploy/local/README.adoc\0 M hack/prune-local-disk.sh\0?? new.txt\0"
-    got = [e["path"] for e in wai.changemap.entries_from_porcelain(stripped)]
+    got = [e["path"] for e in wai.changemap.filetree.entries_from_porcelain(stripped)]
     want = ["deploy/local/README.adoc", "hack/prune-local-disk.sh", "new.txt"]
     return ("DIRTY_OK" if got == want else f"DIRTY_NG {got}")
 
@@ -365,7 +365,7 @@ def _frames(tmp):
         "frame_option": "=== src/x.py" in one and "    | #│  x = 1" in one and "変更の中身" not in one,
         "frame_refuses_no_diff": "diff にない" in refused,
         "jump": "    飛び先 src/x.py:1\n    | def f():" in out and "    飛び先 src/x.py:1\n    | def f():" in one,
-        "jump_in_heading": wai.changemap.JUMP_NOTE in out,
+        "jump_in_heading": wai.changeframe.JUMP_NOTE in out,
         "jump_for_new": "    飛び先 src/n.py:1" in out and "    飛び先 src/s.py:1" in out,
         "prose_framed": "=== doc.md" in out and "    飛び先 doc.md:1" in out
                         and "    | 足した行" in out and "    | <!-- ┏━━ 追加 " in out,

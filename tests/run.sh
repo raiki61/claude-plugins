@@ -6071,7 +6071,7 @@ expect_output 0 "SWITCH_LIST_OK" "catchup --switch: 表のケースと台本の�
     sh -c 'got=$("$1" "$2" --list | tr -d "\\r" | LC_ALL=C sort); if [ "$got" = "$3" ]; then echo SWITCH_LIST_OK; else printf "台本:\n%s\n表:\n%s\n" "$got" "$3"; fi' _ "$PY_BIN" "$CS_CASE" "$cs_want"
 expect_exit 1 "catchup --switch: 知らないケース名は落ちる（検査自体の空振りを防ぐ）" "$PY_BIN" "$CS_CASE"
 
-# ---- attention/scripts/lib/changemap: 変更の地図の部品（/catchup と /what-am-i-doing が共用） ----
+# ---- attention/scripts/lib/changemap ほか: 変更の地図の部品（/catchup と /what-am-i-doing が共用。役目ごとに分けた gitdiff・changeframe・filetree・localgit など） ----
 # git にも GitHub にも触らない。diff の分解・骨組み・木の描画を固定の材料で叩く
 expect_output 0 "OK" "changemap: 変更の地図の部品の回帰（unittest。引用形の日本語 path・改名・木の周辺）" \
     "$PY_BIN" "$ROOT/tests/changemap-suite.py"
@@ -6771,13 +6771,14 @@ def spoken(word, rels):
     return word
 CU = ("attention/scripts/catchup.py",
       *sorted(str(p.relative_to(root)) for p in (root / "attention/scripts/lib").glob("catchup_*.py")))
-CM = "attention/scripts/lib/changemap.py"
-_s = importlib.util.spec_from_file_location("changemap", root / CM); cm = importlib.util.module_from_spec(_s); _s.loader.exec_module(cm)
-lang = cm.lang_tag("a.py").replace(cm.fence_lang("a.py"), "X")   # 枠の見出しの（言語名 X）。X は highlight.js の名前の置き場
-assert lang != cm.lang_tag("a.py") and "X" in lang, lang
+CF = "attention/scripts/lib/changeframe.py"   # 変更の枠（飛び先の行）を描く部品
+FL = "attention/scripts/lib/filelang.py"      # 拡張子ごとの表（枠の見出しの言語名）。ほかの部品を読まないので、ファイルから直に読める
+_s = importlib.util.spec_from_file_location("filelang", root / FL); fl = importlib.util.module_from_spec(_s); _s.loader.exec_module(fl)
+lang = fl.lang_tag("a.py").replace(fl.fence_lang("a.py"), "X")   # 枠の見出しの（言語名 X）。X は highlight.js の名前の置き場
+assert lang != fl.lang_tag("a.py") and "X" in lang, lang
 open_env = re.search(r'^OPEN_ENV = "([^"]+)"', (root / "attention/scripts/lib/vscode_view.py").read_text(encoding="utf-8"), re.M).group(1)
 assert (root / "attention/scripts/figure-check.py").is_file()
-for word, files in [(spoken("飛び先", CM), frames), ("figure-check.py", frames), (lang, frames), (spoken("取り込み先", CU), others),
+for word, files in [(spoken("飛び先", CF), frames), ("figure-check.py", frames), (lang, frames), (spoken("取り込み先", CU), others),
                     (spoken("上に積む", CU), others), (spoken("依頼先の候補", CU), others), (spoken("私の痕跡以降に変わった file", CU), others),
                     (spoken("--render", CU), others), (open_env, others)]:
     for f in files:
@@ -6795,15 +6796,16 @@ root = pathlib.Path(sys.argv[1])
 spec = (root / "attention/docs/catchup-spec.md").read_text(encoding="utf-8")
 table = spec[spec.index("## 7."):spec.index("## 8.")]
 sys.path.insert(0, str(root / "attention/scripts"))
+sys.path.insert(0, str(root / "attention/scripts/lib"))   # 枠の部品 changeframe は同じ lib/ の eawidth・filelang・gitdiff を読む
 def load(name, rel):
     s = importlib.util.spec_from_file_location(name, root / rel); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
-cm = load("changemap", "attention/scripts/lib/changemap.py")
+cf = load("changeframe", "attention/scripts/lib/changeframe.py")
 cu = load("catchup", "attention/scripts/catchup.py")
 for label, value in [("本文", f"{cu.catchup_body.BODY_CAP} 行"), ("冒頭", f"{cu.catchup_body.ISSUE_HEAD_LINES} 行"), ("件数", f"{cu.catchup_body.ISSUE_CAP} 件"),
-                     ("スレッド", f"{cu.catchup_threads.THREAD_BODY_CAP} 行"), ("1 file", f"{cm.FRAME_FILE_CAP} 行"), ("合計", f"{cm.FRAME_TOTAL_CAP} 行"),
-                     ("指摘の件数", f"{cu.catchup_threads.THREAD_CAP} 件"), ("依頼の出来事", f"{cu.catchup_judge.REQUEST_WINDOW} 件"), ("帯", f"{cm.FRAME_WIDTH} 桁"), ("畳む", f"{cm.FRAME_WHOLE} 行"),
-                     ("残す", f"{cm.FOLD_KEEP} 行"), ("散文", f"前後 {cm.PROSE_CONTEXT} 行"), ("指摘の前後", f"前後 {cu.catchup_threads.THREAD_CONTEXT} 行"),
-                     ("まとめる間", f"{cm.FRAME_GAP} 行")]:
+                     ("スレッド", f"{cu.catchup_threads.THREAD_BODY_CAP} 行"), ("1 file", f"{cf.FRAME_FILE_CAP} 行"), ("合計", f"{cf.FRAME_TOTAL_CAP} 行"),
+                     ("指摘の件数", f"{cu.catchup_threads.THREAD_CAP} 件"), ("依頼の出来事", f"{cu.catchup_judge.REQUEST_WINDOW} 件"), ("帯", f"{cf.FRAME_WIDTH} 桁"), ("畳む", f"{cf.FRAME_WHOLE} 行"),
+                     ("残す", f"{cf.FOLD_KEEP} 行"), ("散文", f"前後 {cf.PROSE_CONTEXT} 行"), ("指摘の前後", f"前後 {cu.catchup_threads.THREAD_CONTEXT} 行"),
+                     ("まとめる間", f"{cf.FRAME_GAP} 行")]:
     assert value in table, f"仕様書のセクション 7 に {label} の {value} が無い"
 print("DOC_NUMBERS_OK")
 PYNUM
