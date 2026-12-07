@@ -989,7 +989,8 @@ class _Normalize:
         return bool(got) and (self.marks is None or int(got.group(0)[9:-2]) < self.marks)
 
     def _read(self):
-        """引用と置換の段を追う。引用の外(と $( ) の中)の字は _in_code に渡す。"""
+        """引用と置換の段を追う。盾の印・\・引用符・`${` と、引用・`…`・${ } の段の中の字はここで読み、引用の外(と $( ) の中)の
+        ほかの字は _in_code に渡す。"""
         text, stack = self.text, self.stack
         i = 0
         while True:
