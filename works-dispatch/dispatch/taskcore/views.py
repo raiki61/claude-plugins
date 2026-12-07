@@ -8,13 +8,16 @@ from taskcore import goal as G
 from taskcore import area as A
 from taskcore import ledger, questions
 
-SCHEMA = 5   # ページに渡す JSON の形の版（5: areas に動いているタスクの無い active の領域も出し、各々に last_done。4 は入力待ちのタスクの
+SCHEMA = 6   # ページに渡す JSON の形の版（6: お知らせの受信箱の inbox。5: areas に動いているタスクの無い active の領域も出し、各々に last_done。4 は入力待ちのタスクの
              # questions の各々に id・deliver・n・since・at・after・forgot。3 は目標なしのタスク single をやめ、領域ごとの areas と領域の無い
              # unsorted。2 は設計 5 のセクション。1 は持ち主のタスクのカードと列）
 TITLE_MAX = 80     # タスクの項目の短い題の字数
 DONE_LIMIT = 50    # 「完了」のセクションに送る件数（全件数は total で送り、ページが「さらに」を出す）
 DUE_DAYS = 7       # 「要対応」に出す持ち主の目標の期限（今日からこの日数以内か、過ぎた物）
 PROMOTE_MIN = 3    # 「目標に上げるか」の候補にする、AI が追っている物に割り振ったタスクの数（多く出すと承認が形だけになる）
+INBOX_DAYS = 7     # お知らせ（inbox）に送る出来事の古さの上限（日）。それより古い物は「要対応」と「完了」の表示とログで追う
+INBOX_LIMIT = 200  # お知らせに送る件数の上限（新しい順。作業が多い日でもページに届く JSON を膨らませない）
+GIST_MAX = 120     # お知らせの完了の行に添える、結果報告の結論の 1 行の字数
 
 # タスクの状態（A2A・MCP の語）
 WORKING = "working"
@@ -226,7 +229,45 @@ def _day(text):
         return None
 
 
-def model(rows, view, now, owner_qs, inboxes=(), notes=()):
+def _inbox(tasks, state, tree, open_q, group, files, now, gist):
+    """お知らせ（設計 docs/specs/2026-12-06-board-look-design.md の 10）: ページが 1 度だけ知らせる物と同じ、回答待ち（自分の状態）と完了（木の
+    全部が終わった物）の出来事のうち、INBOX_DAYS 日より新しい物を新しい順に INBOX_LIMIT 件。各々 {"key", "kind"（input_required か completed）, "id",
+    "title", "company", "at", "group"（目標の一番上の題か領域の題。無ければ None）, "note"（回答待ちは一番新しい開いた問いの字か待っている
+    理由、完了は結果報告の結論の 1 行。無ければ None）}。key は、同じ出来事なら作り直しても変わらない字で、ページが既読と済みを覚える鍵
+    （回答待ちは一番新しい開いた問いの id を足すので、答えた後に届いた新しい問いは別のお知らせになる）。gist は結果報告のファイルのパス →
+    結論の 1 行（I/O は呼ぶ側。None なら添えない）。"""
+    out = []
+    for i, t in tasks.items():
+        if state[i] == INPUT_REQUIRED:
+            qs = open_q.get(i) or []
+            at = qs[-1]["at"] if qs else t.get("updated")
+            key, note = f"{i}:{INPUT_REQUIRED}:{qs[-1]['id'] if qs else 'wait'}", (qs[-1]["text"] if qs else t.get("why"))
+            kind = INPUT_REQUIRED
+        elif tree[i][0] == COMPLETED:
+            at, key, kind, note = tree[i][2], f"{i}:{COMPLETED}", COMPLETED, None
+        else:
+            continue
+        if G.stamp(at) < now - INBOX_DAYS * 86400:
+            continue
+        out.append({"key": key, "kind": kind, "id": i, "title": (t.get("title") or "")[:TITLE_MAX] or None,
+                    "company": (t.get("to") or {}).get("company"), "at": at, "group": group.get(i), "note": note})
+    out.sort(key=lambda x: (-G.stamp(x["at"]), x["key"]))
+    out = out[:INBOX_LIMIT]
+    for x in out:
+        if x["kind"] == COMPLETED and gist is not None:
+            paths = [f["path"] for f in files.get(x["id"], []) if f["kind"] == "deliver"]
+            x["note"] = _cut(gist(paths[-1]), GIST_MAX) if paths else None
+    return out
+
+
+def _cut(text, size):
+    if not isinstance(text, str) or not text.strip():
+        return None
+    text = " ".join(text.split())
+    return text if len(text) <= size else text[:size - 1] + "…"
+
+
+def model(rows, view, now, owner_qs, inboxes=(), notes=(), gist=None):
     """ページに渡す JSON（設計 5 のセクション）。純関数で、時刻は now だけを使う。
     - turn（「要対応」）: asks は入力待ちのタスク（どの目標の物も、結ばれていない物も）、goals は期限が今日から DUE_DAYS 日以内か過ぎた
       開いている持ち主の目標（子の目標も）、promote は目標に上げる候補（source ai の開いている目標で、割り振ったタスクが PROMOTE_MIN 件以上。
@@ -241,6 +282,7 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=()):
       続けてやる仕事は、その日のタスクが済んでも領域の一覧から消えない。設計 10）。束の中は更新の新しい順。last_done は、その領域に
       割り振ったタスクのうち木の状態が完了・取り消しの物で一番遅く閉じた物（タスクの項目に閉じた時刻の at を足した物。無ければ None）。
     - unsorted（領域未設定）: 上の頭のうち、どの領域にも割り振られていない物（領域を必須にする前のタスク。直すのは --area-link）。
+    - inbox（お知らせ）: 回答待ちと完了の出来事の新しい物（_inbox。gist は結果報告の結論の 1 行を読む手）。
     - done（完了）: 木の状態が完了・取り消しのタスク（木の全部が完了・取り消しになった物）と、completed・retired の目標。新しい順（タスクは木の中で
       一番遅く閉じた時刻）に DONE_LIMIT 件と、切る前の全件数（total）。
     入力待ちのタスクの questions は、閉じていない持ち主の問いの並び（届いた順）で、各々 {"id"（束の id。--settle に渡す）, "deliver", "n",
@@ -267,7 +309,8 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=()):
     placed = {i: g for i, g in owner.items() if goals[G.top_of(goals, g)]["status"] in G.OPEN}
     areas = A.project(rows)
     area_of = assign(tasks, A.ties(rows, areas))
-    asks = _Asks(view, state, tree, open_q, files_of(rows), placed, {i: areas[a]["title"] for i, a in area_of.items()})
+    files = files_of(rows)
+    asks = _Asks(view, state, tree, open_q, files, placed, {i: areas[a]["title"] for i, a in area_of.items()})
     newest = lambda i: -(tasks[i].get("updated") or 0)
     live = sorted((i for i in tasks if i not in placed and tree[i][0] not in CLOSED), key=newest)
     under, stack = set(), [k for i in live for k in _below(tasks[i])]
@@ -303,6 +346,10 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=()):
     done += [{"type": "goal", "id": g["id"], "title": g["title"], "source": g["source"], "status": g["status"], "parent": g["parent"],
               "due": g["due"], "closed": g["closed"], "at": g["closed"]} for g in goals.values() if g["status"] in G.CLOSED]
     done.sort(key=lambda x: -G.stamp(x["at"]))
+    # お知らせの束ね: 目標に結んだタスクはその目標の一番上の題、ほかは領域の題（閉じた目標でも、終わった仕事の束ねには目標の題を使う）
+    group = {i: goals[G.top_of(goals, g)]["title"] for i, g in owner.items() if G.top_of(goals, g) in goals}
+    group = {i: group.get(i) or (areas[a]["title"] if (a := area_of.get(i)) in areas else None) for i in tasks}
+    inbox = _inbox(tasks, state, tree, open_q, group, files, now, gist)
     return {"schema": SCHEMA, "made": now,
             "turn": {"asks": [asks.entry(i) for i in sorted((i for i in tasks if state[i] == INPUT_REQUIRED), key=newest)],
                      "goals": [_goal_entry(goals, g["id"], asks) for g in sorted(due, key=lambda g: (g["due"], G.sort_key(g)))],
@@ -310,5 +357,5 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=()):
             "goals": [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.OWNER],
             "tracking": {"count": len(tracking), "goals": tracking},
             "areas": by_area, "unsorted": grouped.get(None, []),
-            "done": {"items": done[:DONE_LIMIT], "total": len(done)},
+            "done": {"items": done[:DONE_LIMIT], "total": len(done)}, "inbox": inbox,
             "inboxes": [{"path": x, "company": ledger.company_of_inbox(x)} for x in inboxes], "notes": list(notes)}

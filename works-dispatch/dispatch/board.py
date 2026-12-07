@@ -117,6 +117,27 @@ def _owner_qs(read):
     return get
 
 
+def gist_of(text):
+    """結果報告の要約の字から、結論の頭の 1 行（お知らせの完了の行に添える。箇条の印と引用の印は外す）。結論が無いか空なら None。読み方は
+    --deliver が要約を読む deliver.front・deliver.parse と同じ（頭書きを外し、「## 結論」か行の頭の「結論:」で始まる項目）。"""
+    _, body, problems = deliver.front(text)
+    if problems:
+        return None
+    for line in (deliver.parse(body, {deliver.CONCLUSION_ITEM}).get(deliver.CONCLUSION_ITEM) or "").splitlines():
+        line = re.sub(r"^\s*(?:[-*+]|\d+[.)]|>)\s+", "", line).strip()
+        if line:
+            return line
+    return None
+
+
+def _gist(read):
+    """要約のファイルのパス → 結論の 1 行（gist_of）か None。芯（taskcore.views.model）に渡す読み手。"""
+    def get(path):
+        text = read(path)
+        return gist_of(text) if text is not None else None
+    return get
+
+
 def questions(rows, view, read=_read):
     """taskcore.questions.questions に、要約のファイルを read で読む読み手を付けて呼ぶ。"""
     return Q.questions(rows, view, _owner_qs(read))
@@ -124,7 +145,7 @@ def questions(rows, view, read=_read):
 
 def model(rows, view, now, inboxes=(), notes=(), read=_read):
     """taskcore.views.model に、要約のファイルを read で読む読み手を付けて呼ぶ。"""
-    return V.model(rows, view, now, _owner_qs(read), inboxes, notes)
+    return V.model(rows, view, now, _owner_qs(read), inboxes, notes, gist=_gist(read))
 
 
 # ---- --board の待ち受けと --settle ----
