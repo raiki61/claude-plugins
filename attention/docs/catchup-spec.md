@@ -180,7 +180,7 @@ highlight.js 11.12.0。どちらも雛形に埋め込み、実行時に外を読
 
 AI が書く JSON。`headline`・`where`・`turn`・`next` は必須、`unseen`・`lead`・`figure`・`explain`・`points` は無ければ省く。`title` は
 会話の話題のときだけ（材料が無いので件名を AI が書く）。知らないフィールド・空の文字列・範囲の外は、機械が 1 件 1 行の
-日本語で言って終了コード 2 で止める（`catchup_html.validate_fields`）。
+日本語で言って終了コード 2 で止める（`catchup_fields.validate_fields`）。
 
 旧「型」の 5 段落は、フィールドに 1 対 1 で移った。段落ごとの規則（何を書くか）は変えていない:
 
