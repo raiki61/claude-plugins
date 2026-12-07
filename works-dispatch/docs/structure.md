@@ -192,7 +192,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 2. 新しいコマンドの流れ: 入口の隣に新しいモジュールを置く。流れを持つ側なので、`dispatch/tests/fences.py` の `UPWARD` に名前を足す（足さないと、ノードがそれを import しても D3 が止めない）。検査は tach（向き）と D3。
 3. 入出力が JSON で決まる、1 つの純粋な判断や仕事: `nodes/` に置く。ほかのノードも流れも import しない。ノードをまたいで使いたい物は、ノードに置かず共有の部品として下げる。検査は D3。
 4. 外のツールを呼ぶ（subprocess・コマンド・API）: 外への口のファイルにだけ書く。新しいツールなら口を 1 ファイル足し、`fences.py` の `SUBPROCESS_OK`（subprocess を import してよい一覧）と、書き込みなら `PORTS`・`WRITES` に載せる。herdr と Claude Code の名前は口の外に書かない。検査は D4・D9 と tach。
-   - 起動して待ち、出力を字で受けるだけの既定の起動は、`subprocess.run` の 1 行を口ごとに書かず、下回りの `cmdrun.run` を `_default_runner` の名前で持つ（前は同じ 1 行が 5 か所に在った。タスク a1e13d）。subprocess を import する必要が残るのは、`Popen` で切り離す・待たずに読むなど、`cmdrun.run` の形に合わない起動だけ。
+   - 起動して待ち、出力を字で受けるだけの既定の起動は、`subprocess.run` の 1 行を口ごとに書かず、下回りの `cmdrun.run` を `_default_runner` の名前で持つ（前は同じ 1 行が 5 か所に在った。タスク a1e13d）。`cmdrun` を import してよいのは外への口と `nodes/prs.py` だけ（`fences.py` の `CMDRUN_OK`。D4 が見る）。subprocess を import する必要が残るのは、`Popen` で切り離す・待たずに読むなど、`cmdrun.run` の形に合わない起動だけ。
    - 窓に字やキーを打つ回（会話への `/clear`・`/compact`・`/exit`、残った字への Enter など）は、口（`ports.term`）を引数で受けるノードに置き、`WRITES` の `prompt`・`send_keys` にそのノードを載せる。今は `nodes/keys.py` が持つ。中身を決めるノード（`nodes/deliver.py` など）には置かない（窓に打つ部品が中身を決めるノードの中に在ると、窓に打たないノードまで `WRITES` に載ることになる）。
 5. 複数のモジュールが使う小さな部品: それを使う全部のモジュールが読める、一番下の段に置く。使う側の一つに置いて、ほかが上向きに読む形にしない。tach が向きと循環を止める。
 6. 受信箱のログの行から、タスクや目標の状態を決める決まり（I/O を持たない物）: `taskcore/` に置く。tach が、芯から外への import を止める。

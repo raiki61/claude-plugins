@@ -122,5 +122,5 @@ def compact_now(got, payload, attrs, h=term, pause=lambda: time.sleep(5), me=lam
         return f"{term.NAME} を読めない（{e}）"
     focus = attrs.get(wake.COMPACT_FOCUS)
     why = keys.compact_talk(pane, h, pause, lambda: not gitx.worktree_attrs(got["cwd"]).get(wake.COMPACT),
-                               f"{chat.COMPACT} {focus}" if focus else chat.COMPACT, COMPACT_LOOKS if looks is None else looks)
+                            f"{chat.COMPACT} {focus}" if focus else chat.COMPACT, COMPACT_LOOKS if looks is None else looks)
     return why and f"{chat.COMPACT} を{why}"
