@@ -89,6 +89,7 @@ try:
     from ports import chat, term  # noqa: E402
     import config  # noqa: E402
     import gitx  # noqa: E402
+    import placeattrs  # noqa: E402
     import role_hook  # noqa: E402
     import filex  # noqa: E402
     import installed  # noqa: E402
@@ -109,12 +110,7 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 
 
-def _attrs(cwd):
-    """場所の部署の属性。git の口はこのモジュールの gitx を呼ぶ時に引く（試験は gitx を偽物に替える。tests/fakegit.wire）。"""
-    return gitx.worktree_attrs(cwd)
-
-
-def plan(payload, env=os.environ, attrs_of=_attrs, parent=os.getppid, same=chat.in_process):
+def plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, same=chat.in_process):
     """待つなら {cwd, root, inbox, place, names, session, owner, adopt, company, job, since}、待たないなら None。adopt は属性の会話の id を書き直すか。
     since は --handover で継いだ宛先の {宛先: ログの位置}（その位置より後の行だけを自分宛てと見る。wake.watch）。
     company は会社の名前（--retire に宛てる）。job は会話の裏の処理の短い id（環境変数 CLAUDE_JOB_DIR の名前。裏の会話でなければ None）。"""
@@ -167,7 +163,7 @@ def plain_plan(cwd, sid, attrs, parent=os.getppid, env=os.environ):
             "session": sid, "owner": parent(), "adopt": False, "company": None, "job": job_of(env), "since": {}, "plain": True}
 
 
-def vacant_plan(payload, env=os.environ, attrs_of=_attrs, parent=os.getppid, running=chat.running, posix=os.name != "nt"):
+def vacant_plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, running=chat.running, posix=os.name != "nt"):
     """席の空いた本社（代表の clone の窓口の席）で、席に付いていない会話の待ち受けの plan か None。plan が None を返した会話にだけ聞く。
     席が空いたと見るのは、--desk が書いた会話の処理（company.pid）がもう Claude Code として動いておらず、席の待ち受けの印の会話も
     生きていないとき。処理の番号の無い席（前の版の --desk が書いた物）は、席の会話が動いているかを確かめられないので見ない
@@ -212,7 +208,7 @@ VACANT_NOTE = ("(works-dispatch: this conversation runs in the head office of co
 # terms: english-end
 
 
-def watch_vacant(got, err, h=term, me=lambda: chat.host()[0], attrs_of=_attrs, now=time.time, pause=time.sleep, parent=os.getppid):
+def watch_vacant(got, err, h=term, me=lambda: chat.host()[0], attrs_of=placeattrs.read, now=time.time, pause=time.sleep, parent=os.getppid):
     """席の空いた本社の、席に付いていない会話の待ち受け（vacant_plan）。終了の値（2 は会話に渡す字を err に出した）。
     この会話が herdr のペインの前に居る会話でなければ（talk_window。会話の中から起動した claude -p の試しなど）張らない。
     窓口宛ての順番待ちのタスクと、ログに足された窓口宛ての知らせ（wake.mine）のうち、この会話にまだ知らせていないタスク番号があれば、
@@ -567,7 +563,7 @@ def claim_item(got, item):
         return "skip", None, f"タスクを取れなかった（{e}）。取らずに渡す"
 
 
-def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: chat.host()[0],
+def checker(got, payload, h=term, attrs_of=placeattrs.read, now=time.time, me=lambda: chat.host()[0],
             spawn=subprocess.Popen, restart=restart_first, key_of=role_hook.launch_key, unknot=untie, follow=follow_main, lag=lag_note,
             claim=claim_item):
     """wake.watch に渡す check（タスク番号の設計 4.2 の順）。me は clear_now に渡す（この会話の処理の番号）。spawn は --retire を起動する口。
@@ -803,7 +799,7 @@ def pinged(text):
     return any(t in (text or "") for t in (role.KEEPALIVE_TEXT, CONSULT_TEXT))
 
 
-def resume_from_wait(payload, attrs_of=_attrs, now=time.time):
+def resume_from_wait(payload, attrs_of=placeattrs.read, now=time.time):
     """人の文でターンが始まった: 部署の会話が --wait で印した回答待ちを外す（答えを受けたので、止まる前のフックがまた結果報告を促す）。
     --rest の区切りの印と --done の終わりの印と --compact の区切りの印も外す（人と話している途中の会話を空にも畳みも compact もしない）。印を外すのは、場所の属性の会話（company.session）が文を
     受けたときだけ（同じ場所のほかの会話の文では外さない）。回答待ちを外したら、場所の会社と依頼元の受信箱のログに kind resumed を
@@ -830,7 +826,7 @@ def resume_from_wait(payload, attrs_of=_attrs, now=time.time):
                 deliver.log(inbox, record)
 
 
-def ended_well(payload, attrs_of=_attrs):
+def ended_well(payload, attrs_of=placeattrs.read):
     """ターンが誤りなく終わった（Stop。誤りで終わったターンでは Stop の代わりに StopFailure が走る）: 使用上限か時間帯で止まった会話を
     --move --if-limited が待っている印（company.limit-hold）を外す。会話はもう続いて区切れたので、待っている処理は続きの知らせを置かずに
     やめる。人の文で外さないのは、その文のターンがまた断られることがあるため（断られたら印を残し、待っている処理が続けさせる。
@@ -874,7 +870,7 @@ def pause_here(payload):
     return 0
 
 
-def keep_job(got, attrs_of=_attrs):
+def keep_job(got, attrs_of=placeattrs.read):
     """部署の属性 company.job（落ちた部署を attach で戻すときと、/clear を打つ窓を確かめるときの短い id）を、この会話の裏の処理の
     短い id に合わせる。裏の会話を起動し直すと短い id が替わり、古い id のままだと窓を自分の物と確かめられずに順番待ちを渡さなかった
     （2026-10-17 の割り振り。属性は a5b0bc07、窓は 8c4a1102 に attach していた）。書けなくても待ち受けは続ける。"""
@@ -885,7 +881,7 @@ def keep_job(got, attrs_of=_attrs):
         pass
 
 
-def woken(got, attrs_of=_attrs):
+def woken(got, attrs_of=placeattrs.read):
     """待ち受けが会話を再開させる（結果報告・足しの知らせか、順番待ちのタスクを渡す）ときに、new の部署（役が fresh）なら、空にした印
     （company.cleared）を外す。起動されたターンの文脈が会話に残るので、そのターンの終わりに待ち受けがまた空にする（must_clear）。今までは、
     タスクを受けていないターン（社長室の結果報告で起動された業務改革など）の後も印が残り、次のタスクが前のターンの文脈のまま渡った
@@ -949,7 +945,7 @@ class Warm:
     時計が誤りで止まった時に、ログに keepalive の行を残す。送ったら控えに印を付ける（wake.waiting_kept。keepalive のターンで --tree の
     長い待ちの時計を戻さない）。"""
 
-    def __init__(self, got, payload, conf, tasks, now=time.time, attrs_of=_attrs, plan=None, compact=False, fixed=None,
+    def __init__(self, got, payload, conf, tasks, now=time.time, attrs_of=placeattrs.read, plan=None, compact=False, fixed=None,
                  compact_with=None, line=None, ended=False, running=None):
         self.got, self.payload, self.conf, self.tasks, self.now, self.attrs_of = got, payload, conf, tasks, now, attrs_of
         self.running = running   # ターンの終わりに裏で動いていた処理の数（chat.running_tasks。分からなければ None）
@@ -1120,7 +1116,7 @@ class Late:
     Stop フックと同じ差し戻し（stops.stop_reason。回数も止まった知らせも同じ控えで数える）を 1 度だけ送る。足されていれば、そのターンの
     終わりの Stop フックと待ち受けが決め直すので、この待ちでは送らない。"""
 
-    def __init__(self, got, payload, attrs_of=_attrs, now=time.time, nudge=None):
+    def __init__(self, got, payload, attrs_of=placeattrs.read, now=time.time, nudge=None):
         self.got, self.payload, self.attrs_of, self.now, self.nudge = got, payload, attrs_of, now, nudge
         self.since, self.still, self.done = now(), still_since(chat.transcript(payload)), False
 
@@ -1142,7 +1138,7 @@ class Late:
         return LATE_NOTE + reason if reason else None
 
 
-def late_for(got, payload, attrs_of=_attrs, shells=chat.background_shells, again=False):
+def late_for(got, payload, attrs_of=placeattrs.read, shells=chat.background_shells, again=False):
     """この待ち受けが差し戻しを遅れて送る（Late）なら Late、送らないなら None。送るのは、ターンの終わり（Stop）に、部署が結果報告の前か後の
     タスクを持ち、裏で動いている処理が無く（数が分からないときも）、入力の待ち行列に積まれた物が在って、Stop フックが差し戻さなかった
     ときだけ（chat.resumers が待ち行列の数を返した形）。会話の記録の場所が分からなければ、会話が動いたかを見られないので送らない。
@@ -1156,7 +1152,7 @@ def late_for(got, payload, attrs_of=_attrs, shells=chat.background_shells, again
     return Late(got, payload, attrs_of)
 
 
-def warm_for(got, payload, conf_of=role_hook.keepalive_of, attrs_of=_attrs, shells=chat.background_shells, now=time.time, again=False,
+def warm_for(got, payload, conf_of=role_hook.keepalive_of, attrs_of=placeattrs.read, shells=chat.background_shells, now=time.time, again=False,
              line_of=forced_line):
     """この待ち受けが keepalive を送るなら Warm、送らないなら None。送るのは、その場所の役か受け持ちが rent-or-buy を切っておらず（rent_or_buy = false を書いていない）、会話の記録の
     場所が分かり、ターンの終わり（Stop）に、区切り・終わり・起動し直しの印が無く、仕事が終わっていない（受けたタスクがまだ閉じていないか、

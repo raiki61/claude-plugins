@@ -14,7 +14,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
    ▼
 流れ（入口から分けた、コマンドごとの回）  landing  deliver 系  move  reorg ...      待ち受けの部品  wake_*
    │            │
-   │            └──────────────▶ 共有の部品  windows  wiring  roster  health  mdview ...
+   │            └──────────────▶ 共有の部品  windows  wiring  roster  placeattrs  health  mdview ...
    ▼                                  │
 ノード  nodes/*（1 つの仕事を JSON の入出力で持つ。ノードどうし・流れは import しない）
    │                                  │
@@ -22,7 +22,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 外への口  ports（束ね役）  herdr  claudex  gitx  ghx  tierx  rentx  vscode
    │
    ▼
-下回り  filex  jsonio  config  known_keys  installed
+下回り  cmdrun  filex  jsonio  config  known_keys  installed
 
 タスク管理の芯  taskcore/（芯の外を何も読まない。流れとノードが読む）
 写し  vendor/（ほかの場所の正本の写し。claude_auth と multi_account だけが tach の対象）
@@ -32,7 +32,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 守る向きは 3 つ。
 
 - ノードは、ほかのノードも流れも import しない（チェック D3。ただし今は借りている 5 件が既知の例外で、増やさない）。
-- 外への口は、`dispatch/` の中のほかのファイルを何も読まない（口どうしの例外は `ports.py` が束ねる側だけ）。
+- 外への口は、`dispatch/` の中の下回りのほかは何も読まない（口どうしの例外は `ports.py` が束ねる側だけ）。
 - 芯は芯の外を何も読まない。
 
 段の数字（tach.toml の並び）は直す度に変わるので、ここには書かない。調べるときは tach.toml を見る。
@@ -106,6 +106,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `wiring.py` — 口の束（`Ports`）の組み立て（composition root）。どの口にどのアダプタを差すかを決める 1 か所。
 - `roster.py` — herdr に開いている会社と部署を読み、頼んだ場所の名前を引く。
 - `convos.py` — 部署の会話と待ち受けの様子を見て、止まった会話を起動し直す。
+- `placeattrs.py` — フックが打たれた場所の部署の属性を読む既定の口（`placeattrs.read`）。単独の入口のフック（`wake_hook.py`・`limit_hook.py`・`refresh_hook.py`）と `stops.py` が、属性を読む関数の既定の引数に渡す。
 - `stops.py` — Stop フックの判定（部署の会話が結果報告せずにターンを終えるのを差し戻す文と数え方。`stop_hook`・`stop_reason`）。入口は `orders.py stop` のまま。待ち受け（`wake_hook.py`）も同じ `stop_reason` を呼ぶ。
 - `unstick.py` — 順番待ちが渡らずに止まった部署の訳を読み、窓に字を打たずに動かす（`convos.py` の上。`orders.py`・`says.py`・`nudges.py`・`move.py` が呼ぶ）。
 - `queues.py` — 受信箱のログを書き、順番待ちのタスクを探す。
@@ -133,6 +134,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `nodes/sync.py` — 部署の git の属性から、herdr の表示を組み立て直す。
 - `nodes/refresh.py` — 古い版のプラグインで動く会話を、手が空いた時に新しい版へ替える。
 - `nodes/deliver.py` — 依頼と結果報告の中身（宛先と依頼元の窓を決め、受信箱に置く）。
+- `nodes/keys.py` — 窓の会話に `/clear`・`/compact`・`/exit` を打ち、効いたのを見届ける。残った字への Enter と Ctrl+U もここ（待ち受けの `wake_window.py` と `move.py` が呼ぶ）。
 - `nodes/wake.py` — 知らせの待ち受けの印・読んだ所・順番待ち。
 - `nodes/handover.py` — 部署か窓口の受け持ちを、後継へ移す。
 - `nodes/clean.py` — 消してよい作業場を選び、消す。
@@ -142,7 +144,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 ### 外への口
 
-外のツール 1 つにつき 1 ファイル。`dispatch/` の中のほかのファイルを読まない。herdr と Claude Code は、ほかの層から名指しせず `ports.py` から用途の名前（`term`・`chat`）で取る（D9）。
+外のツール 1 つにつき 1 ファイル。`dispatch/` の中のほかのファイルは、下回り（起動の `cmdrun`・ファイルの `filex`）のほかは読まない。herdr と Claude Code は、ほかの層から名指しせず `ports.py` から用途の名前（`term`・`chat`）で取る（D9）。
 
 - `ports.py` — 移り変わりの激しい外のツールの口を、どのツールが受け持つかを決める 1 か所（`term` は今 herdr、`chat` は今 Claude Code）。
 - `herdr.py` — herdr への口。
@@ -155,6 +157,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 ### 下回り
 
+- `cmdrun.py` — 外のコマンドを起動して、終わりの値と出力を字（UTF-8。読めない字は置き換える）で受ける既定の起動（`cmdrun.run`）。外への口と `nodes/prs.py` が `_default_runner` の名前で持つ。
 - `filex.py` — ファイルの原子的な書き込み・ロック・JSON Lines の足しと読み。
 - `jsonio.py` — ノードの入出力の JSON。
 - `config.py` — dispatch の設定（TOML）を読む。
@@ -189,6 +192,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 2. 新しいコマンドの流れ: 入口の隣に新しいモジュールを置く。流れを持つ側なので、`dispatch/tests/fences.py` の `UPWARD` に名前を足す（足さないと、ノードがそれを import しても D3 が止めない）。検査は tach（向き）と D3。
 3. 入出力が JSON で決まる、1 つの純粋な判断や仕事: `nodes/` に置く。ほかのノードも流れも import しない。ノードをまたいで使いたい物は、ノードに置かず共有の部品として下げる。検査は D3。
 4. 外のツールを呼ぶ（subprocess・コマンド・API）: 外への口のファイルにだけ書く。新しいツールなら口を 1 ファイル足し、`fences.py` の `SUBPROCESS_OK`（subprocess を import してよい一覧）と、書き込みなら `PORTS`・`WRITES` に載せる。herdr と Claude Code の名前は口の外に書かない。検査は D4・D9 と tach。
+   - 起動して待ち、出力を字で受けるだけの既定の起動は、`subprocess.run` の 1 行を口ごとに書かず、下回りの `cmdrun.run` を `_default_runner` の名前で持つ（前は同じ 1 行が 5 か所に在った。タスク a1e13d）。subprocess を import する必要が残るのは、`Popen` で切り離す・待たずに読むなど、`cmdrun.run` の形に合わない起動だけ。
+   - 窓に字やキーを打つ回（会話への `/clear`・`/compact`・`/exit`、残った字への Enter など）は、口（`ports.term`）を引数で受けるノードに置き、`WRITES` の `prompt`・`send_keys` にそのノードを載せる。今は `nodes/keys.py` が持つ。中身を決めるノード（`nodes/deliver.py` など）には置かない（窓に打つ部品が中身を決めるノードの中に在ると、窓に打たないノードまで `WRITES` に載ることになる）。
 5. 複数のモジュールが使う小さな部品: それを使う全部のモジュールが読める、一番下の段に置く。使う側の一つに置いて、ほかが上向きに読む形にしない。tach が向きと循環を止める。
 6. 受信箱のログの行から、タスクや目標の状態を決める決まり（I/O を持たない物）: `taskcore/` に置く。tach が、芯から外への import を止める。
 7. ほかのプラグインの物の写し: `vendor/` に置く。正本を別に持ち、`scripts/shared-copies.py` が一致を見る。写しを直接直さない。tach に載せるのは、dispatch が import する写しだけ。
@@ -200,6 +205,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - ほかのモジュールから呼ぶ名前には、頭に `_` を付けない。
 - 名前は、そのファイルが持つ物で付ける（`wake_knot` は待ち受けの輪の読み、のように）。`utils`・`helpers` のような、持ち物の見えない名前は付けない。
 - フックなどの単独の入口から分けたモジュールが、モジュールの `gitx` を git の口に使うなら、`dispatch/tests/fakegit.py` の `wire` の呼び出しにも足す。
+- 単独の入口のフックが、打たれた場所の部署の属性を既定の引数で読むときは、各フックに `_attrs` を書かず `placeattrs.read` を渡す（`wire` は `placeattrs` の `gitx` をいつも一緒に替える）。
 - 試験は手元で回さず、main に入った後の CI に任せる（リポジトリの CLAUDE.md）。手元の確かめは `bash scripts/light-check.sh`。
 
 ## この文書を新しく保つ

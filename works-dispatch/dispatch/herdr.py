@@ -28,6 +28,8 @@ import socket
 import subprocess
 import time
 
+import cmdrun
+
 STALLED = "agent_prompt_stalled"
 
 
@@ -50,8 +52,7 @@ class HerdrError(Exception):
 Error = HerdrError   # 口の外が受ける名前（ports.term.Error）
 
 
-def _default_runner(argv, env=None):
-    return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+_default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）
 
 
 def _error(text):

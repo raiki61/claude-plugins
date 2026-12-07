@@ -16,7 +16,8 @@ SKIP = ("tests", "vendor")
 # D1: 旧 works（darkfactory）の部品の置き場。darkfactory は新しい工場に置き換わったら外されるので、頼ると一緒に壊れる
 OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 
-# D4: subprocess を import してよい所（外への口・段の点検 tiers を呼ぶ tierx・whose-turn を呼ぶ prs・始める前の確かめを持つ入口）
+# D4: subprocess を import してよい所（外への口・段の点検 tiers を呼ぶ tierx・始める前の確かめを持つ入口）
+# cmdrun.py は外への口と whose-turn を呼ぶ nodes/prs.py が使う、外のコマンドの既定の起動（出力を字で受ける 1 行）を 1 か所に寄せた下回り（タスク a1e13d）
 # landing.py は入口 dispatch.py の --land の流れを分けた物で、手元の検証のコマンドを回す
 # calls.py は入口 dispatch.py の --call と --land の合図の流れを分けた物で、会社の形に書かれたツールのコマンドを回す
 # installed.py は入口 dispatch.py が前の版の置き場で打たれたとき、今入っている版の dispatch.py を起動する
@@ -31,7 +32,7 @@ OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 # queuerun.py は入口 dispatch.py の --queue-run の流れを分けた物で、メインブランチへ入れる列の先頭を取ってから外のツールのコマンドを回す
 # wiring.py は入口の口の束（Ports）を組み立てる所で、始める前の確かめが作業場のシェルを起動して読む
 # board.py は入口 dispatch.py の --board の流れを分けた物で、裏で起動し（--detach）、止める前に ps で相手のコマンドを確かめる（--restart）
-SUBPROCESS_OK = {"herdr.py", "gitx.py", "claudex.py", "ghx.py", "vscode.py", "tierx.py", "nodes/prs.py", "dispatch.py", "landing.py",
+SUBPROCESS_OK = {"cmdrun.py", "herdr.py", "gitx.py", "claudex.py", "ghx.py", "vscode.py", "tierx.py", "dispatch.py", "landing.py",
                  "calls.py", "installed.py", "orders.py", "delivers.py", "says.py", "limit_hook.py", "wake_hook.py", "limits_entry.py", "wiring.py",
                  "queuerun.py", "rentx.py", "board.py", "wake_spawn.py"}
 # D4: 外に書く関数（herdr・git・gh の口が持つ）と、それを呼んでよいノード。口を引数で渡されて呼ぶ形（h.run(...)）も数える。
@@ -44,8 +45,8 @@ WRITES = {
     "report_pane_metadata": {"nodes/sync.py"},
     "report_workspace_metadata": {"nodes/sync.py"},
     "move_workspace": {"nodes/sync.py"},   # 部署の作業場を仕事の流れの順に並べる
-    "prompt": {"nodes/turn.py", "nodes/deliver.py", "nodes/land.py", "nodes/refresh.py"},
-    "send_keys": {"nodes/launch.py", "nodes/deliver.py"},   # launch は止まった attach を Ctrl-C で終わらせ、deliver は残った文に Enter を足す   # deliver はタスクと結果報告の 1 行を、land はリベースと赤のタスクを窓に送る、refresh は古い版の会話の窓に /reload-plugins を打つ
+    "prompt": {"nodes/turn.py", "nodes/keys.py", "nodes/land.py", "nodes/refresh.py"},
+    "send_keys": {"nodes/launch.py", "nodes/keys.py"},   # launch は止まった attach を Ctrl-C で終わらせ、keys は残った文に Enter と Ctrl+U を足す   # keys は /clear・/compact・/exit を、land はリベースと赤のタスクを窓に送る、refresh は古い版の会話の窓に /reload-plugins を打つ
     # herdr: ブランチの場所（元の clone の git worktree）を作る・開く・消す、作業場を畳む
     "create_worktree": {"nodes/provision.py"},
     "open_worktree": {"nodes/provision.py"},

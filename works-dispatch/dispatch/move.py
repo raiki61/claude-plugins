@@ -79,7 +79,7 @@ import convos  # noqa: E402
 import roster  # noqa: E402
 import role_hook  # noqa: E402
 import unstick  # noqa: E402
-from nodes import accounts, deliver, launch, provision, role  # noqa: E402
+from nodes import accounts, deliver, keys, launch, provision, role  # noqa: E402
 from nodes import wake  # noqa: E402
 
 LIMITED = "使用上限に当たった"   # ログの why（--if-limited で移したとき）
@@ -713,7 +713,7 @@ def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=
         held = _held(pane, ports, "窓口", f"{chat.EXIT} を打たない", attrs)
         box = None if held else chat.typed(ports.term.read(pane, 40, ansi=True))
         if box and wake.own_clear(box, attrs):
-            box = deliver.wipe_box(pane, ports.term, ports.pause)   # 待ち受けが打って残った /clear の後ろに /exit を続けて打たない
+            box = keys.wipe_box(pane, ports.term, ports.pause)   # 待ち受けが打って残った /clear の後ろに /exit を続けて打たない
         if box:   # 読み直す間に人が打ち足したか、消えなかった
             held = f"窓口の窓 {pane} の入力フィールドに字（「{box[:20]}」）が在るので{chat.EXIT} を打たない（持ち主が打ちかけの字を消さない）"
     except term.Error as e:
@@ -727,7 +727,7 @@ def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=
     except (gitx.GitError, OSError, TypeError) as e:
         conf, warn = None, f"役 {attrs.get('role')} の設定を書けなかったので、役の設定なしで起動した（{e}）"
     model, effort = role.desk_flags(the_role)
-    stuck = deliver.exit_talk(pane, ports.term, ports.pause)
+    stuck = keys.exit_talk(pane, ports.term, ports.pause)
     if stuck:
         return 1, f"窓口の会話を終えられない（{stuck}）"
     # 前の会話は終わった。起動する値を書き（設定を書けなければ、起動した値を知らないと見る）、待ち受けと区切りの印を外す

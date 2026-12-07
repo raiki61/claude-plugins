@@ -20,7 +20,9 @@ import subprocess
 import traceback
 from unittest import mock
 
+import cmdrun
 import gitx
+import placeattrs
 from . import scratch
 
 
@@ -578,8 +580,8 @@ def world():
 
 
 class _NoGit:
-    """gitx の subprocess の代わり。git を起動しようとしたら試験を赤にする（偽物の git の世界で、製品のコードが ports.git を通らずに
-    gitx を直に呼んだ所を見つける）。git でないコマンドは本物の subprocess に渡す。"""
+    """外のコマンドの既定の起動（cmdrun.py。gitx の起動もここを通る）の subprocess の代わり。git を起動しようとしたら試験を赤にする
+    （偽物の git の世界で、製品のコードが ports.git を通らずに gitx を直に呼んだ所を見つける）。git でないコマンドは本物の subprocess に渡す。"""
 
     def __init__(self, real):
         self._real = real
@@ -589,24 +591,25 @@ class _NoGit:
 
     def run(self, argv, *args, **kwargs):
         if argv and os.path.basename(str(argv[0])) == "git":
-            caller = next((f for f in reversed(traceback.extract_stack()[:-1]) if not f.filename.endswith(("gitx.py", "fakegit.py"))), None)
+            caller = next((f for f in reversed(traceback.extract_stack()[:-1]) if not f.filename.endswith(("gitx.py", "cmdrun.py", "fakegit.py"))), None)
             where = f"（{os.path.basename(caller.filename)}:{caller.lineno} {caller.name}）" if caller else ""
             raise AssertionError(f"偽物の git の世界で本物の git を起動した{where}: {' '.join(map(str, argv[:6]))}")
         return self._real.run(argv, *args, **kwargs)
 
 
 def forbid_real_git(case):
-    """試験（unittest.TestCase）の間、gitx が git を起動したら赤にする。"""
-    patcher = mock.patch.object(gitx, "subprocess", _NoGit(subprocess))
+    """試験（unittest.TestCase）の間、gitx が git を起動したら赤にする（gitx の起動は cmdrun.run を通るので、cmdrun の subprocess を替える）。"""
+    patcher = mock.patch.object(cmdrun, "subprocess", _NoGit(subprocess))
     patcher.start()
     case.addCleanup(patcher.stop)
 
 
 def wire(case, g, *modules):
     """試験（unittest.TestCase）の間、modules（フックなど単独の入口のモジュール。ports.git を持たず、モジュールの gitx を git の口に使う）
-    の gitx を git の偽物 g に替え、本物の git の起動を赤にする（forbid_real_git）。"""
+    の gitx を git の偽物 g に替え、本物の git の起動を赤にする（forbid_real_git）。フックが既定の引数で場所の部署の属性を読む口
+    （placeattrs.read）の gitx も、いつも一緒に替える（フックの _attrs を placeattrs に寄せる前は、各フックの gitx を引いていた）。"""
     forbid_real_git(case)
-    for m in modules:
+    for m in (placeattrs, *modules):
         patcher = mock.patch.object(m, "gitx", g)
         patcher.start()
         case.addCleanup(patcher.stop)

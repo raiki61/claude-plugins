@@ -18,6 +18,7 @@ import convos
 import endings
 import ghx
 import gitx
+import placeattrs
 import roster
 from nodes import deliver, provision, wake
 from ports import chat
@@ -90,7 +91,7 @@ def stop_hook(stdin=sys.stdin, out=sys.stdout, attrs_of=None, tmp_dir=None, shel
     （tiers-statusline setup で入れる。全部の会話に効き、30 秒ごとに描き直す）の受け持ちで、ここでは出さない。"""
     payload = json.loads(stdin.read() or "{}")
     cwd = payload.get("cwd") or os.getcwd()
-    attrs = (attrs_of or gitx.worktree_attrs)(cwd)   # git の口は呼ぶ時に引く（試験は gitx を偽物に替える。tests/fakegit.wire）
+    attrs = (attrs_of or placeattrs.read)(cwd)   # 場所の部署の属性（git の口は呼ぶ時に引く。試験は偽物に替える。tests/fakegit.wire）
     told = keep_claim(cwd, attrs) if attrs.get("role") else None
     if not attrs.get("role") or not attrs.get("ask") or chat.resumers(payload, shells):
         if told:

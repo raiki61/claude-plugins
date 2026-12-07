@@ -38,7 +38,7 @@ import wake_spawn
 import unstick
 import windows
 from ports import chat
-from nodes import deliver, provision, role, tree, wake
+from nodes import deliver, keys, provision, role, tree, wake
 from taskcore import ledger
 from . import scratch
 
@@ -437,7 +437,7 @@ class Window:
 
     def prompt(self, pane, text, wait):
         self.writes.append(text)
-        if text == deliver.CLEAR and self.on_clear:
+        if text == keys.CLEAR and self.on_clear:
             self.on_clear()   # 会話が空になり、空にした後の会話の始まりの待ち受けが印を書いた
 
     def send_keys(self, pane, *keys):
@@ -1178,9 +1178,9 @@ class Hook(unittest.TestCase):
         self.assertIsNone(self.checker(window=w)())   # 子の回答待ち: 空にしない
         self.assertEqual(w.writes, [])
         deliver.log(self.inbox, {"kind": "deliver", "id": "d1", "ask": "c1", "status": "sent"})   # 子の結果報告が届いた
-        with mock.patch.object(wake_hook.deliver, "CONFIRM_LOOKS", 1):
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             self.assertEqual(self.checker(window=w)(), ("end", None))   # 空にした（空にした後の待ち受けが次のタスクを渡す）
-        self.assertEqual(w.writes[0], deliver.CLEAR)
+        self.assertEqual(w.writes[0], keys.CLEAR)
 
     def test_a_fresh_department_waiting_on_a_child_hands_the_next_ask_to_the_same_conversation(self):
         # 子の回答待ちで順番待ちを止めると、子の先が自分の回答待ちのときに輪になり、何時間も止まった（2026-10-18 の割り振り・見渡し）。
@@ -1553,7 +1553,7 @@ class Hook(unittest.TestCase):
             self.assertIn(part, head)
         self.assertIn("a1", line)
         self.assertEqual([r["id"] for r in deliver.records(self.inbox) if r.get("kind") == "handed"], ["a1"])
-        self.assertNotIn(deliver.CLEAR, w.writes)
+        self.assertNotIn(keys.CLEAR, w.writes)
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["ask"], attrs["boss"], attrs.get("waiting")), ("a1", "窓口", None))
         [p] = deliver.parked_of(attrs)
@@ -1767,9 +1767,9 @@ class Hook(unittest.TestCase):
                                               "fresh": role.FRESH}, self.g)
         self.put("a1")
         w = self.emptied()
-        with mock.patch.object(wake_hook.deliver, "CONFIRM_LOOKS", 1):
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             self.assertEqual(self.checker(window=w)(), ("end", None))   # 渡すのは空にした後の会話の始まりの待ち受け
-        self.assertEqual(w.writes[0], deliver.CLEAR)
+        self.assertEqual(w.writes[0], keys.CLEAR)
         self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")
         self.assertEqual(len(wake.queued(self.inbox, self.g.git_dir(self.place))), 1)
         # 空にした後（SessionStart）は渡す
@@ -1784,15 +1784,15 @@ class Hook(unittest.TestCase):
         self.put("a1")
         w = Window(self.place)
         check = self.checker(window=w)
-        with mock.patch.object(wake_hook.deliver, "CONFIRM_LOOKS", 1):
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             self.assertEqual(check(), wake.HOLD)   # 終わらない（"end" なら、この待ち受けの後を継ぐ者が居ない）
-        self.assertEqual(w.writes[0], deliver.CLEAR)
+        self.assertEqual(w.writes[0], keys.CLEAR)
         self.assertNotIn("cleared", self.g.worktree_attrs(self.place))
         self.assertEqual(self.g.worktree_attrs(self.place)[wake.CLEAR_TYPED], "s1")   # 打つ前に、打った会話を書く（own_clear）
         held = [r for r in deliver.records(self.inbox) if r["kind"] == "held"]
         self.assertIn("空になったのを見られない", held[0]["detail"])
         w.on_clear = self.emptied().on_clear   # 試し直しで空になった
-        with mock.patch.object(wake_hook.deliver, "CONFIRM_LOOKS", 1):
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             self.assertEqual(check(), ("end", None))
         self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")
         self.assertNotIn(wake.CLEAR_TYPED, self.g.worktree_attrs(self.place))
@@ -1821,7 +1821,7 @@ class Hook(unittest.TestCase):
         w = Window(self.place, box="/clear [name]")
         empty = self.emptied().on_clear
         w.send_keys = lambda pane, *keys: (w.writes.append(keys), keys == ("enter",) and empty())
-        with mock.patch.object(wake_hook.deliver, "CONFIRM_LOOKS", 1):
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             self.assertEqual(self.checker(window=w)(), ("end", None))
         self.assertEqual(w.writes, [("enter",)])   # /clear を打ち足さない（打ち足すと /clear/clear になる）
         attrs = self.g.worktree_attrs(self.place)
@@ -1878,9 +1878,9 @@ class Hook(unittest.TestCase):
         provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wake.REST: "s1",
                                               deliver.PARKED: parked}, self.g)
         w = self.emptied()
-        with mock.patch.object(wake_hook.deliver, "CONFIRM_LOOKS", 1):
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             self.assertEqual(self.checker({"hook_event_name": "Stop", "session_id": "s1"}, w)(), ("end", None))
-        self.assertEqual(w.writes[0], deliver.CLEAR)
+        self.assertEqual(w.writes[0], keys.CLEAR)
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn(wake.REST, attrs)
         self.assertIn("タスク番号 c1", role_hook.parked_text(attrs))
@@ -2134,12 +2134,12 @@ class Hook(unittest.TestCase):
                 raise AssertionError("待ち受けが終わらない")
             if clock[0] > 10:
                 w.status = "idle"   # ターンが終わって手が空いた
-        with mock.patch.object(wake_hook.deliver, "CONFIRM_LOOKS", 1):
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             rc = wake.watch(got["inbox"], got["place"], got["names"], "s1", 7, "t1", io.StringIO(), now=lambda: clock[0],
                             pause=pause, parent=lambda: 7, check=wake_hook.checker(got, {"hook_event_name": "Stop"}, h=w,
                                                                                     now=lambda: 5, me=lambda: ME))
         self.assertEqual(rc, 0)
-        self.assertEqual(w.writes[0], deliver.CLEAR)
+        self.assertEqual(w.writes[0], keys.CLEAR)
         self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")
         self.assertEqual(len(wake.queued(self.inbox, self.g.git_dir(self.place))), 1)   # 渡すのは空にした後の待ち受け
 
@@ -2148,9 +2148,9 @@ class Hook(unittest.TestCase):
         provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wake.REST: "s1"}, self.g)
         self.put("a1")
         w = self.emptied()
-        with mock.patch.object(wake_hook.deliver, "CONFIRM_LOOKS", 1):
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             self.assertEqual(self.checker({"hook_event_name": "Stop", "session_id": "s1"}, w)(), ("end", None))
-        self.assertEqual(w.writes[0], deliver.CLEAR)
+        self.assertEqual(w.writes[0], keys.CLEAR)
         self.assertNotIn(wake.REST, self.g.worktree_attrs(self.place))   # 印は 1 度で外れる
         self.assertEqual(len(wake.queued(self.inbox, self.g.git_dir(self.place))), 1)   # 次は空にした後の会話に渡す
 
@@ -2172,9 +2172,9 @@ class Hook(unittest.TestCase):
         w = self.emptied()   # 起動し直せなければ、前と同じく /clear で空にする
         check = wake_hook.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME, restart=lambda got_, key: False,
                                   key_of=lambda cwd, a: opus)
-        with mock.patch.object(wake_hook.deliver, "CONFIRM_LOOKS", 1):
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             self.assertEqual(check(), ("end", None))
-        self.assertEqual(w.writes[0], deliver.CLEAR)
+        self.assertEqual(w.writes[0], keys.CLEAR)
 
     def test_a_break_clears_over_a_faint_suggestion_and_says_why_when_it_hands_without_clearing(self):
         # 入力フィールドの薄字（SGR 2）は Claude Code の次の文の候補で、打てば消える。2026-10-18 に my_notes の段取りで、候補を打ちかけと見て
@@ -2184,9 +2184,9 @@ class Hook(unittest.TestCase):
         stop = {"hook_event_name": "Stop", "session_id": "s1"}
         w = self.emptied()
         w.box = "\x1b[0m\x1b[2m消していいよ\x1b[0m"
-        with mock.patch.object(wake_hook.deliver, "CONFIRM_LOOKS", 1):
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             self.assertEqual(self.checker(stop, w)(), ("end", None))
-        self.assertEqual(w.writes[0], deliver.CLEAR)
+        self.assertEqual(w.writes[0], keys.CLEAR)
         # 人の打ちかけの字は消さない。前の会話のまま渡すなら、空にできなかった訳を会話とログに添える
         provision.mark(self.place, self.src, {wake.REST: "s1"}, self.g)
         w = Window(self.place, box="打ちかけ")
@@ -3010,7 +3010,7 @@ class Hook(unittest.TestCase):
         attached.front = [{"pid": ME + 1, "argv": ["claude", "attach", "8c4a1102"]}]
         verdict = wake_hook.checker(got, {"hook_event_name": "Stop"}, h=attached, now=lambda: 5, me=lambda: ME)()
         self.assertEqual(verdict, ("end", None))   # 空にした（空にした後の待ち受けが渡す）
-        self.assertEqual(attached.writes, [deliver.CLEAR])
+        self.assertEqual(attached.writes, [keys.CLEAR])
         wake_hook.keep_job(got)
         self.assertEqual(self.g.worktree_attrs(self.place)["job"], "8c4a1102")
         self.assertIsNone(wake_hook.job_of({}))   # 裏の会話でなければ無い

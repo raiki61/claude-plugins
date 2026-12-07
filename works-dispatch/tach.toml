@@ -43,11 +43,11 @@ root_module = "allow"
 
 # 段 0
 [[modules]]
-path = "filex"
+path = "cmdrun"
 depends_on = []
 
 [[modules]]
-path = "herdr"
+path = "filex"
 depends_on = []
 
 [[modules]]
@@ -114,15 +114,19 @@ depends_on = []
 # 段 1
 [[modules]]
 path = "ghx"
-depends_on = ["vendor.multi_account"]
+depends_on = ["cmdrun", "vendor.multi_account"]
 
 [[modules]]
 path = "claudex"
-depends_on = ["filex"]
+depends_on = ["cmdrun", "filex"]
 
 [[modules]]
 path = "gitx"
-depends_on = ["filex"]
+depends_on = ["cmdrun", "filex"]
+
+[[modules]]
+path = "herdr"
+depends_on = ["cmdrun"]
 
 [[modules]]
 path = "nodes.cost"
@@ -138,9 +142,13 @@ depends_on = ["filex"]
 
 [[modules]]
 path = "nodes.prs"
-depends_on = ["jsonio"]
+depends_on = ["cmdrun", "jsonio"]
 
 # 段 2
+[[modules]]
+path = "placeattrs"
+depends_on = ["gitx"]
+
 [[modules]]
 path = "nodes.handover"
 depends_on = ["gitx"]
@@ -161,6 +169,10 @@ depends_on = ["filex", "gitx", "ports"]
 [[modules]]
 path = "nodes.deliver"
 depends_on = ["filex", "gitx", "ports", "taskcore"]
+
+[[modules]]
+path = "nodes.keys"
+depends_on = ["ports"]
 
 [[modules]]
 path = "nodes.launch"
@@ -248,7 +260,7 @@ depends_on = ["config", "gitx", "nodes.deliver", "nodes.provision", "nodes.role"
 
 [[modules]]
 path = "wake_window"
-depends_on = ["gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "windows"]
+depends_on = ["gitx", "nodes.keys", "nodes.provision", "nodes.wake", "ports", "windows"]
 
 # 電話への通知（ntfy。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 4）。--board の見張りが射影の差分を渡す
 [[modules]]
@@ -265,7 +277,7 @@ depends_on = ["config", "filex", "gitx", "nodes.batch", "nodes.land", "nodes.lan
 
 [[modules]]
 path = "refresh_hook"
-depends_on = ["gitx", "nodes.provision", "nodes.refresh", "ports", "windows"]
+depends_on = ["gitx", "nodes.provision", "nodes.refresh", "placeattrs", "ports", "windows"]
 
 [[modules]]
 path = "roster"
@@ -329,7 +341,8 @@ depends_on = ["filex", "ghx", "gitx", "nodes.deliver", "nodes.land", "nodes.prov
 
 [[modules]]
 path = "limit_hook"
-depends_on = ["config", "gitx", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.tree", "nodes.wake"]
+depends_on = ["config", "gitx", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.tree", "nodes.wake",
+    "placeattrs"]
 
 # role_hook は段 5 に居たが、持ち主の開いた問いを読む owner_open（タスク ff033d）が段 6 の board を読むので段 7 へ上げた。
 [[modules]]
@@ -351,7 +364,7 @@ depends_on = ["endings", "gitx", "nodes.deliver", "nodes.launch", "nodes.provisi
 # 段 9（orders から分けた stops と unstick。orders が読むので、orders の 1 段下に置いた。タスク 4f1797）
 [[modules]]
 path = "stops"
-depends_on = ["config", "convos", "endings", "ghx", "gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "roster",
+depends_on = ["config", "convos", "endings", "ghx", "gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "placeattrs", "ports", "roster",
     "taskclaim"]
 
 [[modules]]
@@ -368,8 +381,8 @@ depends_on = ["config", "convos", "endings", "gitx", "installed", "nodes.deliver
 # 段 11
 [[modules]]
 path = "move"
-depends_on = ["config", "convos", "filex", "gitx", "nodes.accounts", "nodes.deliver", "nodes.launch", "nodes.provision",
-    "nodes.role", "nodes.wake", "orders", "ports", "role_hook", "roster", "unstick"]
+depends_on = ["config", "convos", "filex", "gitx", "nodes.accounts", "nodes.deliver", "nodes.keys", "nodes.launch",
+    "nodes.provision", "nodes.role", "nodes.wake", "orders", "ports", "role_hook", "roster", "unstick"]
 
 [[modules]]
 path = "nudges"
@@ -392,7 +405,7 @@ depends_on = ["config", "convos", "ghx", "gitx", "installed", "nodes.deliver", "
 [[modules]]
 path = "wake_hook"
 depends_on = ["config", "filex", "gitx", "installed", "limits", "nodes.accounts", "nodes.batch", "nodes.deliver", "nodes.land",
-    "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "ports", "role_hook", "stops", "taskclaim",
+    "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "placeattrs", "ports", "role_hook", "stops", "taskclaim",
     "wake_compact", "wake_knot", "wake_spawn", "wake_window"]
 
 # 段 12

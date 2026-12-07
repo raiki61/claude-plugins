@@ -1,0 +1,107 @@
+"""窓の会話に打つ回のノード: /clear・/compact・/exit を打ち、効いたのを画面と会話の一覧で見届ける。残った字への Enter と Ctrl+U もここ。
+
+前は依頼と結果報告のノード（nodes/deliver.py）に在ったが、deliver はタスクと結果報告の中身を決めるだけで窓に打たない（ログの知らせとして
+待ち受けが渡す）。打つ側の部品だけを分けた（タスク a1e13d）。呼ぶのは待ち受けの wake_window.py（/clear・/compact）と、--move の
+move.py（/exit と、残った /clear を消す Ctrl+U）。どれも herdr の口（h。ports.term）を引数で受けて書く口を呼ぶ。
+"""
+
+import contextlib
+
+from ports import chat
+
+
+# 窓に打った /clear の確かめで画面を見る回数（1 回ごとに pause）
+CONFIRM_LOOKS = 8
+
+
+CLEAR = chat.CLEAR   # 会話を空にする打ち込み（会話の口の物。前の名前を残す）
+
+
+def clear_talk(pane, h, pause, cleared, left=False):
+    """窓の会話に /clear を打ち、会話が空になった（cleared() が真。会話の一覧の id が変わった）のを見てから返す。書く口。
+    (cleared・unconfirmed・failed, 訳)。入力フィールドに /clear が残っていれば Enter を 1 回足す（残ったままタスクを打つと、タスクの頭に
+    /clear が付いて届く）。見えなくても打ち直さない（2 度打っても害は無いが、空になったかは一覧でしか分からない）。left なら、前に打って
+    入力フィールドに残った /clear（wake.own_clear）を Enter で送るだけで、打ち足さない（打ち足すと /clear/clear になる）。"""
+    try:
+        if left:
+            h.send_keys(pane, "enter")
+        else:
+            h.prompt(pane, CLEAR, False)
+    except h.Error as e:
+        return "failed", str(e)
+    entered = left
+    for _ in range(CONFIRM_LOOKS):
+        pause()
+        if cleared():
+            return "cleared", None
+        try:
+            box = chat.input_box(h.read(pane, 40)) or ""
+        except h.Error:
+            continue
+        if CLEAR in box and not entered:
+            press_enter(h, pane)
+            entered = True
+    return "unconfirmed", f"{CLEAR} を打ったが、会話の id が変わったのを見られなかった（前の会話のままタスクが届いたかもしれない）"
+
+
+def compact_talk(pane, h, pause, compacted, text, looks):
+    """窓の会話に text（/compact <焦点>）を打ち、完了した（compacted() が真。compact の後の会話の始まりの待ち受けが印を外した）のを見たら
+    None。書く口。打てない・looks 回見ても完了したのを見られない訳を返す。入力フィールドに /compact が残っていれば Enter を 1 回足す
+    （clear_talk の /clear と同じ。残ったまま次の字を打つと、/compact に連なって届く）。"""
+    try:
+        h.prompt(pane, text, False)
+    except h.Error as e:
+        return f"打てない（{e}）"
+    entered = False
+    for _ in range(looks):
+        pause()
+        if compacted():
+            return None
+        if entered:
+            continue
+        try:
+            if chat.COMPACT in (chat.input_box(h.read(pane, 40)) or ""):
+                h.send_keys(pane, "enter")
+                entered = True
+        except h.Error:  # 読めない回は次の拍で見直す
+            continue
+    return "打ったが、完了したのを見られない"
+
+
+def wipe_box(pane, h, pause):
+    """待ち受けが打って送られずに残った /clear（wake.own_clear）を Ctrl+U で消し、1 拍おいて読み直した入力フィールドの字を返す（空なら
+    消えた）。書く口。窓を読めなければ h.Error。"""
+    h.send_keys(pane, "ctrl+u")
+    pause()   # 画面の書き直しを待ってから読み直す
+    return chat.typed(h.read(pane, 40, ansi=True))
+
+
+def press_enter(h, pane):
+    """入力フィールドに残った文に Enter を足す。Enter は足しの手なので、herdr の誤りは捨てる（届かなければ文は入力フィールドに
+    残ったままになり、見直す呼び元はその末に failed か unconfirmed を返す）。"""
+    with contextlib.suppress(h.Error):
+        h.send_keys(pane, "enter")
+
+
+# 前の会話を終えるコマンドと、シェルに戻るのを見る回数（1 回ごとに pause）
+EXIT = chat.EXIT
+EXIT_LOOKS = 20
+
+
+def exit_talk(pane, h, pause, looks=EXIT_LOOKS):
+    """窓の前の会話（持ち主の前で動く窓口など）に /exit を打ち、シェルが前に戻ったら None、戻らなければ訳。書く口。
+    前が裏の会話（claude --bg）を開いた attach なら打たない（/exit は attach だけを閉じ、裏の会話を残して窓に会話の一覧の画面が残る）。"""
+    try:
+        if chat.attach_view(h.foreground(pane)):
+            return f"窓 {pane} は裏の会話を開いた attach の窓なので {EXIT} を打たない（{EXIT} は attach だけを閉じ、会話の一覧の画面が残る）"
+        h.prompt(pane, EXIT, False)
+    except h.Error as e:
+        return f"窓 {pane} に {EXIT} を打てない（{e}）"
+    for _ in range(looks):
+        pause()
+        try:
+            if h.shell_in_front(pane):
+                return None
+        except h.Error as e:
+            return f"窓 {pane} を読めない（{e}）"
+    return f"窓 {pane} に {EXIT} を打ったが、シェルに戻らない"

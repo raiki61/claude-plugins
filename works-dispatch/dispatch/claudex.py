@@ -11,9 +11,9 @@ import calendar
 import json
 import os
 import re
-import subprocess
 import time
 
+import cmdrun
 import filex
 
 
@@ -91,8 +91,7 @@ class ClaudeError(Exception):
 Error = ClaudeError   # 口の外が受ける名前（ports.chat.Error）
 
 
-def _default_runner(argv, env=None):
-    return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+_default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）
 
 
 def _env(config_dir, base_env):

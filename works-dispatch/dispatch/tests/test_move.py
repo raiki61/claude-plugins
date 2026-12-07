@@ -15,7 +15,7 @@ import claudex
 import deptstart
 import limit_hook
 import move
-from nodes import deliver, launch, provision, role, wake
+from nodes import deliver, keys, launch, provision, role, wake
 
 
 Q = "'" if os.name != "nt" else '"'   # 起動の 1 行で文を囲む引用符（launch._quote の形。Windows のシェルは二重引用符）
@@ -958,7 +958,7 @@ class Move(unittest.TestCase):
         h.send_keys = wipe
         self.main(self.src, "--move", "窓口", "--account", "a2")
         writes = [w[:3] for w in h.writes if w[1] == self.desk and w[0] in ("prompt", "send_keys")]
-        self.assertEqual(writes[1:3], [("send_keys", self.desk, "ctrl+u"), ("prompt", self.desk, deliver.EXIT)])
+        self.assertEqual(writes[1:3], [("send_keys", self.desk, "ctrl+u"), ("prompt", self.desk, keys.EXIT)])
 
     def test_the_desk_is_exited_over_a_faint_prompt_suggestion(self):
         # 入力フィールドの薄字（SGR 2）は Claude Code の次の文の候補で、打てば消える。2026-10-18 に my_notes の段取りで、候補「消していいよ」を
@@ -969,7 +969,7 @@ class Move(unittest.TestCase):
         self.assertEqual(claudex.typed(h.screen), "")
         self.assertEqual(claudex.typed(h.screen.replace("\x1b[2m", "")), "消していいよ")   # 人が打った字は薄字でない
         self.main(self.src, "--move", "窓口", "--account", "a2")
-        self.assertIn(("prompt", self.desk, deliver.EXIT), [w[:3] for w in h.writes])
+        self.assertIn(("prompt", self.desk, keys.EXIT), [w[:3] for w in h.writes])
 
     def test_if_limited_goes_on_at_the_desk_with_a_notice_only(self):
         # 窓口は手前の会話で裏で起動し直せないので、続きの知らせをログに置くだけにし、窓には打たない・止めない（タスク番号 7714db）
