@@ -36,7 +36,7 @@ def clear_talk(pane, h, pause, cleared, left=False):
             return "cleared", None
         try:
             box = chat.input_box(h.read(pane, 40)) or ""
-        except h.Error:
+        except h.Error:  # 読めない回は次の拍で見直す
             continue
         if CLEAR in box and not entered:
             press_enter(h, pane)
