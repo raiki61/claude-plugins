@@ -41,6 +41,7 @@ depends_on = [
     "searchgate_text",
     "searchgate_tools",
     "searchgate_scope",
+    "waitgate_text",
 ]
 
 # Claude Code の設定の置き場と読み手の資格の決め方。リポジトリの中の複数の置き場に写しで在り、隣のモジュールを読まない（写しは scripts/shared-copies.py が揃える）
@@ -155,3 +156,10 @@ depends_on = ["searchgate_limits"]
 [[modules]]
 path = "searchgate_scope"
 depends_on = ["searchgate_limits", "searchgate_paths"]
+
+# ---- wait-gate.py の部品 ----
+
+# 字の読み(シェルが走らせる所だけを取り出す。迷う所は旗で読み方を選び、read_both_ways が読み直す)
+[[modules]]
+path = "waitgate_text"
+depends_on = []
