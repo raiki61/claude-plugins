@@ -663,39 +663,74 @@ def settle(a, ports, cwd, out=None):
     _, rows = todo.inboxes_from([deliver.inbox_of(common)], ports.git.common_dir)
     view = ledger.build(rows)
     qs = questions(rows, view, read=lambda _: None)   # 閉じるのに問いの字は要らない（数だけ holders から）
-    chosen, whys, already = {}, {}, 0
+    chosen, whys = {}, {}
     out = {} if out is None else out
-    for target in a.settle or []:
+    already = _pick_targets(a.settle or [], qs, chosen)
+    if already is None:
+        return 2
+    if a.before and not _pick_before(a.before, qs, chosen):
+        return 2
+    if copies:
+        _pick_copies(rows, view, qs, chosen, whys)
+    out.update(closed=0, already=bool(already) and not chosen)
+    if not chosen:
+        print("閉じる問いは無い")
+        return 0
+    marks, whole = _marks(chosen, whys, qs)
+    linked = sum(1 for q in chosen.values() if len(q["members"]) > 1)
+    if a.dry_run:
+        _show_marks(marks, whole, chosen, linked)
+        return 0
+    _write_marks(a, ports, cwd, common, marks, whole)
+    out["closed"] = len(chosen)
+    print(f"閉じた: 持ち主の問い {len(chosen)} 件（結果報告 {len(marks)} 件"
+          + (f"。うち {linked} 件は写しと元を一緒に閉じた" if linked else "") + "）。--board のページから消える")
+    return 0
+
+
+def _pick_targets(targets, qs, chosen):
+    """--settle に渡した番号の問いのうち、閉じていない物を chosen（問いの id → 問い）に足す。返すのは、指した問いがみなもう閉じていた番号の数。
+    番号が当たらないか、2 つ以上の結果報告に当たれば訳を出して None（止める）。"""
+    already = 0
+    for target in targets:
         got = pick(qs, target)
         hit = Q.hit(target.partition("#")[0].strip())
         ids = {m["deliver"] for q in got for m in q["members"] if hit(m["deliver"]) or hit(m["ask"])}   # 番号が当たった結果報告（束の代表でなく）
         if len(ids) > 1:
             print(f"止めた: {target} に当たる結果報告が {len(ids)} 件ある（長いタスク番号で渡す）: {'・'.join(sorted(ids))}")
-            return 2
+            return None
         if not got:
             print(f"止めた: {target} に当たる、持ち主が担当者の未解決の質問がログに無い（結果報告かタスク番号。何番目かは #番号）")
-            return 2
+            return None
         left = [q for q in got if not q["settled"]]
         if not left:
             already += 1
             print(f"{target} の問いはもう閉じている")
         chosen.update({q["id"]: q for q in left})
-    if a.before:
-        cut = remind.parse_on(a.before)
-        if cut is None:
-            print(f"止めた: --before {a.before} を日時に読めない（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）")
-            return 2
-        chosen.update({q["id"]: q for q in qs if not q["settled"] and G.stamp(q["since"]) < cut})
-    if copies:
-        found = Q.stale_copies(rows, below_of(view))
-        for q in qs:
-            if q["id"] in found and q["id"] not in chosen:
-                chosen[q["id"]] = q
-                whys[q["id"]] = COPIES_WHY.format(found[q["id"]])
-    out.update(closed=0, already=bool(already) and not chosen)
-    if not chosen:
-        print("閉じる問いは無い")
-        return 0
+    return already
+
+
+def _pick_before(before, qs, chosen):
+    """--before の日時より前に届いた、閉じていない問いを chosen に足す。日時に読めなければ訳を出して偽（止める）。"""
+    cut = remind.parse_on(before)
+    if cut is None:
+        print(f"止めた: --before {before} を日時に読めない（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）")
+        return False
+    chosen.update({q["id"]: q for q in qs if not q["settled"] and G.stamp(q["since"]) < cut})
+    return True
+
+
+def _pick_copies(rows, view, qs, chosen, whys):
+    """--copies: 写しの側だけ閉じて元の側が開いたまま残った問いを chosen に足し、whys（問いの id → 訳）に訳を書く。"""
+    found = Q.stale_copies(rows, below_of(view))
+    for q in qs:
+        if q["id"] in found and q["id"] not in chosen:
+            chosen[q["id"]] = q
+            whys[q["id"]] = COPIES_WHY.format(found[q["id"]])
+
+
+def _marks(chosen, whys, qs):
+    """(結果報告の番号 → {"ask", "file", "n": {番号}, "why"}（束の元と写しの全部）, 結果報告の番号 → その持ち主の問いを全部閉じるか)。"""
     marks = {}   # 結果報告の番号 → {"ask", "file", "n": {番号}, "why"}（束の元と写しの全部）
     for q in chosen.values():
         for m in q["members"]:
@@ -706,13 +741,19 @@ def settle(a, ports, cwd, out=None):
         for m in q["members"]:
             count[m["deliver"]] = count.get(m["deliver"], 0) + 1
     whole = {d: len(v["n"]) == count.get(d, 0) for d, v in marks.items()}
-    linked = sum(1 for q in chosen.values() if len(q["members"]) > 1)
-    if a.dry_run:
-        for d, v in marks.items():
-            print(f"閉じる: 結果報告 {d}（タスク {v['ask']}）の持ち主の問い " + ("全部" if whole[d] else "・".join(f"#{n}" for n in sorted(v["n"])))
-                  + (f"（{v['why']}）" if v["why"] else ""))
-        print(f"全 {len(chosen)} 件" + (f"（うち {linked} 件は写しと元を一緒に閉じる）" if linked else ""))
-        return 0
+    return marks, whole
+
+
+def _show_marks(marks, whole, chosen, linked):
+    """--dry-run: 閉じる問いを結果報告ごとに出す（書かない）。"""
+    for d, v in marks.items():
+        print(f"閉じる: 結果報告 {d}（タスク {v['ask']}）の持ち主の問い " + ("全部" if whole[d] else "・".join(f"#{n}" for n in sorted(v["n"])))
+              + (f"（{v['why']}）" if v["why"] else ""))
+    print(f"全 {len(chosen)} 件" + (f"（うち {linked} 件は写しと元を一緒に閉じる）" if linked else ""))
+
+
+def _write_marks(a, ports, cwd, common, marks, whole):
+    """結果報告ごとに、閉じた印（種類 settled の行）を、その結果報告の置き場の受信箱のログ（無ければ打った場所の受信箱）に書く。"""
     here = deliver.inbox_of(common)
     sid = chat.session_of(ports.env)
     why = " ".join((a.text or "").split())
@@ -728,7 +769,3 @@ def settle(a, ports, cwd, out=None):
         if why or v["why"]:
             row["why"] = why or v["why"]
         deliver.log(inbox, row)
-    out["closed"] = len(chosen)
-    print(f"閉じた: 持ち主の問い {len(chosen)} 件（結果報告 {len(marks)} 件"
-          + (f"。うち {linked} 件は写しと元を一緒に閉じた" if linked else "") + "）。--board のページから消える")
-    return 0

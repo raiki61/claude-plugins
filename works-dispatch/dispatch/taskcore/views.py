@@ -297,12 +297,7 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=(), gist=None):
     tasks = view["tasks"]
     state = states(rows, view)
     tree = rollup(tasks, state)
-    open_q, after, forgot = {}, questions.answered_before(qs), questions.forgotten(rows)
-    for q in sorted(qs, key=lambda q: G.stamp(q["at"])):
-        if not q["settled"]:
-            open_q.setdefault(q["ask"], []).append({"id": q["id"], "deliver": q["deliver"], "n": q["n"], "kind": q["kind"],
-                                                    "severity": q["severity"], "text": q["text"], "since": q["since"], "at": q["at"],
-                                                    "after": after.get(q["id"]), "forgot": forgot.get(q["id"])})
+    open_q = _open_questions(rows, qs)
     goals = G.project(rows)
     owner = assign(tasks, G.links(rows, goals))
     # 目標の木に出す割り振り: 割り振った目標の一番上が開いている物だけ。一番上が閉じた目標のタスクは木が出ないので、結ばれていない
@@ -313,6 +308,38 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=(), gist=None):
     files = files_of(rows)
     asks = _Asks(view, state, tree, open_q, files, placed, {i: areas[a]["title"] for i, a in area_of.items()})
     newest = lambda i: -(tasks[i].get("updated") or 0)
+    grouped = _grouped(tasks, tree, placed, area_of, asks, newest)
+    by_area = _by_area(areas, grouped, _last_done(tasks, tree, area_of), asks, tree)
+    tops = sorted((g for g in goals.values() if g["status"] in G.OPEN and not g["parent"]), key=G.sort_key)
+    due = _due(goals, now)
+    promote = _promote(goals, owner, asks)
+    tracking = [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.AI]
+    done = _done(tasks, tree, goals, asks)
+    inbox = _inbox(tasks, state, tree, open_q, _groups(tasks, goals, owner, areas, area_of), files, now, gist)
+    return {"schema": SCHEMA, "made": now,
+            "turn": {"asks": [asks.entry(i) for i in sorted((i for i in tasks if state[i] == INPUT_REQUIRED), key=newest)],
+                     "goals": [_goal_entry(goals, g["id"], asks) for g in sorted(due, key=lambda g: (g["due"], G.sort_key(g)))],
+                     "promote": promote},
+            "goals": [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.OWNER],
+            "tracking": {"count": len(tracking), "goals": tracking},
+            "areas": by_area, "unsorted": grouped.get(None, []),
+            "done": {"items": done[:DONE_LIMIT], "total": len(done)}, "inbox": inbox,
+            "inboxes": [{"path": x, "company": ledger.company_of_inbox(x)} for x in inboxes], "notes": list(notes)}
+
+
+def _open_questions(rows, qs):
+    """タスク番号 → 閉じていない持ち主の問いの並び（届いた順。model の docstring の questions の形）。"""
+    open_q, after, forgot = {}, questions.answered_before(qs), questions.forgotten(rows)
+    for q in sorted(qs, key=lambda q: G.stamp(q["at"])):
+        if not q["settled"]:
+            open_q.setdefault(q["ask"], []).append({"id": q["id"], "deliver": q["deliver"], "n": q["n"], "kind": q["kind"],
+                                                    "severity": q["severity"], "text": q["text"], "since": q["since"], "at": q["at"],
+                                                    "after": after.get(q["id"]), "forgot": forgot.get(q["id"])})
+    return open_q
+
+
+def _grouped(tasks, tree, placed, area_of, asks, newest):
+    """領域の id（無ければ None）→ 目標の木に出ない、木の状態が完了・取り消しでないタスクの木の並び（ほかの動いている木の下に入らない物を頭にする）。"""
     live = sorted((i for i in tasks if i not in placed and tree[i][0] not in CLOSED), key=newest)
     under, stack = set(), [k for i in live for k in _below(tasks[i])]
     while stack:   # 動いている結ばれていないタスクの木（_Asks.tree が辿るのと同じ、結ばれていない下のタスク）に入る物。完了したタスクを挟んでも辿る
@@ -324,39 +351,54 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=(), gist=None):
     for i in [i for i in live if i not in under] + live:   # 後ろの live は、互いの下に当たる輪で頭が無いときの逃げ（seen で 1 度だけ）
         if i not in seen:
             grouped.setdefault(area_of.get(i), []).append(asks.tree(i, None, seen))
-    last = {}   # 領域の id → その領域で一番遅く閉じたタスク（木の状態が完了・取り消しの物）
+    return grouped
+
+
+def _last_done(tasks, tree, area_of):
+    """領域の id → その領域で一番遅く閉じたタスク（木の状態が完了・取り消しの物）。"""
+    last = {}
     for i in tasks:
         aid = area_of.get(i)
         if aid and tree[i][0] in CLOSED and (aid not in last or G.stamp(tree[i][2]) > G.stamp(tree[last[aid]][2])):
             last[aid] = i
-    by_area = [{"id": x["id"], "title": x["title"], "summary": x["summary"], "status": x["status"], "asks": grouped.get(x["id"], []),
-                "last_done": {**asks.entry(last[x["id"]]), "at": tree[last[x["id"]]][2]} if x["id"] in last else None}
-               for x in sorted(areas.values(), key=A.sort_key) if x["id"] in grouped or x["status"] == A.ACTIVE]
-    tops = sorted((g for g in goals.values() if g["status"] in G.OPEN and not g["parent"]), key=G.sort_key)
+    return last
+
+
+def _by_area(areas, grouped, last, asks, tree):
+    """領域のセクションの並び（使っている領域は全部、もう使わない領域は頭を持つ物だけ。領域の並びの順）。"""
+    return [{"id": x["id"], "title": x["title"], "summary": x["summary"], "status": x["status"], "asks": grouped.get(x["id"], []),
+             "last_done": {**asks.entry(last[x["id"]]), "at": tree[last[x["id"]]][2]} if x["id"] in last else None}
+            for x in sorted(areas.values(), key=A.sort_key) if x["id"] in grouped or x["status"] == A.ACTIVE]
+
+
+def _due(goals, now):
+    """期限が今日から DUE_DAYS 日以内か過ぎた、開いている持ち主の目標（子の目標も）。"""
     today = datetime.date.fromtimestamp(now)
-    due = [g for g in goals.values() if g["source"] == G.OWNER and g["status"] in G.OPEN
-           and _day(g["due"]) is not None and (_day(g["due"]) - today).days <= DUE_DAYS]
+    return [g for g in goals.values() if g["source"] == G.OWNER and g["status"] in G.OPEN
+            and _day(g["due"]) is not None and (_day(g["due"]) - today).days <= DUE_DAYS]
+
+
+def _promote(goals, owner, asks):
+    """目標に上げる候補（source ai の開いている目標で、割り振ったタスクが PROMOTE_MIN 件以上。count に件数）。"""
     count = {}
     for gid in owner.values():
         count[gid] = count.get(gid, 0) + 1
-    promote = [{**_goal_entry(goals, g["id"], asks), "count": count.get(g["id"], 0)}
-               for g in sorted(goals.values(), key=G.sort_key)
-               if g["source"] == G.AI and g["status"] in G.OPEN and count.get(g["id"], 0) >= PROMOTE_MIN]
-    tracking = [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.AI]
+    return [{**_goal_entry(goals, g["id"], asks), "count": count.get(g["id"], 0)}
+            for g in sorted(goals.values(), key=G.sort_key)
+            if g["source"] == G.AI and g["status"] in G.OPEN and count.get(g["id"], 0) >= PROMOTE_MIN]
+
+
+def _done(tasks, tree, goals, asks):
+    """「完了」の並び: 木の状態が完了・取り消しのタスクと、閉じた目標。新しい順（切る前の全件）。"""
     done = [{"type": "ask", **asks.entry(i), "at": tree[i][2]} for i in tasks if tree[i][0] in CLOSED]
     done += [{"type": "goal", "id": g["id"], "title": g["title"], "source": g["source"], "status": g["status"], "parent": g["parent"],
               "due": g["due"], "closed": g["closed"], "at": g["closed"]} for g in goals.values() if g["status"] in G.CLOSED]
     done.sort(key=lambda x: -G.stamp(x["at"]))
+    return done
+
+
+def _groups(tasks, goals, owner, areas, area_of):
+    """タスク番号 → お知らせの束ねの題（無ければ None）。"""
     # お知らせの束ね: 目標に結んだタスクはその目標の一番上の題、ほかは領域の題（閉じた目標でも、終わった仕事の束ねには目標の題を使う）
     group = {i: goals[G.top_of(goals, g)]["title"] for i, g in owner.items() if G.top_of(goals, g) in goals}
-    group = {i: group.get(i) or (areas[a]["title"] if (a := area_of.get(i)) in areas else None) for i in tasks}
-    inbox = _inbox(tasks, state, tree, open_q, group, files, now, gist)
-    return {"schema": SCHEMA, "made": now,
-            "turn": {"asks": [asks.entry(i) for i in sorted((i for i in tasks if state[i] == INPUT_REQUIRED), key=newest)],
-                     "goals": [_goal_entry(goals, g["id"], asks) for g in sorted(due, key=lambda g: (g["due"], G.sort_key(g)))],
-                     "promote": promote},
-            "goals": [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.OWNER],
-            "tracking": {"count": len(tracking), "goals": tracking},
-            "areas": by_area, "unsorted": grouped.get(None, []),
-            "done": {"items": done[:DONE_LIMIT], "total": len(done)}, "inbox": inbox,
-            "inboxes": [{"path": x, "company": ledger.company_of_inbox(x)} for x in inboxes], "notes": list(notes)}
+    return {i: group.get(i) or (areas[a]["title"] if (a := area_of.get(i)) in areas else None) for i in tasks}

@@ -151,25 +151,36 @@ def revive(dept, accounts_, ports, sessions_=None, source=None):
         full = entry["sessionId"]
         dept = {**dept, "attrs": {**dept["attrs"], "session": full, "job": chat.attach_id(entry), "account": account}}
     acc = account_of(dept, accounts_)
+    sid = _attach_id(dept, full, sessions_)
+    command = chat.attach_command(acc.command if acc else None, sid)
+    dept, pane, why = _shell_pane(dept, accounts_, ports, source)
+    if pane is None:
+        return None, f"部署の会話を戻せなかった（{why}）。部署の作業場のペインで {command} を打って戻す"
+    got = launch.attach({"account": {"command": acc.command if acc else chat.COMMAND}}, pane, sid, ports.term)
+    if got["status"] != "attached":
+        return None, f"部署の会話を戻せなかった（{got['detail']}）。部署のペイン {pane} で {command} を打って戻す"
+    if _came_back(pane, ports):
+        said = f"部署の窓に会話が居なかったので、ペイン {pane} で {command} を打って戻した"
+        if found:
+            said += _mark_back(dept, ports, source)
+        return pane, said
+    return None, _not_back(pane, command, ports)
+
+
+def _attach_id(dept, full, sessions_):
+    """attach に打つ会話の id。"""
     entry = next((x for items in (sessions_ or {}).values() for x in items if x.get("sessionId") == full), None)
     # attach は短い id で打つ（部署を立てるときと同じ）。一覧に無ければ属性の短い id（company.job。/clear で会話の id が変わっても
     # 変わらない）
-    sid = chat.attach_id(entry, full) if entry or not dept["attrs"].get("job") else dept["attrs"]["job"]
-    command = chat.attach_command(acc.command if acc else None, sid)
+    return chat.attach_id(entry, full) if entry or not dept["attrs"].get("job") else dept["attrs"]["job"]
+
+
+def _shell_pane(dept, accounts_, ports, source):
+    """attach を打つ、前にシェルが居る部署のペイン。(部署〔作業場を開き直したらペインを差し替えた物〕, ペインか None, 無いときの訳)。"""
     try:
         if not dept["panes"] and source:
             # ペインを閉じると部署の作業場も閉じる。開き直し、新しいペインのシェルで attach を打つ
-            fresh, ws = provision.reopen(source, dept["path"], dept["attrs"].get("name") or os.path.basename(dept["path"]), ports.term)
-            if fresh:
-                dept = {**dept, "panes": [{"pane_id": fresh, "agent": None}]}
-                # 開き直したペインにも、部署の名前・表示名・札を --sync と同じに付ける。開き直した作業場は新しいので、印も付け直す
-                sync.apply([sync.op(fresh, dept["attrs"], len(accounts_) > 1)], ports.term)
-                if ws:
-                    sync.apply_workspaces([sync.kind_op(ws, dept.get("seat"))], ports.term)
-                for _ in range(REVIVE_LOOKS):
-                    if ports.term.shell_in_front(fresh):
-                        break
-                    ports.pause()
+            dept = _reopen(dept, accounts_, ports, source)
         pane = next((p["pane_id"] for p in dept["panes"] if ports.term.shell_in_front(p["pane_id"])), None)
         if pane is None:
             # 止まった attach が窓の前に残っていれば Ctrl+Z（2.1.302 からは続けて Esc）でシェルに戻し、シェルに戻るのを見る
@@ -178,15 +189,29 @@ def revive(dept, accounts_, ports, sessions_=None, source=None):
                     pane = p["pane_id"]
                     break
     except term.Error as e:
-        pane = None
-        why = str(e)
-    else:
-        why = f"部署の作業場が {term.NAME} に開いていない" if not dept["panes"] else "部署のペインの前にシェルが居ない"
-    if pane is None:
-        return None, f"部署の会話を戻せなかった（{why}）。部署の作業場のペインで {command} を打って戻す"
-    got = launch.attach({"account": {"command": acc.command if acc else chat.COMMAND}}, pane, sid, ports.term)
-    if got["status"] != "attached":
-        return None, f"部署の会話を戻せなかった（{got['detail']}）。部署のペイン {pane} で {command} を打って戻す"
+        return dept, None, str(e)
+    why = f"部署の作業場が {term.NAME} に開いていない" if not dept["panes"] else "部署のペインの前にシェルが居ない"
+    return dept, pane, why
+
+
+def _reopen(dept, accounts_, ports, source):
+    """閉じた部署の作業場を開き直し、新しいペインに名前と札を付けて、シェルが前に出るのを待つ。開けば、ペインを差し替えた部署を返す。"""
+    fresh, ws = provision.reopen(source, dept["path"], dept["attrs"].get("name") or os.path.basename(dept["path"]), ports.term)
+    if fresh:
+        dept = {**dept, "panes": [{"pane_id": fresh, "agent": None}]}
+        # 開き直したペインにも、部署の名前・表示名・札を --sync と同じに付ける。開き直した作業場は新しいので、印も付け直す
+        sync.apply([sync.op(fresh, dept["attrs"], len(accounts_) > 1)], ports.term)
+        if ws:
+            sync.apply_workspaces([sync.kind_op(ws, dept.get("seat"))], ports.term)
+        for _ in range(REVIVE_LOOKS):
+            if ports.term.shell_in_front(fresh):
+                break
+            ports.pause()
+    return dept
+
+
+def _came_back(pane, ports):
+    """attach を打った後、窓に会話が戻ったか（REVIVE_LOOKS 回まで、ports.pause ごとに見る）。"""
     for look in range(REVIVE_LOOKS):
         ports.pause()
         try:
@@ -196,16 +221,23 @@ def revive(dept, accounts_, ports, sessions_=None, source=None):
         except term.Error:
             alive = False
         if alive:
-            said = f"部署の窓に会話が居なかったので、ペイン {pane} で {command} を打って戻した"
-            if found:
-                # 会話の一覧から選んだ会話が窓に戻ったのを見てから、属性に書き戻す（外れた会話を属性に残さない）
-                try:
-                    provision.mark(dept["path"], source or gitx.root_of(ports.git.common_dir(dept["path"])),
-                                   {k: dept["attrs"][k] for k in ("session", "job", "account")}, ports.git)
-                    said += "（属性に会話の id が無かったので、会話の一覧の部署の場所の会話で戻し、属性に書き戻した）"
-                except (gitx.GitError, OSError) as e:
-                    said += f"（会話の一覧の部署の場所の会話で戻したが、属性に書き戻せなかった: {e}）"
-            return pane, said
+            return True
+    return False
+
+
+def _mark_back(dept, ports, source):
+    """会話の一覧から選んで戻した会話を部署の属性に書き戻し、言葉に足す一言を返す。"""
+    # 会話の一覧から選んだ会話が窓に戻ったのを見てから、属性に書き戻す（外れた会話を属性に残さない）
+    try:
+        provision.mark(dept["path"], source or gitx.root_of(ports.git.common_dir(dept["path"])),
+                       {k: dept["attrs"][k] for k in ("session", "job", "account")}, ports.git)
+        return "（属性に会話の id が無かったので、会話の一覧の部署の場所の会話で戻し、属性に書き戻した）"
+    except (gitx.GitError, OSError) as e:
+        return f"（会話の一覧の部署の場所の会話で戻したが、属性に書き戻せなかった: {e}）"
+
+
+def _not_back(pane, command, ports):
+    """attach を打っても窓に会話が戻らなかったときの言葉（端末に貼り付けの印が残っていれば、その直し方）。"""
     try:
         screen = ports.term.read(pane, 6)
     except term.Error:
@@ -213,9 +245,9 @@ def revive(dept, accounts_, ports, sessions_=None, source=None):
     if "00~" in screen:
         # attach の画面を強く終わらせると、窓の端末に貼り付けの印（ESC[200~）が残り、打ったコマンドの前後に 00~ と 01~ が付いて
         # 届く（まっさらな環境での 7 回目の試しの 4。macOS で見た）。dispatch の打つ字も同じ道を通るので、ここでは直せない
-        return None, (f"ペイン {pane} の端末に貼り付けの印が残っていて、{command} が崩れて届いた（画面に 00~ が出ている）。"
-                      f"部署の窓で reset を打って端末を戻してから、--ask を打ち直す")
-    return None, f"ペイン {pane} で {command} を打ったが、窓に会話が戻らない（画面を見て、会話が戻ったら --ask を打ち直す）"
+        return (f"ペイン {pane} の端末に貼り付けの印が残っていて、{command} が崩れて届いた（画面に 00~ が出ている）。"
+                f"部署の窓で reset を打って端末を戻してから、--ask を打ち直す")
+    return f"ペイン {pane} で {command} を打ったが、窓に会話が戻らない（画面を見て、会話が戻ったら --ask を打ち直す）"
 
 
 def dept_talk(dept, items):
