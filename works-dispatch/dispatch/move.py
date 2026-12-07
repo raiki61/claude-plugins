@@ -176,91 +176,148 @@ def _gone(held, token, ports):
 def _once(a, ports, cwd, task, token):
     """--move を 1 度見る。終了の値か、待つなら {"until": 次に見直す Unix 時刻, "token": 待ちの印の字}。token は待った後の見直しなら
     前に書いた待ちの印の字（初めは None）。"""
-    common = ports.git.common_dir(cwd)
-    try:
-        cfg, accounts_, sessions_, _, companies, settings, notes = roster.survey(a.config, ports)
-        target = deliver.find_target(companies, gitx.root_of(common) if common else None, a.move)
-    except term.Error as e:
-        if token:
-            raise   # 待っている間は、move が見直しを先へ延ばす
-        print(f"止めた: {term.NAME} を読めない（{e}）")
-        return 1
-    except deliver.DeliverError as e:
-        if token:
-            raise
-        print(f"止めた: {e}")
-        return 2
-    company, dept = target["company"], target["department"]
-    if dept is None and token:
-        print(f"待つのをやめた: 「{a.move}」という部署も窓口も無くなった")
-        return 0
-    if dept is None:
-        print("\n".join(notes + [f"止めた: 「{a.move}」という部署も窓口も無い（起動し直すのは立っている部署か、--desk で名付けた窓口）"]))
-        return 2
-    if token and dept["attrs"].get(wake.LIMIT_HOLD) != token:
-        print(f"待つのをやめた: {a.move} の待ちの印（company.{wake.LIMIT_HOLD}）が替わった（会話のターンが誤りなく終わったか、起動し直したか、"
-              "後から止まった回の --move が待ちを引き継いだ）")
-        return 0
+    run = _Once(a, ports, cwd, task, token)
+    done = run.find()
+    if done is not None:
+        return done
     if a.if_changed:
-        return _restart(a, ports, task, cfg, sessions_, company, dept, settings, notes)
-    if cfg is None:
-        if token:
-            raise RuntimeError("dispatch の設定を読めない")   # 待っている間は、move が見直しを先へ延ばす
-        print("\n".join(notes + ["止めた: 起動し直すには、読める dispatch の設定が要る（アカウントと使用率の上限を読む）"]))
-        return 2
-    own = _own_changes(a)
-    if own and dept.get("head_office"):
-        print("\n".join(notes + [f"止めた: {a.move} は本社の窓口。窓口は会社の形の役の model・effort で起動する"
-                                 "（--model・--effort は部署だけの値で、部署にだけ渡す）"]))
-        return 2
-    if own and not a.account and dept["attrs"].get("account"):
-        # 名指さなければ、ほかのアカウントへ移さず、同じアカウントのまま起動し直す（--account に今のアカウントを名指したのと同じ）
-        a = argparse.Namespace(**{**vars(a), "account": dept["attrs"]["account"]})
-    attrs = dept["attrs"]
-    old = attrs.get("account")
-    names = [x.name for x in cfg.accounts]
-    metered = [x.name for x in cfg.accounts if x.limits]
-    if not a.dry_run:
-        ports.refresh_limits(cfg, metered)
-    ranked = accounts.rank(cfg.accounts, ports.read_limits(cfg.limits_dir, metered), cfg.limit_percent, ports.now(),
-                           accounts.count_running(sessions_), margin_minutes=cfg.hours_margin_minutes,
-                           early_percent=cfg.early_percent, early_reset_hours=cfg.early_reset_hours)
-    mine = next((r for r in ranked if r["name"] == old), None)
-    # 名指しのときだけ使うアカウント（named_only）で動いている会話は、名指しで立ったので、上限と時間帯で外れていなければ使える
-    usable = bool(mine and (mine["eligible"] or mine.get("named_ok")) and not mine.get("stale_over"))
-    passing = usable and (mine["known"] or mine.get("stale"))   # 使用率の分かる今のアカウントが上限に届かない: 一時の混み合い
-    if a.if_limited and not a.dry_run and (passing or token and usable):
-        if token:
-            # 待った後も今のアカウントが使える: 同じ会話に続きの知らせを渡す（会話の記憶を残す）
-            return _go_on(ports, accounts_, sessions_, company, dept, mine, notes, token)
-        return _hold(ports, company, dept, ranked, mine, notes, f"アカウント {old} の使用率は上限 {cfg.limit_percent}% に達していない"
-                     "（一時の混み合いと見る）ので移さない", token)
-    if a.if_limited and passing:
-        print("\n".join(notes + [f"移さない: アカウント {old} の使用率は上限 {cfg.limit_percent}% に達していない（一時の混み合いと見る）。"
-                                 f"{WAIT // 60} 分待って、同じ会話に続きの知らせを渡す"]))
-        return 0
-    stuck = _unbranched(dept)
-    if stuck and (a.account or not a.if_limited):   # 待つのは --if-limited で移し先を選ばせたときだけ（名指しは止める前に断る）
-        print("\n".join(notes + [f"止めた: {a.move} は{UNBRANCHED}"]))
-        return 2
-    if a.account:
-        if a.account not in names:
-            print(f"止めた: --account の {a.account} が設定の accounts に無い（{', '.join(names)}）")
+        return _restart(a, ports, task, run.cfg, run.sessions_, run.company, run.dept, run.settings, run.notes)
+    for stage in (run.check_values, run.rank, run.limited_now, run.choose, run.prepare):
+        done = stage()
+        if done is not None:
+            return done
+    return run.relaunch()
+
+
+class _Once:
+    """_once の 1 回の状態（読んだ設定・部署・アカウントの順位・選んだ先）と、その段。段は、続けるなら None、終えるなら終了の値か
+    待ちを返す。a は --model・--effort だけでアカウントを名指さないとき、check_values が今のアカウントを名指した物に替える。
+    dept は prepare が部署だけの値を書いた後の物に替えるが、attrs は替える前の属性のまま持つ。"""
+
+    def __init__(self, a, ports, cwd, task, token):
+        self.a, self.ports, self.cwd, self.task, self.token = a, ports, cwd, task, token
+
+    def find(self):
+        """設定と部署の一覧を読み、--move の名前の部署か窓口を探す。待った後の見直しで待ちの印が替わっていれば 0 で終える。"""
+        a, ports, token = self.a, self.ports, self.token
+        common = ports.git.common_dir(self.cwd)
+        try:
+            cfg, accounts_, sessions_, _, companies, settings, notes = roster.survey(a.config, ports)
+            target = deliver.find_target(companies, gitx.root_of(common) if common else None, a.move)
+        except term.Error as e:
+            if token:
+                raise   # 待っている間は、move が見直しを先へ延ばす
+            print(f"止めた: {term.NAME} を読めない（{e}）")
+            return 1
+        except deliver.DeliverError as e:
+            if token:
+                raise
+            print(f"止めた: {e}")
             return 2
-        chosen = a.account
-        row = next(r for r in ranked if r["name"] == chosen)
+        self.cfg, self.accounts_, self.sessions_, self.settings, self.notes = cfg, accounts_, sessions_, settings, notes
+        self.company, self.dept = company, dept = target["company"], target["department"]
+        if dept is None and token:
+            print(f"待つのをやめた: 「{a.move}」という部署も窓口も無くなった")
+            return 0
+        if dept is None:
+            print("\n".join(notes + [f"止めた: 「{a.move}」という部署も窓口も無い（起動し直すのは立っている部署か、--desk で名付けた窓口）"]))
+            return 2
+        if token and dept["attrs"].get(wake.LIMIT_HOLD) != token:
+            print(f"待つのをやめた: {a.move} の待ちの印（company.{wake.LIMIT_HOLD}）が替わった（会話のターンが誤りなく終わったか、起動し直したか、"
+                  "後から止まった回の --move が待ちを引き継いだ）")
+            return 0
+        return None
+
+    def check_values(self):
+        """設定が読めるかと、--model・--effort（部署だけの値）を渡せるかを見る。"""
+        a, dept, notes = self.a, self.dept, self.notes
+        if self.cfg is None:
+            if self.token:
+                raise RuntimeError("dispatch の設定を読めない")   # 待っている間は、move が見直しを先へ延ばす
+            print("\n".join(notes + ["止めた: 起動し直すには、読める dispatch の設定が要る（アカウントと使用率の上限を読む）"]))
+            return 2
+        self.own = own = _own_changes(a)
+        if own and dept.get("head_office"):
+            print("\n".join(notes + [f"止めた: {a.move} は本社の窓口。窓口は会社の形の役の model・effort で起動する"
+                                     "（--model・--effort は部署だけの値で、部署にだけ渡す）"]))
+            return 2
+        if own and not a.account and dept["attrs"].get("account"):
+            # 名指さなければ、ほかのアカウントへ移さず、同じアカウントのまま起動し直す（--account に今のアカウントを名指したのと同じ）
+            self.a = argparse.Namespace(**{**vars(a), "account": dept["attrs"]["account"]})
+        return None
+
+    def rank(self):
+        """使用率の控えを取り直し、アカウントを順に並べ、今のアカウントが使えるか（usable）・一時の混み合いか（passing）を見る。"""
+        a, ports, cfg = self.a, self.ports, self.cfg
+        self.attrs = self.dept["attrs"]
+        self.old = old = self.attrs.get("account")
+        self.names = [x.name for x in cfg.accounts]
+        metered = [x.name for x in cfg.accounts if x.limits]
+        if not a.dry_run:
+            ports.refresh_limits(cfg, metered)
+        self.ranked = ranked = accounts.rank(cfg.accounts, ports.read_limits(cfg.limits_dir, metered), cfg.limit_percent, ports.now(),
+                                             accounts.count_running(self.sessions_), margin_minutes=cfg.hours_margin_minutes,
+                                             early_percent=cfg.early_percent, early_reset_hours=cfg.early_reset_hours)
+        self.mine = mine = next((r for r in ranked if r["name"] == old), None)
+        # 名指しのときだけ使うアカウント（named_only）で動いている会話は、名指しで立ったので、上限と時間帯で外れていなければ使える
+        self.usable = bool(mine and (mine["eligible"] or mine.get("named_ok")) and not mine.get("stale_over"))
+        self.passing = self.usable and (mine["known"] or mine.get("stale"))   # 使用率の分かる今のアカウントが上限に届かない: 一時の混み合い
+        return None
+
+    def limited_now(self):
+        """--if-limited で、今のアカウントがまだ使える（一時の混み合い・待った後に戻った）なら、移さずに待つか続きの知らせを渡す。"""
+        a, token, passing, old = self.a, self.token, self.passing, self.old
+        if a.if_limited and not a.dry_run and (passing or token and self.usable):
+            if token:
+                # 待った後も今のアカウントが使える: 同じ会話に続きの知らせを渡す（会話の記憶を残す）
+                return _go_on(self.ports, self.accounts_, self.sessions_, self.company, self.dept, self.mine, self.notes, token)
+            return _hold(self.ports, self.company, self.dept, self.ranked, self.mine, self.notes,
+                         f"アカウント {old} の使用率は上限 {self.cfg.limit_percent}% に達していない（一時の混み合いと見る）ので移さない", token)
+        if a.if_limited and passing:
+            print("\n".join(self.notes + [f"移さない: アカウント {old} の使用率は上限 {self.cfg.limit_percent}% に達していない（一時の混み合いと見る）。"
+                                          f"{WAIT // 60} 分待って、同じ会話に続きの知らせを渡す"]))
+            return 0
+        return None
+
+    def choose(self):
+        """移る先のアカウント（chosen）を選ぶ。名指しならそのアカウント、ほかは今のアカウントの次に空いている物。"""
+        a = self.a
+        self.stuck = stuck = _unbranched(self.dept)
+        if stuck and (a.account or not a.if_limited):   # 待つのは --if-limited で移し先を選ばせたときだけ（名指しは止める前に断る）
+            print("\n".join(self.notes + [f"止めた: {a.move} は{UNBRANCHED}"]))
+            return 2
+        done = self._named() if a.account else self._spare()
+        if done is not None:
+            return done
+        if self.chosen == self.old and a.if_limited:
+            print(f"止めた: {a.move} はもうアカウント {self.old} で動いている（--if-limited は使用上限で移すので、今のアカウントを名指さない）")
+            return 2
+        return None
+
+    def _named(self):
+        """--account で名指したアカウントを、設定に在り、上限か時間帯の外でなければ選ぶ。"""
+        a, notes = self.a, self.notes
+        if a.account not in self.names:
+            print(f"止めた: --account の {a.account} が設定の accounts に無い（{', '.join(self.names)}）")
+            return 2
+        self.chosen = chosen = a.account
+        row = next(r for r in self.ranked if r["name"] == chosen)
         # 上限か時間帯の外のアカウントは名指しても使わない。前の会話を止める前に止める（止めた後では起動できず、部署が空になる）
         if not (row["eligible"] or row.get("named_ok")):
             print("\n".join(notes + [f"止めた: アカウント {chosen} は、{row['reason']}"
                                      + ("（時間帯の外では要求が断られる）" if row["shut"] else "（使用率が上限のアカウントでは起動しない）")]))
             return 2
-    else:
+        return None
+
+    def _spare(self):
+        """今のアカウントのほかで、使える物を順位の順に選ぶ。無ければ、--if-limited は待ち、ほかは止める。"""
+        a, old, stuck, notes = self.a, self.old, self.stuck, self.notes
         # ブランチの決まらない部署は移さずに待つ（今のアカウントが使えるようになれば、同じ会話に続きの知らせを渡す）
-        chosen = None if stuck else next((r["name"] for r in ranked if r["name"] != old and r["eligible"]), None)
+        self.chosen = chosen = None if stuck else next((r["name"] for r in self.ranked if r["name"] != old and r["eligible"]), None)
         none = UNBRANCHED if stuck else (f"移れるアカウントが無い（{old or '-'} のほかに、使用率が上限に届かず、"
                                          "使える時間帯の中のアカウントが無い）")
         if chosen is None and a.if_limited and not a.dry_run:
-            return _hold(ports, company, dept, ranked, mine, notes, none, token)
+            return _hold(self.ports, self.company, self.dept, self.ranked, self.mine, notes, none, self.token)
         if chosen is None and a.if_limited:
             print("\n".join(notes + [f"待つ: {none}。"
                                      "待って見直し、ほかのアカウントが空けば移し、今のアカウントが使えれば同じ会話に続きの知らせを渡す"]))
@@ -268,47 +325,55 @@ def _once(a, ports, cwd, task, token):
         if chosen is None:
             print("\n".join(notes + [f"止めた: 移れるアカウントが無い（{old or '-'} のほかに、使用率が上限に届かず、使える時間帯の中のアカウントが無い）"]))
             return 2
-    if chosen == old and a.if_limited:
-        print(f"止めた: {a.move} はもうアカウント {old} で動いている（--if-limited は使用上限で移すので、今のアカウントを名指さない）")
-        return 2
-    if own and not token:
-        # 部署だけの値は、止める訳（ブランチの無い部署・名指したアカウントが無いか使えない）を全部見た後に書く。止めたのに値だけが
-        # 残ると、後で待ち受けが頼まれていない起動し直しをする
-        dept = _set_own(a, ports, company, dept, own, notes)
-    head = bool(dept.get("head_office"))
-    where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
-    why = ((CLOSED if mine and mine["shut"] else LIMITED) if a.if_limited else (OWN if own else SAME) if chosen == old
-           else "持ち主か窓口が移した")
-    if a.dry_run:
-        to = f"{chosen} のまま" if chosen == old else f"{old or '-'} から {chosen} へ"
-        print("\n".join(notes + [f"{'窓口' if head else '部署'} {where} をアカウント {to}起動し直す（{why}）"]))
-        return 0
-    if token:
-        # 待った後に移す: 待つ間に持ち主が続きを打って会話が動き出したか、窓に打ちかけているなら、止めない（止まった直後に移す
-        # 初めの回と違い、会話はもう止まったままとは限らない）
-        stay = _stay(dept, _pane_of(dept, ports), ports, company, token, notes, where)
-        if stay is not None:
-            return stay
-    # 使用上限で移すときは、起動し直した部署の会話にも待ちの印を付ける。新しい会話の初めのターンも断られうる（移った先も同時の要求の
-    # 超過を返すなど）が、フックは同じ場所で limit_hook.AGAIN 秒の間は走らないので、この処理が 1 度見直す（ターンが誤りなく終われば印が
-    # 外れる）。窓口は見直さない: 新しい窓口の会話は --desk を打つまで属性の会話（company.session）が前の会話のままで、見直しても窓を
-    # 見つけられず、印も外れない（窓口は持ち主の前で動く）
-    watch = f"{os.getpid()}-{int(ports.now())}" if a.if_limited and not head else None
-    try:
-        rc = _relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, notes, cwd, hold=watch)
-    except Exception as e:   # noqa: BLE001
-        if not a.if_limited:
-            raise
-        # 前の会話を止めた後の思わぬ誤りで、止まったまま残さない（フックは AGAIN 秒の間は走らない）
-        print(f"起動し直す途中で誤りが出た（{type(e).__name__}: {e}）")
-        rc = 1
-    if a.if_limited and rc != 0:
-        # 起動できなかった（前の会話へ戻した）か、窓口が今は止められなかった: 止まったまま残さず、待つ
-        return _hold(ports, company, dept, ranked, mine, notes, f"アカウント {chosen} で起動し直せなかった", None)
-    if watch:
-        print(f"{WAIT // 60} 分後に、起動し直した会話が誤りで止まっていないかを見る（ターンが誤りなく終われば見ずにやめる）")
-        return {"until": ports.now() + WAIT, "token": watch, "held": _watched(dept, company)}
-    return rc
+        return None
+
+    def prepare(self):
+        """部署だけの値を書き、ログの why を決める。--dry-run なら起動し直す先を出して 0。"""
+        a, chosen, old, mine, own = self.a, self.chosen, self.old, self.mine, self.own
+        if own and not self.token:
+            # 部署だけの値は、止める訳（ブランチの無い部署・名指したアカウントが無いか使えない）を全部見た後に書く。止めたのに値だけが
+            # 残ると、後で待ち受けが頼まれていない起動し直しをする
+            self.dept = _set_own(a, self.ports, self.company, self.dept, own, self.notes)
+        self.head = head = bool(self.dept.get("head_office"))
+        self.where = where = f"{self.company['name']}/{self.attrs.get('name') or self.dept['branch']}"
+        self.why = why = ((CLOSED if mine and mine["shut"] else LIMITED) if a.if_limited else (OWN if own else SAME) if chosen == old
+                          else "持ち主か窓口が移した")
+        if a.dry_run:
+            to = f"{chosen} のまま" if chosen == old else f"{old or '-'} から {chosen} へ"
+            print("\n".join(self.notes + [f"{'窓口' if head else '部署'} {where} をアカウント {to}起動し直す（{why}）"]))
+            return 0
+        return None
+
+    def relaunch(self):
+        """前の会話を止めて起動し直す。--if-limited で起動できなければ待ち、起動し直した部署は誤りで止まっていないかを後で見る。"""
+        a, ports, token, company, dept, chosen = self.a, self.ports, self.token, self.company, self.dept, self.chosen
+        if token:
+            # 待った後に移す: 待つ間に持ち主が続きを打って会話が動き出したか、窓に打ちかけているなら、止めない（止まった直後に移す
+            # 初めの回と違い、会話はもう止まったままとは限らない）
+            stay = _stay(dept, _pane_of(dept, ports), ports, company, token, self.notes, self.where)
+            if stay is not None:
+                return stay
+        # 使用上限で移すときは、起動し直した部署の会話にも待ちの印を付ける。新しい会話の初めのターンも断られうる（移った先も同時の要求の
+        # 超過を返すなど）が、フックは同じ場所で limit_hook.AGAIN 秒の間は走らないので、この処理が 1 度見直す（ターンが誤りなく終われば印が
+        # 外れる）。窓口は見直さない: 新しい窓口の会話は --desk を打つまで属性の会話（company.session）が前の会話のままで、見直しても窓を
+        # 見つけられず、印も外れない（窓口は持ち主の前で動く）
+        watch = f"{os.getpid()}-{int(ports.now())}" if a.if_limited and not self.head else None
+        try:
+            rc = _relaunch(a, ports, self.task, self.cfg, company, dept, chosen, self.why, self.head, self.settings, self.notes, self.cwd,
+                           hold=watch)
+        except Exception as e:   # noqa: BLE001
+            if not a.if_limited:
+                raise
+            # 前の会話を止めた後の思わぬ誤りで、止まったまま残さない（フックは AGAIN 秒の間は走らない）
+            print(f"起動し直す途中で誤りが出た（{type(e).__name__}: {e}）")
+            rc = 1
+        if a.if_limited and rc != 0:
+            # 起動できなかった（前の会話へ戻した）か、窓口が今は止められなかった: 止まったまま残さず、待つ
+            return _hold(ports, company, dept, self.ranked, self.mine, self.notes, f"アカウント {chosen} で起動し直せなかった", None)
+        if watch:
+            print(f"{WAIT // 60} 分後に、起動し直した会話が誤りで止まっていないかを見る（ターンが誤りなく終われば見ずにやめる）")
+            return {"until": ports.now() + WAIT, "token": watch, "held": _watched(dept, company)}
+        return rc
 
 
 def _own_changes(a):

@@ -48,155 +48,216 @@ STOP_LOOKS = 20
 def retire(a, ports, cwd, rows, reasons, task=None):
     """--retire。rows は cleans._department_rows、reasons は cleans.DEPT_REASONS。task は deptstart._task（部署を立てる道。
     渡せば、per-ask の受け持ちの素の名前の部署の順番待ちをタスクごとの部署へ回す。spread）。終了の値（2 は確かめで断った）。"""
-    common = ports.git.common_dir(cwd)
-    try:
-        cfg, _, _, _, companies, _, notes = roster.survey(a.config, ports)
-        target = deliver.find_target(companies, gitx.root_of(common) if common else None, a.retire)
-    except term.Error as e:
-        print(f"止めた: {term.NAME} を読めない（{e}）")
-        return 1
-    except deliver.DeliverError as e:
-        print(f"止めた: {e}")
-        return 2
-    company, dept = target["company"], target["department"]
-    if dept is None or dept.get("head_office"):
-        print("\n".join(notes + [f"止めた: 「{a.retire}」という部署が無い（畳むのは --task が立てた畳む部署。窓口は畳まない）"]))
-        return 2
-    if cfg is None:
-        print("\n".join(notes + ["止めた: 畳むには、読める dispatch の設定が要る（会話を止めるアカウントを読む）"]))
-        return 2
-    attrs, path = dept["attrs"], dept["path"]
-    where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
-    repo = config.repo_at(cfg, company["root"], ports.origin)
-    inbox = deliver.inbox_of(ports.git.common_dir(company["root"]))
+    run = _Retire(a, ports, cwd, rows, reasons, task)
+    for stage in (run.find, run.spread_queue, run.check, run.stop, run.recheck):
+        done = stage()
+        if done is not None:
+            return done
+    return run.clean_up()
 
-    def row(assume_stopped=()):
-        got = rows(cfg, repo, ports, ports.places(repo), notes, assume_stopped)
-        return next((r for r in got if os.path.realpath(r["path"]) == os.path.realpath(path)), None)
 
-    def kept(why, code=1):
+class _Retire:
+    """retire の 1 回の状態（畳む部署・部署の行・残す訳の見立て）と、その段。段は、続けるなら None、終えるなら終了の値を返す。
+    r は今の部署の行、before は会話を止めた後の見立ての行。parked・merged・held は止める前に見た、畳んでよい訳（retire の 2）。"""
+
+    def __init__(self, a, ports, cwd, rows, reasons, task):
+        self.a, self.ports, self.cwd, self.rows, self.reasons, self.task = a, ports, cwd, rows, reasons, task
+        self.parked = None   # 入れずに origin に残したブランチ（メインブランチに入っていないが、origin に同じ先頭が在る）
+        self.merged = []   # 先頭を含むマージ済みの PR（endings.merged_into。ほかの部署のブランチへ squash で入った部署の成果の在りか）
+        self.held = None   # 部署の先頭を持つ手元のほかのブランチ（控え）
+
+    def find(self):
+        """畳む部署を名前で探す（窓口と、設定の読めないときは断る）。"""
+        a, ports = self.a, self.ports
+        common = ports.git.common_dir(self.cwd)
         try:
-            provision.mark(path, company["root"], {wake.RETIRE_KEPT: why}, ports.git)
+            cfg, _, _, _, companies, _, notes = roster.survey(a.config, ports)
+            target = deliver.find_target(companies, gitx.root_of(common) if common else None, a.retire)
+        except term.Error as e:
+            print(f"止めた: {term.NAME} を読めない（{e}）")
+            return 1
+        except deliver.DeliverError as e:
+            print(f"止めた: {e}")
+            return 2
+        company, dept = target["company"], target["department"]
+        if dept is None or dept.get("head_office"):
+            print("\n".join(notes + [f"止めた: 「{a.retire}」という部署が無い（畳むのは --task が立てた畳む部署。窓口は畳まない）"]))
+            return 2
+        if cfg is None:
+            print("\n".join(notes + ["止めた: 畳むには、読める dispatch の設定が要る（会話を止めるアカウントを読む）"]))
+            return 2
+        self.cfg, self.notes, self.company, self.dept = cfg, notes, company, dept
+        attrs = self.attrs = dept["attrs"]
+        self.path = dept["path"]
+        self.where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
+        self.repo = config.repo_at(cfg, company["root"], ports.origin)
+        self.inbox = deliver.inbox_of(ports.git.common_dir(company["root"]))
+        return None
+
+    def row(self, assume_stopped=()):
+        """部署の行（rows の並びのうち、この部署の作業場の物）。無ければ None。"""
+        got = self.rows(self.cfg, self.repo, self.ports, self.ports.places(self.repo), self.notes, assume_stopped)
+        return next((r for r in got if os.path.realpath(r["path"]) == os.path.realpath(self.path)), None)
+
+    def kept(self, why, code=1):
+        """残した訳を属性 company.retire-kept とログに書いて出す。code。"""
+        try:
+            provision.mark(self.path, self.company["root"], {wake.RETIRE_KEPT: why}, self.ports.git)
         except (gitx.GitError, OSError):
             pass   # 属性に書けなくても、ログと出力には残す
-        deliver.log(inbox, {"kind": "retired", "at": ports.now(), "name": attrs.get("name"), "path": path, "status": "kept",
-                            "detail": why})
-        print("\n".join(notes + [f"部署 {where} は残した（{why}）"]))
+        deliver.log(self.inbox, {"kind": "retired", "at": self.ports.now(), "name": self.attrs.get("name"), "path": self.path,
+                                 "status": "kept", "detail": why})
+        print("\n".join(self.notes + [f"部署 {self.where} は残した（{why}）"]))
         return code
 
-    def gone():
-        print("\n".join(notes + [f"部署 {where} はもう無い（作業場 {path} が消えている。同じ部署を畳むほかの回が先に畳んだか、"
-                                  "手で消した。ほかの回が畳んだなら、ログの retired の行に残る）"]))
+    def gone(self):
+        """作業場がもう無い。0。"""
+        print("\n".join(self.notes + [f"部署 {self.where} はもう無い（作業場 {self.path} が消えている。同じ部署を畳むほかの回が先に畳んだか、"
+                                       "手で消した。ほかの回が畳んだなら、ログの retired の行に残る）"]))
         return 0
 
-    duty = deliver.stray_duty(company, dept)
-    if duty and task is not None and os.path.isdir(path):
-        place = ports.git.git_dir(path)
-        if place:
-            spread(a, ports, company, duty, wake.queued(inbox, place), task)
-    # 会話の id。長い id（company.session）が無い部署は短い id（company.job）で見分ける（clean.departments）
-    talk = [attrs.get("session") or attrs.get("job")] if attrs.get("session") or attrs.get("job") else []
-    try:
-        r, before = row(), row(talk)   # before は、会話を止めた後の見立て
-    except term.Error as e:
-        return kept(f"worktree を読めない: {e}")
-    ask = attrs.get("ask")
-    if (r is None or before is None) and not os.path.isdir(path):
-        return gone()
-    if r is None or before is None:
-        return kept("片付けの候補にならない（会話の属性 company.session も company.job も無いか、会話の一覧を読めない）", 2)
-    if ask and attrs.get("delivered") != ask:
-        return kept(f"結果報告していないタスク（タスク番号 {ask}）が在る", 2)
-    parked = None   # 入れずに origin に残したブランチ（メインブランチに入っていないが、origin に同じ先頭が在る）
-    merged = []   # 先頭を含むマージ済みの PR（endings.merged_into。ほかの部署のブランチへ squash で入った部署の成果の在りか）
-    held = kept_here(before, ports)   # 部署の先頭を持つ手元のほかのブランチ（控え）
-    if held or before["reason"] == "waiting":
-        pass   # 回答待ちだけが残す訳なら畳む（返事は受信箱に届き、--todo で追える。--clean の一覧と --done は残す）
-    elif before["reason"] == "not_merged":
-        merged = endings.merged_into(path, attrs, ports.git, ports.gh)
-        parked, why = on_origin(before, ports.git, merged)
-        if not parked:
-            return kept(why, 2)
-    elif not before["removable"]:
-        return kept(reasons[before["reason"]], 2)
-
-    def queued():
+    def queued(self):
         """順番待ちにタスクが在るか。作業場がもう無ければ None（同じ部署を畳む回が 2 つ重なり、先の回が消した。2026-10-30 に
         guided-resolver で、--done の後の裏の --retire が git_dir の None で落ちた。タスク番号 bc8c0b）。"""
-        place = ports.git.git_dir(path)
-        return None if place is None and not os.path.isdir(path) else bool(wake.queued(inbox, place or path))
+        place = self.ports.git.git_dir(self.path)
+        return None if place is None and not os.path.isdir(self.path) else bool(wake.queued(self.inbox, place or self.path))
 
-    waiting = queued()
-    if waiting is None:
-        return gone()
-    if waiting:
-        return kept("順番待ちにタスクが在る（待ち受けが渡す次のタスクを済ませてから畳む）", 2)
-    if r["reason"] == "running":
-        for pane in dept["panes"]:
-            if not launch.to_shell(pane["pane_id"], ports.term, ports.pause):
-                return kept(f"窓 {pane['pane_id']} をシェルに戻せない（窓の前で動いている物を手で閉じてから --retire を打ち直す）")
-        ok, said = ports.stop_session(r["config_dir"], r["session"])
+    def spread_queue(self):
+        """per-ask の受け持ちの素の名前で立った部署なら、順番待ちをタスクごとの部署へ回す（retire の 1a）。"""
+        duty = deliver.stray_duty(self.company, self.dept)
+        if duty and self.task is not None and os.path.isdir(self.path):
+            place = self.ports.git.git_dir(self.path)
+            if place:
+                spread(self.a, self.ports, self.company, duty, wake.queued(self.inbox, place), self.task)
+        return None
+
+    def check(self):
+        """止める前に確かめる（retire の 2）。部署の行と止めた後の見立てを読み、残す訳が在れば残す。"""
+        attrs = self.attrs
+        # 会話の id。長い id（company.session）が無い部署は短い id（company.job）で見分ける（clean.departments）
+        self.talk = [attrs.get("session") or attrs.get("job")] if attrs.get("session") or attrs.get("job") else []
+        try:
+            self.r, self.before = r, before = self.row(), self.row(self.talk)   # before は、会話を止めた後の見立て
+        except term.Error as e:
+            return self.kept(f"worktree を読めない: {e}")
+        ask = attrs.get("ask")
+        if (r is None or before is None) and not os.path.isdir(self.path):
+            return self.gone()
+        if r is None or before is None:
+            return self.kept("片付けの候補にならない（会話の属性 company.session も company.job も無いか、会話の一覧を読めない）", 2)
+        if ask and attrs.get("delivered") != ask:
+            return self.kept(f"結果報告していないタスク（タスク番号 {ask}）が在る", 2)
+        done = self._reason_ok(before)
+        if done is not None:
+            return done
+        waiting = self.queued()
+        if waiting is None:
+            return self.gone()
+        if waiting:
+            return self.kept("順番待ちにタスクが在る（待ち受けが渡す次のタスクを済ませてから畳む）", 2)
+        return None
+
+    def _reason_ok(self, before):
+        """止めた後の見立ての残す訳が、畳んでよい物か（控え・回答待ち・origin に残したブランチ）。残すなら終了の値、畳めるなら None。"""
+        self.held = kept_here(before, self.ports)
+        if self.held or before["reason"] == "waiting":
+            pass   # 回答待ちだけが残す訳なら畳む（返事は受信箱に届き、--todo で追える。--clean の一覧と --done は残す）
+        elif before["reason"] == "not_merged":
+            self.merged = endings.merged_into(self.path, self.attrs, self.ports.git, self.ports.gh)
+            self.parked, why = on_origin(before, self.ports.git, self.merged)
+            if not self.parked:
+                return self.kept(why, 2)
+        elif not before["removable"]:
+            return self.kept(self.reasons[before["reason"]], 2)
+        return None
+
+    def stop(self):
+        """会話が動いていれば、窓をシェルに戻して止め、止まったのを読み戻し、止めた後の行をもう一度確かめる（retire の 3）。"""
+        if self.r["reason"] != "running":
+            return None
+        for pane in self.dept["panes"]:
+            if not launch.to_shell(pane["pane_id"], self.ports.term, self.ports.pause):
+                return self.kept(f"窓 {pane['pane_id']} をシェルに戻せない（窓の前で動いている物を手で閉じてから --retire を打ち直す）")
+        ok, said = self.ports.stop_session(self.r["config_dir"], self.r["session"])
         if not ok:
-            return kept(f"会話 {r['session']} を止められない（{said}）")
+            return self.kept(f"会話 {self.r['session']} を止められない（{said}）")
+        done = self._wait_stopped()
+        if done is not None:
+            return done
+        r, before = self.r, self.before
+        if r is None:
+            return self.kept("会話を止めた後、片付けの候補に見えない")
+        waiting = self.queued()
+        if waiting is None:
+            return self.gone()
+        if waiting:
+            return self.kept("会話を止めたが、止める間に順番待ちにタスクが積まれた（部署の会話を起動し直すまで渡らない。--tree の部署の行に件数が出る）")
+        same = r["pr_head"] == before["pr_head"] and r["branch"] == before["branch"]
+        if (not r["removable"] and r["reason"] != "waiting" and not (self.parked and r["reason"] == "not_merged" and same)
+                and not (self.held and same)):
+            return self.kept(f"会話を止めたが、{self.reasons[r['reason']]}")
+        return None
+
+    def _wait_stopped(self):
+        """止めた会話の行を、止まるまで STOP_LOOKS 回まで読み戻す（self.r を書き替える）。読めなければ残して終了の値、ほかは None。"""
         for _ in range(STOP_LOOKS):
             try:
-                r = row()
+                self.r = self.row()
             except term.Error as e:
-                return kept(f"会話を止めた後に worktree を読めない: {e}")
-            if r is None or r["reason"] != "running":
+                return self.kept(f"会話を止めた後に worktree を読めない: {e}")
+            if self.r is None or self.r["reason"] != "running":
                 break
-            if not r.get("pid"):
+            if not self.r.get("pid"):
                 # 一覧に処理の番号が無い: 動く処理は無く、記録の state だけが working のまま残った（2026-10-19、2.1.303。予約した
                 # 繰り返しの仕事〔session_cron〕を残して終わった会話は、claude stop の後も working と出続け、7 回残された）
                 try:
-                    r = row(talk)
+                    self.r = self.row(self.talk)
                 except term.Error as e:
-                    return kept(f"会話を止めた後に worktree を読めない: {e}")
+                    return self.kept(f"会話を止めた後に worktree を読めない: {e}")
                 break
-            ports.pause()
-        if r is None:
-            return kept("会話を止めた後、片付けの候補に見えない")
-        waiting = queued()
-        if waiting is None:
-            return gone()
-        if waiting:
-            return kept("会話を止めたが、止める間に順番待ちにタスクが積まれた（部署の会話を起動し直すまで渡らない。--tree の部署の行に件数が出る）")
-        same = r["pr_head"] == before["pr_head"] and r["branch"] == before["branch"]
-        if (not r["removable"] and r["reason"] != "waiting" and not (parked and r["reason"] == "not_merged" and same)
-                and not (held and same)):
-            return kept(f"会話を止めたが、{reasons[r['reason']]}")
-    if r["removable"] or r["reason"] == "waiting":
-        parked = held = None   # 止める間にメインブランチに入った（か、残す訳が回答待ちだけになった）
-    elif held:
-        # 止める間に控えのブランチを消されていないか・手元の作業が足されていないかを、消す直前に見直す
-        held = kept_here(r, ports)
-        if not held:
-            return kept(f"会話を止めたが、{reasons[r['reason']]}")
-    elif parked:
-        # 止めるのを待つ間に origin のブランチが書き換わっていないかを、消す直前に問い直す（手元の控えとの比べでは分からない）
-        parked, why = on_origin(r, ports.git, merged)
-        if not parked:
-            return kept(f"会話を止めたが、{why}")
-    main = _main_of(path, ports.git) if parked else None   # 片付けで作業場が消えると、そこでは問えない
-    got = clean.retire(r, repo.source, provision.label(repo, r["branch"]), ports.term, ports.git, chat, ports.account_env)
-    if not got["removed"]:
-        return kept(f"片付けられなかった: {got['detail']}")
-    if r["reason"] == "waiting":
-        note = (f"この部署が頼んだ返事（タスク番号 {'・'.join(r['waiting'])}）は待たずに畳んだ。返事は受信箱に届き、"
-                "--todo で追える")
-        got["detail"] = f"{note}。{got['detail']}" if got["detail"] else note
-    elif held:
-        note = f"部署の先頭 {(r['pr_head'] or '-')[:9]} は手元のブランチ {'・'.join(held)} に残した（部署のブランチ {r['branch'] or '-'} だけを消した）"
-        got["detail"] = f"{note}。{got['detail']}" if got["detail"] else note
-    elif parked:
-        note = (f"ブランチ {parked} はメインブランチに入れずに origin に残した" if parked == r["branch"]
-                else f"部署の先頭は origin の {parked} に入っている（"
-                + ("手元の控えが古かった）" if parked == main else "メインブランチへはまだ）"))
-        got["detail"] = f"{note}。{got['detail']}" if got["detail"] else note
-    deliver.log(inbox, {"kind": "retired", "at": ports.now(), "name": attrs.get("name"), "path": path, "status": "done",
-                        "detail": got["detail"]})
-    print("\n".join(notes + [f"部署 {where} を畳んだ" + (f"（{got['detail']}）" if got["detail"] else "")]))
-    return 0
+            self.ports.pause()
+        return None
+
+    def recheck(self):
+        """消す直前に、畳んでよい訳（控え・origin に残したブランチ）をもう一度見る。"""
+        r = self.r
+        if r["removable"] or r["reason"] == "waiting":
+            self.parked = self.held = None   # 止める間にメインブランチに入った（か、残す訳が回答待ちだけになった）
+        elif self.held:
+            # 止める間に控えのブランチを消されていないか・手元の作業が足されていないかを、消す直前に見直す
+            self.held = kept_here(r, self.ports)
+            if not self.held:
+                return self.kept(f"会話を止めたが、{self.reasons[r['reason']]}")
+        elif self.parked:
+            # 止めるのを待つ間に origin のブランチが書き換わっていないかを、消す直前に問い直す（手元の控えとの比べでは分からない）
+            self.parked, why = on_origin(r, self.ports.git, self.merged)
+            if not self.parked:
+                return self.kept(f"会話を止めたが、{why}")
+        return None
+
+    def clean_up(self):
+        """--clean と同じ部品で片付け（retire の 4）、畳んでよいとした訳を添えてログに残す。終了の値。"""
+        r, parked, held, ports = self.r, self.parked, self.held, self.ports
+        main = _main_of(self.path, ports.git) if parked else None   # 片付けで作業場が消えると、そこでは問えない
+        got = clean.retire(r, self.repo.source, provision.label(self.repo, r["branch"]), ports.term, ports.git, chat, ports.account_env)
+        if not got["removed"]:
+            return self.kept(f"片付けられなかった: {got['detail']}")
+        if r["reason"] == "waiting":
+            note = (f"この部署が頼んだ返事（タスク番号 {'・'.join(r['waiting'])}）は待たずに畳んだ。返事は受信箱に届き、"
+                    "--todo で追える")
+            got["detail"] = f"{note}。{got['detail']}" if got["detail"] else note
+        elif held:
+            note = f"部署の先頭 {(r['pr_head'] or '-')[:9]} は手元のブランチ {'・'.join(held)} に残した（部署のブランチ {r['branch'] or '-'} だけを消した）"
+            got["detail"] = f"{note}。{got['detail']}" if got["detail"] else note
+        elif parked:
+            note = (f"ブランチ {parked} はメインブランチに入れずに origin に残した" if parked == r["branch"]
+                    else f"部署の先頭は origin の {parked} に入っている（"
+                    + ("手元の控えが古かった）" if parked == main else "メインブランチへはまだ）"))
+            got["detail"] = f"{note}。{got['detail']}" if got["detail"] else note
+        deliver.log(self.inbox, {"kind": "retired", "at": ports.now(), "name": self.attrs.get("name"), "path": self.path,
+                                 "status": "done", "detail": got["detail"]})
+        print("\n".join(self.notes + [f"部署 {self.where} を畳んだ" + (f"（{got['detail']}）" if got["detail"] else "")]))
+        return 0
 
 
 def spread(a, ports, company, duty, items, task):
