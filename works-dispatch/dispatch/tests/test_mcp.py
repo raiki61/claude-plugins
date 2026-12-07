@@ -87,6 +87,13 @@ class Tools(unittest.TestCase):
             self.assertEqual(tool["inputSchema"]["type"], "object")
             self.assertIn("readOnlyHint", tool["annotations"])
 
+    def test_odd_names_params_and_arguments_are_invalid_params_not_a_crash(self):
+        s = server()
+        for params in ({"name": ["x"]}, {"name": {"a": 1}}, {"name": None}, {"name": "ask", "arguments": []}):
+            self.assertEqual(s.handle(req(1, "tools/call", params))["error"]["code"], mcp_stdio.INVALID_PARAMS, params)
+        for params in ([], 0, "x"):
+            self.assertEqual(s.handle(req(2, "tools/list", params))["error"]["code"], mcp_stdio.INVALID_PARAMS, params)
+
     def test_a_hidden_tool_is_an_unknown_tool(self):
         _, err = call(server("read"), "ask", {"to": "x", "title": "t", "text": ""})
         self.assertEqual(err["code"], mcp_stdio.INVALID_PARAMS)
@@ -149,6 +156,27 @@ class Run(unittest.TestCase):
         self.assertEqual([g.get("id") for g in got], [1, None, 2])
         self.assertEqual(got[1]["error"]["code"], mcp_stdio.PARSE_ERROR)
         self.assertIn("二行目", got[2]["result"]["content"][0]["text"])
+
+
+    def test_a_crash_in_handle_answers_internal_error_and_keeps_reading(self):
+        s = server()
+        s.handle = lambda msg: 1 / 0 if msg.get("id") == 1 else {"jsonrpc": "2.0", "id": msg["id"], "result": {}}
+        out = io.BytesIO()
+        with unittest.mock.patch("sys.stderr", io.StringIO()):
+            mcp_stdio.run(s, [json.dumps(req(1, "ping")).encode(), json.dumps(req(2, "ping")).encode()], out)
+        got = [json.loads(x) for x in out.getvalue().decode("utf-8").split("\n") if x]
+        self.assertEqual((got[0]["id"], got[0]["error"]["code"]), (1, mcp_stdio.INTERNAL_ERROR))
+        self.assertEqual(got[1], {"jsonrpc": "2.0", "id": 2, "result": {}})
+
+    def test_line_separators_inside_strings_are_escaped(self):
+        out = io.BytesIO()
+        mcp_stdio.run(server(qs=[{"id": "q#1", "question": "a\u2028b\u2029c"}]),
+                      [json.dumps(req(1, "tools/call", {"name": "list_questions", "arguments": {}})).encode()], out)
+        raw = out.getvalue().decode("utf-8")
+        self.assertNotIn("\u2028", raw)
+        self.assertNotIn("\u2029", raw)
+        self.assertEqual(len(raw.splitlines()), 1)
+        self.assertIn("a\u2028b", json.loads(raw)["result"]["structuredContent"]["questions"][0]["question"])
 
 
 class Serve(unittest.TestCase):
