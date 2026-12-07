@@ -59,7 +59,6 @@ Snap = collections.namedtuple("Snap", "name command config_dir keychain_service 
 SNAPSHOT_NAME = "accounts.json"
 # 控えの枠の鍵・古さの線・読み方は、複数アカウントの部品（vendor/multi_account.py。正本はリポジトリ直下の multi-account/）に在る。
 # ここからも同じ名前で読めるようにする
-WINDOWS = multi_account.WINDOWS
 TRUST_HOURS = multi_account.TRUST_HOURS
 stale = multi_account.stale
 _windows = multi_account.windows_of

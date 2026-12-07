@@ -13,6 +13,7 @@ import config
 import convos
 import ghx
 import gitx
+import installed
 import orders
 import queues
 import roster
@@ -72,7 +73,7 @@ def note_gates(ports, settings, companies, here_root, dest, payload):
         if not check:
             continue
         given = {**payload, "from_company": here["name"] if here else None, "to_company": dest["name"] if dest else None,
-                 "side": side, "version": orders.own_version()}
+                 "side": side, "version": installed.plugin_version()}
         try:
             with tools.place(company["root"], ports.git) as (place, said):
                 code, out = deliver.gate(check, place, given, subprocess.run)

@@ -214,11 +214,7 @@ class Ports:
     def account_env(self):
         """アカウントの設定のフォルダを決めるための環境。CLAUDE_CONFIG_DIR だけを、ペインの新しいログインのシェルの値に替える（_login_config_dir）。"""
         if self._account_env is None:
-            env = {k: v for k, v in self.env.items() if k != "CLAUDE_CONFIG_DIR"}
-            found = self._login_config_dir()
-            if found:
-                env["CLAUDE_CONFIG_DIR"] = os.path.expanduser(found)
-            self._account_env = env
+            self._account_env = chat.account_env(self.env, self._login_config_dir())
         return self._account_env
 
     def gh_env(self, repo):

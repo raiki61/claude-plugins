@@ -22,6 +22,7 @@ import config
 import convos
 import endings
 import gitx
+import installed
 import landing
 import orders
 import roster
@@ -285,7 +286,7 @@ def deliver_summary(a, ports, cwd):
         code, out = deliver.gate(check, place, {"role": attrs["role"], "ask": attrs.get("ask"), "boss": attrs.get("boss"),
                                                 "branch": branch, "place": place,
                                                 "items": items, "open": questions or [], "summary": deliver.summary_text(items, required),
-                                                "version": orders.own_version()},
+                                                "version": installed.plugin_version()},
                                  subprocess.run)
         if code != 0:
             return refuse(notes + [f"送らなかった: 結果報告の検査が通らなかった（終了の値 {code}）: {check}"]
@@ -417,7 +418,7 @@ def gate_queued(queue, the_role, company, root, name, ports):
                 code, out = deliver.gate(check, place, {"to": f"{company}/{name}", "role": the_role.get("name"), "body": body,
                                                         "ask": q["id"], "type": deliver.ask_type_of(data),
                                                         "from": (q.get("marks") or {}).get("boss-session"),
-                                                        "version": orders.own_version()}, subprocess.run)
+                                                        "version": installed.plugin_version()}, subprocess.run)
                 if code != 0:
                     bad.append(f"順番待ちの {q['id']} が後継の役の ask_check（{check}）を通らない（終了の値 {code}）: "
                                + " / ".join(out.splitlines()[-3:]))

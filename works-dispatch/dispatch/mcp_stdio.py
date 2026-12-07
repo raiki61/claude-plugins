@@ -23,6 +23,7 @@ import traceback
 
 import api_core
 import board
+import installed
 from nodes import deliver
 from ports import chat
 
@@ -142,7 +143,7 @@ class Server:
             return {"jsonrpc": "2.0", "id": i, "result": {
                 "protocolVersion": asked if asked in PROTOCOLS else PROTOCOL,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": NAME, "version": board.version() or "dev"},
+                "serverInfo": {"name": NAME, "version": installed.plugin_version() or "dev"},
                 "instructions": INSTRUCTIONS}}
         if method == "ping":
             return {"jsonrpc": "2.0", "id": i, "result": {}}

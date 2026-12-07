@@ -282,13 +282,13 @@ depends_on = ["config", "filex", "ghx", "gitx", "limits", "limits_entry", "nodes
 # 段 6
 [[modules]]
 path = "board"
-depends_on = ["api_core", "mdview", "nodes.deliver", "notify", "ports", "taskcore", "todo"]
+depends_on = ["api_core", "installed", "mdview", "nodes.deliver", "notify", "ports", "taskcore", "todo"]
 
 # MCP の stdio のサーバー（--mcp。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 5。my_notes のタスク c33187）。
 # 受け口の層を同じプロセスで呼び、読みは board.read_view、書く先の受信箱は board.inbox_for を使う
 [[modules]]
 path = "mcp_stdio"
-depends_on = ["api_core", "board", "nodes.deliver", "ports"]
+depends_on = ["api_core", "board", "installed", "nodes.deliver", "ports"]
 
 # 部署がタスクを取る所（同じタスクに会話を 2 本立てない。my_notes のタスク f0e56a）。取る操作は api_core の入口を、読む受信箱は board.inbox_for を使う
 [[modules]]
@@ -350,8 +350,9 @@ depends_on = ["endings", "gitx", "nodes.deliver", "nodes.launch", "nodes.provisi
 # 段 9
 [[modules]]
 path = "orders"
-depends_on = ["config", "convos", "endings", "ghx", "gitx", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role",
-    "nodes.tools", "nodes.tree", "nodes.wake", "ports", "queues", "reorg", "roster", "taskclaim", "taskcore", "windows"]
+depends_on = ["config", "convos", "endings", "ghx", "gitx", "installed", "nodes.deliver", "nodes.launch", "nodes.provision",
+    "nodes.role", "nodes.tools", "nodes.tree", "nodes.wake", "ports", "queues", "reorg", "roster", "taskclaim", "taskcore",
+    "windows"]
 
 # 段 10
 [[modules]]
@@ -374,8 +375,8 @@ depends_on = ["config", "endings", "gitx", "nodes.clean", "nodes.deliver", "node
 
 [[modules]]
 path = "says"
-depends_on = ["config", "convos", "ghx", "gitx", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tools", "nodes.tree",
-    "nodes.wake", "orders", "ports", "queues", "roster"]
+depends_on = ["config", "convos", "ghx", "gitx", "installed", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tools",
+    "nodes.tree", "nodes.wake", "orders", "ports", "queues", "roster"]
 
 [[modules]]
 path = "wake_hook"
@@ -405,12 +406,12 @@ depends_on = ["config", "filex", "gitx", "health", "nodes.clean", "nodes.deliver
 
 [[modules]]
 path = "cleans"
-depends_on = ["config", "endings", "ghx", "gitx", "landing", "nodes.clean", "nodes.deliver", "nodes.fresh", "nodes.provision",
-    "nodes.tools", "nodes.wake", "ports", "retire"]
+depends_on = ["config", "endings", "ghx", "gitx", "landing", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.tools",
+    "nodes.wake", "ports", "retire"]
 
 [[modules]]
 path = "delivers"
-depends_on = ["config", "convos", "endings", "gitx", "landing", "nodes.deliver", "nodes.handover", "nodes.land",
+depends_on = ["config", "convos", "endings", "gitx", "installed", "landing", "nodes.deliver", "nodes.handover", "nodes.land",
     "nodes.provision", "nodes.tools", "nodes.tree", "nodes.wake", "orders", "ports", "roster", "says", "taskcore", "todo"]
 
 # 段 13

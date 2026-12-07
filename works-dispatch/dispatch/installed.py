@@ -8,7 +8,9 @@
 版の置き場の中で動いていて、Claude Code の入れた物の控え（置き場のルートの installed_plugins.json）が、このプラグインの今の置き場を
 別の所と言っていれば、そちらの dispatch.py を同じ引数で起動して、その終了の値で終わる。控えを読めない・置き場の外（リポジトリの
 checkout など）・乗り換えた先から起動された（HOPPED）ときは乗り換えない。置き場の中なのに控えの形が違って探せないときは、
-その訳を標準エラーに出してから、そのまま動く（壊れの見つけ方の標準 docs/standards/breakage-detection.md の決まり 3）。"""
+その訳を標準エラーに出してから、そのまま動く（壊れの見つけ方の標準 docs/standards/breakage-detection.md の決まり 3）。
+
+このプラグインの版を読む plugin_version も置く（同じ置き場の読み方。orders と board に在った同じ処理を寄せた。タスク 4f1797）。"""
 
 import json
 import os
@@ -17,6 +19,22 @@ import subprocess
 import sys
 
 HOPPED = "WORKS_DISPATCH_HOPPED"   # 乗り換えた先の印（行ったり来たりを止める）
+
+
+def plugin_version(root=None):
+    """この works-dispatch の版（タスクの行・結果報告・ボードの版。orders と board に在った同じ読み方を 1 か所に寄せた。タスク 4f1797）。plugin.json に version が在ればそれ、無ければ入った置き場のフォルダの名前（Claude Code は version の無い
+    プラグインを commit の SHA で版を付け、~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版> に置く。
+    https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version ）。どちらも無ければ None（作業場から直に動かすとき）。
+    ゲート（deliver_check・ask_check）に JSON の version で渡す。表示にだけ使う値で、SHA は大小を比べられないので版の下限の確かめには使えない
+    （claude-plugins の docs/adr/0078-plugin-version-is-commit-sha.md）。"""
+    root = pathlib.Path(root) if root else pathlib.Path(__file__).resolve().parent.parent
+    try:
+        got = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")).get("version")
+    except (OSError, ValueError, AttributeError):
+        got = None
+    if got:
+        return got
+    return root.name if root.parent.parent.parent.name == "cache" else None
 
 
 def _same(a, b):
