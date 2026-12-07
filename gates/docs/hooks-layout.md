@@ -12,7 +12,7 @@ gates のフック（`hooks/`）を、役目ごとの部品のファイルに分
 
 ## coldread（投稿の初見読みと、手元の文書の初見読み）
 
-部品は `coldread_*.py`。名前の頭を揃えるのは、試験（`tests/run.sh` の版の置き場の写し・`tests/coldread-*-case.py`）が `coldread_*.py` の glob で部品を集めるため。頭の違う部品を足すと、その試験の写しから漏れる。
+部品は `coldread_*.py`。名前の頭を揃えるのは、試験の一部（`tests/run.sh` の版の置き場の写しと、`tests/coldread-fix-case.py`・`coldread-table-case.py`・`coldread-usage-case.py`）が `coldread_*.py` の glob で部品を集めるため。頭の違う部品を足すと、その試験の写しから漏れる。
 部品の並びと受け持ちは `coldread-gate.py` の docstring の終わりに在る。部品を足したら、入口の `_PART_NAMES` と `_PARTS` にも足す（足さないと、入口から名前を引けず、差し替えも伝わらない）。
 
 ## searchgate（/ やホームの全体から探すのを止める）
