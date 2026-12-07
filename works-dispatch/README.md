@@ -87,7 +87,7 @@ Other uses (opening the PRs where it is your turn [your own PRs where it is your
 
 ## Keep the board running and get phone notifications
 
-`--board` can push a short notice to your phone through [ntfy](https://docs.ntfy.sh/) when an owner question opens (ntfy priority 5, 4, or 3 for severity P0, P1, or P2), a request fails (4), a request under an owner goal delivers (2), or a request that came in through the API delivers (3). Other deliveries are not sent. Notices go out only while `--board` runs, so run it as a systemd user service:
+`--board` can push a short notice to your phone through [ntfy](https://docs.ntfy.sh/) when an owner question opens (an open question in a delivery whose holder is the owner, `owner:choose` or `owner:confirm`; its `severity` in `[[open]]` is P0 when a department is blocked on it, P1 when it is needed today, P2 otherwise) (ntfy priority 5, 4, or 3 for severity P0, P1, or P2), a request fails (4), a request under an owner goal (a goal made with `--goal ... --by-owner`, or a goal under one) delivers (2), or a request that came in through the API delivers (3). Other deliveries are not sent. Notices go out only while `--board` runs, so run it as a systemd user service:
 
 ```ini
 # ~/.config/systemd/user/works-dispatch-board.service
