@@ -118,7 +118,7 @@ def asking(rows):
 def questions(rows, view, owner_qs):
     """持ち主の問いの並び（閉じた物も含む。各々に settled〔閉じた時刻か None〕）。1 つの束（groups。元と、of で指した写し）を 1 件にし、
     ask・deliver・n・text・at（届いた時刻）は代表（rep）の物、id は束の id（元の問い）、since は束で一番早く届いた時刻、members は束の全部の問い
-    （{"deliver", "ask", "n", "file"}。--settle が全部に閉じた印を書く）。1 つの結果報告の行が 2 つのログに在っても 1 度だけ数える。問いの字は
+    （{"deliver", "ask", "n", "file", "severity"}。--settle が全部に閉じた印を書く。severity は束の一番重い段）。1 つの結果報告の行が 2 つのログに在っても 1 度だけ数える。問いの字は
     owner_qs（要約のファイルのパス → [(choose か confirm, 問い, 重大度)] か、読めなければ None。流れの board.py が渡す）で引き、読めないか数が
     ログの holders と合わなければ None。severity は束の一番重い段（P0〜P2。古い行は P2）。owner_qs の各件は (choose か confirm, 問い, 重大度) で、
     問いの字だけを使う（重大度はログの行から引く）。"""
@@ -140,7 +140,8 @@ def questions(rows, view, owner_qs):
                     "title": task.get("title"), "text": text_of(rep), "since": g["members"][0]["at"], "at": rep["at"],
                     "file": rep["file"],
                     "settled": g["settled"],
-                    "members": [{"deliver": m["deliver"], "ask": m["ask"], "n": m["n"], "file": m["file"]} for m in g["members"]]})
+                    "members": [{"deliver": m["deliver"], "ask": m["ask"], "n": m["n"], "file": m["file"], "severity": m["severity"]}
+                                for m in g["members"]]})
     return out
 
 

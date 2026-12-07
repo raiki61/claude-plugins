@@ -551,6 +551,8 @@ def severity_of(q):
 
 SEVERITY_NOTE = " [severity: {}]"   # 持ち主の問いの行の、担当者の前に書き添える札
 SEVERITY_TAIL_RE = re.compile(r"\s*\[severity: (P[0-2])\]\s*$")   # 担当者の前の部分の末尾に在る札（board.owner_questions_of が読む）
+OF_NOTE = "（元の問い: {}）"   # 上へ写して返した問いの行の、問いの字の後ろに書き添える元の問い（open_holders が読み戻す）
+OF_TAIL_RE = re.compile(rf"（元の問い: ({OF_RE.pattern})）(?=(?:\s*\[severity: P[0-2]\])?\s*$)")   # 担当者の前の部分の末尾の、元の問いの札
 
 
 def render_open(questions):
@@ -563,7 +565,7 @@ def render_open(questions):
         holder = (q.get("holder") or "").strip()
         of = (q.get("of") or "").strip() if isinstance(q.get("of"), str) else ""
         level = SEVERITY_NOTE.format(severity_of(q)) if holder in OWNER_KEYS else ""
-        lines.append(f"- {text}" + (f"（元の問い: {of}）" if of else "") + level + (f" 担当者: {holder_text(holder)}" if holder else ""))
+        lines.append(f"- {text}" + (OF_NOTE.format(of) if of else "") + level + (f" 担当者: {holder_text(holder)}" if holder else ""))
     return "\n".join(lines) or "なし"
 
 
@@ -741,7 +743,7 @@ def _none(text):
 
 
 def open_holders(text):
-    """古い要約の未解決の質問（text）の 1 件ごとの担当者の並び（holders_of と同じ形）。holders のフィールドの無い古い結果報告の行を
+    """古い要約の未解決の質問（text）の 1 件ごとの担当者の並び（holders_of と同じ形。render_open が書いた元の問いの札は of に戻す）。holders のフィールドの無い古い結果報告の行を
     --todo が読むときだけ使う。担当者の無い件と「無し」は数えない。"""
     text = (text or "").strip()
     out = []
@@ -751,7 +753,8 @@ def open_holders(text):
             holder = found.group(1).strip()
             got = ASK_ID_RE.search(holder)
             level = SEVERITY_TAIL_RE.search(item[:found.start()])   # 持ち主の問いの行の重大度の札（render_open）。無ければ P2
-            out.append({"holder": holder, "ask": got.group(0) if got else None,
+            of = OF_TAIL_RE.search(item[:found.start()])   # 上へ写して返した問いの元の問いの札（render_open）。holders_of の of に戻す
+            out.append({"holder": holder, "ask": got.group(0) if got else None, **({"of": of.group(1)} if of else {}),
                         **({"severity": level.group(1) if level else SEVERITY_DEFAULT} if holder in OWNER_KEYS.values() else {})})
     return out
 
