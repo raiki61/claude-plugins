@@ -1,8 +1,9 @@
-# gates のフックの部品の分け方（2026-12-08）
+# gates のフックの構成図と置き場の決まり（2026-12-08）
 
-gates のフック（`hooks/`）を、役目ごとの部品のファイルに分けた形と、その理由の控え。読むのは、gates のフックを直す担当（点検）。
+gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、何を読むかの図と、新しいファイルを置く場所の決まりと、今の形に分けた理由の控え。
+読むのは、gates のフックを直す担当（CI とルートの `tests/` も受け持つ「点検」）。ルートの `tests/` と `.github/` の図は [tests/layout.md](../../tests/layout.md) に在る。
 決まりの元は [docs/standards/module-boundaries.md](../../docs/standards/module-boundaries.md)（リポジトリのルートから見たパス）の決まり 2〜5。
-依存の向きの正本は [gates/tach.toml](../tach.toml) で、CI の Tach が見る。この文書は、向きに書けない「なぜこう分けたか」だけを書く。
+モジュールの依存の向きの正本は [gates/tach.toml](../tach.toml) で、CI の Tach（モジュールごとに読んでよい先を書き、外れた import を赤にするツール）が見る。下の図と tach.toml が食い違ったら tach.toml が正しい。
 
 ## 変えない物
 
@@ -10,14 +11,50 @@ gates のフック（`hooks/`）を、役目ごとの部品のファイルに分
 - 入口の引数（`coldread-gate.py` の `docs-record`・`branch-check` など）と、標準入出力の JSON の形。
 - `coldread-gate.py` から引ける名前。試験と `gate_shell.load_coldread()` は、入口をパスから読み込み、`g.KINDS`・`cr.log_line` のように名前で引き、差し替える。入口は部品の名前を全部写し、差し替えを同じ物を持つ部品へ伝える（`coldread-gate.py` の `_Entry`）。
 
+## 構成図
+
+入口は 4 本で、中身は役目ごとの部品に在る。矢印は「import する」の向きで、どの部品も自分より下の物だけを読む（循環しない）。
+
+- 入口（`hooks.json` が起動する。Tach では `<root>`）
+  - `coldread-gate.py`: 投稿の初見読み（引数なし）・手元の文書の初見読み（`docs-record`・`docs-check`・`docs-check-async`・`docs-session-end`）・main に入れる前のゲート（`branch-check`）・手で 1 本読む（`read`）・観点の正本を出す（`prompt`）。中身は下の `coldread_*` を全部読み、名前を写すだけ。
+  - `search-gate.py` → `searchgate_*`。`wait-gate.py` → `waitgate_text`。`dest-gate.py`（投稿の宛先を許可一覧で縛る）は部品を持たない。この 3 本は `gate_shell` を読み、要るときだけ `gate_shell.load_coldread()` で `coldread-gate.py` をパスから読む（import の文でないので Tach は見ない）。
+- 殻の共有: `gate_shell`（標準入出力を UTF-8 に・coldread を読む口・止めた記録を書いて拒む口）→ `claude_auth`。
+- 認証: `claude_auth`（Claude Code の設定の置き場と読み手の資格の決め方）。正本はリポジトリのルートの `scripts/claude_auth.py` で、ここは写し。直すのは正本だけ（`scripts/shared-copies.py` が揃える）。
+- coldread の部品（上の物ほど下回り）
+  - `coldread_common`: 状態の置き場・ロック・失敗の知らせ・git の呼び方（`_git` は bytes、`_git_text` は字）→ `claude_auth`
+  - `coldread_shell`: シェルの字の解析（ヒアドキュメント・置換・トークン化・単純コマンドへの区切り）。何も読まない
+  - `coldread_dispatch`: works-dispatch の結果報告の読み（持ち主への問いの取り出し・送った本文の鍵）。何も読まない
+  - `coldread_classify`: コマンドの見分け（gh の投稿か・本文を運ぶ旗）→ shell
+  - `coldread_screen`: 投稿先の画面 → common・classify
+  - `coldread_body`: 本文の取り出し → common・shell・classify・screen
+  - `coldread_log`: 記録の書き方・期限の知らせ → claude_auth・common
+  - `coldread_verdict`: 依頼文（観点の正本 `COLD_PROMPT`）・答えの形・指摘・allow と deny → common・screen・log
+  - `coldread_reader`: 読み手（`claude -p`）の起動 → claude_auth・common・log・verdict
+  - 手元の文書の部品 `coldread_doc_*`（下の「手元の文書の初見読み」）→ 上の部品
+  - `coldread_docs`: 書いた役の終わりの読み（docs-check）→ 文書の部品
+  - `coldread_post`: 投稿のゲートの本体（`main`）→ 上の部品と `coldread_doc_state`・`coldread_doc_record`
+  - `coldread_branch`: main に入れる前のゲート（branch-check）→ 上の部品と `coldread_doc_state`・`base`・`excerpt`・`pick`・`read`
+- searchgate の部品: `searchgate_limits`（何も読まない）・`searchgate_paths`（何も読まない）・`searchgate_text` → limits・`searchgate_tools` → limits・`searchgate_scope` → limits・paths
+- waitgate の部品: `waitgate_text`（何も読まない）
+- `run-python.sh`: フックと手で打つコマンドが Python を選ぶ入口（OS をまたぐ標準 docs/standards/cross-os.md）。
+
+## 新しいファイルの置き場の決まり
+
+1. フックの入口を足すときだけ、名前に `-` を使う（`<名前>-gate.py`）。`hooks.json` に書き、`tach.toml` の `<root>` の `depends_on` に読む部品を書く。
+2. 入口の中身は、入口の名前の頭を揃えた部品に置く（`coldread_*`・`searchgate_*`・`waitgate_*`）。`-` は `_` に、`-gate` は落とす。coldread の部品は `coldread_` で始める（試験の一部が `coldread_*.py` の glob で部品を集める。下の「coldread」）。
+3. 2 つ以上の入口が使う物は、どれかの入口の部品に置かず `gate_shell` に置く。複数のプラグインが使う物は、`scripts/shared-copies.py` の写しにする（`claude_auth` と同じ）。
+4. 部品を足したら、同じ commit で `tach.toml` に `[[modules]]` と `depends_on` を書き、入口が import するなら `<root>` にも足す。coldread の部品は入口の `_PART_NAMES` と `_PARTS` と docstring の一覧にも足す（足さないと、入口から名前を引けず、差し替えも伝わらない）。
+5. 部品は自分より下の物だけを読む。上の部品の物が欲しくなったら、その物を下の部品へ移す（循環を作らない）。
+6. 1 つの部品には、変わる理由が 1 つの物だけを置き、docstring の 1 行目にそれを書く。関数は 1 画面（目安 60 行）に収め、超えるなら段ごとの関数に分ける。下の「長いまま残した関数」は例外の一覧。
+
 ## coldread（投稿の初見読みと、手元の文書の初見読み）
 
-部品は `coldread_*.py`。名前の頭を揃えるのは、試験の一部（`tests/run.sh` の版の置き場の写しと、`tests/coldread-fix-case.py`・`coldread-table-case.py`・`coldread-usage-case.py`）が `coldread_*.py` の glob で部品を集めるため。頭の違う部品を足すと、その試験の写しから漏れる。
-部品の並びと受け持ちは `coldread-gate.py` の docstring の終わりに在る。部品を足したら、入口の `_PART_NAMES` と `_PARTS` にも足す（足さないと、入口から名前を引けず、差し替えも伝わらない）。
+部品の名前の頭を `coldread_` に揃えるのは、試験の一部（`tests/run.sh` の版の置き場の写しと、`tests/coldread-fix-case.py`・`coldread-table-case.py`・`coldread-usage-case.py`）が `coldread_*.py` の glob で部品を集めるため。頭の違う部品を足すと、その試験の写しから漏れる。
+works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、シェルの字の解析ではないので `coldread_shell` から `coldread_dispatch` へ移した（`coldread_shell` の変わる理由をシェルの文法だけにする）。
 
 ### 手元の文書の初見読み（coldread_doc_* と coldread_docs）
 
-分ける前は `coldread_docs.py` 1 本（1638 行）に、記録の口（docs-record）と読む口（docs-check）と、main に入れる前のゲート（`coldread_branch`）・投稿のゲート（`coldread_post`）が借りる部品が同居していた。`coldread_branch` は 1 本の読みと抜き出しを借りるだけなのに、読む口の流れ全体に依存していた。今は次のように分けた（下の物ほど下回りで、上の物は下の物だけを読む）。
+分ける前は `coldread_docs.py` 1 本（1638 行）に、記録の口（docs-record）と読む口（docs-check）と、main に入れる前のゲート（`coldread_branch`）・投稿のゲート（`coldread_post`）が借りる部品が同居していた。`coldread_branch` は 1 本の読みと抜き出しを借りるだけなのに、読む口の流れ全体に依存していた。今は次のように分けた（下の物ほど下回り）。
 
 - `coldread_doc_state`: 状態の置き場のパス・1 回の終わりの読みの時間と数の上限・役の名前と待ちの一覧の場所・帳面（JSON の行）の読み書き・読んだ中身の一覧・指摘の全文の書き出し。ほかの文書の部品を読まない。
 - `coldread_doc_writes`: Bash のコマンドの字と、書くツールの入力から、どの文書を書いたかを読む。ファイルも git も見ない。
@@ -29,8 +66,8 @@ gates のフック（`hooks/`）を、役目ごとの部品のファイルに分
 - `coldread_doc_record`: 記録の口。走る前の控え（`docs_snapshot`）・走った後の差と書いた役の commit からの拾い・並べた役の書き分け・待ちの一覧への書き足し。
 - `coldread_docs`: 読む口。待ちの一覧を取り、読む物を選び、並べて読ませ、指摘を書いた役か親の会話に返す。全体の設計の注（なぜ書いた後に記録して終わりに読むか）は、このファイルの頭に在る。
 
-`coldread_branch` と `coldread_post` は、要る部品（state・base・excerpt・pick・read と、state・record）を直に読み、`coldread_docs` を読まない。
-長かった `_read_claimed`（93 行）・`docs_check`（81 行）・`_take_pending`（63 行）は、段ごとの関数に分けた（ほかの役が後から書いた物を外す・読む物を選ぶ・上限を超えた分を戻す・読む中身を覚える・並べて読む・数える、と、サブエージェントへの知らせ・親への知らせ・書き出せないときの知らせ）。段の順と記録の行は変えていない。
+`coldread_branch` と `coldread_post` は、要る部品を直に読み、`coldread_docs` を読まない。
+長かった `_read_claimed`（93 行）・`docs_check`（81 行）・`_take_pending`（63 行）・`branch_check`（107 行）は、段ごとの関数に分けた。段の順と記録の行は変えていない。
 
 ## searchgate（/ やホームの全体から探すのを止める）
 
@@ -50,3 +87,22 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 
 - `waitgate_text`: コマンドの字から、シェルが走らせる所だけを取り出す（`executed_text`）。読み方の迷う所（コメントか分からない `#`・`$( )` の中のヒアドキュメントの閉じ方）は、このモジュールの旗（`COMMENTS`・`EARLY_CLOSE`）で読み方を選ぶ。旗を替えて読み直すのは `read_both_ways` だけで、旗と旗を読む関数は同じモジュールに置く（別のモジュールに分けると、書き換えた旗が読む側に届かない）。`#` の読み方を決める `hash_kinds` の 1 回の読みは `_HashScan` で、字の種類ごとのメソッドに分けた。
 - 入口の `wait-gate.py` に残すのは、ループと待ちの語の形・止める訳の文・判定（`reason_in`）。
+
+## 重なりを寄せた所と、寄せなかった所
+
+- 寄せた: git の出力を字で読む形（UTF-8 で読み、読めない字は置き換える）は 13 か所に散っていたので、`coldread_common._git_text` 1 つにした。commit の SHA を ASCII で読む所と、読めない字を誤りにする所（`_tip_text`・`_cat_blobs`）は意味が違うので `_git` のまま。
+- 寄せた: CI で Claude Code を入れる手順（3 回まで入れ直す）は `test.yml` と `claude-latest.yml` に同じ 12 行が在ったので、`.github/actions/install-claude` にした（[tests/layout.md](../../tests/layout.md)）。
+- 寄せなかった: `coldread_docs._read_all` と `coldread_branch._branch_read` の並べて読む形。どちらも `ThreadPoolExecutor` の数行で、片方は読み終えた物から読みかけに印を付け、片方は覚えた判定を使うので、共有の関数にすると引数で振る舞いを切り替えるだけになる。
+- 寄せなかった: `dest-gate.py` の `GIT_VALUE_OPTS` と `coldread_doc_writes.GIT_VALUE_OPTS`（値を次の語に取る git の旗）。dest-gate は coldread-gate.py を要るときだけ読み込む（毎回は読まない）ので、coldread の部品から import すると起動が重くなる。
+- 寄せなかった: 帳面（JSON の行）の読み書きは `coldread_doc_state._ledger`・`_note` と `coldread_log` に似た形が在るが、前者は古い行を時刻で捨て、後者は大きさで `.1` に替えるので、捨て方が違う。
+
+## 長いまま残した関数（次に直す順）
+
+字を 1 字ずつ読む状態機械で、局所の変数を多くの段が読み書きするため、関数に分けると状態を class に移す（`waitgate_text._HashScan` と同じ形）ことになる。振る舞いを変えずに移すには、CI で試験を回しながら 1 本ずつ進める。直す順は、試験の厚い物から:
+
+1. `coldread_shell.shield_heredocs`（196 行）・`normalize_shell`（186 行）: 投稿の判定の入口で、`tests/coldread-case.sh` と `coldread-table-case.py` が厚く見る。
+2. `coldread_classify.classify`（158 行）・`coldread_classify._body_sink`（135 行。中の `add` 82 行を含む）・`coldread_body.analyze`（86 行）・`writer`（66 行）。
+3. `searchgate_text.without_quoted_bodies`（115 行）・`substitutions`（70 行）・`_close`（67 行）・`searchgate_scope.layout`（97 行）・`_walk`（84 行）・`search-gate.py` の `check_command`（95 行）。
+4. `dest-gate.py` の `dest_of`（79 行）・`coldread_screen.screen_for`（64 行）。
+
+60 行を少し超えるだけの `coldread_doc_record._bash_docs`（62 行）は、段が 1 画面で追えるので分けていない。
