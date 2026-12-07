@@ -85,19 +85,18 @@ import sys
 # importlib でパスから読み込まれる場でも効くように、自分の在り処から明示で足す。
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
-from record_common import fail, print_list, run, utf8_output  # noqa: E402
+from record_common import fail, run, utf8_output  # noqa: E402
 
 # 出力を UTF-8 にするのは部品の import より前——部品は import の時に表を組み、壊れていれば日本語の診断を出して 2 で落ちる。
 # 後ろに置くと、cp932 などのコンソールでその診断が書けずに exit 1 に化ける（理由は record_common.utf8_output）
 utf8_output()
 
-# 中身は 3 つのモジュールに分けてある（分け方と理由は convergence-loops/docs/scripts.md）: 語彙の表と述語（review_rules）・
+# 中身は 3 つのモジュールに分けてある（分け方と理由は convergence-loops/docs/structure.md）: 語彙の表と述語（review_rules）・
 # 記録の不正（2）に倒す検査（review_checks）・阻害要因（1）と履歴の出力（review_report）。このファイルは入口と順番だけを持つ。
-from review_checks import load_dir, question_origins_exist, stuck_unlisted, validate_against  # noqa: E402
+from review_checks import check_across_rounds, load_dir, require_stuck_listed  # noqa: E402
 from review_report import (  # noqa: E402
-    blockers, bullet, carry_summary, history, print_blockers, round_accounting, scalar_changes,
+    blockers, past_block_keys, print_blockers, print_context, print_gone_keys, print_open_questions, round_accounting,
 )
-from review_rules import ASKING  # noqa: E402
 
 _stop = None   # main が決めた止める訳のキー（--json の stop に出す）
 
@@ -115,66 +114,16 @@ def main():
     rounds = load_dir(sys.argv[1])
     rec = rounds[-1]
     prev = rounds[-2] if len(rounds) > 1 else None
-    ledger = {}
-    # 連鎖と台帳は隣り合う全ての組で突合する（履歴の途中で壊れていても最新だけ見ると通る）。
-    # 台帳は**代入でなく累積**する。組ごとに置き換えると隣の 1 ラウンドしか残らず、
-    # 1 ラウンド記録から落とすだけで再審の縛りが消える（手順書は全ラウンドの和と書いている）。
-    question_origins_exist(rounds[0], ledger)
-    for a, b in zip(rounds, rounds[1:]):
-        ledger = validate_against(b, a, ledger)
-        question_origins_exist(b, ledger)
-
-    print_list("増えた scalar（阻害要因ではない。相殺する削除があるか R1 に見せろ）:", scalar_changes(rec, prev), bullet)
-    print_list("持ち越し（機械は中身を見ない。古いものほど、見直す理由が無いかを疑え）:", carry_summary(rec), bullet)
-
-    if rec["questions"]:
-        print("問いの台帳（人に聞く候補。載せた周には聞かない——次の周の judge が再審する。"
-              "目的の内側でないかは R1 が監査）:")
-        for q in rec["questions"]:
-            tag = {"held": "未決", "escalate": "人へ", "decided": "ループが決めた（欠陥は残存）",
-                   "resolved": "ループが決めた"}[q["status"]]
-            tail = q["reason"] if q["status"] in ASKING else q["resolution"]
-            print(bullet(f"[{tag}] {q['kind']}: {q['key']} — {tail}"))
-
-    # `if rounds:` は書かない——`load_dir` が空なら fail するので恒真だった。
-    print_list(f"履歴（round 1〜{rec['round']}。P2 の judge に渡せ。機械は解釈しない）:", history(rounds, sys.argv[1]), bullet)
-
-    # **落とすのは、直すのに要るものを出し切ってから。** 他の exit 2 の経路は印字より前に在るが、
-    # この 1 本だけは「どのキーが 3 周続いたか」を履歴で見ないと直しようがない。印字の前に
-    # 落としていたとき、この 1 行以外の診断が何も出なかった。
-    for n, k in stuck_unlisted(rounds):
-        fail(
-            f"round {n}: 同じ [block] が 3 ラウンドの記録に続けて在る（2 ラウンド連続の残存＝stuck）のに"
-            f"問いの台帳に無い: {k}（処方の誤りか設計の問題かを judge に振り分けさせ、stuck か fork として載せろ）"
-        )
-
-    prev_blocks = {
-        u["key"] for r in rounds[:-1] for u in r["units"] if u["label"] == "block"
-    }
+    ledger = check_across_rounds(rounds)
+    print_context(rounds, sys.argv[1])
+    require_stuck_listed(rounds)
+    prev_blocks = past_block_keys(rounds)
     found = blockers(rec, prev, ledger, prev_blocks)
-    if prev is not None:
-        here = {u["key"] for u in rec["units"]}
-        print_list("前ラウンドの defer で今ラウンドの記録に無いキー（台帳には残る。最終報告に載せろ）:",
-                   [k for k in ledger if k not in here], bullet)
-        # **機械はこれを数えない**——一覧は判定でなく P2 の judge への入力である（数えられない
-        # 理由の 2 通りの検討は手順書 P2「履歴との突合」が持つ。ここに写すと片方が腐る）。
-        print_list("過去のラウンドの [block] で今ラウンドの記録に無いキー"
-                   "（直ったのか、記録から落ちたのかは機械には見えない。P2「履歴との突合」でルーターに掛けろ）:",
-                   [k for k in sorted(prev_blocks) if k not in here], bullet)
-
+    print_gone_keys(rec, prev, ledger, prev_blocks)
     accounting = round_accounting(prev)
     global _stop
     _stop = print_blockers(found, accounting, rec, sys.argv[1])
-    # 台帳に未決が残っていれば、人が決めることは残っている。**exit 0 と exit 1 の両方で言う**
-    # ——「聞く時」の 3 分岐は帰属する阻害が在るときにしか通らないので、`thrash` / `split` /
-    # `rule` のように出どころで手を止めない問いだけが残る周も、阻害要因が 0 の周も、台帳が
-    # 黙ったまま終わっていた（同梱の雛形 3 周がまさにその形だった）。数え直しを片側にだけ
-    # 置くと、同じ非対称がそのまま戻る。
-    open_q = [q for q in rec["questions"] if q["status"] in ASKING]
-    if open_q:
-        to_human = sum(1 for q in open_q if q["status"] == "escalate")
-        print(f"台帳に未決の問いが {len(open_q)} 件（うち人へ {to_human} 件）——"
-              "阻害要因の有無に依らず、最終報告の冒頭に載せろ。")
+    print_open_questions(rec)
     if found or accounting:
         sys.exit(1)
     print(

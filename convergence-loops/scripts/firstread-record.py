@@ -65,7 +65,7 @@ import sys
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import (  # noqa: E402
-    BLOCKERS_SHOWN, _rows, fail, is_int, load, print_list, require_dict, require_labels, require_list, require_record, require_round,
+    _rows, exit_on_blockers, fail, is_int, load, print_list, require_dict, require_labels, require_list, require_record, require_round,
     run, utf8_output,
 )
 
@@ -203,6 +203,63 @@ def _check_fixes(rec, path):
             )
 
 
+def _check_errands(rec, path):
+    """用事: 空でなく、各項に用事・想定した行き先・辿り着いた先と、見つかったかの真偽値がある（validate の一部）"""
+    if not isinstance(rec["errands"], list) or not rec["errands"]:
+        fail(f"{path}: 'errands' が空（用事を渡さないと、探せるかを測れない）")
+    for i, e in enumerate(rec["errands"]):
+        require_dict(e, f"{path}: errands[{i}]")
+        for field in ("errand", "expected", "reached"):
+            if field not in e:
+                fail(f"{path}: errands[{i}] に '{field}' が無い")
+        if not isinstance(e.get("found"), bool):
+            fail(f"{path}: errands[{i}] の 'found' が真偽値でない")
+        # 見つからなかったこと自体は阻害要因として後で数える。ここでは記録の形だけ見る。
+        if e["found"] and not e["reached"]:
+            fail(f"{path}: errands[{i}] は found なのに 'reached' が空")
+
+
+def _check_unresolved(rec, path):
+    """回収されなかった疑問の仕分けと、書き落としの書き足し・範囲外の行き先（validate の一部）"""
+    for i, u in enumerate(rec.get("unresolved") or []):
+        require_dict(u, f"{path}: unresolved[{i}]")
+        if not u.get("question"):
+            fail(f"{path}: unresolved[{i}] に 'question' が無い")
+        if u.get("verdict") not in VERDICTS:
+            fail(f"{path}: unresolved[{i}] の verdict が不正: {u.get('verdict')!r}（{'/'.join(VERDICTS)}）")
+        if u["verdict"] == "missing_writeup":
+            if not isinstance(u.get("written"), bool):
+                fail(f"{path}: unresolved[{i}] は書き落としなので、書き足したかの 'written' が要る")
+            # **収束を判定するのは範囲内だけ**——手順書と同じ規則をここにも通す。既定は
+            # 範囲内（黙って外へ倒せないように）で、外へ倒すなら行き先を書かせる。
+            if u.get("in_scope") is False and not u.get("disposition"):
+                fail(f"{path}: unresolved[{i}] は範囲外の書き落としなので 'disposition'（行き先）が要る")
+
+
+def _check_structure_gate(rec, path):
+    """導線の引き金 4 つを見たか・立ったか・立ったときの判断（validate の一部）"""
+    # 導線の引き金。見たかどうかを毎周書く——見ていない引き金は「立っていない」と
+    # 記録の上で区別が付かない（聞いていない素材の 'asked' と同じ理屈）。
+    gate = rec.get("structure_gate")
+    if not isinstance(gate, dict):
+        fail(f"{path}: 'structure_gate' が無い（導線の引き金 4 つを見たかどうかは毎周書く）")
+    if not gate.get("checked"):
+        fail(f"{path}: structure_gate.checked が空（4 つの引き金をそれぞれ何で見たか）")
+    if not isinstance(gate.get("fired"), bool):
+        fail(f"{path}: structure_gate.fired が真偽値でない")
+    if gate["fired"] and not gate.get("decision"):
+        fail(f"{path}: structure_gate は fired なのに 'decision'（構造の判断と根拠）が無い")
+
+
+def _check_size(rec, path):
+    """行数の増減（足す側への偏りを測る元）（validate の一部）"""
+    size = require_dict(rec.get("size"), f"{path}: 'size'", "（行数で増減を記録しろ）")
+    for field in ("lines_before", "lines_after"):
+        v = size.get(field)
+        if not is_int(v) or v < 0:
+            fail(f"{path}: size.{field} が 0 以上の整数でない: {v!r}")
+
+
 def validate(rec, path):
     # 型を見るのは診断メッセージを具体的にするため（保証は末尾の境界。冒頭 docstring 参照）。
     require_record(rec, path, ("target", "round", "scope", "reader_profile", "pre_answers", "errands", "materials"))
@@ -222,54 +279,12 @@ def validate(rec, path):
     if not os.path.exists(pre):
         fail(f"{path}: 'pre_answers' の指す先が無い: {pre}")
 
-    if not isinstance(rec["errands"], list) or not rec["errands"]:
-        fail(f"{path}: 'errands' が空（用事を渡さないと、探せるかを測れない）")
-    for i, e in enumerate(rec["errands"]):
-        require_dict(e, f"{path}: errands[{i}]")
-        for field in ("errand", "expected", "reached"):
-            if field not in e:
-                fail(f"{path}: errands[{i}] に '{field}' が無い")
-        if not isinstance(e.get("found"), bool):
-            fail(f"{path}: errands[{i}] の 'found' が真偽値でない")
-        # 見つからなかったこと自体は阻害要因として後で数える。ここでは記録の形だけ見る。
-        if e["found"] and not e["reached"]:
-            fail(f"{path}: errands[{i}] は found なのに 'reached' が空")
-
+    _check_errands(rec, path)
     _check_materials(rec, path)
-
-    for i, u in enumerate(rec.get("unresolved") or []):
-        require_dict(u, f"{path}: unresolved[{i}]")
-        if not u.get("question"):
-            fail(f"{path}: unresolved[{i}] に 'question' が無い")
-        if u.get("verdict") not in VERDICTS:
-            fail(f"{path}: unresolved[{i}] の verdict が不正: {u.get('verdict')!r}（{'/'.join(VERDICTS)}）")
-        if u["verdict"] == "missing_writeup":
-            if not isinstance(u.get("written"), bool):
-                fail(f"{path}: unresolved[{i}] は書き落としなので、書き足したかの 'written' が要る")
-            # **収束を判定するのは範囲内だけ**——手順書と同じ規則をここにも通す。既定は
-            # 範囲内（黙って外へ倒せないように）で、外へ倒すなら行き先を書かせる。
-            if u.get("in_scope") is False and not u.get("disposition"):
-                fail(f"{path}: unresolved[{i}] は範囲外の書き落としなので 'disposition'（行き先）が要る")
-
+    _check_unresolved(rec, path)
     _check_fixes(rec, path)
-
-    # 導線の引き金。見たかどうかを毎周書く——見ていない引き金は「立っていない」と
-    # 記録の上で区別が付かない（聞いていない素材の 'asked' と同じ理屈）。
-    gate = rec.get("structure_gate")
-    if not isinstance(gate, dict):
-        fail(f"{path}: 'structure_gate' が無い（導線の引き金 4 つを見たかどうかは毎周書く）")
-    if not gate.get("checked"):
-        fail(f"{path}: structure_gate.checked が空（4 つの引き金をそれぞれ何で見たか）")
-    if not isinstance(gate.get("fired"), bool):
-        fail(f"{path}: structure_gate.fired が真偽値でない")
-    if gate["fired"] and not gate.get("decision"):
-        fail(f"{path}: structure_gate は fired なのに 'decision'（構造の判断と根拠）が無い")
-
-    size = require_dict(rec.get("size"), f"{path}: 'size'", "（行数で増減を記録しろ）")
-    for field in ("lines_before", "lines_after"):
-        v = size.get(field)
-        if not is_int(v) or v < 0:
-            fail(f"{path}: size.{field} が 0 以上の整数でない: {v!r}")
+    _check_structure_gate(rec, path)
+    _check_size(rec, path)
 
 
 def found_items(rec, names):
@@ -387,25 +402,8 @@ def growth(rec, prev):
     ]
 
 
-def main():
-    if not 2 <= len(sys.argv) <= 3:
-        print(__doc__, file=sys.stderr)
-        fail(f"引数は 1 個か 2 個（受け取った数: {len(sys.argv) - 1}）")
-
-    rec = load(sys.argv[1])
-    # **突合より先に両方を検証する。** 逆順にすると、フィールドが欠けた記録で比較が KeyError を
-    # 投げ、境界が 2 に倒すとはいえ「必須の欄が無い」より読みにくいメッセージになる。
-    validate(rec, sys.argv[1])
-
-    prev = None
-    if len(sys.argv) > 2:
-        prev = load(sys.argv[2])
-        validate(prev, sys.argv[2])
-        if prev["target"] != rec["target"]:
-            fail("2 つの記録の target が違う（対象を動かすな）")
-        if rec["round"] != prev["round"] + 1:
-            fail(f"周が連番でない: {prev['round']} の次が {rec['round']}")
-
+def _print_notes(rec, prev):
+    """阻害要因にしない、人が見る一覧を出す（範囲外・続けての読み飛ばし・性質による再出・足す側への偏り・押し切り・税の省略・導線の引き金）"""
     print_list("範囲の外へ出したもの（阻害要因ではない。行き先まで書かれているかを人が見ろ）:", out_of_scope(rec))
     print_list("2 周続けて読み飛ばされた（阻害要因ではない。消す・場所を変える・見出しを付けるのどれかをしたか）:",
                repeated_skips(rec, prev))
@@ -432,11 +430,29 @@ def main():
     if rec["structure_gate"]["fired"]:
         print_list("導線の引き金が立った（阻害要因ではない。構造の判断がこの周の文章の直しより先）:", [rec["structure_gate"]["decision"]])
 
-    found = blockers(rec, prev)
-    if found:
-        print_list(f"収束を妨げるもの {len(found)} 件:", found, limit=BLOCKERS_SHOWN,
-                   rest=f"全部は記録 {sys.argv[1]} に在る。出した分を直して打ち直すと次が出る")
-        sys.exit(1)
+
+def main():
+    if not 2 <= len(sys.argv) <= 3:
+        print(__doc__, file=sys.stderr)
+        fail(f"引数は 1 個か 2 個（受け取った数: {len(sys.argv) - 1}）")
+
+    rec = load(sys.argv[1])
+    # **突合より先に両方を検証する。** 逆順にすると、フィールドが欠けた記録で比較が KeyError を
+    # 投げ、境界が 2 に倒すとはいえ「必須の欄が無い」より読みにくいメッセージになる。
+    validate(rec, sys.argv[1])
+
+    prev = None
+    if len(sys.argv) > 2:
+        prev = load(sys.argv[2])
+        validate(prev, sys.argv[2])
+        if prev["target"] != rec["target"]:
+            fail("2 つの記録の target が違う（対象を動かすな）")
+        if rec["round"] != prev["round"] + 1:
+            fail(f"周が連番でない: {prev['round']} の次が {rec['round']}")
+
+    _print_notes(rec, prev)
+
+    exit_on_blockers(blockers(rec, prev), "収束を妨げるもの", sys.argv[1])
     print(
         "機械で見つけられる阻害要因は無い。**これは収束の宣言ではない**——"
         "続けて何人が詰まらなかったか、この読み役では出なかったが出そうな詰まりが無いかは人が見ろ。"

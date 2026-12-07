@@ -179,7 +179,7 @@ Convergence means, for **2 consecutive rounds**, zero blockers, green CI, and ne
 
 ## For developers
 
-What each file in `scripts/` is responsible for, and why the review-loop validator is split into an entry point (`review-record.py`) and 3 modules, is in `docs/scripts.md` (Japanese).
+How this plugin is laid out (what each folder and each file in `scripts/` is responsible for, which module may import which, and where to put a new file) is in `docs/structure.md` (Japanese).
 
 ## License
 

@@ -1,0 +1,74 @@
+# convergence-loops の構成
+
+このプラグインの置き場ごとの受け持ちと、`scripts/` のファイルの依存の向き、新しいファイルを置く場所の決まり。次に直す人が、どこを開けばよいかと、どこに足せばよいかを迷わないための文書。
+
+用語:
+
+- 手順書: 各スキルの `SKILL.md` と、その下の `references/*.md`。AI が読んでループを回す
+- 検証器: ループの周ごとの記録（JSON）を検べるスクリプト（`scripts/<ループ>-record.py`）。手順書がコマンドの行で打つ。終了の値は 0（収束）・1（阻害要因あり。収束を妨げる物が残っている）・2（記録の不正。記録の形や型が壊れている）
+- 部品: 検証器の入口が import するモジュール（`scripts/record_common.py` と `scripts/review_*.py`）。手順書からは打たない
+
+## 置き場ごとの受け持ち
+
+```text
+convergence-loops/
+├── .claude-plugin/plugin.json   プラグインの名前・説明・依存（pr-review-toolkit）
+├── README.md                    利用者向けの説明（英語）
+├── REVIEW.md                    review-loop の観点の正本（手順書と役が「REVIEW.md の「…」」の形で引く）
+├── skills/<ループ>/             ループ 1 本ごとの手順書。SKILL.md が入口で、段ごとの詳しい手順は references/ に分ける
+├── agents/                      ループが起動する役（judge・inspector・cold-reader など）の定義
+├── scripts/                     手順書が打つスクリプト（検証器・照合・測り）と、その部品
+├── templates/                   記録の雛形（検証器が通す見本。手順書が「この形で書け」と指す）
+└── docs/                        直す人・変える人向けの文書（この文書と customize.md）
+```
+
+## scripts/ のファイルと依存の向き
+
+```text
+手順書のコマンドの行 ─→ run-python.sh ─→ 各入口（*-record.py・dep-names.py）
+手順書のコマンドの行 ─→ comment-ratio.sh ─→ run-python.sh（中に埋め込んだ Python を走らせる）
+
+入口・部品                          import する先
+review-record.py                 → review_checks.py・review_report.py・record_common.py
+review_checks.py                 → review_rules.py・record_common.py
+review_report.py                 → review_rules.py・record_common.py
+review_rules.py                  → record_common.py
+research-record.py・doctor-record.py・firstread-record.py → record_common.py
+dep-names.py                     → record_common.py（出力を UTF-8 にする関数だけ）
+record_common.py                 → （なし）
+```
+
+矢印は「呼ぶ・import する」の向き。向きは一方向（入口 → 処理 → 下回り）で、逆向きと循環は無い。`tach.toml` に同じ向きを書いてあり、Tach（import の向きを検査し、`depends_on` に無い向きと循環を赤にするツール）が CI と軽い検査で見る。
+
+- `record_common.py`（下回り）: 検証器 4 本が共有する土台。終了の値の契約を守る関数（`run`・`fail`）・出力を UTF-8 にする関数・記録を読む関数・型を確かめる部品・阻害要因を上限つきで出して 1 で終わる関数（`exit_on_blockers`）と、doctor と research の記録が同じ形で持つ項目の検査（`check_thickness`・`check_gate`・`check_sampling`・`check_convergence`）。ほかを import しない
+- `review-record.py`（入口）: review-loop の検証器。引数を見て、部品の関数を順に呼び、`--json` の口を持つ。判定の中身は持たない（`main` は呼ぶ順だけ）
+  - `review_rules.py`: 語彙の表の正本（素材・R1〜R4 の判定・問いの台帳〔人に聞く候補の一覧〕の種類と状態など）と、表だけで答えが出る小さな述語（`targets`・`is_open`・`settled_state_errors` など）。記録を読まず、印字しない
+  - `review_checks.py`: 記録の不正（2）に倒す検査。ディレクトリの読み込み・1 周の形・周をまたぐ突合・stuck（同じ [block] が 3 周続いた）の振り分けの漏れ
+  - `review_report.py`: 検査を通った記録から、阻害要因（1）の一覧と、帰属（その阻害要因が、前の周から持ち越した未決の問いの答え待ちか）・連続 2 ラウンドの会計・持ち越し・scalar（周ごとの規模の数値。追加行の数など）・全周の履歴・人に聞く時の文を組んで出す。止める訳のキーは戻り値で入口に返す
+- `research-record.py`・`doctor-record.py`・`firstread-record.py`（入口）: 他の 3 つのループの検証器。1 本の中に、表・`validate`（記録の形）・`blockers`（阻害要因）・`main` を、この順に持つ。`validate` はフィールドごとの検査（`_check_<フィールド>`）を呼ぶ順だけを持つ
+- `dep-names.py`（入口）: 手順書が名前で呼ぶ、別プラグイン pr-review-toolkit のエージェントとコマンドが、そのプラグインに今も在るかの照合
+- `comment-ratio.sh`（入口）: 差分の追加行に占める注釈の行数と比率（review-loop の P4 段の scalar）
+- `run-python.sh`: Python を選ぶ入口（手順書のコマンドの行と comment-ratio.sh が通す）
+
+## 新しいファイルを置く場所の決まり
+
+1. 手順書が打つ新しいスクリプトは `scripts/` の直下に置く。名前はハイフンでつなぐ（`<ループ>-record.py`・`dep-names.py` の形）。Python は `run-python.sh` を通して打たせる
+2. 検証器の部品（入口が import するモジュール）も `scripts/` の直下に置き、名前は import できるようアンダースコアでつなぐ。review の部品は `review_*.py` にする（ルートの `tests/run.sh` の名前表の写しの検査 `TABLE_COPIES_OK` が、この形のファイルの表を正本に数える）
+3. 部品は、受け持ちを 1 つに決めて名前で分かるようにする（表と述語・落とす検査・数えて出す出力、のように終了の値の線で分ける）。入口に判定の中身を書かない
+4. 足した・分けたファイルは、同じ commit で `tach.toml` に置き場と `depends_on` を書く（書き方はそのファイルの頭）。向きは 入口 → 処理 → 下回り の一方向にし、下回り（`record_common.py`・`review_rules.py`）から上を import しない
+5. review の部品を足したら、ルートの `tests/py/coverage_proof.py` の測るファイルの一覧（TARGETS）にも足す（載せないと、その部品の行が被覆の包含の測りから黙って落ちる）
+6. 部品は `scripts/` を `sys.path` に足さない。入口が自分の在り処を足してから import する。出力を UTF-8 にする関数（`utf8_output`）は、入口が部品より先に呼ぶ（部品の import の時に出る診断を、cp932 などのコンソールでも書けるように）
+7. 2 本以上の検証器が同じ処理を持つようになったら、`record_common.py` に 1 本にして寄せる。写しは黙って割れる（`record_common.py` の頭の実測）
+8. 関数は 1 画面（45 行ほど）で追える大きさにする。超えたら、記録のフィールドか出力の 1 まとまりごとに、名前の付いた関数に分ける
+9. 手順書を足すときは `skills/<ループ>/references/` に置き、`SKILL.md` から指す（決まりはリポジトリの docs/standards/skill-authoring.md）。役は `agents/` に置く。記録の見本は `templates/` に置く
+
+## 分けた経緯（2026-12-08、works-dispatch のタスク a06813）
+
+- `review-record.py` は 1 本で 1235 行あり、表・検査・出力・入口が混ざっていた。直す人は、表の 1 行を足すときも検査の 1 行を直すときも、全体を読んで離れた所を探していた。分け方は「落とす（2）か・数える（1）か・どちらでもない表か」で、終了の値の契約の線にそろえた——どの部品の誤りがどちらの終了の値に化けるかが、ファイル名で分かる
+- 表を 1 か所（`review_rules.py`）に寄せたのは、手順書・docs が「正本は `QUESTION_KINDS`」の形で表を名指すため。名指す先が 1 つのファイルに在れば、読む人は 1 つ開けば足りる
+- ファイルに移すだけでは中の絡みが残るので、60〜150 行あった関数（各検証器の `validate`、review の `validate_questions`・`validate_against`・`blockers`・`history`・`main` など）を、記録のフィールドか出力の 1 まとまりごとの名前の付いた関数に分けた。呼ぶ順は分ける前のまま（どの検査が先に落ちるかで、出る診断が決まるため）
+- 阻害要因を上限つきで出して 1 で終わる処理は、research・doctor（`publish_main`）と firstread に同じ形で在ったので、`record_common.exit_on_blockers` に寄せた
+- 止める訳のキー（`--json` の `stop`）は、以前はモジュールの変数を印字の関数が書き換えていた。出力を別のファイルに移すと入口から見えないので、戻り値で返す形にした
+- 他の 3 本の検証器は 270〜460 行で、1 本に収まる大きさなのでファイルは分けない
+- 振る舞いは変えていない。移した関数と表のコードは変えず、変えたのは import・関数の名前 2 つ（`_accounting` → `round_accounting`、`_print_blockers` → `print_blockers`）・止める訳の渡し方・関数の切れ目と、docstring とコメントの中の指し先だけ。分ける前と後の検証器に、雛形とそれを 1 か所ずつ壊した記録（2,000 通りほど）を通して、標準出力・標準エラー・終了の値が全部同じことを確かめた（試験の突き合わせは CI が受け持つ）
+- 使われていなかった表 `SILENT_STATUS`・`OBSERVED_STATUS`（読む側だった、旧プラグイン graphloops の rules が 2026-12-06 に消え、読む者が無くなった）を消した
