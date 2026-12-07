@@ -551,8 +551,10 @@ function goalRow(g) {
     + (u ? `<div class="update">${esc(u.summary)}<span class="ago">（${esc(ago(u.at))}）</span></div>` : "")
     + `</span><span class="meta">${dueHtml(g.due)}${progress(goalTally(g, {done: 0, all: 0}), "この目標のタスク")}</span></span>`;
 }
-function goalTree(g, sec, byDefault) {
-  const inner = (g.children || []).map(c => goalTree(c, sec, byDefault)).join("") + (g.asks || []).map(a => askTree(a, sec)).join("");
+// 目標の木。一番上の目標は畳んで出し（押すと開く。描き直しの間は ui.open が開け閉じを保つ）、開いた目標の中の子の目標とタスクの木は
+// 開いて出す（開けば、完了したタスクの行まで進みの手がかりが見える。docs/specs/2026-12-06-board-look-design.md の 9.4）
+function goalTree(g, sec, byDefault = true) {
+  const inner = (g.children || []).map(c => goalTree(c, sec)).join("") + (g.asks || []).map(a => askTree(a, sec)).join("");
   if (!inner) return `<div class="leaf">${goalRow(g)}</div>`;
   return fold(`${sec}:g:${g.id}`, byDefault, "tree", goalRow(g), `<div class="kids">${inner}</div>`);
 }
@@ -581,8 +583,8 @@ function card(cls, title, n, sub, body) {   // 見出しの在るカード。中
   return `<section class="sec ${cls}" aria-label="${esc(title)}"><div class="sec-head"><h3>${title}</h3>`
     + `<span class="count">${esc(n)}</span>${sub ? `<span class="sec-sub">${sub}</span>` : ""}</div>${body}</section>`;
 }
-function group(g, who, byDefault) {   // 目標ごとのまとまり: 目標の行が見出しで、その下に子の目標とタスクの木
-  return `<div class="sec grp" data-owner="${who}"><div class="list">${goalTree(g, "all", byDefault)}</div></div>`;
+function group(g, who) {   // 目標ごとのまとまり: 畳んだ目標の行が見出しで、開くとその下に子の目標とタスクの木
+  return `<div class="sec grp" data-owner="${who}"><div class="list">${goalTree(g, "all", false)}</div></div>`;
 }
 // 領域ごとのまとまり（領域〔終わりの無い、続けてやる仕事〕と、その下の、目標に入っていない終わっていないタスク）: 領域の行が見出しで、
 // その下にタスクの木。動いているタスクの無い領域も出し、最後に済んだタスクを添える（毎日のレビューのような仕事が、その日の分が済んでも
@@ -657,8 +659,9 @@ function render(d) {
       + (promote.length ? card("", "目標にするか", promote.length, "AI のタスクが溜まっている物", list(promote, "")) : "")
       + (waiting.length ? card("sec-turn", "回答待ちのタスク", leaves.length, "問いごとに 1 行", list(turnAsks.items, "") + turnAsks.more) : "")
     : `<section class="sec"><div class="empty">要対応のものはありません</div></section>`;
-  // 「目標」: あなたの目標（開いて出す）・AI の目標（畳んで出す）を同じ並びに置く。最後の 1 行で、続けてやる仕事は「領域」の表示に在ると示す
-  const groups = goals.map(g => group(g, "owner", true)).concat(aiGoals.map(g => group(g, "ai", false)));
+  // 「目標」: あなたの目標・AI の目標を、どちらも畳んだ 1 行で同じ並びに置く（全体の進みを 1 画面で見る。タスク efe122）。最後の 1 行で、
+  // 続けてやる仕事は「領域」の表示に在ると示す
+  const groups = goals.map(g => group(g, "owner")).concat(aiGoals.map(g => group(g, "ai")));
   const pointer = `<p class="hint">終わりの無い、続けてやる仕事（毎日のレビューなど）は、上の帯の<button data-tab="areas">領域</button>に在る`
     + `（${esc(areas.length)} 件）</p>`;
   const goalsBody = (groups.length ? groups.join("") : `<section class="sec"><div class="empty">開いている目標はありません</div></section>`) + pointer;
