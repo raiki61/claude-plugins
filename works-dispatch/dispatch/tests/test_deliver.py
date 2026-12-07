@@ -25,6 +25,7 @@ import convos
 import roster
 import retire
 import wake_hook
+import wake_compact
 from nodes import deliver, provision, role, wake
 from taskcore import ledger
 from nodes import tree as nodes_tree
@@ -1441,7 +1442,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(self.main(self.place, "--wait", "持ち主の答え")[0], 0)
         wrapped = ("<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\n"
                    "Stop hook blocking error from command \"Stop\": ")
-        for text in (role.KEEPALIVE_TEXT, wake_hook.CONSULT_TEXT):
+        for text in (role.KEEPALIVE_TEXT, wake_compact.CONSULT_TEXT):
             for prompt in (text, wrapped + text + "\n</system-reminder>"):
                 wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s-dept", "prompt": prompt})
                 self.assertIn("waiting", self.g.worktree_attrs(self.place), prompt)
@@ -1509,7 +1510,7 @@ class Flow(FlowWorld, unittest.TestCase):
         def judge(cwd, attrs, transcript):
             seen.append(transcript)
             return {"worth": False, "why": "まだ安い", "context": 5000, "reason": "within_buy_cost", "spent": 0.01, "compact_cost": 0.4}
-        with mock.patch.object(wake_hook, "mark_judge", judge), \
+        with mock.patch.object(wake_compact, "mark_judge", judge), \
                 mock.patch.object(claudex, "talk_of", lambda session, home=None: f"{home}/{session}.jsonl"):
             self.ports.env = {**self.ports.env, "HOME": "/h"}
             rc, out = self.main(self.place, "--compact", "次")
@@ -1520,7 +1521,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual({k: row.get(k) for k in ("kind", "status", "worth", "context", "spent", "compact_cost", "reason")},
                          {"kind": "compact", "status": "declined", "worth": False, "context": 5000, "spent": 0.01,
                           "compact_cost": 0.4, "reason": "within_buy_cost"})
-        with mock.patch.object(wake_hook, "mark_judge", lambda *a: {"worth": True, "why": "w"}):
+        with mock.patch.object(wake_compact, "mark_judge", lambda *a: {"worth": True, "why": "w"}):
             rc, out = self.main(self.place, "--compact", "次")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.g.worktree_attrs(self.place)[wake.COMPACT], "s-dept")
@@ -1530,7 +1531,7 @@ class Flow(FlowWorld, unittest.TestCase):
 
         def broken(*a):
             raise ValueError("company.toml が壊れている")
-        with mock.patch.object(wake_hook, "mark_judge", broken):
+        with mock.patch.object(wake_compact, "mark_judge", broken):
             rc, out = self.main(self.place, "--compact")
         self.assertEqual(rc, 0)
         self.assertIn("company.toml が壊れている", out)   # 落ちた訳が届く

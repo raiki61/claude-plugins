@@ -4,7 +4,7 @@
 期間を渡すと、会話の記録（会話の口の talk_files・talk_events）を読み、部品が足した・変えた物を、部品の無かった世界（keepalive は
 送らない、compact は区切りで文脈が wake.COMPACT_FLOOR 以上のときと自動の compact だけ）と同じ記録の上で比べた差を出す。
 指標の定義・分け方・比べる基準・見積もれない物の前提は docs/rent-effect.md。数え方を変えるときはそちらも直す。
-閉じた待ちの結果は、部品の判断の記録の鍵（wake_hook.decision_key）に結果の行として足す（rent-or-buy outcome。同じ鍵は重ねない）。
+閉じた待ちの結果は、部品の判断の記録の鍵（wake_compact.decision_key）に結果の行として足す（rent-or-buy outcome。同じ鍵は重ねない）。
 """
 
 import calendar
@@ -17,9 +17,9 @@ from ports import chat
 from nodes import wake
 
 # 会話の記録の中で、待ち受けが渡した文を見分ける印（試験 test_rentfx が、今の文に含まれることを確かめる）
-ASK_MARK = "good time to compact"                      # compact の焦点の問い（wake_hook.CONSULT_TEXT。前の版のターンの終わりの問いも同じ字を持つ）
+ASK_MARK = "good time to compact"                      # compact の焦点の問い（wake_compact.CONSULT_TEXT。前の版のターンの終わりの問いも同じ字を持つ）
 PING_HEAD = "keepalive"                                # keepalive の文の頭（role.KEEPALIVE_TEXT。10-23 の版は「（keepalive: …」）
-JUDGED_MARK = "費用の判断で会話を compact した"         # 部品の判断で打った compact の後の続き（wake_hook.compact_turn）
+JUDGED_MARK = "費用の判断で会話を compact した"         # 部品の判断で打った compact の後の続き（wake_compact.compact_turn）
 CUT_MARK = "区切り〔--compact〕で会話を compact した"   # 区切りで打った compact の後の続き（同じ）
 MARKS = (ASK_MARK, PING_HEAD, JUDGED_MARK, CUT_MARK)
 

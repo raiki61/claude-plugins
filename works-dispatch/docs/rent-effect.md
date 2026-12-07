@@ -7,7 +7,7 @@
 - 要求: Claude の API への 1 回の呼び出し。会話の記録に、使ったトークン（入力・キャッシュへの書き込み・キャッシュからの読み・出力）が残る。文脈は、要求が読んだトークンの全部（入力 + 書き込み + 読み）。新しい部分は、そのうちキャッシュから読まなかった分（入力 + 書き込み）。
 - 寿命: キャッシュが読める間（5 分か 1 時間）。過ぎた後の要求は、文脈を書き直す（読みの単価でなく書き込みの単価を払う）。要求の読みが文脈の半分以上なら、読めた（キャッシュが残っていた）と見る。半分未満なら、書き直した（読めなかった）と見る（寿命を過ぎても読めることがあるので、時間でなく読みの量で見分ける）。
 - keepalive: 部署の会話が裏の処理を待つ間に、キャッシュを切らさないよう待ち受けが送る短い文（`dispatch/nodes/role.py` の `KEEPALIVE_TEXT`）。
-- 問い: compact の前に、待ち受けが会話に、要約に残す物を問う文（`dispatch/wake_hook.py` の `CONSULT_TEXT`。ターンの終わりの問いの 「TURN_CONSULT_TEXT」（外した名前） は、compact-restart-plan の 7-2 で外した。古い会話の記録には残っていることがある）。問いのターンの要求もキャッシュを読むので、keepalive と同じくキャッシュを温める。
+- 問い: compact の前に、待ち受けが会話に、要約に残す物を問う文（`dispatch/wake_compact.py` の `CONSULT_TEXT`。ターンの終わりの問いの 「TURN_CONSULT_TEXT」（外した名前） は、compact-restart-plan の 7-2 で外した。古い会話の記録には残っていることがある）。問いのターンの要求もキャッシュを読むので、keepalive と同じくキャッシュを温める。
 - 本当の要求: keepalive と問いで始まったターンの要求を除いた要求。待ちは、本当の要求から次の本当の要求までの間。
 - 区切り: 部署か窓口が、同じ仕事の前の部分が完了したと `dispatch.py --compact` で印した所。works-dispatch が会話へ compact を打たせる。打つかは印す時（`--compact` を打った時）に部品へ問い、元が取れなければ印さない。
 - 自動の compact の線: 文脈がこの大きさに着くと、Claude Code が自分で compact を打つ（会社の形〔`.claude/company.toml`。部署の役ごとの設定〕の `autoCompactPercent`〔モデルの窓に対する割合〕か `autoCompactWindow`〔トークンの数〕で役ごとに変えられる）。
@@ -81,7 +81,7 @@ python3 dispatch/dispatch.py --rent-effect [--since 2026-10-24T00:00:00Z] [--unt
 
 ## 判断の記録と結果の行
 
-待ち受けは、keepalive と compact の判断ごとに、鍵（`key`。`<会話の id>/<8 桁の hex>`）を部品に渡し、部品は判断の記録に残す（`wake_hook.decision_key`）。`--rent-effect` は、期間の判断の記録を読み、鍵の付いた判断のうち、判断の時刻を含む待ちが閉じた物に、結果の行を足す（`rent-or-buy outcome`。同じ鍵の結果が在れば足さない）。鍵の無い昔の判断は結べず、その数を出す。
+待ち受けは、keepalive と compact の判断ごとに、鍵（`key`。`<会話の id>/<8 桁の hex>`）を部品に渡し、部品は判断の記録に残す（`wake_compact.decision_key`）。`--rent-effect` は、期間の判断の記録を読み、鍵の付いた判断のうち、判断の時刻を含む待ちが閉じた物に、結果の行を足す（`rent-or-buy outcome`。同じ鍵の結果が在れば足さない）。鍵の無い昔の判断は結べず、その数を出す。
 
 結果の行の `paid` は選んだ手で実際に払った額、`alternative` は選ばなかった手の見積もり（見積もれなければ null）、`detail` は判断の手（`action`）と待ちの長さ（`gap`。秒）:
 部品の keepalive の判断の答えは、送る（`action` が rent。借り続ける）か止める（buy。書き直しを買う）かと、送る 1 本の額（`rent`）を持つ。間に compact か /clear が在った待ちの keepalive の判断には、結果の行を足さない。

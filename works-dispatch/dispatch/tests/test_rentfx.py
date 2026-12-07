@@ -11,6 +11,7 @@ from unittest import mock
 import rentfx
 import rentx
 import wake_hook
+import wake_compact
 from nodes import role, wake
 from ports import chat
 from . import scratch
@@ -58,12 +59,12 @@ def prices():
 class Marks(unittest.TestCase):
     def test_the_marks_are_in_the_texts_the_wake_hook_sends(self):
         # 印は、待ち受けが今送る文に含まれる（文を替えたら印も替える。昔の記録も読めるよう、印は文の一部だけにする）
-        self.assertIn(rentfx.ASK_MARK, wake_hook.CONSULT_TEXT)
+        self.assertIn(rentfx.ASK_MARK, wake_compact.CONSULT_TEXT)
         self.assertTrue(role.KEEPALIVE_TEXT.lstrip("（(").startswith(rentfx.PING_HEAD))
         self.assertNotIn(rentfx.ASK_MARK, role.KEEPALIVE_TEXT)
 
     def test_the_text_after_a_compact_tells_the_reader_who_compacted(self):
-        # compact の後の会話の始まりに待ち受けが送る続きの文（wake_hook.compact_turn）を、rentfx が記録から読んで、費用の判断で打った
+        # compact の後の会話の始まりに待ち受けが送る続きの文（wake_compact.compact_turn）を、rentfx が記録から読んで、費用の判断で打った
         # compact（judged）か区切りで打った compact（cut）かを分けられること。ソースの字でなく、送る文そのものを読ませる
         for judged, how in ((True, "judged"), (False, "cut")):
             for focus in (None, "次は試験"):
@@ -81,7 +82,7 @@ class Marks(unittest.TestCase):
         got = {"session": "s1", "inbox": scratch(), "place": scratch(), "cwd": scratch(), "root": scratch()}
         with mock.patch.object(wake_hook.wake, "compact_state", return_value={"forced": False, "judged": judged}), \
                 mock.patch.object(wake_hook.wake, "compact_forget"), mock.patch.object(wake_hook.provision, "mark"):
-            kind, text = wake_hook.compact_turn(got, {"hook_event_name": chat.START, "source": "compact"}, attrs)
+            kind, text = wake_compact.compact_turn(got, {"hook_event_name": chat.START, "source": "compact"}, attrs)
         self.assertEqual(kind, "wake")
         return text
 
@@ -168,7 +169,7 @@ class Keepalive(unittest.TestCase):
 class Compact(unittest.TestCase):
     def test_a_judged_compact_saves_reads_until_the_base_world_reaches_its_auto_line(self):
         rows = [said(T0, "直して"), req(T0, "a", read=150000, w1=1000),
-                hook(T0 + 600, wake_hook.CONSULT_TEXT), req(T0 + 600, "q", read=151000, w1=20),
+                hook(T0 + 600, wake_compact.CONSULT_TEXT), req(T0 + 600, "q", read=151000, w1=20),
                 said(T0 + 610, "<command-name>/compact</command-name>"), compact(T0 + 611, 151000, 10000),
                 hook(T0 + 612, "（待ちの間に、" + rentfx.JUDGED_MARK + "。焦点: x）", "SessionStart:compact"),
                 req(T0 + 613, "f", w1=12000),
