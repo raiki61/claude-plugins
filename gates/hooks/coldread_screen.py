@@ -308,32 +308,7 @@ def screen_for(dest, cwd, body="", replaces=False):
     kind, repo, ref = dest
     g = Screen(cwd)
     if kind in ("review-reply", "review-edit"):
-        c = g.json(["api", "repos/%s/pulls/comments/%s" % (repo, ref)])
-        root_id = c.get("in_reply_to_id") or c["id"]
-        num = str(c["pull_request_url"]).rstrip("/").rsplit("/", 1)[-1]
-        pr = g.json(["api", "repos/%s/pulls/%s" % (repo, num)])
-        # 同じ元の指摘に連なるものだけ。一覧に元の指摘が無ければ(ページの外)、直接取った c を元の指摘として置く
-        thread = [t for t in g.pages("repos/%s/pulls/%s/comments" % (repo, num))
-                  if t.get("id") == root_id or t.get("in_reply_to_id") == root_id]
-        if not any(t.get("id") == root_id for t in thread) and c["id"] == root_id:
-            thread.insert(0, c)
-        if kind == "review-edit":
-            thread = [t for t in thread if t.get("id") != c["id"]]  # 直す当のコメントは新本文が置き換える
-        thread.sort(key=lambda t: t.get("created_at", ""))
-        head = ["PR #%s「%s」(%s、%s)の file %s の %s 行目に付いた指摘のスレッド"
-                % (num, pr.get("title", ""), repo, item_state(pr), c.get("path"), c.get("line") or c.get("original_line"))]
-        hunk = (c.get("diff_hunk") or "").splitlines()
-        if hunk:
-            head += ["[指摘が付いた差分の末尾]"] + hunk[-SCREEN_HUNK_LINES:]
-        head += g.cut_lines()
-        # 元の指摘は body の位置に置いて落とさず、返信だけを予算で落とす対象にする
-        root, replies = thread[:1], thread[1:]
-        root_text = ""
-        if root:
-            head.append(comment_label("元の指摘", root[0]))
-            root_text = clip(root[0].get("body"), SCREEN_BODY_MAX if replies else SCREEN_MAX)
-        nums = referenced_numbers([body] + [t.get("body") for t in thread], num)
-        return assemble(head, root_text, comment_blocks("これまでの返信", replies), referenced_lines(g, repo, nums))
+        return _review_screen(g, kind, repo, ref, body)
     if kind in ("item", "issue-comment-edit"):
         skip = None
         if kind == "issue-comment-edit":
@@ -364,6 +339,36 @@ def screen_for(dest, cwd, body="", replaces=False):
     return assemble(head, "" if replaces else clip(old, SCREEN_ITEM_BODY_MAX),
                     comment_blocks("これまでのコメント", comments[-SCREEN_COMMENTS:]),
                     referenced_lines(g, where, nums) if where else [])
+
+
+def _review_screen(g, kind, repo, ref, body):
+    """screen_for の、PR のレビューの指摘(ref はコメントの番号)への返信と直し。元の指摘に連なるスレッドの画面を返す。"""
+    c = g.json(["api", "repos/%s/pulls/comments/%s" % (repo, ref)])
+    root_id = c.get("in_reply_to_id") or c["id"]
+    num = str(c["pull_request_url"]).rstrip("/").rsplit("/", 1)[-1]
+    pr = g.json(["api", "repos/%s/pulls/%s" % (repo, num)])
+    # 同じ元の指摘に連なるものだけ。一覧に元の指摘が無ければ(ページの外)、直接取った c を元の指摘として置く
+    thread = [t for t in g.pages("repos/%s/pulls/%s/comments" % (repo, num))
+              if t.get("id") == root_id or t.get("in_reply_to_id") == root_id]
+    if not any(t.get("id") == root_id for t in thread) and c["id"] == root_id:
+        thread.insert(0, c)
+    if kind == "review-edit":
+        thread = [t for t in thread if t.get("id") != c["id"]]  # 直す当のコメントは新本文が置き換える
+    thread.sort(key=lambda t: t.get("created_at", ""))
+    head = ["PR #%s「%s」(%s、%s)の file %s の %s 行目に付いた指摘のスレッド"
+            % (num, pr.get("title", ""), repo, item_state(pr), c.get("path"), c.get("line") or c.get("original_line"))]
+    hunk = (c.get("diff_hunk") or "").splitlines()
+    if hunk:
+        head += ["[指摘が付いた差分の末尾]"] + hunk[-SCREEN_HUNK_LINES:]
+    head += g.cut_lines()
+    # 元の指摘は body の位置に置いて落とさず、返信だけを予算で落とす対象にする
+    root, replies = thread[:1], thread[1:]
+    root_text = ""
+    if root:
+        head.append(comment_label("元の指摘", root[0]))
+        root_text = clip(root[0].get("body"), SCREEN_BODY_MAX if replies else SCREEN_MAX)
+    nums = referenced_numbers([body] + [t.get("body") for t in thread], num)
+    return assemble(head, root_text, comment_blocks("これまでの返信", replies), referenced_lines(g, repo, nums))
 
 
 def create_flags(args, sub):

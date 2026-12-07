@@ -45,7 +45,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 3. 2 つ以上の入口が使う物は、どれかの入口の部品に置かず `gate_shell` に置く。gates 以外のプラグインも使う物は、`scripts/shared-copies.py` の写しにする（`claude_auth` と同じ）。
 4. 部品を足したら、同じ commit で `tach.toml` に `[[modules]]` と `depends_on` を書き、入口が import するなら `<root>` にも足す。coldread の部品は入口の `_PART_NAMES` と `_PARTS` と docstring の一覧にも足す（足さないと、入口から名前を引けず、差し替えも伝わらない）。
 5. 部品は自分より下の物だけを読む。上の部品の物が欲しくなったら、その物を下の部品へ移す（循環を作らない）。
-6. 1 つの部品には、変わる理由が 1 つの物だけを置き、docstring の 1 行目にそれを書く。関数は 1 画面（目安 60 行）に収め、超えるなら段ごとの関数に分ける。下の「長いまま残した関数」は例外の一覧。
+6. 1 つの部品には、変わる理由が 1 つの物だけを置き、docstring の 1 行目にそれを書く。部品は 1 ファイル 500 行以下、関数は 50 行以下に収め（持ち主の目安。2026-12-08）、超えるなら部品か段ごとの関数に分ける。例外は下の「長い関数の分け方」の末に書く。
 
 ## coldread（投稿の初見読みと、手元の文書の初見読み）
 
@@ -101,10 +101,9 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 - 寄せなかった: `dest-gate.py` の `GIT_VALUE_OPTS` と `coldread_doc_writes.GIT_VALUE_OPTS`（値を次の語に取る git の旗）。dest-gate は coldread-gate.py を要るときだけ読み込む（毎回は読まない）ので、coldread の部品から import すると起動が重くなる。
 - 寄せなかった: 帳面（JSON の行）の読み書きは `coldread_doc_state._ledger`・`_note` と `coldread_log` に似た形が在るが、前者は古い行を時刻で捨て、後者は大きさで `.1` に替えるので、捨て方が違う。
 
-## 長いまま残した関数（次に直す順）
+## 長い関数の分け方
 
-字を 1 字ずつ読む状態機械で、局所の変数を多くの段が読み書きするため、関数に分けると状態を class に移す（`waitgate_text._HashScan` と同じ形）ことになる。振る舞いを変えずに移すには、1 本ずつ進めて main に入れ、CI の試験に掛ける。手元では試験を回さず、元の if の分岐の中身と新しいメソッドの本体を AST で突き合わせて確かめる（`self.x` を `x` に、元の `continue` をメソッドの `return i` に、元の読めないときの `return` を `raise _Unreadable` に読み替えて比べる）。直す順は、試験の厚い物から:
+字を 1 字ずつ読む状態機械は、局所の変数を多くの段が読み書きするので、1 回の読みを class にして状態を `self` に移し、段ごと（`_in_*`）と字の種類ごと（`_on_*`）のメソッドに分ける（`waitgate_text._HashScan`・`coldread_shell._Shield`・`coldread_shell._Normalize`・`searchgate_text._QuotedBodies`・`searchgate_scope._Layout`）。どのメソッドも次に読む位置を返し、読み切れないと決めた所は `_Unreadable` を投げて、入口の関数が元の返り値に替える。段の並びの長い関数（`classify`・`analyze`・`dest_of`・`screen_for` など）は、段ごとの関数に分ける。
+振る舞いを変えずに移すには、1 本ずつ進めて main に入れ、CI の試験に掛ける。手元では試験を回さず、元の if の分岐の中身と新しいメソッドの本体を AST で突き合わせて確かめる（`self.x` を `x` に、元の `continue` をメソッドの `return i` に、元の読めないときの `return` を `raise _Unreadable` に読み替えて比べる）。
 
-1. `dest-gate.py` の `dest_of`（79 行）・`coldread_screen.screen_for`（64 行）。
-
-60 行を少し超えるだけの `coldread_doc_record._bash_docs`（62 行）は、段が 1 画面で追えるので分けていない。
+まだ目安を超える物は、次の回で分ける（数は結果報告に書く）。
