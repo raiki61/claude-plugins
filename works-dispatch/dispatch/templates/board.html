@@ -66,7 +66,6 @@
 
   #banner:empty { display:none; }
   #banner { max-width:1120px; margin:12px auto 0; padding:10px 14px; border:1px solid var(--amber); background:var(--amber-bg); border-radius:8px; }
-  #banner ul { margin:4px 0 0; padding-left:18px; }
   #banner-close { float:right; font-size:12px; }
   #banner [data-open-inbox] { font-size:12px; margin-left:8px; }
 
@@ -731,9 +730,9 @@ function choose(view) {   // 上の帯の切り替え: 表示を替え、覚え�
 const inboxState = (() => {
   let v = null;
   try { v = JSON.parse(localStorage.getItem(INBOX_KEY) || "null"); } catch (e) { v = null; }
-  const ok = v !== null && typeof v === "object" && !Array.isArray(v);
-  const marks = ok && v.marks && typeof v.marks === "object" && !Array.isArray(v.marks) ? v.marks : {};
-  return {since: ok && typeof v.since === "number" ? v.since : null, marks};
+  const ok = v !== null && typeof v === "object" && !Array.isArray(v) && typeof v.since === "number"
+    && v.marks !== null && typeof v.marks === "object" && !Array.isArray(v.marks);
+  return ok ? {since: v.since, marks: v.marks} : {since: null, marks: {}};   // どこかが壊れていれば、初めて開いたときと同じに戻す
 })();
 let visit = null;   // お知らせの表示を見ている間に出したお知らせの鍵（見ていない間は null）
 function saveInbox() {
@@ -1112,9 +1111,11 @@ window.addEventListener("storage", e => {   // ほかのタブで通知のオン
   if (e.key === INBOX_KEY) {
     let v = null;
     try { v = JSON.parse(e.newValue || "null"); } catch (err) { v = null; }
-    if (v && typeof v === "object" && !Array.isArray(v)) {
-      inboxState.since = typeof v.since === "number" ? v.since : inboxState.since;
-      inboxState.marks = v.marks && typeof v.marks === "object" && !Array.isArray(v.marks) ? v.marks : {};
+    if (v && typeof v === "object" && !Array.isArray(v) && typeof v.since === "number" && v.marks && typeof v.marks === "object" && !Array.isArray(v.marks)) {
+      // ほかのタブが印を進めた鍵は、このタブが離れたときにもう 1 段進めない
+      if (visit) for (const k of [...visit]) if (v.marks[k] !== inboxState.marks[k]) visit.delete(k);
+      inboxState.since = v.since;
+      inboxState.marks = v.marks;
       if (last) render(last);
     }
   }
