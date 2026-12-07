@@ -69,6 +69,7 @@ id・依頼元〔呼んだ会話〕）を書く（会社の形の設計 4.2）�
         python3 dispatch.py --area-set <領域> [--title <題>] [--text <要約>|-] [--order <数>|-] [--area-status active|archived] [--dry-run]
         python3 dispatch.py --area-link <タスク番号> --area <領域>|- [--dry-run] | --goal-move <目標> --area <領域> [--by-owner] [--dry-run]
         python3 dispatch.py --board [--port <番号>] [--detach] [--restart]
+        python3 dispatch.py --mcp      # MCP の stdio のサーバー（Claude Code・Codex の設定から起動する。docs/api.md の「MCP の stdio」）
         python3 dispatch.py --rest（部署か窓口の場所から。今は会話を空にしてよい区切りと印す）
         python3 dispatch.py --compact [焦点]（部署か窓口の場所から。同じ仕事の前の部分が完了したので、ここで compact してよい区切りと印す）
         python3 dispatch.py --done（畳む部署の場所から。結果報告してメインブランチに入れ終えたので、ターンの終わりに会話を止めて部屋を片付けてよいと印す）
@@ -127,6 +128,7 @@ import todo  # noqa: E402
 import reminds  # noqa: E402
 import board  # noqa: E402
 import api_core  # noqa: E402
+import mcp_stdio  # noqa: E402
 import goals  # noqa: E402
 import areas  # noqa: E402
 import cleans  # noqa: E402
@@ -361,6 +363,8 @@ def _parser():
                     "か消す（revoke <名前>）。置き場は ~/.config/works-dispatch/tokens.toml")
     ap.add_argument("--scope", choices=api_core.SCOPES, help="--token new と一緒に: read・ask・owner（owner は持ち主の問いを閉じられる。"
                     "対話の端末からだけ作れる）")
+    ap.add_argument("--mcp", action="store_true", help=f"MCP の stdio のサーバーとして動く（{chat.NAME}・Codex の設定から起動する。範囲は環境変数 "
+                    "WORKS_DISPATCH_SCOPE の read か ask。docs/api.md の「MCP の stdio」）")
     # API の値を返す入口（_api_entries）が、CLI と同じ入口を打つときに渡す。人は打たない
     ap.add_argument("--id", dest="given_id", help=argparse.SUPPRESS)
     ap.add_argument("--via", choices=api_core.VIA, help=argparse.SUPPRESS)
@@ -374,12 +378,19 @@ def _result(a, **value):
         pathlib.Path(a.result).write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
 
 
-def _api_entries(cwd, env=None, run=subprocess.run):
+def _api_entries(cwd, env=None, run=subprocess.run, mcp=False):
     """受け口の層（api_core.Core）に渡す値を返す入口の 3 つ（設計の 3 の「値を返す入口」と 8）。どれも CLI の --ask・--note・--settle を、
     この dispatch.py を別の処理として打って通す（止める条件が CLI とずれない。--board の糸の中で print を拾い合わない。部署を立てる途中で
     落ちても --board を巻き込まない）。期限は足さない（D5。CLI の --ask を手で打つのと同じに、終わるまで待つ）。会話の id（chat.SESSION_ENV）は渡さない: --board を会話の中から立てても、API から来たタスクの
-    依頼元はトークンの名前で、その会話ではない。"""
-    env = {k: v for k, v in (os.environ if env is None else env).items() if k != chat.SESSION_ENV}
+    依頼元はトークンの名前で、その会話ではない。
+    mcp が真（MCP の stdio。設計の 5）なら逆に、環境をそのまま渡し、--from-name を付けない: stdio のサーバーは MCP のクライアントの会話の
+    中で動くので、依頼元は CLI の --ask を打ったときと同じに、打った会話から決める。"""
+    env = dict(os.environ if env is None else env)
+    if not mcp:
+        env.pop(chat.SESSION_ENV, None)
+
+    def boss(req):
+        return [] if mcp else [f"--from-name={req['boss']}"]
 
     def call(args):
         import tempfile
@@ -396,18 +407,16 @@ def _api_entries(cwd, env=None, run=subprocess.run):
     def ask(req, check):
         head = "+++\ntitle = " + json.dumps(req["title"], ensure_ascii=False) + "\n+++\n"
         # 値は「--名前=値」の 1 つの要素で渡す（- で始まる本文や名前を、argparse がオプションと読まない）
-        args = [f"--ask={req['to']}", "--text=" + head + (req.get("text") or ""), f"--from-name={req['boss']}", f"--via={req['via']}",
-                f"--id={req['id']}"]
+        args = [f"--ask={req['to']}", "--text=" + head + (req.get("text") or ""), *boss(req), f"--via={req['via']}", f"--id={req['id']}"]
         args += [f"--{k}={req[k]}" for k in ("under", "area", "assignee") if req.get(k)]
         args += ["--single"] if req.get("single") else []
         return call(args + (["--dry-run"] if check else []))
 
     def note(req):
-        return call([f"--note={req['task']}", f"--text={req['text']}", f"--from-name={req['boss']}", f"--via={req['via']}",
-                     f"--id={req['id']}"])
+        return call([f"--note={req['task']}", f"--text={req['text']}", *boss(req), f"--via={req['via']}", f"--id={req['id']}"])
 
     def settle(req):
-        return call(["--settle", req["question"], f"--from-name={req['boss']}", f"--via={req['via']}"]
+        return call(["--settle", req["question"], *boss(req), f"--via={req['via']}"]
                     + ([f"--text={req['why']}"] if req.get("why") else []))
 
     return ask, note, settle
@@ -617,6 +626,10 @@ def main(argv=None, ports=None):
     if a.given_id is not None and (a.ask is None and a.note is None or not api_core.ID_RE.match(a.given_id)):
         print("止めた: --id は --ask か --note と一緒に、YYYYMMDD-HHMMSS-<16 進の 6 字> の形で渡す")
         return 2
+    if a.mcp:
+        where = mcp_stdio.place(ports.env, os.getcwd())
+        return mcp_stdio.serve(ports, where, lambda inbox_for: api_core.Core(*_api_entries(where, env=ports.env, mcp=True), inbox_for,
+                                                                              env=ports.env, spawn=mcp_stdio.spawn))
     if a.board:
         return board.serve(a, ports, os.getcwd(), api=lambda inbox_for: api_core.Core(*_api_entries(os.getcwd()), inbox_for, env=ports.env))
     if a.settle is not None:
