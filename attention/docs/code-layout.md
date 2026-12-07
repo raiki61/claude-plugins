@@ -1,15 +1,68 @@
-# attention のコードの分け方
+# attention のコードの構成
 
-attention の Python と JS を、どの役目ごとにどのファイル・関数へ分けたかと、その訳。読むのは attention を直す人（見渡しの担当）。
-決まりの正本はリポジトリの標準 [部品の共有とモジュールの境界](../../docs/standards/module-boundaries.md)（決まり 5「ファイルは行数でなく役目で分ける」と、依存の向きを `attention/tach.toml` に書く決まり 2〜4）。
-2026-12-08 の持ち主の目標「大ブラッシュアップ、リファクタリング、責務の分離、メソッド分離、ファイル分離」で、タスク 70d84c が分けた。振る舞いは変えていない。
+attention のどのファイルが何を持ち、何に依存するかと、新しいファイルを置く場所の決まり。読むのは attention を直す人（見渡しの担当の部署）で、直す前にここで置き場と依存の向きを確かめる。
+決まりの正本はリポジトリの標準 [部品の共有とモジュールの境界](../../docs/standards/module-boundaries.md)（決まり 5「ファイルは行数でなく役目で分ける」と、依存の向きを `attention/tach.toml` に書く決まり 2〜4）。`scripts/lib/` の中の依存の向きは `attention/tach.toml` が正本で、CI と軽い検査（`bash scripts/light-check.sh`）の `tach check` が外れた import と循環を赤にする。
+2026-12-08 の持ち主の目標「大ブラッシュアップ、リファクタリング、責務の分離、メソッド分離、ファイル分離」と「しっかりメンテしやすい構成にリファクタリングしていこう」で、タスク 70d84c が書いた。分けた回は振る舞いを変えていない。
 
-## 守る線
+## 層と依存の向き
+
+依存は上から下への一方向だけにする（入口 → 処理の部品 → 下回り）。下の層は上の層を import しない。
+
+```text
+スキル・コマンド（skills/*/SKILL.md・commands/*.md）
+  │ 打つ
+  ▼
+入口（scripts/*.py。引数を読み、処理の部品を順に呼び、出す）
+  catchup.py ─────────┐  whose-turn.py   milestone-map.py   what-am-i-doing.py   reflect.py
+  my-turn-prep.py     │  my-turn-headless.py   project-dates.py   figure-check.py
+  │                   ▼
+  │  処理の部品（scripts/lib/。1 つのコマンドの役目ごと）
+  │    /catchup: catchup_fetch（取得）→ catchup_judge（判定）→ catchup_since・catchup_body・catchup_map・
+  │              catchup_threads・catchup_switch（材料を行にする）→ catchup_local・catchup_text（文字の報告）
+  │              → catchup_page（ページの材料）
+  │    ページ: catchup_html（書く・index・setup）← catchup_fields（AI のフィールドの検査）← catchup_code
+  │            （変更点が指すコード）← catchup_diff（差分の解析）。vscode_view（VS Code で開く）は別
+  ▼
+共用の部品（scripts/lib/。2 つ以上のコマンドが使う）
+  turn（PR のターン）→ people（関わる人）→ ghtext（発言の読み）
+  ghpage（一覧を全ページ）→ ghcli（gh を呼ぶ）
+  changemap（変更の地図: 差分・枠・手元の git・木）  stance（立場）  transcript（会話の記録）
+  my_turn_record（/my-turn の記録）
+  ▼
+下回り（ほかの部品を読まない）
+  atomic（書きかけを残さない書き方）  outfile（報告をファイルへ）  fnv（Workflow と同じ印）
+  claude_auth（子の claude に認証を足す。プラグインをまたぐ写し）
+
+Workflow（workflows/*.js）: スキルが Workflow のツールで回す。ほかのファイルを読めないので 1 本に全部を持つ。
+  my-turn-dig.js ← my-turn-prep.py が材料を作り、my-turn-headless.py が `claude -p` で回す
+  dig-lines.js・dig-world.js ← steps-prep.py と steps-headless.py（/check-world）
+雛形（templates/*.html）: catchup.html・reflect.html・milestone-map.html。入口か catchup_html が材料を流し込む
+```
+
+`attention/tach.toml` の `source_roots` は `scripts/lib` だけで、入口（`scripts/*.py`）は誰からも import されない一番上の層として Tach の外に置いている（訳は tach.toml の頭）。
+
+### 今ある例外（直していない）
+
+- 入口から入口を読む形が 2 つ在る: `steps-prep.py` が `my-turn-prep.py` を、`steps-headless.py` が `my-turn-headless.py` と `steps-prep.py` を、ファイルのパスで読み込む。/check-world（`steps/world/` とこの 2 本）は my_notes で作り直し中で、Tach の外に置いている（tach.toml の頭）。作り直しのときに、共用する関数を `scripts/lib/` へ下ろす。
+- `scripts/lib/changemap.py`（約 1170 行）は、差分の解析・変更の枠・手元の git・木の 4 つの役目を 1 本に持つ。/catchup・/what-am-i-doing・/reflect・my-turn-prep.py・figure-check.py が読み、試験（`tests/changemap-suite.py` など）がこの名前で読む。分けるなら呼び手の import も同じ commit で替える。
+
+## 新しいファイルを置く場所
+
+1. スキルやコマンドが打つ入口は `scripts/<コマンドの名>.py`。入口に置くのは、引数の読み・処理の部品を呼ぶ順・出力だけにする。判定や取得は `scripts/lib/` の部品にする。
+2. `scripts/lib/` の名前で持ち主を示す: 1 つのコマンドだけが使う部品は `<コマンド>_<役目>.py`（例: `catchup_fetch.py`）、2 つ以上のコマンドが使う部品は役目だけの名（例: `people.py`・`turn.py`）。
+3. `scripts/lib/` にファイルを足したら、同じ commit で `attention/tach.toml` に置き場と `depends_on` を手で書く（`tach sync` で写さない）。頼る先の無い部品にも `depends_on = []` を書く。
+4. 入口から別の入口を読まない。2 つの入口が同じ関数を使うなら、その関数を `scripts/lib/` に下ろす。
+5. 外のコマンド（gh・git・claude・code）を呼ぶ所は、判定の関数と分ける。判定の関数は値を受け取って値を返し、試験は偽の値を渡して確かめられる形にする。
+6. works-dispatch に写しが在る物（`scripts/whose-turn.py` と `scripts/lib/` の `ghcli`・`ghpage`・`ghtext`・`outfile`・`people`・`turn`。写し先は `works-dispatch/dispatch/vendor/`）は、直したら写しも同じ commit で揃える。ファイルを足すと写しの組も増えるので、まずファイルの中の関数の分けで済むかを見る。
+7. Workflow は `workflows/<名>.js` の 1 本。観点の文は `prompts/<名>.md` に書き、`node attention/scripts/gen-prompts.mjs` で台本の中へ生成する（手で直さない。`prompts/README.md`）。
+8. ページの雛形は `templates/<コマンド>.html`。雛形の中の JS が DOM に触らない計算は `<script id="calc">` に置く（試験が node で呼ぶ）。
+9. 試験はリポジトリのルートの `tests/`（点検の受け持ち）。attention の名前を動かしたときは、試験の import と差し替え（`mock.patch.object`）の当て先も同じ commit で合わせる。
+
+## 守る線（分けるとき）
 
 - 外から呼ばれる入口は替えない: コマンドの引数、スキルが打つファイルのパス（`scripts/*.py`・`workflows/*.js`）、ほかのプラグインと試験が import する名前。
-- 部品を別のファイルへ移したときは、呼び手と試験が読んでいた名前を元のファイルから出し直す（例: `catchup_html.validate_fields` は `catchup_fields` が正本で、`catchup_html` は出し直すだけ）。試験は `mock.patch.object(<元のモジュール>, ...)` で差し替えるので、差し替えられている関数は、差し替える側と同じファイルに残す。
-- works-dispatch に写しが在る物（`scripts/whose-turn.py` と `scripts/lib/` の `ghcli`・`ghpage`・`ghtext`・`outfile`・`people`・`turn`。写し先は `works-dispatch/dispatch/vendor/`）は、ファイルを増やすと写しの組も増えるので、ファイルの中の関数の分けに留める。直したら写しも同じ commit で揃える。
-- `workflows/*.js` はファイルに分けない。Workflow の台本はほかのファイルやモジュールを読めない（`workflows/my-turn-dig.js` の頭の注記）ので、1 本に全部を持つ。
+- 部品を別のファイルへ移したときは、呼び手と試験が読んでいた名前を元のファイルから出し直してよい（例: `catchup_html.validate_fields` は `catchup_fields` が正本で、`catchup_html` は出し直すだけ）。試験は `mock.patch.object(<元のモジュール>, ...)` で差し替えるので、差し替えられている関数は、差し替える側と同じファイルに残す。
+- 長い関数は 1 画面（約 50 行）で追える大きさを目安に、名前の付いた段に分ける。入れ物の dict を 1 つ返すだけの関数（`json_report` など）は、項目が並ぶだけなので長くてもよい。
 
 ## 分けた物
 
@@ -23,13 +76,20 @@ attention の Python と JS を、どの役目ごとにどのファイル・関�
 - `vscode_view.py`: 描いたページを VS Code で開く所と、`/catchup setup` の VS Code の側（CLI・窓・拡張・Machine の設定）。VS Code と拡張の版が変わるときに直す。/reflect と /milestone-map も使う。
 - `catchup_html.py`: ページを書く・index を組み直す・`setup` の入口・見本のページ。上の 4 本の公開の名前を出し直す。`setup` は VS Code の側の 4 つの段（`vscode_view` の `check_windows`・`no_server`・`ensure_extension`・`ensure_settings`）と見本を描く段に分けた。
 
+### /whose-turn の報告（`scripts/whose-turn.py` の `report` 341 行・`pr_facts` 121 行）
+
+写しの訳でファイルは分けず、関数を分けた。
+
+- `report` は、走査と判定（`Scan`。取得・PR ごとと issue ごとの判定・範囲の数・死角の数を段ごとのメソッドに）、`--json` の組み立て（`json_report` と `_pr_item`・`_wait_item`）、文の報告（`text_report` と、`--all` の `_text_everyone`・自分だけの `_text_me`・`--materials` の `_text_materials`・行を組む `_pr_lines`・`_wait_lines`・`_issue_lines`）に分けた。前は入れ子の関数が外の変数を読み合っていたので、どの値がどこで決まるかが `Scan` の属性に集まった。
+- `pr_facts` は、事実の種類ごとに `_intro_facts`（本文と規模）・`_request_facts`（レビュー依頼と未送信のレビュー）・`_decision_facts`（判定・CI 赤・main 未追従）・`_assignee_facts`・`_thread_facts`（未解決のスレッドの内訳）に分けた。並びは前と同じ。
+
 ## 直す順（残り）
 
 効き目が大きく、壊す余地の小さい物から。「長さ」は関数の行数。
 
-1. `scripts/whose-turn.py` の `report`（341 行）と `pr_facts`（121 行）: 1 つの関数が見出しごとの組み立てと出力を全部持つ。ファイルの中で見出しごとの関数に分ける（写しの訳で別のファイルにしない）。
-2. `scripts/my-turn-prep.py` の `prep`（151 行）: 段ごとの関数に分ける。
-3. 入口の長い関数: `catchup.py` の `report`（103 行）・`what-am-i-doing.py` の `render`（112 行）・`steps-headless.py` と `my-turn-headless.py` の `main`（113 行・94 行）。
-4. 部品の長い関数: `catchup_map.render_map`（95 行）・`catchup_judge.collect_events`（91 行）・`milestone-map.py` の `card_order`（83 行）・`catchup_switch.switch_branch`（80 行）。
-5. `scripts/reflect.py`（1169 行）と `scripts/lib/changemap.py`（1171 行）: セクション（期間・設定のフォルダ・会話・git と GitHub・台帳・描く／差分・枠・手元の git・木）はもう分かれている。ファイルに分けるのは、試験が差し替える関数を見てから決める。
-6. `workflows/my-turn-dig.js`（1798 行）と `workflows/dig-world.js`（836 行）: ファイルには分けない（上の「守る線」）。`my-turn-dig.js` の約 400 行は `attention/prompts/*.md` から生成した観点の文で、手で直す所ではない。関数の分けは、空回しの試験（`tests/my-turn-dig-dry.mjs`）が本文の字を照合しているので、照合の表（`tests/my-turn-dig-map.json`）と一緒に直す別の回にする。
+1. 入口の長い関数: `my-turn-prep.py` の `prep`（151 行）・`catchup.py` の `report`（103 行）・`what-am-i-doing.py` の `render`（112 行）・`my-turn-headless.py` の `main`（94 行）。
+2. 部品の長い関数: `catchup_map.render_map`（95 行）・`catchup_judge.collect_events`（91 行）・`milestone-map.py` の `card_order`（83 行）・`catchup_switch.switch_branch`（80 行）・`whose-turn.py` の `formal_rows`（82 行）。
+3. 重なった処理: 外のコマンドを時間の上限つきで呼ぶ小さな関数（`run`・`git`・`gh`）が、`changemap.py`・`reflect.py`・`my-turn-prep.py`・`what-am-i-doing.py` に別々に在る。上限の秒と失敗の返し方がそれぞれ違うので、寄せるときは呼び手ごとの違いを先に並べる。
+4. `scripts/lib/changemap.py` を役目ごとに分ける（上の「今ある例外」）。`scripts/reflect.py`（約 1170 行）は、セクション（期間・設定のフォルダ・会話・git と GitHub・台帳・描く）が分かれているので、試験（`tests/reflect-suite.py`）が差し替える関数を見てから部品に下ろす。
+5. /check-world の `steps-prep.py`・`steps-headless.py` は、my_notes の作り直しを待つ（上の「今ある例外」）。
+6. `workflows/my-turn-dig.js`（1798 行）と `workflows/dig-world.js`（836 行）: ファイルには分けない。`my-turn-dig.js` の約 400 行は `prompts/*.md` から生成した観点の文で、手で直す所ではない。関数の分けは、空回しの試験（`tests/my-turn-dig-dry.mjs`）が本文の字を照合しているので、照合の表（`tests/my-turn-dig-map.json`）と一緒に直す別の回にする。
