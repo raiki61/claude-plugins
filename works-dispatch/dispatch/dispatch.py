@@ -496,32 +496,60 @@ def _goal(a, ports, which):
             "--area-link": areas.link, "--areas": areas.show, "--goal-move": areas.move}[which](a, ports, cwd)
 
 
+# 段が返す「この段の入口ではないので、次の段へ」の印。入口の関数は None も返しうる（そのまま終了の値 0 になる）ので、None と分ける
+_NEXT = object()
+
+
 def main(argv=None, ports=None):
+    """引数を読み、入口を 1 つ選んで回す。段は上から順に、一緒に使えない引数を止める（終了の値 2）か、受け持つ入口を回して
+    その終了の値を返す。どの段も受け持たなければ、設定を読んでから回す入口（_repo_commands）へ進む。"""
     argv, command = _split_queue_run(sys.argv[1:] if argv is None else list(argv))
     ap = _parser()
     a = ap.parse_args(argv)
     ports = ports or Ports()
-    if a.handover is not None:
-        flag = {x.dest: x.option_strings[0] for x in ap._actions if x.option_strings}
-        with_ = [flag.get(k, k) for k, v in vars(a).items() if k not in ("handover", "dry_run", "config") and v != ap.get_default(k)]
-        if with_:
-            print(f"止めた: --handover は {'・'.join(with_)} と一緒に使えない（引き継ぎだけを打ち、完了してからほかのコマンドを打つ）")
-            return 2
+    if a.handover is not None and _handover_mixed(a, ap):
+        return 2
     if a.queue_run:
         return _queue_run(a, argv, command, ports)
-    if a.model is not None or a.effort is not None:
-        # 部署だけのモデルと effort（role.OWN_MODEL）。部署を立てる口（--task・--ask）と、立っている部署の値を替える --move だけが受ける
-        if (a.task is None and a.ask is None and a.move is None or a.take is not None or a.start is not None or a.due
-                or a.call is not None or a.after_task is not None):
-            print("止めた: --model・--effort は --task か --ask（部署を新しく立てるとき）か --move と一緒にだけ使う")
-            return 2
-        if a.move is not None and (a.if_limited or a.if_changed):
-            print("止めた: --model・--effort は --if-limited・--if-changed と一緒に使わない（--move <部署> --model … で値を替える）")
-            return 2
-        why = role.own_problem(a.model, a.effort, clear=a.move is not None)
-        if why:
-            print(f"止めた: {why}")
-            return 2
+    for stage in (_model_effort_checks, _first_commands, _goal_commands, _remind_call_start_move, _handover_and_flags,
+                  _todo_claim_token, _api_and_orders, _own_place_commands, _company_commands):
+        rc = stage(a, ports)
+        if rc is not _NEXT:
+            return rc
+    return _repo_commands(a, ports)
+
+
+def _handover_mixed(a, ap):
+    """--handover にほかの引数を足したか（足したなら、止めた訳を出して真）。"""
+    flag = {x.dest: x.option_strings[0] for x in ap._actions if x.option_strings}
+    with_ = [flag.get(k, k) for k, v in vars(a).items() if k not in ("handover", "dry_run", "config") and v != ap.get_default(k)]
+    if with_:
+        print(f"止めた: --handover は {'・'.join(with_)} と一緒に使えない（引き継ぎだけを打ち、完了してからほかのコマンドを打つ）")
+        return True
+    return False
+
+
+def _model_effort_checks(a, ports):
+    """--model・--effort を、受ける入口と一緒に、正しい値で渡したかを確かめる。"""
+    if a.model is None and a.effort is None:
+        return _NEXT
+    # 部署だけのモデルと effort（role.OWN_MODEL）。部署を立てる口（--task・--ask）と、立っている部署の値を替える --move だけが受ける
+    if (a.task is None and a.ask is None and a.move is None or a.take is not None or a.start is not None or a.due
+            or a.call is not None or a.after_task is not None):
+        print("止めた: --model・--effort は --task か --ask（部署を新しく立てるとき）か --move と一緒にだけ使う")
+        return 2
+    if a.move is not None and (a.if_limited or a.if_changed):
+        print("止めた: --model・--effort は --if-limited・--if-changed と一緒に使わない（--move <部署> --model … で値を替える）")
+        return 2
+    why = role.own_problem(a.model, a.effort, clear=a.move is not None)
+    if why:
+        print(f"止めた: {why}")
+        return 2
+    return _NEXT
+
+
+def _first_commands(a, ports):
+    """--rent-effect・--init と、それらの前に止める引数（--since・--until・--input・もう無い --md）。"""
     if (a.since or a.until) and not a.rent_effect:
         print("止めた: --since と --until は --rent-effect と一緒にだけ使う")
         return 2
@@ -535,6 +563,11 @@ def main(argv=None, ports=None):
     if a.md:
         print("止めた: --md はもう無い。--board はログだけを読む。md のカードは --goal-import <md> でログへ移す（docs/board.md）")
         return 2
+    return _NEXT
+
+
+def _goal_commands(a, ports):
+    """目標・領域のコマンド（_goal）と、それらとだけ一緒に使う引数の確かめ。"""
     goal_cmds = [n for n, v in (("--goal", a.goal), ("--goal-set", a.goal_set), ("--goal-update", a.goal_update),
                                 ("--goal-link", a.goal_link), ("--goals", a.goals), ("--goal-import", a.goal_import), ("--area-add", a.area_add),
                                 ("--area-set", a.area_set), ("--area-link", a.area_link), ("--areas", a.areas), ("--goal-move", a.goal_move))
@@ -561,6 +594,11 @@ def main(argv=None, ports=None):
     if (a.on is not None or a.after) and a.remind is None:
         print("止めた: --on と --after は --remind・--goal・--goal-set と一緒にだけ使う")
         return 2
+    return _NEXT
+
+
+def _remind_call_start_move(a, ports):
+    """--remind・--remind-done・--call・--after-task・--start・--due・--move。"""
     if a.remind is not None:
         return reminds.put(a, ports, os.getcwd())
     if a.remind_done is not None:
@@ -576,6 +614,11 @@ def main(argv=None, ports=None):
         return starts.start_now(a, ports, os.getcwd(), deptstart._task) if a.start is not None else starts.due_all(a, ports, deptstart._task, fold=lambda root: catchup_depts.fold_company(a, ports, root))
     if a.move is not None:
         return move.move(a, ports, os.getcwd(), deptstart._task)
+    return _NEXT
+
+
+def _handover_and_flags(a, ports):
+    """--handover と、その前後に止める引数（--move・--ask・--wait・--deliver とだけ一緒に使う物）。"""
     if (a.account or a.if_limited or a.if_changed) and a.move is None:
         print("止めた: --account・--if-limited・--if-changed は --move と一緒にだけ使う")
         return 2
@@ -596,6 +639,11 @@ def main(argv=None, ports=None):
     if a.again and a.for_ask is not None:
         print("止めた: --again と --for は一緒に使わない（--for の返しは今のタスクを閉じないので、--again は要らない）")
         return 2
+    return _NEXT
+
+
+def _todo_claim_token(a, ports):
+    """--todo・--claim・--heartbeat・--release・--token と、--board・--settle・--ask・--note とだけ一緒に使う引数の確かめ。"""
     if (a.all or a.html or a.state or a.to) and a.todo is None:
         print("止めた: --all・--html・--state・--to は --todo と一緒にだけ使う")
         return 2
@@ -627,6 +675,11 @@ def main(argv=None, ports=None):
     if a.given_id is not None and (a.ask is None and a.note is None or not api_core.ID_RE.match(a.given_id)):
         print("止めた: --id は --ask か --note と一緒に、YYYYMMDD-HHMMSS-<16 進の 6 字> の形で渡す")
         return 2
+    return _NEXT
+
+
+def _api_and_orders(a, ports):
+    """--mcp・--board・--settle と、タスクのやりとり（--take・--withdraw・--first・--nudge・--note・--say・--ask）。"""
     if a.mcp:
         where = mcp_stdio.place(ports.env, os.getcwd())
         return mcp_stdio.serve(ports, where, lambda inbox_for: api_core.Core(*_api_entries(where, env=ports.env, mcp=True), inbox_for,
@@ -654,25 +707,36 @@ def main(argv=None, ports=None):
     if a.say is not None:
         return says.say(a, ports, os.getcwd())
     if a.ask is not None:
-        cwd = os.getcwd()
-        if a.under is not None and a.single:
-            print("止めた: --under（目標に結ぶ）と --single（どの目標にも結ばない）は一緒に使わない")
-            return 2
-        rule, why = goals.for_ask(a, ports, cwd)   # 結び忘れの規則（判じるのは orders._ask。cause を決めた後）
-        if why:
-            print(why)
-            return 2
-        sent = {}
-        rc = orders.ask(a, ports, cwd, deptstart._task, sent=sent, goal=rule)
-        _result(a, id=sent.get("id"), to=sent.get("to"))
-        if rc == 0 and not a.dry_run:
-            starts.due_later(a, ports, cwd, "タスク")
-        return rc
+        return _ask(a, ports)
+    return _NEXT
+
+
+def _ask(a, ports):
+    """--ask（orders.ask）。目標の結び忘れを先に止め、送れたら --due を裏で打つ（starts.due_later）。"""
+    cwd = os.getcwd()
+    if a.under is not None and a.single:
+        print("止めた: --under（目標に結ぶ）と --single（どの目標にも結ばない）は一緒に使わない")
+        return 2
+    rule, why = goals.for_ask(a, ports, cwd)   # 結び忘れの規則（判じるのは orders._ask。cause を決めた後）
+    if why:
+        print(why)
+        return 2
+    sent = {}
+    rc = orders.ask(a, ports, cwd, deptstart._task, sent=sent, goal=rule)
+    _result(a, id=sent.get("id"), to=sent.get("to"))
+    if rc == 0 and not a.dry_run:
+        starts.due_later(a, ports, cwd, "タスク")
+    return rc
+
+
+def _own_place_commands(a, ports):
+    """打った会話の部署の場所で読む口（--deliver・--wait・--rest・--compact・--done）。"""
+    if not (a.deliver is not None or a.wait is not None or a.rest or a.compact is not None or a.done):
+        return _NEXT
     # 場所に結び付く口は、打った会話の部署の場所で読む（会話がシェルでほかの部署の場所へ移って打っても。convos.own_place）
-    if a.deliver is not None or a.wait is not None or a.rest or a.compact is not None or a.done:
-        cwd, moved = convos.own_place(ports, os.getcwd())
-        if moved:
-            print(moved)
+    cwd, moved = convos.own_place(ports, os.getcwd())
+    if moved:
+        print(moved)
     if a.deliver is not None:
         rc = delivers.deliver_summary(a, ports, cwd)
         if rc == 0 and not a.dry_run:
@@ -684,8 +748,11 @@ def main(argv=None, ports=None):
         return endings.rest_here(a, ports, cwd)
     if a.compact is not None:
         return compacts.compact_here(a, ports, cwd)
-    if a.done:
-        return endings.finish_here(a, ports, cwd)
+    return endings.finish_here(a, ports, cwd)   # 残るのは --done
+
+
+def _company_commands(a, ports):
+    """部署と会社の形の口（--retire・--reorg・--desk・--tree・--sync・--init-company）と、その前に止める引数。"""
     if a.retire is not None:
         return retire.retire(a, ports, os.getcwd(), cleans._department_rows, cleans.DEPT_REASONS, deptstart._task)
     if a.text is not None:
@@ -712,6 +779,11 @@ def main(argv=None, ports=None):
         return 2
     if a.init_company:
         return inits._init_company(a, ports, ports.cwd())
+    return _NEXT
+
+
+def _repo_commands(a, ports):
+    """設定と会社（repo）を読んでから回す入口（--land-order・--land・--task・--clean・--check と、PR と issue を開く回）。"""
     # 部署の回（--task・--land）は、[[repos]] が無くても、代表の clone の場所から会社を決める（_department_repo）
     # --check は、[[repos]] が無ければ部署の回の前提だけを確かめる（_check）
     # --clean も部署の回と同じに決める（設定が無くても、--repo のパスか今いる場所の代表の clone の部署を片付ける）
@@ -724,6 +796,14 @@ def main(argv=None, ports=None):
     except config.ConfigError as e:
         print(f"止めた: {e}")
         return 2
+    rc = _open_flag_checks(a)
+    if rc is not _NEXT:
+        return rc
+    return _repo_entry(a, ports, cfg, repo, clone)
+
+
+def _open_flag_checks(a):
+    """PR と issue を開く回・--task の引数の組み合わせを確かめる（--then は前後の空白を落として a に書き戻す）。"""
     if a.apply and not a.clean:
         print("止めた: --apply は --clean と一緒にだけ使う")
         return 2
@@ -751,6 +831,11 @@ def main(argv=None, ports=None):
     if a.task is None and task_args:
         print(f"止めた: {', '.join(task_args)} は --task と一緒にだけ使う")
         return 2
+    return _NEXT
+
+
+def _repo_entry(a, ports, cfg, repo, clone):
+    """読んだ設定と会社で、入口を 1 つ回す（どれも名指さなければ PR と issue を開く回）。"""
     if a.land_order is not None:
         if a.land is not None or a.task is not None or a.pr or a.issue is not None or a.clean or a.check:
             print("止めた: --land-order はほかの入口（--land・--task・--pr・--issue・--clean・--check）と一緒に使えない")
