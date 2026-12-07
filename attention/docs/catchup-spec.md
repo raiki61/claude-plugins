@@ -146,7 +146,7 @@ highlight.js 11.12.0。どちらも雛形に埋め込み、実行時に外を読
 
 流れ: AI は機械を `--out` で呼び、文字の材料（AI が読む）と描く材料（JSON。AI は読まない）を受け取る。材料を読み、
 書く前に確かめ（セクション 6）、**フィールドの JSON**（5.1〜5.3）を書いて `catchup.py --render <描く材料> <フィールド>` を呼ぶ。機械がページを
-書いて一覧を組み直し、path と 1 行を出す（既定では開かない。5.10）。AI はその 2 行だけを返す。
+書いて一覧を組み直し、path と 1 行を出し、フォーカスを取らずに VS Code で開く（`ATTENTION_CATCHUP_OPEN=0` なら開かない。5.10）。AI はその 2 行だけを返す。
 
 ページのセクションはこの順。機械が材料の有るセクションだけを描く:
 
@@ -362,7 +362,7 @@ head の commit が有れば git、無ければ `gh pr diff` と GitHub の comp
   タスク e126e7）。`code` の CLI では開かない: CLI の選択肢と、CLI が窓へ送る open の項目（`fileURIs`・`forceReuseWindow` など）に
   フォーカスの指定が無く、既存の窓に開くときは窓にフォーカスを移す（`windowsMainService` の `doOpenFilesInExistingWindow`）。
   拡張 Simple HTML Viewer にも `preserveFocus` の設定や URI の受け口が無い（code 1.148.0・拡張 0.1.0。2026-12-01、タスク 415e63）
-- 拡張は API の `vscode.openWith`（ページの view type `simpleHtmlViewer.preview`）で開き、それが効かなければ `vscode.open` で開く。
+- 拡張は API の `vscode.openWith`（ページの view type `simpleHtmlViewer.preview`）で開き、`vscode.openWith` が誤りで返れば `vscode.open`（設定の紐付けに従う）で開く。開くのは `~/.cache/attention/` の下の `.html` だけ（ほかの path の頼みは開かずに誤りで返す）。
   どちらも `TextDocumentShowOptions` を受け、`preserveFocus: true` ならエディタはフォーカスを取らない
   （https://code.visualstudio.com/api/references/commands ）。ほかの値は `preview: true`、`viewColumn: Beside`（今のエディタの横）。
   同じページのタブがもう在れば、そのタブのグループで前に出す（中身は Simple HTML Viewer の自動の描き直しが映す）。
@@ -374,7 +374,8 @@ head の commit が有れば git、無ければ `gh pr diff` と GitHub の comp
   を書き、`acks/<id>.<pid>.json` の返事を最大 5 秒（`ACK_WAIT_SEC`）待つ。拡張は 10 秒より古い頼みを開かない（窓を開き直したときに
   前の頼みをまとめて開かない）。5 分より古い頼み・返事・印は描く側が消す
 - 開けないときは開かず、path を出して、クリックして開くよう 1 行で言う: 拡張が入っていない（`/catchup setup` で入れると添える）・
-  動いている窓が無い（VS Code が繋がっていない）・拡張が時間内に応えない。開けなくても catchup は失敗にしない
+  入っているが動いている窓が無い（VS Code を繋ぐか、入れた後に窓を読み直していない）・拡張が時間内に応えない。窓を閉じた直後は、
+  前の窓の印が最大 30 秒残り、その間は返事を 5 秒待ちきってから、開けた窓の数を言う開けなくても catchup は失敗にしない
 - `ATTENTION_CATCHUP_OPEN=0` なら開かない。未設定とほかの値は開く（前の `1` もそのまま開く）
 - works-dispatch が起動する会話は `ATTENTION_CATCHUP_OPEN=0` を持つ（持ち主の窓に何十枚も開かない）
 - 準備は `/catchup setup`（`catchup.py --setup`）: 生きた窓を探す（CLI は PATH の `code`、無ければ

@@ -18,6 +18,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(os.homedir(), '.cache', 'attention', 'opener');
+const PAGES = path.join(os.homedir(), '.cache', 'attention'); // 開くのはこの下の .html だけ
 const POLL_MS = 500;
 const BEAT_MS = 10000;
 const FRESH_SEC = 10; // これより古い頼みは開かない（窓を開き直したときに、前の頼みをまとめて開かない）
@@ -93,7 +94,11 @@ function activate(context) {
     let ok = true;
     let error = '';
     try {
-      await openQuietly(vscode.Uri.file(req.path), req.view_type);
+      const page = path.resolve(req.path);
+      if (!page.startsWith(PAGES + path.sep) || !page.endsWith('.html')) {
+        throw new Error(`attention の置き場（${PAGES}）の下の .html でない: ${page}`);
+      }
+      await openQuietly(vscode.Uri.file(page), req.view_type);
     } catch (e) {
       ok = false;
       error = String((e && e.message) || e);
