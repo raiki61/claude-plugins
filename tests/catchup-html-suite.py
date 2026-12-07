@@ -751,7 +751,7 @@ class VscodeTest(unittest.TestCase):
         ext.mkdir(parents=True)
         self.alive("111", age=vscode_opener.BEAT_STALE_SEC + 5)
         msg = self.open()
-        self.assertIn("VS Code が繋がっていない", msg)
+        self.assertIn("動いている窓が無い", msg)
         self.assertFalse((self.opener / "requests").exists())
 
     def test_disabled_writes_nothing(self):

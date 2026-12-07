@@ -101,7 +101,8 @@ def open_page(path, env=None, home=None):
     except Exception as e:  # noqa: BLE001 — 開けないことで catchup を落とさない
         return 0, f"開けなかった（{type(e).__name__}: {e}。上の path をクリックして開く）"
     if got is None:
-        why = ("VS Code が繋がっていない" if vscode_opener.installed_dirs(home)
+        why = ("フォーカスを取らずに開く拡張は入っているが、動いている窓が無い（VS Code を繋ぐか、入れた後なら窓を読み直す）"
+               if vscode_opener.installed_dirs(home)
                else "フォーカスを取らずに開く拡張が入っていない。/catchup setup で入れる")
         return 0, f"開いていない（{why}。上の path をクリックして開く）{_assoc_note(home)}"
     waited, acks = got
