@@ -167,7 +167,7 @@ class Move(unittest.TestCase):
         return [r["text"] for r in deliver.records(self.inbox) if r.get("kind") == wake.SAY]
 
     def attach_comes_back(self, fails=0):
-        """attach を打つと窓に会話が戻る形（裏で止めた会話を起動し直す orders.restart_quiet が通る）。初めの fails 回は戻らない。
+        """attach を打つと窓に会話が戻る形（裏で止めた会話を起動し直す unstick.restart_quiet が通る）。初めの fails 回は戻らない。
         戻らない回は、前にシェルが居る（talking に足さない）のに加え、画面の終わりに「Session … has exited.」を出す。Windows では
         convos.live_window と、convos.revive の戻ったかの見直しが前のシェルを見ず、画面の終わりで見分けるので、シェルだけでは
         戻ったと読まれる（タスク 03acf2）。"""

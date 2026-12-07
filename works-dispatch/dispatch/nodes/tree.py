@@ -445,7 +445,7 @@ def lines(companies):
                                                   "（受けたままのタスクを持つ会話がもう居ない）" if d.get("holder_gone") else "")
                          if d.get("stalled") else WAIT_BLOCKS.format(*d["wait_blocks"]) if d.get("wait_blocks") else
                          (f"渡さずに待っている（{d['held']}）" if d.get("held") else None))
-                # 受けたままのタスクを持つ会話が居ない形は、--nudge で動かせないことがある（orders.seat_lost）ので、動かし方を先に見せる
+                # 受けたままのタスクを持つ会話が居ない形は、--nudge で動かせないことがある（unstick.seat_lost）ので、動かし方を先に見せる
                 how = "--dry-run で動かし方を見る" if d.get("holder_gone") or d.get("seat_vacant") else "で動かす"
                 fields.append(f"順番待ち {d['queue']} 件（{d['queue_dir']}）"
                               + (f"  ! {stuck}（--nudge {d['name'] or d['branch']} {how}）" if stuck else ""))

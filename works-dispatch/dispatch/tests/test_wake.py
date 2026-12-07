@@ -34,6 +34,7 @@ import wake_compact
 import wake_window
 import wake_knot
 import wake_spawn
+import unstick
 import windows
 from ports import chat
 from nodes import deliver, provision, role, tree, wake
@@ -289,7 +290,7 @@ class Watch(unittest.TestCase):
         self.assertFalse(tree.talk_gone({**a, wake.RESTARTING: "s1"}, {"p1": []}))   # 待ち受けが起動し直している途中
         desk = {"head_office": True, "name": "窓口", "branch": "main", "state": "idle", "queue": 1, "queue_dir": "/q", "stalled": True}
         line = dept_line(**desk, holder_gone=True)
-        # 受けたままのタスクを持つ会話が居ない形は --nudge で動かせないことがあるので、先に --dry-run で動かし方を見せる（orders.seat_lost）
+        # 受けたままのタスクを持つ会話が居ない形は --nudge で動かせないことがあるので、先に --dry-run で動かし方を見せる（unstick.seat_lost）
         self.assertIn("--nudge 窓口 --dry-run", line)
         self.assertNotIn("--dry-run", dept_line(**desk))
         self.assertNotEqual(stuck_of(line), stuck_of(dept_line(**desk)))   # 訳も、ただの待ち受けの不在と分けて出す
@@ -297,47 +298,47 @@ class Watch(unittest.TestCase):
     def test_seat_lost_is_only_where_a_line_or_attach_cannot_raise_a_waiter(self):
         attrs = {"session": "s1", "ask": "a1", "boss-inbox": scratch()}
         office = {"head_office": True, "talk_gone": True, "attrs": attrs, "panes": [{"pane_id": "w1:p1", "agent_session": "s2"}]}
-        said = orders.seat_lost(office, "w1:p1")
+        said = unstick.seat_lost(office, "w1:p1")
         for part in ("w1:p1", "s2", "a1", "--desk", "--deliver"):   # 窓と会話を名指し、席に付いて受けたタスクを結果報告する手を言う
             self.assertIn(part, said)
         self.assertNotIn("--nudge", said)   # 窓口の会話は --nudge では戻らない
         brief = os.path.join(attrs["boss-inbox"], "a1-ask.md")
         self.assertNotIn(brief, said)   # 本文のファイルが無ければ指さない
         pathlib.Path(brief).write_text("x", encoding="utf-8")
-        self.assertIn(brief, orders.seat_lost(office, "w1:p1"))
-        no_window = orders.seat_lost(office, None)   # 窓口の会話は attach で戻らない
+        self.assertIn(brief, unstick.seat_lost(office, "w1:p1"))
+        no_window = unstick.seat_lost(office, None)   # 窓口の会話は attach で戻らない
         self.assertIn("--desk", no_window)
         self.assertNotIn("w1:p1", no_window)
         dept = {**office, "head_office": False}
-        other = orders.seat_lost(dept, "w1:p1")
+        other = unstick.seat_lost(dept, "w1:p1")
         for part in ("w1:p1", "s2", "s1", "--nudge"):   # 部署は窓の会話を確かめてから --nudge で部署の会話（s1）を戻す
             self.assertIn(part, other)
         self.assertNotIn("--desk", other)
-        self.assertIsNone(orders.seat_lost(dept, None))   # 部署は attach で戻す（revive）
-        self.assertIsNone(orders.seat_lost({**office, "panes": [{"pane_id": "w1:p1", "agent_session": "s1"}]}, "w1:p1"))
-        self.assertIsNone(orders.seat_lost({**office, "talk_gone": False}, "w1:p1"))
-        self.assertIsNone(orders.seat_lost({**office, "attrs": {**attrs, "delivered": "a1"}}, "w1:p1"))   # 結果報告済みはいつもの道
+        self.assertIsNone(unstick.seat_lost(dept, None))   # 部署は attach で戻す（revive）
+        self.assertIsNone(unstick.seat_lost({**office, "panes": [{"pane_id": "w1:p1", "agent_session": "s1"}]}, "w1:p1"))
+        self.assertIsNone(unstick.seat_lost({**office, "talk_gone": False}, "w1:p1"))
+        self.assertIsNone(unstick.seat_lost({**office, "attrs": {**attrs, "delivered": "a1"}}, "w1:p1"))   # 結果報告済みはいつもの道
 
     def test_vacant_desk_says_how_asks_reach_a_desk_whose_seated_talk_is_gone(self):
         # 本社の窓口の席の会話がもう居ないときは「窓口の会話の次のターンの終わりに張られる」と言わない（タスク番号 cbc737）
         attrs = {"session": "s1", "pid": "7"}
         office = {"head_office": True, "talk_gone": True, "attrs": attrs, "panes": [{"pane_id": "w1:p1", "agent_session": "s2"}]}
-        said = orders.vacant_desk(office, "w1:p1", self.inbox, self.place)
+        said = unstick.vacant_desk(office, "w1:p1", self.inbox, self.place)
         self.assertIn("窓口の席の会話 s1 はもう終わっている", said)
         self.assertIn("窓 w1:p1 の会話 s2 は席に付いていないので、その会話のターンの終わりにも窓口の待ち受けは張られない", said)
         self.assertIn("--take <タスク番号> --ask <会社>/<受ける仕事>", said)
         self.assertNotIn("次のターンの終わりに張られる", said)
-        self.assertIn("本社で会話を起動して --desk で席に付くまで渡らない", orders.vacant_desk(office, None, self.inbox, self.place))
-        self.assertIn("窓 w1:p1 の会話を特定できない", orders.vacant_desk({**office, "panes": [{"pane_id": "w1:p1"}]}, "w1:p1"))
+        self.assertIn("本社で会話を起動して --desk で席に付くまで渡らない", unstick.vacant_desk(office, None, self.inbox, self.place))
+        self.assertIn("窓 w1:p1 の会話を特定できない", unstick.vacant_desk({**office, "panes": [{"pane_id": "w1:p1"}]}, "w1:p1"))
         wake.write_vacant(self.inbox, self.place, {"token": "t", "session": "s2", "pid": os.getpid(), "since": time.time()})
         # 席が空いたときの待ち受けの処理を見るのは POSIX だけ（Windows は処理を見る口が無く、wake.vacant_watcher がいつも None）
         self.assertIn("席が空いたときの待ち受けがその会話を再開させ" if os.name != "nt" else "待ち受けもまだ居ない",
-                      orders.vacant_desk(office, "w1:p1", self.inbox, self.place))
+                      unstick.vacant_desk(office, "w1:p1", self.inbox, self.place))
         wake.write_vacant(self.inbox, self.place, {"token": "paused", "session": "s2", "pid": os.getpid(), "since": time.time()})
-        self.assertIn("待ち受けもまだ居ない", orders.vacant_desk(office, "w1:p1", self.inbox, self.place))   # 人の文で止めた
-        self.assertIsNone(orders.vacant_desk({**office, "talk_gone": False}, "w1:p1"))
-        self.assertIsNone(orders.vacant_desk({**office, "head_office": False}, "w1:p1"))
-        self.assertIsNone(orders.vacant_desk({**office, "panes": [{"pane_id": "w1:p1", "agent_session": "s1"}]}, "w1:p1"))
+        self.assertIn("待ち受けもまだ居ない", unstick.vacant_desk(office, "w1:p1", self.inbox, self.place))   # 人の文で止めた
+        self.assertIsNone(unstick.vacant_desk({**office, "talk_gone": False}, "w1:p1"))
+        self.assertIsNone(unstick.vacant_desk({**office, "head_office": False}, "w1:p1"))
+        self.assertIsNone(unstick.vacant_desk({**office, "panes": [{"pane_id": "w1:p1", "agent_session": "s1"}]}, "w1:p1"))
         line = "\n".join(tree.lines([{"name": "co", "root": "/co", "info_source": None, "description": None, "skills": [],
                                        "problems": [], "departments": [
                                            {"head_office": True, "state": "idle", "sessions": 1, "name": "窓口", "role": None,
@@ -406,7 +407,7 @@ ME = 4242   # 試験の中の、この会話の処理（Claude Code）の番号
 
 def busy_reason(cwd):
     """会話がまだ動いている窓を空にしない訳（wake_window.clear_now が出し、待ち受けがログの held の detail に書く字）。試験に字を写さず、
-    出す側から引く（--nudge は orders.PASSING の字でこの訳を読み分けるので、出す側と読む側がずれたら赤にする）。"""
+    出す側から引く（--nudge は unstick.PASSING の字でこの訳を読み分けるので、出す側と読む側がずれたら赤にする）。"""
     why = []
     wake_window.clear_now({"cwd": cwd, "session": "s"}, {}, {}, Window(cwd, status="working"), me=lambda: ME, why=why)
     return why[0]
@@ -2099,8 +2100,8 @@ class Hook(unittest.TestCase):
         held = [r for r in deliver.records(self.inbox) if r["kind"] == "held"]
         self.assertEqual(len(held), 3)   # 訳ごとに 1 度
         self.assertIn(busy_reason(self.place), held[0]["detail"])
-        # 会話が動いている・打ちかけの字の訳は、--nudge がすぐ替わる訳（orders.PASSING）と読んで起動し直さない。窓を確かめられない訳は読まない
-        self.assertEqual([any(p in r["detail"] for p in orders.PASSING) for r in held], [True, True, False])
+        # 会話が動いている・打ちかけの字の訳は、--nudge がすぐ替わる訳（unstick.PASSING）と読んで起動し直さない。窓を確かめられない訳は読まない
+        self.assertEqual([any(p in r["detail"] for p in unstick.PASSING) for r in held], [True, True, False])
         # 裏の処理が残るだけなら止めない（知らせをこの会話で受ける）。前の会話のまま、訳を頭に付けて渡し、起動し直さない
         tried = []
         kind, text = wake_hook.checker(self.plan(), {"hook_event_name": "Stop", "background_tasks": [{"id": "b"}]}, h=Window(self.place),
@@ -3381,14 +3382,14 @@ class WakeFlow(unittest.TestCase):
         self.restartable()
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "これを調べて")
         self.assertEqual(rc, 0, out)
-        self.assertIn(orders.STALLED, out)
+        self.assertIn(unstick.STALLED, out)
         self.assertEqual(len(wake.queued(self.inbox, self.dept_place())), 1)
         # 持ち主に打たせず、窓にも打たずに、裏の会話を止めて attach で起動し直す（戻った会話の始まりの待ち受けが渡す。タスク番号 9dccfe）
         self.assertEqual((self.prompts(), self.stopped, self.attaches()), ([], ["s-dept"], ["claude-a1 attach d"]))
         self.assertIn("s-dept", out)
         nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
         self.assertEqual([(r["why"], r["id"], r["status"]) for r in nudged],
-                         [(orders.STALLED, wake.queued(self.inbox, self.dept_place())[0]["id"], "restarted")])
+                         [(unstick.STALLED, wake.queued(self.inbox, self.dept_place())[0]["id"], "restarted")])
 
     def test_nudge_moves_a_held_department_and_leaves_a_typing_window_alone(self):
         with self.subTest('止まっていない部署と、すぐ替わる訳で待つ部署は動かさない'):
@@ -3462,11 +3463,11 @@ class WakeFlow(unittest.TestCase):
             self.restartable()
             self.ports.term.screen = f"{'─' * 20}\n❯ \n{'─' * 20}\n"
             rc, out = self.main(self.src, "--tree")
-            self.assertIn(orders.STALLED, out)
+            self.assertIn(unstick.STALLED, out)
             self.assertIn("--nudge 調べ --dry-run", out)
             rc, out = self.main(self.src, "--nudge", "調べ", "--dry-run")
             self.assertEqual((rc, self.prompts()), (0, []), out)
-            for given in (orders.STALLED, "a0", "s-dept", self.window, "s-other"):   # 受けたままのタスク・居ない会話・窓とその会話
+            for given in (unstick.STALLED, "a0", "s-dept", self.window, "s-other"):   # 受けたままのタスク・居ない会話・窓とその会話
                 self.assertIn(given, out)
             rc, out = self.main(self.src, "--nudge", "調べ")
             self.assertEqual((rc, self.prompts(), self.stopped), (1, [], []), out)
@@ -3487,7 +3488,7 @@ class WakeFlow(unittest.TestCase):
             with mock.patch.object(nudges, "nudge_idle", wraps=nudges.nudge_idle) as idle:
                 rc, out = self.main(self.src, "--nudge", "調べ", "--dry-run")
             self.assertEqual((rc, idle.call_count), (0, 1), out)
-            self.assertNotIn(orders.STALLED, out)
+            self.assertNotIn(unstick.STALLED, out)
             self.assertIn("a0", out)
 
     def idle_holder(self, state="blocked", status="idle", said="この 1 コマンドを打ってください: git checkout tools/hook.py"):
@@ -3693,7 +3694,7 @@ class WakeFlow(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.prompts(), [])
         self.assertEqual(len(wake.queued(self.inbox, self.dept_place())), 1)
-        self.assertIn(orders.STALLED, out)
+        self.assertIn(unstick.STALLED, out)
 
     def test_an_ask_handed_meanwhile_keeps_its_asker_and_the_new_one_queues(self):
         # 部署を読んだ時はタスクが無く待ち受けも見えなかったが、積む前に待ち受けが順番待ちのタスク a1 を渡した。新しいタスクは順番待ちに

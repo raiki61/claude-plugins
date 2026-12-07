@@ -10,6 +10,7 @@ import endings
 import gitx
 import orders
 import roster
+import unstick
 from nodes import deliver, wake
 from ports import chat, term
 
@@ -36,7 +37,7 @@ def nudge(a, ports, cwd):
         print("\n".join(notes + [f"止めた: 「{a.nudge}」という立っている部署が無い"]))
         return 2
     dest_inbox = deliver.inbox_of(dest_common)
-    why = orders.stuck_why(dest_inbox, place_dir, dept)
+    why = unstick.stuck_why(dest_inbox, place_dir, dept)
     if not why:
         n = len(wake.queued(dest_inbox, place_dir))
         # 窓に会話が居なければ、順番待ちの有無によらず、--tree の「会話が居ない」（tree.away_note）と同じ見分けで戻す。以前は順番待ちが
@@ -53,7 +54,7 @@ def nudge(a, ports, cwd):
     if a.dry_run:
         try:
             pane = convos.live_window(dept, ports)
-            lost = orders.seat_lost(dept, pane) or orders.vacant_desk(dept, pane, dest_inbox, place_dir)
+            lost = unstick.seat_lost(dept, pane) or unstick.vacant_desk(dept, pane, dest_inbox, place_dir)
         except term.Error:
             lost = None
         print("\n".join(notes + [f"{where} の順番待ちが止まっている（{why}）。" + (
@@ -61,7 +62,7 @@ def nudge(a, ports, cwd):
             "窓に会話が居なければ attach で戻し、居れば窓に字を打たずに裏の会話を止めて attach で起動し直す")]))
         return 0
     moved = []
-    print("\n".join(notes + orders.wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_, company["root"], moved)))
+    print("\n".join(notes + unstick.wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_, company["root"], moved)))
     return 0 if moved else 1
 
 
@@ -116,7 +117,7 @@ def nudge_idle(a, dept, where, dest_inbox, place_dir, accounts_, ports, sessions
                                  "why": "受けたタスクを結果報告していない", "status": "noticed", "detail": "結果報告を促す 1 行をログに置いた（待ち受けが渡す）"})
         print("\n".join(notes + [f"{where} の会話は手が空いていて、タスク番号 {held} をまだ結果報告していないので、その場所の待ち受けが促しの 1 行を渡す"]))
         return 0
-    said, pane = orders.restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_, source)
+    said, pane = unstick.restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_, source)
     deliver.log(dest_inbox, {"id": held, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": pane,
                              "why": "受けたタスクを結果報告していない", "status": "restarted" if pane else "failed", "detail": said})
     print("\n".join(notes + [f"{where} の待ち受けが居ないので、{said}" if pane else
