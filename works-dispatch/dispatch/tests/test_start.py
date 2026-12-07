@@ -172,8 +172,9 @@ class Start(unittest.TestCase):
         ((argv, cwd, log, env),) = self.ports.spawned
         self.assertEqual((argv[1:], cwd), ([starts.DISPATCH_PY, "--due", "--config", self.cfg], self.src))
         self.assertEqual(log, os.path.join(self.inbox, "due.log"))
-        # 打った会話の印は渡さない（渡すと、打った部署自身の受け持ちを起動するタスクが「宛先はこの会話自身」で止まる）
-        self.assertEqual(env, {})
+        # 打った会話の印は渡さない（渡すと、打った部署自身の受け持ちを起動するタスクが「宛先はこの会話自身」で止まる）。会話の印でない
+        # 環境の値（試験の世界が一時の場所に向けた XDG_STATE_HOME）はそのまま渡す
+        self.assertEqual(env, {"XDG_STATE_HOME": self.ports.env["XDG_STATE_HOME"]})
         summary = pathlib.Path(self.root).parent / "summary.md"
         summary.write_text(test_deliver.GOOD, encoding="utf-8")
         rc, out = self.main(self.place, "--deliver", str(summary))

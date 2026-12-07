@@ -1357,12 +1357,12 @@ def checker(got, payload, h=term, attrs_of=_attrs, now=time.time, me=lambda: cha
             # 同じタスクをほかの部署が生きた lease で取っていれば渡さず、順番待ちの同じ場所に戻して待つ（期限が切れるか、そのタスクが
             # 閉じれば渡す）。訳はタスクごとに 1 度だけログに残す
             if now() < claim_waits.get(item.get("id"), 0):   # 取れなかった件は CLAIM_RETRY 秒ごとにだけ取り直す（ログを読み直す費用）
-                wake.put_back(item)
+                wake.enqueue(got["inbox"], got["place"], item)   # take は path を外して返すので、同じ置き場・同じ名前に積み直す（積んだ順も同じ）
                 return wake.HOLD
             answer, stamp, why = claim(got, item)
             if answer == "held":
                 claim_waits[item.get("id")] = now() + CLAIM_RETRY
-                wake.put_back(item)
+                wake.enqueue(got["inbox"], got["place"], item)
                 if (item.get("id"), "claim") not in told:
                     told.add((item.get("id"), "claim"))
                     deliver.log(got["inbox"], {"id": item.get("id"), "kind": "held", "at": now(), "place": got["cwd"],
