@@ -550,6 +550,7 @@ def scan_double_quote(text, start, found):
             index += 1
     return len(text)
 
+
 # `$( )` の中のヒアドキュメントを、終わりの語で始まり `)` を持つ行で閉じるか(bash の読み)。zsh は終わりの語だけの行でしか
 # 閉じない。read_both_ways が両方の読みで見る。EARLY_CLOSED には、閉じる読みで実際に閉じた数を積む
 EARLY_CLOSE = True
