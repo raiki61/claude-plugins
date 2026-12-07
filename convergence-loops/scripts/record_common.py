@@ -9,7 +9,8 @@
 未処理例外の exit 1 になっていた）。順序の不変条件はここに 1 回だけ在ればよい。
 
 **代償**（承知の上で受ける）: `--validator /どこか/自作.py` で外のファイルを指すときは、この本文も
-隣に置くことになる。単体で持ち出せる性質が 1 つ減る。
+隣に置くことになる。単体で持ち出せる性質が 1 つ減る。検証器でない `dep-names.py`・`comment_ratio.py` も出力を UTF-8 にする
+関数だけをここから読むので、`scripts/` ごと在ることを前提にする（隣に無いと import の時に exit 1 で落ちる）。
 
 契約の 3 値: 0 = 収束 / 1 = 阻害要因あり / 2 = 記録が不正。**`fail` はこのファイルの先頭に置く**
 ——`_rows` と `_tables` はインポート時に呼ばれるので、`fail` が後ろに在ると属性の書き忘れが
@@ -231,8 +232,10 @@ def require_fields(obj, fields, what, why, cond, numeric=()):
         if field in numeric:
             if not is_int(v):
                 fail(f"{what} の '{field}' は数で書け: {v!r}")
-        elif not isinstance(v, (str, list)) or not v:
+        elif not v:   # 縮退値（""・[]・false・0・{}・null）は中身が無いので「空」と言う
             fail(f"{what} の '{field}' が空（{why}）")
+        elif not isinstance(v, (str, list)):
+            fail(f"{what} の '{field}' は文か配列で書け: {v!r}（{why}）")
 
 def not_applicable(v):
     """「該当なし」の共通形。理由なしの該当なしは認めない。"""
@@ -299,8 +302,8 @@ def check_convergence(conv, path, outcomes):
     """周の数・連続ゼロの数・結末と、止まったときの理由"""
     require_int(conv, "rounds_total", f"{path}: convergence", 1)
     require_int(conv, "consecutive_zero", f"{path}: convergence")
-    if conv.get("outcome") not in outcomes:
-        fail(f"{path}: convergence.outcome が不正（{'/'.join(outcomes)}）")
+    if require_key(conv, "outcome", f"{path}: convergence") not in outcomes:
+        fail(f"{path}: convergence.outcome が不正: {conv['outcome']!r}（{'/'.join(outcomes)}）")
     if conv["outcome"] == "stopped":
         require_str(conv, "stopped_reason", f"{path}: convergence（outcome=stopped）")
 

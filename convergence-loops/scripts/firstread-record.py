@@ -138,7 +138,7 @@ def _check_materials(rec, path):
         if name not in rec["materials"]:
             fail(f"{path}: 素材 '{name}' の返答が無い（明示返答は全素材に要る）")
         m = require_dict(rec["materials"][name], f"{path}: 素材 '{name}' の返答")
-        status = m.get("status")
+        status = require_key(m, "status", f"{path}: 素材 '{name}'")
         if status not in STATUS:
             fail(f"{path}: 素材 '{name}' の status が不正: {status!r}（{'/'.join(STATUS)}）")
         # 無いと空を分ける（record_common の注記）。review の素材と同じ部品を呼ぶ
@@ -215,8 +215,8 @@ def _check_unresolved(rec, path):
     for i, u in enumerate(rec.get("unresolved") or []):
         require_dict(u, f"{path}: unresolved[{i}]")
         require_str(u, "question", f"{path}: unresolved[{i}]")
-        if u.get("verdict") not in VERDICTS:
-            fail(f"{path}: unresolved[{i}] の verdict が不正: {u.get('verdict')!r}（{'/'.join(VERDICTS)}）")
+        if require_key(u, "verdict", f"{path}: unresolved[{i}]") not in VERDICTS:
+            fail(f"{path}: unresolved[{i}] の verdict が不正: {u['verdict']!r}（{'/'.join(VERDICTS)}）")
         if u["verdict"] == "missing_writeup":
             require_bool(u, "written", f"{path}: unresolved[{i}]（書き落とし）", "（書き足したか）")
             # **収束を判定するのは範囲内だけ**——手順書と同じ規則をここにも通す。既定は

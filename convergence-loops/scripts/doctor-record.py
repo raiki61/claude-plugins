@@ -103,7 +103,7 @@ def _check_scouts(rec, path):
     """scout の返答と「見ていない範囲」の突合（validate の一部）"""
     # 返答の突合。返答を欠いた scout の面積は「見ていない範囲」に載っていなければ
     # ならない——欠落を「見つからなかった」と読む誤りを等式で塞ぐ。
-    if not isinstance(rec["scouts"], list) or not rec["scouts"]:
+    if not require_list(rec["scouts"], f"{path}: 'scouts'"):
         fail(f"{path}: 'scouts' が空——走査なしの報告は診断ではない")
     require_str_list(rec["unseen"], f"{path}: 'unseen'")
     for i, s in enumerate(rec["scouts"]):
@@ -135,13 +135,13 @@ def _check_nodes(rec, path):
         require_int(n, "height", f"{path}: ノード '{key}'", 1)
         if n["height"] > 4:
             fail(f"{path}: ノード '{key}' の height が 4 を超えている（高さは固定 4 段）")
-        verdict = n.get("verdict")
+        verdict = require_key(n, "verdict", f"{path}: ノード '{key}'")
         if verdict not in NODE_VERDICTS:
             fail(f"{path}: ノード '{key}' の verdict が不正: {verdict!r}")
         for field in VERDICT_FIELDS[verdict]:
             require_str(n, field, f"{path}: ノード '{key}'（verdict={verdict}）")
-        if n.get("confidence") not in CONFIDENCES:
-            fail(f"{path}: ノード '{key}' の confidence が不正（{choices(CONFIDENCES)}）")
+        if require_key(n, "confidence", f"{path}: ノード '{key}'") not in CONFIDENCES:
+            fail(f"{path}: ノード '{key}' の confidence が不正: {n['confidence']!r}（{choices(CONFIDENCES)}）")
         require_str(n, "evidence", f"{path}: ノード '{key}'")
         # 重さは scout が付けるフィールド。prospector 生成の親は null でよい（増し掛けの対象外）。
         w = n.get("weight")
@@ -175,8 +175,8 @@ def _check_oneshot(rec, path, keys):
             fail(f"{path}: 一撃に選べるのは推奨・条件付きのノードだけ（'{okey}' は {target['verdict']}）")
         require_int(one, "descendants", f"{path}: oneshot")
         require_int(one, "descendants_with_unverifiable", f"{path}: oneshot")
-        if one.get("feasibility") not in FEASIBILITY:
-            fail(f"{path}: oneshot の feasibility が不正（{choices(FEASIBILITY)}）")
+        if require_key(one, "feasibility", f"{path}: oneshot") not in FEASIBILITY:
+            fail(f"{path}: oneshot の feasibility が不正: {one['feasibility']!r}（{choices(FEASIBILITY)}）")
         votes = one.get("votes")
         if not is_str_list(votes) or len(votes) != 3:
             fail(f"{path}: oneshot の votes は 3 票の文字列——prospector が自分の統合を自分で確定するな")
@@ -216,9 +216,9 @@ def _check_gates(rec, path):
 def _check_mod_check(rec, path):
     """変更禁止の機械確認の状態と、clean でないときの注記（validate の一部）"""
     # 変更禁止の機械確認は必須フィールド——確認せずに「変更していない」と書かせない。
-    mc = rec["mod_check"]
-    if not isinstance(mc, dict) or mc.get("status") not in ("clean", "restored", "unavailable"):
-        fail(f"{path}: 'mod_check' の status は clean / restored / unavailable のいずれか")
+    mc = require_dict(rec["mod_check"], f"{path}: 'mod_check'")
+    if require_key(mc, "status", f"{path}: mod_check") not in ("clean", "restored", "unavailable"):
+        fail(f"{path}: 'mod_check' の status は clean / restored / unavailable のいずれか: {mc['status']!r}")
     if mc["status"] != "clean":
         require_str(mc, "note", f"{path}: mod_check（status={mc['status']}）")
 

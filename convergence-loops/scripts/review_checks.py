@@ -8,7 +8,7 @@
 import os
 import re
 
-from record_common import fail, load, require_dict, require_list, require_round
+from record_common import fail, load, require_dict, require_key, require_list, require_round
 from record_common import require_fields as common_require_fields
 from review_rules import (
     ASKING, KIND_FOR_REVIEW_STATUS, LABELS, MATERIALS, NO_OPEN_ORIGIN, NUMERIC_FIELDS, ORIGIN_DOMAINS, ORIGIN_NOTE, QUESTION_FIELDS,
@@ -56,7 +56,7 @@ def _check_materials(rec, path):
         if name not in rec["materials"]:
             fail(f"{path}: 素材 '{name}' の返答が無い（明示返答は全素材に要る）")
         m = require_dict(rec["materials"][name], f"{path}: 素材 '{name}' の返答")
-        status = m.get("status")
+        status = require_key(m, "status", f"{path}: 素材 '{name}'")
         if status not in STATUS:
             fail(
                 f"{path}: 素材 '{name}' の status が不正: {status!r}（{'/'.join(STATUS)}）"
@@ -73,7 +73,7 @@ def _check_reviews(rec, path):
         if name not in rec["reviews"]:
             fail(f"{path}: {name} の verdict が無い（R1〜R4 は全て明示返答が要る）")
         r = require_dict(rec["reviews"][name], f"{path}: {name} の verdict")
-        status = r.get("status")
+        status = require_key(r, "status", f"{path}: {name}")
         if status not in REVIEW_STATUS:
             fail(
                 f"{path}: {name} の status が不正: {status!r}（{'/'.join(REVIEW_STATUS)}）"
@@ -110,8 +110,8 @@ def _check_units(rec, path):
         if unknown:
             fail(f"{path}: units[{i}] に知らないフィールドが在る: {', '.join(unknown)}"
                  f"（書けるのは {'/'.join(UNIT_FIELDS)}）")
-        if u.get("label") not in LABELS:
-            fail(f"{path}: units[{i}] の label が不正: {u.get('label')!r}")
+        if require_key(u, "label", f"{path}: units[{i}]") not in LABELS:
+            fail(f"{path}: units[{i}] の label が不正: {u['label']!r}")
         if u["label"] == "suggest":
             if "disposition" not in u:
                 fail(f"{path}: units[{i}] は suggest なので disposition が要る")
@@ -174,10 +174,10 @@ def _check_question_fields(q, where):
     if unknown:
         fail(f"{where} に知らないフィールドが在る: {', '.join(unknown)}"
              f"（書けるのは {'/'.join(QUESTION_FIELDS)}。綴り違いは黙って無効になる）")
-    kind = q.get("kind")
+    kind = require_key(q, "kind", where)
     if kind not in QUESTION_KINDS:
         fail(f"{where} の kind が不正: {kind!r}（{'/'.join(QUESTION_KINDS)}）")
-    status = q.get("status")
+    status = require_key(q, "status", where)
     if status not in QUESTION_STATUS:
         fail(f"{where} の status が不正: {status!r}（{'/'.join(QUESTION_STATUS)}）")
     extra_fields = QUESTION_KINDS[kind].fields
