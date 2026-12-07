@@ -78,7 +78,7 @@
 | 2 | 問いの台帳: q-review-unlisted | R1 が unverifiable なのに問いの台帳に無い | q-review-unlisted | test_review_record.py::test_validator[q-review-unlisted] |
 | 2 | 問いの台帳: q-premise-origin-mismatch | premise の origin R2 が premise-invalid でない | q-premise-origin-mismatch | test_review_record.py::test_validator[q-premise-origin-mismatch] |
 | 2 | 問いの台帳: q-dup-key | の key が重複: x | q-dup-key | test_review_record.py::test_validator[q-dup-key] |
-| 2 | 問いの台帳: q-legacy-ask-human | 人に聞く候補は questions（問いの台帳）に | q-legacy-ask-human | test_review_record.py::test_validator[q-legacy-ask-human] |
+| 2 | 問いの台帳: q-unit-unknown-field | 知らないフィールドが在る: dispositon | q-unit-unknown-field | test_review_record.py::test_validator[q-unit-unknown-field] |
 | 2 | 問いの台帳: q-not-list | 'questions' が配列でない | q-not-list | test_review_record.py::test_validator[q-not-list] |
 | 2 | 問いの台帳: q-drop | 必須のフィールド 'questions' が無い | q-drop | test_review_record.py::test_validator[q-drop] |
 | 2 | 問いの台帳: q-not-object | questions[2] が object でない | q-not-object | test_review_record.py::test_validator[q-not-object] |
@@ -86,7 +86,7 @@
 | 2 | 問いの台帳: q-empty-reason | 'reason' が空（きっかけ・根拠を書け） | q-empty-reason | test_review_record.py::test_validator[q-empty-reason] |
 | 2 | 問いの台帳: q-depends-type | depends は、この答え待ちで手を止めるユニットの key の配列 | q-depends-type | test_review_record.py::test_validator[q-depends-type] |
 | 2 | 問いの台帳: q-fork-options-type | options は選択肢 2 つ以上の配列 | q-fork-options-type | test_review_record.py::test_validator[q-fork-options-type] |
-| 2 | 問いの台帳: q-origin-field-missing | なので origin（units の key）が要る | q-origin-field-missing | test_review_record.py::test_validator[q-origin-field-missing] |
+| 2 | 問いの台帳: q-origin-field-missing | なので origin が要る（origin は当該ユニットの key | q-origin-field-missing | test_review_record.py::test_validator[q-origin-field-missing] |
 | 2 | 問いの台帳: q-awaiting-origin-not-material | なので origin は素材名 | q-awaiting-origin-not-material | test_review_record.py::test_validator[q-awaiting-origin-not-material] |
 | 2 | 問いの台帳: q-review-origin-not-r | なので origin は R1〜R4 | q-review-origin-not-r | test_review_record.py::test_validator[q-review-origin-not-r] |
 | 2 | 問いの台帳: q-thrash-with-origin | なので origin / depends を持てない | q-thrash-with-origin | test_review_record.py::test_validator[q-thrash-with-origin] |

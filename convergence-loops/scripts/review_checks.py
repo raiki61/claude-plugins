@@ -11,7 +11,7 @@ import re
 from record_common import fail, load, require_dict, require_list, require_round
 from record_common import require_fields as common_require_fields
 from review_rules import (
-    ASKING, KIND_FOR_REVIEW_STATUS, LABELS, MATERIALS, NO_OPEN_ORIGIN, NUMERIC_FIELDS, ORIGIN_DOMAINS, QUESTION_FIELDS,
+    ASKING, KIND_FOR_REVIEW_STATUS, LABELS, MATERIALS, NO_OPEN_ORIGIN, NUMERIC_FIELDS, ORIGIN_DOMAINS, ORIGIN_NOTE, QUESTION_FIELDS,
     QUESTION_KINDS, QUESTION_STATUS, REVIEW_STATUS, REVIEW_STATUS_FOR_KIND, REVIEW_TO_HUMAN, REVIEWS, STATUS, TRACKED,
     UNIT_FIELDS, dropped_questions, is_open, ledger_shape, origin_not_awaiting, reopened_without_evidence,
     settled_state_errors, targets,
@@ -90,7 +90,7 @@ def _check_reviews(rec, path):
 
 
 def _check_units(rec, path):
-    """units: key の重複・移った ask_human の案内・知らないフィールド・label と suggest の処置（validate の一部）。
+    """units: key の重複・知らないフィールド・label と suggest の処置（validate の一部）。
     key → units の添字を返す（問いの台帳の検査が、出どころのユニットを引くのに使う）"""
     seen_keys = {}
     for i, u in enumerate(rec["units"]):
@@ -106,13 +106,6 @@ def _check_units(rec, path):
                 f"{u['key']}（突合の識別子なので 1 ラウンドに 1 つ）"
             )
         seen_keys[u["key"]] = i
-        # **移行の案内を先に出す。** 下の閉世界検査より前に置かないと、`ask_human` が
-        # 「知らない欄」に丸められて、移し先（問いの台帳）を書いた診断が読み手に届かない。
-        if "ask_human" in u:
-            fail(
-                f"{path}: units[{i}] に ask_human が在る——人に聞く候補は questions（問いの台帳）に"
-                f" kind={u['ask_human']} / origin=このユニットの key で載せろ"
-            )
         unknown = sorted(set(u) - set(UNIT_FIELDS))
         if unknown:
             fail(f"{path}: units[{i}] に知らないフィールドが在る: {', '.join(unknown)}"
@@ -141,7 +134,7 @@ def validate(rec, path, hint=None):
         if key not in rec:
             extra = "（問いの台帳。人に聞く候補が無いなら空の配列を書け）" if key == "questions" else ""
             fail(f"{path}: 必須のフィールド '{key}' が無い{extra}"
-                 + (f"。旧世代の記録ならフィールドを足せ。{hint}" if hint else ""))
+                 + (f"。{hint}" if hint else ""))
     require_round(rec, path)
     require_dict(rec["materials"], f"{path}: 'materials'")
     require_list(rec["units"], f"{path}: 'units'")
@@ -222,9 +215,9 @@ def _check_question_origin(rec, q, where, unit_index):
                     f"{where}: {kind} の origin / depends が [block] / do-now: {k}"
                     "（人に聞く前に直す義務が消える。defer にして構造的理由を書け）"
                 )
+    if domain != "none" and "origin" not in q:
+        fail(f"{where} は kind={kind} なので origin が要る（{ORIGIN_NOTE[domain]}）")
     if domain == "unit":
-        if "origin" not in q:
-            fail(f"{where} は kind={kind} なので origin（units の key）が要る")
         if not origin:
             fail(f"{where} の origin が空: {origin!r}（kind={kind} は units の key を書く）")
     elif domain == "material":

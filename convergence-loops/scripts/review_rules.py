@@ -152,8 +152,7 @@ ORIGIN_NOTE = {"unit": "origin は当該ユニットの key", "material": "origi
                "review": "origin は R1〜R4", "none": "origin も depends も持てない"}
 
 # **書けるフィールドを閉じる。** `depends` を `depend` と書くと、帰属も実在検査も開き禁止も**全部
-# 黙って効かなくなる**（実測。exit 1 で素通りした）。`ask_human` だけを名指しで弾いていた
-# ので、読む人には「他の綴り違いも弾かれる」と見えるのも悪い。**知らないフィールドは落とす**——
+# 黙って効かなくなる**（実測。exit 1 で素通りした）。**知らないフィールドは落とす**——
 # 綴り違いが黙って無効になる側でなく、書いた本人に返る側へ倒す。
 QUESTION_FIELDS = ("key", "kind", "status", "reason", "resolution", "options", "depends", "origin")
 UNIT_FIELDS = ("key", "label", "disposition", "reason", "reopen_evidence")

@@ -6,7 +6,7 @@
 
 - 手順書: 各スキルの `SKILL.md` と、その下の `references/*.md`。AI が読んでループを回す
 - 検証器: ループの周ごとの記録（JSON）を検べるスクリプト（`scripts/<ループ>-record.py`）。手順書がコマンドの行で打つ。終了の値は 0（収束）・1（阻害要因あり。収束を妨げる物が残っている）・2（記録の不正。記録の形や型が壊れている）
-- 部品: 検証器の入口が import するモジュール（`scripts/record_common.py` と `scripts/review_*.py`）。手順書からは打たない
+- 部品: 検証器の入口が import するモジュール（`scripts/record_common.py` と `scripts/review_*.py`）。手順書からは打たない。下回りは、ほかのファイルから import されるだけで、自分は上を import しない側のこと
 
 ## 置き場ごとの受け持ち
 
@@ -36,12 +36,12 @@ review_rules.py                  → record_common.py
 research-record.py・doctor-record.py・firstread-record.py → record_common.py
 dep-names.py                     → record_common.py（出力を UTF-8 にする関数だけ）
 record_common.py                 → （なし）
-comment_ratio.py                 → （なし。標準ライブラリだけ）
+comment_ratio.py                 → record_common.py（出力を UTF-8 にする関数だけ）
 ```
 
 矢印は「呼ぶ・import する」の向き。向きは一方向（入口 → 処理 → 下回り）で、逆向きと循環は無い。`tach.toml` に同じ向きを書いてあり、Tach（import の向きを検査し、`depends_on` に無い向きと循環を赤にするツール）が CI と軽い検査で見る。
 
-- `record_common.py`（下回り）: 検証器 4 本が共有する土台。終了の値の契約を守る関数（`run`・`fail`）・出力を UTF-8 にする関数・記録を読む関数・型を確かめる部品（フィールドが無いときと空のときを別の診断にする `require_str`・`require_int`・`require_bool`・`require_fields`）・阻害要因を上限つきで出して 1 で終わる関数（`exit_on_blockers`）と、doctor と research の記録が同じ形で持つ項目の検査（`check_thickness`・`check_gate`・`check_sampling`・`check_convergence`）。ほかを import しない
+- `record_common.py`（下回り）: 検証器 4 本（`review-record.py`・`research-record.py`・`doctor-record.py`・`firstread-record.py`）が共有する土台。終了の値の契約を守る関数（`run`・`fail`）・出力を UTF-8 にする関数・記録を読む関数・型を確かめる部品（フィールドが無いときと空のときを別の診断にする `require_key`・`require_str`・`require_int`・`require_bool`・`require_fields`）・阻害要因を上限つきで出して 1 で終わる関数（`exit_on_blockers`）と、`doctor-record.py` と `research-record.py`（doctor-loop・research-loop の検証器）が調べる記録が同じ形で持つ項目の検査（`check_thickness`・`check_gate`・`check_sampling`・`check_convergence`）。ほかを import しない
 - `review-record.py`（入口）: review-loop の検証器。引数を見て、部品の関数を順に呼び、`--json` の口を持つ。判定の中身は持たない（`main` は呼ぶ順だけ）
   - `review_rules.py`: 語彙の表の正本（素材・R1〜R4 の判定・問いの台帳〔人に聞く候補の一覧〕の種類と状態など）と、表だけで答えが出る小さな述語（`targets`・`is_open`・`settled_state_errors` など）。記録を読まず、印字しない
   - `review_checks.py`: 記録の不正（2）に倒す検査。ディレクトリの読み込み・1 周の形・周をまたぐ突合・stuck（同じ [block] が 3 周続いた）の振り分けの漏れ

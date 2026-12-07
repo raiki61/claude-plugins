@@ -189,28 +189,29 @@ def require_str_list(v, what):
 
 # **フィールドの検査は、欠落と中身の誤りを別の診断に分ける。** `rec.get(key)` で 1 つにまとめて見ると、無いフィールドに
 # 「空か文字列でない」と出て書き手が値を探し、入れてあるフィールドに「要る」「無い」と出て書き手が足す先を探す——
-# どちらも探す先を間違える（review の `from_round: 0` に「要る」と出たのが実測。2026-12-08 に 3 本へ広げた。タスク f79cb2）。
-# `why` は診断の末尾に足す訳（括弧ごと渡す）。
+# どちらも探す先を間違える（review の `from_round: 0` に「要る」と出たのが実測。2026-12-08 に検証器 4 本の全部へ広げた。タスク f79cb2）。
+# `why` は診断の末尾に足す訳（括弧ごと渡す）。値の型だけを見る部品（`require_dict`・`require_list`・`require_str_list`）に
+# フィールドを渡すときは、`rec.get(key)` でなく `require_key(rec, key, ...)` を通す（無いフィールドを「配列でない」と言わない）。
 
-def _require_key(rec, key, where, why):
+def require_key(rec, key, where, why=""):
     if key not in rec:
         fail(f"{where}: '{key}' が無い{why}")
     return rec[key]
 
 def require_str(rec, key, where, why=""):
-    v = _require_key(rec, key, where, why)
+    v = require_key(rec, key, where, why)
     if not isinstance(v, str) or not v.strip():
         fail(f"{where}: '{key}' が空か文字列でない: {v!r}{why}")
     return v
 
 def require_int(rec, key, where, minimum=0, why=""):
-    v = _require_key(rec, key, where, why)
+    v = require_key(rec, key, where, why)
     if not is_int(v) or v < minimum:
         fail(f"{where}: '{key}' が {minimum} 以上の整数でない: {v!r}{why}")
     return v
 
 def require_bool(rec, key, where, why=""):
-    v = _require_key(rec, key, where, why)
+    v = require_key(rec, key, where, why)
     if not isinstance(v, bool):
         fail(f"{where}: '{key}' が bool でない: {v!r}{why}")
     return v
@@ -258,16 +259,17 @@ def check_gate(g, v, path):
     """走ったゲート 1 つの形。cold_reader は周ごとの判定の並び、他は判定と理由"""
     require_dict(v, f"{path}: gates.{g}")
     if g == "cold_reader":
-        rounds = _require_key(v, "rounds", f"{path}: gates.cold_reader", "")
+        rounds = require_key(v, "rounds", f"{path}: gates.cold_reader")
         if not isinstance(rounds, list) or not rounds:
             fail(f"{path}: cold_reader の rounds が空か配列でない: {rounds!r}")
         for i, r in enumerate(rounds):
-            if not isinstance(r, dict) or r.get("verdict") not in GATE_VERDICTS:
-                fail(f"{path}: cold_reader rounds[{i}] の verdict が不正")
+            require_dict(r, f"{path}: cold_reader rounds[{i}]")
+            if require_key(r, "verdict", f"{path}: cold_reader rounds[{i}]") not in GATE_VERDICTS:
+                fail(f"{path}: cold_reader rounds[{i}] の verdict が不正: {r['verdict']!r}")
             require_int(r, "findings", f"{path}: cold_reader rounds[{i}]")
     else:
-        if v.get("verdict") not in GATE_VERDICTS:
-            fail(f"{path}: {g} の verdict が不正: {v.get('verdict')!r}")
+        if require_key(v, "verdict", f"{path}: gates.{g}") not in GATE_VERDICTS:
+            fail(f"{path}: {g} の verdict が不正: {v['verdict']!r}")
         require_str(v, "reason", f"{path}: gates.{g}")
 
 def check_sampling(smp, path, field, known, noun):
@@ -275,7 +277,7 @@ def check_sampling(smp, path, field, known, noun):
     if not_applicable(smp):
         return
     if isinstance(smp, dict) and smp.get("status") == "done":
-        sampled = _require_key(smp, field, f"{path}: sampling", "")
+        sampled = require_key(smp, field, f"{path}: sampling")
         if not isinstance(sampled, list) or not sampled:
             fail(f"{path}: sampling.{field} が空か配列でない: {sampled!r}")
         unknown = [s for s in sampled if s not in known]

@@ -53,7 +53,7 @@ depends_on = ["record_common"]
 path = "dep-names"
 depends_on = ["record_common"]
 
-# comment-ratio.sh が run-python.sh を通して起動する、注釈の比率の測り。ほかを import しない。
+# comment-ratio.sh が run-python.sh を通して起動する、注釈の比率の測り。出力を UTF-8 にする関数だけを record_common から読む。
 [[modules]]
 path = "comment_ratio"
-depends_on = []
+depends_on = ["record_common"]

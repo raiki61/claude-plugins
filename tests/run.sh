@@ -525,7 +525,7 @@ for name, mutate in {
     "q-premise-origin-mismatch": lambda r: add_q(r, key="x", kind="premise", origin="R2", status="held", reason="r"),
     "q-dup-key": lambda r: (add_q(r, key="x", kind="rule", origin=NIT_KEY, status="held", reason="r"),
                             add_q(r, key="x", kind="rule", origin=NIT_KEY, status="held", reason="r")),
-    "q-legacy-ask-human": lambda r: next(u for u in r["units"] if u["label"] == "nit").update(ask_human="rule", reason="r"),
+    "q-unit-unknown-field": lambda r: next(u for u in r["units"] if u["label"] == "nit").update(dispositon="defer"),
     "q-not-list": lambda r: r.update(questions={}),
     "q-drop": lambda r: r.pop("questions"),
     # 以下は 0.28 で足した検査のうち、腕が無かったもの。腕が無いと、検査を消しても全件緑になる
@@ -975,7 +975,7 @@ q-awaiting-origin-clean|awaiting の origin 'hygiene' が awaiting_human でな�
 q-review-unlisted|R1 が unverifiable なのに問いの台帳に無い
 q-premise-origin-mismatch|premise の origin R2 が premise-invalid でない
 q-dup-key|の key が重複: x
-q-legacy-ask-human|人に聞く候補は questions（問いの台帳）に
+q-unit-unknown-field|知らないフィールドが在る: dispositon
 q-not-list|'questions' が配列でない
 q-drop|必須のフィールド 'questions' が無い
 q-not-object|questions[2] が object でない
@@ -983,7 +983,7 @@ q-no-key|に key が無い（周をまたぐ突合に使う
 q-empty-reason|'reason' が空（きっかけ・根拠を書け）
 q-depends-type|depends は、この答え待ちで手を止めるユニットの key の配列
 q-fork-options-type|options は選択肢 2 つ以上の配列
-q-origin-field-missing|なので origin（units の key）が要る
+q-origin-field-missing|なので origin が要る（origin は当該ユニットの key
 q-awaiting-origin-not-material|なので origin は素材名
 q-review-origin-not-r|なので origin は R1〜R4
 q-thrash-with-origin|なので origin / depends を持てない
@@ -1279,7 +1279,7 @@ MUT = {
         r["gates"].update(cold_reader=dict(NOT_RUN)),
         r["convergence"].update(outcome="done"),
     ),
-    # 結末が未決の記録（走っている run の途中の仕上げ。主張もクラスタも作りかけ）は、作りかけのフィールドより先に未決で落ちる
+    # 結末の決まっていない記録（主張もクラスタも作りかけ）は、作りかけのフィールドより先に結末の不正で落ちる
     "rr-outcome-undecided-midway": lambda r: (
         r.update(claims=[], clusters=[]),
         r["convergence"].update(outcome=None),
@@ -1321,7 +1321,7 @@ rr-converged-not-run|収束を名乗りながらゲート 'cold_reader' を飛�
 rr-not-run-without-reason|'reason' が無い
 rr-not-run-unrequired|走らせないゲート 'cartographer' を飛ばしたと名乗っている
 rr-outcome-unknown-with-not-run|convergence.outcome が不正
-rr-outcome-undecided-midway|convergence.outcome が未決
+rr-outcome-undecided-midway|convergence.outcome が不正: None
 rr-convergence-not-object|'convergence' が object でない
 rr-rounds-total-zero|convergence: 'rounds_total' が 1 以上の整数でない
 rr-consecutive-zero-missing|convergence: 'consecutive_zero' が無い
@@ -1548,7 +1548,7 @@ fr-no-in-scope|'in_scope' が無い
 fr-outside-no-disposition|'disposition' が無い（行き先
 fr-bad-verdict|verdict が不正
 fr-round-zero|'round' が 1 以上でない
-fr-no-size|'size' が object でない
+fr-no-size|'size' が無い
 fr-empty-errands|'errands' が空
 fr-writeup-no-written|'written' が無い（書き足したか
 CASES
@@ -1661,7 +1661,6 @@ assert '決定を待て' not in t, '岐路で止めて決定を待つ古い文�
 assert 'ユーザーに判断を仰げ' not in t, '停止条件が「立った周に聞く」形のまま'
 assert 'ループが自分で決めたこと' in t, 'ループが決めた問いを人が覆せる形で見せる規定が無い'
 assert '台帳全体を並べてブランチ同士を見ろ' in t, '問い同士のシナジー（横断の突合）を見る段が無い'
-assert 'ask_human' not in t, '0.27 までの unit.ask_human が手順書に残っている'
 print('ok')" "$WORK/review-loop-all.md"
 # **観点の正本（REVIEW.md）も対象に入れる。** 0.28.0 ではここだけチェックの外で、手順書が split の正本として
 # 名指ししている段が 0.27 の機構（人に諮る印・ループは止めず最終報告で聞く）のまま残っていた——
@@ -1674,7 +1673,6 @@ assert sys.argv[1:], '検査の対象が渡されていない'
 for f in sys.argv[1:]:
     t = pathlib.Path(f).read_text(encoding='utf-8')
     assert '問いの台帳' in t, f + ' が問いの台帳を説明していない'
-    assert 'ask_human' not in t, f + ' に 0.27 までの ask_human が残っている'
 print('ok')" "$CL/README.md" "$CL/docs/customize.md" "$CL/REVIEW.md"
 # R1 の前段は、既に依存に入っている comment-analyzer に寄せた。呼び出し時に足す 3 つが
 # 落ちると、削除の提案が意見のままになり（在り処を名指ししない）、迷ったときに残す側へ倒れる

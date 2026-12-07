@@ -48,7 +48,7 @@ import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import (  # noqa: E402
     DECIDERS, GATE_VERDICTS, THICKNESS, _rows, _tables, check_convergence, check_gate, check_lists, check_sampling,
-    check_thickness, fail, is_str_list, not_applicable, publish_main, require_bool, require_dict, require_int, require_labels,
+    check_thickness, fail, is_str_list, not_applicable, publish_main, require_bool, require_dict, require_int, require_key, require_labels,
     require_list, require_record, require_str, require_str_list, run, utf8_output,
 )
 
@@ -279,7 +279,7 @@ def _check_process(rec, path, gaps, ids, load_bearing_count):
     """process: 引き直しの数・未反証の荷重の申告と主張の整合・荷重の選定ゼロの理由（validate の一部）"""
     proc = require_dict(rec["process"], f"{path}: 'process'")
     require_int(proc, "rerolls", f"{path}: process")
-    declared = require_list(proc.get("unrefuted_load_bearing"), f"{path}: process.unrefuted_load_bearing")
+    declared = require_list(require_key(proc, "unrefuted_load_bearing", f"{path}: process"), f"{path}: process.unrefuted_load_bearing")
     unknown = [s for s in declared if s not in ids]
     if unknown:
         fail(f"{path}: process.unrefuted_load_bearing に無い主張 id: {unknown}")
@@ -309,7 +309,7 @@ def _check_decisions(rec, path, gaps):
     """決定の 3 分類（P5）: 各分類が文字列の配列で、全部は空でない（止まった記録の申告は除く）（validate の一部）"""
     dec = require_dict(rec["decisions"], f"{path}: 'decisions'")
     for k in ("decide_now", "poc", "human_only"):
-        require_str_list(dec.get(k), f"{path}: decisions.{k}")
+        require_str_list(require_key(dec, k, f"{path}: decisions"), f"{path}: decisions.{k}")
     if not any(dec[k] for k in ("decide_now", "poc", "human_only")) and "decisions" not in gaps:
         fail(f"{path}: decisions が全部空——3 分類に仕分けろ（P5）")
 
@@ -317,13 +317,11 @@ def _check_decisions(rec, path, gaps):
 def validate(rec, path):
     # 型を見るのは診断メッセージを具体的にするため（保証は末尾の境界。冒頭 docstring 参照）。
     require_record(rec, path, REQUIRED)
-    # 結末を先に見る——未決の記録（走っている run を途中で仕上げた）は他のフィールドも作りかけなので、後ろの検査で落ちると
-    # 『記録が壊れている』に見える。止まった記録でだけ受ける規則（stopped_gaps・not_run）もこの値を読む
+    # 結末を先に見る——結末の決まっていない記録は他のフィールドも作りかけのことが多く、後ろの検査で落ちると
+    # 作りかけの所を直しに行ってしまう。止まった記録でだけ受ける規則（stopped_gaps・not_run）もこの値を読む
     conv = require_dict(rec["convergence"], f"{path}: 'convergence'")
-    if conv.get("outcome") is None:
-        fail(f"{path}: convergence.outcome が未決（run が終わっていない——止めるか収束してから仕上げよ）")
-    if conv.get("outcome") not in OUTCOMES:
-        fail(f"{path}: convergence.outcome が不正（{'/'.join(OUTCOMES)}）")
+    if require_key(conv, "outcome", f"{path}: convergence") not in OUTCOMES:
+        fail(f"{path}: convergence.outcome が不正: {conv['outcome']!r}（{'/'.join(OUTCOMES)}）")
     gaps = stopped_gaps(rec, path)
 
     if not ("question" in gaps and rec["question"] == ""):
