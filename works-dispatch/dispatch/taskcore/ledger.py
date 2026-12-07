@@ -244,7 +244,21 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
     題を返し、title の無い古い行にだけ使う。
     questions_of(結果報告の行) は未解決の質問の担当者の並び [{"holder", "ask"}]（行の holders のフィールドと同じ形）を返す。holders のフィールドの無い古い行に
     だけ使う（どちらも省けば使わない）。"""
-    tasks, received, asked = {}, [], set()
+    tasks = _gather(rows)
+    received = _play(rows, tasks)
+    _link_parents(rows, tasks, received)
+    _link_causes(tasks)
+    rems = reminders or {}
+    _link_follows(rows, tasks, rems, questions_of)
+    _finish(tasks, title_of)
+    _mark(rows, tasks, rems)
+    roots = [i for i, t in tasks.items() if not t["parent"]]
+    return {"schema": SCHEMA, "tasks": tasks, "roots": roots, "reminders": rems}
+
+
+def _gather(rows):
+    """タスクの行（知らせでない ask）から {タスク番号: タスク} を作る。同じタスク番号の後の行は、宛先の名前と、空の本文のファイル・題だけを埋める。"""
+    tasks = {}
     for r in rows:
         if r.get("kind") != "ask" or not r.get("id") or isinstance(r.get("to"), str):
             continue
@@ -263,6 +277,13 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
             boss = r.get("boss") if isinstance(r.get("boss"), dict) else {}
             to = r.get("from") if isinstance(r.get("from"), dict) else {}
             tasks[r["id"]] = _task(r["id"], {"at": r.get("at"), "cause": None}, boss.get("name"), {"name": to.get("name")})
+    return tasks
+
+
+def _play(rows, tasks):
+    """状態を変える行を時刻の順にタスクへ当てる（更新の時刻・状態・足しの数・閉じた時刻）。返すのは、タスクを受けた場所の並び
+    [(時刻, 作業場のパス, 部署の名前, タスク番号)]（古い行の親を見分けるのに使う）。"""
+    received, asked = [], set()
     for r in rows:
         kind, at, i = r.get("kind"), r.get("at"), subject(r)
         t = tasks.get(i)
@@ -273,34 +294,44 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
             if kind == "note":
                 t["notes"] += 1
             continue
-        if kind == "ask" and not isinstance(r.get("to"), str):
-            # failed は、そのタスク番号の最初の ask の行でだけ当てる。2 つ目からの failed は、順番待ちのタスクを --take で
-            # 頼み直して断られた行で、タスクは順番待ちに戻っている（open_asks も前の行で開いたと見る。設計 docs/specs/2026-12-06-task-core-design.md の 5）
-            first = i not in asked
-            asked.add(i)
-            if r.get("status") != "failed" or first:
-                t["state"] = {"sent": "working", "queued": "queued", "failed": "failed"}.get(r.get("status"), t["state"])
-            to = r.get("to") or {}
-            if r.get("status") == "sent" and to.get("path"):
-                received.append((at, to["path"], to.get("name"), i))
-        elif kind == "handed":
-            t["state"] = "working"
-            if r.get("place"):
-                received.append((at, r["place"], t["to"].get("name"), i))
-        elif kind == "taken" and t["state"] == "queued" and _took_here(r):
-            # 部署の場所から --take で取り、その場で受けた（--ask で頼み直したときは、頼み直しの ask の行が状態を決める）
-            t["state"] = "working"
-            received.append((at, r["by"]["place"], r["to"].get("name"), i))
-        elif kind == "waiting":
-            t["state"], t["why"] = "waiting", r.get("why")
-        elif kind == "resumed" and t["state"] == "waiting":
-            t["state"] = "working"
-        elif (shut := states.closing(r)) is not None:   # 結果報告・その知らせ・回した・中止した（taskcore/states）
-            t["state"] = shut[1]
-        elif kind == "note":
-            t["notes"] += 1
+        _step(t, r, kind, at, i, asked, received)
         if t["closed"] is None and (t["state"] in FINAL or t["state"] == "forwarded"):
             t["closed"] = at
+    return received
+
+
+def _step(t, r, kind, at, i, asked, received):
+    """開いているタスク t に行 r を 1 つ当てる。asked は ask の行を見たタスク番号の集まり、received は受けた場所の並び（どちらも足していく）。"""
+    if kind == "ask" and not isinstance(r.get("to"), str):
+        # failed は、そのタスク番号の最初の ask の行でだけ当てる。2 つ目からの failed は、順番待ちのタスクを --take で
+        # 頼み直して断られた行で、タスクは順番待ちに戻っている（open_asks も前の行で開いたと見る。設計 docs/specs/2026-12-06-task-core-design.md の 5）
+        first = i not in asked
+        asked.add(i)
+        if r.get("status") != "failed" or first:
+            t["state"] = {"sent": "working", "queued": "queued", "failed": "failed"}.get(r.get("status"), t["state"])
+        to = r.get("to") or {}
+        if r.get("status") == "sent" and to.get("path"):
+            received.append((at, to["path"], to.get("name"), i))
+    elif kind == "handed":
+        t["state"] = "working"
+        if r.get("place"):
+            received.append((at, r["place"], t["to"].get("name"), i))
+    elif kind == "taken" and t["state"] == "queued" and _took_here(r):
+        # 部署の場所から --take で取り、その場で受けた（--ask で頼み直したときは、頼み直しの ask の行が状態を決める）
+        t["state"] = "working"
+        received.append((at, r["by"]["place"], r["to"].get("name"), i))
+    elif kind == "waiting":
+        t["state"], t["why"] = "waiting", r.get("why")
+    elif kind == "resumed" and t["state"] == "waiting":
+        t["state"] = "working"
+    elif (shut := states.closing(r)) is not None:   # 結果報告・その知らせ・回した・中止した（taskcore/states）
+        t["state"] = shut[1]
+    elif kind == "note":
+        t["notes"] += 1
+
+
+def _link_parents(rows, tasks, received):
+    """親を結ぶ。received は _play の物で、時刻の順に並べ替える。"""
     # 親: 回した行が先、次にタスクの行の cause、どちらも無い古い行は打った場所と名前から（その場所がその時受けていて、まだ閉じて
     # いないタスク。窓口のようにタスクを受けては返す always の部署の会話が、閉じた前のタスクの子としてタスクを出したと読まない）
     for r in rows:
@@ -321,15 +352,20 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
                and (tasks[x[3]]["closed"] is None or tasks[x[3]]["closed"] > (t["created"] or 0))]
         if got and frm.get("place"):
             _link(tasks, got[-1][3], t["id"], "inferred")
-    # 並べた親: タスクの行の causes（束の合図で回したタスク。どの部署の変更が原因か分からないので、乗った部署のタスクにも子として並べる）。
-    # 木の親（parent）は cause の 1 つのまま
+
+
+def _link_causes(tasks):
+    """並べた親: タスクの行の causes（束の合図で回したタスク。どの部署の変更が原因か分からないので、乗った部署のタスクにも子として並べる）。
+    木の親（parent）は cause の 1 つのまま。"""
     for t in tasks.values():
         for extra in t["_row"].get("causes") or []:
             if extra in tasks and extra not in (t["id"], t["parent"]) and not _below(tasks, t["id"], extra) \
                     and t["id"] not in tasks[extra]["children"]:
                 tasks[extra]["children"].append(t["id"])
-    # 続き: 結果報告の未解決の質問の担当者の番号（タスクか、リマインダー）
-    rems = reminders or {}
+
+
+def _link_follows(rows, tasks, rems, questions_of):
+    """続き: 結果報告の未解決の質問の担当者の番号（タスクか、リマインダー）を、タスクの questions・follows・reminders に結ぶ。"""
     for r in rows:
         if r.get("kind") != "deliver" or isinstance(r.get("to"), str) or r.get("ask") not in tasks or r.get("status") == "failed":
             continue
@@ -346,6 +382,10 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
             ties = t["reminders"] if got in rems else t["follows"]
             if entry["ask"] and entry["ask"] != t["id"] and entry["ask"] not in ties:
                 ties.append(entry["ask"])
+
+
+def _finish(tasks, title_of):
+    """状態の仕上げ（回して閉じた物は完了と印す・状態の無い物は動いている）と、古い行の題を読む。組み立てに使った行（_row）を外す。"""
     for t in tasks.values():
         if t["state"] == "forwarded":
             t["state"] = "done"
@@ -354,6 +394,10 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
         if title_of and t["file"] and not t["title"]:
             t["title"] = title_of(t["file"])   # 題のフィールドの無い古いタスクの行は、本文のファイルから読む
         t.pop("_row", None)
+
+
+def _mark(rows, tasks, rems):
+    """取り（lease）・開いているか（open）・画面の字（label）と progress を付ける。"""
     # 取り（lease）: claim の行を id でタスクに結ぶ別の走査（KINDS で結ぶと updated が進む）。閉じたタスクは lease を持たない
     got = claim.leases(rows, {i: t["assignee"] for i, t in tasks.items()})
     for i, t in tasks.items():
@@ -362,8 +406,6 @@ def build(rows, title_of=None, questions_of=None, reminders=None):
     for i, t in tasks.items():
         t["open"] = live[i]
         t["label"], t["progress"] = STATES[t["state"]]
-    roots = [i for i, t in tasks.items() if not t["parent"]]
-    return {"schema": SCHEMA, "tasks": tasks, "roots": roots, "reminders": rems}
 
 
 def _task(i, row, sender, to):

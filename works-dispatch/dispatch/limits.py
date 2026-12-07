@@ -499,56 +499,72 @@ def probe_all(accounts, limits_dir, env, now, token=None, fetch=fetch, force=Fal
         if not (force or need_probe(_read(d / f"{a.name}.json"), now)):
             out[a.name] = {"result": "fresh", "reason": None}
             continue
-        stamp, failed = d / f".probe-{a.name}", d / FAILED.format(a.name)
-        try:
-            got = float(stamp.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            got = None
-        fail = failure(d, a.name) or {}
-        tried = fail.get("at")
-        last = max([x for x in (got, tried) if _num(x)], default=None)
-        if not force and last is not None and now - last < PROBE_RETRY_MIN * 60:
-            if _num(tried) and tried == last:
-                when = time.strftime("%H:%M", time.localtime(tried))
-                out[a.name] = {"result": "failed",
-                               "reason": f"{when} の取り直しが失敗し、{PROBE_RETRY_MIN} 分は投げ直さない: {fail.get('reason')}"}
-            else:
-                out[a.name] = {"result": "fresh", "reason": None}
+        held = _held_back(d, a.name, now, force)
+        if held is not None:
+            out[a.name] = held
             continue
         if budget is not None and clock() - start >= budget:
             out[a.name] = {"result": "over_budget", "reason": f"取り直しの時間の上限 {budget:g} 秒を使い切ったので問い合わせていない"}
             continue
-        tok, note = file_token(a.token_file) if a.token_file else (None, "")
-        if not tok:
-            tok, found = token(a.config_dir, a.keychain_service)
-            note = f"{note}、{found}" if note else found
-        reason = None
-        if not tok:
-            reason = f"鍵が無い: {note}"
-        else:
-            try:
-                headers = fetch(tok)
-            except (OSError, http.client.HTTPException) as e:
-                reason = f"通信に失敗（プロキシの設定か通信断）: {e!r}"
-            else:
-                snap = from_headers(headers, now)
-                if snap is None:
-                    reason = (f"応答に ratelimit のヘッダが無い（HTTP {headers.get(STATUS, '?')}。鍵の期限切れか、使用率の枠の無い"
-                              f"アカウントか、問い合わせのモデル {MODEL} が使えなくなった）" + (f": {headers[ERROR]}" if headers.get(ERROR) else ""))
-                else:
-                    _write(d / f"{a.name}.json", snap)
-        if reason:
-            _log(d, f"{a.name}: {reason}")
-            _write(failed, {"at": now, "reason": reason})
-            out[a.name] = {"result": "failed", "reason": reason}
-            continue
-        stamp.write_text(str(now), encoding="utf-8")
-        out[a.name] = {"result": "ok", "reason": None}
-        try:
-            failed.unlink()
-        except FileNotFoundError:
-            pass   # 前の回も失敗していない（失敗の印が無い）
+        out[a.name] = _probe_one(d, a, now, token, fetch)
     return out
+
+
+def _held_back(d, name, now, force):
+    """PROBE_RETRY_MIN の間に前の回が取れたか失敗していて、投げ直さないときの結果（前の回が失敗なら failed と前の訳、取れたなら fresh）。
+    投げてよければ None。force なら、いつも None。"""
+    stamp = d / f".probe-{name}"
+    try:
+        got = float(stamp.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        got = None
+    fail = failure(d, name) or {}
+    tried = fail.get("at")
+    last = max([x for x in (got, tried) if _num(x)], default=None)
+    if not force and last is not None and now - last < PROBE_RETRY_MIN * 60:
+        if _num(tried) and tried == last:
+            when = time.strftime("%H:%M", time.localtime(tried))
+            return {"result": "failed",
+                    "reason": f"{when} の取り直しが失敗し、{PROBE_RETRY_MIN} 分は投げ直さない: {fail.get('reason')}"}
+        return {"result": "fresh", "reason": None}
+    return None
+
+
+def _probe_one(d, a, now, token, fetch):
+    """アカウント a に 1 回問い合わせて控えを書き、試みた時刻を残す（取れたら .probe-<名前>、失敗なら probe.log と probe-failed-<名前>.json）。
+    返すのは probe_all の結果の 1 件（ok か failed）。"""
+    stamp, failed = d / f".probe-{a.name}", d / FAILED.format(a.name)
+    reason = _ask_usage(d, a, now, token, fetch)
+    if reason:
+        _log(d, f"{a.name}: {reason}")
+        _write(failed, {"at": now, "reason": reason})
+        return {"result": "failed", "reason": reason}
+    stamp.write_text(str(now), encoding="utf-8")
+    try:
+        failed.unlink()
+    except FileNotFoundError:
+        pass   # 前の回も失敗していない（失敗の印が無い）
+    return {"result": "ok", "reason": None}
+
+
+def _ask_usage(d, a, now, token, fetch):
+    """鍵を探して API に問い合わせ、取れた使用率を控え（<名前>.json）に書く。取れなければ訳を返す（取れたら None）。"""
+    tok, note = file_token(a.token_file) if a.token_file else (None, "")
+    if not tok:
+        tok, found = token(a.config_dir, a.keychain_service)
+        note = f"{note}、{found}" if note else found
+    if not tok:
+        return f"鍵が無い: {note}"
+    try:
+        headers = fetch(tok)
+    except (OSError, http.client.HTTPException) as e:
+        return f"通信に失敗（プロキシの設定か通信断）: {e!r}"
+    snap = from_headers(headers, now)
+    if snap is None:
+        return (f"応答に ratelimit のヘッダが無い（HTTP {headers.get(STATUS, '?')}。鍵の期限切れか、使用率の枠の無い"
+                f"アカウントか、問い合わせのモデル {MODEL} が使えなくなった）" + (f": {headers[ERROR]}" if headers.get(ERROR) else ""))
+    _write(d / f"{a.name}.json", snap)
+    return None
 
 
 def write_snapshot(path, accounts, limits_dir):

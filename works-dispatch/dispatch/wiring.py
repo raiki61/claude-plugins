@@ -232,6 +232,27 @@ class Ports:
         サブエージェントに要る物（ペインの名前・会話の名前）を足りない物にする。ほかの回では、それらは注記にとどめる。"""
         problems, notes = [], []
         task_only = problems if task else notes
+        self._pre_herdr(problems, task_only)
+        missing_flags = self._task_flags()
+        if missing_flags:
+            task_only.append(f"PATH の claude が {', '.join(missing_flags)} を持たない（部署（--task）は、名前を付けた裏の会話として、"
+                             "その会話にだけ効く設定を渡して起動する。Claude Code を新しくする）")
+        for repo in cfg.repos:
+            if not task and not (repo.second_prompt or "").strip():
+                problems.append(f"{repo.repo}: 2 ターン目の文が空（設定の [[repos]] の second_prompt_file に書いたファイルに、送る文を書く）")
+        for a in cfg.accounts:
+            self._pre_account(cfg, a, task, problems, notes)
+        notes += limits.problems(cfg.accounts, cfg.limits_dir, time.time())
+        self._pre_trust(cfg, notes)
+        self._pre_herdr_config(cfg, task_only, notes)
+        for repo in cfg.repos:
+            self._pre_clone(repo, problems, notes)
+        for repo in cfg.repos:
+            self._pre_gh(repo, task, problems)
+        return problems, notes
+
+    def _pre_herdr(self, problems, task_only):
+        """preflight の herdr: 手元の herdr の API に要るメソッドが在るか。"""
         try:
             have = self._herdr_methods()
             missing = HERDR_METHODS - have
@@ -242,31 +263,28 @@ class Ports:
                                  "（部署（--task）のペインに名前と札を付けられない。herdr を新しくする）")
         except (term.Error, OSError, ValueError) as e:
             problems.append(f"herdr に届かない: {e}")
-        missing_flags = self._task_flags()
-        if missing_flags:
-            task_only.append(f"PATH の claude が {', '.join(missing_flags)} を持たない（部署（--task）は、名前を付けた裏の会話として、"
-                             "その会話にだけ効く設定を渡して起動する。Claude Code を新しくする）")
-        for repo in cfg.repos:
-            if not task and not (repo.second_prompt or "").strip():
-                problems.append(f"{repo.repo}: 2 ターン目の文が空（設定の [[repos]] の second_prompt_file に書いたファイルに、送る文を書く）")
-        for a in cfg.accounts:
-            if not self._shell_has(a.command):
-                problems.append(f"アカウント {a.name} の起動のコマンド {a.command} がシェルで見つからない")
-            cdir = config.effective_config_dir(a, self.account_env)
-            try:
-                state = self._herdr_integration(cdir)
-            except (term.Error, OSError) as e:
-                state = f"読めない（{e}）"
-            if not state.startswith("current"):
-                notes.append(f"アカウント {a.name} に herdr の連携が入っていない: {state}（作業中の判定は無くても動く。"
-                             f"herdr を立ち上げ直したときに会話を戻すのに要る。入れる: {env_command('CLAUDE_CONFIG_DIR', cdir, 'herdr integration install claude')}）")
-            found = chat.catchup_commands(cdir)
-            if not task and len(found) != 1:
-                problems.append(f"アカウント {a.name}（{cdir}）で /catchup のコマンドが 1 つに決まらない"
-                                f"（skills/catchup/SKILL.md か commands/catchup.md を持つプラグイン: {', '.join(found) or '無し'}）")
-            if a.limits and not (pathlib.Path(cfg.limits_dir) / f"{a.name}.json").is_file():
-                notes.append(f"アカウント {a.name} の使用率の控えが無い（使用率が分からないものとして順の最後に置く）")
-        notes += limits.problems(cfg.accounts, cfg.limits_dir, time.time())
+
+    def _pre_account(self, cfg, a, task, problems, notes):
+        """preflight のアカウント 1 つ: 起動のコマンド・herdr の連携・/catchup のコマンド・使用率の控え。"""
+        if not self._shell_has(a.command):
+            problems.append(f"アカウント {a.name} の起動のコマンド {a.command} がシェルで見つからない")
+        cdir = config.effective_config_dir(a, self.account_env)
+        try:
+            state = self._herdr_integration(cdir)
+        except (term.Error, OSError) as e:
+            state = f"読めない（{e}）"
+        if not state.startswith("current"):
+            notes.append(f"アカウント {a.name} に herdr の連携が入っていない: {state}（作業中の判定は無くても動く。"
+                         f"herdr を立ち上げ直したときに会話を戻すのに要る。入れる: {env_command('CLAUDE_CONFIG_DIR', cdir, 'herdr integration install claude')}）")
+        found = chat.catchup_commands(cdir)
+        if not task and len(found) != 1:
+            problems.append(f"アカウント {a.name}（{cdir}）で /catchup のコマンドが 1 つに決まらない"
+                            f"（skills/catchup/SKILL.md か commands/catchup.md を持つプラグイン: {', '.join(found) or '無し'}）")
+        if a.limits and not (pathlib.Path(cfg.limits_dir) / f"{a.name}.json").is_file():
+            notes.append(f"アカウント {a.name} の使用率の控えが無い（使用率が分からないものとして順の最後に置く）")
+
+    def _pre_trust(self, cfg, notes):
+        """preflight の信頼: どのアカウントも信頼していない元の clone を注記に足す。"""
         # 信頼はアカウントをまたいで広げる（Ports.trust）ので、知らせるのはどのアカウントも信頼していない元の clone だけ
         for repo in cfg.repos:
             if not any(chat.is_trusted(chat.trust_file(a.config_dir, self.account_env), repo.source) for a in cfg.accounts):
@@ -276,39 +294,45 @@ class Ports:
                              f" の projects[\"{os.path.realpath(repo.source)}\"].hasTrustDialogAccepted を true にする（鍵はシンボリックリンクを解いたパス。"
                              "そのアカウントの会話が動いていると、古い中身で書き戻されて消えることがある）。Claude Code の文書が手で信頼する形として書く物で、"
                              "信頼すると、その clone の .claude の設定・フックが確かめ無しに効く。中身を信頼できる clone だけにする）")
+
+    def _pre_herdr_config(self, cfg, task_only, notes):
+        """preflight の herdr の設定: 作業場の行の $kind と、タブバー・フックが指すこのプラグインのスクリプト。"""
         herdr_toml = herdr_config_path(self.env)
         if not spaces_show_kind(herdr_toml):
             task_only.append(f"herdr の設定 {herdr_toml} の作業場の行（[ui.sidebar.spaces] の rows）に $kind が無い（部署の作業場の行に、"
                              "always · new／always · carry／tmp の印が出ない）。rows のどこかに { token = \"$kind\" } を置く。"
                              f"[ui.sidebar.spaces] が無ければ、次を足して herdr server reload-config を打つ:\n{SPACES_ROWS}")
         notes += plugin_notes(herdr_toml, [config.effective_config_dir(a, self.account_env) for a in cfg.accounts], cfg.limits_dir)
-        for repo in cfg.repos:
-            if self.git.origin_repo(repo.source) != repo.repo:
-                problems.append(f"{repo.repo}: 元の clone {repo.source} が、このリポジトリの clone でない")
-            elif not self.git.is_main_worktree(repo.source):
-                problems.append(f"{repo.repo}: 元の clone {repo.source} が linked worktree で、本体の checkout でない"
-                                "（git rev-parse の git-dir と git-common-dir が違う。source には本体の clone を書く）")
-            else:
-                try:
-                    self.places(repo)
-                except (term.Error, OSError) as e:
-                    problems.append(f"{repo.repo}: herdr が元の clone {repo.source} の worktree を並べられない（{e}）")
-            for rel in repo.copy_files:
-                if not os.path.isfile(os.path.join(config.copy_root(repo), rel)):
-                    notes.append(f"{repo.repo}: 写すファイルが {config.copy_root(repo)} に無い: {rel}")
-        for repo in cfg.repos:
+
+    def _pre_clone(self, repo, problems, notes):
+        """preflight の元の clone 1 つ: このリポジトリの本体の clone か・herdr が worktree を並べられるか・写すファイルが在るか。"""
+        if self.git.origin_repo(repo.source) != repo.repo:
+            problems.append(f"{repo.repo}: 元の clone {repo.source} が、このリポジトリの clone でない")
+        elif not self.git.is_main_worktree(repo.source):
+            problems.append(f"{repo.repo}: 元の clone {repo.source} が linked worktree で、本体の checkout でない"
+                            "（git rev-parse の git-dir と git-common-dir が違う。source には本体の clone を書く）")
+        else:
             try:
-                env = self.gh_env(repo)
-            except ghx.GhError as e:
-                problems.append(f"{repo.repo}: {e}" + ("。部署の会話に渡す gh のアカウント（会社の形か設定の gh_user）の鍵が要る。"
-                                                       "鍵を GH_TOKEN で渡しているなら gh_user を書かない" if task else ""))
-                continue
-            if task:
-                continue   # 部署の回は GitHub を読まない（メインブランチの名前は手元の origin/HEAD から。手元の bare リポジトリでも立つ）
-            if not self._gh_ok(repo.repo, env=env):
-                problems.append(f"gh が {repo.repo} を読めない。whose-turn が自分の番の PR を集められない"
-                                "（gh auth status で、このリポジトリを読めるアカウントが有効かを確かめる）")
-        return problems, notes
+                self.places(repo)
+            except (term.Error, OSError) as e:
+                problems.append(f"{repo.repo}: herdr が元の clone {repo.source} の worktree を並べられない（{e}）")
+        for rel in repo.copy_files:
+            if not os.path.isfile(os.path.join(config.copy_root(repo), rel)):
+                notes.append(f"{repo.repo}: 写すファイルが {config.copy_root(repo)} に無い: {rel}")
+
+    def _pre_gh(self, repo, task, problems):
+        """preflight の gh 1 つ: リポジトリの gh の鍵が取れるか、（部署の回でなければ）gh がリポジトリを読めるか。"""
+        try:
+            env = self.gh_env(repo)
+        except ghx.GhError as e:
+            problems.append(f"{repo.repo}: {e}" + ("。部署の会話に渡す gh のアカウント（会社の形か設定の gh_user）の鍵が要る。"
+                                                   "鍵を GH_TOKEN で渡しているなら gh_user を書かない" if task else ""))
+            return
+        if task:
+            return   # 部署の回は GitHub を読まない（メインブランチの名前は手元の origin/HEAD から。手元の bare リポジトリでも立つ）
+        if not self._gh_ok(repo.repo, env=env):
+            problems.append(f"gh が {repo.repo} を読めない。whose-turn が自分の番の PR を集められない"
+                            "（gh auth status で、このリポジトリを読めるアカウントが有効かを確かめる）")
 
     def tiers(self, launchers):
         """要るツールの段の点検（tiers プラグイン）の結果。部品が無ければ tierx.TierError。"""
