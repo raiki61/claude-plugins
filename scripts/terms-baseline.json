@@ -52,7 +52,7 @@
  "docs/reform/cache-cost.py": 3,
  "docs/reform/cache-waits.py": 2,
  "docs/reform/dispatch-calls.py": 1,
- "docs/reform/dispatch-overhead.py": 16,
+ "docs/reform/dispatch-overhead.py": 15,
  "docs/reform/misread-count.py": 18,
  "docs/trials/README.md": 5,
  "gates/docs/coldread-stop-cost-2026-10-29.md": 8,

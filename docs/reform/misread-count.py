@@ -80,87 +80,114 @@ def when(d):
     return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone() if ts else None
 
 
-def walk(path, since, until, active, hit, total):
-    """1 つの会話の記録を読み、期間の中の出来事を (役, lang, 種類) ごとに足す。active は期間の中で動いた (役, lang) の会話。"""
-    role, name, lang = None, None, None
-    delivered = False
-    deliver_ids = set()
-    last_texts = collections.deque(maxlen=4)
-    seen = collections.Counter()
+def role_text(text):
+    """SessionStart のフックが足した文。1 万字を超えた文は、Claude Code がファイルに置き、会話には頭の 2,000 字だけを入れる
+    （頼み d32ad0）ので、置き場のファイルが読めればそちらを返す。"""
+    saved = re.match(r"<persisted-output>\s*Output too large[^\n]*Full output saved to: (\S+)", text)
+    if saved and os.path.isfile(saved.group(1)):
+        with open(saved.group(1), encoding="utf-8", errors="replace") as f:
+            return f.read()
+    return text
 
-    def count(kind, at, k=1):
-        if role and since <= at < until:
-            seen[(role, lang, kind)] += k
 
-    for line in open(path, encoding="utf-8", errors="replace"):  # 壊れたバイトの行は json で読めずに飛ばす
-        try:
-            d = json.loads(line)
-        except ValueError:
-            continue
+class Reader:
+    """1 つの会話の記録を頭から読み、期間の中の出来事を (役, lang, 種類) ごとに seen に足す。"""
+
+    def __init__(self, since, until, active):
+        self.since, self.until, self.active = since, until, active
+        self.role, self.name, self.lang = None, None, None
+        self.delivered = False
+        self.deliver_ids = set()
+        self.last_texts = collections.deque(maxlen=4)
+        self.seen = collections.Counter()
+
+    def count(self, kind, at, k=1):
+        if self.role and self.since <= at < self.until:
+            self.seen[(self.role, self.lang, kind)] += k
+
+    def line(self, d):
         if d.get("isSidechain"):
-            continue
+            return
         at = when(d)
         if at is None:
-            continue
+            return
         texts = []   # 仕組みが会話に渡した文（Stop のフックの差し戻しと、届いた頼み）: (Stop のフックの attachment か, 文)
         if d.get("type") == "attachment":
-            a = d.get("attachment") or {}
-            if a.get("type") == "hook_additional_context" and a.get("hookEvent") == "SessionStart":
-                text = "\n".join(a.get("content") or [])
-                saved = re.match(r"<persisted-output>\s*Output too large[^\n]*Full output saved to: (\S+)", text)
-                if saved and os.path.isfile(saved.group(1)):
-                    # 1 万字を超えた文は、Claude Code がファイルに置き、会話には頭の 2,000 字だけを入れる（頼み d32ad0）
-                    with open(saved.group(1), encoding="utf-8", errors="replace") as f:
-                        text = f.read()
-                r = re.search(r"^この会話は会社「[^」]+」の部署で、役は「([^」]+)」", text)
-                if r:
-                    role = r.group(1)
-                    n = re.search(r"受け持ちは「([^」]+)」", text)
-                    name = n.group(1) if n else None
-                    # 置き場のファイルが読めず頭の 2,000 字しか無いときは、最後の行に在る EN_ROLE を見られないので言語を決めない
-                    lang = "en" if EN_ROLE in text else "unknown" if text.startswith("<persisted-output>") else "ja"
-            elif a.get("type") == "hook_blocking_error" and a.get("hookEvent") == "Stop":
-                be = a.get("blockingError")
-                texts.append((True, be.get("blockingError") if isinstance(be, dict) else str(be or "")))
+            self.attachment(d.get("attachment") or {}, texts)
         elif d.get("type") == "user":
-            c = (d.get("message") or {}).get("content")
-            for b in ([{"type": "text", "text": c}] if isinstance(c, str) else c if isinstance(c, list) else []):
-                if not isinstance(b, dict):
-                    continue
-                if b.get("type") == "text":
-                    texts.append((False, b.get("text") or ""))
-                elif b.get("type") == "tool_result" and b.get("tool_use_id") in deliver_ids:
-                    t = oh.result_text(b)
-                    if DELIVERED.search(t):
-                        delivered = True
-                    for h in re.findall(r"担当者「([^」]*)」は [^\n]*のどれでもない", t):
-                        count("holder_reject", at)
-                        if any(r in h for r in RELAYS) or (name and name in h):
-                            count("holder_relay_or_self", at)
+            self.user(d, at, texts)
         elif d.get("type") == "assistant":
-            for b in (d.get("message") or {}).get("content") or []:
-                if isinstance(b, dict) and b.get("type") == "tool_use":
-                    cmd = str((b.get("input") or {}).get("command") or "")
-                    if oh.is_dispatch(cmd) and "--deliver" in cmd:
-                        deliver_ids.add(b.get("id"))
-                    if delivered and COMMIT.search(cmd):
-                        count("commit_after", at)
+            self.assistant(d, at)
+        self.stops(texts, at)
+        if self.role and self.since <= at < self.until:
+            self.active.add((self.role, self.lang))
+
+    def attachment(self, a, texts):
+        if a.get("type") == "hook_additional_context" and a.get("hookEvent") == "SessionStart":
+            self.session_start(role_text("\n".join(a.get("content") or [])))
+        elif a.get("type") == "hook_blocking_error" and a.get("hookEvent") == "Stop":
+            be = a.get("blockingError")
+            texts.append((True, be.get("blockingError") if isinstance(be, dict) else str(be or "")))
+
+    def session_start(self, text):
+        r = re.search(r"^この会話は会社「[^」]+」の部署で、役は「([^」]+)」", text)
+        if not r:
+            return
+        self.role = r.group(1)
+        n = re.search(r"受け持ちは「([^」]+)」", text)
+        self.name = n.group(1) if n else None
+        # 置き場のファイルが読めず頭の 2,000 字しか無いときは、最後の行に在る EN_ROLE を見られないので言語を決めない
+        self.lang = "en" if EN_ROLE in text else "unknown" if text.startswith("<persisted-output>") else "ja"
+
+    def user(self, d, at, texts):
+        c = (d.get("message") or {}).get("content")
+        for b in ([{"type": "text", "text": c}] if isinstance(c, str) else c if isinstance(c, list) else []):
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "text":
+                texts.append((False, b.get("text") or ""))
+            elif b.get("type") == "tool_result" and b.get("tool_use_id") in self.deliver_ids:
+                self.deliver_result(oh.result_text(b), at)
+
+    def deliver_result(self, t, at):
+        if DELIVERED.search(t):
+            self.delivered = True
+        for h in re.findall(r"担当者「([^」]*)」は [^\n]*のどれでもない", t):
+            self.count("holder_reject", at)
+            if any(r in h for r in RELAYS) or (self.name and self.name in h):
+                self.count("holder_relay_or_self", at)
+
+    def assistant(self, d, at):
+        for b in (d.get("message") or {}).get("content") or []:
+            if isinstance(b, dict) and b.get("type") == "tool_use":
+                cmd = str((b.get("input") or {}).get("command") or "")
+                if oh.is_dispatch(cmd) and "--deliver" in cmd:
+                    self.deliver_ids.add(b.get("id"))
+                if self.delivered and COMMIT.search(cmd):
+                    self.count("commit_after", at)
+
+    def stops(self, texts, at):
         for stop, t in texts:
             if any(h in t for h in ASK_HEADS):
-                delivered = False   # 常駐の部署は次の頼みを同じ会話で受ける。commit を数えるのは納品から次の頼みまで
+                self.delivered = False   # 常駐の部署は次の頼みを同じ会話で受ける。commit を数えるのは納品から次の頼みまで
             if not (stop or any(s in t for s in STOP) or t.startswith(LATE)):
                 continue
             body = t.split("\n", 1)[1] if t.startswith(STOP) and "\n" in t else t
-            if any(body == x and abs((at - t0).total_seconds()) < 10 for x, t0 in last_texts):
+            if any(body == x and abs((at - t0).total_seconds()) < 10 for x, t0 in self.last_texts):
                 continue   # 同じ差し戻しが attachment と利用者の文の両方に残る（同じ時のものだけを 1 つにする）
-            last_texts.append((body, at))
+            self.last_texts.append((body, at))
             for k in stop_kinds(body):
-                count(k, at)
-        if role and since <= at < until:
-            active.add((role, lang))
-    for (r, l, k), v in seen.items():
-        hit[(r, l, k)] += 1
-        total[(r, l, k)] += v
+                self.count(k, at)
+
+
+def walk(path, since, until, active, hit, total):
+    """1 つの会話の記録を読み、期間の中の出来事を (役, lang, 種類) ごとに足す。active は期間の中で動いた (役, lang) の会話。"""
+    r = Reader(since, until, active)
+    for d in oh.read_jsonl(path):
+        r.line(d)
+    for (role, lang, k), v in r.seen.items():
+        hit[(role, lang, k)] += 1
+        total[(role, lang, k)] += v
 
 
 def main(argv):

@@ -19,7 +19,6 @@ import argparse
 import collections
 import datetime
 import importlib.util
-import json
 import os
 import sys
 
@@ -33,6 +32,83 @@ oh = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(oh)
 
 
+class Waits:
+    """1 つの会話の記録を頭から読み、要求・書き直し・keepalive・compact を out（日 → Counter）に足す。"""
+
+    def __init__(self, price, since, until, out):
+        self.price, self.since, self.until, self.out = price, since, until, out
+        self.seen = set()
+        self.prev = None
+        self.ka = False
+        self.fresh = False   # compact の直後の要求（要約から文脈を書き直すのは切れではないので、書き直しに数えない）
+
+    def line(self, d):
+        if d.get("isSidechain"):
+            return
+        t = d.get("type")
+        if t == "system" and d.get("subtype") == "compact_boundary":
+            at = oh.stamp(d)
+            if self.since <= at < self.until:
+                self.out[at.strftime("%m-%d")]["compacts"] += 1
+            self.fresh = True
+        elif t == "user":
+            self.user((d.get("message") or {}).get("content"))
+        elif t == "assistant":
+            self.request(d)
+
+    def user(self, m):
+        if isinstance(m, str) and m.startswith("<command-name>/clear"):
+            self.fresh = True    # /clear の後の書き込みも、待ちの切れではない
+        elif isinstance(m, str):
+            self.ka = oh.STOP in m and oh.stop_kind(m)[0] in ("keepalive", "compact_q")
+        elif isinstance(m, list) and any(isinstance(b, dict) and b.get("type") == "text" for b in m):
+            self.ka = False
+
+    def request(self, d):
+        msg = d.get("message") or {}
+        u = msg.get("usage")
+        rid = d.get("requestId") or msg.get("id")
+        if not u or rid in self.seen:
+            return
+        self.seen.add(rid)
+        at = oh.stamp(d)
+        gap = (at - self.prev).total_seconds() if self.prev else 0
+        self.prev = at
+        after_compact, self.fresh = self.fresh, False
+        if not (self.since <= at < self.until):
+            return
+        self.charge(self.out[at.strftime("%m-%d")], u, self.price(msg.get("model")), gap, after_compact)
+
+    def charge(self, o, u, rates, gap, after_compact):
+        inp, w5, w1, read, _ = oh.usage_tokens(u)
+        cin, cout = oh.usage_cost(u, rates)
+        o["requests"] += 1
+        o["weighted"] += oh.weighted(inp, w5, w1, read)
+        o["ctx"] += oh.context_size(inp, w5, w1, read)
+        o["w5"] += w5
+        o["w1"] += w1
+        o["cost"] += cin + cout
+        if self.ka:
+            o["ka_n"] += 1
+            o["ka_cost"] += cin + cout
+        if gap > 300 and w5 + w1 >= 20000 and w5 + w1 > read and not after_compact:
+            _, p_w5, p_w1, p_r, _ = rates
+            band = "cold_1h" if gap > 3600 else "cold_5m"
+            o[band] += 1
+            o[band + "_cost"] += w5 * (p_w5 - p_r) + w1 * (p_w1 - p_r)
+
+
+def report(out):
+    print("日 要求 重み/回 文脈/回 重み÷文脈 1時間の書き込みの割合 書き直し(5分〜1時間・1時間超) 書き直しの$ keepaliveの要求 keepaliveの$ compact 費用$")
+    for day in sorted(out):
+        o = out[day]
+        n = o["requests"] or 1
+        w = o["w5"] + o["w1"] or 1
+        print(f"{day} {o['requests']} {o['weighted'] / n:.0f} {o['ctx'] / n:.0f} {o['weighted'] / (o['ctx'] or 1):.3f}"
+              f" {100 * o['w1'] / w:.0f}% {o['cold_5m']}・{o['cold_1h']} ${o['cold_5m_cost'] + o['cold_1h_cost']:.1f}"
+              f" {o['ka_n']} ${o['ka_cost']:.1f} {o['compacts']} ${o['cost']:.0f}")
+
+
 def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--since", default="2026-10-20")
@@ -43,76 +119,11 @@ def main(argv):
     until = datetime.datetime.fromisoformat(a.until).replace(tzinfo=tz)
     price = oh.prices()
     out = collections.defaultdict(collections.Counter)
-    for sid, (company, path) in oh.sessions().items():
-        seen = set()
-        prev = None
-        ka = False
-        fresh = False   # compact の直後の要求（要約から文脈を書き直すのは切れではないので、書き直しに数えない）
-        for line in open(path, encoding="utf-8", errors="replace"):
-            try:
-                d = json.loads(line)
-            except ValueError:
-                continue
-            if d.get("isSidechain"):
-                continue
-            t = d.get("type")
-            if t == "system" and d.get("subtype") == "compact_boundary":
-                at = datetime.datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).astimezone()
-                if since <= at < until:
-                    out[at.strftime("%m-%d")]["compacts"] += 1
-                fresh = True
-                continue
-            if t == "user":
-                m = (d.get("message") or {}).get("content")
-                if isinstance(m, str) and m.startswith("<command-name>/clear"):
-                    fresh = True    # /clear の後の書き込みも、待ちの切れではない
-                elif isinstance(m, str):
-                    ka = oh.STOP in m and oh.stop_kind(m)[0] in ("keepalive", "compact_q")
-                elif isinstance(m, list) and any(isinstance(b, dict) and b.get("type") == "text" for b in m):
-                    ka = False
-                continue
-            if t != "assistant":
-                continue
-            msg = d.get("message") or {}
-            u = msg.get("usage")
-            rid = d.get("requestId") or msg.get("id")
-            if not u or rid in seen:
-                continue
-            seen.add(rid)
-            at = datetime.datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).astimezone()
-            gap = (at - prev).total_seconds() if prev else 0
-            prev = at
-            after_compact, fresh = fresh, False
-            if not (since <= at < until):
-                continue
-            p_in, p_w5, p_w1, p_r, p_out = price(msg.get("model"))
-            c = u.get("cache_creation") or {}
-            w1 = c.get("ephemeral_1h_input_tokens", 0)
-            w5 = c.get("ephemeral_5m_input_tokens", u.get("cache_creation_input_tokens", 0) - w1)
-            read = u.get("cache_read_input_tokens", 0)
-            inp = u.get("input_tokens", 0)
-            o = out[at.strftime("%m-%d")]
-            o["requests"] += 1
-            o["weighted"] += inp + 1.25 * w5 + 2 * w1 + 0.05 * read
-            o["ctx"] += inp + w5 + w1 + read
-            o["w5"] += w5
-            o["w1"] += w1
-            o["cost"] += inp * p_in + w5 * p_w5 + w1 * p_w1 + read * p_r + u.get("output_tokens", 0) * p_out
-            if ka:
-                o["ka_n"] += 1
-                o["ka_cost"] += inp * p_in + w5 * p_w5 + w1 * p_w1 + read * p_r + u.get("output_tokens", 0) * p_out
-            if gap > 300 and w5 + w1 >= 20000 and w5 + w1 > read and not after_compact:
-                band = "cold_1h" if gap > 3600 else "cold_5m"
-                o[band] += 1
-                o[band + "_cost"] += w5 * (p_w5 - p_r) + w1 * (p_w1 - p_r)
-    print("日 要求 重み/回 文脈/回 重み÷文脈 1時間の書き込みの割合 書き直し(5分〜1時間・1時間超) 書き直しの$ keepaliveの要求 keepaliveの$ compact 費用$")
-    for day in sorted(out):
-        o = out[day]
-        n = o["requests"] or 1
-        w = o["w5"] + o["w1"] or 1
-        print(f"{day} {o['requests']} {o['weighted'] / n:.0f} {o['ctx'] / n:.0f} {o['weighted'] / (o['ctx'] or 1):.3f}"
-              f" {100 * o['w1'] / w:.0f}% {o['cold_5m']}・{o['cold_1h']} ${o['cold_5m_cost'] + o['cold_1h_cost']:.1f}"
-              f" {o['ka_n']} ${o['ka_cost']:.1f} {o['compacts']} ${o['cost']:.0f}")
+    for _company, path in oh.sessions().values():
+        w = Waits(price, since, until, out)
+        for d in oh.read_jsonl(path):
+            w.line(d)
+    report(out)
 
 
 if __name__ == "__main__":
