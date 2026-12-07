@@ -2625,66 +2625,66 @@ scope gates tests/coldread tests/destgate
 # 手元の文書の口（書いた後に記録し、ターンの終わりにまとめて読む）。読み手は差し替え（COLDREAD_READER_CMD）で、
 # 呼ばれた回数と渡った依頼文をファイルに残させて数える——指摘を返すかだけを見ると、読まずに通す形も緑になる
 expect_output 0 "DOCS_GATE_OK" "coldread の手元の文書: 文書だけを記録し、ターンの終わりに 1 本 1 回だけ投稿と同じ依頼文で読み、親には指摘をファイルに書いて短い知らせだけを返す" \
-    "$PY_BIN" "$ROOT/tests/coldread-docs-gate-case.py" "$ROOT" "$WORK/docs-gate"
+    "$PY_BIN" "$ROOT/tests/coldread-docs-gate-case.py" "$ROOT" "$WORK/docs-gate" </dev/null
 
 scope gates tests/coldread tests/destgate works-dispatch
 # works-dispatch の送るコマンドは、結果報告の持ち主に向けた問いだけを送る前に読み、AI の会話どうしのタスク・足し・結果報告は止めない。
 # 送った要約のファイルは、ターンの終わりの手元の文書の読みが読み直さない（送った後に直せない指摘を出さない。タスク 5bb988）。宛先のゲートは問わない
 expect_output 0 "DISPATCH_SEND_OK" "coldread: works-dispatch のタスク・足し・結果報告は止めず、結果報告の持ち主への問いだけを読み、送った要約をターンの終わりに読み直さない" \
-    "$PY_BIN" "$ROOT/tests/coldread-dispatch-send-case.py" "$ROOT" "$WORK/dispatch-send"
+    "$PY_BIN" "$ROOT/tests/coldread-dispatch-send-case.py" "$ROOT" "$WORK/dispatch-send" </dev/null
 scope gates tests/coldread tests/destgate tests/searchgate tests/waitgate
 
 # 待ちの一覧は読み終えてから消す: 読む口は一覧を読みかけ(<一覧>.<pid>.reading)に替えて取り、読む前に覚えた中身をそこに書き足す。
 # 口が切られて残った読みかけは、同じ役の次の終わりに取り戻し、覚えた中身を忘れて読み直す(まだ読んでいる新しい読みかけには触らない)。
 # 書いた役が終わったまま 1 日より古い待ちの一覧は、親の会話の終わりに 1 度だけ、文脈と持ち主の画面(systemMessage)に知らせる
 expect_output 0 "DOCS_CLAIM_OK" "coldread の手元の文書: 待ちの一覧を読み終えてから消し、切られた読みを次の終わりに読み直し、読まれずに残った古い一覧を 1 度だけ知らせる" \
-    "$PY_BIN" "$ROOT/tests/coldread-docs-claim-case.py" "$ROOT" "$WORK/docs-claim"
+    "$PY_BIN" "$ROOT/tests/coldread-docs-claim-case.py" "$ROOT" "$WORK/docs-claim" </dev/null
 
 # 記録は大きさで回し、続けて止まった数は記録の末尾だけを読んで数える(上限の無いログを投稿のたびに全部読まない)
 expect_output 0 "LOG_BOUND_OK" "coldread: 記録が上限を超えたら .1 に替えて書き始め、末尾の行の読みは途中の欠けた行を捨てる" \
-    "$PY_BIN" "$ROOT/tests/coldread-log-bound-case.py" "$ROOT" "$WORK/log-bound"
+    "$PY_BIN" "$ROOT/tests/coldread-log-bound-case.py" "$ROOT" "$WORK/log-bound" </dev/null
 # Bash・MCP のツールで書いた文書も拾う(持ち主の方針「防ぐより、ひっかける幅を増やす」)。Write・Edit の記録だけでは、
 # cat > x.md <<EOF・tee・sed -i・python で書く・mv/cp で置く文書が 1 本も読まれなかった。Bash の前(PreToolUse)に
 # git の変更一覧の文書の mtime と大きさを控え、後(PostToolUse)で取り直して、増えた・変わった文書を記録に載せる。
 # git の外ではコマンドの中の書き込み先を静的に拾う
 expect_output 0 "DOCS_BASH_OK" "coldread の手元の文書: Bash が書いた文書を git の変更一覧の差と書き込み先の静的な読みで拾い、MCP の書くツールの path も拾う" \
-    "$PY_BIN" "$ROOT/tests/coldread-docs-bash-case.py" "$ROOT" "$WORK/docs-bash"
+    "$PY_BIN" "$ROOT/tests/coldread-docs-bash-case.py" "$ROOT" "$WORK/docs-bash" </dev/null
 # リベース・merge・checkout などで git が作業ツリーに持ち込んだ文書は、書いた役の書いた文書として拾わない。
 # 2026-10-16 に、割り振りの部署が origin/main の上にリベースしたとき、メインブランチから入った文書 6 本を読み、書いていない役に直せない
 # 指摘を返した(走る前と後の HEAD の差を丸ごと拾っていた)。HEAD の移動の記録(reflog)の見出しが commit の分だけを拾う
 expect_output 0 "DOCS_GIT_OK" "coldread の手元の文書: リベース・merge・checkout で入った文書は拾わず、同じコマンドで書いて commit した文書は拾う" \
-    "$PY_BIN" "$ROOT/tests/coldread-docs-git-case.py" "$ROOT" "$WORK/docs-git"
+    "$PY_BIN" "$ROOT/tests/coldread-docs-git-case.py" "$ROOT" "$WORK/docs-git" </dev/null
 # サブエージェントが書いた文書は、その役の終わり（SubagentStop）に読んで、指摘の全文をその役に返す。記録は PostToolUse の
 # 入力の agent_id で分け、親の Stop はサブエージェントの記録を読まない（前は親の Stop で読み、指摘が親に届いて親の文脈を食った）
 expect_output 0 "DOCS_AGENT_OK" "coldread の手元の文書: 書いた役ごとに記録し、サブエージェントの分はその役の終わりに読んで全文をその役に返し、親の Stop は読まない" \
-    "$PY_BIN" "$ROOT/tests/coldread-docs-agent-case.py" "$ROOT" "$WORK/docs-agent"
+    "$PY_BIN" "$ROOT/tests/coldread-docs-agent-case.py" "$ROOT" "$WORK/docs-agent" </dev/null
 # 同じ checkout に並べた役は、ほかの役が書いた文書を自分の物にしない。2026-10-17 に、サブエージェント 7 本を並べた調べものの部署で、
 # 3 分かかる検査を走らせたサブエージェントに、その間にほかのサブエージェントが書いたノートの指摘が届いた(Bash の前と後の変更一覧の差を、
 # 走った役の物にしていた)。書いた印と Bash の窓で見分け、読む前にも最後に書いた役を確かめる
 expect_output 0 "DOCS_SIBLINGS_OK" "coldread の手元の文書: 並べたサブエージェントの Bash が走る間にほかのサブエージェントが書いた文書は、その Bash の役に載せず、書いた役に載せる" \
-    "$PY_BIN" "$ROOT/tests/coldread-docs-siblings-case.py" "$ROOT" "$WORK/docs-siblings"
+    "$PY_BIN" "$ROOT/tests/coldread-docs-siblings-case.py" "$ROOT" "$WORK/docs-siblings" </dev/null
 # 前から在る文書は、書き換えた所を含むセクションと冒頭だけを読ませる(全体を読ませていた頃は、長い文書に数行足すと読み手が時間切れになり、
 # 直していないセクションの前からの疑問が毎回返った)。新しい文書は全体。linguist-generated の印が付いた文書(生成物)は読まない
 expect_output 0 "DOCS_FOCUS_OK" "coldread の手元の文書: 前から在る文書は書き換えたセクションと冒頭だけを読ませ、新しい文書は全体を読ませ、生成物の印の付いた文書は読まない" \
-    "$PY_BIN" "$ROOT/tests/coldread-docs-focus-case.py" "$ROOT" "$WORK/docs-focus"
+    "$PY_BIN" "$ROOT/tests/coldread-docs-focus-case.py" "$ROOT" "$WORK/docs-focus" </dev/null
 # 読む前に読む中身を覚え、読めなかった物だけ外す。読み終えてから覚えていた頃は、裏の読み(1 回 2〜4 分)の間に同じ文書が
 # commit で記録し直され、次のターンの終わりの読みが同じ中身をもう一度読んだ(2026-10-17 に説明書の部署で、同じ 11 本を 2 回)
 expect_output 0 "DOCS_RACE_OK" "coldread の手元の文書: 読みの最中に同じ中身が記録し直されても、次の終わりの読みは読み直さず、読めなかった中身は次の終わりにまた読む" \
-    "$PY_BIN" "$ROOT/tests/coldread-docs-race-case.py" "$ROOT" "$WORK/docs-race"
+    "$PY_BIN" "$ROOT/tests/coldread-docs-race-case.py" "$ROOT" "$WORK/docs-race" </dev/null
 # メインブランチに入れる前のゲート(--land の check から呼ぶ branch-check): ブランチが足した・変えた文書だけを読み、詰まりが在れば 1 で止める。
 # 前は手元の文書の読みがターンの終わりに裏で走るだけで、部署が同じターンで --land まで済ませると、指摘はメインブランチに入った後に届いた
 expect_output 0 "DOCS_BRANCH_OK" "coldread のブランチのゲート: メインブランチとの分かれ目からブランチが書いた文書だけを読み、同じブランチの打ち直しは前の回から変えた所だけを読んで前の詰まりは問い直し、詰まりで止め、推測だけなら通し、同じ依頼文は読み直さず、読めなければ止め、語の置き換えだけの行は数えない" \
-    "$PY_BIN" "$ROOT/tests/coldread-docs-branch-case.py" "$ROOT" "$WORK/docs-branch"
+    "$PY_BIN" "$ROOT/tests/coldread-docs-branch-case.py" "$ROOT" "$WORK/docs-branch" </dev/null
 # --land の束(works-dispatch/docs/specs/2026-10-26-land-batch-design.md の 5.3): ブランチに居ない HEAD がブランチの頭のちょうど 1 commit 先で、
 # その commit が版上げの変えるファイルだけを変えたときに限り頭の字を読む。束で重ねた先頭(乗った部署の commit を写した物)を版上げと取り違えると、
 # 乗った部署だけが変えた文書をメインブランチと同じ字で読み、書き換えが無いと見て読まずに通していた。--land が渡す環境変数は推し量りより先に使う
 expect_output 0 "DOCS_BRANCH_LAND_OK" "coldread のブランチのゲート: 束で重ねた一時の場所では乗った部署の文書を作業ツリーから読み、--land の環境変数(読む commit・控えの鍵・帰属のブランチ)を推し量りより先に使い、読む commit が HEAD の祖先でなければ 2 で止める" \
-    "$PY_BIN" "$ROOT/tests/coldread-docs-branch-land-case.py" "$ROOT" "$WORK/docs-branch-land"
+    "$PY_BIN" "$ROOT/tests/coldread-docs-branch-land-case.py" "$ROOT" "$WORK/docs-branch-land" </dev/null
 # 一時の置き場に書いた git の外のファイル(書いた役が自分のために置いた写し・窓口が渡したタスクの文書)は読まない。
 # 2026-10-16 に、scratchpad(/private/tmp/claude-<uid>/…)と /private/tmp の写しを読み、毎回「直さずに残す」で終わる指摘を出した。
 # 一時フォルダの下でも git の中は読み、一時フォルダの外は今どおり読む。綴りと実体の違うルート(macOS の /var → /private/var)も効かせる
 expect_output 0 "DOCS_TMP_OK" "coldread の手元の文書: 一時の置き場の下の git の外のファイルは読まず、git の中と一時の置き場の外は読む" \
-    "$PY_BIN" "$ROOT/tests/coldread-docs-tmp-case.py" "$ROOT" "$WORK/docs-tmp"
+    "$PY_BIN" "$ROOT/tests/coldread-docs-tmp-case.py" "$ROOT" "$WORK/docs-tmp" </dev/null
 # 旗表・帰属の各分岐を個別に殺すテスト(消すとどれか 1 件だけが赤くなる形にする)
 expect_output 0 "$CR_DENIED" "--旗=値 の密着形もゲートに掛かる" \
     "$CR_CASE" "$CR_CFG" "$CR_STUB_BLOCK" "gh issue comment 1 --body='$CR_BODY $CR_PAD'"
@@ -5060,10 +5060,11 @@ assert any(s.get("uses") == "./.github/actions/install-claude"
            and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", str((s.get("with") or {}).get("version", "")))
            for s in jobs["validate"]["steps"]), f"{wf}: validate の job が claude を版を固定して（.github/actions/install-claude に version: x.y.z）入れていない"
 ia = yaml.safe_load((pathlib.Path(sys.argv[1]) / ".github" / "actions" / "install-claude" / "action.yml").read_text(encoding="utf-8"))
-ia_runs = [str(s.get("run", "")) for s in (ia.get("runs") or {}).get("steps") or []]
+ia_steps = (ia.get("runs") or {}).get("steps") or []
 assert (ia.get("runs") or {}).get("using") == "composite" and any(
-    re.search(r"npm install -g [^\n]*\"@anthropic-ai/claude-code@\$\{CLAUDE_VERSION\}\"", r) for r in ia_runs), (
-    f".github/actions/install-claude: 渡された版（CLAUDE_VERSION）の claude を npm で入れていない: {ia_runs}")
+    re.search(r"npm install -g [^\n]*\"@anthropic-ai/claude-code@\$\{CLAUDE_VERSION\}\"", str(s.get("run", "")))
+    and (s.get("env") or {}).get("CLAUDE_VERSION") == "${{ inputs.version }}" for s in ia_steps), (
+    f".github/actions/install-claude: 渡された版（inputs.version を env の CLAUDE_VERSION にして）の claude を npm で入れていない: {ia_steps}")
 # **依存先の名前の照合（convergence-loops/scripts/dep-names.py）は dep-names の job だけが回す。** job か段が消えると照合が黙って消え、
 # 依存先を commit で固定せずに取ると、相手が改名した日に commit と関わりなく main が赤になる（固定する訳は test.yml のその job の上の注）
 assert "dep-names" in jobs, f"{wf}: 依存先の名前を照合する job dep-names が無い（{sorted(jobs)}）"
