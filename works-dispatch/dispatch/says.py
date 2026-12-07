@@ -8,6 +8,7 @@ import argparse
 import os
 import re
 import subprocess
+import types
 
 import config
 import convos
@@ -95,19 +96,43 @@ def note(a, ports, cwd, out=None):
     居なければ窓の無い会話は attach で戻し、手が空いた会話は裏で起動し直して、会話の始まりの待ち受けが渡す）。部署の窓には打たない
     （持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe・d70b23）。打った場所・依頼元・宛先の
     受信箱のログに kind note で残す。終了の値を返す。a.given_id は外から渡した足しの番号（API の本文の id。送り直しを 1 つにする）、
-    a.via は API から来た印（行の直下に via を書く）。out を渡せば、足しの番号を id に書く（API の値を返す入口が読む）。"""
+    a.via は API から来た印（行の直下に via を書く）。out を渡せば、足しの番号を id に書く（API の値を返す入口が読む）。
+    段: 打った場所と足しの番号を決める（_note_start）→ 順番待ちの件に添える（_note_queued）→ 回して閉じたタスクなら回した先へ
+    打ち直す（_note_forwarded）→ 受けている部署のログに知らせを置く（_note_held）。"""
+    code, n = _note_start(a, ports, cwd, out)
+    if code is not None:
+        return code
+    item, more = queues.find_queued(a.note, a.config, ports, cwd, n.companies)
+    n.notes += more
+    if item is not None:
+        return _note_queued(n, item)
+    held = [(c, d) for c in n.companies for d in c["departments"] if d["attrs"].get("ask") == a.note]
+    if not held or held[0][1]["attrs"].get("delivered") == a.note:
+        code = _note_forwarded(n, out)
+        if code is not None:
+            return code
+    if not held:
+        print("\n".join(n.notes + [f"止めた: タスク番号 {a.note} はどの部署も受けておらず、どの順番待ちにも無い（会社が {term.NAME} に開いているか、"
+                                   "タスク番号を確かめる）"]))
+        return 2
+    return _note_held(n, *held[0])
+
+
+def _note_start(a, ports, cwd, out):
+    """--note の始まり: 足しの本文・打った場所の受信箱・会社の一覧・打った会話・足しの番号を読む。
+    (止めるときの終了の値, 段をまたいで使う値〔SimpleNamespace〕)。"""
     body = orders.text_of(a, "--note", "足し")
     if body is None:
-        return 2
+        return 2, None
     common = ports.git.common_dir(cwd)
     if not common:
         print(f"止めた: 打った場所 {cwd} が git でないので、受信箱を置けない（会社の本社か部署の場所から打つ）")
-        return 2
+        return 2, None
     try:
         cfg, accounts_, sessions_, panes, companies, settings, notes = roster.survey(a.config, ports)
     except term.Error as e:
         print(f"止めた: {term.NAME} を読めない（{e}）")
-        return 1
+        return 1, None
     inbox = deliver.inbox_of(common)
     sid, name, by = _sender(a, ports, cwd, sessions_)
     sender = name or "名の無い会話"
@@ -115,56 +140,66 @@ def note(a, ports, cwd, out=None):
     if out is not None:
         out["id"] = note_id
     via = {"via": a.via} if getattr(a, "via", None) else {}
-    item, more = queues.find_queued(a.note, a.config, ports, cwd, companies)
-    notes += more
     gate = {"note": note_id, "ask": a.note, "body": body, "from": name, "from_session": sid}
-    if item is not None:
-        bad, said = note_gates(ports, settings, companies, gitx.root_of(common), _inbox_company(queues.queue_inbox(item), companies, ports),
-                               {**gate, "to": None, "role": None})
-        notes += said
-        if bad:
-            print("\n".join(notes + ["止めた: 足しのゲートが通さなかった"] + bad))
-            return 2
-        if a.dry_run:
-            print("\n".join(notes + [f"タスク番号 {a.note} は順番待ち（{os.path.dirname(item['path'])}）に在る。渡すときの 1 行に足しを添える"]))
-            return 0
-        if not wake.pull(item):
-            print("\n".join(notes + [f"止めた: タスク番号 {a.note} は今ちょうど渡った。もう一度打つと、受けた部署に足しを届ける"]))
-            return 2
-        path = deliver.put(inbox, f"{note_id}-note.md", body)
-        line = note_line(a.note, note_id, sender, body, path)
-        wake.put_back({**item, "line": f"{item.get('line') or wake.wake_text([item])}\n{line}",
-                       "notes": (item.get("notes") or []) + [{"id": note_id, "file": path, "from": sender, "at": ports.now()}]})
-        queues.log_taken(item, {"id": note_id, "kind": "note", "ask": a.note, "at": ports.now(), "status": "queued", "from": by,
-                          "file": path, **via}, also=[inbox])
-        print("\n".join(notes + [f"足し {note_id} → タスク番号 {a.note}（順番待ちに在る）  渡すときの 1 行に添えた", f"- 本文: {path}"]))
-        return 0
-    held = [(c, d) for c in companies for d in c["departments"] if d["attrs"].get("ask") == a.note]
-    if not held or held[0][1]["attrs"].get("delivered") == a.note:
-        leaves = queues.forwarded_to(a.note, ports, cwd, companies)
-        if leaves is not None:
-            # 回して閉じたタスク（--forward）: 回した先をたどり、まだ終わっていない先に足す（社長室の足しが「もう結果報告した」で止まった）
-            if len(leaves) == 1:
-                print("\n".join(notes + [f"タスク番号 {a.note} は回して閉じたタスクなので、回した先の番号 {leaves[0]} に足す"]))
-                return note(argparse.Namespace(**{**vars(a), "note": leaves[0]}), ports, cwd, out)
-            if not leaves:
-                print("\n".join(notes + [f"止めた: タスク番号 {a.note} は回して閉じたタスクで、回した先もみな閉じた（足すなら新しいタスクとして "
-                                         "--ask で頼む）"]))
-                return 2
-            print("\n".join(notes + [f"止めた: タスク番号 {a.note} は回して閉じたタスクで、回した先の開いているタスクが {len(leaves)} 件ある。"
-                                     "どれに足すかを決めて、その番号で打ち直す"] + [f"  {x}" for x in leaves]))
-            return 2
-    if not held:
-        print("\n".join(notes + [f"止めた: タスク番号 {a.note} はどの部署も受けておらず、どの順番待ちにも無い（会社が {term.NAME} に開いているか、"
-                                 "タスク番号を確かめる）"]))
+    return None, types.SimpleNamespace(a=a, ports=ports, cwd=cwd, body=body, common=common, accounts=accounts_, sessions=sessions_,
+                                       companies=companies, settings=settings, notes=notes, inbox=inbox, name=name, by=by,
+                                       sender=sender, note_id=note_id, via=via, gate=gate)
+
+
+def _note_queued(n, item):
+    """順番待ちに在るタスクへの足し: 足しのゲートを通し、順番待ちの件の 1 行に足しを添えて積み直す。終了の値。"""
+    a, ports, notes = n.a, n.ports, n.notes
+    bad, said = note_gates(ports, n.settings, n.companies, gitx.root_of(n.common),
+                           _inbox_company(queues.queue_inbox(item), n.companies, ports), {**n.gate, "to": None, "role": None})
+    notes += said
+    if bad:
+        print("\n".join(notes + ["止めた: 足しのゲートが通さなかった"] + bad))
         return 2
-    company, dept = held[0]
+    if a.dry_run:
+        print("\n".join(notes + [f"タスク番号 {a.note} は順番待ち（{os.path.dirname(item['path'])}）に在る。渡すときの 1 行に足しを添える"]))
+        return 0
+    if not wake.pull(item):
+        print("\n".join(notes + [f"止めた: タスク番号 {a.note} は今ちょうど渡った。もう一度打つと、受けた部署に足しを届ける"]))
+        return 2
+    path = deliver.put(n.inbox, f"{n.note_id}-note.md", n.body)
+    line = note_line(a.note, n.note_id, n.sender, n.body, path)
+    wake.put_back({**item, "line": f"{item.get('line') or wake.wake_text([item])}\n{line}",
+                   "notes": (item.get("notes") or []) + [{"id": n.note_id, "file": path, "from": n.sender, "at": ports.now()}]})
+    queues.log_taken(item, {"id": n.note_id, "kind": "note", "ask": a.note, "at": ports.now(), "status": "queued", "from": n.by,
+                            "file": path, **n.via}, also=[n.inbox])
+    print("\n".join(notes + [f"足し {n.note_id} → タスク番号 {a.note}（順番待ちに在る）  渡すときの 1 行に添えた", f"- 本文: {path}"]))
+    return 0
+
+
+def _note_forwarded(n, out):
+    """受けている部署が無いか、もう結果報告したタスクが、回して閉じたタスク（--forward）なら、回した先をたどり、まだ終わっていない
+    先に足す（社長室の足しが「もう結果報告した」で止まった）。回して閉じたタスクでなければ None（次の段が見る）。終了の値。"""
+    a, notes = n.a, n.notes
+    leaves = queues.forwarded_to(a.note, n.ports, n.cwd, n.companies)
+    if leaves is None:
+        return None
+    if len(leaves) == 1:
+        print("\n".join(notes + [f"タスク番号 {a.note} は回して閉じたタスクなので、回した先の番号 {leaves[0]} に足す"]))
+        return note(argparse.Namespace(**{**vars(a), "note": leaves[0]}), n.ports, n.cwd, out)
+    if not leaves:
+        print("\n".join(notes + [f"止めた: タスク番号 {a.note} は回して閉じたタスクで、回した先もみな閉じた（足すなら新しいタスクとして "
+                                 "--ask で頼む）"]))
+        return 2
+    print("\n".join(notes + [f"止めた: タスク番号 {a.note} は回して閉じたタスクで、回した先の開いているタスクが {len(leaves)} 件ある。"
+                             "どれに足すかを決めて、その番号で打ち直す"] + [f"  {x}" for x in leaves]))
+    return 2
+
+
+def _note_held(n, company, dept):
+    """部署 dept（会社 company）が受けているタスクへの足し: 足しのゲートを通し、宛先の会社のログに足しの知らせを置いて、部署の
+    待ち受けに渡させる（_say_handoff）。打った場所・依頼元・宛先の受信箱のログに残す。終了の値。"""
+    a, ports, notes = n.a, n.ports, n.notes
     where = f"{company['name']}/{dept['attrs'].get('name') or dept['branch']}"
     if dept["attrs"].get("delivered") == a.note:
         print("\n".join(notes + [f"止めた: {where} はタスク番号 {a.note} をもう結果報告した（足すなら新しいタスクとして --ask で頼む）"]))
         return 2
-    bad, said = note_gates(ports, settings, companies, gitx.root_of(common), company,
-                           {**gate, "to": dept["attrs"].get("name"), "role": dept["attrs"].get("role")})
+    bad, said = note_gates(ports, n.settings, n.companies, gitx.root_of(n.common), company,
+                           {**n.gate, "to": dept["attrs"].get("name"), "role": dept["attrs"].get("role")})
     notes += said
     if bad:
         print("\n".join(notes + ["止めた: 足しのゲートが通さなかった"] + bad))
@@ -173,8 +208,8 @@ def note(a, ports, cwd, out=None):
     dest_inbox = deliver.inbox_of(dest_common) if dest_common else None
     place_dir = ports.git.git_dir(dept["path"])
     to, heard = convos.listener(dest_inbox, company["name"], dept["attrs"].get("name"))
-    path = os.path.join(inbox, f"{note_id}-note.md")
-    line = note_line(a.note, note_id, sender, body, path)
+    path = os.path.join(n.inbox, f"{n.note_id}-note.md")
+    line = note_line(a.note, n.note_id, n.sender, n.body, path)
     if not (to and dest_inbox and place_dir):
         print("\n".join(notes + [f"止めた: {where} の名前（company.name）・受信箱・作業場の git の場所のどれかを引けないので、足しの知らせを置けない"
                                  "（部署の窓には打たない。--tree で部署の場所を確かめる）"]))
@@ -186,16 +221,16 @@ def note(a, ports, cwd, out=None):
                                     "終わりの待ち受けが、手が空いていれば裏で起動し直した会話の始まりの待ち受けが渡す）"),
                                  f"会話に渡す 1 行: {line}"]))
         return 0
-    path = deliver.put(inbox, f"{note_id}-note.md", body)
+    path = deliver.put(n.inbox, f"{n.note_id}-note.md", n.body)
     convos.start_reading(dest_inbox, place_dir, notes)
-    deliver.log(dest_inbox, wake.notice(to, note_id, wake.NOTE, path, line, ports.now()))
-    status, detail = "noticed", _say_handoff(dept, heard, pane, False, dest_inbox, place_dir, accounts_, ports, sessions_,
+    deliver.log(dest_inbox, wake.notice(to, n.note_id, wake.NOTE, path, line, ports.now()))
+    status, detail = "noticed", _say_handoff(dept, heard, pane, False, dest_inbox, place_dir, n.accounts, ports, n.sessions,
                                              company["root"])
-    queues.log_each([inbox, dest_inbox, dept["attrs"].get("boss-inbox")],
-              {"id": note_id, "kind": "note", "ask": a.note, "at": ports.now(), "status": status, "detail": detail, "from": by,
-               "to": {"company": company["name"], "name": dept["attrs"].get("name"), "path": dept["path"], "pane": pane,
-                      "wake": to}, "file": path, **via})
-    print("\n".join(notes + [f"足し {note_id} → {where}（タスク番号 {a.note}）  {status}" + (f"（{detail}）" if detail else ""),
+    queues.log_each([n.inbox, dest_inbox, dept["attrs"].get("boss-inbox")],
+                    {"id": n.note_id, "kind": "note", "ask": a.note, "at": ports.now(), "status": status, "detail": detail, "from": n.by,
+                     "to": {"company": company["name"], "name": dept["attrs"].get("name"), "path": dept["path"], "pane": pane,
+                            "wake": to}, "file": path, **n.via})
+    print("\n".join(notes + [f"足し {n.note_id} → {where}（タスク番号 {a.note}）  {status}" + (f"（{detail}）" if detail else ""),
                              f"- 本文: {path}"]))
     return 0
 

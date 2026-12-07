@@ -131,48 +131,93 @@ def main(cfg, repo, name, ports, rows, reasons, config_path=None, pause=lambda: 
 
 
 def _main(cfg, repo, name, ports, rows, reasons, config_path, pause, today, checker, dry_run, keep_removal, after, hold):
-    g = ports.git
+    """main の中身（列の順番 hold を受け取った後）。段: 部署を探す（_land_target）→ 取り込みの決まりを読む（_land_rules）→
+    部署の場所を確かめる（_land_ready）→ メインブランチを取り直す（_land_prepare。空打ち・pr はここで終わる）→ 入れる（_land_head）。"""
+    code, hit = _land_target(ports, repo, name)
+    if code is not None:
+        return code
+    found, place, attrs = hit
+    branch, path, source = place.get("branch"), place["path"], repo.source
+    code, got = _land_rules(ports, repo, name, place, attrs, config_path)
+    if code is not None:
+        return code
+    info, rules, repo = got
+    code = _land_ready(ports, source, path, branch, dry_run)
+    if code is not None:
+        return code
+    code, got = _land_prepare(cfg, repo, name, ports, rows, reasons, found, place, attrs, rules, info, keep_removal, dry_run, hold)
+    if code is not None:
+        return code
+    main, env, head, base = got
+    run = types.SimpleNamespace(
+        cfg=cfg, repo=repo, ports=ports, rows=rows, reasons=reasons, found=found, place=place, attrs=attrs, name=attrs.get("name") or name,
+        branch=branch, path=path, source=source, info=info, rules=rules, main=main, env=env, pause=pause, today=today, checker=checker,
+        after=after, hold=hold, keep_removal=keep_removal, config_path=config_path,
+        again=lambda: main_again(cfg, repo, name, ports, rows, reasons, config_path, pause, today, checker, keep_removal, after, hold))
+    return _land_head(run, head, base)
+
+
+def _land_target(ports, repo, name):
+    """部署を名前かブランチの名前（無ければ前の名前）で探す。(止めるときの終了の値, (worktree の並び, 部署の場所, 部署の属性))。"""
     try:
         found = ports.places(repo)
     except term.Error as e:
         print(f"止めた: 元の clone の worktree を読めない（{e}）")
-        return 1
+        return 1, None
     hits = _find(found, name, ports.attrs)
     if len(hits) != 1:
         print(f"止めた: 部署 {name} が" + ("無い（今の名前・前の名前・ブランチの名前で探した。部署の名前は --tree の「会話」に出る）"
                                          if not hits else f" {len(hits)} つ在る（ブランチの名前で指す）"))
-        return 1
+        return 1, None
     place, attrs = hits[0]
     if attrs.get("name") != name and place.get("branch") != name:
         print(f"注記: {name} は前の名前。部署の今の名前は {attrs.get('name') or '-'}")
-    branch, path, source = place.get("branch"), place["path"], repo.source
-    info = tree.read_info(source, os.path.dirname(config.path_of(config_path, os.environ)), g)
+    return None, (found, place, attrs)
+
+
+def _land_rules(ports, repo, name, place, attrs, config_path):
+    """会社の形を読み、部署の役で [land] の決まりを読む。gh のアカウントも決める。取り込み方が none なら 0 で終える。
+    (止めるときの終了の値, (会社の形, 決まり, gh のアカウントを決めた repo))。"""
+    info = tree.read_info(repo.source, os.path.dirname(config.path_of(config_path, os.environ)), ports.git)
     rules = land.read_rules(info.get("path"), attrs.get("role"), info.get("text"))
     for n in info["notes"]:
         if n not in rules["problems"]:   # [land] の知らない鍵は、下の止めた訳に出す
             print(f"注記: {n}")
     if rules["problems"]:
         print("止めた（取り込みの決まりが読めない）:\n" + "\n".join(f"- {p}" for p in rules["problems"]))
-        return 2
+        return 2, None
     # gh のアカウントは --task と同じ決め方（dispatch の設定の [[repos]] の gh_user を先に、無ければ会社の形の gh_user）
     repo = repo._replace(gh_user=role.gh_user(repo.gh_user, role.load(info.get("path"), info.get("text")))[0])
     gate = rules["gate"] or "-"
-    print(f"部署 {attrs.get('name') or name}（ブランチ {branch or '-'}）: 取り込み方 {rules['mode']}、ゲート {gate}")
+    print(f"部署 {attrs.get('name') or name}（ブランチ {place.get('branch') or '-'}）: 取り込み方 {rules['mode']}、ゲート {gate}")
     if rules["mode"] == "none":
         print("取り込みの決まりが none なので、何もしない（会社の形の [land] で決める）")
-        return 0
+        return 0, None
+    return None, (info, rules, repo)
+
+
+def _land_ready(ports, source, path, branch, dry_run):
+    """部署がブランチに乗り、場所に未コミットの変更が無いかを確かめる。止めるなら終了の値、進めるなら None。"""
     if dry_run:
         print("空打ち（--dry-run）: することを見立てるだけで、何も書かない・push しない・部署に頼まない")
     if not branch:
         print("止めた: 部署がブランチに乗っていない")
         return 1
     try:
-        provision.hide_claude_dir(source, g)   # 前の版で立てた部署にも、手元だけの無視の決まり（__pycache__/ など）を足す
+        provision.hide_claude_dir(source, ports.git)   # 前の版で立てた部署にも、手元だけの無視の決まり（__pycache__/ など）を足す
     except (gitx.GitError, OSError):
         pass   # 足せなくても、下の確かめがそのまま見る
     if not ports.is_clean(path):
         print("止めた: 部署の場所に未コミットの変更か git に足していないファイルが有る")
         return 1
+    return None
+
+
+def _land_prepare(cfg, repo, name, ports, rows, reasons, found, place, attrs, rules, info, keep_removal, dry_run, hold):
+    """メインブランチの名前と gh の鍵と部署の先頭を読み、空打ちなら見立て（_preview）を、取り込み方 pr なら PR を出して終える。
+    ff-after-ci なら列に並び（queue が有れば）、メインブランチを取り直す。
+    (終えるときの終了の値, (メインブランチ, gh の鍵, 部署の先頭, 取り直したメインブランチの先頭))。"""
+    g, source, branch, path = ports.git, repo.source, place.get("branch"), place["path"]
     try:
         main = rules["main"] or ports.default_branch(repo)
         # gh の鍵は、GitHub を使う取り込み方（pr と CI のブランチのゲート）でだけ取り出す。手元の検証のゲートなら GitHub を要さない
@@ -180,31 +225,33 @@ def _main(cfg, repo, name, ports, rows, reasons, config_path, pause, today, chec
         head = g.rev(path, "HEAD")
         if dry_run:
             return _preview(cfg, repo, ports, found, place, attrs.get("name") or name, rules, main, head, rows, reasons,
-                            attrs, keep_removal, info)
+                            attrs, keep_removal, info), None
         if rules["mode"] == "pr":
             url, how, onto = land.offer_pr(source, repo.repo, branch, main, g, ports.gh, env)
             if how == "stacked":
                 print(land.stacked_text(branch, url, onto, main))
-                return 1
+                return 1, None
             print(f"PR を出した: {url}" if how == "made" else f"PR は既に開いているので、ブランチを push しただけ: {url}")
-            return 0
+            return 0, None
         if rules["queue"]:
             queue = os.path.join(g.common_dir(source), rules["queue"])
             try:
                 hold.take(queue, name=(attrs.get("name") or name, branch))   # 名乗れば、判断役の --land-order が順を決められる
             except OSError as e:
                 print(f"止めた: メインブランチへ入れる列（{queue}）に入れない: {e}")
-                return 1
+                return 1, None
         base = land.refresh(source, main, g)
     except (gitx.GitError, ghx.GhError) as e:
         print(f"止めた: {e}")
-        return 1
-    run = types.SimpleNamespace(
-        cfg=cfg, repo=repo, ports=ports, rows=rows, reasons=reasons, found=found, place=place, attrs=attrs, name=attrs.get("name") or name,
-        branch=branch, path=path, source=source, info=info, rules=rules, main=main, env=env, pause=pause, today=today, checker=checker,
-        after=after, hold=hold, keep_removal=keep_removal, config_path=config_path,
-        again=lambda: main_again(cfg, repo, name, ports, rows, reasons, config_path, pause, today, checker, keep_removal, after, hold))
-    bundles = rules["batch"] > 1 and hold.queue is not None
+        return 1, None
+    return None, (main, env, head, base)
+
+
+def _land_head(run, head, base):
+    """取り直したメインブランチ base に部署の先頭 head を入れる: 束なら前の束で入った物を受け取り、もう入っていれば片付け、
+    遅れていればリベースし、書き換えの取り合いのゲートと知らせを見て、ゲートを回し、緑なら push して片付ける。終了の値。"""
+    g, source, branch, path, place = run.ports.git, run.source, run.branch, run.path, run.place
+    bundles = run.rules["batch"] > 1 and run.hold.queue is not None
     if bundles:
         # 束の会社は順番を取った後に HEAD を読み直し（列で待つ間に足した commit も入れる）、前の束で入っていれば受け取る（束の設計 8.2）
         head = g.rev(path, "HEAD")
@@ -212,18 +259,18 @@ def _main(cfg, repo, name, ports, rows, reasons, config_path, pause, today, chec
         if code is not None:
             return code
     if g.is_ancestor(source, head, base):
-        print(f"ブランチ {branch} はもうメインブランチ {main} に入っている")
-        hold.drop()
-        return _tidy(cfg, repo, ports, found, path, rows, reasons, head)
+        print(f"ブランチ {branch} はもうメインブランチ {run.main} に入っている")
+        run.hold.drop()
+        return _tidy(run.cfg, run.repo, run.ports, run.found, path, run.rows, run.reasons, head)
     if not g.is_ancestor(source, base, head):
-        head = _rebase_here(ports, place, path, branch, base, main, rules, config_path)
+        head = _rebase_here(run.ports, place, path, branch, base, run.main, run.rules, run.config_path)
         if head is None:
             return 1
-    stop = _overwrite_gate(ports, place, attrs, branch, base, head, keep_removal, config_path=config_path)
+    stop = _overwrite_gate(run.ports, place, run.attrs, branch, base, head, run.keep_removal, config_path=run.config_path)
     if stop is not None:
         print(stop)
         return 1
-    _notices(g, source, info, attrs, rules, base, head)
+    _notices(g, source, run.info, run.attrs, run.rules, base, head)
     if bundles:
         code, head = _batch(run, head, base)
         if code is not None:
@@ -235,7 +282,7 @@ def _main(cfg, repo, name, ports, rows, reasons, config_path, pause, today, chec
         return 1
     print(f"ゲート（{label}）: {'緑' if verdict['result'] == 'green' else '赤'}")
     if verdict["result"] == "red":
-        print(_ask(ports, place, land.red_text(branch, label, points), config_path))
+        print(_ask(run.ports, place, land.red_text(branch, label, points), run.config_path))
         return 1
     code = _publish(run, head)
     return _finish(run, head, ref) if code is None else code
