@@ -2,6 +2,7 @@
 
 import io
 import json
+import sys
 import types
 import unittest
 import unittest.mock
@@ -230,4 +231,8 @@ class Entries(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    # 試験が sys.stdout を差し替えて確かめるので、Windows の既定のコードページ（cp1252 など）に依らず UTF-8 で書く
+    for _s in (sys.stdout, sys.stderr):
+        if hasattr(_s, "reconfigure"):
+            _s.reconfigure(encoding="utf-8")
     unittest.main()
