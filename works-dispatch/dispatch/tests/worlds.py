@@ -57,7 +57,8 @@ class FlowWorld:
         self.desk = self.ports.term.open_at(self.src, agent="claude")["pane_id"]
         self.window = self.ports.term.open_at(self.place, agent="claude")["pane_id"]
         self.ports.term.talking.add(self.window)   # 部署の窓の前には attach の画面（会話）が居る
-        self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-desk", "HERDR_PANE_ID": self.desk}
+        # タスクを取る錠（taskclaim。XDG_STATE_HOME の下の works-dispatch/claims/）を一時の場所に置く（本物の HOME に書かない）
+        self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-desk", "HERDR_PANE_ID": self.desk, "XDG_STATE_HOME": os.path.join(self.root, "state")}
         # 部署の会話は、窓に 1 行が送られると動き出す（status が busy になる）。--ask は送った後にそれを見て、届いたと確かめる
         self.ports.list_sessions = lambda cdir, include_done=False: [
             {"sessionId": "s-desk", "name": "desk", "cwd": self.src, "kind": "interactive", "status": "idle"},

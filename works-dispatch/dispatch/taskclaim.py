@@ -55,8 +55,12 @@ def _stamp(ask_id, lease):
 def held_text(ask_id, lease):
     """ほかの取り手が持つときの訳の文。"""
     who = (lease or {}).get("claimant") or "ほかの取り手"
-    return (f"タスク番号 {ask_id} はほかの取り手 {who} が取っている（同じタスクに会話を 2 本立てない。取り手が落ちていれば、"
-            f"期限〔長くて {TTL // 60} 分〕が切れた後に渡す）")
+    text = (f"タスク番号 {ask_id} はほかの取り手 {who} が取っている（同じタスクに会話を 2 本立てない。取り手が落ちていれば、"
+            f"期限〔長くて {TTL // 60} 分〕が切れた後に渡す")
+    if isinstance(who, str) and who.startswith(api_core.LOCAL + "/") and (lease or {}).get("fence"):
+        # 取り手の部署が落ちたと分かっていて待たないときの外し方（--release は取り手の名前と fence が合えば外す）
+        text += f"。待たずに外すなら --release {ask_id} --claimant {who.split('/', 1)[1]} --fence {lease['fence']}"
+    return text + "）"
 
 
 def take(ask_id, source, branch, inboxes, git, env=os.environ, clock=time.time):
@@ -69,7 +73,7 @@ def take(ask_id, source, branch, inboxes, git, env=os.environ, clock=time.time):
         return SKIP, None, "部署のブランチが分からないので、タスクを取らない"
     try:
         code, got = _core(inboxes, git, env, clock).claim("acquire", ask_id, api_core.LOCAL, name, TTL, via=None)
-    except OSError as e:
+    except Exception as e:   # noqa: BLE001（取りの仕組みの外れ〔錠・ログの読み・形の外れた行〕で、タスクを渡すのを止めない）
         return SKIP, None, f"タスク番号 {ask_id} を取れなかった（{e}）。取らずに渡す"
     if code == 200 and got.get("lease"):
         return TAKEN, _stamp(ask_id, got["lease"]), None
@@ -87,7 +91,7 @@ def release(stamp, inboxes, git, env=os.environ, clock=time.time):
         mine = json.loads(stamp)
         code, got = _core(inboxes, git, env, clock).claim("release", mine["ask"], api_core.LOCAL, mine["claimant"].split("/", 1)[-1],
                                                     fence=mine["fence"], via=None)
-    except (OSError, ValueError, TypeError, KeyError) as e:
+    except Exception as e:   # noqa: BLE001（外せなくても呼んだ流れは止めない）
         return f"取ったタスクの取り（claim）を外せなかった（{e}）。期限が切れるまでほかの部署は取れない"
     return None if code == 200 else f"取ったタスクの取り（claim）を外せなかった（{code} {got.get('reason')}）"
 
