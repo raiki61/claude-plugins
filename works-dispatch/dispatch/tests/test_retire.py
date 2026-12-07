@@ -866,7 +866,7 @@ class RetireStaleMain(RetireWorld, unittest.TestCase):
 
 class FoldFromListing(RetireWorld, unittest.TestCase):
     """引数なしの dispatch（一覧の回）が、結果報告し終えてブランチが main に入ったのに終わりの印の無い部署を、会話を再開させずに畳むか、
-    合図を 1 行送る（catchups._fold_departments。タスク番号 0d6927）。場は Retire の物（部署「調べ」。commit の無いブランチは main に入っている）。"""
+    合図を 1 行送る（catchup_depts.fold_departments。タスク番号 0d6927）。場は Retire の物（部署「調べ」。commit の無いブランチは main に入っている）。"""
 
     def setUp(self):
         super().setUp()

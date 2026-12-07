@@ -130,12 +130,20 @@
 - 移した名前は、移した先のモジュールの名前で呼ぶ。元のファイルは自分が使う名前だけを import し、試験のためだけに名前を置き直さない（試験が `mock.patch.object` で差し替える先は、その名前を引く関数の在るモジュールでないと効かない）。
 - フックなど単独の入口から分けたモジュールが、モジュールの `gitx` を git の口に使うなら、試験の `fakegit.wire`（`dispatch/tests/fakegit.py`。渡したモジュールの `gitx` だけを偽物に替える）の呼び出しに、元のモジュールと並べてそのモジュールも足す（足さないと、偽の git の試験で本物の git を起動して赤になる）。
 - 新しいモジュールは、同じ commit で [`tach.toml`](../tach.toml) に置き場と `depends_on` を書く。循環を作らない。
+- ほかのモジュールから呼ぶ名前には、頭に `_` を付けない（分けたときに外から呼ばれるようになった名前は、`_` を外した名前に替え、呼ぶ側も同じ commit で直す）。
 
 ### 待ち受けのモジュール
 
-待ち受けのフック `dispatch/wake_hook.py` から、次の 4 本を分けた（タスク 4f1797）。`wake_hook.py` には、待つ会話を決める回（`plan`）・ターンの終わりの確かめ（`checker`）・keepalive の時計（`Warm`・`Late`）・入口（`main`）が残る。
+待ち受けのフック `dispatch/wake_hook.py`（会話のターンの終わりに走り、タスクや知らせを待って会話を再開させる）から、次の 4 本を分けた（タスク 4f1797）。keepalive は、プロンプトキャッシュが切れる前にフックが送る短い一言で、キャッシュを保つ。compact は、Claude Code の `/compact`（会話を要約して縮める）。`wake_hook.py` には、待つ会話を決める回（`plan`）・ターンの終わりの確かめ（`checker`）・keepalive の時計（`Warm`・`Late`）・入口（`main`）が残る。
 
 - `dispatch/wake_window.py`: 止まった会話の自分の窓に `/clear`（`clear_now`）と `/compact`（`compact_now`）を打つ部品。打つ前の窓の確かめ（`talk_window`・手が空いているか・入力フィールドが空か）が同じなので 1 本にまとめた。
-- `dispatch/wake_compact.py`: compact と keepalive の判断（借りるか買うかの部品に聞く `RENT`・`compact_judge`・`mark_judge`・`keepalive_plan`）、焦点の問いとその答えの読み（`CONSULT_TEXT`・`consult_answer`）、compact の区切りのターンの終わりの回（`compact_turn`）、受信箱のログの compact と keepalive の行（`compact_log`・`warm_log`）。`--compact` の印のコマンド（`compacts.py`）は、待ち受けのフックの全部でなく、このモジュールだけを読む。
-- `dispatch/wake_knot.py`: 部署の出したタスク（子のタスク）のうち返事の来ていない物（`open_children`）と、返事待ちが部署どうしで輪になったか（`knot`）を読む。読むだけで、何も書かない。
-- `dispatch/wake_spawn.py`: dispatch.py のコマンドを会話から切り離して走らせる回。畳む `--retire`（`retire_later`）・回答待ちの輪をほどく `--take`（`untie`）・起動し直す `--move --if-changed`（`restart_first`）。走らせ方と出力の置き場（`_run_logged`・`RETIRES`・`TAKES`・`MOVES`）が同じなので 1 本にまとめた。
+- `dispatch/wake_compact.py`: compact と keepalive の判断（費用から、keepalive を送ってキャッシュを借り続けるか、compact して買い直すかを決める、このリポジトリの rent-or-buy プラグイン〔`rent-or-buy/`。`dispatch/rentx.py` 経由〕に聞く関数 `RENT`〔`rentx.ask`。試験が差し替える〕・`compact_judge`・`mark_judge`・`keepalive_plan`）、焦点の問いとその答えの読み（`CONSULT_TEXT`・`consult_answer`）、compact の区切りのターンの終わりの回（`compact_turn`）、受信箱のログの compact と keepalive の行（`compact_log`・`warm_log`）。`--compact` の印のコマンド（`compacts.py`）は、待ち受けのフックの全部でなく、このモジュールだけを読む。
+- `dispatch/wake_knot.py`: 部署の出したタスク（子のタスク）のうち返事の来ていない物（`open_children`）と、返事待ちが部署どうしで輪になって、どのタスクも進まなくなったか（`knot`）を読む。読むだけで、何も書かない。
+- `dispatch/wake_spawn.py`: dispatch.py のコマンドを会話から切り離して走らせる回。終わった部署の会話と作業場を片付ける `--retire`（`retire_later`）・回答待ちの輪（部署どうしが互いの返事を待って順番待ちが動かない状態）をほどく `--take`（`untie`）・起動し直す `--move --if-changed`（`restart_first`）。走らせ方と出力の置き場（`_run_logged`・`RETIRES`・`TAKES`・`MOVES`）が同じなので 1 本にまとめた。
+
+### 一覧の回の部署の扱い
+
+PR と issue を開く回 `dispatch/catchups.py`（引数なしの dispatch の一覧の回と `--pr`・`--issue`）から、部署の作業場を扱う部品を `dispatch/catchup_depts.py` に分けた（タスク 4f1797）。PR の会話を開く・送る流れと、部署の作業場の扱いは、変わる理由が違う（部署の決まりは部署の側の直しで変わる）。
+
+- `catchup_depts.py`: 部署の作業場を並べる（`department_worktrees`・`department_past`）・自分の番でなくなった PR の部署の窓を閉じる（`step_back_departments`）・返していない人のスレッドが残る部署の PR をその部署に `--ask` で頼む（`ask_departments`）・結果報告して main に入ったのに終わりの印（`--done`）の無い部署を片付ける（`fold_departments`。`--due` の回は `fold_company`）。
+- PR の会話を送った控えの鍵（`sent_key`）と、ある場所の下で動く会話を選ぶ（`sessions_at`）は、両方が使うので `catchup_depts.py` に置き、`catchups.py` が import する（逆の向きの import は無い）。

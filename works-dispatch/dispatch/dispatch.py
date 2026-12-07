@@ -136,6 +136,7 @@ import shapes  # noqa: E402
 import deptstart  # noqa: E402
 import inits  # noqa: E402
 import catchups  # noqa: E402
+import catchup_depts  # noqa: E402
 
 # Windows の既定の標準入出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):
@@ -572,7 +573,7 @@ def main(argv=None, ports=None):
         if a.start is not None and a.due:
             print("止めた: --start と --due は一緒に使えない（--start は 1 つを今、--due は周期の来た物を全部）")
             return 2
-        return starts.start_now(a, ports, os.getcwd(), deptstart._task) if a.start is not None else starts.due_all(a, ports, deptstart._task, fold=lambda root: catchups._fold_company(a, ports, root))
+        return starts.start_now(a, ports, os.getcwd(), deptstart._task) if a.start is not None else starts.due_all(a, ports, deptstart._task, fold=lambda root: catchup_depts.fold_company(a, ports, root))
     if a.move is not None:
         return move.move(a, ports, os.getcwd(), deptstart._task)
     if (a.account or a.if_limited or a.if_changed) and a.move is None:
