@@ -832,6 +832,7 @@ class _GhArgs:
         self.gql_fields = {}   # graphql の -f/-F のフィールド(名前 → (型付きか, 値))。query と変数を後でまとめて見る
 
     def read(self):
+        """段を順に読み、本文の旗の値を sink に積む。"""
         if not self._posting():
             return
         self._flags()
@@ -901,7 +902,8 @@ class _GhArgs:
             i += 1
 
     def _api_flag(self, i, name, val):
-        """gh api の旗 1 つ。-f・-F のフィールドのうち本文の物と、--input の中身を積む。値に次の語を取ったら、その位置を返す。"""
+        """gh api の旗 1 つ。-f・-F のフィールドのうち本文の物と、--input の中身を積む。graphql のフィールドは積まずに gql_fields に
+        溜める(_graphql が後でまとめて読む)。値に次の語を取ったら、その位置を返す。"""
         args, n, add = self.args, self.n, self.sink.add
         blocked, fed_path, is_graphql, is_gist = self.sink.blocked, self.fed_path, self.is_graphql, self.is_gist
         if name in ("-f", "-F", "--field", "--raw-field"):
