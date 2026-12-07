@@ -53,7 +53,7 @@ def unquote_git_path(s):
 
 
 # "diff --git a/x b/y" の行。path が ' b/' を含むと切れ目が決まらないので、path の正は '+++ b/…' 行
-# （削除なら '--- a/…'）。ここは塊の切れ目と仮の path にだけ使う。catchup_html.parse_diff と共用
+# （削除なら '--- a/…'）。ここは塊の切れ目と仮の path にだけ使う。catchup_diff.parse_diff と共用
 GIT_DIFF_HEAD = re.compile(r'diff --git ("?)a/(.*?)\1 ("?)b/(.*?)\3$')
 
 

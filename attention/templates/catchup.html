@@ -16,7 +16,7 @@ catchup の雛形（1 件の PR に戻ってきた当事者向け）
   - <title>: 件と件名
   - id="catchup-index": 一覧（index.html）の 1 行。一覧は各ページの頭のこれだけを読んで組み直す
   - id="data": {"data": catchup.py が組んだ事実（見出し・ターン・出来事・指摘・CI・差分・ローカル）, "fields": AI が書いたフィールド
-    （headline・where・turn・next・unseen・explain・figure）}。形は catchup_html.py と attention/docs/catchup-spec.md のセクション 5
+    （headline・where・turn・next・unseen・explain・figure）}。形は catchup_html.py の見本（SAMPLE_DATA・SAMPLE_FIELDS）と catchup_fields.py の検査と attention/docs/catchup-spec.md のセクション 5
   PR でない対象（issue・commit・commit の範囲・ローカルのブランチ・会話の話題）は、入力データのないセクションを出さないだけで同じ雛形を使う。
 
 ■ 読者の仕事から組んだ 3 段（Endsley の状況認識: 知覚 → 理解 → 予測）
@@ -725,7 +725,7 @@ const CALC = {
 <script>
 "use strict";
 // 下に埋め込んだ highlight.js と diff2html を読み終えてから組む。
-// 入力データは id="data" の 1 か所: {"data": catchup.py が組んだ事実, "fields": AI が書いたフィールド}。形は lib/catchup_html.py
+// 入力データは id="data" の 1 か所: {"data": catchup.py が組んだ事実, "fields": AI が書いたフィールド}。形は lib/catchup_html.py の見本と lib/catchup_fields.py の検査
 document.addEventListener("DOMContentLoaded", () => {
 const D = JSON.parse(document.getElementById("data").textContent) || {};
 const M = D.data || {}, A = D.fields || {}, H = M.head || {};
