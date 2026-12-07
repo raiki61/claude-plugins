@@ -269,6 +269,12 @@ depends_on = ["config", "filex", "ghx", "gitx", "limits", "limits_entry", "nodes
 path = "board"
 depends_on = ["api_core", "mdview", "nodes.deliver", "notify", "ports", "taskcore", "todo"]
 
+# MCP の stdio のサーバー（--mcp。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 5。my_notes のタスク c33187）。
+# 受け口の層を同じプロセスで呼び、読みは board.read_view、書く先の受信箱は board.inbox_for を使う
+[[modules]]
+path = "mcp_stdio"
+depends_on = ["api_core", "board", "nodes.deliver", "ports"]
+
 # 部署がタスクを取る所（同じタスクに会話を 2 本立てない。my_notes のタスク f0e56a）。取る操作は api_core の入口を、読む受信箱は board.inbox_for を使う
 [[modules]]
 path = "taskclaim"
@@ -419,5 +425,5 @@ depends_on = ["config", "gitx", "nodes.tree", "ports", "shapes", "wiring"]
 [[modules]]
 path = "dispatch"
 depends_on = ["api_core", "areas", "board", "calls", "catchups", "cleans", "compacts", "config", "convos", "delivers", "deptstart", "endings",
-    "goals", "handover", "inits", "installed", "landing", "landorder", "move", "nodes.role", "nudges", "orders", "ports",
+    "goals", "handover", "inits", "installed", "landing", "landorder", "mcp_stdio", "move", "nodes.role", "nudges", "orders", "ports",
     "queuerun", "reminds", "rentfx", "reorg", "retire", "says", "shapes", "starts", "todo", "wiring"]

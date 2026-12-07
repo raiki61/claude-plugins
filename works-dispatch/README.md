@@ -125,12 +125,32 @@ token = "tk_..."                        # optional: access token of a ntfy user 
 - The public ntfy.sh works too, but anyone who knows the topic name can read it: use a long random topic and leave `click_base` unset (it would reveal your tailnet name; the board drops it for ntfy.sh). `click_base` is meant only for a self-hosted ntfy behind Tailscale Serve, and the Serve-facing board port it would open is not built yet.
 - What was sent is kept in `~/.local/state/works-dispatch/notify-sent.jsonl` (under `XDG_STATE_HOME` if set), shared by every `--board`, so a restart or a second board does not send the same event twice. The first time, everything already open is recorded without sending. After 3 failed sends in a row the board stops sending and tries one notice every 10 minutes; when more than 5 notices wait, it sends one summary instead. `http://localhost:8790/health` shows the state under `notify` (`enabled`, `stopped`, `failures`, `pending`, `last_error`, `next_try`).
 
+## Use the request ledger from Claude Code or Codex (MCP)
+
+`dispatch.py --mcp` runs a stdio MCP server, so a local AI agent can list requests, read one, list open owner questions, add a request or a note, and claim a request with a lease, without `--board` or a token. It works on the company of the project it starts in (`CLAUDE_PROJECT_DIR`, else its working directory). `WORKS_DISPATCH_SCOPE=read` exposes only the read tools; `ask` (the default) adds the write tools; there is no tool to settle owner questions.
+
+```bash
+claude mcp add --env WORKS_DISPATCH_SCOPE=ask --transport stdio --scope user works-dispatch \
+  -- python3 /path/to/works-dispatch/dispatch/dispatch.py --mcp
+```
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.works-dispatch]
+command = "python3"
+args = ["/path/to/works-dispatch/dispatch/dispatch.py", "--mcp"]
+cwd = "/path/to/company/clone"
+env = { WORKS_DISPATCH_SCOPE = "ask" }
+```
+
+The tools and their answers are in [docs/api.md](docs/api.md) under 「MCP の stdio」.
+
 ## More detail
 
 - [docs/prerequisites.md](docs/prerequisites.md): the requirements and why each is needed.
 - [docs/land.md](docs/land.md): the rules for merging a department's work into the mainline (`--land` and the company shape's `[land]`).
 - [docs/rent-effect.md](docs/rent-effect.md): how `--rent-effect` measures what the rent-or-buy judgments saved, and what it cannot measure.
-- [docs/api.md](docs/api.md): the HTTP API under `/api/v1/` on the `--board` port (tokens, adding requests and notes, settling owner questions, claiming a request with a lease), and how to check Tailscale Serve before the Serve port is built.
+- [docs/api.md](docs/api.md): the HTTP API under `/api/v1/` on the `--board` port (tokens, adding requests and notes, settling owner questions, claiming a request with a lease), the same operations as stdio MCP tools (`--mcp`), and how to check Tailscale Serve before the Serve port is built.
 - [docs/glossary.md](docs/glossary.md): the Japanese terms that the board, the command output, and the docs share (タスク for a request, 結果報告 for a delivery, ログ for the ledger, and so on), the old terms they replaced, and why the flag names and the ledger keys stay as they are.
 - [docs/internals.md](docs/internals.md): the internal structure (nodes, interfaces to the outside, guards D1–D8, tests). For people who modify it.
 - [docs/observed.md](docs/observed.md): a record of how herdr, Claude Code, and others behave, tested and confirmed by hand.

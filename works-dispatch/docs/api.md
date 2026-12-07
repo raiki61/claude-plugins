@@ -1,7 +1,8 @@
 # タスクを外から操作する API（`--board` の `/api/v1/`）
 
 電話の Android アプリ Memoria や AI（Meta の Muse など）のツールから、タスクを足す・足しを書く・持ち主の問いを閉じる・タスクを取る・射影を読む
-ための HTTP の口。呼ぶ側が API を使うときの仕様で、読んだら `curl` などで呼べる。設計は
+ための HTTP の口と、同じ操作を手元の AI エージェント（Claude Code・Codex）に出す MCP の stdio のサーバー（下の「MCP の stdio」）。
+呼ぶ側が使うときの仕様で、読んだら `curl` などで呼べる。設計は
 [specs/2026-12-06-task-api-and-phone-notify-design.md](specs/2026-12-06-task-api-and-phone-notify-design.md) の 3（API）・7（同期。タスクを取る操作）。
 作ったときの決め（CLI を別の処理として打つ形にした訳など）は同じ設計の 11。
 
@@ -89,6 +90,40 @@ POST /api/v1/tasks/<番号>/release    {"claimant": "phone", "fence": 1}
 - 同じことを CLI で: `--claim <番号> --claimant <名前> [--ttl 秒]`・`--heartbeat <番号> --claimant <名前> --fence <claim の答えの fence>`・`--release …`。
 - 部署も、タスクを受けるときに `local/dept-<ブランチ>-<8 字>` の名前で取る（期限 3600 秒。ターンの終わりに延ばす）。API で部署の受けたタスクを取ると、
   部署の取りが生きている間は 409 `held` になる。作りは設計の 12（[2026-12-06-task-api-and-phone-notify-design.md](specs/2026-12-06-task-api-and-phone-notify-design.md)）。
+
+## MCP の stdio（Claude Code・Codex から）
+
+手元の AI エージェントは、HTTP を経ずに `dispatch.py --mcp` を MCP（AI のアプリが外のツールを呼ぶ決まり）の stdio のサーバーとして起動し、
+同じ操作をツールで呼べる。`--board` は要らない。設計は同じ設計の 5、作ったときの決めは 13。
+
+Claude Code（`--scope user` で全部のプロジェクトに。`--env` の後には別のオプションを挟む。https://code.claude.com/docs/en/mcp ）:
+
+```
+claude mcp add --env WORKS_DISPATCH_SCOPE=ask --transport stdio --scope user works-dispatch \
+  -- python3 /path/to/works-dispatch/dispatch/dispatch.py --mcp
+```
+
+Codex（`~/.codex/config.toml`。https://developers.openai.com/codex/mcp ）:
+
+```toml
+[mcp_servers.works-dispatch]
+command = "python3"
+args = ["/path/to/works-dispatch/dispatch/dispatch.py", "--mcp"]
+cwd = "/path/to/company/clone"   # 読み書きする会社の clone か部署の作業場
+env = { WORKS_DISPATCH_SCOPE = "ask" }
+```
+
+- `/path/to/works-dispatch` は入ったプラグインの場所（`--board` の systemd の例と同じ。プラグインを更新したら直す）。
+- 会社: 環境変数 `CLAUDE_PROJECT_DIR`（Claude Code がサーバーに渡すプロジェクトのルート）が在ればそこ、無ければ起動された場所の git で決める。git の外なら起動を断る。
+- 範囲: 環境変数 `WORKS_DISPATCH_SCOPE` の `read`（読むツールだけ）か `ask`（既定。書くツールも）。`owner` と知らない値は起動を断る。
+  持ち主の問いを閉じるツール（`settle`）は出さない。トークンは使わない（同じ OS ユーザーの処理なので、範囲は取り違えを防ぐ物で、防壁ではない）。
+- ツール: `list_tasks`・`get_task`・`list_questions`（読み）と `ask`・`note`・`claim`・`heartbeat`・`release`（書き）。引数は上の道の本文と同じ名前
+  （`get_task` は `id`、`note` と取る操作はタスク番号を `task` で渡す）。
+- 答え: 上の道の答えの JSON に、HTTP と同じ番号を `status` で足した物。400 番台と 500 番台はツールの誤り（`isError`）で返し、`reason`・`said` で訳を読む。
+- 依頼元: `ask` と `note` は、CLI の `--ask`・`--note` を、サーバーを起動した会話から打ったのと同じ扱いになる（トークンの名前ではない）。
+  取り手の名前は `local/<claimant>`。
+- `ask` は検査が通れば `status` 202 と番号を返してすぐ終わり、部署の起動は裏で回す。結果は `get_task` で読む。クライアントがサーバーを閉じても、
+  回している起動を終えてからサーバーが終わる。
 
 ## Serve の確かめ（Serve の口を作る前に）
 

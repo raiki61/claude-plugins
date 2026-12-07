@@ -154,6 +154,14 @@ def version(root=None):
     return os.path.basename(root) if os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(root)))) == "cache" else None
 
 
+def read_view(starts, common_dir):
+    """打った場所の会社の受信箱から --todo と同じくログをたどり、(受信箱の並び, ログの行, 射影) を返す。--board の Snapshot と、
+    MCP の stdio（mcp_stdio。毎回読み直す）が使う。"""
+    inboxes, rows = todo.inboxes_from(starts, common_dir)
+    view = ledger.build(rows, title_of=lambda f: deliver.task_title(f, 80), questions_of=todo.questions, reminders=remind.project(rows))
+    return inboxes, rows, view
+
+
 class Snapshot:
     """作った中身と版の数。作り直すのは見張りの糸だけで、ページの要求は出来た物を読むだけ（見る人の居ない間は作り直さず、印だけ付ける。
     通知〔notifier〕が有効なら、見る人が居なくても作り直し、作り直すたびに知らせる出来事を渡す。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 4）。"""
@@ -181,9 +189,7 @@ class Snapshot:
     def build(self):
         with self.build_lock:
             sig = self.signature()
-            inboxes, rows = todo.inboxes_from(self.starts, self.common_dir)
-            view = ledger.build(rows, title_of=lambda f: deliver.task_title(f, 80), questions_of=todo.questions,
-                                reminders=remind.project(rows))
+            inboxes, rows, view = read_view(self.starts, self.common_dir)
             body = json.dumps(model(rows, view, self.now(), inboxes), ensure_ascii=False).encode("utf-8")
             files = files_of(rows)
             qs = questions(rows, view)
@@ -396,12 +402,8 @@ def handler(snap, page, api=None):
                 if name == "tree":
                     return self._json(200, api_core.public_tree(view, now))
                 if name == "questions":
-                    # 問いの並びは集まり（set）などを含みうるので、字にできない値は字に直して返す
-                    # 受信箱のファイルのパス（file）は端末に見せない
-                    return self._json(200, {"questions": [
-                        {**{k: v for k, v in q.items() if k not in ("file", "members")},
-                         "members": [{k: v for k, v in m.items() if k != "file"} for m in q.get("members") or []]}
-                        for q in qs if not q.get("settled")]})
+                    # 問いの並びは集まり（set）などを含みうるので、字にできない値は字に直して返す（_json の default=str）
+                    return self._json(200, api_core.public_questions(qs))
                 code, got = core.task_view(view, args[0], now)
                 return self._json(code, got)
             if name == "add":

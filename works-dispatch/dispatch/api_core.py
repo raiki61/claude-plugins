@@ -1,4 +1,4 @@
-"""受け口の層: API（--board の /api/v1/）と、後で足す MCP の stdio が共通に呼ぶ関数の集まり。設計は
+"""受け口の層: API（--board の /api/v1/）と MCP の stdio（mcp_stdio。--mcp）が共通に呼ぶ関数の集まり。設計は
 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3・7・8。
 
 持つのは次の 4 つだけで、タスクの決まり（止める条件など）は持たない。止める条件は、渡された入口の関数（CLI と同じ入口）が決める。
@@ -427,3 +427,10 @@ def public_tree(view, now):
     """GET /api/v1/tasks の答え（タスクの木）。"""
     return {"schema": view.get("schema"), "roots": list(view.get("roots") or []),
             "tasks": {i: public_task(t, now) for i, t in (view.get("tasks") or {}).items()}}
+
+
+def public_questions(qs):
+    """GET /api/v1/questions の答え（閉じていない持ち主の問い）。受信箱のファイルのパス（file）は端末に見せない。"""
+    return {"questions": [{**{k: v for k, v in q.items() if k not in ("file", "members")},
+                           "members": [{k: v for k, v in m.items() if k != "file"} for m in q.get("members") or []]}
+                          for q in qs if not q.get("settled")]}

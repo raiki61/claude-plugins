@@ -372,7 +372,7 @@ Taskwarrior のフックの形（https://taskwarrior.org/docs/hooks/ ）は、�
 
 1. **重大度と通知**: `[[open]]` の `severity`、`--board` の中の通知（見張りの替え・systemd のユーザーのサービス）、送った物の控え、ntfy の設定、ページの `?id=`。API が無くても、ページの URL を Click に入れれば効く（ページを電話で開くには、Serve の口〔8791 番〕と、その口の Host の検査・`Tailscale-User-Login` の許可リストまでを、この段で先に作る）。着手の条件: Serve が中継のときに渡す Host を実機で確かめ、`serve_host` の値を決めてから（3 の「認証」）。
 2. **API**: 値を返す入口（`orders`・`says`・`board` の替え。`says` には外から足しの番号を渡す引数〔7 の「再送と冪等」〕も）、受け口の層、`/api/v1/` の読みと書き、タスクを取る操作（`claim` の行・錠・`--claim`・`--heartbeat`・`--release`・射影の `lease`・`fence`）、トークンのコマンド、`ledger.schema.json` のフィールドと `claim` の行の足し。Tailscale Serve の後ろに置く手順を README に書く。
-3. **MCP の stdio**: `--mcp`。Claude Code と Codex の設定の例を README に書く。
+3. **MCP の stdio**: `--mcp`。Claude Code と Codex の設定の例を README に書く。作ったときの決めは 13（タスク c33187）。
 4. **同期**: サーバーの側の足し（足しの番号・`fence`）は 2 に入れたので、残るのは Memoria の側の写しと送り待ちの列（7）。Memoria の作り込みと一緒に、Memoria の側のタスクにする。
 5. **Muse**: Funnel を開けると持ち主が決めてから。Streamable HTTP と OAuth 2.1。
 
@@ -481,3 +481,30 @@ Memoria の側の作り込みは 2 の後（司令塔の見立て「Memoria の�
   7 の「効く範囲」のとおり効率のための錠で、二重の起動を減らすのが役目。延ばすのをツールの使うたび（PostToolUse）に足す案は、
   ツールを使うたびに Python を起動する費用に見合わないので採らない。期限を 3600 秒にしたのは、ターンの終わりの延ばしだけで足りる長さの上限だから
   （短いと、長い作業のターンの途中で切れる）。
+
+## 13. MCP の stdio を作ったときの決め（タスク c33187）
+
+9 の 3 を作ったときに、5 の「Claude Code と Codex: stdio」から足した所と決めた所。コードは `dispatch/mcp_stdio.py`、使い方は [docs/api.md](../api.md) の「MCP の stdio」。
+
+- **会社を決める場所**: 5 は「打った場所（`git rev-parse` で見つかる会社）」とした。Claude Code は stdio のサーバーを起動するとき、プロジェクトのルートを
+  環境変数 `CLAUDE_PROJECT_DIR` で渡し、起動する場所（cwd）は文書に決まりが無い（https://code.claude.com/docs/en/mcp ）。そこで `CLAUDE_PROJECT_DIR` が
+  在ればそれを、無ければ起動された場所を使う。Codex は設定の `cwd` で場所を渡す（https://developers.openai.com/codex/mcp ）。
+- **依頼元**: 5 のとおり、`ask`・`note` は CLI の `--ask`・`--note` を、サーバーを起動した会話から打ったのと同じにする。11 の値を返す入口
+  （`dispatch._api_entries`）に `mcp` の形を足し、API の形と違って会話の id（`CLAUDE_CODE_SESSION_ID`）を外さず、`--from-name` を付けない。
+  会話は、その会話の印（id・herdr の窓）が環境に在れば決まり、無ければ CLI と同じ「依頼元が分からない」の注記になる。行の `via` は `mcp`。
+- **受け口の層は API と同じ物を使う**: 同じ番号の 2 度目を 1 つにする予約と、検査を待って起動を裏で回す 2 段（3）も、`--board` と同じに効く。
+  予約の置き場は会社の外の 1 か所なので、`--board` と stdio のサーバーが同じ番号を受けても割れない（3 の「不変の条件との当たり」）。
+  起動を回す糸は daemon にしない。クライアントが標準入力を閉じても、回している起動を終えてからサーバーが終わる（途中で止めると、予約が `starting` のまま
+  残り、後で `failed` に倒れる）。クライアントがサーバーを強く止めた（SIGKILL など）ときは、この限りでない。
+- **答えの形**: ツールの答えは、API の答えの JSON に HTTP と同じ番号を `status` で足した物を、`structuredContent` と、同じ JSON の字の `text` の
+  両方で返す（構造の在る答えは、古いクライアントのために字でも返すのが SHOULD。https://modelcontextprotocol.io/specification/2025-11-25/server/tools ）。
+  400 番台と 500 番台は `isError` を真にする（ツールの実行の誤りは JSON-RPC の誤りでなく `isError` で返す決まり。同じ文書）。知らないツールと、範囲の外で
+  出していないツールは JSON-RPC の `-32602` で返す（同じ文書の「Unknown tools」）。
+- **読みは呼ぶたびにログを読み直す**: `--board` の 1 秒ごとの射影（`Snapshot`）は使わない。読みの関数（`board.read_view`）を切り出し、`Snapshot` と
+  stdio のサーバーが同じ物を呼ぶ。持ち主の問いの答えの形（ファイルのパスを外す）も `api_core.public_questions` に移し、`--board` の道と共に使う。
+- **版の交渉**: クライアントが言った版が 2025-11-25・2025-06-18・2025-03-26・2024-11-05 のどれかならその版で、ほかなら 2025-11-25 で答える
+  （https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle ）。使うメソッドは `initialize`・`ping`・`tools/list`・`tools/call` だけで、
+  JSON-RPC の束ねた要求（配列）は受けない（2025-06-18 で決まりから外れた）。
+- **標準出力を守る**: 標準出力は JSON-RPC だけに使う（stdio の決まり）。起動したら `sys.stdout` を標準エラーに向け直し、ほかの部品の `print` が混ざらないようにする。
+  CLI を打つ入口は出力を拾うので、子の処理の出力も混ざらない。
+
