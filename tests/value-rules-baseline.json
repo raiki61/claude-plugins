@@ -39,6 +39,36 @@
  "tests/ci-watch-case.py": {
   "rule3": 6
  },
+ "tests/coldread-dispatch-send-case.py": {
+  "rule3": 11
+ },
+ "tests/coldread-docs-agent-case.py": {
+  "rule3": 7
+ },
+ "tests/coldread-docs-branch-case.py": {
+  "rule3": 69
+ },
+ "tests/coldread-docs-branch-land-case.py": {
+  "rule3": 3
+ },
+ "tests/coldread-docs-claim-case.py": {
+  "rule3": 7
+ },
+ "tests/coldread-docs-focus-case.py": {
+  "rule3": 22
+ },
+ "tests/coldread-docs-gate-case.py": {
+  "rule3": 20
+ },
+ "tests/coldread-docs-race-case.py": {
+  "rule3": 1
+ },
+ "tests/coldread-docs-siblings-case.py": {
+  "rule3": 1
+ },
+ "tests/coldread-docs-tmp-case.py": {
+  "rule3": 2
+ },
  "tests/coldread-raise-case.py": {
   "rule4": 1
  },
