@@ -42,19 +42,21 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 
 1. フックの入口を足すときだけ、名前に `-` を使う（`<名前>-gate.py`）。`hooks.json` に書き、`tach.toml` の `<root>` の `depends_on` に読む部品を書く。
 2. 入口の中身は、入口の名前の頭を揃えた部品に置く（`coldread_*`・`searchgate_*`・`waitgate_*`）。`-` は `_` に、`-gate` は落とす。coldread の部品は `coldread_` で始める（試験の一部が `coldread_*.py` の glob で部品を集める。下の「coldread」）。
-3. 2 つ以上の入口が使う物は、どれかの入口の部品に置かず `gate_shell` に置く。複数のプラグインが使う物は、`scripts/shared-copies.py` の写しにする（`claude_auth` と同じ）。
+3. 2 つ以上の入口が使う物は、どれかの入口の部品に置かず `gate_shell` に置く。gates 以外のプラグインも使う物は、`scripts/shared-copies.py` の写しにする（`claude_auth` と同じ）。
 4. 部品を足したら、同じ commit で `tach.toml` に `[[modules]]` と `depends_on` を書き、入口が import するなら `<root>` にも足す。coldread の部品は入口の `_PART_NAMES` と `_PARTS` と docstring の一覧にも足す（足さないと、入口から名前を引けず、差し替えも伝わらない）。
 5. 部品は自分より下の物だけを読む。上の部品の物が欲しくなったら、その物を下の部品へ移す（循環を作らない）。
 6. 1 つの部品には、変わる理由が 1 つの物だけを置き、docstring の 1 行目にそれを書く。関数は 1 画面（目安 60 行）に収め、超えるなら段ごとの関数に分ける。下の「長いまま残した関数」は例外の一覧。
 
 ## coldread（投稿の初見読みと、手元の文書の初見読み）
 
-部品の名前の頭を `coldread_` に揃えるのは、試験の一部（`tests/run.sh` の版の置き場の写しと、`tests/coldread-fix-case.py`・`coldread-table-case.py`・`coldread-usage-case.py`）が `coldread_*.py` の glob で部品を集めるため。頭の違う部品を足すと、その試験の写しから漏れる。
+部品の名前の頭を `coldread_` に揃えるのは、試験の一部（`tests/run.sh` の、配る版の置き場（plugin cache）へ入口と部品を `coldread_*.py` で写す所と、`tests/coldread-fix-case.py`・`coldread-table-case.py`・`coldread-usage-case.py`）が `coldread_*.py` の glob で部品を集めるため。頭の違う部品を足すと、その試験の写しから漏れる。
 works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、シェルの字の解析ではないので `coldread_shell` から `coldread_dispatch` へ移した（`coldread_shell` の変わる理由をシェルの文法だけにする）。
 
 ### 手元の文書の初見読み（coldread_doc_* と coldread_docs）
 
-分ける前は `coldread_docs.py` 1 本（1638 行）に、記録の口（docs-record）と読む口（docs-check）と、main に入れる前のゲート（`coldread_branch`）・投稿のゲート（`coldread_post`）が借りる部品が同居していた。`coldread_branch` は 1 本の読みと抜き出しを借りるだけなのに、読む口の流れ全体に依存していた。今は次のように分けた（下の物ほど下回り）。
+「役」は、文書を書いた会話（親の会話か、サブエージェント）。「待ちの一覧」は、書いたのにまだ読まれていない文書のパスを役ごとに溜める帳面で、場所は `coldread_doc_state` が決める。「切られた口」は、読みの途中で止まった読む口。
+
+分ける前は `coldread_docs.py` 1 本（1638 行）に、記録の口（docs-record）と読む口（docs-check）と、main に入れる前のゲート（`coldread_branch`）・投稿のゲート（`coldread_post`）が借りる部品が同居していた。`coldread_branch` は 1 本の読みと抜き出しを借りるだけなのに、読む口の流れ全体に依存していた。今は次のように分けた（上の物ほど下回り）。
 
 - `coldread_doc_state`: 状態の置き場のパス・1 回の終わりの読みの時間と数の上限・役の名前と待ちの一覧の場所・帳面（JSON の行）の読み書き・読んだ中身の一覧・指摘の全文の書き出し。ほかの文書の部品を読まない。
 - `coldread_doc_writes`: Bash のコマンドの字と、書くツールの入力から、どの文書を書いたかを読む。ファイルも git も見ない。

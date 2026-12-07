@@ -38,6 +38,6 @@
 
 ## 今の形に分けた理由
 
-- `tests/run.sh` は 7645 行で、そのうち約 1640 行は gates の手元の文書・ブランチのゲート・結果報告の送りの検査 13 本を Python の heredoc で埋めた物だった。heredoc の中は shellcheck も Python の静的検査（pyflakes など）も通らず、エディタも Python として読まない。`tests/coldread-<名前>-case.py` に移した（`expect_output` の期待の字・説明・`scope`・渡す引数は変えていない）。
+- `tests/run.sh` は移す前に 7645 行（今は約 6000 行）で、そのうち約 1640 行は gates の手元の文書・ブランチのゲート・結果報告の送りの検査 13 本を Python の heredoc で埋めた物だった。heredoc の中は shellcheck も Python の静的検査（pyflakes など）も通らず、エディタも Python として読まない。`tests/coldread-<名前>-case.py` に移した（`expect_output` の期待の字・説明・`scope`・渡す引数は変えず、標準入力も heredoc の頃と同じく空にした〔`</dev/null`〕）。
 - 移した 13 本は `.py` になったので、`value-rules.py` の決まり 3（日本語の定数で比べる所）の数に入るようになった。基準（`value-rules-baseline.json`）に足したのは数え始めた分で、比べる所は増えていない。
 - `tests/run.sh` に残る heredoc（attention・works-dispatch などのセクション）は、そのセクションを直すときに同じ形で移す。
