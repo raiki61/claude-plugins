@@ -70,5 +70,5 @@ record_common.py                 → （なし）
 - 阻害要因を上限つきで出して 1 で終わる処理は、research・doctor（`publish_main`）と firstread に同じ形で在ったので、`record_common.exit_on_blockers` に寄せた
 - 止める訳のキー（`--json` の `stop`）は、以前はモジュールの変数を印字の関数が書き換えていた。出力を別のファイルに移すと入口から見えないので、戻り値で返す形にした
 - 他の 3 本の検証器は 270〜460 行で、1 本に収まる大きさなのでファイルは分けない
-- 振る舞いは変えていない。移した関数と表のコードは変えず、変えたのは import・関数の名前 2 つ（`_accounting` → `round_accounting`、`_print_blockers` → `print_blockers`）・止める訳の渡し方・関数の切れ目と、docstring とコメントの中の指し先だけ。分ける前と後の検証器に、雛形とそれを 1 か所ずつ壊した記録（2,000 通りほど）を通して、標準出力・標準エラー・終了の値が全部同じことを確かめた（試験の突き合わせは CI が受け持つ）
-- 使われていなかった表 `SILENT_STATUS`・`OBSERVED_STATUS`（読む側だった、旧プラグイン graphloops の rules が 2026-12-06 に消え、読む者が無くなった）を消した
+- 振る舞いは変えていない。移した関数と表のコードは変えず、変えたのは import・関数の名前 2 つ（`_accounting` → `round_accounting`、`_print_blockers` → `print_blockers`）・止める訳の渡し方・関数の切れ目（`_check_*` などに分けた所と、入口の `main` から部品へ移した突合と印字）・関数の中の文字の定数を名前の付いた定数にした所（`NOTE_FRESH`）・`exit_on_blockers` への寄せと、docstring とコメントの中の指し先だけ。分ける前と後の検証器に、雛形とそれを 1 か所ずつ壊した記録（2,000 通りほど）を通して、標準出力・標準エラー・終了の値が全部同じことを確かめた（試験の突き合わせは CI が受け持つ）
+- 使われていなかった表 SILENT_STATUS・OBSERVED_STATUS（読む側だった、旧プラグイン graphloops の rules が 2026-12-06 に消え、読む者が無くなった）を消した
