@@ -1224,6 +1224,8 @@ MUT = {
     "rr-drop-claims": lambda r: r.pop("claims"),
     "rr-bad-verdict": lambda r: r["claims"][0].update(verdict="たぶん確証"),
     "rr-conf-without-conditions": lambda r: r["claims"][0].pop("conditions"),
+    # 入れてあるのに空のフィールドは、無いと別の診断で落ちる（無いと言うと、書き手が足す先を探す）
+    "rr-conf-empty-conditions": lambda r: r["claims"][0].update(conditions=""),
     "rr-count-mismatch": lambda r: r["clusters"][0].update(claims_submitted=3),
     "rr-corrections-gap": lambda r: r.update(
         corrections=[{"no": 7, "text": "a"}, {"no": 9, "text": "b"}]
@@ -1301,27 +1303,28 @@ while IFS='|' read -r m msg; do
 done <<'CASES'
 rr-drop-claims|必須のフィールド 'claims' が無い
 rr-bad-verdict|verdict が不正
-rr-conf-without-conditions|'conditions' が空か文字列でない
+rr-conf-without-conditions|'conditions' が無い
+rr-conf-empty-conditions|'conditions' が空か文字列でない: ''
 rr-count-mismatch|判定の欠落を「なし」と読むな
 rr-corrections-gap|連番でない
 rr-corrections-bool|'no' が 1 以上の整数でない
 rr-undeclared-unrefuted|申告も無い
 rr-na-without-reason|「該当なし+理由」
-rr-number-without-source|'source' が空か文字列でない
+rr-number-without-source|'source' が無い
 rr-origin-missing|origin が不正
 rr-heavy-without-cartographer|盲点ゼロを名乗るな
-rr-stopped-without-reason|'stopped_reason' が空か文字列でない
-rr-load-zero-undeclared|'load_zero_reason' が空か文字列でない
+rr-stopped-without-reason|'stopped_reason' が無い
+rr-load-zero-undeclared|'load_zero_reason' が無い
 rr-decisions-empty|3 分類に仕分けろ
 rr-unhashable-declared|想定外の例外（TypeError）
 rr-converged-not-run|収束を名乗りながらゲート 'cold_reader' を飛ばしている
-rr-not-run-without-reason|'reason' が空か文字列でない
+rr-not-run-without-reason|'reason' が無い
 rr-not-run-unrequired|走らせないゲート 'cartographer' を飛ばしたと名乗っている
 rr-outcome-unknown-with-not-run|convergence.outcome が不正
 rr-outcome-undecided-midway|convergence.outcome が未決
 rr-convergence-not-object|'convergence' が object でない
 rr-rounds-total-zero|convergence: 'rounds_total' が 1 以上の整数でない
-rr-consecutive-zero-missing|convergence: 'consecutive_zero' が 0 以上の整数でない
+rr-consecutive-zero-missing|convergence: 'consecutive_zero' が無い
 rr-gate-not-object|gates.rederiver が object でない
 CASES
 
@@ -1416,14 +1419,14 @@ while IFS='|' read -r m msg; do
 done <<'CASES'
 dr-drop-nodes|必須のフィールド 'nodes' が無い
 dr-bad-verdict|verdict が不正
-dr-conditional-without-condition|'condition' が空か文字列でない
+dr-conditional-without-condition|'condition' が無い
 dr-parent-missing|が nodes に無い
 dr-scout-unreturned-not-unseen|「見つからなかった」と読むな
 dr-height-five|高さは固定 4 段
 dr-oneshot-on-rejected|一撃に選べるのは推奨・条件付きのノードだけ
 dr-votes-two|3 票
 dr-escalation-stale|申告の腐り
-dr-modcheck-restored-without-note|'note' が空か文字列でない
+dr-modcheck-restored-without-note|'note' が無い
 dr-rescan-empty|'coverage' が空か文字列でない
 CASES
 
@@ -1476,6 +1479,9 @@ MUT = {
     "fr-drop-skipped": lambda r: r["materials"].pop("skipped"),
     "fr-none-without-asked": lambda r: r["materials"].__setitem__("ideas", {"status": "none"}),
     "fr-item-no-key": lambda r: r["materials"]["stopped"]["items"][0].pop("key"),
+    # 入れてあるのに空のフィールドは、無いと別の診断で落ちる（以前は items: [] に「'items' が要る」と出た）
+    "fr-found-empty-items": lambda r: r["materials"]["stopped"].update(items=[]),
+    "fr-item-empty-key": lambda r: r["materials"]["stopped"]["items"][0].update(key=""),
     "fr-item-no-verbatim": lambda r: r["materials"]["stopped"]["items"][0].pop("verbatim"),
     "fr-pre-answers-gone": lambda r: r.update(pre_answers=str(work / "書いていない.md")),
     "fr-no-profile": lambda r: r.update(reader_profile=""),
@@ -1531,18 +1537,20 @@ done <<'CASES'
 fr-drop-materials|必須のフィールド 'materials' が無い
 fr-drop-skipped|素材 'skipped' の返答が無い
 fr-none-without-asked|status=none なので 'asked' が要る
-fr-item-no-key|key が無い
+fr-item-no-key|'key' が無い（周をまたぐ突合に使う
+fr-found-empty-items|素材 'stopped' の 'items' が空
+fr-item-empty-key|'key' が空か文字列でない: ''
 fr-item-no-verbatim|読み役の原文
 fr-pre-answers-gone|'pre_answers' の指す先が無い
 fr-no-profile|前提の線を引かない
 fr-no-scope|'scope' が空
-fr-no-in-scope|'in_scope' が真偽値でない
-fr-outside-no-disposition|'disposition'（行き先
+fr-no-in-scope|'in_scope' が無い
+fr-outside-no-disposition|'disposition' が無い（行き先
 fr-bad-verdict|verdict が不正
 fr-round-zero|'round' が 1 以上でない
 fr-no-size|'size' が object でない
 fr-empty-errands|'errands' が空
-fr-writeup-no-written|書き足したかの 'written' が要る
+fr-writeup-no-written|'written' が無い（書き足したか
 CASES
 
 while IFS='|' read -r m msg; do
