@@ -30,7 +30,10 @@ import pytest_nodes  # ledger が sys.path に tests/ を足す
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-TARGETS = [REPO / "convergence-loops" / "scripts" / "review-record.py", REPO / "convergence-loops" / "scripts" / "record_common.py"]
+# 検証器の入口と、それが import する部品の全部（review_rules・review_checks・review_report は 2026-12-08 に入口から分けた。タスク a06813）。
+# 部品を足したらここにも足す——載せないと、その部品の行が包含の測りから黙って落ちる
+TARGETS = [REPO / "convergence-loops" / "scripts" / name for name in
+           ("review-record.py", "record_common.py", "review_rules.py", "review_checks.py", "review_report.py")]
 # 先に sys.path の後ろの sitecustomize を走らせる（Homebrew の python はそれで site-packages を足す。覆うと pytest が消える）。
 # 検証器の起動だけに、読む記録の引数で文脈の名前を付ける（台帳の Row.args と同じ形: <work> の下は素の名前・ルートの下は repo:）
 SITE = r'''import importlib.machinery, importlib.util, os, sys

@@ -23,6 +23,7 @@ from review_record_cases import ANY, CASES, Case
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 VALIDATOR = REPO / "convergence-loops" / "scripts" / "review-record.py"
+PARTS = [t.stem for t in coverage_proof.TARGETS if t != VALIDATOR]
 
 
 @pytest.fixture(scope="session")
@@ -41,12 +42,14 @@ def resolve(arg, work):
 def run_validator(args, monkeypatch, capsys):
     """検証器を __main__ として同じプロセスで走らせる ——（終了コード, 標準出力, 標準エラー）
 
-    record_common は sys.modules から外して毎回読み直させる（子プロセスで起動する台本と同じく、import の時の行も毎回通る）。
+    検証器が import する部品（coverage_proof.TARGETS の入口でない物。record_common と review_*）は sys.modules から外して毎回読み直させる
+    （子プロセスで起動する台本と同じく、import の時の行も毎回通る）。
     検証器が sys.path の先頭に足す scripts/ と argv は monkeypatch が戻す。
     """
     monkeypatch.setattr(sys, "argv", [str(VALIDATOR), *args])
     monkeypatch.setattr(sys, "path", list(sys.path))
-    monkeypatch.delitem(sys.modules, "record_common", raising=False)
+    for part in PARTS:
+        monkeypatch.delitem(sys.modules, part, raising=False)
     try:
         runpy.run_path(str(VALIDATOR), run_name="__main__")
         code = 0
@@ -221,7 +224,7 @@ def test_coverage_proof_digest_tracks_inputs(tmp_path, change):
     (cl / "templates" / "sub").mkdir(parents=True)
     (tmp_path / "tests").mkdir()
     files = {"validator": cl / "scripts" / "review-record.py", "templates": cl / "templates" / "sub" / "r.json"}
-    for f in [*files.values(), cl / "scripts" / "record_common.py"]:
+    for f in [*files.values(), *(cl / "scripts" / t.name for t in coverage_proof.TARGETS)]:
         f.write_text("x\n", encoding="utf-8")
     script = tmp_path / "tests" / "run.sh"
     lines = ["head", ledger.SECTION[0], "body", ledger.SECTION[1], "tail"]

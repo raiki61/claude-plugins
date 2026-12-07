@@ -7167,7 +7167,9 @@ declared = 0
 # 検証器の側は、検証器 4 本（*-record.py）だけでなく、4 本が import する共有の部品 record_common.py も正本に入れる。doctor と research が
 # 別々に持っていた表 THICKNESS・DECIDERS・GATE_VERDICTS がそこへ移り、*-record.py だけでは、名前表の宣言 98 個のうちこの 3 個が
 # 黙って数の外に落ちていた（2026-10-26。works-dispatch のタスク 20261026-074948-504978）
-OWNER_GLOBS = ["convergence-loops/scripts/*-record.py", "convergence-loops/scripts/record_common.py"]
+# review-record.py の表と述語は、2026-12-08 に同じ置き場の部品 review_rules.py（ほかに review_checks.py・review_report.py）へ分けた
+# （タスク a06813）。部品の置き場を足さないと、移った表 20 ほどが黙って母数の外に落ちる
+OWNER_GLOBS = ["convergence-loops/scripts/*-record.py", "convergence-loops/scripts/record_common.py", "convergence-loops/scripts/review_*.py"]
 # **正本の置き場ごとに 1 本は拾うこと。** 検証器が scripts/ から convergence-loops/scripts/ へ移った後も
 # 古い glob のまま 0 本を拾い、検証器の表が黙って母数の外に落ちていた（declared の照合は、拾う数が 0 でも気づかない）
 for g in OWNER_GLOBS:
@@ -7240,8 +7242,8 @@ good_py = ("import subprocess, sys\nsys.stdout.reconfigure(encoding=\"utf-8\")\n
            "if __name__ == \"__main__\":\n    print(\"x\")\n")
 helper = "import sys\ndef fix():\n    sys.stdout.reconfigure(encoding=\"utf-8\")\n"
 # table-copies.py: 正本の置き場 2 つに名前表（検証器 2 本と共有の部品）、読む側は表と 1 語だけ重なる所属の判定
-eng, rec, common, reader = ("convergence-loops/scripts/e-record.py", "convergence-loops/scripts/x-record.py",
-                            "convergence-loops/scripts/record_common.py", "tests/t.py")
+eng, rec, common, part, reader = ("convergence-loops/scripts/e-record.py", "convergence-loops/scripts/x-record.py",
+                                  "convergence-loops/scripts/record_common.py", "convergence-loops/scripts/review_t.py", "tests/t.py")
 TABLE = {
     "sub-encoding.py": ({"tests/run.sh": run_sh, "good.py": good_py}, [
         ("見本どおりなら緑", {}, 0, "SUB_ENCODING_OK"),
@@ -7258,7 +7260,8 @@ TABLE = {
          "main2.py: 起動の口を持ち標準出力に書くのに"),
     ]),
     "table-copies.py": ({eng: "KINDS = (\"alpha\", \"beta\", \"gamma\")\n", rec: "FIELDS = [\"one\", \"two\"]\n",
-                         common: "COMMON = {\"p\": 1, \"q\": 2}\n", reader: "def f(k):\n    return k in (\"alpha\", \"delta\")\n"}, [
+                         common: "COMMON = {\"p\": 1, \"q\": 2}\n", part: "PART = (\"m\", \"n\")\n",
+                         reader: "def f(k):\n    return k in (\"alpha\", \"delta\")\n"}, [
         ("見本どおりなら緑", {}, 0, "TABLE_COPIES_OK"),
         ("検証器の表の 2 語を並べ直すと赤", {reader: "def f(k):\n    return k in (\"alpha\", \"beta\")\n"}, 1,
          "KINDS（e-record.py の 3 語）のうち ['alpha', 'beta'] を並べ直している"),
@@ -7266,6 +7269,8 @@ TABLE = {
                                               reader: "def f(k):\n    return k in (\"alpha\", \"beta\")\n"}, 1, "KINDS（e-record.py の 2 語）"),
         ("共有の部品（record_common.py）の表を not in で並べ直すと赤", {reader: "def f(k):\n    return k not in [\"p\", \"q\"]\n"}, 1,
          "COMMON（record_common.py の 2 語）"),
+        ("検証器の部品（review_*.py）の表を並べ直すと赤", {reader: "def f(k):\n    return k in (\"m\", \"n\")\n"}, 1,
+         "PART（review_t.py の 2 語）"),
         ("正本の置き場から 1 本も拾えなければ赤", {common: None}, 1, "正本の置き場 convergence-loops/scripts/record_common.py から 1 本も拾えない"),
     ]),
 }
