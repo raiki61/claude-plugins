@@ -1141,7 +1141,8 @@ def keep_claim(cwd, attrs, now=time.time):
     try:
         import taskclaim   # 印の在る部署だけが読む（Stop フックの起動を軽くする）
         stamp, told = taskclaim.keep(attrs, cwd, gitx, clock=now)
-        if stamp is not ...:
+        # 読んだ後に待ち受けが次のタスクを渡して印を書き替えていれば、古いタスクの印で上書きしない
+        if stamp is not ... and gitx.worktree_attrs(cwd).get(taskclaim.ATTR) == attrs.get(taskclaim.ATTR):
             provision.mark(cwd, gitx.root_of(gitx.common_dir(cwd)), {taskclaim.ATTR: stamp}, gitx)
     except Exception as e:   # noqa: BLE001（取りの延ばしの外れで、ターンの終わりを止めない）
         return f"works-dispatch: 受けたタスクの取り（claim）を延ばせなかった（{e}）"
