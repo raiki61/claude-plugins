@@ -86,10 +86,20 @@ def _dump(entries):
     return "\n".join(lines)
 
 
-def _write_tokens(path, entries):
+def _change_tokens(path, change):
+    """錠の中で tokens.toml を読み直し、change(並び) の返した並びで書き替える。初めて作るときは先に中身の無いファイルを 600 で作り、
+    filex.replace がその権限を引き継ぐ（umask のままの権限で置かれる間を作らない）。change の返す None は書かない。"""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with filex.lock(path + filex.LOCK_SUFFIX):
-        filex.replace(path, _dump(entries))
+        entries = load_tokens(path)
+        got = change(entries)
+        if got is None:
+            return False
+        if not os.path.exists(path):
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        filex.replace(path, _dump(got))
         os.chmod(path, 0o600)
+        return True
 
 
 def new_token(path, name, scope, now=time.time):
@@ -98,24 +108,20 @@ def new_token(path, name, scope, now=time.time):
         raise ValueError(f"トークンの名前は [a-z0-9._-] の 1〜64 字で、{LOCAL} 以外にする")
     if scope not in SCOPES:
         raise ValueError(f"範囲は {'・'.join(SCOPES)} のどれか")
-    entries = load_tokens(path)
-    if any(t["name"] == name for t in entries):
-        raise ValueError(f"名前 {name} のトークンはもう在る（--token revoke {name} で消してから作り直す）")
     value = secrets.token_urlsafe(32)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now()))
-    _write_tokens(path, entries + [{"name": name, "scope": scope, "sha256": _hash(value), "created": stamp}])
+    if not _change_tokens(path, lambda entries: None if any(t["name"] == name for t in entries)
+                          else entries + [{"name": name, "scope": scope, "sha256": _hash(value), "created": stamp}]):
+        raise ValueError(f"名前 {name} のトークンはもう在る（--token revoke {name} で消してから作り直す）")
     return value
 
 
 def revoke_token(path, name):
     """名前 name のトークンを消す。在れば True。"""
-    entries = load_tokens(path)
-    left = [t for t in entries if t["name"] != name]
-    if len(left) == len(entries):
+    if not os.path.exists(path):
         return False
-    _write_tokens(path, left)
-    return True
+    return _change_tokens(path, lambda entries: None if all(t["name"] != name for t in entries)
+                          else [t for t in entries if t["name"] != name])
 
 
 class Tokens:
@@ -407,7 +413,7 @@ class Core:
 
 def public_task(t, now):
     """射影のタスク 1 件を API の答えの形にする。lease は切れていれば null（射影は切れた物も残す。設計 3 の「射影」）。"""
-    out = {k: v for k, v in t.items() if not k.startswith("_")}
+    out = {k: v for k, v in t.items() if not k.startswith("_") and k != "file"}   # 受信箱のファイルのパスは端末に見せない
     lease = t.get("lease")
     out["lease"] = lease if C.alive(lease, now) else None
     return out

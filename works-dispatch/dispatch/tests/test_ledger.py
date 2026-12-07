@@ -248,7 +248,7 @@ class Catalog(unittest.TestCase):
 class Holders(unittest.TestCase):
     def test_open_holders_reads_each_question(self):
         text = (f"- A を決める。担当者: 持ち主（価値で選ぶ）\n- B を直す。担当者: 割り振り（タスク番号 {B}）\n- 担当者の無い件")
-        self.assertEqual(deliver.open_holders(text), [{"holder": "持ち主（価値で選ぶ）", "ask": None},
+        self.assertEqual(deliver.open_holders(text), [{"holder": "持ち主（価値で選ぶ）", "ask": None, "severity": "P2"},
                                                       {"holder": f"割り振り（タスク番号 {B}）", "ask": B}])
         self.assertEqual(deliver.open_holders("なし"), [])
         self.assertEqual(deliver.open_holders(None), [])
