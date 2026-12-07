@@ -17,6 +17,7 @@ import installed
 import orders
 import queues
 import roster
+import unstick
 from nodes import deliver, provision, role, tools, tree, wake
 from ports import chat, term
 
@@ -278,7 +279,7 @@ def _say_handoff(dept, heard, pane, plain, dest_inbox, place_dir, accounts_, por
         return ("待ち受けが居ない。その会話の次のターンの終わりに張られる待ち受けか、その場所で次に始まる会話の始まりの待ち受けが渡す"
                 + ("（窓に会話が居ない）" if pane is None else ""))
     if dept.get("head_office"):
-        vacant = orders.vacant_desk(dept, pane, dest_inbox, place_dir)
+        vacant = unstick.vacant_desk(dept, pane, dest_inbox, place_dir)
         return f"待ち受けが居ない。{vacant}" if vacant else \
             "待ち受けが居ない。窓口は手前の会話なので裏で起動し直さず、窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
     if pane is None:
@@ -290,7 +291,7 @@ def _say_handoff(dept, heard, pane, plain, dest_inbox, place_dir, accounts_, por
         status = None
     if status in ("working", "blocked"):
         return "部署の会話がターンの途中なので、ターンの終わりの待ち受けが渡す"
-    said, back = orders.restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_, source)
+    said, back = unstick.restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_, source)
     return said if back else f"{said}。知らせはログに置いたので、部署の会話の次のターンの終わりに待ち受けが渡す"
 
 
@@ -321,7 +322,7 @@ def route_plan(route, pane):
     if route["plain"]:
         return "その会話の次のターンの終わりに張られる待ち受けか、その場所で次に始まる会話の始まりの待ち受けが渡す"
     if route["dept"].get("head_office"):
-        return orders.vacant_desk(route["dept"], pane, route["inbox"], route["place"]) or "窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
+        return unstick.vacant_desk(route["dept"], pane, route["inbox"], route["place"]) or "窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
     if pane is None:
         return "窓に会話が居なければ attach で戻し、戻った会話の始まりの待ち受けが渡す"
     return "ターンの途中ならターンの終わりの待ち受けが渡し、手が空いていれば裏の会話を起動し直して、始まりの待ち受けが渡す"
@@ -396,7 +397,7 @@ def say(a, ports, cwd):
         if heard:
             how = "待ち受けが渡す"
         elif dept.get("head_office"):
-            how = orders.vacant_desk(dept, pane, dest_inbox, place_dir) or "窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
+            how = unstick.vacant_desk(dept, pane, dest_inbox, place_dir) or "窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
         elif pane is None:
             how = "窓に会話が居ないので、" + ("その場所で次に始まる会話の始まりに待ち受けが渡す" if plain
                                           else "attach で戻した会話の始まりに待ち受けが渡す")

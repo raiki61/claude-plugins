@@ -352,7 +352,7 @@ def _typing(ports, workspace):
             if not any(" attach " in f" {c} " for c in ports.term.foreground(x)):
                 continue
             typed = chat.typed(ports.term.read(x, 40, ansi=True))
-            if typed is None:   # 字を受けられる形でない画面（確かめの画面など）。打ちかけが無いと言い切れないので畳まない（orders.restart_quiet と同じ）
+            if typed is None:   # 字を受けられる形でない画面（確かめの画面など）。打ちかけが無いと言い切れないので畳まない（unstick.restart_quiet と同じ）
                 return f"窓 {x} の入力フィールドが見えない"
             if typed:
                 return f"窓 {x} の入力フィールドに打ちかけの字が在る"

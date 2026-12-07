@@ -27,6 +27,7 @@ import retire
 import wake_hook
 import wake_compact
 import installed
+import unstick
 from nodes import deliver, provision, role, wake
 from taskcore import ledger
 from nodes import tree as nodes_tree
@@ -603,7 +604,7 @@ class AskerRoute(unittest.TestCase):
         route = {"company": {"name": "co", "root": "/r"}, "dept": dept, "to": "co/調べ", "inbox": inbox,
                  "place": "/r/.git/worktrees/dept", "plain": False}
         with mock.patch.object(orders.wake, "listening", return_value={"names": ["co/調べ"]}), \
-                mock.patch.object(orders, "restart_quiet") as restart, mock.patch.object(convos, "revive") as revive, \
+                mock.patch.object(unstick, "restart_quiet") as restart, mock.patch.object(convos, "revive") as revive, \
                 mock.patch.object(convos, "start_reading"):
             self.ports.now = lambda: 100.0
             said = says.post_to_asker(route, "a1", "/x.md", "結果報告です", "P1", (), self.ports, {}, [])

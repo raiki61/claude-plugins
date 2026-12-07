@@ -106,6 +106,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `wiring.py` — 口の束（`Ports`）の組み立て（composition root）。どの口にどのアダプタを差すかを決める 1 か所。
 - `roster.py` — herdr に開いている会社と部署を読み、頼んだ場所の名前を引く。
 - `convos.py` — 部署の会話と待ち受けの様子を見て、止まった会話を起動し直す。
+- `unstick.py` — 順番待ちが渡らずに止まった部署の訳を読み、窓に字を打たずに動かす（`convos.py` の上。`orders.py`・`says.py`・`nudges.py`・`move.py` が呼ぶ）。
 - `queues.py` — 受信箱のログを書き、順番待ちのタスクを探す。
 - `health.py` — 受信箱のまわりの、壊れても知らせが来ない所を見て、`--tree` と `--todo` の注記にする。
 - `mdview.py` — `--board` の本文のパネルに出す HTML を作る。

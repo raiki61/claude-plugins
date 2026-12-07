@@ -149,3 +149,11 @@ PR と issue を開く回 `dispatch/catchups.py`（引数なしの dispatch の�
 
 - `catchup_depts.py`: 部署の作業場を並べる（`department_worktrees`・`department_past`）・自分の番でなくなった PR の部署の窓を閉じる（`step_back_departments`）・返していない人のスレッドが残る部署の PR をその部署に `--ask` で頼む（`ask_departments`）・結果報告して main に入ったのに終わりの印（`--done`）の無い部署を片付ける（`fold_departments`。`--due` の回は `fold_company`）。
 - PR の会話を送った控えの鍵（`sent_key`）と、ある場所の下で動く会話を選ぶ（`sessions_at`）は、両方が使うので `catchup_depts.py` に置き、`catchups.py` が import する（逆の向きの import は無い）。
+
+### 止まった順番待ちを動かす部品
+
+依頼の流れ `dispatch/orders.py`（`--ask` と Stop フック）から、順番待ちが渡らずに止まった部署を動かす部品を `dispatch/unstick.py` に分けた（タスク 4f1797）。`--ask` のほか `--say`・`--note`（`says.py`）・`--nudge`（`nudges.py`）・`--move`（`move.py`）も呼ぶので、`orders.py` を通さずに呼べるようにした。
+
+- 止まった訳を読む（`stuck_why`。訳の字 `STALLED`・`WAIT_BLOCKS`）。
+- 動かせない形なら、動かす手の言葉を返す（受けたままのタスクを持つ会話が居ない `seat_lost`・本社の窓口の席が空いた `vacant_desk`）。
+- 動かせる形なら、窓に字を打たずに動かす（`wake_stuck`。窓に会話が居なければ attach で戻し、居れば `restart_quiet` が裏の会話を止めて起動し直す。すぐ替わる訳 `PASSING` では動かさない）。

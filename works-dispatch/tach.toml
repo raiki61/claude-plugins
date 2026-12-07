@@ -347,22 +347,27 @@ path = "convos"
 depends_on = ["endings", "gitx", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.sync", "nodes.tree", "nodes.wake",
     "ports", "roster"]
 
-# 段 9
+# 段 9（unstick は orders・says・nudges・move が読むので、orders の 1 段下に置いた。タスク 4f1797）
 [[modules]]
-path = "orders"
-depends_on = ["config", "convos", "endings", "ghx", "gitx", "installed", "nodes.deliver", "nodes.launch", "nodes.provision",
-    "nodes.role", "nodes.tools", "nodes.tree", "nodes.wake", "ports", "queues", "reorg", "roster", "taskclaim", "taskcore",
-    "windows"]
+path = "unstick"
+depends_on = ["convos", "nodes.deliver", "nodes.launch", "nodes.tree", "nodes.wake", "ports"]
 
 # 段 10
 [[modules]]
+path = "orders"
+depends_on = ["config", "convos", "endings", "ghx", "gitx", "installed", "nodes.deliver", "nodes.provision", "nodes.role",
+    "nodes.tools", "nodes.tree", "nodes.wake", "ports", "queues", "reorg", "roster", "taskclaim", "taskcore", "unstick",
+    "windows"]
+
+# 段 11
+[[modules]]
 path = "move"
 depends_on = ["config", "convos", "filex", "gitx", "nodes.accounts", "nodes.deliver", "nodes.launch", "nodes.provision",
-    "nodes.role", "nodes.wake", "orders", "ports", "role_hook", "roster"]
+    "nodes.role", "nodes.wake", "orders", "ports", "role_hook", "roster", "unstick"]
 
 [[modules]]
 path = "nudges"
-depends_on = ["convos", "endings", "gitx", "nodes.deliver", "nodes.wake", "orders", "ports", "roster"]
+depends_on = ["convos", "endings", "gitx", "nodes.deliver", "nodes.wake", "orders", "ports", "roster", "unstick"]
 
 [[modules]]
 path = "reminds"
@@ -376,7 +381,7 @@ depends_on = ["config", "endings", "gitx", "nodes.clean", "nodes.deliver", "node
 [[modules]]
 path = "says"
 depends_on = ["config", "convos", "ghx", "gitx", "installed", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tools",
-    "nodes.tree", "nodes.wake", "orders", "ports", "queues", "roster"]
+    "nodes.tree", "nodes.wake", "orders", "ports", "queues", "roster", "unstick"]
 
 [[modules]]
 path = "wake_hook"
@@ -384,7 +389,7 @@ depends_on = ["config", "filex", "gitx", "installed", "limits", "nodes.accounts"
     "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports", "role_hook",
     "taskclaim", "wake_compact", "wake_knot", "wake_spawn", "wake_window"]
 
-# 段 11
+# 段 12
 [[modules]]
 path = "compacts"
 depends_on = ["gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "wake_compact"]
@@ -398,7 +403,7 @@ depends_on = ["config", "ghx", "gitx", "nodes.batch", "nodes.clean", "nodes.deli
 path = "starts"
 depends_on = ["filex", "gitx", "nodes.deliver", "nodes.role", "nodes.start", "nodes.tree", "orders", "ports", "reminds", "roster"]
 
-# 段 12
+# 段 13
 [[modules]]
 path = "calls"
 depends_on = ["config", "filex", "gitx", "health", "nodes.clean", "nodes.deliver", "nodes.land", "nodes.role", "nodes.tools",
@@ -414,7 +419,7 @@ path = "delivers"
 depends_on = ["config", "convos", "endings", "gitx", "installed", "landing", "nodes.deliver", "nodes.handover", "nodes.land",
     "nodes.provision", "nodes.tools", "nodes.tree", "nodes.wake", "orders", "ports", "roster", "says", "taskcore", "todo"]
 
-# 段 13
+# 段 14
 [[modules]]
 path = "deptstart"
 depends_on = ["calls", "config", "filex", "ghx", "gitx", "nodes.accounts", "nodes.assign", "nodes.clean", "nodes.launch",
@@ -430,7 +435,7 @@ path = "shapes"
 depends_on = ["calls", "config", "convos", "gitx", "jsonio", "limits", "nodes.accounts", "nodes.provision", "nodes.role",
     "nodes.sync", "nodes.tools", "nodes.tree", "ports", "rentx", "roster", "tierx", "wiring"]
 
-# 段 14
+# 段 15
 [[modules]]
 path = "catchup_depts"
 depends_on = ["cleans", "config", "deptstart", "endings", "filex", "ghx", "gitx", "nodes.clean", "nodes.deliver", "nodes.launch",
@@ -440,14 +445,14 @@ depends_on = ["cleans", "config", "deptstart", "endings", "filex", "ghx", "gitx"
 path = "shape_hook"
 depends_on = ["config", "gitx", "nodes.tree", "ports", "shapes", "wiring"]
 
-# 段 15（catchups は段 14 の catchup_depts を読むので 1 段上げた。タスク 4f1797）
+# 段 16（catchups は段 15 の catchup_depts を読むので 1 段上げた。タスク 4f1797）
 [[modules]]
 path = "catchups"
 depends_on = ["catchup_depts", "cleans", "config", "convos", "deptstart", "ghx", "gitx", "nodes.accounts", "nodes.assign",
     "nodes.clean", "nodes.cost", "nodes.fresh", "nodes.launch", "nodes.provision", "nodes.prs", "nodes.report",
     "nodes.role", "nodes.sessions", "nodes.tree", "nodes.turn", "nodes.wake", "ports", "wiring"]
 
-# 段 16
+# 段 17
 [[modules]]
 path = "dispatch"
 depends_on = ["api_core", "areas", "board", "calls", "catchup_depts", "catchups", "cleans", "compacts", "config", "convos", "delivers", "deptstart", "endings",

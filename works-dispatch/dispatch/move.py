@@ -78,6 +78,7 @@ import orders  # noqa: E402
 import convos  # noqa: E402
 import roster  # noqa: E402
 import role_hook  # noqa: E402
+import unstick  # noqa: E402
 from nodes import accounts, deliver, launch, provision, role  # noqa: E402
 from nodes import wake  # noqa: E402
 
@@ -407,7 +408,7 @@ def _go_on(ports, accounts_, sessions_, company, dept, mine, notes, token):
     """待った後に、止まった会話（部署か窓口）へ続きの知らせ（GO_ON）を渡す。窓には打たず（持ち主 2026-11-01「herdrが逆に直でうたれると
     まずい。裏で送ってほしい」。タスク番号 9dccfe・7714db）、宛先「会社/名前」へのログの知らせ（kind say）で置き、待ち受けに渡させる。
     誤りで終わったターンでは Stop のフックが走らず、止まった会話に待ち受けは居ないので、部署なら、窓に会話が居なければ attach で戻し
-    （convos.revive）、居れば裏の会話を止めて attach で起動し直し（orders.restart_quiet）、戻った会話の始まりの待ち受けが渡す。
+    （convos.revive）、居れば裏の会話を止めて attach で起動し直し（unstick.restart_quiet）、戻った会話の始まりの待ち受けが渡す。
     窓口は手前の会話で裏で起動し直せないので、置くだけにする（窓口の会話の次のターンの終わりに張られる待ち受けが渡す）。
     知らせは待ちの印の字（token）をタスク番号にして 1 度だけ置き、起動し直せずに待ち直した回は置き直さない。ログに kind nudged で残す。
     会話が動いていれば置かずにやめ、入力フィールドに人の打ちかけの字が在れば待ち直す（起動し直すと消える）。終了の値か待ち。"""
@@ -436,7 +437,7 @@ def _go_on(ports, accounts_, sessions_, company, dept, mine, notes, token):
             back, said = convos.revive(dept, accounts_, ports, sessions_, company["root"])
             status = "revived" if back else "failed"
         else:
-            said, back = orders.restart_quiet(dept, inbox, place, accounts_, ports, sessions_, company["root"])
+            said, back = unstick.restart_quiet(dept, inbox, place, accounts_, ports, sessions_, company["root"])
             status = "restarted" if back else "failed"
     else:
         status, said = "failed", "部署の名前（company.name）か作業場の git の場所が無いので、続きの知らせの宛先を作れない"

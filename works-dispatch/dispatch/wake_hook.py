@@ -186,7 +186,7 @@ def vacant_plan(payload, env=os.environ, attrs_of=_attrs, parent=os.getppid, run
         return None
     common, place = gitx.common_dir(cwd), gitx.git_dir(cwd)
     if not common or not place or os.path.realpath(common) != os.path.realpath(place):
-        return None   # 本社（代表の clone）だけ。部署の場所のほかの会話は、部署の会話を戻せば済む（orders.seat_lost）
+        return None   # 本社（代表の clone）だけ。部署の場所のほかの会話は、部署の会話を戻せば済む（unstick.seat_lost）
     inbox = deliver.inbox_of(common)
     if not os.path.isdir(inbox) or running(attrs["pid"]):
         return None

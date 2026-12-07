@@ -1,0 +1,221 @@
+"""順番待ちが渡らずに止まった部署を、窓に字を打たずに動かす部品。止まった訳を読み（stuck_why）、動かせない形なら動かす手の言葉を返し
+（seat_lost・vacant_desk）、動かせる形なら attach で戻すか裏の会話を起動し直す（wake_stuck・restart_quiet）。頼む（orders.py）・
+知らせる（says.py）・催促する（nudges.py）・部署を移す（move.py）の流れが共に使う。
+
+orders.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。タスク 4f1797）。
+"""
+
+import os
+
+import convos
+from nodes import deliver, launch, tree, wake
+from ports import chat, term
+
+STALLED = "渡す待ち受けが居ない"   # stuck_why の訳のうち、ターンを終えたのに渡す待ち受けが居ない物
+
+
+# stuck_why の訳のうち、回答待ちのタスクが順番待ちを止めている物（--tree の行と同じ字。tree.WAIT_BLOCKS）
+WAIT_BLOCKS = tree.WAIT_BLOCKS
+
+
+def stuck_why(dest_inbox, place_dir, dept):
+    """部署の順番待ちが渡らずに止まっていれば、その訳。止まっていなければ None。止まり方は 3 つ: ターンを終えたのに渡す待ち受けが居ない
+    （wake.stalled。受けたままのタスクを持つ会話がもう居ない〔tree.talk_gone〕物を含む）と、回答待ち（--wait）のタスクを持ったまま順番待ちが
+    在る（wake.wait_blocks。今の版の待ち受けは保留にして渡すので、続いていれば待ち受けが居ないか前の版）と、待ち受けは居るが渡さずに
+    待っている（wake.held。ログの最後の行が held）。--tree の「止まっている」も同じ 3 つで出す（calls.annotate）。"""
+    gone = dept.get("talk_gone")
+    if wake.stalled(dest_inbox, place_dir, dept["attrs"], gone=gone):
+        held = wake.pending(dept["attrs"]) if gone else None
+        return f"{STALLED}（受けたままのタスク {held} を持つ会話 {dept['attrs']['session']} がもう居ない）" if held else STALLED
+    blocked = wake.wait_blocks(dest_inbox, place_dir, dept["attrs"])
+    if blocked:
+        return WAIT_BLOCKS.format(*blocked)
+    why = wake.held(dest_inbox, dept["path"], place_dir, dept["attrs"], gone)
+    return f"待ち受けが渡さずに待っている（{why}）" if why else None
+
+
+def seat_lost(dept, pane):
+    """受けたままのタスクを持つ会話がもう居ない部署（tree.talk_gone）で、1 行を打っても attach で戻しても待ち受けが張られない形なら、
+    その訳と動かす手。ほかは None。形は 2 つ:
+    - 窓に、属性の会話（company.session）と別の会話が居る。待ち受けは属性の会話の id の会話にしか張られない（wake_hook.plan）ので、
+      打った 1 行のターンの終わりにも張られない。
+    - 本社の窓口で、窓に会話が居ない。窓口の会話は手前の会話で、attach で戻せない（revive が戻すのは裏の会話）。
+    どちらも、受けたままのタスクが結果報告されるまで待ち受けは次を渡さない（wake_hook の check）ので、席に付いた会話がそのタスクを済ませる。
+    2026-10-31 に guided-resolver の本社で、10-19 の席の会話が止まり、窓には席に付いていない別の会話が居て、順番待ちが 4 日渡らなかった。"""
+    a = dept["attrs"]
+    held = wake.pending(a)
+    if not (dept.get("talk_gone") and held):
+        return None
+    other = next((p.get("agent_session") for p in dept.get("panes") or [] if pane and p.get("pane_id") == pane), None)
+    if not (other and other != a.get("session")) and not (pane is None and dept.get("head_office")):
+        return None
+    brief = os.path.join(a["boss-inbox"], f"{held}-ask.md") if a.get("boss-inbox") else None
+    task = f"受けたままのタスク {held}" + (f"（本文は {brief}）" if brief and os.path.isfile(brief) else "")
+    if dept.get("head_office"):
+        who = (f"窓 {pane} の会話 {other} は窓口の席に付いていないので、1 行を打っても待ち受けは張られない。その会話で" if other else
+               "窓口の会話は手前の会話で attach では戻らない。本社で会話を開き、その会話で")
+        return (f"{who} --desk を打って席に付き、{task}を済ませて --deliver で結果報告する（済ませる物が無ければ、その旨を結果報告する）。"
+                "結果報告したターンの終わりに待ち受けが張られ、順番待ちを渡す")
+    return (f"窓 {pane} の会話 {other} は部署の会話（{a.get('session')}）でないので、1 行を打っても待ち受けは張られない。"
+            f"窓の会話を確かめ、要らなければ終えてから --nudge で部署の会話を attach で戻す（戻った会話が{task}を続ける）")
+
+
+def vacant_desk(dept, pane, dest_inbox=None, place_dir=None):
+    """本社の窓口の席の会話がもう居ない（tree.talk_gone）とき、窓口宛ての物がどう渡るか（渡らないか）と、窓に打たずに済ませる手の言葉。
+    ほかは None（いつもの道。席の会話が居る・本社でない・窓の会話の印が席の会話のまま）。席に付いていない会話のターンの終わりにも
+    窓口の待ち受けは張られない（wake_hook.plan）ので、「窓口の会話の次のターンの終わりに張られる」と言わない。その会話に、席が空いた
+    ときの待ち受け（wake_hook.watch_vacant。wake.vacant_watcher）が居れば、届いた物とその会話が --desk で席に付く手を知らせる。
+    2026-11-28 に guided-resolver の本社で、窓口の会話が終わり、同じ窓に席に付いていない会話が居て、--ask と --nudge が「次のターンの
+    終わりに張られる」と言ったまま渡らず、司令塔が持ち主に窓へ一言打つよう頼んだ（タスク番号 cbc737）。"""
+    a = dept.get("attrs") or {}
+    if not (dept.get("head_office") and dept.get("talk_gone")):
+        return None
+    other = next((p.get("agent_session") for p in dept.get("panes") or [] if pane and p.get("pane_id") == pane), None)
+    if other and other == a.get("session"):
+        return None
+    seat = f"窓口の席の会話 {a.get('session') or '-'} はもう終わっている"
+    take = ("窓に打たずに済ませるなら、依頼元が --take <タスク番号> --ask <会社>/<受ける仕事> で順番待ちのタスクをほかの部署へ回す"
+            "（受ける仕事と順番待ちは --tree に出る）")
+    if pane is None:
+        return f"{seat}。窓口の窓に会話が居ないので、本社で会話を起動して --desk で席に付くまで渡らない。{take}"
+    if not other:
+        return (f"{seat}。窓 {pane} の会話を特定できない（{term.NAME} が会話の id を出していない）。その会話が --desk で席に付くまで"
+                f"渡らない。{take}")
+    if dest_inbox and place_dir and wake.vacant_watcher(dest_inbox, place_dir) == other:
+        return (f"{seat}。窓 {pane} の会話 {other} は席に付いていないが、席が空いたときの待ち受けがその会話を再開させ、窓口宛ての物が"
+                "届いたことと --desk で席に付く手を知らせる（その会話が --desk を打てば、そのターンの終わりの待ち受けが渡す）")
+    return (f"{seat}。窓 {pane} の会話 {other} は席に付いていないので、その会話のターンの終わりにも窓口の待ち受けは張られない。"
+            "その会話には、席が空いたときに再開させる待ち受けもまだ居ない"
+            + ("（席が空いてからターンを終えていないか、前の版の works-dispatch）。" if os.name != "nt" else
+               "（Windows では、席の会話の処理が動いているかを確かめる手段が無いので張らない）。")
+            + take)
+
+
+# 待ち受けが渡さずに待つ訳のうち、すぐ替わる物（待ち受けが 5 秒ごとに試し直して自分で抜ける）。この訳では会話を起動し直さない（待ち受けの
+# /clear とぶつからないように）。中身は wake_window.clear_now の訳の頭（窓の入力フィールドが見えない・打ちかけの字が在る）。
+# 子のタスクの回答待ちと裏の処理は、何時間も替わらないことがあるので入れない（今の版の待ち受けはこの 2 つでは止めずに渡す。ログにこの
+# 訳が在れば前の版の待ち受けなので、会話を起動し直して今の版の待ち受けに張り替える。2026-10-18 に claude-plugins の割り振りが子のタスクの
+# 回答待ちで半日止まり、--nudge が「訳がすぐ替わる」で何もしなかった）
+PASSING = ("会話がまだ動いている", "窓の入力フィールド")
+
+
+def wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_=None, source=None, moved=None):
+    """順番待ちが渡らずに止まった部署（stuck_why）を、人の手なしに、窓に字を打たずに動かす。出す注記の並びを返す（止まっていなければ空）。
+    - 受けたままのタスクを持つ会話がもう居なく、起動し直しても戻しても待ち受けが張られない形（seat_lost）なら、動かさずに手を返す。
+      本社の窓口の席の会話がもう居なければ、受けたままのタスクが無くても同じく動かさず、vacant_desk の言葉を返す。
+    - 窓に会話が居なければ（live_window）、attach で戻す（revive。戻った会話の始まりの待ち受けが渡す）。
+    - 待ち受けが渡さない訳がすぐ替わる物（PASSING）なら動かさない（待ち受けが 5 秒ごとに試し直して自分で抜ける）。
+    - ほかは、裏の会話を止めて attach で起動し直す（restart_quiet。戻った会話の始まりに今の版の待ち受けが張られて渡す）。会話が動いている・
+      入力フィールドに人の打ちかけの字が在る・裏の処理を残しているときは起動し直さず、その訳を返す。
+    以前は窓にプラグインの読み直し（/reload-plugins）と 1 行（ターンを 1 つ回す知らせ）を打っていた（2026-10-19 の 06:04 に割り振りへ打った
+    1 行は、前の版の待ち受けが同じ訳でまた止めたので、読み直しを足した）。起動し直すと会話は今の版のプラグインを読み込むので、読み直しは
+    要らない。窓に直に打たないのは持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送ってほしい」（タスク番号 9dccfe）。
+    動かしたかは受信箱のログに kind nudged で残し、動かしたら moved（並び）に True を足す。以前は「部署の窓に 1 文打つ」と持ち主に
+    打たせていた（2026-10-17 の割り振り・説明書）。"""
+    why = stuck_why(dest_inbox, place_dir, dept)
+    if not why:
+        return []
+    head = f"宛先の部署 {where} の順番待ちが止まっていた（{why}）"
+    first_id = (wake.queued(dest_inbox, place_dir) or [{}])[0].get("id")
+
+    def logged(status, detail):
+        deliver.log(dest_inbox, {"id": first_id, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": pane,
+                                 "why": why, "status": status, "detail": detail})
+    pane = convos.live_window(dept, ports)
+    lost = seat_lost(dept, pane) or vacant_desk(dept, pane, dest_inbox, place_dir)
+    if lost:
+        logged("failed", lost)
+        return [f"{head}。{lost}"]
+    if pane is None and dept.get("head_office"):
+        said = "窓口の窓に会話が居ない。窓口は手前の会話で attach では戻せないので、本社のペインで窓口の会話を起動し直し、--desk で席に付ける"
+        logged("failed", said)
+        return [f"{head}。{said}"]
+    if pane is None:
+        pane, said = convos.revive(dept, accounts_, ports, sessions_, source)
+        logged("revived" if pane else "failed", said)
+        if pane and moved is not None:
+            moved.append(True)
+        return [f"{head}。{said}"]
+    if any(x in why for x in PASSING):
+        return [f"{head}。訳がすぐ替わる物なので打たなかった（待ち受けが 5 秒ごとに試し直す）"]
+    said, pane2 = restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_, source)
+    logged("restarted" if pane2 else "failed", said)
+    if pane2 and moved is not None:
+        moved.append(True)
+    return [f"{head}。{said}"]
+
+
+# 裏の会話を止めてから attach で戻すまでに、会話の一覧で止まったのを見る回数（1 回ごとに pause）
+STOP_LOOKS = 20
+
+
+def restart_quiet(dept, dest_inbox, place_dir, accounts_, ports, sessions_=None, source=None):
+    """窓に会話が居るのに待ち受けが居ない（か前の版の待ち受けが渡さずに待つ）部署の裏の会話（claude --bg）を、窓に字を打たずに
+    起動し直す: 窓の attach の画面をシェルに戻し（launch.to_shell）、claude stop で止め、attach で戻す（revive）。戻った会話の始まり
+    （SessionStart）に今の版の待ち受けが張られ、ログの知らせと順番待ちを渡す。会話の記録は残り、続きから再開する。(言葉, 戻った窓か None)。
+    以前は窓にプラグインの読み直し（/reload-plugins）と 1 行を打ってターンを回していたが、窓に直に打つと人の打ちかけや会話の
+    状態とぶつかるので、打たずに裏で起動し直す（持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe）。
+    起動し直さない（訳を返す）のは、本社の窓口（手前の会話で attach で戻せない）・会話が動いているか確かめの画面で止まっている・
+    入力フィールドに人の打ちかけの字が在る（attach の画面を閉じると消える）・前のターンが裏の処理を残した（止めると消える。処理が
+    終われば知らせでターンが回り、ターンの終わりに待ち受けが張られる）とき。"""
+    a = dept["attrs"]
+    name = a.get("name") or os.path.basename(dept["path"])
+    if dept.get("head_office"):
+        return (dept.get("talk_gone") and vacant_desk(dept, convos.live_window(dept, ports), dest_inbox, place_dir)
+                or "窓口の会話は手前の会話なので、裏で起動し直せない。窓口の会話の次のターンの終わりに待ち受けが張られる"), None
+    pane = convos.live_window(dept, ports)
+    if pane is None:
+        return convos.revive(dept, accounts_, ports, sessions_, source)[::-1]
+    job = a.get("job") or a.get("session")
+    if not job:
+        return "部署の属性に会話の id（company.job・company.session）が無いので、裏で起動し直せない", None
+    try:
+        status = (ports.term.agent(pane) or {}).get("agent_status")
+        typed = chat.typed(ports.term.read(pane, 40, ansi=True))
+    except term.Error as e:
+        return f"窓 {pane} を読めないので起動し直さなかった（{e}）", None
+    if status not in ("idle", "done"):
+        return f"部署の会話が{'確かめの画面で人の答えを待っている' if status == 'blocked' else '動いている'}ので起動し直さなかった（ターンの終わりに待ち受けが張られる）", None
+    if typed is None or (typed and not wake.own_clear(typed, a)):
+        return (f"窓 {pane} の" + ("入力フィールドが見えない" if typed is None else "入力フィールドに人の打ちかけの字が在る")
+                + f"ので起動し直さなかった（attach の画面を閉じると消える。字を送るか消してから --nudge {name}）"), None
+    kept = wake.waiting_of(dest_inbox, place_dir) if dest_inbox and place_dir else {}
+    # 控えは、その場所の会話が裏の処理を残さずにターンを終えると消える。在れば、/clear で会話の id が替わっていても今の会話の物と見る
+    if kept.get("tasks"):
+        return ("部署の会話は前のターンで裏の処理を残している（止めると消える）ので起動し直さなかった。処理が終われば知らせでターンが回り、"
+                "ターンの終わりに待ち受けが張られる"), None
+    acc = convos.account_of(dept, accounts_)
+
+    def put_back(said):
+        # 窓を attach の画面から外した後で止めずに終える時は、窓を attach で戻す（会話もシェルも前に居ない窓を残さない）
+        back, why = convos.revive(dept, accounts_, ports, sessions_, source)
+        return f"{said}。" + ("窓は attach で戻した" if back else why), None
+    try:
+        shell = launch.to_shell(pane, ports.term, ports.pause)
+    except term.Error as e:
+        return put_back(f"部署の窓 {pane} をシェルに戻せないので起動し直さなかった（{e}）")
+    if not shell:
+        return put_back(f"部署の窓 {pane} をシェルに戻せないので起動し直さなかった")
+    # 窓の状態を見てから attach の画面を外すまでの間にターンが始まっていないかを、会話の一覧（busy・waiting）で見直す
+    busy = convos.busy_check(dept, accounts_, ports)
+    if busy():
+        return put_back("窓を外す間に部署の会話のターンが始まったので起動し直さなかった（ターンの終わりに待ち受けが張られる）")
+    ok, said = ports.stop_session(acc.config_dir if acc else None, job)
+    if not ok:
+        return put_back(f"部署の会話 {job} を止められなかった（{said}）")
+    stopped = False
+    for _ in range(STOP_LOOKS):
+        try:
+            items = ports.list_sessions(acc.config_dir if acc else None)
+        except chat.Error:
+            break
+        talk = convos.dept_talk(dept, items)
+        if not talk or talk.get("state") in ("done", "failed", "stopped"):
+            stopped = True
+            break
+        ports.pause()
+    seen = "" if stopped else "（会話の一覧で止まったのを見られないまま attach で戻した）"
+    back, why = convos.revive(dept, accounts_, ports, sessions_, source)
+    if not back:
+        return f"部署の会話 {job} を止めたが、戻せなかった（{why}）{seen}", None
+    return (f"窓に字を打たずに、部署の裏の会話 {job} を止めて attach で起動し直した（戻った会話の始まりに今の版の待ち受けが張られ、渡す）{seen}"), back
