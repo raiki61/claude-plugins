@@ -156,22 +156,8 @@ def stopped_gaps(rec, path):
     return set(gaps)
 
 
-def validate(rec, path):
-    # 型を見るのは診断メッセージを具体的にするため（保証は末尾の境界。冒頭 docstring 参照）。
-    require_record(rec, path, REQUIRED)
-    # 結末を先に見る——未決の記録（走っている run を途中で仕上げた）は他のフィールドも作りかけなので、後ろの検査で落ちると
-    # 『記録が壊れている』に見える。止まった記録でだけ受ける規則（stopped_gaps・not_run）もこの値を読む
-    conv = require_dict(rec["convergence"], f"{path}: 'convergence'")
-    if conv.get("outcome") is None:
-        fail(f"{path}: convergence.outcome が未決（run が終わっていない——止めるか収束してから仕上げよ）")
-    if conv.get("outcome") not in OUTCOMES:
-        fail(f"{path}: convergence.outcome が不正（{'/'.join(OUTCOMES)}）")
-    gaps = stopped_gaps(rec, path)
-
-    if not ("question" in gaps and rec["question"] == ""):
-        require_str(rec, "question", path)
-    check_thickness(rec, path, "/".join(THICKNESS))
-
+def _check_constraints(rec, path, gaps):
+    """制約（P0-1）: 空でなく（止まった記録の申告は除く）、各項が文・出典・崩れる条件と、出典の独立性を持つ（validate の一部）"""
     if not isinstance(rec["constraints"], list) or not (rec["constraints"] or "constraints" in gaps):
         fail(f"{path}: 'constraints' が空——制約なしの調査は P0-1 に反する")
     for i, c in enumerate(rec["constraints"]):
@@ -181,6 +167,9 @@ def validate(rec, path):
         if c.get("origin") not in ORIGINS:
             fail(f"{path}: constraints[{i}] の origin が不正（{'/'.join(ORIGINS)}）")
 
+
+def _check_clusters(rec, path, gaps):
+    """クラスタ: 空でなく（止まった記録の申告は除く）、キーが重複せず、出した主張の数を持つ。キー → 出した主張の数を返す（_check_claims の一部）"""
     if not isinstance(rec["clusters"], list) or not (rec["clusters"] or "clusters" in gaps):
         fail(f"{path}: 'clusters' が空")
     cluster_expect = {}
@@ -190,6 +179,13 @@ def validate(rec, path):
         if key in cluster_expect:
             fail(f"{path}: クラスタ '{key}' が重複")
         cluster_expect[key] = require_int(c, "claims_submitted", f"{path}: クラスタ '{key}'", 1)
+    return cluster_expect
+
+
+def _check_claims(rec, path, gaps):
+    """クラスタと主張: キーと id の重複・判定ごとに要るフィールド・出典と、クラスタごとの件数の照合（validate の一部）。
+    主張 id の集合と荷重の主張の数を返す（抜き取りと process の検査が読む）"""
+    cluster_expect = _check_clusters(rec, path, gaps)
 
     if not isinstance(rec["claims"], list) or not (rec["claims"] or "claims" in gaps):
         fail(f"{path}: 'claims' が空")
@@ -230,7 +226,11 @@ def validate(rec, path):
                 f"{path}: クラスタ '{key}' は claims_submitted={expect} だが"
                 f"判定は {cluster_seen[key]} 件——判定の欠落を「なし」と読むな"
             )
+    return ids, load_bearing_count
 
+
+def _check_corrections(rec, path):
+    """訂正の台帳: 番号が 1 以上から連番で、各項に文がある（validate の一部）"""
     # 訂正の記録は append-only の台帳（P2-3）で、2 ループ目以降は 1 から始まらない。
     # 先頭の番号は任意（1 以上）、以降は連番——増分は先頭と末尾の no で表現できる。
     require_list(rec["corrections"], f"{path}: 'corrections'")
@@ -244,10 +244,9 @@ def validate(rec, path):
             fail(f"{path}: 訂正の番号が連番でない（{i}番目が no={no}、先頭は no={start}）")
         require_str(c, "text", f"{path}: corrections[{i}]")
 
-    check_lists(rec, path, (("terms", ("term", "definition")), ("numbers", ("value", "source"))))
 
-    check_convergence(conv, path, OUTCOMES)   # 結末は上で先に見てある（ここでの結末の検査は必ず通る）
-
+def _check_gates(rec, path, conv):
+    """ゲート 3 つ: 厚みの段ごとに省略（not_applicable）と飛ばし（not_run）を受けるかと、走ったゲートの形（validate の一部）"""
     gates = require_dict(rec["gates"], f"{path}: 'gates'")
     for g in ("rederiver", "cold_reader", "cartographer"):
         if g not in gates:
@@ -275,8 +274,9 @@ def validate(rec, path):
         if g == "cartographer":
             require_int(v, "new_blind_spots", f"{path}: gates.cartographer")
 
-    check_sampling(rec["sampling"], path, "sampled_ids", ids, "主張 id")
 
+def _check_process(rec, path, gaps, ids, load_bearing_count):
+    """process: 引き直しの数・未反証の荷重の申告と主張の整合・荷重の選定ゼロの理由（validate の一部）"""
     proc = require_dict(rec["process"], f"{path}: 'process'")
     require_int(proc, "rerolls", f"{path}: process")
     declared = require_list(proc.get("unrefuted_load_bearing"), f"{path}: process.unrefuted_load_bearing")
@@ -304,11 +304,40 @@ def validate(rec, path):
     elif proc.get("load_zero_reason"):
         fail(f"{path}: 荷重があるのに load_zero_reason がある（申告の腐り）")
 
+
+def _check_decisions(rec, path, gaps):
+    """決定の 3 分類（P5）: 各分類が文字列の配列で、全部は空でない（止まった記録の申告は除く）（validate の一部）"""
     dec = require_dict(rec["decisions"], f"{path}: 'decisions'")
     for k in ("decide_now", "poc", "human_only"):
         require_str_list(dec.get(k), f"{path}: decisions.{k}")
     if not any(dec[k] for k in ("decide_now", "poc", "human_only")) and "decisions" not in gaps:
         fail(f"{path}: decisions が全部空——3 分類に仕分けろ（P5）")
+
+
+def validate(rec, path):
+    # 型を見るのは診断メッセージを具体的にするため（保証は末尾の境界。冒頭 docstring 参照）。
+    require_record(rec, path, REQUIRED)
+    # 結末を先に見る——未決の記録（走っている run を途中で仕上げた）は他のフィールドも作りかけなので、後ろの検査で落ちると
+    # 『記録が壊れている』に見える。止まった記録でだけ受ける規則（stopped_gaps・not_run）もこの値を読む
+    conv = require_dict(rec["convergence"], f"{path}: 'convergence'")
+    if conv.get("outcome") is None:
+        fail(f"{path}: convergence.outcome が未決（run が終わっていない——止めるか収束してから仕上げよ）")
+    if conv.get("outcome") not in OUTCOMES:
+        fail(f"{path}: convergence.outcome が不正（{'/'.join(OUTCOMES)}）")
+    gaps = stopped_gaps(rec, path)
+
+    if not ("question" in gaps and rec["question"] == ""):
+        require_str(rec, "question", path)
+    check_thickness(rec, path, "/".join(THICKNESS))
+    _check_constraints(rec, path, gaps)
+    ids, load_bearing_count = _check_claims(rec, path, gaps)
+    _check_corrections(rec, path)
+    check_lists(rec, path, (("terms", ("term", "definition")), ("numbers", ("value", "source"))))
+    check_convergence(conv, path, OUTCOMES)   # 結末は上で先に見てある（ここでの結末の検査は必ず通る）
+    _check_gates(rec, path, conv)
+    check_sampling(rec["sampling"], path, "sampled_ids", ids, "主張 id")
+    _check_process(rec, path, gaps, ids, load_bearing_count)
+    _check_decisions(rec, path, gaps)
 
 
 def blockers(rec):

@@ -50,19 +50,8 @@ def validate_carry(entry, rec, path, what):
         fail(f"{path}: {what} の from_round（{fr}）が今ラウンド（{rec['round']}）より前でない")
 
 
-def validate(rec, path, hint=None):
-    if not isinstance(rec, dict):
-        fail(f"{path}: 記録の最上位が object でない")
-    for key in ("base", "round", "materials", "units", "reviews", "questions"):
-        if key not in rec:
-            extra = "（問いの台帳。人に聞く候補が無いなら空の配列を書け）" if key == "questions" else ""
-            fail(f"{path}: 必須のフィールド '{key}' が無い{extra}"
-                 + (f"。旧世代の記録ならフィールドを足せ。{hint}" if hint else ""))
-    require_round(rec, path)
-    require_dict(rec["materials"], f"{path}: 'materials'")
-    require_list(rec["units"], f"{path}: 'units'")
-    require_dict(rec["reviews"], f"{path}: 'reviews'")
-    require_list(rec["questions"], f"{path}: 'questions'", "（人に聞く候補が無いなら空の配列）")
+def _check_scalars(rec, path):
+    """規模指標（任意のフィールド）: 在るなら object で、値が数（validate の一部）"""
     # `scalars` は任意のフィールドだが、**在るなら object**（無いと `"scalars": null` が「想定外の例外」
     # になり、書き手に何を直せばよいかが伝わらない）。
     if "scalars" in rec:
@@ -75,6 +64,9 @@ def validate(rec, path, hint=None):
             if not isinstance(v, (int, float)) or isinstance(v, bool):
                 fail(f"{path}: scalar '{k}' が数でない: {v!r}（規模指標は R1 が増分を見る）")
 
+
+def _check_materials(rec, path):
+    """素材: 全素材に明示返答があり、状態ごとに要るフィールドと持ち越しの周（validate の一部）"""
     for name in MATERIALS:
         m = rec["materials"].get(name)
         if not isinstance(m, dict):
@@ -89,6 +81,9 @@ def validate(rec, path, hint=None):
         if status == "carried_over":
             validate_carry(m, rec, path, f"素材 '{name}'")
 
+
+def _check_reviews(rec, path):
+    """R1〜R4: 全部に判定があり、その R に許す値で、状態ごとに要るフィールドと持ち越しの周（validate の一部）"""
     for name in REVIEWS:
         r = rec["reviews"].get(name)
         if not isinstance(r, dict):
@@ -108,6 +103,10 @@ def validate(rec, path, hint=None):
         if status == "carried_over":
             validate_carry(r, rec, path, name)
 
+
+def _check_units(rec, path):
+    """units: key の重複・移った ask_human の案内・知らないフィールド・label と suggest の処置（validate の一部）。
+    key → units の添字を返す（問いの台帳の検査が、出どころのユニットを引くのに使う）"""
     seen_keys = {}
     for i, u in enumerate(rec["units"]):
         require_dict(u, f"{path}: units[{i}]")
@@ -138,7 +137,28 @@ def validate(rec, path, hint=None):
                 fail(f"{path}: units[{i}] は suggest なので disposition が要る")
             if u["disposition"] == "defer" and not u.get("reason"):
                 fail(f"{path}: units[{i}] の defer に構造的理由が無い")
+    return seen_keys
 
+
+def validate(rec, path, hint=None):
+    """1 周の記録の形（最上位の必須フィールド・scalar・素材・R1〜R4・units・問いの台帳）。前の周との突合は validate_against。
+    `hint` は必須のフィールドが無いときの案内に添える（ディレクトリから読んだ記録では、別のレビューの記録が混ざった疑い）"""
+    if not isinstance(rec, dict):
+        fail(f"{path}: 記録の最上位が object でない")
+    for key in ("base", "round", "materials", "units", "reviews", "questions"):
+        if key not in rec:
+            extra = "（問いの台帳。人に聞く候補が無いなら空の配列を書け）" if key == "questions" else ""
+            fail(f"{path}: 必須のフィールド '{key}' が無い{extra}"
+                 + (f"。旧世代の記録ならフィールドを足せ。{hint}" if hint else ""))
+    require_round(rec, path)
+    require_dict(rec["materials"], f"{path}: 'materials'")
+    require_list(rec["units"], f"{path}: 'units'")
+    require_dict(rec["reviews"], f"{path}: 'reviews'")
+    require_list(rec["questions"], f"{path}: 'questions'", "（人に聞く候補が無いなら空の配列）")
+    _check_scalars(rec, path)
+    _check_materials(rec, path)
+    _check_reviews(rec, path)
+    seen_keys = _check_units(rec, path)
     validate_questions(rec, path, seen_keys)
 
 
@@ -156,72 +176,90 @@ def validate_questions(rec, path, unit_index):
         if q["key"] in seen:
             fail(f"{where} の key が重複: {q['key']}（突合の識別子なので 1 ラウンドに 1 つ）")
         seen.add(q["key"])
-        unknown = sorted(set(q) - set(QUESTION_FIELDS))
-        if unknown:
-            fail(f"{where} に知らないフィールドが在る: {', '.join(unknown)}"
-                 f"（書けるのは {'/'.join(QUESTION_FIELDS)}。綴り違いは黙って無効になる）")
-        kind = q.get("kind")
-        if kind not in QUESTION_KINDS:
-            fail(f"{where} の kind が不正: {kind!r}（{'/'.join(QUESTION_KINDS)}）")
-        status = q.get("status")
-        if status not in QUESTION_STATUS:
-            fail(f"{where} の status が不正: {status!r}（{'/'.join(QUESTION_STATUS)}）")
-        domain, extra_fields = QUESTION_KINDS[kind].domain, QUESTION_KINDS[kind].fields
-        require_fields(q, ("reason",) + extra_fields + QUESTION_STATUS[status], where,
-                       "きっかけ・根拠を書け", f"kind={kind} / status={status}")
-        if kind == "fork":
-            opts = q["options"]
-            if (
-                not isinstance(opts, list)
-                or len(opts) < 2
-                or not all(isinstance(o, str) and o for o in opts)
-            ):
-                fail(f"{where} の options は選択肢 2 つ以上の配列（各項に帰結まで書け）")
-        deps = q.get("depends", [])
-        if not isinstance(deps, list) or not all(isinstance(d, str) and d for d in deps):
-            fail(f"{where} の depends は、この答え待ちで手を止めるユニットの key の配列")
-        origin = q.get("origin")
-        for msg in settled_state_errors(q, rec["units"]):
-            fail(f"{where}: {msg}")
-        # **開き禁止は域の分岐の外に置く。** `NO_OPEN_ORIGIN` の 2 種類はどちらも域が unit なので
-        # 中に置いても今は等価だが、非 unit 域の種類をこの表に足した瞬間にチェックが黙って外れる
-        # （`depends` は域に依らずユニットの key なので、その種類でも開いたユニットを指せる）。
-        # 「表に足して書き忘れたら落ちる」という当のファイルの規律の、例外になっていた。
-        if status in ASKING and kind in NO_OPEN_ORIGIN:
-            for _, _domain, k in targets(q):
-                if k in unit_index and is_open(rec["units"][unit_index[k]]):
-                    fail(
-                        f"{where}: {kind} の origin / depends が [block] / do-now: {k}"
-                        "（人に聞く前に直す義務が消える。defer にして構造的理由を書け）"
-                    )
-        if domain == "unit":
-            if not origin:
-                fail(f"{where} は kind={kind} なので origin（units の key）が要る")
-        elif domain == "material":
-            if origin not in MATERIALS:
-                fail(f"{where} は kind={kind} なので origin は素材名: {origin!r}")
-            if origin_not_awaiting(q, rec["materials"]):
+        _check_question_fields(q, where)
+        _check_question_origin(rec, q, where, unit_index)
+    _check_waits_listed(rec, path)
+
+
+def _check_question_fields(q, where):
+    """1 件の問いのフィールド: 知らないフィールド・種類と状態の値・種類と状態ごとに要るフィールド・fork の選択肢・depends の形"""
+    unknown = sorted(set(q) - set(QUESTION_FIELDS))
+    if unknown:
+        fail(f"{where} に知らないフィールドが在る: {', '.join(unknown)}"
+             f"（書けるのは {'/'.join(QUESTION_FIELDS)}。綴り違いは黙って無効になる）")
+    kind = q.get("kind")
+    if kind not in QUESTION_KINDS:
+        fail(f"{where} の kind が不正: {kind!r}（{'/'.join(QUESTION_KINDS)}）")
+    status = q.get("status")
+    if status not in QUESTION_STATUS:
+        fail(f"{where} の status が不正: {status!r}（{'/'.join(QUESTION_STATUS)}）")
+    extra_fields = QUESTION_KINDS[kind].fields
+    require_fields(q, ("reason",) + extra_fields + QUESTION_STATUS[status], where,
+                   "きっかけ・根拠を書け", f"kind={kind} / status={status}")
+    if kind == "fork":
+        opts = q["options"]
+        if (
+            not isinstance(opts, list)
+            or len(opts) < 2
+            or not all(isinstance(o, str) and o for o in opts)
+        ):
+            fail(f"{where} の options は選択肢 2 つ以上の配列（各項に帰結まで書け）")
+    deps = q.get("depends", [])
+    if not isinstance(deps, list) or not all(isinstance(d, str) and d for d in deps):
+        fail(f"{where} の depends は、この答え待ちで手を止めるユニットの key の配列")
+
+
+def _check_question_origin(rec, q, where, unit_index):
+    """1 件の問いの出どころ: 決着の状態と出どころの食い違い・開いたユニットを指せない種類・種類の域ごとの origin の実在と状態。
+    種類と状態の値は _check_question_fields が先に確かめてある"""
+    kind, status = q["kind"], q["status"]
+    domain = QUESTION_KINDS[kind].domain
+    origin = q.get("origin")
+    for msg in settled_state_errors(q, rec["units"]):
+        fail(f"{where}: {msg}")
+    # **開き禁止は域の分岐の外に置く。** `NO_OPEN_ORIGIN` の 2 種類はどちらも域が unit なので
+    # 中に置いても今は等価だが、非 unit 域の種類をこの表に足した瞬間にチェックが黙って外れる
+    # （`depends` は域に依らずユニットの key なので、その種類でも開いたユニットを指せる）。
+    # 「表に足して書き忘れたら落ちる」という当のファイルの規律の、例外になっていた。
+    if status in ASKING and kind in NO_OPEN_ORIGIN:
+        for _, _domain, k in targets(q):
+            if k in unit_index and is_open(rec["units"][unit_index[k]]):
                 fail(
-                    f"{where}: awaiting の origin '{origin}' が awaiting_human でない"
-                    "（動かせた・確かめられたなら resolved にして根拠を書け）"
+                    f"{where}: {kind} の origin / depends が [block] / do-now: {k}"
+                    "（人に聞く前に直す義務が消える。defer にして構造的理由を書け）"
                 )
-        elif domain == "review":
-            if origin not in REVIEWS:
-                fail(f"{where} は kind={kind} なので origin は R1〜R4: {origin!r}")
-            want = REVIEW_STATUS_FOR_KIND[kind]
-            if status in ASKING and rec["reviews"][origin]["status"] != want:
-                fail(f"{where}: {kind} の origin {origin} が {want} でない（解けたなら resolved にしろ）")
-        elif domain == "none":
-            # **origin も depends も持てない。** origin だけ塞いでいたとき、同じ紐づけが
-            # depends から通って開いた [block] 全件に帰属が付いた（実測で再現）。
-            if targets(q):
-                fail(
-                    f"{where} は kind={kind} なので origin / depends を持てない（出どころを"
-                    "持たない種類。特定のユニットに紐づけると、帰属と stuck の縛りをそこから外せる）"
-                )
-        else:
-            # 種類を足して域を書き忘れたらここで落ちる（列挙の覆いを人の注意に頼らない）。
-            fail(f"{where}: kind={kind} の origin の域が不正: {domain!r}（{'/'.join(ORIGIN_DOMAINS)}）")
+    if domain == "unit":
+        if not origin:
+            fail(f"{where} は kind={kind} なので origin（units の key）が要る")
+    elif domain == "material":
+        if origin not in MATERIALS:
+            fail(f"{where} は kind={kind} なので origin は素材名: {origin!r}")
+        if origin_not_awaiting(q, rec["materials"]):
+            fail(
+                f"{where}: awaiting の origin '{origin}' が awaiting_human でない"
+                "（動かせた・確かめられたなら resolved にして根拠を書け）"
+            )
+    elif domain == "review":
+        if origin not in REVIEWS:
+            fail(f"{where} は kind={kind} なので origin は R1〜R4: {origin!r}")
+        want = REVIEW_STATUS_FOR_KIND[kind]
+        if status in ASKING and rec["reviews"][origin]["status"] != want:
+            fail(f"{where}: {kind} の origin {origin} が {want} でない（解けたなら resolved にしろ）")
+    elif domain == "none":
+        # **origin も depends も持てない。** origin だけ塞いでいたとき、同じ紐づけが
+        # depends から通って開いた [block] 全件に帰属が付いた（実測で再現）。
+        if targets(q):
+            fail(
+                f"{where} は kind={kind} なので origin / depends を持てない（出どころを"
+                "持たない種類。特定のユニットに紐づけると、帰属と stuck の縛りをそこから外せる）"
+            )
+    else:
+        # 種類を足して域を書き忘れたらここで落ちる（列挙の覆いを人の注意に頼らない）。
+        fail(f"{where}: kind={kind} の origin の域が不正: {domain!r}（{'/'.join(ORIGIN_DOMAINS)}）")
+
+
+def _check_waits_listed(rec, path):
+    """人の起動待ちの素材と、人に諮る R の判定が、未決の問いとして台帳に載っていること"""
     # 載っていないと「聞く時」の判定（帰属）に乗らず、聞かれないまま暴走ガードまで回る。
     # **未決で**数えるのは、resolved を数えると素材が awaiting_human のままでも要求が満たされるから。
     origins = {
@@ -244,14 +282,8 @@ def validate_questions(rec, path, unit_index):
                 )
 
 
-def validate_against(rec, prev, carried=None):
-    """前ラウンドとの突合のうち、記録の不正（2）に倒すもの。"""
-    if prev["base"] != rec["base"]:
-        fail(
-            f"round {rec['round']}: 2 つの記録の base が違う（基準点を動かすな）。"
-            "別のレビューの記録が同じディレクトリに混ざっていないか——"
-            "混ざっているなら消さずに別ディレクトリへ退避してから始めろ"
-        )
+def _check_carry_chain(rec, prev):
+    """持ち越し（carried_over）の連鎖: from_round が前の周の持ち越しと同じか、前の周に見た周の番号か（validate_against の一部）"""
     # 持ち越しの連鎖。from_round は「実際に見たラウンド」なので、前ラウンドも持ち越し
     # なら同じ値、前ラウンドで実際に見たなら前ラウンドの番号。未実施・条件外からは
     # 持ち越せない（持ち越しは判定の流用であって、無かった判定は流用できない）。
@@ -281,6 +313,10 @@ def validate_against(rec, prev, carried=None):
         else:
             fail(f"round {rec['round']}: {what} は前ラウンドが {ps} なので持ち越せない（判定が無い）")
 
+
+def _check_defer_ledger(rec, prev, carried):
+    """defer 台帳を前の周の分まで足し、確定した defer が新しい根拠なしに開き直っていないかを見る（validate_against の一部）。
+    足した台帳を返す"""
     # defer 台帳。**前ラウンドまでに** defer と確定したキーが再び [block] / do-now に
     # 上がるのは、新しい根拠が付いたときだけ（手順書 P4）。根拠のフィールドが無い再出現は、judge が
     # 台帳を渡されていないか無視したかで、記録を直して（judge を台帳つきで回して）出し直す。
@@ -297,7 +333,11 @@ def validate_against(rec, prev, carried=None):
     })
     for msg in reopened_without_evidence(rec["units"], ledger):
         fail(f"round {rec['round']}: {msg}")
+    return ledger
 
+
+def _check_question_ledger(rec, prev):
+    """問いの台帳の連続性（前の周の問いが黙って消えない）と、台帳が動いた周に R1 を持ち越していないか（validate_against の一部）"""
     # 問いの台帳の連続性。黙って落ちるのは「消えた [block]」と同じ形で、聞くはずだった問いが
     # 誰にも聞かれずに終わる。
     for msg in dropped_questions(prev["questions"], rec["questions"]):
@@ -316,6 +356,19 @@ def validate_against(rec, prev, carried=None):
             f"round {rec['round']}: 台帳の未決の問いが前ラウンドから変わったのに R1 が "
             "carried_over（台帳を監査するのは R1 だけ。台帳が動いた周は R1 を走らせろ）"
         )
+
+
+def validate_against(rec, prev, carried=None):
+    """前ラウンドとの突合のうち、記録の不正（2）に倒すもの。"""
+    if prev["base"] != rec["base"]:
+        fail(
+            f"round {rec['round']}: 2 つの記録の base が違う（基準点を動かすな）。"
+            "別のレビューの記録が同じディレクトリに混ざっていないか——"
+            "混ざっているなら消さずに別ディレクトリへ退避してから始めろ"
+        )
+    _check_carry_chain(rec, prev)
+    ledger = _check_defer_ledger(rec, prev, carried)
+    _check_question_ledger(rec, prev)
     return ledger
 
 
@@ -368,8 +421,8 @@ def stuck_unlisted(rounds):
     return out
 
 
-def load_dir(path):
-    """`round-<N>.json` を番号順に全部読む。**入口をこれ 1 つにした理由は review-record.py の冒頭 docstring。**"""
+def _round_files(path):
+    """ディレクトリの中の `round-<N>.json` を 番号 → パス で返す。記録の名前でないファイル・0 番・同じ番号の別名・1 つも無いのは落とす（load_dir の一部）"""
     found = {}
     for name in sorted(os.listdir(path)):
         # 受理は厳しく: `\d` は Unicode の桁（`round-\u0661.json` 等）を拾い `int()` も
@@ -389,7 +442,7 @@ def load_dir(path):
                      "なる。記録でないファイルをこのディレクトリに置くな")
             continue
         n = int(m.group(1))
-        # 0 番は下の range(1, ...) から外れ、読まれも検証もされずに捨てられる。
+        # 0 番は load_dir の range(1, ...) から外れ、読まれも検証もされずに捨てられる。
         # 連番の穴は落とすのに 0 番だけ黙って消えるのは、同じ形の取りこぼし。
         if n < 1:
             fail(f"{path}: {name} は 1 から始まる番号でない（round-1.json から始めろ）")
@@ -400,6 +453,12 @@ def load_dir(path):
         found[n] = os.path.join(path, name)
     if not found:
         fail(f"{path}: round-<N>.json が 1 つも無い")
+    return found
+
+
+def load_dir(path):
+    """`round-<N>.json` を番号順に全部読む。**入口をこれ 1 つにした理由は review-record.py の冒頭 docstring。**"""
+    found = _round_files(path)
     rounds = []
     for n in range(1, max(found) + 1):
         if n not in found:
@@ -413,3 +472,29 @@ def load_dir(path):
             fail(f"{found[n]}: 'round' が {rec['round']}——ファイル名の番号と違う")
         rounds.append(rec)
     return rounds
+
+
+def check_across_rounds(rounds):
+    """隣り合う全ての周の組で突合し（持ち越しの連鎖・defer 台帳・問いの台帳）、全周の defer 台帳を返す。
+    出どころの実在（question_origins_exist）は台帳が要るので、周ごとに足した台帳で見る"""
+    ledger = {}
+    # 連鎖と台帳は隣り合う全ての組で突合する（履歴の途中で壊れていても最新だけ見ると通る）。
+    # 台帳は**代入でなく累積**する。組ごとに置き換えると隣の 1 ラウンドしか残らず、
+    # 1 ラウンド記録から落とすだけで再審の縛りが消える（手順書は全ラウンドの和と書いている）。
+    question_origins_exist(rounds[0], ledger)
+    for a, b in zip(rounds, rounds[1:]):
+        ledger = validate_against(b, a, ledger)
+        question_origins_exist(b, ledger)
+    return ledger
+
+
+def require_stuck_listed(rounds):
+    """stuck（同じ [block] が 3 周続いた）なのに問いの台帳に無いキーが在れば落とす。入口は履歴を出した後に呼ぶ"""
+    # **落とすのは、直すのに要るものを出し切ってから。** 他の exit 2 の経路は印字より前に在るが、
+    # この 1 本だけは「どのキーが 3 周続いたか」を履歴で見ないと直しようがない。印字の前に
+    # 落としていたとき、この 1 行以外の診断が何も出なかった。
+    for n, k in stuck_unlisted(rounds):
+        fail(
+            f"round {n}: 同じ [block] が 3 ラウンドの記録に続けて在る（2 ラウンド連続の残存＝stuck）のに"
+            f"問いの台帳に無い: {k}（処方の誤りか設計の問題かを judge に振り分けさせ、stuck か fork として載せろ）"
+        )

@@ -99,13 +99,8 @@ REQUIRED = (
 )
 
 
-def validate(rec, path):
-    # 型を見るのは診断メッセージを具体的にするため（保証は末尾の境界。冒頭 docstring 参照）。
-    require_record(rec, path, REQUIRED)
-
-    require_str(rec, "area", path)
-    check_thickness(rec, path, choices(THICKNESS))
-
+def _check_scouts(rec, path):
+    """scout の返答と「見ていない範囲」の突合（validate の一部）"""
     # 返答の突合。返答を欠いた scout の面積は「見ていない範囲」に載っていなければ
     # ならない——欠落を「見つからなかった」と読む誤りを等式で塞ぐ。
     if not isinstance(rec["scouts"], list) or not rec["scouts"]:
@@ -123,6 +118,10 @@ def validate(rec, path):
                 "「見ていない範囲」に載っていない——欠落を「見つからなかった」と読むな"
             )
 
+
+def _check_nodes(rec, path):
+    """ノード: キーの重複・高さ・判定ごとに要るフィールド・確度・重さ・採用候補の検証計画と固定化案・親の実在（validate の一部）。
+    キーの集合・増し掛けの対象の数・採用候補の数を返す（一撃・消化の三分類・抜き取り・process の検査が読む）"""
     require_list(rec["nodes"], f"{path}: 'nodes'")
     keys = set()
     escalation_targets = 0
@@ -159,7 +158,11 @@ def validate(rec, path):
         parent = n.get("parent")
         if parent is not None and parent not in keys:
             fail(f"{path}: ノード '{n['key']}' の parent '{parent}' が nodes に無い")
+    return keys, escalation_targets, adoptable
 
+
+def _check_oneshot(rec, path, keys):
+    """一撃: 選定の記録か「該当なし+理由」で、選んだノードが推奨・条件付きで、票が 3 つ（validate の一部）"""
     one = rec["oneshot"]
     if not_applicable(one):
         pass
@@ -180,6 +183,9 @@ def validate(rec, path):
     else:
         fail(f"{path}: 'oneshot' は選定の記録か「該当なし+理由」のどちらかの形")
 
+
+def _check_triage(rec, path, adoptable):
+    """消化の三分類: 各分類が文字列の配列で、採用候補があるなら全部は空でない（validate の一部）"""
     tri = require_dict(rec["triage"], f"{path}: 'triage'")
     for k in ("discretion", "verification_decides", "human_only"):
         require_str_list(tri.get(k), f"{path}: triage.{k}")
@@ -188,13 +194,9 @@ def validate(rec, path):
     ):
         fail(f"{path}: 採用候補が {adoptable} 件あるのに消化の三分類が全部空")
 
-    check_lists(rec, path, (
-        ("ledger_candidates", ("claim", "reason", "revisit", "evidence")),
-        ("out_of_scope", ("finding",)),
-    ))
 
-    check_sampling(rec["sampling"], path, "sampled_keys", keys, "ノード")
-
+def _check_gates(rec, path):
+    """ゲート 3 つ: 厚みの段ごとに省略を受けるかと、走ったゲートの形（validate の一部）"""
     gates = require_dict(rec["gates"], f"{path}: 'gates'")
     for g in ("cartographer_comparison", "cold_reader", "rederiver_comparison"):
         if g not in gates:
@@ -210,8 +212,9 @@ def validate(rec, path):
             continue
         check_gate(g, v, path)
 
-    check_convergence(require_dict(rec["convergence"], f"{path}: 'convergence'"), path, OUTCOMES)
 
+def _check_mod_check(rec, path):
+    """変更禁止の機械確認の状態と、clean でないときの注記（validate の一部）"""
     # 変更禁止の機械確認は必須フィールド——確認せずに「変更していない」と書かせない。
     mc = rec["mod_check"]
     if not isinstance(mc, dict) or mc.get("status") not in ("clean", "restored", "unavailable"):
@@ -219,6 +222,9 @@ def validate(rec, path):
     if mc["status"] != "clean":
         require_str(mc, "note", f"{path}: mod_check（status={mc['status']}）")
 
+
+def _check_process(rec, path, escalation_targets):
+    """process: 引き直しの数と、増し掛けの対象ゼロの理由（validate の一部）"""
     proc = require_dict(rec["process"], f"{path}: 'process'")
     require_int(proc, "rerolls", f"{path}: process")
     # 増し掛け（独立 3 票）の対象ゼロは「その旨と重さの根拠」の明示が要る——
@@ -228,10 +234,35 @@ def validate(rec, path):
     elif proc.get("escalation_zero_reason"):
         fail(f"{path}: 増し掛けの対象があるのに escalation_zero_reason がある（申告の腐り）")
 
+
+def _check_rescan(rec, path):
+    """再走査の手引き: 被覆の指定とツールの一覧（validate の一部）"""
     # 再走査の手引き——候補は腐るが被覆の指定は腐らない。報告を捨てても掘り直せる形。
     rs = require_dict(rec["rescan"], f"{path}: 'rescan'")
     require_str(rs, "coverage", f"{path}: rescan（面積×レンズ×層の指定）")
     require_str_list(rs.get("instruments"), f"{path}: rescan.instruments")
+
+
+def validate(rec, path):
+    # 型を見るのは診断メッセージを具体的にするため（保証は末尾の境界。冒頭 docstring 参照）。
+    require_record(rec, path, REQUIRED)
+
+    require_str(rec, "area", path)
+    check_thickness(rec, path, choices(THICKNESS))
+    _check_scouts(rec, path)
+    keys, escalation_targets, adoptable = _check_nodes(rec, path)
+    _check_oneshot(rec, path, keys)
+    _check_triage(rec, path, adoptable)
+    check_lists(rec, path, (
+        ("ledger_candidates", ("claim", "reason", "revisit", "evidence")),
+        ("out_of_scope", ("finding",)),
+    ))
+    check_sampling(rec["sampling"], path, "sampled_keys", keys, "ノード")
+    _check_gates(rec, path)
+    check_convergence(require_dict(rec["convergence"], f"{path}: 'convergence'"), path, OUTCOMES)
+    _check_mod_check(rec, path)
+    _check_process(rec, path, escalation_targets)
+    _check_rescan(rec, path)
 
 
 def blockers(rec):

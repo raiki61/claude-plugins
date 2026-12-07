@@ -163,6 +163,15 @@ def print_list(header, lines, item=lambda s: f"  - {s}", limit=None, rest=""):
         if len(lines) > len(shown):
             print(item(f"ほか {len(lines) - len(shown)} 件（{rest}）"))
 
+def exit_on_blockers(found, heading, path):
+    """阻害要因 `found` が在れば、見出し（`heading` に件数を付ける）と BLOCKERS_SHOWN 件までの項目を出して 1 で終わる。
+    無ければ何もしない。`path` は全部が在る記録の在り処（切った項目の行に書く）。review-record.py は帰属と「聞く時」を
+    添えるので、これを使わず review_report.print_blockers が同じ上限で出す"""
+    if found:
+        print_list(f"{heading} {len(found)} 件:", found, limit=BLOCKERS_SHOWN,
+                   rest=f"全部は記録 {path} に在る。出した分を直して打ち直すと次が出る")
+        sys.exit(1)
+
 def require_dict(v, what, note=""):
     if not isinstance(v, dict):
         fail(f"{what} が object でない{note}")
@@ -274,11 +283,7 @@ def publish_main(doc, validate, blockers, unsettled, closing):
     rec = load(sys.argv[1])
     validate(rec, sys.argv[1])
 
-    found = blockers(rec)
-    if found:
-        print_list(f"発行を妨げるもの {len(found)} 件:", found, limit=BLOCKERS_SHOWN,
-                   rest=f"全部は記録 {sys.argv[1]} に在る。出した分を直して打ち直すと次が出る")
-        sys.exit(1)
+    exit_on_blockers(blockers(rec), "発行を妨げるもの", sys.argv[1])
     if rec["convergence"]["outcome"] == "stopped":
         print(
             f"停止（{unsettled}）の申告つきで発行できる: {rec['convergence']['stopped_reason']}——"

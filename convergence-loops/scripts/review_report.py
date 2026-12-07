@@ -5,7 +5,7 @@
 持ち越しと scalar の一覧・履歴（`history`）・阻害要因と「聞く時」の印字（`print_blockers`。止める訳のキーを返す）。
 記録の不正（2）に倒すのは review_checks.py。値の表と述語は review_rules.py が正本で、ここは読むだけ。
 """
-from record_common import BLOCKERS_SHOWN
+from record_common import BLOCKERS_SHOWN, print_list
 from review_rules import (
     ASKING, DECIDED_STATUS, MATERIALS, QUESTION_STATUS, REVIEW_STATUS, REVIEW_TO_HUMAN, REVIEWS, STATUS, is_open, targets,
 )
@@ -36,13 +36,19 @@ def bullet(s):
     return "  - " + "\n    ".join(str(s).splitlines() or [""])
 
 
-def _row(msg, target, asked, fresh, note_fresh):
+# 今ラウンドに立った問いの出どころには、帰属でなくこの印を付ける。**印が要るのは、
+# 問いが付いているのに「仕事」に数えられている理由が、これが無いと読み手に見えないから。**
+# 肯定の文言なので、「立った周には聞かない」が効いていることを検査で positive に確かめられる。
+NOTE_FRESH = "（今ラウンドに立った問い——再審は次の周）"
+
+
+def _row(msg, target, asked, fresh):
     """阻害要因の 1 行を (本文, 帰属) にする。`target` は `(域, 値)` の組で、**平坦な文字列に
     しない**——unit の key がリテラル `"R2"` や素材名だと、別の域の問いがその行を掴む。
     帰属しないが今ラウンドの問いが指しているものには、なぜ「仕事」のままなのかを本文に添える。"""
     if target in asked:
         return (msg, True)
-    return (msg + note_fresh if target in fresh else msg, False)
+    return (msg + NOTE_FRESH if target in fresh else msg, False)
 
 
 def blockers(rec, prev=None, ledger=None, prev_blocks=None):
@@ -60,8 +66,18 @@ def blockers(rec, prev=None, ledger=None, prev_blocks=None):
 
     prev を渡すと **[block] の行に** 過去ラウンド比の注記（新規 / 残存）を、台帳に在るキーには
     （既受容の再審）を添える。prev_blocks は「過去に [block] だったキー」の集合（全ラウンドの和）。"""
-    out = []
     ledger = ledger or {}
+    prev_blocks = prev_blocks or set()
+    asked, fresh = _attribution(rec, prev)
+    out = _material_rows(rec, asked, fresh) + _empty_units_rows(rec) + _unit_rows(rec, prev, ledger, prev_blocks, asked, fresh) \
+        + _review_rows(rec, asked, fresh)
+    if not out:
+        out = _skipped_pr_rows(rec)
+    return out
+
+
+def _attribution(rec, prev):
+    """未決の問いが指す出どころ（(域, 値) の組）を、帰属する物（前の周から持ち越した問い）と今の周に立った物に分けて返す"""
     carried_q = (
         {q["key"] for q in prev["questions"] if q["status"] in ASKING} if prev else set()
     )
@@ -71,19 +87,23 @@ def blockers(rec, prev=None, ledger=None, prev_blocks=None):
             continue
         where = asked if q["key"] in carried_q else fresh
         where.update((domain, k) for _, domain, k in targets(q))
-    # 今ラウンドに立った問いの出どころには、帰属でなくこの印を付ける。**印が要るのは、
-    # 問いが付いているのに「仕事」に数えられている理由が、これが無いと読み手に見えないから。**
-    # 肯定の文言なので、「立った周には聞かない」が効いていることを検査で positive に確かめられる。
-    note_fresh = "（今ラウンドに立った問い——再審は次の周）"
-    prev_blocks = prev_blocks or set()
+    return asked, fresh
 
+
+def _material_rows(rec, asked, fresh):
+    """止めている素材（未実施・人の起動待ち）の行"""
+    out = []
     for name in MATERIALS:
         m = rec["materials"][name]
         if STATUS[m["status"]].blocks:
             label = "人の起動待ち" if m["status"] == "awaiting_human" else "未実施"
             out.append(_row(f"素材 '{name}' が{label}: {m['reason']}",
-                            ("material", name), asked, fresh, note_fresh))
+                            ("material", name), asked, fresh))
+    return out
 
+
+def _empty_units_rows(rec):
+    """素材に found が在るのに units が空のときの行"""
     # 「見つけた」と書いた素材が 1 つでも在るのに units が空なら、judge が根本ユニットに
     # 落としていないか、落とした結果が記録に載っていない。中身は解釈しないが、
     # 「正直に見つけたと書いたのに 1 件も挙げていない」という形だけは数えられる。
@@ -95,12 +115,17 @@ def blockers(rec, prev=None, ledger=None, prev_blocks=None):
     if not rec["units"]:
         got = [n for n in MATERIALS if rec["materials"][n]["status"] == "found"]
         if got:
-            out.append((
+            return [(
                 f"素材が found なのに units が空: {', '.join(got)}"
                 "（見つけたものを根本ユニットに落としたか確かめろ）",
                 False,
-            ))
+            )]
+    return []
 
+
+def _unit_rows(rec, prev, ledger, prev_blocks, asked, fresh):
+    """開いたユニット（[block] と do-now）の行。前の周が在れば、新規・残存・既受容の再審の注記を添える"""
+    out = []
     for u in rec["units"]:
         if not is_open(u):
             continue
@@ -116,8 +141,13 @@ def blockers(rec, prev=None, ledger=None, prev_blocks=None):
                 note = "（残存——過去のラウンドにも在った）"
             elif u["label"] == "block":
                 note = "（新規）"
-        out.append(_row(f"{head}{note}: {u['key']}", ("unit", u["key"]), asked, fresh, note_fresh))
+        out.append(_row(f"{head}{note}: {u['key']}", ("unit", u["key"]), asked, fresh))
+    return out
 
+
+def _review_rows(rec, asked, fresh):
+    """止めている R の判定の行（人に諮る値は見出しを分け、帰属を付ける）"""
+    out = []
     for name in REVIEWS:
         r = rec["reviews"][name]
         if not REVIEW_STATUS[r["status"]].blocks:
@@ -127,20 +157,24 @@ def blockers(rec, prev=None, ledger=None, prev_blocks=None):
         else:
             out.append(_row(
                 f"{name} が {r['status']}（収束を宣言せずユーザーに諮れ）: {r['reason']}",
-                ("review", name), asked, fresh, note_fresh,
+                ("review", name), asked, fresh,
             ))
+    return out
 
+
+def _skipped_pr_rows(rec):
+    """ほかに阻害要因が無いのに R3 / R4 が not_applicable の行（P-R を飛ばした）"""
+    out = []
     # R3 / R4 の not_applicable は「P-R に到達していない」の意味なので、到達を妨げる
     # 阻害要因が他に無いなら、P-R を飛ばしたことになる。
-    if not out:
-        for name in REVIEWS:
-            r = rec["reviews"][name]
-            if r["status"] == "not_applicable":
-                out.append((
-                    f"{name} が not_applicable だが、P-R への到達を妨げる阻害要因が記録に無い"
-                    f"（[block] 0・素材の未実施 0 なら P-R を実行しろ）: {r['reason']}",
-                    False,
-                ))
+    for name in REVIEWS:
+        r = rec["reviews"][name]
+        if r["status"] == "not_applicable":
+            out.append((
+                f"{name} が not_applicable だが、P-R への到達を妨げる阻害要因が記録に無い"
+                f"（[block] 0・素材の未実施 0 なら P-R を実行しろ）: {r['reason']}",
+                False,
+            ))
     return out
 
 
@@ -226,7 +260,15 @@ def history(rounds, where="記録のディレクトリ"):
     キーの推移は `_trim_solved` で絞り、省いた件数と、全部の推移の在り処（`where` の round-<N>.json）を書く。"""
     if len(rounds) < 2:
         return []
-    out = []
+    n = rounds[-1]["round"]
+    rest = f"今ラウンドの記録に無く、消えてから戻っていない物のうち、消えたのが古い物。全部の推移は {where} の round-<N>.json に在る"
+    keys = _unit_states(rounds)
+    qkeys = _question_states(rounds)
+    return _unit_history(keys, n, rest) + _question_history(qkeys, n, rest) + _count_rows(rounds, qkeys) + _scalar_rows(rounds)
+
+
+def _unit_states(rounds):
+    """ユニットの key → {周: 状態（label。suggest は処置を添える）}"""
     keys = {}
     for rec in rounds:
         for u in rec["units"]:
@@ -234,8 +276,21 @@ def history(rounds, where="記録のディレクトリ"):
             if u["label"] == "suggest":
                 state += "/" + u["disposition"]
             keys.setdefault(u["key"], {})[rec["round"]] = state
-    n = rounds[-1]["round"]
-    rest = f"今ラウンドの記録に無く、消えてから戻っていない物のうち、消えたのが古い物。全部の推移は {where} の round-<N>.json に在る"
+    return keys
+
+
+def _question_states(rounds):
+    """問いの key → {周: 状態(種類)}"""
+    qkeys = {}
+    for rec in rounds:
+        for q in rec["questions"]:
+            qkeys.setdefault(q["key"], {})[rec["round"]] = f"{q['status']}({q['kind']})"
+    return qkeys
+
+
+def _unit_history(keys, n, rest):
+    """ユニットの key ごとの推移の行（消えて戻った回数を添える）と、省いた件数の行"""
+    out = []
     shown, cut = _trim_solved(keys, n)
     for key in shown:
         by_round = keys[key]
@@ -245,15 +300,23 @@ def history(rounds, where="記録のディレクトリ"):
         out.append(f"{key}\n      {timeline(by_round, n)}{note}")
     if cut:
         out.append(f"ほか {cut} 件のキー（{rest}）")
-    qkeys = {}
-    for rec in rounds:
-        for q in rec["questions"]:
-            qkeys.setdefault(q["key"], {})[rec["round"]] = f"{q['status']}({q['kind']})"
+    return out
+
+
+def _question_history(qkeys, n, rest):
+    """問いの key ごとの推移の行と、省いた件数の行"""
+    out = []
     shown, cut = _trim_solved(qkeys, n)
     for key in shown:
         out.append(f"問い: {key}\n      {timeline(qkeys[key], n)}")
     if cut:
         out.append(f"ほか {cut} 件の問い（{rest}）")
+    return out
+
+
+def _count_rows(rounds, qkeys):
+    """周ごとの要対応の件数と、問いの台帳の件数（保留・人へ・ループが決めた）の行"""
+    out = []
     open_counts = [sum(1 for u in r["units"] if is_open(u)) for r in rounds]
     out.append("要対応（[block]＋do-now）の件数: " + " → ".join(map(str, open_counts)))
     if qkeys:
@@ -269,6 +332,12 @@ def history(rounds, where="記録のディレクトリ"):
             )
             for r in rounds
         ))
+    return out
+
+
+def _scalar_rows(rounds):
+    """scalar ごとの周の推移の行"""
+    out = []
     for name in sorted({k for r in rounds for k in r.get("scalars", {})}):
         vals = [r.get("scalars", {}).get(name) for r in rounds]
         out.append(f"scalar '{name}': " + " → ".join("—" if v is None else str(v) for v in vals))
@@ -335,3 +404,58 @@ def print_blockers(found, accounting, rec, where="記録のディレクトリ"):
             print(f"保留の問いに帰属する阻害要因 {waiting} 件は聞くのを待て——"
                   f"帰属しない {work} 件を先に直せ（聞くのはまだ）。")
     return stop
+
+
+def print_context(rounds, where):
+    """判定の前に出す、判断の材料の一覧: 増えた scalar・持ち越し・今の周の問いの台帳・全周の履歴"""
+    rec = rounds[-1]
+    prev = rounds[-2] if len(rounds) > 1 else None
+    print_list("増えた scalar（阻害要因ではない。相殺する削除があるか R1 に見せろ）:", scalar_changes(rec, prev), bullet)
+    print_list("持ち越し（機械は中身を見ない。古いものほど、見直す理由が無いかを疑え）:", carry_summary(rec), bullet)
+
+    if rec["questions"]:
+        print("問いの台帳（人に聞く候補。載せた周には聞かない——次の周の judge が再審する。"
+              "目的の内側でないかは R1 が監査）:")
+        for q in rec["questions"]:
+            tag = {"held": "未決", "escalate": "人へ", "decided": "ループが決めた（欠陥は残存）",
+                   "resolved": "ループが決めた"}[q["status"]]
+            tail = q["reason"] if q["status"] in ASKING else q["resolution"]
+            print(bullet(f"[{tag}] {q['kind']}: {q['key']} — {tail}"))
+
+    # `if rounds:` は書かない——`load_dir` が空なら fail するので恒真だった。
+    print_list(f"履歴（round 1〜{rec['round']}。P2 の judge に渡せ。機械は解釈しない）:", history(rounds, where), bullet)
+
+
+def past_block_keys(rounds):
+    """今の周より前のどれかの周で [block] だったキー（全周の和）"""
+    return {
+        u["key"] for r in rounds[:-1] for u in r["units"] if u["label"] == "block"
+    }
+
+
+def print_gone_keys(rec, prev, ledger, prev_blocks):
+    """前の周まで在って、今の周の記録に無いキー（defer と、過去の [block]）。機械は数えない"""
+    if prev is None:
+        return
+    here = {u["key"] for u in rec["units"]}
+    print_list("前ラウンドの defer で今ラウンドの記録に無いキー（台帳には残る。最終報告に載せろ）:",
+               [k for k in ledger if k not in here], bullet)
+    # **機械はこれを数えない**——一覧は判定でなく P2 の judge への入力である（数えられない
+    # 理由の 2 通りの検討は手順書 P2「履歴との突合」が持つ。ここに写すと片方が腐る）。
+    print_list("過去のラウンドの [block] で今ラウンドの記録に無いキー"
+               "（直ったのか、記録から落ちたのかは機械には見えない。P2「履歴との突合」でルーターに掛けろ）:",
+               [k for k in sorted(prev_blocks) if k not in here], bullet)
+
+
+def print_open_questions(rec):
+    """台帳に未決の問いが残っていれば、その件数を言う（阻害要因の有無に依らない）"""
+    # 台帳に未決が残っていれば、人が決めることは残っている。**exit 0 と exit 1 の両方で言う**
+    # ——「聞く時」の 3 分岐は帰属する阻害が在るときにしか通らないので、`thrash` / `split` /
+    # `rule` のように出どころで手を止めない問いだけが残る周も、阻害要因が 0 の周も、台帳が
+    # 黙ったまま終わっていた（同梱の雛形 3 周がまさにその形だった）。数え直しを片側にだけ
+    # 置くと、同じ非対称がそのまま戻る。
+    open_q = [q for q in rec["questions"] if q["status"] in ASKING]
+    if open_q:
+        to_human = sum(1 for q in open_q if q["status"] == "escalate")
+        print(f"台帳に未決の問いが {len(open_q)} 件（うち人へ {to_human} 件）——"
+              "阻害要因の有無に依らず、最終報告の冒頭に載せろ。")
