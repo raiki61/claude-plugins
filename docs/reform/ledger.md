@@ -974,9 +974,9 @@ compact（会話の文脈を要約に縮める操作）の計画 works-dispatch/
 - 数え方は上と同じ。作業場ができた時刻は、作業場の git dir（`<clone>/.git/worktrees/<名前>`）の commondir の更新時刻で見た（commondir は作業場を作るときに 1 度だけ書かれ、後で書き換わらない）。直しの版が入った 12-06 13:02:25 より後に作られた物を数え、この機械の works-dispatch はその後ずっと直しを含む版（今は 2064a06a。b3062b64 を含む）。直しは部署の作業場と PR の作業場の両方を用意するときに効く作り（commit b3062b64 の provision.py の prepare と prepare_task が呼ぶ _drop_upstreams）なので、両方を「直しの後に立った作業場」と数えた。
 - claude-plugins: 名前の違う upstream は 0 本。直しの後に立った作業場は 1 つ（work/ask-579876。この部署で、12-08 06:45。upstream は無い）。
 - my_notes: 0 本。直しの後に立った作業場は 1 つ（research/noteapp-agent-hub。受け持ちを預かる役「担当」の部署で、12-08 06:44。upstream は無い）。
-- IL-SW-AI/guided-resolver: 0 本。直しの後に立った作業場は 5 つ（PR の作業場 4 つが 12-07 18:42〜18:43、work/2530-verified-pass-tags が 12-08 06:43）。どれも upstream は同じ名前の origin のブランチで、直しが残す物。
+- IL-SW-AI/guided-resolver: 0 本。直しの後に立った作業場は 5 つ（PR の作業場で、4 つが 12-07 18:42〜18:43、work/2530-verified-pass-tags が 12-08 06:43。どれも `company.role` が無い）。どれも upstream は同じ名前の origin のブランチで、直しが残す物。
 - 12-06 に数えた 5 本（work/ask-048ea5・work/ask-de98cb・work/mn-core-rules・work/ask-ad31db・fix/messages-sources-comment-document-reference）は、ブランチごと消えていた（部署を畳んだときに消えたと見ているが、確かめていない）。なので、直しが既にある upstream を外す所は、この 5 本では確かめられていない。新しく立った作業場で 0 本なのは確かめた。
-- 判定: 新しく立つ作業場には効いた（3 つの clone とも、直しの後に作業場が立ち、名前の違う upstream は 0 本）。既にある upstream を外し直す所は確かめていない。標本は小さく、効いた証拠になるのは部署の作業場 3 つ（claude-plugins 1・my_notes 1・guided-resolver 1）で、guided-resolver の PR の作業場 4 つは直しが無くても同じ名前の upstream になるので、証拠には数えない。works-dispatch の担当へ返す事は無い。リマインダー 20261206-040319-eb0a63 は閉じた。
+- 判定: claude-plugins と my_notes では、新しく立つ部署の作業場に効いた（直しの後に立った部署の作業場 2 つとも upstream が無い）。guided-resolver には直しの後に部署（`company.role` の有る作業場）が立っておらず、立った 5 つは PR の作業場で、直しが無くても同じ名前の upstream になるので証拠に数えない。既にある upstream を外し直す所も確かめていない。なので guided-resolver の分は測り直す（リマインダー 20261206-040319-eb0a63 は閉じ、見る日を 2026-12-15 にしてタスク番号 20261207-214908-104b06 で立て直した）。
 
 ## タスク 690904（2026-12-06、持ち主が部署の会話で直に答えた問いを、その部署が閉じるようになったかを測る。直しはタスク ff033d）
 
