@@ -307,35 +307,46 @@ def report(a, sink=None):
     owner, name, num, local = catchup_fetch.resolve_target(target, a.repo)
     pre_lines = []  # ブランチ名で切り替えた・切り替えなかったの行（見出しに足す）
     if local == "branchname":
-        # 原則 1: 指定があればそこへ切り替えてから追いつく。切り替えられたら this と同じに解く。切り替えられなければ、そのブランチの
-        # PR が有れば PR として（手元のセクションはなし）、なければブランチの tip の commit として出す
-        pre_lines, on = catchup_switch.switch_to_branch(num) if a.switch else (
-            ["ブランチ: --switch を付けていないので切り替えない（今のブランチのまま）"], False)
-        if on:
-            owner, name, num, local = catchup_fetch.resolve_target("this", a.repo)
-        else:
-            url = catchup_fetch.gh_try("pr", "view", num, "--json", "url", "-q", ".url") or ""
-            m = catchup_fetch.URL_RE.match(url.strip())
-            if m:
-                owner, name, num, local = m.group(1), m.group(2), int(m.group(3)), None
-            else:
-                print("\n".join("  " + ln for ln in pre_lines))
-                print()
-                # origin にだけあるブランチは、短い名前では rev-parse が解けない（refs/remotes/origin/ を付けて引く）
-                oid = changemap.commit_oid(num) or changemap.commit_oid(f"refs/remotes/origin/{num}")
-                if not oid:
-                    sys.exit(f"ブランチ {num} の tip の commit が引けない（ローカルにも origin/{num} にもない）")
-                print(catchup_local.render_commit(oid, frame=a.frame, full=a.full))
-                keep(lambda: dict(catchup_page.page_commit(oid), local="\n".join(ln.strip() for ln in pre_lines)))
-                print()
-                print(f"（切り替えていないので、ブランチ {num} の tip の commit として出した。ブランチ全体の差は切り替えてから this で）")
-                return 0
+        pre_lines, resolved = report_branch_name(a, num, keep)
+        if resolved is None:
+            return 0
+        owner, name, num, local = resolved
     if local in ("range", "commit"):
         return report_rev(a, local, num, focus, keep)
     if local == "none":
         return report_no_target(a, focus, pre_lines, keep)
     if a.frame:
         return report_frame(a, owner, name, num)
+    return report_item(a, owner, name, num, local, focus, pre_lines, keep)
+
+
+def report_branch_name(a, branch, keep):
+    """ブランチ名で呼ばれたとき。原則 1: 指定があればそこへ切り替えてから追いつく。切り替えられたら this と同じに解く。
+    切り替えられなければ、そのブランチの PR が有れば PR として（手元のセクションはなし）、なければブランチの tip の commit として
+    出す。戻り値は (見出しに足す行, 解いた (owner, name, 番号, local))。tip の commit として出し終えたら、解いた物は None。"""
+    pre_lines, on = catchup_switch.switch_to_branch(branch) if a.switch else (
+        ["ブランチ: --switch を付けていないので切り替えない（今のブランチのまま）"], False)
+    if on:
+        return pre_lines, catchup_fetch.resolve_target("this", a.repo)
+    url = catchup_fetch.gh_try("pr", "view", branch, "--json", "url", "-q", ".url") or ""
+    m = catchup_fetch.URL_RE.match(url.strip())
+    if m:
+        return pre_lines, (m.group(1), m.group(2), int(m.group(3)), None)
+    print("\n".join("  " + ln for ln in pre_lines))
+    print()
+    # origin にだけあるブランチは、短い名前では rev-parse が解けない（refs/remotes/origin/ を付けて引く）
+    oid = changemap.commit_oid(branch) or changemap.commit_oid(f"refs/remotes/origin/{branch}")
+    if not oid:
+        sys.exit(f"ブランチ {branch} の tip の commit が引けない（ローカルにも origin/{branch} にもない）")
+    print(catchup_local.render_commit(oid, frame=a.frame, full=a.full))
+    keep(lambda: dict(catchup_page.page_commit(oid), local="\n".join(ln.strip() for ln in pre_lines)))
+    print()
+    print(f"（切り替えていないので、ブランチ {branch} の tip の commit として出した。ブランチ全体の差は切り替えてから this で）")
+    return pre_lines, None
+
+
+def report_item(a, owner, name, num, local, focus, pre_lines, keep):
+    """PR か issue 1 件の報告。"""
     me = a.me or gh("api", "user", "--jq", ".login").strip()
     # 他人を基準にするときは、手元の git config はその人のものではないので照合しない
     my_email = "" if a.me else catchup_fetch.local_email()
@@ -353,17 +364,7 @@ def report(a, sink=None):
     with_map, with_threads, with_ci = pick_tails(
         is_pr, focus, bool(catchup_judge.unresolved_threads(node, me)),
         bool(catchup_judge.check_state(node)[0]) if is_pr else False)
-    # 積まれている先（gh 1 回）と私の痕跡以降に変わった file（git 1 回か gh 数回）は独立で、どちらも
-    # 本体の前に要る。直列だと足し算の待ちになるので、片方を裏で走らせる。私の痕跡がない（渡された
-    # だけ・作成時）なら基準がないので後者はない
-    stacked, since = (), None
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
-        job = ex.submit(catchup_since.fetch_stacked, owner, name, node) if is_pr else None
-        if is_pr and anchor_kind == "mine":
-            since = catchup_since.collect_since(
-                node, anchor, functools.partial(catchup_since.since_files_git, owner, name),
-                lambda sha: catchup_fetch.gh_try("api", f"repos/{owner}/{name}/commits/{sha}", "--jq", catchup_since.COMMIT_FILES_JQ))
-        stacked = job.result() if job else ()
+    stacked, since = stacked_and_since(owner, name, node, is_pr, anchor, anchor_kind)
     print(catchup_text.render(node, me, ev, refs, unlinked, anchor, anchor_kind, a.full, a.limit,
                  collect_caps(node), with_map=with_map, with_threads=with_threads,
                  with_ci=with_ci, branch_lines=branch_lines, stacked=stacked, since=since))
@@ -397,6 +398,22 @@ def report(a, sink=None):
         print()
         print(t)
     return 0
+
+
+def stacked_and_since(owner, name, node, is_pr, anchor, anchor_kind):
+    """積まれている先と、私の痕跡以降に変わった file。戻り値は (stacked, since)。
+    積まれている先（gh 1 回）と私の痕跡以降に変わった file（git 1 回か gh 数回）は独立で、どちらも
+    本体の前に要る。直列だと足し算の待ちになるので、片方を裏で走らせる。私の痕跡がない（渡された
+    だけ・作成時）なら基準がないので後者はない"""
+    stacked, since = (), None
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+        job = ex.submit(catchup_since.fetch_stacked, owner, name, node) if is_pr else None
+        if is_pr and anchor_kind == "mine":
+            since = catchup_since.collect_since(
+                node, anchor, functools.partial(catchup_since.since_files_git, owner, name),
+                lambda sha: catchup_fetch.gh_try("api", f"repos/{owner}/{name}/commits/{sha}", "--jq", catchup_since.COMMIT_FILES_JQ))
+        stacked = job.result() if job else ()
+    return stacked, since
 
 
 if __name__ == "__main__":

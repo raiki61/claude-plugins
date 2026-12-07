@@ -77,27 +77,9 @@ def render_map(node, owner, name):
     w("  変更ファイル（ADDED = 新規）:")
     out.extend(f"    {f['changeType']:9} {'+%d/-%d' % (f['additions'], f['deletions']):<12} {f['path']}"
                for f in nodes)
-
     sib = sibling_dirs(owner, name, paths)
-    if sib is None:
-        w("  同じ階層の既存: 出せない（ローカルがこのリポジトリの checkout ではない）")
-    else:
-        w("  同じ階層の既存（ローカルの HEAD が追跡しているファイル。変更ファイル自身も含む）:")
-        for d, names in sib:
-            if names is None:
-                w(f"    {d}/: ローカルにない階層")
-                continue
-            shown = names[:MAP_SIBLINGS_CAP]
-            more = f" …ほか {len(names) - len(shown)}" if len(names) > len(shown) else ""
-            w(f"    {d}/ ({len(names)}): " + " ".join(shown) + more)
-
-    entries = []
-    for f in nodes:
-        mark = {"ADDED": "+", "DELETED": "-"}.get(f["changeType"], "~")
-        entries.append({"path": f["path"], "mark": mark,
-                        "note": changemap.change_note(mark, f["additions"], f["deletions"])})
-    w(TREE_NOTE)
-    out.extend(changemap.render_tree(entries, dict(sib) if sib else None, root_label=name))
+    _sibling_lines(out, sib)
+    _tree_lines(out, nodes, sib, name)
 
     # diff は手元に base と head があれば git（コードは関数まるごと、散文は前後 PROSE_CONTEXT 行）、なければ gh pr diff（文脈 3 行）。
     # 先頭・骨組み・名前の言及は + の行しか見ないので、文脈の広さで変わらない
@@ -109,17 +91,54 @@ def render_map(node, owner, name):
         w(f"  中身: 出さない（diff が {len(text)} 文字で上限 {MAP_DIFF_CAP} を超える）")
         return "\n".join(out)
     hunks, renames = changemap.split_diff(text)
+    _mention_lines(out, paths, hunks)
+    _new_file_lines(out, [p for p in paths if kinds[p] == "ADDED"], hunks)
+    _changed_file_lines(out, [f for f in nodes if f["changeType"] != "ADDED"], text, renames, note)
+    return "\n".join(out)
 
+
+def _sibling_lines(out, sib):
+    """同じ階層の既存のファイル（sibling_dirs の答え。None はローカルがこのリポジトリでない）。"""
+    w = out.append
+    if sib is None:
+        w("  同じ階層の既存: 出せない（ローカルがこのリポジトリの checkout ではない）")
+        return
+    w("  同じ階層の既存（ローカルの HEAD が追跡しているファイル。変更ファイル自身も含む）:")
+    for d, names in sib:
+        if names is None:
+            w(f"    {d}/: ローカルにない階層")
+            continue
+        shown = names[:MAP_SIBLINGS_CAP]
+        more = f" …ほか {len(names) - len(shown)}" if len(names) > len(shown) else ""
+        w(f"    {d}/ ({len(names)}): " + " ".join(shown) + more)
+
+
+def _tree_lines(out, nodes, sib, name):
+    """変更ファイルを同じ階層の既存の中に置いた木。"""
+    entries = []
+    for f in nodes:
+        mark = {"ADDED": "+", "DELETED": "-"}.get(f["changeType"], "~")
+        entries.append({"path": f["path"], "mark": mark,
+                        "note": changemap.change_note(mark, f["additions"], f["deletions"])})
+    out.append(TREE_NOTE)
+    out.extend(changemap.render_tree(entries, dict(sib) if sib else None, root_label=name))
+
+
+def _mention_lines(out, paths, hunks):
+    """追加行がほかの変更ファイルの名前を含む所（呼び出しか言及）。"""
     rel = changemap.call_refs([p for p in paths if not p.endswith((".adoc", ".md", ".txt"))], hunks)
     if rel:
-        w("  名前の言及（追加行が他の変更ファイルの名前を含む。下の行が uses:・run:・-f・import なら"
-          "呼び出し、コメントなら言及だけ）:")
+        out.append("  名前の言及（追加行が他の変更ファイルの名前を含む。下の行が uses:・run:・-f・import なら"
+                   "呼び出し、コメントなら言及だけ）:")
         for a in sorted(rel):
             for b, hits in sorted(rel[a]):
-                w(f"    {a} → {b}")
+                out.append(f"    {a} → {b}")
                 out.extend("    | " + ln for ln in hits)
 
-    new = [p for p in paths if kinds[p] == "ADDED"]
+
+def _new_file_lines(out, new, hunks):
+    """新規ファイルの先頭と骨組み。"""
+    w = out.append
     if new:
         w("  新規ファイルの先頭と骨組み:")
         for p in new:
@@ -131,7 +150,10 @@ def render_map(node, owner, name):
             out.extend("    " + prefix + ln for prefix, ln in changemap.head_and_outline(
                 p, lines, more="。続きは gh pr diff で見る。切れた文を作者の言葉として写さない"))
 
-    mod = [f for f in nodes if f["changeType"] != "ADDED"]
+
+def _changed_file_lines(out, mod, text, renames, note):
+    """既存ファイルの変更の枠。合計の上限を超えた file は --frame で出す案内だけにする。"""
+    w = out.append
     if mod:
         frames = changemap.framed_diff(text)
         total = 0
@@ -155,7 +177,6 @@ def render_map(node, owner, name):
                 continue
             out.extend(rows)
             total += len(rows)
-    return "\n".join(out)
 
 
 def pr_function_diff(owner, name, node, get_text):
