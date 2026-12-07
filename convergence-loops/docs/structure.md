@@ -26,7 +26,7 @@ convergence-loops/
 
 ```text
 手順書のコマンドの行 ─→ run-python.sh ─→ 各入口（*-record.py・dep-names.py）
-手順書のコマンドの行 ─→ comment-ratio.sh ─→ run-python.sh（中に埋め込んだ Python を走らせる）
+手順書のコマンドの行 ─→ comment-ratio.sh ─→ run-python.sh ─→ comment_ratio.py
 
 入口・部品                          import する先
 review-record.py                 → review_checks.py・review_report.py・record_common.py
@@ -36,6 +36,7 @@ review_rules.py                  → record_common.py
 research-record.py・doctor-record.py・firstread-record.py → record_common.py
 dep-names.py                     → record_common.py（出力を UTF-8 にする関数だけ）
 record_common.py                 → （なし）
+comment_ratio.py                 → （なし。標準ライブラリだけ）
 ```
 
 矢印は「呼ぶ・import する」の向き。向きは一方向（入口 → 処理 → 下回り）で、逆向きと循環は無い。`tach.toml` に同じ向きを書いてあり、Tach（import の向きを検査し、`depends_on` に無い向きと循環を赤にするツール）が CI と軽い検査で見る。
@@ -47,7 +48,8 @@ record_common.py                 → （なし）
   - `review_report.py`: 検査を通った記録から、阻害要因（1）の一覧と、帰属（その阻害要因が、前の周から持ち越した未決の問いの答え待ちか）・連続 2 ラウンドの会計・持ち越し・scalar（周ごとの規模の数値。追加行の数など）・全周の履歴・人に聞く時の文を組んで出す。止める訳のキーは戻り値で入口に返す
 - `research-record.py`・`doctor-record.py`・`firstread-record.py`（入口）: 他の 3 つのループの検証器。1 本の中に、表・`validate`（記録の形）・`blockers`（阻害要因）・`main` を、この順に持つ。`validate` はフィールドごとの検査（`_check_<フィールド>`）を呼ぶ順だけを持つ
 - `dep-names.py`（入口）: 手順書が名前で呼ぶ、別プラグイン pr-review-toolkit のエージェントとコマンドが、そのプラグインに今も在るかの照合
-- `comment-ratio.sh`（入口）: 差分の追加行に占める注釈の行数と比率（review-loop の P4 段の scalar）
+- `comment-ratio.sh`（入口）: 差分の追加行に占める注釈の行数と比率（review-loop の P4 段の scalar）を測る。引数を見て Python を選び、`comment_ratio.py` を起動するだけ。引数・出力・終了の値の契約はこのファイルの頭が正本
+  - `comment_ratio.py`: 測る中身（git の差分を読み、Python は tokenize、C 系はコメントの行を数える）
 - `run-python.sh`: Python を選ぶ入口（手順書のコマンドの行と comment-ratio.sh が通す）
 
 ## 新しいファイルを置く場所の決まり
@@ -71,4 +73,5 @@ record_common.py                 → （なし）
 - 止める訳のキー（`--json` の `stop`）は、以前はモジュールの変数を印字の関数が書き換えていた。出力を別のファイルに移すと入口から見えないので、戻り値で返す形にした
 - 他の 3 本の検証器は 270〜460 行で、1 本に収まる大きさなのでファイルは分けない
 - 振る舞いは変えていない。移した関数と表のコードは変えず、変えたのは import・関数の名前 2 つ（`_accounting` → `round_accounting`、`_print_blockers` → `print_blockers`）・止める訳の渡し方・関数の切れ目（`_check_*` などに分けた所と、入口の `main` から部品へ移した突合と印字）・関数の中の文字の定数を名前の付いた定数にした所（`NOTE_FRESH`）・`exit_on_blockers` への寄せと、docstring とコメントの中の指し先だけ。分ける前と後の検証器に、雛形とそれを 1 か所ずつ壊した記録（2,000 通りほど）を通して、標準出力・標準エラー・終了の値が全部同じことを確かめた（試験の突き合わせは CI が受け持つ）
+- `comment-ratio.sh` は 256 行のうち 200 行ほどが、ヒアドキュメントに埋め込んだ Python だった。埋め込みのままでは Tach・名前表の写しの検査・語の検査などの Python のファイルを見る検査に載らず、直す人もシェルと Python を同じファイルで読み分けていたので、`comment_ratio.py` に出した。起動の形は `python - <<PY`（標準入力）から `python comment_ratio.py`（ファイル）に変わり、Python の import の探し先の頭が、測る対象のリポジトリ（今のフォルダ）から `scripts/` に替わった。測る対象のリポジトリに `json.py` のような標準ライブラリと同じ名前のファイルが在っても、それを読み込まなくなる（前は読み込みえた）。出力と終了の値は、このリポジトリの差分で前と同じことを確かめた
 - 使われていなかった表 SILENT_STATUS・OBSERVED_STATUS（読む側だった、旧プラグイン graphloops の rules が 2026-12-06 に消え、読む者が無くなった）を消した
