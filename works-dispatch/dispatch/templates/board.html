@@ -38,7 +38,7 @@
   :focus-visible { outline:2px solid var(--focus); outline-offset:1px; border-radius:4px; }
   .mono { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 
-  /* ---- 上の帯: 題・表示の切り替え（要対応・すべて・完了）・目標の持ち主の絞り込み・接続の印 ---- */
+  /* ---- 上の帯: 題・表示の切り替え（要対応・目標・領域・完了）・目標の持ち主の絞り込み・接続の印 ---- */
   header { position:sticky; top:0; z-index:5; display:flex; gap:14px; align-items:center; padding:10px 24px; min-height:52px;
            background:color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter:blur(8px); border-bottom:1px solid var(--line); }
   header h1 { font-size:15px; font-weight:650; margin:0; white-space:nowrap; letter-spacing:.01em; }
@@ -53,7 +53,7 @@
   .seg button { border:none; border-radius:0; font-size:12px; padding:2px 9px; color:var(--ink2); }
   .seg button + button { border-left:1px solid var(--line); }
   .seg button[aria-pressed="true"] { background:var(--gray-bg); color:var(--ink); font-weight:600; }
-  body:not([data-view="all"]) #owner-filter { display:none; }
+  body:not([data-view="goals"]) #owner-filter { display:none; }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   .tools { margin-left:auto; display:flex; gap:10px; align-items:center; white-space:nowrap; min-width:0;
            flex-wrap:wrap; justify-content:flex-end; row-gap:6px; }   /* 持ち主・通知・許しのボタンが横に入りきらなければ折り返す */
@@ -73,9 +73,10 @@
   .note { color:var(--red); margin:4px 0 12px; }
   footer { max-width:1120px; margin:0 auto; color:var(--mute); font-size:12px; padding:0 24px 24px; }
 
-  /* ---- 表示（要対応・すべて・完了）。上の帯で選んだ 1 つだけを出す。中身はどれも描いておく ---- */
+  /* ---- 表示（要対応・目標・領域・完了）。上の帯で選んだ 1 つだけを出す。中身はどれも描いておく ---- */
   .view { display:none; }
-  body[data-view="turn"] #view-turn, body[data-view="all"] #view-all, body[data-view="done"] #view-done { display:block; }
+  body[data-view="turn"] #view-turn, body[data-view="goals"] #view-goals, body[data-view="areas"] #view-areas,
+  body[data-view="done"] #view-done { display:block; }
   .view-head { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:4px 2px 12px; }
   .view-head h2 { font-size:18px; font-weight:650; margin:0; }
   body[data-owner="owner"] .grp[data-owner="ai"], body[data-owner="ai"] .grp[data-owner="owner"] { display:none; }
@@ -94,6 +95,8 @@
   .grp > .list > details.tree > summary .goal-title { font-size:15px; }
   .list { padding:4px 6px 6px; }
   .empty { color:var(--mute); font-size:13px; padding:8px 10px; }
+  .hint { color:var(--mute); font-size:13px; margin:12px 2px; }   /* 「目標」の表示の最後の、続けてやる仕事は「領域」に在るという 1 行 */
+  .hint button { font-size:13px; padding:0 8px; margin:0 4px; }
   .more { display:block; width:calc(100% - 12px); margin:2px 6px 8px; padding:5px; color:var(--mute); font-size:12px; border-style:dashed; text-align:center; }
   .more:is(div) { border:none; }
 
@@ -371,8 +374,11 @@ const sevChip = q => `<span class="chip sev-${sevOf(q)}" title="重大度 ${sevO
 const TEXT_KIND = {ask: "タスクの本文", deliver: "結果報告"};
 const TEXT_VIEW_KEY = "works-dispatch-board:text-view";   // 本文のパネルの表示（md はプレビュー、raw はソース）
 const TEXT_VIEWS = ["md", "raw"];
-const VIEWS = [["turn", "要対応"], ["all", "すべて"], ["done", "完了"]];   // 上の帯で切り替える表示（docs/specs/2026-12-06-board-look-design.md の 2）
-const OWNERS = ["all", "owner", "ai"];   // 「すべて」の表示で、目標のまとまりを持ち主で絞り込む
+// 上の帯で切り替える表示（docs/specs/2026-12-06-board-look-design.md の 2）。終わりの有る「目標」と、続けてやる仕事の「領域」を別の表示に
+// 分け、領域の置き場所を上の帯の名前で見せる（タスク fc2a90。持ち主「領域って場所がわかりにくいかも」の「場所」は、ページのどこに出るか）
+const VIEWS = [["turn", "要対応"], ["goals", "目標"], ["areas", "領域"], ["done", "完了"]];
+const VIEW_TIPS = {goals: "終わりの有る仕事（達成か中止で閉じる）", areas: "終わりの無い、続けてやる仕事（毎日のレビューなど）"};
+const OWNERS = ["all", "owner", "ai"];   // 「目標」の表示で、目標のまとまりを持ち主で絞り込む
 const CLOSED = new Set(["completed", "canceled"]);   // 進みの数で「完了」に数えるタスクの状態
 const DUE_DAYS = 7;      // 期限が今日からこの日数以内なら amber（board.py の DUE_DAYS と同じ）
 const DONE_FIRST = 20;   // 「完了」に最初に出す件数（「完了」は 1 つの表示になったので、ほかの並びと同じ件数）
@@ -473,7 +479,7 @@ function belowChip(a) {
     + `サブタスク ${esc(parts.join("・"))}</span>`;
 }
 function areaTag(a, here) {   // タスクの領域（終わりの無い分類）。同じ領域のまとまりの中（here）では出さない
-  return a.area && a.area !== here ? `<span class="chip area-tag" title="領域: ${esc(a.area)}">${esc(a.area)}</span>` : "";
+  return a.area && a.area !== here ? `<span class="chip area-tag" title="領域: ${esc(a.area)}（上の帯の「領域」の表示に一覧が在る）">${esc(a.area)}</span>` : "";
 }
 function askRow(a, here) {
   const kids = (a.children || []).length ? progress(tally(a.children, {done: 0, all: 0}), "サブタスク") : "";
@@ -577,21 +583,26 @@ function card(cls, title, n, sub, body) {   // 見出しの在るカード。中
 function group(g, who, byDefault) {   // 目標ごとのまとまり: 目標の行が見出しで、その下に子の目標とタスクの木
   return `<div class="sec grp" data-owner="${who}"><div class="list">${goalTree(g, "all", byDefault)}</div></div>`;
 }
-// 領域ごとのまとまり（目標に入っていない、終わっていないタスクを、領域〔終わりの無い分類〕で束ねた物）: 領域の行が見出しで、その下にタスクの木。
-// x が null なら「領域未設定」（領域を付けていないタスク）。どの持ち主の絞り込みでも出す
+// 領域ごとのまとまり（領域〔終わりの無い、続けてやる仕事〕と、その下の、目標に入っていない終わっていないタスク）: 領域の行が見出しで、
+// その下にタスクの木。動いているタスクの無い領域も出し、最後に済んだタスクを添える（毎日のレビューのような仕事が、その日の分が済んでも
+// 見える）。x が null なら「領域未設定」（領域を付けていないタスク）
 function areaGroup(x, asks) {
   const key = x ? `area:${x.id}` : "area:none";
   const title = x ? (x.title || "（タイトルなし）") : "領域未設定";
   const sub = x ? x.summary : "領域を付けていないタスク。--area-link <タスク番号> --area <領域> で付ける";
+  const last = x && x.last_done;
   const head = `<span class="row"><span class="lead"><span class="area-mark${x ? "" : " none"}" aria-hidden="true"></span></span>`
     + `<span class="main"><span class="line1"><span class="goal-title">${esc(title)}</span>`
     + `<span class="count" title="終わっていないタスクの木の数">${esc(asks.length)}</span>`
-    + `<span class="chip gs" title="終わりの無い分類。終わりの有る物は目標">領域</span></span>`
+    + (x && x.status === "archived" ? `<span class="chip gs" title="もう使わない領域（新しいタスクを結べない）">使っていない</span>` : "")
+    + `</span>`
     + (sub ? `<div class="update">${esc(sub)}</div>` : "")
     + `</span><span class="meta"></span></span>`;
   const p = page(key, asks.map(a => askTree(a, "all", x ? x.title : null)));
+  const idle = asks.length ? "" : `<div class="empty">動いているタスクは無い${last ? "。最後に済んだ物:" : ""}</div>`;
+  const lastRow = last && !asks.length ? doneRow({...last, type: "ask", area: null}) : "";
   return `<div class="sec grp" data-owner="area"><div class="list">`
-    + fold(`all:${key}`, true, "tree", head, `<div class="kids">${p.items.join("")}${p.more}</div>`) + `</div></div>`;
+    + fold(`areas:${key}`, true, "tree", head, `<div class="kids">${p.items.join("")}${p.more}${idle}${lastRow}</div>`) + `</div></div>`;
 }
 
 // 描き直すとフォーカスの在ったボタンや畳みの見出しは消えるので、同じ印の、見えている物へ戻す
@@ -638,32 +649,42 @@ function render(d) {
   const donePage = page("done", items.map(doneRow));
   let more = donePage.more;
   if (!more && done.total > items.length) more = `<div class="empty more">ほか ${done.total - items.length} 件（ページに届くのは新しい ${items.length} 件まで）</div>`;
-  if (ui.view === null) ui.view = turnCount > 0 ? "turn" : "all";
+  if (ui.view === null) ui.view = turnCount > 0 ? "turn" : "goals";
 
   const turnBody = turnCount
     ? (dueGoals.length ? card("", "期限が近い目標", dueGoals.length, `今日から ${DUE_DAYS} 日以内か、過ぎた物`, list(dueGoals, "")) : "")
       + (promote.length ? card("", "目標にするか", promote.length, "AI のタスクが溜まっている物", list(promote, "")) : "")
       + (waiting.length ? card("sec-turn", "回答待ちのタスク", leaves.length, "問いごとに 1 行", list(turnAsks.items, "") + turnAsks.more) : "")
     : `<section class="sec"><div class="empty">要対応のものはありません</div></section>`;
-  // 「すべて」: あなたの目標（開いて出す）・AI の目標（畳んで出す）を同じ並びに置き、その後に目標に入っていないタスクを領域ごとに
-  // （開いて出す）。領域を付けていないタスクが在れば、最後に「領域未設定」
+  // 「目標」: あなたの目標（開いて出す）・AI の目標（畳んで出す）を同じ並びに置く。最後の 1 行で、続けてやる仕事は「領域」の表示に在ると示す
   const groups = goals.map(g => group(g, "owner", true)).concat(aiGoals.map(g => group(g, "ai", false)));
+  const pointer = `<p class="hint">終わりの無い、続けてやる仕事（毎日のレビューなど）は、上の帯の<button data-tab="areas">領域</button>に在る`
+    + `（${esc(areas.length)} 件）</p>`;
+  const goalsBody = (groups.length ? groups.join("") : `<section class="sec"><div class="empty">開いている目標はありません</div></section>`) + pointer;
+  // 「領域」: 領域ごとに、目標に入っていない終わっていないタスクを置く（動いているタスクの無い領域も出す）。領域を付けていないタスクが
+  // 在れば、最後に「領域未設定」
   const areaGroups = areas.map(x => areaGroup(x, x.asks || [])).concat(unsorted.length ? [areaGroup(null, unsorted)] : []);
-  const allBody = (groups.length || areaGroups.length ? groups.join("") + areaGroups.join("")
-    : `<section class="sec"><div class="empty">開いている目標も、終わっていないタスクもありません</div></section>`);
+  const areasBody = areaGroups.length ? areaGroups.join("")
+    : `<section class="sec"><div class="empty">領域はありません（--area-add <題> で立てる）</div></section>`;
+  const areaAsks = areas.reduce((n, x) => n + (x.asks || []).length, 0) + unsorted.length;
 
   $("main").innerHTML = (d.notes || []).map(n => `<p class="note">${esc(n)}</p>`).join("")
     + `<section id="view-turn" class="view" aria-label="要対応">`
     + viewHead("要対応", turnCount, "あなたの回答・判断・期限の確認が要る物") + turnBody + `</section>`
-    + `<section id="view-all" class="view" aria-label="すべて">`
-    + viewHead("すべて", null, `目標ごと（あなたの目標 ${esc(goals.length)}・AI の目標 ${esc(aiGoals.length)}）と、目標に入っていないタスクの領域ごと（${esc(areas.length)}）`)
-    + allBody + `</section>`
+    + `<section id="view-goals" class="view" aria-label="目標">`
+    + viewHead("目標", null, `終わりの有る仕事（あなたの目標 ${esc(goals.length)}・AI の目標 ${esc(aiGoals.length)}）。達成か中止で閉じる`)
+    + goalsBody + `</section>`
+    + `<section id="view-areas" class="view" aria-label="領域">`
+    + viewHead("領域", null, `終わりの無い、続けてやる仕事（${esc(areas.length)} 件・動いているタスク ${esc(areaAsks)} 件）。`
+      + `目標に入っていないタスクは、ここの領域ごとに出る`)
+    + areasBody + `</section>`
     + `<section id="view-done" class="view" aria-label="完了">`
     + viewHead("完了", done.total, `完了・中止したタスクと、達成・中止した目標。新しい順に直近 ${donePage.n} 件を表示`)
     + `<section class="sec">${list(donePage.items, "まだありません")}${more}</section></section>`;
   // 上の帯の切り替えは main の後に描く（同じ字の見出しより前に出さない）
-  const counts = {turn: turnCount, all: null, done: done.total};
-  $("nav").innerHTML = VIEWS.map(([v, w]) => `<button data-tab="${v}" aria-pressed="${ui.view === v}"${v === "turn" && turnCount > 0 ? ` class="hot"` : ""}>`
+  const counts = {turn: turnCount, goals: null, areas: null, done: done.total};
+  $("nav").innerHTML = VIEWS.map(([v, w]) => `<button data-tab="${v}" aria-pressed="${ui.view === v}"${v === "turn" && turnCount > 0 ? ` class="hot"` : ""}`
+    + `${VIEW_TIPS[v] ? ` title="${esc(VIEW_TIPS[v])}"` : ""}>`
     + `${w}${counts[v] === null ? "" : `<span class="n">${esc(counts[v])}</span>`}</button>`).join("");
   drawFilters();
   $("foot").textContent = (d.inboxes || []).length ? "読み込んでいる会社: " + d.inboxes.map(i => i.company || i.path).join("・") : "";
