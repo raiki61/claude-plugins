@@ -27,6 +27,7 @@ depends_on = [
     "gate_shell",
     "coldread_common",
     "coldread_shell",
+    "coldread_dispatch",
     "coldread_classify",
     "coldread_screen",
     "coldread_body",
@@ -72,6 +73,11 @@ depends_on = ["claude_auth"]
 # シェルの字の解析（ヒアドキュメント・置換・トークン化・単純コマンドへの区切り）
 [[modules]]
 path = "coldread_shell"
+depends_on = []
+
+# works-dispatch の結果報告（--deliver）の読み（持ち主への問いの取り出し・送った本文の鍵）
+[[modules]]
+path = "coldread_dispatch"
 depends_on = []
 
 # コマンドの見分け（gh の投稿か・本文を運ぶ旗。投稿の判定の正本）
@@ -169,6 +175,7 @@ path = "coldread_post"
 depends_on = [
     "coldread_common",
     "coldread_shell",
+    "coldread_dispatch",
     "coldread_classify",
     "coldread_screen",
     "coldread_body",

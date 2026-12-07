@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import time
 
-from coldread_common import _git, GH_BUDGET, GH_PAGES, GH_TIMEOUT
+from coldread_common import _git_text, GH_BUDGET, GH_PAGES, GH_TIMEOUT
 from coldread_classify import FED_MARK, FED_WORD, global_flag_width
 
 
@@ -420,8 +420,8 @@ def new_item_screen(sub, args, cwd, body):
         base = flags.get("--base") or default_branch
         head = flags.get("--head")
         if not head and g.cwd:
-            out = _git(["rev-parse", "--abbrev-ref", "HEAD"], g.cwd)
-            head = out.decode("utf-8", "replace").strip() if out else None
+            out = _git_text(["rev-parse", "--abbrev-ref", "HEAD"], g.cwd)
+            head = out.strip() if out else None
             head = None if head == "HEAD" else head  # ブランチの無い状態(detached)では gh もブランチを決められない
         if base and head:
             lines.append("[取り込む先 ← 元のブランチ] %s ← %s" % (base, head))

@@ -7,7 +7,8 @@ import sys
 import time
 
 from coldread_common import _lost, DENY_LOG, DENY_STREAK_WINDOW, MAX_LEN, MISS_LOG, SKIP_LOG, STATE_DIR, STUCK_LOG
-from coldread_shell import owner_view, prepare, SEND_WORD_RE, sent_digests, simple_commands, tokenize
+from coldread_shell import prepare, SEND_WORD_RE, simple_commands, tokenize
+from coldread_dispatch import owner_view, sent_digests
 from coldread_classify import command_start, DISPATCH_SUB, FIND_OPEN_WHY
 from coldread_screen import new_item_screen, NEW_ITEM_SUBS, replaces_body, screen_for
 from coldread_body import Analysis, analyze, SHARED_ENV

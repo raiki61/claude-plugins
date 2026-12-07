@@ -101,3 +101,10 @@ def _git(args, cwd):
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout if r.returncode == 0 else None
+
+
+def _git_text(args, cwd):
+    """_git の標準出力を字で返す(UTF-8 で読み、読めない字は置き換える)。失敗・時間切れは None。
+    パス・ブランチの名前など、字として扱う出力はこれで読む(commit の SHA のように bytes のまま比べる物は _git)。"""
+    out = _git(args, cwd)
+    return None if out is None else out.decode("utf-8", "replace")
