@@ -399,7 +399,7 @@ function store(key, v) {
   try { localStorage.setItem(key, v); } catch (e) { console.warn("localStorage に書けない", e); }
 }
 // 描き直しをまたいで保つ物: 開け閉じ（キーは表示・種類・id）と、各並びに出す件数と、選んだ表示と絞り込みと、通知のオン・オフ。
-// 表示は、覚えた物が無ければ最初の描き方で、要対応の物が在れば「要対応」、無ければ「すべて」にする
+// 表示は、覚えた物が無ければ最初の描き方で、要対応の物が在れば「要対応」、無ければ「目標」にする
 const ui = {open: new Map(), shown: {done: DONE_FIRST, turn: LIST_FIRST},   // 領域ごとの並び（area:<id>）は、初めて描くときに LIST_FIRST
             view: stored(VIEW_KEY, VIEWS.map(v => v[0])), owner: stored(OWNER_KEY, OWNERS) || "all",
             notice: stored(NOTICE_KEY, NOTICES) || "on", textView: stored(TEXT_VIEW_KEY, TEXT_VIEWS) || "md"};
