@@ -1,0 +1,134 @@
+"""coldread-gate.py の部品: 書いた役ごとの待ちの一覧の取り方。読む口は一覧を読みかけ(.reading)に替えて取り、
+切られた口が残した読みかけを取り戻す。一覧に書き足すのは記録の口(coldread_doc_record の docs_record)。"""
+import os
+import time
+
+from coldread_common import _locked, _lost
+from coldread_log import _replace_text, log_line
+from coldread_doc_state import DOC_LOG, DOC_PENDING_LOCK, DOC_STOP_TIMEOUT, _forget
+
+
+# 読みかけ。読む口は、待ちの一覧を読む前に <一覧>.<pid>-<時刻>.reading へ替えて取り、読み終えてから消す。一覧を読む前に消し、読む前に
+# 中身を読んだ物として覚えていた頃は、読みの途中で口が切られる(Stop の timeout・会話を閉じたときに切られる裏の口)と、一覧も
+# 読み直す手がかりも消え、その文書は読まれないままになった(タスク f18e0a。標準 docs/standards/breakage-detection.md の決まり 2)。
+# 読む前に覚えた中身のハッシュは、読みかけに DOC_SEEN_MARK の行で書き足す。切られて残った読みかけは、同じ役の次の終わりに取り戻し、
+# 覚えた中身を忘れてから読み直す
+DOC_READING = ".reading"
+DOC_READING_STALE = DOC_STOP_TIMEOUT + 60   # これより古い読みかけは、取った口が切られた物
+DOC_SEEN_MARK = "#seen "       # 読みかけの、覚えた中身のハッシュの行の頭(パスの行は絶対パスなので重ならない)
+# 読みかけの、読み終えて返す指摘の無かった中身のハッシュの行の頭。切られた読みを取り戻すとき、この中身は覚えたままにする
+# (読み直さない)。詰まりを返す中身は印を付けない(切られると指摘が届かないので、読み直して返す)
+DOC_DONE_MARK = "#done "
+
+
+def _claim_name(pending):
+    """この口の読みかけの名前。pid に時刻を添える(同じ pid が後で使い回されても、前の読みかけと重ならない)。"""
+    return "%s.%d-%d%s" % (pending, os.getpid(), time.time_ns(), DOC_READING)
+
+
+def _claim_parts(lines):
+    """読みかけの行を (パスの並び, 覚えた中身のハッシュのうち読み終えていない物) に分ける。"""
+    paths, seen, done = [], [], set()
+    for line in lines:
+        if line.startswith(DOC_SEEN_MARK):
+            seen.append(line[len(DOC_SEEN_MARK):].strip())
+        elif line.startswith(DOC_DONE_MARK):
+            done.add(line[len(DOC_DONE_MARK):].strip())
+        elif line.strip():
+            paths.append(line.strip())
+    return paths, [d for d in seen if d not in done]
+
+
+def _take_pending(pending):
+    """待ちの一覧を、この口の読みかけに替えて取る。同じ役の前の口が切られて残した読みかけ(DOC_READING_STALE より古い物)も
+    取り戻して足し、その口が覚えた中身のうち読み終えていない物を忘れる(もう一度読む)。(読みかけの場所, パスの並び)。
+    取る物が無ければ (None, [])。"""
+    claim = _claim_name(pending)
+    lines = _swap_in(pending, claim)
+    if lines is None:
+        return None, []
+    left = _stale_claims(pending, claim)
+    if left and not _absorb(claim, lines, left):
+        return None, []
+    paths = _claim_parts(lines)[0]
+    if not paths:
+        _drop_claim(claim)
+        return None, []
+    return claim, paths
+
+
+def _swap_in(pending, claim):
+    """待ちの一覧を読みかけ claim に替えて、その行を返す。一覧が無ければ []、替えられなければ None。"""
+    lines = []
+    try:
+        # 書き足す口(docs_record)と同じロックで替える。開いてから書くまでの間に替えると、書いた行が読み終えた読みかけに落ちる
+        with _locked(DOC_PENDING_LOCK):
+            os.replace(pending, claim)
+        os.utime(claim)
+        with open(claim, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        pass   # 待ちの一覧が無い(ほかの口が先に受けた): 読む物は無い
+    except OSError as exc:
+        _lost("待ちの一覧を取れない(%s)" % pending, exc)
+        return None
+    return lines
+
+
+def _stale_claims(pending, claim):
+    """同じ役の前の口が切られて残した読みかけを、この口の名前に替えて取る。[(取った名前, 元の名前, 行)]。"""
+    head, tail = os.path.split(pending)
+    left = []
+    try:
+        names = os.listdir(head)
+    except OSError:
+        names = []
+    for name in names:
+        old = os.path.join(head, name)
+        if not (name.startswith(tail + ".") and name.endswith(DOC_READING)) or old == claim:
+            continue
+        try:
+            if time.time() - os.path.getmtime(old) < DOC_READING_STALE:
+                continue   # 取った口がまだ読んでいる
+            took = _claim_name(pending)   # 先に名前を替えた口だけが取る(並ぶ口が同じ読みかけを 2 度取り戻さない)
+            os.replace(old, took)
+        except FileNotFoundError:
+            continue   # ほかの口が先に取った
+        except OSError as exc:
+            _lost("残った読みかけを取れない(%s)" % old, exc)
+            continue
+        try:
+            with open(took, encoding="utf-8") as f:
+                left.append((took, old, f.read().splitlines()))
+        except OSError as exc:
+            _lost("残った読みかけを読めない(%s)" % took, exc)
+    return left
+
+
+def _absorb(claim, lines, left):
+    """取り戻した読みかけ left のパスを lines(この口の読みかけの行。その場で足す)と claim に足し、覚えた中身のうち読み終えて
+    いない物を忘れ、取り戻した読みかけを消す。claim に書けなければ False。"""
+    for took, old, got in left:   # 読み終えた中身は覚えたままなので、パスを足しても読み直さない
+        lines += _claim_parts(got)[0]
+    try:
+        _replace_text(claim, "".join(line + "\n" for line in lines), "%s.tmp" % claim)
+    except OSError as exc:
+        _lost("残った読みかけを取り戻せない(%s)" % claim, exc)
+        return False
+    for took, old, got in left:
+        _forget(_claim_parts(got)[1])
+        try:
+            os.remove(took)
+        except OSError:
+            pass   # 取り戻した中身は claim に在る。消せなかった物は次にまた足すが、同じパスは 1 回だけ読む
+        log_line(DOC_LOG, "reclaim\t%s" % os.path.basename(old))
+    return True
+
+
+def _drop_claim(claim):
+    try:
+        os.remove(claim)
+    except FileNotFoundError:
+        pass   # もう消えている: 消す物は無い
+    except OSError as exc:
+        _lost("読みかけを消せない(%s。次の終わりにもう一度読む)" % claim, exc)

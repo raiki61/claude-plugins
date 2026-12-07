@@ -15,6 +15,23 @@ gates のフック（`hooks/`）を、役目ごとの部品のファイルに分
 部品は `coldread_*.py`。名前の頭を揃えるのは、試験の一部（`tests/run.sh` の版の置き場の写しと、`tests/coldread-fix-case.py`・`coldread-table-case.py`・`coldread-usage-case.py`）が `coldread_*.py` の glob で部品を集めるため。頭の違う部品を足すと、その試験の写しから漏れる。
 部品の並びと受け持ちは `coldread-gate.py` の docstring の終わりに在る。部品を足したら、入口の `_PART_NAMES` と `_PARTS` にも足す（足さないと、入口から名前を引けず、差し替えも伝わらない）。
 
+### 手元の文書の初見読み（coldread_doc_* と coldread_docs）
+
+分ける前は `coldread_docs.py` 1 本（1638 行）に、記録の口（docs-record）と読む口（docs-check）と、main に入れる前のゲート（`coldread_branch`）・投稿のゲート（`coldread_post`）が借りる部品が同居していた。`coldread_branch` は 1 本の読みと抜き出しを借りるだけなのに、読む口の流れ全体に依存していた。今は次のように分けた（下の物ほど下回りで、上の物は下の物だけを読む）。
+
+- `coldread_doc_state`: 状態の置き場のパス・1 回の終わりの読みの時間と数の上限・役の名前と待ちの一覧の場所・帳面（JSON の行）の読み書き・読んだ中身の一覧・指摘の全文の書き出し。ほかの文書の部品を読まない。
+- `coldread_doc_writes`: Bash のコマンドの字と、書くツールの入力から、どの文書を書いたかを読む。ファイルも git も見ない。
+- `coldread_doc_base`: 書く前の版の控え（記録の口が置く）と、控えからの取り出し（読む口が読む）。
+- `coldread_doc_excerpt`: 前の版と比べて、書き換えた所を含むセクションを抜き出す。字の比べだけ。
+- `coldread_doc_pick`: 待ちの一覧の文書のうち、読む物の選び（短い・読まない印・一時の置き場・.git の下・生成物の印を外す）。
+- `coldread_doc_queue`: 待ちの一覧を読みかけ（`.reading`）に替えて取る手順と、切られた口の読みかけの取り戻し。
+- `coldread_doc_read`: 文書 1 本の読み（依頼文・読み手の起動・指摘の文の形・読めなかった訳・手で読ませるコマンド `read_cmd`）。
+- `coldread_doc_record`: 記録の口。走る前の控え（`docs_snapshot`）・走った後の差と書いた役の commit からの拾い・並べた役の書き分け・待ちの一覧への書き足し。
+- `coldread_docs`: 読む口。待ちの一覧を取り、読む物を選び、並べて読ませ、指摘を書いた役か親の会話に返す。全体の設計の注（なぜ書いた後に記録して終わりに読むか）は、このファイルの頭に在る。
+
+`coldread_branch` と `coldread_post` は、要る部品（state・base・excerpt・pick・read と、state・record）を直に読み、`coldread_docs` を読まない。
+長かった `_read_claimed`（93 行）・`docs_check`（81 行）・`_take_pending`（63 行）は、段ごとの関数に分けた（ほかの役が後から書いた物を外す・読む物を選ぶ・上限を超えた分を戻す・読む中身を覚える・並べて読む・数える、と、サブエージェントへの知らせ・親への知らせ・書き出せないときの知らせ）。段の順と記録の行は変えていない。
+
 ## searchgate（/ やホームの全体から探すのを止める）
 
 分ける前は `search-gate.py` 1 本（1842 行）で、cd と変数の追い（`Scope`。520 行）は、読み込んだ coldread の型を親にするために関数の中で作っていた。今は次の 5 つの部品と入口に分けた。

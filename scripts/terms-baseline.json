@@ -57,7 +57,7 @@
  "docs/trials/README.md": 5,
  "gates/docs/coldread-stop-cost-2026-10-29.md": 8,
  "gates/hooks/coldread-gate.py": 1,
- "gates/hooks/coldread_docs.py": 1,
+ "gates/hooks/coldread_doc_read.py": 1,
  "gates/hooks/coldread_post.py": 1,
  "gates/tach.toml": 1,
  "tests/run.sh": 3,

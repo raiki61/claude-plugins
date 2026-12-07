@@ -33,6 +33,14 @@ depends_on = [
     "coldread_log",
     "coldread_verdict",
     "coldread_reader",
+    "coldread_doc_state",
+    "coldread_doc_writes",
+    "coldread_doc_base",
+    "coldread_doc_excerpt",
+    "coldread_doc_pick",
+    "coldread_doc_queue",
+    "coldread_doc_read",
+    "coldread_doc_record",
     "coldread_docs",
     "coldread_post",
     "coldread_branch",
@@ -96,17 +104,63 @@ depends_on = ["coldread_common", "coldread_screen", "coldread_log"]
 path = "coldread_reader"
 depends_on = ["claude_auth", "coldread_common", "coldread_log", "coldread_verdict"]
 
-# 手元の文書の初見読み（docs-record・docs-check）
+# ---- 手元の文書の初見読みの部品（coldread_doc_* と coldread_docs）。state が下回りで、docs が上の流れ ----
+
+# 置き場と帳面・読みの時間と数の上限・読んだ中身の一覧・指摘の全文の書き出し
+[[modules]]
+path = "coldread_doc_state"
+depends_on = ["coldread_common", "coldread_log"]
+
+# 書いた文書の見分け（Bash のコマンドの字と、書くツールの入力）
+[[modules]]
+path = "coldread_doc_writes"
+depends_on = ["coldread_shell", "coldread_classify", "coldread_body", "coldread_doc_state"]
+
+# 書く前の版の控えと取り出し
+[[modules]]
+path = "coldread_doc_base"
+depends_on = ["coldread_common", "coldread_doc_state"]
+
+# 書き換えた所を含むセクションの抜き出し
+[[modules]]
+path = "coldread_doc_excerpt"
+depends_on = ["coldread_log", "coldread_doc_state"]
+
+# 待ちの一覧の文書のうち、読む物の選び
+[[modules]]
+path = "coldread_doc_pick"
+depends_on = ["coldread_common"]
+
+# 書いた役ごとの待ちの一覧の取り方（読みかけ）
+[[modules]]
+path = "coldread_doc_queue"
+depends_on = ["coldread_common", "coldread_log", "coldread_doc_state"]
+
+# 文書 1 本の読み（依頼文・読み手の起動・指摘の文の形・手で読ませるコマンド）
+[[modules]]
+path = "coldread_doc_read"
+depends_on = ["coldread_common", "coldread_verdict", "coldread_reader", "coldread_doc_state", "coldread_doc_excerpt"]
+
+# 書いた文書の記録（docs-record）
+[[modules]]
+path = "coldread_doc_record"
+depends_on = ["coldread_common", "coldread_doc_state", "coldread_doc_writes", "coldread_doc_base"]
+
+# 書いた役の終わりの読みと知らせ（docs-check）
 [[modules]]
 path = "coldread_docs"
 depends_on = [
     "coldread_common",
-    "coldread_shell",
-    "coldread_classify",
-    "coldread_body",
     "coldread_log",
     "coldread_verdict",
     "coldread_reader",
+    "coldread_doc_state",
+    "coldread_doc_base",
+    "coldread_doc_excerpt",
+    "coldread_doc_pick",
+    "coldread_doc_queue",
+    "coldread_doc_read",
+    "coldread_doc_record",
 ]
 
 # 投稿のゲートの本体（main）
@@ -121,13 +175,24 @@ depends_on = [
     "coldread_log",
     "coldread_verdict",
     "coldread_reader",
-    "coldread_docs",
+    "coldread_doc_state",
+    "coldread_doc_record",
 ]
 
 # main に入れる前のゲート（branch-check）
 [[modules]]
 path = "coldread_branch"
-depends_on = ["coldread_common", "coldread_log", "coldread_verdict", "coldread_reader", "coldread_docs"]
+depends_on = [
+    "coldread_common",
+    "coldread_log",
+    "coldread_verdict",
+    "coldread_reader",
+    "coldread_doc_state",
+    "coldread_doc_base",
+    "coldread_doc_excerpt",
+    "coldread_doc_pick",
+    "coldread_doc_read",
+]
 
 # ---- search-gate.py の部品。並びは読む向きの順で、後ろの物は前の物だけを読む。coldread の部品は import せず、入口が
 # gate_shell.load_coldread() で読んだ物を引数(cr)で渡す ----
