@@ -1,0 +1,22 @@
+{
+  "name": "attention-page-opener",
+  "displayName": "attention page opener",
+  "description": "Opens the pages drawn by the attention plugin (/catchup, /reflect, /milestone-map) in VS Code without taking focus.",
+  "publisher": "raiki61",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js"
+}

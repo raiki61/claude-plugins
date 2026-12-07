@@ -357,24 +357,38 @@ head の commit が有れば git、無ければ `gh pr diff` と GitHub の comp
 
 ### 5.10 開き方と準備（2026-10-15 に足した）
 
-- 描いた後、既定では開かず、path を出すだけにする（持ち主が端末でクリックして開く）。VS Code はフォーカスを取らずに開く口を
-  持たず、開くと持ち主が打っていた端末から入力が奪われる（持ち主 2026-12-01「vscodeのフォーカス取らないようにできますか」。
-  タスク 415e63）。確かめた事実: `code` の CLI の選択肢と、CLI が窓へ送る open の項目（`fileURIs`・`forceReuseWindow` など）に
-  フォーカスの指定が無い。既存の窓に開くときは窓にフォーカスを移す（`windowsMainService` の `doOpenFilesInExistingWindow`）。
-  拡張 Simple HTML Viewer にも `preserveFocus` の設定や URI の受け口が無い（code 1.148.0・拡張 0.1.0）
-- `ATTENTION_CATCHUP_OPEN=1` のときだけ VS Code で開く（`0` と未設定は開かない）。CLI は PATH の `code`、無ければ
-  `~/.vscode-server/cli/servers/*/server/bin/remote-cli/code` の新しいもの。窓の socket（`vscode-ipc-*.sock`）を `TMPDIR`（無ければ
-  `/tmp`）と XDG_RUNTIME_DIR から新しい順に集め、`code --status` が 0 で返るものを生きているとし、生きている**全部**で
-  `code --reuse-window <ページ>` を打つ。実測（2026-10-15）: herdr の中の会話は、herdr を起動した時の古い VSCODE_IPC_HOOK_CLI を
-  継いでいた。持ち主が見ていた窓は、生きた 2 つの socket の古い方で答えた。生きた socket が無い（VS Code が繋がっていない。
-  同じ日に観測）なら開かず、path を出すだけ。開けなくても catchup は失敗にしない。`code` は外部コマンドなので時間を区切る
-  （`CODE_TIMEOUT_SEC`）
+- 描いた後は、フォーカスを取らずに開く拡張（`attention/vscode-opener/`。拡張の id は `raiki61.attention-page-opener`）に、動いている
+  窓のすべてで開かせる（持ち主 2026-12-08「ひらくのはしてほしいかもな。フォーカスが持っていかれないようにだけしてほしい」。
+  タスク e126e7）。`code` の CLI では開かない: CLI の選択肢と、CLI が窓へ送る open の項目（`fileURIs`・`forceReuseWindow` など）に
+  フォーカスの指定が無く、既存の窓に開くときは窓にフォーカスを移す（`windowsMainService` の `doOpenFilesInExistingWindow`）。
+  拡張 Simple HTML Viewer にも `preserveFocus` の設定や URI の受け口が無い（code 1.148.0・拡張 0.1.0。2026-12-01、タスク 415e63）
+- 拡張は API の `vscode.openWith`（ページの view type `simpleHtmlViewer.preview`）で開き、それが効かなければ `vscode.open` で開く。
+  どちらも `TextDocumentShowOptions` を受け、`preserveFocus: true` ならエディタはフォーカスを取らない
+  （https://code.visualstudio.com/api/references/commands ）。ほかの値は `preview: true`、`viewColumn: Beside`（今のエディタの横）。
+  同じページのタブがもう在れば、そのタブのグループで前に出す（中身は Simple HTML Viewer の自動の描き直しが映す）。
+  拡張は Remote-SSH の先のマシンで動く（`extensionKind: ["workspace"]`。https://code.visualstudio.com/api/advanced-topics/remote-extensions ）。
+  URI の受け口（`window.registerUriHandler`）は使わない: 手元の OS に渡った `vscode://` の URI を、一番上の窓が受ける口で
+  （`vscode.d.ts` の注記）、ページを描く Remote の先のマシンからは打てない
+- 受け渡しは `~/.cache/attention/opener/` の下のファイル（`vscode_opener.py` と `extension.js`）: 拡張は窓ごとに `alive/<pid>.json`
+  を 10 秒ごとに書き直し、0.5 秒ごとに `requests/` を見る。描く側は 30 秒より新しい `alive/` が在るときだけ `requests/<id>.json`
+  を書き、`acks/<id>.<pid>.json` の返事を最大 5 秒（`ACK_WAIT_SEC`）待つ。拡張は 10 秒より古い頼みを開かない（窓を開き直したときに
+  前の頼みをまとめて開かない）。5 分より古い頼み・返事・印は描く側が消す
+- 開けないときは開かず、path を出して、クリックして開くよう 1 行で言う: 拡張が入っていない（`/catchup setup` で入れると添える）・
+  動いている窓が無い（VS Code が繋がっていない）・拡張が時間内に応えない。開けなくても catchup は失敗にしない
+- `ATTENTION_CATCHUP_OPEN=0` なら開かない。未設定とほかの値は開く（前の `1` もそのまま開く）
 - works-dispatch が起動する会話は `ATTENTION_CATCHUP_OPEN=0` を持つ（持ち主の窓に何十枚も開かない）
-- 準備は `/catchup setup`（`catchup.py --setup`）: 生きた窓を探す → 拡張 `austin-spagnolo.simple-html-viewer` が
-  `~/.vscode-server/extensions` に無ければ入れる → `~/.vscode-server/data/Machine/settings.json` に
+- 準備は `/catchup setup`（`catchup.py --setup`）: 生きた窓を探す（CLI は PATH の `code`、無ければ
+  `~/.vscode-server/cli/servers/*/server/bin/remote-cli/code` の新しいもの。窓の socket `vscode-ipc-*.sock` を `TMPDIR`〔無ければ
+  `/tmp`〕と XDG_RUNTIME_DIR から集め、`code --status` が 0 で返るものを生きているとする。herdr の中の会話は古い
+  VSCODE_IPC_HOOK_CLI を継いでいることがあるので全部を試す。2026-10-15 実測）→ 拡張 `austin-spagnolo.simple-html-viewer` が
+  `~/.vscode-server/extensions` に無ければ入れる → フォーカスを取らずに開く拡張が元（`attention/vscode-opener/` の
+  `package.json` と `extension.js`）と同じ中身で入っていなければ、元を vsix に詰めて `code --install-extension <vsix> --force` で入れる
+  （marketplace には出さない。版の番号は変えず、中身が違えば入れ直す）→ `~/.vscode-server/data/Machine/settings.json` に
   `workbench.editorAssociations` の `"**/.cache/attention/**/*.html": "simpleHtmlViewer.preview"` と
   `"simpleHtmlViewer.autoRefresh": "onFileChange"` を足す（他の key は消さない。書く前に同じ階層へ控えを置く。注記の有る
-  file は注記を残して足りない key だけを字で差し込み、同じ key に別の値が有れば書かずに足す行を示す）→ 見本を描いて開く → したことと足りないものを出す。`--setup --check` は何も変えずに
+  file は注記を残して足りない key だけを字で差し込み、同じ key に別の値が有れば書かずに足す行を示す）→ 見本を描き、フォーカスを取らずに
+  開く拡張で開く（入れたばかりなら動き出すのを最大 10 秒待ち、動かなければ窓の読み直し〔Developer: Reload Window〕を足りないものに
+  出す）→ したことと足りないものを出す。`--setup --check` は何も変えずに
   確かめるだけ。確かめた事実（2026-10-15）: この 2 つを Remote の Machine の設定に置けば効き、`/` を含む glob が Remote の
   file に当たる。拡張のスクリプトは信頼したワークスペースで動く（既定の `simpleHtmlViewer.activeContent: trustedWorkspaces`）
 - ページ（報告と一覧）は外のサイトから何も読まない。head の先頭近くの CSP の meta（`default-src 'none'`）で塞ぎ、許すのは
@@ -382,8 +396,9 @@ head の commit が有れば git、無ければ `gh pr diff` と GitHub の comp
   外を塞ぐのはページの側の CSP（タスク e07d56。持ち主が 2026-10-31 に決めた直しのタスク番号）。拡張が head の先頭に足す stylesheet は
   この meta より前に入るので CSP の対象にならず、body の末尾に足す zoom のスクリプトは `'unsafe-inline'` で通る。どちらも
   CSP に塞がれず動く
-- 見る順の落ち方（path をクリックして開いたとき、または `ATTENTION_CATCHUP_OPEN=1` で開いたとき）: VS Code の拡張で
-  描かれたページ → 拡張が無い・設定が効いていないなら HTML のソースが開く → VS Code が繋がっていなければ path だけ。ページはどのブラウザでも開ける
+- 見る順の落ち方: フォーカスを取らずに開く拡張が、Simple HTML Viewer で描かれたページを開く → Simple HTML Viewer が無い・設定が効いて
+  いないなら HTML のソースが開く → フォーカスを取らずに開く拡張が無い・VS Code が繋がっていなければ path だけ（クリックして開く）。
+  ページはどのブラウザでも開ける
 
 ## 6. 機械と AI の分担
 

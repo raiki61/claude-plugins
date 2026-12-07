@@ -1,0 +1,173 @@
+"""描いたページを、フォーカスを取らずに VS Code で開かせる部品。attention/vscode-opener/ の拡張と、ファイルで話す。
+
+〈なぜ〉code の CLI には、フォーカスを取らずに開く選択肢が無く、開くと持ち主が打っていた端末から入力が奪われる
+（attention/docs/catchup-spec.md の 5.10）。拡張の API の vscode.openWith・vscode.open は preserveFocus を受けるので、
+Remote-SSH の先で動く小さな拡張に開かせる（持ち主の言葉 2026-12-08「フォーカスが持っていかれないようにだけしてほしい」。
+タスク e126e7）。
+
+〈受け渡し〉置き場は ~/.cache/attention/opener/。
+- alive/<pid>.json: 拡張の窓ごとの動いている印。拡張が 10 秒ごとに書き直すので、BEAT_STALE_SEC より古い印は死んだ窓
+- requests/<id>.json: 開いてほしいページ。ここが書き、KEEP_SEC より古い物はここが消す
+- acks/<id>.<pid>.json: 拡張の返事（{ok, error, window}）。ここが ACK_WAIT_SEC まで待つ
+
+〈vsix〉拡張は marketplace に出さない（外への書き込みなので）。/catchup setup が元のファイル（package.json と
+extension.js）を zip に詰めた vsix を作り、code --install-extension で入れる。版の番号は 0.1.0 のまま変えず、入っている
+ファイルの中身が元と違えば入れ直す。
+"""
+
+import glob
+import json
+import os
+import pathlib
+import secrets
+import time
+import zipfile
+
+import atomic  # 同じ lib/ にある。書きかけを残さない書き方
+
+HERE = pathlib.Path(__file__).resolve().parent
+SOURCE = HERE.parent.parent / "vscode-opener"  # 拡張の元（attention/vscode-opener/）
+SOURCE_FILES = ("package.json", "extension.js")
+BEAT_STALE_SEC = 30  # 拡張は 10 秒ごとに印を書き直す。3 回ぶん書かれなければ死んだ窓
+ACK_WAIT_SEC = 5  # 拡張は 0.5 秒ごとに頼みを見る。開くのに掛かる時間を足しても足りる秒
+POLL_SEC = 0.1
+KEEP_SEC = 300  # これより古い頼みと返事は消す（拡張は 10 秒より古い頼みを開かない）
+
+
+def manifest():
+    return json.loads((SOURCE / "package.json").read_text(encoding="utf-8"))
+
+
+def extension_id():
+    m = manifest()
+    return f"{m['publisher']}.{m['name']}"
+
+
+def root(home=None):
+    return pathlib.Path(home or pathlib.Path.home()) / ".cache" / "attention" / "opener"
+
+
+# ---- 入っているか ----------------------------------------------------------------
+
+
+def installed_dirs(home=None):
+    server = pathlib.Path(home or pathlib.Path.home()) / ".vscode-server"
+    return sorted(glob.glob(str(server / "extensions" / f"{extension_id()}-*")))
+
+
+def up_to_date(home=None):
+    """入っている拡張のどれかが、元のファイルと同じ中身なら真。"""
+    want = {n: (SOURCE / n).read_bytes() for n in SOURCE_FILES}
+    for d in installed_dirs(home):
+        try:
+            if all((pathlib.Path(d) / n).read_bytes() == b for n, b in want.items()):
+                return True
+        except OSError:
+            continue  # 読めない（ファイルが欠けた）入れ物は、元と同じでない物と見る
+    return False
+
+
+def receivers(home=None, now=None):
+    """動いている印の新しい拡張（窓ごと）の pid の並び。置き場が無ければ空（何も作らない）。"""
+    now = time.time() if now is None else now
+    out = []
+    for p in glob.glob(str(root(home) / "alive" / "*.json")):
+        try:
+            if now - os.path.getmtime(p) <= BEAT_STALE_SEC:
+                out.append(pathlib.Path(p).stem)
+        except OSError:
+            continue  # 拡張が閉じるときに消した
+    return sorted(out)
+
+
+# ---- 開かせる --------------------------------------------------------------------
+
+
+def request_open(path, view_type, home=None, now=None, sleep=None, wait=None):
+    """動いている拡張に path を開かせる。動いている拡張が無ければ None（何も書かない）。
+    戻り値は (待った拡張の数, 返事の dict の並び)。返事が揃うか wait 秒（既定は ACK_WAIT_SEC）で返す。
+    now・sleep・wait は試験が差し替える（既定は呼んだ時の time.time・time.sleep・ACK_WAIT_SEC）。"""
+    now = now or time.time
+    sleep = sleep or time.sleep
+    wait = ACK_WAIT_SEC if wait is None else wait
+    alive = receivers(home, now())
+    if not alive:
+        return None
+    base = root(home)
+    _sweep(base, now())
+    rid = f"{int(now() * 1000)}-{os.getpid()}-{secrets.token_hex(3)}"
+    atomic.write_text(base / "requests" / f"{rid}.json",
+                      json.dumps({"id": rid, "path": str(path), "view_type": view_type, "at": now()}, ensure_ascii=False))
+    deadline = now() + wait
+    while True:
+        acks = sorted(glob.glob(str(base / "acks" / f"{rid}.*.json")))
+        if len(acks) >= len(alive) or now() >= deadline:
+            break
+        sleep(POLL_SEC)
+    return len(alive), [_read_ack(a) for a in acks]
+
+
+def _read_ack(path):
+    try:
+        got = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"ok": False, "error": "返事を読めない"}
+    return got if isinstance(got, dict) else {"ok": False, "error": "返事の形が違う"}
+
+
+def _sweep(base, now):
+    """古い頼みと返事と、死んだ窓の印を消す。消せなくても開くのは止めない。"""
+    for sub in ("requests", "acks", "alive"):
+        for p in glob.glob(str(base / sub / "*.json")):
+            try:
+                if now - os.path.getmtime(p) > KEEP_SEC:
+                    os.unlink(p)
+            except OSError:
+                pass  # 消せなくても開くのは止めない（次の回に消す）
+
+
+# ---- vsix を作る（/catchup setup） ------------------------------------------------
+
+CONTENT_TYPES = ('<?xml version="1.0" encoding="utf-8"?>\n'
+                 '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                 '<Default Extension=".json" ContentType="application/json"/>'
+                 '<Default Extension=".js" ContentType="application/javascript"/>'
+                 '<Default Extension=".vsixmanifest" ContentType="text/xml"/></Types>\n')
+
+
+def _vsixmanifest(m):
+    from xml.sax.saxutils import escape, quoteattr
+    return ('<?xml version="1.0" encoding="utf-8"?>\n'
+            '<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" '
+            'xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">\n'
+            '  <Metadata>\n'
+            f'    <Identity Language="en-US" Id={quoteattr(m["name"])} Version={quoteattr(m["version"])} '
+            f'Publisher={quoteattr(m["publisher"])}/>\n'
+            f'    <DisplayName>{escape(m["displayName"])}</DisplayName>\n'
+            f'    <Description xml:space="preserve">{escape(m["description"])}</Description>\n'
+            '    <Categories>Other</Categories>\n'
+            '    <Properties>\n'
+            f'      <Property Id="Microsoft.VisualStudio.Code.Engine" Value={quoteattr(m["engines"]["vscode"])}/>\n'
+            f'      <Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value={quoteattr(",".join(m["extensionKind"]))}/>\n'
+            '    </Properties>\n'
+            '  </Metadata>\n'
+            '  <Installation><InstallationTarget Id="Microsoft.VisualStudio.Code"/></Installation>\n'
+            '  <Dependencies/>\n'
+            '  <Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" '
+            'Addressable="true"/></Assets>\n'
+            '</PackageManifest>\n')
+
+
+def build_vsix(out):
+    """元のファイルを vsix（zip）に詰めて out に書き、out を返す。中の形は vsce が作る物と同じ
+    （[Content_Types].xml・extension.vsixmanifest・extension/ の下に元のファイル）。"""
+    out = pathlib.Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(f".{out.name}.{os.getpid()}.tmp")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", CONTENT_TYPES)
+        z.writestr("extension.vsixmanifest", _vsixmanifest(manifest()))
+        for n in SOURCE_FILES:
+            z.write(SOURCE / n, f"extension/{n}")
+    os.replace(tmp, out)
+    return out

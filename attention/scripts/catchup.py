@@ -205,9 +205,9 @@ def parser():
     p.add_argument("--render", nargs=2, metavar=("入力データ.json", "フィールド.json"),
                    help="--out が書いた入力データ（会話の話題なら -）と AI が書いたフィールドの JSON を雛形に流し込み、"
                         "~/.cache/attention/catchup/<owner>-<repo>/<番号>.html を書いて index を組み直す。"
-                        "出すのはページの path と 1 行の要約。既定では開かない（VS Code は開くと端末からフォーカスを取る）。ATTENTION_CATCHUP_OPEN=1 なら VS Code のウィンドウで開く")
+                        "出すのはページの path と 1 行の要約。フォーカスを取らずに開く拡張（--setup が入れる）で VS Code のウィンドウに開く（ATTENTION_CATCHUP_OPEN=0 なら開かない）")
     p.add_argument("--setup", action="store_true",
-                   help="HTML を VS Code で見る準備（生きた窓・拡張 Simple HTML Viewer・Machine の設定 2 つ）を確かめ、"
+                   help="HTML を VS Code で見る準備（生きた窓・拡張 Simple HTML Viewer・フォーカスを取らずに開く拡張・Machine の設定 2 つ）を確かめ、"
                         "足りなければ入れて、見本を描いて開く")
     p.add_argument("--check", action="store_true", help="--setup と一緒に: 何も変えずに確かめて報告だけする")
     outfile.add_flag(p)

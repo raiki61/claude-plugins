@@ -124,9 +124,14 @@ depends_on = ["catchup_diff"]
 path = "catchup_fields"
 depends_on = ["catchup_code"]
 
+# フォーカスを取らずに開く拡張（attention/vscode-opener/）との受け渡し（vscode_opener）は、VS Code で開く所（vscode_view）だけが読む。
+[[modules]]
+path = "vscode_opener"
+depends_on = ["atomic"]
+
 [[modules]]
 path = "vscode_view"
-depends_on = ["atomic"]
+depends_on = ["atomic", "vscode_opener"]
 
 [[modules]]
 path = "catchup_html"
