@@ -29,7 +29,7 @@ def require_fields(obj, fields, what, why, cond):
         if field not in obj:
             fail(f"{what} は {cond} なので '{field}' が要る")
         # **縮退値を「埋まっている」と扱わない。** 免除の単位は型でなくフィールドの名前（理由と実測は
-        # NUMERIC_FIELDS の定義）。docstring に「中身は機械が保証しない」と書くのは ④注記で、
+        # review_rules.py の NUMERIC_FIELDS の定義）。docstring に「中身は機械が保証しない」と書くのは ④注記で、
         # 書いても構造は変わらない。
         v = obj[field]
         if field in NUMERIC_FIELDS:

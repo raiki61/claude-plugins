@@ -496,7 +496,7 @@ for name, mutate in {
     r2["units"].append({"key": templates["round-1"]["units"][0]["key"], "label": "block"})
     write(name, r3(mutate), num=3, prevs={2: r2} if name == "stuck" else None)
 
-# 問いの台帳（1 ラウンド内）。何が不正かは下の CASES 表と review-record.py の診断文が持つ。
+# 問いの台帳（1 ラウンド内）。何が不正かは下の CASES 表と、検証器の review_checks.py の診断文が持つ。
 def add_q(r, **q):
     r["questions"].append(q)
 # このセクションと、下の周またぎのセクションの両方で使う（同じ値を 2 度定義しない）。
