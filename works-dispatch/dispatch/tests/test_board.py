@@ -802,7 +802,7 @@ class Model(unittest.TestCase):
         rows = GOALS + [ask(A, 1), delivered(D1, A, 2, [CHOOSE])]
         got = run(rows, inboxes=["/x/co/.git/company/inbox"], notes=["注記"])
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
-        self.assertTrue({"schema", "made", "turn", "goals", "tracking", "areas", "unsorted", "done", "inboxes", "notes"} <= set(got), set(got))
+        self.assertTrue({"schema", "made", "turn", "goals", "tracking", "areas", "unsorted", "done", "inbox", "inboxes", "notes"} <= set(got), set(got))
         self.assertNotIn("single", got)   # 「目標なし」の箱はやめた（設計 10）
         self.assertEqual(got["schema"], board.SCHEMA)
         self.assertEqual(got["made"], NOW)
@@ -815,6 +815,58 @@ class Model(unittest.TestCase):
     def test_the_old_card_projection_is_gone(self):
         for name in ("cards_of", "card_asks", "waits", "done_events"):
             self.assertFalse(hasattr(board, name), name)   # 置き換えた古い射影は残さない
+
+
+class Inbox(unittest.TestCase):
+    """お知らせ（射影の inbox。docs/specs/2026-12-06-board-look-design.md の 10。タスク 390056）: 回答待ち（自分の状態）と完了（木の全部）の
+    出来事を、7 日より新しい物だけ新しい順に。束ねは目標の一番上の題か領域の題。完了には結果報告の結論の 1 行、回答待ちには問いの字。"""
+
+    F = "/c/.git/company/inbox/"   # 本文と要約は受信箱の中のファイル（board.files_of が出す物だけ）
+
+    def test_waits_and_completions_of_the_last_week_come_newest_first_with_group_and_note(self):
+        H, day, f = 3600, 86400, self.F
+        x = {k: rid(n) for n, k in enumerate(["old", "done", "wait", "work", "drop", "goal"], 900)}
+        rows = [area(R1, NOW - 9 * day, title="工場", status="active"),
+                goal(G1, NOW - 9 * day, title="書類を出す", status="active", source="owner", by="owner"),
+                goal(G2, NOW - 9 * day, title="用紙を取る", parent=G1, status="active", source="owner"),
+                ask(x["old"], NOW - 9 * day, title="古い完了"), delivered(rid(990), x["old"], NOW - 8 * day, []),
+                ask(x["done"], NOW - 5 * H, title="新しい完了", file=f + "a.md"), area_link(1, NOW - 5 * H, x["done"], R1),
+                delivered(rid(991), x["done"], NOW - 4 * H, [], file=f + "d.md"),
+                ask(x["wait"], NOW - 3 * H, title="待ち"), delivered(rid(992), x["wait"], NOW - 2 * H, [CHOOSE], file=f + "q.md"),
+                ask(x["work"], NOW - 3 * H, title="作業中"),
+                ask(x["drop"], NOW - 3 * H, title="取り消し"), {"id": x["drop"], "kind": "withdrawn", "at": NOW - 2 * H},
+                ask(x["goal"], NOW - 3 * H, title="目標の下"), link(1, NOW - 3 * H, x["goal"], G2),
+                delivered(rid(993), x["goal"], NOW - H, [])]
+        texts = {f + "d.md": '+++\ntitle = "x"\n+++\n## 結論\n\n- お知らせの受信箱を作った。\n- 2 行目\n\n## 決め手\nhttps://example.com/\n',
+                 f + "q.md": summary_text([{"question": "A と B のどちらを採るか", "holder": "owner:choose"}])}
+        got = run(rows, read=texts.get)["inbox"]
+        # 8 日前の完了・作業中・取り消しは入らない。新しい順
+        self.assertEqual([(i["id"], i["kind"]) for i in got],
+                         [(x["goal"], "completed"), (x["wait"], "input_required"), (x["done"], "completed")])
+        by = {i["id"]: i for i in got}
+        self.assertEqual((by[x["done"]]["note"], by[x["done"]]["group"]), ("お知らせの受信箱を作った。", "工場"))   # 結論の頭の 1 行と領域
+        self.assertEqual((by[x["goal"]]["note"], by[x["goal"]]["group"]), (None, "書類を出す"))   # 子の目標のタスクは一番上の目標で束ねる
+        self.assertEqual(by[x["wait"]]["note"], "A と B のどちらを採るか")
+        self.assertEqual(by[x["done"]]["key"], f"{x['done']}:completed")
+        self.assertTrue(by[x["wait"]]["key"].startswith(f"{x['wait']}:input_required:"), by[x["wait"]]["key"])
+        self.assertEqual((by[x["wait"]]["title"], by[x["wait"]]["at"]), ("待ち", NOW - 2 * H))
+
+    def test_a_new_question_on_the_same_ask_is_a_new_notice(self):
+        f = self.F
+        rows = [ask(A, NOW - 300, title="問いの在るタスク"), delivered(D1, A, NOW - 200, [CHOOSE], file=f + "1.md")]
+        texts = {f + "1.md": summary_text([{"question": "前の問い", "holder": "owner:choose"}]),
+                 f + "2.md": summary_text([{"question": "後の問い", "holder": "owner:choose"}])}
+        first = run(rows, read=texts.get)["inbox"]
+        later = run(rows + [delivered(D2, A, NOW - 100, [CHOOSE], file=f + "2.md")], read=texts.get)["inbox"]
+        self.assertEqual((len(first), len(later)), (1, 1))
+        self.assertNotEqual(first[0]["key"], later[0]["key"])   # ページは別のお知らせとして未読に出す
+        self.assertEqual(later[0]["note"], "後の問い")
+
+    def test_the_gist_is_the_first_line_of_the_conclusion(self):
+        self.assertEqual(board.gist_of("## 結論\n\n1. 直した。\n2. 次\n## 決め手\nx\n"), "直した。")
+        self.assertEqual(board.gist_of("結論: 行の頭の札で書いた\n\n## 決め手\nx\n"), "行の頭の札で書いた")
+        self.assertIsNone(board.gist_of("## 決め手\nx\n"))   # 結論が無い
+        self.assertIsNone(board.gist_of('+++\ntitle = \n+++\n## 結論\nx\n'))   # 頭書きが読めない
 
 
 class Version(unittest.TestCase):
@@ -1078,6 +1130,8 @@ HARNESS = pathlib.Path(__file__).with_name("board_page.js")
 # ページの画面の言葉（docs/board.md の「画面の言葉」）。射影の turn は「要対応」、unsorted は「領域」の最後の「領域未設定」、done は「完了」の
 # 表示に描く
 TURN_HEAD, UNSORTED_HEAD, DONE_HEAD, MORE = "要対応", "領域未設定", "完了", "さらに表示"
+BANNER, INBOX_EMPTY = "新しいお知らせ", "お知らせはありません"
+INBOX_STATE, VIEW_STATE = "works-dispatch-board:inbox", "works-dispatch-board:view"
 STATE_LABELS = {"working": "進行中", "input_required": "回答待ち", "completed": "完了", "canceled": "中止", "failed": "失敗"}
 
 
@@ -1428,7 +1482,7 @@ class PageNotices(unittest.TestCase):
             got = browse(self.d0, [self.d1], permission=permission)
             self.assertEqual(got["errors"], [], permission)
             self.assertEqual(got["notifications"], [], permission)   # 許されていなければページの中の帯で知らせる
-            self.assertIn("お知らせ", shown(got), permission)
+            self.assertIn(BANNER + " 2 件", shown(got), permission)   # 帯は件数の 1 行（並べると作業の多い日に伸びる。タスク 390056）
 
     def test_turned_off_it_tells_nothing_and_does_not_burst_when_turned_on(self):
         # 通知をオフにしたページ（localStorage の works-dispatch-board:notice が off）は、ブラウザーの通知も帯も出さない
@@ -1437,7 +1491,7 @@ class PageNotices(unittest.TestCase):
             got = browse(self.d0, [self.d1], permission=permission, storage=off)
             self.assertEqual(got["errors"], [], permission)
             self.assertEqual(got["notifications"], [], permission)
-            self.assertNotIn("お知らせ", shown(got), permission)
+            self.assertNotIn(BANNER, shown(got), permission)
         # オフの間に変わった物も知らせた物として覚え、オンに戻して開き直しても、まとめて知らせない
         stored = "\n".join(got["storage"].values())
         for key in (f"{self.x['later']}:completed", f"{self.x['wait1']}:input_required"):
@@ -1449,6 +1503,79 @@ class PageNotices(unittest.TestCase):
         for value in ("on", "nope"):
             got = browse(self.d1, [later], storage={"works-dispatch-board:notice": value})
             self.assertEqual(got["notificationsAfter"][-1], 1, value)
+
+
+def inbox_part(got, step=None):
+    """「お知らせ」の表示の HTML（main に描いた字の、view-inbox の section から後）。step を渡せばその回の物、無ければ最後に描いた物。"""
+    parts = [w["value"] for w in got["writes"] if w["kind"] == "html" and 'id="view-inbox"' in w["value"] and (step is None or w["step"] == step)]
+    if not parts:
+        raise AssertionError("「お知らせ」の表示を描いていない")
+    return parts[-1][parts[-1].index('id="view-inbox"'):]
+
+
+def plain(part):
+    return html.unescape(re.sub(r"<[^>]*>", " ", part))
+
+
+@unittest.skipUnless(NODE, "node が無い")
+class PageInbox(unittest.TestCase):
+    """お知らせ（受信箱。docs/specs/2026-12-06-board-look-design.md の 10。タスク 390056）: 初めて開いたときに在った物は出さず、後に届いた物を
+    貯める。完了は目標か領域ごとに 1 行に束ねる。既読（前に開いたときに見た物）は薄くして下へ寄せ、済みは出さない。上の帯の数は未読の数。
+    印を進める（離れたとき）・「全部済みにする」は、偽のブラウザーがタブを隠せず、そのボタンも押せないので、実物のブラウザーで確かめた。"""
+
+    def setUp(self):
+        now = time.time()
+        self.x = x = {k: rid(n) for n, k in enumerate(["a", "b", "c", "w"], 700)}
+        self.base = [area(R1, now - 900, title="工場", status="active"),
+                     ask(x["a"], now - 800, title="一つ目の完了"), area_link(1, now - 800, x["a"], R1),
+                     ask(x["b"], now - 700, title="二つ目の完了"), area_link(2, now - 700, x["b"], R1),
+                     ask(x["c"], now - 600, title="別の完了"), ask(x["w"], now - 500, title="答えを待つタスク")]
+        self.after = self.base + [delivered(rid(791), x["a"], now - 400, []), delivered(rid(792), x["b"], now - 300, []),
+                                  delivered(rid(793), x["c"], now - 200, []), {"id": x["w"], "kind": "waiting", "at": now - 100, "why": "どちらにするか"}]
+        # 前の JSON は出来事より前に作った物（ページは、初めて開いたときに受けた JSON の時刻より後の出来事を貯める）
+        self.d0, self.d1 = projected(self.base, now=now - 450), projected(self.after, now=now)
+        self.assertEqual(len(self.d1["inbox"]), 4)   # 下の前提
+
+    def test_what_was_there_at_the_first_open_is_not_shown(self):
+        got = browse(self.d1)
+        self.assertEqual(got["errors"], [])
+        self.assertIn(INBOX_EMPTY, plain(inbox_part(got)))
+        self.assertIsInstance(json.loads(got["storage"][INBOX_STATE])["since"], (int, float))   # 初めて開いた時刻を覚える
+
+    def test_later_notices_pile_up_and_completions_are_grouped(self):
+        got = browse(self.d0, [self.d1], storage={VIEW_STATE: "inbox"})
+        self.assertEqual(got["errors"], [])
+        text = plain(inbox_part(got))
+        self.assertIn("工場: 2 件完了", text)   # 同じ領域の完了は 1 行に束ねる
+        self.assertIn("領域未設定: 1 件完了", text)
+        self.assertIn("答えを待つタスク", text)   # 回答待ちは 1 件ずつ、待っている理由を添えて
+        self.assertIn("どちらにするか", text)
+        self.assertNotIn(INBOX_EMPTY, text)
+        nav = re.findall(r'<button data-tab="inbox"[^>]*>[^<]*<span class="n">(\d+)</span>', html_writes(got))
+        self.assertEqual(nav[-1], "4")   # 上の帯の「お知らせ」は未読の数
+        self.assertIn('data-tab="inbox" aria-pressed="true" class="hot"', html_writes(got))
+
+    def test_seen_notices_are_dimmed_below_and_cleared_ones_are_gone(self):
+        x = self.x
+        marks = {f"{x['a']}:completed": 1, f"{x['c']}:completed": 2}   # 1 は既読、2 は済み
+        got = browse(self.d1, storage={INBOX_STATE: json.dumps({"since": 0, "marks": marks})})
+        self.assertEqual(got["errors"], [])
+        part = inbox_part(got)
+        text = plain(part)
+        self.assertNotIn("別の完了", text)   # 済みは出さない（「完了」の表示には残る）
+        self.assertNotIn("領域未設定", text)
+        self.assertIn("工場: 2 件完了", text)
+        self.assertIn("新着 1", text)   # 束の中の、前に見ていない物の数
+        self.assertLess(text.index("二つ目の完了"), text.rindex("一つ目の完了"))   # 束の中も未読が上
+        self.assertRegex(part, r'<div class="leaf seen">(?:(?!<div class="leaf).)*一つ目の完了')   # 既読の行は薄い
+        nav = re.findall(r'<button data-tab="inbox"[^>]*>[^<]*<span class="n">(\d+)</span>', html_writes(got))
+        self.assertEqual(nav[-1], "2")   # 未読は二つ目の完了と回答待ち
+
+    def test_broken_stored_marks_start_over(self):
+        for value in ("{", "[]", '{"since": "x", "marks": []}'):
+            got = browse(self.d1, storage={INBOX_STATE: value})
+            self.assertEqual(got["errors"], [], value)
+            self.assertIn(INBOX_EMPTY, plain(inbox_part(got)), value)   # 初めて開いたときと同じ
 
 
 if __name__ == "__main__":
