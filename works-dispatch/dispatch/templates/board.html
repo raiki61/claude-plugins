@@ -155,6 +155,9 @@
   .gs { color:var(--mute); border:1px solid var(--line); }
   .below { color:var(--ink2); border:1px dashed var(--line); }   /* 自分は完了・中止で、下のサブタスクが終わっていないタスク */
   .qnew { color:var(--violet); border:1px solid color-mix(in srgb, var(--violet) 40%, var(--line)); }   /* 答えた後に同じタスクへ届いた問い */
+  .sev-P0 { color:var(--red); background:var(--red-bg); font-weight:650; }   /* 重大度 P0: 部署が止まっていて答えまで進めない */
+  .sev-P1 { color:var(--amber); background:var(--amber-bg); font-weight:600; }   /* P1: 今日中に答えが要る */
+  .sev-P2 { color:var(--ink2); border:1px solid var(--line); }   /* P2: それ以外（書かなければ P2） */
   .qforgot { color:var(--amber); border:1px dashed color-mix(in srgb, var(--amber) 50%, var(--line)); }   /* 閉じ忘れの疑い */
   .qtask { display:block; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .qtask b { color:var(--violet); font-weight:650; margin-right:6px; }
@@ -362,6 +365,9 @@ const STATE = {working: "進行中", input_required: "回答待ち", completed: 
 const GOAL_STATUS = {active: "進行中", paused: "一時停止", completed: "達成", retired: "中止"};
 const MOMENTUM = {on_track: "順調", at_risk: "要注意", behind: "遅延"};
 const QUESTION = {choose: "選択の依頼", confirm: "確認の依頼"};
+const SEVERITY = {P0: "部署が止まっていて答えまで進めない", P1: "今日中に答えが要る", P2: "急ぎではない"};
+const sevOf = q => (q && SEVERITY[q.severity] ? q.severity : "P2");   // 古い行・知らない値は P2
+const sevChip = q => `<span class="chip sev-${sevOf(q)}" title="重大度 ${sevOf(q)}: ${esc(SEVERITY[sevOf(q)])}">${sevOf(q)}</span>`;
 const TEXT_KIND = {ask: "タスクの本文", deliver: "結果報告"};
 const TEXT_VIEW_KEY = "works-dispatch-board:text-view";   // 本文のパネルの表示（md はプレビュー、raw はソース）
 const TEXT_VIEWS = ["md", "raw"];
@@ -478,7 +484,7 @@ function askRow(a, here) {
     + `<span class="ago">${esc(ago(a.updated))}</span></span></span>`;
 }
 function askExtra(a, sec) {   // あなたへの質問と、待っている理由。長いので畳み、タスクの行の下に件数と最初の質問の頭だけ出す
-  const qs = (a.questions || []).map(q => `<div class="q"><b>${esc(QUESTION[q.kind] || q.kind)}</b>${esc(q.text || "（質問を読み込めませんでした）")}</div>`);
+  const qs = (a.questions || []).map(q => `<div class="q">${sevChip(q)}<b>${esc(QUESTION[q.kind] || q.kind)}</b>${esc(q.text || "（質問を読み込めませんでした）")}</div>`);
   if (a.why) qs.push(`<div class="q"><b>待っている理由</b>${esc(a.why)}</div>`);
   if (!qs.length) return "";
   const count = {};
@@ -502,16 +508,16 @@ function questionRow(a, q) {
     ? `<span class="chip qforgot" title="依頼元がこの問いの後に${esc(f.what || f.how)}（${esc(f.id)}）のに、問いが閉じていない。答えたなら --settle ${esc(q.id)} で閉じる（自動では閉じない）">閉じ忘れ?</span>`
     : "";
   return `<span class="row"><span class="lead">${badge(a.state)}</span>`
-    + `<span class="main"><span class="line1"><span class="title" title="${esc(text)}">${esc(text)}</span>${after}${forgot}${belowChip(a)}${areaTag(a)}</span>`
+    + `<span class="main"><span class="line1">${sevChip(q)}<span class="title" title="${esc(text)}">${esc(text)}</span>${after}${forgot}${belowChip(a)}${areaTag(a)}</span>`
     + `<span class="sub qtask" title="${esc(title)}"><b>${esc(QUESTION[q.kind] || q.kind)}</b>${esc(title)}</span></span>`
     + `<span class="meta">${kids}<span class="co" title="${esc(a.company || "")}">${esc(a.company || "")}</span>${receipt(a.id)}`
     + `<span class="ago" title="問いが届いた時刻">${esc(ago(q.at || a.updated))}</span></span></span>`;
 }
-function turnLeaves(a) {   // 回答待ちのタスク 1 件を、問いごとの行に分ける。問いの無いタスク（待っている理由だけ）は今までどおりタスクの行
+function turnLeaves(a) {   // 回答待ちのタスク 1 件を、問いごとの行 {rank, html} に分ける（rank は重大度の段で P0 が 0）。問いの無いタスク（待っている理由だけ）は今までどおりタスクの行（rank は P2）
   const qs = a.questions || [];
-  if (!qs.length) return [`<div class="leaf">${askRow(a)}${askExtra(a, "turn")}</div>`];
+  if (!qs.length) return [{rank: 2, html: `<div class="leaf">${askRow(a)}${askExtra(a, "turn")}</div>`}];
   const why = a.why ? `<div class="q"><b>待っている理由</b>${esc(a.why)}</div>` : "";
-  return qs.map((q, i) => `<div class="leaf">${questionRow(a, q)}${i === 0 ? why : ""}</div>`);
+  return qs.map((q, i) => ({rank: Number(sevOf(q).slice(1)), html: `<div class="leaf">${questionRow(a, q)}${i === 0 ? why : ""}</div>`}));
 }
 function askTree(a, sec, here) {
   const kids = a.children || [];
@@ -618,7 +624,8 @@ function render(d) {
   const dueGoals = (t.goals || []).map(g => `<div class="leaf">${goalRow(g)}</div>`);
   const promote = (t.promote || []).map(promoteRow);
   const waiting = t.asks || [];
-  const leaves = waiting.flatMap(turnLeaves);   // 問いごとに 1 行（同じタスクの問いも別の行）
+  // 問いごとに 1 行（同じタスクの問いも別の行）。重大度の重い順（P0 が上。同じ段の中は届いた並びのまま）
+  const leaves = waiting.flatMap(turnLeaves).map((x, i) => [x.rank, i, x.html]).sort((p, q) => p[0] - q[0] || p[1] - q[1]).map(x => x[2]);
   const turnAsks = page("turn", leaves);
   const turnCount = dueGoals.length + promote.length + leaves.length;
   const goals = d.goals || [];
@@ -982,6 +989,17 @@ function receive(d) {
   last = d;
   render(d);
   notify(d);
+  openWanted();
+}
+// ?id=<タスク番号>（全部か末尾の 6 字）で開いたら、最初のデータを受けた後に、そのタスクの本文のパネルを押したときと同じに開く（スマホの通知の Click が指す）
+let wanted = (/[?&]id=([^&#]*)/.exec(location.search || "") || [])[1] || null;
+if (wanted) { try { wanted = decodeURIComponent(wanted); } catch (e) { /* そのまま使う */ } }
+function openWanted() {
+  if (!wanted || !last) return;
+  const key = wanted;
+  wanted = null;   // 1 度だけ（更新のたびに開き直さない）
+  const hit = allAsks(last).find(x => x.id === key || String(x.id || "").endsWith("-" + key));
+  openText(hit ? hit.id : key);
 }
 drawNotice();
 drawFilters();

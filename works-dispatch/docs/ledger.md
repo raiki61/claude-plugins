@@ -89,6 +89,7 @@
 | area_link | 無し | タスクを領域に結んだ・外した（`--ask … --area`・`--area-link`。下の「領域」） | — |
 | settled | 無し | 持ち主が担当者の未解決の質問を閉じた（`--settle`。下の `settled` の行の説明） | — |
 | handover | 無し | 部署か窓口の受け持ちを、同じ会社のほかの部署（後継）へ移した（`--handover`。`status` が `started` と `done` の 2 行。下の「足したフィールドと種類」） | — |
+| claim | 無し | タスクを期限つきで取った・延ばした・外した（`--claim`・`--heartbeat`・`--release` と API の同じ道。`id` はタスク番号だが、延ばしのたびにタスクの更新の時刻を進めないよう `ledger.subject` では引かない。下の「足したフィールドと種類」の `claim`） | — |
 
 表の補い:
 
@@ -121,6 +122,10 @@
 - `deliver` の行の `status` の `self`: 依頼元（`--handover` で読み替えた後の物）がこの部署自身（今の名前・`--handover` で継いだ名前・この部署の会話の id のどれか。`--reorg --name` で替える前の名前は数えない）なので、要約を受信箱に置き、だれにも知らせずに閉じた。完了にする。
 - `handover`: 部署か窓口（前の部署）の受け持ちを、同じ会社の部署（後継）へ移した。後継の場所から打つ `--handover <前の名前>` が、後継の会社のログに書く。`status` が `started` の行が `from`（前の部署の名前 `name`・前の名前 `former`・宛先の並び `names`・役・会話の id・アカウント・`path`・`place`〔worktree の git の場所〕・本社か `head`・移す前の属性 `attrs`・前の待ち受けが読んだ所 `pos` とログの終わり `end`〔バイト〕）と `to`（後継の名前・役・会話の id・アカウント・ペイン・`path`・`place`）と、移した順番待ち `queue` と保留のタスク `parked` のタスク番号の並びを持つ。`done` の行は、全部の手順を済ませた印で、`id` が同じ。`done` の無い `started` の行が在れば、同じコマンドを打ち直すと残りの手順を続ける。タスク番号・`cause`・`forwarded` の行は替えない。後で読む側は、この行で読み替える（`--deliver` は、依頼元が前の部署〔名前で見る。前の部署の前の名前も含む〕で、この行より前に頼んだタスク〔タスク番号の頭の時刻で比べる〕なら、後継へ返す。`dispatch/nodes/handover.py` の `successor`）。
 - 知らせの行の `handover` と `copied`: `--handover` が、前の部署の待ち受けがまだ読んでいなかった、前の宛先宛ての知らせ（`pos` から `end` まで）を、後継の宛先宛てに写し直した行。`handover` が引き継ぎの `id`、`copied` が元の行の鍵（`id`・`kind`・`file`・`at`・`to` の並び）で、打ち直しで同じ知らせを 2 度写さない。タスクの木（`build`）は写しの行を数えない。後継の待ち受けは、前の宛先宛ての知らせを、属性 `company.inherited` の `since`（= `end`）より後の物だけ拾う（それより前は、前の待ち受けが読んだか、写し直した物）。
+- `claim`: タスクを 1 者だけが期限つきで受け持つ取り（lease）の行（設計 [specs/2026-12-06-task-api-and-phone-notify-design.md](specs/2026-12-06-task-api-and-phone-notify-design.md) の 3 の「タスクを取る（claim）」）。フィールドは `op`（`acquire` 取る・`renew` 延ばす・`release` 外す）・`id`（タスク番号）・`claimant`（取り手の名前の全体。`<トークンの名前>/<名前>` か `local/<名前>`）・`lease_expires_at`（`acquire` と `renew` のとき。`at` に期限の長さを足した時刻）・`ttl_seconds`（`acquire` と `renew` のとき。期限の長さの秒で、60〜3600、既定 300）・`fence`（その lease の番号。タスクごとに `acquire` のたびに 1 ずつ増え、`renew` と `release` は取ったときの番号を持つ）・`at`・`from`（`name` だけ。API はトークンの名前、CLI と stdio の MCP は `local`）・`via`。タスクを受けた会社のログに、入口（`api_core.py`）だけが錠の中で書く。タスクの状態は変えず、`ledger.KINDS` の値も無し（どのタスクにも結ばない）なので、タスクの `updated` を進めない。射影は別の走査で `id` からタスクに結び、各タスクに `lease`（`claimant`・`lease_expires_at`・`ttl_seconds`・`fence`。無ければ `null`）を足す。読み方は `taskcore/claim.py` の `lease_of`（行を `(fence, op の順, at, claimant)` で並べ、各行の `at` の時刻で当てる）。期限の切れた lease も射影に残し、生きているかは読む側が今の時刻と比べる（比べる時刻が `lease_expires_at` 以上なら切れている）。閉じたタスク（完了・中止・失敗）の `lease` はいつも `null`。
+- `ask` の行の `assignee`: 横取りの防止。取れる取り手の名前の全体（`claim` の行の `claimant` と同じ形）。効くのはそのタスク番号の最初の `ask` の行の物だけで（頼み直しの行では替えない）、在ればその取り手の `acquire` だけが効き、無ければ誰でも取れる。射影はタスクの `assignee`（無ければ `null`）に写す。
+- 行の直下の `via`: API（`api`）か stdio の MCP（`mcp`）から来た行の入口。そうした行の `from.name` はトークンに結んだ名前。CLI から打った行には無い。
+- `settled` の行の `from.name`: API から閉じたときのトークンに結んだ名前（`session`・`place` に加えて持つ）。
 
 相関の id（タスクの木のルートのタスク番号）は行に持たない。親を `cause` でたどればルートは決まるので、行に重ねて書くと食い違う元になるだけだからである。今はどの会社のログも 1 台の機械に在り、全部を読める。会社ごとに別の機械に分かれ、親の行を読めなくなったら、ルートのタスク番号を行に持つかを考え直す。
 

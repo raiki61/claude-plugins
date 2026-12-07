@@ -23,6 +23,7 @@
 import http.server
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -32,7 +33,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import api_core
 import mdview
+import notify
 import todo
 from ports import chat
 from nodes import deliver
@@ -64,21 +67,25 @@ def holder_at(line):
 
 
 def owner_questions_of(text):
-    """結果報告のファイルから、担当者が持ち主の未解決の質問の並び [(choose か confirm, 問い)]。受信箱に置いた要約は、頭書きの [[open]] を
+    """結果報告のファイルから、担当者が持ち主の未解決の質問の並び [(choose か confirm, 問い, 重大度〔P0〜P2。書かなければ P2〕)]。受信箱に置いた要約は、頭書きの [[open]] を
     本文の「## 未解決の質問」の箇条（`- 問い 担当者: 持ち主（価値で選ぶ）`）に直してあるので、そこをログの holders と同じ割り方
     （deliver.open_items）で読む。頭書きの [[open]] が残っている物はそちらを読む。読めなければ None。"""
     data, body, problems = deliver.front(text)
     if problems:
         return None
     if isinstance(data.get("open"), list):
-        return [(OWNER[q["holder"].strip()], " ".join(str(q.get("question") or "").split())) for q in data["open"]
+        return [(OWNER[q["holder"].strip()], " ".join(str(q.get("question") or "").split()), Q.severity_value(q.get("severity"))) for q in data["open"]
                 if isinstance(q, dict) and OWNER.get(str(q.get("holder") or "").strip())]
     out = []
     for item in deliver.open_items(deliver.parse(body, {deliver.OPEN}).get(deliver.OPEN) or ""):
         last = _last_holder(item)   # 担当者は行の末尾に付く（deliver.render_open）ので、最後の「担当者:」から読む
         kind = OWNER.get(last.group(1).strip()) if last else None
         if kind:
-            out.append((kind, " ".join(deliver.ITEM_RE.sub("", item[:last.start()], count=1).split()) or None))
+            head = item[:last.start()]
+            level = deliver.SEVERITY_TAIL_RE.search(head)   # 担当者の前の重大度の札（deliver.render_open）。問いの字には入れない
+            if level:
+                head = head[:level.start()]
+            out.append((kind, " ".join(deliver.ITEM_RE.sub("", head, count=1).split()) or None, level.group(1) if level else Q.SEVERITY_DEFAULT))
     return out
 
 
@@ -148,7 +155,8 @@ def version(root=None):
 
 
 class Snapshot:
-    """作った中身と版の数。作り直すのは見張りの糸だけで、ページの要求は出来た物を読むだけ（見る人の居ない間は作り直さず、印だけ付ける）。"""
+    """作った中身と版の数。作り直すのは見張りの糸だけで、ページの要求は出来た物を読むだけ（見る人の居ない間は作り直さず、印だけ付ける。
+    通知〔notifier〕が有効なら、見る人が居なくても作り直し、作り直すたびに知らせる出来事を渡す。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 4）。"""
 
     def __init__(self, starts, common_dir, now=time.time):
         self.starts, self.common_dir, self.now = starts, common_dir, now
@@ -156,6 +164,9 @@ class Snapshot:
         self.build_lock = threading.Lock()
         self.body, self.version, self.sig, self.dirty, self.watching, self.clients, self.last = b"", 0, None, True, [], 0, 0.0
         self.files = {}   # タスク番号 → /text が出してよいファイル（files_of。作り直すたびに入れ替える）
+        self.view, self.qs = {"tasks": {}, "roots": []}, []   # API の読み（/api/v1/）が返す射影と持ち主の問い（作り直すたびに入れ替える）
+        self.notifier = None   # 通知（notify.Notifier。有効な物だけ。serve が付ける）
+        self.events = None     # 通知に渡す、今知らせる出来事の並び（notify.events。一度も作れていなければ None で、通知に渡さない）
 
     def signature(self):
         out = []
@@ -175,13 +186,26 @@ class Snapshot:
                                 reminders=remind.project(rows))
             body = json.dumps(model(rows, view, self.now(), inboxes), ensure_ascii=False).encode("utf-8")
             files = files_of(rows)
+            qs = questions(rows, view)
+            events = self._notice_events(rows, view, qs) if self.notifier is not None else None
             with self.cond:
-                self.files = files
+                self.files, self.view, self.qs = files, view, qs
+                if events is not None:
+                    self.events = events
                 self.watching = [os.path.join(x, deliver.LOG) for x in inboxes]
                 self.sig = sig if self.watching == [s[0] for s in sig] else self.signature()
                 self.body, self.dirty, self.last = body, False, time.monotonic()
                 self.version += 1
                 self.cond.notify_all()
+
+    @staticmethod
+    def _notice_events(rows, view, qs):
+        """知らせる出来事（notify.events）。作れなければ None（前の物を残し、ページの作り直しは止めない）。"""
+        try:
+            return notify.events(rows, view, qs)
+        except Exception as e:   # 出来事の読み方の誤りで、ページの作り直しまで止めない
+            print(f"注記: 通知の出来事を作れなかった（{type(e).__name__}: {e}）。次の作り直しで作り直す", file=sys.stderr, flush=True)
+            return None
 
     def fresh(self):
         """ページの要求の前に: 作り直しの印が有れば作り直す。"""
@@ -203,16 +227,32 @@ class Snapshot:
         return json.dumps({"id": receipt, "texts": texts}, ensure_ascii=False).encode("utf-8")
 
     def watch(self, stop):
+        told = None   # 通知に渡した版の数
         while not stop.wait(POLL):
+            live = self.clients or self.notifier is not None   # 通知が有効なら、見る人が居なくても作り直す（重さは POLL と MIN_GAP で同じ）
             try:
-                if self.signature() == self.sig:
-                    continue
-                if self.clients and time.monotonic() - self.last >= MIN_GAP:
-                    self.build()
-                elif not self.clients:
-                    self.dirty = True
+                if self.signature() != self.sig:
+                    if live and time.monotonic() - self.last >= MIN_GAP:
+                        self.build()
+                    elif not live:
+                        self.dirty = True
             except Exception as e:   # 見張りの糸は落とさない（ログの読み方の誤りで止まると、ページが黙って古いままになる）
                 print(f"注記: 作り直しに失敗した（{type(e).__name__}: {e}）。次の更新で作り直す", file=sys.stderr, flush=True)
+            if self.notifier is not None:
+                told = self.tell(told)
+
+    def tell(self, told):
+        """通知に、作り直した版の出来事を渡す（版が進んだか、送れなかった物を送り直す時〔notifier.due〕だけ）。送り〔ネットワーク〕は
+        build_lock と cond の外で行い、ページの要求を止めない。ページの要求（fresh）が作り直した版も、ここで拾う。渡した版の数を返す。"""
+        with self.cond:
+            ver, events = self.version, self.events
+        if events is None or (ver == told and not self.notifier.due()):
+            return told
+        try:
+            self.notifier.observe(events)
+        except Exception as e:   # 控えのファイルの誤りなどで、見張りの糸を落とさない
+            print(f"注記: 通知に失敗した（{type(e).__name__}: {e}）。次の作り直しで送り直す", file=sys.stderr, flush=True)
+        return ver
 
     def wait(self, seen, every):
         with self.cond:
@@ -220,7 +260,65 @@ class Snapshot:
             return self.body, self.version
 
 
-def handler(snap, page):
+# ---- API（/api/v1/。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3） ----
+
+API = "/api/v1/"
+BODY_MAX = 64 * 1024   # POST の本文の上限（超えれば 413）
+SLOW_AFTER = 5         # 同じ相手からの認証の外れがこの数を超えたら、応答を遅らせる
+SLOW_MAX = 30          # 遅らせる秒の上限
+API_ROUTES = (         # (メソッド, 道の形, 要る範囲, 名前)
+    ("GET", re.compile(r"tasks"), "read", "tree"),
+    ("GET", re.compile(r"tasks/([^/]+)"), "read", "task"),
+    ("GET", re.compile(r"questions"), "read", "questions"),
+    ("GET", re.compile(r"events"), "read", "events"),
+    ("POST", re.compile(r"tasks"), "ask", "add"),
+    ("POST", re.compile(r"tasks/([^/]+)/notes"), "ask", "note"),
+    ("POST", re.compile(r"questions/([^/]+)/settle"), "owner", "settle"),
+    ("POST", re.compile(r"tasks/([^/]+)/(claim|heartbeat|release)"), "ask", "claim"),
+)
+CLAIM_OPS = {"claim": "acquire", "heartbeat": "renew", "release": "release"}
+
+
+class Fails:
+    """認証の外れを相手ごとに数え、続いたら応答を遅らせる（総当たりを遅くする）。通れば数を消す。"""
+
+    def __init__(self, pause=time.sleep):
+        self.count, self.lock, self.pause = {}, threading.Lock(), pause
+
+    def failed(self, key):
+        with self.lock:
+            n = self.count[key] = self.count.get(key, 0) + 1
+        print(f"注記: API の認証の外れ（相手 {key}・続けて {n} 回）", file=sys.stderr, flush=True)
+        if n > SLOW_AFTER:
+            self.pause(min(2 ** (n - SLOW_AFTER - 1), SLOW_MAX))
+
+    def passed(self, key):
+        with self.lock:
+            self.count.pop(key, None)
+
+
+def inbox_for(starts, common_dir):
+    """タスク番号 → (受けた会社の受信箱, 頼んだ会社の受信箱) か None を返す関数（受け口の層の inbox_for。設計の 3 の「書く先と読む先」）。
+    受けた会社は、そのタスクの ask の行の宛先（to.company）の名前の受信箱。読んだ受信箱に無ければ、ask の行の在る受信箱。頼んだ会社は、
+    ask の行の在る受信箱のうち受けた会社でない物（無ければ受けた会社と同じ）。"""
+    def find(tid):
+        inboxes, _ = todo.inboxes_from(starts, common_dir)
+        holding, company = [], None
+        for inbox in inboxes:
+            for r in deliver.records(inbox):
+                if r.get("kind") == "ask" and r.get("id") == tid and isinstance(r.get("to"), dict):
+                    holding.append(inbox)
+                    company = company or r["to"].get("company")
+                    break
+        if not holding:
+            return None
+        dest = next((x for x in inboxes if company and ledger.company_of_inbox(x) == company), holding[0])
+        return dest, next((x for x in holding if x != dest), dest)
+    return find
+
+
+def handler(snap, page, api=None):
+    """api は {"core": api_core.Core, "tokens": api_core.Tokens, "fails": Fails} か None（/api/v1/ を出さない）。"""
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -239,9 +337,93 @@ def handler(snap, page):
             self.end_headers()
             self.wfile.write(body)
 
+        def _json(self, code, value, headers=()):
+            body = json.dumps(value, ensure_ascii=False, default=str).encode("utf-8")   # 射影の値に集まり（set）などが混ざっても落ちない
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            for k, v in headers:
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _api(self, method):
+            """/api/v1/ の道。Host の検査の後に呼ぶ。認証は Authorization の Bearer トークンだけ（cookie を使わないので CSRF を受けない。
+            CORS を許すヘッダーは返さない）。"""
+            if api is None:
+                return self._json(404, {"reason": "not_found"})
+            rest = urllib.parse.unquote(self.path.split("?", 1)[0][len(API):])
+            hit = next(((need, name, m.groups()) for verb, pattern, need, name in API_ROUTES
+                        if verb == method and (m := pattern.fullmatch(rest))), None)
+            if hit is None:
+                return self._json(404, {"reason": "not_found"})
+            need, name, args = hit
+            auth = self.headers.get("Authorization") or ""
+            key = self.client_address[0] if self.client_address else "-"
+            who = api["tokens"].who(auth[7:].strip()) if auth[:7].lower() == "bearer " else None
+            if who is None:
+                api["fails"].failed(key)
+                return self._json(401, {"reason": "unauthorized"}, [("WWW-Authenticate", "Bearer")])
+            api["fails"].passed(key)
+            if not api_core.allowed(who["scope"], need):
+                return self._json(403, {"reason": "scope", "said": f"範囲 {who['scope']} では {need} の操作はできない"})
+            body = {}
+            if method == "POST":
+                if (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower() != "application/json":
+                    return self._json(415, {"reason": "unsupported_media_type", "said": "Content-Type は application/json"})
+                try:
+                    size = int(self.headers.get("Content-Length") or "0")
+                except ValueError:
+                    return self._json(400, {"reason": "bad_request", "said": "Content-Length が数でない"})
+                if size > BODY_MAX:
+                    return self._json(413, {"reason": "too_large", "said": f"本文は {BODY_MAX} バイトまで"})
+                try:
+                    body = json.loads(self.rfile.read(size).decode("utf-8") or "{}")
+                except (ValueError, UnicodeDecodeError):
+                    return self._json(400, {"reason": "bad_request", "said": "本文が JSON に読めない"})
+                if not isinstance(body, dict):
+                    return self._json(400, {"reason": "bad_request", "said": "本文は JSON のオブジェクト"})
+            core, now = api["core"], time.time()
+            if name == "events":
+                return self._events(api_only=True)
+            if name in ("tree", "task", "questions"):
+                snap.fresh()
+                with snap.cond:
+                    view, qs = snap.view, snap.qs
+                if name == "tree":
+                    return self._json(200, api_core.public_tree(view, now))
+                if name == "questions":
+                    # 問いの並びは集まり（set）などを含みうるので、字にできない値は字に直して返す
+                    return self._json(200, {"questions": json.loads(json.dumps([q for q in qs if not q.get("settled")], default=str))})
+                code, got = core.task_view(view, args[0], now)
+                return self._json(code, got)
+            if name == "add":
+                code, got = core.add_task(body, who["name"])
+            elif name == "note":
+                code, got = core.add_note(args[0], body, who["name"])
+            elif name == "settle":
+                code, got = core.settle(args[0], body, who["name"])
+            else:
+                if body.get("claimant") is None:
+                    return self._json(400, {"reason": "bad_request", "said": "claimant が要る"})
+                code, got = core.claim(CLAIM_OPS[args[1]], args[0], who["name"], str(body.get("claimant")), body.get("ttl_seconds"),
+                                       body.get("fence"))
+            headers = [("Retry-After", str(got.get("retry_after")))] if code == 503 and got.get("retry_after") else []
+            return self._json(code, got, headers)
+
+        def do_POST(self):
+            if not self._local():
+                return self._json(403, {"reason": "host"})
+            if not self.path.startswith(API):
+                return self._json(405, {"reason": "method_not_allowed"})
+            return self._api("POST")
+
         def do_GET(self):
             if not self._local():
                 return self._send(403, "text/plain; charset=utf-8", "手元の名前（localhost）で開く\n".encode("utf-8"))
+            if self.path.startswith(API):
+                return self._api("GET")
             path = self.path.split("?", 1)[0]
             if path == "/":
                 return self._send(200, "text/html; charset=utf-8", page)
@@ -249,7 +431,8 @@ def handler(snap, page):
                 return self._send(200, "application/json; charset=utf-8", snap.fresh()[0])
             if path == "/health":
                 return self._send(200, "application/json; charset=utf-8",
-                                  json.dumps({"app": APP, "version": version(), "pid": os.getpid(), "cwd": os.getcwd()},
+                                  json.dumps({"app": APP, "version": version(), "pid": os.getpid(), "cwd": os.getcwd(),
+                                              "notify": snap.notifier.state() if snap.notifier is not None else {"enabled": False}},
                                              ensure_ascii=False).encode("utf-8"))
             if path == "/events":
                 return self._events()
@@ -261,20 +444,25 @@ def handler(snap, page):
                 return self._send(200, "application/json; charset=utf-8", body)
             return self._send(404, "text/plain; charset=utf-8", b"not found\n")
 
-        def _events(self):
+        def _events(self, api_only=False):
+            """/events はページへ中身ごと流す。/api/v1/events（api_only）は、射影が変わったことと版の数だけを流す（中身は GET で読む）。"""
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             with snap.cond:
                 snap.clients += 1
+            def say(body, ver):
+                if api_only:
+                    return b"event: changed\ndata: " + json.dumps({"version": ver}).encode("utf-8") + b"\n\n"
+                return b"event: update\ndata: " + body + b"\n\n"
             try:
                 body, seen = snap.fresh()
-                self.wfile.write(b"event: update\ndata: " + body + b"\n\n")
+                self.wfile.write(say(body, seen))
                 self.wfile.flush()
                 while True:
                     body, ver = snap.wait(seen, PING)
-                    self.wfile.write(b"event: update\ndata: " + body + b"\n\n" if ver != seen else b": ping\n\n")
+                    self.wfile.write(say(body, ver) if ver != seen else b": ping\n\n")
                     self.wfile.flush()
                     seen = ver
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -331,8 +519,9 @@ def _spawn(cwd, port):
     return False
 
 
-def serve(a, ports, cwd):
-    """--board。終了の値を返す（前景で動く間は返らない）。"""
+def serve(a, ports, cwd, api=None):
+    """--board。終了の値を返す（前景で動く間は返らない）。api は inbox_for を受けて受け口の層（api_core.Core）を返す関数で、
+    渡せば /api/v1/ を出す（流れの入口を知るのは呼び手の dispatch.py。設計の 8）。"""
     common = ports.git.common_dir(cwd)
     if not common:
         print(f"止めた: {cwd} が git でないので、ログをたどる元の受信箱が決まらない（会社の本社か部署の場所から打つ）")
@@ -359,10 +548,18 @@ def serve(a, ports, cwd):
               f"{url}health の pid を確かめて kill）")
         return 0
     snap = Snapshot([deliver.inbox_of(common)], ports.git.common_dir)
+    notifier, note = notify.from_env(ports.env)   # 通知（設計の 4）。設定が無ければ出さない
+    if note:
+        print(note, flush=True)
+    snap.notifier = notifier if notifier.enabled else None
     snap.build()
     with open(PAGE, "rb") as f:
         page = f.read()
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler(snap, page))
+    wired = None
+    if api is not None:
+        wired = {"core": api(inbox_for(snap.starts, snap.common_dir)), "tokens": api_core.Tokens(api_core.tokens_path(ports.env)),
+                 "fails": Fails()}
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler(snap, page, wired))
     server.daemon_threads = True
     stop = threading.Event()
     threading.Thread(target=snap.watch, args=(stop,), daemon=True).start()
@@ -387,8 +584,9 @@ def below_of(view):
 COPIES_WHY = "写しの結果報告 {} の問いを閉じた後に、元の側が開いたまま残っていた（--settle --copies）"
 
 
-def settle(a, ports, cwd):
-    """--settle。終了の値を返す。写しで束ねた問い（taskcore.questions.groups。元と、of で元を指した写し）は、どれを指しても束の全部
+def settle(a, ports, cwd, out=None):
+    """--settle。終了の値を返す。out を渡せば、閉じた数を closed、指した問いがみなもう閉じていたかを already に書く（API の値を返す入口が
+    読む。閉じ直しは誤りに見せない。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3）。写しで束ねた問い（taskcore.questions.groups。元と、of で元を指した写し）は、どれを指しても束の全部
     （元と写しの各々の結果報告）に閉じた印を書く。"""
     common = ports.git.common_dir(cwd)
     if not common:
@@ -401,7 +599,8 @@ def settle(a, ports, cwd):
     _, rows = todo.inboxes_from([deliver.inbox_of(common)], ports.git.common_dir)
     view = ledger.build(rows)
     qs = questions(rows, view, read=lambda _: None)   # 閉じるのに問いの字は要らない（数だけ holders から）
-    chosen, whys = {}, {}
+    chosen, whys, already = {}, {}, 0
+    out = {} if out is None else out
     for target in a.settle or []:
         got = pick(qs, target)
         hit = Q.hit(target.partition("#")[0].strip())
@@ -414,6 +613,7 @@ def settle(a, ports, cwd):
             return 2
         left = [q for q in got if not q["settled"]]
         if not left:
+            already += 1
             print(f"{target} の問いはもう閉じている")
         chosen.update({q["id"]: q for q in left})
     if a.before:
@@ -428,6 +628,7 @@ def settle(a, ports, cwd):
             if q["id"] in found and q["id"] not in chosen:
                 chosen[q["id"]] = q
                 whys[q["id"]] = COPIES_WHY.format(found[q["id"]])
+    out.update(closed=0, already=bool(already) and not chosen)
     if not chosen:
         print("閉じる問いは無い")
         return 0
@@ -456,9 +657,14 @@ def settle(a, ports, cwd):
         inbox = place if place and os.path.isfile(os.path.join(place, deliver.LOG)) else here
         row = {"id": deliver.new_id(ports.now()), "kind": SETTLED, "at": ports.now(), "deliver": d, "ask": v["ask"],
                "n": None if whole[d] else sorted(v["n"]), "from": {"session": sid, "place": cwd}}
+        if getattr(a, "from_name", None):
+            row["from"]["name"] = a.from_name   # API から閉じた物はトークンの名前（設計の 3）
+        if getattr(a, "via", None):
+            row["via"] = a.via
         if why or v["why"]:
             row["why"] = why or v["why"]
         deliver.log(inbox, row)
+    out["closed"] = len(chosen)
     print(f"閉じた: 持ち主の問い {len(chosen)} 件（結果報告 {len(marks)} 件"
           + (f"。うち {linked} 件は写しと元を一緒に閉じた" if linked else "") + "）。--board のページから消える")
     return 0

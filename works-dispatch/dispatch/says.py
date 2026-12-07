@@ -86,13 +86,14 @@ def note_gates(ports, settings, companies, here_root, dest, payload):
     return bad, said_all
 
 
-def note(a, ports, cwd):
+def note(a, ports, cwd, out=None):
     """--note <タスク番号>（--text か --brief）。タスク番号のタスクに、変更・足し・中止を届ける。順番待ちに積まれていれば、その件に足しを
     添える（渡すときにタスクの 1 行と一緒に出る）。部署が今受けている（未結果報告の）タスクなら、宛先の会社のログに足しの知らせ
     （kind note）を足し、部署の待ち受けが渡す（--say と同じ _say_handoff。ターンの途中ならターンの終わりの待ち受けが渡し、待ち受けが
     居なければ窓の無い会話は attach で戻し、手が空いた会話は裏で起動し直して、会話の始まりの待ち受けが渡す）。部署の窓には打たない
     （持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe・d70b23）。打った場所・依頼元・宛先の
-    受信箱のログに kind note で残す。終了の値を返す。"""
+    受信箱のログに kind note で残す。終了の値を返す。a.given_id は外から渡した足しの番号（API の本文の id。送り直しを 1 つにする）、
+    a.via は API から来た印（行の直下に via を書く）。out を渡せば、足しの番号を id に書く（API の値を返す入口が読む）。"""
     body = orders.text_of(a, "--note", "足し")
     if body is None:
         return 2
@@ -108,7 +109,10 @@ def note(a, ports, cwd):
     inbox = deliver.inbox_of(common)
     sid, name, by = _sender(a, ports, cwd, sessions_)
     sender = name or "名の無い会話"
-    note_id = deliver.new_id(ports.now())
+    note_id = getattr(a, "given_id", None) or deliver.new_id(ports.now())
+    if out is not None:
+        out["id"] = note_id
+    via = {"via": a.via} if getattr(a, "via", None) else {}
     item, more = queues.find_queued(a.note, a.config, ports, cwd, companies)
     notes += more
     gate = {"note": note_id, "ask": a.note, "body": body, "from": name, "from_session": sid}
@@ -130,7 +134,7 @@ def note(a, ports, cwd):
         wake.put_back({**item, "line": f"{item.get('line') or wake.wake_text([item])}\n{line}",
                        "notes": (item.get("notes") or []) + [{"id": note_id, "file": path, "from": sender, "at": ports.now()}]})
         queues.log_taken(item, {"id": note_id, "kind": "note", "ask": a.note, "at": ports.now(), "status": "queued", "from": by,
-                          "file": path}, also=[inbox])
+                          "file": path, **via}, also=[inbox])
         print("\n".join(notes + [f"足し {note_id} → タスク番号 {a.note}（順番待ちに在る）  渡すときの 1 行に添えた", f"- 本文: {path}"]))
         return 0
     held = [(c, d) for c in companies for d in c["departments"] if d["attrs"].get("ask") == a.note]
@@ -140,7 +144,7 @@ def note(a, ports, cwd):
             # 回して閉じたタスク（--forward）: 回した先をたどり、まだ終わっていない先に足す（社長室の足しが「もう結果報告した」で止まった）
             if len(leaves) == 1:
                 print("\n".join(notes + [f"タスク番号 {a.note} は回して閉じたタスクなので、回した先の番号 {leaves[0]} に足す"]))
-                return note(argparse.Namespace(**{**vars(a), "note": leaves[0]}), ports, cwd)
+                return note(argparse.Namespace(**{**vars(a), "note": leaves[0]}), ports, cwd, out)
             if not leaves:
                 print("\n".join(notes + [f"止めた: タスク番号 {a.note} は回して閉じたタスクで、回した先もみな閉じた（足すなら新しいタスクとして "
                                          "--ask で頼む）"]))
@@ -188,7 +192,7 @@ def note(a, ports, cwd):
     queues.log_each([inbox, dest_inbox, dept["attrs"].get("boss-inbox")],
               {"id": note_id, "kind": "note", "ask": a.note, "at": ports.now(), "status": status, "detail": detail, "from": by,
                "to": {"company": company["name"], "name": dept["attrs"].get("name"), "path": dept["path"], "pane": pane,
-                      "wake": to}, "file": path})
+                      "wake": to}, "file": path, **via})
     print("\n".join(notes + [f"足し {note_id} → {where}（タスク番号 {a.note}）  {status}" + (f"（{detail}）" if detail else ""),
                              f"- 本文: {path}"]))
     return 0

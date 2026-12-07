@@ -4,9 +4,21 @@
 import os
 
 OWNER_KEYS = {"owner:choose": "持ち主（価値で選ぶ）", "owner:confirm": "持ち主（確認してからやる）"}   # 担当者の持ち主の値 → 見せる字
+SEVERITIES = ("P0", "P1", "P2")   # 重大度（Gas Town の gt escalate の 3 段）。重い順。P0 は部署が止まっていて答えまで進めない物、P1 は今日中に答えが要る物、P2 はそれ以外
+SEVERITY_DEFAULT = "P2"   # 書かなければ P2（severity の無い古い行も P2 と読む）
 SETTLED = "settled"   # ログの行の種類: 持ち主の未解決の質問を閉じた（--settle）
 OWNER = {v: k.split(":", 1)[1] for k, v in OWNER_KEYS.items()}   # 見せる字（ログの holders）→ choose・confirm
 OWNER.update({k: k.split(":", 1)[1] for k in OWNER_KEYS})       # 頭書きの値（owner:choose）もそのまま引く
+
+
+def severity_value(value):
+    """重大度の値 → P0〜P2。書かないか、P0〜P2 でない値なら P2。"""
+    return value if isinstance(value, str) and value in SEVERITIES else SEVERITY_DEFAULT
+
+
+def heaviest(levels):
+    """重大度の並びの一番重い段（P0 が一番重い）。空なら P2。"""
+    return min((severity_value(x) for x in levels), key=SEVERITIES.index, default=SEVERITY_DEFAULT)
 
 
 def company_of_file(path):
@@ -36,14 +48,14 @@ def settled_of(rows):
 
 
 def _owner_rows(rows):
-    """持ち主の問いを持つ結果報告の行と、その問いの並び [(行, [(choose か confirm, 元の問い〔holders の of〕か None)])]。本物の結果報告（失敗の行と、
+    """持ち主の問いを持つ結果報告の行と、その問いの並び [(行, [(choose か confirm, 元の問い〔holders の of〕か None, 重大度〔holders の severity。無ければ P2〕)])]。本物の結果報告（失敗の行と、
     待ち受けへの知らせを除く）で、同じ番号の行は最初の 1 つだけ（2 つのログに在っても 1 度だけ数える）。"""
     seen, out = set(), []
     for r in rows:
         if r.get("kind") != "deliver" or isinstance(r.get("to"), str) or r.get("status") == "failed" \
                 or not isinstance(r.get("holders"), list) or not r.get("id") or r["id"] in seen:
             continue
-        owned = [(OWNER[h.get("holder")], h.get("of") if isinstance(h.get("of"), str) and h.get("of") else None)
+        owned = [(OWNER[h.get("holder")], h.get("of") if isinstance(h.get("of"), str) and h.get("of") else None, severity_value(h.get("severity")))
                  for h in r["holders"] if isinstance(h, dict) and OWNER.get(h.get("holder"))]
         if owned:
             seen.add(r["id"])
@@ -58,16 +70,16 @@ def _settled(mark, n):
 def groups(rows):
     """持ち主の問いを、同じ問いの写し（結果報告の [[open]] の of で元の問いを指した物）ごとに束ねた並び。1 つの束が 1 つの問いで、
     id は元の問い（一番下の結果報告の「結果報告の番号#番号」。番号は、その結果報告の持ち主の問いを書かれた順に 1 から数えた物で、
-    --settle の #番号と同じ）。members は束に入る問いの並び（元と写し。時刻の順）で、各々 {"key", "deliver", "ask", "n", "kind", "at",
-    "file", "row"}。settled は、束のどれかを閉じた一番早い時刻（元と写しのどこで閉じても、束の全部が閉じる）か None。rep は持ち主に
+    --settle の #番号と同じ）。members は束に入る問いの並び（元と写し。時刻の順）で、各々 {"key", "deliver", "ask", "n", "kind", "severity", "at",
+    "file", "row"}。severity は束の中の一番重い段（heaviest。写しと元を束ねた問いは、束の全部の問いで同じ値）。settled は、束のどれかを閉じた一番早い時刻（元と写しのどこで閉じても、束の全部が閉じる）か None。rep は持ち主に
     出す代表（一番遅く届いた問い。上へ返した一番上の写しで、持ち主はそのタスクの問いとして見る）。of の指す先がたどったログに無ければ、
     of の字をそのまま束の id にする（元が別の会社のログに在って読めなくても、写しどうしは同じ束に入る）。"""
     settled, members, link = settled_of(rows), [], {}
     for r, owned in _owner_rows(rows):
         mark = settled.get(r["id"], {"all": None, "n": {}})
-        for n, (kind, of) in enumerate(owned, 1):
+        for n, (kind, of, severity) in enumerate(owned, 1):
             key = f"{r['id']}#{n}"
-            members.append({"key": key, "deliver": r["id"], "ask": r.get("ask"), "n": n, "kind": kind, "at": r.get("at"),
+            members.append({"key": key, "deliver": r["id"], "ask": r.get("ask"), "n": n, "kind": kind, "severity": severity, "at": r.get("at"),
                             "file": r.get("file"), "row": r, "closed": _settled(mark, n)})
             if of:
                 link[key] = of
@@ -85,7 +97,10 @@ def groups(rows):
     for gid, ms in out.items():
         ms.sort(key=lambda m: (_stamp(m["at"]), m["key"]))
         closed = min((m["closed"] for m in ms if m["closed"] is not None), default=None)
-        got.append({"id": gid, "members": ms, "rep": ms[-1], "settled": closed})
+        level = heaviest(m["severity"] for m in ms)
+        for m in ms:
+            m["severity"] = level
+        got.append({"id": gid, "members": ms, "rep": ms[-1], "settled": closed, "severity": level})
     return got
 
 
@@ -104,8 +119,9 @@ def questions(rows, view, owner_qs):
     """持ち主の問いの並び（閉じた物も含む。各々に settled〔閉じた時刻か None〕）。1 つの束（groups。元と、of で指した写し）を 1 件にし、
     ask・deliver・n・text・at（届いた時刻）は代表（rep）の物、id は束の id（元の問い）、since は束で一番早く届いた時刻、members は束の全部の問い
     （{"deliver", "ask", "n", "file"}。--settle が全部に閉じた印を書く）。1 つの結果報告の行が 2 つのログに在っても 1 度だけ数える。問いの字は
-    owner_qs（要約のファイルのパス → [(choose か confirm, 問い)] か、読めなければ None。流れの board.py が渡す）で引き、読めないか数が
-    ログの holders と合わなければ None。"""
+    owner_qs（要約のファイルのパス → [(choose か confirm, 問い, 重大度)] か、読めなければ None。流れの board.py が渡す）で引き、読めないか数が
+    ログの holders と合わなければ None。severity は束の一番重い段（P0〜P2。古い行は P2）。owner_qs の各件は (choose か confirm, 問い, 重大度) で、
+    問いの字だけを使う（重大度はログの行から引く）。"""
     out, texts = [], {}
 
     def text_of(m):
@@ -119,7 +135,7 @@ def questions(rows, view, owner_qs):
         task = view["tasks"].get(rep["ask"]) or {}
         company = (task.get("to") or {}).get("company") or company_of_file(rep["file"])
         row = rep["row"]
-        out.append({"id": g["id"], "deliver": rep["deliver"], "n": rep["n"], "kind": rep["kind"], "ask": rep["ask"],
+        out.append({"id": g["id"], "deliver": rep["deliver"], "n": rep["n"], "kind": rep["kind"], "severity": g["severity"], "ask": rep["ask"],
                     "company": company, "who": (row.get("from") or {}).get("name") if isinstance(row.get("from"), dict) else None,
                     "title": task.get("title"), "text": text_of(rep), "since": g["members"][0]["at"], "at": rep["at"],
                     "file": rep["file"],

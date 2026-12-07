@@ -173,12 +173,27 @@ class Questions(unittest.TestCase):
                                    {"question": "部署で追う", "holder": B},
                                    {"question": "出す前に確かめる 担当者: の字を含む問い", "holder": "owner:confirm"}])
         text = pathlib.Path(f).read_text(encoding="utf-8")
-        self.assertEqual(board.owner_questions_of(text), [("choose", "A と B のどちらを採るか"),
-                                                          ("confirm", "出す前に確かめる 担当者: の字を含む問い")])
+        self.assertEqual(board.owner_questions_of(text), [("choose", "A と B のどちらを採るか", "P2"),
+                                                          ("confirm", "出す前に確かめる 担当者: の字を含む問い", "P2")])
 
     def test_owner_questions_are_read_from_front_matter_too(self):
         text = '+++\n[[open]]\nquestion = "選ぶ"\nholder = "owner:choose"\n\n[[open]]\nquestion = "x"\nholder = "my_notes"\n+++\n## 結論\nx\n'
-        self.assertEqual(board.owner_questions_of(text), [("choose", "選ぶ")])
+        self.assertEqual(board.owner_questions_of(text), [("choose", "選ぶ", "P2")])
+        text = '+++\n[[open]]\nquestion = "急ぐ"\nholder = "owner:confirm"\nseverity = "P0"\n+++\n## 結論\nx\n'
+        self.assertEqual(board.owner_questions_of(text), [("confirm", "急ぐ", "P0")])
+
+    def test_the_severity_written_in_the_summary_is_read_back_and_kept_out_of_the_question(self):
+        f = self.summary("d1.md", [{"question": "止まっている", "holder": "owner:choose", "severity": "P0"},
+                                   {"question": "今日中に [severity: P2] の字を含む", "holder": "owner:confirm", "severity": "P1"},
+                                   {"question": "部署で追う", "holder": B, "severity": "P0"},
+                                   {"question": "急がない", "holder": "owner:choose"}])
+        text = pathlib.Path(f).read_text(encoding="utf-8")
+        self.assertIn("- 止まっている [severity: P0] 担当者: 持ち主（価値で選ぶ）", text)
+        self.assertEqual(board.owner_questions_of(text), [("choose", "止まっている", "P0"),
+                                                          ("confirm", "今日中に [severity: P2] の字を含む", "P1"),
+                                                          ("choose", "急がない", "P2")])
+        line = "- 止まっている [severity: P0] 担当者: 持ち主（価値で選ぶ）"
+        self.assertEqual(board.holder_at(line), (line.rindex("担当者"), "owner:choose"))
 
     def test_only_owner_holders_count_and_settled_closes_them(self):
         f1 = self.summary("d1.md", [{"question": "一", "holder": "owner:choose"}, {"question": "二", "holder": "owner:confirm"}])
@@ -244,6 +259,20 @@ class Copies(unittest.TestCase):
             self.assertEqual(q["settled"], 9, closed)
             self.assertEqual(run(rows)["turn"]["asks"], [], closed)
             self.assertNotIn(self.C1, questions_asking(rows), closed)
+
+    def test_a_bundle_takes_the_heaviest_severity_and_old_rows_read_as_p2(self):
+        rows = self.rows()
+        (q,) = self.qs(rows)
+        self.assertEqual(q["severity"], "P2")   # severity の無い古い行
+        for row in rows:
+            if row["id"] == self.E1:
+                row["holders"][0]["severity"] = "P1"
+            elif row["id"] == self.E2:
+                row["holders"][0]["severity"] = "P0"
+        (q,) = self.qs(rows)
+        self.assertEqual((q["severity"], [m["severity"] for m in q["members"]]), ("P0", ["P0", "P0"]))
+        self.assertEqual(run(rows)["turn"]["asks"][0]["questions"][0]["severity"], "P0")
+        self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
 
     def test_three_levels_of_copies_point_at_the_bottom_and_close_together(self):
         rows = self.rows(copied(self.E3, self.C3, 6, f"{self.E1}#1"))
@@ -321,7 +350,7 @@ class States(unittest.TestCase):
     @staticmethod
     def q(n):
         """結果報告 rid(n) の 1 番目の問い「一」（時刻 3 に届いた物。前に答えた問いも閉じ忘れの疑いも無い）の項目。"""
-        return {"id": f"{rid(n)}#1", "deliver": rid(n), "n": 1, "kind": "choose", "text": "一", "since": 3, "at": 3,
+        return {"id": f"{rid(n)}#1", "deliver": rid(n), "n": 1, "kind": "choose", "severity": "P2", "text": "一", "since": 3, "at": 3,
                 "after": None, "forgot": None}
 
     def test_entries_carry_the_key_and_owner_questions_only_when_input_required(self):

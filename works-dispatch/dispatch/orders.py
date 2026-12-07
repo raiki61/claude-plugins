@@ -235,7 +235,9 @@ def _ask(a, ports, cwd, task, sent, goal=None):
                 None) or convos.own_place(ports, cwd)[0]
     # 断る検査（領域・目標の結び忘れ）は、どの副作用（会社の形の取り直し・受ける会社のゲート・窓口の名付け・部署を起動する）よりも先に
     # する（断るタスクは何も変えない。2026-12-06、my_notes のタスク 265241）
-    cause = cause_of(a, here, ports)
+    # API から来たタスク（via。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3）は、打った場所（--board を立てた本社）が
+    # 受けているタスクの子にしない（本社の窓口が受けているタスクの下に、電話から来たタスクが並ばない）。ルートのタスクとして結び忘れを判じる
+    cause = None if getattr(a, "via", None) else cause_of(a, here, ports)
     goal = goal or {}
     if goal.get("area_required") and not cause and not goal.get("area"):
         # 領域の付け忘れを止める（設計 docs/specs/2026-12-05-goals-board-design.md の 10）。ログに領域の在る会社のルートのタスクは、
@@ -269,7 +271,8 @@ def _ask(a, ports, cwd, task, sent, goal=None):
         print("\n".join(notes + [f"止めた: {why}"]))
         return 2
     relays = (the_role or {}).get("ask_holders")
-    ask_id = getattr(a, "ask_id", None) or deliver.new_id(ports.now())
+    # 外から来た番号（API の本文の id。given_id）は検査を飛ばさない。ask_id は回し直しの番号（題と本文の検査を飛ばす）で、別の道
+    ask_id = getattr(a, "given_id", None) or getattr(a, "ask_id", None) or deliver.new_id(ports.now())
     check = (the_role or {}).get("ask_check")
     if check:
         # 受ける会社のゲート: 頼む会話の会社でなく、受ける会社の origin の既定のブランチの中身で走らせる（止める中身は受ける会社の持ち物。
@@ -354,8 +357,11 @@ def _ask(a, ports, cwd, task, sent, goal=None):
     if not boss.get("boss"):
         notes.append("依頼元が分からないので、このタスクの結果報告の返り先が無い（会話の中から打つか --from-name を渡す）")
     # タスクの行の親の鍵。束の合図で回したタスクは、乗った部署のタスクも親に並べる（calls.fire）
+    # assignee（取り手の名前の全体。その取り手だけがタスクを取れる）と via（api・mcp。API から来た行の印）も、タスクの行に書くフィールド
     links = {"cause": cause, **({"causes": a.causes} if getattr(a, "causes", None) else {}),
-             **({"cause_boss": cause_boss} if cause_boss else {})}
+             **({"cause_boss": cause_boss} if cause_boss else {}),
+             **({"assignee": a.assignee} if getattr(a, "assignee", None) else {}),
+             **({"via": a.via} if getattr(a, "via", None) else {})}
     # 依頼元の場所は、頼んだ会話の部署の場所（here）。打った場所（cwd）を書くと、部署の会話がシェルで本社へ移って打ったタスクを、
     # --done と Stop フックが部署の出したタスクと見ず（asked_here・wake_hook.open_children）、返事を待たずに畳めた
     origin = {"name": name, "account": account, "session": boss["boss-session"], "place": here}

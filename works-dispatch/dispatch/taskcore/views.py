@@ -241,7 +241,7 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=()):
     - done（完了）: 木の状態が完了・取り消しのタスク（木の全部が完了・取り消しになった物）と、completed・retired の目標。新しい順（タスクは木の中で
       一番遅く閉じた時刻）に DONE_LIMIT 件と、切る前の全件数（total）。
     入力待ちのタスクの questions は、閉じていない持ち主の問いの並び（届いた順）で、各々 {"id"（束の id。--settle に渡す）, "deliver", "n",
-    "kind", "text", "since"（束で一番早く届いた時刻）, "at"（この問いが届いた時刻）, "after", "forgot"}。after は、同じタスクに前に答えた
+    "kind", "severity"（P0〜P2。束の一番重い段）, "text", "since"（束で一番早く届いた時刻）, "at"（この問いが届いた時刻）, "after", "forgot"}。after は、同じタスクに前に答えた
     （--settle）問いが在って、この問いがその後に届いた物なら前の問い {"id", "text", "settled"}（questions.answered_before）、forgot は、
     依頼元が結果報告の後に同じタスクを動かしたのに閉じていない疑い {"how", "what"（訳）, "id", "at"}（questions.forgotten。知らせるだけで閉じない）。
     ページは「要対応」のカードを問いごとに出し、頭は問いの字にする（同じタスクに続けて来た問いを、タスクの題で見分けられないため）。
@@ -255,7 +255,7 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=()):
     for q in sorted(qs, key=lambda q: G.stamp(q["at"])):
         if not q["settled"]:
             open_q.setdefault(q["ask"], []).append({"id": q["id"], "deliver": q["deliver"], "n": q["n"], "kind": q["kind"],
-                                                    "text": q["text"], "since": q["since"], "at": q["at"],
+                                                    "severity": q["severity"], "text": q["text"], "since": q["since"], "at": q["at"],
                                                     "after": after.get(q["id"]), "forgot": forgot.get(q["id"])})
     goals = G.project(rows)
     owner = assign(tasks, G.links(rows, goals))

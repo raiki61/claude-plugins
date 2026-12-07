@@ -40,7 +40,7 @@ import gitx
 from ports import chat, term
 
 from taskcore.ledger import INBOX, LOG, closed_ids, common_of_inbox, inbox_of, open_asks  # noqa: F401  芯へ移した名前を、呼ぶ側のため読み直して出す
-from taskcore.questions import OWNER_KEYS  # noqa: F401
+from taskcore.questions import OWNER_KEYS, SEVERITIES, SEVERITY_DEFAULT  # noqa: F401
 DEFAULT_ITEMS = ("結論", "決め手", "未解決の質問", "ブランチ")
 BRANCH_ITEM = "ブランチ"                 # 書かなければ部署のブランチを機械が足す項目
 OPEN = "未解決の質問"                      # 頭書きの open から作る項目（本文に見出しで書かない）
@@ -388,7 +388,7 @@ ASK_FIELDS = ("title", "type", "open")     # タスクの頭書きのフィー�
 ASK_TYPES = {"task": "仕事を頼む", "question": "答えか判断を求める問い"}
 ASK_TYPE = "task"
 DELIVER_FIELDS = ("open", "review")   # 結果報告の頭書きのフィールド
-QUESTION_FIELDS = ("question", "holder", "of")   # of は結果報告だけ（上へ写して返す問いの、元の問いの番号）
+QUESTION_FIELDS = ("question", "holder", "of", "severity")   # of・severity は結果報告だけ（of は上へ写して返す問いの元の問いの番号、severity は持ち主の問いの重大度）
 
 
 def front(text):
@@ -421,12 +421,14 @@ def front_problems(data, fields):
             out.append("頭書きの open は表の並び（[[open]] を 1 件ずつ。疑問が無ければ open = []）にする")
         else:
             for n, q in enumerate(qs, 1):
-                usable = QUESTION_FIELDS if "review" in fields else tuple(k for k in QUESTION_FIELDS if k != "of")   # of は結果報告だけ
+                usable = QUESTION_FIELDS if "review" in fields else tuple(k for k in QUESTION_FIELDS if k not in ("of", "severity"))   # of・severity は結果報告だけ
                 out += [f"頭書きの open の {n} 件目に知らないフィールド「{k}」がある（使えるフィールド: {'・'.join(usable)}）" for k in q if k not in usable]
                 if not (isinstance(q.get("question"), str) and q["question"].strip()):
                     out.append(f"頭書きの open の {n} 件目の question が無いか空")
                 if "holder" in q and not isinstance(q["holder"], str):
                     out.append(f"頭書きの open の {n} 件目の holder は文字列にする")
+                if "severity" in q and "severity" in usable and not (isinstance(q["severity"], str) and q["severity"] in SEVERITIES):
+                    out.append(f"頭書きの open の {n} 件目の severity は {'・'.join(SEVERITIES)} のどれかにする（省けば {SEVERITY_DEFAULT}）")
                 if "of" in q and "of" in usable and not (isinstance(q["of"], str) and OF_RE.fullmatch(q["of"].strip())):
                     out.append(f"頭書きの open の {n} 件目の of は、元の問いの「結果報告かタスクの番号[#番号]」の文字列にする（例: "
                                f"\"20261205-221630-738b1a#1\"。番号は末尾の 6 文字でもよい）")
@@ -513,6 +515,8 @@ _OPEN_EXAMPLE = ('[[open]]\n'
                  'question = "…を決める"\n'
                  'holder = "20261018-120448-b6778d"   # タスク番号（--ask で回したタスクか --remind のリマインダー）・owner:choose・owner:confirm・依頼元の名前のどれか\n'
                  '# of = "20261205-221630-738b1a#1"   # 結果報告だけ: 下のタスクの結果報告の持ち主の問いを上へ返すとき、元の問い（結果報告の番号#何番目の持ち主の問いか）を指す\n')
+_SEVERITY_EXAMPLE = ('# severity = "P2"   # 結果報告だけ・持ち主の問い（owner:choose・owner:confirm）だけ: ' + "・".join(SEVERITIES)
+                    + "（P0 は部署が止まっていて答えまで進めない物、P1 は今日中に答えが要る物、P2 はそれ以外）。省けば " + SEVERITY_DEFAULT + "\n")
 ASK_FORMAT = ("- タスクの本文の書き方（1 行目と閉じの行が +++ の TOML の頭書きに機械が読むフィールド、その下に本文）:\n"
               "+++\ntitle = \"一覧に出す題（1 行）\"\n"
               + f"type = \"{ASK_TYPE}\"   # タスクの種類: " + "・".join(f"{k}（{v}）" for k, v in ASK_TYPES.items())
@@ -524,6 +528,7 @@ _REVIEW_EXAMPLE = ("# 役の必須の項目に「見直し」が在れば、main
                    f"# why = \"…\"   # by が {NO_REVIEW} なら見せなかった訳、verdict が {PASS} でなければ指摘をどうしたか\n")
 DELIVER_FORMAT = ("- 要約の書き方（1 行目と閉じの行が +++ の TOML の頭書きに未解決の質問、その下に見出しで項目。見出しは決まった項目の外も"
                   "そのまま送る）:\n+++\n# 疑問が無ければ [[open]] の代わりに open = []（[review] より前に書く）\n" + _OPEN_EXAMPLE
+                  + _SEVERITY_EXAMPLE
                   + _REVIEW_EXAMPLE + "+++\n## 結論\n…\n## 決め手\n… https://…")
 
 # 送らなかったときの最後の行。直しと打ち直しを 1 つのコマンドにすると、初見の読み手のゲート（gates の coldread-gate）は送る要約の中身を
@@ -538,27 +543,42 @@ def holder_text(holder):
     return OWNER_KEYS.get(holder, holder)
 
 
+def severity_of(q):
+    """未解決の質問 1 件（頭書きの open の 1 件）の重大度。書かないか、P0〜P2 でない値なら P2。"""
+    s = q.get("severity")
+    return s if isinstance(s, str) and s in SEVERITIES else SEVERITY_DEFAULT
+
+
+SEVERITY_NOTE = " [severity: {}]"   # 持ち主の問いの行の、担当者の前に書き添える札
+SEVERITY_TAIL_RE = re.compile(r"\s*\[severity: (P[0-2])\]\s*$")   # 担当者の前の部分の末尾に在る札（board.owner_questions_of が読む）
+
+
 def render_open(questions):
-    """未解決の質問（頭書きの open）を、要約の本文の「未解決の質問」の字にする（受信箱の要約・依頼元の窓・結果報告の検査に渡す）。無ければ「なし」。"""
+    """未解決の質問（頭書きの open）を、要約の本文の「未解決の質問」の字にする（受信箱の要約・依頼元の窓・結果報告の検査に渡す）。無ければ「なし」。
+    持ち主の問い（担当者が owner:choose・owner:confirm）の行には、担当者の前に重大度の札（「[severity: P0]」）を書き添える。担当者は行の末尾のまま
+    （board.holder_at・HOLDER_RE が末尾の担当者を読む）。"""
     lines = []
     for q in questions or []:
         text = " ".join(str(q.get("question") or "").split())
         holder = (q.get("holder") or "").strip()
         of = (q.get("of") or "").strip() if isinstance(q.get("of"), str) else ""
-        lines.append(f"- {text}" + (f"（元の問い: {of}）" if of else "") + (f" 担当者: {holder_text(holder)}" if holder else ""))
+        level = SEVERITY_NOTE.format(severity_of(q)) if holder in OWNER_KEYS else ""
+        lines.append(f"- {text}" + (f"（元の問い: {of}）" if of else "") + level + (f" 担当者: {holder_text(holder)}" if holder else ""))
     return "\n".join(lines) or "なし"
 
 
 def holders_of(questions):
     """未解決の質問（頭書きの open）の担当者の並び [{"holder": 見せる字, "ask": タスク番号か None}]（結果報告のログの行の holders。担当者の
     タスク番号を、ログの射影がタスクの続きに結ぶ。docs/ledger.md）。担当者の無い件は数えない。of（上へ写して返した元の問い。--deliver が
-    束の id に引いた物）が在れば "of" に入れる（taskcore/questions.groups が元と写しを 1 つの問いに束ねる）。"""
+    束の id に引いた物）が在れば "of" に入れる（taskcore/questions.groups が元と写しを 1 つの問いに束ねる）。持ち主の問い（担当者が owner:choose・
+    owner:confirm）には "severity"（P0〜P2。書かなければ P2）を付ける。"""
     out = []
     for q in questions or []:
         h = (q.get("holder") or "").strip()
         if h:
             of = q.get("of").strip() if isinstance(q.get("of"), str) and q.get("of").strip() else None
-            out.append({"holder": holder_text(h), "ask": h if ASK_ID.fullmatch(h) else None, **({"of": of} if of else {})})
+            out.append({"holder": holder_text(h), "ask": h if ASK_ID.fullmatch(h) else None, **({"of": of} if of else {}),
+                        **({"severity": severity_of(q)} if h in OWNER_KEYS else {})})   # severity は持ち主の問いにだけ付ける
     return out
 
 
@@ -730,7 +750,9 @@ def open_holders(text):
         if found and not _none(item):
             holder = found.group(1).strip()
             got = ASK_ID_RE.search(holder)
-            out.append({"holder": holder, "ask": got.group(0) if got else None})
+            level = SEVERITY_TAIL_RE.search(item[:found.start()])   # 持ち主の問いの行の重大度の札（render_open）。無ければ P2
+            out.append({"holder": holder, "ask": got.group(0) if got else None,
+                        **({"severity": level.group(1) if level else SEVERITY_DEFAULT} if holder in OWNER_KEYS.values() else {})})
     return out
 
 

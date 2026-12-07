@@ -1,0 +1,150 @@
+"""タスクを取る（claim）の決まり: claim の行の並べ方・読み方（射影の lease）と、入口の答え（設計
+docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3 の「タスクを取る（claim）」と 7 の「古い取り手を弾く番号（fence）」）。
+
+I/O を持たない。錠を取り、ログを読み直し、ここに答えを聞いて行を足すのは受け口の層（api_core.py）。
+lease は {"claimant", "lease_expires_at", "ttl_seconds", "fence"}。取り手の名前（claimant）は、行と射影では前に付けた全体の名前
+（<トークンの名前>/<名前> か local/<名前>）で、入力の字（本文の claimant・CLI の --claimant）は / の無い短い名前（NAME）。
+切れの定義は 1 つ: 比べる時刻を t として、t >= lease_expires_at なら切れている（alive）。"""
+
+import re
+
+KIND = "claim"
+OPS = ("acquire", "renew", "release")   # 取る・延ばす・外す。並べ方の op の順もこの順
+TTL_DEFAULT = 300   # 期限の長さの既定（秒。Beads の既定 5 分に合わせる）
+TTL_MIN = 60
+TTL_MAX = 3600
+NAME = re.compile(r"[a-z0-9._-]{1,64}")   # 入力の取り手の名前とトークンの名前の字（/ を許さない。fullmatch で当てる）
+
+
+def _int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def check(op, claimant, ttl=None, fence=None):
+    """入力の字の形の外れ（入口の答えの 400）なら訳の文、外れなければ None。claimant は前に付ける前の短い名前。ttl は acquire と renew
+    でだけ読み、release では見ない。fence は renew と release で要る（acquire では見ない）。"""
+    if op not in OPS:
+        return f"操作 {op!r} は {'・'.join(OPS)} のどれでもない"
+    if not isinstance(claimant, str) or not NAME.fullmatch(claimant):
+        return f"取り手の名前 {claimant!r} は [a-z0-9._-] の 1〜64 字でない"
+    if op != "release" and ttl is not None and not (_int(ttl) and TTL_MIN <= ttl <= TTL_MAX):
+        return f"期限の長さ {ttl!r} は {TTL_MIN}〜{TTL_MAX} の整数（秒）でない"
+    if op == "acquire":
+        return None
+    if fence is None:
+        return f"{op} には fence（取ったときに返した番号）が要る"
+    if not (_int(fence) and fence >= 1):
+        return f"fence {fence!r} は 1 以上の整数でない"
+    return None
+
+
+def sort_key(row):
+    """1 つのタスクの claim の行を読む順: (fence, op の順, at, claimant)。at の無い行は 0。形の外れた値は 0 や空の字として並べる。
+    4 つが同じ行（同じ取り手が、時計が戻って同じ at にそろえた renew を 2 度書いた）は、期限の早い方を先に読み、行の集まりから 1 つに決める。"""
+    fence, op, at, who, end = (row.get(k) for k in ("fence", "op", "at", "claimant", "lease_expires_at"))
+    return (fence if _int(fence) else 0, OPS.index(op) if op in OPS else len(OPS), at if _num(at) else 0,
+            who if isinstance(who, str) else "", end if _num(end) else 0)
+
+
+def alive(lease, now):
+    """lease が時刻 now に生きているか（now >= lease_expires_at なら切れている）。"""
+    return lease is not None and now < lease["lease_expires_at"]
+
+
+def lease_of(claim_rows, assignee=None):
+    """1 つのタスクの claim の行から、最後に残った lease（無ければ None）。設計の「読む決まり」の 1〜3 を sort_key の順に当て、各行の at を
+    比べる時刻にする。期限の切れた lease も残す（読んだ時刻で射影を変えない）。assignee はそのタスクの最初の ask の行の取り手の名前の
+    全体で、在ればほかの名前の acquire を無いものとして読む。形の外れた行（期限か fence が数でない）も無いものとして読む。"""
+    lease = None
+    for r in sorted(claim_rows, key=sort_key):
+        op, who, fence, t = r.get("op"), r.get("claimant"), r.get("fence"), r.get("at")
+        t = t if _num(t) else 0
+        if not isinstance(who, str) or not _int(fence):
+            continue
+        if op == "acquire":
+            if alive(lease, t) or (assignee and who != assignee) or not _num(r.get("lease_expires_at")):
+                continue
+            lease = {"claimant": who, "lease_expires_at": r["lease_expires_at"], "ttl_seconds": r.get("ttl_seconds"), "fence": fence}
+        elif lease is None or lease["claimant"] != who or lease["fence"] != fence:
+            continue
+        elif op == "renew":
+            if alive(lease, t) and _num(r.get("lease_expires_at")):
+                lease = dict(lease, lease_expires_at=r["lease_expires_at"], ttl_seconds=r.get("ttl_seconds", lease["ttl_seconds"]))
+        elif op == "release":
+            lease = None
+    return lease
+
+
+def leases(rows, assignees):
+    """行の並びから {タスク番号: lease}（claim の行を持つタスクだけ）。assignees は {タスク番号: 取り手の名前の全体か None}。"""
+    groups = {}
+    for r in rows:
+        if r.get("kind") == KIND and isinstance(r.get("id"), str):
+            groups.setdefault(r["id"], []).append(r)
+    return {i: lease_of(group, assignees.get(i)) for i, group in groups.items()}
+
+
+def decide(op, *, is_open, assignee, claim_rows, claimant, now, ttl=None, fence=None):
+    """入口の答え（設計の「入口の答え」の表を上から当てる。400 と 404 は呼ぶ側が先に決める）。claimant は前に付けた全体の名前。
+    claim_rows はそのタスクの claim の行の全部（錠の中で読み直した物）。返すのは
+    {"code", "reason", "lease", "row", "ttl_seconds"}: lease は操作の後に生きている lease（409 ならそのときの取り手と期限。403 と、
+    無ければ None。closed の状態は呼ぶ側が足す）、
+    row は足す行（足さなければ None。id・from・via は呼ぶ側が足す）、ttl_seconds は返す lease の期限の長さ。
+    行の at は「今の時刻」と「そのタスクの最後の claim の行の at」の大きい方にし、生きているかもその時刻で比べる（射影はその行を
+    同じ時刻で読むので、入口の答えと射影がずれない）。"""
+    current = lease_of(claim_rows, assignee)
+    at = max([now] + [r["at"] for r in claim_rows if _num(r.get("at"))])
+    held = current if alive(current, at) else None
+    mine = held is not None and held["claimant"] == claimant
+    other = held is not None and not mine
+
+    def answer(code, reason=None, lease=None, row=None):
+        return {"code": code, "reason": reason, "lease": lease, "row": row, "ttl_seconds": lease["ttl_seconds"] if lease else None}
+
+    def row_of(kind_op, lease_fence, length=None):
+        row = {"kind": KIND, "op": kind_op, "claimant": claimant, "at": at, "fence": lease_fence}
+        if length is not None:
+            row["lease_expires_at"], row["ttl_seconds"] = at + length, length
+        return row
+
+    if op == "acquire":
+        if not is_open:
+            return answer(409, "closed")
+        if assignee and assignee != claimant:
+            return answer(403, "assigned")
+        if other:
+            return answer(409, "held", held)
+        if mine:   # 送り直し: 期限を延ばさず、同じ lease を返す
+            return answer(200, lease=held)
+        top = max([r["fence"] for r in claim_rows if _int(r.get("fence"))] + [0])
+        row = row_of("acquire", top + 1, ttl if ttl is not None else TTL_DEFAULT)
+        return answer(200, lease=_lease(row), row=row)
+    if op == "renew":
+        if not is_open:
+            return answer(409, "closed")
+        if mine and held["fence"] != fence:
+            return answer(409, "stale", held)
+        if mine:
+            length = ttl if ttl is not None else held["ttl_seconds"] if _int(held["ttl_seconds"]) else TTL_DEFAULT
+            row = row_of("renew", held["fence"], length)
+            return answer(200, lease=_lease(row), row=row)
+        return answer(409, "not_holder", held)
+    if op == "release":
+        if not is_open:
+            return answer(200)
+        if other:
+            return answer(409, "held", held)
+        if mine and held["fence"] != fence:
+            return answer(409, "stale", held)
+        if mine:
+            return answer(200, row=row_of("release", held["fence"]))
+        return answer(200)
+    raise ValueError(f"操作 {op!r} は {'・'.join(OPS)} のどれでもない")
+
+
+def _lease(row):
+    return {"claimant": row["claimant"], "lease_expires_at": row["lease_expires_at"], "ttl_seconds": row["ttl_seconds"], "fence": row["fence"]}

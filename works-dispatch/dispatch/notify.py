@@ -1,0 +1,309 @@
+"""電話への通知（ntfy）。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 4 と、6 の「足した後の口」。
+
+--board の見張り（board.Snapshot.watch）が射影を作り直すたびに、今知らせる出来事の並び（events）を受け、送った物の控えに無い物を送る。
+ログは書き換えず、--deliver や --ask の中では送らない（ネットワークが切れても、結果報告とタスクの書きは止めない）。外の実行ファイルを
+差す口は作らない。
+
+- 知らせる出来事と ntfy の優先度（X-Priority の 1〜5。https://docs.ntfy.sh/publish/ ）: 持ち主の問いが開いた（P0 は 5・P1 は 4・P2 は 3）、
+  タスクが失敗した（4）、持ち主の目標の下の結果報告（2）、API・MCP から来たタスク（ask の行の via が api か mcp）の結果報告（3）。
+  ほかの結果報告（部署どうしの物）は知らせない。
+- 中身を流さない: 送るのは出来事の種類と、タスク番号の短い 6 字だけ。タスクの題・問いの文・結果報告の本文は送らない（ntfy には
+  端から端までの暗号が無く、サーバーを持つ者は文を読める）。Click と操作のボタン（view だけ）は、設定の click_base を書いたときだけ付ける。
+- 送り方は JSON で 1 通ずつ（https://docs.ntfy.sh/publish/#publish-as-json ）。日本語の題を HTTP のヘッダーに載せると latin-1 の外で
+  送れないので、ヘッダーの X-Priority・Title・Click と同じ値を JSON の priority・title・click で渡す。トークンは Authorization の Bearer だけに載せ、
+  画面にもログにも出さない。
+- 送った物の控え（<状態の置き場>/notify-sent.jsonl。会社の外の 1 か所で、複数の会社と複数の --board が共有する）: 送る前に錠
+  （notify-sent.lock。filex.lock）を取り、控えに無いことを錠の中で確かめてから送って足す。出来事の鍵は立て直しても変わらない字
+  （question:<問いの番号>・failed:<タスク番号>・deliver:<結果報告の番号>）。控えのファイルが無いとき（初めて通知を有効にしたとき）だけ、
+  その時の出来事を送らずに控えへ入れる（過去の物が一度に鳴らない）。控えが在れば、--board が止まっていた間の物も立てたときに送る。
+- 送れなかったとき: 送れなかった物は次の差分（と RETRY_GAP 秒ごと）にもう 1 度送る。続けて MAX_FAILURES 回送れなければ、そのサーバーへの
+  送りを止め（Gas Town のスケジューラーの maxDispatchFailures = 3。https://github.com/gastownhall/gastown/blob/main/docs/design/scheduler.md ）、
+  /health に出す。止めた後は PROBE_GAP 秒（10 分）ごとに 1 通だけ試し、通ったら控えに無い物を優先度の高い順（P0 から）に送る。
+  1 度に送る物が SUMMARY_OVER 件を超えるなら、1 通にまとめる（「問い 3 件・失敗 4 件」。電話が続けて鳴らないため）。
+- 待ちの上限: 1 通を SEND_WAIT 秒で打ち切る（期限を足さない決まり D5 の狭い例外。設計 docs/specs/2026-10-14-catchup-dispatch-design.md の D5）。
+  上限が無いと、届かないサーバーを OS の接続の時間切れまで待ち、その間ほかの会社の --board も控えの錠で待つ。
+
+設定は <設定の置き場>/notify.toml（api_core.config_dir。トークンの設定ファイルと同じ所）。
+
+    base = "https://ntfy.example.ts.net"   # ntfy のサーバーの URL。環境変数 NTFY_BASE が在ればそちらを使う
+    topic = "works-xxxxxxxx"                # トピック
+    token = "tk_..."                        # 任意。送る側の利用者のアクセストークン（トピックへの書きだけを許した利用者の物）
+    click_base = "https://<機械>.<tailnet>.ts.net"   # 任意。押すとページを開く URL の頭。既定は付けない
+
+ファイルが無い・base か topic が無い・形が外れている物は、通知を出さない（--board は止めない）。click_base は、自前の ntfy を
+Tailscale Serve の後ろに立てたときだけ書く（公開のサーバーに送ると tailnet の名前が漏れる）。押した先の Serve の口（設計の 3 の
+8791 番）とページの ?id= は、まだ作っていない。
+公開の ntfy.sh のような外のサーバーを base に書くと、出来事の種類とタスク番号の短い 6 字が外へ出る。書く前に持ち主に確かめる
+（設計の 4 の「サーバー」。既定は自前の ntfy を Tailscale Serve の後ろに立て、auth-default-access を deny-all にする形）。
+"""
+
+import json
+import os
+import re
+import sys
+import time
+import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import api_core
+import filex
+from taskcore import goal as G
+from taskcore import questions as Q
+from taskcore import views as V
+
+PRIORITY = {"P0": 5, "P1": 4, "P2": 3}   # 持ち主の問いの重大度 → ntfy の優先度
+FAILED_PRIORITY = 4
+GOAL_PRIORITY = 2   # 持ち主の目標の下の結果報告
+API_PRIORITY = 3    # API・MCP から来たタスクの結果報告
+MAX_FAILURES = 3    # 続けて送れなければ送りを止める数（Gas Town の maxDispatchFailures）
+PROBE_GAP = 600     # 止めた後に 1 通だけ試す間隔（秒）
+RETRY_GAP = 60      # 止める前の、ログが変わらなくても送れなかった物を送り直す間隔（秒）
+SUMMARY_OVER = 5    # 1 度に送る物がこの数を超えたら 1 通にまとめる
+SEND_WAIT = 10      # 1 通の待ちの上限（秒。urlopen の 3 つ目の引数）
+CONFIG = "notify.toml"
+RECORD = "notify-sent.jsonl"
+LOCK = "notify-sent.lock"   # 控えの錠（控えに足す filex.append_line は <控え>.lock を取るので、別の名前にする）
+WORDS = {"question": "問い", "failed": "失敗", "deliver": "結果報告"}   # 出来事の種類 → 画面の字
+TOPIC_RE = re.compile(r"[-_A-Za-z0-9]{1,64}\Z")   # ntfy のトピックの名前に使える字
+PUBLIC = ("ntfy.sh",)   # 誰でもトピックを読み書きできる公開のサーバー
+
+
+def config_path(env=os.environ):
+    return os.path.join(api_core.config_dir(env), CONFIG)
+
+
+def record_path(env=os.environ):
+    return os.path.join(api_core.state_dir(env), RECORD)
+
+
+def _url(value):
+    return isinstance(value, str) and urllib.parse.urlsplit(value).scheme in ("http", "https") and bool(urllib.parse.urlsplit(value).netloc)
+
+
+def load(env=os.environ, path=None):
+    """notify.toml と NTFY_BASE から (設定 {"base", "topic", "token", "click_base"} か None, 知らせの字か None)。ファイルが無ければ (None, None)
+    （通知を使わない人に毎回知らせない）。形の外れた物は (None, 訳)。訳にトークンの値は入れない。"""
+    path = path or config_path(env)
+    try:
+        with open(path, "rb") as f:
+            raw = tomllib.load(f)
+    except FileNotFoundError:
+        return None, None
+    except (OSError, tomllib.TOMLDecodeError):
+        return None, f"注記: 通知の設定 {path} が TOML として読めないので、通知を出さない"
+    base = env.get("NTFY_BASE") or raw.get("base")
+    topic, token, click = raw.get("topic"), raw.get("token"), raw.get("click_base")
+    if not _url(base):
+        return None, f"注記: 通知の設定 {path} の base（か NTFY_BASE）が http か https の URL でないので、通知を出さない"
+    if not isinstance(topic, str) or not TOPIC_RE.match(topic):
+        return None, f"注記: 通知の設定 {path} の topic が無いか、英数字と - _ の 64 字までの名前でないので、通知を出さない"
+    if token is not None and (not isinstance(token, str) or not token.strip()):
+        return None, f"注記: 通知の設定 {path} の token が字でないので、通知を出さない"
+    if click is not None and not _url(click):
+        return None, f"注記: 通知の設定 {path} の click_base が http か https の URL でないので、通知を出さない"
+    return {"base": base.rstrip("/"), "topic": topic, "token": token.strip() if token else None,
+            "click_base": click.rstrip("/") if click else None}, None
+
+
+def describe(conf):
+    """--board の起動の 1 行（トピックとトークンは出さない。公開のサーバーのトピックは読み書きの鍵になるので）。"""
+    host = urllib.parse.urlsplit(conf["base"]).hostname or conf["base"]
+    out = f"通知: ntfy（{host}）へ送る（送るのは出来事の種類とタスク番号の短い 6 字だけ。状態は /health の notify）"
+    if host in PUBLIC:
+        out += "。公開のサーバーなので、トピックの名前を知る者は誰でも読める。Click は付けない"
+    return out
+
+
+# ---- 知らせる出来事（射影から。I/O は無い） ----
+
+def _owner_goal(goals, gid):
+    """目標 gid が持ち主の目標か（自分か親が source owner）。"""
+    g = goals.get(gid)
+    if g is None:
+        return False
+    top = goals.get(g["parent"]) if g.get("parent") else None
+    return g.get("source") == G.OWNER or bool(top and top.get("source") == G.OWNER)
+
+
+def _event(key, kind, priority, task, title, text):
+    short = task[-6:] if isinstance(task, str) else "------"
+    return {"key": key, "kind": kind, "priority": priority, "task": task, "short": short, "title": title, "text": f"{text}: {short}"}
+
+
+def events(rows, view, qs):
+    """今知らせる出来事の並び（優先度の高い順、同じなら鍵の順）。各々 {"key", "kind"（question・failed・deliver）, "priority", "task"（タスク番号）,
+    "short"（その末尾の 6 字）, "title", "text"}。title と text は送る字で、種類・重大度・短い番号のほかを入れない。
+    rows はログの行（ledger.merge した物）、view はその射影（ledger.build）、qs は持ち主の問い（taskcore.questions.questions）。"""
+    out = {}
+    for q in qs:
+        if q.get("settled") or not q.get("id"):
+            continue
+        sev = Q.severity_value(q.get("severity"))
+        out[f"question:{q['id']}"] = _event(f"question:{q['id']}", "question", PRIORITY[sev], q.get("ask"), f"問い（{sev}）",
+                                            f"問い 1 件（{sev}）")
+    for i, t in view["tasks"].items():
+        if t.get("state") == "failed":
+            out[f"failed:{i}"] = _event(f"failed:{i}", "failed", FAILED_PRIORITY, i, "失敗", "失敗")
+    via = {}
+    for r in rows:
+        if r.get("kind") == "ask" and isinstance(r.get("id"), str) and r.get("via") in api_core.VIA:
+            via.setdefault(r["id"], r["via"])
+    goals = G.project(rows)
+    owned = {i for i, gid in V.assign(view["tasks"], G.links(rows, goals)).items() if _owner_goal(goals, gid)}
+    for r in rows:
+        if r.get("kind") != "deliver" or isinstance(r.get("to"), str) or r.get("status") == "failed" or not isinstance(r.get("id"), str):
+            continue
+        tid, key = r.get("ask"), f"deliver:{r['id']}"
+        if tid in via:
+            out[key] = _event(key, "deliver", API_PRIORITY, tid, "結果報告", f"結果報告（{via[tid].upper()}）")
+        elif tid in owned:
+            out[key] = _event(key, "deliver", GOAL_PRIORITY, tid, "結果報告", "結果報告（持ち主の目標）")
+    return sorted(out.values(), key=lambda e: (-e["priority"], e["key"]))
+
+
+def summary(evs):
+    """まとめの 1 通（「問い 3 件・失敗 4 件」）。優先度は一番高い物。番号は入れない。"""
+    counts = {}
+    for e in evs:
+        counts[e["kind"]] = counts.get(e["kind"], 0) + 1
+    text = "・".join(f"{WORDS[k]} {counts[k]} 件" for k in WORDS if k in counts)
+    return {"key": None, "kind": "summary", "priority": max(e["priority"] for e in evs), "task": None, "short": None, "title": "まとめ",
+            "text": text}
+
+
+def payload(conf, ev):
+    """1 通の (URL, 本文のバイト, ヘッダー)。JSON で送る（https://docs.ntfy.sh/publish/#publish-as-json ）。Click と view のボタンは click_base を
+    書いたときだけで、まとめの 1 通にはページの頭を付ける。"""
+    body = {"topic": conf["topic"], "title": ev["title"], "message": ev["text"], "priority": ev["priority"]}
+    if conf.get("click_base"):
+        click = f"{conf['click_base']}/?id={ev['short']}" if ev.get("short") else f"{conf['click_base']}/"
+        body["click"] = click
+        body["actions"] = [{"action": "view", "label": "開く", "url": click}]
+    headers = {"Content-Type": "application/json"}
+    if conf.get("token"):
+        headers["Authorization"] = f"Bearer {conf['token']}"
+    return conf["base"], json.dumps(body, ensure_ascii=False).encode("utf-8"), headers
+
+
+def post(url, body, headers):
+    """1 通を POST する。2xx でなければ HTTPError、届かなければ URLError（OSError）で上がる。"""
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    with urllib.request.urlopen(req, None, SEND_WAIT) as r:
+        r.read()
+
+
+# ---- 送った物の控え ----
+
+class Record:
+    """送った物の控え（JSON Lines。各行 {"key", "at", "how"〔sent 送った・summary まとめて送った・seeded 初めに送らずに入れた〕}）。"""
+
+    def __init__(self, path):
+        self.path = path
+        self.lock = os.path.join(os.path.dirname(path), LOCK)
+
+    def exists(self):
+        return os.path.exists(self.path)
+
+    def keys(self, err=None):
+        got = filex.read_jsonl(self.path)
+        if got.bad:
+            filex.warn(filex.bad_text(self.path, got.bad, "通知の控え") + "（読めない行の出来事は、もう 1 度送りうる）", err)
+        return {r["key"] for r in got.rows if isinstance(r.get("key"), str)}
+
+    def add(self, keys, how, at):
+        for k in keys:
+            filex.append_line(self.path, json.dumps({"key": k, "at": at, "how": how}, ensure_ascii=False))
+
+    def seed(self, keys, at):
+        filex.replace(self.path, "".join(json.dumps({"key": k, "at": at, "how": "seeded"}, ensure_ascii=False) + "\n" for k in keys))
+
+
+# ---- 送り手 ----
+
+class Notifier:
+    """足した後の口に載せる通知。observe(events) を見張りの糸から呼ぶ（ページの要求を止めないよう、board の錠の外で）。
+    conf が None なら何もしない（enabled が偽）。send・now・record_path は試験で差し替える。"""
+
+    def __init__(self, conf, record_path, send=post, now=time.time, err=None):
+        self.conf, self.send, self.now, self.err = conf, send, now, err
+        self.record = Record(record_path)
+        self.failures, self.last_try, self.last_ok, self.last_error, self.pending = 0, None, None, None, 0
+
+    @property
+    def enabled(self):
+        return self.conf is not None
+
+    @property
+    def stopped(self):
+        return self.failures >= MAX_FAILURES
+
+    def _say(self, text):
+        print(text, file=self.err or sys.stderr, flush=True)
+
+    def due(self):
+        """ログが変わらなくても送り直す時か（送れなかった物が残り、止める前なら RETRY_GAP 秒、止めた後なら PROBE_GAP 秒たった）。"""
+        if not self.enabled or not self.pending or self.last_try is None:
+            return False
+        return self.now() - self.last_try >= (PROBE_GAP if self.stopped else RETRY_GAP)
+
+    def state(self):
+        """/health に出す状態。止めていれば next_try に次に 1 通だけ試す時刻（UNIX 秒）。"""
+        if not self.enabled:
+            return {"enabled": False}
+        return {"enabled": True, "stopped": self.stopped, "failures": self.failures, "pending": self.pending, "last_ok": self.last_ok,
+                "last_error": self.last_error, "next_try": self.last_try + PROBE_GAP if self.stopped and self.last_try is not None else None}
+
+    def _try(self, ev):
+        """1 通を送る。通れば True。送れなければ数えて False（例外は上げない。見張りの糸を落とさない）。"""
+        self.last_try = self.now()
+        try:
+            self.send(*payload(self.conf, ev))
+        except Exception as e:   # どの失敗も同じに数える（ネットワーク・HTTP の答え・差し替えた送り手の誤り）
+            was = self.stopped
+            self.failures += 1
+            self.last_error = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
+            if self.stopped and not was:
+                self._say(f"注記: 通知を {MAX_FAILURES} 回続けて送れなかった（{self.last_error}）ので、ntfy への送りを止めた。"
+                          f"{PROBE_GAP // 60} 分ごとに 1 通だけ試す")
+            return False
+        if self.stopped:
+            self._say("注記: 通知が送れるようになったので、送りを戻した")
+        self.failures, self.last_ok, self.last_error = 0, self.last_try, None
+        return True
+
+    def observe(self, evs):
+        """今の出来事の並び（events。優先度の高い順）のうち、控えに無い物を送る。"""
+        if not self.enabled:
+            return
+        if self.stopped and self.last_try is not None and self.now() - self.last_try < PROBE_GAP:
+            sent = self.record.keys(self.err)   # 止めている間は送らず、残りの数だけ数え直す（錠は要らない。読むだけ）
+            self.pending = sum(1 for e in evs if e["key"] not in sent)
+            return
+        with filex.lock(self.record.lock):
+            if not self.record.exists():
+                self.record.seed([e["key"] for e in evs], self.now())   # 初めて: 送らずに控えへ入れる（過去の物が一度に鳴らない）
+                self.pending = 0
+                return
+            sent = self.record.keys(self.err)
+            left = sorted((e for e in evs if e["key"] not in sent), key=lambda e: -e["priority"])   # 優先度の高い順（P0 から）
+            if len(left) > SUMMARY_OVER:
+                if self._try(summary(left)):
+                    self.record.add([e["key"] for e in left], "summary", self.last_try)
+                    left = []
+            else:
+                while left and self._try(left[0]):   # 送れなければ、この回は残りを送らない（止めた後の試しも 1 通だけ）
+                    self.record.add([left[0]["key"]], "sent", self.last_try)
+                    left.pop(0)
+            self.pending = len(left)
+
+
+def from_env(env=os.environ):
+    """(Notifier, 起動の時に出す字か None)。設定が無い・外れていれば、enabled が偽の Notifier。"""
+    conf, note = load(env)
+    if conf is not None:
+        if (urllib.parse.urlsplit(conf["base"]).hostname or "") in PUBLIC and conf.get("click_base"):
+            conf = {**conf, "click_base": None}   # 公開のサーバーには Click を付けない（tailnet の名前が漏れる。設計の 4）
+        note = describe(conf)
+    return Notifier(conf, record_path(env)), note

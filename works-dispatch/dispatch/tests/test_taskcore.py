@@ -250,6 +250,20 @@ class Held(unittest.TestCase):
             self.assertEqual((view["tasks"][a]["state"], view["tasks"][a]["open"], own[a]), ("done", *want))
             self.assertEqual(V.rollup(view["tasks"], own)[a][0], want[1])
 
+    def test_severity_reads_old_or_odd_values_as_p2_and_a_bundle_takes_the_heaviest(self):
+        self.assertEqual([questions.severity_value(x) for x in ("P0", "P1", "P2", None, "P9", ["P0"])], ["P0", "P1", "P2", "P2", "P2", "P2"])
+        self.assertEqual(questions.heaviest(["P2", "P1", "P2"]), "P1")
+        self.assertEqual(questions.heaviest(["P1", "P0", "P2"]), "P0")
+        self.assertEqual(questions.heaviest([]), "P2")
+        a, d = tid(1), "20261202-000001-000001"
+        rows = ledger.merge([{"id": a, "kind": "ask", "at": 1.0, "status": "sent", "from": {"name": "窓口", "place": "/desk"},
+                              "to": {"company": "co", "name": "担当", "path": "/co/d"}, "file": None},
+                             {"id": d, "kind": "deliver", "ask": a, "at": 2.0, "status": "sent",
+                              "holders": [{"holder": OWNER[0], "ask": None, "severity": "P0"}, {"holder": OWNER[1], "ask": None}]}])
+        self.assertEqual([m["severity"] for g in questions.groups(rows) for m in g["members"]], ["P0", "P2"])
+        qs = questions.questions(rows, ledger.build(rows), lambda _: None)
+        self.assertEqual(sorted(q["severity"] for q in qs), ["P0", "P2"])
+
 
 if __name__ == "__main__":
     unittest.main()

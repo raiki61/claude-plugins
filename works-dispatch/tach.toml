@@ -187,6 +187,12 @@ path = "windows"
 depends_on = ["ports"]
 
 # 段 4
+# 受け口の層（API と MCP の stdio が共通に呼ぶ。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3・8）。流れの入口（orders など）は
+# import せず、関数で受ける
+[[modules]]
+path = "api_core"
+depends_on = ["filex", "nodes.deliver", "taskcore"]
+
 [[modules]]
 path = "activity"
 depends_on = ["claudex", "herdr", "windows"]
@@ -228,6 +234,11 @@ path = "rentfx"
 depends_on = ["nodes.wake", "ports", "rentx"]
 
 # 段 5
+# 電話への通知（ntfy。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 4）。--board の見張りが射影の差分を渡す
+[[modules]]
+path = "notify"
+depends_on = ["api_core", "filex", "taskcore"]
+
 [[modules]]
 path = "inits"
 depends_on = ["config", "ghx", "nodes.tree", "ports"]
@@ -256,7 +267,7 @@ depends_on = ["config", "filex", "ghx", "gitx", "limits", "limits_entry", "nodes
 # 段 6
 [[modules]]
 path = "board"
-depends_on = ["mdview", "nodes.deliver", "ports", "taskcore", "todo"]
+depends_on = ["api_core", "mdview", "nodes.deliver", "notify", "ports", "taskcore", "todo"]
 
 [[modules]]
 path = "goals"
@@ -402,6 +413,6 @@ depends_on = ["config", "gitx", "nodes.tree", "ports", "shapes", "wiring"]
 # 段 15
 [[modules]]
 path = "dispatch"
-depends_on = ["areas", "board", "calls", "catchups", "cleans", "compacts", "config", "convos", "delivers", "deptstart", "endings",
+depends_on = ["api_core", "areas", "board", "calls", "catchups", "cleans", "compacts", "config", "convos", "delivers", "deptstart", "endings",
     "goals", "handover", "inits", "installed", "landing", "landorder", "move", "nodes.role", "nudges", "orders", "ports",
     "queuerun", "reminds", "rentfx", "reorg", "retire", "says", "shapes", "starts", "todo", "wiring"]

@@ -93,9 +93,12 @@ PR と issue を開く回（--pr・--issue と引数なしの一覧）の流れ�
 """
 
 import argparse
+import json
 import os
 import pathlib
+import subprocess
 import sys
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from ports import chat, term  # noqa: E402
@@ -123,6 +126,7 @@ import starts  # noqa: E402
 import todo  # noqa: E402
 import reminds  # noqa: E402
 import board  # noqa: E402
+import api_core  # noqa: E402
 import goals  # noqa: E402
 import areas  # noqa: E402
 import cleans  # noqa: E402
@@ -342,7 +346,120 @@ def _parser():
     ap.add_argument("--desk", metavar="名前", nargs="?", const="",
                     help="本社で持ち主と話す今の会話を窓口として名付ける（役は --role、会社の形の desk_role、今の役、窓口 の順。"
                          f"名前を省けば今の名前か役の名前）。{term.NAME} の表示も付け直す")
+    # タスクを外から操作する API と取る操作（設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3）
+    ap.add_argument("--assignee", metavar="取り手", help="--ask と一緒に: その取り手（<トークンの名前か local>/<名前>）だけがタスクを取れる"
+                    "（--claim。省けば誰でも取れる）")
+    ap.add_argument("--claim", metavar="タスク番号", help="タスクを期限つきで取る（--claimant が要る。--ttl で期限の秒。答えに fence の番号が出る）")
+    ap.add_argument("--heartbeat", metavar="タスク番号", help="取ったタスクの期限を延ばす（--claimant と --fence が要る。--ttl で期限の秒）")
+    ap.add_argument("--release", metavar="タスク番号", help="取ったタスクを外す（--claimant と --fence が要る）")
+    ap.add_argument("--claimant", metavar="名前", help="--claim・--heartbeat・--release と一緒に: 取り手の名前（[a-z0-9._-] の 1〜64 字。"
+                    "ログには local/<名前> で残る。既定は無い）")
+    ap.add_argument("--ttl", type=int, metavar="秒", help=f"--claim・--heartbeat と一緒に: 期限の長さ（{api_core.C.TTL_MIN}〜{api_core.C.TTL_MAX}。"
+                    f"省けば --claim は {api_core.C.TTL_DEFAULT}、--heartbeat は今の期限の長さ）")
+    ap.add_argument("--fence", type=int, metavar="番号", help="--heartbeat・--release と一緒に: --claim が出した fence の番号")
+    ap.add_argument("--token", nargs="+", metavar=("new|revoke", "名前"), help="API のトークンを作る（new <名前> --scope <範囲>。値は 1 度だけ出す）"
+                    "か消す（revoke <名前>）。置き場は ~/.config/works-dispatch/tokens.toml")
+    ap.add_argument("--scope", choices=api_core.SCOPES, help="--token new と一緒に: read・ask・owner（owner は持ち主の問いを閉じられる。"
+                    "対話の端末からだけ作れる）")
+    # API の値を返す入口（_api_entries）が、CLI と同じ入口を打つときに渡す。人は打たない
+    ap.add_argument("--id", dest="given_id", help=argparse.SUPPRESS)
+    ap.add_argument("--via", choices=api_core.VIA, help=argparse.SUPPRESS)
+    ap.add_argument("--result", help=argparse.SUPPRESS)
     return ap
+
+
+def _result(a, **value):
+    """--result <ファイル>: 終わりの値（番号・閉じた数など）を JSON で書く（API の値を返す入口が読む）。"""
+    if a.result:
+        pathlib.Path(a.result).write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+
+
+def _api_entries(cwd, env=None, run=subprocess.run):
+    """受け口の層（api_core.Core）に渡す値を返す入口の 3 つ（設計の 3 の「値を返す入口」と 8）。どれも CLI の --ask・--note・--settle を、
+    この dispatch.py を別の処理として打って通す（止める条件が CLI とずれない。--board の糸の中で print を拾い合わない。部署を立てる途中で
+    落ちても --board を巻き込まない）。期限は足さない（D5。CLI の --ask を手で打つのと同じに、終わるまで待つ）。会話の id（chat.SESSION_ENV）は渡さない: --board を会話の中から立てても、API から来たタスクの
+    依頼元はトークンの名前で、その会話ではない。"""
+    env = {k: v for k, v in (os.environ if env is None else env).items() if k != chat.SESSION_ENV}
+
+    def call(args):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "result.json")
+            p = run([sys.executable, os.path.abspath(__file__), *args, "--result", out], cwd=cwd, env=env,
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            try:
+                value = json.loads(pathlib.Path(out).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                value = {}
+        return {**value, "rc": p.returncode, "said": (p.stdout + p.stderr).strip()}
+
+    def ask(req, check):
+        head = "+++\ntitle = " + json.dumps(req["title"], ensure_ascii=False) + "\n+++\n"
+        args = ["--ask", req["to"], "--text", head + (req.get("text") or ""), "--from-name", req["boss"], "--via", req["via"],
+                "--id", req["id"]]
+        args += [x for k in ("under", "area", "assignee") if req.get(k) for x in (f"--{k}", req[k])]
+        args += ["--single"] if req.get("single") else []
+        return call(args + (["--dry-run"] if check else []))
+
+    def note(req):
+        return call(["--note", req["task"], "--text", req["text"], "--from-name", req["boss"], "--via", req["via"], "--id", req["id"]])
+
+    def settle(req):
+        return call(["--settle", req["question"], "--from-name", req["boss"], "--via", req["via"]]
+                    + (["--text", req["why"]] if req.get("why") else []))
+
+    return ask, note, settle
+
+
+def _claim(a, ports, op, tid):
+    """--claim・--heartbeat・--release（設計の 3 の「タスクを取る（claim）」）。取り手は local/<--claimant>。"""
+    if not a.claimant:
+        print("止めた: --claimant <名前> が要る（既定は置かない。書き忘れた 2 本が同じ名前で取り合いに勝たないため）")
+        return 2
+    common = ports.git.common_dir(os.getcwd())
+    if not common:
+        print("止めた: 打った場所が git でないので、受信箱が決まらない（会社の本社か部署の場所から打つ）")
+        return 2
+    core = api_core.Core(None, None, None, board.inbox_for([board.deliver.inbox_of(common)], ports.git.common_dir), env=ports.env)
+    code, got = core.claim(op, tid, api_core.LOCAL, a.claimant, a.ttl, a.fence, via=None)
+    lease = got.get("lease")
+    if code == 200:
+        print(f"{tid}: " + (f"取り手 {lease['claimant']}・fence {lease['fence']}・期限 "
+                            f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(lease['lease_expires_at']))}" if lease else "誰も取っていない"))
+        return 0
+    print(f"止めた: {tid}（{code} {got.get('reason')}）" + (f" {got.get('said')}" if got.get("said") else "")
+          + (f" 今の取り手 {lease['claimant']}・fence {lease['fence']}" if lease else "")
+          + (f" 状態 {got['state']}" if got.get("state") else ""))
+    return 2 if code in (400, 404) else 1
+
+
+def _token(a):
+    """--token new <名前> --scope <範囲> / --token revoke <名前>（設計の 3 の「認証」）。"""
+    path = api_core.tokens_path()
+    verb, rest = a.token[0], a.token[1:]
+    if verb not in ("new", "revoke") or len(rest) != 1:
+        print("止めた: --token new <名前> --scope <範囲> か --token revoke <名前> の形で打つ")
+        return 2
+    if verb == "revoke":
+        if not api_core.revoke_token(path, rest[0]):
+            print(f"止めた: 名前 {rest[0]} のトークンは無い（{path}）")
+            return 2
+        print(f"消した: トークン {rest[0]}（動いている --board にも次の要求から効く）")
+        return 0
+    if not a.scope:
+        print("止めた: --scope <read・ask・owner> が要る")
+        return 2
+    if a.scope == "owner" and not sys.stdin.isatty():
+        print("止めた: 範囲 owner のトークンは、対話の端末（標準入力が端末）からだけ作る（AI が自分で持ち主の範囲を持たないため）")
+        return 2
+    try:
+        value = api_core.new_token(path, rest[0], a.scope)
+    except (ValueError, OSError) as e:
+        print(f"止めた: {e}")
+        return 2
+    print(f"作った: トークン {rest[0]}（範囲 {a.scope}。{path} には SHA-256 の値だけを置いた）")
+    print(f"値（この 1 度だけ出す。Authorization: Bearer <値> で送る）: {value}")
+    return 0
 
 
 def _goal(a, ports, which):
@@ -478,10 +595,33 @@ def main(argv=None, ports=None):
     if (a.before is not None or a.copies) and a.settle is None:
         print("止めた: --before と --copies は --settle と一緒にだけ使う")
         return 2
+    claims = [(op, v) for op, v in (("acquire", a.claim), ("renew", a.heartbeat), ("release", a.release)) if v is not None]
+    if len(claims) > 1:
+        print("止めた: --claim・--heartbeat・--release は 1 つずつ打つ")
+        return 2
+    if (a.claimant is not None or a.ttl is not None or a.fence is not None) and not claims:
+        print("止めた: --claimant・--ttl・--fence は --claim・--heartbeat・--release と一緒にだけ使う")
+        return 2
+    if claims:
+        return _claim(a, ports, *claims[0])
+    if a.scope is not None and a.token is None:
+        print("止めた: --scope は --token new と一緒にだけ使う")
+        return 2
+    if a.token is not None:
+        return _token(a)
+    if a.assignee is not None and (a.ask is None or not api_core.FULL_NAME_RE.match(a.assignee)):
+        print("止めた: --assignee は --ask と一緒に、<トークンの名前か local>/<名前>（[a-z0-9._-] の 1〜64 字）の形で渡す")
+        return 2
+    if a.given_id is not None and (a.ask is None and a.note is None or not api_core.ID_RE.match(a.given_id)):
+        print("止めた: --id は --ask か --note と一緒に、YYYYMMDD-HHMMSS-<16 進の 6 字> の形で渡す")
+        return 2
     if a.board:
-        return board.serve(a, ports, os.getcwd())
+        return board.serve(a, ports, os.getcwd(), api=lambda inbox_for: api_core.Core(*_api_entries(os.getcwd()), inbox_for, env=ports.env))
     if a.settle is not None:
-        return board.settle(a, ports, os.getcwd())
+        out = {}
+        rc = board.settle(a, ports, os.getcwd(), out)
+        _result(a, **out)
+        return rc
     if a.take is not None:
         return orders.take(a, ports, os.getcwd(), deptstart._task)
     if a.withdraw is not None:
@@ -491,7 +631,10 @@ def main(argv=None, ports=None):
     if a.nudge is not None:
         return nudges.nudge(a, ports, os.getcwd())
     if a.note is not None:
-        return says.note(a, ports, os.getcwd())
+        out = {}
+        rc = says.note(a, ports, os.getcwd(), out)
+        _result(a, **out)
+        return rc
     if a.say is not None:
         return says.say(a, ports, os.getcwd())
     if a.ask is not None:
@@ -503,7 +646,9 @@ def main(argv=None, ports=None):
         if why:
             print(why)
             return 2
-        rc = orders.ask(a, ports, cwd, deptstart._task, goal=rule)
+        sent = {}
+        rc = orders.ask(a, ports, cwd, deptstart._task, sent=sent, goal=rule)
+        _result(a, id=sent.get("id"), to=sent.get("to"))
         if rc == 0 and not a.dry_run:
             starts.due_later(a, ports, cwd, "タスク")
         return rc
