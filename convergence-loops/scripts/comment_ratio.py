@@ -24,7 +24,7 @@ GIT_TIMEOUT_SEC = 120
 def fail(msg):
     """計測不成立で止まる。名前を `record_common.py` の `fail()`（review-record.py も使う）と揃えてあるのは、同じ契約の
     実装名が 2 つあると片方を読んだ者がもう片方を grep で見つけられないため。
-    **`raise SystemExit("...")` は exit 1 になるので使うな**（契約の詳細は同ファイル docstring）。"""
+    **`raise SystemExit("...")` は exit 1 になるので使うな**（終了の値の契約は comment-ratio.sh の頭が正本）。"""
     print(f"comment-ratio: {msg}", file=sys.stderr)
     sys.exit(2)
 

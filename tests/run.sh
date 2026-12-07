@@ -1289,6 +1289,10 @@ MUT = {
     "rr-rounds-total-zero": lambda r: r["convergence"].update(rounds_total=0),
     "rr-consecutive-zero-missing": lambda r: r["convergence"].pop("consecutive_zero"),
     "rr-gate-not-object": lambda r: r["gates"].update(rederiver="pass"),
+    # ゲートと抜き取りの中のフィールドが無いときは、無いと言う（値の誤りと別の診断）
+    "rr-gate-without-reason": lambda r: r["gates"]["rederiver"].pop("reason"),
+    "rr-coldreader-without-rounds": lambda r: r["gates"]["cold_reader"].pop("rounds"),
+    "rr-sampling-without-overturned": lambda r: r["sampling"].pop("overturned"),
 }
 for name, mutate in MUT.items():
     rec = clone((base))
@@ -1311,7 +1315,7 @@ rr-corrections-bool|'no' が 1 以上の整数でない
 rr-undeclared-unrefuted|申告も無い
 rr-na-without-reason|「該当なし+理由」
 rr-number-without-source|'source' が無い
-rr-origin-missing|origin が不正
+rr-origin-missing|constraints[0]: 'origin' が無い
 rr-heavy-without-cartographer|盲点ゼロを名乗るな
 rr-stopped-without-reason|'stopped_reason' が無い
 rr-load-zero-undeclared|'load_zero_reason' が無い
@@ -1326,6 +1330,9 @@ rr-convergence-not-object|'convergence' が object でない
 rr-rounds-total-zero|convergence: 'rounds_total' が 1 以上の整数でない
 rr-consecutive-zero-missing|convergence: 'consecutive_zero' が無い
 rr-gate-not-object|gates.rederiver が object でない
+rr-gate-without-reason|gates.rederiver: 'reason' が無い
+rr-coldreader-without-rounds|gates.cold_reader: 'rounds' が無い
+rr-sampling-without-overturned|sampling: 'overturned' が無い
 CASES
 
 # 発行の阻害（exit 1）。記録の不正（2）と混ぜない——直すべき対象が違う。
@@ -1482,6 +1489,8 @@ MUT = {
     # 入れてあるのに空のフィールドは、無いと別の診断で落ちる（以前は items: [] に「'items' が要る」と出た）
     "fr-found-empty-items": lambda r: r["materials"]["stopped"].update(items=[]),
     "fr-item-empty-key": lambda r: r["materials"]["stopped"]["items"][0].update(key=""),
+    # 中身の在る値でも、文か配列でなければ「空」と言わずに型を言う
+    "fr-asked-object": lambda r: r["materials"].__setitem__("ideas", {"status": "none", "asked": {"何を": "聞いた"}}),
     "fr-item-no-verbatim": lambda r: r["materials"]["stopped"]["items"][0].pop("verbatim"),
     "fr-pre-answers-gone": lambda r: r.update(pre_answers=str(work / "書いていない.md")),
     "fr-no-profile": lambda r: r.update(reader_profile=""),
@@ -1540,6 +1549,7 @@ fr-none-without-asked|status=none なので 'asked' が要る
 fr-item-no-key|'key' が無い（周をまたぐ突合に使う
 fr-found-empty-items|素材 'stopped' の 'items' が空
 fr-item-empty-key|'key' が空か文字列でない: ''
+fr-asked-object|'asked' は文か配列で書け
 fr-item-no-verbatim|読み役の原文
 fr-pre-answers-gone|'pre_answers' の指す先が無い
 fr-no-profile|前提の線を引かない

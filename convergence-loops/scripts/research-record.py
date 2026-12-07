@@ -158,19 +158,19 @@ def stopped_gaps(rec, path):
 
 def _check_constraints(rec, path, gaps):
     """制約（P0-1）: 空でなく（止まった記録の申告は除く）、各項が文・出典・崩れる条件と、出典の独立性を持つ（validate の一部）"""
-    if not isinstance(rec["constraints"], list) or not (rec["constraints"] or "constraints" in gaps):
+    if not (require_list(rec["constraints"], f"{path}: 'constraints'") or "constraints" in gaps):
         fail(f"{path}: 'constraints' が空——制約なしの調査は P0-1 に反する")
     for i, c in enumerate(rec["constraints"]):
         require_dict(c, f"{path}: constraints[{i}]")
         for k in ("text", "source", "breaks_if_false"):
             require_str(c, k, f"{path}: constraints[{i}]")
-        if c.get("origin") not in ORIGINS:
-            fail(f"{path}: constraints[{i}] の origin が不正（{'/'.join(ORIGINS)}）")
+        if require_key(c, "origin", f"{path}: constraints[{i}]") not in ORIGINS:
+            fail(f"{path}: constraints[{i}] の origin が不正: {c['origin']!r}（{'/'.join(ORIGINS)}）")
 
 
 def _check_clusters(rec, path, gaps):
     """クラスタ: 空でなく（止まった記録の申告は除く）、キーが重複せず、出した主張の数を持つ。キー → 出した主張の数を返す（_check_claims の一部）"""
-    if not isinstance(rec["clusters"], list) or not (rec["clusters"] or "clusters" in gaps):
+    if not (require_list(rec["clusters"], f"{path}: 'clusters'") or "clusters" in gaps):
         fail(f"{path}: 'clusters' が空")
     cluster_expect = {}
     for i, c in enumerate(rec["clusters"]):
@@ -187,7 +187,7 @@ def _check_claims(rec, path, gaps):
     主張 id の集合と荷重の主張の数を返す（抜き取りと process の検査が読む）"""
     cluster_expect = _check_clusters(rec, path, gaps)
 
-    if not isinstance(rec["claims"], list) or not (rec["claims"] or "claims" in gaps):
+    if not (require_list(rec["claims"], f"{path}: 'claims'") or "claims" in gaps):
         fail(f"{path}: 'claims' が空")
     ids = set()
     load_bearing_count = 0
@@ -203,7 +203,7 @@ def _check_claims(rec, path, gaps):
         if ckey not in cluster_expect:
             fail(f"{path}: 主張 '{cid}' のクラスタ '{ckey}' が clusters に無い")
         cluster_seen[ckey] += 1
-        verdict = cl.get("verdict")
+        verdict = require_key(cl, "verdict", f"{path}: 主張 '{cid}'")
         if verdict not in VERDICTS:
             fail(f"{path}: 主張 '{cid}' の verdict が不正: {verdict!r}（{'/'.join(VERDICTS)}）")
         for field in VERDICT_FIELDS[verdict].fields:
