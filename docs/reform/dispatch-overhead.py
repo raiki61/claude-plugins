@@ -99,24 +99,66 @@ def prices():
     return get
 
 
+def read_jsonl(path):
+    """JSON Lines のファイルを 1 行ずつ読む。壊れたバイトの行は json で読めずに飛ばす。"""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                yield json.loads(line)
+            except ValueError:
+                continue
+
+
+def transcripts():
+    """会話 → 会話の記録（~/.claude*/projects/*/<会話>.jsonl）の一覧。アカウントごとの写しが並ぶ。"""
+    paths = {}
+    for p in glob.glob(f"{HOME}/.claude*/projects/*/*.jsonl"):
+        paths.setdefault(os.path.basename(p)[:-6], []).append(p)
+    return paths
+
+
 def sessions():
     found = {}
     for company, path in ((c, p) for c, ps in LOGS.items() for p in ps if os.path.isfile(p)):
-        for line in open(path, encoding="utf-8", errors="replace"):  # 壊れたバイトの行は json で読めずに飛ばす
-            try:
-                r = json.loads(line)
-            except ValueError:
-                continue
+        for r in read_jsonl(path):
             pairs = [(r.get("session"), r.get("place"))]
             if isinstance(r.get("from"), dict):
                 pairs.append((r["from"].get("session"), r["from"].get("place")))
             for sid, place in pairs:
                 if isinstance(sid, str) and isinstance(place, str) and place.startswith(PLACES[company]):
                     found.setdefault(sid, company)
-    paths = {}
-    for p in glob.glob(f"{HOME}/.claude*/projects/*/*.jsonl"):
-        paths.setdefault(os.path.basename(p)[:-6], []).append(p)
+    paths = transcripts()
     return {sid: (company, max(paths[sid], key=os.path.getsize)) for sid, company in found.items() if sid in paths}
+
+
+def stamp(d):
+    """記録の行の時刻（手元の時刻）。"""
+    return datetime.datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).astimezone()
+
+
+def usage_tokens(u):
+    """要求の usage → (入力, 5 分の書き込み, 1 時間の書き込み, 読み, 出力) のトークン。"""
+    c = u.get("cache_creation") or {}
+    w1 = c.get("ephemeral_1h_input_tokens", 0)
+    w5 = c.get("ephemeral_5m_input_tokens", u.get("cache_creation_input_tokens", 0) - w1)
+    return u.get("input_tokens", 0), w5, w1, u.get("cache_read_input_tokens", 0), u.get("output_tokens", 0)
+
+
+def usage_cost(u, rates):
+    """要求の (入力の側のドル, 出力の側のドル)。rates は prices() の返す単価の組。"""
+    inp, w5, w1, read, outp = usage_tokens(u)
+    p_in, p_w5, p_w1, p_r, p_out = rates
+    return inp * p_in + w5 * p_w5 + w1 * p_w1 + read * p_r, outp * p_out
+
+
+def context_size(inp, w5, w1, read):
+    """要求の文脈の長さ（入力・書き込み・読みの和）。"""
+    return inp + w5 + w1 + read
+
+
+def weighted(inp, w5, w1, read):
+    """要求の重み（入力 1・5 分の書き込み 1.25・1 時間の書き込み 2・読み 0.05。タスク 3ca5fe の決めた重み）。"""
+    return inp + 1.25 * w5 + 2 * w1 + 0.05 * read
 
 
 def undelivered(body):
@@ -168,183 +210,195 @@ def result_text(block):
     return str(c or "")
 
 
-def walk(path, company, price, since, until, out):
-    items = []          # 文脈に居座る仕組みの文: [種類, トークン]
-    turn = None         # 今のターンを始めた仕組みの種類（仕事のターンなら None）
-    retry = None        # 納品を止められてから、次の --deliver を打つまで（そのターンの中だけ）。止めた物の種類
-    reload_until_req = False
-    seen = set()
-    tools = {}
-    last_texts = collections.deque(maxlen=4)
-    first = True
-    skill = None        # 最初に dispatch のスキルを読んだ後の最初の要求を待つ間 True、測ったら False
-    mark = 0            # 最後の要求の時の items の長さ（/clear より前に足された役の本文は、/clear の後の文脈に入る）
-    for line in open(path, encoding="utf-8", errors="replace"):  # 壊れたバイトの行は json で読めずに飛ばす
-        try:
-            d = json.loads(line)
-        except ValueError:
-            continue
+class Walk:
+    """1 つの会話の記録を頭から読み、要求ごとの費用と仕組みの文の分を out（日 → Counter）に足す。
+
+    items は文脈に居座る仕組みの文の [種類, トークン]。turn は今のターンを始めた仕組みの種類（仕事のターンなら None）、retry は
+    結果報告を止められてから次の --deliver を打つまで（そのターンの中だけ）の、止めた物の種類。"""
+
+    def __init__(self, company, price, since, until, out):
+        self.company, self.price, self.since, self.until, self.out = company, price, since, until, out
+        self.items = []
+        self.turn = None
+        self.retry = None
+        self.reload_until_req = False
+        self.seen = set()
+        self.tools = {}
+        self.last_texts = collections.deque(maxlen=4)
+        self.first = True
+        self.skill = None   # 最初に dispatch のスキルを読んだ後の最初の要求を待つ間 True、測ったら False
+        self.mark = 0       # 最後の要求の時の items の長さ（/clear より前に足された役の本文は、/clear の後の文脈に入る）
+
+    def line(self, d):
         if d.get("isSidechain"):
-            continue
+            return
         t = d.get("type")
         if t == "system" and d.get("subtype") == "compact_boundary":
-            items = []
-            continue
-        if t == "attachment":
-            a = d.get("attachment") or {}
-            if a.get("type") == "hook_additional_context" and a.get("hookEvent") == "SessionStart":
-                text = "\n".join(a.get("content") or [])
-                if text.startswith(("この会話は会社", "works-dispatch:")):
-                    items.append(["role", tokens(text)])
-            elif a.get("type") == "hook_blocking_error" and a.get("hookEvent") == "Stop":
-                be = a.get("blockingError")
-                text = be.get("blockingError") if isinstance(be, dict) else str(be or "")
-                if text and undelivered(text) and text not in last_texts:
-                    last_texts.append(text)
-                    items.append(["undelivered", tokens(text)])
-                    turn = "undelivered"
-            elif reload_until_req and a.get("type") in ("skill_listing", "agent_listing_delta", "deferred_tools_delta"):
-                items.append(["reload", tokens(json.dumps(a, ensure_ascii=False)) / 2])
-            continue
-        if t == "user":
+            self.items = []
+        elif t == "attachment":
+            self.attachment(d.get("attachment") or {})
+        elif t == "user":
             m = (d.get("message") or {}).get("content")
             if isinstance(m, str):
-                if m.startswith("<command-name>/clear"):
-                    items = [x for x in items[mark:] if x[0] == "role"]
-                    mark = 0
-                    turn = None
-                    continue
-                if m.startswith(("<command-name>/reload-plugins", "<local-command-caveat>", "<local-command-stdout>")):
-                    if "reload" in m[:400] or m.startswith("<local-command-caveat>"):
-                        items.append(["reload", tokens(m)])
-                        reload_until_req = True
-                    continue
-                if STOP in m:
-                    kind, body = stop_kind(m)
-                    if kind:
-                        items.append([kind, tokens(body)])
-                    turn = kind if kind in TRIGGERED else None
-                    continue
-                if m.startswith("Stop hook feedback:\n") and undelivered(m.split("\n", 1)[1]):
-                    body = m.split("\n", 1)[1]
-                    if body not in last_texts:
-                        last_texts.append(body)
-                        items.append(["undelivered", tokens(body)])
-                    turn = "undelivered"
-                    continue
-                turn = None
-                retry = None
-                continue
-            if isinstance(m, list):
+                self.user_text(m)
+            elif isinstance(m, list):
                 for b in m:
-                    if not isinstance(b, dict):
-                        continue
-                    if b.get("type") == "text":
-                        text = b.get("text", "")
-                        if text.startswith("Base directory for this skill:") and "works-dispatch" in text[:200]:
-                            items.append(["dispatch_skill", tokens(text)])
-                            if skill is None:
-                                skill = True
-                        elif not text.startswith("Base directory"):
-                            turn = None
-                            retry = None
-                    elif b.get("type") == "tool_result":
-                        name, inp = tools.get(b.get("tool_use_id"), (None, {}))
-                        text = result_text(b)
-                        cmd = inp.get("command", "") if name == "Bash" else ""
-                        fp = str(inp.get("file_path", ""))
-                        if name == "Read" and "plugins/cache/" in fp and "/works-dispatch/" in fp:
-                            items.append(["dispatch_skill", tokens(text)])
-                        elif is_dispatch(cmd):
-                            if "--deliver" in cmd:
-                                retry = None
-                            if "--deliver" in cmd and "外部投稿ゲート" in text[:300]:
-                                items.append(["gates_reject", tokens(text)])
-                                retry = "gates_retry"
-                            elif "--deliver" in cmd and "送らなかった" in text:
-                                items.append(["deliver_reject", tokens(text)])
-                                retry = "deliver_retry"
-                            else:
-                                items.append(["dispatch_out", tokens(text)])
-            continue
-        if t != "assistant":
-            continue
+                    if isinstance(b, dict):
+                        self.user_block(b)
+        elif t == "assistant":
+            self.request(d)
+
+    def remember_undelivered(self, text):
+        """結果報告していないことの差し戻しの文を足す。同じ文が attachment と利用者の文の両方に残るので、直近に見た文は足さない。足したら True。"""
+        if text in self.last_texts:
+            return False
+        self.last_texts.append(text)
+        self.items.append(["undelivered", tokens(text)])
+        return True
+
+    def attachment(self, a):
+        if a.get("type") == "hook_additional_context" and a.get("hookEvent") == "SessionStart":
+            text = "\n".join(a.get("content") or [])
+            if text.startswith(("この会話は会社", "works-dispatch:")):
+                self.items.append(["role", tokens(text)])
+        elif a.get("type") == "hook_blocking_error" and a.get("hookEvent") == "Stop":
+            be = a.get("blockingError")
+            text = be.get("blockingError") if isinstance(be, dict) else str(be or "")
+            if text and undelivered(text) and self.remember_undelivered(text):
+                self.turn = "undelivered"
+        elif self.reload_until_req and a.get("type") in ("skill_listing", "agent_listing_delta", "deferred_tools_delta"):
+            self.items.append(["reload", tokens(json.dumps(a, ensure_ascii=False)) / 2])
+
+    def user_text(self, m):
+        if m.startswith("<command-name>/clear"):
+            self.items = [x for x in self.items[self.mark:] if x[0] == "role"]
+            self.mark = 0
+            self.turn = None
+            return
+        if m.startswith(("<command-name>/reload-plugins", "<local-command-caveat>", "<local-command-stdout>")):
+            if "reload" in m[:400] or m.startswith("<local-command-caveat>"):
+                self.items.append(["reload", tokens(m)])
+                self.reload_until_req = True
+            return
+        if STOP in m:
+            kind, body = stop_kind(m)
+            if kind:
+                self.items.append([kind, tokens(body)])
+            self.turn = kind if kind in TRIGGERED else None
+            return
+        if m.startswith("Stop hook feedback:\n") and undelivered(m.split("\n", 1)[1]):
+            self.remember_undelivered(m.split("\n", 1)[1])
+            self.turn = "undelivered"
+            return
+        self.turn = None
+        self.retry = None
+
+    def user_block(self, b):
+        if b.get("type") == "text":
+            text = b.get("text", "")
+            if text.startswith("Base directory for this skill:") and "works-dispatch" in text[:200]:
+                self.items.append(["dispatch_skill", tokens(text)])
+                if self.skill is None:
+                    self.skill = True
+            elif not text.startswith("Base directory"):
+                self.turn = None
+                self.retry = None
+        elif b.get("type") == "tool_result":
+            self.tool_result(b)
+
+    def tool_result(self, b):
+        name, inp = self.tools.get(b.get("tool_use_id"), (None, {}))
+        text = result_text(b)
+        cmd = inp.get("command", "") if name == "Bash" else ""
+        fp = str(inp.get("file_path", ""))
+        if name == "Read" and "plugins/cache/" in fp and "/works-dispatch/" in fp:
+            self.items.append(["dispatch_skill", tokens(text)])
+        elif is_dispatch(cmd):
+            self.dispatch_output(cmd, text)
+
+    def dispatch_output(self, cmd, text):
+        if "--deliver" in cmd:
+            self.retry = None
+        if "--deliver" in cmd and "外部投稿ゲート" in text[:300]:
+            self.items.append(["gates_reject", tokens(text)])
+            self.retry = "gates_retry"
+        elif "--deliver" in cmd and "送らなかった" in text:
+            self.items.append(["deliver_reject", tokens(text)])
+            self.retry = "deliver_retry"
+        else:
+            self.items.append(["dispatch_out", tokens(text)])
+
+    def request(self, d):
         msg = d.get("message") or {}
         for b in msg.get("content") or []:
             if isinstance(b, dict) and b.get("type") == "tool_use":
-                tools[b.get("id")] = (b.get("name"), b.get("input") or {})
+                self.tools[b.get("id")] = (b.get("name"), b.get("input") or {})
         u = msg.get("usage")
         rid = d.get("requestId") or msg.get("id")
-        if not u or rid in seen:
-            continue
-        seen.add(rid)
-        reload_until_req = False
-        mark = len(items)
-        at = datetime.datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).astimezone()
-        if not (since <= at < until):
-            continue
-        p_in, p_w5, p_w1, p_r, p_out = price(msg.get("model"))
-        c = u.get("cache_creation") or {}
-        w1 = c.get("ephemeral_1h_input_tokens", 0)
-        w5 = c.get("ephemeral_5m_input_tokens", u.get("cache_creation_input_tokens", 0) - w1)
-        read = u.get("cache_read_input_tokens", 0)
-        inp = u.get("input_tokens", 0)
-        cin = inp * p_in + w5 * p_w5 + w1 * p_w1 + read * p_r
-        cout = u.get("output_tokens", 0) * p_out
-        ctx = inp + w5 + w1 + read
-        day = at.strftime("%m-%d")
-        o = out[day]
+        if not u or rid in self.seen:
+            return
+        self.seen.add(rid)
+        self.reload_until_req = False
+        self.mark = len(self.items)
+        at = stamp(d)
+        if not (self.since <= at < self.until):
+            return
+        self.charge(self.out[at.strftime("%m-%d")], u, self.price(msg.get("model")))
+
+    def charge(self, o, u, rates):
+        """1 回の要求の費用を、その日の o に足し、仕組みの文の占有か起動に分ける。"""
+        cin, cout = usage_cost(u, rates)
+        inp, w5, w1, read, _ = usage_tokens(u)
+        ctx = context_size(inp, w5, w1, read)
         o["requests"] += 1
         o["cost"] += cin + cout
         o["ctx"] += ctx
-        o["weighted"] += inp + 1.25 * w5 + 2 * w1 + 0.05 * read
-        o["co:" + company] += cin + cout
-        if first:
+        o["weighted"] += weighted(inp, w5, w1, read)
+        o["co:" + self.company] += cin + cout
+        if self.first:
             o["first_ctx_n"] += 1
             o["first_ctx"] += ctx
-            o["first_role"] += sum(tok for k, tok in items if k == "role")
-            first = False
-        if skill:
+            o["first_role"] += sum(tok for k, tok in self.items if k == "role")
+            self.first = False
+        if self.skill:
             o["skill_ctx_n"] += 1
             o["skill_ctx"] += ctx
-            skill = False
-        kind = turn if turn in TRIGGERED else retry
+            self.skill = False
+        kind = self.turn if self.turn in TRIGGERED else self.retry
         if kind:
             o["trig:" + kind] += cin + cout
             o["n:" + kind] += 1
-            continue
+            return
         if ctx:
-            for k, tok in items:
+            for k, tok in self.items:
                 o["occ:" + k] += min(1.0, tok / ctx) * cin
+
+
+def walk(path, company, price, since, until, out):
+    w = Walk(company, price, since, until, out)
+    for d in read_jsonl(path):
+        w.line(d)
 
 
 def subagents(sid, path, price, since, until, out):
     """会話が立てたサブエージェント（<会話>/subagents/*.jsonl）の要求の費用を日ごとに足す。仕組みの文は入らないので、全体の分母にだけ使う。"""
     seen = set()
     for f in glob.glob(os.path.join(os.path.dirname(path), sid, "subagents", "*.jsonl")):
-        for line in open(f, encoding="utf-8", errors="replace"):
-            try:
-                d = json.loads(line)
-            except ValueError:
-                continue
+        for d in read_jsonl(f):
             msg = d.get("message") or {}
             u = msg.get("usage") if d.get("type") == "assistant" else None
             rid = d.get("requestId") or msg.get("id")
             if not u or rid in seen:
                 continue
             seen.add(rid)
-            at = datetime.datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).astimezone()
+            at = stamp(d)
             if not (since <= at < until):
                 continue
-            p_in, p_w5, p_w1, p_r, p_out = price(msg.get("model"))
-            c = u.get("cache_creation") or {}
-            w1 = c.get("ephemeral_1h_input_tokens", 0)
-            w5 = c.get("ephemeral_5m_input_tokens", u.get("cache_creation_input_tokens", 0) - w1)
-            out[at.strftime("%m-%d")]["sub"] += (u.get("input_tokens", 0) * p_in + w5 * p_w5 + w1 * p_w1
-                                                 + u.get("cache_read_input_tokens", 0) * p_r + u.get("output_tokens", 0) * p_out)
+            cin, cout = usage_cost(u, price(msg.get("model")))
+            out[at.strftime("%m-%d")]["sub"] += cin + cout
 
 
-def main(argv):
+def period(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--since", default="2026-10-20")
     ap.add_argument("--until", default="2026-10-29")
@@ -353,19 +407,28 @@ def main(argv):
     tz = datetime.datetime.now().astimezone().tzinfo
     since = datetime.datetime.fromisoformat(a.since).replace(tzinfo=tz)
     until = datetime.datetime.fromisoformat(a.until).replace(tzinfo=tz)
+    return since, until, a.json
+
+
+def tally(since, until):
+    """会話ごとに本体とサブエージェントを読み、(日 → Counter, 会話の数) を返す。"""
     price = prices()
     out = collections.defaultdict(collections.Counter)
     found = sessions()
     for sid, (company, path) in found.items():
         walk(path, company, price, since, until, out)
         subagents(sid, path, price, since, until, out)
+    return out, len(found)
+
+
+def report(out, n_sessions):
     days = sorted(out)
     tot = collections.Counter()
     for dd in days:
         tot.update(out[dd])
     kinds = sorted({k.split(":", 1)[1] for k in tot if k.startswith(("occ:", "trig:"))},
                    key=lambda k: -(tot["occ:" + k] + tot["trig:" + k]))
-    print(f"会話 {len(found)} 本（記録の在る物）・要求 {tot['requests']} 回・費用 ${tot['cost']:.0f}"
+    print(f"会話 {n_sessions} 本（記録の在る物）・要求 {tot['requests']} 回・費用 ${tot['cost']:.0f}"
           f"（claude-plugins ${tot['co:claude-plugins']:.0f}・my_notes ${tot['co:my_notes']:.0f}）")
     mech = sum(tot["occ:" + k] + tot["trig:" + k] for k in kinds if not k.startswith("gates"))
     print(f"サブエージェントの費用 ${tot['sub']:.0f}（本体と足して ${tot['cost'] + tot['sub']:.0f}）")
@@ -375,6 +438,10 @@ def main(argv):
         v = tot["occ:" + k] + tot["trig:" + k]
         print(f"  {LABEL.get(k, k)}: ${v:.1f}（{100 * v / tot['cost']:.2f}%。占有 ${tot['occ:' + k]:.1f}・起動 ${tot['trig:' + k]:.1f}"
               f"・{tot['n:' + k]} 回）")
+    report_days(out, days, kinds)
+
+
+def report_days(out, days, kinds):
     print("日ごと: 日 要求 費用 1 回あたりの費用 1 回あたりの文脈 仕組みの割合 1 回あたりの重み（入力 1・書き 2/1.25・読み 0.05）"
           " 最初の要求の文脈（中の役の本文）・dispatch のスキルを読んだ直後の文脈")
     for dd in days:
@@ -385,8 +452,15 @@ def main(argv):
         sc = f"{o['skill_ctx'] / o['skill_ctx_n']:.0f}" if o["skill_ctx_n"] else "-"
         print(f"  {dd} {n} ${o['cost']:.0f} ${o['cost'] / n:.3f} {o['ctx'] / n:.0f} {100 * m / o['cost']:.1f}%"
               f" {o['weighted'] / n:.0f} {fc} {sc}  " + "・".join(f"{k} {100 * (o['occ:' + k] + o['trig:' + k]) / o['cost']:.1f}%" for k in kinds[:5]))
-    if a.json:
-        json.dump({dd: dict(out[dd]) for dd in days}, open(a.json, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+
+def main(argv):
+    since, until, json_out = period(argv)
+    out, n_sessions = tally(since, until)
+    report(out, n_sessions)
+    if json_out:
+        with open(json_out, "w", encoding="utf-8") as f:
+            json.dump({dd: dict(out[dd]) for dd in sorted(out)}, f, ensure_ascii=False, indent=1)
 
 
 if __name__ == "__main__":

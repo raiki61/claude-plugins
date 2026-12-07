@@ -145,88 +145,103 @@ def usage_cost(d, price):
     return out
 
 
-def lines(path):
-    for line in open(path, encoding="utf-8", errors="replace"):
-        try:
-            yield json.loads(line)
-        except ValueError:
-            continue
+class Task:
+    """1 件のタスクの間（start〜end）に出た要求・compact・読み直し・サブエージェントを数える。
 
+    要求は requestId ごとに、記録の最後の行の usage を採る（1 つの要求は内容の塊ごとに何行も出て、途中の行の出力のトークンは
+    少ない）。last は requestId → 最後の行（本体とサブエージェントで別の鍵の空間にはならないので、1 つの表で重ねて数えない）、
+    where は requestId → "main" か "sub"。"""
 
-def measure(path, start, end, price):
-    """1 件のタスクの数。要求は requestId ごとに、記録の最後の行の usage を採る（1 つの要求は内容の塊ごとに何行も出て、途中の行の
-    出力のトークンは少ない）。"""
-    m = collections.Counter()
-    pre = []
-    last = {}           # requestId → 最後の行（本体とサブエージェントで別の鍵の空間にはならないので、1 つの表で重ねて数えない）
-    where = {}          # requestId → "main" か "sub"
-    last_epoch = {}     # ファイル → 最後に Read した時の compact の数
-    epoch = 0
-    for d in lines(path):
-        if d.get("isSidechain"):
-            continue
+    def __init__(self, start, end):
+        self.start, self.end = start, end
+        self.m = collections.Counter()
+        self.pre = []
+        self.last = {}
+        self.where = {}
+        self.last_epoch = {}     # ファイル → 最後に Read した時の compact の数
+        self.epoch = 0
+
+    def inside(self, d):
         t = ts(d)
-        if t is None or t < start or t > end:
-            continue
-        if d.get("type") == "system" and d.get("subtype") == "compact_boundary":
-            meta = d.get("compactMetadata") or {}
-            trigger = meta.get("trigger") or "auto"
-            m["compacts"] += 1
-            m["compact_" + str(trigger)] += 1
-            if trigger == "auto" and meta.get("preTokens"):
-                pre.append(meta["preTokens"])
-            epoch += 1
-            continue
-        if d.get("type") != "assistant":
-            continue
+        return t is not None and self.start <= t <= self.end
+
+    def note_request(self, d, side):
         rid = d.get("requestId") or (d.get("message") or {}).get("id")
         if rid:
-            last[rid] = d
-            where.setdefault(rid, "main")
+            self.last[rid] = d
+            self.where.setdefault(rid, side)
+
+    def read_main(self, path):
+        for d in oh.read_jsonl(path):
+            if d.get("isSidechain") or not self.inside(d):
+                continue
+            if d.get("type") == "system" and d.get("subtype") == "compact_boundary":
+                self.compact(d.get("compactMetadata") or {})
+            elif d.get("type") == "assistant":
+                self.note_request(d, "main")
+                self.reads(d)
+
+    def compact(self, meta):
+        trigger = meta.get("trigger") or "auto"
+        self.m["compacts"] += 1
+        self.m["compact_" + str(trigger)] += 1
+        if trigger == "auto" and meta.get("preTokens"):
+            self.pre.append(meta["preTokens"])
+        self.epoch += 1
+
+    def reads(self, d):
         for b in (d.get("message") or {}).get("content") or []:
             if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "Read":
                 fp = (b.get("input") or {}).get("file_path")
                 if not fp:
                     continue
-                if fp in last_epoch:
-                    m["reread_any"] += 1
+                if fp in self.last_epoch:
+                    self.m["reread_any"] += 1
                     # 前の compact より前に読んだファイルを、compact の後に初めて読み直した（1 つのファイルは compact ごとに 1 回）
-                    if last_epoch[fp] < epoch:
-                        m["reread_after_compact"] += 1
-                last_epoch[fp] = epoch
-    # サブエージェント
-    sub_dir = os.path.join(path[:-6], "subagents")
-    for sp in glob.glob(os.path.join(sub_dir, "*.jsonl")):
-        used = False
-        last_text = ""
-        for d in lines(sp):
-            t = ts(d)
-            if t is None or t < start or t > end or d.get("type") != "assistant":
-                continue
-            used = True
-            rid = d.get("requestId") or (d.get("message") or {}).get("id")
-            if rid:
-                last[rid] = d
-                where.setdefault(rid, "sub")
-            for b in (d.get("message") or {}).get("content") or []:
-                if isinstance(b, dict) and b.get("type") == "text" and b.get("text", "").strip():
-                    last_text = b["text"].strip()
-        if used:
-            m["subagents"] += 1
-            if last_text.lstrip("`*# ").lower().startswith("needs_work"):
-                m["needs_work"] += 1
-    model = collections.Counter()
-    for rid, d in last.items():
-        m.update({where[rid] + "_" + k: v for k, v in usage_cost(d, price).items()})
-        if where[rid] == "main":
-            m["requests"] += 1
-            model[(d.get("message") or {}).get("model")] += 1
-    return m, pre, (model.most_common(1)[0][0] if model else None)
+                    if self.last_epoch[fp] < self.epoch:
+                        self.m["reread_after_compact"] += 1
+                self.last_epoch[fp] = self.epoch
+
+    def read_subagents(self, path):
+        for sp in glob.glob(os.path.join(path[:-6], "subagents", "*.jsonl")):
+            used = False
+            last_text = ""
+            for d in oh.read_jsonl(sp):
+                if not self.inside(d) or d.get("type") != "assistant":
+                    continue
+                used = True
+                self.note_request(d, "sub")
+                for b in (d.get("message") or {}).get("content") or []:
+                    if isinstance(b, dict) and b.get("type") == "text" and b.get("text", "").strip():
+                        last_text = b["text"].strip()
+            if used:
+                self.m["subagents"] += 1
+                if last_text.lstrip("`*# ").lower().startswith("needs_work"):
+                    self.m["needs_work"] += 1
+
+    def cost(self, price):
+        """要求ごとの usage を本体とサブエージェントに分けて足し、本体で一番多く使ったモデルを返す。"""
+        model = collections.Counter()
+        for rid, d in self.last.items():
+            self.m.update({self.where[rid] + "_" + k: v for k, v in usage_cost(d, price).items()})
+            if self.where[rid] == "main":
+                self.m["requests"] += 1
+                model[(d.get("message") or {}).get("model")] += 1
+        return model.most_common(1)[0][0] if model else None
+
+
+def measure(path, start, end, price):
+    """1 件のタスクの数。(Counter, auto の compact の直前の文脈の長さの一覧, 本体で一番多く使ったモデル)。"""
+    task = Task(start, end)
+    task.read_main(path)
+    task.read_subagents(path)
+    model = task.cost(price)
+    return task.m, task.pre, model
 
 
 def started(path):
     """会話の記録の最初の行の時刻（会話を起動した時。会社の形の設定は起動した時の物が効く）。"""
-    for d in lines(path):
+    for d in oh.read_jsonl(path):
         t = ts(d)
         if t is not None:
             return t
@@ -256,20 +271,18 @@ def summary(items):
     }
 
 
-def main(argv):
+def options(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--since", default="2026-11-05")
     ap.add_argument("--until", default="2026-12-07")
     ap.add_argument("--json")
     ap.add_argument("--started-after", help="会話を起動した時刻がこれより後のタスクだけを数える（設定を替えた後に起動した部署だけを見る）")
-    a = ap.parse_args(argv[1:])
-    tz = datetime.datetime.now().astimezone().tzinfo
-    since = datetime.datetime.fromisoformat(a.since).replace(tzinfo=tz).timestamp()
-    until = datetime.datetime.fromisoformat(a.until).replace(tzinfo=tz).timestamp()
-    after = datetime.datetime.fromisoformat(a.started_after).replace(tzinfo=tz).timestamp() if a.started_after else None
-    paths = {}
-    for p in glob.glob(f"{oh.HOME}/.claude*/projects/*/*.jsonl"):
-        paths.setdefault(os.path.basename(p)[:-6], []).append(p)
+    return ap.parse_args(argv[1:])
+
+
+def collect(since, until, after):
+    """役 → タスクごとの数の一覧と、会話の記録が無く数えなかったタスクの数。"""
+    paths = oh.transcripts()
     items = collections.defaultdict(list)
     missing = 0
     for aid, role, sid, start, end in asks():
@@ -290,8 +303,10 @@ def main(argv):
                  pre=pre, reread_after_compact=m["reread_after_compact"], reread_any=m["reread_any"],
                  needs_work=m["needs_work"])
         items[role].append(x)
-    result = {role: summary(items[role]) for role in ROLES}
-    result["all"] = summary([x for r in ROLES for x in items[r]])
+    return items, missing
+
+
+def report(a, result, items, missing):
     unpriced = sum(x["unpriced"] for r in ROLES for x in items[r])
     unknown = sorted(str(k) for k, v in _PRICE.items() if v is None)
     print(f"期間 {a.since} 〜 {a.until}（結果報告の時刻）。会話の記録が無く数えなかったタスク: {missing} 件")
@@ -312,6 +327,18 @@ def main(argv):
               f" / compact の後の読み直し {s['reread_after_compact_per_ask']:.2f}・読み直し全体 {s['reread_any_per_ask']:.2f}"
               f" / 照合役の needs_work {s['needs_work_per_ask']:.2f}（どれも 1 件あたり）")
         print("  モデル（本体の会話で一番多く使った物）: " + "・".join(f"{k} {v} 件" for k, v in s["models"].items()))
+
+
+def main(argv):
+    a = options(argv)
+    tz = datetime.datetime.now().astimezone().tzinfo
+    since = datetime.datetime.fromisoformat(a.since).replace(tzinfo=tz).timestamp()
+    until = datetime.datetime.fromisoformat(a.until).replace(tzinfo=tz).timestamp()
+    after = datetime.datetime.fromisoformat(a.started_after).replace(tzinfo=tz).timestamp() if a.started_after else None
+    items, missing = collect(since, until, after)
+    result = {role: summary(items[role]) for role in ROLES}
+    result["all"] = summary([x for r in ROLES for x in items[r]])
+    report(a, result, items, missing)
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
             json.dump({"summary": result, "asks": {r: items[r] for r in ROLES}}, f, ensure_ascii=False, indent=1)
