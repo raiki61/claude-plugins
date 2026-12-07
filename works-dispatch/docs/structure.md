@@ -46,7 +46,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 `hooks/hooks.json` が起動するファイルと、使う側が直に打つファイル。パスは替えず、中身は分けて持たせる（internals.md の「モジュールの分け方」）。
 
 - `dispatch.py` — コマンドの入口。自分の番の PR ごとに作業場を用意して Claude Code を起動し、`/catchup` を送る流れの本体と、各コマンドの振り分け。
-- `orders.py` — 依頼（`--ask`）の流れ。Stop フックの判定（`stop_hook`）もここに在り、`hooks.json` が起動する。
+- `orders.py` — 依頼（`--ask`）の流れと `--take`・`--withdraw`。Stop フックの入口でもあり、`hooks.json` が `orders.py stop` で起動する（判定の本体は `stops.py`）。
 - `wake_hook.py` — 待ち受けのフック。会話のターンの終わりに、タスクと知らせを届ける・会話を空にする・起動し直すを決める。
 - `role_hook.py` — SessionStart のフック。部署か本社の窓口の会話に、役の本文を指示として足す。
 - `limit_hook.py` — StopFailure のフック。always の部署の会話が使用上限で止まったら、ほかのアカウントで起動し直す。
@@ -106,6 +106,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `wiring.py` — 口の束（`Ports`）の組み立て（composition root）。どの口にどのアダプタを差すかを決める 1 か所。
 - `roster.py` — herdr に開いている会社と部署を読み、頼んだ場所の名前を引く。
 - `convos.py` — 部署の会話と待ち受けの様子を見て、止まった会話を起動し直す。
+- `stops.py` — Stop フックの判定（部署の会話が結果報告せずにターンを終えるのを差し戻す文と数え方。`stop_hook`・`stop_reason`）。入口は `orders.py stop` のまま。待ち受け（`wake_hook.py`）も同じ `stop_reason` を呼ぶ。
 - `unstick.py` — 順番待ちが渡らずに止まった部署の訳を読み、窓に字を打たずに動かす（`convos.py` の上。`orders.py`・`says.py`・`nudges.py`・`move.py` が呼ぶ）。
 - `queues.py` — 受信箱のログを書き、順番待ちのタスクを探す。
 - `health.py` — 受信箱のまわりの、壊れても知らせが来ない所を見て、`--tree` と `--todo` の注記にする。

@@ -16,7 +16,7 @@ import deptstart
 import cleans
 import ghx
 import gitx
-import orders
+import stops
 import says
 import endings
 import retire
@@ -693,7 +693,7 @@ class Retire(RetireWorld, unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             def stop():
                 out = io.StringIO()
-                orders.stop_hook(io.StringIO(payload), out, tmp_dir=tmp)
+                stops.stop_hook(io.StringIO(payload), out, tmp_dir=tmp)
                 return json.loads(out.getvalue())["reason"] if out.getvalue() else None
             got = [stop() for _ in range(deliver.STOP_LIMIT + 1)]
             self.assertEqual([x is not None for x in got], [True] * deliver.STOP_LIMIT + [False], got)   # 結果報告の前に出した c0 は数えない
@@ -760,7 +760,7 @@ class Retire(RetireWorld, unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for _ in range(deliver.STOP_LIMIT + 1):
                 out = io.StringIO()
-                orders.stop_hook(io.StringIO(payload), out, tmp_dir=tmp)
+                stops.stop_hook(io.StringIO(payload), out, tmp_dir=tmp)
                 got.append(json.loads(out.getvalue())["reason"] if out.getvalue() else None)
         self.assertTrue(all("--done" in x for x in got[:-1]), got)
         self.assertIsNone(got[-1])
@@ -772,7 +772,7 @@ class Retire(RetireWorld, unittest.TestCase):
         payload = json.dumps({"session_id": "s-dept", "cwd": self.place, "background_tasks": []})
         with tempfile.TemporaryDirectory() as tmp:
             out = io.StringIO()
-            orders.stop_hook(io.StringIO(payload), out, tmp_dir=tmp)
+            stops.stop_hook(io.StringIO(payload), out, tmp_dir=tmp)
         self.assertIn("--land '調べ'", json.loads(out.getvalue())["reason"])
 
 

@@ -20,12 +20,13 @@
 # - orders・landing・reorg・wake_hook: 会社と部署の一覧を読む部品を roster へ下ろし、結果報告（--deliver）を delivers へ、
 #   compact の区切り（--compact）を compacts へ、orders の上に分けた。
 # - nodes.accounts と wiring: 使用率の控えを読む read_limits を limits へ下ろした。
-# 残る関数の中の import（landing → says・wake_hook → orders・orders → reorg・compacts → wake_compact・nodes.accounts → wiring・
+# 残る関数の中の import（landing → says・wake_hook → stops・orders → reorg・compacts → wake_compact・nodes.accounts → wiring・
 # shape_hook → shapes・wiring）は起動を軽くするための物で、循環は作らない。
 #
 # 大きかった入口の 2 本は役目で分けた（決まり 5。タスク 431aaa）。入口のパスとコマンド（dispatch.py・Stop フックの orders.py stop）は替えない。
 # - orders.py から: says（--say・--note）・nudges（--nudge）・endings（--wait・--rest・--done と結果報告の後に残る訳）・
-#   convos（部署の会話を見る・起動し直す部品）・queues（受信箱のログと順番待ちを探す部品）。Stop フックの判定は orders に残した。
+#   convos（部署の会話を見る・起動し直す部品）・queues（受信箱のログと順番待ちを探す部品）。Stop フックの判定は orders に残したが、後に stops へ分けた（入口は orders.py stop の
+#   まま。タスク 4f1797）。順番待ちが止まった部署を動かす部品は unstick へ分けた（タスク 4f1797）。
 # - dispatch.py から: catchups（PR と issue を開く回）・deptstart（--task）・shapes（--tree・--sync・--check）・inits（--init・
 #   --init-company）・cleans（--clean）。
 # 待ち受けのフック wake_hook.py も役目で分けた（タスク 4f1797。入口のパスは替えない。形は docs/internals.md の「待ち受けのモジュール」）:
@@ -347,7 +348,12 @@ path = "convos"
 depends_on = ["endings", "gitx", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.sync", "nodes.tree", "nodes.wake",
     "ports", "roster"]
 
-# 段 9（unstick は orders・says・nudges・move が読むので、orders の 1 段下に置いた。タスク 4f1797）
+# 段 9（orders から分けた stops と unstick。orders が読むので、orders の 1 段下に置いた。タスク 4f1797）
+[[modules]]
+path = "stops"
+depends_on = ["config", "convos", "endings", "ghx", "gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "roster",
+    "taskclaim"]
+
 [[modules]]
 path = "unstick"
 depends_on = ["convos", "nodes.deliver", "nodes.launch", "nodes.tree", "nodes.wake", "ports"]
@@ -355,8 +361,8 @@ depends_on = ["convos", "nodes.deliver", "nodes.launch", "nodes.tree", "nodes.wa
 # 段 10
 [[modules]]
 path = "orders"
-depends_on = ["config", "convos", "endings", "ghx", "gitx", "installed", "nodes.deliver", "nodes.provision", "nodes.role",
-    "nodes.tools", "nodes.tree", "nodes.wake", "ports", "queues", "reorg", "roster", "taskclaim", "taskcore", "unstick",
+depends_on = ["config", "convos", "endings", "gitx", "installed", "nodes.deliver", "nodes.provision", "nodes.role",
+    "nodes.tools", "nodes.tree", "nodes.wake", "ports", "queues", "reorg", "roster", "stops", "taskclaim", "taskcore", "unstick",
     "windows"]
 
 # 段 11
@@ -386,8 +392,8 @@ depends_on = ["config", "convos", "ghx", "gitx", "installed", "nodes.deliver", "
 [[modules]]
 path = "wake_hook"
 depends_on = ["config", "filex", "gitx", "installed", "limits", "nodes.accounts", "nodes.batch", "nodes.deliver", "nodes.land",
-    "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "orders", "ports", "role_hook",
-    "taskclaim", "wake_compact", "wake_knot", "wake_spawn", "wake_window"]
+    "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake", "ports", "role_hook", "stops", "taskclaim",
+    "wake_compact", "wake_knot", "wake_spawn", "wake_window"]
 
 # 段 12
 [[modules]]
