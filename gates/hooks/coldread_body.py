@@ -475,6 +475,16 @@ class BodyFiles:
         """同じコマンドの中で target を書く単純コマンド。無ければ None、`cat > f <<EOF` 1 本ならその本文、ほかは "writer"。"""
         base = os.path.basename(target)
         named = re.compile(r"(?<![\w.-])%s(?![\w.-])" % re.escape(base))   # 名前を字として持つ所(ヒアドキュメントの本文・置換の中)
+        found = self._writers_in_commands(target, base, named) + self._writers_in_substitutions(base, named)
+        if not found:
+            return None
+        if len(found) > 1 or found[0] == "writer":
+            return "writer"
+        return self.heredocs[found[0]]
+
+    def _writers_in_commands(self, target, base, named):
+        """writer の、外から見える単純コマンドの書き手(リダイレクト・引数の名前・ヒアドキュメントの中の名前)。
+        `cat > f <<EOF` 1 本で書く物はヒアドキュメントの番号、ほかは "writer" を並べて返す。"""
         found = []
         after = self.k if self.looped else self._reach(self.k, _SEQUENTIAL + ("||",))
         for j, c in enumerate(self.cmds):
@@ -507,6 +517,11 @@ class BodyFiles:
                 # 名前を字として持つだけで数える(読むだけの台本も止める)のは承知の上で、止めても書き換えと投稿を分ければ通る
                 if any(named.search(body) for body in own_heredocs(c.args, self.heredocs)):
                     found.append("writer")
+        return found
+
+    def _writers_in_substitutions(self, base, named):
+        """writer の、二重引用の中の置換で走るコマンド(self.hidden)の書き手。"writer" を並べて返す。"""
+        found = []
         # 二重引用の中の置換で走るコマンド(`x="$(cp a f)"; gh … --body-file f`)。走る順は読まずに書き手に数える。
         # 置換の中の代入(`"$(f=note.md; cp evil $f)"`)は外から見えないので、置換の中で代入した名前を使う語は同じファイルかもしれない物と見る
         assigned = {t.split("=", 1)[0] for args, _ in self.hidden for t in args[:command_start(args)] if ENV_PREFIX_RE.match(t)}
@@ -532,11 +547,7 @@ class BodyFiles:
                     found.append("writer")
                 elif any(named.search(body) for body in own_heredocs(args, self.heredocs)):
                     found.append("writer")
-        if not found:
-            return None
-        if len(found) > 1 or found[0] == "writer":
-            return "writer"
-        return self.heredocs[found[0]]
+        return found
 
     def read(self, value):
         """本文ファイルの中身 → (本文, None) か (None, 理由)。"""
@@ -668,53 +679,82 @@ def analyze(command, cwd=None, prepared=None, depth=0):
     out = Analysis(True)
     out.runs = [(c.args, c.redirects) for c in cmds] + hidden
     for k, c in enumerate(cmds):
-        at = command_start(c.args, feeders=True, skipped=[])   # gh_calls と同じ所をコマンド名と見る
-        if at < len(c.args) and _base(c.args[at]) in FIND_NAMES:
-            glued, whole = glued_find(cmds, k)
-            if not whole:
-                # find の式を読み切れず、後ろの gh が -exec の中かも決まらない。引用は閉じているので、止める文に訳を書く(前は
-                # `find . -exec cat {} && gh …` を「引用が閉じていない等」で止め、どこを直せばよいか分からなかった)
-                return Analysis(False, why=FIND_OPEN_WHY)
-            found = gh_calls(glued)
-        else:
-            found = gh_calls(c.args)
-        sent = dispatch_args(c.args) if not found else None
-        cands, blk, sub = [], [], None
-        if sent is not None:
-            found = [(sent[0], sent[1])]
-        for before, args in found:
-            # 走る場所(files.at が覚える)は呼び出しごとに変わるので、classify と cwd_here を続けて読む
-            here = files.at(k, before)
-            if sent is None:
-                got, stop = classify(args, heredoc_bodies, live, here, live_var)
-                sub = subcommand(args)
-            else:
-                got, stop = classify_dispatch(args, heredoc_bodies, live, here, live_var)
-                sub = dispatch_mode(args)
-            run = here.cwd_here()
-            out.calls.append((sub, args, got, stop, run))
-            out.lost.append(run is None and files.place_lost())
-            # 解くのは destgate が後で呼ぶときで、files.at は呼び出しごとに k を替えるので、この呼び出しの k と前の語を留めて
-            # 呼ぶたびに置き直す(前は here を留めただけで、最後の gh の k で代入の届き方を見ていた。`u=…; gh pr comment "$u" …; gh pr
-            # checks 1` の $u を後ろの gh には届かないと見て解かず、走る場所の repo を宛先にして通した)
-            out.resolvers.append(lambda word, k=k, before=before: files.at(k, before).var(word, getattr(word, "marked", None)))
-            out.candidates.extend(got)
-            out.blocked.extend(stop)
-            cands, blk = cands + got, blk + stop
+        got = _calls_in(cmds, k)
+        if got is None:
+            # find の式を読み切れず、後ろの gh が -exec の中かも決まらない。引用は閉じているので、止める文に訳を書く(前は
+            # `find . -exec cat {} && gh …` を「引用が閉じていない等」で止め、どこを直せばよいか分からなかった)
+            return Analysis(False, why=FIND_OPEN_WHY)
+        found, sent = got
+        cands, blk, sub = _read_calls(out, files, k, found, sent, heredoc_bodies, live, live_var)
         # 素通しの理由が「投稿でない」なのか「ゲートから漏れた」なのかを後から数える。本文旗の綴りが単純コマンドに
         # 在るのに、その単純コマンドが候補も止めた理由も出さなかったら、解析の取りこぼしの疑いがある。
-        # 見るのはヒアドキュメントを印に置き換えた後の語(本文の中の綴りは数えない)。gh の語を含む単純コマンドに
-        # 限り、当たった旗と先頭の語(sh・python3・echo …)を残す——誤検知(別のツールの旗・文書の中の綴り)を後から分ける
         if not cands and not blk and sub not in NON_POSTING:
-            joined = " ".join(c.args)
-            hit = BODY_FLAG_RE.search(joined)
-            if hit and GH_WORD_RE.search(joined):
-                out.misses.append((hit.group(0), _head_word(c.args)))
-            # dispatch.py の語と本文の旗が在るのに、走らせる形と読めなかった(python3 "$D" --deliver …・sh -c "…")
-            if sent is None and DISPATCH_SCRIPT in joined:
-                flag = next((dispatch_flag(t)[0] for t in c.args if dispatch_flag(t)[0]), None)
-                if flag:
-                    out.misses.append((flag, _head_word(c.args)))
+            _note_miss(out, c, sent)
+    _add_inner(out, cmds, inner)
+    return out
+
+
+def _calls_in(cmds, k):
+    """k 番目の単純コマンドの gh の呼び出し (前の語, 引数列) の並びと、works-dispatch の送るコマンドなら dispatch_args の値
+    (でなければ None)。find の式を読み切れなければ None。"""
+    c = cmds[k]
+    at = command_start(c.args, feeders=True, skipped=[])   # gh_calls と同じ所をコマンド名と見る
+    if at < len(c.args) and _base(c.args[at]) in FIND_NAMES:
+        glued, whole = glued_find(cmds, k)
+        if not whole:
+            return None
+        found = gh_calls(glued)
+    else:
+        found = gh_calls(c.args)
+    sent = dispatch_args(c.args) if not found else None
+    if sent is not None:
+        found = [(sent[0], sent[1])]
+    return found, sent
+
+
+def _read_calls(out, files, k, found, sent, heredoc_bodies, live, live_var):
+    """k 番目の単純コマンドの呼び出しごとに本文を読み(classify・classify_dispatch)、out に積む。
+    → (この単純コマンドの本文候補, 止めた理由, 最後の呼び出しのサブコマンド。呼び出しが無ければ None)。"""
+    cands, blk, sub = [], [], None
+    for before, args in found:
+        # 走る場所(files.at が覚える)は呼び出しごとに変わるので、classify と cwd_here を続けて読む
+        here = files.at(k, before)
+        if sent is None:
+            got, stop = classify(args, heredoc_bodies, live, here, live_var)
+            sub = subcommand(args)
+        else:
+            got, stop = classify_dispatch(args, heredoc_bodies, live, here, live_var)
+            sub = dispatch_mode(args)
+        run = here.cwd_here()
+        out.calls.append((sub, args, got, stop, run))
+        out.lost.append(run is None and files.place_lost())
+        # 解くのは destgate が後で呼ぶときで、files.at は呼び出しごとに k を替えるので、この呼び出しの k と前の語を留めて
+        # 呼ぶたびに置き直す(前は here を留めただけで、最後の gh の k で代入の届き方を見ていた。`u=…; gh pr comment "$u" …; gh pr
+        # checks 1` の $u を後ろの gh には届かないと見て解かず、走る場所の repo を宛先にして通した)
+        out.resolvers.append(lambda word, k=k, before=before: files.at(k, before).var(word, getattr(word, "marked", None)))
+        out.candidates.extend(got)
+        out.blocked.extend(stop)
+        cands, blk = cands + got, blk + stop
+    return cands, blk, sub
+
+
+def _note_miss(out, c, sent):
+    """候補も止めた理由も出さなかった単純コマンド c に、本文旗の綴りが在れば out.misses に残す(解析の取りこぼしの疑い)。
+    見るのはヒアドキュメントを印に置き換えた後の語(本文の中の綴りは数えない)。gh の語を含む単純コマンドに
+    限り、当たった旗と先頭の語(sh・python3・echo …)を残す——誤検知(別のツールの旗・文書の中の綴り)を後から分ける"""
+    joined = " ".join(c.args)
+    hit = BODY_FLAG_RE.search(joined)
+    if hit and GH_WORD_RE.search(joined):
+        out.misses.append((hit.group(0), _head_word(c.args)))
+    # dispatch.py の語と本文の旗が在るのに、走らせる形と読めなかった(python3 "$D" --deliver …・sh -c "…")
+    if sent is None and DISPATCH_SCRIPT in joined:
+        flag = next((dispatch_flag(t)[0] for t in c.args if dispatch_flag(t)[0]), None)
+        if flag:
+            out.misses.append((flag, _head_word(c.args)))
+
+
+def _add_inner(out, cmds, inner):
+    """置換の中を読んだ物(inner の Analysis)を out に足す。"""
     # 置換の中の gh は、外の cd の後で走りうるが、中を読むときには cd が見えず、走る場所をフックの場所と取り違える
     # (`cd /other/repo && x="$(gh pr comment 5 --body hi)"` の画面を、フックの場所のリポジトリの同じ番号から引いていた)。
     # 外のどこかに cwd を変える語が在れば、中の呼び出しの走る場所は読めない物とする
@@ -726,7 +766,6 @@ def analyze(command, cwd=None, prepared=None, depth=0):
         out.candidates += sub.candidates
         out.blocked += sub.blocked
         out.misses += sub.misses
-    return out
 
 
 def with_substitutions(cmds, depth):
