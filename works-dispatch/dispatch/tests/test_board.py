@@ -1369,8 +1369,7 @@ class Page(unittest.TestCase):
             self.assertNotRegex(tag(key), r"\sopen\b")
         self.assertRegex(tag(f"all:a:{top}"), r"\sopen\b")
         self.assertIn("領域の子のタスク", text)   # 畳んでも中身は描いておく
-        at = text.find("毎日のレビュー")
-        self.assertLess(at, text.find("済み", at))   # 畳んだ行に最後に済んだ時期
+        self.assertRegex(text, r"毎日のレビュー\s+0\s+済み \d+ 日前")   # 畳んだ行（題・木の数）に最後に済んだ時期
 
     def test_due_dates_are_coloured_when_overdue_or_within_seven_days(self):
         got = browse(self.data)
