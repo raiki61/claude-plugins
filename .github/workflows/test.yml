@@ -185,8 +185,7 @@ jobs:
   # **公式の検査（claude plugin validate）で配る形の標準（docs/standards/plugin-manifest.md）を見る。** 判じるのは tests/plugin-validate.py
   # （公式の検査の JSON を読み、外す一覧の物を除いて誤り・警告・助言を 0 にし、公式の検査が見ない決まりを手書きで足す）。
   # 公式の検査は plugin.json と marketplace.json を読むだけで OS に依らないので、ubuntu の 1 本で回す。
-  # 入れ方は Anthropic の claude-plugins-official の validate-plugins.yml と同じ（npm で入れ、版を出せるかで確かめ、
-  # 落としが止まったら 3 回まで入れ直す。https://github.com/anthropics/claude-plugins-official/blob/0fbfda5a91f4adc311daca25acc99132f40f0b6e/.github/workflows/validate-plugins.yml ）。
+  # 入れ方は .github/actions/install-claude（claude-latest.yml と共有。Anthropic の claude-plugins-official の validate-plugins.yml と同じ形）。
   # **版は固定する**（向こうは @latest）。latest だと、Anthropic が警告を足した日に、このリポジトリの commit と関わりなく main が赤になり、
   # 赤の最初の手（原因の commit を git revert で戻す。docs/adr/0073-land-bumps-and-no-tags.md）が当たらない。
   # 最新の版とのずれは、週 1 回の claude-latest.yml（最新の claude で同じ検査を回す。赤でも main は止めない）が先に拾う。
@@ -200,19 +199,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: install claude
-        shell: bash
-        run: |
-          for attempt in 1 2 3; do
-            timeout -k 10 300 npm install -g --include=optional @anthropic-ai/claude-code@2.1.332 || true
-            if claude --version; then exit 0; fi
-            timeout -k 10 300 node "$(npm root -g)/@anthropic-ai/claude-code/install.cjs" || true
-            if claude --version; then exit 0; fi
-            npm uninstall -g @anthropic-ai/claude-code || true
-            npm cache clean --force || true
-            sleep $((attempt * 10))
-          done
-          echo "::error::Claude Code did not install after 3 attempts."
-          exit 1
+        uses: ./.github/actions/install-claude
+        with:
+          version: "2.1.332"
       - name: claude plugin validate
         shell: bash
         run: python tests/plugin-validate.py

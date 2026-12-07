@@ -1,0 +1,30 @@
+# Claude Code を npm で入れる。test.yml の validate の job（版を固定）と claude-latest.yml（latest）が共有する（入れ方を 1 か所に置く）。
+# 入れ方は Anthropic の claude-plugins-official の validate-plugins.yml と同じ（npm で入れ、版を出せるかで確かめ、落としが止まったら
+# 3 回まで入れ直す。https://github.com/anthropics/claude-plugins-official/blob/0fbfda5a91f4adc311daca25acc99132f40f0b6e/.github/workflows/validate-plugins.yml ）。
+# 版を run の字に直に書かず env で渡すのは、入力を式で run に埋めると字のまま shell に入るため（GitHub の文書「Security hardening for GitHub Actions」の
+# 「Using an intermediate environment variable」）
+name: install claude
+description: Claude Code を npm で入れ、claude --version が通るまで 3 回まで入れ直す
+inputs:
+  version:
+    description: 入れる版（x.y.z か latest）
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: install claude
+      shell: bash
+      env:
+        CLAUDE_VERSION: ${{ inputs.version }}
+      run: |
+        for attempt in 1 2 3; do
+          timeout -k 10 300 npm install -g --include=optional "@anthropic-ai/claude-code@${CLAUDE_VERSION}" || true
+          if claude --version; then exit 0; fi
+          timeout -k 10 300 node "$(npm root -g)/@anthropic-ai/claude-code/install.cjs" || true
+          if claude --version; then exit 0; fi
+          npm uninstall -g @anthropic-ai/claude-code || true
+          npm cache clean --force || true
+          sleep $((attempt * 10))
+        done
+        echo "::error::Claude Code did not install after 3 attempts."
+        exit 1
