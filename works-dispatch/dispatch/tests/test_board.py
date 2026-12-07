@@ -1278,8 +1278,10 @@ class Page(unittest.TestCase):
         self.assertLess(text.rfind("作業中のタスク"), text.rfind("子のタスク"))         # タスクの木: タスクの下に子のタスク
 
     def test_goals_start_folded_and_the_tree_inside_starts_open(self):
-        # 「目標」の表示は目標を畳んだ 1 行で並べ、押した目標だけ開く。開いた中のタスクの木は開いて出す（設計 2026-12-06 の 9.4。タスク efe122）
-        got = browse(self.data)
+        # 「目標」の表示は目標を畳んだ 1 行で並べ、押した目標だけ開く。開いた中の子の目標とタスクの木は開いて出す（設計 2026-12-06 の 9.4。
+        # タスク efe122）。子の目標を畳みの在る形（details）で描かせるため、子の目標にもタスクを 1 件結ぶ
+        rows = self.rows + [ask(rid(398), 21, company="co-child", title="子の目標のタスク"), link(4, 21.5, rid(398), self.G["child"])]
+        got = browse(projected(rows, now=time.time(), read=self.read))
         step, _ = last_render(got)
         h = html_writes(got, step)
         def tag(key):
@@ -1288,7 +1290,8 @@ class Page(unittest.TestCase):
             return m.group(0)
         for k in ("far", "ai"):
             self.assertNotRegex(tag(f"all:g:{self.G[k]}"), r"\sopen\b")
-        self.assertRegex(tag(f"all:a:{self.ids['work']}"), r"\sopen\b")
+        for key in (f"all:g:{self.G['child']}", f"all:a:{self.ids['work']}"):
+            self.assertRegex(tag(key), r"\sopen\b")
 
     def test_due_dates_are_coloured_when_overdue_or_within_seven_days(self):
         got = browse(self.data)
