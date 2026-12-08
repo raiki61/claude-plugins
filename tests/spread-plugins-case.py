@@ -17,6 +17,9 @@
   読めて配れる（Claude Code 2.1.303・herdr 0.9.3 で採った。版が上がって形が変わったら採り直す）
 - install-missing: marketplace の clone に載っているのに入っていないプラグインは claude plugin install で入れ、入れた写しと版も
   照合する（ローカルの設定の no_install の物は入れない）。入っているのに clone の一覧に無い物（marketplace から外した物）は update しない。入っている物を読めないときは入れない。clone の一覧の形が違えば失敗に数える
+- prune-unused: 配った後の古い版の片付け（scripts/spread_prune.py）は、前の版の印から 1 時間を超え、生きている会話のいま読む版でなく、
+  どのプロセスも場所を持たない版だけを消す（終わった会話・pid の使い回し・より新しい版へ移った会話の印は使用中と見ない。書きかけの印も見る）。
+  空打ちは消さず、印を読めない版の在るプラグインは 1 つも消さない。前の回の消しかけの残りも消す。/proc の無い OS では消さずに 1 行出す
 - shape-changed: 外のツールの形が変わったら（id の名前・この marketplace の物が 0 件・claude の窓が 0 件・知らない状態）、何も
   更新せずに「配った」と出さず、失敗に数える
 """
@@ -190,7 +193,13 @@ def herdr_runner(runner):
     return call
 
 
-def run(runner, value, local='skip = ["plugins1"]\n'):
+def run(runner, value, local='skip = ["plugins1"]\n', calls=None):
+    """配るツールを回す。古い版の片付け（spread_prune）は本物の置き場に触らないよう偽物にし、calls が在れば呼ばれた形を
+    (["prune", 空打ちか], アカウントの並び) で足す（読み直しの後に呼ぶかを順で見る）。"""
+    def prune(accs, dry):
+        if calls is not None:
+            calls.append((["prune", dry], accs))
+        return []
     d = pathlib.Path(tempfile.mkdtemp())
     (d / "dispatch.toml").write_text('accounts = [{ name = "main", command = "claude" },'
                                      ' { name = "p1", command = "claude-p1", config_dir = "/c/p1" }]\n', encoding="utf-8")
@@ -200,7 +209,7 @@ def run(runner, value, local='skip = ["plugins1"]\n'):
     sys.stdout = out
     try:
         rc = sp.main(io.StringIO(json.dumps(value)), runner, {"WORKS_DISPATCH_CONFIG": str(d / "dispatch.toml")},
-                     str(d / "spread.toml"), herdr_runner(runner))
+                     str(d / "spread.toml"), herdr_runner(runner), prune)
     finally:
         sys.stdout = old
     return rc, out.getvalue()
@@ -208,8 +217,10 @@ def run(runner, value, local='skip = ["plugins1"]\n'):
 
 def only_company_talks():
     runner, calls = world()
-    rc, out = run(runner, {})
+    rc, out = run(runner, {}, calls=calls)
     assert rc == 0, out
+    pruned = [(a, env) for a, env in calls if a[0] == "prune"]
+    assert pruned == [(["prune", False], [("main", None), ("p1", "/c/p1")])] and calls[-1][0][0] == "prune", calls   # 配った全アカウントを、読み直しの後に片付ける
     prompts = [a[3] for a, _ in calls if a[:3] == ["herdr", "agent", "prompt"]]
     assert prompts == ["a:1", "g:1"], prompts   # 手の空いた部署だけ（作業の会話・打ちかけ・ローカルの除外・会話の居ないペイン・ターンの途中は飛ばす。薄字の候補は打ちかけでない）
     updates = [(a[3], env) for a, env in calls if a[:3] == ["claude", "plugin", "update"]]
@@ -528,7 +539,70 @@ def shape_changed():
     print("SHAPE_CHANGED_OK")
 
 
+def prune_unused():
+    """古い版の片付け（scripts/spread_prune.py）の決まりを、一時の置き場と偽物のプロセスの一覧で確かめる。"""
+    import spread_prune as pr   # spread-plugins.py を読んだ時に scripts/ が探す先に入っている
+    now = 10 ** 13
+    older, old, young = str(now - 3 * pr.GRACE_MS), str(now - 2 * pr.GRACE_MS), str(now - pr.GRACE_MS // 6)
+    home = pathlib.Path(tempfile.mkdtemp())
+    plug = pr.cache_root(None, home) / "m" / "plug"
+
+    def version(name, mark=None, users=(), root=plug):
+        v = root / name
+        (v / ".claude-plugin").mkdir(parents=True)
+        (v / ".claude-plugin" / "plugin.json").write_text("{}", encoding="utf-8")
+        if mark is not None:
+            (v / pr.ORPHANED).write_text(mark, encoding="utf-8")
+        if users:
+            (v / pr.IN_USE).mkdir()
+        for file, body in users:
+            (v / pr.IN_USE / file).write_text(body, encoding="utf-8")
+        return v
+
+    lease = lambda pid, start: (str(pid), json.dumps({"pid": pid, "procStart": start}))
+    version("inst", users=[lease(10, "100")])                          # 入っている版（会話 10 がいま読む）
+    version("cur", old, [lease(20, "200")])                             # 会話 20 はこの前の版のまま読み直していない
+    version("reloaded", older, [lease(10, "100"), lease(20, "200")])    # 会話 10・20 とも、より新しい版（inst・cur）へ移った
+    version("dead", old, [lease(30, "300")])                            # 会話 30 は終わった
+    version("reused", old, [lease(40, "999")])                          # pid 40 は別のプロセスが使い回している
+    version("young", young)                                             # 印から 1 時間に満たない
+    version("held", old)                                                # 裏の待ち受けが中のファイルを起動の引数に持つ
+    version("half", old, [("50.tmp.ab", "{")])                          # 書きかけの印でも、生きている会話 50 がいま読む
+    (plug / f"{pr.PRUNING}gone-77").mkdir()                             # 前の回の残り（pid 77 は居ない）
+    (plug / f"{pr.PRUNING}busy-10").mkdir()                             # 片付けの途中（pid 10 が生きている）
+    other = plug.parent / "other"
+    version("bad", "abc", root=other)                                   # 印を読めない版が在るプラグインは 1 つも消さない
+    version("stale", old, root=other)
+    procs = pr.Procs({10: "100", 20: "200", 40: "123", 50: "500"}, ["bash", "-c", f'"{plug / "held"}"/hooks/wait.sh'])
+    names = lambda root: sorted(d.name for d in root.iterdir())
+
+    before = names(plug)
+    lines = pr.prune([("main", None)], True, procs, now, home)
+    assert names(plug) == before and len(lines) == 1 and not lines[0]["failed"] and lines[0]["removed"] == 4, lines   # 空打ちは消さない
+    lines = pr.prune([("main", None)], False, procs, now, home)
+    assert names(plug) == sorted(["inst", "cur", "young", "held", "half", f"{pr.PRUNING}busy-10"]), names(plug)
+    assert names(other) == ["bad", "stale"], names(other)
+    assert len(lines) == 1 and not lines[0]["failed"] and lines[0]["removed"] == 4 and lines[0]["freed"] > 0, lines
+    assert lines[0]["kept"] == {"session": 2, "young": 1, "process": 1, "unreadable": 2}, lines
+
+    again = version("again", old)
+    (again / pr.ORPHANED).unlink()   # 片付けが決めた後に Claude Code が同じ版を入れ直した
+    assert pr.remove(again) is None and again.is_dir()
+    assert pr.prune([("none", str(home / "nothing"))], False, procs, now) == []   # 置き場の無いアカウントは何も出さない
+
+    real = pr.read_procs()
+    if os.path.isdir("/proc/self"):   # Linux: 自分のプロセスの起動の時刻が読め、生きていると見る
+        assert real.starts[os.getpid()].isdigit() and real.alive(os.getpid(), real.starts[os.getpid()]), real.starts.get(os.getpid())
+        assert not real.alive(os.getpid(), str(int(real.starts[os.getpid()]) + 1))
+    else:   # /proc の無い OS では消さずに 1 行出す（失敗に数えない）
+        assert real is None
+        lines = pr.prune([("main", None)], False, None, now, home)
+        assert len(lines) == 1 and lines[0]["skipped"] and not lines[0]["failed"], lines
+    print("PRUNE_UNUSED_OK")
+
+
 if __name__ == "__main__":
     {"only-company-talks": only_company_talks, "bad-config": bad_config, "failure-is-nonzero": failure_is_nonzero,
      "local-accounts": local_accounts, "broken-copy": broken_copy, "mend-clone": mend_clone,
-     "real-shapes": real_shapes, "install-missing": install_missing, "shape-changed": shape_changed}[sys.argv[1]]()
+     "real-shapes": real_shapes, "install-missing": install_missing, "shape-changed": shape_changed,
+     "prune-unused": prune_unused}[sys.argv[1]]()

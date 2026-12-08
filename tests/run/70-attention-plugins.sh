@@ -359,6 +359,9 @@ expect_output 0 "INSTALL_MISSING_OK" \
 expect_output 0 "SHAPE_CHANGED_OK" \
     "spread-plugins: 外のツールの形が変わったら（id が無い・この marketplace の物が 0 件・claude の窓が 0 件・知らない状態）、配ったと出さずに失敗に数える" \
     "$PY_BIN" "$SPREAD_CASE" shape-changed
+expect_output 0 "PRUNE_UNUSED_OK" \
+    "spread-plugins: 配った後に、前の版の印から 1 時間を超え、生きている会話のいま読む版でもプロセスが場所を持つ版でもない古い版だけを消す（終わった会話・pid の使い回し・新しい版へ移った会話の印は使用中と見ない。空打ちは消さない。印を読めない版の在るプラグインは消さない。/proc の無い OS では消さずに 1 行出す）" \
+    "$PY_BIN" "$SPREAD_CASE" prune-unused
 
 # ---- 一時の場所の残り: ci-watch の場合は、TMPDIR に空のディレクトリを渡して回し、回し終えて空のままかを見る ----
 # 試験が mkdtemp で作った場所を消さずにいたとき、/private/tmp に 5 日で ci-watch-* が 1,500 余り残った（タスク 24f62a。同じ時に
