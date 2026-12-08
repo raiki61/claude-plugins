@@ -163,7 +163,7 @@ Check effects not measurable right away in the next round you are started, and r
 # terms: english-end
 paths = ["docs/reform/"]
 role = "担当"
-effort = "medium"   # 台帳を読んで組織を点検し、案と報告を書く。判断なのでモデルは Opus のまま
+effort = "medium"   # 改善の記録を読んで組織を点検し、案と報告を書く。判断なのでモデルは Opus のまま
 [skills.start]
 report_to = "my_notes/司令塔"
 by = ["司令塔"]
@@ -174,7 +174,7 @@ text = """\
 場所は dispatch.py --tree の会社の行）にあり、ログは log.jsonl。claude-plugins の部署が宛先か依頼元の行を、前の回からの分だけ見る\
 （前の回は、この会社のログの kind が start で skill が 業務改革 の行）。\
 会社の形 .claude/company.toml の、誰が何を受け持ち、誰に頼み、誰に返すかも点検の対象にする。\
-前の回までの案ごとの承認・頼んだタスク番号・入ったか・効いたかは改善の台帳 docs/reform/ledger.md（無ければこの回に作る）。\
+前の回までの案ごとの承認・頼んだタスク番号・入ったか・効いたかは改善の記録 docs/reform/ledger.md（無ければこの回に作る）。\
 見るもの: 役ごとのモデルと effort、部署の読み込み、使う量（測りが有れば使い、無ければ重ねて測らない）、順番待ちの長さ、タスクの流れの手数、\
 異論と差し戻しの数、組織そのものへの仕事の割合、前の回の改善点が効いたか。\
 改善点ごとに、回す先（部署）と、持ち主の判断が要るか（CLAUDE.md と company.toml の決まりで答えが出るか）と、確かめ方を書く。"""
