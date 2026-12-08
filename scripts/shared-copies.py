@@ -59,7 +59,6 @@ SUFFIXES = (".py", ".sh", ".js", ".mjs", ".md")  # 印を見るファイル（co
 VENDOR = "vendor"  # 写しの置き場のフォルダの名前（標準の決まり 5）
 # vendor/ の外に在ることを今だけ許す写し（2026-12-08 の main から作った。各担当が vendor/ へ移したら消す。消し忘れも赤）
 OUTSIDE_VENDOR = (
-    "attention/scripts/lib/claude_auth.py",
     "gates/hooks/claude_auth.py",
 )
 UNWATCHED = "works/"  # 置き場を見ない写しの頭（標準の対象の外）

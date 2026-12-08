@@ -2,7 +2,7 @@
 
 Adds only the authentication to the environment of a child `claude` process that a plugin starts (for example `claude -p`). Starting the process stays with the caller.
 
-This folder holds the source of truth. Plugins do not import it from here: each plugin that uses it keeps a byte-identical copy (`gates/hooks/`, `attention/scripts/lib/`, `works-dispatch/dispatch/vendor/`, `works/.shared/core/`), because an installed plugin can read only its own folder. Edit only `claude_auth.py` here, then copy it out with `python3 scripts/shared-copies.py --sync libs/claude-auth/claude_auth.py`. The rules are in [docs/standards/shared-libraries.md](../../docs/standards/shared-libraries.md).
+This folder holds the source of truth. Plugins do not import it from here: each plugin that uses it keeps a byte-identical copy (`gates/hooks/`, `attention/scripts/lib/vendor/`, `works-dispatch/dispatch/vendor/`, `works/.shared/core/`), because an installed plugin can read only its own folder. Edit only `claude_auth.py` here, then copy it out with `python3 scripts/shared-copies.py --sync libs/claude-auth/claude_auth.py`. The rules are in [docs/standards/shared-libraries.md](../../docs/standards/shared-libraries.md).
 
 ## Public interface
 

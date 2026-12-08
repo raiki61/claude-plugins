@@ -14,8 +14,9 @@
 #   src/resolvers/source_root.rs はルートを HashSet に集めるので並びが決まらない）。
 # - 入口は誰からも import されない一番上の層（名前にハイフンが在るか、`python3 <入口>` で打つ物）なので、外しても守る向きは減らない。
 # check-world の steps/world/（工場の写しの copied/ と、照合の excerpts.py・入口 world-excerpts.py）はルートの外で、見ない。
-# lib/ の写し（印の行 `shared-copy: <正本の path>` の在る claude_auth.py など）の中身は
-# scripts/shared-copies.py の組のままで、ここでは置き場と向きだけを書く。
+# lib/vendor/ はほかの場所からの写し（印の行 `shared-copy: <正本の path>` を持つ。置き場と読み方の決まりはリポジトリの
+# docs/standards/shared-libraries.md の決まり 5・7）。中身は scripts/shared-copies.py の組のままで、ここでは置き場と向きだけを書く。
+# vendor/__init__.py は空で、vendor をほかの置き場の vendor と混ざらない普通のパッケージにする。
 
 source_roots = ["scripts/lib"]
 forbid_circular_dependencies = true
@@ -25,8 +26,10 @@ forbid_circular_dependencies = true
 path = "atomic"
 depends_on = []
 
+# 子の claude に足す認証と設定のフォルダ（正本 libs/claude-auth/claude_auth.py の写し。reflect_sessions と入口の
+# what-am-i-doing.py・my-turn-headless.py・steps-headless.py が `from vendor import claude_auth` で読む）。
 [[modules]]
-path = "claude_auth"
+path = "vendor.claude_auth"
 depends_on = []
 
 [[modules]]
@@ -205,7 +208,7 @@ depends_on = ["catchup_body", "catchup_events", "catchup_fetch", "catchup_html",
 # 台帳（ledger）とフィールドの検査（fields）はほかの reflect_ を読まない。
 [[modules]]
 path = "reflect_sessions"
-depends_on = ["claude_auth", "transcript"]
+depends_on = ["transcript", "vendor.claude_auth"]
 
 [[modules]]
 path = "reflect_github"
