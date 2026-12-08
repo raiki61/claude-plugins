@@ -2,7 +2,7 @@
 
 attention のどのファイルが何を持ち、何に依存するかと、新しいファイルを置く場所の決まり。読むのは attention を直す人（見渡しの担当の部署）で、直す前にここで置き場と依存の向きを確かめる。
 決まりの正本はリポジトリの標準 [部品の共有とモジュールの境界](../../docs/standards/module-boundaries.md)（決まり 5「ファイルは行数でなく役目で分ける」と、依存の向きを `attention/tach.toml` に書く決まり 2〜4）。`scripts/lib/` の中の依存の向きは `attention/tach.toml` が正本で、CI と軽い検査（`bash scripts/light-check.sh`）の `tach check` が外れた import と循環を赤にする。
-2026-12-08 の持ち主の目標「大ブラッシュアップ、リファクタリング、責務の分離、メソッド分離、ファイル分離」と「しっかりメンテしやすい構成にリファクタリングしていこう」で、タスク 70d84c が書いた。分けた回は振る舞いを変えていない。
+2026-12-08 の持ち主の目標「大ブラッシュアップ、リファクタリング、責務の分離、メソッド分離、ファイル分離」と「しっかりメンテしやすい構成にリファクタリングしていこう」で、タスク 70d84c（works-dispatch が振った作業の番号）が書いた。以下の「タスク 710a18」「タスク e126e7」も同じく作業の番号で、中身は読まなくてよい。分けた回は振る舞いを変えていない。
 
 ## 層と依存の向き
 
@@ -19,8 +19,8 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   reflect.py → reflect_ を略した sessions・github・assets・privacy・ledger・fields と、pagefile・vscode_view・atomic
   my-turn-prep.py → localgit・my_turn_record・fnv・extcmd     my-turn-headless.py → my_turn_record・claude_auth
   project-dates.py → ghpage・ghcli     figure-check.py → eawidth
-  steps-prep.py → atomic・people・fnv・extcmd（と my-turn-prep.py をパスで読む）
-  steps-headless.py → claude_auth（と my-turn-headless.py・steps-prep.py をパスで読む）
+  steps-prep.py → atomic・people・fnv・extcmd（と my-turn-prep.py を、import でなくファイルのパスを指して読み込む）
+  steps-headless.py → claude_auth（と my-turn-headless.py・steps-prep.py を、同じくファイルのパスを指して読み込む）
   ▼
 処理の部品（scripts/lib/。/catchup の役目ごと。読む先は attention/tach.toml の depends_on）
   catchup_page（ページの材料）→ catchup_text・catchup_local・catchup_threads・catchup_since・catchup_map・
@@ -28,20 +28,20 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   catchup_text（文字の報告）→ catchup_threads・catchup_since・catchup_body・catchup_judge
   catchup_local（PR でない対象）→ catchup_map・catchup_body・changemap・changeframe・filelang・localgit
   catchup_threads（指摘と CI）→ catchup_since・catchup_judge・catchup_fetch・changeframe・filelang・gitdiff
-  catchup_since（積まれている先と私の痕跡以降）→ catchup_judge・catchup_fetch・localgit
+  catchup_since（取り込み先と、その上に積む PR・依頼先の候補・自分が最後に触った所以降の commit と変わったファイル）→ catchup_judge・catchup_fetch・localgit
   catchup_map（変更の地図）→ catchup_fetch・changemap・changeframe・filetree・fileoutline・filelang・gitdiff
-  catchup_switch（--switch）→ catchup_fetch・localgit・gitremote・filetree     catchup_body（本文）→ catchup_fetch・ghtext
+  catchup_switch（--switch。手元のブランチを PR の head のブランチへ切り替える）→ catchup_fetch・localgit・gitremote・filetree     catchup_body（本文）→ catchup_fetch・ghtext
   catchup_fetch（取得）→ catchup_html・localgit・gitremote・turn・people・ghcli・extcmd・pagefile     catchup_judge（判定）→ turn・people・stance・ghtext
   ページを書く: catchup_html → catchup_fields（AI が書くフィールドの検査）→ catchup_code（変更点が指すコード）→ catchup_diff（差分の解析）→ gitdiff
                 catchup_html → vscode_view・pagefile・atomic
 処理の部品（scripts/lib/。/reflect の役目ごと）
-  reflect_assets（/insights の控えと持ち物）→ reflect_github・reflect_sessions     reflect_privacy（非公開の名前と番号）→ reflect_github
+  reflect_assets（Claude Code の /insights が残した会話の要約と報告、と持ち物）→ reflect_github・reflect_sessions     reflect_privacy（非公開の名前と番号）→ reflect_github
   reflect_github（commit と GitHub の動き）→ reflect_sessions・extcmd・gitremote・transcript
   reflect_sessions（期間・読む設定のフォルダ・会話の記録）→ claude_auth・transcript
   reflect_ledger（提案の台帳と並べ方）→ atomic     reflect_fields（AI が書くフィールドの検査）はほかを読まない
   ▼
 共用の部品（scripts/lib/。2 つ以上のコマンドが使う）
-  turn（PR のターン）→ people（関わる人）→ ghtext     ghpage（一覧を全ページ）→ ghcli・turn
+  turn（PR の今の番。次に誰が動くかの判定）→ people（関わる人）→ ghtext     ghpage（一覧を全ページ）→ ghcli・turn
   my_turn_record（/my-turn の記録）→ atomic
   ページ（/catchup・/reflect・/milestone-map が共用）:
     vscode_view（描いたページを VS Code で開く）→ vscode_opener（フォーカスを取らずに開く拡張との受け渡し）→ atomic
@@ -52,7 +52,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
     filetree（「木」＝変更ファイルを周りの追跡ファイルの中に置いた表示。IDE の変更一覧と同じ形）→ filelang・eawidth
     fileoutline（新しいファイルの先頭のコメントと骨組み）→ filelang     gitremote（origin の URL の owner/name）→ localgit
   ▼
-下回り（scripts/lib/。ほかの部品を読まない。depends_on = []）
+下回り（scripts/lib/。ほかの部品を読まない。depends_on = []。例外は localgit で、extcmd だけを読む）
   ghcli（gh を呼ぶ）  ghtext（発言の読み）  stance（立場）  transcript（会話の記録）
   extcmd（外のコマンドを上限の秒つきで 1 回走らせる。起動できない・時間切れを例外にせず値で返す）
   localgit（git を extcmd で呼び、ブランチ・commit・変わったファイルを問い合わせる。下回りの中で extcmd だけを読む）  gitdiff（diff の本文の読み）  filelang（拡張子ごとの表）  eawidth（東アジア幅の桁）
@@ -63,8 +63,8 @@ Workflow（workflows/*.js）: スキルが Workflow のツールで回す。ほ�
   my-turn-dig.js: my-turn-prep.py が材料を作り、my-turn-headless.py が `claude -p` で回す
   dig-lines.js・dig-world.js: steps-prep.py と steps-headless.py が回す（/check-world）
 雛形（templates/*.html）: catchup.html・reflect.html・milestone-map.html。入口か catchup_html が材料を流し込む
-VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH の先の VS Code で動き、vscode_opener が書いた頼みのページを
-  フォーカスを取らずに開く。/catchup setup が vscode_opener で vsix に詰めて入れる（marketplace には出さない）
+VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH の先の VS Code で動き、vscode_opener が書き出した「このページを開いて」の依頼のファイルを読んで、
+  フォーカスを取らずにページを開く。/catchup setup が vscode_opener で vsix に詰めて入れる（marketplace には出さない）
 ```
 
 `attention/tach.toml` の `source_roots` は `scripts/lib` だけで、入口（`scripts/*.py`）は誰からも import されない一番上の層として Tach の外に置いている（訳は tach.toml の頭）。
@@ -123,7 +123,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ### 変更の地図の部品（`scripts/lib/changemap.py`、1171 行を 9 本に）
 
-差分の解析・変更の枠・手元の git・木・新しいファイルの骨組みが 1 本に在り、/reflect は remote URL の読み方 1 つのために、figure-check.py は桁の物差し 1 つのために全体を読んでいた。役目ごとに分け、呼び手は使う部品を直に読む（`changemap` から出し直さない）。
+差分の解析・変更の枠・手元の git・木・新しいファイルの骨組みが 1 本に在り、/reflect は remote URL の読み方 1 つのために、figure-check.py は桁の物差し 1 つのために全体を読んでいた。役目ごとに分け、呼び手は使う部品を直に読む（`changemap` が部品の名前を再公開せず、呼び手は部品のモジュールを import する）。
 
 - `localgit.py`: git を上限の秒つきで呼ぶ `run`・`git` と、リポジトリ・ブランチ・commit・変わったファイルの一覧の問い合わせ。読み手の git の設定で形が変わらないための `DIFF_SANE` もここ。
 - `gitremote.py`: origin の URL の末尾（owner/name）を読み、比べ、fork の URL に差し替える（/catchup と /reflect）。
@@ -145,13 +145,13 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ### /reflect の材料と台帳（`scripts/reflect.py`、1165 行を 7 本に。2026-12-08、タスク 710a18）
 
-入口に、期間と会話の読み・git と GitHub・/insights の控え・非公開の名前と番号・台帳・フィールドの検査が 1 本に在った。読む先（会話の記録・git と gh・設定のフォルダ・台帳のファイル）ごとに分け、入口は使う部品を直に読む（`reflect` から出し直さない）。試験（`tests/reflect-suite.py`）も、関数を持つ部品の名前で読み、gh と git の差し替え（`run`・`repo_label`・`on_github`）は `reflect_github` に当てる。
+入口に、期間と会話の読み・git と GitHub・/insights の控え・非公開の名前と番号・台帳・フィールドの検査が 1 本に在った。読む先（会話の記録・git と gh・設定のフォルダ・台帳のファイル）ごとに分け、入口は使う部品を直に読む（`reflect.py` が部品の名前を再公開しない）。試験（`tests/reflect-suite.py`）も、関数を持つ部品のモジュール名で読み、gh と git の呼び出しを偽物に差し替える `mock.patch.object`（対象は `run`・`repo_label`・`on_github`）は `reflect_github` に当てる。
 
-- `reflect_sessions.py`: 期間の読み方・読む設定のフォルダとその欠けの注記・会話の記録の読み（人の会話と裏の会話の見分け、トークンを返答ごとに 1 回）・繰り返しの数え方。文の切り詰め `clip` とホームの略記 `home_short` もここで、ほかの reflect_ が読む。
-- `reflect_github.py`: 会話の作業フォルダのリポジトリ（worktree をまとめる）・commit・gh のアカウントごとの動きと検索の補い。git と gh はここの `run`（`extcmd` の上）を通す。
-- `reflect_assets.py`: /insights の控え（会話の要約と報告）と持ち物（入れたプラグインのコマンドとスキルの説明・指示のファイル）。
+- `reflect_sessions.py`: 期間の読み方・読む設定のフォルダとその欠けの注記・会話の記録の読み（人が打った会話と、人が直接の相手でない自動の会話の見分け、会話の記録から数える LLM のトークン数を返答ごとに 1 回）・繰り返しの数え方。文の切り詰め `clip` とホームの略記 `home_short` もここで、ほかの reflect_ が読む。
+- `reflect_github.py`: 会話の作業フォルダのリポジトリ（worktree をまとめる）・commit・gh のアカウントごとの動きと、動きの一覧（GitHub の events は新しい 300 件まで）が期間の頭まで届かなかったときの、検索の API での補い。git と gh はここの `run`（`extcmd` の上）を通す。
+- `reflect_assets.py`: Claude Code の /insights（会話の使い方を分析して報告を作るコマンド）が `usage-data/` に残した、会話ごとの要約（facets）と報告のページと、持ち物（入れたプラグインのコマンドとスキルの説明・指示のファイル）。
 - `reflect_privacy.py`: 非公開のリポジトリの名前と番号を集める所と、AI の書いたフィールドへの漏れを見る所。
-- `reflect_ledger.py`: 台帳の読み書き・`--decide`・提案の並べ方と台帳への足し。台帳の形の版 `SCHEMA` は、材料の形の版（`reflect.SCHEMA`）と別の物として持つ（台帳と材料は別々に形が変わる。今はどちらも 1）。
+- `reflect_ledger.py`: 台帳の読み書き・`--decide`（`reflect.py --decide <id> <状態>` で台帳の提案 1 件の状態を open・adopted・dismissed・held に変える。台帳の状態を変える唯一の口）・提案の並べ方と台帳への足し。台帳の形の版 `SCHEMA` は、材料の形の版（`reflect.SCHEMA`）と別の物として持つ（台帳と材料は別々に形が変わる。今はどちらも 1）。
 - `reflect_fields.py`: AI が書くフィールドの検査。提案 1 件と気づき 1 件の検査を `_proposal`・`_insight` に分けた。
 - `reflect.py`: 入口・材料を 1 つにまとめる `collect`（数の行は `_counts`）・ページと台帳と日記を書く `render`。
 
