@@ -2,7 +2,7 @@ name: claude-latest
 
 # **最新の claude で、配る形の検査（tests/plugin-validate.py）を週 1 回回す。** test.yml の validate の job は claude の版を固定する
 # （訳は test.yml のその job の上の注: 最新の版だと、Anthropic が警告を足した日に、このリポジトリの commit と関わりなく main が赤になる）。
-# 固定したままだと、最新の版が新しく出す警告・誤りに、手元の claude（自動で上がる）で偶然気づくまで誰も気づかない。この workflow がそのずれを先に拾う。
+# 固定したままだと、最新の版が新しく出す警告・誤りに、ローカルの claude（自動で上がる）で偶然気づくまで誰も気づかない。この workflow がそのずれを先に拾う。
 # 赤は main への push を止めない（push では起動しない。test.yml の結果にも入らない）。赤は CI の見張り（tests/ci-watch.py）が点検への頼みにする。
 # 赤を受けたら、出た警告・誤りを直すか外す一覧（tests/plugin-validate.py の EXEMPT）に載せ、test.yml の validate の job の版を上げる。
 # **依存先の最新との照合も同じ形でここに置く**（job の dep-names-latest。依存先の pr-review-toolkit の今の main と、呼んでいる名前を照合する。タスク 789e33）。
@@ -41,7 +41,7 @@ jobs:
           fi
           exit "$rc"
   # **依存先の pr-review-toolkit の今の main と、手順が名前で呼ぶ pr-review-toolkit:<名前> を照合する**（convergence-loops/scripts/dep-names.py。タスク 789e33）。
-  # convergence-loops は依存先を版の指定無しで入れるので、使う人の手元には相手の最新が入る。test.yml の dep-names の job は相手の commit を固定して
+  # convergence-loops は依存先を版の指定無しで入れるので、使う人のマシンには相手の最新が入る。test.yml の dep-names の job は相手の commit を固定して
   # 照合する（訳はその job の上の注）ので、相手が名前を変えた・消したことは、この job が拾う。
   # 赤を受けたら、呼ぶ名前を相手の今の名前に直し、test.yml の dep-names の job の固定の commit を相手の今の main に上げる
   dep-names-latest:

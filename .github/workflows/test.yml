@@ -1,7 +1,7 @@
 name: test
 
 # **走らせるのは main と release/** への push と手での起動（gh workflow run test.yml --ref <ブランチ>）。** wip/* への push・pull_request では走らせない。
-# main で走らせるのは、取り込みのコマンド（works-dispatch の --land）がゲートを手元の検証で済ませて main へ直接 push し、release/* を通らないから
+# main で走らせるのは、取り込みのコマンド（works-dispatch の --land）がゲートをローカルの検証で済ませて main へ直接 push し、release/* を通らないから
 # ——main で走らないと、入った後に赤を見つける役を誰も果たさない（2026-10-16）。入る前のゲートにはしない（main の CI は待たない）。
 # 形は tests/run.sh の CI_LINT_OK が縛る
 on:
@@ -55,14 +55,14 @@ jobs:
       # 通るかを誰も測っていない状態になる（実測 2026-09-12: 必須要件が 3.8 のまま graphcheck.py が
       # graphlib（3.9 追加）を import していたのに、版を固定していないので CI は緑のままだった）。
       # 数値は README の「必須」の行と揃える——片方を上げたらもう片方も上げる（tests/run.sh の突合が両方向で赤くする）。
-      # 3.9 から 3.12 へ上げた（2026-09-13）: 手元の python は 3.14 で、3.9 でだけ落ちる構文（f-string の中の
-      # 同じ引用符の入れ子は 3.12 以降）が手元の全件緑をすり抜けて 3 OS すべてを赤にした。ast.parse の
+      # 3.9 から 3.12 へ上げた（2026-09-13）: ローカルの python は 3.14 で、3.9 でだけ落ちる構文（f-string の中の
+      # 同じ引用符の入れ子は 3.12 以降）がローカルの全件緑をすり抜けて 3 OS すべてを赤にした。ast.parse の
       # feature_version=(3,9) もこの差を捕まえない（構文木でなくトークナイザの違い）。**測れない下限を宣言しない**
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       # **shell の静的検査は定番解（shellcheck）で。** 自作の正規表現は for の位置しか見なかった。
-      # runner の既定では ubuntu にしか無く（版も手元と違う）、tests/run.sh の中の同じ検査が macOS と Windows で
+      # runner の既定では ubuntu にしか無く（版もローカルと違う）、tests/run.sh の中の同じ検査が macOS と Windows で
       # 見送りになっていた。どの OS にも PyPI のホイールで同じ版を入れ、見送り自体を無くす（pytest と同じく版を固定する）。
       - name: install shellcheck
         shell: bash
@@ -74,7 +74,7 @@ jobs:
         shell: bash
         run: '"$(command -v python3 || command -v python)" -m pip install pyyaml==6.0.3'
       # 独立した段は OS のうち 1 本だけで回す（tests/run.sh の中の同じ検査と ubuntu で二重に走るのは数秒で、段を残しても能力は減らない）。深さは tests/run.sh の
-      # 手元の検査と同じ -S warning——片方だけ深くすると、手元で緑・CI で赤（またはその逆）になって、どちらが正本か分からなくなる。
+      # ローカルの検査と同じ -S warning——片方だけ深くすると、ローカルで緑・CI で赤（またはその逆）になって、どちらが正本か分からなくなる。
       - name: shellcheck
         if: matrix.os == 'ubuntu-latest'
         shell: bash
@@ -126,7 +126,7 @@ jobs:
         with:
           python-version: "3.12"
       # **ルートの pytest の置き場（tests/py/。検証器 convergence-loops/scripts/review-record.py の表の検査と、チェック fence.py の検査）を丸ごと回す。**
-      # 依存は開発の間だけで、ここで入れる（README の必須には足さない）。版を固定するのは、手元と CI でチェック（fence.py）が使う pytest の
+      # 依存は開発の間だけで、ここで入れる（README の必須には足さない）。版を固定するのは、ローカルと CI でチェック（fence.py）が使う pytest の
       # フックの振る舞いを揃えるため。置き場を丸ごと渡すので、テストが 1 件も無いファイルのチェック（fence.py）が当たる——パスを絞るとチェックが外れる。
       # **pytest の CPU 時間をログに残す**（効き目の報告。段の秒は REST の jobs の started_at・completed_at で取れるが CPU は取れない）。
       # bash の組み込み times の 2 行目が子の user と sys の和で、pytest の前後の差が pytest の CPU。
@@ -141,7 +141,7 @@ jobs:
           rc=0; python -m pytest tests/py || rc=$?
           times
           exit "$rc"
-  # **works の試験の全段（works/tests/run.sh を WORKS_TESTS 無しで）を回す。** 手元の入口と段分けはそのまま起動し、版は CI の側で揃える。
+  # **works の試験の全段（works/tests/run.sh を WORKS_TESTS 無しで）を回す。** ローカルの入口と段分けはそのまま起動し、版は CI の側で揃える。
   # OS は全段が今緑の物だけ（持ち主の条件: 共有のゲートを赤にしない）。ubuntu と windows は試験の側に macOS／POSIX の前提が残る
   # （ubuntu: test_adapter.py の FenceCase が一時の置き場の実体を /private/var と決め打つ。windows: 全段を実機で回して測っていない
   # ——読み込みで落ちる os.geteuid と、プロセスのグループの見送りの名前は直した）。直してから os に足す——continue-on-error で黙って通さない
@@ -160,7 +160,7 @@ jobs:
         # ——works が出さない名前まで許す）。名前は works/tests の見送りの「SKIP <能力>:」の頭:
         # local-branch は checkout がブランチをローカルに作らないので test_adapter の wip/works-a2 が引けない（全履歴の commit を引く見送りの
         # git-history は許さない——fetch-depth: 0 で引けるはずで、引けなければ台帳の commit が届かない赤としてゲートで止める）。
-        # board-replay-full は通しの再生の全部を WORKS_BOARD_REPLAY=full の時だけ回す明示の選択（持ち主の条件: 手元の見送りの数は残す）
+        # board-replay-full は通しの再生の全部を WORKS_BOARD_REPLAY=full の時だけ回す明示の選択（持ち主の条件: ローカルの見送りの数は残す）
         include:
           - {os: macos-latest, works_skip_allow: "local-branch board-replay-full"}
     runs-on: ${{ matrix.os }}
@@ -199,7 +199,7 @@ jobs:
   # **版は固定する**（向こうは @latest）。latest だと、Anthropic が警告を足した日に、このリポジトリの commit と関わりなく main が赤になり、
   # 赤の最初の手（原因の commit を git revert で戻す。docs/adr/0073-land-bumps-and-no-tags.md）が当たらない。
   # 最新の版とのずれは、週 1 回の claude-latest.yml（最新の claude で同じ検査を回す。赤でも main は止めない）が先に拾う。
-  # 版を上げるのは、claude-latest.yml が赤になって直したときと、手元の claude（自動で上がる）で `claude plugin validate .` が新しい警告を出したときと、この段を直すとき
+  # 版を上げるのは、claude-latest.yml が赤になって直したときと、ローカルの claude（自動で上がる）で `claude plugin validate .` が新しい警告を出したときと、この段を直すとき
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -220,7 +220,7 @@ jobs:
   # ここで見るのは、このリポジトリの commit が呼ぶ名前を変えた・足したときの食い違い。**依存先は commit を固定して取る**（validate の job が claude の版を
   # 固定するのと同じ訳: 依存先の main で照合すると、相手が改名した日に、このリポジトリの commit と関わりなく main が赤になり、赤の最初の手〔原因の commit を
   # git revert で戻す〕が当たらない）。相手の main とのずれは、週 1 回の claude-latest.yml の dep-names-latest の job が先に拾う。
-  # 今の固定は 2026-11-30 の相手の main（手元で照合して 0）。固定の commit を上げるのは、その job が赤になって呼ぶ名前を直したとき（上げる先は直した日の相手の main の commit）
+  # 今の固定は 2026-11-30 の相手の main（ローカルで照合して 0）。固定の commit を上げるのは、その job が赤になって呼ぶ名前を直したとき（上げる先は直した日の相手の main の commit）
   dep-names:
     runs-on: ubuntu-latest
     timeout-minutes: 10

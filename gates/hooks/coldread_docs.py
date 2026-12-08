@@ -43,7 +43,7 @@ from coldread_doc_record import DOC_CLAIMS, _drop_snaps
 # 投稿より読む数が多いので、読み手は速く安いモデル(既定 haiku)を effort high で走らせる。Anthropic の Effort の文書は
 # Haiku 5.5 に「Use high for knowledge work, longer agent tasks, and strict instruction following. Use xhigh or max only
 # where your evals show a quality gain」と書く(https://platform.claude.com/docs/en/build-with-claude/effort)。初見読みは
-# 決まった書式の指示に従って文書を読む知識の仕事なので high。ローカルの測りでは決めない(持ち主の決まり)。
+# 決まった書式の指示に従って文書を読む知識の仕事なので high。少数の測定では決めない(持ち主の決まり)。
 #
 # 前から在る文書は、書き換えた所を含むセクションだけを読ませる(新しく作った文書は全体)。全体を読ませていた頃は、約 200 行の
 # 設計の文書に数行足しただけで読み手が時間切れ(210 秒)になり、AGENTS.md の 1 文を直すたびに直していないセクションの前からの
