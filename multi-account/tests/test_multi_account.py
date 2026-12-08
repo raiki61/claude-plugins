@@ -41,6 +41,20 @@ class Settings(unittest.TestCase):
         self.assertIn("accounts[2] が表で無い", problems)
         self.assertTrue(any(p.startswith("accounts[3]: hours が") for p in problems), problems)
 
+    def test_problem_texts(self):
+        # 問題の文は設定を直す人が読み、works-dispatch の設定の誤りの文にもそのまま載る
+        _, problems = ma.parse_settings({
+            "limit_percent": True, "limits_dir": 1, "move_early_percent": 1.5, "move_early_reset_hours": -1,
+            "hours_margin_minutes": "x", "accounts": [{"name": "", "command": 1, "config_dir": 1, "keychain_service": 1,
+                                                      "token_file": "", "limits": "no", "named_only": 1, "max_open": 0}]})
+        self.assertEqual(problems, [
+            "limit_percent が整数で無い", "limits_dir が文字列で無い", "move_early_percent が整数で無い",
+            "move_early_reset_hours が 0 以上の数で無い", "hours_margin_minutes が 0 以上の数で無い",
+            "accounts[0]: name が文字列で無い", "accounts[0]: command が文字列で無い", "accounts[0]: config_dir が文字列で無い",
+            "accounts[0]: keychain_service が文字列で無い", "accounts[0]: token_file が空でない文字列で無い",
+            "accounts[0]: limits が true か false で無い", "accounts[0]: named_only が true か false で無い",
+            "accounts[0]: max_open が 1 以上の整数で無い"])
+
     def test_other_keys_are_ignored(self):
         _, problems = ma.parse_settings({"repos": [{"repo": "x/y"}], "anything": 1})
         self.assertEqual(problems, [])

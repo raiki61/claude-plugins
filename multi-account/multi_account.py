@@ -136,7 +136,8 @@ def _int(v):
 
 
 def _take(d, key, default, ok, bad, problems, where=""):
-    """表 d の key の値（無ければ default）。ok(値) が偽なら「<where><key> が<bad>」を problems に足し、default を返す。"""
+    """表 d の key の値（無ければ default）。ok(値) が偽なら「<where><key> が<bad>」を problems に足し、default を返す。
+    bad は「が」の直後に字のまま続く（英数字で始まる bad は頭に空白を持つ）。"""
     v = d.get(key, default)
     if ok(v):
         return v
@@ -156,7 +157,7 @@ def _account_of(a, where, margin, seen, problems):
     cdir, service = [_take(a, k, None, lambda v: v is None or isinstance(v, str), "文字列で無い", problems, at)
                      for k in ("config_dir", "keychain_service")]
     token_file = _take(a, "token_file", None, lambda v: v is None or (isinstance(v, str) and v != ""), "空でない文字列で無い", problems, at)
-    has_limits = _take(a, "limits", True, lambda v: isinstance(v, bool), "true か false で無い", problems, at)
+    has_limits = _take(a, "limits", True, lambda v: isinstance(v, bool), " true か false で無い", problems, at)
     plan = a.get("plan")
     if plan is not None and not (isinstance(plan, str) and re.fullmatch(r"[a-z0-9_]+", plan)):
         problems.append(f"{at}plan がログインの記録と同じ形（英小文字・数字・_ の語。例 default_claude_max_20x）で無い")
@@ -164,8 +165,8 @@ def _account_of(a, where, margin, seen, problems):
     elif plan is not None and not has_limits:
         problems.append(f"{at}limits = false のアカウントにはプランが無いので、plan は書かない")
         plan = None
-    named_only = _take(a, "named_only", False, lambda v: isinstance(v, bool), "true か false で無い", problems, at)
-    max_open = _take(a, "max_open", 1, lambda v: _int(v) and v >= 1, "1 以上の整数で無い", problems, at)
+    named_only = _take(a, "named_only", False, lambda v: isinstance(v, bool), " true か false で無い", problems, at)
+    max_open = _take(a, "max_open", 1, lambda v: _int(v) and v >= 1, " 1 以上の整数で無い", problems, at)
     hours = None if a.get("hours") is None else parse_hours(a["hours"])
     if isinstance(hours, str):
         problems.append(at + hours)
@@ -196,8 +197,8 @@ def parse_settings(raw):
     limit = _take(raw, "limit_percent", DEFAULT_LIMIT, _int, "整数で無い", problems)
     limits_dir = _take(raw, "limits_dir", DEFAULT_LIMITS_DIR, lambda v: isinstance(v, str), "文字列で無い", problems)
     early = _take(raw, "move_early_percent", DEFAULT_EARLY_PERCENT, _int, "整数で無い", problems)
-    early_hours = _take(raw, "move_early_reset_hours", DEFAULT_EARLY_RESET_HOURS, lambda v: is_num(v) and v >= 0, "0 以上の数で無い", problems)
-    margin = _take(raw, "hours_margin_minutes", DEFAULT_HOURS_MARGIN_MINUTES, lambda v: is_num(v) and v >= 0, "0 以上の数で無い", problems)
+    early_hours = _take(raw, "move_early_reset_hours", DEFAULT_EARLY_RESET_HOURS, lambda v: is_num(v) and not v < 0, " 0 以上の数で無い", problems)
+    margin = _take(raw, "hours_margin_minutes", DEFAULT_HOURS_MARGIN_MINUTES, lambda v: is_num(v) and not v < 0, " 0 以上の数で無い", problems)
     accounts, bad = parse_accounts(raw.get("accounts", []), margin)
     return Settings(limit, os.path.expanduser(limits_dir), tuple(accounts), early, early_hours, margin), problems + bad
 
