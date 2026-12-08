@@ -188,7 +188,7 @@ def red_range_idle():
 
 
 def red_range_later():
-    """その赤より後の push の run が途中のときの見分け。"""
+    """その赤より後の push の run が途中のときの見分けと、job を読めない回・job を読む所の利用制限の回の扱い。"""
     idle, red = IDLE_JOBS, RED_ONLY
     # その赤より後の push の run が途中なら、その run が赤の commit を含めて試すので決着まで黙る（2026-12-07 の run 47784705804 の形）
     later = {1: [r(8, None, "b", at="2026-10-18T11:00:00Z", status="in_progress"), r(7, "failure", "a"), r(6, "success", "0")]}
