@@ -96,54 +96,76 @@ def decide(op, *, is_open, assignee, claim_rows, claimant, now, ttl=None, fence=
     row は足す行（足さなければ None。id・from・via は呼ぶ側が足す）、ttl_seconds は返す lease の期限の長さ。
     行の at は「今の時刻」と「そのタスクの最後の claim の行の at」の大きい方にし、生きているかもその時刻で比べる（射影はその行を
     同じ時刻で読むので、入口の答えと射影がずれない）。"""
-    current = lease_of(claim_rows, assignee)
-    at = max([now] + [r["at"] for r in claim_rows if _num(r.get("at"))])
-    held = current if alive(current, at) else None
-    mine = held is not None and held["claimant"] == claimant
-    other = held is not None and not mine
+    state = _Standing(claim_rows, assignee, claimant, now)
+    if op == "acquire":
+        return state.acquire(is_open, assignee, ttl)
+    if op == "renew":
+        return state.renew(is_open, fence, ttl)
+    if op == "release":
+        return state.release(is_open, fence)
+    raise ValueError(f"操作 {op!r} は {'・'.join(OPS)} のどれでもない")
 
-    def answer(code, reason=None, lease=None, row=None):
-        return {"code": code, "reason": reason, "lease": lease, "row": row, "ttl_seconds": lease["ttl_seconds"] if lease else None}
 
-    def row_of(kind_op, lease_fence, length=None):
-        row = {"kind": KIND, "op": kind_op, "claimant": claimant, "at": at, "fence": lease_fence}
+def _answer(code, reason=None, lease=None, row=None):
+    """入口の答えの 1 件（decide の返す形）。"""
+    return {"code": code, "reason": reason, "lease": lease, "row": row, "ttl_seconds": lease["ttl_seconds"] if lease else None}
+
+
+class _Standing:
+    """decide が操作ごとの答えを出すための、今の lease の立ち位置（claim の行を読んだ結果）。held は生きている lease、mine は自分が
+    持っている、other は他人が持っている。at は行の at と、生きているかを比べる時刻。"""
+
+    def __init__(self, claim_rows, assignee, claimant, now):
+        current = lease_of(claim_rows, assignee)
+        self.claim_rows, self.claimant = claim_rows, claimant
+        self.at = max([now] + [r["at"] for r in claim_rows if _num(r.get("at"))])
+        self.held = current if alive(current, self.at) else None
+        self.mine = self.held is not None and self.held["claimant"] == claimant
+        self.other = self.held is not None and not self.mine
+
+    def row_of(self, kind_op, lease_fence, length=None):
+        """足す行。length があれば期限（lease_expires_at・ttl_seconds）も書く。"""
+        row = {"kind": KIND, "op": kind_op, "claimant": self.claimant, "at": self.at, "fence": lease_fence}
         if length is not None:
-            row["lease_expires_at"], row["ttl_seconds"] = at + length, length
+            row["lease_expires_at"], row["ttl_seconds"] = self.at + length, length
         return row
 
-    if op == "acquire":
+    def acquire(self, is_open, assignee, ttl):
         if not is_open:
-            return answer(409, "closed")
-        if assignee and assignee != claimant:
-            return answer(403, "assigned")
-        if other:
-            return answer(409, "held", held)
-        if mine:   # 送り直し: 期限を延ばさず、同じ lease を返す
-            return answer(200, lease=held)
-        top = max([r["fence"] for r in claim_rows if _int(r.get("fence"))] + [0])
-        row = row_of("acquire", top + 1, ttl if ttl is not None else TTL_DEFAULT)
-        return answer(200, lease=_lease(row), row=row)
-    if op == "renew":
+            return _answer(409, "closed")
+        if assignee and assignee != self.claimant:
+            return _answer(403, "assigned")
+        if self.other:
+            return _answer(409, "held", self.held)
+        if self.mine:   # 送り直し: 期限を延ばさず、同じ lease を返す
+            return _answer(200, lease=self.held)
+        top = max([r["fence"] for r in self.claim_rows if _int(r.get("fence"))] + [0])
+        row = self.row_of("acquire", top + 1, ttl if ttl is not None else TTL_DEFAULT)
+        return _answer(200, lease=_lease(row), row=row)
+
+    def renew(self, is_open, fence, ttl):
+        held = self.held
         if not is_open:
-            return answer(409, "closed")
-        if mine and held["fence"] != fence:
-            return answer(409, "stale", held)
-        if mine:
+            return _answer(409, "closed")
+        if self.mine and held["fence"] != fence:
+            return _answer(409, "stale", held)
+        if self.mine:
             length = ttl if ttl is not None else held["ttl_seconds"] if _int(held["ttl_seconds"]) else TTL_DEFAULT
-            row = row_of("renew", held["fence"], length)
-            return answer(200, lease=_lease(row), row=row)
-        return answer(409, "not_holder", held)
-    if op == "release":
+            row = self.row_of("renew", held["fence"], length)
+            return _answer(200, lease=_lease(row), row=row)
+        return _answer(409, "not_holder", held)
+
+    def release(self, is_open, fence):
+        held = self.held
         if not is_open:
-            return answer(200)
-        if other:
-            return answer(409, "held", held)
-        if mine and held["fence"] != fence:
-            return answer(409, "stale", held)
-        if mine:
-            return answer(200, row=row_of("release", held["fence"]))
-        return answer(200)
-    raise ValueError(f"操作 {op!r} は {'・'.join(OPS)} のどれでもない")
+            return _answer(200)
+        if self.other:
+            return _answer(409, "held", held)
+        if self.mine and held["fence"] != fence:
+            return _answer(409, "stale", held)
+        if self.mine:
+            return _answer(200, row=self.row_of("release", held["fence"]))
+        return _answer(200)
 
 
 def _lease(row):

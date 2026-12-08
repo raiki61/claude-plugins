@@ -201,6 +201,21 @@ def reorg(a, ports, cwd):
         the_role = role.current(shape, a.role)
     else:
         got = shape["roles"].get(the_role)
+    changes = _role_changes(a, the_role, got)
+    talk_name = None
+    if a.name:
+        ok, talk_name = _name_change(a, ports, attrs, cwd, changes)
+        if not ok:
+            return 2
+    if a.boss:
+        # 依頼元を替えたら、前の依頼元の会話の id とペインは消す（結果報告は新しい依頼元を名前で引く）。受信箱は残す
+        changes.update({"boss": a.boss, "boss-account": a.boss_account, "boss-session": None, "boss-pane": None})
+    head = f"部署 {attrs.get('name') or cwd}（役 {the_role}）を組み直す"
+    return _write(a, ports, cwd, source, attrs, changes, notes, head, talk_name if a.name else None)
+
+
+def _role_changes(a, the_role, got):
+    """--role・--persistent・--ephemeral で替える属性（役・always か tmp か・役の context）。"""
     changes = {}
     if a.role:
         changes["role"] = the_role
@@ -210,29 +225,29 @@ def reorg(a, ports, cwd):
         changes["lifecycle"] = gitx.PERSISTENT   # 役の lifetime = "always" は --persistent と同じ（--task と揃える）
     if a.role and got:
         changes["fresh"] = role.FRESH if got["context"] == role.NEW else None   # 役の context を写す（--task と揃える）
-    if a.name:
-        try:
-            _, _, sessions_, _, companies, _, _ = roster.survey(a.config, ports)
-        except term.Error:
-            sessions_, companies = {}, []   # 名前のぶつかりを確かめられないだけ（属性は書ける）
-        talk_name = ports.caller(sessions_)[1]
-        clash = _clash(companies, cwd, a.name, ports.git)
-        if clash:
-            print(f"止めた: 「{a.name}」という名前の部署がもう在る（{clash}）。宛先が 1 つに決まらないので、別の名前にする")
-            return 2
-        changes["name"] = a.name
-        try:
-            former = _renamed(attrs, a.name)
-        except gitx.AttrError as e:
-            print(f"止めた: {e}")
-            return 2
-        if former:
-            changes["former-names"] = former
-    if a.boss:
-        # 依頼元を替えたら、前の依頼元の会話の id とペインは消す（結果報告は新しい依頼元を名前で引く）。受信箱は残す
-        changes.update({"boss": a.boss, "boss-account": a.boss_account, "boss-session": None, "boss-pane": None})
-    head = f"部署 {attrs.get('name') or cwd}（役 {the_role}）を組み直す"
-    return _write(a, ports, cwd, source, attrs, changes, notes, head, talk_name if a.name else None)
+    return changes
+
+
+def _name_change(a, ports, attrs, cwd, changes):
+    """--name で替える属性（名前と前の名前）を changes に足す。(足せたか, 会話の名前)。"""
+    try:
+        _, _, sessions_, _, companies, _, _ = roster.survey(a.config, ports)
+    except term.Error:
+        sessions_, companies = {}, []   # 名前のぶつかりを確かめられないだけ（属性は書ける）
+    talk_name = ports.caller(sessions_)[1]
+    clash = _clash(companies, cwd, a.name, ports.git)
+    if clash:
+        print(f"止めた: 「{a.name}」という名前の部署がもう在る（{clash}）。宛先が 1 つに決まらないので、別の名前にする")
+        return False, talk_name
+    changes["name"] = a.name
+    try:
+        former = _renamed(attrs, a.name)
+    except gitx.AttrError as e:
+        print(f"止めた: {e}")
+        return False, talk_name
+    if former:
+        changes["former-names"] = former
+    return True, talk_name
 
 
 def desk(a, ports, cwd):
@@ -247,24 +262,12 @@ def desk(a, ports, cwd):
     shape, notes = _shape(source, a, ports.git)
     notes += shape["problems"]
     linked = ports.git.is_main_worktree(cwd) is False   # 部署か PR の作業場（ブランチの worktree）
-    if linked and attrs.get("role") and role.current(shape, attrs["role"]) != desk_role(shape, {}, a.role):
-        print(f"止めた: {cwd} は部署（役 {attrs['role']}）。部署の名前と役は --reorg で付け替える")
-        return 2
-    if linked:
-        # 窓口がブランチの作業場に座ると、そのブランチへ部署を立てられず（部署はブランチの作業場で起動する）、タスクが届かずに終わる（3d3ccc）
-        print(f"止めた: 窓口は本社（代表の clone {source}）で開く。{cwd} はブランチの作業場で、その会話はそのブランチの仕事をする"
-              "（タスクを配るなら本社で会話を開いて --desk を打つ）")
+    if _desk_misplaced(a, cwd, source, attrs, shape, linked):
         return 2
     the_role = desk_role(shape, attrs, a.role)
     name = (a.desk or "").strip() or attrs.get("name") or the_role
-    if a.role:
-        _, why = role.pick(shape, a.role, True)
-        if why:
-            print(f"止めた: {why}")
-            return 2
-    elif shape["roles"] and the_role not in shape["roles"]:
-        notes.append(f"会社の形に役 {the_role} が無いので、窓口の会話に足す役の本文は無い（要るなら会社の形の頭に "
-                     f"desk_role = \"<役>\" を書くか、--role で名指す。在る役: {', '.join(shape['roles'])}）")
+    if not _desk_check_role(a, shape, the_role, notes):
+        return 2
     try:
         cfg, _, sessions_, _, companies, _, more = roster.survey(a.config, ports)
     except term.Error as e:
@@ -280,19 +283,8 @@ def desk(a, ports, cwd):
         notes.append("このコマンドを打った会話が会話の一覧に見えないので、アカウントと会話の id は今の値のまま"
                      "（窓口の会話の中から打てば書く）")
     pid = ports.caller_pid(sessions_) if account else None
-    if account:
-        held = attrs.get("pid")
-        if not linked and held and held != str(pid) and session != attrs.get("session") and ports.running_chat(held):
-            # 窓口の席は 1 つ。窓口の会話が動いている間に、ほかの会話（試しの claude -p など）が席を取ると、結果報告がそちらに届き、
-            # 同じ役の会話が 2 つ動く（53d5d1・6be241）。一時停止の会話は /exit を受けないので、戻し方を添える（タスク番号 d46e09）
-            who = f"窓口 {attrs.get('name') or '-'} の会話（処理 {held}、会話 {attrs.get('session') or '-'}）"
-            tty = ports.paused_chat(held)
-            print("\n".join(notes + ([f"止めた: {who}が一時停止のまま残っている（ps の状態 T。端末の Ctrl+Z などで止まった物）。"
-                                      f"止まった会話は /exit を受けないので、端末 {tty} で fg を打って会話を戻し、/exit で終えてから --desk を打ち直す"
-                                      f"（端末を閉じて fg で戻せないなら、ps -p {held} -o command= で {chat.NAME} と確かめてから kill {held}; "
-                                      f"kill -CONT {held} で終える。止まった処理は SIGCONT で再開するまで終わらない）"] if tty else
-                                     [f"止めた: {who}がまだ動いている。席を移すなら、先にその会話を終える（/exit）"])))
-            return 2
+    if account and _desk_seat_taken(ports, attrs, notes, linked, session, pid):
+        return 2
     try:
         changes, gh_user = _seat_changes(attrs, shape, cfg, source, ports, the_role, name, account, session, pid, talk_name)
     except gitx.AttrError as e:
@@ -305,6 +297,49 @@ def desk(a, ports, cwd):
         # フックが GH_TOKEN を入れるのは会話の始まり（SessionStart）だけなので、打った会話には次の始まりから効く
         after.append(f"gh のアカウント {gh_user} は、この本社で次に始めた会話から効く（今の会話に効かせるなら /clear か、開き直す）")
     return _write(a, ports, cwd, source, attrs, changes, notes, f"窓口 {name}（{source}）を名付ける", talk_name, after)
+
+
+def _desk_misplaced(a, cwd, source, attrs, shape, linked):
+    """--desk を打った場所が窓口の席でないとき、止める訳を出して True。"""
+    if linked and attrs.get("role") and role.current(shape, attrs["role"]) != desk_role(shape, {}, a.role):
+        print(f"止めた: {cwd} は部署（役 {attrs['role']}）。部署の名前と役は --reorg で付け替える")
+        return True
+    if linked:
+        # 窓口がブランチの作業場に座ると、そのブランチへ部署を立てられず（部署はブランチの作業場で起動する）、タスクが届かずに終わる（3d3ccc）
+        print(f"止めた: 窓口は本社（代表の clone {source}）で開く。{cwd} はブランチの作業場で、その会話はそのブランチの仕事をする"
+              "（タスクを配るなら本社で会話を開いて --desk を打つ）")
+        return True
+    return False
+
+
+def _desk_check_role(a, shape, the_role, notes):
+    """--role の確かめ。名指しの役が選べなければ訳を出して False。役が会社の形に無ければ notes に足す。"""
+    if a.role:
+        _, why = role.pick(shape, a.role, True)
+        if why:
+            print(f"止めた: {why}")
+            return False
+    elif shape["roles"] and the_role not in shape["roles"]:
+        notes.append(f"会社の形に役 {the_role} が無いので、窓口の会話に足す役の本文は無い（要るなら会社の形の頭に "
+                     f"desk_role = \"<役>\" を書くか、--role で名指す。在る役: {', '.join(shape['roles'])}）")
+    return True
+
+
+def _desk_seat_taken(ports, attrs, notes, linked, session, pid):
+    """窓口の席にほかの動いている会話が居れば、止める訳を出して True。"""
+    held = attrs.get("pid")
+    if not linked and held and held != str(pid) and session != attrs.get("session") and ports.running_chat(held):
+        # 窓口の席は 1 つ。窓口の会話が動いている間に、ほかの会話（試しの claude -p など）が席を取ると、結果報告がそちらに届き、
+        # 同じ役の会話が 2 つ動く（53d5d1・6be241）。一時停止の会話は /exit を受けないので、戻し方を添える（タスク番号 d46e09）
+        who = f"窓口 {attrs.get('name') or '-'} の会話（処理 {held}、会話 {attrs.get('session') or '-'}）"
+        tty = ports.paused_chat(held)
+        print("\n".join(notes + ([f"止めた: {who}が一時停止のまま残っている（ps の状態 T。端末の Ctrl+Z などで止まった物）。"
+                                  f"止まった会話は /exit を受けないので、端末 {tty} で fg を打って会話を戻し、/exit で終えてから --desk を打ち直す"
+                                  f"（端末を閉じて fg で戻せないなら、ps -p {held} -o command= で {chat.NAME} と確かめてから kill {held}; "
+                                  f"kill -CONT {held} で終える。止まった処理は SIGCONT で再開するまで終わらない）"] if tty else
+                                 [f"止めた: {who}がまだ動いている。席を移すなら、先にその会話を終える（/exit）"])))
+        return True
+    return False
 
 
 def _at_office(ports, cwd, common):

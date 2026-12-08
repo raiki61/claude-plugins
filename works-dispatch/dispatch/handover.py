@@ -325,16 +325,37 @@ def _blockers(inbox, prev, place, prev_attrs):
 
 def _apply(ports, source, inbox, log, hid, row, old, prev, attrs, here, place, me, company, the_role, parked_prev):
     """引き継ぎの手順（どれも 2 度打って同じ）。(出す行の並び, 済ませたか)。止める訳は、前の場所の属性を消す前に全部見る。"""
-    out = []
-    now = ports.now
     names = row["from"].get("names") or []
+    refused = _gate_left_queue(ports, source, inbox, hid, row, prev, attrs, company, the_role)
+    if refused:
+        return refused, False
+    out = _inherit_attrs(ports, source, hid, row, old, prev, here, names, parked_prev)
+    # 2. 未読の知らせを写し直す（後継の待ち受けは動いていないので、写した行は後継が次に読む）
+    records = deliver.records(inbox)
+    out += _copy_unread(inbox, log, hid, row, me, place, names, records)
+    # 4. 前の場所の属性を全部消す（本社なら窓口を解く）。この後は、前の場所を宛てた --ask が錠の中で読み直して止まる（orders.moved_away）
+    left = ports.attrs(prev["path"]) if prev.get("path") else {}
+    if left:
+        provision.mark(prev["path"], source, {**{k: None for k in left}, gitx.OWN_ID: None}, ports.git)
+        out.append(f"- {prev['path']} の company.* を消した")
+    return out + _move_queue(ports, inbox, hid, prev, place, me, the_role, records), True
+
+
+def _gate_left_queue(ports, source, inbox, hid, row, prev, attrs, company, the_role):
+    """手順 0。後継の役が受けない順番待ちが積まれていれば、止める行の並び。無ければ None。"""
     # 0. 引き継ぎを始めた後に前の部署の順番待ちに積まれた件は、ここで後継の役の ask_check を通す（通らなければ何も替えずに止める）
     left_queue = wake.queued(inbox, prev["place"]) if prev.get("place") else []
     bad = delivers.gate_queued([q for q in left_queue if q["id"] not in set(row.get("queue") or [])], the_role, company, source,
                              attrs["name"], ports)
     if bad:
         return [f"止めた: 引き継ぎ {hid} を始めた後に前の部署の順番待ちに積まれたタスクを、後継の役が受けない（移さない）"] \
-            + [f"  {x}" for x in bad] + ["- その件を依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す（残りの手順を続ける）"], False
+            + [f"  {x}" for x in bad] + ["- その件を依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す（残りの手順を続ける）"]
+    return None
+
+
+def _inherit_attrs(ports, source, hid, row, old, prev, here, names, parked_prev):
+    """手順 1。後継の属性に、前の名前と継いだ物と（まだ継いでいなければ）保留のタスクを書く。出す行の並び。"""
+    out = []
     # 1. 後継の属性: 前の名前と継いだ物。保留のタスクは、まだ継いでいない（この引き継ぎの印が無い）ときだけ移す（打ち直しで、後継が
     #    もう --for で返して外した物を戻さない）
     succ = ports.attrs(here)
@@ -355,21 +376,24 @@ def _apply(ports, source, inbox, log, hid, row, old, prev, attrs, here, place, m
     out.append(f"- company.former-names に {old} を足し、company.{gitx.INHERITED} に引き継ぎ {hid} を書いた")
     if moved:
         out.append(f"- 保留のタスク {'、'.join(p['id'] for p in moved)} を移した（答えは --deliver --for <タスク番号> で返す）")
-    # 2. 未読の知らせを写し直す（後継の待ち受けは動いていないので、写した行は後継が次に読む）
+    return out
+
+
+def _copy_unread(inbox, log, hid, row, me, place, names, records):
+    """手順 2・3。未読の知らせを後継宛てに写し直し、後継に読んだ所が無ければ移した時のログの終わりを書く。出す行の並び。"""
     pos, end = row["from"].get("pos"), row["from"].get("end") or 0
-    records = deliver.records(inbox)
     done = ho.copies(records, hid)
     copies = [r for r in _unread(log, end if pos is None else pos, end, names) if tuple(ho.copy_key(r)) not in done]
     for r in copies:
         deliver.log(inbox, ho.copied(r, me, hid))
-    out.append(f"- 未読の知らせ {len(copies)} 件を {me} 宛てに写し直した")
     # 3. 後継に読んだ所が無ければ、移した時のログの終わりを書く（初めての待ち受けがログの終わりから読み始めて、写した行を取りこぼさない）
     wake.start_pos(inbox, place, end)
-    # 4. 前の場所の属性を全部消す（本社なら窓口を解く）。この後は、前の場所を宛てた --ask が錠の中で読み直して止まる（orders.moved_away）
-    left = ports.attrs(prev["path"]) if prev.get("path") else {}
-    if left:
-        provision.mark(prev["path"], source, {**{k: None for k in left}, gitx.OWN_ID: None}, ports.git)
-        out.append(f"- {prev['path']} の company.* を消した")
+    return [f"- 未読の知らせ {len(copies)} 件を {me} 宛てに写し直した"]
+
+
+def _move_queue(ports, inbox, hid, prev, place, me, the_role, records):
+    """手順 5。前の部署の順番待ちを後継へ移す。出す行の並び。"""
+    out = []
     # 5. 順番待ちを移す。1 件ずつ、宛先を書き直してから rename で後継の順番待ちへ移す（件はいつもどちらか 1 か所にだけ在るので、
     #    途中で落ちても 2 度渡らず、中止などが片方にだけ効くこともない）。ログの知らせの行は移す前に書き、引き継ぎの id で 2 度書かない
     fresh = orders.FRESH if (the_role or {}).get("context") == orders.NEW else None
@@ -377,7 +401,7 @@ def _apply(ports, source, inbox, log, hid, row, old, prev, attrs, here, place, m
     for q in wake.queued(inbox, prev["place"]) if prev.get("place") else []:
         item = {k: v for k, v in q.items() if k != "path"}
         if item["id"] not in logged:
-            deliver.log(inbox, {**wake.notice(me, item["id"], wake.QUEUED, item.get("file"), None, now()), ho.KIND: hid})
+            deliver.log(inbox, {**wake.notice(me, item["id"], wake.QUEUED, item.get("file"), None, ports.now()), ho.KIND: hid})
         wake.move(q, inbox, place, {**item, "to": me, "marks": {**(item.get("marks") or {}), "fresh": fresh}})
         out.append(f"- 順番待ちの {item['id']} を移した")
-    return out, True
+    return out

@@ -585,10 +585,39 @@ def _restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
     起動し直す。終了の値。"""
     attrs = dept["attrs"]
     where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
+    head = bool(dept.get("head_office"))
+    rc = _restart_refused(a, cfg, company, dept, notes, where, head)
+    if rc is not None:
+        return rc
+    if not a.dry_run:
+        notes = notes + [n for n in [provision.refresh_shape(company["root"], ports.git)] if n]
+    now_key = role_hook.launch_key(dept["path"], attrs, ports.env)
+    if now_key is None:
+        print("\n".join(notes + [f"起動し直さない: {where} の会社の形を読めない（役が無いか、読めない所がある）"]))
+        return 0
+    changed = now_key != (attrs.get(wake.LAUNCHED) or role.NO_FLAGS)
+    old = attrs.get("account")
+    ranked, early, now = _restart_ranked(a, ports, cfg, sessions_, company, dept, old)
+    again = attrs.get(wake.MOVE_TO) == old and old is not None   # --move が今のアカウントを名指したが、ターンの途中で起動し直せなかった
+    roomy = [r["name"] for r in ranked if r["eligible"] or r["name"] == old and r.get("named_ok")]
+    rc = _restart_stays(a, company, dept, notes, where, now_key, changed, again, early, roomy, ports)
+    if rc is not None:
+        return rc
+    chosen, why = ((early["to"], EARLY) if early and early["to"] else (old if old in roomy else roomy[0], CHANGED if changed else SAME))
+    if a.dry_run:
+        print("\n".join(notes + [f"{'窓口' if head else '部署'} {where} をアカウント {chosen} で起動し直す（"
+                                 + (f"{EARLY}: {early['why']}" if why == EARLY else SAME if why == SAME else
+                                    f"{CHANGED}: {attrs.get(wake.LAUNCHED) or role.NO_FLAGS} → {now_key}") + "）"]))
+        return 0
+    return _relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, notes, early_why=early and early["why"])
+
+
+def _restart_refused(a, cfg, company, dept, notes, where, head):
+    """--if-changed を始める前の確かめ。起動し直せない・起動し直さない形なら終了の値、続けてよければ None。"""
+    attrs = dept["attrs"]
     if a.if_limited or a.account:
         print("止めた: --if-changed は --if-limited・--account と一緒に使わない（アカウントは今の物を先に選ぶ）")
         return 2
-    head = bool(dept.get("head_office"))
     if not attrs.get(wake.REST) and (head or attrs.get("fresh") != role.FRESH):
         print("\n".join(notes + [f"止めた: {where} は new の部署でなく、区切りの印（--rest）も無い（会話を引き継ぐ部署と窓口は、"
                                  "話の流れを切らないよう、区切りのターンの終わりにだけ起動し直す）"]))
@@ -600,14 +629,12 @@ def _restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
         # 待ち受けは今の会話にタスクを渡す（前の会話を止めていない）
         print("\n".join(notes + [f"起動し直さない: {where} は{UNBRANCHED}"]))
         return 0
-    if not a.dry_run:
-        notes = notes + [n for n in [provision.refresh_shape(company["root"], ports.git)] if n]
-    now_key = role_hook.launch_key(dept["path"], attrs, ports.env)
-    if now_key is None:
-        print("\n".join(notes + [f"起動し直さない: {where} の会社の形を読めない（役が無いか、読めない所がある）"]))
-        return 0
-    changed = now_key != (attrs.get(wake.LAUNCHED) or role.NO_FLAGS)
-    old = attrs.get("account")
+    return None
+
+
+def _restart_ranked(a, ports, cfg, sessions_, company, dept, old):
+    """使用率を読み直してアカウントを並べ、早めに移す先を決める。(並び, 早めの移し, 今)。移さなかった訳はログに 1 度だけ残す。"""
+    attrs = dept["attrs"]
     metered = [x.name for x in cfg.accounts if x.limits]
     if not a.dry_run:
         ports.refresh_limits(cfg, metered)
@@ -625,13 +652,17 @@ def _restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
                         {"kind": "moved", "at": now, "name": attrs.get("name"), "path": dept["path"], "from": old, "to": None,
                          "why": EARLY, "status": "skipped", "detail": early["why"]})
         provision.mark(dept["path"], company["root"], {wake.MOVE_TO: None, wake.MOVE_SKIPPED: seen}, ports.git)
-    again = attrs.get(wake.MOVE_TO) == old and old is not None   # --move が今のアカウントを名指したが、ターンの途中で起動し直せなかった
+    return ranked, early, now
+
+
+def _restart_stays(a, company, dept, notes, where, now_key, changed, again, early, roomy, ports):
+    """起動し直さない形の見分け。起動し直さないなら終了の値（0）、起動し直すなら None。"""
+    old = dept["attrs"].get("account")
     if not changed and not again and not (early and early["to"]):
         print("\n".join(notes + [f"起動し直さない: {where} の起動の設定は起動したときと同じ（{now_key}）"
                                  + (f"。{early['why']}" if early else "")]))
         return 0
     # 今のアカウントは、名指しのときだけ使うアカウント（named_only）でも、上限と時間帯で外れていなければ使える（名指しで立った）
-    roomy = [r["name"] for r in ranked if r["eligible"] or r["name"] == old and r.get("named_ok")]
     if again and not changed and not (early and early["to"]) and old not in roomy:
         # 同じアカウントの名指しなのに、そのアカウントが選べない。ほかへ移さず、印を外す（区切りのたびに試し直さない）
         if not a.dry_run:
@@ -643,13 +674,7 @@ def _restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
         # 上限に達したアカウントで起動すると、--task が起動せずに終わり、前の会話だけが止まる。前の会話に渡させる
         print("\n".join(notes + [f"起動し直さない: 使用率が上限に届かず、使える時間帯の中のアカウントが無い（{where} は前の起動の設定のまま続ける）"]))
         return 0
-    chosen, why = ((early["to"], EARLY) if early and early["to"] else (old if old in roomy else roomy[0], CHANGED if changed else SAME))
-    if a.dry_run:
-        print("\n".join(notes + [f"{'窓口' if head else '部署'} {where} をアカウント {chosen} で起動し直す（"
-                                 + (f"{EARLY}: {early['why']}" if why == EARLY else SAME if why == SAME else
-                                    f"{CHANGED}: {attrs.get(wake.LAUNCHED) or role.NO_FLAGS} → {now_key}") + "）"]))
-        return 0
-    return _relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, notes, early_why=early and early["why"])
+    return None
 
 
 def _first_text(attrs, dept, old, chosen, why, head):
@@ -694,6 +719,30 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
     """部署の裏の会話を止め、--task と同じ道で移る先のアカウントの会話を起動する。(終了の値, 言葉)。text_of は属性から最初の文を作る。"""
     attrs = dept["attrs"]
     pane = next((p["pane_id"] for p in dept["panes"]), None)
+    job = attrs.get("job") or attrs.get("session")
+    failed = _stop_dept_chat(a, dept, old_acc, ports, attrs, pane, job)
+    if failed:
+        return failed
+    # 止めた後の属性で続ける。読んだ後、止めるまでの間に前の会話の待ち受けが順番待ちのタスクを渡していれば（属性のタスクと依頼元を
+    # 書き替えてから会話を起動する）、渡した字は止めた会話と一緒に消えるので、そのタスクを最初の文で渡し、依頼元も今の物を残す
+    try:
+        attrs = ports.attrs(dept["path"]) or attrs
+    except (gitx.GitError, OSError):
+        pass
+    _clear_stopped_marks(company, dept, attrs, hold, ports)
+    brief = os.path.join(ports.git.git_dir(dept["path"]), "move-brief.md")
+    pathlib.Path(brief).write_text(text_of(attrs) + _handoff_line(os.path.join(ports.git.git_dir(dept["path"]), wake.HANDOFF)) + "\n",
+                                   encoding="utf-8")
+    ns, tail = _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings)
+    repo = config.repo_at(cfg, company["root"], ports.origin)
+    rc = task(cfg, repo, ns, ports, extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
+    if rc == 0:
+        return 0, None
+    return rc, _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, ports)
+
+
+def _stop_dept_chat(a, dept, old_acc, ports, attrs, pane, job):
+    """部署の裏の会話を止める（窓をシェルに戻し、会話を止め、止まるのを待つ）。止められなければ (終了の値, 言葉)、止めたら None。"""
     talk = deliver.window(dept)
     if talk and not a.if_limited:
         # 部署の窓で持ち主と話す会話（社長室など）を、ターンの途中や打ちかけの字の上から止めない（窓口の /exit と同じ守り）。
@@ -706,7 +755,6 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
             return NOT_NOW, held
     if pane and not launch.to_shell(pane, ports.term, ports.pause):
         return 1, f"部署の窓 {pane} をシェルに戻せない（attach の画面を手で閉じてから打ち直す）"
-    job = attrs.get("job") or attrs.get("session")
     if job:
         ok, said = ports.stop_session(old_acc.config_dir if old_acc else None, job)
         if not ok:
@@ -719,12 +767,11 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
             if not any(s.get("name") == attrs.get("name") and s.get("state") not in ("done", "failed", "stopped") for s in items):
                 break
             ports.pause()
-    # 止めた後の属性で続ける。読んだ後、止めるまでの間に前の会話の待ち受けが順番待ちのタスクを渡していれば（属性のタスクと依頼元を
-    # 書き替えてから会話を起動する）、渡した字は止めた会話と一緒に消えるので、そのタスクを最初の文で渡し、依頼元も今の物を残す
-    try:
-        attrs = ports.attrs(dept["path"]) or attrs
-    except (gitx.GitError, OSError):
-        pass
+    return None
+
+
+def _clear_stopped_marks(company, dept, attrs, hold, ports):
+    """止めた会話の印を属性から外す。"""
     # 新しい会話の待ち受けが、前の会話の id を見て待たないことの無いよう、会話の id を消してから起動する（--task が新しい id を書く）
     # 前の会話は止まったので、--if-changed の待ち受けの印も外す（新しい会話の待ち受けがすぐ渡す）。new の部署でタスクを結果報告し
     # 終えていれば、空にした印も書く（起動し直した会話は空なので、最初の文のターンの終わりに /clear を打たない）
@@ -733,9 +780,11 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
     provision.mark(dept["path"], company["root"], {"session": None, "job": None, wake.RESTARTING: None, wake.RESTART_KEPT: None, wake.REST: None,
                                                    wake.MOVE_TO: None, wake.MOVE_KEPT: None, wake.MOVE_SKIPPED: None, wake.LIMIT_HOLD: hold,
                                                    **({"cleared": ask} if done else {})}, ports.git)
-    brief = os.path.join(ports.git.git_dir(dept["path"]), "move-brief.md")
-    pathlib.Path(brief).write_text(text_of(attrs) + _handoff_line(os.path.join(ports.git.git_dir(dept["path"]), wake.HANDOFF)) + "\n",
-                                   encoding="utf-8")
+
+
+def _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings):
+    """--task の道へ渡す引数（Namespace）と、受けているタスクがあるときの結びの文。"""
+    ask = attrs.get("ask")
     pending = ask and attrs.get("delivered") != ask
     the_role, _ = orders.shape_role(company["root"], settings, attrs.get("role"), ports.git)
     tail = deliver.tail(deliver.required_items(the_role), roster.RUN) if pending else None
@@ -744,10 +793,11 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
                                "from_account": None, "only_account": chosen, "base": None, "dry_run": False,
                                # 部署だけのモデルと effort は、属性に書いた物を --task の道が場所から読む（--move の --model の - は外す字）
                                "model": None, "effort": None})
-    repo = config.repo_at(cfg, company["root"], ports.origin)
-    rc = task(cfg, repo, ns, ports, extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
-    if rc == 0:
-        return 0, None
+    return ns, tail
+
+
+def _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, ports):
+    """新しい会話が立たなかったときの戻し。止めた前の会話を attach で戻し、結果を言葉にする。"""
     # 新しい会話が立たなかった: 止めた前の会話を attach で戻す（裏の会話は止めても記録が残り、attach で前の続きから戻る）。
     # 新しい会話が立っていて窓につなぐ所だけ落ちたなら戻さない（同じ部署の会話を 2 つ立てない）
     try:
@@ -763,7 +813,7 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
         back = "戻す窓か会話の id が無い"
     if back is None:
         provision.mark(dept["path"], company["root"], {k: attrs.get(k) for k in ("session", "job", "account", wake.LAUNCHED, "cleared")}, ports.git)
-    return rc, "--task と同じ道で起動できなかった（上の出力を見る）。" + ("前の会話を attach で戻した" if back is None else f"前の会話も戻せなかった（{back}）")
+    return "--task と同じ道で起動できなかった（上の出力を見る）。" + ("前の会話を attach で戻した" if back is None else f"前の会話も戻せなかった（{back}）")
 
 
 def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=None):
