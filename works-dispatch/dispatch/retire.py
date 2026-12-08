@@ -116,8 +116,12 @@ class _Retire:
         ports = self.ports
         try:
             company_name, name = deliver_target.parse_target(self.a.retire)
+        except deliver_target.DeliverError:
+            return None
+        try:
             found = retirelost.find(ports.term.workspaces(), panes, sessions, {acc.name: acc.config_dir for acc in accounts})
-        except (deliver_target.DeliverError, term.Error):
+        except term.Error as e:
+            notes.append(f"作業場が先に消えた部署を探せなかった（{term.NAME} を読めない: {e}）")
             return None
         roots = None if company_name is None else {os.path.realpath(c["root"]) for c in companies
                                                    if company_name in (c["name"], os.path.basename(os.path.normpath(c["root"])))}
@@ -126,8 +130,7 @@ class _Retire:
         if not hits:
             return None
         if len(hits) > 1:
-            listed = "、".join(f"{retirelost.title(e)} {e['path']}（会話 "
-                              + ("・".join(s.get("id") or s.get("sessionId") for s in e["sessions"]) or "無し") + "）" for e in hits)
+            listed = "、".join(f"{retirelost.title(e)} {e['path']}（会話 {'・'.join(retirelost.jobs(e)) or '無し'}）" for e in hits)
             print("\n".join(notes + [f"止めた: 作業場が先に消えた部署で「{self.a.retire}」に当たる物が 2 つ以上ある（{listed}）。"
                                        "会話の id で --retire <会話の id> と宛てる"]))
             return 2

@@ -52,6 +52,44 @@ class RetireLost(RetireWorld, unittest.TestCase):
         self.assertIn("「ほかの部署」という部署が無い", out)
         self.assertEqual((self.stopped, self.removed, self.retired()), ([], [], []))
 
+    def test_retire_leaves_what_it_could_not_stop_and_a_second_run_goes_on(self):
+        stop = self.ports.stop_session
+        self.ports.stop_session = lambda cdir, job: (False, "busy")
+        rc, out = self.main(self.src, "--retire", "調べ")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("は残した（会話 d を止められない（busy））", out)
+        self.assertEqual(self.removed, [])   # 止まらない会話は消さない
+        self.assertNotIn(("close_workspace", self.ws), self.ports.term.writes)
+        self.assertEqual([r["status"] for r in self.retired()], ["kept"])
+        self.ports.stop_session = stop
+        rc, out = self.main(self.src, "--retire", "調べ")
+        self.assertEqual((rc, self.removed), (0, ["d"]), out)
+        self.assertEqual([r["status"] for r in self.retired()], ["kept", "done"])
+
+    def test_retire_removes_an_ended_conversation_without_stopping_it(self):
+        self.state, self.pid = "stopped", None
+        rc, out = self.main(self.src, "--retire", "調べ")
+        self.assertEqual((rc, self.stopped, self.removed), (0, [], ["d"]), out)
+
+    def test_retire_refuses_a_name_two_leftovers_have_and_takes_the_conversation_id(self):
+        sessions = self.ports.list_sessions
+        other = os.path.join(self.root, "gone-too")
+        self.ports.list_sessions = lambda cdir, include_done=False: sessions(cdir, include_done) + [
+            {"id": "e", "sessionId": "s-e", "name": "調べ", "cwd": other, "kind": "background", "state": "stopped"}]
+        rc, out = self.main(self.src, "--retire", "調べ")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("「調べ」に当たる物が 2 つ以上ある", out)
+        self.assertEqual((self.stopped, self.removed), ([], []))
+        rc, out = self.main(self.src, "--retire", "e")
+        self.assertEqual((rc, self.stopped, self.removed), (0, [], ["e"]), out)
+
+    def test_retire_with_a_company_looks_only_at_that_company(self):
+        rc, out = self.main(self.src, "--retire", "ほかの会社/調べ")
+        self.assertEqual(rc, 2, out)
+        self.assertEqual((self.stopped, self.removed), ([], []))
+        rc, out = self.main(self.src, "--retire", f"{os.path.basename(self.src)}/調べ")
+        self.assertEqual((rc, self.removed), (0, ["d"]), out)
+
     def test_clean_lists_it_and_leaves_it_to_retire(self):
         row = self.clean_row()
         self.assertIn(f"作業場 {self.place} が先に消えた（会話 d）", row)
@@ -68,13 +106,18 @@ class RetireLost(RetireWorld, unittest.TestCase):
                       {"workspace_id": "W0", "label": "本社", "repo_root": "/r", "path": "/gone/r", "linked": False}]
         sessions = {"a1": [{"id": "s1", "sessionId": "s-1", "name": "一", "cwd": "/gone/a"},
                            {"id": "s2", "sessionId": "s-2", "name": "二", "cwd": "/gone/c"},
-                           {"id": "s3", "sessionId": "s-3", "name": "在る", "cwd": "/here/b"}]}
+                           {"id": "s3", "sessionId": "s-3", "name": "在る", "cwd": "/here/b"},
+                           {"id": "s4", "sessionId": "s-4", "name": "一", "cwd": "/gone/a/sub"},
+                           {"sessionId": None, "name": "無名", "cwd": "/gone/d"}]}
         got = retirelost.find(workspaces, panes, sessions, {"a1": "/cfg"}, exists=lambda p: p.startswith("/here"))
         by = {e["path"]: e for e in got}
-        self.assertEqual(sorted(by), ["/gone/a", "/gone/c"])   # 本社（linked でない）と、在る場所は数えない
+        self.assertEqual(sorted(by), ["/gone/a", "/gone/c", "/gone/d"])   # 本社（linked でない）と、在る場所は数えない
         self.assertEqual((by["/gone/a"]["root"], by["/gone/a"]["workspace"], [p["pane_id"] for p in by["/gone/a"]["panes"]]),
                          ("/r", "W1", ["P1"]))
-        self.assertEqual([s["config_dir"] for s in by["/gone/a"]["sessions"]], ["/cfg"])
+        # 作業場の下のフォルダで動いていた会話も、その作業場の 1 件に入る
+        self.assertEqual(retirelost.jobs(by["/gone/a"]), ["s1", "s4"])
+        self.assertEqual([s["config_dir"] for s in by["/gone/a"]["sessions"]], ["/cfg", "/cfg"])
+        self.assertEqual(retirelost.jobs(by["/gone/d"]), [])
         self.assertEqual((by["/gone/c"]["root"], [p["pane_id"] for p in by["/gone/c"]["panes"]]), (None, ["P2"]))
         self.assertEqual(retirelost.names(by["/gone/c"]), {"二", "s2", "s-2"})
         self.assertEqual(retirelost.of_root(got, "/r"), [by["/gone/a"]])

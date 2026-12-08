@@ -28,23 +28,30 @@ def find(workspaces, panes, sessions, config_dirs, exists=os.path.isdir):
     1 件は {path, root（元の clone。端末の作業場が無ければ None）, workspace（端末の作業場の id か None）, label, panes, sessions}。
     sessions の 1 件は会話の一覧の 1 件に account と config_dir を足した物。"""
     lost = {}
-
-    def entry(path):
-        return lost.setdefault(os.path.normpath(path), {"path": path, "root": None, "workspace": None, "label": None,
-                                                        "panes": [], "sessions": []})
-
     for w in workspaces:
         if w.get("linked") and w.get("path") and not exists(w["path"]):
-            entry(w["path"]).update(root=w.get("repo_root"), workspace=w["workspace_id"], label=w.get("label"))
+            lost.setdefault(os.path.realpath(w["path"]), {"path": w["path"], "root": None, "workspace": None, "label": None,
+                                                         "panes": [], "sessions": []}).update(
+                root=w.get("repo_root"), workspace=w["workspace_id"], label=w.get("label"))
     for account, items in sessions.items():
         for s in items:
-            if s.get("cwd") and not exists(s["cwd"]):
-                entry(s["cwd"])["sessions"].append({**s, "account": account, "config_dir": config_dirs.get(account)})
+            if not s.get("cwd") or exists(s["cwd"]):
+                continue
+            # 会話の作業フォルダが消えた作業場の下（サブフォルダ）でも、その作業場の 1 件に寄せる
+            cwd = os.path.realpath(s["cwd"])
+            key = next((k for k in lost if cwd == k or cwd.startswith(k + os.sep)), cwd)
+            lost.setdefault(key, {"path": s["cwd"], "root": None, "workspace": None, "label": None, "panes": [], "sessions": []})[
+                "sessions"].append({**s, "account": account, "config_dir": config_dirs.get(account)})
     for e in lost.values():
         ids = {s.get("sessionId") for s in e["sessions"]} - {None}
         e["panes"] = [p for p in panes if (e["workspace"] and p.get("workspace_id") == e["workspace"])
                       or p.get("agent_session") in ids]
     return list(lost.values())
+
+
+def jobs(e):
+    """lost の 1 件の会話の id（短い id、無ければ長い id）の並び。"""
+    return [j for j in (s.get("id") or s.get("sessionId") for s in e["sessions"]) if j]
 
 
 def names(e):
