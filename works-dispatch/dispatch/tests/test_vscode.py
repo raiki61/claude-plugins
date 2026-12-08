@@ -31,10 +31,10 @@ class Opener(unittest.TestCase):
         self.home = pathlib.Path(scratch())
         self.base = vscode.opener_dir(self.home)
 
-    def beat(self, pid, age, clock):
+    def beat(self, pid, age, clock, mark='{"proto": 2}'):
         p = self.base / "alive" / f"{pid}.json"
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("{}")
+        p.write_text(mark)
         os.utime(p, (clock.now - age, clock.now - age))
 
     def requests(self):
@@ -58,6 +58,20 @@ class Opener(unittest.TestCase):
         self.beat("1", vscode.BEAT_STALE_SEC + 1, clock)   # 古い印は死んだ窓
         self.assertIsNone(vscode.request_all(["/p/1.html"], self.home, clock, clock.sleep))
         self.assertFalse((self.base / "requests").exists())
+
+    def test_only_windows_that_read_preview_are_asked_and_waited_for(self):
+        # 印に proto が無い・2 より小さい・読めない窓は preview を読み捨てる前の版なので、数えずに待たない
+        clock = Clock()
+        for pid, mark in (("1", "{}"), ("2", '{"proto": 1}'), ("3", "{")):
+            self.beat(pid, 0, clock, mark)
+        self.assertIsNone(vscode.request_all(["/p/1.html"], self.home, clock, clock.sleep))
+        self.beat("4", 0, clock)
+        clock.on_sleep = lambda: self.answer(["1", "4"])   # 前の版の窓も同じ頼みを読んで答えるが、数えない
+        start = clock.now
+        waited, answers = vscode.request_all(["/p/1.html"], self.home, clock, clock.sleep)
+        self.assertEqual((waited, len(answers["/p/1.html"])), (1, 1))
+        self.assertLess(clock.now - start, 1)   # 頼んだ窓が答えたら待たない
+        self.assertEqual(list((self.base / "acks").glob("*.json")), [])
 
     def test_every_page_is_asked_once_and_answers_are_gathered_then_cleaned(self):
         seen, names = [], []
