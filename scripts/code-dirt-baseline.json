@@ -18,10 +18,7 @@
    "attention/steps/world/copied/excerpts.py::verify": 13,
    "docs/reform/cache-cost.py::main": 11,
    "docs/reform/dispatch-calls.py::main": 14,
-   "docs/reform/dispatch-calls.py::scan": 12,
-   "scripts/spread-plugins.py::main": 13,
-   "scripts/spread-plugins.py::reload_talks": 15,
-   "scripts/spread-plugins.py::update_account": 16
+   "docs/reform/dispatch-calls.py::scan": 12
   },
   "long_files": {
    "attention/scripts/steps-prep.py": 636,
@@ -34,8 +31,6 @@
   "long_funcs": {
    "attention/scripts/steps-headless.py::main": 113,
    "attention/scripts/steps-prep.py::collect_deps": 54,
-   "scripts/spread-plugins.py::reload_talks": 54,
-   "scripts/spread-plugins.py::update_account": 69,
    "works-dispatch/dispatch/dispatch.py::_parser": 205
   }
  },

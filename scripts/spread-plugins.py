@@ -28,13 +28,10 @@ works-dispatch の機械窓口のツールとして、`dispatch.py --call 配布
    （2026-10-17 に works-dispatch 0.36.0 で実測）。配り直すのは、配る間に main が進むと先に配ったアカウントが前の版のまま
    残るため（2026-10-17 に works-dispatch 0.37.0 で実測）。全アカウントが main の版に合えば、版はそろっている（会話が installed_plugins.json を手で見なくて済む）。
 2. herdr に開いている Claude Code の会話のうち、部署と窓口の会話（場所の git の設定に company.role が在る物）にだけ
-   `/reload-plugins` を打つ。持ち主の作業の会話に打つと herdr で done に替わり、ノイズになるため（この決まりは組織の物なので、
-   works-dispatch でなくここに置く）。ターンの途中の会話（herdr が idle・done と見ていない物）と、入力フィールドに字が入っている会話は
-   飛ばす。飛ばした会話は、works-dispatch のターンの終わりのフック（dispatch/refresh_hook.py）が、その会話のターンの終わりの手の空いた
-   時に替える。/clear では替わらない（2026-10-17 に Claude Code 2.1.302 で確かめた）。
+   `/reload-plugins` を打つ（ターンの途中の会話と、入力フィールドに字が入っている会話は飛ばす）。打つ所と決まりの訳は隣の spread_talks.py。
 3. その人だけの除外は手元の設定の `skip`（herdr の作業場の名前の並び）と `no_install`（入れないプラグインの名前の並び）に置く。持ち主の値を配布物に書かない。
 4. 外のツールの形が変わったら、何も更新せずに「配った」と出さず、失敗に数える: `claude plugin list --json` の物に id か scope が無い・
-   この marketplace のプラグインが user の scope に 0 件・herdr のペインに claude の会話が 0 個・herdr の知らない状態（KNOWN_STATUS の外）。
+   この marketplace のプラグインが user の scope に 0 件・herdr のペインに claude の会話が 0 個・herdr の知らない状態（spread_talks.KNOWN_STATUS の外）。
    そのため、配る先のアカウントには、この marketplace のプラグインを 1 つ以上入れておく（0 件のアカウントは毎回失敗に数える。
    形が変わって id が読めないときと見分けが付かないため）。試験は実物から採った見本（tests/fixtures/spread-plugins/）で回す。
 
@@ -54,19 +51,12 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-# herdr への口・会話の手が空いたと見る状態・入力フィールドの打ちかけの見分けは、works-dispatch の物をそのまま使う（写すと割れる。
-# 前は写しで、works-dispatch が Claude Code の薄字の候補を打った字と数えないよう直った後も、こちらは候補の出た会話を飛ばしていた）
-sys.path.insert(0, str(ROOT / "works-dispatch" / "dispatch"))
-import claudex  # noqa: E402
-import herdr  # noqa: E402
-from nodes import refresh  # noqa: E402
+# 会話に /reload-plugins を打つ所（すること 2）は隣の spread_talks.py。試験は importlib でこのファイルを読むので、隣を探せるようにする
+sys.path.insert(0, str(ROOT / "scripts"))
+import spread_talks  # noqa: E402
 
 DISPATCH_CONFIG = "~/.config/works-dispatch/dispatch.toml"   # works-dispatch の設定の既定の場所（WORKS_DISPATCH_CONFIG で替わる）
 LOCAL = "~/.config/claude-plugins/spread.toml"             # その人だけの配る先の足しと除外
-RELOAD = refresh.RELOAD
-# herdr が会話に付ける状態のうち知っている物。手の空いた物は refresh.IDLE、ターンの途中は refresh.BUSY。unknown は herdr が
-# 状態をまだ決めていない会話（herdr 0.9.3 の実物の pane list に出る）で、ターンの途中と同じに飛ばす
-KNOWN_STATUS = refresh.IDLE + refresh.BUSY + ("unknown",)
 
 
 def run(argv, env=None):
@@ -247,75 +237,93 @@ def installed_ids(name, market, env, runner=run):
     return ids, None
 
 
-def update_account(name, config_dir, market, dry, runner=run, keep_out=()):
-    """1 つのアカウントの marketplace とプラグインを更新し、marketplace に載っているのに入っていない物（keep_out の名前を除く）を
-    入れる。(step の並び, 写しの揃った [(名前, id, 版, 打ったコマンド〔update か install〕)])。
-    入った写しに .claude-plugin/plugin.json が無ければ失敗に数える（欠けた写しを済と数えない）。版は check_versions が照合する。"""
-    env = claude_env(config_dir)
-    steps = []
-
-    def note(kind, line, failed):
-        steps.append(step(name, kind, line, failed))
-
+def update_marketplace(name, market, env, dry, runner=run):
+    """`claude plugin marketplace update` を打つ（落ちたら 1 回だけ打ち直す）。step の 1 つ。"""
     argv = ["claude", "plugin", "marketplace", "update", market]
     if dry:
-        note("marketplace-update", f"{name}: {' '.join(argv)}（空打ち）", False)
-    else:
+        return step(name, "marketplace-update", f"{name}: {' '.join(argv)}（空打ち）", False)
+    code, out = runner(argv, env)
+    if code != 0:
+        # 同じ設定のフォルダの別の会話が同じ時に marketplace を取り直すと、clone の置き場（<名前>..clone）がぶつかって
+        # 落ちる（shallow.lock が在る・index を書けない。2026-10-17 に main で実測し、打ち直すと通った）。1 回だけ打ち直す
+        code, out = runner(argv, env)
+    return step(name, "marketplace-update", f"{name}: {' '.join(argv)} " + ("済" if code == 0 else f"失敗（{out.strip()[:200]}）"),
+                code != 0)
+
+
+def plan_installs(name, market, env, ids, keep_out, runner=run):
+    """入っている物（ids）を読めた後に、入れる物と update しない物を決める。(step の並び, 入れる id の並び, 外れた id の集まり)。"""
+    names, line = offered(name, market, env, runner)
+    if line:
+        # 確かめずに進んだ（失敗でない）行は offered の種類にし、配った後に main の一覧で入っていない物を照合する
+        return [step(name, "install" if line[0] else "offered", line[1], line[0])], [], set()
+    # marketplace から外したプラグイン（一覧に無い物）は update すると「Plugin not found」で落ちる（2026-12-06 に
+    # graphloops を外した後、全アカウントで実測）。外した物は marketplace.json の renames に null で載せ、Claude Code が
+    # 次の会話の始まりに設定から外す（https://code.claude.com/docs/en/plugins/host-marketplace.md#migrate-users-with-a-renames-map ）。
+    # ここでは update も uninstall もせず、外れたことを失敗でない行で出す。一覧を読めなかった回は全部を update する
+    gone = {i for i in ids if i.rsplit("@", 1)[0] not in names}
+    # 入っている物には違いないので、id を持たせて reconcile の照合で入った物に数える（数えないと、更新の落ちた clone に
+    # 無いだけで main に在る物を「入っていない」と失敗に数える。CI の run 47600938709 で落ちた）
+    steps = [dict(step(name, "left", f"{name}: {i} は marketplace の一覧から外れたので update しない", False), id=i)
+             for i in sorted(gone)]
+    return steps, sorted({f"{n}@{market}" for n in names if n not in keep_out and f"{n}@{market}" not in ids}), gone
+
+
+def fire(name, verb, targets, env, dry, runner=run):
+    """targets の id ごとに `claude plugin <verb>`（install か update）を打つ。(step の並び〔空打ちと失敗〕, 0 で終わった [(verb, id)])。"""
+    steps, done = [], []
+    for i in targets:
+        argv = ["claude", "plugin", verb, i]
+        if dry:
+            steps.append(step(name, verb, f"{name}: {' '.join(argv)}（空打ち）", False))
+            continue
         code, out = runner(argv, env)
         if code != 0:
-            # 同じ設定のフォルダの別の会話が同じ時に marketplace を取り直すと、clone の置き場（<名前>..clone）がぶつかって
-            # 落ちる（shallow.lock が在る・index を書けない。2026-10-17 に main で実測し、打ち直すと通った）。1 回だけ打ち直す
-            code, out = runner(argv, env)
-        note("marketplace-update", f"{name}: {' '.join(argv)} " + ("済" if code == 0 else f"失敗（{out.strip()[:200]}）"), code != 0)
-    steps += mend_clone(name, market, env, dry, runner)
+            steps.append(step(name, verb, f"{name}: {' '.join(argv)} 失敗（{out.strip()[:200]}）", True))
+        else:
+            done.append((verb, i))
+    return steps, done
+
+
+def check_copies(name, market, env, done, runner=run):
+    """0 で終わった install・update の入った写しを確かめる。(step の並び, 写しの揃った [(名前, id, 版, 打ったコマンド)])。
+    入った写しに .claude-plugin/plugin.json が無ければ失敗に数える（欠けた写しを済と数えない）。"""
+    if not done:
+        return [], []
+    after, err = installed_ids(name, market, env, runner)
+    steps, whole = [], []
+    for verb, i in done:
+        head = f"{name}: claude plugin {verb} {i} "
+        where, version = after.get(i, (None, None))
+        if err:
+            steps.append(step(name, verb, head + f"失敗（入った写しを確かめられない: {err}）", True))
+        elif not where or not (pathlib.Path(where) / ".claude-plugin" / "plugin.json").is_file():
+            steps.append(step(name, verb, head + f"失敗（入った写しに .claude-plugin/plugin.json が無い: {where}）", True))
+        else:
+            whole.append((name, i, version, verb))
+    return steps, whole
+
+
+def update_account(name, config_dir, market, dry, runner=run, keep_out=()):
+    """1 つのアカウントの marketplace とプラグインを更新し、marketplace に載っているのに入っていない物（keep_out の名前を除く）を
+    入れる。(step の並び, 写しの揃った [(名前, id, 版, 打ったコマンド〔update か install〕)])。版は check_versions が照合する。"""
+    env = claude_env(config_dir)
+    steps = [update_marketplace(name, market, env, dry, runner)] + mend_clone(name, market, env, dry, runner)
     ids, err = installed_ids(name, market, env, runner)
     if err:
-        note("list", err, True)
-    done, whole = [], []   # done は 0 で終わった [(verb〔install か update〕, id)]
-
-    def fire(verb, targets):
-        for i in targets:
-            argv = ["claude", "plugin", verb, i]
-            if dry:
-                note(verb, f"{name}: {' '.join(argv)}（空打ち）", False)
-                continue
-            code, out = runner(argv, env)
-            if code != 0:
-                note(verb, f"{name}: {' '.join(argv)} 失敗（{out.strip()[:200]}）", True)
-            else:
-                done.append((verb, i))
-
-    gone = set()
-    if not err:
         # 入っている物を読めないときに入れると、全部を入れ直してしまうので、読めたときだけ入れる
-        names, line = offered(name, market, env, runner)
-        if line:
-            # 確かめずに進んだ（失敗でない）行は offered の種類にし、配った後に main の一覧で入っていない物を照合する
-            note("install" if line[0] else "offered", line[1], line[0])
-        else:
-            # marketplace から外したプラグイン（一覧に無い物）は update すると「Plugin not found」で落ちる（2026-12-06 に
-            # graphloops を外した後、全アカウントで実測）。外した物は marketplace.json の renames に null で載せ、Claude Code が
-            # 次の会話の始まりに設定から外す（https://code.claude.com/docs/en/plugins/host-marketplace.md#migrate-users-with-a-renames-map ）。
-            # ここでは update も uninstall もせず、外れたことを失敗でない行で出す。一覧を読めなかった回は全部を update する
-            gone = {i for i in ids if i.rsplit("@", 1)[0] not in names}
-            # 入っている物には違いないので、id を持たせて reconcile の照合で入った物に数える（数えないと、更新の落ちた clone に
-            # 無いだけで main に在る物を「入っていない」と失敗に数える。CI の run 47600938709 で落ちた）
-            for i in sorted(gone):
-                steps.append(dict(step(name, "left", f"{name}: {i} は marketplace の一覧から外れたので update しない", False), id=i))
-        fire("install", sorted({f"{n}@{market}" for n in names if n not in keep_out and f"{n}@{market}" not in ids}))
-    fire("update", sorted(set(ids) - gone))
-    if done:
-        after, err = installed_ids(name, market, env, runner)
-        for verb, i in done:
-            head = f"{name}: claude plugin {verb} {i} "
-            where, version = after.get(i, (None, None))
-            if err:
-                note(verb, head + f"失敗（入った写しを確かめられない: {err}）", True)
-            elif not where or not (pathlib.Path(where) / ".claude-plugin" / "plugin.json").is_file():
-                note(verb, head + f"失敗（入った写しに .claude-plugin/plugin.json が無い: {where}）", True)
-            else:
-                whole.append((name, i, version, verb))
-    return steps, whole
+        steps.append(step(name, "list", err, True))
+        installs, gone = [], set()
+    else:
+        got, installs, gone = plan_installs(name, market, env, ids, keep_out, runner)
+        steps += got
+    done = []
+    for verb, targets in (("install", installs), ("update", sorted(set(ids) - gone))):
+        got, ok = fire(name, verb, targets, env, dry, runner)
+        steps += got
+        done += ok
+    got, whole = check_copies(name, market, env, done, runner)
+    return steps + got, whole
 
 
 def drifted(whole, want):
@@ -334,68 +342,6 @@ def check_versions(whole, want):
             steps.append(step(name, "version", head + f"失敗（版が main とそろわない: 入った版 {version}・main {main}）", True))
         else:
             steps.append(step(name, "version", head + f"済（{version}）", False))
-    return steps
-
-
-def is_company_place(cwd, runner=run):
-    """その場所が部署か窓口か（git の設定 company.role が在る）。"""
-    code, out = runner(["git", "-C", cwd, "config", "--worktree", "--get", "company.role"])
-    return code == 0 and bool(out.strip())
-
-
-def reload_talks(skip, dry, runner=run, herdr_run=herdr._default_runner):
-    """部署と窓口の会話に /reload-plugins を打つ。step の並び。herdr は herdr_run（argv → CompletedProcess）で呼ぶ。"""
-    try:
-        labels = herdr.workspace_labels(herdr_run)
-        panes = herdr.panes(herdr_run)
-    except (herdr.HerdrError, OSError) as e:   # OSError は herdr が入っていない・起動できないとき
-        return [step(None, "talk", f"herdr を読めない（{e}）", True)]
-    steps = []
-
-    def say(kind, text, failed=False):
-        steps.append(step(None, kind, text, failed))
-
-    talks = [p for p in panes if p.get("agent") == "claude"]
-    if not talks:
-        # 配るのは herdr に開いた会話（main に入れた部署か、--call を打った会話）から打つ前提で、その会話自身が 1 つは居る。
-        # claude の会話のペインが 0 個なのは、herdr の形（agent の名前か値）が変わったとき
-        return [step(None, "talk", f"herdr のペインに claude の会話が 1 つも無い（herdr pane list の agent の形が変わったか。ペイン {len(panes)} 個）", True)]
-    for p in talks:
-        if not p.get("cwd"):
-            continue
-        label, status = labels.get(p.get("workspace_id")), p.get("agent_status")
-        where = f"{label or p.get('workspace_id')}（{p['pane_id']}）"
-        if label in skip:
-            say("talk", f"{where}: 手元の設定で除く")
-            continue
-        if not is_company_place(p["cwd"], runner):
-            continue   # 持ち主の作業の会話（部署でも窓口でもない）には打たない
-        if status not in KNOWN_STATUS:
-            say("talk", f"{where}: herdr の知らない状態 {status!r} なので飛ばす（herdr の形が変わったか）", True)
-            continue
-        if status not in refresh.IDLE:
-            say("talk", f"{where}: ターンの途中なので飛ばす（ターンの終わりに替わる）")
-            continue
-        try:
-            box = claudex.typed(herdr.read(p["pane_id"], 40, herdr_run, ansi=True))   # 薄字の候補は打った字と数えない
-        except (herdr.HerdrError, OSError) as e:
-            say("talk", f"{where}: 画面を読めない（{e}）", True)
-            continue
-        if box is None:
-            say("talk", f"{where}: 入力フィールドが見えないので飛ばす")
-            continue
-        if box:
-            say("talk", f"{where}: 入力フィールドに字が在るので飛ばす")
-            continue
-        if dry:
-            say("reload", f"{where}: {RELOAD}（空打ち）")
-            continue
-        try:
-            got = herdr.prompt(p["pane_id"], RELOAD, False, herdr_run)
-        except (herdr.HerdrError, OSError) as e:
-            got = str(e)
-        ok = got == "sent"   # herdr の見張りが止めた打ち込みは "stalled" で返る（herdr.prompt）
-        say("reload", f"{where}: {RELOAD} " + ("済" if ok else f"失敗（{got}）"), not ok)
     return steps
 
 
@@ -429,52 +375,72 @@ def reconcile(steps, whole, want, fetched, keep_out):
                               f"{n}: marketplace の更新は落ちたが、入った版は main とそろったので失敗に数えない", False))
 
 
-def main(stdin=sys.stdin, runner=run, env=os.environ, local=LOCAL, herdr_run=herdr._default_runner):
-    try:
-        value = json.loads(stdin.read() or "{}")
-        if not isinstance(value, dict):
-            raise ValueError("JSON の物で無い")
-        dry = bool(value.get("dry_run"))
-        market = marketplace_name()
-        accs, mine = accounts(env, local), read_toml(local)
-        skip, keep_out = listed(mine, "skip", str, local), listed(mine, "no_install", str, local)
-    except (OSError, ValueError, KeyError, tomllib.TOMLDecodeError) as e:
-        print(f"止めた: 入力か設定を読めない（{e}）")
-        return 2
+def read_settings(stdin, env, local):
+    """(空打ちか, marketplace の名前, 配る先のアカウント, 除く作業場, 入れないプラグイン)。読めなければ例外。"""
+    value = json.loads(stdin.read() or "{}")
+    if not isinstance(value, dict):
+        raise ValueError("JSON の物で無い")
+    dry = bool(value.get("dry_run"))
+    market = marketplace_name()
+    accs, mine = accounts(env, local), read_toml(local)
+    return dry, market, accs, listed(mine, "skip", str, local), listed(mine, "no_install", str, local)
+
+
+def spread(accs, market, dry, runner, keep_out, only=None):
+    """accs のうち only（None なら全部）のアカウントに配る。(step の並び, 写しの揃った物の並び)。"""
     steps, whole = [], []
+    for name, config_dir in accs:
+        if only is None or name in only:
+            got, ok = update_account(name, config_dir, market, dry, runner, keep_out)
+            steps.extend(got)
+            whole.extend(ok)
+    return steps, whole
 
-    def spread(only=None):
-        for name, config_dir in accs:
-            if only is None or name in only:
-                got, ok = update_account(name, config_dir, market, dry, runner, keep_out)
-                steps.extend(got)
-                whole.extend(ok)
 
-    spread()
+def to_respread(steps, whole, want, err):
+    """配り直すアカウントの名前の集まり: 版のずれたアカウントと plugin update か install の落ちたアカウント。"""
+    stale = drifted(whole, want) if not err else set()
+    return stale | {s["account"] for s in steps if s["kind"] in ("update", "install") and s["failed"]}
+
+
+def spread_and_check(accs, market, dry, runner, keep_out):
+    """全アカウントに配り、要るアカウントだけ 1 回配り直し、版を main と照合する。step の並び。"""
+    steps, whole = spread(accs, market, dry, runner, keep_out)
     # main は配った後に読む（配る間に main へ入った版を、入った版が新しいのにそろわないと数えないため）
     want, err, fetched = expected_versions(market, runner=runner) if whole else ({}, None, True)
     # 配る間に main が進むと、先に配ったアカウントは前の版のまま残る（2026-10-17 に works-dispatch 0.37.0 で実測）。同じ設定の
     # フォルダの別の会話が marketplace の clone を取り直している間は、plugin update が「Plugin source not found」で落ちる
     # （2026-10-20 に p3 で実測。後で見ると取り直した clone が在った）。版のずれたアカウントと plugin update か install の落ちたアカウント
     # だけ 1 回配り直し、main を読み直して照合する（配り直すアカウントは、1 回目の失敗を数えず配り直しの結果で数える）
-    stale = drifted(whole, want) if not err else set()
-    again = stale | {s["account"] for s in steps if s["kind"] in ("update", "install") and s["failed"]}
+    again = to_respread(steps, whole, want, err)
     if again:
         for s in steps:
             if s["account"] in again and s["failed"]:
                 s["failed"] = False
                 s["text"] += "（配り直す）"
-        whole[:] = [w for w in whole if w[0] not in again]
-        spread(again)
+        got, ok = spread(accs, market, dry, runner, keep_out, again)
+        steps += got
+        whole = [w for w in whole if w[0] not in again] + ok
         if whole:
             want, err, fetched = expected_versions(market, runner=runner)
-    if whole:
-        if err:
-            steps.append(step(None, "main", err, True))
-        steps += check_versions(whole, want)
-        if not err:
-            reconcile(steps, whole, want, fetched, keep_out)
-    steps += reload_talks(skip, dry, runner, herdr_run)
+    if not whole:
+        return steps
+    if err:
+        steps.append(step(None, "main", err, True))
+    steps += check_versions(whole, want)
+    if not err:
+        reconcile(steps, whole, want, fetched, keep_out)
+    return steps
+
+
+def main(stdin=sys.stdin, runner=run, env=os.environ, local=LOCAL, herdr_run=None):
+    try:
+        dry, market, accs, skip, keep_out = read_settings(stdin, env, local)
+    except (OSError, ValueError, KeyError, tomllib.TOMLDecodeError) as e:
+        print(f"止めた: 入力か設定を読めない（{e}）")
+        return 2
+    steps = spread_and_check(accs, market, dry, runner, keep_out)
+    steps += [dict(t, account=None) for t in spread_talks.reload_talks(skip, dry, runner, herdr_run)]
     bad = [s["text"] for s in steps if s["failed"]]
     # 失敗の行は終わりに並べ直す（works-dispatch が作業に回すタスクには出力の終わりしか載らない）
     print("\n".join([s["text"] for s in steps] + ([f"失敗 {len(bad)} 件:"] + [f"- {x}" for x in bad] if bad else ["配った"])))
