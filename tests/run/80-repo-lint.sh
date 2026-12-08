@@ -72,6 +72,13 @@ expect_output 0 "TACH_PIN_OK" "依存の向きの検査 Tach の版（scripts/ta
     bash -c 'a=$(sed -n "s/^TACH_VERSION=\([0-9.]*\)\$/\1/p" "$1/scripts/tach.sh")
         b=$(sed -n "s/.*pip install tach==\([0-9.]*\).*/\1/p" "$1/.github/workflows/test.yml")
         if [ -n "$a" ] && [ "$a" = "$b" ]; then echo TACH_PIN_OK; else echo "版が違う: scripts/tach.sh は「$a」、test.yml は「$b」"; fi' _ "$ROOT"
+# コードの汚れのラチェット（scripts/code-dirt.py）も同じ: CI の段が台本を回し、台本の RUFF と同じ版の ruff を入れる。段が消えると、
+# 汚れの悪化を見るのは uvx か同じ版の ruff の在る機械の軽い検査だけになる。版がずれると台本が 3 で終わって CI が赤になるが、訳が遠い（タスク 75911e）
+expect_output 0 "CODE_DIRT_CI_OK" "CI がコードの汚れのラチェット（scripts/code-dirt.py）を回し、台本の RUFF と同じ版の ruff を入れる" \
+    bash -c 'a=$(sed -n "s/^RUFF = \"\([0-9.]*\)\"\$/\1/p" "$1/scripts/code-dirt.py")
+        b=$(sed -n "s/.*pip install ruff==\([0-9.]*\).*/\1/p" "$1/.github/workflows/test.yml")
+        if ! grep -q "^ *python scripts/code-dirt.py\$" "$1/.github/workflows/test.yml"; then echo "test.yml に python scripts/code-dirt.py を回す段が無い"
+        elif [ -n "$a" ] && [ "$a" = "$b" ]; then echo CODE_DIRT_CI_OK; else echo "版が違う: scripts/code-dirt.py は「$a」、test.yml は「$b」"; fi' _ "$ROOT"
 
 # **外の action は commit の SHA で固定し、行末の注に元のタグを残す。** 見る口は scripts/action-pins.py の 1 本（軽い検査でも回す）。
 # タグは action の持ち主が後から付け替えられる（足した訳は台本の頭）
