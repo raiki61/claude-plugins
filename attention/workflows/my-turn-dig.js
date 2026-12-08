@@ -611,6 +611,81 @@ const LINES = obj({ items: arr(obj({ id: S, label: S, level: oneOf(['design', 'd
   route: oneOf(['draft', 'report', 'fold', 'drop']), into: S, why: S, rule: S })) })
 
 // ---- section 4, layer 2: empty fields. The table of fields that may be empty lives here (and in the dry test) ----
+// one checker per stage: (answer, helpers) adds the paths of the fields that are blank but must not be
+const EMPTY_CHECKS = new Map([
+  ['Purpose', (r, { need, each }) => {
+    need('purpose', r.purpose); need('kind', r.kind); need('means', r.means)
+    each('claims', r.claims, (x, p) => { need(`${p}.claim`, x.claim); need(`${p}.at`, x.at) })
+  }],
+  ['W1', (r, { need, each }) => {
+    need('structure', r.structure, !r.noParts)
+    need('mechanisms', r.mechanisms, !r.noParts); need('selfMade', r.selfMade, !r.noParts)
+    need('noPartsReason', r.noPartsReason, !!r.noParts)
+    each('mechanisms', r.mechanisms, (x, p) => { need(`${p}.mechanism`, x.mechanism); need(`${p}.premise`, x.premise) })
+    each('selfMade', r.selfMade, (x, p) => { need(`${p}.part`, x.part); need(`${p}.why`, x.why) })
+    each('extraSmells', r.extraSmells, (x, p) => { need(`${p}.question`, x.question); need(`${p}.whyNotCovered`, x.whyNotCovered) })
+  }],
+  ['W2', (r, { need, each }) => {
+    need('general', r.general, !r.notFound)
+    need('whyQuestion', r.whyQuestion)
+    need('design', r.design, r.questionStands === true)
+    each('design', r.design, (x, p) => { need(`${p}.id`, x.id); need(`${p}.element`, x.element) })
+  }],
+  ['W3', (r, { need, each }) => {
+    need('diffs', r.diffs, r.comparable !== false)
+    need('whyNotComparable', r.whyNotComparable, r.comparable === false)
+    each('diffs', r.diffs, (x, p) => {
+      need(`${p}.diff`, x.diff); need(`${p}.basis`, x.basis)
+      need(`${p}.ifThreeMore`, x.ifThreeMore, x.decision === 'may-differ')
+    })
+  }],
+  ['W4', (r, { need, each, finding }) => {
+    need('answer', r.answer); need('evidence', r.evidence)
+    each('evidence', r.evidence, (x, p) => { need(`${p}.path`, x.path); need(`${p}.quote`, x.quote, r.verdict === 'smell') })
+    finding(r.verdict === 'smell')
+  }],
+  ['W6', (r, { need, each, finding }) => {
+    need('answer', r.answer); need('files', r.files)
+    need('worth', r.worth, r.status === 'leaf')
+    need('finePremise', r.finePremise, r.status === 'leaf' && r.worth === 'fine')
+    finding(r.status === 'leaf' && r.worth === 'fix')
+    need('evidence', r.evidence, r.status === 'leaf')
+    need('children', r.children, r.status === 'split')
+    each('evidence', r.evidence, (x, p) => { need(`${p}.path`, x.path); need(`${p}.quote`, x.quote) })
+    each('children', r.children, (x, p) => { need(`${p}.question`, x.question); need(`${p}.howParentChanges`, x.howParentChanges) })
+  }],
+  ['W7', (r, { need, each }) => {
+    need('clusters', r.clusters, blank(r.dropped))
+    each('clusters', r.clusters, (x, p) => { need(`${p}.key`, x.key); need(`${p}.members`, x.members) })
+    each('dropped', r.dropped, (x, p) => { need(`${p}.id`, x.id); need(`${p}.why`, x.why) })
+  }],
+  ['W8', (r, { need, each }) => {
+    need('gaps', r.gaps, blank(r.reason)); need('reason', r.reason, blank(r.gaps))
+    each('gaps', r.gaps, (x, p) => { need(`${p}.question`, x.question); need(`${p}.why`, x.why) })
+  }],
+  ['Quotes', (r, { need }) => {
+    need('error', r.error, r.ran !== true)
+  }],
+  ['W9', (r, { need, each }) => {
+    need('searched', r.searched)
+    need('fixes', r.fixes, LEAF_COUNT > 0)
+    each('fixes', r.fixes, (x, p) => { need(`${p}.fix`, x.fix); need(`${p}.worldSolution`, x.worldSolution); need(`${p}.items`, x.items) })
+    each('groups', r.groups, (x, p) => { need(`${p}.members`, x.members); need(`${p}.why`, x.why) })
+  }],
+  ['W10', (r, { need, each, label }) => {
+    need('reason', r.reason); need('evidence', r.evidence, r.verdict !== 'unverifiable')
+    // the trace refuter: no scenario, no vote; the cost refuter (label "... cost"): no cost, no vote
+    need('scenario', r.scenario, 'scenario' in r && r.verdict === 'stands' && !label.endsWith(' cost'))
+    need('cost', r.cost, 'cost' in r && r.verdict === 'stands' && label.endsWith(' cost'))
+    each('members', r.members, (x, p) => { need(`${p}.id`, x.id); need(`${p}.reason`, x.reason) })
+  }],
+  ['Lines', (r, { need, each }) => {
+    each('items', r.items, (x, p) => { need(`${p}.id`, x.id); need(`${p}.why`, x.why)
+      need(`${p}.into`, x.into, x.route === 'fold'); need(`${p}.rule`, x.rule, x.route === 'drop') })
+  }],
+])
+EMPTY_CHECKS.set('Redig', EMPTY_CHECKS.get('W6'))
+
 function emptyFields(stage, r, label = '') {
   const out = []
   const need = (path, value, when = true) => { if (when && blank(value)) out.push(path) }
@@ -620,79 +695,7 @@ function emptyFields(stage, r, label = '') {
     need('findingKind', r.findingKind, says)
     need('cost', r.cost, says && !['breakage', 'none', undefined].includes(r.findingKind))
   }
-  switch (stage) {
-    case 'Purpose':
-      need('purpose', r.purpose); need('kind', r.kind); need('means', r.means)
-      each('claims', r.claims, (x, p) => { need(`${p}.claim`, x.claim); need(`${p}.at`, x.at) })
-      break
-    case 'W1':
-      need('structure', r.structure, !r.noParts)
-      need('mechanisms', r.mechanisms, !r.noParts); need('selfMade', r.selfMade, !r.noParts)
-      need('noPartsReason', r.noPartsReason, !!r.noParts)
-      each('mechanisms', r.mechanisms, (x, p) => { need(`${p}.mechanism`, x.mechanism); need(`${p}.premise`, x.premise) })
-      each('selfMade', r.selfMade, (x, p) => { need(`${p}.part`, x.part); need(`${p}.why`, x.why) })
-      each('extraSmells', r.extraSmells, (x, p) => { need(`${p}.question`, x.question); need(`${p}.whyNotCovered`, x.whyNotCovered) })
-      break
-    case 'W2':
-      need('general', r.general, !r.notFound)
-      need('whyQuestion', r.whyQuestion)
-      need('design', r.design, r.questionStands === true)
-      each('design', r.design, (x, p) => { need(`${p}.id`, x.id); need(`${p}.element`, x.element) })
-      break
-    case 'W3':
-      need('diffs', r.diffs, r.comparable !== false)
-      need('whyNotComparable', r.whyNotComparable, r.comparable === false)
-      each('diffs', r.diffs, (x, p) => {
-        need(`${p}.diff`, x.diff); need(`${p}.basis`, x.basis)
-        need(`${p}.ifThreeMore`, x.ifThreeMore, x.decision === 'may-differ')
-      })
-      break
-    case 'W4':
-      need('answer', r.answer); need('evidence', r.evidence)
-      each('evidence', r.evidence, (x, p) => { need(`${p}.path`, x.path); need(`${p}.quote`, x.quote, r.verdict === 'smell') })
-      finding(r.verdict === 'smell')
-      break
-    case 'W6':
-    case 'Redig':
-      need('answer', r.answer); need('files', r.files)
-      need('worth', r.worth, r.status === 'leaf')
-      need('finePremise', r.finePremise, r.status === 'leaf' && r.worth === 'fine')
-      finding(r.status === 'leaf' && r.worth === 'fix')
-      need('evidence', r.evidence, r.status === 'leaf')
-      need('children', r.children, r.status === 'split')
-      each('evidence', r.evidence, (x, p) => { need(`${p}.path`, x.path); need(`${p}.quote`, x.quote) })
-      each('children', r.children, (x, p) => { need(`${p}.question`, x.question); need(`${p}.howParentChanges`, x.howParentChanges) })
-      break
-    case 'W7':
-      need('clusters', r.clusters, blank(r.dropped))
-      each('clusters', r.clusters, (x, p) => { need(`${p}.key`, x.key); need(`${p}.members`, x.members) })
-      each('dropped', r.dropped, (x, p) => { need(`${p}.id`, x.id); need(`${p}.why`, x.why) })
-      break
-    case 'W8':
-      need('gaps', r.gaps, blank(r.reason)); need('reason', r.reason, blank(r.gaps))
-      each('gaps', r.gaps, (x, p) => { need(`${p}.question`, x.question); need(`${p}.why`, x.why) })
-      break
-    case 'Quotes':
-      need('error', r.error, r.ran !== true)
-      break
-    case 'W9':
-      need('searched', r.searched)
-      need('fixes', r.fixes, LEAF_COUNT > 0)
-      each('fixes', r.fixes, (x, p) => { need(`${p}.fix`, x.fix); need(`${p}.worldSolution`, x.worldSolution); need(`${p}.items`, x.items) })
-      each('groups', r.groups, (x, p) => { need(`${p}.members`, x.members); need(`${p}.why`, x.why) })
-      break
-    case 'W10':
-      need('reason', r.reason); need('evidence', r.evidence, r.verdict !== 'unverifiable')
-      // the trace refuter: no scenario, no vote; the cost refuter (label "... cost"): no cost, no vote
-      need('scenario', r.scenario, 'scenario' in r && r.verdict === 'stands' && !label.endsWith(' cost'))
-      need('cost', r.cost, 'cost' in r && r.verdict === 'stands' && label.endsWith(' cost'))
-      each('members', r.members, (x, p) => { need(`${p}.id`, x.id); need(`${p}.reason`, x.reason) })
-      break
-    case 'Lines':
-      each('items', r.items, (x, p) => { need(`${p}.id`, x.id); need(`${p}.why`, x.why)
-        need(`${p}.into`, x.into, x.route === 'fold'); need(`${p}.rule`, x.rule, x.route === 'drop') })
-      break
-  }
+  EMPTY_CHECKS.get(stage)?.(r, { need, each, finding, label })
   return out
 }
 

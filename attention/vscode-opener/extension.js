@@ -73,6 +73,69 @@ async function openQuietly(uri, viewType) {
   await vscode.commands.executeCommand('vscode.open', uri, options);
 }
 
+// 生きている印（pid・窓の名前・時刻）を書き直す
+function writeBeat(alive) {
+  try {
+    writeAtomic(alive, JSON.stringify({ pid: process.pid, window: vscode.workspace.name || '', beat: Date.now() / 1000 }));
+  } catch (e) {
+    // 書けなければ描く側は「動いていない」と見て path を出す
+  }
+}
+
+// 頼み 1 件を開き、返事を書く
+async function handleRequest(req, host) {
+  let ok = true;
+  let error = '';
+  try {
+    const page = path.resolve(req.path);
+    if (!page.startsWith(PAGES + path.sep) || !page.endsWith('.html')) {
+      throw new Error(`attention の置き場（${PAGES}）の下の .html でない: ${page}`);
+    }
+    await openQuietly(vscode.Uri.file(page), req.view_type);
+  } catch (e) {
+    ok = false;
+    error = String((e && e.message) || e);
+  }
+  try {
+    writeAtomic(path.join(ROOT, 'acks', `${req.id}.${host}.json`),
+                JSON.stringify({ ok, error, window: vscode.workspace.name || '' }));
+  } catch (e) {
+    // 返事を書けなければ、描く側は待ちきって「応えなかった」と出す
+  }
+}
+
+// まだ見ていない新しい頼みを、古い順に返す。seen（見た頼みのファイル名）を書き換える
+function takeRequests(seen) {
+  let names = [];
+  try {
+    names = fs.readdirSync(path.join(ROOT, 'requests')).filter((n) => n.endsWith('.json'));
+  } catch (e) {
+    return [];
+  }
+  const now = Date.now() / 1000;
+  const todo = [];
+  for (const name of names) {
+    if (seen.has(name)) {
+      continue;
+    }
+    const req = readJson(path.join(ROOT, 'requests', name));
+    if (!req || typeof req.path !== 'string' || typeof req.id !== 'string') {
+      continue;
+    }
+    seen.add(name);
+    if (typeof req.at === 'number' && now - req.at <= FRESH_SEC) {
+      todo.push(req);
+    }
+  }
+  for (const name of [...seen]) {
+    if (!names.includes(name)) {
+      seen.delete(name); // 描く側が消した頼みは覚えておかない
+    }
+  }
+  todo.sort((a, b) => a.at - b.at);
+  return todo;
+}
+
 function activate(context) {
   const host = String(process.pid);
   for (const d of ['alive', 'requests', 'acks']) {
@@ -82,70 +145,15 @@ function activate(context) {
   const seen = new Set();
   let busy = false;
 
-  const beat = () => {
-    try {
-      writeAtomic(alive, JSON.stringify({ pid: process.pid, window: vscode.workspace.name || '', beat: Date.now() / 1000 }));
-    } catch (e) {
-      // 書けなければ描く側は「動いていない」と見て path を出す
-    }
-  };
-
-  const handle = async (req) => {
-    let ok = true;
-    let error = '';
-    try {
-      const page = path.resolve(req.path);
-      if (!page.startsWith(PAGES + path.sep) || !page.endsWith('.html')) {
-        throw new Error(`attention の置き場（${PAGES}）の下の .html でない: ${page}`);
-      }
-      await openQuietly(vscode.Uri.file(page), req.view_type);
-    } catch (e) {
-      ok = false;
-      error = String((e && e.message) || e);
-    }
-    try {
-      writeAtomic(path.join(ROOT, 'acks', `${req.id}.${host}.json`),
-                  JSON.stringify({ ok, error, window: vscode.workspace.name || '' }));
-    } catch (e) {
-      // 返事を書けなければ、描く側は待ちきって「応えなかった」と出す
-    }
-  };
-
+  const beat = () => writeBeat(alive);
   const poll = async () => {
     if (busy) {
       return;
     }
     busy = true;
     try {
-      let names = [];
-      try {
-        names = fs.readdirSync(path.join(ROOT, 'requests')).filter((n) => n.endsWith('.json'));
-      } catch (e) {
-        return;
-      }
-      const now = Date.now() / 1000;
-      const todo = [];
-      for (const name of names) {
-        if (seen.has(name)) {
-          continue;
-        }
-        const req = readJson(path.join(ROOT, 'requests', name));
-        if (!req || typeof req.path !== 'string' || typeof req.id !== 'string') {
-          continue;
-        }
-        seen.add(name);
-        if (typeof req.at === 'number' && now - req.at <= FRESH_SEC) {
-          todo.push(req);
-        }
-      }
-      for (const name of [...seen]) {
-        if (!names.includes(name)) {
-          seen.delete(name); // 描く側が消した頼みは覚えておかない
-        }
-      }
-      todo.sort((a, b) => a.at - b.at);
-      for (const req of todo) {
-        await handle(req);
+      for (const req of takeRequests(seen)) {
+        await handleRequest(req, host);
       }
     } finally {
       busy = false;
