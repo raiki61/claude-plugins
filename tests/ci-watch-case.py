@@ -160,10 +160,22 @@ def red_range():
     gone = {"id": 9, "name": "pages", "path": "dynamic/pages/pages-build-deployment", "state": "active"}
     code, out = go(Fake(setup(), [gone], {9: [r(7, "failure", "a")]}))
     check(code == 0, f"リポジトリに無い workflow を見た: {out}")
-    # 落ちた job がどれも step 0 の取り消し（ランナーを割り当てられなかった回。2026-11-04 の run 41853036922 の形）なら範囲の代わりにそう書く
-    job = lambda name, conclusion, steps: {"name": name, "conclusion": conclusion, "steps": [{"name": "s"}] * steps}
-    idle = [job("test", "success", 12), job("works 0", "cancelled", 0), job("works 1", "cancelled", 0)]
-    red = {1: [r(7, "failure", "a"), r(6, "success", "0")]}
+    red_range_idle()
+    red_range_later()
+    print("RED_RANGE_OK")
+
+
+def job(name, conclusion, steps):
+    return {"name": name, "conclusion": conclusion, "steps": [{"name": "s"}] * steps}
+
+
+IDLE_JOBS = [job("test", "success", 12), job("works 0", "cancelled", 0), job("works 1", "cancelled", 0)]
+RED_ONLY = {1: [r(7, "failure", "a"), r(6, "success", "0")]}
+
+
+def red_range_idle():
+    """落ちた job がどれも step 0 の取り消し（ランナーを割り当てられなかった回。2026-11-04 の run 41853036922 の形）なら範囲の代わりにそう書く。"""
+    idle, red = IDLE_JOBS, RED_ONLY
     code, out = go(Fake(setup(), [TEST], red, jobs={7: idle}))
     check(code == 1 and "job 2 " in out and "gh run rerun 7 --failed" in out and "git log" not in out,
           f"step 0 の取り消しだけの赤を commit の赤と書いた: {out}")
@@ -173,6 +185,11 @@ def red_range():
         code, out = go(Fake(setup(), [TEST], red, jobs={7: odd}))
         want = "rerun" in out if "steps" not in odd[0] else "rerun" not in out
         check(code == 1 and want, f"step の無い failure を取り消しと見たか、steps の無い取り消しを見分けない: {odd} {out}")
+
+
+def red_range_later():
+    """その赤より後の push の run が途中のときの見分け。"""
+    idle, red = IDLE_JOBS, RED_ONLY
     # その赤より後の push の run が途中なら、その run が赤の commit を含めて試すので決着まで黙る（2026-12-07 の run 47784705804 の形）
     later = {1: [r(8, None, "b", at="2026-10-18T11:00:00Z", status="in_progress"), r(7, "failure", "a"), r(6, "success", "0")]}
     d = setup()
@@ -190,7 +207,6 @@ def red_range():
     check(code == 1 and "git log 00000000..aaaaaaaa" in out and "HTTP 502" in out, f"job を読めない回に赤を黙った: {out}")
     code, out = go(Fake(setup(), [TEST], red, view_err="gh: API rate limit exceeded (HTTP 403)"))
     check(code == 0 and "API rate limit" in out, f"job を読む所の利用制限を赤の知らせにした: {code} {out}")
-    print("RED_RANGE_OK")
 
 
 def told_while_open():
@@ -258,8 +274,24 @@ def cross():
     print("CROSS_OK")
 
 
-def reopen_after_close():
-    ask = {"kind": "ask", "status": "queued", "id": "20261019-000000-aaaaaa", "title": TITLE}
+REOPEN_ASK = {"kind": "ask", "status": "queued", "id": "20261019-000000-aaaaaa", "title": TITLE}
+
+
+def _log(d, *rows):
+    with open(os.path.join(d, *cw.deliver.INBOX, cw.deliver.LOG), "a", encoding="utf-8") as f:
+        f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in rows)
+
+
+def _at(hm):
+    return datetime.datetime(2026, 10, 19, *hm, tzinfo=datetime.timezone.utc).timestamp()
+
+
+HELD = {"kind": "ask", "status": "sent", "id": "20261019-000000-cccccc", "title": TITLE, "at": _at((8, 0))}
+
+
+def reopen_closed():
+    """タスクが閉じた後に、同じ赤を知らせ直すかの見分け。"""
+    ask = REOPEN_ASK
     d = setup(handed(ask))
     fake = Fake(d, [TEST], {1: [r(7, "failure", "a", "2026-10-18T10:00:00Z"), r(6, "success", "0")]})
     go(fake)
@@ -283,91 +315,112 @@ def reopen_after_close():
     fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]})
     go(fake)
     check(go(fake)[0] == 1, "タスクになった記録の無い件を知らせ直さない")
-    # 閉じたタスクが直しをほかの部署へ回していれば（cause がそのタスクを指すタスク。孫まで）、回したタスクが開いている間は、閉じた後に決着した
-    # 赤も黙る。回したタスクが全部閉じた後は、その後に決着した赤だけ知らせ直す
-    def log(*rows):
-        with open(os.path.join(d, *cw.deliver.INBOX, cw.deliver.LOG), "a", encoding="utf-8") as f:
-            f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in rows)
-    at = lambda hm: datetime.datetime(2026, 10, 19, *hm, tzinfo=datetime.timezone.utc).timestamp()
+
+
+def reopen_spawned():
+    """閉じたタスクが直しをほかの部署へ回していれば（cause がそのタスクを指すタスク。孫まで）、回したタスクが開いている間は、閉じた後に決着した
+    赤も黙る。回したタスクが全部閉じた後は、その後に決着した赤だけ知らせ直す。"""
+    ask = REOPEN_ASK
     d = setup(handed(ask))
     fake = Fake(d, [TEST], {1: [r(7, "failure", "a", "2026-10-18T10:00:00Z"), r(6, "success", "0")]})
     go(fake)
-    child = {"kind": "ask", "status": "sent", "id": "20261019-000000-bbbbbb", "title": "直しの頼み", "cause": ask["id"], "at": at((9, 0))}
-    grand = {"kind": "ask", "status": "queued", "id": "20261019-000000-cccccc", "title": "直しの続き", "cause": child["id"], "at": at((9, 5))}
-    log(child, grand, {"kind": "deliver", "ask": ask["id"], "at": at((9, 0))})
+    child = {"kind": "ask", "status": "sent", "id": "20261019-000000-bbbbbb", "title": "直しの頼み", "cause": ask["id"], "at": _at((9, 0))}
+    grand = {"kind": "ask", "status": "queued", "id": "20261019-000000-cccccc", "title": "直しの続き", "cause": child["id"], "at": _at((9, 5))}
+    _log(d, child, grand, {"kind": "deliver", "ask": ask["id"], "at": _at((9, 0))})
     fake.runs[1].insert(0, r(8, "failure", "b", "2026-10-19T08:00:00Z", updated="2026-10-19T09:30:00Z"))
     code, out = go(fake)
     check(code == 0, f"直しを回したタスクが開いているのに、閉じた後に決着した赤を知らせ直した: {code} {out}")
-    log({"kind": "deliver", "ask": child["id"], "at": at((9, 10))})
+    _log(d, {"kind": "deliver", "ask": child["id"], "at": _at((9, 10))})
     code, out = go(fake)
     check(code == 0, f"孫のタスクが開いているのに、知らせ直した: {code} {out}")
-    log({"kind": "deliver", "ask": grand["id"], "at": at((11, 0))})
+    _log(d, {"kind": "deliver", "ask": grand["id"], "at": _at((11, 0))})
     code, out = go(fake)
     check(code == 0, f"回したタスクが閉じる前に決着した赤を、閉じた後に知らせ直した: {code} {out}")
     fake.runs[1].insert(0, r(9, "failure", "c", "2026-10-19T11:00:00Z", updated="2026-10-19T11:30:00Z"))
     code, out = go(fake)
     check(code == 1 and "run 9" in out, f"回したタスクが全部閉じた後に決着した赤を知らせ直さない: {code} {out}")
+
+
+def reopen_unhanded():
+    """知らせた件をタスクに渡せなかったときの見分け（渡せなかった後は、渡せたタスクが積まれるまで知らせ直す）。"""
     # 前のタスクが閉じた後、知らせた件をタスクに渡せなかった（最後の行が failed）なら、閉じた時刻で黙らずに知らせ直す。渡せたら黙る
     old = {"kind": "ask", "status": "sent", "id": "20261001-000000-aaaaaa", "title": TITLE, "at": 1.0}
     d = setup(handed(old) + [{"kind": "deliver", "ask": old["id"], "at": 2.0}])
     fake = Fake(d, [dict(TEST, state="disabled_manually")], {1: [r(6, "success", "0")]})
     check(go(fake)[0] == 1, "止められた workflow を知らせない")
-    lost = {"kind": "ask", "status": "failed", "id": "20261019-000000-bbbbbb", "title": TITLE, "at": at((9, 0))}
-    log(*handed(lost))
+    lost = {"kind": "ask", "status": "failed", "id": "20261019-000000-bbbbbb", "title": TITLE, "at": _at((9, 0))}
+    _log(d, *handed(lost))
     code, out = go(fake)
     check(code == 1 and "disabled_manually" in out, f"タスクに渡せなかった件を、前のタスクが閉じた時刻で黙った: {code} {out}")
-    log({**lost, "status": "sent", "at": at((9, 5))})
+    _log(d, {**lost, "status": "sent", "at": _at((9, 5))})
     code, out = go(fake)
     check(code == 0, f"渡し直せたタスクが開いているのに知らせ直した: {code} {out}")
     # 別のタスクが開いている間に渡せなかった件は、そのタスクが開いていても、後で閉じても知らせ直す
-    held = {"kind": "ask", "status": "sent", "id": "20261019-000000-cccccc", "title": TITLE, "at": at((8, 0))}
+    held = {"kind": "ask", "status": "sent", "id": "20261019-000000-cccccc", "title": TITLE, "at": _at((8, 0))}
     d = setup(handed(held))
     fake = Fake(d, [dict(TEST, state="disabled_manually")], {1: [r(6, "success", "0")]})
     check(go(fake)[0] == 1, "止められた workflow を知らせない")
-    log(*handed({**lost, "at": at((9, 0))}))
+    _log(d, *handed({**lost, "at": _at((9, 0))}))
     code, out = go(fake)
     check(code == 1 and "disabled_manually" in out, f"渡せなかった件を、開いている別のタスクで黙った: {code} {out}")
-    log({**held, "take": "X0", "at": at((9, 30))})
+    _log(d, {**held, "take": "X0", "at": _at((9, 30))})
     code, out = go(fake)
     check(code == 1 and "disabled_manually" in out, f"開いているタスクの回し直しの行を、渡せたタスクと見て黙った: {code} {out}")
-    log({"kind": "deliver", "ask": held["id"], "at": at((10, 0))})
+    _log(d, {"kind": "deliver", "ask": held["id"], "at": _at((10, 0))})
     code, out = go(fake)
     check(code == 1 and "disabled_manually" in out, f"渡せなかった件を、後で閉じた別のタスクの時刻で黙った: {code} {out}")
+
+
+def reopen_missing_row():
+    """タスクの行を書く前に落ちた外れと、生んだタスクの失敗・送り出しの見分け。"""
+    held = HELD
     # タスクの行を書く前に落ちた（回す先の部署を引けない・部署が埋まっている）ときは、外れの行のタスク番号にタスクの行が無い
     d = setup(handed(held))
     fake = Fake(d, [dict(TEST, state="disabled_manually")], {1: [r(6, "success", "0")]})
     go(fake)
-    log({"kind": "miss", "role": "点検", "tool": cw.TOOL, "ask": "20261019-000000-dddddd", "code": 1, "at": at((9, 0))})
+    _log(d, {"kind": "miss", "role": "点検", "tool": cw.TOOL, "ask": "20261019-000000-dddddd", "code": 1, "at": _at((9, 0))})
     code, out = go(fake)
     check(code == 1 and "disabled_manually" in out, f"タスクの行の無い外れを、渡せたと見て黙った: {code} {out}")
-    log(*handed({"kind": "ask", "status": "sent", "id": "20261019-000000-eeeeee", "title": TITLE, "at": at((9, 30))}))
+    _log(d, *handed({"kind": "ask", "status": "sent", "id": "20261019-000000-eeeeee", "title": TITLE, "at": _at((9, 30))}))
     code, out = go(fake)
     check(code == 0, f"渡し直せたタスクが開いているのに知らせ直した: {code} {out}")
     # 回したタスクが生んだタスク（直しのタスク）の失敗は、知らせた件の渡し損ねではない。生んだタスクを送り出しても、渡し損ねは消えない
     d = setup(handed(held))
     fake = Fake(d, [dict(TEST, state="disabled_manually")], {1: [r(6, "success", "0")]})
     go(fake)
-    log({"kind": "ask", "status": "failed", "id": "20261019-000000-ffffff", "title": "直しの頼み", "cause": held["id"], "at": at((9, 0))})
+    _log(d, {"kind": "ask", "status": "failed", "id": "20261019-000000-ffffff", "title": "直しの頼み", "cause": held["id"], "at": _at((9, 0))})
     code, out = go(fake)
     check(code == 0, f"生んだタスクの失敗を、知らせた件の渡し損ねと見た: {code} {out}")
-    log({"kind": "miss", "role": "点検", "tool": cw.TOOL, "ask": "20261019-000000-dddddd", "code": 1, "at": at((9, 10))},
-        {"kind": "ask", "status": "sent", "id": "20261019-000000-gggggg", "title": "直しの頼み", "cause": held["id"], "at": at((9, 30))})
+    _log(d, {"kind": "miss", "role": "点検", "tool": cw.TOOL, "ask": "20261019-000000-dddddd", "code": 1, "at": _at((9, 10))},
+         {"kind": "ask", "status": "sent", "id": "20261019-000000-gggggg", "title": "直しの頼み", "cause": held["id"], "at": _at((9, 30))})
     code, out = go(fake)
     check(code == 1 and "disabled_manually" in out, f"生んだタスクを送り出したので、渡し損ねを渡せたと見た: {code} {out}")
-    # 同じ出力の外れが開いているタスクに渡っていれば、orders.ask は同じ中身のタスクに重ねてタスクの行を書かない。渡し損ねに数えない
+
+
+def reopen_merged_miss():
+    """同じ出力の外れが開いているタスクに渡っていれば、orders.ask は同じ中身のタスクに重ねてタスクの行を書かない。渡し損ねに数えない。"""
+    held = HELD
     d = setup(handed(held))
     fake = Fake(d, [dict(TEST, state="disabled_manually")], {1: [r(6, "success", "0")]})
     go(fake)
     miss = {"kind": "miss", "role": "点検", "tool": cw.TOOL, "input": {}, "code": 1, "tail": "- 止められた"}
-    log({**miss, "ask": held["id"], "at": at((8, 0))}, {**miss, "ask": "20261019-000000-hhhhhh", "at": at((9, 0))})
+    _log(d, {**miss, "ask": held["id"], "at": _at((8, 0))}, {**miss, "ask": "20261019-000000-hhhhhh", "at": _at((9, 0))})
     code, out = go(fake)
     check(code == 0, f"開いているタスクに重ねた外れを、渡し損ねと見た: {code} {out}")
-    log({"kind": "deliver", "ask": held["id"], "at": at((9, 20))})
+    _log(d, {"kind": "deliver", "ask": held["id"], "at": _at((9, 20))})
     code, out = go(fake)
     check(code == 0, f"重ねた先のタスクが後で閉じたので、重ねた外れを渡し損ねと見た: {code} {out}")
-    log({**miss, "tail": "- 別の件", "ask": "20261019-000000-iiiiii", "at": at((9, 10))})
+    _log(d, {**miss, "tail": "- 別の件", "ask": "20261019-000000-iiiiii", "at": _at((9, 10))})
     code, out = go(fake)
     check(code == 1 and "disabled_manually" in out, f"出力の違う外れを、重ねたと見て黙った: {code} {out}")
+
+
+def reopen_after_close():
+    reopen_closed()
+    reopen_spawned()
+    reopen_unhanded()
+    reopen_missing_row()
+    reopen_merged_miss()
     print("REOPEN_AFTER_CLOSE_OK")
 
 

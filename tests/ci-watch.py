@@ -208,6 +208,51 @@ def fixed_by(run_id, sha, runner, root=ROOT):
     return None
 
 
+def red_finding(wf, runs, decided, runner, root):
+    """決着した最新の run が赤のときの、赤の件 1 つ（findings の段）。"""
+    name, path = wf["name"], wf["path"]
+    last = decided[0]
+    green = next((r for r in decided if r["conclusion"] in GREEN), None) or newest(runs_of(wf, runner, "--status", "success", limit=1))
+    span = (f"赤にした commit の候補は、最後の緑 {green['headSha'][:8]}（run {green['databaseId']}）から {last['headSha'][:8]} までの"
+            f" commit（git log {green['headSha'][:8]}..{last['headSha'][:8]}）" if green
+            else "main で 1 度も緑になっていないので、赤にした commit を絞れない")
+    try:
+        idle = unstarted_count(last["databaseId"], runner)
+    except Limited:
+        raise
+    except RuntimeError as e:   # job を読めないだけで赤の知らせは止めない（範囲は添えたまま、読めなかったと書く）
+        idle, span = 0, f"{span}（落ちた job を読めなかった: {e}）"
+    # ランナーの取り消しだけの赤の後に、後の push の run が途中なら、その run が赤の commit を含めて試す（手は待つことだけ）
+    wait = next((x["databaseId"] for x in runs if idle and x["status"] != "completed"
+                 and when(x["createdAt"]) > when(last["createdAt"])), None)
+    if idle:
+        span = (f"落ちた job {idle} 本はどれも step を 1 つも走らせずに取り消された（GitHub がランナーを割り当てられなかったなど。"
+                f"commit の中身は試されていない）。gh run rerun {last['databaseId']} --failed で回し直すか、main の次の run が"
+                f"緑で終わるかを見る")
+    else:   # 回し直しで済む赤（上の idle）には、直す commit の手を添えない
+        span += (f"。直す commit のメッセージに run の番号 {last['databaseId']} を書く（ほかの機械の clone の見張りも、直し済みとみて"
+                 f"知らせ直さない）")
+    # 鍵は最後の緑で決める（赤の続いた run が読む数を超えても、同じ赤の続きを別の件と数えない）
+    return {"key": f"{path}:red:{green['databaseId'] if green else 'never-green'}", "since": when(last.get("updatedAt") or last["createdAt"]),
+            "fixed": fixed_by(last["databaseId"], last["headSha"], runner, root), "wait": wait,
+            "text": f"{name}（{path}）が main で赤: run {last['databaseId']}（{last['conclusion']}・{last['event']}・"
+                    f"{last['createdAt']}）{last['url']}。{span}"}
+
+
+def stale_finding(wf, runner, now):
+    """定期の run が止まっているときの件（止まっていなければ None。findings の段）。"""
+    name, path = wf["name"], wf["path"]
+    sched = sorted(when(r["createdAt"]) for r in runs_of(wf, runner, "--event", "schedule"))
+    if len(sched) < 2:
+        return None
+    gap = max(b - a for a, b in zip(sched, sched[1:]))
+    if now - sched[-1] <= gap + SLACK:
+        return None
+    return {"key": f"{path}:stale:{sched[-1].isoformat()}", "since": None,
+            "text": f"{name}（{path}）の定期の run が止まっている: 最後は {sched[-1].isoformat()}（今まで "
+                    f"{(now - sched[-1]).days} 日。今までの間隔は長くて {gap.days} 日）"}
+
+
 def findings(runner, now, root=ROOT):
     """知らせる物の並び。1 件は {key, text, since, fixed, wait}。fixed は、赤の run の番号を書いた後の main の commit の短い印（直し済み。
     知らせない。無ければ None）。wait は、落ちた job がどれもランナーの取り消し（unstarted_count）の赤の後に、まだ途中の run の
@@ -232,44 +277,13 @@ def findings(runner, now, root=ROOT):
             decided = sorted((r for c in RED + GREEN for r in runs_of(wf, runner, "--status", c, limit=1)),
                              key=lambda r: when(r["createdAt"]), reverse=True)
         if decided and decided[0]["conclusion"] in RED:
-            last = decided[0]
-            green = next((r for r in decided if r["conclusion"] in GREEN), None) or newest(runs_of(wf, runner, "--status", "success",
-                                                                                                    limit=1))
-            span = (f"赤にした commit の候補は、最後の緑 {green['headSha'][:8]}（run {green['databaseId']}）から {last['headSha'][:8]} までの"
-                    f" commit（git log {green['headSha'][:8]}..{last['headSha'][:8]}）" if green
-                    else "main で 1 度も緑になっていないので、赤にした commit を絞れない")
-            try:
-                idle = unstarted_count(last["databaseId"], runner)
-            except Limited:
-                raise
-            except RuntimeError as e:   # job を読めないだけで赤の知らせは止めない（範囲は添えたまま、読めなかったと書く）
-                idle, span = 0, f"{span}（落ちた job を読めなかった: {e}）"
-            # ランナーの取り消しだけの赤の後に、後の push の run が途中なら、その run が赤の commit を含めて試す（手は待つことだけ）
-            wait = next((x["databaseId"] for x in runs if idle and x["status"] != "completed"
-                         and when(x["createdAt"]) > when(last["createdAt"])), None)
-            if idle:
-                span = (f"落ちた job {idle} 本はどれも step を 1 つも走らせずに取り消された（GitHub がランナーを割り当てられなかったなど。"
-                        f"commit の中身は試されていない）。gh run rerun {last['databaseId']} --failed で回し直すか、main の次の run が"
-                        f"緑で終わるかを見る")
-            else:   # 回し直しで済む赤（上の idle）には、直す commit の手を添えない
-                span += (f"。直す commit のメッセージに run の番号 {last['databaseId']} を書く（ほかの機械の clone の見張りも、直し済みとみて"
-                         f"知らせ直さない）")
-            # 鍵は最後の緑で決める（赤の続いた run が読む数を超えても、同じ赤の続きを別の件と数えない）
-            found.append({"key": f"{path}:red:{green['databaseId'] if green else 'never-green'}", "since": when(last.get("updatedAt") or last["createdAt"]),
-                          "fixed": fixed_by(last["databaseId"], last["headSha"], runner, root), "wait": wait,
-                          "text": f"{name}（{path}）が main で赤: run {last['databaseId']}（{last['conclusion']}・{last['event']}・"
-                                  f"{last['createdAt']}）{last['url']}。{span}"})
+            found.append(red_finding(wf, runs, decided, runner, root))
         if hit := often(wf, runs, decided, runner, now):
             found.append(hit)
         if not SCHEDULED.search((root / path).read_text(encoding="utf-8", errors="replace")):
             continue
-        sched = sorted(when(r["createdAt"]) for r in runs_of(wf, runner, "--event", "schedule"))
-        if len(sched) >= 2:
-            gap = max(b - a for a, b in zip(sched, sched[1:]))
-            if now - sched[-1] > gap + SLACK:
-                found.append({"key": f"{path}:stale:{sched[-1].isoformat()}", "since": None,
-                              "text": f"{name}（{path}）の定期の run が止まっている: 最後は {sched[-1].isoformat()}（今まで "
-                                      f"{(now - sched[-1]).days} 日。今までの間隔は長くて {gap.days} 日）"})
+        if stale := stale_finding(wf, runner, now):
+            found.append(stale)
     return found
 
 
@@ -284,30 +298,8 @@ def stamp(at):
     return datetime.datetime.fromtimestamp(at, datetime.timezone.utc) if isinstance(at, (int, float)) else None
 
 
-def mine(inbox, place_common):
-    """このツールから回したタスクとそれが生んだタスクの (閉じていないタスクのログの行〔積んだ順〕, 最後に閉じた時刻〔無ければ None〕,
-    渡せなかったタスクが渡せたタスクより新しいか)。このツールから回したタスクは、
-    works-dispatch が回す前に書く外れの行で見分ける（nodes/tools.py の handed_asks。題は人が読む字なので読まない）。
-    閉じたかは --todo と同じく、ログの行が指すほかの会社の受信箱まで足し合わせた行で見る（todo.inboxes_from。依頼元がほかの会社の会話なら、
-    結果報告の行はその会社の受信箱にだけ在る。2026-10-19 のタスクは my_notes に結果報告されたのに、開いているとみて 10 日黙った）。place_common は
-    作業場のパスから git の共通のディレクトリを引く物（git でなければ None）。"""
-    _, rows = todo.inboxes_from([inbox], place_common)
-    ids = tools.handed_asks(rows, TOOL)
-    own = set(ids)
-    # 回したタスクが生んだタスク（cause がそれを指すタスク。孫まで辿る）も数える。点検が直しをほかの部署へ回して結果報告すると、回したタスクは
-    # 閉じても直しは開いたままで、閉じる前の push の run が後で赤で決着すると同じ赤を頼み直していた（2026-10-29、タスク 1e203a の
-    # 30 分後のタスク 2bd197）
-    while more := {r["id"] for r in rows if r.get("kind") == "ask" and r.get("id") and r.get("cause") in ids} - ids:
-        ids |= more
-    still = [r for r in deliver.open_asks(rows) if r["id"] in ids]
-    # 人の回答待ち（--wait・--wait --park）のタスクには、待つ訳を answer_wait に添える。開いたまま REPEAT を過ぎても、部署が止まったのでは
-    # ないので --withdraw を勧めない（2026-12-05、タスク a58669。持ち主に選んでもらう問いのタスク 20b983 を、閉じよと知らせた）
-    tasks = ledger.build(rows)["tasks"]
-    still = [dict(r, answer_wait=" ".join(str(tasks[r["id"]].get("why") or "-").split())) if tasks.get(r["id"], {}).get("state") == "waiting" else r
-             for r in still]
-    # 閉じた時刻は、閉じたと数える行（deliver.closed_ids と同じ見分け。知らせられなかった結果報告と --for の返しは数えない）の時刻
-    at = [r["at"] for r in rows if isinstance(r.get("at"), (int, float)) and deliver.closed_ids([r]) & ids]
-    closed_at = stamp(max(at)) if at else None
+def handoff_lost(rows, own, still):
+    """渡せなかったタスクが、渡せたタスクのどれより新しいか（mine の段。own はこのツールが回したタスクの番号、still は開いているタスク）。"""
     # 渡せなかったタスクが、渡せたタスクのどれより新しいか。渡せなかったのは、このツールが回したタスク（外れの行で見分けた物。生んだタスクは数えない。
     # 直しを回したタスクの失敗や送り出しで、知らせた件の渡し損ねを決めない）の最後の行が failed（開いても閉じてもいない）か、このツールの
     # 外れの行（kind miss。works-dispatch の calls.call が回す前に書く）の ask にタスクの行が 1 つも無い物（回す先の部署が引けない・
@@ -335,6 +327,34 @@ def mine(inbox, place_common):
     lost += [when(r) for r in misses if r["ask"] not in last and r["ask"] not in shut | held and not merged(r)]
     lost, handed = [t for t in lost if t is not None], list(opened.values())
     relay = bool(lost) and (not handed or max(lost) > max(handed))
+    return relay
+
+
+def mine(inbox, place_common):
+    """このツールから回したタスクとそれが生んだタスクの (閉じていないタスクのログの行〔積んだ順〕, 最後に閉じた時刻〔無ければ None〕,
+    渡せなかったタスクが渡せたタスクより新しいか)。このツールから回したタスクは、
+    works-dispatch が回す前に書く外れの行で見分ける（nodes/tools.py の handed_asks。題は人が読む字なので読まない）。
+    閉じたかは --todo と同じく、ログの行が指すほかの会社の受信箱まで足し合わせた行で見る（todo.inboxes_from。依頼元がほかの会社の会話なら、
+    結果報告の行はその会社の受信箱にだけ在る。2026-10-19 のタスクは my_notes に結果報告されたのに、開いているとみて 10 日黙った）。place_common は
+    作業場のパスから git の共通のディレクトリを引く物（git でなければ None）。"""
+    _, rows = todo.inboxes_from([inbox], place_common)
+    ids = tools.handed_asks(rows, TOOL)
+    own = set(ids)
+    # 回したタスクが生んだタスク（cause がそれを指すタスク。孫まで辿る）も数える。点検が直しをほかの部署へ回して結果報告すると、回したタスクは
+    # 閉じても直しは開いたままで、閉じる前の push の run が後で赤で決着すると同じ赤を頼み直していた（2026-10-29、タスク 1e203a の
+    # 30 分後のタスク 2bd197）
+    while more := {r["id"] for r in rows if r.get("kind") == "ask" and r.get("id") and r.get("cause") in ids} - ids:
+        ids |= more
+    still = [r for r in deliver.open_asks(rows) if r["id"] in ids]
+    # 人の回答待ち（--wait・--wait --park）のタスクには、待つ訳を answer_wait に添える。開いたまま REPEAT を過ぎても、部署が止まったのでは
+    # ないので --withdraw を勧めない（2026-12-05、タスク a58669。持ち主に選んでもらう問いのタスク 20b983 を、閉じよと知らせた）
+    tasks = ledger.build(rows)["tasks"]
+    still = [dict(r, answer_wait=" ".join(str(tasks[r["id"]].get("why") or "-").split())) if tasks.get(r["id"], {}).get("state") == "waiting" else r
+             for r in still]
+    # 閉じた時刻は、閉じたと数える行（deliver.closed_ids と同じ見分け。知らせられなかった結果報告と --for の返しは数えない）の時刻
+    at = [r["at"] for r in rows if isinstance(r.get("at"), (int, float)) and deliver.closed_ids([r]) & ids]
+    closed_at = stamp(max(at)) if at else None
+    relay = handoff_lost(rows, own, still)
     return still, closed_at, relay
 
 
@@ -376,17 +396,49 @@ def limited(path, state, now, dry, e):
     return 1 if late and not dry else 0
 
 
-def main(stdin=None, runner=run, now=None):
+def read_dry(stdin):
+    """入力を読んで (dry_run か, 止める終了の値)。読めれば止める終了の値は None（main の段）。"""
     raw = (sys.stdin if stdin is None else stdin).read().strip() or "{}"
     try:
         value = json.loads(raw)
         dry = bool(value.get("dry_run")) if isinstance(value, dict) else None
     except ValueError as e:
         print(f"止めた: 入力を JSON として読めない（{e}）")
-        return 2
+        return None, 2
     if dry is None:
         print("止めた: 入力は JSON のオブジェクトにする")
-        return 2
+        return None, 2
+    return dry, None
+
+
+def quiet_message(found, fixed, waiting, still, sent):
+    """知らせる物が無いときの 1 行（main の段）。"""
+    until = f"。{max(sent) + REPEAT:%Y-%m-%d %H:%M} UTC を過ぎても続けば知らせ直す" if sent else ""
+    return ("知らせる物は無い" + (f"（{len(found)} 件は知らせ済みで、" + (f"そのタスクが開いている{until}）" if still else
+                                                             "そのタスクが閉じた後に新しく決着した赤は無い）") if found else "")
+            + "".join(f"（赤の run を直し済みとみた: commit {x['fixed']} がその run の番号を書いている。次の run が決着するまで知らせない）"
+                      for x in fixed)
+            + "".join(f"（落ちた job がどれもランナーの取り消しの赤の後に、run {x['wait']} が途中。その run の決着まで知らせない）"
+                      for x in waiting))
+
+
+def print_stuck(still, sent, now):
+    """知らせ直す回に、開いたままのタスクの扱いを添える（main の段）。"""
+    stuck = [r for r in still if "answer_wait" not in r]
+    if stuck:
+        print(f"- 前に回したタスク {'・'.join(r['id'] for r in stuck)} が開いたまま、一番新しい物を回してから "
+              f"{(now - max(sent)).days} 日を過ぎた（受けた部署が止まったか畳まれた）。片付けたら、前のタスクを "
+              f"dispatch.py --withdraw <タスク番号> で閉じる")
+    for r in still:
+        if "answer_wait" in r:
+            print(f"- 前に回したタスク {r['id']} は人の回答待ち（{r['answer_wait']}）で開いている。部署が止まったのではないので、"
+                  f"閉じずに答えを待つ")
+
+
+def main(stdin=None, runner=run, now=None):
+    dry, stop = read_dry(stdin)
+    if stop is not None:
+        return stop
     now = now or datetime.datetime.now(datetime.timezone.utc)
     try:
         cdir = common_dir(runner)
@@ -413,27 +465,13 @@ def main(stdin=None, runner=run, now=None):
     tell = [x for x in found if x["key"] not in told or late or relay
             or (not still and (closed_at is None or (x["since"] is not None and x["since"] > closed_at)))]
     if not tell:
-        until = f"。{max(sent) + REPEAT:%Y-%m-%d %H:%M} UTC を過ぎても続けば知らせ直す" if sent else ""
-        print("知らせる物は無い" + (f"（{len(found)} 件は知らせ済みで、" + (f"そのタスクが開いている{until}）" if still else
-                                                                 "そのタスクが閉じた後に新しく決着した赤は無い）") if found else "")
-              + "".join(f"（赤の run を直し済みとみた: commit {x['fixed']} がその run の番号を書いている。次の run が決着するまで知らせない）"
-                        for x in fixed)
-              + "".join(f"（落ちた job がどれもランナーの取り消しの赤の後に、run {x['wait']} が途中。その run の決着まで知らせない）"
-                        for x in waiting))
+        print(quiet_message(found, fixed, waiting, still, sent))
         if not dry:
             save_state(state_path, told & keys)   # 直った件は忘れる（また壊れたら知らせ直す）
         return 0
     print("\n".join(f"- {x['text']}" for x in tell))
     if late:
-        stuck = [r for r in still if "answer_wait" not in r]
-        if stuck:
-            print(f"- 前に回したタスク {'・'.join(r['id'] for r in stuck)} が開いたまま、一番新しい物を回してから "
-                  f"{(now - max(sent)).days} 日を過ぎた（受けた部署が止まったか畳まれた）。片付けたら、前のタスクを "
-                  f"dispatch.py --withdraw <タスク番号> で閉じる")
-        for r in still:
-            if "answer_wait" in r:
-                print(f"- 前に回したタスク {r['id']} は人の回答待ち（{r['answer_wait']}）で開いている。部署が止まったのではないので、"
-                      f"閉じずに答えを待つ")
+        print_stuck(still, sent, now)
     # 数の行は最後に出す（works-dispatch がタスクに載せるのは出力の末尾の行なので、件が多いと頭の行が落ちる）
     print(f"main の CI に、知らせる物が上の {len(tell)} 件ある（新しい件か、前に知らせたタスクが閉じた後に新しく赤になった件か、"
           f"前に知らせたタスクが開いたまま {REPEAT.days} 日を過ぎた件か、前に知らせたがタスクに渡せなかった件）")
