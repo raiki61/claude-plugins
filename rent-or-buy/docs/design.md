@@ -263,7 +263,8 @@ rent-or-buy/
   .claude-plugin/plugin.json
   README.md
   docs/design.md, docs/design.ja.md   this document and its translation
-  bin/rent-or-buy             the command (5)
+  bin/rent-or-buy             the command (5); one file read by both sh and Python
+  bin/vendor/pick-python.sh   copy of libs/pick-python/pick-python.sh (how the command picks Python; do not edit)
   rent_or_buy/                the algorithm (3)
     __init__.py               public names: decide, InputError, register, append_record, read_records, check_outcome, check_key
     core.py                   decide, hard limit, postponement, consult
