@@ -65,7 +65,7 @@ import sys
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import (  # noqa: E402
-    _rows, check_material, exit_on_blockers, fail, load, print_list, require_bool, require_dict, require_int, require_key, require_labels, require_list,
+    _rows, check_material, choices, exit_on_blockers, fail, load, print_list, require_bool, require_dict, require_int, require_key, require_labels, require_list,
     require_record, require_round, require_str, run, utf8_output,
 )
 
@@ -178,7 +178,7 @@ def _check_fixes(rec, path):
         if fx["tax_verdict"] not in TAX_VERDICTS:
             fail(
                 f"{path}: fixes[{i}] の tax_verdict が不正: {fx['tax_verdict']!r}"
-                f"（{'/'.join(f'{k}（{TAX_LABELS[k]}）' for k in TAX_VERDICTS)}）"
+                f"（{choices(TAX_VERDICTS, TAX_LABELS)}）"
             )
         # 「通す」以外の判定で当てたなら、理由を書かないと落ちる。押し切ったのか、
         # 判定が示した代案に作り直したのかは、記録の上では同じ空欄に見える。

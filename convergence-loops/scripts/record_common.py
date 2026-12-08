@@ -152,6 +152,13 @@ def require_labels(name, labels, keys):
     if missing:
         fail(f"表示の語の表 {name} にキーが無い: {missing}")
 
+def choices(keys, labels=None):
+    """診断の文に出す、許す値の一覧。表示の語の表 `labels` に在るキーは「キー（語）」の組で、無いキーはキーのまま書く。
+    以前は doctor の関数と firstread のその場の式が別々に書き、厚みの一覧は check_thickness の呼ぶ側が組んで渡していた
+    （research は語を添えずにキーだけを渡していた）。2026-12-08 にここへ寄せた"""
+    labels = labels or {}
+    return "/".join(f"{k}（{labels[k]}）" if k in labels else k for k in keys)
+
 def print_list(header, lines, item=lambda s: f"  - {s}", limit=None, rest=""):
     """見出しと項目の行。項目が無ければ何も出さない。
 
@@ -265,10 +272,10 @@ THICKNESS = ("light", "standard", "heavy")
 DECIDERS = ("requester", "default")
 GATE_VERDICTS = ("pass", "redesign-needed", "unverifiable")
 
-def check_thickness(rec, path, shown):
-    """厚みとその決め手。`shown` は診断の文に出す許す値の一覧（本ごとに表示の語の付け方が違う）"""
+def check_thickness(rec, path, labels):
+    """厚みとその決め手。`labels` はその本の表示の語の表（診断の文の許す値に添える）"""
     if rec["thickness"] not in THICKNESS:
-        fail(f"{path}: 'thickness' が不正: {rec['thickness']!r}（{shown}）")
+        fail(f"{path}: 'thickness' が不正: {rec['thickness']!r}（{choices(THICKNESS, labels)}）")
     if rec["thickness_decider"] not in DECIDERS:
         fail(f"{path}: 'thickness_decider' が不正: {rec['thickness_decider']!r}")
 

@@ -41,15 +41,20 @@ TEXT_SUFFIXES = {".md", ".json", ".py", ".js", ".sh", ".toml", ".yaml", ".yml"}
 
 
 class Unreadable(Exception):
-    """照合できない入力（終わりの値 2）"""
+    """照合できない入力（終わりの値 2）。main が 1 か所で受けて、訳を標準エラーに出して 2 で終わる"""
+
+
+def read_lines(path):
+    """ファイルの行。UTF-8 で読み、読めないバイトは置き換える（照合するのは ASCII の名前だけ）。開けなければ Unreadable"""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as e:
+        raise Unreadable(f"{path}: 読めない（{e}）") from e
 
 
 def frontmatter_name(path):
     """md の頭の frontmatter の name。frontmatter が無い・閉じの --- が無い・name が無いなら None"""
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError as e:
-        raise Unreadable(f"{path}: 読めない（{e}）") from e
+    lines = read_lines(path)
     if not lines or lines[0].strip() != "---":
         return None
     name = None
@@ -83,11 +88,7 @@ def referenced(paths):
             raise Unreadable(f"{base}: 読む対象の外（拡張子 {', '.join(sorted(TEXT_SUFFIXES))} の物だけを読み、CHANGELOG.md は読まない）")
         files = [base] if base.is_file() else sorted(p for p in base.rglob("*") if p.is_file() and not skipped(p))
         for f in files:
-            try:
-                text = f.read_text(encoding="utf-8", errors="replace")
-            except OSError as e:
-                raise Unreadable(f"{f}: 読めない（{e}）") from e
-            for n, line in enumerate(text.splitlines(), 1):
+            for n, line in enumerate(read_lines(f), 1):
                 for m in REF.finditer(line):
                     refs.setdefault(m.group(1), []).append(f"{f}:{n}")
     return refs
@@ -105,27 +106,23 @@ def main():
     ap.add_argument("paths", nargs="*", type=pathlib.Path, help="調べる置き場（省くとこのプラグインのルート）")
     a = ap.parse_args()
     try:
-        have = provided(a.toolkit)
+        return compare(a.toolkit, a.paths or default_paths())
     except Unreadable as e:
         print(e, file=sys.stderr)
         return 2
+
+
+def compare(toolkit, paths):
+    """相手が出す名前と、調べる置き場で呼んでいる名前を照合して、終わりの値（0 か 1）を返す。照合できなければ Unreadable"""
+    have = provided(toolkit)
     if not have:
-        print(f"{a.toolkit}: agents/・commands/・skills/ に何も無い（{PLUGIN} のルートを渡したか確かめる）", file=sys.stderr)
-        return 2
-    paths = a.paths or default_paths()
+        raise Unreadable(f"{toolkit}: agents/・commands/・skills/ に何も無い（{PLUGIN} のルートを渡したか確かめる）")
     missing = [p for p in paths if not p.exists()]
     if missing:
-        print(f"調べる置き場が無い: {', '.join(map(str, missing))}", file=sys.stderr)
-        return 2
-    try:
-        refs = referenced(paths)
-    except Unreadable as e:
-        print(e, file=sys.stderr)
-        return 2
+        raise Unreadable(f"調べる置き場が無い: {', '.join(map(str, missing))}")
+    refs = referenced(paths)
     if not refs:
-        print(f"{PLUGIN}:<名前> の形が 1 件も見つからない（調べた置き場: {', '.join(map(str, paths))}）。照合していないので 0 にしない",
-              file=sys.stderr)
-        return 2
+        raise Unreadable(f"{PLUGIN}:<名前> の形が 1 件も見つからない（調べた置き場: {', '.join(map(str, paths))}）。照合していないので 0 にしない")
     gone = {k: v for k, v in sorted(refs.items()) if k not in have}
     for name, where in gone.items():
         print(f"{PLUGIN}:{name} が相手に無い（呼んでいる所: {', '.join(where)}）")

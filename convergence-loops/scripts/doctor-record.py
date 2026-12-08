@@ -33,7 +33,7 @@ import sys
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import (  # noqa: E402
-    DECIDERS, THICKNESS, Gate, _rows, check_convergence, check_gates, check_lists, check_sampling, check_thickness, fail,
+    DECIDERS, THICKNESS, Gate, _rows, check_convergence, check_gates, check_lists, check_sampling, check_thickness, choices, fail,
     gate_blockers, is_str_list, not_applicable, publish_main, require_bool, require_dict, require_int, require_key, require_labels, require_list, require_record,
     require_str, require_str_list, run, utf8_output,
 )
@@ -81,11 +81,6 @@ LABELS = {
     "high": "高", "medium": "中", "low": "低",
 }
 require_labels("LABELS", LABELS, (*NODE_VERDICTS, *CONFIDENCES, *WEIGHTS, *THICKNESS, *DECIDERS, *FEASIBILITY))
-
-
-def choices(keys):
-    """許す値の一覧を、キーと表示の語の組で（診断の文に出す）"""
-    return "/".join(f"{k}（{LABELS[k]}）" if k in LABELS else k for k in keys)
 
 
 REQUIRED = (
@@ -162,7 +157,7 @@ def _check_node(n, path, i, keys):
     for field in VERDICT_FIELDS[verdict]:
         require_str(n, field, f"{where}（verdict={verdict}）")
     if require_key(n, "confidence", where) not in CONFIDENCES:
-        fail(f"{where} の confidence が不正: {n['confidence']!r}（{choices(CONFIDENCES)}）")
+        fail(f"{where} の confidence が不正: {n['confidence']!r}（{choices(CONFIDENCES, LABELS)}）")
     require_str(n, "evidence", where)
     # 重さは scout が付けるフィールド。prospector 生成の親は null でよい（増し掛けの対象外）。
     w = n.get("weight")
@@ -189,7 +184,7 @@ def _check_oneshot(rec, path, keys):
         require_int(one, "descendants", f"{path}: oneshot")
         require_int(one, "descendants_with_unverifiable", f"{path}: oneshot")
         if require_key(one, "feasibility", f"{path}: oneshot") not in FEASIBILITY:
-            fail(f"{path}: oneshot の feasibility が不正: {one['feasibility']!r}（{choices(FEASIBILITY)}）")
+            fail(f"{path}: oneshot の feasibility が不正: {one['feasibility']!r}（{choices(FEASIBILITY, LABELS)}）")
         votes = require_key(one, "votes", f"{path}: oneshot")
         if not is_str_list(votes) or len(votes) != 3:
             fail(f"{path}: oneshot の votes は 3 票の文字列——prospector が自分の統合を自分で確定するな")
@@ -243,7 +238,7 @@ def validate(rec, path):
     require_record(rec, path, REQUIRED)
 
     require_str(rec, "area", path)
-    check_thickness(rec, path, choices(THICKNESS))
+    check_thickness(rec, path, LABELS)
     _check_scouts(rec, path)
     keys, escalation_targets, adoptable = _check_nodes(rec, path)
     _check_oneshot(rec, path, keys)
