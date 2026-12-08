@@ -4,7 +4,6 @@ description: リポジトリの履歴と外（git・gh・web）まで探しに�
 model: sonnet
 effort: medium
 tools: Read, Glob, Grep, Bash, WebSearch, WebFetch
-# shared-copy: convergence-loops/agents/investigator.md
 # この本文は複数のプラグインに写しで在る（正本は convergence-loops/agents/。写しは works/.shared/core/agents/。配るのは python3 scripts/shared-copies.py --sync <正本>）
 ---
 
