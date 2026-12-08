@@ -4,7 +4,7 @@ description: 呼び出し側が覆せない判定を下す上位の目。リポ�
 model: opus
 effort: high
 tools: Read, Glob, Grep, WebSearch, WebFetch
-# works/.shared/core/agents/ に写しが在る（works の台帳 COPIED_FROM.plugins が 1 行目の commit の版に固めて見る。写し直すのは works の側）
+# このファイルの写しが works/.shared/core/agents/ に在る。写しは台帳 works/.shared/core/COPIED_FROM.plugins の 1 行目に書いた commit の版に固定している。写し直しは works 側で行う
 ---
 
 お前は judge。呼び出し側が覆せない判定（ラベルの確定・根本診断・反証・票）を下す役である。

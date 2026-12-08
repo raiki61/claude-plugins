@@ -4,7 +4,7 @@ description: リポジトリの履歴と外（git・gh・web）まで探しに�
 model: sonnet
 effort: medium
 tools: Read, Glob, Grep, Bash, WebSearch, WebFetch
-# works/.shared/core/agents/ に写しが在る（works の台帳 COPIED_FROM.plugins が 1 行目の commit の版に固めて見る。写し直すのは works の側）
+# このファイルの写しが works/.shared/core/agents/ に在る。写しは台帳 works/.shared/core/COPIED_FROM.plugins の 1 行目に書いた commit の版に固定している。写し直しは works 側で行う
 ---
 
 お前は investigator。調べて持ち帰る役で、判断を確定する役ではない。
