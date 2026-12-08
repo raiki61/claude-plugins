@@ -17,6 +17,8 @@
 # サブエージェントの作業場（Agent の isolation: "worktree"）を切るときに、相対の値を代表の clone の絶対パスに書き換える（2026-12-08 に 2 回。
 # 書き換わった時刻が作業場を切った時刻と 1 秒以内で合った。タスク a1ad13）。絶対パスのままだと、どの作業場の push でも代表の clone のフックが走り、
 # 代表の clone が遅れていると古いゲートが走る（works-dispatch/dispatch/landing.py の push の所の 2026-10-17 の件）。
+# 書き戻すのはこの検査が走ったときだけで、それまでの push では代表の clone の .githooks/pre-push が走る。その pre-push も検査は push を打った
+# 作業ツリーの scripts/light-check.sh を回すので、最初の push の検査で書き戻る。
 # ほかの値なら止める（持ち主の他のフックを黙って外さない）。終わりの値: 0 は緑、それ以外は赤。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -33,7 +35,7 @@ own_hooks() {
 }
 if [ -n "$hooks" ] && [ "$hooks" != .githooks ] && [ "$(git config --local --get core.hooksPath || true)" = "$hooks" ] && own_hooks "$hooks"; then
     git config --local core.hooksPath .githooks
-    echo "light-check: core.hooksPath が $hooks（このリポジトリの .githooks の絶対パス）だったので .githooks に書き戻した（Claude Code がサブエージェントの作業場を切ると書き換える）"
+    echo "light-check: core.hooksPath が $hooks（このリポジトリの .githooks の別の書き方）だったので .githooks に書き戻した（Claude Code がサブエージェントの作業場を切ると書き換える）"
     hooks=.githooks
 fi
 if [ -z "$hooks" ]; then
