@@ -237,21 +237,25 @@ def lag_note(got, attrs, count=None):
 def restartable(got, payload, attrs):
     """起動し直せる形か（restart_due と move_due の共通の確かめ）。裏の処理が残る・会話の id も裏の会話の id も無い・この会話の起動し直しが
     もう走っている（company.restarting がこの会話の id。人が打って待ち受けが替わった後など。2 本走らせると同じ部署の会話が 2 つ立ちうる）・
-    保留のタスクが在る（company.parked。起動し直すと、保留の答えを返す会話の中身が消える）・部署の作業場がブランチに居ない（detached HEAD。
-    provision.task_blockers。--move が移さない。元の clone がブランチを開いている形はここでは見ない）ときは偽。"""
+    保留のタスクが在る（company.parked。起動し直すと、保留の答えを返す会話の中身が消える）・部署の作業場がブランチに居ないか、元の clone が
+    そのブランチを開いている（provision.task_blockers。--move が移さない）ときは偽。"""
     if (attrs.get(deliver.PARKED) or payload.get("background_tasks") or not (attrs.get("job") or attrs.get("session"))
             or attrs.get(wakenames.RESTARTING) == got["session"]):
         return False
-    # --task と同じ道で起動し直せない部署（ブランチの決まらない部署など）は、--move を走らせて断られるのをタスクのたびに繰り返さない。
-    # 窓口は起動し直せない訳を持たないので git を読まない。元の clone がそのブランチを開いている形は、herdr を読まないここでは見ず
-    # （毎タスクの待ち受けの道）、--move が前の会話を止める前に断る（その形の部署では、タスクのたびに --move が走って断られる）
-    return bool(provision.desk_seat(got["place"], gitx.common_dir(got["cwd"]), attrs) or not provision.task_blockers(
-        {"head_office": False, "branch": gitx.branch(got["cwd"])}, ()))
+    # --task と同じ道で起動し直せない部署（ブランチの決まらない部署・元の clone がそのブランチを開いている）は、--move を走らせて断られる
+    # のをターンの終わりのたびに繰り返さない。窓口は起動し直せない訳を持たないので git を読まない。元の clone のブランチは herdr を
+    # 読まずに git で見る（--move の前の確かめは herdr の worktree の並びで同じ形を見る）
+    common = gitx.common_dir(got["cwd"])
+    if provision.desk_seat(got["place"], common, attrs):
+        return True
+    root = gitx.root_of(common) if common else None
+    source = [{"path": root, "linked": False, "branch": gitx.branch(root)}] if root else []
+    return not provision.task_blockers({"head_office": False, "branch": gitx.branch(got["cwd"])}, source)
 
 
 def move_due(got, payload, attrs, key_of=roleshape.launch_key, judge_of=None, light_of=None):
     """ターンの終わり（Stop）に、区切りを待たずにほかのアカウントへ移すか（wake_check の移す段）。移すなら (会社の形の今の値
-    〔rolelaunch.launch_key の字〕, 移す費用の安い時か)、ほかは None。腕と移る先は wake_move.judge（accounts.early）が決める:
+    〔rolelaunch.launch_key の字〕, 移す費用の安い時か, accounts.early の腕の種類)、ほかは None。腕と移る先は wake_move.judge（accounts.early）が決める:
     予約（company.move-to が今と違うアカウント）・使える時間帯の終わる手前・選ばない線（limit_percent）はいつでも、使用率の目安
     （move_early_percent）は移す費用の安い時（wake_move.light）だけ移す。文脈の長さを読むのは、目安の腕が移すと答え、タスクの区切り
     （wake_move.boundary）でもないときだけ。ほかの腕では区切りかだけを返し、--if-changed は区切りでなければ --mid-task で決め直す
@@ -272,7 +276,7 @@ def move_due(got, payload, attrs, key_of=roleshape.launch_key, judge_of=None, li
         key = key_of(got["cwd"], attrs)
     except Exception:  # 設定・控え・会社の形を読めなければ移さない（タスクと知らせは今の会話で受ける）
         return None
-    return (key, cheap) if key else None
+    return (key, cheap, got_["kind"]) if key else None
 
 
 def restart_due(got, payload, attrs, key_of=roleshape.launch_key, at_rest=False, early_of=early_due):
@@ -282,7 +286,7 @@ def restart_due(got, payload, attrs, key_of=roleshape.launch_key, at_rest=False,
     ほかのアカウントへ早めに移すとき（early_of。early_due）は起動し直す（上限に当たってから移ると、ターンの途中で切られて作業が消える）。
     （at_rest でなければ）順番待ちが空・今の値が起動したとき（company.launched）か、前に起動し直さなかった値（company.restart-kept）と
     同じ・会社の形を読めない・裏の処理が残る・この会話の起動し直しがもう走っている（company.restarting がこの会話の id。人が打って待ち受けが
-    替わった後など）・保留のタスクが在る・部署の作業場がブランチに居ない（この 4 つは restartable）ときは起動し直さない。"""
+    替わった後など）・会話の id が無い・保留のタスクが在る・部署の作業場から --task の道で起動し直せない（この 5 つは restartable）ときは起動し直さない。"""
     if not at_rest and (attrs.get("fresh") != role.FRESH or not wakequeue.queued(got["inbox"], got["place"])):
         return None
     if not restartable(got, payload, attrs):

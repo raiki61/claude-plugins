@@ -89,7 +89,9 @@ def _restart_ranked(a, ports, cfg, sessions_, company, dept, old):
             deliver.log(deliver.inbox_of(ports.git.common_dir(company["root"])),
                         {"kind": "moved", "at": now, "name": attrs.get("name"), "path": dept["path"], "from": old, "to": None,
                          "why": movelaunch.EARLY, "status": "skipped", "detail": early["why"]})
-        provision.mark(dept["path"], company["root"], {wakenames.MOVE_TO: None, wakenames.MOVE_SKIPPED: seen}, ports.git)
+        # 文脈が長いので待つ（heavy）は待つだけの答えなので、今のアカウントのまま起動し直す印も残す
+        provision.mark(dept["path"], company["root"], {**({} if early["kind"] == "heavy" else {wakenames.MOVE_TO: None}),
+                                                       wakenames.MOVE_SKIPPED: seen}, ports.git)
     return ranked, early, now
 
 

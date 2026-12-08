@@ -2,7 +2,7 @@
 使用率の控えと会話の文脈の長さだけ（会話の AI には聞かない）。移す処理は --move --if-changed（moverestart）が、控えを取り直してから決め直す。
 
 - judge: 使用率の控えを取り直さずに読み、accounts.early（移す腕と移る先の選び。立てる時の rank と同じ線）の答えを返す。設定の一覧に、今の
-  アカウントのほかに移せる先（名指しのときだけ使うアカウントを除く）が無く、予約（company.move-to）も無ければ、控えも読まずに None
+  アカウントのほかに移せる先（名指しのときだけ使うアカウントを除く）が無く、ほかのアカウントへの予約（company.move-to）も無ければ、控えも読まずに None
   （1 つのアカウントで使う人には、この仕組みの手間も行も出さない）。移さない訳はログに 1 度だけ残し、使えない予約は外す。
 - light: 今が移す費用の安い時か。タスクの区切り（受けたタスクを結果報告し終えたか、タスクが無い）か、文脈が compact の床
   （wakenames.COMPACT_FLOOR）より短い時。文脈が床より短ければ、この先 compact で短くなる見込みが無く、待つほど移す（新しい会話で
@@ -28,8 +28,9 @@ from wake_compact import context_of
 
 
 def movable(cfg, attrs):
-    """設定の一覧に、今のアカウントのほかに移せる先（名指しのときだけ使うアカウントでない物）が在るか、予約（company.move-to）が在るか。"""
-    return bool(attrs.get(wakenames.MOVE_TO)) or any(a.name != attrs.get("account") and not a.named_only for a in cfg.accounts)
+    """設定の一覧に、今のアカウントのほかに移せる先（名指しのときだけ使うアカウントでない物）が在るか、ほかのアカウントへの予約
+    （company.move-to が今のアカウントと違う）が在るか。今のアカウントのまま起動し直す印（follow_main が書く）は数えない（1 つのアカウントでも付く）。"""
+    return attrs.get(wakenames.MOVE_TO) not in (None, "", attrs.get("account")) or any(a.name != attrs.get("account") and not a.named_only for a in cfg.accounts)
 
 
 def boundary(attrs):

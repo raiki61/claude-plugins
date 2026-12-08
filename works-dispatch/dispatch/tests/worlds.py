@@ -27,6 +27,7 @@ import stops
 import wake_check
 import wake_handoff
 import wake_hook
+import wake_move
 import wake_vacant
 import wake_warm
 import wake_compact
@@ -54,7 +55,7 @@ class FlowWorld:
             self.g = gitx
         else:
             self.cfg, self.root, self.g = fake_cfg()
-            fakegit.wire(self, self.g, orders, asknew, askboss, queuecmds, stops, wake_hook, wake_vacant, wake_handoff, wake_check, wake_warm, wake_window, wake_compact,
+            fakegit.wire(self, self.g, orders, asknew, askboss, queuecmds, stops, wake_hook, wake_vacant, wake_handoff, wake_move, wake_check, wake_warm, wake_window, wake_compact,
                          wake_knot, wake_spawn, role_hook, limit_hook, refresh_hook, shape_hook)
         self.src = gitx_source(self.cfg)
         self.place = str(pathlib.Path(self.root) / "dept")
