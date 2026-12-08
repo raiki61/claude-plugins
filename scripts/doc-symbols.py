@@ -116,8 +116,10 @@ GONE_NAMES |= {"VERSION_BUMP_OK", "BUMPS"}
 # 名指しは正しく、定義も在り、チェックの見る面だけが狭かった。プラグインの python は全部見る。
 # **名前を並べない**（下の「手書きの列挙を持たない」と同じ理由）——プラグインの在り処は
 # `*/.claude-plugin` が持っているので、そこから導く。1 つ足した周に黙って外れない。
-CODE = sorted((root / "scripts").glob("*.py")) + sorted((root / "scripts").glob("*.sh")) + [
-    root / "tests/run.sh"] + [q for d in sorted(m.parent for m in root.glob("*/.claude-plugin"))
+# ルートの tests/run.sh は検査の本体を tests/run/ の部品に分けて source する（tests/layout.md）ので、部品も同じ 1 本の台本として読む
+# ——tests/run.sh だけを読むと頭の部分しか見えず、部品の定数・コメント・合格の印が黙って外れる
+RUN_SH = [root / "tests/run.sh", *sorted((root / "tests/run").glob("*.sh"))]
+CODE = sorted((root / "scripts").glob("*.py")) + sorted((root / "scripts").glob("*.sh")) + RUN_SH + [q for d in sorted(m.parent for m in root.glob("*/.claude-plugin"))
                               for q in sorted(d.rglob("*.py")) + sorted(d.rglob("*.sh"))]
 # **手書きの列挙を持たない。** 以前ここに 6 ファイルを並べていたとき、名指しの置き場が
 # 増えた周にチェックが黙って外れた（実測: 列挙の外の 2 ファイルに実在しない名前を書いても全件緑）。
@@ -135,7 +137,7 @@ NAMED_IN = tuple(
     # 今の手順を書く docs/trials/windows-vm.md はチェックの中に残す
     and not p.relative_to(root).as_posix().startswith("docs/trials/2")
     and p.relative_to(root).as_posix() != "works/CHANGELOG.md"
-) + tuple(sorted((root / "scripts").glob("*.py"))) + (root / "tests/run.sh",)
+) + tuple(sorted((root / "scripts").glob("*.py"))) + tuple(RUN_SH)
 # **アンダースコアを要求するな。** 要求していたとき、`MATERIALS` / `REVIEWS` / `LABELS` /
 # `STATUS` を同じ体裁で名指ししている箇所が 1 つも検査されなかった。
 TOKEN = r"`([A-Z][A-Z0-9_]{2,})`"
@@ -176,13 +178,14 @@ assert defined("A_B, C_D = 1, 2\nE_F = 3\nG_H == 4\n") == {"A_B", "C_D", "E_F"},
 
 by_file = {}
 for p in CODE:
-    # 同じ名前のファイル（tests/run.sh と、ほかのプラグインの tests/run.sh など）は和で持つ——上書きすると先に読んだ方の定数が消える
-    by_file.setdefault(p.name, set()).update(defined(p.read_text(encoding="utf-8")))
+    # 同じ名前のファイル（tests/run.sh と、ほかのプラグインの tests/run.sh など）は和で持つ——上書きすると先に読んだ方の定数が消える。
+    # tests/run/ の部品は tests/run.sh の一部なので run.sh の名前で持つ（文書の「`run.sh` の `X`」が部品の定数を指せるように）
+    by_file.setdefault("run.sh" if p in RUN_SH else p.name, set()).update(defined(p.read_text(encoding="utf-8")))
 names = set().union(*by_file.values())
 # この台本の検査の合格の印（`expect_output 0 "DOC_SYMBOLS_OK" …` の期待文字列）も、文書が検査を指す名として名指す。
 # 代入の行は無いので、印として台本に在れば実在と見る（除外の表に足さない——印を改名すれば文書の側が赤くなる）。
 # 拾うのは `_OK` で終わる印だけ——期待文字列には環境変数の名（`COLDREAD_MAX_LEN`）も並ぶので、全部を拾うと接頭辞の除外と重なる
-markers = set(re.findall(r'^expect_output \d+ "([A-Z][A-Z0-9_]*_OK)"', (root / "tests/run.sh").read_text(encoding="utf-8"), re.M))
+markers = set().union(*(re.findall(r'^expect_output \d+ "([A-Z][A-Z0-9_]*_OK)"', q.read_text(encoding="utf-8"), re.M) for q in RUN_SH))
 assert "DOC_SYMBOLS_OK" in markers, "自己検査: 台本の合格の印の拾い方が、この検査自身の印を外す"
 # ルートの tests/ の python の台本が `print("PLUGIN_VALIDATE_OK", …)` の形で出す合格の印も同じ扱いにする。CI の validate の job が
 # tests/plugin-validate.py を直に回し、tests/run.sh の expect_output を通らないので、上の拾い方では外れて main の CI が赤になった

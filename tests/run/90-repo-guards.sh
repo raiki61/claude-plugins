@@ -264,7 +264,8 @@ for name, (out, rc, want) in cases.items():
     else:
         assert any(want in s for s in stop), (name, want, stop)
 assert lc.known_red("# 注\n\n甲\n  # 注\n乙\n") == ["甲", "乙"]
-run = (root / "tests/run.sh").read_text(encoding="utf-8")
+# tests/run.sh は検査の本体を tests/run/ の部品に分けて source する（tests/layout.md）ので、部品まで読む（検査の名前と scope の宣言は部品に在る）
+run = "".join(p.read_text(encoding="utf-8") for p in [root / "tests/run.sh", *sorted((root / "tests/run").glob("*.sh"))])
 listed = lc.known_red((root / "tests/land-known-red.txt").read_text(encoding="utf-8"))
 gone = [n for n in listed if '"%s"' % n not in run]
 assert not gone, "一覧の名前が tests/run.sh の検査の名前に無い（改名したら一覧も直す）: %s" % gone
@@ -279,6 +280,8 @@ assert lc.affected(["tiers/a.py"], g) == {"tiers", "works-dispatch"}
 assert lc.affected(["convergence-loops/a.md"], g) == {"convergence-loops", "graphloops", "works"}
 assert lc.affected(["docs/a.md", "README.md", "scripts/x.py"], g) == set()
 assert lc.affected(["gates/a.py", "tests/run.sh"], g) is None
+assert lc.affected(["tests/run/10-x.sh"], g) is None, "tests/run.sh が読む部品（tests/run/）が変わった回に全部を回さない"
+assert lc.affected(["tests/run-other.sh"], g) == set(), "tests/run/ の外のファイルで全部を回した"
 assert lc.affected(["gone/x.py"], {"a": ["gone"], "b": []}) == {"a"}, "消したプラグインに依存するプラグインを足していない"
 assert "tiers" in lc.plugins(root)["works-dispatch"], "plugin.json の dependencies を読めていない: %s" % lc.plugins(root)
 # scope の宣言の語は、在るプラグインか、在るファイルのパスの頭（打ち間違えた語の検査は、--land で毎回見送られて赤を見落とす）

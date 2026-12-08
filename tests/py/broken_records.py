@@ -8,12 +8,15 @@ import pathlib
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import run_parts  # noqa: E402  ——tests/run.sh を部品（tests/run/）まで置き換えた 1 本の台本として読む（tests/run_parts.py）
+
 HEAD = ("write_broken_records() {", '    "$PY_BIN" - "$ROOT" "$WORK" <<\'PY\'')
 TAIL = ("PY", "}")
 
 
 def heredoc_body(root):
-    lines = (pathlib.Path(root) / "tests" / "run.sh").read_text(encoding="utf-8").splitlines()
+    lines = run_parts.script_lines(root)
     try:
         a = lines.index(HEAD[0])
         b = lines.index(TAIL[0], a)

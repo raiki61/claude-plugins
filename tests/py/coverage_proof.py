@@ -27,6 +27,7 @@ import traceback
 
 import ledger
 import pytest_nodes  # ledger が sys.path に tests/ を足す
+import run_parts  # tests/run.sh を部品（tests/run/）まで置き換えた 1 本の台本として読む
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -80,7 +81,7 @@ def env_for(out, side, cov_from):
 
 def inputs_digest(root, extra):
     """旧い側の測りが依る入力（旧い側が回す台本の範囲・検証器・雛形と extra の文字列）のハッシュ"""
-    lines = (root / "tests" / "run.sh").read_text(encoding="utf-8").splitlines()
+    lines = run_parts.script_lines(root)
     _, b = ledger.bounds(lines)
     files = [root / "convergence-loops" / "scripts" / t.name for t in TARGETS] + sorted(p for p in (root / "convergence-loops" / "templates").rglob("*") if p.is_file())
     parts = [("tests/run.sh", "\n".join(lines[:b]).encode("utf-8")),
@@ -98,7 +99,7 @@ def run_old(out, env):
     picked = shutil.which("python3", path=env["PATH"]) or shutil.which("python", path=env["PATH"])
     if not picked or not os.path.samefile(picked, sys.executable):
         stop(f"台本が選ぶ python（{picked}）がこのツールを動かす {sys.executable} と違う——両側を同じ解釈系で測れない")
-    lines = (REPO / "tests" / "run.sh").read_text(encoding="utf-8").splitlines()
+    lines = run_parts.script_lines(REPO)
     a, b = ledger.bounds(lines)
     text = [*lines[:a], 'export COVPROOF_WORK="$WORK" COVPROOF_ROOT="$ROOT"', *lines[a:b], 'exit "$fail"', ""]
     (out / "old.sh").write_text("\n".join(text), encoding="utf-8")
