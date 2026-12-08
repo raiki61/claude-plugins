@@ -17,7 +17,7 @@ index.html が、ページごとに 1 行（件・件名・誰のターン・次
 
 〈分け方〉このファイルはページを書く・index を組み直す・/catchup setup の入口で、部品は役目ごとに別のファイルに在る
 （attention/docs/code-layout.md）: 差分の解析と抜粋は catchup_diff、変更点と図の箱が指すコードは
-catchup_code、AI のフィールドの検査は catchup_fields、VS Code で開く所と setup の VS Code の側は vscode_view。
+catchup_code、AI のフィールドの検査は catchup_fields（図の形の検査は catchup_figure）、VS Code で開く所と setup の VS Code の側は vscode_view。
 呼び手（catchup.py・catchup_page）と試験は今までどおり catchup_html の名前で読むので、部品の公開の名前をここから
 出し直す。ページの置き場・埋める JSON・file 名の字は /reflect・/milestone-map と共用の pagefile に在る。
 """
@@ -39,7 +39,8 @@ import vscode_view
 # 呼び手と試験が catchup_html の名前で読む部品の名前（下の各ファイルが正本）
 from catchup_code import point_code  # noqa: F401
 from catchup_diff import anchor, context_excerpt, excerpt, file_lines, filter_diff, parse_diff, summary, view  # noqa: F401
-from catchup_fields import EDGE_TEXT_CAP, validate_fields  # noqa: F401
+from catchup_fields import validate_fields  # noqa: F401
+from catchup_figure import EDGE_TEXT_CAP  # noqa: F401
 from vscode_view import (ASSOC_GLOB, ASSOC_KEY, AUTO_REFRESH, VIEW_TYPE,  # noqa: F401
                          code_cli, ipc_sockets, merge_settings, open_in_vscode, read_settings, run_code, settings_gaps,
                          settings_path)
