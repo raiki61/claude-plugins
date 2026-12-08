@@ -253,9 +253,9 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ### 読み手の git の設定への合わせ（2026-12-08、タスク 710a18）
 
-改名の探し方の設定（`diff.renames`・`status.renames`）が `copies` の読み手のために、木の組を改名だけの探し方で取り直して複写の元を添える所（`localgit.no_copies`・`with_copy_sources`・`changemap.working_tree` の取り直し）が 3 か所に重なっていた。設定ごとに出力を合わせる代わりに、`localgit.run` が毎回 `-c diff.renames=true -c status.renames=true`（git の既定）を足し、どの読み手でも同じ探し方にした（`diff.relative=false` と同じ考え）。木・行数・コードブロックの diff が同じ対で数えられるので、合わせる所は要らなくなった。
+改名の探し方の設定（`diff.renames`・`status.renames`）が `copies` の読み手のために、木の組を改名だけの探し方で取り直して複写の元を添える所（`localgit.no_copies`・`with_copy_sources`・`changemap.working_tree` の取り直し）が 3 か所に重なっていた。設定ごとに出力を合わせる代わりに、`localgit.run` が毎回 `-c diff.renames=true -c status.renames=true`（git の既定）を足し、どの読み手でも同じ探し方にした（`diff.relative=false` と同じ考え）。/my-turn の git の呼び口（`my_turn_git.git`・`git_bytes`）も同じ `CONFIG_SANE` を足す（/check-world の `steps-prep.py` は作り直し中の例外なので触っていない）。木・行数・コードブロックの diff が同じ対で数えられるので、合わせる所は要らなくなった。
 
-読み手から見て変わる所: `copies` の読み手の木で、複写先の右に出ていた「複写元: <元>」が出なくなり、設定の無い読み手と同じく新規（`+`）とだけ出る。`false` の読み手でも、改名は削除と新規に割らずに 1 行で出る。試験（`tests/changemap-suite.py` の `test_reader_rename_setting_cannot_change_the_tree_or_the_frames`）は、設定の 4 つの値で木とコードブロックが設定の無いときと同じかを見る。
+読み手から見て変わる所: `copies` の読み手の木で、複写先の右に出ていた「複写元: <元>」が出なくなり、設定の無い読み手と同じく新規（`+`）とだけ出る。`false` の読み手でも、改名は削除と新規に割らずに 1 行で出る。試験（`tests/changemap-suite.py` の `test_reader_rename_setting_cannot_change_the_tree_or_the_frames`）は、設定なし・`false`・`true`・`copies` の 4 通りで、木とコードブロックが設定なしのときと同じかを見る。
 
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 
