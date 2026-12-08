@@ -145,7 +145,7 @@ def _not_listed_why(rec, mine):
     """その場所の会話（mine。1 つ以上）が、dispatch が一覧の回で送った会話と言い切れない訳。言い切れれば None。
     持ち主に閉じない訳が見えるように、step_back が報告の行に書く（2026-10-20 に、前の版で送った会話が訳を出さずに残った）。"""
     if len(mine) > 1:
-        return f"同じローカルに会話が {len(mine)} つ開いている"
+        return f"同じ作業場に会話が {len(mine)} つ開いている"
     if not isinstance(rec["at"], (int, float)):
         return "送った記録が無い。持ち主が自分で開いた会話か"
     if rec["open_only"]:

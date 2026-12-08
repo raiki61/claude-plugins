@@ -436,7 +436,7 @@ class FakeGit:
         target, head = self.tracking.get(branch), self._resolve(cwd, "HEAD")
         if head == target:
             return "current"
-        if target is None or head not in self._line(target):   # ローカルが先に進んでいる・分かれた・origin/<branch> が読めない
+        if target is None or head not in self._line(target):   # ローカルのブランチが先に進んでいる・分かれた・origin/<branch> が読めない
             return "local_only"
         self.local[self.heads[self._place(cwd)]] = target
         return "updated"

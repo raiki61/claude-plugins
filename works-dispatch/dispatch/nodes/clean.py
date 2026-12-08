@@ -73,7 +73,7 @@ def changed_copies(path, copy_root, copy_files):
 
 
 def in_pr(path, pr_head, head_sha, is_ancestor):
-    """ローカルの先頭が PR の head と同じか、その祖先（origin より遅れているだけ）なら、その先頭の commit。ローカルにしか無い commit が有る・
+    """ローカルのブランチの先頭が PR の head と同じか、その祖先（origin より遅れているだけ）なら、その先頭の commit。ローカルにしか無い commit が有る・
     読めない（PR の head の commit がローカルに無いときも含む）なら None（消さない側に倒す）。is_ancestor(場所, a, b) は a が b の祖先か。
     2026-10-20 に、遅れているだけのマージ済みの PR のローカルのブランチ（behind 10 と 2）を、先頭が PR の head と違うだけでローカルの作業と数えて残し続けた。"""
     head = head_sha(path)
@@ -107,7 +107,7 @@ def candidates(places, pr_for_branch, open_cwds, is_clean, stashed, head_sha, so
                is_ancestor=lambda path, a, b: False):
     """places は herdr.worktrees の並び。pr_for_branch(ブランチ) は {number, state, head_sha}・None（PR が無い）・Unknown を投げる。
     changed(場所) は、写し元と中身の違う copy_files の並び（changed_copies）。is_ancestor は in_pr に渡す。
-    返す 1 行は {path, branch, number, state, pr_head, head, removable, reason, files}。head は、ローカルの先頭が PR の head と同じかその祖先と
+    返す 1 行は {path, branch, number, state, pr_head, head, removable, reason, files}。head は、ローカルのブランチの先頭が PR の head と同じかその祖先と
     確かめた先頭（in_pr）で、消す時にローカルのブランチの先頭と比べる。確かめていなければ None。"""
     rows = []
     for place in sorted((p for p in places if p.get("linked")), key=lambda p: p.get("path") or ""):

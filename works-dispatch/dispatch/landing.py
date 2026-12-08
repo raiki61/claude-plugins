@@ -278,7 +278,7 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
     if rules["queue"]:
         print(f"列: 本当に打てば、メインブランチを取り直す前に列 {os.path.join(g.common_dir(source), rules['queue'])} に並び、"
               "push し終えるまで先頭を持つ（空打ちでは並ばない）")
-    known = g.rev(source, base) is not None   # ローカルに無い commit なら、メインブランチはローカルの知らない所へ進んでいる
+    known = g.rev(source, base) is not None   # ローカルに無い commit なら、メインブランチはローカルの clone が知らない commitへ進んでいる
     print(f"メインブランチ {main}: origin の先頭 {base[:7]}（origin に問い合わせて読んだ。ローカルの ref は取り直していない）")
     if known and g.is_ancestor(source, head, base):
         print(f"見立て: ブランチ {branch} はもうメインブランチ {main} に入っているので、片付けに進む")
