@@ -255,16 +255,18 @@ def restart_due(got, payload, attrs, key_of=roleshape.launch_key, at_rest=False,
     ほかのアカウントへ早めに移すとき（early_of。early_due）は起動し直す（上限に当たってから移ると、ターンの途中で切られて作業が消える）。
     裏の処理が残る・（at_rest でなければ）順番待ちが空・今の値が起動したとき（company.launched）か、前に起動し直さなかった値（company.restart-kept）と
     同じ・会社の形を読めない・この会話の起動し直しがもう走っている（company.restarting がこの会話の id。人が打って待ち受けが
-    替わった後など。2 本走らせると同じ部署の会話が 2 つ立ちうる）・部署の作業場がブランチに居ない（detached HEAD。provision.task_blockers。--move が移さない）・保留のタスクが在る（company.parked。起動し直すと、保留の答えを返す
+    替わった後など。2 本走らせると同じ部署の会話が 2 つ立ちうる）・部署の作業場がブランチに居ない（detached HEAD。provision.task_blockers。--move が移さない。元の clone がブランチを開いている形はここでは見ない）・保留のタスクが在る（company.parked。起動し直すと、保留の答えを返す
     会話の中身が消える）ときは起動し直さない。"""
     if (attrs.get(deliver.PARKED) or not at_rest and (attrs.get("fresh") != role.FRESH or not wakequeue.queued(got["inbox"], got["place"]))
             or payload.get("background_tasks") or not (attrs.get("job") or attrs.get("session"))
             or attrs.get(wakenames.RESTARTING) == got["session"]):
         return None
-    seat = {"head_office": provision.desk_seat(got["place"], gitx.common_dir(got["cwd"]), attrs), "branch": gitx.branch(got["cwd"])}
-    if provision.task_blockers(seat, ()):
-        return None   # --task と同じ道で起動し直せない部署（ブランチの決まらない部署など）。--move を走らせて断られるのをタスクのたびに繰り返さない。
-        # 元の clone がそのブランチを開いている形は、herdr を読まないここでは見ず（毎タスクの待ち受けの道）、--move が前の会話を止める前に断る
+    # --task と同じ道で起動し直せない部署（ブランチの決まらない部署など）は、--move を走らせて断られるのをタスクのたびに繰り返さない。
+    # 窓口は起動し直せない訳を持たないので git を読まない。元の clone がそのブランチを開いている形は、herdr を読まないここでは見ず
+    # （毎タスクの待ち受けの道）、--move が前の会話を止める前に断る（その形の部署では、タスクのたびに --move が走って断られる）
+    if not provision.desk_seat(got["place"], gitx.common_dir(got["cwd"]), attrs) and provision.task_blockers(
+            {"head_office": False, "branch": gitx.branch(got["cwd"])}, ()):
+        return None
     try:
         key = key_of(got["cwd"], attrs)
     except Exception:  # 会社の形を読めなくても、タスクは渡す

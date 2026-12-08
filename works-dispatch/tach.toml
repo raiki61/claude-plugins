@@ -698,7 +698,7 @@ depends_on = ["calls", "config", "convos", "gitx", "termsettings", "jsonio", "li
 path = "catchup_depts"
 depends_on = ["cleans", "config", "convos", "deliver_target", "deptstart", "endings", "filex", "ghx", "gitx", "nodes.clean",
     "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.tree", "nodes.wake", "orders", "ports", "retire", "says", "shapes",
-    "wakequeue"]
+    "unstick", "wakequeue"]
 
 [[modules]]
 path = "shape_hook"

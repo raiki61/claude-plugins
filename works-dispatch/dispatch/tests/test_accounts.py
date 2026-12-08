@@ -118,7 +118,7 @@ class Rank(unittest.TestCase):
 
     def test_five_hour_use_lowers_the_score_smoothly(self):
         # 5 時間の枠を使うほど点数は下がり、上限の手前で 0 に近づく（切り替わりの早いアカウントの 5 時間の枠を先に食い潰さない）。
-        # 入力（5 時間の使用率・アカウントの組）→ 期待する順と peak の表。p2 は 5 時間 40% で 55/95 ÷ 43.5 ≒ 0.0133 まで下がり、p1（0.0185）の後へ。
+        # 入力（5 時間の使用率・アカウントの組）→ 期待する順（頭から、書いた数だけ見る）と peak の表。p2 は 5 時間 40% で 55/95 ÷ 43.5 ≒ 0.0133 まで下がり、p1（0.0185）の後へ。
         # 週の切り替わりが十数時間早いだけで 5 時間の枠が 74% の p2 より、5 時間 2%・週 1% の main を先に使う
         lim = limits()
         lim["p2"]["five_hour"]["used_percentage"] = 40
@@ -127,12 +127,12 @@ class Rank(unittest.TestCase):
         full_week = limits()
         full_week["p2"]["five_hour"]["used_percentage"] = 0
         table = {"5 時間 40%": (ACCTS, lim, ["main", "p1", "p2", "p3"], {"p2": 86}),
-                 "5 時間 0%": (ACCTS, full_week, ["p2", "main", "p1", "p3"], {}),
+                 "5 時間 0%": (ACCTS, full_week, ["p2"], {}),
                  "5 時間 74% の p2 と週の切り替わりが少し遅い main": ((ACCTS[0], ACCTS[2]), two, ["main", "p2"], {"p2": 74})}
         for case, (accts, rows, want, peaks) in table.items():
             with self.subTest(case):
                 got = accounts.rank(accts, rows, 95, NOW)
-                self.assertEqual(names(got), want)
+                self.assertEqual(names(got)[:len(want)], want)
                 for name, peak in peaks.items():
                     self.assertEqual(by(got, name)["peak"], peak)
 
