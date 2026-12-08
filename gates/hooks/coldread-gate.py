@@ -106,11 +106,21 @@ reader-usage.jsonl〔READER_LOG。中身は gates/README.md〕・期限の注記
 中身は役目ごとに隣の coldread_*.py に分けてある(このファイルは入口で、フックと手で打つコマンドが起動する)。並びは読む向きの順で、
 後ろの物は前の物だけを読む(循環しない。向きは gates/tach.toml に書き、CI の Tach が見る):
   coldread_common       記録と状態の置き場・帳面のロック・失敗の知らせ・git の呼び方
-  coldread_shell        シェルの字の解析(ヒアドキュメント・置換・トークン化・単純コマンドへの区切り)
+  coldread_lex          シェルの字を読む下回り(本文を運ぶ旗と予約語と区切りの表・盾の印の形・括弧と case と # の読み)
+  coldread_subst        $( )・` `・${ } の置換の範囲と、展開される置換・変数が在るかの見分け
+  coldread_shield       ヒアドキュメントの盾(本文を印に替える)と $'…' の書き直し
+  coldread_normalize    行継続と注釈の除去と、盾と合わせた前処理の口(prepare)
+  coldread_shell        トークン化と単純コマンドへの区切り
   coldread_dispatch     works-dispatch の結果報告の読み(持ち主への問いの取り出し・送った本文の鍵)
-  coldread_classify     コマンドの見分け(gh の投稿か・本文を運ぶ旗。投稿の判定の正本)
+  coldread_heads        コマンドの頭の見分けと gh・works-dispatch の呼び出しの見つけ方
+  coldread_values       本文の旗の値の読み(積む口 BodySink・gh api の JSON と graphql の本文)
+  coldread_ghargs       gh の引数列の表と読み(旗の表・サブコマンド・案内の旗・gist と agent-task の位置引数・api の宛先)
+  coldread_classify     投稿の判定の口(gh の投稿か・本文を運ぶ旗。投稿の判定の正本)
   coldread_screen       投稿先の画面
-  coldread_body         本文の取り出し(本文ファイルを読む)
+  coldread_bodyenv      本文ファイルと変数を静的に解く下回り(コマンドの表・パスの写し・本文ファイルの読み)
+  coldread_bodywriters  本文ファイルを同じコマンドの中で書く物の見分け(BodyFiles の mixin)
+  coldread_bodyfiles    gh が読む本文ファイルと変数の静的な解き(BodyFiles)
+  coldread_body         本文の取り出し(コマンドの解析 analyze と、置換の中の読み)
   coldread_log          記録の書き方・続けて止まった回数・入っている版と期限の知らせ
   coldread_verdict      読み手への依頼文(初見で読む観点の正本 COLD_PROMPT)・答えの形・指摘・allow と deny
   coldread_reader       読み手(claude -p)の起動
@@ -144,19 +154,32 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # 部品は、この入口を読み込むたびに読み直す。1 つのプロセスで入口を 2 度読む(試験が別の置き場の写しを読むなど)と、前に読んだ
 # 部品(別の置き場の物や、値を差し替えた物)を使い回してしまうため。1 本のファイルだった頃と同じく、読み込みごとに別の中身にする。
-_PART_NAMES = ("coldread_common", "coldread_shell", "coldread_dispatch", "coldread_classify", "coldread_screen", "coldread_body", "coldread_log",
-               "coldread_verdict", "coldread_reader", "coldread_doc_state", "coldread_doc_writes", "coldread_doc_base",
-               "coldread_doc_excerpt", "coldread_doc_pick", "coldread_doc_queue", "coldread_doc_read", "coldread_doc_record",
-               "coldread_docs", "coldread_post", "coldread_branch")
+_PART_NAMES = ("coldread_common", "coldread_lex", "coldread_subst", "coldread_shield", "coldread_normalize",
+               "coldread_shell", "coldread_dispatch", "coldread_heads", "coldread_values", "coldread_ghargs",
+               "coldread_classify", "coldread_screen", "coldread_bodyenv", "coldread_bodywriters", "coldread_bodyfiles",
+               "coldread_body", "coldread_log", "coldread_verdict", "coldread_reader", "coldread_doc_state",
+               "coldread_doc_writes", "coldread_doc_base", "coldread_doc_excerpt", "coldread_doc_pick",
+               "coldread_doc_queue", "coldread_doc_read", "coldread_doc_record", "coldread_docs", "coldread_post",
+               "coldread_branch")
 for _name in _PART_NAMES:
     sys.modules.pop(_name, None)
 del _name
 
 import coldread_common  # noqa: E402
+import coldread_lex  # noqa: E402
+import coldread_subst  # noqa: E402
+import coldread_shield  # noqa: E402
+import coldread_normalize  # noqa: E402
 import coldread_shell  # noqa: E402
 import coldread_dispatch  # noqa: E402
+import coldread_heads  # noqa: E402
+import coldread_values  # noqa: E402
+import coldread_ghargs  # noqa: E402
 import coldread_classify  # noqa: E402
 import coldread_screen  # noqa: E402
+import coldread_bodyenv  # noqa: E402
+import coldread_bodywriters  # noqa: E402
+import coldread_bodyfiles  # noqa: E402
 import coldread_body  # noqa: E402
 import coldread_log  # noqa: E402
 import coldread_verdict  # noqa: E402
@@ -173,9 +196,12 @@ import coldread_docs  # noqa: E402
 import coldread_post  # noqa: E402
 import coldread_branch  # noqa: E402
 
-_PARTS = (coldread_common, coldread_shell, coldread_dispatch, coldread_classify, coldread_screen, coldread_body, coldread_log,
-          coldread_verdict, coldread_reader, coldread_doc_state, coldread_doc_writes, coldread_doc_base, coldread_doc_excerpt,
-          coldread_doc_pick, coldread_doc_queue, coldread_doc_read, coldread_doc_record, coldread_docs, coldread_post, coldread_branch)
+_PARTS = (coldread_common, coldread_lex, coldread_subst, coldread_shield, coldread_normalize, coldread_shell,
+          coldread_dispatch, coldread_heads, coldread_values, coldread_ghargs, coldread_classify, coldread_screen,
+          coldread_bodyenv, coldread_bodywriters, coldread_bodyfiles, coldread_body, coldread_log, coldread_verdict,
+          coldread_reader, coldread_doc_state, coldread_doc_writes, coldread_doc_base, coldread_doc_excerpt,
+          coldread_doc_pick, coldread_doc_queue, coldread_doc_read, coldread_doc_record, coldread_docs, coldread_post,
+          coldread_branch)
 
 # 1 本のファイルだった頃の名前を、この入口からも全部引けるようにする。隣のフック(gate_shell.load_coldread)と試験は、
 # この入口を読み込んで cr.log_line・g.KINDS のように名前で引く。

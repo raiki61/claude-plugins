@@ -1,0 +1,270 @@
+"""coldread-gate.py の部品: 本文の旗の値の読み。値を本文候補か検査できない本文の説明に積む口(BodySink)と、gh api の JSON・graphql の本文の取り出し。"""
+import json
+import re
+
+from coldread_lex import ANSI_C_MARK, Expands, HEREDOC_MARK
+from coldread_shell import LIVE_DOLLAR, LIVE_TICK, Word
+
+VAR_RE = re.compile(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?\Z")
+
+
+def own_heredocs(args, heredoc_bodies):
+    """この単純コマンドに付いたヒアドキュメント本文だけを返す。"""
+    return [heredoc_bodies[i] for i in range(len(heredoc_bodies))
+            if (HEREDOC_MARK % i) in args]
+
+
+def word_tail(tok, start):
+    """語の start から後ろ(-f の key= の後・--body= の後)。語に印が有れば、印も同じ所で切って付ける。"""
+    w = Word(tok[start:])
+    marked = getattr(tok, "marked", None)
+    if marked is not None:
+        w.marked = marked[start:]
+    return w
+
+
+class BodySink:
+    """本文旗の値を判定して積む口。積んだ物は candidates(読ませる本文候補)と blocked(検査できない本文の説明)。
+
+    gh の引数列(classify)と works-dispatch の送るコマンド(classify_dispatch)が同じ口で積む——ファイル・変数・
+    標準入力の倒れ方を 2 か所に書くと、片方だけ外れる。引数の意味は classify と同じ。
+    """
+
+    def __init__(self, heredoc_bodies, live_substitution, ctx, live_variable):
+        self.heredoc_bodies, self.live_substitution, self.ctx, self.live_variable = (
+            heredoc_bodies, live_substitution, ctx, live_variable)
+        self.candidates, self.blocked = [], []
+        # live_substitution は真偽か、展開される置換の頭の並び(live_substitutions)。並びなら、値の途中の置換も見分ける
+        self.heads = live_substitution if isinstance(live_substitution, list) else []
+
+    def _file_failed(self, why):
+        """本文ファイルを読まなかった理由を blocked へ積む(理由ごとに直し方が違うので語を分ける)。"""
+        blocked = self.blocked
+        if why == "path":
+            blocked.append("本文ファイルのパスが決まらない")
+        elif why == "writer":
+            blocked.append("本文ファイルを同じコマンドの中で書き換えうる")
+        elif why == "notreg":
+            blocked.append("本文ファイルが通常のファイルでない")
+        elif why == "large":
+            blocked.append("本文ファイルが上限より大きい")
+        elif why == "utf8":
+            blocked.append("本文ファイルが UTF-8 でない")
+        elif why == "unreadable":
+            blocked.append("本文ファイルを読めない")
+        elif why == "expand":
+            blocked.append("区切りを引用しないヒアドキュメントの展開")
+        else:   # ctx の無い呼び手(destgate)
+            blocked.append("実ファイル指定")
+
+    def _read_file(self, value):
+        """本文ファイルの中身。読めなければ理由を blocked へ積んで None。"""
+        text, why = self.ctx.read(value) if self.ctx else (None, "noctx")
+        if text is None:
+            self._file_failed(why)
+        return text
+
+    def add(self, kind, value):
+        """本文旗 1 つ分を判定し、candidates(読ませる)か blocked(止める)へ必ず積む。
+
+        積まないのは「本文でないと確かめた」ときだけで、それは not_body で明示する。
+        main() は候補も blocked も無い状態を「投稿でない」と読んで allow するので、
+        積み忘れは取り損ねを黙って素通しにする——`--input -` でヒアドキュメントを
+        取り損ねた投稿が実際にこの形で allow に落ちていた(回帰テストは tests/run.sh)。
+        """
+        candidates, blocked = self.candidates, self.blocked
+        mark = len(candidates) + len(blocked)
+        not_body = False
+        if ANSI_C_MARK in value:
+            # $'…' の中身を開けなかった(\c・UTF-8 にならない字。shield_heredocs の _ansi_c)。字のままでは出る本文と違う
+            blocked.append("$'…' の引用を読めない")
+        elif kind == "json":
+            not_body = self._add_json(value)
+        elif kind == "text":
+            self._add_text(value)
+        elif kind == "file":
+            self._add_file(value)
+        if not not_body and len(candidates) + len(blocked) == mark:
+            # 引き金は 2 つ: 表に知らない種別が足された・分岐が倒れ先を書き忘れた。
+            blocked.append("本文旗の値を判定できない")
+
+    def _add_json(self, value):
+        """gh api --input の値。本文らしい長さの文字列を持たない JSON だった(本文でないと確かめた)なら真。"""
+        candidates, blocked = self.candidates, self.blocked
+        not_body = False
+        # gh api --input の中身は本文とは限らない(secrets の暗号値・設定の JSON 等)。
+        # 本文の位置(.body と review の comments[].body)の中身だけを読ませる。
+        if value in ("-", ""):
+            raws = self.heredoc_bodies
+            if any(isinstance(b, Expands) for b in raws):
+                self._file_failed("expand")
+                raws = []
+            elif not raws:
+                # パイプ・別プロセスからの stdin と、ヒアドキュメントを取り損ねた形は
+                # ここでは区別できない。兄弟の file 分岐と同じ向きに倒す。
+                blocked.append("別プロセスからの stdin 渡し")
+        else:
+            raws = [t for t in (self._read_file(value),) if t is not None]
+        for raw in raws:
+            body, why = json_bodies(raw)
+            if why == "json":
+                blocked.append("JSON として読めない --input")
+            elif why == "pos":
+                # 本文の位置の外に長い文字列がある。投稿本文なのか設定値なのか
+                # 判らないので、読み役へ送らず「検査できない」として止める。
+                blocked.append("JSON の本文の位置を特定できない")
+            elif body is not None:
+                candidates.append(body)
+            else:
+                not_body = True  # 本文らしい長さの文字列を持たない JSON
+        return not_body
+
+    def _add_text(self, value):
+        """本文の字を直に渡す旗(--body など)の値。"""
+        # 変数・コマンド置換は実行時まで中身が無い。変数だけは、同じコマンドの中の代入から
+        # 静的に解けるなら読む(ctx.var)。解けなければ検査できない。
+        # 引用されていない $(...) や `...` は shlex が演算子で割るので、値が "$" や
+        # "`cat" のような断片になって届く。断片かどうかは形だけでは決まらない
+        # (単一引用の中の ``` や $ は普通の文字)ので、生の文字列側の判定と併せて見る。
+        # 本文の一部だけが変数の形("See: $B")も同じ——字のまま読ませると、実際に出る本文と違う。
+        # 語の印(mark_words)が有れば、値の語の中で展開される $・` だけを見る。単一引用の中の $( や ` は字で、
+        # ほかの語の置換の頭とも、ほかの語の同じ名前の変数とも関わらない。印が無ければコマンド全体で見る(止める側)。
+        candidates, blocked = self.candidates, self.blocked
+        marked = getattr(value, "marked", None)
+        if marked is not None:
+            looks_sub = (value == "" or LIVE_TICK in marked or LIVE_DOLLAR + "(" in marked
+                         or marked.endswith(LIVE_DOLLAR))
+        else:
+            looks_sub = (value in ("$", "") or value.endswith("$")
+                         or value.startswith("`") or value.startswith("$(")
+                         or any(h in value for h in self.heads))
+        # 置換の形を変数より先に見る。変数を解けた値でも、同じ語の置換(`--body "Fixed `cat f` in $HOME"`)は実行時に中身が替わる
+        if self.live_substitution and looks_sub:
+            blocked.append("変数・コマンド置換渡し")
+        elif "$" in value and (self.live_variable or VAR_RE.match(value)):
+            got = self.ctx.var(value, marked) if self.ctx else None
+            if got is None:
+                blocked.append("変数・コマンド置換渡し")
+            else:
+                candidates.append(got)
+        else:
+            candidates.append(value)
+
+    def _add_file(self, value):
+        """本文をファイルで渡す旗(--body-file など)の値。- と @- は標準入力(ヒアドキュメント)。"""
+        candidates, blocked = self.candidates, self.blocked
+        if value in ("-", "@-"):
+            if any(isinstance(b, Expands) for b in self.heredoc_bodies):
+                self._file_failed("expand")
+            elif self.heredoc_bodies:
+                candidates.extend(self.heredoc_bodies)
+            else:
+                blocked.append("別プロセスからの stdin 渡し")
+        else:
+            text = self._read_file(value)
+            if text is not None:
+                candidates.append(text)
+
+    def field(self, typed, value):
+        """gh api の -f(typed が偽)・-F のフィールドの値 1 つを、本文の旗と同じ決まりで読む。graphql の query と、mutation の
+        本文の変数に使う。読めれば中身、読めなければ None(理由は blocked へ積む)。-F の @名前 はファイル、@- は標準入力。
+
+        前は値を字のまま使い、`-f b="$(cat f)"`・`-f b="$B"`・`-F b=@- <<EOF` の本文を字のまま読ませ、query が変数・置換・
+        @- のときは mutation でないと見て通していた。"""
+        candidates = self.candidates
+        mark, before = len(candidates), len(self.blocked)
+        if typed and value.startswith("@"):
+            self.add("file", "@-" if value == "@-" else value[1:])
+        else:
+            self.add("text", value)
+        got = candidates[mark:]
+        del candidates[mark:]
+        return None if len(self.blocked) > before else "\n".join(got)
+
+
+# graphql の mutation で本文を運ぶフィールド。`$body:`(変数の宣言)はフィールドではないので、直前の $ と語の字を除く
+GQL_BODY_FIELD_RE = re.compile(r"""(?<![\w$])(?:body|readme)\s*:\s*""")
+
+GQL_STRING_RE = re.compile(r'"""(.*?)"""|"((?:[^"\\]|\\.)*)"|\$([A-Za-z_]\w*)', re.S)
+
+
+def graphql_bodies(query, fields, field):
+    """mutation の本文のフィールドの値の列。値が決まらないフィールドが 1 つでも在れば None(止める)。
+
+    値はブロック文字列・文字列・変数($名前 は -f/-F の同じ名前のフィールド)。変数として使われなかった
+    body・…[body] のフィールド(input[body]= のように入れ物ごと渡す形)も本文として読む。フィールドの値は
+    field(BodySink.field。型付きか, 値)で、本文の旗と同じ決まりで読む。
+    """
+    texts, used = [], set()
+    for m in GQL_BODY_FIELD_RE.finditer(query):
+        v = GQL_STRING_RE.match(query, m.end())
+        if v is None:
+            return None   # 入れ物の変数・列挙など、文字列でない値
+        if v.group(1) is not None:
+            texts.append(v.group(1))
+        elif v.group(2) is not None:
+            try:
+                texts.append(json.loads('"%s"' % v.group(2)))
+            except ValueError:
+                texts.append(v.group(2))
+        else:
+            name = v.group(3)
+            if name not in fields:
+                return None
+            used.add(name)
+            texts.append(field(*fields[name]))
+    for key, value in fields.items():
+        if key not in used and (key == "body" or key.endswith("[body]")):
+            texts.append(field(*value))
+    if any(t is None for t in texts):
+        return None
+    return texts
+
+
+def json_bodies(raw):
+    """--input の JSON → (本文, 理由)。本文を持たないと確かめたら (None, None)。理由は json・pos。
+
+    本文の位置は .body と、review の行コメント comments[].body。.body だけを見ていた頃は、行コメントが
+    読まれずに出ていた(27 件。.body が空の review も在った)。読ませるのは 1 本にまとめた全部——
+    最長の 1 本だけを読ませる決まり(main)で行コメントが落ちないように。位置の外に長い文字列が残れば、
+    本文なのか設定値なのか判らないので止める。
+    """
+    try:
+        obj = json.loads(raw)
+    except ValueError:
+        return None, "json"
+    texts, rest = [], obj
+    if isinstance(obj, dict):
+        rest = dict(obj)
+        body = rest.pop("body", None)
+        if isinstance(body, str):
+            texts.append(body)
+        elif body is not None:
+            rest["body"] = body
+        comments = rest.pop("comments", None)
+        if isinstance(comments, list):
+            left = []
+            for c in comments:
+                if isinstance(c, dict) and isinstance(c.get("body"), str):
+                    c = dict(c)
+                    texts.append("[行コメント: %s]\n%s" % (c.get("path") or "?", c.pop("body")))
+                left.append(c)
+            rest["comments"] = left
+        elif comments is not None:
+            rest["comments"] = comments
+    if json_has_long_text(rest):
+        return None, "pos"
+    if not texts:
+        return None, None
+    return "\n\n".join(t for t in texts if t.strip()), None
+
+
+def json_has_long_text(obj, limit=200):
+    """JSON のどこかに本文らしい長さの文字列があるか(位置は問わない)。"""
+    if isinstance(obj, str):
+        return len(obj.strip()) >= limit
+    if isinstance(obj, dict):
+        return any(json_has_long_text(v, limit) for v in obj.values())
+    if isinstance(obj, list):
+        return any(json_has_long_text(v, limit) for v in obj)
+    return False
