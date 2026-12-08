@@ -5727,6 +5727,32 @@ assert "--sync a/x.py" not in got, got
 assert "c/x.py / a/x.py・b/x.py" in got and "--sync <直した 1 本>" in got, got
 print("SHARED_SPLIT_HINT_OK")
 PY
+# 印は ASCII の行 `shared-copy: <正本の path>`（語の直しで書き換わらない）。行の全体が印の形の行だけを数え（本文で触れた説明は
+# 数えない）、.md は frontmatter の中だけを見て、CRLF の手元でも読む。正本が無い・正本に自分を名指す印が無いは赤
+expect_output 0 "SHARED_MARK_OK" "写しの印が行の全体の ASCII の行だけで、正本が無い・正本に印が無いを赤にする" \
+    "$PY_BIN" - "$ROOT/scripts/shared-copies.py" "$WORK/shared-mark" <<'PY'
+import importlib.util, pathlib, sys
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8")
+spec = importlib.util.spec_from_file_location("shared_copies", sys.argv[1])
+sc = importlib.util.module_from_spec(spec); spec.loader.exec_module(sc)
+root = pathlib.Path(sys.argv[2]); root.mkdir(parents=True); sc.ROOT = root
+def put(name, body):
+    f = root / name; f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(body.encode()); return f
+assert sc.marked(put("a/x.py", '"""doc\nshared-copy: a/x.py\n"""\n')) == ["a/x.py"]
+assert sc.marked(put("b/x.py", "# shared-copy: a/x.py\r\nx = 1\r\n")) == ["a/x.py"]
+assert sc.marked(put("c/y.py", "# 印は `shared-copy: a/x.py` の形\n")) == []
+assert sc.marked(put("d/r.md", "---\nname: r\n# shared-copy: d/r.md\n---\n")) == ["d/r.md"]
+assert sc.marked(put("e/r.md", "---\nname: r\n---\nshared-copy: d/r.md\n")) == []
+ok = {"a/x.py": [root / "a/x.py", root / "b/x.py"]}
+assert sc.canon_problems(ok) == [], sc.canon_problems(ok)
+gone = sc.canon_problems({"z/x.py": [root / "b/x.py"]})
+assert len(gone) == 1 and "正本のファイルが無い" in gone[0], gone
+unmarked = sc.canon_problems({"c/y.py": [root / "b/x.py"]})
+assert len(unmarked) == 1 and "自分を名指す印が無い" in unmarked[0], unmarked
+print("SHARED_MARK_OK")
+PY
 # **リポジトリの文の、IT の定着語でない言い方の件数が、ファイルごとに基準どおりであること。** 見る口は scripts/terms.py の 1 本
 # （基準は scripts/terms-baseline.json）。--land のゲート（会社の形 .claude/company.toml の [land] の check）でも回すが、main は
 # GitHub で保護しておらず、--land を通さずに手で push する道もある（docs/releasing.md）ので、main に入った後の CI でも同じ口で見る
