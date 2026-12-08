@@ -86,7 +86,6 @@ class Opener(unittest.TestCase):
         self.assertEqual((waited, answers), (1, {"/p/1.html": []}))
         self.assertLess(clock.now - start, vscode.ACK_WAIT_SEC + 1)
 
-
     def test_waiting_goes_on_while_answers_keep_coming(self):
         # 返事が 1 件来るたびに待ちは延び、来なくなってから ACK_WAIT_SEC で返す（窓 2 個のうち 1 個だけが答える）
         clock = Clock()
