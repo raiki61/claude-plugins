@@ -32,7 +32,9 @@ import run_parts  # tests/run.sh を部品（tests/run/）まで置き換えた 
 
 
 def sibling_modules(entry):
-    """entry（Python のファイル）と、それが同じ置き場から直にか間接に import するファイルのパスの集合"""
+    """entry（Python のファイル）と、それが同じ置き場から直にか間接に import するファイルのパスの集合。
+    tests/run/80-repo-lint.sh の名前表の写しの検査（TABLE_COPIES_OK）も同じたどり方で正本を求める（台本に埋めた別のプロセスなので
+    ここを import できない。片方を直したらもう片方もそろえる）"""
     finder = modulefinder.ModuleFinder(path=[str(entry.parent)])
     finder.run_script(str(entry))
     files = {pathlib.Path(m.__file__).resolve() for m in finder.modules.values() if m.__file__}
