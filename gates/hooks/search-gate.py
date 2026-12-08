@@ -26,7 +26,9 @@ if・繰り返しの中の代入も、走ったときの値として解く。解
   searchgate_paths   起点の場所の決まり(広い場所 WIDE・パスを比べる形・起点の解き方・Hit)
   searchgate_text    コマンドの字の読み(置換の中身・引用したヒアドキュメントの本文を除く)
   searchgate_tools   探すツールごとの引数の読み(起点・前置を越えた走るコマンド・殻に渡す中身。粗選別の WORD_RE)
-  searchgate_scope   cd と変数の追い(layout と、coldread の BodyFiles に足す ScopeFlow)
+  searchgate_layout  単純コマンドごとの囲むブロックと区切り(layout)
+  searchgate_reach   cd の効果が後ろのコマンドに届くか・必ず走ったか(ScopeFlow の基底 CdReach)
+  searchgate_scope   cd と変数の追い(coldread の BodyFiles に足す ScopeFlow)
 このファイルに残すのは、入力の読み(main)・コマンドを単純コマンドに割って見る流れ(check_command・check_simple)・止め方(deny)。
 """
 import copy

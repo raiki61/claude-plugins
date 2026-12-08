@@ -53,13 +53,17 @@ depends_on = [
     "coldread_doc_read",
     "coldread_doc_record",
     "coldread_docs",
+    "coldread_postnotes",
+    "coldread_postround",
     "coldread_post",
+    "coldread_branchmarks",
     "coldread_branch",
     "searchgate_limits",
     "searchgate_paths",
     "searchgate_text",
     "searchgate_tools",
     "searchgate_scope",
+    "waitgate_flags",
     "waitgate_text",
 ]
 
@@ -248,6 +252,31 @@ depends_on = [
     "coldread_doc_record",
 ]
 
+# 投稿のゲートが書き手に返す文と、もう効かない逃げ道の印
+[[modules]]
+path = "coldread_postnotes"
+depends_on = [
+    "coldread_common",
+    "coldread_normalize",
+    "coldread_shell",
+    "coldread_heads",
+    "coldread_verdict",
+    "coldread_doc_state",
+]
+
+# 投稿のゲートの書き直しの回の記録と、読み手に読ませる本文の選び
+[[modules]]
+path = "coldread_postround"
+depends_on = [
+    "coldread_common",
+    "coldread_dispatch",
+    "coldread_classify",
+    "coldread_log",
+    "coldread_verdict",
+    "coldread_doc_state",
+    "coldread_postnotes",
+]
+
 # 投稿のゲートの本体（main）
 [[modules]]
 path = "coldread_post"
@@ -255,7 +284,6 @@ depends_on = [
     "coldread_common",
     "coldread_lex",
     "coldread_normalize",
-    "coldread_shell",
     "coldread_dispatch",
     "coldread_heads",
     "coldread_classify",
@@ -267,6 +295,21 @@ depends_on = [
     "coldread_reader",
     "coldread_doc_state",
     "coldread_doc_record",
+    "coldread_postnotes",
+    "coldread_postround",
+]
+
+# main に入れる前のゲートの判定の控えと問い直し
+[[modules]]
+path = "coldread_branchmarks"
+depends_on = [
+    "coldread_common",
+    "coldread_log",
+    "coldread_verdict",
+    "coldread_reader",
+    "coldread_doc_state",
+    "coldread_doc_excerpt",
+    "coldread_doc_read",
 ]
 
 # main に入れる前のゲート（branch-check）
@@ -282,6 +325,7 @@ depends_on = [
     "coldread_doc_excerpt",
     "coldread_doc_pick",
     "coldread_doc_read",
+    "coldread_branchmarks",
 ]
 
 # ---- search-gate.py の部品。並びは読む向きの順で、後ろの物は前の物だけを読む。coldread の部品は import せず、入口が
@@ -307,14 +351,49 @@ depends_on = ["searchgate_limits"]
 path = "searchgate_tools"
 depends_on = ["searchgate_limits"]
 
+# 単純コマンドごとの囲むブロックと区切り(layout)
+[[modules]]
+path = "searchgate_layout"
+depends_on = []
+
+# cd の効果が後ろのコマンドに届くか・必ず走ったか(ScopeFlow の基底 CdReach)
+[[modules]]
+path = "searchgate_reach"
+depends_on = ["searchgate_layout"]
+
 # cd と変数の追い(coldread の BodyFiles に足す ScopeFlow)
 [[modules]]
 path = "searchgate_scope"
-depends_on = ["searchgate_limits", "searchgate_paths"]
+depends_on = ["searchgate_limits", "searchgate_paths", "searchgate_layout", "searchgate_reach"]
 
 # ---- wait-gate.py の部品 ----
 
-# 字の読み(シェルが走らせる所だけを取り出す。迷う所は旗で読み方を選び、read_both_ways が読み直す)
+# 読み方の迷う所の旗と、旗を替えて読み直す read_both_ways
+[[modules]]
+path = "waitgate_flags"
+depends_on = []
+
+# 引用符・括弧・バッククォート・ヒアドキュメントの閉じの位置
+[[modules]]
+path = "waitgate_ends"
+depends_on = ["waitgate_flags"]
+
+# コメントの始まりの # の見分け(comment_at・hash_kinds)
+[[modules]]
+path = "waitgate_hash"
+depends_on = ["waitgate_flags", "waitgate_ends"]
+
+# 中身をシェルが走らせる形の見分け(bash -c・eval・bash <<EOF)
+[[modules]]
+path = "waitgate_shells"
+depends_on = []
+
+# ヒアドキュメントの中身を外す(drop_heredoc_bodies)
+[[modules]]
+path = "waitgate_heredoc"
+depends_on = ["waitgate_ends", "waitgate_hash", "waitgate_shells"]
+
+# 字の読みの口(シェルが走らせる所だけを取り出す executed_text。迷う所は waitgate_flags の旗で読み方を選ぶ)
 [[modules]]
 path = "waitgate_text"
-depends_on = []
+depends_on = ["waitgate_ends", "waitgate_hash", "waitgate_shells", "waitgate_heredoc"]

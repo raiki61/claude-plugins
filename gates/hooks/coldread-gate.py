@@ -133,7 +133,10 @@ reader-usage.jsonl〔READER_LOG。中身は gates/README.md〕・期限の注記
   coldread_doc_read     文書 1 本の読み(依頼文・読み手の起動・指摘の文の形・手で読ませるコマンド)
   coldread_doc_record   書いた文書の記録(docs-record)
   coldread_docs         書いた役の終わりの読みと知らせ(docs-check)
+  coldread_postnotes    投稿のゲートが書き手に返す文(止めた理由の見出しと直し方・持ち主への案内)と、もう効かない逃げ道の印
+  coldread_postround    投稿のゲートの書き直しの回の記録(本文の指紋)と、読み手に読ませる本文の選び
   coldread_post         投稿のゲートの本体(main)
+  coldread_branchmarks  main に入れる前のゲートの判定の控えと問い直し(メインブランチの版との比べ・前の回の詰まり)
   coldread_branch       main に入れる前のゲート(branch-check)
 """
 import json
@@ -159,8 +162,8 @@ _PART_NAMES = ("coldread_common", "coldread_lex", "coldread_subst", "coldread_sh
                "coldread_classify", "coldread_screen", "coldread_bodyenv", "coldread_bodywriters", "coldread_bodyfiles",
                "coldread_body", "coldread_log", "coldread_verdict", "coldread_reader", "coldread_doc_state",
                "coldread_doc_writes", "coldread_doc_base", "coldread_doc_excerpt", "coldread_doc_pick",
-               "coldread_doc_queue", "coldread_doc_read", "coldread_doc_record", "coldread_docs", "coldread_post",
-               "coldread_branch")
+               "coldread_doc_queue", "coldread_doc_read", "coldread_doc_record", "coldread_docs", "coldread_postnotes",
+               "coldread_postround", "coldread_post", "coldread_branchmarks", "coldread_branch")
 for _name in _PART_NAMES:
     sys.modules.pop(_name, None)
 del _name
@@ -193,15 +196,18 @@ import coldread_doc_queue  # noqa: E402
 import coldread_doc_read  # noqa: E402
 import coldread_doc_record  # noqa: E402
 import coldread_docs  # noqa: E402
+import coldread_postnotes  # noqa: E402
+import coldread_postround  # noqa: E402
 import coldread_post  # noqa: E402
+import coldread_branchmarks  # noqa: E402
 import coldread_branch  # noqa: E402
 
 _PARTS = (coldread_common, coldread_lex, coldread_subst, coldread_shield, coldread_normalize, coldread_shell,
           coldread_dispatch, coldread_heads, coldread_values, coldread_ghargs, coldread_classify, coldread_screen,
           coldread_bodyenv, coldread_bodywriters, coldread_bodyfiles, coldread_body, coldread_log, coldread_verdict,
           coldread_reader, coldread_doc_state, coldread_doc_writes, coldread_doc_base, coldread_doc_excerpt,
-          coldread_doc_pick, coldread_doc_queue, coldread_doc_read, coldread_doc_record, coldread_docs, coldread_post,
-          coldread_branch)
+          coldread_doc_pick, coldread_doc_queue, coldread_doc_read, coldread_doc_record, coldread_docs, coldread_postnotes,
+          coldread_postround, coldread_post, coldread_branchmarks, coldread_branch)
 
 # 1 本のファイルだった頃の名前を、この入口からも全部引けるようにする。隣のフック(gate_shell.load_coldread)と試験は、
 # この入口を読み込んで cr.log_line・g.KINDS のように名前で引く。
