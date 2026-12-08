@@ -349,7 +349,7 @@ class Frame(unittest.TestCase):
         frames = [t for p, t in capped[:-1] if p == "| "]
         self.assertEqual(len(frames), len(capped) - 2)              # 枠の行の他は飛び先 1 行だけ
         self.assertEqual(frames[0], "def f():")                      # 上限に収まる分は関数まるごと
-        self.assertIn("残り 1 枠 6 行", capped[-1][1])                  # 申告の数字は残りの枠と行数
+        self.assertIn("残り 1 コードブロック 6 行", capped[-1][1])                  # 申告の数字は残りの枠と行数
 
     def test_long_function_folds_unchanged_runs_and_caps_old_lines(self):
         body = [" line%d" % i for i in range(120)] + ["-o", "+n"] + [" tail%d" % i for i in range(120)]
@@ -390,10 +390,10 @@ class Jumps(unittest.TestCase):
         blocks = self.fr["src/a.py"]["blocks"]
         framed = [t for p, t in rows if p == "| " and "┅" not in t]
         self.assertEqual(framed, blocks[0] + blocks[1])                  # 枠の行は block そのまま
-        self.assertEqual([t for p, t in rows if p == ""], ["飛び先 src/a.py:1", "飛び先 src/a.py:42"])
-        self.assertEqual(rows[0], ("", "飛び先 src/a.py:1"))
+        self.assertEqual([t for p, t in rows if p == ""], ["ジャンプ先 src/a.py:1", "ジャンプ先 src/a.py:42"])
+        self.assertEqual(rows[0], ("", "ジャンプ先 src/a.py:1"))
         self.assertEqual(rows[1], ("| ", "def f():"))
-        i = rows.index(("", "飛び先 src/a.py:42"))
+        i = rows.index(("", "ジャンプ先 src/a.py:42"))
         self.assertTrue(rows[i - 1][1].startswith("# ┅┅┅ 30 行省略"))   # 点線の帯の後ろ・枠の前
         self.assertEqual(rows[i + 1], ("| ", "def h():"))
         self.assertEqual(changeframe.frame_lines("src/a.py", self.fr["src/a.py"], cap=None),
@@ -401,28 +401,28 @@ class Jumps(unittest.TestCase):
 
     def test_cap_keeps_jump_before_the_first_block_only(self):
         capped = changeframe.join_frames("src/a.py", self.fr["src/a.py"], cap=15)
-        self.assertEqual(capped[0], ("", "飛び先 src/a.py:1"))
-        self.assertEqual(sum(1 for _, t in capped if t.startswith("飛び先 ")), 1)  # 止めた枠の飛び先は出ない
+        self.assertEqual(capped[0], ("", "ジャンプ先 src/a.py:1"))
+        self.assertEqual(sum(1 for _, t in capped if t.startswith("ジャンプ先 ")), 1)  # 止めた枠の飛び先は出ない
         self.assertIn("--frame src/a.py", capped[-1][1])
 
     def test_cap_also_applies_to_the_first_block(self):
         """先頭の枠だけ素通しすると、file 全体が 1 つの hunk になる書き換え（散文でよく起きる）が
         上限ゼロで全部出る。出さずに「残り N 枠 M 行は --frame」と申告する。"""
         capped = changeframe.join_frames("src/a.py", self.fr["src/a.py"], cap=5)
-        self.assertEqual(capped, [("", "（残り 2 枠 21 行は --frame src/a.py で全部出る）")])
+        self.assertEqual(capped, [("", "（残り 2 コードブロック 21 行は --frame src/a.py で全部出る）")])
 
     def test_new_file_jumps_to_its_first_line(self):
         """新規は全行が追加で帯が何も伝えないが、開く場所は要る——飛び先は 1 行目。"""
         new = self.fr["docs/new.md"]
         self.assertEqual(new["starts"], [1])
         rows = changeframe.join_frames("docs/new.md", new, cap=None)
-        self.assertEqual(rows, [("", "飛び先 docs/new.md:1"), ("| ", "# t"), ("| ", "body")])
+        self.assertEqual(rows, [("", "ジャンプ先 docs/new.md:1"), ("| ", "# t"), ("| ", "body")])
 
     def test_head_and_outline_starts_with_the_jump(self):
         """新規 file の材料（先頭と骨組み）にも同じ飛び先を置く——地図の「新規ファイルの先頭と骨組み」と
         /what-am-i-doing の未追跡 file は、枠でなくこちらを通る。"""
         rows = fileoutline.head_and_outline("src/n.py", ['"""new one"""', "def g():", "    return 1"])
-        self.assertEqual(rows[0], ("", "飛び先 src/n.py:1"))
+        self.assertEqual(rows[0], ("", "ジャンプ先 src/n.py:1"))
 
     def test_deleted_file_has_no_jump_line(self):
         """file ごと削除の hunk は新側が 0 行（+0,0）。head に開く行が無いので飛び先は置かない（置くと
@@ -686,7 +686,7 @@ class Prose(unittest.TestCase):
             "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n"
             "@@ -10,3 +10,4 @@\n # 見出し\n+足した行\n 本文\n 末尾\n")["README.md"]
         rows = changeframe.join_frames("README.md", info)
-        self.assertEqual(rows[0], ("", "飛び先 README.md:10"))
+        self.assertEqual(rows[0], ("", "ジャンプ先 README.md:10"))
         self.assertIn("<!-- ┏━━ 追加 ", rows[2][1])          # 帯は md のコメント記法で入る
         self.assertIn(("| ", "足した行"), rows)
 

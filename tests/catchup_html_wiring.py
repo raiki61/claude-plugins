@@ -20,7 +20,7 @@ class PageItemTest(unittest.TestCase):
         anchor, kind = cu.catchup_events.find_anchor(ev, node, ME)
         return cu.catchup_page.page_item(node, "o", "r", ME, ev, refs, unlinked, anchor, kind, cu.collect_caps(node), full=False,
                             stacked=(), since=None, with_map=False, with_threads=with_threads, ci=ci,
-                            read_lines=lambda p: [f"l{i}" for i in range(1, 30)], local_text="ブランチ: 移った")
+                            read_lines=lambda p: [f"l{i}" for i in range(1, 30)], local_text="ブランチ: 切り替えた")
 
     def test_turn_status_threads_and_unseen(self):
         page = self.build(pr_node(), ci=([{"name": "test", "url": "x", "log": ["##[error]boom"], "note": ""}], 0))
@@ -35,7 +35,7 @@ class PageItemTest(unittest.TestCase):
         self.assertIn("@@ -7,10 +7,10 @@", th["excerpt"])  # 差分が無いので head の前後の行
         self.assertIsNone(th["changed"])  # 私の痕跡の基準が無ければ「変わったか」は分からない
         self.assertEqual(page["ci"][0]["name"], "test")
-        self.assertEqual(page["local"], "ブランチ: 移った")
+        self.assertEqual(page["local"], "ブランチ: 切り替えた")
         self.assertIn("GitHub の外（チャット・口頭・メール）でのやり取り", page["unseen"])
         self.assertEqual([e["who"] for e in page["events"]], ["hanako"])
         json.dumps(page)  # JSON に書ける（datetime を持ち込まない）
@@ -66,9 +66,9 @@ class PageItemTest(unittest.TestCase):
         self.assertEqual([(order, label["text"], label["severe"]) for order, label in got], [
             ("mine-first", "持ち主の側の taro が最後に返している（相手のターン）", False),
             ("mine-first", "hanako, jiro が返すターン（相手のターン）", False),
-            ("theirs-first", "私が最後に発言している（相手のターン）", False),
-            ("theirs-first", "私は入っていない（他の人同士の会話）", False),
-            ("mine-first", "私が返すターン", True)])
+            ("theirs-first", "自分が最後に発言している（相手のターン）", False),
+            ("theirs-first", "自分は入っていない（他の人同士の会話）", False),
+            ("mine-first", "自分が返すターン", True)])
         # スレッドを描く関数がこの 2 つを使う（配線）
         th = page_js.body(tpl, "thread")
         for want in ("CALC.threadOrder(th)", "CALC.threadTurnLabel(th)"):
@@ -83,7 +83,7 @@ class PageItemTest(unittest.TestCase):
         keys = lambda page: [s["key"] for s in page["status"]]  # noqa: E731
         reviewed = self.build(pr_node(latestReviews=rev, requestEvents=asked, **mine))
         self.assertEqual(reviewed["head"]["turn"]["kind"], "mine")
-        self.assertIn("作者以外の人のレビューが付き、依頼は残っていない（再依頼か指摘対応は私）", reviewed["head"]["turn"]["reasons"])
+        self.assertIn("作者以外の人のレビューが付き、依頼は残っていない（再依頼か指摘対応は自分）", reviewed["head"]["turn"]["reasons"])
         self.assertNotIn("suggested", keys(reviewed))
         self.assertIn("suggested", keys(self.build(pr_node(**mine))))
         handed = self.build(pr_node(assignees=conn([user("rev")]), **mine))

@@ -247,7 +247,7 @@ fi
 # /catchup は 2026-10-15 から HTML のページを機械が描き、AI はフィールドの JSON だけを書く。端末の枠（飛び先・言語名）と絵の検査を
 # 使うのは /what-am-i-doing だけになったので、その語は /what-am-i-doing のコマンドの本文と README に。/catchup の側は、AI が材料から
 # 読む語（取り込み先など）と、描く口（--render・ATTENTION_CATCHUP_OPEN）をコマンドの本文・README・仕様書が同じ綴りで持つ
-expect_output 0 "DOC_WORDS_OK" "コマンドの本文 2 本と README と仕様書が、機械の出力行の語（/what-am-i-doing の飛び先・言語名・figure-check.py、/catchup の取り込み先・上に積む・依頼先の候補・私の痕跡以降に変わった file・--render・ATTENTION_CATCHUP_OPEN）を同じ綴りで持つ（綴り違いは AI が探せない）" \
+expect_output 0 "DOC_WORDS_OK" "コマンドの本文 2 本と README と仕様書が、機械の出力行の語（/what-am-i-doing のジャンプ先・言語名・figure-check.py、/catchup の取り込み先・上に積む・依頼先の候補・自分の痕跡以降に変わった file・--render・ATTENTION_CATCHUP_OPEN）を同じ綴りで持つ（綴り違いは AI が探せない）" \
     "$PY_BIN" - "$ROOT" <<'PY'
 import sys, pathlib, ast, re, importlib.util
 for _s in (sys.stdout, sys.stderr):
@@ -284,8 +284,8 @@ lang = fl.lang_tag("a.py").replace(fl.fence_lang("a.py"), "X")   # 枠の見出�
 assert lang != fl.lang_tag("a.py") and "X" in lang, lang
 open_env = re.search(r'^OPEN_ENV = "([^"]+)"', (root / "attention/scripts/lib/vscode_view.py").read_text(encoding="utf-8"), re.M).group(1)
 assert (root / "attention/scripts/figure-check.py").is_file()
-for word, files in [(spoken("飛び先", CF), frames), ("figure-check.py", frames), (lang, frames), (spoken("取り込み先", CU), others),
-                    (spoken("上に積む", CU), others), (spoken("依頼先の候補", CU), others), (spoken("私の痕跡以降に変わった file", CU), others),
+for word, files in [(spoken("ジャンプ先", CF), frames), ("figure-check.py", frames), (lang, frames), (spoken("取り込み先", CU), others),
+                    (spoken("上に積む", CU), others), (spoken("依頼先の候補", CU), others), (spoken("自分の痕跡以降に変わった file", CU), others),
                     (spoken("--render", CU), others), (open_env, others)]:
     for f in files:
         assert word in docs[f], f"{f}: 「{word}」が無い"

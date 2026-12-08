@@ -410,7 +410,7 @@ def _local_text(local, on_branch, num, pr_head, is_pr):
         return ""
     return catchup_local.render_local(
         num if local == "branch" else None,
-        "this で呼んだので出す" if local else "--switch でこの件のブランチに居るので出す",
+        "this で呼んだので出す" if local else "--switch でこの件のブランチをチェックアウトしているので出す",
         pr_head=pr_head, derived_kind="PR" if is_pr else "issue")
 
 

@@ -707,7 +707,7 @@ const CALC = {
   eventRows(groups, cap) {
     const day = s => String(s || "").replace(/^(\d{2})-(\d{2}) /, "$1/$2 ");
     const rows = groups.slice(-cap).map(g => ({ when: g.first === g.last ? day(g.first) : `${day(g.first)}–${day(g.last).slice(-5)}`,
-      who: g.who, label: g.label, me: g.who === "私" }));
+      who: g.who, label: g.label, me: g.who === "自分" }));
     return { rows, cut: groups.length - rows.length };
   },
   // スレッドの発言の並び。発言は GitHub と同じく古い順。私が返すターンか、持ち主の側の人が最後に返しているか、
@@ -715,10 +715,10 @@ const CALC = {
   threadOrder(th) { return th.my_turn || th.side_last || (th.owes && th.owes.length) ? "mine-first" : "theirs-first"; },
   // スレッドの見出しのターンの印。端末の thread_where と同じ言葉。severe は私が返すターン（赤の印）
   threadTurnLabel(th) {
-    if (th.my_turn) return { text: "私が返すターン", severe: true };
+    if (th.my_turn) return { text: "自分が返すターン", severe: true };
     return { text: th.side_last ? `持ち主の側の ${th.side_last} が最後に返している（相手のターン）`
       : th.owes && th.owes.length ? `${th.owes.join(", ")} が返すターン（相手のターン）`
-      : th.mine ? "私が最後に発言している（相手のターン）" : "私は入っていない（他の人同士の会話）", severe: false };
+      : th.mine ? "自分が最後に発言している（相手のターン）" : "自分は入っていない（他の人同士の会話）", severe: false };
   },
 };
 </script>
@@ -824,8 +824,8 @@ const pathEl = (path, line) => {
   return el("span", { class: "path", title: path }, el("span", { class: "dir" }, path.slice(0, i + 1)), el("b", {}, path.slice(i + 1)), line ? `:${line}` : "");
 };
 const avatarColor = name => { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 45% 45%)`; };
-const avatar = name => el("span", { class: "avatar", style: `background:${name === "私" ? "var(--bgColor-severe-emphasis)" : avatarColor(name)}`, "aria-hidden": "true" },
-  name === "私" ? "私" : name.replace(/[^0-9A-Za-z]/g, "").slice(0, 2).toUpperCase() || "?");
+const avatar = name => el("span", { class: "avatar", style: `background:${name === "自分" ? "var(--bgColor-severe-emphasis)" : avatarColor(name)}`, "aria-hidden": "true" },
+  name === "自分" ? "自分" : name.replace(/[^0-9A-Za-z]/g, "").slice(0, 2).toUpperCase() || "?");
 const section = (id, title, sub, ...kids) => el("section", { class: "sec", id },
   el("div", { class: "sec-head" }, el("h2", {}, title), sub ? el("span", { class: "sub" }, sub) : null), ...kids);
 // 前回から・止めているもの: 1 項 1 事実の並びは箇条で、1 つの文字列は段落で描く
@@ -1515,8 +1515,8 @@ function thread(th, i) {
     box.append(ex);
   }
   // 発言は GitHub と同じく古い順。私が先か後かは CALC.threadOrder
-  const mineEl = th.mine && th.mine.quote ? el("div", { class: "comment" }, avatar("私"),
-    el("div", {}, el("div", { class: "c-head" }, el("b", {}, "私"), ` · ${th.mine.when}（冒頭だけ）`), body(th.mine.quote, "c-body clamp"))) : null;
+  const mineEl = th.mine && th.mine.quote ? el("div", { class: "comment" }, avatar("自分"),
+    el("div", {}, el("div", { class: "c-head" }, el("b", {}, "自分"), ` · ${th.mine.when}（冒頭だけ）`), body(th.mine.quote, "c-body clamp"))) : null;
   const theirEl = th.quote ? el("div", { class: "comment" }, avatar(th.who || "?"),
     el("div", {}, el("div", { class: "c-head" }, el("b", {}, th.who), ` · ${th.when}`), body(th.quote))) : null;
   box.append(...(CALC.threadOrder(th) === "mine-first" ? [mineEl, theirEl] : [theirEl, mineEl]).filter(Boolean));
@@ -1529,7 +1529,7 @@ function thread(th, i) {
 }
 if ((M.threads || []).length) {
   const mineN = M.threads.filter(t => t.my_turn).length;
-  app.append(section("threads", "指摘", `${M.threads.length} 件${mineN ? ` · うち ${mineN} 件が私の返すターン` : ""}`, M.threads.map(thread)));
+  app.append(section("threads", "指摘", `${M.threads.length} 件${mineN ? ` · うち ${mineN} 件が自分の返すターン` : ""}`, M.threads.map(thread)));
 }
 
 // ── 5 分: CI（落ちたチェックごとに、失敗した step のログの末尾） ──

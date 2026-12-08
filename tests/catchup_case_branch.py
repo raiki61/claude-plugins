@@ -112,7 +112,7 @@ def _stacked():
         "newest_first": many.index("#1595") < many.index("#1590") < many.index("#1585"),
         "cap": "#1580" not in many and "  （そのブランチの PR は他に 6 件。fork の分も含む。gh pr list --head feat/x --state all で見る）" in many,
         "mine": "  そのブランチの PR: #1585 merged・承認・要修正の判定なし（reviewDecision なし——まだ誰もレビューして"
-                "いないか、承認の規則がない base。後者では承認しても付かない）・作者 私" in many,
+                "いないか、承認の規則がない base。後者では承認しても付かない）・作者 自分" in many,
         "forks_only": "  そのブランチの PR: 新しい 1 件は fork の同名のブランチの分（全 748 件。gh pr list --head feat/x --state all で見る）" in forks,
         "no_section_without": "## つながっている先" not in render(node),
     }
@@ -149,13 +149,13 @@ def _suggested():
         {"assignees": conn([user("rev")])})]
     received = render(pr(author=user("other"), assignees=conn([user(ME)]), suggestedReviewers=sugg))
     want = {
-        "line": "  依頼先の候補（GitHub の提案。決めるのは私）: enj（この PR に発言あり）、"
+        "line": "  依頼先の候補（GitHub の提案。決めるのは自分）: enj（この PR に発言あり）、"
                 "pmengelbert（変更 file の commit 者）、both（発言あり・commit 者）、plain" in out,
-        "reason": "レビュー依頼が誰にも出ていない（依頼先を決めるのは私）" in out,
+        "reason": "レビュー依頼が誰にも出ていない（依頼先を決めるのは自分）" in out,
         "empty": "  依頼先の候補（GitHub の提案）: なし" in empty,
         # 依頼あり・下書き・要修正・承認済み・他人の PR・依頼後のレビュー・作者以外だけの担当では、理由の行も候補の行も出ない
-        "hidden": all("依頼先の候補" not in h and "依頼先を決めるのは私" not in h for h in hidden),
-        "received": "  依頼先の候補（GitHub の提案。決めるのは私）: enj" in received,
+        "hidden": all("依頼先の候補" not in h and "依頼先を決めるのは自分" not in h for h in hidden),
+        "received": "  依頼先の候補（GitHub の提案。決めるのは自分）: enj" in received,
     }
     return verdict("SUGGESTED", want, out)
 
@@ -186,10 +186,10 @@ def _legacy(node):
 
 
 def _formal_requests_and_reviews(s):
-    s.reason = "レビュー依頼が誰にも出ていない（依頼先を決めるのは私）"
-    s.rereq = "作者以外の人のレビューが付き、依頼は残っていない（再依頼か指摘対応は私）"
-    s.norec = "作者以外の人のレビューが付いた。人宛のレビュー依頼を出した記録はない（依頼先を決めるか指摘対応は私）"
-    s.merge = "承認済みで依頼も残っていない（マージは私）"
+    s.reason = "レビュー依頼が誰にも出ていない（依頼先を決めるのは自分）"
+    s.rereq = "作者以外の人のレビューが付き、依頼は残っていない（再依頼か指摘対応は自分）"
+    s.norec = "作者以外の人のレビューが付いた。人宛のレビュー依頼を出した記録はない（依頼先を決めるか指摘対応は自分）"
+    s.merge = "承認済みで依頼も残っていない（マージは自分）"
     s.person_ev = review_requested(T1, ME, "rev")
     s.asked = conn([s.person_ev])
     s.rev = conn([review(T1, "rev")])
@@ -253,7 +253,7 @@ def _formal_team_window_and_changes(s):
     s.cap_line = f"  - レビュー依頼の出来事の古い方（新しい {s.window} 件で窓が埋まり、それより前が有りうる。"
     s.note = "前に人へ依頼していれば"
     s.cand = "  依頼先の候補（GitHub の提案"
-    s.fix = "要修正が付いている（指摘対応は私）"
+    s.fix = "要修正が付いている（指摘対応は自分）"
     s.rerequested = _changes(["rev"], "rev")
     s.partly = [_changes(["rev"], "rev", "rev2"), _changes([], "rev"),
               _mine(reviewDecision="CHANGES_REQUESTED", reviewRequests=conn([{"requestedReviewer": s.team}]),
@@ -332,7 +332,7 @@ def _formal_want_requests(s):
         "mixed_events": all(s.rereq in h and s.norec not in h and "依頼先の候補" not in h for h in s.mixed_reviewed)
         and all("○ 待ち — 担当 rev 待ち" in h and "依頼先の候補" not in h for h in s.mixed_assigned),
         "null_is_rereq": s.rereq in s.approved_on_null and s.merge not in s.approved_on_null
-        and "要修正が付いている（指摘対応は私）" not in s.approved_on_null
+        and "要修正が付いている（指摘対応は自分）" not in s.approved_on_null
         and "  承認: 承認・要修正の判定なし" in s.approved_on_null,
         "bot_left_merge": s.merge in s.bot_left,
         # 材料は手組みなので、判定が読むフィールドを QUERY が取っているかは字面で確かめる
@@ -351,12 +351,12 @@ def _formal_want_requests(s):
         and all("人ごとの意見の残り" not in h for h in s.partly[:-1] + [s.rerequested]),
         "not_people": all(s.reason in h and s.cand in h and "○ 待ち" not in h for h in s.not_people),
         "handed_red": "○ 待ち — 担当 rev 待ち" in s.handed_red and "CI 赤は" not in s.handed_red,
-        "received_red": "CI 赤は担当（私）しか外せない" in s.received_red and "私が担当（assignee）" not in s.received_red,
+        "received_red": "CI 赤は担当（自分）しか外せない" in s.received_red and "自分が担当（assignee）" not in s.received_red,
         "received_asking": "○ 待ち — レビュー待ち: carol" in s.received_asking
-        and "私が担当（assignee）" not in s.received_asking,
+        and "自分が担当（assignee）" not in s.received_asking,
         "received_unasked": f"● 自分の番 — {s.reason}" in s.received_unasked and s.cand in s.received_unasked
-        and "私が担当（assignee）" not in s.received_unasked,
-        "received_before": all(f"● 自分の番 — {s.reason}" in h and s.cand in h and "私が担当（assignee）" not in h
+        and "自分が担当（assignee）" not in s.received_unasked,
+        "received_before": all(f"● 自分の番 — {s.reason}" in h and s.cand in h and "自分が担当（assignee）" not in h
                                for h in s.received_before)
         and f"● 自分の番 — {s.norec}" in s.received_reviewed and s.cand in s.received_reviewed,
         "handed_before": all("○ 待ち — 担当 rev 待ち" in h and "● 自分の番" not in h and s.cand not in h
@@ -367,17 +367,17 @@ def _formal_want_requests(s):
 def _formal_want_received_and_legacy(s):
     return {
         "received_draft_conflict": all(r in s.received_draft_conflict
-                                       for r in ("● 自分の番", "下書きのまま（渡すのは私）", "衝突の解消は担当（私）"))
+                                       for r in ("● 自分の番", "下書きのまま（渡すのは自分）", "コンフリクトの解消は担当（自分）"))
         and "○ 待ち — 担当 rev 待ち" in s.handed_draft_conflict
-        and all(r not in s.handed_draft_conflict for r in ("下書きのまま（渡すのは私）", "衝突の解消は")),
+        and all(r not in s.handed_draft_conflict for r in ("下書きのまま（渡すのは自分）", "コンフリクトの解消は")),
         "received_changes": f"● 自分の番 — {s.fix}" in s.received_changes,
         "received_merge": f"● 自分の番 — {s.merge}" in s.received_merge,
         "two_assignees": all("○ 待ち — 担当 bob, carol 待ち" in h for h in s.two_assignees)
         and f"● 自分の番 — {s.reason}" in s.two_with_me[0] and s.cand in s.two_with_me[0]
-        and "CI 赤は担当（私）しか外せない" in s.two_with_me[1],
+        and "CI 赤は担当（自分）しか外せない" in s.two_with_me[1],
         "deleted_author": all("○ 待ち — 作者 （不明） 待ち" in h for h in s.deleted_author)
         and f"● 自分の番 — {s.reason}" in s.deleted_handed and f"● 自分の番 — {s.norec}" in s.deleted_reviewed,
-        "co_assignee": "● 自分の番 — 私が担当（assignee）" in s.co_assignee,
+        "co_assignee": "● 自分の番 — 自分が担当（assignee）" in s.co_assignee,
         "issue_waits": "○ 待ち — 担当 bob 待ち" in s.issue_waits[0] and "○ 待ち — 担当 bob 待ち" in s.issue_waits[1]
         and "○ 待ち — 起票者 alice 待ち" in s.issue_waits[2] and "○ 待ち — 起票者 alice 待ち" in s.issue_waits[3]
         and "○ 待ち — 待っている相手は記録にない" in s.issue_waits[4],
@@ -386,7 +386,7 @@ def _formal_want_received_and_legacy(s):
         "before_red": "○ 待ち — 担当 rev 待ち" in s.before_red and all(
             r not in s.before_red for r in (s.reason, s.cand, "CI 赤は")),
         "legacy": "○ 待ち — 担当 copilot 待ち" in s.legacy_handed and s.cand not in s.legacy_handed
-        and "CI 赤は作者（私）しか外せない" in s.legacy_red
+        and "CI 赤は作者（自分）しか外せない" in s.legacy_red
         and "○ 待ち — 担当 bob 待ち" in s.legacy_third and "○ 待ち — 作者 alice 待ち" in s.legacy_third_red
         and all(s.kinds_line in h for h in (s.legacy_handed, s.legacy_red, s.legacy_third))
         and all(s.kinds_line not in h for h in [s.legacy_issue, s.handed_red] + s.legacy_unassigned),
@@ -414,7 +414,7 @@ def _formal_want_window_cut(s):
         and all(s.cap_line in h and s.note not in h for h in (s.cut_assigned, s.cut_received))
         and all(s.cap_line in h and s.note not in h for h in (s.cut_asked, s.cut_others, s.full_window))
         and s.rereq in s.cut_asked,
-        "thread_turn": "未解決スレッド 1 件で相手が返している（私が返すターン）" in s.thread_turn,
+        "thread_turn": "未解決スレッド 1 件で相手が返している（自分が返すターン）" in s.thread_turn,
     }
 
 

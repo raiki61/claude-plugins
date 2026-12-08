@@ -10,12 +10,12 @@ CU_CASE="$ROOT/tests/catchup-case.py"
 
 expect_output 0 "レビュー結果です。block が 1 件あります" \
     "catchup: 自分の最後の発言が「私が最後にしたこと」になる" "$PY_BIN" "$CU_CASE" mine
-expect_output 0 "私宛の依頼が来ていて、その後に私は発言していない" \
+expect_output 0 "自分宛の依頼が来ていて、その後に自分は発言していない" \
     "catchup: 依頼ボタンも未解決スレッドも無い名指しの依頼をターンとして拾う" \
     "$PY_BIN" "$CU_CASE" mine
 expect_output 0 "人にしか判断できない 3 点" \
     "catchup: 依頼が「渡された時点」より前でも拾う" "$PY_BIN" "$CU_CASE" ask-before-handover
-expect_output 0 "で私に渡された" \
+expect_output 0 "で自分に渡された" \
     "catchup: 未発言の件はそう言う（作成時に落とさず、渡された時点を出す）" \
     "$PY_BIN" "$CU_CASE" ask-before-handover
 expect_output 0 "レビュアー · ● 自分の番" \
@@ -27,7 +27,7 @@ expect_output 0 "未参加 · ○ 待ち — レビュー待ち: someone" \
     "catchup: 依頼も担当も発言も無ければ「私の番」ではなく、立場は未参加" "$PY_BIN" "$CU_CASE" waiting
 expect_output 0 "実装者（作者） · ● 自分の番" \
     "catchup: 作者なら立場は実装者" "$PY_BIN" "$CU_CASE" ci-unknown-conclusion
-expect_output 0 "    - CI 赤は作者（私）しか外せない" \
+expect_output 0 "    - CI 赤は作者（自分）しか外せない" \
     "catchup: 知らない conclusion は赤に倒す。理由が複数なら箇条書き" \
     "$PY_BIN" "$CU_CASE" ci-unknown-conclusion
 expect_output 0 "赤 1 件（deploy）" \
@@ -44,12 +44,12 @@ expect_output 0 "書きかけのレビューが未送信" \
 expect_output 0 "その後に起きたこと — 0 件" \
     "catchup: 未送信レビューを時系列に混ぜない（相手には届いていない）" \
     "$PY_BIN" "$CU_CASE" pending-review
-expect_output 0 "未解決スレッド 1 件で相手が返している（私が返すターン）" \
+expect_output 0 "未解決スレッド 1 件で相手が返している（自分が返すターン）" \
     "catchup: 自分が入っている未解決スレッドの返答をターンとして拾う" \
     "$PY_BIN" "$CU_CASE" thread-turn
 expect_output 0 "CI: 報告なし" \
     "catchup: チェックが 1 本も無い状態を「全 pass」と言わない" "$PY_BIN" "$CU_CASE" no-checks
-expect_output 0 "この件で私はまだ何もしていない" \
+expect_output 0 "この件で自分はまだ何もしていない" \
     "catchup: 触っていない件はそう言う" "$PY_BIN" "$CU_CASE" no-checks
 expect_output 0 "まだ承認されていない（REVIEW_REQUIRED）" \
     "catchup: API の値をそのまま出さず、中身を先に書いて原語を括弧で添える" \
@@ -68,19 +68,19 @@ expect_output 0 "me-git が push" \
 expect_output 0 "結び付いていない commit（名前: me-git）が誰のものか" \
     "catchup: 照合に外れた結び付き無しの commit を末尾で申告する" \
     "$PY_BIN" "$CU_CASE" push-stranger
-expect_output 0 "私の最後の発言（" \
+expect_output 0 "自分の最後の発言（" \
     "catchup: 自分の件で本文なしの承認と解決済みスレッドは「求められていること」に拾わない" \
     "$PY_BIN" "$CU_CASE" ask-on-my-item-empty
-expect_output 0 "レビュー依頼が誰にも出ていない（依頼先を決めるのは私）" \
+expect_output 0 "レビュー依頼が誰にも出ていない（依頼先を決めるのは自分）" \
     "catchup: 自分の PR でレビュー依頼が誰にも出ていなければ、渡すのは私" \
     "$PY_BIN" "$CU_CASE" own-pr-unrequested
-expect_output 0 "未参加 · ● 自分の番 — 私宛の依頼が来ていて" \
+expect_output 0 "未参加 · ● 自分の番 — 自分宛の依頼が来ていて" \
     "catchup: 名指しで呼ばれただけの件は「未参加 · 私の番」（どちらでもないと断定しない）" \
     "$PY_BIN" "$CU_CASE" mentioned-outsider
 expect_output 0 "再確認をお願いします" \
     "catchup: push は返事ではない——最後の痕跡が push でも、依頼は最後の発言より後から探す" \
     "$PY_BIN" "$CU_CASE" push-not-cutoff
-expect_output 0 "名指しはない。私の件への発言" \
+expect_output 0 "名指しはない。自分の件への発言" \
     "catchup: 自分の件では名指しの無い発言も最後の 1 件を拾い、名指しが無いと断る" \
     "$PY_BIN" "$CU_CASE" ask-on-my-item
 expect_output 0 "問いかは本文で確かめる" \
@@ -94,7 +94,7 @@ expect_output 0 "#99 別の PR" \
 expect_output 0 "○ 待ち — レビュー待ち: someone" \
     "catchup: 自分の PR の assignee は、それだけでは「私の番」の理由にならない" \
     "$PY_BIN" "$CU_CASE" assignee-own-pr
-expect_output 0 "担当 · ● 自分の番 — 私が担当（assignee）" \
+expect_output 0 "担当 · ● 自分の番 — 自分が担当（assignee）" \
     "catchup: issue では担当がターンの根拠で、立場も担当" "$PY_BIN" "$CU_CASE" issue-assignee
 expect_output 0 "ISSUE_UNSEEN_OK" \
     "catchup: issue の「見ていないもの」に diff を書かず、本文は上限で切れた分だけ申告する" \
@@ -568,7 +568,7 @@ expect_output 0 "ツール Bash×2, WebSearch×1" \
 expect_output 0 "ONLY_FIRST_OK" \
     "what-am-i-doing: 返答は最初のひとまとまりだけ（全文だと記録の写しになる）" \
     "$PY_BIN" "$WAI_CASE" first-reply-only
-expect_output 0 "（題が付いていない）" \
+expect_output 0 "（タイトルが付いていない）" \
     "what-am-i-doing: 題が無いセッションはそう言う" "$PY_BIN" "$WAI_CASE" no-title
 expect_output 0 "開始 01-05" \
     "what-am-i-doing: 開始は記録の 1 件目から取る（ctime は追記のたび動く）" \

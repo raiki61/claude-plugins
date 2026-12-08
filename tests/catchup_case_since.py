@@ -105,7 +105,7 @@ def _since_thread_and_push_nodes():
         dict(comment(T3, "other", "直した"), originalCommit={"oid": "bbb2222"}),
         dict(comment(T4, ME, "確認した"), originalCommit={"oid": "bbb2222"}))]))
     pushed = pr(allCommits=conn([commit(T1, "aaa1111", "最初", login="other"),
-                                 commit(T2, "bbb2222", "私の push", login=ME),
+                                 commit(T2, "bbb2222", "自分の push", login=ME),
                                  commit(T3, "ccc3333", "続き", login="other")]))
     return threaded, pushed
 
@@ -133,17 +133,17 @@ def _since_review():
         "commits": catchup.catchup_since.since_commits(node, "bbb2222") == (["ccc3333", "eee5555"], 1, False),
         "asked": asked == ["ccc3333", "eee5555"],
         "cap_commits": capped["skipped"] == 1 and len(asked_many) == 20 and "c0000000" not in asked_many
-        and "  - 私の痕跡以降の古い方の commit 1 本の file（上限 20 本）" in capped_out,
+        and "  - 自分の痕跡以降の古い方の commit 1 本の file（上限 20 本）" in capped_out,
         "cap300": capped["cap300"] and "  - 1 commit の file が 300 件で切れている" in capped_out,
         "cap_files": "  …ほか 280 file" in capped_out and "  M  f20.py" not in capped_out
         and "  M  f109.py" in capped_out,
         "thread_reply_approx": anchored(threaded)["approx"] and anchored(threaded)["base"] == "eee5555",
         "thread_first_exact": catchup.catchup_since.since_base({"oid": "bbb2222", "t": catchup.catchup_events.ts(T2)}, threaded) == ("bbb2222", False),
         "push_exact": anchored(pushed)["base"] == "bbb2222" and not anchored(pushed)["approx"],
-        "heading": "## 私の痕跡以降に変わった file — 3 件（作者側の commit 2 本。取り込み 1 本の分は含めない）" in out
+        "heading": "## 自分の痕跡以降に変わった file — 3 件（作者側の commit 2 本。取り込み 1 本の分は含めない）" in out
         and "近似" not in out,
         "files": "  M  app/main.py" in out and "  D  app/new.py" in out and "  R  app/util2.py" in out,
-        "position": out.index("## その後に起きたこと") < out.index("## 私の痕跡以降") < out.index("## いまの状態"),
+        "position": out.index("## その後に起きたこと") < out.index("## 自分の痕跡以降") < out.index("## いまの状態"),
         "git_path": anchored(node, get_git=lambda b, h: [("M", "x.py")])["files"] == [("M", "x.py")],
         "none": "  なし（取り込み 1 本だけ）" in render(node, since=dict(since, files=[], commits=0)),
         "failed": "  （commit 1 本の file は取れなかった。gh api が失敗した）"
@@ -178,7 +178,7 @@ def _since_rewritten():
     asked = []
     since = anchored(node, get_gh=lambda sha: asked.append(sha))
     out = render(node, since=since)
-    sect = out.split("## 私の痕跡以降に変わった file")[1].split("\n\n")[0]
+    sect = out.split("## 自分の痕跡以降に変わった file")[1].split("\n\n")[0]
     want = {
         "rewritten": since["rewritten"] and not asked,
         "line": sect.strip() == "基準の commit 0ld0ld0 は今の head の履歴にない（履歴が書き換えられた）。git range-diff で見る",
@@ -205,7 +205,7 @@ def _since_outside():
         "line": "  基準（0ld0ld0）は取った新しい 3 本より前（commit 150 本中）。履歴の書き換えかどうかは分からず、"
                 "古い方の commit は見ていない" in out,
         "no_rewrite_word": "書き換えられた" not in out,
-        "early": early["outside"] and "  基準（私の痕跡の時点）は取った新しい 3 本より前（commit 150 本中）" in early_out,
+        "early": early["outside"] and "  基準（自分の痕跡の時点）は取った新しい 3 本より前（commit 150 本中）" in early_out,
         "unseen_silent": "近似" not in out,
     }
     return verdict("SINCE", want, out)
@@ -261,12 +261,12 @@ def _map_jumps():
     finally:
         catchup.catchup_map.pr_function_diff, catchup.catchup_map.sibling_dirs, catchup.catchup_map.merged_size_context = saved
     want = {
-        "jump": "    飛び先 src/a.py:1\n    | def f():" in out,
-        "note": "各枠の前の『飛び先 path:行』は head（ローカル）の行番号" in out,
-        "prose_framed": "    飛び先 docs/guide.md:8\n" in out and "    | 足した行" in out
+        "jump": "    ジャンプ先 src/a.py:1\n    | def f():" in out,
+        "note": "各コードブロックの前の『ジャンプ先 path:行』は head（ローカル）の行番号" in out,
+        "prose_framed": "    ジャンプ先 docs/guide.md:8\n" in out and "    | 足した行" in out
                         and "コードブロックは出さない" not in out,
-        "new_jump": "    飛び先 src/n.py:1\n" in out,
-        "deleted_no_jump": "飛び先 gone.py" not in out and "削除" in out,
+        "new_jump": "    ジャンプ先 src/n.py:1\n" in out,
+        "deleted_no_jump": "ジャンプ先 gone.py" not in out and "削除" in out,
         "lang": "=== src/a.py  (MODIFIED +1/-0) （言語名 python）" in out
                 and "=== docs/guide.md  (MODIFIED +1/-0) （言語名 markdown）" in out
                 and "=== src/n.py  (" in out and "行) （言語名 python）" in out,
@@ -293,7 +293,7 @@ def _no_target():
     seen = {}
     cm.frames_section = lambda cwd, dirty, frame_cmd="--frame": (
         seen.update(dirty=dirty, cmd=frame_cmd) or ["  変更の中身（…）:", "    === src/a.py",
-                                                    "    飛び先 src/a.py:1", "    | def f():"])
+                                                    "    ジャンプ先 src/a.py:1", "    | def f():"])
     try:
         target = catchup.catchup_fetch.resolve_target("this", None)
         out = catchup.catchup_local.render_no_target()
@@ -306,7 +306,7 @@ def _no_target():
         "says_github_untouched": "GitHub 側は見ていない——この呼び方で出るのはローカルの git だけ" in out,
         "local": "## ローカルのブランチ main（this で呼んだので出す）" in out,
         "unseen": "番号か URL を渡せば出る" in out and "what-am-i-doing.py で出る" in out,
-        "frames": "    飛び先 src/a.py:1\n    | def f():" in out,   # 木だけでなく中身も出す
+        "frames": "    ジャンプ先 src/a.py:1\n    | def f():" in out,   # 木だけでなく中身も出す
         "frame_cmd": seen == {"dirty": ["src/a.py"], "cmd": "what-am-i-doing.py --frame"},
         # 先の差のセクションは見ていないものの一覧の前（前は一覧の途中に割り込み、最後の 1 行が離れていた）
         "ahead_before_unseen": out.index("  AHEAD") < out.index("見ていないもの:")
@@ -382,7 +382,7 @@ def _patch_range():
     seen = {}
     cm.frames_section = lambda cwd, paths, rev="HEAD", frame_cmd="--frame", new_from_file=True, jump_note="": (
         seen.update(rev=rev, cmd=frame_cmd, new_from_file=new_from_file, jump=jump_note)
-        or ["  変更の中身（…）:", "    === src/a.py （言語名 python）", "    飛び先 src/a.py:1", "    | def f():"])
+        or ["  変更の中身（…）:", "    === src/a.py （言語名 python）", "    ジャンプ先 src/a.py:1", "    | def f():"])
     cm.frame_diff = lambda cwd=None, rev="HEAD", paths=(): "diff"
     cf.framed_diff = lambda text: {"src/a.py": {"new": False, "blocks": [["def f():"]], "gaps": [], "starts": [1]}}
     cf.frame_lines = lambda path, info, cap=None, **kw: ["    | def f():"]
@@ -418,7 +418,7 @@ def _range():
         "no_github": "GitHub 側は見ていない" in out,
         "commits_oldest_first": out.index("| aaaaaaa  2026-09-05  raiki61  古い方") < out.index("| bbbbbbb  2026-09-06  raiki61  新しい方"),
         "tree": "~  docs/x.md  +2" in out,
-        "frames": "    飛び先 src/a.py:1" in out,
+        "frames": "    ジャンプ先 src/a.py:1" in out,
         "range_and_cmd": seen == {"rev": "aaaaaaa1..bbbbbbb2", "cmd": "catchup.py aaaaaaa..bbbbbbb --frame",
                                   "new_from_file": False, "jump": seen.get("jump")}
         and "commit bbbbbbb の版の行番号（git show bbbbbbb:path で開く）" in seen.get("jump", ""),
@@ -442,8 +442,8 @@ def _patch_commit():
     seen = {}
     cm.frames_section = lambda cwd, paths, rev="HEAD", frame_cmd="--frame", new_from_file=True, jump_note="": (
         seen.update(rev=rev, cmd=frame_cmd, new_from_file=new_from_file, jump=jump_note)
-        or ["  変更の中身（…）:", "    === src/a.py", "    飛び先 src/a.py:1", "    | def f():"])
-    lg.git = lambda *a, cwd=None: "2971ea2\nraiki61\n2026-09-06\n題です\n本文 1 行目\n"
+        or ["  変更の中身（…）:", "    === src/a.py", "    ジャンプ先 src/a.py:1", "    | def f():"])
+    lg.git = lambda *a, cwd=None: "2971ea2\nraiki61\n2026-09-06\nタイトルです\n本文 1 行目\n"
     cm.frame_diff = lambda cwd=None, rev="HEAD", paths=(): "diff"
     cf.framed_diff = lambda text: {"src/a.py": {"new": False, "blocks": [["def f():"]],
                                                 "gaps": [], "starts": [1]}}
@@ -474,11 +474,11 @@ def _commit():
         and catchup.catchup_threads.func_span(["    a", "    b", "    c"], 2) == (1, 3, False)     # 境目が無い
         and catchup.catchup_threads.func_span([f"k{i}: v" for i in range(30)], 15) == (10, 20, False)  # 平らな file は窓
         and catchup.catchup_threads.func_span(["x"] + ["    y"] * 300, 150)[2] is False,             # 長すぎる
-        "head": out.startswith("# 2971ea2 題です\n  raiki61 · 2026-09-06 · 1 ファイル"),
+        "head": out.startswith("# 2971ea2 タイトルです\n  raiki61 · 2026-09-06 · 1 ファイル"),
         "no_github": "GitHub 側は見ていない——ローカルの git の commit として出す" in out,
         "body": "  | 本文 1 行目" in out,
         "tree": "~  src/a.py  +1" in out,
-        "frames": "    飛び先 src/a.py:1" in out,
+        "frames": "    ジャンプ先 src/a.py:1" in out,
         "range_and_cmd": seen == {"rev": "parent..2971ea2f", "cmd": "catchup.py 2971ea2 --frame",
                                   "new_from_file": False, "jump": seen.get("jump")}
         and "commit 2971ea2 の版の行番号（git show 2971ea2:path で開く）" in seen.get("jump", ""),

@@ -42,7 +42,7 @@ diff --git a/docs/x.md b/docs/x.md
 
 
 def fields(**over):
-    base = {"headline": "#1 は私の番。", "where": "昨日指摘した。", "turn": "止めているのは私の返事。",
+    base = {"headline": "#1 は自分の番。", "where": "昨日指摘した。", "turn": "止めているのは自分の返事。",
             "next": ["差分を読む", "返信する"], "unseen": [], "explain": ["背景", "変更", "使う側"]}
     base.update(over)
     return base

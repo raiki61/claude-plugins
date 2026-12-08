@@ -46,9 +46,9 @@ allowed-tools: Bash, Read, Write
 4. 「本文（入力データ）」を読む。切れていれば `gh pr view <番号> --json body -q .body`（issue は `gh issue view`、commit は `git show`）で全文を取る。本文が飛ばす前提（製品が何か・部品の役割・前の番号の中身）は、README の冒頭・触るファイルの先頭のコメント・入力データに出た前の番号の冒頭で、要る分だけ埋める。
 5. 書く前に確かめる。機械の語をそのまま写すと、済んだ件が「未対応」に読めるなど、答えが逆になる。
    - `CI: 赤` → 「CI が落ちた理由（入力データ）」を読む。焦点でそのセクションを外していれば `catchup.py <番号> CI --out` で呼び直す。読めないチェックは URL を開く。
-   - `（名指しはない。私の件への発言）` → 私への依頼か、私の push で既に済んでいないかを、本文と差分で見る。
+   - `（名指しはない。自分の件への発言）` → 私への依頼か、私の push で既に済んでいないかを、本文と差分で見る。
    - 止めている原因が別の番号 → `gh pr view <番号> --json author,reviewRequests,reviewDecision,updatedAt` を 1 回打ち、その番号が誰のターンかを見る。
-   - 取り込みが「GitHub が判定中（UNKNOWN）」で、件が open → 機械は呼び直さず、`gh pr view <番号> --json mergeable -q .mergeable` を 1 回打つ。まだ判定中なら「衝突の有無は GitHub が判定中（未確認）」と書く。
+   - 取り込みが「GitHub が判定中（UNKNOWN）」で、件が open → 機械は呼び直さず、`gh pr view <番号> --json mergeable -q .mergeable` を 1 回打つ。まだ判定中なら「コンフリクトの有無は GitHub が判定中（未確認）」と書く。
    - 会話に GitHub にない依頼（口頭・チャットのレビュー依頼など）が出ている → この件での私の立場は会話の側を正とし、私が動かせる件として書く。GitHub に依頼がないことを 1 文添える。
    - 機械が入力データを切って続きの口（`--full`・`--limit`・`--frame`・`gh … view`）を書いている → その口で取る。取った分は「見ていないもの」に書かない。
 6. [references/fields.md](references/fields.md)（JSON の形・ページの上のフィールドの書き方・PR でないときの形・言葉）を Read で開く。キー名と形はこの本文にないので、どの件でも毎回開く。

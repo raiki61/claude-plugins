@@ -118,7 +118,7 @@ def sync(pr):
     cur = cur.strip() if rc == 0 else ""
     if not cur or not is_pr_branch(cur, pr, info, repo_name):
         where = "ブランチ %s" % cur if cur else "detached HEAD"
-        raise my_turn_git.Stop("not-pr-branch", "ローカルは %s で、PR #%s のブランチ（%s）ではありません。/catchup %s で PR のブランチへ移ってから呼び直してください"
+        raise my_turn_git.Stop("not-pr-branch", "ローカルは %s で、PR #%s のブランチ（%s）ではありません。/catchup %s で PR のブランチへ切り替えてから呼び直してください"
                    % (where, pr, info.get("headRefName") or "?", pr))
     dirty = [ln for ln in my_turn_git.must_git("status", "--porcelain", "--untracked-files=no").splitlines() if ln.strip()]
     if dirty:

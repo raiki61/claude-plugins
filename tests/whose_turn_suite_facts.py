@@ -342,7 +342,7 @@ class PrFacts(unittest.TestCase):
             9: issue(number=9, created=T1, updated=T1),  # 解決済みスレッドなので見ない
         }
         self.assertIn(
-            "スレッドが逃がした先で、参照後に動いていないもの: #7",
+            "スレッドが切り出し先で、参照後に動いていないもの: #7",
             whose_turn_facts.pr_facts(p, "bob", issues),
         )
         # PR より前からある issue は元からの追跡先。参照しただけで動く義務は無い
@@ -365,7 +365,7 @@ class PrFacts(unittest.TestCase):
         dest = pr(number=7, createdAt=T1)
         dest["updatedAt"] = T1
         self.assertIn(
-            "スレッドが逃がした先で、参照後に動いていないもの: PR #7",
+            "スレッドが切り出し先で、参照後に動いていないもの: PR #7",
             whose_turn_facts.pr_facts(p, "bob", {7: dest}),
         )
         dest["updatedAt"] = T3  # 参照後に動いた行き先は言わない

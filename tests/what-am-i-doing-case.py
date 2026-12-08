@@ -357,16 +357,16 @@ def _frames_want(out, one, refused):
         "binary": "=== img.bin （中身が diff にない" in out,
         "frame_option": "=== src/x.py" in one and "    | #│  x = 1" in one and "変更の中身" not in one,
         "frame_refuses_no_diff": "diff にない" in refused,
-        "jump": "    飛び先 src/x.py:1\n    | def f():" in out and "    飛び先 src/x.py:1\n    | def f():" in one,
+        "jump": "    ジャンプ先 src/x.py:1\n    | def f():" in out and "    ジャンプ先 src/x.py:1\n    | def f():" in one,
         "jump_in_heading": wai.changeframe.JUMP_NOTE in out,
-        "jump_for_new": "    飛び先 src/n.py:1" in out and "    飛び先 src/s.py:1" in out,
-        "prose_framed": "=== doc.md" in out and "    飛び先 doc.md:1" in out
+        "jump_for_new": "    ジャンプ先 src/n.py:1" in out and "    ジャンプ先 src/s.py:1" in out,
+        "prose_framed": "=== doc.md" in out and "    ジャンプ先 doc.md:1" in out
                         and "    | 足した行" in out and "    | <!-- ┏━━ 追加 " in out,
         "prose_context_is_ten_lines": "    | 末尾" not in out and "    | え" in out,
         "lang_in_heading": "=== src/x.py （言語名 python）" in out and "=== doc.md （言語名 markdown）" in out
                            and "=== src/n.py （未追跡の新規" in out and "file を開く）（言語名 python）" in out
                            and "（言語名 python）" in one,
-        "renamed_is_not_new": "=== src/new_name.py （言語名 python）\n    飛び先 src/new_name.py:1\n    | def moved():" in out
+        "renamed_is_not_new": "=== src/new_name.py （言語名 python）\n    ジャンプ先 src/new_name.py:1\n    | def moved():" in out
                               and "    | #│  return 1" in out and "    |     return 99" in out,
     }
 

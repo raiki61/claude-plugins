@@ -192,7 +192,7 @@ class FieldsTest(unittest.TestCase):
         self.assertTrue(any("lead は 120 文字まで" in e for e in ch.validate_fields(fields(lead="あ" * 121))))
 
     def test_where_and_turn_are_lists_of_short_facts(self):
-        self.assertEqual(ch.validate_fields(fields(where=["昨日指摘した", "作者が返信した"], turn=["止めているのは私の返事"])), [])
+        self.assertEqual(ch.validate_fields(fields(where=["昨日指摘した", "作者が返信した"], turn=["止めているのは自分の返事"])), [])
         errs = ch.validate_fields(fields(where=["あ" * 61], turn=["a"] * 5))
         self.assertTrue(any("where[0] は 60 文字まで" in e for e in errs), errs)
         self.assertTrue(any("turn は 1〜4 個" in e for e in errs), errs)
@@ -203,7 +203,7 @@ class FieldsTest(unittest.TestCase):
         self.assertIn('facts(A.where, "nb-where")', ch.TEMPLATE.read_text(encoding="utf-8"))  # 箇条で描く
 
     def test_points_are_short_enough_to_compare_side_by_side(self):
-        ok = {"items": [{"title": "上限を足す", "before": "いくらでも保存できた", "after": "1000 字までにする"}]}
+        ok = {"items": [{"title": "上限を足す", "before": "いくらでも保存できた", "after": "1000 文字までにする"}]}
         self.assertEqual(ch.validate_fields(fields(points=ok)), [])
         long = {"items": [{"title": "あ" * 31, "before": "い" * 81, "after": "う" * 81}]}
         errs = ch.validate_fields(fields(points=long))

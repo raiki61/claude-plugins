@@ -63,7 +63,7 @@ It fetches all open PRs and issues of the repository you are in, decides by mach
 - **Script (machine)**: fixes the population and outputs all the material for judgment. It does not judge
 - **AI**: reads the material and decides "does this need a reply" or "is it just look-and-close". It does not add to or remove from the population
 
-The output is split in two by the marker `==== ここから下は判定の材料。貼らない ====` ("below this line is material for judgment; do not paste"). Above it is the report; below it are the mention posts and the full text of the threads. The AI does **not paste** this. Instead, it writes about 50 lines in 5 sections divided by what the reader has to do: **your turn** (everything you can move today; line 1 is the number and title, line 2 is the day count, role, action, and reason), **their turn** (a list of numbers and titles grouped by role, plus only the items where facts in the output contradict each other, such as "approved, but unresolved threads remain" or "a review was requested, but the other side has been silent for days"), **assigned issues**, **mentions you do not need to answer**, and **what was looked at**. A number always comes with a **title** (a noun phrase that shortens the machine's title to about 8 full-width characters). A line with only a number forces the reader to look up what the item is. Numbers are written as `[#number](URL)` links. The machine prints the URL on line 2 of each row (in terminals that support it, only the number is shown and you can click it to open; otherwise it expands to `#number (URL)`).
+The output is split in two by the marker `==== ここから下は判定の入力データ。貼らない ====` ("below this line is material for judgment; do not paste"). Above it is the report; below it are the mention posts and the full text of the threads. The AI does **not paste** this. Instead, it writes about 50 lines in 5 sections divided by what the reader has to do: **your turn** (everything you can move today; line 1 is the number and title, line 2 is the day count, role, action, and reason), **their turn** (a list of numbers and titles grouped by role, plus only the items where facts in the output contradict each other, such as "approved, but unresolved threads remain" or "a review was requested, but the other side has been silent for days"), **assigned issues**, **mentions you do not need to answer**, and **what was looked at**. A number always comes with a **title** (a noun phrase that shortens the machine's title to about 8 full-width characters). A line with only a number forces the reader to look up what the item is. Numbers are written as `[#number](URL)` links. The machine prints the URL on line 2 of each row (in terminals that support it, only the number is shown and you can click it to open; otherwise it expands to `#number (URL)`).
 Rows for other people's PRs (where you are the reviewer) get a line 3 with one sentence from the author's description and the size (N files +A/-D). With only a title, the next question would be "what is in it?". **Each number has a row in only one section**, and a mention that needs a reply is merged into that PR's row. (If sections were split by where the signal came from, the same number would appear 2 or 3 times and the reader would have to match them up by eye.) The action is chosen from a closed vocabulary of 9 terms: レビュー (review), 再レビュー (re-review), 指摘に答える (answer review comments), 判断を返す (return a decision), 返信する (reply), 見て閉じる (look and close), マージ (merge), 依頼先を決める (decide whom to ask), CI を直す (fix CI). Reading down that column alone tells you which items finish quickly and which need real time. The order stays exactly as the script printed it; the AI does not reorder, so that the reader can check it against the machine output. Day counts and item counts use the machine's numbers as they are. The full machine output is pasted, without changing a single character, only when you say "全文を見せて" ("show me the full text"). **The population and "what was not looked at" are always stated, even briefly**. That is where the reader checks where the holes in the judgment are.
 
 For two of the blind spots, namely whether you are included in a review request addressed to a Team, and whether your last body comment answers the other side's question, the AI goes and checks them with **a fixed procedure, up to 5 items each**, and writes the ones whose judgment changed in the "blind spot check" (死角の確認) section. Other blind spots (outside GitHub, notifications, no assignee set) are not checked; the report says they cannot be checked.
@@ -128,10 +128,10 @@ The authoritative description of what it takes in, what it does, and what it ret
 ### Usage
 
 ```
-/catchup 1505                 # 番号か URL（該当ブランチへ git switch で移る。ローカルに無ければ origin から取る）
+/catchup 1505                 # 番号か URL（該当ブランチへ git switch で切り替える。ローカルに無ければ origin から取る）
 /catchup                      # 今のブランチの PR（無ければブランチ名の番号を issue と見る）
-/catchup 1569 指摘             # 焦点の語を後ろに付けると、末尾の材料をその 1 つに絞る（指摘・地図・CI）
-/catchup 新しく出たもの        # 番号でない語は会話の中の話題（会話が材料。番号に結び付いていれば機械で補う）
+/catchup 1569 指摘             # 焦点の語を後ろに付けると、末尾の入力データをその 1 つに絞る（指摘・地図・CI）
+/catchup 新しく出たもの        # 番号でない語は会話の中の話題（会話が入力データ。番号に結び付いていれば機械で補う）
 /catchup setup                # VS Code で見る準備（拡張 2 つと設定 2 つ。下の「前提（HTML で見る）」）
 ```
 
@@ -188,7 +188,7 @@ You can also run the script directly.
 
 ```
 python3 scripts/catchup.py [1505|URL|this|<commit>] [指摘] [地図] [CI] [--switch] [-R owner/repo] [--full] [--limit 12] [--me <login>] [--frame path] [--out]
-python3 scripts/catchup.py --render <描く材料.json> <欄.json>   # ページを描いて一覧を組み直す。出すのは path と 1 行（フォーカスを取らずに開く。ATTENTION_CATCHUP_OPEN=0 なら開かない）
+python3 scripts/catchup.py --render <描く入力データ.json> <欄.json>   # ページを描いて一覧を組み直す。出すのは path と 1 行（フォーカスを取らずに開く。ATTENTION_CATCHUP_OPEN=0 なら開かない）
 python3 scripts/catchup.py --setup [--check]                     # VS Code で見る準備
 ```
 
@@ -202,7 +202,7 @@ What follows is the content of the text material the AI reads (what is printed w
 The description material is the author's description (up to 60 lines; all of it with `--full`) and the beginning (12 lines) of the bodies of the issues it closes and the issues / PRs the description points to with # (up to 3). It is printed at the start of the end section regardless of focus. The map material is the changed files and their ± line counts, existing files in the same directory, name mentions (added lines that contain the name of another changed file, with those lines; a hint at what calls what), the leading comments and skeletons of new files, and the changes to existing
 files. Changes to existing files are **not a diff but "the current state with bands added by the machine"**: the whole function (`git diff -W`), in a form you can paste as is into a frame colored for that language. Inside the solid frame `┏ … ┗` is what changed; faint lines starting with `#│` (the comment marker plus `│`) are before, colored lines are now, and the dotted line `┅` is a folded section (a terminal version of the IntelliJ gutter. In a unified diff, `@@` means nothing to a person, and `+`/`-` remove the syntax colors). Prose and settings (md, json, and so on) come out in the same form. They have no function boundaries, so the machine cuts them with 10 lines of context
 (the content of the map is not varied by file type; if it were, a repository mostly made of md would be left with only the tree).
-Every frame is preceded by `飛び先 path:行` ("jump target path:line"; the head line number. When the AI copies it into a heading in backticks, you can click it in the terminal to open it.
+Every frame is preceded by `ジャンプ先 path:行` ("jump target path:line"; the head line number. When the AI copies it into a heading in backticks, you can click it in the terminal to open it.
 Only files deleted entirely do not get one).
 Showing whole functions requires the local checkout to have the base and head commits; if it does not, the same form is built from `gh pr diff` with 3 lines of context, and the output says so. A long function over 200 lines is folded, keeping 30 lines before and after the change. If one file exceeds 300 lines, it stops at a function boundary; for the rest, use `catchup.py <番号> --frame <path>` (`<番号>` is the item number).
 Existing files in the same directory are shown only when the local checkout is that repository's checkout (otherwise it says they "cannot be shown").
@@ -211,7 +211,7 @@ edits are not mixed in); otherwise it is fetched from GitHub.
 
 For a PR, the machine adds 4 more kinds of material. All are facts only; judgment is left to the AI.
 
-- **飛び先 (jump target)**: before each frame of changes, `飛び先 path:行` (the head line number; the start line on the new side of the hunk. For a new
+- **ジャンプ先 (jump target)**: before each frame of changes, `ジャンプ先 path:行` (the head line number; the start line on the new side of the hunk. For a new
   file, `path:1` at the start of the leading material). The AI copies it into the heading of the location and into the notes for the second and later frames of the same file. Only files deleted entirely do not get one, because they no longer exist at head and cannot be opened
 - **取り込み先 (merge target) / that branch's PR / 上に積む (stacked on top)**: only when base is not the default branch, "いまの状態" (current state) gets `取り込み先` and the PRs in the same repository whose head is that branch (up to 3; state, approval, author; if none, "none"). Open PRs that use this PR as base are listed under "つながっている先" (connected items) as `上に積む` (up to 3). A stacked PR does not get into the default branch until the one below it is merged
 - **依頼先の候補 (reviewer candidates)**: one line with the reviewers GitHub suggests for the PR (suggested reviewers) and why each is suggested (commented on this PR, committed to the changed files). Who to ask is decided by me, not by the AI: when the line appears, I pick a reviewer from it (or anyone else) and request their review on GitHub. The line appears only on a PR I hold (my own PR, or one I received as an assignee from an author who did not assign themselves) with no review request open now (requests to bots such as Copilot do not count; a request to a person still counts when a bot was also asked), and only in one of these cases:
@@ -222,16 +222,16 @@ For a PR, the machine adds 4 more kinds of material. All are facts only; judgmen
   - someone other than the author and the assignees holding the PR reviewed after I asked. GitHub removes a reviewer from the request list once they submit a review, so the empty list does not mean "nobody was asked". The machine says it is my turn to request again or to answer the review
   - I handed the PR over: every person assigned is someone other than the author (one or more), whether or not anyone was asked or reviewed before. The machine shows the PR as waiting on those assignees (`担当 X 待ち`, "waiting on assignee X"); the assignee's `/catchup` shows the candidates, because the person who received the PR decides whom to ask. Only people (User accounts) count as assignees here: if only Copilot or other bots are assigned, the author still gets the candidates
 
-  Who holds the PR follows `/whose-turn`: on a PR handed to an assignee, draft, CI red, conflicts, changes requested, merge and deciding whom to ask are the assignee's turn (`CI 赤は担当（私）しか外せない`, "only the assignee (me) can fix the red CI"). This holds even when the author asked someone or someone else reviewed before handing it over. Reviews by the assignees who hold the PR do not count as someone else's review. On a GitHub that does not report whether an assignee is a person or a bot (some GitHub Enterprise Server versions), the PR stays with the author, and asking or reviewing before the handover keeps deciding whom to ask with the author. "Changes requested" is not shown as my turn when everyone who requested changes has been asked to review again
+  Who holds the PR follows `/whose-turn`: on a PR handed to an assignee, draft, CI red, conflicts, changes requested, merge and deciding whom to ask are the assignee's turn (`CI 赤は担当（自分）しか外せない`, "only the assignee (me) can fix the red CI"). This holds even when the author asked someone or someone else reviewed before handing it over. Reviews by the assignees who hold the PR do not count as someone else's review. On a GitHub that does not report whether an assignee is a person or a bot (some GitHub Enterprise Server versions), the PR stays with the author, and asking or reviewing before the handover keeps deciding whom to ask with the author. "Changes requested" is not shown as my turn when everyone who requested changes has been asked to review again
 
   Whether I asked is read from the newest 100 review-request events. When older events may exist, the machine adds an item to its "見ていないもの" (what was not looked at) section at the end of the output
-- **私の痕跡以降に変わった file (files changed since my last trace)**: based on the commit that my last trace (a review, the first comment in a thread, a push) points to, the files touched by the author's commits after it (for merge commits that pull in other branches, only their number is shown, not their files), with state (M/A/D…) and path. When the base is a body comment or a thread reply that is not tied to a commit, the commit closest by date is used as the base and the output says "approximate" (近似). If the base commit is not among the commits fetched (the newest 100), it tells by the total count whether history was rewritten (rebase) or it is outside the window, in one line; when it cannot tell whether history was rewritten, it says so. If the local checkout is that checkout, it runs
+- **自分の痕跡以降に変わった file (files changed since my last trace)**: based on the commit that my last trace (a review, the first comment in a thread, a push) points to, the files touched by the author's commits after it (for merge commits that pull in other branches, only their number is shown, not their files), with state (M/A/D…) and path. When the base is a body comment or a thread reply that is not tied to a commit, the commit closest by date is used as the base and the output says "approximate" (近似). If the base commit is not among the commits fetched (the newest 100), it tells by the total count whether history was rewritten (rebase) or it is outside the window, in one line; when it cannot tell whether history was rewritten, it says so. If the local checkout is that checkout, it runs
   `git log --name-status` once; otherwise it fetches each commit from GitHub (up to 20; the rest go under "見ていないもの" (what was not looked at))
 
-The only dependencies are `gh` (authenticated) and Python 3.9 or later. The skills and commands start the scripts through `scripts/run-python.sh`, which tries `python3`, `python`, the versioned names `python3.20` down to `python3.9`, and `py -3` in that order and uses the first one that actually runs and is 3.9 or later, so it still works on Windows where `python3` is missing or only opens the Microsoft Store, and when Python is on `PATH` only under a versioned name (as uv installs it). **"I" (私) is the `gh` authenticated user.** Pass `--me` only when you want to view it as someone else.
+The only dependencies are `gh` (authenticated) and Python 3.9 or later. The skills and commands start the scripts through `scripts/run-python.sh`, which tries `python3`, `python`, the versioned names `python3.20` down to `python3.9`, and `py -3` in that order and uses the first one that actually runs and is 3.9 or later, so it still works on Windows where `python3` is missing or only opens the Microsoft Store, and when Python is on `PATH` only under a versioned name (as uv installs it). **"I" (自分) is the `gh` authenticated user.** Pass `--me` only when you want to view it as someone else.
 
 If you commit with an email not linked to GitHub, the commit author is empty on GitHub (only the name and email remain).
-Commits matching the local `git config user.email` are counted as your own pushes. Without this, your own pushes would be mixed into "その後に起きたこと" (what happened after) as someone else's events, and "私が最後にしたこと" (what I did last) would look older than it is (measured: off by a month).
+Commits matching the local `git config user.email` are counted as your own pushes. Without this, your own pushes would be mixed into "その後に起きたこと" (what happened after) as someone else's events, and "自分が最後にしたこと" (what I did last) would look older than it is (measured: off by a month).
 Names are not matched (that would make a push by someone else with the same name mine). The config used for matching is the one where the command runs, so unlinked commits that did not match are reported by name under "見ていないもの". When `--me` is passed, no matching is done.
 
 ### What comes back
@@ -249,9 +249,9 @@ The AI writes only the fields JSON, using the machine output (the author's descr
 
 ```json
 {
-  "headline": "#1276（現場コネクタの要件の下書き）は私の PR で、動かすのは私のもう 1 本の PR #1596 の側。#1596 にレビュー依頼を出せば進む。",
+  "headline": "#1276（現場コネクタの要件の下書き）は自分の PR で、動かすのは自分のもう 1 本の PR #1596 の側。#1596 にレビュー依頼を出せば進む。",
   "where": "2 日前（9/1）に main を取り込んで push した。その後は誰も動いていない。8/27 の 250489 さんの申し送りは 9/1 の取り込みで済んでいる。ローカルのブランチを main から docs/1276-connector に移した。",
-  "turn": "止めているのは CI の赤 3 本で、全部同じ文書検査。下書きを規則の対象から外す #1596（私の PR、レビュー依頼が未送）が通れば消える。承認はまだ無く、衝突も返事待ちの指摘も無い。",
+  "turn": "止めているのは CI の赤 3 本で、全部同じ文書検査。下書きを規則の対象から外す #1596（自分の PR、レビュー依頼が未送）が通れば消える。承認はまだ無く、コンフリクトも返事待ちの指摘も無い。",
   "next": ["#1596 のレビュー依頼を出す", "通ったら main を取り込み直す", "緑を確認する", "#1276 のレビュー依頼先を決める"],
   "lead": "…（初めて見る人に、どこの何をどう変えるかを 1 文で）",
   "figure": {"kind": "graph", "caption": "…", "nodes": [{"id": "a", "text": "…"}, {"id": "b", "text": "…", "in": "after"}], "edges": [{"from": "a", "to": "b", "in": "after"}]},
@@ -314,22 +314,22 @@ The format is not a new invention. Fixed formats for handing stopped work to a p
 Measurements before settling on this format: when the same #1276 was output as "3 lines + 40 lines of machine output + explanation", 3 first-time readers
 took 3, 3, and 44 lines to reach the answer and called it "duplicated" and "roundabout". The version as a code block with 5 fixed labels let all of them state the status correctly in
 6 to 7 lines, but the user said "読む気が失せる" ("it kills my will to read"); a monospace frame looks like machine output.
-It settled on prose with one bold sentence plus short paragraphs. A version whose line 2 said "私の番。ただし直すものは無い" ("my turn, but there is nothing to fix") was read as
+It settled on prose with one bold sentence plus short paragraphs. A version whose line 2 said "自分の番。ただし直すものは無い" ("my turn, but there is nothing to fix") was read as
 a contradiction by 3 out of 3 readers, so the place to act (my other PR #1596) is written directly.
 
 This is the machine output (the material the AI reads; what is printed when you run the script directly). Personal names and repository names are masked.
 
 ```
 # #482 fix(api): 添付ファイルの取りこぼしを塞ぐ
-  レビュアー · ● 自分の番 — レビュー依頼が私に来ている
+  レビュアー · ● 自分の番 — レビュー依頼が自分に来ている
   PR open · 作者 hanako · 21 ファイル +328/-381
   https://github.com/example/app/pull/482
 
-## 私が最後にしたこと
+## 自分が最後にしたこと
   09-01 09:15  コメント
   レビュー結果です。eec214ad まで確認しました。[block] 1 件・[suggest] 7 件・軽微 6 件です…
 
-## 私に求められていること
+## 自分に求められていること
   09-01 17:45  hanako の コメント
   ご指摘ありがとうございます。[block] 1 件と [suggest] 7 件すべてに対応し、e5096175 として push しました…
 
@@ -344,7 +344,7 @@ This is the machine output (the material the AI reads; what is printed when you 
       fbf466b9 review round 4 対応 — 検査の素通り 3 点を塞ぐ (+162/-48)
 
 ## いまの状態
-  承認: まだ承認されていない（REVIEW_REQUIRED） ／ 取り込み: 衝突なし（MERGEABLE）
+  承認: まだ承認されていない（REVIEW_REQUIRED） ／ 取り込み: コンフリクトなし（MERGEABLE）
   CI: 全 pass（緑 72）
   未解決スレッド: 0 件（うち人が入っているもの 0 件）
 
@@ -354,26 +354,26 @@ This is the machine output (the material the AI reads; what is printed when you 
 見ていないもの:
   - GitHub の外（チャット・口頭・メール）でのやり取り
   - diff の全文（下の地図は置き場所と骨組みと抜粋。gh pr diff で見る）
-  - 名指しの無い発言が私への問いかどうか
+  - 名指しの無い発言が自分への問いかどうか
   - 発言の全文。--full で出る
 
-## 本文（材料。作者の言葉。件名と「説明」はここと地図の先頭コメントから書く）
-  …（この下に本文と地図の材料が続く）
+## 本文（入力データ。作者の言葉。件名と「説明」はここと地図の先頭コメントから書く）
+  …（この下に本文と地図の入力データが続く）
 ```
 
-(The sections are: 私が最後にしたこと "what I did last", 私に求められていること "what is asked of me", その後に起きたこと "what happened after", いまの状態 "current state", つながっている先 "connected items", 見ていないもの "what was not looked at", and 本文 "description".)
+(The sections are: 自分が最後にしたこと "what I did last", 自分に求められていること "what is asked of me", その後に起きたこと "what happened after", いまの状態 "current state", つながっている先 "connected items", 見ていないもの "what was not looked at", and 本文 "description".)
 
 **When you run the script directly, line 1 and the first 2 sections are enough to get back.** Line 1 tells you **your position** (implementer or reviewer) and
-**whether you can act or are waiting**; "私が最後にしたこと" tells you **how far you had gone**, and
-"私に求められていること" tells you **what the other side is waiting for**. In this example, you get back to "I gave review comments → the other side
+**whether you can act or are waiting**; "自分が最後にしたこと" tells you **how far you had gone**, and
+"自分に求められていること" tells you **what the other side is waiting for**. In this example, you get back to "I gave review comments → the other side
 fixed them and reported → now it is my turn to look" in 3 lines. The rest is material for verifying, to read only when needed.
 
-**The key point is showing "私が最後にしたこと" (what I did last) and "私に求められていること" (what is asked of me) side by side.** Either one alone is not enough to get back.
+**The key point is showing "自分が最後にしたこと" (what I did last) and "自分に求められていること" (what is asked of me) side by side.** Either one alone is not enough to get back.
 Remembering what you said does not tell you what the other side wants now, and the reverse is also true.
 
 The machine decides 3 things.
 
-- **"私が最後にしたこと" includes pushes**, but **the range searched for requests is cut after your last comment (comment, review,
+- **"自分が最後にしたこと" includes pushes**, but **the range searched for requests is cut after your last comment (comment, review,
   thread).** A push is not a reply. If the range were cut at a push, a question that arrived before the push would count as answered
   and disappear
 - **On your own items (as author or assignee), it also picks up the last comment without a mention, and says "名指しは無い" ("no mention").**
@@ -383,7 +383,7 @@ The machine decides 3 things.
   display space and push real events out. They are placed only under "つながっている先" (connected items)
 
 "見ていないもの" (what was not looked at) states, for anything cut off by fetch limits, **what could be missed** ("コミットの古い方 43 件。
-私の痕跡や私宛の依頼がそこにあれば見落とす": "the older 43 commits; if a trace of mine or a request to me is there, it is missed"). A count alone does not tell the reader which part of this report to doubt.
+自分の痕跡や自分宛の依頼がそこにあれば見落とす": "the older 43 commits; if a trace of mine or a request to me is there, it is missed"). A count alone does not tell the reader which part of this report to doubt.
 
 The command definition files (the instructions the AI reads) are written as intent and criteria, and do not specify the wording of the output. If wording is specified, that phrase appears every time regardless of the situation and becomes noise (measured: on 2026-09-02, the global setting "if nothing is asked, say『読むだけでよい』 (just read)" made even chat replies end with "読むだけでよいターンです" ("this is a just-read turn")). Example sentences are given as one way of writing, with a note that they are not a template to copy.
 
@@ -488,7 +488,7 @@ When there are uncommitted local changes in 3 or more files, a tree of the chang
 via `git diff -W HEAD`, prose and settings with 10 lines of context). New files (untracked or added) show only their leading comment and skeleton. If one file exceeds 300 lines or the total exceeds 800 lines,
 it stops at a function boundary; for the rest, use `what-am-i-doing.py --frame <path>` (one file, without a limit).
 The AI copies the frames into code blocks with a language name (it copies the `（言語名 X）` ("language name X") that the machine puts at the end of the frame heading, or, if absent,
-derives it from the file extension). The `飛び先 path:行` ("jump target path:line") before a frame opens that line when clicked in a supporting terminal.
+derives it from the file extension). The `ジャンプ先 path:行` ("jump target path:line") before a frame opens that line when clicked in a supporting terminal.
 
 Only **the beginning** of each turn's reply is taken. Listing the full text would make it a copy of the record, and reading it would be no different from
 going back through the conversation. Turning points (commit, push, test run) are picked up from the content of Bash calls.

@@ -128,7 +128,7 @@ def frames_section(cwd, paths, rev="HEAD", frame_cmd="--frame", new_from_file=Tr
     text = frame_diff(cwd=cwd, rev=rev)
     if text is None:
         # 失敗を "" で飲むと、全 file を「中身が diff にない」と嘘の断りで断定する（実測）
-        return ["  変更の中身: 出せない（git diff が失敗した。木と件数だけが上の材料）"]
+        return ["  変更の中身: 出せない（git diff が失敗した。ツリーと件数だけが上の入力データ）"]
     frames = changeframe.framed_diff(text)
     hunks, _ = gitdiff.split_diff(text)
     tracked = localgit.tracked_set(cwd, paths) if new_from_file else set(paths)

@@ -15,10 +15,10 @@ def _mine():
     ])))
     # run.sh は私の発言の本文を grep する。本文は「その後に起きたこと」などほかのセクションにも出うるので、
     # 「私が最後にしたこと」の見出しの下に無ければ本文を伏せて NG を返し、grep を赤にする
-    _, _, rest = out.partition("## 私が最後にしたこと\n")
+    _, _, rest = out.partition("## 自分が最後にしたこと\n")
     section = rest.split("\n## ", 1)[0]
     if mine not in section:
-        return "MINE_NG 「私が最後にしたこと」に私の発言が無い\n" + out.replace(mine, "（私の発言の本文。伏せた）")
+        return "MINE_NG 「自分が最後にしたこと」に自分の発言が無い\n" + out.replace(mine, "（自分の発言の本文。伏せた）")
     return out
 
 

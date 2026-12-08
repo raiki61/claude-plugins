@@ -68,7 +68,7 @@ def suggested_line(node):
         names.append(catchup_events.name_of(sg.get("reviewer")) + (f"（{why}）" if why else ""))
     if not names:
         return "  依頼先の候補（GitHub の提案）: なし"
-    return "  依頼先の候補（GitHub の提案。決めるのは私）: " + "、".join(names)
+    return "  依頼先の候補（GitHub の提案。決めるのは自分）: " + "、".join(names)
 
 
 def commit_window(node):
@@ -188,17 +188,17 @@ def render_since(since):
     out = []
     w = out.append
     if since["outside"] or since["rewritten"]:
-        w("## 私の痕跡以降に変わった file")
+        w("## 自分の痕跡以降に変わった file")
         got, total = since["window"]
         if since["outside"]:
-            w(f"  基準（{since['base'] or '私の痕跡の時点'}）は取った新しい {got} 本より前（commit {total} 本中）。"
+            w(f"  基準（{since['base'] or '自分の痕跡の時点'}）は取った新しい {got} 本より前（commit {total} 本中）。"
               "履歴の書き換えかどうかは分からず、古い方の commit は見ていない")
         else:
             w(f"  基準の commit {since['base']} は今の head の履歴にない（履歴が書き換えられた）。"
               "git range-diff で見る")
         return out
     files = since["files"]
-    w(f"## 私の痕跡以降に変わった file — {len(files)} 件（作者側の commit {since['commits']} 本。"
+    w(f"## 自分の痕跡以降に変わった file — {len(files)} 件（作者側の commit {since['commits']} 本。"
       f"取り込み {since['merges']} 本の分は含めない）"
       + ("（基準は commit の日付で置いた近似）" if since["approx"] else ""))
     out.extend(f"  {st}  {path}" for st, path in files[:SINCE_FILE_CAP])
@@ -219,7 +219,7 @@ def since_unseen(since):
     if since["approx"]:
         out.append("変わった file の基準は commit の日付で置いた近似。rebase や merge で前後していれば数件ずれる")
     if since["skipped"]:
-        out.append(f"私の痕跡以降の古い方の commit {since['skipped']} 本の file（上限 {SINCE_COMMIT_CAP} 本）")
+        out.append(f"自分の痕跡以降の古い方の commit {since['skipped']} 本の file（上限 {SINCE_COMMIT_CAP} 本）")
     if since["cap300"]:
         out.append(f"1 commit の file が {GH_FILES_CAP} 件で切れている")
     return out

@@ -14,7 +14,7 @@ import whose_turn_posts
 import whose_turn_signals
 
 
-MATERIALS_MARK = "==== ここから下は判定の材料。貼らない ===="
+MATERIALS_MARK = "==== ここから下は判定の入力データ。貼らない ===="
 
 
 # tier() が返す段。0〜2 は今日動かせる（自分の番）、3 は相手が動くまで進まない（相手の番）。
