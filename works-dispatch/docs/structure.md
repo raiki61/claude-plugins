@@ -134,7 +134,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `roleload.py` — 会社の形のファイルを読んで、役の項目・gh のアカウント・頭の項目の表にする（`roleload.load`）。形の違う役は注記に書いて外す。`nodes/role.py` から分けた。
 - `rolelaunch.py` — 部署と窓口を起動する設定を組み立てる（旗の model・effort・account、起動したときの字 `launch_key`、`--settings` の中身、keepalive と自動の compact の線、設定のファイルの書き込み）。`nodes/role.py` から分けた。ノードの `nodes/tree.py` が読むので、ノードに置かず共有の部品にした。
 - `wakenames.py` — 待ち受けと順番待ちが使う名前: 受信箱の置き場と場所の鍵（`key`）、部署と窓口の属性（`REST`・`COMPACT`・`FINISHED`・`MOVE_TO` など）の名前、宛先の作り方（`address`・`addresses`）、残った `/clear` の見分け（`own_clear`）。ファイルは読み書きしない。
-- `wakestate.py` — 受信箱の `wake/` の控えの読み書き（keepalive と compact の判断・裏の処理を残したターン・ログを読んだ所・窓口の席〔本社で持ち主と話す会話の枠〕が空いている間に、席に付いていない会話に張る待ち受け）と、`--tree` が出す止まった部署の見立て（`long_wait`・`finish_stuck`）。
+- `wakestate.py` — 待ち受けが受信箱の `wake/` の下に置く控えのファイルの読み書きと、`--tree` が出す止まった部署の見立て（`long_wait`・`finish_stuck`）。控えは次の 5 種類。（1）keepalive（裏の処理を待つ間に会話を保つために送る 1 ターン）を送った本数と費用。（2）keepalive の時刻に会話へ compact を勧めたかの判断。（3）裏の処理（バックグラウンドのコマンドやサブエージェント）を残したまま終えたターンの中身。（4）受信箱のログ（log.jsonl）をどのバイトまで読んだかと、読めない行を知らせた所。（5）窓口の席〔本社で持ち主と話す会話の枠〕が空いている間に、席に付いていない会話に張る待ち受けの状態。
 - `wakemark.py` — 待ち受けの印（`claim`・`release`・`read_mark`）と、生きた会話の印を探す口（`listening`・`alive`・`watching`）、タスクの錠（`ask_lock`）。
 - `wakequeue.py` — 部署ごとの順番待ちを受信箱の `queue/` に積む・並べる・探す・取る・移す（`enqueue`・`queued`・`take`・`move`）。
 - `health.py` — 受信箱のまわりの、壊れても知らせが来ない所を見て、`--tree` と `--todo` の注記にする。
