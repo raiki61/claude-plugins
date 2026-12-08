@@ -25,7 +25,7 @@ import limits_entry
 import tierx
 import vscode
 from nodes import clean, cost, prs
-from ports import chat, term
+from ports import chat, chat_proc, chat_trust, term
 
 # 手元の herdr の API に要るメソッド（herdr の文書は、手元の版の API を api schema で確かめるよう求めている）。PR を開く道が使う物。
 # pane.process_info はコマンドを打つ前にペインの前がシェルかを見る口（herdr pane process-info）
@@ -287,10 +287,10 @@ class Ports:
         """preflight の信頼: どのアカウントも信頼していない元の clone を注記に足す。"""
         # 信頼はアカウントをまたいで広げる（Ports.trust）ので、知らせるのはどのアカウントも信頼していない元の clone だけ
         for repo in cfg.repos:
-            if not any(chat.is_trusted(chat.trust_file(a.config_dir, self.account_env), repo.source) for a in cfg.accounts):
+            if not any(chat_trust.is_trusted(chat_trust.trust_file(a.config_dir, self.account_env), repo.source) for a in cfg.accounts):
                 notes.append(f"どのアカウントも {repo.source} を信頼していない（ブランチごとの作業場で毎回フォルダの信頼の確認が出る。"
                              f"どれか 1 つのアカウントで一度 {repo.source} に Claude Code を起動し、信頼すると、ほかのアカウントにも広げて出なくなる。"
-                             f"画面で起動できない会話（人の居ない会話）からは、{chat.trust_file(cfg.accounts[0].config_dir, self.account_env) if cfg.accounts else '.claude.json'}"
+                             f"画面で起動できない会話（人の居ない会話）からは、{chat_trust.trust_file(cfg.accounts[0].config_dir, self.account_env) if cfg.accounts else '.claude.json'}"
                              f" の projects[\"{os.path.realpath(repo.source)}\"].hasTrustDialogAccepted を true にする（鍵はシンボリックリンクを解いたパス。"
                              "そのアカウントの会話が動いていると、古い中身で書き戻されて消えることがある）。Claude Code の文書が手で信頼する形として書く物で、"
                              "信頼すると、その clone の .claude の設定・フックが確かめ無しに効く。中身を信頼できる clone だけにする）")
@@ -436,33 +436,33 @@ class Ports:
 
     def caller(self, listed):
         """このコマンドを走らせている会話の (アカウントの名, 会話の名前)。Claude Code の中から走っていなければ (None, None)。"""
-        return chat.caller(listed, self.env.get("CLAUDE_CODE_SESSION_ID"), chat.ancestors())
+        return chat.caller(listed, self.env.get("CLAUDE_CODE_SESSION_ID"), chat_proc.ancestors())
 
     def caller_pid(self, listed):
         """このコマンドを走らせている会話の処理（Claude Code）の番号。一覧に見えなければ None。"""
-        return chat.caller_pid(listed, self.env.get("CLAUDE_CODE_SESSION_ID"), chat.ancestors())
+        return chat.caller_pid(listed, self.env.get("CLAUDE_CODE_SESSION_ID"), chat_proc.ancestors())
 
     def stop_session(self, config_dir, job):
         """そのアカウントの裏の会話を止める（--move が起動し直す前に）。(止まったか, claude の言葉)。"""
         return chat.stop_session(config_dir, job, base_env=self.account_env)
 
     def same_process(self, pid):
-        """その番号の処理が、このコマンドを走らせている処理の親をたどった中に在るか（claudex.in_process）。"""
-        return chat.in_process(pid)
+        """その番号の処理が、このコマンドを走らせている処理の親をたどった中に在るか（claudex_proc.in_process）。"""
+        return chat_proc.in_process(pid)
 
     def running_chat(self, pid):
         """その番号の処理が今動いている Claude Code か（--desk が、窓口の席に座っている会話が動いているかを見る）。"""
-        return chat.running(pid)
+        return chat_proc.running(pid)
 
     def paused_chat(self, pid):
-        """その番号の処理が一時停止なら、その端末の名前（claudex.paused）。動いているか居なければ None。"""
-        return chat.paused(pid)
+        """その番号の処理が一時停止なら、その端末の名前（claudex_proc.paused）。動いているか居なければ None。"""
+        return chat_proc.paused(pid)
 
     def trust(self, account, source, clone, others=()):
         """元の clone をこのアカウントかほかのアカウント（others。設定の accounts）のどれかが信頼済みなら、ブランチの場所（worktree）にも
-        信頼の印を付ける（claudex.inherit_trust）。"""
-        return chat.inherit_trust(chat.trust_file(account.get("config_dir"), self.account_env), source, clone,
-                                     [chat.trust_file(o.config_dir, self.account_env) for o in others])
+        信頼の印を付ける（claudex_trust.inherit_trust）。"""
+        return chat_trust.inherit_trust(chat_trust.trust_file(account.get("config_dir"), self.account_env), source, clone,
+                                     [chat_trust.trust_file(o.config_dir, self.account_env) for o in others])
 
     def activity(self, repo, number):
         """PR の動き（ghx.pr_activity）。自分のログイン名は 1 度だけ問い合わせる。"""

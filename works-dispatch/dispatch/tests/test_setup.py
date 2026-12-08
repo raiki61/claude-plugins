@@ -17,7 +17,8 @@ import dispatch
 import inits
 import deptstart
 import ghx
-from nodes import land, role, tree
+import roleload
+from nodes import land, tree
 from . import scratch
 
 
@@ -190,7 +191,7 @@ class InitCompany(unittest.TestCase):
 
     def read(self):
         info = tree.read_info(self.src, os.path.dirname(self.cfg), self.g, committed=lambda root: None)
-        return info, role.load(info["path"], info["text"]), land.read_rules(info["path"], "サブエージェント", info["text"])
+        return info, roleload.load(info["path"], info["text"]), land.read_rules(info["path"], "サブエージェント", info["text"])
 
     def test_writes_a_draft_the_readers_accept_and_does_not_overwrite_it(self):
         rc, out = self.init()

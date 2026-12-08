@@ -7,19 +7,19 @@ import contextlib
 
 import gitx
 from nodes import deliver, provision, wake
-from ports import chat
+from ports import chat, chat_talk
 
 
 def compact_here(a, ports, cwd, judge=None, find=None):
     """--compact [焦点]。部署か窓口の会話が、同じ仕事の前の部分が済み、続きは要約で足りるので、ここで compact してよい区切りだと印す（属性
     company.compact に場所の会話の id、company.compact-focus に焦点）。印す前に、compact の費用の元が取れるかをその場で判断する（計画
     docs/specs/2026-10-25-compact-restart-plan.md の 4.2。wake_compact.mark_judge。会話の記録は属性の会話の id から全アカウントの記録を引く
-    〔chat.talk_of〕。借りるか買うかの部品の判断で、部品が無ければ文脈が COMPACT_FLOOR トークン以上か）。取れないと見たら印を書かず、
+    〔chat_talk.talk_of〕。借りるか買うかの部品の判断で、部品が無ければ文脈が COMPACT_FLOOR トークン以上か）。取れないと見たら印を書かず、
     このまま続けて次の区切りで改めて打ってよいと返す。取れると見たか、記録を読めずに決められないときは印を書き、このターンの終わりに
     待ち受け（wake_hook.py）が、窓の入力フィールドが空なら、窓に /compact <焦点> を打ち、compact の後の会話の始まりの待ち受けが印を外して、
     会話に続きをさせる 1 行を渡す。判断は受信箱のログに compact の行で残す（計画の 6 の足す 7）。--rest と違い、結果報告していないタスクが在っても
     印せる（タスクの途中の区切りのための口）。区切りかどうかとどの役が打つかは、会社の形の役の本文の決まりで判断する（ここでは決めない）。
-    人がその会話に打つと印が外れる。終了の値を返す。judge・find は試験が差し替える口（mark_judge・chat.talk_of。find は会話の id とホームのフォルダを受ける）。"""
+    人がその会話に打つと印が外れる。終了の値を返す。judge・find は試験が差し替える口（mark_judge・chat_talk.talk_of。find は会話の id とホームのフォルダを受ける）。"""
     attrs = ports.attrs(cwd)
     if not attrs.get("role") or not attrs.get("name"):
         print(f"止めた: {cwd} は部署でも窓口でもない（git の設定 company.role と company.name が無い）。compact の区切りは部署か窓口の場所で印す")
@@ -32,7 +32,7 @@ def compact_here(a, ports, cwd, judge=None, find=None):
     inbox = deliver.inbox_of(common)
     import wake_compact   # 判断の口は待ち受けと同じ物を使う。読むのは --compact のときだけ（ほかのコマンドの起動を重くしない）
     try:
-        talk = (find or chat.talk_of)(attrs["session"], ports.env.get("HOME"))
+        talk = (find or chat_talk.talk_of)(attrs["session"], ports.env.get("HOME"))
         judged = (judge or wake_compact.mark_judge)(cwd, attrs, talk)
     except Exception as e:   # 会社の形や記録が読めないなどで判断が落ちても、決められないときと同じく印を書く（計画の 4.2）
         judged = {"worth": None, "context": None, "spent": None, "compact_cost": None, "reason": None, "why": f"判断できない（{e}）"}

@@ -70,11 +70,13 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
-    from ports import chat, term  # noqa: E402
+    from ports import chat, chat_proc, term  # noqa: E402
     import config  # noqa: E402
     import filex  # noqa: E402
     import gitx  # noqa: E402
     import health  # noqa: E402
+    import rolelaunch  # noqa: E402
+    import roleload  # noqa: E402
     from nodes import clean, deliver, launch, provision, role, tree  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # どの会話の始まりにも走るので、PATH の python3 が古い（tomllib の無い 3.10 以前）ときも会話を邪魔しない
@@ -166,7 +168,7 @@ def put_tmpdir(attrs, env, posix=os.name != "nt"):
 RENEWED = ("clear", "compact", "resume")
 
 
-def refresh_session(payload, cwd, attrs, same=lambda attrs: chat.in_process(attrs.get("pid"))):
+def refresh_session(payload, cwd, attrs, same=lambda attrs: chat_proc.in_process(attrs.get("pid"))):
     """部署か本社の窓口の会話をやり直して会話の id が変わったら、属性 company.session を書き直す。書いたら新しい id、書かなければ None。"""
     sid = payload.get("session_id")
     if not (attrs.get("role") and sid and payload.get("source") in RENEWED and attrs.get("session") != sid):
@@ -297,8 +299,8 @@ def seated(payload, cwd, attrs, running=None, same=None):
     取った。53d5d1・6be241）。"""
     if not provision.desk_seat(gitx.git_dir(cwd), gitx.common_dir(cwd), attrs):
         return True
-    running = running or chat.running
-    same = same or (lambda attrs: chat.in_process(attrs.get("pid")))
+    running = running or chat_proc.running
+    same = same or (lambda attrs: chat_proc.in_process(attrs.get("pid")))
     sid = payload.get("session_id")
     if sid and sid == attrs.get("session") or same(attrs):
         return True
@@ -315,11 +317,11 @@ def _shape_at(cwd, attrs, env):
         return None
     root = gitx.root_of(common)
     info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), env)), gitx)
-    return root, info, role.load(info["path"], info["text"])
+    return root, info, roleload.load(info["path"], info["text"])
 
 
 def launch_key(cwd, attrs, env=os.environ):
-    """その場所の部署を今起動するなら属性 company.launched に書く字（role.launch_key）。会社の形を読めない・役が無いときは None
+    """その場所の部署を今起動するなら属性 company.launched に書く字（rolelaunch.launch_key）。会社の形を読めない・役が無いときは None
     （読めないのを「model・effort を外した」と取り違えて起動し直さない）。"""
     got = attrs.get("role") and _shape_at(cwd, attrs, env)
     if not got:
@@ -330,21 +332,21 @@ def launch_key(cwd, attrs, env=os.environ):
         return None
     here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
     if here and common and os.path.realpath(here) == os.path.realpath(common):
-        return role.launch_key(the_role)   # 窓口は部署でないので受け持ちを引かない（--move の _move_desk が起動する値と揃える）
+        return rolelaunch.launch_key(the_role)   # 窓口は部署でないので受け持ちを引かない（--move の _move_desk が起動する値と揃える）
     # 部署だけの値（立てるときの --model・--effort。属性 company.model・company.effort）も入れる（会社の形の値へ戻して起動し直さない）
-    return role.launch_key(the_role, role.duty_of(info.get("skills", []), attrs.get("name")), role.own_of(attrs))
+    return rolelaunch.launch_key(the_role, role.duty_of(info.get("skills", []), attrs.get("name")), rolelaunch.own_of(attrs))
 
 
 def keepalive_of(cwd, attrs, env=os.environ, read=chat.CACHE_READ_RATE):
-    """その場所の部署か窓口の keepalive（role.keepalive_for の {every, text, ttl, limit}）。送らない・会社の形を読めない・属性に役が無いときは
+    """その場所の部署か窓口の keepalive（rolelaunch.keepalive_for の {every, text, ttl, limit}）。送らない・会社の形を読めない・属性に役が無いときは
     None。寿命の値が読めずに送らないときは、その訳を注記に出す。read は会話のモデルのキャッシュの読みの倍率。窓口も読む（タスクは
-    受けないが、出したタスクの返事を待つ間に送る。wake_hook.warm_for）。窓口は部署でないので受け持ちを引かず、役の値だけで決める
-    （--move・--desk が窓口を起動する設定〔role.write_desk_settings〕と寿命を揃える。launch_key と同じ）。"""
+    受けないが、出したタスクの返事を待つ間に送る。wake_warm.warm_for）。窓口は部署でないので受け持ちを引かず、役の値だけで決める
+    （--move・--desk が窓口を起動する設定〔rolelaunch.write_desk_settings〕と寿命を揃える。launch_key と同じ）。"""
     found = _role_duty(cwd, attrs, env)
     if not found:
         return None
     notes = []
-    conf = role.keepalive_for(*found, notes, read, env)
+    conf = rolelaunch.keepalive_for(*found, notes, read, env)
     for n in notes:
         filex.warn(f"注記: {n}")
     return conf
@@ -368,17 +370,17 @@ def _role_duty(cwd, attrs, env):
 
 
 def cache_ttl_of(cwd, attrs, env=os.environ):
-    """その場所の会話のプロンプトキャッシュの寿命の秒（role.cache_ttl。会社の形の役と受け持ちの promptCacheTtl と会話の環境変数から読む）。
+    """その場所の会話のプロンプトキャッシュの寿命の秒（rolelaunch.cache_ttl。会社の形の役と受け持ちの promptCacheTtl と会話の環境変数から読む）。
     役が無ければ環境変数だけで決める。決められなければ None。rent-or-buy を切った場所でも読む（wake_compact.compact_turn）。"""
     found = _role_duty(cwd, attrs, env)
-    return (role.cache_ttl_for(*found, env) if found else role.cache_ttl(None, env))[0]
+    return (rolelaunch.cache_ttl_for(*found, env) if found else rolelaunch.cache_ttl(None, env))[0]
 
 
 def auto_compact_of(cwd, attrs, env=os.environ):
-    """その場所の会話の、Claude Code の自動の compact の線（role.auto_compact。会社の形の役と受け持ちの autoCompactPercent・
+    """その場所の会話の、Claude Code の自動の compact の線（rolelaunch.auto_compact。会社の形の役と受け持ちの autoCompactPercent・
     autoCompactWindow と会話の環境変数から読む）。(トークン, None) か、決められなければ (None, 訳)。役が無ければ環境変数だけで決める。"""
     found = _role_duty(cwd, attrs, env)
-    return role.auto_compact_for(*found, env) if found else role.auto_compact(None, env)
+    return rolelaunch.auto_compact_for(*found, env) if found else rolelaunch.auto_compact(None, env)
 
 
 def rename_role(cwd, attrs, env=os.environ):

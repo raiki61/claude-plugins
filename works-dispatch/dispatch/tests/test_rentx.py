@@ -1,4 +1,4 @@
-"""借りるか買うかの部品（rent-or-buy）への口 rentx.py と、会話の記録の最後の答えを読む claudex.last_reply。"""
+"""借りるか買うかの部品（rent-or-buy）への口 rentx.py と、会話の記録の最後の答えを読む claudex_talk.last_reply。"""
 
 import json
 import os
@@ -9,7 +9,7 @@ import unittest
 
 from . import DISPATCH
 import rentx
-from ports import chat
+from ports import chat_talk
 from . import scratch
 
 
@@ -30,9 +30,9 @@ class Locate(unittest.TestCase):
         record = {"plugins": {"rent-or-buy@m1": [{"scope": "project", "installPath": str(other)},
                                                   {"scope": "user", "installPath": str(part)}],
                               "rent-or-buy@m2": [{"scope": "user", "installPath": str(other)}]}}
-        (d / "plugins" / chat.PLUGINS_FILE).write_text(json.dumps(record))
+        (d / "plugins" / chat_talk.PLUGINS_FILE).write_text(json.dumps(record))
         self.assertEqual(rentx.locate(here), str(part / "bin" / "rent-or-buy"))
-        (d / "plugins" / chat.PLUGINS_FILE).write_text("{")
+        (d / "plugins" / chat_talk.PLUGINS_FILE).write_text("{")
         self.assertIsNone(rentx.locate(here))   # 控えが読めなければ無いと見る（呼ぶ側は決まった数で動く）
 
     def test_outside_the_cache_and_without_a_checkout_it_is_missing(self):
@@ -96,14 +96,14 @@ class LastReply(unittest.TestCase):
                 {"type": "assistant", "message": {"content": [{"type": "text", "text": "答え"}]}},
                 {"type": "system", "subtype": "stop_hook_summary"}]
         pathlib.Path(path).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-        self.assertEqual(chat.last_reply({"transcript_path": path}), ("答え", "問い"))
+        self.assertEqual(chat_talk.last_reply({"transcript_path": path}), ("答え", "問い"))
         # compact の要約の行で始まったターンは、要約の中に引いた文（焦点の問いなど）で当たらないよう、始めた文を空にする
-        summary = {"type": "user", chat.COMPACT_SUMMARY: True, "message": {"content": "This session is being continued … 問い"}}
+        summary = {"type": "user", chat_talk.COMPACT_SUMMARY: True, "message": {"content": "This session is being continued … 問い"}}
         rows[-3:] = [summary, rows[-2], rows[-1]]
         pathlib.Path(path).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-        self.assertEqual(chat.last_reply({"transcript_path": path}), ("答え", ""))
-        self.assertIsNone(chat.last_reply({"transcript_path": "/none/t.jsonl"}))
-        self.assertIsNone(chat.last_reply({}))
+        self.assertEqual(chat_talk.last_reply({"transcript_path": path}), ("答え", ""))
+        self.assertIsNone(chat_talk.last_reply({"transcript_path": "/none/t.jsonl"}))
+        self.assertIsNone(chat_talk.last_reply({}))
 
 
 if __name__ == "__main__":

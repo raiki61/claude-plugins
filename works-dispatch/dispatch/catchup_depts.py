@@ -5,7 +5,10 @@
 - 返していない人のスレッドが残る部署の PR を、その部署に --ask で頼む（ask_departments）。
 - 結果報告して main に入ったのに終わりの印（--done）の無い畳む部署を片付ける（fold_departments・fold_company）。
 
-PR の会話を送った控えの鍵（sent_key）と、場所の下の会話を選ぶ（sessions_at）は catchups.py と共に使う。
+- 部署の窓が開いているのに会話が居ない場所を調べる（talk_away_places）。
+
+PR の会話を送った控え（dispatch-sent.json）の鍵（sent_key）・1 件の読み（sent_record。OPEN_ONLY の印も）と、場所の下の会話を選ぶ（sessions_at）は
+catchups.py・catchup_tidy.py と共に使う。
 catchups.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「モジュールの分け方」）。
 """
 
@@ -16,6 +19,7 @@ import os
 
 import cleans
 import config
+import convos
 import deptstart
 import endings
 import filex
@@ -25,8 +29,8 @@ import orders
 import retire
 import says
 import shapes
-from nodes import clean, deliver, launch, provision, wake
-from ports import chat, term
+from nodes import clean, deliver, launch, provision, tree, wake
+from ports import chat, chat_talk, term
 
 
 def sent_key(repo, number):
@@ -36,6 +40,45 @@ def sent_key(repo, number):
 def sessions_at(items, path):
     """会話の並びのうち、その場所かその下を作業フォルダにする物。"""
     return [s for s in items if s.get("cwd") and filex.inside(s["cwd"], path)]
+
+
+OPEN_ONLY = "open_only"   # 控えの via: --open-only で開いただけで、/catchup を送っていない（持ち主が手で打つ）
+
+
+def sent_record(v):
+    """dispatch-sent.json の 1 件を {at, head, listed, open_only} にする。前の版は時刻だけを書いた。listed は一覧の回で送った印（via が listing）。
+    印の無い控え（--pr・--issue で送った物と、印を書く前の版の物）は、出どころを言い切れないので listed を偽にする。
+    open_only は --open-only で開いた印（via が open_only）。at と head は開いた時の物。"""
+    if isinstance(v, (int, float)):
+        return {"at": v, "head": None, "listed": False, "open_only": False}
+    via = (v or {}).get("via")
+    return {"at": (v or {}).get("at"), "head": (v or {}).get("head"), "listed": via == "listing", "open_only": via == OPEN_ONLY}
+
+
+def talk_away_places(ports, places, listed):
+    """部署の場所の並びのうち、herdr の窓は開いているのに会話が居ない（convos.talk_away）物の、ブランチ → (結果報告していないタスク番号
+    〔wake.pending〕, そのタスクが回答待ち〔--wait〕か)（結果報告し終えていれば None）。listed は アカウントの名 → 会話の一覧。会話は --tree と同じに、作業フォルダが部署の場所の
+    物のうち属性の id（company.session）の物、無ければ起きた時刻の新しい物で見る（/clear で属性の id が古くなっても見落とさない）。
+    窓を読めなければ空（言葉を添えないだけで、ほかは今までどおり）。"""
+    if not places:
+        return {}
+    try:
+        panes = ports.term.panes()
+    except term.Error:
+        return {}
+    out = {}
+    for p in places:
+        mine = [x for x in panes if p.get("workspace") and x.get("workspace_id") == p["workspace"]]
+        attrs = ports.attrs(p["path"])
+        here = sorted((s for items in listed.values() for s in items
+                       if s.get("cwd") and os.path.realpath(s["cwd"]) == os.path.realpath(p["path"])),
+                      key=lambda s: -(s.get("startedAt") or 0))
+        talk = next((s for s in here if attrs.get("session") and s.get("sessionId") == attrs["session"]), None) or next(iter(here), None)
+        if convos.talk_away({"panes": mine, "state": tree.session_state(talk)}, ports):
+            held = wake.pending(attrs)
+            # 回答待ち（--wait）のタスクは結果報告を促さない（--nudge も促さない。nudges.nudge_away）
+            out[p["branch"]] = (held, attrs.get("waiting") == held) if held else None
+    return out
 
 
 def department_worktrees(places, ports, source):
@@ -332,7 +375,7 @@ class _Fold:
         if attrs.get("session") and dirs.get(attrs.get("account")):
             since = endings.delivered_at([deliver.inbox_of(ports.git.common_dir(path)), attrs.get("boss-inbox")], self.ask, path)
             if since is not None:
-                talked = endings.talked_since(os.path.join(chat.talk_dir(dirs[attrs["account"]], path, ports.account_env),
+                talked = endings.talked_since(os.path.join(chat_talk.talk_dir(dirs[attrs["account"]], path, ports.account_env),
                                                           f"{attrs['session']}.jsonl"), since)
         return talked
 

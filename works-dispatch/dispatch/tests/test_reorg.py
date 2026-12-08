@@ -12,7 +12,8 @@ from . import DISPATCH, fakegit  # noqa: F401
 from .test_company import CompanyHerdr
 from .test_dispatch import FakePorts, fake_cfg, gitx_source, run_main
 import gitx
-import landing
+import landplace
+import rolelaunch
 from nodes import deliver, launch, provision, role, wake
 
 
@@ -228,7 +229,7 @@ class Reorg(unittest.TestCase):
         shape.write_text('[[roles]]\nname = "窓口"\n[[roles]]\nname = "担当"\n', encoding="utf-8")
         self.ports._cwd = self.src
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-desk"}
-        path = os.path.join(self.g.git_dir(self.src), role.SETTINGS_FILE)
+        path = os.path.join(self.g.git_dir(self.src), rolelaunch.SETTINGS_FILE)
         rc, out = self.main("--desk")
         self.assertEqual(rc, 0, out)
         self.assertNotIn("--settings", out)   # 役に設定が無ければ出さない
@@ -434,9 +435,9 @@ class FormerNames(unittest.TestCase):
     def test_land_finds_a_department_by_its_former_name(self):
         found = [{"path": "/w", "linked": True, "branch": "work/a"}, {"path": "/s", "linked": False, "branch": "main"}]
         attrs = {"/w": {"name": "割り振り", "former-names": '["総務部の管理者"]'}}
-        hits = landing._find(found, "総務部の管理者", lambda p: attrs.get(p, {}))
+        hits = landplace.find(found, "総務部の管理者", lambda p: attrs.get(p, {}))
         self.assertEqual([h[0]["path"] for h in hits], ["/w"])
-        self.assertEqual(landing._find(found, "無い", lambda p: attrs.get(p, {})), [])
+        self.assertEqual(landplace.find(found, "無い", lambda p: attrs.get(p, {})), [])
 
     def test_broken_former_names_read_as_none(self):
         for raw in ("{", '"x"', "[1, null]"):

@@ -12,7 +12,7 @@ import orders
 import roster
 import unstick
 from nodes import deliver, wake
-from ports import chat, term
+from ports import chat, chat_talk, term
 
 
 def nudge(a, ports, cwd):
@@ -78,8 +78,8 @@ def asked_note(dept, accounts_, ports):
         return None
     if not talk or talk.get("state") != "blocked" or talk.get("status") == chat.WAITING or not talk.get("sessionId"):
         return None
-    path = os.path.join(chat.talk_dir(acc.config_dir if acc else None, dept["path"], ports.account_env), f"{talk['sessionId']}.jsonl")
-    said = chat.last_text(chat.payload_of(talk["sessionId"], path))
+    path = os.path.join(chat_talk.talk_dir(acc.config_dir if acc else None, dept["path"], ports.account_env), f"{talk['sessionId']}.jsonl")
+    said = chat_talk.last_text(chat_talk.payload_of(talk["sessionId"], path))
     return ("部署の会話は人の返事を待って止まっている（会話の一覧の state が blocked）。最後の答えの頭: "
             + (f"「{said}」" if said else f"（会話の記録 {path} の終わりに字の答えが見つからない）")
             + "。問いに答えられるのが依頼元か持ち主なら、そちらで答えを用意してから --say で渡す")

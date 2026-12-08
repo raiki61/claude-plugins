@@ -23,7 +23,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
-    from ports import chat, term  # noqa: E402
+    from ports import chat, chat_proc, term  # noqa: E402
     import windows  # noqa: E402
     import gitx  # noqa: E402
     import placeattrs  # noqa: E402
@@ -39,7 +39,7 @@ for _s in (sys.stdout, sys.stderr):
 PLUGIN_ROOT = str(pathlib.Path(__file__).resolve().parent.parent)
 
 
-def run(payload, env=os.environ, h=term, host=chat.host, same=chat.in_process, attrs_of=placeattrs.read,
+def run(payload, env=os.environ, h=term, host=chat_proc.host, same=chat_proc.in_process, attrs_of=placeattrs.read,
         pause=lambda: time.sleep(1), now=time.time, mark=provision.mark, plugin_root=PLUGIN_ROOT, window=None):
     """古ければ替える。結末の語（refresh.reload_when_free の物）か、見るまでもなければ None。"""
     cwd = payload.get("cwd") or os.getcwd()

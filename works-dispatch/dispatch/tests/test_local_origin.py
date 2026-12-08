@@ -13,7 +13,7 @@ from .test_provision import git
 import config
 import wiring
 import gitx
-import landing
+import landgate
 import tierx
 from nodes import deliver
 from . import scratch
@@ -119,7 +119,7 @@ class Sweep(unittest.TestCase):
         cache = pathlib.Path(clone, "src", "__pycache__")
         cache.mkdir(parents=True)
         (cache / "calc.cpython-314.pyc").write_bytes(b"x")
-        landing._sweep(clone, gitx.untracked(clone) - before)
+        landgate.sweep(clone, gitx.untracked(clone) - before)
         self.assertFalse(pathlib.Path(clone, "src").exists(), "空になったフォルダも消す")
         self.assertTrue(pathlib.Path(clone, "keep.env").exists())
         self.assertTrue(gitx.is_clean(clone))

@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""--land のゲートの段（landing.py から分けた）。手元の検証を回す run_check・land_env、ゲートの段 gate（手元の検証か CI のブランチ）、
+手元の検証が残した物を消す sweep、一時の場所を消す unstage を持つ。流れの順（landing.py）と束の道（landbatch.py）は持たない。"""
+
+import os
+import shutil
+import subprocess
+
+from nodes import deliver, land
+import gitx
+
+# 手元の検証に渡す環境変数の名前（land_env。gates の coldread-gate.py の LAND_TIP・LAND_KEY・LAND_BRANCH と同じ字）
+WORKS_LAND_TIP, WORKS_LAND_KEY, WORKS_LAND_BRANCH = "WORKS_LAND_TIP", "WORKS_LAND_KEY", "WORKS_LAND_BRANCH"
+
+
+def run_check(command, cwd, env=None):
+    """手元の検証のコマンドを cwd で回す。env は今の環境に足す変数（land_env）。(終わりの値, 出力)。"""
+    p = subprocess.run(command, shell=True, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       env={**deliver.child_env(), **(env or {})})
+    return p.returncode, (p.stdout or "") + (p.stderr or "")
+
+
+def land_env(tip, key, branch):
+    """手元の検証に渡す環境変数（束の設計 5.3）。初見の読み手のゲート（gates の branch-check）が、推し量りより先に使う。
+    tip は文書を読む commit（部署のブランチの先頭）、key は前の回の控えの鍵、branch は読み手の記録の帰属を引く部署のブランチ。"""
+    return {WORKS_LAND_TIP: tip, WORKS_LAND_KEY: key, WORKS_LAND_BRANCH: branch}
+
+
+def sweep(place, made):
+    """手元の検証が部署の場所に作った、git に足していないファイル（py_compile の __pycache__ など）を消す。--clean が「git に足して
+    いないファイルが有る」として部署を残さないため。消すのは検証の前に無かった物だけ（.gitignore に当たる物は数えず、触らない）。"""
+    for rel in sorted(made):
+        target = os.path.join(place, rel)
+        try:
+            os.remove(target)
+        except OSError:
+            continue
+        folder = os.path.dirname(target)
+        while os.path.realpath(folder) != os.path.realpath(place):
+            try:
+                os.rmdir(folder)   # 空になったフォルダだけ消える
+            except OSError:
+                break
+            folder = os.path.dirname(folder)
+
+
+def unstage(run, stage):
+    """一時の場所を消す（git の worktree の記録とフォルダ）。消せなければ注記だけ出す。"""
+    try:
+        land.unstage(run.source, stage, run.ports.git)
+    except gitx.GitError as e:
+        print(f"注記: 一時の場所 {stage} を消せなかった（{e}）")
+    shutil.rmtree(stage, ignore_errors=True)
+    if os.path.exists(stage):   # 消し忘れを黙って残さない（OS の一時の置き場に溜まる）
+        print(f"注記: 一時のフォルダ {stage} が消えずに残った。手で消す")
+
+
+def gate(run, head, candidate, where, riders=()):
+    """ゲートの段: 候補 candidate を、手元の検証なら場所 where で回し、CI のブランチの形ならゲートのブランチに出して run を待つ。
+    (結末, ゲートの名前, 失敗の要点, ゲートのブランチ〔手元の検証なら None〕)。手元の検証には、初見の読み手のゲート（gates の branch-check）が
+    文書を読む commit（head。束なら束ね役の先頭）と前の回の控えの鍵と帰属を引くブランチを、環境変数で渡す（束の設計 5.3）。
+    riders は束に乗せた部署のブランチの並び。束なら控えの鍵に束の印を付け、ゲートのブランチの名前を全員のブランチと比べ、
+    ゲートのブランチへの push を一時の場所 where から打つ（束の設計 5.2）。"""
+    g, rules = run.ports.git, run.rules
+    key = f"{run.branch} batch" if riders else run.branch   # ブランチの名前は空白を含められないので、実在のブランチの鍵とぶつからない
+    if rules["gate"] == land.GATE_CHECK:
+        before = g.untracked(where)
+        code, said = run.checker(rules["check"], where, land_env(head, key, run.branch))
+        if where == run.path:
+            sweep(where, g.untracked(where) - before)
+        return ({"result": "green" if code == 0 else "red"}, f"手元の検証 {rules['check']}",
+                land.fail_points(said.splitlines()), None)
+    ref = gate_ref(rules["gate"], run.name, run.branch, where, (run.main, run.branch, *riders))
+    land.publish(where if riders else run.path, candidate, ref, g)   # push は部署の作業場から（下の advance と同じ訳）。束は候補の木から
+    print(f"ゲートに出した: {ref}（commit {candidate[:7]}）")
+    verdict = land.wait_gate(run.repo.repo, ref, candidate, run.ports.gh, run.env, run.pause)
+    label = f"CI {ref}" + (f" {verdict['run'].get('url')}" if verdict.get("run") else "")
+    points = run.ports.gh.run_failure(run.repo.repo, verdict["run"]["id"], land.FAIL_LINES, env=run.env) \
+        if verdict["result"] == "red" else []
+    return verdict, label, points, ref
+
+
+def gate_ref(gate, name, branch, where, taken):
+    """CI のブランチの形のゲートが push する先を決める。taken（メインブランチと部署のブランチ）と同じ名前になるか、where の
+    GitHub Actions の設定がその頭を書いていなければ ValueError。"""
+    ref = land.gate_branch(gate, name, branch)
+    if ref in taken:
+        raise ValueError(f"ゲートのブランチ {ref} がメインブランチか部署のブランチと同じ名前になる（land.gate の頭を替える）")
+    if not land.ci_on(where, gate):
+        raise ValueError(f"ゲートのブランチ {ref} に push しても CI が起きない（.github/workflows のどれも "
+                         f"{gate.split('*', 1)[0]} を書いていない）")
+    return ref

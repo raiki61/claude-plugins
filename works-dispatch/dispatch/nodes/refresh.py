@@ -24,7 +24,7 @@ import json
 import os
 
 from nodes import role, wake
-from ports import chat
+from ports import chat, chat_talk
 
 RELOAD = chat.RELOAD   # 起きている会話にプラグインを読み直させる打ち込み（会話の口の物）
 ATTR = "reloaded"           # 属性 company.reloaded = "<会話の処理の番号> <打った時刻（秒）>"
@@ -39,7 +39,7 @@ def installed_file(plugin_root):
     parts = os.path.normpath(plugin_root or "").split(os.sep)
     if len(parts) < 5 or parts[-4] != "cache":
         return None
-    return os.sep.join(parts[:-4] + [chat.PLUGINS_FILE])
+    return os.sep.join(parts[:-4] + [chat_talk.PLUGINS_FILE])
 
 
 def _epoch(text):

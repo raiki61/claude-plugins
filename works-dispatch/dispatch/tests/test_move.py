@@ -15,6 +15,8 @@ import claudex
 import deptstart
 import limit_hook
 import move
+import rolelaunch
+import roleload
 from nodes import deliver, keys, launch, provision, role, wake
 
 
@@ -484,7 +486,7 @@ class Move(unittest.TestCase):
         rc, out = self.main(self.src, "--move", "調べ", "--model", "opus", "--effort", "medium", "--dry-run")
         self.assertEqual(rc, 0, out)
         self.assertIn("アカウント a1 のまま起動し直す", out)
-        self.assertNotIn(role.OWN_MODEL, self.g.worktree_attrs(self.place))   # --dry-run では書かない
+        self.assertNotIn(rolelaunch.OWN_MODEL, self.g.worktree_attrs(self.place))   # --dry-run では書かない
         seen, task = self.fake_task()
         with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--model", "opus", "--effort", "medium")
@@ -492,22 +494,22 @@ class Move(unittest.TestCase):
             (got,) = seen
             self.assertEqual(got["ns"].only_account, "a1")
             self.assertEqual((got["ns"].model, got["ns"].effort), (None, None))
-            self.assertEqual((got["attrs"][role.OWN_MODEL], got["attrs"][role.OWN_EFFORT]), ("opus", "medium"))
+            self.assertEqual((got["attrs"][rolelaunch.OWN_MODEL], got["attrs"][rolelaunch.OWN_EFFORT]), ("opus", "medium"))
             self.assertIn("部署だけのモデル・effort を替えた", got["brief"])
             (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
             self.assertEqual((moved["from"], moved["to"], moved["why"]), ("a1", "a1", move.OWN))
             # - で外すと、会社の形の値に戻す（渡さなかった effort は残る）
-            rc, out = self.main(self.src, "--move", "調べ", "--model", role.OWN_CLEAR)
+            rc, out = self.main(self.src, "--move", "調べ", "--model", rolelaunch.OWN_CLEAR)
             self.assertEqual(rc, 0, out)
         attrs = self.g.worktree_attrs(self.place)
-        self.assertNotIn(role.OWN_MODEL, attrs)
-        self.assertEqual(attrs[role.OWN_EFFORT], "medium")
+        self.assertNotIn(rolelaunch.OWN_MODEL, attrs)
+        self.assertEqual(attrs[rolelaunch.OWN_EFFORT], "medium")
         # 形の違う値・待ち受けの口との組み合わせは止める
         for bad in (["--effort", "huge"], ["--model", "opus", "--if-changed"], ["--effort", "low", "--if-limited"]):
             with self.subTest(bad=bad):
                 rc, out = self.main(self.src, "--move", "調べ", *bad)
                 self.assertEqual(rc, 2, out)
-        self.assertEqual(self.g.worktree_attrs(self.place)[role.OWN_EFFORT], "medium")
+        self.assertEqual(self.g.worktree_attrs(self.place)[rolelaunch.OWN_EFFORT], "medium")
 
     def test_a_department_talking_in_its_window_is_not_stopped_and_is_told_why(self):
         # 部署の窓で持ち主と話す会話も、窓口と同じくターンの途中と打ちかけの字の上からは止めない。会話の外から打った --move なら、
@@ -561,7 +563,7 @@ class Move(unittest.TestCase):
                                               wake.RESTARTING: "s-dept"}, self.g)
 
     def test_if_changed_restarts_a_fresh_department_on_the_same_account_when_the_model_changed(self):
-        self.changed_world(role.launch_key(None))
+        self.changed_world(rolelaunch.launch_key(None))
         seen, task = self.fake_task()
         with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
@@ -585,7 +587,7 @@ class Move(unittest.TestCase):
         self.assertIn('name = "a1", command = "claude-a1",', text)
         p.write_text(text.replace('name = "a1", command = "claude-a1",', 'name = "a1", command = "claude-a1", named_only = true,'),
                      encoding="utf-8")
-        self.changed_world(role.launch_key(None))
+        self.changed_world(rolelaunch.launch_key(None))
         seen, task = self.fake_task()
         with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
@@ -625,7 +627,7 @@ class Move(unittest.TestCase):
         self.assertEqual((self.typed_lines(), self.go_on_notices()), ([], [move.GO_ON.format(account="a1")]))
 
     def test_if_changed_keeps_the_talk_when_the_values_are_the_same_or_it_carries_its_talk(self):
-        self.changed_world(role.launch_key({"model": "opus"}))
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
         seen, task = self.fake_task()
         with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
@@ -636,7 +638,7 @@ class Move(unittest.TestCase):
             # 空いたアカウントが無ければ起動し直さない（上限のアカウントで起動すると、前の会話だけが止まる）
             full = {"five_hour": {"used_percentage": 100}, "seven_day": {"used_percentage": 50}}
             self.ports.limits_seq = [{"a1": full, "a2": full}]
-            provision.mark(self.place, self.src, {"launched": role.launch_key(None)}, self.g)
+            provision.mark(self.place, self.src, {"launched": rolelaunch.launch_key(None)}, self.g)
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
             self.assertEqual(rc, 0, out)
             self.assertIn("使用率が上限に届かず、使える時間帯の中のアカウントが無い", out)
@@ -649,7 +651,7 @@ class Move(unittest.TestCase):
     def test_if_changed_moves_early_at_the_break_when_the_account_nears_its_limit(self):
         # 起動の設定は同じでも、今のアカウントの枠が早めに移す目安（既定 93%）に達し、すぐ戻らなければ、空いているアカウントへ移す
         # （上限に当たってから移ると、ターンの途中で切られて作業が消える。タスク番号 215886）
-        self.changed_world(role.launch_key({"model": "opus"}))
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
         far = 10 * 3600
         self.ports.limits_seq = [{"a1": {"five_hour": {"used_percentage": 94, "resets_at": far}, "seven_day": {"used_percentage": 50}},
@@ -668,7 +670,7 @@ class Move(unittest.TestCase):
 
     def test_an_early_move_that_cannot_start_is_not_tried_again_on_the_same_account(self):
         # 起動できずに前の会話へ戻したら、同じ先へは区切りのたびに止めて戻すのを繰り返さない
-        self.changed_world(role.launch_key({"model": "opus"}))
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
         hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
         cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
@@ -686,7 +688,7 @@ class Move(unittest.TestCase):
     def test_an_early_move_that_cannot_start_keeps_the_accounts_it_failed_on_before(self):
         # 起動できなかった先は、前に起動できなかった先に足していく（1 つだけ覚えると、2 つの先を交互に選び直し、区切りのたびに
         # 止めて戻すのを繰り返す。2026-10-29、works-factory の変更のレビューで main → p1・main → p2 を約 25 秒おきに 30 回ほど）
-        self.changed_world(role.launch_key({"model": "opus"}))
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1", wake.MOVE_KEPT: "a3"}, self.g)
         hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
         cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
@@ -700,7 +702,7 @@ class Move(unittest.TestCase):
     def test_a_department_off_any_branch_is_not_moved(self):
         # 作業場がブランチに居ない部署（detached HEAD）は、--task と同じ道で起動し直せない。前の会話を止めずに断る
         # （止めてから断ると、attach で戻した会話の始まりの待ち受けがまた移そうとし、繰り返す。2026-10-29、works-factory の変更のレビュー）
-        self.changed_world(role.launch_key({"model": "opus"}))
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
         self.g.heads[os.path.realpath(self.place)] = None
         hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
@@ -726,7 +728,7 @@ class Move(unittest.TestCase):
 
     def test_if_changed_does_not_move_early_without_a_roomy_account_or_when_the_window_resets_soon(self):
         # 移る先が目安に届く・達した枠がすぐ戻るときは移さず、訳をログに status skipped で残す
-        self.changed_world(role.launch_key({"model": "opus"}))
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
         hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
         soon = {"five_hour": {"used_percentage": 94, "resets_at": 1800}, "seven_day": {"used_percentage": 50}}
@@ -747,7 +749,7 @@ class Move(unittest.TestCase):
 
     def test_a_move_stopped_mid_turn_marks_the_account_and_the_break_moves_there(self):
         # 手で打った --move がターンの途中で止まったら（2026-10-19 に p3 の 5 部署）、移す先を印し、区切りの --if-changed がそこへ移す
-        self.changed_world(role.launch_key({"model": "opus"}))
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
         h = self.ports.term
         h.agent = lambda pane: {"agent": "claude", "agent_status": "working"}
@@ -770,7 +772,7 @@ class Move(unittest.TestCase):
     def test_a_same_account_move_stopped_mid_turn_is_kept_and_the_break_starts_again_on_it(self):
         # 部署が自分の会話から同じアカウントのまま起動し直そうとして、ターンの途中で止まった（2026-10-20、タスク番号 c149fa）。印を残し、
         # 起動の設定が同じでも、次のタスクを渡す前の --if-changed が同じアカウントのまま起動し直す
-        opus = role.launch_key({"model": "opus"})
+        opus = rolelaunch.launch_key({"model": "opus"})
         self.changed_world(opus)
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
         h = self.ports.term
@@ -894,9 +896,9 @@ class Move(unittest.TestCase):
         self.assertEqual(writes[0][:3], ("prompt", self.desk, "/exit"))
         self.assertRegex(writes[1][2], rf"^claude-a1 --name {q('窓口')} --model {q('opus')} --effort {q('high')} --settings {q(os.path.join(self.g.git_dir(self.src), 'company-settings.json'))} {Q}.*--desk 窓口")
         attrs = self.g.worktree_attrs(self.src)
-        shape = role.load(os.path.join(self.src, ".claude", "company.toml"),
+        shape = roleload.load(os.path.join(self.src, ".claude", "company.toml"),
                           pathlib.Path(self.src, ".claude", "company.toml").read_text(encoding="utf-8"))
-        self.assertEqual(attrs.get("launched"), role.launch_key(shape["roles"]["窓口"]))
+        self.assertEqual(attrs.get("launched"), rolelaunch.launch_key(shape["roles"]["窓口"]))
         self.assertEqual(attrs.get(wake.LAUNCHING), "1")   # 起きた会話の --desk が外す
         for k in (wake.REST, wake.RESTARTING):
             self.assertNotIn(k, attrs)

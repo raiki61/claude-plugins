@@ -36,6 +36,7 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
     from ports import chat, term  # noqa: E402
+    import roleload  # noqa: E402
     import windows  # noqa: E402
     import config  # noqa: E402
     import gitx  # noqa: E402
@@ -79,7 +80,7 @@ def current_role(settings, g=gitx):
     def current(company, name):
         if company["root"] not in shapes:
             info = tree.read_info(company["root"], settings, g)
-            shapes[company["root"]] = role.load(info["path"], info["text"])
+            shapes[company["root"]] = roleload.load(info["path"], info["text"])
         return role.current(shapes[company["root"]], name)
     return current
 
@@ -87,12 +88,12 @@ def current_role(settings, g=gitx):
 def shape_role(root, settings, name, g=gitx):
     """会社の形（--task と同じ読み方。root が None なら無い）からその役の項目と、会社の形の注記（読み方の注記と形の誤り）。"""
     info = tree.read_info(root, settings, g) if root else {"path": None, "text": None, "notes": []}
-    shape = role.load(info["path"], info["text"])
+    shape = roleload.load(info["path"], info["text"])
     return shape["roles"].get(role.current(shape, name)), info["notes"] + shape["problems"]
 
 
 def gate_keys(the_role, what):
-    """役の項目に知らない鍵か外した鍵（role.load の odd）が有れば、その役の --deliver・--ask を止める訳。無ければ None。
+    """役の項目に知らない鍵か外した鍵（roleload.load の odd）が有れば、その役の --deliver・--ask を止める訳。無ければ None。
     その役の結果報告とタスクのゲート（deliver_check・holders・ask_check・ask_holders）の鍵を書き間違えたか、鍵が版で消えたかもしれず、
     黙って通すと検査を緩めるため（Kubernetes のフィールドの検査の Strict に当たる。ゲートを持たない表は注記だけ）。"""
     odd = (the_role or {}).get("odd")

@@ -13,7 +13,7 @@
 4. 赤なら、部署に失敗の要点を渡す（red_text。エラーの行を先に、警告は数だけにする）。緑で、メインブランチがまだ候補の祖先なら、メインブランチを候補へ fast-forward して push する（advance）。
    その間にメインブランチが進んでいれば、2 と同じにリベースしてゲートから回し直す（リベースできなければ部署に頼む）。2 つの部署が同時に入れようとしても、メインブランチに入る順は
    fast-forward で 1 本ずつに決まる。
-部署に頼む文（rebase_text・red_text・taken_text）はここで作り、渡すのは入口（landing._ask。--say と同じログの知らせで、窓には打たない）。
+部署に頼む文（rebase_text・red_text・taken_text）はここで作り、渡すのは入口（landplace.ask。--say と同じログの知らせで、窓には打たない）。
 """
 
 import fnmatch

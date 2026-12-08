@@ -16,6 +16,7 @@ from . import fakegit, schemacheck
 from .test_dispatch import FakeHerdr, FakePorts, fake_cfg, gitx_source, run_main
 from .test_provision import git, make_world
 import dispatch
+import roleload
 import shapes
 import cleans
 import gitx
@@ -455,8 +456,8 @@ class Build(unittest.TestCase):
         [c] = tree.build([str(src)], {str(src): places}, [], gitx.worktree_attrs,
                          lambda root: {"source": None, "name": None, "skills": [], "problems": []})
         self.assertEqual(deliver.find_target([c], str(src), "説明書")["department"]["path"], os.path.realpath(place))
-        from landing import _find
-        self.assertEqual([p["path"] for p, _ in _find(places, "説明書", gitx.worktree_attrs)], [os.path.realpath(place)])
+        from landplace import find
+        self.assertEqual([p["path"] for p, _ in find(places, "説明書", gitx.worktree_attrs)], [os.path.realpath(place)])
         # 写しの場所に部署を立てる（属性を書く）と、写しの残りを先に消し、書いた物だけが残る
         provision.mark(copy, str(src), {"name": "試し", "role": "作業"}, gitx)
         self.assertEqual(gitx.worktree_attrs(copy), {"name": "試し", "role": "作業"})
@@ -487,7 +488,7 @@ class Build(unittest.TestCase):
     def test_contacts_show_who_to_ask_and_the_desk(self):
         # 受ける仕事ごとの宛て方（always の受け持ちは部署の名前、まだ立っていなければ役と --task、until-idle・per-ask の受け持ちは受け持ちの名前）と窓口を出す。
         # 依頼元（company.boss）は結果報告の返し先なので、宛て方にも窓口にも使わない
-        shape = role.load("t", '[[roles]]\nname = "担当"\nlifetime = "always"\n[[roles]]\nname = "作業"\n'
+        shape = roleload.load("t", '[[roles]]\nname = "担当"\nlifetime = "always"\n[[roles]]\nname = "作業"\n'
                                '[[roles]]\nname = "配布"\nmachine = true\n')
         company = {"name": "c", "skills": [{"name": "調べ", "description": None, "role": "担当", "lifetime": "always"},
                                            {"name": "点検", "description": None, "role": "担当", "lifetime": "always"},
@@ -517,13 +518,12 @@ class Build(unittest.TestCase):
         self.assertIn("  窓口: 名付けていない", "\n".join(tree.lines([unnamed])))
 
     def test_skill_rows_show_the_account_named_by_the_duty_or_its_role(self):
-        from nodes import role
         problems = []
         skills = tree._skills([{"name": "写し", "role": "写しの後始末"}, {"name": "割り振り", "role": "担当", "account": "p2"},
                                {"name": "直し", "role": "担当", "account": 3}], "t", problems)
         self.assertEqual([s["account"] for s in skills], [None, "p2", None])
         self.assertIn("skills[2]（直し）の account は空でないアカウントの名前", problems[0])
-        shape = role.load("t", '[[roles]]\nname = "写しの後始末"\naccount = "cheapest"\n[[roles]]\nname = "担当"\n')
+        shape = roleload.load("t", '[[roles]]\nname = "写しの後始末"\naccount = "cheapest"\n[[roles]]\nname = "担当"\n')
         company = tree.contacts({"name": "c", "root": "/s/c", "info_source": "origin", "description": None, "problems": [],
                                  "skills": skills, "departments": []}, shape)
         text = "\n".join(tree.lines([company]))
@@ -534,10 +534,9 @@ class Build(unittest.TestCase):
     def test_desk_shows_the_model_and_effort_it_starts_with(self):
         # 窓口の会話が起きるときに効く値: 役のフィールド（--move が旗で渡す）が [roles.settings] の model・effortLevel より先。
         # effort の inherit は窓口に引き継ぐ会話が無いので旗を付けず、設定の値が効く。役の前の名前（former_names）でも引く
-        from nodes import role
         def desk(text):
             company = {"name": "c", "skills": [], "departments": [{"head_office": True, "attrs": {"name": "段取り", "role": "窓口"}}]}
-            return tree.contacts(company, role.load("t", text))["desk"]
+            return tree.contacts(company, roleload.load("t", text))["desk"]
         head = '[[roles]]\nname = "段取り"\nformer_names = ["窓口"]\n'
         got = desk(head + '[roles.settings]\nmodel = "opus"\neffortLevel = "low"\n')
         self.assertEqual((got["model"], got["effort"]), ("opus", "low"))

@@ -30,6 +30,7 @@ import filex
 import gitx
 from ports import chat, term
 import orders
+import roleload
 import roster
 import reminds
 from nodes import deliver, role, start, tree
@@ -75,7 +76,7 @@ def _boss(report_to, company, companies, ports):
 
 def _the_role(skill, info):
     """受け持ちの役を会社の形から引く。無いか、AI の部署を持たない役なら None。"""
-    shape = role.load(info["path"], info["text"])
+    shape = roleload.load(info["path"], info["text"])
     the_role = shape["roles"].get(role.current(shape, skill["role"]))
     if the_role is None or the_role.get("machine"):
         return None

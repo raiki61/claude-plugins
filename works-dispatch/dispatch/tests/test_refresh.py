@@ -10,7 +10,7 @@ import unittest
 from . import DISPATCH
 from . import fakegit
 from .test_wake import Window
-import claudex
+import claudex_proc
 import refresh_hook
 from nodes import provision, refresh, role
 from . import scratch
@@ -97,19 +97,19 @@ class Node(unittest.TestCase):
 
 class Elapsed(unittest.TestCase):
     def test_reads_ps_etime(self):
-        self.assertEqual(claudex._elapsed("05:07"), 307)
-        self.assertEqual(claudex._elapsed("01:00:00"), 3600)
-        self.assertEqual(claudex._elapsed("2-00:00:01"), 2 * 86400 + 1)
-        self.assertIsNone(claudex._elapsed("?"))
+        self.assertEqual(claudex_proc.elapsed("05:07"), 307)
+        self.assertEqual(claudex_proc.elapsed("01:00:00"), 3600)
+        self.assertEqual(claudex_proc.elapsed("2-00:00:01"), 2 * 86400 + 1)
+        self.assertIsNone(claudex_proc.elapsed("?"))
 
     @unittest.skipIf(os.name == "nt", "ps の無い所では見ない")
     def test_host_is_the_claude_process_above_the_hook(self):
         class P:
             returncode = 0
             stdout = "10 1 01:00 /bin/zsh\n20 10 00:30 claude --model x\n30 20 00:01 bash -c hook\n40 30 00:01 python3 h.py\n"
-        self.assertEqual(claudex.host(lambda argv: P, me=40, now=T0), (20, T0 - 30))
+        self.assertEqual(claudex_proc.host(lambda argv: P, me=40, now=T0), (20, T0 - 30))
         P.stdout = "40 1 00:01 python3 h.py\n"
-        self.assertEqual(claudex.host(lambda argv: P, me=40, now=T0), (None, None))
+        self.assertEqual(claudex_proc.host(lambda argv: P, me=40, now=T0), (None, None))
 
 
 class Elsewhere(Window):

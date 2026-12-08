@@ -84,7 +84,7 @@ def start_background(row, pane, name, settings, text, h=term, posix=None, pause=
     """部署の会話を裏で起動する: ペインに名前（row の label）を付け、`<アカウントのコマンド> --bg --name <名前> --settings <ファイル>
     [--model <モデル>] [--effort <段>] <最初の文>` を打ち込み、シェルが前に戻る（--bg は起動してすぐ戻る）のを待つ。{pane, status, detail}。status は
     sent（打ち込んで戻った。会話が在るかは入口が会話の一覧で確かめる）・pane_busy・blocked（確認の画面で止まった）・launch_failed。
-    model と effort は役の項目から入口が決めた値（会社の形の設計 4.8。role.launch_flags）。gh のアカウントの鍵は、ここで環境変数として前に置いても裏の会話に届かない
+    model と effort は役の項目から入口が決めた値（会社の形の設計 4.8。rolelaunch.launch_flags）。gh のアカウントの鍵は、ここで環境変数として前に置いても裏の会話に届かない
     （--bg の会話は起動したシェルの環境を継がない。2026-10-16 に 2.1.301 で見た）ので、部署の属性から SessionStart のフックが入れる。
     確認の画面（フォルダの信頼など）で止まると、--bg も戻らない（2026-10-16 に信頼していないフォルダで見た）。herdr がその会話を
     blocked と見たら返す。期限は足さない（D5）。"""
@@ -199,7 +199,7 @@ def to_shell(pane, h=term, pause=lambda: time.sleep(1), looks=SHELL_LOOKS):
 
 def start_named(command, pane, name, text, h=term, posix=None, settings=None, model=None, effort=None):
     """前の会話（持ち主の前で動く会話。窓口など）を、そのペインのシェルで `<アカウントのコマンド> --name <名前> [--model <値>]
-    [--effort <値>] [--settings <ファイル>] <最初の文>` で起動する。settings は役の起動の設定のファイル（role.write_desk_settings）、
+    [--effort <値>] [--settings <ファイル>] <最初の文>` で起動する。settings は役の起動の設定のファイル（rolelaunch.write_desk_settings）、
     model・effort は役の値（None なら旗を付けない）。{pane, status: ready|pane_busy|blocked|launch_failed, detail}。"""
     posix = os.name != "nt" if posix is None else posix
     command = (f"{command} --name {_quote(name, posix)} "

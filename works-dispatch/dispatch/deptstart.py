@@ -14,6 +14,8 @@ import config
 import filex
 import ghx
 import gitx
+import rolelaunch
+import roleload
 import roster
 from nodes import accounts, assign, clean, launch, provision, role, sessions, sync, tree, wake
 from ports import chat, term
@@ -112,7 +114,7 @@ class _TaskStart:
         self.cfg_path = config.path_of(a.config, os.environ)
         self.fetched = None if a.dry_run or self.refreshed else provision.refresh_shape(self.repo.source, ports.git)
         info = self.info = tree.read_info(self.repo.source, os.path.dirname(self.cfg_path), ports.git)
-        shape = self.shape = role.load(info["path"], info["text"])
+        shape = self.shape = roleload.load(info["path"], info["text"])
         role_name, why = (a.role, None) if a.role else role.default(shape, DEFAULT_ROLE)
         the_role, why = (None, why) if why else role.pick(shape, role_name, a.role is not None)
         if why:
@@ -166,18 +168,18 @@ class _TaskStart:
     def pick_flags(self):
         """起動するモデルと effort を決める。"""
         a, ports = self.a, self.ports
-        # 部署だけのモデルと effort（--model・--effort。受け持ち・役の値より先に効く。role.launch_spec）。渡さなかったフィールドは、立っている
+        # 部署だけのモデルと effort（--model・--effort。受け持ち・役の値より先に効く。rolelaunch.launch_spec）。渡さなかったフィールドは、立っている
         # 部署の場所を開き直す回（--move の起動し直し・--task の打ち直し）なら、その場所の属性に残る値を使う（会社の形の値へ戻さない）
         own = {"model": getattr(a, "model", None), "effort": getattr(a, "effort", None)}
         place = provision.find(self.found, a.branch)
         if place and not all(own.values()):
             try:
-                kept = role.own_of(ports.attrs(place["path"]))
+                kept = rolelaunch.own_of(ports.attrs(place["path"]))
             except (gitx.GitError, OSError):
                 kept = {}
             own = {k: v or kept.get(k) for k, v in own.items()}
         self.own = own
-        self.model, self.effort, flags_note = role.launch_flags(self.the_role, ports.env, self.duty, own)
+        self.model, self.effort, flags_note = rolelaunch.launch_flags(self.the_role, ports.env, self.duty, own)
         if flags_note:
             self.notes.append(flags_note)
         return None
@@ -241,7 +243,7 @@ class _TaskStart:
                                early_percent=cfg.early_percent, early_reset_hours=cfg.early_reset_hours)
         # 会社の形の役か受け持ちが名指したアカウント（account）は、使えれば順の頭へ。使えなければ使用率の順のまま、訳を注記に出す。
         # --move の起動し直し（only_account）では名指しを見ない（アカウントを替えるのは --move の受け持ち）
-        self.wish, self.wisher = (None, None) if only else role.launch_account(self.the_role, self.duty)
+        self.wish, self.wisher = (None, None) if only else rolelaunch.launch_account(self.the_role, self.duty)
         if only:
             ranked = accounts.named(ranked, only)   # --move の名指しは、名指しのときだけ使うアカウントも使う
         wished = next((x for x in cfg.accounts if x.name == self.wish), None)
@@ -281,8 +283,8 @@ class _TaskStart:
                       # 既定の置き場でない dispatch の設定を使ったときだけ、その場所（役を足すフックが、設定の置き場の会社の形を探すため）
                       "config": None if self.cfg_path == config.path_of(None, {}) else self.cfg_path,
                       # 起動したときの会社の形の model・effort（new の部署の待ち受けが、今の値と比べて起動し直すかを決める）
-                      role.OWN_MODEL: self.own["model"], role.OWN_EFFORT: self.own["effort"],
-                      wake.LAUNCHED: role.launch_key(the_role, self.duty, self.own), **{k: v for k, v in (self.extra_attrs or {}).items() if v}}
+                      rolelaunch.OWN_MODEL: self.own["model"], rolelaunch.OWN_EFFORT: self.own["effort"],
+                      wake.LAUNCHED: rolelaunch.launch_key(the_role, self.duty, self.own), **{k: v for k, v in (self.extra_attrs or {}).items() if v}}
         self.route = ("結果報告のコマンドで依頼元の窓へ" if self.tail else f"SendMessage で「{caller['name']}」へ"
                       if caller["name"] and caller["account"] == account else f"--say で「{caller['name']}」へ"
                       if caller["name"] else "区切りで画面に書いて止まる")
@@ -304,7 +306,7 @@ class _TaskStart:
     def show_plan(self):
         """--dry-run: 立てる案を出して終了の値 0。"""
         a, row, own, duty, wish = self.a, self.row, self.own, self.duty, self.wish
-        launch_settings = role.settings_for(self.the_role, duty)
+        launch_settings = rolelaunch.settings_for(self.the_role, duty)
         pct = (launch_settings.get("env") or {}).get(chat.AUTO_COMPACT_PCT_ENV)
         print("\n".join(self.notes + [
             f"部署 {a.task}  {a.branch}  {self.account}  {provision.would(row, self.found)}",
@@ -388,7 +390,7 @@ class _TaskStart:
         settings = ports.department_settings()
         if (self.the_role or {}).get("settings") or (self.duty or {}).get("settings"):
             try:
-                settings = role.write_settings(ports.git.git_dir(prov["path"]), role.settings_for(self.the_role, self.duty))
+                settings = rolelaunch.write_settings(ports.git.git_dir(prov["path"]), rolelaunch.settings_for(self.the_role, self.duty))
             except (OSError, TypeError) as e:
                 self.notes.append(f"役 {self.role_name} と受け持ちの設定を書けなかったので、それらの設定なしで起動する（{e}）")
         got = launch.start_background(row, self.pane, a.task, settings, _brief_text(self.brief, self.caller, self.account, self.tail),

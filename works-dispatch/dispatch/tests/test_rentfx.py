@@ -1,4 +1,4 @@
-"""借りるか買うかの部品が効いたかの集計（rentfx.py の --rent-effect）と、会話の記録を出来事に読む claudex.talk_files・talk_events と、
+"""借りるか買うかの部品が効いたかの集計（rentfx.py の --rent-effect）と、会話の記録を出来事に読む claudex_talk.talk_files・talk_events と、
 部品の prices・records・outcome への口（rentx）。"""
 
 import json
@@ -10,10 +10,11 @@ from unittest import mock
 
 import rentfx
 import rentx
+import rolelaunch
 import wake_hook
 import wake_compact
-from nodes import role, wake
-from ports import chat
+from nodes import wake
+from ports import chat, chat_talk
 from . import scratch
 
 RATES = {"input": 4e-6, "write_5m": 5e-6, "write_1h": 8e-6, "read": 2e-7, "output": 2e-5}
@@ -60,8 +61,8 @@ class Marks(unittest.TestCase):
     def test_the_marks_are_in_the_texts_the_wake_hook_sends(self):
         # 印は、待ち受けが今送る文に含まれる（文を替えたら印も替える。昔の記録も読めるよう、印は文の一部だけにする）
         self.assertIn(rentfx.ASK_MARK, wake_compact.CONSULT_TEXT)
-        self.assertTrue(role.KEEPALIVE_TEXT.lstrip("（(").startswith(rentfx.PING_HEAD))
-        self.assertNotIn(rentfx.ASK_MARK, role.KEEPALIVE_TEXT)
+        self.assertTrue(rolelaunch.KEEPALIVE_TEXT.lstrip("（(").startswith(rentfx.PING_HEAD))
+        self.assertNotIn(rentfx.ASK_MARK, rolelaunch.KEEPALIVE_TEXT)
 
     def test_the_text_after_a_compact_tells_the_reader_who_compacted(self):
         # compact の後の会話の始まりに待ち受けが送る続きの文（wake_compact.compact_turn）を、rentfx が記録から読んで、費用の判断で打った
@@ -95,45 +96,45 @@ class TalkEvents(unittest.TestCase):
                 {"type": "user", "timestamp": stamp(T0 + 3), "message": {"content": [{"type": "tool_result", "content": "r"}]}},
                 {**req(T0 + 4, "r9", read=9), "isSidechain": True},
                 {**req(T0 + 4, "r8"), "message": {**req(T0, "r8")["message"], "model": "<synthetic>"}},
-                hook(T0 + 10, role.KEEPALIVE_TEXT),
+                hook(T0 + 10, rolelaunch.KEEPALIVE_TEXT),
                 said(T0 + 20, "<command-name>/clear</command-name>\n<command-message>clear</command-message>"),
                 said(T0 + 21, "<local-command-stdout></local-command-stdout>"),
                 said(T0 + 22, "Stop hook feedback:\n古い形の文"),
                 said(T0 + 23, "あ" * 500 + "前に見た「Stop hook blocking error from command \"Stop\": x」を引く"),   # 人の文の引用
                 compact(T0 + 30, 1000, 100, "auto"),
-                {"type": "user", chat.COMPACT_SUMMARY: True, "timestamp": stamp(T0 + 31), "message": {"content": "要約"}}]
-        got = chat.talk_events(write(rows))
+                {"type": "user", chat_talk.COMPACT_SUMMARY: True, "timestamp": stamp(T0 + 31), "message": {"content": "要約"}}]
+        got = chat_talk.talk_events(write(rows))
         self.assertEqual([(e["type"], e.get("by"), e.get("event")) for e in got],
                          [("said", "person", None), ("request", None, None), ("said", "hook", "Stop"),
                           ("said", "command", None), ("said", "hook", "Stop"), ("said", "person", None), ("compact", None, None)])
         r = got[1]
         self.assertEqual((r["at"], r["read"], r["write_1h"], r["write_5m"], r["output"]), (T0 + 1, 100, 50, 0, 40))
-        self.assertEqual((got[2]["text"], got[3]["text"], got[4]["text"]), (role.KEEPALIVE_TEXT, "/clear", "古い形の文"))
+        self.assertEqual((got[2]["text"], got[3]["text"], got[4]["text"]), (rolelaunch.KEEPALIVE_TEXT, "/clear", "古い形の文"))
         self.assertEqual((got[6]["trigger"], got[6]["pre"], got[6]["post"]), ("auto", 1000, 100))
         # 印のどれも無い記録は読まない（集計で関わりの無い会話を飛ばす）
-        self.assertIsNone(chat.talk_events(write(rows[:2]), ("keepalive",)))
-        self.assertIsNone(chat.talk_events("/none/s.jsonl"))
+        self.assertIsNone(chat_talk.talk_events(write(rows[:2]), ("keepalive",)))
+        self.assertIsNone(chat_talk.talk_events("/none/s.jsonl"))
 
     def test_talk_files_picks_the_biggest_copy_of_each_talk_and_skips_old_ones(self):
         home = scratch()
         for folder, size in ((".claude", 10), (".claude-p1", 30)):
             (pathlib.Path(home) / folder / "plugins").mkdir(parents=True)
-            (pathlib.Path(home) / folder / "plugins" / chat.PLUGINS_FILE).write_text("{}")
+            (pathlib.Path(home) / folder / "plugins" / chat_talk.PLUGINS_FILE).write_text("{}")
             place = pathlib.Path(home) / folder / "projects" / "-w"
             place.mkdir(parents=True)
             (place / "s1.jsonl").write_text("x" * size)
         old = pathlib.Path(home) / ".claude" / "projects" / "-w" / "s0.jsonl"
         old.write_text("x")
         os.utime(old, (T0, T0))
-        got = chat.talk_files(home, since=T0 + 1)
+        got = chat_talk.talk_files(home, since=T0 + 1)
         self.assertEqual(got, {"s1": os.path.join(home, ".claude-p1", "projects", "-w", "s1.jsonl")})
-        self.assertIn("s0", chat.talk_files(home))
+        self.assertIn("s0", chat_talk.talk_files(home))
 
 
 class Keepalive(unittest.TestCase):
     def test_a_warmed_wait_past_the_lifetime_counts_the_rewrite_it_avoided(self):
         rows = [said(T0, "直して"), req(T0, "a", read=90000, w1=10000),
-                hook(T0 + 3000, role.KEEPALIVE_TEXT), req(T0 + 3000, "p", read=100000, w1=50, out=3),
+                hook(T0 + 3000, rolelaunch.KEEPALIVE_TEXT), req(T0 + 3000, "p", read=100000, w1=50, out=3),
                 said(T0 + 5000, "続き"), req(T0 + 5000, "b", read=100000, w1=100),
                 # 温めずに寿命を超え、書き直した待ち（下の端に掛ける割合 1/1）
                 said(T0 + 9000, "次"), req(T0 + 9000, "c", w1=100000)]
@@ -147,7 +148,7 @@ class Keepalive(unittest.TestCase):
 
     def test_a_warmed_wait_that_still_rewrote_counts_as_paying_both(self):
         rows = [said(T0, "直して"), req(T0, "a", w5=10000),
-                hook(T0 + 200, role.KEEPALIVE_TEXT), req(T0 + 200, "p", read=10000, w5=10),
+                hook(T0 + 200, rolelaunch.KEEPALIVE_TEXT), req(T0 + 200, "p", read=10000, w5=10),
                 said(T0 + 900, "続き"), req(T0 + 900, "b", w5=10100)]
         got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={"s1": write(rows)})
         row = got["keepalive"]["rows"]["5分〜1時間・keepalive"]
@@ -158,7 +159,7 @@ class Keepalive(unittest.TestCase):
     def test_a_wait_cut_by_a_compact_is_not_compared_with_the_lifetime(self):
         """待ちの間に compact が在れば、次の要求は作り直した文脈を書くので、送ったのに書き直した（両方払った）とは数えない。"""
         rows = [said(T0, "直して"), req(T0, "a", w5=10000),
-                hook(T0 + 200, role.KEEPALIVE_TEXT), req(T0 + 200, "p", read=10000, w5=10),
+                hook(T0 + 200, rolelaunch.KEEPALIVE_TEXT), req(T0 + 200, "p", read=10000, w5=10),
                 said(T0 + 400, "<command-name>/compact</command-name>"), compact(T0 + 401, 10010, 2000),
                 said(T0 + 900, "続き"), req(T0 + 900, "b", w5=2100)]
         got, _ = rentfx.measure(T0, T0 + 86400, prices=prices(), files={"s1": write(rows)})
@@ -210,7 +211,7 @@ class Compact(unittest.TestCase):
         rows = [said(T0, "直して"), req(T0, "a", read=150000, w1=1000),
                 compact(T0 + 4000, 151000, 10000),
                 hook(T0 + 4001, "（待ちの間に、" + rentfx.JUDGED_MARK + "。）", "SessionStart:compact"),
-                hook(T0 + 4100, role.KEEPALIVE_TEXT), req(T0 + 4100, "p", read=30000, w1=10),
+                hook(T0 + 4100, rolelaunch.KEEPALIVE_TEXT), req(T0 + 4100, "p", read=30000, w1=10),
                 compact(T0 + 4200, 30000, 8000), judged,
                 req(T0 + 4300, "f", w1=20000),
                 said(T0 + 4400, "続き"), req(T0 + 4400, "b", read=20000, w1=100)]
@@ -233,13 +234,13 @@ class Compact(unittest.TestCase):
                 req(T0 + 12, "f", w1=12000),
                 said(T0 + 20, "続き"), req(T0 + 20, "b", read=12000, w1=8000),   # 部品の判断の compact なら、基準は 20001 + 150000 で線 168000 に着く
                 said(T0 + 30, "続き"), req(T0 + 30, "c", read=20000, w1=100)]
-        sess = rentfx.Session("s1", rentfx.turns(chat.talk_events(write(rows))), prices(), T0, T0 + 86400)
+        sess = rentfx.Session("s1", rentfx.turns(chat_talk.talk_events(write(rows))), prices(), T0, T0 + 86400)
         out = rentfx._comp_blank()
         sess.compacts(out, 168000, 5000, 1001, 5000)
         # 区切りの compact は、基準の文脈 161000 が COMPACT_FLOOR 以上なので基準でも打つ（差に数えない）
         self.assertEqual((out["shared"], out["count"]["cut"], out["base_auto"]), (1, 0, 0))
         rows[3] = hook(T0 + 11, "（待ちの間に、" + rentfx.JUDGED_MARK + "。）", "SessionStart:compact")
-        sess = rentfx.Session("s1", rentfx.turns(chat.talk_events(write(rows))), prices(), T0, T0 + 86400)
+        sess = rentfx.Session("s1", rentfx.turns(chat_talk.talk_events(write(rows))), prices(), T0, T0 + 86400)
         out = rentfx._comp_blank()
         sess.compacts(out, 168000, 5000, 1001, 5000)
         self.assertEqual((out["count"]["judged"], out["base_auto"]), (1, 1))
@@ -253,7 +254,7 @@ class Compact(unittest.TestCase):
 class Outcomes(unittest.TestCase):
     def test_a_keyed_keepalive_decision_gets_what_it_paid_and_what_the_other_hand_would_have_cost(self):
         rows = [said(T0, "直して"), req(T0, "a", read=90000, w1=10000),
-                hook(T0 + 3000, role.KEEPALIVE_TEXT), req(T0 + 3000, "p", read=100000, w1=50, out=3),
+                hook(T0 + 3000, rolelaunch.KEEPALIVE_TEXT), req(T0 + 3000, "p", read=100000, w1=50, out=3),
                 said(T0 + 5000, "続き"), req(T0 + 5000, "b", read=100000, w1=100)]
         p = prices()
         _, sessions = rentfx.measure(T0, T0 + 86400, prices=p, files={"s1": write(rows)})

@@ -22,7 +22,9 @@ from .test_dispatch import FakeHerdr, FakePorts, fake_cfg, gitx_source, pr, type
 from .test_launch_turn import CATCHUP, SECOND
 from .test_launch_turn import FakeHerdr as TurnHerdr
 import claudex
+import claudex_talk
 import dispatch
+import catchup_depts
 import catchups
 import filex
 import wiring
@@ -269,12 +271,12 @@ class Flow(unittest.TestCase):
         self.assertFalse(hasattr(ports, "saved_cost"))   # /catchup を待っていないので 1 件あたりの使用率を測らない
         path = self.linked(ports)[0]["path"]
         sent = json.loads(pathlib.Path(self.root).parent.joinpath("limits", wiring.SENT_FILE).read_text())
-        self.assertEqual(sent["o/r#1"], {"at": 4242.0, "head": self.g.head_sha(path), "via": catchups.OPEN_ONLY})
+        self.assertEqual(sent["o/r#1"], {"at": 4242.0, "head": self.g.head_sha(path), "via": catchup_depts.OPEN_ONLY})
 
     def test_open_only_conversation_is_not_refreshed_by_the_listing_but_naming_it_does(self):
         # 印が控えに残る間は、相手の新しい返事が有っても一覧の回は /catchup を送り直さない。--pr で名指せば送り直し、印を消す
         path = self.place(1)
-        self.sent({"o/r#1": {"at": 100.0, "head": self.g.head_sha(path), "via": catchups.OPEN_ONLY}})
+        self.sent({"o/r#1": {"at": 100.0, "head": self.g.head_sha(path), "via": catchup_depts.OPEN_ONLY}})
         ports = FakePorts([pr(1)], git=self.g)
         self.talking_in(ports, path)
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
@@ -305,7 +307,7 @@ class Flow(unittest.TestCase):
     def test_open_only_conversation_is_never_closed_as_off_turn(self):
         # 持ち主が手で打つ会話なので、自分の番でなくなっても一覧の回は閉じない（一覧の回の印 via: listing が無い）
         path, ports, _ = self.off_turn()
-        self.sent({"o/r#3": {"at": 200.0, "head": self.g.head_sha(path), "via": catchups.OPEN_ONLY}})
+        self.sent({"o/r#3": {"at": 200.0, "head": self.g.head_sha(path), "via": catchup_depts.OPEN_ONLY}})
         rc, out = run_main(self.cfg, ports)
         self.assertEqual(rc, 0, out)
         self.assertEqual(ports.term.writes, [])
@@ -449,7 +451,7 @@ class Flow(unittest.TestCase):
         ports = FakePorts([pr(1)], git=self.g)
         self.talking_in(ports, path)
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
-        talks = pathlib.Path(claudex.talk_dir(str(pathlib.Path(self.root).parent / "c1"), path, {}))
+        talks = pathlib.Path(claudex_talk.talk_dir(str(pathlib.Path(self.root).parent / "c1"), path, {}))
         talks.mkdir(parents=True)
         rows = [{"type": "user", "message": {"content": f"{CATCHUP} 1"}}, {"type": "assistant", "message": {"content": [{"type": "text", "text": "PR の今"}]}},
                 {"type": "user", "message": {"content": "二手目"}},
@@ -471,7 +473,7 @@ class Flow(unittest.TestCase):
         ports = FakePorts([pr(1)], git=self.g)
         self.talking_in(ports, path)
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
-        talks = pathlib.Path(claudex.talk_dir(str(pathlib.Path(self.root).parent / "c1"), path, {}))
+        talks = pathlib.Path(claudex_talk.talk_dir(str(pathlib.Path(self.root).parent / "c1"), path, {}))
         talks.mkdir(parents=True)
         (talks / "old.jsonl").write_text(json.dumps({"type": "user", "message": {"content": f"{CATCHUP} 1"}}) + "\n"
                                          + json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "PR の今"}]}}) + "\n",

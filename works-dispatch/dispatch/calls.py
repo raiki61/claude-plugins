@@ -30,6 +30,8 @@ import filex
 import gitx
 from ports import term
 import orders
+import rolelaunch
+import roleload
 import roster
 import health
 import starts
@@ -206,7 +208,7 @@ def call(a, ports, cwd, task):
     if why:
         print(f"止めた: {why}")
         return 2
-    shape = role.load(info["path"], info["text"])
+    shape = roleload.load(info["path"], info["text"])
     role_name = role.current(shape, role_name)   # 前の名前（former_names）で呼んでも今の役のツールを引く
     notes = [f"注記: {p}" for p in info.get("problems", []) + shape["problems"]]
     if a.dry_run:
@@ -236,12 +238,12 @@ def annotate(companies, settings, g):
     長く動いていないか（wake.long_wait）を long_wait に、終わりの印（--done）を持ったまま畳まれずに残っているか（wake.finish_stuck）を
     finish_stuck に。外れは受信箱のログの kind miss の行で数える。
     会社ごとの壊れの注記（裏の処理の失敗・誰も受けないタスク・ログの大きさ・周期の遅れ・一時の置き場の控え。health.py）を health に。
-    会社の形の役を読んで外した物（role.load の problems）を problems に足す。"""
+    会社の形の役を読んで外した物（roleload.load の problems）を problems に足す。"""
     for c in companies:
         common = g.common_dir(c["root"])
         inbox = deliver.inbox_of(common) if common else None
         info = tree.read_info(c["root"], settings, g)
-        shape = role.load(info["path"], info["text"])
+        shape = roleload.load(info["path"], info["text"])
         # 会社の形の役で外した物（回す先の無いツールなど）も注記に出す。外しただけでは --land の合図が黙って呼ばれなくなるため
         c["problems"] = c.get("problems", []) + [p for p in shape["problems"] if p not in c.get("problems", [])]
         misses, records = {}, deliver.records(inbox) if inbox else []
@@ -277,12 +279,12 @@ def annotate(companies, settings, g):
 
 
 def _fallback_account(shape, skills, to):
-    """片づかなかった仕事を回す先 to（役か受け持ちの名前）の部署を立てるときに、先に使うアカウント（role.launch_account）。hand_over と
+    """片づかなかった仕事を回す先 to（役か受け持ちの名前）の部署を立てるときに、先に使うアカウント（rolelaunch.launch_account）。hand_over と
     同じく、to が役を持つ受け持ちの名前ならその受け持ちとその役、ほかは役で引く（役の無い受け持ちへは hand_over が役 to で
     ツールの名前の部署を立てるので、受け持ちの値は効かない）。--tree のツールの行に出す。"""
     duty = next((s for s in skills if s.get("name") == to and s.get("role")), None)
     the_role = shape["roles"].get(role.current(shape, duty["role"] if duty and duty.get("role") else to))
-    return role.launch_account(the_role, duty)[0]
+    return rolelaunch.launch_account(the_role, duty)[0]
 
 
 def asks_of(companies):
@@ -324,7 +326,7 @@ def fire(after, root, ports, a, task, attrs, members=()):
         return []
     info = tree.read_info(root, os.path.dirname(config.path_of(a.config, os.environ)), ports.git)
     company = tree.company_name(root, info)
-    shape = role.load(info["path"], info["text"])
+    shape = roleload.load(info["path"], info["text"])
     boss = {k: attrs.get(k) for k in ("ask", "boss", "boss-account", "boss-session", "boss-pane", "boss-inbox")}
     env = {WORKS_LAND_MEMBERS: "\n".join(m.get("name") or "" for m in [attrs, *members])} if members else None
     causes = [m["ask"] for m in members if m.get("ask") and m.get("delivered") != m["ask"] and m["ask"] != attrs.get("ask")]
@@ -400,7 +402,7 @@ def after_task(a, ports, task):
         if not got:
             print("\n".join(lines + ["飛ばした: 同じ会社の、部署を立てた後のほかの合図が呼んでいる"]))
             return 0
-        shape = role.load(info["path"], info["text"])
+        shape = roleload.load(info["path"], info["text"])
         name = (ports.attrs(place) or {}).get("name") or os.path.basename(place)
         lines += _signal(after, f"部署 {name} を立てた後", root, tree.company_name(root, info), shape, ports, a, task,
                          boss={"boss": None})

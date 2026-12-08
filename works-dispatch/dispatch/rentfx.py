@@ -13,12 +13,12 @@ import math
 import time
 
 import rentx
-from ports import chat
+from ports import chat, chat_talk
 from nodes import wake
 
 # 会話の記録の中で、待ち受けが渡した文を見分ける印（試験 test_rentfx が、今の文に含まれることを確かめる）
 ASK_MARK = "good time to compact"                      # compact の焦点の問い（wake_compact.CONSULT_TEXT。前の版のターンの終わりの問いも同じ字を持つ）
-PING_HEAD = "keepalive"                                # keepalive の文の頭（role.KEEPALIVE_TEXT。10-23 の版は「（keepalive: …」）
+PING_HEAD = "keepalive"                                # keepalive の文の頭（rolelaunch.KEEPALIVE_TEXT。10-23 の版は「（keepalive: …」）
 JUDGED_MARK = "費用の判断で会話を compact した"         # 部品の判断で打った compact の後の続き（wake_compact.compact_turn）
 CUT_MARK = "区切り〔--compact〕で会話を compact した"   # 区切りで打った compact の後の続き（同じ）
 MARKS = (ASK_MARK, PING_HEAD, JUDGED_MARK, CUT_MARK)
@@ -336,8 +336,8 @@ def measure(since, until, home=None, prices=None, files=None):
     table, rewrote, asked = {}, [0, 0], [0, 0.0]
     comp = {"low": _comp_blank(), "high": _comp_blank()}
     linger, sessions = 0.0, {}
-    for sid, path in sorted((files if files is not None else chat.talk_files(home, since)).items()):
-        events = chat.talk_events(path, MARKS)
+    for sid, path in sorted((files if files is not None else chat_talk.talk_files(home, since)).items()):
+        events = chat_talk.talk_events(path, MARKS)
         if events is not None:
             sessions[sid] = Session(sid, turns(events), p, since, until)
     autos = [r for s in sessions.values() for k, r in s.rows if k == "compact" and r["how"] == "auto"]

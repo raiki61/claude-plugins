@@ -30,14 +30,19 @@ import convos
 import delivers
 import rentfx
 import role_hook
+import wake_check
+import wake_handoff
 import wake_hook
+import wake_vacant
+import wake_warm
 import wake_compact
 import wake_window
 import wake_knot
 import wake_spawn
 import unstick
 import windows
-from ports import chat
+from ports import chat, chat_proc, chat_talk
+import rolelaunch
 from nodes import deliver, keys, provision, role, tree, wake
 from taskcore import ledger
 from . import scratch
@@ -445,7 +450,7 @@ class Window:
 
 
 class Keepalive(unittest.TestCase):
-    """keepalive: 仕事が終わらないままターンを終えた会話に、キャッシュの寿命が切れる前に文を渡す（wake_hook.Warm・warm_for）。"""
+    """keepalive: 仕事が終わらないままターンを終えた会話に、キャッシュの寿命が切れる前に文を渡す（wake_warm.Warm・warm_for）。"""
 
     def setUp(self):
         self.inbox, self.place, self.cwd = scratch(), scratch(), scratch()
@@ -463,16 +468,16 @@ class Keepalive(unittest.TestCase):
         self.addCleanup(quiet.stop)
 
     def warm(self, tasks=("b1",)):
-        return wake_hook.Warm(self.got, self.payload, self.conf, list(tasks), now=lambda: self.clock[0],
+        return wake_warm.Warm(self.got, self.payload, self.conf, list(tasks), now=lambda: self.clock[0],
                               attrs_of=lambda cwd: self.attrs)
 
     def skipped(self):
         return [r["detail"] for r in deliver.records(self.inbox) if r.get("status") == "skipped"]
 
     def why(self, attrs):
-        """送らない訳（ログの skipped の行の detail）。訳の文は人が読むだけなので、1 か所の定義（wake_hook.work_unwanted）から引き、
+        """送らない訳（ログの skipped の行の detail）。訳の文は人が読むだけなので、1 か所の定義（wake_warm.work_unwanted）から引き、
         試験は、どの属性でどの訳の行を残したか・訳どうしが分かれているかで見る。"""
-        return wake_hook.work_unwanted(self.got, attrs)
+        return wake_warm.work_unwanted(self.got, attrs)
 
     def add(self, row, end="\n"):
         with open(self.log, "a", encoding="utf-8") as f:
@@ -533,42 +538,42 @@ class Keepalive(unittest.TestCase):
     def test_it_sends_while_the_window_shows_the_talk_working_on_its_background_work(self):
         # herdr は裏の処理が動く間、ターンを終えた会話も working と出す。窓の状態を見ていた版は 1 本も送らなかった（f55a1b）
         with mock.patch.object(wake_window, "talk_window", side_effect=AssertionError("窓は見ない")), \
-                mock.patch.object(wake_hook, "talk_window", side_effect=AssertionError("窓は見ない")):
+                mock.patch.object(wake_vacant, "talk_window", side_effect=AssertionError("窓は見ない")):
             warm = self.warm()
             self.clock[0] += 210
             self.assertEqual(warm(), "（keepalive）")
 
     def test_it_is_set_at_the_end_of_a_turn_with_the_work_unfinished_and_a_keepalive_written(self):
         conf = lambda cwd, attrs, read: self.conf
-        warm = wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: self.attrs)
-        self.assertEqual((type(warm), warm.tasks), (wake_hook.Warm, ["b1", "ask:a1"]))
+        warm = wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: self.attrs)
+        self.assertEqual((type(warm), warm.tasks), (wake_warm.Warm, ["b1", "ask:a1"]))
         self.assertEqual(self.skipped(), [])
         # compact を聞ける（部品が答えるか強制の線が分かる）なら、ターンの終わりの判断も聞く。前の版の待ち受けから替わった時は聞かない
         line = lambda got, attrs: (150000, None)
-        self.assertTrue(wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: self.attrs, line_of=line).ended)
-        self.assertFalse(wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: self.attrs, line_of=line,
+        self.assertTrue(wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: self.attrs, line_of=line).ended)
+        self.assertFalse(wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: self.attrs, line_of=line,
                                             again=True).ended)
-        self.assertIsNone(wake_hook.warm_for(self.got, self.payload, conf_of=lambda cwd, attrs, read: None, attrs_of=lambda cwd: self.attrs))
-        self.assertIsNone(wake_hook.warm_for(self.got, {**self.payload, "hook_event_name": "SessionStart"}, conf_of=conf,
+        self.assertIsNone(wake_warm.warm_for(self.got, self.payload, conf_of=lambda cwd, attrs, read: None, attrs_of=lambda cwd: self.attrs))
+        self.assertIsNone(wake_warm.warm_for(self.got, {**self.payload, "hook_event_name": "SessionStart"}, conf_of=conf,
                                              attrs_of=lambda cwd: self.attrs))
         # 裏の処理が無くても、受けたタスクが閉じていなければ送る（持ち主 2026-10-24。my_notes のタスク 144229 の足し af82b2）
         idle = {**self.payload, "background_tasks": [{"id": "b0", "status": "completed"}]}
-        self.assertEqual(wake_hook.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs).tasks, ["ask:a1"])
+        self.assertEqual(wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs).tasks, ["ask:a1"])
         # 一覧の無い版では裏の Bash の数を待つ物に入れる（数えられなくても送る）
         bare = {k: v for k, v in self.payload.items() if k != "background_tasks"}
-        self.assertEqual(wake_hook.warm_for(self.got, bare, conf_of=conf, attrs_of=lambda cwd: self.attrs, shells=lambda: 2).tasks,
+        self.assertEqual(wake_warm.warm_for(self.got, bare, conf_of=conf, attrs_of=lambda cwd: self.attrs, shells=lambda: 2).tasks,
                          ["count:2", "ask:a1"])
-        self.assertEqual(wake_hook.warm_for(self.got, bare, conf_of=conf, attrs_of=lambda cwd: self.attrs, shells=lambda: None).tasks,
+        self.assertEqual(wake_warm.warm_for(self.got, bare, conf_of=conf, attrs_of=lambda cwd: self.attrs, shells=lambda: None).tasks,
                          ["ask:a1"])
         no_log = {k: v for k, v in self.payload.items() if k != "transcript_path"}
-        self.assertIsNone(wake_hook.warm_for(self.got, no_log, conf_of=conf, attrs_of=lambda cwd: self.attrs))
+        self.assertIsNone(wake_warm.warm_for(self.got, no_log, conf_of=conf, attrs_of=lambda cwd: self.attrs))
         # 送らなかった訳をログに残す（ターンの終わりでない SessionStart は残さない）
         off, no_log_why = self.skipped()
         self.assertIn("rent_or_buy", off)   # 切る設定の鍵を名指す
         self.assertNotEqual(off, no_log_why)
         # rent-or-buy を切った部署の、裏の処理の無いターンの終わりと、タスクの無い部署の裏の処理はログに書かない
-        wake_hook.warm_for(self.got, idle, conf_of=lambda cwd, attrs, read: None, attrs_of=lambda cwd: self.attrs)
-        wake_hook.warm_for(self.got, self.payload, conf_of=lambda cwd, attrs, read: None, attrs_of=lambda cwd: {})
+        wake_warm.warm_for(self.got, idle, conf_of=lambda cwd, attrs, read: None, attrs_of=lambda cwd: self.attrs)
+        wake_warm.warm_for(self.got, self.payload, conf_of=lambda cwd, attrs, read: None, attrs_of=lambda cwd: {})
         self.assertEqual(len(self.skipped()), 2)
 
     def test_a_department_done_with_its_ask_or_marked_to_rest_says_nothing(self):
@@ -576,7 +581,7 @@ class Keepalive(unittest.TestCase):
         every = ({}, {"ask": "a1", "delivered": "a1"}, {"ask": "a1", "rest": "s1"}, {"ask": "a1", "compact": "s1"},
                  {"ask": "a1", "finished": "s1"}, {"ask": "a1", "restarting": "s1"})
         for attrs in every:
-            self.assertIsNone(wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs), attrs)
+            self.assertIsNone(wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs), attrs)
         expected = [self.why(a) for a in every]
         self.assertEqual(self.skipped(), expected)
         self.assertEqual(len(set(expected)), len(every))   # 訳は属性ごとに分かれる
@@ -604,21 +609,21 @@ class Keepalive(unittest.TestCase):
         self.asked("c1")
         for attrs, tasks in (({"name": "調べ", "ask": "a1"}, ["ask:a1", "child:c1"]),
                              ({"name": "調べ", "ask": "a1", "delivered": "a1"}, ["child:c1"]), ({"name": "調べ"}, ["child:c1"])):
-            warm = wake_hook.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: self.clock[0])
-            self.assertEqual((type(warm), warm.tasks), (wake_hook.Warm, tasks), attrs)   # 窓口と、結果報告した部署も
+            warm = wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: self.clock[0])
+            self.assertEqual((type(warm), warm.tasks), (wake_warm.Warm, tasks), attrs)   # 窓口と、結果報告した部署も
         self.assertEqual(self.skipped(), [])
         self.attrs = {"name": "調べ"}
-        warm = wake_hook.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0])
+        warm = wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0])
         self.clock[0] += 210
         self.assertEqual(warm(), "（keepalive）")
         self.assertEqual(wake.warm_state(self.inbox, self.place, "s1", ["child:c1"]), {"sent": 1, "stopped": False, "spent": 0})
         # 保留のタスク（--wait --park）の答えも待つ物に入る。並びが替われば数え直す
         self.attrs = {"name": "調べ", "parked": json.dumps([{"id": "p1"}])}
-        self.assertEqual(wake_hook.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs).tasks,
+        self.assertEqual(wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs).tasks,
                          ["child:c1", "parked:p1"])
         # 鳴るまでにタスクが閉じたら送らず、訳を残す
         self.attrs = {"name": "調べ"}
-        warm = wake_hook.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0])
+        warm = wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0])
         deliver.log(self.inbox, {"kind": "deliver", "ask": "c1", "at": 1100.0})
         self.clock[0] += 210
         self.assertIsNone(warm())
@@ -631,27 +636,27 @@ class Keepalive(unittest.TestCase):
         self.asked("c1")
         # 区切り・終わりの印が在れば送らず、訳を残す
         attrs = {"name": "調べ", "ask": "a1", "delivered": "a1", "rest": "s1"}
-        self.assertIsNone(wake_hook.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: attrs))
-        self.assertEqual(self.skipped(), [wake_hook.warm_marked(attrs)])
+        self.assertIsNone(wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: attrs))
+        self.assertEqual(self.skipped(), [wake_warm.warm_marked(attrs)])
         self.assertIn("--rest", self.skipped()[0])
         # 待つ物は、裏の処理・受けたタスク・出したタスクを並べる（どれかが替われば数え直す）
         attrs = {"name": "調べ", "ask": "a1"}
-        self.assertEqual(wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs).tasks,
+        self.assertEqual(wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs).tasks,
                          ["b1", "ask:a1", "child:c1"])
         # keepalive を書いていなければ送らず、ログにも書かない。前の会話が出した古いタスクは待たない
-        self.assertIsNone(wake_hook.warm_for(self.got, idle, conf_of=lambda cwd, a, read: None, attrs_of=lambda cwd: {"name": "調べ"}))
+        self.assertIsNone(wake_warm.warm_for(self.got, idle, conf_of=lambda cwd, a, read: None, attrs_of=lambda cwd: {"name": "調べ"}))
         self.assertEqual(len(self.skipped()), 1)
         deliver.log(self.inbox, {"kind": "deliver", "ask": "c1", "at": 1100.0})
         self.asked("c0", at=10.0, session="s0")
         handed = {"kind": "handed", "id": "a1", "at": 500.0, "place": self.cwd}
         deliver.log(self.inbox, handed)
-        self.assertEqual(wake_hook.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: {"name": "調べ", "ask": "a1"}).tasks,
+        self.assertEqual(wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: {"name": "調べ", "ask": "a1"}).tasks,
                          ["ask:a1"])
         # タスクを受けない窓口は、前の会話が出して閉じていないタスクも待つ
-        self.assertEqual(wake_hook.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: {"name": "調べ"}).tasks, ["child:c0"])
+        self.assertEqual(wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: {"name": "調べ"}).tasks, ["child:c0"])
         # 数しか分からない裏の処理も、タスクと並べる
         bare = {k: v for k, v in self.payload.items() if k != "background_tasks"}
-        self.assertEqual(wake_hook.warm_for(self.got, bare, conf_of=conf, attrs_of=lambda cwd: {"name": "調べ", "ask": "a2"},
+        self.assertEqual(wake_warm.warm_for(self.got, bare, conf_of=conf, attrs_of=lambda cwd: {"name": "調べ", "ask": "a2"},
                                             shells=lambda: 2).tasks, ["count:2", "ask:a2", "child:c0"])
 
     def test_a_department_done_with_its_work_writes_no_skipped_row_at_each_turn_end(self):
@@ -659,10 +664,10 @@ class Keepalive(unittest.TestCase):
         conf = lambda cwd, attrs, read: self.conf
         idle = {**self.payload, "background_tasks": []}
         for attrs in ({"name": "調べ", "ask": "a1", "delivered": "a1"}, {"name": "調べ"}):
-            self.assertIsNone(wake_hook.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: attrs))
+            self.assertIsNone(wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: attrs))
         self.assertEqual(self.skipped(), [])
         # 裏の処理を残したなら、送らなかった訳を残す
-        self.assertIsNone(wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: {"ask": "a1", "delivered": "a1"}))
+        self.assertIsNone(wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: {"ask": "a1", "delivered": "a1"}))
         self.assertEqual(self.skipped(), [self.why({"ask": "a1", "delivered": "a1"})])
         self.assertIsNotNone(self.skipped()[0])
 
@@ -670,19 +675,19 @@ class Keepalive(unittest.TestCase):
         with open(self.log, "a", encoding="utf-8") as f:
             f.write(json.dumps({"type": "assistant", "message": {"model": "claude-opus-5-5", "usage": {}}}) + "\n")
             f.write(json.dumps({"type": "user", "message": {"content": "x"}}) + "\n")
-        self.assertEqual(chat.last_model(self.payload), "claude-opus-5-5")
+        self.assertEqual(chat_talk.last_model(self.payload), "claude-opus-5-5")
         # 値段は表（claudex.CACHE_READ_RATES）から引く。試験が守るのは、名前の頭で表を引くこと（[1m] や日付の付いた名前も）と、
         # 表に無い・分からない名前は既定の倍率に倒れること
         opus = chat.CACHE_READ_RATES["claude-opus-5-5"]
-        self.assertEqual(chat.read_rate(chat.last_model(self.payload)), opus)
+        self.assertEqual(chat.read_rate(chat_talk.last_model(self.payload)), opus)
         for name, rate in chat.CACHE_READ_RATES.items():
             for told in (name, name + "[1m]", name + "-20261001"):
                 self.assertEqual(chat.read_rate(told), rate, told)
         self.assertEqual(chat.read_rate(None), chat.CACHE_READ_RATE)
         self.assertEqual(chat.read_rate("gpt-5"), chat.CACHE_READ_RATE)
-        self.assertIsNone(chat.last_model({"transcript_path": os.path.join(self.cwd, "none.jsonl")}))
+        self.assertIsNone(chat_talk.last_model({"transcript_path": os.path.join(self.cwd, "none.jsonl")}))
         seen = []
-        wake_hook.warm_for(self.got, self.payload, conf_of=lambda cwd, attrs, read: seen.append(read), attrs_of=lambda cwd: self.attrs)
+        wake_warm.warm_for(self.got, self.payload, conf_of=lambda cwd, attrs, read: seen.append(read), attrs_of=lambda cwd: self.attrs)
         self.assertEqual(seen, [opus])
 
     def test_an_error_in_the_clock_stops_only_the_keepalive(self):
@@ -699,7 +704,7 @@ class Keepalive(unittest.TestCase):
     def test_a_department_left_waiting_on_its_background_work_long_shows_on_the_tree(self):
         attrs = {"ask": "a1", "session": "s1"}
         conf = lambda cwd, a, read: None   # keepalive を送らない部署（rent-or-buy を切った）でも控えは書く
-        wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: 1000.0)
+        wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: 1000.0)
         long = wake.LONG_WAIT + 1000.0
         self.assertIsNone(wake.long_wait(self.inbox, self.place, attrs, now=long - 1))
         self.assertEqual(wake.long_wait(self.inbox, self.place, attrs, now=long), {"since": 1000.0, "tasks": 1})
@@ -713,10 +718,10 @@ class Keepalive(unittest.TestCase):
         self.add({"type": "user", "message": {"content": "x"}})
         self.assertIsNone(wake.long_wait(self.inbox, self.place, attrs, now=long))
         # 裏の処理を残さずに終えたターンは控えを消す
-        wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: 2000.0)
+        wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: 2000.0)
         self.assertTrue(os.path.exists(wake.waiting_path(self.inbox, self.place)))
         idle = {**self.payload, "background_tasks": []}
-        wake_hook.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: 2000.0)
+        wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: 2000.0)
         self.assertFalse(os.path.exists(wake.waiting_path(self.inbox, self.place)))
         # 数だけ分かる裏の処理（count:N）は数を出す
         wake.waiting_note(self.inbox, self.place, "s1", "a1", ["count:2"], 0.0, self.log)
@@ -734,7 +739,7 @@ class Keepalive(unittest.TestCase):
         # 前は結果報告した部署を long_wait が見ないので、約 1 日 --tree に出なかった）
         attrs = {"ask": "a1", "delivered": "a1", "session": "s1", wake.FINISHED: "s1"}
         conf = lambda cwd, a, read: None
-        wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: 1000.0)
+        wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: 1000.0)
         late = 1000.0 + 2 * wake.RETIRE_GRACE
         self.assertIsNone(wake.long_wait(self.inbox, self.place, attrs, now=late + wake.LONG_WAIT))   # 結果報告した部署は見ない
         self.assertIsNone(wake.finish_stuck(self.inbox, self.place, attrs, now=late - 1))
@@ -746,7 +751,7 @@ class Keepalive(unittest.TestCase):
         self.add({"type": "user", "message": {"content": "<task-notification>"}})
         self.assertIsNone(wake.finish_stuck(self.inbox, self.place, attrs, now=late))
         # 裏の処理を残さずに終えたターン（その場で畳む）は控えが消えて出さない
-        wake_hook.warm_for(self.got, {**self.payload, "background_tasks": []}, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: 2000.0)
+        wake_warm.warm_for(self.got, {**self.payload, "background_tasks": []}, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: 2000.0)
         self.assertIsNone(wake.finish_stuck(self.inbox, self.place, attrs, now=late + 2000))
         since = time.mktime((2026, 11, 3, 9, 5, 0, 0, 0, -1))   # 手元の時刻で 11-03 09:05
         line = dept_line(state="working", finish_stuck={"since": since, "tasks": 1})
@@ -759,20 +764,20 @@ class Keepalive(unittest.TestCase):
         attrs = {"ask": "a1", "session": "s1"}
         self.attrs = attrs
         conf = lambda cwd, a, read: self.conf
-        warm = wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: self.clock[0])
+        warm = wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: self.clock[0])
         self.clock[0] += 210
         self.assertEqual(warm(), "（keepalive）")
         # keepalive のターンが記録に行を足して終わり、同じ裏の処理を待つ
         self.add({"type": "user", "message": {"content": "（keepalive）"}})
         self.add({"type": "assistant", "message": {"content": "waiting"}})
         self.clock[0] += 5
-        wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: self.clock[0])
+        wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: self.clock[0])
         later = 1000.0 + wake.LONG_WAIT
         self.assertEqual(wake.long_wait(self.inbox, self.place, attrs, now=later), {"since": 1000.0, "tasks": 1})
         # keepalive でないターン（印の無い控えの後）は時計を進める
         self.add({"type": "user", "message": {"content": "知らせ"}})
         self.clock[0] += 5
-        wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: self.clock[0])
+        wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: self.clock[0])
         self.assertIsNone(wake.long_wait(self.inbox, self.place, attrs, now=later))
         # keepalive でないターンの後は、そのターンの終わりから測り直す
         self.assertEqual(wake.long_wait(self.inbox, self.place, attrs, now=self.clock[0] + wake.LONG_WAIT)["since"], self.clock[0])
@@ -781,9 +786,9 @@ class Keepalive(unittest.TestCase):
         conf = lambda cwd, a, read: self.conf
         idle = {**self.payload, "background_tasks": []}
         done = {"ask": "a1", "delivered": "a1"}
-        self.assertIsNone(wake_hook.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: done, again=True))
-        self.assertIsInstance(wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: self.attrs, again=True),
-                              wake_hook.Warm)
+        self.assertIsNone(wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: done, again=True))
+        self.assertIsInstance(wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: self.attrs, again=True),
+                              wake_warm.Warm)
         self.assertEqual(deliver.records(self.inbox), [])
         self.assertFalse(os.path.exists(wake.waiting_path(self.inbox, self.place)))
 
@@ -836,7 +841,7 @@ class Keepalive(unittest.TestCase):
     def test_the_part_sets_when_to_send_and_when_to_stop(self):
         # 借りるか買うかの部品が答えれば、送る時刻は部品の next_at（due）、止めるのは action が buy のとき（設計書の 6）。
         # 送った分の費用は控えに足し、次の待ちの判断に spent で渡す
-        warm = wake_hook.Warm(self.got, self.payload, self.conf, ["b1"], now=lambda: self.clock[0], attrs_of=lambda cwd: self.attrs,
+        warm = wake_warm.Warm(self.got, self.payload, self.conf, ["b1"], now=lambda: self.clock[0], attrs_of=lambda cwd: self.attrs,
                               plan=self.planned(due=1100.0))
         self.clock[0] = 1099.0
         self.assertIsNone(warm())
@@ -845,14 +850,14 @@ class Keepalive(unittest.TestCase):
         self.assertEqual(wake.warm_state(self.inbox, self.place, "s1", ["b1"]), {"sent": 1, "stopped": False, "spent": 0.01})
         row = deliver.records(self.inbox)[-1]
         self.assertEqual((row["sent"], row["spent"], row["reason"]), (1, 0.01, "within_buy_cost"))
-        warm = wake_hook.Warm(self.got, self.payload, self.conf, ["b1"], now=lambda: self.clock[0], attrs_of=lambda cwd: self.attrs,
+        warm = wake_warm.Warm(self.got, self.payload, self.conf, ["b1"], now=lambda: self.clock[0], attrs_of=lambda cwd: self.attrs,
                               plan=self.planned("buy", due=1000.0))
         self.assertIsNone(warm())
         row = deliver.records(self.inbox)[-1]
         self.assertEqual((row["status"], row["reason"], row["spent"]), ("stopped", "reached_buy_cost", 0.01))
         self.assertTrue(wake.warm_state(self.inbox, self.place, "s1", ["b1"])["stopped"])
         # 止めた後の待ちは、同じ物を待つ間は送らず、ログにも書き足さない
-        warm = wake_hook.Warm(self.got, self.payload, self.conf, ["b1"], now=lambda: self.clock[0], attrs_of=lambda cwd: self.attrs,
+        warm = wake_warm.Warm(self.got, self.payload, self.conf, ["b1"], now=lambda: self.clock[0], attrs_of=lambda cwd: self.attrs,
                               plan=self.planned(due=1000.0))
         self.assertIsNone(warm())
         self.assertEqual(len(deliver.records(self.inbox)), 2)
@@ -881,7 +886,7 @@ class Keepalive(unittest.TestCase):
         # 部品が答えなければ訳を返す（Warm は every と limit で動き、ログの行に訳を添える）
         plan, why = wake_compact.keepalive_plan(self.payload, self.conf, 0)
         self.assertEqual((plan, why), (None, "試験では部品に聞かない"))
-        warm = wake_hook.warm_for(self.got, self.payload, conf_of=lambda cwd, attrs, read: self.conf, attrs_of=lambda cwd: self.attrs,
+        warm = wake_warm.warm_for(self.got, self.payload, conf_of=lambda cwd, attrs, read: self.conf, attrs_of=lambda cwd: self.attrs,
                                   now=lambda: self.clock[0])
         self.clock[0] += 210
         self.assertEqual(warm(), "（keepalive）")
@@ -892,23 +897,23 @@ class Keepalive(unittest.TestCase):
         answer = ({"action": "rent", "next_at": "2026-10-24T00:04:00Z", "rent": 0.01, "reason": "within_buy_cost", "why": "w"}, None)
         conf = lambda cwd, attrs, read: self.conf
         with mock.patch.object(wake_compact, "RENT", lambda *a, **k: answer):
-            self.assertTrue(wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: self.attrs).compact)
+            self.assertTrue(wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: self.attrs).compact)
             idle = {**self.payload, "background_tasks": []}
-            self.assertTrue(wake_hook.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs).compact)
+            self.assertTrue(wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs).compact)
         # 部品が答えなくても、強制の線が分かれば送る時刻に compact を聞く（線に着いていれば打つ。compact_judge）
         with mock.patch.object(wake_compact, "RENT", lambda *a, **k: (None, "部品が入っていない")):
-            warm = wake_hook.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs,
+            warm = wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs,
                                       line_of=lambda got, attrs: (800000, None))
             self.assertEqual((warm.compact, warm.line), (True, 800000))
-            self.assertFalse(wake_hook.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs,
+            self.assertFalse(wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: self.attrs,
                                                 line_of=lambda got, attrs: (None, "書いていない")).compact)
             # 裏の処理が残る間も、線が分かれば聞く
-            self.assertTrue(wake_hook.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: self.attrs,
+            self.assertTrue(wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: self.attrs,
                                                line_of=lambda got, attrs: (800000, None)).compact)
 
 
 class Late(unittest.TestCase):
-    """待ち行列に残った知らせで会話が再開しないときに、待ち受けが遅れて送る止まる前の差し戻し（wake_hook.Late・late_for）。"""
+    """待ち行列に残った知らせで会話が再開しないときに、待ち受けが遅れて送る止まる前の差し戻し（wake_warm.Late・late_for）。"""
 
     def setUp(self):
         self.cwd = scratch()
@@ -924,29 +929,29 @@ class Late(unittest.TestCase):
             f.write("".join(json.dumps(r) + "\n" for r in rows))
 
     def late(self, nudge="差し戻し"):
-        return wake_hook.Late(self.got, self.payload, lambda cwd: self.attrs, lambda: self.clock[0],
+        return wake_warm.Late(self.got, self.payload, lambda cwd: self.attrs, lambda: self.clock[0],
                               nudge=lambda payload, cwd, attrs: self.asked.append(attrs["ask"]) or nudge)
 
     def test_it_sends_the_hooks_nudge_once_when_the_turn_does_not_resume(self):
         late = self.late()
-        self.clock[0] += wake_hook.LATE_WAIT - 1
+        self.clock[0] += wake_warm.LATE_WAIT - 1
         self.assertIsNone(late())
         self.clock[0] += 1
-        self.assertEqual(late(), wake_hook.LATE_NOTE + "差し戻し")
+        self.assertEqual(late(), wake_warm.LATE_NOTE + "差し戻し")
         self.assertEqual(self.asked, ["a1"])
         self.clock[0] += 600
         self.assertIsNone(late(), "1 度だけ（次はそのターンの終わりの Stop フックが決める）")
         def broken(payload, cwd, attrs):
             raise OSError("git が読めない")
-        late = wake_hook.Late(self.got, self.payload, lambda cwd: self.attrs, lambda: self.clock[0], nudge=broken)
-        self.clock[0] += wake_hook.LATE_WAIT
+        late = wake_warm.Late(self.got, self.payload, lambda cwd: self.attrs, lambda: self.clock[0], nudge=broken)
+        self.clock[0] += wake_warm.LATE_WAIT
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertIsNone(late(), "差し戻しを決められなくても待ち受けは止めない")
         self.assertIn("git が読めない", err.getvalue())
         def unreadable(cwd):
             raise OSError("作業場の属性が読めない")
-        late = wake_hook.Late(self.got, self.payload, unreadable, lambda: self.clock[0], nudge=broken)
-        self.clock[0] += wake_hook.LATE_WAIT
+        late = wake_warm.Late(self.got, self.payload, unreadable, lambda: self.clock[0], nudge=broken)
+        self.clock[0] += wake_warm.LATE_WAIT
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertIsNone(late(), "属性を読めなくても待ち受けは止めない")
         self.assertIn("作業場の属性が読めない", err.getvalue())
@@ -954,20 +959,20 @@ class Late(unittest.TestCase):
     def test_a_turn_started_by_the_notice_or_a_closed_ask_sends_nothing(self):
         late = self.late()
         self.add({"type": "queue-operation", "operation": "dequeue"}, {"type": "user", "message": {"content": "<task-notification>"}})
-        self.clock[0] += wake_hook.LATE_WAIT
+        self.clock[0] += wake_warm.LATE_WAIT
         self.assertIsNone(late())
         late, self.attrs = self.late(), {"role": "担当"}
-        self.clock[0] += wake_hook.LATE_WAIT
+        self.clock[0] += wake_warm.LATE_WAIT
         self.assertIsNone(late())
         self.assertEqual(self.asked, [])
         late, self.attrs = self.late(nudge=None), {"role": "担当", "ask": "a1"}
-        self.clock[0] += wake_hook.LATE_WAIT
+        self.clock[0] += wake_warm.LATE_WAIT
         self.assertIsNone(late(), "差し戻しが要らない（使い切った・結果報告の後で残ってよい）なら送らない")
 
     def test_it_uses_the_stop_hooks_nudge_and_count(self):
         tmp = scratch()
-        late = wake_hook.Late(self.got, self.payload, lambda cwd: self.attrs, lambda: self.clock[0])
-        self.clock[0] += wake_hook.LATE_WAIT
+        late = wake_warm.Late(self.got, self.payload, lambda cwd: self.attrs, lambda: self.clock[0])
+        self.clock[0] += wake_warm.LATE_WAIT
         with mock.patch.object(tempfile, "gettempdir", lambda: tmp):
             text = late()
         self.assertIn("You have not delivered ask a1 yet", text)
@@ -979,8 +984,8 @@ class Late(unittest.TestCase):
         count = pathlib.Path(deliver.stop_count_path(tmp, "s1", "a1"))
         count.parent.mkdir(parents=True, exist_ok=True)
         count.write_text(str(deliver.STOP_LIMIT), encoding="utf-8")
-        late = wake_hook.Late(self.got, self.payload, lambda cwd: self.attrs, lambda: self.clock[0])
-        self.clock[0] += wake_hook.LATE_WAIT
+        late = wake_warm.Late(self.got, self.payload, lambda cwd: self.attrs, lambda: self.clock[0])
+        self.clock[0] += wake_warm.LATE_WAIT
         with mock.patch.object(tempfile, "gettempdir", lambda: tmp), \
                 mock.patch.object(stops, "stalled", lambda attrs, settings, company_of=None: sent.append(attrs["ask"])):
             self.assertIsNone(late())
@@ -990,24 +995,24 @@ class Late(unittest.TestCase):
     def test_after_delivery_it_uses_the_leftover_nudge_and_its_own_count(self):
         tmp, seen = scratch(), []
         self.attrs = {**self.attrs, "delivered": "a1"}
-        late = wake_hook.Late(self.got, self.payload, lambda cwd: self.attrs, lambda: self.clock[0])
-        self.clock[0] += wake_hook.LATE_WAIT
+        late = wake_warm.Late(self.got, self.payload, lambda cwd: self.attrs, lambda: self.clock[0])
+        self.clock[0] += wake_warm.LATE_WAIT
         def after(payload, cwd, attrs, count, settings, g, rearm=None, gh=None):
             seen.append(count)
             return "main に入れていない"
         with mock.patch.object(tempfile, "gettempdir", lambda: tmp), mock.patch.object(endings, "stop_after", after):
-            self.assertEqual(late(), wake_hook.LATE_NOTE + "main に入れていない")
+            self.assertEqual(late(), wake_warm.LATE_NOTE + "main に入れていない")
         self.assertEqual(seen, [0])
         self.assertEqual(pathlib.Path(deliver.stop_count_path(tmp, "s1", "a1-after")).read_text(encoding="utf-8"), "1")
         self.assertFalse(os.path.exists(deliver.stop_count_path(tmp, "s1", "a1")), "結果報告の前の控えは進めない")
 
     def test_it_is_set_only_when_the_hook_let_the_turn_end_for_a_queued_notice(self):
-        late_for = lambda payload=None, attrs=None, shells=lambda: 0, again=False: wake_hook.late_for(
+        late_for = lambda payload=None, attrs=None, shells=lambda: 0, again=False: wake_warm.late_for(
             self.got, payload or self.payload, lambda cwd: attrs or self.attrs, shells, again)
-        self.assertIsInstance(late_for(), wake_hook.Late)
+        self.assertIsInstance(late_for(), wake_warm.Late)
         self.assertIsNone(late_for(again=True), "今の版に替わった待ち受けは、ターンの終わりの時刻を知らないので送らない")
         self.assertIsInstance(late_for({k: v for k, v in self.payload.items() if k != "background_tasks"}, shells=lambda: None),
-                              wake_hook.Late, "裏の処理の数が分からなくても、待ち行列で Stop フックが差し戻さなかったなら送る")
+                              wake_warm.Late, "裏の処理の数が分からなくても、待ち行列で Stop フックが差し戻さなかったなら送る")
         self.assertIsNone(late_for({**self.payload, "background_tasks": [{"id": "b1", "status": "running"}]}),
                           "裏の処理が動いている間は、終わるまで何時間でも待つ")
         self.assertIsNone(late_for(attrs={"role": "担当"}))
@@ -1030,7 +1035,8 @@ class Hook(unittest.TestCase):
         self.src = self.g.source
         self.place = self.g.add_worktree(str(d / "dept"), "dept/a", "main")
         self.repos = fakegit.Repos(self.g)   # フックの git の口（ほかの会社の clone を足せる）
-        fakegit.wire(self, self.repos, wake_hook, wake_window, wake_compact, wake_knot, wake_spawn, role_hook, orders, stops)
+        fakegit.wire(self, self.repos, wake_hook, wake_vacant, wake_handoff, wake_check, wake_warm, wake_window, wake_compact, wake_knot, wake_spawn,
+                     role_hook, orders, stops)
         self.inbox = deliver.inbox_of(self.g.common_dir(self.src))
         self.env = {"WORKS_DISPATCH_CONFIG": "/none/c.toml", "TMPDIR": scratch()}   # 会話に足した役の文の控え（role_hook.seen_path）の置き場
         quiet = mock.patch.object(wake_compact, "RENT", lambda *a, **k: (None, "試験では部品に聞かない"))   # 決まった数で動く
@@ -1103,7 +1109,7 @@ class Hook(unittest.TestCase):
 
         def vacant(sid="s9", running=lambda pid: False, cwd=None, attrs_of=None):
             kw = {"attrs_of": attrs_of} if attrs_of else {}
-            return wake_hook.vacant_plan({"cwd": cwd or self.src, "session_id": sid}, env=self.env, parent=lambda: 8,
+            return wake_vacant.vacant_plan({"cwd": cwd or self.src, "session_id": sid}, env=self.env, parent=lambda: 8,
                                          running=running, **kw)
         self.assertIsNone(self.plan(sid="s9", cwd=self.src))   # 席の無い会話に窓口の待ち受けは張らない（今までどおり）
         self.assertIsNone(vacant())   # 会社の受信箱がまだ無い（誰も頼んでいない）
@@ -1122,7 +1128,7 @@ class Hook(unittest.TestCase):
         def watch(window=None, pause=lambda s: None, attrs_of=None, now=time.time):
             err = io.StringIO()
             kw = {"attrs_of": attrs_of} if attrs_of else {}
-            code = wake_hook.watch_vacant(got, err, h=window or Window(self.src), me=lambda: ME, parent=lambda: 8, pause=pause,
+            code = wake_vacant.watch_vacant(got, err, h=window or Window(self.src), me=lambda: ME, parent=lambda: 8, pause=pause,
                                           now=now, **kw)
             return code, err.getvalue()
         self.assertEqual(watch(window=Window(self.src, front=[{"pid": ME + 1, "argv": ["claude"]}]))[0], 0)   # 窓の前に居ない会話
@@ -1149,7 +1155,7 @@ class Hook(unittest.TestCase):
         self.assertIn("New ones arrived: n1 (", said)
         self.assertEqual(wake.read_vacant(self.inbox, place)["told"], ["a1", "n1"])
         # 人の文でターンが始まったら止まる（--pause）。席に会話が付いたら抜ける
-        with mock.patch.object(wake_hook, "vacant_plan", lambda payload: got):
+        with mock.patch.object(wake_vacant, "vacant_plan", lambda payload: got):
             self.assertEqual(watch(pause=lambda s: wake_hook.pause_here({"cwd": self.src, "session_id": "s9"}))[0], 0)
         self.assertEqual(wake.read_vacant(self.inbox, place)["token"], "paused")
         clock = [1000.0]
@@ -1159,11 +1165,11 @@ class Hook(unittest.TestCase):
         self.assertEqual(watch(pause=tick, now=lambda: clock[0], attrs_of=lambda cwd: {"session": "s9"})[0], 0)
 
     def test_a_vacant_desk_seat_is_not_watched_on_windows(self):
-        # Windows では席の会話の処理が動いているかを見られない（chat.running がいつも偽）ので、席が空いたと見ずに張らない
+        # Windows では席の会話の処理が動いているかを見られない（chat_proc.running がいつも偽）ので、席が空いたと見ずに張らない
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s1", "pid": "7"}, self.g)
         os.makedirs(self.inbox, exist_ok=True)
         def vacant(posix):
-            return wake_hook.vacant_plan({"cwd": self.src, "session_id": "s9"}, env=self.env, parent=lambda: 8,
+            return wake_vacant.vacant_plan({"cwd": self.src, "session_id": "s9"}, env=self.env, parent=lambda: 8,
                                          running=lambda pid: False, posix=posix)
         self.assertIsNotNone(vacant(True))   # 同じ形でも POSIX では席が空いたと見る
         self.assertIsNone(vacant(False))
@@ -1193,7 +1199,7 @@ class Hook(unittest.TestCase):
         self.put("a1")
         w = self.emptied()
         tried = []
-        kind, text = wake_hook.checker(self.plan(), {"hook_event_name": "Stop"}, h=w, now=lambda: 5, me=lambda: ME,
+        kind, text = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=w, now=lambda: 5, me=lambda: ME,
                                        restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: "other")()
         self.assertEqual(tried, [], "起動し直すと、子の返事を受ける会話が居なくなる")
         self.assertEqual(kind, "wake")
@@ -1228,9 +1234,9 @@ class Hook(unittest.TestCase):
         os.makedirs(os.path.dirname(wake.pos_path(self.inbox, place)), exist_ok=True)
         pathlib.Path(wake.pos_path(self.inbox, place)).write_text(str(size))   # 待ち受けはここまで読んだ
         log({"kind": "deliver", "id": "d1", "ask": "c1", "status": "sent", "at": 7})
-        self.assertEqual(wake_knot.open_children(got, attrs, read=wake_hook._read_part(got)), ["c1"])   # 返事をまだ会話が受けていない
+        self.assertEqual(wake_knot.open_children(got, attrs, read=wake_handoff.read_part(got)), ["c1"])   # 返事をまだ会話が受けていない
         pathlib.Path(wake.pos_path(self.inbox, place)).write_text(str(os.path.getsize(os.path.join(self.inbox, wake.LOG))))
-        self.assertEqual(wake_knot.open_children(got, attrs, read=wake_hook._read_part(got)), [])
+        self.assertEqual(wake_knot.open_children(got, attrs, read=wake_handoff.read_part(got)), [])
 
     def dept(self, branch, **attrs):
         """同じ会社にもう 1 つ部署を立てる（場所を返す）。"""
@@ -1261,7 +1267,7 @@ class Hook(unittest.TestCase):
         self.asked("20261018-000001-c00001", "調べ", self.place, other)
         self.asked("20261018-000002-q00002", "点検", other, self.place)
         tied, done = [], os.path.join(self.inbox, "take.done")
-        check = wake_hook.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
                                   unknot=lambda got, edges: tied.append(edges) or (edges[0][0], wake_spawn._DoneFile(done)))
         self.assertIsNone(check())
         self.assertEqual(tied, [], "点検の待ち受けが居ない間は、点検は止まっていると見ない")
@@ -1277,7 +1283,7 @@ class Hook(unittest.TestCase):
         pathlib.Path(done).write_text("2\n")   # ほかの待ち受けと取り合って負けた・頼み直せずに戻した
         for _ in range(5):
             check()
-        self.assertEqual(len(tied), wake_hook.UNTIE_TRIES, "0 以外で終わったら、上限まで回し直す")
+        self.assertEqual(len(tied), wake_check.UNTIE_TRIES, "0 以外で終わったら、上限まで回し直す")
 
     def test_a_failure_while_looking_for_a_ring_does_not_stop_the_listener(self):
         held = {"role": "担当", "fresh": role.FRESH}
@@ -1292,11 +1298,11 @@ class Hook(unittest.TestCase):
         def broken(got, edges):
             calls.append(edges)
             raise OSError("ログに書けない")
-        check = wake_hook.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
                                   unknot=broken)
         for _ in range(5):
             self.assertIsNone(check())
-        self.assertEqual(len(calls), wake_hook.UNTIE_TRIES, "落ちた回も数え、上限で止める")
+        self.assertEqual(len(calls), wake_check.UNTIE_TRIES, "落ちた回も数え、上限で止める")
         with mock.patch.object(wake_hook.deliver, "records", side_effect=UnicodeDecodeError("utf-8", b"", 0, 1, "切れた")):
             self.assertIsNone(check())
 
@@ -1357,7 +1363,7 @@ class Hook(unittest.TestCase):
             self.listens(path, name)
         tied = []
         stop = {"hook_event_name": "Stop"}
-        check = wake_hook.checker(self.plan(), stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+        check = wake_check.checker(self.plan(), stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
                                   unknot=lambda got, edges: tied.append(edges))
         self.assertIsNone(check())   # 結果報告していない部署は渡さないが、輪は見る
         # 先頭が回すタスク（どこから見ても、輪の一番古いタスク）。その後に輪を順にたどる
@@ -1365,10 +1371,10 @@ class Hook(unittest.TestCase):
         self.listens(self.place, "割り振り")
         got = wake_hook.plan({"cwd": review, "session_id": "s-見直し"}, env=self.env, parent=lambda: 7, same=lambda pid: False)
         seen = []
-        wake_hook.checker(got, stop, h=Window(review), now=lambda: 5, me=lambda: ME, unknot=lambda got, edges: seen.append(edges))()
+        wake_check.checker(got, stop, h=Window(review), now=lambda: 5, me=lambda: ME, unknot=lambda got, edges: seen.append(edges))()
         self.assertEqual(seen[0][0][0], "20261018-000001-c00002")
         tied.clear()
-        wake_hook.checker(self.plan(), {**stop, "background_tasks": [{"id": "x"}]}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+        wake_check.checker(self.plan(), {**stop, "background_tasks": [{"id": "x"}]}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
                           unknot=lambda got, edges: tied.append(edges))()
         self.assertEqual(tied, [], "裏の処理を待つだけの部署は、輪に入って止まっていると見ない")
 
@@ -1454,12 +1460,12 @@ class Hook(unittest.TestCase):
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "a0", "delivered": "a0", "cleared": "a0",
                                               "fresh": role.FRESH}, self.g)
         stop = {"hook_event_name": "Stop", "session_id": "s1"}
-        self.assertFalse(wake_hook.must_clear(stop, self.g.worktree_attrs(self.place)))   # 空にした後
+        self.assertFalse(wake_handoff.must_clear(stop, self.g.worktree_attrs(self.place)))   # 空にした後
         err = io.StringIO()
         out = wake_hook.WithRole(err, {"session_id": "s1"}, changed=lambda payload: None, woke=lambda: wake_hook.woken(self.plan()))
         out.write("結果報告です（タスク番号 d1）\n")
         self.assertNotIn("cleared", self.g.worktree_attrs(self.place))
-        self.assertTrue(wake_hook.must_clear(stop, self.g.worktree_attrs(self.place)))   # 起動されたターンの終わりに空にする
+        self.assertTrue(wake_handoff.must_clear(stop, self.g.worktree_attrs(self.place)))   # 起動されたターンの終わりに空にする
         provision.mark(self.place, self.src, {"cleared": "a0", "fresh": None}, self.g)   # 会話を引き継ぐ役では外さない
         wake_hook.woken(self.plan())
         self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")
@@ -1475,7 +1481,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(err.getvalue(), "結果報告です\n")
 
     def checker(self, payload=None, window=None):
-        return wake_hook.checker(self.plan(), payload or {"hook_event_name": "Stop"}, h=window or Window(self.place),
+        return wake_check.checker(self.plan(), payload or {"hook_event_name": "Stop"}, h=window or Window(self.place),
                                  now=lambda: 5, me=lambda: ME)
 
     def emptied(self):
@@ -1508,27 +1514,27 @@ class Hook(unittest.TestCase):
             asked.append(item["id"])
             return answers[-1]
 
-        check = wake_hook.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: clock[0], me=lambda: ME,
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: clock[0], me=lambda: ME,
                                   claim=claim)
         self.assertEqual(check(), wake.HOLD)
         self.assertEqual([q["id"] for q in wake.queued(self.inbox, self.g.git_dir(self.place))], ["a1"])   # 同じ場所に戻した
         clock[0] += 1
         self.assertEqual(check(), wake.HOLD)
         self.assertEqual(asked, ["a1"], "取り直すのは CLAIM_RETRY 秒ごと")
-        clock[0] += wake_hook.CLAIM_RETRY
+        clock[0] += wake_handoff.CLAIM_RETRY
         self.assertEqual(check(), wake.HOLD)
         held = [r for r in deliver.records(self.inbox) if r.get("kind") == "held"]
         self.assertEqual(len(held), 1, "訳はタスクごとに 1 度だけ")
         self.assertIn("local/dept-x", held[0]["detail"])
         answers.append(("taken", '{"ask": "a1"}', None))
-        clock[0] += wake_hook.CLAIM_RETRY
+        clock[0] += wake_handoff.CLAIM_RETRY
         self.assertEqual(check(), ("wake", "タスクです（タスク番号 a1）"))
         self.assertEqual(self.g.worktree_attrs(self.place)["claim"], '{"ask": "a1"}')
 
     def test_a_handed_ask_without_a_claim_clears_the_last_claim_mark(self):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0", "claim": "前のタスクの物"}, self.g)
         self.put("a1")
-        check = wake_hook.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
                                   claim=lambda got, item: ("skip", None, "ログにまだ無い"))
         self.assertEqual(check(), ("wake", "タスクです（タスク番号 a1）"))
         self.assertNotIn("claim", self.g.worktree_attrs(self.place))
@@ -1560,7 +1566,7 @@ class Hook(unittest.TestCase):
         self.assertEqual((p["id"], p["why"], p["boss"]), ("a0", "11-07 まで測らない", "司令塔"))
         for inbox in (self.inbox, boss_inbox):
             [row] = [r for r in deliver.records(inbox) if r.get("kind") == "waiting"]
-            self.assertEqual((row["id"], row["parked"], row["auto"]), ("a0", True, wake_hook.AUTO_PARK))
+            self.assertEqual((row["id"], row["parked"], row["auto"]), ("a0", True, wake_handoff.AUTO_PARK))
 
     def test_a_waiting_ask_that_cannot_be_parked_is_retried_and_not_handed_over(self):
         # 保留にできなければ（属性を書けない）、次のタスクを渡さず HOLD を返して間を置いて試し直す（一度しくじって黙って待ち続けない）
@@ -1603,7 +1609,7 @@ class Hook(unittest.TestCase):
         # 同じアカウントのまま起動し直す名指しを印す（2026-10-20、my_notes の調べものが 20 commit 遅れた。タスク番号 72f7e4）
         land = self.with_origin()
         land("notes.md")
-        same = role.launch_key(None)
+        same = rolelaunch.launch_key(None)
         self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1", launched=same)
         stop = {"hook_event_name": "Stop"}
         # 裏の処理が動いている間は、その足元のファイルを替えない。黙らず、進めていないことと遅れを渡す字とログに添える
@@ -1611,7 +1617,7 @@ class Hook(unittest.TestCase):
         self.put("a0b")
         busy = {**stop, "background_tasks": [{"id": "b"}]}
         seen = []
-        check = wake_hook.checker(self.plan(), busy, h=Window(self.place), now=lambda: 5, me=lambda: ME, restart=lambda got_, key: False,
+        check = wake_check.checker(self.plan(), busy, h=Window(self.place), now=lambda: 5, me=lambda: ME, restart=lambda got_, key: False,
                                   key_of=lambda cwd, a: same, follow=lambda got_, attrs: seen.append(1))
         head = self.g.head_sha(self.place)
         verdict, text = check()
@@ -1625,7 +1631,7 @@ class Hook(unittest.TestCase):
         self.assertEqual([r["next"] for r in deliver.records(self.inbox) if r.get("kind") == "followed"], ["a0b"])
         provision.mark(self.place, self.src, {"delivered": "a0b", "cleared": "a0b"}, self.g)
         self.put("a1")
-        check = wake_hook.checker(self.plan(), stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+        check = wake_check.checker(self.plan(), stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
                                   restart=lambda got_, key: False, key_of=lambda cwd, a: same)
         verdict, text = check()
         self.assertEqual(verdict, "wake")
@@ -1638,20 +1644,20 @@ class Hook(unittest.TestCase):
         land(".claude/agents/調べ.md")
         provision.mark(self.place, self.src, {"delivered": "a1", "cleared": "a1"}, self.g)
         self.put("a2")
-        got = wake_hook.follow_main(self.plan(), self.g.worktree_attrs(self.place))
+        got = wake_handoff.follow_main(self.plan(), self.g.worktree_attrs(self.place))
         self.assertIn(".claude/agents/調べ.md", got)
         self.assertIn("同じアカウントのまま起動し直してから渡す", got)
         self.assertEqual(self.g.worktree_attrs(self.place)[wake.MOVE_TO], "a1")
-        self.assertIsNone(wake_hook.follow_main(self.plan(), self.g.worktree_attrs(self.place)))   # もう先頭を含む
+        self.assertIsNone(wake_handoff.follow_main(self.plan(), self.g.worktree_attrs(self.place)))   # もう先頭を含む
         # 会社の形だけの替わりは、起動の設定と役の文が別に見るので名指ししない
         provision.mark(self.place, self.src, {wake.MOVE_TO: None}, self.g)
         land(".claude/company.toml")
-        self.assertNotIn("起動し直", wake_hook.follow_main(self.plan(), self.g.worktree_attrs(self.place)))
+        self.assertNotIn("起動し直", wake_handoff.follow_main(self.plan(), self.g.worktree_attrs(self.place)))
         self.assertNotIn(wake.MOVE_TO, self.g.worktree_attrs(self.place))
         # ほかのアカウントへ移す名指しは書き替えない
         provision.mark(self.place, self.src, {wake.MOVE_TO: "a2"}, self.g)
         land(".claude/settings.json")
-        wake_hook.follow_main(self.plan(), self.g.worktree_attrs(self.place))
+        wake_handoff.follow_main(self.plan(), self.g.worktree_attrs(self.place))
         self.assertEqual(self.g.worktree_attrs(self.place)[wake.MOVE_TO], "a2")
 
     def test_a_persistent_department_restarts_on_the_same_account_when_following_changed_its_agents(self):
@@ -1663,11 +1669,11 @@ class Hook(unittest.TestCase):
         pathlib.Path(cfg).write_text(f"limits_dir = '{d}'\naccounts = [{{ name = \"a1\", command = \"c1\" }}]\n", encoding="utf-8")
         pathlib.Path(d, "a1.json").write_text(json.dumps({"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 10}}),
                                               encoding="utf-8")
-        same = role.launch_key(None)
+        same = rolelaunch.launch_key(None)
         self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1", launched=same, config=cfg)
         self.put("a1")
         tried = []
-        check = wake_hook.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
                                   restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: same)
         self.assertEqual(check(), ("end", None))   # 起動し直した会話の待ち受けが渡す
         self.assertEqual(tried, [same])
@@ -1683,28 +1689,28 @@ class Hook(unittest.TestCase):
         self.g.commit(self.place, {}, "wip")
         head = self.g.head_sha(self.place)
         attrs = self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1")
-        got = wake_hook.follow_main(self.plan(), attrs)
+        got = wake_handoff.follow_main(self.plan(), attrs)
         self.assertIn("main に無い commit が 1 個在るので", got)
         self.assertEqual(self.g.head_sha(self.place), head)
         self.assertNotIn(wake.MOVE_TO, self.g.worktree_attrs(self.place))
         # 読めなくてもタスクは渡す（訳を添える）
-        self.assertIn("進められなかった", wake_hook.follow_main(self.plan(), attrs, catch_up=lambda cwd: 1 / 0))
+        self.assertIn("進められなかった", wake_handoff.follow_main(self.plan(), attrs, catch_up=lambda cwd: 1 / 0))
         # 畳む部署（タスクごとにメインブランチから切る）と窓口は進めない
-        self.assertIsNone(wake_hook.follow_main(self.plan(), {**attrs, "lifecycle": gitx.EPHEMERAL}))
+        self.assertIsNone(wake_handoff.follow_main(self.plan(), {**attrs, "lifecycle": gitx.EPHEMERAL}))
         # 裏の処理が動いていて進めないときの文（lag_note）も、作業場を動かさず、同じ場所では添えない
-        got = wake_hook.lag_note(self.plan(), attrs)
+        got = wake_handoff.lag_note(self.plan(), attrs)
         self.assertIn("commit が 1 個）", got)
         self.assertIn("main に無い commit が 1 個在るので、fast-forward では進められない", got)   # 書きかけなら進めると書かない
         self.assertNotIn("merge --ff-only", got)
         self.assertEqual(self.g.head_sha(self.place), head)
-        self.assertIn("確かめられなかった", wake_hook.lag_note(self.plan(), attrs, count=lambda cwd: 1 / 0))
-        self.assertIsNone(wake_hook.lag_note(self.plan(), attrs, count=lambda cwd: {"main": "main", "ahead": 1, "behind": 0}))
-        self.assertIsNone(wake_hook.lag_note(self.plan(), {**attrs, "lifecycle": gitx.EPHEMERAL}))
+        self.assertIn("確かめられなかった", wake_handoff.lag_note(self.plan(), attrs, count=lambda cwd: 1 / 0))
+        self.assertIsNone(wake_handoff.lag_note(self.plan(), attrs, count=lambda cwd: {"main": "main", "ahead": 1, "behind": 0}))
+        self.assertIsNone(wake_handoff.lag_note(self.plan(), {**attrs, "lifecycle": gitx.EPHEMERAL}))
         # 空にできずに待つ間（5 秒ごとに見直す）も、進めるのとログの行は順番待ちの先頭のタスクごとに 1 度
         provision.mark(self.place, self.src, {"cleared": None}, self.g)   # 前のタスクの後をまだ空にしていない
         self.put("a1")
         seen = []
-        check = wake_hook.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place, status="working"), now=lambda: 5,
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place, status="working"), now=lambda: 5,
                                   me=lambda: ME, restart=lambda got_, key: False, key_of=lambda cwd, a: None,
                                   follow=lambda got_, a: seen.append(1) or "訳")
         self.assertEqual((check(), check()), (wake.HOLD, wake.HOLD))
@@ -1725,7 +1731,7 @@ class Hook(unittest.TestCase):
 
             def changed_paths(self, *a):
                 raise gitx.GitError("読めない")
-        got = wake_hook.follow_main(self.plan(), attrs, catch_up=lambda cwd: provision.follow_main(cwd, G()))
+        got = wake_handoff.follow_main(self.plan(), attrs, catch_up=lambda cwd: provision.follow_main(cwd, G()))
         self.assertIn("比べられなかった", got)
         self.assertEqual(self.g.head_sha(self.place), self.g.rev(self.src, "origin/main"))
         self.assertEqual(self.g.worktree_attrs(self.place)[wake.MOVE_TO], "a1")
@@ -1735,13 +1741,13 @@ class Hook(unittest.TestCase):
         attrs = self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1")
         rows = iter([{"status": "local_only", "main": "main", "ahead": 1, "behind": 1},
                      {"status": "updated", "main": "main", "behind": 2, "startup": [".claude/agents/x.md"]}])
-        got = wake_hook.follow_main(self.plan(), attrs, catch_up=lambda cwd: next(rows), adopt=lambda *a: "took")
+        got = wake_handoff.follow_main(self.plan(), attrs, catch_up=lambda cwd: next(rows), adopt=lambda *a: "took")
         self.assertEqual(got.split("。")[0], "took", got)
         self.assertIn("作業場のブランチを main の先頭へ進めた", got)
         self.assertIn("（.claude/agents/x.md）が替わった", got)
         self.assertEqual(self.g.worktree_attrs(self.place)[wake.MOVE_TO], "a1")
         rows = iter([{"status": "local_only", "main": "main", "ahead": 1, "behind": 1}, {"status": "current", "main": "main"}])
-        self.assertEqual(wake_hook.follow_main(self.plan(), attrs, catch_up=lambda cwd: next(rows), adopt=lambda *a: "took"), "took")
+        self.assertEqual(wake_handoff.follow_main(self.plan(), attrs, catch_up=lambda cwd: next(rows), adopt=lambda *a: "took"), "took")
 
     def test_does_not_hand_the_next_ask_when_one_arrived_after_it_looked(self):
         # 上で属性を読んだ後に、--ask が窓に別のタスクを打って属性を書いた。錠の中で読み直し、渡さずに順番待ちに残す（渡すと、
@@ -1755,7 +1761,7 @@ class Hook(unittest.TestCase):
             if len(reads) == 2:   # 錠の中の読み直しの前に、ほかの道がタスクを書いた
                 provision.mark(self.place, self.src, {"ask": "b1", "boss": "段取り"}, self.g)
             return self.g.worktree_attrs(cwd)
-        check = wake_hook.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
                                   attrs_of=attrs_of)
         self.assertIsNone(check())
         attrs = self.g.worktree_attrs(self.place)
@@ -1773,7 +1779,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")
         self.assertEqual(len(wake.queued(self.inbox, self.g.git_dir(self.place))), 1)
         # 空にした後（SessionStart）は渡す
-        got = wake_hook.checker(self.plan(), {"hook_event_name": "SessionStart"}, h=Window(self.place), now=lambda: 5)
+        got = wake_check.checker(self.plan(), {"hook_event_name": "SessionStart"}, h=Window(self.place), now=lambda: 5)
         self.assertEqual(got(), ("wake", "タスクです（タスク番号 a1）"))
 
     def test_a_clear_not_seen_to_empty_the_talk_keeps_this_watcher_holding(self):
@@ -1837,11 +1843,11 @@ class Hook(unittest.TestCase):
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ"}, self.g)
         got = role_hook.keepalive_of(self.place, self.g.worktree_attrs(self.place), env=self.env)
         # 会社の形に何も書かなくても送る。間はキャッシュの寿命から余裕を引いた秒
-        self.assertEqual((got["every"], got["ttl"], got["limit"]), (300 - role.KEEPALIVE_MARGIN, 300, 13))
+        self.assertEqual((got["every"], got["ttl"], got["limit"]), (300 - rolelaunch.KEEPALIVE_MARGIN, 300, 13))
         # 上限は会話のモデルのキャッシュの読みの値段で決める（Opus 5.5 は 0.05 倍で 25 本）
         self.assertEqual(role_hook.keepalive_of(self.place, self.g.worktree_attrs(self.place), env=self.env, read=0.05)["limit"], 25)
         # 窓口も読む（タスクは受けないが、出したタスクの返事を待つ間に送る）。窓口は部署でないので受け持ちを引かず、役の値で決める
-        self.assertEqual(role_hook.keepalive_of(self.src, {"role": "担当", "name": "調べ"}, env=self.env)["every"], 300 - role.KEEPALIVE_MARGIN)
+        self.assertEqual(role_hook.keepalive_of(self.src, {"role": "担当", "name": "調べ"}, env=self.env)["every"], 300 - rolelaunch.KEEPALIVE_MARGIN)
         # 寿命の値を読めなければ、黙って 1 時間と見ずに送らず、訳を注記に出す
         pathlib.Path(shape).write_text(toml.format(more='settings = { promptCacheTtl = "10m" }\n'), encoding="utf-8")
         err = io.StringIO()
@@ -1860,16 +1866,16 @@ class Hook(unittest.TestCase):
 
     def test_a_parked_ask_keeps_the_conversation_from_being_cleared_or_restarted(self):
         # --wait --park の保留が在る間は、空にも起動し直しもしない（保留の答えを返す会話の中身が消える）
-        opus = role.launch_key({"model": "opus"})
-        attrs = self.fresh_dept(launched=role.launch_key(None), cleared=None)
+        opus = rolelaunch.launch_key({"model": "opus"})
+        attrs = self.fresh_dept(launched=rolelaunch.launch_key(None), cleared=None)
         self.put("a1")
         got, stop = self.plan(), {"hook_event_name": "Stop", "session_id": "s1"}
-        self.assertEqual(wake_hook.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus), opus)
-        self.assertTrue(wake_hook.must_clear(stop, attrs))
+        self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus), opus)
+        self.assertTrue(wake_handoff.must_clear(stop, attrs))
         parked = {**attrs, deliver.PARKED: json.dumps([{"id": "c1", "boss": "段取り"}])}
-        self.assertIsNone(wake_hook.restart_due(got, stop, parked, key_of=lambda cwd, a: opus))
-        self.assertIsNone(wake_hook.restart_due(got, stop, parked, key_of=lambda cwd, a: opus, at_rest=True))
-        self.assertFalse(wake_hook.must_clear(stop, parked))
+        self.assertIsNone(wake_handoff.restart_due(got, stop, parked, key_of=lambda cwd, a: opus))
+        self.assertIsNone(wake_handoff.restart_due(got, stop, parked, key_of=lambda cwd, a: opus, at_rest=True))
+        self.assertFalse(wake_handoff.must_clear(stop, parked))
 
     def test_a_break_clears_the_talk_even_with_a_parked_ask(self):
         # 会話が自分で区切りと印した（--rest）なら、保留が在っても空にする。保留の一覧と返し方は空にした後の会話の始まりに足される
@@ -1887,47 +1893,47 @@ class Hook(unittest.TestCase):
 
     def test_fresh_department_restarts_before_the_next_ask_when_the_shape_changed_its_model(self):
         # /clear は起動したときの --model・--effort を残すので、会社の形の値が起動したときと違えば起動し直す（6bdc72）
-        opus = role.launch_key({"model": "opus"})
-        attrs = self.fresh_dept(launched=role.launch_key(None))
+        opus = rolelaunch.launch_key({"model": "opus"})
+        attrs = self.fresh_dept(launched=rolelaunch.launch_key(None))
         got = self.plan()
         stop = {"hook_event_name": "Stop"}
-        self.assertIsNone(wake_hook.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus))   # 渡すタスクが無い
+        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus))   # 渡すタスクが無い
         self.put("a1")
-        self.assertEqual(wake_hook.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus), opus)
-        for payload, attrs_, key in ((stop, attrs, role.launch_key(None)),   # 起動したときと同じ
+        self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus), opus)
+        for payload, attrs_, key in ((stop, attrs, rolelaunch.launch_key(None)),   # 起動したときと同じ
                                      (stop, {**attrs, wake.RESTART_KEPT: opus}, opus),   # 前に起動し直さなかった値
                                      (stop, attrs, None),   # 会社の形を読めない
                                      ({**stop, "background_tasks": [{"id": "b"}]}, attrs, opus),
                                      (stop, {**attrs, "fresh": None}, opus),   # 会話を引き継ぐ部署
                                      (stop, {**attrs, wake.RESTARTING: got["session"]}, opus)):   # この会話の起動し直しが走っている
-            self.assertIsNone(wake_hook.restart_due(got, payload, attrs_, key_of=lambda cwd, a: key))
+            self.assertIsNone(wake_handoff.restart_due(got, payload, attrs_, key_of=lambda cwd, a: key))
         # 前の会話の id の印は残り物（/clear の後）。起動し直してよい
-        self.assertEqual(wake_hook.restart_due(got, stop, {**attrs, wake.RESTARTING: "old"}, key_of=lambda cwd, a: opus), opus)
+        self.assertEqual(wake_handoff.restart_due(got, stop, {**attrs, wake.RESTARTING: "old"}, key_of=lambda cwd, a: opus), opus)
         # 属性の無い部署（この版より前に起動した）は旗なしで起動したと見る
-        self.assertIsNone(wake_hook.restart_due(got, stop, {**attrs, "launched": None}, key_of=lambda cwd, a: role.launch_key(None)))
+        self.assertIsNone(wake_handoff.restart_due(got, stop, {**attrs, "launched": None}, key_of=lambda cwd, a: rolelaunch.launch_key(None)))
         tried = []
-        check = wake_hook.checker(got, stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+        check = wake_check.checker(got, stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
                                   restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
         self.assertEqual(check(), ("end", None))   # 起動し直した会話の待ち受けが渡す
         self.assertEqual(tried, [opus])
         self.assertEqual(len(wake.queued(self.inbox, self.g.git_dir(self.place))), 1)
-        check = wake_hook.checker(got, stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+        check = wake_check.checker(got, stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
                                   restart=lambda got_, key: False, key_of=lambda cwd, a: opus)
         self.assertEqual(check(), ("wake", "タスクです（タスク番号 a1）"))   # 起動し直せなければ、前の会話に渡す
 
     def test_fresh_department_restarts_before_the_next_ask_to_move_early_off_a_hot_account(self):
         # 起動の設定が同じでも、上限に当たる前の区切りで移すときは起動し直す（タスク番号 215886）
-        same = role.launch_key(None)
+        same = rolelaunch.launch_key(None)
         attrs = self.fresh_dept(launched=same, account="a1")
         got = self.plan()
         stop = {"hook_event_name": "Stop"}
         self.put("a1")
-        self.assertIsNone(wake_hook.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: False))
-        self.assertEqual(wake_hook.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: True), same)
+        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: False))
+        self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: True), same)
         # 作業場がブランチに居ない部署は起動し直せないので、--move を走らせない（move._unbranched）
         branch = self.g.heads[os.path.realpath(self.place)]
         self.g.heads[os.path.realpath(self.place)] = None
-        self.assertIsNone(wake_hook.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: True))
+        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: True))
         self.g.heads[os.path.realpath(self.place)] = branch
         # 早めに移す目安は、設定と使用率の控えから読む（控えは取り直さない）
         d = scratch()
@@ -1939,16 +1945,16 @@ class Hook(unittest.TestCase):
         for name, raw in (("a1", hot), ("a2", cool)):
             pathlib.Path(d, f"{name}.json").write_text(json.dumps(raw), encoding="utf-8")
         here = {**attrs, "config": cfg}
-        self.assertTrue(wake_hook.early_due(got, here, env={}))
-        self.assertFalse(wake_hook.early_due(got, {**here, "account": "a2"}, env={}))   # 移る先の側は目安に届かない
-        self.assertTrue(wake_hook.early_due(got, {**here, "account": "a2", wake.MOVE_TO: "a1"}, env={}))   # 名指し
-        self.assertTrue(wake_hook.early_due(got, {**here, "account": "a2", wake.MOVE_TO: "a2"}, env={}))   # 今のアカウントの名指し（そのまま起動し直す）
-        self.assertFalse(wake_hook.early_due(got, {**here, "config": os.path.join(d, "無い.toml")}, env={}))   # 設定が無ければ控えも無い
-        self.assertFalse(wake_hook.early_due(got, {**here, wake.MOVE_KEPT: "a2"}, env={}))   # 前に起動できなかった先は選ばない
+        self.assertTrue(wake_handoff.early_due(got, here, env={}))
+        self.assertFalse(wake_handoff.early_due(got, {**here, "account": "a2"}, env={}))   # 移る先の側は目安に届かない
+        self.assertTrue(wake_handoff.early_due(got, {**here, "account": "a2", wake.MOVE_TO: "a1"}, env={}))   # 名指し
+        self.assertTrue(wake_handoff.early_due(got, {**here, "account": "a2", wake.MOVE_TO: "a2"}, env={}))   # 今のアカウントの名指し（そのまま起動し直す）
+        self.assertFalse(wake_handoff.early_due(got, {**here, "config": os.path.join(d, "無い.toml")}, env={}))   # 設定が無ければ控えも無い
+        self.assertFalse(wake_handoff.early_due(got, {**here, wake.MOVE_KEPT: "a2"}, env={}))   # 前に起動できなかった先は選ばない
         # 目安に達したのに移す先が無ければ、訳をログに 1 度だけ残す
         provision.mark(self.place, self.src, {"config": cfg}, self.g)
         for _ in range(2):
-            self.assertFalse(wake_hook.early_due(got, {**self.g.worktree_attrs(self.place), wake.MOVE_KEPT: "a2"}, env={}))
+            self.assertFalse(wake_handoff.early_due(got, {**self.g.worktree_attrs(self.place), wake.MOVE_KEPT: "a2"}, env={}))
         (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
         self.assertEqual((row["status"], row["to"], row["why"]), ("skipped", None, wake.EARLY))
         self.assertIn("ほかのアカウントが無い", row["detail"])
@@ -1956,14 +1962,14 @@ class Hook(unittest.TestCase):
     def test_a_just_started_background_talk_is_unready_until_its_transcript_exists(self):
         path = os.path.join(self.place, "t.jsonl")
         start = {"hook_event_name": "SessionStart", "source": "startup", "transcript_path": path}
-        self.assertTrue(wake_hook.unready(start, "j1"))
-        self.assertFalse(wake_hook.unready(start, None))   # 人が端末で起動した会話は、最初の文を打つまで知らせを止めない
+        self.assertTrue(wake_handoff.unready(start, "j1"))
+        self.assertFalse(wake_handoff.unready(start, None))   # 人が端末で起動した会話は、最初の文を打つまで知らせを止めない
         for payload in ({**start, "source": "clear"}, {**start, "hook_event_name": "Stop"}, {**start, "transcript_path": None}):
-            self.assertFalse(wake_hook.unready(payload, "j1"))
+            self.assertFalse(wake_handoff.unready(payload, "j1"))
         pathlib.Path(path).write_text('{"type":"custom-title"}\n', encoding="utf-8")
-        self.assertTrue(wake_hook.unready(start, "j1"))   # 記録のファイルはできたが、最初の文の行がまだ無い
+        self.assertTrue(wake_handoff.unready(start, "j1"))   # 記録のファイルはできたが、最初の文の行がまだ無い
         pathlib.Path(path).write_text('{"type":"custom-title"}\n{"type":"user","message":{}}\n', encoding="utf-8")
-        self.assertFalse(wake_hook.unready(start, "j1"))
+        self.assertFalse(wake_handoff.unready(start, "j1"))
 
     def test_an_ask_whose_text_never_reached_the_talk_is_handed_once_again(self):
         # my_notes のタスク 4bae53: 渡した字は殺された会話の処理と消え、起動し直した会話は move-brief.md の「タスクは無い」だけを読んだ
@@ -1980,7 +1986,7 @@ class Hook(unittest.TestCase):
         self.assertIn("タスク番号 q1、段取り から", text)
         self.assertIn("本文は 段取り に問い合わせる", text)   # 本文のファイルが無ければ、無いパスを指さない
         pathlib.Path(boss_inbox, "q1-ask.md").write_text("タスク", encoding="utf-8")
-        self.assertIn(os.path.join(boss_inbox, "q1-ask.md"), wake_hook.again_text(self.g.worktree_attrs(self.place), "/d.py"))
+        self.assertIn(os.path.join(boss_inbox, "q1-ask.md"), wake_handoff.again_text(self.g.worktree_attrs(self.place), "/d.py"))
         self.assertIn("--deliver", text)
         (again,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "handed"]
         self.assertEqual((again["id"], again["session"]), ("q1", "s1"))
@@ -2001,13 +2007,13 @@ class Hook(unittest.TestCase):
         # タスクを持つ会話がこの会話でなければ見ない
         pathlib.Path(talk).write_text("{}\n", encoding="utf-8")
         got = self.plan()
-        self.assertTrue(wake_hook.unseen(got, stop, self.g.worktree_attrs(self.place)))
+        self.assertTrue(wake_handoff.unseen(got, stop, self.g.worktree_attrs(self.place)))
         provision.mark(self.place, self.src, {"session": "s9"}, self.g)
-        self.assertFalse(wake_hook.unseen(got, stop, self.g.worktree_attrs(self.place)))
+        self.assertFalse(wake_handoff.unseen(got, stop, self.g.worktree_attrs(self.place)))
         self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "handed"], [])
 
     def test_restart_first_waits_for_the_move_and_hands_the_ask_back_when_the_talk_was_not_stopped(self):
-        opus = role.launch_key({"model": "opus"})
+        opus = rolelaunch.launch_key({"model": "opus"})
         self.fresh_dept()
         got = self.plan(sid="j1")
         seen = []
@@ -2064,10 +2070,10 @@ class Hook(unittest.TestCase):
 
     def test_a_break_marked_by_an_earlier_talk_does_not_restart_this_one(self):
         # 区切りの印は打った会話の id。前の会話の印が残っていても、今の会話（持ち主と話している）を起動し直さない（16:03 の段取り）
-        opus = role.launch_key({"model": "opus"})
+        opus = rolelaunch.launch_key({"model": "opus"})
         provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wake.REST: "s0"}, self.g)
         tried, w = [], Window(self.place)
-        check = wake_hook.checker(self.plan(), {"hook_event_name": "Stop", "session_id": "s1"}, h=w, now=lambda: 5, me=lambda: ME,
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "session_id": "s1"}, h=w, now=lambda: 5, me=lambda: ME,
                                   restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
         self.assertIsNone(check())
         self.assertEqual((tried, w.writes), ([], []))
@@ -2105,7 +2111,7 @@ class Hook(unittest.TestCase):
         self.assertEqual([any(p in r["detail"] for p in unstick.PASSING) for r in held], [True, True, False])
         # 裏の処理が残るだけなら止めない（知らせをこの会話で受ける）。前の会話のまま、訳を頭に付けて渡し、起動し直さない
         tried = []
-        kind, text = wake_hook.checker(self.plan(), {"hook_event_name": "Stop", "background_tasks": [{"id": "b"}]}, h=Window(self.place),
+        kind, text = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "background_tasks": [{"id": "b"}]}, h=Window(self.place),
                                        now=lambda: 5, me=lambda: ME, restart=lambda got_, key: tried.append(key) or True,
                                        key_of=lambda cwd, a: "other")()
         self.assertEqual(kind, "wake")
@@ -2116,7 +2122,7 @@ class Hook(unittest.TestCase):
         # 会話が前の会話を持って始まった（resume・compact）ときも空にしてから。空で始まった時は渡す
         self.assertEqual(self.checker({"hook_event_name": "SessionStart", "source": "resume"}, Window(self.place, status="working"))(),
                          wake.HOLD)
-        got = wake_hook.checker(self.plan(), {"hook_event_name": "SessionStart", "source": "startup"}, h=Window(self.place),
+        got = wake_check.checker(self.plan(), {"hook_event_name": "SessionStart", "source": "startup"}, h=Window(self.place),
                                 now=lambda: 5)
         self.assertEqual(got(), ("wake", "タスクです（タスク番号 a2）"))
 
@@ -2136,7 +2142,7 @@ class Hook(unittest.TestCase):
                 w.status = "idle"   # ターンが終わって手が空いた
         with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             rc = wake.watch(got["inbox"], got["place"], got["names"], "s1", 7, "t1", io.StringIO(), now=lambda: clock[0],
-                            pause=pause, parent=lambda: 7, check=wake_hook.checker(got, {"hook_event_name": "Stop"}, h=w,
+                            pause=pause, parent=lambda: 7, check=wake_check.checker(got, {"hook_event_name": "Stop"}, h=w,
                                                                                     now=lambda: 5, me=lambda: ME))
         self.assertEqual(rc, 0)
         self.assertEqual(w.writes[0], keys.CLEAR)
@@ -2156,21 +2162,21 @@ class Hook(unittest.TestCase):
 
     def test_a_break_restarts_the_talk_instead_of_clearing_it_when_the_shape_changed_its_launch(self):
         # 窓口の役の起動の設定を替えたら、区切りのターンの終わりに /clear でなく起動し直す（順番待ちが空でも。持ち主の手で起動し直さない）
-        opus = role.launch_key({"model": "opus"})
+        opus = rolelaunch.launch_key({"model": "opus"})
         provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wake.REST: "s1"}, self.g)
         stop = {"hook_event_name": "Stop", "session_id": "s1"}
         got = self.plan()
         attrs = self.g.worktree_attrs(self.place)
-        self.assertEqual(wake_hook.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus, at_rest=True), opus)
-        self.assertIsNone(wake_hook.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus))   # 区切りでなければ引き継ぐ
-        self.assertIsNone(wake_hook.restart_due(got, stop, attrs, key_of=lambda cwd, a: role.launch_key(None), at_rest=True))
+        self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus, at_rest=True), opus)
+        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus))   # 区切りでなければ引き継ぐ
+        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: rolelaunch.launch_key(None), at_rest=True))
         tried, w = [], Window(self.place)
-        check = wake_hook.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME,
+        check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME,
                                   restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
         self.assertEqual(check(), ("end", None))
         self.assertEqual((tried, w.writes), ([opus], []))
         w = self.emptied()   # 起動し直せなければ、前と同じく /clear で空にする
-        check = wake_hook.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME, restart=lambda got_, key: False,
+        check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME, restart=lambda got_, key: False,
                                   key_of=lambda cwd, a: opus)
         with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             self.assertEqual(check(), ("end", None))
@@ -2217,18 +2223,18 @@ class Hook(unittest.TestCase):
     def test_a_break_before_delivery_moves_the_talk_marked_to_move_and_never_clears_it(self):
         # --move がターンの途中で移せずに移す印（company.move-to）を付けても、区切り（--rest）は結果報告の後にしか打てず、タスクが長いと移す時が
         # 来なかった（タスク番号 f39d00）。印の在る会話は結果報告の前でも区切りで移り、新しい会話がタスクを続ける。タスクの途中の会話は空にしない
-        opus = role.launch_key({"model": "opus"})
+        opus = rolelaunch.launch_key({"model": "opus"})
         provision.mark(self.place, self.src, {"role": "担当", "name": "割り振り", "session": "s1", "ask": "a0", wake.REST: "s1",
                                               wake.MOVE_TO: "a2", wake.LAUNCHED: opus}, self.g)
         stop = {"hook_event_name": "Stop", "session_id": "s1"}
         got = self.plan()
         tried, w = [], Window(self.place)
-        check = wake_hook.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME,
+        check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME,
                                   restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
-        with mock.patch.object(wake_hook, "early_due", lambda got_, attrs: bool(attrs.get(wake.MOVE_TO))):
+        with mock.patch.object(wake_handoff, "early_due", lambda got_, attrs: bool(attrs.get(wake.MOVE_TO))):
             self.assertEqual(check(), ("end", None))
             self.assertEqual((tried, w.writes), ([opus], []))
-            check = wake_hook.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME, restart=lambda got_, key: False,
+            check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME, restart=lambda got_, key: False,
                                       key_of=lambda cwd, a: opus)
             self.assertIsNone(check())   # 移せなければ、空にせず、この会話のまま続ける
         self.assertEqual(w.writes, [])
@@ -2261,7 +2267,7 @@ class Hook(unittest.TestCase):
 
         def compacted():   # compact の後の会話の始まり（同じ会話の id）の待ち受け
             self.assertEqual(w.writes, ["/compact 次は直しを書く"])
-            kind, text = wake_hook.checker(self.plan(), start, h=w, now=lambda: 5, me=lambda: ME)()
+            kind, text = wake_check.checker(self.plan(), start, h=w, now=lambda: 5, me=lambda: ME)()
             self.assertEqual(kind, "wake")
             # 区切りで打った compact と、費用の読み（rentfx）が記録から見分ける印（rentfx.CUT_MARK）と、焦点を添える
             self.assertIn(rentfx.CUT_MARK, text)
@@ -2370,7 +2376,7 @@ class Hook(unittest.TestCase):
         payload = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": log, "background_tasks": []}
         conf = {"every": 240, "text": "（keepalive）", "ttl": 300, "limit": 2}
         plan = {"action": "rent", "due": 1240.0, "rent": 0.01, "reason": "within_buy_cost", "why": "w"}
-        return payload, wake_hook.Warm(self.plan(), payload, conf, ["ask:a0"], now=lambda: clock[0],
+        return payload, wake_warm.Warm(self.plan(), payload, conf, ["ask:a0"], now=lambda: clock[0],
                                        attrs_of=lambda cwd: self.g.worktree_attrs(self.place), plan=plan, compact=True,
                                        compact_with=lambda *a, **k: "窓の入力フィールドに打ちかけの字が在る", running=running)
 
@@ -2398,7 +2404,7 @@ class Hook(unittest.TestCase):
 
         def compacted():
             self.assertEqual(w.writes, ["/compact 直しの残りと試験の結果"])
-            kind, text = wake_hook.checker(self.plan(), start, h=w, now=lambda: 5, me=lambda: ME)()
+            kind, text = wake_check.checker(self.plan(), start, h=w, now=lambda: 5, me=lambda: ME)()
             # 費用の判断で打った compact の印（rentfx.JUDGED_MARK。費用の読みが記録から見分ける）と、会話が答えた焦点を添える
             self.assertIn(rentfx.JUDGED_MARK, text)
             self.assertIn("直しの残りと試験の結果", text)
@@ -2597,7 +2603,7 @@ class Hook(unittest.TestCase):
                          {"kind": "compact", "status": "compacted", "mouth": "forced", "focus": False, "when": "turn-end"})
         # 強制の線が分からなければ、ターンの終わりには何も見ない
         payload = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": log, "background_tasks": []}
-        self.assertFalse(wake_hook.Warm(self.plan(), payload, {"every": 240, "text": "k", "ttl": 300, "limit": 2}, [],
+        self.assertFalse(wake_warm.Warm(self.plan(), payload, {"every": 240, "text": "k", "ttl": 300, "limit": 2}, [],
                                         compact=True, ended=True).ended)
 
     def test_the_turn_end_judgment_yields_to_queued_asks_unwanted_work_and_stopped_waits(self):
@@ -2660,14 +2666,14 @@ class Hook(unittest.TestCase):
         conf = {"text": "（keepalive）"}
         log = self.transcript(150000)
         payload = {"transcript_path": log}
-        self.assertFalse(wake_hook.ours(payload, conf))
+        self.assertFalse(wake_warm.ours(payload, conf))
         for text in ("Stop hook blocking error: （keepalive）", wake_compact.CONSULT_TEXT):
             write_line(log, {"type": "user", "message": {"content": text}})
             write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "waiting"}]}})
-            self.assertTrue(wake_hook.ours(payload, conf), text)
+            self.assertTrue(wake_warm.ours(payload, conf), text)
         write_line(log, {"type": "user", "message": {"content": "どう？"}})
-        self.assertFalse(wake_hook.ours(payload, conf))
-        self.assertTrue(wake_hook.ours({"transcript_path": None}, conf))
+        self.assertFalse(wake_warm.ours(payload, conf))
+        self.assertTrue(wake_warm.ours({"transcript_path": None}, conf))
 
     def test_a_skip_end_answer_is_not_counted_and_the_wait_is_not_asked_again(self):
         # 終わり際の会話は skip: end と答える。延ばした回数に数えず、その待ちでは問い直さず、延期の上限でも打たない（計画の 4.2）。
@@ -2707,7 +2713,7 @@ class Hook(unittest.TestCase):
 
             def turn_end():
                 with mock.patch.object(wake_compact, "RENT", lambda *a, **k: (None, "部品が入っていない")):
-                    self.assertIsNotNone(wake_hook.warm_for(self.plan(), stop, conf_of=lambda cwd, attrs, read: conf, attrs_of=attrs_of,
+                    self.assertIsNotNone(wake_warm.warm_for(self.plan(), stop, conf_of=lambda cwd, attrs, read: conf, attrs_of=attrs_of,
                                                             line_of=lambda got, attrs: (None, "線が分からない")))
             write_line(log, {"type": "user", "message": {"content": "Stop hook blocking error: （keepalive）"}})
             write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "waiting"}]}})
@@ -2755,7 +2761,7 @@ class Hook(unittest.TestCase):
         stop = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": self.transcript(150000)}
         w = Window(self.place)
         start = {"hook_event_name": "SessionStart", "source": "compact", "session_id": "s1"}
-        pause = lambda: wake_hook.checker(self.plan(), start, h=w, now=lambda: 5, me=lambda: ME)()
+        pause = lambda: wake_check.checker(self.plan(), start, h=w, now=lambda: 5, me=lambda: ME)()
         wake_compact.compact_turn(self.plan(), stop, self.g.worktree_attrs(self.place), w, me=lambda: ME, pause=pause, looks=1)
         row = deliver.records(self.inbox)[-1]
         self.assertEqual({k: row.get(k) for k in ("kind", "status", "mouth", "focus", "session", "ask")},
@@ -2779,13 +2785,13 @@ class Hook(unittest.TestCase):
         home = pathlib.Path(scratch())
         for account, size in ((".claude-p1", 10), (".claude-p2", 30), (".claude-p3", 0)):
             (home / account / "plugins").mkdir(parents=True)
-            (home / account / "plugins" / chat.PLUGINS_FILE).write_text("{}", encoding="utf-8")
+            (home / account / "plugins" / chat_talk.PLUGINS_FILE).write_text("{}", encoding="utf-8")
             if size:
                 (home / account / "projects" / "-x").mkdir(parents=True)
                 (home / account / "projects" / "-x" / "s1.jsonl").write_text("x" * size, encoding="utf-8")
-        self.assertEqual(chat.talk_of("s1", str(home)), str(home / ".claude-p2" / "projects" / "-x" / "s1.jsonl"))
+        self.assertEqual(chat_talk.talk_of("s1", str(home)), str(home / ".claude-p2" / "projects" / "-x" / "s1.jsonl"))
         for bad in ("s2", "../s1", "", None):
-            self.assertIsNone(chat.talk_of(bad, str(home)), bad)
+            self.assertIsNone(chat_talk.talk_of(bad, str(home)), bad)
 
     def test_reply_answer_reads_the_first_line(self):
         self.assertEqual(wake_compact.reply_answer("\n 直しの残り \n二行目"), {"go": True, "prep": {"focus": "直しの残り"}})
@@ -2839,7 +2845,7 @@ class Hook(unittest.TestCase):
                                               "fresh": role.FRESH, wake.FINISHED: "s1"}, self.g)
         seen, spawn = self.spawner()
         w = Window(self.place)
-        got = wake_hook.checker(self.plan(), {"hook_event_name": "Stop"}, h=w, now=lambda: 5, spawn=spawn)
+        got = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=w, now=lambda: 5, spawn=spawn)
         self.assertEqual(got(), ("end", None))
         [(argv, kw)] = seen
         self.assertEqual(argv[1:2] + argv[3:], ["-u", "--retire", "co/調べ"])
@@ -2871,7 +2877,7 @@ class Hook(unittest.TestCase):
         seen, spawn = self.spawner()
 
         def check(payload):
-            return wake_hook.checker(self.plan(), payload, h=Window(self.place), now=lambda: 5, spawn=spawn)()
+            return wake_check.checker(self.plan(), payload, h=Window(self.place), now=lambda: 5, spawn=spawn)()
         self.assertIsNone(check({"hook_event_name": "Stop"}))   # a0 を結果報告していない
         provision.mark(self.place, self.src, {"delivered": "a0"}, self.g)
         log = os.path.join(scratch(), "t.jsonl")
@@ -2892,7 +2898,7 @@ class Hook(unittest.TestCase):
         log = os.path.join(scratch(), "t.jsonl")
         write_line(log, {"type": "assistant", "message": {"content": "done"}})
         payload = {"hook_event_name": "Stop", "transcript_path": log, "background_tasks": [{"id": "b1", "status": "running"}]}
-        check = wake_hook.checker(self.plan(), payload, h=Window(self.place), now=lambda: clock[0], spawn=spawn)
+        check = wake_check.checker(self.plan(), payload, h=Window(self.place), now=lambda: clock[0], spawn=spawn)
         self.assertEqual(check(), wake.HOLD)
         clock[0] += wake.RETIRE_GRACE - 1
         self.assertEqual(check(), wake.HOLD)
@@ -2915,7 +2921,7 @@ class Hook(unittest.TestCase):
         log = os.path.join(scratch(), "t.jsonl")
         write_line(log, {"type": "assistant", "message": {"content": "done"}})
         tasks = [{"id": "b1", "status": "running"}]
-        check = wake_hook.checker(self.plan(), {"hook_event_name": "Stop", "transcript_path": log, "background_tasks": tasks},
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "transcript_path": log, "background_tasks": tasks},
                                   h=Window(self.place), now=lambda: clock[0], spawn=spawn)
         self.assertEqual(check(), wake.HOLD)
         write_line(log, {"type": "user", "message": {"content": "<task-notification>"}})
@@ -2924,7 +2930,7 @@ class Hook(unittest.TestCase):
         self.assertIsNone(check())
         self.assertEqual(seen, [])
         self.assertEqual(self.g.worktree_attrs(self.place)[wake.FINISHED], "s1")   # 次のターンの終わりの待ち受けが畳む
-        blind = wake_hook.checker(self.plan(), {"hook_event_name": "Stop", "background_tasks": tasks}, h=Window(self.place),
+        blind = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "background_tasks": tasks}, h=Window(self.place),
                                   now=lambda: clock[0], spawn=spawn)
         self.assertIsNone(blind())
         self.assertEqual(seen, [])
@@ -2938,7 +2944,7 @@ class Hook(unittest.TestCase):
         w = Window(self.place)
         log = os.path.join(scratch(), "t.jsonl")
         write_line(log, {"type": "assistant", "message": {"content": "done"}})
-        check = wake_hook.checker(self.plan(), {"hook_event_name": "Stop", "transcript_path": log, "background_tasks": [{"id": "b1"}]},
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "transcript_path": log, "background_tasks": [{"id": "b1"}]},
                                   h=w, now=lambda: clock[0], spawn=spawn)
         self.assertEqual(check(), wake.HOLD)
         wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s1"})
@@ -2952,7 +2958,7 @@ class Hook(unittest.TestCase):
                                               wake.FINISHED: "s1"}, self.g)
         self.put("a1")
         seen, spawn = self.spawner()
-        got = wake_hook.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, spawn=spawn)
+        got = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, spawn=spawn)
         self.assertEqual(got(), ("wake", "タスクです（タスク番号 a1）"))
         self.assertEqual(seen, [])
         self.assertNotIn(wake.FINISHED, self.g.worktree_attrs(self.place))
@@ -2960,7 +2966,7 @@ class Hook(unittest.TestCase):
     def test_a_retire_that_cannot_start_leaves_the_room_with_the_reason(self):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", wake.FINISHED: "s1"}, self.g)
         _, spawn = self.spawner(fail=OSError("no python"))
-        got = wake_hook.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, spawn=spawn)
+        got = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, spawn=spawn)
         self.assertIsNone(got())
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn(wake.FINISHED, attrs)   # 打ち直しはしない
@@ -3008,7 +3014,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(got["job"], "8c4a1102")
         attached = self.emptied()
         attached.front = [{"pid": ME + 1, "argv": ["claude", "attach", "8c4a1102"]}]
-        verdict = wake_hook.checker(got, {"hook_event_name": "Stop"}, h=attached, now=lambda: 5, me=lambda: ME)()
+        verdict = wake_check.checker(got, {"hook_event_name": "Stop"}, h=attached, now=lambda: 5, me=lambda: ME)()
         self.assertEqual(verdict, ("end", None))   # 空にした（空にした後の待ち受けが渡す）
         self.assertEqual(attached.writes, [keys.CLEAR])
         wake_hook.keep_job(got)
@@ -3085,7 +3091,7 @@ class Hook(unittest.TestCase):
             # 起動の直後の確かめではまだ今の版。その後に版が上がる
             looks.append(1)
             return None if len(looks) == 1 else there
-        real = wake_hook.checker
+        real = wake_check.checker
 
         def checker(*a, **k):
             # タスクは、読み始めの check が空の順番待ちを見た後に積む（ログの知らせで、次の check が版を見直す）。時計で積むと、
@@ -3099,7 +3105,7 @@ class Hook(unittest.TestCase):
                     later()
                 return verdict
             return first_then_later
-        with mock.patch.object(wake_hook, "checker", checker):
+        with mock.patch.object(wake_check, "checker", checker):
             rc, payload, _ = self.hop_main(newer, lambda *a: jumps.append(a) or 2)
         self.assertEqual(rc, 2)
         ((to, argv, got, token),) = jumps
@@ -3113,7 +3119,7 @@ class Hook(unittest.TestCase):
         # 2026-10-24 に、前の版の待ち受けが keepalive を聞いてから替わり、替わった先が同じ判断を聞き直した（my_notes のタスク b527a1）
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1"}, self.g)
         there, jumps, asked = "/c/works-dispatch/9.9.9/dispatch/wake_hook.py", [], []
-        with mock.patch.object(wake_hook, "warm_for", side_effect=lambda *a, **k: asked.append(k)):
+        with mock.patch.object(wake_warm, "warm_for", side_effect=lambda *a, **k: asked.append(k)):
             rc, payload, _ = self.hop_main(lambda: there, lambda *a: jumps.append(a) or 2)
         self.assertEqual((rc, asked), (2, []))   # 聞かずに替わった
         self.assertEqual(jumps, [(there, [], payload, None)])   # 印を渡さないので、替わった先がフックの入力を初めから扱う
@@ -3143,7 +3149,7 @@ class Hook(unittest.TestCase):
     def test_a_waiter_hands_an_ask_even_when_it_cannot_decide_the_keepalive(self):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1"}, self.g)
         self.put("a1")
-        with mock.patch.object(wake_hook, "warm_for", side_effect=ValueError("形が違う")):
+        with mock.patch.object(wake_warm, "warm_for", side_effect=ValueError("形が違う")):
             rc, _, err = self.hop_main(lambda: None, lambda *a: 1 / 0)
         self.assertEqual(rc, 2)   # keepalive を決められなくても、待ち受けを落とさずにタスクを渡した
         self.assertIn("タスクです（タスク番号 a1）", err)
@@ -3503,7 +3509,7 @@ class WakeFlow(unittest.TestCase):
             for row in ({"type": "assistant", "message": {"content": [{"type": "text", "text": said}]}},
                         {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash"}]}}):
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
-        patcher = mock.patch.object(orders.chat, "talk_dir", lambda cdir, cwd, env=None: talks)
+        patcher = mock.patch.object(chat_talk, "talk_dir", lambda cdir, cwd, env=None: talks)
         patcher.start()
         self.addCleanup(patcher.stop)
 

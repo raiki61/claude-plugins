@@ -9,7 +9,7 @@
 元のタスクの依頼元（元のタスクの kind ask の行）へ返し、今受けているタスクは閉じない。
 
 orders.py から分けた（orders.py と landing.py が互いを import する循環を解くため。結果報告の後のメインブランチのそろえ〔follow_main〕が
-landing を読む。タスク 431aaa）。Stop フック（orders.py stop）はこのファイルを読まない。
+landafter〔旧 landing〕を読む。タスク 431aaa）。Stop フック（orders.py stop）はこのファイルを読まない。
 """
 
 import json
@@ -23,7 +23,7 @@ import convos
 import endings
 import gitx
 import installed
-import landing
+import landafter
 import orders
 import roster
 import says
@@ -627,7 +627,7 @@ def deliver_self(a, ports, cwd, mine, attrs, for_ask, shelved, branch, items, re
 
 
 def follow_main(source, settings, role_name, g):
-    """結果報告の後に、部署の会社の代表の clone のメインブランチを origin のメインブランチにそろえる（そろえられなければ窓口に知らせる。landing.catch_up）。
+    """結果報告の後に、部署の会社の代表の clone のメインブランチを origin のメインブランチにそろえる（そろえられなければ窓口に知らせる。landafter.catch_up）。
     --land（取り込み方 ff-after-ci）を使う会社だけ。部署が --land を通さずに手で push しても、成果が代表の clone に届く。出す行の並び。"""
     info = tree.read_info(source, settings, g)
     rules = land.read_rules(info.get("path"), role_name, info.get("text"))
@@ -637,4 +637,4 @@ def follow_main(source, settings, role_name, g):
         main = rules["main"] or g.default_branch(source)
     except gitx.GitError as e:
         return [f"注記: メインブランチの名前を読めないので、代表の clone をそろえていない（{e}）"]
-    return landing.catch_up(source, info, main, g) if main else []
+    return landafter.catch_up(source, info, main, g) if main else []

@@ -17,9 +17,10 @@ import gitx
 import installed
 import orders
 import queues
+import roleload
 import roster
 import unstick
-from nodes import deliver, provision, role, tools, tree, wake
+from nodes import deliver, provision, tools, tree, wake
 from ports import chat, term
 
 
@@ -67,7 +68,7 @@ def note_gates(ports, settings, companies, here_root, dest, payload):
         except (gitx.GitError, OSError) as e:   # 会社の形を読めなければ、検査を緩めないように足さない
             bad.append(f"会社 {company['name']} の会社の形を読めないので、足しのゲート（note_check）を確かめられず足さない（{e}）")
             continue
-        shape = role.load(info["path"], info["text"])
+        shape = roleload.load(info["path"], info["text"])
         if shape["note_check_bad"]:
             bad.append(f"会社 {company['name']} の会社の形の note_check の形が違うので、検査を緩めないように足さない（{shape['note_check_bad']}）")
             continue

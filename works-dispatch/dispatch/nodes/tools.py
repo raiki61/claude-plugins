@@ -61,7 +61,7 @@ def _typed(value, kind):
 
 
 # check_input が確かめる inputSchema の keyword。ここに無い keyword（enum・pattern・minimum など）を書いたツールは、書いた制約が
-# 黙って効かないので、会社の形を読むとき（role._tools）に外す。JSON Schema の検査の全部は標準ライブラリに無く、要るのは
+# 黙って効かないので、会社の形を読むとき（roleload._tools）に外す。JSON Schema の検査の全部は標準ライブラリに無く、要るのは
 # 鍵の有る無しと型だけなので、自作の検査を広げず、受ける keyword を絞る
 SCHEMA_KEYS = {"type", "properties", "required", "additionalProperties", "title", "description", "$schema"}
 PROPERTY_KEYS = {"type", "description", "title"}

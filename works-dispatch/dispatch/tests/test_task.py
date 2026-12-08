@@ -15,7 +15,8 @@ import dispatch
 import deptstart
 import gitx
 from config import Repo
-from nodes import provision, role
+import rolelaunch
+from nodes import provision
 
 
 def two_accounts(cfg_path):
@@ -246,7 +247,7 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertRegex(command, r'--model "?opus\b')
         self.assertRegex(command, r'--effort "?medium\b')
         attrs = self.g.worktree_attrs(self.place(ports))
-        self.assertEqual((attrs[role.OWN_MODEL], attrs[role.OWN_EFFORT]), ("opus", "medium"))
+        self.assertEqual((attrs[rolelaunch.OWN_MODEL], attrs[rolelaunch.OWN_EFFORT]), ("opus", "medium"))
         self.assertEqual(json.loads(attrs["launched"]), {"model": "opus", "effort": "medium"})
         # 立っている部署の場所を開き直す回（--move の起動し直し・--task の打ち直し）は、渡さなくても属性の値で起動する（会社の形へ戻さない）。
         # 渡したフィールドだけ替わる
@@ -256,9 +257,9 @@ class Task(TaskWorld, unittest.TestCase):
         [command] = self.sent(again)
         self.assertRegex(command, r'--model "?opus\b')
         attrs = self.g.worktree_attrs(self.place(again))
-        self.assertEqual((attrs[role.OWN_MODEL], attrs[role.OWN_EFFORT]), ("opus", "high"))
+        self.assertEqual((attrs[rolelaunch.OWN_MODEL], attrs[rolelaunch.OWN_EFFORT]), ("opus", "high"))
         # 形の違う値は、部署を立てる前に止める
-        for bad in (["--effort", "huge"], ["--model", "inherit"], ["--model", role.OWN_CLEAR]):
+        for bad in (["--effort", "huge"], ["--model", "inherit"], ["--model", rolelaunch.OWN_CLEAR]):
             with self.subTest(bad=bad):
                 other = self.ports()
                 rc, out = self.run_task(other, *bad, name="別", branch="task/other")

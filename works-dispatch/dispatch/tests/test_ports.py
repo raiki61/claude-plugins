@@ -15,6 +15,8 @@ import unittest.mock
 
 from . import DISPATCH  # noqa: F401
 import claudex
+import claudex_proc
+import claudex_trust
 import ghx
 import gitx
 import herdr
@@ -573,9 +575,9 @@ class Claude(unittest.TestCase):
     def test_trust_file_follows_where_claude_code_keeps_its_global_config(self):
         # 2026-10-14 に手元の 4 アカウントで見た実物: CLAUDE_CONFIG_DIR を入れて起動するアカウントは <そのフォルダ>/.claude.json、
         # 入れずに起動するアカウントは ~/.claude.json に、信頼したフォルダを記録している
-        self.assertEqual(claudex.trust_file("/c/p2", {"HOME": "/h"}), os.path.join("/c/p2", ".claude.json"))
-        self.assertEqual(claudex.trust_file(None, {"HOME": "/h", "CLAUDE_CONFIG_DIR": "/x"}), os.path.join("/x", ".claude.json"))
-        self.assertEqual(claudex.trust_file(None, {"HOME": "/h"}), os.path.join("/h", ".claude.json"))
+        self.assertEqual(claudex_trust.trust_file("/c/p2", {"HOME": "/h"}), os.path.join("/c/p2", ".claude.json"))
+        self.assertEqual(claudex_trust.trust_file(None, {"HOME": "/h", "CLAUDE_CONFIG_DIR": "/x"}), os.path.join("/x", ".claude.json"))
+        self.assertEqual(claudex_trust.trust_file(None, {"HOME": "/h"}), os.path.join("/h", ".claude.json"))
 
     def trust_world(self, projects):
         d = scratch()
@@ -588,7 +590,7 @@ class Claude(unittest.TestCase):
     def test_clone_inherits_trust_from_a_trusted_source(self):
         f = self.trust_world({"/src/r": {"hasTrustDialogAccepted": True, "allowedTools": []},
                               "/src/r-pr-7": {"lastCost": 1}})
-        self.assertEqual(claudex.inherit_trust(f, "/src/r", "/src/r-pr-7"), "inherited")
+        self.assertEqual(claudex_trust.inherit_trust(f, "/src/r", "/src/r-pr-7"), "inherited")
         got = json.load(open(f))
         self.assertEqual(got["projects"]["/src/r-pr-7"], {"lastCost": 1, "hasTrustDialogAccepted": True})
         self.assertEqual(got["numStartups"], 3)
@@ -598,39 +600,39 @@ class Claude(unittest.TestCase):
     def test_untrusted_source_writes_nothing(self):
         f = self.trust_world({"/src/r": {"hasTrustDialogAccepted": False}})
         before = open(f).read()
-        self.assertEqual(claudex.inherit_trust(f, "/src/r", "/src/r-pr-7"), "source_untrusted")
+        self.assertEqual(claudex_trust.inherit_trust(f, "/src/r", "/src/r-pr-7"), "source_untrusted")
         self.assertEqual(open(f).read(), before)
 
     def test_source_trusted_only_by_another_account_is_carried_over(self):
         # 持ち主がどれかのアカウントで信頼した元の clone は、このアカウントにも元と作業場の両方の印を付ける
         f = self.trust_world({"/src/r-pr-7": {"lastCost": 1}})
         other = self.trust_world({"/src/r": {"hasTrustDialogAccepted": True}})
-        self.assertEqual(claudex.inherit_trust(f, "/src/r", "/src/r-pr-7", [other]), "inherited")
+        self.assertEqual(claudex_trust.inherit_trust(f, "/src/r", "/src/r-pr-7", [other]), "inherited")
         got = json.load(open(f))["projects"]
         # 鍵の区切りは、在った鍵（/src/r-pr-7）に揃う（Windows では realpath がドライブを付けるので D:/src/r）
-        self.assertTrue(got[claudex._key_like("/src/r-pr-7", os.path.realpath("/src/r"))]["hasTrustDialogAccepted"])
+        self.assertTrue(got[claudex_trust.key_like("/src/r-pr-7", os.path.realpath("/src/r"))]["hasTrustDialogAccepted"])
         self.assertEqual(got["/src/r-pr-7"], {"lastCost": 1, "hasTrustDialogAccepted": True})
 
     def test_source_trusted_by_no_account_writes_nothing(self):
         f = self.trust_world({"/src/r": {"hasTrustDialogAccepted": False}})
         other = self.trust_world({"/src/x": {"hasTrustDialogAccepted": True}})
         before = open(f).read()
-        self.assertEqual(claudex.inherit_trust(f, "/src/r", "/src/r-pr-7", [other, os.path.join(scratch(), "none")]),
+        self.assertEqual(claudex_trust.inherit_trust(f, "/src/r", "/src/r-pr-7", [other, os.path.join(scratch(), "none")]),
                          "source_untrusted")
         self.assertEqual(open(f).read(), before)
 
     def test_already_trusted_clone_still_gets_the_source_mark_from_another_account(self):
         f = self.trust_world({"/src/r-pr-7": {"hasTrustDialogAccepted": True}})
         other = self.trust_world({"/src/r": {"hasTrustDialogAccepted": True}})
-        self.assertEqual(claudex.inherit_trust(f, "/src/r", "/src/r-pr-7", [other]), "inherited")
-        self.assertTrue(claudex.is_trusted(f, "/src/r"))
+        self.assertEqual(claudex_trust.inherit_trust(f, "/src/r", "/src/r-pr-7", [other]), "inherited")
+        self.assertTrue(claudex_trust.is_trusted(f, "/src/r"))
 
     def test_already_trusted_clone_writes_nothing(self):
         f = self.trust_world({"/src/r": {"hasTrustDialogAccepted": True},
                               "/src/r-pr-7": {"hasTrustDialogAccepted": True}})
         # 時刻は粗い刻みで付くので、書き直しを見逃さないよう中身の字で比べる（隣の test_untrusted_source_writes_nothing と同じ）
         before = open(f).read()
-        self.assertEqual(claudex.inherit_trust(f, "/src/r", "/src/r-pr-7"), "already")
+        self.assertEqual(claudex_trust.inherit_trust(f, "/src/r", "/src/r-pr-7"), "already")
         self.assertEqual(open(f).read(), before)
 
     @unittest.skipIf(os.name == "nt", "記号のリンクは Windows の外で作る")
@@ -642,23 +644,23 @@ class Claude(unittest.TestCase):
         link = os.path.join(scratch(), "via-link")
         os.symlink(real, link)
         f = self.trust_world({link: {"hasTrustDialogAccepted": True}})
-        self.assertTrue(claudex.is_trusted(f, real))
+        self.assertTrue(claudex_trust.is_trusted(f, real))
         # 部署の作業場の印は、記号のリンクを解いた形で書く（Claude Code は解いた形で引く。/tmp/… の鍵は効かなかった）
         os.makedirs(real + "-w")
         os.symlink(real + "-w", link + "-w")
-        self.assertEqual(claudex.inherit_trust(f, link, link + "-w"), "inherited")
+        self.assertEqual(claudex_trust.inherit_trust(f, link, link + "-w"), "inherited")
         self.assertIn(real + "-w", json.load(open(f))["projects"])
 
     def test_new_key_follows_the_separator_claude_code_wrote(self):
-        self.assertEqual(claudex._key_like("C:/Users/dev/demo", "C:\\Users\\dev\\demo-w"), "C:/Users/dev/demo-w")
-        self.assertEqual(claudex._key_like("/src/r", "/src/r-w"), "/src/r-w")
+        self.assertEqual(claudex_trust.key_like("C:/Users/dev/demo", "C:\\Users\\dev\\demo-w"), "C:/Users/dev/demo-w")
+        self.assertEqual(claudex_trust.key_like("/src/r", "/src/r-w"), "/src/r-w")
 
     def test_missing_or_broken_file_writes_nothing(self):
         d = scratch()
-        self.assertEqual(claudex.inherit_trust(os.path.join(d, ".claude.json"), "/s", "/p"), "no_file")
+        self.assertEqual(claudex_trust.inherit_trust(os.path.join(d, ".claude.json"), "/s", "/p"), "no_file")
         broken = os.path.join(d, "b.json")
         open(broken, "w").write("{not json")
-        self.assertEqual(claudex.inherit_trust(broken, "/s", "/p"), "no_file")
+        self.assertEqual(claudex_trust.inherit_trust(broken, "/s", "/p"), "no_file")
         self.assertEqual(open(broken).read(), "{not json")
 
     @staticmethod
@@ -771,10 +773,10 @@ class ClaudeName(unittest.TestCase):
 
     def test_ancestors_walks_the_parents_from_the_pid(self):
         f = Fake((0, "  1     0\n 10     1\n 20    10\n 30    20\n 99     1\n", ""))
-        self.assertEqual(claudex.ancestors(runner=f, pid=30), [30, 20, 10, 1])
+        self.assertEqual(claudex_proc.ancestors(runner=f, pid=30), [30, 20, 10, 1])
         self.assertEqual(f.calls[0][0], ["ps", "-A", "-o", "pid=,ppid="])
-        self.assertEqual(claudex.ancestors(runner=Fake((1, "", "no ps")), pid=30), [30])
+        self.assertEqual(claudex_proc.ancestors(runner=Fake((1, "", "no ps")), pid=30), [30])
 
         def missing(argv, env=None):
             raise OSError("ps が無い")
-        self.assertEqual(claudex.ancestors(runner=missing, pid=30), [])
+        self.assertEqual(claudex_proc.ancestors(runner=missing, pid=30), [])
