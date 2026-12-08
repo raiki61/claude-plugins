@@ -265,7 +265,7 @@ rent-or-buy/
   docs/design.md, docs/design.ja.md   this document and its translation
   bin/rent-or-buy             the command (5)
   rent_or_buy/                the algorithm (3)
-    __init__.py               public names: decide, InputError, register, append_record
+    __init__.py               public names: decide, InputError, register, append_record, read_records, check_outcome, check_key
     core.py                   decide, hard limit, postponement, consult
     policies.py               policy table and fixed
     record.py                 append to the decision log, rotate at the cap
