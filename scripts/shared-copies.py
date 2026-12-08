@@ -42,7 +42,8 @@ MARK = re.compile(r"^(?:#[ \t]*)?shared-copy:[ \t]*(\S+)[ \t]*$", re.M)
 
 def marked(p):
     """p が写しだと名乗っていれば、名指す正本の path の一覧（.py は本文のどこか、.md は frontmatter の中）。名乗らなければ空。"""
-    text = p.read_text(encoding="utf-8")
+    # CRLF で checkout した手元（Windows の core.autocrlf）でも、同じ行を印と読む
+    text = p.read_text(encoding="utf-8").replace("\r\n", "\n")
     if p.suffix == ".md":
         if not text.startswith("---\n"):
             return []
