@@ -13,6 +13,8 @@
 # 試験のファイル: tests か test のフォルダの下・test_ で始まる・_test.py で終わる物（ruff.toml・.jscpd.json の同じ形の glob と揃える）。
 # jscpd の見ない所（.jscpd.json の ignore）: works/（標準の対象の外）、試験、写し（vendor/ の下と、scripts/shared-copies.py の
 # OUTSIDE_VENDOR の 2 本。写しは正本と同じ中身なので、正本で 1 回だけ見る）、生成した attention/workflows/（生成の元の部品を見る）。
+# 写しの 2 本は手で写した一覧で、OUTSIDE_VENDOR を変えたら .jscpd.json も直す（足し忘れは重なりが赤になって分かる。消し忘れは、
+# 同じパスに写しでないファイルを置いたときだけ重なりを隠す）。ファイルの行数は写しも数える（中身が正本と同じなので答えは変わらない）。
 # ignorePattern は標準出力を UTF-8 にする 3 行の決まり文句（docs/standards/machine-readable-values.md の「直さないと決めた物」）。
 # 回す所: 軽い検査（scripts/light-check.sh。main へ入れるゲートと main への push の前のフック）と main に入った後の CI
 # （.github/workflows/test.yml の code-dirt の段）。線を超えた所は同じブランチで分けて線の内に収める。分けられない訳が有る
