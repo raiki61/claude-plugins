@@ -48,7 +48,7 @@ my_notes（持ち主の、このリポジトリとは別のノートのリポジ
    - 元の技: cookbooks の code-reviewer（読む範囲とツールを絞る）。
 2. **手元で試験を打たない決まりを、設定の拒否でも守らせる。**
    - 当てる先: .claude/settings.json
-   - 今の形: deny が拒むのは `tests/run.sh` と `graphloops/tests/run.sh` の 6 つの書き方だけ。ADR 0077 が禁じる pytest・unittest・`works/tests/run.sh`・`tests/mutate.py`・模擬実行の台本は、文で頼むだけになっている。ADR 0077 のきっかけ（部署が手元で回し、機械が重くなった）は実際に起きた。
+   - 今の形: deny が拒むのは `tests/run.sh` と `graphloops/tests/run.sh` の 6 つの書き方だけ。ADR 0077 が禁じる pytest・unittest・`tests/mutate.py`・模擬実行の台本は、文で頼むだけになっている。ADR 0077 のきっかけ（部署が手元で回し、機械が重くなった）は実際に起きた。
    - 直す案: deny に足す。deny は抜け道のあるガードレールで、境界ではない（`python` と `python3` の書き分けで抜ける）ことを注に書く。graphloops の engine が子に deny を写す経路を潰さないかを確かめる。
    - 費用 S。頼んだ（作業 20261130-095911-cdd590。settings.json は受け持ちの無いファイル）。
    - 元の技: code-migration-kit の「高い操作を頼みでなく設定で禁じる」と、agent-sdk-python の settings.json。
@@ -86,7 +86,6 @@ my_notes（持ち主の、このリポジトリとは別のノートのリポジ
    - 当てる先: CONTRIBUTING.md（review-loop が「固有規約の把握」で読む先）
    - 今の形: 次のような決まり破りを、見直し役がわなとして持っていない。
      - 試験を手元で回す
-     - works に触る
      - english-begin の区画に日本語を残す
      - 試しを 1 対より多く走らせる
      - 基準の `--update` を訳なしに打つ
@@ -166,7 +165,7 @@ my_notes（持ち主の、このリポジトリとは別のノートのリポジ
 - **先送りをその場で書き出す**（launch-your-agent）: 結果報告の `[[open]]`、台帳の「次の回の候補」。
 - **既定値を同梱せず、設定が無ければ止まる**（claude-for-legal の nda-review）: `.review-checks.json` の宣言が無ければ人に諮る。
 - **引き継ぎのファイル**（cwc の CLAUDE.md）: 各部署の作業場の git dir に置く compact-next.md、結果報告、台帳。
-- **指示を二層で置く・入口と各フォルダの 2 層**（claude-for-legal、claudes-c-compiler）: ルートの CLAUDE.md と works/CLAUDE.md、役の本文と SKILL.md。
+- **指示を二層で置く・入口と各フォルダの 2 層**（claude-for-legal、claudes-c-compiler）: ルートの CLAUDE.md、役の本文と SKILL.md。
 - **段の出力を型で縛る**（claude-for-legal の orchestrate.py）: graphloops の engine の `--json-schema`、review-record.py の状態の表。
 - **外のツールの版を固定する**: test.yml の Python・pytest・shellcheck・claude の版。
 

@@ -4,7 +4,6 @@ description: 呼び出し側と別 context で採点する読み取り専用の�
 model: sonnet
 effort: medium
 tools: Read, Glob, Grep
-# このファイルの写しが works/.shared/core/agents/ に在る。写しは台帳 works/.shared/core/COPIED_FROM.plugins の 1 行目に書いた commit の版に固定している。写し直しは works 側で行う
 ---
 
 お前は inspector。このループを回している側とは別の context に居る採点者である。

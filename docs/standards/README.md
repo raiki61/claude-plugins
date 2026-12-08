@@ -16,19 +16,17 @@
 決め方: 標準は Claude Code の公式の文書と、公式の検査のコマンド `claude plugin validate`（以下「公式の検査」）を正にして書く。手元の好みでは決めない。
 公式に決まりが無い所だけ、このリポジトリの今の多数の形を標準にする。
 
-対象: marketplace に載るプラグインのうち、works を除く 5 つ（attention・convergence-loops・gates・tiers・works-dispatch）。graphloops と works-factory は 2026-12-06 にプラグインごと消したので、下の台帳の graphloops と works-factory の行は記録として残す。
-works は誰の受け持ちでもないので、標準の担当は見るだけで、直しを頼まない。
-ただし[スキルの書き方](skill-authoring.md)は、持ち主の頼み（2026-10-18）で works も対象にし、直しは一度きりの直しを受ける作業に頼む。
+対象: marketplace に載るプラグイン。中心は 5 つ（attention・convergence-loops・gates・tiers・works-dispatch）で、rent-or-buy は標準ごとの「対象」に書いたとおり。外すプラグインは無い（works は 2026-12-09 にプラグインごと消した）。graphloops と works-factory は 2026-12-06 にプラグインごと消したので、下の台帳の graphloops と works-factory の行は記録として残す。
 
 ## 標準の一覧
 
 - [配る形（plugin.json・marketplace の項目・README の入れ方）](plugin-manifest.md)
-- [スキルの書き方（本文の長さ・別ファイルへの分け方・description）](skill-authoring.md)。対象は上の 5 つに加え works も含む（標準の中の「対象」）
-- [機械が読む値の受け渡し（構造で渡す・外のツールは機械向けの出力で読む・言語に依らないキー・黙って崩さない・自作も写しもしない）](machine-readable-values.md)。対象は works を除く、このリポジトリの Python の全部（上の 5 つより広い。標準の中の「対象」）
+- [スキルの書き方（本文の長さ・別ファイルへの分け方・description）](skill-authoring.md)。対象は marketplace に載るプラグインの全部（標準の中の「対象」）
+- [機械が読む値の受け渡し（構造で渡す・外のツールは機械向けの出力で読む・言語に依らないキー・黙って崩さない・自作も写しもしない）](machine-readable-values.md)。対象はこのリポジトリの Python の全部（上の 5 つより広い。標準の中の「対象」）
 - [壊れたら機械が知らせる（ログだけで終えない・年齢で見る・外の形は実物の見本で試験する・版のずれ・足し続ける物の上限・CI の赤を直す担当へ）](breakage-detection.md)。対象は上の 5 つに加えルートの `scripts/`・`tests/`・CI
 - [エージェントが読む出力（量に上限・切ったら残りの在り処・止めたら次の手・フックが毎回足す文は短く）](agent-output.md)。対象は上の 5 つに加えルートの `scripts/`
 - 標準ではないが、外の技を照合した記録: [Anthropic の公開リポジトリの技を照合した記録](anthropic-techniques.md)（2026-11-30。当たる物・同じ形の物・当てない物）
-- [OS をまたいで動かす（Python は起きるかで選ぶ・POSIX の形で書く・一時の置き場は標準の関数で引く・OS の形の一覧・1 つの OS 専用は入口で止まる・確かめは CI の Linux と Windows に載せる）](cross-os.md)。対象は上の 5 つに加え rent-or-buy・works と、ルートの `scripts/`・`tests/`・CI
+- [OS をまたいで動かす（Python は起きるかで選ぶ・POSIX の形で書く・一時の置き場は標準の関数で引く・OS の形の一覧・1 つの OS 専用は入口で止まる・確かめは CI の Linux と Windows に載せる）](cross-os.md)。対象は上の 5 つに加え rent-or-buy と、ルートの `scripts/`・`tests/`・CI
 - [部品の共有とモジュールの境界（プラグインの間は写して揃える・プラグインの中は Tach で向きを書いて守る・循環を作らない・役目で分ける）](module-boundaries.md)。対象は上の 5 つに加え rent-or-buy
 - [プラグインをまたぐライブラリ（正本は libs/・写しは vendor/・公開の口は __all__・依存は使う側からの 1 方向・版は同じ commit で揃える）](shared-libraries.md)。対象は上の 5 つに加え rent-or-buy・`libs/`・ルートの `scripts/`
 
@@ -197,14 +195,14 @@ BSD と GNU で振る舞いの違うコマンドを、無い時の代わりの�
 
 次の回の候補（今回は頼んでいない。効きが小さいか、直すと出力が変わる物）:
 
-- works の `_write_json`・`_read_json` を `works/.shared/core/jsonfile.py` に寄せる（6-5 の残り）。1 回に数本ずつ、旧の関数と出力を照合して寄せる形で作業に頼む
+- works の `_write_json`・`_read_json` を `works/.shared/core/jsonfile.py` に寄せる（6-5 の残り）。1 回に数本ずつ、旧の関数と出力を照合して寄せる形で作業に頼む（2026-12-09 に works を消したので閉じた）
 - attention の `reflect.py` の `sessions()` と `scan()` は、読めない会話の記録を黙って外す。隣の `records_from` は読めない数を出す。[壊れたら機械が知らせる標準](breakage-detection.md)の決まり 1 のずれ。直すと出力が増え、振る舞いを変えない直しの線の外なので、今回は頼んでいない。状態: 直した（attention 0.51.0。見渡し 20261027-225713-f31a4d が直した、commit 2c5e408d。読めなかった記録は、設定のフォルダごとに「読めなかった記録が N 件」の 1 行を /reflect のページの頭の見た範囲の欠けに出す。0 件なら出さない）
-- works の `blk-fix/scripts/assert_changed.py:80` と `blk-structure/lib/context.py:104` は、どの例外も同じ扱いで捨てる。注は意図を書いているが、作りの誤りも同じ扱いになる。
+- works の `blk-fix/scripts/assert_changed.py:80` と `blk-structure/lib/context.py:104` は、どの例外も同じ扱いで捨てる。注は意図を書いているが、作りの誤りも同じ扱いになる。（2026-12-09 に works を消したので閉じた）
 - ルートの `scripts/works-factory-pin.py` と `tests/ci-watch.py` が、小さい部品（`run`・`common_dir`・状態の保存）を同じ形で持つ。（2026-12-06 に works-factory-pin.py を消したので、この候補は無くなった）
 - 長い関数で、分け方が機械的な物:
   - works-dispatch の `dispatch.py` の `main`（頭の約 120 行が引数の定義だけ）
   - graphloops の `engine/advance.py` の `emit_instance`
-  - works の `darkfactory/lib/line_edge.py` の `edge`
+  - works の `darkfactory/lib/line_edge.py` の `edge`（2026-12-09 に works を消したので閉じた）
 - tiers の `tiers_statusline.py` の `uses_it` は試験だけが呼ぶ。設定を読む同じ形の扱いが 4 か所在る。状態: 一部入った（tiers 0.14.0。タスク c516d9、commit 91433ed0。`tiers_check.py` の `check_statusline` が `uses_it` を呼ぶようにし、点検の中に在った同じ形の読み取りを消したので、`uses_it` は試験だけが呼ぶ物でなくなり、同じ形の扱いは 1 か所減った。残りは寄せていない）
 
 外した物（直さない）: works の `.shared/core` の graphloops の写しは、graphloops 0.21.0 の版に留まる（今の graphloops は 0.42.0）。works は写して自分の側で育てる決まりなので、ずれではない（ルートの CLAUDE.md の「プラグインを作る・直す」）。

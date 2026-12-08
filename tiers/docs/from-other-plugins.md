@@ -12,6 +12,6 @@ works-dispatch が最初につないだ（`--check`）。ほかのプラグイ�
 
 まだつないでいないプラグインと、つなぐときの注意:
 
-- works（darkfactory）: 要る段は 3 に見えるが、works は Archon を自分で取ってきて隔離した家に置く（`works/dev/archon.sh`）ので、PATH の `archon` を要らない。つなぐときは段 1（gh。Archon を gh release で取るため）と works の自前の確かめ（uv と claude）にするか、tiers に「Archon を自分で取る」場合の点検を足すかを、works の側で決める。
+- arsenal（https://github.com/raiki61/arsenal 。works-dispatch の arsenal のスキルが呼ぶ）: 起動は `bun <arsenal の置き場>/engine/launch/arsenal.ts` で、Archon の `archon` を要る（arsenal の `engine/launch/install-archon.ts` で入れられる）。段 3 に当たるので、つなぐ側で段 3 の点検を使う。
 - attention（whose-turn・catchup）: gh を使うので段 1。
 - convergence-loops・gates: gh で PR を読む・投稿する所が有る。段 0 か 1 かは、gh が無いときに何が止まるかを各プラグインで見て決める。

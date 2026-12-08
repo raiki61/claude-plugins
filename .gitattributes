@@ -1,12 +1,4 @@
 *.sh text eol=lf
-# 写した superpowers（第三者の文）はバイトのまま持つ。改行の変換で borrow.json の pin の sha256 がずれないように変換しない
-works/.shared/borrow/superpowers/** -text
-# canary の固定材料（works/dev/canary_fixture.py build が作る。手で書かない）はバイトのまま持つ。改行の変換で控え fixture.json の
-# ファイルごとの sha256・種の写しの木の hash・依頼の sha256 がずれないように変換しない
-works/dev/canary-fixture-units/** -text linguist-generated
-# works の写しの台帳（COPIED_FROM.<名>。拡張子が写しの名なので、試験の選び works/.shared/core/impact.py が読めないコードと
-# 見ないように文書と宣言する）
-works/.shared/core/COPIED_FROM.* linguist-documentation
 # ルートの台本の移し先の台帳（表は tests/py/ledger.py が刷り、中身が今の台帳と同じかは tests/py/test_review_record.py が見る）。
 # 表は元の台本の check の説明の写しなので、初見読みは書き換えのたびに台本の語で詰まりを出す。ほかの検査が受け持つ文書として外す
 tests/py/MIGRATION.md -coldread

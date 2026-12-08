@@ -8,7 +8,7 @@
 # - 芯（taskcore。設計 docs/specs/2026-12-06-task-core-design.md の 7）は芯の外を読まない（depends_on が空）。
 # - dispatch/vendor/ はほかの場所からの写し（scripts/shared-copies.py が見張る。置き場と読み方の決まりは docs/standards/shared-libraries.md の
 #   決まり 5・7）。プラグインをまたぐライブラリ（正本はリポジトリの libs/）のうち import する物を、ライブラリごとに置き場（depends_on = []。
-#   ほかを読まない）に書く: vendor.claude_auth（正本 libs/claude-auth/claude_auth.py。config・limits・limits_probe が読む）・
+#   ほかを読まない）に書く: vendor.claude_auth（正本 libs/claude-auth/claude_auth.py。config・limits・limits_probe・claudex が読む）・
 #   vendor.multi_account_lib（複数アカウントの部品。正本 libs/multi-account/multi_account_lib/。config・limits・limits_probe・ghx・
 #   nodes.accounts が読む）・vendor.login_shell（利用者のシェルでコマンドを探す。正本 libs/login-shell/login_shell.py。wiring が読む）。
 #   写して配るツール vendor/whose-turn/（正本は
@@ -133,7 +133,7 @@ depends_on = ["cmdrun", "vendor.multi_account_lib"]
 
 [[modules]]
 path = "claudex"
-depends_on = ["claudex_talk", "cmdrun"]
+depends_on = ["claudex_talk", "cmdrun", "vendor.claude_auth"]
 
 [[modules]]
 path = "claudex_proc"
@@ -310,6 +310,11 @@ depends_on = ["claudex", "claudex_proc", "herdr", "windows"]
 [[modules]]
 path = "health"
 depends_on = ["cleankeep", "filex", "nodes.start", "ports", "wakenames", "wakequeue"]
+
+# arsenal の起動スクリプトを認証を足して呼ぶ入口（スキル skills/arsenal）。会話の口から置き場と認証を取る
+[[modules]]
+path = "arsenal"
+depends_on = ["ports"]
 
 [[modules]]
 path = "limits_store"

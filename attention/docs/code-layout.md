@@ -163,7 +163,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - `eawidth.py`: 東アジア幅の物差し（枠・木・figure-check.py が同じ物で数える）。
 - `changemap.py`: 上の部品をローカルの git の答えで繋ぐ所だけ（枠のための diff の取り方 `frame_diff`・ローカルと commit の木 `working_tree`・`commit_tree`・変更の中身のセクション `frames_section`）。ローカルと commit の木が別々に持っていた行数の取り方は `_numstat` の 1 つにした。
 
-名前の頭の `_` を外したのは、ほかのモジュールから呼ぶようになった 2 つ（`_ext` → `filelang.ext_of`、`_parent` → `filetree.parent_dir`）。works の `.shared/core/changemap.py` は前の 1 本の写しで、写した commit（`COPIED_FROM.changemap` の 1 行目）に留めてあるので、この分けでは替わらない。
+名前の頭の `_` を外したのは、ほかのモジュールから呼ぶようになった 2 つ（`_ext` → `filelang.ext_of`、`_parent` → `filetree.parent_dir`）。
 
 ### 部品の長い関数（3 本。関数を、同じファイルの中で名前の付いた段〔処理のまとまりごとの関数〕に分けた。後にファイルごと移した物は、今の場所を添えた）
 

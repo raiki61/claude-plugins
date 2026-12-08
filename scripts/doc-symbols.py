@@ -9,7 +9,7 @@
 （例: `AUTH_REQUIRED`（A2A の TaskState の値。https://a2a-protocol.org/latest/specification/ ））。印の付いた名は、そのファイルの中では
 どこに書いても数えない。出典はこのリポジトリの外の URL に限る（このリポジトリの URL は、内部の名を外の名と言い張る形になるので印に数えない）。
 印は書き手の申告で、機械が見るのは URL がこのリポジトリの物でないことだけ（名が本当に外の名かは見ない。除外の表と同じく、見直しで確かめる）。
-下の除外の表 EXTERNAL_NAMES は、書き手が直せない文書（works の設計の記録など）と表に在る今の名のために残す。新しい外の名は文書に印を付ける
+下の除外の表 EXTERNAL_NAMES は、書き手が直せない文書（ADR などの記録）と表に在る今の名のために残す。新しい外の名は文書に印を付ける
 （2026-12-06、タスク 1a899f。表に 1 行足すだけの直しが同じ日に 3 回〔run 47620822955・run 47638430237・GET〕main の CI を赤にした後で、
 赤は main に入った後に見つかり、表は点検の受け持ちで書き手の部署が直せなかった）。
 
@@ -30,7 +30,7 @@ root = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path(__file__
 # WORKS_FACTORY_ は外のリポジトリ raiki61/works-factory（2026-12-06 にアーカイブ）の殻が読んだ環境変数で、工場の版の見張りの設計の記録が名指す（定義はこのリポジトリに無い）
 # TASK_STATE_ は A2A の仕様の TaskState の値（https://a2a-protocol.org/latest/specification/ 。works-dispatch の用語集が、タスクの状態を標準と照合するときに名指す）
 EXTERNAL_PREFIX = ("CLAUDE_CODE_", "COLDREAD_", "WORKS_FACTORY_", "TASK_STATE_")
-EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "ANTHROPIC_API_KEY",
                   # A2A の仕様の TaskState の値の後ろ半分（https://a2a-protocol.org/latest/specification/ 。works-dispatch のタスク管理の芯の
                   # 設計が、芯に持たない状態として名指す。run 47620822955 で main の CI を赤にした）
                   "AUTH_REQUIRED",
@@ -43,14 +43,12 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "AN
                   "FORCE_PROMPT_CACHING_5M",
                   # 同じ寿命と、キャッシュを切る環境変数（works-dispatch の keepalive が読み、受付の設計が名指す）
                   "ENABLE_PROMPT_CACHING_1H", "DISABLE_PROMPT_CACHING",
-                  # Archon がノードと子に渡す環境変数・Archon の設定の環境変数
-                  "ARTIFACTS_DIR", "TITLE_GENERATION_MODEL",
-                  # 包みが Bash の役の子に向け直す・向け直さない外のツールの環境変数
-                  "UV_CACHE_DIR", "TMPDIR",
+                  # 一時フォルダの環境変数
+                  "TMPDIR",
                   # Python の tempfile が TMPDIR の次に一時フォルダの候補に見る環境変数（gates の coldread-gate.py が同じ順に読む）
                   "TEMP", "TMP",
-                  # 外のツール（mise・gh・herdr のインストーラ）の設定の環境変数
-                  "MISE_TRUSTED_CONFIG_PATHS", "GH_REPO", "GH_CONFIG_DIR", "GH_TOKEN", "HERDR_INSTALL_DIR",
+                  # 外のツール（gh・herdr のインストーラ）の設定の環境変数
+                  "GH_TOKEN", "HERDR_INSTALL_DIR",
                   # gh が GH_TOKEN の次に読む鍵の環境変数（multi-account の gh-exec が、子に古い鍵を渡さないよう消す）
                   "GITHUB_TOKEN",
                   # Claude Code がフックに渡す、Bash のコマンドごとに先に走らせるファイルの環境変数（works-dispatch の role_hook.py が読む）
@@ -89,25 +87,28 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "AN
                   # 共通の認証の部品（libs/claude-auth/claude_auth.py）が読む、利用者の鍵の窓口の環境変数（CLAUDE_KEYCHAIN_SERVICE と同じく
                   # このリポジトリが定める名で、モジュールの定数は HELPER_ENV。os.environ の写しから読む）
                   "CLAUDE_TOKEN_HELPER",
-                  # works のファイル名（写しの印・pack の版・盤面の止め札）
-                  "COPIED_FROM", "VERSION", "STOP",
-                  # A2A の TaskState の、受ける側が始める前に断った状態（works-dispatch のボードの説明が、中止の状態を標準と照合するときに名指す）
-                  "REJECTED",
+                  # works-dispatch の arsenal の入口（dispatch/arsenal.py）が os.environ から読む、arsenal の置き場の環境変数
+                  "ARSENAL_ROOT",
+                  # 写しの台帳のファイル名（attention の perspectives/COPIED_FROM など。写した元の commit を書く）
+                  "COPIED_FROM",
+                  # Claude Code の設定の置き場の環境変数（https://code.claude.com/docs/en/settings ）と XDG Base Directory の環境変数
+                  # （https://specifications.freedesktop.org/basedir-spec/latest/ ）。どれも多くの文書が名指す。前は works のコードが同じ名を
+                  # 定数に持っていたので表から外していたが、2026-12-09 に works を消したので戻した
+                  "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
                   # HTTP のメソッド（https://www.rfc-editor.org/rfc/rfc9110#name-get 。works-dispatch のタスクの API の設計が名指す）。
                   # 印の決まりを入れる前に main に入り、CI を赤にした最後の名（9dc1aa16）。新しい外の名は表に足さず、文書に印を付ける
                   "GET"}
 # 2026-12-06 に消した graphloops のプラグインが定めていた名（消す前の最後の形 https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops ）。
-# docs/loop-contract.md などは graphloops の記述を記録として書き換えずに残し（その文書の頭書き）、works の設計の記録（works/docs/specs/）は
-# どの部署も直さないので、定義の無くなった名を名指したまま残る。文書を外すと同じ文書の今の名の照合まで外れるので、名で外す。
+# docs/loop-contract.md などの graphloops の記録は 2026-12-09 から文書ごとチェックの外（下の GRAPHLOOPS_RECORDS）。ここに残るのは、
+# 記録でない文書が名指したまま残る名。
 # 下の未使用の検査で、どの文書も名指さなくなった名と、また定義された名は赤にする（run 47600938709 で main の CI を赤にした）
-GONE_NAMES = {"HIST", "LOOKUP_HEADS", "REJUDGE_PASSES", "GRAPHLOOPS_AUTH_NOTE", "VOCAB_REACHED", "EXPECTED_SIM_REACHED"}
+GONE_NAMES = {"VOCAB_REACHED", "EXPECTED_SIM_REACHED"}
 # 版の番号を消したとき（docs/adr/0078-plugin-version-is-commit-sha.md）に消した名。ADR は何を消したかの記録として名指し、
 # works/CLAUDE.md（どの部署も直さない）と works-dispatch の受付の設計の記録も名指したまま残る（run 47609325835 で main の CI を赤にした）
 GONE_NAMES |= {"VERSION_BUMP_OK", "BUMPS"}
-# HEAD と CLAUDE_CONFIG_DIR は表から外した——works の python・shell が同じ名前を定数に持つので定義の在る
-# 名前として通る（下の未使用の検査が表に残すことを拒む）。CLAUDE_KEYCHAIN_SERVICE は
-# このリポジトリが定める環境変数で、モジュールの定数ではない（os.environ から読む）——COLDREAD_* が
-# 接頭辞で外れているのと同じ理由で、接頭辞を持たないぶん名前で外す
+# 2026-12-09 に消した works（https://github.com/raiki61/claude-plugins/tree/77d4e1fa/works ）のコードにだけ在った名。ADR と works の工場を
+# 名指す設計の文書（attention/docs/small-workflows-design.md）が、記録として名指したまま残る
+GONE_NAMES |= {"GRAPHLOOPS_ENGINE_CHILD", "MAX_QUERIES", "MIN_CHALLENGE"}
 # **名指しする側は文書だけではない。** 削除した定数を「正本」と呼ぶコメントが `tests/run.sh` に、
 # 削除したチェックを「今も効いている」と述べたコメントが `scripts/*.py` に残ったことがある。
 # **定義を持つ側も `scripts/*.py` だけではない**——検査スイートの定数も shell の定数も名指しされる。
@@ -119,24 +120,30 @@ GONE_NAMES |= {"VERSION_BUMP_OK", "BUMPS"}
 # ルートの tests/run.sh は検査の本体を tests/run/ の部品に分けて source する（tests/layout.md）ので、部品も同じ 1 本の台本として読む
 # ——tests/run.sh だけを読むと頭の部分しか見えず、部品の定数・コメント・合格の印が黙って外れる
 RUN_SH = [root / "tests/run.sh", *sorted((root / "tests/run").glob("*.sh"))]
-CODE = sorted((root / "scripts").glob("*.py")) + sorted((root / "scripts").glob("*.sh")) + RUN_SH + [q for d in sorted(m.parent for m in root.glob("*/.claude-plugin"))
-                              for q in sorted(d.rglob("*.py")) + sorted(d.rglob("*.sh"))]
+# ルートの tests/ の .py（試験の部品の `CASES` などを tests/layout.md が名指す）と、プラグインの .js・.mjs（attention の workflows/ の台本の
+# 定数を文書が名指す）も定義の置き場に数える。前は works のコードの同じ名の定数で偶然に満たされていて、2026-12-09 に works を消して見えた
+CODE = sorted((root / "scripts").glob("*.py")) + sorted((root / "scripts").glob("*.sh")) + RUN_SH + sorted((root / "tests").glob("*.py")) + [
+    q for d in sorted(m.parent for m in root.glob("*/.claude-plugin"))
+    for q in sorted(d.rglob("*.py")) + sorted(d.rglob("*.sh")) + sorted(d.rglob("*.js")) + sorted(d.rglob("*.mjs"))
+    if "node_modules" not in q.parts]
 # **手書きの列挙を持たない。** 以前ここに 6 ファイルを並べていたとき、名指しの置き場が
 # 増えた周にチェックが黙って外れた（実測: 列挙の外の 2 ファイルに実在しない名前を書いても全件緑）。
 # 対象は「文書とコメントが在る場所」全部から導く。除外は名前の表でなく**接頭辞**で持つので、
 # 別プラグインの環境変数（`COLDREAD_*` 7 個）が 1 項で収まる。
+GRAPHLOOPS_RECORDS = ("docs/loop-graph/", "docs/loop-contract.md", "docs/graphloops-prior-art.md", "docs/graphloops-rearchitecture.md",
+                      "docs/feedback/review-loop-remaining-findings.md")
 NAMED_IN = tuple(
     p for p in sorted(root.rglob("*.md")) if ".git" not in p.parts
-    # 写した第三者の文（superpowers の写し）は直さない写しなのでチェックの外。写しの一致は works/tests/test_sp_skills.py の VendoredCopyCase が縛る
-    and ".shared/borrow/superpowers/" not in p.as_posix()
-    # works の計画と変更の記録は書いた日の名指しを残す歴史の文書なのでチェックの外（後で名を替えても書き直さない。2026-10-09 の掃除:
-    # この 2 つだけを直す commit が名を足すだけで、本物の食い違いを 1 件も捕まえなかった）
-    and not p.relative_to(root).as_posix().startswith(("works/docs/plans/", "works-dispatch/docs/plans/"))
+    # works-dispatch の計画の記録は書いた日の名指しを残す歴史の文書なのでチェックの外（後で名を替えても書き直さない。2026-10-09 の掃除:
+    # 計画の記録だけを直す commit が名を足すだけで、本物の食い違いを 1 件も捕まえなかった）
+    and not p.relative_to(root).as_posix().startswith("works-dispatch/docs/plans/")
     # 試しの記録（docs/trials/ の日付で始まる物）も、試した日の環境と名指しを残す歴史の文書なのでチェックの外。2026-10-16 の 3 回目の記録が
     # Windows の VM の台本（docs/trials/windows-vm/vm.sh）の環境変数 CLAUDE_ACCOUNT を名指しして、main の CI を赤にした。
     # 今の手順を書く docs/trials/windows-vm.md はチェックの中に残す
     and not p.relative_to(root).as_posix().startswith("docs/trials/2")
-    and p.relative_to(root).as_posix() != "works/CHANGELOG.md"
+    # graphloops の記録（頭書きで記録と断った文書）もチェックの外。名指す定数は graphloops の engine に在り、engine の最後の写し
+    # （works/.shared/core/graphloops）を 2026-12-09 に works ごと消したので、どの名もこのリポジトリで定義され得ない
+    and not p.relative_to(root).as_posix().startswith(GRAPHLOOPS_RECORDS)
 ) + tuple(sorted((root / "scripts").glob("*.py"))) + tuple(RUN_SH)
 # **アンダースコアを要求するな。** 要求していたとき、`MATERIALS` / `REVIEWS` / `LABELS` /
 # `STATUS` を同じ体裁で名指ししている箇所が 1 つも検査されなかった。
@@ -162,7 +169,7 @@ assert marked(EXAMPLE) == {"GET"}, "自己検査: 赤の出力の例が印の形
 assert not marked(f"{_q}AB_CD{_q}（説明）の後の https://example.com"), "自己検査: 括弧の外の URL を印に数えている"
 assert marked(f"{_q}AB_CD{_q} と {_q}EF_GH{_q}（https://example.com）") == {"EF_GH"}, "自己検査: 別の名の後ろの URL を印に数えている"
 # **ファイル名つきの名指しは、そのファイルに在ることを要求する。** 定義を全ファイル横断の
-# 平坦な集合で持っていたとき、`review-record.py` の `MATERIALS` を改名しても
+# 平坦な集合で持っていたとき、review-record.py の MATERIALS を改名しても
 # `firstread-record.py` の同名定数で満たされて全件緑だった（実測。同名の定義は 10 個ある）。
 # `targets()` が今周採った「域を持ち回って組で照合する」と同じ形にする。
 # **行単位でなく隣接で取る**——同じ行に別のファイル名が在るだけで組にすると誤検出になる
@@ -171,10 +178,11 @@ PAIR = r"`([A-Za-z0-9_.-]+\.(?:py|sh))`\s*(?:の)?\s*`([A-Z][A-Z0-9_]{2,})`"
 
 def defined(text):
     """行頭の代入が定める大文字の名。**組の代入（`A, B = 1, 2`）も定義に数える**——1 つずつの代入だけを見ていたとき、
-    chain.py の `KIND_CLOSED, KIND_HALTED, … = …` を名指した concepts.md が「在るべき場所に無い」と出た（定義は在った）"""
-    return {n.strip() for m in re.findall(r"^([A-Z][A-Z0-9_]*(?:\s*,\s*[A-Z][A-Z0-9_]*)*)\s*=(?!=)", text, re.M)
+    chain.py の `KIND_CLOSED, KIND_HALTED, … = …` を名指した concepts.md が「在るべき場所に無い」と出た（定義は在った）。
+    JavaScript の `const X =`・`let X =`・`var X =` も数える（attention の workflows/ の台本の定数を文書が名指す）"""
+    return {n.strip() for m in re.findall(r"^(?:(?:const|let|var)\s+)?([A-Z][A-Z0-9_]*(?:\s*,\s*[A-Z][A-Z0-9_]*)*)\s*=(?!=)", text, re.M)
             for n in m.split(",")}
-assert defined("A_B, C_D = 1, 2\nE_F = 3\nG_H == 4\n") == {"A_B", "C_D", "E_F"}, "自己検査: 定義の拾い方が組の代入を外す"
+assert defined("A_B, C_D = 1, 2\nE_F = 3\nG_H == 4\nconst I_J = 5\n") == {"A_B", "C_D", "E_F", "I_J"}, "自己検査: 定義の拾い方が組の代入か JS の定数を外す"
 
 by_file = {}
 for p in CODE:
@@ -194,26 +202,17 @@ printed = set().union(*(re.findall(r'^\s*print\(\s*"([A-Z][A-Z0-9_]*_OK)"', q.re
                         for q in sorted((root / "tests").glob("*.py"))))
 assert "PLUGIN_VALIDATE_OK" in printed, "自己検査: ルートの tests/ の台本が出す合格の印の拾い方が、plugin-validate.py の印を外す"
 names |= markers | printed
-# works の WORKS_ で始まる名は環境変数で、殻と python が `${WORKS_X:-}`・`os.environ.get("WORKS_X")` の形で読むので、代入の行が
-# 無いことが多い。works のコード（.py・.sh・.yaml）のどこかに字で在れば実在と見る（除外の表に 1 つずつ足さない）
-WORKS_CODE = [q for q in sorted((root / "works").rglob("*")) if q.suffix in (".py", ".sh", ".yaml") and q.is_file()]
-works_env = set().union(*(re.findall(r"\bWORKS_[A-Z0-9_]+", q.read_text(encoding="utf-8", errors="replace")) for q in WORKS_CODE))
-assert len(works_env) >= 20, f"works のコードから WORKS_ の名を {len(works_env)} 個しか拾えていない（走査が壊れている）"
-# graphloops の engine の GL_・GRAPHLOOPS_ で始まる名も環境変数で、`os.environ.get("GRAPHLOOPS_ENGINE_CHILD")` の形で字として持ち、名の代入の行は
-# 無い。2026-12-06 に graphloops のプラグインを消し、engine は works の写し（works/.shared/core/graphloops）にだけ在るので、WORKS_ と同じ
-# works のコードのどこかに字で在れば実在と見る
-works_env |= set().union(*(re.findall(r"\b(?:GL|GRAPHLOOPS)_[A-Z0-9_]+", q.read_text(encoding="utf-8", errors="replace")) for q in WORKS_CODE))
-assert {"GRAPHLOOPS_ENGINE_CHILD", "GRAPHLOOPS_RERUN_CHECKS"} <= works_env, "works のコードから GRAPHLOOPS_ の名を拾えていない（走査が壊れている）"
+env_names = set()
 # rent-or-buy の RENT_OR_BUY_ で始まる名も環境変数で、`env.get("RENT_OR_BUY_PRICES")` の形で読み、名の代入の行は無い。
 # 同じく rent-or-buy のコード（.py と拡張子の無い bin/rent-or-buy）のどこかに字で在れば実在と見る
 RB_CODE = [q for q in sorted((root / "rent-or-buy").rglob("*")) if q.is_file() and (q.suffix == ".py" or q.parent.name == "bin")]
-works_env |= set().union(*(re.findall(r"\bRENT_OR_BUY_[A-Z0-9_]+", q.read_text(encoding="utf-8", errors="replace")) for q in RB_CODE))
-assert {"RENT_OR_BUY_PRICES", "RENT_OR_BUY_RECORD"} <= works_env, "rent-or-buy のコードから環境変数の名を拾えていない（走査が壊れている）"
+env_names |= set().union(*(re.findall(r"\bRENT_OR_BUY_[A-Z0-9_]+", q.read_text(encoding="utf-8", errors="replace")) for q in RB_CODE))
+assert {"RENT_OR_BUY_PRICES", "RENT_OR_BUY_RECORD"} <= env_names, "rent-or-buy のコードから環境変数の名を拾えていない（走査が壊れている）"
 # multi-account（プラグインでない部品。上の CODE の */.claude-plugin から導く面に入らない）の MULTI_ACCOUNT_ で始まる名も環境変数で、
 # 定数の値として字で持つ（SETTINGS_ENV = "MULTI_ACCOUNT_CONFIG"）。部品の .py のどこかに字で在れば実在と見る
 MA_CODE = sorted((root / "libs" / "multi-account").glob("*.py"))
-works_env |= set().union(*(re.findall(r"\bMULTI_ACCOUNT_[A-Z0-9_]+", q.read_text(encoding="utf-8")) for q in MA_CODE))
-assert {"MULTI_ACCOUNT_CONFIG", "MULTI_ACCOUNT_GH_OWNERS"} <= works_env, "multi-account のコードから環境変数の名を拾えていない（走査が壊れている）"
+env_names |= set().union(*(re.findall(r"\bMULTI_ACCOUNT_[A-Z0-9_]+", q.read_text(encoding="utf-8")) for q in MA_CODE))
+assert {"MULTI_ACCOUNT_CONFIG", "MULTI_ACCOUNT_GH_OWNERS"} <= env_names, "multi-account のコードから環境変数の名を拾えていない（走査が壊れている）"
 
 def wrong_pairs(pairs, label):
     """名指しされたファイルにその定数が無い組を返す。**自己検査のために関数にしてある**
@@ -241,7 +240,7 @@ for f in NAMED_IN:
         if tok in external:
             continue
         used.add(tok)
-        if tok.startswith(EXTERNAL_PREFIX) or tok in EXTERNAL_NAMES or tok in GONE_NAMES or tok in names or tok in works_env:
+        if tok.startswith(EXTERNAL_PREFIX) or tok in EXTERNAL_NAMES or tok in GONE_NAMES or tok in names or tok in env_names:
             continue
         missing.append(f"{f.relative_to(root).as_posix()}: {tok}")
 if missing:
@@ -260,7 +259,7 @@ assert len(NAMED_IN) >= 29, f"走査対象が {len(NAMED_IN)} 件しかない（
 # ——表に「今も名指しされていて、かつ定義が無い名前」を 1 つ足せば、真の破れをそのまま
 # 恒久的に隠せる（実測）。隠す使い方を止める仕掛けではない、と読める形で書いておく。
 stale = sorted(n for n in EXTERNAL_NAMES if n not in used or n in names)
-stale += sorted(f"{n}（消した名）" for n in GONE_NAMES if n not in used or n in names or n in works_env)
+stale += sorted(f"{n}（消した名）" for n in GONE_NAMES if n not in used or n in names or n in env_names)
 # 接頭辞は面で黙らせるので、**定義が在る名前を覆っていないか**も見る。`"MATERIAL"` を足せば
 # `MATERIALS` の破れをそのまま隠せた（実測。名前の表と同じ穴が接頭辞側に残っていた）。
 stale += [p for p in EXTERNAL_PREFIX if not any(t.startswith(p) for t in used)]

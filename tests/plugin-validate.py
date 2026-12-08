@@ -33,8 +33,8 @@ for _s in (sys.stdout, sys.stderr):
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REPO = "raiki61/claude-plugins"   # README で marketplace を足す行の宛先（標準の決まり 4 の例）
-# 標準の対象から外す物（docs/standards/README.md の「対象」）。works は誰の受け持ちでもなく、直す担当がいない
-EXEMPT = {"works"}
+# 標準の対象から外す物（docs/standards/README.md の「対象」）。今は無い（最後の works は 2026-12-09 にプラグインごと消した）
+EXEMPT = set()
 # 受け入れる公式の検査の警告（path の終わり, message の頭）。version の無い plugin.json の警告は、版を commit の SHA に任せる決め
 # （docs/adr/0078-plugin-version-is-commit-sha.md の決定 1）の結果なので数えない（版を消した後の CI の run 47609325835 で赤になった）
 ACCEPTED_WARNINGS = [("plugin.json → version", "No version specified")]

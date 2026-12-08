@@ -11,7 +11,7 @@
 # 1 件でも止める線で足りる。落とした物: 関数の長さを行（50 行）で数えるのをやめ、文の数（PLR0915。pylint の既定）にした。
 # 受け持ちごとの数（--table）と基準の下げ忘れの検査も、基準が無いので持たない。
 # 試験のファイル: tests か test のフォルダの下・test_ で始まる・_test.py で終わる物（ruff.toml・.jscpd.json の同じ形の glob と揃える）。
-# jscpd の見ない所（.jscpd.json の ignore）: works/（標準の対象の外）、試験、写し（vendor/ の下。写しは正本と同じ中身なので、正本で
+# jscpd の見ない所（.jscpd.json の ignore）: 試験、写し（vendor/ の下。写しは正本と同じ中身なので、正本で
 # 1 回だけ見る）、生成した attention/workflows/（生成の元の部品を見る）。vendor/ の外に置いた写しは正本との重なりとして赤になり、
 # これが写しの置き場の決まり（docs/standards/shared-libraries.md の決まり 5）を守る唯一の検査（scripts/shared-copies.py は揃いだけを見る。
 # jscpd が見ない .md・短いファイル・上の見ない所の写しは止まらない。範囲は同じ標準の「守らせ方」）。
@@ -52,7 +52,7 @@ if ! cpd_out=$(npx -y "$JSCPD" . 2>&1); then
     rc=1
 fi
 # ファイルの行数（最後の行に改行が無くても 1 行に数える）。生成した台本は jscpd と同じく見ない
-long=$(git ls-files -z -- '*.py' '*.js' '*.mjs' '*.sh' ':!:works/' ':!:attention/workflows/' \
+long=$(git ls-files -z -- '*.py' '*.js' '*.mjs' '*.sh' ':!:attention/workflows/' \
     | xargs -0 awk -v body="$BODY_FILE_LINES" -v test="$TEST_FILE_LINES" '
         { n[FILENAME]++ }
         END {

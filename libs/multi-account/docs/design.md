@@ -35,7 +35,7 @@
 - 作業場のフォルダの信頼（`.claude.json` の hasTrustDialogAccepted を新しいアカウントへ継ぐ）。Claude Code の手元のファイルの形に縛られ、使う側がまだ 1 つ。
 - works-dispatch だけが読む口（2026-12-08、タスク a88539 で works-dispatch へ移した）: アカウントの表の `keychain_service`・`plan`・`max_open`・`token_file`（取り直しの鍵の在りかと、名指しで開いてよい会話の数。works-dispatch の `config.Account` と `config.EXTRA_KEYS` が読む）と、選べるアカウントを待つときに次に見直す時刻 `next_look`（`--move` の待ち。works-dispatch の `nodes/accounts.py`）。どのコマンドも使わない。
 - works-dispatch の言葉の付いた判断（区切りで移す `early`・会社の形の名指し `prefer`・起動できなかったアカウントの覚え `kept`・動いている会話の数え方 `is_running`）。部署・会社の形の言葉を部品に持ち込まないため、works-dispatch に残す。`rank` は動いている会話の数を引数（running）で受け取るだけにした。
-- macOS の Keychain から Claude Code の鍵を読む所。`libs/claude-auth/claude_auth.py` が正本で、このリポジトリの works/ にも写しが在り（works のコードと試験は、どの部署も触らない決まり）、移すと works の写しが割れる。部品は CLAUDE_CONFIG_DIR を替えるだけで、鍵は Claude Code 自身がそのフォルダの分を読む。
+- macOS の Keychain から Claude Code の鍵を読む所。`libs/claude-auth/claude_auth.py` が正本で、部品は CLAUDE_CONFIG_DIR を替えるだけで、鍵は Claude Code 自身がそのフォルダの分を読む。
 - gh の呼び出しのたびに鍵を差し替える gh のラッパ。gh を呼ぶたびに Python を起動すると遅いので、ラッパはシェルのままにし、OWNER → アカウントの対応表の形（1 行に「OWNER アカウント」、`#` から注記、OWNER は大文字と小文字を区別しない）を部品と共通の約束にした。部品の `read_owners` は同じ表を読む。
 
 ## 3. 境目

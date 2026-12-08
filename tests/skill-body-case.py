@@ -6,7 +6,7 @@
 
 使い方: python3 tests/skill-body-case.py <場合>
 - tree: marketplace に載る全部のプラグイン（.claude-plugin/marketplace.json の source）の skills/*/SKILL.md と commands/**/*.md を見る。
-  プラグインのルートより深い所の物（works の .shared/borrow/ に写した第三者のスキルなど）は Claude Code のスキルとして読み込まれないので見ない
+  プラグインのルートより深い所の物は Claude Code のスキルとして読み込まれないので見ない
 - arms: 下の検査の 1 つずつが、壊した例で落ち、壊していない例で通ることを見る（チェックが空振りしていないか）
 
 見ること:

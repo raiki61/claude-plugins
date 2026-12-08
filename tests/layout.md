@@ -1,15 +1,14 @@
 # ルートの tests/ と .github/ の構成図と置き場の決まり（2026-12-08）
 
-ルートの `tests/`（全部のプラグインの試験の台本。プラグインはルート直下の `gates/`・`works/`・`attention/` などのフォルダ）と `.github/`（CI）の、どのファイルが何を持つかの図と、新しいファイルを置く場所の決まり。
+ルートの `tests/`（全部のプラグインの試験の台本。プラグインはルート直下の `gates/`・`attention/` などのフォルダ）と `.github/`（CI）の、どのファイルが何を持つかの図と、新しいファイルを置く場所の決まり。
 読むのは、CI とルートの `tests/` を受け持つ担当（点検）。gates（`gates/` のプラグイン）のフックの図は [gates/docs/hooks-layout.md](../gates/docs/hooks-layout.md) に在る。
 試験はローカルで回さず、main に入った後の CI が回す（[docs/adr/0077-tests-run-only-in-ci.md](../docs/adr/0077-tests-run-only-in-ci.md)）。
 
 ## 構成図
 
-- `.github/workflows/test.yml`: main への push で回る CI の本体。job は 5 つ。
+- `.github/workflows/test.yml`: main への push で回る CI の本体。job は 4 つ。
   - `test`: OS ごとに `tests/run.sh` を回す。
   - `pytest`: `tests/py` を回す。
-  - `works`: works の試験を組に分けて回す。
   - `validate`: 版を固定した Claude Code で、配る形を `tests/plugin-validate.py` で見る。
   - `dep-names`: 依存先の名前を照合する。
 - `.github/workflows/claude-latest.yml`: 週 1 回、最新の Claude Code と依存先の今の main で同じ検査を回す。赤でも main は止めない。

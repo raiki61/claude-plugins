@@ -9,7 +9,7 @@ works-dispatch の `dispatch/` の下の、どのファイルが何を持ち、�
 import の向きは上から下だけで、tach が見る（段 N のモジュールは、段 N より下のモジュールだけを import する。循環は禁止）。
 
 ```
-入口（フックとコマンド）  dispatch.py  *_hook.py  orders.py(Stop)  limits_entry.py  mcp_stdio.py
+入口（フックとコマンド）  dispatch.py  *_hook.py  orders.py(Stop)  limits_entry.py  mcp_stdio.py  arsenal.py
    │
    ▼
 流れ（入口から分けた、コマンドごとの回）  landing  deliver 系  move  reorg ...      待ち受けの部品  wake_*
@@ -54,6 +54,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `shape_hook.py` — Stop のフック（裏で走る）。会社の形が替わっていたら、その会社の部署の属性と herdr の表示を揃え直す。
 - `limits_entry.py` — herdr のタブバーが呼ぶ、版に依らない入口。今入っている版の `limits.py` を起動する。
 - `mcp_stdio.py` — MCP の stdio のサーバー（`dispatch.py --mcp`）。
+- `arsenal.py` — スキル arsenal が打つ入口。arsenal（Archon の上で AI のワークフローを動かす別のリポジトリ）の起動スクリプトを、会話の口で認証を足した子として起動する（置き場の探し方は同じファイルの頭）。
 
 ### 流れ（入口から分けた、コマンドごとの回）
 
@@ -195,7 +196,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 - `ports.py` — 移り変わりの激しい外のツールの口を、どのツールが受け持つかを決める 1 か所（`term` は今 herdr、`chat` は今 Claude Code）。
 - `herdr.py` — herdr への口。
-- `claudex.py` — Claude Code への口。裏の会話の一覧・起動のコマンドと環境変数の名前・止める（stop）と消す（rm）・会話の画面の入力フィールドの読み方・フックの入出力の形。次の 3 本に分けた残り。
+- `claudex.py` — Claude Code への口。裏の会話の一覧・起動のコマンドと環境変数の名前・止める（stop）と消す（rm）・入れたプラグインの置き場（`plugin_paths`）・子に足す認証（`auth_env`）・会話の画面の入力フィールドの読み方・フックの入出力の形。次の 3 本に分けた残り。
 - `claudex_talk.py` — アカウントの設定のフォルダの決め方と、その中の会話の記録（transcript）の読み方（最後の答え・出来事・裏で動く処理の数）。読むだけで、何も書かない。`ports.chat_talk`。
 - `claudex_proc.py` — 会話の処理（Claude Code のプロセス）を `ps` で読む（親をたどる・動いているか・一時停止か・起きた時刻・裏の Bash の数）。`ports.chat_proc`。
 - `claudex_trust.py` — フォルダの信頼の印（`.claude.json` の `projects`）を読む・付ける。元の clone の信頼を作業場へ引き継ぐ。`ports.chat_trust`。

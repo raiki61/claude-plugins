@@ -723,7 +723,7 @@ expect_output 1 "残る阻害要因は保留の問いに帰属するものだけ
     "$PY_BIN" "$RECORD" "$WORK/q-depends"
 expect_output 1 "前提不成立が確定（escalate）" "premise の escalate は他の阻害の帰属を問わず「聞く時」" \
     "$PY_BIN" "$RECORD" "$WORK/q-premise-escalate"
-# --json は止める訳を ASCII のキーで出す（プログラムの読み手〔works の写しの engine など〕は文言でなくこのキーで周の分岐を決める）
+# --json は止める訳を ASCII のキーで出す（プログラムの読み手は文言でなくこのキーで周の分岐を決める）
 expect_output 1 '"exit": 1, "stop": "premise_escalate", "text": ' "--json は前提不成立の確定を stop のキーで出す" \
     "$PY_BIN" "$RECORD" --json "$WORK/q-premise-escalate"
 expect_output 1 '"exit": 1, "stop": "work_exhausted", "text": ' "--json は答え無しに進める仕事が無いことを stop のキーで出す" \

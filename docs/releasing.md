@@ -12,8 +12,8 @@
 
 どの plugin の置き場も、`.claude-plugin/marketplace.json` の `plugins[]` の `source` が指す plugin のルートから決まる（一覧の正本はこの 1 か所で、ここに plugin ごとの表は写さない）。どの plugin も自分のフォルダをルートに持ち、リポジトリのルートを `source` にしない（ルートを配ると、キャッシュに写るのがリポジトリの木の全部になる。`tests/run.sh` が赤にする）。
 
-- plugin の版: 書かない。`<根>/.claude-plugin/plugin.json` にも、marketplace.json の `plugins[]` の項目にも `metadata` にも `version` を置かない。この 3 か所のどこにも無いとき、Claude Code は版を commit の SHA の頭 12 字にし、利用者のローカルの置き場のフォルダ（`~/.claude/plugins/cache/<marketplace>/<plugin>/<版>/`）の名前も同じ 12 字にする（[公式の文書「How Claude Code computes the version」](https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version)）。`version` を書くと、その値を変えない限り更新が届かなくなるので、`tests/run.sh` が赤にする。例外は works で、`version` を残している（誰の受け持ちでもなく、どの部署も触らないため。ADR 0078 の決定 7）。
-- 変更の記録: 置かない。commit の本文が正本（[ADR 0079](adr/0079-no-changelog-commit-messages-are-the-record.md)）。例外の works だけは `works/CHANGELOG.md` を残している（ADR 0079 の決定 3）。
+- plugin の版: 書かない。`<根>/.claude-plugin/plugin.json` にも、marketplace.json の `plugins[]` の項目にも `metadata` にも `version` を置かない。この 3 か所のどこにも無いとき、Claude Code は版を commit の SHA の頭 12 字にし、利用者のローカルの置き場のフォルダ（`~/.claude/plugins/cache/<marketplace>/<plugin>/<版>/`）の名前も同じ 12 字にする（[公式の文書「How Claude Code computes the version」](https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version)）。`version` を書くと、その値を変えない限り更新が届かなくなるので、`tests/run.sh` が赤にする。
+- 変更の記録: 置かない。commit の本文が正本（[ADR 0079](adr/0079-no-changelog-commit-messages-are-the-record.md)）。
 
 ## 作業ブランチで
 

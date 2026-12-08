@@ -4,7 +4,7 @@
 読むのは、プラグインの Python とシェルの部品を書く・直す各担当と、ライブラリの正本を預かる担当（仕組み）。新しく書く物は今日からこの標準に合わせ、今ある物は [README](README.md) の台帳の 11 回目のタスクで各担当が合わせる。
 棚卸しの結果・比べた既製品・移す順は[設計の文書](../specs/2026-12-08-shared-libraries-design.md)に在る。今壊れている物は無い。今の写しは全部 `scripts/shared-copies.py` が揃いを見ているので、下の決まりは置き場と口と向きを揃えるための物。
 
-対象は [README](README.md) の「対象」の 5 つのプラグイン（attention・convergence-loops・gates・tiers・works-dispatch）と rent-or-buy、ライブラリの正本の置き場 `libs/`、ルートの `scripts/`。works は外す（ルートの CLAUDE.md の「試験」で、どの部署も触らない）。
+対象は [README](README.md) の「対象」の 5 つのプラグイン（attention・convergence-loops・gates・tiers・works-dispatch）と rent-or-buy、ライブラリの正本の置き場 `libs/`、ルートの `scripts/`。
 
 この文書で使う語:
 
@@ -38,7 +38,7 @@
 ## 守らせ方
 
 - 決まり 6 の揃い: `scripts/shared-copies.py`（軽い検査 `bash scripts/light-check.sh` と CI）。
-- 決まり 5 の置き場: 汚れの照合の jscpd（`scripts/code-dirt.sh` と `.jscpd.json`。軽い検査と CI）。jscpd は `vendor/` の下だけを見ないので、`vendor/` の外に置いた写しは正本との重なりとして赤になる。jscpd が見ない物は止まらない: 中身が説明の文だけの短いファイル（パッケージの `__init__.py` など。jscpd の線の 50 トークン・5 行に届かない。同じフォルダのほかの写しが止まる）、`.md` の写し（jscpd は Python・JavaScript・シェルだけを見る。役の定義の写しは Claude Code が読む `agents/` に置くので、もともと `vendor/` に置けない）、jscpd が見ない `works/` と試験のフォルダの下の写し。前は `scripts/shared-copies.py` が置き場も見ていたが、同じことを 2 つの検査で見ていたので外した（タスク f93062）。
+- 決まり 5 の置き場: 汚れの照合の jscpd（`scripts/code-dirt.sh` と `.jscpd.json`。軽い検査と CI）。jscpd は `vendor/` の下だけを見ないので、`vendor/` の外に置いた写しは正本との重なりとして赤になる。jscpd が見ない物は止まらない: 中身が説明の文だけの短いファイル（パッケージの `__init__.py` など。jscpd の線の 50 トークン・5 行に届かない。同じフォルダのほかの写しが止まる）、`.md` の写し（jscpd は Python・JavaScript・シェルだけを見る。役の定義の写しは Claude Code が読む `agents/` に置くので、もともと `vendor/` に置けない）、jscpd が見ない試験のフォルダの下の写し。前は `scripts/shared-copies.py` が置き場も見ていたが、同じことを 2 つの検査で見ていたので外した（タスク f93062）。
 - 決まり 5 のパッケージの全部のファイルを写すこと: 機械では先回りして見ない。使う側が 1 つのパッケージなら、欠けた写しの正本は写し先の無い組として `scripts/shared-copies.py` が赤にする。使う側が 2 つ以上のパッケージ（今は multi_account_lib を works-dispatch と gates が写す）の欠けは、欠けたモジュールを読む import が CI の試験で落ちる。どこからも読まれないモジュールの欠けは動きを壊さないので、見直しの役が見る（タスク f93062 で、`scripts/shared-copies.py` のパッケージの欠けの項目を外した）。
 - 決まり 3 と 7: 使う側の `tach.toml`（CI と軽い検査の `tach check`）。ライブラリが使う側やほかのライブラリを読むと、`depends_on = []` の置き場からの向きとして赤になる。
 - 決まり 4: 機械では守らせない。Tach の公開の口の検査（[Tach の interfaces](https://docs.gauge.sh/usage/interfaces)）は import の文だけを見るが、使う側の多くはモジュールを import して `claude_auth.config_dir` のように属性で読むので、検査が素通りする。見直しの役が見る。

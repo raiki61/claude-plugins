@@ -4,7 +4,7 @@
 読むのは、プラグインの Python を書く・直す各担当。新しく書く物は今日からこの標準に合わせ、今ある物は [README](README.md) の台帳の 10 回目のタスクで各担当が合わせる。
 測った数・根本の原因・順は[設計の文書](../specs/2026-12-06-parts-and-boundaries-design.md)に在る。今壊れている物は無い。下の例は、直すときに触る所と壊れる所が大きくなる余地。
 
-対象は [README](README.md) の「対象」の 5 つのプラグイン（attention・convergence-loops・gates・tiers・works-dispatch）と rent-or-buy。works は外す（ルートの CLAUDE.md の「試験」で、どの部署も触らない）。
+対象は [README](README.md) の「対象」の 5 つのプラグイン（attention・convergence-loops・gates・tiers・works-dispatch）と rent-or-buy。
 
 この文書で使う語:
 

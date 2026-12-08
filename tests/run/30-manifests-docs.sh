@@ -20,11 +20,10 @@ assert sorted(rows) == sorted(names), f"README の表 {sorted(rows)} と marketp
 assert count and int(count.group(1)) == len(names), f"README の本数 {count and count.group(1)} と marketplace.json の {len(names)} 本が違う"
 print("README_PLUGINS_OK", len(names))
 PY
-# 依存と借り物は、リポジトリの実物で照合する。coldwrite を退かせた周（0.2.0 でフックを外した）に、works の依存と借りる一覧
-# （borrow.json。PreToolUse:Write のフックを名指していた）が残り、works の実行が AI を起動する前の確かめで止まった。works の試験は
-# 偽のプラグインで回るので見えず、CI は緑だった（実測 2026-10-15）
-expect_output 0 "DEPS_REAL_OK" "raiki61 の依存は中身の在るプラグインを指し、works が借りる名前（hook・agent）はリポジトリの実物に在り、依存と一致する" "$PY_BIN" - "$ROOT" <<'PY'
-import importlib.util, json, sys, pathlib
+# 依存は、リポジトリの実物で照合する。coldwrite を退かせた周（0.2.0 でフックを外した）に、退いたプラグインを指す依存が残り、
+# 使う側の実行が AI を起動する前の確かめで止まった（実測 2026-10-15）
+expect_output 0 "DEPS_REAL_OK" "raiki61 の依存は中身の在るプラグインを指す" "$PY_BIN" - "$ROOT" <<'PY'
+import json, sys, pathlib
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
@@ -48,19 +47,8 @@ for name in src:
             bad.append(f"{name} の依存 {dep['name']} が marketplace.json に無い")
         elif hollow(src[dep["name"]]):
             bad.append(f"{name} の依存 {dep['name']} は中身の無いプラグイン（退いた版）")
-spec = importlib.util.spec_from_file_location("toolset", root/"works/dev/toolset.py")
-toolset = importlib.util.module_from_spec(spec); spec.loader.exec_module(toolset)
-borrow = toolset.load_borrow(root/"works")
-plugins = {n: i for n, i in borrow.items() if i["kind"] == "plugin"}
-deps = {d["name"] for d in plugin("works").get("dependencies") or []}
-if set(plugins) != deps:
-    bad.append(f"works の借りる plugin {sorted(plugins)} と依存 {sorted(deps)} が違う")
-for n, item in sorted(plugins.items()):
-    if item["marketplace"] == mk["name"]:
-        missing = toolset._missing_names(n, item, src[n]) if n in src else [f"marketplace.json に {n} が無い"]
-        bad += [f"works が借りる {n} に {m} が無い" for m in missing]
 assert not bad, "\n".join(bad)
-print("DEPS_REAL_OK", len(plugins))
+print("DEPS_REAL_OK", len(src))
 PY
 expect_exit 0 "marketplace.json / plugin.json が必須のフィールドを持つ" "$PY_BIN" - "$ROOT" <<'PY'
 import json, re, sys, pathlib
@@ -81,19 +69,16 @@ pl = json.loads((root/"convergence-loops/.claude-plugin/plugin.json").read_text(
 
 # **配る plugin は版の番号を書かない。** 版は commit の SHA に任せる（docs/adr/0078-plugin-version-is-commit-sha.md）。plugin.json の
 # version とマーケットの項目の version は SHA より先に効くので、書いたまま中身だけ変えると、版を上げ忘れた回に利用者のマシンが古いまま残る
-# （https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version ）。works だけは自分の出荷の決まり
-# （works/CLAUDE.md）で版を持つので外す
+# （https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version ）
 import re as _re
-_VERSIONED_OK = {"works"}
 def _bad_version(name, d):
     """plugin name の宣言 d（plugin.json かマーケットの項目）が版の番号を書いている理由（無ければ None）。**チェックの射程を標本で示す**ためにここに切り出す。"""
-    if name not in _VERSIONED_OK and "version" in d:
+    if "version" in d:
         return f"version を書いている: {d['version']!r}（版は commit の SHA に任せる。消す）"
     return None
 # **チェックそのものを標本で測る**（違反が今 0 件でも、チェックが生きていることを毎回踏む）
 assert _bad_version("a", {"version": "0.1.0"}) and _bad_version("a", {"version": ""}), "版のチェックが、書いた version を拾えていない"
-assert _bad_version("a", {}) is None and _bad_version("works", {"version": "0.10.1"}) is None, \
-    "版のチェックが、version の無い宣言か、外した works まで拾っている"
+assert _bad_version("a", {}) is None, "版のチェックが、version の無い宣言まで拾っている"
 # **配る plugin の一覧は marketplace.json の plugins[] から導く。** glob の列挙も残し、一覧に無い置き場も照合する。
 _dist = {}
 for p in mk["plugins"]:

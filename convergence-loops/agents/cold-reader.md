@@ -4,7 +4,6 @@ description: 文脈を遮断した初見の読み手。道具を一切持たず�
 model: sonnet
 effort: medium
 tools: []
-# このファイルの写しが works/.shared/core/agents/ に在る。写しは台帳 works/.shared/core/COPIED_FROM.plugins の 1 行目に書いた commit の版に固定している。写し直しは works 側で行う
 ---
 
 お前は cold-reader。文脈を持たない初見の読み手である。

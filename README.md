@@ -10,14 +10,13 @@ This README and each plugin's README are in English. Everything else in the repo
 
 ## Plugins
 
-This marketplace ships 7 plugins. Install only the ones you need. If you are not sure where to start, try convergence-loops: besides Claude Code it needs only git, Python 3.12 or later, and bash (no tool from the [tool tiers](#tool-tiers) below), and `/review-loop` reviews and fixes your latest code change.
+This marketplace ships 6 plugins. Install only the ones you need. If you are not sure where to start, try convergence-loops: besides Claude Code it needs only git, Python 3.12 or later, and bash (no tool from the [tool tiers](#tool-tiers) below), and `/review-loop` reviews and fixes your latest code change.
 
 | Plugin | What it does | Docs |
 |---|---|---|
 | **convergence-loops** | Repeats a review, research, diagnosis, or first-read check of a document, each round with a fresh reviewer, until no new problems turn up | [README](convergence-loops/README.md) |
 | **gates** | Hooks that block a GitHub post until a reader with no context (an AI subagent) can follow it, and report on documents you write | [README](gates/README.md) |
 | **attention** | Shows which of your open pull requests and issues is waiting for you, and where you left off | [README](attention/README.md) |
-| **works** | Sends a fix request for your repository to darkfactory, a multi-step AI workflow that runs on Archon | [README](works/README.md) |
 | **works-dispatch** | Opens a Claude Code session in its own workspace for each task, hands it the request, and has it return a summary | [README](works-dispatch/README.md) |
 | **tiers** | Checks that the external tools a plugin needs are in place | [README](tiers/README.md) |
 | **rent-or-buy** | Decides by calculation alone between paying a little each time and paying once, for example when to stop sending keepalive requests or when to compact a conversation | [README](rent-or-buy/README.md) |
@@ -50,7 +49,7 @@ Some plugins need external tools besides Claude Code. The tools are grouped into
 - Tier 2: [herdr](https://herdr.dev), installed and running. herdr splits the terminal into one workspace per task and lets a program type into the Claude Code session in each one. If you start Claude Code for different accounts with different commands, each of those commands must also be found by your shell.
 - Tier 3: Archon, a tool that runs a workflow of AI steps in order.
 
-A plugin's README lists what it needs under the heading 「要る物」 ("Requirements"). Of these, works-dispatch needs tier 2 and works needs Archon. To check whether the tools are in place, install tiers and run `/tiers:check` inside Claude Code. It only reports what is missing and how to install it; it installs nothing.
+A plugin's README lists what it needs under the heading 「要る物」 ("Requirements"). Of these, works-dispatch needs tier 2. To check whether the tools are in place, install tiers and run `/tiers:check` inside Claude Code. It only reports what is missing and how to install it; it installs nothing.
 
 ## Contributing
 

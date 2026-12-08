@@ -26,7 +26,6 @@ attention と works-dispatch/dispatch/vendor の写し 7 組が組ごと印を�
 - パッケージの写しに欠けが無いこと: 使う側が 1 つのパッケージなら、欠けた写しの正本は写し先の無い組として下の検査で赤になる。
   使う側が 2 つ以上のパッケージ（今は multi_account_lib を works-dispatch と gates が写す）の欠けは、欠けたモジュールを読む import が
   CI の試験で落ちる。どこからも読まれないモジュールの欠けは動きを壊さないので、機械では見ない（見直しの役が見る）。
-- works の台帳（works/.shared/core の COPIED_FROM*）が commit を固めて見る写しに印を付けると、works の試験が CI で赤になる。
 
 使い方:
     python3 scripts/shared-copies.py                     # 確かめる(tests/run.sh がこれを呼ぶ)
