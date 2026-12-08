@@ -178,11 +178,7 @@ def command_start(tokens, feeders=False, skipped=None):
         if ENV_PREFIX_RE.match(tok):
             i += 1
             continue
-        # 前置(env・sudo など)の後ろの、引用の外の置換だけの語は、代入と同じに越える(どの呼び元でも。`env $(cat .env | xargs) find /`
-        # の find を探しのゲートが見る)。前は置換を語に留めた後、その語をコマンド名と読み、後ろのコマンドを見ずに通していた
-        if (skipped is not None and expansion_only(tok)) or (wrapper and getattr(tok, "subs", ()) and getattr(tok, "rest", None) == ""):
-            if skipped is not None:
-                skipped.append(i)
+        if _passes_expansion(tok, i, wrapper, skipped):
             i += 1
             continue
         base = re.split(r"[\\/]", tok)[-1]
@@ -192,6 +188,17 @@ def command_start(tokens, feeders=False, skipped=None):
             continue
         return i
     return i
+
+
+def _passes_expansion(tok, i, wrapper, skipped):
+    """command_start が、i の語 tok を展開だけの語として越えるか。越える語は、skipped が list ならその位置を skipped に積む。"""
+    # 前置(env・sudo など)の後ろの、引用の外の置換だけの語は、代入と同じに越える(どの呼び元でも。`env $(cat .env | xargs) find /`
+    # の find を探しのゲートが見る)。前は置換を語に留めた後、その語をコマンド名と読み、後ろのコマンドを見ずに通していた
+    if (skipped is not None and expansion_only(tok)) or (wrapper and getattr(tok, "subs", ()) and getattr(tok, "rest", None) == ""):
+        if skipped is not None:
+            skipped.append(i)
+        return True
+    return False
 
 
 def _opaque_heads(tokens, skipped):
@@ -258,27 +265,34 @@ def replace_string(name, words):
                 found.append((val if eq else "{}", False))
             k += 2 if t in opts else 1
             continue
-        for j in range(1, len(t)):
-            ch, rest = t[j], t[j + 1:]
-            seen.append("-" + ch)
-            if ch == "i":
-                found.append((rest or "{}", False))
-                break
-            if ch == "I" or (ch == "J" and name == "xargs"):
-                found.append((rest or (words[k + 1] if k + 1 < len(words) else ""), ch == "J"))
-                k += 0 if rest else 1
-                break
-            if "-" + ch in optional:
-                break
-            if "-" + ch in opts:
-                k += 0 if rest else 1
-                break
+        k = _short_flags(name, words, k, t, opts, optional, found, seen)
         k += 1
     if not found:
         return None, False, k
     loose = (name == "xargs" and any(o in seen for o in ("-n", "-L", "-l", "--max-args", "--max-lines"))
              or name == "parallel" and any(o not in FED_PLAIN_PARALLEL for o in seen))
     return found[-1][0], found[-1][1] or len(found) > 1 or loose, k
+
+
+def _short_flags(name, words, k, t, opts, optional, found, seen):
+    """replace_string の、k 番目の語 t(1 つの - で始まる短い旗の束)を 1 字ずつ読む。旗を seen に、印を found に積み、値を次の語に
+    取ったならその語の位置(でなければ k)を返す。"""
+    for j in range(1, len(t)):
+        ch, rest = t[j], t[j + 1:]
+        seen.append("-" + ch)
+        if ch == "i":
+            found.append((rest or "{}", False))
+            break
+        if ch == "I" or (ch == "J" and name == "xargs"):
+            found.append((rest or (words[k + 1] if k + 1 < len(words) else ""), ch == "J"))
+            k += 0 if rest else 1
+            break
+        if "-" + ch in optional:
+            break
+        if "-" + ch in opts:
+            k += 0 if rest else 1
+            break
+    return k
 
 
 def _gh_call(tokens, i):

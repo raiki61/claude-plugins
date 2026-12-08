@@ -35,27 +35,9 @@ def _ansi_c(text, i):
             got = c.encode("utf-8", "surrogatepass")
             j += 1
         else:
-            e, j = text[j + 1], j + 2
-            if e in _ANSI_C_SIMPLE:
-                got = _ANSI_C_SIMPLE[e]
-            elif e in "01234567":
-                m = _OCT_RE.match(text, j)
-                got, j = bytes([int(e + m.group(0), 8) & 0xFF]), m.end()
-            elif e in "xuU":
-                m = _HEX_RES[e].match(text, j)
-                if m is None:
-                    got = ("\\" + e).encode("utf-8")
-                elif e == "x":
-                    got, j = bytes([int(m.group(0), 16)]), m.end()
-                else:
-                    point, j = int(m.group(0), 16), m.end()
-                    if point > 0x10FFFF or 0xD800 <= point <= 0xDFFF:
-                        return "'%s'" % ANSI_C_MARK, _ansi_c_end(text, j)
-                    got = chr(point).encode("utf-8")
-            elif e == "c":
+            got, j = _ansi_c_escape(text, j)
+            if got is None:
                 return "'%s'" % ANSI_C_MARK, _ansi_c_end(text, j)
-            else:
-                got = ("\\" + e).encode("utf-8", "surrogatepass")
         if b"\0" in got:
             cut = True
         if not cut:
@@ -67,6 +49,33 @@ def _ansi_c(text, i):
     except UnicodeDecodeError:
         return "'%s'" % ANSI_C_MARK, j + 1
     return "'%s'" % decoded.replace("'", "'\\''"), j + 1
+
+
+def _ansi_c_escape(text, j):
+    r"""_ansi_c の、$'…' の中の位置 j の \ で始まる書き方 1 つの読み → (開いた bytes, 次に読む位置)。読めない書き方(\c・字の番号の
+    外の \u)なら bytes を None にする(_ansi_c が ANSI_C_MARK を置く)。"""
+    e, j = text[j + 1], j + 2
+    if e in _ANSI_C_SIMPLE:
+        got = _ANSI_C_SIMPLE[e]
+    elif e in "01234567":
+        m = _OCT_RE.match(text, j)
+        got, j = bytes([int(e + m.group(0), 8) & 0xFF]), m.end()
+    elif e in "xuU":
+        m = _HEX_RES[e].match(text, j)
+        if m is None:
+            got = ("\\" + e).encode("utf-8")
+        elif e == "x":
+            got, j = bytes([int(m.group(0), 16)]), m.end()
+        else:
+            point, j = int(m.group(0), 16), m.end()
+            if point > 0x10FFFF or 0xD800 <= point <= 0xDFFF:
+                return None, j
+            got = chr(point).encode("utf-8")
+    elif e == "c":
+        return None, j
+    else:
+        got = ("\\" + e).encode("utf-8", "surrogatepass")
+    return got, j
 
 
 def _ansi_c_end(text, j):
@@ -145,40 +154,63 @@ def _line_runs_on(rest):
             i += 2
             continue
         if top == '"':
-            if c == '"':
-                stack.pop()
-            elif c == "`":
-                stack.append("`")
-            elif rest.startswith(("$(", "${"), i):
-                i = push_open(rest, i, stack)
-            i += 1
+            i = _runs_on_quoted(rest, i, c, stack)
             continue
-        if c == "`" and top == "`":
-            stack.pop()
-        elif rest.startswith("$'", i):
-            j = i + 2
-            while j < n and rest[j] != "'":
-                j += 2 if rest[j] == "\\" else 1
-            if j >= n:
-                return True
-            i = j
-        elif c == "'":
-            j = rest.find("'", i + 1)
-            if j < 0:
-                return True
-            i = j
-        elif c in '"`':
-            stack.append(c)
-        elif rest.startswith(("$(", "${"), i):
-            i = push_open(rest, i, stack)
-        elif c == "(" and top == ")":
-            stack.append(")")
-        elif c in ")}" and c == top:
-            stack.pop()
-        elif c == "#" and i - 1 != escaped and (i == 0 or rest[i - 1] in " \t;&|"):
-            return bool(stack)
+        i, verdict = _runs_on_code(rest, i, c, top, stack, escaped)
+        if verdict is not None:
+            return verdict
         i += 1
     return bool(stack)
+
+
+def _runs_on_quoted(rest, i, c, stack):
+    """_line_runs_on の、二重引用の段の中の字 c(位置 i)の読み。閉じの " で段を下ろし、` と $( ・ ${ で段を積む。次に読む位置を返す。"""
+    if c == '"':
+        stack.pop()
+    elif c == "`":
+        stack.append("`")
+    elif rest.startswith(("$(", "${"), i):
+        i = push_open(rest, i, stack)
+    i += 1
+    return i
+
+
+def _runs_on_code(rest, i, c, top, stack, escaped):
+    """_line_runs_on の、二重引用の外の字 c(位置 i)の読み → (読んだ最後の字の位置, 答え)。答えが None でなければ、_line_runs_on は
+    それを返す(閉じない単一引用・$'…' なら真、注釈の頭なら段が残るか)。escaped は直前に \\ で引用した字の位置。"""
+    if c == "`" and top == "`":
+        stack.pop()
+    elif rest.startswith("$'", i) or c == "'":
+        i = _single_quote_close(rest, i)
+        if i is None:
+            return None, True
+    elif c in '"`':
+        stack.append(c)
+    elif rest.startswith(("$(", "${"), i):
+        i = push_open(rest, i, stack)
+    elif c == "(" and top == ")":
+        stack.append(")")
+    elif c in ")}" and c == top:
+        stack.pop()
+    elif c == "#" and i - 1 != escaped and (i == 0 or rest[i - 1] in " \t;&|"):
+        return i, bool(stack)
+    return i, None
+
+
+def _single_quote_close(rest, i):
+    """i で始まる $'…'(中は \\ が次の字を引用する)か '…' の、閉じの ' の位置。閉じなければ None。"""
+    n = len(rest)
+    if rest.startswith("$'", i):
+        j = i + 2
+        while j < n and rest[j] != "'":
+            j += 2 if rest[j] == "\\" else 1
+        if j >= n:
+            return None
+        return j
+    j = rest.find("'", i + 1)
+    if j < 0:
+        return None
+    return j
 
 
 def shield_heredocs(command):
@@ -331,22 +363,12 @@ class _Shield:
         text = self.text
         if c == "\\":
             i = self._on_backslash(i)
-        elif c == "'":
-            j = text.find("'", i + 1)
-            i = len(text) if j < 0 else j + 1
-        elif c == '"':
-            self.stack.append(['"', 0])
-            i += 1
-        elif c == "`":
-            self._open_tick(i)
-            i += 1
+        elif c in ("'", '"', "`"):
+            i = self._on_quote(i, c)
         elif c == "$":
             i = self._on_dollar(i)
         elif c == "(":
-            if top[0] == "(":
-                top[1] += 1
-            _open_paren(text, i, self.parens)
-            i += 1
+            i = self._on_open_paren(i, top)
         elif c == ")":
             i = self._on_close_paren(i, top)
         elif c in ("case", "esac"):
@@ -360,6 +382,29 @@ class _Shield:
             i = self._on_heredoc(i, top)
         else:
             i += 1
+        return i
+
+    def _on_quote(self, i, c):
+        """引用の外の '・"・`。'…' は閉じの次まで飛ばし、" と ` は段を開く。"""
+        text = self.text
+        if c == "'":
+            j = text.find("'", i + 1)
+            i = len(text) if j < 0 else j + 1
+        elif c == '"':
+            self.stack.append(['"', 0])
+            i += 1
+        elif c == "`":
+            self._open_tick(i)
+            i += 1
+        return i
+
+    def _on_open_paren(self, i, top):
+        """(。$( の段なら開いた括弧の数を足し、引用の外の ( の積みに載せる。"""
+        text = self.text
+        if top[0] == "(":
+            top[1] += 1
+        _open_paren(text, i, self.parens)
+        i += 1
         return i
 
     def _on_backslash(self, i):

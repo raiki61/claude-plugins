@@ -73,10 +73,8 @@ def _quote_in_substitution(norm, spots, in_dq):
     $( と ${ の中は、開く字と閉じる字を数えて閉じる所までとする(\\ も引用も見ない。閉じなければ終わりまで)。前は $( ごとに
     閉じる所まで読み直していたので、閉じない $( が並ぶと長さの 2 乗の時間がかかった(`$(:\\()` を並べた 24KB で 2 秒、
     100KB で 40 秒。フックの時間切れを過ぎると止めずに通る)。今は括弧の種類ごとに 1 度だけ読み、開いた位置を積んで閉じる所と組にする。"""
-    ticks = [i for i in spots if norm[i] == "`"]
-    for a, b in zip(ticks[::2], ticks[1::2] + [len(norm)]):
-        if "'" in norm[a + 1:b] or '"' in norm[a + 1:b]:
-            return True
+    if _quote_in_ticks(norm, spots):
+        return True
     heads = {i + 1 for i in spots if i in in_dq and norm[i + 1:i + 2] in ("(", "{")}
     if not heads:
         return False
@@ -84,17 +82,34 @@ def _quote_in_substitution(norm, spots, in_dq):
     if not quotes:
         return False
     for opener, closer in (("(", ")"), ("{", "}")):
-        opened, end = [], len(norm)
-        for m in re.finditer(re.escape(opener) + "|" + re.escape(closer), norm):
-            k = m.start()
-            if norm[k] == opener:
-                opened.append(k)
-            elif opened:
-                head = opened.pop()
-                if head in heads and _any_between(quotes, head, k):
-                    return True
-        if any(head in heads and _any_between(quotes, head, end) for head in opened):
+        if _quote_in_pairs(norm, opener, closer, heads, quotes):
             return True
+    return False
+
+
+def _quote_in_ticks(norm, spots):
+    """_quote_in_substitution の、展開される `…`(spots の ` を前から 2 つずつ組にした間。閉じなければ終わりまで)の中に引用符が在るか。"""
+    ticks = [i for i in spots if norm[i] == "`"]
+    for a, b in zip(ticks[::2], ticks[1::2] + [len(norm)]):
+        if "'" in norm[a + 1:b] or '"' in norm[a + 1:b]:
+            return True
+    return False
+
+
+def _quote_in_pairs(norm, opener, closer, heads, quotes):
+    """_quote_in_substitution の、1 種類の括弧(opener と closer)の読み。heads の位置で開いた括弧から、組になる閉じ(閉じなければ
+    終わり)までの間に、引用符の位置(quotes。並べた物)が在るか。"""
+    opened, end = [], len(norm)
+    for m in re.finditer(re.escape(opener) + "|" + re.escape(closer), norm):
+        k = m.start()
+        if norm[k] == opener:
+            opened.append(k)
+        elif opened:
+            head = opened.pop()
+            if head in heads and _any_between(quotes, head, k):
+                return True
+    if any(head in heads and _any_between(quotes, head, end) for head in opened):
+        return True
     return False
 
 
@@ -175,23 +190,26 @@ def _quoted_parens(text):
     while i < len(text):
         c = text[i]
         if quote == "'":
-            if c == "'":
-                quote = None
-            elif c in "()":
-                out.append(i)
+            quote = _paren_in_quote(c, i, quote, out)
         elif c == "\\":
             if text[i + 1:i + 2] in ("(", ")"):
                 out.append(i + 1)
             i += 1
         elif quote == '"':
-            if c == '"':
-                quote = None
-            elif c in "()":
-                out.append(i)
+            quote = _paren_in_quote(c, i, quote, out)
         elif c in "'\"":
             quote = c
         i += 1
     return out
+
+
+def _paren_in_quote(c, i, quote, out):
+    """_quoted_parens の、引用 quote(' か ")の中の字 c(位置 i)の読み。( ) なら位置を out に積む。後ろの引用の状態(閉じれば None)を返す。"""
+    if c == quote:
+        return None
+    if c in "()":
+        out.append(i)
+    return quote
 
 
 def _mark_quoted_ops(text, tokens):
@@ -288,14 +306,7 @@ def split_commands(tokens):
         tok = tokens[i]
         if tok and all(c in OP_CHARS for c in tok):
             if tok in REDIRECT_OPS:
-                # 2>&1 の 2 のような先行 fd 番号はリダイレクトの一部で、引数ではない
-                if cur and cur[-1].isdigit():
-                    cur.pop()
-                redirects.append((tok, tokens[i + 1] if i + 1 < len(tokens) else ""))
-                # 行き先のプロセス置換(`< <(…)`・`> >(…)`)は、ふつう tokenize が 1 語に留める(中は analyze が別に読む)。閉じる所を
-                # 言い切れずに shlex が `<(` を区切りに割ったときは、演算子だけを読み飛ばし、`(` をサブシェルの開きに数える。
-                # 前は `<(` ごと読み飛ばして中の語を外のコマンドの引数にし、`cat < <(gh pr comment 1 --body-file x.md)` の gh を見落とした
-                i += 1 if procsub_split(tokens[i + 1:i + 2]) else 2
+                i = _take_redirect(tokens, i, tok, cur, redirects)
                 continue
             # ; | & && || 改行 () は単純コマンドの区切り。shlex は続いた区切りを 1 語にする(`);`)ので演算子に割る
             if cur:
@@ -325,6 +336,20 @@ def split_commands(tokens):
     if cur:
         cmds.append(Simple(cur, redirects, ops, cmd_depth))
     return cmds
+
+
+def _take_redirect(tokens, i, tok, cur, redirects):
+    """split_commands の、i のリダイレクトの演算子 tok の読み。行き先と組にして redirects に積み(先行の fd 番号は cur から外す)、
+    次に読む位置を返す。"""
+    # 2>&1 の 2 のような先行 fd 番号はリダイレクトの一部で、引数ではない
+    if cur and cur[-1].isdigit():
+        cur.pop()
+    redirects.append((tok, tokens[i + 1] if i + 1 < len(tokens) else ""))
+    # 行き先のプロセス置換(`< <(…)`・`> >(…)`)は、ふつう tokenize が 1 語に留める(中は analyze が別に読む)。閉じる所を
+    # 言い切れずに shlex が `<(` を区切りに割ったときは、演算子だけを読み飛ばし、`(` をサブシェルの開きに数える。
+    # 前は `<(` ごと読み飛ばして中の語を外のコマンドの引数にし、`cat < <(gh pr comment 1 --body-file x.md)` の gh を見落とした
+    i += 1 if procsub_split(tokens[i + 1:i + 2]) else 2
+    return i
 
 
 def simple_commands(tokens):

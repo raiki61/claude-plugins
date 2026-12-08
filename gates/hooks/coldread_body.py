@@ -266,9 +266,7 @@ def read_substitutions(norm, spans, heredoc_bodies, depth):
         else:
             if depth >= SUB_DEPTH:
                 return None, None
-            code = body
-            if kind == "`":
-                code = normalize_shell(re.sub(r'\\([$`\\%s])' % ('"' if in_dq else ""), r"\1", body), len(heredoc_bodies))
+            code = _inner_code(body, kind, in_dq, heredoc_bodies)
             sub = analyze(None, None, (code, heredoc_bodies), depth + 1)
             if not sub.parsed:
                 return None, sub.why
@@ -278,6 +276,15 @@ def read_substitutions(norm, spans, heredoc_bodies, depth):
             chars = chars or list(norm)
             chars[head:end] = SUB_FILL * (end - head)
     return inner, norm if chars is None else "".join(chars)
+
+
+def _inner_code(body, kind, in_dq, heredoc_bodies):
+    """read_substitutions の、$( )・`…` の中身 body を別のコマンドとして読む字。`…` は bash と同じく \\$ \\` \\\\(二重引用の中なら
+    \\" も)の \\ を外し、注釈を落とす(読めなければ None)。"""
+    code = body
+    if kind == "`":
+        code = normalize_shell(re.sub(r'\\([$`\\%s])' % ('"' if in_dq else ""), r"\1", body), len(heredoc_bodies))
+    return code
 
 
 def posting_bodies(command, cwd=None):

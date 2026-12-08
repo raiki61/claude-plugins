@@ -63,18 +63,7 @@ class FileWriters:
         for j, c in enumerate(self.cmds):
             if self.k < j < after:
                 continue   # gh が終わった後に走るコマンド(`gh … --body-file f && rm f` の後片付け)は gh の読む中身を変えない
-            # gh 自身のリダイレクト(`gh … --body-file f > f`)も書き手に数える: シェルが gh より先に f を空にする
-            for op, dest in c.redirects:
-                if op not in WRITE_OPS:
-                    continue
-                d = self.var(dest)
-                if d is None or os.path.basename(d) == base:
-                    marks = [t for t in c.args[1:] if t.startswith("__HEREDOC")]
-                    # ヒアドキュメントを本文と見るのは、その cat が必ず gh より先に走るか(`[ -e f ] || cat > f` は走らないことがある)
-                    # まだ無いファイルを作る物で(_writes_first_or_creates)、書く先が cat の cwd で解いて同じファイルのときだけ
-                    heredoc = (c.args[:1] == ["cat"] and len(c.args) == 2 and len(marks) == 1 and op in (">", ">|")
-                               and d is not None and self.path(dest, j) == target and self._writes_first_or_creates(j, target))
-                    found.append(int(marks[0][9:-2]) if heredoc else "writer")
+            found.extend(self._redirect_writers(j, c, target, base))
             at = command_start(c.args)
             if j != self.k and at < len(c.args) and os.path.basename(c.args[at]) not in READ_ONLY_CMDS:
                 for t in c.args[1:]:
@@ -90,6 +79,24 @@ class FileWriters:
                 # 名前を字として持つだけで数える(読むだけの台本も止める)のは承知の上で、止めても書き換えと投稿を分ければ通る
                 if any(named.search(body) for body in own_heredocs(c.args, self.heredocs)):
                     found.append("writer")
+        return found
+
+    def _redirect_writers(self, j, c, target, base):
+        """_writers_in_commands の、j 番目の単純コマンド c のリダイレクトの書き手。`cat > f <<EOF` 1 本で書く物はヒアドキュメントの
+        番号、ほかは "writer" を、リダイレクトの順に並べて返す。"""
+        found = []
+        # gh 自身のリダイレクト(`gh … --body-file f > f`)も書き手に数える: シェルが gh より先に f を空にする
+        for op, dest in c.redirects:
+            if op not in WRITE_OPS:
+                continue
+            d = self.var(dest)
+            if d is None or os.path.basename(d) == base:
+                marks = [t for t in c.args[1:] if t.startswith("__HEREDOC")]
+                # ヒアドキュメントを本文と見るのは、その cat が必ず gh より先に走るか(`[ -e f ] || cat > f` は走らないことがある)
+                # まだ無いファイルを作る物で(_writes_first_or_creates)、書く先が cat の cwd で解いて同じファイルのときだけ
+                heredoc = (c.args[:1] == ["cat"] and len(c.args) == 2 and len(marks) == 1 and op in (">", ">|")
+                           and d is not None and self.path(dest, j) == target and self._writes_first_or_creates(j, target))
+                found.append(int(marks[0][9:-2]) if heredoc else "writer")
         return found
 
     def _writers_in_substitutions(self, base, named):
