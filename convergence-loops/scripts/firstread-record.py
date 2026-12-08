@@ -65,7 +65,7 @@ import sys
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import (  # noqa: E402
-    _rows, exit_on_blockers, fail, load, print_list, require_bool, require_dict, require_fields, require_int, require_key, require_labels, require_list,
+    _rows, check_material, exit_on_blockers, fail, load, print_list, require_bool, require_dict, require_int, require_key, require_labels, require_list,
     require_record, require_round, require_str, run, utf8_output,
 )
 
@@ -135,15 +135,9 @@ def _check_materials(rec, path):
     """素材ごとの明示返答と、見つけた詰まりの items の形を見る（validate の一部）。"""
     require_dict(rec["materials"], f"{path}: 'materials'")
     for name in MATERIALS:
-        if name not in rec["materials"]:
-            fail(f"{path}: 素材 '{name}' の返答が無い（明示返答は全素材に要る）")
-        m = require_dict(rec["materials"][name], f"{path}: 素材 '{name}' の返答")
-        status = require_key(m, "status", f"{path}: 素材 '{name}'")
-        if status not in STATUS:
-            fail(f"{path}: 素材 '{name}' の status が不正: {status!r}（{'/'.join(STATUS)}）")
         # 無いと空を分ける（record_common の注記）。review の素材と同じ部品を呼ぶ
-        require_fields(m, STATUS[status].fields, f"{path}: 素材 '{name}'",
-                       "found は出てきた物を、none は何を聞いたかを、not_asked は聞かなかった訳を書け", f"status={status}")
+        m, status = check_material(rec["materials"], name, path, STATUS,
+                                   "found は出てきた物を、none は何を聞いたかを、not_asked は聞かなかった訳を書け")
         if status == "found":
             for j, it in enumerate(require_list(m["items"], f"{path}: 素材 '{name}' の 'items'")):
                 where = f"{path}: 素材 '{name}' の items[{j}]"
@@ -321,6 +315,16 @@ def out_of_scope(rec):
 
 
 def blockers(rec, prev):
+    """収束を妨げているもの: この周の記録だけで決まる物と、前の周との突合で決まる物"""
+    out = _round_blockers(rec)
+    if prev is None:
+        out.append("前の周の記録が無い（1 人が詰まらなかったことは、誰も詰まらない証拠にならない）")
+        return out
+    return out + _repeat_blockers(rec, prev)
+
+
+def _round_blockers(rec):
+    """この周の記録だけで決まる阻害要因: 聞いていない素材・片づいていない用事・書き落とし・読み役の書き換えの未確認"""
     out = []
 
     for name in MATERIALS:
@@ -341,15 +345,13 @@ def blockers(rec, prev):
 
     if rec.get("git_status_match") is not True:
         out.append("読み役がファイルを書き換えていないことを確かめていない")
+    return out
 
-    if prev is None:
-        out.append("前の周の記録が無い（1 人が詰まらなかったことは、誰も詰まらない証拠にならない）")
-        return out
 
+def _repeat_blockers(rec, prev):
+    """前の周との突合で決まる阻害要因: 新しい詰まりと、同じ場所での再出"""
     now, before = stuck_items(rec), stuck_items(prev)
-
-    for key in sorted(set(now) - set(before)):
-        out.append(f"新しい詰まり: {key}")
+    out = [f"新しい詰まり: {key}" for key in sorted(set(now) - set(before))]
 
     # **同じ key がまた出たら、直し方が効いていない。** 言い換えで塗り直しても
     # 消えないので、作りを変えるまで阻害要因として残す。ただし読み役の性質で
@@ -360,7 +362,6 @@ def blockers(rec, prev):
         if now[key].get("structural"):
             continue
         out.append(f"同じ場所でまた詰まった（直し方が効いていない）: {key}")
-
     return out
 
 

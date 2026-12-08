@@ -31,10 +31,12 @@ import run_parts  # tests/run.sh を部品（tests/run/）まで置き換えた 
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-# 検証器の入口と、それが import する部品の全部（review_rules・review_checks・review_report は 2026-12-08 に入口から分けた。タスク a06813）。
+# 検証器の入口と、それが import する部品の全部（review_rules・review_checks・review_report は 2026-12-08 に入口から分けた。タスク a06813。
+# review_across は同じ日に review_checks から周をまたぐ突合を分けた。タスク 08d24d）。
 # 部品を足したらここにも足す——載せないと、その部品の行が包含の測りから黙って落ちる
 TARGETS = [REPO / "convergence-loops" / "scripts" / name for name in
-           ("review-record.py", "record_common.py", "review_rules.py", "review_checks.py", "review_report.py")]
+           ("review-record.py", "record_common.py", "review_rules.py", "review_checks.py", "review_across.py",
+            "review_report.py")]
 # 先に sys.path の後ろの sitecustomize を走らせる（Homebrew の python はそれで site-packages を足す。覆うと pytest が消える）。
 # 検証器の起動だけに、読む記録の引数で文脈の名前を付ける（台帳の Row.args と同じ形: <work> の下は素の名前・ルートの下は repo:）
 SITE = r'''import importlib.machinery, importlib.util, os, sys

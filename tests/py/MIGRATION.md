@@ -180,7 +180,7 @@
    pytest が集めたテストの node id と照合し、集まっていない・ほかの行と重なる行き先があれば赤になる（表の where の誤記・id の重複）
 2. **入力の一致**: [broken_records.py](broken_records.py) は壊した記録の作り方を写さず、tests/run.sh の `write_broken_records` の
    heredoc を読んで走らせる
-3. **被覆の包含**: 台本のセクションが検証器（scripts/review-record.py と、それが import する scripts/record_common.py・scripts/review_rules.py・scripts/review_checks.py・scripts/review_report.py）の中で通した行が、この置き場が通した行の
+3. **被覆の包含**: 台本のセクションが検証器（scripts/review-record.py と、それが import する scripts/record_common.py・scripts/review_rules.py・scripts/review_checks.py・scripts/review_across.py・scripts/review_report.py）の中で通した行が、この置き場が通した行の
    和に含まれる。測るツールは [coverage_proof.py](coverage_proof.py)（使い方と終了コードはツールの docstring）
 
 2 までで言えるのは「同じ引数・同じ入力で同じ検証器を走らせる」ところまでで、起動方法の違い（台本は子プロセスで `"$@" 2>&1`、
