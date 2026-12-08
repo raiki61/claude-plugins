@@ -128,7 +128,7 @@
  "tests/whose_turn_suite_output.py": {
   "rule3": 3
  },
- "tiers/lib/tiers_check.py": {
+ "tiers/lib/tiers_probe.py": {
   "rule4": 1
  },
  "tiers/tests/test_tiers_check.py": {

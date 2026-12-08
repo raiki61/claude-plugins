@@ -100,7 +100,7 @@ def _skill_rules(s, label, got, problems):
         problems.append(f"{label}の rent_or_buy は true か false。外して、役の値で扱う")
     else:
         got["rent_or_buy"] = s.get("rent_or_buy")
-    # paths: この受け持ちが預かるファイル（/ で終わればフォルダ、ほかは fnmatch の形）。--land が受け持ちの外の変更を知らせる（land.outside）。形が違えば外す
+    # paths: この受け持ちが預かるファイル（/ で終わればフォルダ、ほかは fnmatch の形）。--land が受け持ちの外の変更を知らせる（landcheck.outside）。形が違えば外す
     if "paths" in s and not (isinstance(s["paths"], list) and all(isinstance(x, str) and x.strip() for x in s["paths"])):
         problems.append(f"{label}の paths は空でないパスの並び。外して、受け持ちの外の照合をしない")
     elif s.get("paths"):

@@ -261,7 +261,7 @@ def _deliver_to_self(d):
     """依頼元がこの部署自身なら、知らせずに閉じる（deliver_self）。そうでなければ None。"""
     if d.common and d.inbox and deliver_close.to_self(d.mine, d.attrs, deliver.inbox_of(d.common)):
         return deliver_close.deliver_self(d.a, d.ports, d.cwd, d.mine, d.attrs, d.for_ask, d.shelved, d.branch, d.items, d.required, d.questions,
-                            d.review, d.notes)
+                                          d.review, d.notes)
     return None
 
 
