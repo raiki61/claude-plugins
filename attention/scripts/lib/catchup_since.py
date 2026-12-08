@@ -107,13 +107,13 @@ def since_commits(node, base_oid):
 
 def latest_status(rows):
     """[(status の 1 文字, path)] を古い→新しいの順で重ね、path ごとに最後の status。並びは path 順。
-    手元の git 経路と gh 経路が同じ合成を通る。"""
+    ローカルの git 経路と gh 経路が同じ合成を通る。"""
     files = {path: st for st, path in rows}
     return sorted(((st, path) for path, st in files.items()), key=lambda r: r[1])
 
 
 def since_files_git(owner, name, base, head):
-    """経路 1（手元）。基準と head の commit を持っていれば、作者側の commit（first-parent の非 merge）が
+    """経路 1（ローカル）。基準と head の commit を持っていれば、作者側の commit（first-parent の非 merge）が
     触った file を git log 1 回で。持っていなければ None（gh 経路へ）。"""
     top = catchup_fetch.local_range(owner, name, base, head)
     if not top:
@@ -151,7 +151,7 @@ def since_files_gh(oids, get):
 
 def collect_since(node, anchor, get_git, get_gh):
     """「私の痕跡以降に変わった file」の入力データ。anchor は私の痕跡（find_anchor の mine）。get_git(base, head)
-    は手元の経路（なければ None）、get_gh(sha) は gh の経路（1 commit の TSV か None）——検査で差し替える口。
+    はローカルの経路（なければ None）、get_gh(sha) は gh の経路（1 commit の TSV か None）——検査で差し替える口。
     基準を置けなければ None。戻り値の dict は render_since と since_unseen が読む。"""
     nodes, total = commit_window(node)
     truncated = total > len(nodes)

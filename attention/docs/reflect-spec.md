@@ -15,7 +15,7 @@
 
 ## 期間
 
-`today`・`yesterday`・`week`（今日を含む 7 日。既定）・`month`（今日を含む 30 日）・`YYYY-MM-DD`・`YYYY-MM-DD..YYYY-MM-DD`（両端の日を含む）。日の境は手元の時刻帯の 0 時。
+`today`・`yesterday`・`week`（今日を含む 7 日。既定）・`month`（今日を含む 30 日）・`YYYY-MM-DD`・`YYYY-MM-DD..YYYY-MM-DD`（両端の日を含む）。日の境はローカルの時刻帯の 0 時。
 
 ## 材料（決め打ちしない）
 

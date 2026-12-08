@@ -30,7 +30,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   catchup_threads（指摘と CI）→ catchup_since・catchup_judge・catchup_events・catchup_fetch・changeframe・filelang・gitdiff
   catchup_since（取り込み先と、その上に積む PR・依頼先の候補・自分が最後に触った所以降の commit と変わったファイル）→ catchup_judge・catchup_events・catchup_fetch・localgit
   catchup_map（変更の地図）→ catchup_fetch・changemap・changeframe・filetree・fileoutline・filelang・gitdiff
-  catchup_switch（--switch。手元のブランチを PR の head のブランチへ切り替える）→ catchup_fetch・localgit・gitremote・filetree     catchup_body（本文）→ catchup_fetch・ghtext
+  catchup_switch（--switch。ローカルのブランチを PR の head のブランチへ切り替える）→ catchup_fetch・localgit・gitremote・filetree     catchup_body（本文）→ catchup_fetch・ghtext
   catchup_fetch（取得）→ catchup_html・localgit・gitremote・turn・people・ghcli・extcmd・pagefile     catchup_judge（判定）→ catchup_events・turn・people・stance・ghtext
   catchup_events（出来事の並び・私の最後の発言・行の整形の補助）→ people・ghtext
   ページを書く: catchup_html → catchup_fields（AI が書くフィールドの検査）→ catchup_figure（図の形の検査）→ catchup_code（変更点が指すコード）→ catchup_diff（差分の解析）→ gitdiff
@@ -63,7 +63,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
     vscode_view（描いたページを VS Code で開く）→ vscode_opener（フォーカスを取らずに開く拡張との受け渡し）→ atomic
     pagefile（ページの置き場 ~/.cache/attention/<コマンド>/・<script> に埋める JSON・file 名の字。ほかを読まない）
   変更の地図（/catchup・/what-am-i-doing が共用）:
-    changemap（手元の git の答えで木と変更の中身のセクションを組む）→ changeframe・filetree・fileoutline・filelang・gitdiff・localgit
+    changemap（ローカルの git の答えで木と変更の中身のセクションを組む）→ changeframe・filetree・fileoutline・filelang・gitdiff・localgit
     changeframe（「変更の枠」＝現在のコードの抜粋に変更行の帯を付けた物を描く）→ gitdiff・filelang・eawidth
     filetree（「木」＝変更ファイルを周りの追跡ファイルの中に置いた表示。IDE の変更一覧と同じ形）→ filelang・eawidth
     fileoutline（新しいファイルの先頭のコメントと骨組み）→ filelang     gitremote（origin の URL の owner/name）→ localgit
@@ -140,7 +140,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ### 変更の地図の部品（`scripts/lib/changemap.py`、1171 行を 9 本に）
 
-差分の解析・変更の枠・手元の git・木・新しいファイルの骨組みが 1 本に在り、/reflect は remote URL の読み方 1 つのために、figure-check.py は桁の物差し 1 つのために全体を読んでいた。役目ごとに分け、呼び手は使う部品を直に読む（`changemap` が部品の名前を再公開せず、呼び手は部品のモジュールを import する）。
+差分の解析・変更の枠・ローカルの git・木・新しいファイルの骨組みが 1 本に在り、/reflect は remote URL の読み方 1 つのために、figure-check.py は桁の物差し 1 つのために全体を読んでいた。役目ごとに分け、呼び手は使う部品を直に読む（`changemap` が部品の名前を再公開せず、呼び手は部品のモジュールを import する）。
 
 - `localgit.py`: git を上限の秒つきで呼ぶ `run`・`git` と、リポジトリ・ブランチ・commit・変わったファイルの一覧の問い合わせ。読み手の git の設定で形が変わらないための `DIFF_SANE`（diff の引数）と `CONFIG_SANE`（`run` が毎回足す `-c`）もここ。
 - `gitremote.py`: origin の URL の末尾（owner/name）を読み、比べ、fork の URL に差し替える（/catchup と /reflect）。
@@ -150,7 +150,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - `filetree.py`: git の一覧（status・name-status・numstat）を木の材料に読み、木を描く。
 - `fileoutline.py`: 新しいファイルの先頭のコメントと骨組み。
 - `eawidth.py`: 東アジア幅の物差し（枠・木・figure-check.py が同じ物で数える）。
-- `changemap.py`: 上の部品を手元の git の答えで繋ぐ所だけ（枠のための diff の取り方 `frame_diff`・手元と commit の木 `working_tree`・`commit_tree`・変更の中身のセクション `frames_section`）。手元と commit の木が別々に持っていた行数の取り方は `_numstat` の 1 つにした。
+- `changemap.py`: 上の部品をローカルの git の答えで繋ぐ所だけ（枠のための diff の取り方 `frame_diff`・ローカルと commit の木 `working_tree`・`commit_tree`・変更の中身のセクション `frames_section`）。ローカルと commit の木が別々に持っていた行数の取り方は `_numstat` の 1 つにした。
 
 名前の頭の `_` を外したのは、ほかのモジュールから呼ぶようになった 2 つ（`_ext` → `filelang.ext_of`、`_parent` → `filetree.parent_dir`）。works の `.shared/core/changemap.py` は前の 1 本の写しで、写した commit（`COPIED_FROM.changemap` の 1 行目）に留めてあるので、この分けでは替わらない。
 
@@ -228,7 +228,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - `catchup_fetch.query`（65 行）: GraphQL のクエリの、PullRequest の側と Issue の側のフィールド（`_pr_fields`・`_issue_fields`）。組み上がるクエリの字は前と同じ。
 - `catchup_threads.render_since_thread`（58 行）: 私の発言以降の hunk と commit の数を引く `_since_hunks` と、帯を入れたコードブロックを並べる `_since_blocks`。`render_threads`（51 行）: スレッド 1 本のコードの姿を出す `_thread_code`。
 - `catchup_judge.find_ask`（56 行）: 依頼の 3 つの出どころ（名指しとレビュー依頼の `_named_ask`・私が返すターンのスレッドの `_thread_ask`・自分の件への名指しのない発言の `_unaddressed_ask`）を、この順に見る。`unresolved_threads`（53 行）: スレッド 1 本で私の側に数える人を決める `_our_side`。
-- `catchup.py` の `report_item`（53 行）: `--switch` で先に切り替える `_switch_first` と、手元の状態のセクション `_local_text`。
+- `catchup.py` の `report_item`（53 行）: `--switch` で先に切り替える `_switch_first` と、ローカルの状態のセクション `_local_text`。
 - `what-am-i-doing.py` の `read`（54 行）: 返答 1 件を往復に足す `add_reply`。
 - `my-turn-prep.py` の `prep`（78 行）: 環境変数の検査 `_check_env`・前の回の記録 `_load_prior`・記録の置き場 `_record_dir`・差分のファイル `_diff_files`・前の回の先頭 `_prior_head`。
 - `filetree.render_tree`（59 行）: 入れ子の関数が外の変数を読み合っていた所を、1 回分の木を積む `_Tree`（階層の見出し `label`・階層をたどる `walk`・ファイルの行 `file_line`）にした。

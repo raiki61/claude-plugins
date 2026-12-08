@@ -41,7 +41,7 @@ def _branch_line():
 
 @case("issue-branch")
 def _issue_branch():
-    """issue の移る先（純関数）。名前に番号を持つ手元のブランチが 1 本のときだけ。0 本・2 本以上は理由に候補名。
+    """issue の移る先（純関数）。名前に番号を持つローカルのブランチが 1 本のときだけ。0 本・2 本以上は理由に候補名。
     版の数字（python3.12）は候補外。PR は head の名前の有無だけなので純関数を持たない。"""
     local = {"feat/12-a": "", "fix/12-b": "", "chore/python3.12": "", "chore/1513-x": "", "main": ""}
     one, two, zero = (catchup.catchup_switch.issue_branch(n, local) for n in (1513, 12, 99))

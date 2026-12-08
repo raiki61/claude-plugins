@@ -85,7 +85,7 @@ def make_repo(tmp):
 
 def make_origin(tmp, repo, owner="o", name="r"):
     """origin を、その場に作った bare リポジトリに向ける（path の末尾が owner/name.git なので origin_is が
-    通る）。手元に無いブランチを fetch する検査用——GitHub には触らない。戻り値は bare の path。"""
+    通る）。ローカルに無いブランチを fetch する検査用——GitHub には触らない。戻り値は bare の path。"""
     bare = os.path.join(tmp, owner, f"{name}.git")
     os.makedirs(os.path.dirname(bare), exist_ok=True)
     git(tmp, "init", "-q", "--bare", bare)
@@ -194,7 +194,7 @@ def _ignored(tmp):
 
 @case("already")
 def _already(tmp):
-    """既に居れば移らず、居る扱い（手元のセクションが付く）。"""
+    """既に居れば移らず、居る扱い（ローカルのセクションが付く）。"""
     repo = make_repo(tmp)
     git(repo, "switch", "-q", HEAD_REF)
     out, on = call(repo)
@@ -243,7 +243,7 @@ def _origin_only_branch(tmp):
 
 @case("branch-name")
 def _branch_name(tmp):
-    """ブランチ名で呼ばれたときの switch_to_branch: 手元のブランチへ移る／origin にだけ有るブランチは origin/<名前> を追跡する
+    """ブランチ名で呼ばれたときの switch_to_branch: ローカルのブランチへ移る／origin にだけ有るブランチは origin/<名前> を追跡する
     ブランチを作って移る／既に居ればその旨／追跡 file に未コミットがあれば移らず理由と今の位置。移ったブランチで
     ahead_of_default が既定ブランチより先の commit の変更（木と枠）を出し、main では何も出さない。"""
     repo, new = _origin_only_branch(tmp)
@@ -258,7 +258,7 @@ def _branch_name(tmp):
     upstream1 = git(repo, "rev-parse", "--symbolic-full-name", "only-origin@{upstream}")
     ahead = "\n".join(catchup.catchup_local.ahead_of_default(cwd=repo))
     lines2, on2 = catchup.catchup_switch.switch_to_branch("only-origin", cwd=repo)   # 既に居る
-    lines3, on3 = catchup.catchup_switch.switch_to_branch(HEAD_REF, cwd=repo)        # 手元のブランチへ
+    lines3, on3 = catchup.catchup_switch.switch_to_branch(HEAD_REF, cwd=repo)        # ローカルのブランチへ
     write(repo, "a.txt", "dirty\n")
     lines4, on4 = catchup.catchup_switch.switch_to_branch("only-origin", cwd=repo)   # 追跡 file が汚れている → 移らない
     return verdict({
@@ -284,9 +284,9 @@ def _branch_name(tmp):
 
 @case("remote-only")
 def _remote_only(tmp):
-    """origin にだけあるブランチは、その 1 本を fetch して作り、移る（名前・追跡先は gh pr checkout と同じ）。手元の
-    origin/<ブランチ> の追跡 ref が古くても、fetch した先端で作る（fetch せずに手元の ref から作ると古いブランチになる）。
-    手元にあるブランチ（main・feat）は動かない。"""
+    """origin にだけあるブランチは、その 1 本を fetch して作り、移る（名前・追跡先は gh pr checkout と同じ）。ローカルの
+    origin/<ブランチ> の追跡 ref が古くても、fetch した先端で作る（fetch せずにローカルの ref から作ると古いブランチになる）。
+    ローカルにあるブランチ（main・feat）は動かない。"""
     repo = make_repo(tmp)
     make_origin(tmp, repo)
     # 追跡先は --track で明示的に付ける（既定の autoSetupMerge が付けるのに頼らない）。origin のタグは取らない
@@ -294,7 +294,7 @@ def _remote_only(tmp):
     old = git(repo, "rev-parse", "HEAD")
     new = new_commit(repo, old, "pushed-from-elsewhere")
     git(repo, "push", "-q", "origin", f"{new}:refs/heads/pr-head", f"{new}:refs/tags/v9")
-    git(repo, "update-ref", "refs/remotes/origin/pr-head", old)  # 手元の追跡 ref は古い
+    git(repo, "update-ref", "refs/remotes/origin/pr-head", old)  # ローカルの追跡 ref は古い
     git(repo, "update-ref", "refs/heads/origin/pr-head", old)  # 短縮名 origin/pr-head を曖昧にする同名のブランチ
     write(repo, "stray.txt", "u\n")
     out, on = call(repo, node(repo, headRefName="pr-head", head={"nodes": [{"commit": {"oid": new}}]}))
@@ -312,7 +312,7 @@ def _remote_only(tmp):
 
 @case("remote-dirty")
 def _remote_dirty(tmp):
-    """手元に無いブランチでも guard は先——追跡ファイルに未コミットがあれば fetch もせず止まる（古い追跡 ref が
+    """ローカルに無いブランチでも guard は先——追跡ファイルに未コミットがあれば fetch もせず止まる（古い追跡 ref が
     そのまま＝fetch していない証拠）。ブランチは作らない。止まった行に今どこに居るかが添う。"""
     repo = make_repo(tmp)
     make_origin(tmp, repo)
@@ -333,7 +333,7 @@ def _remote_dirty(tmp):
 @case("remote-ignored")
 def _remote_ignored(tmp):
     """origin から作るときも ignored の file を上書きしない（switch -c にも --no-overwrite-ignore）。拒まれたら
-    ブランチは作られず、手元の file もそのまま。"""
+    ブランチは作られず、ローカルの file もそのまま。"""
     repo = make_repo(tmp)
     make_origin(tmp, repo)
     git(repo, "switch", "-q", HEAD_REF)
@@ -355,9 +355,9 @@ def _remote_ignored(tmp):
 
 @case("none")
 def _none(tmp):
-    """手元にも origin にも無ければそう言い、ブランチは作らない——merge 済みでブランチが削除された PR ならその旨と、
+    """ローカルにも origin にも無ければそう言い、ブランチは作らない——merge 済みでブランチが削除された PR ならその旨と、
     refs/pull/N/head からの取り方。origin に届かなければ（認証・URL 違い）git の言い分を添える。どちらも
-    手元の origin/<ブランチ> の古い ref からは作らない。"""
+    ローカルの origin/<ブランチ> の古い ref からは作らない。"""
     repo = make_repo(tmp)
     make_origin(tmp, repo)
     git(repo, "update-ref", "refs/remotes/origin/nope", "HEAD")  # 古い追跡 ref だけ残っている
@@ -391,7 +391,7 @@ def _none(tmp):
 
 @case("fork-remote")
 def _fork_remote(tmp):
-    """fork の PR のブランチが手元に無ければ origin の refs/pull/N/head から作って移る。追跡先は gh pr checkout と
+    """fork の PR のブランチがローカルに無ければ origin の refs/pull/N/head から作って移る。追跡先は gh pr checkout と
     同じ——既定は origin の refs/pull/N/head（pull は効き、push は上流名が違うので git が拒む）、PR が
     maintainer の push を許していれば fork の URL の refs/heads/<head>。"""
     repo = make_repo(tmp)
@@ -401,7 +401,7 @@ def _fork_remote(tmp):
     n = node(repo, headRefName="fork-feat", headRepository={"nameWithOwner": "other/r"},
              head={"nodes": [{"commit": {"oid": head}}]})
     def again(over=None):
-        """main に戻してブランチを消してから、もう一度呼ぶ（毎回「手元に無い」状態から始める）。"""
+        """main に戻してブランチを消してから、もう一度呼ぶ（毎回「ローカルに無い」状態から始める）。"""
         git(repo, "switch", "-q", "main")
         git(repo, "branch", "-q", "-D", "fork-feat")
         return call(repo, dict(n, **over) if over else n)
@@ -478,18 +478,18 @@ def _status_none(tmp):
 
 @case("fork")
 def _fork(tmp):
-    """fork の PR は名前だけでは移らない。手元の同名のブランチが head の commit を含めば移る（手元が先でも）。
-    含まなければ（無関係・手元が head より古い）移らない。head の commit を持っていなければ照合できない。
-    逆向きだけ（手元の先端が head の先祖）で移ると、head が main の fork PR で手元の main に移る。"""
+    """fork の PR は名前だけでは移らない。ローカルの同名のブランチが head の commit を含めば移る（ローカルが先でも）。
+    含まなければ（無関係・ローカルが head より古い）移らない。head の commit を持っていなければ照合できない。
+    逆向きだけ（ローカルの先端が head の先祖）で移ると、head が main の fork PR でローカルの main に移る。"""
     repo = make_repo(tmp)
     fork = {"nameWithOwner": "other/r"}
     base = git(repo, "rev-parse", "HEAD")
-    # 手元の feat を main より 1 commit 先にする（head = main の先端。手元が head を含む）
+    # ローカルの feat を main より 1 commit 先にする（head = main の先端。ローカルが head を含む）
     git(repo, "update-ref", f"refs/heads/{HEAD_REF}", new_commit(repo, base, "ahead"))
     out_ahead, on_ahead = call(repo, node(repo, headRepository=fork))
     moved = current(repo) == HEAD_REF
     git(repo, "switch", "-q", "main")
-    # head が手元の feat の子（手元が古い）。逆向きの判定なら移ってしまう
+    # head がローカルの feat の子（ローカルが古い）。逆向きの判定なら移ってしまう
     child = new_commit(repo, HEAD_REF, "newer-on-fork")
     out_old, on_old = call(repo, node(repo, headRepository=fork, head={"nodes": [{"commit": {"oid": child}}]}))
     orphan = git(repo, "commit-tree", git(repo, "write-tree"), "-m", "orphan")  # 親が無いので new_commit では作れない
@@ -510,9 +510,9 @@ def _fork(tmp):
 
 @case("fork-main")
 def _fork_main(tmp):
-    """head が main の fork PR: 手元の main は候補にしない（base 側のブランチで、fork の main とは別物）。gh pr checkout が
-    付ける <fork の owner>/main の名前が手元に無ければ refs/pull/N/head からその名前で作って移り、あればそれに
-    移る。既定ブランチ名が node に無ければ（取れなかったとき）従来どおり手元の main を照合して「含まない」で
+    """head が main の fork PR: ローカルの main は候補にしない（base 側のブランチで、fork の main とは別物）。gh pr checkout が
+    付ける <fork の owner>/main の名前がローカルに無ければ refs/pull/N/head からその名前で作って移り、あればそれに
+    移る。既定ブランチ名が node に無ければ（取れなかったとき）従来どおりローカルの main を照合して「含まない」で
     止まる。fork が消えている（headRepository null）PR は名前だけでは移らず、head が既定ブランチ名なら作る名前を
     決められないと言う。"""
     repo = make_repo(tmp)
@@ -547,7 +547,7 @@ def _fork_main(tmp):
 
 @case("triangular")
 def _triangular(tmp):
-    """三角 workflow（origin が自分の fork で、PR の head がその fork）: 手元は head の側なので名前一致で移る。"""
+    """三角 workflow（origin が自分の fork で、PR の head がその fork）: ローカルは head の側なので名前一致で移る。"""
     repo = make_repo(tmp)
     git(repo, "remote", "set-url", "origin", "https://github.com/other/r.git")
     out, on = call(repo, node(repo, headRepository={"nameWithOwner": "other/r"}))
@@ -655,7 +655,7 @@ def _merge(tmp):
 
 @case("issue")
 def _issue(tmp):
-    """issue は名前に番号を持つ手元のブランチが 1 本のときだけ移る。0 本・2 本以上は理由（候補名）を出す。"""
+    """issue は名前に番号を持つローカルのブランチが 1 本のときだけ移る。0 本・2 本以上は理由（候補名）を出す。"""
     repo = make_repo(tmp)
     git(repo, "branch", "chore/1513-a")
     issue = {"__typename": "Issue"}
@@ -673,7 +673,7 @@ def _issue(tmp):
 
 @case("behind")
 def _behind(tmp):
-    """手元のセクション: 手元が PR の head より後ろなら数える。head の commit を持っていなければそう言う。"""
+    """ローカルのセクション: ローカルが PR の head より後ろなら数える。head の commit を持っていなければそう言う。"""
     repo = make_repo(tmp)
     git(repo, "switch", "-q", HEAD_REF)
     git(repo, "commit", "-q", "--allow-empty", "-m", "pushed-elsewhere")

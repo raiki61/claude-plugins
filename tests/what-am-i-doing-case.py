@@ -375,7 +375,7 @@ def _frames_want(out, one, refused):
 def _frames(tmp):
     """未コミットの変更の中身は、今の姿に機械が帯を入れた枠で出る（関数まるごと、言語のコメント記法）。
     未追跡の新規 file は diff に無いので先頭と骨組みだけ。--frame path は 1 file を上限なしで出す。
-    各枠の前の「飛び先 path:行」は手元の file の行番号（-W なので関数の先頭。def f() は 1 行目）。"""
+    各枠の前の「飛び先 path:行」はローカルの file の行番号（-W なので関数の先頭。def f() は 1 行目）。"""
     cwd = build(tmp, [ask("中身を見せて"), reply("はい")])
     _frames_setup(cwd)
     out = run()

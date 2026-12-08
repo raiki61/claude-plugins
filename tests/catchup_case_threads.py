@@ -536,7 +536,7 @@ _SINCE_DIFFS = {
     "app/main.py": _since_diff("app/main.py", 10, "old 10", "line 10"),
     "app/util.py": "",                                                    # 変わっていない
     "app/other.py": _since_diff("app/other.py", 25, "old 25", "line 25"),  # 関数（窓 5〜15）の外
-    "app/nogit.py": None,                                                 # 手元に commit が無い
+    "app/nogit.py": None,                                                 # ローカルに commit が無い
     "app/whole.py": _since_diff("app/whole.py", 2, "    return 0", "    return 1"),
 }
 

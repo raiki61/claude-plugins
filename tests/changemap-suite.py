@@ -631,7 +631,7 @@ class RealGitConfig(unittest.TestCase):
     def test_reader_rename_setting_cannot_change_the_tree_or_the_frames(self):
         """改名の探し方（diff.renames・status.renames）を読み手がどう設定しても、木・行数・コードブロックは設定の無いときと同じ。
         材料は、1 つの元を複写と改名に割った file（a.py → b.py と c.py）と、元も変わった複写（sub/big.txt → sub/big2.txt）。
-        手元の add 済み（working_tree）と commit（commit_tree）の両方で見る。木の印と行数は、コードブロックの対と同じ組で数える。"""
+        ローカルの add 済み（working_tree）と commit（commit_tree）の両方で見る。木の印と行数は、コードブロックの対と同じ組で数える。"""
         body = "".join(f"v{i}=1\n" for i in range(1, 61)).encode()
         big = "".join(f"{i}\n" for i in range(1, 51)).encode()
         seen = {}

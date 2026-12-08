@@ -246,7 +246,7 @@ deleted file mode 100644
 def _map_jumps():
     """地図の既存ファイルの変更: 各枠の前に「飛び先 path:行」、見出しの括弧に断り。散文（md）も枠で出て、
     新規は先頭の材料の頭に path:1。飛び先が無いのは file ごと削除された file だけ。
-    gh と手元の git は差し替えて呼ぶ。"""
+    gh とローカルの git は差し替えて呼ぶ。"""
     node = pr(number=7, files=conn([
         {"path": "src/a.py", "changeType": "MODIFIED", "additions": 1, "deletions": 0},
         {"path": "docs/guide.md", "changeType": "MODIFIED", "additions": 1, "deletions": 0},
@@ -276,14 +276,14 @@ def _map_jumps():
 
 @case("no-target")
 def _no_target():
-    """PR も番号も無いブランチ（main 等）でも止まらず、手元のブランチだけを出す。GitHub には聞かない
+    """PR も番号も無いブランチ（main 等）でも止まらず、ローカルのブランチだけを出す。GitHub には聞かない
     （gh を呼んだら落ちるスタブで確かめる）。--frame と焦点の語はその旨を書く。"""
     cm, lg = catchup.catchup_local.changemap, catchup.localgit
     saved = (catchup.catchup_fetch.current_pr_url, lg.current_branch, catchup.catchup_local.render_local, cm.working_tree,
              cm.frames_section, catchup.catchup_local.ahead_of_default)
     catchup.catchup_fetch.current_pr_url = lambda: ""            # 今のブランチに PR は無い（gh は通った）
     # 既定ブランチより先の差は実物の git で見るので、このリポジトリの push 状態で結果が変わる。
-    # 手元の main が origin より 1 commit 進んでいると frames_section が paths と rev で呼ばれ、
+    # ローカルの main が origin より 1 commit 進んでいると frames_section が paths と rev で呼ばれ、
     # 下の未コミット用のスタブ（cwd, dirty, frame_cmd）が TypeError で落ちた（2026-09-06 実測）。
     # この検査が見るのは中身の出し方なので、先の差は固定の行にする（並びを見る）
     catchup.catchup_local.ahead_of_default = lambda cwd=None: ["", "## origin/main より先の commit 1 件の変更", "  AHEAD"]
@@ -578,7 +578,7 @@ def _branch_wiring():
     """ブランチ名で呼んだときの report() の配線。origin にだけ在って PR も無いブランチ（移らない回）は、短い名前で
     引けない tip を origin/<名前> から引いて commit として出す（前は oid が None のまま描いて TypeError で止まった）。
     両方に無ければ例外でなく理由を言って止まる。移れた先に PR も番号も無いときは、移った行を出し「移らない」とは言わず、
-    HTML の手元のセクションにも移った行を残す（前は「this では移らない」と出て、移った行が落ちていた）。"""
+    HTML のローカルのセクションにも移った行を残す（前は「this では移らない」と出て、移った行が落ちていた）。"""
     state = {"moved": False, "oids": {"refs/remotes/origin/feat-x": "OID"}}
     saved, saved_oid, saved_branch = _patch_branch_wiring(state)
     try:

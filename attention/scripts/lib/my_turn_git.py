@@ -10,7 +10,7 @@ import posixpath
 import re
 
 import extcmd  # 外のコマンドを上限の秒つきで走らせる下回り（attention で共用）
-import localgit  # 手元の git の部品（DIFF_SANE・CONFIG_SANE）を /what-am-i-doing と共用
+import localgit  # ローカルの git の部品（DIFF_SANE・CONFIG_SANE）を /what-am-i-doing と共用
 
 # 差分の本文から外す lock file（basename で照合）。--stat と changed には残す
 LOCK_NAMES = {"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock",

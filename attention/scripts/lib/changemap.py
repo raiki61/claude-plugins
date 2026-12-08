@@ -1,9 +1,9 @@
-"""変更の地図を組む。手元の git から、変わったファイルの木（working_tree・commit_tree）と変更の中身のセクション
-（frames_section）を作る。/catchup（PR の diff と手元のブランチ・commit）と /what-am-i-doing（手元の変更）が共用する。
+"""変更の地図を組む。ローカルの git から、変わったファイルの木（working_tree・commit_tree）と変更の中身のセクション
+（frames_section）を作る。/catchup（PR の diff とローカルのブランチ・commit）と /what-am-i-doing（ローカルの変更）が共用する。
 
 部品は役目ごとに分けてある（置き場と依存の向きは attention/docs/code-layout.md）: git を呼ぶ下回りは localgit、
 diff の本文の読みは gitdiff、枠の描画は changeframe、木の描画は filetree、新しいファイルの頭と骨組みは fileoutline、
-拡張子ごとの表は filelang。ここは、それらを手元の git の答えで繋ぐ所だけを持つ。
+拡張子ごとの表は filelang。ここは、それらをローカルの git の答えで繋ぐ所だけを持つ。
 
 〈立場〉判断はしない。行は 1 文字も変えずに返す——AI が写す元になるので、ここで整えると写した
 先が実物と違う。出すのは置き場所（木）・骨組み（step 名・def・上位 key）・配線の当たり（名前の
@@ -22,7 +22,7 @@ import localgit
 
 def frame_diff(cwd=None, rev="HEAD", paths=()):
     """枠のための diff。コードは関数まるごと（git diff -W）、散文・設定は文脈 PROSE_CONTEXT 行（-W は関数の境目を
-    探すので、境目のない file では文脈が file 全体に広がる）。rev は比べる元（手元なら HEAD、PR なら
+    探すので、境目のない file では文脈が file 全体に広がる）。rev は比べる元（ローカルなら HEAD、PR なら
     base...head。HEAD がまだなければ空の木と比べる）。paths を省くと rev の変更 file を git に聞いて振り分ける
     （改名は新旧を同じ側に入れる——割ると対が作れない）。paths を渡しても改名の新側には旧側を足す（--frame
     新しい名前で、全行 + の「新規」にしない。changed_pairs の注意と同じ）。どれか 1 本でも失敗したら None
@@ -56,7 +56,7 @@ def siblings_for(top, paths):
 
 
 def working_tree(cwd=None):
-    """手元の未コミットの変更を (パスの一覧, 木の行) で返す。変更がなければ ([], [])。git が失敗したら
+    """ローカルの未コミットの変更を (パスの一覧, 木の行) で返す。変更がなければ ([], [])。git が失敗したら
     (None, None)——[] で返すと、呼び手が読めなかったのを「未コミットの変更なし」と断定する（15 秒の timeout など）。
     /catchup（今のブランチで呼んだとき）と /what-am-i-doing が共用。"""
     # -uall: 未追跡の階層を中のファイルに展開する（既定は "newdir/" の 1 行で、木に名前のない行が出る）
@@ -70,7 +70,7 @@ def working_tree(cwd=None):
 
 def commit_tree(rev, cwd=None):
     """commit（範囲）の変更を (パスの一覧, 木の行) で。working_tree の commit 版で、
-    出す形は同じ——読む人が「手元の木」と「commit の木」で読み方を変えなくていい。git が失敗したら
+    出す形は同じ——読む人が「ローカルの木」と「commit の木」で読み方を変えなくていい。git が失敗したら
     (None, None)（working_tree と同じ。[] だと「変更なし」と読まれる）。"""
     recs = localgit.name_status(cwd=cwd, rev=rev)
     if recs is None:
@@ -85,7 +85,7 @@ def commit_tree(rev, cwd=None):
 
 
 def _numstat(rev, cwd):
-    """rev と比べた file ごとの (追加, 削除)。手元の木（working_tree）と commit の木（commit_tree）が共用する——改名の
+    """rev と比べた file ごとの (追加, 削除)。ローカルの木（working_tree）と commit の木（commit_tree）が共用する——改名の
     探し方は localgit.run が既定に固定するので、組（name_status・status）と行数が同じ対で数えられ、木の印と行数が食い違わない。"""
     return filetree.parse_numstat(localgit.git("diff", *localgit.DIFF_SANE, "--numstat", "-z", rev, "--", cwd=cwd))
 
@@ -118,9 +118,9 @@ def new_file_rows(cwd, path, kind, frame_cmd="--frame"):
 
 def frames_section(cwd, paths, rev="HEAD", frame_cmd="--frame", new_from_file=True, jump_note=changeframe.JUMP_NOTE):
     """変更の中身を枠で（コードは関数まるごと、散文・設定は前後 PROSE_CONTEXT 行）。/what-am-i-doing の
-    「変更の中身」、/catchup の手元だけの報告、/catchup の commit が共用する。rev は比べる元
-    （手元なら HEAD、commit なら 親..その commit）、frame_cmd は続きを出す呼び手のコマンド。
-    new_from_file が真なら新規 file は手元の file から先頭と骨組みだけ（未コミットの新規は diff に
+    「変更の中身」、/catchup のローカルだけの報告、/catchup の commit が共用する。rev は比べる元
+    （ローカルなら HEAD、commit なら 親..その commit）、frame_cmd は続きを出す呼び手のコマンド。
+    new_from_file が真なら新規 file はローカルの file から先頭と骨組みだけ（未コミットの新規は diff に
     ないか全行 + で、枠が何も伝えない）。偽なら diff の中身をそのまま枠にする（commit の新規）。
     追跡 file で diff に hunk がなければ（バイナリ・mode・改名だけ）その旨。"""
     out = []

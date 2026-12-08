@@ -47,7 +47,7 @@ def period(spec, today=None):
 
 
 def bounds(start, end):
-    """日の境は手元の時刻帯の 0 時。戻り値は時刻帯付きの [始まり, 終わり)。"""
+    """日の境はローカルの時刻帯の 0 時。戻り値は時刻帯付きの [始まり, 終わり)。"""
     return (dt.datetime.combine(start, dt.time()).astimezone(),
             dt.datetime.combine(end + dt.timedelta(days=1), dt.time()).astimezone())
 

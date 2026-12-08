@@ -1,4 +1,4 @@
-"""my-turn-prep の試験の部品: 手元のブランチを PR の先頭へそろえる（--sync）と、書き換えた base。"""
+"""my-turn-prep の試験の部品: ローカルのブランチを PR の先頭へそろえる（--sync）と、書き換えた base。"""
 import json
 import os
 import subprocess
@@ -9,7 +9,7 @@ from my_turn_prep_fixtures import check, commit, GIT, git, POSIX, PREP, skip, wi
 
 
 def _sync_moves(e, st):
-    """手元のブランチを PR の先頭へ進める形（先頭に居る・遅れている・先頭の commit が手元に無い）。"""
+    """ローカルのブランチを PR の先頭へ進める形（先頭に居る・遅れている・先頭の commit がローカルに無い）。"""
     base = e.base_commit(a_DOT_txt="a\n")
     git(e.repo, "switch", "-q", "-c", "feat")
     c1 = commit(e.repo, "c1", b_DOT_txt="1\n")
@@ -32,12 +32,12 @@ def _sync_moves(e, st):
     gh(c2)
     rc, o = sync()
     check(rc == 0 and o["ok"] and o["synced"] is False and o["head"] == c2, "同じ head %r" % o)
-    # 遅れているだけで、先頭の commit が手元に在る（PR #2574 の形）: 進める
+    # 遅れているだけで、先頭の commit がローカルに在る（PR #2574 の形）: 進める
     git(e.repo, "reset", "-q", "--hard", c1)
     rc, o = sync()
     check(rc == 0 and o["synced"] is True and o["from"] == c1 and o["head"] == c2 and o["commits"] == 1
-          and o["branch"] == "feat" and at() == c2, "遅れ（手元に在る） %r" % o)
-    # 先頭の commit が手元に無い: base の remote の refs/pull/7/head から取って進める
+          and o["branch"] == "feat" and at() == c2, "遅れ（ローカルに在る） %r" % o)
+    # 先頭の commit がローカルに無い: base の remote の refs/pull/7/head から取って進める
     other = os.path.join(e.tmp, "other")
     subprocess.run([*GIT, "clone", "-q", "-b", "feat", e.origin, other], check=True, capture_output=True)
     c3 = commit(other, "c3", b_DOT_txt="3\n")
@@ -65,7 +65,7 @@ def _sync_stays(e, st):
     git(e.repo, "switch", "-q", "--detach", c2)
     rc, o = sync()
     check(rc == 1 and o["stop"] == "not-pr-branch" and at() == c2, "detached %r" % o)
-    # 手元が先に進んでいる・分かれている: 動かさない
+    # ローカルのブランチが先に進んでいる・分かれている: 動かさない
     git(e.repo, "switch", "-q", "feat")
     git(e.repo, "reset", "-q", "--hard", c3)
     c4 = commit(e.repo, "c4", d_DOT_txt="4\n")
@@ -75,7 +75,7 @@ def _sync_stays(e, st):
     c5 = commit(e.repo, "c5", d_DOT_txt="5\n")
     rc, o = sync()
     check(rc == 1 and o["stop"] == "diverged" and at() == c5, "分かれている %r" % o)
-    # fork の PR で head の名前が main: 手元の main は名前が同じでも PR のブランチと見ない
+    # fork の PR で head の名前が main: ローカルの main は名前が同じでも PR のブランチと見ない
     git(e.repo, "switch", "-q", "main")
     gh(c3, ref="main", cross=True, owner="f")
     rc, o = sync()
@@ -95,7 +95,7 @@ def _sync_stays(e, st):
 
 
 def case_sync():
-    """--sync: PR のブランチに居て遅れているだけなら PR の先頭まで fast-forward し、それ以外は手元を動かさずに止まる。"""
+    """--sync: PR のブランチに居て遅れているだけなら PR の先頭まで fast-forward し、それ以外はローカルのブランチを動かさずに止まる。"""
     def body(e):
         st = types.SimpleNamespace()   # 段から後ろの段へ渡す値
         for step in (_sync_moves, _sync_stays):

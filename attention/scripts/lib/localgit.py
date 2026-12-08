@@ -1,9 +1,9 @@
-"""手元の git を呼ぶ下回り。上限の秒つきで git を起動し（run・git）、リポジトリ・ブランチ・commit・変わったファイルの一覧を問い合わせる。
+"""ローカルの git を呼ぶ下回り。上限の秒つきで git を起動し（run・git）、リポジトリ・ブランチ・commit・変わったファイルの一覧を問い合わせる。
 
 失敗は None（か run の終了コード None）で返し、例外にしない——地図の材料が無くても本体の報告は成り立つ。
 読み手の git の設定で出力の形が変わらないよう、diff には DIFF_SANE を付ける。
 
-〈path〉手元の git の path の一覧（status・numstat・ls-tree・name-status）は -z（NUL 区切り）で読む——引用形にならず、
+〈path〉ローカルの git の path の一覧（status・numstat・ls-tree・name-status）は -z（NUL 区切り）で読む——引用形にならず、
 改名の矢印（" -> "・"{old => new}"）を文字列から割らずに済む（矢印を割る読み方は、path に " -> " や改行が入ると
 別の path に化ける）。"""
 
@@ -48,7 +48,7 @@ def repo_top(cwd=None):
 
 
 def has_commit(oid, cwd=None):
-    """commit oid を手元に持っているか（^{commit} で tag / blob を除く）。oid がなければ False。"""
+    """commit oid をローカルに持っているか（^{commit} で tag / blob を除く）。oid がなければ False。"""
     return bool(oid) and git("cat-file", "-e", f"{oid}^{{commit}}", cwd=cwd) is not None
 
 
@@ -62,7 +62,7 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git の空の木。�
 
 
 def branch_exists(token, cwd=None):
-    """token が手元のブランチか、origin にだけ有るブランチか。ブランチなら「移る」対象（仕様の原則 1）で、commit より先に見る。
+    """token がローカルのブランチか、origin にだけ有るブランチか。ブランチなら「移る」対象（仕様の原則 1）で、commit より先に見る。
     照合は show-ref の完全一致——rev-parse だと HEAD~1 が refs/remotes/origin/HEAD の親に解けてブランチ扱いになる（実走で実測。
     仕様のセクション 3: HEAD~n は commit で、ブランチが勝つのは同じ語がブランチの名前のときだけ）。HEAD はブランチではない（origin/HEAD は
     symbolic ref で show-ref に通る）。"""

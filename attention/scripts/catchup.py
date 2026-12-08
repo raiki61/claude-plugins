@@ -14,7 +14,7 @@
 答えたことになって消える。
 
 〈commit の主〉GitHub は commit の author をメールで人に結び付ける。結び付いていないメールで
-commit していると author の login は空で、名前とメールだけが残る。手元の git config の user.email と
+commit していると author の login は空で、名前とメールだけが残る。ローカルの git config の user.email と
 一致する commit は自分の push として扱う——これを怠ると、自分の push が「その後に起きたこと」に
 他人の出来事として混ざり、「私が最後にしたこと」が実際より古くなる（実測: 個人メールで commit
 している PR で 1 か月ずれた）。名前では照合しない（同名の他人の push を私にしてしまう）。照合に
@@ -40,12 +40,12 @@ PR で、型の 1〜2 文と地図の 1 文だけでは初見に内容が読め�
 〈短さ〉既定の出力は画面 1 つに収める。全文が要るときだけ --full を付ける。長い抜粋を既定に
 すると、思い出すためのツールが読み直しの作業になり、目的と衝突する。
 
-〈手元〉戻るとき、会話の位置と一緒に手元のブランチも失われている。--switch を付けると、該当ブランチ（PR は
-head のブランチ、issue は名前に番号を持つ手元のブランチが 1 本のとき）へ git switch で切り替える。PR のブランチが
-手元になければ、origin からその元を 1 本だけ fetch して git switch -c で作って切り替える（名前と追跡先は
-gh pr checkout と同じ）。手元を変える操作はこの git switch と、その 1 本の fetch だけで、手元にあるブランチは
+〈ローカル〉戻るとき、会話の位置と一緒にローカルのブランチも失われている。--switch を付けると、該当ブランチ（PR は
+head のブランチ、issue は名前に番号を持つローカルのブランチが 1 本のとき）へ git switch で切り替える。PR のブランチが
+ローカルになければ、origin からその元を 1 本だけ fetch して git switch -c で作って切り替える（名前と追跡先は
+gh pr checkout と同じ）。ローカルを変える操作はこの git switch と、その 1 本の fetch だけで、ローカルにあるブランチは
 動かさない（pull・merge・stash・commit・gh pr checkout はしない）。切り替えた・切り替えなかった理由は見出しの
-「ブランチ」の行に出し、切り替えた（または既に居た）ときは末尾に「手元のブランチ」のセクションが付く。切り替えない条件と
+「ブランチ」の行に出し、切り替えた（または既に居た）ときは末尾に「ローカルのブランチ」のセクションが付く。切り替えない条件と
 その実測は「該当ブランチへ切り替える」のセクションに。
 """
 
@@ -59,7 +59,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import changeframe  # noqa: E402 — 変更の枠（--frame の 1 file）。/what-am-i-doing と共用
 import filelang  # noqa: E402 — 枠の見出しの言語名
-import localgit  # noqa: E402 — 手元の git（ブランチの tip の commit）
+import localgit  # noqa: E402 — ローカルの git（ブランチの tip の commit）
 import outfile  # noqa: E402 — 報告をファイルへ逃がす共通部。/whose-turn と共用
 from ghcli import gh  # noqa: E402 — gh を呼ぶ共通部。/whose-turn と共用
 import catchup_html  # noqa: E402 — 報告を 1 枚の HTML に描く部品（--render と --setup）
@@ -139,7 +139,7 @@ def render_command(data_path, fields_path):
         sys.exit(f"入力データ {data_path} の形が違う（版 {catchup_html.SCHEMA} の catchup.py --out が書いたものを渡す。"
                  "走らせ直せば新しく書く）")
     fields = load(fields_path, "フィールドの JSON")
-    # 図や変更点が差分の外のファイルを指したら、PR の先頭の版から読む（手元に同じ commit が有れば git show、なければ GitHub）
+    # 図や変更点が差分の外のファイルを指したら、PR の先頭の版から読む（ローカルに同じ commit が有れば git show、なければ GitHub）
     owner, _, name = ((data or {}).get("repo") or "").partition("/")
     oid = ((data or {}).get("head") or {}).get("oid")
     read = catchup_fetch.head_reader(owner, name, oid) if owner and name and oid else None
@@ -258,7 +258,7 @@ def report_rev(a, local, num, focus, keep):
 
 
 def report_no_target(a, focus, pre_lines, keep):
-    """PR も番号もない今のブランチの報告。GitHub には聞かず、手元のブランチだけ出す（gh も走らせない）。"""
+    """PR も番号もない今のブランチの報告。GitHub には聞かず、ローカルのブランチだけ出す（gh も走らせない）。"""
     if a.frame:
         sys.exit("--frame は PR か commit でだけ使える（今のブランチに PR がない。ローカルの未コミットの 1 file は"
                  " what-am-i-doing.py --frame path で）")
@@ -279,7 +279,7 @@ def report_no_target(a, focus, pre_lines, keep):
 
 def report_frame(a, owner, name, num):
     """PR の 1 file の変更だけを、関数まるごとのコードブロックで出す（--frame）。地図の 1 file の上限で切れた続きを見るための口。"""
-    # 本体の報告は組まないので、gh は base と head の 2 値を取る 1 回（と手元に commit がないときの
+    # 本体の報告は組まないので、gh は base と head の 2 値を取る 1 回（とローカルに commit がないときの
     # pr diff）だけ——本体の GraphQL（発言・レビュー・スレッド・commit・timeline）は要らない
     got = catchup_fetch.gh_try("pr", "view", str(num), "-R", f"{owner}/{name}", "--json", "baseRefOid,headRefOid")
     if got is None:
@@ -325,7 +325,7 @@ def report(a, sink=None):
 
 def report_branch_name(a, branch, keep):
     """ブランチ名で呼ばれたとき。原則 1: 指定があればそこへ切り替えてから追いつく。切り替えられたら this と同じに解く。
-    切り替えられなければ、そのブランチの PR が有れば PR として（手元のセクションはなし）、なければブランチの tip の commit として
+    切り替えられなければ、そのブランチの PR が有れば PR として（ローカルのセクションはなし）、なければブランチの tip の commit として
     出す。戻り値は (見出しに足す行, 解いた (owner, name, 番号, local))。tip の commit として出し終えたら、解いた物は None。"""
     pre_lines, on = catchup_switch.switch_to_branch(branch) if a.switch else (
         ["ブランチ: --switch を付けていないので切り替えない（今のブランチのまま）"], False)
@@ -351,7 +351,7 @@ def report_branch_name(a, branch, keep):
 def report_item(a, owner, name, num, local, focus, pre_lines, keep):
     """PR か issue 1 件の報告。"""
     me = a.me or gh("api", "user", "--jq", ".login").strip()
-    # 他人を基準にするときは、手元の git config はその人のものではないので照合しない
+    # 他人を基準にするときは、ローカルの git config はその人のものではないので照合しない
     my_email = "" if a.me else catchup_fetch.local_email()
     node = catchup_fetch.fetch(owner, name, num)
     is_pr = node["__typename"] == "PullRequest"
@@ -366,7 +366,7 @@ def report_item(a, owner, name, num, local, focus, pre_lines, keep):
                  collect_caps(node), with_map=with_map, with_threads=with_threads,
                  with_ci=with_ci, branch_lines=branch_lines, stacked=stacked, since=since))
     # 並びは、作者の言葉（本文。どの呼び方でも出る）→ 私が動く入力データ（指摘・CI）→ 読み直す入力データ（地図）
-    # → GitHub にない手元の状態
+    # → GitHub にないローカルの状態
     tails = [catchup_body.render_body(node, a.full, lambda n: catchup_body.fetch_ref(owner, name, n))]
     pr_head = catchup_fetch.head_oid(node)  # issue なら None
     read_lines = catchup_fetch.head_reader(owner, name, pr_head) if with_threads else None
@@ -395,7 +395,7 @@ def report_item(a, owner, name, num, local, focus, pre_lines, keep):
 
 def _switch_first(a, local, pre_lines, owner, name, num, node):
     """--switch のとき、PR のブランチへ切り替える。戻り値は (見出しに足す行, 切り替えた先に居るか)。"""
-    # 切り替えるのは render より前——地図の「同じ階層の既存」は手元の HEAD から数えるので、切り替えた後のブランチで描く。
+    # 切り替えるのは render より前——地図の「同じ階層の既存」はローカルの HEAD から数えるので、切り替えた後のブランチで描く。
     # this で呼んだときは今のブランチが対象なので何もしない
     # ブランチ名で切り替えた（または切り替えられなかった）行は見出しに足す。PR のブランチへの switch は重ねない
     if a.switch and not pre_lines:
@@ -405,7 +405,7 @@ def _switch_first(a, local, pre_lines, owner, name, num, node):
 
 
 def _local_text(local, on_branch, num, pr_head, is_pr):
-    """手元の状態のセクション。this で呼んだか、--switch でこの件のブランチに居るときだけ（ほかは空の字）。"""
+    """ローカルの状態のセクション。this で呼んだか、--switch でこの件のブランチに居るときだけ（ほかは空の字）。"""
     if not (local or on_branch):
         return ""
     return catchup_local.render_local(
