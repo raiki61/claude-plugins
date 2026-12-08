@@ -122,7 +122,20 @@ def reason_table(node, red):
             table.setdefault(a, []).append(ASSIGNED)
         return table
     holders = turn.owners(node)
-    holder = "作者" if author in holders else "担当"
+    owned = _owned_reasons(node, red, "作者" if author in holders else "担当")
+    for o in holders:
+        table.setdefault(o, []).extend(owned)
+    _add_formal_reasons(node, table)
+    # 作者が assignee にもなっているのは普通の運用で、それだけではターンの理由にならない。持ち主でない assignee は、
+    # 担当がターンの根拠
+    for a in people.logins(node):
+        if a != author and a not in holders:
+            table.setdefault(a, []).append(ASSIGNED)
+    return table
+
+
+def _owned_reasons(node, red, holder):
+    """PR の持ち主（作者か担当）が自分で動くしかない理由。holder は理由の文に入れる呼び名。"""
     owned = []
     if node["isDraft"]:
         owned.append("下書きのまま（渡すのは自分）")
@@ -135,8 +148,11 @@ def reason_table(node, red):
         owned.append("要修正が付いている（指摘対応は自分）")
     elif node["reviewDecision"] == "APPROVED" and not requested_reviewers(node):
         owned.append("承認済みで依頼も残っていない（マージは自分）")
-    for o in holders:
-        table.setdefault(o, []).extend(owned)
+    return owned
+
+
+def _add_formal_reasons(node, table):
+    """今の依頼がない PR の、渡し方に関する理由を table に足す（分け方は formal_state）。"""
     kinds, asked = formal_state(node)
     for who, kind in kinds.items():
         if kind in ("unrequested", "review_requested"):
@@ -147,12 +163,6 @@ def reason_table(node, red):
             table.setdefault(who, []).append(
                 "作者以外の人のレビューが付き、依頼は残っていない（再依頼か指摘対応は自分）" if asked else
                 "作者以外の人のレビューが付いた。人宛のレビュー依頼を出した記録はない（依頼先を決めるか指摘対応は自分）")
-    # 作者が assignee にもなっているのは普通の運用で、それだけではターンの理由にならない。持ち主でない assignee は、
-    # 担当がターンの根拠
-    for a in people.logins(node):
-        if a != author and a not in holders:
-            table.setdefault(a, []).append(ASSIGNED)
-    return table
 
 
 # Copilot などの Bot 宛の依頼は依頼に数えない（/whose-turn と同じ。事実は people.py）

@@ -61,38 +61,45 @@ def split_diff(text):
         lines.pop()  # 末尾の改行で出る空要素。hunk の空行ではない
     for line in lines:
         if line.startswith("diff --git "):
-            cur = None
-            in_hunk = False
-            paths = head_paths(line)
-            if paths:
-                cur = paths[1]
-                files.setdefault(cur, [])
-            continue
-        if in_hunk:
+            cur, in_hunk = _begin_file(line, files), False
+        elif in_hunk:
             # "\ No newline at end of file" は落とす
             if cur is not None and (line == "" or line[0] in "+- " or line.startswith("@@")):
                 files[cur].append(line)
-            continue
-        if line.startswith("@@"):
+        elif line.startswith("@@"):
             in_hunk = True
             if cur is not None:
                 files[cur].append(line)
-            continue
-        # ここから下は @@ より前の見出し
-        side = side_path(line) if line.startswith(("+++ ", "--- ")) else None
-        if line.startswith("+++ ") and side:
-            if cur != side:
-                files[side] = files.pop(cur, []) if cur is not None else []
-                cur = side
-        elif line.startswith("--- ") and side and cur is None:
-            cur = side
-            files.setdefault(cur, [])
-        elif line.startswith("rename from "):
-            renames["__from__"] = unquote_git_path(line[len("rename from "):].strip())
-        elif line.startswith("rename to "):
-            renames[unquote_git_path(line[len("rename to "):].strip())] = renames.pop("__from__", "")
+        else:
+            cur = _head_line(line, cur, files, renames)  # @@ より前の見出し
     renames.pop("__from__", None)
     return files, renames
+
+
+def _begin_file(line, files):
+    """`diff --git` の行から今の path を決め、files に入れ物を作る。読めなければ None。"""
+    paths = head_paths(line)
+    if not paths:
+        return None
+    files.setdefault(paths[1], [])
+    return paths[1]
+
+
+def _head_line(line, cur, files, renames):
+    """@@ より前の見出しの 1 行を読み、path（+++/---）と改名（rename from/to）を拾って、次の今の path を返す。"""
+    side = side_path(line) if line.startswith(("+++ ", "--- ")) else None
+    if line.startswith("+++ ") and side:
+        if cur != side:
+            files[side] = files.pop(cur, []) if cur is not None else []
+            cur = side
+    elif line.startswith("--- ") and side and cur is None:
+        cur = side
+        files.setdefault(cur, [])
+    elif line.startswith("rename from "):
+        renames["__from__"] = unquote_git_path(line[len("rename from "):].strip())
+    elif line.startswith("rename to "):
+        renames[unquote_git_path(line[len("rename to "):].strip())] = renames.pop("__from__", "")
+    return cur
 
 
 def added_lines(hunk_lines):
