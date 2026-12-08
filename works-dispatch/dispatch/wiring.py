@@ -25,6 +25,7 @@ import tierx
 import vscode
 from nodes import clean, cost, prs
 from ports import chat, chat_proc, chat_trust, term
+from vendor import login_shell
 
 # ローカルの herdr の API に要るメソッド（herdr の文書は、ローカルの版の API を api schema で確かめるよう求めている）。PR を開く道が使う物。
 # pane.process_info はコマンドを打つ前にペインの前がシェルかを見る口（herdr pane process-info）
@@ -35,30 +36,13 @@ HERDR_METHODS = {"agent.prompt", "agent.get", "agent.wait", "pane.list", "pane.s
 TASK_HERDR_METHODS = {"pane.rename", "pane.report_metadata", "pane.read", "pane.send_keys", "workspace.rename"}
 
 
-def _posix_shell(env, posix=None):
-    """作業場のペインと同じログインのシェル。POSIX のシェルの無い所（Windows の native の herdr）では None。"""
-    if not (os.name != "nt" if posix is None else posix):
-        return None
-    return env.get("SHELL") or "/bin/sh"
-
-
-def _shell_has(cmd, env=os.environ, runner=subprocess.run, which=shutil.which, posix=None):
-    """作業場と同じ種類のシェル（利用者のログインかつ対話のシェル。-lic）で、そのコマンドが見つかるか。シェルの関数も数える。
-    POSIX のシェルが無ければ、PATH の上で探す。"""
-    shell = _posix_shell(env, posix)
-    if shell is None:
-        return which(cmd) is not None
-    p = runner([shell, "-lic", f"command -v {shlex.quote(cmd)}"], capture_output=True, text=True, encoding="utf-8", errors="replace")
-    return p.returncode == 0
-
-
 MARK = "@@CLAUDE_CONFIG_DIR="
 COST_FILE = "dispatch-cost.json"  # 1 件あたりの使用率の測り（cost ノード）。使用率の控えと同じ置き場
 SENT_FILE = "dispatch-sent.json"  # PR ごとに最後に /catchup を送った時刻と、その時の場所の head（送り直しの判断。fresh ノード）
 THEN_FILE = "dispatch-then.json"  # PR ごとに最後に --then で打たせたコマンドと、何本目まで打ったか（タスク 96bf89。読むのは人だけ）
 
 
-def _login_config_dir(env=os.environ, runner=subprocess.run, posix=None):
+def _login_config_dir(env=os.environ, runner=subprocess.run, platform=None):
     """作業場のペインで新しく起きるログインのシェルが持つ CLAUDE_CONFIG_DIR（無ければ None）。
 
     config_dir を書かないアカウントは、ペインのシェルで素のまま起きる。dispatch を走らせている会話の CLAUDE_CONFIG_DIR は
@@ -66,7 +50,7 @@ def _login_config_dir(env=os.environ, runner=subprocess.run, posix=None):
     シェルが起動のときに出す挨拶などと混ざらないよう、印で挟んだ所だけを読む。
     POSIX のシェルが無い所（Windows）では、ペインのシェルの値を外から読む手が無いので、既定のフォルダ（None）とする。
     """
-    shell = _posix_shell(env, posix)
+    shell = login_shell.posix_shell(env, platform)
     if shell is None:
         return None
     child = {k: v for k, v in env.items() if k != "CLAUDE_CONFIG_DIR"}
@@ -101,7 +85,7 @@ class Ports:
         self._herdr_integration = herdr_integration or (lambda cdir: term.claude_integration(cdir, dict(self.env)))
         self._login_config_dir = login_config_dir or (lambda: _login_config_dir(self.env))
         self._account_env = None
-        self._shell_has = shell_has or _shell_has
+        self._shell_has = shell_has or login_shell.shell_has   # 作業場のペインと同じ種類のシェル（-lic）で探す。シェルの関数も数える
         self._gh_ok = gh_ok or ghx.can_read
         self.env = os.environ if env is None else env
         self._gh_env = gh_env

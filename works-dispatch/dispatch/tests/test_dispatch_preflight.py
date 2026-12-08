@@ -68,7 +68,7 @@ class RealPorts(unittest.TestCase):
         def run2(a, **kw):
             argv.append(a)
             return run(a, **kw)
-        self.assertEqual(wiring._login_config_dir({"SHELL": "/bin/zsh", "CLAUDE_CONFIG_DIR": "/h/.claude-p2"}, run2, posix=True),
+        self.assertEqual(wiring._login_config_dir({"SHELL": "/bin/zsh", "CLAUDE_CONFIG_DIR": "/h/.claude-p2"}, run2, platform="linux"),
                          "/h/.claude-x")
         self.assertNotIn("CLAUDE_CONFIG_DIR", seen[0])
         # ペインのシェルと同じく、ログインのシェルの設定（.zprofile・.bash_profile）も、対話のシェルの設定も読ませる
@@ -76,19 +76,12 @@ class RealPorts(unittest.TestCase):
 
         def empty(argv, **kw):
             return subprocess.CompletedProcess(argv, 0, "@@CLAUDE_CONFIG_DIR=@@\n", "")
-        self.assertIsNone(wiring._login_config_dir({}, empty))
-
-    def test_without_a_posix_shell_commands_are_looked_up_on_path(self):
-        # Windows（herdr の native 版）には -lic で起動する POSIX のシェルが無い。PATH の上で探す
-        def boom(*a, **kw):
-            raise AssertionError("シェルを起動した")
-        self.assertTrue(wiring._shell_has("claude-p1", env={}, runner=boom, which=lambda c: "C:/bin/" + c, posix=False))
-        self.assertFalse(wiring._shell_has("claude-p1", env={}, runner=boom, which=lambda c: None, posix=False))
+        self.assertIsNone(wiring._login_config_dir({}, empty, platform="linux"))
 
     def test_without_a_posix_shell_the_pane_uses_the_default_folder(self):
         def boom(*a, **kw):
             raise AssertionError("シェルを起動した")
-        self.assertIsNone(wiring._login_config_dir({"CLAUDE_CONFIG_DIR": "/h/.claude-p2"}, boom, posix=False))
+        self.assertIsNone(wiring._login_config_dir({"CLAUDE_CONFIG_DIR": "/h/.claude-p2"}, boom, platform="win32"))
 
     def test_gone_plugin_paths_with_backslashes_are_found(self):
         gone = r"C:\Users\me\.claude\plugins\cache\m\works-dispatch\0.1.0\dispatch\limits.py"
