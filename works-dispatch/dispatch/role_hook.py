@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """SessionStart のフック: 会話を起動した場所が部署か本社の窓口（--desk）なら、その役の本文を会話の指示に足す（会社の形の設計 4.8）。
+このファイルは入口（main・prompt）と、足す文を組む処理（text_for・hint_for・changed など）を持つ。会社の形からその場所の役の値を読む部品は
+roleshape.py、会話の席の取り合い（refresh_session・take_seat・stand_down・seated）は roleseat.py、開いた持ち主の問いの文（owner_open）は
+roleopen.py に在る。
 
 起動した場所（フックの入力の cwd）の部署の属性 company.role（git config --worktree）を読み、会社の形（tree.read_info の読み方。
 origin の既定のブランチに commit された .claude/company.toml、無ければ元の clone の作業ツリーの物、無ければ設定の置き場の companies/ の
@@ -70,14 +73,14 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
-    from ports import chat, chat_proc, term  # noqa: E402
+    from ports import chat, term  # noqa: E402
     import config  # noqa: E402
-    import filex  # noqa: E402
     import gitx  # noqa: E402
     import health  # noqa: E402
-    import rolelaunch  # noqa: E402
-    import roleload  # noqa: E402
-    from nodes import clean, deliver, launch, provision, role, tree  # noqa: E402
+    import roleopen  # noqa: E402
+    import roleseat  # noqa: E402
+    import roleshape  # noqa: E402
+    from nodes import clean, deliver, role, tree  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # どの会話の始まりにも走るので、PATH の python3 が古い（tomllib の無い 3.10 以前）ときも会話を邪魔しない
     print(f"works-dispatch: 役を足すフックを動かせない（Python 3.11 以上が要る: {_e}）", file=sys.stderr)
@@ -110,18 +113,6 @@ OTHER_REPO = ("ほかの会社のリポジトリ（会社の形を持つ別の�
 TMPDIR_NOTE = ("This conversation's Bash has TMPDIR set to {where}. It is removed with the conversation, and folding the department "
                "does not copy it. Put scratch files, virtualenvs and build output under `$TMPDIR`. Do not write literal /tmp paths: "
                "they outlive the conversation, and on 2026-11-28 they filled the disk.")
-# terms: english-end
-# 部署の会話に、その部署が出した結果報告の、持ち主が担当者の開いた問いを並べて足す文（owner_open）。持ち主が部署の会話で直に答えても
-# 閉じる印（--settle の settled の行）を誰も書かず、ダッシュボードの回答待ちに残った（2026-12-06、タスク ff033d。開いた 53 件のうち 9 件で、
-# 出した部署の会話に結果報告の後の人の発言が在った）
-OPEN_MAX = 8      # 並べる問いの数（毎ターンの量に入るので絞る。古い残りは数だけ）
-OPEN_CHARS = 120  # 問いの字の頭から出す字数
-# terms: english-begin
-OPEN_NOTE = ("works-dispatch: owner questions from this department's deliveries are still open on the board:\n{items}\n"
-             "If the owner's message (typed here, or relayed in an ask or note) answers one of them or makes it moot, act on the "
-             "answer, then close it with `{run} --settle <id> --text <why, quoting the owner's words>` (run it from this workspace). "
-             "Do not close a question the owner has not answered. If the message does not touch them, ignore this note.")
-OPEN_MORE = "- and {n} older ones (listed on the board)"
 # terms: english-end
 # 本社（代表の clone）の、窓口の席を持たない会話に HINT の後ろに足す 1 行。窓口の会話を開き直した会話が席を取り直さないと、待ち受けが
 # 張られず、結果報告が渡らない（前の版では予備の道の打ち込みで人の入力フィールドに入った。2026-10-30 の my_notes の司令塔。タスク番号 d46e09、タスク 2827a8）
@@ -164,243 +155,12 @@ def put_tmpdir(attrs, env, posix=os.name != "nt"):
     return where
 
 
-# 会話の id が変わるやり直し（SessionStart の source）
-RENEWED = ("clear", "compact", "resume")
-
-
-def refresh_session(payload, cwd, attrs, same=lambda attrs: chat_proc.in_process(attrs.get("pid"))):
-    """部署か本社の窓口の会話をやり直して会話の id が変わったら、属性 company.session を書き直す。書いたら新しい id、書かなければ None。"""
-    sid = payload.get("session_id")
-    if not (attrs.get("role") and sid and payload.get("source") in RENEWED and attrs.get("session") != sid):
-        return None
-    here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
-    if not here or not common:
-        return None
-    if provision.desk_seat(here, common, attrs) and not same(attrs):
-        return None   # 窓口の席（本社か、本社の属性が写った作業場）の、窓口でない会話
-    provision.mark(cwd, gitx.root_of(common), provision.renew_session(attrs, sid), gitx)
-    return sid
-
-
-# 2 本目の会話の印（裏の会話の置き場 CLAUDE_JOB_DIR の下のファイル）。会話の始まり（take_seat）が書き、UserPromptSubmit（prompt）が
-# 見て、この会話への発言を止める。置き場は会話を消すと一緒に消える
-STANDDOWN = "works-dispatch-standdown"
-ENDED = ("done", "failed", "stopped")
-
-
-def _held_alive(attrs, env, listed=None):
-    """属性の会話（company.session）が会話の一覧で動いているなら、その 1 件。一覧は属性のアカウント（company.account）の設定のフォルダで
-    読む（dispatch の設定に無ければ、この会話のフォルダ）。読めなければ None（止めない側に倒す）。"""
-    if listed is None:
-        folder = next((x.config_dir for x in _accounts(attrs, env) if x.name == attrs.get("account")), None)
-        try:
-            listed = chat.sessions(folder)
-        except chat.Error:
-            return None
-    return next((x for x in listed if x.get("sessionId") == attrs.get("session") and x.get("state") not in ENDED), None)
-
-
-def _attach_later(blocked, job, cwd, h=term, pause=None, looks=launch.ATTACH_LOOKS):
-    """確認の画面で止まった起動の印（provision.BLOCKED_START の JSON）のペインに、シェルが前に戻るのを待って attach を打つ
-    （打つのは launch ノード。D4）。打てなければ訳。"""
-    try:
-        mark = json.loads(blocked)
-        pane, command = mark["pane"], mark.get("command")
-    except (ValueError, TypeError, KeyError) as e:
-        return f"確認で止まった起動の印を読めない（{e}）"
-    try:
-        # 印のペインがほかの場所に使い直されていたら打たない（印は確認に答えずに置かれた間だけ残る。残っている間に、ペインが
-        # 別の作業場に移っていることがある）
-        info = next((p for p in h.panes() if p.get("pane_id") == pane), None)
-        top = gitx.toplevel(cwd) or cwd
-        if not info or not info.get("cwd") or not filex.inside(info["cwd"], top):
-            return f"ペイン {pane} がこの作業場に無いので attach を打たなかった（窓で {chat.attach_command(command, job)} を打つ）"
-        if launch.run_when_shell(pane, chat.attach_command(command, job), h, pause, looks):
-            return None
-    except h.Error as e:
-        return f"ペイン {pane} に attach を打てなかった（{e}）"
-    return f"ペイン {pane} の前にシェルが戻らないので attach を打たなかった（窓で {chat.attach_command(command, job)} を打つ）"
-
-
-def take_seat(payload, cwd, attrs, env=os.environ, listed=None, h=term, pause=None):
-    """新しく起動した裏の会話（SessionStart の source が startup で、CLAUDE_JOB_DIR の在る会話）が、部署の会話の席を取る。
-    返すのは (今の属性, 2 本目の会話なら席に座る会話の 1 件、ほかは None, 注記の並び)。
-    - 確認の画面で止まった起動の印（provision.BLOCKED_START）が在り、属性の会話が動いていなければ、この会話を部署の会話として属性に書き、
-      印を消し、印のペインに attach を打つ（確認に答えた後に始まった会話を、誰も属性に書かず窓にもつながなかった）。
-    - 属性の会話が別に動いていれば、この会話は同じ作業場の 2 本目。属性は書き換えず、座る会話を返す（呼ぶ側が役の本文の代わりに
-      引く文を足し、発言を止める）。2 本目は、ペインへの貼り付けで起動のコマンドがもう一度打たれて起きた（2026-12-06、my_notes の
-      タスク 265241。窓口の作業場の会話 b1504c13 の 10 秒後に cd5e5154 が同じ作業場で始まった）。
-    取り合いは作業場の git の場所のロック（provision.START_LOCK）の中で属性を読み直して決める（先に書いた会話が席を取る。
-    https://en.wikipedia.org/wiki/Compare-and-swap と同じ形）。窓口の席・部署でない場所・裏でない会話には何もしない。"""
-    sid, job = payload.get("session_id"), chat.job_of(env)
-    if payload.get("source") != "startup" or not (sid and job and attrs.get("role")):
-        return attrs, None, []
-    here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
-    if not here or not common or provision.desk_seat(here, common, attrs):
-        return attrs, None, []
-    if not attrs.get(provision.BLOCKED_START) and not (attrs.get("session") and attrs["session"] != sid and attrs.get("job") != job):
-        return attrs, None, []   # ふつうの起動（--task がこの後に会話の id を書く）か、属性の会話そのもの
-    notes = []
-    with filex.lock(os.path.join(here, provision.START_LOCK)):
-        attrs = gitx.worktree_attrs(cwd)   # 同じ時に始まった会話が先に書いたかを、ロックの中で読み直す
-        held = _held_alive(attrs, env, listed) if attrs.get("session") and attrs["session"] != sid else None
-        if held and held.get("id") != job:
-            return attrs, held, notes
-        blocked = attrs.get(provision.BLOCKED_START)
-        if not blocked:
-            return attrs, None, notes
-        provision.mark(cwd, gitx.root_of(common), {"session": sid, "job": job, provision.BLOCKED_START: None}, gitx)
-        attrs = gitx.worktree_attrs(cwd)
-    why = _attach_later(blocked, job, cwd, h, pause)
-    notes.append(f"確認の画面で止まっていた起動の後に始まったこの会話を、部署の会話として属性に書いた（会話 {job}）"
-                 + (f"。{why}" if why else "。窓に attach を打った"))
-    return attrs, None, notes
-
-
-# terms: english-begin
-STANDDOWN_TEXT = ("This conversation is a second background conversation in a department workspace that already has a live one "
-                  "(the department conversation is job {held}). It most likely started from a launch command pasted into the window. "
-                  "Do not work in this workspace and do not run any works-dispatch command. End the turn now. "
-                  "The machine blocks every prompt to this conversation; remove it with `{remove}`.")
-STANDDOWN_AGAIN = ("This conversation was stopped as a second background conversation in a department workspace. "
-                   "Do not work here and do not run any works-dispatch command. End the turn now.")
-# terms: english-end
-STANDDOWN_REASON = ("works-dispatch: この会話は、部署の会話（{held}）が動いている作業場で始まった 2 本目の裏の会話なので、発言を止めた。"
-                    "要らないので `{remove}` で消す（部署の会話は `{attach}` で窓に開く）")
-
-
-def _accounts(attrs, env):
-    """dispatch の設定のアカウントの並び。読めなければ空（会話の始まりを止めない）。"""
-    try:
-        return config.load(attrs.get("config"), env, missing_ok=True).accounts
-    except Exception:   # noqa: BLE001（設定が読めなくても会話の始まりを止めない）
-        return ()
-
-
-def standdown_words(held, job, attrs, env):
-    """2 本目の会話に出す (会話に足す英語の文, 持ち主に見せる止めの訳)。消すコマンドはこの会話のアカウント（CLAUDE_CONFIG_DIR）の物、
-    開くコマンドは部署の会話のアカウント（company.account）の物。"""
-    accounts_ = _accounts(attrs, env)
-    mine = chat.config_folder(None, env)
-    own = next((x.command for x in accounts_ if chat.config_folder(x.config_dir, {}) == mine), None)
-    theirs = next((x.command for x in accounts_ if x.name == attrs.get("account")), None)
-    remove = f"{own or chat.COMMAND} rm {job}"
-    shown = held.get("id") or attrs.get("job") or held.get("sessionId")
-    return (STANDDOWN_TEXT.format(held=shown, remove=remove),
-            STANDDOWN_REASON.format(held=shown, remove=remove, attach=chat.attach_command(theirs, shown)))
-
-
-def seated(payload, cwd, attrs, running=None, same=None):
-    """この会話に、その場所の役の本文を足してよいか。部署の worktree なら足す。窓口の席（本社〔代表の clone〕か、本社の属性が写って
-    残った作業場。provision.desk_seat）では、窓口の席に座る会話だけ:
-    属性の会話（company.session）か、--desk を打った会話と同じ処理（company.pid。/clear の後）か、窓口の会話が動いていない
-    ときに窓口の名前（company.name か前の名前）を付けて起動した会話（claude --name）。代表の clone で起きた試しや裏の 1 回きりの処理
-    （claude -p。名前が無い）と、窓口が動いている間に起きたほかの会話には足さない（それらが窓口として振る舞い、--desk で席を
-    取った。53d5d1・6be241）。"""
-    if not provision.desk_seat(gitx.git_dir(cwd), gitx.common_dir(cwd), attrs):
-        return True
-    running = running or chat_proc.running
-    same = same or (lambda attrs: chat_proc.in_process(attrs.get("pid")))
-    sid = payload.get("session_id")
-    if sid and sid == attrs.get("session") or same(attrs):
-        return True
-    if running(attrs.get("pid")):
-        return False
-    title = payload.get("session_title")
-    return bool(title) and title in [attrs.get("name"), *gitx.former_names(attrs)]
-
-
-def _shape_at(cwd, attrs, env):
-    """(会社のルート, 会社の情報, 会社の形)。git でなければ None。"""
-    common = gitx.common_dir(cwd)
-    if not common:
-        return None
-    root = gitx.root_of(common)
-    info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), env)), gitx)
-    return root, info, roleload.load(info["path"], info["text"])
-
-
-def launch_key(cwd, attrs, env=os.environ):
-    """その場所の部署を今起動するなら属性 company.launched に書く字（rolelaunch.launch_key）。会社の形を読めない・役が無いときは None
-    （読めないのを「model・effort を外した」と取り違えて起動し直さない）。"""
-    got = attrs.get("role") and _shape_at(cwd, attrs, env)
-    if not got:
-        return None
-    _, info, shape = got
-    the_role = shape["roles"].get(role.current(shape, attrs["role"]))
-    if the_role is None or shape["problems"] or info.get("problems"):
-        return None
-    here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
-    if here and common and os.path.realpath(here) == os.path.realpath(common):
-        return rolelaunch.launch_key(the_role)   # 窓口は部署でないので受け持ちを引かない（--move の _move_desk が起動する値と揃える）
-    # 部署だけの値（立てるときの --model・--effort。属性 company.model・company.effort）も入れる（会社の形の値へ戻して起動し直さない）
-    return rolelaunch.launch_key(the_role, role.duty_of(info.get("skills", []), attrs.get("name")), rolelaunch.own_of(attrs))
-
-
-def keepalive_of(cwd, attrs, env=os.environ, read=chat.CACHE_READ_RATE):
-    """その場所の部署か窓口の keepalive（rolelaunch.keepalive_for の {every, text, ttl, limit}）。送らない・会社の形を読めない・属性に役が無いときは
-    None。寿命の値が読めずに送らないときは、その訳を注記に出す。read は会話のモデルのキャッシュの読みの倍率。窓口も読む（タスクは
-    受けないが、出したタスクの返事を待つ間に送る。wake_warm.warm_for）。窓口は部署でないので受け持ちを引かず、役の値だけで決める
-    （--move・--desk が窓口を起動する設定〔rolelaunch.write_desk_settings〕と寿命を揃える。launch_key と同じ）。"""
-    found = _role_duty(cwd, attrs, env)
-    if not found:
-        return None
-    notes = []
-    conf = rolelaunch.keepalive_for(*found, notes, read, env)
-    for n in notes:
-        filex.warn(f"注記: {n}")
-    return conf
-
-
-def _role_duty(cwd, attrs, env):
-    """その場所の (役, 受け持ち)。属性に役が無い（部署でも窓口でもない）・git でないときは None。会社の形に無い役（会社の形の無い
-    リポジトリの既定の役「作業」など）は役を None にする（rent-or-buy は鍵を書かなくても全部の部署で効くので、役の項目が無くても既定で
-    効かせる）。ただし会社の形を読めず（problems）役も引けないときは、rent_or_buy = false を書いたかを確かめられないので None。窓口は
-    部署でないので受け持ちを None にする。"""
-    got = attrs.get("role") and _shape_at(cwd, attrs, env)
-    if not got:
-        return None
-    _, info, shape = got
-    the_role = shape["roles"].get(role.current(shape, attrs["role"]))
-    if the_role is None and (shape["problems"] or info.get("problems")):
-        return None
-    here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
-    desk = here and common and os.path.realpath(here) == os.path.realpath(common)
-    return the_role, None if desk else role.duty_of(info.get("skills", []), attrs.get("name"))
-
-
-def cache_ttl_of(cwd, attrs, env=os.environ):
-    """その場所の会話のプロンプトキャッシュの寿命の秒（rolelaunch.cache_ttl。会社の形の役と受け持ちの promptCacheTtl と会話の環境変数から読む）。
-    役が無ければ環境変数だけで決める。決められなければ None。rent-or-buy を切った場所でも読む（wake_compact.compact_turn）。"""
-    found = _role_duty(cwd, attrs, env)
-    return (rolelaunch.cache_ttl_for(*found, env) if found else rolelaunch.cache_ttl(None, env))[0]
-
-
-def auto_compact_of(cwd, attrs, env=os.environ):
-    """その場所の会話の、Claude Code の自動の compact の線（rolelaunch.auto_compact。会社の形の役と受け持ちの autoCompactPercent・
-    autoCompactWindow と会話の環境変数から読む）。(トークン, None) か、決められなければ (None, 訳)。役が無ければ環境変数だけで決める。"""
-    found = _role_duty(cwd, attrs, env)
-    return rolelaunch.auto_compact_for(*found, env) if found else rolelaunch.auto_compact(None, env)
-
-
-def rename_role(cwd, attrs, env=os.environ):
-    """属性 company.role が役の前の名前（former_names）なら、今の名前に書き直す。書いたら今の名前、書かなければ None。"""
-    if not attrs.get("role"):
-        return None
-    got = _shape_at(cwd, attrs, env)
-    now = got and role.current(got[2], attrs["role"])
-    if not now or now == attrs["role"]:
-        return None
-    provision.mark(cwd, got[0], {"role": now}, gitx)
-    return now
-
-
 def text_for(cwd, env=os.environ, attrs=None):
     """その場所で足す文。部署でなければ None。"""
     attrs = gitx.worktree_attrs(cwd) if attrs is None else attrs
     if not attrs.get("role"):
         return None
-    got = _shape_at(cwd, attrs, env)
+    got = roleshape.shape_at(cwd, attrs, env)
     if not got:
         return None
     root, info, shape = got
@@ -555,57 +315,12 @@ def late_hint(payload, cwd, attrs, env=os.environ, seated_=None):
     sid = payload.get("session_id")
     if not sid or os.path.exists(seen_path(sid, env)):
         return None
-    if attrs.get("role") and (seated_ or seated)(payload, cwd, attrs):
+    if attrs.get("role") and (seated_ or roleseat.seated)(payload, cwd, attrs):
         return None   # 部署か窓口の会話（役の本文は changed が足す）
     text = hint_for(cwd, env, attrs, payload.get("session_title"))
     if text:
         remember(sid, text, env)
     return text
-
-
-def _under(place, top):
-    """結果報告の行の from.place（打った会話の cwd。worktree の下の場所のこともある）が、worktree のルート top の中か。"""
-    if not place or not top:
-        return False
-    place = os.path.normpath(place)
-    return place == top or place.startswith(top.rstrip(os.sep) + os.sep)
-
-
-def owner_open(payload, cwd, attrs, git=None):
-    """部署の会話で、この作業場から出した結果報告の、持ち主が担当者の未解決の質問のうちまだ閉じていない物があれば、それを並べて、
-    持ち主の発言が答えていたら --settle で閉じよと書く字（OPEN_NOTE）。無い・部署の会話でない・まだ結果報告していないなら None。
-    持ち主が部署の会話で直に答えても、閉じる印（settled の行）を誰も書かず、ダッシュボードで回答待ちのまま残った（タスク ff033d）。"""
-    sid = payload.get("session_id")
-    if not sid or not attrs.get("role") or not attrs.get("delivered") or attrs.get("session") and attrs["session"] != sid:
-        return None   # 部署でない場所・場所の属性の会話でない会話・まだ結果報告していない部署（ログを読まずに抜ける）
-    git = git or gitx
-    common, top = git.common_dir(cwd), git.toplevel(cwd)
-    if not common or not top:
-        return None
-    import board, todo   # noqa: E401（ここでだけ使う。ログを読まない会話の起動を重くしない）
-    from taskcore import goal as G, ledger
-    _, rows = todo.inboxes_from([deliver.inbox_of(common)], git.common_dir)   # --settle と同じたどり方（ここに出す番号を --settle が引ける）
-    mine = {r["id"] for r in rows if r.get("kind") == "deliver" and r.get("id") and isinstance(r.get("from"), dict)
-            and _under(r["from"].get("place"), top)}
-    if not mine:
-        return None
-    items = []
-    for q in board.questions(rows, ledger.build(rows), read=lambda _: None):
-        m = next((m for m in q["members"] if m["deliver"] in mine), None) if not q["settled"] else None
-        if m:   # 写しで束ねた問いは 1 件に数える（--settle はどの番号でも束の全部を閉じる）
-            items.append((G.stamp(q.get("since")), f"{m['deliver']}#{m['n']}", m["file"], m["n"]))
-    if not items:
-        return None
-    items.sort(key=lambda x: x[0], reverse=True)   # 新しい問いから（持ち主がこの会話で答えるのは、多くは直前の結果報告の問い）
-    lines = []
-    for _, key, path, n in items[:OPEN_MAX]:
-        text = board._read(path)
-        got = board.owner_questions_of(text) if text is not None else None
-        said = got[n - 1][1] if got and 0 < n <= len(got) and got[n - 1][1] else "?"
-        lines.append(f"- `{key}`: {said[:OPEN_CHARS]}" + ("…" if len(said) > OPEN_CHARS else ""))
-    if len(items) > OPEN_MAX:
-        lines.append(OPEN_MORE.format(n=len(items) - OPEN_MAX))
-    return OPEN_NOTE.format(run=RUN, items="\n".join(lines))
 
 
 def _payload(stdin):
@@ -616,36 +331,10 @@ def _payload(stdin):
     return payload if isinstance(payload, dict) else {}
 
 
-def stand_down(held, attrs, env):
-    """2 本目の会話の始まり: 役の本文の代わりに引く文を足し、裏の会話の置き場に印（STANDDOWN）を書く（以後の発言は prompt が止める）。"""
-    job = chat.job_of(env)
-    text, reason = standdown_words(held, job, attrs, env)
-    try:
-        with open(os.path.join(env[chat.JOB_ENV], STANDDOWN), "w", encoding="utf-8") as f:
-            f.write(reason)
-    except OSError as e:
-        print(f"works-dispatch: 2 本目の会話の印を書けなかった（{e}）。発言は止まらない", file=sys.stderr)
-    print(reason, file=sys.stderr)
-    print(chat.added_context(chat.START, text))
-    return 0
-
-
-def stood_down(env):
-    """この会話が 2 本目の会話の印（STANDDOWN）を持てば、止めの訳。無ければ None。"""
-    folder = env.get(chat.JOB_ENV)
-    if not folder:
-        return None
-    try:
-        with open(os.path.join(folder, STANDDOWN), encoding="utf-8") as f:
-            return f.read().strip() or "works-dispatch: 同じ作業場の 2 本目の会話なので、発言を止めた"
-    except OSError:
-        return None
-
-
 def prompt(stdin=sys.stdin, env=os.environ):
     """UserPromptSubmit（--prompt）。2 本目の会話（stood_down）なら発言を止める。ほかは、役の文が替わっていれば、今の文を足す。"""
     payload = _payload(stdin)
-    reason = stood_down(env)
+    reason = roleseat.stood_down(env)
     if reason:
         # 発言を止める答え（https://code.claude.com/docs/en/hooks の UserPromptSubmit の decision: "block"。発言は会話に入らない）
         print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
@@ -653,13 +342,13 @@ def prompt(stdin=sys.stdin, env=os.environ):
     cwd = payload.get("cwd") or os.getcwd()
     attrs = gitx.worktree_attrs(cwd)
     try:
-        if rename_role(cwd, attrs, env):
+        if roleshape.rename_role(cwd, attrs, env):
             attrs = gitx.worktree_attrs(cwd)
     except (gitx.GitError, OSError) as e:
         print(f"works-dispatch: 役の名前を書き直せなかった（{e}）", file=sys.stderr)
     text = changed(payload, env, attrs) or late_hint(payload, cwd, attrs, env)
     try:
-        asked = owner_open(payload, cwd, attrs)
+        asked = roleopen.owner_open(payload, cwd, attrs, RUN)
     except Exception as e:   # noqa: BLE001（ログが読めない・形が違っても、持ち主の発言を止めない）
         print(f"works-dispatch: 開いた持ち主の問いを読めなかった（{type(e).__name__}: {e}）", file=sys.stderr)
         asked = None
@@ -673,7 +362,7 @@ def _take_seat_safely(payload, cwd, attrs, env):
     """席の取り合い（take_seat）を、書けなくても会話を止めずに回す。返しは (属性, 先に居る会話, 足す訳の行)。"""
     held, seat_notes = None, []
     try:
-        attrs, held, seat_notes = take_seat(payload, cwd, attrs, env)
+        attrs, held, seat_notes = roleseat.take_seat(payload, cwd, attrs, env)
     except (gitx.GitError, OSError) as e:
         print(f"works-dispatch: 確認で止まった起動の後に始まった会話を、部署の会話として書けなかった（{e}）", file=sys.stderr)
     return attrs, held, seat_notes
@@ -683,7 +372,7 @@ def _rewrite_attrs(payload, cwd, attrs, env):
     """会話の id と役の名前を書き直す。返しは (属性, 書いた物の 2 項 [会話の id, 役の名前])。"""
     wrote = [None, None]
     try:
-        wrote = [refresh_session(payload, cwd, attrs), rename_role(cwd, attrs, env)]
+        wrote = [roleseat.refresh_session(payload, cwd, attrs), roleshape.rename_role(cwd, attrs, env)]
         if any(wrote):
             attrs = gitx.worktree_attrs(cwd)
     except (gitx.GitError, OSError) as e:
@@ -707,7 +396,7 @@ def _put_env_files(attrs, env):
 
 def _base_text(payload, cwd, env, attrs):
     """足す本文を作り、控える。返しは (本文, 部署の会話か)。"""
-    dept = bool(attrs.get("role")) and seated(payload, cwd, attrs)
+    dept = bool(attrs.get("role")) and roleseat.seated(payload, cwd, attrs)
     text = text_for(cwd, env, attrs) if dept else hint_for(cwd, env, attrs, payload.get("session_title"))
     if text:
         # 控えるのは引き継ぎの一行を付ける前の本文（次の発言の changed は text_for と比べるので、一行込みで控えると「会社の形が
@@ -737,14 +426,14 @@ def main(stdin=sys.stdin, env=os.environ):
     payload = _payload(stdin)
     if chat.in_subagent(payload):
         return 0   # サブエージェントの compact の SessionStart。役の本文は本体の会話の物で、サブエージェントに部署を名乗らせない
-    if stood_down(env):
+    if roleseat.stood_down(env):
         # 2 本目と見て止めた会話の /clear・compact・resume: 属性の会話の id を書き直さず（部署の会話の席を奪わない）、役の本文も足さない
-        print(chat.added_context(chat.START, STANDDOWN_AGAIN))
+        print(chat.added_context(chat.START, roleseat.STANDDOWN_AGAIN))
         return 0
     cwd = payload.get("cwd") or os.getcwd()
     attrs, held, seat_notes = _take_seat_safely(payload, cwd, gitx.worktree_attrs(cwd), env)
     if held:
-        return stand_down(held, attrs, env)
+        return roleseat.stand_down(held, attrs, env)
     attrs, wrote = _rewrite_attrs(payload, cwd, attrs, env)
     tmp = _put_env_files(attrs, env)
     text, dept = _base_text(payload, cwd, env, attrs)

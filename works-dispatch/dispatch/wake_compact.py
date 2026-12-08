@@ -18,7 +18,7 @@ from datetime import datetime
 import filex
 import gitx
 import rentx
-import role_hook
+import roleshape
 import rolelaunch
 import wakenames
 import wakestate
@@ -87,7 +87,7 @@ def decision_key(payload):
     return {"key": f"{sid}/{os.urandom(4).hex()}"} if isinstance(sid, str) and sid and len(sid) <= 180 else {}
 
 
-def forced_line(got, attrs, window_of=role_hook.auto_compact_of):
+def forced_line(got, attrs, window_of=roleshape.auto_compact_of):
     """その場所の会話の強制の線（rolelaunch.forced_line。Claude Code の自動の compact の線の手前）。(トークン, None) か、無ければ (None, 訳)。"""
     window, why = window_of(got["cwd"], attrs)
     return (rolelaunch.forced_line(window), None) if window else (None, why)
@@ -164,7 +164,7 @@ def compact_log(got, attrs, now=time.time, **extra):
         filex.warn(f"注記: compact の行をログに書けない（{e}）")
 
 
-def consult_answer(got, payload, attrs, ttl_of=role_hook.cache_ttl_of, line_of=forced_line):
+def consult_answer(got, payload, attrs, ttl_of=roleshape.cache_ttl_of, line_of=forced_line):
     """keepalive の時刻に compact の焦点を問うた（Warm が CONSULT_TEXT を送った）ターンの終わり（Stop）に、
     会話の最後の答えを読んで部品に 2 回目の判断を聞く。打つなら compact の印（company.compact・company.compact-focus）を付けて、
     印を足した属性を返す。打たないなら延ばした回数を 1 足し、attrs をそのまま返す。問うていない・そのターンが問いで始まっていない（間に人の文などが入った）なら何もしない。
@@ -203,7 +203,7 @@ def consult_answer(got, payload, attrs, ttl_of=role_hook.cache_ttl_of, line_of=f
     return attrs
 
 
-def mark_judge(cwd, attrs, transcript, ttl_of=role_hook.cache_ttl_of, line_of=forced_line):
+def mark_judge(cwd, attrs, transcript, ttl_of=roleshape.cache_ttl_of, line_of=forced_line):
     """--compact の印を打った時に、compact の費用の元が取れるか（計画の 4.2。compacts.compact_here が呼ぶ）。transcript はその会話の
     記録（無ければ None）。{worth, why, context, reason, spent, compact_cost} を返す。worth は、取れるなら真、取れないなら偽、記録を
     読めず決められないなら None（呼ぶ側は印を書く）。部品が答えれば、その action で決める（問いの費用は入れない。印のコマンドの要求は
@@ -226,7 +226,7 @@ def mark_judge(cwd, attrs, transcript, ttl_of=role_hook.cache_ttl_of, line_of=fo
     return {**row, "worth": True, "reason": "floor", "why": f"文脈が {size} トークンで、{wakenames.COMPACT_FLOOR} トークン以上（{heard}）"}
 
 
-def compact_turn(got, payload, attrs, h=term, me=lambda: chat_proc.host()[0], pause=None, looks=None, ttl_of=role_hook.cache_ttl_of,
+def compact_turn(got, payload, attrs, h=term, me=lambda: chat_proc.host()[0], pause=None, looks=None, ttl_of=roleshape.cache_ttl_of,
                  line_of=forced_line):
     """会話が compact の区切りと印した（--compact）か、keepalive の時刻の判断で印を付けた（consult_answer）ターンの終わり（Stop）か、
     compact の後の会話の始まり（SessionStart の compact）に、check が返す物。印がこの会話の物でなければ None。費用の判断は

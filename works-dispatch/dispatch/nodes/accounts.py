@@ -30,7 +30,7 @@
   python3 nodes/accounts.py --pick [--json] [--no-probe] [--config <パス>]          … 1 つ選び、名前と起動コマンドを出す
 --pick は、人が読む 1 行（「<名前>: <起動コマンド> — <選んだ訳>」）を標準出力に、注記を標準エラーに出す。--json は、選んだ 1 件（pick）と
 全部の順（accounts）と注記（notes）と取り直しの結果（probe・unchecked）を JSON で出す。選べるアカウントが無ければ、終了の値は 1。
---pick の取り直しは全体で PICK_PROBE_BUDGET 秒まで（1 回の問い合わせは limits.FETCH_WAIT 秒で切れる）で、取り直せなかった
+--pick の取り直しは全体で PICK_PROBE_BUDGET 秒まで（1 回の問い合わせは limits_probe.FETCH_WAIT 秒で切れる）で、取り直せなかった
 アカウントは前の控えのまま選ぶ（控えが 3 時間より古いか無ければ、使用率が分からない物として順の最後）。そのアカウントは unchecked に
 名前と訳を載せ、注記にも出す（通信が返らない間も、呼び手の時間切れより先に答えを返すため。タスク 27f431）。
 """
@@ -71,10 +71,10 @@ _pct = multi_account.pct
 _left = multi_account.left
 why = multi_account.why
 RUNNING_STATES = ("working", "blocked")  # 背景の会話の state のうち、動いているもの
-# --pick の取り直しの全体の時間の上限（秒）。多くて PICK_PROBE_BUDGET + limits.FETCH_WAIT と鍵の探しの分（50 秒ほど）で答えを返し、
+# --pick の取り直しの全体の時間の上限（秒）。多くて PICK_PROBE_BUDGET + limits_probe.FETCH_WAIT と鍵の探しの分（50 秒ほど）で答えを返し、
 # 呼び手の時間切れ（my_notes の research.py は 120 秒）より先に返す
 PICK_PROBE_BUDGET = 30
-UNCHECKED = ("failed", "over_budget")   # 取り直しの結果（limits.probe_all）のうち、使用率を確かめられなかった物
+UNCHECKED = ("failed", "over_budget")   # 取り直しの結果（limits_probe.probe_all）のうち、使用率を確かめられなかった物
 
 
 def is_running(item):
@@ -188,7 +188,7 @@ def early(rows, old, early_percent, reset_hours, now, wish=None, avoid=None):
 
 
 def unchecked(probed, limits):
-    """取り直しの結果 probed（limits.probe_all の返り。取り直していなければ None）のうち、確かめられなかったアカウントの
+    """取り直しの結果 probed（limits_probe.probe_all の返り。取り直していなければ None）のうち、確かめられなかったアカウントの
     [{"name", "reason", "since"}]。since は使った控え limits[名] の枠の updated_at の古い方（Unix 時刻。控えが無いか時刻が無ければ None）。"""
     out = []
     for name, got in (probed or {}).items():

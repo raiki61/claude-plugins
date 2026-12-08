@@ -1,6 +1,6 @@
 """電話への通知（ntfy）。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 4 と、6 の「足した後の口」。
 
---board の見張り（board.Snapshot.watch）が射影を作り直すたびに、今知らせる出来事の並び（events）を受け、送った物の控えに無い物を送る。
+--board の見張り（boardsnap.Snapshot.watch）が射影を作り直すたびに、今知らせる出来事の並び（events）を受け、送った物の控えに無い物を送る。
 ログは書き換えず、--deliver や --ask の中では送らない（ネットワークが切れても、結果報告とタスクの書きは止めない）。外の実行ファイルを
 差す口は作らない。
 

@@ -25,6 +25,7 @@ import claudex
 import claudex_talk
 import dispatch
 import catchup_depts
+import orders
 import catchups
 import filex
 import wiring
@@ -1043,7 +1044,7 @@ class Flow(unittest.TestCase):
             print(f"タスク番号 {ns.ask_id} を部署「{ns.ask}」に積んだ")
             return 0
         limits = pathlib.Path(self.root).parent / "limits"
-        with mock.patch.object(dispatch.orders, "ask", side_effect=ask):
+        with mock.patch.object(orders, "ask", side_effect=ask):
             rc, out = run_main(self.cfg, ports)
             self.assertEqual(rc, 0, out)
             self.assertEqual([(ns.ask, ns.dry_run) for ns in asked], [("部署の作業", False)])
@@ -1068,7 +1069,7 @@ class Flow(unittest.TestCase):
     def test_a_department_that_fails_to_take_the_ask_leaves_no_record(self):
         path, ports = self.owed_department()
         limits = pathlib.Path(self.root).parent / "limits"
-        with mock.patch.object(dispatch.orders, "ask", side_effect=lambda *a: (print("止めた: 名前が無い"), 1)[1]):
+        with mock.patch.object(orders, "ask", side_effect=lambda *a: (print("止めた: 名前が無い"), 1)[1]):
             rc, out = run_main(self.cfg, ports)
         self.assertIn("部署に頼めなかった（終了の値 1。次の回で頼み直す）。--ask の出力:\n  止めた: 名前が無い", out)
         sent = limits / wiring.SENT_FILE

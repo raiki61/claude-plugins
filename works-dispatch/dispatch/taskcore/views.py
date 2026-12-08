@@ -1,5 +1,5 @@
 """--board のページに渡す射影（設計 docs/specs/2026-12-05-goals-board-design.md の 5 と 10）。タスクの状態（A2A の語）・木の状態の繰り上げ・
-目標と領域への割り振り・セクションの組み立て。I/O を持たず、時刻は引数の now だけを使う。HTTP の待ち受けと --settle は board.py。"""
+目標と領域への割り振り・セクションの組み立て。I/O を持たず、時刻は引数の now だけを使う。HTTP の待ち受けは board.py と boardhttp.py、--settle は boardsettle.py。"""
 
 import datetime
 import os

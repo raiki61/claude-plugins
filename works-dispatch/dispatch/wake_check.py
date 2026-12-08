@@ -12,7 +12,7 @@ import time
 import filex
 import gitx
 import placeattrs
-import role_hook
+import roleshape
 import wake_handoff
 from ports import chat, chat_proc, chat_talk, term
 import wakemark
@@ -330,10 +330,10 @@ class _Checker:
 
 
 def checker(got, payload, h=term, attrs_of=placeattrs.read, now=time.time, me=lambda: chat_proc.host()[0],
-            spawn=subprocess.Popen, restart=restart_first, key_of=role_hook.launch_key, unknot=untie,
+            spawn=subprocess.Popen, restart=restart_first, key_of=roleshape.launch_key, unknot=untie,
             follow=wake_handoff.follow_main, lag=wake_handoff.lag_note, claim=wake_handoff.claim_item):
     """wake.watch に渡す check（タスク番号の設計 4.2 の順。段は _Checker）。me は clear_now に渡す（この会話の処理の番号）。spawn は --retire を起動する口。
-    restart は起動し直す口（restart_first）、key_of は会社の形の今の model・effort を読む口（role_hook.launch_key）。
+    restart は起動し直す口（restart_first）、key_of は会社の形の今の model・effort を読む口（roleshape.launch_key）。
     unknot は回答待ちの輪をほどく口（untie。(got, 輪のタスクの並び) を受ける）。follow は always の部署の作業場をメインブランチの先頭へ
     進める口（follow_main。(got, 属性) を受け、渡す字に添える文か None を返す）。lag は会話の裏の処理が動いていて進めないときに
     代わりに呼ぶ口（lag_note。同じ形）。claim は渡す前にタスクを取る口（claim_item。ほかの部署が生きた lease を持てば渡さずに待つ）。"""

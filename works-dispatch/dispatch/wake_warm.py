@@ -12,7 +12,7 @@ import time
 import filex
 import gitx
 import placeattrs
-import role_hook
+import roleshape
 from ports import chat, chat_proc, chat_talk
 import wakenames
 import wakequeue
@@ -286,7 +286,7 @@ def late_for(got, payload, attrs_of=placeattrs.read, shells=chat_proc.background
     return Late(got, payload, attrs_of)
 
 
-def warm_for(got, payload, conf_of=role_hook.keepalive_of, attrs_of=placeattrs.read, shells=chat_proc.background_shells, now=time.time, again=False,
+def warm_for(got, payload, conf_of=roleshape.keepalive_of, attrs_of=placeattrs.read, shells=chat_proc.background_shells, now=time.time, again=False,
              line_of=forced_line):
     """この待ち受けが keepalive を送るなら Warm、送らないなら None。送るのは、その場所の役か受け持ちが rent-or-buy を切っておらず（rent_or_buy = false を書いていない）、会話の記録の
     場所が分かり、ターンの終わり（Stop）に、区切り・終わり・起動し直しの印が無く、仕事が終わっていない（受けたタスクがまだ閉じていないか、

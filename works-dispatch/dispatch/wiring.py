@@ -22,6 +22,8 @@ import ghx
 import gitx
 import limits
 import limits_entry
+import limits_probe
+import limits_tabbar
 import tierx
 import vscode
 from nodes import clean, cost, prs
@@ -105,7 +107,7 @@ def plugin_notes(herdr_toml, config_dirs, limits_dir=None):
                          + "、".join(f"{n}（{s}）" for n, s, _ in gone)
                          + "（どの項目が効くかが分からない。要らなければ CLAUDE_CONFIG_DIR を合わせて claude plugin uninstall <名前> --scope <範囲> を、"
                            "project の範囲はそのフォルダで打つ。tiers --config-dir でも見られる）")
-    drift = limits.sync_entry(limits_dir) if limits_dir else []   # 違えば写し直す。写し直せなかった物だけ言う
+    drift = limits_tabbar.sync_entry(limits_dir) if limits_dir else []   # 違えば写し直す。写し直せなかった物だけ言う
     if drift:
         notes.append(f"{limits_dir} に写したタブバーの入口（{'・'.join(drift)}）が今の版と違い、写し直せなかった（limits.py herdr-config を打ち直す）")
     return notes
@@ -414,9 +416,9 @@ class Ports:
     def refresh_limits(self, cfg, names, force=True, budget=None):
         """名指したアカウントの使用率を API に問い合わせて取り直す（出力 0 トークン。失敗は probe.log）。
         force は控えの古さに依らず全部。偽なら、古いアカウントだけ（limits.py の probe と同じ）。budget は全体の時間の上限（秒）。
-        返すのはアカウントの名 → 取り直しの結果（limits.probe_all の返り）。"""
-        return limits.probe_all([a for a in cfg.accounts if a.name in names], cfg.limits_dir, self.env, self.now(),
-                                force=force, budget=budget)
+        返すのはアカウントの名 → 取り直しの結果（limits_probe.probe_all の返り）。"""
+        return limits_probe.probe_all([a for a in cfg.accounts if a.name in names], cfg.limits_dir, self.env, self.now(),
+                                      force=force, budget=budget)
 
     def load_cost(self, limits_dir):
         return cost.load(pathlib.Path(limits_dir) / COST_FILE)

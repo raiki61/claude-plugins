@@ -12,6 +12,7 @@ from .test_dispatch import FakePorts, fake_cfg, gitx_source, run_main
 from .test_provision import WorktreeHerdr
 from .worlds import TaskWorld
 import dispatch
+import calls
 import deptstart
 import gitx
 from config import Repo
@@ -151,8 +152,8 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         path = self.place(ports)
         ((argv, cwd, log, env),) = ports.spawned
-        self.assertEqual((argv[1:4], cwd), ([dispatch.calls.DISPATCH_PY, "--after-task", path], gitx_source(self.cfg)))
-        self.assertEqual(os.path.basename(log), dispatch.calls.TASK_AFTER_LOG)
+        self.assertEqual((argv[1:4], cwd), ([calls.DISPATCH_PY, "--after-task", path], gitx_source(self.cfg)))
+        self.assertEqual(os.path.basename(log), calls.TASK_AFTER_LOG)
         self.assertIn("部署 task-fix を立てた後", pathlib.Path(log).read_text(encoding="utf-8"))
         self.assertNotIn("CLAUDE_CODE_SESSION_ID", env)
         self.assertIn("task.after[1] は role・tool", out)   # 形の違う項目は注記に出して外す

@@ -1,5 +1,5 @@
 """持ち主への質問（結果報告の未解決の質問のうち、担当者が持ち主の物）と、それを閉じた印（種類 settled の行。--settle）の射影。I/O を持たず、
-要約のファイルを読む関数は呼ぶ側（board.py）から受ける。設計は docs/specs/2026-12-06-task-core-design.md。"""
+要約のファイルを読む関数は呼ぶ側（boardview.py）から受ける。設計は docs/specs/2026-12-06-task-core-design.md。"""
 
 import os
 
@@ -119,7 +119,7 @@ def questions(rows, view, owner_qs):
     """持ち主の問いの並び（閉じた物も含む。各々に settled〔閉じた時刻か None〕）。1 つの束（groups。元と、of で指した写し）を 1 件にし、
     ask・deliver・n・text・at（届いた時刻）は代表（rep）の物、id は束の id（元の問い）、since は束で一番早く届いた時刻、members は束の全部の問い
     （{"deliver", "ask", "n", "file", "severity"}。--settle が全部に閉じた印を書く。severity は束の一番重い段）。1 つの結果報告の行が 2 つのログに在っても 1 度だけ数える。問いの字は
-    owner_qs（要約のファイルのパス → [(choose か confirm, 問い, 重大度)] か、読めなければ None。流れの board.py が渡す）で引き、読めないか数が
+    owner_qs（要約のファイルのパス → [(choose か confirm, 問い, 重大度)] か、読めなければ None。boardview.py が渡す）で引き、読めないか数が
     ログの holders と合わなければ None。severity は束の一番重い段（P0〜P2。古い行は P2）。owner_qs の各件は (choose か confirm, 問い, 重大度) で、
     問いの字だけを使う（重大度はログの行から引く）。"""
     out, texts = [], {}

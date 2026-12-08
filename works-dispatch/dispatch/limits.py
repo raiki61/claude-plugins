@@ -34,34 +34,25 @@ TOML を読む tomllib（3.11 から）が無いため。タブバーから呼�
 """
 
 import argparse
-import collections
 import datetime
-import http.client
 import json
 import math
 import os
 import pathlib
-import shlex
 import sys
-import threading
 import time
-import urllib.error
-import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import filex  # noqa: E402
-import limits_entry  # noqa: E402
+import limits_probe  # noqa: E402
+import limits_store  # noqa: E402
+import limits_tabbar  # noqa: E402
 from vendor import claude_auth  # noqa: E402
 from vendor import multi_account  # noqa: E402
 
-# 写しから読んだアカウント。dispatch の設定の Account と同じ名前のフィールドを持つ（config は tomllib を引くので、ここでは import しない）
-Snap = collections.namedtuple("Snap", "name command config_dir keychain_service limits plan token_file", defaults=(None,))
-SNAPSHOT_NAME = "accounts.json"
 # 控えの枠の鍵・古さの線・読み方は、複数アカウントの部品（vendor/multi_account.py。正本はリポジトリ直下の multi-account/）に在る。
 # ここからも同じ名前で読めるようにする
 TRUST_HOURS = multi_account.TRUST_HOURS
 stale = multi_account.stale
-_windows = multi_account.windows_of
 _num = multi_account.is_num
 read_limits = multi_account.read_usage
 
@@ -71,78 +62,6 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 
 HERE = pathlib.Path(__file__).resolve().parent
-TEMPLATE = HERE / "templates" / "herdr-tab-bar.toml"
-PICKER = HERE.parent / "hooks" / "run-python.sh"   # Python を選ぶ入口（フックと同じ決まり。Store へ誘う代わりの物を飛ばす）
-ENTRY = HERE / "limits_entry.py"   # タブバーが呼ぶ、版に依らない入口（herdr-config が limits_dir に写す）
-# herdr-config が limits_dir に写すファイル: 写した先の名前 → プラグインの中の元
-ENTRY_COPIES = {"limits-entry.py": ENTRY, "run-python.sh": PICKER}
-
-# 取り直しの間隔（分）。使っていないアカウントの値は claude.ai など外で使わない限り動かないので、5 時間の枠は長く取る。
-# 7 日の枠は statusline が大きさで採らず（放置した会話の古い高い値が今の値を潰すため）、書き手が probe だけなので短く取る。
-PROBE_STALE_MIN = 60
-PROBE_7D_STALE_MIN = 15
-# 失敗の後に投げ直さない間（分）。通信が落ちている間に投げ続けないため
-PROBE_RETRY_MIN = 10
-# 1 回の問い合わせを待つ上限（秒）。上限を置かないと、届かない接続を OS の接続の時間切れ（Linux の既定で約 130 秒）まで待ち、
-# accounts.py --pick の呼び手（my_notes の research.py は 120 秒）が先に時間切れになる（2026-11-23、probe.log に約 135 秒おきの
-# 「Connection timed out」が並んだ。タスク 27f431）。ふだんは 1 秒かからない。期限を足さない決まり D5 の狭い例外
-# （docs/specs/2026-10-14-catchup-dispatch-design.md の D5）。打ち切るのは自分で投げた問い合わせだけで、部署の会話の仕事は打ち切らない
-FETCH_WAIT = 10
-# herdr の tab_bar_right は 16 個まで。アカウントの表示と、取り直しの 1 個
-HERDR_MAX_ENTRIES = 16
-
-API = "https://api.anthropic.com/v1/messages"
-# 2026-09-23 に max_tokens 0 で 200 とヘッダが返ると確かめた形。Opus・Sonnet で投げると 429 でヘッダが付かなかった
-MODEL = "claude-haiku-4-5-20251001"
-BODY = json.dumps({"model": MODEL, "max_tokens": 0,
-                   "messages": [{"role": "user", "content": "."}]}).encode()
-HEADER_PREFIX = "anthropic-ratelimit-unified-"
-# 状態のヘッダ（anthropic-ratelimit-unified-status と <枠>-status）の、知っている値。ほかの値は控えの unknown に残し、--tree に出す
-# （外の形が変わったのを黙って読み落とさない。tests/samples/ratelimit-headers.json は 2026-10-19 に採った実物の応答ヘッダ）
-KNOWN_STATUS = ("allowed", "allowed_warning", "rejected")
-STATUS, ERROR = ":status", ":error"   # fetch が応答ヘッダに添える HTTP の状態と、誤りの応答の本文の頭（ヘッダの名前と重ならない）
-FAILED = "probe-failed-{}.json"   # 取り直しに失敗したアカウントの {at, reason}。取れたら消す
-
-
-def from_headers(headers, now):
-    """応答ヘッダ（鍵 → 値の表。fetch の返り）から控えを作る。ratelimit のヘッダが 1 つも枠にならなければ None。
-
-    弾かれた（status=rejected）枠に自分のヘッダが無いときは、弾いた枠（representative-claim）を 100% として、
-    全体の戻り時刻（reset）で埋める。埋めないと、弾かれる前の値が出続ける。
-    """
-    h = {}
-    for k, v in headers.items():
-        k = k.lower()   # HTTP のヘッダの名前は大文字と小文字を区別しない（RFC 9110 の 5.1）
-        if k.startswith(HEADER_PREFIX):
-            h[k[len(HEADER_PREFIX):]] = v.strip()
-
-    def num(k):
-        try:
-            return float(h[k])
-        except (KeyError, ValueError):
-            return None
-
-    def win(k, claim):
-        used = num(f"{k}-utilization")
-        if used is not None:
-            reset = num(f"{k}-reset")
-            return {"used_percentage": round(used * 100, 6), "resets_at": int(reset) if reset is not None else None,
-                    "updated_at": now}
-        if h.get("status") == "rejected" and h.get("representative-claim") == claim and num("reset") is not None:
-            return {"used_percentage": 100, "resets_at": int(num("reset")), "updated_at": now}
-        return None
-
-    snap = {"five_hour": win("5h", "five_hour"), "seven_day": win("7d", "seven_day"), "updated_at": now, "source": "probe"}
-    unknown = sorted(f"{k}={v}" for k, v in h.items() if (k == "status" or k.endswith("-status")) and v not in KNOWN_STATUS)
-    if unknown:
-        snap["unknown"] = unknown
-    return snap if snap["five_hour"] or snap["seven_day"] else None
-
-
-def failure(limits_dir, name):
-    """取り直しの失敗の控え {at, reason}。無ければ None。"""
-    got = _read(pathlib.Path(limits_dir) / FAILED.format(name))
-    return got if isinstance(got, dict) else None
 
 
 def problems(accounts, limits_dir, now):
@@ -151,7 +70,8 @@ def problems(accounts, limits_dir, now):
     for a in accounts:
         if not a.limits:
             continue
-        snap, fail = _read(pathlib.Path(limits_dir) / f"{a.name}.json"), failure(limits_dir, a.name)
+        snap = limits_store.read_json(pathlib.Path(limits_dir) / f"{a.name}.json")
+        fail = limits_store.failure(limits_dir, a.name)
         if fail:
             at = fail.get("at")
             when = time.strftime("%m-%d %H:%M", time.localtime(at)) if _num(at) else "?"
@@ -160,7 +80,7 @@ def problems(accounts, limits_dir, now):
             out.append(f"アカウント {a.name} の使用率の控えが {TRUST_HOURS} 時間より古い（使用率が分からない物として選ぶ順の最後に置く）")
         if isinstance(snap, dict) and snap.get("unknown"):
             out.append(f"アカウント {a.name} の使用率の応答に、知らない状態の値がある: {', '.join(map(str, snap['unknown']))}"
-                       "（limits.py の KNOWN_STATUS と読み方を見直す）")
+                       "（limits_probe.py の KNOWN_STATUS と読み方を見直す）")
     return out
 
 
@@ -176,32 +96,10 @@ def expiry_notes(accounts, env, platform=sys.platform, note=claude_auth.expiry_n
     for a in accounts:
         if not a.limits:
             continue
-        line = note(claude_auth.keychain_service(a.config_dir or os.path.join(home, ".claude"), probe_env(env), a.keychain_service))
+        line = note(claude_auth.keychain_service(a.config_dir or os.path.join(home, ".claude"), limits_probe.probe_env(env), a.keychain_service))
         if line:
             out.append(f"アカウント {a.name}: {line}")
     return out
-
-
-def need_probe(snap, now):
-    """取り直すか。控えが無い・週の枠が欠けている・どれかの枠の切り替わりが過ぎた・古い（100% の枠がある間は除く）のどれか。
-
-    5 時間の枠の欠けた（null の）控えは、5 時間の枠の無いアカウントの形なので、欠けを取り直しの訳にしない（週の枠の古さで取り直すので、
-    5 時間の枠が戻れば次の取り直しで載る）。5 時間の枠の在るアカウントで、応答に 5h のヘッダが一度だけ欠けたときも、取り直しは
-    週の枠の古さ（PROBE_7D_STALE_MIN）まで待ち、その間は 5 時間の枠の無いアカウントと同じに読む（statusline の record が先に埋めうる）。
-    切り替わりの過ぎた枠は、次の切り替わりの時刻が取り直すまで分からないので、古さに関係なく取り直す。
-    100% の枠がある間は、すべての要求が弾かれて値が動かないので投げない。古さは枠ごとの updated_at で測る。
-    """
-    if not isinstance(snap, dict) or not isinstance(snap.get("seven_day"), dict):
-        return True
-    ws = _windows(snap)
-    if any(_num(w.get("resets_at")) and w["resets_at"] <= now for w in ws):
-        return True
-    if any(_num(w.get("used_percentage")) and w["used_percentage"] >= 100 for w in ws):
-        return False
-    five = snap.get("five_hour")
-    age5 = now - (five.get("updated_at") or 0) if isinstance(five, dict) else 0
-    age7 = now - (snap["seven_day"].get("updated_at") or 0)
-    return age5 > PROBE_STALE_MIN * 60 or age7 > PROBE_7D_STALE_MIN * 60
 
 
 def _left(sec):
@@ -344,7 +242,7 @@ def plan_of(account, env):
     if not account.limits:
         out["reason"] = "使用率の枠の無いアカウント（設定の limits = false）で、プランは無い"
         return out
-    o = (_read(record) or {}).get("oauthAccount")
+    o = (limits_store.read_json(record) or {}).get("oauthAccount")
     tier = o.get("organizationRateLimitTier") if isinstance(o, dict) else None
     if not tier or not isinstance(tier, str):
         if told:
@@ -374,304 +272,6 @@ def render_plan(p):
     return f"{p['name']} {p['tier']}{kind}{when}{differs}"
 
 
-def _read(path):
-    try:
-        raw = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return raw if isinstance(raw, dict) else None
-
-
-def _write(path, data):
-    filex.replace(path, json.dumps(data, ensure_ascii=False) + "\n")
-
-
-def _log(d, text):
-    log = pathlib.Path(d) / "probe.log"
-    stamp = datetime.datetime.now().isoformat(timespec="seconds")
-    with open(log, "a", encoding="utf-8") as f:
-        f.write(f"{stamp} {text}\n")
-    lines = log.read_text(encoding="utf-8").splitlines()
-    if len(lines) > 500:  # 育ちすぎないよう末尾だけ残す
-        log.write_text("\n".join(lines[-200:]) + "\n", encoding="utf-8")
-
-
-def fetch(tok, wait=FETCH_WAIT):
-    """API に出力 0 トークンの要求を 1 回投げ、応答ヘッダを {名前: 値} で返す（前は 1 つの文に直してから from_headers が行に
-    切り直していた）。枠切れの 429 でもヘッダは付くので、状態で止めない。HTTP の状態を STATUS に、誤りの応答なら本文の頭を ERROR に
-    添える（ヘッダが無いときの訳。モデルの名前が使えなくなったときの 404 など）。
-
-    プロキシは環境変数（HTTPS_PROXY）に従う（urllib の既定）。通信の失敗は OSError で上がる。
-    wait 秒で返らなければ OSError で上がる（通信の失敗と同じに扱う）。urlopen に渡す待ちの上限は接続と読みの 1 回ずつにしか
-    効かず、名前の引き（DNS）と、宛先の番地が複数あるときの接続の合計は止めないので、別のスレッドで投げて全体を wait 秒で
-    打ち切る（打ち切ったスレッドは daemon で、urlopen の待ちの上限で後から終わる）。
-    """
-    box = {}
-
-    def run():
-        try:
-            box["ok"] = _fetch(tok, wait)
-        except BaseException as e:   # 呼んだ側で上げ直す
-            box["error"] = e
-    t = threading.Thread(target=run, daemon=True)
-    t.start()
-    t.join(wait)
-    if t.is_alive():
-        raise OSError(f"{wait:g} 秒待っても応答が無い")
-    if "error" in box:
-        raise box["error"]
-    return box["ok"]
-
-
-def _fetch(tok, wait):
-    """fetch の中身。urlopen に待ちの上限 wait を渡して 1 回投げる（urlopen の 3 つ目の引数。data は req に入れてあるので None）。"""
-    req = urllib.request.Request(API, data=BODY, method="POST", headers={
-        "Authorization": f"Bearer {tok}",
-        "anthropic-beta": "oauth-2025-04-20",
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
-    })
-    try:
-        with urllib.request.urlopen(req, None, wait) as r:
-            return {**dict(r.headers.items()), STATUS: str(r.status)}
-    except urllib.error.HTTPError as e:
-        try:
-            body = " ".join(e.read(300).decode("utf-8", "replace").split())
-        except OSError:
-            body = ""
-        return {**dict(e.headers.items()), STATUS: str(e.code), ERROR: body}
-
-
-def probe_env(env):
-    """鍵を探すときの環境。シェル全体に効く上書き CLAUDE_KEYCHAIN_SERVICE を外す（残すと全アカウントが同じ鍵になる）。"""
-    return {k: v for k, v in env.items() if k != "CLAUDE_KEYCHAIN_SERVICE"}
-
-
-def file_token(path):
-    """中身が `claude setup-token` の鍵だけのファイル（設定の token_file）から鍵を読む。`(鍵, 出どころ)` か `(None, 探した所)`——例外は投げない。
-
-    setup-token の鍵はモデルへの要求しかできない（https://code.claude.com/docs/en/authentication の「Generate a long-lived token」:
-    「It can only make model requests」）が、使用率は fetch が投げるモデルへの要求の応答ヘッダから読むので足りる
-    （2026-11-03 に Keychain の setup-token の鍵で HTTP 200 と anthropic-ratelimit-unified-7d-* のヘッダを確かめた）。
-    形の違う値は渡さない（claude_auth.account_token の file-malformed と同じ訳）。出どころにも探した所にも鍵の値は出さない。
-    """
-    try:
-        with open(path, encoding="utf-8") as f:
-            tok = f.read().strip()
-    except FileNotFoundError:
-        return None, f"{path}:token-file-miss"
-    except (OSError, UnicodeDecodeError) as e:
-        return None, f"{path}:token-file-error({type(e).__name__})"
-    if not tok.startswith(claude_auth.TOKEN_PREFIX):
-        return None, f"{path}:token-file-malformed"
-    return tok, f"token_file({path})"
-
-
-def probe_all(accounts, limits_dir, env, now, token=None, fetch=fetch, force=False, budget=None, clock=time.monotonic):
-    """取り直しの要るアカウントだけ、順に問い合わせて控えを書く。失敗は probe.log に残し、黙って落とさない。
-    force は古さと試み直しの待ちを見ずに全部に問い合わせる（dispatch が、始める前と /catchup の後の今の値を取るのに使う）。
-    budget は全体の時間の上限（秒）。使い切ったら、残りのアカウントには問い合わせない（失敗の控えも書かない。投げていないため）。
-    1 回の問い合わせは fetch の FETCH_WAIT で切れるので、かかる時間は多くて budget + FETCH_WAIT と鍵の探しの分。None は上限なし。
-    budget も期限を足さない決まり D5 の狭い例外（FETCH_WAIT の注記）で、打ち切るのは残りの問い合わせを投げることだけ。
-    clock は経った時間を測る時計（試験用）。
-
-    返すのは、使用率の枠の有るアカウントの名 → {"result": 結果, "reason": 訳か None}。結果は次のどれか。
-    - "ok": 問い合わせて控えを書いた
-    - "fresh": 控えが新しいので問い合わせなかった（PROBE_RETRY_MIN の間に取れたばかりのときも）
-    - "failed": 問い合わせたが取れなかった（鍵が無い・通信の失敗・時間切れ・ヘッダが無い）。PROBE_RETRY_MIN の間に前の回が
-      失敗していて投げ直さなかったときも、前の失敗の訳を添えてこれにする
-    - "over_budget": budget を使い切ったので問い合わせなかった
-
-    token(user_config, explicit) は (トークン, 出どころ) か (None, 探した所) を返す。既定は scripts/claude_auth.py の account_token。
-    設定に token_file の有るアカウントは、先にそのファイルを読み（file_token）、読めなかったときだけ token で探す。
-    取れた時刻を .probe-<名前> に、失敗した時刻と訳を probe-failed-<名前>.json に残し、どちらからも PROBE_RETRY_MIN の間は投げ直さない。
-    時刻は試みた後に書く。失敗は .probe-<名前> に書かない（取れたように見せない。--tree とタブバーが失敗を出す）。
-    """
-    if token is None:
-        def token(user_config, explicit):
-            return claude_auth.account_token(user_config, probe_env(env), explicit)
-    d = pathlib.Path(limits_dir)
-    d.mkdir(parents=True, exist_ok=True)
-    start, out = clock(), {}
-    for a in accounts:
-        if not a.limits:
-            continue
-        if not (force or need_probe(_read(d / f"{a.name}.json"), now)):
-            out[a.name] = {"result": "fresh", "reason": None}
-            continue
-        held = _held_back(d, a.name, now, force)
-        if held is not None:
-            out[a.name] = held
-            continue
-        if budget is not None and clock() - start >= budget:
-            out[a.name] = {"result": "over_budget", "reason": f"取り直しの時間の上限 {budget:g} 秒を使い切ったので問い合わせていない"}
-            continue
-        out[a.name] = _probe_one(d, a, now, token, fetch)
-    return out
-
-
-def _held_back(d, name, now, force):
-    """PROBE_RETRY_MIN の間に前の回が取れたか失敗していて、投げ直さないときの結果（前の回が失敗なら failed と前の訳、取れたなら fresh）。
-    投げてよければ None。force なら、いつも None。"""
-    stamp = d / f".probe-{name}"
-    try:
-        got = float(stamp.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        got = None
-    fail = failure(d, name) or {}
-    tried = fail.get("at")
-    last = max([x for x in (got, tried) if _num(x)], default=None)
-    if not force and last is not None and now - last < PROBE_RETRY_MIN * 60:
-        if _num(tried) and tried == last:
-            when = time.strftime("%H:%M", time.localtime(tried))
-            return {"result": "failed",
-                    "reason": f"{when} の取り直しが失敗し、{PROBE_RETRY_MIN} 分は投げ直さない: {fail.get('reason')}"}
-        return {"result": "fresh", "reason": None}
-    return None
-
-
-def _probe_one(d, a, now, token, fetch):
-    """アカウント a に 1 回問い合わせて控えを書き、試みた時刻を残す（取れたら .probe-<名前>、失敗なら probe.log と probe-failed-<名前>.json）。
-    返すのは probe_all の結果の 1 件（ok か failed）。"""
-    stamp, failed = d / f".probe-{a.name}", d / FAILED.format(a.name)
-    reason = _ask_usage(d, a, now, token, fetch)
-    if reason:
-        _log(d, f"{a.name}: {reason}")
-        _write(failed, {"at": now, "reason": reason})
-        return {"result": "failed", "reason": reason}
-    stamp.write_text(str(now), encoding="utf-8")
-    try:
-        failed.unlink()
-    except FileNotFoundError:
-        pass   # 前の回も失敗していない（失敗の印が無い）
-    return {"result": "ok", "reason": None}
-
-
-def _ask_usage(d, a, now, token, fetch):
-    """鍵を探して API に問い合わせ、取れた使用率を控え（<名前>.json）に書く。取れなければ訳を返す（取れたら None）。"""
-    tok, note = file_token(a.token_file) if a.token_file else (None, "")
-    if not tok:
-        tok, found = token(a.config_dir, a.keychain_service)
-        note = f"{note}、{found}" if note else found
-    if not tok:
-        return f"鍵が無い: {note}"
-    try:
-        headers = fetch(tok)
-    except (OSError, http.client.HTTPException) as e:
-        return f"通信に失敗（プロキシの設定か通信断）: {e!r}"
-    snap = from_headers(headers, now)
-    if snap is None:
-        return (f"応答に ratelimit のヘッダが無い（HTTP {headers.get(STATUS, '?')}。鍵の期限切れか、使用率の枠の無い"
-                f"アカウントか、問い合わせのモデル {MODEL} が使えなくなった）" + (f": {headers[ERROR]}" if headers.get(ERROR) else ""))
-    _write(d / f"{a.name}.json", snap)
-    return None
-
-
-def write_snapshot(path, accounts, limits_dir):
-    """タブバーから呼ぶ道が読むアカウントの写しを書く。"""
-    path = pathlib.Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _write(path, {"schema": 1, "limits_dir": str(limits_dir),
-                  "accounts": [{"name": a.name, "command": a.command, "config_dir": a.config_dir,
-                                "keychain_service": a.keychain_service, "limits": a.limits, "plan": a.plan,
-                                "token_file": a.token_file} for a in accounts]})
-
-
-def read_snapshot(path):
-    """(アカウントの並び, limits_dir)。写しが読めなければ ValueError。"""
-    try:
-        raw = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-        accts = tuple(Snap(a["name"], a.get("command"), a.get("config_dir"), a.get("keychain_service"), a.get("limits", True),
-                           a.get("plan"), a.get("token_file"))
-                      for a in raw["accounts"])
-        return accts, raw["limits_dir"]
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        raise ValueError(f"アカウントの写し {path} が読めない（{e}）。limits.py herdr-config を走らせ直す") from e
-
-
-def herdr_entries(accounts, script, snapshot_path, picker=PICKER):
-    """herdr の tab_bar_right に並べる行。使用率の枠のあるアカウントごとに表示を 1 つ、最後に取り直しを 1 つ。"""
-    shown = [a for a in accounts if a.limits]
-    if len(shown) + 1 > HERDR_MAX_ENTRIES:
-        raise ValueError(f"herdr のタブバーに並べられるのは {HERDR_MAX_ENTRIES - 1} アカウントまで（{len(shown)} ある）")
-    show, probe = [line for line in TEMPLATE.read_text(encoding="utf-8").splitlines() if line.startswith("{{")]
-
-    def fill(s):
-        # 雛形の command は TOML の "…" の中なので、埋める値の \ と " をエスケープする（名前などに混じったとき）
-        return shlex.quote(s).replace("\\", "\\\\").replace('"', '\\"')
-
-    def path(p):
-        # パスは / 区切りで書く（bash が読む。Windows の \ 区切りは引用符と \\ に化けた。activity.settings と同じ形）
-        return fill(pathlib.PurePath(p).as_posix())
-    q = {"script": path(script), "accounts": path(snapshot_path), "picker": path(picker)}
-    lines = [show.format(name=fill(a.name), **q) for a in shown] + [probe.format(**q)]
-    # 組んだ行を TOML として読み直して確かめる（エスケープの漏れで herdr が設定ごと読めなくなるのを、書く前に止める）。
-    # herdr-config は設定の TOML を読む道なので 3.11 以上で走る（tomllib はここでだけ読み込む。show・probe は 3.9 でも走る）
-    import tomllib
-    try:
-        got = tomllib.loads("x = [\n" + "\n".join(lines) + "\n]")["x"]
-    except tomllib.TOMLDecodeError as e:
-        raise ValueError(f"herdr のタブバーの行が TOML として読めない（{e}）: {lines}") from e
-    if len(got) != len(lines) or not all(isinstance(x, dict) and isinstance(x.get("command"), str) for x in got):
-        raise ValueError(f"herdr のタブバーの行が 1 行 1 つの command の表になっていない: {lines}")
-    return lines
-
-
-def copy_entry(limits_dir):
-    """版に依らない入口（limits-entry.py と run-python.sh）を limits_dir に写し、(入口, Python を選ぶ入口) のパス。写せなければ OSError。"""
-    d = pathlib.Path(limits_dir)
-    d.mkdir(parents=True, exist_ok=True)
-    for name, src in ENTRY_COPIES.items():
-        filex.replace(str(d / name), src.read_text(encoding="utf-8"))
-    return d / "limits-entry.py", d / "run-python.sh"
-
-
-def entry_sources(limits_dir):
-    """limits_dir に写した入口の、比べる元: 写した入口が今起動する版（limits_entry.target）の中のファイル。その版が見つからなければ
-    この版の中のファイル。版の違う dispatch を打っても同じ元に揃うので、版どうしで写し合わない。"""
-    snapshot = pathlib.Path(limits_dir) / SNAPSHOT_NAME
-    try:
-        # 設定のフォルダを書いていないアカウントは、タブバー（herdr）と同じく CLAUDE_CONFIG_DIR の無い既定（~/.claude）で読む。
-        # 打った会話のアカウントの CLAUDE_CONFIG_DIR で読むと、アカウントごとに元の版が変わり、写し合う
-        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}
-        script = limits_entry.target(str(snapshot), env) if snapshot.is_file() else None
-    except (OSError, ValueError, AttributeError):
-        script = None
-    if not script:
-        return ENTRY_COPIES
-    root = pathlib.Path(script).parent.parent
-    return {"limits-entry.py": root / "dispatch" / "limits_entry.py", "run-python.sh": root / "hooks" / "run-python.sh"}
-
-
-def entry_drift(limits_dir):
-    """limits_dir に写した入口のうち、元（entry_sources）と中身の違うファイルの名前の並び（写していなければ空）。"""
-    d = pathlib.Path(limits_dir)
-    out = []
-    for name, src in entry_sources(d).items():
-        try:
-            if (d / name).read_text(encoding="utf-8") != src.read_text(encoding="utf-8"):
-                out.append(name)
-        except FileNotFoundError:
-            continue   # 写していない（herdr-config を打っていない）か、元の版がこのファイルを持たない
-        except OSError as e:
-            out.append(f"{name}（読めない: {e.strerror or e}）")
-    return out
-
-
-def sync_entry(limits_dir):
-    """limits_dir に写した入口が元（entry_sources）と違えば写し直し、写し直した後も違う物を entry_drift の形で返す。
-    入口は版に依らない物で、プラグインを上げるたびに中身だけ変わる。人が herdr-config を打ち直すのを待つと、打つまで注記が出続けた
-    （2026-10-19、my_notes のタスク 50f263）。写していない物は写さない（タブバーに入口を置くかは herdr-config で人が決める）。"""
-    d = pathlib.Path(limits_dir)
-    for name, src in entry_sources(d).items():
-        try:
-            if (d / name).read_text(encoding="utf-8") != (text := src.read_text(encoding="utf-8")):
-                filex.replace(str(d / name), text)
-        except OSError:
-            continue   # 写していないか、読めない・書けない。残った違いは entry_drift が言う
-    return entry_drift(d)
-
-
 def main(argv=None, env=os.environ, stdin=sys.stdin):
     a = _parse_args(argv)
     got = _load_accounts(a, env)
@@ -680,11 +280,12 @@ def main(argv=None, env=os.environ, stdin=sys.stdin):
     accts, limits_dir = got
     now = time.time()
     if a.cmd == "show":
-        line = render(a.name, _read(pathlib.Path(limits_dir) / f"{a.name}.json"), now, failure(limits_dir, a.name))
+        snap = limits_store.read_json(pathlib.Path(limits_dir) / f"{a.name}.json")
+        line = render(a.name, snap, now, limits_store.failure(limits_dir, a.name))
         if line:
             print(line)
     elif a.cmd == "probe":
-        probe_all(accts, limits_dir, env, now)
+        limits_probe.probe_all(accts, limits_dir, env, now)
     elif a.cmd == "plan":
         plans = [plan_of(x, env) for x in accts]
         print(json.dumps(plans, ensure_ascii=False, indent=2) if a.json else "\n".join(render_plan(p) for p in plans))
@@ -713,7 +314,7 @@ def _load_accounts(a, env):
     """(アカウントの並び, 使用率の控えの置き場)。読めなければ理由を出して None。"""
     if a.accounts and a.cmd != "herdr-config":
         try:
-            return read_snapshot(a.accounts)
+            return limits_store.read_snapshot(a.accounts)
         except ValueError as e:
             print(e, file=sys.stderr)
             return None
@@ -737,20 +338,20 @@ def _record(accts, limits_dir, env, stdin, now):
     if acct is None or not acct.limits:
         return
     path = pathlib.Path(limits_dir) / f"{name}.json"
-    snap = merge_statusline(_read(path), rate_limits, now)
+    snap = merge_statusline(limits_store.read_json(path), rate_limits, now)
     if snap is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        _write(path, snap)
+        limits_store.write_json(path, snap)
 
 
 def _herdr_config(accts, limits_dir):
     """herdr の tab_bar_right の設定を出し、アカウントの写しを書く。終わりの値。"""
     try:
-        snapshot = pathlib.Path(limits_dir) / SNAPSHOT_NAME
-        herdr_entries(accts, str(HERE / "limits.py"), snapshot)   # 写す前に、行が組めるか（アカウントの数）を確かめる
-        entry, picker = copy_entry(limits_dir)
-        lines = herdr_entries(accts, str(entry), snapshot, picker)
-        write_snapshot(snapshot, accts, limits_dir)
+        snapshot = pathlib.Path(limits_dir) / limits_store.SNAPSHOT_NAME
+        limits_tabbar.herdr_entries(accts, str(HERE / "limits.py"), snapshot)   # 写す前に、行が組めるか（アカウントの数）を確かめる
+        entry, picker = limits_tabbar.copy_entry(limits_dir)
+        lines = limits_tabbar.herdr_entries(accts, str(entry), snapshot, picker)
+        limits_store.write_snapshot(snapshot, accts, limits_dir)
     except (ValueError, OSError) as e:
         print(e, file=sys.stderr)
         return 1

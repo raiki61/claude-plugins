@@ -16,7 +16,7 @@ from . import DISPATCH, schemacheck
 import todo
 import deliver_legacy
 from nodes import deliver, wake
-from taskcore import ledger
+from taskcore import ledger, todoview
 
 A, B, C, D = (f"20261018-0000{n:02d}-{h}" for n, h in ((1, "aaaaaa"), (2, "bbbbbb"), (3, "cccccc"), (4, "dddddd")))
 
@@ -112,7 +112,7 @@ class Projection(unittest.TestCase):
                 ask(A, 2, "queued")]
         view = ledger.build(ledger.merge(rows))
         self.assertEqual((view["tasks"]["a0"]["children"], view["tasks"]["a0"]["from"]), ([A], "社長室"))
-        self.assertEqual(ledger.forwarded_open(view, "a0"), [A])
+        self.assertEqual(todoview.forwarded_open(view, "a0"), [A])
 
     def test_open_holders_link_the_next_asks_and_keep_the_others_as_questions(self):
         rows = [ask(A, 1), ask(B, 2, frm={"name": "x", "place": "/x"}),
@@ -147,11 +147,11 @@ class Projection(unittest.TestCase):
                 ask(B, 2, frm=dept, cause=A), ask(C, 3, frm=dept, cause=A), {"id": "g", "kind": "deliver", "ask": C, "at": 4, "status": "sent"},
                 ask(D, 6), {"id": "h", "kind": "deliver", "ask": D, "at": 7, "status": "sent"}]
         view = ledger.build(ledger.merge(rows))
-        (root,) = ledger.select(view)
+        (root,) = todoview.select(view)
         self.assertEqual((root["task"]["id"], [k["task"]["id"] for k in root["kids"]]), (A, [B]))
-        self.assertEqual([n["task"]["id"] for n in ledger.select(view, everything=True)], [D, A])   # 新しく動いた順
-        self.assertEqual([k["task"]["id"] for k in ledger.select(view, top=A, everything=True)[0]["kids"]], [B, C])
-        self.assertEqual(ledger.lines(ledger.select(view)), [f"- [完了] （題なし）  {A}", f"  - [進行中] （題なし）  {B}"])
+        self.assertEqual([n["task"]["id"] for n in todoview.select(view, everything=True)], [D, A])   # 新しく動いた順
+        self.assertEqual([k["task"]["id"] for k in todoview.select(view, top=A, everything=True)[0]["kids"]], [B, C])
+        self.assertEqual(todoview.lines(todoview.select(view)), [f"- [完了] （題なし）  {A}", f"  - [進行中] （題なし）  {B}"])
 
     def test_forwarded_open_follows_only_the_forwarded_links(self):
         dept = {"name": "調べ", "place": "/co/dept"}
@@ -159,8 +159,8 @@ class Projection(unittest.TestCase):
                 {"id": B, "kind": "forwarded", "at": 3, "child": C}, ask(C, 3), ask(D, 4, frm=dept, cause=C),
                 {"id": "f", "kind": "deliver", "ask": C, "at": 5, "status": "sent"}]
         view = ledger.build(ledger.merge(rows))
-        self.assertEqual(ledger.forwarded_open(view, A), [])    # C は済み。C が出した D へは回していないのでたどらない
-        self.assertEqual(ledger.forwarded_open(view, D), [D])
+        self.assertEqual(todoview.forwarded_open(view, A), [])    # C は済み。C が出した D へは回していないのでたどらない
+        self.assertEqual(todoview.forwarded_open(view, D), [D])
 
     def test_awaited_follows_forwarded_links_and_holders_but_not_children(self):
         # 2026-10-19 の my_notes: 部署が段取りに入れるのをタスク（A）、段取りは持ち主への問い（B。社長室が受けた）を担当者に書いて返した。
@@ -170,22 +170,22 @@ class Projection(unittest.TestCase):
                 {"id": "f", "kind": "deliver", "ask": A, "at": 3, "status": "sent", "holders": [{"holder": B, "ask": B}]},
                 ask(D, 4, frm=desk, cause=B)]
         view = ledger.build(ledger.merge(rows))
-        self.assertEqual(ledger.awaited(view, A), [B])
+        self.assertEqual(todoview.awaited(view, A), [B])
         rows.append({"id": "g", "kind": "deliver", "ask": B, "at": 5, "status": "sent"})
         view = ledger.build(ledger.merge(rows))
-        self.assertEqual(ledger.awaited(view, A), [])
+        self.assertEqual(todoview.awaited(view, A), [])
         self.assertTrue(view["tasks"][A]["open"])   # --todo は B の子の D まで開いていると出す
         # 回して閉じたタスクは回した先をたどる。知らないタスク番号は空
         rows = [ask(A, 1), {"id": A, "kind": "forwarded", "at": 2, "child": B}, ask(B, 2)]
-        self.assertEqual(ledger.awaited(ledger.build(ledger.merge(rows)), A), [B])
-        self.assertEqual(ledger.awaited(ledger.build(ledger.merge(rows)), "x"), [])
+        self.assertEqual(todoview.awaited(ledger.build(ledger.merge(rows)), A), [B])
+        self.assertEqual(todoview.awaited(ledger.build(ledger.merge(rows)), "x"), [])
 
     def test_the_page_is_one_file_with_its_own_style_and_script(self):
         rows = [ask(A, 1), {"id": "f", "kind": "deliver", "ask": A, "at": 2, "status": "sent", "holders": [{"holder": B, "ask": B}]},
                 ask(B, 3, frm={"name": "x", "place": "/x"})]
         view = ledger.build(ledger.merge(rows), title_of=lambda f: "<題>")
         view["tasks"][A]["file"] = "/a.md"
-        page = ledger.page(ledger.select(view, everything=True), view, "10-18 12:00")
+        page = todoview.page(todoview.select(view, everything=True), view, "10-18 12:00")
         self.assertNotRegex(page, r"<script[^>]+src|<link|@import|https?://")
         self.assertIn(f'id="t-{B}"', page)
         self.assertIn(f'href="#t-{B}"', page)
@@ -206,7 +206,7 @@ class Catalog(unittest.TestCase):
                     consts.update({(p.stem, t.id): n.value.value for t in n.targets if isinstance(t, ast.Name)})
         aliases = {p: {a.asname: a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names if a.asname}
                    for p, tree in trees.items()}
-        # from で引いた定数（board.py の from taskcore.questions import SETTLED）は、引いた元のファイルの定数で引く
+        # from で引いた定数（boardsettle.py の from taskcore.questions import SETTLED）は、引いた元のファイルの定数で引く
         # （CI の run 47600938709 で、引けずに名前の字 SETTLED のまま残り、KINDS に無いと赤になった）
         imported = {p: {a.asname or a.name: (n.module.rsplit(".", 1)[-1], a.name) for n in ast.walk(tree)
                         if isinstance(n, ast.ImportFrom) and n.module for a in n.names}

@@ -12,7 +12,7 @@ import todo
 import wakequeue
 from nodes import deliver
 from ports import term
-from taskcore import ledger
+from taskcore import ledger, todoview
 
 
 def queue_inbox(item):
@@ -27,7 +27,7 @@ def forwarded_to(ask_id, ports, cwd, companies):
     rows = read_ledger(ports, cwd, companies)[1]
     if not any(r.get("kind") == "forwarded" and r.get("id") == ask_id for r in rows):
         return None
-    return [i for i in ledger.forwarded_open(ledger.build(rows), ask_id) if i != ask_id]
+    return [i for i in todoview.forwarded_open(ledger.build(rows), ask_id) if i != ask_id]
 
 
 def read_ledger(ports, cwd, companies):

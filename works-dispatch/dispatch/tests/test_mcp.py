@@ -212,16 +212,16 @@ class Place(unittest.TestCase):
 
 
 class Entries(unittest.TestCase):
-    """dispatch._api_entries の mcp: 会話の印を残し、依頼元を名指ししない（CLI の --ask を会話から打つのと同じ）。"""
+    """apicmds.api_entries の mcp: 会話の印を残し、依頼元を名指ししない（CLI の --ask を会話から打つのと同じ）。"""
 
     def test_mcp_keeps_the_session_and_drops_from_name(self):
-        import dispatch
+        import apicmds
         seen = {}
 
         def run(cmd, **kw):
             seen["cmd"], seen["env"] = cmd, kw["env"]
             return types.SimpleNamespace(returncode=0, stdout="", stderr="")
-        ask, note, _ = dispatch._api_entries("/x", env={"CLAUDE_CODE_SESSION_ID": "s"}, run=run, mcp=True)
+        ask, note, _ = apicmds.api_entries("/x", env={"CLAUDE_CODE_SESSION_ID": "s"}, run=run, mcp=True)
         ask({"to": "co", "title": "t", "text": "", "boss": "local", "via": "mcp", "id": TID}, True)
         self.assertEqual(seen["env"].get("CLAUDE_CODE_SESSION_ID"), "s")
         self.assertFalse([x for x in seen["cmd"] if x.startswith("--from-name")])

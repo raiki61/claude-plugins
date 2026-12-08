@@ -34,7 +34,8 @@ OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 # board.py は入口 dispatch.py の --board の流れを分けた物で、裏で起動し（--detach）、止める前に ps で相手のコマンドを確かめる（--restart）
 SUBPROCESS_OK = {"cmdrun.py", "herdr.py", "gitx.py", "claudex.py", "ghx.py", "vscode.py", "tierx.py", "dispatch.py", "landgate.py",
                  "calls.py", "installed.py", "orders.py", "delivers.py", "says.py", "limit_hook.py", "wake_check.py", "limits_entry.py", "wiring.py",
-                 "queuerun.py", "rentx.py", "board.py", "wake_spawn.py"}
+                 "queuerun.py", "rentx.py", "board.py", "wake_spawn.py", "apicmds.py"}
+# apicmds.py は dispatch.py の値を返す入口の部品を分けた物で、dispatch.py を別の処理として打つ（subprocess.run を既定の引数に持つ）
 # D4: 外のコマンドの既定の起動 cmdrun を import してよい所。cmdrun は subprocess を包んだだけなので、ここを見ないと subprocess の一覧の外から
 # cmdrun.run で外のコマンドを起動できる。外への口（PORTS）と、whose-turn を呼ぶ nodes/prs.py だけ（タスク a1e13d）
 CMDRUN_OK = {"herdr.py", "gitx.py", "claudex.py", "claudex_proc.py", "ghx.py", "nodes/prs.py"}   # claudex_proc は ps を cmdrun.run で読む
@@ -134,7 +135,8 @@ def d2_no_sh(root):
 UPWARD = {"dispatch", "orders", "delivers", "compacts", "roster", "landing", "landgate", "landplace", "landbatch",
           "landafter", "landtidy", "calls", "move", "movelaunch", "movehold", "moverestart", "reorg", "retire", "starts", "installed",
           "queuerun", "convos", "queues", "endings", "says", "nudges", "catchups", "catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "shapes", "inits",
-          "cleans", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "askboss", "asknew", "askqueue", "queuecmds"}
+          "cleans", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "askboss", "asknew", "askqueue", "queuecmds", "routing", "apicmds",
+          "roleshape", "roleseat", "roleopen"}
 # D3 を破っていると分かっていて、まだ直していない読み（ノード, 読む物）。増やさない。直したら消す（消し忘れはチェックが誤りにする）
 # - refresh・tree・sync が読むのは、役の名前と並べ方（role）・起動方法のフィールド（start.parse）で、どれも流れではなく
 #   共有の読み取り。ノードの外の共有の置き場に出すまで外す（属性の名前は wakenames に出したので、wake の読みは無くなった）
@@ -244,10 +246,10 @@ LOCKIN_TEXT = re.compile(
     r"|(?<!\w)\.claude(?!/company|-plugin|\w)")   # 設定のフォルダ（~/.claude・.claude.json）。会社の形 .claude/company.toml と
 #   プラグインの置き場 .claude-plugin は、このツールの外の決まりなので数えない
 # 口のアダプタと、口の向こうのツールそのものに付ける部品（ツールの名前を知ってよい所）
-# - limits.py・limits_entry.py は herdr のタブバーに Claude Code の使用率を出す部品、activity.py は herdr のサイドバーに Claude Code の
+# - limits.py・limits_probe.py・limits_store.py・limits_tabbar.py・limits_entry.py は herdr のタブバーに Claude Code の使用率を出す部品、activity.py は herdr のサイドバーに Claude Code の
 #   作業内容を出すフックで、どちらも 2 つのツールをつなぐこと自体が仕事
 LOCKIN_OK = {"herdr.py", "claudex.py", "claudex_proc.py", "claudex_talk.py", "claudex_trust.py", "gitx.py", "ghx.py", "tierx.py", "vscode.py", "ports.py", "wiring.py", "limits.py",
-             "limits_entry.py", "activity.py"}
+             "limits_probe.py", "limits_store.py", "limits_tabbar.py", "limits_entry.py", "activity.py"}
 # D9 を破っていると分かっていて、まだ口へ移していない所の数（ファイル: 数）。増やさない。減らしたらここも減らす（減らし忘れも
 # チェックが誤りにする。D3_KNOWN と同じ扱い）
 D9_KNOWN = {

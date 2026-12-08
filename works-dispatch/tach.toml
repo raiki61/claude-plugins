@@ -7,7 +7,7 @@
 # 並びは下の層から上へ（段 N は、段 N より下の置き場だけを読む）。
 # - 芯（taskcore。設計 docs/specs/2026-12-06-task-core-design.md の 7）は芯の外を読まない（depends_on が空）。
 # - dispatch/vendor/ はほかの場所からの写し（claude_auth.py の正本はリポジトリ直下の scripts/claude_auth.py、残りは attention。
-#   scripts/shared-copies.py が見張る）。config と limits が import する vendor/claude_auth.py と、config・limits・ghx・nodes.accounts が
+#   scripts/shared-copies.py が見張る）。config と limits・limits_probe が import する vendor/claude_auth.py と、config・limits・limits_probe・ghx・nodes.accounts が
 #   import する vendor/multi_account.py（複数アカウントの部品。正本はリポジトリ直下の multi-account/）だけを置き場（vendor.claude_auth・
 #   vendor.multi_account。ほかを読まない）に書き、残り（vendor/lib/ と vendor/whose-turn.py。dispatch の .py は import せず、
 #   パスで起動するだけ）は向きの対象から外す。vendor/ をまるごと外すと、claude_auth を読む import が <root>（どの置き場にも入らない物）
@@ -29,7 +29,8 @@
 #   まま。タスク 4f1797）。順番待ちが止まった部署を動かす部品は unstick へ分けた（タスク 4f1797）。長さの目安で、依頼元と親のタスクを決める
 #   askboss・新しい部署を立てる段の asknew・順番待ちに積む段の askqueue・順番待ちのコマンド（--take・--withdraw・--first）の queuecmds へも分けた（タスク a1e13d）。
 # - dispatch.py から: catchups（PR と issue を開く回）・deptstart（--task）・shapes（--tree・--sync・--check）・inits（--init・
-#   --init-company）・cleans（--clean）。
+#   --init-company）・cleans（--clean）。さらに長さの目安で、routing（引数の組み合わせを止め、入口へ回す段の並び）・apicmds（値を返す入口の部品と
+#   --claim・--token・目標と領域の口）へも分けた（タスク a1e13d）。
 # 待ち受けのフック wake_hook.py も役目で分けた（タスク 4f1797。入口のパスは替えない。形は docs/internals.md の「待ち受けのモジュール」）:
 # - wake_window（止まった会話の窓に /clear と /compact を打つ）・wake_compact（compact と keepalive の判断と、compact の区切りの回）・
 #   wake_knot（子のタスクの返事待ちと回答待ちの輪を読む）・wake_spawn（dispatch.py の --retire・--take・--move を切り離して走らせる）・
@@ -278,8 +279,20 @@ path = "health"
 depends_on = ["filex", "nodes.clean", "nodes.start", "ports", "wakenames", "wakequeue"]
 
 [[modules]]
+path = "limits_store"
+depends_on = ["filex"]
+
+[[modules]]
+path = "limits_probe"
+depends_on = ["limits_store", "vendor.claude_auth", "vendor.multi_account"]
+
+[[modules]]
+path = "limits_tabbar"
+depends_on = ["filex", "limits_entry", "limits_store"]
+
+[[modules]]
 path = "limits"
-depends_on = ["config", "filex", "limits_entry", "vendor.claude_auth", "vendor.multi_account"]
+depends_on = ["config", "limits_probe", "limits_store", "limits_tabbar", "vendor.claude_auth", "vendor.multi_account"]
 
 [[modules]]
 path = "nodes.assign"
@@ -345,24 +358,41 @@ depends_on = ["deliver_legacy", "health", "jsonio", "nodes.deliver", "taskcore",
 
 [[modules]]
 path = "wiring"
-depends_on = ["config", "filex", "ghx", "gitx", "limits", "limits_entry", "nodes.clean", "nodes.cost", "nodes.prs", "ports",
-    "tierx", "vscode"]
+depends_on = ["config", "filex", "ghx", "gitx", "limits", "limits_entry", "limits_probe", "limits_tabbar", "nodes.clean", "nodes.cost",
+    "nodes.prs", "ports", "tierx", "vscode"]
 
 # 段 6
+# board.py を役目で分けた（タスク a1e13d）: 射影と読み手 boardview・ログの写し boardsnap・HTTP の受け手 boardhttp・--settle boardsettle・起動と止める手順 board
+[[modules]]
+path = "boardview"
+depends_on = ["deliver_front", "deliver_legacy", "nodes.deliver", "taskcore", "todo"]
+
+[[modules]]
+path = "boardhttp"
+depends_on = ["api_core", "installed"]
+
+[[modules]]
+path = "boardsnap"
+depends_on = ["boardview", "mdview", "nodes.deliver", "notify", "taskcore"]
+
+[[modules]]
+path = "boardsettle"
+depends_on = ["boardview", "nodes.deliver", "ports", "taskcore", "todo"]
+
 [[modules]]
 path = "board"
-depends_on = ["api_core", "deliver_front", "deliver_legacy", "installed", "mdview", "nodes.deliver", "notify", "ports", "taskcore", "todo"]
+depends_on = ["api_core", "boardhttp", "boardsnap", "boardview", "installed", "nodes.deliver", "notify"]
 
 # MCP の stdio のサーバー（--mcp。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 5。my_notes のタスク c33187）。
-# 受け口の層を同じプロセスで呼び、読みは board.read_view、書く先の受信箱は board.inbox_for を使う
+# 受け口の層を同じプロセスで呼び、読みは boardview.read_view、書く先の受信箱は boardview.inbox_for を使う
 [[modules]]
 path = "mcp_stdio"
-depends_on = ["api_core", "board", "installed", "nodes.deliver", "ports"]
+depends_on = ["api_core", "boardview", "installed", "nodes.deliver", "ports"]
 
-# 部署がタスクを取る所（同じタスクに会話を 2 本立てない。my_notes のタスク f0e56a）。取る操作は api_core の入口を、読む受信箱は board.inbox_for を使う
+# 部署がタスクを取る所（同じタスクに会話を 2 本立てない。my_notes のタスク f0e56a）。取る操作は api_core の入口を、読む受信箱は boardview.inbox_for を使う
 [[modules]]
 path = "taskclaim"
-depends_on = ["api_core", "board", "nodes.deliver"]
+depends_on = ["api_core", "boardview", "nodes.deliver"]
 
 [[modules]]
 path = "goals"
@@ -401,15 +431,28 @@ depends_on = ["config", "gitx", "nodes.accounts", "nodes.deliver", "nodes.provis
     "placeattrs"]
 
 # role_hook は段 5 に居たが、持ち主の開いた問いを読む owner_open（タスク ff033d）が段 6 の board を読むので段 7 へ上げた。
+# 長さの目安で、会社の形から役の値を読む roleshape・会話の席の取り合いの roleseat・開いた問いの文の roleopen へ分けた（タスク a1e13d）。
+[[modules]]
+path = "roleshape"
+depends_on = ["config", "filex", "gitx", "nodes.provision", "nodes.role", "nodes.tree", "ports", "rolelaunch", "roleload"]
+
+[[modules]]
+path = "roleseat"
+depends_on = ["config", "filex", "gitx", "nodes.launch", "nodes.provision", "ports"]
+
+[[modules]]
+path = "roleopen"
+depends_on = ["boardview", "gitx", "nodes.deliver", "taskcore", "todo"]
+
 [[modules]]
 path = "role_hook"
-depends_on = ["board", "config", "filex", "gitx", "health", "nodes.clean", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role",
-    "nodes.tree", "ports", "rolelaunch", "roleload", "taskcore", "todo"]
+depends_on = ["config", "gitx", "health", "nodes.clean", "nodes.deliver", "nodes.role", "nodes.tree", "ports", "roleopen", "roleseat",
+    "roleshape"]
 
 # 段 8
 [[modules]]
 path = "wake_compact"
-depends_on = ["filex", "gitx", "nodes.deliver", "nodes.provision", "ports", "rentx", "role_hook", "rolelaunch", "wake_window", "wakenames",
+depends_on = ["filex", "gitx", "nodes.deliver", "nodes.provision", "ports", "rentx", "rolelaunch", "roleshape", "wake_window", "wakenames",
     "wakestate"]
 
 [[modules]]
@@ -420,7 +463,7 @@ depends_on = ["config", "gitx", "nodes.deliver", "nodes.tree", "nodes.wake", "pl
 [[modules]]
 path = "wake_handoff"
 depends_on = ["config", "filex", "gitx", "limits", "nodes.accounts", "nodes.batch", "nodes.deliver", "nodes.land", "nodes.landqueue",
-    "nodes.provision", "nodes.role", "nodes.tree", "ports", "role_hook", "rolelaunch", "taskclaim", "wakenames", "wakequeue", "wakestate"]
+    "nodes.provision", "nodes.role", "nodes.tree", "ports", "rolelaunch", "roleshape", "taskclaim", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "convos"
@@ -461,13 +504,13 @@ depends_on = ["gitx", "nodes.clean", "nodes.provision", "ports"]
 
 [[modules]]
 path = "wake_check"
-depends_on = ["filex", "gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "placeattrs", "ports", "role_hook", "wake_compact",
+depends_on = ["filex", "gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "placeattrs", "ports", "roleshape", "wake_compact",
     "wake_handoff", "wake_knot", "wake_spawn", "wake_window", "wakemark", "wakenames", "wakequeue", "wakestate"]
 
 # 段 10
 [[modules]]
 path = "wake_warm"
-depends_on = ["filex", "gitx", "nodes.deliver", "nodes.provision", "placeattrs", "ports", "role_hook", "stops", "wake_compact",
+depends_on = ["filex", "gitx", "nodes.deliver", "nodes.provision", "placeattrs", "ports", "roleshape", "stops", "wake_compact",
     "wake_knot", "wake_spawn", "wake_window", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
@@ -530,7 +573,7 @@ depends_on = ["convos", "gitx", "movelaunch", "nodes.accounts", "nodes.deliver",
 
 [[modules]]
 path = "moverestart"
-depends_on = ["movelaunch", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.role", "role_hook", "rolelaunch", "wakenames"]
+depends_on = ["movelaunch", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.role", "rolelaunch", "roleshape", "wakenames"]
 
 [[modules]]
 path = "compacts"
@@ -623,9 +666,19 @@ depends_on = ["catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "ghx
     "nodes.cost", "nodes.fresh", "nodes.launch", "nodes.provision", "nodes.prs", "nodes.report", "nodes.sessions", "nodes.turn", "ports",
     "wakenames"]
 
-# 段 18
+# 段 18（dispatch から分けた apicmds と routing。タスク a1e13d）
+[[modules]]
+path = "apicmds"
+depends_on = ["api_core", "areas", "boardview", "goals", "nodes.deliver", "ports"]
+
+# 段 19（routing は段 18 の apicmds を読む）
+[[modules]]
+path = "routing"
+depends_on = ["api_core", "apicmds", "board", "boardsettle", "calls", "catchup_depts", "catchups", "cleans", "compacts", "config", "convos", "delivers", "deptstart",
+    "endings", "goals", "handover", "inits", "landing", "landorder", "mcp_stdio", "move", "nudges", "orders", "queuecmds", "reminds", "rentfx",
+    "reorg", "retire", "rolelaunch", "says", "shapes", "starts", "todo"]
+
+# 段 20
 [[modules]]
 path = "dispatch"
-depends_on = ["api_core", "areas", "board", "calls", "catchup_depts", "catchups", "cleans", "compacts", "config", "convos", "delivers", "deptstart", "endings",
-    "goals", "handover", "inits", "installed", "landing", "landorder", "mcp_stdio", "move", "nodes.role", "nudges", "orders", "ports",
-    "queuecmds", "queuerun", "reminds", "rentfx", "reorg", "retire", "rolelaunch", "says", "shapes", "starts", "todo", "wiring"]
+depends_on = ["api_core", "board", "config", "deptstart", "installed", "nodes.role", "ports", "queuerun", "rolelaunch", "routing", "shapes", "wiring"]

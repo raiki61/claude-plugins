@@ -401,7 +401,7 @@ class _TaskStart:
         self.result = got["status"]
         if got["status"] == "blocked":
             # 確認に答えた後に始まる会話が、この印を見て自分を部署の会話として属性に書き、このペインに attach を打つ
-            # （role_hook.take_seat。2026-12-06、my_notes のタスク 265241）
+            # （roleseat.take_seat。2026-12-06、my_notes のタスク 265241）
             try:
                 provision.mark(prov["path"], self.repo.source, {provision.BLOCKED_START: json.dumps(
                     {"pane": self.pane, "command": row["account"].get("command")}, ensure_ascii=False)}, ports.git)

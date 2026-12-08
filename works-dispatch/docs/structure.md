@@ -26,7 +26,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 タスク管理の芯  taskcore/（芯の外を何も読まない。流れとノードが読む）
 写し  vendor/（ほかの場所の正本の写し。claude_auth と multi_account だけが tach の対象）
-流れの外のツール  limits  activity  terms ...（どの層にも入れない任意のツール）
+流れの外のツール  limits（+ _probe _store _tabbar）  activity  terms ...（どの層にも入れない任意のツール）
 ```
 
 守る向きは 3 つ。
@@ -45,10 +45,10 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 `hooks/hooks.json` が起動するファイルと、使う側が直に打つファイル。パスは替えず、中身は分けて持たせる（internals.md の「モジュールの分け方」）。
 
-- `dispatch.py` — コマンドの入口。自分の番の PR ごとに作業場を用意して Claude Code を起動し、`/catchup` を送る流れの本体と、各コマンドの振り分け。
+- `dispatch.py` — コマンドの入口。引数の表（`_parser`）と `main`、`--queue-run` の入口を持つ。自分の番の PR ごとに作業場を用意する流れは `catchups.py`、引数の確かめと入口への振り分けは `routing.py` が持つ。
 - `orders.py` — 依頼（`--ask`）の流れ（宛先と役を決め、検査を通し、順番待ちに積むか新しく部署を立てるかへ回す段の並び）。Stop フックの入口でもあり、`hooks.json` が `orders.py stop` で起動する（判定の本体は `stops.py`）。`--take`・`--withdraw`・`--first` は `queuecmds.py`、依頼元の決め方は `askboss.py`、積む段は `askqueue.py`、新しく立てる段は `asknew.py` に分けた。
 - `wake_hook.py` — 待ち受けのフックの入口。会話のターンの終わりに、タスクと知らせを届ける・会話を空にする・起動し直すを決める（段の中身は `wake_*` の部品に分けた）。待つ会話の決め方・人の文での印の外し・今の版への替わりを持つ。
-- `role_hook.py` — SessionStart のフック。部署か本社の窓口の会話に、役の本文を指示として足す。
+- `role_hook.py` — SessionStart のフック。部署か本社の窓口の会話に、役の本文を指示として足す（足す文を組む処理とフックの入口を持つ。会社の形から役の値を読む部品は `roleshape.py`、会話の席の取り合いは `roleseat.py`、開いた持ち主の問いの文は `roleopen.py` に分けた）。
 - `limit_hook.py` — StopFailure のフック。always の部署の会話が使用上限で止まったら、ほかのアカウントで起動し直す。
 - `refresh_hook.py` — Stop のフック（裏で走る）。古い版のプラグインで動く会話の窓に `/reload-plugins` を打つ（中身は `nodes/refresh.py`）。
 - `shape_hook.py` — Stop のフック（裏で走る）。会社の形が替わっていたら、その会社の部署の属性と herdr の表示を揃え直す。
@@ -59,6 +59,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 `dispatch.py` や `orders.py` の流れを、変わる理由ごとに分けたファイル。どのノードをどの順に呼ぶかを持つ。ノードはこれらを import しない（チェック D3 の `UPWARD`）。
 
+- `routing.py` — コマンドの振り分け。`dispatch.py` の `main` が呼ぶ段の並び（引数の組み合わせを確かめて止め、受け持つ入口を回して終了の値を返す）と、設定と会社を読んでから回す入口。引数の表は持たない。`dispatch.py` から分けた。
+- `apicmds.py` — 値を返す入口（API・MCP）の部品（`dispatch.py` を別の処理として打つ入口 3 つ）と、タスクの取り手の口（`--claim`・`--heartbeat`・`--release`）・トークン（`--token`）・目標と領域の口（`--goal` など）。`dispatch.py` から分けた。
 - `catchups.py` — PR と issue を開く回（`--pr`・`--issue` と、引数なしの一覧）の流れ。部品は `catchup_depts.py`・`catchup_open.py`・`catchup_tidy.py`。
 - `catchup_depts.py` — 一覧の回で、部署の作業場を扱う部品（窓を閉じる・スレッドの残る部署の PR を部署に頼む・窓に会話が居ない場所を調べる）と、送った控え（PR ごとに /catchup を送った時刻などを残す dispatch-sent.json）の鍵（`リポジトリ#番号`）と 1 件の読み。
 - `catchup_open.py` — PR と issue を開いて送る段の部品（issue の 1 件を PR の形にする・前の会話の報告を残す・`--then` のコマンドを打つ・作業場に書く gh のアカウント）。
@@ -98,7 +100,11 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `areas.py` — 領域（`--area-add` など）の流れ。
 - `taskclaim.py` — 部署がタスクを取る（claim）所。
 - `todo.py` — `--todo` の流れ。
-- `board.py` — 持ち主の TODO のダッシュボード（`--board`）と、問いを閉じる印（`--settle`）。
+- `board.py` — 持ち主の TODO のダッシュボード（`--board`）の起動と止める手順（もう動いているかの確かめ・`--detach`・`--restart`・前景の HTTP の組み立て）。部品は `boardview.py`・`boardsnap.py`・`boardhttp.py`。問いを閉じる印（`--settle`）は `boardsettle.py`。
+- `boardview.py` — `--board`・`--settle`・MCP の stdio が共に使う、ログと結果報告のファイルを読む手と射影（`model`・`questions`・`read_view`・担当者の札の `holder_at`・タスク番号から受信箱を引く `inbox_for`）。`board.py` から分けた。
+- `boardsnap.py` — `--board` の見張りが持つ、作った中身と版の数（`Snapshot`）。ログの更新を見て射影を作り直し、通知へ出来事を渡す。`board.py` から分けた。
+- `boardhttp.py` — `--board` の HTTP の受け手（ページ・`/data`・`/text`・`/events`・`/health`）と `/api/v1/` の道、認証の外れを遅らせる `Fails`。`board.py` から分けた。
+- `boardsettle.py` — `--settle`（持ち主が担当者の未解決の質問を閉じる印を書く）と、`--settle --copies` の写しの拾い方。`board.py` から分けた。
 - `rentfx.py` — `--rent-effect`（借りるか買うかの部品が効いたかの集計）。
 - `api_core.py` — 受け口の層。`--board` の API と MCP の stdio が共に使う。
 - `notify.py` — 電話への通知（ntfy）。`--board` の見張りが出来事を渡す。
@@ -133,6 +139,9 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `deliver_legacy.py` — 頭書きの無い古いタスクと結果報告を読む部品（題の拾い方と、古い要約の担当者）。`nodes/deliver.py` から分けた。
 - `roleload.py` — 会社の形のファイルを読んで、役の項目・gh のアカウント・頭の項目の表にする（`roleload.load`）。形の違う役は注記に書いて外す。`nodes/role.py` から分けた。
 - `rolelaunch.py` — 部署と窓口を起動する設定を組み立てる（旗の model・effort・account、起動したときの字 `launch_key`、`--settings` の中身、keepalive と自動の compact の線、設定のファイルの書き込み）。`nodes/role.py` から分けた。ノードの `nodes/tree.py` が読むので、ノードに置かず共有の部品にした。
+- `roleshape.py` — 会社の形と部署の属性から、その場所の役の値を読む（役の名前の書き直し `rename_role`・起動の値 `launch_key`・keepalive の設定・プロンプトキャッシュの寿命と自動の compact の線）。役の本文フックと待ち受けの部品が読む。`role_hook.py` から分けた。
+- `roleseat.py` — 会話の始まりの、部署の会話の席の取り合い（やり直しで変わった会話の id の書き直し・確認で止まった起動の後に始まった会話が席を取る・2 本目の裏の会話を止める・役の本文を足してよい会話かの判定）。`role_hook.py` から分けた。
+- `roleopen.py` — 部署が結果報告に書いた、持ち主への質問のうち、まだ答えの記録が無い物を並べ、持ち主が会話で答えたら `--settle` で閉じるよう部署の会話に伝える文を作る（`owner_open`）。`role_hook.py` から分けた。
 - `wakenames.py` — 待ち受けと順番待ちが使う名前: 受信箱の置き場と場所の鍵（`key`）、部署と窓口の属性（`REST`・`COMPACT`・`FINISHED`・`MOVE_TO` など）の名前、宛先の作り方（`address`・`addresses`）、残った `/clear` の見分け（`own_clear`）。ファイルは読み書きしない。
 - `wakestate.py` — 待ち受けが受信箱の `wake/` の下に置く控えのファイルの読み書きと、`--tree` が出す止まった部署の見立て（`long_wait`・`finish_stuck`）。控えは次の 5 種類。（1）keepalive（裏の処理を待つ間に会話を保つために送る 1 ターン）を送った本数と費用。（2）keepalive の時刻に会話へ compact を勧めたかの判断。（3）裏の処理（バックグラウンドのコマンドやサブエージェント）を残したまま終えたターンの中身。（4）受信箱のログ（log.jsonl）をどのバイトまで読んだかと、読めない行を知らせた所。（5）窓口の席〔本社で持ち主と話す会話の枠〕が空いている間に、席に付いていない会話に張る待ち受けの状態。
 - `wakemark.py` — 待ち受けの印（`claim`・`release`・`read_mark`）と、生きた会話の印を探す口（`listening`・`alive`・`watching`）、タスクの錠（`ask_lock`）。
@@ -196,7 +205,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 ### 芯（`taskcore/`）
 
-- `taskcore/` — タスク管理の芯（設計は `docs/specs/2026-12-06-task-core-design.md`）。受信箱のログの行から、タスク・質問・目標・領域・リマインダーの状態を作る決まりだけを持つ。I/O を持たず、芯の外を読まない。中は `ledger.py`・`states.py`・`claim.py`・`goal.py`・`area.py`・`remind.py`・`questions.py`・`views.py` に分かれる（tach では 1 つのモジュール）。
+- `taskcore/` — タスク管理の芯（設計は `docs/specs/2026-12-06-task-core-design.md`）。受信箱のログの行から、タスク・質問・目標・領域・リマインダーの状態を作る決まりだけを持つ。I/O を持たず、芯の外を読まない。中は `ledger.py`・`states.py`・`claim.py`・`goal.py`・`area.py`・`remind.py`・`questions.py`・`views.py`・`todoview.py` に分かれる（tach では 1 つのモジュール）。
 
 ### 写し（`vendor/`）
 
@@ -210,7 +219,10 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 どの層にも入れていない任意のツール。
 
-- `limits.py` — アカウントごとの使用率の控えを作って読み、herdr のタブバーに出す。
+- `limits.py` — アカウントごとの使用率の控えを 1 行に出し、statusline の値を取り込み、プランを出す。コマンドの入口（show・probe・record・herdr-config・plan）もここ。
+- `limits_probe.py` — 使用率を API に問い合わせて控えを取り直す（応答ヘッダから控えを作る・取り直しが要るかを決める・失敗の控えを書く）。
+- `limits_store.py` — 使用率の控えとアカウントの写し（`accounts.json`）の読み書き、取り直しの失敗の控え。
+- `limits_tabbar.py` — herdr のタブバーの行を組み、版に依らない入口（`limits_entry.py`）を写して元の版とずれを直す。
 - `activity.py` — Claude Code のフックから、herdr のサイドバーへ作業内容を 1 行で送る。
 - `terms.py` — 定着語でない言い方を見つけ、定着語に直す（`--fix`）。
 

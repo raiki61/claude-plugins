@@ -317,7 +317,7 @@ def _own_changes(a):
 
 def _set_own(a, ports, company, dept, own, notes):
     """部署だけのモデルと effort（own。_own_changes）を部署の属性に書き、書いた後の dept を返す。起動し直す前に書くので、今は起動し直せ
-    なくても（ターンの途中・アカウントが使えない）、待ち受けが次の区切りで、会社の形の今の値と比べて（role_hook.launch_key が属性の値を
+    なくても（ターンの途中・アカウントが使えない）、待ち受けが次の区切りで、会社の形の今の値と比べて（roleshape.launch_key が属性の値を
     入れる）起動し直す。--dry-run では書かない。"""
     attrs = dept["attrs"]
     where = f"{company['name']}/{attrs.get('name') or dept['branch']}"

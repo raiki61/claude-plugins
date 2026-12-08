@@ -1,0 +1,105 @@
+"""herdr のタブバーに使用率を出す設定の部分。tab_bar_right の行を組み、タブバーが呼ぶ版に依らない入口（limits_entry.py）を
+limits_dir に写し、写しが元の版とずれていれば直す。使用率の控えの中身（limits.py）や取り直し（limits_probe.py）は持たない。
+タブバーから呼ぶ道が引くので、macOS 付属の Python 3.9 でも読める形で書く。
+"""
+
+import os
+import pathlib
+import shlex
+
+import filex
+import limits_entry
+import limits_store
+
+HERE = pathlib.Path(__file__).resolve().parent
+TEMPLATE = HERE / "templates" / "herdr-tab-bar.toml"
+PICKER = HERE.parent / "hooks" / "run-python.sh"   # Python を選ぶ入口（フックと同じ決まり。Store へ誘う代わりの物を飛ばす）
+ENTRY = HERE / "limits_entry.py"   # タブバーが呼ぶ、版に依らない入口（herdr-config が limits_dir に写す）
+# herdr-config が limits_dir に写すファイル: 写した先の名前 → プラグインの中の元
+ENTRY_COPIES = {"limits-entry.py": ENTRY, "run-python.sh": PICKER}
+
+# herdr の tab_bar_right は 16 個まで。アカウントの表示と、取り直しの 1 個
+HERDR_MAX_ENTRIES = 16
+
+
+def herdr_entries(accounts, script, snapshot_path, picker=PICKER):
+    """herdr の tab_bar_right に並べる行。使用率の枠のあるアカウントごとに表示を 1 つ、最後に取り直しを 1 つ。"""
+    shown = [a for a in accounts if a.limits]
+    if len(shown) + 1 > HERDR_MAX_ENTRIES:
+        raise ValueError(f"herdr のタブバーに並べられるのは {HERDR_MAX_ENTRIES - 1} アカウントまで（{len(shown)} ある）")
+    show, probe = [line for line in TEMPLATE.read_text(encoding="utf-8").splitlines() if line.startswith("{{")]
+
+    def fill(s):
+        # 雛形の command は TOML の "…" の中なので、埋める値の \ と " をエスケープする（名前などに混じったとき）
+        return shlex.quote(s).replace("\\", "\\\\").replace('"', '\\"')
+
+    def path(p):
+        # パスは / 区切りで書く（bash が読む。Windows の \ 区切りは引用符と \\ に化けた。activity.settings と同じ形）
+        return fill(pathlib.PurePath(p).as_posix())
+    q = {"script": path(script), "accounts": path(snapshot_path), "picker": path(picker)}
+    lines = [show.format(name=fill(a.name), **q) for a in shown] + [probe.format(**q)]
+    # 組んだ行を TOML として読み直して確かめる（エスケープの漏れで herdr が設定ごと読めなくなるのを、書く前に止める）。
+    # herdr-config は設定の TOML を読む道なので 3.11 以上で走る（tomllib はここでだけ読み込む。show・probe は 3.9 でも走る）
+    import tomllib
+    try:
+        got = tomllib.loads("x = [\n" + "\n".join(lines) + "\n]")["x"]
+    except tomllib.TOMLDecodeError as e:
+        raise ValueError(f"herdr のタブバーの行が TOML として読めない（{e}）: {lines}") from e
+    if len(got) != len(lines) or not all(isinstance(x, dict) and isinstance(x.get("command"), str) for x in got):
+        raise ValueError(f"herdr のタブバーの行が 1 行 1 つの command の表になっていない: {lines}")
+    return lines
+
+
+def copy_entry(limits_dir):
+    """版に依らない入口（limits-entry.py と run-python.sh）を limits_dir に写し、(入口, Python を選ぶ入口) のパス。写せなければ OSError。"""
+    d = pathlib.Path(limits_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    for name, src in ENTRY_COPIES.items():
+        filex.replace(str(d / name), src.read_text(encoding="utf-8"))
+    return d / "limits-entry.py", d / "run-python.sh"
+
+
+def entry_sources(limits_dir):
+    """limits_dir に写した入口の、比べる元: 写した入口が今起動する版（limits_entry.target）の中のファイル。その版が見つからなければ
+    この版の中のファイル。版の違う dispatch を打っても同じ元に揃うので、版どうしで写し合わない。"""
+    snapshot = pathlib.Path(limits_dir) / limits_store.SNAPSHOT_NAME
+    try:
+        # 設定のフォルダを書いていないアカウントは、タブバー（herdr）と同じく CLAUDE_CONFIG_DIR の無い既定（~/.claude）で読む。
+        # 打った会話のアカウントの CLAUDE_CONFIG_DIR で読むと、アカウントごとに元の版が変わり、写し合う
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}
+        script = limits_entry.target(str(snapshot), env) if snapshot.is_file() else None
+    except (OSError, ValueError, AttributeError):
+        script = None
+    if not script:
+        return ENTRY_COPIES
+    root = pathlib.Path(script).parent.parent
+    return {"limits-entry.py": root / "dispatch" / "limits_entry.py", "run-python.sh": root / "hooks" / "run-python.sh"}
+
+
+def entry_drift(limits_dir):
+    """limits_dir に写した入口のうち、元（entry_sources）と中身の違うファイルの名前の並び（写していなければ空）。"""
+    d = pathlib.Path(limits_dir)
+    out = []
+    for name, src in entry_sources(d).items():
+        try:
+            if (d / name).read_text(encoding="utf-8") != src.read_text(encoding="utf-8"):
+                out.append(name)
+        except FileNotFoundError:
+            continue   # 写していない（herdr-config を打っていない）か、元の版がこのファイルを持たない
+        except OSError as e:
+            out.append(f"{name}（読めない: {e.strerror or e}）")
+    return out
+
+
+def sync_entry(limits_dir):
+    """limits_dir に写した入口が元（entry_sources）と違えば写し直し、写し直した後も違う物を entry_drift の形で返す。
+    入口は版に依らない物で、プラグインを上げるたびに中身だけ変わる。人が herdr-config を打ち直すのを待つと、打つまで注記が出続けた
+    （2026-10-19、my_notes のタスク 50f263）。写していない物は写さない（タブバーに入口を置くかは herdr-config で人が決める）。"""
+    d = pathlib.Path(limits_dir)
+    for name, src in entry_sources(d).items():
+        try:
+            if (d / name).read_text(encoding="utf-8") != (text := src.read_text(encoding="utf-8")):
+                filex.replace(str(d / name), text)
+        except OSError:
+            continue   # 写していないか、読めない・書けない。残った違いは entry_drift が言う
+    return entry_drift(d)

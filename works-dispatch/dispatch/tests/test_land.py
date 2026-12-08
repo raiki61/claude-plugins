@@ -1232,7 +1232,7 @@ class DryRun(LandCase):
         got = {}
         with mock.patch.object(dispatch.config, "load", lambda *a, **k: None), \
                 mock.patch.object(shapes, "_department_repo", lambda cfg, r, ports, cwd: "repo"), \
-                mock.patch.object(dispatch.landing, "main", lambda *a, **k: got.update(k) or 0):
+                mock.patch.object(landing, "main", lambda *a, **k: got.update(k) or 0):
             self.assertEqual(dispatch.main(["--land", "a", "--dry-run"], ports=type("P", (), {"cwd": lambda self: "/"})()), 0)
         self.assertTrue(got.get("dry_run"))
 

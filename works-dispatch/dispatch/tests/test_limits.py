@@ -15,6 +15,9 @@ import unittest
 from . import DISPATCH
 import config
 import limits
+import limits_probe
+import limits_store
+import limits_tabbar
 from . import scratch
 
 NOW = 1_800_000_000
@@ -31,13 +34,13 @@ HEADERS = {"anthropic-ratelimit-unified-5h-utilization": "0.38", "anthropic-rate
 
 class Headers(unittest.TestCase):
     def test_reads_both_windows_as_percent(self):
-        snap = limits.from_headers(HEADERS, NOW)
+        snap = limits_probe.from_headers(HEADERS, NOW)
         self.assertEqual(snap["five_hour"], win(38.0, 1800003840))
         self.assertEqual(snap["seven_day"], win(32.0, 1800187200))
         self.assertEqual(snap["source"], "probe")
 
     def test_rejected_window_without_its_own_header_is_full(self):
-        snap = limits.from_headers({"anthropic-ratelimit-unified-status": "rejected",
+        snap = limits_probe.from_headers({"anthropic-ratelimit-unified-status": "rejected",
                                     "anthropic-ratelimit-unified-representative-claim": "five_hour",
                                     "anthropic-ratelimit-unified-reset": "1800000900"}, NOW)
         self.assertEqual(snap["five_hour"], win(100, 1800000900))
@@ -46,12 +49,12 @@ class Headers(unittest.TestCase):
     def test_headers_without_the_five_hour_window_keep_the_week(self):
         # 2026-11-01 から、いちばん上のサブスクリプションは 5 時間の枠を持たず、応答ヘッダに 5h の値が無い
         week_only = {k: v for k, v in HEADERS.items() if "-5h-" not in k}
-        snap = limits.from_headers(week_only, NOW)
+        snap = limits_probe.from_headers(week_only, NOW)
         self.assertIsNone(snap["five_hour"])
         self.assertEqual(snap["seven_day"], win(32.0, 1800187200))
 
     def test_no_ratelimit_headers_is_none(self):
-        self.assertIsNone(limits.from_headers({"content-type": "application/json"}, NOW))
+        self.assertIsNone(limits_probe.from_headers({"content-type": "application/json"}, NOW))
 
 
 class NeedProbe(unittest.TestCase):
@@ -84,7 +87,7 @@ class NeedProbe(unittest.TestCase):
     def test_cases_from_the_table(self):
         for name, snap, want in self.CASES:
             with self.subTest(name):
-                self.assertIs(limits.need_probe(snap, NOW), want)
+                self.assertIs(limits_probe.need_probe(snap, NOW), want)
 
 
 class Render(unittest.TestCase):
@@ -151,7 +154,7 @@ class ProbeAll(unittest.TestCase):
         def fake_fetch(tok):
             asked.append(tok)
             return HEADERS if fetch is None else fetch(tok)
-        limits.probe_all(accts, str(self.dir), {"HOME": "/h"}, NOW,
+        limits_probe.probe_all(accts, str(self.dir), {"HOME": "/h"}, NOW,
                          token=token or (lambda user_config, explicit: (f"tok-{explicit or user_config}", "keychain")), fetch=fake_fetch)
         return asked
 
@@ -204,7 +207,7 @@ class ProbeAll(unittest.TestCase):
         (self.dir / "a0.json").write_text(json.dumps(fresh), encoding="utf-8")
         (self.dir / ".probe-a0").write_text(str(NOW), encoding="utf-8")
         asked = []
-        limits.probe_all(accounts(1), self.dir, {}, NOW, token=lambda c, e: ("tok", "x"),
+        limits_probe.probe_all(accounts(1), self.dir, {}, NOW, token=lambda c, e: ("tok", "x"),
                          fetch=lambda tok: asked.append(tok) or HEADERS, force=True)
         self.assertEqual(asked, ["tok"])
 
@@ -221,48 +224,48 @@ class ProbeAll(unittest.TestCase):
 
         def down(tok):
             raise OSError("10 秒待っても応答が無い")
-        got = limits.probe_all(accounts(2) + (config.Account("local", "c", None, None, False),), self.dir, {}, NOW,
+        got = limits_probe.probe_all(accounts(2) + (config.Account("local", "c", None, None, False),), self.dir, {}, NOW,
                                token=lambda c, e: ("tok", "x"), fetch=down)
         self.assertEqual(got["a0"], {"result": "fresh", "reason": None})
         self.assertEqual(got["a1"]["result"], "failed")
         self.assertIn("10 秒待っても応答が無い", got["a1"]["reason"])
         self.assertNotIn("local", got)   # 使用率の枠の無いアカウントは載せない
         # 待ちの間に投げ直さなかったアカウントも、前の失敗の訳を添えて failed にする（黙って古い控えで選ばせない）
-        again = limits.probe_all(accounts(2), self.dir, {}, NOW + 60, token=lambda c, e: ("tok", "x"), fetch=lambda tok: HEADERS)
+        again = limits_probe.probe_all(accounts(2), self.dir, {}, NOW + 60, token=lambda c, e: ("tok", "x"), fetch=lambda tok: HEADERS)
         self.assertEqual(again["a1"]["result"], "failed")
         self.assertIn("投げ直さない", again["a1"]["reason"])
         self.assertIn("10 秒待っても応答が無い", again["a1"]["reason"])
-        ok = limits.probe_all(accounts(2), self.dir, {}, NOW + limits.PROBE_RETRY_MIN * 60 + 1, token=lambda c, e: ("tok", "x"),
+        ok = limits_probe.probe_all(accounts(2), self.dir, {}, NOW + limits_probe.PROBE_RETRY_MIN * 60 + 1, token=lambda c, e: ("tok", "x"),
                               fetch=lambda tok: HEADERS)
         self.assertEqual(ok["a1"], {"result": "ok", "reason": None})
 
     def test_budget_stops_asking_the_rest_without_recording_a_failure(self):
         ticks = iter([0, 0, 31, 31])
         asked = []
-        got = limits.probe_all(accounts(3), self.dir, {}, NOW, token=lambda c, e: ("tok", "x"),
+        got = limits_probe.probe_all(accounts(3), self.dir, {}, NOW, token=lambda c, e: ("tok", "x"),
                                fetch=lambda tok: asked.append(tok) or HEADERS, budget=30, clock=lambda: next(ticks))
         self.assertEqual(len(asked), 1)
         self.assertEqual(got["a0"]["result"], "ok")
         self.assertEqual([got[n]["result"] for n in ("a1", "a2")], ["over_budget", "over_budget"])
-        self.assertIsNone(limits.failure(self.dir, "a1"))   # 投げていないので、失敗の待ちに入れない
+        self.assertIsNone(limits_store.failure(self.dir, "a1"))   # 投げていないので、失敗の待ちに入れない
 
     def test_fetch_gives_up_after_the_wait_even_if_the_request_hangs(self):
         # urlopen の待ちの上限が効かない所（名前の引きなど）で止まっても、wait 秒で OSError にする（タスク 27f431）
         import threading
         from unittest import mock
         gate = threading.Event()
-        with mock.patch.object(limits, "_fetch", lambda tok, wait: gate.wait(5)):
+        with mock.patch.object(limits_probe, "_fetch", lambda tok, wait: gate.wait(5)):
             with self.assertRaises(OSError) as e:
-                limits.fetch("tok", wait=0.05)
+                limits_probe.fetch("tok", wait=0.05)
         gate.set()
         self.assertIn("応答が無い", str(e.exception))
-        with mock.patch.object(limits, "_fetch", lambda tok, wait: {"a": "b"}):
-            self.assertEqual(limits.fetch("tok", wait=1), {"a": "b"})
+        with mock.patch.object(limits_probe, "_fetch", lambda tok, wait: {"a": "b"}):
+            self.assertEqual(limits_probe.fetch("tok", wait=1), {"a": "b"})
 
     def test_shared_keychain_override_does_not_apply_to_every_account(self):
         # CLAUDE_KEYCHAIN_SERVICE はシェル全体に効く上書きで、残すと全アカウントが同じ鍵（同じ使用率）になる。
         # 既定の鍵の探し方（probe_all が account_token に渡す環境）からは外す。アカウントごとの名前は keychain_service で書く
-        env = limits.probe_env({"HOME": "/h", "CLAUDE_KEYCHAIN_SERVICE": "one-item"})
+        env = limits_probe.probe_env({"HOME": "/h", "CLAUDE_KEYCHAIN_SERVICE": "one-item"})
         self.assertEqual(env, {"HOME": "/h"})
 
     def test_http_level_failure_is_logged_and_the_next_account_still_probed(self):
@@ -369,7 +372,7 @@ class Plan(unittest.TestCase):
     def test_plan_lists_every_account_and_json_is_machine_readable(self):
         self.record(".claude-a0/.claude.json", {"oauthAccount": {"organizationRateLimitTier": "default_claude_max_20x"}})
         snapshot = self.home / "accounts.json"
-        limits.write_snapshot(snapshot, tuple(config.Account(f"a{i}", f"claude-a{i}", str(self.home / f".claude-a{i}"))
+        limits_store.write_snapshot(snapshot, tuple(config.Account(f"a{i}", f"claude-a{i}", str(self.home / f".claude-a{i}"))
                                               for i in range(2)) + (config.Account("a2", "claude-a2", None, plan="told_tier"),),
                               str(self.home))
         def run(*extra):
@@ -390,7 +393,7 @@ class HerdrConfig(unittest.TestCase):
     def test_one_entry_per_account_plus_one_probe(self):
         for n in (1, 7):
             with self.subTest(accounts=n):
-                lines = limits.herdr_entries(accounts(n), "/p/limits.py", "/l/accounts.json")
+                lines = limits_tabbar.herdr_entries(accounts(n), "/p/limits.py", "/l/accounts.json")
                 self.assertEqual(len(lines), n + 1)
                 self.assertIn("show a0", lines[0])
                 self.assertIn("--accounts /l/accounts.json", lines[0])
@@ -398,7 +401,7 @@ class HerdrConfig(unittest.TestCase):
 
     def test_account_without_usage_window_gets_no_entry(self):
         accts = accounts(2) + (config.Account("local", "claude-ollama", None, None, False),)
-        lines = limits.herdr_entries(accts, "/p/limits.py", "/l/accounts.json")
+        lines = limits_tabbar.herdr_entries(accts, "/p/limits.py", "/l/accounts.json")
         self.assertEqual(len(lines), 3)
         self.assertNotIn("local", "\n".join(lines))
 
@@ -406,8 +409,8 @@ class HerdrConfig(unittest.TestCase):
         # herdr がタブバーのコマンドに渡す PATH は、ログインのシェルの PATH と違う（macOS では OS に付いてくる 3.9 が先に来た）。
         # Python はフックと同じ hooks/run-python.sh で選ぶ（Windows の Store へ誘う代わりの物を飛ばす）。タブバーから呼ぶ道は
         # TOML（tomllib は 3.11 から）を読まず、herdr-config が書いた JSON の写しを読むので、下限は 3.9
-        for line in limits.herdr_entries(accounts(2), "/p/limits.py", "/l/accounts.json"):
-            self.assertIn(f"bash {limits.PICKER.as_posix()} --min 3.9 /p/limits.py", line)   # Windows でも / 区切り
+        for line in limits_tabbar.herdr_entries(accounts(2), "/p/limits.py", "/l/accounts.json"):
+            self.assertIn(f"bash {limits_tabbar.PICKER.as_posix()} --min 3.9 /p/limits.py", line)   # Windows でも / 区切り
             self.assertNotIn("command -v python3", line)
             self.assertIn("--accounts /l/accounts.json", line)
             self.assertNotIn("--config", line)
@@ -415,7 +418,7 @@ class HerdrConfig(unittest.TestCase):
     def test_lines_stay_valid_toml_when_paths_have_backslashes(self):
         # Windows のパスは \ を含む。TOML の "…" の中では \ がエスケープの始まりなので、そのまま埋めると herdr が設定を読めない
         script, snap = r"D:\a\p\limits.py", r"C:\Users\me\lim\accounts.json"
-        for line in limits.herdr_entries(accounts(1), script, snap):
+        for line in limits_tabbar.herdr_entries(accounts(1), script, snap):
             command = tomllib.loads("x = [" + line + "]")["x"][0]["command"]
             # Windows ではパスを / 区切りに直して書く（\ が残るのは、\ を区切りと読まない OS で走らせたときだけ）
             posix = [shlex.quote(pathlib.PurePath(x).as_posix()) for x in (script, snap)]
@@ -428,8 +431,8 @@ class HerdrConfig(unittest.TestCase):
                  config.Account("wsl", "claude-wsl", token_file="/h/.config/claude-tokens/wsl"))
         d = pathlib.Path(scratch())
         path = d / "accounts.json"
-        limits.write_snapshot(path, accts, "/l")
-        got, limits_dir = limits.read_snapshot(path)
+        limits_store.write_snapshot(path, accts, "/l")
+        got, limits_dir = limits_store.read_snapshot(path)
         self.assertEqual(limits_dir, "/l")
         self.assertEqual([(a.name, a.config_dir, a.keychain_service, a.limits) for a in got],
                          [("main", None, None, True), ("p1", "~/.claude-p1", "kc-p1", True), ("local", None, None, False),
@@ -445,13 +448,13 @@ class HerdrConfig(unittest.TestCase):
                              capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(out.returncode, 0, out.stderr)
         snap = d / "lim" / "accounts.json"
-        self.assertEqual([a.name for a in limits.read_snapshot(snap)[0]], ["p1"])
+        self.assertEqual([a.name for a in limits_store.read_snapshot(snap)[0]], ["p1"])
         command = tomllib.loads(out.stdout)["tab_bar_right"][0]["command"]
         self.assertIn(f"--accounts {shlex.quote(snap.as_posix())}", command)   # bash が読むので / 区切り
 
     def test_show_and_probe_run_where_tomllib_is_missing(self):
         d = pathlib.Path(scratch())
-        limits.write_snapshot(d / "accounts.json", accounts(1), str(d))
+        limits_store.write_snapshot(d / "accounts.json", accounts(1), str(d))
         fresh = {"five_hour": win(5, NOW + 3600, NOW), "seven_day": win(40, NOW + 86400, NOW)}
         (d / "a0.json").write_text(json.dumps(fresh), encoding="utf-8")
         code = ("import sys, time; sys.modules['tomllib'] = None; time.time = lambda: %d\n"
@@ -465,15 +468,16 @@ class HerdrConfig(unittest.TestCase):
 
     def test_tab_bar_path_reads_as_python_3_9(self):
         # macOS に付いてくる python3 は 3.9。タブバーから呼ぶファイルは、その文法で読めること
-        for rel in ("limits.py", "vendor/claude_auth.py", "vendor/multi_account.py"):
+        for rel in ("limits.py", "limits_probe.py", "limits_store.py", "limits_tabbar.py",
+                    "vendor/claude_auth.py", "vendor/multi_account.py"):
             with self.subTest(file=rel):
                 ast.parse((DISPATCH / rel).read_text(encoding="utf-8"), feature_version=(3, 9))
 
     def test_more_than_herdr_allows_is_refused(self):
         # herdr の tab_bar_right は 16 個まで。アカウントの表示と取り直しの 1 個で 15 アカウントまで
-        self.assertEqual(len(limits.herdr_entries(accounts(15), "/p/limits.py", "/l/accounts.json")), 16)
+        self.assertEqual(len(limits_tabbar.herdr_entries(accounts(15), "/p/limits.py", "/l/accounts.json")), 16)
         with self.assertRaises(ValueError):
-            limits.herdr_entries(accounts(16), "/p/limits.py", "/l/accounts.json")
+            limits_tabbar.herdr_entries(accounts(16), "/p/limits.py", "/l/accounts.json")
 
 
 if __name__ == "__main__":
@@ -494,13 +498,13 @@ class Breakage(unittest.TestCase):
     def test_the_real_response_headers_still_read_as_both_windows(self):
         # 2026-10-19 に 1 つのアカウントで 1 回だけ問い合わせて採った本物のヘッダ（tests/samples）。形が変われば、ここで落ちる
         sample = json.loads((pathlib.Path(__file__).parent / "samples" / "ratelimit-headers.json").read_text(encoding="utf-8"))
-        snap = limits.from_headers(sample, NOW)
+        snap = limits_probe.from_headers(sample, NOW)
         self.assertEqual(snap["five_hour"], win(49.0, 1792373400))
         self.assertEqual(snap["seven_day"], win(91.0, 1792382400))
         self.assertNotIn("unknown", snap)   # 本物に出る状態の値は全部 KNOWN_STATUS にある
 
     def test_unknown_status_values_are_counted_and_shown(self):
-        snap = limits.from_headers({**HEADERS, "anthropic-ratelimit-unified-7d-status": "throttled"}, NOW)
+        snap = limits_probe.from_headers({**HEADERS, "anthropic-ratelimit-unified-7d-status": "throttled"}, NOW)
         self.assertEqual(snap["unknown"], ["7d-status=throttled"])
         (self.dir / "a0.json").write_text(json.dumps(snap), encoding="utf-8")
         self.assertTrue(any("throttled" in n for n in limits.problems(accounts(1), self.dir, NOW)))
@@ -529,9 +533,9 @@ class Breakage(unittest.TestCase):
         self.assertEqual(limits.expiry_notes(accts, env, "linux", note), [])
 
     def test_failed_probe_leaves_a_record_that_tree_and_the_tab_bar_show_until_it_works(self):
-        down = {"content-type": "application/json", limits.STATUS: "404", limits.ERROR: "model not found"}
-        limits.probe_all(accounts(1), self.dir, {}, NOW, token=lambda c, e: ("tok", "x"), fetch=lambda tok: down)
-        fail = limits.failure(self.dir, "a0")
+        down = {"content-type": "application/json", limits_probe.STATUS: "404", limits_probe.ERROR: "model not found"}
+        limits_probe.probe_all(accounts(1), self.dir, {}, NOW, token=lambda c, e: ("tok", "x"), fetch=lambda tok: down)
+        fail = limits_store.failure(self.dir, "a0")
         self.assertIn("HTTP 404", fail["reason"])
         self.assertIn("model not found", fail["reason"])
         self.assertFalse((self.dir / ".probe-a0").exists())   # 取れたようには見せない
@@ -539,32 +543,32 @@ class Breakage(unittest.TestCase):
         self.assertIn("取り直し失敗", limits.render("a0", None, NOW, fail))
         # 待ちの間は投げ直さず、待ちの後に取れたら失敗の控えを消す
         asked = []
-        limits.probe_all(accounts(1), self.dir, {}, NOW + 60, token=lambda c, e: ("tok", "x"), fetch=lambda tok: asked.append(tok) or HEADERS)
+        limits_probe.probe_all(accounts(1), self.dir, {}, NOW + 60, token=lambda c, e: ("tok", "x"), fetch=lambda tok: asked.append(tok) or HEADERS)
         self.assertEqual(asked, [])
-        later = NOW + limits.PROBE_RETRY_MIN * 60 + 1
-        limits.probe_all(accounts(1), self.dir, {}, later, token=lambda c, e: ("tok", "x"), fetch=lambda tok: HEADERS)
-        self.assertIsNone(limits.failure(self.dir, "a0"))
+        later = NOW + limits_probe.PROBE_RETRY_MIN * 60 + 1
+        limits_probe.probe_all(accounts(1), self.dir, {}, later, token=lambda c, e: ("tok", "x"), fetch=lambda tok: HEADERS)
+        self.assertIsNone(limits_store.failure(self.dir, "a0"))
         self.assertTrue((self.dir / ".probe-a0").exists())
 
     def test_copied_entry_is_found_when_it_drifts_from_this_version(self):
-        self.assertEqual(limits.entry_drift(self.dir), [])   # 写していなければ言わない
-        entry, picker = limits.copy_entry(self.dir)
+        self.assertEqual(limits_tabbar.entry_drift(self.dir), [])   # 写していなければ言わない
+        entry, picker = limits_tabbar.copy_entry(self.dir)
         self.assertEqual((entry.name, picker.name), ("limits-entry.py", "run-python.sh"))
-        self.assertEqual(limits.entry_drift(self.dir), [])
+        self.assertEqual(limits_tabbar.entry_drift(self.dir), [])
         entry.write_text("# 前の版\n", encoding="utf-8")
-        self.assertEqual(limits.entry_drift(self.dir), ["limits-entry.py"])
+        self.assertEqual(limits_tabbar.entry_drift(self.dir), ["limits-entry.py"])
         entry.unlink()
         entry.mkdir()   # 読めない写しは、違うと言わずに黙らない
-        self.assertEqual(len(limits.entry_drift(self.dir)), 1)
-        self.assertIn("limits-entry.py（読めない", limits.entry_drift(self.dir)[0])
+        self.assertEqual(len(limits_tabbar.entry_drift(self.dir)), 1)
+        self.assertIn("limits-entry.py（読めない", limits_tabbar.entry_drift(self.dir)[0])
 
     def test_drifted_entry_is_copied_again_from_the_version_the_entry_runs(self):
-        self.assertEqual(limits.sync_entry(self.dir), [])
+        self.assertEqual(limits_tabbar.sync_entry(self.dir), [])
         self.assertFalse((self.dir / "limits-entry.py").exists())   # 写していなければ写さない
-        entry, picker = limits.copy_entry(self.dir)
+        entry, picker = limits_tabbar.copy_entry(self.dir)
         entry.write_text("# 前の版\n", encoding="utf-8")
-        self.assertEqual(limits.sync_entry(self.dir), [])   # 入口の起動する版が見つからなければ、この版から写し直す
-        self.assertEqual(entry.read_text(encoding="utf-8"), limits.ENTRY.read_text(encoding="utf-8"))
+        self.assertEqual(limits_tabbar.sync_entry(self.dir), [])   # 入口の起動する版が見つからなければ、この版から写し直す
+        self.assertEqual(entry.read_text(encoding="utf-8"), limits_tabbar.ENTRY.read_text(encoding="utf-8"))
         # 入口が起動する版（入れた物の控えの置き場）が在れば、打った版でなくその版に揃える。版の違う dispatch どうしで写し合わない
         root, conf = self.dir / "plugin", self.dir / "conf"
         for rel, text in (("dispatch/limits.py", ""), ("dispatch/limits_entry.py", "# 起動する版\n"), ("hooks/run-python.sh", "# sh\n")):
@@ -573,11 +577,11 @@ class Breakage(unittest.TestCase):
         (conf / "plugins").mkdir(parents=True)
         (conf / "plugins" / "installed_plugins.json").write_text(json.dumps(
             {"plugins": {"works-dispatch@m": [{"scope": "user", "installPath": str(root)}]}}), encoding="utf-8")
-        (self.dir / limits.SNAPSHOT_NAME).write_text(json.dumps({"accounts": [{"name": "a", "config_dir": str(conf)}]}), encoding="utf-8")
-        self.assertEqual(limits.entry_drift(self.dir), ["limits-entry.py", "run-python.sh"])
-        self.assertEqual(limits.sync_entry(self.dir), [])
+        (self.dir / limits_store.SNAPSHOT_NAME).write_text(json.dumps({"accounts": [{"name": "a", "config_dir": str(conf)}]}), encoding="utf-8")
+        self.assertEqual(limits_tabbar.entry_drift(self.dir), ["limits-entry.py", "run-python.sh"])
+        self.assertEqual(limits_tabbar.sync_entry(self.dir), [])
         self.assertEqual(entry.read_text(encoding="utf-8"), "# 起動する版\n")
         self.assertEqual(picker.read_text(encoding="utf-8"), "# sh\n")
         entry.unlink()
         entry.mkdir()   # 写し直せない物は、違うと言い続ける
-        self.assertIn("limits-entry.py（読めない", limits.sync_entry(self.dir)[0])
+        self.assertIn("limits-entry.py（読めない", limits_tabbar.sync_entry(self.dir)[0])

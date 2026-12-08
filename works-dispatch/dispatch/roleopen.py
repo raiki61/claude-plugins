@@ -1,0 +1,68 @@
+"""部署の会話に足す、この部署が出した結果報告の、持ち主が担当者の開いた問いの文（owner_open）。毎ターンの UserPromptSubmit で
+role_hook.py の prompt が呼ぶ。役の本文を組む処理と、dispatch.py の起動コマンド（RUN）は持たない（呼ぶ側が run で渡す）。
+role_hook.py から分けた。
+"""
+
+import os
+
+import gitx
+from nodes import deliver
+
+
+# 部署の会話に、その部署が出した結果報告の、持ち主が担当者の開いた問いを並べて足す文（owner_open）。持ち主が部署の会話で直に答えても
+# 閉じる印（--settle の settled の行）を誰も書かず、ダッシュボードの回答待ちに残った（2026-12-06、タスク ff033d。開いた 53 件のうち 9 件で、
+# 出した部署の会話に結果報告の後の人の発言が在った）
+OPEN_MAX = 8      # 並べる問いの数（毎ターンの量に入るので絞る。古い残りは数だけ）
+OPEN_CHARS = 120  # 問いの字の頭から出す字数
+# terms: english-begin
+OPEN_NOTE = ("works-dispatch: owner questions from this department's deliveries are still open on the board:\n{items}\n"
+             "If the owner's message (typed here, or relayed in an ask or note) answers one of them or makes it moot, act on the "
+             "answer, then close it with `{run} --settle <id> --text <why, quoting the owner's words>` (run it from this workspace). "
+             "Do not close a question the owner has not answered. If the message does not touch them, ignore this note.")
+OPEN_MORE = "- and {n} older ones (listed on the board)"
+# terms: english-end
+
+
+def _under(place, top):
+    """結果報告の行の from.place（打った会話の cwd。worktree の下の場所のこともある）が、worktree のルート top の中か。"""
+    if not place or not top:
+        return False
+    place = os.path.normpath(place)
+    return place == top or place.startswith(top.rstrip(os.sep) + os.sep)
+
+
+def owner_open(payload, cwd, attrs, run, git=None):
+    """部署の会話で、この作業場から出した結果報告の、持ち主が担当者の未解決の質問のうちまだ閉じていない物があれば、それを並べて、
+    持ち主の発言が答えていたら --settle で閉じよと書く字（OPEN_NOTE）。無い・部署の会話でない・まだ結果報告していないなら None。
+    持ち主が部署の会話で直に答えても、閉じる印（settled の行）を誰も書かず、ダッシュボードで回答待ちのまま残った（タスク ff033d）。"""
+    sid = payload.get("session_id")
+    if not sid or not attrs.get("role") or not attrs.get("delivered") or attrs.get("session") and attrs["session"] != sid:
+        return None   # 部署でない場所・場所の属性の会話でない会話・まだ結果報告していない部署（ログを読まずに抜ける）
+    git = git or gitx
+    common, top = git.common_dir(cwd), git.toplevel(cwd)
+    if not common or not top:
+        return None
+    import boardview, todo   # noqa: E401（ここでだけ使う。ログを読まない会話の起動を重くしない）
+    from taskcore import goal as G, ledger
+    _, rows = todo.inboxes_from([deliver.inbox_of(common)], git.common_dir)   # --settle と同じたどり方（ここに出す番号を --settle が引ける）
+    mine = {r["id"] for r in rows if r.get("kind") == "deliver" and r.get("id") and isinstance(r.get("from"), dict)
+            and _under(r["from"].get("place"), top)}
+    if not mine:
+        return None
+    items = []
+    for q in boardview.questions(rows, ledger.build(rows), read=lambda _: None):
+        m = next((m for m in q["members"] if m["deliver"] in mine), None) if not q["settled"] else None
+        if m:   # 写しで束ねた問いは 1 件に数える（--settle はどの番号でも束の全部を閉じる）
+            items.append((G.stamp(q.get("since")), f"{m['deliver']}#{m['n']}", m["file"], m["n"]))
+    if not items:
+        return None
+    items.sort(key=lambda x: x[0], reverse=True)   # 新しい問いから（持ち主がこの会話で答えるのは、多くは直前の結果報告の問い）
+    lines = []
+    for _, key, path, n in items[:OPEN_MAX]:
+        text = boardview.read_text(path)
+        got = boardview.owner_questions_of(text) if text is not None else None
+        said = got[n - 1][1] if got and 0 < n <= len(got) and got[n - 1][1] else "?"
+        lines.append(f"- `{key}`: {said[:OPEN_CHARS]}" + ("…" if len(said) > OPEN_CHARS else ""))
+    if len(items) > OPEN_MAX:
+        lines.append(OPEN_MORE.format(n=len(items) - OPEN_MAX))
+    return OPEN_NOTE.format(run=run, items="\n".join(lines))

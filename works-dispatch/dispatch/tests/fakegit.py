@@ -23,6 +23,9 @@ from unittest import mock
 import cmdrun
 import gitx
 import placeattrs
+import roleopen
+import roleseat
+import roleshape
 from . import scratch
 
 
@@ -607,9 +610,10 @@ def forbid_real_git(case):
 def wire(case, g, *modules):
     """試験（unittest.TestCase）の間、modules（フックなど単独の入口のモジュール。ports.git を持たず、モジュールの gitx を git の口に使う）
     の gitx を git の偽物 g に替え、本物の git の起動を赤にする（forbid_real_git）。フックが既定の引数で場所の部署の属性を読む口
-    （placeattrs.read）の gitx も、いつも一緒に替える（フックの _attrs を placeattrs に寄せる前は、各フックの gitx を引いていた）。"""
+    （placeattrs.read）と、role_hook から分けた部品（roleopen・roleseat・roleshape。待ち受けの部品も読む）の gitx も、いつも一緒に替える
+    （フックの _attrs を placeattrs に寄せる前は、各フックの gitx を引いていた）。"""
     forbid_real_git(case)
-    for m in (placeattrs, *modules):
+    for m in (placeattrs, roleopen, roleseat, roleshape, *modules):
         patcher = mock.patch.object(m, "gitx", g)
         patcher.start()
         case.addCleanup(patcher.stop)
