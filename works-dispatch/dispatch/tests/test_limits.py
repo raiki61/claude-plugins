@@ -567,7 +567,7 @@ class Breakage(unittest.TestCase):
         entry, picker = limits_tabbar.copy_entry(self.dir)
         (self.dir / "pick-python.sh").unlink()
         picker.write_text("# 前の版の run-python.sh\n", encoding="utf-8")
-        self.assertEqual(limits_tabbar.entry_drift(self.dir), ["run-python.sh", "pick-python.sh"])
+        self.assertEqual(limits_tabbar.entry_drift(self.dir), ["pick-python.sh", "run-python.sh"])
         self.assertEqual(limits_tabbar.sync_entry(self.dir), [])
         for name, src in limits_tabbar.ENTRY_COPIES.items():
             self.assertEqual((self.dir / name).read_text(encoding="utf-8"), src.read_text(encoding="utf-8"), name)

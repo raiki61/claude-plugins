@@ -16,8 +16,9 @@ TEMPLATE = HERE / "templates" / "herdr-tab-bar.toml"
 PICKER = HERE.parent / "hooks" / "run-python.sh"   # Python を選ぶ入口（フックと同じ決まり。Store へ誘う代わりの物を飛ばす）
 ENTRY = HERE / "limits_entry.py"   # タブバーが呼ぶ、版に依らない入口（herdr-config が limits_dir に写す）
 # herdr-config が limits_dir に写すファイル: 写した先の名前 → プラグインのルートからの元の path。run-python.sh は同じ
-# 置き場の pick-python.sh（選び方の本体）を読むので、一緒に写す
-ENTRY_PARTS = {"limits-entry.py": "dispatch/limits_entry.py", "run-python.sh": "hooks/run-python.sh", "pick-python.sh": "hooks/pick-python.sh"}
+# 置き場の pick-python.sh（選び方の本体）を読むので、一緒に写す。写す順はこの並びで、読まれる側の pick-python.sh を先に置く
+# （上げた直後に新しい run-python.sh だけが在り、まだ無い pick-python.sh を読む間を作らない）
+ENTRY_PARTS = {"limits-entry.py": "dispatch/limits_entry.py", "pick-python.sh": "hooks/pick-python.sh", "run-python.sh": "hooks/run-python.sh"}
 ENTRY_COPIES = {name: HERE.parent / part for name, part in ENTRY_PARTS.items()}
 
 # herdr の tab_bar_right は 16 個まで。アカウントの表示と、取り直しの 1 個
