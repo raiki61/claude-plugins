@@ -18,18 +18,18 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 - 入口（`hooks.json` が起動する。Tach では `<root>`）
   - `coldread-gate.py`: 投稿の初見読み（引数なし）・ローカルの文書の初見読み（`docs-record`・`docs-check`・`docs-check-async`・`docs-session-end`）・main に入れる前のゲート（`branch-check`）・手で 1 本読む（`read`）・観点の正本を出す（`prompt`）。coldread は、会話の経緯を持たない読み手（`claude -p`）に、投稿の本文やローカルの文書を初見で読ませて通じるかを確かめる仕組みで、この入口が 1 つにまとめている。中身は下の `coldread_*` を全部読み、名前を写すだけ。
   - `search-gate.py` → `searchgate_*`。`wait-gate.py` → `waitgate_*`。`dest-gate.py`（投稿の宛先を許可一覧で縛る）は部品を持たない。この 3 本は `gate_shell` を読み、要るときだけ `gate_shell.load_coldread()` で `coldread-gate.py` をパスから読む（import の文でないので Tach は見ない）。
-- 殻の共有: `gate_shell`（標準入出力を UTF-8 に・coldread を読む口・止めた記録を書いて拒む口）→ `claude_auth`。
+- 殻の共有: `gate_shell`（標準入出力を UTF-8 に・coldread を読む口・止めた記録を書いて拒む口）→ `vendor.claude_auth`。
 - 認証: `vendor/claude_auth.py`（Tach では `vendor.claude_auth`、読む側は `from vendor import claude_auth`。読み手の `claude -p` を起動するときに、認証を子の環境へ足す部品。coldread_common は、状態の置き場の決め方でこれに頼る。Claude Code の設定の置き場と読み手の資格の決め方）。正本はリポジトリの `libs/claude-auth/claude_auth.py` で、ここは写し。直すのは正本だけ（`scripts/shared-copies.py` が揃える）。`vendor/` は写しだけの置き場で、`vendor/__init__.py` は空（置き場と読み方の決まりは docs/standards/shared-libraries.md の決まり 5・7）。
 - coldread の部品（上の物ほど下回り。「→」は、左の部品が右の部品を読む（import する）向き。「何も読まない」は、ほかの部品を import しない意味）。「投稿」は、`gh` で GitHub に書き込むコマンド（issue・PR の本文やコメントなど）と、works-dispatch の結果報告（`--deliver`）の送信を指す。works-dispatch は、部署（作業ごとの別の会話）を立てて頼み・結果報告を返すこのリポジトリのプラグイン（`works-dispatch/`）
-  - `coldread_common`: 状態の置き場・ロック・失敗の知らせ・git の呼び方（`_git` は bytes、`_git_text` は字）→ `claude_auth`
+  - `coldread_common`: 状態の置き場・ロック・失敗の知らせ・git の呼び方（`_git` は bytes、`_git_text` は字）→ `vendor.claude_auth`
   - シェルの字の解析（下の「投稿の判定」）: `coldread_lex`（何も読まない）・`coldread_subst` → lex・`coldread_shield` → lex・`coldread_normalize` → lex・subst・shield・`coldread_shell` → lex・subst
   - `coldread_dispatch`: works-dispatch の結果報告の読み（送る要約のうち持ち主に向けた問い `[[open]]` だけの取り出し `owner_view` と、送った本文を覚えるための要約の値 `sent_digests`）。ほかの部品を import しない
   - コマンドの見分け: `coldread_heads` → lex・shell・`coldread_values` → lex・shell・`coldread_ghargs` → heads・`coldread_classify` → lex・heads・values・ghargs
   - `coldread_screen`: 投稿先の画面 → common・heads・ghargs
   - 本文の取り出し: `coldread_bodyenv` → common・shell・heads・`coldread_bodywriters` → bodyenv ほか・`coldread_bodyfiles` → bodywriters ほか・`coldread_body` → 上の部品
-  - `coldread_log`: 記録の書き方・期限の知らせ → claude_auth・common
+  - `coldread_log`: 記録の書き方・期限の知らせ → vendor.claude_auth・common
   - `coldread_verdict`: 依頼文（観点の正本 `COLD_PROMPT`）・答えの形・指摘・allow と deny → common・screen・log
-  - `coldread_reader`: 読み手（`claude -p`）の起動 → claude_auth・common・log・verdict
+  - `coldread_reader`: 読み手（`claude -p`）の起動 → vendor.claude_auth・common・log・verdict
   - ローカルの文書の部品 `coldread_doc_*`（下の「ローカルの文書の初見読み」）→ 上の部品
   - `coldread_docs`: 書いた役の終わりの読み（docs-check）→ 文書の部品
   - 投稿のゲート: `coldread_postnotes`（書き手に返す文と、もう効かない逃げ道の印）→ common・normalize・shell・heads・verdict・doc_state・`coldread_postround`（書き直しの回の記録と、読み手に読ませる本文の選び）→ postnotes ほか・`coldread_post`（本体の `main`）→ 上の部品と `coldread_doc_state`・`coldread_doc_record`
