@@ -163,14 +163,7 @@ class _Normalize:
                     stack.append(['"', 0])
                 i += 1
             elif top[0] == '"':
-                if text.startswith("$(", i):
-                    stack.append(["(", 1])
-                    i += 2
-                elif text.startswith("${", i):
-                    stack.append(["{", 0])
-                    i += 2
-                else:
-                    i += 1
+                i = self._in_double_quote(i)
             elif c == "'":
                 stack.append(["'", 0])
                 i += 1
@@ -183,6 +176,16 @@ class _Normalize:
                 i += 1
             else:
                 i = self._in_code(i, c, top, m)
+
+    def _in_double_quote(self, i):
+        """二重引用の段の中の、盾の印・\・` でも閉じの " でもない字。`$(`・`${` は置換の段を積む。次に読む位置を返す。"""
+        if self.text.startswith("$(", i):
+            self.stack.append(["(", 1])
+            return i + 2
+        if self.text.startswith("${", i):
+            self.stack.append(["{", 0])
+            return i + 2
+        return i + 1
 
     def _in_code(self, i, c, top, m):
         """引用の外(と $( ) の中)の、case・esac・[[ ]] と =~・括弧・<・#。"""

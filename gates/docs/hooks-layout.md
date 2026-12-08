@@ -124,7 +124,7 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 
 ## 長い関数の分け方
 
-字を 1 字ずつ読む状態機械は、局所の変数を多くの段が読み書きするので、1 回の読みを class にして状態を `self` に移し、段ごと（`_in_*`）と字の種類ごと（`_on_*`）のメソッドに分ける（`waitgate_hash._HashScan`・`coldread_shield._Shield`・`coldread_normalize._Normalize`・`searchgate_text._QuotedBodies`・`searchgate_layout._Layout`）。どのメソッドも次に読む位置を返し、読み切れないと決めた所は `_Unreadable` を投げて、入口の関数が元の返り値に替える。段の並びの長い関数（`classify`・`analyze`・`dest_of`・`screen_for` など）は、段ごとの関数に分ける。
+字を 1 字ずつ読む状態機械は、局所の変数を多くの段が読み書きするので、1 回の読みを class にして状態を `self` に移し、段ごと（`_in_*`）と字の種類ごと（`_on_*`）のメソッドに分ける（`waitgate_hash._HashScan`・`coldread_shield._Shield`・`coldread_normalize._Normalize`・`searchgate_text._QuotedBodies`・`searchgate_layout._Layout`）。どのメソッドも次に読む位置を返し、読み切れないと決めた所は `_Unreadable` を投げて、入口の関数が元の返り値に替える。段の並びの長い関数（`classify`・`analyze`・`dest_of`・`screen_for` など）は、段ごとの関数に分ける。50 行を少し超えた字の読みは、1 つの段（二重引用の段・組の閉じの位置・`{ }` のまとまりの広げ方など）を名前の付いた関数かメソッドに出す。同じ手が複数の部品に在れば下回りに 1 つだけ置く（`$(`・`${` の段を積む `coldread_lex.push_open`）。
 振る舞いを変えずに移すには、1 本ずつ進めて main に入れ、CI の試験に掛ける。手元では試験を回さず、元の if の分岐の中身と新しいメソッドの本体を AST で突き合わせて確かめる（`self.x` を `x` に、元の `continue` をメソッドの `return i`（`i` は次に読む位置）に、元の読めないときの `return` を `raise _Unreadable` に読み替えて比べる）。
 
 まだ目安（1 ファイル 500 行・1 関数 50 行）を超える物は、次の回で分ける。

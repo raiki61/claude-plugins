@@ -30,6 +30,14 @@ def _close(text, i):
     return memo[i]
 
 
+def _pair_end(text, j):
+    """j の ` か ' の組の閉じの位置。閉じなければ None。"""
+    if text[j] == "`":
+        return _tick_end(text, j)
+    end = text.find("'", j + 1)
+    return end if end >= 0 else None
+
+
 def _close_scan(text, i, memo):
     """_close の読み。i の $( から字を 1 度ずつ読み、閉じた $( ごとに閉じる ) の次の位置を memo に置く(閉じなかった物は None)。
     → 読んだ字の数。"""
@@ -51,8 +59,8 @@ def _close_scan(text, i, memo):
             else:
                 stack.append([j, 1, False])
                 j += 2
-        elif c == "`":
-            end = _tick_end(text, j)
+        elif c == "`" or (c == "'" and not top[2]):
+            end = _pair_end(text, j)
             if end is None:
                 break
             read += end - j
@@ -61,12 +69,6 @@ def _close_scan(text, i, memo):
             if c == '"':
                 top[2] = False
             j += 1
-        elif c == "'":
-            end = text.find("'", j + 1)
-            if end < 0:
-                break
-            read += end - j
-            j = end + 1
         elif c == '"':
             top[2] = True
             j += 1

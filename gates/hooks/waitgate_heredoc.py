@@ -40,6 +40,15 @@ def drop_heredoc_bodies(command):
     return "".join(out)
 
 
+def _read_bodies(text, index, pending, found, stop):
+    """行の終わりの次の index から、その行で始まったヒアドキュメント(pending の順)の中身を読み、読み終えた位置を返す。"""
+    for match in pending:
+        index, closed = heredoc_end(text, index, match, found, stop)
+        if closed:
+            break   # 置き換えが閉じた。残りのヒアドキュメントの中身は落とさない(見える側に倒す)
+    return index
+
+
 def scan_code(text, index, stop, found):
     """text の index から、シェルが語として読む所を読み、閉じる位置(stop の `)` か `` ` ``。無ければ末尾)を返す。
 
@@ -57,11 +66,7 @@ def scan_code(text, index, stop, found):
         if char == "\\":
             index += 2
         elif char == "\n":
-            index += 1
-            for match in pending:
-                index, closed = heredoc_end(text, index, match, found, stop)
-                if closed:
-                    break   # 置き換えが閉じた。残りのヒアドキュメントの中身は落とさない(見える側に倒す)
+            index = _read_bodies(text, index + 1, pending, found, stop)
             pending = []
         elif char == "#" and comment_at(text, index):
             end = text.find("\n", index)

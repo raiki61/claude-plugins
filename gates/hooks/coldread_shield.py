@@ -2,7 +2,8 @@
 import re
 
 from coldread_lex import (
-    ANSI_C_MARK, _case_at, _CASE_EVENT, _case_word, _close_paren, _comment_at, Expands, HEREDOC_MARK, HEREDOC_RE, _open_paren, _skip_escape, _tick_end, _Unreadable,
+    ANSI_C_MARK, _case_at, _CASE_EVENT, _case_word, _close_paren, _comment_at, Expands, HEREDOC_MARK, HEREDOC_RE, _open_paren,
+    push_open, _skip_escape, _tick_end, _Unreadable,
 )
 
 
@@ -149,8 +150,7 @@ def _line_runs_on(rest):
             elif c == "`":
                 stack.append("`")
             elif rest.startswith(("$(", "${"), i):
-                stack.append(")" if rest[i + 1] == "(" else "}")
-                i += 1
+                i = push_open(rest, i, stack)
             i += 1
             continue
         if c == "`" and top == "`":
@@ -170,8 +170,7 @@ def _line_runs_on(rest):
         elif c in '"`':
             stack.append(c)
         elif rest.startswith(("$(", "${"), i):
-            stack.append(")" if rest[i + 1] == "(" else "}")
-            i += 1
+            i = push_open(rest, i, stack)
         elif c == "(" and top == ")":
             stack.append(")")
         elif c in ")}" and c == top:
