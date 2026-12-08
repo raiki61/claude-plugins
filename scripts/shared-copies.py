@@ -57,10 +57,9 @@ SELF = pathlib.Path(__file__).resolve()  # 印を**データとして**持つの
 MARK = re.compile(r"^(?:#[ \t]*)?shared-copy:[ \t]*(\S+)[ \t]*$", re.M)
 SUFFIXES = (".py", ".sh", ".js", ".mjs", ".md")  # 印を見るファイル（code-dirt.sh が見る拡張子と .md）
 VENDOR = "vendor"  # 写しの置き場のフォルダの名前（標準の決まり 5）
-# vendor/ の外に在ることを今だけ許す写し（2026-12-08 の main から作った。各担当が vendor/ へ移したら消す。消し忘れも赤）
-OUTSIDE_VENDOR = (
-    "gates/hooks/claude_auth.py",
-)
+# vendor/ の外に在ることを今だけ許す写し（2026-12-08 の main から作った。各担当が vendor/ へ移したら消す。消し忘れも赤）。
+# 最後の gates/hooks/claude_auth.py が vendor/ へ移り、今は空（タスク 652646）
+OUTSIDE_VENDOR = ()
 UNWATCHED = "works/"  # 置き場を見ない写しの頭（標準の対象の外）
 PINNED = "works/.shared/core"  # works の写しの置き場。下の台帳 COPIED_FROM* の 1 行目が写した commit、2 行目からが台帳の置き場からの写しの path
 

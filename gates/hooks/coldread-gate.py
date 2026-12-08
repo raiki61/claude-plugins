@@ -151,7 +151,7 @@ for _stream in (sys.stdin, sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-# 部品(coldread_*.py)と認証の段(claude_auth。複数のプラグインに写しで在り、同一性は tests/run.sh のチェックが見る)は隣に在る。
+# 部品(coldread_*.py)は隣に、認証の段(claude_auth。複数のプラグインに写しで在り、同一性は tests/run.sh のチェックが見る)は隣の vendor/ に在る。
 # **`sys.path[0]` に頼らない**——検査は importlib でパスから読み込むので、自分の在り処から明示で足す。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 

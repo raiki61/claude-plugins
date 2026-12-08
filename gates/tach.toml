@@ -12,7 +12,10 @@
 # - 見えない読み込み: gate_shell.load_coldread() は隣の coldread-gate.py を importlib でパスから読む（dest-gate・search-gate・wait-gate が
 #   解析部と記録の書き方を共有する口）。この向き（gate_shell → coldread-gate.py）は import の文でないので、Tach は見ない。
 #   coldread-gate.py の branch-check の --fixer も、渡された Python のファイルをパスから読む（gates の外の物で、向きの対象でない）。
-# - 関数の中の import も数える（gate_shell は記録を書くときだけ claude_auth を読む）。
+# - 関数の中の import も数える（gate_shell は記録を書くときだけ vendor.claude_auth を読む）。
+# hooks/vendor/ はほかの場所からの写し（印の行 `shared-copy: <正本の path>` を持つ。置き場と読み方の決まりはリポジトリの
+# docs/standards/shared-libraries.md の決まり 5・7）。中身は scripts/shared-copies.py の組のままで、ここでは置き場と向きだけを書く。
+# vendor/__init__.py は空で、vendor をほかの置き場の vendor と混ざらない普通のパッケージにする。
 source_roots = ["hooks"]
 forbid_circular_dependencies = true
 # 書いた depends_on のうち使っていない物も赤にする（書いた向きと今の import を揃えたままにする）
@@ -23,7 +26,7 @@ root_module = "allow"
 [[modules]]
 path = "<root>"
 depends_on = [
-    "claude_auth",
+    "vendor.claude_auth",
     "gate_shell",
     "coldread_common",
     "coldread_lex",
@@ -67,22 +70,23 @@ depends_on = [
     "waitgate_text",
 ]
 
-# Claude Code の設定の置き場と読み手の資格の決め方。リポジトリの中の複数の置き場に写しで在り、隣のモジュールを読まない（写しは scripts/shared-copies.py が揃える）
+# Claude Code の設定の置き場と読み手の資格の決め方（正本 libs/claude-auth/claude_auth.py の写し。読む側は `from vendor import claude_auth`）。
+# 隣のモジュールを読まない（写しは scripts/shared-copies.py が揃える）
 [[modules]]
-path = "claude_auth"
+path = "vendor.claude_auth"
 depends_on = []
 
 # dest-gate・search-gate・wait-gate の殻が共有する部品
 [[modules]]
 path = "gate_shell"
-depends_on = ["claude_auth"]
+depends_on = ["vendor.claude_auth"]
 
 # ---- coldread-gate.py の部品。並びは読む向きの順で、後ろの物は前の物だけを読む（循環しない） ----
 
 # 記録と状態の置き場・帳面のロック・失敗の知らせ・git の呼び方
 [[modules]]
 path = "coldread_common"
-depends_on = ["claude_auth"]
+depends_on = ["vendor.claude_auth"]
 
 # シェルの字を読む下回り（本文を運ぶ旗と予約語と区切りの表・盾の印の形・括弧と case と # の読み）
 [[modules]]
@@ -173,7 +177,7 @@ depends_on = [
 # 記録の書き方・続けて止まった回数・入っている版と期限の知らせ
 [[modules]]
 path = "coldread_log"
-depends_on = ["claude_auth", "coldread_common"]
+depends_on = ["vendor.claude_auth", "coldread_common"]
 
 # 読み手への依頼文・答えの形・指摘・allow と deny
 [[modules]]
@@ -183,7 +187,7 @@ depends_on = ["coldread_common", "coldread_screen", "coldread_log"]
 # 読み手（claude -p）の起動
 [[modules]]
 path = "coldread_reader"
-depends_on = ["claude_auth", "coldread_common", "coldread_log", "coldread_verdict"]
+depends_on = ["vendor.claude_auth", "coldread_common", "coldread_log", "coldread_verdict"]
 
 # ---- ローカルの文書の初見読みの部品（coldread_doc_* と coldread_docs）。state が下回りで、docs が上の流れ ----
 

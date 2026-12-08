@@ -21,7 +21,7 @@ import time
 
 # `sys.path[0]` に頼らない(coldread-gate.py が claude_auth を読むのと同じ)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import claude_auth  # noqa: E402
+from vendor import claude_auth  # noqa: E402
 import gate_shell  # noqa: E402
 
 # 解析部の coldread-gate.py は、許可一覧が在るときだけ読む(眠っている既定の形では、Bash のたびに読まない)

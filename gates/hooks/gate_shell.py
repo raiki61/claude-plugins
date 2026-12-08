@@ -45,7 +45,7 @@ def keep_traceback():
     """今の例外の traceback を CRASH_LOG の末尾に足し、その場所を返す。書けなければ None(止めるのは続ける)。
     coldread-gate.py を読み込めずに落ちた場合も書けるよう、置き場は claude_auth だけで決める。"""
     try:
-        import claude_auth   # 隣の共有の部品。読めなければ記録を諦めるだけにするため、ここで読む
+        from vendor import claude_auth   # 隣の vendor/ の共有の部品。読めなければ記録を諦めるだけにするため、ここで読む
         folder = os.path.join(claude_auth.config_dir(os.environ), "coldread-gate")
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, CRASH_LOG)

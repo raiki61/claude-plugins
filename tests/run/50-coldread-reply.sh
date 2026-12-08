@@ -323,8 +323,9 @@ print("ASSEMBLE_OK" if ok else "BAD len=%d" % len(out))' "$ROOT/gates/hooks/cold
 CR_VPLUG="$WORK/vplug/plugins"
 CR_VCACHE="$CR_VPLUG/cache/raiki61/gates"
 mkdir -p "$CR_VCACHE/0.1.0/hooks" "$CR_VCACHE/0.1.0/.claude-plugin" "$CR_VCACHE/0.2.0/hooks" "$CR_VCACHE/0.10.0/hooks"
-# 本体(入口と、役目ごとに分けた部品 coldread_*.py)と、その隣の共有の本文(認証の段)を置く。配られるのは hooks/ ごとなので、ここも同じ形にする
-cp "$ROOT/gates/hooks/coldread-gate.py" "$ROOT"/gates/hooks/coldread_*.py "$ROOT/gates/hooks/claude_auth.py" "$CR_VCACHE/0.1.0/hooks/"
+# 本体(入口と、役目ごとに分けた部品 coldread_*.py)と、隣の vendor/ の共有の本文(認証の段)を置く。配られるのは hooks/ ごとなので、ここも同じ形にする
+cp "$ROOT/gates/hooks/coldread-gate.py" "$ROOT"/gates/hooks/coldread_*.py "$CR_VCACHE/0.1.0/hooks/"
+cp -R "$ROOT/gates/hooks/vendor" "$CR_VCACHE/0.1.0/hooks/"
 echo '{"name":"gates","version":"0.1.0"}' > "$CR_VCACHE/0.1.0/.claude-plugin/plugin.json"
 : > "$CR_VCACHE/0.2.0/hooks/coldread-gate.py"
 # 台帳は Python で書く。Git Bash の printf で書くと /tmp/… の形のまま入り、Windows の Python はその場所を読めない（引数は Git Bash が直して渡す）

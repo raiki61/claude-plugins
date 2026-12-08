@@ -4,7 +4,7 @@ import json
 import os
 import threading
 import time
-import claude_auth
+from vendor import claude_auth
 
 from coldread_common import _locked, _lost, _safe, DENY_LOG, DENY_STREAK_WINDOW, STATE_DIR
 

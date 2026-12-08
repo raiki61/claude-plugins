@@ -7,7 +7,7 @@ import os
 import re
 import subprocess
 import sys
-import claude_auth
+from vendor import claude_auth
 try:
     import fcntl
 except ImportError:   # Windows(msvcrt で閉じる。_locked)
@@ -68,7 +68,7 @@ def _locked(path):
                 msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-CONFIG_DIR = claude_auth.config_dir(os.environ)   # 決め方の正本は共通の claude_auth（リポジトリの scripts/ から写す）
+CONFIG_DIR = claude_auth.config_dir(os.environ)   # 決め方の正本は共通の claude_auth（リポジトリの libs/claude-auth/ から vendor/ へ写す）
 STATE_DIR = os.path.join(CONFIG_DIR, "coldread-gate")
 SKIP_LOG = os.path.join(STATE_DIR, "skip.log")
 DENY_LOG = os.path.join(STATE_DIR, "denies.log")
