@@ -362,7 +362,7 @@ head の commit が有れば git、無ければ `gh pr diff` と GitHub の comp
   タスク e126e7）。`code` の CLI では開かない: CLI の選択肢と、CLI が窓へ送る open の項目（`fileURIs`・`forceReuseWindow` など）に
   フォーカスの指定が無く、既存の窓に開くときは窓にフォーカスを移す（`windowsMainService` の `doOpenFilesInExistingWindow`）。
   拡張 Simple HTML Viewer にも `preserveFocus` の設定や URI の受け口が無い（code 1.148.0・拡張 0.1.0。2026-12-01、タスク 415e63）
-- 拡張は API の `vscode.openWith`（ページの view type `simpleHtmlViewer.preview`）で開き、`vscode.openWith` が誤りで返れば `vscode.open`（設定の紐付けに従う）で開く。開くのは `~/.cache/attention/` の下の `.html` だけ（ほかの path の頼みは開かずに誤りで返す）。
+- 拡張は API の `vscode.openWith`（ページの view type `simpleHtmlViewer.preview`）で開き、`vscode.openWith` が誤りで返れば `vscode.open`（設定の紐付けに従う）で開く。開くのはホームの下の通常のファイルだけ（リンクは先を辿って見る。ほかの path の頼みは開かずに誤りで返す。2026-12-08 にタスク 27f20b で attention-open のために広げた。それまでは `~/.cache/attention/` の下の `.html` だけ）。
   どちらも `TextDocumentShowOptions` を受け、`preserveFocus: true` ならエディタはフォーカスを取らない
   （https://code.visualstudio.com/api/references/commands ）。ほかの値は `preview: true`、`viewColumn: Beside`（今のエディタの横）。
   同じページのタブがもう在れば、そのタブのグループで前に出す（中身は Simple HTML Viewer の自動の描き直しが映す）。
@@ -371,7 +371,11 @@ head の commit が有れば git、無ければ `gh pr diff` と GitHub の comp
   （`vscode.d.ts` の注記）、ページを描く Remote の先のマシンからは打てない
 - 受け渡しは `~/.cache/attention/opener/` の下のファイル（`vscode_opener.py` と `extension.js`）: 拡張は窓ごとに `alive/<pid>.json`
   を 10 秒ごとに書き直し、0.5 秒ごとに `requests/` を見る。描く側は 30 秒より新しい `alive/` が在るときだけ `requests/<id>.json`
-  を書き、`acks/<id>.<pid>.json` の返事を最大 5 秒（`ACK_WAIT_SEC`）待つ。拡張は 10 秒より古い頼みを開かない（窓を開き直したときに
+  を書き、その窓の `acks/<id>.<pid>.json` の返事を最大 5 秒（`ACK_WAIT_SEC`）待つ。印の `proto` は拡張が受けられる頼みの版
+  （無ければ 1。1 は `~/.cache/attention/` の下の `.html` だけ、2 はホームの下のファイルと、頼みの任意の `line`〔1 から数える行。
+  その行の頭にカーソルを置く〕・`preview`〔真偽。無ければ前のタブに合わせ、新しいタブはプレビュー〕）。頼む側は要る版より古い
+  窓には頼まず、返事も待たない（拡張を入れ直した後に読み直していない窓は前の版のまま動き、知らない項目を黙って読み捨てる）。
+  描いたページは版 1 で頼む。拡張は 10 秒より古い頼みを開かない（窓を開き直したときに
   前の頼みをまとめて開かない）。5 分より古い頼み・返事・印は描く側が消す
 - 開けないときは開かず、path を出して、クリックして開くよう 1 行で言う。開けない場合は 3 つ: 拡張が入っていない（`/catchup setup` で
   拡張を入れられると添える）・入っているが拡張が動いている窓が無い（VS Code を繋いでいない、または拡張を入れた後に窓を読み直して
@@ -380,6 +384,13 @@ head の commit が有れば git、無ければ `gh pr diff` と GitHub の comp
   `alive/<pid>.json` が最大 30 秒残り、描く側は動いている窓とみなして返事を待つ。閉じた窓は返事をしないので、その間は 5 秒を
   待ちきってから数を言う（30 秒は印が残る最大時間、5 秒は 1 回の返事待ちの上限で、別の値）
 - `ATTENTION_CATCHUP_OPEN=0` なら開かない。未設定とほかの値は開く（前の `1` もそのまま開く）
+- 同じ拡張で、ページでないファイルも開ける: `attention-open <path> [<行>]`（`bin/attention-open`。中身は `scripts/open-file.py`。
+  Claude Code が有効なプラグインの `bin/` を Bash のツールの PATH に入れるので、どの会話からも打てる。
+  https://code.claude.com/docs/en/plugins-reference#standard-layout ）。持ち主 2026-12-08「ひらいていいけど、フォーカスは取らないで」
+  （タスク 27f20b）。版 2 で頼み、`preview: false`（`code -g` で開いたのと同じく、続けて開いても前のタブが置き換わらない）。
+  終了の値は 0 が 1 つ以上の窓で開いた、1 が開いていない（拡張が無い・古い・動いている窓が無い・応えない・断った）、2 が引数の
+  誤り（通常のファイルでない・ホームの外・行が 1 未満）。開けないときに `code -r -g` へは戻さない（フォーカスを取るため）。
+  `ATTENTION_CATCHUP_OPEN` は見ない（頼まれて開く物で、描いた後に勝手に開く物でないため）
 - works-dispatch が起動する会話は `ATTENTION_CATCHUP_OPEN=0` を持つ（持ち主の窓に何十枚も開かない）
 - 準備は `/catchup setup`（`catchup.py --setup`）: 生きた窓を探す（CLI は PATH の `code`、無ければ
   `~/.vscode-server/cli/servers/*/server/bin/remote-cli/code` の新しいもの。窓の socket `vscode-ipc-*.sock` を `TMPDIR`〔無ければ

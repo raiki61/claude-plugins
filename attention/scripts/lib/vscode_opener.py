@@ -1,4 +1,5 @@
-"""描いたページを、フォーカスを取らずに VS Code で開かせる部品。attention/vscode-opener/ の拡張と、ファイルで話す。
+"""描いたページと、attention-open（bin/）が頼むファイルと行を、フォーカスを取らずに VS Code で開かせる部品。
+attention/vscode-opener/ の拡張と、ファイルで話す。
 
 〈なぜ〉code の CLI には、フォーカスを取らずに開く選択肢が無く、開くと持ち主が打っていた端末から入力が奪われる
 （attention/docs/catchup-spec.md の 5.10）。拡張の API の vscode.openWith・vscode.open は preserveFocus を受けるので、
@@ -6,8 +7,10 @@ Remote-SSH の先で動く小さな拡張に開かせる（持ち主の言葉 20
 タスク e126e7）。
 
 〈受け渡し〉置き場は ~/.cache/attention/opener/。
-- alive/<pid>.json: 拡張の窓ごとの動いている印。拡張が 10 秒ごとに書き直すので、BEAT_STALE_SEC より古い印は死んだ窓
-- requests/<id>.json: 開いてほしいページ。ここが書き、KEEP_SEC より古い物はここが消す
+- alive/<pid>.json: 拡張の窓ごとの動いている印。拡張が 10 秒ごとに書き直すので、BEAT_STALE_SEC より古い印は死んだ窓。
+  中の proto は拡張が受けられる頼みの版（無ければ 1）。1 は ~/.cache/attention の下の .html だけ、2 はホームの下の通常の
+  ファイルと、頼みの任意の line（1 から数える行）・preview（プレビューのタブにするか）
+- requests/<id>.json: 開いてほしいファイル。ここが書き、KEEP_SEC より古い物はここが消す
 - acks/<id>.<pid>.json: 拡張の返事（{ok, error, window}）。ここが ACK_WAIT_SEC まで待つ
 
 〈vsix〉拡張は marketplace に出さない（外への書き込みなので）。/catchup setup が元のファイル（package.json と
@@ -67,40 +70,54 @@ def up_to_date(home=None):
     return False
 
 
-def receivers(home=None, now=None):
-    """動いている印の新しい拡張（窓ごと）の pid の並び。置き場が無ければ空（何も作らない）。"""
+def receivers(home=None, now=None, proto=1):
+    """動いている印の新しい拡張（窓ごと）のうち、頼みの版 proto を受けられる物の pid の並び。置き場が無ければ空（何も作らない）。"""
     now = time.time() if now is None else now
     out = []
     for p in glob.glob(str(root(home) / "alive" / "*.json")):
         try:
-            if now - os.path.getmtime(p) <= BEAT_STALE_SEC:
+            if now - os.path.getmtime(p) <= BEAT_STALE_SEC and _proto(p) >= proto:
                 out.append(pathlib.Path(p).stem)
         except OSError:
             continue  # 拡張が閉じるときに消した
     return sorted(out)
 
 
+def _proto(beat):
+    """印に書かれた頼みの版。版を書かない前の拡張と、書きかけで読めない印は 1。"""
+    try:
+        got = json.loads(pathlib.Path(beat).read_text(encoding="utf-8")).get("proto", 1)
+    except (ValueError, AttributeError):
+        return 1
+    return got if isinstance(got, int) else 1
+
+
 # ---- 開かせる --------------------------------------------------------------------
 
 
-def request_open(path, view_type, home=None, now=None, sleep=None, wait=None):
-    """動いている拡張に path を開かせる。動いている拡張が無ければ None（何も書かない）。
-    戻り値は (待った拡張の数, 返事の dict の並び)。返事が揃うか wait 秒（既定は ACK_WAIT_SEC）で返す。
+def request_open(path, view_type, home=None, now=None, sleep=None, wait=None, line=None, preview=None, proto=1):
+    """動いている拡張のうち頼みの版 proto を受けられる物に path を開かせる。そういう拡張が無ければ None（何も書かない）。
+    view_type は開くエディタ（None なら設定の紐付けに従う）。line（1 から数える行）と preview（真偽）は版 2 の拡張だけが
+    読むので、渡すときは proto=2 にする。None の項目は頼みに書かない。
+    戻り値は (待った拡張の数, 返事の dict の並び)。待った拡張の返事が揃うか wait 秒（既定は ACK_WAIT_SEC）で返す。
     now・sleep・wait は試験が差し替える（既定は呼んだ時の time.time・time.sleep・ACK_WAIT_SEC）。"""
     now = now or time.time
     sleep = sleep or time.sleep
     wait = ACK_WAIT_SEC if wait is None else wait
-    alive = receivers(home, now())
+    alive = receivers(home, now(), proto)
     if not alive:
         return None
     base = root(home)
     _sweep(base, now())
     rid = f"{int(now() * 1000)}-{os.getpid()}-{secrets.token_hex(3)}"
-    atomic.write_text(base / "requests" / f"{rid}.json",
-                      json.dumps({"id": rid, "path": str(path), "view_type": view_type, "at": now()}, ensure_ascii=False))
+    req = {"id": rid, "path": str(path), "view_type": view_type, "at": now()}
+    req.update({k: v for k, v in (("line", line), ("preview", preview)) if v is not None})
+    atomic.write_text(base / "requests" / f"{rid}.json", json.dumps(req, ensure_ascii=False))
+    # 版の古い窓も同じ頼みを読んで返事を書くので、待つのは頼んだ窓の返事だけ
+    want = [base / "acks" / f"{rid}.{pid}.json" for pid in alive]
     deadline = now() + wait
     while True:
-        acks = sorted(glob.glob(str(base / "acks" / f"{rid}.*.json")))
+        acks = [a for a in want if a.exists()]
         if len(acks) >= len(alive) or now() >= deadline:
             break
         sleep(POLL_SEC)

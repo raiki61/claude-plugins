@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# ホームの下のファイルを、行を指して、フォーカスを取らずに VS Code で開く。使い方: attention-open <path> [<行>]
+# 中身は ../scripts/open-file.py（使い方と終了の値もそこ）。Claude Code は、有効なプラグインのルートの bin/ を Bash のツールの
+# PATH に入れるので、どの会話からもこの名前で打てる（https://code.claude.com/docs/en/plugins-reference ）。
+here="$(cd "$(dirname "$0")/.." && pwd)"
+exec bash "$here/scripts/run-python.sh" "$here/scripts/open-file.py" "$@"

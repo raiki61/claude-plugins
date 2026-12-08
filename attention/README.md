@@ -496,6 +496,14 @@ going back through the conversation. Turning points (commit, push, test run) are
 **The title (`aiTitle`) is not relied on.** Claude Code sets it early and never updates it, so after the topic moves on,
 the old title keeps appearing (measured: after moving from an inventory to building a plugin, it stayed "PR残件確認" ("checking remaining PR items")).
 
+## `attention-open` — open a file at a line without taking focus
+
+`attention-open <path> [<line>]` opens a file under your home directory in every connected VS Code window, with the cursor at the start of `<line>` (counted from 1), without taking focus from the terminal you are typing in. Any Claude Code conversation can run it from Bash as a bare command, because Claude Code puts the `bin/` directory of each enabled plugin on the Bash tool's `PATH` (https://code.claude.com/docs/en/plugins-reference#standard-layout). It is for a conversation that wants to show you a place in a file while you keep typing elsewhere.
+
+It uses the same extension that opens the drawn pages (`vscode-opener/`; see "Prerequisites (viewing as HTML)" above), so it needs `/catchup setup` and a connected window. The tab is not a preview tab, like a file opened with `code -g`, so opening several files in a row keeps them all. Exit status: `0` when at least one window opened the file; `1` when nothing was opened (the extension is not installed, is an older version that takes only pages, has no running window, did not answer within 5 seconds, or refused the path); `2` for a wrong argument (not a regular file, outside your home directory, or a line below 1). The reason is one line on stderr. When it cannot open the file it does **not** fall back to `code -r -g`, because the `code` CLI always takes focus.
+
+After the extension's source changes (as in the version that added this command), run `/catchup setup` to reinstall it, then run Developer: Reload Window in each VS Code window; until a window is reloaded, it keeps running the older version and `attention-open` says so.
+
 ## What this tool does not do
 
 - **It does not judge.** "What should be done next" is decided by the reader or by the AI in `/catchup`. The scripts only output material

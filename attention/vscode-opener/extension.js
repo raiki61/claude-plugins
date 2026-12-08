@@ -1,13 +1,16 @@
 'use strict';
-// attention の描いたページ（/catchup・/reflect・/milestone-map）を、フォーカスを取らずに VS Code で開く拡張。
+// attention の描いたページ（/catchup・/reflect・/milestone-map）と、部署の会話が attention-open で頼むファイルと行を、
+// フォーカスを取らずに VS Code で開く拡張。
 //
 // 〈なぜ拡張か〉code の CLI には、フォーカスを取らずに開く選択肢が無い（attention/docs/catchup-spec.md の 5.10）。
 // 拡張の API の vscode.open・vscode.openWith は TextDocumentShowOptions を受け、preserveFocus が true なら
 // エディタはフォーカスを取らない（https://code.visualstudio.com/api/references/commands ）。
 //
 // 〈受け渡し〉ページを描く側（attention/scripts/lib/vscode_opener.py）と、~/.cache/attention/opener/ の下のファイルで話す。
-// - alive/<pid>.json: この拡張が動いている印。BEAT_MS ごとに書き直す。描く側は新しい印が有る窓の数だけ返事を待つ
-// - requests/<id>.json: 開いてほしいページ（{id, path, view_type, at}）。描く側が書き、古くなったら描く側が消す
+// - alive/<pid>.json: この拡張が動いている印（{pid, window, beat, proto}）。BEAT_MS ごとに書き直す。描く側は新しい印が有る窓の
+//   返事を待つ。proto は受けられる頼みの版で、頼む側は要る版より古い窓には頼まない（入れ直した後に窓を読み直していない窓）
+// - requests/<id>.json: 開いてほしいファイル（{id, path, view_type, at} と、版 2 から任意の line・preview）。描く側が書き、
+//   古くなったら描く側が消す
 // - acks/<id>.<pid>.json: 開いたかの返事（{ok, error, window}）
 // 拡張は Remote-SSH の先のマシン（ページを描くのと同じマシン）で動く（package.json の extensionKind: workspace）。
 // 窓ごとに拡張のプロセスが別に在り、それぞれが同じ頼みを開く。
@@ -18,7 +21,8 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(os.homedir(), '.cache', 'attention', 'opener');
-const PAGES = path.join(os.homedir(), '.cache', 'attention'); // 開くのはこの下の .html だけ
+const HOME = os.homedir(); // 開くのはこの下の通常のファイルだけ（リンクは先を辿って見る）
+const PROTO = 2; // 受けられる頼みの版。1: ~/.cache/attention の下の .html だけ。2: ホームの下のファイル・line・preview
 const POLL_MS = 500;
 const BEAT_MS = 10000;
 const FRESH_SEC = 10; // これより古い頼みは開かない（窓を開き直したときに、前の頼みをまとめて開かない）
@@ -51,13 +55,26 @@ function findTab(uri) {
   return undefined;
 }
 
-async function openQuietly(uri, viewType) {
+// 頼みの path を、ホームの下の通常のファイルの実の path にする。外か、ファイルでなければ投げる
+function allowedFile(p) {
+  const real = fs.realpathSync(path.resolve(p));
+  if (!real.startsWith(HOME + path.sep) || !fs.statSync(real).isFile()) {
+    throw new Error(`ホーム（${HOME}）の下の通常のファイルでない: ${real}`);
+  }
+  return real;
+}
+
+// line（1 から数える行）が有ればその行の頭にカーソルを置く。preview が真偽で来ればそれに従い、無ければ前のタブに合わせる
+async function openQuietly(uri, viewType, line, preview) {
   const tab = findTab(uri);
   const options = {
     preserveFocus: true,
-    preview: tab ? tab.isPreview : true,
+    preview: typeof preview === 'boolean' ? preview : (tab ? tab.isPreview : true),
     viewColumn: tab ? tab.group.viewColumn : vscode.ViewColumn.Beside,
   };
+  if (Number.isInteger(line) && line >= 1) {
+    options.selection = new vscode.Range(line - 1, 0, line - 1, 0);
+  }
   let editor = viewType;
   if (tab) {
     editor = tab.input instanceof vscode.TabInputCustom ? tab.input.viewType : 'default';
@@ -76,7 +93,9 @@ async function openQuietly(uri, viewType) {
 // 生きている印（pid・窓の名前・時刻）を書き直す
 function writeBeat(alive) {
   try {
-    writeAtomic(alive, JSON.stringify({ pid: process.pid, window: vscode.workspace.name || '', beat: Date.now() / 1000 }));
+    writeAtomic(alive, JSON.stringify({
+      pid: process.pid, window: vscode.workspace.name || '', beat: Date.now() / 1000, proto: PROTO,
+    }));
   } catch (e) {
     // 書けなければ描く側は「動いていない」と見て path を出す
   }
@@ -87,11 +106,8 @@ async function handleRequest(req, host) {
   let ok = true;
   let error = '';
   try {
-    const page = path.resolve(req.path);
-    if (!page.startsWith(PAGES + path.sep) || !page.endsWith('.html')) {
-      throw new Error(`attention の置き場（${PAGES}）の下の .html でない: ${page}`);
-    }
-    await openQuietly(vscode.Uri.file(page), req.view_type);
+    const file = allowedFile(req.path);
+    await openQuietly(vscode.Uri.file(file), req.view_type, req.line, req.preview);
   } catch (e) {
     ok = false;
     error = String((e && e.message) || e);
