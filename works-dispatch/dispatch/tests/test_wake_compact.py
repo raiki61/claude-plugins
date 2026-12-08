@@ -53,6 +53,7 @@ class HookCompact(HookBase):
                                                 pause=compacted, looks=1), ("end", None))
         self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
         self.assertNotIn(wakenames.COMPACT_FOCUS, self.g.worktree_attrs(self.place))
+        self.assertNotIn(wakenames.TYPED, self.g.worktree_attrs(self.place))   # 効いたのを見たら、打った字の控えを外す
         # 印が無ければ、compact の後の会話の始まりでも何も渡さない（持ち主が手で打った compact）
         self.assertIsNone(wake_compact.compact_turn(self.plan(), start, self.g.worktree_attrs(self.place), w, me=lambda: ME))
 
@@ -84,6 +85,8 @@ class HookCompact(HookBase):
                                                 pause=lambda: None, looks=2)
             self.assertEqual((kind, w.writes), ("wake", ["/compact"]))
             self.assertIn("完了したのを見られない", text)
+            # 打つ前に書いた控えは残す（送られずに残った /compact を、次の待ち受けと --move が機械の物と見分ける。wakenames.own_typed）
+            self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.TYPED], wakenames.typed_mark("s1", "/compact"))
         # 打った /compact が入力フィールドに残れば Enter を 1 回だけ足す（残ったまま次の字に連なって届かない）
         with self.subTest('打った /compact が入力フィールドに残れば Enter を 1 回だけ足'):
             provision.mark(self.place, self.src, {wakenames.COMPACT: "s1"}, self.g)

@@ -252,7 +252,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertIn("会話の id", out)
 
     def test_done_fills_a_missing_talk_id_with_its_own(self):
-        # 2026-10-20 に、部署を立てた直後に会話のフックと書き込みがぶつかり（config.worktree の鍵）、company.session が書かれなかった
+        # 属性に会話の id が無い部署で --done を打つと、打った会話が部署の裏の会話（短い id が company.job と同じ）のときだけ、その id を書く
         provision.mark(self.place, self.src, {"session": None, "job": "d"}, self.g)
         # 部署の裏の会話でない会話（短い id が company.job と違う）が部署の場所で打っても、その id は書かない
         self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-other", "CLAUDE_JOB_DIR": "/c/jobs/x"}

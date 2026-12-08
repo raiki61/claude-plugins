@@ -20,7 +20,7 @@ def restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
     attrs = dept["attrs"]
     where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
     head = bool(dept.get("head_office"))
-    rc = _restart_refused(a, cfg, company, dept, notes, where, head)
+    rc = _restart_refused(a, ports, cfg, company, dept, notes, where, head)
     if rc is not None:
         return rc
     if not a.dry_run:
@@ -46,7 +46,7 @@ def restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
     return movelaunch.relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, notes, early_why=early and early["why"])
 
 
-def _restart_refused(a, cfg, company, dept, notes, where, head):
+def _restart_refused(a, ports, cfg, company, dept, notes, where, head):
     """--if-changed を始める前の確かめ。起動し直せない・起動し直さない形なら終了の値、続けてよければ None。"""
     attrs = dept["attrs"]
     if a.if_limited or a.account:
@@ -59,9 +59,10 @@ def _restart_refused(a, cfg, company, dept, notes, where, head):
     if cfg is None:
         print("\n".join(notes + ["止めた: 起動し直すには、読める dispatch の設定が要る（アカウントと使用率の上限を読む）"]))
         return 2
-    if movelaunch.unbranched(dept):
+    blocked = movelaunch.blocker(ports, company, dept)
+    if blocked:
         # 待ち受けは今の会話にタスクを渡す（前の会話を止めていない）
-        print("\n".join(notes + [f"起動し直さない: {where} は{movelaunch.UNBRANCHED}"]))
+        print("\n".join(notes + [f"起動し直さない: {where} は{blocked}"]))
         return 0
     return None
 

@@ -137,8 +137,9 @@ class _Retire:
     def check(self):
         """止める前に確かめる（retire の 2）。部署の行と止めた後の見立てを読み、残す訳が在れば残す。"""
         attrs = self.attrs
-        # 会話の id。長い id（company.session）が無い部署は短い id（company.job）で見分ける（clean.departments）
-        self.talk = [attrs.get("session") or attrs.get("job")] if attrs.get("session") or attrs.get("job") else []
+        # 会話の id。長い id（company.session）が無い部署は短い id（company.job）で見分ける（clean.departments と同じ。roster.talk_id の short）
+        talk, _ = roster.talk_id(self.dept, short=True)
+        self.talk = [talk] if talk else []
         try:
             self.r, self.before = r, before = self.row(), self.row(self.talk)   # before は、会話を止めた後の見立て
         except term.Error as e:

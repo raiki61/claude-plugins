@@ -58,8 +58,8 @@ move_early_reset_hours（既定 1 時間）より先まで戻らないとき。�
 NOT_NOW（75）で終わり、待ち受けは今の値を残さずに次の区切りで試し直す。入力フィールドの薄字（Claude Code の次の文の候補）は打ちかけと
 数えない（claudex.typed）。
 
-作業場がブランチに居ない部署（detached HEAD）は、どの口でも移さない（--task がブランチの無い作業場に会話を立てられない。movelaunch.unbranched）。
-前の会話を止める前に断り、--if-limited は移さずに待つ。区切りで早めに移そうとして起動できなかったアカウントは、属性 company.move-kept に
+--task と同じ道で起動し直せない部署（作業場がブランチに居ない〔detached HEAD〕・元の clone がそのブランチを開いている。provision.task_blockers）は、
+どの口でも移さない。前の会話を止める前に断り、--if-limited は移さずに待つ。区切りで早めに移そうとして起動できなかったアカウントは、属性 company.move-kept に
 足していき（1 つだけ覚えると、2 つの先を交互に選び直す）、起動し直すまで早めに移す先に選ばない。
 部品は 3 つに分けた。待って見直す所（movehold）・起動し直す所（movelaunch）・--if-changed の判断（moverestart）。ここには --move の入口と、
 1 回分の流れ（設定を読み、アカウントを選び、起動し直すか待つかを決める _Once）と、部署だけの値（--model・--effort）を書く所を置く。
@@ -215,9 +215,9 @@ class _Once:
     def choose(self):
         """移る先のアカウント（chosen）を選ぶ。名指しならそのアカウント、ほかは今のアカウントの次に空いている物。"""
         a = self.a
-        self.stuck = stuck = movelaunch.unbranched(self.dept)
+        self.stuck = stuck = movelaunch.blocker(self.ports, self.company, self.dept)
         if stuck and (a.account or not a.if_limited):   # 待つのは --if-limited で移し先を選ばせたときだけ（名指しは止める前に断る）
-            print("\n".join(self.notes + [f"止めた: {a.move} は{movelaunch.UNBRANCHED}"]))
+            print("\n".join(self.notes + [f"止めた: {a.move} は{stuck}"]))
             return 2
         done = self._named() if a.account else self._spare()
         if done is not None:
@@ -247,7 +247,7 @@ class _Once:
         a, old, stuck, notes = self.a, self.old, self.stuck, self.notes
         # ブランチの決まらない部署は移さずに待つ（今のアカウントが使えるようになれば、同じ会話に続きの知らせを渡す）
         self.chosen = chosen = None if stuck else next((r["name"] for r in self.ranked if r["name"] != old and r["eligible"]), None)
-        none = movelaunch.UNBRANCHED if stuck else (f"移れるアカウントが無い（{old or '-'} のほかに、使用率が上限に届かず、"
+        none = stuck or (f"移れるアカウントが無い（{old or '-'} のほかに、使用率が上限に届かず、"
                                          "使える時間帯の中のアカウントが無い）")
         if chosen is None and a.if_limited and not a.dry_run:
             return movehold.hold(self.ports, self.company, self.dept, self.ranked, self.mine, notes, none, self.token)

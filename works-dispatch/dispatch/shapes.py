@@ -73,9 +73,9 @@ def _company(a, ports):
     except term.Error as e:
         print(f"止めた: {term.NAME} を読めない（{e}）")
         return 1
-    calls.annotate(companies, settings, ports.git)
     for d in (d for c in companies for d in c["departments"]):
-        d["talk_away"] = convos.talk_away(d, ports)   # 窓は在るのに会話が居ない（「窓 あり」に添える）
+        d["talk_away"] = convos.talk_away(d, ports)   # 窓は在るのに会話が居ない（部署の形 dept_state が見るので、annotate の前に置く）
+    calls.annotate(companies, settings, ports.git)
     shown = _overview(accounts_, ports)
     if a.json:
         jsonio.dump({"companies": companies, "accounts": shown, "notes": notes}, None)

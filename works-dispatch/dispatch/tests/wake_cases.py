@@ -29,6 +29,7 @@ import wake_window
 import wake_knot
 import wake_spawn
 import treelines
+import unstick
 import wakemark
 import wakenames
 import wakequeue
@@ -41,10 +42,13 @@ def write_line(log, record):
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
-def dept_line(head_office=False, name="調べ", branch="b", state="done", **extra):
-    """--tree の部署の 1 行（treelines.lines）。警告の句は人が読むだけなので、試験は差し込む値（名前・/q・コマンドの旗）と、ほかの形との違いで見る。"""
+def dept_line(head_office=False, name="調べ", branch="b", state="done", facts=None, **extra):
+    """--tree の部署の 1 行（treelines.lines）。警告の句は人が読むだけなので、試験は差し込む値（名前・/q・コマンドの旗）と、ほかの形との違いで見る。
+    facts（unstick.stuck_facts の見立てと talk_away）を渡せば、calls.annotate と同じく部署の形を unstick.dept_state で決めて置く。"""
     d = {"head_office": head_office, "state": state, "sessions": 1, "name": name, "role": None, "account": None, "boss": None,
          "panes": [], "branch": branch, **extra}
+    if facts is not None:
+        d["dept_state"] = unstick.dept_state(d, {**facts, "queue": d.get("queue")})
     return "\n".join(treelines.lines([{"name": "co", "root": "/co", "info_source": None, "description": None, "skills": [],
                                    "problems": [], "departments": [d]}]))
 

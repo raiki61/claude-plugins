@@ -99,8 +99,9 @@ def clearing(attrs):
                 and attrs.get("cleared") != ask)
 
 
-def reload_when_free(pane, h, pause, hold=lambda: False):
-    """手が空いていて入力フィールドが空なら、窓に /reload-plugins を打つ。hold() が真の間（ほかのフックが窓に打つ途中）は待つ。書く口。
+def reload_when_free(pane, h, pause, type_in, hold=lambda: False):
+    """手が空いていて入力フィールドが空なら、窓に /reload-plugins を type_in(RELOAD) で打つ（呼ぶ側が、打った字を控えてから打つ
+    keys.type_command を渡す。ノードはほかのノードを読まない）。hold() が真の間（ほかのフックが窓に打つ途中）は待つ。書く口。
     結末の語を返す: sent（打った）・busy（ターンが続いている）・typing（入力フィールドに字が在る）・clearing（/clear が済まない）・
     unseen（窓を読めない・形が見えない）・failed（herdr が受け付けない）。"""
     status = "unseen"
@@ -124,7 +125,7 @@ def reload_when_free(pane, h, pause, hold=lambda: False):
         if box:
             return "typing"   # 人が書いている文を壊さない（薄字の候補は数えない）
         try:
-            h.prompt(pane, RELOAD, False)
+            type_in(RELOAD)
         except h.Error:
             return "failed"
         return "sent"

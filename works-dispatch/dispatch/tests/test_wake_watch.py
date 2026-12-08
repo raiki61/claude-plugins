@@ -15,8 +15,8 @@ import wake_handoff
 import wake_hook
 import wake_vacant
 import wake_knot
+import nudges
 import unstick
-import treelines
 import filex
 import wakemark
 import wakenames
@@ -215,8 +215,8 @@ class Watch(unittest.TestCase):
         self.assertTrue(wake.stalled(self.inbox, self.place, done, now + wakemark.FRESH + 1, posix=False))
         os.unlink(wakemark.mark_path(self.inbox, self.place))
         self.assertTrue(wake.stalled(self.inbox, self.place, done, posix=True))
-        line = dept_line(queue=1, queue_dir="/q", stalled=True)
-        quiet = dept_line(queue=1, queue_dir="/q", stalled=False)
+        line = dept_line(queue=1, queue_dir="/q", facts={"stalled": True})
+        quiet = dept_line(queue=1, queue_dir="/q", facts={"stalled": False})
         self.assertIn("/q", quiet)
         self.assertNotIn("!", quiet)   # 止まっていなければ警告も動かす手も出ない
         self.assertNotIn("--nudge", quiet)
@@ -234,12 +234,16 @@ class Watch(unittest.TestCase):
         self.assertFalse(tree.talk_gone({"account": "p1"}, {"p1": []}))   # 会話の id が無い
         self.assertFalse(tree.talk_gone(a, None))
         self.assertFalse(tree.talk_gone({**a, wakenames.RESTARTING: "s1"}, {"p1": []}))   # 待ち受けが起動し直している途中
-        desk = {"head_office": True, "name": "窓口", "branch": "main", "state": "idle", "queue": 1, "queue_dir": "/q", "stalled": True}
-        line = dept_line(**desk, holder_gone=True)
+        desk = {"head_office": True, "name": "窓口", "branch": "main", "state": "idle", "queue": 1, "queue_dir": "/q", "facts": {"stalled": True}}
+        line = dept_line(**desk, talk_gone=True, attrs={"ask": "a1"})
         # 受けたままのタスクを持つ会話が居ない形は --nudge で動かせないことがあるので、先に --dry-run で動かし方を見せる（unstick.seat_lost）
         self.assertIn("--nudge 窓口 --dry-run", line)
         self.assertNotIn("--dry-run", dept_line(**desk))
         self.assertNotEqual(stuck_of(line), stuck_of(dept_line(**desk)))   # 訳も、ただの待ち受けの不在と分けて出す
+        held = dept_line(queue=1, queue_dir="/q", talk_gone=True, attrs={"ask": "a1"}, facts={"stalled": True})   # 本社でない部署
+        self.assertIn("--nudge 調べ --dry-run", held)
+        self.assertIn("受けたままのタスクを持つ会話がもう居ない", stuck_of(held))
+        self.assertNotIn("--dry-run", dept_line(queue=1, queue_dir="/q", attrs={"ask": "a1"}, facts={"stalled": True}))   # 会話は居る
 
     def test_seat_lost_is_only_where_a_line_or_attach_cannot_raise_a_waiter(self):
         attrs = {"session": "s1", "ask": "a1", "boss-inbox": scratch()}
@@ -285,13 +289,60 @@ class Watch(unittest.TestCase):
         self.assertIsNone(unstick.vacant_desk({**office, "talk_gone": False}, "w1:p1"))
         self.assertIsNone(unstick.vacant_desk({**office, "head_office": False}, "w1:p1"))
         self.assertIsNone(unstick.vacant_desk({**office, "panes": [{"pane_id": "w1:p1", "agent_session": "s1"}]}, "w1:p1"))
-        line = "\n".join(treelines.lines([{"name": "co", "root": "/co", "info_source": None, "description": None, "skills": [],
-                                       "problems": [], "departments": [
-                                           {"head_office": True, "state": "idle", "sessions": 1, "name": "窓口", "role": None,
-                                            "account": None, "boss": None, "panes": [], "branch": "main", "queue": 1,
-                                            "queue_dir": "/q", "stalled": True, "seat_vacant": True}]}]))
+        line = dept_line(head_office=True, name="窓口", branch="main", state="idle", queue=1, queue_dir="/q", talk_gone=True,
+                         attrs=attrs, facts={"stalled": True})
         self.assertIn("! 渡す待ち受けが居ない（窓口の席の会話がもう居ない。窓の会話が --desk で席に付くまで渡らない）"
                       "（--nudge 窓口 --dry-run で動かし方を見る）", line)
+
+    def test_seat_state_compares_the_window_talk_with_the_seated_talk(self):
+        # 席の会話（company.session）がもう居ないときだけ、窓の会話を席の会話と比べて形を決める。seat_lost と vacant_desk はこの形から言葉を組む
+        def seat(head, gone=True, panes=(("w1:p1", "s2"),)):
+            return {"head_office": head, "talk_gone": gone, "attrs": {"session": "s1"},
+                    "panes": [{"pane_id": p, "agent_session": s} for p, s in panes]}
+        table = ((seat(True), "w1:p1", ("desk_other", "s2")),
+                 (seat(False), "w1:p1", ("dept_other", "s2")),
+                 (seat(True), None, ("desk_no_window", None)),
+                 (seat(True, panes=(("w1:p1", None),)), "w1:p1", ("desk_unknown", None)),
+                 (seat(False), None, (None, None)),   # 部署は attach で戻せば属性の会話に待ち受けが張られる
+                 (seat(False, panes=(("w1:p1", None),)), "w1:p1", (None, None)),
+                 (seat(True, panes=(("w1:p1", "s1"),)), "w1:p1", (None, "s1")),   # 窓の会話が席の会話のまま
+                 (seat(True, gone=False), "w1:p1", (None, "s2")))   # 席の会話が居る
+        for dept, pane, want in table:
+            with self.subTest(head=dept["head_office"], gone=dept["talk_gone"], pane=pane, panes=dept["panes"]):
+                self.assertEqual(unstick.seat_state(dept, pane), want)
+
+    def test_dept_state_decides_one_kind_that_both_the_tree_and_nudge_read(self):
+        # 部署の形は、順番待ちの止まり（stalled → wait_blocks → held）→ 窓に会話が居ない → 手の空いた、受けたタスクを持つ部署 → fine の順で
+        # 先に当たった 1 つ。--tree（treelines）と --nudge（nudges.NUDGE）は、どの種類にも手と字を持つ
+        task, waiting, done = {"ask": "a0"}, {"ask": "a0", "waiting": "a0", "waiting-why": "答え待ち"}, {"ask": "a0", "delivered": "a0"}
+        table = (({}, done, {"stalled": True, "wait_blocks": ["a0", "w"], "held": "h", "talk_away": True}, "stalled"),
+                 ({}, waiting, {"wait_blocks": ["a0", "答え待ち"], "held": "h", "talk_away": True}, "wait_blocks"),
+                 ({}, done, {"held": "窓を確かめられない", "talk_away": True}, "held"),
+                 ({}, done, {"talk_away": True}, "away_done"),
+                 ({}, {}, {"talk_away": True}, "away_done"),
+                 ({}, waiting, {"talk_away": True}, "away_waiting"),
+                 ({}, task, {"talk_away": True}, "away"),
+                 ({}, task, {}, "idle_holder"),   # 窓に会話が居て、受けたタスクを結果報告していない（--nudge は nudge_idle で促す）
+                 ({}, waiting, {}, "idle_waiting"),
+                 ({"head_office": True}, task, {}, "fine"),   # 本社の窓口は促さない
+                 ({}, done, {}, "fine"))
+        for extra, attrs, seen, want in table:
+            with self.subTest(dept=extra, attrs=attrs, seen=seen):
+                kind, x = unstick.dept_state({**extra, "attrs": attrs}, {**seen, "queue": 1})
+                self.assertEqual(kind, want)
+                self.assertIn(kind, nudges.NUDGE)
+                self.assertEqual((x["task"], x["away"], x["queue"]), (wake.pending(attrs), bool(seen.get("talk_away")), 1))
+                line = dept_line(queue=1, queue_dir="/q", attrs=attrs, facts=seen, **extra)
+                self.assertEqual("! " in line, kind in unstick.STUCK)   # 止まっている形だけが警告と動かす手を出す
+                (self.assertIn if x["away"] else self.assertNotIn)("・会話が居ない", line)
+                # 窓に会話が居ない部署に「--nudge で戻す」と出すのは、--nudge が戻す形（止まっている・away）だけ
+                (self.assertIn if kind in unstick.STUCK + ("away",) else self.assertNotIn)("--nudge 調べ で戻", line)
+        gone = {"talk_gone": True, "head_office": True, "attrs": {**task, "session": "s1"}}
+        kind, x = unstick.dept_state(gone, {"stalled": True})
+        self.assertEqual((kind, x["holder_gone"], x["seat_vacant"], x["session"]), ("stalled", True, True, "s1"))
+        self.assertIn("a0", unstick.stuck_text(kind, x))   # 受けたままのタスクと居ない会話を名指す
+        self.assertIn("s1", unstick.stuck_text(kind, x))
+        self.assertIsNone(unstick.stuck_text(*unstick.dept_state(gone, {"talk_away": True})))
 
     def test_held_is_the_last_hold_of_the_place_while_its_watcher_runs(self):
         # 待ち受けは居るが渡さずに待っている（2026-10-17 の割り振り）。ログのその場所の最後の行が held のときだけ
@@ -314,11 +365,11 @@ class Watch(unittest.TestCase):
         write_line(self.log, {"id": "a2", "kind": "held", "place": cwd, "session": "s1", "detail": "x"})
         os.unlink(wakemark.mark_path(self.inbox, self.place))
         self.assertIsNone(wake.held(self.inbox, cwd, self.place))   # 待ち受けが居ないのは stalled の方
-        line = dept_line(queue=1, queue_dir="/q", stalled=False, held="窓を確かめられない")
+        line = dept_line(queue=1, queue_dir="/q", facts={"stalled": False, "held": "窓を確かめられない"})
         self.assertIn("窓を確かめられない", stuck_of(line))   # ログの held の訳を出す
         self.assertIn("--nudge 調べ", line)
         self.assertNotIn("--dry-run", line)
-        self.assertNotEqual(stuck_of(line), stuck_of(dept_line(queue=1, queue_dir="/q", stalled=True)))
+        self.assertNotEqual(stuck_of(line), stuck_of(dept_line(queue=1, queue_dir="/q", facts={"stalled": True})))
         line = dept_line(no_talk_id=True)
         self.assertIn("!", line)
         self.assertIn("company.session", line)   # 無い属性の鍵を名指す

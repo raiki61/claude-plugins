@@ -82,6 +82,46 @@ def place_name(here, sid, ports):
     return attrs["name"] if not desk or (sid and attrs.get("session") == sid) or ports.same_process(attrs.get("pid")) else None
 
 
+def talk_id(dept, env=None, sessions=None, short=False):
+    """部署の会話の id を決める唯一の決まり。(id か None, 部署の属性へ書き戻せる物の dict)。見る順は決まっていて、渡された材料だけを見る:
+    1. 属性の会話の id（company.session）。書き戻す物は無い。
+    2. env（打った会話の環境変数）が有り、打った会話の裏の処理の短い id（chat.job_of）が属性の短い id（company.job）と同じなら、打った
+       会話の id（chat.session_of）。書き戻す物は {"session": id}。ほかの会話が部署の場所で打った id は使わない（部署の会話を見失う）。
+    3. short が真なら、属性の短い id（company.job）。書き戻す物は無い。
+    4. sessions（会話の一覧。アカウントの名 → 並び）が有れば、部署の場所の裏の会話（place_talk）。書き戻す物は会話の id・短い id・
+       アカウント。
+    どれでも決まらなければ (None, {})。書き戻すかは呼ぶ側が決める。ファイルも外のコマンドも読まない。"""
+    attrs = dept["attrs"]
+    if attrs.get("session"):
+        return attrs["session"], {}
+    if env is not None and attrs.get("job") and chat.job_of(env) == attrs["job"]:
+        own = chat.session_of(env)
+        if own:
+            return own, {"session": own}
+    if short and attrs.get("job"):
+        return attrs["job"], {}
+    found = place_talk(dept, sessions) if sessions is not None else None
+    if found:
+        account, entry = found
+        return entry["sessionId"], {"session": entry["sessionId"], "job": chat.attach_id(entry), "account": account}
+    return None, {}
+
+
+def place_talk(dept, sessions_):
+    """会話の一覧（アカウントの名 → 並び。終わった物も含む）のうち、作業フォルダが部署の場所の裏の会話の (アカウントの名, 1 件)。
+    属性にアカウントが残っていれば、そのアカウントの一覧だけを見る。動いている（作業中か回答待ち）物を先に、次に名前が部署の名前の
+    物を先に、その中で起きた時刻の新しい物。本社（窓口）は選ばない（代表の clone には持ち主のほかの会話も居る）。無ければ None。"""
+    if dept.get("head_office"):
+        return None
+    here = os.path.realpath(dept["path"])
+    mine = dept["attrs"].get("account")
+    hits = [(name, x) for name, items in (sessions_ or {}).items() if not mine or name == mine for x in items
+            if x.get("kind") == "background" and x.get("sessionId") and x.get("cwd") and os.path.realpath(x["cwd"]) == here]
+    live = [h for h in hits if h[1].get("state") in ("working", "blocked")]
+    named = [h for h in (live or hits) if h[1].get("name") == dept["attrs"].get("name")]
+    return max(named or live or hits, key=lambda h: h[1].get("startedAt") or 0, default=None)
+
+
 DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
 
 

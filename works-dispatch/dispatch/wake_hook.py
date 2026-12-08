@@ -19,8 +19,8 @@ keepalive の時計と遅れた差し戻し（Warm・Late）は wake_warm.py に
   添えて起動する）。compact の費用の元が取れるか（借りるか買うかの判断の部品 rentx が buy と答える。部品が無い・答えないときは、文脈が
   強制の線〔forced_line〕に着いたか wakenames.COMPACT_FLOOR 以上）は、印のコマンドが印を付ける前に判断する（mark_judge）。結果報告していないタスクが在っても compact する。
   区切りで空にできずに次を渡すときは、空にできなかった訳を渡す字の頭とログの handed の行（unrested）に添える。入力フィールドの薄字
-  （Claude Code の次の文の候補）は打ちかけの字と数えない（claudex.typed）。待ち受けが前に打って送られずに残った /clear も打ちかけと
-  数えず、Enter で送り直す（wakenames.own_clear）。
+  （Claude Code の次の文の候補）は打ちかけの字と数えない（claudex.typed）。機械が前に打って送られずに残ったコマンドも打ちかけと
+  数えず、/clear なら Enter で送り直し、ほかは Ctrl+U で消す（wakenames.own_typed・wake_window._clear_pane）。
   起動したばかりの裏の会話（claude --bg。SessionStart の startup）は、会話の記録のファイルができる（最初の文を受ける）まで、ログを
   読まずに待つ（最初の文の前に Claude Code が会話の処理を殺して起動し直すと、それまでに渡した字は処理と一緒に消える。unready）。
   結果報告していないタスクを持つ会話の記録にそのタスク番号が無ければ（渡した字が届かなかった）、タスクを 1 度だけ渡し直す（unseen）。

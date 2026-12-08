@@ -143,10 +143,9 @@ class NewDept:
             got = None
             self.notes.append(f"立てた後に部署の場所を読めない（{e}）")
         attrs = ports.attrs(got["path"]) if got else {}
-        # 届いたかは、部署にこのタスクの属性が在り、会話の id（company.session）が書かれたか、立てる道が会話を起動して窓につないだ（rc 0）かで見る。
-        # 前は会話の id だけを見たので、会話の id を書く git が設定の鍵の取り合いで断られると、タスクが部署の会話に届いて作業が始まっていても
-        # failed と書き、--forward と未解決の質問の担当者の検査がこの番号を使えなかった（my_notes のタスク 8fc454。55ff19）。
-        # 会話の id が無いまま届いたときは、書けなかった訳を detail に残す
+        # 届いたか（sent）は、部署にこのタスクの属性が在り、かつ会話の id（company.session）が書かれたか、立てる道が会話を起動して窓に
+        # つないだ（rc 0）かで決める。会話の id は届いたことの証の 1 つにすぎず、無くても rc 0 なら届いている（sent の番号は --forward と
+        # 未解決の質問の担当者の検査が使う）。会話の id が無いまま届いたときと届かなかったときは、立てる道の訳を detail に残す
         status = "sent" if attrs.get("ask") == ask_id and (attrs.get("session") or rc == 0) else "failed"
         queues.log_ask(self.inbox, self.boss["boss-inbox"], {"id": ask_id, "kind": "ask", "at": ports.now(), "status": status,
                             "detail": None if status == "sent" and attrs.get("session") else (why_not(said.getvalue()) or f"rc={rc}"),

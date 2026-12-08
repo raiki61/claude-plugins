@@ -337,44 +337,42 @@ class FlowAsk(FlowWorld, unittest.TestCase):
         self.assertIsNone(deliver.records(self.inbox)[0]["detail"])   # 会話の id を書けた
         self.assertEqual(deliver.records(self.inbox)[0]["title"], "出荷する")   # 題はログの行のフィールドに残す（--todo は文から拾わない）
 
-    def test_ask_that_started_a_department_without_its_talk_id_is_still_delivered(self):
-        # 会話を起動して窓につないだが、会話の id を書く git が設定の鍵の取り合いで断られた（my_notes のタスク 8fc454）。タスクは届いているので
-        # sent と書き、--forward で受けたタスクを閉じる。書けなかった訳は detail に残す
-        said = "会話の id を属性に書けなかった（could not lock config file）。--clean がこの部署を片付けない"
+    def test_ask_that_starts_a_department_is_delivered_by_its_ask_attr_and_its_talk_id_or_start(self):
+        # 新しく立てた部署に届いたか（sent）は、部署の属性にこのタスク（company.ask）が在り、かつ会話の id（company.session）が書かれたか、
+        # 立てる道が会話を起動した（rc 0）かで決まる。会話の id が無ければ、立てる道の訳を detail に残す。--forward で受けたタスクを閉じる
+        # のは、届いて終了の値が 0 のときだけ。表: (タスクの属性, 会話の id, 立てる道の rc) → (届いたか, detail に訳, 終了の値)
+        said = "部署 出荷  ship/1  p1  立てる道が書いた訳"
+        table = (((True, True, 0), ("sent", False, 0)), ((True, False, 0), ("sent", True, 0)),
+                 ((True, True, 1), ("sent", False, 1)), ((True, False, 1), ("failed", True, 1)),
+                 ((False, True, 0), ("failed", True, 1)))
+        for (has_ask, has_talk, start_rc), (status, why, code) in table:
+            with self.subTest(ask=has_ask, session=has_talk, rc=start_rc):
+                self.setUp()   # 表の行ごとに場を作り直す（前の行の部署とログを持ち越さない）
 
-        def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
-            path = str(pathlib.Path(self.root) / "new")
-            self.g.add_worktree(path, ns.branch, "origin/main")
-            provision.mark(path, self.src, {**extra_attrs, "role": ns.role}, self.g)
-            print(said)
-            return 0
+                def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False, has_ask=has_ask, has_talk=has_talk,
+                         start_rc=start_rc):
+                    path = str(pathlib.Path(self.root) / "new")
+                    self.g.add_worktree(path, ns.branch, "origin/main")
+                    attrs = {k: v for k, v in extra_attrs.items() if has_ask or k != "ask"}
+                    provision.mark(path, self.src, {**attrs, "role": ns.role, **({"session": "s-new"} if has_talk else {})}, self.g)
+                    print(said)
+                    return start_rc
 
-        provision.mark(self.src, self.src, {"role": "段取り", "name": "段取り", "ask": "a-held"}, self.g)
-        with contextlib.chdir(self.src):
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                a = self.ask_args(ask="出荷役", text="x", task="出荷", branch="ship/1", forward=True)
-                rc = orders.ask(a, self.ports, self.src, task)
-        self.assertEqual(rc, 0, buf.getvalue())
-        sent = [r for r in deliver.records(self.inbox) if r["kind"] == "ask"]
-        self.assertEqual(sent[-1]["status"], "sent")
-        self.assertIn(said, sent[-1]["detail"])
-        self.assertIn("a-held", [r["id"] for r in deliver.records(self.inbox) if r["kind"] == "forwarded"])
-
-    def test_ask_whose_department_did_not_start_is_not_delivered_even_with_its_ask_attr(self):
-        # 部署の属性にタスクを書いたが、会話を起動できなかった（立てる道が 0 以外を返した）。会話の id も無いので届いていない
-        def task(cfg, repo, ns, ports, extra_attrs=None, tail=None, refreshed=False):
-            path = str(pathlib.Path(self.root) / "new")
-            self.g.add_worktree(path, ns.branch, "origin/main")
-            provision.mark(path, self.src, {**extra_attrs, "role": ns.role}, self.g)
-            print("部署 出荷  ship/1  p1  launch_failed")
-            return 1
-
-        with contextlib.chdir(self.src), contextlib.redirect_stdout(io.StringIO()):
-            a = self.ask_args(ask="出荷役", text="x", task="出荷", branch="ship/1")
-            rc = orders.ask(a, self.ports, self.src, task)
-        self.assertEqual(rc, 1)
-        self.assertEqual([r["status"] for r in deliver.records(self.inbox) if r["kind"] == "ask"], ["failed"])
+                provision.mark(self.src, self.src, {"role": "段取り", "name": "段取り", "ask": "a-held"}, self.g)
+                with contextlib.chdir(self.src):
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf):
+                        a = self.ask_args(ask="出荷役", text="x", task="出荷", branch="ship/1", forward=True)
+                        rc = orders.ask(a, self.ports, self.src, task)
+                self.assertEqual(rc, code, buf.getvalue())
+                sent = [r for r in deliver.records(self.inbox) if r["kind"] == "ask"]
+                self.assertEqual([r["status"] for r in sent], [status])
+                if why:
+                    self.assertIn(said, sent[-1]["detail"])
+                else:
+                    self.assertIsNone(sent[-1]["detail"])
+                closed = "a-held" in [r["id"] for r in deliver.records(self.inbox) if r["kind"] == "forwarded"]
+                self.assertEqual(closed, status == "sent" and code == 0)
 
     def test_ask_that_starts_a_department_reads_the_items_from_the_fetched_shape(self):
         seen = {}

@@ -49,8 +49,10 @@ WRITES = {
     "report_pane_metadata": {"nodes/sync.py"},
     "report_workspace_metadata": {"nodes/sync.py"},
     "move_workspace": {"nodes/sync.py"},   # 部署の作業場を仕事の流れの順に並べる
-    "prompt": {"nodes/turn.py", "nodes/keys.py", "nodes/land.py", "nodes/refresh.py"},
-    "send_keys": {"nodes/launch.py", "nodes/keys.py"},   # launch は止まった attach を Ctrl-C で終わらせ、keys は残った文に Enter と Ctrl+U を足す   # keys は /clear・/compact・/exit を、land はリベースと赤のタスクを窓に送る、refresh は古い版の会話の窓に /reload-plugins を打つ
+    # keys は部署と窓口の会話の窓にコマンド（/clear・/compact・/exit・/reload-plugins）を、打った字を控えてから打つ（type_command）。
+    # turn は PR の会話に /catchup と --then のコマンドを、land はリベースと赤のタスクを窓に送る
+    "prompt": {"nodes/turn.py", "nodes/keys.py", "nodes/land.py"},
+    "send_keys": {"nodes/launch.py", "nodes/keys.py"},   # launch は止まった attach を Ctrl-C で終わらせ、keys は残った文に Enter と Ctrl+U を足す
     # herdr: ブランチの場所（元の clone の git worktree）を作る・開く・消す、作業場を畳む
     "create_worktree": {"nodes/provision.py"},
     "open_worktree": {"nodes/provision.py"},

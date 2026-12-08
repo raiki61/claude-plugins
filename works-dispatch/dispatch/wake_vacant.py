@@ -23,7 +23,9 @@ from wake_window import talk_window
 def vacant_plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, running=chat_proc.running, posix=os.name != "nt"):
     """席の空いた本社（代表の clone の窓口の席）で、席に付いていない会話の待ち受けの plan か None。plan が None を返した会話にだけ聞く。
     席が空いたと見るのは、--desk が書いた会話の処理（company.pid）がもう Claude Code として動いておらず、席の待ち受けの印の会話も
-    生きていないとき。処理の番号の無い席（前の版の --desk が書いた物）は、席の会話が動いているかを確かめられないので見ない
+    生きていないとき。--nudge・--ask が外から見る unstick.seat_state（会話の一覧の talk_gone と窓の会話の id で比べる）と分けているのは、
+    これが席に付いていない会話自身のフックの中で、会話の一覧も herdr の窓も読まずに、席の処理と印だけで決めるため。
+    処理の番号の無い席（前の版の --desk が書いた物）は、席の会話が動いているかを確かめられないので見ない
     （--desk も番号の無い席は動いていると見ずに取らせるので、ここで空いたと見ると、動いている窓口の席を別の会話に取らせうる）。
     この待ち受けはタスクも知らせも渡さず、窓口宛ての物が届いたら、席が空いていることと --desk で席に付く手を会話に知らせる
     （watch_vacant）。窓口の会話を持ち主が /exit などで終え、同じ窓で別の会話を起動したまま --desk を打たないと、窓口の待ち受けが
@@ -119,7 +121,9 @@ def watch_vacant(got, err, h=term, me=lambda: chat_proc.host()[0], attrs_of=plac
     窓口宛ての順番待ちのタスクと、ログに足された窓口宛ての知らせ（wake.mine）のうち、この会話にまだ知らせていないタスク番号があれば、
     VACANT_NOTE で会話を再開させる（同じタスク番号は 1 度だけ。知らせたタスク番号とログを読んだ所は控え wakestate.vacant_path に会話ごとに残す）。
     タスクも知らせも渡さず、席の待ち受けの読んだ所（wakestate.pos_path）も進めない（席に付いた会話の待ち受けが、順番待ちとログから渡す）。
-    抜けるのは、新しい待ち受けに替わった・人の文で止めた（pause_here）・会話の処理が落ちた・席に会話が付いた（属性の会話が替わった）とき。"""
+    抜けるのは、新しい待ち受けに替わった・人の文で止めた（pause_here）・会話の処理が落ちた・席に会話が付いた（属性の会話が替わった）とき。
+    席に付いたかを unstick.seat_state で見ないのは、張った時に覚えた席の会話（got の seat）から属性が替わったかだけを、会話の一覧を
+    読まずに待ちの間ずっと見るため（seat_state は外から 1 回、会話の一覧と窓の会話で比べる）。"""
     inbox, place = got["inbox"], got["place"]
     begun = _vacant_begin(got, h, me, now)
     if begun is None:

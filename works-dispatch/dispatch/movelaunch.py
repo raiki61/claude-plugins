@@ -34,8 +34,6 @@ EARLY = wakenames.EARLY   # ログの why（--if-changed で、使用率の目�
 KEEP = ("boss", "boss-account", "boss-session", "boss-pane", "boss-inbox")
 # 前の裏の会話が止まったのを会話の一覧で見る回数（1 回ごとに ports.pause）
 STOP_LOOKS = 20
-# ブランチの決まらない部署を移さない訳（unbranched）
-UNBRANCHED = "作業場のブランチが決まっていない（detached HEAD）ので移さない（--task と同じ道で起動し直せない）"
 NOT_NOW = wakenames.NOT_NOW   # 今は起動し直さない（ターンの途中・打ちかけの字）。待ち受けが次の区切りで試し直す
 # 今は起動し直さないで終わったときに、その会話の中か待ち受けから打った --move の出力に添える案内（外から打てば、訳を知らせで渡す）
 INSIDE = ("。--account を名指して打てば、次の区切り（new の部署は次のタスクを渡す前、ほかはタスクを結果報告した後にその会話で --rest を"
@@ -43,12 +41,14 @@ INSIDE = ("。--account を名指して打てば、次の区切り（new の部�
 BUSY = ("working", "blocked")   # herdr が会話がターンの途中（動いている・確かめの画面で待つ）と見る状態。/exit を打たない
 
 
-def unbranched(dept):
-    """部署の作業場がブランチに居ない（detached HEAD。PR の head を見るレビューの部署など）か。--move は --task と同じ道で起動し直し、
-    --task はブランチの無い作業場に会話を立てられない（provision の「ブランチが決まっていない」）ので、こうした部署は移しの対象にしない。
-    前の会話を止めてから断られると、attach で戻した会話の始まりの待ち受けがまた早めに移そうとし、止めて戻すのを繰り返す
-    （2026-10-29、works-factory の変更のレビューで約 25 秒おきに 30 回ほど）。窓口は同じペインで起動し直すので、ブランチに依らない。"""
-    return not dept.get("head_office") and not dept.get("branch")
+def blocker(ports, company, dept):
+    """部署を起動し直せない訳（provision.task_blockers）か None。元の clone の worktree は herdr から読み、読めなければ空で見る
+    （読めないことでは止めない）。前の会話を止める前に呼ぶ。"""
+    try:
+        places = ports.term.worktrees(company["root"])
+    except term.Error:
+        places = []
+    return provision.task_blockers(dept, places)
 
 
 def relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, notes, cwd=None, early_why=None, hold=None):
@@ -262,8 +262,8 @@ def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=
     try:
         held = _held(pane, ports, "窓口", f"{chat.EXIT} を打たない", attrs)
         box = None if held else chat.typed(ports.term.read(pane, 40, ansi=True))
-        if box and wakenames.own_clear(box, attrs):
-            box = keys.wipe_box(pane, ports.term, ports.pause)   # 待ち受けが打って残った /clear の後ろに /exit を続けて打たない
+        if wakenames.own_typed(box, attrs):
+            box = keys.wipe_box(pane, ports.term, ports.pause)   # 機械が打って残ったコマンドの後ろに /exit を続けて打たない
         if box:   # 読み直す間に人が打ち足したか、消えなかった
             held = f"窓口の窓 {pane} の入力フィールドに字（「{box[:20]}」）が在るので{chat.EXIT} を打たない（持ち主が打ちかけの字を消さない）"
     except term.Error as e:
@@ -277,7 +277,8 @@ def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=
     except (gitx.GitError, OSError, TypeError) as e:
         conf, warn = None, f"役 {attrs.get('role')} の設定を書けなかったので、役の設定なしで起動した（{e}）"
     model, effort = rolelaunch.desk_flags(the_role)
-    stuck = keys.exit_talk(pane, ports.term, ports.pause)
+    stuck = keys.exit_talk(pane, ports.term, ports.pause, lambda text: provision.mark(
+        company["root"], company["root"], {wakenames.TYPED: wakenames.typed_mark(sid, text)}, ports.git))
     if stuck:
         return 1, f"窓口の会話を終えられない（{stuck}）"
     # 前の会話は終わった。起動する値を書き（設定を書けなければ、起動した値を知らないと見る）、待ち受けと区切りの印を外す
@@ -298,13 +299,13 @@ def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=
 
 
 def _held(pane, ports, who, act, attrs):
-    """窓の会話がターンの途中（herdr の状態が working か blocked）か、入力フィールドに人の打ちかけの字（薄字の候補と、待ち受けが打って
-    送られずに残った /clear〔wakenames.own_clear。attrs は部署か窓口の属性〕は数えない）が在れば、今は止めない訳。ほかは None。
+    """窓の会話がターンの途中（herdr の状態が working か blocked）か、入力フィールドに人の打ちかけの字（薄字の候補と、機械が打って
+    送られずに残ったコマンド〔wakenames.own_typed。attrs は部署か窓口の属性〕は数えない）が在れば、今は止めない訳。ほかは None。
     窓を読めなければ term.Error。"""
     status = (ports.term.agent(pane) or {}).get("agent_status")
     if status in BUSY:
         return f"{who}の会話がターンの途中（{status}）なので{act}"
     box = chat.typed(ports.term.read(pane, 40, ansi=True))
-    if box and not wakenames.own_clear(box, attrs):
+    if box and not wakenames.own_typed(box, attrs):
         return f"{who}の窓 {pane} の入力フィールドに字（「{box[:20]}」）が在るので{act}（持ち主が打ちかけの字を消さない）"
     return None

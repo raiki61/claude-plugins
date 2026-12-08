@@ -123,9 +123,10 @@ class MoveIfChanged(MoveWorld, unittest.TestCase):
         self.assertIn("5 時間の枠 94%", moved["detail"])
 
     def test_an_early_move_that_cannot_start_is_not_tried_again_on_the_same_account(self):
-        # 起動できずに前の会話へ戻したら、同じ先へは区切りのたびに止めて戻すのを繰り返さない
+        # 起動できずに前の会話へ戻したら、その先を覚えたまま足し（前に起動できなかった先も残す。1 つだけ覚えると 2 つの先を交互に選び直す）、
+        # 同じ先へは区切りのたびに止めて戻すのを繰り返さない
         self.changed_world(rolelaunch.launch_key({"model": "opus"}))
-        provision.mark(self.place, self.src, {"account": "a1"}, self.g)
+        provision.mark(self.place, self.src, {"account": "a1", wakenames.MOVE_KEPT: "a3"}, self.g)
         hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
         cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
         self.ports.limits_seq = [{"a1": hot, "a2": cool}, {"a1": hot, "a2": cool}]
@@ -133,31 +134,18 @@ class MoveIfChanged(MoveWorld, unittest.TestCase):
         with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
             self.assertEqual(rc, 1, out)
-            self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_KEPT], "a2")
+            self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_KEPT], "a2,a3")
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
         self.assertEqual(rc, 0, out)
         self.assertIn("移さない", out)
         self.assertEqual(len(seen), 1)
 
-    def test_an_early_move_that_cannot_start_keeps_the_accounts_it_failed_on_before(self):
-        # 起動できなかった先は、前に起動できなかった先に足していく（1 つだけ覚えると、2 つの先を交互に選び直し、区切りのたびに
-        # 止めて戻すのを繰り返す。2026-10-29、works-factory の変更のレビューで main → p1・main → p2 を約 25 秒おきに 30 回ほど）
-        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
-        provision.mark(self.place, self.src, {"account": "a1", wakenames.MOVE_KEPT: "a3"}, self.g)
-        hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
-        cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
-        self.ports.limits_seq = [{"a1": hot, "a2": cool}]
-        seen, task = self.fake_task(rc=1)
-        with mock.patch.object(deptstart, "_task", task):
-            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
-        self.assertEqual(rc, 1, out)
-        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_KEPT], "a2,a3")
-
-    def test_a_department_off_any_branch_is_not_moved(self):
-        # 作業場がブランチに居ない部署（detached HEAD）は、--task と同じ道で起動し直せない。前の会話を止めずに断る
-        # （止めてから断ると、attach で戻した会話の始まりの待ち受けがまた移そうとし、繰り返す。2026-10-29、works-factory の変更のレビュー）
+    def test_a_relaunch_precondition_that_fails_stops_nothing(self):
+        # --task と同じ道で起動し直せない部署（作業場がブランチに居ない・元の clone がそのブランチを開いている）は、どの口でも前の会話を止めずに断る
+        # （止めてから断ると、attach で戻した会話の始まりの待ち受けがまた移そうとし、止めて戻すのを繰り返す）
         self.changed_world(rolelaunch.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
+        branch = self.g.heads[os.path.realpath(self.place)]
         self.g.heads[os.path.realpath(self.place)] = None
         hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
         cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
@@ -167,16 +155,24 @@ class MoveIfChanged(MoveWorld, unittest.TestCase):
         with mock.patch.object(deptstart, "_task", task):
             rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
             self.assertEqual(rc, 0, out)
-            self.assertIn(movelaunch.UNBRANCHED, out)
+            self.assertIn(provision.NO_BRANCH, out)
             rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
             self.assertEqual(rc, 2, out)
-            self.assertIn(movelaunch.UNBRANCHED, out)
+            self.assertIn(provision.NO_BRANCH, out)
             rc, out = self.main(self.src, "--move", "調べ", "--if-limited", "--dry-run")
             self.assertEqual(rc, 0, out)
-            self.assertIn(f"待つ: {movelaunch.UNBRANCHED}", out)   # 使用上限で止まったら、移さずに待つ（使えるようになれば続きの知らせを渡す）
+            self.assertIn(f"待つ: {provision.NO_BRANCH}", out)   # 使用上限で止まったら、移さずに待つ（使えるようになれば続きの知らせを渡す）
             rc, out = self.main(self.src, "--move", "調べ", "--if-limited", "--account", "a2")
             self.assertEqual(rc, 2, out)   # 名指しは --if-limited でも断る（前の会話を止めない）
-            self.assertIn(movelaunch.UNBRANCHED, out)
+            self.assertIn(provision.NO_BRANCH, out)
+            # 元の clone 自身がそのブランチを開いている形も、前の会話を止める前に断る（ブランチには居る）
+            self.g.heads[os.path.realpath(self.place)] = branch
+            real = self.ports.term.worktrees
+            with mock.patch.object(self.ports.term, "worktrees", lambda source: [{**p, "branch": branch} if not p["linked"] else p for p in real(source)]):
+                for argv in (["--if-changed"], ["--account", "a2"], ["--if-limited", "--account", "a2"]):
+                    rc, out = self.main(self.src, "--move", "調べ", *argv)
+                    self.assertIn(rc, (0, 2), out)
+                    self.assertIn(f"がブランチ {branch} を開いている", out)
         self.assertEqual((seen, self.stopped), ([], []))
         self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "moved"], [])
 

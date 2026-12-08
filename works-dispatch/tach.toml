@@ -251,7 +251,7 @@ depends_on = ["jsonio", "ports"]
 # wakenames は属性の名前と場所の鍵、wakestate は受信箱の wake/ の控えと読んだ所、wakemark は待ち受けの印と錠、wakequeue は順番待ち。
 [[modules]]
 path = "wakenames"
-depends_on = ["ports"]
+depends_on = []
 
 [[modules]]
 path = "wakequeue"
@@ -373,7 +373,7 @@ depends_on = ["config", "filex", "gitx", "nodes.batch", "nodes.land", "nodes.lan
 
 [[modules]]
 path = "refresh_hook"
-depends_on = ["gitx", "nodes.provision", "nodes.refresh", "placeattrs", "ports", "windows"]
+depends_on = ["gitx", "nodes.keys", "nodes.provision", "nodes.refresh", "placeattrs", "ports", "wakenames", "windows"]
 
 # nodes/tree.py から分けた、--tree の人の読む形（タスク a1e13d）。nodes.tree の STATES を読むので、ノードの上に置く
 [[modules]]
@@ -463,7 +463,7 @@ depends_on = ["goals", "nodes.deliver", "taskcore"]
 
 [[modules]]
 path = "endings"
-depends_on = ["filex", "ghx", "gitx", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree", "ports", "queues", "roster",
+depends_on = ["filex", "ghx", "gitx", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree", "queues", "roster",
     "taskcore", "todo", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
@@ -579,7 +579,7 @@ depends_on = ["config", "convos", "deliver_target", "filex", "gitx", "nodes.acco
 
 [[modules]]
 path = "nudges"
-depends_on = ["convos", "deliver_target", "endings", "gitx", "nodes.deliver", "nodes.wake", "orders", "ports", "roster", "unstick",
+depends_on = ["convos", "deliver_target", "gitx", "nodes.deliver", "nodes.wake", "orders", "ports", "roster", "unstick",
     "wakemark", "wakequeue"]
 
 [[modules]]
@@ -649,8 +649,8 @@ depends_on = ["deliver_target", "gitx", "movehold", "movelaunch", "moverestart",
 [[modules]]
 path = "calls"
 depends_on = ["askboss", "cleankeep", "config", "deliver_legacy", "deliver_target", "filex", "gitx", "health", "nodes.deliver",
-    "nodes.land", "nodes.role", "nodes.tools", "nodes.tree", "nodes.wake", "orders", "ports", "rolelaunch", "roleload", "roster", "starts",
-    "wakequeue", "wakestate"]
+    "nodes.land", "nodes.role", "nodes.tools", "nodes.tree", "orders", "ports", "rolelaunch", "roleload", "roster", "starts",
+    "unstick", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "cleans"

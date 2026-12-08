@@ -41,8 +41,15 @@ def _session_changed(got):
     return bool(held.get("session")) and held.get("session") != got["session"]
 
 
-def _clear_pane(got, payload, attrs, h, me):
-    """/clear を打つ窓の確かめ。打てるなら (窓, 打ちかけの /clear が残っているか, None)、打てないなら (None, False, 訳)。"""
+def _recorder(got):
+    """打った字の控えを、この会話の属性 company.typed に書く口（keys.type_command の record）。"""
+    return lambda text: provision.mark(got["cwd"], got["root"], {wakenames.TYPED: wakenames.typed_mark(got["session"], text)}, gitx)
+
+
+def _clear_pane(got, payload, attrs, h, me, pause):
+    """/clear を打つ窓の確かめ。打てるなら (窓, 打ちかけの /clear が残っているか, None)、打てないなら (None, False, 訳)。
+    入力フィールドに機械が打って残った字（wakenames.own_typed）は人の打ちかけと見ない。/clear なら Enter で送り直し（left）、
+    ほかのコマンドは送り直さずに Ctrl+U で消して（keys.wipe_box）、空になったのを読み直してから /clear を打つ。"""
     try:
         jobs = (attrs.get("job"), got.get("job"), chat.attach_id(None, payload.get("session_id")))
         pane = talk_window(got["cwd"], h, [me()], jobs)
@@ -51,38 +58,36 @@ def _clear_pane(got, payload, attrs, h, me):
         if (h.agent(pane) or {}).get("agent_status") not in IDLE:
             return None, False, "会話がまだ動いている"   # ほかの止まる前のフックがターンを続けさせたなど
         box = chat.typed(h.read(pane, 40, ansi=True))
+        own = wakenames.own_typed(box, attrs, got["session"])
+        if own and own != chat.CLEAR:
+            box, own = keys.wipe_box(pane, h, pause), None
         if box is None:
             return None, False, "窓の入力フィールドが見えない"
-        left = bool(box) and wakenames.own_clear(box, attrs, got["session"])   # 前に打って送られずに残った /clear は送り直す
-        if box and not left:
+        if box and not own:
             return None, False, f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」。薄字の候補は数えない）"
     except h.Error as e:
         return None, False, f"{term.NAME} を読めない（{e}）"
-    return pane, left, None
+    return pane, bool(own), None
 
 
 def clear_now(got, payload, attrs, h=term, pause=lambda: time.sleep(1), marks=None, me=lambda: chat_proc.host()[0], why=None):
     """止まった会話を、自分の窓に /clear を打って空にする。空になった（空にした後の会話の始まりの待ち受けが印を書いた）のを見たら
     True（属性に marks を書く。省けば、結果報告し終えた fresh の部署の company.cleared）。裏の処理が残る・会話がまだ動いている・窓の
     入力フィールドに字が在る・自分の会話の居る窓だと確かめられない（talk_window。me はこのフックを起動した Claude Code の処理の番号を返す）・
-    herdr が受け付けない・打ったが空になったのを見られないときは False（印も書かない）。入力フィールドの字が、前に打って送られずに
-    残った /clear（wakenames.own_clear。打つ直前に属性 company.clear-typed を書く）なら、打ちかけと見ずに Enter で送り直す。見られないまま True を返すと、この待ち受けは
-    終わるのに次の待ち受けが張られず、順番待ちを渡す者が居なくなる（2026-10-17 に my_notes のノートの手入れで、別の窓に /clear を
-    打った後に約 70 分止まった）。why に並びを渡せば、空にしなかった訳を 1 つ足す。"""
+    herdr が受け付けない・打ったが空になったのを見られないときは False（印も書かない）。入力フィールドに機械が打って送られずに残った字
+    （wakenames.own_typed。打つ直前に属性 company.typed に控える）は打ちかけと見ない（扱いは _clear_pane）。見られないまま True を返すと、
+    この待ち受けは終わるのに次の待ち受けが張られず、順番待ちを渡す者が居なくなる。why に並びを渡せば、空にしなかった訳を 1 つ足す。"""
     if payload.get("background_tasks"):
         return _refuse(why, NOT_CLEARED_BACKGROUND)
-    pane, left, reason = _clear_pane(got, payload, attrs, h, me)
+    pane, left, reason = _clear_pane(got, payload, attrs, h, me, pause)
     if reason:
         return _refuse(why, reason)
-    if not left:
-        # 打った /clear が送られずに残ったとき（打った直後に会話がまた動き出したなど）、次の試しと --move・--nudge が人の字と見分ける
-        provision.mark(got["cwd"], got["root"], {wakenames.CLEAR_TYPED: got["session"]}, gitx)
-    status, detail = keys.clear_talk(pane, h, pause, lambda: _session_changed(got), left)
+    status, detail = keys.clear_talk(pane, h, pause, lambda: _session_changed(got), _recorder(got), left)
     if status == "failed":
         return _refuse(why, f"{chat.CLEAR} を打てない（{detail}）")
     if status != "cleared":
         return _refuse(why, f"{chat.CLEAR} を打ったが、会話が空になったのを見られない")   # この待ち受けが続く（次の待ち受けが張られたかが分からない）
-    provision.mark(got["cwd"], got["root"], {**(marks or {"cleared": attrs["ask"]}), wakenames.CLEAR_TYPED: None}, gitx)
+    provision.mark(got["cwd"], got["root"], {**(marks or {"cleared": attrs["ask"]}), wakenames.TYPED: None}, gitx)
     return True
 
 
@@ -154,5 +159,7 @@ def compact_now(got, payload, attrs, h=term, pause=lambda: time.sleep(5), me=lam
         return reason
     focus = attrs.get(wakenames.COMPACT_FOCUS)
     why = keys.compact_talk(pane, h, pause, lambda: not gitx.worktree_attrs(got["cwd"]).get(wakenames.COMPACT),
-                            f"{chat.COMPACT} {focus}" if focus else chat.COMPACT, COMPACT_LOOKS if looks is None else looks)
+                            f"{chat.COMPACT} {focus}" if focus else chat.COMPACT, COMPACT_LOOKS if looks is None else looks, _recorder(got))
+    if why is None:   # 送られて効いた。compact では会話の id が替わらないので、控えを外す（残すと、後に人が同じ字を打てば機械の物と見る）
+        provision.mark(got["cwd"], got["root"], {wakenames.TYPED: None}, gitx)
     return why and f"{chat.COMPACT} を{why}"

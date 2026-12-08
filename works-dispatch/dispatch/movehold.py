@@ -89,8 +89,8 @@ def stay(dept, pane, ports, company, token, notes, where):
         print("\n".join(notes + [f"待つのをやめた: {where} の会話はもう動いている（{status}）"]))
         return 0
     box = chat.typed(ports.term.read(pane, 40, ansi=True))
-    if wakenames.own_clear(box, dept["attrs"]):
-        box = ""   # 待ち受けが打って残った /clear は、会話を止めれば一緒に消える
+    if wakenames.own_typed(box, dept["attrs"]):
+        box = ""   # 機械が打って残ったコマンド（wakenames.own_typed）は、会話を止めれば一緒に消える
     if box:
         now = ports.now()
         print("\n".join(notes + [f"待つ: {where} の窓 {pane} の入力フィールドに字（「{box[:20]}」）が在る（持ち主が打ちかけの字を消さない）"
