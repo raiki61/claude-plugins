@@ -113,24 +113,8 @@ def rest_here(a, ports, cwd):
     return 0
 
 
-def finish_here(a, ports, cwd):
-    """--done。畳む部署の会話が、結果報告してメインブランチに入れ終えたので片付けてよいと印す（属性 company.finished に場所の会話の id）。このターンの
-    終わりに待ち受け（wake_hook.py）が --retire を会話から切り離して走らせ、会話を止めて部屋を --clean と同じ決まりで片付ける。
-    断るのは、部署でない・窓口・always・会話の id が属性に無く、打った会話が部署の裏の会話とも確かめられない・結果報告していないタスクか順番待ちのタスクが在る・未コミットの変更か手元にしか無い
-    commit が在る・ブランチがメインブランチに入っていない（landed。マージ済みの PR に入った物も入ったとみなす）時（commit の無い部署は入っているとみなす）。前の --retire が
-    残した訳（company.retire-kept）は消す。人がその会話に打つと印が外れる。終了の値を返す。
-    この部署が頼んで返事の来ていないタスクが在る時も断る（結果報告の未解決の質問の担当者に書いたタスクは数えない。asked_open）。"""
-    attrs = ports.attrs(cwd)
-    if not attrs.get("role") or not attrs.get("name"):
-        print(f"止めた: {cwd} は部署でない（git の設定 company.role と company.name が無い）。終わりは畳む部署の場所で印す")
-        return 2
-    common, place = ports.git.common_dir(cwd), ports.git.git_dir(cwd)
-    if not common or not place or os.path.realpath(place) == os.path.realpath(common):
-        print("止めた: 窓口は畳まない。会話を空にしてよい区切りなら --rest で印す")
-        return 2
-    if attrs.get("lifecycle") == gitx.PERSISTENT:
-        print("止めた: always の部署は畳まない。会話を空にしてよい区切りなら --rest で印す")
-        return 2
+def _done_talk_id(attrs, ports):
+    """部署の会話の id。属性に無く、打った会話が部署の裏の会話とも確かめられなければ、止めた行を出して None。"""
     # 属性に会話の id（company.session）が無ければ、打ったこの会話が部署の裏の会話（短い id が company.job と同じ）のときだけ、この会話の
     # id で埋める（部署を立てた直後に会話のフックと書き込みがぶつかり、書かれなかった部署が在った。2026-10-20）。ほかの会話が部署の
     # 場所で打った id を書くと、部署の会話を見失う
@@ -139,7 +123,11 @@ def finish_here(a, ports, cwd):
     if not talk:
         print("止めた: 部署の属性に会話の id（company.session）が無く、打ったこの会話が部署の裏の会話（短い id が company.job と同じ）とも"
               "確かめられないので、機械が会話を止めて畳めない。部署の会話の中から打ち直す")
-        return 2
+    return talk
+
+
+def _done_refuse_open_work(attrs, common, place, cwd, ports):
+    """結果報告していないタスク・順番待ち・頼んで返事の来ていないタスク・未コミットの変更が在れば、止めた行を出して 2。無ければ None。"""
     ask = attrs.get("ask")
     if ask and attrs.get("delivered") != ask:
         print(f"止めた: 結果報告していないタスク（タスク番号 {ask}）が在る。終わりは、受けたタスクを結果報告で閉じてから印す")
@@ -158,12 +146,11 @@ def finish_here(a, ports, cwd):
     if not ports.is_clean(cwd):
         print("止めた: 未コミットの変更か、git に足していないファイルが在る（片付けると消える）。commit するか消してから印す")
         return 2
-    root = gitx.root_of(common)
-    try:
-        main = ports.git.default_branch(root)
-    except gitx.GitError as e:
-        print(f"止めた: ブランチがメインブランチに入っているかを読めない（{e}）")
-        return 1
+    return None
+
+
+def _done_refuse_unlanded(cwd, main, attrs, ports):
+    """手元にしか無い commit か、メインブランチに入っていないブランチが在れば、止めた行を出して 2。無ければ None。"""
     merged = landed(cwd, main, attrs, ports.git, ports.gh)
     if ports.unpushed(cwd, landed=lambda: merged):
         print("止めた: 手元にしか無い commit か stash が在る（片付けると消える）。メインブランチに入れてから印す")
@@ -182,6 +169,43 @@ def finish_here(a, ports, cwd):
                  "タスクを中止されて入れないなら、--done を打たずに、ブランチを origin に push して止まる（ブランチは origin に残り、"
                  "依頼元が --retire で畳む）"))
         return 2
+    return None
+
+
+def finish_here(a, ports, cwd):
+    """--done。畳む部署の会話が、結果報告してメインブランチに入れ終えたので片付けてよいと印す（属性 company.finished に場所の会話の id）。このターンの
+    終わりに待ち受け（wake_hook.py）が --retire を会話から切り離して走らせ、会話を止めて部屋を --clean と同じ決まりで片付ける。
+    断るのは、部署でない・窓口・always・会話の id が属性に無く、打った会話が部署の裏の会話とも確かめられない・結果報告していないタスクか順番待ちのタスクが在る・未コミットの変更か手元にしか無い
+    commit が在る・ブランチがメインブランチに入っていない（landed。マージ済みの PR に入った物も入ったとみなす）時（commit の無い部署は入っているとみなす）。前の --retire が
+    残した訳（company.retire-kept）は消す。人がその会話に打つと印が外れる。終了の値を返す。
+    この部署が頼んで返事の来ていないタスクが在る時も断る（結果報告の未解決の質問の担当者に書いたタスクは数えない。asked_open）。"""
+
+    attrs = ports.attrs(cwd)
+    if not attrs.get("role") or not attrs.get("name"):
+        print(f"止めた: {cwd} は部署でない（git の設定 company.role と company.name が無い）。終わりは畳む部署の場所で印す")
+        return 2
+    common, place = ports.git.common_dir(cwd), ports.git.git_dir(cwd)
+    if not common or not place or os.path.realpath(place) == os.path.realpath(common):
+        print("止めた: 窓口は畳まない。会話を空にしてよい区切りなら --rest で印す")
+        return 2
+    if attrs.get("lifecycle") == gitx.PERSISTENT:
+        print("止めた: always の部署は畳まない。会話を空にしてよい区切りなら --rest で印す")
+        return 2
+    talk = _done_talk_id(attrs, ports)
+    if not talk:
+        return 2
+    rc = _done_refuse_open_work(attrs, common, place, cwd, ports)
+    if rc:
+        return rc
+    root = gitx.root_of(common)
+    try:
+        main = ports.git.default_branch(root)
+    except gitx.GitError as e:
+        print(f"止めた: ブランチがメインブランチに入っているかを読めない（{e}）")
+        return 1
+    rc = _done_refuse_unlanded(cwd, main, attrs, ports)
+    if rc:
+        return rc
     try:
         provision.mark(cwd, root, {"session": talk, wake.FINISHED: talk, wake.RETIRE_KEPT: None}, ports.git)
     except (gitx.GitError, OSError) as e:

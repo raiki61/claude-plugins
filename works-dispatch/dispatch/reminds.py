@@ -28,32 +28,41 @@ def _resolve(tasks, short):
     return hits[0] if len(hits) == 1 else None, len(hits)
 
 
-def put(a, ports, cwd):
-    """--remind。終了の値を返す。"""
+def _text_and_on(a):
+    """--remind の文と --on の日時。(文, 日時か None)。形の誤りは止めた行を出して None を返す。"""
     text = " ".join((a.remind or "").split())
     if not text:
         print("止めた: 何を見るかを --remind に書く")
-        return 2
+        return None
     if a.on is None and not a.after:
         print("止めた: 見る日（--on <YYYY-MM-DD か YYYY-MM-DDTHH:MM>）か、閉じるのを待つタスク（--after <タスク番号>）を付ける。"
               "条件を文でしか書けない待ち（「次に X が起きたら」）は、見直す日を --on に付ける")
-        return 2
+        return None
     on = None
     if a.on is not None:
         on = remind.parse_on(a.on)
         if on is None:
             print(f"止めた: --on {a.on} を日時に読めない（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）")
-            return 2
+            return None
+    return text, on
+
+
+def _my_place(ports, cwd):
+    """受信箱の元の .git・会話の id・待ち受けの名前。(common, sid, name)。決まらなければ止めた行を出して None。"""
     common = ports.git.common_dir(cwd)
     if not common:
         print(f"止めた: {cwd} が git でないので、受信箱が決まらない（会社の部署か窓口の場所から打つ）")
-        return 2
+        return None
     sid = chat.session_of(ports.env)
     name = roster.place_name(cwd, sid, ports)
     if not name:
         print("止めた: 知らせを受けられるのは名前の有る部署か窓口の会話だけ（待ち受けはそこにだけ張られる）。部署か窓口の場所から打つ")
-        return 2
-    inbox = deliver.inbox_of(common)
+        return None
+    return common, sid, name
+
+
+def _after_ids(a, inbox, ports):
+    """--after で待つタスク番号を、ログの長い番号に解く。解けない・もう閉じているときは止めた行を出して None。"""
     after = []
     if a.after:
         _, rows = todo.inboxes_from([inbox], ports.git.common_dir)
@@ -62,11 +71,28 @@ def put(a, ports, cwd):
             got, n = _resolve(tasks, short)
             if got is None:
                 print(f"止めた: タスク番号 {short} がログに" + ("無い" if not n else f" {n} 件ある（長いタスク番号で渡す）"))
-                return 2
+                return None
             if tasks[got]["state"] in remind.CLOSED:
                 print(f"止めた: タスク番号 {got} はもう閉じている（{tasks[got]['label']}）。今見る")
-                return 2
+                return None
             after.append(got)
+    return after
+
+
+def put(a, ports, cwd):
+    """--remind。終了の値を返す。"""
+    got = _text_and_on(a)
+    if got is None:
+        return 2
+    text, on = got
+    place = _my_place(ports, cwd)
+    if place is None:
+        return 2
+    common, sid, name = place
+    inbox = deliver.inbox_of(common)
+    after = _after_ids(a, inbox, ports)
+    if after is None:
+        return 2
     # 会社の名前は待ち受けと同じ読み方で決める（wake_hook.plan。設定の置き場の会社の形も読む。違えば知らせが届かない）
     settings = os.path.dirname(config.path_of(ports.attrs(cwd).get("config"), ports.env))
     holder = wake.address(convos.inbox_company(inbox, settings, ports.git), name)

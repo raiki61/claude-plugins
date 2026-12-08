@@ -81,19 +81,63 @@ def path_of(path=None, env=os.environ):
     return _path(path or env.get(ENV) or DEFAULT_PATH)
 
 
+def _read_raw(path, missing_ok):
+    """設定のファイルを TOML の表として読む。無いとき missing_ok なら空の表、そうでなければ ConfigError。"""
+    try:
+        with open(path, "rb") as f:
+            return tomllib.load(f)
+    except FileNotFoundError:
+        if missing_ok:
+            return {}
+        raise ConfigError(f"設定のファイルが無い: {path}（python3 dispatch.py --init --repo OWNER/NAME --source <代表の clone> で下書きを作る）")
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"設定のファイルを TOML として読めない: {path}（{e}）")
+
+
+def _second_prompt(r, where, problems):
+    """repo の表 r の second_prompt_file の中身。無い・読めないときは空の文字列（読めない訳は problems に足す）。"""
+    pfile = r.get("second_prompt_file")
+    if pfile is not None and not (isinstance(pfile, str) and pfile):
+        problems.append(f"{where}: second_prompt_file が文字列で無い")
+    elif pfile:
+        try:
+            with open(_path(pfile), encoding="utf-8") as f:
+                return f.read()
+        except OSError as e:
+            problems.append(f"{where}: second_prompt_file を読めない: {_path(pfile)}（{e.strerror}）")
+    return ""
+
+
+def _repo(i, r, path, problems, notes):
+    """[[repos]] の i 番目の表 r から Repo。表で無ければ None（訳は problems に、知らない鍵の注記は notes に足す）。"""
+    where = f"repos[{i}]"
+    if not isinstance(r, dict):
+        problems.append(f"{where} が表で無い")
+        return None
+    name = _str(r, "repo", where, problems)
+    notes += _odd("repos", r, f"{path}: {where}（{name}）")
+    prompt = _second_prompt(r, where, problems)
+    source = _str(r, "source", where, problems)
+    copy = r.get("copy_files", [])
+    if not isinstance(copy, list) or not all(isinstance(c, str) for c in copy):
+        problems.append(f"{where}: copy_files が文字列の並びで無い")
+        copy = []
+    copy_from = r.get("copy_from")
+    if copy_from is not None and not isinstance(copy_from, str):
+        problems.append(f"{where}: copy_from が文字列で無い")
+        copy_from = None
+    gh_user = r.get("gh_user")
+    if gh_user is not None and not isinstance(gh_user, str):
+        problems.append(f"{where}: gh_user が文字列で無い")
+        gh_user = None
+    return Repo(name, prompt, _path(source) if source else None, tuple(copy),
+                _path(copy_from) if copy_from else None, gh_user or None)
+
+
 def load(path=None, env=os.environ, missing_ok=False):
     """missing_ok が真なら、設定のファイルが無いときに、何も書いていない設定（既定の値・アカウント 1 つ・repos 無し）を返す（部署の回）。"""
     path = path_of(path, env)
-    try:
-        with open(path, "rb") as f:
-            raw = tomllib.load(f)
-    except FileNotFoundError:
-        if missing_ok:
-            raw = {}
-        else:
-            raise ConfigError(f"設定のファイルが無い: {path}（python3 dispatch.py --init --repo OWNER/NAME --source <代表の clone> で下書きを作る）")
-    except tomllib.TOMLDecodeError as e:
-        raise ConfigError(f"設定のファイルを TOML として読めない: {path}（{e}）")
+    raw = _read_raw(path, missing_ok)
 
     notes = _odd("", raw, path)
     for i, a in enumerate(raw.get("accounts", [])):
@@ -106,37 +150,9 @@ def load(path=None, env=os.environ, missing_ok=False):
 
     repos = []
     for i, r in enumerate(raw.get("repos", [])):
-        where = f"repos[{i}]"
-        if not isinstance(r, dict):
-            problems.append(f"{where} が表で無い")
-            continue
-        name = _str(r, "repo", where, problems)
-        notes += _odd("repos", r, f"{path}: {where}（{name}）")
-        pfile = r.get("second_prompt_file")
-        prompt = ""
-        if pfile is not None and not (isinstance(pfile, str) and pfile):
-            problems.append(f"{where}: second_prompt_file が文字列で無い")
-        elif pfile:
-            try:
-                with open(_path(pfile), encoding="utf-8") as f:
-                    prompt = f.read()
-            except OSError as e:
-                problems.append(f"{where}: second_prompt_file を読めない: {_path(pfile)}（{e.strerror}）")
-        source = _str(r, "source", where, problems)
-        copy = r.get("copy_files", [])
-        if not isinstance(copy, list) or not all(isinstance(c, str) for c in copy):
-            problems.append(f"{where}: copy_files が文字列の並びで無い")
-            copy = []
-        copy_from = r.get("copy_from")
-        if copy_from is not None and not isinstance(copy_from, str):
-            problems.append(f"{where}: copy_from が文字列で無い")
-            copy_from = None
-        gh_user = r.get("gh_user")
-        if gh_user is not None and not isinstance(gh_user, str):
-            problems.append(f"{where}: gh_user が文字列で無い")
-            gh_user = None
-        repos.append(Repo(name, prompt, _path(source) if source else None, tuple(copy),
-                          _path(copy_from) if copy_from else None, gh_user or None))
+        repo = _repo(i, r, path, problems, notes)
+        if repo is not None:
+            repos.append(repo)
     if problems:
         raise ConfigError(f"設定の形が違う（{path}）: " + "／".join(problems))
     return Config(picked.limit_percent, picked.limits_dir, tuple(accounts), tuple(repos), tuple(notes), picked.early_percent,
