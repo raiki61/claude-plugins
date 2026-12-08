@@ -70,6 +70,50 @@ assert [str(p.relative_to(root)).replace("\\", "/") for p, _ in bad] == ["works/
 assert "COPIED_FROM" in bad[0][1] and root / "works/.shared/core/agents/r.md" not in gs.get("d/r.md", []), (gs, bad)
 print("SHARED_MARK_OK")
 PY
+# 写し（正本でない、印を持つファイル）は vendor/ の下に置く（docs/standards/shared-libraries.md の決まり 5）。外に在って一覧
+# OUTSIDE_VENDOR に無い写しと、一覧に在るのにもう外の写しでない（移した・消した）項目は赤で、works/ の下の写しと正本は見ない。
+# __init__.py の在る正本のフォルダは、写しを 1 つでも持つ写しのフォルダが印を持つ正本の全部を写していないと赤
+expect_output 0 "SHARED_PLACE_OK" "vendor/ の外の写しと古い一覧、パッケージの一部だけを写した写しのフォルダを赤にし、works/ の下の写しは見ない" \
+    "$PY_BIN" - "$ROOT/scripts/shared-copies.py" "$WORK/shared-place" <<'PY'
+import importlib.util, pathlib, sys
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8")
+spec = importlib.util.spec_from_file_location("shared_copies", sys.argv[1])
+sc = importlib.util.module_from_spec(spec); spec.loader.exec_module(sc)
+root = pathlib.Path(sys.argv[2]); root.mkdir(parents=True); sc.ROOT = root
+def put(name):
+    f = root / name; f.parent.mkdir(parents=True, exist_ok=True); f.write_text("x = 1\n"); return f
+def paths(*names):
+    return [root / n for n in names]
+def ng(lines):
+    return sorted(l.split(":")[0].replace("\\", "/") for l in lines)
+# 置き場: 外に在り一覧に無い写し（p/lib/stray.py）と、一覧に在るが vendor/ へ移した（p/vendor/moved.py）・消した（p/lib/gone.py）
+# 項目が赤。一覧に在る外の写し・vendor/ の下の写し・works/ の下の写し・正本は赤にならない
+sc.OUTSIDE_VENDOR = ("p/lib/listed.py", "p/vendor/moved.py", "p/lib/gone.py")
+gs = {"c/a.py": paths("c/a.py", "p/vendor/a.py", "p/lib/stray.py", "works/.shared/core/a.py"),
+      "c/listed.py": paths("c/listed.py", "p/lib/listed.py"),
+      "c/moved.py": paths("c/moved.py", "p/vendor/moved.py")}
+got = sc.place_problems(gs)
+assert ng(got) == ["NG p/lib/gone.py", "NG p/lib/stray.py", "NG p/vendor/moved.py"], got
+assert sum("一覧から消せ" in l for l in got) == 2 and "vendor/ へ移せ" in next(l for l in got if "stray" in l), got
+sc.OUTSIDE_VENDOR = ("p/lib/listed.py",)
+gs["c/a.py"] = paths("c/a.py", "p/vendor/a.py", "works/x/a.py")
+assert sc.place_problems(gs) == [], sc.place_problems(gs)
+# パッケージ: lib/pkg（__init__.py が在る）の印を持つ正本 a.py・b.py のうち、y/vendor/pkg が a.py だけを写していれば赤。
+# b.py の組は x/vendor/pkg の写しで 2 つ在り、組ごとの揃いの検査（check）は通ってしまう形。y にも b.py を写せば通る
+for n in ("lib/pkg/__init__.py", "lib/pkg/a.py", "lib/pkg/b.py", "solo/a.py", "solo/b.py"):
+    put(n)
+part = {"lib/pkg/a.py": paths("lib/pkg/a.py", "x/vendor/pkg/a.py", "y/vendor/pkg/a.py"),
+        "lib/pkg/b.py": paths("lib/pkg/b.py", "x/vendor/pkg/b.py")}
+got = sc.package_problems(part)
+assert ng(got) == ["NG y/vendor/pkg"] and "無い写し: b.py" in got[0], got
+part["lib/pkg/b.py"].append(root / "y/vendor/pkg/b.py")
+assert sc.package_problems(part) == [], sc.package_problems(part)
+# __init__.py の無い正本のフォルダ（solo/）は、一部だけを写しても赤にしない
+assert sc.package_problems({"solo/a.py": paths("solo/a.py", "z/vendor/a.py"), "solo/b.py": paths("solo/b.py", "w/vendor/b.py")}) == []
+print("SHARED_PLACE_OK")
+PY
 # **リポジトリの文の、IT の定着語でない言い方の件数が、ファイルごとに基準どおりであること。** 見る口は scripts/terms.py の 1 本
 # （基準は scripts/terms-baseline.json）。--land のゲート（会社の形 .claude/company.toml の [land] の check）でも回すが、main は
 # GitHub で保護しておらず、--land を通さずに手で push する道もある（docs/releasing.md）ので、main に入った後の CI でも同じ口で見る
