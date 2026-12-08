@@ -5,6 +5,9 @@
 # 省いたときの下限・選べないときの知らせに足す一言を決めて読むだけ。
 # shellcheck disable=SC2034  # 下で読む pick-python.sh が使う
 plugin=works-dispatch min=3.11 stopped=''
-case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
+# 同じ置き場は、読んでいるこのファイルの path から取る。Windows の Git Bash は \ 区切りの path で起動されることがあるので、
+# / と \ のどちらでも切る（区切りが無ければ今の場所から起動された）
+src=${BASH_SOURCE[0]:-$0}
+case $src in */* | *\\*) here=${src%[/\\]*} ;; *) here=. ;; esac
 # shellcheck source=pick-python.sh
 . "$here/pick-python.sh"
