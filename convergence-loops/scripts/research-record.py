@@ -190,33 +190,9 @@ def _check_claims(rec, path, gaps):
     if not (require_list(rec["claims"], f"{path}: 'claims'") or "claims" in gaps):
         fail(f"{path}: 'claims' が空")
     ids = set()
-    load_bearing_count = 0
     cluster_seen = {k: 0 for k in cluster_expect}
     for i, cl in enumerate(rec["claims"]):
-        require_dict(cl, f"{path}: claims[{i}]")
-        cid = require_str(cl, "id", f"{path}: claims[{i}]")
-        if cid in ids:
-            fail(f"{path}: 主張 id '{cid}' が重複（ラウンド間の突合に使うため一意）")
-        ids.add(cid)
-        require_str(cl, "claim", f"{path}: 主張 '{cid}'")
-        ckey = require_str(cl, "cluster", f"{path}: 主張 '{cid}'")
-        if ckey not in cluster_expect:
-            fail(f"{path}: 主張 '{cid}' のクラスタ '{ckey}' が clusters に無い")
-        cluster_seen[ckey] += 1
-        verdict = require_key(cl, "verdict", f"{path}: 主張 '{cid}'")
-        if verdict not in VERDICTS:
-            fail(f"{path}: 主張 '{cid}' の verdict が不正: {verdict!r}（{'/'.join(VERDICTS)}）")
-        for field in VERDICT_FIELDS[verdict].fields:
-            require_str(cl, field, f"{path}: 主張 '{cid}'（verdict={verdict}）")
-        for flag in ("load_bearing", "refuted"):
-            require_bool(cl, flag, f"{path}: 主張 '{cid}'")
-        if cl["load_bearing"]:
-            load_bearing_count += 1
-        if verdict != "unverifiable":
-            if "sources" not in cl:
-                fail(f"{path}: 主張 '{cid}' に 'sources' が無い——出典なしの判定は認めない")
-            if not is_str_list(cl["sources"]) or not cl["sources"]:
-                fail(f"{path}: 主張 '{cid}' の sources が空か文字列の配列でない: {cl['sources']!r}——出典なしの判定は認めない")
+        cluster_seen[_check_claim(cl, path, i, ids, cluster_expect)] += 1
 
     # 件数の照合。散文の「突合しろ」を機械の等式に置き換えたフィールド——ここが赤なら
     # 判定の欠落（無言の省略）が起きている。
@@ -226,7 +202,35 @@ def _check_claims(rec, path, gaps):
                 f"{path}: クラスタ '{key}' は claims_submitted={expect} だが"
                 f"判定は {cluster_seen[key]} 件——判定の欠落を「なし」と読むな"
             )
-    return ids, load_bearing_count
+    return ids, sum(1 for cl in rec["claims"] if cl["load_bearing"])
+
+
+def _check_claim(cl, path, i, ids, cluster_expect):
+    """主張 1 件: id が前の主張と重ならない・クラスタの実在・判定ごとに要るフィールド・印の bool・判定の出典。
+    id を `ids` に足し、主張のクラスタのキーを返す（_check_claims の一部）"""
+    require_dict(cl, f"{path}: claims[{i}]")
+    cid = require_str(cl, "id", f"{path}: claims[{i}]")
+    if cid in ids:
+        fail(f"{path}: 主張 id '{cid}' が重複（ラウンド間の突合に使うため一意）")
+    ids.add(cid)
+    where = f"{path}: 主張 '{cid}'"
+    require_str(cl, "claim", where)
+    ckey = require_str(cl, "cluster", where)
+    if ckey not in cluster_expect:
+        fail(f"{where} のクラスタ '{ckey}' が clusters に無い")
+    verdict = require_key(cl, "verdict", where)
+    if verdict not in VERDICTS:
+        fail(f"{where} の verdict が不正: {verdict!r}（{'/'.join(VERDICTS)}）")
+    for field in VERDICT_FIELDS[verdict].fields:
+        require_str(cl, field, f"{where}（verdict={verdict}）")
+    for flag in ("load_bearing", "refuted"):
+        require_bool(cl, flag, where)
+    if verdict != "unverifiable":
+        if "sources" not in cl:
+            fail(f"{where} に 'sources' が無い——出典なしの判定は認めない")
+        if not is_str_list(cl["sources"]) or not cl["sources"]:
+            fail(f"{where} の sources が空か文字列の配列でない: {cl['sources']!r}——出典なしの判定は認めない")
+    return ckey
 
 
 def _check_corrections(rec, path):

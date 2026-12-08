@@ -237,6 +237,19 @@ def require_fields(obj, fields, what, why, cond, numeric=()):
         elif not isinstance(v, (str, list)):
             fail(f"{what} の '{field}' は文か配列で書け: {v!r}（{why}）")
 
+def check_material(materials, name, path, statuses, why, numeric=()):
+    """素材 1 つの明示返答: 在ること・object であること・`status` が表 `statuses` に在ること・その状態で要るフィールド。
+    返答と状態を返す。review と firstread の素材の検査が共有する（以前は本ごとに同じ 8 行を写していた）。
+    `statuses` は状態の名前 → 要るフィールドを `fields` に持つ行の表、`why` は空のフィールドへの訳。"""
+    if name not in materials:
+        fail(f"{path}: 素材 '{name}' の返答が無い（明示返答は全素材に要る）")
+    m = require_dict(materials[name], f"{path}: 素材 '{name}' の返答")
+    status = require_key(m, "status", f"{path}: 素材 '{name}'")
+    if status not in statuses:
+        fail(f"{path}: 素材 '{name}' の status が不正: {status!r}（{'/'.join(statuses)}）")
+    require_fields(m, statuses[status].fields, f"{path}: 素材 '{name}'", why, f"status={status}", numeric)
+    return m, status
+
 def not_applicable(v):
     """「該当なし」の共通形。理由なしの該当なしは認めない。"""
     return (

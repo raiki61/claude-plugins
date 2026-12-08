@@ -3,7 +3,7 @@
 
 置くのは、検査を通った記録だけを読む物——阻害要因と帰属（`blockers`）・連続 2 ラウンドの会計（`round_accounting`）・
 持ち越しと scalar の一覧・履歴（`history`）・阻害要因と「聞く時」の印字（`print_blockers`。止める訳のキーを返す）。
-記録の不正（2）に倒すのは review_checks.py。値の表と述語は review_rules.py が正本で、ここは読むだけ。
+記録の不正（2）に倒すのは review_checks.py（1 周の形）と review_across.py（周をまたぐ突合）。値の表と述語は review_rules.py が正本で、ここは読むだけ。
 """
 from record_common import BLOCKERS_SHOWN, print_list
 from review_rules import (
@@ -181,7 +181,7 @@ def _skipped_pr_rows(rec):
 def carry_summary(rec):
     """持ち越しの一覧。機械は中身を見ないので、何ラウンド前の判定かを見せるだけ。"""
     out = []
-    # 表示名から域を復元しない（review_checks.validate_against と同じ理由）。名前の並びを域と一緒に持つ。
+    # 表示名から域を復元しない（review_across.validate_against と同じ理由）。名前の並びを域と一緒に持つ。
     for label, entries, names in (
         ("素材", rec["materials"], MATERIALS),
         ("俯瞰", rec["reviews"], REVIEWS),

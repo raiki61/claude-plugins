@@ -3,7 +3,7 @@
 
 置くのは、記録のフィールドが取れる値・値の性質（阻害要因になるか・持ち越せるか など）・問いの台帳の種類と状態と、
 それらの表だけを読んで答えを出す小さな述語（`targets`・`is_open`・`settled_state_errors` など）。記録を読む・落とす（exit 2）・
-阻害要因を数える（exit 1）・印字するのは、隣の review_checks.py と review_report.py と入口の review-record.py の仕事で、ここは持たない。
+阻害要因を数える（exit 1）・印字するのは、隣の review_checks.py・review_across.py・review_report.py と入口の review-record.py の仕事で、ここは持たない。
 
 表の行の組み立て（`_rows`）と表の組み立て（`_tables`）は import の時に走る。失敗は record_common.fail で記録の不正（2）に倒れる
 （理由は record_common.py の冒頭）。
@@ -170,7 +170,7 @@ def origin_not_awaiting(q, materials):
 
 # **状態は 2 軸である**——「決着したか」と「出どころの欠陥がまだ記録に開いて残っているか」。
 # 1 つの平坦な値に潰していたとき、**判断も処方も付いた問いを「保留」と書き続けるほか無かった**
-# （review_checks.stuck_unlisted が未決の記載を要求し、P3 は「見つけた周の記録は直していても判定どおり
+# （review_across.stuck_unlisted が未決の記載を要求し、P3 は「見つけた周の記録は直していても判定どおり
 # 書け」と要求するので、同じ周に必ず衝突する）。その結果 `held` が帰属に乗り、決着済みしか
 # 残らない周に「答え無しに進める仕事は無い——ここで止めて聞け」が偽で出て、最終報告の冒頭
 # （人が決めること）にも決着済みが並んだ。**2 軸目はフィールドにせず記録から判定する**——書き手の

@@ -29,8 +29,9 @@ convergence-loops/
 手順書のコマンドの行 ─→ comment-ratio.sh ─→ run-python.sh ─→ comment_ratio.py
 
 入口・部品                          import する先
-review-record.py                 → review_checks.py・review_report.py・record_common.py
+review-record.py                 → review_checks.py・review_across.py・review_report.py・record_common.py
 review_checks.py                 → review_rules.py・record_common.py
+review_across.py                 → review_rules.py・record_common.py
 review_report.py                 → review_rules.py・record_common.py
 review_rules.py                  → record_common.py
 research-record.py・doctor-record.py・firstread-record.py → record_common.py
@@ -41,10 +42,11 @@ comment_ratio.py                 → record_common.py（出力を UTF-8 にす�
 
 矢印は「呼ぶ・import する」の向き。向きは一方向（入口 → 処理 → 下回り）で、逆向きと循環は無い。`tach.toml` に同じ向きを書いてあり、Tach（import の向きを検査し、`depends_on` に無い向きと循環を赤にするツール）が CI と軽い検査で見る。
 
-- `record_common.py`（下回り）: 検証器 4 本（`review-record.py`・`research-record.py`・`doctor-record.py`・`firstread-record.py`）が共有する土台。終了の値の契約を守る関数（`run`・`fail`）・出力を UTF-8 にする関数・記録を読む関数・型を確かめる部品（フィールドが無いときと空のときを別の診断にする `require_key`・`require_str`・`require_int`・`require_bool`・`require_fields`）・阻害要因を上限つきで出して 1 で終わる関数（`exit_on_blockers`）と、`doctor-record.py` と `research-record.py`（doctor-loop・research-loop の検証器）が調べる記録が同じ形で持つ項目の検査（`check_thickness`・`check_gate`・`check_sampling`・`check_convergence`）。ほかを import しない
+- `record_common.py`（下回り）: 検証器 4 本（`review-record.py`・`research-record.py`・`doctor-record.py`・`firstread-record.py`）が共有する土台。終了の値の契約を守る関数（`run`・`fail`）・出力を UTF-8 にする関数・記録を読む関数・型を確かめる部品（フィールドが無いときと空のときを別の診断にする `require_key`・`require_str`・`require_int`・`require_bool`・`require_fields`）・review と firstread の素材の明示返答の検査（`check_material`）・阻害要因を上限つきで出して 1 で終わる関数（`exit_on_blockers`）と、`doctor-record.py` と `research-record.py`（doctor-loop・research-loop の検証器）が調べる記録が同じ形で持つ項目の検査（`check_thickness`・`check_gate`・`check_sampling`・`check_convergence`）。ほかを import しない
 - `review-record.py`（入口）: review-loop の検証器。引数を見て、部品の関数を順に呼び、`--json` の口を持つ。判定の中身は持たない（`main` は呼ぶ順だけ）
   - `review_rules.py`: 語彙の表の正本（素材・R1〜R4 の判定・問いの台帳〔人に聞く候補の一覧〕の種類と状態など）と、表だけで答えが出る小さな述語（`targets`・`is_open`・`settled_state_errors` など）。記録を読まず、印字しない
-  - `review_checks.py`: 記録の不正（2）に倒す検査。ディレクトリの読み込み・1 周の形・周をまたぐ突合・stuck（同じ [block] が 3 周続いた）の振り分けの漏れ
+  - `review_checks.py`: 記録の不正（2）に倒す検査のうち、1 周の記録だけで決まる物。ディレクトリの読み込み・1 周の形（素材・R1〜R4・units・問いの台帳）
+  - `review_across.py`: 記録の不正（2）に倒す検査のうち、前の周の記録が要る物。周をまたぐ突合（持ち越しの連鎖・defer 台帳・問いの台帳の連続性・出どころの実在）・stuck（同じ [block] が 3 周続いた）の振り分けの漏れ
   - `review_report.py`: 検査を通った記録から、阻害要因（1）の一覧と、帰属（その阻害要因が、前の周から持ち越した未決の問いの答え待ちか）・連続 2 ラウンドの会計・持ち越し・scalar（周ごとの規模の数値。追加行の数など）・全周の履歴・人に聞く時の文を組んで出す。止める訳のキーは戻り値で入口に返す
 - `research-record.py`・`doctor-record.py`・`firstread-record.py`（入口）: review 以外の 3 つ（research・doctor・firstread）のループの検証器。1 本の中に、表・`validate`（記録の形）・`blockers`（阻害要因）・`main` を、この順に持つ。`validate` はフィールドごとの検査（`_check_<フィールド>`）を呼ぶ順だけを持つ
 - `dep-names.py`（入口）: 手順書が名前で呼ぶ、別プラグイン pr-review-toolkit のエージェントとコマンドが、そのプラグインに今も在るかの照合
@@ -75,3 +77,11 @@ comment_ratio.py                 → record_common.py（出力を UTF-8 にす�
 - 振る舞いは変えていない。移した関数と表のコードは変えず、変えたのは import・関数の名前 2 つ（`_accounting` → `round_accounting`、`_print_blockers` → `print_blockers`）・止める訳の渡し方・関数の切れ目（`_check_*` などに分けた所と、入口の `main` から部品へ移した突合と印字）・関数の中の文字の定数を名前の付いた定数にした所（`NOTE_FRESH`）・`exit_on_blockers` への寄せと、docstring とコメントの中の指し先だけ。分ける前と後の検証器に、雛形とそれを 1 か所ずつ壊した記録（2,000 通りほど）を通して、標準出力・標準エラー・終了の値が全部同じことを確かめた（リポジトリの試験での突き合わせは、ローカルでは回さず main に入った後の CI が受け持つ）
 - `comment-ratio.sh` は 256 行のうち 200 行ほどが、ヒアドキュメントに埋め込んだ Python だった。埋め込みのままでは、Python のファイル（`.py`）だけを見る検査（Tach・ルートの tests/ の名前表の写しの検査・`tests/value-rules.py`・起動の口の encoding の検査）に載らず、直す人もシェルと Python を同じファイルで読み分けていたので、`comment_ratio.py` に出した。起動の形は `python - <<PY`（標準入力）から `python comment_ratio.py`（ファイル）に変わり、Python の import の探し先の頭が、測る対象のリポジトリ（今のフォルダ）から `scripts/` に替わった。測る対象のリポジトリに `json.py` のような標準ライブラリと同じ名前のファイルが在っても、それを読み込まなくなる（前は読み込みえた）。出力と終了の値は、このリポジトリの差分で前と同じことを確かめた
 - 使われていなかった表 SILENT_STATUS・OBSERVED_STATUS（表を読んでいたのは旧プラグイン graphloops の rules だけで、それが 2026-12-06 に消え、読む者が無くなった）を消した
+
+## 複雑さと重なりを減らした経緯（2026-12-08、works-dispatch のタスク 08d24d）
+
+- 業務改革の照合（ルートの `docs/reform/code-dirt.py`）で、複雑さの規則（ruff の C901。分岐の数が 10 を超える関数）に 5 本（`review_checks.py` の `_check_question_origin`・`_check_units`、`research-record.py` の `_check_claims`、`doctor-record.py` の `_check_nodes`、`firstread-record.py` の `blockers`）と、重なったコード 1 組（review と firstread の素材の検査の 8 行）が出ていた
+- 複雑な関数は、1 件ずつの検査（`_check_node`・`_check_claim`・`_check_unit_key` など）と、まとめて数える所に分けた。`_check_question_origin` は、問いの種類の域（unit・material・review・none）ごとの検査を名前の付いた関数にし、域 → 関数の表 `_ORIGIN_CHECKS` から引く。表に無い域は前と同じく落ちる。`blockers` は、この周の記録だけで決まる物と前の周との突合で決まる物に分けた。doctor の採用候補の判定（推奨・条件付き）は 2 か所に写していたので、表 `ADOPTABLE` に寄せた
+- 重なりは決まり 7 のとおり `record_common.check_material` に寄せた
+- 分けた後の `review_checks.py` が 500 行を超えたので、周をまたぐ突合と stuck の振り分けの漏れを `review_across.py` に出した。線は「1 周の記録だけで決まるか、前の周が要るか」
+- 振る舞いは変えていない。どの検査が先に落ちるかの順と、診断の文は前のまま

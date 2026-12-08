@@ -55,6 +55,8 @@ VERDICT_FIELDS = {
     "split_verdict": ("reason",),
     "unverified": (),
 }
+# 採用候補になる判定（採用一覧に載り、一撃に選べる）
+ADOPTABLE = ("recommended", "conditional")
 CONFIDENCES = ("certain", "likely", "hypothesis")
 WEIGHTS = ("mechanical_small", "behavior_medium", "library", "architecture")
 ESCALATION_WEIGHTS = ("library", "architecture")  # 増し掛け（独立 3 票）の対象
@@ -124,41 +126,45 @@ def _check_nodes(rec, path):
     キーの集合・増し掛けの対象の数・採用候補の数を返す（一撃・消化の三分類・抜き取り・process の検査が読む）"""
     require_list(rec["nodes"], f"{path}: 'nodes'")
     keys = set()
-    escalation_targets = 0
-    adoptable = 0
     for i, n in enumerate(rec["nodes"]):
-        require_dict(n, f"{path}: nodes[{i}]")
-        key = require_str(n, "key", f"{path}: nodes[{i}]")
-        if key in keys:
-            fail(f"{path}: ノードのキー '{key}' が重複（安定キーは突合に使うため一意）")
-        keys.add(key)
-        require_int(n, "height", f"{path}: ノード '{key}'", 1)
-        if n["height"] > 4:
-            fail(f"{path}: ノード '{key}' の height が 4 を超えている（高さは固定 4 段）")
-        verdict = require_key(n, "verdict", f"{path}: ノード '{key}'")
-        if verdict not in NODE_VERDICTS:
-            fail(f"{path}: ノード '{key}' の verdict が不正: {verdict!r}")
-        for field in VERDICT_FIELDS[verdict]:
-            require_str(n, field, f"{path}: ノード '{key}'（verdict={verdict}）")
-        if require_key(n, "confidence", f"{path}: ノード '{key}'") not in CONFIDENCES:
-            fail(f"{path}: ノード '{key}' の confidence が不正: {n['confidence']!r}（{choices(CONFIDENCES)}）")
-        require_str(n, "evidence", f"{path}: ノード '{key}'")
-        # 重さは scout が付けるフィールド。prospector 生成の親は null でよい（増し掛けの対象外）。
-        w = n.get("weight")
-        if w is not None and w not in WEIGHTS:
-            fail(f"{path}: ノード '{key}' の weight が不正: {w!r}")
-        if w in ESCALATION_WEIGHTS:
-            escalation_targets += 1
-        if verdict in ("recommended", "conditional"):
-            adoptable += 1
-            # 採用一覧に載るノードは検証計画と固定化案を欠かせない（「検証済み」は名乗れない）。
-            require_str(n, "verification_plan", f"{path}: ノード '{key}'")
-            require_str(n, "fixation", f"{path}: ノード '{key}'")
+        _check_node(n, path, i, keys)
     for n in rec["nodes"]:
         parent = n.get("parent")
         if parent is not None and parent not in keys:
             fail(f"{path}: ノード '{n['key']}' の parent '{parent}' が nodes に無い")
+    escalation_targets = sum(n.get("weight") in ESCALATION_WEIGHTS for n in rec["nodes"])
+    adoptable = sum(n["verdict"] in ADOPTABLE for n in rec["nodes"])
     return keys, escalation_targets, adoptable
+
+
+def _check_node(n, path, i, keys):
+    """ノード 1 件: キーが前のノードと重ならない・高さ・判定ごとに要るフィールド・確度・根拠・重さ・採用候補の
+    検証計画と固定化案。キーを `keys` に足す（_check_nodes の一部）"""
+    require_dict(n, f"{path}: nodes[{i}]")
+    key = require_str(n, "key", f"{path}: nodes[{i}]")
+    if key in keys:
+        fail(f"{path}: ノードのキー '{key}' が重複（安定キーは突合に使うため一意）")
+    keys.add(key)
+    where = f"{path}: ノード '{key}'"
+    require_int(n, "height", where, 1)
+    if n["height"] > 4:
+        fail(f"{where} の height が 4 を超えている（高さは固定 4 段）")
+    verdict = require_key(n, "verdict", where)
+    if verdict not in NODE_VERDICTS:
+        fail(f"{where} の verdict が不正: {verdict!r}")
+    for field in VERDICT_FIELDS[verdict]:
+        require_str(n, field, f"{where}（verdict={verdict}）")
+    if require_key(n, "confidence", where) not in CONFIDENCES:
+        fail(f"{where} の confidence が不正: {n['confidence']!r}（{choices(CONFIDENCES)}）")
+    require_str(n, "evidence", where)
+    # 重さは scout が付けるフィールド。prospector 生成の親は null でよい（増し掛けの対象外）。
+    w = n.get("weight")
+    if w is not None and w not in WEIGHTS:
+        fail(f"{where} の weight が不正: {w!r}")
+    if verdict in ADOPTABLE:
+        # 採用一覧に載るノードは検証計画と固定化案を欠かせない（「検証済み」は名乗れない）。
+        require_str(n, "verification_plan", where)
+        require_str(n, "fixation", where)
 
 
 def _check_oneshot(rec, path, keys):
@@ -171,7 +177,7 @@ def _check_oneshot(rec, path, keys):
         if okey not in keys:
             fail(f"{path}: oneshot のノード '{okey}' が nodes に無い")
         target = next(n for n in rec["nodes"] if n["key"] == okey)
-        if target["verdict"] not in ("recommended", "conditional"):
+        if target["verdict"] not in ADOPTABLE:
             fail(f"{path}: 一撃に選べるのは推奨・条件付きのノードだけ（'{okey}' は {target['verdict']}）")
         require_int(one, "descendants", f"{path}: oneshot")
         require_int(one, "descendants_with_unverifiable", f"{path}: oneshot")

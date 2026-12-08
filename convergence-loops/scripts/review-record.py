@@ -91,9 +91,10 @@ from record_common import fail, run, utf8_output  # noqa: E402
 # 後ろに置くと、cp932 などのコンソールでその診断が書けずに exit 1 に化ける（理由は record_common.utf8_output）
 utf8_output()
 
-# 中身は 3 つのモジュールに分けてある（分け方と理由は convergence-loops/docs/structure.md）: 語彙の表と述語（review_rules）・
-# 記録の不正（2）に倒す検査（review_checks）・阻害要因（1）と履歴の出力（review_report）。このファイルは入口と順番だけを持つ。
-from review_checks import check_across_rounds, load_dir, require_stuck_listed  # noqa: E402
+# 中身は 4 つのモジュールに分けてある（分け方と理由は convergence-loops/docs/structure.md）: 語彙の表と述語（review_rules）・
+# 記録の不正（2）に倒す検査（1 周の形は review_checks、周をまたぐ突合は review_across）・阻害要因（1）と履歴の出力（review_report）。このファイルは入口と順番だけを持つ。
+from review_across import check_across_rounds, require_stuck_listed  # noqa: E402
+from review_checks import load_dir  # noqa: E402
 from review_report import (  # noqa: E402
     blockers, past_block_keys, print_blockers, print_context, print_gone_keys, print_open_questions, round_accounting,
 )
