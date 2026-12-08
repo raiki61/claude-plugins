@@ -263,7 +263,7 @@ def move_due(got, payload, attrs, key_of=roleshape.launch_key, judge_of=None, li
     今のアカウントのまま起動し直す名指し（company.move-to が今のアカウント）は、ここでは扱わない（区切りまで待つ。restart_due）。"""
     judge_of = judge_of or wake_move.judge
     light_of = light_of or wake_move.light
-    if chat.event(payload) != "Stop" or attrs.get(wakenames.FINISHED) or not restartable(got, payload, attrs):
+    if chat.event(payload) != "Stop" or attrs.get(wakenames.FINISHED):
         return None
     try:
         got_, cheap = judge_of(got, attrs, True), wake_move.boundary(attrs)
@@ -271,7 +271,8 @@ def move_due(got, payload, attrs, key_of=roleshape.launch_key, judge_of=None, li
             cheap = light_of(payload, attrs)
             if not cheap:
                 got_ = judge_of(got, attrs, False)
-        if not (got_ and got_["to"] and got_["to"] != attrs.get("account")):
+        # 起動し直せる形か（git を読む）は、移す先が決まってから見る（1 つのアカウントで使う人には、ターンの終わりごとに git も読まない）
+        if not (got_ and got_["to"] and got_["to"] != attrs.get("account")) or not restartable(got, payload, attrs):
             return None
         key = key_of(got["cwd"], attrs)
     except Exception:  # 設定・控え・会社の形を読めなければ移さない（タスクと知らせは今の会話で受ける）
