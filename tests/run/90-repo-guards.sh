@@ -91,11 +91,14 @@ def ng(lines):
 # 置き場: 外に在り一覧に無い写し（p/lib/stray.py）と、一覧に在るが vendor/ へ移した（p/vendor/moved.py）・消した（p/lib/gone.py）
 # 項目が赤。一覧に在る外の写し・vendor/ の下の写し・works/ の下の写し・正本は赤にならない
 sc.OUTSIDE_VENDOR = ("p/lib/listed.py", "p/vendor/moved.py", "p/lib/gone.py")
-gs = {"c/a.py": paths("c/a.py", "p/vendor/a.py", "p/lib/stray.py", "works/.shared/core/a.py"),
+# 似た名前のフォルダ（p/vendored/）と、頭が works で始まるだけの別のフォルダ（works-dispatch/）の写しも外の写しとして赤
+gs = {"c/a.py": paths("c/a.py", "p/vendor/a.py", "p/lib/stray.py", "works/.shared/core/a.py", "p/vendored/a.py",
+                      "works-dispatch/lib/a.py"),
       "c/listed.py": paths("c/listed.py", "p/lib/listed.py"),
       "c/moved.py": paths("c/moved.py", "p/vendor/moved.py")}
 got = sc.place_problems(gs)
-assert ng(got) == ["NG p/lib/gone.py", "NG p/lib/stray.py", "NG p/vendor/moved.py"], got
+assert ng(got) == ["NG p/lib/gone.py", "NG p/lib/stray.py", "NG p/vendor/moved.py", "NG p/vendored/a.py",
+                  "NG works-dispatch/lib/a.py"], got
 assert sum("一覧から消せ" in l for l in got) == 2 and "vendor/ へ移せ" in next(l for l in got if "stray" in l), got
 sc.OUTSIDE_VENDOR = ("p/lib/listed.py",)
 gs["c/a.py"] = paths("c/a.py", "p/vendor/a.py", "works/x/a.py")
