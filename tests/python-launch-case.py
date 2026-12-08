@@ -116,45 +116,52 @@ def tree():
     return 0
 
 
+ARM_LAUNCHES = [
+    'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/x.py"',
+    '"command": "python3 \\"${CLAUDE_PLUGIN_ROOT}/hooks/x.py\\""',
+    "`python3 -I x.py`",
+    "python x.py --out",
+    "python3.12 -c 'print(1)'",
+    "a && python3 scripts/x.py",
+    'PY=$(command -v python3 || command -v python)',
+    "command -v python3 >/dev/null",
+    'which python3',
+    'type -p "python3"',
+    '"args": ["python3", "x.py"]',
+    "python3 ~/x.py",
+    "python3 @args",
+    "python3 scripts/tool",
+]
+ARM_FINE = [
+    'bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/x.py"',
+    '"command": "bash \\"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\\" --once \\"${CLAUDE_PLUGIN_ROOT}/hooks/x.py\\""',
+    "`python3` に替えて打たない",
+    "python や MCP のツールで書いても",
+    "言語名の枠（```python 等）",
+    "/usr/bin/python3 -c 1",
+    "my_python3 x.py",
+    "Python 3.12 以上",
+    "`python3` か `python` を打つ",
+    '"python3" という名前',
+]
+
+
 def arms():
     with tempfile.TemporaryDirectory() as tmp:
         return _arms(pathlib.Path(tmp))
 
 
 def _arms(d):
-    bare = [
-        'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/x.py"',
-        '"command": "python3 \\"${CLAUDE_PLUGIN_ROOT}/hooks/x.py\\""',
-        "`python3 -I x.py`",
-        "python x.py --out",
-        "python3.12 -c 'print(1)'",
-        "a && python3 scripts/x.py",
-        'PY=$(command -v python3 || command -v python)',
-        "command -v python3 >/dev/null",
-        'which python3',
-        'type -p "python3"',
-        '"args": ["python3", "x.py"]',
-        "python3 ~/x.py",
-        "python3 @args",
-        "python3 scripts/tool",
-    ]
-    fine = [
-        'bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/x.py"',
-        '"command": "bash \\"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\\" --once \\"${CLAUDE_PLUGIN_ROOT}/hooks/x.py\\""',
-        "`python3` に替えて打たない",
-        "python や MCP のツールで書いても",
-        "言語名の枠（```python 等）",
-        "/usr/bin/python3 -c 1",
-        "my_python3 x.py",
-        "Python 3.12 以上",
-        "`python3` か `python` を打つ",
-        '"python3" という名前',
-    ]
-    for s in bare:
+    for s in ARM_LAUNCHES:
         assert hits(s), f"素の起動を落とさない: {s}"
-    for s in fine:
+    for s in ARM_FINE:
         assert not hits(s), f"起動でない行を落とす: {s}"
+    _scan_arms(d)
+    print("PYTHON_LAUNCH_ARMS_OK")
+    return 0
 
+
+def _scan_arms(d):
     # 走査と外す一覧: hooks.json・skills の下の深い .md・commands の下の .md を見て、外した行は通し、当たらなくなった字は消させる
     r = d / "repo"
     files = {
@@ -189,8 +196,6 @@ def _arms(d):
     (empty / ".claude-plugin").mkdir(parents=True)
     (empty / ".claude-plugin" / "marketplace.json").write_text(json.dumps({"plugins": []}), encoding="utf-8")
     assert scan(empty, {})[1] == [EMPTY_SCAN], "空回りを落とさない"
-    print("PYTHON_LAUNCH_ARMS_OK")
-    return 0
 
 
 if __name__ == "__main__":

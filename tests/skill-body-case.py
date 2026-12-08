@@ -181,6 +181,57 @@ def tree():
     return 0
 
 
+HEAD = "---\ndescription: 何をするか\n---\n"
+SK = "skills/x/SKILL.md"
+LONG_OK = "# 題\n\n- 一 — 添え書き\n- [`--二`](#--二)\n\n" + "## 一\n" + "a\n" * 60 + "## `--二`\n" + "b\n" * 60
+# (why, 期待する決まりの名前の list, {ルートからの相対パス: 中身}[, kind])。この順に見る
+ARM_ROWS = [
+    ("素の本文", [], {SK: HEAD + "本文\n"}),
+    ("頭の YAML は行数に数えない", [], {SK: "---\ndescription: |\n" + "  あ\n" * BODY_LINES_LIMIT + "---\n本文\n"}),
+    ("字数は見ない", [], {SK: HEAD + "あ" * 6000}),
+    ("499 行", [], {SK: HEAD + "a\n" * (BODY_LINES_LIMIT - 1)}),
+    ("500 行", ["長さ"], {SK: HEAD + "a\n" * BODY_LINES_LIMIT}),
+    ("頭の YAML の無いコマンドも本文を測る", ["長さ"], {"commands/c.md": "a\n" * BODY_LINES_LIMIT}, "command"),
+    ("在る先", [], {SK: HEAD + "[手順](references/a.md#セクション) と [別名][r]\n\n[r]: <references/b c.md>\n",
+                   "skills/x/references/a.md": "a\n", "skills/x/references/b c.md": "b\n"}),
+    ("%20 の先", [], {SK: HEAD + "[b](references/b%20c.md)\n", "skills/x/references/b c.md": "b\n"}),
+    ("無い先", ["無い先"], {SK: HEAD + "[手順](references/none.md)\n"}),
+    ("参照の形の無い先", ["無い先"], {SK: HEAD + "[r]: references/none.md\n"}),
+    ("画像の無い先", ["無い先"], {SK: HEAD + "![図](fig.svg)\n"}),
+    ("プラグインの中の別の所", [], {SK: HEAD + "[r](../../README.md)\n", "README.md": "r\n"}),
+    ("コマンドから隣のコマンド", [], {"commands/c.md": HEAD + "[d](d.md)\n", "commands/d.md": "d\n"}, "command"),
+    ("ルートの外", ["ルートの外"], {SK: HEAD + "[r](../../../outside.md)\n"}),
+    ("URL・ページの中・絶対パス・変数は見ない", [],
+     {SK: HEAD + "[a](https://x.example/a.md) [b](#セクション) [c](/abs.md) [d](mailto:a@b) [e](${CLAUDE_SKILL_DIR}/x.md)\n"}),
+    ("コードの中のリンクの形は見ない", [],
+     {SK: HEAD + "`[#番号](URL)` の形\n```\n[a](none.md)\n```\n~~~~\n[b](none.md)\n```\n~~~~\n"}),
+    ("閉じの無い塊の後ろは見ない", [], {SK: HEAD + "```\n[a](none.md)\n"}),
+    ("閉じた塊の後ろは見る", ["無い先", "無い先"],
+     {SK: HEAD + "```sh\n[a](none.md)\n```\n[b](none.md)\n- 項\n    ~~~\n    [c](none.md)\n    ~~~\n[d](none.md)\n"}),
+    ("短い列と字の続く列では閉じない", [],
+     {SK: HEAD + "~~~~\n~~~\n[a](none.md)\n~~~~~\n````\n```\n[b](none.md)\n````\n```\n```x\n[c](none.md)\n```\n"}),
+    ("目次のある長い別ファイル", [], {SK: HEAD + "[r](references/r.md)\n", "skills/x/references/r.md": LONG_OK}),
+    ("100 行ちょうどは目次が要らない", [], {SK: HEAD, "skills/x/references/r.md": "a\n" * TOC_OVER}),
+    ("目次の無い長い別ファイル", ["目次"], {SK: HEAD, "skills/x/references/r.md": "## 一\n" + "a\n" * 120}),
+    ("見出しの欠けた目次", ["目次"],
+     {SK: HEAD, "skills/x/references/r.md": "- 一\n\n## 一\n" + "a\n" * 60 + "## 二\n" + "b\n" * 60}),
+    ("目次が頭の 20 行目", [], {SK: HEAD, "skills/x/references/r.md": "a\n" * (TOC_HEAD - 1) + "- 一\n## 一\n" + "a\n" * 100}),
+    ("目次が頭の 21 行目", ["目次"], {SK: HEAD, "skills/x/references/r.md": "a\n" * TOC_HEAD + "- 一\n## 一\n" + "a\n" * 100}),
+    ("見出しを含むだけの項は目次でない", ["目次"],
+     {SK: HEAD, "skills/x/references/r.md": "- 手順一覧\n## 手順\n" + "a\n" * 120}),
+    ("頭の YAML の中の箇条書きは目次でない", ["目次"],
+     {SK: HEAD, "skills/x/references/r.md": "---\ntags:\n- 一\n---\n## 一\n" + "a\n" * 120}),
+    ("塊の後ろの見出しも目次に要る", ["目次"],
+     {SK: HEAD, "skills/x/references/r.md": "- 一\n## 一\n```\n## 例\n```\n## 二\n" + "a\n" * 120}),
+    ("見出しの無い長い別ファイル", ["目次"], {SK: HEAD, "skills/x/references/r.md": "a\n" * 120}),
+    ("コードの中の ## は見出しでない", [],
+     {SK: HEAD, "skills/x/references/r.md": "- 一\n## 一\n```\n## 例\n```\n" + "a\n" * 120}),
+    ("スクリプトは目次を見ない", [], {SK: HEAD, "skills/x/scripts/s.py": "a = 1\n" * 200}),
+    ("コマンドはフォルダを持たないので目次を見ない", [],
+     {"commands/c.md": HEAD, "commands/r.md": "a\n" * 200}, "command"),
+]
+
+
 def arms():
     with tempfile.TemporaryDirectory() as tmp:
         return _arms(pathlib.Path(tmp))
@@ -200,58 +251,20 @@ def _arms(d):
         got = probe(files, kind)
         assert got == want, f"{why}: {want} のはずが {got}"
 
-    head = "---\ndescription: 何をするか\n---\n"
-    sk = "skills/x/SKILL.md"
-    must("素の本文", [], {sk: head + "本文\n"})
-    must("頭の YAML は行数に数えない", [], {sk: "---\ndescription: |\n" + "  あ\n" * BODY_LINES_LIMIT + "---\n本文\n"})
-    must("字数は見ない", [], {sk: head + "あ" * 6000})
-    must("499 行", [], {sk: head + "a\n" * (BODY_LINES_LIMIT - 1)})
-    must("500 行", ["長さ"], {sk: head + "a\n" * BODY_LINES_LIMIT})
-    must("頭の YAML の無いコマンドも本文を測る", ["長さ"], {"commands/c.md": "a\n" * BODY_LINES_LIMIT}, kind="command")
-    must("在る先", [], {sk: head + "[手順](references/a.md#セクション) と [別名][r]\n\n[r]: <references/b c.md>\n",
-                       "skills/x/references/a.md": "a\n", "skills/x/references/b c.md": "b\n"})
-    must("%20 の先", [], {sk: head + "[b](references/b%20c.md)\n", "skills/x/references/b c.md": "b\n"})
-    must("無い先", ["無い先"], {sk: head + "[手順](references/none.md)\n"})
-    must("参照の形の無い先", ["無い先"], {sk: head + "[r]: references/none.md\n"})
-    must("画像の無い先", ["無い先"], {sk: head + "![図](fig.svg)\n"})
-    must("プラグインの中の別の所", [], {sk: head + "[r](../../README.md)\n", "README.md": "r\n"})
-    must("コマンドから隣のコマンド", [], {"commands/c.md": head + "[d](d.md)\n", "commands/d.md": "d\n"}, kind="command")
-    must("ルートの外", ["ルートの外"], {sk: head + "[r](../../../outside.md)\n"})
-    must("URL・ページの中・絶対パス・変数は見ない", [],
-         {sk: head + "[a](https://x.example/a.md) [b](#セクション) [c](/abs.md) [d](mailto:a@b) [e](${CLAUDE_SKILL_DIR}/x.md)\n"})
-    must("コードの中のリンクの形は見ない", [],
-         {sk: head + "`[#番号](URL)` の形\n```\n[a](none.md)\n```\n~~~~\n[b](none.md)\n```\n~~~~\n"})
-    must("閉じの無い塊の後ろは見ない", [], {sk: head + "```\n[a](none.md)\n"})
-    must("閉じた塊の後ろは見る", ["無い先", "無い先"],
-         {sk: head + "```sh\n[a](none.md)\n```\n[b](none.md)\n- 項\n    ~~~\n    [c](none.md)\n    ~~~\n[d](none.md)\n"})
-    must("短い列と字の続く列では閉じない", [],
-         {sk: head + "~~~~\n~~~\n[a](none.md)\n~~~~~\n````\n```\n[b](none.md)\n````\n```\n```x\n[c](none.md)\n```\n"})
-    long_ok = "# 題\n\n- 一 — 添え書き\n- [`--二`](#--二)\n\n" + "## 一\n" + "a\n" * 60 + "## `--二`\n" + "b\n" * 60
-    must("目次のある長い別ファイル", [], {sk: head + "[r](references/r.md)\n", "skills/x/references/r.md": long_ok})
-    must("100 行ちょうどは目次が要らない", [], {sk: head, "skills/x/references/r.md": "a\n" * TOC_OVER})
-    must("目次の無い長い別ファイル", ["目次"], {sk: head, "skills/x/references/r.md": "## 一\n" + "a\n" * 120})
-    must("見出しの欠けた目次", ["目次"],
-         {sk: head, "skills/x/references/r.md": "- 一\n\n## 一\n" + "a\n" * 60 + "## 二\n" + "b\n" * 60})
-    must("目次が頭の 20 行目", [], {sk: head, "skills/x/references/r.md": "a\n" * (TOC_HEAD - 1) + "- 一\n## 一\n" + "a\n" * 100})
-    must("目次が頭の 21 行目", ["目次"], {sk: head, "skills/x/references/r.md": "a\n" * TOC_HEAD + "- 一\n## 一\n" + "a\n" * 100})
-    must("見出しを含むだけの項は目次でない", ["目次"],
-         {sk: head, "skills/x/references/r.md": "- 手順一覧\n## 手順\n" + "a\n" * 120})
-    must("頭の YAML の中の箇条書きは目次でない", ["目次"],
-         {sk: head, "skills/x/references/r.md": "---\ntags:\n- 一\n---\n## 一\n" + "a\n" * 120})
-    must("塊の後ろの見出しも目次に要る", ["目次"],
-         {sk: head, "skills/x/references/r.md": "- 一\n## 一\n```\n## 例\n```\n## 二\n" + "a\n" * 120})
-    must("見出しの無い長い別ファイル", ["目次"], {sk: head, "skills/x/references/r.md": "a\n" * 120})
-    must("コードの中の ## は見出しでない", [],
-         {sk: head, "skills/x/references/r.md": "- 一\n## 一\n```\n## 例\n```\n" + "a\n" * 120})
-    must("スクリプトは目次を見ない", [], {sk: head, "skills/x/scripts/s.py": "a = 1\n" * 200})
-    must("コマンドはフォルダを持たないので目次を見ない", [],
-         {"commands/c.md": head, "commands/r.md": "a\n" * 200}, kind="command")
+    for row in ARM_ROWS:
+        must(*row)
+    _scan_arms(d)
+    print("SKILL_BODY_ARMS_OK")
+    return 0
 
+
+def _scan_arms(d):
+    """走査と外す一覧の検査。"""
     # 走査と外す一覧: 外した決まりは通し、満たした物・無い物は消させる。外していない決まりは落とす
     r = d / "repo"
-    for p, files in (("a", {"skills/x/SKILL.md": head + "a\n" * BODY_LINES_LIMIT,
-                            "commands/c.md": head + "本文\n", "commands/sub/n.md": head + "[n](none.md)\n"}),
-                     ("moved", {"skills/y/SKILL.md": head + "本文\n"}), ("moved2", {"commands/z.md": head + "本文\n"})):
+    for p, files in (("a", {"skills/x/SKILL.md": HEAD + "a\n" * BODY_LINES_LIMIT,
+                            "commands/c.md": HEAD + "本文\n", "commands/sub/n.md": HEAD + "[n](none.md)\n"}),
+                     ("moved", {"skills/y/SKILL.md": HEAD + "本文\n"}), ("moved2", {"commands/z.md": HEAD + "本文\n"})):
         for rel, body in files.items():
             (r / p / rel).parent.mkdir(parents=True, exist_ok=True)
             (r / p / rel).write_text(body, encoding="utf-8")
@@ -276,8 +289,6 @@ def _arms(d):
     (empty / ".claude-plugin").mkdir(parents=True)
     (empty / ".claude-plugin" / "marketplace.json").write_text(json.dumps({"plugins": []}), encoding="utf-8")
     assert scan(empty, {})[1] == ["スキルもコマンドも 1 つも見つからない（走査が空回りしている）"], "空回りを落とさない"
-    print("SKILL_BODY_ARMS_OK")
-    return 0
 
 
 if __name__ == "__main__":
