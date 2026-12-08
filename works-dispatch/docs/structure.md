@@ -279,7 +279,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 - 引数の表 `_parser`（`dispatch.py`）: 前は「分けるとどのコマンドがどの引数を持つかを 1 か所で見渡せない」として 206 行の例外にしていた。引数の並びごとの部品（`_parser_tasks`・`_parser_remind_goals`・`_parser_areas_land`・`_parser_reorg`・`_parser_api`）に分け、`_parser` が順に呼ぶ形にした。引数の定義と順と `--help` の出力は変えていない。
 - 複数アカウントの部品の写し `vendor/multi_account_lib/`: 前は正本 `multi-account/multi_account.py`（552 行。今は `libs/multi-account/`）を、ほかのリポジトリが 1 ファイルで写せるように例外にしていた。写して使うほかのリポジトリが無いと確かめ、2026-12-08（タスク 0b51a2）に責務ごとのモジュールに分けて、どのファイルも 500 行以下にした（`libs/multi-account/docs/design.md` の 3 の 1）。写し（印 `shared-copy:` が自分でない正本を名指すファイル）は、汚れの照合が正本で 1 回だけ数える（写しは `scripts/shared-copies.py` が正本と同じかを確かめ、直すのも正本だけ）。
-- Python を選ぶ入口 `hooks/run-python.sh`: 選び方の本体を `hooks/vendor/pick-python.sh` に出し、gates プラグインの `hooks/vendor/pick-python.sh` と同じ本文の写し（正本はリポジトリの `libs/pick-python/pick-python.sh`。印 `shared-copy: libs/pick-python/pick-python.sh`）にした。プラグインごとに違う物（名前・`--min` を省いたときの版・知らせに足す一言）は、各プラグインの `run-python.sh` が決めてから本体を読む。herdr のタブバーのために `limits_dir` へ写すときも、2 本を組で写す（`limits_tabbar.ENTRY_PARTS`）。
+- Python を選ぶ入口 `hooks/run-python.sh`: 選び方の本体を `hooks/vendor/pick-python.sh` に出し、gates プラグインの `hooks/vendor/pick-python.sh` と同じ本文の写し（正本はリポジトリの `libs/pick-python/pick-python.sh`。印 `shared-copy: libs/pick-python/pick-python.sh`）にした。プラグインごとに違う物（名前・`--min` を省いたときの版・知らせに足す一言・選べないときの終了の値 `missing_status`）は、各プラグインの `run-python.sh` が決めてから本体を読む。`missing_status` は省けば 1 で、works-dispatch は決めない（convergence-loops は 127 にする。`libs/pick-python/README.md`）。herdr のタブバーのために `limits_dir` へ写すときも、2 本を組で写す（`limits_tabbar.ENTRY_PARTS`）。
 
 ## この文書を新しく保つ
 
