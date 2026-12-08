@@ -20,7 +20,7 @@
 # - orders・landing・reorg・wake_hook: 会社と部署の一覧を読む部品を roster へ下ろし、結果報告（--deliver）を delivers へ、
 #   compact の区切り（--compact）を compacts へ、orders の上に分けた。
 # - nodes.accounts と wiring: 使用率の控えを読む read_limits を limits へ下ろした。
-# 残る関数の中の import（landplace → says・wake_hook → stops・orders → reorg・compacts → wake_compact・nodes.accounts → wiring・
+# 残る関数の中の import（landplace → says・wake_warm → stops・orders → reorg・compacts → wake_compact・nodes.accounts → wiring・
 # shape_hook → shapes・wiring）は起動を軽くするための物で、循環は作らない。
 #
 # 大きかった入口の 2 本は役目で分けた（決まり 5。タスク 431aaa）。入口のパスとコマンド（dispatch.py・Stop フックの orders.py stop）は替えない。

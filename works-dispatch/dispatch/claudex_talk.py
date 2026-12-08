@@ -1,5 +1,5 @@
 """アカウントの設定のフォルダの中の読み方。設定のフォルダの決め方と、そこにある会話の記録（transcript）の読み方を持つ。
-読むだけで、書かず、外のコマンドも起動しない。Claude Code を起動する・止める・消す・信頼の印を扱うのは claudex.py。
+読むだけで、書かず、外のコマンドも起動しない。Claude Code を起動する・止める・消す・扱うのは claudex.py、信頼の印は claudex_trust.py。
 """
 
 import calendar
@@ -7,7 +7,6 @@ import json
 import os
 import re
 import time
-
 
 
 PLUGINS_FILE = "installed_plugins.json"   # 設定のフォルダの plugins/ の下の、入れたプラグインの控え

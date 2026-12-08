@@ -4,7 +4,6 @@
 - 自分の番でなくなった PR の部署の窓を閉じる（step_back_departments）。
 - 返していない人のスレッドが残る部署の PR を、その部署に --ask で頼む（ask_departments）。
 - 結果報告して main に入ったのに終わりの印（--done）の無い畳む部署を片付ける（fold_departments・fold_company）。
-
 - 部署の窓が開いているのに会話が居ない場所を調べる（talk_away_places）。
 
 PR の会話を送った控え（dispatch-sent.json）の鍵（sent_key）・1 件の読み（sent_record。OPEN_ONLY の印も）と、場所の下の会話を選ぶ（sessions_at）は
