@@ -2,7 +2,7 @@
 """世界の解の DW（attention/workflows/dig-world.js）の抜き書きを、同じ URL から取り直した本文で照合する入口。
 
 DW の取り直しの段（haiku のエージェント 1 体が、このコマンドを字のまま 1 回打つ）が、類ごとに 1 回打つ。
-設計は attention/docs/small-workflows-design.md の 3.6。照合そのものは工場から字のまま写した copied/excerpts.py の verify で、
+設計は attention/docs/small-workflows-design.md の 3.6。照合そのものは工場の写しを書き替えた excerpts.py の verify で、
 取る口は copied/webget.py の http_get。定数 MAX_EXCERPTS・MAX_BODY・HEADERS は工場の workflows/world/src/steps.py の 51〜54 行と
 同じ値（台帳 COPIED_FROM の「書き替えた」）。
 
@@ -27,9 +27,10 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "copied"))
+sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "..", "scripts", "lib"))
 from fnv import fnv32  # noqa: E402 — dig-world.js の fnv と同じ値（attention/scripts/lib/fnv.py）
-import excerpts  # noqa: E402 — 工場の workflows/world/src/excerpts.py の写し
+import excerpts  # noqa: E402 — 工場の workflows/world/src/excerpts.py の写しを書き替えた物（同じフォルダ）
 import webget  # noqa: E402 — 工場の lib/webget.py の写し
 
 for _stream in (sys.stdout, sys.stderr):

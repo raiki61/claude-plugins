@@ -158,6 +158,21 @@ def leak_names(args, extra):
     return names
 
 
+def _jsonl_files(folder):
+    """folder の下の .jsonl の (フォルダ, 名)。フォルダごとに名の順"""
+    for root, _dirs, names in os.walk(folder):
+        for nm in sorted(names):
+            if nm.endswith(".jsonl"):
+                yield root, nm
+
+
+def _tool_uses(d):
+    """記録の 1 行の message の content の中の tool_use"""
+    content = ((d.get("message") or {}).get("content")) if isinstance(d, dict) else None
+    return [it for it in (content if isinstance(content, list) else [])
+            if isinstance(it, dict) and it.get("type") == "tool_use"]
+
+
 def tool_calls(folder):
     """会話の記録（jsonl）の中の WebSearch の検索語と WebFetch の URL。読めない行は数えて返す。
 
@@ -165,32 +180,26 @@ def tool_calls(folder):
     tool_use の id で 1 度だけ数える（id のない行は 1 行ずつ数える）"""
     queries, fetches, files, bad = [], [], 0, 0
     seen = set()
-    for root, _dirs, names in os.walk(folder):
-        for nm in sorted(names):
-            if not nm.endswith(".jsonl"):
-                continue
-            files += 1
-            with open(os.path.join(root, nm), encoding="utf-8", errors="replace") as f:
-                for raw in f:
-                    try:
-                        d = json.loads(raw)
-                    except ValueError:
-                        bad += 1   # 書きかけの行。数を出力の unreadableLines に出す
+    for root, nm in _jsonl_files(folder):
+        files += 1
+        with open(os.path.join(root, nm), encoding="utf-8", errors="replace") as f:
+            for raw in f:
+                try:
+                    d = json.loads(raw)
+                except ValueError:
+                    bad += 1   # 書きかけの行。数を出力の unreadableLines に出す
+                    continue
+                for it in _tool_uses(d):
+                    tid = it.get("id")
+                    if tid and tid in seen:
                         continue
-                    content = ((d.get("message") or {}).get("content")) if isinstance(d, dict) else None
-                    for it in content if isinstance(content, list) else []:
-                        if not isinstance(it, dict) or it.get("type") != "tool_use":
-                            continue
-                        tid = it.get("id")
-                        if tid:
-                            if tid in seen:
-                                continue
-                            seen.add(tid)
-                        inp = it.get("input") or {}
-                        if it.get("name") == "WebSearch":
-                            queries.append({"file": nm, "query": str(inp.get("query") or "")})
-                        elif it.get("name") == "WebFetch":
-                            fetches.append(str(inp.get("url") or ""))
+                    if tid:
+                        seen.add(tid)
+                    inp = it.get("input") or {}
+                    if it.get("name") == "WebSearch":
+                        queries.append({"file": nm, "query": str(inp.get("query") or "")})
+                    elif it.get("name") == "WebFetch":
+                        fetches.append(str(inp.get("url") or ""))
     return queries, fetches, files, bad
 
 

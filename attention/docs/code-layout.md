@@ -19,8 +19,9 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   reflect.py → reflect_ を略した sessions・github・assets・privacy・ledger・fields と、pagefile・vscode_view・atomic
   my-turn-prep.py → my_turn_ を略した git・base・stage0・prior・quotes・record と、localgit     my-turn-headless.py → my_turn_record・claude_auth
   project-dates.py → ghpage・ghcli     figure-check.py → eawidth
-  steps-prep.py → atomic・people・fnv・extcmd（と my-turn-prep.py を、import でなくファイルのパスを指して読み込み、その my_turn_git で gh を呼ぶ）
-  steps-headless.py → claude_auth（と my-turn-headless.py・steps-prep.py を、同じくファイルのパスを指して読み込む）
+  steps-prep.py → steps_ を略した io・deps・names・shape と、atomic・people（と my-turn-prep.py を、import でなくファイルのパスを指して読み込み、その my_turn_git で gh を呼ぶ。
+                  依頼の行の識別子は steps/world/excerpts.py の banned_tokens で取る）
+  steps-headless.py → steps_io・steps_shape・claude_auth（と my-turn-headless.py を、同じくファイルのパスを指して読み込む）
   ▼
 処理の部品（scripts/lib/。/catchup の役目ごと。読む先は attention/tach.toml の depends_on）
   catchup_page（ページの材料）→ catchup_text・catchup_local・catchup_threads・catchup_since・catchup_map・
@@ -49,6 +50,9 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   my_turn_stage0（段 0 の足し。区分ごとの行・消した試験・決まりの文書の広げ・権限と秘密に触る行）→ my_turn_git
   my_turn_base（取り込み先が書き換わった PR の範囲の始まり）→ my_turn_git
   my_turn_git（git の呼び口・差分のファイル・規約の文書の場所）→ extcmd・localgit
+処理の部品（scripts/lib/。/check-world の役目ごと）
+  steps_deps（依存の一覧。マニフェストとロックファイルの読み）→ steps_io     steps_names（PR の中の名前）→ steps_io
+  steps_shape（DW の返りの照合と保存）→ steps_io     steps_io（止める例外・git の呼び口・置き場・書き方・sum）→ atomic・extcmd・fnv
 処理の部品（scripts/lib/。/whose-turn の役目ごと。どれも works-dispatch の vendor/lib/ に写しが在る）
   whose_turn_report（--json と文の報告の形）→ whose_turn_facts・whose_turn_signals・whose_turn_posts・people・ghtext
   whose_turn_facts（行に添える事実）→ whose_turn_signals・whose_turn_posts・turn・people・ghpage・ghtext
@@ -75,9 +79,12 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   atomic（書きかけを残さない書き方）  outfile（報告をファイルへ）  fnv（FNV-1a 32 ビットのハッシュ。Workflow の台本 my-turn-dig.js・dig-world.js 内の `fnv` 関数と同じ値を出し、写した引用の照合に使う）
   claude_auth（子の claude に認証を足す。正本はリポジトリのルートの `scripts/claude_auth.py` で、これは他のプラグインにもある写し。`scripts/shared-copies.py` が同一に保つ）
 
-Workflow（workflows/*.js）: スキルが Workflow のツールで回す。ほかのファイルを読めないので 1 本に全部を持つ。
+Workflow（workflows/*.js）: スキルが Workflow のツールで回す。ほかのファイルを import できないので、観点の文（prompts/*.md）と
+  小さな関数（prompts/helpers.js）は生成器 gen-prompts.mjs が台本の区画に書き戻す（prompts/README.md）。
   my-turn-dig.js: my-turn-prep.py が材料を作り、my-turn-headless.py が `claude -p` で回す
   dig-lines.js・dig-world.js: steps-prep.py と steps-headless.py が回す（/check-world）
+/check-world の照合（steps/world/）: world-excerpts.py（dig-world.js の取り直しの段が打つ入口）・excerpts.py（抜き書きの照合と識別子の取り出し）・
+  copied/（工場 works-factory から字のまま写した物。台帳は COPIED_FROM）。Tach のルートの外
 雛形（templates/*.html）: catchup.html・reflect.html・milestone-map.html。入口か catchup_html が材料を流し込む
 VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH の先の VS Code で動き、vscode_opener が書き出した「このページを開いて」の依頼のファイルを読んで、
   フォーカスを取らずにページを開く。/catchup setup が vscode_opener で vsix に詰めて入れる（marketplace には出さない）
@@ -87,7 +94,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ### 今ある例外（直していない）
 
-- 入口から入口を読む形が 2 つ在る: `steps-prep.py` が `my-turn-prep.py` を、`steps-headless.py` が `my-turn-headless.py` と `steps-prep.py` を、ファイルのパスで読み込む。/check-world（`steps/world/` とこの 2 本）は持ち主の別のリポジトリ my_notes（別の部署を持つ会社のリポジトリ）で作り直し中で、Tach の外に置いている（tach.toml の頭）。作り直しのときに、共用する関数を `scripts/lib/` へ下ろす。
+- 入口から入口を読む形が 2 つ在る: `steps-prep.py` が `my-turn-prep.py` を（差分の範囲と差分のファイルを組む `prep` を、重い版と 1 か所で持つため）、`steps-headless.py` が `my-turn-headless.py` を（子の環境の絞り `child_env`・返りの読み `parse_result` など）、ファイルのパスで読み込む。`prep` は入口 `my-turn-prep.py` の中の段（`_pr_view`・`_pr_range` など 11 本）と一緒に動くので、下ろすときはそれらを `scripts/lib/` の部品にまとめて移す。/check-world は 2026-12-08 の時点でも持ち主が打っている（12-03・12-04 に 4 回）ので消さない。前は「my_notes で作り直し中」と書いていたが、my_notes の `world-compare` は手で比べるときの心得のスキルで、/check-world の置き換えではない。
 
 ## 新しいファイルを置く場所
 
@@ -265,14 +272,32 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - /my-turn・/milestone-map・/what-am-i-doing の 7 本: `milestone_graph.cycles_of`・`my_turn_prior.prior_reuse`・`my_turn_quotes.why_missing`・`my_turn_quotes.check_rows`・`my-turn-prep.py` の `check_report`・`sync`・`what-am-i-doing.py` の `read`（18421 通り）
 - /reflect の 3 本: `reflect_assets.frontmatter_description`・`reflect_privacy.leaks`・`reflect_sessions.scan`（6300 通り）
 
+### /check-world の下ごしらえ（`scripts/steps-prep.py`、636 行を 5 本に。2026-12-08、タスク f641c7）
+
+入口に、git の呼び口・依存の一覧・PR の中の名前・返りの照合が 1 本に在り、ヘッドレスの形（`steps-headless.py`）は照合と保存のために入口ごとパスで読み込んでいた。役目ごとに `scripts/lib/` へ下ろし、両方の入口が部品を直に読む。
+
+- `steps_io.py`: 止める例外 `Stop`・git の呼び口（`git`・`must_git`・`show`）・受け渡しのファイルの置き場 `steps_dir`・書き方 `write_json`・args の検査値 `args_sum` と、sum を掛けるキー（`SUM_KEYS`・`LINES_SUM_KEYS`）。
+- `steps_deps.py`: 依存の一覧（`collect_deps`）。54 行・複雑さ 13 を、マニフェスト 1 本の行（`_py_rows`・`_npm_rows`）・ロックファイルの読み `_lock_of`・import している名 `_imported`・重ねの除き `_unique` に分けた。TOML の配列の読み `toml_strings`（複雑さ 11）は、引用の中を読む `_quoted` と行の終わり `_line_end` に分けた。
+- `steps_names.py`: PR の中の名前（`own_names`）。依頼の行の識別子は、呼び手が `steps/world/excerpts.py` の `banned_tokens` で取って渡す（部品が Tach のルートの外を読まないため）。
+- `steps_shape.py`: DW の返りの照合（`shape_problems`。複雑さ 18 を、行 1 つの `_row_problems` と比べ 1 件の `_cmp_problems` に分けた）・依頼の行の DW の返りの照合と形の直し・保存（`save_val`）。
+- `steps-prep.py`: 入口・依頼の行の DW の args（PR の会話を書く `write_thread` を含む）・記録の選び `pick_record`・世界の解の DW の args。試験が入口から読む名前（`args_sum`・`SUM_KEYS`・`LINES_SUM_KEYS`・`LINES_DW_KEYS`・`shape_problems`・`CALLERS`）は出し直す。
+- `steps-headless.py` の `main`（113 行・複雑さ 20）: args を読む `_load_args`・役と取り直しの台本を足す `_headless_args`・`claude -p` の引数 `_claude_argv`・起動 `_launch`・返りの読み `_returned`・保存 `_save`・まとめ `_summary` に分け、途中で終わる所は例外 `_Done` で出力と終了の値を運ぶ。
+- `score-world.py` の `tool_calls`（複雑さ 12）: 記録のファイルの並び `_jsonl_files` と、1 行の tool_use の取り出し `_tool_uses` に分けた。
+- `steps/world/excerpts.py`（前は `copied/excerpts.py`）: 工場の写しの `verify`（複雑さ 13）を、取り直す前の検査 `_row_problem`・同じ URL を 1 度だけ取り直す `_Bodies`・答えの検査 `_body_problem` に分けた。字のままの写しでなくなったので `copied/` から出し、台帳 `COPIED_FROM` の行を「書き替えた」にした（工場は 2026-12-06 にアーカイブ済みで、写し直す元は無い）。
+
+前後で同じかは、`toml_strings` は乱数の 3 万通り、照合 3 本（`shape_problems`・`lines_shape_problems`・`unwrap`）は乱数の 6 万通り（例外の種類も比べた）、`verify` は乱数の 2 万通り（取り直しを呼んだ順も比べた）、`collect_deps` と `own_names` は一時の git リポジトリ（マニフェスト・ロックファイル・定義の形を入れた物）、`tool_calls` は実の会話の記録 11 フォルダ（呼び出し 215 件）で前の版と比べ、全部同じだった。`steps-prep.py --next world` の args も前の版と同じ字だった。
+
+### Workflow の小さな関数（2026-12-08、タスク f641c7）
+
+dig-lines.js と dig-world.js が同じ字で持っていた CTRL・`clean`・`fnv`・`meansWords`・`str`（dig-world.js は `shq`・`asciiJson`・B64・`b64` も）を、正本 `prompts/helpers.js` から生成器が各台本の区画に書き戻す形にした。区画は jscpd の印で囲み、重なりに数えない（正本は 1 つ。`prompts/README.md` の「小さな関数の共用」）。コードの行は前と同じで、並びが変わったのは `str` と `blank` の前後だけ。my-turn-dig.js の写しは、空回しの試験 `tests/my-turn-dig-dry.mjs` を点検のタスク 10e9f9 が分けている間は触らず、後で同じ区画に替える。
+
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 
 2026-12-08 の時点で残る物と、分けない訳。数は `git ls-files` に載った attention の本体のコード（`.py`・`.js`・`.mjs`・`.sh`）を数えた。
 
-- `workflows/my-turn-dig.js`（1876 行。2026-12-08 のタスク 20ffe7 で最後の段「ごっそり消す目」を足して 1801 行から増えた）と `workflows/dig-world.js`（836 行）: Workflow のツールは台本を 1 本だけ読み、ほかのファイルを import できないので、ファイルには分けない。`my-turn-dig.js` の約 400 行は `prompts/*.md` から生成した観点の文で、手で直す所ではない（`node attention/scripts/gen-prompts.mjs`）。関数は、どちらも 50 行以下にした。
-- `scripts/steps-prep.py`（636 行）と、`steps-headless.py` の `main`（113 行）・`steps-prep.py` の `collect_deps`（54 行）: /check-world は持ち主の別のリポジトリ my_notes で作り直し中で、Tach の外に置いている（上の「今ある例外」）。作り直すときに、共用する関数を `scripts/lib/` へ下ろして分ける。
-- 複雑さの規則に当たる関数（6 本）: `steps-headless.py` の `main`（20）・`steps-prep.py` の `shape_problems`（18）・`collect_deps`（13）・`toml_strings`（11）・`score-world.py` の `tool_calls`（12）・`steps/world/copied/excerpts.py` の `verify`（13）。どれも /check-world の物で、上と同じ訳で作り直すときに分ける。`copied/` は元の worldcheck の写しで、組み込むときに消す。
-- 重なったコード（3 組）:
-  - `workflows/dig-lines.js` と `workflows/dig-world.js` の小さい関数（`clean`・`fnv`・`meansWords` と、入力の照合）の 2 組: Workflow の台本はほかのファイルを読めないので、同じ文を両方に置き、空回しの試験が同じかを見る。
-  - `scripts/lib/vscode_view.py` の `ipc_sockets` と works-dispatch の `dispatch/vscode.py` の `sockets`: works-dispatch の開く口を attention の開き方にそろえる仕組みの部署のタスク（5e5a1f）で、1 か所に寄せる（ぶつからないよう、こちらは今は触らない）。
+- `workflows/my-turn-dig.js`（1876 行。2026-12-08 のタスク 20ffe7 で最後の段「ごっそり消す目」を足して 1801 行から増えた）と `workflows/dig-world.js`（836 行）: 関数は、どちらも 50 行以下にした。`my-turn-dig.js` の約 440 行は `prompts/*.md` から生成した観点の文で、手で直す所ではない。前は「Workflow のツールは台本を 1 本だけ読むので分けない」と書いていたが、2026-12-08（タスク f641c7）に問い直すと、訳は半分だけ正しい。
+  - 正しい半分: 台本はほかのファイルを import できない（https://code.claude.com/docs/en/workflows の「No module loading: a script that contains `import()` fails before the run starts」）。関数・スキーマ・表は台本どうしで共用できず、値だけを渡せる。
+  - 外れた半分: 台本は別の Workflow を子として呼べる（Claude Code に同梱の Workflow の書き方の手引き /workflow-authoring の `workflow(nameOrRef, args)`。子の中からさらに呼ぶのは不可）。段のまとまり（例えば my-turn-dig.js の「掘る」「照合と反証」「直し方と消す目」、dig-world.js の「探すと取り直し」「比べ」）を子の台本に分け、親が args で値を渡して返りを受ける形には分けられる。
+  - まだ分けていない訳（試してだめだったのでなく、今は試せない）: (1) ヘッドレスの形（`my-turn-headless.py`・`steps-headless.py`）は `--setting-sources ""` で起動し、プラグインを読まないので、名前（`attention:<子>`）では子を引けない。子の台本の絶対パスを args で渡し `workflow({scriptPath})` で呼ぶ形が要る。(2) 子も一覧に載り単独で起動できるので、子ごとに起動の合図（caller）と sum の照合が要る。(3) 子の間で共用する関数は、上の `prompts/helpers.js` の区画で配る（my-turn-dig.js はまだ写しを手で持つ）。(4) 空回しの試験は `workflow()` を模す口が要り、`tests/my-turn-dig-dry.mjs` は点検のタスク 10e9f9 が今分けている。(5) `workflow()` は公開の文書（上の URL）に無く、同梱の手引きにだけ在る。直しの前後を、走らせる確かめ 1 対（ルートの CLAUDE.md の「判断の線」）で比べてから入れる。
+- 重なったコード（1 組）: `scripts/lib/vscode_view.py` の `ipc_sockets` と works-dispatch の `dispatch/vscode.py` の `sockets`。works-dispatch の開く口を attention の開き方にそろえる仕組みの部署のタスク（5e5a1f）で、1 か所に寄せる（ぶつからないよう、こちらは今は触らない）。
 - 試験（リポジトリのルートの `tests/`。点検の受け持ち）: 1000 行を超えていた 5 本のうち 4 本（`whose-turn-suite.py`・`catchup-case.py`・`catchup-html-suite.py`・`my-turn-prep-case.py`）は、入口と役目ごとの部品（`tests/whose_turn_suite_*.py`・`catchup_case_*`・`catchup_html_*`・`my_turn_prep_*`）に分けた（分け方は `tests/layout.md` の決まり 6）。残る `my-turn-dig-dry.mjs`（1543 行）は点検の受け持ちで、別の回に分ける。

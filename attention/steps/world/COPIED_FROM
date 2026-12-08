@@ -1,6 +1,6 @@
 fe793dd96fba966a339dc6a78aa5647f49d0e394  works-factory（https://github.com/raiki61/works-factory 。2026-11-20 に写した。頼み 33329f）
 lib/webget.py  sha256=51f343c31164f29e9b5f792a6eaa54aeb5ed3de8c14737713e203d4543208462  字のまま  copied/webget.py
-workflows/world/src/excerpts.py  sha256=90fe8480ad10119e8d62f607efe80f94d5e51a52168d74928cf724169b1b7bd2  字のまま  copied/excerpts.py
+workflows/world/src/excerpts.py  sha256=90fe8480ad10119e8d62f607efe80f94d5e51a52168d74928cf724169b1b7bd2  書き替えた  excerpts.py（verify を段に分けた。2026-12-08、タスク f641c7）
 lib/oneline.py  sha256=98ef2f2574b3b6465fad0e30f7c28f9f371edfebc0ab0769ba3ba99c829cbfe3  字のまま  copied/oneline.py
 lib/world-row.schema.json  sha256=8cf4260a86219e39d0edb54f871affca83b823cfa5a0b8edf86571ae1046628e  字のまま  copied/world-row.schema.json
 workflows/.shared/prompts/query-rule.md  sha256=4cf08e486225f95ac12974db3e4f26ceffdeed07d9597e432b30e6ca0e09d27d  字のまま  copied/query-rule.md

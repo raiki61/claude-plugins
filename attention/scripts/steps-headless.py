@@ -30,6 +30,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(HERE, "lib"))
 import claude_auth  # noqa: E402 — 子の claude に認証を足す（リポジトリの scripts/ の写し）
+import steps_io  # noqa: E402 — steps_dir・write_json・Stop（steps-prep.py と共用の下回り）
+import steps_shape  # noqa: E402 — save_val・unwrap（返りの照合と保存。steps-prep.py の --save と同じ物）
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -44,7 +46,6 @@ def load(name, file):
 
 
 heavy = load("my_turn_headless", "my-turn-headless.py")   # child_env・parse_result・BLIND_JUDGE_PROMPT・RULE_UNSAFE
-prep = load("steps_prep", "steps-prep.py")                # steps_dir・shape_problems・unwrap・write_json
 
 # DW ごとの Workflow の script・段・既定の額・裏の会話が使ってよいツール
 DWS = {
@@ -125,73 +126,73 @@ def recheck_rule(xc):
     return "Bash(bash %s %s --b64 *)" % (rp, sc)
 
 
-def main(argv):
-    ap = argparse.ArgumentParser(prog="steps-headless.py")
-    ap.add_argument("dw", choices=sorted(DWS))
-    ap.add_argument("pr")
-    ap.add_argument("--budget-usd")
-    ap.add_argument("--config-dir")
-    ap.add_argument("--dry-run", action="store_true")
-    a = ap.parse_args(argv)
-    dw, spec = a.dw, DWS[a.dw]
-    budget = a.budget_usd or spec["budget"]
+class _Done(Exception):
+    """段の途中で、出力の JSON と終了の値を決めて終わる"""
+
+    def __init__(self, out, rc):
+        super().__init__(out.get("message", ""))
+        self.out, self.rc = out, rc
+
+
+def _fail(message, **extra):
+    return _Done({"ok": False, **extra, "message": message}, 1)
+
+
+def _load_args(dw, pr):
+    """(<PR>-steps の置き場, steps-prep.py --next が書いた args)"""
     try:
-        sdir = prep.steps_dir(a.pr)
-    except prep.Stop as e:
-        print(json.dumps({"ok": False, "message": e.message}, ensure_ascii=False))
-        return 1
+        sdir = steps_io.steps_dir(pr)
+    except steps_io.Stop as e:
+        raise _fail(e.message)
     src = os.path.join(sdir, "%s-args.json" % dw)
     try:
         with open(src, encoding="utf-8") as f:
-            args = json.load(f)
+            return sdir, json.load(f)
     except (OSError, ValueError):
-        print(json.dumps({"ok": False, "message": "%s を読めません。先に steps-prep.py --next %s を打ってください" % (src, dw)},
-                         ensure_ascii=False))
-        return 1
+        raise _fail("%s を読めません。先に steps-prep.py --next %s を打ってください" % (src, dw))
+
+
+def _headless_args(dw, args):
+    """args に段ごとの役（roles）と、世界の解なら取り直しの台本を足す。取り直しのコマンドの許しの規則（無ければ None）を返す"""
     # roles は sum に入らない（dig-world.js・dig-lines.js の SUM_KEYS）
-    args["roles"] = {k: "%s-%s" % (dw, k) for k in spec["stages"]}
-    rule = None
-    if dw == "world":
-        args["excerptCheck"], missing = excerpt_check()
-        if missing:
-            print(json.dumps({"ok": False, "message": "取り直しの台本がありません: %s" % ", ".join(missing)}, ensure_ascii=False))
-            return 1
-        rule = recheck_rule(args.get("excerptCheck"))
-    args_file = os.path.join(sdir, "%s-args-headless.json" % dw)
-    prep.write_json(args_file, args)
+    args["roles"] = {k: "%s-%s" % (dw, k) for k in DWS[dw]["stages"]}
+    if dw != "world":
+        return None
+    args["excerptCheck"], missing = excerpt_check()
+    if missing:
+        raise _fail("取り直しの台本がありません: %s" % ", ".join(missing))
+    return recheck_rule(args.get("excerptCheck"))
+
+
+def _claude_argv(dw, sdir, args_file, budget, rule):
+    spec = DWS[dw]
     script = spec["script"]
     # 依頼の行の段は、<PR>-steps の 1 つ上（重い版の記録の置き場）にある差分のファイルを読む
     read_dir = os.path.dirname(sdir) if dw == "lines" else sdir
     allowed = ["Workflow", "Read", *(["Grep", "Glob"] if dw == "lines" else ["WebFetch", "WebSearch"])]
-    argv_c = ["claude", "-p", PROMPT.format(args=args_file, name=spec["name"]), "--model", "sonnet", "--output-format", "json",
-              "--max-budget-usd", str(budget),
-              "--tools", ",".join(spec["tools"]), "--setting-sources", "",
-              "--disable-slash-commands", "--strict-mcp-config",
-              "--settings", '{"disableAllHooks":true}',
-              "--system-prompt", SYSTEM.format(args=args_file, script=script),
-              "--agents", json.dumps(agents(dw), ensure_ascii=False),
-              "--add-dir", os.path.dirname(script), "--add-dir", read_dir,
-              "--permission-mode", "dontAsk",
-              "--allowedTools", *allowed, *([rule] if rule else [])]
-    env0 = dict(os.environ)
-    if a.config_dir:
-        env0["CLAUDE_CONFIG_DIR"] = os.path.abspath(os.path.expanduser(a.config_dir))
-    _, dropped = heavy.child_env(env0)
-    if a.dry_run:
-        print(json.dumps({"argv": argv_c, "envDropped": dropped, "argsFile": args_file, "recheckRule": rule},
-                         ensure_ascii=False))
-        return 0
+    return ["claude", "-p", PROMPT.format(args=args_file, name=spec["name"]), "--model", "sonnet", "--output-format", "json",
+            "--max-budget-usd", str(budget),
+            "--tools", ",".join(spec["tools"]), "--setting-sources", "",
+            "--disable-slash-commands", "--strict-mcp-config",
+            "--settings", '{"disableAllHooks":true}',
+            "--system-prompt", SYSTEM.format(args=args_file, script=script),
+            "--agents", json.dumps(agents(dw), ensure_ascii=False),
+            "--add-dir", os.path.dirname(script), "--add-dir", read_dir,
+            "--permission-mode", "dontAsk",
+            "--allowedTools", *allowed, *([rule] if rule else [])]
+
+
+def _launch(argv_c, env0, out_path):
+    """裏の会話を走らせ、(終了の値, 出力の JSON, 生の出力, 認証の段, かかった秒)。読めない・認証で止まったら _Done"""
     env, auth = claude_auth.auth_env(env0)
     env, _ = heavy.child_env(env)
     sys.stderr.write("steps-headless: 認証の段 %s・設定のフォルダ %s\n" % (auth, env.get("CLAUDE_CONFIG_DIR")))
-    out_path = os.path.join(sdir, "%s-headless.json" % dw)
     t0 = time.time()
     try:
         with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
             rc = subprocess.run(argv_c, cwd=os.getcwd(), env=env, stdin=subprocess.DEVNULL, stdout=fh).returncode
     except OSError as e:
-        print(json.dumps({"ok": False, "message": "claude を起動できません: %s" % e.strerror}, ensure_ascii=False))
-        return 1
+        raise _fail("claude を起動できません: %s" % e.strerror)
     wall = round(time.time() - t0)
     try:
         with open(out_path, encoding="utf-8", errors="replace") as f:
@@ -200,26 +201,41 @@ def main(argv):
     except (OSError, ValueError):
         out = None
     if not isinstance(out, dict) or claude_auth.auth_failed(raw):
-        print(json.dumps({"ok": False, "exit": rc, "output": out_path, "auth": auth,
-                          "message": "claude の出力が JSON でないか、認証で止まりました。%s を見てください" % out_path},
-                         ensure_ascii=False))
-        return 1
-    note, saved, code, reason, val = None, None, None, "", heavy.parse_result(out.get("result") or "")
+        raise _fail("claude の出力が JSON でないか、認証で止まりました。%s を見てください" % out_path,
+                    exit=rc, output=out_path, auth=auth)
+    return rc, out, auth, wall
+
+
+def _returned(out):
+    """(裏の会話が返した Workflow の値, 読めなかった訳)。出力のファイルを名指したらそれを読み、呼び出しの誤りは訳にする"""
+    note, val = None, heavy.parse_result(out.get("result") or "")
     if isinstance(val, dict) and isinstance(val.get("outputFile"), str) and len(val) == 1:
         try:
             with open(val["outputFile"], encoding="utf-8") as f:
-                val = prep.unwrap(json.load(f))
+                val = steps_shape.unwrap(json.load(f))
         except (OSError, ValueError):
             note, val = "Workflow の出力のファイル（%s）を読めません" % val["outputFile"], None
     if isinstance(val, dict) and isinstance(val.get("workflowError"), str):
         note, val = "Workflow の呼び出しが失敗しました: %s" % val["workflowError"], None
+    return val, note
+
+
+def _save(dw, pr, sdir, val):
+    """(書いた path, 訳, 止めた訳の印, 書かなかった訳)。照合に外れたら <DW の名>-unsaved.json に書く"""
+    try:
+        got = steps_shape.save_val(dw, pr, val)
+        return got["saved"], got.get("reason") or "", None, None
+    except steps_io.Stop as e:
+        steps_io.write_json(os.path.join(sdir, "%s-unsaved.json" % dw), val)
+        return None, "", e.code, "%s.json に書きません: %s" % (dw, e.message)
+
+
+def _summary(dw, pr, sdir, budget, launched):
+    rc, out, auth, wall, out_path = launched
+    saved, code, reason = None, None, ""
+    val, note = _returned(out)
     if val is not None and not note:
-        try:
-            got = prep.save_val(dw, a.pr, val)
-            saved, reason = got["saved"], got.get("reason") or ""
-        except prep.Stop as e:
-            code, note = e.code, "%s.json に書きません: %s" % (dw, e.message)
-            prep.write_json(os.path.join(sdir, "%s-unsaved.json" % dw), val)
+        saved, reason, code, note = _save(dw, pr, sdir, val)
     if out.get("subtype") == "error_max_budget_usd":
         note = "上限の額（--max-budget-usd %s ドル）で止まり、Workflow も止められました%s" % (budget, "（%s）" % note if note else "")
     if saved is None and not note:
@@ -230,14 +246,44 @@ def main(argv):
                "costUsd": out.get("total_cost_usd"), "durationMs": out.get("duration_ms"), "wallSeconds": wall,
                "sessionId": out.get("session_id"), "models": sorted(usage) if isinstance(usage, dict) else [],
                "status": val.get("status") if isinstance(val, dict) else None}
-    if reason:
-        summary["reason"] = reason
-    if code:
-        summary["code"] = code
-    if note:
-        summary["message"] = note
-    print(json.dumps(summary, ensure_ascii=False))
-    return 0 if ok else 1
+    for k, v in (("reason", reason), ("code", code), ("message", note)):
+        if v:
+            summary[k] = v
+    return summary
+
+
+def _run(a):
+    dw = a.dw
+    budget = a.budget_usd or DWS[dw]["budget"]
+    sdir, args = _load_args(dw, a.pr)
+    rule = _headless_args(dw, args)
+    args_file = os.path.join(sdir, "%s-args-headless.json" % dw)
+    steps_io.write_json(args_file, args)
+    argv_c = _claude_argv(dw, sdir, args_file, budget, rule)
+    env0 = dict(os.environ)
+    if a.config_dir:
+        env0["CLAUDE_CONFIG_DIR"] = os.path.abspath(os.path.expanduser(a.config_dir))
+    _, dropped = heavy.child_env(env0)
+    if a.dry_run:
+        raise _Done({"argv": argv_c, "envDropped": dropped, "argsFile": args_file, "recheckRule": rule}, 0)
+    out_path = os.path.join(sdir, "%s-headless.json" % dw)
+    summary = _summary(dw, a.pr, sdir, budget, (*_launch(argv_c, env0, out_path), out_path))
+    return summary, (0 if summary["ok"] else 1)
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="steps-headless.py")
+    ap.add_argument("dw", choices=sorted(DWS))
+    ap.add_argument("pr")
+    ap.add_argument("--budget-usd")
+    ap.add_argument("--config-dir")
+    ap.add_argument("--dry-run", action="store_true")
+    try:
+        out, rc = _run(ap.parse_args(argv))
+    except _Done as d:
+        out, rc = d.out, d.rc
+    print(json.dumps(out, ensure_ascii=False))
+    return rc
 
 
 if __name__ == "__main__":
