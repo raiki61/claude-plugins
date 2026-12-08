@@ -179,7 +179,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `nodes/handover.py` — 部署か窓口の受け持ちを、後継へ移す。
 - `nodes/clean.py` — 消してよい作業場を選び、消す（消す前に残す写しは `cleankeep.py` に分けた）。
 - `nodes/land.py` — 部署の成果を main に入れる決まり（[land] の読み・ゲートのブランチ・CI の待ち・PR・fast-forward）。リベースは `nodes/landrebase.py`、点検の文は `nodes/landcheck.py`。
-- `nodes/landrebase.py` — 部署のブランチを main の上へリベースする git の手（ぶつかりの機械での解決・束の重ねる段・受け取り）と、リベースを頼む文。
+- `nodes/landrebase.py` — 部署のブランチを main の上へリベースする git の手（ぶつかりの機械での解決と、束〔`--land` が後ろに待つ部署のブランチをまとめて 1 回のゲートで入れる組。`landbatch.py`〕のための 2 つの手: 部署の commit を一時の場所で前の部署の上へ写して重ねる段と、束で入った後に部署の場所を写しへそろえる受け取り）と、リベースを頼む文。
 - `nodes/landcheck.py` — `--land` が部署に返す点検の文（ゲートが赤のときの失敗の要点・ほかの部署が main に入れた行をこのブランチが消していないかの照合・受け持ちの外のファイルを変えていないかの照合・検査の基準を緩める書き換えの検出）。
 - `nodes/landqueue.py` — main へ入れる処理を、申し出た順に 1 本ずつ通す列。
 - `nodes/batch.py` — 束（1 回のゲートでまとめて入れる部署のブランチの組）を決めるだけの関数。
