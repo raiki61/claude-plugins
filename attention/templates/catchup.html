@@ -226,6 +226,12 @@ section.sec { margin-top: 40px; }
 /* 図と変えたことの凡例を横に並べる（窓が 1200px 以上のとき）。凡例はスクロールしても見えたままにする */
 .fig-key { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
 .fk-key { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+/* 凡例を図の右に置くのは、目次の分を引いても図が狭くなりすぎない窓（1400px 以上）だけ。狭い窓では図の下に回す。
+   窓の幅で CSS が切り替える（描いた時の幅で決めると、広い窓で開いてから狭めたとき、図の列が 130px まで細った。2026-12-08） */
+@media (max-width: 1399.98px) {
+  .fig-key { grid-template-columns: minmax(0, 1fr); }
+  .fk-key { position: static; max-height: none; overflow: visible; }
+}
 .fk-key .pts-head { margin-top: 0; }
 .fk-key .pk-body { padding-left: 14px; }
 /* 目次。窓が 1200px 以上なら本文の左に固定する（toc-on）。狭ければ（toc-narrow）閉じた形で始め、開くと本文に重ねて出す
@@ -295,21 +301,25 @@ body.toc-shut .toc-btn { margin: 0; width: 28px; padding: 8px 6px; white-space: 
 .terms dd { margin: 0; color: var(--fgColor-default); }
 .term { text-decoration: underline dotted var(--fgColor-muted); text-underline-offset: 3px; cursor: help; }
 .terms .term { text-decoration: none; cursor: auto; }
-figure.fig { margin: 0 0 20px; padding: 16px; border: 1px solid var(--borderColor-default); border-radius: 6px; overflow-x: auto; }
+/* 図の枠: 中身は枠の幅に収めるか、収まらない分を横に送る。字はどこででも折り返せる（区切りの無い長い語・値が、
+   折り返せずに中身の幅を押し広げない。画面の見取り図で 80 字の値が窓の 1.5 倍の幅になった。2026-12-08） */
+figure.fig { margin: 0 0 20px; padding: 16px; border: 1px solid var(--borderColor-default); border-radius: 6px; overflow-x: auto; overflow-wrap: anywhere; }
 figure.fig figcaption { font-size: 12px; color: var(--fgColor-muted); margin-top: 10px; }
 /* 図（graph）: AI が宣言した箱と線を、dagre が置き場所を決めて描く。前後であるなしが違えば、同じ置き場所の
    まま「変更前」「変更後」の 2 枚に分けて上下に並べる（同じ箱は同じ位置に来るので、変わった所だけが目に入る） */
 .g-scroll { overflow-x: auto; }
-/* 窓より狭い図は真ん中に置く（左に寄ると右が空いて、図が小さく見える） */
-.g-scroll > .g-panel { margin: 0 auto; }
-.g-scroll > .g-row { justify-content: center; }
+/* 窓より狭い図は真ん中に置く（左に寄ると右が空いて、図が小さく見える）。寄せ方は safe center にする: ただの center は、
+   窓より広い中身を左右に半分ずつはみ出させ、左へ出た分は横のスクロールでも届かない（2026-12-08、PR3268 の図で
+   幅 480〜720px の窓では「変更前」の左が切れた）。safe は、入らないときだけ左に寄せて、残りを横に送れるようにする */
+.g-scroll > .g-fit { margin: 0 auto; }
+.g-scroll > .g-row { justify-content: safe center; }
 .g-row { display: grid; grid-template-columns: 3.5em max-content; align-items: start; gap: 8px; }
 .g-row + .g-row { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--borderColor-default); }
 .g-row .ph { font-size: 12px; font-weight: 600; color: var(--fgColor-muted); padding-top: 14px; }
-.g-side { display: flex; justify-content: center; align-items: flex-start; gap: 48px; }
+.g-side { display: flex; justify-content: safe center; align-items: flex-start; gap: 48px; }
 .g-col .ph { font-size: 12px; font-weight: 600; color: var(--fgColor-muted); margin-bottom: 6px; }
 .g-col + .g-col { border-left: 1px dashed var(--borderColor-default); padding-left: 24px; margin-left: -24px; }
-.g-panel { position: relative; }
+.g-panel { position: relative; overflow: clip; transform-origin: 0 0; }
 .g-svg { position: absolute; inset: 0; overflow: visible; }
 .g-node, .g-measure .g-node { position: absolute; box-sizing: border-box; max-width: 210px; padding: 7px 11px; border-radius: 6px;
   border: 1px solid var(--borderColor-default); background: var(--bgColor-default); font-size: 13px; line-height: 1.45;
@@ -318,7 +328,7 @@ figure.fig figcaption { font-size: 12px; color: var(--fgColor-muted); margin-top
 .g-measure .g-node, .g-measure .g-elabel { position: static; display: inline-block; }
 .g-node .s { display: block; font-size: 11.5px; color: var(--fgColor-muted); margin-top: 2px; }
 .g-node .tag { display: inline-block; font-size: 10.5px; font-weight: 700; line-height: 16px; padding: 0 5px; border-radius: 4px; margin-right: 4px; vertical-align: 1px; }
-.g-node .chips { justify-content: center; gap: 4px; margin-top: 5px; }
+.g-node .chips { justify-content: safe center; gap: 4px; margin-top: 5px; }
 .g-node.good, .g-node.new { background: var(--bgColor-success-muted); border: 2px solid var(--fgColor-success); font-weight: 600; }
 .g-node.bad { background: var(--bgColor-danger-muted); border: 2px solid var(--fgColor-danger); font-weight: 600; }
 .g-node.gone { background: var(--bgColor-danger-muted); border: 2px dashed var(--fgColor-danger); color: var(--fgColor-danger); }
@@ -409,13 +419,13 @@ figure.fig figcaption { font-size: 12px; color: var(--fgColor-muted); margin-top
 .sc-panes { display: grid; gap: 16px; }
 .sc-panes.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sc-pane .ph { font-size: 12px; font-weight: 600; color: var(--fgColor-muted); margin-bottom: 6px; }
-.sc-win { border: 1px solid var(--borderColor-default); border-radius: 8px; overflow: hidden; background: var(--bgColor-default); box-shadow: 0 1px 3px var(--borderColor-translucent); }
+.sc-win { border: 1px solid var(--borderColor-default); border-radius: 8px; overflow-x: auto; background: var(--bgColor-default); box-shadow: 0 1px 3px var(--borderColor-translucent); }
 .sc-bar { display: flex; align-items: center; gap: 5px; padding: 6px 10px; background: var(--bgColor-muted); border-bottom: 1px solid var(--borderColor-default); font-size: 12px; color: var(--fgColor-muted); }
 .sc-bar i { width: 9px; height: 9px; border-radius: 50%; background: var(--borderColor-default); }
 .sc-bar span { margin-left: 6px; font-weight: 600; }
 .sc-body { padding: 12px 14px; display: grid; gap: 10px; }
 .sc-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
-.sc-row.end { justify-content: flex-end; }
+.sc-row.end { justify-content: safe flex-end; }
 .sc-item { position: relative; flex: 1 1 100%; display: grid; gap: 4px; min-width: 0; border-radius: 6px; }
 .sc-item.inline, .sc-row.end .sc-item { flex: 0 0 auto; }
 .sc-item.new, .sc-item.good { outline: 2px solid var(--fgColor-success); outline-offset: 3px; background: var(--bgColor-success-muted); }
@@ -442,7 +452,7 @@ tr .sc-tag { position: static; margin-right: 6px; }
 .sc-toggle i.on { background: var(--fgColor-success); } .sc-toggle i.on::after { left: 14px; }
 .sc-btn { display: inline-block; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--borderColor-default); background: var(--control-bgColor-rest); font-size: 12.5px; font-weight: 500; }
 .sc-btn.pri { background: var(--bgColor-success-emphasis); color: var(--fgColor-onEmphasis); border-color: transparent; }
-.sc-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--borderColor-default); font-size: 12.5px; }
+.sc-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--borderColor-default); font-size: 12.5px; }
 .sc-tabs span { padding: 4px 10px; color: var(--fgColor-muted); } .sc-tabs span.on { color: var(--fgColor-default); font-weight: 600; box-shadow: inset 0 -2px 0 var(--fgColor-severe); }
 .sc-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--borderColor-default); border-radius: 6px; font-size: 12.5px; }
 .sc-list li { padding: 5px 9px; } .sc-list li + li { border-top: 1px solid var(--borderColor-muted); }
@@ -655,13 +665,17 @@ details.foot ul { margin: 6px 0 0; padding-left: 1.4em; }
 // DOM に触らない計算（数え方・並べ方・置き場所・class の付け方）。下のページのスクリプトがこれを呼び、
 // 試験（tests/page_js.py）はこの塊だけを node で読んで呼ぶ。ここでは document・window・要素に触らない
 const CALC = {
-  // 図の形の候補（向きと並べ方ごと）から 1 つを選ぶ。文字が等倍以上で読める形を先に取り、その中で高さが一番低いもの。
-  // どれも縮めないと入らなければ、縮め方が一番小さいもの。高さだけで選ぶと、縮めた形ほど低くなって勝ち、
-  // 横に長い図の文字が 9px まで小さくなった（2026-10-16）
+  // 図の形の候補（向きと並べ方ごと）から 1 つを選ぶ。候補は zoom（倍率）・cost（描いた高さ。低いほど良い）・
+  // over（その倍率で窓の幅から出る px。0 以下なら入る）を持つ。窓に入る形のうち、文字が等倍以上で読める形を先に取り、
+  // その中で高さが一番低いもの。入る形がどれも縮めてあれば、縮め方が一番小さいもの。高さだけで選ぶと、縮めた形ほど
+  // 低くなって勝ち、横に長い図の文字が 9px まで小さくなった（2026-10-16）。どれも入らなければ、窓から出る幅が一番
+  // 小さいもの（横に送る量が一番少ない）。入らない形どうしを倍率で比べると、どれも下限の倍率で並び、前後の 2 枚を
+  // 横に並べた形（幅が 2 倍）が低さで勝って、窓の 2 倍の幅を横に送らせた（2026-12-08、PR3268 の図）
   pickLayout(cands) {
-    const readable = cands.filter(c => c.zoom >= 1 && c.cost < 1e6);
-    return readable.length ? readable.reduce((a, b) => (b.cost < a.cost ? b : a))
-      : cands.reduce((a, b) => (b.zoom > a.zoom || (b.zoom === a.zoom && b.cost < a.cost) ? b : a));
+    const fits = cands.filter(c => c.over <= 1), readable = fits.filter(c => c.zoom >= 1);
+    if (readable.length) return readable.reduce((a, b) => (b.cost < a.cost ? b : a));
+    if (fits.length) return fits.reduce((a, b) => (b.zoom > a.zoom || (b.zoom === a.zoom && b.cost < a.cost) ? b : a));
+    return cands.reduce((a, b) => (b.over < a.over || (b.over === a.over && b.cost < a.cost) ? b : a));
   },
   // 押した所の横の札の置き場所（画面の中の座標）。押した所の右に置き、入らなければ左、それも無理なら下。
   // 画面の外へははみ出さない。r は押した所の矩形（left・right・top・bottom）、w・h は札の大きさ、vw・vh は画面の大きさ
@@ -742,8 +756,6 @@ document.addEventListener("DOMContentLoaded", () => {
 const D = JSON.parse(document.getElementById("data").textContent) || {};
 const M = D.data || {}, A = D.fields || {}, H = M.head || {};
 const app = document.getElementById("app");
-// 中身の幅（左右の余白と目次の分を除く）。図はこの幅に合わせて組む
-const contentWidth = () => { const cs = getComputedStyle(app); return app.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); };
 const repo = (H.url || "").replace(/\/(pull|issues)\/\d+.*$/, "");
 // このセクションの語（terms）: 文の中に出てきたら点線を引き、乗せると意味が出る。長い語から当てる（短い語が長い語の一部を食わない）
 const TERMS = (Array.isArray(A.terms) ? A.terms : []).filter(t => t && t.term && t.means);
@@ -1012,7 +1024,7 @@ function player(frames, apply) {
   return root;
 }
 // 箱と線（figure.kind = graph）。前後であるなしが違う（in・was がある）なら、1 つの配置で 2 枚に描き分ける
-function graphFigure(F) {
+function graphFigure(F, room) {
   if (!window.dagre) return el("p", { class: "note" }, "図を並べる部品（dagre）が読めなかった。");
   const nodes = F.nodes || [], edges = F.edges || [], groups = F.groups || [];
   const phased = nodes.some(n => n.in || n.was || (n.fields || []).some(f => f.in || f.was)) || edges.some(e => e.in);
@@ -1080,8 +1092,8 @@ function graphFigure(F) {
     return g;
   };
   // 向き（横・縦）と、前後の 2 枚の並べ方（上下・左右）を全部組んでみて、窓の幅に収まり、描いたときの高さが一番低い形を
-  // 選ぶ（AI の dir は同じくらいなら優先する）。縦に細長い図を上下に 2 枚積むと、広い窓で左右が空いて縦に長くなった（2026-10-16）
-  const room = Math.max(240, contentWidth() - 34 - (KEY_SIDE ? KEY_W + KEY_GAP : 0));
+  // 選ぶ（AI の dir は同じくらいなら優先する）。縦に細長い図を上下に 2 枚積むと、広い窓で左右が空いて縦に長くなった（2026-10-16）。
+  // room は図の枠の中の幅（描く所の実の幅。mountFigures が測って渡し、幅が変わると描き直す）
   const zoomFit = (need, r) => { const fit = r / need; return fit < 1 ? Math.max(0.7, fit) : Math.min(1.35, fit); };
   const SIDE_GAP = 48;
   const first = F.dir || "LR";
@@ -1089,10 +1101,10 @@ function graphFigure(F) {
   [first, first === "LR" ? "TB" : "LR"].forEach((d, k) => {
     const lg = layout(d), w = lg.graph().width, h = lg.graph().height;
     const rs = room - (phased ? 64 : 0), zs = zoomFit(w, rs);
-    cands.push({ g: lg, side: false, zoom: zs, cost: (h * zs * (phased ? 2 : 1) + (w * zs > rs + 1 ? 1e6 : 0)) * (k ? 1.25 : 1) });
+    cands.push({ g: lg, side: false, zoom: zs, over: w * zs - rs, cost: h * zs * (phased ? 2 : 1) * (k ? 1.25 : 1) });
     if (phased) {
       const need = 2 * w + SIDE_GAP, zl = zoomFit(need, room);
-      cands.push({ g: lg, side: true, zoom: zl, cost: (h * zl + (need * zl > room + 1 ? 1e6 : 0)) * (k ? 1.25 : 1) });
+      cands.push({ g: lg, side: true, zoom: zl, over: need * zl - room, cost: h * zl * (k ? 1.25 : 1) });
     }
   });
   // 文字が等倍以上で読める形を先に取る（選び方は CALC.pickLayout）
@@ -1114,13 +1126,28 @@ function graphFigure(F) {
     const x = Math.min(...xs) - 14, y = Math.min(...ys) - 28;
     return { x, y, w: Math.max(...xs) + 14 - x, h: Math.max(...ys) + 12 - y };
   };
+  // その枚に線を描くか（線と両端の箱がその枚にある）
+  const drawn = (e, ph) => inPanel(e, ph) && inPanel(nodes.find(n => n.id === e.from), ph) && inPanel(nodes.find(n => n.id === e.to), ph);
   const panel = ph => {
     // 横の位置は 2 枚で同じに保ち、縦はその枚にあるものの高さに詰める（ない箱の分の空白を残さない）
+    // 縦の範囲はその枚に描くもの全部（箱・囲み・線・線の文字）から取る。範囲の外は切る（.g-panel の overflow: clip）。
+    // 箱と囲みだけで取ると、範囲の外へ伸びた線と、全体の高さの下の空き（描かない箱の分）が枠を押し広げ、
+    // 図の下に数 px の縦のスクロールが出て下の端が切れて見えた（2026-12-08、PR3268 の図）
     const ys = [];
     for (const n of nodes) if (inPanel(n, ph)) { const p = g.node(n.id), sz = size.get(n.id); ys.push(p.y - sz.h / 2, p.y + sz.h / 2); }
     for (const gr of groups) { const b = groupBox(gr, ph); if (b) ys.push(b.y, b.y + b.h); }
+    edges.forEach((e, i) => {
+      if (!drawn(e, ph)) return;
+      const ge = g.edge(e.from, e.to, "e" + i);
+      ys.push(...ge.points.map(p => p.y));
+      if (lsize[i].h) ys.push(ge.y - lsize[i].h / 2, ge.y + lsize[i].h / 2);
+    });
     const top = Math.max(0, Math.min(...ys) - 8), bottom = Math.min(gh, Math.max(...ys) + 8);
-    const box = el("div", { class: "g-panel", style: `width:${gw}px;height:${bottom - top}px${zoom !== 1 ? `;zoom:${zoom.toFixed(3)}` : ""}` });
+    // 倍率は、等倍で組んだ枚を見た目だけ拡げ縮めする（transform）。外の g-fit が拡げ縮めした後の大きさを場所に取る。
+    // CSS の zoom で拡げ縮めすると、字の幅が倍率どおりに伸びず、等倍で測って 1 行に入った箱の字が 2 行に折れて、箱が
+    // 測った高さより 18px 高くなり、枚の下からはみ出した（2026-12-08、PR3268 の図の「Actions の実行の記録」）
+    const panelH = bottom - top;
+    const box = el("div", { class: "g-panel", style: `width:${gw}px;height:${panelH}px${zoom !== 1 ? `;transform:scale(${zoom.toFixed(3)})` : ""}` });
     const inner = el("div", { style: `position:absolute;left:0;top:${-top}px;width:${gw}px;height:${gh}px` });
     box.append(inner);
     const svg = el("svg:svg", { class: "g-svg", width: gw, height: gh, viewBox: `0 0 ${gw} ${gh}`, "aria-hidden": "true" });
@@ -1136,7 +1163,7 @@ function graphFigure(F) {
       inner.append(el("div", { class: "g-glabel", style: `left:${b.x + 8}px;top:${b.y + 4}px` }, gr.text));
     }
     edges.forEach((e, i) => {
-      if (!inPanel(e, ph) || !inPanel(nodes.find(n => n.id === e.from), ph) || !inPanel(nodes.find(n => n.id === e.to), ph)) return;
+      if (!drawn(e, ph)) return;
       const ge = g.edge(e.from, e.to, "e" + i), cls = edgeCls(e, ph);
       svg.append(el("svg:path", { class: ["g-edge", cls, e.dashed ? "dashed" : ""].filter(Boolean).join(" "), d: curve(ge.points), "marker-end": `url(#${uid}-${cls.split(" ")[0]})`, "data-e": `${e.from}>${e.to}`, "data-ek": ekey(e) }));
       if (e.text || edgeHit(e)) { const lb = edgeLabel(e, cls); lb.style.cssText = `left:${ge.x}px;top:${ge.y}px`; inner.append(lb); }
@@ -1147,7 +1174,7 @@ function graphFigure(F) {
       e.style.cssText = `left:${p.x - s.w / 2}px;top:${p.y - s.h / 2}px;width:${s.w}px;min-height:${s.h}px`;
       inner.append(e);
     }
-    return box;
+    return el("div", { class: "g-fit", style: `width:${Math.ceil(gw * zoom)}px;height:${Math.ceil(panelH * zoom)}px` }, box);
   };
   const scroll = el("div", { class: "g-scroll" }, side
     ? el("div", { class: "g-side" }, panels.map(ph => el("div", { class: "g-col" }, el("div", { class: "ph" }, ph === "before" ? "変更前" : "変更後"), panel(ph))))
@@ -1434,10 +1461,8 @@ const FIGURES = { graph: graphFigure, sequence: sequenceFigure, compare: compare
 
 const ABOUT = { pr: "この PR がすること", issue: "この issue の中身", commit: "この commit がすること", range: "この範囲がすること", local: "このブランチでしていること" };
 const FIGS = (Array.isArray(A.figure) ? A.figure : A.figure ? [A.figure] : []).filter(f => f && typeof f === "object");
-// 窓が広ければ、変えたことの凡例を図の右に置く（図はその分だけ狭く組む）
-const KEY_W = 340, KEY_GAP = 24;
-// 窓が広ければ、左に目次を置き、説明の右に「このセクションの語」を並べる。凡例を図の右に置くのは、目次の分を引いても図が狭く
-// なりすぎない窓（1400px 以上）だけ。語と凡例の置き方は描いた時の幅で決め、窓の幅を変えても組み直さない（目次だけが追従する）
+// 窓が広ければ、左に目次を置き、説明の右に「このセクションの語」を並べる。語の置き方は描いた時の幅で決め、窓の幅を変えても
+// 組み直さない（目次は fitToc が、凡例と図は CSS と mountFigures が窓の幅に追従する）
 const WIDE_AT = 1200;
 const WIDE = window.innerWidth >= WIDE_AT;
 // 目次を折りたたんだかは localStorage に残す。HTML ビューア（VS Code の custom editor）は拡張と表示の種類ごとに同じ origin で
@@ -1457,16 +1482,34 @@ const fitToc = () => {
   return true;
 };
 fitToc();
-const KEY_SIDE = !!A.points && FIGS.length > 0 && window.innerWidth >= 1400;
-const drawFigs = () => FIGS.map(f => FIGURES[f.kind] ? FIGURES[f.kind](f) : null);
-// 凡例は窓が広ければ図が少し縮んでも右に置く（下に回すと、図と見比べられず、項を開くたびにページが飛んだ。2026-10-16）
-const figEls = drawFigs();
+// 図は、描く所（figSlots の 1 つずつ）をページに置いてから、その実の幅を測って描く。幅が変わったら（窓の幅を変えた・
+// 目次を開け閉めした・VS Code で横に分けた）描き直す。図の形（graph の向き・前後の並べ方・倍率）は幅で決まるので、描いた時の
+// 幅のままだと、狭めた窓で図が枠からはみ出した（2026-12-08、PR3268 の図）。描く幅は枠の内側（figure.fig の左右の
+// padding 16px と線 1px を引いた幅）
+const FIG_INSET = 34;
+const figSlots = FIGS.map(() => el("div", { class: "fig-slot" }));
+function mountFigures() {
+  FIGS.forEach((f, i) => {
+    const draw = FIGURES[f.kind], slot = figSlots[i];
+    if (!draw) return;
+    let drawnAt = null;
+    const paint = () => {
+      const room = Math.max(240, slot.clientWidth - FIG_INSET);
+      if (room === drawnAt) return;
+      drawnAt = room;
+      slot.replaceChildren(...[draw(f, room)].flat().filter(Boolean));
+    };
+    paint();
+    if ("ResizeObserver" in window) { let q = 0; new ResizeObserver(() => { cancelAnimationFrame(q); q = requestAnimationFrame(paint); }).observe(slot); }
+  });
+}
 if (A.lead || (A.explain || []).length || FIGS.length || A.points) {
   app.append(section("about", ABOUT[M.kind] || "この話題", null,
     A.lead ? el("p", { class: "lead" }, rich(A.lead)) : null,
-    KEY_SIDE ? el("div", { class: "fig-key" }, el("div", { class: "fk-figs" }, figEls),
+    // 凡例は窓が広ければ図が少し縮んでも右に置く（下に回すと、図と見比べられず、項を開くたびにページが飛んだ。2026-10-16）
+    A.points && FIGS.length ? el("div", { class: "fig-key" }, el("div", { class: "fk-figs" }, figSlots),
       el("aside", { class: "fk-key" }, pointsKey(A.points)))
-      : [figEls, A.points ? pointsKey(A.points) : null],
+      : [figSlots, A.points ? pointsKey(A.points) : null],
     (() => {
       const terms = TERMS.length ? el("div", { class: "terms" }, el("div", { class: "terms-h" }, "このセクションに出てくる語"),
         el("dl", {}, TERMS.flatMap(t => [el("dt", {}, t.term), el("dd", {}, rich(t.means))]))) : null;
@@ -1475,6 +1518,7 @@ if (A.lead || (A.explain || []).length || FIGS.length || A.points) {
     })(),
     null));
   app.lastChild.classList.add("about");
+  mountFigures();
 }
 // 前回からは、いまのターンのセクションの中の小見出しにする（別の大きなセクションにしない）
 const since0 = M.anchor === "mine" && M.mine ? `${String(M.mine.when).replace(/^(\d{2})-(\d{2}) /, "$1/$2 ")} から` : null;

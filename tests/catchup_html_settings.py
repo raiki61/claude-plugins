@@ -116,7 +116,7 @@ class TemplateTest(unittest.TestCase):
         self.assertIsNotNone(fit)
         self.assertIn("CALC.tocClasses(wide, tocSaved())", fit.group(1))
         # 形を決めるのは図を描く前（図は本文の幅で組む）
-        self.assertLess(tpl.index("\nfitToc();\n"), tpl.index("const figEls = drawFigs();"))
+        self.assertLess(tpl.index("\nfitToc();\n"), tpl.index("  mountFigures();\n"))
         # 開いた後の resize にも追従する
         self.assertIn('window.addEventListener("resize", () => { if (fitToc()) paintBtn(); });', tpl)
         # 押した開閉を残すか・ボタンの字は CALC が決め、残すのはボタンの 1 か所だけ
