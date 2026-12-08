@@ -287,7 +287,8 @@ def _print_departments(depts, ports):
 
 def _print_lost(cfg, repo, ports, listed, notes):
     """作業場が先に消えた部署（retirelost）のうち、この元の clone の物を出す。片付けは --apply でもせず、--retire に任せる（会話を止めるのは
-    --retire だけがする）。読めなければ訳を notes に足す。"""
+    --retire だけがする）。読めなければ訳を notes に足す。元の clone は端末の作業場が覚えている物で決めるので、端末の作業場も閉じて会話だけが
+    残った物と、終わった会話（listed は動く会話だけ）は出さない。それらは --retire <会話の id> で畳む。"""
     try:
         lost = retirelost.of_root(retirelost.find(ports.term.workspaces(), ports.term.panes(), listed,
                                                   {acc.name: acc.config_dir for acc in cfg.accounts}), repo.source)
@@ -295,8 +296,8 @@ def _print_lost(cfg, repo, ports, listed, notes):
         notes.append(f"作業場が先に消えた部署を探せなかった（{e}）")
         return
     for e in lost:
-        talks = "・".join(s.get("id") or s.get("sessionId") for s in e["sessions"]) or "無し"
-        aim = e["label"] or next((s.get("id") or s.get("sessionId") for s in e["sessions"]), None)
+        talks = "・".join(retirelost.jobs(e)) or "無し"
+        aim = e["label"] or next(iter(retirelost.jobs(e)), e["path"])
         print(f"部署 {retirelost.title(e)}  作業場 {e['path']} が先に消えた（会話 {talks}）  残す（畳むなら --retire {aim}）")
 
 
