@@ -25,7 +25,7 @@
 - **filex**（新しく作る。今の一番まとまった物は works-dispatch の `dispatch/filex.py`）。原子的な書き込み（一時ファイルに書いて差し替える）・ファイルのロック（POSIX は flock、Windows は msvcrt）・JSON Lines の足しと読み。同じ役目を各自で書いている所:
   - ロック: gates の `hooks/coldread_common.py` の `_locked`、works-dispatch の `dispatch/filex.py` の `lock` と `dispatch/nodes/landqueue.py`。
   - 原子的な書き込み: attention の `scripts/lib/atomic.py`、gates の `hooks/coldread_log.py` の `_replace_text`、tiers の `lib/tiers_statusline.py` の `write_file`、rent-or-buy の `prompt_cache/prices.py` の `_atomic_write`、works-dispatch の `dispatch/filex.py` の `replace`。
-  - OS で分かれる処理と、標準ライブラリに無い物なので、[OS をまたいで動かす標準](../standards/cross-os.md)の決まり 2 と[機械が読む値の受け渡しの標準](../standards/machine-readable-values.md)の決まり 5・6 が、もう 1 か所に寄せるよう求めている。`filex.py` の `inside`（作業場の中かを見る関数）はファイルの読み書きでないので works-dispatch に残す。
+  - OS で分かれる処理と、標準ライブラリに無い物なので、[OS をまたいで動かす標準](../standards/cross-os.md)の決まり 2 と[機械が読む値の受け渡しの標準](../standards/machine-readable-values.md)の決まり 5・6 が、もう 1 か所に寄せるよう求めている。ライブラリに入れるのは `replace`・`lock`・`LOCK_SUFFIX`・`append_line`・`Read`・`read_jsonl`。`warn`・`bad_text`（works-dispatch の知らせの文）と `inside`（作業場の中かを見る関数）はファイルの読み書きでないので works-dispatch に残す。
 
 ### 写して配るツール
 
@@ -64,7 +64,7 @@
 
 ### 写しを `vendor/` に揃える
 
-works-dispatch が既に `dispatch/vendor/` と `from vendor import ...` の形で 5 つのモジュール（8 行の import）を持つので、その形に揃える。gates は `hooks/vendor/`、attention は `scripts/vendor/`、convergence-loops は `scripts/vendor/`（シェルの部品だけ）、tiers は `lib/vendor/`、rent-or-buy はプラグインのフォルダの直下の `vendor/`。whose-turn は works-dispatch の `dispatch/vendor/whose-turn/` に、正本の並び（`whose-turn.py` と `lib/`）のまま写す。
+works-dispatch が既に `dispatch/vendor/` に claude_auth と multi_account_lib を置き、5 つのモジュールが `from vendor ...` の形で読んでいるので、その形に揃える。置き場は各プラグインの `tach.toml` の `source_roots` の下で、gates は `hooks/vendor/`、attention は `scripts/lib/vendor/`（attention の入口は `scripts/lib/` を `sys.path` に足し、Tach のルートも `scripts/lib`）、convergence-loops は `scripts/vendor/`（シェルの部品だけ）、tiers は `lib/vendor/`、rent-or-buy はプラグインのフォルダの直下の `vendor/`。whose-turn は works-dispatch の `dispatch/vendor/whose-turn/` に、正本の並び（`whose-turn.py` と `lib/`）のまま写す。
 
 ### 版の揃え方
 
@@ -74,13 +74,15 @@ works-dispatch が既に `dispatch/vendor/` と `from vendor import ...` の形�
 
 見込みは部署のタスクの数。どれも振る舞いを変えない（置き場と import の行と印の行だけを替える）。filex を使う側に入れる段は、各自の実装を filex の同じ意味の関数に替えるので、替える前と後で意味が同じか（一時ファイルの名前・権限の引き継ぎ・待つか待たないか）を各担当が確かめ、違う所は filex に引数を足すか、その所だけ残す。タスク番号は[標準の台帳](../standards/README.md)の 11 回目に在る。
 
-1. **仕組み: 正本を `libs/` に集め、works-dispatch を新しい形にする**（見込み 1〜2 本。2〜5 の前）。
+1. **仕組み: 正本を `libs/` に集め、works-dispatch を新しい形にする**（見込み 2 本。正本を移す物と works-dispatch の中を移す物。2〜5 の前）。
    - `.claude/company.toml` の仕組みの `paths` に `libs/` を足す（`libs/` を作る直しと引き合うので、同じタスクで通しで直す）。
    - `scripts/claude_auth.py` → `libs/claude-auth/claude_auth.py`、`multi-account/` → `libs/multi-account/`、`works-dispatch/hooks/pick-python.sh` → `libs/pick-python/pick-python.sh`、`works-dispatch/dispatch/filex.py` の読み書きの部分 → `libs/filex/filex.py`。各々に英語の README と `__all__` を置き、ルートの `tests/` と CI の回す行を新しいパスに替える。
    - 全部の写しの印の行を新しい正本の path に替える（印も本文なので、正本と写しを同じ commit で揃える）。
-   - works-dispatch の中: `dispatch/vendor/__init__.py` を置き、`hooks/pick-python.sh` を `hooks/vendor/pick-python.sh` へ、`dispatch/vendor/whose-turn.py` と `dispatch/vendor/lib/` を `dispatch/vendor/whose-turn/` へ移し、filex を `dispatch/vendor/filex.py` から読む。`tach.toml` に置き場を書く。
-2. **見渡し: attention を新しい形にする**（見込み 1 本。1 の後）。claude_auth の写しを `scripts/vendor/` へ、`run-python.sh` の選び方を pick-python の写しへ、`atomic.py` などを filex の写しへ替える。`tach.toml` に置き場を書く。
-3. **点検: gates を新しい形にする**（見込み 1 本。1 の後）。claude_auth と pick-python の写しを `hooks/vendor/` へ、`_locked`・`_replace_text` を filex へ替える。`tach.toml` に置き場を書く。
+   - works-dispatch の中: `dispatch/vendor/__init__.py` を置き、`dispatch/vendor/whose-turn.py` と `dispatch/vendor/lib/` を `dispatch/vendor/whose-turn/` へ移し、`nodes/prs.py` の起動のパスを替える。`tach.toml` に置き場を書く。
+   - pick-python: `hooks/pick-python.sh` を `hooks/vendor/pick-python.sh` へ移し、`hooks/run-python.sh` の source の行を替える。herdr のタブバーへ入口を写す `dispatch/limits_tabbar.py` の `ENTRY_PARTS` と `dispatch/limits_entry.py`、その試験、gates の `hooks/run-python.sh` と `docs/hooks-layout.md` の指す先も同じ commit で替える（片方だけだと run-python.sh が source する先が無くなる）。
+   - filex: 約 30 のモジュールが `import filex` で `warn`・`inside` まで読むので、`dispatch/filex.py` は残し、ライブラリに入れた名前を `dispatch/vendor/filex.py` から読み直して出す薄いモジュールにする（`import filex` の行は替えない）。`tach.toml` の `filex` の `depends_on` に `vendor.filex` を足す。
+2. **見渡し: attention を新しい形にする**（見込み 1 本。1 の後）。claude_auth の写しを `scripts/lib/vendor/` へ、`run-python.sh` の選び方を pick-python の写しへ、`atomic.py` などを filex の写しへ替える。`tach.toml` に置き場を書く。
+3. **点検: gates を新しい形にする**（見込み 1 本。1 の後）。claude_auth の写しを `hooks/vendor/` へ（pick-python の写しは run-python.sh と引き合うので 1 で移す）、`_locked`・`_replace_text` を filex へ替える。`tach.toml` に置き場を書く。
 4. **見直し: convergence-loops の `run-python.sh` を pick-python の写しに替える**（見込み 1 本。1 の後）。
 5. **仕組み: tiers と rent-or-buy の原子的な書き込みを filex の写しに替える**（見込み 1 本。1 の後）。
 6. **作業: `scripts/shared-copies.py` に項目を足す**（見込み 1 本。1〜5 と順を問わない）。写しが `vendor/` の下に在ること（今そうでない写しは基準の一覧に載せ、移したら一覧から消す。消し忘れも赤）と、パッケージの正本のフォルダの写しに欠けたファイルが無いこと（今は、ある使う側に正本のフォルダの一部だけが写っていても、ほかの使う側に写しが在れば組が 2 つ以上になって通る）。
