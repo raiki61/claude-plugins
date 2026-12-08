@@ -142,7 +142,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 差分の解析・変更の枠・手元の git・木・新しいファイルの骨組みが 1 本に在り、/reflect は remote URL の読み方 1 つのために、figure-check.py は桁の物差し 1 つのために全体を読んでいた。役目ごとに分け、呼び手は使う部品を直に読む（`changemap` が部品の名前を再公開せず、呼び手は部品のモジュールを import する）。
 
-- `localgit.py`: git を上限の秒つきで呼ぶ `run`・`git` と、リポジトリ・ブランチ・commit・変わったファイルの一覧の問い合わせ。読み手の git の設定で形が変わらないための `DIFF_SANE` もここ。
+- `localgit.py`: git を上限の秒つきで呼ぶ `run`・`git` と、リポジトリ・ブランチ・commit・変わったファイルの一覧の問い合わせ。読み手の git の設定で形が変わらないための `DIFF_SANE`（diff の引数）と `CONFIG_SANE`（`run` が毎回足す `-c`）もここ。
 - `gitremote.py`: origin の URL の末尾（owner/name）を読み、比べ、fork の URL に差し替える（/catchup と /reflect）。
 - `gitdiff.py`: unified diff の本文を path ごとの hunk に分け、追加行・hunk の見出し・ほかの変更ファイルの名前の言及を拾う。git は呼ばない。
 - `filelang.py`: 拡張子ごとの表（コメントの記号・散文か・枠の言語名）。
@@ -250,6 +250,12 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 - `ghcli.gh`: works-dispatch の `vendor/` に写しが在る組で、ほかの部品を読まない（`ghcli` 1 本で写しが済む）。`extcmd` を読ませると、`vendor/` の写しにも `extcmd` を足すことになり、写しの組が 1 本増える（上の「新しいファイルを置く場所」の 6）。gh の一時的な失敗のやり直しも自分で持つ。
 - `my-turn-headless.py`・`steps-headless.py` の `claude -p`: 出力を捕まえず、長く走る子の標準出力をファイルへ流す形で、上限の秒も持たない（止め方は `--max-budget-usd` で、使った額がその上限に届くまで走り続けることがある）。
+
+### 読み手の git の設定への合わせ（2026-12-08、タスク 710a18）
+
+改名の探し方の設定（`diff.renames`・`status.renames`）が `copies` の読み手のために、木の組を改名だけの探し方で取り直して複写の元を添える所（`localgit.no_copies`・`with_copy_sources`・`changemap.working_tree` の取り直し）が 3 か所に重なっていた。設定ごとに出力を合わせる代わりに、`localgit.run` が毎回 `-c diff.renames=true -c status.renames=true`（git の既定）を足し、どの読み手でも同じ探し方にした（`diff.relative=false` と同じ考え）。木・行数・コードブロックの diff が同じ対で数えられるので、合わせる所は要らなくなった。
+
+読み手から見て変わる所: `copies` の読み手の木で、複写先の右に出ていた「複写元: <元>」が出なくなり、設定の無い読み手と同じく新規（`+`）とだけ出る。`false` の読み手でも、改名は削除と新規に割らずに 1 行で出る。試験（`tests/changemap-suite.py` の `test_reader_rename_setting_cannot_change_the_tree_or_the_frames`）は、設定の 4 つの値で木とコードブロックが設定の無いときと同じかを見る。
 
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 
