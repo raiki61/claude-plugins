@@ -4,7 +4,7 @@
 shared-copy: libs/claude-auth/claude_auth.py
 **この本文は複数のプラグインに写しで在る**。**正本はリポジトリ直下の `libs/claude-auth/claude_auth.py`**で（公開の口は下の `__all__` と
 同じフォルダの README。決まりは docs/standards/shared-libraries.md）、
-写しは `gates/hooks/` と `works/.shared/core/` と `works-dispatch/dispatch/vendor/` と `attention/scripts/lib/`（2026-12-08 時点）。
+写しは `gates/hooks/vendor/` と `works/.shared/core/` と `works-dispatch/dispatch/vendor/` と `attention/scripts/lib/vendor/`（2026-12-08 時点）。
 
 実行時に跨いで読む道は無い——キャッシュに写るのはプラグインごとに自分のフォルダだけである。`convergence-loops` が
 リポジトリのルートを配っていた間（0.43 まで。実測 2026-09-15: キャッシュに `gates/ graphloops/ scripts/ …` が丸ごと在った）も、
