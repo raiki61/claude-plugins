@@ -5,6 +5,7 @@
 モジュール名を付けて呼ぶ（試験が置き場のモジュールの属性を差し替えると、どこからの呼び出しにも効くように）。"""
 
 import people
+import catchup_events
 import catchup_judge
 import catchup_since
 import catchup_body
@@ -22,7 +23,7 @@ def render(node, me, ev, refs, unlinked, anchor, anchor_kind, full, limit, caps,
     is_pr = node["__typename"] == "PullRequest"
     red, running, green = catchup_judge.check_state(node) if is_pr else ([], 0, 0)
     reasons, ask, spoke, own = catchup_judge.turn_reasons(node, me, ev, red)
-    anchor_t = anchor["t"] if anchor else catchup_judge.ts(node["createdAt"])
+    anchor_t = anchor["t"] if anchor else catchup_events.ts(node["createdAt"])
     human = catchup_judge.unresolved_threads(node, me) if is_pr else []
     sections = [
         head_lines(node, me, ev, reasons, branch_lines),
@@ -59,7 +60,7 @@ def cap_text(label, total, got):
 def head_lines(node, me, ev, reasons, branch_lines):
     """見出し: 件名・立場と自分の番か・件の種別と大きさ・URL・ブランチの行。"""
     is_pr = node["__typename"] == "PullRequest"
-    author = catchup_judge.name_of(node["author"])
+    author = catchup_events.name_of(node["author"])
     kind = "PR" if is_pr else "issue"
     out = []
     w = out.append
@@ -99,14 +100,14 @@ def last_done_lines(me, anchor, anchor_kind, anchor_t, full):
     w = out.append
     w("## 私が最後にしたこと")
     if anchor_kind == "mine":
-        w(f"  {catchup_judge.hhmm(anchor['t'])}  {anchor['kind']}")
-        w("  " + catchup_judge.excerpt(anchor["text"], 0 if full else 220, keep_quotes=full))
+        w(f"  {catchup_events.hhmm(anchor['t'])}  {anchor['kind']}")
+        w("  " + catchup_events.excerpt(anchor["text"], 0 if full else 220, keep_quotes=full))
     else:
         w("  この件で私はまだ何もしていない")
         if anchor_kind == "handover":
-            w(f"  {catchup_judge.hhmm(anchor['t'])}  {catchup_judge.me_or(anchor['who'], me)} の {anchor['kind']} で私に渡された")
+            w(f"  {catchup_events.hhmm(anchor['t'])}  {catchup_judge.me_or(anchor['who'], me)} の {anchor['kind']} で私に渡された")
         else:
-            w(f"  {catchup_judge.hhmm(anchor_t)}  作成")
+            w(f"  {catchup_events.hhmm(anchor_t)}  作成")
     return out
 
 
@@ -117,15 +118,15 @@ def asked_lines(me, ask, spoke, own, full):
     w("## 私に求められていること")
     if ask:
         note = "（名指しはない。私の件への発言）" if ask.get("unaddressed") else ""
-        w(f"  {catchup_judge.hhmm(ask['t'])}  {catchup_judge.me_or(ask['who'], me)} の {ask['kind']}{note}")
+        w(f"  {catchup_events.hhmm(ask['t'])}  {catchup_judge.me_or(ask['who'], me)} の {ask['kind']}{note}")
         # 依頼の抜粋だけ長めに取る。220 文字だと結論の前で切れて用件が読めない（実測: 対象ファイルの
         # パスの途中で切れ、初見の読み手 2 人が「何を直せばよいか分からない」で止まった）
-        w("  " + catchup_judge.excerpt(ask["text"], 0 if full else 400, keep_quotes=full))
+        w("  " + catchup_events.excerpt(ask["text"], 0 if full else 400, keep_quotes=full))
         f = ask.get("followup")
         if f:
-            w(f"  （その後 {catchup_judge.hhmm(f['t'])} に {catchup_judge.me_or(f['who'], me)} が {f['kind']} を出している）")
+            w(f"  （その後 {catchup_events.hhmm(f['t'])} に {catchup_judge.me_or(f['who'], me)} が {f['kind']} を出している）")
     elif spoke:
-        w(f"  私の最後の発言（{catchup_judge.hhmm(spoke['t'])}）より後にはない"
+        w(f"  私の最後の発言（{catchup_events.hhmm(spoke['t'])}）より後にはない"
           + ("（名指しも、私の件への発言も）" if own else ""))
     else:
         w("  ない")
@@ -145,8 +146,8 @@ def after_lines(me, ev, anchor_t, full, limit):
     for e in shown:
         who = f"{catchup_judge.me_or(e['who'], me)} が " if e["who"] else ""
         tag = "[bot] " if e["bot"] else ""
-        w(f"  {catchup_judge.hhmm(e['t'])}  {tag}{who}{e['kind']}")
-        body = catchup_judge.excerpt(e["text"], 0 if full else 110, keep_quotes=full)
+        w(f"  {catchup_events.hhmm(e['t'])}  {tag}{who}{e['kind']}")
+        body = catchup_events.excerpt(e["text"], 0 if full else 110, keep_quotes=full)
         if body != "（本文なし）":
             w(f"      {body}")
     return out
@@ -204,7 +205,7 @@ def linked_lines(node, refs, stacked):
         w(f"  （上に積む PR は他にもある。gh pr list --base {node.get('headRefName')} で見る）")
     # 参照は新しい 3 件だけ。5 件出したら初見の読み手 3 人中 2 人が「読まなくてよかった」と言った。
     # 残すのは、この PR から分かれた後続の PR がここに出るため
-    out.extend(f"  参照    {catchup_judge.hhmm(r['t'])}  {r['text']}" for r in refs[-3:])
+    out.extend(f"  参照    {catchup_events.hhmm(r['t'])}  {r['text']}" for r in refs[-3:])
     if len(refs) > 3:
         w(f"  （参照は他に {len(refs) - 3} 件）")
     return out

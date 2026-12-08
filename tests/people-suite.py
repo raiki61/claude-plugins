@@ -193,8 +193,8 @@ class DeletedAuthor(unittest.TestCase):
         self.assertEqual(th["side_last"], "（不明）")
 
     def test_names_are_filled_only_for_display(self):
-        self.assertEqual(cu.catchup_judge.name_of(None), "（不明）")
-        self.assertEqual(cu.catchup_judge.name_of(user("a")), "a")
+        self.assertEqual(cu.catchup_events.name_of(None), "（不明）")
+        self.assertEqual(cu.catchup_events.name_of(user("a")), "a")
 
 
 class IssueAssignee(unittest.TestCase):
