@@ -7,6 +7,7 @@
 誰が担当者か・返答できる人か、などの人の事実は people.py に置き、ここはその上にターンの規則だけを組む。
 """
 
+# shared-copy: attention/scripts/lib/turn.py
 # この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/turn.py、写しは works-dispatch/dispatch/vendor/lib/turn.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/turn.py。
 

@@ -28,6 +28,7 @@ GraphQL で取る断片（担当者の ASSIGNEES・LEGACY_ASSIGNEES と、レビ
 自分で書かない（取り方が割れると、同じ名前の事実が片方だけ別の形で来る）。
 """
 
+# shared-copy: attention/scripts/lib/people.py
 # この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/people.py、写しは works-dispatch/dispatch/vendor/lib/people.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/people.py。
 
