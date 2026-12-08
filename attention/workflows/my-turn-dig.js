@@ -716,7 +716,7 @@ const EMPTY_CHECKS = new Map([
       need(`${p}.into`, x.into, x.route === 'fold'); need(`${p}.rule`, x.rule, x.route === 'drop') })
   }],
   ['Remove', (r, { need, each }) => {
-    need('growthWhy', r.growthWhy)
+    need('growthWhy', r.growthWhy, r.growthDirection === 'grows')
     each('removable', r.removable, (x, p) => { need(`${p}.what`, x.what); need(`${p}.at`, x.at); need(`${p}.why`, x.why) })
     each('patches', r.patches, (x, p) => { need(`${p}.id`, x.id); need(`${p}.why`, x.why); need(`${p}.cause`, x.cause) })
   }],
