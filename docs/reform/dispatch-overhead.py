@@ -27,9 +27,7 @@ import re
 import subprocess
 import sys
 
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
+import measure
 
 HOME = os.path.expanduser("~")
 # 代表の clone は ~/src/<名> から ~/src/github.com/raiki61/<名> に移った。前の場所も過去の期間のために残し、在る方の台帳を全部読む
@@ -400,13 +398,8 @@ def subagents(sid, path, price, since, until, out):
 
 def period(argv):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--since", default="2026-10-20")
-    ap.add_argument("--until", default="2026-10-29")
     ap.add_argument("--json")
-    a = ap.parse_args(argv[1:])
-    tz = datetime.datetime.now().astimezone().tzinfo
-    since = datetime.datetime.fromisoformat(a.since).replace(tzinfo=tz)
-    until = datetime.datetime.fromisoformat(a.until).replace(tzinfo=tz)
+    a, since, until = measure.period(ap, argv, since="2026-10-20", until="2026-10-29")
     return since, until, a.json
 
 
@@ -455,6 +448,7 @@ def report_days(out, days, kinds):
 
 
 def main(argv):
+    measure.utf8_output()
     since, until, json_out = period(argv)
     out, n_sessions = tally(since, until)
     report(out, n_sessions)

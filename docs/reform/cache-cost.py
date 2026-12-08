@@ -18,15 +18,14 @@ session）の記録のうち、期間の中の要求だけ。1 つの要求は�
 
 使い方: python3 docs/reform/cache-cost.py <始まり> <終わり>（どちらも 2026-10-24T20:00 の形の手元の時刻）
 """
+import collections
 import datetime
 import glob
 import json
 import os
 import sys
 
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
+import measure
 
 LOG = os.path.expanduser("~/src/claude-plugins/.git/company/inbox/log.jsonl")
 PLACE = os.path.expanduser("~/.herdr/worktrees/claude-plugins/")
@@ -58,52 +57,85 @@ def requests(paths, start, end):
     return sorted(seen.values(), key=lambda x: x[0])
 
 
-def main(argv):
-    start, end = stamp(argv[1]), stamp(argv[2])
-    rows = [json.loads(line) for line in open(LOG, encoding="utf-8") if line.strip()]
-    sessions = {r["session"] for r in rows
-                if isinstance(r.get("session"), str) and str(r.get("place", "")).startswith(PLACE)}
+def log_paths():
+    """会話の記録の置き場を、会話の id（ファイルの名前）ごとに集める（アカウントごとに写しが在りうる）。"""
     paths = {}
     for p in glob.glob(os.path.expanduser("~/.claude*/projects/*/*.jsonl")):
         paths.setdefault(os.path.basename(p)[:-6], []).append(p)
+    return paths
+
+
+def keepalives(rows, start, end):
+    """台帳の期間の中の keepalive の行を、会話ごとの時刻（全部と、compact の行を除いた物）と、status ごとの数にまとめる。"""
     waits = {}
     cold_waits = {}
     keep = {"sent": 0, "skipped": 0, "other": 0}
     for r in rows:
-        if r.get("kind") == "keepalive" and start <= r["at"] < end:
-            status = r.get("status")
-            keep["sent" if status is None else "skipped" if status == "skipped" else "other"] += 1
-            waits.setdefault(r.get("session"), []).append(r["at"])
-            if status not in COMPACT_ROWS:
-                cold_waits.setdefault(r.get("session"), []).append(r["at"])
-    n = 0
-    tot = {"w5": 0, "w1": 0, "r": 0}
-    cold = gaps = bare = q = 0
+        if r.get("kind") != "keepalive" or not start <= r["at"] < end:
+            continue
+        status = r.get("status")
+        keep["sent" if status is None else "skipped" if status == "skipped" else "other"] += 1
+        waits.setdefault(r.get("session"), []).append(r["at"])
+        if status not in COMPACT_ROWS:
+            cold_waits.setdefault(r.get("session"), []).append(r["at"])
+    return waits, cold_waits, keep
+
+
+def add_usage(tot, u):
+    """1 つの要求の書き込み（5 分・1 時間）と読みのトークンを tot に足す。"""
+    c = u.get("cache_creation") or {}
+    w1 = c.get("ephemeral_1h_input_tokens", 0)
+    tot["w5"] += c.get("ephemeral_5m_input_tokens", u.get("cache_creation_input_tokens", 0) - w1)
+    tot["w1"] += w1
+    tot["r"] += u.get("cache_read_input_tokens", 0)
+    tot["n"] += 1
+
+
+def add_gaps(tot, reqs, waits):
+    """5 分を超えて 1 時間以内の要求どうしの間と、そのうち keepalive の行の無い間と、その後のキャッシュの長さを tot に足す。"""
+    for (prev, _), (at, u) in zip(reqs, reqs[1:]):
+        if not 300 < at - prev <= 3600:
+            continue
+        tot["gaps"] += 1
+        if not any(prev < w < at for w in waits):
+            tot["bare"] += 1
+            tot["q"] += u.get("cache_read_input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
+
+
+def add_cold(tot, reqs, cold_waits):
+    """待ちの後の最初の要求のうち、書き込みが読みより多かった回を tot に足す。"""
+    for w in cold_waits:
+        after = [u for at, u in reqs if at > w]
+        if after and after[0].get("cache_creation_input_tokens", 0) > after[0].get("cache_read_input_tokens", 0):
+            tot["cold"] += 1
+
+
+def report(n_sessions, tot, keep):
+    n = tot["n"]
+    cost = sum(tot[k] * WEIGHT[k] for k in WEIGHT)
+    print(f"会話 {n_sessions}・要求 {n} 回・5 分の書き込み {tot['w5']}・1 時間の書き込み {tot['w1']}・読み {tot['r']}（トークン）")
+    print(f"費用の目安（入力のトークンに直した量） {cost:.0f}・要求 1 回あたり {cost / n if n else 0:.0f}")
+    print(f"5 分を超えて 1 時間以内の間 {tot['gaps']}・そのうち keepalive の行の無い間 {tot['bare']}・その後のキャッシュの長さ Q {tot['q']}"
+          f"（0.625 × 1 時間の書き込み = {0.625 * tot['w1']:.0f}）")
+    print(f"待ちの後に書き直した {tot['cold']} 回・keepalive の行 送った {keep['sent']}・送らなかった {keep['skipped']}・そのほか {keep['other']}")
+
+
+def main(argv):
+    measure.utf8_output()
+    start, end = stamp(argv[1]), stamp(argv[2])
+    rows = [json.loads(line) for line in open(LOG, encoding="utf-8") if line.strip()]
+    sessions = {r["session"] for r in rows
+                if isinstance(r.get("session"), str) and str(r.get("place", "")).startswith(PLACE)}
+    paths = log_paths()
+    waits, cold_waits, keep = keepalives(rows, start, end)
+    tot = collections.Counter()
     for sid in sessions:
         reqs = requests(paths.get(sid, []), start, end)
-        for i, (at, u) in enumerate(reqs):
-            c = u.get("cache_creation") or {}
-            w1 = c.get("ephemeral_1h_input_tokens", 0)
-            w5 = c.get("ephemeral_5m_input_tokens", u.get("cache_creation_input_tokens", 0) - w1)
-            tot["w5"] += w5
-            tot["w1"] += w1
-            tot["r"] += u.get("cache_read_input_tokens", 0)
-            n += 1
-            if i and 300 < at - reqs[i - 1][0] <= 3600:
-                gaps += 1
-                if not any(reqs[i - 1][0] < w < at for w in waits.get(sid, [])):
-                    bare += 1
-                    q += u.get("cache_read_input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
-        for w in cold_waits.get(sid, []):
-            after = [u for at, u in reqs if at > w]
-            if after and after[0].get("cache_creation_input_tokens", 0) > after[0].get("cache_read_input_tokens", 0):
-                cold += 1
-    cost = sum(tot[k] * WEIGHT[k] for k in tot)
-    print(f"会話 {len(sessions)}・要求 {n} 回・5 分の書き込み {tot['w5']}・1 時間の書き込み {tot['w1']}・読み {tot['r']}（トークン）")
-    print(f"費用の目安（入力のトークンに直した量） {cost:.0f}・要求 1 回あたり {cost / n if n else 0:.0f}")
-    print(f"5 分を超えて 1 時間以内の間 {gaps}・そのうち keepalive の行の無い間 {bare}・その後のキャッシュの長さ Q {q}"
-          f"（0.625 × 1 時間の書き込み = {0.625 * tot['w1']:.0f}）")
-    print(f"待ちの後に書き直した {cold} 回・keepalive の行 送った {keep['sent']}・送らなかった {keep['skipped']}・そのほか {keep['other']}")
+        for _, u in reqs:
+            add_usage(tot, u)
+        add_gaps(tot, reqs, waits.get(sid, []))
+        add_cold(tot, reqs, cold_waits.get(sid, []))
+    report(len(sessions), tot, keep)
 
 
 if __name__ == "__main__":

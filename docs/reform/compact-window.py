@@ -31,20 +31,14 @@ import argparse
 import collections
 import datetime
 import glob
-import importlib.util
 import json
 import os
 import statistics
 import sys
 
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
+import measure
 
-_spec = importlib.util.spec_from_file_location(
-    "dispatch_overhead", os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch-overhead.py"))
-oh = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(oh)
+oh = measure.overhead()
 
 ROLES = ("担当", "作業")
 
@@ -230,7 +224,7 @@ class Task:
         return model.most_common(1)[0][0] if model else None
 
 
-def measure(path, start, end, price):
+def measure_task(path, start, end, price):
     """1 件のタスクの数。(Counter, auto の compact の直前の文脈の長さの一覧, 本体で一番多く使ったモデル)。"""
     task = Task(start, end)
     task.read_main(path)
@@ -294,7 +288,7 @@ def collect(since, until, after):
         path = max(paths[sid], key=os.path.getsize)
         if after is not None and (started(path) or 0) <= after:
             continue
-        m, pre, model = measure(path, start, end, price)
+        m, pre, model = measure_task(path, start, end, price)
         if not m["requests"]:
             missing += 1
             continue
@@ -330,11 +324,11 @@ def report(a, result, items, missing):
 
 
 def main(argv):
+    measure.utf8_output()
     a = options(argv)
-    tz = datetime.datetime.now().astimezone().tzinfo
-    since = datetime.datetime.fromisoformat(a.since).replace(tzinfo=tz).timestamp()
-    until = datetime.datetime.fromisoformat(a.until).replace(tzinfo=tz).timestamp()
-    after = datetime.datetime.fromisoformat(a.started_after).replace(tzinfo=tz).timestamp() if a.started_after else None
+    since = measure.local_time(a.since).timestamp()
+    until = measure.local_time(a.until).timestamp()
+    after = measure.local_time(a.started_after).timestamp() if a.started_after else None
     items, missing = collect(since, until, after)
     result = {role: summary(items[role]) for role in ROLES}
     result["all"] = summary([x for r in ROLES for x in items[r]])
