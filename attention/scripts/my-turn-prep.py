@@ -27,60 +27,18 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-import extcmd  # noqa: E402 — 外のコマンドを上限の秒つきで走らせる下回り（attention で共用）
-import localgit  # noqa: E402 — 手元の git の部品（DIFF_SANE・has_commit）を /what-am-i-doing と共用
+import localgit  # noqa: E402 — 手元の git の部品（has_commit）を /what-am-i-doing と共用
+import my_turn_git  # noqa: E402 — git の呼び口・差分のファイル・規約の文書（steps-prep.py もこれを通して使う）
 import my_turn_record  # noqa: E402 — 記録の版と書き方（my-turn-headless.py と共用）
+import my_turn_stage0  # noqa: E402 — 段 0 の足し（lines・deletedTests・決まりの文書の広げ・identitySignals）
 from fnv import fnv32  # noqa: E402 — my-turn-dig.js の fnv と同じ値（steps-prep.py・world-excerpts.py と共用）
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-# 差分の本文から外す lock file（basename で照合）。--stat と changed には残す
-LOCK_NAMES = {"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock",
-              "go.sum", "bun.lockb", "packages.lock.json", "Package.resolved"}
+
 ENV_SUBAGENT_MODEL = "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL"
-# 使う人の git の設定（diff.external・textconv・color.ui=always・接頭辞）で差分の本文と patch-id を変えない
-DIFF_PLAIN = localgit.DIFF_SANE
-# 日本語などの path を \350… の形に書き換えない（段が読む差分のファイルの path を、変えたファイルの一覧と同じ綴りにする）
-QUOTE_OFF = ("-c", "core.quotepath=off")
-
-
-class Stop(Exception):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
-        self.message = message
-
-
-def run(args, cwd=None, timeout=120, stdin=None, text=True, env=None):
-    """外部コマンドを 1 回走らせる。(終了の値, 標準出力)。起動できない・時間切れは (-1, "")。text=False はバイトのまま。"""
-    done = extcmd.run(args, cwd=cwd, timeout=timeout, env=env, input=stdin, text=text)
-    return (-1 if done.code is None else done.code), done.out
-
-
-def git_bytes(*args, stdin=None):
-    """git をバイトのまま走らせる。テキストの読みは \r\n を \n に変えるので、改行だけの直しを見落とす。"""
-    return run(["git", *args], stdin=stdin, text=False)
-
-
-def git(*args, stdin=None):
-    return run(["git", *args], stdin=stdin)
-
-
-def must_git(*args, stdin=None):
-    rc, out = git(*args, stdin=stdin)
-    if rc != 0:
-        sub = list(args)
-        while sub[:1] == ["-c"]:  # 頭の -c <設定> は飛ばし、どのコマンドが失敗したかを言う
-            sub = sub[2:]
-        raise Stop("git-failed", "git %s が失敗しました。作業場が git のリポジトリか確かめてください" % " ".join(sub[:2]))
-    return out
-
-
-def is_lock(path):
-    base = path.rsplit("/", 1)[-1]
-    return base.endswith(".lock") or base in LOCK_NAMES
 
 
 def emit(obj, code):
@@ -92,25 +50,10 @@ def stop_obj(code, message):
     return {"ok": False, "stop": code, "message": message}
 
 
-def abs_path(p, top):
-    """区切りを / にし、相対なら repo のルートに繋ぎ、./ と a/../b を畳んだ絶対の path（dig.js の absOf と同じ）。"""
-    p = p.strip().replace("\\", "/")
-    if not (posixpath.isabs(p) or re.match(r"^[A-Za-z]:/", p)):
-        p = top.replace("\\", "/").rstrip("/") + "/" + p
-    return posixpath.normpath(p)
-
-
-def norm_path(p, top):
-    """repo の中ならリポジトリ相対の path に。repo の外か空なら None（git cat-file が fatal で止まる）。"""
-    t = top.replace("\\", "/").rstrip("/") + "/"
-    a = abs_path(p, top)
-    return (a[len(t):] or None) if a.startswith(t) else None
-
-
 def pr_remote(repo_name):
     """(PR のリポジトリを指す remote の名, 見つかったか)。fork の作業場では origin が自分の fork を指すので、
     URL で探す。見つからなければ origin（見つからなかったことは prep の remoteMatched で報告に出る）。"""
-    rc, out = git("remote", "-v")
+    rc, out = my_turn_git.git("remote", "-v")
     pat = re.compile(r"[/:]%s(?:\.git)?/?$" % re.escape(repo_name), re.I)
     names = []
     for line in out.splitlines() if rc == 0 else []:
@@ -120,20 +63,6 @@ def pr_remote(repo_name):
     if not names:
         return "origin", False
     return ("origin" if "origin" in names else names[0]), True
-
-
-def blobs(rev, paths):
-    """{path: その版の object の sha（なければ None）}。git cat-file --batch-check の 1 回で引く。"""
-    paths = list(paths)
-    asked = [p for p in paths if "\n" not in p and "\r" not in p]  # 改行を含む path は 1 行の問いにならない
-    if not asked:
-        return {p: None for p in paths}
-    lines = must_git("cat-file", "--batch-check", stdin="".join("%s:%s\n" % (rev, p) for p in asked)).splitlines()
-    if len(lines) != len(asked):
-        raise Stop("git-failed", "git cat-file --batch-check の答えの行の数が、問うた数と合いません")
-    got = {p: (m.group(1) if m else None)
-           for p, m in zip(asked, (re.match(r"^([0-9a-f]{40,64}) \S+ \d+$", ln) for ln in lines))}
-    return {p: got.get(p) for p in paths}
 
 
 def record_complete(rec):
@@ -150,288 +79,17 @@ def load_record(path):
         with open(path, encoding="utf-8") as f:
             rec = json.load(f)
     except (OSError, ValueError):
-        raise Stop("prior-unreadable", "記録 %s を読めません（ないか、JSON でない）。パスを確かめてください" % path)
+        raise my_turn_git.Stop("prior-unreadable", "記録 %s を読めません（ないか、JSON でない）。パスを確かめてください" % path)
     if not isinstance(rec, dict):
-        raise Stop("prior-unreadable", "記録 %s の形が違います（JSON のオブジェクトでない）" % path)
+        raise my_turn_git.Stop("prior-unreadable", "記録 %s の形が違います（JSON のオブジェクトでない）" % path)
     return rec
-
-
-def changed_files(a, b):
-    # --no-renames: 名前を変えたファイルの古い path も載せる（lock file を移したとき、古い側の全部の削除が本文に残らない）
-    out = must_git(*QUOTE_OFF, "diff", *DIFF_PLAIN, "--no-renames", "--name-only", "-z", a, b)
-    return sorted(p for p in out.split("\0") if p)
-
-
-def body_args(a, b, excluded):
-    return [*QUOTE_OFF, "diff", *DIFF_PLAIN, "-U10", a, b, "--", ".", *[":(exclude,literal)" + p for p in excluded]]
-
-
-def patch_id_of(patch):
-    """差分のバイトの patch-id。空の差分は ""。"""
-    if not patch:
-        return ""
-    # --verbatim は空白と改行の字も比べる（字下げ・CRLF だけの直しを「変わっていない」にしない）。ない git（2.39 より前）は --stable
-    rc, out = git_bytes("patch-id", "--verbatim", stdin=patch)
-    if rc != 0:
-        rc, out = git_bytes("patch-id", "--stable", stdin=patch)
-    if rc != 0:
-        raise Stop("git-failed", "git patch-id が失敗しました")
-    return (out.decode("ascii", "replace").split() or [""])[0]
-
-
-def diff_key(a, b):
-    """差分のファイルの中身の比べの鍵: commit の件名の一覧・stat・本文（lock file を除く）の patch-id。
-    commit の sha と行の番号（base の側の動き）は数えない。"""
-    excluded = [p for p in changed_files(a, b) if is_lock(p)]
-    rc, patch = git_bytes(*body_args(a, b, excluded))
-    if rc != 0:
-        raise Stop("git-failed", "git diff %s %s が失敗しました" % (a[:7], b[:7]))
-    subjects = must_git("-c", "log.showSignature=false", "log", "--reverse", "--format=%s", "%s..%s" % (a, b))
-    return patch_id_of(patch), subjects, must_git(*QUOTE_OFF, "diff", *DIFF_PLAIN, "--stat=1000", a, b)
-
-
-def write_diff(path, a, b, a7, b7):
-    """差分ファイルを書く: 見出し・commit 一覧・stat・本文（lock file を除く）。(変えたファイル, 外したもの, stat) を返す。"""
-    files = changed_files(a, b)
-    excluded = [p for p in files if is_lock(p)]
-    # log.showSignature を切る（gpg の検証の行が commit の一覧に混ざる）
-    log = must_git("-c", "log.showSignature=false", "log", "--reverse", "--format=%H %s", "%s..%s" % (a, b))
-    stat = must_git(*QUOTE_OFF, "diff", *DIFF_PLAIN, "--stat=1000", a, b)
-    # 本文はバイトで取る（テキストの読みは \r\n と単独の \r を \n に変え、改行の字だけの直しが本文から消える）
-    rc, raw = git_bytes(*body_args(a, b, excluded))
-    if rc != 0:
-        raise Stop("git-failed", "git diff %s %s が失敗しました" % (a7, b7))
-    body = raw.decode("utf-8", "replace")
-
-    def nl(s):
-        return s if s == "" or s.endswith("\n") else s + "\n"
-
-    text = ("# commits %s..%s\n%s# stat\n%s# diff -U10 (lock files left out: %s)\n%s"
-            % (a7, b7, nl(log), nl(stat), ", ".join(excluded) or "none", nl(body)))
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
-    return files, excluded, stat
-
-
-RULE_NAMES = ("AGENTS.md", "CLAUDE.md", "REVIEW.md")
-
-
-def ancestor_dirs(paths):
-    """paths の各ファイルの親の階層を、ルート（""）まで全部。paths が空なら空。"""
-    return {"/".join(p.split("/")[:i]) for p in paths for i in range(p.count("/") + 1)}
-
-
-def rule_paths(changed, base):
-    # ルートの .claude/ の下の決まりも Claude Code は読む（AGENTS.md は CLAUDE.md の代わりに使うリポジトリがある）
-    cands = {".claude/AGENTS.md", ".claude/CLAUDE.md"}
-    cands |= {d + "/" + name if d else name for d in ancestor_dirs(changed) for name in RULE_NAMES}
-    keep = [p for p, sha in blobs(base, sorted(cands)).items() if sha]
-    # ルートが先、あとは階層の辞書順、同じ階層では名前の辞書順
-    return sorted(keep, key=lambda p: (p.split("/")[:-1], p.rsplit("/", 1)[-1]))
-
-
-# ---- 段 0 の足し（lines・deletedTests・決まりの文書の広げ・identitySignals）----
-# どれも、git が失敗しても下ごしらえを止めない（空の値と stage0Errors に訳を足す）
-
-CLASSES = ("impl", "test", "check", "ci", "docs", "config", "generated")
-# ファイルの区分の表。上から順に当てる（最初に当たったもの）。残りは impl
-TEST_DIRS = ("tests", "test", "__tests__")
-TEST_NAME_RE = re.compile(r"(^test_.*\.py$|_test\.[^/]+$|\.test\.[^/]+$|\.spec\.[^/]+$)")
-CHECK_RE = re.compile(r"(^|/)scripts/check[^/]*$|(^|/)[^/]*lint[^/]*$|(^|/)\.pre-commit-config\.yaml$|(^|/)[^/]*check[^/]*\.(py|sh|mjs)$")
-DOC_EXTS = (".md", ".rst", ".txt")
-CONFIG_EXTS = (".json", ".toml", ".yaml", ".yml", ".ini", ".cfg")
-
-
-def classify(path, binary=False):
-    """ファイルの path から区分（CLASSES のどれか）を返す。lock file と数えられない（バイナリ）ものは generated。"""
-    base = path.rsplit("/", 1)[-1]
-    parts = path.split("/")
-    if is_lock(path) or binary:
-        return "generated"
-    if path.startswith(".github/"):
-        return "ci"
-    if any(d in TEST_DIRS for d in parts[:-1]) or TEST_NAME_RE.search(base):
-        return "test"
-    if CHECK_RE.search(path):
-        return "check"
-    if base.endswith(DOC_EXTS) or "docs" in parts[:-1]:
-        return "docs"
-    if base.endswith(CONFIG_EXTS):
-        return "config"
-    return "impl"
-
-
-def numstat_rows(a, b):
-    """git diff --numstat（差分の本文と同じ範囲）の行: [(足した行, 消した行, path, バイナリか)]。"""
-    out = must_git(*QUOTE_OFF, "diff", *DIFF_PLAIN, "--no-renames", "--numstat", "-z", a, b)
-    rows = []
-    for rec in out.split("\0"):
-        m = re.match(r"^(\d+|-)\t(\d+|-)\t(.+)$", rec, re.S)
-        if m:
-            binary = m.group(1) == "-"
-            rows.append((0 if binary else int(m.group(1)), 0 if binary else int(m.group(2)), m.group(3), binary))
-    return rows
-
-
-def count_lines(a, b):
-    by = {c: {"added": 0, "deleted": 0, "files": 0} for c in CLASSES}
-    for add, dele, path, binary in numstat_rows(a, b):
-        e = by[classify(path, binary)]
-        e["added"] += add
-        e["deleted"] += dele
-        e["files"] += 1
-    impl_added = by["impl"]["added"]
-    ratio = round((by["test"]["added"] + by["check"]["added"]) / impl_added, 2) if impl_added else None
-    return {"byClass": by, "testToImpl": ratio}
-
-
-# 言語ごとの、試験の名前の取り出し
-def _names_py(text):
-    return re.findall(r"def\s+(test_\w+)", text)
-
-
-def _names_js(text):
-    return [m.group(2) for m in re.finditer(r"\b(?:it|test|describe)\(\s*(['\"`])(.+?)\1", text)]
-
-
-def _names_go(text):
-    return re.findall(r"func\s+(Test\w+)", text)
-
-
-def _names_rust(text):
-    lines, out = text.split("\n"), []
-    for i, ln in enumerate(lines[:-1]):
-        if ln.strip().startswith("#[test]"):
-            m = re.search(r"\bfn\s+(\w+)", lines[i + 1])
-            if m:
-                out.append(m.group(1))
-    return out
-
-
-def _names_sh(text):
-    return re.findall(r"^(\w+)\s*\(\)", text, re.M)
-
-
-TEST_NAME_PATTERNS = (
-    ((".py",), _names_py),
-    ((".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx"), _names_js),
-    ((".go",), _names_go),
-    ((".rs",), _names_rust),
-    ((".sh",), _names_sh),
-)
-
-
-def test_name_finder(path):
-    for exts, fn in TEST_NAME_PATTERNS:
-        if path.endswith(exts):
-            return fn
-    return None
-
-
-def show_text(rev, path):
-    """その版のファイルの字。なければ None。"""
-    rc, out = git_bytes("show", "%s:%s" % (rev, path))
-    return out.decode("utf-8", "replace") if rc == 0 else None
-
-
-def deleted_tests(changed, base, head):
-    """base にあって head にない試験の関数・ケース。ファイルごと消えたものは files にも、中の名前は names にも載せる。
-    名前を取れない言語の試験のファイル（base にあるもの）は uncounted。"""
-    from collections import Counter
-    files, names, uncounted = [], [], []
-    for path in changed:
-        if classify(path) != "test":
-            continue
-        old, new = show_text(base, path), show_text(head, path)
-        if old is None:
-            continue  # base にない（足した）試験は、消えようがない
-        if new is None:
-            files.append(path)
-        find = test_name_finder(path)
-        if find is None:
-            uncounted.append(path)
-            continue
-        gone = Counter(find(old)) - Counter(find(new or ""))
-        for name in find(old):  # base に出る順で、足りない数だけ数える
-            if gone[name] > 0:
-                gone[name] -= 1
-                names.append({"path": path, "name": name})
-    return {"files": files, "names": names, "uncounted": uncounted}
-
-
-RULE_EXTRA_NAMES = ("architecture.md", "ARCHITECTURE.md", "CONTRIBUTING.md")
-ADR_DIRS = ("docs/adr/", "adr/", "doc/adr/", "docs/decisions/", "decisions/")
-LEDGER_WORDS = ("ledger", "台帳", "decisions")
-RULES_EXTRA_CAP = 40
-
-
-def extra_rule_paths(changed, base, old):
-    """決まりの文書に足すもの（base の版）: 構成・貢献の文書、ADR のフォルダの下、名前に ledger・台帳・decisions を含むもの。
-    (足す path の一覧〔上限で切った後〕, 上限で外した数)。old は今までの決まりの path（重ねて足さない）。"""
-    dirs = {""} | ancestor_dirs(changed)
-    tree = must_git(*QUOTE_OFF, "ls-tree", "-r", "--name-only", "-z", base)
-    found = set()
-    for p in tree.split("\0"):
-        if not p:
-            continue
-        d, _, name = p.rpartition("/")
-        if (d in dirs and (name in RULE_EXTRA_NAMES or any(w in name.lower() for w in LEDGER_WORDS))
-                or p.startswith(ADR_DIRS)):
-            found.add(p)
-    keep = sorted(found - set(old), key=lambda p: (p.split("/")[:-1], p.rsplit("/", 1)[-1]))
-    return keep[:RULES_EXTRA_CAP], max(0, len(keep) - RULES_EXTRA_CAP)
-
-
-SIGNAL_CAP = 50
-SIGNAL_TEXT_MAX = 200
-WORKFLOW_RE = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
-PERM_KEY_RE = re.compile(r"^\s*(permissions\s*:|id-token\s*:|[\w-]+\s*:\s*write\b)")
-SECRETS_RE = re.compile(r"secrets\.")
-SETTING_NAME_RE = re.compile(r"(?<![A-Za-z0-9_])[A-Z0-9_]*(?:TOKEN|API_KEY|SECRET|PRIVATE_KEY|CREDENTIALS?)[A-Z0-9_]*(?![A-Za-z0-9_])")
-IAM_PATH_RE = re.compile(r"(^|[/_.-])iam([/_.-]|$)", re.I)
-TF_IAM_RE = re.compile(r"aws_iam_|google_.*_iam|azurerm_role")
-K8S_ROLE_RE = re.compile(r"^\s*kind\s*:\s*(Cluster)?Role(Binding)?\b")
-
-
-def signal_of(path, text):
-    if WORKFLOW_RE.match(path) and PERM_KEY_RE.search(text):
-        return True
-    if SECRETS_RE.search(text) or SETTING_NAME_RE.search(text) or K8S_ROLE_RE.search(text):
-        return True
-    if path.endswith(".tf") and TF_IAM_RE.search(text):
-        return True
-    return bool(IAM_PATH_RE.search(path)) and bool(text.strip())
-
-
-def identity_signals(base, head):
-    """差分（-U0）が足した行のうち、新しい身元・権限の印に見えるもの。(一覧〔上限で切った後〕, 上限で外した数)。"""
-    rc, raw = git_bytes(*QUOTE_OFF, "diff", *DIFF_PLAIN, "--no-renames", "-U0", base, head)
-    if rc != 0:
-        raise Stop("git-failed", "git diff -U0 が失敗しました")
-    found, path, ln, skip = [], None, 0, False
-    for row in raw.decode("utf-8", "replace").split("\n"):
-        if row.startswith("diff --git "):
-            path, skip = None, False
-        elif row.startswith("+++ "):
-            path = row[4:].rstrip("\r")
-            path = path[2:] if path.startswith("b/") else None  # /dev/null（消したファイル）は足した行がない
-            skip = bool(path) and is_lock(path)
-        elif row.startswith("@@"):
-            m = re.match(r"^@@ -\S+ \+(\d+)", row)
-            ln = int(m.group(1)) if m else 0
-        elif row.startswith("+") and path and not skip:
-            text = row[1:].strip()
-            if signal_of(path, text):
-                found.append({"path": path, "line": ln, "text": text[:SIGNAL_TEXT_MAX]})
-            ln += 1
-    return found[:SIGNAL_CAP], max(0, len(found) - SIGNAL_CAP)
 
 
 def repo_of_remote(remote):
     """branch.<名>.remote の値（remote の名か URL）が指すリポジトリの "owner/name"（小文字）。読めなければ None。"""
     url = remote
     if not re.search(r"[/:\\]", remote):
-        rc, out = git("remote", "get-url", remote)
+        rc, out = my_turn_git.git("remote", "get-url", remote)
         url = out.strip() if rc == 0 else ""
     m = re.search(r"[/:\\]([^/:\\]+)[/\\]([^/\\]+?)(?:\.git)?[/\\]?$", url)
     return ("%s/%s" % (m.group(1), m.group(2))).lower() if m else None
@@ -445,8 +103,8 @@ def is_pr_branch(cur, pr, info, repo_name):
     head_ref = info.get("headRefName") or ""
     owner = (info.get("headRepositoryOwner") or {}).get("login") or ""
     name = (info.get("headRepository") or {}).get("name") or ""
-    rc, merge = git("config", "--get", "branch.%s.merge" % cur)
-    rc2, remote = git("config", "--get", "branch.%s.remote" % cur)
+    rc, merge = my_turn_git.git("config", "--get", "branch.%s.merge" % cur)
+    rc2, remote = my_turn_git.git("config", "--get", "branch.%s.remote" % cur)
     merge, remote = (merge.strip() if rc == 0 else ""), (remote.strip() if rc2 == 0 else "")
     if remote:
         at = repo_of_remote(remote)
@@ -463,7 +121,7 @@ def sync(pr):
     それ以外は動かさずに止まる（別のブランチ・detached は /catchup で移る。手元が先に進んでいる・分かれているときは、
     どちらを残すかを人が決める）。git pull --ff-only でなく PR の先頭の commit へ merge --ff-only するのは、追跡先の
     設定のないブランチでも、追跡先が PR の head と別の所を指していても、行き先を PR の先頭に決めるため。"""
-    rc, out = run(["gh", "pr", "view", str(pr), "--json",
+    rc, out = my_turn_git.run(["gh", "pr", "view", str(pr), "--json",
                    "headRefOid,headRefName,isCrossRepository,headRepository,headRepositoryOwner,url"], timeout=60)
     try:
         info = json.loads(out)
@@ -473,38 +131,38 @@ def sync(pr):
             raise ValueError
         repo_name = m.group(1)
     except (ValueError, KeyError, TypeError):
-        raise Stop("gh-failed", "gh pr view %s が失敗したか、読めない答えでした。gh auth status と PR の番号を確かめてください" % pr)
-    old = must_git("rev-parse", "HEAD").strip()
+        raise my_turn_git.Stop("gh-failed", "gh pr view %s が失敗したか、読めない答えでした。gh auth status と PR の番号を確かめてください" % pr)
+    old = my_turn_git.must_git("rev-parse", "HEAD").strip()
     if old == head_oid:
         return {"ok": True, "synced": False, "head": old}
-    rc, cur = git("symbolic-ref", "--short", "-q", "HEAD")
+    rc, cur = my_turn_git.git("symbolic-ref", "--short", "-q", "HEAD")
     cur = cur.strip() if rc == 0 else ""
     if not cur or not is_pr_branch(cur, pr, info, repo_name):
         where = "ブランチ %s" % cur if cur else "detached HEAD"
-        raise Stop("not-pr-branch", "ローカルは %s で、PR #%s のブランチ（%s）ではありません。/catchup %s で PR のブランチへ移ってから呼び直してください"
+        raise my_turn_git.Stop("not-pr-branch", "ローカルは %s で、PR #%s のブランチ（%s）ではありません。/catchup %s で PR のブランチへ移ってから呼び直してください"
                    % (where, pr, info.get("headRefName") or "?", pr))
-    dirty = [ln for ln in must_git("status", "--porcelain", "--untracked-files=no").splitlines() if ln.strip()]
+    dirty = [ln for ln in my_turn_git.must_git("status", "--porcelain", "--untracked-files=no").splitlines() if ln.strip()]
     if dirty:
-        raise Stop("dirty", "追跡ファイルに未コミットの変更が %d 件あるので、PR の先頭へ更新しません。自分の編集か確かめ、"
+        raise my_turn_git.Stop("dirty", "追跡ファイルに未コミットの変更が %d 件あるので、PR の先頭へ更新しません。自分の編集か確かめ、"
                    "commit か stash してから呼び直してください" % len(dirty))
     if not localgit.has_commit(head_oid):
         remote, _ = pr_remote(repo_name)
-        git("fetch", "--no-tags", remote, "refs/pull/%s/head" % pr)
+        my_turn_git.git("fetch", "--no-tags", remote, "refs/pull/%s/head" % pr)
         if not localgit.has_commit(head_oid):
-            raise Stop("fetch-failed", "PR の先頭の commit %s を %s から取れませんでした。ネットワークと %s の設定を確かめてください"
+            raise my_turn_git.Stop("fetch-failed", "PR の先頭の commit %s を %s から取れませんでした。ネットワークと %s の設定を確かめてください"
                        % (head_oid[:7], remote, remote))
-    if git("merge-base", "--is-ancestor", old, head_oid)[0] != 0:
-        if git("merge-base", "--is-ancestor", head_oid, old)[0] == 0:
-            raise Stop("ahead", "ローカルの %s は PR の先頭より先に進んでいます（push していない commit がある）。push してから呼び直してください" % cur)
-        raise Stop("diverged", "ローカルの %s と PR の先頭が分かれています（ローカルにだけある commit と、PR にだけある commit が両方ある。"
+    if my_turn_git.git("merge-base", "--is-ancestor", old, head_oid)[0] != 0:
+        if my_turn_git.git("merge-base", "--is-ancestor", head_oid, old)[0] == 0:
+            raise my_turn_git.Stop("ahead", "ローカルの %s は PR の先頭より先に進んでいます（push していない commit がある）。push してから呼び直してください" % cur)
+        raise my_turn_git.Stop("diverged", "ローカルの %s と PR の先頭が分かれています（ローカルにだけある commit と、PR にだけある commit が両方ある。"
                    "force push の後など）。どちらを残すかを決めて揃えてから呼び直してください" % cur)
     # 書く操作は timeout で殺さない（途中で殺すと書きかけの木と index.lock が残る）
-    git_rc = run(["git", "merge", "--ff-only", "-q", head_oid], timeout=None)[0]
-    new = must_git("rev-parse", "HEAD").strip()
+    git_rc = my_turn_git.run(["git", "merge", "--ff-only", "-q", head_oid], timeout=None)[0]
+    new = my_turn_git.must_git("rev-parse", "HEAD").strip()
     if new != head_oid:
-        raise Stop("ff-failed", "git merge --ff-only %s が通りませんでした（終了の値 %s。未追跡のファイルが上書きされる、など）。"
+        raise my_turn_git.Stop("ff-failed", "git merge --ff-only %s が通りませんでした（終了の値 %s。未追跡のファイルが上書きされる、など）。"
                    "手で打って訳を見てください" % (head_oid[:7], git_rc))
-    count = must_git("rev-list", "--count", "%s..%s" % (old, new)).strip()
+    count = my_turn_git.must_git("rev-list", "--count", "%s..%s" % (old, new)).strip()
     return {"ok": True, "synced": True, "branch": cur, "from": old, "head": new, "commits": int(count)}
 
 
@@ -520,21 +178,21 @@ def own_base(base_ref, merge_base):
     取り込み先が remote の既定のブランチ（`<remote>/HEAD` の指す先。ふつうは main）なら照合しない。既定のブランチは
     ふつう書き換えないうえ、--cherry-pick は merge-base の後に取り込み先に入った commit の全部の patch-id を数えるので、
     main が大きく進んだ PR で毎回遅くなる。"""
-    rc, head_ref = git("symbolic-ref", "-q", "refs/remotes/%s/HEAD" % base_ref.split("/", 1)[0])
+    rc, head_ref = my_turn_git.git("symbolic-ref", "-q", "refs/remotes/%s/HEAD" % base_ref.split("/", 1)[0])
     if rc == 0 and head_ref.strip() == "refs/remotes/" + base_ref:
         return merge_base, ""
-    rc, out = git("rev-list", "--right-only", "--cherry-pick", "--no-merges", "%s...HEAD" % base_ref)
+    rc, out = my_turn_git.git("rev-list", "--right-only", "--cherry-pick", "--no-merges", "%s...HEAD" % base_ref)
     if rc != 0:
         return merge_base, ""
     own = set(out.split())
-    rest = [c for c in must_git("rev-list", "--no-merges", "%s..HEAD" % merge_base).split() if c]
+    rest = [c for c in my_turn_git.must_git("rev-list", "--no-merges", "%s..HEAD" % merge_base).split() if c]
     if not own or len(own) == len(rest):
         return merge_base, ""
     keep = ("%s との merge-base の後の、merge でない %d commit のうち %d は同じ変更が %s にある（取り込み先が書き換わった）が、"
             "PR 自身の commit と分けられないので、範囲は merge-base から取った。PR を %s に rebase すると分かれる"
             % (base_ref, len(rest), len(rest) - len(own), base_ref, base_ref))
     merged, seen, old_tip = [], 0, None
-    for line in must_git("rev-list", "--first-parent", "--parents", "%s..HEAD" % merge_base).splitlines():
+    for line in my_turn_git.must_git("rev-list", "--first-parent", "--parents", "%s..HEAD" % merge_base).splitlines():
         c, *parents = line.split()
         if len(parents) > 1:
             merged.extend(reversed(parents[1:]))  # 3 つ以上の親（octopus）も、取り込んだ側を全部足す
@@ -550,16 +208,16 @@ def own_base(base_ref, merge_base):
         env = dict(os.environ, GIT_AUTHOR_NAME="attention", GIT_AUTHOR_EMAIL="attention@invalid",
                    GIT_COMMITTER_NAME="attention", GIT_COMMITTER_EMAIL="attention@invalid")
         # 同じ PR の先頭からは同じ commit になるよう、日時は PR の先頭のものにする
-        env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = must_git("log", "-1", "--format=%cI", "HEAD").strip()
+        env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = my_turn_git.must_git("log", "-1", "--format=%cI", "HEAD").strip()
         unmerged = ("%s との merge-base の後の、merge でない %d commit のうち %d は同じ変更が %s にある（取り込み先が書き換わった）が、"
                     "%s の前の版の先頭 %s に PR のブランチが取り込んだものを merge できなかった（ぶつかった・git が 2.38 より古い）"
                     "ので、範囲は merge-base から取った" % (base_ref, len(rest), len(rest) - len(own), base_ref, base_ref, old_tip[:7]))
         for side in reversed(merged):  # 古い merge から
-            rc, tree = git("merge-tree", "--write-tree", base, side)  # --write-tree は git 2.38 から
+            rc, tree = my_turn_git.git("merge-tree", "--write-tree", base, side)  # --write-tree は git 2.38 から
             if rc != 0 or not tree.strip():
                 return merge_base, unmerged
             # 利用者の commit.gpgsign で署名させない（pinentry で止まる・回ごとに commit が変わる）
-            rc, made = run(["git", "-c", "commit.gpgsign=false", "commit-tree", tree.split()[0], "-p", base, "-p", side,
+            rc, made = my_turn_git.run(["git", "-c", "commit.gpgsign=false", "commit-tree", tree.split()[0], "-p", base, "-p", side,
                             "-m", "attention: %s の前の版の先頭に、PR のブランチが取り込んだものを merge した始まり" % base_ref],
                            env=env)
             if rc != 0 or not made.strip():
@@ -575,7 +233,7 @@ def own_base(base_ref, merge_base):
 
 def prep(pr, prior, headless):
     if os.environ.get(ENV_SUBAGENT_MODEL) and not headless:
-        raise Stop("subagent-model-env",
+        raise my_turn_git.Stop("subagent-model-env",
                    "環境変数 %s が設定されています。Workflow の段のモデル指定が効かなくなるので、"
                    "unset してから /my-turn-deep を呼び直してください（ヘッドレスの形なら --headless）" % ENV_SUBAGENT_MODEL)
     head_oid, base_ref, repo_name = _pr_view(pr)
@@ -587,24 +245,24 @@ def prep(pr, prior, headless):
     if prior:
         try:
             rec = load_record(prior)
-        except Stop as e:
+        except my_turn_git.Stop as e:
             prior_unreadable = e.message
-    common = must_git("rev-parse", "--git-common-dir").strip()
+    common = my_turn_git.must_git("rev-parse", "--git-common-dir").strip()
     # リンクを解いた実パス（top〔--show-toplevel〕と、--quotes が比べる realpath と同じ綴り）
     record_dir = os.path.join(os.path.realpath(common), "attention", "my-turn")
     os.makedirs(record_dir, exist_ok=True)
-    top = must_git("rev-parse", "--show-toplevel").strip()
+    top = my_turn_git.must_git("rev-parse", "--show-toplevel").strip()
     # 差分のファイルの名前の印は 7 字（前の回の名前 priorRunDiff と合わせる）。段が打つ git show の印（base7）は、
     # 大きいリポジトリでも曖昧にならない長さにする
     head7 = head[:7]
-    base7 = must_git("rev-parse", "--short=7", base).strip()
+    base7 = my_turn_git.must_git("rev-parse", "--short=7", base).strip()
 
     diff_path = os.path.join(record_dir, "%s..%s.diff" % (base[:7], head7))
-    changed, excluded, stat = write_diff(diff_path, base, head, base[:7], head7)
-    rc_p, patch = git_bytes("diff", *DIFF_PLAIN, base, head)
+    changed, excluded, stat = my_turn_git.write_diff(diff_path, base, head, base[:7], head7)
+    rc_p, patch = my_turn_git.git_bytes("diff", *my_turn_git.DIFF_PLAIN, base, head)
     if rc_p != 0:
-        raise Stop("git-failed", "git diff %s %s が失敗しました" % (base7, head7))
-    patch_id = patch_id_of(patch)
+        raise my_turn_git.Stop("git-failed", "git diff %s %s が失敗しました" % (base7, head7))
+    patch_id = my_turn_git.patch_id_of(patch)
     stat_lines = stat.strip().splitlines()
 
     prior_head, prior_missing, pb = None, False, None
@@ -614,7 +272,7 @@ def prep(pr, prior, headless):
         prior_missing = bool(prior_head) and not localgit.has_commit(prior_head)
     then_ok = bool(prior_head) and not prior_missing
 
-    rule_list = rule_paths(changed, base)
+    rule_list = my_turn_git.rule_paths(changed, base)
     # 形の違う記録（版 1: checked の中の files・evidence の at）は使い回さず、近道も取らない（その PR は 1 回掘り直す）
     old_shape = rec is not None and rec.get("version") != my_turn_record.RECORD_VERSION
     fingerprints, unknown = _fingerprints(rec, old_shape, changed, rule_list, top, record_dir, prior_head, then_ok)
@@ -655,7 +313,7 @@ def prep(pr, prior, headless):
 
 def _pr_view(pr):
     """gh pr view で PR の先頭・base のブランチ・owner/name を引く。"""
-    rc, out = run(["gh", "pr", "view", str(pr), "--json", "headRefOid,baseRefName,url"], timeout=60)
+    rc, out = my_turn_git.run(["gh", "pr", "view", str(pr), "--json", "headRefOid,baseRefName,url"], timeout=60)
     try:
         info = json.loads(out)
         head_oid, base_ref, url = info["headRefOid"], info["baseRefName"], info["url"]
@@ -664,24 +322,24 @@ def _pr_view(pr):
             raise ValueError
         return head_oid, base_ref, m.group(1)
     except (ValueError, KeyError, TypeError):
-        raise Stop("gh-failed", "gh pr view %s が失敗したか、読めない答えでした。gh auth status と PR の番号を確かめてください" % pr)
+        raise my_turn_git.Stop("gh-failed", "gh pr view %s が失敗したか、読めない答えでした。gh auth status と PR の番号を確かめてください" % pr)
 
 
 def _pr_range(pr, remote, base_ref, head_oid):
     """base を今にし、HEAD が PR の先頭かを確かめ、見る範囲（base..HEAD）を決める。戻り値は (HEAD, base, base の注記, commit の並び)。"""
     # refspec を明示する（single-branch の clone や狭い remote.<名>.fetch でも <remote>/<base> を今にする）
-    if git("fetch", remote, "+refs/heads/%s:refs/remotes/%s/%s" % (base_ref, remote, base_ref))[0] != 0:
-        raise Stop("fetch-failed", "git fetch %s %s が失敗しました。ネットワークと %s の設定を確かめてください" % (remote, base_ref, remote))
-    head = must_git("rev-parse", "HEAD").strip()
+    if my_turn_git.git("fetch", remote, "+refs/heads/%s:refs/remotes/%s/%s" % (base_ref, remote, base_ref))[0] != 0:
+        raise my_turn_git.Stop("fetch-failed", "git fetch %s %s が失敗しました。ネットワークと %s の設定を確かめてください" % (remote, base_ref, remote))
+    head = my_turn_git.must_git("rev-parse", "HEAD").strip()
     if head != head_oid:
-        raise Stop("head-mismatch", "ローカルの HEAD が PR の先頭と違います。my-turn-prep.py --sync %s で PR の先頭に追いついてから（止まったら、その訳に従ってから）/my-turn-deep を呼び直してください" % pr)
-    rc, out = git("merge-base", remote + "/" + base_ref, "HEAD")
+        raise my_turn_git.Stop("head-mismatch", "ローカルの HEAD が PR の先頭と違います。my-turn-prep.py --sync %s で PR の先頭に追いついてから（止まったら、その訳に従ってから）/my-turn-deep を呼び直してください" % pr)
+    rc, out = my_turn_git.git("merge-base", remote + "/" + base_ref, "HEAD")
     if rc != 0 or not out.strip():
-        raise Stop("no-merge-base", "%s/%s と HEAD の共通の祖先が見つかりません（履歴が別、または浅い clone）。git fetch --unshallow などで履歴を取ってください" % (remote, base_ref))
+        raise my_turn_git.Stop("no-merge-base", "%s/%s と HEAD の共通の祖先が見つかりません（履歴が別、または浅い clone）。git fetch --unshallow などで履歴を取ってください" % (remote, base_ref))
     base, base_note = own_base(remote + "/" + base_ref, out.strip())
-    commits = [c for c in must_git("rev-list", "--reverse", "%s..HEAD" % base).split() if c]
+    commits = [c for c in my_turn_git.must_git("rev-list", "--reverse", "%s..HEAD" % base).split() if c]
     if not commits:
-        raise Stop("empty-range", "base..HEAD に commit がありません。見る差分がないので止めます")
+        raise my_turn_git.Stop("empty-range", "base..HEAD に commit がありません。見る差分がないので止めます")
     return head, base, base_note, commits
 
 
@@ -694,15 +352,15 @@ def _fingerprints(rec, old_shape, changed, rule_list, top, record_dir, prior_hea
         for p in record_paths(rec):
             if in_record_dir(p, top, record_dir):
                 continue  # 記録のフォルダは commit にない（差分は patch-id で、thread などは手順 6 で見る）
-            n = norm_path(p, top)
+            n = my_turn_git.norm_path(p, top)
             # git dir の中は commit にない。改行を含む path（名前を 2 つ繋いだ写し違い）も問えない
             if n and not n.startswith(".git/") and "\n" not in n and "\r" not in n:
                 paths.add(n)
             else:
                 unknown = True
     paths = sorted(paths)
-    then = blobs(prior_head, paths) if then_ok else {}
-    now = blobs("HEAD", paths)
+    then = my_turn_git.blobs(prior_head, paths) if then_ok else {}
+    now = my_turn_git.blobs("HEAD", paths)
     return {p: {"then": then.get(p), "now": now[p]} for p in paths}, unknown
 
 
@@ -724,18 +382,18 @@ def _compare_prior(rec, patch_id, then_ok, unknown, fingerprints, changed_set, p
     # base を merge した後に作ると、base の側の動きが全部「前の回の後に足されたもの」に載る（そのときは 1 本目だけで
     # 掘り、使い回しは指紋で決める）
     if (then_ok and not unchanged and prior_head != head
-            and git("merge-base", "--is-ancestor", prior_head, head)[0] == 0
-            and git("rev-list", "--merges", "-n", "1", "%s..%s" % (prior_head, head)) == (0, "")):
+            and my_turn_git.git("merge-base", "--is-ancestor", prior_head, head)[0] == 0
+            and my_turn_git.git("rev-list", "--merges", "-n", "1", "%s..%s" % (prior_head, head)) == (0, "")):
         p7 = prior_head[:7]
         prior_diff = os.path.join(record_dir, "%s..%s.diff" % (p7, head7))
-        write_diff(prior_diff, prior_head, head, p7, head7)
+        my_turn_git.write_diff(prior_diff, prior_head, head, p7, head7)
     # 差分のファイルを読んだノードは、前の回の差分のファイルと今のものの中身が同じときだけ使い回す
     # （変えたファイルの指紋で比べると、消したファイルで毎回掘り直し、PR から外したファイルを見落とす）
     # 比べは git を 10 回ほど呼ぶので、差分のファイルを読んだノードがあるときだけ（unchanged でも、前の回の後に
     # 来た指摘で近道を取らない回は使い回すので比べる）
     if (then_ok and isinstance(pb, str) and pb and localgit.has_commit(pb)
             and reads_diff(rec, top, record_dir)):
-        diff_same = diff_key(pb, prior_head) == diff_key(base, head)
+        diff_same = my_turn_git.diff_key(pb, prior_head) == my_turn_git.diff_key(base, head)
     return unchanged, prior_diff, diff_same
 
 
@@ -747,16 +405,16 @@ def _stage0(changed, base, head, base7, rule_list):
     def stage0(name, fn, empty):
         try:
             return fn()
-        except Stop as e:
+        except my_turn_git.Stop as e:
             errors.append("%s: %s" % (name, e.message))
             return empty
 
-    extra, rules_cut = stage0("rules", lambda: extra_rule_paths(changed, base, rule_list), ([], 0))
+    extra, rules_cut = stage0("rules", lambda: my_turn_stage0.extra_rule_paths(changed, base, rule_list), ([], 0))
     rules = [{"path": p, "show": "git show %s:%s" % (base7, p)} for p in rule_list + extra]
-    lines = stage0("lines", lambda: count_lines(base, head),
-                   {"byClass": {c: {"added": 0, "deleted": 0, "files": 0} for c in CLASSES}, "testToImpl": None})
-    deleted = stage0("deletedTests", lambda: deleted_tests(changed, base, head), {"files": [], "names": [], "uncounted": []})
-    signals, signals_cut = stage0("identitySignals", lambda: identity_signals(base, head), ([], 0))
+    lines = stage0("lines", lambda: my_turn_stage0.count_lines(base, head),
+                   {"byClass": {c: {"added": 0, "deleted": 0, "files": 0} for c in my_turn_stage0.CLASSES}, "testToImpl": None})
+    deleted = stage0("deletedTests", lambda: my_turn_stage0.deleted_tests(changed, base, head), {"files": [], "names": [], "uncounted": []})
+    signals, signals_cut = stage0("identitySignals", lambda: my_turn_stage0.identity_signals(base, head), ([], 0))
     return {"rules": rules, "rulesCut": rules_cut, "lines": lines, "deletedTests": deleted,
             "identitySignals": signals, "identitySignalsCut": signals_cut, "stage0Errors": errors}
 
@@ -798,7 +456,7 @@ def record_paths(rec):
 
 def in_record_dir(p, top, record_dir):
     # リポジトリの相対の path（main の clone では .git/attention/my-turn/…）も記録のフォルダに数える
-    return isinstance(p, str) and abs_path(p, top).startswith(record_dir.replace("\\", "/").rstrip("/") + "/")
+    return isinstance(p, str) and my_turn_git.abs_path(p, top).startswith(record_dir.replace("\\", "/").rstrip("/") + "/")
 
 
 def is_record_diff(p, top, record_dir):
@@ -888,7 +546,7 @@ def prior_reuse(rec, fingerprints, top, record_dir, same_diff):
         # 記録のフォルダのほかのファイル（thread・justifications）は毎回書き直すので、同じとみなさない
         if not isinstance(p, str) or in_record_dir(p, top, record_dir):
             return False
-        n = norm_path(p, top)
+        n = my_turn_git.norm_path(p, top)
         fp = fingerprints.get(n) if n else None
         return bool(fp) and fp["then"] is not None and fp["then"] == fp["now"]
 
@@ -965,7 +623,7 @@ class QuoteReader:
                 except OSError:
                     self.cache[key] = None
             else:
-                rc, out = git_bytes("show", "%s:%s" % (rev, path))  # テキストの読みは単独の \r も行の区切りに変える
+                rc, out = my_turn_git.git_bytes("show", "%s:%s" % (rev, path))  # テキストの読みは単独の \r も行の区切りに変える
                 self.cache[key] = lines_of(out.decode("utf-8", "replace")) if rc == 0 else None
         return self.cache[key]
 
@@ -979,18 +637,18 @@ class QuoteReader:
                 rev, spec = self.base, rest
             else:
                 if sha not in self.revs:
-                    rc_r, out_r = git("rev-parse", "--verify", "--quiet", sha + "^{commit}")
+                    rc_r, out_r = my_turn_git.git("rev-parse", "--verify", "--quiet", sha + "^{commit}")
                     self.revs[sha] = out_r.strip() if rc_r == 0 and out_r.strip() else None
                 if self.revs[sha]:
                     rev, spec = self.revs[sha], rest
                 else:
                     unresolved = sha
-        disk = os.path.realpath(abs_path(spec, self.top))
+        disk = os.path.realpath(my_turn_git.abs_path(spec, self.top))
         if rev == self.head and disk.startswith(self.record_dir + os.sep):
             where, lines = "記録のフォルダ", self.lines("disk", disk)
             shown = disk
         else:
-            shown = norm_path(spec, self.top)
+            shown = my_turn_git.norm_path(spec, self.top)
             if not shown:
                 return "場所がリポジトリの外です"
             if rev is None:
@@ -1023,7 +681,7 @@ def check_quotes(record_path):
     base, head = rec.get("base"), rec.get("head")
     found = []
     walk_quotes(rec, found)
-    top = must_git("rev-parse", "--show-toplevel").strip()  # あり処が作業場の絶対の path でも読む（Workflow の norm と同じ）
+    top = my_turn_git.must_git("rev-parse", "--show-toplevel").strip()  # あり処が作業場の絶対の path でも読む（Workflow の norm と同じ）
     record_dir = os.path.dirname(os.path.realpath(record_path))  # 記録は <記録のフォルダ>/<番号>.json にある
     reader = QuoteReader(base if isinstance(base, str) and base else None,
                          head if isinstance(head, str) and head else None, top, record_dir)
@@ -1075,14 +733,14 @@ def check_rows(rows):
     except ValueError:
         head_row = None
     if not isinstance(head_row, dict) or not isinstance(head_row.get("workdir"), str):
-        raise Stop("quotes-input", "1 行目が {workdir, base, head, recordDir} の JSON でありません")
+        raise my_turn_git.Stop("quotes-input", "1 行目が {workdir, base, head, recordDir} の JSON でありません")
     try:
         os.chdir(head_row["workdir"])
     except OSError:
-        raise Stop("quotes-input", "作業場 %s に移れません" % head_row["workdir"])
-    rc, top = git("rev-parse", "--show-toplevel")
+        raise my_turn_git.Stop("quotes-input", "作業場 %s に移れません" % head_row["workdir"])
+    rc, top = my_turn_git.git("rev-parse", "--show-toplevel")
     if rc != 0 or not top.strip():
-        raise Stop("quotes-input", "%s は git の作業場でありません" % head_row["workdir"])
+        raise my_turn_git.Stop("quotes-input", "%s は git の作業場でありません" % head_row["workdir"])
     rd = head_row.get("recordDir")
     reader = QuoteReader(head_row.get("base") or None, head_row.get("head") or None, top.strip(),
                          os.path.realpath(rd) if isinstance(rd, str) and rd else os.path.join(top.strip(), ".no-record-dir"))
@@ -1119,7 +777,7 @@ def save_record(out_path, src_path):
         rec = my_turn_record.load_result(src_path)
         my_turn_record.write(out_path, rec)
     except my_turn_record.RecordError as e:
-        raise Stop("record", str(e))
+        raise my_turn_git.Stop("record", str(e))
     return {"ok": True, "record": out_path, "nodes": len(rec.get("nodes") or []), "head": rec.get("head")}
 
 
@@ -1162,7 +820,7 @@ def emit_run(fn):
     """fn の答えを終了の値 0 で出す。Stop で止まったら止まりの形を 1 で出す"""
     try:
         return emit(fn(), 0)
-    except Stop as e:
+    except my_turn_git.Stop as e:
         return emit(stop_obj(e.code, e.message), 1)
 
 
@@ -1191,7 +849,7 @@ def main(argv):
         return emit_run(lambda: save_record(os.path.abspath(a.save_record[0]), os.path.abspath(a.save_record[1])))
     prior = os.path.abspath(a.prior) if a.prior else None
     quotes = os.path.abspath(a.quotes) if a.quotes else None
-    rc, top = git("rev-parse", "--show-toplevel")
+    rc, top = my_turn_git.git("rev-parse", "--show-toplevel")
     if rc == 0 and top.strip():
         # 作業場の下位のディレクトリで打っても、差分の本文の pathspec（. と除外）をルートで解く
         os.chdir(top.strip())

@@ -336,7 +336,7 @@ def heavy_prep():
 
 
 def gh_json(heavy, args, what):
-    rc, out = heavy.run(["gh", *args], timeout=60)
+    rc, out = heavy.my_turn_git.run(["gh", *args], timeout=60)
     try:
         val = json.loads(out)
         if rc != 0 or not isinstance(val, dict):
@@ -387,7 +387,7 @@ def next_lines(pr, caller):
         # 重い版の第 3 の値（headless）は、全部の段を 1 つのモデルにする環境変数を止めるかで、依頼の行の DW には別のモデルを
         # 求める段がないので止めない
         p = heavy.prep(int(pr), None, True)
-    except heavy.Stop as e:
+    except heavy.my_turn_git.Stop as e:
         msg = e.message.replace("/my-turn-deep を呼び直して", "/attention:check-world を打ち直して")
         raise Stop(e.code, msg)
     sdir = steps_dir(pr)

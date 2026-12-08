@@ -17,9 +17,9 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   milestone-map.py → milestone_ を略した graph・page と、pagefile・vscode_view・ghpage・ghcli・people・atomic
   what-am-i-doing.py → changemap・changeframe・filelang・localgit・stance・ghtext・transcript・claude_auth・outfile・extcmd
   reflect.py → reflect_ を略した sessions・github・assets・privacy・ledger・fields と、pagefile・vscode_view・atomic
-  my-turn-prep.py → localgit・my_turn_record・fnv・extcmd     my-turn-headless.py → my_turn_record・claude_auth
+  my-turn-prep.py → my_turn_ を略した git・stage0・record と、localgit・fnv     my-turn-headless.py → my_turn_record・claude_auth
   project-dates.py → ghpage・ghcli     figure-check.py → eawidth
-  steps-prep.py → atomic・people・fnv・extcmd（と my-turn-prep.py を、import でなくファイルのパスを指して読み込む）
+  steps-prep.py → atomic・people・fnv・extcmd（と my-turn-prep.py を、import でなくファイルのパスを指して読み込み、その my_turn_git で gh を呼ぶ）
   steps-headless.py → claude_auth（と my-turn-headless.py・steps-prep.py を、同じくファイルのパスを指して読み込む）
   ▼
 処理の部品（scripts/lib/。/catchup の役目ごと。読む先は attention/tach.toml の depends_on）
@@ -43,6 +43,9 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
 処理の部品（scripts/lib/。/milestone-map の役目ごと）
   milestone_page（1 枚の HTML のページ）→ milestone_graph・pagefile
   milestone_graph（線・輪・クリティカルパス・列と段・線の交差を減らす並び）はほかを読まない
+処理の部品（scripts/lib/。/my-turn の下ごしらえの役目ごと）
+  my_turn_stage0（段 0 の足し。区分ごとの行・消した試験・決まりの文書の広げ・権限と秘密に触る行）→ my_turn_git
+  my_turn_git（git の呼び口・差分のファイル・規約の文書の場所）→ extcmd・localgit
   ▼
 共用の部品（scripts/lib/。2 つ以上のコマンドが使う）
   turn（PR の今の番。次に誰が動くかの判定）→ people（関わる人）→ ghtext     ghpage（一覧を全ページ）→ ghcli・turn
@@ -181,9 +184,19 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 試験（`tests/milestone-map-suite.py`）は、移した名前を `mm.milestone_graph`・`mm.milestone_page` から読む（入口が再公開しない）。並びの交差の数を見る試験の `mock.patch.object` は、`view` が `milestone_graph.card_order` を呼ぶので `milestone_graph` に当てる。
 
+### /my-turn の下ごしらえ（`scripts/my-turn-prep.py`、1204 行を分ける。2026-12-08、タスク 710a18）
+
+入口に、git の呼び口・差分のファイル・段 0 の数え・前の記録の使い回し・根拠の写しの照合が 1 本に在った。1 回目で、git を読む下の 2 つを分けた。
+
+- `my_turn_git.py`: git と外のコマンドの呼び口（`run`・`git`・`git_bytes`・`must_git`）と止めるときの例外 `Stop`・差分の範囲の中身（変えたファイル・本文の鍵 `diff_key`・段が読む差分のファイル `write_diff`。lock file は本文から外す）・規約の文書の場所（`rule_paths`）・その版のファイルの字（`show_text`）・path の直し（`abs_path`・`norm_path`）。
+- `my_turn_stage0.py`: 段 0 の足し。ファイルの区分ごとの行（`count_lines`）・消した試験（`deleted_tests`）・決まりの文書の広げ（`extra_rule_paths`）・権限と秘密に触る足した行（`identity_signals`）。`my_turn_git` を読む。
+- `my-turn-prep.py`: 入口・PR のブランチへの fast-forward（`--sync`）・下ごしらえ（`prep`）・前の記録の使い回し・根拠の写しの照合（`--quotes`）・記録の書き込みと報告の照合。
+
+`steps-prep.py` は `my-turn-prep.py` をファイルのパスで読み込み、`run` と `Stop` を、読み込んだ物の `my_turn_git` から使う（入口が再公開しない）。
+
 ### 外のコマンドの呼び口（2026-12-08、タスク 710a18 で `extcmd.py` に寄せた）
 
-`localgit.py`・`reflect.py`・`my-turn-prep.py`・`steps-prep.py`・`what-am-i-doing.py`・`catchup_fetch.py` が、外のコマンドを上限の秒つきで走らせる所をそれぞれ持ち、文字の読み方（UTF-8 に固定するか）・標準入力を閉じるか・起動できないときの返し方が揃っていなかった。走らせる所を `extcmd.run`（戻り値は終了コード・標準出力・標準エラーの組で、起動できない・時間切れは終了コードが None）の 1 か所にし、呼び手は上限の秒と、失敗したときに止めるか材料を減らして続けるかだけを持つ。呼び手の関数の名前と戻り値の形（`localgit.run` の組・`my-turn-prep` の `run` の (-1, "")・`reflect_github.run` の None など）は変えていない。
+`localgit.py`・`reflect.py`・`my-turn-prep.py`・`steps-prep.py`・`what-am-i-doing.py`・`catchup_fetch.py` が、外のコマンドを上限の秒つきで走らせる所をそれぞれ持ち、文字の読み方（UTF-8 に固定するか）・標準入力を閉じるか・起動できないときの返し方が揃っていなかった。走らせる所を `extcmd.run`（戻り値は終了コード・標準出力・標準エラーの組で、起動できない・時間切れは終了コードが None）の 1 か所にし、呼び手は上限の秒と、失敗したときに止めるか材料を減らして続けるかだけを持つ。呼び手の関数の名前と戻り値の形（`localgit.run` の組・`my_turn_git.run`〔前は `my-turn-prep` の `run`〕の (-1, "")・`reflect_github.run` の None など）は変えていない。
 
 寄せていない物と訳:
 
