@@ -388,7 +388,7 @@ class OpenFileTest(unittest.TestCase):
     def test_extension_reads_the_new_fields_at_the_same_version(self):
         js = (vscode_opener.SOURCE / "extension.js").read_text(encoding="utf-8")
         self.assertEqual(int(re.search(r"const PROTO = (\d+);", js).group(1)), self.of.PROTO)
-        for name in ("proto: PROTO", "req.line", "req.preview", "options.selection", "fs.realpathSync"):
+        for name in ("proto: PROTO", "req.line", "req.preview", "options.selection", "fs.realpathSync(os.homedir())"):
             self.assertIn(name, js)
 
 
