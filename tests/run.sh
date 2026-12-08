@@ -2447,7 +2447,7 @@ expect_output 0 "$CR_DENIED" "行継続: 旗の前で折り返してもゲート
 expect_output 0 "$CR_DENIED" "行継続: サブコマンドの後で折り返してもゲートに掛かる" \
     "$CR_CASE" "$CR_CFG" "$CR_STUB_BLOCK" "gh issue \\
   comment 1 --body '$CR_BODY $CR_PAD'"
-expect_output 0 "$CR_DENIED" "行継続: gh api + ヒアドキュメント(事故の形)もゲートに掛かる" \
+expect_output 0 "$CR_DENIED" "行継続: gh api の本文をヒアドキュメント(-F body=@-)で渡し、旗ごとに折り返してもゲートに掛かる" \
     "$CR_CASE" "$CR_CFG" "$CR_STUB_BLOCK" "gh api repos/o/r/issues -X POST \\
   -f title='t' \\
   -F body=@- <<'EOF'
@@ -3049,7 +3049,7 @@ CR_STUB_TRACED='cat >/dev/null; "$CR_PY" "$CR_REPLY_PY" "echo=「ニアバイし
 expect_output 0 "自分の言葉に直せば通る" "相手の言い回しを地の文に写した箇所(なぞり)は投稿を止め、直し方は説明を足すことではないと言う" \
     "$CR_CASE" "$CR_CFG" "$CR_STUB_TRACED" "gh pr comment 9 --body '$CR_BODY $CR_PAD'" "$CR_GH"
 CR_STUB_AUTHFAIL='cat >/dev/null; printf "Failed to authenticate: OAuth session expired and could not be refreshed\n"'
-expect_output 0 "setup-token" "認証切れの 1 行(終了コード 0・JSON でない)は allow にせず、読み手が読めなかったとして止める(読めない物一般の reader-down でなく、作り直しの手を言う)(実測 2026-09-15 の形)" \
+expect_output 0 "setup-token" "認証切れの 1 行(終了コード 0・JSON でない)は allow にせず、読み手が読めなかったとして止める(読めない物一般の reader-down でなく、作り直しの手を言う)" \
     "$CR_CASE" "$CR_CFG" "$CR_STUB_AUTHFAIL" "gh pr comment 9 --body '$CR_BODY $CR_PAD'" "$CR_GH"
 CR_STUB_IS_ERROR='cat >/dev/null; "$CR_PY" "$CR_REPLY_PY" --error "Failed to authenticate"'
 expect_output 0 "setup-token" "is_error の答え(JSON の形の認証切れ)も allow にせず、読み手が読めなかったとして止める(読めない物一般の reader-down でなく、作り直しの手を言う)" \
