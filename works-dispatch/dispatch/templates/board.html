@@ -278,7 +278,7 @@
   details.older { border:1px solid var(--line); border-radius:8px; padding:0 14px; }
   details.older > summary { display:flex; gap:8px; align-items:baseline; padding:10px 0; font-size:13px; color:var(--ink2); }
   details.older[open] > summary { border-bottom:1px solid var(--line2); margin-bottom:12px; }
-  /* 本文のプレビュー（board.py が mdview.render・outline で Markdown から作った HTML）とソース（ファイルのままの字）。選んだ方だけ出す */
+  /* 本文のプレビュー（boardsnap.py が mdview.render・outline で Markdown から作った HTML）とソース（ファイルのままの字）。選んだ方だけ出す */
   #panel[data-text-view="md"] .raw, #panel[data-text-view="raw"] .md { display:none; }
   .md { font-size:15px; line-height:1.75; overflow-wrap:anywhere; }
   .md > :first-child { margin-top:0; }
@@ -369,7 +369,7 @@
 <div id="toast" role="status"></div>
 <script>
 // TODO ボードのページ（docs/specs/2026-12-05-goals-board-design.md の 5・6、見た目は docs/specs/2026-12-06-board-look-design.md）。
-// board.py の model が返す JSON を /data と /events（SSE）で受けて描くだけで、ログには書かない。
+// boardview.py の model が返す JSON を /data と /events（SSE）で受けて描くだけで、ログには書かない。
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const short = id => String(id ?? "").slice(-6);
@@ -392,7 +392,7 @@ const VIEW_TIPS = {inbox: "回答待ちと完了の知らせ。見た物は次�
                    goals: "終わりの有る仕事（達成か中止で閉じる）", areas: "終わりの無い、続けてやる仕事（毎日のレビューなど）"};
 const OWNERS = ["all", "owner", "ai"];   // 「目標」の表示で、目標のまとまりを持ち主で絞り込む
 const CLOSED = new Set(["completed", "canceled"]);   // 進みの数で「完了」に数えるタスクの状態
-const DUE_DAYS = 7;      // 期限が今日からこの日数以内なら amber（board.py の DUE_DAYS と同じ）
+const DUE_DAYS = 7;      // 期限が今日からこの日数以内なら amber（taskcore/views.py の DUE_DAYS と同じ）
 const DONE_FIRST = 20;   // 「完了」に最初に出す件数（「完了」は 1 つの表示になったので、ほかの並びと同じ件数）
 const DONE_STEP = 20;    // 「完了」の「さらに表示」で増やす件数
 const LIST_FIRST = 20;   // 回答待ちのタスクと、領域ごとのタスクの最初に出す件数（ログに問いが千件を超えて溜まっても画面を埋めない）
@@ -495,7 +495,7 @@ function badge(state) {
   const st = state in STATE ? state : "working";
   return `<span class="badge st-${st}">${esc(STATE[state] || state)}</span>`;
 }
-// 自分は完了か中止でも、下のサブタスク（孫から先も）が終わっていないタスクの札は、下の状態を繰り上げて出す（board.py の rollup）。
+// 自分は完了か中止でも、下のサブタスク（孫から先も）が終わっていないタスクの札は、下の状態を繰り上げて出す（taskcore/views.py の rollup）。
 // その行には、繰り上げた訳と、終わっていないサブタスクの数を札の横に出す
 const LIVE = ["input_required", "working", "failed"];
 function belowChip(a) {
@@ -941,7 +941,7 @@ function setNotice(v) {   // 通知のオン・オフ。オフにしたら、出
 
 // ---- 本文のパネル（型と訳は docs/specs/2026-12-06-board-look-design.md の 8） ----
 // 頭の帯（状態・題・番号・依頼元 → 宛先・時刻）は上に残し、本文だけを流す。タスクの本文と結果報告はタブで分け、結果報告が在ればそちらを先に開く。
-// 結果報告は結論を先に色で囲み、未解決の質問は担当者の札にし、長いセクションは畳む。プレビューの HTML は board.py が作る
+// 結果報告は結論を先に色で囲み、未解決の質問は担当者の札にし、長いセクションは畳む。プレビューの HTML は boardsnap.py が作る
 // （mdview.render・outline。字は全部エスケープし、生の HTML は字で出す）。outline の題・見出しの字・担当者は生の字なので、ここで esc する
 const PART_OPEN = 1400;   // 結果報告のセクションは、中身がこの字数以下なら開いて出す（長いセクションは畳み、見出しに字数を出す）
 const PTABS = ["ask", "deliver"];
