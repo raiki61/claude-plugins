@@ -15,6 +15,9 @@ import json
 import os
 import sys
 import tempfile
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8")
 
 _cfg = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 os.environ["CLAUDE_CONFIG_DIR"] = _cfg.name
