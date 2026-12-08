@@ -1,6 +1,6 @@
 # 軽い検査（scripts/light-check.sh）と CI（.github/workflows/test.yml）が使う静的検査のツールの版。正本はこの 1 か所。
 # CI は pip の constraints（python -m pip install -c scripts/lint-requirements.txt <名前>）で同じ版を入れ、
-# scripts/shellcheck.sh・actionlint.sh・tach.sh・code-dirt.py はここから版を読む（2 か所に版を書いて突き合わせる検査を持たない）。
+# scripts/shellcheck.sh・actionlint.sh・tach.sh・code-dirt.sh はここから版を読む（2 か所に版を書いて突き合わせる検査を持たない）。
 # https://pip.pypa.io/en/stable/user_guide/#constraints-files
 shellcheck-py==0.11.0.1
 actionlint-py==1.7.12.25

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """機械が読む値の受け渡しの標準（docs/standards/machine-readable-values.md）の決まり 3 を、ファイルごとの数で守らせる。
 
-決まり 4（訳を書かずに例外を握りつぶす except）は ruff の S110・S112 に任せた（scripts/code-dirt.py が 1 件でも赤にする。
+決まり 4（訳を書かずに例外を握りつぶす except）は ruff の S110・S112 に任せた（scripts/code-dirt.sh が 1 件でも赤にする。
 訳は `# noqa: S110 <訳>` に書く。タスク f48a3a）。決まり 3 に合う既製品は無い（日本語の定数で比べる所はこのリポジトリの決まり）。
 
 今ある物を一度に直せないので、ファイルごとの数を基準（tests/value-rules-baseline.json）に控え、増えたら止める。減ったときも、
@@ -12,7 +12,7 @@ Python の構文木（ast）だけで決める。
 - 見るファイル: git に載った .py のうち、works/ の下を除く全部（プラグインも、プラグインでない部品 multi-account も、ルートの
   scripts/・tests/・docs/ の台本も）。見るフォルダの名前は並べない。前は並べた一覧（DIRS）を持ち、後から足した rent-or-buy と
   multi-account が黙って検査の外に落ちていた（タスク bb234e）。works を除くのは、どの部署も直さず、自分の試験と出荷の決まりを
-  持つから（ルートの CLAUDE.md の「試験」。scripts/code-dirt.py・scripts/terms.py も同じく除く）。
+  持つから（ルートの CLAUDE.md の「試験」。ルートの ruff.toml・scripts/terms.py も同じく除く）。
 - rule3: CJK の字（ひらがな・カタカナ・漢字・全角の記号）を含む文字列の定数が、比べる式（==・!=・in・not in）の左右のどちらか
   （右がタプル・リスト・集合ならその中も）、startswith・endswith の引数（タプルの中も）、re.compile・re.search・re.match・
   re.fullmatch・re.findall・re.sub・re.split の 1 つ目の引数（pattern= の名前つきも。`import re as …` の別名と

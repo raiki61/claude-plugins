@@ -1,0 +1,30 @@
+{
+  "threshold": 0,
+  "exitCode": 1,
+  "gitignore": true,
+  "silent": false,
+  "format": [
+    "python",
+    "javascript",
+    "bash"
+  ],
+  "ignorePattern": [
+    "for \\w+ in \\(sys\\.stdout, sys\\.stderr\\):\\s*\\n\\s*if hasattr\\(\\w+, \"reconfigure\"\\):\\s*\\n\\s*\\w+\\.reconfigure\\(encoding=\"utf-8\"\\)"
+  ],
+  "ignore": [
+    "works/**",
+    "**/tests/**",
+    "**/test/**",
+    "**/test_*",
+    "**/*_test.py",
+    "**/vendor/**",
+    "attention/scripts/lib/claude_auth.py",
+    "gates/hooks/claude_auth.py",
+    "attention/workflows/**"
+  ],
+  "reporters": [
+    "console"
+  ],
+  "maxSize": "10mb",
+  "maxLines": 100000
+}

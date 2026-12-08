@@ -60,7 +60,7 @@ assert len(unmarked) == 1 and "自分を名指す印が無い" in unmarked[0], u
 put("works/.shared/core/COPIED_FROM.p", "abc1234  写しの元\n# 説明の行\n! {}\nagents/r.md  d/r.md  # 注\n")
 assert sc.pinned() == {root / "works/.shared/core/agents/r.md"}, sc.pinned()
 put("works/.shared/core/agents/r.md", "---\nname: r\n# shared-copy: d/r.md\n---\n")
-# 汚れの照合（code-dirt.py）が印で重なりから外すコード（.sh・.js など）も、同じかを確かめる組に入れる
+# 汚れの照合（code-dirt.sh）が写しとして重なりから外すコード（.sh・.js など）も、同じかを確かめる組に入れる
 put("f/p.sh", "#!/bin/sh\n# shared-copy: f/p.sh\n")
 put("g/p.sh", "# shared-copy: f/p.sh\n")
 subprocess.run(["git", "init", "-q", str(root)], check=True)
@@ -129,7 +129,7 @@ expect_output 0 "TERMS_HTML_OK" "語の検査（scripts/terms.py）が、画面�
 s = importlib.util.spec_from_file_location("t", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
 print("TERMS_HTML_OK" if "attention/templates/catchup.html" in m.targets() else "見ない: attention/templates/catchup.html")' "$ROOT/scripts/terms.py"
 # **機械が読む値の標準の決まり 3（日本語の定数で比べる所）の数が、ファイルごとに基準どおりであること。** 決まり 4（訳を書かずに
-# 例外を握りつぶす except）は ruff の S110・S112 に任せた（scripts/code-dirt.py が 1 件でも赤にする）。数え方は docs/standards/machine-readable-values.md の「守らせ方」で、見る口は tests/value-rules.py の 1 本
+# 例外を握りつぶす except）は ruff の S110・S112 に任せた（scripts/code-dirt.sh が 1 件でも赤にする）。数え方は docs/standards/machine-readable-values.md の「守らせ方」で、見る口は tests/value-rules.py の 1 本
 # （基準は tests/value-rules-baseline.json。増えたら赤、減ったら --update で基準を書き直させる。terms.py と同じ形）
 expect_output 0 "VALUE_RULES_OK" "決まり 3 の数が、ファイルごとに基準（tests/value-rules-baseline.json）と同じ" \
     "$PY_BIN" "$ROOT/tests/value-rules.py"

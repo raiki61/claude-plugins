@@ -1,0 +1,28 @@
+# コードの汚れの照合（scripts/code-dirt.sh。軽い検査と CI が回す）の ruff の線。1 件でも赤（基準と比べるラチェットは持たない）。
+# 版は scripts/lint-requirements.txt。台本を通さずに ruff check . と打っても同じ答えになるよう、線と見ない所はここにだけ書く。
+target-version = "py312"  # ルートの README が書く、要る Python の下限（3.12）
+extend-exclude = ["works"]  # works はどの受け持ちも触らず、標準の対象の外
+
+[lint]
+# C901: 関数の複雑さ（McCabe）。PLR0915: 関数の文の数。F821・F822・F823: 定義されていない名前（2026-12-08 に import を消した commit が
+# main の CI を NameError で赤にした。タスク a42bbe）。S110・S112: 訳を書かずに例外を握りつぶす except（訳は `# noqa: S110 <訳>`。
+# docs/standards/machine-readable-values.md の決まり 4）。構文の誤りは選ばなくても ruff が出す
+select = ["C901", "PLR0915", "F821", "F822", "F823", "S110", "S112"]
+
+[lint.mccabe]
+max-complexity = 10  # 既定の線
+
+[lint.pylint]
+max-statements = 50  # 既定の線（pylint と同じ）
+
+[lint.flake8-bandit]
+check-typed-exception = true  # 型を書いた except も見る
+
+[lint.per-file-ignores]
+# 試験のファイル（tests か test のフォルダの下・test_ で始まる・_test.py で終わる）は大きさと複雑さを見ない（scripts/code-dirt.sh と .jscpd.json も同じ形）
+"**/tests/**" = ["C901", "PLR0915"]
+"**/test/**" = ["C901", "PLR0915"]
+"**/test_*.py" = ["C901", "PLR0915"]
+"**/*_test.py" = ["C901", "PLR0915"]
+# 字のまま写した第三者の文は直さない
+"attention/steps/world/copied/*" = ["S110", "S112"]
