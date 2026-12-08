@@ -7,6 +7,7 @@
 改名の矢印（" -> "・"{old => new}"）を文字列から割らずに済む（矢印を割る読み方は、path に " -> " や改行が入ると
 別の path に化ける）。"""
 
+import os
 import shutil
 
 import extcmd  # 同じ lib/ にある。外のコマンドを上限の秒つきで走らせる
