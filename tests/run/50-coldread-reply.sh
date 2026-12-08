@@ -199,7 +199,8 @@ except RuntimeError:
 print("AUTH_EXPIRY_OK")
 PY
 # 会話のアカウントがモデルを Claude でない物に読み替えている(foundry-gpt の settings.json の env など)ときは、読み手の子から
-# 読み替えと鍵を外し、works-dispatch の設定の読み替えの無いほかのアカウントで、使用率の小さい順に走らせる。認証の失敗なら次へ。
+# 読み替えと鍵を外し、works-dispatch の設定の読み替えの無いほかのアカウントで、works-dispatch と同じ部品(multi_account_lib の rank)の
+# 順に走らせる。使用率の上限に達した・名指しのときだけ使うアカウントは使わない。認証の失敗なら次へ。
 # 答えのモデルが Claude の頼んだ物でなければ通さない。窓口だけ・Claude のモデルの名前の読み替えは今のまま利用者の経路で走らせる
 expect_output 0 "REDIRECT_OK" "モデルを読み替えた会話の読み手は、読み替えの無いほかのアカウントの Claude で走らせる" \
     "$PY_BIN" - "$ROOT" "$WORK/redirect" <<'PY'
@@ -229,12 +230,14 @@ assert not g.model_redirected({"ANTHROPIC_MODEL": "us.anthropic.claude-sonnet-4-
 limits = folder("limits")
 (limits / "low.json").write_text(json.dumps({"five_hour": {"used_percentage": 5}, "seven_day": {"used_percentage": 20}}), encoding="utf-8")
 (limits / "high.json").write_text(json.dumps({"five_hour": {"used_percentage": 60}, "seven_day": {"used_percentage": 10}}), encoding="utf-8")
+(limits / "full.json").write_text(json.dumps({"five_hour": {"used_percentage": 96}, "seven_day": {"used_percentage": 1}}), encoding="utf-8")
 conf = work / "dispatch.toml"
 conf.write_text('limits_dir = "%s"\naccounts = [\n' % limits.as_posix() + "".join(
-    '  { name = "%s", config_dir = "%s"%s },\n' % (n, d.as_posix(), extra) for n, d, extra in (
+    '  { name = "%s", command = "claude", config_dir = "%s"%s },\n' % (n, d.as_posix(), extra) for n, d, extra in (
         ("sol", here, ""), ("nim", folder(".claude-nim", {"ANTHROPIC_MODEL": "glm"}), ""),
         ("nolimits", folder(".claude-nolimits"), ""), ("high", folder(".claude-high", {"API_TIMEOUT_MS": "1"}), ""),
-        ("low", folder(".claude-low"), ', keychain_service = "item-low"'), ("nokey", folder(".claude-nokey"), ""))) + "]\n",
+        ("low", folder(".claude-low"), ', keychain_service = "item-low"'), ("nokey", folder(".claude-nokey"), ""),
+        ("full", folder(".claude-full"), ""), ("named", folder(".claude-named"), ", named_only = true"))) + "]\n",
     encoding="utf-8")
 os.environ["WORKS_DISPATCH_CONFIG"] = str(conf)
 os.environ.update(SOL, ANTHROPIC_API_KEY="sk-litellm", CLAUDE_KEYCHAIN_SERVICE="claude-code-oauth-foundry-gpt")
