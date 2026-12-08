@@ -1,4 +1,4 @@
-"""coldread-gate.py の部品: 手元の文書の初見読みの、書いた役の終わりの読み(docs-check)と知らせ。
+"""coldread-gate.py の部品: ローカルの文書の初見読みの、書いた役の終わりの読み(docs-check)と知らせ。
 待ちの一覧を取り、読む文書を選んで並べて読ませ、指摘を書いた役(サブエージェント)か親の会話に返す。
 置き場と帳面は coldread_doc_state、記録は coldread_doc_record、1 本の読みは coldread_doc_read に在る。"""
 import concurrent.futures
@@ -24,8 +24,8 @@ from coldread_doc_read import DOC_EFFORT, doc_feedback, DOC_FOCUS_MARK, DOC_MODE
 from coldread_doc_record import DOC_CLAIMS, _drop_snaps
 
 
-# ---- 手元の文書(書いた後に記録し、書いた役の終わりにまとめて読む) -----------------------------
-# gh への投稿は出したら取り消せないので、書く前に止める(coldread_post の main)。手元の文書は書いた後でも直せるので止めない。
+# ---- ローカルの文書(書いた後に記録し、書いた役の終わりにまとめて読む) -----------------------------
+# gh への投稿は出したら取り消せないので、書く前に止める(coldread_post の main)。ローカルの文書は書いた後でも直せるので止めない。
 # 書くたびに読み手を起動すると、Edit のたびに待たされ、同じ文書を何度も読む(Vale も書いた後に走らせ、止めずに指摘を返す)。
 # だから書いた後(PostToolUse)は書いた文書の名前を記録するだけにし、書いた役が終わるときに、その役が書いた
 # 文書を 1 本 1 回だけ読ませる。読み手と観点は投稿と同じ COLD_PROMPT で、正本はこの 1 か所。
@@ -43,7 +43,7 @@ from coldread_doc_record import DOC_CLAIMS, _drop_snaps
 # 投稿より読む数が多いので、読み手は速く安いモデル(既定 haiku)を effort high で走らせる。Anthropic の Effort の文書は
 # Haiku 5.5 に「Use high for knowledge work, longer agent tasks, and strict instruction following. Use xhigh or max only
 # where your evals show a quality gain」と書く(https://platform.claude.com/docs/en/build-with-claude/effort)。初見読みは
-# 決まった書式の指示に従って文書を読む知識の仕事なので high。手元の測りでは決めない(持ち主の決まり)。
+# 決まった書式の指示に従って文書を読む知識の仕事なので high。ローカルの測りでは決めない(持ち主の決まり)。
 #
 # 前から在る文書は、書き換えた所を含むセクションだけを読ませる(新しく作った文書は全体)。全体を読ませていた頃は、約 200 行の
 # 設計の文書に数行足しただけで読み手が時間切れ(210 秒)になり、AGENTS.md の 1 文を直すたびに直していないセクションの前からの
@@ -57,7 +57,7 @@ from coldread_doc_record import DOC_CLAIMS, _drop_snaps
 # 生成物の印は意味が違うので付けさせない。my_notes の reference/primary/ は 5 時間で 799 本読まれていた(2026-10-17 の測り)。
 #
 # 書いた役を呼び起こす(続けさせる・会話を呼び起こす)のは詰まりが在るときだけ。推測で埋めた箇所と疑問だけなら返さず、docs.log に
-# 件数だけ残す(投稿のゲートもメインブランチに入れる前のゲートも、止めるのは詰まりだけで、手元の文書のゲートだけが推測で埋めた箇所でも
+# 件数だけ残す(投稿のゲートもメインブランチに入れる前のゲートも、止めるのは詰まりだけで、ローカルの文書のゲートだけが推測で埋めた箇所でも
 # 呼び起こしていた)。読み手は推測で埋めた箇所を理解を妨げなくても書くので、ほとんどの文書が CLEAN にならず、直すたびに直した
 # セクションがまた読まれた(2026-10-17 の 5 時間で、詰まり 12 件に推測で埋めた箇所 395 件。直す回りが全体の使う量の 17%)。
 # 詰まりが在るときは、推測で埋めた箇所と疑問も一緒に返す(書いた役はどのみち呼び起こされるので、誤読を知る機会は残る)。

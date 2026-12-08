@@ -12,8 +12,8 @@
 見ること:
 - 長さ（決まり 1）: 本文（頭の YAML の後ろ）が 500 行未満。字数は見ない
 - 無い先（決まり 4）: 本文から相対パスの Markdown のリンクで指した先が在る。コードの中（``` の塊と ` の中）のリンクの形は見ない
-- ルートの外（決まり 4）: 指した先がプラグインのルートの中に在る。marketplace から入れたプラグインはルートの中だけが手元に写され、
-  ルートの外のファイルは利用者の手元に無い（https://code.claude.com/docs/en/plugins/loading#in-place-and-copied-plugins）
+- ルートの外（決まり 4）: 指した先がプラグインのルートの中に在る。marketplace から入れたプラグインはルートの中だけがローカルに写され、
+  ルートの外のファイルは利用者のマシンに無い（https://code.claude.com/docs/en/plugins/loading#in-place-and-copied-plugins）
 - 目次（決まり 5）: スキルのフォルダの中の .md の別ファイルで 100 行を超える物は、頭の 20 行以内の箇条書きに、そのファイルの
   見出し（##）を全部並べる。スクリプトは読まずに走らせる物なので見ない
 
@@ -122,7 +122,7 @@ def check_file(path, plugin_root, kind):
     for t in link_targets(body):
         dest = pathlib.Path(os.path.normpath(os.path.join(os.path.abspath(path.parent), t)))
         if not dest.is_relative_to(root):
-            bad.append(("ルートの外", f"リンク {t} がプラグインのルートの外を指す。入れた利用者の手元にはルートの中だけが写されるので、"
+            bad.append(("ルートの外", f"リンク {t} がプラグインのルートの外を指す。入れた利用者のマシンにはルートの中だけが写されるので、"
                                   "ルートの中に写すか、GitHub の URL で指す（決まり 4）"))
         elif not dest.exists():
             bad.append(("無い先", f"リンク {t} の先が無い（決まり 4）"))

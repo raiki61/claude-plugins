@@ -3,7 +3,7 @@
 # 受け渡す（ROOT・WORK・PY_BIN を読み、fail に書く）ので、1 本ずつ見る shellcheck に見えない代入の指摘（SC2154）と読む側の指摘（SC2034）は外す
 # ---- 全部のプラグインのスキル・コマンド・役の説明（頭の YAML の description） ----
 # 説明は会話の始めに読み込まれ、壊れても読み込みは失敗しない（dispatch の説明が「 #」から後ろを YAML の注釈として読み捨てられていた）。
-# 見ることと出典は台本の頭。YAML の読み手（PyYAML）は CI がどの OS にも入れる。手元に無ければ見送りにし、CI の FAIL_ON_SKIP=1 が
+# 見ることと出典は台本の頭。YAML の読み手（PyYAML）は CI がどの OS にも入れる。ローカルに無ければ見送りにし、CI の FAIL_ON_SKIP=1 が
 # SKIP_ALLOW に無い名前（pyyaml）として赤にするので、入れる段を消しても黙って緑には戻らない
 SD_CASE="$ROOT/tests/skill-descriptions-case.py"
 if "$PY_BIN" -c 'import yaml' >/dev/null 2>&1; then
@@ -12,7 +12,7 @@ if "$PY_BIN" -c 'import yaml' >/dev/null 2>&1; then
     expect_output 0 "SKILL_DESCRIPTIONS_OK" "スキルの説明のチェック: 全部のプラグインのスキル・コマンド・役の説明が YAML で黙って切れず、公式の字数の上限（SKILL.md 1,024 字・一覧 1,536 字）に収まる" \
         "$PY_BIN" "$SD_CASE" tree
 else
-    skip_check "スキルの説明のチェック" "pyyaml: YAML の読み手（PyYAML）が手元に無い（CI はどの OS にも入れる）"
+    skip_check "スキルの説明のチェック" "pyyaml: YAML の読み手（PyYAML）がローカルに無い（CI はどの OS にも入れる）"
 fi
 
 # ---- 全部のプラグインのスキル・コマンドの本文（スキルの書き方の標準 docs/standards/skill-authoring.md の決まり 1・4・5） ----
@@ -37,7 +37,7 @@ expect_output 0 "PYTHON_LAUNCH_OK" "Python の起動の形のチェック: 全�
 # **定番解を入れて、自作の regex を落とした。** 自作のチェックは for の位置しか見ず、同じ問題クラス
 # （SC2086 系の無引用展開）の他の位置は誰も見ていなかった——「射程が狭い」と注記で断る零処方を
 # 3 周続けた結果、同じ断り書きが 3 か所に増えただけで母数は 1 件も減らなかった。
-# **配布の必須依存は増えない**: shellcheck は利用者が入れる物ではなく、CI と開発者の手元で動くツールである
+# **配布の必須依存は増えない**: shellcheck は利用者が入れる物ではなく、CI と開発者のローカルで動くツールである
 # （README の「必須」は git / python3 / bash のまま）。
 # 回すのは scripts/shellcheck.sh（CI と同じ版を PATH か uvx で選ぶ。軽い検査〔scripts/light-check.sh〕も同じ物を回す）。
 # 同じ版を用意できなければ（終わりの値 3）回さないが、**黙って消えない**——下の CI_LINT_OK が「CI が回す設定か」を見る。
@@ -46,7 +46,7 @@ sc_out=$(bash "$ROOT/scripts/shellcheck.sh" 2>&1) || sc_rc=$?
 if [ "$sc_rc" = 0 ]; then
     echo "  ok   SHELLCHECK_OK リポジトリの .sh が shellcheck -S warning を通る"
 elif [ "$sc_rc" = 3 ]; then
-    sc_skip="  ok   リポジトリの .sh が shellcheck -S warning を通る # SKIP shellcheck: CI と同じ版の shellcheck が手元に無い（CI はどの OS にも入れる。下の CI_LINT_OK がその設定を見る）"
+    sc_skip="  ok   リポジトリの .sh が shellcheck -S warning を通る # SKIP shellcheck: CI と同じ版の shellcheck がローカルに無い（CI はどの OS にも入れる。下の CI_LINT_OK がその設定を見る）"
     echo "$sc_skip"
     note_skips "$sc_skip"
 else
@@ -56,14 +56,14 @@ else
 fi
 # 見送りも計画の件数に入れる——回した分岐でだけ数えていたとき、ツールの無い環境で件数の照合が合わなくなった。合格とは別の印で出し、末尾の一覧に載る
 ran=$((ran + 1))
-# 手元とゲートの shellcheck の版（scripts/shellcheck.sh の SHELLCHECK_PY）が CI の入れる版（test.yml の pip の行）と同じか。
-# ずれると、手元とゲートで緑・CI で赤（またはその逆）になり、ゲートで回す意味が無くなる
-expect_output 0 "SHELLCHECK_PIN_OK" "手元とゲートの shellcheck の版（scripts/shellcheck.sh）が、CI が入れる版（.github/workflows/test.yml）と同じ" \
+# ローカルとゲートの shellcheck の版（scripts/shellcheck.sh の SHELLCHECK_PY）が CI の入れる版（test.yml の pip の行）と同じか。
+# ずれると、ローカルとゲートで緑・CI で赤（またはその逆）になり、ゲートで回す意味が無くなる
+expect_output 0 "SHELLCHECK_PIN_OK" "ローカルとゲートの shellcheck の版（scripts/shellcheck.sh）が、CI が入れる版（.github/workflows/test.yml）と同じ" \
     bash -c 'a=$(sed -n "s/^SHELLCHECK_PY=\([0-9.]*\)\$/\1/p" "$1/scripts/shellcheck.sh")
         b=$(sed -n "s/.*pip install shellcheck-py==\([0-9.]*\).*/\1/p" "$1/.github/workflows/test.yml")
         if [ -n "$a" ] && [ "$a" = "$b" ]; then echo SHELLCHECK_PIN_OK; else echo "版が違う: scripts/shellcheck.sh は「$a」、test.yml は「$b」"; fi' _ "$ROOT"
 # actionlint も同じ（scripts/actionlint.sh の ACTIONLINT_PY と test.yml の pip の行）。ずれると CI の段が 3 で赤になるが、訳が遠い
-expect_output 0 "ACTIONLINT_PIN_OK" "手元の actionlint の版（scripts/actionlint.sh）が、CI が入れる版（.github/workflows/test.yml）と同じ" \
+expect_output 0 "ACTIONLINT_PIN_OK" "ローカルの actionlint の版（scripts/actionlint.sh）が、CI が入れる版（.github/workflows/test.yml）と同じ" \
     bash -c 'a=$(sed -n "s/^ACTIONLINT_PY=\([0-9.]*\)\$/\1/p" "$1/scripts/actionlint.sh")
         b=$(sed -n "s/.*pip install actionlint-py==\([0-9.]*\).*/\1/p" "$1/.github/workflows/test.yml")
         if [ -n "$a" ] && [ "$a" = "$b" ]; then echo ACTIONLINT_PIN_OK; else echo "版が違う: scripts/actionlint.sh は「$a」、test.yml は「$b」"; fi' _ "$ROOT"
@@ -85,11 +85,11 @@ expect_output 0 "CODE_DIRT_CI_OK" "CI がコードの汚れのラチェット（
 expect_output 0 "ACTION_PINS_OK" "workflow の外の action が commit の SHA で固定され、行末の注に元のタグが在る" \
     "$PY_BIN" "$ROOT/scripts/action-pins.py"
 
-# **チェックが CI から消えないことを見る。** 手元にツールが無い環境では上が回らないので、
+# **チェックが CI から消えないことを見る。** ローカルにツールが無い環境では上が回らないので、
 # 「CI が回す設定になっている」ことだけは必ず測る（設定ごと消せば静かに覆いが無くなる形を塞ぐ）
-# YAML の読み手（PyYAML）で読む。手元に無ければ見送り、CI の FAIL_ON_SKIP=1 が SKIP_ALLOW に無い名前（pyyaml）として赤にする（上のスキルの説明と同じ）
+# YAML の読み手（PyYAML）で読む。ローカルに無ければ見送り、CI の FAIL_ON_SKIP=1 が SKIP_ALLOW に無い名前（pyyaml）として赤にする（上のスキルの説明と同じ）
 if "$PY_BIN" -c 'import yaml' >/dev/null 2>&1; then
-    expect_output 0 "CI_LINT_OK" "CI の設定が shellcheck を回す（手元にツールが無い環境でも覆いが消えない）。どの OS にも同じ版の shellcheck を入れ、tests/run.sh の段に FAIL_ON_SKIP=1 と OS ごとの SKIP_ALLOW を渡す。engine が走らせる宣言（.review-checks.json）の段の名前が CI の run を持つ段に在る。works の job が全履歴で取り、works/tests/run.sh を 0..N-1 の組に分けて組の数を段に渡し、FAIL_ON_SKIP=1 で回す。validate の job が版を固定した claude を入れて tests/plugin-validate.py を回す。dep-names の job が依存先を commit の SHA で固定して取り、convergence-loops/scripts/dep-names.py を回す。actionlint の段が版を固定して workflow を見る。tach の段が版を固定してモジュールの依存の向きを見る。どの job の頭にも if: と continue-on-error: が無い。起動するのは main と release/** への push と手での起動だけで、同じブランチで待つ run は 1 つまで（走っている run は止めない）" \
+    expect_output 0 "CI_LINT_OK" "CI の設定が shellcheck を回す（ローカルにツールが無い環境でも覆いが消えない）。どの OS にも同じ版の shellcheck を入れ、tests/run.sh の段に FAIL_ON_SKIP=1 と OS ごとの SKIP_ALLOW を渡す。engine が走らせる宣言（.review-checks.json）の段の名前が CI の run を持つ段に在る。works の job が全履歴で取り、works/tests/run.sh を 0..N-1 の組に分けて組の数を段に渡し、FAIL_ON_SKIP=1 で回す。validate の job が版を固定した claude を入れて tests/plugin-validate.py を回す。dep-names の job が依存先を commit の SHA で固定して取り、convergence-loops/scripts/dep-names.py を回す。actionlint の段が版を固定して workflow を見る。tach の段が版を固定してモジュールの依存の向きを見る。どの job の頭にも if: と continue-on-error: が無い。起動するのは main と release/** への push と手での起動だけで、同じブランチで待つ run は 1 つまで（走っている run は止めない）" \
         "$PY_BIN" - "$ROOT" <<'PYCI'
 import json, pathlib, re, sys
 import yaml
@@ -107,9 +107,9 @@ runs = [s["run"] for s in steps if isinstance(s.get("run"), str)]
 # ツールそのものを起動する run: だけを数える（入れる段の shellcheck-py は語が続くので当たらない）
 hits = [r for r in runs if re.search(r"(^|[\s|;&])shellcheck(\s|$)", r)]
 assert hits, f"{wf}: shellcheck を実際に回す run: の段が無い（注記に語が在るだけでは通さない）"
-assert all("-S warning" in r for r in hits), f"{wf}: shellcheck の深さ（-S warning）が手元の検査と揃っていない: {hits}"
+assert all("-S warning" in r for r in hits), f"{wf}: shellcheck の深さ（-S warning）がローカルの検査と揃っていない: {hits}"
 # **走らせるのは main と release/** への push と手での起動。** push のブランチの絞りが外れると wip の push のたびに全部が走り、main が外れると
-# 取り込みのコマンド（--land）が手元の検証で入れた main で CI が起きず、release/** が外れると release/* のブランチへの push で起きない。
+# 取り込みのコマンド（--land）がローカルの検証で入れた main で CI が起きず、release/** が外れると release/* のブランチへの push で起きない。
 # 鍵の on は YAML 1.1 の真偽値の綴りなので、PyYAML は True の鍵として読む（GitHub は文字列の on として読む）
 on = doc.get("on", doc.get(True))
 want_on = {"push": {"branches": ["main", "release/**"]}, "workflow_dispatch": None}
@@ -131,7 +131,7 @@ inst = [s for s in steps if re.fullmatch(r"python -m pip install shellcheck-py==
 assert inst, f"{wf}: shellcheck を版を固定して入れる段（run: python -m pip install shellcheck-py==<版>）が無い"
 assert not any("if" in s for s in inst), f"{wf}: shellcheck を入れる段に OS の条件（if:）が付いている: {inst}"
 # **workflow の書き方の検査（actionlint）を回す段が在る。** 版を固定して入れ、台本（scripts/actionlint.sh）を回す。台本が版を照合し、
-# 用意できない（終わりの値 3）も赤になる。段が消えると、重複した key などを見るのは手元の軽い検査（uv の在る機械）だけになる
+# 用意できない（終わりの値 3）も赤になる。段が消えると、重複した key などを見るのはローカルの軽い検査（uv の在る機械）だけになる
 al = step("actionlint")
 assert re.fullmatch(r"python -m pip install actionlint-py==[0-9][0-9.]*\nbash scripts/actionlint\.sh\n?", str(al.get("run", ""))) \
     and "continue-on-error" not in al, f"{wf}: actionlint の段が、版を固定して入れて scripts/actionlint.sh を回す形でない: {al}"
@@ -210,9 +210,9 @@ dep = [s.get("with") or {} for s in jobs["dep-names"]["steps"]
        if (s.get("with") or {}).get("repository") == "anthropics/claude-plugins-official"]
 assert len(dep) == 1 and re.fullmatch(r"[0-9a-f]{40}", str(dep[0].get("ref", ""))), (
     f"{wf}: dep-names の job が依存先（anthropics/claude-plugins-official）を commit の SHA（40 桁）で固定して取っていない: {dep}")
-# **engine が走らせる宣言は CI の段の写し**（手元は pytest を uv で入れ、CI は pip で入れるので語は揃わない）。名前だけ突き合わせる
+# **engine が走らせる宣言は CI の段の写し**（ローカルは pytest を uv で入れ、CI は pip で入れるので語は揃わない）。名前だけ突き合わせる
 # ——宣言に在って CI に無い段は、CI が回していない物を engine だけが回している。逆向き（CI の段を宣言が持たない）は許す:
-# shellcheck は CI だけが段として回し、手元では tests/run.sh が在れば回す任意のツール
+# shellcheck は CI だけが段として回し、ローカルでは tests/run.sh が在れば回す任意のツール
 named = {s["name"] for s in steps if "name" in s and "run" in s}
 decl = json.loads((pathlib.Path(sys.argv[1]) / ".review-checks.json").read_text(encoding="utf-8"))
 missing = sorted({s["name"] for s in decl["suite"]} - named)
@@ -247,7 +247,7 @@ assert "secrets." not in wf.read_text(encoding="utf-8"), f"{wf}: secrets を使�
 print("CLAUDE_LATEST_OK")
 PYLATEST
 else
-    skip_check "CI の設定のチェック" "pyyaml: YAML の読み手（PyYAML）が手元に無い（CI はどの OS にも入れる）"
+    skip_check "CI の設定のチェック" "pyyaml: YAML の読み手（PyYAML）がローカルに無い（CI はどの OS にも入れる）"
 fi
 
 # ---- attention のコマンドの本文と README: 機械の出力語を同じ綴りで持つ（絵の例が規則を通るかは figure-check の pass が /what-am-i-doing のコマンドの本文から読む） ----

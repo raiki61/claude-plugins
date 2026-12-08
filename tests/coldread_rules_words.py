@@ -470,14 +470,14 @@ def gist_reads_with_inserted_words_pass():
 
 
 # gh gist edit の id の後ろの位置引数(- は標準入力)と -a は、gist のファイルの中身を置き換える・足すので、gist create の位置引数と
-# 同じに読む(- はヒアドキュメントを読み、手元のファイルは止める。前はどちらも読まず、中身を読まずに通した)。位置引数も -a も無い形
+# 同じに読む(- はヒアドキュメントを読み、ローカルのファイルは止める。前はどちらも読まず、中身を読まずに通した)。位置引数も -a も無い形
 # (エディタで直す)と、-d(説明)・-r(ファイルを消す)・-f(直すファイルを選ぶ)だけの形は、今までどおり本文と見ない
 @rule
 def gist_edit_positional_files_are_read():
     for cmd in ("gh gist edit abc --filename a.md x.md", "gh gist edit abc -f a.md x.md", "gh gist edit abc x.md",
                 "gh gist edit abc -a new.md", "gh gist edit --add=new.md", "gh gist edit abc --filename=a.md -- x.md"):
         cands, blk, parsed = g.posting_bodies(cmd, WORK)
-        check(parsed and bool(blk), "gh gist edit の手元のファイルを通した: %r → %r %r" % (cmd, cands, parsed))
+        check(parsed and bool(blk), "gh gist edit のローカルのファイルを通した: %r → %r %r" % (cmd, cands, parsed))
     for cmd in ("gh gist edit abc -f a.md - <<'E'\n%s\nE", "gh gist edit abc -fa.md - <<'E'\n%s\nE",
                 "gh gist edit abc -a new.md - <<'E'\n%s\nE"):
         cands, blk, parsed = g.posting_bodies(cmd % BODY, WORK)

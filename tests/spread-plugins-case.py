@@ -2,12 +2,12 @@
 """scripts/spread-plugins.py（役「配布」のツール）を、claude・herdr・git を偽物の runner にして回す。
 
 使い方: python3 tests/spread-plugins-case.py <場合>
-- only-company-talks: /reload-plugins は部署と窓口の会話（company.role の在る場所）にだけ打ち、入力フィールドに字の在る会話と手元の
+- only-company-talks: /reload-plugins は部署と窓口の会話（company.role の在る場所）にだけ打ち、入力フィールドに字の在る会話とローカルの
   設定で除いた作業場は飛ばす（薄字の候補だけの入力フィールドは空と見て打つ）。入っている自分の marketplace のプラグインだけ更新する
 - bad-config: 設定の accounts と skip に形の違う物が混ざれば、黙って飛ばさずに 2 で止める
 - failure-is-nonzero: 1 つでも失敗したら 1 で終わる（works-dispatch が AI の部署に回す）。marketplace の更新は落ちたら 1 回だけ打ち直し、
   それでも落ちても入った版が全部メインブランチとそろえば失敗に数えない。プラグインの更新が落ちたアカウントは 1 回だけ配り直す
-- local-accounts: 手元の設定の accounts（部署を起動しないアカウント）にも配り、works-dispatch の設定と同じ設定のフォルダは 1 回だけ
+- local-accounts: ローカルの設定の accounts（部署を起動しないアカウント）にも配り、works-dispatch の設定と同じ設定のフォルダは 1 回だけ
 - broken-copy: 更新が 0 で終わっても、入った写しに .claude-plugin/plugin.json が無いか、版がメインブランチ（origin/main）とそろわなければ
   失敗に数え（version の無いプラグインは commit の SHA の頭 12 字で比べ、main の commit とフォルダを最後に触った commit のどちらでも済）、失敗の行を出力の終わりに並べ直す。メインブランチの版を読めなくても失敗に数える。メインブランチは全アカウントに配った後に読み、
   版のずれたアカウントだけ 1 回配り直して照合し直す（配る間にメインブランチが進んだとき）
@@ -16,7 +16,7 @@
 - real-shapes: claude plugin list --json と herdr pane list の実物から採った見本（tests/fixtures/spread-plugins/）で、使うフィールドが
   読めて配れる（Claude Code 2.1.303・herdr 0.9.3 で採った。版が上がって形が変わったら採り直す）
 - install-missing: marketplace の clone に載っているのに入っていないプラグインは claude plugin install で入れ、入れた写しと版も
-  照合する（手元の設定の no_install の物は入れない）。入っているのに clone の一覧に無い物（marketplace から外した物）は update しない。入っている物を読めないときは入れない。clone の一覧の形が違えば失敗に数える
+  照合する（ローカルの設定の no_install の物は入れない）。入っているのに clone の一覧に無い物（marketplace から外した物）は update しない。入っている物を読めないときは入れない。clone の一覧の形が違えば失敗に数える
 - shape-changed: 外のツールの形が変わったら（id の名前・この marketplace の物が 0 件・claude の窓が 0 件・知らない状態）、何も
   更新せずに「配った」と出さず、失敗に数える
 """
@@ -211,10 +211,10 @@ def only_company_talks():
     rc, out = run(runner, {})
     assert rc == 0, out
     prompts = [a[3] for a, _ in calls if a[:3] == ["herdr", "agent", "prompt"]]
-    assert prompts == ["a:1", "g:1"], prompts   # 手の空いた部署だけ（作業の会話・打ちかけ・手元の除外・会話の居ないペイン・ターンの途中は飛ばす。薄字の候補は打ちかけでない）
+    assert prompts == ["a:1", "g:1"], prompts   # 手の空いた部署だけ（作業の会話・打ちかけ・ローカルの除外・会話の居ないペイン・ターンの途中は飛ばす。薄字の候補は打ちかけでない）
     updates = [(a[3], env) for a, env in calls if a[:3] == ["claude", "plugin", "update"]]
     assert updates == [(f"a@{MARKET}", None), (f"a@{MARKET}", "/c/p1")], updates
-    assert "点検（c:1）: 入力フィールドに字が在るので飛ばす" in out and "plugins1（d:1）: 手元の設定で除く" in out, out
+    assert "点検（c:1）: 入力フィールドに字が在るので飛ばす" in out and "plugins1（d:1）: ローカルの設定で除く" in out, out
     assert "説明書（f:1）: ターンの途中なので飛ばす（ターンの終わりに替わる）" in out, out
     assert not [a for a, _ in calls if a[:4] == ["herdr", "pane", "read", "f:1"]], calls   # ターンの途中の画面は読みもしない
     print("ONLY_COMPANY_TALKS_OK")
@@ -271,7 +271,7 @@ def _marketplace_update_fails():
 
 def _marketplace_update_unconfirmed():
     runner, _ = world(fail={f"claude plugin marketplace update {MARKET}"})
-    def stale(argv, env=None):   # fetch が落ちると手元の origin/main は古いかもしれず、そろったと言えない
+    def stale(argv, env=None):   # fetch が落ちるとローカルの origin/main は古いかもしれず、そろったと言えない
         return (1, "network") if argv[:2] == ["git", "-C"] and argv[3:4] == ["fetch"] else runner(argv, env)
     rc, out = run(stale, {}, local='skip = ["plugins1"]\nno_install = ["gone", "attention"]\n')
     assert rc == 1 and "- main: claude plugin marketplace update" in out, (rc, out)

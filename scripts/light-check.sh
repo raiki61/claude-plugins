@@ -76,7 +76,7 @@ elif [ "$cd_rc" != 0 ]; then
     exit 1
 fi
 # 静的検査の shellcheck（CI と同じ版。足した訳と版の選び方は scripts/shellcheck.sh の頭）。同じ版を用意できない機械（uv が無い・PyPI に届かない）では
-# 見送りの行を出して止めない。tests/run.sh も手元に shellcheck が無ければ見送り、入った後の CI がどの OS でも回す（docs/reform/ledger.md のタスク c2aa8f）
+# 見送りの行を出して止めない。tests/run.sh もローカルに shellcheck が無ければ見送り、入った後の CI がどの OS でも回す（docs/reform/ledger.md のタスク c2aa8f）
 sc_rc=0
 bash scripts/shellcheck.sh || sc_rc=$?
 if [ "$sc_rc" = 3 ]; then
@@ -95,7 +95,7 @@ elif [ "$al_rc" != 0 ]; then
     exit 1
 fi
 # モジュールの依存の向きの検査 Tach（CI と同じ版。足した訳と版の選び方は scripts/tach.sh の頭。docs/standards/module-boundaries.md の決まり 2〜4）。
-# 同じ版の tach が PATH に無い機械では見送りの行を出して止めない（手元の機械に入れるかは持ち主の決め待ち。main に入った後の CI が回す）
+# 同じ版の tach が PATH に無い機械では見送りの行を出して止めない（ローカルのマシンに入れるかは持ち主の決め待ち。main に入った後の CI が回す）
 # 見送りは 1 行にまとめる（台本の訳の行を、見送りの行の中に入れて出す）
 tc_rc=0
 tc_out=$(bash scripts/tach.sh 2>&1) || tc_rc=$?

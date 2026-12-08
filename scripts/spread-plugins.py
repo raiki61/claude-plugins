@@ -1,35 +1,35 @@
 #!/usr/bin/env python3
-"""このリポジトリの marketplace のプラグインを、手元の全アカウントに配る（会社の形 .claude/company.toml の役「配布」のツール）。
+"""このリポジトリの marketplace のプラグインを、ローカルの全アカウントに配る（会社の形 .claude/company.toml の役「配布」のツール）。
 
 works-dispatch の機械窓口のツールとして、`dispatch.py --call 配布 spread-plugins` か、main に入れた後の合図（[[land.after]]）で
 呼ばれる。入力の JSON（`{"dry_run": true}` で、することだけを出す）を標準入力で受ける。片づいたら 0、1 つでも失敗したら 1 で
 終わり、works-dispatch がその仕事を AI の部署（役「作業」）に回す。
 
 すること:
-1. アカウントごとに（works-dispatch の設定の accounts と、手元の設定 `~/.config/claude-plugins/spread.toml` の accounts。
+1. アカウントごとに（works-dispatch の設定の accounts と、ローカルの設定 `~/.config/claude-plugins/spread.toml` の accounts。
    設定のフォルダ config_dir ごとに Claude Code を起動する）、`claude plugin marketplace update <このリポジトリの marketplace>`
    を打ち（落ちたら 1 回だけ打ち直す。それでも落ちても、入った版が全部 main とそろえば失敗に数えない）、入っているこの marketplace のプラグインだけ `claude plugin update <id>` を打つ。
    marketplace の clone（HEAD の .claude-plugin/marketplace.json）に載っているのに入っていないプラグインは `claude plugin install <id>` で
    入れる（marketplace に足した新しいプラグインは update では入らない。2026-10-24 に rent-or-buy がどのアカウントにも入っていなかった）。
-   入れたくないプラグインは手元の設定の `no_install`（プラグインの名前の並び）に書く。入っているのに clone の一覧に無いプラグイン
+   入れたくないプラグインはローカルの設定の `no_install`（プラグインの名前の並び）に書く。入っているのに clone の一覧に無いプラグイン
    （marketplace から外した物）は update せず（打つと「Plugin not found」で落ちる）、失敗でない行で出す。外した物は marketplace.json の
    renames に null で載せておく（Claude Code がそれを読んで設定から外す）。marketplace の clone の作業ツリーから
    消えたファイルは戻し、入った写しに .claude-plugin/plugin.json が無ければ失敗に数える。works-dispatch の設定に載るのは
-   部署を起動する先のアカウントだけなので、Claude Code を使うが部署は起動しないアカウントは手元の設定の accounts に書く
+   部署を起動する先のアカウントだけなので、Claude Code を使うが部署は起動しないアカウントはローカルの設定の accounts に書く
    （書き方は works-dispatch の設定と同じ `{ name = "…", config_dir = "…" }`。同じ設定のフォルダは 1 回だけ配る）。
    全アカウントに配った後に、入ったプラグインの版が main（origin/main。先に git fetch する）の版と同じかを照合する。main の版は、
    plugin.json に version が在ればその値、無ければ commit の SHA の頭 12 字（Claude Code の決まり。
    https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version 。この marketplace のプラグインは version を
    書かない。docs/adr/0078-plugin-version-is-commit-sha.md）。SHA は origin/main の commit と、そのプラグインのフォルダを最後に触った
    commit のどちらでも合えば同じと見る（決まりの「installed directory の commit SHA」がどちらを指すかを文書が書いておらず、
-   手元で見た入った物〔source が "./" の物〕では clone の HEAD と一致した）。違えば違えば版のずれたアカウントだけ 1 回配り直して照合し直し、まだ違えば失敗に数える。plugin update か install が落ちたアカウントも
+   ローカルで見た入った物〔source が "./" の物〕では clone の HEAD と一致した）。違えば違えば版のずれたアカウントだけ 1 回配り直して照合し直し、まだ違えば失敗に数える。plugin update か install が落ちたアカウントも
    1 回だけ配り直す（別の会話が marketplace の clone を取り直している間は「Plugin source not found」で落ちる）。main は配った後に読む。配る前に
    読むと、配る間に別の部署が main へ入れた版を marketplace が先に拾い、入った版が main より新しいのに「そろわない」と数える
    （2026-10-17 に works-dispatch 0.36.0 で実測）。配り直すのは、配る間に main が進むと先に配ったアカウントが前の版のまま
    残るため（2026-10-17 に works-dispatch 0.37.0 で実測）。全アカウントが main の版に合えば、版はそろっている（会話が installed_plugins.json を手で見なくて済む）。
 2. herdr に開いている Claude Code の会話のうち、部署と窓口の会話（場所の git の設定に company.role が在る物）にだけ
    `/reload-plugins` を打つ（ターンの途中の会話と、入力フィールドに字が入っている会話は飛ばす）。打つ所と決まりの訳は隣の spread_talks.py。
-3. その人だけの除外は手元の設定の `skip`（herdr の作業場の名前の並び）と `no_install`（入れないプラグインの名前の並び）に置く。持ち主の値を配布物に書かない。
+3. その人だけの除外はローカルの設定の `skip`（herdr の作業場の名前の並び）と `no_install`（入れないプラグインの名前の並び）に置く。持ち主の値を配布物に書かない。
 4. 外のツールの形が変わったら、何も更新せずに「配った」と出さず、失敗に数える: `claude plugin list --json` の物に id か scope が無い・
    この marketplace のプラグインが user の scope に 0 件・herdr のペインに claude の会話が 0 個・herdr の知らない状態（spread_talks.KNOWN_STATUS の外）。
    そのため、配る先のアカウントには、この marketplace のプラグインを 1 つ以上入れておく（0 件のアカウントは毎回失敗に数える。
@@ -82,7 +82,7 @@ def listed(table, key, kind, where):
 
 
 def accounts(env=os.environ, local=LOCAL):
-    """配る先のアカウントの並び [(名前, 設定のフォルダか None)]。works-dispatch の設定の物に手元の設定の物を足し、
+    """配る先のアカウントの並び [(名前, 設定のフォルダか None)]。works-dispatch の設定の物にローカルの設定の物を足し、
     同じ設定のフォルダは先の 1 つだけ残す。works-dispatch の設定が無いか accounts が空なら、既定の 1 つから始める。"""
     path = env.get("WORKS_DISPATCH_CONFIG") or DISPATCH_CONFIG
     raw = listed(read_toml(path), "accounts", dict, path) or [{"name": "default"}]
@@ -159,7 +159,7 @@ SHA_LEN = 12   # version の無いプラグインの版にする commit の SHA 
 
 def expected_versions(market, root=ROOT, runner=run):
     """(main の {id: 版の集まり}, 読めなかったときの行か None, fetch が済んだか)。main は origin/main で、先に fetch する（fetch が切れても
-    手元の origin/main で照合する。--land の push の後なら手元の origin/main も入れた commit を指す）。全アカウントに配った後に呼ぶ。
+    ローカルの origin/main で照合する。--land の push の後ならローカルの origin/main も入れた commit を指す）。全アカウントに配った後に呼ぶ。
     版の集まりは、plugin.json に version が在ればその 1 つ、無ければ origin/main の SHA とフォルダを最後に触った commit の SHA の頭 12 字。"""
     fetched = runner(["git", "-C", str(root), "fetch", "--quiet", "origin", "main"])[0] == 0
     def git(*argv):
@@ -365,7 +365,7 @@ def reconcile(steps, whole, want, fetched, keep_out):
             why = "marketplace の更新が落ち" if fell else "marketplace の clone が無く"
             steps.append(step(n, "install", f"{n}: {why}、main に在る {'・'.join(miss)} が入っていない", not fell))
             continue
-        # fetch が落ちたなら手元の origin/main は古いかもしれず、そろったとは言えないので許さない
+        # fetch が落ちたならローカルの origin/main は古いかもしれず、そろったとは言えないので許さない
         if n not in even or not fetched:
             continue
         for s in fell:

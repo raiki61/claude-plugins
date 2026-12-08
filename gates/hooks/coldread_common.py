@@ -78,7 +78,7 @@ STUCK_LOG = os.path.join(STATE_DIR, "stuck.log")
 MAX_LEN = int(os.environ.get("COLDREAD_MAX_LEN", "100000"))
 READER_TIMEOUT = 210
 GH_TIMEOUT = 12   # 画面取得の gh 呼び出し 1 回分
-GH_BUDGET = 40    # 画面取得の合計。読み役の 210 と手元の文書の控え(git 2 回・各 5 秒まで)と合わせてフックの timeout(275s)に収める——
+GH_BUDGET = 40    # 画面取得の合計。読み役の 210 とローカルの文書の控え(git 2 回・各 5 秒まで)と合わせてフックの timeout(275s)に収める——
                   # 超えるとフック自体が時間切れになり、投稿が無検査で通る(fail-open)
 GH_PAGES = 5      # 会話の取得で辿る最大ページ数(1 ページ 100 件)
 DENY_STREAK_WINDOW = 30 * 60

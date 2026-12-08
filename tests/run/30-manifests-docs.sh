@@ -80,7 +80,7 @@ for old_name in mk.get("renames") or {}:
 pl = json.loads((root/"convergence-loops/.claude-plugin/plugin.json").read_text(encoding="utf-8"))
 
 # **配る plugin は版の番号を書かない。** 版は commit の SHA に任せる（docs/adr/0078-plugin-version-is-commit-sha.md）。plugin.json の
-# version とマーケットの項目の version は SHA より先に効くので、書いたまま中身だけ変えると、版を上げ忘れた回に利用者の手元が古いまま残る
+# version とマーケットの項目の version は SHA より先に効くので、書いたまま中身だけ変えると、版を上げ忘れた回に利用者のマシンが古いまま残る
 # （https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version ）。works だけは自分の出荷の決まり
 # （works/CLAUDE.md）で版を持つので外す
 import re as _re
@@ -99,7 +99,7 @@ _dist = {}
 for p in mk["plugins"]:
     src = p.get("source")
     assert isinstance(src, str) and src.startswith("./"), \
-        f"marketplace.json の {p.get('name')} の source が ./ で始まる置き場でない: {src!r}（検査は手元の置き場だけを照合できる）"
+        f"marketplace.json の {p.get('name')} の source が ./ で始まる置き場でない: {src!r}（検査はローカルの置き場だけを照合できる）"
     # ルートを source にすると、キャッシュに写るのがリポジトリの木の全部になる（他の plugin・tests/・docs/ まで。2026-10-15 に 1 版 35MB を実測）
     assert (root/src).resolve() != root.resolve(), \
         f"marketplace.json の {p.get('name')} の source がリポジトリのルートを指している: {src!r}（plugin は自分のフォルダに置く）"
@@ -246,7 +246,7 @@ assert found > 0, "引用を 1 件も拾えていない（走査が空振りし�
 print(f"DOC_HEADINGS_OK {found}")
 PYHEAD
 
-# 下の 2 つは手順書と役の定義の頭の YAML を YAML の読み手（PyYAML。tests/frontmatter.py）で読む。手元に無ければ見送り、
+# 下の 2 つは手順書と役の定義の頭の YAML を YAML の読み手（PyYAML。tests/frontmatter.py）で読む。ローカルに無ければ見送り、
 # CI の FAIL_ON_SKIP=1 が SKIP_ALLOW に無い名前（pyyaml）として赤にする（スキルの説明のチェックと同じ）
 if "$PY_BIN" -c 'import yaml' >/dev/null 2>&1; then
     # **重い工程のコマンドは人の指示のときだけ起動する**（人の決定 2026-09-25。トークンをかなり使うので人が決めたときだけ
@@ -380,7 +380,7 @@ orphans = set(agents) - referenced
 assert not orphans, "どの手順書からも使われない役割がある: " + ", ".join(sorted(orphans))
 PY
 else
-    skip_check "手順書と役の定義の頭の YAML のチェック" "pyyaml: YAML の読み手（PyYAML）が手元に無い（CI はどの OS にも入れる）"
+    skip_check "手順書と役の定義の頭の YAML のチェック" "pyyaml: YAML の読み手（PyYAML）がローカルに無い（CI はどの OS にも入れる）"
 fi
 
 expect_exit 0 "配布物に固有の技術名・このリポジトリの検証のツールの名前が混ざっていない" "$PY_BIN" - "$ROOT" <<'PY'

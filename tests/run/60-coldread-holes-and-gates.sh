@@ -249,10 +249,10 @@ mkdir -p "$WORK/cr-home"
 expect_output 0 "NO_LEAK" "解析の例外の検査は、本物の設定フォルダに記録を書かない" \
     env -u CLAUDE_CONFIG_DIR HOME="$WORK/cr-home" sh -c '"$1" "$2" >/dev/null; if [ -e "$3/.claude/coldread-gate" ]; then echo LEAKED; else echo NO_LEAK; fi' sh "$PY_BIN" "$ROOT/tests/coldread-raise-case.py" "$WORK/cr-home"
 
-# 8. フックの入力を読めないときは通さない(前は allow していた。決まり 4)。手元の文書の口は止める物が無いので、標準エラーに出す
+# 8. フックの入力を読めないときは通さない(前は allow していた。決まり 4)。ローカルの文書の口は止める物が無いので、標準エラーに出す
 expect_output 0 "フックの入力(JSON)を読めない" "投稿のゲートは、読めないフックの入力を通さない" \
     sh -c 'printf "not json" | env CLAUDE_CONFIG_DIR="$2" "$1" "$3"' sh "$PY_BIN" "$CR_CFG" "$ROOT/gates/hooks/coldread-gate.py"
-expect_output 0 "PAYLOAD_LOST_OK" "手元の文書の口は、読めないフックの入力を黙って捨てず標準エラーに出す" \
+expect_output 0 "PAYLOAD_LOST_OK" "ローカルの文書の口は、読めないフックの入力を黙って捨てず標準エラーに出す" \
     sh -c 'e=$(printf "[1]" | env CLAUDE_CONFIG_DIR="$2" "$1" "$3" docs-record 2>&1 >/dev/null); case "$e" in *"フックの入力(JSON)を読めない"*) echo PAYLOAD_LOST_OK;; *) echo "BAD $e";; esac' sh "$PY_BIN" "$CR_CFG" "$ROOT/gates/hooks/coldread-gate.py"
 # 9. 画面のページ送りが GH_PAGES で切れたら、切れたと画面に書く(黙って新しいコメントを落とさない)
 expect_output 0 "PAGES_CUT_OK" "ページ送りが上限で切れたら、画面に取っていないと書く" \
@@ -608,7 +608,7 @@ expect_output 0 "読めない" "destgate: 一覧が在るとき、読めない�
 expect_output 0 "解析できず" "destgate: 解析できない gh のコマンドは宛先を確かめられないので通さない" \
     "$DG_CASE" "$DG_CFG" "$WORK" "gh issue comment 1 -R evil/place --body 'closing quote missing"
 
-# ---- searchgate: / やホームの全体から探すのを止める(手元の資源を守る軸。止める形と通す形の表は suite の中) ----
+# ---- searchgate: / やホームの全体から探すのを止める(ローカルの資源を守る軸。止める形と通す形の表は suite の中) ----
 expect_output 0 "OK" "searchgate: / やホームの全体を起点にした find・fd・rg・grep -r と Glob・Grep を止め、それより下と作業場の中は通す・入れ子と変数と cd を読む・検査が落ちたら止める（unittest）" \
     "$PY_BIN" "$ROOT/tests/searchgate-suite.py"
 

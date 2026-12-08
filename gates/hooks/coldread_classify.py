@@ -18,7 +18,7 @@ from coldread_ghargs import (
 
 # works-dispatch(このリポジトリのプラグイン。部署にタスクを配り、部署が結果報告を返す)の送るコマンドのうち、--deliver(結果報告を
 # 依頼元へ返す)だけを送る前に見る。読むのは要約のうち持ち主に向けた問いだけで(owner_view)、無ければ読まずに通す。--text・--brief
-# (--ask・--note・--task のタスクの文)は AI の会話どうしの文なので見ない(タスク d8829b)。送った要約のファイルは覚え、手元の文書の
+# (--ask・--note・--task のタスクの文)は AI の会話どうしの文なので見ない(タスク d8829b)。送った要約のファイルは覚え、ローカルの文書の
 # 読み(docs-check)がターンの終わり、つまり送った後に読み直して直せない指摘を出さないようにする(2026-10-19、タスク 5bb988)。
 # 旗の綴りは works-dispatch/dispatch/dispatch.py の argparse。argparse は長い旗の頭だけの綴り(--deli)も受けるので、
 # ここに在る旗の頭もその旗と見る(ほかの旗にも合う頭は argparse が「あいまい」で止めるので、どちらに倒しても送られない)。
@@ -225,12 +225,12 @@ class _GhArgs:
         # pkg/cmd/gist/create/create.go)。名前が在れば、- の無い限り標準入力を読まないので、ヒアドキュメントは名前の代わりに読まない。
         # 前は名前の無い形を本文と見ず、標準入力の中身を読まずに通し、`gh gist create a.md <<'E' 短い字 E` はヒアドキュメントだけを読んでいた。
         # 名前のファイルは、--body-file のファイルと同じ読み方(BodySink._read_file。読めない・glob のまま・同じコマンドの中で書き換えうるなら
-        # 止める)で 1 つずつ読む。前は手元のファイルを読まずに一律に止め、gh の help の例の `gh gist create hello.py -d …` まで止めていた
+        # 止める)で 1 つずつ読む。前はローカルのファイルを読まずに一律に止め、gh の help の例の `gh gist create hello.py -d …` まで止めていた
         if sub == ("gist", "create"):
             self._gist_create_files()
         # gh gist edit は、id の後ろの位置引数(- は stdin)の中身で -f のファイル(無ければ gist の唯一のファイル)を置き換え、-a は
-        # そのファイルを足す(位置引数が無ければ -a の名前の手元のファイルを読む。cli/cli の pkg/cmd/gist/edit/edit.go)。中身は
-        # gist create の位置引数と同じに読む(- はヒアドキュメント、手元のファイルは --body-file と同じに読む)。前はどちらも読まず、
+        # そのファイルを足す(位置引数が無ければ -a の名前のローカルのファイルを読む。cli/cli の pkg/cmd/gist/edit/edit.go)。中身は
+        # gist create の位置引数と同じに読む(- はヒアドキュメント、ローカルのファイルは --body-file と同じに読む)。前はどちらも読まず、
         # `gh gist edit <id> -f a.md x.md` で gist の中身を読まずに通していた。位置引数も -a も無い形(エディタで直す)と、
         # -d(説明)・-r(ファイルを消す)だけの形は、gist create の -d と同じく本文と見ない
         if sub == ("gist", "edit"):
@@ -260,7 +260,7 @@ class _GhArgs:
         """gh gist edit の、id の後ろの位置引数か -a のファイルを積む。決まりは _positionals の注に在る。"""
         args, sub, add = self.args, self.sub, self.sink.add
         pos, flags = gist_positionals(args, GIST_VALUE_FLAGS[sub])
-        # -a の値は、位置引数が無ければ手元のファイルの名前(- でも標準入力でなく、- という名前のファイル)。位置引数は 2 つまでで、
+        # -a の値は、位置引数が無ければローカルのファイルの名前(- でも標準入力でなく、- という名前のファイル)。位置引数は 2 つまでで、
         # 3 つ目からは gh が止まるが、在れば読む(止める側に倒す)
         if len(pos) > 1:
             for name in dict.fromkeys(pos[1:]):

@@ -1,5 +1,5 @@
 """coldread の検査の本体。tests/run.sh の expect_output "DOCS_GATE_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する
-(見る物はその expect_output の説明に在る)。手元では回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
+(見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
 import importlib.util, json, os, pathlib, re, shlex, subprocess, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
@@ -156,7 +156,7 @@ touch("s7", 8, agent="agent-q")
 assert raw("docs-check", {"session_id": "s7", "agent_id": "agent-q", "hook_event_name": "SubagentStop"}, GUESS).stdout == b"", "推測だけでサブエージェントを続けさせた"
 assert len(re.findall(r"^\S+ \S+\tguess=1\t", (cfg / "coldread-gate/docs.log").read_text(encoding="utf-8"), re.M)) == 3
 
-# 読み手のモデルと effort: 手元の文書は既定 haiku・high、投稿は既定 sonnet・medium のまま。既定は環境変数を外した子で見る
+# 読み手のモデルと effort: ローカルの文書は既定 haiku・high、投稿は既定 sonnet・medium のまま。既定は環境変数を外した子で見る
 def loaded(**env):
     e = {k: v for k, v in os.environ.items() if not k.startswith("COLDREAD_")}
     r = subprocess.run([sys.executable, "-c", "import importlib.util as u, sys; s = u.spec_from_file_location('g', sys.argv[1]); m = u.module_from_spec(s); "
@@ -164,7 +164,7 @@ def loaded(**env):
                        capture_output=True, text=True, encoding="utf-8", env=dict(e, CLAUDE_CONFIG_DIR=str(cfg), **env))
     return r.stdout.split()
 assert loaded() == ["haiku", "high", "sonnet", "medium"], loaded()
-assert loaded(COLDREAD_DOC_EFFORT="low")[1] == "low", "COLDREAD_DOC_EFFORT で手元の文書の effort を替えられない"
+assert loaded(COLDREAD_DOC_EFFORT="low")[1] == "low", "COLDREAD_DOC_EFFORT でローカルの文書の effort を替えられない"
 # 実際に読み手へ渡る引数も見る(read_doc が effort を渡し忘れても、上の値の検査だけでは通る)。起動と認証は差し替える
 pick = lambda a, flag: a[a.index(flag) + 1]
 seen_argv, seen_timeout, saved = [], [], (g.subprocess.run, g.claude_auth.auth_env, os.environ.pop("COLDREAD_READER_CMD", None))
@@ -176,7 +176,7 @@ try:
 finally:
     g.subprocess.run, g.claude_auth.auth_env = saved[:2]
 assert seen_argv and (pick(seen_argv[0], "--model"), pick(seen_argv[0], "--effort")) == (g.DOC_MODEL, g.DOC_EFFORT), seen_argv
-# 手元の文書の読み役は、待って読む口でも投稿の読み役の上限(READER_TIMEOUT)より長く待つ。read_doc の既定の値(__defaults__)を覗かず、
+# ローカルの文書の読み役は、待って読む口でも投稿の読み役の上限(READER_TIMEOUT)より長く待つ。read_doc の既定の値(__defaults__)を覗かず、
 # timeout を渡さずに呼んだ read_doc が起動に渡した上限で見る(2026-11-28 の点検の台帳)
 assert g.DOC_READ_TIMEOUT > g.READER_TIMEOUT and seen_timeout and set(seen_timeout) == {g.DOC_READ_TIMEOUT}, seen_timeout
 

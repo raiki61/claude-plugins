@@ -115,7 +115,7 @@ class _Post:
         ) + "収まらない投稿は記録(coldread-gate/stuck.log)に残した。\n\n"
 
     def _snapshot_docs(self):
-        # 手元の文書のゲート: Bash が書いた文書を後で拾うために、走る前の文書の状態を控える(投稿の判定とは独立。
+        # ローカルの文書のゲート: Bash が書いた文書を後で拾うために、走る前の文書の状態を控える(投稿の判定とは独立。
         # 失敗しても投稿のゲートを落とさない。控えが無ければ、後で書き込み先の読みだけで拾う)
         try:
             docs_snapshot(self.payload)
@@ -307,7 +307,7 @@ class _Post:
             finding_lines(found, kind) for kind in ("stuck", "question", "guess", "redundant", "echo"))
         self.record("allow\t%d\t%s" % (len(picked.body), view.mode))
         drop_round(self.sid, self.target)
-        # 通した本文は、手元の文書の読み(ターンの終わりの docs-check)が同じ中身を読み直さないよう覚える。本文ファイル
+        # 通した本文は、ローカルの文書の読み(ターンの終わりの docs-check)が同じ中身を読み直さないよう覚える。本文ファイル
         # (結果報告・--body-file)を送った後に読み直すと、届いた物に直せない指摘を出す(タスク 5bb988)。gh の本文を覚えるのは
         # docs-check と同じ文脈ゼロで全体を読んで通したときだけ(画面を添えた読みと、前の回から残った物だけで止める
         # 回は緩い)。結果報告は、持ち主への問いだけを読んだときも覚える(AI の会話どうしの文で、送った後は直せない)

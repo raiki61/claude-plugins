@@ -48,7 +48,7 @@ PINNED = "works/.shared/core"  # works の写しの置き場。下の台帳 COPI
 
 def marked(p):
     """p が写しだと名乗っていれば、名指す正本の path の一覧（.py は本文のどこか、.md は frontmatter の中）。名乗らなければ空。"""
-    # CRLF で checkout した手元（Windows の core.autocrlf）でも、同じ行を印と読む
+    # CRLF で checkout したローカルの clone（Windows の core.autocrlf）でも、同じ行を印と読む
     text = p.read_text(encoding="utf-8").replace("\r\n", "\n")
     if p.suffix == ".md":
         if not text.startswith("---\n"):
@@ -71,7 +71,7 @@ def pinned():
 def groups():
     """(名指す正本の path ごとの組, 読めなかった・印の形が違う [(パス, 訳)])。読めない物は写しかどうか決まらないので、組から黙って
     外さずに呼ぶ側へ返す（3 つの組の 1 つが読めずに 2 つに減っても、残りが揃えば通ってしまう）。"""
-    # 見るのは git の載る物（載った物と、まだ add していない無視されない物）。手元に置いただけの無視されるファイルで止めない
+    # 見るのは git の載る物（載った物と、まだ add していない無視されない物）。ローカルに置いただけの無視されるファイルで止めない
     names = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                            capture_output=True, text=True, encoding="utf-8", check=True).stdout.split("\0")
     out, bad, fixed = {}, [], pinned()

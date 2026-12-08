@@ -76,7 +76,7 @@ def gist_create_without_names_reads_stdin():
 
 
 
-# gh gist create・edit の手元のファイルは、--body-file のファイルと同じ読み方で読む(前は読まずに一律に止め、gh の help の例の
+# gh gist create・edit のローカルのファイルは、--body-file のファイルと同じ読み方で読む(前は読まずに一律に止め、gh の help の例の
 # `gh gist edit <id> -f a.md a.md`・`gh gist edit <id> --add new.md`・`gh gist create a.md -d …` まで止めた)。読めないファイル・
 # glob のままの名前・同じコマンドの中で書き換えうるファイルは、--body-file と同じく止める
 @rule
@@ -86,7 +86,7 @@ def gist_local_files_are_read_like_body_files():
     for cmd in ("gh gist create a.md -d desc", "gh gist create -p a.md", "gh gist new --public a.md", "gh gist edit abc -f a.md a.md",
                 "gh gist edit abc --add a.md", "gh gist edit abc --add=a.md", "gh gist edit abc -a - ", "gh gist edit abc -f x.md -- a.md"):
         cands, blk, parsed = g.posting_bodies(cmd, WORK)
-        check(parsed and cands == [BODY] and not blk, "gh gist の手元のファイルを読まなかった: %r → %r %r" % (cmd, cands, blk))
+        check(parsed and cands == [BODY] and not blk, "gh gist のローカルのファイルを読まなかった: %r → %r %r" % (cmd, cands, blk))
     cands, blk, parsed = g.posting_bodies("gh gist create a.md b.md - <<'E'\n%s\nE" % BODY, WORK)
     check(parsed and cands == [BODY] * 3 and not blk, "gh gist create の名前のファイルとヒアドキュメントを全部読まなかった: %r" % blk)
     for cmd in ("gh gist create a.md zz-no-such.md", "gh gist create '*.md'", "echo x > a.md && gh gist create a.md",

@@ -33,7 +33,7 @@ assert "c/x.py / a/x.py・b/x.py" in got and "--sync <直した 1 本>" in got, 
 print("SHARED_SPLIT_HINT_OK")
 PY
 # 印は ASCII の行 `shared-copy: <正本の path>`（語の直しで書き換わらない）。行の全体が印の形の行だけを数え（本文で触れた説明は
-# 数えない）、.md は frontmatter の中だけを見て、CRLF の手元でも読む。正本が無い・正本に自分を名指す印が無い・works の台帳の写しに印が在るは赤
+# 数えない）、.md は frontmatter の中だけを見て、CRLF で checkout したローカルの cloneでも読む。正本が無い・正本に自分を名指す印が無い・works の台帳の写しに印が在るは赤
 expect_output 0 "SHARED_MARK_OK" "写しの印が行の全体の ASCII の行だけで、正本が無い・正本に印が無い・works の台帳の写しに印が在るを赤にする" \
     "$PY_BIN" - "$ROOT/scripts/shared-copies.py" "$WORK/shared-mark" <<'PY'
 import importlib.util, pathlib, subprocess, sys

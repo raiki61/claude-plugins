@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """ルートの tests/run.sh のうち、変更が入力に当たる検査を回して赤を照合する。メインブランチに入れるゲート（.claude/company.toml の
-[land] の check）から回していたが、2026-11-23 にゲートから外した（docs/adr/0077-tests-run-only-in-ci.md。手元で試験を回す形へ戻すときのために残す）。
+[land] の check）から回していたが、2026-11-23 にゲートから外した（docs/adr/0077-tests-run-only-in-ci.md。ローカルで試験を回す形へ戻すときのために残す）。
 以下の「ゲート」は、ゲートから回していたときの書き方のまま。
 
 tests/run.sh を回し、赤の検査の名前を tests/land-known-red.txt と照合する（2026-12-06 まで渡していた TESTS_LAND=1 は、
@@ -90,7 +90,7 @@ def affected(changed, graph):
 
 def changed_files(root, base=None):
     """メインブランチとの分かれ目から作業ツリーまでに変わったファイル（未追跡を含む）の並び。分かれ目を取れなければ None。
-    --land は未コミットの変更の無い場所で回すが、手元で打つと tests/run.sh は作業ツリーの中身で走るので、作業ツリーまでを取る。"""
+    --land は未コミットの変更の無い場所で回すが、ローカルで打つと tests/run.sh は作業ツリーの中身で走るので、作業ツリーまでを取る。"""
     git = lambda *a: subprocess.run(["git", "-C", str(root)] + list(a), capture_output=True, text=True, encoding="utf-8")
     if base is None:
         r = git("merge-base", "HEAD", "refs/remotes/origin/main")

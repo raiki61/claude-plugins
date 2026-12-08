@@ -8,8 +8,8 @@
 # uv も無いので 3 で終わり、段が赤になる（版のずれは黙って通らない）。
 # actionlint の選び方: PATH の actionlint が同じ版ならそれ、無ければ uvx で同じ版を取る（初回だけ PyPI から取る。actionlint-py は
 # 作るときに GitHub の release から本体を落とす）。run: の中のシェルは、CI と同じ版の shellcheck（scripts/shellcheck.sh の SHELLCHECK_PY）が
-# 用意できるときだけ actionlint に渡して見させ、用意できなければ渡さない（手元の別の版の shellcheck で、手元と CI の答えを割らない）。
-# pyflakes は渡さない（shell: python の段が無い。手元に在るかで答えを割らない）。
+# 用意できるときだけ actionlint に渡して見させ、用意できなければ渡さない（ローカルの別の版の shellcheck で、ローカルと CI の答えを割らない）。
+# pyflakes は渡さない（shell: python の段が無い。ローカルに在るかで答えを割らない）。
 # 終わりの値: 0 は指摘なし、1 は指摘あり、3 は同じ版の actionlint を用意できない。3 を赤にするか見送りにするかは呼ぶ側が決める。
 set -uo pipefail
 ACTIONLINT_PY=1.7.12.25
