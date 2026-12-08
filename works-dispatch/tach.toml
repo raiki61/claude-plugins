@@ -107,7 +107,7 @@ depends_on = []
 
 [[modules]]
 path = "tierx"
-depends_on = []
+depends_on = ["installed"]
 
 [[modules]]
 path = "vscode"
@@ -277,7 +277,7 @@ depends_on = ["filex", "wakemark", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "rentx"
-depends_on = ["ports"]
+depends_on = ["installed", "ports"]
 
 [[modules]]
 path = "windows"
@@ -317,7 +317,7 @@ depends_on = ["filex"]
 
 [[modules]]
 path = "limits_probe"
-depends_on = ["limits_store", "vendor.claude_auth", "vendor.multi_account_lib"]
+depends_on = ["filex", "limits_store", "vendor.claude_auth", "vendor.multi_account_lib"]
 
 [[modules]]
 path = "limits_tabbar"
@@ -325,7 +325,7 @@ depends_on = ["filex", "limits_entry", "limits_store"]
 
 [[modules]]
 path = "limits"
-depends_on = ["config", "limits_probe", "limits_store", "limits_tabbar", "vendor.claude_auth", "vendor.multi_account_lib"]
+depends_on = ["config", "filex", "limits_probe", "limits_store", "limits_tabbar", "vendor.claude_auth", "vendor.multi_account_lib"]
 
 [[modules]]
 path = "nodes.assign"

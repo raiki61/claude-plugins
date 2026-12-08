@@ -22,7 +22,7 @@ def warm_state(inbox, place, session, tasks):
     控え {sent, stopped, spent}。控えが無い・読めない・会話か待つ物が替わっていれば {sent: 0, stopped: False, spent: 0}（新しい待ちの始まり）。"""
     fresh = {"sent": 0, "stopped": False, "spent": 0}
     # 控えが無いか壊れていれば {} を読み、下の判定が fresh と同じ値を返す（新しい待ちとして数え直す。多く数えても、送る本数の上限に早く着くだけ）
-    got = read_json(warm_path(inbox, place))
+    got = filex.read_dict(warm_path(inbox, place)) or {}
     if got.get("session") != session or got.get("tasks") != tasks:
         return fresh
     spent = got.get("spent")   # 控えはこの待ち受けだけが書く。壊れた spent は、壊れた控えと同じく新しい待ちとして 0 から数える
@@ -50,7 +50,7 @@ def compact_state(inbox, place, session):
     （ログの compact の行の mouth を forced にする）。前の版の控えの turned（ターンの終わりの問いに延ばした回数）は読まない。"""
     fresh = {"asked": False, "deferred": 0, "ending": False, "judged": False, "forced": False}
     # 控えが無いか壊れていれば {} を読み、下の判定が fresh と同じ値を返す（問うていない・延ばしていないと見る。延ばす回数が上限から数え直しになるだけ）
-    got = read_json(compact_path(inbox, place))
+    got = filex.read_dict(compact_path(inbox, place)) or {}
     if got.get("session") != session:
         return fresh
     count = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
@@ -116,7 +116,7 @@ def waiting_path(inbox, place):
 
 def waiting_of(inbox, place):
     """裏の処理を残して終えたターンの控え（waiting_path）の中身。無いか読めなければ空の dict。"""
-    return read_json(waiting_path(inbox, place))
+    return filex.read_dict(waiting_path(inbox, place)) or {}
 
 
 def waiting_note(inbox, place, session, ask, tasks, at, transcript=None):
@@ -133,7 +133,7 @@ def waiting_note(inbox, place, session, ask, tasks, at, transcript=None):
         pos = os.path.getsize(transcript) if transcript else None
     except OSError:
         pos = None
-    before = read_json(path)
+    before = filex.read_dict(path) or {}
     if (before.get("kept") is True and isinstance(before.get("at"), (int, float))
             and (before.get("session"), before.get("ask"), before.get("tasks")) == (session, ask, tasks)):
         at = before["at"]
@@ -145,18 +145,9 @@ def waiting_note(inbox, place, session, ask, tasks, at, transcript=None):
 def waiting_kept(inbox, place):
     """keepalive を送った印を控えに付ける（次のターンの終わりの waiting_note が、そのターンを会話の動きと数えない）。"""
     path = waiting_path(inbox, place)
-    got = read_json(path)
+    got = filex.read_dict(path)
     if got:
         filex.replace(path, json.dumps({**got, "kept": True}, ensure_ascii=False))
-
-
-def read_json(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            got = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    return got if isinstance(got, dict) else {}
 
 
 def long_wait(inbox, place, attrs, now=None):
@@ -165,13 +156,9 @@ def long_wait(inbox, place, attrs, now=None):
     会話の記録にターンの行が足された・記録の場所が控えに無い）。裏の処理の終わりを待つ形の誤り（待ちのループが互いに当たって
     終わらないなど）で、人が気づくまで止まった部署を --tree に出す（2026-10-23 に my_notes の調べものが約 11 時間止まった。
     my_notes のタスク f55a1b）。"""
-    try:
-        with open(waiting_path(inbox, place), encoding="utf-8") as f:
-            got = json.load(f)
-    except (OSError, ValueError):
-        return None
+    got = filex.read_dict(waiting_path(inbox, place))
     ask = attrs.get("ask")
-    if (not isinstance(got, dict) or not isinstance(got.get("at"), (int, float)) or not ask or attrs.get("delivered") == ask
+    if (got is None or not isinstance(got.get("at"), (int, float)) or not ask or attrs.get("delivered") == ask
             or got.get("ask") != ask or got.get("session") != attrs.get("session")
             or not isinstance(got.get("transcript"), str) or not isinstance(got.get("pos"), int) or got["pos"] < 0):
         return None
@@ -222,7 +209,7 @@ def vacant_path(inbox, place):
 
 
 def read_vacant(inbox, place):
-    return read_json(vacant_path(inbox, place))
+    return filex.read_dict(vacant_path(inbox, place)) or {}
 
 
 def write_vacant(inbox, place, state):

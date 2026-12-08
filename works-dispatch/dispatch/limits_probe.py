@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.request
 
+import filex
 import limits_store
 from vendor import claude_auth
 from vendor.multi_account_lib import settings as ma_settings, usage as ma_usage
@@ -207,7 +208,7 @@ def probe_all(accounts, limits_dir, env, now, token=None, fetch=fetch, force=Fal
     for a in accounts:
         if not a.limits:
             continue
-        if not (force or need_probe(limits_store.read_json(d / f"{a.name}.json"), now)):
+        if not (force or need_probe(filex.read_dict(d / f"{a.name}.json"), now)):
             out[a.name] = {"result": "fresh", "reason": None}
             continue
         held = _held_back(d, a.name, now, force)

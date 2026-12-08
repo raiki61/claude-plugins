@@ -39,7 +39,7 @@ def vacant_watcher(inbox, place, posix=os.name != "nt"):
 
 
 def read_mark(inbox, place):
-    return wakestate.read_json(mark_path(inbox, place)) or None
+    return filex.read_dict(mark_path(inbox, place)) or None
 
 
 def touch_mark(inbox, place):

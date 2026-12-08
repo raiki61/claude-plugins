@@ -43,6 +43,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import filex  # noqa: E402
 import limits_probe  # noqa: E402
 import limits_store  # noqa: E402
 import limits_tabbar  # noqa: E402
@@ -70,7 +71,7 @@ def problems(accounts, limits_dir, now):
     for a in accounts:
         if not a.limits:
             continue
-        snap = limits_store.read_json(pathlib.Path(limits_dir) / f"{a.name}.json")
+        snap = filex.read_dict(pathlib.Path(limits_dir) / f"{a.name}.json")
         fail = limits_store.failure(limits_dir, a.name)
         if fail:
             at = fail.get("at")
@@ -242,7 +243,7 @@ def plan_of(account, env):
     if not account.limits:
         out["reason"] = "使用率の枠の無いアカウント（設定の limits = false）で、プランは無い"
         return out
-    o = (limits_store.read_json(record) or {}).get("oauthAccount")
+    o = (filex.read_dict(record) or {}).get("oauthAccount")
     tier = o.get("organizationRateLimitTier") if isinstance(o, dict) else None
     if not tier or not isinstance(tier, str):
         if told:
@@ -280,7 +281,7 @@ def main(argv=None, env=os.environ, stdin=sys.stdin):
     accts, limits_dir = got
     now = time.time()
     if a.cmd == "show":
-        snap = limits_store.read_json(pathlib.Path(limits_dir) / f"{a.name}.json")
+        snap = filex.read_dict(pathlib.Path(limits_dir) / f"{a.name}.json")
         line = render(a.name, snap, now, limits_store.failure(limits_dir, a.name))
         if line:
             print(line)
@@ -338,7 +339,7 @@ def _record(accts, limits_dir, env, stdin, now):
     if acct is None or not acct.limits:
         return
     path = pathlib.Path(limits_dir) / f"{name}.json"
-    snap = merge_statusline(limits_store.read_json(path), rate_limits, now)
+    snap = merge_statusline(filex.read_dict(path), rate_limits, now)
     if snap is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
         limits_store.write_json(path, snap)
