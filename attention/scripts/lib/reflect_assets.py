@@ -53,33 +53,42 @@ def frontmatter_description(text):
     YAML を読むものが標準ライブラリになく、プラグインは pip のものを持てない（docs/standards/machine-readable-values.md
     の決まり 5）。ここで要るのは説明の 1 項目だけなので、この 1 か所で読む。本文の中の `description:` は拾わない。
     折り返し（`>`・`|`）と、次の行へ続く字下げの値は、続きの行を空白でつないで 1 行にする。"""
+    head = _frontmatter_head(text)
+    if head is None:
+        return None
+    for i, line in enumerate(head):
+        if line.startswith("description:"):
+            return _description_value(line[len("description:"):].strip(), head[i + 1:])
+    return None
+
+
+def _frontmatter_head(text):
+    """先頭の `---` と閉じの `---` の間の行。frontmatter でなければ None。"""
     lines = text.lstrip("\ufeff").splitlines()  # 先頭の BOM は frontmatter の --- の前に来る
     if not lines or lines[0].strip() != "---":
         return None
     head = []
     for line in lines[1:]:
         if line.strip() == "---":
-            break
+            return head
         head.append(line)
-    else:
-        return None  # 閉じの --- がない。frontmatter でない
-    for i, line in enumerate(head):
-        if not line.startswith("description:"):
-            continue
-        value = line[len("description:"):].strip()
-        rest = []
-        for more in head[i + 1:]:
-            if more[:1] not in (" ", "\t"):
-                break
-            rest.append(more.strip())
-        if value in (">", "|", ">-", "|-", ">+", "|+") or not value:
-            value = " ".join(rest)
-        elif rest:
-            value = " ".join([value, *rest])
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        return value
-    return None
+    return None  # 閉じの --- がない。frontmatter でない
+
+
+def _description_value(value, following):
+    """`description:` の同じ行の値と、その後の行から、続きの字下げの行をつないだ 1 行の値（外側の引用符は外す）。"""
+    rest = []
+    for more in following:
+        if more[:1] not in (" ", "\t"):
+            break
+        rest.append(more.strip())
+    if value in (">", "|", ">-", "|-", ">+", "|+") or not value:
+        value = " ".join(rest)
+    elif rest:
+        value = " ".join([value, *rest])
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1]
+    return value
 
 
 def assets(dirs, cwds):

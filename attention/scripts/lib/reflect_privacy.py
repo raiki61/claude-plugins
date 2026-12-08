@@ -75,34 +75,41 @@ def ref_numbers(text):
     return {int(n) for m in REF.findall(text or "") for n in re.findall(r"\d+", m)}
 
 
+def _field_texts(v):
+    """フィールド（文字列・並び・辞書の入れ子）の中の文字列を、出てくる順に並べる。"""
+    if isinstance(v, str):
+        return [v]
+    if isinstance(v, list):
+        return [t for x in v for t in _field_texts(x)]
+    if isinstance(v, dict):
+        return [t for x in v.values() for t in _field_texts(x)]
+    return []
+
+
+def _word_pattern(n):
+    """名前 n を語の切れ目で当てる正規表現。名前が一般の語のとき、id の「unknown-one」のような語の一部に当てない。
+    切れ目は ASCII の英数字で見る——\\w は日本語の字も語に数え、「secret-appで直した」の名前を見逃す。
+    名前そのものに - を含むもの（secret-app）は一般の語でないので、- も切れ目に数える（id の「fix-secret-app」に当てる）"""
+    edge = "A-Za-z0-9_" if "-" in n else "A-Za-z0-9_-"
+    return rf"(?<![{edge}])" + re.escape(n) + rf"(?![{edge}])"
+
+
+def _name_leaks(repos, text):
+    """text に書かれている非公開のリポジトリの名前（owner/名前 と、4 字以上の名前だけ）の誤り。GitHub の名前は大小を区別しない。"""
+    errs = []
+    for repo in repos:
+        names = {repo} | ({repo.split("/", 1)[1]} if "/" in repo and len(repo.split("/", 1)[1]) >= 4 else set())
+        hit = sorted(n for n in names if re.search(_word_pattern(n), text, re.I))
+        if hit:
+            errs.append(f"非公開のリポジトリの名前を書いている: {'、'.join(hit)}")
+    return errs
+
+
 def leaks(fields, data):
     """フィールドの文に、非公開のリポジトリの名前・番号が入っていれば、その誤りを並べる。"""
     priv = data.get("private") or {}
-    texts = []
-
-    def walk(v):
-        if isinstance(v, str):
-            texts.append(v)
-        elif isinstance(v, list):
-            for x in v:
-                walk(x)
-        elif isinstance(v, dict):
-            for x in v.values():
-                walk(x)
-    walk(fields)
-    text = "\n".join(texts)
-    errs = []
-    for repo in priv.get("repos") or []:
-        names = {repo} | ({repo.split("/", 1)[1]} if "/" in repo and len(repo.split("/", 1)[1]) >= 4 else set())
-        # 語の切れ目で当てる（名前が一般の語のとき、id の「unknown-one」のような語の一部に当てない）。切れ目は ASCII の
-        # 英数字で見る——\w は日本語の字も語に数え、「secret-appで直した」の名前を見逃す。GitHub の名前は大小を区別しない。
-        # 名前そのものに - を含むもの（secret-app）は一般の語でないので、- も切れ目に数える（id の「fix-secret-app」に当てる）
-        def word(n):
-            edge = "A-Za-z0-9_" if "-" in n else "A-Za-z0-9_-"
-            return rf"(?<![{edge}])" + re.escape(n) + rf"(?![{edge}])"
-        hit = sorted(n for n in names if re.search(word(n), text, re.I))
-        if hit:
-            errs.append(f"非公開のリポジトリの名前を書いている: {'、'.join(hit)}")
+    text = "\n".join(_field_texts(fields))
+    errs = _name_leaks(priv.get("repos") or [], text)
     nums = set(priv.get("numbers") or [])
     hit = sorted(ref_numbers(text) & nums)
     if hit:

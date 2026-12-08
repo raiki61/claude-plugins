@@ -189,6 +189,45 @@ def human_ask(entry, text):
     return None
 
 
+def _scan_user(s, o):
+    """人（または裏）の発言 1 行を s に数える。"""
+    source = transcript.prompt_source(o)
+    if source is not None:
+        s["sourced"] += 1
+    if source == "unknown":
+        s["unknown_sources"][o["promptSource"]] += 1
+    s["interactive"] = s["interactive"] or o.get("entrypoint") == "cli"
+    text = text_of(o)
+    ask = human_ask(o, text)
+    if ask is not None:
+        s["asks"].append(ask)
+    if s["first_prompt"] is None and text and not o.get("isMeta"):
+        s["first_prompt"] = ask or text
+
+
+def _scan_assistant(s, o):
+    """AI の返答 1 行の出力量・モデル・エラー・ツールの使用を s に数える。"""
+    msg = o.get("message") or {}
+    mid = msg.get("id") or f"line{len(s['out'])}"
+    usage = msg.get("usage") or {}
+    s["out"][mid] = max(s["out"].get(mid, 0), int(usage.get("output_tokens") or 0))
+    if msg.get("model"):
+        s["models"][mid] = msg["model"]
+    if o.get("isApiErrorMessage"):
+        s["errors"] += 1
+    for b in msg.get("content") or []:
+        if isinstance(b, dict) and b.get("type") == "tool_use":
+            _scan_tool_use(s, b)
+
+
+def _scan_tool_use(s, b):
+    """ツールの使用 1 件を数える。Bash は、コマンドの目印も数える。"""
+    s["tools"][b.get("name") or "?"] += 1
+    if b.get("name") == "Bash":
+        for key in transcript.landmarks((b.get("input") or {}).get("command")):
+            s["marks"][key] += 1
+
+
 def scan(path, start, end):
     """1 つの会話の記録から期間の中の分を数える。期間に 1 行もなければ None。記録を読めなければ OSError。"""
     s = {"id": path.stem, "cwd": None, "first": None, "last": None, "asks": [], "first_prompt": None,
@@ -210,34 +249,9 @@ def scan(path, start, end):
             s["last"] = t
             kind = o.get("type")
             if kind == "user":
-                source = transcript.prompt_source(o)
-                if source is not None:
-                    s["sourced"] += 1
-                if source == "unknown":
-                    s["unknown_sources"][o["promptSource"]] += 1
-                s["interactive"] = s["interactive"] or o.get("entrypoint") == "cli"
-                text = text_of(o)
-                ask = human_ask(o, text)
-                if ask is not None:
-                    s["asks"].append(ask)
-                if s["first_prompt"] is None and text and not o.get("isMeta"):
-                    s["first_prompt"] = ask or text
+                _scan_user(s, o)
             elif kind == "assistant":
-                msg = o.get("message") or {}
-                mid = msg.get("id") or f"line{len(s['out'])}"
-                usage = msg.get("usage") or {}
-                s["out"][mid] = max(s["out"].get(mid, 0), int(usage.get("output_tokens") or 0))
-                if msg.get("model"):
-                    s["models"][mid] = msg["model"]
-                if o.get("isApiErrorMessage"):
-                    s["errors"] += 1
-                for b in msg.get("content") or []:
-                    if not (isinstance(b, dict) and b.get("type") == "tool_use"):
-                        continue
-                    s["tools"][b.get("name") or "?"] += 1
-                    if b.get("name") == "Bash":
-                        for key in transcript.landmarks((b.get("input") or {}).get("command")):
-                            s["marks"][key] += 1
+                _scan_assistant(s, o)
     return s if s["first"] else None
 
 
