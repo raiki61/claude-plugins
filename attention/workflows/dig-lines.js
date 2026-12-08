@@ -40,6 +40,9 @@ const meansWords = means => [...new Set(means.flatMap(m => [
   ...(String(m ?? '').match(/[\p{Script=Han}\p{Script=Katakana}ー]{4,}/gu) ?? []),
 ]))]
 const str = v => (typeof v === 'string' ? v.trim() : '')
+const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]`
+  : (v && typeof v === 'object') ? `{${Object.keys(v).sort().map(k => `${canon(k)}:${canon(v[k])}`).join(',')}}`
+  : JSON.stringify(v ?? null).replace(/[\u0080-\uffff]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)
 const S = { type: 'string' }
 const B = { type: 'boolean' }
 const arr = items => ({ type: 'array', items })
@@ -48,10 +51,7 @@ const argsStop = (A, missing, sum) => missing.length ? { stopped: 'args', missin
   : A.sum !== sum() ? { stopped: 'sum', message: 'args.sum does not match the args (a value was changed or copied wrong). Pass the JSON steps-prep.py printed, unchanged.', want: sum(), got: A.sum ?? null }
   : null
 // ==== end of shared helpers ====
-// the sum steps-prep.py puts in args (the same canon as dig-world.js)
-const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]`
-  : (v && typeof v === 'object') ? `{${Object.keys(v).sort().map(k => `${canon(k)}:${canon(v[k])}`).join(',')}}`
-  : JSON.stringify(v ?? null).replace(/[\u0080-\uffff]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)
+// the sum steps-prep.py puts in args: fnv over canon (attention/prompts/helpers.js) of the args named here
 const SUM_KEYS = ['pr', 'head', 'base', 'diff', 'thread']
 const sumOf = a => fnv(canon(Object.fromEntries(SUM_KEYS.map(k => [k, a[k] ?? null]))))
 

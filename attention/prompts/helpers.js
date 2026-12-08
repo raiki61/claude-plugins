@@ -14,6 +14,8 @@
 // - meansWords: the words of the means, a word with a hyphen, an underscore, a digit, a slash, a dot or an inner capital
 //   (a name of the request's choice), or a run of four or more kanji or katakana
 // - str: a string trimmed, anything else as ''
+// - canon: the sorted-key JSON with every character above U+007F as \uXXXX (Python's json.dumps(sort_keys=True,
+//   ensure_ascii=True, separators=(',', ':'))); the sum steps-prep.py puts in args is fnv over it
 // - S, B, I, arr, obj and oneOf: the pieces of the JSON Schemas the stages answer in (obj makes every field required)
 // - argsStop: what a script returns, before any agent, when args lack a value (missing: the names) or args.sum does not
 //   match the args (sum: a function that computes it from the args, called only when nothing is missing); null when
@@ -53,6 +55,9 @@ const meansWords = means => [...new Set(means.flatMap(m => [
   ...(String(m ?? '').match(/[\p{Script=Han}\p{Script=Katakana}ー]{4,}/gu) ?? []),
 ]))]
 const str = v => (typeof v === 'string' ? v.trim() : '')
+const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]`
+  : (v && typeof v === 'object') ? `{${Object.keys(v).sort().map(k => `${canon(k)}:${canon(v[k])}`).join(',')}}`
+  : JSON.stringify(v ?? null).replace(/[\u0080-\uffff]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)
 const S = { type: 'string' }
 const B = { type: 'boolean' }
 const I = { type: 'integer' }

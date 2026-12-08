@@ -157,12 +157,6 @@ const cases = {
     // Windows では import() に絶対パスを渡すと落ちる（tests/my-turn-dig-dry.mjs と同じく file:// の URL にする）
     const gen = await import(pathToFileURL(path.join(ROOT, 'attention/scripts/gen-prompts.mjs')).href)
     for (const p of gen.check('dig-lines')) fails.push(`prompts: ${p}`)
-    // 小さな関数は dig-world.js と同じ文（dig-world.js は重い版と同じ文かを tests/dig-world-dry.mjs の texts で見る）
-    const world = read(path.join(ROOT, 'attention/workflows/dig-world.js'))
-    for (const n of ['CTRL', 'clean', 'fnv', 'meansWords', 'canon']) {
-      const a = defText(SRC, n), b = defText(world, n)
-      check(a && a === b, `${n} が dig-world.js の文と違う`)
-    }
     // 観点の文は重い版の目的の段（PURPOSE_PROMPT.md）と構造の段（W1_PROMPT.md）の文を写した物。写した文が残っている
     const heavy = n => read(path.join(ROOT, 'attention/prompts', n))
     const mine = n => read(path.join(ROOT, 'attention/prompts/lines', n))
