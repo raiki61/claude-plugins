@@ -11,10 +11,10 @@
 # 1 件でも止める線で足りる。落とした物: 関数の長さを行（50 行）で数えるのをやめ、文の数（PLR0915。pylint の既定）にした。
 # 受け持ちごとの数（--table）と基準の下げ忘れの検査も、基準が無いので持たない。
 # 試験のファイル: tests か test のフォルダの下・test_ で始まる・_test.py で終わる物（ruff.toml・.jscpd.json の同じ形の glob と揃える）。
-# jscpd の見ない所（.jscpd.json の ignore）: works/（標準の対象の外）、試験、写し（vendor/ の下と、scripts/shared-copies.py の
-# OUTSIDE_VENDOR に載る物。今は空。写しは正本と同じ中身なので、正本で 1 回だけ見る）、生成した attention/workflows/（生成の元の部品を見る）。
-# OUTSIDE_VENDOR に足したら、そのパスを .jscpd.json の ignore にも手で足す（足し忘れは重なりが赤になって分かる。消し忘れは、
-# 同じパスに写しでないファイルを置いたときだけ重なりを隠す）。ファイルの行数は写しも数える（中身が正本と同じなので答えは変わらない）。
+# jscpd の見ない所（.jscpd.json の ignore）: works/（標準の対象の外）、試験、写し（vendor/ の下。写しは正本と同じ中身なので、正本で
+# 1 回だけ見る）、生成した attention/workflows/（生成の元の部品を見る）。vendor/ の外に置いた写しは正本との重なりとして赤になり、
+# これが写しの置き場の決まり（docs/standards/shared-libraries.md の決まり 5）を守る唯一の検査（scripts/shared-copies.py は揃いだけを見る）。
+# ファイルの行数は写しも数える（中身が正本と同じなので答えは変わらない）。
 # ignorePattern は標準出力を UTF-8 にする 3 行の決まり文句（docs/standards/machine-readable-values.md の「直さないと決めた物」）。
 # 回す所: 軽い検査（scripts/light-check.sh。main へ入れるゲートと main への push の前のフック）と main に入った後の CI
 # （.github/workflows/test.yml の code-dirt の段）。線を超えた所は同じブランチで分けて線の内に収める。分けられない訳が有る
