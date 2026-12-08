@@ -589,13 +589,19 @@ def prune_unused():
     (again / pr.ORPHANED).unlink()   # 片付けが決めた後に Claude Code が同じ版を入れ直した
     assert pr.remove(again) is None and again.is_dir()
     assert pr.prune([("none", str(home / "nothing"))], False, procs, now) == []   # 置き場の無いアカウントは何も出さない
+    hidden = pathlib.Path(tempfile.mkdtemp())   # pid 1 と親の見えない /proc（hidepid・別の pid の名前空間）は信じない
+    for pid in ("self", str(os.getpid())):
+        (hidden / pid).mkdir()
+        (hidden / pid / "stat").write_text(f"{os.getpid()} (python3) S 1 " + " ".join(["0"] * 30), encoding="utf-8")
+    assert pr.read_procs(str(hidden)) is None
+    linked = pr.Procs({}, [f"/elsewhere/{pathlib.Path(*(plug / 'inst').parts[-6:])}/hooks/x.sh"])
+    assert linked.uses(plug / "inst") and not linked.uses(plug / "cur")   # 設定のフォルダより上が symlink を通った字でも使うと見る
 
     real = pr.read_procs()
-    if os.path.isdir("/proc/self"):   # Linux: 自分のプロセスの起動の時刻が読め、生きていると見る
+    if real is not None:   # Linux（pid 1 と親の見える /proc）: 自分のプロセスの起動の時刻が読め、生きていると見る
         assert real.starts[os.getpid()].isdigit() and real.alive(os.getpid(), real.starts[os.getpid()]), real.starts.get(os.getpid())
         assert not real.alive(os.getpid(), str(int(real.starts[os.getpid()]) + 1))
-    else:   # /proc の無い OS では消さずに 1 行出す（失敗に数えない）
-        assert real is None
+    else:   # /proc の無い OS（とほかのプロセスを隠す /proc）では消さずに 1 行出す（失敗に数えない）
         lines = pr.prune([("main", None)], False, None, now, home)
         assert len(lines) == 1 and lines[0]["skipped"] and not lines[0]["failed"], lines
     print("PRUNE_UNUSED_OK")

@@ -18,7 +18,11 @@ main に入れるたびに全部のプラグインの新しい版の置き場（
    裏の待ち受け・monitor、`--settings` に版の中のファイルを渡して起動した会話など）。
 同じプラグインの版のどれかが印を読めないときは、そのプラグインの版を 1 つも消さない（いま読んでいる版を決められないため）。
 
-プロセスは /proc で見るので、消すのは Linux だけ。/proc の無い OS では、消さずに 1 行出す（docs/standards/cross-os.md の決まり 5）。
+プロセスは /proc で見るので、消すのは Linux だけ。/proc の無い OS と、pid 1 か自分の親が見えない /proc（hidepid・別の pid の名前空間）では、
+消さずに 1 行出す（docs/standards/cross-os.md の決まり 5）。見るのは、このツールと同じ pid の名前空間で動く会話だけ。設定のフォルダを
+分け合ったコンテナの中の会話は見えないので、その形では使わない。
+前提: 会話は起動と /reload-plugins の時に、その時に入っている版を読んで印を付け、読み直していない会話の印が新しい版に付くことは無い
+（2026-12-08 にローカルの印の時刻と版の順で確かめた。文書には無い）。Claude Code のこの振る舞いが替わったら、2 の決め方を直す。
 消すときは、先に同じフォルダの中で名前を `.pruning-<版>-<pid>` に替えてから中身を消す（途中で落ちても、半分消えた版が版の名前で残らない）。
 前の回の残りの `.pruning-*` は、名前の pid が生きていなければ消す。
 
@@ -70,7 +74,9 @@ class Procs:
     def uses(self, path):
         """どれかのプロセスが、その場所を字の一部に持つか。後ろの字は見ない（フックの起動の行は `"<場所>"/hooks/…` のように
         引用符で切れる）。名前の頭が同じ別の版（1.0.1 と 1.0.10）も使うと見て残るが、残す向きなので壊れない。"""
-        return any(r in self.blob for r in {str(path), os.path.realpath(path)})
+        # 設定のフォルダより上が symlink を通った字でも見つかるよう、設定のフォルダの名前から下（<設定のフォルダ>/plugins/cache/…/<版>）も探す
+        tail = os.path.join(*pathlib.Path(path).parts[-6:])
+        return any(r in self.blob for r in {str(path), os.path.abspath(path), os.path.realpath(path), tail})
 
 
 def links(base, names):
@@ -115,6 +121,10 @@ def read_procs(proc="/proc"):
         if got:
             starts[int(name)] = got[0]
             refs += got[1]
+    # ほかの人のプロセスを隠す /proc（hidepid）や別の pid の名前空間の中では、生きている会話が居ないように見え、使用中の版を消してしまう。
+    # pid 1 と自分の親が見えなければ、プロセスの一覧を信じずに飛ばす
+    if not {1, os.getppid()} <= starts.keys():
+        return None
     return Procs(starts, [r for r in refs if r])
 
 
@@ -240,6 +250,8 @@ def prune_plugin(name, plugin, procs, dry, now_ms):
     for v in doomed + rest:
         try:
             size = size_of(v) if dry else drop(v, v in rest)
+        except FileNotFoundError:  # noqa: S112 同じ時に回ったほかの片付けが先に消した（消したい結果と同じなので失敗に数えない）
+            continue
         except OSError as e:
             bad.append(line(name, f"{name}: {v} を消せなかった（{e}）", True))
             continue
@@ -252,12 +264,16 @@ def prune_account(name, root, procs, dry, now_ms):
     if not root.is_dir():
         return []
     freed, gone, kept, out = 0, 0, {}, []
-    for market in sorted(p for p in root.iterdir() if p.is_dir() and not p.is_symlink()):
-        for plugin in sorted(p for p in market.iterdir() if p.is_dir() and not p.is_symlink()):
-            n, size, why, bad = prune_plugin(name, plugin, procs, dry, now_ms)
-            gone, freed, out = gone + n, freed + size, out + bad
-            for r in why:
-                kept[r] = kept.get(r, 0) + 1
+    try:
+        plugins = [q for m in sorted(p for p in root.iterdir() if p.is_dir() and not p.is_symlink())
+                   for q in sorted(p for p in m.iterdir() if p.is_dir() and not p.is_symlink())]
+    except OSError as e:
+        return [line(name, f"{name}: プラグインの置き場 {root} を読めなかった（{e}）", True)]
+    for plugin in plugins:
+        n, size, why, bad = prune_plugin(name, plugin, procs, dry, now_ms)
+        gone, freed, out = gone + n, freed + size, out + bad
+        for r in why:
+            kept[r] = kept.get(r, 0) + 1
     detail = "・".join(f"{KEEP_REASONS[k]} {n}" for k, n in kept.items())
     verb = "消す（空打ちなので消していない）" if dry else "消した"
     text = (f"{name}: 使われていない古い版を {gone} 個{verb}（{freed / 1e6:.0f} MB）。"
@@ -268,10 +284,14 @@ def prune_account(name, root, procs, dry, now_ms):
 def prune(accounts, dry, procs=None, now_ms=None, home=None):
     """配る先のアカウント [(名前, 設定のフォルダか None)] ごとに、使われていない古い版を消し、行の並びを返す。
     procs を渡さなければ /proc を読む（試験は偽物を渡す）。"""
-    procs = procs or read_procs()
+    try:
+        procs = procs or read_procs()
+    except OSError as e:
+        return [line(None, f"古い版の片付け: プロセスの一覧 /proc を読めなかった（{e}）", True)]
     if procs is None:
-        return [dict(line(None, "古い版の片付け: 飛ばした（会話が使っている版をプロセスの一覧 /proc で確かめるので Linux だけ。"
-                           "この OS では Claude Code が印から 14 日で消す）"), skipped=True)]
+        return [dict(line(None, "古い版の片付け: 飛ばした（会話が使っている版をプロセスの一覧 /proc で確かめるので Linux だけで、"
+                           "ほかの人のプロセスを隠す /proc でも確かめられない。"
+                           "ここでは Claude Code が印から 14 日で消す）"), skipped=True)]
     now_ms = int(time.time() * 1000) if now_ms is None else now_ms
     out = []
     for name, config_dir in accounts:
