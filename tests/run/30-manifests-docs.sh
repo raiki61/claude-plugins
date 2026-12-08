@@ -116,7 +116,7 @@ assert _unlisted({root/"a", root/"b"}, {root/"a"}, set()) == ["b"] and _unlisted
 _found = {p2.parent.parent.resolve() for p2 in root.glob("*/.claude-plugin/plugin.json")}
 _miss = _unlisted(_found, set(_dist.values()), _UNLISTED_OK)
 assert not _miss, (f"plugin.json を持つのに marketplace.json の plugins に無いフォルダ: {_miss}（配るなら一覧に足す。"
-                   f"わざと配らないなら tests/run.sh の _UNLISTED_OK に名前と訳を書く）")
+                   f"わざと配らないなら tests/run/30-manifests-docs.sh の _UNLISTED_OK に名前と訳を書く）")
 assert not (_UNLISTED_OK - {f.name for f in _found}), f"_UNLISTED_OK に、plugin.json を持つフォルダでない名前が在る: {sorted(_UNLISTED_OK - {f.name for f in _found})}"
 for sub in sorted({*_dist.values(), *_found}):
     _pj = (sub/".claude-plugin/plugin.json").relative_to(root.resolve()).as_posix()

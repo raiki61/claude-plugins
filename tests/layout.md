@@ -48,7 +48,7 @@
 
 ## 今の形に分けた理由
 
-- `tests/run.sh` は移す前に 7645 行（今は約 6000 行）で、そのうち約 1640 行は gates の手元の文書・ブランチのゲート・結果報告の送りの検査 13 本を Python の heredoc（シェルの `<<EOF` 形式で、`run.sh` の中に Python のコードを文字列として埋める書き方）で埋めた物だった。heredoc の中は shellcheck も Python の静的検査（pyflakes など）も通らず、エディタも Python として読まない。`tests/coldread-<名前>-case.py` に移した（`expect_output` の期待の字・説明・`scope`・渡す引数は変えず、標準入力も heredoc の頃と同じく空にした〔`</dev/null`〕）。
+- `tests/run.sh` は heredoc の検査を移す前に 7645 行（移した後は 6070 行で、その後 tests/run/ の部品に分けた）で、そのうち約 1640 行は gates の手元の文書・ブランチのゲート・結果報告の送りの検査 13 本を Python の heredoc（シェルの `<<EOF` 形式で、`run.sh` の中に Python のコードを文字列として埋める書き方）で埋めた物だった。heredoc の中は shellcheck も Python の静的検査（pyflakes など）も通らず、エディタも Python として読まない。`tests/coldread-<名前>-case.py` に移した（`expect_output` の期待の字・説明・`scope`・渡す引数は変えず、標準入力も heredoc の頃と同じく空にした〔`</dev/null`〕）。
 - 移した 13 本は `.py` になったので、`value-rules.py` の決まり 3（日本語の定数で比べる所）の数に入るようになった。基準（`value-rules-baseline.json`）に足したのは、heredoc の中では数えられず、`.py` になって初めて数えられた分（移す前と同じ比べで、移すときに比べる式を新しく書き足してはいない）。つまり基準の数は増えたが、日本語の定数で比べる所そのものは増えていない。
 - `tests/run.sh` とその部品に残る heredoc（attention・works-dispatch などのセクション）は、そのセクションを直すときに同じ形で移す。
 - `tests/run.sh` は heredoc を移した後も 6070 行で、試験のファイルを 1000 行以下にする決まり（決まり 6）に残った最後の 1 本だった。2026-12-08 に、頭の共通の部分と最後の集計を `tests/run.sh` に残し、検査の本体を `tests/run/` の 9 本の部品に分けた（タスク a967e5）。行は 1 行も変えずに並びのまま移し、足したのは部品の頭と見出し、部品を読む所と RUN_PARTS_OK の検査、本文を読むツールの直しだけ。

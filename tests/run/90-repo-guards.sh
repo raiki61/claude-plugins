@@ -265,7 +265,7 @@ for name, (out, rc, want) in cases.items():
         assert any(want in s for s in stop), (name, want, stop)
 assert lc.known_red("# 注\n\n甲\n  # 注\n乙\n") == ["甲", "乙"]
 # tests/run.sh は検査の本体を tests/run/ の部品に分けて source する（tests/layout.md）ので、部品まで読む（検査の名前と scope の宣言は部品に在る）
-run = "".join(p.read_text(encoding="utf-8") for p in [root / "tests/run.sh", *sorted((root / "tests/run").glob("*.sh"))])
+run = "\n".join(p.read_text(encoding="utf-8") for p in [root / "tests/run.sh", *sorted((root / "tests/run").glob("*.sh"))])
 listed = lc.known_red((root / "tests/land-known-red.txt").read_text(encoding="utf-8"))
 gone = [n for n in listed if '"%s"' % n not in run]
 assert not gone, "一覧の名前が tests/run.sh の検査の名前に無い（改名したら一覧も直す）: %s" % gone
