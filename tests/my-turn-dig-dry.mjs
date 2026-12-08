@@ -62,7 +62,7 @@ const baseArgs = (extra = {}) => ({
   blindJudge: 'convergence-loops:blind-judge',
   ...extra,
 })
-const ROLE_KEYS = ['Purpose', 'W1', 'W2', 'W3', 'W4', 'W6', 'Redig', 'W7', 'W8', 'Lines', 'W9', 'W10answers', 'W10fixes', 'Quotes']
+const ROLE_KEYS = ['Purpose', 'W1', 'W2', 'W3', 'W4', 'W6', 'Redig', 'W7', 'W8', 'Lines', 'W9', 'W10answers', 'W10fixes', 'Remove', 'Quotes']
 const ROLES = Object.fromEntries(ROLE_KEYS.map(k => [k, `my-turn-${k}`]))
 
 const nodeId = p => (p.match(/## Your node (N\d+)/) ?? [])[1]
@@ -156,6 +156,9 @@ function responder(over = {}) {
         ...(label.endsWith(' trace') ? { problem: true, scenario: 'input a, then wrong b', cost: '' } : {}),
         ...(label.endsWith(' cost') ? { problem: true, scenario: '', cost: 'two files to keep in step' } : {}),
         ...(/^W10 G\d+$/.test(label) ? { members: [] } : {}) }
+      case 'Remove': return { removable: [{ what: 'the checker', kind: 'file', at: 'a.py:1', why: 'D1 one store makes it unnecessary', lines: 10,
+        moots: [...prompt.matchAll(/^- (L\d+) \[/gm)].map(m => m[1]).slice(0, 1).concat('L999').join(',') }],
+        patches: [], growthDirection: 'grows', growthLines: 5, growthMechanisms: 1, growthWhy: 'L1 adds a check' }
       case 'Quotes': return quotesOk(call)
     }
     throw new Error(`unknown label ${label}`)
@@ -211,6 +214,11 @@ async function caseFixed() {
   check(of(calls, 'W10').filter(c => /^W10 S\d+$/.test(c.label)).length === 14, 'fixed: 臭いの答えの反証が 14 体でない')
   check(of(calls, 'Lines').length === 1 && out.ledger.every(it => it.route === 'report') && out.linesReturned, 'fixed: 線引きの段の返りが台帳に載らない')
   check(calls.some(c => c.label === 'W10 F1'), 'fixed: 直しの案の反証が立たない')
+  // 最後の消す目: 1 体が W2 の小さい解き方と台帳の件を受け、候補が要らなくする件に mootIf が付き、見せていない id は数えて外す
+  const rm = of(calls, 'Remove')
+  check(rm.length === 1 && rm[0].prompt.includes('- D1: one store') && rm[0].prompt.includes('- F1: F |')
+    && out.removal.removable[0]?.id === 'R1' && out.removal.growth?.direction === 'grows' && out.counts.repairs.removal.unknown.includes('L999')
+    && out.ledger.filter(it => it.mootIf.includes('R1')).length === 1, `fixed: 最後の消す目の入力か記録が違う ${JSON.stringify(out.removal)}`)
   check(out.nodes.every(n => n.status !== 'pending'), 'fixed: 記録に掘り終えていないノードが残る')
   // 写しの照合: 1 体が prep の --quotes を打ち、根拠を 1 件ずつ印付きの行の base64 の語で渡す。全部の段が読むだけの決まりを持つ
   const qp = of(calls, 'Quotes')
@@ -931,6 +939,7 @@ async function caseGrow() {
   const last = out.gapRounds.at(-1)
   check(last?.gaps.length && last.gaps.every(g => g.outcome === 'cut') && out.counts.notSeen.gapsAfterCap.length === 2, 'grow: 上限の後の W8 の抜けが未確認で返らない')
   check(out.version === 3 && out.nodes.length > 0, 'grow: 記録が返らない')
+  check(of(calls, 'Remove').length === 1 && out.removal.returned, 'grow: ノードの上限に当たった回で最後の消す目が回らない')
 }
 
 // ---- 3. 違う親が同じ問いを返す ----

@@ -20,6 +20,6 @@ Kind of system: {{kind}}
 If you cannot say anything beyond statements that would fit any system, set notFound to true and say so in general.
 
 Then design from zero. Purpose: {{purpose}}
-First doubt whether the question holds: is something to be built at all for this purpose? Set questionStands and say why in whyQuestion. If it holds, list in design the elements you would build from this purpose alone (D1, D2, ... in id), each with what it adds and what it removes or makes unnecessary. If it does not hold, leave design empty.{{#if noTools}}
+First doubt whether the question holds: is something to be built at all for this purpose? Set questionStands and say why in whyQuestion. If it holds, list in design the fewest elements that meet this purpose alone (the smallest solution: nothing built for later, no option, check or test nobody asked for; D1, D2, ... in id), each with what it adds and what it removes or makes unnecessary. If it does not hold, leave design empty.{{#if noTools}}
 
 Do not use any tool. Think only from what is given here.{{/if}}
