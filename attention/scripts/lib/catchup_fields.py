@@ -123,7 +123,7 @@ def _terms_errors(terms):
         at = f"terms[{i}]"
         errs += catchup_figure.keys(t, at, ("term", "means")) + catchup_figure.label(t.get("term"), f"{at}.term", cap=30)
         errs += catchup_figure.label(t.get("means"), f"{at}.means", cap=160)
-        if isinstance(t.get("term"), str):  # 文字列でない term は _label が既に指す（並びや辞書は set に入れられず TypeError になる）
+        if isinstance(t.get("term"), str):  # 文字列でない term は catchup_figure.label が既に指す（並びや辞書は set に入れられず TypeError になる）
             if t["term"] in seen:
                 errs.append(f"{at}.term {t['term']} が重なっている")
             seen.add(t["term"])

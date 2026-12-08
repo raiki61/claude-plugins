@@ -94,7 +94,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ## 分けた物
 
-### /catchup の HTML の部品（`scripts/lib/catchup_html.py`、1494 行を 5 本に）
+### /catchup の HTML の部品（`scripts/lib/catchup_html.py`、1494 行を 5 本に。後で catchup_fields から catchup_figure を分けて 6 本）
 
 変わる訳の違う 4 つの物が 1 本に在った。分けた後の向き（下が上を読む）:
 
@@ -104,7 +104,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - `catchup_figure.py`（2026-12-08、タスク 710a18 で `catchup_fields.py` の 568 行から分けた）: 図（figure）の形ごとの検査と、フィールドの検査も使う文字・知らないフィールド・色・前後の印・コードの指し先の検査（`label`・`keys`・`tone`・`phase`・`code_errors`。`catchup_code` で指した先の在るかを見る）。図の形を足すときはここだけを直す。長い 2 本は段に分けた: `catchup_fields.validate_fields`（79 行）は 1 つの文字・事実の並び・文字列の並び・図の並びの検査（`_text`・`_facts`・`_str_list`・`_figures_errors`）に、`_graph_errors`（60 行）は箱 1 つと線 1 本の検査（`_graph_node_errors`・`_graph_edge_errors`）に。
 - `vscode_view.py`: 描いたページを VS Code で開く所と、`/catchup setup` の VS Code の側（CLI・窓・拡張・Machine の設定）。VS Code と拡張の版が変わるときに直す。/reflect と /milestone-map も使う。
 - `vscode_opener.py`（2026-12-08、タスク e126e7 で足した）: フォーカスを取らずに開く拡張（`attention/vscode-opener/` の `package.json` と `extension.js`）との受け渡し（`~/.cache/attention/opener/` の下の動いている印・頼み・返事）と、拡張の vsix を作る所。拡張との受け渡しの形を変えるときは、`extension.js` と同じ commit で直す。
-- `catchup_html.py`: ページを書く・index を組み直す・`setup` の入口・見本のページ。上の 4 本の公開の名前を出し直す。`setup` は VS Code の側の 4 つの段（`vscode_view` の `check_windows`・`no_server`・`ensure_extension`・`ensure_settings`）と見本を描く段に分けた。
+- `catchup_html.py`: ページを書く・index を組み直す・`setup` の入口・見本のページ。上の部品（vscode_opener を除く 5 本）の公開の名前を出し直す。`setup` は VS Code の側の 4 つの段（`vscode_view` の `check_windows`・`no_server`・`ensure_extension`・`ensure_settings`）と見本を描く段に分けた。
 
 ### /whose-turn の報告（`scripts/whose-turn.py` の `report` 341 行・`pr_facts` 121 行）
 
