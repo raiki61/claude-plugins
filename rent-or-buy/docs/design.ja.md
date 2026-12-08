@@ -263,7 +263,8 @@ rent-or-buy/
   .claude-plugin/plugin.json
   README.md
   docs/design.md, docs/design.ja.md   この文書と訳
-  bin/rent-or-buy             コマンド（5）
+  bin/rent-or-buy             コマンド（5）。sh と Python の両方が読む 1 本
+  bin/vendor/pick-python.sh   libs/pick-python/pick-python.sh の写し（コマンドの Python の選び方。ここでは直さない）
   rent_or_buy/                アルゴリズム（3）
     __init__.py               公開する名前: decide, InputError, register, append_record, read_records, check_outcome, check_key
     core.py                   decide、強制の上限、延期、問い合わせ口

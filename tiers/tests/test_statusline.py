@@ -299,6 +299,18 @@ class Shell(Base):
             return False
         return top, started
 
+    def launcher_with_no_python_3_11(self):
+        # starter の偽物に代えて本物の bin/ を丸ごと写す（入口は同じ置き場の vendor/ を読むので、配る形と同じに並べる）。
+        # PATH の先頭には、版の確かめ（3.11 以上か）に必ず落ちる Python を名前の数だけ置く。(写した先, statusline.sh に渡す環境)
+        top, _ = self.starter()
+        shutil.copytree(sl.ROOT / "bin", top / "bin", dirs_exist_ok=True)
+        old = self.home / "oldpy"
+        old.mkdir()
+        for name in ["python3", "python", "py"] + [f"python3.{n}" for n in range(11, 21)]:
+            (old / name).write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            (old / name).chmod(0o755)
+        return top, {**self.sh_env, "PATH": f"{old}{os.pathsep}{os.environ['PATH']}"}
+
     @unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "jq と bash が要る")
     def test_the_statusline_starts_refresh_only_when_it_would_change_something(self):
         top, started = self.starter()
@@ -339,15 +351,8 @@ class Shell(Base):
     def test_a_launcher_that_finds_no_python_3_11_still_leaves_the_failed_stamp(self):
         # PATH の python3 が 3.10 までだと、入口（bin/tiers-statusline）は Python を読み込む前に非ゼロで終わるので、refresh の
         # 失敗の印の書き込みまで行かない。statusline.sh の側で印を書かないと、30 秒ごとに入口を起動し直す
-        top, _ = self.starter()
-        shutil.copy(sl.ROOT / "bin" / "tiers-statusline", top / "bin" / "tiers-statusline")
-        old = self.home / "oldpy"
-        old.mkdir()
-        for name in ["python3", "python", "py"] + [f"python3.{n}" for n in range(11, 21)]:
-            (old / name).write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")   # 版の確かめ（3.11 以上か）に必ず落ちる Python
-            (old / name).chmod(0o755)
+        top, env = self.launcher_with_no_python_3_11()
         self.put(self.remote, BASE)
-        env = {**self.sh_env, "PATH": f"{old}{os.pathsep}{os.environ['PATH']}"}
         stamp = self.over.with_name(self.over.name + ".tiers-failed")
         subprocess.run(["bash", str(top / "statusline" / "statusline.sh")], input='{"model": {"display_name": "Opus"}}',
                        env=env, capture_output=True, text=True, encoding="utf-8", check=True)
@@ -362,19 +367,12 @@ class Shell(Base):
     def test_a_launcher_that_finds_no_python_3_11_ages_our_override_instead_of_stamping(self):
         # tiers の作った上書きが配られたルールより古いまま入口が落ちると、Python の refresh の失敗と同じに上書きの時刻を進めないと、
         # 30 秒ごとに入口を起動し直してエラーの記録に書き足し続ける
-        top, _ = self.starter()
-        shutil.copy(sl.ROOT / "bin" / "tiers-statusline", top / "bin" / "tiers-statusline")
-        old = self.home / "oldpy"
-        old.mkdir()
-        for name in ["python3", "python", "py"] + [f"python3.{n}" for n in range(11, 21)]:
-            (old / name).write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-            (old / name).chmod(0o755)
+        top, env = self.launcher_with_no_python_3_11()
         self.put(self.remote, BASE)
         os.utime(self.remote, (1000, 1000))
         os.utime(top / "statusline" / "claude-rule.toml", (1, 1))
         self.put(self.over, sl.MARK + "\n" + BASE)
         os.utime(self.over, (500, 500))
-        env = {**self.sh_env, "PATH": f"{old}{os.pathsep}{os.environ['PATH']}"}
         subprocess.run(["bash", str(top / "statusline" / "statusline.sh")], input='{"model": {"display_name": "Opus"}}',
                        env=env, capture_output=True, text=True, encoding="utf-8", check=True)
         for _ in range(50):   # 裏で起動するので、少し待つ
