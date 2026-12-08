@@ -34,7 +34,8 @@ sys.dont_write_bytecode = True
 # `sys.path[0]` に頼らない(coldread-gate.py が claude_auth を読むのと同じ)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gate_shell  # noqa: E402
-from waitgate_text import executed_text, read_both_ways  # noqa: E402
+from waitgate_flags import read_both_ways  # noqa: E402
+from waitgate_text import executed_text  # noqa: E402
 
 # コマンドの頭(行頭・区切りの記号・括弧・do/then/else/if/elif/coproc/time〔-p〕の後)に在るループの語
 # 区切りの後は空白とタブだけを飛ばす(改行は区切りの側で読む)。\s* にすると、空の行が続く所で改行ごとに残りの改行の全部を

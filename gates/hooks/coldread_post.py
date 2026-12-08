@@ -1,166 +1,32 @@
-"""coldread-gate.py の部品: 投稿のゲートの本体(main)。読み手を飛ばす印・回ごとの記録・止めるか通すかの決め方。"""
-import hashlib
+"""coldread-gate.py の部品: 投稿のゲートの本体(main)。1 本の Bash のコマンドの検査の段と、止めるか通すかの決め方(_Post)。
+書き手に返す文と逃げ道の印は coldread_postnotes、書き直しの回の記録と読む本文の選びは coldread_postround。"""
 import json
 import os
-import re
 import sys
-import time
 
-from coldread_common import _lost, DENY_LOG, DENY_STREAK_WINDOW, MAX_LEN, MISS_LOG, SKIP_LOG, STATE_DIR, STUCK_LOG
+from coldread_common import _lost, DENY_LOG, MAX_LEN, MISS_LOG, SKIP_LOG, STUCK_LOG
 from coldread_lex import SEND_WORD_RE
 from coldread_normalize import prepare
-from coldread_shell import simple_commands, tokenize
-from coldread_dispatch import owner_view, sent_digests
+from coldread_dispatch import sent_digests
 from coldread_classify import DISPATCH_SUB
-from coldread_heads import command_start, FIND_OPEN_WHY
+from coldread_heads import FIND_OPEN_WHY
 from coldread_screen import new_item_screen, NEW_ITEM_SUBS, replaces_body, screen_for
 from coldread_body import Analysis, analyze
 from coldread_bodyenv import SHARED_ENV
-from coldread_log import deny_streak, GATE_VERSION, log_line, same_post
+from coldread_log import deny_streak, GATE_VERSION, log_line
 from coldread_verdict import (
-    allow, carried_only, CARRY_ONLY_ROUND, clip_sections, COLD_KINDS, demote, deny, finding_lines, followup_prompt,
-    KINDS, MISQUOTED_NOTE, model_notices, NEW_SCREEN_ITEMS, passed, quoted_in, reader_prompt, reader_schema,
-    ReaderAuth, ReaderShape, SCREEN_ITEMS, sort_findings, STOP_KINDS, UNSURE_NOTE,
+    allow, carried_only, CARRY_ONLY_ROUND, clip_sections, COLD_KINDS, demote, deny, finding_lines, followup_prompt, KINDS,
+    MISQUOTED_NOTE, model_notices, passed, quoted_in, reader_prompt, reader_schema, ReaderAuth, ReaderShape, sort_findings,
+    STOP_KINDS, UNSURE_NOTE,
 )
 from coldread_reader import READER_SOURCE, reader_source, run_reader
-from coldread_doc_state import _remember, _write_findings, DOC_FINDINGS
+from coldread_doc_state import _remember
 from coldread_doc_record import docs_snapshot
-
-
-def spill(session, title, full, dropped):
-    """clip_sections で落とした分の在り処の 1 行。全文 full を findings のファイルに書き、その場所を指す。書けなければ、
-    書けなかった訳を言う。落とした物が無ければ空文字。"""
-    if not dropped:
-        return ""
-    try:
-        return "ほか %d 件は省いた。全文は %s 。" % (dropped, _write_findings(session, title + "\n\n" + full))
-    except Exception as exc:   # OSError に狭めない。ここで落ちると止める投稿がフックの例外で通る
-        _lost("省いた指摘の全文を書けない(%s)" % DOC_FINDINGS, exc)
-        return "ほか %d 件は省いた(全文をファイルに書けなかった: %s)。" % (dropped, type(exc).__name__)
-
-
-SKIP_TOKEN = "COLDREAD_SKIP=1"
-# 生の文字列の先頭に置かれた逃げ道。解析できないコマンドでも読めるので先に見る。
-SKIP_PREFIX_RE = re.compile(r"\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*" + SKIP_TOKEN + r"(?=\s|$)")
-
-
-def wants_skip(command, prepared=None):
-    """逃げ道(COLDREAD_SKIP=1)が書き手の前置として置かれているか。本文に文字列が入っているだけでは数えない。
-
-    **逃げ道はもう効かない**(持ち主の判断 2026-10-16: エージェントに使わせない)。これは、書いた事実を
-    記録に残し、止めた理由に「効かない」と添えるためだけに読む。前は逃げ道が 22 回、本文ファイルの書き直しを
-    避けて未検査のまま出す口になっていた。持ち主が自分で出すときは、Claude Code の ! か自分の端末で打つ。
-    """
-    if SKIP_PREFIX_RE.match(command):
-        return True
-    tokens = tokenize((prepared or prepare(command))[0], words=False)   # 置換の中の前置も見る
-    if tokens is None:
-        return False
-    # 読み飛ばす範囲は gh_calls と同じ command_start(予約語は simple_commands が先に落とす)。
-    # 前置が途切れたら、そこから先は引数か本文
-    return any(SKIP_TOKEN in cmd[:command_start(cmd)] for cmd in simple_commands(tokens))
-
-
-# 止めたときに書き手が取れる手。逃げ道を案内しない——自分で検査を外せる口は、往復を避けて未検査のまま出す口になった
-OWNER_NOTE = (
-    "直せない・検査できないと判断したら、書き直しを重ねず、本文の場所と止めた理由を持ち主に渡して止まる"
-    "(出すかどうかは持ち主が決め、出すなら持ち主が Claude Code の ! か自分の端末で打つ)。"
+from coldread_postnotes import (
+    _findings_head, _howto, OWNER_NOTE, SCOPE_NOTE, SKIP_PREFIX_RE, SKIP_REFUSED_NOTE, spill, STREAK_CARRY_NOTE, STUCK_MARK,
+    _View, wants_skip,
 )
-SKIP_REFUSED_NOTE = "COLDREAD_SKIP=1 はもう効かない(付けても検査は外れない)。"
-# 通過・差し戻しのどちらでも保証範囲を言う。無言で通すと、摩擦を越えた事実が
-# 「審査に合格した」と読まれ、権限・名義の検査の代わりにされる(実例あり)。
-SCOPE_NOTE = (
-    "この検査が見るのは通じやすさのみ——出してよい投稿か・名義・宛先は検査していない"
-    "(宛先の許可制は同梱の destgate)。"
-)
-
-# 往復の上限は置かず、持ち主に通させもしない(持ち主 2026-10-17「上限はいらないわ」「人からパスを売ってもらう運用はやめて」)。
-# ゲートが自分で収まる: 2 回目の読み手は前の回の指摘と直しを見て、解けていない物と直しが持ち込んだ物だけで止め(FOLLOWUP_OPEN)、
-# CARRY_ONLY_ROUND 回目からは前の回から残った物だけで止める(FOLLOWUP_CARRY・carried_only)。止める物は回を追って減る。
-# 持ち主の決め「ある程度出たと判断したら進む形にしよう」(2026-10-17)。前は持ち主が「coldread-pass <番号>」を打って通す口を
-# 置いたが、持ち主が会話で「通していい」と言っても機械が受け取れず、書き手が止まった(works-factory の PR #677、5 回)。
-# 同じ投稿がこの回数続けて止まったら、収まらない合図として stuck.log に残す(ゲートの側を直す材料)。3 にしたのは、denies.log
-# (2026-09〜10 の 4 profile)の連続の分布から: 1 回止まった後の次で通ったのは 301 本中 178 本、2 回止まった後の次で
-# 通ったのは 94 本中 49 本、3 回止まった後の次で通ったのは 33 本中 2 本だった(前の回を知らない読み手のときの数)。
-STUCK_MARK = 3
-# 同じ投稿が続けて止まり、次の回が CARRY_ONLY_ROUND 回目以降になるときに deny 理由の先頭に添える知らせ。
-# 埋めるのは 続けて止まった数・本文の字数の書き直し(無ければ空)・CARRY_ONLY_ROUND。tests/run.sh の
-# 「続けて止まった知らせは、この先は前の回から残った物だけで止まると言う」が】より後ろを引いて照合する
-STREAK_CARRY_NOTE = ("【同じ投稿が %d 回続けて止まった%s】%d 回目の検査からは、前の回から残った詰まり・なぞりだけが投稿を止め、"
-                     "止める数は直すたびに減る(新しく気づいた物は止めずに疑問として返る)。挙がった所だけを直して打ち直す。")
-FP_SIZE = 16       # 本文の指紋(MinHash)の数。log に本文を写さずに「同じ投稿の書き直しか」を比べるため
-_FP_SALTS = [int(hashlib.sha256(b"coldread-fp-%d" % i).hexdigest()[:16], 16) for i in range(FP_SIZE)]
-_MASK64 = (1 << 64) - 1
-
-
-def fingerprint(text):
-    """本文の指紋(5 字の断片の MinHash を 16 個、16 進 64 字)。本文を復元できない形で、書き直しの近さだけを比べる。"""
-    t = re.sub(r"\s+", " ", text.strip())
-    shingles = {t[i:i + 5] for i in range(max(1, len(t) - 4))}
-    hs = [int.from_bytes(hashlib.blake2b(s.encode("utf-8"), digest_size=8).digest(), "big") for s in shingles]
-    mins = (min((((h ^ salt) * 0x9E3779B97F4A7C15) & _MASK64) for h in hs) >> 48 for salt in _FP_SALTS)
-    return "".join("%04x" % m for m in mins)
-
-
-# 書き直しの回の記録。前の回の本文と指摘を、書き手(session)と投稿先の組ごとに 1 つ持つ(2 回目からの読み手に渡すため)。
-# 本文を持つので log には書かず、組ごとの小さなファイルにして、通ったら消し、DENY_STREAK_WINDOW を過ぎた物は書くときに消す。
-ROUND_DIR = os.path.join(STATE_DIR, "rounds")
-# 前の回の記録を引き継ぐ本文の近さ(指紋 16 個中の一致数。推定の Jaccard ≥ 0.5)。続けて止まった数(FP_SAME)より厳しくする——
-# 引き継ぐと書き換えていない所の新しい気づきで止めなくなるので、同じ宛先への別の投稿(見出しだけ共通の PR の型など)を
-# 書き直しと取り違えると、別の投稿の検査が甘くなる。半分を超えて書き換えた本文は、1 回目として全体を読む
-ROUND_SAME = 8
-
-
-def _pair_key(session, target):
-    return hashlib.sha256(("%s\0%s" % (session, target)).encode("utf-8")).hexdigest()
-
-
-def _round_path(session, target):
-    return os.path.join(ROUND_DIR, _pair_key(session, target)[:32] + ".json")
-
-
-def load_round(session, target, fp):
-    """同じ投稿の前の回の記録({round, body, found, fp, t, v})。無い・古い・別の版の・本文が似ていない(別の投稿)なら None。"""
-    try:
-        with open(_round_path(session, target), encoding="utf-8") as f:
-            prev = json.load(f)
-    except (OSError, ValueError):
-        return None
-    if not (isinstance(prev, dict) and isinstance(prev.get("t"), (int, float)) and isinstance(prev.get("body"), str)
-            and isinstance(prev.get("found"), dict) and isinstance(prev.get("round"), int)):
-        return None   # 壊れた記録は無いものとして、1 回目の読み方に戻る
-    if (time.time() - prev["t"] > DENY_STREAK_WINDOW or prev.get("v") != GATE_VERSION
-            or not same_post(fp, prev.get("fp"), ROUND_SAME)):
-        return None   # 別の版の回は続けて止まった数にも足さない(deny_streak)ので、ここでも 1 回目から読み直す
-    return prev
-
-
-def save_round(session, target, fp, body, found, round_no):
-    try:
-        os.makedirs(ROUND_DIR, exist_ok=True)
-        now = time.time()
-        for name in os.listdir(ROUND_DIR):
-            path = os.path.join(ROUND_DIR, name)
-            try:
-                if now - os.path.getmtime(path) > DENY_STREAK_WINDOW:
-                    os.remove(path)
-            except OSError:
-                pass   # 消せない古い記録が 1 つ在っても、この回の記録は書く
-        fd = os.open(_round_path(session, target), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # 本文を持つので本人だけが読める
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"round": round_no, "t": now, "v": GATE_VERSION, "fp": fp, "body": body, "found": found}, f,
-                      ensure_ascii=False)
-    except OSError as exc:
-        _lost("回の記録を書けない", exc)   # 記録できなくても検査は続く(次の回が 1 回目の読み方に戻るだけ)
-
-
-def drop_round(session, target):
-    try:
-        os.remove(_round_path(session, target))
-    except FileNotFoundError:
-        pass   # 回の記録の無い(1 回目で通った)投稿
-    except OSError as exc:
-        _lost("回の記録を消せない", exc)
+from coldread_postround import drop_round, load_round, _Picked, save_round
 
 
 def main() -> None:
@@ -488,96 +354,3 @@ class _Post:
                   + "\n\n" + _howto(view, prev) + "詳細は skill『coldread』。\n" + SCOPE_NOTE
                   + ("\n" + view.screen_note if view.screen_note else ""),
                   len(picked.body), picked.fp, round_no)
-
-
-class _Picked:
-    """読み手に読ませる本文の選び。結果報告(peers)は AI の会話どうしの文なので、持ち主に向けた問いだけを長さにかかわらず
-    文脈ゼロで読む(owner_view)。送った要約は、読み手を走らせたかにかかわらず通すときに覚える(sent。送った後に直せない指摘を
-    出さない。タスク 5bb988)。"""
-
-    def __init__(self, analysis):
-        self.analysis = analysis
-        self.peers = [b for b in analysis.candidates if self._peer(b)]
-        self.owner_text = "".join(owner_view(b) for b in self.peers)
-        self.bodies = [b for b in analysis.candidates if not self._peer(b) and len(b.strip()) >= 200]
-        self.owner_only = self.body = self.text = self.fp = None
-
-    def _peer(self, b):
-        return all((sub or ())[:1] == (DISPATCH_SUB,) for sub, _, cands, _, _ in self.analysis.calls if b in cands)
-
-    def sent(self):
-        _remember([d for b in self.peers for d in sent_digests(b)])
-
-    def stop_or_pass(self, post):
-        """読む本文が無ければ通し、外に出す本文と持ち主への問いが同居すれば止める。どちらでもなければ、読む本文を決める。"""
-        bodies, owner_text, peers = self.bodies, self.owner_text, self.peers
-        if bodies and owner_text:
-            # 読み手は 1 回に 1 つの読み方(画面か文脈ゼロ)で読むので、外に出す本文と持ち主への問いを 1 回にまとめない
-            post.stop("mixed",
-                      "外部投稿ゲート: gh の投稿と、持ち主への問いを持つ結果報告(--deliver)が同じコマンドに在る。"
-                      "別々のコマンドに分けて再実行すること(それぞれを読む)。\n" + OWNER_NOTE)
-        if not bodies and not owner_text:
-            if peers:
-                post.record("allow\t%d\tpeer" % max(map(len, peers)))
-            self.sent()
-            allow()
-        # 複数の本文が同居するときは最長を代表として読ませる(全部読ませると読み役の回数と
-        # 待ち時間が本文の数だけ増える)。取りこぼしの受容は gates/README.md「Reach of the net (honest limits)」
-        self.owner_only = not bodies
-        self.body = max([b for b in peers if owner_view(b)] if self.owner_only else bodies, key=len)
-        self.text = owner_text if self.owner_only else self.body   # 読み手に渡す字
-        self.fp = fingerprint(self.text)
-
-    def target_and_dest(self):
-        """(投稿先の記録の名前, 画面を引く宛先)。投稿先の解釈で例外が出てもゲートを落とさない(落ちるとフックのクラッシュ=
-        無検査で通る)。解釈できないときは文脈ゼロ側(厳しい側)へ倒れる。"""
-        try:
-            target, dest = self.analysis.target_of(self.body)
-        except Exception:
-            target, dest = "-", None
-        return target, dest
-
-
-class _View:
-    """読み手に渡す画面。screen は画面の字(無ければ None)、screen_note は書き手への添え書き、noun は新しい PR・issue の名、
-    mode は読み方(screen=スレッドの画面・new=新しい PR・issue の画面・cold=文脈ゼロ)。"""
-
-    def __init__(self, screen, screen_note, noun, mode):
-        self.screen, self.screen_note, self.noun, self.mode = screen, screen_note, noun, mode
-
-
-def _findings_head(view, round_no, prev):
-    """止めた理由の見出し: 誰が読んだか(読み方)と、何回目の検査で何を見て止めたか。"""
-    role = {"screen": "この返信を受け取る相手として、スレッドの画面と本文を読んだ別プロセスの読み手",
-            "new": "この %s を初めて開く人として、GitHub が本文の周りに出すものと本文を読んだ別プロセスの読み手" % view.noun,
-            }.get(view.mode, "文脈ゼロの別プロセスの読み手")
-    return (
-        "外部投稿ゲート: coldreader(%s)がこの本文で詰まった(%s)。詰まりを直してから同じ形で再実行すること"
-        "(再実行時は新しい coldreader が、この回の指摘と直した差分を渡されて読み、回を追って止める物を絞る):"
-        % (role, "%d 回目の検査。前の回から残った詰まり・なぞりだけで止めた(止める数は直すたびに減る)" % round_no
-                 if round_no >= CARRY_ONLY_ROUND else
-                 "%d 回目の検査。前の回の指摘が解けたかと、直しが持ち込んだ物だけを見て、読み手が解けないと言い切った物で止めた"
-                 % round_no if prev
-                 else "1 回目の検査。本文の全体を読んだ")
-    )
-
-
-def _howto(view, prev):
-    """止めた理由に添える直し方。読み方で変える。画面モードで「同型を掃討」と言うと、画面に有るものの説明を
-    本文全体に足す向きに働く(PR 1583 で実測: 宛先本人に本人の名前の説明が付いた)。"""
-    if view.mode == "screen":
-        howto = (
-            "直し方: 足すより削る。読み手は " + SCREEN_ITEMS + " を画面で見ているので、それらを本文で"
-            "説明しない(説明は「冗長」として返る)。詰まりは画面と本文を合わせても解けないものだけなので、"
-            "その語の初出 1 か所に中身を添える。相手の語は指してよいが、相手の語で書かない(相手の言い回しを"
-            "地の文に写した箇所は、画面に同じ語が有っても「なぞり」として止まる。直し方は自分の言葉に置き換える)。")
-    else:
-        howto = (("" if prev else "直し方: 指摘の類型を言語化してから、同型を本文全体で掃討する(指摘された 1 箇所だけ直さない)。")
-                 + ("読み手は " + NEW_SCREEN_ITEMS.get(view.noun, "") + " を画面で見ているので、それらを本文で説明し直さなくてよい。"
-                    if view.mode == "new" else ""))
-    # 2 回目からは、次の回の読み手が見る所(前の指摘と直した所)に直しを絞らせる。掃討で直していない所まで書き換えると、
-    # 書き換えた所がみな次の回に読まれる
-    if prev:
-        howto = ("直し方: 挙がった所だけを直す(次の回の読み手は、この回の指摘が解けたかと、直した所だけを見る。"
-                 "直していない所で新しく気づいた物では止めない)。") + howto
-    return howto
