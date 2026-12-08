@@ -100,6 +100,29 @@ def sync(pr):
     それ以外は動かさずに止まる（別のブランチ・detached は /catchup で移る。ローカルのブランチが先に進んでいる・分かれているときは、
     どちらを残すかを人が決める）。git pull --ff-only でなく PR の先頭の commit へ merge --ff-only するのは、追跡先の
     設定のないブランチでも、追跡先が PR の head と別の所を指していても、行き先を PR の先頭に決めるため。"""
+    info, head_oid, repo_name = _sync_pr_view(pr)
+    old = my_turn_git.must_git("rev-parse", "HEAD").strip()
+    if old == head_oid:
+        return {"ok": True, "synced": False, "head": old}
+    cur = _sync_require_pr_branch(pr, info, repo_name)
+    dirty = [ln for ln in my_turn_git.must_git("status", "--porcelain", "--untracked-files=no").splitlines() if ln.strip()]
+    if dirty:
+        raise my_turn_git.Stop("dirty", "追跡ファイルに未コミットの変更が %d 件あるので、PR の先頭へ更新しません。自分の編集か確かめ、"
+                   "commit か stash してから呼び直してください" % len(dirty))
+    _sync_fetch_head(pr, head_oid, repo_name)
+    _sync_require_fast_forward(old, head_oid, cur)
+    # 書く操作は timeout で殺さない（途中で殺すと書きかけの木と index.lock が残る）
+    git_rc = my_turn_git.run(["git", "merge", "--ff-only", "-q", head_oid], timeout=None)[0]
+    new = my_turn_git.must_git("rev-parse", "HEAD").strip()
+    if new != head_oid:
+        raise my_turn_git.Stop("ff-failed", "git merge --ff-only %s が通りませんでした（終了の値 %s。未追跡のファイルが上書きされる、など）。"
+                   "手で打って訳を見てください" % (head_oid[:7], git_rc))
+    count = my_turn_git.must_git("rev-list", "--count", "%s..%s" % (old, new)).strip()
+    return {"ok": True, "synced": True, "branch": cur, "from": old, "head": new, "commits": int(count)}
+
+
+def _sync_pr_view(pr):
+    """gh pr view で PR の先頭の commit とリポジトリ名を読む。読めなければ Stop。(info, head_oid, repo_name)。"""
     rc, out = my_turn_git.run(["gh", "pr", "view", str(pr), "--json",
                    "headRefOid,headRefName,isCrossRepository,headRepository,headRepositoryOwner,url"], timeout=60)
     try:
@@ -111,38 +134,39 @@ def sync(pr):
         repo_name = m.group(1)
     except (ValueError, KeyError, TypeError):
         raise my_turn_git.Stop("gh-failed", "gh pr view %s が失敗したか、読めない答えでした。gh auth status と PR の番号を確かめてください" % pr)
-    old = my_turn_git.must_git("rev-parse", "HEAD").strip()
-    if old == head_oid:
-        return {"ok": True, "synced": False, "head": old}
+    return info, head_oid, repo_name
+
+
+def _sync_require_pr_branch(pr, info, repo_name):
+    """今のブランチが PR のブランチでなければ Stop。PR のブランチなら、その名前を返す。"""
     rc, cur = my_turn_git.git("symbolic-ref", "--short", "-q", "HEAD")
     cur = cur.strip() if rc == 0 else ""
     if not cur or not is_pr_branch(cur, pr, info, repo_name):
         where = "ブランチ %s" % cur if cur else "detached HEAD"
         raise my_turn_git.Stop("not-pr-branch", "ローカルは %s で、PR #%s のブランチ（%s）ではありません。/catchup %s で PR のブランチへ切り替えてから呼び直してください"
                    % (where, pr, info.get("headRefName") or "?", pr))
-    dirty = [ln for ln in my_turn_git.must_git("status", "--porcelain", "--untracked-files=no").splitlines() if ln.strip()]
-    if dirty:
-        raise my_turn_git.Stop("dirty", "追跡ファイルに未コミットの変更が %d 件あるので、PR の先頭へ更新しません。自分の編集か確かめ、"
-                   "commit か stash してから呼び直してください" % len(dirty))
+    return cur
+
+
+def _sync_fetch_head(pr, head_oid, repo_name):
+    """PR の先頭の commit がローカルになければ fetch する。それでもなければ Stop。"""
+    if localgit.has_commit(head_oid):
+        return
+    remote, _ = pr_remote(repo_name)
+    my_turn_git.git("fetch", "--no-tags", remote, "refs/pull/%s/head" % pr)
     if not localgit.has_commit(head_oid):
-        remote, _ = pr_remote(repo_name)
-        my_turn_git.git("fetch", "--no-tags", remote, "refs/pull/%s/head" % pr)
-        if not localgit.has_commit(head_oid):
-            raise my_turn_git.Stop("fetch-failed", "PR の先頭の commit %s を %s から取れませんでした。ネットワークと %s の設定を確かめてください"
-                       % (head_oid[:7], remote, remote))
-    if my_turn_git.git("merge-base", "--is-ancestor", old, head_oid)[0] != 0:
-        if my_turn_git.git("merge-base", "--is-ancestor", head_oid, old)[0] == 0:
-            raise my_turn_git.Stop("ahead", "ローカルの %s は PR の先頭より先に進んでいます（push していない commit がある）。push してから呼び直してください" % cur)
-        raise my_turn_git.Stop("diverged", "ローカルの %s と PR の先頭が分かれています（ローカルにだけある commit と、PR にだけある commit が両方ある。"
-                   "force push の後など）。どちらを残すかを決めて揃えてから呼び直してください" % cur)
-    # 書く操作は timeout で殺さない（途中で殺すと書きかけの木と index.lock が残る）
-    git_rc = my_turn_git.run(["git", "merge", "--ff-only", "-q", head_oid], timeout=None)[0]
-    new = my_turn_git.must_git("rev-parse", "HEAD").strip()
-    if new != head_oid:
-        raise my_turn_git.Stop("ff-failed", "git merge --ff-only %s が通りませんでした（終了の値 %s。未追跡のファイルが上書きされる、など）。"
-                   "手で打って訳を見てください" % (head_oid[:7], git_rc))
-    count = my_turn_git.must_git("rev-list", "--count", "%s..%s" % (old, new)).strip()
-    return {"ok": True, "synced": True, "branch": cur, "from": old, "head": new, "commits": int(count)}
+        raise my_turn_git.Stop("fetch-failed", "PR の先頭の commit %s を %s から取れませんでした。ネットワークと %s の設定を確かめてください"
+                   % (head_oid[:7], remote, remote))
+
+
+def _sync_require_fast_forward(old, head_oid, cur):
+    """ローカルの先頭が PR の先頭の祖先でなければ Stop（先に進んでいる・分かれている）。"""
+    if my_turn_git.git("merge-base", "--is-ancestor", old, head_oid)[0] == 0:
+        return
+    if my_turn_git.git("merge-base", "--is-ancestor", head_oid, old)[0] == 0:
+        raise my_turn_git.Stop("ahead", "ローカルの %s は PR の先頭より先に進んでいます（push していない commit がある）。push してから呼び直してください" % cur)
+    raise my_turn_git.Stop("diverged", "ローカルの %s と PR の先頭が分かれています（ローカルにだけある commit と、PR にだけある commit が両方ある。"
+               "force push の後など）。どちらを残すかを決めて揃えてから呼び直してください" % cur)
 
 
 def prep(pr, prior, headless):
@@ -383,18 +407,25 @@ def check_report(record_path, report_path):
             return None, "台帳に id のない件があります"
         if not re.search(r"(?<![A-Za-z0-9/._-])%s(?!\d)" % re.escape(item["id"]), report):
             missing_ids.append(item["id"])
-        if item.get("route") != "draft":
-            continue
-        for loc in item.get("locations") or []:
-            if not isinstance(loc, dict):
-                continue
-            path, line = loc.get("path"), loc.get("line")
-            if not isinstance(path, str) or not path or not isinstance(line, int) or isinstance(line, bool) or line <= 0:
-                continue
-            if not re.search(r"%s:%d(?!\d)" % (re.escape(path), line), report):
-                missing_locs.append({"id": item["id"], "at": "%s:%d" % (path, line)})
+        missing_locs.extend(_missing_draft_locations(item, report))
     return {"ok": not missing_ids and not missing_locs, "items": len(ledger),
             "missingIds": missing_ids, "missingLocations": missing_locs}, None
+
+
+def _missing_draft_locations(item, report):
+    """行き先が下書きの件の「path:行」のうち、報告にないものの一覧。"""
+    if item.get("route") != "draft":
+        return []
+    out = []
+    for loc in item.get("locations") or []:
+        if not isinstance(loc, dict):
+            continue
+        path, line = loc.get("path"), loc.get("line")
+        if not isinstance(path, str) or not path or not isinstance(line, int) or isinstance(line, bool) or line <= 0:
+            continue
+        if not re.search(r"%s:%d(?!\d)" % (re.escape(path), line), report):
+            out.append({"id": item["id"], "at": "%s:%d" % (path, line)})
+    return out
 
 
 def emit_run(fn):

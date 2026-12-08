@@ -19,45 +19,63 @@ def edges_of(ms):
     return sorted([list(e) for e in out])
 
 
+class _Tarjan:
+    """Tarjan の方法の状態（番号・低い番号・積んだ点・手で積んだ再帰の鎖）。"""
+
+    def __init__(self, succ):
+        self.succ = succ
+        self.index, self.low, self.on, self.stack, self.work = {}, {}, set(), [], []
+
+    def visit(self, n):
+        """n を初めて訪ねる。番号を振って積み、辿る先の一覧を鎖に積む。"""
+        self.index[n] = self.low[n] = len(self.index)
+        self.stack.append(n)
+        self.on.add(n)
+        self.work.append((n, iter(sorted(self.succ.get(n, [])))))
+
+    def pop_component(self, n):
+        """n をルートとする強連結成分を、積んだ点から取り出す。"""
+        comp = []
+        while True:
+            x = self.stack.pop()
+            self.on.discard(x)
+            comp.append(x)
+            if x == n:
+                return comp
+
+    def step(self):
+        """鎖の先頭を 1 手進める。成分が閉じたらその点の組を、そうでなければ None を返す。"""
+        n, it = self.work[-1]
+        nxt = next(it, None)
+        if nxt is not None:
+            if nxt not in self.index:
+                self.visit(nxt)
+            elif nxt in self.on:
+                self.low[n] = min(self.low[n], self.index[nxt])
+            return None
+        self.work.pop()
+        if self.work:
+            parent = self.work[-1][0]
+            self.low[parent] = min(self.low[parent], self.low[n])
+        return self.pop_component(n) if self.low[n] == self.index[n] else None
+
+
 def cycles_of(edges):
     """輪（互いに行き来できる issue の組。強連結成分のうち 2 件以上か、自分を止める 1 件）を、小さい番号の順で返す。
     Tarjan の方法を、深い鎖でも再帰の上限に当たらないよう、手で積む形で書いた。"""
     succ = {}
     for a, b in edges:
         succ.setdefault(a, []).append(b)
-    index, low, on, stack, out = {}, {}, set(), [], []
+    t, out = _Tarjan(succ), []
     for root in sorted({n for e in edges for n in e}):
-        if root in index:
+        if root in t.index:
             continue
-        work = [(root, iter(sorted(succ.get(root, []))))]
-        index[root] = low[root] = len(index)
-        stack.append(root)
-        on.add(root)
-        while work:
-            n, it = work[-1]
-            nxt = next(it, None)
-            if nxt is not None:
-                if nxt not in index:
-                    index[nxt] = low[nxt] = len(index)
-                    stack.append(nxt)
-                    on.add(nxt)
-                    work.append((nxt, iter(sorted(succ.get(nxt, [])))))
-                elif nxt in on:
-                    low[n] = min(low[n], index[nxt])
-                continue
-            work.pop()
-            if work:
-                low[work[-1][0]] = min(low[work[-1][0]], low[n])
-            if low[n] == index[n]:
-                comp = []
-                while True:
-                    x = stack.pop()
-                    on.discard(x)
-                    comp.append(x)
-                    if x == n:
-                        break
-                if len(comp) > 1 or n in succ.get(n, []):
-                    out.append(sorted(comp))
+        t.visit(root)
+        while t.work:
+            n = t.work[-1][0]
+            comp = t.step()
+            if comp and (len(comp) > 1 or n in succ.get(n, [])):
+                out.append(sorted(comp))
     return sorted(out)
 
 
