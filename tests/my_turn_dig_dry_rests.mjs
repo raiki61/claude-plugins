@@ -1,5 +1,5 @@
 // my-turn-dig-dry.mjs の部品: 確かめていない子に乗るノードと、W7 の前のコードの重複落とし（rests・dedup）。
-// 入口は tests/my-turn-dig-dry.mjs、共有の道具は tests/my_turn_dig_dry_fixtures.mjs。
+// 入口は tests/my-turn-dig-dry.mjs、共有の部品は tests/my_turn_dig_dry_fixtures.mjs。
 import {
   check,
   run,
