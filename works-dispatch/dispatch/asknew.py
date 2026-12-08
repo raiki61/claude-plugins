@@ -1,4 +1,4 @@
-"""新しい部署を立てて頼む段（`--ask` の宛先の部署が無いとき）。部署の名前とブランチを決め、立てる道（deptstart._task）に渡し、届いたかをログに書く。
+"""新しい部署を立てて頼む段（`--ask` の宛先の部署が無いとき）。部署の名前とブランチを決め、作業場を用意して会話を起動する処理（deptstart._task）に渡し、届いたかをログに書く。
 立っている部署への順番待ち（askqueue.py）と、--ask の段の並び（orders.py の `_Asking`）は持たない。
 
 orders.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。タスク a1e13d）。`NewDept` は `orders._Asking` の
