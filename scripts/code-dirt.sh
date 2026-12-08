@@ -13,7 +13,8 @@
 # 試験のファイル: tests か test のフォルダの下・test_ で始まる・_test.py で終わる物（ruff.toml・.jscpd.json の同じ形の glob と揃える）。
 # jscpd の見ない所（.jscpd.json の ignore）: works/（標準の対象の外）、試験、写し（vendor/ の下。写しは正本と同じ中身なので、正本で
 # 1 回だけ見る）、生成した attention/workflows/（生成の元の部品を見る）。vendor/ の外に置いた写しは正本との重なりとして赤になり、
-# これが写しの置き場の決まり（docs/standards/shared-libraries.md の決まり 5）を守る唯一の検査（scripts/shared-copies.py は揃いだけを見る）。
+# これが写しの置き場の決まり（docs/standards/shared-libraries.md の決まり 5）を守る唯一の検査（scripts/shared-copies.py は揃いだけを見る。
+# jscpd が見ない .md・短いファイル・上の見ない所の写しは止まらない。範囲は同じ標準の「守らせ方」）。
 # ファイルの行数は写しも数える（中身が正本と同じなので答えは変わらない）。
 # ignorePattern は標準出力を UTF-8 にする 3 行の決まり文句（docs/standards/machine-readable-values.md の「直さないと決めた物」）。
 # 回す所: 軽い検査（scripts/light-check.sh。main へ入れるゲートと main への push の前のフック）と main に入った後の CI

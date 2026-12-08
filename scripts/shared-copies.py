@@ -24,7 +24,8 @@ attention と works-dispatch/dispatch/vendor の写し 7 組が組ごと印を�
 - 写しが `vendor/` の下に在ること（docs/standards/shared-libraries.md の決まり 5）は、汚れの照合の jscpd（scripts/code-dirt.sh と
   .jscpd.json）が守る。jscpd は `vendor/` の下だけを見ないので、外に置いた写しは正本との重なりとして赤になる。
 - パッケージの写しに欠けが無いこと: 今パッケージを写す使う側は 1 つずつなので、欠けた写しの正本は写し先の無い組として下の検査で
-  赤になる。2 つ目の使う側ができた後の欠けは、欠けたモジュールを読む import が CI の試験で落ちる。
+  赤になる。2 つ目の使う側ができた後の欠けは、欠けたモジュールを読む import が CI の試験で落ちる。どこからも読まれない
+  モジュールの欠けは動きを壊さないので、機械では見ない（見直しの役が見る）。
 - works の台帳（works/.shared/core の COPIED_FROM*）が commit を固めて見る写しに印を付けると、works の試験が CI で赤になる。
 
 使い方:
