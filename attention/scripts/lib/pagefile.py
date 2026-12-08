@@ -12,7 +12,8 @@ import re
 
 
 def cache_dir(command, home=None):
-    """コマンドのページの置き場 ~/.cache/attention/<command>。"""
+    """コマンドのページの置き場 ~/.cache/attention/<command>。フォーカスを取らずに開く拡張との受け渡し（vscode_opener）も
+    "opener" の名でここを使う。"""
     return pathlib.Path(home or pathlib.Path.home()) / ".cache" / "attention" / command
 
 

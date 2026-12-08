@@ -22,7 +22,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 from ghcli import gh  # noqa: E402 — gh を呼ぶ共通部。/whose-turn・/catchup と共用
-from ghpage import stop_on_errors  # noqa: E402 — GraphQL のエラーで止める。/whose-turn と共用
+from ghpage import search_all as search_pages  # noqa: E402 — 検索の全ページ。/milestone-map と共用
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -50,17 +50,10 @@ query($q: String!, $field: String!, $cursor: String) {{
 def search_all(q, field):
     """検索の全ページの issue。検索は 1 つの問いに 1000 件までしか返さないので、取り切れなければ標準エラーに知らせる
     （標準出力の JSON は変えない）。"""
-    nodes, cursor = [], None
-    while True:
-        args = ["api", "graphql", "-f", "query=" + QUERY, "-f", "q=" + q, "-f", "field=" + field]
-        conn = stop_on_errors(json.loads(gh(*args + (["-f", "cursor=" + cursor] if cursor else []))))["data"]["search"]
-        nodes += [n for n in conn["nodes"] if n]
-        if not conn["pageInfo"]["hasNextPage"]:
-            if conn.get("issueCount", 0) > len(nodes):
-                print(f"project-dates: 「{q}」は {conn['issueCount']} 件のうち {len(nodes)} 件しか見ていない（検索の上限）",
-                      file=sys.stderr)
-            return nodes
-        cursor = conn["pageInfo"]["endCursor"]
+    nodes, count = search_pages(QUERY, q, ["field=" + field])
+    if count > len(nodes):
+        print(f"project-dates: 「{q}」は {count} 件のうち {len(nodes)} 件しか見ていない（検索の上限）", file=sys.stderr)
+    return nodes
 
 
 def dates_of(issues, project=None):

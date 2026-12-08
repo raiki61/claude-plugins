@@ -146,11 +146,11 @@ depends_on = ["catchup_code", "catchup_figure"]
 # フォーカスを取らずに開く拡張（attention/vscode-opener/）との受け渡し（vscode_opener）は、VS Code で開く所（vscode_view）だけが読む。
 [[modules]]
 path = "vscode_opener"
-depends_on = ["atomic"]
+depends_on = ["atomic", "pagefile"]
 
 [[modules]]
 path = "vscode_view"
-depends_on = ["atomic", "vscode_opener"]
+depends_on = ["atomic", "extcmd", "vscode_opener"]
 
 [[modules]]
 path = "catchup_html"
@@ -288,11 +288,11 @@ path = "whose_turn_report"
 depends_on = ["ghtext", "people", "whose_turn_facts", "whose_turn_posts", "whose_turn_signals"]
 
 # /check-world の下ごしらえ（scripts/steps-prep.py）とヘッドレスの形（scripts/steps-headless.py）の部品（2026-12-08、タスク f641c7
-# で steps-prep.py から下ろした）。下から、git の呼び口・置き場・書き方・sum（io）→ 依存の一覧（deps）・PR の中の名前（names）・
+# で steps-prep.py から下ろした）。下から、git の呼び口〔/my-turn の my_turn_git の物の出し直し〕・置き場・書き方・sum（io）→ 依存の一覧（deps）・PR の中の名前（names）・
 # 返りの照合と保存（shape）。依頼の行の識別子の取り出し（steps/world/excerpts.py の banned_tokens）は入口が呼んで names に渡す。
 [[modules]]
 path = "steps_io"
-depends_on = ["atomic", "extcmd", "fnv"]
+depends_on = ["atomic", "fnv", "my_turn_git"]
 
 [[modules]]
 path = "steps_deps"

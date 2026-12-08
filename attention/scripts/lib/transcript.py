@@ -51,6 +51,16 @@ def unknown_sources_note(counts):
             + "。人の発言かどうか決められないので、人の発言に数えていない")
 
 
+def content_text(content):
+    """行の message.content から人に見える文字。文字列はそのまま、塊の並びは text の塊を改行でつなぐ（空の塊は飛ばす）。
+    ツールの結果（tool_result の塊を持つ user の行）と、文字列でも並びでもない物は None。"""
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list) or any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+        return None
+    return "\n".join(b["text"] for b in content if isinstance(b, dict) and b.get("type") == "text" and b.get("text"))
+
+
 def timestamp(raw):
     """記録の timestamp（ISO 8601。末尾は Z）を時刻帯付きの datetime に。文字列でない・読めないなら None。"""
     if not isinstance(raw, str):

@@ -56,6 +56,7 @@
   - frontmatter の読み: 1 回目のとおり形が違う（TOML の `+++` と YAML に近い `---`）。
   - works-dispatch の中で同じ役目の物（tiers と rent-or-buy の入口を探す `tierx.locate`・`rentx.locate`、JSON の状態を読む `limits_store.read_json`・`wakestate.read_json`）: 使う側が 1 つのプラグインなので、ライブラリの話ではない。後に works-dispatch の中で 1 つずつに寄せた（タスク 8a91a7）。入口の探し方のうち共通の所（リポジトリの checkout の隣と、Claude Code の入れた物の控え `installed_plugins.json` が指すフォルダを見る）は `installed.plugin_bin`、JSON の状態の読みは `filex.read_dict` にした。tiers の入口だけは、その前に PATH も探し、控えで決まらなければ入れた版のフォルダのうち更新日時のいちばん新しい物を使う。tiers は依存で、見つからないと `--check` が止まるため。rent-or-buy は無くても決まった数で動くので、控えに無いフォルダ（外した後の残り）は使わない。
   - gates の中で同じ役目の物も、同じ目で gates の中の 1 つずつに寄せた（タスク 19c87d）。JSON の控えの読みは `coldread_common._read_dict`、git の起動は `coldread_common._git`、一時のファイルを経た書き出しは `coldread_common._replace_text`。寄せた所と寄せなかった訳は gates の `docs/hooks-layout.md` の「重なりを寄せた所と、寄せなかった所」。
+  - attention の中で同じ役目の物（VS Code の server のフォルダの場所・標準出力だけを取るコマンドの起動・/check-world と /my-turn の git の呼び口・会話の記録の行の字の読み・GitHub の検索のページ送りなど）: これも使う側が 1 つのプラグインなので、attention の中で 1 つずつに寄せた（タスク ded914）。寄せた物と、呼ぶ側ごとに振る舞いが違うので寄せなかった物の訳は、attention の `docs/code-layout.md` の「同じ役目の小さな関数」。
 
 ## 比べた既製品
 

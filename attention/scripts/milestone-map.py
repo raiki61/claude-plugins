@@ -78,6 +78,7 @@ import milestone_page  # noqa: E402 — 1 枚の HTML のページ（見出し�
 from people import ASSIGNEES_FIRST, LEGACY_ASSIGNEES, closer_of, linked_prs, logins  # noqa: E402
 from ghcli import gh  # noqa: E402 — gh を呼ぶ共通部。/whose-turn・/catchup と共用
 from ghpage import fetch_all, stop_on_errors, truncated  # noqa: E402 — 全ページの取得と上限の行。/whose-turn と共用
+from ghpage import search_all as search_pages  # noqa: E402 — 検索の全ページ。project-dates.py と共用
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -182,15 +183,9 @@ query($q: String!) {
 
 def search_all(query, q):
     """検索の全ページ。戻り値は {"totalCount": 検索に当たった数, "nodes": 取れた issue}（truncated に渡せる形）。"""
-    nodes, cursor = [], None
-    while True:
-        args = ["api", "graphql", "-f", "query=" + query, "-f", "q=" + q] + (["-f", "cursor=" + cursor] if cursor else [])
-        conn = stop_on_errors(json.loads(gh(*args)))["data"]["search"]
-        nodes += [n for n in conn["nodes"] if n]
-        if not conn["pageInfo"]["hasNextPage"]:
-            # 検索の途中で issue が直されると、同じ issue が 2 ページに出ることがある。番号で 1 件にする
-            return {"totalCount": conn["issueCount"], "nodes": list({n["number"]: n for n in nodes}.values())}
-        cursor = conn["pageInfo"]["endCursor"]
+    nodes, count = search_pages(query, q)
+    # 検索の途中で issue が直されると、同じ issue が 2 ページに出ることがある。番号で 1 件にする
+    return {"totalCount": count, "nodes": list({n["number"]: n for n in nodes}.values())}
 
 
 # ---- 取得 ------------------------------------------------------------------

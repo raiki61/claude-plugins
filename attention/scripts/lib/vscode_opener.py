@@ -27,6 +27,7 @@ import time
 import zipfile
 
 import atomic  # 同じ lib/ にある。書きかけを残さない書き方
+import pagefile  # 同じ lib/ にある。~/.cache/attention/<名> の置き場
 
 HERE = pathlib.Path(__file__).resolve().parent
 SOURCE = HERE.parent.parent / "vscode-opener"  # 拡張の元（attention/vscode-opener/）
@@ -47,15 +48,19 @@ def extension_id():
 
 
 def root(home=None):
-    return pathlib.Path(home or pathlib.Path.home()) / ".cache" / "attention" / "opener"
+    return pagefile.cache_dir("opener", home)
+
+
+def vscode_server(home=None):
+    """Remote の VS Code の server が拡張と設定を置くフォルダ（~/.vscode-server）。vscode_view も読む。"""
+    return pathlib.Path(home or pathlib.Path.home()) / ".vscode-server"
 
 
 # ---- 入っているか ----------------------------------------------------------------
 
 
 def installed_dirs(home=None):
-    server = pathlib.Path(home or pathlib.Path.home()) / ".vscode-server"
-    return sorted(glob.glob(str(server / "extensions" / f"{extension_id()}-*")))
+    return sorted(glob.glob(str(vscode_server(home) / "extensions" / f"{extension_id()}-*")))
 
 
 def up_to_date(home=None):

@@ -53,7 +53,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   my_turn_git（git の呼び口・差分のファイル・規約の文書の場所）→ extcmd・localgit
 処理の部品（scripts/lib/。/check-world の役目ごと）
   steps_deps（依存の一覧。マニフェストとロックファイルの読み）→ steps_io     steps_names（PR の中の名前）→ steps_io
-  steps_shape（DW の返りの照合と保存）→ steps_io     steps_io（止める例外・git の呼び口・置き場・書き方・sum）→ atomic・extcmd・fnv
+  steps_shape（DW の返りの照合と保存）→ steps_io     steps_io（止める例外・git の呼び口〔my_turn_git の物の出し直し〕・置き場・書き方・sum・入口の読み込み）→ atomic・fnv・my_turn_git
 処理の部品（scripts/lib/。/whose-turn の役目ごと。どれも works-dispatch の vendor/whose-turn/lib/ に写しが在る）
   whose_turn_report（--json と文の報告の形）→ whose_turn_facts・whose_turn_signals・whose_turn_posts・people・ghtext
   whose_turn_facts（行に添える事実）→ whose_turn_signals・whose_turn_posts・turn・people・ghpage・ghtext
@@ -65,7 +65,8 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   turn（PR の今の番。次に誰が動くかの判定）→ people（関わる人）→ ghtext     ghpage（一覧を全ページ）→ ghcli・turn
   my_turn_record（/my-turn の記録）→ atomic
   ページ（/catchup・/reflect・/milestone-map が共用）:
-    vscode_view（描いたページを VS Code で開く）→ vscode_opener（フォーカスを取らずに開く拡張との受け渡し）→ atomic
+    vscode_view（描いたページを VS Code で開く）→ vscode_opener（フォーカスを取らずに開く拡張との受け渡しと、~/.vscode-server の場所）→ atomic・pagefile
+    vscode_view → extcmd（code の CLI を走らせる）
     pagefile（ページの置き場 ~/.cache/attention/<コマンド>/・<script> に埋める JSON・file 名の字。ほかを読まない）
   変更の地図（/catchup・/what-am-i-doing が共用）:
     changemap（ローカルの git の答えで木と変更の中身のセクションを組む）→ changeframe・filetree・fileoutline・filelang・gitdiff・localgit
@@ -263,7 +264,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ### 読み手の git の設定への合わせ（2026-12-08、タスク 710a18）
 
-改名の探し方の設定（`diff.renames`・`status.renames`）が `copies` の読み手のために、木の組を改名だけの探し方で取り直して複写の元を添える所（`localgit.no_copies`・`with_copy_sources`・`changemap.working_tree` の取り直し）が 3 か所に重なっていた。設定ごとに出力を合わせる代わりに、`localgit.run` が毎回 `-c diff.renames=true -c status.renames=true`（git の既定）を足し、どの読み手でも同じ探し方にした（`diff.relative=false` と同じ考え）。/my-turn の git の呼び口（`my_turn_git.git`・`git_bytes`）も同じ `CONFIG_SANE` を足す（/check-world の git の呼び口 `steps_io.git` は、まだ `CONFIG_SANE` を足していない）。木・行数・コードブロックの diff が同じ対で数えられるので、合わせる所は要らなくなった。
+改名の探し方の設定（`diff.renames`・`status.renames`）が `copies` の読み手のために、木の組を改名だけの探し方で取り直して複写の元を添える所（`localgit.no_copies`・`with_copy_sources`・`changemap.working_tree` の取り直し）が 3 か所に重なっていた。設定ごとに出力を合わせる代わりに、`localgit.run` が毎回 `-c diff.renames=true -c status.renames=true`（git の既定）を足し、どの読み手でも同じ探し方にした（`diff.relative=false` と同じ考え）。/my-turn の git の呼び口（`my_turn_git.git`・`git_bytes`）も同じ `CONFIG_SANE` を足す（/check-world の git の呼び口 `steps_io.git` も、2026-12-08 のタスク ded914 から `my_turn_git.git` そのものなので同じ）。木・行数・コードブロックの diff が同じ対で数えられるので、合わせる所は要らなくなった。
 
 読み手から見て変わる所: `copies` の読み手の木で、複写先の右に出ていた「複写元: <元>」が出なくなり、設定の無い読み手と同じく新規（`+`）とだけ出る。`false` の読み手でも、改名は削除と新規に割らずに 1 行で出る。試験（`tests/changemap-suite.py` の `test_reader_rename_setting_cannot_change_the_tree_or_the_frames`）は、設定なし・`false`・`true`・`copies` の 4 通りで、木とコードブロックが設定なしのときと同じかを見る。
 
@@ -279,7 +280,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 入口に、git の呼び口・依存の一覧・PR の中の名前・返りの照合が 1 本に在り、ヘッドレスの形（`steps-headless.py`）は照合と保存のために入口ごとパスで読み込んでいた。役目ごとに `scripts/lib/` へ下ろし、両方の入口が部品を直に読む。
 
-- `steps_io.py`: 止める例外 `Stop`・git の呼び口（`git`・`must_git`・`show`）・受け渡しのファイルの置き場 `steps_dir`・書き方 `write_json`・args の検査値 `args_sum` と、sum を掛けるキー（`SUM_KEYS`・`LINES_SUM_KEYS`）。
+- `steps_io.py`: 止める例外 `Stop`・git の呼び口（`git`・`must_git`・`show`）・受け渡しのファイルの置き場 `steps_dir`・書き方 `write_json`・args の検査値 `args_sum` と、sum を掛けるキー（`SUM_KEYS`・`LINES_SUM_KEYS`）。`Stop`・`git`・`must_git` は、後にタスク ded914 で `my_turn_git` の物の出し直しにした（下の「同じ役目の小さな関数」）。
 - `steps_deps.py`: 依存の一覧（`collect_deps`）。54 行・複雑さ 13 を、マニフェスト 1 本の行（`_py_rows`・`_npm_rows`）・ロックファイルの読み `_lock_of`・import している名 `_imported`・重ねの除き `_unique` に分けた。TOML の配列の読み `toml_strings`（複雑さ 11）は、引用の中を読む `_quoted` と行の終わり `_line_end` に分けた。
 - `steps_names.py`: PR の中の名前（`own_names`）。依頼の行の識別子は、呼び手が `steps/world/excerpts.py` の `banned_tokens` で取って渡す（部品が Tach のルートの外を読まないため）。
 - `steps_shape.py`: DW の返りの照合（`shape_problems`。複雑さ 18 を、行 1 つの `_row_problems` と比べ 1 件の `_cmp_problems` に分けた）・依頼の行の DW の返りの照合と形の直し・保存（`save_val`）。
@@ -289,6 +290,27 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - `steps/world/excerpts.py`（前は `copied/excerpts.py`）: 工場の写しの `verify`（複雑さ 13）を、取り直す前の検査 `_row_problem`・同じ URL を 1 度だけ取り直す `_Bodies`・答えの検査 `_body_problem` に分けた。字のままの写しでなくなったので `copied/` から出し、台帳 `COPIED_FROM` の行を「書き替えた」にした（工場は 2026-12-06 にアーカイブ済みで、写し直す元は無い）。
 
 前後で同じかは、`toml_strings` は乱数の 3 万通り、照合 3 本（`shape_problems`・`lines_shape_problems`・`unwrap`）は乱数の 6 万通り（例外の種類も比べた）、`verify` は乱数の 2 万通り（取り直しを呼んだ順も比べた）、`collect_deps` と `own_names` は一時の git リポジトリ（マニフェスト・ロックファイル・定義の形を入れた物）、`tool_calls` は実の会話の記録 11 フォルダ（呼び出し 215 件）で前の版と比べ、全部同じだった。`steps-prep.py --next world` の args も前の版と同じ字だった。
+
+### 同じ役目の小さな関数（2026-12-08、タスク ded914）
+
+字面は違っても同じ役目の関数が attention の中の 2 か所以上に在った物を、1 つの小さな関数に寄せた。決め方は「目的を満たし、全体がより簡潔か」と、リポジトリの標準 [プラグインをまたぐライブラリ](../../docs/standards/shared-libraries.md)の決まり 1（小さな関数で書き、2 つ目の使う側が現れたら寄せる）。使う側が attention だけなので、`libs/` には出していない。
+
+- Remote の VS Code の server のフォルダ（`~/.vscode-server`）: `vscode_view._vscode_server` と `vscode_opener.installed_dirs` の中の式を、`vscode_opener.vscode_server` にした（`vscode_view` は前から `vscode_opener` を読む）。
+- `~/.cache/attention/<名>` の置き場: `vscode_opener.root` が `pagefile.cache_dir` と同じ式を持っていたので、`pagefile.cache_dir("opener")` を呼ぶ形にした。
+- 外のコマンドを走らせる所: `vscode_view.run_code` が `subprocess.run` を自分で呼んでいたのを `extcmd.run` の上にした（字の読み方・標準入力を閉じる・起動できないときの None が `extcmd` と同じだった。`env` は環境に足す変数として渡る。呼び手は今の環境に窓の socket の変数を足した物を渡すので、走る環境は変わらない）。標準出力だけを取り、失敗を None で受ける形（`reflect_github.run`・`catchup_fetch.gh_try`）は、`extcmd.output` にした。
+- /check-world の git の呼び口: `steps_io` の `Stop`・`git`・`must_git` は `my_turn_git` の物と同じ役目で、`Stop` は字まで同じだった。`steps_io` は `my_turn_git` の物を出し直す。`steps-prep.py` が重い版（`my-turn-prep.py`）の止まりを自分の `Stop` に包み直していた所は、同じ例外を受けて字だけを替える。/check-world の git にも `localgit.CONFIG_SANE` が付く（`diff --name-only` の改名の探し方が、読み手の設定に依らず git の既定になる）。止まりの字は「作業場が git のリポジトリか確かめてください」になる。
+- ハイフンの名の入口をパスで読み込む口: `steps-prep.py` の `heavy_prep` と `steps-headless.py` の `load` の中身を、`steps_io.load_file` にした（上の「今ある例外」の、入口から入口を読む 2 つの形そのものは残る）。
+- 会話の記録の行から人に見える字を取る所: `what-am-i-doing.py` と `reflect_sessions` の `text_of` を、記録の読み方を 1 か所に置く `transcript` の `content_text` にした。ツールの結果の行は None、空の text の塊は飛ばす。/what-am-i-doing は人の発言と返答にしか使わず、ツールの結果の行を渡さないので、出力は変わらない。/reflect は、空の text の塊だけの行を空の字として読む（前は空の塊が 2 つ以上だと改行だけの字になり、最初の発言に数えることがあった）。
+- GitHub の検索の全ページ: `milestone-map.py` と `project-dates.py` の `search_all` の中のページ送りを、`ghpage.search_all` にした。`ghpage.fetch_all` と同じページ送り（`_pages`）を使う。番号で 1 件にする所（/milestone-map）と、検索の上限を標準エラーに知らせる所（project-dates）は、呼び手に残した。`ghpage` は works-dispatch に写しが在るので、写しも同じ commit で揃えた。試験（`tests/milestone-map-suite.py`）の差し替えの当て先も `ghpage.gh` に替えた。
+
+寄せていない物と訳:
+
+- `whose_turn_posts.width` と `eawidth.width`: 中身は同じ 1 行だが、`whose_turn_posts` は works-dispatch に写しが在る組で、`eawidth` を読ませると写しの組が 1 本増える（上の「新しいファイルを置く場所」の 6）。
+- ISO 8601 の時刻の読み（`transcript.timestamp`・`catchup_events.ts`・`milestone-map.py` の `local_day`・`whose_turn_posts.local_time`・`whose-turn.py` の `days`）: どれも `fromisoformat` の上の 1 行で、読めないときの扱い（None か例外か）と返す形（時刻帯のまま・その地の時刻・日付・経った日数）が呼び手ごとに違う。うち 2 つは works-dispatch に写しが在る組。
+- 記録の包みを外す `my_turn_record.unwrap` と `steps_shape.unwrap`: 包みとみなす目印のキー（`version` か `rows`・`mechanisms`）と、読めないときの扱い（例外か None か）が違う。
+- JSON のファイルの読み（`score-world.py` の `load`・`catchup.py` の `render_command` の `load` ほか）: 読めないときの止め方と字が呼び手ごとに違う。
+- `what-am-i-doing.py` の `gh`: 失敗を「何を打って何と言われたか」で積んで報告に出すので、`extcmd.output` の None では足りない。`localgit.git`: `localgit.run` の `CONFIG_SANE` と `LC_ALL=C` を通すので、`extcmd.output` を直には使えない。
+- `my-turn-headless.py` と `steps-headless.py` の `agents`: 段の並びと許すツールが違う、別の表。
 
 ### Workflow の台本（`workflows/my-turn-dig.js` 1876 行・`dig-world.js` 836 行を部品に。2026-12-08、タスク f641c7・c89861）
 

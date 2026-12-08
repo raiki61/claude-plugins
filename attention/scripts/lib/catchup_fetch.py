@@ -262,10 +262,7 @@ def local_range(owner, name, *oids):
 def gh_try(*args):
     """gh を呼ぶが、失敗しても止めない。地図の入力データはなくても本体の報告は成り立つ。"""
     exe = shutil.which("gh")
-    if not exe:
-        return None
-    done = extcmd.run([exe, *args], timeout=GH_TIMEOUT_SEC)
-    return done.out if done.code == 0 else None  # 時間切れ・失敗でも、地図の入力データはなくても本体の報告は成り立つ
+    return extcmd.output([exe, *args], timeout=GH_TIMEOUT_SEC) if exe else None
 
 
 @functools.lru_cache(maxsize=None)
