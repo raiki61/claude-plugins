@@ -27,6 +27,7 @@ convergence-loops/
 ```text
 手順書のコマンドの行 ─→ run-python.sh ─→ 各入口（*-record.py・dep-names.py）
 手順書のコマンドの行 ─→ comment-ratio.sh ─→ run-python.sh ─→ comment_ratio.py
+run-python.sh ─source→ vendor/pick-python.sh
 
 入口・部品                          import する先
 review-record.py                 → review_checks.py・review_across.py・review_report.py・record_common.py
@@ -53,6 +54,7 @@ comment_ratio.py                 → record_common.py（出力を UTF-8 にす�
 - `comment-ratio.sh`（入口）: 差分の追加行に占める注釈の行数と比率（review-loop の手順書の P4 段が使う scalar。周ごとの規模の数値）を測る。引数を見て Python を選び、`comment_ratio.py` を起動するだけ。引数・出力・終了の値の契約はこのファイルの頭が正本
   - `comment_ratio.py`: 測る中身（git の差分を読み、Python は tokenize、C 系はコメントの行を数える）
 - `run-python.sh`: 使える Python を選んで起動するシェルの共通の入口（手順書のコマンドの行と comment-ratio.sh が通す）
+  - `vendor/pick-python.sh`: Python の選び方の本体。プラグインをまたぐライブラリ pick-python の写しで、直さない（正本はリポジトリの `libs/pick-python/pick-python.sh`。直すのは正本で、`python3 scripts/shared-copies.py --sync libs/pick-python/pick-python.sh` で配る。決まりはリポジトリの `docs/standards/shared-libraries.md`）。`run-python.sh` は名前・省いたときの下限・選べないときの終了の値（127）を決めてこれを読むだけ
 
 ## 新しいファイルを置く場所の決まり
 
