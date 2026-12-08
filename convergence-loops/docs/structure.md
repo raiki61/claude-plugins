@@ -57,10 +57,10 @@ comment_ratio.py                 → record_common.py（出力を UTF-8 にす�
 ## 新しいファイルを置く場所の決まり
 
 1. 手順書が打つ新しいスクリプトは `scripts/` の直下に置く。名前はハイフンでつなぐ（`<ループ>-record.py`・`dep-names.py` の形）。Python は `run-python.sh` を通して打たせる
-2. 検証器の部品（入口が import するモジュール）と、シェルの入口が `run-python.sh` で起動する Python の本体（`comment_ratio.py`）も `scripts/` の直下に置き、名前はアンダースコアでつなぐ（部品は import できるように。`comment_ratio.py` は import されないが、手順書が直に打たない物だと名前で分かるように部品の形にそろえる）。review の部品は `review_*.py` にする（ルートの `tests/run.sh` の名前表の写しの検査 `TABLE_COPIES_OK` が、この形のファイルの表を正本に数える）
+2. 検証器の部品（入口が import するモジュール）と、シェルの入口が `run-python.sh` で起動する Python の本体（`comment_ratio.py`）も `scripts/` の直下に置き、名前はアンダースコアでつなぐ（部品は import できるように。`comment_ratio.py` は import されないが、手順書が直に打たない物だと名前で分かるように部品の形にそろえる）。review の部品は `review_*.py` にする
 3. 部品は、受け持ちを 1 つに決めて名前で分かるようにする（表と述語・落とす検査・数えて出す出力、のように終了の値の線で分ける）。入口に判定の中身を書かない
 4. 足した・分けたファイルは、同じ commit で `tach.toml` に置き場と `depends_on` を書く（書き方はそのファイルの頭）。向きは 入口 → 処理 → 下回り の一方向にし、下回り（`record_common.py`・`review_rules.py`）から上を import しない
-5. review の部品を足したら、ルートの `tests/py/coverage_proof.py` の測るファイルの一覧（TARGETS）にも足す（載せないと、その部品の行が被覆の包含の測りから黙って落ちる）
+5. 部品は検証器から import して使う。ルートの検査（名前表の写しの検査 `TABLE_COPIES_OK` と、被覆の包含の測り `tests/py/coverage_proof.py`）は、検証器が直にか間接に import する部品を自分でたどって数えるので、部品を足しても一覧に書き足す手は要らない（import せずにパスから読む部品は数えられない）
 6. 部品は `scripts/` を `sys.path` に足さない。入口が自分の在り処を足してから import する。出力を UTF-8 にする関数（`utf8_output`）は、入口が部品より先に呼ぶ（部品の import の時に出る診断を、cp932 などのコンソールでも書けるように）
 7. 2 本以上の検証器が同じ処理を持つようになったら、`record_common.py` に 1 本にして寄せる。写しは黙って割れる（`record_common.py` の頭の実測）
 8. 関数は 1 画面（45 行ほど）で追える大きさにする。超えたら、記録のフィールドか出力の 1 まとまりごとに、名前の付いた関数に分ける

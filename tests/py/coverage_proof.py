@@ -18,6 +18,7 @@
 """
 import argparse
 import hashlib
+import modulefinder
 import os
 import pathlib
 import shutil
@@ -29,14 +30,22 @@ import ledger
 import pytest_nodes  # ledger が sys.path に tests/ を足す
 import run_parts  # tests/run.sh を部品（tests/run/）まで置き換えた 1 本の台本として読む
 
+
+def sibling_modules(entry):
+    """entry（Python のファイル）と、それが同じ置き場から直にか間接に import するファイルのパスの集合"""
+    finder = modulefinder.ModuleFinder(path=[str(entry.parent)])
+    finder.run_script(str(entry))
+    files = {pathlib.Path(m.__file__).resolve() for m in finder.modules.values() if m.__file__}
+    return {f for f in files if f.parent == entry.parent.resolve()}
+
+
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-# 検証器の入口と、それが import する部品の全部（review_rules・review_checks・review_report は 2026-12-08 に入口から分けた。タスク a06813。
-# review_across は同じ日に review_checks から周をまたぐ突合を分けた。タスク 08d24d）。
-# 部品を足したらここにも足す——載せないと、その部品の行が包含の測りから黙って落ちる
-TARGETS = [REPO / "convergence-loops" / "scripts" / name for name in
-           ("review-record.py", "record_common.py", "review_rules.py", "review_checks.py", "review_across.py",
-            "review_report.py")]
+# 検証器の入口と、それが同じ置き場から import する部品の全部（間接の import も含む）。一覧を手で持たず、標準の modulefinder で
+# 入口の import をたどって求める（https://docs.python.org/3/library/modulefinder.html ）。手で持つと、入口から部品を分けるたびに
+# 足し忘れた部品の行が包含の測りから黙って落ちる
+SCRIPTS = REPO / "convergence-loops" / "scripts"
+TARGETS = sorted(sibling_modules(SCRIPTS / "review-record.py"))
 # 先に sys.path の後ろの sitecustomize を走らせる（Homebrew の python はそれで site-packages を足す。覆うと pytest が消える）。
 # 検証器の起動だけに、読む記録の引数で文脈の名前を付ける（台帳の Row.args と同じ形: <work> の下は素の名前・ルートの下は repo:）
 SITE = r'''import importlib.machinery, importlib.util, os, sys
