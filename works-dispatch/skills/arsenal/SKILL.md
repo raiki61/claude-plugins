@@ -1,6 +1,6 @@
 ---
 name: arsenal
-description: arsenal（Archon の上で AI のワークフローを動かすリポジトリ）のワークフローを、会話から認証を足して動かし、結果を会話に返す。「この変更をレビューして」「arsenal で回して」「review-change を回して」と言われたときに使う。手順の正本は arsenal の run-workflow のスキルで、ここは起動の 1 行の置き換えだけを持つ。
+description: arsenal（Archon の上で AI のワークフローを動かすリポジトリ）のワークフローを、会話から認証を足して動かし、結果を会話に返す。「arsenal で、この変更をレビューして」「arsenal で回して」「review-change を回して」と、arsenal かそのワークフローの名前を添えて頼まれたときに使う。手順の正本は arsenal の run-workflow のスキルで、ここは起動の 1 行の置き換えだけを持つ。
 ---
 
 # arsenal
