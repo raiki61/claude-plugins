@@ -28,7 +28,7 @@ MATERIALS = (
     "consistency",
     "bypass",  # 標準機構の迂回
     "hygiene",  # コード衛生（文脈遮断）
-    "external_standards",  # 外部標準照合＋手元の依存
+    "external_standards",  # 外部標準照合＋インストール済みの依存
     "procedure_trace",  # 手順トレース
     "gate_efficacy",  # 新設ゲートの赤の確認
     "test_double_fidelity",  # 代役の忠実性

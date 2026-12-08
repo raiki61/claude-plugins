@@ -24,7 +24,7 @@ allowed-tools: Bash, Agent, Skill, Read, Write, Edit, Grep, Glob
 この本文は段（P0〜P4 と P-R の工程）の順と読むファイルだけを持ち、手順の中身は持たない。**段に入るたびに、その段のファイルを読んでから手を動かせ。** 会話が圧縮されて前に読んだ手順が見えなくなったら、今いる段のファイルを読み直せ。
 
 1. 始める前に 1 度: [references/tools.md](references/tools.md)（スクリプトと記録の置き場、前のレビューの記録の退避、観点の正本、役の起動方法と渡し方、依存の扱い）
-2. P0 基準点と元の目的: [references/p0-baseline.md](references/p0-baseline.md)（BASE〔差分の起点にする commit〕の決め方、手元の CI、前提の実測、目的テキストの凍結、並行 PR、先行議論）
+2. P0 基準点と元の目的: [references/p0-baseline.md](references/p0-baseline.md)（BASE〔差分の起点にする commit〕の決め方、CI のローカル実行、前提の実測、目的テキストの凍結、並行 PR、先行議論）
 3. P1 素材集め: [references/p1-materials.md](references/p1-materials.md)（局所レビューと各 grader の起動方法、渡す物と渡さない物、作業ツリーの突合）
 4. P2 診断: [references/p2-diagnosis.md](references/p2-diagnosis.md)（judge〔P2 の grader。writer が覆せない判定を下す上位の役〕への入力、木探索〔指摘を根本へ遡って束ねる〕、ラベルと disposition〔今直す do-now か先送りの defer か〕、処方、安定キー〔指摘を根本ごとに束ねた単位に付ける「ファイルパス＋シンボル名＋一文要約」の名札。ラウンド間の突合に使う〕、履歴と問いの台帳〔人に聞く候補の一覧〕の再審）
 5. P3 修正: [references/p3-fix.md](references/p3-fix.md)（根本ユニット〔P2 が指摘を根本ごとに束ねた単位〕で直す、閉鎖の実証〔直した修正が欠陥を閉じたことの確かめ〕、問いに挙がったユニットを実装しない）

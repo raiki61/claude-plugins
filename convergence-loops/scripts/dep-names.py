@@ -13,7 +13,7 @@ resolves against tags」）うえ、同じ版の中の名前の変更は止め�
 使い方:
     python3 dep-names.py --toolkit <pr-review-toolkit の置き場> [調べる置き場 ...]
 
-`--toolkit` は相手のプラグインのルート（`agents/`・`commands/`・`skills/` を持つフォルダ）。手元に入っていれば
+`--toolkit` は相手のプラグインのルート（`agents/`・`commands/`・`skills/` を持つフォルダ）。ローカルに入っていれば
 `~/.claude/plugins/cache/claude-plugins-official/pr-review-toolkit/<版>/`（`CLAUDE_CONFIG_DIR` を設定しているなら
 その下の `plugins/cache/...`）、無ければ
 https://github.com/anthropics/claude-plugins-official の `plugins/pr-review-toolkit/` を clone した物を渡す。

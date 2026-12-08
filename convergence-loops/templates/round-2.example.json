@@ -102,7 +102,7 @@
   },
   "questions": [
     {
-      "key": "検索から結果表示までの主経路を、誰がどこで動かすか（手元の dev サーバは社内の認証基盤に繋がず起動しない）",
+      "key": "検索から結果表示までの主経路を、誰がどこで動かすか（ローカルの dev サーバは社内の認証基盤に繋がず起動しない）",
       "kind": "awaiting",
       "origin": "main_path_observation",
       "status": "resolved",
