@@ -29,18 +29,18 @@ import {
 } from './my_turn_dig_dry_fixtures.mjs'
 
 // ---- 1. 決まった答え ----
-  // 2 本のルート（前提を消す・寄せる違い）が同じ子を返し、その子が深さ 3 まで分かれる。W8 は 1 回目に新しい抜けと既に在る問いを返す
-  const tree = (call) => {
-    const id = nodeId(call.prompt), q = nodeQ(call.prompt)
-    if (q.startsWith('[s11.2]') || q.startsWith("The PR's structure differs")) return split(id, ['D1 shared'])
-    if (q === 'D1 shared') return split(id, ['D2 deep'])
-    if (q === 'D2 deep') return split(id, ['D3 deep'])
-    return leaf(id)
-  }
-  const W8 = (call, calls, s) => (++s.n === 1 ? { gaps: [{ question: 'GAP new', why: 'w', where: 'b.py' }, { question: 'D2 deep', why: 'w', where: '' }], reason: '' }
-    : { gaps: [], reason: 'nothing more' })
-  const extraSmells = ['E1', 'E2', 'E3', 'E4'].map(q => ({ question: q, whyNotCovered: 'w' }))
-  const W1 = call => ({ ...responder()(call), extraSmells })
+// 2 本のルート（前提を消す・寄せる違い）が同じ子を返し、その子が深さ 3 まで分かれる。W8 は 1 回目に新しい抜けと既に在る問いを返す
+const tree = (call) => {
+  const id = nodeId(call.prompt), q = nodeQ(call.prompt)
+  if (q.startsWith('[s11.2]') || q.startsWith("The PR's structure differs")) return split(id, ['D1 shared'])
+  if (q === 'D1 shared') return split(id, ['D2 deep'])
+  if (q === 'D2 deep') return split(id, ['D3 deep'])
+  return leaf(id)
+}
+const W8 = (call, calls, s) => (++s.n === 1 ? { gaps: [{ question: 'GAP new', why: 'w', where: 'b.py' }, { question: 'D2 deep', why: 'w', where: '' }], reason: '' }
+  : { gaps: [], reason: 'nothing more' })
+const extraSmells = ['E1', 'E2', 'E3', 'E4'].map(q => ({ question: q, whyNotCovered: 'w' }))
+const W1 = call => ({ ...responder()(call), extraSmells })
 
 // 台本を既定の答えで 1 回回す（fixed の検査の大半は、この 1 回の結果 out・calls を読む）
 async function fixedRun() {
@@ -141,7 +141,7 @@ function fixedModels({ out, calls }) {
   check(Object.values(st).every(e => e.empty.length === 0), `fixed: 空のフィールドが数えられた ${JSON.stringify(Object.fromEntries(Object.entries(st).map(([k, e]) => [k, e.empty])))}`)
 }
 
-  // roles が在る: 全部の段が agentType 付きで立ち、W2 は roles.W2 が勝ち、CLAUDE.md の書き足しは入らない
+// roles が在る: 全部の段が agentType 付きで立ち、W2 は roles.W2 が勝ち、CLAUDE.md の書き足しは入らない
 async function fixedRoles() {
   const { out: o2, calls: c2 } = await run(baseArgs({ roles: ROLES }), responder({ W6: tree, W8, W1 }))
   check(!o2.stopped, 'fixed/roles: 止まった')
@@ -151,7 +151,7 @@ async function fixedRoles() {
   check(CLAUDE_MD_NOTE.length > 0 && !of(c2, 'W1')[0].prompt.includes(CLAUDE_MD_NOTE[0]), 'fixed/roles: roles が在るのに書き足しが入った')
 }
 
-  // 起動の合図（caller）が無い・違う: /attention:my-turn-deep 以外からの起動なので、1 体も立てずに止まり、訳を 1 行で返す（タスク 839571）
+// 起動の合図（caller）が無い・違う: /attention:my-turn-deep 以外からの起動なので、1 体も立てずに止まり、訳を 1 行で返す（タスク 839571）
 async function fixedCaller() {
   const noCaller = baseArgs(); delete noCaller.caller
   for (const [what, a] of [['合図の無い起動', noCaller], ['合図の値が違う起動', baseArgs({ caller: 'attention:my-turn' })],
@@ -167,19 +167,19 @@ async function fixedCaller() {
   check(jsCaller === 'attention:my-turn-deep' && pyCaller === jsCaller, `fixed/caller: 合図の値が台本と Workflow で違う ${pyCaller} ${jsCaller}`)
 }
 
-  // 反証と書いた段が同じモデル: 1 体も立てずに止まる
+// 反証と書いた段が同じモデル: 1 体も立てずに止まる
 async function fixedSameModel() {
   const { out: o3, calls: c3 } = await run(baseArgs({ models: { W10answers: { model: 'sonnet' } } }), responder())
   check(o3.stopped && c3.length === 0, 'fixed/same-model: 反証が書いた段と同じモデルでも止まらない')
 }
 
-  // W1 が null: その段だけで止まり、件数を返す
+// W1 が null: その段だけで止まり、件数を返す
 async function fixedW1Null() {
   const { out: o5 } = await run(baseArgs(), responder({ W1: () => null }))
   check(o5.stopped === 'W1' && o5.counts.stages.W1.null.length === 1, 'fixed/W1-null: 止まり方が違う')
 }
 
-  // 比べる相手にならない: 伏せた問いを足して同じ相手に 1 回だけ問い直す
+// 比べる相手にならない: 伏せた問いを足して同じ相手に 1 回だけ問い直す
 async function fixedRetryAgain() {
   let n = 0
   const W3 = () => (++n === 1 ? { comparable: false, whyNotComparable: 'generic', diffs: [] } : responder()({ label: 'W3 compare', prompt: '' }))
@@ -188,7 +188,7 @@ async function fixedRetryAgain() {
   check(o6.general.askedAgain && !o6.general.notFound && o6.compare?.diffs?.length === 1, 'fixed/retry: 問い直しの結果が使われない')
 }
 
-  // 一般的すぎて比べられず、問い直しは出なかった: 訳は notComparable のまま（notFound にしない）
+// 一般的すぎて比べられず、問い直しは出なかった: 訳は notComparable のまま（notFound にしない）
 async function fixedRetryNotComparable() {
   let m = 0
   const W2 = () => (++m === 1 ? responder()({ label: 'W2 general', prompt: '' }) : { general: '', notFound: true })
@@ -196,7 +196,7 @@ async function fixedRetryNotComparable() {
   check(o9.general.askedAgain && o9.general.notFound && o9.general.why === 'notComparable', `fixed/retry: 問い直しが出ない回の訳 ${o9.general.why}`)
 }
 
-  // 前の回の base の印（<旧 base7>:path:行）の根拠も、その path を読んだに数える
+// 前の回の base の印（<旧 base7>:path:行）の根拠も、その path を読んだに数える
 async function fixedUnread() {
   const W6 = () => leaf('x', { files: ['a.py'], urls: [], evidence: [{ path: 'ddddddd:CLAUDE.md', line: 2, quote: 'q' }] })
   const { calls: cU } = await run(baseArgs(), responder({ W6 }))
@@ -210,7 +210,7 @@ async function fixedUnread() {
   check(!delLine.includes('gone.py') && delLine.includes('kept.py'), `fixed/unread: 消したファイルを読んでいないに数えた ${delLine}`)
 }
 
-  // 2 回目の回: 同じ区分の中で、前の回の後に変わったファイルに触れるルートを先にする（path の語の一致で見る）
+// 2 回目の回: 同じ区分の中で、前の回の後に変わったファイルに触れるルートを先にする（path の語の一致で見る）
 async function fixedOrder() {
   const W1two = () => ({ ...responder()({ label: 'W1 structure', prompt: '' }),
     selfMade: [{ part: 'P1', files: 'lib/b.py', why: 'w' }, { part: 'P2', files: 'app/[slug]/p.tsx', why: 'w' }, { part: 'P3', files: '[**/w/b.py**](u), x', why: 'w' }, { part: 'P4', files: '__init__.py', why: 'w' }, { part: 'P5', files: 'lib/c.py_', why: 'w' }, { part: 'P6', files: '[id].tsx', why: 'w' }, { part: 'P7', files: 'lib/c.py?、x', why: 'w' }, { part: 'P8', files: '（app/[slug]/p.tsx）を', why: 'w' }, { part: 'P9', files: 'lib/c.pyの', why: 'w' }] })
@@ -237,7 +237,7 @@ function reuseFixture(out) {
   return { prior, same, withFile, allSame, diffArgs, withEv, hasEv }
 }
 
-  // 使い回し: 読んだファイルの指紋が同じなら W6 と W2 を立てない。違えば立てる
+// 使い回し: 読んだファイルの指紋が同じなら W6 と W2 を立てない。違えば立てる
 async function fixedReuseSame(out) {
   const { same } = reuseFixture(out)
   const { out: o7, calls: c7 } = await run(same, responder({ W6: tree, W8, W1 }))

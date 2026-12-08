@@ -1,6 +1,5 @@
 // my-turn-dig-dry.mjs の部品: 確かめていない子に乗るノードと、W7 の前のコードの重複落とし（rests・dedup）。
 // 入口は tests/my-turn-dig-dry.mjs、共有の道具は tests/my_turn_dig_dry_fixtures.mjs。
-import os from 'node:os'
 import {
   check,
   run,
@@ -8,7 +7,6 @@ import {
   nodeId,
   nodeQ,
   leaf,
-  child,
   split,
   byText,
   w7Items,
@@ -403,8 +401,8 @@ async function restsSameClass() {
     `rests(sameClass): 同じ類の問いを問い直した子孫を、別のノードに乗せた ${JSON.stringify(ownV)} ${JSON.stringify(vn('A q')?.alsoFrom)}`)
 }
 
-  // 1 回の W7 の答えが A q と B q を同じ類にするとき、答えの束の並びに関わらず、A q の下の親（P）が B q の短い key
-  // （'b k'）を問うのは自分の筋の繰り返し（並びが先の束を、類を合わせる前に B q に乗せない）
+// 1 回の W7 の答えが A q と B q を同じ類にするとき、答えの束の並びに関わらず、A q の下の親（P）が B q の短い key
+// （'b k'）を問うのは自分の筋の繰り返し（並びが先の束を、類を合わせる前に B q に乗せない）
 async function restsAnswerOrder() {
   for (const flip of [false, true]) {
     const W7ord = call => {
