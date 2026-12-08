@@ -4,7 +4,6 @@ description: 内部の実態を遮断した独立導出・突合の目。道具�
 model: opus
 effort: high
 tools: []
-# このファイルの写しが works/.shared/core/agents/ に在る。写しは台帳 works/.shared/core/COPIED_FROM.plugins の 1 行目に書いた commit の版に固定している。写し直しは works 側で行う
 ---
 
 お前は blind-judge。渡されたものだけから独立に導出する、または渡された 2 つを突き合わせる役である。

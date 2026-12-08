@@ -5,7 +5,7 @@
 読むのは、スキルやコマンドを新しく書く・直すエージェントと人（直す前に読む）と、この標準を機械で守らせる検査を書く点検（CI とルートの `tests/` を受け持つ部署）。
 
 Claude Code ではコマンドとスキルは同じ物として動く（[Extend Claude with skills](https://code.claude.com/docs/en/skills)「Custom commands have been merged into skills.」）。違いはスキルが別ファイルを置くフォルダを持つことだけなので、この標準は両方に当てる。以下「スキル」は両方を指す。
-対象は、marketplace に載るプラグインのルートの `skills/*/SKILL.md` と `commands/*.md`。[README](README.md) の 6 つのプラグインに加え、works も含む（このリポジトリの持ち主が 2026-10-18 に頼んだ。my_notes の社長室のタスク 20261018-001029-21a565）。プラグインのルートより深い所の物（works の `.shared/borrow/` に写した第三者のスキルや、`blk-*/commands/` の工場の指示書）は Claude Code のスキルとして読み込まれないので対象の外。
+対象は、marketplace に載るプラグインのルートの `skills/*/SKILL.md` と `commands/*.md`。[README](README.md) の 6 つのプラグインの全部。プラグインのルートより深い所の物は Claude Code のスキルとして読み込まれないので対象の外。
 
 ## なぜ要るか
 

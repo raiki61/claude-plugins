@@ -21,8 +21,7 @@ else
     echo "shellcheck.sh: 版 ${SHELLCHECK_PY%.*} の shellcheck を用意できない（PATH に同じ版が無く、uvx でも取れない。uv を入れるか、pip install shellcheck-py==$SHELLCHECK_PY）"
     exit 3
 fi
-# 写した第三者の文（superpowers の写し）は直さない写しなので見ない。写しの一致は works/tests/test_sp_skills.py の VendoredCopyCase が縛る
 files=()
-while IFS= read -r f; do files+=("$f"); done < <(find "$ROOT" -name "*.sh" -not -path "*/.git/*" -not -path "*/.shared/borrow/superpowers/*" | sort)
+while IFS= read -r f; do files+=("$f"); done < <(find "$ROOT" -name "*.sh" -not -path "*/.git/*" | sort)
 [ "${#files[@]}" -gt 0 ] || { echo "shellcheck.sh: 見る .sh が 1 本も無い（置き場の探し方が壊れている）"; exit 1; }
 "${sc[@]}" -S warning "${files[@]}" || exit 1

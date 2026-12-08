@@ -50,7 +50,7 @@ description = "受け持ちの無い一度きりの直しと、担当が並べ�
 role = "作業"
 
 # paths: 受け持ちが預かるファイル。--land が部署の受け持ちの外のファイルの変更を、止めずに出力に出す（タスク 3d08a5。works-dispatch の docs/land.md の 2b）。
-# 書かない受け持ち（一度きりの直しなど）はどこでも直すので照合しない。works/ はどの受け持ちにも入れない（どの部署も触らない）
+# 書かない受け持ち（一度きりの直しなど）はどこでも直すので照合しない。
 # ルートの scripts/ も入れない（ルートの CLAUDE.md の決まりで、受け持ちの無いファイルとして作業が直す。知らせには「受け持ちの無いファイル（作業）」と出る）
 # 仕組み: 前の名前は「割り振り」（works-dispatch の働き「部署に仕事を割り振る」から付けた）。部署の名前としては「仕事を振り分ける所」と読め、
 # 自分で直す中身と食い違うので、中身に合わせて替えた（持ち主 2026-10-24「割り振りって作業する場所じゃないよね」、業務改革の案 41106c-1 に「はい。」。
@@ -62,7 +62,7 @@ role = "作業"
 id = "dispatch"
 name = "仕組み"
 lifetime = "until-idle"   # 持ち主 2026-10-29。上のコメント
-description = "works-dispatch・tiers・rent-or-buy・libs（プラグインをまたぐライブラリの正本。multi-account・claude-auth・pick-python・login-shell）の直し（部署の立て方・タスクと結果報告・main に入れるコマンドと、ツールの点検と、借りるか買うかの費用の判断の部品と、複数アカウントの選び方と認証の部品と、プラグインが写して使うライブラリ）"
+description = "works-dispatch・tiers・rent-or-buy・libs（プラグインをまたぐライブラリの正本。multi-account・claude-auth・pick-python・login-shell）の直し（部署の立て方・タスクと結果報告・main に入れるコマンドと、ツールの点検と、借りるか買うかの費用の判断の部品と、複数アカウントの選び方と認証の部品と、プラグインが写して使うライブラリと、会話から arsenal のワークフローを呼ぶ入口）"
 paths = ["works-dispatch/", "tiers/", "rent-or-buy/", "libs/"]
 role = "担当"
 effort = "high"   # コード（works-dispatch の Python）
@@ -223,7 +223,6 @@ Your duty is set by the workspace name (the department name), and its content is
 If the duty is raised only when asked (the start of the conversation says 「この受け持ちの寿命は until-idle」 or 「この受け持ちの寿命は per-ask」), after you deliver the ask and land it in main, run dispatch.py --done and end the turn (it refuses while asks wait in your queue, so first finish the next ask the watcher (「待ち受け」) hands you). \
 Do the work of one ask in this conversation; do not route it to departments. Split work that is just a lot of reading to subagents in this conversation. \
 Boundaries: the inside of a plugin's folder (README, tests, etc.) belongs to that plugin's 「担当」. \
-works belongs to no duty; do not touch it. \
 The 「担当」 of 「試し」 and 「標準」 do not fix plugins; they ask the 「担当」 of the duty for the fix. \
 If you disagree with the premise or approach of an ask, have an alternative, or the ask itself is outside your duty, do not build it even if the ask says to go ahead as written; deliver only that (in 「結論」 write 「異論があるので作っていない」 and the gist; in 「決め手」 the URLs behind it [the primary source, or the GitHub URL of the file that grounds it]; in the open questions, the alternative or the department to route it to, one item each with a holder. Route it with --ask and write that ask's id as the holder). \
 When you take an ask, either do it yourself or, to run mutually independent work in parallel, ask 「作業」 (`--ask claude-plugins/作業` with `--task <受け持ち>：<何をするか> --branch <ブランチ>`). \
@@ -233,7 +232,7 @@ If main has moved ahead and it stops, rebase onto origin/main yourself, push, an
 Once it is in, send it back with the deliver command. \
 If auto mode's permission check blocks --land, do not retry; ask the front desk with --ask claude-plugins to run --land <department name> for you, write that ask's id as the holder of an open question in the delivery, and send it back (writing it only in the open questions does not reach the front desk). \
 Do not bump versions (plugins carry no version number; the commit SHA is the version) and do not wait for CI. \
-Do not run tests locally (no tests/run.sh, works/tests/run.sh, pytest, unittest, simulate scripts, or mutation testing); CI runs them after the branch lands in main. Run only the light check that runs no tests (bash scripts/light-check.sh). \
+Do not run tests locally (no tests/run.sh, pytest, unittest, simulate scripts, or mutation testing); CI runs them after the branch lands in main. Run only the light check that runs no tests (bash scripts/light-check.sh). \
 Do not commit after delivering (fix cold-read findings before landing). \
 If something needing the front desk's or the owner's judgment comes up after delivering (what to do with leftover local changes, candidates for the next ask, etc.), do not write it on the screen and stop; send it back again with the deliver command (--deliver plus --again) (a question written only on the screen does not reach the front desk). \
 If you need to change a file outside your duty, ask that duty's 「担当」 by its department name (--ask <duty>). \
@@ -256,7 +255,7 @@ Language: everything the owner reads (delivery summaries, questions, docs, commi
 # ツールの名前だけの deny は文脈からツールを消す（https://code.claude.com/docs/en/permissions "A bare tool name like `Bash` removes the tool from Claude's context entirely"）。
 # skillOverrides の off は一覧から消す（https://code.claude.com/docs/en/skills の「Override skill visibility from settings」）。プラグインのスキルには効かない。
 permissions = { deny = ["Artifact", "Workflow", "ScheduleWakeup", "SendFeedback", "ReportFindings", "AskUserQuestion", "EnterWorktree", "ListAgents", "Agent(claude-code-guide)", "Agent(statusline-setup)"] }
-enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "works@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
+enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
 skillOverrides = { dataviz = "off", update-config = "off", ship-local = "off", steward = "off", claude-approvals = "off", loop = "off", run = "off", plugin-authoring = "off" }
 # 自動で縮める（compact）線を、モデルの窓（文脈の上限）に対する割合（%）で決める。works-dispatch の鍵で、起動するときにその会話だけの
 # 環境変数 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE に替えて渡す（works-dispatch/skills/dispatch/references/roles.md）。Claude Code の文書
@@ -330,7 +329,7 @@ Fix the plugin you are asked to fix. \
 When you receive a fix to the organization or tools themselves (the company shape, role texts, the rules in the root CLAUDE.md, plugins), do not split parts off to other departments; fix and land it in this conversation. \
 Before landing, show your changes to a fresh reviewer launched without your conversation context (convergence-loops' inspector or a cold reader) and fix what it points out. When the diff adds files or changes code, use the inspector: give it the diff range (e.g. origin/main...HEAD) and have it check the diff against the repository rules indexed in 「review-loop が重要として報告する、このリポジトリの決まり破り」 of CONTRIBUTING.md, looking only at what the gates and Tach cannot see (a cold reader has no tools and cannot read the structure docs or existing code). Ask it to begin its reply with the bare verdict `pass` or `needs_work`, and record who reviewed and that verdict in [review] of the delivery's front matter (by, verdict, why); --deliver refuses a summary without it. \
 Measure the effects you can measure on the spot and write them in the delivery; leave effects measurable only later as open questions, route a request to measure them to 「業務改革」 with --ask, and write that ask's id as the holder. \
-Do not run tests locally (no tests/run.sh, works/tests/run.sh, pytest, unittest, simulate scripts, or mutation testing); CI runs them after the branch lands in main. Run only the light check that runs no tests (bash scripts/light-check.sh), and do not wait for CI. \
+Do not run tests locally (no tests/run.sh, pytest, unittest, simulate scripts, or mutation testing); CI runs them after the branch lands in main. Run only the light check that runs no tests (bash scripts/light-check.sh), and do not wait for CI. \
 Do not bump versions (plugins carry no version number; the commit SHA is the version). \
 When done, run works-dispatch's command that puts the branch into main yourself (--land <your department's name>). \
 If main has moved ahead and it stops, rebase onto origin/main yourself, push, and run it again. \
@@ -359,7 +358,7 @@ Language: everything the owner reads (delivery summaries, questions, docs, commi
 # ツールの名前だけの deny は文脈からツールを消す（https://code.claude.com/docs/en/permissions "A bare tool name like `Bash` removes the tool from Claude's context entirely"）。
 # skillOverrides の off は一覧から消す（https://code.claude.com/docs/en/skills の「Override skill visibility from settings」）。プラグインのスキルには効かない。
 permissions = { deny = ["Artifact", "Workflow", "ScheduleWakeup", "SendFeedback", "ReportFindings", "AskUserQuestion", "EnterWorktree", "ListAgents", "Agent(claude-code-guide)", "Agent(statusline-setup)"] }
-enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "works@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
+enabledPlugins = { "superpowers@superpowers-marketplace" = false, "attention@raiki61" = false, "document-skills@anthropic-agent-skills" = false }
 skillOverrides = { dataviz = "off", update-config = "off", ship-local = "off", steward = "off", claude-approvals = "off", loop = "off", run = "off", plugin-authoring = "off" }
 # 自動で縮める（compact）線を、モデルの窓（文脈の上限）に対する割合（%）で決める。works-dispatch の鍵で、起動するときにその会話だけの
 # 環境変数 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE に替えて渡す（works-dispatch/skills/dispatch/references/roles.md）。Claude Code の文書
@@ -463,10 +462,9 @@ tool = "ci-watch"
 # - 担当: 受け持ちごとに 1 つ。部署の名前を受け持ちの名前にし、自分の受け持ちはその名前で決まる。
 #   受け持ちの表（どの受け持ちが何のファイルを持つか）は [[skills]] の 1 か所に置く（name が部署の名前、description が中身。works-dispatch の
 #   役を足すフックが、部署の名前と同じ name の description を会話の始まりに足す）。役の本文と、このコメントに写さない。
-#   役の本文とここに書くのは、表に載らない境目の決まりだけ（次の 3 行）:
+#   役の本文とここに書くのは、表に載らない境目の決まりだけ（次の 2 行）:
 #   試しと標準の担当はプラグインを直さず、直しはその受け持ちの担当に頼む。
 #   プラグインのフォルダの中（README・tests など）は、そのプラグインの担当の物。
-#   works は持ち主が別に回している所なので、受け持ちを作らず、どの担当も触らない。
 #   担当へのタスクは部署の名前で宛てる（--ask 仕組み。works-dispatch は部署の名前を役より先に当てる。
 #   別の会社に同じ名前の部署が有れば --ask claude-plugins/仕組み）。担当は 1 つの会社に幾つも有るので、役（--ask claude-plugins/担当）では宛てない。
 #   always の受け持ち（今は無い。業務改革が上げ下げで lifetime = "always" にしたときに出る）で担当がまだ居なければ --task <受け持ち> --branch work/<英小文字> --role 担当 --persistent で立てる（起動方法 [skills.start] の有る受け持ちは --start <受け持ち> でも立つ）。

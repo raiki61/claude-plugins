@@ -6,7 +6,7 @@
 減ったときも、基準を書き直すまで止める（減った分をそのまま残すと、後で同じ数まで増やせてしまう。betterer の CI の回と同じ
 考え: https://phenomnomnominal.github.io/betterer/docs/running-betterer ）。
 
-見ないもの: works/（誰の受け持ちでもない）、ADR（docs/adr/）・日付の付いた記録
+見ないもの: ADR（docs/adr/）・日付の付いた記録
 （docs/specs・docs/trials などの 2026-… のファイル）と組織の改善の台帳（docs/reform/ledger.md）は当時の言葉の記録なので書き換えない、写しの部品（vendor/）、
 辞書そのもの。
 
@@ -35,7 +35,7 @@ terms = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(terms)
 
 SUFFIXES = (".md", ".py", ".toml", ".sh", ".json", ".yaml", ".yml", ".html")
-SKIPPED = re.compile(r"^works/|(^|/)docs/adr/|(^|/)vendor/|/20\d\d-\d\d-\d\d[^/]*$|^docs/reform/ledger\.md$"
+SKIPPED = re.compile(r"(^|/)docs/adr/|(^|/)vendor/|/20\d\d-\d\d-\d\d[^/]*$|^docs/reform/ledger\.md$"
                      r"|^works-dispatch/dispatch/terms\.py$|^works-dispatch/dispatch/tests/test_terms\.py$|^scripts/terms")
 
 

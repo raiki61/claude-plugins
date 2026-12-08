@@ -14,6 +14,7 @@ import re
 
 import claudex_talk
 import cmdrun
+from vendor import claude_auth
 
 
 NAME = "Claude Code"   # 使う人に見せる文で、この口の向こうのツールを呼ぶ名前（口の外の文はこれを差し込み、ツールの名前を書かない）
@@ -205,6 +206,30 @@ def catchup_commands(config_dir):
             if name:
                 found.add(f"/{name}:catchup")
     return sorted(found)
+
+
+def plugin_paths(name, runner=_default_runner):
+    """入れたプラグイン name の置き場（installPath）の並びと、見つからない訳（見つかれば空）。読むのは公式の機械向けの出力
+    `claude plugin list --json`（id が <name>@<マーケット> の項目）。"""
+    try:
+        p = runner([COMMAND, "plugin", "list", "--json"])
+    except OSError as e:
+        return [], "%s plugin list --json を起動できない（%s）" % (COMMAND, e.strerror)
+    if p.returncode != 0:
+        return [], "%s plugin list --json が終わりの値 %d で止まった" % (COMMAND, p.returncode)
+    try:
+        items = json.loads(p.stdout)
+    except ValueError:
+        return [], "%s plugin list --json の出力が JSON でない" % COMMAND
+    paths = [i["installPath"] for i in items if isinstance(i, dict) and str(i.get("id", "")).startswith(name + "@") and i.get("installPath")]
+    return paths, "" if paths else "%s のプラグイン %s が入っていない（%s plugin list --json）" % (NAME, name, COMMAND)
+
+
+def auth_env(env):
+    """子に渡す環境（認証だけを足した写し）・足した段の名前・足せたか。会話の Bash の子には認証が渡らないので、会話から別の処理に
+    Claude Code を起動させるときに使う。正本はリポジトリの libs/claude-auth/claude_auth.py の auth_env（写しは vendor/claude_auth.py）。"""
+    out, note = claude_auth.auth_env(env)
+    return out, note, claude_auth.added(note)
 
 
 TASK_FLAGS = ("--name", "--bg", "--settings")

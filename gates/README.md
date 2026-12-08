@@ -459,7 +459,7 @@ How findings are returned depends on the writing role:
     destinations of `cp`/`mv`/`install` are copies of content from elsewhere, so they are not picked up, and are also excluded from git's change-list difference (0.14.0 did pick them up, and
     the reader read a temporary file holding an excerpt of a CI log and returned blockers)
   - MCP tools: for tools whose names look like writing tools (write, edit, create, update, save, move, copy, etc.), the path field of the input is picked up
-  - NotebookEdit is not picked up (`.ipynb` is not among the document extensions, so it would not be read even if picked up; the matcher names for Write, Edit, and MultiEdit are not changed because works relies on them by name)
+  - NotebookEdit is not picked up (`.ipynb` is not among the document extensions, so it would not be read even if picked up; the matcher names for Write, Edit, and MultiEdit are not changed)
   - When roles run side by side in the same checkout (workers of the same session, the parent and a worker, parallel sessions), documents other roles wrote while a Bash ran also
     show up in the change-list difference. Documents picked up by difference are assigned to only one role, telling the writing role apart in the following order. Before, they were assigned to the role that ran the command, and
     in a session running 7 workers side by side, a worker that ran a check taking 3 minutes received findings on notes that other workers wrote in the meantime (2026-10-17)

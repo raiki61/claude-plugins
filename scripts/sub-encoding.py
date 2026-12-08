@@ -28,11 +28,9 @@ bad = []
 # **区切りは `/` に正規化する。** `str(p)` は Windows で `\\` になるので `".git/" in str(p)` が
 # 一致せず、除外したはずの .git の中まで走査に入る（実測 2026-09-14: 同じ形が ratchet.py で
 # windows-latest だけ赤くした。除外が効かない側は静かに母数が広がるので、緑のまま気づかない）
-# works は CI を macOS だけで回し（.github/workflows/test.yml の works の job）、利用者も macOS の keychain でログインする
-# ので、Windows の既定コーデックのチェックの外（2026-10-09 の掃除）
 def skip(p):
     parts = p.relative_to(root).parts
-    return ".git" in parts or "node_modules" in parts or parts[0] == "works"
+    return ".git" in parts or "node_modules" in parts
 
 
 files = [p for p in root.rglob("*.py") if not skip(p)]

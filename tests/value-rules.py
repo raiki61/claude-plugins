@@ -9,10 +9,9 @@
 同じ考え: https://phenomnomnominal.github.io/betterer/docs/running-betterer ）。数え方は標準の「守らせ方」のとおりで、
 Python の構文木（ast）だけで決める。
 
-- 見るファイル: git に載った .py のうち、works/ の下を除く全部（プラグインも、プラグインでない部品 multi-account も、ルートの
+- 見るファイル: git に載った .py の全部（プラグインも、プラグインでない部品 multi-account も、ルートの
   scripts/・tests/・docs/ の台本も）。見るフォルダの名前は並べない。前は並べた一覧（DIRS）を持ち、後から足した rent-or-buy と
-  multi-account が黙って検査の外に落ちていた（タスク bb234e）。works を除くのは、どの部署も直さず、自分の試験と出荷の決まりを
-  持つから（ルートの CLAUDE.md の「試験」。ルートの ruff.toml・scripts/terms.py も同じく除く）。
+  multi-account が黙って検査の外に落ちていた（タスク bb234e）。
 - rule3: CJK の字（ひらがな・カタカナ・漢字・全角の記号）を含む文字列の定数が、比べる式（==・!=・in・not in）の左右のどちらか
   （右がタプル・リスト・集合ならその中も）、startswith・endswith の引数（タプルの中も）、re.compile・re.search・re.match・
   re.fullmatch・re.findall・re.sub・re.split の 1 つ目の引数（pattern= の名前つきも。`import re as …` の別名と
@@ -38,7 +37,6 @@ for _s in (sys.stdout, sys.stderr):
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "tests" / "value-rules-baseline.json"
-SKIPPED = ("works/",)   # 見ない置き場（訳は頭の注の「見るファイル」）
 # CJK の記号・句読点・ひらがな・カタカナ（拡張を含む）・漢字（拡張 A・互換漢字・拡張 B 以降）・CJK 互換の形・全角と半角の形
 CJK = re.compile("[\u3000-\u303f\u3040-\u309f\u30a0-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
                  "\ufe30-\ufe4f\uff00-\uffef\U00020000-\U0003ffff]")
@@ -89,7 +87,7 @@ def hits(text):
 def files():
     out = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--", "*.py"], capture_output=True, text=True, encoding="utf-8",
                          check=True).stdout
-    return sorted(p for p in out.split("\0") if p.endswith(".py") and not p.startswith(SKIPPED))
+    return sorted(p for p in out.split("\0") if p.endswith(".py"))
 
 
 def counts():

@@ -25,14 +25,11 @@
 
 ## 判断の線
 
-- 人に聞くかは「答えが自明か」で決める。業界の定石（一次の出典が揃う）・元にした graphloops と同じ・持ち主が前に決めた事、のどれかで 1 つに決まるなら、根拠を書いて進め、決めたことの記録（works は works/docs/owner-decisions.md、組織の改善は docs/reform/ledger.md）に残す。出典が割れる・どれでも決まらない物だけ聞く。graphloops は、レビューなどの手順を機械が段ごとに回した、今は無いプラグイン（最後の形 https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 、works の写しは works/.shared/core/graphloops）。経緯 4。
-- works は graphloops の review-graph（https://github.com/raiki61/claude-plugins/blob/58c6d08b/graphloops/skills/review-graph/SKILL.md ）の上位互換を作る。能力で比べて同等か上位互換なら聞かずに進める。経緯 4。
-  - 移し替え・作り替えでよく起きる失敗は、元の能力を気づかずに削ること。削る・置き換える前に、元の能力（works/docs/keep-essence.md の 12 の仕組みと、review-graph の同じ場面での振る舞い）が残るかを確かめる。残るなら「目的を満たし、全体がより簡潔か」で決めて、決めたことの記録に残し、元の能力が落ちる物だけ先に聞く。
-  - graphloops の写しにしない。先に works 自身の事実（配る先・OS・負荷・何が壊れうるか）から要るかを導き、その後で比べる。
+- 人に聞くかは「答えが自明か」で決める。業界の定石（一次の出典が揃う）・元にした graphloops と同じ・持ち主が前に決めた事、のどれかで 1 つに決まるなら、根拠を書いて進め、決めたことの記録（組織の改善は docs/reform/ledger.md）に残す。出典が割れる・どれでも決まらない物だけ聞く。graphloops は、レビューなどの手順を機械が段ごとに回した、今は無いプラグイン（最後の形 https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops ）。経緯 4。
 - 直しは症状を塞がず、原因の設計を直す。1 件の出来事にだけ当てた場合分け・特例・回避の分岐を足さず、その出来事の元になった作り（データの形・責務の分け方・入口の決まり）を直して、同じ型の出来事がまとめて起きなくなるようにする。試験も、出来事 1 件の再現だけをなぞる物は書かず、仕様（入口から見た振る舞い・不変条件）を確かめる物を書く（その出来事の入力を仕様の試験の例に入れるのはよい）。経緯 15。
 - 新しいツール・検査・仕組み（新しいスクリプト・フック・ゲートの検査・コマンドなど。既存の物に項目を足すだけの直しは除く）は、最初のファイルを書く前に既製品を探す。OSS・公式の機能（Claude Code・GitHub・git など）・リポジトリの中の既存の物を探し、どれも合わないときだけ作る。一部だけ合うときは、設定か薄い包みで足りるかを先に見る。リポジトリに同じ種類の自前の検査が多いことは、新しく作る訳にならない。タスクの文が作り方を指していても、受けた側はこの段を飛ばさない。頼む側は作り方より、欲しい結果を書く。作ったら、探した物と合わなかった訳を結果報告の決め手に書く。経緯 16。
 - 外への書き込み（公開・PR や issue への書き込み・ほかのリポジトリへの push）と取り消せない操作は持ち主に聞く。部署のブランチの push と main へ入れることは聞かない。main へは `--land` で入れる（会社の形の `[land]` の `check` をゲートに回し、緑なら fast-forward で push する。docs/specs/2026-10-16-company-shape-design.md の 8・docs/releasing.md）。経緯 5。
-- 費用のかかる評価実行は聞かずに回してよい。ただし `claude -p` で起動する確かめ（darkfactory の run は除く）は、1 つの直し（1 本のスキルかコマンドの直し。commit の数ではない）につき、1 つのタスクを前の版と直した版で 1 回ずつ、の 1 対までにする。振る舞いは回ごとに揺れ、回数を足しても効き目と揺れを分けられないので、先に機械の照合（走らせずに、文が残ったか・指したファイルが在るかなどをコードで確かめ、毎回同じ答えが出る物）をする（スキルの分割での形は docs/standards/skill-authoring.md の決まり 8）。経緯 6。
+- 費用のかかる評価実行は聞かずに回してよい。ただし `claude -p` で起動する確かめは、1 つの直し（1 本のスキルかコマンドの直し。commit の数ではない）につき、1 つのタスクを前の版と直した版で 1 回ずつ、の 1 対までにする。振る舞いは回ごとに揺れ、回数を足しても効き目と揺れを分けられないので、先に機械の照合（走らせずに、文が残ったか・指したファイルが在るかなどをコードで確かめ、毎回同じ答えが出る物）をする（スキルの分割での形は docs/standards/skill-authoring.md の決まり 8）。経緯 6。
   - 1 対より多く走らせたいときは、走らせる前に、何を確かめたいか・回数・見込みの額（`--max-budget-usd` × 回数）を添えて `my_notes/司令塔`（持ち主への中継とタスクの振り分けをする my_notes の部署）に `--ask` で問い、結果報告の `[[open]]` の `holder` にそのタスク番号を書く。
   - 止め所はタスクの文に書き（例: 最初に読むファイルと最初に打つコマンドを書いたら止まる）、`--max-budget-usd` を、ふつうの実行では当たらない額で上限に付ける（`--max-turns` は額を止めない）。上限で止まった回は走らせ直さず、要るときだけ `--resume` で続ける（docs/standards/skill-authoring.md の決まり 8）。
   - アカウントは決め打ちせず、起動の直前に、使用率のキャッシュ（`~/.cache/claude-limits/<アカウント>.json`）の `five_hour` と `seven_day` の `used_percentage` の大きい方（`five_hour` が null なら `seven_day` だけ）が一番小さいアカウントで起動する。キャッシュの無いアカウントは選ばない。
@@ -42,13 +39,11 @@
 
 - README（ルートと各プラグイン）は英語の 1 版だけで書く。スキルとコマンドの名前・説明・本文は日本語（docs/readme-language.md）。経緯 8。
 - 作る・直す前に docs/standards/README.md の一覧を見て、当たる標準を読む（各項目の括弧に何を決めた標準かが書いてある）。スキル（`<プラグイン>/skills/*/SKILL.md`）とコマンド（`<プラグイン>/commands/*.md`）は docs/standards/skill-authoring.md（本文の長さ・別ファイルへの分け方・description）を必ず読む。
-- works（コードの直しの依頼を AI の段の流れで回す Archon の pack）の決まり（作り・出荷・darkfactory の回し方）は works/CLAUDE.md に在り、works/ の下のファイルに触れたときにしか読み込まれない（https://code.claude.com/docs/en/memory#how-claude-md-files-load ）。works/ のファイルを読まずに darkfactory の run を打つ・works の版を出すときは、先に works/CLAUDE.md を読む。
-- convergence-loops の本体は works のために直さず、要素は写して works の側で育てる（写した元の版は works/.shared/core/COPIED_FROM などに残す）。graphloops の写しの元は git の履歴にだけ在る。経緯 4。
-- darkfactory（works の直しを流す工場）の run（`works/dev/use.sh start`）の起動・ゲートの答え・resume は Bash の run_in_background で打ち、終わりの知らせで次の手を打つ。nohup や & で切り離さず、フォアグラウンドで待ち続けない。keychain のトークンの値は表示も保存もしない（渡し方は works/CLAUDE.md の「darkfactory を Claude Code から回す」）。経緯 14。
+- Archon の上で AI のワークフローを動かす仕事（変更のレビューなど）は arsenal（https://github.com/raiki61/arsenal ）が持つ。このリポジトリは会話から arsenal を呼ぶ入口（works-dispatch の arsenal のスキル）だけを持ち、arsenal にワークフローが増えたら入口を直す。前の works（Archon の pack）は 2026-12-09 に消した。
 
 ## 試験
 
-- 試験はローカルで回さず、main に入った後の CI に任せる。作業場でも `--land` のゲートでも、`bash tests/run.sh`・`sh works/tests/run.sh`・pytest・unittest・模擬実行のスクリプト（simulate.py など）・変異テスト（tests/mutate.py・mutmut・works/dev/selfcheck.py）は打たず、サブエージェントにも回させない（docs/adr/0077-tests-run-only-in-ci.md）。works の試験の決まり（works/CLAUDE.md の「出荷」の 1）も同じで、works のコードと試験はどの部署も触らない。経緯 9。
+- 試験はローカルで回さず、main に入った後の CI に任せる。作業場でも `--land` のゲートでも、`bash tests/run.sh`・pytest・unittest・模擬実行のスクリプト（simulate.py など）・変異テスト（tests/mutate.py・mutmut）は打たず、サブエージェントにも回させない（docs/adr/0077-tests-run-only-in-ci.md）。経緯 9。
 - ローカルで回してよいのは、試験を走らせない数十秒の検査だけ: `bash scripts/light-check.sh`（何を回すかは同じファイル）と `python3 works-dispatch/dispatch/terms.py --fix <ファイル>`。
 - 試験の件数の定数は持たない。試験を消した・説明を書き換えたブランチは、結果報告の前に `python3 tests/removed-tests.py` を打ち、出た一覧を要約の決め手に書いて見直し役（inspector か初見の読み手）にも見せる（止めない。意図どおりかを人と見直し役が見る）。経緯 10。
 

@@ -39,7 +39,7 @@ def _init(a, ports):
     seen = chat_talk.config_dirs(home)
     q = json.dumps
     lines = [
-        "# works の dispatch の設定（--init が書いた下書き）。直したら --check で確かめる。",
+        "# works-dispatch の設定（--init が書いた下書き）。直したら --check で確かめる。",
         "# フィールドの書き方: works-dispatch の skills/dispatch/references/setup.md の「初めて」と「アカウントの書き方」（前提の訳は docs/prerequisites.md）",
         "",
         "limit_percent = 95                      # 週か 5 時間の使用率がこれに達したアカウントは使わない",

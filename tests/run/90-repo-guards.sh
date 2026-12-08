@@ -139,7 +139,7 @@ PYVR
 # .github/workflows/test.yml に 1 本ずつ手で書いて回すので、新しいプラグインの試験を書き足し忘れると、CI は黙って回さない。
 # 置き場の集合から、台本と workflow が回す形（`unittest discover -s "$ROOT/<フォルダ>"`・`pytest <フォルダ>`・`"$ROOT/<フォルダ>/<台本>.py"`
 # の起動）で名指すフォルダを引き、残りを赤にする（30-manifests-docs.sh の「plugin.json を持つのに marketplace.json の plugins に無い
-# フォルダ」と同じ形）。説明の文・コメントの名指しは回したことにしない。works/ は自分の job（test.yml の works）が丸ごと回すので除く。
+# フォルダ」と同じ形）。説明の文・コメントの名指しは回したことにしない。
 # 台本が置き場を全部 discover する形にしないのは、フォルダごとに起動の仕方（works-dispatch は tests/parallel.py で並べる）と、変わった
 # ファイルで見送る範囲（scope）と説明が違うから
 expect_output 0 "TEST_DIRS_RUN_OK" "試験のファイルを持つフォルダは、どれも台本か workflow が名指して回す" \
@@ -152,7 +152,7 @@ root = pathlib.Path(sys.argv[1])
 tracked = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True, text=True, encoding="utf-8",
                          check=True).stdout.split("\0")
 dirs = sorted({p.rsplit("/", 1)[0] for p in tracked
-               if re.search(r"(^|/)test_[^/]*\.py$", p) and "/" in p and not p.startswith("works/")})
+               if re.search(r"(^|/)test_[^/]*\.py$", p) and "/" in p})
 runners = [root / "tests/run.sh", *sorted((root / "tests/run").glob("*.sh")), root / ".github/workflows/test.yml"]
 code = "\n".join(line for f in runners for line in f.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
 def named(d, text):

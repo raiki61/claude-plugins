@@ -1,0 +1,30 @@
+---
+name: arsenal
+description: arsenal（Archon の上で AI のワークフローを動かすリポジトリ）のワークフローを、会話から認証を足して動かし、結果を会話に返す。「この変更をレビューして」「arsenal で回して」「review-change を回して」と言われたときに使う。手順の正本は arsenal の run-workflow のスキルで、ここは起動の 1 行の置き換えだけを持つ。
+---
+
+# arsenal
+
+arsenal（https://github.com/raiki61/arsenal ）のワークフローを、この会話から動かす。手順（ワークフローの選び方・起動・待ち方・結果の読み方）は arsenal の `skills/run-workflow/SKILL.md` が正本で、ここには書かない。ここが持つのは、その手順の起動の 1 行を、認証を足して打つ形に置き換えることだけ。
+
+なぜ置き換えるか: Claude Code は会話の Bash の子に `CLAUDE_CODE_OAUTH_TOKEN` を渡さず、arsenal は認証を決めない。arsenal の起動スクリプトを会話から直に打つと `Credential preflight failed` で止まる。下の入口は、認証を足した子として起動スクリプトを呼ぶ。
+
+## 手順
+
+1. arsenal の置き場を出す。
+
+   ```
+   bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch/arsenal.py" where
+   ```
+
+   置き場は、環境変数 `ARSENAL_ROOT`（clone を使うとき）、無ければ Claude Code に入れた arsenal のプラグインの置き場。見つからなければ、出力の 1 行と次の 2 つの道を使う人に見せて止まる。入れる・設定するのは使う人で、代わりにしない。
+   - プラグインを入れる: `claude plugin install arsenal --marketplace raiki61/arsenal`（arsenal の README の入れ方）
+   - clone を使う: clone の置き場を `ARSENAL_ROOT` に書く（Claude Code の settings.json の `env` に書けば会話の Bash に届く）
+2. `<置き場>/skills/run-workflow/SKILL.md` を読み、その手順に従う。ただし次の 2 つを置き換えて打つ。
+   - 起動スクリプト `bun "${CLAUDE_PLUGIN_ROOT}/engine/launch/arsenal.ts"` は、このプラグインの入口 `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch/arsenal.py"` に置き換える（後ろの引数はそのまま）。ここの `${CLAUDE_PLUGIN_ROOT}` はこのプラグイン（works-dispatch）の置き場で、Claude Code が入れる。
+   - それ以外の `${CLAUDE_PLUGIN_ROOT}`（ワークフローの一覧 `workflows/`・README・`install-archon.ts` など）は、1 の置き場に置き換える。
+
+## 落とし穴
+
+- 入口は、足した認証の段の名前を標準エラーに `arsenal: 認証の段 …` の 1 行で出す（トークンの値は出さない）。`none` のまま `Credential preflight failed` で止まったら、run-workflow のスキルの 2 のとおり出力を使う人に見せて止まる。認証の足し方の設定（`CLAUDE_TOKEN_HELPER` など）は、claude-plugins の `libs/claude-auth/README.md`（https://github.com/raiki61/claude-plugins/tree/main/libs/claude-auth ）。
+- 待つ `workflow wait` は Bash のツールの時間の上限を 10 分にして打つ（run-workflow のスキルの 3）。

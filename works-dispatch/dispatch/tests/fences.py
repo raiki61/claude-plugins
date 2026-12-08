@@ -34,7 +34,8 @@ OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 # board.py は入口 dispatch.py の --board の流れを分けた物で、裏で起動し（--detach）、止める前に ps で相手のコマンドを確かめる（--restart）
 SUBPROCESS_OK = {"cmdrun.py", "herdr.py", "gitx.py", "claudex.py", "ghx.py", "tierx.py", "dispatch.py", "landgate.py",
                  "calls.py", "installed.py", "orders.py", "delivers.py", "says.py", "limit_hook.py", "wake_check.py", "limits_entry.py", "wiring.py",
-                 "queuerun.py", "rentx.py", "board.py", "wake_spawn.py", "apicmds.py"}
+                 "queuerun.py", "rentx.py", "board.py", "wake_spawn.py", "apicmds.py", "arsenal.py"}
+# arsenal.py はスキル arsenal が打つ入口で、arsenal の起動スクリプトを bun で起動し、出力を使う人へそのまま流す
 # apicmds.py は dispatch.py の値を返す入口の部品を分けた物で、dispatch.py を別の処理として打つ（subprocess.run を既定の引数に持つ）
 # D4: 外のコマンドの既定の起動 cmdrun を import してよい所。cmdrun は subprocess を包んだだけなので、ここを見ないと subprocess の一覧の外から
 # cmdrun.run で外のコマンドを起動できる。外への口（PORTS）と、whose-turn を呼ぶ nodes/prs.py だけ（タスク a1e13d）

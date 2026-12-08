@@ -10,7 +10,7 @@
 - 試し: 実機の Linux・Windows でプラグインを入れて確かめる部署の名前（会社の形の受け持ちの 1 つ）。
 - POSIX: シェルのコマンドの振る舞いを OS をまたいで決めた規格（[The Open Group の POSIX.1-2024 のユーティリティの一覧](https://pubs.opengroup.org/onlinepubs/9799919799/idx/utilities.html)）。macOS（BSD のツール）と Linux（GNU のツール）で同じに動くのは、ここに書かれた形とオプションだけ。
 
-対象は [README](README.md) の「対象」の 5 つのプラグイン（attention・convergence-loops・gates・tiers・works-dispatch）に、rent-or-buy・works と、ルートの `scripts/`・`tests/`・CI（`.github/workflows/`）を足した物。works は誰の受け持ちでもないので、直しは一度きりの直しを受ける作業に頼む（[スキルの書き方の標準](skill-authoring.md)も、works の直しを作業に頼む）。
+対象は [README](README.md) の「対象」の 5 つのプラグイン（attention・convergence-loops・gates・tiers・works-dispatch）に、rent-or-buy と、ルートの `scripts/`・`tests/`・CI（`.github/workflows/`）を足した物。
 
 ## なぜ要るか
 
@@ -50,6 +50,5 @@ Windows では、Git for Windows が在れば Bash のツールは Git Bash で�
 
 ## 直さないと決めた物
 
-- works の試験の全段は CI の macOS でだけ回る。ubuntu と windows に足さない訳は `.github/workflows/test.yml` の works の job の注に書いてある（ubuntu は試験の側に macOS の一時の置き場の前提が残り、windows は全段を実機で回して測っていない）。works は macOS の Apple silicon を要る物と書いているので、決まり 5 の止まり方が入れば足りる。
 - `.github/workflows/mutation.yml` の `mapfile`（bash 4 から）は ubuntu の job の中でだけ回るので直さない。
 - gates の `coldread-gate.py` の `/tmp` と `/private/tmp` の扱い、works-dispatch の `claudex.py` の信頼の鍵（claude の設定ファイルが信頼済みのフォルダを覚えるときの、フォルダの path の鍵）の扱いは、macOS の `/tmp` と `/private/tmp` のようなシンボリックリンクをほかの OS でも崩さずに揃える物で、macOS 専用の書き方ではない。

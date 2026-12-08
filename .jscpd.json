@@ -12,7 +12,6 @@
     "for \\w+ in \\(sys\\.stdout, sys\\.stderr\\):\\s*\\n\\s*if hasattr\\(\\w+, \"reconfigure\"\\):\\s*\\n\\s*\\w+\\.reconfigure\\(encoding=\"utf-8\"\\)"
   ],
   "ignore": [
-    "works/**",
     "**/tests/**",
     "**/test/**",
     "**/test_*",

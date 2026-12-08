@@ -643,7 +643,6 @@ expect_output 0 "見ていないもの" "milestone-map: --help に色と線の�
 # works-dispatch の試験は、このリポジトリの会社の形（.claude/company.toml）の鍵も読む（test_known_keys.py）
 scope works-dispatch .claude/company.toml
 # ---- works-dispatch/dispatch: 自分の番の PR を herdr の作業場に広げるライン ----
-# 旧 works の試験の殻（works/tests/run.sh）には載せない（設計書 works-dispatch/docs/specs/2026-10-14-catchup-dispatch-design.md の D1）。
 # 試験と、設計書のセクション 4 の決まりのチェック（works-dispatch/dispatch/tests/test_rules.py）を 1 本で回す。herdr・gh・claude には触らない。
 # 試験は git の子のプロセスを待つ時間が長いので、tests/parallel.py がクラスを小さい組に分けて別のプロセスで並べる（中身は unittest discover と同じ）
 expect_output 0 "OK" "works-dispatch/dispatch: ノードの試験と決まりのチェック（D1〜D6・D8）" \

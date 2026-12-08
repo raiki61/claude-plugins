@@ -20,7 +20,7 @@ Anthropic は、エージェントのツールの出力に、絞り込み・範�
 もう同じ形の物（手本）:
 
 - attention の `--out`（`attention/scripts/lib/outfile.py`）: 長い出力をファイルに書き、会話にはパスと、行番号つきのセクションの目次だけを返す。
-- graphloops の盤面の要約: 行を 80 で切り、`…残り N 件` と書く（graphloops は 2026-12-06 にプラグインごと消した。同じ形が works の写し `works/.shared/core/graphloops/engine/render.py` に残る）。
+- graphloops の盤面の要約: 行を 80 で切り、`…残り N 件` と書く（graphloops は 2026-12-06 にプラグインごと消した）。
 - works-dispatch の `--deliver` などの「止めた: 何が（どう直す）」の形と、tiers の点検（足りない物・入れ方・打ち直すコマンド）。
 - works-dispatch の役の文（`role_hook.py`）: 替わったときだけ足し、上限を超えたら置き場のファイルを読むよう頭に書く。
 

@@ -61,7 +61,7 @@ ran=$((ran + 1))
 # 「CI が回す設定になっている」ことだけは必ず測る（設定ごと消せば静かに覆いが無くなる形を塞ぐ）
 # YAML の読み手（PyYAML）で読む。ローカルに無ければ見送り、CI の FAIL_ON_SKIP=1 が SKIP_ALLOW に無い名前（pyyaml）として赤にする（上のスキルの説明と同じ）
 if "$PY_BIN" -c 'import yaml' >/dev/null 2>&1; then
-    expect_output 0 "CI_LINT_OK" "CI の設定が shellcheck を回す（ローカルにツールが無い環境でも覆いが消えない）。どの OS にも同じ版の shellcheck を入れ、tests/run.sh の段に FAIL_ON_SKIP=1 と OS ごとの SKIP_ALLOW を渡す。engine が走らせる宣言（.review-checks.json）の段の名前が CI の run を持つ段に在る。works の job が全履歴で取り、works/tests/run.sh を 0..N-1 の組に分けて組の数を段に渡し、FAIL_ON_SKIP=1 で回す。validate の job が版を固定した claude を入れて tests/plugin-validate.py を回す。dep-names の job が依存先を commit の SHA で固定して取り、convergence-loops/scripts/dep-names.py を回す。actionlint・zizmor・tach・code-dirt の段が、版のファイル（scripts/lint-requirements.txt）から入れて workflow の書き方・GitHub Actions の設定・モジュールの依存の向き・コードの汚れを見る。どの job の頭にも if: と continue-on-error: が無い。起動するのは main と release/** への push と手での起動だけで、同じブランチで待つ run は 1 つまで（走っている run は止めない）" \
+    expect_output 0 "CI_LINT_OK" "CI の設定が shellcheck を回す（ローカルにツールが無い環境でも覆いが消えない）。どの OS にも同じ版の shellcheck を入れ、tests/run.sh の段に FAIL_ON_SKIP=1 と OS ごとの SKIP_ALLOW を渡す。engine が走らせる宣言（.review-checks.json）の段の名前が CI の run を持つ段に在る。validate の job が版を固定した claude を入れて tests/plugin-validate.py を回す。dep-names の job が依存先を commit の SHA で固定して取り、convergence-loops/scripts/dep-names.py を回す。actionlint・zizmor・tach・code-dirt の段が、版のファイル（scripts/lint-requirements.txt）から入れて workflow の書き方・GitHub Actions の設定・モジュールの依存の向き・コードの汚れを見る。どの job の頭にも if: と continue-on-error: が無い。起動するのは main と release/** への push と手での起動だけで、同じブランチで待つ run は 1 つまで（走っている run は止めない）" \
         "$PY_BIN" - "$ROOT" <<'PYCI'
 import json, pathlib, re, sys
 import yaml
@@ -149,23 +149,6 @@ assert not any("continue-on-error" in s for s in steps), f"{wf}: continue-on-err
 ps = step("root pytest")
 assert (ps.get("env") or {}).get("SKIP_ALLOW") == "${{ matrix.skip_allow }}", (f"{wf}: pytest の段が OS ごとの許しの一覧"
     f"（SKIP_ALLOW: ${{{{ matrix.skip_allow }}}}）を渡していない——Windows の宣言つきの見送りが失敗に数えられる／固定の値だと他の OS で許しすぎる: {ps}")
-# **works の試験の全段を回す job。** 見るのは要の 3 つだけ（2026-10-09 の掃除: 段の並びを丸ごと写して見ていた頃は、版の上げや
-# 段の足し引きのたびに写しも直すだけで、捕まえた食い違いは無かった）: 全履歴を取る（works の試験は git の全履歴を引く）・
-# 見送りを失敗に数える（FAIL_ON_SKIP=1）・組（shard）の番号を 0..N-1 で欠けなく並べ、N を段の WORKS_SHARD の「/N」と揃える
-# （欠けた組のモジュールはどの runner でも回らない）
-assert "works" in jobs, f"{wf}: works の試験の全段を回す job works が無い（{sorted(jobs)}）"
-wsteps = jobs["works"].get("steps") or []
-wco = [s for s in wsteps if str(s.get("uses", "")).split("@")[0] == "actions/checkout"]
-assert len(wco) == 1 and (wco[0].get("with") or {}).get("fetch-depth") == 0, f"{wf}: works の job が全履歴（fetch-depth: 0）で取っていない: {wco}"
-wrun = [s for s in wsteps if s.get("run") == "sh works/tests/run.sh"]
-assert len(wrun) == 1, f"{wf}: works の job に works/tests/run.sh を回す段がちょうど 1 つ無い: {wsteps}"
-wenv = wrun[0].get("env") or {}
-assert wenv.get("FAIL_ON_SKIP") == "1", f"{wf}: works の段が見送りを失敗に数えていない（FAIL_ON_SKIP: \"1\"）: {wrun[0]}"
-wshards = matrix("works").get("shard")
-assert isinstance(wshards, list), f"{wf}: works の job の matrix に組の一覧（shard: [0, 1, ...]）が無い: {matrix('works')}"
-assert wshards == list(range(len(wshards))) and len(wshards) >= 2, f"{wf}: works の組の一覧 {wshards} が 0..N-1 の並びでない"
-assert wenv.get("WORKS_SHARD") == f"${{{{ matrix.shard }}}}/{len(wshards)}", (
-    f"{wf}: works の段の WORKS_SHARD が組の数 {len(wshards)} と揃っていない: {wrun[0]}")
 # **配る形の標準（docs/standards/plugin-manifest.md）は validate の job だけが見る**（公式の検査に claude が要るので tests/run.sh では回さない）。
 # job か段が消えると標準の検査が黙って消え、版を固定せずに入れると Anthropic が警告を足した日に commit と関わりなく赤になる
 assert "validate" in jobs, f"{wf}: 公式の検査で配る形を見る job validate が無い（{sorted(jobs)}）"
@@ -409,9 +392,7 @@ for f in sorted(root.rglob("*.py")) + sorted(root.rglob("*.sh")):
     # **区切りは `/` に正規化する。** `str(f)` は Windows で `tests\\run.sh` になり、区切りを字で比べる除外が効かない
     # （実測 2026-09-14: commit b64936d の windows-latest だけ赤。除外は parts で見て、出す名前は as_posix にする）
     rel = f.relative_to(root).as_posix()
-    # works は自分の試験の一式（works/tests/run.sh）を持ち、ここのチェックを使わないので走査の外（2026-10-09 の掃除: works の
-    # 整数の定数を 1 つずつ NOT_RATCHET に理由つきで足すだけで、突合の要る物は 1 つも無かった）
-    if ".git" in f.relative_to(root).parts or "node_modules" in f.relative_to(root).parts or f.relative_to(root).parts[0] == "works":
+    if ".git" in f.relative_to(root).parts or "node_modules" in f.relative_to(root).parts:
         continue
     body = f.read_text(encoding="utf-8", errors="replace")
     if "tests" in f.relative_to(root).parts:
