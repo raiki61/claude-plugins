@@ -25,11 +25,21 @@ attention と works-dispatch/dispatch/vendor の写し 7 組が組ごと印を�
 どちらかが赤になる（2026-12-08、05f91b14 が役の定義 5 本と works の写しに印を足し、works の試験が赤になった。CI の run 47962956624）。
 台帳に載る写しが印を持てば赤にする。
 
+**写しの置き場とパッケージの欠けも見る**（プラグインをまたぐライブラリの標準 docs/standards/shared-libraries.md の決まり 5）。
+- 写し（正本でない、印を持つファイル）は、path のどこかに `vendor/` のフォルダを持つ。置き場を 1 つの名前に揃え、どれが写しで
+  直してはいけない物かを path で分かるようにする。今そうでない写しは下の OUTSIDE_VENDOR に載せて通し、載っているのに vendor/ へ
+  移った・消えた物も赤にする（一覧は縮むだけにする。scripts/terms-baseline.json と同じ考え）。works/ の下の写しは見ない
+  （標準の対象から works を外し、どの部署も触らないので、移せない物を一覧に残し続けない）。
+- 正本がパッケージのフォルダ（`__init__.py` の在るフォルダ）の中に在るとき、そのフォルダの印を持つ正本の全部について、写しを
+  1 つでも持つ写しのフォルダには、全部の写しが在る。組ごとに見るだけだと、ある使う側に一部だけが写っていても、ほかの使う側に
+  写しが在れば組が 2 つ以上になって通ってしまう。
+
 使い方:
     python3 scripts/shared-copies.py                     # 確かめる(tests/run.sh がこれを呼ぶ)
     python3 scripts/shared-copies.py --sync <直した写し>  # その 1 本を組の全員へ配る
 
-終了コード: 0 = 揃っている / 1 = 割れている・写し先が無い・正本が無いか印が無い・走査が空回り・読めない本文が在る / 2 = 使い方が違う
+終了コード: 0 = 揃っている / 1 = 割れている・写し先が無い・正本が無いか印が無い・走査が空回り・読めない本文が在る・
+写しが vendor/ の外に在る（一覧に無い）か一覧が古い・パッケージの写しのフォルダに欠けが在る / 2 = 使い方が違う
 """
 import pathlib
 import re
@@ -46,6 +56,14 @@ SELF = pathlib.Path(__file__).resolve()  # 印を**データとして**持つの
 # 印の行: 行の全体が `shared-copy: <path>`（頭に `# ` を付けてよい）。path はリポジトリの直下からの相対で、空白を含まない
 MARK = re.compile(r"^(?:#[ \t]*)?shared-copy:[ \t]*(\S+)[ \t]*$", re.M)
 SUFFIXES = (".py", ".sh", ".js", ".mjs", ".md")  # 印を見るファイル（code-dirt.py の EXTS と .md）
+VENDOR = "vendor"  # 写しの置き場のフォルダの名前（標準の決まり 5）
+# vendor/ の外に在ることを今だけ許す写し（2026-12-08 の main から作った。各担当が vendor/ へ移したら消す。消し忘れも赤）
+OUTSIDE_VENDOR = (
+    "attention/scripts/lib/claude_auth.py",
+    "gates/hooks/claude_auth.py",
+    "gates/hooks/pick-python.sh",
+)
+UNWATCHED = "works/"  # 置き場を見ない写しの頭（標準の対象の外）
 PINNED = "works/.shared/core"  # works の写しの置き場。下の台帳 COPIED_FROM* の 1 行目が写した commit、2 行目からが台帳の置き場からの写しの path
 
 
@@ -107,14 +125,54 @@ def canon_problems(gs):
 
 
 def rel(p):
-    return str(p.relative_to(ROOT))
+    return str(p.relative_to(ROOT)).replace("\\", "/")  # 一覧と比べるので、Windows でも / で区切る
 
 
-def check(gs):
+def copies(gs):
+    """正本でない写しの path（リポジトリ直下からの / 区切り）の集合。"""
+    return {rel(p) for canon, ps in gs.items() for p in ps if p != ROOT / canon}
+
+
+def place_problems(gs):
+    """写しが vendor/ の下に在るか。外に在って一覧に無い物と、一覧に在るのに外の写しでなくなった物を NG の行で返す。"""
+    outside = {c for c in copies(gs) if VENDOR not in c.split("/")[:-1] and not c.startswith(UNWATCHED)}
+    out = [f"NG {c}: 写しが vendor/ の下に無い。ソースのルートの下の vendor/ へ移せ（docs/standards/shared-libraries.md の決まり 5）"
+           for c in sorted(outside - set(OUTSIDE_VENDOR))]
+    out += [f"NG {c}: vendor/ の外の写しの一覧（scripts/shared-copies.py の OUTSIDE_VENDOR）に在るが、もう vendor/ の外の写しでない"
+            "（移したか消した）。一覧から消せ" for c in sorted(set(OUTSIDE_VENDOR) - outside)]
+    return out
+
+
+def package_problems(gs):
+    """パッケージの正本のフォルダごとに、写しを 1 つでも持つ写しのフォルダが、そのフォルダの印を持つ正本の全部を写しているか。"""
+    pkgs = {}  # 正本のパッケージのフォルダ → そこに在る印を持つ正本
+    for canon in gs:
+        c = ROOT / canon
+        if c in gs[canon] and (c.parent / "__init__.py").is_file():
+            pkgs.setdefault(c.parent, []).append(c)
+    out = []
+    for pkg, members in sorted(pkgs.items()):
+        have = {}  # 写しのフォルダ → 写しの在る正本の名前
+        for c in members:
+            for p in gs[rel(c)]:
+                if p != c:
+                    have.setdefault(p.parent, set()).add(c.name)
+        names = {c.name for c in members}
+        for d, got in sorted(have.items()):
+            if got != names:
+                out.append(f"NG {rel(d)}: パッケージ {rel(pkg)} の一部だけを写している（無い写し: {'・'.join(sorted(names - got))}）。"
+                           "正本のフォルダの全部を写せ（docs/standards/shared-libraries.md の決まり 5）")
+    return out
+
+
+def check(gs, problems=()):
+    """組ごとの揃いを見て、置き場とパッケージの欠けの NG の行（problems）と合わせて、どれも無いときだけ OK を出す。"""
     if not gs:
         print("NG 写しだと名乗る本文が 1 つも無い(走査が空回り——このチェックは何も測っていない)")
         return 1
-    bad = 0
+    for line in problems:
+        print(line)
+    bad = 1 if problems else 0
     for name, ps in sorted(gs.items()):  # name は名指す正本の path
         where = [rel(p) for p in ps]
         if len(ps) < 2:
@@ -161,7 +219,7 @@ def main(argv):
     if bad or lost:
         return 1
     if not argv:
-        return check(gs)
+        return check(gs, place_problems(gs) + package_problems(gs))
     if argv[0] == "--sync" and len(argv) == 2:
         return sync(argv[1], gs)
     print(__doc__.split("使い方:")[1].strip())
