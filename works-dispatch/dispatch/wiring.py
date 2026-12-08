@@ -332,7 +332,7 @@ class Ports:
         return found[0] if len(found) == 1 else None
 
     def open_pages(self, repo, numbers):
-        """送り終えた PR の /catchup のページのうち書かれているものを、ATTENTION_CATCHUP_OPEN=1 のときだけ VS Code の窓にタブで開く。既定では path を出す 1 行だけ（vscode.open_pages）。"""
+        """送り終えた PR の /catchup のページのうち書かれているものを、ATTENTION_CATCHUP_OPEN=0 でなければ、attention の拡張に頼んでフォーカスを取らずに VS Code の窓に開く（vscode.open_pages）。"""
         return vscode.open_pages([p for p in (vscode.page_path(repo.repo, n) for n in numbers) if p.is_file()], self.env)
 
     def caller(self, listed):

@@ -32,7 +32,7 @@ OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 # queuerun.py は入口 dispatch.py の --queue-run の流れを分けた物で、メインブランチへ入れる列の先頭を取ってから外のツールのコマンドを回す
 # wiring.py は入口の口の束（Ports）を組み立てる所で、始める前の確かめが作業場のシェルを起動して読む
 # board.py は入口 dispatch.py の --board の流れを分けた物で、裏で起動し（--detach）、止める前に ps で相手のコマンドを確かめる（--restart）
-SUBPROCESS_OK = {"cmdrun.py", "herdr.py", "gitx.py", "claudex.py", "ghx.py", "vscode.py", "tierx.py", "dispatch.py", "landgate.py",
+SUBPROCESS_OK = {"cmdrun.py", "herdr.py", "gitx.py", "claudex.py", "ghx.py", "tierx.py", "dispatch.py", "landgate.py",
                  "calls.py", "installed.py", "orders.py", "delivers.py", "says.py", "limit_hook.py", "wake_check.py", "limits_entry.py", "wiring.py",
                  "queuerun.py", "rentx.py", "board.py", "wake_spawn.py", "apicmds.py"}
 # apicmds.py は dispatch.py の値を返す入口の部品を分けた物で、dispatch.py を別の処理として打つ（subprocess.run を既定の引数に持つ）

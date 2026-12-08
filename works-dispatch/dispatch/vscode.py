@@ -1,27 +1,37 @@
-"""VS Code への口。dispatch が送り終えた PR の /catchup のページを、ATTENTION_CATCHUP_OPEN=1 のときだけ、生きている VS Code の窓にタブで開く。
+"""VS Code への口。dispatch が送り終えた PR の /catchup のページを、attention の拡張に頼んで、フォーカスを取らずに VS Code の窓に開く。
 
 dispatch は会話を何件も一度に起動するので、起動した会話には /catchup のページを開かせない（launch の
-ATTENTION_CATCHUP_OPEN=0）。その代わり、全件を送り終えた後にここで 1 回だけ、送った件のページを扱う。
-既定（旗が未設定）では開かず、ページの path を人に見せる 1 行に出すだけにする（持ち主が端末でクリックして開く）。
-VS Code はフォーカスを取らずに開く口を持たず、開くと持ち主が打っていた端末から入力が奪われる（持ち主 2026-12-01
-「vscodeのフォーカス取らないようにできますか」。attention の /catchup の既定と同じ。タスク 10caa7）。
-ページの置き場は attention の /catchup の決まり（~/.cache/attention/catchup/<owner>-<name>/<番号>.html）で、
-attention の中は読まない（vendor の決まり）。書かれていないページは開かない。
+ATTENTION_CATCHUP_OPEN=0）。その代わり、全件を送り終えた後にここで 1 回だけ、送った件のページを開く。
+旗は attention の /catchup と同じ意味で読む: ATTENTION_CATCHUP_OPEN=0 なら開かず、未設定とほかの値なら開く。
 
-窓の探し方は attention の catchup_html と同じ考え方: PATH の code（無ければ Remote の server が置いた
-remote-cli の code の新しいもの）を、窓が CLI に開く socket（vscode-ipc-*.sock）ごとに呼ぶ。herdr の中の
-会話は古い VSCODE_IPC_HOOK_CLI を継いでいることがあるので、見つけた socket を全部試す。死んだ socket は
-すぐ失敗で返る。開けなくても dispatch は失敗にしない（人に見せる 1 行を返すだけ）。
+開くのは attention の拡張（フォーカスを取らずに開く拡張。attention の /catchup setup が入れる）
+で、code の CLI は使わない。CLI にはフォーカスを取らずに開く選択肢が無く、開くと持ち主が打っていた端末から入力が奪われる
+（持ち主 2026-12-01「vscodeのフォーカス取らないようにできますか」、2026-12-08「フォーカスが持っていかれないようにだけしてほしい」。
+タスク 10caa7・e126e7・5e5a1f）。拡張とは ~/.cache/attention/opener/ の下のファイルで話す。受け渡しの形は attention の文書
+（attention/docs/catchup-spec.md の 5.10）から引き、attention の中は読まない（vendor の決まり。プラグインは 1 つずつ配られる）:
+- alive/<pid>.json: 拡張の窓ごとの動いている印。拡張が 10 秒ごとに書き直すので、BEAT_STALE_SEC より古い印は死んだ窓
+- requests/<id>.json: 開いてほしいページ（{id, path, view_type, at}）。拡張は 0.5 秒ごとに見て、10 秒より古い頼みは開かない
+- acks/<id>.<pid>.json: 窓ごとの返事（{ok, error, window}）
+attention の描く側は 1 回に 1 件を頼むが、ここは全件の頼みを先に書いてから返事をまとめて待つ（件数ぶん待ちを重ねない）。
+頼みには "preview": false も書く。拡張は新しいタブをプレビュー（次に開く物に置き換わるタブ）で開くので、何件も続けて開くと
+最後の 1 件しか残らない。拡張がこの項目を読むまでは、残るのは最後の 1 件になる。
+
+ページの置き場は attention の /catchup の決まり（~/.cache/attention/catchup/<owner>-<name>/<番号>.html）。書かれていない
+ページは開かない。開けなくても dispatch は失敗にしない（path を添えた、人に見せる 1 行を返すだけ）。
 """
 
 import glob
+import json
 import os
 import pathlib
-import shutil
-import subprocess
-import tempfile
+import secrets
+import time
 
-OPEN_ENV = "ATTENTION_CATCHUP_OPEN"  # 1 のときだけ開く。未設定と 0 は開かない（attention の /catchup と同じ旗）
+OPEN_ENV = "ATTENTION_CATCHUP_OPEN"  # 0 なら開かない。未設定とほかの値は開く（attention の /catchup と同じ旗・同じ意味）
+VIEW_TYPE = "simpleHtmlViewer.preview"  # 拡張 Simple HTML Viewer の view type（attention の /catchup setup が紐付ける）
+BEAT_STALE_SEC = 30  # 拡張は 10 秒ごとに印を書き直す。3 回ぶん書かれなければ死んだ窓
+ACK_WAIT_SEC = 5  # 新しい返事が来なくなってから待つ秒。拡張は 0.5 秒ごとに頼みを見て、1 件ずつ開く
+POLL_SEC = 0.1
 
 
 def page_path(repo, number, home=None):
@@ -30,49 +40,78 @@ def page_path(repo, number, home=None):
     return pathlib.Path(home or pathlib.Path.home()) / ".cache" / "attention" / "catchup" / f"{owner}-{name}" / f"{number}.html"
 
 
-def _mtime(p):
-    try:
-        return os.path.getmtime(p)
-    except OSError:
-        return 0.0
+def opener_dir(home=None):
+    """attention の拡張と話す置き場。"""
+    return pathlib.Path(home or pathlib.Path.home()) / ".cache" / "attention" / "opener"
 
 
-def code_cli(home=None, which=shutil.which):
-    exe = which("code")
-    if exe:
-        return exe
-    home = pathlib.Path(home or pathlib.Path.home())
-    found = glob.glob(str(home / ".vscode-server" / "cli" / "servers" / "*" / "server" / "bin" / "remote-cli" / "code"))
-    found += glob.glob(str(home / ".vscode-server" / "bin" / "*" / "bin" / "remote-cli" / "code"))
-    return max(found, key=_mtime) if found else None
+def windows(base, now):
+    """動いている印の新しい窓（拡張のプロセス）の pid の並び。置き場が無ければ空。"""
+    alive = []
+    for beat in glob.glob(str(base / "alive" / "*.json")):
+        try:
+            fresh = now - os.path.getmtime(beat) <= BEAT_STALE_SEC
+        except OSError:
+            continue  # 拡張が閉じるときに消した
+        if fresh:
+            alive.append(pathlib.Path(beat).stem)
+    return sorted(alive)
 
 
-def sockets(env):
-    """窓の socket を新しい順に。TMPDIR（無ければ OS の一時の置き場）と XDG_RUNTIME_DIR を探し、環境の VSCODE_IPC_HOOK_CLI も足す。
-    裏の会話（CLAUDE_JOB_DIR の有る会話）では POSIX の /tmp も探す（部署の会話の Bash は TMPDIR が会話の置き場に向く
-    〔role_hook.put_tmpdir〕が、VS Code は socket を /tmp に置く）。"""
-    found = set()
-    also = "/tmp" if os.name != "nt" and env.get("CLAUDE_JOB_DIR") else ""
-    for d in (env.get("TMPDIR") or tempfile.gettempdir(), env.get("XDG_RUNTIME_DIR") or "", also):
-        if d:
-            found.update(glob.glob(os.path.join(d, "vscode-ipc-*.sock")))
-    hook = env.get("VSCODE_IPC_HOOK_CLI")
-    if hook and os.path.exists(hook):
-        found.add(hook)
-    return sorted(found, key=_mtime, reverse=True)
+def _write(path, data):
+    """書きかけを拡張に読ませない（拡張は .json で終わる名前だけを読むので、.tmp に書いてから置き換える）。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
 
 
-def _run(argv, env):
-    """終了コード。起動できなければ None。"""
-    try:
-        return subprocess.run(argv, env=env, capture_output=True, encoding="utf-8", errors="replace",
-                              stdin=subprocess.DEVNULL).returncode
-    except OSError:
+def _answers(base, rid):
+    """頼み rid への返事の dict の並び。読めない返事は失敗の返事として数える。"""
+    out = []
+    for p in sorted(glob.glob(str(base / "acks" / f"{rid}.*.json"))):
+        try:
+            got = json.loads(pathlib.Path(p).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            got = None
+        out.append(got if isinstance(got, dict) else {"ok": False, "error": "返事を読めない"})
+    return out
+
+
+def request_all(paths, home=None, clock=time.time, sleep=time.sleep):
+    """動いている窓のすべてに paths を開かせる。動いている窓が無ければ None（何も書かない）。
+    戻り値は (窓の数, {path: 返事の dict の並び})。全部の返事が揃うか、新しい返事が ACK_WAIT_SEC 来なければ返す。
+    書いた頼みと返事は返す前に消す（拡張はもう読んだか、もう開かない）。"""
+    base = opener_dir(home)
+    alive = windows(base, clock())
+    if not alive:
         return None
+    rids = {}
+    for i, p in enumerate(paths):
+        rid = f"{int(clock() * 1000)}-{os.getpid()}-{i}-{secrets.token_hex(3)}"
+        _write(base / "requests" / f"{rid}.json",
+               {"id": rid, "path": p, "view_type": VIEW_TYPE, "preview": False, "at": clock()})
+        rids[p] = rid
+    want, seen, last = len(alive) * len(rids), 0, clock()
+    while True:
+        got = sum(len(glob.glob(str(base / "acks" / f"{rid}.*.json"))) for rid in rids.values())
+        if got != seen:
+            seen, last = got, clock()
+        if got >= want or clock() - last >= ACK_WAIT_SEC:
+            break
+        sleep(POLL_SEC)
+    answers = {p: _answers(base, rid) for p, rid in rids.items()}
+    for rid in rids.values():
+        for f in [base / "requests" / f"{rid}.json", *glob.glob(str(base / "acks" / f"{rid}.*.json"))]:
+            try:
+                os.unlink(f)
+            except OSError:
+                pass  # 消せなくても開いたことは変わらない（attention の描く側が 5 分より古い物を消す）
+    return len(alive), answers
 
 
-def open_pages(paths, env=None, home=None, run=_run, which=shutil.which):
-    """OPEN_ENV=1 のときだけ、paths（書かれているページ）を見つけた窓すべてにタブで開く。戻り値は人に見せる 1 行。"""
+def open_pages(paths, env=None, home=None, request=request_all):
+    """paths（書かれているページ）を、OPEN_ENV=0 でなければ、フォーカスを取らずに VS Code の窓に開かせる。戻り値は人に見せる 1 行。"""
     env = dict(os.environ if env is None else env)
     paths = [str(p) for p in paths]
     if not paths:
@@ -80,16 +119,20 @@ def open_pages(paths, env=None, home=None, run=_run, which=shutil.which):
     where = "、".join(paths)
     if env.get(OPEN_ENV) == "0":
         return f"/catchup のページは開いていない（{OPEN_ENV}=0）: {where}"
-    if env.get(OPEN_ENV) != "1":
-        return (f"/catchup のページは開いていない（VS Code は開くと打っていた端末からフォーカスを取るので、既定では開かない。"
-                f"path をクリックして開く。送るたびに開くなら {OPEN_ENV}=1）: {where}")
     try:
-        cli = code_cli(home, which)
-        if not cli:
-            return f"/catchup のページは開いていない（VS Code の CLI の code が見つからない）: {where}"
-        ok = sum(1 for s in sockets(env) if run([cli, "--reuse-window", *paths], {**env, "VSCODE_IPC_HOOK_CLI": s}) == 0)
-        if not ok:
-            return f"/catchup のページは開いていない（VS Code が繋がっていない）: {where}"
-        return f"/catchup のページ {len(paths)} 件を VS Code の窓 {ok} 個に開いた"
+        got = request(paths, home)
     except Exception as e:  # noqa: BLE001 — 開けないことで dispatch を落とさない
-        return f"/catchup のページは開いていない（{type(e).__name__}: {e}）: {where}"
+        return f"/catchup のページは開いていない（{type(e).__name__}: {e}。path をクリックして開く）: {where}"
+    if got is None:
+        return ("/catchup のページは開いていない（フォーカスを取らずに開く attention の拡張が動いている VS Code の窓が無い。"
+                f"拡張は /catchup setup で入れ、入れた後なら窓を読み直す。path をクリックして開く）: {where}")
+    waited, answers = got
+    opened = [p for p in paths if any(a.get("ok") for a in answers[p])]
+    left = [p for p in paths if p not in opened]
+    if not left:
+        shown = max(sum(1 for a in answers[p] if a.get("ok")) for p in paths)  # 開けたと返した窓の数
+        return f"/catchup のページ {len(paths)} 件を、VS Code の窓 {shown} 個でフォーカスを取らずに開いた"
+    errors = [a.get("error") for p in left for a in answers[p] if a.get("error")]
+    why = f"拡張の答え: {errors[0]}" if errors else f"拡張が {waited} 個の窓で動いているはずが、応えなかった"
+    head = f"/catchup のページ {len(opened)} 件を開き、{len(left)} 件は" if opened else "/catchup のページは"
+    return f"{head}開いていない（{why}。path をクリックして開く）: {'、'.join(left)}"

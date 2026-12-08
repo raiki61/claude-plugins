@@ -27,4 +27,4 @@ dispatch のスキル（works-dispatch のプラグイン）の別ファイル�
 - `/catchup` を届けられなかった PR を黙って飛ばさない。どの回も、報告の終わりの「PR のうち /catchup が届いていない物と訳:」（「訳」は翻訳でなく理由の意味）の下に、`- #<番号>: <届かなかった理由>（<結末の語>）` を 1 本 1 行で出す（`--dry-run` では届かない見込みの PR）。全部に届いたなら出さない。`--open-only` で開いただけの PR（`opened`）は、打たないと頼まれた物なので出さない。
 - シェルではない物（エディタ・dev server・別の会話）が前に居るペインには打ち込まない（`pane_busy`）。起動した Claude Code が信頼やログインの確認の画面で止まったら、`/catchup` を送らずに `blocked` と報告する。
 - 依存（`.venv`・`node_modules`）は入れない。試験を走らせる段になってから、その会話の中で入れる。
-- 起動した会話の `/catchup` のページ（`/catchup` が書く HTML のファイル）を、会話ごとには VS Code の窓に開かない（起動するコマンドの前に `ATTENTION_CATCHUP_OPEN=0` を置く）。全件を送り終えた後も、既定では開かず、送った PR のページの path を報告に出すだけにする（VS Code は開くと持ち主が打っていた端末からフォーカスを取るため）。`ATTENTION_CATCHUP_OPEN=1` で dispatch を走らせたときだけ、送った PR のページをまとめて、生きている VS Code の窓にタブで開く（窓が無ければ path を報告に出す）。
+- 起動した会話の `/catchup` のページ（`/catchup` が書く HTML のファイル）を、会話ごとには VS Code の窓に開かない（起動するコマンドの前に `ATTENTION_CATCHUP_OPEN=0` を置く）。全件を送り終えた後に、送った PR のページをまとめて、attention の拡張（フォーカスを取らずに開く拡張。`/catchup setup` が入れる）に頼んで、動いている VS Code の窓に開く。持ち主が打っていた端末からフォーカスは取らない。旗は attention の `/catchup` と同じ意味で、`ATTENTION_CATCHUP_OPEN=0` で dispatch を走らせたときは開かない。開かないときと、拡張が動いている窓が無いときは、送った PR のページの path を報告に出す。
