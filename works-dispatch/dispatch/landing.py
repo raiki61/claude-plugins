@@ -28,7 +28,6 @@
 束の道は landbatch.py、push し終えた後の始末は landafter.py、入れた部署の片付けは landtidy.py。ここは並べる順と空打ちの見立てを持つ。
 """
 
-
 import os
 import time
 import types

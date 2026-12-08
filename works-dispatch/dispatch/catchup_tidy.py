@@ -18,7 +18,6 @@ def pane_at(h, path):
                  if p.get("agent") == chat.AGENT and os.path.realpath(p.get("cwd") or "") == os.path.realpath(path)), None)
 
 
-
 def end_conversation(ports, path):
     """その場所の会話を終える（turn.close_session）。(closed か close_failed, 訳)。herdr に会話のペインが無ければ
     （会話が herdr の外の端末に居るなど）終えない。"""

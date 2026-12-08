@@ -118,7 +118,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `roster.py` — herdr に開いている会社と部署を読み、頼んだ場所の名前を引く。
 - `convos.py` — 部署の会話と待ち受けの様子を見て、止まった会話を起動し直す。
 - `placeattrs.py` — フックが打たれた場所の部署の属性を読む既定の口（`placeattrs.read`）。単独の入口のフック（`wake_hook.py`・`limit_hook.py`・`refresh_hook.py`）と `stops.py` が、属性を読む関数の既定の引数に渡す。
-- `stops.py` — Stop フックの判定（部署の会話が結果報告せずにターンを終えるのを差し戻す文と数え方。`stop_hook`・`stop_reason`）。入口は `orders.py stop` のまま。待ち受け（`wake_hook.py`）も同じ `stop_reason` を呼ぶ。
+- `stops.py` — Stop フックの判定（部署の会話が結果報告せずにターンを終えるのを差し戻す文と数え方。`stop_hook`・`stop_reason`）。入口は `orders.py stop` のまま。待ち受け（`wake_warm.py`）も同じ `stop_reason` を呼ぶ。
 - `unstick.py` — 順番待ちが渡らずに止まった部署の訳を読み、窓に字を打たずに動かす（`convos.py` の上。`orders.py`・`says.py`・`nudges.py`・`move.py` が呼ぶ）。
 - `queues.py` — 受信箱のログを書き、順番待ちのタスクを探す。
 - `roleload.py` — 会社の形のファイルを読んで、役の項目・gh のアカウント・頭の項目の表にする（`roleload.load`）。形の違う役は注記に書いて外す。`nodes/role.py` から分けた。

@@ -49,7 +49,7 @@ def _listing(a, cfg, repo, ports):
 
 class _Listing:
     """_listing の 1 回の状態（読んだ PR・会話・場所・送った控え・判定・割り振り・結末・報告の頭の行）と、その段。
-    notes は _listing が作った list で、段は同じ list に足す（_issue_item・_earlier_report も同じ list に足す）。"""
+    notes は _listing が作った list で、段は同じ list に足す（catchup_open.issue_item・catchup_open.earlier_report も同じ list に足す）。"""
 
     def __init__(self, a, cfg, repo, ports, notes):
         self.a, self.cfg, self.repo, self.ports, self.notes = a, cfg, repo, ports, notes
@@ -429,7 +429,7 @@ class _Listing:
                               "付いた後の一覧の回が、その会話に /catchup を送り直す")
 
     def _send_then(self, ready):
-        """--then のコマンドを打ち（_type_then）、控えを書き、/catchup の終わった PR のページを扱う。"""
+        """--then のコマンドを打ち（catchup_open.type_then）、控えを書き、/catchup の終わった PR のページを扱う。"""
         told, caught = catchup_open.type_then(self.cfg, self.repo, self.ports, self.a.then, ready, self.direct, self.results, self.sent)
         self.notes += told
         if self.sent_ok:
@@ -442,7 +442,7 @@ class _Listing:
         """起動した会話に /catchup と 2 ターン目の文を並べて送り（turn.catchup_then_second）、送れた PR の控えを書く。"""
         ports, listing = self.ports, self.listing
         # 送った時刻は 1 ターン目を送る直前（その後の動きを「新しい返事」と見る）、head はその時の場所の head（force-push の見分け）
-        # 自分の番でなくなった PR の会話を閉じる（_step_back）のは、一覧の回で送った物だけなので、その印を付けておく
+        # 自分の番でなくなった PR の会話を閉じる（catchup_tidy.step_back）のは、一覧の回で送った物だけなので、その印を付けておく
         stamp = {r["number"]: {"at": ports.now(), "head": ports.head_sha(r["path"]), **({"via": "listing"} if listing else {})}
                  for r, _ in ready}
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(ready)) as pool:
@@ -479,7 +479,7 @@ class _Listing:
             self.notes.append(opened)
 
     def tidy(self):
-        """一覧で回すとき: 閉じた PR と自分の番でない PR の場所を片付け（_tidy）、部署の窓を閉じ（step_back_departments）、部署を畳む。"""
+        """一覧で回すとき: 閉じた PR と自分の番でない PR の場所を片付け（catchup_tidy.tidy）、部署の窓を閉じ（step_back_departments）、部署を畳む。"""
         a, cfg, repo, ports = self.a, self.cfg, self.repo, self.ports
         self.notes += catchup_tidy.tidy(cfg, repo, ports, a.dry_run, self.found, self.turn_numbers, self.sent, self.limited)
         # 前に開いていたブランチの PR が自分の番に居る部署は、今のブランチの PR が自分の番から外れても窓を閉じない

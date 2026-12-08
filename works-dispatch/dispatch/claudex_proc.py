@@ -9,7 +9,6 @@ import time
 import cmdrun
 
 
-
 _default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）
 
 
@@ -120,9 +119,9 @@ def start_times(runner=_default_runner, now=None):
     for line in p.stdout.splitlines():
         parts = line.split()
         if len(parts) == 2 and parts[0].isdigit():
-            elapsed = elapsed(parts[1])
-            if elapsed is not None:
-                out[int(parts[0])] = now - elapsed
+            secs = elapsed(parts[1])
+            if secs is not None:
+                out[int(parts[0])] = now - secs
     return out
 
 
@@ -151,8 +150,8 @@ def host(runner=_default_runner, me=None, now=None):
     found = next((x for x in chain if _is_claude(procs[x][2])), None)
     if found is None:
         return None, None
-    elapsed = elapsed(procs[found][1])
-    return found, (None if elapsed is None else now - elapsed)
+    secs = elapsed(procs[found][1])
+    return found, (None if secs is None else now - secs)
 
 
 def in_process(pid, chain=ancestors, parent=os.getppid):

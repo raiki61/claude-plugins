@@ -8,7 +8,6 @@ import os
 import filex
 
 
-
 def trust_file(config_dir, env):
     """Claude Code がフォルダの信頼を記録するファイル（全体の設定のファイル .claude.json）。
     CLAUDE_CONFIG_DIR を入れて起動するなら <そのフォルダ>/.claude.json、入れなければ ~/.claude.json
