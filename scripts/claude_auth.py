@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """別プロセスの claude を起動するときに、**認証だけ**を子の環境へ足す。起動そのものは呼ぶ側が持つ。
 
+shared-copy: scripts/claude_auth.py
 **この本文は複数のプラグインに写しで在る**。**正本はリポジトリ直下の `scripts/claude_auth.py`**で、
 写しは `gates/hooks/` と `graphloops/scripts/` と `works/.shared/core/` と `works-dispatch/dispatch/vendor/` と `attention/scripts/lib/`（2026-10-15 時点）。
 
