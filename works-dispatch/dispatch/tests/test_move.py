@@ -17,7 +17,7 @@ import deliver_target
 import filex
 import wakenames
 import wakestate
-from nodes import deliver, keys, provision, role, wake
+from nodes import accounts, deliver, keys, provision, role, wake
 from . import scratch, test_deliver
 from .move_cases import MoveWorld
 
@@ -119,6 +119,37 @@ class Move(MoveWorld, unittest.TestCase):
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["session"], attrs["job"], attrs["account"]), ("s-dept", "d", "a1"))   # 前の会話の値に戻す
         self.assertIn("前の会話を attach で戻した", [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"][-1]["detail"])
+
+    def test_from_moves_every_talk_on_the_account_now_or_reserves_it_for_the_turn_end(self):
+        # アカウントを空ける 1 つの口（タスク 1abaa4）。手の空いた会話は今移し、ターンの途中の会話は断らずに予約する（そのターンの終わりに
+        # 待ち受けが移す）。2026-12-08 に窓口が会社ごと・会話ごとに --move を打ち、ターンの途中で断られては打ち直した
+        provision.mark(self.place, self.src, {"lifecycle": "persistent", "ask": "q1", "boss-inbox": self.inbox, "job": "d", "account": "a1"}, self.g)
+        self.ports.agents = [{"name": "調べ", "state": "idle"}]
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            self.ports.term.agent = lambda pane: {"agent": "claude", "agent_status": "working"}
+            rc, out = self.main(self.src, "--move", "--from", "a1")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("ターンの終わりに移すよう予約した: ", out)
+            self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_TO], accounts.ANY)
+            self.assertEqual(seen, [])
+            self.ports.term.agent = lambda pane: {"agent": "claude", "agent_status": "idle"}
+            rc, out = self.main(self.src, "--move", "--from", "a1")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("今移した: ", out)
+            self.assertEqual([x["ns"].only_account for x in seen], ["a2"])
+        table = {  # 場合: (引数, 終了の値, 出力に在る字)
+            "動いている会話の無いアカウント": (["--move", "--from", "a2"], 0, "動いている部署も窓口も無い"),
+            "設定に無いアカウント": (["--move", "--from", "a9"], 2, "設定の accounts に無い"),
+            "部署の名前と一緒": (["--move", "調べ", "--from", "a1"], 2, "一緒に使わない"),
+            "名前も --from も無い": (["--move"], 2, "部署か窓口の名前か、--from <アカウント> が要る"),
+            "--move の無い --from": (["--from", "a1"], 2, "--move と一緒にだけ使う"),
+        }
+        for case, (argv, code, said) in table.items():
+            with self.subTest(case):
+                rc, out = self.main(self.src, *argv)
+                self.assertEqual(rc, code, out)
+                self.assertIn(said, out)
 
     def test_no_other_account_with_room_stops(self):
         full = {"five_hour": {"used_percentage": 100}, "seven_day": {"used_percentage": 50}}

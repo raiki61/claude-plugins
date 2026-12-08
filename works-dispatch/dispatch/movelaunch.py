@@ -35,9 +35,6 @@ KEEP = ("boss", "boss-account", "boss-session", "boss-pane", "boss-inbox")
 # 前の裏の会話が止まったのを会話の一覧で見る回数（1 回ごとに ports.pause）
 STOP_LOOKS = 20
 NOT_NOW = wakenames.NOT_NOW   # 今は起動し直さない（ターンの途中・打ちかけの字）。待ち受けが次の区切りで試し直す
-# 今は起動し直さないで終わったときに、その会話の中か待ち受けから打った --move の出力に添える案内（外から打てば、訳を知らせで渡す）
-INSIDE = ("。--account を名指して打てば、次の区切り（new の部署は次のタスクを渡す前、ほかはタスクを結果報告した後にその会話で --rest を"
-          "打ったターンの終わり）で、待ち受けがそのアカウントで起動し直すよう印す")
 BUSY = ("working", "blocked")   # herdr が会話がターンの途中（動いている・確かめの画面で待つ）と見る状態。/exit を打たない
 
 
@@ -76,16 +73,15 @@ def relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, no
         # 起動できずに前の会話へ戻した。同じ先へは早めに移し直さない（区切りのたびに止めて戻すのを繰り返さない）。前に起動できなかった
         # 先も覚えたまま足す（1 つだけ覚えると、2 つの先を交互に選び直す）
         provision.mark(dept["path"], company["root"], {wakenames.MOVE_KEPT: accounts.kept_with(attrs.get(wakenames.MOVE_KEPT), chosen)}, ports.git)
-    if rc == NOT_NOW and not (a.if_changed or a.if_limited) and a.account:
-        # 区切りまで待って移す（待ち受けの --if-changed が、new の部署は次のタスクを渡す前、ほかは --rest のターンの終わりに移す。
-        # 今のアカウントを名指したなら、同じアカウントのまま起動し直す）
-        provision.mark(dept["path"], company["root"], {wakenames.MOVE_TO: chosen}, ports.git)
-        said += ("。次の区切り（new の部署は次のタスクを渡す前、ほかは" + ("タスクを結果報告した後に " if chosen == old else "")
-                 + f"その会話で --rest を打ったターンの終わり）で{'起動し直す' if chosen == old else '移す'}よう印した（属性 company.{wakenames.MOVE_TO}）")
+    if rc == NOT_NOW and not (a.if_changed or a.if_limited):
+        # 予約する。ほかのアカウントへは、そのターンの終わりに待ち受けが移す（wake_handoff.move_due。名指さなければ、移す時に空いている
+        # 物を選ぶ〔accounts.ANY〕）。今のアカウントを名指したなら、区切り（new の部署は次のタスクを渡す前、ほかは --rest のターンの終わり）
+        # で同じアカウントのまま起動し直す
+        provision.mark(dept["path"], company["root"], {wakenames.MOVE_TO: (a.account or accounts.ANY) if chosen != old else chosen}, ports.git)
+        said += ("。次の区切り（new の部署は次のタスクを渡す前、ほかはタスクを結果報告した後にその会話で --rest を打ったターンの終わり）で"
+                 "起動し直すよう印した" if chosen == old else "。そのターンの終わりに移すよう予約した") + f"（属性 company.{wakenames.MOVE_TO}）"
     if rc == NOT_NOW and not (a.if_changed or a.if_limited) and cwd and not filex.inside(cwd, dept["path"]):
         told = _tell(inbox, company["name"], dept, old, chosen, said, ports)
-    elif rc == NOT_NOW and not a.account:
-        said += INSIDE
     print("\n".join(notes + [f"{'窓口' if head else '部署'} {where}: アカウント {old or '-'} → {chosen}  "
                              + ("起動し直した" if rc == 0 else "起動し直せなかった") + (f"（{said}）" if said else "")]
                      + ([told] if told else [])))
@@ -104,9 +100,9 @@ def _tell(inbox, company_name, dept, old, chosen, said, ports):
                 f"終わり）で、待ち受けが同じアカウント {chosen} のまま、会社の形の今の起動の設定で起動し直す")
     else:
         text = (f"知らせ（返事は要らない）: この会話を --move でアカウント {chosen} へ移して起動し直そうとしたが、止めた（{said}）。"
-                "区切り（new の部署は次のタスクを渡す前、ほかはこの会話で dispatch.py --rest を打ったターンの終わり）で、"
-                f"待ち受けがアカウント {chosen} へ移す。タスクの途中でも、区切りのよい所で作業場の git ディレクトリ（git rev-parse --git-dir）の"
-                f" {wakenames.HANDOFF} に引継ぎ（完了したこと・次の手）を書いて --rest を打てば、そのターンの終わりに移り、新しい会話がタスクを続ける")
+                "このターンの終わりに、待ち受けがほかのアカウントへ移し、新しい会話がタスクを続ける。"
+                f"作業場の git ディレクトリ（git rev-parse --git-dir）の {wakenames.HANDOFF} に引継ぎ（完了したこと・次の手）を書いてから"
+                "ターンを終えると、新しい会話がそこから続ける")
     try:
         deliver.log(inbox, wake.notice(to, None, wake.NOTE, None, text, ports.now()))
     except OSError as e:

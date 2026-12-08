@@ -134,14 +134,30 @@ def remind_call_start_move(a, ports):
             return 2
         return starts.start_now(a, ports, os.getcwd(), deptstart._task) if a.start is not None else starts.due_all(a, ports, deptstart._task, fold=lambda root: catchup_depts.fold_company(a, ports, root))
     if a.move is not None:
-        return move.move(a, ports, os.getcwd(), deptstart._task)
+        why = move_flag_problem(a)
+        if why:
+            print(f"止めた: {why}")
+            return 2
+        return (move.move_from if a.move_from else move.move)(a, ports, os.getcwd(), deptstart._task)
     return NEXT
+
+
+def move_flag_problem(a):
+    """--move の引数の組み合わせの誤り（無ければ None）。--from は部署の名前を書かずに打つ（--move --from <アカウント>）。"""
+    if a.mid_task and not a.if_changed:
+        return "--mid-task は --move <部署か窓口> --if-changed と一緒にだけ使う（待ち受けが付ける）"
+    if not a.move and not a.move_from:
+        return "--move には部署か窓口の名前か、--from <アカウント> が要る"
+    if a.move_from and (a.move or a.account or a.if_limited or a.if_changed or a.model or a.effort):
+        return ("--move --from <アカウント> は部署の名前・--account・--if-limited・--if-changed・--model・--effort と一緒に使わない"
+                "（移す先は会話ごとに使用率の順で選ぶ）")
+    return None
 
 
 def handover_and_flags(a, ports):
     """--handover と、その前後に止める引数（--move・--ask・--wait・--deliver とだけ一緒に使う物）。"""
-    if (a.account or a.if_limited or a.if_changed) and a.move is None:
-        print("止めた: --account・--if-limited・--if-changed は --move と一緒にだけ使う")
+    if (a.account or a.if_limited or a.if_changed or a.move_from or a.mid_task) and a.move is None:
+        print("止めた: --account・--if-limited・--if-changed・--mid-task・--from は --move と一緒にだけ使う")
         return 2
     if a.forward and (a.ask is None or a.take is not None):
         print("止めた: --forward は --ask と一緒にだけ使う（--take --ask はタスク番号と依頼元をそのまま回すので要らない）")

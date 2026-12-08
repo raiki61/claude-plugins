@@ -1,0 +1,81 @@
+"""待ち受け（wake_hook.py）が、部署と窓口の会話をほかのアカウントへ移すかを決める部品（タスク 1abaa4）。決めるのは機械で、材料は
+使用率の控えと会話の文脈の長さだけ（会話の AI には聞かない）。移す処理は --move --if-changed（moverestart）が、控えを取り直してから決め直す。
+
+- judge: 使用率の控えを取り直さずに読み、accounts.early（移す腕と移る先の選び。立てる時の rank と同じ線）の答えを返す。設定の一覧に、今の
+  アカウントのほかに移せる先（名指しのときだけ使うアカウントを除く）が無く、予約（company.move-to）も無ければ、控えも読まずに None
+  （1 つのアカウントで使う人には、この仕組みの手間も行も出さない）。移さない訳はログに 1 度だけ残し、使えない予約は外す。
+- light: 今が移す費用の安い時か。タスクの区切り（受けたタスクを結果報告し終えたか、タスクが無い）か、文脈が compact の床
+  （wakenames.COMPACT_FLOOR）より短い時。文脈が床より短ければ、この先 compact で短くなる見込みが無く、待つほど移す（新しい会話で
+  文脈を作り直す）費用が増えるので今が安い。床以上なら近く compact で短くなるので、その後まで待つ。どちらも同じ単価のトークンの数の
+  比べなので、額（rent-or-buy の値段の表）は要らない。
+
+控えの古さ: 待ち受けは控えを取り直さない（ターンの終わりごとに API へ問い合わせない）。今のアカウントの控えは、そのアカウントの会話の
+statusline が毎ターン書き（limits.py の record）、ほかのアカウントの控えは limits.py の probe が 60 分より古ければ取り直す。
+控えが multi_account.TRUST_HOURS（3 時間）より古いアカウントは、使用率の分からない物（rank の known が偽）として、移す腕にも移る先にも
+使わない。移す処理（--move --if-changed）は、全部のアカウントの控えを取り直してから、同じ accounts.early で決め直す。
+"""
+
+import os
+import time
+
+import config
+import gitx
+import limits
+import wakenames
+from nodes import accounts, deliver, provision
+from ports import chat_talk
+from wake_compact import context_of
+
+
+def movable(cfg, attrs):
+    """設定の一覧に、今のアカウントのほかに移せる先（名指しのときだけ使うアカウントでない物）が在るか、予約（company.move-to）が在るか。"""
+    return bool(attrs.get(wakenames.MOVE_TO)) or any(a.name != attrs.get("account") and not a.named_only for a in cfg.accounts)
+
+
+def boundary(attrs):
+    """タスクの区切りか（受けたタスクを結果報告し終えたか、タスクが無い）。"""
+    ask = attrs.get("ask")
+    return not ask or attrs.get("delivered") == ask
+
+
+def light(payload, attrs, size_of=context_of):
+    """今が移す費用の安い時か（タスクの区切りか、文脈が compact の床より短い）。文脈の長さを読めなければ安くないと見る。"""
+    if boundary(attrs):
+        return True
+    size = size_of(chat_talk.transcript(payload))
+    return size is not None and size < wakenames.COMPACT_FLOOR
+
+
+def judge(got, attrs, light_now, env=os.environ, now=time.time):
+    """accounts.early の答え（light_now は light の答え）。移せる先が設定に無ければ None。設定を読めなければ例外のまま（呼び手が扱う）。
+    移す先の無い・すぐ戻るなどで移さない訳は、ログに kind moved・status skipped で残す（同じアカウントの同じ種類の訳は、属性
+    company.move-skipped で 1 度だけ。目安を下回れば外す）。予約が使えない（kind bad）ときは、訳を残して予約を外す（ターンの終わりのたびに
+    同じ予約を試し直さない）。"""
+    cfg = config.load(attrs.get("config"), env, missing_ok=True)
+    if not movable(cfg, attrs):
+        return None
+    metered = [x.name for x in cfg.accounts if x.limits]
+    at = now()
+    rows = accounts.rank(cfg.accounts, limits.read_limits(cfg.limits_dir, metered), cfg.limit_percent, at, None,
+                         margin_minutes=cfg.hours_margin_minutes, early_percent=cfg.early_percent,
+                         early_reset_hours=cfg.early_reset_hours)
+    got_ = accounts.early(rows, attrs.get("account"), cfg.early_percent, cfg.early_reset_hours, at, attrs.get(wakenames.MOVE_TO),
+                          attrs.get(wakenames.MOVE_KEPT), cfg.limit_percent, light_now)
+    _note(got, attrs, got_, at)
+    return got_
+
+
+def _note(got, attrs, got_, at):
+    """移さない訳をログに 1 度だけ残し、使えない予約を外す。"""
+    if got_ and not got_["to"]:
+        seen = f"{attrs.get('account')}/{got_['kind']}"
+        marks = {wakenames.MOVE_TO: None} if got_["kind"] == "bad" else {}
+        if attrs.get(wakenames.MOVE_SKIPPED) != seen:
+            deliver.log(got["inbox"], {"kind": "moved", "at": at, "name": attrs.get("name"), "path": got["cwd"],
+                                       "from": attrs.get("account"), "to": None, "why": wakenames.EARLY, "status": "skipped",
+                                       "detail": got_["why"]})
+            marks[wakenames.MOVE_SKIPPED] = seen
+        if marks:
+            provision.mark(got["cwd"], got["root"], marks, gitx)
+    elif got_ is None and attrs.get(wakenames.MOVE_SKIPPED):
+        provision.mark(got["cwd"], got["root"], {wakenames.MOVE_SKIPPED: None}, gitx)   # 目安を下回った。次に達したらまた残す

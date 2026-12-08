@@ -28,8 +28,8 @@ LAUNCHED = "launched"   # 部署と窓口の属性: 起動したときの会社�
 LAUNCHING = "launching"   # 窓口の属性: --move が company.launched を書いて起動した会話が、まだ --desk を打っていない（--desk が外す）
 RESTARTING = "restarting"   # 部署と窓口の属性: 待ち受けが --move --if-changed を走らせている間、その会話の id（--move が前の会話を止めたら外す）
 RESTART_KEPT = "restart-kept"   # 部署と窓口の属性: 起動し直さずに残した今の値（rolelaunch.launch_key の字）。同じ値では起動し直しを試し直さない
-MOVE_TO = "move-to"   # 部署と窓口の属性: 持ち主か窓口が --move で名指したが、ターンの途中で移せなかったアカウント。区切りで --if-changed が移す（今のアカウントなら、そのまま起動し直す）。待ち受けが always の部署の作業場を進めて役の定義などが替わったときも、今のアカウントを書く（wake_handoff.follow_main）
-EARLY = "使用上限に当たる前の区切りで移す"   # ログの moved の行の why（--if-changed と待ち受けが、早めに移した・移さなかった）
+MOVE_TO = "move-to"   # 部署と窓口の属性: 持ち主か窓口が --move を打ったが、ターンの途中で移せなかったときの予約（名指したアカウントか、名指さなければ accounts.ANY）。ほかのアカウントへは、そのターンの終わりに --if-changed が移す（今のアカウントなら、区切りでそのまま起動し直す）。待ち受けが always の部署の作業場を進めて役の定義などが替わったときも、今のアカウントを書く（wake_handoff.follow_main）
+EARLY = "使用上限に当たる前の区切りで移す"   # ログの moved の行の why（--if-changed と待ち受けが、使用率・時間帯・予約で移した・移さなかった。字は前の記録と同じに残す）
 MOVE_KEPT = "move-kept"   # 部署と窓口の属性: 区切りで早めに移そうとして起動できなかったアカウント（, でつなぐ。accounts.kept）。早めに移す先に選ばない（起動し直すと外れる）
 MOVE_SKIPPED = "move-skipped"   # 部署と窓口の属性: 早めに移さなかった訳の種類（<アカウント>/<種類>）。同じ訳ではログに重ねて書かない
 # 部署と窓口の属性: 使用上限か時間帯で止まった会話を、--move --if-limited が移さずに待っている印（待つ処理ごとの字）。後から待ち始めた

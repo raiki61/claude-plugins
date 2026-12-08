@@ -683,6 +683,55 @@ class Early(unittest.TestCase):
         self.assertIsNone(accounts.early(self.rows(), "p3", 90, 1, self.now, wish="p9")["to"])
 
 
+class TurnEnd(unittest.TestCase):
+    """ターンの終わりに移す腕（accounts.early の limit・move・heavy と予約の ANY）と、移る先が立てる時の rank と同じ線で決まること（タスク 1abaa4）。
+    線は持ち主の設定の値（limit_percent 97・move_early_percent 95）。main と p3 は空いていて、p1 は目安を越えて 1 時間より先まで戻らない（held）。"""
+
+    def rows(self, p2, main=50, p3=20):
+        lim = {"main": {"seven_day": window(main, NOW + hours(100)), "five_hour": window(10, NOW + hours(3))},
+               "p1": {"seven_day": window(96, NOW + hours(60)), "five_hour": window(5, NOW + hours(3))},
+               "p2": {"seven_day": p2, "five_hour": window(1, NOW + hours(3))},
+               "p3": {"seven_day": window(p3, NOW + hours(150)), "five_hour": window(1, NOW + hours(3))}}
+        return accounts.rank(ACCTS, lim, 97, NOW, early_percent=95)
+
+    def early(self, rows, light=True, **kw):
+        return accounts.early(rows, "p2", 95, 1, NOW, limit_percent=97, light=light, **kw)
+
+    def test_each_arm_moves_or_waits_by_the_line_the_reset_and_the_cost_of_the_moment(self):
+        table = {  # 場合: (p2 の週の枠, 移す費用の安い時か, 移る先, 種類)
+            "選ばない線に達したら、安い時でなくても、すぐ戻るとしても移す": (window(97, NOW + hours(0.5)), False, "main", "limit"),
+            "目安に達して戻らなければ、安い時に移す": (window(96, NOW + hours(100)), True, "main", "move"),
+            "目安に達しても、安い時でなければ待つ": (window(96, NOW + hours(100)), False, None, "heavy"),
+            "目安に達しても、1 時間以内に戻るなら移さない": (window(96, NOW + hours(0.5)), True, None, "soon"),
+        }
+        for case, (p2, light, to, kind) in table.items():
+            with self.subTest(case):
+                got = self.early(self.rows(p2), light)
+                self.assertEqual((got["to"], got["kind"]), (to, kind), got["why"])
+        self.assertIsNone(self.early(self.rows(window(94, NOW + hours(100))), False))   # 目安の手前は移す訳が無い
+
+    def test_the_target_is_the_head_of_the_launch_order_without_held_accounts(self):
+        # 移る先は、立てる時の rank の順から held（目安を越えて戻らない）を除いた頭。ほかが全部目安を越えていれば、選ばない線でも移さない
+        for main, p3 in ((50, 20), (96, 20), (96, 96), (10, 10)):
+            with self.subTest(main=main, p3=p3):
+                rows = self.rows(window(97, NOW + hours(100)), main, p3)
+                head = next((r["name"] for r in rows if r["name"] != "p2" and r["eligible"] and r["known"] and not r["held"]), None)
+                got = self.early(rows, False)
+                self.assertEqual(got["to"], head)
+                self.assertEqual(got["kind"], "limit" if head else "none")
+                self.assertEqual(accounts.spare(rows, "p2", roomy=(95, 1, NOW)), head)
+        self.assertEqual(by(self.rows(window(10, NOW + hours(100))), "p1")["held"], True)   # 立てる時も p1 は後ろ
+
+    def test_a_reservation_without_a_name_takes_the_head_of_the_order_at_the_turn_end(self):
+        rows = self.rows(window(10, NOW + hours(100)))
+        self.assertEqual(self.early(rows, False, wish=accounts.ANY)["to"], "main")   # 使用率の目安を待たない
+        self.assertEqual(self.early(rows, False, wish=accounts.ANY, avoid="main")["to"], "p3")
+        self.assertEqual(self.early(rows, False, wish=accounts.ANY, avoid="main,p3")["to"], "p1")   # 目安を越えた先も、ほかが無ければ選ぶ
+        got = self.early(rows, False, wish=accounts.ANY, avoid="main,p1,p3")
+        self.assertEqual((got["to"], got["kind"]), (None, "bad"))
+        self.assertEqual(accounts.spare(rows, "p2"), "main")   # --move の名指さない先（move._spare）も同じ関数
+
+
 class NamedOnly(unittest.TestCase):
     """名指しのときだけ使うアカウント（設定の named_only）。my_notes のタスク 20261021-031828-b45260 の、NIM（弱いモデルへ読み替わる中継）を
     Anthropic の口が全部上限のときにも自動で選ばない形。"""

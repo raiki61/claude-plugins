@@ -109,16 +109,18 @@ def untie(got, edges, spawn=subprocess.Popen, now=time.time, detach=None, env=os
     return ask_id, waiter
 
 
-def restart_first(got, key, spawn=subprocess.Popen, now=time.time, pause=time.sleep, parent=os.getppid, detach=None):
+def restart_first(got, key, spawn=subprocess.Popen, now=time.time, pause=time.sleep, parent=os.getppid, detach=None, light=True):
     """dispatch.py --move <会社/部署> --if-changed を会話から切り離して走らせ、終わるまで待つ。--move がこの会話を止めて起動し直したら
     True（新しい会話の待ち受けがタスクを渡す）。止めずに終わったら（起動し直さない・起動できない）、印を外して今の値を
     company.restart-kept に残し、False（この会話にタスクを渡す。前の model・effort のまま受ける）。--move が今は起動し直さない
     （wakenames.NOT_NOW。ターンの途中・打ちかけの字）で終わったときは今の値を残さない（次の区切りでまた試す）。待つ間も印の更新の時刻を進め、
     会話の処理が替わる（止められた）か待ち受けが替わったら True。detach（既定は POSIX で本物の Popen のとき）なら detached の殻で
-    走らせ、殻の書く終わりの値のファイルで終わりを見る（--move は前の会話を止めても走り続け、起動し直すか、起動できなければ訳をログに書く）。"""
+    走らせ、殻の書く終わりの値のファイルで終わりを見る（--move は前の会話を止めても走り続け、起動し直すか、起動できなければ訳をログに書く）。
+    light が偽（区切りでなく文脈も長い、ターンの終わりの移す段）なら --mid-task を付ける。"""
     attrs = gitx.worktree_attrs(got["cwd"])
     name = attrs["name"]
     argv = ([sys.executable, "-u", DISPATCH_PY, "--move", f"{got['company']}/{name}", "--if-changed"]
+            + ([] if light else ["--mid-task"])   # 移す費用の安い時でなければ、--if-changed は使用率の目安の腕で移さない（wake_move.light）
             + (["--config", attrs["config"]] if attrs.get("config") else []))   # -u: 途中で止まっても、そこまでの出力を残す
     provision.mark(got["cwd"], got["root"], {wakenames.RESTARTING: got["session"]}, gitx)
     token = (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token")

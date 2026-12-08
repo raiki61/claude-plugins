@@ -14,6 +14,7 @@ import role_hook
 import wake_check
 import wake_handoff
 import wake_hook
+import wake_move
 import wake_window
 import wake_spawn
 import unstick
@@ -384,25 +385,60 @@ class HookBreak(HookBase):
         self.assertEqual(w.writes, [])
         self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.REST], "s1")
 
-    def test_a_break_before_delivery_moves_the_talk_marked_to_move_and_never_clears_it(self):
-        # --move がターンの途中で移せずに移す印（company.move-to）を付けても、区切り（--rest）は結果報告の後にしか打てず、タスクが長いと移す時が
-        # 来なかった（タスク番号 f39d00）。印の在る会話は結果報告の前でも区切りで移り、新しい会話がタスクを続ける。タスクの途中の会話は空にしない
+    def test_a_reserved_move_happens_at_the_end_of_any_turn_even_before_delivery(self):
+        # --move がターンの途中で移せずに予約（company.move-to）しても、区切り（--rest）は結果報告の後にしか打てず、タスクが長いと移す時が
+        # 来なかった（タスク番号 f39d00。2026-12-08 にも窓口が打ち直しを繰り返した）。予約の在る会話は、結果報告の前でも区切りの印が無くても、
+        # そのターンの終わりに移り、新しい会話がタスクを続ける。タスクの途中の会話は空にしない
         opus = rolelaunch.launch_key({"model": "opus"})
-        provision.mark(self.place, self.src, {"role": "担当", "name": "割り振り", "session": "s1", "ask": "a0", wakenames.REST: "s1",
+        provision.mark(self.place, self.src, {"role": "担当", "name": "割り振り", "session": "s1", "ask": "a0",
                                               wakenames.MOVE_TO: "a2", wakenames.LAUNCHED: opus}, self.g)
         stop = {"hook_event_name": "Stop", "session_id": "s1"}
         got = self.plan()
         tried, w = [], Window(self.place)
+
+        def reserved(got_, attrs, light):
+            return {"to": attrs[wakenames.MOVE_TO], "kind": "wish", "why": "予約"} if attrs.get(wakenames.MOVE_TO) else None
+
         check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME,
-                                  restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
-        with mock.patch.object(wake_handoff, "early_due", lambda got_, attrs: bool(attrs.get(wakenames.MOVE_TO))):
+                                  restart=lambda got_, key, light=True: tried.append((key, light)) or True, key_of=lambda cwd, a: opus)
+        with mock.patch.object(wake_move, "judge", reserved):
             self.assertEqual(check(), ("end", None))
-            self.assertEqual((tried, w.writes), ([opus], []))
-            check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME, restart=lambda got_, key: False,
+            self.assertEqual((tried, w.writes), ([(opus, False)], []))   # タスクの途中なので --mid-task を付ける
+            check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME, restart=lambda got_, key, light=True: False,
                                       key_of=lambda cwd, a: opus)
             self.assertIsNone(check())   # 移せなければ、空にせず、この会話のまま続ける
+            # 終わりの印（--done）の在る会話と、ターンの終わりでない始まり（SessionStart）では移さない
+            provision.mark(self.place, self.src, {wakenames.FINISHED: "s1"}, self.g)
+            self.assertIsNone(wake_handoff.move_due(got, stop, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus))
+            provision.mark(self.place, self.src, {wakenames.FINISHED: None}, self.g)
+            start = {"hook_event_name": "SessionStart", "session_id": "s1", "source": "compact"}
+            self.assertIsNone(wake_handoff.move_due(got, start, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus))
+            self.assertEqual(wake_handoff.move_due(got, stop, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus), (opus, False))
         self.assertEqual(w.writes, [])
-        self.assertNotIn(wakenames.REST, self.g.worktree_attrs(self.place))
+
+    def test_the_early_mark_moves_only_when_the_moment_is_cheap(self):
+        # 使用率の目安の腕（kind move）は、移す費用の安い時（wake_move.light）だけ移す。安くなければ judge を light 偽で聞き直し、その答えに従う
+        opus = rolelaunch.launch_key({"model": "opus"})
+        provision.mark(self.place, self.src, {"role": "担当", "name": "割り振り", "session": "s1", "ask": "a0", wakenames.LAUNCHED: opus}, self.g)
+        stop = {"hook_event_name": "Stop", "session_id": "s1"}
+        got, asked = self.plan(), []
+
+        def judge(got_, attrs, light):
+            asked.append(light)
+            return {"to": "a2", "kind": "move", "why": ""} if light else {"to": None, "kind": "heavy", "why": ""}
+
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertIsNone(wake_handoff.move_due(got, stop, attrs, key_of=lambda cwd, a: opus, judge_of=judge, light_of=lambda p, a: False))
+        self.assertEqual(asked, [True, False])
+        self.assertEqual(wake_handoff.move_due(got, stop, attrs, key_of=lambda cwd, a: opus, judge_of=judge, light_of=lambda p, a: True),
+                         (opus, True))
+        # 予約・選ばない線の腕は、文脈の長さを読まない（タスクの区切りかだけを返す）
+        limit = lambda got_, attrs, light: {"to": "a2", "kind": "limit", "why": ""}
+        self.assertEqual(wake_handoff.move_due(got, stop, attrs, key_of=lambda cwd, a: opus, judge_of=limit,
+                                               light_of=lambda p, a: self.fail("文脈を読んだ")), (opus, False))
+        provision.mark(self.place, self.src, {"delivered": "a0"}, self.g)   # 結果報告し終えた区切りでは、目安の腕も文脈を読まずに移す
+        self.assertEqual(wake_handoff.move_due(got, stop, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus, judge_of=judge,
+                                               light_of=lambda p, a: self.fail("文脈を読んだ")), (opus, True))
 
     def test_a_typed_prompt_takes_the_break_mark_off(self):
         # 人の文でターンが始まったら、区切りの印を外す（人と話している途中の会話を空にしない）

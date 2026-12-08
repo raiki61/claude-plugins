@@ -1,5 +1,6 @@
 """待ち受け（wake_hook.py）が、順番待ちの次のタスクを渡す前と会話を空にする前にする確かめと準備: 起動したばかりの裏の会話を待つ（unready）・
 渡した字が届いたかを見て渡し直す（unseen・again_text）・空にするか（must_clear）・起動し直すか（restart_due・early_due）・
+ターンの終わりにほかのアカウントへ移すか（move_due。判断は wake_move）・
 always の部署の作業場を進める（follow_main・adopt_batch・lag_note）・回答待ちのタスクを保留にする（park_waiting）・タスクを取る（claim_item）。
 段を回す checker（wake_check.py）と、keepalive の時計（wake_warm.py）は持たない。
 
@@ -13,14 +14,14 @@ import time
 import config
 import filex
 import gitx
-import limits
 import roleshape
 from ports import chat, chat_talk
 import rolelaunch
 import wakenames
 import wakequeue
 import wakestate
-from nodes import accounts, batch, deliver, land, landqueue, landrebase, provision, role, tree
+import wake_move
+from nodes import batch, deliver, land, landqueue, landrebase, provision, role, tree
 
 
 # 会話の始まり（SessionStart）のうち、会話が空で始まった物（source）。ほかの始まり（resume・compact）は前の会話を持っている
@@ -112,30 +113,15 @@ def must_clear(payload, attrs):
 
 
 def early_due(got, attrs, env=os.environ, now=time.time):
-    """区切りで早めにほかのアカウントへ移すか（accounts.early。使用率の目安のほか、今のアカウントが使える時間帯の外か終わる手前のときも移す）。使用率の控えは取り直さずに読む（取り直すのは --move --if-changed）。
-    移る先が在るか、--move の名指し（company.move-to）が在れば真（名指しの先が上限に達していても --if-changed に渡し、訳をログに
-    残して印を外させる。名指しが今のアカウントなら、--if-changed が同じアカウントのまま起動し直す）。目安に達したのに移さない（移る先が無い・達した枠がすぐ戻る）ときは偽で、訳をログに kind moved・
-    status skipped で残す（使える時間帯の終わる手前で移る先の無いときも同じ。同じアカウントの同じ種類の訳は、属性 company.move-skipped で 1 度だけ）。設定や控えを読めなければ偽（タスクは渡す）。"""
+    """区切りで（new の部署が次のタスクを受ける前と、--rest のターンの終わりに）ほかのアカウントへ移すか（wake_move.judge。区切りは移す
+    費用の安い時なので、使用率の目安の腕も効く）。移る先が在るか、--move が今のアカウントを名指した（company.move-to が今のアカウント。
+    --if-changed が同じアカウントのまま起動し直す）とき真。移さないときの訳と、使えない予約を外すのは judge。設定や控えを読めなければ偽
+    （タスクは渡す）。"""
     try:
-        cfg = config.load(attrs.get("config"), env, missing_ok=True)
-        metered = [x.name for x in cfg.accounts if x.limits]
-        at = now()
-        rows = accounts.rank(cfg.accounts, limits.read_limits(cfg.limits_dir, metered), cfg.limit_percent, at, None,
-                             margin_minutes=cfg.hours_margin_minutes, early_percent=cfg.early_percent,
-                             early_reset_hours=cfg.early_reset_hours)
-        got_ = accounts.early(rows, attrs.get("account"), cfg.early_percent, cfg.early_reset_hours, at, attrs.get(wakenames.MOVE_TO),
-                              attrs.get(wakenames.MOVE_KEPT))
-        if got_ and not got_["to"] and not attrs.get(wakenames.MOVE_TO):
-            seen = f"{attrs.get('account')}/{got_['kind']}"
-            if attrs.get(wakenames.MOVE_SKIPPED) != seen:
-                deliver.log(got["inbox"], {"kind": "moved", "at": at, "name": attrs.get("name"), "path": got["cwd"],
-                                           "from": attrs.get("account"), "to": None, "why": wakenames.EARLY, "status": "skipped", "detail": got_["why"]})
-                provision.mark(got["cwd"], got["root"], {wakenames.MOVE_SKIPPED: seen}, gitx)
-        elif got_ is None and attrs.get(wakenames.MOVE_SKIPPED):
-            provision.mark(got["cwd"], got["root"], {wakenames.MOVE_SKIPPED: None}, gitx)   # 目安を下回った。次に達したらまた残す
+        got_ = wake_move.judge(got, attrs, True, env, now)
     except Exception:  # 設定を読めなくても、タスクは渡す
         return False
-    return bool(attrs.get(wakenames.MOVE_TO) or got_ and got_["to"])
+    return bool(got_ and got_["to"] or attrs.get(wakenames.MOVE_TO) and attrs.get(wakenames.MOVE_TO) == attrs.get("account"))
 
 
 def follow_main(got, attrs, catch_up=None, adopt=None):
@@ -248,24 +234,58 @@ def lag_note(got, attrs, count=None):
     return said + f"{main} に入った直しが要るなら、裏の処理が終わってから、この会話で git merge --ff-only origin/{main} を打って進める"
 
 
+def restartable(got, payload, attrs):
+    """起動し直せる形か（restart_due と move_due の共通の確かめ）。裏の処理が残る・会話の id も裏の会話の id も無い・この会話の起動し直しが
+    もう走っている（company.restarting がこの会話の id。人が打って待ち受けが替わった後など。2 本走らせると同じ部署の会話が 2 つ立ちうる）・
+    保留のタスクが在る（company.parked。起動し直すと、保留の答えを返す会話の中身が消える）・部署の作業場がブランチに居ない（detached HEAD。
+    provision.task_blockers。--move が移さない。元の clone がブランチを開いている形はここでは見ない）ときは偽。"""
+    if (attrs.get(deliver.PARKED) or payload.get("background_tasks") or not (attrs.get("job") or attrs.get("session"))
+            or attrs.get(wakenames.RESTARTING) == got["session"]):
+        return False
+    # --task と同じ道で起動し直せない部署（ブランチの決まらない部署など）は、--move を走らせて断られるのをタスクのたびに繰り返さない。
+    # 窓口は起動し直せない訳を持たないので git を読まない。元の clone がそのブランチを開いている形は、herdr を読まないここでは見ず
+    # （毎タスクの待ち受けの道）、--move が前の会話を止める前に断る（その形の部署では、タスクのたびに --move が走って断られる）
+    return bool(provision.desk_seat(got["place"], gitx.common_dir(got["cwd"]), attrs) or not provision.task_blockers(
+        {"head_office": False, "branch": gitx.branch(got["cwd"])}, ()))
+
+
+def move_due(got, payload, attrs, key_of=roleshape.launch_key, judge_of=None, light_of=None):
+    """ターンの終わり（Stop）に、区切りを待たずにほかのアカウントへ移すか（wake_check の移す段）。移すなら (会社の形の今の値
+    〔rolelaunch.launch_key の字〕, 移す費用の安い時か)、ほかは None。腕と移る先は wake_move.judge（accounts.early）が決める:
+    予約（company.move-to が今と違うアカウント）・使える時間帯の終わる手前・選ばない線（limit_percent）はいつでも、使用率の目安
+    （move_early_percent）は移す費用の安い時（wake_move.light）だけ移す。文脈の長さを読むのは、目安の腕が移すと答え、タスクの区切り
+    （wake_move.boundary）でもないときだけ。ほかの腕では区切りかだけを返し、--if-changed は区切りでなければ --mid-task で決め直す
+    （控えを取り直して目安の腕だけが残ったとき、タスクの途中の会話を移さない）。終わりの印（company.finished。--retire が畳む）が在るときと、起動し直せない形（restartable）は移さない。
+    今のアカウントのまま起動し直す名指し（company.move-to が今のアカウント）は、ここでは扱わない（区切りまで待つ。restart_due）。"""
+    judge_of = judge_of or wake_move.judge
+    light_of = light_of or wake_move.light
+    if chat.event(payload) != "Stop" or attrs.get(wakenames.FINISHED) or not restartable(got, payload, attrs):
+        return None
+    try:
+        got_, cheap = judge_of(got, attrs, True), wake_move.boundary(attrs)
+        if got_ and got_["kind"] == "move" and not cheap:
+            cheap = light_of(payload, attrs)
+            if not cheap:
+                got_ = judge_of(got, attrs, False)
+        if not (got_ and got_["to"] and got_["to"] != attrs.get("account")):
+            return None
+        key = key_of(got["cwd"], attrs)
+    except Exception:  # 設定・控え・会社の形を読めなければ移さない（タスクと知らせは今の会話で受ける）
+        return None
+    return (key, cheap) if key else None
+
+
 def restart_due(got, payload, attrs, key_of=roleshape.launch_key, at_rest=False, early_of=early_due):
     """new の部署が次のタスクを受ける前に（at_rest なら、会話を引き継ぐ部署か窓口が区切り〔--rest〕のターンの終わりに）、起動し直すか。
     起動し直すなら会社の形の今の値（rolelaunch.launch_key の字）、ほかは None。/clear は起動したときの --model・--effort・--settings を
     残すので、会社の形の起動の設定を替えたら、空にするのでなく起動し直す（6bdc72）。値が同じでも、使用上限に当たる前の区切りで
     ほかのアカウントへ早めに移すとき（early_of。early_due）は起動し直す（上限に当たってから移ると、ターンの途中で切られて作業が消える）。
-    裏の処理が残る・（at_rest でなければ）順番待ちが空・今の値が起動したとき（company.launched）か、前に起動し直さなかった値（company.restart-kept）と
-    同じ・会社の形を読めない・この会話の起動し直しがもう走っている（company.restarting がこの会話の id。人が打って待ち受けが
-    替わった後など。2 本走らせると同じ部署の会話が 2 つ立ちうる）・部署の作業場がブランチに居ない（detached HEAD。provision.task_blockers。--move が移さない。元の clone がブランチを開いている形はここでは見ない）・保留のタスクが在る（company.parked。起動し直すと、保留の答えを返す
-    会話の中身が消える）ときは起動し直さない。"""
-    if (attrs.get(deliver.PARKED) or not at_rest and (attrs.get("fresh") != role.FRESH or not wakequeue.queued(got["inbox"], got["place"]))
-            or payload.get("background_tasks") or not (attrs.get("job") or attrs.get("session"))
-            or attrs.get(wakenames.RESTARTING) == got["session"]):
+    （at_rest でなければ）順番待ちが空・今の値が起動したとき（company.launched）か、前に起動し直さなかった値（company.restart-kept）と
+    同じ・会社の形を読めない・裏の処理が残る・この会話の起動し直しがもう走っている（company.restarting がこの会話の id。人が打って待ち受けが
+    替わった後など）・保留のタスクが在る・部署の作業場がブランチに居ない（この 4 つは restartable）ときは起動し直さない。"""
+    if not at_rest and (attrs.get("fresh") != role.FRESH or not wakequeue.queued(got["inbox"], got["place"])):
         return None
-    # --task と同じ道で起動し直せない部署（ブランチの決まらない部署など）は、--move を走らせて断られるのをタスクのたびに繰り返さない。
-    # 窓口は起動し直せない訳を持たないので git を読まない。元の clone がそのブランチを開いている形は、herdr を読まないここでは見ず
-    # （毎タスクの待ち受けの道）、--move が前の会話を止める前に断る（その形の部署では、タスクのたびに --move が走って断られる）
-    if not provision.desk_seat(got["place"], gitx.common_dir(got["cwd"]), attrs) and provision.task_blockers(
-            {"head_office": False, "branch": gitx.branch(got["cwd"])}, ()):
+    if not restartable(got, payload, attrs):
         return None
     try:
         key = key_of(got["cwd"], attrs)

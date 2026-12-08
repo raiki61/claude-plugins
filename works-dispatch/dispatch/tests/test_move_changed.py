@@ -11,7 +11,7 @@ import movehold
 import movelaunch
 import rolelaunch
 import wakenames
-from nodes import deliver, provision
+from nodes import accounts, deliver, provision
 from .move_cases import MoveWorld
 
 
@@ -197,15 +197,20 @@ class MoveIfChanged(MoveWorld, unittest.TestCase):
         rows = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
         self.assertEqual([(r["status"], r["to"], r["why"]) for r in rows], [("skipped", None, movelaunch.EARLY)] * 2)
 
-    def test_a_move_stopped_mid_turn_marks_the_account_and_the_break_moves_there(self):
-        # 手で打った --move がターンの途中で止まったら（2026-10-19 に p3 の 5 部署）、移す先を印し、区切りの --if-changed がそこへ移す
+    def test_a_move_stopped_mid_turn_is_reserved_and_the_turn_end_moves_there(self):
+        # 手で打った --move がターンの途中で止まったら、断らずに予約し、そのターンの終わりの --if-changed が移す。名指さなければ、移す時に
+        # 空いている物を選ぶ（accounts.ANY）
         self.changed_world(rolelaunch.launch_key({"model": "opus"}))
         provision.mark(self.place, self.src, {"account": "a1"}, self.g)
         h = self.ports.term
         h.agent = lambda pane: {"agent": "claude", "agent_status": "working"}
+        rc, out = self.main(self.src, "--move", "調べ")
+        self.assertEqual(rc, movelaunch.NOT_NOW, out)
+        self.assertIn("そのターンの終わりに移すよう予約した", out)
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_TO], accounts.ANY)
         rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
         self.assertEqual(rc, movelaunch.NOT_NOW, out)
-        self.assertIn("で移すよう印した", out)
+        self.assertIn("そのターンの終わりに移すよう予約した", out)
         self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_TO], "a2")
         h.agent = lambda pane: {"agent": "claude", "agent_status": "idle"}
         seen, task = self.fake_task()
@@ -217,7 +222,7 @@ class MoveIfChanged(MoveWorld, unittest.TestCase):
         self.assertNotIn(wakenames.MOVE_TO, got["attrs"])
         moved = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
         self.assertEqual([(r["to"], r["why"], r["status"]) for r in moved],
-                         [("a2", "持ち主か窓口が移した", "failed"), ("a2", movelaunch.EARLY, "done")])
+                         [("a2", "持ち主か窓口が移した", "failed")] * 2 + [("a2", movelaunch.EARLY, "done")])
 
     def test_a_same_account_move_stopped_mid_turn_is_kept_and_the_break_starts_again_on_it(self):
         # 部署が自分の会話から同じアカウントのまま起動し直そうとして、ターンの途中で止まった（2026-10-20、タスク番号 c149fa）。印を残し、

@@ -16,11 +16,12 @@ from nodes import accounts, deliver, provision, role  # noqa: E402
 
 def restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
     """--if-changed。new の部署か、区切りと印した（--rest）部署・窓口を、会社の形の起動の設定が起動したときと違えば
-    起動し直す。終了の値。"""
+    起動し直す。ほかのアカウントへ移す訳（accounts.early。使用率の控えは取り直してから読む）が在れば、区切りの印の無い部署と窓口も
+    移す（待ち受けのターンの終わりの移す段。--mid-task なら、使用率の目安の腕では移さない）。終了の値。"""
     attrs = dept["attrs"]
     where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
     head = bool(dept.get("head_office"))
-    rc = _restart_refused(a, ports, cfg, company, dept, notes, where, head)
+    rc = _restart_refused(a, ports, cfg, company, dept, notes, where)
     if rc is not None:
         return rc
     if not a.dry_run:
@@ -32,6 +33,11 @@ def restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
     changed = now_key != (attrs.get(wakenames.LAUNCHED) or rolelaunch.NO_FLAGS)
     old = attrs.get("account")
     ranked, early, now = _restart_ranked(a, ports, cfg, sessions_, company, dept, old)
+    if not (early and early["to"] and early["to"] != old) and not attrs.get(wakenames.REST) and (head or attrs.get("fresh") != role.FRESH):
+        print("\n".join(notes + [f"止めた: {where} は new の部署でなく、区切りの印（--rest）も無い（会話を引き継ぐ部署と窓口は、"
+                                 "話の流れを切らないよう、区切りのターンの終わりにだけ起動し直す）。ほかのアカウントへ移す訳も無い"
+                                 + (f"（{early['why']}）" if early else "")]))
+        return 2
     again = attrs.get(wakenames.MOVE_TO) == old and old is not None   # --move が今のアカウントを名指したが、ターンの途中で起動し直せなかった
     roomy = [r["name"] for r in ranked if r["eligible"] or r["name"] == old and r.get("named_ok")]
     rc = _restart_stays(a, company, dept, notes, where, now_key, changed, again, early, roomy, ports)
@@ -46,15 +52,10 @@ def restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
     return movelaunch.relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, notes, early_why=early and early["why"])
 
 
-def _restart_refused(a, ports, cfg, company, dept, notes, where, head):
+def _restart_refused(a, ports, cfg, company, dept, notes, where):
     """--if-changed を始める前の確かめ。起動し直せない・起動し直さない形なら終了の値、続けてよければ None。"""
-    attrs = dept["attrs"]
     if a.if_limited or a.account:
         print("止めた: --if-changed は --if-limited・--account と一緒に使わない（アカウントは今の物を先に選ぶ）")
-        return 2
-    if not attrs.get(wakenames.REST) and (head or attrs.get("fresh") != role.FRESH):
-        print("\n".join(notes + [f"止めた: {where} は new の部署でなく、区切りの印（--rest）も無い（会話を引き継ぐ部署と窓口は、"
-                                 "話の流れを切らないよう、区切りのターンの終わりにだけ起動し直す）"]))
         return 2
     if cfg is None:
         print("\n".join(notes + ["止めた: 起動し直すには、読める dispatch の設定が要る（アカウントと使用率の上限を読む）"]))
@@ -68,7 +69,8 @@ def _restart_refused(a, ports, cfg, company, dept, notes, where, head):
 
 
 def _restart_ranked(a, ports, cfg, sessions_, company, dept, old):
-    """使用率を読み直してアカウントを並べ、早めに移す先を決める。(並び, 早めの移し, 今)。移さなかった訳はログに 1 度だけ残す。"""
+    """使用率を読み直してアカウントを並べ、ほかのアカウントへ移す先を決める（待ち受けの wake_move.judge と同じ accounts.early）。
+    (並び, 移し, 今)。移さなかった訳はログに 1 度だけ残す。"""
     attrs = dept["attrs"]
     metered = [x.name for x in cfg.accounts if x.limits]
     if not a.dry_run:
@@ -78,7 +80,8 @@ def _restart_ranked(a, ports, cfg, sessions_, company, dept, old):
                            accounts.count_running(sessions_), margin_minutes=cfg.hours_margin_minutes,
                            early_percent=cfg.early_percent, early_reset_hours=cfg.early_reset_hours)
     # 使用上限に当たる前の区切りで、空いているアカウントへ早めに移す（上限で移す --if-limited はターンの途中で切られ、そのターンの作業が消える）
-    early = accounts.early(ranked, old, cfg.early_percent, cfg.early_reset_hours, now, attrs.get(wakenames.MOVE_TO), attrs.get(wakenames.MOVE_KEPT))
+    early = accounts.early(ranked, old, cfg.early_percent, cfg.early_reset_hours, now, attrs.get(wakenames.MOVE_TO), attrs.get(wakenames.MOVE_KEPT),
+                           cfg.limit_percent, light=not getattr(a, "mid_task", False))
     if early and early["to"] is None and not a.dry_run:
         # 移さなかった訳をログに残す（同じ訳は 1 度だけ）。待ち受けが同じ訳で何度も打たないよう、名指しの印は外す
         seen = f"{old}/{early['kind']}"
