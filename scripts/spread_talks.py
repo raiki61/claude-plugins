@@ -7,7 +7,7 @@
 herdr の形が変わったとき（claude の会話のペインが 0 個・知らない状態）は失敗に数える。
 
 返す行は {"kind": "talk" か "reload", "text": 人に見せる文, "failed": 失敗か}。どのアカウントの物でもないので、アカウントは
-呼ぶ側（spread-plugins.py の step）が足す。
+呼ぶ側（spread-plugins.py の main）が account = None を足して step と同じ形にする。
 """
 
 import pathlib
