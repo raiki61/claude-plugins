@@ -264,16 +264,42 @@ class FieldsTest(unittest.TestCase):
 
     @unittest.skipUnless(page_js.NODE, "node が無い")
     def test_graph_layout_keeps_text_at_full_size_before_height(self):
+        # 候補は zoom（倍率）・cost（描いた高さ）・over（その倍率で窓から出る px。0 以下なら入る）を持つ。
         # 高さだけで形を選ぶと、縮めた形ほど低くて勝ち、横に長い図の字が 9px まで小さくなった。
-        # 等倍以上で入る形を先に絞り、その中で低いもの。窓に入らない形（cost が 1e6 を超える）は読める形に数えない
+        # 窓に入り等倍以上で読める形を先に絞り、その中で低いもの。窓に入らない形は読める形に数えない
         pick = lambda cands: page_js.calc(ch.TEMPLATE, f"CALC.pickLayout({json.dumps(cands)}).id")  # noqa: E731
-        self.assertEqual(pick([{"id": "縮めて低い", "zoom": 0.8, "cost": 100}, {"id": "等倍で高い", "zoom": 1, "cost": 300},
-                               {"id": "等倍でもっと高い", "zoom": 1.2, "cost": 400}, {"id": "入らない", "zoom": 1, "cost": 2e6}]), "等倍で高い")
-        # どれも縮めないと入らなければ、縮め方が一番小さいもの（同じなら低いもの）
-        self.assertEqual(pick([{"id": "a", "zoom": 0.7, "cost": 100}, {"id": "b", "zoom": 0.9, "cost": 500},
-                               {"id": "c", "zoom": 0.9, "cost": 400}]), "c")
+        self.assertEqual(pick([{"id": "縮めて低い", "zoom": 0.8, "cost": 100, "over": 0}, {"id": "等倍で高い", "zoom": 1, "cost": 300, "over": -5},
+                               {"id": "等倍でもっと高い", "zoom": 1.2, "cost": 400, "over": 0},
+                               {"id": "入らない", "zoom": 1, "cost": 50, "over": 200}]), "等倍で高い")
+        # 入る形がどれも縮めてあれば、縮め方が一番小さいもの（同じなら低いもの）
+        self.assertEqual(pick([{"id": "a", "zoom": 0.7, "cost": 100, "over": 0}, {"id": "b", "zoom": 0.9, "cost": 500, "over": 0},
+                               {"id": "c", "zoom": 0.9, "cost": 400, "over": 0}, {"id": "入らない", "zoom": 1, "cost": 10, "over": 50}]), "c")
+        # どれも入らなければ、窓から出る幅が一番小さいもの（横に送る量が一番少ない）。倍率や低さで比べると、どれも下限の倍率で
+        # 並び、前後の 2 枚を横に並べた形（幅が 2 倍）が低さで勝って、窓の 2 倍の幅を横に送らせた（PR3268 の図）
+        self.assertEqual(pick([{"id": "上下に積む", "zoom": 0.7, "cost": 514, "over": 72},
+                               {"id": "左右に並べる", "zoom": 0.7, "cost": 257, "over": 678}]), "上下に積む")
         # 図を描く関数がこの選び方を使う（配線）
         self.assertIn("CALC.pickLayout(cands)", page_js.body(ch.TEMPLATE, "graphFigure"))
+
+    def test_figures_fit_their_frame_or_scroll_sideways_at_any_width(self):
+        # 図は、枠に収めるか、収まらない分を横に送れる。見切れ（届かない・黙って切れる）を作る形を雛形に置かない
+        tpl = ch.TEMPLATE.read_text(encoding="utf-8")
+        css = re.findall(r"<style>(.*?)</style>", tpl[:tpl.index("</head>")], re.S)[-1]  # ページの CSS（前の塊は埋め込んだ部品の CSS）
+        # 1. 真ん中・右に寄せる並べ方は safe にする。ただの center・flex-end は、枠より広い中身を左へはみ出させ、
+        #    左へ出た分は横のスクロールでも届かない（PR3268 の図で、幅 480〜720px の窓では「変更前」の左が切れた）
+        self.assertEqual(re.findall(r"justify-content:\s*(?:center|flex-end|end)\b", css), [])
+        # 2. 図は描く所の実の幅で組み、幅が変わったら描き直す（描いた時の窓の幅のままだと、狭めた窓ではみ出した）。
+        #    描く関数は幅を受け取り、ページは描く所を置いた後に描く（幅は描く前に決める目次の形の後で測る）
+        mount = page_js.body(ch.TEMPLATE, "mountFigures")
+        self.assertIn("ResizeObserver", mount)
+        self.assertIn("draw(f, room)", mount)
+        self.assertIn("function graphFigure(F, room)", tpl)
+        self.assertLess(tpl.index("\nfitToc();\n"), tpl.index("  mountFigures();\n"))
+        # 3. 図の倍率は等倍で組んだ枚を見た目だけ拡げ縮めする。CSS の zoom は字の幅が倍率どおりに伸びず、測った箱の字が
+        #    折れて箱が枚からはみ出した
+        graph = page_js.body(ch.TEMPLATE, "graphFigure")
+        self.assertIn("transform:scale(", graph)
+        self.assertNotIn(";zoom:", graph)
 
     @unittest.skipUnless(page_js.NODE, "node が無い")
     def test_clicking_a_box_or_line_opens_a_card_beside_it_without_moving_the_page(self):
