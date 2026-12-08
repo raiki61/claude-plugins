@@ -160,7 +160,7 @@ def read(path):
         for line in f:
             try:
                 o = json.loads(line)
-            except json.JSONDecodeError:
+            except json.JSONDecodeError:  # noqa: S112 書きかけ・壊れた行は飛ばす
                 continue
             kind = o.get("type")
             if first_ts is None and o.get("timestamp"):

@@ -5,23 +5,11 @@
  "attention/scripts/lib/catchup_text.py": {
   "rule3": 1
  },
- "attention/scripts/lib/reflect_assets.py": {
-  "rule4": 1
- },
  "attention/scripts/lib/reflect_privacy.py": {
   "rule3": 1
  },
- "attention/scripts/lib/reflect_sessions.py": {
-  "rule4": 2
- },
  "attention/scripts/lib/whose_turn_facts.py": {
   "rule3": 1
- },
- "attention/scripts/what-am-i-doing.py": {
-  "rule4": 1
- },
- "attention/steps/world/copied/webget.py": {
-  "rule4": 1
  },
  "gates/hooks/coldread_doc_excerpt.py": {
   "rule3": 1
@@ -86,9 +74,6 @@
  "tests/coldread-docs-tmp-case.py": {
   "rule3": 2
  },
- "tests/coldread-raise-case.py": {
-  "rule4": 1
- },
  "tests/figure-check-case.py": {
   "rule3": 8
  },
@@ -128,47 +113,17 @@
  "tests/whose_turn_suite_output.py": {
   "rule3": 3
  },
- "tiers/lib/tiers_probe.py": {
-  "rule4": 1
- },
  "tiers/tests/test_tiers_check.py": {
   "rule3": 1
- },
- "works-dispatch/dispatch/activity.py": {
-  "rule4": 1
  },
  "works-dispatch/dispatch/asknew.py": {
   "rule3": 1
  },
- "works-dispatch/dispatch/claudex.py": {
-  "rule4": 1
- },
  "works-dispatch/dispatch/deliver_legacy.py": {
   "rule3": 14
  },
- "works-dispatch/dispatch/landgate.py": {
-  "rule4": 1
- },
- "works-dispatch/dispatch/movelaunch.py": {
-  "rule4": 1
- },
  "works-dispatch/dispatch/nodes/deliver.py": {
   "rule3": 1
- },
- "works-dispatch/dispatch/nodes/tools.py": {
-  "rule4": 1
- },
- "works-dispatch/dispatch/orders.py": {
-  "rule4": 1
- },
- "works-dispatch/dispatch/role_hook.py": {
-  "rule4": 3
- },
- "works-dispatch/dispatch/shape_hook.py": {
-  "rule4": 1
- },
- "works-dispatch/dispatch/shapes.py": {
-  "rule4": 1
  },
  "works-dispatch/dispatch/terms.py": {
   "rule3": 1
@@ -211,8 +166,5 @@
  },
  "works-dispatch/dispatch/vendor/lib/whose_turn_facts.py": {
   "rule3": 1
- },
- "works-dispatch/dispatch/wake_hook.py": {
-  "rule4": 1
  }
 }

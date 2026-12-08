@@ -35,7 +35,7 @@ def replace(path, text):
             f.write(text)
         try:
             os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-        except FileNotFoundError:
+        except FileNotFoundError:  # noqa: S110
             pass   # 新しく作るファイルは umask のまま
         os.replace(tmp, path)
     except BaseException:

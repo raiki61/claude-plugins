@@ -46,7 +46,7 @@ def _keep_base(where, path, entry):
         os.makedirs(where, exist_ok=True)
         with open(_base_file(where, path), "x", encoding="utf-8") as f:
             json.dump(entry, f, ensure_ascii=False)
-    except OSError:
+    except OSError:  # noqa: S110
         pass   # 在る(先に記録した版が勝つ)か、書けない(全体を読む側に倒れる)
 
 
@@ -57,7 +57,7 @@ def _prune_bases():
         for e in os.scandir(DOC_BASE_DIR):
             if now - e.stat().st_mtime > DOC_SNAP_KEEP:
                 shutil.rmtree(e.path, ignore_errors=True)
-    except OSError:
+    except OSError:  # noqa: S110
         pass   # 置き場が無い・消せない古い控えは次の回にまた消す(控えは役ごとの置き場で、残っても今の回の読みを崩さない)
 
 

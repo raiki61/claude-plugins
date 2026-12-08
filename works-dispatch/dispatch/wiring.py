@@ -426,7 +426,7 @@ class Ports:
         for p in paths:
             try:
                 seen.setdefault(os.stat(p).st_dev, shutil.disk_usage(p).free)
-            except OSError:
+            except OSError:  # noqa: S112
                 continue   # 読めない場所は比べない。どれも読めなければ None を返し、呼ぶ側は止めずに「読めない」と出す
         return min(seen.values()) if seen else None
 

@@ -274,7 +274,7 @@ def _draft_gh_user(ports, candidates):
             continue
         try:
             ports.gh.env_for(user, dict(ports.env))
-        except ghx.GhError:
+        except ghx.GhError:  # noqa: S112
             continue   # 鍵を取り出せない候補（組織の名前など）は書けないので次へ。どれも駄目なら下の今のアカウントの訳を注記に出す
         return user, note
     try:

@@ -215,7 +215,7 @@ def touched_at(path, g=gitx):
     for p in [path] + ([os.path.join(here, n) for n in ("HEAD", os.path.join("logs", "HEAD"))] if here else []):
         try:
             got.append(os.stat(p).st_mtime)
-        except OSError:
+        except OSError:  # noqa: S112
             continue   # 無い物（index の無い作業場など）は時刻に数えない。どれも読めなければ None を返し、呼ぶ側が消さない側に倒す
     return max(got) if got else None
 

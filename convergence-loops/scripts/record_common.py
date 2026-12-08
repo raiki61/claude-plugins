@@ -78,7 +78,7 @@ def utf8_output():
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8")
-        except (AttributeError, ValueError, OSError):
+        except (AttributeError, ValueError, OSError):  # noqa: S110
             pass   # 出力の文字化けは致命でないので諦める（1 で落とすより良い）
 
 def load(path):

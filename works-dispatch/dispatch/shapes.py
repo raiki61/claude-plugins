@@ -37,7 +37,7 @@ def _department_repo(cfg, name, ports, cwd):
     if name is not None:
         try:
             return config.pick_repo(cfg, name)
-        except config.ConfigError:
+        except config.ConfigError:  # noqa: S110 名前で引けなければ、下の既定の選び方に落とす
             pass
         place = os.path.expanduser(name)
         if not os.path.isdir(place):
@@ -230,7 +230,7 @@ def _clone_of(cfg, name, ports):
     try:
         config.pick_repo(cfg, name)
         return None
-    except config.ConfigError:
+    except config.ConfigError:  # noqa: S110
         pass   # 名前でも source でもないので、フォルダから代表の clone を引く
     root = ports.common_of(os.path.expanduser(name))
     return config.repo_at(cfg, root, ports.origin) if root else None

@@ -23,7 +23,7 @@ def _lost(what, exc):
         READER_NOTICES.add("読み手の使用量記録の保存・ロック・ローテーションに失敗した。検査結果は返すが、使用量に欠測・重複・記録の消失がありうる。持ち主にこの失敗を1行で伝えること。")
     try:
         sys.stderr.write("coldread-gate: %s: %s\n" % (what, exc))
-    except (OSError, ValueError):
+    except (OSError, ValueError):  # noqa: S110
         pass   # 標準エラーも書けなければ、出す先が残っていない
 
 

@@ -100,7 +100,7 @@ def take(inbox, place):
     for item in queued(inbox, place):
         try:
             os.unlink(item["path"])
-        except OSError:
+        except OSError:  # noqa: S112
             continue   # ほかが先に取った
         return {k: v for k, v in item.items() if k != "path"}
     return None

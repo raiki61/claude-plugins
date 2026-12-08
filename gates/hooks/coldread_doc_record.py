@@ -36,7 +36,7 @@ def _git_docs(root):
         full = os.path.realpath(os.path.join(root, ent[3:]))   # porcelain のパスは作業ツリーのルートから
         try:
             st = os.stat(full)
-        except OSError:
+        except OSError:  # noqa: S112
             continue   # 消された文書
         if stat.S_ISREG(st.st_mode):
             docs[full] = [st.st_mtime_ns, st.st_size]
@@ -138,11 +138,11 @@ def _windows(root):
             try:
                 with open(e.path, encoding="utf-8") as f:
                     w = json.load(f)
-            except (OSError, ValueError):
+            except (OSError, ValueError):  # noqa: S112
                 continue   # ほかの役が消した・書きかけの控え(並ぶ役の控えは書いた役の終わりに消える)
             if w.get("root") == root and w.get("r") is not None and later.get(w["r"], 0) <= w.get("t0", 0):
                 live.append(dict(w, t1=None))
-    except FileNotFoundError:
+    except FileNotFoundError:  # noqa: S110
         pass   # 控えの置き場がまだ無い: 走っている役は無い
     return done + live
 
@@ -157,9 +157,9 @@ def _drop_snaps(role):
                     mine = json.load(f).get("r") == role
                 if mine:
                     os.remove(e.path)
-            except (OSError, ValueError):
+            except (OSError, ValueError):  # noqa: S112
                 continue   # ほかの役が先に消した・書きかけの控え(残った物は DOC_SNAP_KEEP の秒で消える)
-    except FileNotFoundError:
+    except FileNotFoundError:  # noqa: S110
         pass   # 控えの置き場がまだ無い: 消す物も無い
 
 
@@ -201,7 +201,7 @@ def docs_snapshot(payload):
         try:
             if now - e.stat().st_mtime > DOC_SNAP_KEEP:
                 os.remove(e.path)
-        except OSError:
+        except OSError:  # noqa: S110
             pass   # 消せない古い控えは次の回にまた消す(古い控えは時刻で外れるので、残っても見分けを崩さない)
     command = (payload.get("tool_input") or {}).get("command") or ""
     with open(_snap_file(payload), "w", encoding="utf-8") as f:
@@ -218,7 +218,7 @@ def _load_snap(payload):
         with open(_snap_file(payload), encoding="utf-8") as f:
             snap = json.load(f)
         os.remove(_snap_file(payload))
-    except FileNotFoundError:
+    except FileNotFoundError:  # noqa: S110
         pass   # 走る前の控えが無い(走る前のフックが来なかった): git の差を取らず、書き込み先の読みだけで拾う
     except (OSError, ValueError) as exc:
         _lost("走る前の文書の控えを読めない", exc)
@@ -283,7 +283,7 @@ def _bash_docs(payload):
         live = set(found + commits)
         try:
             skip |= _theirs(snap, snap.get("r") or _role(*_who(payload)), [i for i in items if i[0] in live], now_t)
-        except Exception:
+        except Exception:  # noqa: S110
             pass   # 見分けの失敗で記録の口を落とさない(見分けずに拾う)
         _note(DOC_WINDOWS, [{"root": snap["root"], "r": snap.get("r") or _role(*_who(payload)), "t0": snap.get("t0") or 0,
                              "t1": now_t, "w": snap.get("w") or [], "c": bool(snap.get("c"))}])

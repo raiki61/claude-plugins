@@ -36,7 +36,7 @@ buf = io.StringIO()
 real_stdout, sys.stdout = sys.stdout, buf
 try:
     gate.main()
-except SystemExit:
+except SystemExit:  # noqa: S110 終わりの値でなく出力を見る試験なので、抜けを受けて続ける
     pass
 finally:
     sys.stdout = real_stdout

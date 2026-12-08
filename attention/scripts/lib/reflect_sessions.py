@@ -71,7 +71,7 @@ def config_dirs(env, extra=()):
         path = pathlib.Path(os.path.expanduser(p.strip()))
         try:
             key = path.resolve()
-        except OSError:
+        except OSError:  # noqa: S112 解けないパスは飛ばす
             continue
         if key in seen or not path.is_dir():
             continue
@@ -95,7 +95,7 @@ def dir_notes(env, dirs, extra=()):
     for d in dirs:
         try:
             read.add(d.resolve())
-        except OSError:  # 既定の resolve はパスがなくても投げず、投げるのは symlink のループなど。外したフォルダは「読んでいない」側に多めに出るだけで、黙って欠けない
+        except OSError:  # noqa: S110 既定の resolve はパスがなくても投げず、投げるのは symlink のループなど。外したフォルダは「読んでいない」側に多めに出るだけで、黙って欠けない
             pass
     unread, unknown = [], []
     for p in sorted(home.glob(".claude*")):
@@ -123,7 +123,7 @@ def records_from(dirs, start):
         for path in (d / "projects").glob("*/*.jsonl"):
             try:
                 t = path.stat().st_mtime
-            except FileNotFoundError:  # glob の後に消えた記録は、もう残っていないので「残っている一番古い記録」の対象から外れる
+            except FileNotFoundError:  # noqa: S112 glob の後に消えた記録は、もう残っていないので「残っている一番古い記録」の対象から外れる
                 continue
             except OSError:
                 unreadable += 1
@@ -237,7 +237,7 @@ def scan(path, start, end):
         for line in f:
             try:
                 o = json.loads(line)
-            except ValueError:
+            except ValueError:  # noqa: S112 書きかけ・壊れた行は飛ばす
                 continue
             if not isinstance(o, dict):
                 continue
@@ -272,7 +272,7 @@ def sessions(dirs, start, end, notes=None):
                 if path.stat().st_mtime < floor:
                     continue
                 s = scan(path, start, end)
-            except FileNotFoundError:  # glob の後に消えた記録は、もう残っていないので数える対象から外れる
+            except FileNotFoundError:  # noqa: S112 glob の後に消えた記録は、もう残っていないので数える対象から外れる
                 continue
             except OSError:
                 unreadable += 1

@@ -67,7 +67,7 @@ def _swap_in(pending, claim):
         os.utime(claim)
         with open(claim, encoding="utf-8") as f:
             lines = f.read().splitlines()
-    except FileNotFoundError:
+    except FileNotFoundError:  # noqa: S110
         pass   # 待ちの一覧が無い(ほかの口が先に受けた): 読む物は無い
     except OSError as exc:
         _lost("待ちの一覧を取れない(%s)" % pending, exc)
@@ -92,7 +92,7 @@ def _stale_claims(pending, claim):
                 continue   # 取った口がまだ読んでいる
             took = _claim_name(pending)   # 先に名前を替えた口だけが取る(並ぶ口が同じ読みかけを 2 度取り戻さない)
             os.replace(old, took)
-        except FileNotFoundError:
+        except FileNotFoundError:  # noqa: S112
             continue   # ほかの口が先に取った
         except OSError as exc:
             _lost("残った読みかけを取れない(%s)" % old, exc)
@@ -119,7 +119,7 @@ def _absorb(claim, lines, left):
         _forget(_claim_parts(got)[1])
         try:
             os.remove(took)
-        except OSError:
+        except OSError:  # noqa: S110
             pass   # 取り戻した中身は claim に在る。消せなかった物は次にまた足すが、同じパスは 1 回だけ読む
         log_line(DOC_LOG, "reclaim\t%s" % os.path.basename(old))
     return True
@@ -128,7 +128,7 @@ def _absorb(claim, lines, left):
 def _drop_claim(claim):
     try:
         os.remove(claim)
-    except FileNotFoundError:
+    except FileNotFoundError:  # noqa: S110
         pass   # もう消えている: 消す物は無い
     except OSError as exc:
         _lost("読みかけを消せない(%s。次の終わりにもう一度読む)" % claim, exc)

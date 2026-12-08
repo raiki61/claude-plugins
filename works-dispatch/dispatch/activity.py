@@ -103,7 +103,7 @@ def pane_of(payload, tmp, find=None):
         else:
             try:
                 memo.unlink()
-            except OSError:
+            except OSError:  # noqa: S110 片付けの失敗で本処理を止めない
                 pass
     return pane
 
@@ -154,6 +154,6 @@ if __name__ == "__main__":
         sys.exit(0)
     try:
         handle(sys.stdin.read(), os.environ)
-    except Exception:  # noqa: BLE001 — サイドバーの表示のために、Claude Code の作業を止めない
+    except Exception:  # noqa: S110 noqa: BLE001 — サイドバーの表示のために、Claude Code の作業を止めない
         pass
     sys.exit(0)

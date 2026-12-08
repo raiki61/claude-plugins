@@ -101,7 +101,7 @@ def kept_entries(kept):
         p = os.path.join(kept, n)
         try:
             got.append((os.stat(p).st_mtime, p))
-        except FileNotFoundError:
+        except FileNotFoundError:  # noqa: S112
             continue   # 並べた後に消えた（ほかの片付けが先に消した）
         except OSError as e:
             filex.warn(f"注記: 写しの置き場の {p} の時刻を読めない（{e}）。古さで消すかと --tree の古い物の数から外した")
@@ -115,7 +115,7 @@ def _tree_size(path):
         for f in files:
             try:
                 total += os.lstat(os.path.join(top, f)).st_size
-            except FileNotFoundError:
+            except FileNotFoundError:  # noqa: S112
                 continue   # 歩く間に消えた（消えた物は大きさに入れない）
             except OSError as e:
                 filex.warn(f"注記: {os.path.join(top, f)} の大きさを読めない（{e}）。写しの大きさの合計から外した")
@@ -153,7 +153,7 @@ def archived_entries(archive):
         p = os.path.join(archive, n)
         try:
             got.append((os.stat(os.path.join(p, ARCHIVED)).st_mtime, p))
-        except OSError:   # 印が無い物は手で写した物（INDEX.md などのファイルも）。片付けの外に置く
+        except OSError:   # noqa: S112 印が無い物は手で写した物（INDEX.md などのファイルも）。片付けの外に置く
             continue
     return sorted(got)
 

@@ -418,7 +418,7 @@ fallback_role = "点検"
 # ここでは試験を走らせない照合だけを、下の check の順に機械で確かめる。版は上げない（プラグインの版は commit の SHA。docs/adr/0078-plugin-version-is-commit-sha.md）
 # ブランチが消した試験の一覧も出す（tests/removed-tests.py。止めない。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）
 # 文の IT の定着語でない言い方が、ファイルごとの基準の件数より増えていないかも確かめる（scripts/terms.py。辞書は works-dispatch/dispatch/terms.py）
-# 機械が読む値の受け渡しの決まり 3・4 に当たる所の件数が、ファイルごとの基準と違わないかも確かめる（tests/value-rules.py。標準 docs/standards/machine-readable-values.md。数えるだけで数秒）
+# 機械が読む値の受け渡しの決まり 3 に当たる所の件数が、ファイルごとの基準と違わないかも確かめる（tests/value-rules.py。標準 docs/standards/machine-readable-values.md。数えるだけで数秒）
 # 2026-10-20 から 2026-11-23 までは、軽い検査の次に、変更が入力に当たる試験だけを回す tests/land-check.py を置いていた（docs/adr/0076-land-runs-affected-tests.md）。
 # 部署がローカルで回す試験と合わせて機械が重くなったので外し、試験は全部 main に入った後の CI が回す。赤は点検が原因の commit を git revert で戻す（docs/adr/0073-land-bumps-and-no-tags.md）
 # 最後に、ブランチが書いた文書を初見の読み手に読ませ、詰まりが在れば止める（gates の branch-check。推測で埋めた箇所だけなら通す。読み 1 回に 2〜4 分。

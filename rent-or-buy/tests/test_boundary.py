@@ -94,7 +94,7 @@ def text_files_outside(root, plugin):
             if b"\0" in data:
                 continue
             yield rel, data.decode("utf-8")
-        except (OSError, UnicodeDecodeError):
+        except (OSError, UnicodeDecodeError):  # noqa: S112
             continue  # 読めない物・文字列でない物は見ない
 
 

@@ -63,7 +63,7 @@ except (ImportError, SyntaxError) as _e:
         sys.exit(0)
     try:
         _mark.touch()
-    except OSError:
+    except OSError:  # noqa: S110 印を書けなくても続ける
         pass
     print(f"works-dispatch: 止まる前のフックを動かせない（Python 3.11 以上が要る: {_e}）", file=sys.stderr)
     sys.exit(1)

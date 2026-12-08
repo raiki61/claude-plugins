@@ -75,7 +75,7 @@ def run(main, failed, deny=None):
         where = keep_traceback()
         try:
             sys.stderr.write(traceback.format_exc())   # ファイルに書けなかったときの残り所(Claude Code の --debug の記録)
-        except Exception:
+        except Exception:  # noqa: S110
             pass   # 標準エラーも書けなければ、出す先が残っていない
         reason = failed(str(exc)[:150]) + "\n" + next_step(where)
         try:

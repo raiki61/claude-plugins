@@ -29,7 +29,7 @@
 - 試験の部品: `run_parts.py`（`tests/run.sh` を、部品を読む所を部品の本文に置き換えた 1 本の台本の行として読む）・`child_cpu.py`（子のプロセスの CPU の秒）・`frontmatter.py`（頭の YAML の読み）・`page_js.py`（ページの JS を node で呼ぶ）・`pytest_nodes.py`（pytest の結果を JSON に書くプラグイン）・`coldread-reply.py`（読み手の偽物の答え）・`*-dry.mjs`（Workflow の台本を偽物の agent で回す）。
 - 試験の外の検査とツール:
   - `removed-tests.py`: ブランチが消した試験の一覧。
-  - `value-rules.py`: 機械が読む値の決まり 3・4（[docs/standards/machine-readable-values.md](../docs/standards/machine-readable-values.md)）を、ファイルごとの数で守らせる。決まり 3 は日本語の定数を `==`・`in`・`startswith`・`re` の引数などで比べる所、決まり 4 は本体が `pass` か `continue` だけで注記の無い `except`。
+  - `value-rules.py`: 機械が読む値の決まり 3（[docs/standards/machine-readable-values.md](../docs/standards/machine-readable-values.md)）を、ファイルごとの数で守らせる。決まり 3 は日本語の定数を `==`・`in`・`startswith`・`re` の引数などで比べる所。決まり 4（訳の無い例外の握りつぶし）は ruff の S110・S112 を `scripts/code-dirt.py` が回す。
   - `plugin-validate.py`: 配る形の検査。
   - `land-check.py`: `run.sh` のうち変わった入力に当たる検査を回し、赤を `land-known-red.txt` と照合する。今の `--land` のゲートは回さない（上の `tests/run.sh` の項）。
   - `ci-watch.py`: main の CI の赤を点検に届ける。

@@ -160,7 +160,7 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
     # 書き替えてから会話を起動する）、渡した字は止めた会話と一緒に消えるので、そのタスクを最初の文で渡し、依頼元も今の物を残す
     try:
         attrs = ports.attrs(dept["path"]) or attrs
-    except (gitx.GitError, OSError):
+    except (gitx.GitError, OSError):  # noqa: S110 属性が読めなければ前に読んだ値のまま進む
         pass
     _clear_stopped_marks(company, dept, attrs, hold, ports)
     brief = os.path.join(ports.git.git_dir(dept["path"]), "move-brief.md")

@@ -154,6 +154,6 @@ def _write_findings(session, body):
         f.write(body + "\n")
     try:
         _drop_oldest(DOC_FINDINGS, DOC_FINDINGS_KEEP)
-    except OSError:
+    except OSError:  # noqa: S110
         pass   # 古い指摘のファイルを消せなければ次の回にまた消す(今の指摘は上で書けている)
     return path

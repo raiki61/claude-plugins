@@ -255,7 +255,7 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(say(body, ver) if ver != seen else b": ping\n\n")
                 self.wfile.flush()
                 seen = ver
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):  # noqa: S110
             pass   # ページを閉じた（切れたら流すのをやめるだけ）
         finally:
             with snap.cond:

@@ -200,7 +200,7 @@ def catchup_commands(config_dir):
             try:
                 with open(os.path.join(path, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
                     name = json.load(f).get("name")
-            except (OSError, ValueError, AttributeError):
+            except (OSError, ValueError, AttributeError):  # noqa: S112 plugin.json の読めない置き場は飛ばす
                 continue
             if name:
                 found.add(f"/{name}:catchup")

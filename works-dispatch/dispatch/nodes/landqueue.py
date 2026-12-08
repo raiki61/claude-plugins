@@ -236,7 +236,7 @@ def batches(queue):
     for path in sorted((Path(queue) / BATCHES).glob("*.json")):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError):  # noqa: S112
             continue   # 書きかけか壊れた控え。入ったかの正は写しが祖先かなので、飛ばしても誤って受け取らない（束の設計 8.1）
         if isinstance(record, dict) and isinstance(record.get("members"), list):
             out.append((path.name[:-len(".json")], record))

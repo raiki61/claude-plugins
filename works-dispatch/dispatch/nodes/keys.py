@@ -46,7 +46,7 @@ def clear_talk(pane, h, pause, cleared, record, left=False):
             return "cleared", None
         try:
             box = chat.input_box(h.read(pane, 40)) or ""
-        except h.Error:  # 読めない回は次の拍で見直す
+        except h.Error:  # noqa: S112 読めない回は次の拍で見直す
             continue
         if CLEAR in box and not entered:
             press_enter(h, pane)
@@ -73,7 +73,7 @@ def compact_talk(pane, h, pause, compacted, text, looks, record):
             if chat.COMPACT in (chat.input_box(h.read(pane, 40)) or ""):
                 h.send_keys(pane, "enter")
                 entered = True
-        except h.Error:  # 読めない回は次の拍で見直す
+        except h.Error:  # noqa: S112 読めない回は次の拍で見直す
             continue
     return "打ったが、完了したのを見られない"
 

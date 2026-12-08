@@ -70,7 +70,7 @@ def save_round(session, target, fp, body, found, round_no):
             try:
                 if now - os.path.getmtime(path) > DENY_STREAK_WINDOW:
                     os.remove(path)
-            except OSError:
+            except OSError:  # noqa: S110
                 pass   # 消せない古い記録が 1 つ在っても、この回の記録は書く
         fd = os.open(_round_path(session, target), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)   # 本文を持つので本人だけが読める
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -83,7 +83,7 @@ def save_round(session, target, fp, body, found, round_no):
 def drop_round(session, target):
     try:
         os.remove(_round_path(session, target))
-    except FileNotFoundError:
+    except FileNotFoundError:  # noqa: S110
         pass   # 回の記録の無い(1 回目で通った)投稿
     except OSError as exc:
         _lost("回の記録を消せない", exc)

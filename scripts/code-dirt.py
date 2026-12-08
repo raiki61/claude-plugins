@@ -14,7 +14,10 @@ _test.py で終わるファイル。数える物と線（線を超えた物だ�
 - clones: 本体の重なったコード（jscpd の既定の線〔50 トークン・5 行〕で見つかった組を、ファイルの組ごとに行数で足す。
   意図した写し〔scripts/shared-copies.py の印 `shared-copy:` が同じ正本を名指す 2 本〕の組は数えない）
 - 基準に載せない物（1 件でも赤）: 試験も入れた全部の .py の、定義されていない名前（ruff の F821・F822・F823）と構文の誤り。
-  2026-12-08 に import を消した commit が main の CI を NameError で赤にした（タスク a42bbe）
+  2026-12-08 に import を消した commit が main の CI を NameError で赤にした（タスク a42bbe）。もう 1 つは、訳を書かずに例外を
+  握りつぶす except（本体が pass か continue だけ。ruff の S110・S112 を、型を書いた except も見る check-typed-exception で）。
+  訳は `# noqa: S110 <訳>` に書く（docs/standards/machine-readable-values.md の決まり 4。前は tests/value-rules.py が数えていた。
+  タスク f48a3a）。字のまま写した第三者の文（attention/steps/world/copied/）は見ない
 
 比べ方: 基準（scripts/code-dirt-baseline.json）は測りごとに「物の名前 → 大きさ（行数・複雑さ）」。基準に無い物が出た・基準より
 大きくなった物が在れば赤（悪くした）。基準に在る物が消えた・小さくなったのに基準を書き直していなくても赤（下げ忘れ。
@@ -37,7 +40,7 @@ jscpd は npx で取る（どちらも初回だけ取りに行き、後は cache
     python3 scripts/code-dirt.py --table    # 上に加えて、受け持ち（会社の形の [[skills]] の paths）ごとの数を出す（週 1 回の測り）
     python3 scripts/code-dirt.py --update   # 今の測りを基準に書く（定義されていない名前・構文の誤りが在れば書かない）
 
-終了コード: 0 = 基準どおり / 1 = 悪くした・下げ忘れ・定義されていない名前か構文の誤りが在る / 2 = 基準が無い・読めない /
+終了コード: 0 = 基準どおり / 1 = 悪くした・下げ忘れ・基準に載せない物（定義されていない名前・構文の誤り・訳の無い例外の握りつぶし）が在る / 2 = 基準が無い・読めない /
 3 = 同じ版のツールを用意できない（取りに行けない・起動できない。軽い検査は見送りの行を出して止めない。CI では赤）。
 用意できたツールが測りの途中で落ちたときは 1（見送らない）
 """
@@ -74,7 +77,10 @@ FUNC_LINES = 50
 EXTS = (".py", ".js", ".mjs", ".sh")
 NO_DUTY = "受け持ちなし"
 MEASURES = ("long_files", "long_funcs", "complex", "clones")
-BUG_RULES = ("F821", "F822", "F823")
+BUG_RULES = ("F821", "F822", "F823", "S110", "S112")
+# ruff の設定（--isolated の下で --config で渡す）: S110・S112 は型を書いた except も見る。字のまま写した文は直さないので見ない
+RUFF_CONFIG = ("lint.flake8-bandit.check-typed-exception = true",
+               'lint.per-file-ignores = {"attention/steps/world/copied/*" = ["S110", "S112"]}')
 MARK = re.compile(r"^(?:#[ \t]*)?shared-copy:[ \t]*(\S+)[ \t]*$", re.M)
 
 
@@ -176,7 +182,7 @@ def ruff_command():
 
 
 def ruff_hits(py_files):
-    cmd = [*ruff_command(), "check", "--isolated", "--target-version", PY_TARGET,
+    cmd = [*ruff_command(), "check", "--isolated", "--target-version", PY_TARGET, *(a for c in RUFF_CONFIG for a in ("--config", c)),
            "--select", ",".join(("C901", *BUG_RULES)), "--output-format", "json", *py_files]
     r = _run(cmd, f"ruff（{RUFF}）")
     if r.returncode not in (0, 1):
@@ -287,7 +293,7 @@ def _size(n):
 def report(worse, stale, bugs):
     table = duty_table()
     for line in bugs:
-        print(f"code-dirt: 定義されていない名前か構文の誤り: {line}")
+        print(f"code-dirt: 基準に載せない物（定義されていない名前・構文の誤り・訳の無い例外の握りつぶし）: {line}")
     for m, key, o, c in worse:
         print(f"code-dirt: 悪くした（{'・'.join(duties_of(key, table))}）: {m} {key}（基準 {_size(o)} → 今 {c}）")
     if worse:
@@ -310,7 +316,7 @@ def load_base():
 def write_base(now, bugs):
     if bugs:
         report([], [], bugs)
-        print("code-dirt: 定義されていない名前か構文の誤りは基準に載せないので、直してから書き直す")
+        print("code-dirt: 基準に載せない物（定義されていない名前・構文の誤り・訳の無い例外の握りつぶし）は基準に書けないので、直してから書き直す")
         return 1
     BASELINE.write_text(json.dumps(now, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     print(f"code-dirt: 基準を書いた（{BASELINE.relative_to(ROOT)}）")

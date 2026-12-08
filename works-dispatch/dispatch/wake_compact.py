@@ -41,7 +41,7 @@ def context_of(path, tail=2_000_000):
             continue
         try:
             usage = (json.loads(line).get("message") or {}).get("usage") or {}
-        except ValueError:  # 書きかけの行は飛ばし、前の応答の数を使う
+        except ValueError:  # noqa: S112 書きかけの行は飛ばし、前の応答の数を使う
             continue
         size = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
         if size:
