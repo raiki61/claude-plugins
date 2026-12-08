@@ -195,7 +195,7 @@ def d4_outward(root):
                     out.append(f"D4 {rel}: subprocess から import している（外への口の外）")
                 if node.module == "cmdrun" and rel not in CMDRUN_OK:
                     out.append(f"D4 {rel}: cmdrun から import している（外のコマンドの起動は外への口の中だけ。{sorted(CMDRUN_OK)}）")
-                if node.module in ("herdr", "gitx", "ghx", "claudex"):
+                if node.module in ("herdr", "gitx", "gitcore", "gitattrs", "gitland", "ghx", "claudex") and rel not in PORTS:   # 口の中（gitx が分けた先から出し直す）は数えない
                     for a in node.names:
                         if a.name in WRITES and rel not in WRITES[a.name]:
                             out.append(f"D4 {rel}: 書く関数 {a.name} を取り込んでいる（{sorted(WRITES[a.name])} の外）")

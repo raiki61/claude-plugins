@@ -23,7 +23,7 @@
     "works-dispatch/dispatch/deliver_front.py::front_problems（複雑さ 12）",
     "works-dispatch/dispatch/endings.py::talked_since（複雑さ 11）",
     "works-dispatch/dispatch/goals.py::change（複雑さ 11）",
-    "works-dispatch/dispatch/goals.py::kanban（複雑さ 11）",
+    "works-dispatch/dispatch/goals_import.py::kanban（複雑さ 11）",
     "works-dispatch/dispatch/cleankeep.py::copy_over（複雑さ 12）",
     "works-dispatch/dispatch/health.py::background（複雑さ 15）",
     "works-dispatch/dispatch/landbatch.py::bundle（複雑さ 11）",

@@ -1,4 +1,4 @@
-"""git への口。dispatch で git を呼ぶのはこの 1 か所だけ。
+"""git への口。dispatch で git を呼ぶのはこの口（gitx と、役目で分けた gitcore・gitattrs・gitland）だけ。
 
 作業場は元の clone の git worktree（作る・消すは herdr の口。herdr.py）。worktree は中身（objects・refs・stash）を元の clone と
 共有するので、手元の作業の判定は「その worktree の HEAD とそのブランチ」に絞る（ほかのブランチや元の clone の作業を数えない）。
