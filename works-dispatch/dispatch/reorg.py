@@ -26,6 +26,8 @@ import os
 import config
 import gitx
 from ports import chat, term
+import rolelaunch
+import roleload
 import roster
 from nodes import deliver, launch, provision, role, sync, tree, wake
 
@@ -154,16 +156,16 @@ def _launch_line(a, ports, source, shape, the_role, name, command):
     posix = os.name != "nt"
     try:
         folder = ports.git.git_dir(source)
-        path = os.path.join(folder, role.SETTINGS_FILE)
+        path = os.path.join(folder, rolelaunch.SETTINGS_FILE)
         if not a.dry_run:
-            role.write_desk_settings(folder, got)
+            rolelaunch.write_desk_settings(folder, got)
     except (gitx.GitError, OSError, TypeError) as e:
         return [f"窓口の役 {the_role} の起動の設定（[roles.settings]）を書けなかった（{e}）。窓口の会話は役の設定なしで起きる"]
     return [f"窓口の役 {the_role} に起動の設定（会社の形の [roles.settings]）が有る"
             + ("（空打ちなので書いていない）" if a.dry_run else f"ので {path} に書いた")
             + "。窓口の会話を手で起動するときは、次のコマンドで起動する（--move はこの設定で起動する）: "
             f"{command} --name {launch._quote(name, posix)} "
-            + "".join(f"--{k} {launch._quote(v, posix)} " for k, v in zip(("model", "effort"), role.desk_flags(got)) if v)
+            + "".join(f"--{k} {launch._quote(v, posix)} " for k, v in zip(("model", "effort"), rolelaunch.desk_flags(got)) if v)
             + f"--settings {launch._quote(path, posix)}",
             "この会話を --move が起動したのでなければ、起動した設定を機械は知らないので、この会話が区切り（--rest）を印したターンの"
             "終わりに、待ち受けがこの設定で起動し直す（持ち主の手は要らない。会社の形の設定を替えたときも同じ）"]
@@ -171,7 +173,7 @@ def _launch_line(a, ports, source, shape, the_role, name, command):
 
 def _shape(source, a, g):
     info = tree.read_info(source, os.path.dirname(config.path_of(a.config, os.environ)), g)
-    return role.load(info["path"], info["text"]), info["notes"]
+    return roleload.load(info["path"], info["text"]), info["notes"]
 
 
 def reorg(a, ports, cwd):

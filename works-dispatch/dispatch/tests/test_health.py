@@ -1,5 +1,5 @@
 """壊れても誰にも知らせが来ない所を、--tree と --todo の注記にする所（health.py）と、その元の片付け（clean.prune_kept）・
-版に依らない入口（limits_entry.py）・待ち受けの印の処理の番号の使い回し（wake.alive と claudex.start_times）。
+版に依らない入口（limits_entry.py）・待ち受けの印の処理の番号の使い回し（wake.alive と claudex_proc.start_times）。
 標準は docs/standards/breakage-detection.md。"""
 
 import json
@@ -11,6 +11,8 @@ import unittest
 
 from . import DISPATCH
 import claudex
+import claudex_proc
+import claudex_talk
 import health
 import limits_entry
 from nodes import clean, wake
@@ -228,9 +230,9 @@ class Reused(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "ps の無い Windows では start_times は ps を読まずに空を返す")
     def test_start_times_read_ps_elapsed(self):
         out = "  1 10-02:03:04\n 42 05:06\n bad\n"
-        got = claudex.start_times(lambda argv: subprocess.CompletedProcess(argv, 0, out, ""), now=NOW)
+        got = claudex_proc.start_times(lambda argv: subprocess.CompletedProcess(argv, 0, out, ""), now=NOW)
         self.assertEqual(got, {1: NOW - (10 * 86400 + 2 * 3600 + 3 * 60 + 4), 42: NOW - 306})
-        self.assertEqual(claudex.start_times(lambda argv: subprocess.CompletedProcess(argv, 1, "", "")), {})
+        self.assertEqual(claudex_proc.start_times(lambda argv: subprocess.CompletedProcess(argv, 1, "", "")), {})
 
 
 
@@ -265,7 +267,7 @@ class Agents(unittest.TestCase):
             home = pathlib.Path(scratch())
             touch(home / "projects" / name / "a.jsonl", "{}\n", NOW)
             with self.subTest(cwd=cwd):
-                self.assertEqual(claudex.talks(str(home), cwd), [(NOW, "a.jsonl")])
+                self.assertEqual(claudex_talk.talks(str(home), cwd), [(NOW, "a.jsonl")])
 
 
 if __name__ == "__main__":

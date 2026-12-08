@@ -44,7 +44,7 @@ company.move-to に印し、区切りで --if-changed がそのアカウント�
 部署と本社の窓口では、会話が自分で区切りと印した（--rest）ターンの終わりに、/clear の代わりに走らせる。/clear は会話を空にしても
 起動したときの --model・--effort・--settings を残すので、会社の形の起動の設定を替えても、立っている会話には起動し直すまで効かない。
 会話の中で /model を打つと、そのアカウントの新しい会話の既定まで替わる（持ち主の会話にも効く）ので打たない。会社の形の今の値
-（role.launch_key。origin の既定のブランチを取り直してから読む）が、起動したときの値（属性 company.launched）と違えば起動し直す。
+（rolelaunch.launch_key。origin の既定のブランチを取り直してから読む）が、起動したときの値（属性 company.launched）と違えば起動し直す。
 アカウントは、今のアカウントの使用率が上限に届かなければ同じアカウント、届けば空いているほかの物。どれも無ければ起動し直さない。
 起動の設定が同じでも、名指し（company.move-to）が今のアカウントなら、同じアカウントのまま起動し直す（SAME）。
 起動の設定が同じでも、使用上限に当たる前の区切りで、空いているアカウントへ早めに移す（accounts.early）。移すのは、--move の名指し
@@ -76,6 +76,7 @@ import filex  # noqa: E402
 import gitx  # noqa: E402
 import orders  # noqa: E402
 import convos  # noqa: E402
+import rolelaunch  # noqa: E402
 import roster  # noqa: E402
 import role_hook  # noqa: E402
 import unstick  # noqa: E402
@@ -377,9 +378,9 @@ class _Once:
 
 
 def _own_changes(a):
-    """--model・--effort で替える部署の属性（role.OWN_MODEL・role.OWN_EFFORT → 値。role.OWN_CLEAR は None にして外す）。渡さなければ {}。"""
-    given = {role.OWN_MODEL: getattr(a, "model", None), role.OWN_EFFORT: getattr(a, "effort", None)}
-    return {k: None if v == role.OWN_CLEAR else v for k, v in given.items() if v is not None}
+    """--model・--effort で替える部署の属性（rolelaunch.OWN_MODEL・rolelaunch.OWN_EFFORT → 値。rolelaunch.OWN_CLEAR は None にして外す）。渡さなければ {}。"""
+    given = {rolelaunch.OWN_MODEL: getattr(a, "model", None), rolelaunch.OWN_EFFORT: getattr(a, "effort", None)}
+    return {k: None if v == rolelaunch.OWN_CLEAR else v for k, v in given.items() if v is not None}
 
 
 def _set_own(a, ports, company, dept, own, notes):
@@ -595,7 +596,7 @@ def _restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
     if now_key is None:
         print("\n".join(notes + [f"起動し直さない: {where} の会社の形を読めない（役が無いか、読めない所がある）"]))
         return 0
-    changed = now_key != (attrs.get(wake.LAUNCHED) or role.NO_FLAGS)
+    changed = now_key != (attrs.get(wake.LAUNCHED) or rolelaunch.NO_FLAGS)
     old = attrs.get("account")
     ranked, early, now = _restart_ranked(a, ports, cfg, sessions_, company, dept, old)
     again = attrs.get(wake.MOVE_TO) == old and old is not None   # --move が今のアカウントを名指したが、ターンの途中で起動し直せなかった
@@ -607,7 +608,7 @@ def _restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
     if a.dry_run:
         print("\n".join(notes + [f"{'窓口' if head else '部署'} {where} をアカウント {chosen} で起動し直す（"
                                  + (f"{EARLY}: {early['why']}" if why == EARLY else SAME if why == SAME else
-                                    f"{CHANGED}: {attrs.get(wake.LAUNCHED) or role.NO_FLAGS} → {now_key}") + "）"]))
+                                    f"{CHANGED}: {attrs.get(wake.LAUNCHED) or rolelaunch.NO_FLAGS} → {now_key}") + "）"]))
         return 0
     return _relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, notes, early_why=early and early["why"])
 
@@ -838,15 +839,15 @@ def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=
     the_role, _ = orders.shape_role(company["root"], settings, attrs.get("role"), ports.git)
     warn = None
     try:
-        conf = role.write_desk_settings(ports.git.git_dir(company["root"]), the_role)
+        conf = rolelaunch.write_desk_settings(ports.git.git_dir(company["root"]), the_role)
     except (gitx.GitError, OSError, TypeError) as e:
         conf, warn = None, f"役 {attrs.get('role')} の設定を書けなかったので、役の設定なしで起動した（{e}）"
-    model, effort = role.desk_flags(the_role)
+    model, effort = rolelaunch.desk_flags(the_role)
     stuck = keys.exit_talk(pane, ports.term, ports.pause)
     if stuck:
         return 1, f"窓口の会話を終えられない（{stuck}）"
     # 前の会話は終わった。起動する値を書き（設定を書けなければ、起動した値を知らないと見る）、待ち受けと区切りの印を外す
-    provision.mark(company["root"], company["root"], {wake.LAUNCHED: None if warn else role.launch_key(the_role), wake.LAUNCHING: "1",
+    provision.mark(company["root"], company["root"], {wake.LAUNCHED: None if warn else rolelaunch.launch_key(the_role), wake.LAUNCHING: "1",
                                                       wake.RESTARTING: None, wake.RESTART_KEPT: None, wake.REST: None, wake.MOVE_TO: None,
                                                       wake.MOVE_KEPT: None, wake.MOVE_SKIPPED: None, wake.LIMIT_HOLD: hold},
                    ports.git)
@@ -858,7 +859,7 @@ def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=
     back = launch.bring_back(pane, f"{(old_acc or acc).command} --resume {sid}", ports.term)
     if back is None and not warn:
         # 戻した会話は前の設定のまま。同じ値で区切りのたびに起動し直しと戻しを繰り返さない（会社の形が替われば試し直す）
-        provision.mark(company["root"], company["root"], {wake.RESTART_KEPT: role.launch_key(the_role)}, ports.git)
+        provision.mark(company["root"], company["root"], {wake.RESTART_KEPT: rolelaunch.launch_key(the_role)}, ports.git)
     return 1, (got["detail"] or got["status"]) + ("。前の会話を --resume で戻した" if back is None else f"。前の会話も戻せなかった（{back}）")
 
 

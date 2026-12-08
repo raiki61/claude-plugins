@@ -14,6 +14,7 @@ from . import DISPATCH
 from . import fakegit
 from .test_provision import WorktreeHerdr, git, make_world
 import claudex
+import claudex_trust
 import config
 import dispatch
 import wiring
@@ -722,15 +723,15 @@ class RealPorts(unittest.TestCase):
         ports = dispatch.Ports(env={"HOME": "/nowhere"})
         others = [config.Account("p1", "claude-p1", str(other)), config.Account("p2", "claude-p2", str(mine))]
         self.assertEqual(ports.trust({"name": "p2", "config_dir": str(mine)}, "/s", "/s-pr-1", others), "inherited")
-        self.assertTrue(claudex.is_trusted(str(mine / ".claude.json"), "/s"))
-        self.assertTrue(claudex.is_trusted(str(mine / ".claude.json"), "/s-pr-1"))
+        self.assertTrue(claudex_trust.is_trusted(str(mine / ".claude.json"), "/s"))
+        self.assertTrue(claudex_trust.is_trusted(str(mine / ".claude.json"), "/s-pr-1"))
 
     def test_account_without_config_dir_follows_a_fresh_login_shell_not_this_session(self):
         # dispatch はふつう、別のアカウントの Claude Code の会話の中から走る。その会話の CLAUDE_CONFIG_DIR は、
         # 作業場のペインで起動する config_dir 無しのアカウントのフォルダではない。ペインの新しいログインのシェルが持つ値を使う
         session = {"HOME": "/h", "CLAUDE_CONFIG_DIR": "/h/.claude-p2"}
         ports = quiet_ports(env=session, login_config_dir=lambda: None)
-        self.assertEqual(claudex.trust_file(None, ports.account_env), os.path.join("/h", ".claude.json"))
+        self.assertEqual(claudex_trust.trust_file(None, ports.account_env), os.path.join("/h", ".claude.json"))
         self.assertEqual(config.effective_config_dir(config.Account("main", "claude"), ports.account_env),
                          str(pathlib.Path("/h", ".claude")))
         ports = quiet_ports(env=session, login_config_dir=lambda: "/h/.claude-mine")

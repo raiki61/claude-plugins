@@ -31,6 +31,8 @@ import urllib.parse
 import filex
 import gitx
 import known_keys
+import rolelaunch
+import roleload
 from nodes import role, start
 from ports import term
 
@@ -51,7 +53,7 @@ def settings_info_path(settings_dir, root):
 
 def _skill_launch(s, label, got, problems):
     """受け持ち 1 件の、起動のときに効く値（model・effort・account）を got に足す。形が違う値は、そのフィールドだけ外して知らせる。"""
-    # その部署を起動するときの --model と --effort。役の値より先に効く（role.launch_flags）。形の違う値はそのフィールドだけ外し、役の値で起動する
+    # その部署を起動するときの --model と --effort。役の値より先に効く（rolelaunch.launch_flags）。形の違う値はそのフィールドだけ外し、役の値で起動する
     if "model" in s and not (isinstance(s["model"], str) and s["model"] and s["model"] != role.INHERIT):
         problems.append(f"{label}の model は空でないモデルの名前（inherit は作っていない。依頼元の会話の"
                         f"今のモデルを外から読む口が無い）。外して、役の model で起動する")
@@ -62,7 +64,7 @@ def _skill_launch(s, label, got, problems):
                         f"外して、役の effort で起動する")
     elif "effort" in s:
         got["effort"] = s["effort"]
-    # その部署を新しく立てるときに先に使うアカウント。役の値より先に効く（role.launch_account）。形が違えば外し、役の値で選ぶ
+    # その部署を新しく立てるときに先に使うアカウント。役の値より先に効く（rolelaunch.launch_account）。形が違えば外し、役の値で選ぶ
     if "account" in s and not (isinstance(s["account"], str) and s["account"].strip()):
         problems.append(f"{label}の account は空でないアカウントの名前。外して、役の account で選ぶ")
     elif "account" in s:
@@ -71,13 +73,13 @@ def _skill_launch(s, label, got, problems):
 
 def _skill_settings(s, label, got, problems):
     """受け持ち 1 件の settings（部署を起動するときの Claude Code の設定）を got に足す。表でなければ外して知らせる。"""
-    # その部署を起動するときの --settings に、役の [roles.settings] の上から重ねる Claude Code の設定（role.settings_for）。表でなければ外す
+    # その部署を起動するときの --settings に、役の [roles.settings] の上から重ねる Claude Code の設定（rolelaunch.settings_for）。表でなければ外す
     if "settings" in s and not isinstance(s["settings"], dict):
         problems.append(f"{label}の settings は表。外して、役の settings だけで起動する")
     elif s.get("settings"):
         got["settings"] = s["settings"]
-        # 自動の compact の割合（autoCompactPercent）の形が違えば知らせる（起動するときは外す。role.chat_settings）
-        odd_pct = role.compact_problem(s["settings"], f"{label}の settings")
+        # 自動の compact の割合（autoCompactPercent）の形が違えば知らせる（起動するときは外す。rolelaunch.chat_settings）
+        odd_pct = rolelaunch.compact_problem(s["settings"], f"{label}の settings")
         if odd_pct:
             problems.append(odd_pct)
 
@@ -203,10 +205,10 @@ def _info_header(raw, path, out):
 def read_info(root, settings_dir, g=gitx, committed=None):
     """その会社の情報。{source: origin|repo|settings|None, path, text, name, description, skills, problems, notes}。会社の形を読む場所を
     決めるのはこの 1 か所で、読む順は origin の既定のブランチに commit された物（committed。path は ref:パス の札）、元の clone の作業
-    ツリーの物、設定の置き場の物。text は読んだ中身（role.load・land.read_rules に渡す。同じ物を読み直さない）。
+    ツリーの物、設定の置き場の物。text は読んだ中身（roleload.load・land.read_rules に渡す。同じ物を読み直さない）。
     読めない・形の違うファイルは problems に書き、そこで止める（次の置き場へ落とさない。書いた物が効いていないことを隠さない）。
     notes は、止めずに知らせる事（origin/HEAD が無い clone の直し方〔head_note〕と、会社の形の知らない鍵・外した鍵〔keys にも入れる。
-    --tree の会社の注記に出す〕）。知らない鍵で止めるのは、ゲートを持つ所（役の項目〔role.load の odd〕と [land]〔land.read_rules〕）だけ。
+    --tree の会社の注記に出す〕）。知らない鍵で止めるのは、ゲートを持つ所（役の項目〔roleload.load の odd〕と [land]〔land.read_rules〕）だけ。
     g は git の口（ports.git）。committed を渡せば、origin の既定のブランチの物をそれで読む（既定は committed_info を g で）。"""
     early, source, path, text, notes = _locate_info(root, settings_dir, g, committed)
     if early is not None:
@@ -218,7 +220,7 @@ def read_info(root, settings_dir, g=gitx, committed=None):
         out["problems"].append(f"{path}: TOML として読めない（{e}）")
         return out
     _info_header(raw, path, out)
-    shape = role.load(path, text)
+    shape = roleload.load(path, text)
     lifetimes = {**{old: shape["roles"][now]["lifetime"] for old, now in shape["former"].items()},
                  **{name: r["lifetime"] for name, r in shape["roles"].items()}}
     out["skills"] = _skills(raw.get("skills", []), path, out["problems"], lifetimes)
@@ -358,7 +360,7 @@ def _company_rows(root, info, every, attrs, owned, found, sessions):
     ブランチの名前。"""
     rows = []
     duties = [x.get("name") for x in info.get("skills", [])]
-    shape = role.load(info.get("path"), info.get("text"))
+    shape = roleload.load(info.get("path"), info.get("text"))
     seats = {id(p): role.seat(attrs[id(p)], info.get("skills", []), shape) for r, p in every if r == root}
     for p in sorted((p for r, p in every if r == root),
                     key=lambda p: (p.get("linked", False), *role.flow_rank(seats[id(p)], attrs[id(p)].get("name"), duties),
@@ -389,7 +391,7 @@ def build(company_roots, places_of, panes, attrs_of, info_of, sessions=None):
 
 
 def contacts(company, shape):
-    """--tree に宛て方を足す: 受ける仕事ごとに頼むコマンドの宛先を ask に、会社に窓口（本社の会話）を desk に。shape は role.load の結果。
+    """--tree に宛て方を足す: 受ける仕事ごとに頼むコマンドの宛先を ask に、会社に窓口（本社の会話）を desk に。shape は roleload.load の結果。
     外の会社の部署も中の部署も、仕事が決まれば受ける仕事の宛先へ、決まらない件と部署をまたぐ件は窓口へ頼む。窓口は会社の部署すべてを
     見渡す本社の会話で、部署をまたぐ件の上げ先を関わる部署すべてを見渡す段とする組織論の原典（Galbraith 1974）と、外の入口を 1 つに
     する形（ITIL のサービスデスク）に当たる。受ける仕事ごとの宛先は働きごとに宛先を分ける形（RFC 2142）に当たる。
@@ -400,8 +402,8 @@ def contacts(company, shape):
     named = {d["attrs"].get("name") for d in company["departments"]}
     for s in company["skills"]:
         r = shape["roles"].get(role.current(shape, s["role"])) if s.get("role") else None
-        # 先に使うアカウント（受け持ちの値、無ければ役の値。role.launch_account）。--tree の受ける仕事の行に出す
-        s["account_wish"] = role.launch_account(r, s)[0]
+        # 先に使うアカウント（受け持ちの値、無ければ役の値。rolelaunch.launch_account）。--tree の受ける仕事の行に出す
+        s["account_wish"] = rolelaunch.launch_account(r, s)[0]
         s["ask"] = (None if r is None or r["machine"] else
                     f"--ask {plain}/{s['name']}" if role.asked(s) or s["name"] in named else
                     f"--ask {plain}/{r['name']} --task {s['name']} --branch <ブランチ>")
@@ -411,8 +413,8 @@ def contacts(company, shape):
         heirs = [d for d in company["departments"] if not d["head_office"] and gitx.inherited_desk(d["attrs"])]
         head = heirs[0] if len(heirs) == 1 and heirs[0]["attrs"].get("name") else None
     if head is not None:
-        # 窓口の会話が起きるときに効く model と effort（役のフィールドの旗が [roles.settings] より先。role.desk_spec）
-        model, effort = role.desk_spec(shape["roles"].get(role.current(shape, head["attrs"].get("role"))))
+        # 窓口の会話が起きるときに効く model と effort（役のフィールドの旗が [roles.settings] より先。rolelaunch.desk_spec）
+        model, effort = rolelaunch.desk_spec(shape["roles"].get(role.current(shape, head["attrs"].get("role"))))
         company["desk"] = {"name": head["attrs"]["name"], "role": head["attrs"].get("role"),
                            "ask": f"--ask {plain}/{head['attrs']['name']}", "model": model, "effort": effort}
     else:
@@ -525,9 +527,9 @@ def _department_line(d, i, depts):
         fields.append(f"会話 {d['name']}")
     fields += [f"役 {d['role'] or '-'}" + (f"（{role.seat_label(d['seat'])}）" if d.get("seat") else ""), f"アカウント {d['account'] or '-'}", f"依頼元 {d['boss'] or '-'}",
                f"窓 {'あり' if d['panes'] else 'なし'}" + (away_note(d) if d.get("talk_away") else "")]
-    own = role.own_of(d.get("attrs"))
+    own = rolelaunch.own_of(d.get("attrs"))
     if any(own.values()):
-        # 立てるときに渡した部署だけのモデルと effort（会社の形の受け持ち・役の値より先に効く。role.launch_spec）
+        # 立てるときに渡した部署だけのモデルと effort（会社の形の受け持ち・役の値より先に効く。rolelaunch.launch_spec）
         fields.append("部署だけの起動の設定 " + "・".join(f"{k} {v}" for k, v in own.items() if v))
     if d.get("queue"):
         fields.append(_queue_field(d))

@@ -64,7 +64,7 @@ def vacant_desk(dept, pane, dest_inbox=None, place_dir=None):
     """本社の窓口の席の会話がもう居ない（tree.talk_gone）とき、窓口宛ての物がどう渡るか（渡らないか）と、窓に打たずに済ませる手の言葉。
     ほかは None（いつもの道。席の会話が居る・本社でない・窓の会話の印が席の会話のまま）。席に付いていない会話のターンの終わりにも
     窓口の待ち受けは張られない（wake_hook.plan）ので、「窓口の会話の次のターンの終わりに張られる」と言わない。その会話に、席が空いた
-    ときの待ち受け（wake_hook.watch_vacant。wake.vacant_watcher）が居れば、届いた物とその会話が --desk で席に付く手を知らせる。
+    ときの待ち受け（wake_vacant.watch_vacant。wake.vacant_watcher）が居れば、届いた物とその会話が --desk で席に付く手を知らせる。
     2026-11-28 に guided-resolver の本社で、窓口の会話が終わり、同じ窓に席に付いていない会話が居て、--ask と --nudge が「次のターンの
     終わりに張られる」と言ったまま渡らず、司令塔が持ち主に窓へ一言打つよう頼んだ（タスク番号 cbc737）。"""
     a = dept.get("attrs") or {}

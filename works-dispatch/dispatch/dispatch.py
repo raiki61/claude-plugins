@@ -15,10 +15,10 @@
 一覧で回すとき（--pr・--issue 無し）は、2 の fresh で、自分が作者でレビュアーの付いていない PR を外し、会話の開いている PR を送り直すか決める。
 会話の開いていない PR も、前に送った控えが有って、その後に自分以外の動きも head の変化も無ければ開かない（no_news）。
 送り直す PR は、provision の前に古い会話を終えて（turn.close_session）ペインの作業場を畳み（clean.release）、同じ場所に立て直す。
-前からある場所で 2 ターン目まで送る PR は、新しい会話を起動する前に、その場所で前に開いた会話の報告を残し（catchups._earlier_report）、
+前からある場所で 2 ターン目まで送る PR は、新しい会話を起動する前に、その場所で前に開いた会話の報告を残し（catchup_open.earlier_report）、
 2 ターン目の後ろの一言でその場所を渡す（turn.keep_report・with_carry）。
-最後に、自分の番でなくなった PR の、dispatch が開いた会話を終えて作業場を閉じ（catchups._step_back。worktree は残す。whose-turn の limited に
-入った PR は、自分の番でないという判定が取りこぼしの上に立つので閉じない）、閉じた PR の場所を片付ける（catchups._tidy。--dry-run は並べるだけ）。
+最後に、自分の番でなくなった PR の、dispatch が開いた会話を終えて作業場を閉じ（catchup_tidy.step_back。worktree は残す。whose-turn の limited に
+入った PR は、自分の番でないという判定が取りこぼしの上に立つので閉じない）、閉じた PR の場所を片付ける（catchup_tidy.tidy。--dry-run は並べるだけ）。
 
 片付け（--clean）は、元の clone の linked worktree のうち消してよいものを並べるだけで、--apply を付けた時だけ消す（nodes/clean.py）。
 
@@ -32,7 +32,7 @@
 タスク 4f95ed）。PR なら控え（dispatch-sent.json）に印 via: open_only を書き、印が残る間は、会話が開いていれば一覧の回が送り直さない。
 --open-only で名指した PR の会話が既に開いていれば、立て直さずにそのまま残す（already_open）。
 --then <コマンド>（重ねて複数）は --pr と一緒に使い、その PR の会話にスラッシュコマンドを、前のターンが終わってから 1 本ずつ順に打つ
-（catchups._type_then・turn.in_order。タスク 96bf89）。会話が開いて手すきなら、立て直さずにその会話へ --then のコマンドだけを打つ（前のレビューの
+（catchup_open.type_then・turn.in_order。タスク 96bf89）。会話が開いて手すきなら、立て直さずにその会話へ --then のコマンドだけを打つ（前のレビューの
 報告が会話に残る）。開いていなければ開いて、/catchup の後に打つ。どちらも 2 ターン目の文は送らない。どの 1 本も、打つ直前に会話が手すきで
 入力フィールドに打ちかけの字が無いことを確かめ、そうでなければそこで止める（busy・typing）。何本目まで打ったかを報告の頭の行と
 控え dispatch-then.json に書く。
@@ -115,6 +115,7 @@ import retire  # noqa: E402
 import handover  # noqa: E402
 import reorg  # noqa: E402
 import rentfx  # noqa: E402
+import rolelaunch  # noqa: E402
 from nodes import role  # noqa: E402
 import orders  # noqa: E402
 import nudges  # noqa: E402
@@ -224,7 +225,7 @@ def _parser():
                     "会社の形の今の起動の設定で起動し直す）")
     ap.add_argument("--model", help="--task か --ask（部署を新しく立てるとき）か --move と一緒に: その部署だけのモデル（opus・sonnet など）。"
                     "会社の形の受け持ち・役の model より先に効き、部署の属性 company.model に残る（起動し直しても戻さない）。"
-                    f"--move では、立っている部署の値を替えて起動し直す（{role.OWN_CLEAR} なら外して会社の形の値に戻す）")
+                    f"--move では、立っている部署の値を替えて起動し直す（{rolelaunch.OWN_CLEAR} なら外して会社の形の値に戻す）")
     ap.add_argument("--effort", help="--model と同じく、その部署だけの effort（" + "・".join(role.EFFORTS) + "）。属性 company.effort に残る")
     ap.add_argument("--if-limited", action="store_true",
                     help="--move と一緒に: 今のアカウントの使用率が上限に達しているときだけ移す（上限で止まったときのフックが付ける）")
@@ -533,7 +534,7 @@ def _model_effort_checks(a, ports):
     """--model・--effort を、受ける入口と一緒に、正しい値で渡したかを確かめる。"""
     if a.model is None and a.effort is None:
         return _NEXT
-    # 部署だけのモデルと effort（role.OWN_MODEL）。部署を立てる口（--task・--ask）と、立っている部署の値を替える --move だけが受ける
+    # 部署だけのモデルと effort（rolelaunch.OWN_MODEL）。部署を立てる口（--task・--ask）と、立っている部署の値を替える --move だけが受ける
     if (a.task is None and a.ask is None and a.move is None or a.take is not None or a.start is not None or a.due
             or a.call is not None or a.after_task is not None):
         print("止めた: --model・--effort は --task か --ask（部署を新しく立てるとき）か --move と一緒にだけ使う")
@@ -541,7 +542,7 @@ def _model_effort_checks(a, ports):
     if a.move is not None and (a.if_limited or a.if_changed):
         print("止めた: --model・--effort は --if-limited・--if-changed と一緒に使わない（--move <部署> --model … で値を替える）")
         return 2
-    why = role.own_problem(a.model, a.effort, clear=a.move is not None)
+    why = rolelaunch.own_problem(a.model, a.effort, clear=a.move is not None)
     if why:
         print(f"止めた: {why}")
         return 2

@@ -6,16 +6,19 @@ wake_hook.py から分けた（タスク 4f1797。分けた形は docs/internals
 
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 import time
 
 import config
 import gitx
+import roleload
 from nodes import deliver, provision, role, tree, wake
 
 
 DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
+RUN = " ".join(shlex.quote(pathlib.Path(x).as_posix()) for x in (sys.executable, DISPATCH_PY))   # roster.RUN と同じ字
 RETIRES = "retires"   # 受信箱の下の、--retire を走らせた出力の置き場
 MOVES = "moves"   # 受信箱の下の、--move を走らせた出力の置き場（limit_hook.py と同じ）
 
@@ -79,7 +82,7 @@ def untie(got, edges, spawn=subprocess.Popen, now=time.time, detach=None, env=os
         if info.get("problems"):
             raise ValueError("; ".join(info["problems"]))
         company = tree.company_name(root, info)
-        crew, why = role.default(role.load(info["path"], info["text"]), role.DEFAULT)
+        crew, why = role.default(roleload.load(info["path"], info["text"]), role.DEFAULT)
     except Exception as e:
         # 前は場所の名前の会社と既定の役（作業）に倒して回し、役の名前を英語で書いた会社では役の無い部署を立てえた
         raise UntieError(f"{root} の会社の形を読めない（{type(e).__name__}: {e}）") from e

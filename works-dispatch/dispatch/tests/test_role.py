@@ -16,16 +16,23 @@ from . import DISPATCH, fakegit
 from .test_dispatch import FakeHerdr, gitx_source
 from .worlds import TaskWorld
 import claudex
+import claudex_proc
 import dispatch
 import health
 import known_keys
 import orders
+import rolelaunch
+import roleload
 import stops
 import role_hook
 import wake_hook
 import wake_compact
 import wake_window
+import wake_check
+import wake_handoff
 import wake_knot
+import wake_vacant
+import wake_warm
 import wake_spawn
 from nodes import deliver, launch, provision, role, tree
 from . import rmtree, scratch, write
@@ -55,7 +62,7 @@ class Shape(unittest.TestCase):
         self.d = scratch()
 
     def test_roles_and_gh_user_are_read(self):
-        got = role.load(write(f"{self.d}/c.toml", SHAPE))
+        got = roleload.load(write(f"{self.d}/c.toml", SHAPE))
         self.assertEqual(got["problems"], [])
         self.assertEqual(got["gh_user"], "gh-co")
         self.assertEqual(got["roles"]["調べ役"]["model"], "haiku")
@@ -72,13 +79,13 @@ class Shape(unittest.TestCase):
                 self.assertEqual(bare[key], want)
 
     def test_no_file_is_empty_and_broken_shapes_are_problems_but_others_are_read(self):
-        empty = role.load(None)
+        empty = roleload.load(None)
         for key, want in {"roles": {}, "gh_user": None, "shared": None, "default_role": None, "desk_role": None,
                           "note_check": None, "note_check_bad": None, "former": {}, "problems": []}.items():
             with self.subTest(key):
                 self.assertIn(key, empty)
                 self.assertEqual(empty[key], want)
-        got = role.load(write(f"{self.d}/c.toml", '''gh_user = 3
+        got = roleload.load(write(f"{self.d}/c.toml", '''gh_user = 3
 [[roles]]
 instructions = "名前が無い"
 [[roles]]
@@ -99,14 +106,14 @@ model = "x"
             with self.subTest(marks[0]):
                 for mark in marks:
                     self.assertIn(mark, problem)
-        self.assertIn("TOML", role.load(write(f"{self.d}/bad.toml", "[[roles]"))["problems"][0])
+        self.assertIn("TOML", roleload.load(write(f"{self.d}/bad.toml", "[[roles]"))["problems"][0])
 
     def test_roles_by_name_and_misplaced_deliver_are_problems_not_silence(self):
-        got = role.load(write(f"{self.d}/old.toml", '[roles."サブエージェント"]\ndeliver = ["結論"]\n'))
+        got = roleload.load(write(f"{self.d}/old.toml", '[roles."サブエージェント"]\ndeliver = ["結論"]\n'))
         self.assertEqual(got["roles"], {})
         self.assertIn('[roles."役"] の形で書いている（サブエージェント）', got["problems"][0])
         self.assertIn("[[roles]] の項目", got["problems"][0])
-        got = role.load(write(f"{self.d}/c.toml", '''[[roles]]
+        got = roleload.load(write(f"{self.d}/c.toml", '''[[roles]]
 name = "a"
 deliver = "結論"
 [[roles]]
@@ -126,19 +133,19 @@ deliver_check = ""
         self.assertIsNone(got["roles"]["b"]["deliver_check"])
 
     def test_pick_stops_only_on_an_explicit_role_missing_from_a_shape_that_has_roles(self):
-        shape = role.load(write(f"{self.d}/c.toml", SHAPE))
+        shape = roleload.load(write(f"{self.d}/c.toml", SHAPE))
         self.assertEqual(role.pick(shape, "調べ役", True)[0]["name"], "調べ役")
         self.assertIn("在る役: 調べ役, 出荷役", role.pick(shape, "調べやく", True)[1])
         self.assertEqual(role.pick(shape, "サブエージェント", False), (None, None))
-        self.assertEqual(role.pick(role.load(None), "何か", True), (None, None))
+        self.assertEqual(role.pick(roleload.load(None), "何か", True), (None, None))
 
     def test_default_role_and_lifetime_are_read_and_checked(self):
-        got = role.load(write(f"{self.d}/d.toml", 'default_role = "b"\n[[roles]]\nname = "a"\nlifetime = "always"\n[[roles]]\nname = "b"\n'))
+        got = roleload.load(write(f"{self.d}/d.toml", 'default_role = "b"\n[[roles]]\nname = "a"\nlifetime = "always"\n[[roles]]\nname = "b"\n'))
         self.assertEqual((got["default_role"], got["roles"]["a"]["lifetime"], got["roles"]["b"]["lifetime"], got["problems"]),
                          ("b", "always", None, []))
         self.assertEqual(role.default(got, "作業"), ("b", None))
         # until-idle は受け持ちごとの寿命なので、役には書けない
-        got = role.load(write(f"{self.d}/e.toml", 'default_role = "無い"\n[[roles]]\nname = "a"\nlifetime = "until-idle"\n'
+        got = roleload.load(write(f"{self.d}/e.toml", 'default_role = "無い"\n[[roles]]\nname = "a"\nlifetime = "until-idle"\n'
                                                   '[[roles]]\nname = "c"\n'))
         self.assertIsNone(got["default_role"])
         self.assertEqual(list(got["roles"]), ["c"])
@@ -147,16 +154,16 @@ deliver_check = ""
         name, why = role.default(got, "作業")   # 会社の形に無い既定の役は止める（英語の役の名前の会社で、役の無い部署を立てない）
         self.assertEqual(name, "作業")
         self.assertIn("在る役: c", why)
-        self.assertEqual(role.default(role.load(None), "作業"), ("作業", None))   # 役を書いていない会社では注記を出さない
+        self.assertEqual(role.default(roleload.load(None), "作業"), ("作業", None))   # 役を書いていない会社では注記を出さない
 
     def test_settings_keep_the_role_keys_and_the_fixed_keys_win(self):
-        r = role.load(write(f"{self.d}/c.toml", SHAPE))["roles"]["調べ役"]
-        self.assertEqual(role.settings_for(r), {"enabledPlugins": {"pr-review-toolkit@m": False},
+        r = roleload.load(write(f"{self.d}/c.toml", SHAPE))["roles"]["調べ役"]
+        self.assertEqual(rolelaunch.settings_for(r), {"enabledPlugins": {"pr-review-toolkit@m": False},
                                                 "permissions": {"deny": ["Artifact", "Workflow"]},
                                                 "worktree": {"bgIsolation": "none"}})
-        self.assertEqual(role.settings_for(None), {"worktree": {"bgIsolation": "none"}})
-        path = role.write_settings(self.d, role.settings_for(r))
-        self.assertEqual(json.loads(pathlib.Path(path).read_text(encoding="utf-8")), role.settings_for(r))
+        self.assertEqual(rolelaunch.settings_for(None), {"worktree": {"bgIsolation": "none"}})
+        path = rolelaunch.write_settings(self.d, rolelaunch.settings_for(r))
+        self.assertEqual(json.loads(pathlib.Path(path).read_text(encoding="utf-8")), rolelaunch.settings_for(r))
 
     def test_users_own_gh_user_comes_first(self):
         self.assertEqual(role.gh_user(None, {"gh_user": "co"}), ("co", None))
@@ -182,23 +189,23 @@ deliver_check = ""
 
     def test_shared_text_goes_before_every_role_text_but_not_to_the_head_office(self):
         # 役をまたぐ会社の決まりを、役ごとに写さず 1 か所に書く（works-factory の会社で 6 つの役に同じ文を写した。タスク番号 6ea42d）
-        shape = role.load(write(f"{self.d}/c.toml", 'shared_instructions = """\n試験は触った所だけ。\n"""\n' + SHAPE))
+        shape = roleload.load(write(f"{self.d}/c.toml", 'shared_instructions = """\n試験は触った所だけ。\n"""\n' + SHAPE))
         self.assertEqual((shape["problems"], shape["shared"]), ([], "試験は触った所だけ。"))
         self.assertEqual(role.context("調べ役", shape["roles"]["調べ役"], "会社", shared=shape["shared"]),
                          "この会話は会社「会社」の部署で、役は「調べ役」。\n試験は触った所だけ。\n結論と原典の一句を返す。")
         self.assertEqual(role.context("x", None, "会社", shared=shape["shared"]), "この会話は会社「会社」の部署で、役は「x」。\n試験は触った所だけ。")
         self.assertEqual(role.context("窓口", None, "会社", head_office=True, shared=shape["shared"]),
                          "この会話は会社「会社」の本社の会話で、役は「窓口」。")
-        bad = role.load(write(f"{self.d}/d.toml", "shared_instructions = 1\n" + SHAPE))
+        bad = roleload.load(write(f"{self.d}/d.toml", "shared_instructions = 1\n" + SHAPE))
         self.assertIsNone(bad["shared"])
         self.assertIn("shared_instructions が文字列で無い", bad["problems"][0])
 
 
     def test_note_check_is_read_from_the_head_and_a_bad_one_is_kept_as_a_stop(self):
         # 足しのゲート（タスク 6b548f）。形の違う値は、検査を緩めないように --note を止める印に残す（says.note_gates）
-        shape = role.load(write(f"{self.d}/c.toml", 'note_check = " python3 tools/check_note.py "\n' + SHAPE))
+        shape = roleload.load(write(f"{self.d}/c.toml", 'note_check = " python3 tools/check_note.py "\n' + SHAPE))
         self.assertEqual((shape["note_check"], shape["note_check_bad"], shape["problems"]), ("python3 tools/check_note.py", None, []))
-        bad = role.load(write(f"{self.d}/d.toml", 'note_check = ""\n' + SHAPE))
+        bad = roleload.load(write(f"{self.d}/d.toml", 'note_check = ""\n' + SHAPE))
         self.assertIsNone(bad["note_check"])
         self.assertIn("note_check が空でない文字列で無い", bad["note_check_bad"])
         self.assertIn(bad["note_check_bad"], bad["problems"])
@@ -206,7 +213,7 @@ deliver_check = ""
 class Seat(unittest.TestCase):
     def test_context_is_read_and_shown_with_the_lifetime(self):
         d = scratch()
-        got = role.load(write(f"{d}/c.toml", '[[roles]]\nname = "担当"\nlifetime = "always"\ncontext = "new"\n'
+        got = roleload.load(write(f"{d}/c.toml", '[[roles]]\nname = "担当"\nlifetime = "always"\ncontext = "new"\n'
                                              '[[roles]]\nname = "相談"\nlifetime = "always"\n[[roles]]\nname = "作業"\nrent_or_buy = false\n'
                                              '[[roles]]\nname = "変"\ncontext = "clear"\n'))
         self.assertEqual((got["roles"]["担当"]["context"], got["roles"]["相談"]["context"]), ("new", None))
@@ -231,7 +238,7 @@ class ModelAndEffort(unittest.TestCase):
 
     def roles(self, body):
         d = scratch()
-        return role.load(write(f"{d}/c.toml", body))
+        return roleload.load(write(f"{d}/c.toml", body))
 
     def test_effort_values_are_checked_and_unknown_ones_drop_the_role(self):
         # claude は知らない --effort を注意だけで既定に戻す（裏の会話では黙って）ので、書き損じは読むときに弾く
@@ -250,35 +257,35 @@ class ModelAndEffort(unittest.TestCase):
 
     def test_launch_flags(self):
         r = {"name": "担当", "model": "opus", "effort": "max"}
-        self.assertEqual(role.launch_flags(r, {"CLAUDE_EFFORT": "low"}), ("opus", "max", None))
-        self.assertEqual(role.launch_flags(None, {"CLAUDE_EFFORT": "low"}), (None, None, None))
-        self.assertEqual(role.launch_flags({**r, "effort": "inherit"}, {"CLAUDE_EFFORT": "low"}), ("opus", "low", None))
-        model, effort, note = role.launch_flags({**r, "effort": "inherit"}, {})
+        self.assertEqual(rolelaunch.launch_flags(r, {"CLAUDE_EFFORT": "low"}), ("opus", "max", None))
+        self.assertEqual(rolelaunch.launch_flags(None, {"CLAUDE_EFFORT": "low"}), (None, None, None))
+        self.assertEqual(rolelaunch.launch_flags({**r, "effort": "inherit"}, {"CLAUDE_EFFORT": "low"}), ("opus", "low", None))
+        model, effort, note = rolelaunch.launch_flags({**r, "effort": "inherit"}, {})
         self.assertEqual((model, effort), ("opus", None))
         self.assertIn("CLAUDE_EFFORT が無い", note)
 
     def test_account_is_a_name_and_the_duty_comes_first(self):
-        got = role.load("t", '[[roles]]\nname = "写しの後始末"\nmodel = "sonnet"\naccount = " cheapest "\n'
+        got = roleload.load("t", '[[roles]]\nname = "写しの後始末"\nmodel = "sonnet"\naccount = " cheapest "\n'
                              '[[roles]]\nname = "作業"\naccount = ""\n')
         r = got["roles"]["写しの後始末"]
         self.assertEqual(r["account"], "cheapest")
         self.assertNotIn("作業", got["roles"])   # 空の名前は形の違う値として役を外す
         self.assertIn("account の形が違う", got["problems"][0])
-        self.assertEqual(role.launch_account(r), ("cheapest", "役 写しの後始末"))
-        self.assertEqual(role.launch_account(r, {"name": "写し", "account": "p2"}), ("p2", "受け持ち 写し"))
-        self.assertEqual(role.launch_account(r, {"name": "写し", "account": None}), ("cheapest", "役 写しの後始末"))
-        self.assertEqual(role.launch_account(None), (None, None))
+        self.assertEqual(rolelaunch.launch_account(r), ("cheapest", "役 写しの後始末"))
+        self.assertEqual(rolelaunch.launch_account(r, {"name": "写し", "account": "p2"}), ("p2", "受け持ち 写し"))
+        self.assertEqual(rolelaunch.launch_account(r, {"name": "写し", "account": None}), ("cheapest", "役 写しの後始末"))
+        self.assertEqual(rolelaunch.launch_account(None), (None, None))
         # 起動したときの値（company.launched）には入れない（名指しと違うアカウントで立った fresh の部署を、タスクのたびに起動し直さない）
-        self.assertEqual(role.launch_key(r), role.launch_key({**r, "account": None}))
-        self.assertEqual(json.loads(role.launch_key(r)), {"model": "sonnet", "effort": None})
+        self.assertEqual(rolelaunch.launch_key(r), rolelaunch.launch_key({**r, "account": None}))
+        self.assertEqual(json.loads(rolelaunch.launch_key(r)), {"model": "sonnet", "effort": None})
 
     def test_launch_key_keeps_inherit_unresolved_and_takes_the_duty_first(self):
         # new の部署の待ち受けが比べる字。inherit は解かない（呼んだ会話の effort が替わっても起動し直さない）
         r = {"name": "担当", "model": "opus", "effort": "inherit"}
-        self.assertEqual(json.loads(role.launch_key(r)), {"model": "opus", "effort": "inherit"})
-        self.assertEqual(json.loads(role.launch_key(r, {"name": "割り振り", "model": "sonnet", "effort": None})),
+        self.assertEqual(json.loads(rolelaunch.launch_key(r)), {"model": "opus", "effort": "inherit"})
+        self.assertEqual(json.loads(rolelaunch.launch_key(r, {"name": "割り振り", "model": "sonnet", "effort": None})),
                          {"model": "sonnet", "effort": "inherit"})
-        self.assertEqual(json.loads(role.launch_key(None)), {"model": None, "effort": None})
+        self.assertEqual(json.loads(rolelaunch.launch_key(None)), {"model": None, "effort": None})
 
     def test_duty_is_found_by_the_same_name_or_by_the_head_of_a_one_off_name(self):
         # always の部署は名前が受け持ちと同じ。一度きりの部署は「<受け持ち>：<何をするか>」。同じ名前の受け持ちが先
@@ -294,116 +301,116 @@ class ModelAndEffort(unittest.TestCase):
         r = {"name": "作業", "settings": {"permissions": {"deny": ["AskUserQuestion"]}, "promptCacheTtl": "1h"}}
         duty = {"name": "調べもの", "settings": {"promptCacheTtl": "5m", "permissions": {"allow": ["WebFetch"]},
                                                   "worktree": {"bgIsolation": "auto"}}}
-        self.assertEqual(role.settings_for(r, duty), {"permissions": {"deny": ["AskUserQuestion"], "allow": ["WebFetch"]},
+        self.assertEqual(rolelaunch.settings_for(r, duty), {"permissions": {"deny": ["AskUserQuestion"], "allow": ["WebFetch"]},
                                                       "promptCacheTtl": "5m", "worktree": {"bgIsolation": "none"}})
-        self.assertEqual(role.settings_for(None, duty)["promptCacheTtl"], "5m")
-        self.assertEqual(role.settings_for(r, {"name": "手入れ", "settings": None}), role.settings_for(r))
+        self.assertEqual(rolelaunch.settings_for(None, duty)["promptCacheTtl"], "5m")
+        self.assertEqual(rolelaunch.settings_for(r, {"name": "手入れ", "settings": None}), rolelaunch.settings_for(r))
         # 待ち受けが比べる字にも重ねた設定が入る（受け持ちの設定を替えれば起動し直す）。どちらにも無ければ settings を書かない
-        self.assertEqual(json.loads(role.launch_key(r, duty))["settings"]["promptCacheTtl"], "5m")
-        self.assertEqual(json.loads(role.launch_key({"name": "作業"}, {"name": "調べもの", "settings": None})), {"model": None, "effort": None})
+        self.assertEqual(json.loads(rolelaunch.launch_key(r, duty))["settings"]["promptCacheTtl"], "5m")
+        self.assertEqual(json.loads(rolelaunch.launch_key({"name": "作業"}, {"name": "調べもの", "settings": None})), {"model": None, "effort": None})
 
     def test_keepalive_is_on_unless_rent_or_buy_is_off_and_its_interval_comes_from_the_cache_lifetime(self):
         r = {"name": "作業", "settings": {"promptCacheTtl": "1h"}}
         five = {"name": "調べもの", "settings": {"promptCacheTtl": "5m"}}
         # 寿命から余裕を引いた間隔。続けて送るのは、読みの値段が書き直し 1 回に届くまで（5 分は 1.25 / 0.1、1 時間は 2 / 0.1）
-        self.assertEqual(role.keepalive_for(r, five), {"every": 300 - role.KEEPALIVE_MARGIN, "text": role.KEEPALIVE_TEXT, "ttl": 300, "limit": 13})
-        self.assertEqual({k: v for k, v in role.keepalive_for(r).items() if k != "text"},
-                         {"every": 3600 - role.KEEPALIVE_MARGIN, "ttl": 3600, "limit": 20})
-        self.assertEqual(role.keepalive_for({"name": "作業"})["ttl"], 3600)   # 寿命を書かなければ 1 時間と見る
-        self.assertEqual(role.keepalive_for(None)["ttl"], 3600)               # 会社の形に役が無くても送る
+        self.assertEqual(rolelaunch.keepalive_for(r, five), {"every": 300 - rolelaunch.KEEPALIVE_MARGIN, "text": rolelaunch.KEEPALIVE_TEXT, "ttl": 300, "limit": 13})
+        self.assertEqual({k: v for k, v in rolelaunch.keepalive_for(r).items() if k != "text"},
+                         {"every": 3600 - rolelaunch.KEEPALIVE_MARGIN, "ttl": 3600, "limit": 20})
+        self.assertEqual(rolelaunch.keepalive_for({"name": "作業"})["ttl"], 3600)   # 寿命を書かなければ 1 時間と見る
+        self.assertEqual(rolelaunch.keepalive_for(None)["ttl"], 3600)               # 会社の形に役が無くても送る
         # rent_or_buy = false だけが止める。受け持ちの値が役の値より先に効く
-        self.assertIsNone(role.keepalive_for(r, {"name": "手入れ", "rent_or_buy": False}))
-        self.assertIsNone(role.keepalive_for(dict(r, rent_or_buy=False), five))
-        self.assertIsNotNone(role.keepalive_for(dict(r, rent_or_buy=False), dict(five, rent_or_buy=True)))
+        self.assertIsNone(rolelaunch.keepalive_for(r, {"name": "手入れ", "rent_or_buy": False}))
+        self.assertIsNone(rolelaunch.keepalive_for(dict(r, rent_or_buy=False), five))
+        self.assertIsNotNone(rolelaunch.keepalive_for(dict(r, rent_or_buy=False), dict(five, rent_or_buy=True)))
 
     def test_keepalive_reads_the_cache_lifetime_in_the_order_claude_code_does_and_skips_what_it_cannot_tell(self):
         on = {"name": "作業"}
         five, hour = dict(on, settings={"promptCacheTtl": "5m"}), dict(on, settings={"promptCacheTtl": "1h"})
-        ttl = lambda r, env: (role.keepalive_for(r, env=env) or {}).get("ttl")
+        ttl = lambda r, env: (rolelaunch.keepalive_for(r, env=env) or {}).get("ttl")
         # 5 分に決める環境変数 → 寿命の環境変数 → 設定 → 1 時間を頼む環境変数 → 既定
         self.assertEqual(ttl(hour, {"FORCE_PROMPT_CACHING_5M": "1", "CLAUDE_CODE_PROMPT_CACHE_TTL": "1h"}), 300)
         self.assertEqual(ttl(hour, {"CLAUDE_CODE_PROMPT_CACHE_TTL": "5m"}), 300)
         self.assertEqual(ttl(five, {"ENABLE_PROMPT_CACHING_1H": "1"}), 300)
         self.assertEqual(ttl(on, {"ENABLE_PROMPT_CACHING_1H": "1"}), 3600)
         self.assertEqual(ttl(on, {}), 3600)
-        self.assertEqual(role.keepalive_for(five, env={"FORCE_PROMPT_CACHING_5M": "1"}, read=0.05)["limit"], 25)
+        self.assertEqual(rolelaunch.keepalive_for(five, env={"FORCE_PROMPT_CACHING_5M": "1"}, read=0.05)["limit"], 25)
         # 寿命が無い・分からない・間が寿命より短くないなら、送っても切れた後に届くので送らず、訳を注記に出す
         for r, env, why in ((five, {"DISABLE_PROMPT_CACHING": "1"}, "DISABLE_PROMPT_CACHING"),
                             (five, {"CLAUDE_CODE_PROMPT_CACHE_TTL": "10m"}, "'10m'"),
                             (dict(on, settings={"promptCacheTtl": "10m"}), {}, "'10m'")):
             notes = []
-            self.assertIsNone(role.keepalive_for(r, notes=notes, env=env), (r, env))
+            self.assertIsNone(rolelaunch.keepalive_for(r, notes=notes, env=env), (r, env))
             self.assertIn(why, notes[0])
 
     def test_the_auto_compact_line_is_read_like_claude_code_and_the_forced_line_sits_below_it(self):
         # 環境変数が設定より先に効き、k・M を後ろに付けた値も読む。受け持ちの設定が役の設定より先に効く（起動の設定と同じ重ね方）
         r = {"name": "作業", "settings": {"autoCompactWindow": 1000000}}
-        self.assertEqual(role.auto_compact_for(r), (1000000, None))
-        self.assertEqual(role.auto_compact_for(r, env={"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500k"}), (500000, None))
-        self.assertEqual(role.auto_compact_for(r, {"name": "調べもの", "settings": {"autoCompactWindow": "200k"}}), (200000, None))
-        self.assertEqual(role.auto_compact(" 1M ", {}), (1000000, None))
-        self.assertEqual(role.forced_line(1000000), 800000)
+        self.assertEqual(rolelaunch.auto_compact_for(r), (1000000, None))
+        self.assertEqual(rolelaunch.auto_compact_for(r, env={"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500k"}), (500000, None))
+        self.assertEqual(rolelaunch.auto_compact_for(r, {"name": "調べもの", "settings": {"autoCompactWindow": "200k"}}), (200000, None))
+        self.assertEqual(rolelaunch.auto_compact(" 1M ", {}), (1000000, None))
+        self.assertEqual(rolelaunch.forced_line(1000000), 800000)
         # 書いていない（Claude Code がモデルに合わせて選ぶ）・幅の外・数でない値は、線が分からないので訳を返す
         for written, env, why in ((None, {}, "書いていない"), (99999, {}, "99999"), (2000000, {}, "2000000"),
                                   ("auto", {}, "'auto'"), (True, {}, "True"),
                                   (1000000, {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200"}, "環境変数")):
-            got, note = role.auto_compact(written, env)
+            got, note = rolelaunch.auto_compact(written, env)
             self.assertIsNone(got, (written, env))
             self.assertIn(why, note)
 
     def test_the_auto_compact_percent_sets_the_line_against_the_model_window(self):
         # 割合だけなら窓はモデルの窓（今は 1M）で、線は 1M × 50% = 50 万。受け持ちの割合が役の割合より先に効き、環境変数がさらに先
         r = {"name": "担当", "settings": {"autoCompactPercent": 50}}
-        self.assertEqual(role.auto_compact_for(r), (500000, None))
-        self.assertEqual(role.auto_compact_for(r, {"name": "仕組み", "settings": {"autoCompactPercent": 30}}), (300000, None))
-        self.assertEqual(role.auto_compact_for(r, env={"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "70"}), (700000, None))
+        self.assertEqual(rolelaunch.auto_compact_for(r), (500000, None))
+        self.assertEqual(rolelaunch.auto_compact_for(r, {"name": "仕組み", "settings": {"autoCompactPercent": 30}}), (300000, None))
+        self.assertEqual(rolelaunch.auto_compact_for(r, env={"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "70"}), (700000, None))
         # 窓を書いた会話は、その窓に割合を掛ける。窓はモデルの窓で頭を打ち、1M を切った会話のモデルの窓は 200K
-        self.assertEqual(role.auto_compact(400000, {}, 50), (200000, None))
-        self.assertEqual(role.auto_compact(None, {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"}, 50), (100000, None))
-        self.assertEqual(role.auto_compact(1000000, {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"}, 100), (167000, None))
+        self.assertEqual(rolelaunch.auto_compact(400000, {}, 50), (200000, None))
+        self.assertEqual(rolelaunch.auto_compact(None, {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"}, 50), (100000, None))
+        self.assertEqual(rolelaunch.auto_compact(1000000, {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"}, 100), (167000, None))
         # 窓の約 3.3 万手前（Claude Code の既定の線）より上の割合は、そこで頭を打つ（"higher ones stop at its default threshold"）
-        self.assertEqual(role.auto_compact(None, {}, 99), (967000, None))
+        self.assertEqual(rolelaunch.auto_compact(None, {}, 99), (967000, None))
         # 1〜100 の整数でない割合は、線が分からないので訳を返し、会社の形を読むときにも注記を出す
         for bad in (0, 101, "half", True, 50.5, "²", "５０"):
-            got, note = role.auto_compact(None, {}, bad)
+            got, note = rolelaunch.auto_compact(None, {}, bad)
             self.assertIsNone(got, bad)
             self.assertIn("autoCompactPercent", note)
-            self.assertIn("autoCompactPercent", role.compact_problem({"autoCompactPercent": bad}, "見本"))
-        self.assertIsNone(role.compact_problem({"autoCompactPercent": 50}, "見本"))
-        self.assertIsNone(role.compact_problem({}, "見本"))
+            self.assertIn("autoCompactPercent", rolelaunch.compact_problem({"autoCompactPercent": bad}, "見本"))
+        self.assertIsNone(rolelaunch.compact_problem({"autoCompactPercent": 50}, "見本"))
+        self.assertIsNone(rolelaunch.compact_problem({}, "見本"))
         # 会社の形を読むとき（役の [roles.settings] と受け持ちの settings）にも注記が出る
-        got = role.load(write(f"{scratch()}/c.toml", '[[roles]]\nname = "担当"\n[roles.settings]\nautoCompactPercent = 0\n'))
+        got = roleload.load(write(f"{scratch()}/c.toml", '[[roles]]\nname = "担当"\n[roles.settings]\nautoCompactPercent = 0\n'))
         self.assertTrue(any("autoCompactPercent" in p for p in got["problems"]), got["problems"])
         problems = []
         tree._skills([{"name": "仕組み", "settings": {"autoCompactPercent": "half"}}], "w", problems)
         self.assertTrue(any("autoCompactPercent" in p for p in problems), problems)
         # 会話の環境変数の形が違えば、Claude Code と同じく使わず、会社の形の割合で線を出す
-        self.assertEqual(role.auto_compact(None, {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "abc"}, 50), (500000, None))
+        self.assertEqual(rolelaunch.auto_compact(None, {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "abc"}, 50), (500000, None))
 
     def test_the_auto_compact_percent_reaches_claude_code_as_this_conversations_env_only(self):
         # works-dispatch の鍵は --settings から外し、その会話の env の CLAUDE_AUTOCOMPACT_PCT_OVERRIDE に替える。役の env は残す
         r = {"name": "担当", "settings": {"autoCompactPercent": 50, "env": {"FOO": "1"}, "promptCacheTtl": "5m"}}
-        got = role.settings_for(r)
+        got = rolelaunch.settings_for(r)
         self.assertNotIn("autoCompactPercent", got)
         self.assertEqual(got["env"], {"FOO": "1", "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "50"})
         self.assertEqual(got["promptCacheTtl"], "5m")
-        self.assertEqual(role.settings_for(r, {"name": "仕組み", "settings": {"autoCompactPercent": 30}})["env"]["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"],
+        self.assertEqual(rolelaunch.settings_for(r, {"name": "仕組み", "settings": {"autoCompactPercent": 30}})["env"]["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"],
                          "30")
-        path = role.write_desk_settings(scratch(), r)
+        path = rolelaunch.write_desk_settings(scratch(), r)
         self.assertEqual(json.loads(pathlib.Path(path).read_text(encoding="utf-8"))["env"]["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"], "50")
         # 設定の env に直に書いた環境変数は残す（works-dispatch も環境変数を先に読むので線が揃う）。外す鍵は known_keys が持つ
         direct = {"name": "担当", "settings": {"autoCompactPercent": 50, "env": {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "40"}}}
-        self.assertEqual(role.settings_for(direct)["env"], {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "40"})
+        self.assertEqual(rolelaunch.settings_for(direct)["env"], {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "40"})
         self.assertEqual(known_keys.SETTINGS_OWN, (claudex.AUTO_COMPACT_PCT_SETTING,))
         # 形の違う割合は渡さない（Claude Code の既定の線で起動する）
-        self.assertNotIn("env", role.settings_for({"name": "担当", "settings": {"autoCompactPercent": 0}}))
+        self.assertNotIn("env", rolelaunch.settings_for({"name": "担当", "settings": {"autoCompactPercent": 0}}))
         # 起動したときの値（company.launched）には会社の形のままの鍵が残り、割合を替えれば起動し直しの対象になる
-        self.assertIn("autoCompactPercent", role.launch_key(r))
-        self.assertNotEqual(role.launch_key(r), role.launch_key({"name": "担当", "settings": {**r["settings"], "autoCompactPercent": 60}}))
+        self.assertIn("autoCompactPercent", rolelaunch.launch_key(r))
+        self.assertNotEqual(rolelaunch.launch_key(r), rolelaunch.launch_key({"name": "担当", "settings": {**r["settings"], "autoCompactPercent": 60}}))
 
     def test_rent_or_buy_is_read_from_the_shape_for_roles_and_duties(self):
         d = scratch()
-        got = role.load(write(f"{d}/c.toml", '[[roles]]\nname = "作業"\nrent_or_buy = false\n'
+        got = roleload.load(write(f"{d}/c.toml", '[[roles]]\nname = "作業"\nrent_or_buy = false\n'
                                              '[[roles]]\nname = "担当"\nrent_or_buy = "off"\n'))
         self.assertIs(got["roles"]["作業"]["rent_or_buy"], False)
         self.assertNotIn("担当", got["roles"])
@@ -424,12 +431,12 @@ class ModelAndEffort(unittest.TestCase):
     def test_launch_flags_take_the_duty_before_the_role(self):
         # 決める順はフィールドごとに、部署（受け持ち）・役・アカウントの既定。受け持ちに無いフィールドは役の値
         r = {"name": "担当", "model": "opus", "effort": "max"}
-        self.assertEqual(role.launch_flags(r, {}, {"name": "割り振り", "model": "sonnet", "effort": "low"}), ("sonnet", "low", None))
-        self.assertEqual(role.launch_flags(r, {}, {"name": "割り振り", "model": None, "effort": "low"}), ("opus", "low", None))
-        self.assertEqual(role.launch_flags(None, {}, {"name": "割り振り", "model": "haiku", "effort": None}), ("haiku", None, None))
-        self.assertEqual(role.launch_flags(r, {"CLAUDE_EFFORT": "xhigh"}, {"name": "割り振り", "model": None, "effort": "inherit"}),
+        self.assertEqual(rolelaunch.launch_flags(r, {}, {"name": "割り振り", "model": "sonnet", "effort": "low"}), ("sonnet", "low", None))
+        self.assertEqual(rolelaunch.launch_flags(r, {}, {"name": "割り振り", "model": None, "effort": "low"}), ("opus", "low", None))
+        self.assertEqual(rolelaunch.launch_flags(None, {}, {"name": "割り振り", "model": "haiku", "effort": None}), ("haiku", None, None))
+        self.assertEqual(rolelaunch.launch_flags(r, {"CLAUDE_EFFORT": "xhigh"}, {"name": "割り振り", "model": None, "effort": "inherit"}),
                          ("opus", "xhigh", None))
-        _, effort, note = role.launch_flags(r, {}, {"name": "割り振り", "model": None, "effort": "inherit"})
+        _, effort, note = rolelaunch.launch_flags(r, {}, {"name": "割り振り", "model": None, "effort": "inherit"})
         self.assertIsNone(effort)
         self.assertIn("部署 割り振り の effort は inherit", note)
 
@@ -438,23 +445,23 @@ class ModelAndEffort(unittest.TestCase):
         # 受け持ち・役の値より先に効き、起動したときの値（launch_key）にも入る。無ければ前と同じ字（立っている部署を起動し直さない）
         r = {"name": "作業", "model": "sonnet", "effort": "inherit"}
         duty = {"name": "割り振り", "model": "haiku", "effort": None}
-        own = role.own_of({role.OWN_MODEL: "opus", role.OWN_EFFORT: "medium", "name": "AGC"})
+        own = rolelaunch.own_of({rolelaunch.OWN_MODEL: "opus", rolelaunch.OWN_EFFORT: "medium", "name": "AGC"})
         self.assertEqual(own, {"model": "opus", "effort": "medium"})
-        self.assertEqual(role.launch_flags(r, {}, duty, own), ("opus", "medium", None))
-        self.assertEqual(role.launch_flags(r, {"CLAUDE_EFFORT": "low"}, duty, {"model": None, "effort": None}), ("haiku", "low", None))
-        self.assertEqual(role.launch_flags(r, {}, None, role.own_of({role.OWN_EFFORT: "high"})), ("sonnet", "high", None))
-        self.assertEqual(json.loads(role.launch_key(r, duty, own)), {"model": "opus", "effort": "medium"})
-        self.assertEqual(role.launch_key(r, duty, role.own_of({})), role.launch_key(r, duty))
-        self.assertEqual(role.own_of(None), {"model": None, "effort": None})
+        self.assertEqual(rolelaunch.launch_flags(r, {}, duty, own), ("opus", "medium", None))
+        self.assertEqual(rolelaunch.launch_flags(r, {"CLAUDE_EFFORT": "low"}, duty, {"model": None, "effort": None}), ("haiku", "low", None))
+        self.assertEqual(rolelaunch.launch_flags(r, {}, None, rolelaunch.own_of({rolelaunch.OWN_EFFORT: "high"})), ("sonnet", "high", None))
+        self.assertEqual(json.loads(rolelaunch.launch_key(r, duty, own)), {"model": "opus", "effort": "medium"})
+        self.assertEqual(rolelaunch.launch_key(r, duty, rolelaunch.own_of({})), rolelaunch.launch_key(r, duty))
+        self.assertEqual(rolelaunch.own_of(None), {"model": None, "effort": None})
 
     def test_own_values_of_the_wrong_shape_are_refused(self):
-        self.assertIsNone(role.own_problem("opus", "medium"))
-        self.assertIsNone(role.own_problem(None, None))
-        self.assertIsNone(role.own_problem(role.OWN_CLEAR, role.OWN_CLEAR, clear=True))
-        for model, effort in (("", None), (" ", None), ("inherit", None), (role.OWN_CLEAR, None), (None, "inherit"),
-                              (None, "huge"), (None, role.OWN_CLEAR)):
+        self.assertIsNone(rolelaunch.own_problem("opus", "medium"))
+        self.assertIsNone(rolelaunch.own_problem(None, None))
+        self.assertIsNone(rolelaunch.own_problem(rolelaunch.OWN_CLEAR, rolelaunch.OWN_CLEAR, clear=True))
+        for model, effort in (("", None), (" ", None), ("inherit", None), (rolelaunch.OWN_CLEAR, None), (None, "inherit"),
+                              (None, "huge"), (None, rolelaunch.OWN_CLEAR)):
             with self.subTest(model=model, effort=effort):
-                self.assertIsNotNone(role.own_problem(model, effort))
+                self.assertIsNotNone(rolelaunch.own_problem(model, effort))
 
 
 class Launch(unittest.TestCase):
@@ -487,7 +494,8 @@ class Launch(unittest.TestCase):
 class Hook(unittest.TestCase):
     def setUp(self):
         self.g, self.src, root = fakegit.world()
-        fakegit.wire(self, self.g, role_hook, orders, stops, wake_hook, wake_window, wake_compact, wake_knot, wake_spawn)
+        fakegit.wire(self, self.g, role_hook, orders, stops, wake_hook, wake_vacant, wake_handoff, wake_check, wake_warm, wake_window, wake_compact,
+                     wake_knot, wake_spawn)
         self.place = self.g.add_worktree(str(pathlib.Path(root) / "dept"), "dept/a", "origin/main")
         self.env = {"WORKS_DISPATCH_CONFIG": str(pathlib.Path(root).parent / "conf" / "dispatch.toml"),
                     "TMPDIR": scratch()}   # 会話に足した文の控えの置き場
@@ -495,7 +503,7 @@ class Hook(unittest.TestCase):
     def want(self, role_name, shape=SHAPE, head_office=False):
         """role_hook.text_for が名前の無い部署と窓口に足すはずの文。頭の文と本文は role.context が組み（文そのものは Shape が見る）、
         末尾は OTHER。会社の名前は SHAPE の name。"""
-        got = role.load(write(f"{scratch()}/c.toml", shape))
+        got = roleload.load(write(f"{scratch()}/c.toml", shape))
         return role.context(role_name, got["roles"].get(role_name), "試しの会社", head_office=head_office, shared=got["shared"]) + OTHER
 
     def test_clear_compact_and_resume_rewrite_the_department_session_and_keep_the_job(self):
@@ -733,7 +741,7 @@ class Hook(unittest.TestCase):
 
         def told(payload, running):
             out = io.StringIO()
-            with mock.patch.object(claudex, "running", lambda pid: running), contextlib.redirect_stdout(out):
+            with mock.patch.object(claudex_proc, "running", lambda pid: running), contextlib.redirect_stdout(out):
                 role_hook.main(io.StringIO(json.dumps({"cwd": self.src, "source": "startup", **payload})), self.env)
             return "タスクを配る。" in out.getvalue()
         self.assertTrue(told({"session_id": "s-desk"}, True))                                  # 窓口の会話
@@ -762,7 +770,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.g.worktree_attrs(copy, copies=True)["pid"], str(os.getpid()))   # git が写した
         self.assertEqual(self.g.worktree_attrs(copy), {})
         out = io.StringIO()
-        with mock.patch.object(claudex, "running", lambda pid: True), contextlib.redirect_stdout(out):
+        with mock.patch.object(claudex_proc, "running", lambda pid: True), contextlib.redirect_stdout(out):
             role_hook.main(io.StringIO(json.dumps({"cwd": copy, "session_id": "s-pr", "source": "startup"})), self.env)
             role_hook.main(io.StringIO(json.dumps({"cwd": copy, "session_id": "s-pr2", "source": "clear"})), self.env)
             self.assertIsNone(wake_hook.plan({"cwd": copy, "session_id": "s-pr2"}))   # 窓口あてのタスクを待ち受けない
@@ -780,22 +788,22 @@ class Hook(unittest.TestCase):
         import subprocess
         def runner(out, rc=0):
             return lambda argv: subprocess.CompletedProcess(argv, rc, out, "")
-        self.assertTrue(claudex.running("12", runner("/Users/x/.local/share/claude/versions/2.1.302 --name 段取り\n")))
-        self.assertFalse(claudex.running("12", runner("/usr/bin/python3 x.py\n")))   # 番号が使い回された別の処理
-        self.assertFalse(claudex.running("12", runner("", rc=1)))                     # もう居ない
-        self.assertFalse(claudex.running(None, runner("claude")))
+        self.assertTrue(claudex_proc.running("12", runner("/Users/x/.local/share/claude/versions/2.1.302 --name 段取り\n")))
+        self.assertFalse(claudex_proc.running("12", runner("/usr/bin/python3 x.py\n")))   # 番号が使い回された別の処理
+        self.assertFalse(claudex_proc.running("12", runner("", rc=1)))                     # もう居ない
+        self.assertFalse(claudex_proc.running(None, runner("claude")))
 
     def test_paused_reads_the_state_and_the_terminal_of_the_process(self):
         # 一時停止の前の窓口の会話は /exit を受けないので、--desk が端末と戻し方を添える（タスク番号 d46e09）
         import subprocess
         def runner(out, rc=0):
             return lambda argv: subprocess.CompletedProcess(argv, rc, out, "")
-        self.assertEqual(claudex.paused("12", runner("T    s023\n")), "ttys023")   # macOS の ps の tty
-        self.assertEqual(claudex.paused("12", runner("T+ pts/3\n")), "pts/3")
-        self.assertEqual(claudex.paused("12", runner("T ??\n")), "-")
-        self.assertIsNone(claudex.paused("12", runner("S+ s023\n")))   # 動いている（眠って待つ）
-        self.assertIsNone(claudex.paused("12", runner("", rc=1)))       # もう居ない
-        self.assertIsNone(claudex.paused(None, runner("T s023")))
+        self.assertEqual(claudex_proc.paused("12", runner("T    s023\n")), "ttys023")   # macOS の ps の tty
+        self.assertEqual(claudex_proc.paused("12", runner("T+ pts/3\n")), "pts/3")
+        self.assertEqual(claudex_proc.paused("12", runner("T ??\n")), "-")
+        self.assertIsNone(claudex_proc.paused("12", runner("S+ s023\n")))   # 動いている（眠って待つ）
+        self.assertIsNone(claudex_proc.paused("12", runner("", rc=1)))       # もう居ない
+        self.assertIsNone(claudex_proc.paused(None, runner("T s023")))
 
     def test_a_former_role_name_reads_as_the_current_role_and_is_rewritten(self):
         write(pathlib.Path(self.src) / ".claude" / "company.toml",
@@ -806,7 +814,7 @@ class Hook(unittest.TestCase):
             role_hook.main(io.StringIO(json.dumps({"cwd": self.src, "session_id": "s-desk", "source": "startup"})), self.env)
         self.assertIn("役は「段取り」。\nタスクを配る。", json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"])
         self.assertEqual(self.g.worktree_attrs(self.src)["role"], "段取り")
-        shape = role.load("x", (pathlib.Path(self.src) / ".claude" / "company.toml").read_text(encoding="utf-8"))
+        shape = roleload.load("x", (pathlib.Path(self.src) / ".claude" / "company.toml").read_text(encoding="utf-8"))
         self.assertEqual((shape["desk_role"], role.current(shape, "窓口"), role.current(shape, "作業")), ("段取り", "段取り", "作業"))
 
     def test_default_role_and_tool_fallback_by_a_former_name_read_as_the_current_role(self):
@@ -815,7 +823,7 @@ class Hook(unittest.TestCase):
         text = ('default_role = "作業"\n[[roles]]\nname = "手"\nformer_names = ["作業"]\n'
                 '[[roles]]\nname = "配布"\nmachine = true\n[[roles.tools]]\nname = "spread"\ntitle = "配る"\ncommand = "true"\n'
                 'inputSchema = { type = "object", properties = {}, additionalProperties = false }\nfallback_role = "作業"\n')
-        shape = role.load("/c.toml", text)
+        shape = roleload.load("/c.toml", text)
         self.assertEqual((shape["problems"], shape["default_role"]), ([], "手"))
         self.assertEqual([t["name"] for t in shape["roles"]["配布"]["tools"]], ["spread"])
         self.assertEqual(role.default(shape, "作業"), ("手", None))
@@ -865,7 +873,7 @@ class Hook(unittest.TestCase):
         # 部署でない会話（PR のブランチの会話など）が SendMessage で依頼し、タスク番号のログに依頼元が残らなかった（2026-10-17 の guided-resolver）
         def started(cwd, sid, title=None):
             out = io.StringIO()
-            with mock.patch.object(claudex, "running", lambda pid: True), contextlib.redirect_stdout(out):
+            with mock.patch.object(claudex_proc, "running", lambda pid: True), contextlib.redirect_stdout(out):
                 role_hook.main(io.StringIO(json.dumps({"cwd": cwd, "session_id": sid, "source": "startup", "session_title": title})), self.env)
             return json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"] if out.getvalue() else None
         self.assertIsNone(started(self.place, "s-a"))   # 会社でないリポジトリには何も足さない
@@ -902,7 +910,7 @@ class Hook(unittest.TestCase):
         provision.mark(self.place, self.src, {"role": "調べ役", "session": "s2"}, self.g)
         self.assertIsNone(prompt("s9"))   # 部署の場所のほかの会話には、役の本文を足した会話と同じく足さない
         provision.mark(self.src, self.src, {"role": "調べ役", "name": "調べ", "session": "s-desk", "pid": "999999999"}, self.g)
-        with mock.patch.object(claudex, "running", lambda pid: True):
+        with mock.patch.object(claudex_proc, "running", lambda pid: True):
             self.assertIn("会社「試しの会社」", prompt("s-head", self.src))   # 本社の、窓口でない会話
             got = prompt("s-desk", self.src)   # 窓口の会話には、頼み方でなく役の本文（changed。控えが無いので今足す）
             self.assertTrue(got.startswith(role_hook.CHANGED_HEAD) and "SendMessage" not in got, got)
@@ -977,7 +985,7 @@ class TaskWithRole(TaskWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         [command] = [w[2] for w in ports.term.writes if w[0] == "run" and BG.search(w[2])]
         path = self.place(ports)
-        settings = os.path.join(self.g.git_dir(path), role.SETTINGS_FILE)
+        settings = os.path.join(self.g.git_dir(path), rolelaunch.SETTINGS_FILE)
         self.assertEqual(json.loads(pathlib.Path(settings).read_text(encoding="utf-8"))["worktree"], {"bgIsolation": "none"})
         if os.name != "nt":
             self.assertEqual(shlex.split(command)[:10], ["claude-a1", "--bg", "--name", "直し", "--settings", settings, "--model", "haiku",
@@ -1031,7 +1039,7 @@ class TaskWithRole(TaskWorld, unittest.TestCase):
             rc, out = self.run_task(ports, "--role", "調べ役", name=name, branch=branch)
             self.assertEqual(rc, 0, out)
             [command] = [w[2] for w in ports.term.writes if w[0] == "run" and BG.search(w[2])]
-            path = os.path.join(self.g.git_dir(self.place(ports, branch)), role.SETTINGS_FILE)
+            path = os.path.join(self.g.git_dir(self.place(ports, branch)), rolelaunch.SETTINGS_FILE)
             self.assertIn(path, command)
             got[name] = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
         for name in ("調べもの", "調べもの：原典の確かめ"):

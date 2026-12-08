@@ -19,7 +19,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 ノード  nodes/*（1 つの仕事を JSON の入出力で持つ。ノードどうし・流れは import しない）
    │                                  │
    ▼                                  ▼
-外への口  ports（束ね役）  herdr  claudex  gitx  ghx  tierx  rentx  vscode
+外への口  ports（束ね役）  herdr  claudex（+ _talk _proc _trust）  gitx  ghx  tierx  rentx  vscode
    │
    ▼
 下回り  cmdrun  filex  jsonio  config  known_keys  installed
@@ -32,7 +32,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 守る向きは 3 つ。
 
 - ノードは、ほかのノードも流れも import しない（チェック D3。ただし今は借りている 5 件が既知の例外で、増やさない）。
-- 外への口は、`dispatch/` の中の下回りのほかは何も読まない（口どうしの例外は `ports.py` が束ねる側だけ）。
+- 外への口は、`dispatch/` の中の下回りのほかは何も読まない（口どうしの例外は `ports.py` が束ねる側と、`claudex.py` が読む `claudex_talk.py` だけ）。
 - 芯は芯の外を何も読まない。
 
 段の数字（tach.toml の並び）は直す度に変わるので、ここには書かない。調べるときは tach.toml を見る。
@@ -47,7 +47,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 - `dispatch.py` — コマンドの入口。自分の番の PR ごとに作業場を用意して Claude Code を起動し、`/catchup` を送る流れの本体と、各コマンドの振り分け。
 - `orders.py` — 依頼（`--ask`）の流れと `--take`・`--withdraw`。Stop フックの入口でもあり、`hooks.json` が `orders.py stop` で起動する（判定の本体は `stops.py`）。
-- `wake_hook.py` — 待ち受けのフック。会話のターンの終わりに、タスクと知らせを届ける・会話を空にする・起動し直すを決める。
+- `wake_hook.py` — 待ち受けのフックの入口。会話のターンの終わりに、タスクと知らせを届ける・会話を空にする・起動し直すを決める（段の中身は `wake_*` の部品に分けた）。待つ会話の決め方・人の文での印の外し・今の版への替わりを持つ。
 - `role_hook.py` — SessionStart のフック。部署か本社の窓口の会話に、役の本文を指示として足す。
 - `limit_hook.py` — StopFailure のフック。always の部署の会話が使用上限で止まったら、ほかのアカウントで起動し直す。
 - `refresh_hook.py` — Stop のフック（裏で走る）。古い版のプラグインで動く会話の窓に `/reload-plugins` を打つ（中身は `nodes/refresh.py`）。
@@ -59,14 +59,21 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 `dispatch.py` や `orders.py` の流れを、変わる理由ごとに分けたファイル。どのノードをどの順に呼ぶかを持つ。ノードはこれらを import しない（チェック D3 の `UPWARD`）。
 
-- `catchups.py` — PR と issue を開く回（`--pr`・`--issue` と、引数なしの一覧）。
-- `catchup_depts.py` — 一覧の回で、部署の作業場を扱う部品（窓を閉じる・スレッドの残る部署の PR を部署に頼む）。
+- `catchups.py` — PR と issue を開く回（`--pr`・`--issue` と、引数なしの一覧）の流れ。部品は `catchup_depts.py`・`catchup_open.py`・`catchup_tidy.py`。
+- `catchup_depts.py` — 一覧の回で、部署の作業場を扱う部品（窓を閉じる・スレッドの残る部署の PR を部署に頼む・窓に会話が居ない場所を調べる）と、送った控え（PR ごとに /catchup を送った時刻などを残す dispatch-sent.json）の鍵（`リポジトリ#番号`）と 1 件の読み。
+- `catchup_open.py` — PR と issue を開いて送る段の部品（issue の 1 件を PR の形にする・前の会話の報告を残す・`--then` のコマンドを打つ・作業場に書く gh のアカウント）。
+- `catchup_tidy.py` — 一覧の回で、会話を終える・閉じた PR と自分の番でない PR の場所を片付ける部品。
 - `deptstart.py` — 部署を 1 つ立てる回（`--task`）。
 - `shapes.py` — 会社を決めて読み、herdr の表示をそろえる回（`--tree`・`--sync`・`--check`）。
 - `inits.py` — 初めの設定（`--init`・`--init-company`）。
 - `cleans.py` — 片付け（`--clean`）。
 - `compacts.py` — compact の区切りの印（`--compact`）。
-- `landing.py` — `--land` の流れ（部署の成果を main に入れる）。
+- `landing.py` — `--land` の流れ（部署の成果を main に入れる）。段を並べる順と、空打ち（`--dry-run`）の見立て。
+- `landgate.py` — `--land` のゲートの段（手元の検証か CI のブランチで回す）と、手元の検証に渡す環境変数。
+- `landplace.py` — `--land` が部署の場所にする操作（部署を探す・知らせで直しを頼む・リベース・書き換えの取り合いのゲート）。
+- `landbatch.py` — `--land` の束の道（後ろに待つ部署を束ねて 1 回のゲートで入れる）と、前の束で入った部署の受け取り。
+- `landafter.py` — `--land` が push し終えた後の始末と、代表の clone の main を origin にそろえる処理（`--deliver` の後も使う）。
+- `landtidy.py` — 入れた部署の片付けと、always の部署の入れ終えたブランチの掃除（`--clean` も使う）。
 - `landorder.py` — `--land-order`（main へ入れる列の順を判断役が決める）。
 - `queuerun.py` — `--queue-run`（main へ入れる列に並んで外のツールのコマンドを 1 つ走らせる）。
 - `calls.py` — 機械窓口の流れ（ツールの呼び出しと `--land` の合図）。
@@ -91,12 +98,16 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 ### 待ち受けの部品（`wake_*`）
 
-`wake_hook.py` から役目ごとに分けた 4 本（詳しくは internals.md の「待ち受けのモジュール」）。
+`wake_hook.py` から役目ごとに分けた 8 本（詳しくは internals.md の「待ち受けのモジュール」）。
 
 - `wake_window.py` — 止まった会話の窓に `/clear` と `/compact` を打つ。
 - `wake_compact.py` — compact と keepalive の判断と、compact の区切りのターンの終わりに打つ回。
 - `wake_knot.py` — 子のタスクの返事待ちと、返事待ちが部署どうしで輪になったか（回答待ちの輪）を読む。読むだけで書かない。
 - `wake_spawn.py` — `--retire`・`--take`・`--move` を会話から切り離して走らせる回。
+- `wake_vacant.py` — 席の空いた本社の、席に付いていない会話の待ち受け。窓口宛ての物が届いたら、席に付く手を知らせる。
+- `wake_handoff.py` — 次のタスクを渡す前の確かめと準備（空にするか・起動し直すか・作業場を進める・保留にする・タスクを取る）。
+- `wake_check.py` — ターンの終わりの確かめ（`checker`）。compact・保留・畳む・空にする・起動し直す・取る・渡すの段を順に回す。
+- `wake_warm.py` — keepalive の時計（`Warm`）と、遅れた差し戻し（`Late`）。
 
 ### 共有の部品
 
@@ -110,6 +121,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `stops.py` — Stop フックの判定（部署の会話が結果報告せずにターンを終えるのを差し戻す文と数え方。`stop_hook`・`stop_reason`）。入口は `orders.py stop` のまま。待ち受け（`wake_hook.py`）も同じ `stop_reason` を呼ぶ。
 - `unstick.py` — 順番待ちが渡らずに止まった部署の訳を読み、窓に字を打たずに動かす（`convos.py` の上。`orders.py`・`says.py`・`nudges.py`・`move.py` が呼ぶ）。
 - `queues.py` — 受信箱のログを書き、順番待ちのタスクを探す。
+- `roleload.py` — 会社の形のファイルを読んで、役の項目・gh のアカウント・頭の項目の表にする（`roleload.load`）。形の違う役は注記に書いて外す。`nodes/role.py` から分けた。
+- `rolelaunch.py` — 部署と窓口を起動する設定を組み立てる（旗の model・effort・account、起動したときの字 `launch_key`、`--settings` の中身、keepalive と自動の compact の線、設定のファイルの書き込み）。`nodes/role.py` から分けた。ノードの `nodes/tree.py` が読むので、ノードに置かず共有の部品にした。
 - `health.py` — 受信箱のまわりの、壊れても知らせが来ない所を見て、`--tree` と `--todo` の注記にする。
 - `mdview.py` — `--board` の本文のパネルに出す HTML を作る。
 
@@ -127,7 +140,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `nodes/launch.py` — 作業場のペインで、アカウントの Claude Code を起動する。
 - `nodes/turn.py` — 会話にターンを送る。
 - `nodes/report.py` — 報告の行を作る。
-- `nodes/role.py` — 会社の形から役の項目と gh のアカウントを読み、部署に渡す物を組み立てる。
+- `nodes/role.py` — 役の名前と受け持ちの引き方・部署の席の見え方・部署の会話に足す文（読む所は `roleload.py`、起動の設定を組み立てる所は `rolelaunch.py`）。役のフィールドの一覧もここ。
 - `nodes/start.py` — 受け持ちの起動方法 `[skills.start]` の中身。
 - `nodes/tools.py` — 機械窓口のツールの中身。
 - `nodes/tree.py` — 会社ごとに、会社の情報と部署の様子を組み立てる。
@@ -144,11 +157,14 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 ### 外への口
 
-外のツール 1 つにつき 1 ファイル。`dispatch/` の中のほかのファイルは、下回り（起動の `cmdrun`・ファイルの `filex`）のほかは読まない。herdr と Claude Code は、ほかの層から名指しせず `ports.py` から用途の名前（`term`・`chat`）で取る（D9）。
+外のツール 1 つにつき 1 ファイル（Claude Code は役目で 4 本）。`dispatch/` の中のほかのファイルは、下回り（起動の `cmdrun`・ファイルの `filex`）のほかは読まない（`claudex.py` が設定のフォルダの決め方を `claudex_talk.py` から読むのだけが口どうしの例外）。herdr と Claude Code は、ほかの層から名指しせず `ports.py` から用途の名前（`term`・`chat`）で取る（D9）。
 
 - `ports.py` — 移り変わりの激しい外のツールの口を、どのツールが受け持つかを決める 1 か所（`term` は今 herdr、`chat` は今 Claude Code）。
 - `herdr.py` — herdr への口。
-- `claudex.py` — Claude Code への口。
+- `claudex.py` — Claude Code への口。裏の会話の一覧・起動のコマンドと環境変数の名前・止める（stop）と消す（rm）・会話の画面の入力フィールドの読み方・フックの入出力の形。次の 3 本に分けた残り。
+- `claudex_talk.py` — アカウントの設定のフォルダの決め方と、その中の会話の記録（transcript）の読み方（最後の答え・出来事・裏で動く処理の数）。読むだけで、何も書かない。`ports.chat_talk`。
+- `claudex_proc.py` — 会話の処理（Claude Code のプロセス）を `ps` で読む（親をたどる・動いているか・一時停止か・起きた時刻・裏の Bash の数）。`ports.chat_proc`。
+- `claudex_trust.py` — フォルダの信頼の印（`.claude.json` の `projects`）を読む・付ける。元の clone の信頼を作業場へ引き継ぐ。`ports.chat_trust`。
 - `gitx.py` — git への口。
 - `ghx.py` — gh への口（PR と issue・アカウントの鍵・issue へのブランチの結び）。
 - `tierx.py` — 要るツールの段の点検（tiers プラグイン）への口。

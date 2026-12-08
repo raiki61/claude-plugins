@@ -14,6 +14,7 @@ import gitx
 import jsonio
 import limits
 import rentx
+import roleload
 import roster
 import tierx
 import wiring
@@ -167,7 +168,7 @@ def _sync_company_roles(c, settings, ports, dry_run, repos):
     """_sync_roles の 1 社分。出す行の並び。"""
     out = []
     info = tree.read_info(c["root"], settings, ports.git)
-    shape = role.load(info["path"], info["text"])
+    shape = roleload.load(info["path"], info["text"])
     listed = next((r.gh_user for r in repos if r.source and os.path.realpath(r.source) == os.path.realpath(c["root"])), None)
     gh_user = role.gh_user(listed, shape)[0]   # place_gh_user と同じ決め方（会社の形はここで読んだ物を使う）
     office = next((d["attrs"] for d in c["departments"] if d["head_office"]), {})

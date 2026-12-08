@@ -1,5 +1,6 @@
-"""Claude Code への口。dispatch で Claude Code を呼ぶ・その設定を触るのはこの 1 か所だけ。書くのは、フォルダの信頼の印と、
-裏の会話（claude --bg）を止める stop と消す rm の 3 つ。
+"""Claude Code への口。dispatch で Claude Code を呼ぶ・その設定を触るのはこの 1 か所だけ。書くのは、裏の会話（claude --bg）を
+止める stop と消す rm の 2 つ。フォルダの信頼の印は claudex_trust.py、会話の処理を ps で読むのは claudex_proc.py、設定のフォルダと
+会話の記録を読むのは claudex_talk.py に分けてある。
 
 開いている会話は `claude agents --json` で読む。Claude Code の文書は、これを外から会話の状態を読む公式の口としている。
 返る 1 件の形は、2026-10-14 に 2.1.299 で見た `{"pid", "cwd", "kind", "startedAt", "sessionId", "name", "status"}`。
@@ -7,14 +8,12 @@
 起動するのはシェルの関数ではなく PATH の claude の実体（subprocess はシェルを通らない）。一覧を読むだけなので、認証のラッパは要らない。
 """
 
-import calendar
 import json
 import os
 import re
-import time
 
+import claudex_talk
 import cmdrun
-import filex
 
 
 NAME = "Claude Code"   # 使う人に見せる文で、この口の向こうのツールを呼ぶ名前（口の外の文はこれを差し込み、ツールの名前を書かない）
@@ -31,7 +30,6 @@ PROJECT_ENV = "CLAUDE_PROJECT_DIR"   # stdio の MCP のサーバーに渡る、
 JOB_ENV = "CLAUDE_JOB_DIR"   # 裏の会話の処理に渡る、その処理の置き場（名前が短い id）
 EFFORT_ENV = "CLAUDE_EFFORT"   # Bash のツールの子に渡る、打った会話の今の effort
 ENV_FILE = "CLAUDE_ENV_FILE"   # SessionStart のフックに渡る、Bash のツールのコマンドごとに先に走らせるシェルのファイル
-PLUGINS_FILE = "installed_plugins.json"   # 設定のフォルダの plugins/ の下の、入れたプラグインの控え
 LIST_COMMAND = "claude agents --json"   # 開いている会話の一覧を読むコマンド（使う人に見せる文で名指す）
 REMOVE_COMMAND = "claude rm"            # 裏の会話を消すコマンド（同じ）
 # 部署の裏の会話の設定に必ず重ねる値（会話に worktree を作らせず、先に作った作業場で働かせる）
@@ -51,7 +49,7 @@ CACHE_OFF_ENV = "DISABLE_PROMPT_CACHING"
 AUTO_COMPACT_SETTING, AUTO_COMPACT_ENV = "autoCompactWindow", "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 AUTO_COMPACT_RANGE = (100000, 1000000)
 # 自動の compact を窓の何 % で打つか。会社の形の [roles.settings] と受け持ちの settings に書く works-dispatch の鍵（Claude Code の設定には
-# 無い）で、起動するときに外し、その会話の --settings の env の環境変数 AUTO_COMPACT_PCT_ENV に替える（role.chat_settings）。
+# 無い）で、起動するときに外し、その会話の --settings の env の環境変数 AUTO_COMPACT_PCT_ENV に替える（rolelaunch.chat_settings）。
 # 環境変数は「Set the percentage (1-100) of the auto-compact window at which auto-compaction triggers. Lower values compact earlier in
 # that window, and higher ones stop at its default threshold」「On native 1M models outside cloud sessions, it makes the default window
 # 1M」（https://code.claude.com/docs/en/env-vars 。2026-12-06 に読んだ）。窓を書かなければ窓はモデルの文脈の上限になるので、モデルの
@@ -72,7 +70,6 @@ AUTO_COMPACT_BUFFER = 33000
 CACHE_WRITE_RATE = {300: 1.25, 3600: 2.0}
 CACHE_READ_RATE = 0.1
 CACHE_READ_RATES = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05, "claude-fable-5-1": 0.025, "claude-mythos-5-1": 0.025}
-TAIL_BYTES = 262144   # 会話の記録の終わりから読む大きさ（tail_lines。最後の答えの行が入る大きさ）
 LOCAL_SETTINGS = ".claude/settings.local.json"   # リポジトリの中の、会話が書く手元だけの設定（許可の記録など。commit しない）
 AGENT_WORKTREES = (".claude", "worktrees")   # リポジトリの中の、isolation: worktree のサブエージェントの作業場を切る置き場（https://code.claude.com/docs/en/worktrees ）
 # 会話が起動するときにしか読まないファイル（/clear では読み直さない）。.claude/ の下（役の定義・設定・フックなど）と、ルートのこれら
@@ -143,110 +140,6 @@ def unknown_values(listed):
     return out
 
 
-# Claude Code の Bash のツールが起動するシェルの印（コマンドの頭で、会話ごとのシェルの写しを読み込む。2026-10-17 に 2.1.301 で見た）
-SNAPSHOT = "/shell-snapshots/snapshot-"
-
-
-def _is_claude(command):
-    head = (command.split() or [""])[0]
-    return os.path.basename(head) == "claude" or "/claude/versions/" in head
-
-
-def background_shells(me=None, runner=_default_runner):
-    """このフックを起動した Claude Code の会話が、裏で走らせている Bash（run_in_background）の数。分からなければ None。
-    Stop フックの入力に裏の処理の一覧（background_tasks）の無い版のための代わり（一覧が在れば running_tasks がそちらを使う）。
-    ターンが終わった時に会話のプロセスの子に残っている Bash のツールのシェル（コマンドに SNAPSHOT を含む）を数える。ターンの終わりには前で走らせた Bash は
-    終わっているので、残っているのは裏の物。プロセスの一覧は ps で読むので、ps の無い Windows では None。"""
-    if os.name == "nt":
-        return None
-    p = runner(["ps", "-A", "-o", "pid=,ppid=,command="])
-    if p.returncode != 0:
-        return None
-    procs = {}
-    for line in p.stdout.splitlines():
-        parts = line.split(None, 2)
-        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
-            procs[int(parts[0])] = (int(parts[1]), parts[2] if len(parts) > 2 else "")
-    chain, pid = [], me or os.getpid()
-    while pid in procs and pid not in chain and pid > 1:
-        chain.append(pid)
-        pid = procs[pid][0]
-    host = next((x for x in chain if _is_claude(procs[x][1])), None)
-    if host is None:
-        return None
-    return sum(1 for pid, (ppid, command) in procs.items() if ppid == host and SNAPSHOT in command and pid not in chain)
-
-
-def running_tasks(payload, shells):
-    """ターンの終わりに裏で動いている処理の数。分からなければ None。Stop フックの入力に裏の処理の一覧（background_tasks。
-    run_in_background の Bash・裏で立てたサブエージェント〔Agent〕・Monitor など。https://code.claude.com/docs/en/hooks#stop-input）
-    が在れば、その中の status が running の物を数える（2026-10-17 に 2.1.301 で、裏のサブエージェントが running で載り、終わった後のターンでは
-    空なのを見た）。一覧の無い版では、裏の Bash を数える口 shells（background_shells。裏のサブエージェントは見えない）を呼ぶ。"""
-    tasks = payload.get("background_tasks")
-    if isinstance(tasks, list):
-        return sum(1 for t in tasks if isinstance(t, dict) and t.get("status") == "running")
-    return shells()
-
-
-def running_ids(payload):
-    """ターンの終わりに裏で動いている処理の id の並び（並べ替えた物）。Stop フックの入力に裏の処理の一覧が無ければ None
-    （running_tasks の一覧の無い版。そのときは数しか分からない）。"""
-    tasks = payload.get("background_tasks")
-    if not isinstance(tasks, list):
-        return None
-    return sorted(str(t.get("id")) for t in tasks if isinstance(t, dict) and t.get("status") == "running")
-
-
-# 会話の記録の、入力の待ち行列の行（type が queue-operation）の operation のうち、取り出す物。ターンの終わりの後に次のターンの文として
-# 渡す dequeue と、ターンの途中に添えて渡すか、渡さずに除く remove（2026-10-27 の Claude Code 2.1.311 の会話の記録で読んだ）
-QUEUE_ROW = "queue-operation"
-QUEUE_TAKE = ("dequeue", "remove")
-
-
-def queued_inputs(payload):
-    """会話の記録（transcript_path）の終わりの方で、入力の待ち行列に積まれて（enqueue）まだ取り出されていない物の数。読めなければ 0。
-    積まれた物（裏の処理の終わりの知らせ・人の文など）は、ふつうはターンの終わりの直後に Claude Code が次のターンの文として渡し、会話を
-    再開させる。裏の処理が会話の最後の答えの最中に終わると、その処理は Stop フックの入力の裏の処理の一覧（background_tasks）から消え、
-    終わりの知らせはまだ待ち行列に在る（2026-10-27 に 2.1.311 で再現した。my_notes のタスク f1d5c5）。ただし、積まれたまま渡らない物も
-    在り（会話の記録で、Monitor の知らせ〔<task-notification>〕の積んだ行が取り出されないままの物を見た。2.1.289。人が入力フィールドに
-    書きかけている間に積まれた物も渡らないことがある）、取り出しの行を書かずに消えると、数は多いまま残る。
-    なので、この数で会話が再開すると決めてかからない（Stop フックは差し戻さないが、待ち受けが確かめる。wake_hook.Late）。"""
-    depth = 0
-    for line in tail_lines(payload) or []:
-        if QUEUE_ROW not in line:
-            continue   # 速さのための絞り込み。読むのは type が待ち行列の行の物だけ
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue   # 読み始めの切れた行や書きかけの行は飛ばす
-        if not isinstance(row, dict) or row.get("type") != QUEUE_ROW:
-            continue
-        if row.get("operation") == "enqueue":
-            depth += 1
-        elif row.get("operation") in QUEUE_TAKE:
-            depth = max(0, depth - 1)   # 読み始めより前に積まれた物の取り出し（読み始めでは待ち行列を空と見る）
-    return depth
-
-
-def resumers(payload, shells):
-    """ターンの終わりの後に会話を再開させうる物の数: 裏で動いている処理（running_tasks）と、入力の待ち行列に積まれてまだ渡されていない物
-    （queued_inputs）。裏で動いている処理が在れば記録を読まない。"""
-    running = running_tasks(payload, shells)
-    if running:
-        return running
-    return queued_inputs(payload) or running   # 裏の処理の数が分からず（None）、待ち行列も空なら None のまま返す
-
-
-def trust_file(config_dir, env):
-    """Claude Code がフォルダの信頼を記録するファイル（全体の設定のファイル .claude.json）。
-    CLAUDE_CONFIG_DIR を入れて起動するなら <そのフォルダ>/.claude.json、入れなければ ~/.claude.json
-    （2026-10-14 に手元の 4 アカウントで、信頼したフォルダの記録がこの形で分かれているのを見た）。"""
-    folder = config_dir or env.get("CLAUDE_CONFIG_DIR")
-    if folder:
-        return os.path.join(os.path.expanduser(folder), ".claude.json")
-    return os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude.json")
-
-
 # モデルの別名と、その読み替え先を決める環境変数（https://code.claude.com/docs/en/model-config 。settings.json の env に書ける）。
 # default は別名でなく、--model を付けずに起動した会話のモデル（ANTHROPIC_MODEL。無ければ settings.json の model）。subagent はサブエージェントのモデル
 MODEL_ENV = (("opus", "ANTHROPIC_DEFAULT_OPUS_MODEL"), ("sonnet", "ANTHROPIC_DEFAULT_SONNET_MODEL"),
@@ -254,22 +147,17 @@ MODEL_ENV = (("opus", "ANTHROPIC_DEFAULT_OPUS_MODEL"), ("sonnet", "ANTHROPIC_DEF
              ("subagent", "CLAUDE_CODE_SUBAGENT_MODEL"), ("default", "ANTHROPIC_MODEL"))
 
 
-def _config_folder(config_dir, env):
-    """そのアカウントの設定のフォルダ（config_dir、無ければ env の CLAUDE_CONFIG_DIR、無ければ ~/.claude。~ は広げない）。"""
-    return config_dir or env.get("CLAUDE_CONFIG_DIR") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude")
-
-
 def config_folder(config_dir, env):
-    """そのアカウントの設定のフォルダの実の路（_config_folder の ~ を広げ、リンクを解いた物）。2 つのアカウントが同じフォルダかを
+    """そのアカウントの設定のフォルダの実の路（claudex_talk.settings_folder の ~ を広げ、リンクを解いた物）。2 つのアカウントが同じフォルダかを
     比べるときに使う。env に {} を渡せば、config_dir が無いときは環境変数を見ずに ~/.claude になる。"""
-    return os.path.realpath(os.path.expanduser(_config_folder(config_dir, env)))
+    return os.path.realpath(os.path.expanduser(claudex_talk.settings_folder(config_dir, env)))
 
 
 def model_aliases(config_dir, env):
     """そのアカウントの設定のフォルダの settings.json に書いた、モデルの別名の読み替え先。{別名: モデルの名前}（MODEL_ENV の順）。
     書いていない別名は入れない（その別名は Anthropic のモデルのまま）。正本は settings.json で、dispatch の設定には写さない。
     中継（LiteLLM など）がその名前をさらに別のモデルへ送るか（付け替え）は、ここでは読まない。読めない・JSON でなければ {}。"""
-    folder = _config_folder(config_dir, env)
+    folder = claudex_talk.settings_folder(config_dir, env)
     try:
         with open(os.path.join(os.path.expanduser(folder), "settings.json"), encoding="utf-8") as f:
             raw = json.load(f)
@@ -282,73 +170,6 @@ def model_aliases(config_dir, env):
     if "default" not in out and isinstance(raw.get("model"), str) and raw["model"]:
         out["default"] = raw["model"]
     return out
-
-
-def _same_folder(a, b):
-    """2 つのパスが同じフォルダか。Claude Code が .claude.json の projects に書く字は、区切りや記号のリンクの解き方が dispatch の
-    持つ字と違うことがある（Windows は区切りを / で書き、dispatch は逆スラッシュで書いた物を持つ。macOS の /tmp は
-    /private/tmp の記号のリンク）。リンクを解き、OS の決まりで大文字小文字と区切りを揃えて比べる。"""
-    def norm(p):
-        return os.path.normcase(os.path.realpath(os.path.expanduser(p)))
-    return norm(a) == norm(b)
-
-
-def _project(projects, folder):
-    """projects の中の、そのフォルダの (鍵, 項目)。字が同じ物を先に、無ければ同じフォルダを指す物（_same_folder）。無ければ (None, None)。"""
-    if folder in projects:
-        return folder, projects[folder]
-    for key, entry in projects.items():
-        if isinstance(key, str) and _same_folder(key, folder):
-            return key, entry
-    return None, None
-
-
-def _key_like(found_key, path):
-    """新しく書く鍵の字を、見つけた鍵（Claude Code が書いた物）の区切りに揃える（Windows で / の物なら / にする）。"""
-    if found_key and "/" in found_key and "\\" not in found_key and "\\" in path:
-        return path.replace("\\", "/")
-    return path
-
-
-def inherit_trust(path_of_file, source, clone, vouchers=()):
-    """元の clone が信頼済みなら、そこから作った作業場（clone は、元の clone の worktree のパス）にも信頼の印を付ける。結末の語を返す:
-    inherited（付けた）・already（もう付いている）・source_untrusted（元が信頼されていない。確認がふつうに出る）・no_file。
-
-    元の clone の信頼は、このアカウントの物（path_of_file）か、vouchers（同じ持ち主のほかのアカウントの .claude.json のパス）の
-    どれかの物を数える。ほかのアカウントでだけ信頼済みなら、このアカウントにも元の clone の印を写してから作業場に付ける（持ち主が
-    どこかで一度信頼したリポジトリは、アカウントを替えても確認を出さない。2026-10-17 に p3 が元の clone の印を持たず、作業場ごとに
-    確認が出た）。どのアカウントも信頼していない元には付けない（確認は、知らないリポジトリの設定やフックが動くのを止める安全の確認）。
-
-    Claude Code の文書は、確認を出さずに信頼する手として、.claude.json の projects["<リポジトリのルート>"].hasTrustDialogAccepted を
-    true にすることを書いている。信頼はリポジトリのルートごとで、親のフォルダの信頼は中の checkout に効かない。
-    同じアカウントのほかの会話もこのファイルを書くので、一時ファイルに書いてから差し替える（壊さない）。
-    ほかの会話が古い中身で上書きして印が消えても、確認がふつうに出るだけで済む。"""
-    try:
-        with open(path_of_file, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return "no_file"
-    projects = data.get("projects") if isinstance(data, dict) else None
-    if not isinstance(projects, dict):
-        return "no_file"
-    found, entry = _project(projects, source)
-    vouched = not (entry or {}).get("hasTrustDialogAccepted")
-    if vouched:
-        if not any(is_trusted(v, source) for v in vouchers if v != path_of_file):
-            return "source_untrusted"
-        found = found or _key_like(next(iter(projects), None), os.path.realpath(source))
-        projects[found] = {**(entry or {}), "hasTrustDialogAccepted": True}
-    mine, have = _project(projects, clone)
-    if (have or {}).get("hasTrustDialogAccepted"):
-        if not vouched:
-            return "already"
-    else:
-        # 新しく書く鍵は、記号のリンクを解いた形（Claude Code は解いた形で引く。macOS で /tmp/… の鍵は効かず、/private/tmp/… の
-        # 鍵は効いた。2026-10-16 に 2.1.301 で確かめた）を、Claude Code が書いた区切りに揃えて書く
-        key = mine or _key_like(found, os.path.realpath(clone))
-        projects[key] = {**(have or {}), "hasTrustDialogAccepted": True}
-    filex.replace(path_of_file, json.dumps(data, ensure_ascii=False, indent=2))   # 前のファイルの権限を引き継ぐ
-    return "inherited"
 
 
 # /catchup のコマンドのファイルの置き場。どちらでも呼び名は /<プラグイン名>:catchup で変わらない
@@ -384,16 +205,6 @@ def catchup_commands(config_dir):
             if name:
                 found.add(f"/{name}:catchup")
     return sorted(found)
-
-
-def is_trusted(path_of_file, folder):
-    """そのアカウントがフォルダ（リポジトリのルート）を信頼済みか。ファイルが読めなければ偽。"""
-    try:
-        with open(path_of_file, encoding="utf-8") as f:
-            projects = json.load(f).get("projects") or {}
-    except (OSError, ValueError, AttributeError):
-        return False
-    return bool((_project(projects, folder)[1] or {}).get("hasTrustDialogAccepted"))
 
 
 TASK_FLAGS = ("--name", "--bg", "--settings")
@@ -441,140 +252,10 @@ def stop_session(config_dir, job, runner=_default_runner, base_env=None):
 def job_tmp(config_dir, session_id, env=None):
     """裏の会話の一時の置き場（<設定のフォルダ>/jobs/<短い id>/tmp）。会話が残すと書いた物もここに在り、claude rm は会話と一緒に
     ここも消す（2026-10-17 に 2.1.301 で、--clean が消した部署の測りのツールがここと一緒に消えた）。設定のフォルダの決め方は
-    trust_file と同じ（config_dir、無ければ env の CLAUDE_CONFIG_DIR、無ければ ~/.claude）。"""
+    claudex_talk.settings_folder と同じ（config_dir、無ければ env の CLAUDE_CONFIG_DIR、無ければ ~/.claude）。"""
     env = os.environ if env is None else env
-    folder = _config_folder(config_dir, env)
+    folder = claudex_talk.settings_folder(config_dir, env)
     return os.path.join(os.path.expanduser(folder), "jobs", attach_id({"sessionId": session_id}), "tmp")
-
-
-def talk_dir(config_dir, cwd, env=None):
-    """その作業フォルダの会話の記録の置き場（<設定のフォルダ>/projects/<フォルダの字の英数字でない字を - にした物>。記録は
-    その中の <会話の id>.jsonl）。設定のフォルダの決め方は job_tmp と同じ。"""
-    env = os.environ if env is None else env
-    folder = _config_folder(config_dir, env)
-    return os.path.join(os.path.expanduser(folder), "projects", re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(cwd)))
-
-
-def talks(config_dir, cwd, env=None):
-    """その作業フォルダの会話の記録（置き場は talk_dir）の (書いた時刻, 名前) の並び。置き場が無いか読めなければ None。"""
-    try:
-        return [(e.stat().st_mtime, e.name) for e in os.scandir(talk_dir(config_dir, cwd, env)) if e.name.endswith(".jsonl") and e.is_file()]
-    except OSError:
-        return None
-
-
-def ancestors(runner=_default_runner, pid=None):
-    """この処理（pid を渡せばその処理）から親をたどった pid の並び（自分を含む）。ps が通らなければ空。"""
-    try:
-        p = runner(["ps", "-A", "-o", "pid=,ppid="])
-    except OSError:
-        return []
-    parent = {}
-    for line in (p.stdout or "").splitlines() if p.returncode == 0 else []:
-        cols = line.split()
-        if len(cols) == 2 and cols[0].isdigit() and cols[1].isdigit():
-            parent[int(cols[0])] = int(cols[1])
-    chain, cur = [], os.getpid() if pid is None else pid
-    while cur and cur not in chain:
-        chain.append(cur)
-        cur = parent.get(cur)
-    return chain
-
-
-def running(pid, runner=_default_runner):
-    """その番号の処理が今動いている Claude Code か（ps -p でコマンドを読む。番号が使い回されたほかの処理は数えない）。ps が通らない所
-    （Windows）では分からないので False。"""
-    if not str(pid or "").isdigit():
-        return False
-    try:
-        p = runner(["ps", "-p", str(pid), "-o", "command="])
-    except OSError:
-        return False
-    return p.returncode == 0 and _is_claude((p.stdout or "").strip())
-
-
-def paused(pid, runner=_default_runner):
-    """その番号の処理が一時停止（ps の状態 T。端末の Ctrl+Z などで止まった物）なら、その処理の端末の名前（ps の tty。macOS の s023 は
-    ttys023 と書く。端末の無い処理は "-"）。動いているか、もう居ないか、分からなければ None。止まった Claude Code は /exit を受けない
-    ので、--desk が終え方（fg で戻して /exit）を添えるのに使う（タスク番号 d46e09。ps の状態の字は https://man7.org/linux/man-pages/man1/ps.1.html の
-    PROCESS STATE CODES）。"""
-    if not str(pid or "").isdigit():
-        return None
-    try:
-        p = runner(["ps", "-p", str(pid), "-o", "stat=,tty="])
-    except OSError:
-        return None
-    stat, _, tty = (p.stdout or "").strip().partition(" ") if p.returncode == 0 else ("", "", "")
-    if not stat.startswith("T"):
-        return None
-    tty = tty.strip()
-    return ("tty" + tty if re.fullmatch(r"s\d+", tty) else tty) if tty and tty not in ("?", "??") else "-"
-
-
-def _elapsed(text):
-    """ps の etime（[[日-]時:]分:秒）を秒に。読めなければ None。"""
-    days, _, rest = text.strip().rpartition("-")
-    try:
-        nums = [int(x) for x in rest.split(":")]
-        return (int(days) if days else 0) * 86400 + sum(n * 60 ** i for i, n in enumerate(reversed(nums)))
-    except ValueError:
-        return None
-
-
-def start_times(runner=_default_runner, now=None):
-    """動いている処理の {番号: 起きた時刻〔秒〕}（ps の etime から。host と同じ読み方）。ps の無い Windows や、ps が通らなければ空。"""
-    if os.name == "nt":
-        return {}
-    try:
-        p = runner(["ps", "-A", "-o", "pid=,etime="])
-    except OSError:
-        return {}
-    if p.returncode != 0:
-        return {}
-    now = time.time() if now is None else now
-    out = {}
-    for line in p.stdout.splitlines():
-        parts = line.split()
-        if len(parts) == 2 and parts[0].isdigit():
-            elapsed = _elapsed(parts[1])
-            if elapsed is not None:
-                out[int(parts[0])] = now - elapsed
-    return out
-
-
-def host(runner=_default_runner, me=None, now=None):
-    """このフックを起動した Claude Code の会話の (処理の番号, 起きた時刻〔秒〕)。分からなければ (None, None)。
-    起きた時刻は ps の etime（起きてからの時間）から出す（ps の lstart は言語の設定で字が替わるので読まない）。ps の無い Windows では
-    (None, None)。"""
-    if os.name == "nt":
-        return None, None
-    try:
-        p = runner(["ps", "-A", "-o", "pid=,ppid=,etime=,command="])
-    except OSError:
-        return None, None
-    if p.returncode != 0:
-        return None, None
-    now = time.time() if now is None else now
-    procs = {}
-    for line in p.stdout.splitlines():
-        parts = line.split(None, 3)
-        if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit():
-            procs[int(parts[0])] = (int(parts[1]), parts[2], parts[3] if len(parts) > 3 else "")
-    chain, pid = [], me or os.getpid()
-    while pid in procs and pid not in chain and pid > 1:
-        chain.append(pid)
-        pid = procs[pid][0]
-    found = next((x for x in chain if _is_claude(procs[x][2])), None)
-    if found is None:
-        return None, None
-    elapsed = _elapsed(procs[found][1])
-    return found, (None if elapsed is None else now - elapsed)
-
-
-def in_process(pid, chain=ancestors, parent=os.getppid):
-    """pid（字でもよい）が、この処理の親をたどった中に在るか。--desk が書いた会話の処理の番号を、フックが同じ会話の処理か見分けるのに
-    使う（フックは会話の処理〔Claude Code〕の子で走る）。ps が通らない所（Windows）では親の 1 つだけを見る。"""
-    return bool(pid) and str(pid) in {str(p) for p in [parent(), *chain()]}
 
 
 def latest(items, session_id, ancestors=()):
@@ -643,12 +324,6 @@ def attach_view(commands):
 def attach_command(command, job):
     """そのアカウントの起動のコマンド（アカウントが無く None なら COMMAND）で、裏の会話 job を窓に開く 1 行。"""
     return f"{COMMAND if command is None else command} attach {job}"
-
-
-def config_dirs(home):
-    """home の下の、このツールの設定のフォルダ（入れたプラグインの控え PLUGINS_FILE を持つ ~/.claude*）を ~/ からの名前で並べる。"""
-    return sorted("~/" + n for n in os.listdir(home)
-                  if n.startswith(".claude") and os.path.isfile(os.path.join(home, n, "plugins", PLUGINS_FILE)))
 
 
 def accounts_draft(found):
@@ -757,137 +432,6 @@ def in_subagent(payload):
     return bool(payload.get("agent_id"))
 
 
-def transcript(payload):
-    """会話の記録のファイルの場所（無ければ None）。"""
-    return payload.get("transcript_path")
-
-
-def payload_of(session, path):
-    """会話の id（session）と記録の場所（path）から、フックの入力の形（transcript・session_id で読める物）を作る。フックの入力を
-    持たないコマンド（compacts.compact_here の --compact）が、フックと同じ判断の口を使うため。"""
-    return {"session_id": session, "transcript_path": path}
-
-
-def tail_lines(payload):
-    """会話の記録（transcript_path）の終わりの方（TAIL_BYTES）の行の並び。記録が無い・読めなければ None。頭の行は切れていることがある。"""
-    path = transcript(payload)
-    try:
-        with open(path, "rb") as f:
-            f.seek(max(0, os.path.getsize(path) - TAIL_BYTES))
-            return f.read().decode("utf-8", "replace").splitlines()
-    except (OSError, TypeError):
-        return None
-
-
-def last_text(payload, limit=400):
-    """会話の記録（transcript_path）の終わりの方で、最後の答え（assistant の行）の字の部分の頭 limit 字。字の無い答え（ツールを呼ぶだけの
-    行）は飛ばす。記録が無い・読めない・字の答えが無ければ None。--nudge が、問いを出して止まった部署の会話の問いを出すのに使う。"""
-    for line in reversed(tail_lines(payload) or []):
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue   # 読み始めの切れた行や書きかけの行は飛ばす
-        content = (row.get("message") or {}).get("content") if isinstance(row, dict) and row.get("type") == "assistant" else None
-        texts = [x.get("text") for x in content if isinstance(x, dict) and x.get("type") == "text" and x.get("text")] \
-            if isinstance(content, list) else []
-        text = " ".join(" ".join(texts).split())
-        if text:
-            return text if len(text) <= limit else text[:limit] + "…"
-    return None
-
-
-def last_model(payload):
-    """会話の記録（transcript_path）の終わりの方で、最後に答えたモデルの名前。記録が無い・読めない・答えの行が無ければ None。"""
-    for line in reversed(tail_lines(payload) or []):   # 記録を読めなければモデルは分からない（呼んだ側は表に無いモデルの倍率で見る）
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue   # 読み始めの切れた行や書きかけの行は飛ばす
-        model = (row.get("message") or {}).get("model") if isinstance(row, dict) and row.get("type") == "assistant" else None
-        if isinstance(model, str) and model.startswith("claude-"):
-            return model
-    return None
-
-
-# compact の要約の行（compact の後の会話の最初の user の行。字は「This session is being continued from a previous conversation…」で
-# 始まる）に Claude Code が付ける印（2026-10-24 の Claude Code 2.1.310 の会話の記録で読んだ）
-COMPACT_SUMMARY = "isCompactSummary"
-
-
-def _texts(content):
-    """行の message.content の text の塊の字の並び（字のままの content は 1 つの塊）。"""
-    if isinstance(content, str):
-        return [content]
-    return [c["text"] for c in content or [] if isinstance(c, dict) and c.get("type") == "text" and isinstance(c.get("text"), str)]
-
-
-RESUMED_BY = ("<task-notification>", "<local-command-")
-
-
-def turn_replies(path):
-    """会話の記録のファイル（path）を頭から読み、本体の会話のターンごとの (そのターンを始めた文, そのターンの最後の答えの字) の並び。
-    ターンを始めるのは、人の文かフックの知らせの行（字の塊を持つ user の行）。ツールの結果の行・会話が足した行（isMeta）・compact の
-    要約の行と、裏の処理の終わりの知らせ・スラッシュコマンドの出力の行（RESUMED_BY の字で始まる行。前のターンの続き）はターンを始めない。
-    サブエージェントの行は飛ばす。答えの字の無いターン（/exit など）は並べない。読めなければ空の並び。"""
-    turns = []
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue   # 書きかけの行は飛ばす
-                if not isinstance(row, dict) or row.get("isSidechain") or not isinstance(row.get("message"), dict):
-                    continue
-                content = row["message"].get("content")
-                if row.get("type") == "user":
-                    starts = not row.get("isMeta") and not row.get(COMPACT_SUMMARY) and not (
-                        isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "tool_result" for c in content))
-                    texts = _texts(content) if starts else []
-                    if texts and texts[0].lstrip().startswith(RESUMED_BY):
-                        continue   # 前のターンの続き。答えは前のターンの答えとして拾う（前のターンが無ければ捨てる）
-                    if texts:
-                        turns.append(["\n".join(texts), ""])
-                elif row.get("type") == "assistant" and turns:
-                    reply = "\n".join(_texts(content)).strip()
-                    if reply:
-                        turns[-1][1] = reply
-    except OSError:
-        return []
-    return [(said, reply) for said, reply in turns if reply]
-
-
-def last_reply(payload):
-    """会話の記録（transcript_path）の終わりの方の、本体の会話の最後のターンの (答えの字, そのターンを始めた文)。答えの字は最後の答えの行の
-    text の塊をつないだ物、始めた文はその前の最後の文の行（人の文か、フックの知らせ。ツールの結果の行は飛ばす）の字。サブエージェントの行は
-    飛ばす。compact の要約の行（COMPACT_SUMMARY が真の user の行。要約の中に前の文を引くので、引いた文で当たる）で始まったターンの始めた
-    文は空の字にする。記録を読めなければ None（答えか文が無ければ、その分は空の字）。"""
-    lines = tail_lines(payload)
-    if lines is None:
-        return None
-    reply = None
-    for line in reversed(lines):
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue   # 記録の終わりから読むので、頭の切れた行と書きかけの行は読み飛ばす（答えが読めなければ空を返す）
-        if not isinstance(row, dict) or row.get("isSidechain"):
-            continue
-        content = (row.get("message") or {}).get("content") if isinstance(row.get("message"), dict) else None
-        if row.get("type") == "assistant" and reply is None:
-            texts = [c["text"] for c in content or [] if isinstance(c, dict) and c.get("type") == "text" and isinstance(c.get("text"), str)]
-            reply = "\n".join(texts).strip() or None
-        elif row.get("type") == "user":
-            if row.get(COMPACT_SUMMARY):
-                return reply or "", ""
-            if isinstance(content, str):
-                return reply or "", content
-            texts = [c["text"] for c in content or [] if isinstance(c, dict) and c.get("type") == "text" and isinstance(c.get("text"), str)]
-            if texts:
-                return reply or "", "\n".join(texts)
-    return reply or "", ""
-
-
 def read_rate(model):
     """そのモデルのキャッシュの読みの値段の、入力の値段への倍率（CACHE_READ_RATES。表に無い・分からなければ CACHE_READ_RATE）。"""
     return next((r for k, r in CACHE_READ_RATES.items() if (model or "").startswith(k)), CACHE_READ_RATE)
@@ -896,170 +440,3 @@ def read_rate(model):
 def added_context(event_name, text):
     """会話に text を足すフックの答え（標準出力に 1 行で出す JSON）。"""
     return json.dumps({"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": text}}, ensure_ascii=False)
-
-
-# 会話の記録の、フックが会話に渡した文（止まる前のフックの差し戻しと、待ち受けが会話に送った文）の印。字は
-# `Stop hook blocking error from command "<出来事>": <フックの文>`（2026-10-25 の 2.1.31x の記録で読んだ。<task-notification> と
-# <system-reminder> に包まれて届く）と、前の版の `Stop hook feedback:\n<フックの文>`
-HOOK_SAID = re.compile(r'hook blocking error from command "([^"]*)":\s*')
-HOOK_FEEDBACK = "Stop hook feedback:\n"
-HOOK_SAID_WITHIN = 400   # 印は文の頭から 400 字の内に在る（包みの <task-notification> などの後。2026-10-28 の記録の 386 件はどれも 100〜199 字目）
-_COMMAND_NAME = re.compile(r"<command-name>([^<]*)</command-name>")
-
-
-def talk_of(session, home=None):
-    """会話の id（session）の記録（アカウントごとの設定のフォルダ〔config_dirs〕の projects/<フォルダ>/<会話の id>.jsonl）のパス。
-    同じ id の記録が複数のアカウントに在れば（部署が別のアカウントへ移ると写る）一番大きい物。無ければ None。フックの入力を持たない
-    コマンド（compacts.compact_here）が、属性の会話の id から記録を引くのに使う。"""
-    if not isinstance(session, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,180}", session):
-        return None
-    home = home or os.path.expanduser("~")
-    best = None
-    try:
-        folders = config_dirs(home)
-    except OSError:
-        return None
-    for folder in folders:
-        root = os.path.join(home, folder[2:], "projects")
-        try:
-            places = [e.path for e in os.scandir(root) if e.is_dir()]
-        except OSError:   # このアカウントに会話の記録が無い
-            continue
-        for place in places:
-            path = os.path.join(place, session + ".jsonl")
-            try:
-                size = os.path.getsize(path)
-            except OSError:   # この会話の記録はこのフォルダに無い
-                continue
-            if best is None or size > best[0]:
-                best = (size, path)
-    return best and best[1]
-
-
-def talk_files(home=None, since=None):
-    """アカウントごとの設定のフォルダ（config_dirs）の会話の記録（projects/<フォルダ>/<会話の id>.jsonl。サブエージェントの記録は
-    入らない）を、会話の id → パスの表で返す。同じ id の記録が複数のアカウントに在れば（部署が別のアカウントへ移ると写る）一番大きい物。
-    since（秒）より前に最後に書いた記録は入れない。"""
-    home = home or os.path.expanduser("~")
-    found = {}
-    for folder in config_dirs(home):
-        root = os.path.join(home, folder[2:], "projects")
-        try:
-            places = [e.path for e in os.scandir(root) if e.is_dir()]
-        except OSError:   # このアカウントに会話の記録が無い
-            continue
-        for place in places:
-            try:
-                entries = [e for e in os.scandir(place) if e.name.endswith(".jsonl") and e.is_file()]
-            except OSError:   # 読む間に消えたフォルダは飛ばす
-                continue
-            for e in entries:
-                st = e.stat()
-                if since is not None and st.st_mtime < since:
-                    continue
-                sid = e.name[:-6]
-                if sid not in found or st.st_size > found[sid][0]:
-                    found[sid] = (st.st_size, e.path)
-    return {sid: path for sid, (_, path) in found.items()}
-
-
-def _epoch_of(text):
-    try:
-        return calendar.timegm(time.strptime(text[:19], "%Y-%m-%dT%H:%M:%S")) + float("0" + text[19:].rstrip("Z")[:4])
-    except (TypeError, ValueError):
-        return None
-
-
-def _said(content):
-    """user の行の字から (by, event, text)。by は hook（フックの文。event はその出来事）・notice（裏の処理の知らせ）・command（打ち込んだ
-    スラッシュコマンド。text はその名前）・person（人の文）。コマンドの出力の行は None。"""
-    text = "\n".join(_texts(content))
-    if not text.strip():
-        return None
-    m = HOOK_SAID.search(text, 0, HOOK_SAID_WITHIN)   # 人の文が引いた印は、頭から離れた所に在るので拾わない
-    if m:
-        body = text[m.end():]
-        return "hook", m.group(1), body.split("</system-reminder>", 1)[0].strip()
-    if text.startswith(HOOK_FEEDBACK):
-        return "hook", "Stop", text[len(HOOK_FEEDBACK):].strip()
-    stripped = text.lstrip()
-    if stripped.startswith("<task-notification>"):
-        return "notice", None, stripped
-    m = _COMMAND_NAME.search(stripped[:200])
-    if m:
-        return "command", None, m.group(1).strip()
-    if stripped.startswith("<local-command-"):
-        return None
-    return "person", None, text
-
-
-def _compact_event(row, at):
-    """compact_boundary の行を、会話の要約の出来事（compact）にする。"""
-    meta = row.get("compactMetadata") or {}
-    return {"type": "compact", "at": at, "trigger": meta.get("trigger"),
-            "pre": int(meta.get("preTokens") or 0), "post": int(meta.get("postTokens") or 0)}
-
-
-def _add_request(events, by_id, row, at):
-    """assistant の行の使用量を、要求の出来事（request）に足す。同じ要求の行は最後の行の値で上書きし、使用量の無い行は飛ばす。"""
-    msg = row["message"]
-    u, model = msg.get("usage"), msg.get("model")
-    if not isinstance(u, dict) or not isinstance(model, str) or model.startswith("<"):
-        return
-    rid = row.get("requestId") or msg.get("id") or object()   # 鍵の無い行は、ほかの行とまとめない
-    c = u.get("cache_creation") if isinstance(u.get("cache_creation"), dict) else {}
-    w1 = int(c.get("ephemeral_1h_input_tokens") or 0)
-    got = {"model": model, "input": int(u.get("input_tokens") or 0), "write_1h": w1,
-           "write_5m": int(c.get("ephemeral_5m_input_tokens", (u.get("cache_creation_input_tokens") or 0) - w1) or 0),
-           "read": int(u.get("cache_read_input_tokens") or 0), "output": int(u.get("output_tokens") or 0)}
-    if rid in by_id:
-        by_id[rid].update(got)
-    else:
-        by_id[rid] = {"type": "request", "at": at, **got}
-        events.append(by_id[rid])
-
-
-def _said_event(row, at):
-    """user の行を、ターンを始めた文の出来事（said）にする。ツールの結果の行・コマンドの出力の行は None。"""
-    content = row["message"].get("content")
-    if isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "tool_result" for c in content):
-        return None
-    said = _said(content)
-    if not said:
-        return None
-    return {"type": "said", "at": at, "by": said[0], "event": said[1], "text": said[2]}
-
-
-def talk_events(path, marks=()):
-    """会話の記録のファイルを、本体の会話（サブエージェントの行を除く）の出来事の並びに読み替える。marks を渡せば、記録の字にそのどれも
-    無いときは読まずに None を返す（集計で関わりの無い会話を飛ばす）。読めなければ None。出来事は表で、type ごとに:
-    - request: 要求 1 回（同じ要求の行は最後の行の使用量を採る）。at（最初の行の時刻の秒）・model・input・write_5m・write_1h・read・output
-      （トークン）
-    - said: ターンを始めた文。at・by（_said）・event（フックの出来事の名前。フックでなければ None）・text
-    - compact: 会話の要約。at・trigger（auto か manual）・pre・post（前と後のトークン）
-    """
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            raw = f.read()
-    except OSError:
-        return None
-    if marks and not any(m in raw for m in marks):
-        return None
-    events, by_id = [], {}
-    for line in raw.splitlines():
-        try:
-            row = json.loads(line)
-        except ValueError:   # 書きかけの最後の行など、読めない行は飛ばす
-            continue
-        if not isinstance(row, dict) or row.get("isSidechain"):
-            continue
-        kind, at = row.get("type"), _epoch_of(row.get("timestamp"))
-        if kind == "system" and row.get("subtype") == "compact_boundary":
-            events.append(_compact_event(row, at))
-        elif kind == "assistant" and isinstance(row.get("message"), dict):
-            _add_request(events, by_id, row, at)
-        elif kind == "user" and isinstance(row.get("message"), dict) and not row.get("isMeta") and not row.get(COMPACT_SUMMARY):
-            said = _said_event(row, at)
-            if said:
-                events.append(said)
-    return events

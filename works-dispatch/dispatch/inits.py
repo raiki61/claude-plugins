@@ -11,7 +11,7 @@ import tomllib
 import config
 import ghx
 from nodes import tree
-from ports import chat, term
+from ports import chat, chat_talk, term
 
 
 # 代表の clone の、git が追わないファイルのうち、PR ごとの clone へ写す候補（環境変数・手元だけの設定）
@@ -36,7 +36,7 @@ def _init(a, ports):
     local = [f for f in ports.git.ignored_files(source) if LOCAL_FILE.search(f)]
     second = os.path.join(os.path.dirname(path), "dispatch-second-prompt.md")
     home = ports.env.get("HOME") or os.path.expanduser("~")
-    seen = chat.config_dirs(home)
+    seen = chat_talk.config_dirs(home)
     q = json.dumps
     lines = [
         "# works の dispatch の設定（--init が書いた下書き）。直したら --check で確かめる。",
@@ -69,7 +69,7 @@ def _init(a, ports):
     return 0
 
 
-# 会社の形の下書き（--init-company）。フィールドの読み手は nodes/tree.py（name・description・skills）・nodes/role.py（gh_user・roles）・
+# 会社の形の下書き（--init-company）。フィールドの読み手は nodes/tree.py（name・description・skills）・roleload.py（gh_user・roles）・
 # nodes/land.py（land）。名前は herdr の画面で読む物から決めた日本語（持ち主 2026-10-16。会社らしい名前・英語はやめた）:
 # 役は 窓口・担当（受け持ちごとに keep）・作業（一度きり）・相談 の 4 つで、[[roles]] に書くのは 担当・作業・窓口（窓口は代表の clone の
 # 会話で、組織の決まりを届けるために役の本文を持つ。相談は持ち主が直接話す会話で、会社ごとに要るときに足す）。受け持ちは会社ごとに

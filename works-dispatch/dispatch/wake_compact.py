@@ -19,8 +19,9 @@ import filex
 import gitx
 import rentx
 import role_hook
-from nodes import deliver, provision, role, wake
-from ports import chat, term
+import rolelaunch
+from nodes import deliver, provision, wake
+from ports import chat, chat_proc, chat_talk, term
 from wake_window import MOVED, compact_now, still_since
 
 
@@ -85,15 +86,15 @@ def decision_key(payload):
 
 
 def forced_line(got, attrs, window_of=role_hook.auto_compact_of):
-    """その場所の会話の強制の線（role.forced_line。Claude Code の自動の compact の線の手前）。(トークン, None) か、無ければ (None, 訳)。"""
+    """その場所の会話の強制の線（rolelaunch.forced_line。Claude Code の自動の compact の線の手前）。(トークン, None) か、無ければ (None, 訳)。"""
     window, why = window_of(got["cwd"], attrs)
-    return (role.forced_line(window), None) if window else (None, why)
+    return (rolelaunch.forced_line(window), None) if window else (None, why)
 
 
 def forced_buy(payload, line):
     """会話の文脈が強制の線 line（forced_line。無ければ None）に着いていれば、部品に聞かずに打つ答え（reason は forced）。着いていない・
     文脈を読めないなら None。"""
-    size = context_of(chat.transcript(payload)) if line else None
+    size = context_of(chat_talk.transcript(payload)) if line else None
     if size is None or size < line:
         return None
     return {"action": "buy", "reason": "forced", "consult": False, "prep": None,
@@ -115,9 +116,9 @@ def compact_judge(payload, ttl, ask, deferred=0, answer=None, line=None):
         if answer is not None:
             facts["answer"] = answer
         consult = {"consult_output_tokens": CONSULT_OUTPUT_TOKENS, "consult_miss": CONSULT_MISS} if ask and answer is None else {}
-        found, why = RENT("compact", {**facts, **consult}, chat.transcript(payload))
+        found, why = RENT("compact", {**facts, **consult}, chat_talk.transcript(payload))
         if found is None and consult and "consult_" in (why or ""):   # 古い部品は知らない鍵の名を添えて断る（unknown keys）
-            found, why = RENT("compact", facts, chat.transcript(payload))
+            found, why = RENT("compact", facts, chat_talk.transcript(payload))
     else:
         found, why = None, "キャッシュの寿命が分からない"
     if forced and (found is None or found.get("action") != "buy"):
@@ -173,7 +174,7 @@ def consult_answer(got, payload, attrs, ttl_of=role_hook.cache_ttl_of, line_of=f
     if not mine["asked"]:
         return attrs
     kept = {"deferred": mine["deferred"], "ending": mine["ending"]}
-    got_reply = chat.last_reply(payload)
+    got_reply = chat_talk.last_reply(payload)
     if got_reply is None or CONSULT_TEXT not in got_reply[1]:
         wake.compact_note(inbox, place, session, **kept)   # 延ばした回数は足さない（次の keepalive の時刻にまた問う）
         warm_log(got, attrs, [], status="skipped", reply="unreadable" if got_reply is None else "interrupted",
@@ -209,7 +210,7 @@ def mark_judge(cwd, attrs, transcript, ttl_of=role_hook.cache_ttl_of, line_of=fo
     if size is None:   # 部品も同じ記録から読むので、聞かない
         return {"worth": None, "context": None, "reason": None, "spent": None, "compact_cost": None,
                 "why": "会話の記録が見つからない" if not transcript else "会話の記録から文脈の大きさを読めない"}
-    payload = chat.payload_of(attrs.get("session"), transcript)
+    payload = chat_talk.payload_of(attrs.get("session"), transcript)
     found, heard = compact_judge(payload, ttl_of(cwd, attrs), False, line=line_of({"cwd": cwd}, attrs)[0])
     row = {"context": size, "reason": None, "spent": None, "compact_cost": None}
     if found:
@@ -223,7 +224,7 @@ def mark_judge(cwd, attrs, transcript, ttl_of=role_hook.cache_ttl_of, line_of=fo
     return {**row, "worth": True, "reason": "floor", "why": f"文脈が {size} トークンで、{wake.COMPACT_FLOOR} トークン以上（{heard}）"}
 
 
-def compact_turn(got, payload, attrs, h=term, me=lambda: chat.host()[0], pause=None, looks=None, ttl_of=role_hook.cache_ttl_of,
+def compact_turn(got, payload, attrs, h=term, me=lambda: chat_proc.host()[0], pause=None, looks=None, ttl_of=role_hook.cache_ttl_of,
                  line_of=forced_line):
     """会話が compact の区切りと印した（--compact）か、keepalive の時刻の判断で印を付けた（consult_answer）ターンの終わり（Stop）か、
     compact の後の会話の始まり（SessionStart の compact）に、check が返す物。印がこの会話の物でなければ None。費用の判断は
@@ -252,7 +253,7 @@ def compact_turn(got, payload, attrs, h=term, me=lambda: chat.host()[0], pause=N
                         " compact の後にも届く）")
     if chat.event(payload) != "Stop" or attrs.get(wake.REST) or attrs.get(wake.FINISHED):
         return None
-    still = still_since(chat.transcript(payload))   # 裏の処理が残るときに、窓の会話の状態の代わりに見る（compact_now）
+    still = still_since(chat_talk.transcript(payload))   # 裏の処理が残るときに、窓の会話の状態の代わりに見る（compact_now）
     why = compact_now(got, payload, attrs, h, me=me, looks=looks, still=still, **({"pause": pause} if pause else {}))
     if why is None:
         compact_log(got, attrs, status="compacted", mouth=mouth, focus=bool(focus))
@@ -285,7 +286,7 @@ def keepalive_plan(payload, conf, spent, now=time.time):
     wake.warm_state）。({action, due, rent, reason, why}, None) か、聞けなければ (None, 訳)（Warm は conf の every と limit で動く）。
     due は部品の next_at（会話の記録の最後の要求の始まり + 寿命 − 部品の余裕 margin_s）。rent か next_at が読めない答えは、聞けなかったのと同じに扱う。"""
     got, why = RENT("keepalive", {"lifetime": conf["ttl"], "spent": spent, "certain": True, "turn_end_at": _iso(now()),
-                                  **decision_key(payload)}, chat.transcript(payload))
+                                  **decision_key(payload)}, chat_talk.transcript(payload))
     if why:
         return None, why
     rent = got.get("rent")

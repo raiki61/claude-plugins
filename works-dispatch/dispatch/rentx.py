@@ -13,7 +13,7 @@ import pathlib
 import subprocess
 import sys
 
-from ports import chat
+from ports import chat, chat_talk
 
 NAME = "rent-or-buy"
 
@@ -34,7 +34,7 @@ def locate(here=None):
     parts = root.parts
     if len(parts) < 5 or parts[-4] != "cache":
         return None
-    record = pathlib.Path(*parts[:-4]) / chat.PLUGINS_FILE
+    record = pathlib.Path(*parts[:-4]) / chat_talk.PLUGINS_FILE
     try:
         entries = (json.loads(record.read_text(encoding="utf-8")).get("plugins") or {}).get(f"{NAME}@{parts[-3]}") or []
     except (OSError, ValueError, AttributeError):

@@ -18,26 +18,26 @@ OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 
 # D4: subprocess を import してよい所（外への口・段の点検 tiers を呼ぶ tierx・始める前の確かめを持つ入口）
 # cmdrun.py は外への口と whose-turn を呼ぶ nodes/prs.py が使う、外のコマンドの既定の起動（出力を字で受ける 1 行）を 1 か所に寄せた下回り（タスク a1e13d）
-# landing.py は入口 dispatch.py の --land の流れを分けた物で、手元の検証のコマンドを回す
+# landgate.py は入口 dispatch.py の --land の流れ（landing.py）からゲートの段を分けた物で、手元の検証のコマンドを回す
 # calls.py は入口 dispatch.py の --call と --land の合図の流れを分けた物で、会社の形に書かれたツールのコマンドを回す
 # installed.py は入口 dispatch.py が前の版の置き場で打たれたとき、今入っている版の dispatch.py を起動する
 # orders.py は入口 dispatch.py の --ask の流れを分けた物で、会社の形に書かれたタスクの検査（ask_check）のコマンドを回す
 # delivers.py は入口 dispatch.py の --deliver の流れを orders.py から分けた物で、結果報告の検査（deliver_check）のコマンドを回す
 # says.py は入口 dispatch.py の --say と --note の流れを orders.py から分けた物で、足しの検査（note_check）のコマンドを回す
 # limit_hook.py は上限で止まった会話から切り離して --move を起動する（会話の子として待たない）
-# wake_hook.py は待ち受けの入口で、wake_spawn.py の回に渡す起動の口（subprocess.Popen）を既定の引数に持つ
+# wake_check.py は待ち受けの入口 wake_hook.py から分けた、ターンの終わりの確かめ（checker）で、wake_spawn.py の回に渡す起動の口（subprocess.Popen）を既定の引数に持つ
 # wake_spawn.py は wake_hook.py から分けた物で、終わりと印した（--done）部署の会話から切り離して --retire を起動する（同じく、会話を止めるので
 # 子として待たない。--take・--move --if-changed も同じ形）
 # limits_entry.py は herdr のタブバーが呼ぶ版に依らない入口で、今入っている版の limits.py を起動する（limits_dir に写して動くので、ほかを import しない）
 # queuerun.py は入口 dispatch.py の --queue-run の流れを分けた物で、メインブランチへ入れる列の先頭を取ってから外のツールのコマンドを回す
 # wiring.py は入口の口の束（Ports）を組み立てる所で、始める前の確かめが作業場のシェルを起動して読む
 # board.py は入口 dispatch.py の --board の流れを分けた物で、裏で起動し（--detach）、止める前に ps で相手のコマンドを確かめる（--restart）
-SUBPROCESS_OK = {"cmdrun.py", "herdr.py", "gitx.py", "claudex.py", "ghx.py", "vscode.py", "tierx.py", "dispatch.py", "landing.py",
-                 "calls.py", "installed.py", "orders.py", "delivers.py", "says.py", "limit_hook.py", "wake_hook.py", "limits_entry.py", "wiring.py",
+SUBPROCESS_OK = {"cmdrun.py", "herdr.py", "gitx.py", "claudex.py", "ghx.py", "vscode.py", "tierx.py", "dispatch.py", "landgate.py",
+                 "calls.py", "installed.py", "orders.py", "delivers.py", "says.py", "limit_hook.py", "wake_check.py", "limits_entry.py", "wiring.py",
                  "queuerun.py", "rentx.py", "board.py", "wake_spawn.py"}
 # D4: 外のコマンドの既定の起動 cmdrun を import してよい所。cmdrun は subprocess を包んだだけなので、ここを見ないと subprocess の一覧の外から
 # cmdrun.run で外のコマンドを起動できる。外への口（PORTS）と、whose-turn を呼ぶ nodes/prs.py だけ（タスク a1e13d）
-CMDRUN_OK = {"herdr.py", "gitx.py", "claudex.py", "ghx.py", "nodes/prs.py"}
+CMDRUN_OK = {"herdr.py", "gitx.py", "claudex.py", "claudex_proc.py", "ghx.py", "nodes/prs.py"}   # claudex_proc は ps を cmdrun.run で読む
 # D4: 外に書く関数（herdr・git・gh の口が持つ）と、それを呼んでよいノード。口を引数で渡されて呼ぶ形（h.run(...)）も数える。
 # 口そのもの（herdr.py・gitx.py・ghx.py）は定義する側なので照合しない。subprocess.run は herdr の run ではないので数えない
 WRITES = {
@@ -131,9 +131,10 @@ def d2_no_sh(root):
 
 
 # D3: ノードが流れを知らないよう、ノードから読んではいけない物。ほかのノードと、流れを持つ側（入口・入口から分けた流れ・フック）
-UPWARD = {"dispatch", "orders", "delivers", "compacts", "roster", "landing", "calls", "move", "reorg", "retire", "starts", "installed",
-          "queuerun", "convos", "queues", "endings", "says", "nudges", "catchups", "catchup_depts", "deptstart", "shapes", "inits",
-          "cleans"}
+UPWARD = {"dispatch", "orders", "delivers", "compacts", "roster", "landing", "landgate", "landplace", "landbatch",
+          "landafter", "landtidy", "calls", "move", "reorg", "retire", "starts", "installed",
+          "queuerun", "convos", "queues", "endings", "says", "nudges", "catchups", "catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "shapes", "inits",
+          "cleans", "wake_vacant", "wake_handoff", "wake_check", "wake_warm"}
 # D3 を破っていると分かっていて、まだ直していない読み（ノード, 読む物）。増やさない。直したら消す（消し忘れはチェックが誤りにする）
 # - refresh・tree・sync が読むのは、役の名前と並べ方（role）・属性の名前（wake.REST）・起動方法のフィールド
 #   （start.parse）で、どれも流れではなく共有の読み取り。ノードの外の共有の置き場に出すまで外す
@@ -245,7 +246,7 @@ LOCKIN_TEXT = re.compile(
 # 口のアダプタと、口の向こうのツールそのものに付ける部品（ツールの名前を知ってよい所）
 # - limits.py・limits_entry.py は herdr のタブバーに Claude Code の使用率を出す部品、activity.py は herdr のサイドバーに Claude Code の
 #   作業内容を出すフックで、どちらも 2 つのツールをつなぐこと自体が仕事
-LOCKIN_OK = {"herdr.py", "claudex.py", "gitx.py", "ghx.py", "tierx.py", "vscode.py", "ports.py", "wiring.py", "limits.py",
+LOCKIN_OK = {"herdr.py", "claudex.py", "claudex_proc.py", "claudex_talk.py", "claudex_trust.py", "gitx.py", "ghx.py", "tierx.py", "vscode.py", "ports.py", "wiring.py", "limits.py",
              "limits_entry.py", "activity.py"}
 # D9 を破っていると分かっていて、まだ口へ移していない所の数（ファイル: 数）。増やさない。減らしたらここも減らす（減らし忘れも
 # チェックが誤りにする。D3_KNOWN と同じ扱い）

@@ -76,8 +76,9 @@ def confirmed_pane(cwd, sid, env=os.environ):
     会話の印と場所だけで決めると、前に居た会話や別の部署の会話の窓に札を付けた（2026-10-17、割り振りの窓にほかの会話の作業内容が
     出た。c52730 の 5）。決まらなければ None。"""
     import claudex   # noqa: E402  ここだけで使う（ツールのたびに読み込まない）
+    import claudex_proc   # noqa: E402  ここだけで使う（ツールのたびに読み込まない）
     import windows   # noqa: E402
-    return windows.talk_window(cwd, herdr, [claudex.host()[0]], (claudex.job_of(env), claudex.attach_id(None, sid)))
+    return windows.talk_window(cwd, herdr, [claudex_proc.host()[0]], (claudex.job_of(env), claudex.attach_id(None, sid)))
 
 
 def pane_of(payload, tmp, find=None):

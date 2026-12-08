@@ -111,7 +111,7 @@ def count_open(items):
 
 
 def prefer(rows, wish, open_count, who, max_open=1, strict=False):
-    """会社の形の役か受け持ちが名指したアカウント wish（role.launch_account）を、使えるなら rows（rank の並び）の頭に出す。(並び, 注記)。
+    """会社の形の役か受け持ちが名指したアカウント wish（rolelaunch.launch_account）を、使えるなら rows（rank の並び）の頭に出す。(並び, 注記)。
     open_count は wish のアカウントの終わっていない会話の数（count_open）、who は名指した所（注記に出す。例「役 写しの後始末」）。
     max_open は wish のアカウントに開いていてよい終わっていない会話の数（設定の max_open。既定 1 は、同時に 1 件しか走らない口に合わせた数）。
     使えないと見るのは、rows に無い（設定に無いか、同じ名前の会話が在って避けた）・選べない（使用率の上限か、使える時間帯の外か終わる

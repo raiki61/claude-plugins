@@ -10,7 +10,7 @@ import time
 import gitx
 import windows
 from nodes import keys, provision, wake
-from ports import chat, term
+from ports import chat, chat_proc, term
 
 
 # herdr が会話の手が空いたと見る状態（done はターンを終えたまま見られていない物）
@@ -25,7 +25,7 @@ def talk_window(cwd, h=term, pids=(), jobs=()):
 NOT_CLEARED_BACKGROUND = "裏の処理が残っている"   # clear_now が空にしない訳のうち、checker が前の会話のまま次を渡す物
 
 
-def clear_now(got, payload, attrs, h=term, pause=lambda: time.sleep(1), marks=None, me=lambda: chat.host()[0], why=None):
+def clear_now(got, payload, attrs, h=term, pause=lambda: time.sleep(1), marks=None, me=lambda: chat_proc.host()[0], why=None):
     """止まった会話を、自分の窓に /clear を打って空にする。空になった（空にした後の会話の始まりの待ち受けが印を書いた）のを見たら
     True（属性に marks を書く。省けば、結果報告し終えた fresh の部署の company.cleared）。裏の処理が残る・会話がまだ動いている・窓の
     入力フィールドに字が在る・自分の会話の居る窓だと確かめられない（talk_window。me はこのフックを起動した Claude Code の処理の番号を返す）・
@@ -87,7 +87,7 @@ def still_since(path):
     return lambda: not wake.turned(path, start)[0]
 
 
-def compact_now(got, payload, attrs, h=term, pause=lambda: time.sleep(5), me=lambda: chat.host()[0], looks=None, still=None):
+def compact_now(got, payload, attrs, h=term, pause=lambda: time.sleep(5), me=lambda: chat_proc.host()[0], looks=None, still=None):
     """止まった会話の窓に /compact <焦点> を打ち、完了した（compact の後の会話の始まりの待ち受けが印 company.compact を外した）のを見たら
     None。打たなかった・完了したのを見られなかった訳を返す（印は外さない）。窓の確かめは clear_now と同じ（自分の会話の居る窓・手が空いて
     いる・入力フィールドが空）。裏の処理（background_tasks）が残る会話は、herdr がターンを終えていても working と出すので、窓の会話の

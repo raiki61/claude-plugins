@@ -65,7 +65,7 @@ KINDS = {
     "knot": "id",         # 回答待ちの輪をほどくため、輪のタスクを --take で回した
     "start": "id",        # 起動方法の有る受け持ちを起動した（--start・--due）
     "moved": None,        # 部署の会話を別のアカウントで起動し直した（--move）
-    "followed": None,     # 待ち受けが always の部署の作業場をメインブランチの先頭へ進めた・進めなかった（detail に訳、next に順番待ちの先頭のタスク。wake_hook.follow_main）
+    "followed": None,     # 待ち受けが always の部署の作業場をメインブランチの先頭へ進めた・進めなかった（detail に訳、next に順番待ちの先頭のタスク。wake_handoff.follow_main）
     "keepalive": None,    # 待ち受けが仕事の終わらない部署・窓口に keepalive を送った（ask に受けているタスク、sent に何回目か、
                           # tasks に待つ物〔裏の処理の id、受けたタスクの ask:<タスク番号>、出したタスクの child:<タスク番号>、保留のタスクの parked:<タスク番号>〕。
                           # 借りるか買うかの部品が答えたら spent に送った費用の累計〔ドル〕と reason に部品の訳、答えなければ limit に上限と
@@ -75,7 +75,7 @@ KINDS = {
                           # compact を打った、compact-failed は判断で付けた compact の印を打てずに外した〔detail に訳〕。asked と compacted の
                           # 行で when が turn-end なのは、keepalive の時刻でなくターンの終わりの判断〔Warm._turn_end〕。answered の行の
                           # reply は問いへの答えの種類〔focus・skip・end・none〕、skipped の行の reply は読めなかった訳〔unreadable・
-                          # interrupted〕。wake_hook.Warm・warm_for・consult_answer・compact_turn）。
+                          # interrupted〕。wake_warm.Warm・warm_for・consult_answer・compact_turn）。
                           # 機械が書くので、タスクの更新の時刻を進めない
     "compact": None,      # compact の判断と打った口（計画 docs/specs/2026-10-25-compact-restart-plan.md の 6 の足す 7）。status marked・declined は
                           # --compact が印を付けた・付けなかった〔worth・why・context・spent・compact_cost・reason〕、compacted は compact を
@@ -84,7 +84,7 @@ KINDS = {
     "hopped": None,       # 前の版の待ち受けが、今入っている版の待ち受けに替わった（from・to に版の置き場。wake_hook.newer_self）
     "retired": None,      # 畳む部署を畳んだ（--retire）
     "retiring": None,     # 終わりの印の部署が裏の処理を残してターンを終えたので、待ち受けが畳むのを待った（status waiting）・猶予
-                          # （wake.RETIRE_GRACE）を過ぎて会話ごと止めて畳んだ（status late）。tasks に残った裏の処理。wake_hook.checker
+                          # （wake.RETIRE_GRACE）を過ぎて会話ごと止めて畳んだ（status late）。tasks に残った裏の処理。wake_check.checker
     "call": None,         # 機械窓口のツールを呼んで片づいた（--call）。status failed はツールを走らせる場所を作れず走らせなかった（why に訳）
     "miss": None,         # 機械窓口のツールが片づかなかった
     "remind": None,       # リマインダーを立てた（--remind。id はリマインダーの番号で、タスクではない。taskcore/remind）

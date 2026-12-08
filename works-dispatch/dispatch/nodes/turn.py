@@ -39,7 +39,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-from ports import chat, term  # noqa: E402
+from ports import chat, chat_talk, term  # noqa: E402
 import jsonio  # noqa: E402
 
 FINISHED = ("idle", "done")
@@ -69,7 +69,7 @@ def _catchup_turn(said, catchup):
                               or head.startswith("<command-") and f"<command-name>{catchup}</command-name>" in head)
 
 
-def keep_report(talk, folder, catchup, replies=chat.turn_replies):
+def keep_report(talk, folder, catchup, replies=chat_talk.turn_replies):
     """前の会話の記録 talk の、1 ターン目（catchup。最初に出てくる物だけ。後から打った /catchup の答えは残す）の外のターンの最後の答えを、
     folder/<記録の名前>.md に古い順に書き、そのパスを返す。答えが無ければ（/catchup だけで終えた会話など）書かずに None。同じ会話は
     同じファイルに書き直し、ほかの会話の物は消さない。"""

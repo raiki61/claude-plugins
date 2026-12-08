@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""--land が部署の場所に対してする操作（landing.py から分けた）。部署を探す find、部署に直しを頼む ask・tell、リベース rebase_here、
+書き換えの取り合いのゲート overwrite_gate、止めない知らせ notices を持つ。ゲートを回す段（landgate.py）と流れの順（landing.py）は持たない。"""
+
+import os
+import types
+
+from ports import chat, term
+import gitx
+from nodes import deliver, land, role, tree
+
+
+def tell(name, text, config_path, ports, cwd):
+    """部署 name に返事の要らない知らせを --say と同じ口（says.say）で置く。(終わりの値, 出した行)。試験が差し替える。"""
+    import contextlib
+    import io
+    import says   # says は orders を読み、orders は入口の層で landplace より重いので、要るときだけ読む
+    out = io.StringIO()
+    a = types.SimpleNamespace(say=name, text=text, brief=None, from_name="--land", from_account=None, dry_run=False, config=config_path)
+    with contextlib.redirect_stdout(out):
+        code = says.say(a, ports, cwd)
+    return code, out.getvalue().strip()
+
+
+def ask(ports, place, text, config_path=None):
+    """部署に直しを頼む。部署の窓（herdr のペイン）には打たず、--say と同じにログへ知らせを置き、待ち受けが裏で渡す（持ち主 2026-11-01
+    「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe・7714db）。--land を打ったのが部署の会話そのものなら、知らせは
+    置かず、文を出すだけにする（出力をその会話が読む）。置けなければ、文を出して呼んだ側に渡させる。"""
+    attrs = ports.attrs(place["path"]) or {}
+    name = attrs.get("name") or place.get("branch")
+    if attrs.get("session") and attrs["session"] == chat.session_of(getattr(ports, "env", os.environ)):
+        return f"この部署の会話が直す: {text}"
+    if not name:
+        return f"部署の名前もブランチも無いので知らせを置けなかった。次の文を部署に渡す: {text}"
+    try:
+        code, said = tell(name, text, config_path, ports, place["path"])
+    except (term.Error, deliver.DeliverError, OSError) as e:
+        code, said = 1, str(e)
+    if code:
+        return f"部署 {name} に知らせを置けなかった（{said or f'終わりの値 {code}'}）。次の文を部署に渡す: {text}"
+    return f"部署 {name} に知らせを置いた（窓には打たない）: {text}" + (f"\n{said}" if said else "")
+
+
+def find(found, name, attrs_of):
+    """部署を名前かブランチの名前で探す。当たらなければ前の名前（--reorg が書く company.former-names）で探す。"""
+    office = next((attrs_of(p["path"]) for p in found if not p.get("linked")), {})
+    rows = [(p, a) for p in found if p.get("linked") and not p.get("prunable")
+            for a in [attrs_of(p["path"])] if not tree.copied_from(office, a)]   # 本社の属性の写しは部署でない
+    hits = [(p, a) for p, a in rows if a.get("name") == name or p.get("branch") == name]
+    return hits or [(p, a) for p, a in rows if name in gitx.former_names(a)]
+
+
+def rebase_here(ports, place, path, branch, base, main, rules, config_path=None):
+    """メインブランチが先に進んだ部署のブランチを、部署の場所で git のリベース（land.auto_rebase）でメインブランチの上に載せ、origin の部署のブランチにも出す。
+    リベースした頭の commit を返す。git が機械で解けないぶつかりが残れば、リベースをやめて元のブランチに戻し、部署の会話にリベースを
+    頼んで（ログの知らせ。ask）None（今までどおり）。部署の会話の手直しは、git の解けないぶつかりだけに要る（持ち主 2026-10-17「gitとかの機能で
+    マージをできるだけ」）。"""
+    if not ports.is_clean(path):
+        # ゲートを待つ間に部署の会話が書いた（窓口から打った --land）。書きかけをリベースに巻き込まない
+        print(ask(ports, place, land.rebase_text(branch, main), config_path))
+        return None
+    try:
+        new, left = land.auto_rebase(path, branch, base, ports.git)
+    except gitx.GitError as e:
+        new, left = None, [f"（{e}）"]
+    if new:
+        print(f"メインブランチ {main} が先に進んでいたので、ブランチ {branch} を git でメインブランチの上にリベースした（{new[:7]}）"
+              + (f"。注記: {'・'.join(left)}" if left else f"。origin の {branch} にも出した"))
+        return new
+    print(f"メインブランチ {main} が先に進んでいて、git でリベースするとぶつかりが残った（{'・'.join(left)}）。リベースは元に戻した")
+    print(ask(ports, place, land.rebase_text(branch, main) + f" ぶつかるファイル: {'・'.join(left)}", config_path))
+    return None
+
+
+def overwrite_gate(ports, place, attrs, branch, main_sha, head, keep_removal, dry_run=False, config_path=None):
+    """書き換えの取り合いのゲート。部署がメインブランチを最後に知った位置（属性 company.base。--task がブランチを作ったときと、この部署の --land の
+    後に書く）より後に、ほかの部署がメインブランチへ入れた行を、部署のブランチが消していれば止める文を返す（部署に知らせを置く。dry_run なら
+    置かない）。通すなら None。位置の記録が無い部署（前の版で立てた部署）は見ずに注記だけを出す（今のメインブランチとの merge-base は、
+    リベースした後のブランチではメインブランチの先頭になり、何も見つけないため）。"""
+    since = attrs.get("base")
+    if not since:
+        print("注記: この部署にはメインブランチを知った位置（company.base）の記録が無いので、書き換えの取り合いのゲートは見ない"
+              "（前の版で立てた部署。この --land の後から記録する）")
+        return None
+    try:
+        hits = land.taken(place["path"], since, main_sha, head, ports.git)
+    except gitx.GitError as e:
+        print(f"注記: 書き換えの取り合いのゲートを見られなかった（{e}）")
+        return None
+    if not hits:
+        print(f"書き換えの取り合いのゲート: 通った（{since[:7]} より後にほかの部署が入れた行を、このブランチは消していない）")
+        return None
+    if keep_removal:
+        print(f"書き換えの取り合いのゲート: このブランチはほかの部署が入れた {len(hits)} 行を消すが、--keep-removal で通す")
+        return None
+    text = land.taken_text(branch, since, hits)
+    if dry_run:
+        return f"止まる見立て: {text}"
+    return ask(ports, place, text, config_path)
+
+
+def notices(g, source, info, attrs, rules, base, head):
+    """止めない知らせを 2 つ出す（タスク 3d08a5）。1 つは検査の基準のファイル（[land] の baselines）を緩める書き換え（--update など）で、
+    結果報告に理由を書かせるため。もう 1 つは部署の受け持ち（[[skills]] の paths）の外のファイルの変更で、触った受け持ちを結果報告に書くか、
+    その受け持ちに --ask で頼むかを促すため。どちらも、受け持ちの外を一続きに直す正しい場合が有るので止めない。"""
+    try:
+        changed = g.forked_paths(source, base, head)
+        hits = [h for h in (land.loosened(p, g.file_at(source, base, p), g.file_at(source, head, p))
+                            for p in rules["baselines"] if p in changed) if h]
+    except gitx.GitError as e:
+        print(f"注記: 変えたファイルを読めないので、基準の書き換えと受け持ちの外の照合をしなかった（{e}）")
+        return
+    if hits:
+        print(land.loosened_text(hits))
+    skills = (info or {}).get("skills") or []
+    duty = role.duty_of(skills, attrs.get("name"))
+    groups = land.outside(skills, duty, [p for p in changed if p not in rules["baselines"]])
+    if groups:
+        print(land.outside_text(duty["name"], groups))

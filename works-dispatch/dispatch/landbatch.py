@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""--land の束の道（landing.py から分けた。束の設計 4〜8）。後ろに待つ札を束ねて 1 回のゲートで入れる bundle と、前の束で入った
+部署の受け取り adopt を持つ。束にしない道の流れ（landing.py）は持たない。"""
+
+import tempfile
+
+import ghx
+import gitx
+from nodes import batch, land, landqueue, provision
+import landafter
+import landgate
+import landplace
+import landtidy
+
+
+def _look(run, base, only=None):
+    """束の顔ぶれを決める事実を集める（batch.select に渡す。束の設計 4.2）。見るのは、束ね役が先頭を取った時に待っていた札（hold.seen）の
+    うち束ね役より後ろの物（only を渡せばその札だけ）。乗る札の部署の場所は読むだけで書かない。"""
+    g, hold = run.ports.git, run.hold
+    queue = hold.queue
+    waiting = hold.seen[hold.seen.index(hold.ticket) + 1:] if hold.ticket in hold.seen else []
+    alive = set(landqueue.alive(queue))
+    marks, records = landqueue.suspects(queue), landqueue.batches(queue)
+    out = []
+    for ticket in waiting:
+        if only is not None and ticket not in only:
+            continue
+        who = landqueue.who(queue, ticket)
+        f = {"ticket": ticket, "who": who, "alive": ticket in alive, "name": (who and who[0]) or ticket, "path": None}
+        out.append(f)
+        branch = who[1] if who else ""
+        hits = [(p, a) for p, a in landplace.find(run.found, branch, run.ports.attrs) if p.get("branch") == branch] if branch else []
+        head = g.rev(hits[0][0]["path"], "HEAD") if len(hits) == 1 else None
+        if not head:
+            continue
+        place, attrs = hits[0]
+        step = (batch.adoptable(records, branch, base, head, True, run.source, g) or (None,))[0]
+        rules = land.read_rules(run.info.get("path"), attrs.get("role"), run.info.get("text"))
+        f.update(branch=branch, place=place, path=place["path"], attrs=attrs, head=head,
+                 # 前の束で入り、まだ受け取っていない札も入っている（写しは元と別の commit なので、祖先の判定だけでは見えない）。
+                 # 束の後に commit を足した札は、自分の場所で受け取ってから入れる（束の設計 8.2）
+                 landed=g.is_ancestor(run.source, head, base) or step == "reset", unadopted=step == "onto",
+                 same=not rules["problems"] and all(rules[k] == run.rules[k] for k in land.FIELDS),
+                 clean=run.ports.is_clean(place["path"]), suspect=marks.get(branch) == head)
+    return out
+
+
+def _stack(run, head, base, riders, stage):
+    """重ねる段（束の設計 4.3）: 一時の場所を束ね役の先頭 head で作り、乗る札のブランチを順に写す。ぶつかる・ほかの部署が入れた行を消す・
+    札に当たったら、その札を外してそこで閉じる。(重ねた先頭, 乗せた札の並び〔各札に元 original と写し stacked を足す〕)。"""
+    g = run.ports.git
+    land.stage(run.source, stage, head, g)
+    top, kept = head, []
+    for f in riders:
+        fork = g.merge_base(stage, f["head"], base) or base
+        new, left = land.stack_one(stage, top, fork, f["head"], g)
+        why = None if new else f"ぶつかる（{'・'.join(left)}）"
+        if why is None and f["attrs"].get("base"):
+            try:
+                hits = land.taken(stage, f["attrs"]["base"], top, new, g)
+                why = f"ほかの部署が入れた行を {len(hits)} 行消す" if hits else None
+            except gitx.GitError as e:
+                why = f"書き換えの取り合いを見られない（{e}）"
+        if why:
+            if new:
+                land.drop_to(stage, top, g)
+            print(f"束: 札 {f['name']} で閉じた（{why}）。その札は自分の順番で 1 本で通る")
+            break
+        kept.append({**f, "original": f["head"], "stacked": new})
+        top = new
+    return top, kept
+
+
+def _batch_once(run, head, base, riders, stage):
+    """束を 1 回作って回す（重ねる → ゲート → 出す）。(結末, 値)。結末は single（束にしない）・red（赤。束をほどいた）・
+    gone（乗る札が抜けた。値は残す札の並び）・moved（メインブランチが進んだ。値は新しい先頭）・stop（値は終わりの値）・
+    pushed（値は (候補, ゲートのブランチ, 乗せた札の並び)）。"""
+    g, queue = run.ports.git, run.hold.queue
+    try:
+        top, kept = _stack(run, head, base, riders, stage)
+        if not kept:
+            print("束: 乗せられる札が無いので、1 本で通す")
+            return "single", None
+        landqueue.mark_riders(queue, [f["ticket"] for f in kept], run.name)
+        print(f"束: {run.name} と {'・'.join(f['name'] for f in kept)} の {1 + len(kept)} 本を、1 回のゲートで入れる")
+        candidate = top
+        verdict, label, points, ref = landgate.gate(run, top, candidate, stage, [f["branch"] for f in kept])
+    except (gitx.GitError, ghx.GhError, OSError, ValueError) as e:
+        print(f"止めた: {e}")
+        return "stop", 1
+    print(f"ゲート（{label}）: {'緑' if verdict['result'] == 'green' else '赤'}")
+    if verdict["result"] == "red":
+        landafter.suspects_without(run, (), {f["branch"]: f["original"] for f in kept})
+        print("束が赤だったので束をほどき、束ね役 1 本で回し直す（乗っていた札には疑いの印を付け、それぞれの順番で 1 本ずつ通る）")
+        return "red", None
+    alive = landqueue.alive(queue)
+    gone = next((i for i, f in enumerate(kept) if f["ticket"] not in alive), None)
+    if gone is not None:
+        print(f"束: 札 {kept[gone]['name']} がゲートの間に列を抜けたので、その札から後ろを外して束を作り直す")
+        return "gone", kept[:gone]
+    members = [{"ticket": run.hold.ticket, "name": run.name, "branch": run.branch, "original": head, "stacked": head}]
+    members += [{k: f[k] for k in ("ticket", "name", "branch", "original", "stacked")} for f in kept]
+    try:
+        now = land.refresh(run.source, run.main, g)
+        if not g.is_ancestor(run.source, now, candidate):
+            return "moved", now
+        # 控えは push の前に書く（push の後に落ちても、乗った部署が写しを引ける。束の設計 8.1）。push されなければ次の掃除が消す
+        landqueue.write_batch(queue, run.hold.ticket, {"leader": run.name, "main_before": base, "candidate": candidate, "members": members})
+    except (gitx.GitError, OSError) as e:
+        print(f"止めた: {e}")
+        return "stop", 1
+    try:
+        land.advance(stage, run.main, candidate, g)   # push は候補の木から（push の前のフックを候補の木から走らせる。束の設計 5.2）
+    except gitx.GitError as e:
+        try:
+            now = land.refresh(run.source, run.main, g)
+        except gitx.GitError:
+            now = None
+        if now is None or g.is_ancestor(run.source, now, candidate):
+            print(f"止めた: メインブランチ {run.main} への push が断られた（{e}）")
+            return "stop", 1
+        return "moved", now
+    return "pushed", (candidate, ref, kept)
+
+
+def bundle(run, head, base):
+    """束の道（束の設計 4〜8）。列の先頭を取ったこの --land が束ね役になり、後ろに待つ札の部署のブランチを一時の場所に重ねて、1 回の
+    ゲートで入れる。束にしない・ほどいたなら (None, head)（呼ぶ側が束の数 1 の道を head で回す）、止まるか入れたなら (終わりの値, head)。"""
+    queue = run.hold.queue
+    if landqueue.suspects(queue).get(run.branch) == head:
+        print("束にしない（このブランチには疑いの印が有る。前の束が赤だった）")
+        return None, head
+    riders, closed, why = batch.select(_look(run, base), run.rules["batch"])
+    if not riders:
+        if closed is not None:
+            print(f"束にしない（次の札 {closed['name']}: {why}）")
+        return None, head
+    if closed is not None:
+        print(f"束: 札 {closed['name']} で閉じた（{why}）")
+    marked, got = set(), None
+    try:
+        while True:
+            marked |= {f["ticket"] for f in riders}
+            stage = tempfile.mkdtemp(prefix="dispatch-land-")
+            try:
+                tag, got = _batch_once(run, head, base, riders, stage)
+            finally:
+                landgate.unstage(run, stage)
+            if tag in ("single", "red"):
+                return None, head
+            if tag == "stop":
+                return got, head
+            if tag == "pushed":
+                break
+            if tag == "gone":
+                riders = got
+                continue
+            stop, base, head, riders = _batch_moved(run, head, got, riders)
+            if stop is not None:
+                return stop
+    finally:
+        landqueue.unmark_riders(queue, sorted(marked))
+    candidate, ref, kept = got
+    print(f"束で入れた: {run.name}・{'・'.join(f['name'] for f in kept)}（乗った部署は、それぞれの --land か作業場の追いつきで受け取る）")
+    return landafter.finish(run, candidate, ref, kept), head
+
+
+def _batch_moved(run, head, base, riders):
+    """束のゲートの間にメインブランチが進んだ回の続き。(止めるなら bundle の返す組 else None, base, head, riders)。"""
+    # ゲートの間にメインブランチが進んだ: 束ね役を部署の場所でリベースし、同じ顔ぶれで重ね直してゲートから回し直す（束の設計 8.1）
+    if not run.ports.git.is_ancestor(run.source, base, head):
+        head = landplace.rebase_here(run.ports, run.place, run.path, run.branch, base, run.main, run.rules, run.config_path)
+        if head is None:
+            return (1, None), base, head, riders
+    stop = landplace.overwrite_gate(run.ports, run.place, run.attrs, run.branch, base, head, run.keep_removal, config_path=run.config_path)
+    if stop is not None:
+        print(stop)
+        return (1, head), base, head, riders
+    print("メインブランチが先に進んでいたので、同じ顔ぶれで重ね直してゲートから回し直す")
+    riders, closed, why = batch.select(_look(run, base, {f["ticket"] for f in riders}), run.rules["batch"])
+    if closed is not None:
+        print(f"束: 札 {closed['name']} で閉じた（{why}）")
+    return None, base, head, riders
+
+
+def adopt(run, head, base):
+    """受け取り（束の設計 8.2）: 前の束でこの部署のブランチの写しがメインブランチに入っていれば、部署の場所で受け取る。(終わりの値か None, head)。
+    None なら今の道を head で続ける（受け取る物が無い・束の後に足した commit を写しの上へ移した）。"""
+    g, ports = run.ports.git, run.ports
+    got = batch.adoptable(landqueue.batches(run.hold.queue), run.branch, base, head, ports.is_clean(run.path), run.path, g)
+    if got is None:
+        return None, head
+    step, record, row = got
+    leader = record.get("leader") or "-"
+    again = f"中身はメインブランチに入った（束ね役 {leader}）。手元の変更を commit してから --land を打ち直す"
+    if step == "dirty":
+        print(landplace.ask(ports, run.place, again, run.config_path))
+        return 1, head
+    try:
+        new, said = land.adopt(run.path, run.branch, row, step, g)
+    except gitx.GitError as e:
+        print(f"受け取りの git が断った（{e}）")
+        print(landplace.ask(ports, run.place, again, run.config_path))
+        return 1, head
+    if new is None:
+        print(f"束（束ね役 {leader}）で入った中身の上に、その後の commit を移すとぶつかりが残った（{'・'.join(said)}）。元に戻した")
+        print(landplace.ask(ports, run.place, land.rebase_text(run.branch, run.main) + f" ぶつかるファイル: {'・'.join(said)}", run.config_path))
+        return 1, head
+    for n in said:
+        print(f"注記: {n}")
+    try:
+        provision.mark(run.path, run.source, {"base": record["candidate"]}, g)
+        run.attrs["base"] = record["candidate"]
+    except (gitx.GitError, OSError) as e:
+        print(f"注記: メインブランチを知った位置（company.base）を書けなかった（{e}）。次の --land の書き換えのゲートは前の位置で見る")
+    landafter.suspects_without(run, {run.branch})
+    if step == "onto":
+        print(f"束（束ね役 {leader}）で入った中身の上に、その後の commit を移した（{new[:7]}）。残りを入れる")
+        return None, new
+    print(f"束（束ね役 {leader}）でメインブランチに入った（ブランチ {run.branch} を写し {new[:7]} に替えた）")
+    landafter.sweep_batches(run, base)
+    run.hold.drop()
+    return landtidy.tidy(run.cfg, run.repo, ports, run.found, run.path, run.rows, run.reasons, new), new

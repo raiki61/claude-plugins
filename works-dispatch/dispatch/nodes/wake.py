@@ -30,7 +30,7 @@ import re
 import time
 import uuid
 
-from ports import chat
+from ports import chat, chat_proc
 import filex
 
 WAKE_DIR = "wake"   # 受信箱の下の、待ち受けの印と読んだ所の置き場
@@ -60,11 +60,11 @@ COMPACT_FLOOR = 100000
 FINISHED = "finished"   # 畳む部署の属性 company.finished: 会話が自分で「終わった、片付けてよい」と印した（--done）。値は印した時の
                         # 会話の id。ターンの終わりの待ち受けが印を外して --retire を裏で走らせる。人の文でターンが始まると外れる
 RETIRE_KEPT = "retire-kept"   # 部署の属性: --retire が片付けずに残した訳（--clean の一覧に出す）
-LAUNCHED = "launched"   # 部署と窓口の属性: 起動したときの会社の形の model・effort・起動の設定（role.launch_key の字。--task と --move が書く）
+LAUNCHED = "launched"   # 部署と窓口の属性: 起動したときの会社の形の model・effort・起動の設定（rolelaunch.launch_key の字。--task と --move が書く）
 LAUNCHING = "launching"   # 窓口の属性: --move が company.launched を書いて起動した会話が、まだ --desk を打っていない（--desk が外す）
 RESTARTING = "restarting"   # 部署と窓口の属性: 待ち受けが --move --if-changed を走らせている間、その会話の id（--move が前の会話を止めたら外す）
-RESTART_KEPT = "restart-kept"   # 部署と窓口の属性: 起動し直さずに残した今の値（role.launch_key の字）。同じ値では起動し直しを試し直さない
-MOVE_TO = "move-to"   # 部署と窓口の属性: 持ち主か窓口が --move で名指したが、ターンの途中で移せなかったアカウント。区切りで --if-changed が移す（今のアカウントなら、そのまま起動し直す）。待ち受けが always の部署の作業場を進めて役の定義などが替わったときも、今のアカウントを書く（wake_hook.follow_main）
+RESTART_KEPT = "restart-kept"   # 部署と窓口の属性: 起動し直さずに残した今の値（rolelaunch.launch_key の字）。同じ値では起動し直しを試し直さない
+MOVE_TO = "move-to"   # 部署と窓口の属性: 持ち主か窓口が --move で名指したが、ターンの途中で移せなかったアカウント。区切りで --if-changed が移す（今のアカウントなら、そのまま起動し直す）。待ち受けが always の部署の作業場を進めて役の定義などが替わったときも、今のアカウントを書く（wake_handoff.follow_main）
 EARLY = "使用上限に当たる前の区切りで移す"   # ログの moved の行の why（--if-changed と待ち受けが、早めに移した・移さなかった）
 MOVE_KEPT = "move-kept"   # 部署と窓口の属性: 区切りで早めに移そうとして起動できなかったアカウント（, でつなぐ。accounts.kept）。早めに移す先に選ばない（起動し直すと外れる）
 MOVE_SKIPPED = "move-skipped"   # 部署と窓口の属性: 早めに移さなかった訳の種類（<アカウント>/<種類>）。同じ訳ではログに重ねて書かない
@@ -141,7 +141,7 @@ def warm_path(inbox, place):
 
 
 def warm_state(inbox, place, session, tasks):
-    """同じ会話（session）が同じ物（tasks。裏の処理の id か数と、ask:・child:・parked: のタスク。wake_hook.warm_for）を待つ間の keepalive の
+    """同じ会話（session）が同じ物（tasks。裏の処理の id か数と、ask:・child:・parked: のタスク。wake_warm.warm_for）を待つ間の keepalive の
     控え {sent, stopped, spent}。控えが無い・読めない・会話か待つ物が替わっていれば {sent: 0, stopped: False, spent: 0}（新しい待ちの始まり）。"""
     fresh = {"sent": 0, "stopped": False, "spent": 0}
     # 控えが無いか壊れていれば {} を読み、下の判定が fresh と同じ値を返す（新しい待ちとして数え直す。多く数えても、送る本数の上限に早く着くだけ）
@@ -161,7 +161,7 @@ def warm_note(inbox, place, session, tasks, sent, stopped=False, spent=0):
 
 
 def compact_path(inbox, place):
-    """keepalive の時刻の compact の判断の控え（{session, asked, deferred, ending, judged}。wake_hook.Warm が会話に compact の焦点を
+    """keepalive の時刻の compact の判断の控え（{session, asked, deferred, ending, judged}。wake_warm.Warm が会話に compact の焦点を
     問うたか・会話が keepalive の時刻の問いに skip と答えて延ばした回数・終わり際と答えた〔skip: end〕待ちか・判断で compact の印を
     付けたか）。"""
     return os.path.join(_dir(inbox), key(place) + ".compact.json")
@@ -196,7 +196,7 @@ def compact_forget(inbox, place):
 
 LONG_WAIT = 3600   # --tree が「裏の処理を待ったまま動きが無い」と出す、裏の処理を残したターンの終わりからの秒
 RETIRE_GRACE = 600   # 終わりの印（--done）の会話が裏の処理を残してターンを終えたとき、待ち受けが畳むのを待つ秒。過ぎたら会話ごと止めて畳む
-                     # （wake_hook.checker。--tree は、その倍を過ぎても印が残る部署を出す。finish_stuck）
+                     # （wake_check.checker。--tree は、その倍を過ぎても印が残る部署を出す。finish_stuck）
 TURN_ROWS = ("user", "assistant")   # 会話の記録の行のうち、ターンが動いた印の type（人の文・知らせ・ツールの結果と、答え）
 
 
@@ -339,7 +339,7 @@ def bad_path(inbox, place):
 
 
 def vacant_path(inbox, place):
-    """席の空いた本社で、席に付いていない会話の待ち受け（wake_hook.watch_vacant）の控え。{token, session, owner, pid, since, pos, told}。
+    """席の空いた本社で、席に付いていない会話の待ち受け（wake_vacant.watch_vacant）の控え。{token, session, owner, pid, since, pos, told}。
     名前が印（MARK_NAME）に当たらないので、送る側が待ち受けを探すとき（listening）に、渡す待ち受けと数えない（この待ち受けは渡さない）。"""
     return os.path.join(_dir(inbox), key(place) + ".vacant.json")
 
@@ -353,12 +353,12 @@ def write_vacant(inbox, place, state):
 
 
 def vacant_watcher(inbox, place, posix=os.name != "nt"):
-    """席の空いた本社で、席に付いていない会話を再開させる待ち受け（wake_hook.watch_vacant）が動いていれば、その会話の id。ほかは None
+    """席の空いた本社で、席に付いていない会話を再開させる待ち受け（wake_vacant.watch_vacant）が動いていれば、その会話の id。ほかは None
     （止めた〔token が paused〕・待ち受けの処理が居ない・Windows〔処理を見る口が無い〕）。"""
     got = read_vacant(inbox, place)
     if not posix or not got or got.get("token") == "paused":
         return None
-    return got.get("session") if alive({"owner": got.get("pid"), "since": got.get("since")}, None, posix, chat.start_times()) else None
+    return got.get("session") if alive({"owner": got.get("pid"), "since": got.get("since")}, None, posix, chat_proc.start_times()) else None
 
 
 def _replace(path, text):
@@ -382,7 +382,7 @@ def new_token():
     return f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
 
 
-# 待ち受けの印の鍵: 回答待ちのタスクを持つ部署に順番待ちが来たら保留にして渡す版の待ち受け（wake_hook.park_waiting）が書いた印。
+# 待ち受けの印の鍵: 回答待ちのタスクを持つ部署に順番待ちが来たら保留にして渡す版の待ち受け（wake_handoff.park_waiting）が書いた印。
 # 前の版の待ち受けは回答待ちの間は渡さないので、この鍵の無い印の待ち受けが動いていても、wait_blocks は止まっていると見る
 PARKS = "parks"
 
@@ -424,7 +424,7 @@ def has_history(inbox, place):
 
 def alive(mark, now=None, posix=os.name != "nt", starts=None):
     """印の会話が生きているか。POSIX は印を書いた待ち受けの親（会話の処理）が在るか、Windows は印の更新が FRESH 秒以内か
-    （Windows の os.kill は 0 を渡しても処理を止めるので使わない）。starts（処理の番号 → 起きた時刻。claudex.start_times）を
+    （Windows の os.kill は 0 を渡しても処理を止めるので使わない）。starts（処理の番号 → 起きた時刻。claudex_proc.start_times）を
     渡せば、その番号の処理が印を書いた時（since）より SLACK 秒より後に起きていれば、番号を使い回した別の処理と見て死んだとする
     （会話が終わった後に同じ番号の処理が起きると、os.kill だけでは生きて見えた）。since の無い・0 の印（前の版の印と試験）は見ない。"""
     if posix:
@@ -456,7 +456,7 @@ def watching(inbox, place, now=None, posix=os.name != "nt"):
         return False
     if not posix:
         return alive({**got, "_mtime": mtime}, now, posix)
-    return alive({"owner": got.get("pid"), "since": got.get("since")}, now, posix, chat.start_times())
+    return alive({"owner": got.get("pid"), "since": got.get("since")}, now, posix, chat_proc.start_times())
 
 
 def stalled(inbox, place, attrs, now=None, posix=os.name != "nt", gone=False):
@@ -472,7 +472,7 @@ def stalled(inbox, place, attrs, now=None, posix=os.name != "nt", gone=False):
 
 def wait_blocks(inbox, place, attrs, now=None, posix=os.name != "nt"):
     """部署が回答待ち（--wait。属性 company.waiting が今のタスク）のタスクを結果報告せずに持ち、順番待ちが在り、それを保留にして渡す待ち受け
-    （印に PARKS の在る今の版の待ち受け。wake_hook.park_waiting）が動いていなければ、その (タスク番号, 訳)。ほかは None。
+    （印に PARKS の在る今の版の待ち受け。wake_handoff.park_waiting）が動いていなければ、その (タスク番号, 訳)。ほかは None。
     今の版の待ち受けが動いていれば、順番待ちの知らせを見て保留にして渡すので、止まっていない（--ask が積んだ直後に --nudge と同じ
     手で会話を起動し直さない）。待ち受けが居ないか、前の版の待ち受けなら、回答待ちの間は誰も渡さない。"""
     ask = pending(attrs)
@@ -532,7 +532,7 @@ def _living(inbox, now, posix, starts=None):
     except OSError:
         return
     if posix and starts is None:
-        starts = chat.start_times()
+        starts = chat_proc.start_times()
     for n in names:
         if not MARK_NAME.fullmatch(n):
             continue   # 同じ置き場の控え（<鍵>.warm.json など）は印でない。印と読むと持ち主の無い印として消していた
@@ -780,7 +780,7 @@ def watch(inbox, place, names, session, owner, token, err, now=time.time, pause=
     ready は会話が字を受けられるかを返す関数（None なら常に受けられる）。受けられない間は、印を張ったままログを読まず check も
     呼ばない（読んだ所を進めないので、受けられるようになってから同じ行で起動する）。since は {宛先: 位置} で、その宛先はログのその
     位置より後の行だけを自分宛てと見る（_names_at）。idle は、渡す知らせが無い周ごとに呼ぶ関数で、字を返せばその字で会話を
-    再開させる（keepalive。wake_hook.Warm）。None を返せば待ち続ける。"""
+    再開させる（keepalive。wake_warm.Warm）。None を返せば待ち続ける。"""
     claim(inbox, place, names, session, owner, token, now())
     pause(GRACE)
     w = _Watch(inbox, place, names, owner, token, err, now, pause, parent, check, ready, since, idle)

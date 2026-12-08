@@ -1,4 +1,4 @@
-"""部署の成果をメインブランチに入れる（入口の --land。landing.py と nodes/land.py）。
+"""部署の成果をメインブランチに入れる（入口の --land。landing.py とそこから分けた landgate.py・landplace.py・landbatch.py・landafter.py・landtidy.py、nodes/land.py）。
 
 判断の筋（ゲートの結果・push の断り・メインブランチが先に進んだ・部署に頼む文など）は、git の偽物（fakegit.FakeGit を ports.git に渡す。
 FakeWorld・FakePorts）で試す。本物の git は、git との境目を確かめる試験（World・Ports）だけで使う: リベースとぶつかりの解き方・
@@ -27,8 +27,12 @@ import shapes
 import ghx
 import gitx
 import herdr as real_herdr
+import landafter
+import landgate
 import landing
 import landorder
+import landplace
+import landtidy
 import queuerun
 from config import Repo
 from nodes import land, landqueue
@@ -237,9 +241,9 @@ class LandCase(unittest.TestCase):
         self.env.start()
         self.addCleanup(self.env.stop)
         self.config = os.path.join(self.tmp, "conf", "dispatch.toml")   # 無いファイル（設定の置き場を一時のフォルダに向ける）
-        # 部署へのタスクは窓に打たず、--say と同じ口（landing.tell）でログに知らせを置く。ここでは置いた (部署の名前, 文) を控える
+        # 部署へのタスクは窓に打たず、--say と同じ口（landplace.tell）でログに知らせを置く。ここでは置いた (部署の名前, 文) を控える
         self.told, self.tell_code = [], 0
-        tell = mock.patch.object(landing, "tell", self.fake_tell)
+        tell = mock.patch.object(landplace, "tell", self.fake_tell)
         tell.start()
         self.addCleanup(tell.stop)
 
@@ -479,7 +483,7 @@ class FastForwardAfterCi(LandCase):
         self.assertIn("手元の main: dirty", out)
         self.assertIn("窓口 src/窓口 にログの知らせで渡した", out)
         info = {"name": None, "desk": None}
-        again = landing._tell_desk(w.source, info, "main", w.origin("main"), "dirty", gitx)
+        again = landafter.tell_desk(w.source, info, "main", w.origin("main"), "dirty", gitx)
         self.assertIn("同じ形は前に窓口へ知らせたので、知らせ直さない", again)   # 進められない間、--land のたびに窓口を起動しない
         self.assertEqual(pathlib.Path(w.source, "a.txt").read_text(encoding="utf-8"), "持ち主の書きかけ\n")   # 書きかけは触らない
         inbox = os.path.join(w.source, ".git", "company", "inbox", "log.jsonl")
@@ -529,11 +533,11 @@ class FastForwardAfterCi(LandCase):
         write(os.path.join(w.source, "diary.md"), "書きかけ\n")
         head = w.work()
         git("-C", w.dept, "push", "-q", "origin", "HEAD:refs/heads/main")
-        out = landing.catch_up(w.source, {"name": None, "desk": None}, "main", gitx)
+        out = landafter.catch_up(w.source, {"name": None, "desk": None}, "main", gitx)
         self.assertEqual(out, [f"代表の clone の main をメインブランチ {head[:7]} へ進めた"])
         self.assertEqual(git("-C", w.source, "rev-parse", "main"), head)
         self.assertEqual(pathlib.Path(w.source, "diary.md").read_text(encoding="utf-8"), "書きかけ\n")
-        self.assertEqual(landing.catch_up(w.source, {"name": None, "desk": None}, "main", gitx), [])   # そろっていれば何も出さない
+        self.assertEqual(landafter.catch_up(w.source, {"name": None, "desk": None}, "main", gitx), [])   # そろっていれば何も出さない
 
     def test_catch_up_tells_the_desk_when_the_main_clone_cannot_follow(self):
         w = World(self.tmp, CI_FILES)
@@ -543,7 +547,7 @@ class FastForwardAfterCi(LandCase):
         before = git("-C", w.source, "rev-parse", "main")
         w.work()
         git("-C", w.dept, "push", "-q", "origin", "HEAD:refs/heads/main")
-        (line,) = landing.catch_up(w.source, {"name": None, "desk": None}, "main", gitx)
+        (line,) = landafter.catch_up(w.source, {"name": None, "desk": None}, "main", gitx)
         self.assertIn("窓口 src/窓口 にログの知らせで渡した", line)
         self.assertEqual(git("-C", w.source, "rev-parse", "main"), before)
         self.assertEqual(pathlib.Path(w.source, "a.txt").read_text(encoding="utf-8"), "持ち主の書きかけ\n")
@@ -554,7 +558,7 @@ class FastForwardAfterCi(LandCase):
         head = w.work()
         w.g.push(w.dept, head, "main")
         with mock.patch.object(land, "refresh", side_effect=gitx.GitError("ネットワークが無い")):
-            out = landing.catch_up(w.source, {"name": None, "desk": None}, "main", w.g)
+            out = landafter.catch_up(w.source, {"name": None, "desk": None}, "main", w.g)
         self.assertIn("ネットワークが無い", out[0])
         self.assertEqual(out[1], f"代表の clone の main をメインブランチ {head[:7]} へ進めた")
 
@@ -586,7 +590,7 @@ class FastForwardAfterCi(LandCase):
         w = FakeWorld(self.tmp, CI_FILES)
         w.work()
         ports = FakePorts(w, FakeGh(conclusion="failure"))
-        ports.env = {landing.chat.SESSION_ENV: "s1"}
+        ports.env = {landplace.chat.SESSION_ENV: "s1"}
         code, out = self.land(w, ports)
         self.assertEqual(code, 1)
         self.assertEqual((self.told, ports.term.prompts), ([], []))
@@ -1100,12 +1104,12 @@ class OtherModes(LandCase):
         ran = []
         code, out = self.land(w, FakePorts(w), checker=lambda cmd, cwd, env=None: ran.append((cmd, cwd, env)) or (0, "ok"))
         self.assertEqual(code, 0, out)
-        self.assertEqual(ran, [("tools/check", w.dept, landing.land_env(head, "feat/a", "feat/a"))])
+        self.assertEqual(ran, [("tools/check", w.dept, landgate.land_env(head, "feat/a", "feat/a"))])
         self.assertEqual(w.origin("main"), head)
 
     def test_run_check_adds_the_given_variables_to_the_environment(self):
         command = f'"{sys.executable}" -c "import os; print(os.environ[\'WORKS_LAND_KEY\'], os.environ[\'PYTHONIOENCODING\'], end=\'\')"'
-        self.assertEqual(landing.run_check(command, self.tmp, {"WORKS_LAND_KEY": "k"}), (0, "k utf-8"))
+        self.assertEqual(landgate.run_check(command, self.tmp, {"WORKS_LAND_KEY": "k"}), (0, "k utf-8"))
 
     def test_local_check_red(self):
         w = FakeWorld(self.tmp, {".claude/company.toml": '[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "tools/check"\n'})
@@ -1217,7 +1221,7 @@ class DryRun(LandCase):
         w.g.push(w.dept, head, "main")
         retired = []
         rows = lambda cfg, repo, ports, found, notes: [{"path": w.dept, "removable": True, "branch": "feat/a"}]  # noqa: E731
-        with mock.patch.object(landing.clean, "retire", lambda *a, **k: retired.append(a)):
+        with mock.patch.object(landtidy.clean, "retire", lambda *a, **k: retired.append(a)):
             code, out = self.land(w, FakePorts(w), rows=rows, dry_run=True)
         self.assertEqual(code, 0, out)
         self.assertIn("もうメインブランチ main に入っている", out)
@@ -1234,7 +1238,7 @@ class DryRun(LandCase):
 
 
 class Tell(unittest.TestCase):
-    """landing.tell は --say と同じ口（says.say）に、部署の名前と文を渡し、出した行を返す。"""
+    """landplace.tell は --say と同じ口（says.say）に、部署の名前と文を渡し、出した行を返す。"""
 
     def test_tell_hands_the_text_to_say(self):
         import says
@@ -1245,7 +1249,7 @@ class Tell(unittest.TestCase):
             print("ログに置いた")
             return 0
         with mock.patch.object(says, "say", say):
-            self.assertEqual(landing.tell("a", "直して", "/c.toml", object(), "/w"), (0, "ログに置いた"))
+            self.assertEqual(landplace.tell("a", "直して", "/c.toml", object(), "/w"), (0, "ログに置いた"))
         self.assertEqual(seen, [("a", "直して", "--land", "/c.toml", "/w")])
 
 
@@ -1257,8 +1261,8 @@ class Unstage(unittest.TestCase):
         run = mock.Mock(source="/src")
         out = io.StringIO()
         with mock.patch.object(land, "unstage"), contextlib.redirect_stdout(out), \
-                mock.patch.object(landing.shutil, "rmtree", rmtree or landing.shutil.rmtree):
-            landing._unstage(run, stage)
+                mock.patch.object(landgate.shutil, "rmtree", rmtree or landgate.shutil.rmtree):
+            landgate.unstage(run, stage)
         return stage, out.getvalue()
 
     def test_removes_the_stage(self):

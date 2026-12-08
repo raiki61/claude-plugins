@@ -15,9 +15,10 @@ from .test_provision import git
 import calls
 import filex
 import orders
+import roleload
 import roster
 import gitx
-from nodes import deliver, land, provision, role, tools, tree, wake
+from nodes import deliver, land, provision, tools, tree, wake
 from . import rmtree, scratch
 
 
@@ -43,29 +44,29 @@ command = '''{command}'''
 class Fields(unittest.TestCase):
     def test_machine_role_tools_need_a_role_to_hand_over_to(self):
         # 回す役が無い・回す先が機械だけの役のどちらも、ツールを外して、外したツールと鍵の名前を注記に出す
-        got = role.load("/c.toml", shape_text("true", fallback=""))
+        got = roleload.load("/c.toml", shape_text("true", fallback=""))
         self.assertEqual(got["roles"]["配布"]["tools"], [])
         self.assertEqual(len(got["problems"]), 1)
         self.assertIn("spread-plugins", got["problems"][0])
         self.assertIn("fallback_role", got["problems"][0])
-        got = role.load("/c.toml", shape_text("true", fallback='fallback_role = "配布"'))
+        got = roleload.load("/c.toml", shape_text("true", fallback='fallback_role = "配布"'))
         self.assertEqual(got["roles"]["配布"]["tools"], [])
         self.assertEqual(len(got["problems"]), 1)
         self.assertIn("spread-plugins", got["problems"][0])
 
     def test_fallback_defaults_to_the_owning_role(self):
-        got = role.load("/c.toml", shape_text("true", fallback="", machine=""))
+        got = roleload.load("/c.toml", shape_text("true", fallback="", machine=""))
         self.assertEqual(got["roles"]["配布"]["tools"][0]["fallback_role"], "配布")
 
     def test_fallback_may_name_a_duty_and_is_checked_against_its_role(self):
         # 回す先は --ask 会社/<名前> と同じ宛て方なので、受け持ちの名前でも書ける（CI の見張りの fallback_role = "点検"）
         duty = '\n[[roles]]\nname = "担当"\n[[skills]]\nname = "点検"\nrole = "{}"\n'
-        got = role.load("/c.toml", shape_text("true", fallback='fallback_role = "点検"') + duty.format("担当"))
+        got = roleload.load("/c.toml", shape_text("true", fallback='fallback_role = "点検"') + duty.format("担当"))
         self.assertEqual((got["problems"], got["roles"]["配布"]["tools"][0]["fallback_role"]), ([], "点検"))
         # 回す先の受け持ちの役が機械だけ・回す先がどこにも無い・回す先の受け持ちに役が無い: どれもツールを外し、回す先の名前を注記に出す
         for fallback, tail in (("点検", duty.format("配布")), ("見張り", duty.format("担当")), ("点検", '\n[[skills]]\nname = "点検"\n')):
             with self.subTest(fallback=fallback, tail=tail):
-                got = role.load("/c.toml", shape_text("true", fallback=f'fallback_role = "{fallback}"') + tail)
+                got = roleload.load("/c.toml", shape_text("true", fallback=f'fallback_role = "{fallback}"') + tail)
                 self.assertEqual(got["roles"]["配布"]["tools"], [])
                 self.assertEqual(len(got["problems"]), 1, got["problems"])
                 self.assertIn("spread-plugins", got["problems"][0])
@@ -87,7 +88,7 @@ class Fields(unittest.TestCase):
         ]
         for name, schema, command, want in cases:
             with self.subTest(name=name[:20], schema=schema, command=command):
-                got = role.load("/c.toml", f'[[roles]]\nname = "r"\n[[roles.tools]]\n{name}\ninputSchema = {schema}\n{command}\n')
+                got = roleload.load("/c.toml", f'[[roles]]\nname = "r"\n[[roles.tools]]\n{name}\ninputSchema = {schema}\n{command}\n')
                 tools_ = got["roles"]["r"]["tools"]
                 if not want:
                     self.assertEqual((got["problems"], len(tools_)), ([], 1))
@@ -328,7 +329,7 @@ class Call(unittest.TestCase):
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False, base=None)
         info = tree.read_info(self.src, os.path.dirname(self.cfg), self.g)
-        tool = role.load(info["path"], info["text"])["roles"]["配布"]["tools"][0]
+        tool = roleload.load(info["path"], info["text"])["roles"]["配布"]["tools"][0]
         calls.hand_over(self.src, tree.company_name(self.src, info), "配布", tool, {}, 1, "", self.ports, a, task, None, self.src)
         self.assertEqual((seen.get("name"), seen.get("role")), ("見渡し", "調べ役"))
 
@@ -345,7 +346,7 @@ class Call(unittest.TestCase):
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False, base=None)
         info = tree.read_info(self.src, os.path.dirname(self.cfg), self.g)
-        tool = role.load(info["path"], info["text"])["roles"]["配布"]["tools"][0]
+        tool = roleload.load(info["path"], info["text"])["roles"]["配布"]["tools"][0]
         calls.hand_over(self.src, tree.company_name(self.src, info), "配布", tool, {}, 1, "", self.ports, a, task, None, self.src)
         self.assertEqual((seen.get("name"), seen.get("role")), ("調べ物", "調べ役"))
 
@@ -362,7 +363,7 @@ class Call(unittest.TestCase):
         a = argparse.Namespace(config=self.cfg, dry_run=False, from_name=None, from_account=None, ask=None, text=None,
                                brief=None, task=None, branch=None, role=None, persistent=False, base=None)
         info = tree.read_info(self.src, os.path.dirname(self.cfg), self.g)
-        tool = role.load(info["path"], info["text"])["roles"]["配布"]["tools"][0]
+        tool = roleload.load(info["path"], info["text"])["roles"]["配布"]["tools"][0]
         rc, out = calls.hand_over(self.src, tree.company_name(self.src, info), "配布", tool, {}, 1, "", self.ports, a, task, None,
                                   self.src)
         self.assertEqual((rc, seen), (calls.CALLED, {}), out)

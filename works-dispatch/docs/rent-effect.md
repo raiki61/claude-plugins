@@ -6,7 +6,7 @@
 - 部署: works-dispatch が仕事ごとに立てる、役を持った Claude Code の会話（README の冒頭）。待ち受けは、部署の会話の外で動き、会話が止まっている間に文を送るフック（`dispatch/wake_hook.py`）。
 - 要求: Claude の API への 1 回の呼び出し。会話の記録に、使ったトークン（入力・キャッシュへの書き込み・キャッシュからの読み・出力）が残る。文脈は、要求が読んだトークンの全部（入力 + 書き込み + 読み）。新しい部分は、そのうちキャッシュから読まなかった分（入力 + 書き込み）。
 - 寿命: キャッシュが読める間（5 分か 1 時間）。過ぎた後の要求は、文脈を書き直す（読みの単価でなく書き込みの単価を払う）。要求の読みが文脈の半分以上なら、読めた（キャッシュが残っていた）と見る。半分未満なら、書き直した（読めなかった）と見る（寿命を過ぎても読めることがあるので、時間でなく読みの量で見分ける）。
-- keepalive: 部署の会話が裏の処理を待つ間に、キャッシュを切らさないよう待ち受けが送る短い文（`dispatch/nodes/role.py` の `KEEPALIVE_TEXT`）。
+- keepalive: 部署の会話が裏の処理を待つ間に、キャッシュを切らさないよう待ち受けが送る短い文（`dispatch/rolelaunch.py` の `KEEPALIVE_TEXT`）。
 - 問い: compact の前に、待ち受けが会話に、要約に残す物を問う文（`dispatch/wake_compact.py` の `CONSULT_TEXT`。ターンの終わりの問いの 「TURN_CONSULT_TEXT」（外した名前） は、compact-restart-plan の 7-2 で外した。古い会話の記録には残っていることがある）。問いのターンの要求もキャッシュを読むので、keepalive と同じくキャッシュを温める。
 - 本当の要求: keepalive と問いで始まったターンの要求を除いた要求。待ちは、本当の要求から次の本当の要求までの間。
 - 区切り: 部署か窓口が、同じ仕事の前の部分が完了したと `dispatch.py --compact` で印した所。works-dispatch が会話へ compact を打たせる。打つかは印す時（`--compact` を打った時）に部品へ問い、元が取れなければ印さない。
@@ -35,7 +35,7 @@ python3 dispatch/dispatch.py --rent-effect [--since 2026-10-24T00:00:00Z] [--unt
 
 ## 見分け方
 
-会話の記録（Claude Code が書く、会話ごとの JSON Lines。`dispatch/claudex.py` の `talk_events` が、要求・ターンを始めた文・compact の出来事に読み替える）の、ターンを始めた文に、次の印を探す（`rentfx.py` の定数。`dispatch/tests/test_rentfx.py` の `Marks` が、今の待ち受けの文に含まれることを確かめる）。探す字は括弧の中。
+会話の記録（Claude Code が書く、会話ごとの JSON Lines。`dispatch/claudex_talk.py` の `talk_events` が、要求・ターンを始めた文・compact の出来事に読み替える）の、ターンを始めた文に、次の印を探す（`rentfx.py` の定数。`dispatch/tests/test_rentfx.py` の `Marks` が、今の待ち受けの文に含まれることを確かめる）。探す字は括弧の中。
 - `ASK_MARK`（`good time to compact`）: 問いのターン。
 - `PING_HEAD`（`keepalive`）: 文の頭（頭の「（」を除く）が keepalive なら keepalive のターン。今の文は `keepalive ping, no action needed. …` で始まる（10-23 の版は `（keepalive: …` と括弧付きで始まったので、「（」を除いて見る）。
 - `JUDGED_MARK`（`費用の判断で会話を compact した`）: 部品の判断で打った compact の後の続きの文。その文の直前の compact 1 回が、部品の判断の物。

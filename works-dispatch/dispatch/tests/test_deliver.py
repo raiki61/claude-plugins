@@ -17,7 +17,11 @@ from . import test_role
 from .worlds import FlowWorld
 import gitx
 import claudex
+import claudex_proc
+import claudex_talk
 import orders
+import rolelaunch
+import roleload
 import stops
 import delivers
 import says
@@ -29,7 +33,7 @@ import wake_hook
 import wake_compact
 import installed
 import unstick
-from nodes import deliver, provision, role, wake
+from nodes import deliver, provision, wake
 from taskcore import ledger
 from nodes import tree as nodes_tree
 from . import rmtree, scratch
@@ -271,11 +275,10 @@ class Holders(unittest.TestCase):
                          ["「結論」に「要確認」がある。頭書きの [[open]] に移して holder（担当者）を付ける"])
 
     def test_the_role_reads_holders_as_off_true_or_relay_names(self):
-        from nodes import role
         path = pathlib.Path(scratch(), "c.toml")
         path.write_text('[[roles]]\nname = "担当"\nholders = ["社長室"]\n[[roles]]\nname = "相談"\nask_holders = true\n'
                         '[[roles]]\nname = "作業"\n', encoding="utf-8")
-        got = role.load(str(path), path.read_text(encoding="utf-8"))["roles"]
+        got = roleload.load(str(path), path.read_text(encoding="utf-8"))["roles"]
         self.assertEqual((got["担当"]["holders"], got["相談"]["ask_holders"], got["作業"]["holders"]), (["社長室"], [], None))
 
 
@@ -563,8 +566,8 @@ class StopVerdict(unittest.TestCase):
             " 14 13 python3 orders.py stop",
             " 15 10 node mcp-server.js"])
         run = lambda argv, env=None: subprocess.CompletedProcess(argv, 0, ps, "")   # noqa: E731
-        self.assertEqual(claudex.background_shells(14, run), 1)
-        self.assertIsNone(claudex.background_shells(11 + 100, run), "claude の下でないなら分からない")
+        self.assertEqual(claudex_proc.background_shells(14, run), 1)
+        self.assertIsNone(claudex_proc.background_shells(11 + 100, run), "claude の下でないなら分からない")
 
 
 class AskerRoute(unittest.TestCase):
@@ -725,12 +728,12 @@ class Flow(FlowWorld, unittest.TestCase):
         # Windows では abspath がドライブを付ける（D:\w\a.b → D--w-a-b）
         d = pathlib.Path(home, "projects", "-w-a-b" if os.name != "nt" else re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(cwd)))
         d.mkdir(parents=True)
-        self.assertEqual(claudex.talks(home, cwd), [])
+        self.assertEqual(claudex_talk.talks(home, cwd), [])
         for name, t in (("x.jsonl", 10), ("y.jsonl", 20), ("z.txt", 30)):
             (d / name).write_text("{}", encoding="utf-8")
             os.utime(d / name, (t, t))
-        self.assertEqual(sorted(claudex.talks(home, cwd)), [(10, "x.jsonl"), (20, "y.jsonl")])
-        self.assertIsNone(claudex.talks(home, "/w/none"), "置き場が無ければ None")
+        self.assertEqual(sorted(claudex_talk.talks(home, cwd)), [(10, "x.jsonl"), (20, "y.jsonl")])
+        self.assertIsNone(claudex_talk.talks(home, "/w/none"), "置き場が無ければ None")
 
     def test_nudge_lines_differ_by_time(self):
         # 促しの 1 行は時刻で前の促しと字を分ける
@@ -1445,7 +1448,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(self.main(self.place, "--wait", "持ち主の答え")[0], 0)
         wrapped = ("<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\n"
                    "Stop hook blocking error from command \"Stop\": ")
-        for text in (role.KEEPALIVE_TEXT, wake_compact.CONSULT_TEXT):
+        for text in (rolelaunch.KEEPALIVE_TEXT, wake_compact.CONSULT_TEXT):
             for prompt in (text, wrapped + text + "\n</system-reminder>"):
                 wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s-dept", "prompt": prompt})
                 self.assertIn("waiting", self.g.worktree_attrs(self.place), prompt)
@@ -1514,7 +1517,7 @@ class Flow(FlowWorld, unittest.TestCase):
             seen.append(transcript)
             return {"worth": False, "why": "まだ安い", "context": 5000, "reason": "within_buy_cost", "spent": 0.01, "compact_cost": 0.4}
         with mock.patch.object(wake_compact, "mark_judge", judge), \
-                mock.patch.object(claudex, "talk_of", lambda session, home=None: f"{home}/{session}.jsonl"):
+                mock.patch.object(claudex_talk, "talk_of", lambda session, home=None: f"{home}/{session}.jsonl"):
             self.ports.env = {**self.ports.env, "HOME": "/h"}
             rc, out = self.main(self.place, "--compact", "次")
         self.assertEqual((rc, seen), (0, ["/h/s-dept.jsonl"]))
@@ -1639,7 +1642,7 @@ class Flow(FlowWorld, unittest.TestCase):
 
     def test_fresh_role_leaves_the_clear_to_the_listener_and_queues_the_ask(self):
         # タスクごとに空の会話で受ける役（fresh）でも、--ask は窓に /clear もタスクも打たずに順番待ちに積む。空にするのは、渡す前の
-        # 部署の待ち受け（wake_hook.must_clear。順番待ちの件の印 fresh を渡すときに属性へ書く）（タスク番号 9dccfe・d70b23）
+        # 部署の待ち受け（wake_handoff.must_clear。順番待ちの件の印 fresh を渡すときに属性へ書く）（タスク番号 9dccfe・d70b23）
         sent = self.fresh_world()
         provision.mark(self.place, self.src, {"ask": "20261016-000000-aaaaaa", "delivered": "20261016-000000-aaaaaa"}, self.g)
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて")

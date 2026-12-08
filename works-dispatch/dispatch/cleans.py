@@ -10,7 +10,7 @@ import config
 import endings
 import ghx
 import gitx
-import landing
+import landtidy
 import retire
 from nodes import clean, deliver, provision, tools, wake
 from ports import chat, term
@@ -244,7 +244,7 @@ def _clean(cfg, repo, apply, ports):
     notes = []
     depts = _department_rows(cfg, repo, ports, found, notes)
     dept_paths = {os.path.realpath(d["path"]) for d in depts}
-    swept = landing.sweep_branches(repo, ports, found, apply)
+    swept = landtidy.sweep_branches(repo, ports, found, apply)
     _print_departments(depts, ports)
     if notes or swept:
         print("\n".join(notes + swept))

@@ -1,6 +1,6 @@
 """部署の会話がターンを終えるときの差し戻しの判定。Stop フック（`python3 orders.py stop`。入口のパスは替えない）の本体の stop_hook と、
 差し戻しの文と数え方（stop_reason）、差し戻しを使い切った部署を依頼元へ知らせる stalled、受けたタスクの取りを延ばす keep_claim を持つ。
-待ち受け（wake_hook.Late）も、ターンの終わりに残った知らせで会話が再開しなかったとき、同じ stop_reason を呼ぶ。
+待ち受け（wake_warm.Late）も、ターンの終わりに残った知らせで会話が再開しなかったとき、同じ stop_reason を呼ぶ。
 
 orders.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。依頼の流れと Stop フックの判定は変わる理由が
 違い、待ち受けが依頼の流れ全部を読まずに済む。タスク 4f1797）。
@@ -21,7 +21,7 @@ import gitx
 import placeattrs
 import roster
 from nodes import deliver, provision, wake
-from ports import chat
+from ports import chat_proc, chat_talk
 
 
 def stalled(attrs, settings_dir, company_of=None, now=time.time):
@@ -52,7 +52,7 @@ def stop_reason(payload, cwd, attrs, tmp_dir=None, company_of=None):
     1 つ進める。結果報告の前は deliver.stop_verdict、結果報告の後（ブランチをメインブランチに入れていない・畳む部署が終わりの印を
     打っていない）は stop_after が文を決める。結果報告の前の差し戻しを使い切ったときは、止まるのを通し、知られずに止まらないよう依頼元へ
     1 度だけ止まった知らせを置く（stalled）。呼ぶのは Stop フック（stop_hook）と、ターンの終わりに残った知らせで会話が再開しなかったときの
-    待ち受け（wake_hook.Late）。"""
+    待ち受け（wake_warm.Late）。"""
     if attrs.get(wake.COMPACT) and attrs[wake.COMPACT] == payload.get("session_id"):
         return None   # 会話が compact の区切りと印して（--compact）ターンを終える。待ち受けが compact し、続きをさせる
     path, count = read_sent_back(payload, attrs["ask"], tmp_dir)
@@ -77,7 +77,7 @@ def stop_reason(payload, cwd, attrs, tmp_dir=None, company_of=None):
     return reason
 
 
-def stop_hook(stdin=sys.stdin, out=sys.stdout, attrs_of=None, tmp_dir=None, shells=chat.background_shells, company_of=None):
+def stop_hook(stdin=sys.stdin, out=sys.stdout, attrs_of=None, tmp_dir=None, shells=chat_proc.background_shells, company_of=None):
     """プラグインの Stop フック。部署の会話で受けたタスクを結果報告していないか、結果報告の後に残ってはいけないまま止まるなら、止まるのを
     差し戻す（{"decision": "block"}。文と数え方は stop_reason）。
     部署の会話が裏の処理（run_in_background の Bash・裏で立てたサブエージェントなど）を待っている間は差し戻さない（裏の処理が
@@ -86,14 +86,14 @@ def stop_hook(stdin=sys.stdin, out=sys.stdout, attrs_of=None, tmp_dir=None, shel
     終わりの知らせが入力の待ち行列に残っている間も差し戻さない（ターンの終わりの後に Claude Code がそれを渡して会話を再開させる。
     差し戻すと、差し戻しの文が先に渡り、知らせは待ち行列に残ったまま差し戻しを使い切った。2026-10-27、タスク番号 f1d5c5）。どちらも
     数え方は会話の口の resumers。待ち行列に残った知らせが会話を再開させないこともある（会話の記録で、積まれたまま渡らない知らせを
-    見た）ので、そのときは待ち受けが少し待ってから同じ差し戻しを送る（wake_hook.Late）。動いているのを確かめられないとき
+    見た）ので、そのときは待ち受けが少し待ってから同じ差し戻しを送る（wake_warm.Late）。動いているのを確かめられないとき
     （一覧も ps も無く、待ち行列も空）は差し戻す。待っている印を herdr に出すのは tiers の statusline
     （tiers-statusline setup で入れる。全部の会話に効き、30 秒ごとに描き直す）の受け持ちで、ここでは出さない。"""
     payload = json.loads(stdin.read() or "{}")
     cwd = payload.get("cwd") or os.getcwd()
     attrs = (attrs_of or placeattrs.read)(cwd)   # 場所の部署の属性（git の口は呼ぶ時に引く。試験は偽物に替える。tests/fakegit.wire）
     told = keep_claim(cwd, attrs) if attrs.get("role") else None
-    if not attrs.get("role") or not attrs.get("ask") or chat.resumers(payload, shells):
+    if not attrs.get("role") or not attrs.get("ask") or chat_talk.resumers(payload, shells):
         if told:
             out.write(json.dumps({"systemMessage": told}, ensure_ascii=False))
         return 0

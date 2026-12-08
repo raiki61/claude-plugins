@@ -9,7 +9,8 @@ from unittest import mock
 
 from . import DISPATCH
 import known_keys
-from nodes import land, role, tree
+import roleload
+from nodes import land, tree
 from . import scratch
 
 SAMPLES = pathlib.Path(__file__).parent / "samples"
@@ -22,7 +23,7 @@ def read(text, tmp):
     p.parent.mkdir(exist_ok=True)
     p.write_text(text, encoding="utf-8")
     info = tree.read_info(tmp, None, committed=lambda root: None)
-    return info, role.load(info["path"], info["text"])
+    return info, roleload.load(info["path"], info["text"])
 
 
 class Samples(unittest.TestCase):

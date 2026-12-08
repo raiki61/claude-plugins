@@ -3,7 +3,9 @@
 口の外（ノード・流れ・フック）は、ツールのモジュールを名指しで import せず、ここから口の名前で取る:
 - term（端末の口）: 作業場・ペイン・ブランチの場所（git worktree）を作る・並べる・読む・打ち込む。今のアダプタは herdr.py
 - chat（会話の口）: 会話を起動する・並べる・止める・消す、会話の決まりの字（会話を空にするコマンド・環境変数・フックの入出力）。
-  今のアダプタは claudex.py（Claude Code）
+  今のアダプタは claudex.py（Claude Code）。役目ごとに 3 本に分けた部品を、次の名前で束ねる（口の形は同じ）:
+  chat_proc（会話の処理を ps で読む。claudex_proc.py）・chat_talk（設定のフォルダと会話の記録を読む。claudex_talk.py）・
+  chat_trust（フォルダの信頼の印。claudex_trust.py）
 
 ツールを替えるときは、同じ名前の関数と値（下の「口の形」）を持つアダプタを書き、ここの import を替える。口の外は直さない。
 口の外に、ツールの名前・コマンド・環境変数・フックのフィールドの名前を書くと、チェック D9（tests/fences.py）が数えて止める。
@@ -17,4 +19,7 @@
 """
 
 import claudex as chat  # noqa: F401
+import claudex_proc as chat_proc  # noqa: F401
+import claudex_talk as chat_talk  # noqa: F401
+import claudex_trust as chat_trust  # noqa: F401
 import herdr as term  # noqa: F401

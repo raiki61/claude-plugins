@@ -1,5 +1,5 @@
 """会社の形（.claude/company.toml）と dispatch の設定（dispatch.toml）の、読む鍵と外した鍵の一覧。一覧はここ 1 か所に持ち、読む側
-（nodes/tree.py・nodes/role.py・nodes/land.py・config.py）は、ここで知らない鍵と外した鍵を拾う。
+（nodes/tree.py・roleload.py・nodes/land.py・config.py）は、ここで知らない鍵と外した鍵を拾う。
 
 知らない鍵（書き間違い・新しい版の鍵）と外した鍵（前の版で読んでいた鍵）は、読み飛ばす前に注記に出す（壊れたら機械が知らせる標準
 docs/standards/breakage-detection.md の決まり 3）。止めるかは読む側が決める。ゲートを持つ所（役の deliver_check・ask_check などと、
@@ -12,8 +12,8 @@ https://kubernetes.io/docs/reference/using-api/api-concepts/#field-validation �
 """
 
 # 役の [roles.settings] と受け持ちの settings の中で、Claude Code の設定でなく works-dispatch が読む鍵。起動するときは外し、
-# 中身に替えて渡す（autoCompactPercent は、その会話だけの環境変数 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE。role.chat_settings。
-# 形は role.compact_problem が見る）
+# 中身に替えて渡す（autoCompactPercent は、その会話だけの環境変数 CLAUDE_AUTOCOMPACT_PCT_OVERRIDE。rolelaunch.chat_settings。
+# 形は rolelaunch.compact_problem が見る）
 SETTINGS_OWN = ("autoCompactPercent",)
 
 # 会社の形の表ごとの、読む鍵。表の名前は TOML の書き方の表の名前（頂きは ""、[land.roles.<役>] は land.roles）
@@ -33,7 +33,7 @@ COMPANY = {
     "task.after": ("role", "tool", "input"),
 }
 # 会社の形の外した鍵: 表 → {鍵: 行き先（読まなくなった訳と、代わりに書く所）}。読まずに注記を出すだけ（古い鍵を読む期間は置かない。
-# 持ち主 2026-10-31「全部入れ替えたらいいでしょ？」）。外した鍵の役も --deliver・--ask を止める（role.load の odd）が、ゲートの鍵でない
+# 持ち主 2026-10-31「全部入れ替えたらいいでしょ？」）。外した鍵の役も --deliver・--ask を止める（roleload.load の odd）が、ゲートの鍵でない
 # 寿命・会話・keepalive の鍵（RETIRED_UNGATED）は止めない（会社の形を書き直すまで、その会社の部署がタスクも結果報告もできなくなるため）
 _LIFE = "部署の寿命は lifetime（per-ask・until-idle・always）に替えた"
 _ROB = "keepalive と要約（compact）の判断は、書かなくても全部の部署で効く。切るときだけ rent_or_buy = false を書く"

@@ -13,6 +13,7 @@ from unittest import mock
 from .worlds import FlowWorld
 import dispatch
 import deptstart
+import claudex_talk
 import cleans
 import ghx
 import gitx
@@ -880,7 +881,7 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
                                  "from": {"name": "調べ", "place": os.path.join(self.place, "sub")}})
         self.talks = scratch()
         self.addCleanup(rmtree, self.talks)
-        patcher = mock.patch.object(dispatch.chat, "talk_dir", lambda cdir, cwd, env=None: self.talks)
+        patcher = mock.patch.object(claudex_talk, "talk_dir", lambda cdir, cwd, env=None: self.talks)
         patcher.start()
         self.addCleanup(patcher.stop)
 

@@ -1,5 +1,5 @@
 """束（[land] batch を 2 以上にした会社で、列の先頭の --land が後ろに待つ部署のブランチを重ねて 1 回のゲートで入れる。
-docs/specs/2026-10-26-land-batch-design.md。landing.py・nodes/batch.py・nodes/land.py・nodes/landqueue.py）。
+docs/specs/2026-10-26-land-batch-design.md。landing.py・landbatch.py・nodes/batch.py・nodes/land.py・nodes/landqueue.py）。
 
 決めるだけの関数（batch.select・adopt_step・upcoming・finished）は表で試す。重ねる・受け取る・ゲートの流れは、git の
 振る舞い（rebase --onto・reset --keep・merge-tree）そのものを見るので、一時のフォルダの本物の git で試す（test_land の World と同じ形）。
@@ -13,9 +13,9 @@ import unittest
 
 from . import DISPATCH  # noqa: F401
 import gitx
-import landing
+import landgate
 import landorder
-import wake_hook
+import wake_handoff
 from nodes import batch, land, landqueue
 
 from .test_land import QUEUE_RULES, LandCase, Ports, World, commit, git, write
@@ -157,7 +157,7 @@ class Bundle(LandCase):
     def checker(self, red=False):
         def run(command, cwd, env=None):
             self.gates.append((cwd, dict(env or {})))
-            return (1, "落ちた") if red and (env or {}).get(landing.WORKS_LAND_KEY, "").endswith(" batch") else (0, "")
+            return (1, "落ちた") if red and (env or {}).get(landgate.WORKS_LAND_KEY, "").endswith(" batch") else (0, "")
         return run
 
     def g_base(self, n):
@@ -177,7 +177,7 @@ class Bundle(LandCase):
         ((_, record),) = landqueue.batches(self.queue)
         stacked = {m["name"]: m["stacked"] for m in record["members"]}
         # 初見の読み手のゲートは、重ねた先頭（束の全員の変更）を読み、控えの鍵に束の印を付け、帰属は束ね役のブランチに寄せる
-        self.assertEqual((env[landing.WORKS_LAND_KEY], env[landing.WORKS_LAND_BRANCH], env[landing.WORKS_LAND_TIP]),
+        self.assertEqual((env[landgate.WORKS_LAND_KEY], env[landgate.WORKS_LAND_BRANCH], env[landgate.WORKS_LAND_TIP]),
                          ("feat/a batch", "feat/a", stacked["c"]))
         self.assertTrue(all(self.on_main(f"{n}.txt") for n in "abc"))
         self.assertEqual(gitx.rev(self.w.source, "refs/heads/feat/b"), heads["b"])   # 束ね役は乗った部署の場所を書かない
@@ -193,7 +193,7 @@ class Bundle(LandCase):
         self.assertEqual(len(landqueue.batches(self.queue)), 1)   # c がまだ受け取っていない
         # c は待ち受けの追いつき（follow_main）で受け取る
         self.leave(tickets["c"])
-        said = wake_hook.adopt_batch({"root": self.w.source, "cwd": self.places["c"]}, {"role": "worker"}, "main")
+        said = wake_handoff.adopt_batch({"root": self.w.source, "cwd": self.places["c"]}, {"role": "worker"}, "main")
         self.assertIsNotNone(said)   # 受け取る物が無ければ None
         self.assertIn(stacked["c"][:7], said)   # 替えた写しの先頭
         self.assertEqual(gitx.rev(self.places["c"], "HEAD"), stacked["c"])
@@ -206,7 +206,7 @@ class Bundle(LandCase):
         code, out = self.land(self.w, self.ports, checker=self.checker(), name="a")
         self.assertEqual(code, 0, out)
         self.assertIn("x.txt", out)   # ぶつかるファイルを名指す
-        self.assertEqual([e[landing.WORKS_LAND_KEY] for _, e in self.gates], ["feat/a"])   # 束の印の無い 1 本のゲートだけ
+        self.assertEqual([e[landgate.WORKS_LAND_KEY] for _, e in self.gates], ["feat/a"])   # 束の印の無い 1 本のゲートだけ
         self.assertFalse(self.on_main("c.txt"))
         self.assertEqual(landqueue.batches(self.queue), [])
 
@@ -216,7 +216,7 @@ class Bundle(LandCase):
         code, out = self.land(self.w, self.ports, checker=self.checker(red=True), name="a")
         self.assertEqual(code, 0, out)
         # 束のゲートが赤なら、束をほどいて束ね役だけを 1 本のゲートで通す
-        self.assertEqual([e[landing.WORKS_LAND_KEY] for _, e in self.gates], ["feat/a batch", "feat/a"])
+        self.assertEqual([e[landgate.WORKS_LAND_KEY] for _, e in self.gates], ["feat/a batch", "feat/a"])
         self.assertTrue(self.on_main("a.txt"))
         self.assertFalse(self.on_main("b.txt"))
         self.assertEqual(landqueue.suspects(self.queue), {"feat/b": heads["b"], "feat/c": heads["c"]})
@@ -247,7 +247,7 @@ class Bundle(LandCase):
         code, out = self.land(self.w, self.ports, checker=self.checker(), name="a")
         self.assertEqual(code, 0, out)
         # 受け取り（ゲートを回さない）でなく、いつもの道で自分のゲートを 1 回回す（b の札は受け取っていないので束に乗らない）
-        self.assertEqual([e[landing.WORKS_LAND_KEY] for _, e in self.gates], ["feat/a batch", "feat/a"])
+        self.assertEqual([e[landgate.WORKS_LAND_KEY] for _, e in self.gates], ["feat/a batch", "feat/a"])
         self.assertTrue(self.on_main("e.txt"))
         self.assertEqual(self.g_base("a"), git("--git-dir", self.w.remote, "rev-parse", "refs/heads/main"))
 
