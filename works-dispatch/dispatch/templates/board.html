@@ -1153,7 +1153,7 @@ function toast(text) {
 const KEY = String((document.querySelector('meta[name="works-dispatch-key"]') || {getAttribute: () => ""}).getAttribute("content") || "");
 const answerButton = (a, q) => (KEY && q && q.id
   ? `<button class="answer" data-answer="${esc(q.id)}" data-ask="${esc(a.id)}" title="この質問に答えを書いて送る">答える</button>` : "");
-let answering = null;   // 開いている小窓: {ask: タスク番号, qid: 質問の番号, note: 足しの番号, noted: 足しが届いたか}
+let answering = null;   // 開いている小窓: {ask: タスク番号, qid: 質問の番号, note: 足しの番号, noted: 足しが届いたか, sending: 送っている間}
 function drawPanelQs() {   // パネルの頭に、そのタスクのまだ閉じていない質問と「答える」を出す
   const ask = panelId && last ? allAsks(last).find(x => x.id === panelId) : null;
   const qs = (ask && ask.questions) || [];
@@ -1184,28 +1184,41 @@ function answerSay(text, bad) {
   $("answer-status").textContent = text;
   $("answer-status").className = bad ? "bad" : "";
 }
-async function post(path, body) {   // 書き込みの道を呼ぶ。2xx でなければ、答えの said を添えて投げる
+async function post(path, body) {   // 書き込みの道を呼ぶ。2xx でなければ、答えの said と状態の番号（status）を添えて投げる
   const r = await fetch(path, {method: "POST", headers: {"Authorization": `Bearer ${KEY}`, "Content-Type": "application/json"},
                                body: JSON.stringify(body)});
   let j = null;
   try { j = await r.json(); } catch (e) { j = null; }
   if (r.ok) return j;
-  if (r.status === 401) throw new Error("鍵が合いません。--board を起動し直した後なら、ページを読み直してください");
-  throw new Error(`${r.status} ${(j && (j.said || j.reason)) || r.statusText}`);
+  const e = new Error(r.status === 401 ? "鍵が合いません。--board を起動し直した後なら、ページを読み直してください"
+                                       : `${r.status} ${(j && (j.said || j.reason)) || r.statusText}`);
+  e.status = r.status;
+  throw e;
+}
+async function sendNote(s, text) {
+  // 足しの番号は送り直しても 1 回だけ入るよう同じにし、字も替えさせない（同じ番号に別の字を送ると 409）。断られた（4xx。サーバーは
+  // その答えを番号に残す）ときだけ、番号を作り直して字を直せるようにする。届いたか分からない失敗（5xx・つながらない）は同じ番号と字で送り直す
+  $("answer-text").readOnly = true;
+  try {
+    await post(`api/v1/tasks/${encodeURIComponent(s.ask)}/notes`, {text: `持ち主の答え（ボードから。質問 ${s.qid}）: ${text}`, id: s.note});
+  } catch (e) {
+    if (e.status >= 400 && e.status < 500) { s.note = noteId(); $("answer-text").readOnly = false; }
+    throw e;
+  }
+  s.noted = true;
 }
 async function sendAnswer(withNote) {   // 送る: 足してから閉じる。答えずに閉じる: 閉じるだけ
   const s = answering;
   const text = $("answer-text").value.trim();
-  if (!s) return;
+  if (!s || s.sending) return;   // 送っている間の Ctrl+Enter と二度押しは受けない
   if (withNote && !text) { answerSay("答えを書いてから送ってください", true); return; }
   const acts = [...document.querySelectorAll(".answer-acts button")];
+  s.sending = true;
   acts.forEach(b => { b.disabled = true; });
   try {
     if (withNote && !s.noted) {
       answerSay("答えをタスクに足しています…");
-      await post(`api/v1/tasks/${encodeURIComponent(s.ask)}/notes`, {text: `持ち主の答え（ボードから。質問 ${s.qid}）: ${text}`, id: s.note});
-      s.noted = true;
-      $("answer-text").readOnly = true;   // 足した字と閉じた理由をそろえる
+      await sendNote(s, text);
     }
     answerSay("質問を閉じています…");
     await post(`api/v1/questions/${encodeURIComponent(s.qid)}/settle`, {why: text || "ボードから答えずに閉じた"});
@@ -1216,6 +1229,7 @@ async function sendAnswer(withNote) {   // 送る: 足してから閉じる。�
     answerSay((s.noted ? "答えはタスクに足しましたが、質問を閉じられませんでした" : "送れませんでした")
               + `（${e.message}）。もう一度押すと、まだの所から送ります`, true);
   } finally {
+    s.sending = false;
     acts.forEach(b => { b.disabled = false; });
   }
 }
