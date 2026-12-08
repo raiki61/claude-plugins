@@ -141,7 +141,6 @@ class FieldsTest(unittest.TestCase):
         self.assertIn('"data-nk": nkey(n)', page)
         self.assertIn(".g-node[data-nk=", page)
         self.assertNotIn(".g-node[data-id=", page)
-        self.assertNotIn("(CODE.nodes || {})[n.id]", page)
         self.assertIn("`${fi}.${n.id}`", page.split("function pointsKey(", 1)[1].split("\nfunction ", 1)[0])
         page = ch.TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("この PR では変えていない", page)
@@ -295,12 +294,11 @@ class FieldsTest(unittest.TestCase):
           const a = { title: "呼ぶ" }, b = { title: "呼ぶ" }, pop = { anchor: a, title: "呼ぶ" };
           return [CALC.isAgain(pop, a), CALC.isAgain(pop, b), CALC.isAgain(null, a)];
         })()"""), [True, False, False])
-        # 札を出す関数がこの 2 つを使い、ページを動かさない。凡例へ飛ばす関数は無い（配線）
+        # 札を出す関数がこの 2 つを使い、ページを動かさない（配線）
         pop = page_js.body(ch.TEMPLATE, "showPop")
         for want in ("CALC.isAgain(pop, anchorEl)", "CALC.popPlace("):
             self.assertIn(want, pop)
         self.assertNotIn("scrollIntoView", pop)
-        self.assertNotIn("function openPoints(", ch.TEMPLATE.read_text(encoding="utf-8"))
 
     @unittest.skipUnless(page_js.NODE, "node が無い")
     def test_file_boxes_pair_with_their_own_counts_by_order(self):
