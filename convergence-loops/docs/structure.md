@@ -68,7 +68,7 @@ comment_ratio.py                 → record_common.py（出力を UTF-8 にす�
 
 ## 分けた経緯（2026-12-08、works-dispatch のタスク a06813）
 
-- `review-record.py` は 1 本で 1235 行あり、表・検査・出力・入口が混ざっていた。直す人は、表の 1 行を足すときも検査の 1 行を直すときも、全体を読んで離れた所を探していた。分け方は「落とす（終了の値 2。`review_checks.py`）か・数える（終了の値 1。`review_report.py`）か・どちらでもない表か（`review_rules.py`）」で、終了の値の契約（上の用語の検証器の項）の線にそろえた——どの部品の誤りがどちらの終了の値に化けるかが、ファイルで分かる
+- `review-record.py` は 1 本で 1235 行あり、表・検査・出力・入口が混ざっていた。直す人は、表の 1 行を足すときも検査の 1 行を直すときも、全体を読んで離れた所を探していた。分け方は「落とす（終了の値 2。`review_checks.py`。後に周をまたぐ突合を `review_across.py` に分けた）か・数える（終了の値 1。`review_report.py`）か・どちらでもない表か（`review_rules.py`）」で、終了の値の契約（上の用語の検証器の項）の線にそろえた——どの部品の誤りがどちらの終了の値に化けるかが、ファイルで分かる
 - 表を 1 か所（`review_rules.py`）に寄せたのは、手順書・docs が「正本は `QUESTION_KINDS`」の形で表を名指すため。名指す先が 1 つのファイルに在れば、読む人は 1 つ開けば足りる
 - ファイルに移すだけでは中の絡みが残るので、60〜150 行あった関数（各検証器の `validate`、review の `validate_questions`・`validate_against`・`blockers`・`history`・`main` など）を、記録のフィールドか出力の 1 まとまりごとの名前の付いた関数に分けた。呼ぶ順は分ける前のまま（どの検査が先に落ちるかで、出る診断が決まるため）
 - 阻害要因を上限つきで出して 1 で終わる処理は、research・doctor（`publish_main`）と firstread に同じ形で在ったので、`record_common.exit_on_blockers` に寄せた
