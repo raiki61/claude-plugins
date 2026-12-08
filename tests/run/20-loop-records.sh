@@ -245,6 +245,7 @@ MUT = {
     # ゲートの省略・飛ばしは research と同じ表の決まり（record_common.check_gates）: 省略は必須でない段だけ、飛ばしは止まった記録の必須のゲートだけ
     "dr-standard-without-coldreader": lambda r: r["gates"].update(
         cold_reader={"status": "not_applicable", "reason": "省いた"}),
+    "dr-heavy-without-rederiver": lambda r: r.update(thickness="heavy"),
     "dr-converged-not-run": lambda r: r["gates"].update(cold_reader=dict(NOT_RUN)),
     "dr-not-run-unrequired": lambda r: (r["gates"].update(rederiver_comparison=dict(NOT_RUN)), r["convergence"].update(STOPPED)),
     "dr-stopped-not-run-ok": lambda r: (r["gates"].update(cartographer_comparison=dict(NOT_RUN)), r["convergence"].update(STOPPED)),
@@ -287,6 +288,7 @@ dr-escalation-stale|申告の腐り
 dr-modcheck-restored-without-note|'note' が無い
 dr-rescan-empty|'coverage' が空か文字列でない
 dr-standard-without-coldreader|standard 段でゲート 'cold_reader' を省略している
+dr-heavy-without-rederiver|heavy 段でゲート 'rederiver_comparison' を省略している
 dr-converged-not-run|outcome=saturated の記録でゲート 'cold_reader' を飛ばしている
 dr-not-run-unrequired|走らせないゲート 'rederiver_comparison' を飛ばしたと名乗っている
 CASES
