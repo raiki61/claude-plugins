@@ -11,11 +11,23 @@
  "attention/scripts/lib/whose_turn_facts.py": {
   "rule3": 1
  },
+ "docs/reform/dispatch-overhead.py": {
+  "rule3": 13
+ },
+ "docs/reform/misread-count.py": {
+  "rule3": 8
+ },
  "gates/hooks/coldread_doc_excerpt.py": {
   "rule3": 1
  },
  "gates/hooks/coldread_verdict.py": {
   "rule3": 2
+ },
+ "multi-account/tests/test_multi_account.py": {
+  "rule3": 1
+ },
+ "rent-or-buy/tests/test_boundary.py": {
+  "rule3": 1
  },
  "tests/catchup-switch-case.py": {
   "rule3": 61
