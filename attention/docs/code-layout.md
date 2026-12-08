@@ -259,7 +259,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ### 複雑さの規則に当たる関数（16 本。2026-12-08、タスク 09ac56）
 
-業務改革の照合（`docs/reform/code-dirt.py`。ruff の C901〔McCabe の複雑さ〕が既定の 10 を超える関数）に当たっていた 22 本のうち、/check-world の外の 16 本を、同じファイルの中で名前の付いた段に分け、10 以下にした。分け方は場合ごとの処理を段の関数にし、場合から値への表にできる物は表にした。どれも前の版と、作った入力（実の差分・手で作った端の例・乱数）で戻り値と例外を比べ、全部同じだった。
+業務改革の照合（`docs/reform/code-dirt.py`。ruff の C901〔McCabe の複雑さ〕が既定の 10 を超える関数）に当たっていた 22 本のうち、/check-world の外の 16 本を、同じファイルの中で名前の付いた段に分け、10 以下にした。分け方は、場合ごとの処理と前後の段（読む・確かめる・組み立てる）を、それぞれ 1 つの役目の関数にした。どれも前の版と、作った入力（実の差分・手で作った端の例・乱数）で戻り値と例外を比べ、全部同じだった。
 
 - /catchup の 6 本: `catchup_diff.parse_diff`・`catchup_fetch.resolve_target`・`catchup_judge.reason_table`・`catchup_switch.switch_branch`・`fileoutline.file_head`・`gitdiff.split_diff`（22838 通り）
 - /my-turn・/milestone-map・/what-am-i-doing の 7 本: `milestone_graph.cycles_of`・`my_turn_prior.prior_reuse`・`my_turn_quotes.why_missing`・`my_turn_quotes.check_rows`・`my-turn-prep.py` の `check_report`・`sync`・`what-am-i-doing.py` の `read`（18421 通り）
