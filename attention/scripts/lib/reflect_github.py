@@ -43,7 +43,7 @@ def gh_env(login):
 
 
 def url_host(url):
-    """remote URL の host（小文字）。host のない URL（手元の path・file://）は空。"""
+    """remote URL の host（小文字）。host のない URL（ローカルの path・file://）は空。"""
     m = (re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/]*@)?([^/:]+)", url)
          or re.match(r"^(?:[^@/:]*@)?([^/:]+):(?!//)", url))
     return m.group(1).lower() if m else ""
@@ -51,7 +51,7 @@ def url_host(url):
 
 def repo_label(top):
     """リポジトリの呼び名。origin の "owner/name"（読み方は lib/gitremote.py の repo_of）か、なければフォルダの名前。
-    origin が手元の path（host のない URL）なら origin のないものと同じに扱う——path の末尾 2 つは owner/name でない"""
+    origin がローカルの path（host のない URL）なら origin のないものと同じに扱う——path の末尾 2 つは owner/name でない"""
     url = gitremote.origin_url(top)
     return (gitremote.repo_of(url) if url_host(url) else None) or os.path.basename(top)
 
@@ -80,7 +80,7 @@ def local_repos(human, background=(), facets=()):
     """privacy の local: 会話の作業フォルダのリポジトリ [(呼び名, origin が github.com か, そこでの会話の文)]。会話の文は
     人の頼み・裏の claude -p の最初の頼み・/insights の会話の要約（facets）——どれも AI に渡るので、非公開のリポジトリ
     なら中の番号も書かせない。裏の claude -p だけが動いたリポジトリも入れる。origin のないリポジトリ（呼び名がフォルダの
-    名前。手元の path の origin も）も入れる——privacy は名前を並べず（docs・notes などの一般の語を書けなくなる）、
+    名前。ローカルの path の origin も）も入れる——privacy は名前を並べず（docs・notes などの一般の語を書けなくなる）、
     非公開として番号だけ集める。
     作業フォルダが消えた会話（main に入れた後に畳んだ worktree など）は、どのリポジトリか分からないので呼び名 "" に
     まとめ、非公開として番号を集める（外すより当て過ぎに倒す）"""

@@ -48,7 +48,7 @@ def ci_summary(red, running, green, unseen=0):
 # PR で作者が返してきた件でも。人が入っている未解決スレッドが有れば、作者を問わず出す。
 # 未解決スレッドごとに、相手の最後の発言の全文と head のその行の前後を出す。AI はこれを地図の
 # file ごとのセクションと同じ「箇所」の形（見出し・誰が何を求めているか・実物の行・直すなら）に並べる。
-# CI は落ちた step のログの末尾、手元のブランチは push していない commit と未コミットのツリー。
+# CI は落ちた step のログの末尾、ローカルのブランチは push していない commit と未コミットのツリー。
 # どれも判断はせず、行は 1 文字も変えない。
 
 THREAD_CONTEXT = 5    # 指摘の行の前後に出す行数
@@ -104,7 +104,7 @@ def split_hunks(lines):
 
 
 def since_differ(owner, name, head):
-    """私の発言以降の変更の diff を取る関数 (path, base, head) → git diff -U0 の全文か None。手元の checkout が
+    """私の発言以降の変更の diff を取る関数 (path, base, head) → git diff -U0 の全文か None。ローカルの checkout が
     このリポジトリのときだけ作る（commit を持っていなければ git が失敗して None）。文脈 0 行で取り、関数の
     範囲は func_span（head の行）で決めて重ねる——-W の関数の境目は git の既定 funcname（行頭が空白でない行）
     で、Python のメソッドは class 全体になる。"""

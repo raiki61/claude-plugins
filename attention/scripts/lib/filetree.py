@@ -138,8 +138,8 @@ def porcelain_records(porcelain):
 
 def status_mark(codes):
     """状態の文字（git status --porcelain の XY か、--name-status の 1 字目）を木の印に。
-    手元の木（entries_from_porcelain）と commit の木（commit_tree）が共用する——片方だけ直すと、同じ変更が
-    手元と commit で別の印に読める。複写（C）は来ない（localgit.run が改名だけを探す既定に固定する）。"""
+    ローカルの木（entries_from_porcelain）と commit の木（commit_tree）が共用する——片方だけ直すと、同じ変更が
+    ローカルと commit で別の印に読める。複写（C）は来ない（localgit.run が改名だけを探す既定に固定する）。"""
     if "?" in codes or "A" in codes:
         return "+"
     if "D" in codes:
@@ -168,7 +168,7 @@ def entries_from_records(records, numstat=None):
 
 
 def change_note(mark, a, d, whole_dir=False, old=None):
-    """木の行の右に出す ±行数（と改名の旧名）。手元の未コミットと commit の両方が使う。"""
+    """木の行の右に出す ±行数（と改名の旧名）。ローカルの未コミットと commit の両方が使う。"""
     if mark == "+" and a is None:
         note = "新規（階層ごと。中は git status -uall で）" if whole_dir else "新規"
     elif a is None:

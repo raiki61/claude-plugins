@@ -60,7 +60,7 @@ expect_output 0 "コメントの古い方 139 件（140 件中、新しい 1 件
 expect_output 0 "（本文なし）" \
     "catchup: 引用だけの本文を発言の中身として扱わない" "$PY_BIN" "$CU_CASE" quote-only
 expect_output 0 "その後に起きたこと — 0 件" \
-    "catchup: login に結び付いていない commit を、手元の git config の user.email と照合して自分の push にする" \
+    "catchup: login に結び付いていない commit を、ローカルの git config の user.email と照合して自分の push にする" \
     "$PY_BIN" "$CU_CASE" push-alias
 expect_output 0 "me-git が push" \
     "catchup: メールが一致しなければ、結び付いていない commit は名前のまま他人として出す（名前では照合しない）" \
@@ -166,7 +166,7 @@ expect_output 0 "MAP_JUMPS_OK" \
     "$PY_BIN" "$CU_CASE" map-jumps
 
 expect_output 0 "OK" \
-    "catchup: ブランチ名で呼ぶと移る（手元のブランチ／origin にだけ有るブランチは作って／既に居る／未コミットで移らない）。移ったブランチでは既定ブランチより先の commit の変更が木と枠で出て、main では出ない" \
+    "catchup: ブランチ名で呼ぶと移る（ローカルのブランチ／origin にだけ有るブランチは作って／既に居る／未コミットで移らない）。移ったブランチでは既定ブランチより先の commit の変更が木と枠で出て、main では出ない" \
     "$PY_BIN" "$ROOT/tests/catchup-switch-case.py" branch-name
 
 expect_output 0 "SINCE_BIG_OK" \
@@ -225,7 +225,7 @@ expect_output 0 "OWED_THREAD_STAYS_IN_ASK_OK" \
     "$PY_BIN" "$CU_CASE" owed-thread-stays-in-ask
 
 expect_output 0 "BRANCH_WIRING_OK" \
-    "catchup: ブランチ名で呼んだ回の配線——origin にだけ在る PR の無いブランチは origin/<名前> の tip を commit として出し、引けなければ理由で止まる。移れた先に PR が無ければ移った行を出し「移らない」と言わない（HTML の手元のセクションにも残す）" \
+    "catchup: ブランチ名で呼んだ回の配線——origin にだけ在る PR の無いブランチは origin/<名前> の tip を commit として出し、引けなければ理由で止まる。移れた先に PR が無ければ移った行を出し「移らない」と言わない（HTML のローカルのセクションにも残す）" \
     "$PY_BIN" "$CU_CASE" branch-wiring
 
 expect_output 0 "WIRING_OK" \
@@ -241,7 +241,7 @@ expect_output 0 "RANGE_OK" \
     "$PY_BIN" "$CU_CASE" range
 
 expect_output 0 "NO_TARGET_OK" \
-    "catchup: PR も番号も無いブランチ（main 等）でも止まらず、GitHub に聞かずに手元のブランチと未コミットの中身（枠と飛び先）を出す" \
+    "catchup: PR も番号も無いブランチ（main 等）でも止まらず、GitHub に聞かずにローカルのブランチと未コミットの中身（枠と飛び先）を出す" \
     "$PY_BIN" "$CU_CASE" no-target
 # stdio の UTF-8 固定を OS 非依存で検査する(reconfigure が消えると cp1252 強制下で
 # UnicodeEncodeError になり、日本語の報告そのものが出せない＝ツールが丸ごと使えなくなる。
@@ -267,7 +267,7 @@ CS_CASE="$ROOT/tests/catchup-switch-case.py"
 expect_output 0 "--switch" "catchup: --switch の口がある（コマンドの本文が番号か URL の呼び方に付ける）" \
     "$PY_BIN" "$ROOT/attention/scripts/catchup.py" --help
 expect_output 0 "ISSUE_OK" \
-    "catchup --switch: issue の移る先は名前に番号を持つ手元のブランチが 1 本のときだけ（純関数。0 本・2 本以上は候補名）" \
+    "catchup --switch: issue の移る先は名前に番号を持つローカルのブランチが 1 本のときだけ（純関数。0 本・2 本以上は候補名）" \
     "$PY_BIN" "$CU_CASE" issue-branch
 expect_output 0 "LINE_OK" "catchup --switch: 結果の行は見出しの URL の直下（コマンドの本文が位置に依存する）。無ければ足さない" \
     "$PY_BIN" "$CU_CASE" branch-line
@@ -277,18 +277,18 @@ moved|きれいな木なら移り、元のブランチ名を行に残す
 dirty|追跡ファイルの未コミット（git は持ち越せる）があれば移らず、変更もそのまま
 untracked|未追跡だけなら移り、持ち越した数を行に書く
 ignored|ignored の file を対象のブランチが追跡していれば上書きせず止まる（--no-overwrite-ignore）
-already|既に居れば移らず、居る扱い（手元のセクションが付く）
+already|既に居れば移らず、居る扱い（ローカルのセクションが付く）
 worktree|別の worktree に checkout 済みのブランチには移らず、機械の言葉でその旨
-remote-only|origin にだけあるブランチは、その 1 本を fetch して作って移る（手元の古い追跡 ref からは作らない。追跡先は origin/<ブランチ>）
-remote-dirty|手元に無いブランチでも guard が先——未コミットがあれば fetch もせず止まり、一手は git switch でなく「もう一度 /catchup」、行に今どこに居るかが添う
+remote-only|origin にだけあるブランチは、その 1 本を fetch して作って移る（ローカルの古い追跡 ref からは作らない。追跡先は origin/<ブランチ>）
+remote-dirty|ローカルに無いブランチでも guard が先——未コミットがあれば fetch もせず止まり、一手は git switch でなく「もう一度 /catchup」、行に今どこに居るかが添う
 remote-ignored|origin から作るときも ignored の file を上書きせず、拒まれたらブランチを作らない
-none|手元にも origin にも無ければ作らずそう言う（merge 済みなら削除済みと取り方、届かなければ git の言い分、応答が無ければ timeout）
-fork-remote|fork の PR のブランチが手元に無ければ origin の refs/pull/N/head から作って移り、追跡先は gh pr checkout と同じ
+none|ローカルにも origin にも無ければ作らずそう言う（merge 済みなら削除済みと取り方、届かなければ git の言い分、応答が無ければ timeout）
+fork-remote|fork の PR のブランチがローカルに無ければ origin の refs/pull/N/head から作って移り、追跡先は gh pr checkout と同じ
 origin-mismatch|origin が別のリポジトリ・origin 無しなら移らない（その行にも今どこに居るかが付く）
 no-git|git の checkout でない場所では移らない（落ちない）
 status-none|guard の git status が読めなければ（None）止める。空と同じにしない（純関数）
-fork|fork の PR は名前だけでは移らず、手元のブランチが head の commit を含むときだけ移る（手元が古い・無関係なら移らない）
-fork-main|head が main の fork PR で手元の main に移らず、<owner>/main を無ければ refs/pull/N/head から作り、あればそれに移る。消えた fork は名前だけでは移らない
+fork|fork の PR は名前だけでは移らず、ローカルのブランチが head の commit を含むときだけ移る（ローカルが古い・無関係なら移らない）
+fork-main|head が main の fork PR でローカルの main に移らず、<owner>/main を無ければ refs/pull/N/head から作り、あればそれに移る。消えた fork は名前だけでは移らない
 triangular|origin が自分の fork（三角 workflow）なら、その fork からの PR は名前一致で移る
 merge|解決済みの merge（MERGE_HEAD あり）は「途中」と言って移らない（stash は MERGE_HEAD を消す）
 hook|post-checkout hook が非 0 でも HEAD は移っているので移った扱い（終了コードで判定しない）
@@ -297,8 +297,8 @@ tag-shadow|同名のタグがあってもブランチを見失わない
 dash-name|- で始まるブランチ名をオプションと取り違えない
 detached|detached から移れ、置き去りの commit の警告を行に添える
 rebase|衝突した rebase の途中なら「途中」と言って移らない（commit か stash とは言わない）
-issue|issue は名前に番号を持つ手元のブランチが 1 本のときだけ移る（0 本・2 本以上は候補名）
-behind|手元のセクションで、PR の head より後ろなら数え、head を持っていなければそう言う
+issue|issue は名前に番号を持つローカルのブランチが 1 本のときだけ移る（0 本・2 本以上は候補名）
+behind|ローカルのセクションで、PR の head より後ろなら数え、head を持っていなければそう言う
 SWITCH
 )
 while IFS='|' read -r cs_case cs_desc; do
@@ -423,7 +423,7 @@ expect_output 0 "STOPS_OK" \
     "my-turn-prep: head の不一致・gh の失敗・fetch の失敗・共通の祖先なし・空の範囲で、それぞれの理由で止まる" \
     "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" stops
 expect_output 0 "SYNC_OK" \
-    "my-turn-prep: --sync は PR のブランチに居て遅れているだけなら PR の先頭まで fast-forward し、別のブランチ・detached・未コミット・先に進んだ・分かれた手元は動かさずに止まる" \
+    "my-turn-prep: --sync は PR のブランチに居て遅れているだけなら PR の先頭まで fast-forward し、別のブランチ・detached・未コミット・先に進んだ・分かれたローカルは動かさずに止まる" \
     "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" sync
 expect_output 0 "REWRITTEN_BASE_OK" \
     "my-turn-prep: 取り込み先が書き換わった PR は、取り込み先の前の版の先頭（間に main の merge が在れば、前の版の先頭に同じ物を merge した commit）から範囲を取って訳を出し、PR 自身の commit が混ざれば merge-base のままにして訳を出す" \

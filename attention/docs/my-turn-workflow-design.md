@@ -704,13 +704,13 @@ run は 1 回で、2 本の差分を両方使う。
 ## 5. 差分の前処理（my-turn-prep.py）
 
 決めること: エージェントを立てる前に、読む物を機械が揃える。
-`my-turn-prep.py <PR番号> [--prior <記録>] [--headless]` が、手元の git から次を作り、path と値を JSON で出す。
+`my-turn-prep.py <PR番号> [--prior <記録>] [--headless]` が、ローカルの git から次を作り、path と値を JSON で出す。
 同じ script は、ほかに 2 つの使い方を持つ（下の「引用の照合」と「記録を書く」）。`<PR番号>`・`--quotes`・`--save-record` は、どれか 1 つだけを付ける。
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"darkMode":true,"background":"#1e1e1e","fontSize":"15px","primaryColor":"#264f78","primaryTextColor":"#ffffff","primaryBorderColor":"#75beff","secondaryColor":"#3a3d41","tertiaryColor":"#2d2d30","lineColor":"#75beff","textColor":"#f0f0f0","titleColor":"#ffffff","clusterBkg":"#252526","clusterBorder":"#c8c8c8","edgeLabelBackground":"#3c3c3c","nodeTextColor":"#ffffff","actorBkg":"#264f78","actorBorder":"#75beff","actorTextColor":"#ffffff","actorLineColor":"#c8c8c8","signalColor":"#75beff","signalTextColor":"#f0f0f0","noteBkgColor":"#5c4b00","noteTextColor":"#ffffff","noteBorderColor":"#d7ba7d","labelBoxBkgColor":"#264f78","labelTextColor":"#ffffff","loopTextColor":"#f0f0f0","sequenceNumberColor":"#ffffff"}}}%%
 flowchart LR
-  git[("手元の git")] --> prep["my-turn-prep.py"]
+  git[("ローカルの git")] --> prep["my-turn-prep.py"]
   prior[("前の回の記録")] -.->|2 回目から| prep
   prep --> d1["base7..head7.diff<br/>commit の一覧・--stat・-U10"]
   prep --> d2["前の head..今の head の diff<br/>足した行が前と同じなら作らない"]
@@ -727,7 +727,7 @@ flowchart LR
   - 次のどれかなら止まる。止まったら、会話が理由を持ち主に言って終わる（Workflow は立てない）。
     - merge-base が無い
     - 範囲の commit が 0 個
-    - 手元の head が PR の head（`gh pr view --json headRefOid`）と違う
+    - ローカルの head が PR の head（`gh pr view --json headRefOid`）と違う
     - `git fetch` が失敗した
   - `HEAD~1` のような数え方は使わない。
     - superpowers（Claude Code の公開のスキル集。https://github.com/obra/superpowers ）も、それをすると黙って commit を落とすと書く。
@@ -752,7 +752,7 @@ flowchart LR
     - 前の回の記録に欠け（結果を返さなかったエージェント）が無い。
   - **`unchanged` のとき**: 会話は Workflow を立てずに、前の回の記録から報告と下書き（手順 16〜19）を書き、変わっていないことを報告の頭に言う。
     - 前の回の後に来た指摘（前の回の記録の `priorFindings` に無い物）が在れば、近道を取らずに Workflow を回す。
-  - **前の回の head が手元に無いとき**（force-push の後で消えたなど）: 2 本目を作らず、前の回が無いものとして全部を回す。
+  - **前の回の head がローカルに無いとき**（force-push の後で消えたなど）: 2 本目を作らず、前の回が無いものとして全部を回す。
     - prep は `priorHeadMissing` を返すが、今のコマンドは報告に書いていない。
 - **決まりの文書を base から集める**: 次の path を、base の commit の版で出す（`git show <base>:<path>` で読む）。
   - リポジトリのルートの CLAUDE.md
@@ -980,9 +980,9 @@ flowchart TB
 
 **直す手順の文**
 
-- **手順 2**: PR の head が手元の HEAD と違えば、`my-turn-prep.py --sync <番号>`（下ごしらえの台本 prep の、手元を PR の先頭に追いつかせる口）を打つ。手順 6 の下ごしらえ（prep の本体）も、head が手元と違えば止まる。手順 2 の `--sync` が止まったのに先へ進んだときの歯止めで、追いつけた後はここで止まらない。
-  - PR のブランチに居て遅れているだけ（追跡ファイルに未コミットの変更が無く、手元の先頭が PR の先頭の祖先）なら、機械が PR の先頭まで fast-forward して続ける（2026-11-23。前は遅れているだけでも `/catchup <番号>` を案内して止まり、持ち主に「普通に更新でいいはず」と言われた。タスク 1cdca2）。
-  - 別のブランチ・detached なら、`/catchup <番号>`（attention のコマンド。PR のブランチの作業ツリーへ移る）で移ってから呼び直すよう言って止まる。未コミットの変更が在る・手元が先に進んでいる・分かれているときも、手元を動かさずに訳を言って止まる。
+- **手順 2**: PR の head がローカルの HEAD と違えば、`my-turn-prep.py --sync <番号>`（下ごしらえの台本 prep の、ローカルを PR の先頭に追いつかせる口）を打つ。手順 6 の下ごしらえ（prep の本体）も、head がローカルと違えば止まる。手順 2 の `--sync` が止まったのに先へ進んだときの歯止めで、追いつけた後はここで止まらない。
+  - PR のブランチに居て遅れているだけ（追跡ファイルに未コミットの変更が無く、ローカルの先頭が PR の先頭の祖先）なら、機械が PR の先頭まで fast-forward して続ける（2026-11-23。前は遅れているだけでも `/catchup <番号>` を案内して止まり、持ち主に「普通に更新でいいはず」と言われた。タスク 1cdca2）。
+  - 別のブランチ・detached なら、`/catchup <番号>`（attention のコマンド。PR のブランチの作業ツリーへ移る）で移ってから呼び直すよう言って止まる。未コミットの変更が在る・ローカルのブランチが先に進んでいる・分かれているときも、ローカルのブランチを動かさずに訳を言って止まる。
   - 既定の形で環境変数 `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` が置かれていれば、反証を書いた段と別のモデルにできないので、訳を言って止まる（prep が機械で止める。セクション 5・9）。
   - ヘッドレスの形では、子の環境に持ち込まないので止まらない。
 - **手順 4**:
@@ -1356,7 +1356,7 @@ return buildRecord(A, structure, compare, smells, seen, fixes, verdicts, ledger.
 
 - **実際に走らせた回**: 2026-11-17 に既定の形で 6 回、ヘッドレスの形で 1 回（結果はセクション 14）。
   - 以下は承認の時の計画で、この 1 対の形にはなっていない。
-- **回し方の計画**: エージェントの答えの中身は手元の試験では見られないので、実装の後に 1 対だけ回す。
+- **回し方の計画**: エージェントの答えの中身はローカルの試験では見られないので、実装の後に 1 対だけ回す。
   - 直した版はヘッドレスの形で回し、セクション 2 の 5 つの確かめもその回で見る（回数は増やさない）。
   - 試しの会話の中で、ヘッドレスの会話がもう 1 段起動する。
     - ヘッドレスの会話の出力の JSON を、試しの一時の作業ツリーに書かせて採点の入力にする。
@@ -1403,7 +1403,7 @@ return buildRecord(A, structure, compare, smells, seen, fixes, verdicts, ledger.
   - 属性は `git config --worktree --remove-section company` で消す。works-dispatch のフックが、試しの会話を本物の部署として動かさないため。
   - plugin eval の、1 つの頼みを 3 回ずつ回す既定は採らない（このリポジトリは 1 対まで）。
   - plugin eval のツールそのものも使わない。
-    - 動かす会話には、手元の設定も環境変数もほとんど届かない（同じ文書「Most of your shell environment is withheld too」）。
+    - 動かす会話には、ローカルの設定も環境変数もほとんど届かない（同じ文書「Most of your shell environment is withheld too」）。
     - /my-turn が `gh` で本物の PR を読めるか分からないため。
 
 **使った回の記録で見る物**

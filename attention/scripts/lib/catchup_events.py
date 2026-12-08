@@ -73,7 +73,7 @@ def collect_events(node, me, my_email=""):
     """全部の発言・push・受け渡しを 1 本の時系列にする。基準探しも表示もこれを使う。
 
     戻り値は (出来事, 参照, 結び付きなし)。参照（他の PR / issue がこの番号を書いた）は出来事に
-    混ぜない——この件の状態を変えないのに表示枠を食う。my_email は手元の git config の
+    混ぜない——この件の状態を変えないのに表示枠を食う。my_email はローカルの git config の
     user.email（小文字）で、login に結び付いていない commit をこれで自分のものと見分ける。
     結び付きなしは、それでも誰のものか決められなかった commit の author 名（申告用）。"""
     tl = _Timeline()

@@ -109,7 +109,7 @@ LEGACY_QUERY = query(turn.LEGACY_ASSIGNEES)
 
 
 def local_email():
-    """手元の git config の user.email（小文字）。GitHub の login に結び付いていない commit を
+    """ローカルの git config の user.email（小文字）。GitHub の login に結び付いていない commit を
     自分のものと見分けるのに使う。git がない・未設定・応答がないなら空文字で、その場合は照合しない
     （本体の報告は成り立つ）。待つ秒は lib/localgit.py の run の既定、gh の秒は lib/ghcli.py。"""
     return (localgit.git("config", "--get", "user.email") or "").strip().lower()
@@ -132,7 +132,7 @@ def branch_number(branch):
 def current_pr_url():
     """今のブランチの PR の URL。なければ ""。gh がない・未認証・失敗は止まる——「PR がない」に潰すと、
     認証切れのときに「今のブランチに PR はない」と断定した報告が出る（突合で実測）。GitHub の remote が
-    ないリポジトリだけは PR が有り得ないので「ない」と同じに扱う（手元だけの repo でも this が使える）。"""
+    ないリポジトリだけは PR が有り得ないので「ない」と同じに扱う（ローカルだけの repo でも this が使える）。"""
     exe = shutil.which("gh")
     if not exe:
         sys.exit("gh が見つからない（PATH に通す）")
@@ -154,7 +154,7 @@ RANGE_RE = re.compile(r"^(?P<a>\S+?)(?P<sep>\.\.\.?)(?P<b>\S+)$")
 
 
 def resolve_range(token, cwd=None):
-    """`A..B` / `A...B` の両端が手元の commit に解ければ "oidA..oidB"（`...` は merge-base から）。違えば None。
+    """`A..B` / `A...B` の両端がローカルの commit に解ければ "oidA..oidB"（`...` は merge-base から）。違えば None。
     会話の話題がこのセッションの commit 数件に結び付いているとき（「今の修正」）、AI が
     `<一番古い sha>^..<一番新しい sha>` で呼ぶ口。"""
     m = RANGE_RE.match(token)
@@ -174,7 +174,7 @@ def resolve_target(token, repo_opt):
     """番号・URL・this から (owner, name, number, 今のブランチとの関係) を決める。関係は None
     （番号や URL で呼んだ）／"pr"（今のブランチの PR）／"branch"（PR がなく、ブランチ名の番号を
     issue と見た。chore/1513-fold-remainders → #1513）／"none"（PR も番号もない。GitHub 側の入力データは
-    なく、手元のブランチだけを出す——止めると、main で書きかけの人に何も返らない）。URL なら -R は要らない。"""
+    なく、ローカルのブランチだけを出す——止めると、main で書きかけの人に何も返らない）。URL なら -R は要らない。"""
     m = URL_RE.match(token)
     if m:
         return m.group(1), m.group(2), int(m.group(3)), None
@@ -198,7 +198,7 @@ def resolve_target(token, repo_opt):
         sys.exit(f"範囲 {token} の両端がローカルの commit に解けない（A..B の A と B は sha・HEAD~n・タグ・ブランチ名）")
     if not digits and localgit.branch_exists(token):
         return None, None, token, "branchname"
-    # 数字だけの語は番号が先。ただし 7 桁以上（PR / issue の番号はそこまで行かない）で手元の commit に
+    # 数字だけの語は番号が先。ただし 7 桁以上（PR / issue の番号はそこまで行かない）でローカルの commit に
     # 解けるなら短縮 sha（git log --oneline の 7 桁は 3 本に 1 本ほどが全数字。実測 113 本中 6 本）
     if not digits or (len(token) >= 7 and not token.startswith("#")):
         oid = localgit.commit_oid(token)
@@ -237,7 +237,7 @@ def fetch(owner, name, num):
 
 
 def local_range(owner, name, *oids):
-    """手元がこのリポジトリの checkout で、oids の commit を全部持っていればそのルート。なければ None。
+    """ローカルがこのリポジトリの checkout で、oids の commit を全部持っていればそのルート。なければ None。
     関数まるごとの diff（pr_function_diff）と痕跡以降の file（since_files_git）が同じ門を通る。"""
     top = local_checkout(owner, name)
     return top if top and all(localgit.has_commit(o, top) for o in oids) else None
@@ -255,7 +255,7 @@ def gh_try(*args):
 
 @functools.lru_cache(maxsize=None)
 def local_checkout(owner, name):
-    """手元（cwd）がこのリポジトリの checkout ならそのルート、違えば None。地図・指摘・手元のセクションがそれぞれ聞くので
+    """ローカル（cwd）がこのリポジトリの checkout ならそのルート、違えば None。地図・指摘・ローカルのセクションがそれぞれ聞くので
     覚えておく（同じ rev-parse と remote get-url を 1 回の実行で 4〜5 回 spawn していた）。ルートと origin は
     git switch でブランチを切り替えても変わらない。"""
     top = localgit.repo_top()
@@ -264,7 +264,7 @@ def local_checkout(owner, name):
 
 @functools.lru_cache(maxsize=None)
 def gh_pr_diff(owner, name, num):
-    """gh pr diff（文脈 3 行）。地図（手元に commit がないとき）と HTML の差分が同じ 1 回を使う。"""
+    """gh pr diff（文脈 3 行）。地図（ローカルに commit がないとき）と HTML の差分が同じ 1 回を使う。"""
     return gh_try("pr", "diff", str(num), "-R", f"{owner}/{name}")
 
 
@@ -274,9 +274,9 @@ def head_oid(node):
 
 
 def head_reader(owner, name, oid):
-    """PR の head にあるファイルの行を返す関数を作る。手元の checkout が同じリポジトリで、その
+    """PR の head にあるファイルの行を返す関数を作る。ローカルの checkout が同じリポジトリで、その
     commit を持っていれば `git show <oid>:<path>` で（working tree は読まない——未コミットの編集が
-    「head の行」に混ざる。実測: 手元で短くした file の窓が空で出た）、なければ GitHub から取る
+    「head の行」に混ざる。実測: ローカルで短くした file の窓が空で出た）、なければ GitHub から取る
     （取れなければ None）。同じ path は 1 回だけ読む。"""
     top = local_checkout(owner, name)
     local = bool(top and oid)
@@ -310,7 +310,7 @@ def default_branch(node):
 
 
 def local_slug(cwd=None):
-    """手元の git の対象（commit・範囲・手元のブランチ）の置き場の名前と owner/repo。origin がなければルートの名前。"""
+    """ローカルの git の対象（commit・範囲・ローカルのブランチ）の置き場の名前と owner/repo。origin がなければルートの名前。"""
     top = localgit.repo_top(cwd)
     repo = gitremote.repo_of(gitremote.origin_url(top)) if top else None
     if repo:
@@ -326,7 +326,7 @@ def plain_diff(rev, cwd=None, paths=(), opts=()):
 
 
 def local_head(kind, ref, title, author="", notes=()):
-    """手元の git の対象（commit・範囲・手元のブランチ）の見出し。GitHub の札（状態・ターン・規模）は空。"""
+    """ローカルの git の対象（commit・範囲・ローカルのブランチ）の見出し。GitHub の札（状態・ターン・規模）は空。"""
     return {"kind": kind, "ref": ref, "title": title, "url": "", "state": "", "draft": False,
             "author": author, "role": "", "turn": {"kind": "none", "label": "", "reasons": [], "detail": ""},
             "files": None, "additions": None, "deletions": None, "notes": [*notes, "GitHub 側は見ていない"]}

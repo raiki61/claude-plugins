@@ -338,7 +338,7 @@ const CALC = {
   // カード・枠・列の大きさ（px）。カードの大きさを決め打ちにして、字を測らずに置く
   const CW = 280, CH = 74, G = 12, PAD = 14, HEAD = 104, SHUT_W = 320, COLGAP = 96, FGAP = 32, TOP = 22, LEFT = 32, BOTTOM = 60;
   const $ = id => document.getElementById(id);
-  // 期間: 日付は YYYY-MM-DD の文字（Python が手元の時刻の日付に直して渡す）。文字のまま比べる
+  // 期間: 日付は YYYY-MM-DD の文字（Python がローカルの時刻の日付に直して渡す）。文字のまま比べる
   const dayAdd = (d, n) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
   const TODAY = D.today.day || new Date().toISOString().slice(0, 10);
   const md = d => d.slice(0, 4) === TODAY.slice(0, 4) ? d.slice(5) : d;

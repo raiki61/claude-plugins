@@ -155,7 +155,7 @@ _UNLINKED_PUSH = pr(
 
 @case("push-alias")
 def _push_alias():
-    """login に結び付いていない commit でも、手元の git config の user.email と一致すれば自分の push。"""
+    """login に結び付いていない commit でも、ローカルの git config の user.email と一致すれば自分の push。"""
     return render(_UNLINKED_PUSH, my_email="me@example.invalid")
 
 

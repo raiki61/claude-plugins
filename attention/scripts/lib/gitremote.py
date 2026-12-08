@@ -1,6 +1,6 @@
 """origin の remote URL を読む。末尾の owner/name を取り出し、当のリポジトリか比べ、fork の URL に差し替える。
 
-/catchup（手元の checkout が PR のリポジトリか・--switch の fork の取り込み先）と /reflect（リポジトリの呼び名）が使う。"""
+/catchup（ローカルの checkout が PR のリポジトリか・--switch の fork の取り込み先）と /reflect（リポジトリの呼び名）が使う。"""
 
 import re
 
@@ -15,7 +15,7 @@ def origin_url(top):
 # remote URL の末尾「<区切り><owner>/<name>[.git]」。読む（origin_is）のと差し替える（swap_repo）のとで
 # 同じ形を 2 度書かないための 1 本——ssh の : ・.git・末尾 / の扱いが、片方だけ直る余地をなくす。
 # **区切りに `\` も数える。** Windows の checkout では remote が `C:\...\o\r.git` の形で来るので、
-# `/` 固定だと末尾が取れず、origin が当のリポジトリでも「手元の origin が o/r でない」と読んで
+# `/` 固定だと末尾が取れず、origin が当のリポジトリでも「ローカルの origin が o/r でない」と読んで
 # --switch が何もしない（実測 2026-09-16: windows-latest だけで catchup --switch の 6 件が赤かった）。
 # owner と name の間の区切りは group に取り、swap_repo が同じ字で書き戻す（`\` の path に `/` を混ぜない）
 REPO_TAIL = re.compile(r"([:/\\])([^/\\:]+)([/\\])([^/\\]+?)(\.git)?[/\\]?$")
@@ -42,5 +42,5 @@ def swap_repo(url, repo):
 
 
 def origin_matches(top, owner, name):
-    """手元の checkout の origin が owner/name か。"""
+    """ローカルの checkout の origin が owner/name か。"""
     return origin_is(origin_url(top), owner, name)

@@ -4,7 +4,7 @@ git も GitHub も呼ばない。本文を受け取って分けるだけ。/catc
 変更の枠（changeframe）が共用する。
 
 〈path〉GitHub のサーバ側 diff は日本語名を "\\346…" の引用形で出す。戻さないと GraphQL の path と
-突き合わせられず、その file の中身が黙って落ちる（実測）。-z のない diff の本文は、手元では core.quotePath=false を付けて
+突き合わせられず、その file の中身が黙って落ちる（実測）。-z のない diff の本文は、ローカルでは core.quotePath=false を付けて
 読む（localgit）。"""
 
 import re

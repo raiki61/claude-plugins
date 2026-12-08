@@ -51,7 +51,7 @@ DAY = dt.date(2026, 10, 15)
 
 
 def at(hour, minute=0, day=DAY):
-    """手元の時刻帯のその時刻を、記録と同じ UTC の Z 形式で。"""
+    """ローカルの時刻帯のその時刻を、記録と同じ UTC の Z 形式で。"""
     t = dt.datetime.combine(day, dt.time(hour, minute)).astimezone()
     return t.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
@@ -362,8 +362,8 @@ class Privacy(unittest.TestCase):
 
     def test_background_only_repos_are_checked_and_folder_names_are_not(self):
         # 裏の claude -p だけが動いたリポジトリも作業フォルダが AI に渡るので見る。origin の無いリポジトリは、フォルダの
-        # 名前（docs など一般の語）を非公開の名前にしないが、会話に出た番号は集める（手元から clone した非公開の
-        # リポジトリも origin が手元の path で、呼び名はフォルダの名前になる）
+        # 名前（docs など一般の語）を非公開の名前にしないが、会話に出た番号は集める（ローカルから clone した非公開の
+        # リポジトリも origin がローカルの path で、呼び名はフォルダの名前になる）
         with tempfile.TemporaryDirectory() as tmp:
             bg, docs = os.path.join(tmp, "bg"), os.path.join(tmp, "docs")
             for top in (bg, docs):
@@ -409,7 +409,7 @@ class Privacy(unittest.TestCase):
             self.assertEqual((priv["repos"], priv["numbers"]), (["corp/oms"], [812, 813]))
 
     def test_folder_names_and_local_path_origins_are_not_private_names(self):
-        # origin の無いリポジトリの commit は呼び名がフォルダの名前（docs）。名前は並べず、番号は集める。origin が手元の
+        # origin の無いリポジトリの commit は呼び名がフォルダの名前（docs）。名前は並べず、番号は集める。origin がローカルの
         # path のリポジトリも、path の末尾 2 つを owner/name と読まない
         rows = [{"repo": "docs", "commits": [{"subject": "memo (#31)"}]}]
         asked = []

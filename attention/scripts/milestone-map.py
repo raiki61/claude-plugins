@@ -53,7 +53,7 @@ open の PR、閉じた issue は閉じた PR（GitHub の最後の ClosedEvent 
 （createdAt）を数え、日ごとの棒と、残りの数の線で描く。残りの数は「今そのマイルストーンにある issue のうち、その日に
 作られていて、まだ閉じていなかったもの」の数（マイルストーンを移した・外した日は GitHub の timeline を読まないと分からない
 ので数えない）。期間の中で閉じた issue は、枠の中に薄いカードで残し、期間の中で作られた open の issue には「New」を付ける。
-日付は手元の時刻の日付で切る。
+日付はローカルの時刻の日付で切る。
 
 〈クリティカルパス〉線をつないだ鎖のうち、issue の件数がいちばん多い鎖。issue ごとの所要日数は GitHub にないので、
 日数でなく件数で測る。線が 1 本もなければない（ページには何も出さない）。輪の中の線は鎖から外し、ページに輪を 1 行出す。
@@ -231,7 +231,7 @@ def due_date(m):
 
 
 def local_day(ts):
-    """GitHub の時刻（UTC の ISO 8601）を、手元の時刻の日付 YYYY-MM-DD にする。期間を手元の日付で切るため。"""
+    """GitHub の時刻（UTC の ISO 8601）を、ローカルの時刻の日付 YYYY-MM-DD にする。期間をローカルの日付で切るため。"""
     return dt.datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone().date().isoformat() if ts else None
 
 

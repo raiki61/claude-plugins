@@ -493,7 +493,7 @@ class SettingsTest(unittest.TestCase):
         self.assertIn("見本: VS Code のウィンドウ 1 個で、フォーカスを取らずに開いた", text)
 
     def test_machine_without_remote_server_gets_reason_and_nothing_written(self):
-        # 手元の VS Code の端末から打たれた形: code も生きた窓も有るが、Remote-SSH の置き場が無い
+        # ローカルの VS Code の端末から打たれた形: code も生きた窓も有るが、Remote-SSH の置き場が無い
         home = pathlib.Path(self.tmp.name)
         (home / "vscode-ipc-1.sock").write_text("")
         calls = []

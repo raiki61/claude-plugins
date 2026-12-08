@@ -75,7 +75,7 @@ depends_on = []
 path = "transcript"
 depends_on = []
 
-# 手元の git（localgit）は、外のコマンドを走らせる下回り（extcmd）の上に在る。
+# ローカルの git（localgit）は、外のコマンドを走らせる下回り（extcmd）の上に在る。
 [[modules]]
 path = "localgit"
 depends_on = ["extcmd"]
@@ -98,8 +98,8 @@ path = "my_turn_record"
 depends_on = ["atomic"]
 
 # 変更の地図の部品（/catchup・/what-am-i-doing・/reflect が共用。2026-12-08、タスク 70d84c で changemap から役目ごとに分けた）。
-# 下から: 物差し（eawidth）・拡張子の表（filelang）・diff の本文の読み（gitdiff）・手元の git（localgit）は上の下の層 →
-# remote URL（gitremote）・新しいファイルの頭と骨組み（fileoutline）・木（filetree）・枠（changeframe）→ 手元の git の答えで繋ぐ changemap。
+# 下から: 物差し（eawidth）・拡張子の表（filelang）・diff の本文の読み（gitdiff）・ローカルの git（localgit）は上の下の層 →
+# remote URL（gitremote）・新しいファイルの頭と骨組み（fileoutline）・木（filetree）・枠（changeframe）→ ローカルの git の答えで繋ぐ changemap。
 [[modules]]
 path = "gitremote"
 depends_on = ["localgit"]

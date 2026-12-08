@@ -1,4 +1,4 @@
-"""/catchup の HTML の入力データ（--out のときに書き、--render が描く）を組む。PR・commit・範囲・手元のブランチごとの page_*。
+"""/catchup の HTML の入力データ（--out のときに書き、--render が描く）を組む。PR・commit・範囲・ローカルのブランチごとの page_*。
 
 入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
 モジュール名を付けて呼ぶ（試験が置き場のモジュールの属性を差し替えると、どこからの呼び出しにも効くように）。"""
@@ -109,7 +109,7 @@ def page_threads(node, me, url, by_path, read_lines, since_paths, full):
 
 
 def since_diff_text(owner, name, node, since):
-    """私の痕跡以降に作者側が触った file の差分（基準の commit から head まで）。手元に commit が有れば git、
+    """私の痕跡以降に作者側が触った file の差分（基準の commit から head まで）。ローカルに commit が有れば git、
     なければ GitHub の compare。取り込み（merge）が挟まると base 側の変更がその file に混ざりうる。"""
     if not since or since.get("outside") or since.get("rewritten") or not since.get("files"):
         return None
@@ -124,7 +124,7 @@ def since_diff_text(owner, name, node, since):
 
 def pr_views(owner, name, node, since):
     """変更のセクションの見え方: 前回から（私の痕跡以降）と PR 全体。PR 全体は GitHub の Files changed と同じ
-    base...head の文脈 3 行（手元に commit が有れば git、なければ gh pr diff）。"""
+    base...head の文脈 3 行（ローカルに commit が有れば git、なければ gh pr diff）。"""
     url = node["url"]
     base, head = node.get("baseRefOid"), node.get("headRefOid")
     top = catchup_fetch.local_range(owner, name, base, head) if base and head else None
@@ -260,7 +260,7 @@ def page_range(rev, cwd=None):
 
 def page_local(cwd=None, pre_lines=()):
     """PR も番号もないブランチ。未コミットの変更（追跡している file）と、既定ブランチより先の commit の差。
-    pre_lines はブランチ名で切り替えた行で、手元のセクションの前に置く（PR の page_item と同じ並び）。"""
+    pre_lines はブランチ名で切り替えた行で、ローカルのセクションの前に置く（PR の page_item と同じ並び）。"""
     cwd = cwd or localgit.repo_top() or os.getcwd()
     branch = localgit.current_branch(cwd) or ""
     slug, repo = catchup_fetch.local_slug(cwd)

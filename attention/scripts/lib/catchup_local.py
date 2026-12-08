@@ -1,4 +1,4 @@
-"""/catchup の PR でない対象の報告。commit 1 つ（render_commit）・commit の範囲（render_range）・手元のブランチ
+"""/catchup の PR でない対象の報告。commit 1 つ（render_commit）・commit の範囲（render_range）・ローカルのブランチ
 （render_local）と、対象がないとき（render_no_target）。
 
 入口の scripts/catchup.py が lib/ を sys.path に足してから読む。ほかの catchup_* の部品は `catchup_fetch.gh_try` のように
@@ -30,7 +30,7 @@ def range_unseen(sa, sb):
 
 
 def commit_jump(sha):
-    # 飛び先の行番号は commit の版のもの——手元の file は先へ進んでいて別の行（実走で実測）
+    # 飛び先の行番号は commit の版のもの——ローカルの file は先へ進んでいて別の行（実走で実測）
     return (f"各コードブロックの前の『ジャンプ先 path:行』は commit {sha} の版の行番号（git show {sha}:path で開く）。"
             "AI は箇所の見出しとコードブロックの上の注釈に写す")
 
@@ -62,7 +62,7 @@ def rev_map(out, rev, paths, tree, cwd, frame_cmd, jump, empty, unseen):
 
 
 def render_commit(oid, cwd=None, frame=None, full=False):
-    """手元の commit（push 済みでも）の報告。GitHub には何も聞かない——この repo のように PR を
+    """ローカルの commit（push 済みでも）の報告。GitHub には何も聞かない——この repo のように PR を
     立てずに main へ直接 commit する運用では、変更を読み直す口が他にない。出す形は PR の地図と
     同じ（ツリー → 変更の中身のコードブロックと飛び先）——読む人が commit と PR で読み方を変えなくていい。
     frame を渡すとその 1 file だけを上限なしで出す。"""
@@ -92,7 +92,7 @@ def render_commit(oid, cwd=None, frame=None, full=False):
 def render_range(rev, cwd=None, frame=None, full=False):
     """commit の範囲 A..B の報告。1 commit と同じ形（commit の一覧 → ツリー → 変更の中身のコードブロックと飛び先）で、差は
     A の版と B の版の間。会話の話題がこのセッションの commit 数件に結び付いているとき（「今の修正」）の口——
-    話題の形（型と手元だけ）では、全部 push 済みだと何も出ない（実測）。frame はその 1 file だけを上限なしで。"""
+    話題の形（型とローカルだけ）では、全部 push 済みだと何も出ない（実測）。frame はその 1 file だけを上限なしで。"""
     a, b = rev.split("..", 1)
     sa, sb = a[:7], b[:7]
     jump = commit_jump(sb)
@@ -150,7 +150,7 @@ def ahead_of_default(cwd=None):
 
 
 def render_no_target(cwd=None):
-    """PR も番号もない this の出力。GitHub には何も聞かず、手元のブランチのセクションと、未コミットの変更の
+    """PR も番号もない this の出力。GitHub には何も聞かず、ローカルのブランチのセクションと、未コミットの変更の
     中身（コードブロックと飛び先）を出す。見出しで「GitHub 側は見ていない」と断る——断らないと、読む人は
     「PR に動きがない」と読む。中身まで出すのは、PR がないときこそツリーだけでは何をしていたか分からない
     ため（file の一覧は「どこ」しか言わない）。"""
@@ -178,10 +178,10 @@ def render_no_target(cwd=None):
 
 
 def render_local(derived=None, why="", pr_head=None, cwd=None, wt=None, derived_kind="issue"):
-    """今のブランチに居るときに出す手元の状態（this で呼んだ、または --switch で切り替えた・既に居た。why は
+    """今のブランチに居るときに出すローカルの状態（this で呼んだ、または --switch で切り替えた・既に居た。why は
     その理由）。GitHub にないものはここにしか出ない。derived は、PR がなくブランチ名の番号を issue と見た
-    ときのその番号（申告用）。pr_head は PR の head の commit——手元がそれより後ろなら数えて出す（push して
-    いない commit だけ数えると、別の機械から push した後の古い手元が「同期済み」に読める）。wt は
+    ときのその番号（申告用）。pr_head は PR の head の commit——ローカルがそれより後ろなら数えて出す（push して
+    いない commit だけ数えると、別の機械から push した後の古いローカルのブランチが「同期済み」に読める）。wt は
     working_tree の戻り値——呼び手が既に取っていれば渡す（同じ git を 2 回叩かない）。"""
     out = []
     w = out.append

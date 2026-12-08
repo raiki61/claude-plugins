@@ -24,7 +24,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-import localgit  # noqa: E402 — 手元の git の部品（has_commit）を /what-am-i-doing と共用
+import localgit  # noqa: E402 — ローカルの git の部品（has_commit）を /what-am-i-doing と共用
 import my_turn_base  # noqa: E402 — 取り込み先が書き換わった PR の範囲の始まり
 import my_turn_git  # noqa: E402 — git の呼び口・差分のファイル・規約の文書（steps-prep.py もこれを通して使う）
 import my_turn_prior  # noqa: E402 — 前の回の記録の読みと使い回せる答え
@@ -78,7 +78,7 @@ def is_pr_branch(cur, pr, info, repo_name):
     """今のブランチ cur が PR の head のブランチか。追跡先が PR の head を指すか（gh pr checkout・/catchup が作る形:
     同じリポジトリの refs/heads/<head>、fork の URL の refs/heads/<head>、base の refs/pull/N/head）、同じリポジトリの
     PR で名前が head と同じなら、そう見る。fork の PR は名前だけでは見ない（fork の head が main のような名前で来ると、
-    base 側の手元の main を PR の先頭へ進めてしまう）。"""
+    base 側のローカルの main を PR の先頭へ進めてしまう）。"""
     head_ref = info.get("headRefName") or ""
     owner = (info.get("headRepositoryOwner") or {}).get("login") or ""
     name = (info.get("headRepository") or {}).get("name") or ""
@@ -95,9 +95,9 @@ def is_pr_branch(cur, pr, info, repo_name):
 
 
 def sync(pr):
-    """PR のブランチに居て手元が遅れているだけなら、PR の先頭まで fast-forward する（/my-turn・/my-turn-deep の手順 2）。
-    進めるのは、PR のブランチに居て・追跡ファイルに未コミットの変更がなく・手元の先頭が PR の先頭の祖先のときだけ。
-    それ以外は動かさずに止まる（別のブランチ・detached は /catchup で移る。手元が先に進んでいる・分かれているときは、
+    """PR のブランチに居てローカルが遅れているだけなら、PR の先頭まで fast-forward する（/my-turn・/my-turn-deep の手順 2）。
+    進めるのは、PR のブランチに居て・追跡ファイルに未コミットの変更がなく・ローカルの先頭が PR の先頭の祖先のときだけ。
+    それ以外は動かさずに止まる（別のブランチ・detached は /catchup で移る。ローカルのブランチが先に進んでいる・分かれているときは、
     どちらを残すかを人が決める）。git pull --ff-only でなく PR の先頭の commit へ merge --ff-only するのは、追跡先の
     設定のないブランチでも、追跡先が PR の head と別の所を指していても、行き先を PR の先頭に決めるため。"""
     rc, out = my_turn_git.run(["gh", "pr", "view", str(pr), "--json",
@@ -236,7 +236,7 @@ def _diff_files(record_dir, base, head, base7, head7):
 
 
 def _prior_head(rec):
-    """前の回の先頭の commit・それが手元に無いか・前の回の base。(head か None, 無いか, base か None)。"""
+    """前の回の先頭の commit・それがローカルに無いか・前の回の base。(head か None, 無いか, base か None)。"""
     if rec is None:
         return None, False, None
     ph, pb = rec.get("head"), rec.get("base")

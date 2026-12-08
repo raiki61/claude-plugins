@@ -530,7 +530,7 @@ class People(unittest.TestCase):
         try:
             os.environ["TZ"] = "Asia/Tokyo"
             time.tzset()
-            # UTC の 11-03 16:00 は東京の 11-04 01:00。期間は手元の日付で切る
+            # UTC の 11-03 16:00 は東京の 11-04 01:00。期間はローカルの日付で切る
             self.assertEqual(mm.local_day("2026-11-03T16:00:00Z"), "2026-11-04")
             self.assertIsNone(mm.local_day(None))
         finally:

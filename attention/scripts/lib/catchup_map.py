@@ -32,12 +32,12 @@ import catchup_fetch
 
 TREE_NOTE = "  変更ファイルのツリー（行頭 + が新規・~ が変更・- が削除。そのまま diff のコードブロックに貼る）:"
 MAP_SIBLINGS_CAP = 40    # 同じ階層の名前の上限（入力データの一覧。ツリーは lib が数件に絞る）
-MAP_DIFF_CAP = 400_000   # 取った diff（手元なら git diff -W、なければ gh pr diff）がこの文字数を超えたら中身の
+MAP_DIFF_CAP = 400_000   # 取った diff（ローカルなら git diff -W、なければ gh pr diff）がこの文字数を超えたら中身の
 
 
 def sibling_dirs(owner, name, paths):
-    """手元の checkout が同じリポジトリなら、変更ファイルと同じ階層の追跡ファイル名を返す。
-    違えば None。中身は手元の HEAD のもので、PR の head ではない。"""
+    """ローカルの checkout が同じリポジトリなら、変更ファイルと同じ階層の追跡ファイル名を返す。
+    違えば None。中身はローカルの HEAD のもので、PR の head ではない。"""
     top = catchup_fetch.local_checkout(owner, name)
     if not top:
         return None
@@ -86,7 +86,7 @@ def render_map(node, owner, name):
     _sibling_lines(out, sib)
     _tree_lines(out, nodes, sib, name)
 
-    # diff は手元に base と head があれば git（コードは関数まるごと、散文は前後 PROSE_CONTEXT 行）、なければ gh pr diff（文脈 3 行）。
+    # diff はローカルに base と head があれば git（コードは関数まるごと、散文は前後 PROSE_CONTEXT 行）、なければ gh pr diff（文脈 3 行）。
     # 先頭・骨組み・名前の言及は + の行しか見ないので、文脈の広さで変わらない
     text, note = pr_function_diff(owner, name, node, lambda: catchup_fetch.gh_pr_diff(owner, name, node["number"]))
     if text is None:
@@ -185,7 +185,7 @@ def _changed_file_lines(out, mod, text, renames, note):
 
 
 def pr_function_diff(owner, name, node, get_text):
-    """PR の diff をコードブロックの文脈で（コードは関数まるごと、散文は 3 行）。手元がこのリポジトリの checkout で
+    """PR の diff をコードブロックの文脈で（コードは関数まるごと、散文は 3 行）。ローカルがこのリポジトリの checkout で
     base と head の commit を持っていれば changemap.frame_diff(base...head)。なければ get_text()
     （gh pr diff。文脈 3 行）をそのまま使い、理由を返す。戻り値は (diff の本文 or None, 見出しに添える
     断り。関数まるごとなら "")。"""
