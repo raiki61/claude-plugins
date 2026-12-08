@@ -1,7 +1,7 @@
 # ルートの tests/ と .github/ の構成図と置き場の決まり（2026-12-08）
 
-ルートの `tests/`（全部のプラグインの試験の台本）と `.github/`（CI）の、どのファイルが何を持つかの図と、新しいファイルを置く場所の決まり。
-読むのは、CI とルートの `tests/` を受け持つ担当（点検）。gates のフックの図は [gates/docs/hooks-layout.md](../gates/docs/hooks-layout.md) に在る。
+ルートの `tests/`（全部のプラグインの試験の台本。プラグインはルート直下の `gates/`・`works/`・`attention/` などのフォルダ）と `.github/`（CI）の、どのファイルが何を持つかの図と、新しいファイルを置く場所の決まり。
+読むのは、CI とルートの `tests/` を受け持つ担当（点検）。gates（`gates/` のプラグイン）のフックの図は [gates/docs/hooks-layout.md](../gates/docs/hooks-layout.md) に在る。
 試験は手元で回さず、main に入った後の CI が回す（[docs/adr/0077-tests-run-only-in-ci.md](../docs/adr/0077-tests-run-only-in-ci.md)）。
 
 ## 構成図
@@ -15,16 +15,16 @@
 - `.github/workflows/claude-latest.yml`: 週 1 回、最新の Claude Code と依存先の今の main で同じ検査を回す。赤でも main は止めない。
 - `.github/workflows/cover-moved.yml`: 手で起動する、`tests/py` へ移した検査の被覆の照合。
 - `.github/actions/install-claude`: Claude Code を npm で入れ、3 回まで入れ直す手順。`test.yml` の `validate`（版を固定）と `claude-latest.yml`（latest）が版を渡して使う。前は 2 つの workflow に同じ 12 行が在り、「直すときは両方を直す」の注で揃えていた。
-- `tests/run.sh`: 試験の台本の本体。プラグインごとの `# ---- … ----` のセクションに、1 件ずつ `expect_output <終了の値> <期待の字> <説明> <コマンド…>` を並べる。`scope <プラグイン> <パス…>` は、その後の検査が見る入力で、`--land` のゲートは変わった入力の検査だけを回す。
-- `tests/<名前>-case.py`・`<名前>-case.sh`: `tests/run.sh` の 1 件（か数件）の検査の本体。`run.sh` が引数を渡して起動し、最後に期待の字（`DOCS_GATE_OK` など）を出す。
+- `tests/run.sh`: 試験の台本の本体。プラグインごとの `# ---- … ----` のセクションに、1 件ずつ `expect_output <終了の値> <期待の字> <説明> <コマンド…>` を並べる（終了の値は、コマンドの終了コードの期待。期待の字は、コマンドの出力に含まれるはずの字で、`DOCS_GATE_OK` のように検査の最後に出す合図）。`scope <プラグイン> <パス…>` は、その後の検査が見る入力で、`--land`（部署のブランチを main に入れる操作）のゲート（`.claude/company.toml` の `[land]` の `check`。`tests/land-check.py` を回す）は、`scope` を宣言した検査のうち、宣言したプラグインかパスの頭に当たるファイルが変わった物だけを回し、当たらない物は見送る（`scope` の無い検査は毎回回す）。
+- `tests/<名前>-case.py`・`<名前>-case.sh`: `tests/run.sh` の 1 件（か数件）の検査の本体。`run.sh` が引数を渡して起動し、最後に期待の字（検査が通ったときの合図で、`DOCS_GATE_OK` など）を出す。
 - `tests/<名前>-suite.py`: 1 つの部品を細かく見る unittest の一式。`run.sh` が起動する。
-- `tests/<頭>_<役目>.py`: 1000 行を超えた `-suite.py`・`-case.py` を分けた部品。入口（`run.sh` が起動する `-suite.py`・`-case.py`）は短く残し、試験は部品に置く。材料を作る関数と試す本体の読み込みは `<頭>_fixtures.py`（searchgate は `searchgate_hook.py`）に在る。今の部品は `whose_turn_*`・`catchup_html_*`・`catchup_case_*`・`searchgate_*`。
+- `tests/<頭>_<役目>.py`: 1000 行を超えた `-suite.py`・`-case.py` を分けた部品。入口（`run.sh` が起動する `-suite.py`・`-case.py`）は短く残し、試験は部品に置く。材料を作る関数と試す本体の読み込みは `<頭>_fixtures.py`（searchgate は `searchgate_hook.py`）に在る。今の部品は `whose_turn_*`・`catchup_html_*`・`catchup_case_*`・`searchgate_*`（頭の `whose_turn`・`catchup`・`searchgate` は、試す本体のファイルや部品の名前で、プラグイン名とは限らない）。
 - `tests/py/`: pytest の試験（`test.yml` の `pytest` の job）。`MIGRATION.md` は `run.sh` から移した検査の台帳。
 - `tests/fixtures/`: 試験が読む固定の入力。
 - 試験の部品: `child_cpu.py`（子のプロセスの CPU の秒）・`frontmatter.py`（頭の YAML の読み）・`page_js.py`（ページの JS を node で呼ぶ）・`pytest_nodes.py`（pytest の結果を JSON に書くプラグイン）・`coldread-reply.py`（読み手の偽物の答え）・`*-dry.mjs`（Workflow の台本を偽物の agent で回す）。
 - 試験の外の検査とツール:
   - `removed-tests.py`: ブランチが消した試験の一覧。
-  - `value-rules.py`: 機械が読む値の決まり 3・4。
+  - `value-rules.py`: 機械が読む値の決まり 3・4（[docs/standards/machine-readable-values.md](../docs/standards/machine-readable-values.md)）を、ファイルごとの数で守らせる。決まり 3 は日本語の定数を `==`・`in`・`startswith`・`re` の引数などで比べる所、決まり 4 は本体が `pass` か `continue` だけで注記の無い `except`。
   - `plugin-validate.py`: 配る形の検査。
   - `land-check.py`: `--land` のゲートから `run.sh` を回す。
   - `ci-watch.py`: main の CI の赤を点検に届ける。
@@ -35,11 +35,11 @@
 2. `expect_output` の説明と期待の字は、検査を移すときも変えない（`removed-tests.py` が説明の字で消えた試験を数える）。
 3. 2 つ以上の検査が使う部品は、`tests/<役目>.py`（`_` 区切りの import できる名前）に置く。
 4. 試験ファイルの頭の、部品をパスから読む 3 行（`importlib.util.spec_from_file_location` → `module_from_spec` → `exec_module`）は、各ファイルに書いたままにする（1 本の試験を部品に分けたときは、決まり 6 のとおり `<頭>_fixtures.py` に 1 回だけ書く）。Python の文書の書き方（https://docs.python.org/3/library/importlib.html#importing-a-source-file-directly ）そのままで、共有の関数に寄せると、試験を 1 本だけ起動するときにも試験の部品への依存が増える。
-5. 2 つ以上の workflow が使う手順は `.github/actions/<名前>/action.yml`（composite）に置き、`uses: ./.github/actions/<名前>` で呼ぶ。`tests/run.sh` の CI の設定のチェック（期待の字が CI_LINT_OK と CLAUDE_LATEST_OK の検査）が workflow の形を見ているので、同じ commit で直す。
-6. 試験のファイルは 1 本 1000 行以下、試験の関数は 1 本 50 行以下にする。ファイルが超えるなら、入口を残して役目ごとの部品 `tests/<頭>_<役目>.py` に分ける。unittest の一式は、入口が `load_tests`（https://docs.python.org/3/library/unittest.html#load-tests-protocol ）で部品の試験を足す。ケースの名前で起動する `-case.py` は、入口が部品を読み、部品が `case` で表に載せる。試す本体の読み込み（決まり 4 の 3 行）は `<頭>_fixtures.py` に 1 回だけ書き、部品はそこから名前を引く（部品ごとに読むと別のモジュールになり、試験が差し替えた名前がほかの部品に届かない）。部品の名前の頭が `scope` のパスの頭に当たらないとき（`tests/whose-turn` と `tests/whose_turn` のように `-` と `_` が違うとき）は、`scope` に `_` の頭も足す。50 行の目安はファイルの数と別に、関数 1 本ごとに見る。関数が超えるなら、場合ごとの関数か、入力と期待の表に分ける。
+5. 2 つ以上の workflow が使う手順は `.github/actions/<名前>/action.yml`（複合アクション。`action.yml` の `runs.using` が `composite` の種類）に置き、`uses: ./.github/actions/<名前>` で呼ぶ。`tests/run.sh` の CI の設定のチェック（期待の字が CI_LINT_OK と CLAUDE_LATEST_OK の検査）が workflow の形を見ているので、同じ commit で直す。
+6. 試験のファイルは 1 本 1000 行以下、試験の関数は 1 本 50 行以下にする。ファイルが超えるなら、入口を残して役目ごとの部品 `tests/<頭>_<役目>.py` に分ける。unittest の一式は、入口が `load_tests`（https://docs.python.org/3/library/unittest.html#load-tests-protocol ）で部品の試験を足す。ケースの名前で起動する `-case.py` は、入口が部品を読み、部品が `case` で表に載せる（`case(名前)` は `<頭>_fixtures.py` に定義するデコレータの関数で、飾った関数をケース名で辞書 `CASES` に登録する。入口は部品を import して登録させ、コマンドラインで渡されたケース名の関数を回す。例は `tests/catchup_case_fixtures.py` の `def case(name)`）。試す本体の読み込み（決まり 4 の 3 行）は `<頭>_fixtures.py` に 1 回だけ書き、部品はそこから名前を引く（部品ごとに読むと別のモジュールになり、試験が `mock.patch.object` や `setattr` で差し替えた、試す本体の関数がほかの部品に届かない）。部品の名前の頭が `scope` のパスの頭に当たらないとき（`tests/whose-turn` と `tests/whose_turn` のように `-` と `_` が違うとき）は、`scope` に `_` の頭も足す。50 行の目安はファイルの数と別に、関数 1 本ごとに見る。関数が超えるなら、場合ごとの関数か、入力と期待の表に分ける。
 
 ## 今の形に分けた理由
 
-- `tests/run.sh` は移す前に 7645 行（今は約 6000 行）で、そのうち約 1640 行は gates の手元の文書・ブランチのゲート・結果報告の送りの検査 13 本を Python の heredoc で埋めた物だった。heredoc の中は shellcheck も Python の静的検査（pyflakes など）も通らず、エディタも Python として読まない。`tests/coldread-<名前>-case.py` に移した（`expect_output` の期待の字・説明・`scope`・渡す引数は変えず、標準入力も heredoc の頃と同じく空にした〔`</dev/null`〕）。
-- 移した 13 本は `.py` になったので、`value-rules.py` の決まり 3（日本語の定数で比べる所）の数に入るようになった。基準（`value-rules-baseline.json`）に足したのは数え始めた分で、比べる所は増えていない。
+- `tests/run.sh` は移す前に 7645 行（今は約 6000 行）で、そのうち約 1640 行は gates の手元の文書・ブランチのゲート・結果報告の送りの検査 13 本を Python の heredoc（シェルの `<<EOF` 形式で、`run.sh` の中に Python のコードを文字列として埋める書き方）で埋めた物だった。heredoc の中は shellcheck も Python の静的検査（pyflakes など）も通らず、エディタも Python として読まない。`tests/coldread-<名前>-case.py` に移した（`expect_output` の期待の字・説明・`scope`・渡す引数は変えず、標準入力も heredoc の頃と同じく空にした〔`</dev/null`〕）。
+- 移した 13 本は `.py` になったので、`value-rules.py` の決まり 3（日本語の定数で比べる所）の数に入るようになった。基準（`value-rules-baseline.json`）に足したのは、heredoc の中では数えられず、`.py` になって初めて数えられた分（移す前と同じ比べで、移すときに比べる式を新しく書き足してはいない）。つまり基準の数は増えたが、日本語の定数で比べる所そのものは増えていない。
 - `tests/run.sh` に残る heredoc（attention・works-dispatch などのセクション）は、そのセクションを直すときに同じ形で移す。
