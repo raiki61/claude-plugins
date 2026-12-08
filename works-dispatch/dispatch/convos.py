@@ -11,6 +11,10 @@ import time
 import endings
 import gitx
 import roster
+import deliver_target
+import wakemark
+import wakenames
+import wakestate
 from nodes import deliver, launch, provision, sync, tree, wake
 from ports import chat, term
 
@@ -38,25 +42,25 @@ def listener(inbox, company_name, name):
     """宛先「会社/名前」の待ち受けの (宛先, 印)。名前が無いか、待ち受けが居なければ (宛先か None, None)。"""
     if not (inbox and company_name and name):
         return None, None
-    to = wake.address(company_name, name)
-    return to, wake.listening(inbox, to)
+    to = wakenames.address(company_name, name)
+    return to, wakemark.listening(inbox, to)
 
 
 def resting_listener(inbox, company_name, entry, ports):
     """会話の一覧の 1 件 entry の依頼元の会話が、ターンの途中（status が busy か waiting。chat.MID_TURN）で待ち受けが止まっているだけなら、ターンの終わりに
     張り直す待ち受けが受ける宛先の並び（wake_hook.plan と同じ作り方）。ほかは []。見るのは、会話の作業フォルダに待ち受けの居た跡
-    （wake.has_history）が在り、その場所の属性の会話がこの会話であること（plan は属性の会話でない会話には待ち受けを張らない。本社の
+    （wakestate.has_history）が在り、その場所の属性の会話がこの会話であること（plan は属性の会話でない会話には待ち受けを張らない。本社の
     窓口でないほかの会話のタスクを、窓口の待ち受けに宛てない）。跡の無い場所はフックの無い前の版の会話で、--deliver は asker_route の宛先にログの知らせを置く（窓には打たない）。"""
     cwd = (entry or {}).get("cwd")
     if not (inbox and company_name and cwd and entry.get("status") in chat.MID_TURN):
         return []
     place = ports.git.git_dir(cwd)
-    if not (place and wake.has_history(inbox, place)):
+    if not (place and wakestate.has_history(inbox, place)):
         return []
     attrs = ports.attrs(cwd) or {}
     if not attrs.get("role") or attrs.get("session") != entry.get("sessionId"):
         return []
-    return wake.addresses(company_name, attrs, gitx.former_names(attrs))
+    return wakenames.addresses(company_name, attrs, gitx.former_names(attrs))
 
 
 def own_place(ports, cwd):
@@ -90,7 +94,7 @@ def live_window(dept, ports):
     印だけでは落ちた会話を見分けられない（まっさらな環境での 6 回目の試しの 1）。前に居るのがシェルなら（macOS・Linux）、
     画面の終わりに「Session … has exited.」が出ていれば（Windows を含む。Windows は前のプロセスを見る口が当てにならない）、
     会話は居ないと見る。"""
-    pane = deliver.window(dept)
+    pane = deliver_target.window(dept)
     if pane is None:
         return None
     if dept.get("state") in roster.FALLEN:
@@ -294,10 +298,10 @@ def nudge_line(held, boss, now=None, fell=True):
 
 
 def start_reading(dest_inbox, place_dir, notes):
-    """ログに知らせを足す前に、その場所の待ち受けの読んだ所が無ければ今の終わりを書く（wake.start_at_end。初めての待ち受けが、
+    """ログに知らせを足す前に、その場所の待ち受けの読んだ所が無ければ今の終わりを書く（wakestate.start_at_end。初めての待ち受けが、
     足した知らせを取りこぼさない）。書けなければ notes に訳を足す。"""
     try:
-        wake.start_at_end(dest_inbox, place_dir)
+        wakestate.start_at_end(dest_inbox, place_dir)
     except OSError as e:
         notes.append(f"作業場に待ち受けの読んだ所を書けなかった（{e}）。知らせはログに置くが、初めての待ち受けは渡さないことがある")
 

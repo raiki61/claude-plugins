@@ -20,7 +20,9 @@ import gitx
 import rentx
 import role_hook
 import rolelaunch
-from nodes import deliver, provision, wake
+import wakenames
+import wakestate
+from nodes import deliver, provision
 from ports import chat, chat_proc, chat_talk, term
 from wake_window import MOVED, compact_now, still_since
 
@@ -170,13 +172,13 @@ def consult_answer(got, payload, attrs, ttl_of=role_hook.cache_ttl_of, line_of=f
     次の、待ち受けの送った文で始まっていないターンの終わりに warm_for が下ろす）。ログの keepalive の行の reply に、答えの種類
     （reply_kind か unreadable・interrupted）を書く（計画の 6 の足す 7）。"""
     inbox, place, session = got["inbox"], got["place"], got["session"]
-    mine = wake.compact_state(inbox, place, session)
+    mine = wakestate.compact_state(inbox, place, session)
     if not mine["asked"]:
         return attrs
     kept = {"deferred": mine["deferred"], "ending": mine["ending"]}
     got_reply = chat_talk.last_reply(payload)
     if got_reply is None or CONSULT_TEXT not in got_reply[1]:
-        wake.compact_note(inbox, place, session, **kept)   # 延ばした回数は足さない（次の keepalive の時刻にまた問う）
+        wakestate.compact_note(inbox, place, session, **kept)   # 延ばした回数は足さない（次の keepalive の時刻にまた問う）
         warm_log(got, attrs, [], status="skipped", reply="unreadable" if got_reply is None else "interrupted",
                  detail="会話の記録を読めず、焦点の問いへの答えを読めない" if got_reply is None
                  else "そのターンが焦点の問いで始まっていない（間に人の文か知らせが入った）ので、答えを読まない")
@@ -188,15 +190,15 @@ def consult_answer(got, payload, attrs, ttl_of=role_hook.cache_ttl_of, line_of=f
     if found and found["action"] == "buy":
         prep = found.get("prep") if isinstance(found.get("prep"), dict) else answer.get("prep")   # 強制の buy は prep を返さない
         focus = (prep or {}).get("focus")
-        marks = {wake.COMPACT: session, wake.COMPACT_FOCUS: " ".join(str(focus).split()) if focus else None}
+        marks = {wakenames.COMPACT: session, wakenames.COMPACT_FOCUS: " ".join(str(focus).split()) if focus else None}
         provision.mark(got["cwd"], got["root"], marks, gitx)
-        wake.compact_note(inbox, place, session, **kept, judged=True, forced=found.get("reason") == "forced")
+        wakestate.compact_note(inbox, place, session, **kept, judged=True, forced=found.get("reason") == "forced")
         warm_log(got, attrs, [], **row, compact=found.get("reason"))
         return {**attrs, **marks}
     if ending(answer):
-        wake.compact_note(inbox, place, session, deferred=kept["deferred"], ending=True)
+        wakestate.compact_note(inbox, place, session, deferred=kept["deferred"], ending=True)
     else:
-        wake.compact_note(inbox, place, session, **{**kept, "deferred": kept["deferred"] + (1 if found else 0)})
+        wakestate.compact_note(inbox, place, session, **{**kept, "deferred": kept["deferred"] + (1 if found else 0)})
     warm_log(got, attrs, [], **row, compact=found.get("reason") if found else why)
     return attrs
 
@@ -205,7 +207,7 @@ def mark_judge(cwd, attrs, transcript, ttl_of=role_hook.cache_ttl_of, line_of=fo
     """--compact の印を打った時に、compact の費用の元が取れるか（計画の 4.2。compacts.compact_here が呼ぶ）。transcript はその会話の
     記録（無ければ None）。{worth, why, context, reason, spent, compact_cost} を返す。worth は、取れるなら真、取れないなら偽、記録を
     読めず決められないなら None（呼ぶ側は印を書く）。部品が答えれば、その action で決める（問いの費用は入れない。印のコマンドの要求は
-    判断より前に払い終わっている）。答えなければ、文脈が強制の線に着いたか wake.COMPACT_FLOOR 以上かで決める。"""
+    判断より前に払い終わっている）。答えなければ、文脈が強制の線に着いたか wakenames.COMPACT_FLOOR 以上かで決める。"""
     size = context_of(transcript) if transcript else None
     if size is None:   # 部品も同じ記録から読むので、聞かない
         return {"worth": None, "context": None, "reason": None, "spent": None, "compact_cost": None,
@@ -218,10 +220,10 @@ def mark_judge(cwd, attrs, transcript, ttl_of=role_hook.cache_ttl_of, line_of=fo
         if found["action"] == "buy":
             return {**row, "worth": True, "why": found.get("why")}
         return {**row, "worth": False, "why": f"借りるか買うかの部品が、まだ compact の費用の元が取れないと答えた（{found.get('why')}）"}
-    if size < wake.COMPACT_FLOOR:
+    if size < wakenames.COMPACT_FLOOR:
         return {**row, "worth": False, "reason": "floor",
-                "why": f"文脈が {size} トークンで、{wake.COMPACT_FLOOR} トークンより小さく、compact の費用の元が取れない（{heard}）"}
-    return {**row, "worth": True, "reason": "floor", "why": f"文脈が {size} トークンで、{wake.COMPACT_FLOOR} トークン以上（{heard}）"}
+                "why": f"文脈が {size} トークンで、{wakenames.COMPACT_FLOOR} トークンより小さく、compact の費用の元が取れない（{heard}）"}
+    return {**row, "worth": True, "reason": "floor", "why": f"文脈が {size} トークンで、{wakenames.COMPACT_FLOOR} トークン以上（{heard}）"}
 
 
 def compact_turn(got, payload, attrs, h=term, me=lambda: chat_proc.host()[0], pause=None, looks=None, ttl_of=role_hook.cache_ttl_of,
@@ -230,20 +232,20 @@ def compact_turn(got, payload, attrs, h=term, me=lambda: chat_proc.host()[0], pa
     compact の後の会話の始まり（SessionStart の compact）に、check が返す物。印がこの会話の物でなければ None。費用の判断は
     印を付けた時に完了している（--compact は compacts.compact_here が mark_judge で、keepalive の時刻は consult_answer で。印からターンの
     終わりまでに、前の compact から余分に読んだ額は減らない）ので、ここでは判断し直さずに打つ。判断で付けた印
-    （wake.compact_state の judged）は、打てなければ会話を起動せずに印を外す（会話は待ちを続ける）。打てたら、ログの compact の行に
+    （wakestate.compact_state の judged）は、打てなければ会話を起動せずに印を外す（会話は待ちを続ける）。打てたら、ログの compact の行に
     打った口（mark か keepalive。keepalive の時刻の判断が強制の線で付けた印なら forced）を書く。"""
-    if chat.event(payload) == "Stop" and not attrs.get(wake.REST) and not attrs.get(wake.FINISHED):
+    if chat.event(payload) == "Stop" and not attrs.get(wakenames.REST) and not attrs.get(wakenames.FINISHED):
         attrs = consult_answer(got, payload, attrs, ttl_of, line_of)
-    if not attrs.get(wake.COMPACT) or attrs.get(wake.COMPACT) != got["session"]:
+    if not attrs.get(wakenames.COMPACT) or attrs.get(wakenames.COMPACT) != got["session"]:
         return None
-    clear = {wake.COMPACT: None, wake.COMPACT_FOCUS: None}
-    judged = wake.compact_state(got["inbox"], got["place"], got["session"])
+    clear = {wakenames.COMPACT: None, wakenames.COMPACT_FOCUS: None}
+    judged = wakestate.compact_state(got["inbox"], got["place"], got["session"])
     mouth = "forced" if judged["forced"] else "keepalive" if judged["judged"] else "mark"
     judged = judged["judged"]
-    focus = attrs.get(wake.COMPACT_FOCUS)
+    focus = attrs.get(wakenames.COMPACT_FOCUS)
     if chat.event(payload) == chat.START and payload.get("source") == "compact":
         provision.mark(got["cwd"], got["root"], clear, gitx)
-        wake.compact_forget(got["inbox"], got["place"])
+        wakestate.compact_forget(got["inbox"], got["place"])
         said = f"。焦点: {focus}" if focus else ""
         if judged:
             return "wake", (f"（待ちの間に、費用の判断で会話を compact した{said}。compact の前に受けていたタスクと待っていた物を要約から読む。"
@@ -251,7 +253,7 @@ def compact_turn(got, payload, attrs, h=term, me=lambda: chat_proc.host()[0], pa
         return "wake", (f"（区切り〔--compact〕で会話を compact した{said}。compact の前に受けていたタスクと"
                         "次の手を要約から読み、続ける。続きが回答待ちなどで今は無ければ、そのままターンを終える。裏の処理の終わりの知らせは"
                         " compact の後にも届く）")
-    if chat.event(payload) != "Stop" or attrs.get(wake.REST) or attrs.get(wake.FINISHED):
+    if chat.event(payload) != "Stop" or attrs.get(wakenames.REST) or attrs.get(wakenames.FINISHED):
         return None
     still = still_since(chat_talk.transcript(payload))   # 裏の処理が残るときに、窓の会話の状態の代わりに見る（compact_now）
     why = compact_now(got, payload, attrs, h, me=me, looks=looks, still=still, **({"pause": pause} if pause else {}))
@@ -262,8 +264,8 @@ def compact_turn(got, payload, attrs, h=term, me=lambda: chat_proc.host()[0], pa
         return None   # 会話は裏の処理の知らせで動いている。起動せずに印を残し、そのターンの終わりにまた試す
     provision.mark(got["cwd"], got["root"], clear, gitx)
     if judged:
-        mine = wake.compact_state(got["inbox"], got["place"], got["session"])
-        wake.compact_note(got["inbox"], got["place"], got["session"], deferred=mine["deferred"], ending=mine["ending"])
+        mine = wakestate.compact_state(got["inbox"], got["place"], got["session"])
+        wakestate.compact_note(got["inbox"], got["place"], got["session"], deferred=mine["deferred"], ending=mine["ending"])
         warm_log(got, attrs, [], status="compact-failed", detail=why)
         return None   # 判断で付けた印は会話が頼んだ物でないので、起動せずに待ちを続ける（次の keepalive の時刻にまた判断する）
     return "wake", (f"（区切り〔--compact〕で compact できなかった: {why}。この会話のまま続ける。続きが今は無ければ、そのままターンを"
@@ -283,7 +285,7 @@ def warm_log(got, attrs, tasks, now=time.time, **extra):
 def keepalive_plan(payload, conf, spent, now=time.time):
     """この待ちで keepalive を送るか（action が rent なら送る、buy なら止める）と送る時刻（due。秒）を、借りるか買うかの部品に聞く
     （rent-or-buy keepalive。設計書 docs/specs/2026-10-24-rent-or-buy-design.md の 6）。spent はこの待ちで送った分の費用の累計（ドル。
-    wake.warm_state）。({action, due, rent, reason, why}, None) か、聞けなければ (None, 訳)（Warm は conf の every と limit で動く）。
+    wakestate.warm_state）。({action, due, rent, reason, why}, None) か、聞けなければ (None, 訳)（Warm は conf の every と limit で動く）。
     due は部品の next_at（会話の記録の最後の要求の始まり + 寿命 − 部品の余裕 margin_s）。rent か next_at が読めない答えは、聞けなかったのと同じに扱う。"""
     got, why = RENT("keepalive", {"lifetime": conf["ttl"], "spent": spent, "certain": True, "turn_end_at": _iso(now()),
                                   **decision_key(payload)}, chat_talk.transcript(payload))

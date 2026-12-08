@@ -23,7 +23,8 @@ import datetime
 import json
 import os
 
-from nodes import role, wake
+import wakenames
+from nodes import role
 from ports import chat, chat_talk
 
 RELOAD = chat.RELOAD   # 起きている会話にプラグインを読み直させる打ち込み（会話の口の物）
@@ -94,7 +95,7 @@ def stale(newest, started, reloaded=None):
 def clearing(attrs):
     """このターンの終わりに、待ち受けのフックが窓に /clear を打つ会話か（打ち終えると属性の印が替わり、偽になる）。"""
     ask = attrs.get("ask")
-    return bool(attrs.get(wake.REST) or ask and attrs.get("fresh") == role.FRESH and attrs.get("delivered") == ask
+    return bool(attrs.get(wakenames.REST) or ask and attrs.get("fresh") == role.FRESH and attrs.get("delivered") == ask
                 and attrs.get("cleared") != ask)
 
 

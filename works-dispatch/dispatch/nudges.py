@@ -11,6 +11,9 @@ import gitx
 import orders
 import roster
 import unstick
+import deliver_target
+import wakemark
+import wakequeue
 from nodes import deliver, wake
 from ports import chat, chat_talk, term
 
@@ -22,11 +25,11 @@ def nudge(a, ports, cwd):
     common = ports.git.common_dir(cwd)
     try:
         cfg, accounts_, sessions_, panes, companies, settings, notes = roster.survey(a.config, ports)
-        target = deliver.find_target(companies, gitx.root_of(common) if common else None, a.nudge, None, orders.current_role(settings, ports.git))
+        target = deliver_target.find_target(companies, gitx.root_of(common) if common else None, a.nudge, None, orders.current_role(settings, ports.git))
     except term.Error as e:
         print(f"止めた: {term.NAME} を読めない（{e}）")
         return 1
-    except deliver.DeliverError as e:
+    except deliver_target.DeliverError as e:
         print(f"止めた: {e}")
         return 2
     company, dept = target["company"], target["department"]
@@ -39,7 +42,7 @@ def nudge(a, ports, cwd):
     dest_inbox = deliver.inbox_of(dest_common)
     why = unstick.stuck_why(dest_inbox, place_dir, dept)
     if not why:
-        n = len(wake.queued(dest_inbox, place_dir))
+        n = len(wakequeue.queued(dest_inbox, place_dir))
         # 窓に会話が居なければ、順番待ちの有無によらず、--tree の「会話が居ない」（tree.away_note）と同じ見分けで戻す。以前は順番待ちが
         # 在ると「止まっていない」で何もせず、--tree は「--nudge で戻して結果報告を促す」と出していた（2026-11-03、my_notes の業務改革。タスク番号 481ed4）
         to = convos.listener(dest_inbox, company["name"], dept["attrs"].get("name"))[0]
@@ -88,7 +91,7 @@ def asked_note(dept, accounts_, ports):
 def nudge_idle(a, dept, where, dest_inbox, place_dir, accounts_, ports, sessions_, source, notes, to):
     """--nudge の、止まっていない（stuck_why が None）のに、窓に会話が居て受けたタスクを結果報告していない部署（本社の窓口を除く）。回答待ち
     （--wait）のタスクと、ターンの途中の会話は促さない。ほかは、nudge_away と同じ結果報告を促す 1 行（nudge_line）をログの知らせで置く。
-    その場所の待ち受けが動いていれば（wake.watching）それが渡し、居なければ裏の会話を窓に字を打たずに起動し直す（restart_quiet。
+    その場所の待ち受けが動いていれば（wakemark.watching）それが渡し、居なければ裏の会話を窓に字を打たずに起動し直す（restart_quiet。
     戻った会話の始まりの待ち受けが渡す）。会話が人の返事を待って止まっていれば、その問いも出す（asked_note）。ログに kind nudged で
     残す。終了の値を返す（部署の名前が無いか、裏の会話を起動し直さなければ 1）。タスク番号 ba1e73。"""
     held = wake.pending(dept["attrs"])
@@ -105,7 +108,7 @@ def nudge_idle(a, dept, where, dest_inbox, place_dir, accounts_, ports, sessions
         return 1
     asked = asked_note(dept, accounts_, ports)
     notes = notes + ([asked] if asked else [])
-    listening = wake.watching(dest_inbox, place_dir)
+    listening = wakemark.watching(dest_inbox, place_dir)
     if a.dry_run:
         print("\n".join(notes + [f"{where} の会話は手が空いていて、タスク番号 {held} をまだ結果報告していない。結果報告を促す 1 行をログに置き、"
                                  + ("その場所の待ち受けが渡す" if listening else
@@ -135,7 +138,7 @@ def nudge_away(a, dept, where, dest_inbox, accounts_, ports, sessions_, source, 
     いれば、手前の stuck_why が wake.wait_blocks で見て戻すので、ここに来るのは順番待ちが空か、今の版の待ち受けが保留にして渡す
     とき）。終了の値を返す。タスク番号 29b389・481ed4。"""
     held = wake.pending(dept["attrs"])
-    n = len(wake.queued(dest_inbox, ports.git.git_dir(dept["path"])))
+    n = len(wakequeue.queued(dest_inbox, ports.git.git_dir(dept["path"])))
     # 順番待ちが在るのに止まっていない（stuck_why が None）のは、裏の会話の待ち受けが動いていて渡す形（窓に attach の画面が無いだけ）
     queue = f"順番待ち（{n} 件）は裏の会話の待ち受けが渡す" if n else "順番待ちは空"
     if not held:

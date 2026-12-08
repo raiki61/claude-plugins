@@ -1,0 +1,186 @@
+"""待ち受けの印（受信箱の wake/<場所の鍵>.json）とタスクの錠: 印を書く・消す・生きた会話の印を探す・待ち受けが動いているか。
+控えは wakestate、順番待ちは wakequeue が持ち、ここは持たない。
+"""
+
+import contextlib
+import json
+import os
+import re
+import time
+import uuid
+
+from ports import chat_proc
+import filex
+import wakenames
+import wakestate
+
+FRESH = 15.0        # 送る側が待ち受けを居ると見る、印の更新からの秒
+SLACK = 2.0         # 処理の起きた時刻（ps の etime は秒の刻み）と印を書いた時刻の比べの遊び
+MARK_NAME = re.compile(r"[0-9a-f]{16}\.json")   # 印のファイルの名前（key の 16 字と .json）
+
+
+def mark_path(inbox, place):
+    return os.path.join(wakenames.wake_dir(inbox), wakenames.key(place) + ".json")
+
+
+def _mark_lock(path):
+    """印のファイルの錠。印を書く道（claim）と、token を読み直して消す道（release・_drop_dead）を並べないために持つ（読み直してから
+    消すまでの間に新しい待ち受けが印を書くと、新しい方の印が消え、待ち受けが黙って終わる）。錠のファイルは場所ごとに 1 つで、消さない。"""
+    return filex.lock(path + ".lock")
+
+
+def vacant_watcher(inbox, place, posix=os.name != "nt"):
+    """席の空いた本社で、席に付いていない会話を再開させる待ち受け（wake_vacant.watch_vacant）が動いていれば、その会話の id。ほかは None
+    （止めた〔token が paused〕・待ち受けの処理が居ない・Windows〔処理を見る口が無い〕）。"""
+    got = wakestate.read_vacant(inbox, place)
+    if not posix or not got or got.get("token") == "paused":
+        return None
+    return got.get("session") if alive({"owner": got.get("pid"), "since": got.get("since")}, None, posix, chat_proc.start_times()) else None
+
+
+def read_mark(inbox, place):
+    return wakestate.read_json(mark_path(inbox, place)) or None
+
+
+def touch_mark(inbox, place):
+    """待ち受けが生きている合図に、印の更新の時刻を進める。"""
+    try:
+        os.utime(mark_path(inbox, place))
+    except OSError:
+        pass   # 印が消えたか触れない（消えていれば次の周の read_mark が見て抜ける）
+
+
+def new_token():
+    return f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
+
+
+# 待ち受けの印の鍵: 回答待ちのタスクを持つ部署に順番待ちが来たら保留にして渡す版の待ち受け（wake_handoff.park_waiting）が書いた印。
+# 前の版の待ち受けは回答待ちの間は渡さないので、この鍵の無い印の待ち受けが動いていても、wait_blocks は止まっていると見る
+PARKS = "parks"
+
+
+def claim(inbox, place, names, session, owner, token, now):
+    """その場所の待ち受けの印を書く（前の待ち受けの印を上書きして、前の物を終わらせる）。読んだ所が無ければログの終わりを書く
+    （待ち受けが居た跡。順番待ちに積んでよい印になる）。"""
+    with _mark_lock(mark_path(inbox, place)):
+        filex.replace(mark_path(inbox, place), json.dumps(
+            {"names": names, "session": session, "owner": owner, "pid": os.getpid(), "token": token, "place": place,
+             "since": now, PARKS: True}, ensure_ascii=False))
+    if wakestate.read_pos(inbox, place) is None:
+        filex.replace(wakestate.pos_path(inbox, place), str(wakestate.size_of(os.path.join(inbox, wakenames.LOG))))
+
+
+@contextlib.contextmanager
+def ask_lock(inbox, place, pause=time.sleep):
+    """その場所のタスクの錠を取って持つ（ほかが持っていれば放すまで待つ）。部署の受けているタスクは属性の 1 組なので、読んでから書くまでの
+    間にほかの道が別のタスクを書くと、前のタスクの依頼元が消え、結果報告が後のタスクの依頼元へ届く（2026-10-17 に my_notes の調べもので、
+    待ち受けがタスク番号 73d574 を渡した 11 秒後に、その前に部署を読んでいた --ask がタスク番号 df9c5b を窓に打って属性を書き換えた）。
+    錠は開いたファイルに掛けるので、持つ処理が落ちれば OS が外す。inbox か place が無ければ何もしない。"""
+    if not (inbox and place):
+        yield
+        return
+    with filex.lock(os.path.join(wakenames.wake_dir(inbox), wakenames.key(place) + ".lock"), pause=pause):
+        yield
+
+
+def alive(mark, now=None, posix=os.name != "nt", starts=None):
+    """印の会話が生きているか。POSIX は印を書いた待ち受けの親（会話の処理）が在るか、Windows は印の更新が FRESH 秒以内か
+    （Windows の os.kill は 0 を渡しても処理を止めるので使わない）。starts（処理の番号 → 起きた時刻。claudex_proc.start_times）を
+    渡せば、その番号の処理が印を書いた時（since）より SLACK 秒より後に起きていれば、番号を使い回した別の処理と見て死んだとする
+    （会話が終わった後に同じ番号の処理が起きると、os.kill だけでは生きて見えた）。since の無い・0 の印（前の版の印と試験）は見ない。"""
+    if posix:
+        owner = mark.get("owner")
+        if not isinstance(owner, int) or owner <= 1:
+            return False
+        try:
+            os.kill(owner, 0)
+        except PermissionError:
+            pass   # 処理は在り、別の利用者の物（生きている）
+        except OSError:
+            return False
+        since = mark.get("since")
+        born = (starts or {}).get(owner)
+        return not (born is not None and isinstance(since, (int, float)) and since > 0 and born > since + SLACK)
+    now = time.time() if now is None else now
+    return now - float(mark.get("_mtime") or 0) <= FRESH
+
+
+def watching(inbox, place, now=None, posix=os.name != "nt"):
+    """その場所の待ち受けの台本そのものが動いているか（alive は印の会話を見る。待ち受けが会話を再開させて終わった後も、会話が生きて
+    いれば alive は真のまま）。POSIX は印を書いた待ち受けの処理（pid）が在るか、Windows は印の更新が FRESH 秒以内か。"""
+    try:
+        mtime = os.stat(mark_path(inbox, place)).st_mtime
+    except OSError:
+        return False
+    got = read_mark(inbox, place)
+    if not got:
+        return False
+    if not posix:
+        return alive({**got, "_mtime": mtime}, now, posix)
+    return alive({"owner": got.get("pid"), "since": got.get("since")}, now, posix, chat_proc.start_times())
+
+
+def release(inbox, place, token):
+    """印がまだ自分の物なら消す（送る側がすぐに待ち受けの居ないときの道〔会話を戻すか起動し直す〕へ回れるように）。"""
+    with _mark_lock(mark_path(inbox, place)):
+        got = read_mark(inbox, place)
+        if got and got.get("token") == token:
+            try:
+                os.unlink(mark_path(inbox, place))
+            except OSError:
+                pass   # 残った印は、会話が終われば送る側が待ち受けを探すとき（listening）の _drop_dead が消し、会話が生きていれば次の待ち受けが書き直す（claim）
+
+
+def _living(inbox, now, posix, starts=None):
+    """受信箱の、生きた会話の印の並び（ファイルの名前の順）。POSIX では、会話の死んだ印を見つけたら消す（読んだ所の .pos は残す。
+    待ち受けが居た跡として順番待ちが使う）。消す直前に読み直し、token が替わっていれば（新しい待ち受けが書いた）消さない。
+    Windows は更新の時刻で見るので、ターンの間の会話の印も古く見える。消さない。"""
+    now = time.time() if now is None else now
+    try:
+        names = sorted(os.listdir(wakenames.wake_dir(inbox)))
+    except OSError:
+        return
+    if posix and starts is None:
+        starts = chat_proc.start_times()
+    for n in names:
+        if not MARK_NAME.fullmatch(n):
+            continue   # 同じ置き場の控え（<鍵>.warm.json など）は印でない。印と読むと持ち主の無い印として消していた
+        path = os.path.join(wakenames.wake_dir(inbox), n)
+        try:
+            mtime = os.stat(path).st_mtime
+            with open(path, encoding="utf-8") as f:
+                got = json.load(f)
+        except FileNotFoundError:
+            continue   # 並べた後に消えた（印は差し替えで書く _replace なので、書きかけは無い）
+        except (OSError, ValueError) as e:
+            filex.warn(f"注記: 待ち受けの印 {path} が読めない（{e}）。居ない待ち受けとした。直すか、要らなければ消す")
+            continue
+        if not isinstance(got, dict):
+            continue
+        if alive({**got, "_mtime": mtime}, now, posix, starts):
+            yield got
+        elif posix:
+            _drop_dead(path, got.get("token"))
+
+
+def _drop_dead(path, token):
+    """死んだ会話の印を消す。読み直した token が同じときだけ（読んでから消すまでに新しい待ち受けが書いた印は残す）。"""
+    try:
+        with _mark_lock(path):
+            with open(path, encoding="utf-8") as f:
+                again = json.load(f)
+            if isinstance(again, dict) and again.get("token") == token:
+                os.unlink(path)   # 閉じてから消す（Windows は開いたファイルを消せない）
+    except (OSError, ValueError):
+        pass   # 先に消えたか消せない。死んだ会話の印は alive が死んだとし続けるので、次の掃除でまた消す
+
+
+def listening(inbox, to, now=None, posix=os.name != "nt"):
+    """宛先 to を受ける、生きた会話の印が在れば、その印。無ければ None。now は印の更新の時刻と比べる今（既定は時計）。"""
+    return next((got for got in _living(inbox, now, posix) if to in (got.get("names") or [])), None)
+
+
+def listening_session(inbox, session, now=None, posix=os.name != "nt"):
+    """会話の id が session の、宛先を持つ生きた会話の印が在れば、その印。無ければ None（名前で引けない依頼元を会話の id で引く）。"""
+    return next((got for got in _living(inbox, now, posix) if session and got.get("session") == session and got.get("names")),
+                None)

@@ -6,7 +6,9 @@ orders.py から分けた（orders.py と wake_hook.py が互いを import す�
 import contextlib
 
 import gitx
-from nodes import deliver, provision, wake
+import wakenames
+import wakestate
+from nodes import deliver, provision
 from ports import chat, chat_talk
 
 
@@ -43,13 +45,13 @@ def compact_here(a, ports, cwd, judge=None, find=None):
         print(f"まだ compact の費用の元が取れない（{judged['why']}）。印を付けなかったので、このまま続けて、次の区切りで改めて打ってよい")
         return 0
     try:
-        provision.mark(cwd, gitx.root_of(common), {wake.COMPACT: attrs["session"], wake.COMPACT_FOCUS: focus or None},
+        provision.mark(cwd, gitx.root_of(common), {wakenames.COMPACT: attrs["session"], wakenames.COMPACT_FOCUS: focus or None},
                        ports.git)
     except (gitx.GitError, OSError) as e:
         print(f"止めた: compact の区切りの印を書けなかった（{e}）")
         return 1
     with contextlib.suppress(OSError):   # 待ち受けが費用の判断で付けた印の控えを消す（この印は会話が付けた物として扱わせる）
-        wake.compact_forget(inbox, ports.git.git_dir(cwd))
+        wakestate.compact_forget(inbox, ports.git.git_dir(cwd))
     wake_compact.compact_log(got, attrs, status="marked", **row)
     seen = ("compact の費用の元が取れると見たので" if judged["worth"]
             else f"compact の費用の元が取れるかを決められなかった（{judged['why']}）。決められないときは印を付けるので")

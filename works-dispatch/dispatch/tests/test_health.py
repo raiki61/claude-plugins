@@ -1,5 +1,5 @@
 """壊れても誰にも知らせが来ない所を、--tree と --todo の注記にする所（health.py）と、その元の片付け（clean.prune_kept）・
-版に依らない入口（limits_entry.py）・待ち受けの印の処理の番号の使い回し（wake.alive と claudex_proc.start_times）。
+版に依らない入口（limits_entry.py）・待ち受けの印の処理の番号の使い回し（wakemark.alive と claudex_proc.start_times）。
 標準は docs/standards/breakage-detection.md。"""
 
 import json
@@ -15,7 +15,9 @@ import claudex_proc
 import claudex_talk
 import health
 import limits_entry
-from nodes import clean, wake
+import wakemark
+import wakenames
+from nodes import clean
 from . import scratch
 
 NOW = 1_800_000_000
@@ -43,7 +45,7 @@ class Background(unittest.TestCase):
     def test_failed_and_unfinished_jobs_are_shown_and_fine_ones_are_not(self):
         self.job("takes", NOW - 60, "2\n", "Traceback 壊れた")
         self.job("moves", NOW - 60, "0\n")
-        self.job("retires", NOW - 60, f"{wake.NOT_NOW}\n")
+        self.job("retires", NOW - 60, f"{wakenames.NOT_NOW}\n")
         self.job("moves", NOW - (health.UNFINISHED_MIN * 60 + 1), "")   # 途中で止められた
         self.job("moves", NOW - 60, "")   # 走っている
         self.job("moves", NOW - 60, None)   # 終わりが分からない
@@ -77,11 +79,11 @@ class Queue(unittest.TestCase):
         self.inbox = pathlib.Path(scratch())
 
     def test_old_waiting_asks_are_one_line_per_place_and_empty_folders_go(self):
-        d = self.inbox / wake.QUEUE_DIR / "k1"
+        d = self.inbox / wakenames.QUEUE_DIR / "k1"
         for i, age in enumerate((health.QUEUE_STALE_MIN * 60 + 120, 60)):
             touch(d / f"{i}.json", json.dumps({"to": "co/調べ", "id": f"20261019-00000{i}-aaaaa{i}"}), NOW - age)
-        touch(self.inbox / wake.QUEUE_DIR / ".DS_Store")
-        empty = self.inbox / wake.QUEUE_DIR / "k2"
+        touch(self.inbox / wakenames.QUEUE_DIR / ".DS_Store")
+        empty = self.inbox / wakenames.QUEUE_DIR / "k2"
         empty.mkdir()
         os.utime(empty, (NOW - health.EMPTY_DAYS * 86400 - 1,) * 2)
         notes = health.stale_queue(str(self.inbox), NOW)
@@ -91,14 +93,14 @@ class Queue(unittest.TestCase):
         self.assertFalse(empty.exists())
 
     def test_fresh_queue_is_quiet(self):
-        touch(self.inbox / wake.QUEUE_DIR / "k1" / "0.json", json.dumps({"to": "co/調べ", "id": "x"}), NOW - 60)
+        touch(self.inbox / wakenames.QUEUE_DIR / "k1" / "0.json", json.dumps({"to": "co/調べ", "id": "x"}), NOW - 60)
         self.assertEqual(health.stale_queue(str(self.inbox), NOW), [])
 
 
 class Growth(unittest.TestCase):
     def test_large_ledgers_and_unreadable_lines_are_shown(self):
         inbox = pathlib.Path(scratch())
-        touch(inbox / wake.LOG, '{"kind": "ask"}\n' + "切れた行\n")
+        touch(inbox / wakenames.LOG, '{"kind": "ask"}\n' + "切れた行\n")
         notes = health.growth(str(inbox))
         self.assertEqual(len(notes), 1, notes)
         self.assertIn("読めない行が 1 行", notes[0])
@@ -223,9 +225,9 @@ class Reused(unittest.TestCase):
 
     def test_a_process_born_after_the_mark_is_not_the_conversation(self):
         mark = {"owner": os.getpid(), "since": NOW}
-        self.assertTrue(wake.alive(mark, posix=True, starts={os.getpid(): NOW - 100}))
-        self.assertFalse(wake.alive(mark, posix=True, starts={os.getpid(): NOW + wake.SLACK + 1}))
-        self.assertTrue(wake.alive({"owner": os.getpid(), "since": 0}, posix=True, starts={os.getpid(): NOW}))   # 前の版の印
+        self.assertTrue(wakemark.alive(mark, posix=True, starts={os.getpid(): NOW - 100}))
+        self.assertFalse(wakemark.alive(mark, posix=True, starts={os.getpid(): NOW + wakemark.SLACK + 1}))
+        self.assertTrue(wakemark.alive({"owner": os.getpid(), "since": 0}, posix=True, starts={os.getpid(): NOW}))   # 前の版の印
 
     @unittest.skipIf(os.name == "nt", "ps の無い Windows では start_times は ps を読まずに空を返す")
     def test_start_times_read_ps_elapsed(self):

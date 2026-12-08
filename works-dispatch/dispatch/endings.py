@@ -16,7 +16,10 @@ import gitx
 import queues
 import roster
 import todo
-from nodes import deliver, land, provision, tree, wake
+import wakenames
+import wakequeue
+import wakestate
+from nodes import deliver, land, provision, tree
 from ports import chat
 from taskcore import ledger, remind, states
 
@@ -87,24 +90,24 @@ def rest_here(a, ports, cwd):
         return 2
     ask = attrs.get("ask")
     pending = ask and attrs.get("delivered") != ask
-    moving = attrs.get(wake.MOVE_TO) and attrs[wake.MOVE_TO] != attrs.get("account")
+    moving = attrs.get(wakenames.MOVE_TO) and attrs[wakenames.MOVE_TO] != attrs.get("account")
     if pending and not moving:
         print(f"止めた: 結果報告していないタスク（タスク番号 {ask}）が在る。区切りは、受けたタスクを結果報告で閉じてから印す（--move がほかのアカウントへ"
-              f"移す印 company.{wake.MOVE_TO} を付けた会話だけは、結果報告の前でも印せる）")
+              f"移す印 company.{wakenames.MOVE_TO} を付けた会話だけは、結果報告の前でも印せる）")
         return 2
     common = ports.git.common_dir(cwd)
     try:
-        provision.mark(cwd, gitx.root_of(common), {wake.REST: attrs.get("session") or "1"}, ports.git)
+        provision.mark(cwd, gitx.root_of(common), {wakenames.REST: attrs.get("session") or "1"}, ports.git)
     except (gitx.GitError, OSError) as e:
         print(f"止めた: 区切りの印を書けなかった（{e}）")
         return 1
     if pending:
         # --move が移す印を付けたが、会話がターンの途中で移せなかった。区切りの印が結果報告の後にしか打てないと、タスクが長いと移す時が
         # 来ない（2026-10-19、p3 の週の枠が尽きる前に移そうとした部署。タスク番号 20261019-004101-f39d00 の困りごと）
-        print(f"区切りと印した。このターンの終わりに、待ち受けがこの会話をアカウント {attrs[wake.MOVE_TO]} へ移して起動し直し、"
-              f"新しい会話にタスク番号 {ask} を渡す（会話は空にしない。移せなければ区切りの印 company.{wake.REST} を外し、この会話のまま続ける。"
-              f"移す先の印 company.{wake.MOVE_TO} は残るので、次の --rest でまた試す）。新しい会話は前の会話の記憶を持たないので、"
-              f"このターンを終える前に、作業場の git ディレクトリの {wake.HANDOFF}（{os.path.join(ports.git.git_dir(cwd), wake.HANDOFF)}）に"
+        print(f"区切りと印した。このターンの終わりに、待ち受けがこの会話をアカウント {attrs[wakenames.MOVE_TO]} へ移して起動し直し、"
+              f"新しい会話にタスク番号 {ask} を渡す（会話は空にしない。移せなければ区切りの印 company.{wakenames.REST} を外し、この会話のまま続ける。"
+              f"移す先の印 company.{wakenames.MOVE_TO} は残るので、次の --rest でまた試す）。新しい会話は前の会話の記憶を持たないので、"
+              f"このターンを終える前に、作業場の git ディレクトリの {wakenames.HANDOFF}（{os.path.join(ports.git.git_dir(cwd), wakenames.HANDOFF)}）に"
               "引継ぎ（完了したこと・次の手）を書く。新しい会話への最初の文がそのファイルを指す")
         return 0
     print("区切りと印した。このターンの終わりに、窓の入力フィールドが空なら、機械がこの会話の窓に /clear を打って空にする"
@@ -132,7 +135,7 @@ def _done_refuse_open_work(attrs, common, place, cwd, ports):
     if ask and attrs.get("delivered") != ask:
         print(f"止めた: 結果報告していないタスク（タスク番号 {ask}）が在る。終わりは、受けたタスクを結果報告で閉じてから印す")
         return 2
-    if wake.queued(deliver.inbox_of(common), place):
+    if wakequeue.queued(deliver.inbox_of(common), place):
         print("止めた: 順番待ちにタスクが在る。待ち受けが渡す次のタスクを済ませてから印す")
         return 2
     waiting = asked_open(deliver.inbox_of(common), attrs, ports.git.toplevel(cwd) or cwd)
@@ -206,14 +209,14 @@ def finish_here(a, ports, cwd):
     if rc:
         return rc
     try:
-        provision.mark(cwd, root, {"session": talk, wake.FINISHED: talk, wake.RETIRE_KEPT: None}, ports.git)
+        provision.mark(cwd, root, {"session": talk, wakenames.FINISHED: talk, wakenames.RETIRE_KEPT: None}, ports.git)
     except (gitx.GitError, OSError) as e:
         print(f"止めた: 終わりの印を書けなかった（{e}）")
         return 1
     print("終わりと印した。このターンの終わりに、機械がこの会話を止め、部屋（作業場・worktree・会話・手元のブランチ）を --clean と同じ決まりで"
           "片付ける。片付けられなければ部屋を残し、訳は --clean の一覧に出る。人がこの会話に打つと印が外れる。"
           "裏の処理（run_in_background の Bash・裏のサブエージェントなど）が残っていれば、要らない物は止めてからターンを終える"
-          f"（残したままなら、終わるか {wake.RETIRE_GRACE // 60} 分たつまで待ち、会話ごと止めて畳む）")
+          f"（残したままなら、終わるか {wakestate.RETIRE_GRACE // 60} 分たつまで待ち、会話ごと止めて畳む）")
     return 0
 
 
@@ -339,13 +342,13 @@ def leftover(cwd, attrs, g=gitx, gh=ghx):
     --land が止まって入れ損ねた部署が、未解決の質問に「担当者: 段取り」と書いただけで段取りに頼まず、1 日残った。--clean はこれを、
     返事を待つだけの部署と同じ一行で出していた。"""
     ask = attrs.get("ask")
-    if not attrs.get("role") or not ask or attrs.get("delivered") != ask or attrs.get(wake.FINISHED):
+    if not attrs.get("role") or not ask or attrs.get("delivered") != ask or attrs.get(wakenames.FINISHED):
         return None
     common, place = g.common_dir(cwd), g.git_dir(cwd)
     if not common or not place or os.path.realpath(place) == os.path.realpath(common):
         return None
     inbox = deliver.inbox_of(common)
-    if wake.queued(inbox, place):
+    if wakequeue.queued(inbox, place):
         return None
     root = g.toplevel(cwd) or cwd
     waiting = asked_open(inbox, attrs, root)

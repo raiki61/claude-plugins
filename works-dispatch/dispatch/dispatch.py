@@ -86,7 +86,7 @@ id・依頼元〔呼んだ会話〕）を書く（会社の形の設計 4.2）�
 
 PR と issue を開く回（--pr・--issue と引数なしの一覧）の流れは catchups.py が持つ。
 --task（部署を立てる）は deptstart.py、--tree・--sync・--check は shapes.py、--init・--init-company は inits.py、--clean は cleans.py が持つ。
---ask（依頼。会社の形の設計 4.5）と --take・--withdraw の流れは orders.py、--deliver（結果報告）は delivers.py が持つ。
+--ask（依頼。会社の形の設計 4.5）の流れは orders.py、--take・--withdraw・--first の流れは queuecmds.py、--deliver（結果報告）は delivers.py が持つ。
 --say・--note は says.py、--nudge は nudges.py、--wait・--rest・--done は endings.py、--compact は compacts.py が持つ。
 --reorg と --desk（部署と窓口の属性の付け替え）の流れは reorg.py が持つ。
 --handover（部署か窓口の受け持ちを同じ会社のほかの部署へ移す）の流れは handover.py が持つ。
@@ -118,6 +118,7 @@ import rentfx  # noqa: E402
 import rolelaunch  # noqa: E402
 from nodes import role  # noqa: E402
 import orders  # noqa: E402
+import queuecmds  # noqa: E402
 import nudges  # noqa: E402
 import says  # noqa: E402
 import endings  # noqa: E402
@@ -693,11 +694,11 @@ def _api_and_orders(a, ports):
         _result(a, **out)
         return rc
     if a.take is not None:
-        return orders.take(a, ports, os.getcwd(), deptstart._task)
+        return queuecmds.take(a, ports, os.getcwd(), deptstart._task)
     if a.withdraw is not None:
-        return orders.withdraw(a, ports, os.getcwd())
+        return queuecmds.withdraw(a, ports, os.getcwd())
     if a.first is not None:
-        return orders.first(a, ports, os.getcwd())
+        return queuecmds.first(a, ports, os.getcwd())
     if a.nudge is not None:
         return nudges.nudge(a, ports, os.getcwd())
     if a.note is not None:

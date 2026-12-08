@@ -23,7 +23,8 @@ import gitx
 import herdr as real_herdr
 import orders
 import shape_hook
-from nodes import clean, land, provision, role, sync, tree, wake
+import wakenames
+from nodes import clean, land, provision, role, sync, tree
 from . import rmtree, scratch, write
 
 
@@ -41,6 +42,7 @@ class OpenAsks(unittest.TestCase):
     """--tree がログから出す、まだ閉じていないタスク（deliver.open_asks・calls.asks_of）と、ほかの会社が兼ねる窓口（会社の形の desk）。"""
 
     def test_an_ask_closes_by_its_delivery_its_notice_a_forward_or_a_withdrawal(self):
+        import deliver_legacy
         from nodes import deliver
         ask = lambda i, **k: {"kind": "ask", "id": i, "status": "queued", "to": {"company": "co", "name": "調べ"}, **k}
         records = [ask("a1"), ask("a2"), ask("a3"), ask("a4"), ask("a5"), ask("a6"), {"kind": "ask", "id": "a7", "status": "failed"},
@@ -52,8 +54,8 @@ class OpenAsks(unittest.TestCase):
         self.assertEqual([r["id"] for r in deliver.open_asks(records)], ["a5", "a6"])
         f = pathlib.Path(scratch(), "q-ask.md")
         f.write_text("段取りが回した: 割り振りが止まっている\n\n---\n\n前提が違う、と思ったら返して。\n\n## 困りごと\n本文\n", encoding="utf-8")
-        self.assertEqual(deliver.ask_title(str(f)), "本文")
-        self.assertIsNone(deliver.ask_title("/無い"))
+        self.assertEqual(deliver_legacy.ask_title(str(f)), "本文")
+        self.assertIsNone(deliver_legacy.ask_title("/無い"))
 
     def test_the_desk_of_another_company_written_in_the_shape_is_the_desk(self):
         d = scratch()
@@ -408,7 +410,7 @@ class Build(unittest.TestCase):
     def test_a_worktree_carrying_a_copy_of_the_head_office_attrs_is_not_a_department(self):
         # git の worktree add は本社の config.worktree を写す。ツールの一時の場所は、中身を出し終えて属性を消すまで本社と同じ名前の部署に
         # 見え、--ask 段取り が「2 つ以上ある」で止まった（2026-10-18。タスク番号 596ed5）。属性を消す前の、写したままの形で確かめる
-        from nodes import deliver
+        import deliver_target
         src, _ = make_world()
         gitx.enable_worktree_config(str(src))
         for k, v in (("name", "段取り"), ("role", "段取り"), ("session", "s-h"), ("reloaded", "1 1")):
@@ -424,14 +426,14 @@ class Build(unittest.TestCase):
                   for e in gitx.listed_worktrees(str(src))]
         [c] = tree.build([str(src)], {str(src): places}, [], gitx.worktree_attrs,
                          lambda root: {"source": None, "name": None, "skills": [], "problems": []})
-        dept = deliver.find_target([c], str(src), "段取り")["department"]
+        dept = deliver_target.find_target([c], str(src), "段取り")["department"]
         self.assertTrue(dept["head_office"])
         self.assertEqual(next(d for d in c["departments"] if d["path"] == place)["attrs"], {})
 
     def test_a_worktree_a_department_cut_from_its_own_place_is_not_a_department(self):
         # 部署が自分の作業場から git worktree add で試しの一時の worktree を切ると、部署の属性（base も）が全部写り、--move・--ask・--land が
         # 「2 つ以上ある」で止まった（2026-10-19、説明書の value-rules を回す一時の worktree。タスク番号 7d0ac0）。属性を書いた worktree の id で見分ける
-        from nodes import deliver
+        import deliver_target
         src, root = make_world()
         place = str(pathlib.Path(root) / "dept")
         git("-C", str(src), "worktree", "add", "-q", "-b", "dept/a", place, "origin/main")
@@ -455,7 +457,7 @@ class Build(unittest.TestCase):
                   for e in gitx.listed_worktrees(str(src))]
         [c] = tree.build([str(src)], {str(src): places}, [], gitx.worktree_attrs,
                          lambda root: {"source": None, "name": None, "skills": [], "problems": []})
-        self.assertEqual(deliver.find_target([c], str(src), "説明書")["department"]["path"], os.path.realpath(place))
+        self.assertEqual(deliver_target.find_target([c], str(src), "説明書")["department"]["path"], os.path.realpath(place))
         from landplace import find
         self.assertEqual([p["path"] for p, _ in find(places, "説明書", gitx.worktree_attrs)], [os.path.realpath(place)])
         # 写しの場所に部署を立てる（属性を書く）と、写しの残りを先に消し、書いた物だけが残る
@@ -740,7 +742,7 @@ class Entry(unittest.TestCase):
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口"}, self.g)
         for k, v in {"role": "窓口", "name": "窓口"}.items():   # id を書く前の版の本社から写った属性
             self.g.set_worktree_attr(copy, k, v)
-        provision.mark(pr_place, self.src, {wake.OPENED: "pr"}, self.g)
+        provision.mark(pr_place, self.src, {wakenames.OPENED: "pr"}, self.g)
         self.ports.term.open_at(pr_place, agent="claude")
         self.ports.term.open_at(copy, agent="claude")
         rc, out = self.main("--sync", "--dry-run")

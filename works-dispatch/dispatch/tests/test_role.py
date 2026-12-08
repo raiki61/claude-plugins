@@ -21,6 +21,9 @@ import dispatch
 import health
 import known_keys
 import orders
+import asknew
+import askboss
+import queuecmds
 import rolelaunch
 import roleload
 import stops
@@ -494,7 +497,7 @@ class Launch(unittest.TestCase):
 class Hook(unittest.TestCase):
     def setUp(self):
         self.g, self.src, root = fakegit.world()
-        fakegit.wire(self, self.g, role_hook, orders, stops, wake_hook, wake_vacant, wake_handoff, wake_check, wake_warm, wake_window, wake_compact,
+        fakegit.wire(self, self.g, role_hook, orders, asknew, askboss, queuecmds, stops, wake_hook, wake_vacant, wake_handoff, wake_check, wake_warm, wake_window, wake_compact,
                      wake_knot, wake_spawn)
         self.place = self.g.add_worktree(str(pathlib.Path(root) / "dept"), "dept/a", "origin/main")
         self.env = {"WORKS_DISPATCH_CONFIG": str(pathlib.Path(root).parent / "conf" / "dispatch.toml"),

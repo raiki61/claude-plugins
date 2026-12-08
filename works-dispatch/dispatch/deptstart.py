@@ -17,7 +17,8 @@ import gitx
 import rolelaunch
 import roleload
 import roster
-from nodes import accounts, assign, clean, launch, provision, role, sessions, sync, tree, wake
+import wakenames
+from nodes import accounts, assign, clean, launch, provision, role, sessions, sync, tree
 from ports import chat, term
 
 
@@ -284,7 +285,7 @@ class _TaskStart:
                       "config": None if self.cfg_path == config.path_of(None, {}) else self.cfg_path,
                       # 起動したときの会社の形の model・effort（new の部署の待ち受けが、今の値と比べて起動し直すかを決める）
                       rolelaunch.OWN_MODEL: self.own["model"], rolelaunch.OWN_EFFORT: self.own["effort"],
-                      wake.LAUNCHED: rolelaunch.launch_key(the_role, self.duty, self.own), **{k: v for k, v in (self.extra_attrs or {}).items() if v}}
+                      wakenames.LAUNCHED: rolelaunch.launch_key(the_role, self.duty, self.own), **{k: v for k, v in (self.extra_attrs or {}).items() if v}}
         self.route = ("結果報告のコマンドで依頼元の窓へ" if self.tail else f"SendMessage で「{caller['name']}」へ"
                       if caller["name"] and caller["account"] == account else f"--say で「{caller['name']}」へ"
                       if caller["name"] else "区切りで画面に書いて止まる")

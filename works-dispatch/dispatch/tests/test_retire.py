@@ -21,7 +21,9 @@ import stops
 import says
 import endings
 import retire
-from nodes import deliver, provision, wake
+import wakenames
+import wakequeue
+from nodes import deliver, provision
 from . import rmtree, scratch
 
 
@@ -108,11 +110,11 @@ class Retire(RetireWorld, unittest.TestCase):
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
         self.assertIn("メインブランチ", out)
-        self.assertNotIn(wake.FINISHED, self.g.worktree_attrs(self.place))
+        self.assertNotIn(wakenames.FINISHED, self.g.worktree_attrs(self.place))
         self.g.push(self.place, "HEAD", "main")
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.g.worktree_attrs(self.place)[wake.FINISHED], "s-dept")
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.FINISHED], "s-dept")
 
     def test_done_refuses_while_an_ask_this_department_made_has_no_answer(self):
         # 業務改革が社長室に問いを回して答えを待つ間に畳むと、答えを受ける会話が居ない（813bb8 の見直しの指摘）
@@ -183,7 +185,7 @@ class Retire(RetireWorld, unittest.TestCase):
         rc, out = self.main(self.src, "--done")
         self.assertEqual(rc, 2, out)
         self.assertIn("窓口は畳まない", out)
-        provision.mark(self.place, self.src, {"lifecycle": "persistent", wake.FINISHED: None}, self.g)
+        provision.mark(self.place, self.src, {"lifecycle": "persistent", wakenames.FINISHED: None}, self.g)
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
         self.assertIn("always の部署は畳まない", out)
@@ -207,7 +209,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual((self.stopped, self.removed), ([], []))
         self.assertTrue(os.path.exists(self.place))
         self.assertEqual([r["status"] for r in self.retired()], ["kept"])
-        self.assertIn("手元にしか無い commit", self.g.worktree_attrs(self.place)[wake.RETIRE_KEPT])
+        self.assertIn("手元にしか無い commit", self.g.worktree_attrs(self.place)[wakenames.RETIRE_KEPT])
 
     def test_retire_folds_an_unpushed_department_whose_head_a_backup_branch_holds(self):
         # PR の無い試作の部署の commit を push せず、持ち主が手元に控えのブランチを作ってから --retire を打った（2026-11-01、
@@ -218,7 +220,7 @@ class Retire(RetireWorld, unittest.TestCase):
         rc, out = self.main(self.src, "--retire", "調べ")   # 部署のブランチの stash は控えのブランチに残らない
         self.assertEqual(rc, 2, out)
         self.assertEqual((self.stopped, self.retired()[-1]["status"]), ([], "kept"))
-        self.assertIn(cleans.DEPT_REASONS["unpushed"], self.g.worktree_attrs(self.place)[wake.RETIRE_KEPT])
+        self.assertIn(cleans.DEPT_REASONS["unpushed"], self.g.worktree_attrs(self.place)[wakenames.RETIRE_KEPT])
         self.g.stashes.clear()
         self.g.local["backup/dept-a"] = head
         row = self.clean_row()   # 一覧は今までどおり残す（控えを作ったと決めた人が --retire で畳む）
@@ -261,7 +263,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual(self.stopped, [])
 
     def test_done_and_retire_refuse_while_an_ask_waits_in_the_queue(self):
-        wake.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
+        wakequeue.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
         self.assertIn("順番待ちにタスクが在る", out)
@@ -276,7 +278,7 @@ class Retire(RetireWorld, unittest.TestCase):
         brief = os.path.join(self.root, "q2-ask.md")
         with open(brief, "w", encoding="utf-8") as f:
             f.write("積まれていたタスク\n")
-        wake.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "20261111-000000-abc123", "line": "タスクです", "file": brief,
+        wakequeue.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "20261111-000000-abc123", "line": "タスクです", "file": brief,
                                                              "title": "積まれていたタスク", "marks": {"ask": "20261111-000000-abc123"}})
         made = []
 
@@ -291,7 +293,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertIn("順番待ちにタスクが在る", out)
         self.assertEqual(self.stopped, [])
         place_dir = self.g.git_dir(self.place)
-        self.assertEqual(len(wake.queued(self.inbox, place_dir)), 1)
+        self.assertEqual(len(wakequeue.queued(self.inbox, place_dir)), 1)
 
         def ok(cfg, repo, ns, ports, **kw):
             path = os.path.join(self.root, "per-ask")
@@ -300,15 +302,15 @@ class Retire(RetireWorld, unittest.TestCase):
             return 0
         with mock.patch.object(deptstart, "_task", ok):   # 回せたら順番待ちが空になり、そのまま畳む
             rc, out = self.main(self.src, "--retire", "調べ")
-        self.assertEqual(wake.queued(self.inbox, place_dir), [], out)
+        self.assertEqual(wakequeue.queued(self.inbox, place_dir), [], out)
         self.assertNotIn("順番待ちにタスクが在る", out)
         self.assertEqual(self.stopped, ["d"], out)
         self.assertEqual(self.retired()[-1]["status"], "done", out)
 
     def test_done_clears_the_reason_a_former_retire_left(self):
-        provision.mark(self.place, self.src, {wake.RETIRE_KEPT: "前の訳"}, self.g)
+        provision.mark(self.place, self.src, {wakenames.RETIRE_KEPT: "前の訳"}, self.g)
         self.assertEqual(self.main(self.place, "--done")[0], 0)
-        self.assertNotIn(wake.RETIRE_KEPT, self.g.worktree_attrs(self.place))
+        self.assertNotIn(wakenames.RETIRE_KEPT, self.g.worktree_attrs(self.place))
 
     def test_done_refuses_a_department_without_its_talk_id(self):
         provision.mark(self.place, self.src, {"session": None}, self.g)
@@ -329,7 +331,7 @@ class Retire(RetireWorld, unittest.TestCase):
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 0, out)
         attrs = self.g.worktree_attrs(self.place)
-        self.assertEqual((attrs["session"], attrs[wake.FINISHED]), ("s-dept", "s-dept"))
+        self.assertEqual((attrs["session"], attrs[wakenames.FINISHED]), ("s-dept", "s-dept"))
 
     def test_retire_finds_the_talk_by_its_short_id_when_the_long_id_is_missing(self):
         provision.mark(self.place, self.src, {"session": None, "job": "d"}, self.g)
@@ -421,14 +423,14 @@ class Retire(RetireWorld, unittest.TestCase):
         del self.g.origin["other"]   # 先頭を持つ origin のブランチは消え、手元の origin/other の控えにだけ残る
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 2, out)
-        for got in (out, self.g.worktree_attrs(self.place)[wake.RETIRE_KEPT]):   # どの先頭が origin に無いかと、残す手（push）を出す
+        for got in (out, self.g.worktree_attrs(self.place)[wakenames.RETIRE_KEPT]):   # どの先頭が origin に無いかと、残す手（push）を出す
             self.assertIn(head[:9], got)
             self.assertIn("git push origin dept/a", got)
         self.assertEqual((self.stopped, self.removed), ([], []))
         rc, out = self.main(self.place, "--done")   # 部署が自分で畳むのは、入れてからだけ
         self.assertEqual(rc, 2, out)
         self.assertIn("origin/main", out)
-        self.assertNotIn(wake.FINISHED, self.g.worktree_attrs(self.place))
+        self.assertNotIn(wakenames.FINISHED, self.g.worktree_attrs(self.place))
         self.g.push(self.place, head, "dept/a")
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 0, out)
@@ -468,9 +470,9 @@ class Retire(RetireWorld, unittest.TestCase):
         rc, out = self.main(self.src, "--retire", "調べ")   # GitHub がマージを知らなければ、前と同じく手元の作業として残す
         self.assertEqual(rc, 2, out)
         self.assertEqual((self.stopped, self.retired()[-1]["status"]), ([], "kept"))
-        self.assertIn(cleans.DEPT_REASONS["unpushed"], self.g.worktree_attrs(self.place)[wake.RETIRE_KEPT])
+        self.assertIn(cleans.DEPT_REASONS["unpushed"], self.g.worktree_attrs(self.place)[wakenames.RETIRE_KEPT])
         self.ports.gh.merged_into[head] = merged_into
-        provision.mark(self.place, self.src, {wake.RETIRE_KEPT: None}, self.g)   # 残した訳が --clean の行に先に出る
+        provision.mark(self.place, self.src, {wakenames.RETIRE_KEPT: None}, self.g)   # 残した訳が --clean の行に先に出る
         row = self.clean_row()
         self.assertIn("feat/x", row)
         self.assertIn("--retire 調べ", row)
@@ -567,10 +569,10 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertTrue(os.path.exists(self.place))
         self.assertEqual(self.retired()[-1]["status"], "kept")
-        self.assertIn("No job matching", self.g.worktree_attrs(self.place)[wake.RETIRE_KEPT])
+        self.assertIn("No job matching", self.g.worktree_attrs(self.place)[wakenames.RETIRE_KEPT])
         row = self.clean_row()   # 残した訳（止められなかった会話の id と、止める手の答え）を一覧の行に出す
         self.assertIn(cleans.DEPT_REASONS["running"], row)
-        self.assertIn(self.g.worktree_attrs(self.place)[wake.RETIRE_KEPT], row)
+        self.assertIn(self.g.worktree_attrs(self.place)[wakenames.RETIRE_KEPT], row)
         self.assertIn("No job matching", row)
 
     def test_clean_points_to_retire_for_a_delivered_talk_without_the_mark(self):
@@ -744,12 +746,12 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertIsNone(self.after(count=deliver.STOP_LIMIT))
         self.assertIsNone(endings.stop_after({"session_id": "other"}, self.place, self.g.worktree_attrs(self.place), 0,
                                             os.path.dirname(self.cfg), self.g))   # 同じ作業場の別の会話
-        wake.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
+        wakequeue.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q2", "line": "タスクです（タスク番号 q2）", "marks": {"ask": "q2"}})
         self.assertIsNone(self.after())   # 順番待ちは待ち受けが渡す
-        wake.take(self.inbox, self.g.git_dir(self.place))
-        provision.mark(self.place, self.src, {wake.FINISHED: "s-dept"}, self.g)
+        wakequeue.take(self.inbox, self.g.git_dir(self.place))
+        provision.mark(self.place, self.src, {wakenames.FINISHED: "s-dept"}, self.g)
         self.assertIsNone(self.after())
-        provision.mark(self.place, self.src, {wake.FINISHED: None, "lifecycle": "persistent"}, self.g)
+        provision.mark(self.place, self.src, {wakenames.FINISHED: None, "lifecycle": "persistent"}, self.g)
         self.assertIsNone(self.after())   # always の部署は畳まない
         self.assertIsNone(endings.stop_after({"session_id": "s-desk"}, self.src, {"role": "窓口", "name": "desk", "ask": "q1",
                                                                                 "delivered": "q1"}, 0, os.path.dirname(self.cfg), self.g))
@@ -984,7 +986,7 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
                         {"id": "d", "sessionId": "s-dept", "cwd": self.place, "kind": "background", "status": "idle"},
                         {"sessionId": "s-mine", "cwd": self.place, "kind": "interactive", "status": "idle"}]
                 if case == "not_finished":
-                    provision.mark(self.place, self.src, {wake.FINISHED: "s-dept"}, self.g)
+                    provision.mark(self.place, self.src, {wakenames.FINISHED: "s-dept"}, self.g)
                 rc, out = self.main(self.src)
                 self.assertTrue(os.path.exists(self.place), out)
                 self.assertEqual(self.said(), [])

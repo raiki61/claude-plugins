@@ -17,7 +17,10 @@ import limits
 import role_hook
 from ports import chat, chat_talk
 import rolelaunch
-from nodes import accounts, batch, deliver, land, landqueue, provision, role, tree, wake
+import wakenames
+import wakequeue
+import wakestate
+from nodes import accounts, batch, deliver, land, landqueue, provision, role, tree
 
 
 # 会話の始まり（SessionStart）のうち、会話が空で始まった物（source）。ほかの始まり（resume・compact）は前の会話を持っている
@@ -83,10 +86,10 @@ def again_text(attrs, run):
 
 def read_part(got):
     """ログのうち、この場所の待ち受けが読み終えた所（wake の pos）までの行。読めなければ None（全部を読んだと見る）。"""
-    pos = wake.read_pos(got["inbox"], got["place"])
+    pos = wakestate.read_pos(got["inbox"], got["place"])
     if pos is None:
         return None
-    path = os.path.join(got["inbox"], wake.LOG)
+    path = os.path.join(got["inbox"], wakenames.LOG)
     try:
         read = filex.read_jsonl(path, end=pos)
     except OSError:
@@ -120,19 +123,19 @@ def early_due(got, attrs, env=os.environ, now=time.time):
         rows = accounts.rank(cfg.accounts, limits.read_limits(cfg.limits_dir, metered), cfg.limit_percent, at, None,
                              margin_minutes=cfg.hours_margin_minutes, early_percent=cfg.early_percent,
                              early_reset_hours=cfg.early_reset_hours)
-        got_ = accounts.early(rows, attrs.get("account"), cfg.early_percent, cfg.early_reset_hours, at, attrs.get(wake.MOVE_TO),
-                              attrs.get(wake.MOVE_KEPT))
-        if got_ and not got_["to"] and not attrs.get(wake.MOVE_TO):
+        got_ = accounts.early(rows, attrs.get("account"), cfg.early_percent, cfg.early_reset_hours, at, attrs.get(wakenames.MOVE_TO),
+                              attrs.get(wakenames.MOVE_KEPT))
+        if got_ and not got_["to"] and not attrs.get(wakenames.MOVE_TO):
             seen = f"{attrs.get('account')}/{got_['kind']}"
-            if attrs.get(wake.MOVE_SKIPPED) != seen:
+            if attrs.get(wakenames.MOVE_SKIPPED) != seen:
                 deliver.log(got["inbox"], {"kind": "moved", "at": at, "name": attrs.get("name"), "path": got["cwd"],
-                                           "from": attrs.get("account"), "to": None, "why": wake.EARLY, "status": "skipped", "detail": got_["why"]})
-                provision.mark(got["cwd"], got["root"], {wake.MOVE_SKIPPED: seen}, gitx)
-        elif got_ is None and attrs.get(wake.MOVE_SKIPPED):
-            provision.mark(got["cwd"], got["root"], {wake.MOVE_SKIPPED: None}, gitx)   # 目安を下回った。次に達したらまた残す
+                                           "from": attrs.get("account"), "to": None, "why": wakenames.EARLY, "status": "skipped", "detail": got_["why"]})
+                provision.mark(got["cwd"], got["root"], {wakenames.MOVE_SKIPPED: seen}, gitx)
+        elif got_ is None and attrs.get(wakenames.MOVE_SKIPPED):
+            provision.mark(got["cwd"], got["root"], {wakenames.MOVE_SKIPPED: None}, gitx)   # 目安を下回った。次に達したらまた残す
     except Exception:  # 設定を読めなくても、タスクは渡す
         return False
-    return bool(attrs.get(wake.MOVE_TO) or got_ and got_["to"])
+    return bool(attrs.get(wakenames.MOVE_TO) or got_ and got_["to"])
 
 
 def follow_main(got, attrs, catch_up=None, adopt=None):
@@ -189,9 +192,9 @@ def _restart_note(got, attrs, r, said):
     account = attrs.get("account")
     if not account:
         return said + "が、部署のアカウントが分からないので起動し直さない"
-    if not attrs.get(wake.MOVE_TO):
+    if not attrs.get(wakenames.MOVE_TO):
         try:
-            provision.mark(got["cwd"], got["root"], {wake.MOVE_TO: account}, gitx)
+            provision.mark(got["cwd"], got["root"], {wakenames.MOVE_TO: account}, gitx)
         except Exception as e:  # 印を書けなくても、タスクは渡す
             return said + f"が、起動し直す印を書けないので前の起動のまま受ける（{type(e).__name__}: {e}）"
     if attrs.get("fresh") == role.FRESH:
@@ -254,19 +257,19 @@ def restart_due(got, payload, attrs, key_of=role_hook.launch_key, at_rest=False,
     同じ・会社の形を読めない・この会話の起動し直しがもう走っている（company.restarting がこの会話の id。人が打って待ち受けが
     替わった後など。2 本走らせると同じ部署の会話が 2 つ立ちうる）・部署の作業場がブランチに居ない（detached HEAD。--move が移さない）・保留のタスクが在る（company.parked。起動し直すと、保留の答えを返す
     会話の中身が消える）ときは起動し直さない。"""
-    if (attrs.get(deliver.PARKED) or not at_rest and (attrs.get("fresh") != role.FRESH or not wake.queued(got["inbox"], got["place"]))
+    if (attrs.get(deliver.PARKED) or not at_rest and (attrs.get("fresh") != role.FRESH or not wakequeue.queued(got["inbox"], got["place"]))
             or payload.get("background_tasks") or not (attrs.get("job") or attrs.get("session"))
-            or attrs.get(wake.RESTARTING) == got["session"]):
+            or attrs.get(wakenames.RESTARTING) == got["session"]):
         return None
     if not provision.desk_seat(got["place"], gitx.common_dir(got["cwd"]), attrs) and gitx.branch(got["cwd"]) is None:
-        return None   # ブランチの決まらない部署は起動し直せない（move._unbranched）。--move を走らせて断られるのをタスクのたびに繰り返さない
+        return None   # ブランチの決まらない部署は起動し直せない（movelaunch.unbranched）。--move を走らせて断られるのをタスクのたびに繰り返さない
     try:
         key = key_of(got["cwd"], attrs)
     except Exception:  # 会社の形を読めなくても、タスクは渡す
         return None
     if key is None:
         return None
-    if key not in (attrs.get(wake.LAUNCHED) or rolelaunch.NO_FLAGS, attrs.get(wake.RESTART_KEPT)):
+    if key not in (attrs.get(wakenames.LAUNCHED) or rolelaunch.NO_FLAGS, attrs.get(wakenames.RESTART_KEPT)):
         return key
     return key if early_of(got, attrs) else None
 

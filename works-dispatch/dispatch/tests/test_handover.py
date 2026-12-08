@@ -17,6 +17,11 @@ import gitx
 import delivers
 import roster
 import role_hook
+import deliver_target
+import wakemark
+import wakenames
+import wakequeue
+import wakestate
 from nodes import deliver, handover, provision, wake
 from taskcore import ledger
 
@@ -67,7 +72,7 @@ class Handover(unittest.TestCase):
             {"id": "d", "sessionId": "s-desk", "name": "段取り", "cwd": self.src, "kind": "interactive", "status": "idle"}]
         self.ports._cwd = self.place
         self.inbox = os.path.join(self.src, ".git", "company", "inbox")
-        os.makedirs(os.path.join(self.inbox, wake.WAKE_DIR), exist_ok=True)
+        os.makedirs(os.path.join(self.inbox, wakenames.WAKE_DIR), exist_ok=True)
         self.log = os.path.join(self.inbox, deliver.LOG)
         self.desk_place = self.g.git_dir(self.src)
         self.office_place = self.g.git_dir(self.place)
@@ -81,13 +86,13 @@ class Handover(unittest.TestCase):
     def read_to_end(self, place):
         """その場所の待ち受けがログを終わりまで読んだ形。"""
         size = os.path.getsize(self.log) if os.path.isfile(self.log) else 0
-        with open(wake.pos_path(self.inbox, place), "w", encoding="utf-8") as f:
+        with open(wakestate.pos_path(self.inbox, place), "w", encoding="utf-8") as f:
             f.write(str(size))
 
     def queue(self, ask_id, kind="task"):
         body = pathlib.Path(self.inbox, f"{ask_id}-ask.md")
         body.write_text(f'+++\ntype = "{kind}"\n+++\nタスク {ask_id}\n', encoding="utf-8")
-        wake.enqueue(self.inbox, self.desk_place, {"id": ask_id, "to": f"{self.company}/段取り", "file": str(body), "line": "x",
+        wakequeue.enqueue(self.inbox, self.desk_place, {"id": ask_id, "to": f"{self.company}/段取り", "file": str(body), "line": "x",
                                                    "digest": "d", "marks": {"boss": "窓口をたたむ"}, "at": 1.0, "from": "s-x",
                                                    "title": "t"})
 
@@ -108,7 +113,7 @@ class Handover(unittest.TestCase):
         self.assertIn("本社の窓口を解く", out)
         self.assertEqual((pathlib.Path(self.log).read_bytes(), self.g.worktree_attrs(self.src), self.g.worktree_attrs(self.place)),
                          before)
-        self.assertEqual([q["id"] for q in wake.queued(self.inbox, self.desk_place)], ["q1"])
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.desk_place)], ["q1"])
 
     def test_handover_moves_the_names_the_queue_and_the_unread_notices(self):
         self.say("段取り", "a1")
@@ -124,8 +129,8 @@ class Handover(unittest.TestCase):
         self.assertEqual((got[0]["names"], got[0]["desk"], got[0]["since"]),
                          ([f"{self.company}/段取り"], True, os.path.getsize(self.log) - self._tail_bytes()))
         self.assertEqual({k: v for k, v in self.g.worktree_attrs(self.src).items()}, {})   # 本社の窓口は解いた
-        self.assertEqual(wake.queued(self.inbox, self.desk_place), [])
-        moved = wake.queued(self.inbox, self.office_place)
+        self.assertEqual(wakequeue.queued(self.inbox, self.desk_place), [])
+        moved = wakequeue.queued(self.inbox, self.office_place)
         self.assertEqual([(q["id"], q["to"]) for q in moved], [("q1", f"{self.company}/社長室")])
         copies = [r for r in self.rows() if r.get("copied")]
         self.assertEqual([(r["id"], r["to"]) for r in copies], [("a2", f"{self.company}/社長室")])
@@ -154,10 +159,10 @@ class Handover(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.say("段取り", "a3")   # 引き継いだ後に互換の宛先へ届いた知らせ
         attrs = self.g.worktree_attrs(self.place)
-        names = wake.addresses(self.company, attrs, gitx.former_names(attrs))
+        names = wakenames.addresses(self.company, attrs, gitx.former_names(attrs))
         since = gitx.inherited_since(attrs)
         seen = []
-        pos = wake.read_pos(self.inbox, self.office_place)
+        pos = wakestate.read_pos(self.inbox, self.office_place)
         while True:   # 待ち受けと同じ区切りで読む（_names_at の切れ目ごと）
             now, cut = wake._names_at(names, since, pos)
             rows, pos, _ = wake.read_new(self.log, pos, cut)
@@ -173,7 +178,7 @@ class Handover(unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("まだ結果報告していない", out)
         provision.mark(self.src, self.src, {"delivered": "h1"}, self.g)
-        with mock.patch.object(wake, "watching", lambda inbox, place, *a, **k: place == self.desk_place):
+        with mock.patch.object(wakemark, "watching", lambda inbox, place, *a, **k: place == self.desk_place):
             rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 2, out)
         self.assertIn("前の部署", out)
@@ -193,7 +198,7 @@ class Handover(unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("後継の役が受けないタスク", out)
         self.assertIn("q1", out)
-        self.assertEqual([q["id"] for q in wake.queued(self.inbox, self.desk_place)], ["q1"])
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.desk_place)], ["q1"])
         self.assertEqual(self.g.worktree_attrs(self.src)["name"], "段取り")
 
     def test_a_crash_midway_is_finished_by_running_it_again(self):
@@ -225,7 +230,7 @@ class Handover(unittest.TestCase):
     def test_a_crash_while_moving_the_queue_neither_hands_an_ask_twice_nor_leaves_it_in_two_queues(self):
         self.queue("q1")
         self.queue("q2")
-        real = wake.move
+        real = wakequeue.move
         calls = []
 
         def crash(q, *a):   # q1 を移した後、q2 を移す手前で落ちる
@@ -233,17 +238,17 @@ class Handover(unittest.TestCase):
                 calls.append(q)
                 raise OSError("落ちた")
             return real(q, *a)
-        with mock.patch.object(wake, "move", crash):
+        with mock.patch.object(wakequeue, "move", crash):
             rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 1, out)
-        both = [q["id"] for q in wake.queued(self.inbox, self.desk_place)] + [q["id"] for q in wake.queued(self.inbox, self.office_place)]
+        both = [q["id"] for q in wakequeue.queued(self.inbox, self.desk_place)] + [q["id"] for q in wakequeue.queued(self.inbox, self.office_place)]
         self.assertEqual(sorted(both), ["q1", "q2"])   # どの件も 1 か所にだけ在る
-        self.assertEqual(wake.find(self.inbox, "q1")["path"], wake.queued(self.inbox, self.office_place)[0]["path"])
-        self.assertEqual(wake.take(self.inbox, self.office_place)["id"], "q1")   # 後継の待ち受けが落ちた後に q1 を渡した
+        self.assertEqual(wakequeue.find(self.inbox, "q1")["path"], wakequeue.queued(self.inbox, self.office_place)[0]["path"])
+        self.assertEqual(wakequeue.take(self.inbox, self.office_place)["id"], "q1")   # 後継の待ち受けが落ちた後に q1 を渡した
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 0, out)
-        self.assertEqual([q["id"] for q in wake.queued(self.inbox, self.office_place)], ["q2"])   # q1 を 2 度積まない
-        self.assertEqual(wake.queued(self.inbox, self.desk_place), [])
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.office_place)], ["q2"])   # q1 を 2 度積まない
+        self.assertEqual(wakequeue.queued(self.inbox, self.desk_place), [])
         self.assertEqual(sorted(r["id"] for r in self.rows(wake.QUEUED) if r.get(handover.KIND)), ["q1", "q2"])
 
     def test_a_crash_before_clearing_the_desk_rechecks_what_it_holds(self):
@@ -268,37 +273,37 @@ class Handover(unittest.TestCase):
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 2, out)
         self.assertIn("後継の役が受けない", out)
-        wake.pull(wake.queued(self.inbox, self.desk_place)[0])
-        real_lock = wake.ask_lock
+        wakequeue.pull(wakequeue.queued(self.inbox, self.desk_place)[0])
+        real_lock = wakemark.ask_lock
 
         @contextlib.contextmanager
         def late(inbox, place, *args, **kw):   # 続きで、錠を取るまでの間に通らないタスクが積まれる
-            if not wake.queued(self.inbox, self.desk_place):
+            if not wakequeue.queued(self.inbox, self.desk_place):
                 self.queue("n2", kind="note")
             with real_lock(inbox, place, *args, **kw):
                 yield
-        with mock.patch.object(wake, "ask_lock", late):
+        with mock.patch.object(wakemark, "ask_lock", late):
             rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 2, out)
         self.assertIn("始めた後に前の部署の順番待ちに積まれた", out)
         self.assertEqual([r["status"] for r in self.rows(handover.KIND)], [handover.STARTED])
-        wake.pull(wake.queued(self.inbox, self.desk_place)[0])
+        wakequeue.pull(wakequeue.queued(self.inbox, self.desk_place)[0])
         self.queue("q2")
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 0, out)
         self.assertEqual([r["status"] for r in self.rows(handover.KIND)], [handover.STARTED, handover.DONE])
-        self.assertEqual([q["id"] for q in wake.queued(self.inbox, self.office_place)], ["q2"])
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.office_place)], ["q2"])
 
     def test_stops_when_the_queue_or_the_read_position_moves_before_the_lock(self):
-        real = wake.ask_lock
+        real = wakemark.ask_lock
 
         @contextlib.contextmanager
         def late(inbox, place, *args, **kw):   # 錠を取るまでの間にタスクが積まれる
-            if not wake.queued(self.inbox, self.desk_place):
+            if not wakequeue.queued(self.inbox, self.desk_place):
                 self.queue("q3")
             with real(inbox, place, *args, **kw):
                 yield
-        with mock.patch.object(wake, "ask_lock", late):
+        with mock.patch.object(wakemark, "ask_lock", late):
             rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 2, out)
         self.assertIn("読み進めたか、順番待ちにタスクが積まれた", out)
@@ -308,11 +313,11 @@ class Handover(unittest.TestCase):
     def test_the_successor_without_a_read_position_starts_where_the_handover_ended(self):
         self.read_to_end(self.desk_place)
         self.say("段取り", "a2")
-        self.assertIsNone(wake.read_pos(self.inbox, self.office_place))
+        self.assertIsNone(wakestate.read_pos(self.inbox, self.office_place))
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 0, out)
         since = gitx.inherited(self.g.worktree_attrs(self.place))[0]["since"]
-        self.assertEqual(wake.read_pos(self.inbox, self.office_place), since)
+        self.assertEqual(wakestate.read_pos(self.inbox, self.office_place), since)
         rows = filex.read_jsonl(self.log, since).rows
         self.assertEqual([r["id"] for r in rows if r.get("copied")], ["a2"])   # 写した行は読んだ所より後に在る
 
@@ -338,11 +343,11 @@ class Handover(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         _, _, _, _, companies, _, _ = roster.survey(self.cfg, self.ports)
         for to in (f"{self.company}/段取り", self.company, f"{self.company}/社長室"):
-            got = deliver.find_target(companies, self.src, to)
+            got = deliver_target.find_target(companies, self.src, to)
             self.assertEqual(os.path.realpath(got["department"]["path"]), os.path.realpath(self.place), to)
         # ほかの会社の形の desk = "<会社>/段取り" も、前の名前で後継を引く
         other = {"name": "ほか", "root": "/o", "info_source": "/o", "departments": [], "desk_of": f"{self.company}/段取り"}
-        got = deliver.find_target(companies + [other], "/o", "ほか")
+        got = deliver_target.find_target(companies + [other], "/o", "ほか")
         self.assertEqual(os.path.realpath(got["department"]["path"]), os.path.realpath(self.place))
 
     def test_an_ask_to_the_old_address_runs_the_successor_check(self):
@@ -370,19 +375,19 @@ class Handover(unittest.TestCase):
     def test_an_ask_that_passes_the_check_is_queued_for_the_successor(self):
         rc, out = self.main("--handover", "段取り")
         self.assertEqual(rc, 0, out)
-        wake.claim(self.inbox, self.office_place, [f"{self.company}/社長室", f"{self.company}/段取り"], "s-a", os.getpid(), "t", 0)
+        wakemark.claim(self.inbox, self.office_place, [f"{self.company}/社長室", f"{self.company}/段取り"], "s-a", os.getpid(), "t", 0)
         fold = self.fold()
         with contextlib.chdir(fold):
             rc, out = self.main("--ask", f"{self.company}/段取り", "--text", "仕事を頼む")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(wake.queued(self.inbox, self.desk_place), [])
-        self.assertEqual(len(wake.queued(self.inbox, self.office_place)), 1, out)
+        self.assertEqual(wakequeue.queued(self.inbox, self.desk_place), [])
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.office_place)), 1, out)
 
     def test_an_ask_raced_by_the_handover_stops_instead_of_queueing_where_no_one_reads(self):
         # 宛先を読んだ後、タスクを置く前に、引き継ぎが前の場所を畳んだ: 誰も渡さない場所に積まず、打ち直しを促す
-        wake.claim(self.inbox, self.desk_place, [f"{self.company}/段取り"], "s-desk", os.getpid(), "t", 0)
+        wakemark.claim(self.inbox, self.desk_place, [f"{self.company}/段取り"], "s-desk", os.getpid(), "t", 0)
         fold = self.fold()
-        real = wake.ask_lock
+        real = wakemark.ask_lock
 
         @contextlib.contextmanager
         def folded(inbox, place, *args, **kw):
@@ -390,11 +395,11 @@ class Handover(unittest.TestCase):
                 provision.mark(self.src, self.src, {k: None for k in self.g.worktree_attrs(self.src)}, self.g)
             with real(inbox, place, *args, **kw):
                 yield
-        with mock.patch.object(wake, "ask_lock", folded), contextlib.chdir(fold):
+        with mock.patch.object(wakemark, "ask_lock", folded), contextlib.chdir(fold):
             rc, out = self.main("--ask", f"{self.company}/段取り", "--text", "仕事を頼む")
         self.assertEqual(rc, 1, out)
         self.assertIn("畳まれたか名前が替わった", out)
-        self.assertEqual(wake.queued(self.inbox, self.desk_place), [])
+        self.assertEqual(wakequeue.queued(self.inbox, self.desk_place), [])
 
     def test_a_rerun_does_not_clear_a_new_desk_or_bring_back_an_answered_parked_ask(self):
         provision.mark(self.src, self.src, {deliver.PARKED: json.dumps([{"id": "p1", "boss": "窓口をたたむ"}])}, self.g)

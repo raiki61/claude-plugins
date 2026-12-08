@@ -10,7 +10,7 @@
 合図（fire）: --land がメインブランチへ push し終えた後に、[[land.after]] の並びの順に同じ走らせ方で呼ぶ。回したタスクの依頼元は、メインブランチに入れた
 部署の依頼元。
 部署を立てた後の合図（task_later・after_task）: 部署を新しく立てたら（deptstart._task）、[[task.after]] の並びを --after-task で会話から
-切り離して裏で同じ走らせ方で呼ぶ。回したタスクの依頼元は、その会社の窓口（orders.lent_boss）。
+切り離して裏で同じ走らせ方で呼ぶ。回したタスクの依頼元は、その会社の窓口（askboss.lent_boss）。
 どの道でも依頼元が決まらない（窓口の会話が開いていない・会話の外から --call した）ときは、ツールの役の名前を依頼元にする（orders.ask の tool_boss）。
 """
 
@@ -29,12 +29,17 @@ import config
 import filex
 import gitx
 from ports import term
+import askboss
 import orders
 import rolelaunch
 import roleload
 import roster
 import health
 import starts
+import deliver_target
+import deliver_legacy
+import wakequeue
+import wakestate
 from nodes import clean, deliver, land, role, tools, tree, wake
 
 CALLED = 3   # 片づかず AI に回した --call の終了の値
@@ -79,8 +84,8 @@ def _company_root(target, ports, cwd, config_path):
         if not hit:
             return None, f"会社「{company}」が {term.NAME} に開いていない"
         try:
-            root = deliver.one_company(hit, company)["root"]
-        except deliver.DeliverError as e:
+            root = deliver_target.one_company(hit, company)["root"]
+        except deliver_target.DeliverError as e:
             return None, str(e)
     else:
         common = ports.git.common_dir(cwd)
@@ -148,7 +153,7 @@ def invoke(root, company, role_name, tool_name, value, roles, ports, a, task, bo
 def rerun_of(inbox, cwd, role_name, tool_name, value, ports, a):
     """打った場所が受けている、まだ結果報告していないタスク（ログの cause と同じ物）が、このツールのこの入力が片づかずに回ったタスク
     （外れの行の ask がその番号で、role・tool・input が同じ）なら、その番号。でなければ None。入力は JSON の値で比べる（鍵の順は見ない）。"""
-    held = orders.cause_of(a, cwd, ports)
+    held = askboss.cause_of(a, cwd, ports)
     if not held:
         return None
     hit = any(r.get("kind") == "miss" and r.get("ask") == held and (r.get("role"), r.get("tool"), r.get("input")) == (role_name, tool_name, value)
@@ -166,8 +171,8 @@ def hand_over(root, company, role_name, tool, value, code, out_tail, ports, a, t
     try:
         *_, companies, settings, _ = roster.survey(a.config, ports)
         # 前の役の名前（former_names）を属性に持つ部署にも当たるように、--ask と同じく今の役の名前に引き直して探す
-        target = deliver.find_target(companies, root, f"{company}/{to}", None, orders.current_role(settings, ports.git))
-    except (term.Error, deliver.DeliverError) as e:
+        target = deliver_target.find_target(companies, root, f"{company}/{to}", None, orders.current_role(settings, ports.git))
+    except (term.Error, deliver_target.DeliverError) as e:
         return 1, [f"ツール {role_name}/{tool['name']} は片づかなかった（終了の値 {code}）が、{to} に回せなかった（{e}）"]
     ask, task_name = f"{company}/{to}", tools.auto_name(role_name, tool)
     duty = next((s for s in target["company"].get("skills", []) if s.get("name") == to), None)
@@ -235,7 +240,7 @@ def annotate(companies, settings, g):
     物（tree.talk_gone）を holder_gone に、本社の窓口の席の会話がもう居ない物（unstick.vacant_desk）を seat_vacant に、回答待ちのタスクを持ったまま順番待ちが在る (タスク番号, 訳)（wake.wait_blocks）を wait_blocks に、
     待ち受けは居るが渡さずに待っている訳（wake.held）を
     held に、部署の属性に会話の id（company.session）が無いかを no_talk_id に、裏の処理を残したターンの終わりから同じタスクのまま
-    長く動いていないか（wake.long_wait）を long_wait に、終わりの印（--done）を持ったまま畳まれずに残っているか（wake.finish_stuck）を
+    長く動いていないか（wakestate.long_wait）を long_wait に、終わりの印（--done）を持ったまま畳まれずに残っているか（wakestate.finish_stuck）を
     finish_stuck に。外れは受信箱のログの kind miss の行で数える。
     会社ごとの壊れの注記（裏の処理の失敗・誰も受けないタスク・ログの大きさ・周期の遅れ・一時の置き場の控え。health.py）を health に。
     会社の形の役を読んで外した物（roleload.load の problems）を problems に足す。"""
@@ -262,8 +267,8 @@ def annotate(companies, settings, g):
                           + health.boards_archive(os.path.join(common, *clean.BOARDS_ARCHIVE)) if common else []))
         for d in c["departments"]:
             here = g.git_dir(d["path"]) if inbox else None
-            d["queue"] = len(wake.queued(inbox, here)) if here else 0
-            d["queue_dir"] = wake.queue_dir(inbox, here) if here else None
+            d["queue"] = len(wakequeue.queued(inbox, here)) if here else 0
+            d["queue_dir"] = wakequeue.queue_dir(inbox, here) if here else None
             attrs = d.get("attrs") or {}
             d["stalled"] = bool(here) and wake.stalled(inbox, here, attrs, gone=d.get("talk_gone"))
             d["wait_blocks"] = wake.wait_blocks(inbox, here, attrs) if here and not d["stalled"] else None
@@ -272,8 +277,8 @@ def annotate(companies, settings, g):
             d["holder_gone"] = bool(d["stalled"] and d.get("talk_gone") and wake.pending(attrs))
             d["seat_vacant"] = bool(d["stalled"] and d.get("talk_gone") and d.get("head_office"))
             d["no_talk_id"] = bool(attrs.get("role")) and not d.get("head_office") and not attrs.get("session")
-            d["long_wait"] = wake.long_wait(inbox, here, attrs, now) if here else None
-            d["finish_stuck"] = wake.finish_stuck(inbox, here, attrs, now) if here else None
+            d["long_wait"] = wakestate.long_wait(inbox, here, attrs, now) if here else None
+            d["finish_stuck"] = wakestate.finish_stuck(inbox, here, attrs, now) if here else None
     asks_of(companies)
     return companies
 
@@ -307,14 +312,14 @@ def asks_of(companies):
         c = c or (named[0] if named else None)
         if c is None:
             continue
-        item = wake.find(c["inbox"], r["id"]) if c.get("inbox") else None
+        item = wakequeue.find(c["inbox"], r["id"]) if c.get("inbox") else None
         if item:
-            line = [q.get("id") for q in wake.listed(os.path.dirname(item["path"]))]
+            line = [q.get("id") for q in wakequeue.listed(os.path.dirname(item["path"]))]
             state = f"順番待ち {line.index(r['id']) + 1} 件目" if r["id"] in line else "順番待ち"
         else:
             state = "宛先の部署が無い（畳まれたか消えた。閉じる記録が無い）" if gone else "渡った"
         c["asks"].append({"id": r["id"], "at": r.get("at"), "from": (r.get("from") or {}).get("name"), "to": to.get("name"),
-                          "state": state, "title": r.get("title") or deliver.ask_title(r.get("file"))})
+                          "state": state, "title": r.get("title") or deliver_legacy.ask_title(r.get("file"))})
 
 
 def fire(after, root, ports, a, task, attrs, members=()):
@@ -382,7 +387,7 @@ def task_later(a, ports, source, place):
 
 def after_task(a, ports, task):
     """--after-task <部署の場所>: その部署の会社の [[task.after]] のツールを順に呼ぶ。終了の値（0 呼んだか呼ぶ物が無い・2 場所が違う）。
-    回したタスクの依頼元はその会社の窓口（依頼元を空で渡し、orders.lent_boss が窓口に決める。立った部署の依頼元は、この合図を頼んでいない）。
+    回したタスクの依頼元はその会社の窓口（依頼元を空で渡し、askboss.lent_boss が窓口に決める。立った部署の依頼元は、この合図を頼んでいない）。
     同じ会社の合図が裏で並んだら、待たずに後の方を飛ばす（先の方が同じツールを呼んでいる）。"""
     place = os.path.abspath(a.after_task)
     common = ports.git.common_dir(place)

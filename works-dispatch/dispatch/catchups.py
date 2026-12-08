@@ -15,7 +15,8 @@ import catchup_tidy
 import deptstart
 import ghx
 import gitx
-from nodes import accounts, assign, clean, cost, fresh, launch, provision, prs, report, sessions, turn, wake
+import wakenames
+from nodes import accounts, assign, clean, cost, fresh, launch, provision, prs, report, sessions, turn
 from ports import chat, term
 
 
@@ -403,8 +404,8 @@ class _Listing:
                 self.notes.append(f"{name}: 本社から写った属性を消せなかった（{e}）。この作業場の会話が本社の役の本文を受ける")
         try:
             # dispatch が開いた役の無い会話の作業場の印。その会話のターンの終わりに、--say の知らせだけを受ける待ち受けが張られる（wake_hook.plain_plan）
-            if not ports.attrs(prov["path"]).get(wake.OPENED):
-                provision.mark(prov["path"], repo.source, {wake.OPENED: r["kind"]}, ports.git)
+            if not ports.attrs(prov["path"]).get(wakenames.OPENED):
+                provision.mark(prov["path"], repo.source, {wakenames.OPENED: r["kind"]}, ports.git)
         except (gitx.GitError, OSError) as e:
             self.notes.append(f"{name}: 作業場に開いた印を書けなかった（{e}）。この会話には --say の知らせが届かない")
         try:

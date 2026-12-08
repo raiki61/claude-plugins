@@ -61,5 +61,6 @@
  "gates/hooks/coldread_post.py": 1,
  "gates/tach.toml": 1,
  "tests/run.sh": 3,
- "works-dispatch/dispatch/nodes/deliver.py": 3
+ "works-dispatch/dispatch/deliver_legacy.py": 1,
+ "works-dispatch/dispatch/nodes/deliver.py": 2
 }

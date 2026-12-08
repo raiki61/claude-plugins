@@ -28,6 +28,8 @@ import orders
 import retire
 import says
 import shapes
+import deliver_target
+import wakequeue
 from nodes import clean, deliver, launch, provision, tree, wake
 from ports import chat, chat_talk, term
 
@@ -207,7 +209,7 @@ def _review_text(p):
 
 def _ask_department(a, ports, repo, name, p):
     """部署 name に、PR p の返していないスレッドを頼む（orders.ask。--ask を打ったのと同じ道）。依頼元は頼む側の会社の窓口
-    （orders.lent_boss。結果報告は窓口の待ち受けに届き、窓口が持ち主へ渡す）。(終了の値, タスク番号, --ask の出す行)。"""
+    （askboss.lent_boss。結果報告は窓口の待ち受けに届き、窓口が持ち主へ渡す）。(終了の値, タスク番号, --ask の出す行)。"""
     ask_id = deliver.new_id(ports.now())
     ns = argparse.Namespace(**{**vars(a), "ask": name, "text": _review_text(p), "brief": None, "task": None, "branch": None,
                                "role": None, "persistent": False, "ask_id": ask_id, "forward": False, "dry_run": False,
@@ -286,7 +288,7 @@ def fold_departments(a, cfg, repo, ports, places, names):
     for p in sorted(places, key=lambda p: p["path"]):
         try:
             line = _fold_one(a, repo, ports, p, names, listed, dirs)
-        except (OSError, gitx.GitError, ghx.GhError, chat.Error, term.Error, deliver.DeliverError) as e:
+        except (OSError, gitx.GitError, ghx.GhError, chat.Error, term.Error, deliver_target.DeliverError) as e:
             # 1 つの部署で読めない・書けない物が在っても、一覧の回のほかの報告と、ほかの部署の片付けは止めない
             line = f"部署「{names.get(p.get('branch'), p['path'])}」: 畳むかを決める途中で止めた。触っていない所は残した（{e}）"
         if line:
@@ -457,7 +459,7 @@ def _department_busy(ports, path, mine, landed=None):
     if attrs.get("ask") and attrs.get("delivered") != attrs["ask"]:
         return f"結果報告していないタスク（タスク番号 {attrs['ask']}）が在る"
     common, place = ports.git.common_dir(path), ports.git.git_dir(path)
-    if not (common and place) or wake.queued(deliver.inbox_of(common), place):
+    if not (common and place) or wakequeue.queued(deliver.inbox_of(common), place):
         return "順番待ちにタスクが在るか、順番待ちを読めない"
     if not ports.is_clean(path):
         return "未コミットの変更が有る"

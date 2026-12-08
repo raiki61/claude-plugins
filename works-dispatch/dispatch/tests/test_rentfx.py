@@ -13,7 +13,8 @@ import rentx
 import rolelaunch
 import wake_hook
 import wake_compact
-from nodes import wake
+import wakenames
+import wakestate
 from ports import chat, chat_talk
 from . import scratch
 
@@ -79,10 +80,10 @@ class Marks(unittest.TestCase):
                         self.assertIn(focus, text)   # 焦点も続きの文に届く
 
     def after_compact(self, judged, focus):
-        attrs = {wake.COMPACT: "s1", **({wake.COMPACT_FOCUS: focus} if focus else {})}
+        attrs = {wakenames.COMPACT: "s1", **({wakenames.COMPACT_FOCUS: focus} if focus else {})}
         got = {"session": "s1", "inbox": scratch(), "place": scratch(), "cwd": scratch(), "root": scratch()}
-        with mock.patch.object(wake_hook.wake, "compact_state", return_value={"forced": False, "judged": judged}), \
-                mock.patch.object(wake_hook.wake, "compact_forget"), mock.patch.object(wake_hook.provision, "mark"):
+        with mock.patch.object(wakestate, "compact_state", return_value={"forced": False, "judged": judged}), \
+                mock.patch.object(wakestate, "compact_forget"), mock.patch.object(wake_hook.provision, "mark"):
             kind, text = wake_compact.compact_turn(got, {"hook_event_name": chat.START, "source": "compact"}, attrs)
         self.assertEqual(kind, "wake")
         return text

@@ -395,7 +395,7 @@ def contacts(company, shape):
     外の会社の部署も中の部署も、仕事が決まれば受ける仕事の宛先へ、決まらない件と部署をまたぐ件は窓口へ頼む。窓口は会社の部署すべてを
     見渡す本社の会話で、部署をまたぐ件の上げ先を関わる部署すべてを見渡す段とする組織論の原典（Galbraith 1974）と、外の入口を 1 つに
     する形（ITIL のサービスデスク）に当たる。受ける仕事ごとの宛先は働きごとに宛先を分ける形（RFC 2142）に当たる。
-    宛先の決まりは deliver.find_target と同じ: always の受け持ちと、頼まれたときだけ立てる受け持ち（until-idle・per-ask）は部署の名前（＝受け持ちの名前。役を足す
+    宛先の決まりは deliver_target.find_target と同じ: always の受け持ちと、頼まれたときだけ立てる受け持ち（until-idle・per-ask）は部署の名前（＝受け持ちの名前。役を足す
     フックが同じ名前で結ぶ）で宛て、always の受け持ちの部署がまだ立っていなければ役で宛てて --task に受け持ちの名前を添える（その名前で立つ）。役の無い受け持ちは役で宛てて --task に
     部署の名前を添える。立てるときはブランチ（--branch）も要る（orders.ask）。依頼元（属性 company.boss）は結果報告の返し先で、ここでは使わない。"""
     plain = company["name"]
@@ -409,7 +409,7 @@ def contacts(company, shape):
                     f"--ask {plain}/{r['name']} --task {s['name']} --branch <ブランチ>")
     head = next((d for d in company["departments"] if d["head_office"] and d["attrs"].get("name")), None)
     if head is None:
-        # 本社の窓口を --handover で継いだ部署が窓口（deliver.find_target の会社の名前だけの宛先と同じ物）
+        # 本社の窓口を --handover で継いだ部署が窓口（deliver_target.find_target の会社の名前だけの宛先と同じ物）
         heirs = [d for d in company["departments"] if not d["head_office"] and gitx.inherited_desk(d["attrs"])]
         head = heirs[0] if len(heirs) == 1 and heirs[0]["attrs"].get("name") else None
     if head is not None:

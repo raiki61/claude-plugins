@@ -14,11 +14,14 @@ import os
 
 import config
 import gitx
+import askboss
 import orders
 import convos
 import roster
 import todo
 from ports import chat
+import deliver_target
+import wakenames
 from nodes import deliver, wake
 from taskcore import ledger, remind
 
@@ -95,7 +98,7 @@ def put(a, ports, cwd):
         return 2
     # 会社の名前は待ち受けと同じ読み方で決める（wake_hook.plan。設定の置き場の会社の形も読む。違えば知らせが届かない）
     settings = os.path.dirname(config.path_of(ports.attrs(cwd).get("config"), ports.env))
-    holder = wake.address(convos.inbox_company(inbox, settings, ports.git), name)
+    holder = wakenames.address(convos.inbox_company(inbox, settings, ports.git), name)
     rid = deliver.new_id(ports.now())
     waits = remind.waits_for({"on": on, "after": after})
     if a.dry_run:
@@ -152,8 +155,8 @@ def route(holder, companies, here_root, current):
     担当者の会社が端末に開いていないなどで宛先が決まらなければ None（知らせだけ書く）。"""
     company, _, name = holder.rpartition("/")
     try:
-        got = deliver.find_target(companies, here_root, holder, None, current)
-    except deliver.DeliverError:
+        got = deliver_target.find_target(companies, here_root, holder, None, current)
+    except deliver_target.DeliverError:
         return None
     d = got.get("department")
     if d is not None:
@@ -164,8 +167,8 @@ def route(holder, companies, here_root, current):
     if got.get("asked") and not got.get("per_ask"):   # until-idle の受け持ち（per-ask はタスクごとの部署なので担当者の名前で立たない）
         return holder, f"担当者の部署が立っていないので、until-idle の受け持ち {name} に頼んで部署を立てる", got["company"]
     try:
-        desk = deliver.find_target(companies, here_root, company, None, current)
-    except deliver.DeliverError:
+        desk = deliver_target.find_target(companies, here_root, company, None, current)
+    except deliver_target.DeliverError:
         return None
     return company, f"担当者 {holder} の部署が立っておらず、名前で立て直せないので、会社 {company} の窓口に頼む", desk["company"]
 
@@ -192,7 +195,7 @@ def asker(company, companies, settings, ports, a, task):
         if how is None:
             return None
         to, why, there = how
-        boss = orders.desk_boss(r["holder"].rpartition("/")[0], companies, company["root"], current, ports.git)
+        boss = askboss.desk_boss(r["holder"].rpartition("/")[0], companies, company["root"], current, ports.git)
         if boss is None:
             return None
         if dry_run:

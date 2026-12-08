@@ -20,6 +20,7 @@ import ghx
 import gitx
 import placeattrs
 import roster
+import wakenames
 from nodes import deliver, provision, wake
 from ports import chat_proc, chat_talk
 
@@ -34,7 +35,7 @@ def stalled(attrs, settings_dir, company_of=None, now=time.time):
     if not company:
         return False
     at = now()   # 知らせの番号は新しく取る（タスク番号で書くと、--todo がそのタスクに足しが来たと数える。ledger.subject）
-    deliver.log(inbox, wake.notice(wake.address(company, boss), deliver.new_id(at), wake.NOTE, None, deliver.stall_line(attrs, roster.RUN), at))
+    deliver.log(inbox, wake.notice(wakenames.address(company, boss), deliver.new_id(at), wake.NOTE, None, deliver.stall_line(attrs, roster.RUN), at))
     return True
 
 
@@ -53,7 +54,7 @@ def stop_reason(payload, cwd, attrs, tmp_dir=None, company_of=None):
     打っていない）は stop_after が文を決める。結果報告の前の差し戻しを使い切ったときは、止まるのを通し、知られずに止まらないよう依頼元へ
     1 度だけ止まった知らせを置く（stalled）。呼ぶのは Stop フック（stop_hook）と、ターンの終わりに残った知らせで会話が再開しなかったときの
     待ち受け（wake_warm.Late）。"""
-    if attrs.get(wake.COMPACT) and attrs[wake.COMPACT] == payload.get("session_id"):
+    if attrs.get(wakenames.COMPACT) and attrs[wakenames.COMPACT] == payload.get("session_id"):
         return None   # 会話が compact の区切りと印して（--compact）ターンを終える。待ち受けが compact し、続きをさせる
     path, count = read_sent_back(payload, attrs["ask"], tmp_dir)
     reason = deliver.stop_verdict(payload, attrs, count, roster.RUN)

@@ -14,7 +14,10 @@ import gitx
 import placeattrs
 import role_hook
 from ports import chat, chat_proc, chat_talk
-from nodes import deliver, provision, wake
+import wakenames
+import wakequeue
+import wakestate
+from nodes import deliver, provision
 from wake_compact import (CONSULT_TEXT, compact_judge, compact_log, forced_buy, forced_line, keepalive_plan,
                           warm_log)
 from wake_knot import open_children
@@ -29,8 +32,8 @@ def asking(attrs):
 
 def warm_marked(attrs):
     """区切り・終わり・起動し直しの印が在れば、その訳。無ければ None。"""
-    marks = {wake.REST: "区切りの印（--rest）", wake.COMPACT: "区切りの印（--compact）", wake.FINISHED: "終わりの印（--done）",
-             wake.RESTARTING: "起動し直しの印（--move --if-changed）"}
+    marks = {wakenames.REST: "区切りの印（--rest）", wakenames.COMPACT: "区切りの印（--compact）", wakenames.FINISHED: "終わりの印（--done）",
+             wakenames.RESTARTING: "起動し直しの印（--move --if-changed）"}
     return next((f"{v}が在る" for k, v in marks.items() if attrs.get(k)), None)
 
 
@@ -64,16 +67,16 @@ class Warm:
     前に、会社の形の keepalive の文を渡す（wake.watch の idle）。会話の記録（transcript_path）にターンの行（人の文か答え。type が user か assistant）が
     足されたら、会話が動いた（裏の処理の知らせや人の文でターンが始まった）ので、この待ちでは送らない（そのターンの終わりに張り直した
     待ち受けが、その時の属性とログで決める。会話が動いたのは送らなくてよい形なので、ログには書かない）。ターンの行でない行（手が空いた
-    会話の要約 away_summary など）では止めない（wake.turned）。
+    会話の要約 away_summary など）では止めない（wakestate.turned）。
     端末（ports.term）の窓の会話の状態は見ない（裏の処理が動いている間は、ターンを終えていても working と出るので、見ると 1 本も送らない。
     2026-10-23 に my_notes の調べものが約 11 時間止まった間、keepalive は 0 本だった。my_notes のタスク f55a1b）。送る前に場所の属性を
     読み直し、work_unwanted が訳を返せば送らない。同じ会話が同じ仕事（tasks。裏の処理の id と work_of の並び）の間に続けて送るのは
     plan（keepalive_plan。借りるか買うかの部品の答え）が在れば、送る時刻は plan の due（無ければターンの終わりから conf の every 秒）、
-    止めるのは plan の action が buy のとき。plan が無い（部品が無い・答えない）ときは conf の limit 本まで（wake.warm_state）。
+    止めるのは plan の action が buy のとき。plan が無い（部品が無い・答えない）ときは conf の limit 本まで（wakestate.warm_state）。
     compact が真（部品が答えるか強制の線 line が分かる）なら、送る時刻に先に compact の判断を聞き（設計書
     docs/specs/2026-10-24-rent-or-buy-design.md の 6 の compact の指針。_compact）、打つなら keepalive は送らない。ended が真で強制の線が
     分かるなら、最初の周（ターンの終わり）に、文脈が強制の線に着いたかだけを 1 度見る（_turn_end。ターンの終わりには問わない）。送るたびと、止めた時と、鳴った時に work_unwanted の訳が出てやめた時と、
-    時計が誤りで止まった時に、ログに keepalive の行を残す。送ったら控えに印を付ける（wake.waiting_kept。keepalive のターンで --tree の
+    時計が誤りで止まった時に、ログに keepalive の行を残す。送ったら控えに印を付ける（wakestate.waiting_kept。keepalive のターンで --tree の
     長い待ちの時計を戻さない）。"""
 
     def __init__(self, got, payload, conf, tasks, now=time.time, attrs_of=placeattrs.read, plan=None, compact=False, fixed=None,
@@ -97,8 +100,8 @@ class Warm:
             return 0   # 記録がまだ無い・読めない（読めるようになった後の行は、全部を足された行と見る）
 
     def _moved(self):
-        """前に見た所から、会話の記録にターンの行が足されたか（wake.turned）。"""
-        moved, self.pos = wake.turned(self.path, self.pos)
+        """前に見た所から、会話の記録にターンの行が足されたか（wakestate.turned）。"""
+        moved, self.pos = wakestate.turned(self.path, self.pos)
         return moved
 
     def _log(self, attrs, **extra):
@@ -137,7 +140,7 @@ class Warm:
             self._skip(attrs, why)
             return None
         inbox, place, session = self.got["inbox"], self.got["place"], self.got["session"]
-        state = wake.warm_state(inbox, place, session, self.tasks)
+        state = wakestate.warm_state(inbox, place, session, self.tasks)
         if state["stopped"]:
             self.off = True
             return None
@@ -146,7 +149,7 @@ class Warm:
             return said[0]
         if self.plan and self.plan["action"] == "buy" or not self.plan and state["sent"] >= self.conf["limit"]:
             self.off = True
-            wake.warm_note(inbox, place, session, self.tasks, state["sent"], stopped=True, spent=state["spent"])
+            wakestate.warm_note(inbox, place, session, self.tasks, state["sent"], stopped=True, spent=state["spent"])
             if self.plan:
                 self._log(attrs, sent=state["sent"], spent=state["spent"], status="stopped", reason=self.plan["reason"],
                           detail=f"借りるか買うかの部品が止めると答えた（{self.plan['why']}）")
@@ -159,8 +162,8 @@ class Warm:
         """text を送る（keepalive の文か compact の焦点の問い）。送った本数と費用の累計を控えに足し、ログに行を残す。"""
         inbox, place, session = self.got["inbox"], self.got["place"], self.got["session"]
         spent = state["spent"] + (self.plan["rent"] if self.plan else 0)
-        wake.warm_note(inbox, place, session, self.tasks, state["sent"] + 1, spent=spent)
-        wake.waiting_kept(inbox, place)
+        wakestate.warm_note(inbox, place, session, self.tasks, state["sent"] + 1, spent=spent)
+        wakestate.waiting_kept(inbox, place)
         if self.plan:
             extra.update(spent=spent, reason=self.plan["reason"])
         else:
@@ -176,14 +179,14 @@ class Warm:
         attrs = self.attrs_of(self.got["cwd"])
         if work_unwanted(self.got, attrs):
             return None   # 送る時刻に _tick が訳をログに残す
-        if wake.queued(self.got["inbox"], self.got["place"]):
+        if wakequeue.queued(self.got["inbox"], self.got["place"]):
             return None
         if not self.running and deliver.stop_verdict(self.payload, attrs, 0, RUN):
             # 結果報告していないタスクが在り、裏の処理も無い: Stop フック（stops.stop_hook）がこのターンの終わりを差し戻している（ターンは終わっていない）か、
             # 入力の待ち行列に残った知らせで会話がすぐ再開する（再開しなければ Late が差し戻しを送る）。打たない
             # （2026-10-26 の見渡し。タスク番号 3ddd8e）
             return None
-        state = wake.warm_state(self.got["inbox"], self.got["place"], self.got["session"], self.tasks)
+        state = wakestate.warm_state(self.got["inbox"], self.got["place"], self.got["session"], self.tasks)
         if state["stopped"]:
             return None
         return self._compact(attrs, state, forced_only=True)
@@ -194,7 +197,7 @@ class Warm:
         keepalive の行に添える）。ターンの終わりと、会話が終わり際と答えた（控えの ending。consult_answer）待ちでは、部品に聞かずに
         強制の線だけを見る（問わない。延期の上限を超えて問わずに打つこともしない）。"""
         inbox, place, session = self.got["inbox"], self.got["place"], self.got["session"]
-        mine = wake.compact_state(inbox, place, session)
+        mine = wakestate.compact_state(inbox, place, session)
         kept = {"deferred": mine["deferred"], "ending": mine["ending"]}
         if forced_only or mine["ending"]:
             found = forced_buy(self.payload, self.line)
@@ -207,11 +210,11 @@ class Warm:
             return None
         turn = {"when": "turn-end"} if forced_only else {}   # ログの行で、ターンの終わりの判断を送る時刻の判断と分ける
         if found.get("consult"):
-            wake.compact_note(inbox, place, session, asked=True, **kept)
+            wakestate.compact_note(inbox, place, session, asked=True, **kept)
             return (self._send(attrs, state, CONSULT_TEXT, status="asked", compact=found.get("reason")),)
-        marks = {wake.COMPACT: session, wake.COMPACT_FOCUS: None}
+        marks = {wakenames.COMPACT: session, wakenames.COMPACT_FOCUS: None}
         provision.mark(self.got["cwd"], self.got["root"], marks, gitx)
-        wake.compact_note(inbox, place, session, **kept, judged=True, forced=found.get("reason") == "forced")
+        wakestate.compact_note(inbox, place, session, **kept, judged=True, forced=found.get("reason") == "forced")
         try:   # 裏の処理が残る会話は、窓の会話の状態の代わりに、この待ちで会話が動いていないかを見る（compact_now の still）
             failed = self.compact_with(self.got, self.payload, {**attrs, **marks}, still=lambda: not self._moved())
         except Exception as e:  # 印を残すと keepalive が止まるので、打てなかったのと同じに扱って印を外す
@@ -222,8 +225,8 @@ class Warm:
             compact_log(self.got, attrs, self.now, status="compacted", mouth="forced" if found.get("reason") == "forced" else "keepalive",
                         focus=False, **turn)
             return (None,)   # compact の後の会話の始まりの待ち受けが、会話を起動する
-        provision.mark(self.got["cwd"], self.got["root"], {wake.COMPACT: None, wake.COMPACT_FOCUS: None}, gitx)
-        wake.compact_note(inbox, place, session, **kept)
+        provision.mark(self.got["cwd"], self.got["root"], {wakenames.COMPACT: None, wakenames.COMPACT_FOCUS: None}, gitx)
+        wakestate.compact_note(inbox, place, session, **kept)
         if failed == MOVED:
             self.off = True   # 会話が動いた。送らなくてよいのでログにも書かない（_tick と同じ）
             return (None,)
@@ -296,7 +299,7 @@ def warm_for(got, payload, conf_of=role_hook.keepalive_of, attrs_of=placeattrs.r
     - rent-or-buy の効く場所で、裏の処理か、閉じていない受けたタスク・出したタスク・保留のタスクが在る（印か会話の記録の場所で送らない）か、
       裏の処理が在って仕事が終わった
     - rent-or-buy を切った部署か、寿命の値が読めない部署で、結果報告していないタスクを受けて裏の処理を待つ
-    ターンの終わりに裏の処理を残したかは、--tree が長く動かない部署を出すために、毎回控えに書く（wake.waiting_note）。again は前の版の
+    ターンの終わりに裏の処理を残したかは、--tree が長く動かない部署を出すために、毎回控えに書く（wakestate.waiting_note）。again は前の版の
     待ち受けから、待っている間に替わった（hop）印で（起動の直後に替わった時は真にならない。main）、そのフックの入力は前の版が控えとログに書いた物なので、どちらも書き直さない。"""
     if chat.event(payload) != "Stop":
         return None
@@ -306,7 +309,7 @@ def warm_for(got, payload, conf_of=role_hook.keepalive_of, attrs_of=placeattrs.r
     attrs = attrs_of(got["cwd"])
     try:
         if not again:
-            wake.waiting_note(got["inbox"], got["place"], got["session"], attrs.get("ask"), tasks, now(), chat_talk.transcript(payload))
+            wakestate.waiting_note(got["inbox"], got["place"], got["session"], attrs.get("ask"), tasks, now(), chat_talk.transcript(payload))
     except OSError as e:
         filex.warn(f"注記: 裏の処理を残したターンの控えを書けない（{e}）")   # --tree に長い待ちが出ないだけ
     conf = conf_of(got["cwd"], attrs, read=chat.read_rate(chat_talk.last_model(payload)))   # 上限は会話のモデルの読みの値段で決める
@@ -318,14 +321,14 @@ def warm_for(got, payload, conf_of=role_hook.keepalive_of, attrs_of=placeattrs.r
         if not again and (conf and (count or work) or count and asking(attrs)):
             warm_log(got, attrs, tasks + work, now, status="skipped", detail=why)
         return None
-    state = wake.warm_state(got["inbox"], got["place"], got["session"], tasks + work)
+    state = wakestate.warm_state(got["inbox"], got["place"], got["session"], tasks + work)
     plan, fixed = keepalive_plan(payload, conf, state["spent"], now)
     line = line_of(got, attrs)[0]   # 部品が無くても、強制の線に着いた会話は送る時刻に compact する（compact_judge）
     ended = not again and not ours(payload, conf)
     if ended:   # 待ち受けの送った文で始まっていないターンが終わった: 新しい待ちなので、終わり際の skip（ending）を下ろす
-        mine = wake.compact_state(got["inbox"], got["place"], got["session"])
+        mine = wakestate.compact_state(got["inbox"], got["place"], got["session"])
         if mine["ending"]:
-            wake.compact_note(got["inbox"], got["place"], got["session"], asked=mine["asked"], deferred=mine["deferred"],
+            wakestate.compact_note(got["inbox"], got["place"], got["session"], asked=mine["asked"], deferred=mine["deferred"],
                               judged=mine["judged"])
     return Warm(got, payload, conf, tasks + work, now=now, attrs_of=attrs_of, plan=plan,
                 compact=bool(plan) or line is not None, fixed=fixed, line=line, ended=ended, running=count)

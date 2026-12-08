@@ -24,10 +24,15 @@ import endings
 import gitx
 import installed
 import landafter
+import askboss
 import orders
 import roster
 import says
 import todo
+import deliver_front
+import deliver_target
+import wakemark
+import wakenames
 from nodes import deliver, handover, land, provision, tools, tree, wake
 from ports import term
 from taskcore import ledger, remind, states
@@ -114,7 +119,7 @@ def delivered_already(attrs):
 
 def for_attrs(attrs, record):
     """回して閉じたタスクへ結果報告するときの属性: 受けたタスクと依頼元を forwarded の行の物に替える（ほかの属性は今の場所の物）。"""
-    return {**attrs, "ask": record["id"], **{k: (record.get("boss") or {}).get(f) for k, f in orders.BOSS_FIELDS.items()}}
+    return {**attrs, "ask": record["id"], **{k: (record.get("boss") or {}).get(f) for k, f in askboss.BOSS_FIELDS.items()}}
 
 
 def ledger_asks(attrs, ports, cwd):
@@ -210,7 +215,7 @@ def _pick_task(d):
     shelved = d.shelved = next((p for p in endings.parked_of(attrs) if p["id"] == for_ask), None) if for_ask else None
     if shelved:
         # 保留にしたタスク（--wait --park）へ返す: タスクと依頼元を保留の件の物に替える（今受けているタスクは閉じない）
-        d.attrs = {**attrs, "ask": shelved["id"], **{k: shelved.get(k) for k in orders.BOSS_KEYS}}
+        d.attrs = {**attrs, "ask": shelved["id"], **{k: shelved.get(k) for k in askboss.BOSS_KEYS}}
     elif for_ask:
         return _pick_for(d)
     elif not attrs.get("ask") and endings.parked_of(attrs):
@@ -268,7 +273,7 @@ def _read_summary(d):
 
 def _refuse(lines):
     """要約を送らずに止まる（直しと打ち直しを分けさせる REDO を最後の行に出す）。"""
-    print("\n".join(lines + [deliver.REDO]))
+    print("\n".join(lines + [deliver_front.REDO]))
     return 2
 
 
@@ -279,18 +284,18 @@ def _check_form(d):
     d.settings = os.path.dirname(config.path_of(d.a.config, os.environ))
     d.the_role, d.problems = orders.shape_role(gitx.root_of(common) if common else None, d.settings, attrs["role"], ports.git)
     required = d.required = deliver.required_items(d.the_role)
-    data, body, bad = deliver.front(d.text)
+    data, body, bad = deliver_front.front(d.text)
     d.data = data
-    bad += deliver.front_problems(data, deliver.DELIVER_FIELDS)
+    bad += deliver_front.front_problems(data, deliver_front.DELIVER_FIELDS)
     items = d.items = deliver.parse(body, set(required) | set(deliver.DEFAULT_ITEMS))
     if deliver.PREAMBLE in items:
         bad.append("最初の見出しの前に字がある（どの項目にも入らないので送れない）。見出しの下に移す")
     if deliver.OPEN in items:
-        bad.append(deliver.OPEN_IN_BODY)
+        bad.append(deliver_front.OPEN_IN_BODY)
     if deliver.REVIEW in items and (deliver.REVIEW in required or "review" in data):
-        bad.append(deliver.REVIEW_IN_BODY)   # 「見直し」を求めない役が、決まった項目の外の見出しとして書いた物は通す
+        bad.append(deliver_front.REVIEW_IN_BODY)   # 「見直し」を求めない役が、決まった項目の外の見出しとして書いた物は通す
     if bad:
-        return _refuse(["送らなかった: 要約の頭書き（機械が読むフィールド）か見出しの形が違う"] + [f"  {x}" for x in bad] + [deliver.DELIVER_FORMAT])
+        return _refuse(["送らなかった: 要約の頭書き（機械が読むフィールド）か見出しの形が違う"] + [f"  {x}" for x in bad] + [deliver_front.DELIVER_FORMAT])
     return None
 
 
@@ -302,12 +307,12 @@ def _check_items(d):
     bad = copy_problems(questions, attrs, d.ports, d.cwd)   # of を束の id に引くので、要約の本文とログの holders を作るより前に見る
     if bad:
         return _refuse(["送らなかった: 持ち主の問いの写しを元の問いに結べない（同じ問いを 2 か所で持つと、片方を閉じても片方が残る）"]
-                       + [f"  {x}" for x in bad] + [deliver.DELIVER_FORMAT])
+                       + [f"  {x}" for x in bad] + [deliver_front.DELIVER_FORMAT])
     if questions is not None:
-        items[deliver.OPEN] = deliver.render_open(questions)
+        items[deliver.OPEN] = deliver_front.render_open(questions)
     review = d.review = d.data.get("review")
     if review is not None:
-        items[deliver.REVIEW] = deliver.render_review(review)
+        items[deliver.REVIEW] = deliver_front.render_review(review)
     branch = d.branch = d.ports.branch(d.cwd)
     if deliver.BRANCH_ITEM in required and not items.get(deliver.BRANCH_ITEM) and branch:
         items[deliver.BRANCH_ITEM] = branch
@@ -320,7 +325,7 @@ def _check_items(d):
         return _refuse(notes + ["送らなかった: 要約に足りない項目がある: " + "、".join(missing),
                                 f"- 必須の項目（{attrs['role']}）: " + "・".join(required)
                                 + f"。{deliver.OPEN}の外は見出し（## 結論）で書く。結論は 3 行以内、決め手には原典の URL",
-                                deliver.DELIVER_FORMAT])
+                                deliver_front.DELIVER_FORMAT])
     return None
 
 
@@ -351,12 +356,12 @@ def _check_holders(d):
     heir, questions = d.heir, d.questions
     # 後継が中継の会話（holders）でも、移すより前に前の部署が頼んだこのタスクでは依頼元として担当者に書ける（ほかのタスクでは書けない）
     own = [r for r in relays if not heir or r != heir["name"]]
-    bad = deliver.holder_problems(questions, own, d.attrs.get("boss")) + deliver.unsure_problems(d.items)
-    if not bad and any(deliver.ASK_ID.fullmatch((q.get("holder") or "").strip()) for q in questions or []):
-        bad = deliver.unknown_asks(questions, ledger_asks(d.attrs, d.ports, d.cwd))
+    bad = deliver_front.holder_problems(questions, own, d.attrs.get("boss")) + deliver.unsure_problems(d.items)
+    if not bad and any(deliver_front.ASK_ID.fullmatch((q.get("holder") or "").strip()) for q in questions or []):
+        bad = deliver_front.unknown_asks(questions, ledger_asks(d.attrs, d.ports, d.cwd))
     if bad:
         return _refuse(d.notes + ["送らなかった: 未解決の質問の担当者が足りない（役の holders の検査）"] + [f"  {x}" for x in bad]
-                       + [deliver.DELIVER_FORMAT])
+                       + [deliver_front.DELIVER_FORMAT])
     return None
 
 
@@ -398,7 +403,7 @@ def _find_boss(d):
     d.to, d.heard = convos.listener(inbox, inbox and convos.inbox_company(inbox, d.settings, d.ports.git), attrs.get("boss"))
     if not d.heard and inbox and attrs.get("boss-session"):
         # 依頼元の名前で待ち受けが引けない（前の版は会話の一覧の名前を依頼元に書いた。place_name）: 頼んだ会話の id で引く
-        d.heard = wake.listening_session(inbox, attrs["boss-session"])
+        d.heard = wakemark.listening_session(inbox, attrs["boss-session"])
         d.to = d.heard["names"][0] if d.heard else d.to
     d.gone = False   # 依頼元の会話が終わった（窓も会話の一覧の生きた会話も無い）
     d.route = None   # 待ち受けの居ない、生きた依頼元の会話へ知らせを置く先（asker_route）
@@ -420,14 +425,14 @@ def _survey_boss(d):
         print(f"止めた: {term.NAME} を読めない（{e}）")
         return 1
     d.notes += more
-    d.sid, entry = deliver.boss_session(attrs, d.sessions)
+    d.sid, entry = deliver_target.boss_session(attrs, d.sessions)
     if not d.inbox and entry and entry.get("cwd"):
         boss_common = ports.git.common_dir(entry["cwd"])
         d.inbox = deliver.inbox_of(boss_common) if boss_common else None
     if not d.inbox:
         print("\n".join(d.notes + ["止めた: 依頼元の受信箱が分からない（属性 company.boss-inbox が無く、依頼元の会話も一覧に見えない）"]))
         return 1
-    d.pane, d.how = deliver.boss_window(attrs, d.sid, entry, panes, companies)
+    d.pane, d.how = deliver_target.boss_window(attrs, d.sid, entry, panes, companies)
     living = [s for items in d.sessions.values() for s in items if s.get("sessionId") == d.sid and s.get("state") not in roster.FALLEN]
     names = convos.resting_listener(d.inbox, convos.inbox_company(d.inbox, d.settings, ports.git), entry if living else None, ports)
     _choose_wake(d, entry, companies, living, names)
@@ -447,7 +452,7 @@ def _choose_wake(d, entry, companies, living, names):
         # 依頼元の会話が終わった（窓が無く、会話の一覧にも居ないか止まっている）: 依頼元の名前に宛てた知らせをログに置き、結果報告済みにする。
         # 会話が生きているときは下の else（窓に打たず、依頼元の宛先へ知らせを置く）。待ち続けても終わった会話の窓は開かず、部署は次のタスクを受けられないまま止まる（2026-10-17 の点検。依頼元 my-notes-ad が終わり、
         # 順番待ちが 5 時間渡らなかった）。依頼元の名前の待ち受けが後で張られれば、ログの知らせで起きる
-        d.to, d.gone = wake.address(convos.inbox_company(d.inbox, d.settings, d.ports.git), attrs["boss"]), True
+        d.to, d.gone = wakenames.address(convos.inbox_company(d.inbox, d.settings, d.ports.git), attrs["boss"]), True
     else:
         # 依頼元の会話は生きているが、待ち受けが居ない: 窓に打たず（持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送って
         # ほしい」。タスク番号 9dccfe・d70b23・7714db）、--say と同じに依頼元の宛先へログの知らせを置き、待ち受けに渡させる（_say_handoff）
@@ -481,7 +486,7 @@ def _send_summary(d):
                                    "branch": d.branch, "place": d.cwd},
                           "to": {"name": attrs.get("boss"), "account": attrs.get("boss-account"), "session": d.sid, "pane": d.pane,
                                  "wake": d.to if d.heard or d.route or status == POSTED else None},
-                          "file": path, "holders": deliver.holders_of(d.questions), "review": d.review,
+                          "file": path, "holders": deliver_front.holders_of(d.questions), "review": d.review,
                           **for_fields(d.for_ask, d.shelved)})
     return _close_out(d, ask_id, file_id, path, status, detail)
 
@@ -530,7 +535,7 @@ def _close_out(d, ask_id, file_id, path, status, detail):
 
 
 def gate_queued(queue, the_role, company, root, name, ports):
-    """順番待ちの件（wake.queued の並び）を、受ける部署（会社 company の name）の役の ask_check で確かめる（--ask と同じ検査を、
+    """順番待ちの件（wakequeue.queued の並び）を、受ける部署（会社 company の name）の役の ask_check で確かめる（--ask と同じ検査を、
     --handover が後継の役で回す）。通らない件の訳の並び。"""
     check = (the_role or {}).get("ask_check")
     if not check or not queue:
@@ -545,9 +550,9 @@ def gate_queued(queue, the_role, company, root, name, ports):
                 except (OSError, KeyError, TypeError) as e:
                     bad.append(f"順番待ちの {q.get('id')} の本文を読めない（{e}）")
                     continue
-                data = deliver.front(body)[0]
+                data = deliver_front.front(body)[0]
                 code, out = deliver.gate(check, place, {"to": f"{company}/{name}", "role": the_role.get("name"), "body": body,
-                                                        "ask": q["id"], "type": deliver.ask_type_of(data),
+                                                        "ask": q["id"], "type": deliver_front.ask_type_of(data),
                                                         "from": (q.get("marks") or {}).get("boss-session"),
                                                         "version": installed.plugin_version()}, subprocess.run)
                 if code != 0:
@@ -618,7 +623,7 @@ def deliver_self(a, ports, cwd, mine, attrs, for_ask, shelved, branch, items, re
                                  "branch": branch, "place": cwd},
                         "to": {"name": attrs.get("boss"), "account": attrs.get("boss-account"), "session": attrs.get("boss-session"),
                                "pane": None, "wake": None},
-                        "file": path, "holders": deliver.holders_of(questions), "review": review, **for_fields(for_ask, shelved)})
+                        "file": path, "holders": deliver_front.holders_of(questions), "review": review, **for_fields(for_ask, shelved)})
     notes += closed_marks(cwd, common, mine, ask_id, for_ask, shelved, ports)
     if common:
         notes += follow_main(gitx.root_of(common), os.path.dirname(config.path_of(a.config, os.environ)), attrs.get("role"), ports.git)

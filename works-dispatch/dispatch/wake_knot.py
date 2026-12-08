@@ -8,6 +8,8 @@ import os
 
 import filex
 import gitx
+import wakemark
+import wakequeue
 from nodes import deliver, wake
 
 
@@ -48,7 +50,7 @@ def _root_of(path):
 def blocked(attrs, inbox, place):
     """部署がターンを終えて（待ち受けが動いている）、順番待ちを渡さずに止まっているか: 受けたタスクを結果報告していない。結果報告し終えた
     fresh の部署は、子のタスクの返事を待って空にしない間も、順番待ちを前の会話のまま渡すので、止まっていると見ない。"""
-    return bool(wake.pending(attrs)) and wake.watching(inbox, place)
+    return bool(wake.pending(attrs)) and wakemark.watching(inbox, place)
 
 
 def queued_children(children, records):
@@ -62,8 +64,8 @@ def queued_children(children, records):
         if not common or not place:
             continue
         inbox = deliver.inbox_of(common)
-        item = wake.find(inbox, c)
-        if item and os.path.dirname(item["path"]) == wake.queue_dir(inbox, place):
+        item = wakequeue.find(inbox, c)
+        if item and os.path.dirname(item["path"]) == wakequeue.queue_dir(inbox, place):
             out.append((c, _root_of(dest)))
     return out
 

@@ -17,10 +17,10 @@ keepalive の時計と遅れた差し戻し（Warm・Late）は wake_warm.py に
   会話が自分で compact の区切りと印した（--compact。属性 company.compact）ターンの終わりには、窓に /compact <焦点> を打ち、compact の後の
   会話の始まり（SessionStart の compact）の待ち受けが印を外して続きをさせる 1 行を渡す（compact_turn。打てないときは compact せずに訳を
   添えて起動する）。compact の費用の元が取れるか（借りるか買うかの判断の部品 rentx が buy と答える。部品が無い・答えないときは、文脈が
-  強制の線〔forced_line〕に着いたか wake.COMPACT_FLOOR 以上）は、印のコマンドが印を付ける前に判断する（mark_judge）。結果報告していないタスクが在っても compact する。
+  強制の線〔forced_line〕に着いたか wakenames.COMPACT_FLOOR 以上）は、印のコマンドが印を付ける前に判断する（mark_judge）。結果報告していないタスクが在っても compact する。
   区切りで空にできずに次を渡すときは、空にできなかった訳を渡す字の頭とログの handed の行（unrested）に添える。入力フィールドの薄字
   （Claude Code の次の文の候補）は打ちかけの字と数えない（claudex.typed）。待ち受けが前に打って送られずに残った /clear も打ちかけと
-  数えず、Enter で送り直す（wake.own_clear）。
+  数えず、Enter で送り直す（wakenames.own_clear）。
   起動したばかりの裏の会話（claude --bg。SessionStart の startup）は、会話の記録のファイルができる（最初の文を受ける）まで、ログを
   読まずに待つ（最初の文の前に Claude Code が会話の処理を殺して起動し直すと、それまでに渡した字は処理と一緒に消える。unready）。
   結果報告していないタスクを持つ会話の記録にそのタスク番号が無ければ（渡した字が届かなかった）、タスクを 1 度だけ渡し直す（unseen）。
@@ -52,7 +52,7 @@ keepalive の時計と遅れた差し戻し（Warm・Late）は wake_warm.py に
   送らなかったとき（仕事が終わった・区切りの印が在る・keepalive が無いなど）は、訳をログに keepalive の skipped の行で残す（残すターンの終わりの
   決まりは warm_for）。Stop フックが、終わりの知らせが入力の待ち行列に残っているので差し戻さずにターンを終えさせたのに、その知らせで
   会話が再開しないまま LATE_WAIT が過ぎたら、Stop フックと同じ差し戻し（stops.stop_reason。数える控えも同じ）を 1 度だけ送る
-  （Late・late_for）。毎回のターンの終わりに、裏の処理を残したかを控えに書く（wake.waiting_note。--tree が、同じタスクのまま長く動かない
+  （Late・late_for）。毎回のターンの終わりに、裏の処理を残したかを控えに書く（wakestate.waiting_note。--tree が、同じタスクのまま長く動かない
   部署を出す）。
 - UserPromptSubmit（`--resume`。裏で走らせない）: 人の文でターンが始まったら、部署の回答待ちの印（--wait）と区切りの印（--rest）と
   終わりの印（--done）を外す。待ち受けの送った keepalive の文か compact の焦点の問いで始まるターンでは外さない（pinged）。会話が文を読む前に済ませる（裏で走らせると、同じターンの中で会話が打った --wait より後に走って、付けたばかりの印を外しうる。
@@ -96,6 +96,9 @@ try:
     import wake_handoff  # noqa: E402
     import wake_vacant  # noqa: E402
     import wake_warm  # noqa: E402
+    import wakemark  # noqa: E402
+    import wakenames  # noqa: E402
+    import wakestate  # noqa: E402
     from nodes import deliver, provision, role, tree, wake  # noqa: E402
     from wake_compact import CONSULT_TEXT  # noqa: E402
 except (ImportError, SyntaxError) as _e:
@@ -129,14 +132,14 @@ def plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, s
     root = gitx.root_of(common)
     adopt = False
     if attrs.get("session") and sid and attrs["session"] != sid:
-        held = wake.read_mark(inbox, place)
+        held = wakemark.read_mark(inbox, place)
         if not (held and held.get("session") == attrs["session"] and held.get("owner") == parent()
                 or desk and same(attrs.get("pid"))):
             return None   # 窓口は、--desk が書いた会話の処理（company.pid）の会話なら、印が消えていても続きと見る
         adopt = True
     info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), env)), gitx)
     company = tree.company_name(root, info)
-    names = wake.addresses(company, attrs, gitx.former_names(attrs))
+    names = wakenames.addresses(company, attrs, gitx.former_names(attrs))
     return {"cwd": cwd, "root": root, "inbox": inbox, "place": place, "names": names, "session": sid, "owner": parent(),
             "adopt": adopt, "company": company, "job": job_of(env), "since": gitx.inherited_since(attrs)}
 
@@ -146,10 +149,10 @@ job_of = chat.job_of
 
 def plain_plan(cwd, sid, attrs, parent=os.getppid, env=os.environ):
     """役の無い会話（dispatch が --pr・--issue・一覧の回で開いた作業場。属性 company.opened）の待ち受けの plan か None。
-    受けるのは場所の鍵の宛先（wake.place_address）への知らせ（--say）だけで、タスクの順番待ち・空にする・keepalive・compact は持たない
+    受けるのは場所の鍵の宛先（wakenames.place_address）への知らせ（--say）だけで、タスクの順番待ち・空にする・keepalive・compact は持たない
     （plain が真）。役の無い会話の窓に --say が 1 行を打っていたのをやめ、止まっている会話にも窓に打たずに届けるため（タスク番号 9dccfe）。
     dispatch が開いた作業場に限るのは、ほかの worktree（試しの一時の worktree・claude -p で回す工場の作業場など）に待ち受けを張らないため。"""
-    if not attrs.get(wake.OPENED):
+    if not attrs.get(wakenames.OPENED):
         return None
     common, place = gitx.common_dir(cwd), gitx.git_dir(cwd)
     if not common or not place or os.path.realpath(common) == os.path.realpath(place):
@@ -157,7 +160,7 @@ def plain_plan(cwd, sid, attrs, parent=os.getppid, env=os.environ):
     inbox = deliver.inbox_of(common)
     if not os.path.isdir(inbox):
         return None   # 受信箱が無い会社には、まだ誰も知らせていない（--say は受信箱のログに置く）
-    return {"cwd": cwd, "root": gitx.root_of(common), "inbox": inbox, "place": place, "names": [wake.place_address(place)],
+    return {"cwd": cwd, "root": gitx.root_of(common), "inbox": inbox, "place": place, "names": [wakenames.place_address(place)],
             "session": sid, "owner": parent(), "adopt": False, "company": None, "job": job_of(env), "since": {}, "plain": True}
 
 
@@ -183,14 +186,14 @@ def resume_from_wait(payload, attrs_of=placeattrs.read, now=time.time):
         return
     attrs = attrs_of(cwd)
     # 待ち受けが打った /compact で始まるターンでは、compact の区切りの印を外さない（外すと compact の後に続きをさせる者が居ない）
-    compact = not (payload.get("prompt") or "").startswith(chat.COMPACT) and attrs.get(wake.COMPACT)
-    if not (attrs.get("waiting") or attrs.get(wake.REST) or attrs.get(wake.FINISHED) or compact) \
+    compact = not (payload.get("prompt") or "").startswith(chat.COMPACT) and attrs.get(wakenames.COMPACT)
+    if not (attrs.get("waiting") or attrs.get(wakenames.REST) or attrs.get(wakenames.FINISHED) or compact) \
             or attrs.get("session") and attrs["session"] != payload.get("session_id"):
         return
     common = gitx.common_dir(cwd)
     if common:
-        provision.mark(cwd, gitx.root_of(common), {"waiting": None, "waiting-why": None, wake.REST: None, wake.FINISHED: None,
-                                                   **({wake.COMPACT: None, wake.COMPACT_FOCUS: None} if compact else {})}, gitx)
+        provision.mark(cwd, gitx.root_of(common), {"waiting": None, "waiting-why": None, wakenames.REST: None, wakenames.FINISHED: None,
+                                                   **({wakenames.COMPACT: None, wakenames.COMPACT_FOCUS: None} if compact else {})}, gitx)
         if attrs.get("waiting"):
             record = {"id": attrs["waiting"], "kind": RESUMED, "at": now(), "place": cwd, "session": payload.get("session_id")}
             for inbox in dict.fromkeys(x for x in (deliver.inbox_of(common), attrs.get("boss-inbox")) if x and os.path.isdir(x)):
@@ -206,11 +209,11 @@ def ended_well(payload, attrs_of=placeattrs.read):
         return
     cwd = payload.get("cwd") or os.getcwd()
     attrs = attrs_of(cwd)
-    if not attrs.get(wake.LIMIT_HOLD) or attrs.get("session") and attrs["session"] != payload.get("session_id"):
+    if not attrs.get(wakenames.LIMIT_HOLD) or attrs.get("session") and attrs["session"] != payload.get("session_id"):
         return
     common = gitx.common_dir(cwd)
     if common:
-        provision.mark(cwd, gitx.root_of(common), {wake.LIMIT_HOLD: None}, gitx)
+        provision.mark(cwd, gitx.root_of(common), {wakenames.LIMIT_HOLD: None}, gitx)
 
 
 def resume_here(payload):
@@ -227,16 +230,16 @@ def pause_here(payload):
     got = plan(payload)
     if not got:
         vacant = wake_vacant.vacant_plan(payload)
-        kept = wake.read_vacant(vacant["inbox"], vacant["place"]) if vacant else {}
+        kept = wakestate.read_vacant(vacant["inbox"], vacant["place"]) if vacant else {}
         if kept.get("session") == payload.get("session_id") and kept.get("token") != "paused":
             try:
-                wake.write_vacant(vacant["inbox"], vacant["place"], {**kept, "token": "paused"})
+                wakestate.write_vacant(vacant["inbox"], vacant["place"], {**kept, "token": "paused"})
             except OSError as e:
                 print(f"works-dispatch: 席の空いた本社の待ち受けを止められなかった（{e}）", file=sys.stderr)
         return 0
-    held = wake.read_mark(got["inbox"], got["place"])
+    held = wakemark.read_mark(got["inbox"], got["place"])
     if held and held.get("session") == got["session"]:
-        wake.claim(got["inbox"], got["place"], held.get("names") or got["names"], got["session"], got["owner"], "paused",
+        wakemark.claim(got["inbox"], got["place"], held.get("names") or got["names"], got["session"], got["owner"], "paused",
                    held.get("since") or time.time())
     return 0
 
@@ -326,7 +329,7 @@ def _release_on_signal(got, token):
     """TERM・HUP・INT を受けたら、待ち受けの印（token）を消して終わる。会話が終わる（claude stop）・フックの持ち時間が尽きると
     Claude Code が TERM を送る。印を消して、送る側をすぐ予備へ回す。"""
     def stop(*_):
-        wake.release(got["inbox"], got["place"], token)
+        wakemark.release(got["inbox"], got["place"], token)
         sys.exit(0)
     for name in ("SIGTERM", "SIGHUP", "SIGINT"):
         if hasattr(signal, name):
@@ -336,7 +339,7 @@ def _release_on_signal(got, token):
 def watch_plain(got, err, watch=wake.watch):
     """役の無い会話の待ち受け（plain_plan）。知らせが来れば、その字で会話を再開させる。今の版への替わり（hop）はしない（知らせを
     渡すだけで、版で替わる振る舞いを持たない）。"""
-    token = wake.new_token()
+    token = wakemark.new_token()
     _release_on_signal(got, token)
     return watch(got["inbox"], got["place"], got["names"], got["session"], got["owner"], token, err)
 
@@ -416,14 +419,14 @@ class _Waiter:
                     return code
         idle = _idle_for(got, payload, handed, self.err)
         while True:
-            token = wake.new_token()
+            token = wakemark.new_token()
             _release_on_signal(got, token)
             code = wake.watch(got["inbox"], got["place"], got["names"], got["session"], got["owner"], token,
                               WithRole(self.err, payload, woke=lambda: woken(got)), check=self.check,
                               ready=lambda: not wake_handoff.unready(payload, got["job"]), since=got.get("since"), idle=idle)
             if code or not there or there[-1] is None:   # 替わる先が無いか、前に替われなかった
                 return code
-            if (wake.read_mark(got["inbox"], got["place"]) or {}).get("token") != token:
+            if (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token") != token:
                 return 0   # check の後に、人の文で止められた（--pause）か、新しい待ち受けに替わった
             code = self.jump_to(there[0], token)
             if code is not None:
@@ -458,7 +461,7 @@ def main(argv=None, stdin=sys.stdin, err=sys.stderr, newer=newer_self, jump=hop,
         return wake_vacant.watch_vacant(vacant, err) if vacant else 0
     if got.get("plain"):
         return watch_plain(got, err)
-    if handed and (wake.read_mark(got["inbox"], got["place"]) or {}).get("token") != handed:
+    if handed and (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token") != handed:
         return 0   # 替わる間に、人の文で止められた（--pause）か、新しい待ち受けに替わった
     if got["adopt"]:
         try:

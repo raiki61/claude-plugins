@@ -23,7 +23,9 @@ import time
 
 import health
 import jsonio
-from nodes import deliver, wake
+import deliver_legacy
+import wakequeue
+from nodes import deliver
 from taskcore import ledger, questions as owner_questions, remind
 
 
@@ -53,7 +55,7 @@ def questions(row):
             text = f.read()
     except (OSError, UnicodeDecodeError):
         return []
-    return deliver.open_holders(deliver.parse(text, {deliver.OPEN}).get(deliver.OPEN))
+    return deliver_legacy.open_holders(deliver.parse(text, {deliver.OPEN}).get(deliver.OPEN))
 
 
 def strays(view, rows, inboxes, isdir=os.path.isdir):
@@ -62,7 +64,7 @@ def strays(view, rows, inboxes, isdir=os.path.isdir):
     （渡す物も結果報告する部署も無いので、ほかの行では閉じない。docs/ledger.md の「ログと、順番待ち・作業場が食い違うとき」）。"""
     out = []
     for i, t in view["tasks"].items():
-        if t["state"] == "queued" and not any(wake.find(x, i) for x in inboxes):
+        if t["state"] == "queued" and not any(wakequeue.find(x, i) for x in inboxes):
             out.append(f"タスク番号 {i} は順番待ちと出るが、どの順番待ちの置き場にも無い（--withdraw {i} で閉じる）")
         elif t["state"] in ("working", "waiting"):
             place = ledger.received_at(rows, i)
@@ -152,7 +154,7 @@ def todo(a, ports, cwd):
         print(f"止めた: {cwd} が git でないので、受信箱が決まらない（会社の本社か部署の場所から打つ）")
         return 2
     inboxes, rows = inboxes_from([deliver.inbox_of(common)], ports.git.common_dir)
-    view = ledger.build(rows, title_of=lambda f: deliver.task_title(f, 60), questions_of=questions, reminders=remind.project(rows))
+    view = ledger.build(rows, title_of=lambda f: deliver_legacy.task_title(f, 60), questions_of=questions, reminders=remind.project(rows))
     top, rc = _target(a, view, inboxes, ports)
     if rc is not None:
         return rc

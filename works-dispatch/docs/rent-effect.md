@@ -27,7 +27,7 @@ python3 dispatch/dispatch.py --rent-effect [--since 2026-10-24T00:00:00Z] [--unt
 
 同じ会話の記録の上で、実際の世界と基準の世界の費用を比べる。基準の世界は、部品を入れる前の決め打ちの世界:
 - keepalive は送らない。問いもしない。
-- compact は、区切りで文脈が `wake.COMPACT_FLOOR`（10 万トークン）以上のときと、自動の compact だけ。
+- compact は、区切りで文脈が `wakenames.COMPACT_FLOOR`（10 万トークン）以上のときと、自動の compact だけ。
 - キャッシュの寿命と、自動の compact の線の設定（会社の形の `promptCacheTtl`・`autoCompactPercent`・`autoCompactWindow`）は、記録のときのまま。これらは部品より前に決めた設定で、部品の効き目に入れない。
 - 人が打った compact と /clear は、両方の世界で同じ所で打つ。
 
