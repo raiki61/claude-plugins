@@ -66,7 +66,7 @@ keepalive の時計と遅れた差し戻し（Warm・Late）は wake_warm.py に
 
 部署か窓口（その場所の git の設定に company.role と company.name が在る）でなければ、すぐ 0 で終わる。待つのは場所の属性
 company.session の会話だけ（部署で属性に id が無ければ誰でも。窓口〔代表の clone〕は id が要る）。この会話の id と違うときは、
-/clear・resume の始まりで役の本文のフックと同じ決まり（roleseat.renews。どちらのフックが先に属性を読んでも同じ答え。タスク 267afc）が真か、窓口で company.pid が親の処理に在るときだけ、属性の id を書き直して待つ。
+/clear・resume の始まりで役の本文のフックと同じ決まり（roleseat.renews。どちらのフックが先に属性を読んでも同じ答え。タスク 267afc）が真か、窓口で --desk が書いた会話の処理（company.pid）の中の会話のときだけ、属性の id を書き直して待つ。
 会話を再開させる字の頭には、その会話に前に足した役の文と今の文が違えば、今の文を足す（role_hook.changed。会社の形を替えたことを、
 会話を引き継いでいる部署と窓口に届ける）。確かめは印を書く前にする（待たない会話は、ほかの待ち受けの印に触らない）。
 
@@ -133,7 +133,7 @@ def plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, s
     adopt = False
     if attrs.get("session") and sid and attrs["session"] != sid:
         # 前の待ち受けの印の親では見分けない（フックは /bin/sh -c の子で走り、親はフックごとに違うシェル。タスク 267afc）
-        if not (roleseat.renews(payload, cwd, attrs, env, lambda a: same(a.get("pid"))) or desk and same(attrs.get("pid"))):
+        if not (roleseat.renews(payload, cwd, attrs, env, lambda a: same(a.get("pid"))) or (desk and same(attrs.get("pid")))):
             return None   # 窓口は、--desk が書いた会話の処理（company.pid）の会話なら、ターンの終わりでも続きと見る
         adopt = True
     info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), env)), gitx)

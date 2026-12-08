@@ -441,32 +441,41 @@ class HookPlan(HookBase):
         provision.mark(self.src, self.src, {"session": "s1"}, self.g)
         self.assertEqual(self.plan(cwd=self.src)["names"], ["co/窓口"])
 
-    def test_another_talk_at_the_place_does_not_wait_but_the_talk_after_clear_does_whichever_hook_reads_first(self):
-        # /clear・resume の後の会話の始まりでは、役の本文のフックと待ち受けのフックが並んで走る。待ち受けの親はフックごとに違うシェルなので、
-        # 前の待ち受けの印の親とは合わない。役の本文のフックが属性の会話の id を書き直す前に待ち受けが属性を読んでも、同じ決まり
-        # （roleseat.renews）で続きと見て待つ（2026-12-08 の点検・見渡しは、待ち受けが張られず /clear が十数秒ごとに打ち直された。タスク 267afc）
+    # /clear・resume の後の会話の始まりでは、役の本文のフックと待ち受けのフックが並んで走る。待ち受けの親はフックごとに違うシェルなので、
+    # 前の待ち受けの印の親では見分けられない。役の本文のフックが属性の会話の id を書き直す前に待ち受けが属性を読んでも、同じ決まり
+    # （roleseat.renews）で決める（2026-12-08 の点検・見渡しは、待ち受けが張られず /clear が十数秒ごとに打ち直された。タスク 267afc）
+    def start(self, source, cwd=None, env=None, same=lambda pid: False):
+        """会話 s9 の始まり（source）の待ち受けの plan と、役の本文のフックの決まり renews の答え。"""
+        cwd, env = cwd or self.place, env or self.env
+        payload = {"cwd": cwd, "session_id": "s9", "hook_event_name": "SessionStart", "source": source}
+        return (wake_hook.plan(payload, env=env, parent=lambda: 8, same=same),
+                roleseat.renews(payload, cwd, self.g.worktree_attrs(cwd), env, lambda a: same(a.get("pid"))))
+
+    def test_a_restarted_department_talk_is_followed_whichever_hook_reads_first(self):
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1"}, self.g)
+        for source in roleseat.RENEWED:
+            got, renews = self.start(source)
+            self.assertTrue(got["adopt"])
+            self.assertTrue(renews)   # 役の本文のフックも同じ答え
+
+    def test_another_talk_at_the_place_does_not_wait_whatever_the_mark_says(self):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1"}, self.g)
         self.assertIsNone(self.plan(sid="s9"))   # 同じ場所で開いた別の会話のターンの終わり
         wakemark.claim(self.inbox, self.g.git_dir(self.place), ["co/調べ"], "s1", 7, "t", 0)
         self.assertIsNone(self.plan(sid="s9"))   # 印の親が同じでも、やり直しの始まりでない会話は待たない
+        self.assertEqual(self.start("startup"), (None, False))   # 同じ場所で起動した別の会話
 
-        def start(source, env=None):
-            payload = {"cwd": self.place, "session_id": "s9", "hook_event_name": "SessionStart", "source": source}
-            return payload, wake_hook.plan(payload, env=env or self.env, parent=lambda: 8, same=lambda pid: False)
-
-        attrs = self.g.worktree_attrs(self.place)
-        for source in ("clear", "resume"):
-            payload, got = start(source)
-            self.assertTrue(got["adopt"])
-            self.assertTrue(roleseat.renews(payload, self.place, attrs, self.env))   # 役の本文のフックも同じ答え
-        payload, got = start("startup")
-        self.assertIsNone(got)   # 同じ場所で起動した別の会話は待たない
-        self.assertFalse(roleseat.renews(payload, self.place, attrs, self.env))
+    def test_a_stood_down_second_talk_does_not_take_the_seat_on_clear(self):
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1"}, self.g)
         job = scratch()
         pathlib.Path(job, roleseat.STANDDOWN).write_text("2 本目", encoding="utf-8")
-        payload, got = start("clear", {**self.env, chat.JOB_ENV: job})
-        self.assertIsNone(got)   # 2 本目と見て止めた会話の /clear は、部署の会話の席を奪わない
-        self.assertFalse(roleseat.renews(payload, self.place, attrs, {**self.env, chat.JOB_ENV: job}))
+        self.assertEqual(self.start("clear", env={**self.env, chat.JOB_ENV: job}), (None, False))
+
+    def test_the_desk_follows_a_clear_only_in_the_process_desk_recorded(self):
+        provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s1", "pid": "7"}, self.g)
+        got, renews = self.start("clear", cwd=self.src, same=lambda pid: pid == "7")
+        self.assertTrue(got["adopt"] and renews)
+        self.assertEqual(self.start("clear", cwd=self.src), (None, False))   # 持ち主のほかの会話に窓口の待ち受けを横取りさせない
 
     def test_the_desk_follows_a_clear_in_its_own_process_without_the_mark(self):
         # 窓口の /clear で前の待ち受けが TERM を受けて印を消しても、--desk が書いた会話の処理の会話なら続きと見る
