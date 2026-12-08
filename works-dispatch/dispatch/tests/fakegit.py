@@ -3,7 +3,7 @@
 commit・ブランチ・origin・worktree・部署の属性を辞書で持つ。持つのは --land（landing.py・nodes/land.py）と、部署の流れ（--ask・--deliver・
 --task・--move・--retire など）が判断に使う口だけで、git の出す字の形（diff -U0・blame・worktree list・config --show-origin など）と、git
 そのものの振る舞い（リベース・push の断り・作業ツリーの書きかけ・worktree add が属性を写すこと）は、本物の git の試験（境目の試験。
-test_land の GitBoundary・test_ports の GitWorktree・test_company の Attrs など）が確かめる。偽物の振る舞いは、その境目の試験が確かめた
+test_land の GitBoundary・test_ports の GitWorktree・test_company_attrs の Attrs など）が確かめる。偽物の振る舞いは、その境目の試験が確かめた
 gitx の返しに合わせる。読み方の決まり（写しの属性を空と読む・前の版の寿命の読み替え）は gitx.shape_attrs をそのまま使う。
 場所（元の clone と worktree）は本物のフォルダを作る（受信箱など、製品のコードがファイルとして書く物を置く）。共通の .git と worktree の
 管理の場所（.git/worktrees/<id>）もフォルダだけ作り、git の中身は置かない。

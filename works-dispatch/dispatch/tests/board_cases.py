@@ -1,0 +1,217 @@
+"""test_board.py に在った試験の、複数のファイルで共有する物（ログの行を作る部品・射影を回す部品・偽のブラウザーを動かす部品）。試験は持たない（test_ で始まらない名前にして、import しても試験が二重に回らない）。"""
+
+import html
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import board
+import boardview
+import deliver_front
+from nodes import deliver
+from taskcore import ledger
+from taskcore import goal as G
+from taskcore import area as AR
+
+
+A, B = "20261201-000001-aaaaaa", "20261201-000002-bbbbbb"
+
+
+D1, D2 = "20261202-000001-111111", "20261202-000002-222222"
+
+
+G1, G2, G3, G4, G5 = "g-111111", "g-222222", "g-333333", "g-444444", "g-555555"
+
+
+NOW = time.mktime((2026, 12, 1, 12, 0, 0, 0, 0, -1))   # 手元の時刻の 2026-12-01 の昼。「要対応」の期限の境目は 12-08（今日から 7 日）
+
+
+def rid(n):
+    """タスク番号の形の id（末尾の 6 文字は n の 16 進）。"""
+    return f"20261203-{n:06d}-{n:06x}"
+
+
+def goal(i, at, **kw):
+    return {"id": i, "kind": G.GOAL, "at": at, **kw}
+
+
+def link(n, at, ask_id, gid):
+    """タスクを目標に結ぶ行（goal_link）。"""
+    return {"id": f"20261205-00000{n}-00000{n}", "kind": G.LINK, "at": at, "ask": ask_id, "goal": gid, "by": "相談"}
+
+
+R1, R2 = "a-aaaaaa", "a-bbbbbb"
+
+
+def area(i, at, **kw):
+    return {"id": i, "kind": AR.AREA, "at": at, **kw}
+
+
+def area_link(n, at, ask_id, aid):
+    """タスクを領域に結ぶ行（area_link）。"""
+    return AR.link_row(f"20261206-00000{n}-00000{n}", at, ask_id, aid, "相談")
+
+
+GOALS = [goal(G1, 1, title="書類を出す", status="active", due="2026-12-08", summary="メモ", source="owner", by="owner"),
+         goal(G2, 2, title="用紙を取る", parent=G1, status="completed", source="owner"),
+         goal(G3, 3, title="書いて出す", parent=G1, status="active", due="2026-12-05", source="owner"),
+         goal(G4, 4, title="終わった札", status="completed", source="owner", by="owner")]
+
+
+def ask(i, at, company="co", **kw):
+    return {"id": i, "kind": "ask", "at": at, "status": "sent", "from": {"name": "窓口", "place": "/desk"},
+            "to": {"company": company, "name": "担当", "path": "/co/dept"}, "file": None, **kw}
+
+
+def delivered(i, ask_id, at, holders, file=None):
+    return {"id": i, "kind": "deliver", "ask": ask_id, "at": at, "from": {"name": "担当"}, "file": file,
+            "holders": [{"holder": h, "ask": None} for h in holders]}
+
+
+def copied(i, ask_id, at, of, file=None, kind=None):
+    """上へ写して返した持ち主の問い 1 件の結果報告（[[open]] の of で元の問いを指した物。holders の of は --deliver が束の id に引いた物）。"""
+    return {"id": i, "kind": "deliver", "ask": ask_id, "at": at, "from": {"name": "窓口"}, "file": file,
+            "holders": [{"holder": kind or CHOOSE, "ask": None, "of": of}]}
+
+
+def gone(i, at, company="co", **kw):
+    """失敗のタスク: 受けた部署が結果報告せずに畳まれた物（タスク 2816d3 から、出したときに断られたタスク〔ask の status failed〕は失敗でなく
+    取り消し）。受けた作業場をタスクごとに分け、その作業場を畳んだ retired の行を後に置く。"""
+    place = f"/co/gone-{i[-6:]}"
+    return [ask(i, at, company=company, to={"company": company, "name": "担当", "path": place}, **kw), retired(at + 0.5, path=place)]
+
+
+def retired(at, path="/co/dept", status="done"):
+    """部署を畳んだ行（--retire。retire.py が書く形）。status kept は畳まずに残した行。"""
+    return {"kind": "retired", "at": at, "name": "担当", "path": path, "status": status}
+
+
+CHOOSE, CONFIRM = deliver.OWNER_KEYS["owner:choose"], deliver.OWNER_KEYS["owner:confirm"]
+
+
+def run(rows, now=NOW, read=None, **kw):
+    """ログの行から --board の射影（boardview.model）。行は ledger.merge で時刻の順にする。"""
+    rows = ledger.merge(rows)
+    return boardview.model(rows, ledger.build(rows), now=now, read=read or (lambda _: None), **kw)
+
+
+def ids(entries):
+    return [e["id"] for e in entries]
+
+
+def _walk_asks(entries, out):
+    for e in entries:
+        out.setdefault(e["id"], e)
+        _walk_asks(e.get("children") or [], out)
+
+
+def _walk_goals(entries, out):
+    for g in entries:
+        _walk_asks(g.get("asks") or [], out)
+        _walk_goals(g.get("children") or [], out)
+
+
+def asks_of(got):
+    """射影の全部のセクションに出たタスクの項目 {タスク番号: 項目}（木の下のタスクも）。"""
+    out = {}
+    _walk_asks(got["turn"]["asks"], out)
+    _walk_goals(got["goals"], out)
+    _walk_goals(got["tracking"]["goals"], out)
+    for x in got["areas"]:
+        _walk_asks(x["asks"], out)
+    _walk_asks(got["unsorted"], out)
+    _walk_asks([i for i in got["done"]["items"] if i["type"] == "ask"], out)
+    return out
+
+
+def goal_in(entries, gid):
+    """目標の項目の並び（子の目標も）から id の物。"""
+    for g in entries:
+        if g["id"] == gid:
+            return g
+        hit = goal_in(g.get("children") or [], gid)
+        if hit:
+            return hit
+    return None
+
+
+def summary_text(questions):
+    """受信箱に置く形の要約（頭書きの [[open]] を本文の「未解決の質問」に直した物）。"""
+    return f"## 結論\n完了した\n\n## {deliver.OPEN}\n{deliver_front.render_open(questions)}\n"
+
+
+NODE = shutil.which("node")
+
+
+HARNESS = pathlib.Path(__file__).with_name("board_page.js")
+
+
+# ページの画面の言葉（docs/board.md の「画面の言葉」）。射影の turn は「要対応」、unsorted は「領域」の最後の「領域未設定」、done は「完了」の
+# 表示に描く
+TURN_HEAD, UNSORTED_HEAD, DONE_HEAD, MORE = "要対応", "領域未設定", "完了", "さらに表示"
+
+
+BANNER, INBOX_EMPTY = "新しいお知らせ", "お知らせはありません"
+
+
+INBOX_STATE, VIEW_STATE = "works-dispatch-board:inbox", "works-dispatch-board:view"
+
+
+STATE_LABELS = {"working": "進行中", "input_required": "回答待ち", "completed": "完了", "canceled": "中止", "failed": "失敗"}
+
+
+def browse(data, updates=(), permission="granted", storage=None, texts=None, click=None):
+    """templates/board.html のスクリプトを偽のブラウザー（tests/board_page.js）で動かす。data は /data と、つないだ直後の SSE の
+    update で届く JSON、updates はその後に届く update の並び。返す物は board_page.js の頭のコメントのとおり。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        sc = pathlib.Path(tmp, "scenario.json")
+        sc.write_text(json.dumps({"data": data, "updates": list(updates), "permission": permission, "storage": storage or {},
+                                  "texts": texts or {}, "click": click}, ensure_ascii=False), encoding="utf-8")
+        p = subprocess.run([NODE, str(HARNESS), board.PAGE, str(sc)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if p.returncode != 0:
+        raise AssertionError(f"node が止まった: {p.stderr}")
+    return json.loads(p.stdout)
+
+
+def html_writes(got, step=None):
+    return "\n".join(w["value"] for w in got["writes"] if w["kind"] == "html" and (step is None or w["step"] == step))
+
+
+def shown(got, step=None):
+    """ページが書いた字（HTML はタグを除いて実体参照を戻す）を書いた順につないだ物。step を渡せばその回に書いた物だけ。"""
+    parts = []
+    for w in got["writes"]:
+        if step is not None and w["step"] != step:
+            continue
+        parts.append(html.unescape(re.sub(r"<[^>]*>", " ", w["value"])) if w["kind"] == "html" else w["value"])
+    return "\n".join(parts)
+
+
+def last_render(got):
+    """一番新しく描き直した回の字（「要対応」の見出しを含む最後の回）。"""
+    steps = sorted({w["step"] for w in got["writes"]}, reverse=True)
+    for s in steps:
+        text = shown(got, s)
+        if TURN_HEAD in text:   # 見出しの字は変数で比べる（tests/value-rules.py の rule3 は定数だけを数える）
+            return s, text
+    raise AssertionError("「要対応」の見出しを描いていない")
+
+
+def projected(rows, now=None, read=None):
+    """ログの行 → ページに届く JSON（boardview.model をそのまま JSON に通した物）。"""
+    return json.loads(json.dumps(run(rows, now=now or NOW, read=read), ensure_ascii=False))
+
+
+def inbox_part(got, step=None):
+    """「お知らせ」の表示の HTML（main に描いた字の、view-inbox の section から後）。step を渡せばその回の物、無ければ最後に描いた物。"""
+    parts = [w["value"] for w in got["writes"] if w["kind"] == "html" and 'id="view-inbox"' in w["value"] and (step is None or w["step"] == step)]
+    if not parts:
+        raise AssertionError("「お知らせ」の表示を描いていない")
+    return parts[-1][parts[-1].index('id="view-inbox"'):]
+
+
+def plain(part):
+    return html.unescape(re.sub(r"<[^>]*>", " ", part))

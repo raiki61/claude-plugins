@@ -1,6 +1,6 @@
 """始めの手間を減らす所。部署の回（--task・--ask・--land・--tree）が設定の [[repos]] 無しで、代表の clone の場所から会社を決めること
 （config.repo_at・shapes._department_repo）と、会社の形の下書き（--init-company）。git は偽物（tests/fakegit.py）で回す
-（--land の組 LandGhUser は test_land の World の本物）。"""
+（--land の組 LandGhUser は land_cases の World の本物）。"""
 
 import os
 import pathlib
@@ -8,9 +8,9 @@ import tomllib
 import unittest
 
 from . import DISPATCH, fakegit  # noqa: F401
-from . import test_deliver, test_land
+from . import land_cases, test_deliver
 from .worlds import FlowWorld
-from .test_dispatch import FakePorts, fake_cfg, gitx_source, run_main
+from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
 import claudex
 import config
 import dispatch
@@ -162,11 +162,11 @@ for _name in ASK_WITHOUT_REPOS:
     setattr(AskWithoutRepos, _name, getattr(test_deliver.Flow, _name))
 
 
-class LandGhUser(test_land.LandCase):
+class LandGhUser(land_cases.LandCase):
     def test_company_gh_user_is_used_when_the_repo_has_none(self):
-        w = test_land.World(self.tmp, {".claude/company.toml": 'gh_user = "company-user"\n[land]\nmode = "pr"\n'})
+        w = land_cases.World(self.tmp, {".claude/company.toml": 'gh_user = "company-user"\n[land]\nmode = "pr"\n'})
         w.work()
-        ports = test_land.Ports(w)
+        ports = land_cases.Ports(w)
         users = []
         ports.gh_env = lambda repo: users.append(repo.gh_user)
         code, out = self.land(w, ports)
@@ -193,12 +193,16 @@ class InitCompany(unittest.TestCase):
         info = tree.read_info(self.src, os.path.dirname(self.cfg), self.g, committed=lambda root: None)
         return info, roleload.load(info["path"], info["text"]), land.read_rules(info["path"], "サブエージェント", info["text"])
 
-    def test_writes_a_draft_the_readers_accept_and_does_not_overwrite_it(self):
+    def drafted(self):
+        """init を打って下書きを書かせ、(下書きのパス, 出力, info, 会社の形, 規則) を返す（書けたことは確かめる）。"""
         rc, out = self.init()
         self.assertEqual(rc, 0, out)
         path = pathlib.Path(self.src, ".claude", "company.toml")
+        return (path, out) + self.read()
+
+    def test_writes_a_draft_the_readers_accept_and_does_not_overwrite_it(self):
+        path, out, info, shape, rules = self.drafted()
         self.assertIn(str(path), out)
-        info, shape, rules = self.read()
         # 名前は origin（o/r）の NAME、gh_user は origin の持ち主（鍵を取り出せるとき）
         self.assertEqual((info["source"], info["name"], info["problems"]), ("repo", "r", []))
         self.assertEqual((shape["gh_user"], list(shape["roles"]), shape["problems"]), ("o", ["担当", "作業", "窓口"], []))
@@ -226,6 +230,9 @@ class InitCompany(unittest.TestCase):
                 with self.subTest(role=name, flag=flag):
                     self.assertIn(flag, flags)
                     self.assertIn(flag, shape["roles"][name]["instructions"])
+
+    def test_writes_a_draft_the_readers_accept_and_does_not_overwrite_it_settings(self):
+        path, out, info, shape, rules = self.drafted()
         # --land は自動の権限の判定（auto mode）に「Merge Without Review」で止められうる。担当と作業の設定で例外を文で書く
         for name in ("担当", "作業"):
             self.assertEqual(shape["roles"][name]["settings"]["autoMode"]["allow"], ["$defaults", inits.DRAFT_LAND_ALLOW])
@@ -233,10 +240,16 @@ class InitCompany(unittest.TestCase):
             self.assertEqual(shape["roles"][name]["settings"]["permissions"]["deny"], ["AskUserQuestion", "EnterWorktree"])
             # 自動の compact はモデルの窓に対する割合で書く（モデルの窓が広がっても会社の形を直さない）
             self.assertEqual(shape["roles"][name]["settings"]["autoCompactPercent"], claudex.AUTO_COMPACT_PCT_DEFAULT)
+
+    def test_writes_a_draft_the_readers_accept_and_does_not_overwrite_it_roles(self):
+        path, out, info, shape, rules = self.drafted()
         # 役は担当（受け持ちごとに always）と作業（一度きり。--role を省いたときの役）。受け持ちは受ける仕事の項目で、役は担当
         self.assertEqual([(s["name"], s["role"]) for s in info["skills"]], [("<受け持ち>", "担当"), ("一度きりの作業", "作業")])
         self.assertEqual((shape["default_role"], deptstart.DEFAULT_ROLE), ("作業", "作業"))
         self.assertEqual([(shape["roles"][n]["lifetime"], shape["roles"][n]["context"]) for n in ("担当", "作業")], [("always", "new"), (None, None)])
+
+    def test_writes_a_draft_the_readers_accept_and_does_not_overwrite_it_keeps_a_hand_edit(self):
+        path, out, info, shape, rules = self.drafted()
         # 前の役の名前は下書きに戻さない
         text = path.read_text(encoding="utf-8")
         for gone in ("管理者", "社長室", "作業者"):

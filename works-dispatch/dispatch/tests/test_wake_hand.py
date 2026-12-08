@@ -1,0 +1,653 @@
+"""順番待ちの渡し方: 輪になった待ちを解く・次の依頼を渡す条件・保留・メインブランチに追いつく・空にする前の確かめ（wake_hook・wake_check・wake_knot・wake_handoff）。"""
+
+import io
+import json
+import os
+import pathlib
+import sys
+import time
+import unittest
+from unittest import mock
+
+from . import fakegit
+import gitx
+import roleshape
+import wake_check
+import wake_handoff
+import wake_hook
+import wake_knot
+import wake_spawn
+import rolelaunch
+import wakemark
+import wakenames
+import wakequeue
+from nodes import deliver, keys, provision, role, wake
+from . import scratch
+from .wake_cases import ME, Window, HookBase
+
+
+class HookRing(HookBase):
+    """互いに待つ部署の輪（wake_knot）。"""
+
+    def dept(self, branch, **attrs):
+        """同じ会社にもう 1 つ部署を立てる（場所を返す）。"""
+        path = os.path.join(os.path.dirname(self.place), branch.replace("/", "-"))
+        self.g.add_worktree(path, branch, "main")
+        provision.mark(path, self.src, attrs, self.g)
+        return path
+
+    def asked(self, ask_id, frm, frm_place, dest, at=2):
+        """frm（場所 frm_place）が dest の部署へタスク、dest の順番待ちに積まれたまま。"""
+        deliver.log(self.inbox, {"kind": "ask", "id": ask_id, "status": "queued", "at": at, "from": {"name": frm, "place": frm_place},
+                                 "to": {"company": "co", "path": dest}})
+        wakequeue.enqueue(self.inbox, self.repos.git_dir(dest), {"id": ask_id, "line": f"タスクです（タスク番号 {ask_id}）", "marks": {"ask": ask_id}})
+
+    def listens(self, path, name):
+        wakemark.claim(self.inbox, self.g.git_dir(path), [f"co/{name}"], f"s-{name}", 7, f"t-{name}", 0)
+
+    @staticmethod
+    def ring(edges):
+        """knot の返りから、場所を除いた (タスク番号, 頼んだ部署, 積まれた部署) の並び。"""
+        return [e[:3] for e in edges]
+
+    def test_two_held_departments_waiting_on_each_other_untie_the_oldest_ask_of_the_ring(self):
+        # 調べは点検への c1 の返事を、点検は調べへの q1 の返事を、どちらも今のタスクを結果報告せずに待ち、順番待ちを渡さない（2026-10-18 の my_notes）
+        held = {"role": "担当", "fresh": role.FRESH}
+        provision.mark(self.place, self.src, {**held, "name": "調べ", "ask": "a0"}, self.g)
+        other = self.dept("dept/b", **held, name="点検", ask="b0")
+        self.asked("20261018-000001-c00001", "調べ", self.place, other)
+        self.asked("20261018-000002-q00002", "点検", other, self.place)
+        tied, done = [], os.path.join(self.inbox, "take.done")
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+                                  unknot=lambda got, edges: tied.append(edges) or (edges[0][0], wake_spawn._DoneFile(done)))
+        self.assertIsNone(check())
+        self.assertEqual(tied, [], "点検の待ち受けが居ない間は、点検は止まっていると見ない")
+        self.listens(other, "点検")
+        self.assertIsNone(check())   # 輪をほどいても、結果報告していないタスクが在る間は次を渡さない
+        self.assertEqual([self.ring(e) for e in tied], [[("20261018-000001-c00001", "調べ", "点検"), ("20261018-000002-q00002", "点検", "調べ")]])
+        self.assertEqual(tied[0][0][3], os.path.realpath(other))   # 回すタスクが積まれた部署の場所
+        check()
+        self.assertEqual(len(tied), 1, "回した --take が終わらない間・0 で終わった後は、同じタスクを回し直さない")
+        pathlib.Path(done).write_text("0\n")
+        check()
+        self.assertEqual(len(tied), 1)
+        pathlib.Path(done).write_text("2\n")   # ほかの待ち受けと取り合って負けた・頼み直せずに戻した
+        for _ in range(5):
+            check()
+        self.assertEqual(len(tied), wake_check.UNTIE_TRIES, "0 以外で終わったら、上限まで回し直す")
+
+    def test_a_failure_while_looking_for_a_ring_does_not_stop_the_listener(self):
+        held = {"role": "担当", "fresh": role.FRESH}
+        provision.mark(self.place, self.src, {**held, "name": "調べ", "ask": "a0"}, self.g)
+        other = self.dept("dept/b", **held, name="点検", ask="b0")
+        self.asked("c1", "調べ", self.place, other)
+        self.asked("q1", "点検", other, self.place)
+        self.listens(other, "点検")
+
+        calls = []
+
+        def broken(got, edges):
+            calls.append(edges)
+            raise OSError("ログに書けない")
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+                                  unknot=broken)
+        for _ in range(5):
+            self.assertIsNone(check())
+        self.assertEqual(len(calls), wake_check.UNTIE_TRIES, "落ちた回も数え、上限で止める")
+        with mock.patch.object(wake_hook.deliver, "records", side_effect=UnicodeDecodeError("utf-8", b"", 0, 1, "切れた")):
+            self.assertIsNone(check())
+
+    def test_a_department_that_only_leads_into_the_ring_is_not_where_the_ring_is_untied(self):
+        # 調べ ⇄ 点検 の輪に加え、点検 → 見直し（見直しは調べへ戻らない）。見直しへのタスクが一番古くても、輪の外なので回さない
+        held = {"role": "担当", "fresh": role.FRESH}
+        provision.mark(self.place, self.src, {**held, "name": "調べ", "ask": "a0"}, self.g)
+        other = self.dept("dept/b", **held, name="点検", ask="b0")
+        review = self.dept("dept/c", **held, name="見直し", ask="c0")
+        self.asked("20261018-000003-aaaaaa", "調べ", self.place, other)
+        self.asked("20261018-000002-bbbbbb", "点検", other, self.place)
+        self.asked("20261018-000001-cccccc", "点検", other, review)
+        for path, name in ((other, "点検"), (review, "見直し")):
+            self.listens(path, name)
+        edges = wake_knot.knot(self.plan(), self.g.worktree_attrs(self.place), ["20261018-000003-aaaaaa"])
+        self.assertEqual(self.ring(edges), [("20261018-000002-bbbbbb", "点検", "調べ"), ("20261018-000003-aaaaaa", "調べ", "点検")])
+
+    def test_overlapping_rings_pick_the_same_ask_from_every_department(self):
+        # 割り振り ⇄ 点検 の輪と、点検 → 見直し → 割り振り の輪が重なる。どの部署から見ても、重なった輪の全体の一番古いタスクを回す
+        held = {"role": "担当", "fresh": role.FRESH}
+        provision.mark(self.place, self.src, {**held, "name": "割り振り", "ask": "a0"}, self.g)
+        check_ = self.dept("dept/b", **held, name="点検", ask="b0")
+        review = self.dept("dept/c", **held, name="見直し", ask="c0")
+        self.asked("20261018-000005-aaaaaa", "割り振り", self.place, check_)
+        self.asked("20261018-000004-bbbbbb", "点検", check_, self.place)
+        self.asked("20261018-000001-cccccc", "点検", check_, review)
+        self.asked("20261018-000003-dddddd", "見直し", review, self.place)
+        for path, name in ((self.place, "割り振り"), (check_, "点検"), (review, "見直し")):
+            self.listens(path, name)
+        here = wake_knot.knot(self.plan(), self.g.worktree_attrs(self.place), ["20261018-000005-aaaaaa"])
+        got = wake_hook.plan({"cwd": review, "session_id": "s-見直し"}, env=self.env, parent=lambda: 7, same=lambda pid: False)
+        there = wake_knot.knot(got, self.g.worktree_attrs(review), ["20261018-000003-dddddd"])
+        self.assertEqual(self.ring(here)[0], ("20261018-000001-cccccc", "点検", "見直し"))
+        self.assertEqual(self.ring(there)[0], ("20261018-000001-cccccc", "点検", "見直し"))
+        self.assertEqual([e[0] for e in here], ["20261018-000001-cccccc", "20261018-000003-dddddd", "20261018-000005-aaaaaa"])
+
+    def test_no_ring_when_a_department_on_the_way_carries_its_conversation_over(self):
+        # 会話を引き継ぐ部署は、結果報告し終えれば順番待ちを渡すので、止まっていると見ない
+        held = {"role": "担当", "fresh": role.FRESH}
+        provision.mark(self.place, self.src, {**held, "name": "調べ", "ask": "a0"}, self.g)
+        other = self.dept("dept/b", role="担当", name="点検", ask="b0", delivered="b0")
+        self.asked("c1", "調べ", self.place, other)
+        self.asked("q1", "点検", other, self.place)
+        self.listens(other, "点検")
+        self.assertIsNone(wake_knot.knot(self.plan(), self.g.worktree_attrs(self.place), ["c1"]))
+
+    def test_a_ring_through_three_departments_with_an_undelivered_one_in_the_middle_is_found_from_each(self):
+        # 割り振りは今のタスクを結果報告せずに点検への c1 の返事を待ち、点検は見直しへの c2 を、見直しは割り振りへの c3 を待つ（10-18 の
+        # claude-plugins。輪の途中に、結果報告していない always の担当が入る）
+        held = {"role": "担当", "fresh": role.FRESH}
+        provision.mark(self.place, self.src, {**held, "name": "割り振り", "ask": "a0"}, self.g)   # 結果報告していない
+        check_ = self.dept("dept/b", **held, name="点検", ask="b0")
+        review = self.dept("dept/c", **held, name="見直し", ask="c0")
+        self.asked("20261018-000003-c00001", "割り振り", self.place, check_)
+        self.asked("20261018-000001-c00002", "点検", check_, review)
+        self.asked("20261018-000002-c00003", "見直し", review, self.place)
+        for path, name in ((check_, "点検"), (review, "見直し")):
+            self.listens(path, name)
+        tied = []
+        stop = {"hook_event_name": "Stop"}
+        check = wake_check.checker(self.plan(), stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+                                  unknot=lambda got, edges: tied.append(edges))
+        self.assertIsNone(check())   # 結果報告していない部署は渡さないが、輪は見る
+        # 先頭が回すタスク（どこから見ても、輪の一番古いタスク）。その後に輪を順にたどる
+        self.assertEqual([e[0] for e in tied[0]], ["20261018-000001-c00002", "20261018-000002-c00003", "20261018-000003-c00001"])
+        self.listens(self.place, "割り振り")
+        got = wake_hook.plan({"cwd": review, "session_id": "s-見直し"}, env=self.env, parent=lambda: 7, same=lambda pid: False)
+        seen = []
+        wake_check.checker(got, stop, h=Window(review), now=lambda: 5, me=lambda: ME, unknot=lambda got, edges: seen.append(edges))()
+        self.assertEqual(seen[0][0][0], "20261018-000001-c00002")
+        tied.clear()
+        wake_check.checker(self.plan(), {**stop, "background_tasks": [{"id": "x"}]}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+                          unknot=lambda got, edges: tied.append(edges))()
+        self.assertEqual(tied, [], "裏の処理を待つだけの部署は、輪に入って止まっていると見ない")
+
+    def test_a_ring_across_two_companies_is_followed_through_each_inbox(self):
+        held = {"role": "担当", "fresh": role.FRESH}
+        provision.mark(self.place, self.src, {**held, "name": "割り振り", "ask": "a0"}, self.g)
+        src2 = os.path.join(os.path.dirname(self.place), "co2")
+        g2 = fakegit.FakeGit(src2, {}, url="")
+        self.repos.gits.append(g2)
+        other = g2.add_worktree(os.path.join(os.path.dirname(self.place), "notes"), "dept/n", "main")
+        provision.mark(other, src2, {**held, "name": "調べもの", "ask": "n0"}, g2)
+        inbox2 = deliver.inbox_of(g2.common_dir(src2))
+        # タスクの行は頼んだ側の会社の受信箱に、順番待ちは受ける側の会社の受信箱に在る
+        self.asked("c1", "割り振り", self.place, other)
+        os.unlink(wakequeue.find(self.inbox, "c1")["path"])
+        wakequeue.enqueue(inbox2, g2.git_dir(other), {"id": "c1", "marks": {"ask": "c1"}})
+        deliver.log(inbox2, {"kind": "ask", "id": "q1", "status": "queued", "at": 2, "from": {"name": "調べもの", "place": other},
+                             "to": {"company": "co", "path": self.place}})
+        wakequeue.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q1", "marks": {"ask": "q1"}})
+        wakemark.claim(inbox2, g2.git_dir(other), ["co2/調べもの"], "s2", 7, "t2", 0)
+        edges = wake_knot.knot(self.plan(), self.g.worktree_attrs(self.place), ["c1"])
+        self.assertEqual(self.ring(edges), [("c1", "割り振り", "調べもの"), ("q1", "調べもの", "割り振り")])
+        runs = []
+        wake_spawn.untie(self.plan(), edges, spawn=lambda argv, **kw: runs.append((argv, kw["cwd"])), now=lambda: 9, detach=False)
+        argv, cwd = runs[0]
+        # 作業の部署は、タスクが積まれていた部署の会社（co2）に立てる。--take もその会社の代表の clone で打つ
+        self.assertEqual(argv[argv.index("--ask") + 1], f"{os.path.basename(src2)}/作業")
+        self.assertEqual(os.path.realpath(cwd), os.path.realpath(src2))
+
+    def test_no_ring_once_the_ask_has_been_handed(self):
+        held = {"role": "担当", "fresh": role.FRESH}
+        provision.mark(self.place, self.src, {**held, "name": "調べ", "ask": "a0"}, self.g)
+        other = self.dept("dept/b", **held, name="点検", ask="b0")
+        self.asked("c1", "調べ", self.place, other)
+        self.asked("q1", "点検", other, self.place)
+        self.listens(other, "点検")
+        wakequeue.take(self.inbox, self.g.git_dir(other))   # 点検が c1 を受けた（動いている）
+        self.assertIsNone(wake_knot.knot(self.plan(), self.g.worktree_attrs(self.place), ["c1"]))
+
+    def test_untie_takes_the_ask_to_a_task_named_after_its_owner_and_logs_the_ring(self):
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ"}, self.g)
+        runs = []
+
+        def spawn(argv, **kw):
+            runs.append((argv, kw["cwd"]))
+        edges = [("20261018-000001-bbbbbb", "点検", "調べ", self.place), ("20261018-000002-aaaaaa", "調べ", "点検", "/x/点検")]
+        got = self.plan()
+        self.assertEqual(wake_spawn.untie(got, edges, spawn=spawn, now=lambda: 9, detach=False)[0], "20261018-000001-bbbbbb")
+        argv, cwd = runs[0]
+        self.assertEqual(argv[argv.index("--take") + 1], "20261018-000001-bbbbbb")
+        self.assertEqual(argv[argv.index("--ask") + 1], "co/作業")   # 会社の形に default_role が無ければ既定の役
+        self.assertEqual(argv[argv.index("--task") + 1], "調べ：bbbbbb")   # 積まれていた部署の受け持ちの名前
+        self.assertEqual(argv[argv.index("--branch") + 1], "work/ask-bbbbbb")
+        self.assertIn("点検 → 調べ → 点検", argv[argv.index("--text") + 1])
+        self.assertEqual(cwd, got["root"])
+        line = deliver.records(self.inbox)[-1]
+        self.assertEqual((line["kind"], line["id"], line["chain"]), (wake_spawn.KNOT, "20261018-000001-bbbbbb", ["点検", "調べ", "点検"]))
+
+    def test_untie_without_the_detached_shell_watches_the_take_itself(self):
+        # Windows（殻で切り離さない）では .done が書かれない。前は .done だけを見て、落ちた --take を「まだ走っている」と見て回し直さなかった
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ"}, self.g)
+
+        class Run:
+            def poll(self):
+                return 2
+        edges = [("20261018-000001-bbbbbb", "点検", "調べ", self.place), ("20261018-000002-aaaaaa", "調べ", "点検", "/x/点検")]
+        ask_id, waiter = wake_spawn.untie(self.plan(), edges, spawn=lambda argv, **kw: Run(), now=lambda: 9, detach=False)
+        self.assertEqual(waiter.poll(), 2)
+
+    def test_untie_stops_when_the_default_role_is_not_in_the_shape(self):
+        # 前は既定の役（作業）に倒して回し、役の名前を英語で書いた会社では役の無い部署を立てえた
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ"}, self.g)
+        edges = [("20261018-000001-bbbbbb", "点検", "調べ", self.place)]
+        runs = []
+        with mock.patch.object(role, "default", return_value=(None, "既定の役 作業 が会社の形に無い")):
+            with self.assertRaises(wake_spawn.UntieError) as got:
+                wake_spawn.untie(self.plan(), edges, spawn=lambda argv, **kw: runs.append(argv), now=lambda: 9, detach=False)
+        self.assertIn("会社の形に無い", str(got.exception))
+        self.assertEqual(runs, [])
+
+
+class HookHand(HookBase):
+    """順番待ちの次の依頼を渡す条件（wake_handoff・wake_check）。"""
+
+    def test_a_fresh_department_woken_by_a_notice_is_cleared_at_the_end_of_that_turn(self):
+        # タスクを受けていないターン（結果報告の知らせで起きた）の後も、次のタスクを空の会話で受ける（6a9337）
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "a0", "delivered": "a0", "cleared": "a0",
+                                              "fresh": role.FRESH}, self.g)
+        stop = {"hook_event_name": "Stop", "session_id": "s1"}
+        self.assertFalse(wake_handoff.must_clear(stop, self.g.worktree_attrs(self.place)))   # 空にした後
+        err = io.StringIO()
+        out = wake_hook.WithRole(err, {"session_id": "s1"}, changed=lambda payload: None, woke=lambda: wake_hook.woken(self.plan()))
+        out.write("結果報告です（タスク番号 d1）\n")
+        self.assertNotIn("cleared", self.g.worktree_attrs(self.place))
+        self.assertTrue(wake_handoff.must_clear(stop, self.g.worktree_attrs(self.place)))   # 起動されたターンの終わりに空にする
+        provision.mark(self.place, self.src, {"cleared": "a0", "fresh": None}, self.g)   # 会話を引き継ぐ役では外さない
+        wake_hook.woken(self.plan())
+        self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")
+
+    def test_the_wake_text_starts_with_the_new_role_text_when_it_changed(self):
+        err = io.StringIO()
+        out = wake_hook.WithRole(err, {"session_id": "s1"}, changed=lambda payload: "役が替わった")
+        out.write("結果報告です\n")
+        out.write("続き\n")
+        self.assertEqual(err.getvalue(), "役が替わった\n\n結果報告です\n続き\n")
+        err = io.StringIO()
+        wake_hook.WithRole(err, {}, changed=lambda payload: None).write("結果報告です\n")
+        self.assertEqual(err.getvalue(), "結果報告です\n")
+
+    def test_hands_the_next_ask_only_after_the_last_one_was_delivered(self):
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0"}, self.g)
+        self.put("a1", **{"ask-digest": "d1"})
+        self.assertIsNone(self.checker()())   # a0 を結果報告していない
+        provision.mark(self.place, self.src, {"delivered": "a0"}, self.g)
+        self.assertEqual(self.checker()(), ("wake", "タスクです（タスク番号 a1）"))
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual((attrs["ask"], attrs["boss"], attrs["ask-digest"]), ("a1", "窓口", "d1"))
+        self.assertEqual(deliver.records(self.inbox)[-1]["kind"], "handed")
+        self.assertIsNone(self.checker()())   # 渡した物は順番待ちから消える
+
+    def test_an_ask_another_department_holds_is_not_handed_until_the_claim_lets_it(self):
+        # 同じタスクに会話を 2 本立てない（my_notes のタスク f0e56a）: ほかの部署が生きた lease を持つタスクは、順番待ちに戻して待ち、
+        # 訳はログに 1 度だけ残す。取り直すのは CLAIM_RETRY 秒ごと。取れたら渡し、取りの印を属性に書く
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0", "claim": "前のタスクの物"}, self.g)
+        self.put("a1")
+        clock, asked, answers = [5.0], [], [("held", None, "ほかの取り手 local/dept-x が取っている")]
+
+        def claim(got, item):
+            asked.append(item["id"])
+            return answers[-1]
+
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: clock[0], me=lambda: ME,
+                                  claim=claim)
+        self.assertEqual(check(), wake.HOLD)
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.g.git_dir(self.place))], ["a1"])   # 同じ場所に戻した
+        clock[0] += 1
+        self.assertEqual(check(), wake.HOLD)
+        self.assertEqual(asked, ["a1"], "取り直すのは CLAIM_RETRY 秒ごと")
+        clock[0] += wake_handoff.CLAIM_RETRY
+        self.assertEqual(check(), wake.HOLD)
+        held = [r for r in deliver.records(self.inbox) if r.get("kind") == "held"]
+        self.assertEqual(len(held), 1, "訳はタスクごとに 1 度だけ")
+        self.assertIn("local/dept-x", held[0]["detail"])
+        answers.append(("taken", '{"ask": "a1"}', None))
+        clock[0] += wake_handoff.CLAIM_RETRY
+        self.assertEqual(check(), ("wake", "タスクです（タスク番号 a1）"))
+        self.assertEqual(self.g.worktree_attrs(self.place)["claim"], '{"ask": "a1"}')
+
+    def test_a_handed_ask_without_a_claim_clears_the_last_claim_mark(self):
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0", "claim": "前のタスクの物"}, self.g)
+        self.put("a1")
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+                                  claim=lambda got, item: ("skip", None, "ログにまだ無い"))
+        self.assertEqual(check(), ("wake", "タスクです（タスク番号 a1）"))
+        self.assertNotIn("claim", self.g.worktree_attrs(self.place))
+
+    def test_an_ask_waiting_for_an_answer_is_parked_when_the_next_ask_is_queued(self):
+        # 回答待ち（--wait）のタスクを持つ部署に順番待ちが来たら、--park と同じに保留にして次を渡す（2026-10-31 から 4 日、my_notes の
+        # 業務改革に 2 件が積まれたまま渡らなかった。タスク番号 481ed4）。保留の間は会話を空にしない（答えを返す会話の中身を残す）
+        boss_inbox = os.path.join(self.src, "boss-inbox")
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "boss": "司令塔", "boss-inbox": boss_inbox,
+                                              "waiting": "a0", "waiting-why": "11-07 まで測らない", "fresh": role.FRESH}, self.g)
+        self.assertIsNone(self.checker()())   # 順番待ちが空なら待つ
+        place = self.g.git_dir(self.place)
+        self.assertIsNone(wake.wait_blocks(self.inbox, place, self.g.worktree_attrs(self.place)))
+        self.put("a1")
+        self.assertEqual(wake.wait_blocks(self.inbox, place, self.g.worktree_attrs(self.place)), ("a0", "11-07 まで測らない"))
+        w = Window(self.place)
+        verdict, text = self.checker(window=w)()
+        self.assertEqual(verdict, "wake")
+        # 1 行目が保留にしたタスクの返し方（タスク番号・訳・依頼元）、2 行目が渡したタスクの字
+        head, line = text.split("\n")
+        for part in ("a0", "11-07", "--deliver <要約> --for a0", "司令塔"):
+            self.assertIn(part, head)
+        self.assertIn("a1", line)
+        self.assertEqual([r["id"] for r in deliver.records(self.inbox) if r.get("kind") == "handed"], ["a1"])
+        self.assertNotIn(keys.CLEAR, w.writes)
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual((attrs["ask"], attrs["boss"], attrs.get("waiting")), ("a1", "窓口", None))
+        [p] = deliver.parked_of(attrs)
+        self.assertEqual((p["id"], p["why"], p["boss"]), ("a0", "11-07 まで測らない", "司令塔"))
+        for inbox in (self.inbox, boss_inbox):
+            [row] = [r for r in deliver.records(inbox) if r.get("kind") == "waiting"]
+            self.assertEqual((row["id"], row["parked"], row["auto"]), ("a0", True, wake_handoff.AUTO_PARK))
+
+    def test_a_waiting_ask_that_cannot_be_parked_is_retried_and_not_handed_over(self):
+        # 保留にできなければ（属性を書けない）、次のタスクを渡さず HOLD を返して間を置いて試し直す（一度しくじって黙って待ち続けない）
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "waiting": "a0", "fresh": role.FRESH}, self.g)
+        self.put("a1")
+        with mock.patch.object(deliver, "park_marks", side_effect=OSError("書けない")):
+            self.assertIs(self.checker(window=Window(self.place))(), wake.HOLD)
+        self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "handed"], [])
+        self.assertEqual(self.g.worktree_attrs(self.place)["ask"], "a0")
+        verdict, _ = self.checker(window=Window(self.place))()   # 書けるようになれば保留にして渡す
+        self.assertEqual(verdict, "wake")
+        self.assertEqual(self.g.worktree_attrs(self.place)["ask"], "a1")
+
+    def test_a_waiting_ask_blocks_the_queue_only_without_a_watcher_that_parks(self):
+        # 今の版の待ち受け（印に PARKS）が動いていれば、知らせを見て保留にするので止まっていない。前の版の待ち受けか居なければ止まっている
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "waiting": "a0"}, self.g)
+        self.put("a1")
+        place = self.g.git_dir(self.place)
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual(wake.wait_blocks(self.inbox, place, attrs), ("a0", "回答待ち"))
+        wakemark.claim(self.inbox, place, ["co/調べ"], "s1", os.getpid(), "t1", time.time())
+        self.assertIsNone(wake.wait_blocks(self.inbox, place, attrs, posix=True))
+        mark = wakemark.read_mark(self.inbox, place)
+        del mark[wakemark.PARKS]
+        pathlib.Path(wakemark.mark_path(self.inbox, place)).write_text(json.dumps(mark), encoding="utf-8")
+        self.assertEqual(wake.wait_blocks(self.inbox, place, attrs, posix=True), ("a0", "回答待ち"))
+
+    def test_a_persistent_department_follows_the_main_branch_before_the_next_ask_and_restarts_for_its_agents(self):
+        # always の部署の作業場はタスクのたびに作り直さないので、渡す前にメインブランチの先頭へ進める。役の定義が替われば、
+        # 同じアカウントのまま起動し直す名指しを印す（2026-10-20、my_notes の調べものが 20 commit 遅れた。タスク番号 72f7e4）
+        land = self.with_origin()
+        land("notes.md")
+        same = rolelaunch.launch_key(None)
+        self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1", launched=same)
+        stop = {"hook_event_name": "Stop"}
+        # 裏の処理が動いている間は、その足元のファイルを替えない。黙らず、進めていないことと遅れを渡す字とログに添える
+        # （2026-10-21 に my_notes の調べものが、裏の処理が残ったまま遅れた作業場でタスクを受け、followed の行も無かった。タスク番号 35aa1b）
+        self.put("a0b")
+        busy = {**stop, "background_tasks": [{"id": "b"}]}
+        seen = []
+        check = wake_check.checker(self.plan(), busy, h=Window(self.place), now=lambda: 5, me=lambda: ME, restart=lambda got_, key: False,
+                                  key_of=lambda cwd, a: same, follow=lambda got_, attrs: seen.append(1))
+        head = self.g.head_sha(self.place)
+        verdict, text = check()
+        self.assertEqual(verdict, "wake")
+        self.assertEqual(seen, [])
+        self.assertEqual(self.g.head_sha(self.place), head)
+        row = deliver.records(self.inbox)[-1]
+        self.assertIn("進めていない（main に有って作業場のブランチに無い commit が 1 個）", row["followed"])
+        self.assertTrue(text.startswith(f"（{row['followed']}）\n"), text)
+        self.assertIn("git merge --ff-only origin/main", row["followed"])
+        self.assertEqual([r["next"] for r in deliver.records(self.inbox) if r.get("kind") == "followed"], ["a0b"])
+
+    def test_a_persistent_department_follows_the_main_branch_before_the_next_ask_and_restarts_for_its_agents_follow(self):
+        land = self.with_origin()
+        land("notes.md")
+        same = rolelaunch.launch_key(None)
+        self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1", launched=same)
+        stop = {"hook_event_name": "Stop"}
+        provision.mark(self.place, self.src, {"delivered": "a0b", "cleared": "a0b"}, self.g)
+        self.put("a1")
+        check = wake_check.checker(self.plan(), stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+                                  restart=lambda got_, key: False, key_of=lambda cwd, a: same)
+        verdict, text = check()
+        self.assertEqual(verdict, "wake")
+        followed = deliver.records(self.inbox)[-1]["followed"]   # 進めたことを、渡す字の頭とログの handed の行に添える
+        self.assertTrue(text.startswith(f"（{followed}）\n"), text)
+        self.assertIn("1 個の commit を取り込んだ", followed)
+        self.assertEqual(self.g.head_sha(self.place), self.g.rev(self.src, "origin/main"))
+        self.assertNotIn(wakenames.MOVE_TO, self.g.worktree_attrs(self.place))   # 起動するときに読むファイルは替わっていない
+
+    def test_a_persistent_department_follows_the_main_branch_before_the_next_ask_and_restarts_for_its_agents_restart(self):
+        land = self.with_origin()
+        land("notes.md")
+        same = rolelaunch.launch_key(None)
+        self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1", launched=same)
+        provision.mark(self.place, self.src, {"delivered": "a1", "cleared": "a1"}, self.g)
+        self.put("a1")
+        wake_handoff.follow_main(self.plan(), self.g.worktree_attrs(self.place))   # 前の試験の続き（notes.md まで進めておく）
+        # 役の定義が替われば、今のアカウントの名指しを印す（区切りの --move --if-changed が同じアカウントのまま起動し直す）
+        land(".claude/agents/調べ.md")
+        provision.mark(self.place, self.src, {"delivered": "a1", "cleared": "a1"}, self.g)
+        self.put("a2")
+        got = wake_handoff.follow_main(self.plan(), self.g.worktree_attrs(self.place))
+        self.assertIn(".claude/agents/調べ.md", got)
+        self.assertIn("同じアカウントのまま起動し直してから渡す", got)
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_TO], "a1")
+        self.assertIsNone(wake_handoff.follow_main(self.plan(), self.g.worktree_attrs(self.place)))   # もう先頭を含む
+        # 会社の形だけの替わりは、起動の設定と役の文が別に見るので名指ししない
+        provision.mark(self.place, self.src, {wakenames.MOVE_TO: None}, self.g)
+        land(".claude/company.toml")
+        self.assertNotIn("起動し直", wake_handoff.follow_main(self.plan(), self.g.worktree_attrs(self.place)))
+        self.assertNotIn(wakenames.MOVE_TO, self.g.worktree_attrs(self.place))
+        # ほかのアカウントへ移す名指しは書き替えない
+        provision.mark(self.place, self.src, {wakenames.MOVE_TO: "a2"}, self.g)
+        land(".claude/settings.json")
+        wake_handoff.follow_main(self.plan(), self.g.worktree_attrs(self.place))
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_TO], "a2")
+
+    def test_a_persistent_department_restarts_on_the_same_account_when_following_changed_its_agents(self):
+        # 進めて役の定義が替わったら、待ち受けは渡す前に、同じアカウントのまま起動し直す（--move の名指しの道。タスク番号 c149fa と 72f7e4）
+        land = self.with_origin()
+        land(".claude/agents/調べ.md")
+        d = scratch()
+        cfg = os.path.join(d, "c.toml")
+        pathlib.Path(cfg).write_text(f"limits_dir = '{d}'\naccounts = [{{ name = \"a1\", command = \"c1\" }}]\n", encoding="utf-8")
+        pathlib.Path(d, "a1.json").write_text(json.dumps({"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 10}}),
+                                              encoding="utf-8")
+        same = rolelaunch.launch_key(None)
+        self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1", launched=same, config=cfg)
+        self.put("a1")
+        tried = []
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+                                  restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: same)
+        self.assertEqual(check(), ("end", None))   # 起動し直した会話の待ち受けが渡す
+        self.assertEqual(tried, [same])
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_TO], "a1")
+        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "followed"]   # 渡す行が無くても、進めたことは残す
+        self.assertIn(".claude/agents/調べ.md", row["detail"])
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
+
+    def test_a_persistent_department_with_commits_not_on_the_main_branch_is_not_moved(self):
+        # 書きかけの作業（メインブランチに無い commit）は書き換えず、受けた会話に訳を渡す
+        land = self.with_origin()
+        land(".claude/agents/調べ.md")
+        self.g.commit(self.place, {}, "wip")
+        head = self.g.head_sha(self.place)
+        attrs = self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1")
+        got = wake_handoff.follow_main(self.plan(), attrs)
+        self.assertIn("main に無い commit が 1 個在るので", got)
+        self.assertEqual(self.g.head_sha(self.place), head)
+        self.assertNotIn(wakenames.MOVE_TO, self.g.worktree_attrs(self.place))
+        # 読めなくてもタスクは渡す（訳を添える）
+        self.assertIn("進められなかった", wake_handoff.follow_main(self.plan(), attrs, catch_up=lambda cwd: 1 / 0))
+        # 畳む部署（タスクごとにメインブランチから切る）と窓口は進めない
+        self.assertIsNone(wake_handoff.follow_main(self.plan(), {**attrs, "lifecycle": gitx.EPHEMERAL}))
+        # 裏の処理が動いていて進めないときの文（lag_note）も、作業場を動かさず、同じ場所では添えない
+        got = wake_handoff.lag_note(self.plan(), attrs)
+        self.assertIn("commit が 1 個）", got)
+        self.assertIn("main に無い commit が 1 個在るので、fast-forward では進められない", got)   # 書きかけなら進めると書かない
+        self.assertNotIn("merge --ff-only", got)
+        self.assertEqual(self.g.head_sha(self.place), head)
+        self.assertIn("確かめられなかった", wake_handoff.lag_note(self.plan(), attrs, count=lambda cwd: 1 / 0))
+        self.assertIsNone(wake_handoff.lag_note(self.plan(), attrs, count=lambda cwd: {"main": "main", "ahead": 1, "behind": 0}))
+        self.assertIsNone(wake_handoff.lag_note(self.plan(), {**attrs, "lifecycle": gitx.EPHEMERAL}))
+        # 空にできずに待つ間（5 秒ごとに見直す）も、進めるのとログの行は順番待ちの先頭のタスクごとに 1 度
+        provision.mark(self.place, self.src, {"cleared": None}, self.g)   # 前のタスクの後をまだ空にしていない
+        self.put("a1")
+        seen = []
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place, status="working"), now=lambda: 5,
+                                  me=lambda: ME, restart=lambda got_, key: False, key_of=lambda cwd, a: None,
+                                  follow=lambda got_, a: seen.append(1) or "訳")
+        self.assertEqual((check(), check()), (wake.HOLD, wake.HOLD))
+        self.assertEqual(seen, [1])
+        self.assertEqual([r["next"] for r in deliver.records(self.inbox) if r.get("kind") == "followed"], ["a1"])
+
+    def test_a_persistent_department_restarts_when_it_cannot_tell_what_following_changed(self):
+        # 進めた後に替わったファイルを比べられなければ、起動し直す側に倒す（進めたのに進められなかったとは書かない）
+        land = self.with_origin()
+        land("notes.md")
+        attrs = self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1")
+
+        real = self.g
+
+        class G:
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+            def changed_paths(self, *a):
+                raise gitx.GitError("読めない")
+        got = wake_handoff.follow_main(self.plan(), attrs, catch_up=lambda cwd: provision.follow_main(cwd, G()))
+        self.assertIn("比べられなかった", got)
+        self.assertEqual(self.g.head_sha(self.place), self.g.rev(self.src, "origin/main"))
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_TO], "a1")
+
+    def test_adopting_a_batch_then_following_still_restarts_for_changed_agents(self):
+        # 束の写しを受け取って（adopt_batch）から進めた回も、起動するときにしか読まないファイルが替われば起動し直す（受け取りの後で道を分けない）
+        attrs = self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1")
+        rows = iter([{"status": "local_only", "main": "main", "ahead": 1, "behind": 1},
+                     {"status": "updated", "main": "main", "behind": 2, "startup": [".claude/agents/x.md"]}])
+        got = wake_handoff.follow_main(self.plan(), attrs, catch_up=lambda cwd: next(rows), adopt=lambda *a: "took")
+        self.assertEqual(got.split("。")[0], "took", got)
+        self.assertIn("作業場のブランチを main の先頭へ進めた", got)
+        self.assertIn("（.claude/agents/x.md）が替わった", got)
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_TO], "a1")
+        rows = iter([{"status": "local_only", "main": "main", "ahead": 1, "behind": 1}, {"status": "current", "main": "main"}])
+        self.assertEqual(wake_handoff.follow_main(self.plan(), attrs, catch_up=lambda cwd: next(rows), adopt=lambda *a: "took"), "took")
+
+    def test_does_not_hand_the_next_ask_when_one_arrived_after_it_looked(self):
+        # 上で属性を読んだ後に、--ask が窓に別のタスクを打って属性を書いた。錠の中で読み直し、渡さずに順番待ちに残す（渡すと、
+        # 後に書いた依頼元が前のタスクの依頼元を上書きする。my_notes のタスク 20261017-082903-87f45f）
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "ask": "a0", "delivered": "a0"}, self.g)
+        self.put("a1")
+        reads = []
+
+        def attrs_of(cwd):
+            reads.append(cwd)
+            if len(reads) == 2:   # 錠の中の読み直しの前に、ほかの道がタスクを書いた
+                provision.mark(self.place, self.src, {"ask": "b1", "boss": "段取り"}, self.g)
+            return self.g.worktree_attrs(cwd)
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop"}, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+                                  attrs_of=attrs_of)
+        self.assertIsNone(check())
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual((attrs["ask"], attrs["boss"]), ("b1", "段取り"))
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.g.git_dir(self.place))], ["a1"])
+
+    def test_fresh_department_is_cleared_when_it_stops_after_delivering(self):
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "a0", "delivered": "a0",
+                                              "fresh": role.FRESH}, self.g)
+        self.put("a1")
+        w = self.emptied()
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
+            self.assertEqual(self.checker(window=w)(), ("end", None))   # 渡すのは空にした後の会話の始まりの待ち受け
+        self.assertEqual(w.writes[0], keys.CLEAR)
+        self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
+        # 空にした後（SessionStart）は渡す
+        got = wake_check.checker(self.plan(), {"hook_event_name": "SessionStart"}, h=Window(self.place), now=lambda: 5)
+        self.assertEqual(got(), ("wake", "タスクです（タスク番号 a1）"))
+
+    def test_a_clear_not_seen_to_empty_the_talk_keeps_this_watcher_holding(self):
+        # /clear を打っても空になったのを見られなければ、空にした印を書かず、この待ち受けが続いて空にするのを試し直す（空にした
+        # つもりで終わると、次の待ち受けが張られず順番待ちが止まる。2026-10-17 に my_notes のノートの手入れで約 70 分止まった）
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "a0", "delivered": "a0",
+                                              "fresh": role.FRESH}, self.g)
+        self.put("a1")
+        w = Window(self.place)
+        check = self.checker(window=w)
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
+            self.assertEqual(check(), wake.HOLD)   # 終わらない（"end" なら、この待ち受けの後を継ぐ者が居ない）
+        self.assertEqual(w.writes[0], keys.CLEAR)
+        self.assertNotIn("cleared", self.g.worktree_attrs(self.place))
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.CLEAR_TYPED], "s1")   # 打つ前に、打った会話を書く（own_clear）
+        held = [r for r in deliver.records(self.inbox) if r["kind"] == "held"]
+        self.assertIn("空になったのを見られない", held[0]["detail"])
+        w.on_clear = self.emptied().on_clear   # 試し直しで空になった
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
+            self.assertEqual(check(), ("end", None))
+        self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")
+        self.assertNotIn(wakenames.CLEAR_TYPED, self.g.worktree_attrs(self.place))
+
+    def test_a_clear_the_watcher_typed_but_left_unsent_is_sent_and_not_held_as_typed_text(self):
+        # 2026-10-20 に my_notes の調べもので、待ち受けが打った /clear が、会話がまた動き出したターンの間に送られずに入力フィールドに残り、
+        # 次の試しからはその字（「/clear [name]」。[name] は Claude Code の引数の候補で、薄字で描かれない）を人の打ちかけと見て、
+        # 順番待ちの 5 件が 3 時間渡らなかった。打った会話の印（company.clear-typed）と字が合えば Enter で送り、打ち足さない
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "a0", "delivered": "a0",
+                                              "fresh": role.FRESH, "session": "s1"}, self.g)
+        self.put("a1")
+        attrs = {"session": "s1", wakenames.CLEAR_TYPED: "s1"}
+        self.assertTrue(wakenames.own_clear("/clear", attrs))
+        self.assertTrue(wakenames.own_clear("/clear [name]", attrs))
+        self.assertTrue(wakenames.own_clear("/clear [name]", {wakenames.CLEAR_TYPED: "s2"}, "s2"))
+        for box, typed_in in (("/clear [name]", None),   # 待ち受けが打った跡が無い（人が打った）
+                              ("/clear [name]", "s0"),   # 前の会話で打った物
+                              ("/clear 覚え書き", "s1"),   # 人が後ろに打ち足した
+                              ("/clear [a] 覚え書き [b]", "s1"),
+                              ("/clearx", "s1")):
+            provision.mark(self.place, self.src, {wakenames.CLEAR_TYPED: typed_in}, self.g)
+            w = Window(self.place, box=box)
+            self.assertEqual(self.checker(window=w)(), wake.HOLD, box)
+            self.assertEqual(w.writes, [], box)
+        provision.mark(self.place, self.src, {wakenames.CLEAR_TYPED: "s1"}, self.g)
+        w = Window(self.place, box="/clear [name]")
+        empty = self.emptied().on_clear
+        w.send_keys = lambda pane, *keys: (w.writes.append(keys), keys == ("enter",) and empty())
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
+            self.assertEqual(self.checker(window=w)(), ("end", None))
+        self.assertEqual(w.writes, [("enter",)])   # /clear を打ち足さない（打ち足すと /clear/clear になる）
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual(attrs["cleared"], "a0")
+        self.assertNotIn(wakenames.CLEAR_TYPED, attrs)
+
+    def test_keepalive_is_read_from_the_shape_for_a_department_and_the_desk(self):
+        os.makedirs(os.path.join(self.src, ".claude"), exist_ok=True)
+        toml = ('[[roles]]\nname = "担当"\n[roles.settings]\npromptCacheTtl = "5m"\n\n'
+                '[[skills]]\nname = "調べ"\nrole = "担当"\n{more}')
+        shape = os.path.join(self.src, ".claude", "company.toml")
+        pathlib.Path(shape).write_text(toml.format(more=""), encoding="utf-8")
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ"}, self.g)
+        got = roleshape.keepalive_of(self.place, self.g.worktree_attrs(self.place), env=self.env)
+        # 会社の形に何も書かなくても送る。間はキャッシュの寿命から余裕を引いた秒
+        self.assertEqual((got["every"], got["ttl"], got["limit"]), (300 - rolelaunch.KEEPALIVE_MARGIN, 300, 13))
+        # 上限は会話のモデルのキャッシュの読みの値段で決める（Opus 5.5 は 0.05 倍で 25 本）
+        self.assertEqual(roleshape.keepalive_of(self.place, self.g.worktree_attrs(self.place), env=self.env, read=0.05)["limit"], 25)
+        # 窓口も読む（タスクは受けないが、出したタスクの返事を待つ間に送る）。窓口は部署でないので受け持ちを引かず、役の値で決める
+        self.assertEqual(roleshape.keepalive_of(self.src, {"role": "担当", "name": "調べ"}, env=self.env)["every"], 300 - rolelaunch.KEEPALIVE_MARGIN)
+        # 寿命の値を読めなければ、黙って 1 時間と見ずに送らず、訳を注記に出す
+        pathlib.Path(shape).write_text(toml.format(more='settings = { promptCacheTtl = "10m" }\n'), encoding="utf-8")
+        err = io.StringIO()
+        with mock.patch.object(sys, "stderr", err):
+            self.assertIsNone(roleshape.keepalive_of(self.place, self.g.worktree_attrs(self.place), env=self.env))
+        self.assertIn("'10m'", err.getvalue())
+        # rent_or_buy = false の受け持ちの部署には送らない（窓口は受け持ちを引かないので、役の値で送る）
+        pathlib.Path(shape).write_text(toml.format(more="rent_or_buy = false\n"), encoding="utf-8")
+        self.assertIsNone(roleshape.keepalive_of(self.place, self.g.worktree_attrs(self.place), env=self.env))
+        self.assertIsNotNone(roleshape.keepalive_of(self.src, {"role": "担当", "name": "調べ"}, env=self.env))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from . import DISPATCH, fakegit  # noqa: F401
-from .test_dispatch import FakePorts, fake_cfg, gitx_source, run_main
+from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
 from .test_provision import WorktreeHerdr
 from .worlds import TaskWorld
 import dispatch

@@ -9,7 +9,7 @@ import unittest
 
 from . import DISPATCH
 from . import fakegit
-from .test_wake import Window
+from .wake_cases import Window
 import claudex_proc
 import refresh_hook
 from nodes import provision, refresh, role

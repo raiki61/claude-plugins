@@ -10,7 +10,7 @@ import time
 import unittest
 
 from . import DISPATCH, fakegit  # noqa: F401
-from .test_dispatch import FakePorts, fake_cfg, run_main
+from .dispatch_cases import FakePorts, fake_cfg, run_main
 from .test_provision import git
 from . import scratch
 import cleankeep

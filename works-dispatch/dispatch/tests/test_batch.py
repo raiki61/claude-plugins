@@ -2,7 +2,7 @@
 docs/specs/2026-10-26-land-batch-design.md。landing.py・landbatch.py・nodes/batch.py・nodes/land.py・nodes/landqueue.py）。
 
 決めるだけの関数（batch.select・adopt_step・upcoming・finished）は表で試す。重ねる・受け取る・ゲートの流れは、git の
-振る舞い（rebase --onto・reset --keep・merge-tree）そのものを見るので、一時のフォルダの本物の git で試す（test_land の World と同じ形）。
+振る舞い（rebase --onto・reset --keep・merge-tree）そのものを見るので、一時のフォルダの本物の git で試す（land_cases の World と同じ形）。
 乗る札は、列の置き場に後ろの時刻の札と名乗りを置いて作る（作ったばかりの札はロックが無くても生きていると見る。landqueue.GRACE）。
 """
 
@@ -18,7 +18,7 @@ import landorder
 import wake_handoff
 from nodes import batch, land, landqueue
 
-from .test_land import QUEUE_RULES, LandCase, Ports, World, commit, git, write
+from .land_cases import QUEUE_RULES, LandCase, Ports, World, commit, git, write
 from . import scratch
 
 RULES = QUEUE_RULES + "batch = 3\n"

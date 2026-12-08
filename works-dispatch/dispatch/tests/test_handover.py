@@ -10,8 +10,8 @@ import unittest
 from unittest import mock
 
 from . import DISPATCH, fakegit  # noqa: F401
-from .test_company import CompanyHerdr
-from .test_dispatch import FakePorts, fake_cfg, gitx_source, run_main
+from .company_cases import CompanyHerdr
+from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
 import filex
 import gitx
 import deliver_close

@@ -1,0 +1,193 @@
+"""--move の窓口（desk）の起動し直しの試験。git（tests/fakegit.py）・herdr・claude は偽物で回す。"""
+
+import json
+import os
+import pathlib
+import unittest
+from unittest import mock
+
+import claudex
+import deptstart
+import move
+import movehold
+import movelaunch
+import rolelaunch
+import roleload
+import filex
+import wakenames
+import wakestate
+from nodes import deliver, keys, launch, provision, role, wake
+from . import test_deliver
+from .move_cases import MoveWorld, Q, q
+
+
+class MoveDesk(MoveWorld, unittest.TestCase):
+    def test_the_desk_exits_and_starts_again_named_in_the_same_pane(self):
+        provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s-desk", "account": "a1"}, self.g)
+        for p in self.ports.term._panes:
+            if p["pane_id"] == self.desk:
+                p["agent_session"] = "s-desk"
+        self.ports.term.talking.add(self.desk)
+        rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+        self.assertEqual(rc, 0, out)
+        writes = [w for w in self.ports.term.writes if w[1] == self.desk and w[0] in ("prompt", "run")]
+        self.assertEqual(writes[0][:3], ("prompt", self.desk, "/exit"))
+        self.assertEqual(writes[1][0], "run")
+        self.assertRegex(writes[1][2], rf"^claude-a2 --name {q('窓口')} {Q}.*--move.*--desk 窓口")
+
+    def test_the_desk_in_an_attach_window_is_not_exited(self):
+        # 窓口の窓の前が裏の会話の attach なら /exit を打たない（打つと attach だけが閉じ、裏の会話が残って窓に会話の一覧の画面が残る）
+        provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s-desk", "account": "a1"}, self.g)
+        for p in self.ports.term._panes:
+            if p["pane_id"] == self.desk:
+                p["agent_session"] = "s-desk"
+        self.ports.term.talking.add(self.desk)
+        self.ports.term.front = {self.desk: ["claude attach 1a2b3c4d"]}
+        rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("attach の窓なので /exit を打たない", out)
+        self.assertFalse([w for w in self.ports.term.writes if w[1] == self.desk and w[0] in ("prompt", "run", "send_keys")])
+
+    def test_the_desk_that_does_not_start_again_resumes_its_former_talk(self):
+        # 新しい会話が立たなければ、前の会話を同じペインに --resume で戻し、訳をログに残す（窓口を消したままにしない）
+        provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s-desk", "account": "a1"}, self.g)
+        for p in self.ports.term._panes:
+            if p["pane_id"] == self.desk:
+                p["agent_session"] = "s-desk"
+        self.ports.term.talking.add(self.desk)
+        failed = {"pane": self.desk, "status": "launch_failed", "detail": "起動できない"}
+        with mock.patch.object(launch, "start_named", lambda *a, **k: failed):
+            rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+        self.assertEqual(rc, 1, out)
+        runs = [w[2] for w in self.ports.term.writes if w[1] == self.desk and w[0] == "run"]
+        self.assertEqual(runs, ["claude-a1 --resume s-desk"])   # 前のアカウントで前の会話へ
+        (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
+        self.assertEqual(moved["status"], "failed")
+        self.assertIn("前の会話を --resume で戻した", moved["detail"])
+        self.assertIn(wakenames.RESTART_KEPT, self.g.worktree_attrs(self.src))   # 同じ値では起動し直しと戻しを繰り返さない
+
+    def test_the_desk_starts_again_with_the_settings_of_its_role(self):
+        # 窓口の役の [roles.settings] は、--task の部署と同じく --settings で渡す（部署だけの鍵 worktree.bgIsolation は重ねない）
+        test_deliver.Flow.shape(self, '[[roles]]\nname = "窓口"\n[roles.settings]\nenabledPlugins = { "works@m" = false }\n')
+        provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s-desk", "account": "a1"}, self.g)
+        for p in self.ports.term._panes:
+            if p["pane_id"] == self.desk:
+                p["agent_session"] = "s-desk"
+        self.ports.term.talking.add(self.desk)
+        rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+        self.assertEqual(rc, 0, out)
+        (run,) = [w for w in self.ports.term.writes if w[1] == self.desk and w[0] == "run"]
+        path = os.path.join(self.g.git_dir(self.src), "company-settings.json")
+        self.assertRegex(run[2], rf"^claude-a2 --name {q('窓口')} --settings {q(os.path.join(self.g.git_dir(self.src), 'company-settings.json'))} {Q}.*--desk 窓口")
+        self.assertEqual(json.loads(pathlib.Path(path).read_text(encoding="utf-8")), {"enabledPlugins": {"works@m": False}})
+
+
+    def test_if_changed_restarts_the_desk_at_its_rest_with_the_settings_model_and_effort_of_its_role(self):
+        # 窓口の役の起動の設定を替えたら、区切り（--rest）のターンの終わりに、同じアカウントで起動し直す（持ち主の手で起動し直さない）
+        test_deliver.Flow.shape(self, '[[roles]]\nname = "窓口"\nmodel = "opus"\neffort = "high"\n'
+                                      '[roles.settings]\nenabledPlugins = { "works@m" = false }\n')
+        self.desk_world(**{wakenames.RESTARTING: "s-desk"})
+        rc, out = self.main(self.src, "--move", "窓口", "--if-changed")
+        self.assertEqual(rc, 2, out)   # 区切りの印が無い間は起動し直さない（持ち主と話している途中の会話を切らない）
+        self.assertIn("区切りの印（--rest）も無い", out)
+        self.assertFalse([w for w in self.ports.term.writes if w[1] == self.desk])
+        provision.mark(self.src, self.src, {wakenames.REST: "s-desk"}, self.g)
+        rc, out = self.main(self.src, "--move", "窓口", "--if-changed")
+        self.assertEqual(rc, 0, out)
+        writes = [w for w in self.ports.term.writes if w[1] == self.desk and w[0] in ("prompt", "run")]
+        self.assertEqual(writes[0][:3], ("prompt", self.desk, "/exit"))
+        self.assertRegex(writes[1][2], rf"^claude-a1 --name {q('窓口')} --model {q('opus')} --effort {q('high')} --settings {q(os.path.join(self.g.git_dir(self.src), 'company-settings.json'))} {Q}.*--desk 窓口")
+        attrs = self.g.worktree_attrs(self.src)
+        shape = roleload.load(os.path.join(self.src, ".claude", "company.toml"),
+                          pathlib.Path(self.src, ".claude", "company.toml").read_text(encoding="utf-8"))
+        self.assertEqual(attrs.get("launched"), rolelaunch.launch_key(shape["roles"]["窓口"]))
+        self.assertEqual(attrs.get(wakenames.LAUNCHING), "1")   # 起きた会話の --desk が外す
+        for k in (wakenames.REST, wakenames.RESTARTING):
+            self.assertNotIn(k, attrs)
+        # 起動した値と同じなら、区切りでも起動し直さない（待ち受けは /clear で空にする）
+        provision.mark(self.src, self.src, {wakenames.REST: "s-desk"}, self.g)
+        rc, out = self.main(self.src, "--move", "窓口", "--if-changed")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("起動し直さない", out)
+
+    def test_the_desk_is_not_exited_in_the_middle_of_its_turn_or_over_typed_text(self):
+        # ターンの途中に打った /exit はターンの終わりまで待ちの列に回り、起動し直さずに止まった後で効いて、窓口が消えたままになりうる
+        self.desk_world()
+        h = self.ports.term
+        h.agent = lambda pane: {"agent": "claude", "agent_status": "working"}
+        rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+        self.assertEqual(rc, movelaunch.NOT_NOW, out)   # 訳がすぐ替わる（待ち受けは起動し直さなかった値を残さない）
+        self.assertIn("ターンの途中", out)
+        h.agent = lambda pane: {"agent": "claude", "agent_status": "idle"}
+        h.screen = "─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20
+        rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+        self.assertEqual(rc, movelaunch.NOT_NOW, out)
+        self.assertIn("入力フィールドに字（「打ちかけ」）が在る", out)
+        self.assertFalse([w for w in h.writes if w[1] == self.desk and w[0] in ("prompt", "run")])
+        # 窓口でも、会話の外（部署の作業場）から打った --move なら、訳を窓口の会話に知らせで渡す
+        filex.replace(wakestate.pos_path(self.inbox, self.g.git_dir(self.src)), "0")
+        rc, out = self.main(self.place, "--move", "窓口", "--account", "a2")
+        self.assertEqual(rc, movelaunch.NOT_NOW, out)
+        (told,) = [r for r in deliver.records(self.inbox) if r.get("kind") == wake.NOTE]
+        self.assertTrue(told["to"].endswith("/窓口"), told)
+        self.assertIn("アカウント a2 へ移して", told["text"])
+
+    def test_a_clear_the_watcher_left_unsent_does_not_hold_the_move(self):
+        # 2026-10-20 に my_notes の調べもので、待ち受けが打って送られずに残った /clear を持ち主の打ちかけと見て、--move が起動し直さなかった。
+        # 部署は会話を止めれば字も消える。窓口は /exit をその後ろに続けて打たないよう、字を消してから打つ。人の字は今までどおり止める
+        provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "account": "a1", "session": "s1",
+                                              wakenames.CLEAR_TYPED: "s0"}, self.g)
+        h = self.ports.term
+        h.screen = "─" * 20 + "\n❯ /clear [name]\n" + "─" * 20
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--account", "a1")
+            self.assertEqual(rc, movelaunch.NOT_NOW, out)   # 前の会話で打った物は、人の字と同じに見る
+            provision.mark(self.place, self.src, {wakenames.CLEAR_TYPED: "s1"}, self.g)
+            rc, out = self.main(self.src, "--move", "調べ", "--account", "a1")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.stopped, [("c1", "d")])
+        self.desk_world(**{wakenames.CLEAR_TYPED: "s-desk"})
+        rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")   # Ctrl+U で消えないと、/exit を続けて打たない
+        self.assertEqual(rc, movelaunch.NOT_NOW, out)
+        self.assertIn("入力フィールドに字（「/clear [name]」）が在る", out)
+        writes = [w[:3] for w in h.writes if w[1] == self.desk and w[0] in ("prompt", "send_keys")]
+        self.assertEqual(writes, [("send_keys", self.desk, "ctrl+u")])
+        keys = h.send_keys
+
+        def wipe(pane, *k):
+            keys(pane, *k)
+            if k == ("ctrl+u",):
+                h.screen = "─" * 20 + "\n❯ \n" + "─" * 20
+        h.send_keys = wipe
+        self.main(self.src, "--move", "窓口", "--account", "a2")
+        writes = [w[:3] for w in h.writes if w[1] == self.desk and w[0] in ("prompt", "send_keys")]
+        self.assertEqual(writes[1:3], [("send_keys", self.desk, "ctrl+u"), ("prompt", self.desk, keys.EXIT)])
+
+    def test_the_desk_is_exited_over_a_faint_prompt_suggestion(self):
+        # 入力フィールドの薄字（SGR 2）は Claude Code の次の文の候補で、打てば消える。2026-10-18 に my_notes の段取りで、候補「消していいよ」を
+        # 打ちかけと見て、区切りの起動し直しを 1 時間打たなかった
+        self.desk_world()
+        h = self.ports.term
+        h.screen = "\x1b[38;2;136;136;136m" + "─" * 20 + " 窓口 ─\x1b[0m\n❯\xa0\x1b[0m\x1b[2m消していいよ\x1b[0m\n" + "─" * 20
+        self.assertEqual(claudex.typed(h.screen), "")
+        self.assertEqual(claudex.typed(h.screen.replace("\x1b[2m", "")), "消していいよ")   # 人が打った字は薄字でない
+        self.main(self.src, "--move", "窓口", "--account", "a2")
+        self.assertIn(("prompt", self.desk, keys.EXIT), [w[:3] for w in h.writes])
+
+    def test_if_limited_goes_on_at_the_desk_with_a_notice_only(self):
+        # 窓口は手前の会話で裏で起動し直せないので、続きの知らせをログに置くだけにし、窓には打たない・止めない（タスク番号 7714db）
+        self.desk_world()
+        under = {"a1": {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 20}}, "a2": None}
+        self.ports.limits_seq = [under, under]
+        self.ports.term.screen = self.READY
+        rc, out = self.main(self.src, "--move", "窓口", "--if-limited")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.stopped, [])
+        self.assertFalse([w for w in self.ports.term.writes if w[1] == self.desk and w[0] in ("prompt", "run", "send_keys")])
+        (say,) = [r for r in deliver.records(self.inbox) if r.get("kind") == wake.SAY]
+        self.assertEqual((say["to"], say["text"]), ("src/窓口", movehold.GO_ON.format(account="a1")))
+        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
+        self.assertEqual(row["status"], "noticed")
+        self.assertIn("次のターンの終わり", row["detail"])
+        self.assertNotIn(wakenames.LIMIT_HOLD, self.g.worktree_attrs(self.src))

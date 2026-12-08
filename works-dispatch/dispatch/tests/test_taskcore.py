@@ -51,70 +51,89 @@ class World:
         act = rnd.choice(["ask"] * 4 + ["handed", "taken", "waiting", "resumed", "report", "report", "notice", "forwarded",
                                          "withdrawn", "note", "settled", "retired", "resend", "refused"])
         if act == "ask" or not live:
-            i = tid(len(self.tasks) + 1)
-            status = rnd.choice(["sent"] * 3 + ["queued", "failed"])
-            row = {"id": i, "kind": "ask", "status": status, "title": f"題 {i[-6:]}", "from": {"name": "窓口", "place": "/desk"},
-                   "to": {"company": "co", "name": "担当", "path": f"/co/d-{i[-6:]}"}, "file": None}
-            if self.tasks and rnd.random() < 0.4:
-                row["cause"] = rnd.choice(self.tasks)
-            self.tasks.append(i)
-            self.status[i] = status
-            self.add(row)
+            return self.act_ask()
+        getattr(self, f"act_{act}")(rnd.choice(live))
+
+    def ask_row(self, i, status):
+        return {"id": i, "kind": "ask", "status": status, "title": f"題 {i[-6:]}", "from": {"name": "窓口", "place": "/desk"},
+                "to": {"company": "co", "name": "担当", "path": f"/co/d-{i[-6:]}"}, "file": None}
+
+    def act_ask(self):
+        i = tid(len(self.tasks) + 1)
+        status = self.rnd.choice(["sent"] * 3 + ["queued", "failed"])
+        row = self.ask_row(i, status)
+        if self.tasks and self.rnd.random() < 0.4:
+            row["cause"] = self.rnd.choice(self.tasks)
+        self.tasks.append(i)
+        self.status[i] = status
+        self.add(row)
+
+    def act_resend(self, i):   # 順番待ちに積んだタスクを、部署が空いて出し直した（同じタスク番号の ask の行が 2 つ）
+        if self.status[i] == "queued":
+            self.add(self.ask_row(i, "sent"))
+
+    def act_refused(self, i):   # 順番待ちのタスクを --take で頼み直して断られた（同じタスク番号の ask failed。タスクは順番待ちに戻る）
+        if self.status[i] == "queued":
+            self.add(self.ask_row(i, "failed"))
+
+    def act_handed(self, i):
+        self.add({"id": i, "kind": "handed", "place": f"/co/d-{i[-6:]}"})
+
+    def act_taken(self, i):   # 部署が順番待ちのタスクを自分で取った（--take。queued のときだけ作業中になる）
+        self.add({"id": i, "kind": "taken", "to": {"name": "担当"}, "by": {"session": "s", "place": f"/co/d-{i[-6:]}"}})
+
+    def act_waiting(self, i):
+        self.add({"id": i, "kind": "waiting", "why": "持ち主の答え"})
+
+    def act_resumed(self, i):
+        self.add({"id": i, "kind": "resumed"})
+
+    def act_report(self, i):
+        rnd = self.rnd
+        holders = []
+        for _ in range(rnd.randint(0, 3)):
+            pick = rnd.random()
+            if pick < 0.45:
+                holders.append({"holder": rnd.choice(OWNER), "ask": None})
+            elif pick < 0.8:
+                j = rnd.choice(self.tasks)
+                holders.append({"holder": j, "ask": j})
+            else:
+                holders.append({"holder": "段取り", "ask": None})
+        d = self.rid("20261202")
+        self.add({"id": d, "kind": "deliver", "ask": i, "status": "sent", "from": {"name": "担当"}, "file": None, "holders": holders})
+        owners = sum(1 for h in holders if h["holder"] in OWNER)
+        if owners:
+            self.reports.append((d, i, owners))
+
+    def act_notice(self, i):   # 依頼元の待ち受けへの結果報告の知らせ（to が字。id がタスク番号）。引き継ぎで写し直した行（copied）は閉じない
+        row = {"id": i, "kind": "deliver", "to": "相談", "status": "sent"}
+        if self.rnd.random() < 0.3:
+            row["copied"] = self.rid("copy")
+        self.add(row)
+
+    def act_forwarded(self, i):
+        child = self.rnd.choice(self.tasks)
+        if child != i:
+            self.add({"id": i, "kind": "forwarded", "child": child, "boss": {"name": "窓口"}, "from": {"name": "担当"}})
+
+    def act_withdrawn(self, i):
+        self.add({"id": i, "kind": "withdrawn"})
+
+    def act_note(self, i):
+        self.add({"id": self.rid("20261203"), "kind": "note", "ask": self.rnd.choice(self.tasks), "status": "noticed"})
+
+    def act_settled(self, i):
+        if not self.reports:
             return
-        i = rnd.choice(live)
-        if act == "resend":   # 順番待ちに積んだタスクを、部署が空いて出し直した（同じタスク番号の ask の行が 2 つ）
-            if self.status[i] == "queued":
-                self.add({"id": i, "kind": "ask", "status": "sent", "title": f"題 {i[-6:]}", "from": {"name": "窓口", "place": "/desk"},
-                          "to": {"company": "co", "name": "担当", "path": f"/co/d-{i[-6:]}"}, "file": None})
-        elif act == "refused":   # 順番待ちのタスクを --take で頼み直して断られた（同じタスク番号の ask failed。タスクは順番待ちに戻る）
-            if self.status[i] == "queued":
-                self.add({"id": i, "kind": "ask", "status": "failed", "title": f"題 {i[-6:]}", "from": {"name": "窓口", "place": "/desk"},
-                          "to": {"company": "co", "name": "担当", "path": f"/co/d-{i[-6:]}"}, "file": None})
-        elif act == "handed":
-            self.add({"id": i, "kind": "handed", "place": f"/co/d-{i[-6:]}"})
-        elif act == "taken":   # 部署が順番待ちのタスクを自分で取った（--take。queued のときだけ作業中になる）
-            self.add({"id": i, "kind": "taken", "to": {"name": "担当"}, "by": {"session": "s", "place": f"/co/d-{i[-6:]}"}})
-        elif act == "waiting":
-            self.add({"id": i, "kind": "waiting", "why": "持ち主の答え"})
-        elif act == "resumed":
-            self.add({"id": i, "kind": "resumed"})
-        elif act == "report":
-            holders = []
-            for _ in range(rnd.randint(0, 3)):
-                pick = rnd.random()
-                if pick < 0.45:
-                    holders.append({"holder": rnd.choice(OWNER), "ask": None})
-                elif pick < 0.8:
-                    j = rnd.choice(self.tasks)
-                    holders.append({"holder": j, "ask": j})
-                else:
-                    holders.append({"holder": "段取り", "ask": None})
-            d = self.rid("20261202")
-            self.add({"id": d, "kind": "deliver", "ask": i, "status": "sent", "from": {"name": "担当"}, "file": None, "holders": holders})
-            owners = sum(1 for h in holders if h["holder"] in OWNER)
-            if owners:
-                self.reports.append((d, i, owners))
-        elif act == "notice":   # 依頼元の待ち受けへの結果報告の知らせ（to が字。id がタスク番号）。引き継ぎで写し直した行（copied）は閉じない
-            row = {"id": i, "kind": "deliver", "to": "相談", "status": "sent"}
-            if rnd.random() < 0.3:
-                row["copied"] = self.rid("copy")
-            self.add(row)
-        elif act == "forwarded":
-            child = rnd.choice(self.tasks)
-            if child != i:
-                self.add({"id": i, "kind": "forwarded", "child": child, "boss": {"name": "窓口"}, "from": {"name": "担当"}})
-        elif act == "withdrawn":
-            self.add({"id": i, "kind": "withdrawn"})
-        elif act == "note":
-            self.add({"id": self.rid("20261203"), "kind": "note", "ask": rnd.choice(self.tasks), "status": "noticed"})
-        elif act == "settled" and self.reports:
-            d, ask, count = rnd.choice(self.reports)
-            row = {"id": self.rid("20261204"), "kind": questions.SETTLED, "deliver": d, "ask": ask}
-            if rnd.random() < 0.5:
-                row["n"] = [rnd.randint(1, count)]
-            self.add(row)
-        elif act == "retired":
-            self.add({"kind": "retired", "name": "担当", "path": f"/co/d-{i[-6:]}", "status": "done"})
+        d, ask, count = self.rnd.choice(self.reports)
+        row = {"id": self.rid("20261204"), "kind": questions.SETTLED, "deliver": d, "ask": ask}
+        if self.rnd.random() < 0.5:
+            row["n"] = [self.rnd.randint(1, count)]
+        self.add(row)
+
+    def act_retired(self, i):
+        self.add({"kind": "retired", "name": "担当", "path": f"/co/d-{i[-6:]}", "status": "done"})
 
 
 def project(rows):
