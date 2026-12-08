@@ -9,6 +9,7 @@ import time
 import uuid
 import urllib.parse
 from vendor import claude_auth
+from vendor.multi_account_lib import ranking, settings as ma_settings, usage as ma_usage
 try:
     import tomllib
 except ImportError:   # 3.10 以前(works-dispatch の頭書きを TOML として読まない。owner_view)
@@ -150,9 +151,9 @@ REDIRECT_PREFIX = "ANTHROPIC_DEFAULT_"   # ANTHROPIC_DEFAULT_{OPUS,SONNET,HAIKU,
 # 外す時に子の環境から消す物。鍵を残すと、どの候補のアカウントでも同じ鍵で走る
 REDIRECT_DROP = REDIRECT_MODEL_ENV + ("ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
                                        "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_KEYCHAIN_SERVICE")
-# 候補のアカウントの一覧(works-dispatch の設定。読むだけ)。accounts の name・config_dir・keychain_service と limits_dir を読む
+# 候補のアカウントの一覧(works-dispatch の設定。読むだけ)。アカウントの選び方の鍵(multi_account_lib の parse_settings が読む物)と、
+# accounts の keychain_service を読む
 DISPATCH_CONFIG = "~/.config/works-dispatch/dispatch.toml"
-DISPATCH_LIMITS_DIR = "~/.cache/claude-limits"
 REDIRECT_NOTE = "会話のアカウントはモデルを読み替えていて、読み替えの無いアカウントとその鍵が works-dispatch の設定に要る"
 
 
@@ -182,26 +183,11 @@ def settings_redirected(folder):
     return isinstance(section, dict) and model_redirected(section)
 
 
-def _usage(limits_dir, name):
-    """works-dispatch の使用率の控えの、5 時間と週の大きい方。控えが無い・読めなければ None。"""
-    path = os.path.join(limits_dir, "%s.json" % name)
-    try:
-        with open(path, encoding="utf-8") as f:
-            snap = json.load(f)
-        got = [snap[w]["used_percentage"] for w in ("five_hour", "seven_day")
-               if isinstance(snap.get(w), dict) and isinstance(snap[w].get("used_percentage"), (int, float))]
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError, AttributeError) as exc:
-        _lost("使用率の控えを読めない(%s)" % path, exc)
-        return None
-    return max(got) if got else None
-
-
 def direct_accounts(env):
     """読み替えの無いほかのアカウントの (名前, 起動の CLAUDE_CONFIG_DIR の値か None, 設定のフォルダ, 鍵の項目名) の並び。
-    使用率の小さい順で、控えの無いアカウントはその後に設定の順(works-dispatch が部署を立てるアカウントの選び方と同じ考え)。
-    会話のアカウントと、settings.json を読めないアカウントは入れない。設定が無い・読めなければ空。"""
+    並べ方と、自動で選ばないアカウント(使用率の上限に達した・使える時間帯の外・名指しのときだけ使う)を外すのは、works-dispatch が
+    部署を立てるときと同じ部品 multi_account_lib の ranking.rank に任せる。ここで絞るのは gates の固有の条件だけで、会話のアカウントと、
+    settings.json がモデルを読み替えているか読めないアカウントを入れない。設定が無い・読めなければ空。"""
     path = os.path.expanduser(env.get("WORKS_DISPATCH_CONFIG") or DISPATCH_CONFIG)
     if tomllib is None:
         return []
@@ -213,19 +199,24 @@ def direct_accounts(env):
     except (OSError, ValueError) as exc:
         _lost("works-dispatch の設定を読めない(%s)" % path, exc)
         return []
+    picked, problems = ma_settings.parse_settings(raw)
+    if problems:   # works-dispatch は同じ設定で止まる。読み手は読めた分のアカウントで走らせる
+        _lost("works-dispatch の設定に形の違う値が在る(%s。読めた分で選ぶ)" % path, "／".join(problems))
     here = os.path.realpath(claude_auth.config_dir(env))
-    limits_dir = os.path.expanduser(raw.get("limits_dir") or DISPATCH_LIMITS_DIR)
-    found = []
-    for account in raw.get("accounts") or []:
-        if not isinstance(account, dict) or not isinstance(account.get("name"), str):
+    tables = [a for a in raw.get("accounts", []) if isinstance(a, dict)]   # 部品は表 1 つにつき 1 つを順に返す
+    keys, found = {}, []
+    for account, table in zip(picked.accounts, tables):
+        if account.name is None or account.name in keys:   # 名前の無い・重なるアカウントは problems に出ている
             continue
-        user_config = os.path.expanduser(account["config_dir"]) if account.get("config_dir") else None
-        folder = user_config or os.path.join(os.path.expanduser("~"), ".claude")
+        folder = account.config_dir or os.path.join(os.path.expanduser("~"), ".claude")
         if os.path.realpath(folder) == here or settings_redirected(folder) is not False:
             continue
-        found.append((_usage(limits_dir, account["name"]), len(found),
-                      (account["name"], user_config, folder, account.get("keychain_service"))))
-    return [a for _, _, a in sorted(found, key=lambda t: (t[0] is None, t[0] or 0, t[1]))]
+        keys[account.name] = (account.config_dir, folder, table.get("keychain_service"))
+        found.append(account)
+    rows = ranking.rank(found, ma_usage.read_usage(picked.limits_dir, list(keys)), picked.limit_percent, time.time(),
+                        margin_minutes=picked.hours_margin_minutes, early_percent=picked.early_percent,
+                        early_reset_hours=picked.early_reset_hours)
+    return [(row["name"],) + keys[row["name"]] for row in rows if row["eligible"]]
 
 
 def reader_envs(env):
@@ -360,7 +351,7 @@ def run_reader(prompt: str, schema, model=None, effort=None, timeout=READER_TIME
     # 会話がモデルを読み替えていれば、読み替えの無いほかのアカウントで走らせ、認証の失敗か使用枠の上限なら次の候補へ(reader_envs)
     envs, redirected = reader_envs(os.environ)
     if not envs:
-        raise RuntimeError("%s(候補が無い: 設定が無いか、読み替えの無いアカウントかその鍵が見つからない)" % REDIRECT_NOTE)
+        raise RuntimeError("%s(候補が無い: 設定が無いか、読み替えの無いアカウントかその鍵が見つからないか、どれも使用率の上限・使える時間帯の外・名指しのときだけ使うアカウント)" % REDIRECT_NOTE)
     argv = reader_argv(shutil.which("claude") or os.path.expanduser("~/.local/bin/claude"), schema, model, effort)
     os.makedirs(STATE_DIR, exist_ok=True)
     for i, (env, note) in enumerate(envs):
