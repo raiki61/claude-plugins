@@ -30,19 +30,13 @@ Stop のフックの文でなく、会話には届かないので拾わない。
 import argparse
 import collections
 import datetime
-import importlib.util
 import os
 import re
 import sys
 
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
+import measure
 
-_spec = importlib.util.spec_from_file_location(
-    "dispatch_overhead", os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch-overhead.py"))
-oh = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(oh)
+oh = measure.overhead()
 
 STOP = ("Stop hook blocking error from command", "Stop hook feedback:")
 # 待ち受けが遅れて送る差し戻しは、利用者の文として頭に LATE_NOTE（wake_hook.py）を付けて届く
@@ -190,6 +184,7 @@ def walk(path, since, until, active, hit, total):
 
 
 def main(argv):
+    measure.utf8_output()
     ap = argparse.ArgumentParser()
     ap.add_argument("--since", required=True)
     ap.add_argument("--until", required=True)

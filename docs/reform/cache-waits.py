@@ -17,19 +17,11 @@ rent-or-buy（keepalive を続けるか・compact するかを費用の式で決
 """
 import argparse
 import collections
-import datetime
-import importlib.util
-import os
 import sys
 
-for _s in (sys.stdout, sys.stderr):
-    if hasattr(_s, "reconfigure"):
-        _s.reconfigure(encoding="utf-8")
+import measure
 
-_spec = importlib.util.spec_from_file_location(
-    "dispatch_overhead", os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch-overhead.py"))
-oh = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(oh)
+oh = measure.overhead()
 
 
 class Waits:
@@ -110,13 +102,8 @@ def report(out):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--since", default="2026-10-20")
-    ap.add_argument("--until", default="2026-10-29")
-    a = ap.parse_args(argv[1:])
-    tz = datetime.datetime.now().astimezone().tzinfo
-    since = datetime.datetime.fromisoformat(a.since).replace(tzinfo=tz)
-    until = datetime.datetime.fromisoformat(a.until).replace(tzinfo=tz)
+    measure.utf8_output()
+    _, since, until = measure.period(argparse.ArgumentParser(), argv, since="2026-10-20", until="2026-10-29")
     price = oh.prices()
     out = collections.defaultdict(collections.Counter)
     for _company, path in oh.sessions().values():
