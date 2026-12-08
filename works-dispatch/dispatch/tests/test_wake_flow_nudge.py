@@ -107,14 +107,15 @@ class WakeFlowNudge(FlowBase):
         mark = wakemark.read_mark(self.inbox, self.dept_place())
         with open(wakemark.mark_path(self.inbox, self.dept_place()), "w", encoding="utf-8") as f:
             json.dump({**mark, "pid": dead_pid()}, f)
-        provision.mark(self.place, self.src, {"ask": "a0", "delivered": "a0", "session": "s-dept", wakenames.CLEAR_TYPED: "s0"}, self.g)
+        provision.mark(self.place, self.src, {"ask": "a0", "delivered": "a0", "session": "s-dept",
+                                              wakenames.TYPED: wakenames.typed_mark("s0", "/clear")}, self.g)
         wakequeue.enqueue(self.inbox, self.dept_place(), {"id": "a1", "line": "a1"})
         self.restartable()
         self.ports.term.screen = f"{'─' * 20}\n❯ /clear [name]\n{'─' * 20}\n"
         rc, out = self.main(self.src, "--nudge", "調べ")
         self.assertEqual((rc, self.prompts(), self.stopped), (1, [], []), out)
         self.assertFalse([w for w in self.ports.term.writes if w[0] == "send_keys"])
-        provision.mark(self.place, self.src, {wakenames.CLEAR_TYPED: "s-dept"}, self.g)
+        provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark("s-dept", "/clear")}, self.g)
         rc, out = self.main(self.src, "--nudge", "調べ")
         self.assertEqual((rc, self.prompts(), self.stopped), (0, [], ["s-dept"]), out)
 
@@ -152,14 +153,17 @@ class WakeFlowNudge(FlowBase):
             rc, out = self.main(self.src, "--nudge", "調べ")   # 動き出したかは偽の一覧が s-dept でしか見せないので見ない
             self.assertEqual((self.prompts(), self.stopped), ([], ["s-dept"]), out)
         # 会話が一覧に居れば、受けたままのタスクの間はターンの終わりに張られるので、順番待ちは止まっていない。手の空いた会話には、
-        # 受けたままのタスクの結果報告を促す（nudge_idle。タスク番号 ba1e73）
+        # 受けたままのタスクの結果報告を促す（部署の形 idle_holder。unstick.dept_state）
         with self.subTest('会話が一覧に居れば、受けたままのタスクの間はターンの終わりに張られるので、順番待ち'):
             self.ports.list_sessions = living
-            with mock.patch.object(nudges, "nudge_idle", wraps=nudges.nudge_idle) as idle:
-                rc, out = self.main(self.src, "--nudge", "調べ", "--dry-run")
-            self.assertEqual((rc, idle.call_count), (0, 1), out)
+            before = [r for r in deliver.records(self.inbox) if r.get("kind") in (wake.SAY, "nudged")]
+            rc, out = self.main(self.src, "--nudge", "調べ", "--dry-run")
+            self.assertEqual(rc, 0, out)
             self.assertNotIn(unstick.STALLED, out)
-            self.assertIn("a0", out)
+            # 部署を名指し、受けたままのタスクの結果報告を促す 1 行をログに置くと見せる（--dry-run なので置かない）
+            self.assertIn("src/調べ の会話は手が空いていて、タスク番号 a0 をまだ結果報告していない", out)
+            self.assertIn("結果報告を促す 1 行をログに置き", out)
+            self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") in (wake.SAY, "nudged")], before)
 
     def idle_holder(self, state="blocked", status="idle", said="この 1 コマンドを打ってください: git checkout tools/hook.py"):
         """部署がタスク番号 a0 を結果報告しないまま手を空けた形（会話の一覧の state・status を替える）。会話の記録の終わりに said の答えを置く。"""

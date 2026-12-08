@@ -12,10 +12,16 @@ from . import fakegit
 from .wake_cases import Window
 import claudex_proc
 import refresh_hook
-from nodes import provision, refresh, role
+import wakenames
+from nodes import keys, provision, refresh, role
 from . import scratch
 
 T0 = 1_792_200_000.0   # 会話の処理が起きた時刻
+
+
+def typer(w, typed):
+    """refresh_hook と同じ打つ口（keys.type_command）。控えは typed に足す。"""
+    return lambda text: keys.type_command("p1", w, text, typed.append)
 
 
 def iso(t):
@@ -55,11 +61,12 @@ class Node(unittest.TestCase):
         self.assertIsNone(refresh.reloaded_at(None, 42))
 
     def test_types_only_when_free_and_the_box_is_empty(self):
-        w = Window("/x", status="idle")
-        self.assertEqual(refresh.reload_when_free("p1", w, lambda: None), "sent")
+        w, typed = Window("/x", status="idle"), []
+        self.assertEqual(refresh.reload_when_free("p1", w, lambda: None, typer(w, typed)), "sent")
         self.assertEqual(w.writes, [refresh.RELOAD])
+        self.assertEqual(typed, [refresh.RELOAD])   # 打つ前に打った字を控える
         for window, status in ((Window("/x", status="working"), "busy"), (Window("/x", box="打ちかけ"), "typing")):
-            self.assertEqual(refresh.reload_when_free("p1", window, lambda: None), status)
+            self.assertEqual(refresh.reload_when_free("p1", window, lambda: None, typer(window, [])), status)
             self.assertEqual(window.writes, [])   # ターンの途中と、人が書いている途中は打たない
 
     def test_waits_for_the_end_of_the_turn_to_show(self):
@@ -70,7 +77,7 @@ class Node(unittest.TestCase):
             seen.append(1)
             if len(seen) == 3:
                 w.status = "done"
-        self.assertEqual(refresh.reload_when_free("p1", w, pause), "sent")
+        self.assertEqual(refresh.reload_when_free("p1", w, pause, typer(w, [])), "sent")
         self.assertEqual(len(seen), 3)
 
 
@@ -88,10 +95,10 @@ class Node(unittest.TestCase):
             looks.append(1)
             if len(looks) == 4:
                 attrs["cleared"] = "a1"
-        self.assertEqual(refresh.reload_when_free("p1", w, pause, lambda: refresh.clearing(attrs)), "sent")
+        self.assertEqual(refresh.reload_when_free("p1", w, pause, typer(w, []), lambda: refresh.clearing(attrs)), "sent")
         self.assertEqual(len(looks), 4)
         never = Window("/x", status="idle")
-        self.assertEqual(refresh.reload_when_free("p1", never, lambda: None, lambda: True), "clearing")
+        self.assertEqual(refresh.reload_when_free("p1", never, lambda: None, typer(never, []), lambda: True), "clearing")
         self.assertEqual(never.writes, [])
 
 
@@ -150,6 +157,8 @@ class Hook(unittest.TestCase):
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ"}, self.g)
         self.assertEqual(self.run_hook(), ("sent", [refresh.RELOAD]))
         self.assertEqual(self.g.worktree_attrs(self.place)[refresh.ATTR], refresh.mark_value(20, T0 + 100))
+        # 打つ前に、打った字と会話の控えを書く（送られずに残れば、待ち受けと --move が機械の物と見分ける。wakenames.own_typed）
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.TYPED], wakenames.typed_mark("s1", refresh.RELOAD))
         self.assertEqual(self.run_hook(), (None, []))              # 同じ更新では打ち直さない
         self.updated(T0 + 200)
         self.assertEqual(self.run_hook(now=T0 + 300), ("sent", [refresh.RELOAD]))   # 次の更新では打つ

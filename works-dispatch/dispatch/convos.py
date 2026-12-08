@@ -125,35 +125,17 @@ def talk_away(dept, ports):
         return False   # 窓を読めないときは、居ると見て今までどおりに出す
 
 
-def place_talk(dept, sessions_):
-    """会話の一覧（アカウントの名 → 並び。終わった物も含む）のうち、作業フォルダが部署の場所の裏の会話の (アカウントの名, 1 件)。
-    属性にアカウントが残っていれば、そのアカウントの一覧だけを見る。動いている（作業中か回答待ち）物を先に、次に名前が部署の名前の
-    物を先に、その中で起きた時刻の新しい物。本社（窓口）は選ばない（代表の clone には持ち主のほかの会話も居る）。無ければ None。"""
-    if dept.get("head_office"):
-        return None
-    here = os.path.realpath(dept["path"])
-    mine = dept["attrs"].get("account")
-    hits = [(name, x) for name, items in (sessions_ or {}).items() if not mine or name == mine for x in items
-            if x.get("kind") == "background" and x.get("sessionId") and x.get("cwd") and os.path.realpath(x["cwd"]) == here]
-    live = [h for h in hits if h[1].get("state") in ("working", "blocked")]
-    named = [h for h in (live or hits) if h[1].get("name") == dept["attrs"].get("name")]
-    return max(named or live or hits, key=lambda h: h[1].get("startedAt") or 0, default=None)
-
-
 def revive(dept, accounts_, ports, sessions_=None, source=None):
-    """部署の窓に会話が居ない（PC やサーバーの再起動で attach の窓が落ちたなど）とき、部署の属性の会話の id で、部署のペインに
+    """部署の窓に会話が居ない（PC やサーバーの再起動で attach の窓が落ちたなど）とき、部署の会話の id（属性の物、無ければ会話の一覧の
+    部署の場所の裏の会話。roster.talk_id に会話の一覧だけを渡す）で、部署のペインに
     `<アカウントのコマンド> attach <id>` を打ち、窓に会話が戻るのを見る。裏の会話は落ちても記録が残り、attach で前の続きから
     戻る（まっさらな環境での 5 回目の試しの 1。Windows で確かめた）。(戻ったペインか None, 言葉)。"""
-    full = dept["attrs"].get("session")
-    found = None if full else place_talk(dept, sessions_)
-    if not full and not found:
+    full, found = roster.talk_id(dept, sessions=sessions_)
+    if not full:
         return None, "部署の属性に会話の id（company.session）が無く、会話の一覧にも部署の場所の裏の会話が無いので戻せない（部署を立て直す）"
     if found:
-        # 属性の会話の id が消えていた（前の版の --move が前の会話を止めた直後に止められ、id を消したまま終わった。2026-10-17 の
-        # 割り振り・説明書・ノートの手入れ）: 会話の一覧の、部署の場所の裏の会話で戻し、属性も書き戻す
-        account, entry = found
-        full = entry["sessionId"]
-        dept = {**dept, "attrs": {**dept["attrs"], "session": full, "job": chat.attach_id(entry), "account": account}}
+        # 属性に会話の id が無く、会話の一覧の部署の場所の裏の会話で決めた（roster.talk_id）: その会話で戻し、戻ったら属性に書き戻す
+        dept = {**dept, "attrs": {**dept["attrs"], **found}}
     acc = account_of(dept, accounts_)
     sid = _attach_id(dept, full, sessions_)
     command = chat.attach_command(acc.command if acc else None, sid)

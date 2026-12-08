@@ -37,11 +37,12 @@ import roleload
 import roster
 import health
 import starts
+import unstick
 import deliver_target
 import deliver_legacy
 import wakequeue
 import wakestate
-from nodes import deliver, land, role, tools, tree, wake
+from nodes import deliver, land, role, tools, tree
 
 CALLED = 3   # 片づかず AI に回した --call の終了の値
 # ツールの入力のうち、空打ち（知らせる物を出すだけで、覚えず何も打たない）を頼む鍵。この鍵が true の呼びは、片づかなくても AI に回さない
@@ -237,10 +238,9 @@ def call(a, ports, cwd, task):
 
 def annotate(companies, settings, g):
     """--tree にタスク番号を足す: 会社ごとにツール（役・名前・title・外れの回数）を tools に、部署ごとに順番待ちの件数と置き場を queue・
-    queue_dir に、渡す待ち受けが居なくて止まっているか（wake.stalled）を stalled に、そのうち受けたままのタスクを持つ会話がもう居ない
-    物（tree.talk_gone）を holder_gone に、本社の窓口の席の会話がもう居ない物（unstick.vacant_desk）を seat_vacant に、回答待ちのタスクを持ったまま順番待ちが在る (タスク番号, 訳)（wake.wait_blocks）を wait_blocks に、
-    待ち受けは居るが渡さずに待っている訳（wake.held）を
-    held に、部署の属性に会話の id（company.session）が無いかを no_talk_id に、裏の処理を残したターンの終わりから同じタスクのまま
+    queue_dir に、部署の今の形（順番待ちが止まっているか・窓に会話が居ないか・受けたタスクを結果報告していないか。unstick.dept_state の
+    (種類, 値)。窓に会話が居ないかは、先に置いた talk_away を見る）を dept_state に、部署の属性に会話の id（company.session）が無いかを
+    no_talk_id に、裏の処理を残したターンの終わりから同じタスクのまま
     長く動いていないか（wakestate.long_wait）を long_wait に、終わりの印（--done）を持ったまま畳まれずに残っているか（wakestate.finish_stuck）を
     finish_stuck に。外れは受信箱のログの kind miss の行で数える。
     会社ごとの壊れの注記（裏の処理の失敗・誰も受けないタスク・ログの大きさ・周期の遅れ・一時の置き場の控え。health.py）を health に。
@@ -271,12 +271,8 @@ def annotate(companies, settings, g):
             d["queue"] = len(wakequeue.queued(inbox, here)) if here else 0
             d["queue_dir"] = wakequeue.queue_dir(inbox, here) if here else None
             attrs = d.get("attrs") or {}
-            d["stalled"] = bool(here) and wake.stalled(inbox, here, attrs, gone=d.get("talk_gone"))
-            d["wait_blocks"] = wake.wait_blocks(inbox, here, attrs) if here and not d["stalled"] else None
-            d["held"] = (wake.held(inbox, d["path"], here, attrs, d.get("talk_gone"))
-                         if here and not d["stalled"] and not d["wait_blocks"] else None)
-            d["holder_gone"] = bool(d["stalled"] and d.get("talk_gone") and wake.pending(attrs))
-            d["seat_vacant"] = bool(d["stalled"] and d.get("talk_gone") and d.get("head_office"))
+            d["dept_state"] = unstick.dept_state(d, {**unstick.stuck_facts(inbox, here, d), "talk_away": d.get("talk_away"),
+                                                     "queue": d["queue"]})
             d["no_talk_id"] = bool(attrs.get("role")) and not d.get("head_office") and not attrs.get("session")
             d["long_wait"] = wakestate.long_wait(inbox, here, attrs, now) if here else None
             d["finish_stuck"] = wakestate.finish_stuck(inbox, here, attrs, now) if here else None

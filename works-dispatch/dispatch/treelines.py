@@ -15,25 +15,38 @@ def _at(t):
 WAIT_BLOCKS = "回答待ちのタスク {0}（{1}）を持ったまま順番待ちを渡していない"
 
 
+# 部署の形（unstick.dept_state の種類）のうち、順番待ちが渡らずに止まっている物（unstick.STUCK はこれを指す）
+STUCK = ("stalled", "wait_blocks", "held")
+
+
+def _state(d):
+    """部署の形 (種類, 値)（calls.annotate が置いた dept_state）。置かれていなければ何も出さない fine。"""
+    return d.get("dept_state") or ("fine", {})
+
+
 def away_note(d):
-    """窓は在るのに会話が居ない部署（talk_away）の「窓 あり」に添える字。--nudge のすること（nudges.nudge）と同じ見分けで言う:
-    - 結果報告していないタスクが回答待ち（--wait）でなければ、戻して結果報告を促す手。
-    - 回答待ちで順番待ちが渡らずに止まっていれば（wake.wait_blocks）、戻す手（戻った会話の待ち受けが回答待ちのタスクを保留にして次を渡す。
-      順番待ちの行の「止まっている」と同じ）。止まっていなければ（裏の会話の今の版の待ち受けが渡す）、戻さなくてよいこと。
-    - 回答待ちで順番待ちが空なら、戻さなくてよいこと（答えが来るか次の --ask が戻す）。
-    - 結果報告し終えていれば、戻さなくてよいこと（裏の会話の記録は残り、次の --ask が attach で戻してから頼む。用の無い会話を先に戻しても、
-      する事が無いままプロセスが残るだけ）。"""
-    a = d.get("attrs") or {}
-    held = a.get("ask") if a.get("ask") and a.get("delivered") != a["ask"] else None
-    name = d.get("name") or d.get("branch")
-    if held and a.get("waiting") == held:
-        if d.get("wait_blocks"):
-            return f"・会話が居ない（タスク番号 {held} は回答待ち。--nudge {name} で戻すと、そのタスクを保留にして順番待ちを渡す）"
-        if d.get("queue"):
-            return f"・会話が居ない（タスク番号 {held} は回答待ち。順番待ちは裏の会話の待ち受けがそのタスクを保留にして渡すので、戻さなくてよい）"
-        return f"・会話が居ない（タスク番号 {held} は回答待ちなので戻さなくてよい。順番待ちにタスクが来たら --ask が戻す）"
-    if held:
-        return f"・会話が居ない（タスク番号 {held} を結果報告していない。--nudge {name} で戻して結果報告を促す）"
+    """窓は在るのに会話が居ない部署の「窓 あり」に添える字（ほかは空の字）。部署の形（dept_state）から、--nudge のすること
+    （nudges.nudge が同じ形で引く手）を言う:
+    - 順番待ちが止まっていれば（STUCK）、--nudge が attach で戻す（unstick.wake_stuck）。結果報告していないタスクが回答待ちなら、戻った会話の
+      待ち受けがそのタスクを保留にして順番待ちを渡す。
+    - away: 結果報告していないタスクを持つので、--nudge で戻して結果報告を促す。
+    - away_waiting: 回答待ちのタスクは急かさないので戻さなくてよい（順番待ちが在れば裏の会話の今の版の待ち受けが保留にして渡し、空なら
+      順番待ちにタスクが来たとき --ask が戻す）。
+    - away_done: 結果報告し終えているので戻さなくてよい（裏の会話の記録は残り、次の --ask が attach で戻してから頼む）。"""
+    kind, x = _state(d)
+    if not x.get("away"):
+        return ""
+    name, task = d.get("name") or d.get("branch"), x["task"]
+    if kind in STUCK and not task:
+        return f"・会話が居ない（順番待ちが止まっている。--nudge {name} で戻すと、戻った会話の始まりの待ち受けが順番待ちを渡す）"
+    if kind in STUCK and x["waiting"]:
+        return f"・会話が居ない（タスク番号 {task} は回答待ち。--nudge {name} で戻すと、そのタスクを保留にして順番待ちを渡す）"
+    if kind in STUCK or kind == "away":
+        return f"・会話が居ない（タスク番号 {task} を結果報告していない。--nudge {name} で戻して結果報告を促す）"
+    if kind == "away_waiting" and x["queue"]:
+        return f"・会話が居ない（タスク番号 {task} は回答待ち。順番待ちは裏の会話の待ち受けがそのタスクを保留にして渡すので、戻さなくてよい）"
+    if kind == "away_waiting":
+        return f"・会話が居ない（タスク番号 {task} は回答待ちなので戻さなくてよい。順番待ちにタスクが来たら --ask が戻す）"
     return "・会話が居ない（受けたタスクは結果報告済みなので attach で戻さなくてよい。次の --ask が戻してから頼む）"
 
 
@@ -71,16 +84,25 @@ def _tool_line(t):
             + (f"（先に使うアカウント {t['account']}）" if t.get("account") else "") + f"  外れ {t['misses']} 回")
 
 
+def _stuck_text(kind, x):
+    """順番待ちが止まっている部署（部署の形が STUCK）の、--tree の訳。ほかは None。"""
+    if kind == "stalled" and x["seat_vacant"]:
+        return ("渡す待ち受けが居ない（窓口の席の会話がもう居ない。窓の会話が --desk で席に付くまで渡らない"
+                + ("。受けたままのタスクも持っている）" if x["holder_gone"] else "）"))
+    if kind == "stalled":
+        return "渡す待ち受けが居ない" + ("（受けたままのタスクを持つ会話がもう居ない）" if x["holder_gone"] else "")
+    if kind == "wait_blocks":
+        return WAIT_BLOCKS.format(*x["blocks"])
+    return f"渡さずに待っている（{x['why']}）" if kind == "held" else None
+
+
 def _queue_field(d):
     """部署の順番待ちのフィールド（止まっていれば、その訳と動かし方を添える）。"""
-    stuck = ("渡す待ち受けが居ない" + ("（窓口の席の会話がもう居ない。窓の会話が --desk で席に付くまで渡らない"
-                                      + ("。受けたままのタスクも持っている）" if d.get("holder_gone") else "）")
-                                      if d.get("seat_vacant") else
-                                      "（受けたままのタスクを持つ会話がもう居ない）" if d.get("holder_gone") else "")
-             if d.get("stalled") else WAIT_BLOCKS.format(*d["wait_blocks"]) if d.get("wait_blocks") else
-             (f"渡さずに待っている（{d['held']}）" if d.get("held") else None))
-    # 受けたままのタスクを持つ会話が居ない形は、--nudge で動かせないことがある（unstick.seat_lost）ので、動かし方を先に見せる
-    how = "--dry-run で動かし方を見る" if d.get("holder_gone") or d.get("seat_vacant") else "で動かす"
+    kind, x = _state(d)
+    stuck = _stuck_text(kind, x)
+    # 受けたままのタスクを持つ会話か窓口の席の会話が居ない形は、--nudge で動かせないことがある（unstick.seat_lost・vacant_desk）ので、
+    # 動かし方を先に見せる
+    how = "--dry-run で動かし方を見る" if kind == "stalled" and (x["holder_gone"] or x["seat_vacant"]) else "で動かす"
     return (f"順番待ち {d['queue']} 件（{d['queue_dir']}）"
             + (f"  ! {stuck}（--nudge {d['name'] or d['branch']} {how}）" if stuck else ""))
 
@@ -108,7 +130,7 @@ def _department_line(d, i, depts):
     if d["name"]:
         fields.append(f"会話 {d['name']}")
     fields += [f"役 {d['role'] or '-'}" + (f"（{role.seat_label(d['seat'])}）" if d.get("seat") else ""), f"アカウント {d['account'] or '-'}", f"依頼元 {d['boss'] or '-'}",
-               f"窓 {'あり' if d['panes'] else 'なし'}" + (away_note(d) if d.get("talk_away") else "")]
+               f"窓 {'あり' if d['panes'] else 'なし'}" + away_note(d)]
     own = rolelaunch.own_of(d.get("attrs"))
     if any(own.values()):
         # 立てるときに渡した部署だけのモデルと effort（会社の形の受け持ち・役の値より先に効く。rolelaunch.launch_spec）

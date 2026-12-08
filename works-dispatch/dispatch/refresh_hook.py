@@ -11,7 +11,7 @@
 会話の処理（company.pid）の会話だけを見る（代表の clone には持ち主のほかの会話も居る）。窓は、待ち受けのフックが /clear を打つ窓と
 同じ決め方（windows.talk_window。場所が同じペインのうち、窓の前のプロセスにこの会話が居ると確かめた物）で 1 つに決め、決まらなければ（herdr の
 外の会話など）何もしない。環境変数 HERDR_PANE_ID は使わない（裏の会話〔claude --bg〕は前もって起動した控えの処理で動き、その値が
-別のペインを指していた。2026-10-17 に見た）。打ったら属性 company.reloaded に処理の番号と時刻を控え、同じ更新で打ち直さない。
+別のペインを指していた。2026-10-17 に見た）。打つ前に打った字を属性 company.typed に控え（keys.type_command）、打ったら属性 company.reloaded に処理の番号と時刻を控え、同じ更新で打ち直さない。
 裏で走るのでターンの終わりを待たせない。誤りは stderr に 1 行出し、会話は止めない。
 """
 
@@ -27,7 +27,8 @@ try:
     import windows  # noqa: E402
     import gitx  # noqa: E402
     import placeattrs  # noqa: E402
-    from nodes import provision, refresh  # noqa: E402
+    import wakenames  # noqa: E402
+    from nodes import keys, provision, refresh  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # 裏で走るので、古い Python でも会話を止めない。知らせは止まる前のフック（orders.py stop）が会話ごとに 1 回出す
     sys.exit(0)
@@ -37,6 +38,14 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 
 PLUGIN_ROOT = str(pathlib.Path(__file__).resolve().parent.parent)
+
+
+def _typer(pane, h, cwd, common, sid, mark):
+    """窓 pane に字を打つ口（refresh.reload_when_free の type_in）。keys.type_command で、打つ前に打った字と会話 sid の控えを
+    属性 company.typed に書く（送られずに残った字を、wakenames.own_typed が人の打ちかけと見分ける）。"""
+    def record(text):
+        mark(cwd, gitx.root_of(common), {wakenames.TYPED: wakenames.typed_mark(sid, text)}, gitx)
+    return lambda text: keys.type_command(pane, h, text, record)
 
 
 def run(payload, env=os.environ, h=term, host=chat_proc.host, same=chat_proc.in_process, attrs_of=placeattrs.read,
@@ -69,7 +78,8 @@ def run(payload, env=os.environ, h=term, host=chat_proc.host, same=chat_proc.in_
         return "unseen"
     if not pane:
         return None
-    status = refresh.reload_when_free(pane, h, pause, lambda: refresh.clearing(attrs_of(cwd)))
+    type_in = _typer(pane, h, cwd, common, payload.get("session_id") or attrs.get("session"), mark)
+    status = refresh.reload_when_free(pane, h, pause, type_in, lambda: refresh.clearing(attrs_of(cwd)))
     if status == "sent":
         mark(cwd, gitx.root_of(common), {refresh.ATTR: refresh.mark_value(pid, now())}, gitx)
     return status

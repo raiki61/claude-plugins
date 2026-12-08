@@ -400,14 +400,11 @@ class _Asking(asknew.NewDept):
         # 無いので、合図のタスクと同じく親のタスクの依頼元か窓口を借りる
         a, ports, boss, companies, settings = self.a, self.ports, self.boss, self.companies, self.settings
         home = next((c for c in companies if os.path.realpath(c["root"]) == os.path.realpath(gitx.root_of(self.common))), self.company)   # 頼む側の会社
-        own_inbox = boss["boss-inbox"]
+        # 窓口も決まらないときの、ツールの役の名前（askboss.lent_boss）。頼んだ会話が在れば使わない
+        fallback = tool if not (self.name or self.sid) else None
         boss.update(askboss.lent_boss(a.from_boss or {}, self.cause_boss,
-                              lambda: askboss.desk_boss(home["name"], companies, home["root"], current_role(settings, ports.git), ports.git)))
-        if tool and not (boss.get("boss") or boss.get("boss-session")):
-            # 窓口も決まらない（会社の形の desk に書いた窓口の会話が開いていない）: ツールの役の名前を依頼元に残す。依頼元が空だと、
-            # 立った部署の --deliver が知らせの宛先を作れずに failed になり、結果報告済みにならないので --done も断られた（タスク番号
-            # 20261105-043534-61c373。タスク 70d941）。結果報告はその名前に宛てた知らせとしてログに置かれ、タスクは閉じる
-            boss.update({"boss": tool, "boss-inbox": boss.get("boss-inbox") or own_inbox})   # 合図の空の依頼元は受信箱も空で上書きする
+                                      lambda: askboss.desk_boss(home["name"], companies, home["root"], current_role(settings, ports.git), ports.git),
+                                      fallback, boss["boss-inbox"]))
         self.name = boss.get("boss")
         self.sender = self.name or self.sender
 

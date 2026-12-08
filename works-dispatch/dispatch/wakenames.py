@@ -3,10 +3,9 @@
 """
 
 import hashlib
+import json
 import os
 import re
-
-from ports import chat
 
 WAKE_DIR = "wake"   # 受信箱の下の、待ち受けの印と読んだ所の置き場
 QUEUE_DIR = "queue"  # 受信箱の下の、部署ごとの順番待ちの置き場
@@ -43,20 +42,39 @@ HANDOFF = "handoff.md"
 # --move --if-changed が「今は起動し直さない」で終わる値（会話がターンの途中・入力フィールドに打ちかけの字）。訳がすぐ替わるので、待ち受けは
 # 今の値を RESTART_KEPT に残さず、次の区切りで試し直す。sysexits の EX_TEMPFAIL（https://man.freebsd.org/cgi/man.cgi?query=sysexits ）
 NOT_NOW = 75
-# 部署と窓口の属性: 待ち受けが窓に /clear を打つ直前に書く、その時の会話の id（own_clear が見分けに使う。空にしたら外す）
-CLEAR_TYPED = "clear-typed"
+# 部署と窓口の属性: 機械が窓の会話にコマンドを打つ直前に書く、打った字の控え（typed_mark。打った字とその時の会話の id）。
+# own_typed が、送られずに入力フィールドに残った字を機械の物と見分けるのに使う。控えは 1 件で、次に打つと書き替わる
+TYPED = "typed"
 
 
-def own_clear(box, attrs, session=None):
-    """窓の入力フィールドの字 box（chat.typed）が、待ち受けが打って送られずに残った /clear か: 字が /clear だけ（後ろに Claude Code の
-    引数の候補の [..] が付いてもよい。候補は薄字〔SGR 2〕でなく描かれ、typed が除けない）で、属性 CLEAR_TYPED がその会話の id
-    （session。省けば属性の会話 company.session）。ほかの字は人の打ちかけと見る（消さない・送らない）。2026-10-20 に my_notes の
-    調べもので、待ち受けが打った /clear が、会話がまた動き出したターンの間に送られずに残り、待ち受けも --move も --nudge もその字を
-    人の打ちかけと見て、順番待ちの 5 件が 3 時間渡らなかった。"""
-    head, _, rest = (box or "").partition(" ")
+def typed_mark(session, text):
+    """属性 TYPED に書く値: 会話 session の窓に、機械が text を打った控え（JSON の {"session", "text"}）。"""
+    return json.dumps({"session": session, "text": text}, ensure_ascii=False)
+
+
+def _typed_of(attrs):
+    """属性 TYPED の控えの (会話の id, 打った字)。字は入力フィールドの読み（chat.typed）と同じく空白を 1 つに詰める。無い・読めなければ (None, "")。"""
+    try:
+        mark = json.loads(attrs.get(TYPED) or "{}")
+    except ValueError:
+        return None, ""
+    if not isinstance(mark, dict):
+        return None, ""
+    return mark.get("session"), " ".join(str(mark.get("text") or "").split())
+
+
+def own_typed(box, attrs, session=None):
+    """窓の入力フィールドの字 box（chat.typed）が、機械が打って送られずに残ったコマンドなら、その打った字。ほかは None。
+    機械の物と見るのは、字が属性 TYPED の控えの字だけ（後ろに Claude Code の引数の候補の [..] が付いてもよい。候補は薄字〔SGR 2〕で
+    描かれず、typed が除けない）で、控えの会話の id がその会話（session。省けば属性の会話 company.session）のときだけ。ほかの字
+    （控えが無い・前の会話の控え・控えと違う字・後ろに打ち足した字）は人の打ちかけと見る（消さない・送らない）。残った字の扱いは呼ぶ側が
+    決める（docs/internals.md の「機械が打った字が残ったとき」）。"""
     sid = session or attrs.get("session")
-    return (head == chat.CLEAR and (not rest or re.fullmatch(r"\[[^\[\]]*\]", rest))
-            and bool(sid) and attrs.get(CLEAR_TYPED) == sid)
+    mark_sid, text = _typed_of(attrs)
+    if not (box and text and sid and mark_sid == sid and box.startswith(text)):
+        return None
+    rest = box[len(text):]
+    return text if not rest or re.fullmatch(r" \[[^\[\]]*\]", rest) else None
 
 
 def address(company, name):

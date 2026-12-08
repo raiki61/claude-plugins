@@ -91,6 +91,7 @@
                 "sessions": {"type": "integer"},
                 "panes": {"type": "array", "items": {"type": "object", "required": ["pane_id"]}},
                 "talk_away": {"type": "boolean", "description": "窓（panes）は在るのに、そこに会話が居ない（PC の再起動などで attach の画面が終わった）"},
+                "dept_state": {"type": "array", "description": "部署の今の形 [種類, 値]（unstick.dept_state。--nudge も同じ形で手を引く）。種類は stalled・wait_blocks・held・away_done・away_waiting・away・idle_waiting・idle_holder・fine"},
                 "attrs": {"type": "object"},
                 "role": {"type": ["string", "null"]},
                 "seat": {"type": ["string", "null"]},

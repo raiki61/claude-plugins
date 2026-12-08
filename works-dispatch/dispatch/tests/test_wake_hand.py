@@ -583,36 +583,55 @@ class HookHand(HookBase):
             self.assertEqual(check(), wake.HOLD)   # 終わらない（"end" なら、この待ち受けの後を継ぐ者が居ない）
         self.assertEqual(w.writes[0], keys.CLEAR)
         self.assertNotIn("cleared", self.g.worktree_attrs(self.place))
-        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.CLEAR_TYPED], "s1")   # 打つ前に、打った会話を書く（own_clear）
+        # 打つ前に、打った字と会話の控えを書く（own_typed）
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.TYPED], wakenames.typed_mark("s1", keys.CLEAR))
         held = [r for r in deliver.records(self.inbox) if r["kind"] == "held"]
         self.assertIn("空になったのを見られない", held[0]["detail"])
         w.on_clear = self.emptied().on_clear   # 試し直しで空になった
         with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
             self.assertEqual(check(), ("end", None))
         self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")
-        self.assertNotIn(wakenames.CLEAR_TYPED, self.g.worktree_attrs(self.place))
+        self.assertNotIn(wakenames.TYPED, self.g.worktree_attrs(self.place))
+
+    def test_own_typed_tells_the_machines_leftover_from_a_humans_text(self):
+        # 仕様: 入力フィールドの字（box）が、控え（属性 company.typed。打った字とその時の会話の id）の字だけ（後ろに引数の候補 [..] が
+        # 付いてもよい。候補は薄字で描かれない）で、控えの会話がその会話のときだけ、機械の物と見て打った字を返す。ほかは人の打ちかけ（None）
+        compact = "/compact 次の手"
+        for box, mark, want in (
+                ("/clear", ("s1", keys.CLEAR), keys.CLEAR),
+                ("/clear [name]", ("s1", keys.CLEAR), keys.CLEAR),
+                (compact, ("s1", compact), compact),
+                ("/compact 次の 手", ("s1", "/compact 次の  手"), "/compact 次の 手"),   # 入力フィールドの読みと同じく空白を詰めて比べる
+                (keys.EXIT, ("s1", keys.EXIT), keys.EXIT),
+                ("/reload-plugins", ("s1", "/reload-plugins"), "/reload-plugins"),
+                ("/clear [name]", None, None),                 # 控えが無い（人が打った）
+                ("/clear [name]", ("s0", keys.CLEAR), None),   # 前の会話の控え
+                ("/clear 覚え書き", ("s1", keys.CLEAR), None),   # 人が後ろに打ち足した
+                ("/clear [a] 覚え書き [b]", ("s1", keys.CLEAR), None),
+                ("/clearx", ("s1", keys.CLEAR), None),
+                ("/compact", ("s1", compact), None),            # 控えの字の頭だけ
+                (keys.CLEAR, ("s1", compact), None),            # 控えと違う字
+                (keys.EXIT, ("s1", keys.CLEAR), None),
+                ("", ("s1", keys.CLEAR), None),
+                (None, ("s1", keys.CLEAR), None)):
+            attrs = {"session": "s1", **({wakenames.TYPED: wakenames.typed_mark(*mark)} if mark else {})}
+            self.assertEqual(wakenames.own_typed(box, attrs), want, (box, mark))
+        # 会話を名指せば属性の会話の代わりに比べる。読めない控えは無いのと同じ
+        self.assertEqual(wakenames.own_typed("/clear [name]", {wakenames.TYPED: wakenames.typed_mark("s2", keys.CLEAR)}, "s2"), keys.CLEAR)
+        self.assertIsNone(wakenames.own_typed(keys.CLEAR, {"session": "s1", wakenames.TYPED: "s1"}))
 
     def test_a_clear_the_watcher_typed_but_left_unsent_is_sent_and_not_held_as_typed_text(self):
-        # 2026-10-20 に my_notes の調べもので、待ち受けが打った /clear が、会話がまた動き出したターンの間に送られずに入力フィールドに残り、
-        # 次の試しからはその字（「/clear [name]」。[name] は Claude Code の引数の候補で、薄字で描かれない）を人の打ちかけと見て、
-        # 順番待ちの 5 件が 3 時間渡らなかった。打った会話の印（company.clear-typed）と字が合えば Enter で送り、打ち足さない
+        # 待ち受けが打った /clear が送られずに残っていれば、控えと字が合うときだけ Enter で送り、打ち足さない。人の字なら止まる
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "a0", "delivered": "a0",
                                               "fresh": role.FRESH, "session": "s1"}, self.g)
         self.put("a1")
-        attrs = {"session": "s1", wakenames.CLEAR_TYPED: "s1"}
-        self.assertTrue(wakenames.own_clear("/clear", attrs))
-        self.assertTrue(wakenames.own_clear("/clear [name]", attrs))
-        self.assertTrue(wakenames.own_clear("/clear [name]", {wakenames.CLEAR_TYPED: "s2"}, "s2"))
-        for box, typed_in in (("/clear [name]", None),   # 待ち受けが打った跡が無い（人が打った）
-                              ("/clear [name]", "s0"),   # 前の会話で打った物
-                              ("/clear 覚え書き", "s1"),   # 人が後ろに打ち足した
-                              ("/clear [a] 覚え書き [b]", "s1"),
-                              ("/clearx", "s1")):
-            provision.mark(self.place, self.src, {wakenames.CLEAR_TYPED: typed_in}, self.g)
+        for box, mark in (("/clear [name]", None), ("/clear [name]", "s0"), ("/clear 覚え書き", "s1"),
+                          ("/clear [a] 覚え書き [b]", "s1"), ("/clearx", "s1")):
+            provision.mark(self.place, self.src, {wakenames.TYPED: mark and wakenames.typed_mark(mark, keys.CLEAR)}, self.g)
             w = Window(self.place, box=box)
             self.assertEqual(self.checker(window=w)(), wake.HOLD, box)
             self.assertEqual(w.writes, [], box)
-        provision.mark(self.place, self.src, {wakenames.CLEAR_TYPED: "s1"}, self.g)
+        provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark("s1", keys.CLEAR)}, self.g)
         w = Window(self.place, box="/clear [name]")
         empty = self.emptied().on_clear
         w.send_keys = lambda pane, *keys: (w.writes.append(keys), keys == ("enter",) and empty())
@@ -621,7 +640,28 @@ class HookHand(HookBase):
         self.assertEqual(w.writes, [("enter",)])   # /clear を打ち足さない（打ち足すと /clear/clear になる）
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual(attrs["cleared"], "a0")
-        self.assertNotIn(wakenames.CLEAR_TYPED, attrs)
+        self.assertNotIn(wakenames.TYPED, attrs)
+
+    def test_another_command_the_machine_left_unsent_is_wiped_before_the_clear(self):
+        # 機械が打って残ったほかのコマンド（/compact・/exit など）は送り直さず、Ctrl+U で消して空になったのを見てから /clear を打つ。
+        # 消えなければ（人が打ち足したなど）打たない
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "a0", "delivered": "a0",
+                                              "fresh": role.FRESH, "session": "s1"}, self.g)
+        self.put("a1")
+        for left in ("/compact 次の手", keys.EXIT):
+            provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark("s1", left)}, self.g)
+            stays = Window(self.place, box=left)
+            self.assertEqual(self.checker(window=stays)(), wake.HOLD, left)
+            self.assertEqual(stays.writes, [("ctrl+u",)], left)
+        w = self.emptied()
+        w.box = "/compact 次の手"
+        w.send_keys = lambda pane, *k: (w.writes.append(k), setattr(w, "box", ""))
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
+            self.assertEqual(self.checker(window=w)(), ("end", None))
+        self.assertEqual(w.writes, [("ctrl+u",), keys.CLEAR])
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual(attrs["cleared"], "a0")
+        self.assertNotIn(wakenames.TYPED, attrs)
 
     def test_keepalive_is_read_from_the_shape_for_a_department_and_the_desk(self):
         os.makedirs(os.path.join(self.src, ".claude"), exist_ok=True)

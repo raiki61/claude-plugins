@@ -14,18 +14,20 @@ BOSS_KEYS = deliver.BOSS_KEYS
 BOSS_FIELDS = dict(zip(BOSS_KEYS, ("name", "session", "account", "pane", "inbox")))
 
 
-def lent_boss(given, cause_boss, desk):
-    """渡された依頼元 given（部署の属性の形。ask の鍵は除く）。given に依頼元が無いとき（合図で回したタスクで、メインブランチに入れた部署が
-    機械の上げ〔works-factory-pin〕の作業場だった --land など。--take で回し直す件に依頼元が空で残っていたときも）は、このタスクの親
-    （cause）の依頼元、それも無ければ頼む側の会社（--land を打った部署のいる会社）の窓口（desk が
-    返す。決まらなければ given のまま）。依頼元の無いまま回すと、立った部署の結果報告が受信箱を引けずに止まる（2026-10-29 のタスク cee7e1。
-    寿命の語を英単語にそろえる部署の --land の機械の上げが打った --land の CI の見張りのタスク。タスク 2c4310）。"""
+def lent_boss(given, cause_boss, desk, fallback_name=None, own_inbox=None):
+    """依頼元の返り先を決める順番を 1 か所に持つ。渡された依頼元 given（部署の属性の形。ask の鍵は除く）→ 親のタスク（cause）の依頼元
+    cause_boss → 頼む側の会社の窓口（desk が返す）→ ツールの役の名前 fallback_name（会話の外から --call したツールのタスク。
+    窓口も決まらないとき、役の名前を依頼元に残す。受信箱は、窓口の物か渡された物が空なら own_inbox）。前の物が決まれば後ろは見ない。
+    どれも決まらなければ given のまま。依頼元の無いまま回すと、立った部署の結果報告が受信箱を引けずに止まり、--done も断られる。"""
     lent = {k: v for k, v in given.items() if k != "ask"}
-    if lent.get("boss") or lent.get("boss-session"):
-        return lent
-    if cause_boss:
-        return {k: cause_boss.get(f) for k, f in BOSS_FIELDS.items()}
-    return desk() or lent
+    if not (lent.get("boss") or lent.get("boss-session")):
+        if cause_boss:
+            lent = {k: cause_boss.get(f) for k, f in BOSS_FIELDS.items()}
+        else:
+            lent = desk() or lent
+    if fallback_name and not (lent.get("boss") or lent.get("boss-session")):
+        return {**lent, "boss": fallback_name, "boss-inbox": lent.get("boss-inbox") or own_inbox}
+    return lent
 
 
 def desk_boss(company, companies, here_root, current, git):

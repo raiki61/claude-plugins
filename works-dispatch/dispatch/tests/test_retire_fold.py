@@ -11,6 +11,7 @@ from unittest import mock
 import dispatch
 import claudex_talk
 import cleans
+import deliver_target
 import says
 import endings
 import retire
@@ -96,17 +97,15 @@ class RetireFold(RetireWorld, unittest.TestCase):
         self.assertFalse(os.path.exists(self.place))
 
     def test_retire_of_a_department_another_run_already_folded_ends_quietly(self):
-        # 同じ部署を畳む回が 2 つ重なり、先の回が作業場を消した後に、後の回が順番待ちを読む（2026-10-30、guided-resolver の
-        # 「不具合のissue起こし」の裏の --retire が git_dir の None で落ちた。タスク番号 bc8c0b）
-        rows, calls = cleans._department_rows, []
+        # 部署を探した後で作業場が消えた（同じ部署を畳むほかの回が先に畳んだ）なら、いつ消えても、何も畳まず、残したともせずに、
+        # 「もう無い」と出して 0 で終える（ログの retired の行は先の回が書く）
+        find = deliver_target.find_target
 
-        def then_gone(*args):   # 止める前と止めた後の見立て（2 回）を読んだ後に、先の回が作業場を消す
-            got = rows(*args)
-            calls.append(1)
-            if len(calls) == 2:
-                self.g.remove_worktree(self.place)
+        def then_gone(*args):   # 畳む部署を見つけた直後に、先の回が作業場を消す
+            got = find(*args)
+            self.g.remove_worktree(self.place)
             return got
-        with mock.patch.object(cleans, "_department_rows", then_gone):
+        with mock.patch.object(deliver_target, "find_target", then_gone):
             rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertIn("部署 src/調べ はもう無い（作業場", out)

@@ -99,14 +99,10 @@ class Target(unittest.TestCase):
         # 部署の名前は会社の名前より先に当たる
         named = company("c", "/r/c", dept_row(name="my_notes", role="担当", path="/r/c-w"))
         self.assertEqual(deliver_target.find_target([a, notes, named], "/r/a", "my_notes")["department"]["path"], "/r/c-w")
-        twin = {**company("my_notes", "/s/my_notes", desk), "info_source": "origin"}   # 同じ会社を別の所にも clone した
-        with self.assertRaises(deliver_target.DeliverError) as e:
-            deliver_target.find_target([a, notes, twin], "/r/a", "my_notes")
-        self.assertIn("2 つ以上ある", str(e.exception))
 
     def test_a_company_name_alone_goes_to_the_desk_written_in_its_shape_and_skips_a_bare_clone(self):
         # claude-plugins の窓口は my_notes の段取りが兼ねる（会社の形の desk）。部署を立てていない別の clone（claude-plugins-work1）は
-        # 同じ名前でも会社に数えない（2026-10-17、--ask claude-plugins が「2 つ以上ある」で止まった。415c94）
+        # 同じ名前でも会社に数えない
         desk = {**dept_row(name="段取り", role="段取り", lifecycle="persistent", path="/r/n"), "head_office": True}
         notes = {**company("my_notes", "/r/n", desk), "info_source": "origin"}
         plugins = {**company("claude-plugins", "/r/cp", {**dept_row(path="/r/cp"), "head_office": True},
@@ -122,15 +118,25 @@ class Target(unittest.TestCase):
             self.assertIn("その窓口が見つからない", str(e.exception))
 
     def test_company_and_role_with_two_clones_uses_the_one_with_departments_or_stops(self):
-        # 「会社/役」は先頭の clone に頼んでいた。herdr の開いた順で、部署を立てていない clone に新しい部署が立ちえた
+        # 同じ会社の clone が複数在るとき、部署を立てていない clone は会社に数えず（herdr の開いた順で、そこに新しい部署が立たない）、
+        # 部署を持つ clone が 2 つ以上なら、どちらかを選ばずに止める。宛て方（会社の名前だけ・会社/役）も順番も結果を変えない
+        desk = {**dept_row(name="段取り", role="段取り", lifecycle="persistent", path="/r/n"), "head_office": True}
+        notes = {**company("my_notes", "/r/n", desk, dept_row(name="調べもの", role="担当", path="/r/n-w")), "info_source": "origin"}
+        twin = {**company("my_notes", "/s/my_notes", desk), "info_source": "origin"}   # 同じ会社を別の所にも clone した
+        a = {**self.a, "info_source": "repo"}
         plugins = company("claude-plugins", "/r/cp", dept_row(name="割り振り", role="担当", path="/r/cp-w"))
         bare = company("claude-plugins", "/r/cp-work1")
-        for order in ([bare, plugins], [plugins, bare]):
-            self.assertEqual(deliver_target.find_target(order, "/r/n", "claude-plugins/作業")["company"]["root"], "/r/cp")
         other = company("claude-plugins", "/r/cp2", dept_row(name="調べ", role="作業", path="/r/cp2-w"))
-        with self.assertRaises(deliver_target.DeliverError) as e:
-            deliver_target.find_target([plugins, other], "/r/n", "claude-plugins/作業")
-        self.assertIn("2 つ以上ある", str(e.exception))
+        cases = [([bare, plugins], "/r/n", "claude-plugins/作業", "/r/cp"), ([plugins, bare], "/r/n", "claude-plugins/作業", "/r/cp"),
+                 ([plugins, other], "/r/n", "claude-plugins/作業", None), ([a, notes, twin], "/r/a", "my_notes", None)]
+        for clones, here, address, root in cases:
+            with self.subTest(address=address, roots=[c["root"] for c in clones]):
+                if root is None:
+                    with self.assertRaises(deliver_target.DeliverError) as e:
+                        deliver_target.find_target(clones, here, address)
+                    self.assertIn("2 つ以上ある", str(e.exception))
+                else:
+                    self.assertEqual(deliver_target.find_target(clones, here, address)["company"]["root"], root)
 
 
 class Holders(unittest.TestCase):

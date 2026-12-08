@@ -94,7 +94,7 @@ class HookBreak(HookBase):
         self.put("a1")
         self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: False))
         self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: True), same)
-        # 作業場がブランチに居ない部署は起動し直せないので、--move を走らせない（movelaunch.unbranched）
+        # 作業場がブランチに居ない部署は起動し直せないので、--move を走らせない（provision.task_blockers）
         branch = self.g.heads[os.path.realpath(self.place)]
         self.g.heads[os.path.realpath(self.place)] = None
         self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: True))

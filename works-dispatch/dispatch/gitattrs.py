@@ -179,10 +179,9 @@ def _rerere(source, runner):
             gitcore.run_git(source, ["config", "--local", key, "true"], runner)
 
 
-# 部署の属性を書く git config が、ほかの処理の書いている間の鍵（config.worktree.lock）で断ったときに打ち直す回数と間（秒）。部署を
-# 立てた直後は、起動した会話のフック（待ち受けなど）が同じ config.worktree に書き、--task が会話の id を書くのとぶつかる。git config は
-# 鍵を待たずに「could not lock config file」で断る（2026-10-20、works-factory：PIN を作り直し後の main へ上げる。company.session が
-# 書かれず、--done も --retire も断った）
+# 部署の属性を書く git config が、ほかの処理の書いている間の鍵（config.worktree.lock）で断ったときに打ち直す回数と間（秒）。同じ
+# config.worktree には、部署の会話のフック（待ち受けなど）と dispatch の各コマンドが別々の処理から書く。git config は鍵を待たずに
+# 「could not lock config file」で断るので、属性の書き込みはどれも鍵の断りだけを打ち直す（ほかの断りは打ち直さずに GitError）
 CONFIG_LOCKED = "could not lock config file"
 
 

@@ -216,6 +216,27 @@ def prepare_task(row, repo, default_branch, h=term, g=gitx):
     return _confirm(out, made, repo, branch, notes, h, g)
 
 
+# 起動し直し（--move・待ち受けの --if-changed）が、前の会話を止める前に断る訳。--task（prepare_task）と同じ道で場所を開くので、そこが断る形を先に見る
+NO_BRANCH = "作業場のブランチが決まっていない（detached HEAD）ので移さない（--task と同じ道で起動し直せない）"
+
+
+def task_blockers(dept, places):
+    """部署を --task と同じ道（prepare_task）で起動し直せない訳の最初の 1 つ（人に見せる字）。起動し直せるなら None。前の会話を止める前に
+    呼ぶ（止めてから断られると、戻した会話の始まりの待ち受けがまた起動し直そうとし、止めて戻すのを繰り返す）。窓口（head_office）は
+    同じペインで起動し直すので、ブランチに依らず None。places は herdr の worktree の並び（元の clone 自身も入る）。読めないときは空で渡す
+    （読めないことでは止めない）。見る形は prepare_task が断る形と同じ 2 つ: ブランチが決まっていない（PR の head を見るレビューの部署など。
+    detached HEAD）・元の clone 自身がそのブランチを開いている（これは前は起動に失敗してから分かった。今は止める前に断る）。"""
+    if dept.get("head_office"):
+        return None
+    branch = dept.get("branch")
+    if not branch:
+        return NO_BRANCH
+    if source_holds(places, branch):
+        source = next(p["path"] for p in places if not p.get("linked") and p.get("branch") == branch)
+        return f"元の clone {source} がブランチ {branch} を開いている（--task と同じ道で起動し直せない）ので移さない"
+    return None
+
+
 # 部署を立てる前のディスクの空きの確かめ（タスク 96620c。2026-11-28 に部署の作業場と一時の置き場で / が埋まった）。
 # 要る空き = 残す空き（ROOM_RESERVE）+ 新しく作る worktree に書き出す量（元の clone の HEAD の木の大きさ。読めなければ ROOM_FALLBACK）。
 # 残す空きは、立てた後に部署が少しずつ足す依存・build・一時の置き場の分と、OS とほかの会話が書く分で、1 つの部署の作業場の測った

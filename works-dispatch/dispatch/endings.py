@@ -20,7 +20,6 @@ import wakenames
 import wakequeue
 import wakestate
 from nodes import deliver, land, provision, tree
-from ports import chat
 from taskcore import ledger, remind, states, todoview
 
 
@@ -117,12 +116,10 @@ def rest_here(a, ports, cwd):
 
 
 def _done_talk_id(attrs, ports):
-    """部署の会話の id。属性に無く、打った会話が部署の裏の会話とも確かめられなければ、止めた行を出して None。"""
-    # 属性に会話の id（company.session）が無ければ、打ったこの会話が部署の裏の会話（短い id が company.job と同じ）のときだけ、この会話の
-    # id で埋める（部署を立てた直後に会話のフックと書き込みがぶつかり、書かれなかった部署が在った。2026-10-20）。ほかの会話が部署の
-    # 場所で打った id を書くと、部署の会話を見失う
-    own = attrs.get("job") and chat.job_of(ports.env) == attrs["job"]
-    talk = attrs.get("session") or (chat.session_of(ports.env) if own else None)
+    """部署の会話の id。属性に無く、打った会話が部署の裏の会話とも確かめられなければ、止めた行を出して None。決め方は roster.talk_id に
+    打った会話の環境変数だけを渡す（属性の id、無ければ打った会話の短い id が属性の company.job と同じときのその会話の id）。属性は
+    --done の印と一緒に書く（finish_here）。"""
+    talk, _ = roster.talk_id({"attrs": attrs}, env=ports.env)
     if not talk:
         print("止めた: 部署の属性に会話の id（company.session）が無く、打ったこの会話が部署の裏の会話（短い id が company.job と同じ）とも"
               "確かめられないので、機械が会話を止めて畳めない。部署の会話の中から打ち直す")

@@ -10,6 +10,7 @@ import unittest
 from .worlds import FlowWorld
 import claudex_talk
 import convos
+import roster
 import wakenames
 import wakequeue
 import wakestate
@@ -43,24 +44,40 @@ class FlowFallen(FlowWorld, unittest.TestCase):
         self.assertIn(("run", self.window, "claude-a1 attach 8c4a1102"), self.ports.term.writes)
 
     def test_fallen_department_without_its_talk_id_is_attached_by_the_talk_at_its_place(self):
-        # 属性の会話の id が消えていても（前の版の --move が id を消した直後に止められた。2026-10-17 の割り振り・説明書）、会話の
-        # 一覧の、部署の場所の裏の会話で戻し、属性を書き戻す
+        # 属性に会話の id が無い落ちた部署は、会話の一覧の、部署の場所の裏の会話で戻し、戻ったら属性を書き戻す（roster.talk_id）
         self.g.unset_worktree_attr(self.place, "session")
         self.fall()
         self.main(self.src, "--ask", "調べ", "--text", "調べて")
         self.assertIn(("run", self.window, "claude-a1 attach d"), self.ports.term.writes)
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual((attrs["session"], attrs["job"]), ("s-dept", "d"))
-        old = {"kind": "background", "sessionId": "s-old", "id": "o", "cwd": self.place, "name": "調べ", "state": "done", "startedAt": 9}
-        talk = {"kind": "background", "sessionId": "s-now", "id": "n", "cwd": self.place, "name": "調べ", "state": "working", "startedAt": 1}
-        here = {"attrs": {"name": "調べ"}, "path": self.place}
-        self.assertEqual(convos.place_talk(here, {"a1": [old, talk]})[1]["id"], "n")   # 動いている物を先に
-        self.assertEqual(convos.place_talk({**here, "attrs": {"name": "調べ", "account": "a2"}}, {"a1": [talk]}), None)
-        self.assertIsNone(convos.place_talk({**here, "head_office": True}, {"a1": [talk]}))   # 本社は選ばない
         self.ports.list_sessions = lambda cdir, include_done=False: []   # 一覧にも無ければ、今までどおり立て直しを頼む
         pane, said = convos.revive({"attrs": {}, "path": self.place, "panes": []}, [], self.ports, {})
         self.assertIsNone(pane)
         self.assertIn("company.session", said)   # 戻せない訳は、無い属性の名前で言う
+
+    def test_talk_id_reads_only_the_given_evidence_in_a_fixed_order(self):
+        # 部署の会話の id は roster.talk_id だけが決める。見る順は 属性の id → 打った会話（短い id が company.job と同じときだけ）→
+        # 属性の短い id（short）→ 会話の一覧の部署の場所の裏の会話。渡さない材料は見ない。2 つ目の値は属性へ書き戻せる物
+        old = {"kind": "background", "sessionId": "s-old", "id": "o", "cwd": self.place, "name": "調べ", "state": "done", "startedAt": 9}
+        talk = {"kind": "background", "sessionId": "s-now", "id": "n", "cwd": self.place, "name": "調べ", "state": "working", "startedAt": 1}
+        listed = {"a1": [old, talk]}
+        own = {"CLAUDE_CODE_SESSION_ID": "s-own", "CLAUDE_JOB_DIR": "/c/jobs/j"}
+        other = {"CLAUDE_CODE_SESSION_ID": "s-other", "CLAUDE_JOB_DIR": "/c/jobs/x"}
+        here = {"path": self.place}
+        table = (({"session": "s-a", "job": "j"}, dict(env=own, sessions=listed, short=True), ("s-a", {})),
+                 ({"job": "j"}, dict(env=own, sessions=listed, short=True), ("s-own", {"session": "s-own"})),
+                 ({"job": "j"}, dict(env=other, sessions=listed, short=True), ("j", {})),   # ほかの会話の id は使わない
+                 ({"job": "j"}, dict(env=other), (None, {})),
+                 ({"job": "j", "name": "調べ"}, dict(env=other, sessions=listed),   # 動いている物を先に
+                  ("s-now", {"session": "s-now", "job": "n", "account": "a1"})),
+                 ({"name": "調べ"}, dict(env=own, short=True), (None, {})),   # 一覧を渡さなければ場所では引かない
+                 ({"name": "調べ", "account": "a2"}, dict(sessions=listed), (None, {})),   # 属性のアカウントの一覧だけを見る
+                 ({}, {}, (None, {})))
+        for attrs, given, want in table:
+            with self.subTest(attrs=attrs, given=sorted(given)):
+                self.assertEqual(roster.talk_id({**here, "attrs": attrs}, **given), want)
+        self.assertEqual(roster.talk_id({**here, "attrs": {}, "head_office": True}, sessions=listed), (None, {}))   # 本社は場所で選ばない
 
     @unittest.skipIf(os.name == "nt", "Windows では前に居るプロセスを見る口が当てにならないので見ず、画面の exited の行で見分ける"
                                       "（test_exited_line_on_the_screen_counts_as_fallen）")
@@ -161,7 +178,8 @@ class FlowFallen(FlowWorld, unittest.TestCase):
             return dept, out
         dept, out = tree()
         self.assertFalse(dept["talk_away"])
-        self.assertNotIn(treelines.away_note(dept), out)
+        self.assertEqual(treelines.away_note(dept), "")   # 会話が居れば何も添えない
+        self.assertNotIn("・会話が居ない", out)
         self.fall()
         dept, out = tree()
         self.assertTrue(dept["talk_away"])
@@ -249,7 +267,7 @@ class FlowFallen(FlowWorld, unittest.TestCase):
             return dept, out
         # 順番待ちが空: 回答待ちのタスクは急かさない。--tree は --nudge を勧めず、--nudge は戻さずログに何も置かない
         dept, out = tree()
-        self.assertFalse(dept.get("wait_blocks"))
+        self.assertEqual(dept["dept_state"][0], "away_waiting")   # 止まっていない（wait_blocks でない）
         self.assertIn(f"タスク番号 {held}", treelines.away_note(dept))
         self.assertNotIn("--nudge", treelines.away_note(dept))
         rc, out = self.main(self.src, "--nudge", "調べ")
@@ -261,9 +279,10 @@ class FlowFallen(FlowWorld, unittest.TestCase):
         place_dir = self.g.git_dir(self.place)
         wakequeue.enqueue(self.inbox, place_dir, {"id": "q1", "line": "タスクです（タスク番号 q1）", "marks": {"ask": "q1", "boss": "desk"}})
         dept, out = tree()
-        self.assertTrue(dept["wait_blocks"])
-        self.assertIn(treelines.WAIT_BLOCKS.format(*dept["wait_blocks"]), out)
-        self.assertIn(held, treelines.WAIT_BLOCKS.format(*dept["wait_blocks"]))
+        kind, x = dept["dept_state"]
+        self.assertEqual(kind, "wait_blocks")
+        self.assertIn(treelines.WAIT_BLOCKS.format(*x["blocks"]), out)
+        self.assertIn(held, treelines.WAIT_BLOCKS.format(*x["blocks"]))
         self.assertIn("--nudge 調べ", treelines.away_note(dept))
         rc, out = self.main(self.src, "--nudge", "調べ", "--dry-run")
         self.assertEqual(rc, 0, out)
