@@ -24,7 +24,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   ▼
 処理の部品（scripts/lib/。/catchup の役目ごと。読む先は attention/tach.toml の depends_on）
   catchup_page（ページの材料）→ catchup_text・catchup_local・catchup_threads・catchup_since・catchup_map・
-                                catchup_body・catchup_judge・catchup_fetch・catchup_html・localgit
+                                catchup_body・catchup_judge・catchup_fetch・catchup_html・localgit・pagefile
   catchup_text（文字の報告）→ catchup_threads・catchup_since・catchup_body・catchup_judge
   catchup_local（PR でない対象）→ catchup_map・catchup_body・changemap・changeframe・filelang・localgit
   catchup_threads（指摘と CI）→ catchup_since・catchup_judge・catchup_fetch・changeframe・filelang・gitdiff
@@ -151,7 +151,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - `reflect_github.py`: 会話の作業フォルダのリポジトリ（worktree をまとめる）・commit・gh のアカウントごとの動きと検索の補い。git と gh はここの `run`（`extcmd` の上）を通す。
 - `reflect_assets.py`: /insights の控え（会話の要約と報告）と持ち物（入れたプラグインのコマンドとスキルの説明・指示のファイル）。
 - `reflect_privacy.py`: 非公開のリポジトリの名前と番号を集める所と、AI の書いたフィールドへの漏れを見る所。
-- `reflect_ledger.py`: 台帳の読み書き・`--decide`・提案の並べ方と台帳への足し。台帳の形の版 `SCHEMA` は材料の版（`reflect.SCHEMA`）と同じ値で、別に持つ。
+- `reflect_ledger.py`: 台帳の読み書き・`--decide`・提案の並べ方と台帳への足し。台帳の形の版 `SCHEMA` は、材料の形の版（`reflect.SCHEMA`）と別の物として持つ（台帳と材料は別々に形が変わる。今はどちらも 1）。
 - `reflect_fields.py`: AI が書くフィールドの検査。提案 1 件と気づき 1 件の検査を `_proposal`・`_insight` に分けた。
 - `reflect.py`: 入口・材料を 1 つにまとめる `collect`（数の行は `_counts`）・ページと台帳と日記を書く `render`。
 

@@ -10,7 +10,7 @@ import pathlib
 
 import atomic  # 書きかけを残さない書き方。/catchup と共用
 
-SCHEMA = 1  # 台帳の形の版（材料の形の版 reflect.SCHEMA と同じ値）
+SCHEMA = 1  # 台帳の形の版（材料の形の版 reflect.SCHEMA とは別に変わる）
 STATUSES = ("open", "adopted", "dismissed", "held")
 
 
