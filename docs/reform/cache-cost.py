@@ -2,7 +2,7 @@
 """claude-plugins の部署の会話の、キャッシュの書き込みと読みの量を、期間を区切って数える（業務改革の測り。頼み b5b5c1）。
 
 会社の形の keepalive と promptCacheTtl を替えた前後の費用を比べるために置いた。数えるのは、代表の clone の受付箱の台帳
-（.git/company/inbox/log.jsonl）で、部署の作業場（place が ~/.herdr/worktrees/claude-plugins/ の下）に付いた会話（行の
+（.git/company/inbox/log.jsonl。今と前の場所の在る方を measure.ledger_rows で読む）で、部署の作業場（place が ~/.herdr/worktrees/claude-plugins/ の下）に付いた会話（行の
 session）の記録のうち、期間の中の要求だけ。1 つの要求は記録に何行も出て同じ usage を繰り返すので、requestId で 1 回に数える。
 
 出す物:
@@ -20,15 +20,12 @@ session）の記録のうち、期間の中の要求だけ。1 つの要求は�
 """
 import collections
 import datetime
-import glob
-import json
-import os
 import sys
 
 import measure
 
-LOG = os.path.expanduser("~/src/claude-plugins/.git/company/inbox/log.jsonl")
-PLACE = os.path.expanduser("~/.herdr/worktrees/claude-plugins/")
+oh = measure.overhead()
+PLACE = oh.PLACES["claude-plugins"][0]  # 部署の作業場の下だけ（代表の clone の会話は数えない）
 # compact の問いと compact の行。その後の要求は要約から文脈を書き直すので、切れの書き直しに数えない（頼み 3ca5fe で外した）
 COMPACT_ROWS = ("asked", "answered", "compacted", "compact-failed")
 WEIGHT = {"w5": 1.25, "w1": 2.0, "r": 0.05}
@@ -42,11 +39,7 @@ def requests(paths, start, end):
     """会話の記録（アカウントごとに写しが在りうる）から、期間の中の要求を requestId ごとに 1 回、時刻の順で返す。"""
     seen = {}
     for path in paths:
-        for line in open(path, encoding="utf-8", errors="replace"):
-            try:
-                d = json.loads(line)
-            except ValueError:
-                continue
+        for d in oh.read_jsonl(path):
             u = (d.get("message") or {}).get("usage") if d.get("type") == "assistant" else None
             if not u:
                 continue
@@ -55,14 +48,6 @@ def requests(paths, start, end):
             if start <= at < end:
                 seen.setdefault(key, (at, u))
     return sorted(seen.values(), key=lambda x: x[0])
-
-
-def log_paths():
-    """会話の記録の置き場を、会話の id（ファイルの名前）ごとに集める（アカウントごとに写しが在りうる）。"""
-    paths = {}
-    for p in glob.glob(os.path.expanduser("~/.claude*/projects/*/*.jsonl")):
-        paths.setdefault(os.path.basename(p)[:-6], []).append(p)
-    return paths
 
 
 def keepalives(rows, start, end):
@@ -123,10 +108,10 @@ def report(n_sessions, tot, keep):
 def main(argv):
     measure.utf8_output()
     start, end = stamp(argv[1]), stamp(argv[2])
-    rows = [json.loads(line) for line in open(LOG, encoding="utf-8") if line.strip()]
+    rows = list(measure.ledger_rows("claude-plugins"))
     sessions = {r["session"] for r in rows
                 if isinstance(r.get("session"), str) and str(r.get("place", "")).startswith(PLACE)}
-    paths = log_paths()
+    paths = oh.transcripts()
     waits, cold_waits, keep = keepalives(rows, start, end)
     tot = collections.Counter()
     for sid in sessions:

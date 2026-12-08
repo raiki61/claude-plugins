@@ -21,6 +21,8 @@ import re
 
 import measure
 
+oh = measure.overhead()
+
 CALL = re.compile(r"python[0-9.]*\s+\S*dispatch\.py(\s|$)|\$\{?D\}?\s+--|dispatch\.py\s+--")
 HELP = re.compile(r"\s(--help|-h)(\s|$)")
 ERROR = "dispatch.py: error:"
@@ -44,19 +46,14 @@ def opens_skill(name, inp):
 
 def records(path):
     """会話の記録の、時刻の在る行の中身の塊を、(時刻, 塊) で順に返す。"""
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                continue
-            content = (rec.get("message") or {}).get("content")
-            if not isinstance(content, list) or "timestamp" not in rec:
-                continue
-            at = parse_time(rec["timestamp"])
-            for c in content:
-                if isinstance(c, dict):
-                    yield at, c
+    for rec in oh.read_jsonl(path):  # 壊れたバイトの行は json で読めずに飛ばす
+        content = (rec.get("message") or {}).get("content")
+        if not isinstance(content, list) or "timestamp" not in rec:
+            continue
+        at = parse_time(rec["timestamp"])
+        for c in content:
+            if isinstance(c, dict):
+                yield at, c
 
 
 def dispatch_command(c):

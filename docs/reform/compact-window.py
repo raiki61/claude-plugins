@@ -43,21 +43,10 @@ oh = measure.overhead()
 ROLES = ("担当", "作業")
 
 
-def rows():
-    for path in oh.LOGS["claude-plugins"]:
-        if not os.path.isfile(path):
-            continue
-        for line in open(path, encoding="utf-8", errors="replace"):  # 壊れたバイトの行は json で読めずに飛ばす
-            try:
-                yield json.loads(line)
-            except ValueError:
-                continue
-
-
 def asks():
     """[(タスク番号, 役, 会話, 始まり, 終わり)]。終わりは最初の通った結果報告の時刻。"""
     sent, role, done = {}, {}, {}
-    for r in rows():
+    for r in measure.ledger_rows("claude-plugins"):
         if r.get("kind") == "ask" and r.get("status") != "failed" and isinstance(r.get("id"), str):
             sent.setdefault(r["id"], r.get("at"))
             role.setdefault(r["id"], (r.get("to") or {}).get("role"))

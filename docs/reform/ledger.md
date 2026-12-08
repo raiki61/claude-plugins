@@ -1212,6 +1212,14 @@ done
 
 - 2026-12-08（基準）: 上の「2026-12-08 の基準」
 
+## タスク a3dd60（2026-12-08、測りのスクリプトのうち実データで落ちる 2 本を直す。窓口から）
+
+タスク f5f74c の結果報告（20261208-032456-e3fff2）で、直す前から実データで落ちると分かった 2 本。どちらも台帳のこの上の項が測り直しの手順に名指ししている（cache-cost.py はタスク b5b5c1、dispatch-calls.py はタスク 0903d3）ので、消さずに直した。
+
+- 原因: 台帳（受信箱の log.jsonl）と会話の記録の読み方を、スクリプトごとに自前で持っていた。cache-cost.py は代表の clone の前の場所（`~/src/claude-plugins`）を決め打ちし、dispatch-calls.py は壊れたバイトを許さずに開いていた。
+- 直し: 台帳を読む口 `measure.ledger_rows(<会社>)` を docs/reform/measure.py に足し、場所（今と前の clone の在る方）と壊れたバイトの扱い（json で読めない行は飛ばす）を dispatch-overhead.py の LOGS・read_jsonl に揃えた。cache-cost.py・compact-window.py は台帳をこの口で読み、cache-cost.py と dispatch-calls.py は会話の記録を read_jsonl（と transcripts）で読む。
+- 確かめ: 3 本とも実データで最後まで走った（cache-cost.py は 2026-12-07 の 1 日で会話 198・要求 747 回、dispatch-calls.py は 2026-12-01 からで dispatch.py を打った会話 289）。
+
 ## ルートの CLAUDE.md の経緯
 
 ルートの CLAUDE.md の決まりの末の「経緯 N」が、このセクションの項 N を指す。決まりの本文は CLAUDE.md を正とし、ここには、なぜその決まりになったか（持ち主の言葉・日付・タスク番号・起きた事）だけを置く。タスク 6fcf72（2026-12-06）で CLAUDE.md から移した。
