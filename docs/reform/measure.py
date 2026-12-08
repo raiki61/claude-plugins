@@ -27,6 +27,17 @@ def overhead():
     return module
 
 
+def ledger_rows(company):
+    """会社（claude-plugins・my_notes）の受信箱の台帳の行を、代表の clone の今と前の場所の在る方から全部読む。
+
+    台帳の場所と壊れたバイトの行の扱い（json で読めずに飛ばす）は dispatch-overhead.py の LOGS と read_jsonl に揃える。
+    """
+    oh = overhead()
+    for path in oh.LOGS[company]:
+        if os.path.isfile(path):
+            yield from oh.read_jsonl(path)
+
+
 def local_time(text):
     """2026-10-20 や 2026-10-20T12:00 の形の時刻を、今の手元の時刻帯の時刻にする。"""
     return datetime.datetime.fromisoformat(text).replace(tzinfo=datetime.datetime.now().astimezone().tzinfo)
