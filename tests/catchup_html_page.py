@@ -279,8 +279,7 @@ class FieldsTest(unittest.TestCase):
         self.assertEqual(pick([{"id": "上下に積む", "zoom": 0.7, "cost": 514, "over": 72},
                                {"id": "左右に並べる", "zoom": 0.7, "cost": 257, "over": 678}]), "上下に積む")
         self.assertEqual(pick([{"id": "高い", "zoom": 0.7, "cost": 500, "over": 30}, {"id": "低い", "zoom": 0.7, "cost": 300, "over": 30}]), "低い")
-        # 図を描く関数がこの選び方を使う（配線）
-        self.assertIn("CALC.pickLayout(cands)", page_js.body(ch.TEMPLATE, "graphFigure"))
+        # 図を描く関数がこの選び方を使うかは、下の test_graph_fits_the_frame_or_scrolls_the_least_at_any_width が見る（配線）
 
     @unittest.skipUnless(page_js.NODE, "node が無い")
     def test_graph_fits_the_frame_or_scrolls_the_least_at_any_width(self):
