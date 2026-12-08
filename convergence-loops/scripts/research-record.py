@@ -304,7 +304,7 @@ def validate(rec, path):
 
     if not ("question" in gaps and rec["question"] == ""):
         require_str(rec, "question", path)
-    check_thickness(rec, path, "/".join(THICKNESS))
+    check_thickness(rec, path, LABELS)
     _check_constraints(rec, path, gaps)
     ids, load_bearing_count = _check_claims(rec, path, gaps)
     _check_corrections(rec, path)
