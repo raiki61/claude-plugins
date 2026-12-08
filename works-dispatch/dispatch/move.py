@@ -58,7 +58,7 @@ move_early_reset_hours（既定 1 時間）より先まで戻らないとき。�
 NOT_NOW（75）で終わり、待ち受けは今の値を残さずに次の区切りで試し直す。入力フィールドの薄字（Claude Code の次の文の候補）は打ちかけと
 数えない（claudex.typed）。
 
-作業場がブランチに居ない部署（detached HEAD）は、どの口でも移さない（--task がブランチの無い作業場に会話を立てられない。_unbranched）。
+作業場がブランチに居ない部署（detached HEAD）は、どの口でも移さない（--task がブランチの無い作業場に会話を立てられない。movelaunch.unbranched）。
 前の会話を止める前に断り、--if-limited は移さずに待つ。区切りで早めに移そうとして起動できなかったアカウントは、属性 company.move-kept に
 足していき（1 つだけ覚えると、2 つの先を交互に選び直す）、起動し直すまで早めに移す先に選ばない。
 部品は 3 つに分けた。待って見直す所（movehold）・起動し直す所（movelaunch）・--if-changed の判断（moverestart）。ここには --move の入口と、
@@ -104,7 +104,6 @@ def move(a, ports, cwd, task):
             return got
         token, held = got["token"], got.get("held") or held
         ports.sleep(max(got["until"] - ports.now(), 0))
-
 
 
 def _once(a, ports, cwd, task, token):
@@ -206,7 +205,7 @@ class _Once:
                 # 待った後も今のアカウントが使える: 同じ会話に続きの知らせを渡す（会話の記憶を残す）
                 return movehold.go_on(self.ports, self.accounts_, self.sessions_, self.company, self.dept, self.mine, self.notes, token)
             return movehold.hold(self.ports, self.company, self.dept, self.ranked, self.mine, self.notes,
-                         f"アカウント {old} の使用率は上限 {self.cfg.limit_percent}% に達していない（一時の混み合いと見る）ので移さない", token)
+                                 f"アカウント {old} の使用率は上限 {self.cfg.limit_percent}% に達していない（一時の混み合いと見る）ので移さない", token)
         if a.if_limited and passing:
             print("\n".join(self.notes + [f"移さない: アカウント {old} の使用率は上限 {self.cfg.limit_percent}% に達していない（一時の混み合いと見る）。"
                                           f"{movehold.WAIT // 60} 分待って、同じ会話に続きの知らせを渡す"]))
@@ -294,7 +293,7 @@ class _Once:
         watch = f"{os.getpid()}-{int(ports.now())}" if a.if_limited and not self.head else None
         try:
             rc = movelaunch.relaunch(a, ports, self.task, self.cfg, company, dept, chosen, self.why, self.head, self.settings, self.notes, self.cwd,
-                           hold=watch)
+                                     hold=watch)
         except Exception as e:   # noqa: BLE001
             if not a.if_limited:
                 raise

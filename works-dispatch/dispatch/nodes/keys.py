@@ -2,7 +2,7 @@
 
 前は依頼と結果報告のノード（nodes/deliver.py）に在ったが、deliver はタスクと結果報告の中身を決めるだけで窓に打たない（ログの知らせとして
 待ち受けが渡す）。打つ側の部品だけを分けた（タスク a1e13d）。呼ぶのは待ち受けの wake_window.py（/clear・/compact）と、--move の
-move.py（/exit と、残った /clear を消す Ctrl+U）。どれも herdr の口（h。ports.term）を引数で受けて書く口を呼ぶ。
+movelaunch.py（/exit と、残った /clear を消す Ctrl+U）。どれも herdr の口（h。ports.term）を引数で受けて書く口を呼ぶ。
 """
 
 import contextlib

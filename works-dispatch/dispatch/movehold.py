@@ -70,7 +70,6 @@ def gone(held, token, ports):
     return 0
 
 
-
 def pane_of(dept, ports):
     """止まった会話の居るペイン。窓口は属性の会話の居るペイン、部署は会話の居る窓（convos.live_window）。無ければ None。"""
     if dept.get("head_office"):
