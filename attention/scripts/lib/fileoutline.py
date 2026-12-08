@@ -19,38 +19,46 @@ def file_head(path, lines, cap=HEAD_LINES):
     i = 1 if lines and lines[0].startswith("#!") else 0
     while i < len(lines) and not lines[i].strip():
         i += 1
-    out = []
     if path.endswith(".py"):
-        # coding 行や著作権のコメントが docstring の前にあることがある。# 塊を先に取り、
-        # その直後に docstring があれば続けて取る
-        j = i
-        while j < len(lines) and lines[j].startswith("#"):
-            out.append(lines[j])
-            j += 1
-        while j < len(lines) and not lines[j].strip():
-            j += 1
-        m = re.match(r"\s*[rRuUbB]{0,2}(\"\"\"|''')", lines[j]) if j < len(lines) else None
-        if m:
-            q = m.group(1)
-            out.append(lines[j])
-            closed = lines[j].count(q) >= 2
-            k = j + 1
-            while not closed and k < len(lines) and len(out) < cap:
-                out.append(lines[k])
-                closed = q in lines[k]
-                k += 1
-            if not closed:
-                return out[:cap], True
-        return out[:cap], len(out) > cap
+        return _py_head(lines, i, cap)
     # コメント塊は name:（workflow）や shebang の後ろに置かれることが多い。先頭 6 行以内に
     # 現れる最初の塊を取り、コードで止める
     while i < len(lines) and i < 6 and not lines[i].startswith(("#", "//")):
         i += 1
+    out = []
     for ln in lines[i:]:
         if not ln.startswith(("#", "//")):
             break
         out.append(ln)
     return out[:cap], len(out) > cap
+
+
+def _py_head(lines, i, cap):
+    """Python の先頭。coding 行や著作権のコメントが docstring の前にあることがあるので、# 塊を先に取り、
+    その直後に docstring があれば続けて取る。"""
+    out = []
+    j = i
+    while j < len(lines) and lines[j].startswith("#"):
+        out.append(lines[j])
+        j += 1
+    while j < len(lines) and not lines[j].strip():
+        j += 1
+    m = re.match(r"\s*[rRuUbB]{0,2}(\"\"\"|''')", lines[j]) if j < len(lines) else None
+    if m and not _take_docstring(lines, j, m.group(1), out, cap):
+        return out[:cap], True
+    return out[:cap], len(out) > cap
+
+
+def _take_docstring(lines, j, q, out, cap):
+    """j 行目から始まる docstring（引用符 q）を out に足す。閉じるところまで取れたか（cap で切れたら偽）を返す。"""
+    out.append(lines[j])
+    closed = lines[j].count(q) >= 2
+    k = j + 1
+    while not closed and k < len(lines) and len(out) < cap:
+        out.append(lines[k])
+        closed = q in lines[k]
+        k += 1
+    return closed
 
 
 OUTLINE_PATTERNS = {

@@ -180,16 +180,40 @@ def resolve_target(token, repo_opt):
         return m.group(1), m.group(2), int(m.group(3)), None
     local = None
     if token == "this":
-        url = current_pr_url()
-        m = URL_RE.match(url)
-        if m:
-            return m.group(1), m.group(2), int(m.group(3)), "pr"
-        branch = localgit.current_branch() or ""
-        num = branch_number(branch)
-        if num is None:
-            return None, None, None, "none"
-        token, local = str(num), "branch"
+        done, token = _resolve_this()
+        if done:
+            return done
+        local = "branch"
     digits = token.lstrip("#").isdigit()
+    found = _resolve_local(token, digits)
+    if found:
+        return found
+    if not digits:
+        sys.exit(f"番号か PR / issue の URL、ローカルの commit を渡す（受け取った値: {token}。"
+                 "引数なしか this なら今のブランチ、番号でない語は会話の話題として"
+                 " what-am-i-doing.py --topic で追う）")
+    slug = repo_opt or gh("repo", "view", "--json", "nameWithOwner",
+                          "-q", ".nameWithOwner").strip()
+    if "/" not in slug:
+        sys.exit("リポジトリを特定できない（-R owner/repo を渡すか、リポジトリ内で実行する）")
+    owner, name = slug.split("/", 1)
+    return owner, name, int(token.lstrip("#")), local
+
+
+def _resolve_this():
+    """token が this のとき、(確定した 4 つ組か None, 番号として続ける token) を返す。今のブランチの PR があれば
+    確定、なければブランチ名の番号を token にして続け、番号もなければ関係 none で確定する。"""
+    m = URL_RE.match(current_pr_url())
+    if m:
+        return (m.group(1), m.group(2), int(m.group(3)), "pr"), None
+    num = branch_number(localgit.current_branch() or "")
+    if num is None:
+        return (None, None, None, "none"), None
+    return None, str(num)
+
+
+def _resolve_local(token, digits):
+    """token がローカルの範囲・ブランチ名・commit に当たれば (None, None, 値, 種類)、当たらなければ None。"""
     if ".." in token:
         # ブランチの名前に .. は使えない（git の禁則）ので、範囲としてだけ読む
         rng = resolve_range(token)
@@ -204,16 +228,7 @@ def resolve_target(token, repo_opt):
         oid = localgit.commit_oid(token)
         if oid:
             return None, None, oid, "commit"
-    if not digits:
-        sys.exit(f"番号か PR / issue の URL、ローカルの commit を渡す（受け取った値: {token}。"
-                 "引数なしか this なら今のブランチ、番号でない語は会話の話題として"
-                 " what-am-i-doing.py --topic で追う）")
-    slug = repo_opt or gh("repo", "view", "--json", "nameWithOwner",
-                          "-q", ".nameWithOwner").strip()
-    if "/" not in slug:
-        sys.exit("リポジトリを特定できない（-R owner/repo を渡すか、リポジトリ内で実行する）")
-    owner, name = slug.split("/", 1)
-    return owner, name, int(token.lstrip("#")), local
+    return None
 
 
 def fetch(owner, name, num):

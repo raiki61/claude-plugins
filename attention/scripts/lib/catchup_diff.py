@@ -23,49 +23,69 @@ def file_lines(text):
     return lines
 
 
+def _new_file(raw):
+    """`diff --git` の行から file の入れ物を作る。"""
+    # path の読み方（引用形・a/ b/ の外し方・' b/' を含む path）は gitdiff と 1 つにしてある
+    old, new = gitdiff.head_paths(raw) or ("", raw[len("diff --git "):])
+    return {"path": new, "old": old, "add": 0, "del": 0, "hunks": [], "head": [raw]}
+
+
+def _head_line(f, raw):
+    """最初の hunk の前の行（index・---・+++ など）を head に足し、path と old を拾う。"""
+    f["head"].append(raw)
+    side = gitdiff.side_path(raw) if raw.startswith(("+++ ", "--- ")) else None
+    if raw.startswith("+++ ") and side:
+        f["path"] = side
+    elif raw.startswith("--- ") and side and not f["old"]:
+        f["old"] = side
+
+
+def _new_hunk(raw):
+    """`@@` の行から hunk の入れ物を作る。読めない行は None。"""
+    m = HUNK.match(raw)
+    if not m:
+        return None
+    return {"o": int(m.group(1)), "n": int(m.group(3)), "ctx": m.group(5).strip(), "rows": []}
+
+
+def _body_row(f, h, raw, o, n):
+    """hunk の本文 1 行を rows に足し、f の add・del を数えて、次の (前の行番号, 今の行番号) を返す。"""
+    mark, body = raw[:1] or " ", raw[1:]
+    if mark == "+":
+        h["rows"].append(("+", None, n, body))
+        f["add"] += 1
+        return o, n + 1
+    if mark == "-":
+        h["rows"].append(("-", o, None, body))
+        f["del"] += 1
+        return o + 1, n
+    h["rows"].append((" ", o, n, body))
+    return o + 1, n + 1
+
+
 def parse_diff(text):
     """unified diff を file ごと・hunk ごとに分ける。各行は (印, 前の行番号, 今の行番号, 中身)。"""
     files, f, h = [], None, None
     o = n = 0
     for raw in file_lines(text):
         if raw.startswith("diff --git "):
-            # path の読み方（引用形・a/ b/ の外し方・' b/' を含む path）は gitdiff と 1 つにしてある
-            old, new = gitdiff.head_paths(raw) or ("", raw[len("diff --git "):])
-            f = {"path": new, "old": old, "add": 0, "del": 0, "hunks": [], "head": [raw]}
+            f, h = _new_file(raw), None
             files.append(f)
-            h = None
         elif f is None:
             continue
         elif h is None and not raw.startswith("@@"):
-            f["head"].append(raw)
-            side = gitdiff.side_path(raw) if raw.startswith(("+++ ", "--- ")) else None
-            if raw.startswith("+++ ") and side:
-                f["path"] = side
-            elif raw.startswith("--- ") and side and not f["old"]:
-                f["old"] = side
+            _head_line(f, raw)
         elif raw.startswith("@@"):
-            m = HUNK.match(raw)
-            if not m:
+            new_h = _new_hunk(raw)
+            if new_h is None:
                 continue
-            h = {"o": int(m.group(1)), "n": int(m.group(3)), "ctx": m.group(5).strip(), "rows": []}
+            h = new_h
             f["hunks"].append(h)
             o, n = h["o"], h["n"]
         elif raw.startswith(("\\", "diff ", "index ")):
             continue
         else:
-            mark, body = raw[:1] or " ", raw[1:]
-            if mark == "+":
-                h["rows"].append(("+", None, n, body))
-                n += 1
-                f["add"] += 1
-            elif mark == "-":
-                h["rows"].append(("-", o, None, body))
-                o += 1
-                f["del"] += 1
-            else:
-                h["rows"].append((" ", o, n, body))
-                o += 1
-                n += 1
+            o, n = _body_row(f, h, raw, o, n)
     return files
 
 

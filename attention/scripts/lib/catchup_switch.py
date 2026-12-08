@@ -257,14 +257,9 @@ def switch_branch(owner, name, num, node, cwd=None):
     if not top:
         return stay(["ブランチ: 切り替えない"])
     url = gitremote.origin_url(top)
-    fork = catchup_fetch.fork_of(node, owner, name) if is_pr else None
-    # 三角 workflow（origin が自分の fork で、PR の head がその fork）ならローカルは head の側。名前一致でよく、
-    # ローカルになければ同じリポジトリの PR と同じく origin の refs/heads/<head> から作る
-    on_fork = bool(fork) and fork != catchup_fetch.GONE and gitremote.origin_is(url, *fork.split("/", 1))
-    if not on_fork and not gitremote.origin_is(url, owner, name):
-        return stay([f"ブランチ: ローカルの origin が {owner}/{name} でない（{url or 'origin がない'}）ので切り替えない"])
-    if on_fork:
-        fork = None
+    fork, refusal = _origin_side(node, owner, name, url, is_pr)
+    if refusal:
+        return stay([refusal])
     if branches is None:
         return stay(["ブランチ: ローカルのブランチ一覧が読めないので切り替えない"])
     who = "" if not fork else (catchup_fetch.GONE if fork == catchup_fetch.GONE else f"fork {fork}")
@@ -273,12 +268,9 @@ def switch_branch(owner, name, num, node, cwd=None):
         return stay([why])
     label = f"ブランチ {target}: "
     if fork and not fresh:
-        has = contains_head(target, catchup_fetch.head_oid(node), top)
-        if not has:
-            why = ("とは照合できない（PR の head の commit をローカルに持っていない）" if has is None
-                   else "は PR の head の commit を含まない（別物か、head より古い）")
-            return stay([label + f"{who} のブランチ。ローカルの {target} {why}ので切り替えない。"
-                         f"gh pr checkout {num} で取り直せる"])
+        refusal = _stale_fork_branch(target, num, node, top, who, label)
+        if refusal:
+            return stay([refusal])
     if cur == target:
         return [label + "既にチェックアウトしている"], target
     # 片付けた後の一手。origin から作るブランチはまだないので git switch では取れない
@@ -288,6 +280,28 @@ def switch_branch(owner, name, num, node, cwd=None):
         return stay([label + block])
     lines, moved = _switch(top, cur, url, num, node, fork, who, target, fresh, untracked)
     return (lines, target) if moved else stay(lines)
+
+
+def _origin_side(node, owner, name, url, is_pr):
+    """origin がどちらのリポジトリかを見る。戻り値は (PR の head が別の fork ならその名前 or None, 切り替えない訳の行 or None)。"""
+    fork = catchup_fetch.fork_of(node, owner, name) if is_pr else None
+    # 三角 workflow（origin が自分の fork で、PR の head がその fork）ならローカルは head の側。名前一致でよく、
+    # ローカルになければ同じリポジトリの PR と同じく origin の refs/heads/<head> から作る
+    on_fork = bool(fork) and fork != catchup_fetch.GONE and gitremote.origin_is(url, *fork.split("/", 1))
+    if not on_fork and not gitremote.origin_is(url, owner, name):
+        return fork, f"ブランチ: ローカルの origin が {owner}/{name} でない（{url or 'origin がない'}）ので切り替えない"
+    return (None if on_fork else fork), None
+
+
+def _stale_fork_branch(target, num, node, top, who, label):
+    """fork の PR で、既にあるローカルの target が PR の head を含まなければ、切り替えない訳の行。含めば None。"""
+    has = contains_head(target, catchup_fetch.head_oid(node), top)
+    if has:
+        return None
+    why = ("とは照合できない（PR の head の commit をローカルに持っていない）" if has is None
+           else "は PR の head の commit を含まない（別物か、head より古い）")
+    return (label + f"{who} のブランチ。ローカルの {target} {why}ので切り替えない。"
+            f"gh pr checkout {num} で取り直せる")
 
 
 def _target_branch(node, num, branches, fork, who, is_pr):
