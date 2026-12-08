@@ -19,8 +19,6 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 # ---- API（/api/v1/。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3） ----
 
-# ---- API（/api/v1/。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3） ----
-
 API = "/api/v1/"
 BODY_MAX = 64 * 1024   # POST の本文の上限（超えれば 413）
 SLOW_AFTER = 5         # 同じ相手からの認証の外れがこの数を超えたら、応答を遅らせる

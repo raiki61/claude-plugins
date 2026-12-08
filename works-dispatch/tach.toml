@@ -430,8 +430,8 @@ path = "limit_hook"
 depends_on = ["config", "gitx", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.tree", "nodes.wake",
     "placeattrs"]
 
-# role_hook は段 5 に居たが、持ち主の開いた問いを読む owner_open（タスク ff033d）が段 6 の board を読むので段 7 へ上げた。
-# 長さの目安で、会社の形から役の値を読む roleshape・会話の席の取り合いの roleseat・開いた問いの文の roleopen へ分けた（タスク a1e13d）。
+# role_hook は段 5 に居たが、持ち主の開いた問いを読む owner_open（タスク ff033d）が段 6 の board（今は boardview）を読むので段 7 へ上げた。
+# owner_open は今は roleopen に在り、boardview を読むのは roleopen。長さの目安で、会社の形から役の値を読む roleshape・会話の席の取り合いの roleseat・開いた問いの文の roleopen へ分けた（タスク a1e13d）。
 [[modules]]
 path = "roleshape"
 depends_on = ["config", "filex", "gitx", "nodes.provision", "nodes.role", "nodes.tree", "ports", "rolelaunch", "roleload"]

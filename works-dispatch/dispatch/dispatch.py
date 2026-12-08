@@ -342,7 +342,7 @@ def _parser():
                     "対話の端末からだけ作れる）")
     ap.add_argument("--mcp", action="store_true", help=f"MCP の stdio のサーバーとして動く（{chat.NAME}・Codex の設定から起動する。範囲は環境変数 "
                     "WORKS_DISPATCH_SCOPE の read か ask。docs/api.md の「MCP の stdio」）")
-    # API の値を返す入口（_api_entries）が、CLI と同じ入口を打つときに渡す。人は打たない
+    # API の値を返す入口（apicmds.api_entries）が、CLI と同じ入口を打つときに渡す。人は打たない
     ap.add_argument("--id", dest="given_id", help=argparse.SUPPRESS)
     ap.add_argument("--via", choices=api_core.VIA, help=argparse.SUPPRESS)
     ap.add_argument("--result", help=argparse.SUPPRESS)
@@ -366,7 +366,6 @@ def main(argv=None, ports=None):
         if rc is not routing.NEXT:
             return rc
     return routing.repo_commands(a, ports)
-
 
 
 def _queue_run(a, argv, command, ports):

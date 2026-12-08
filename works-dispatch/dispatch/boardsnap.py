@@ -119,4 +119,3 @@ class Snapshot:
         with self.cond:
             self.cond.wait_for(lambda: self.version != seen, every)   # every 秒ごとに起きて空の知らせを送る（期限ではない）
             return self.body, self.version
-

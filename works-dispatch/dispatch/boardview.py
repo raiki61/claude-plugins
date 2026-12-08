@@ -131,7 +131,6 @@ def read_view(starts, common_dir):
     return inboxes, rows, view
 
 
-
 def inbox_for(starts, common_dir):
     """タスク番号 → (受けた会社の受信箱, 頼んだ会社の受信箱) か None を返す関数（受け口の層の inbox_for。設計の 3 の「書く先と読む先」）。
     受けた会社は、そのタスクの ask の行の宛先（to.company）の名前の受信箱。読んだ受信箱に無ければ、ask の行の在る受信箱。頼んだ会社は、
