@@ -1,6 +1,6 @@
 # my-turn-dig の指示文
 
-`attention/workflows/my-turn-dig.js`（/my-turn の掘る流れの Workflow の script）が段ごとのエージェントに渡す英語の指示文のうち、観点（段が何を見て、どう判定するか）を、1 つの定数に 1 本の md で置く。データの並べ方と運び役の文は md にせず、script の中に書く（下の「md にする物・しない物」）。script はファイルを読めない（https://code.claude.com/docs/en/workflows の「No direct filesystem or shell access from the workflow itself」）ので、生成器 `attention/scripts/gen-prompts.mjs` が md から JS の関数を作り、script の頭の区画（`// ==== prompts (section 3) ====` から `// ==== end of prompts ====` まで）に書き戻す。区画は手で直さない。
+`attention/workflows/my-turn-dig.js`（/my-turn の掘る流れの Workflow の script）が段ごとのエージェントに渡す英語の指示文のうち、観点（段が何を見て、どう判定するか）を、1 つの定数に 1 本の md で置く。データの並べ方と運び役の文は md にせず、script の中に書く（下の「md にする物・しない物」）。script はファイルを読めない（https://code.claude.com/docs/en/workflows の「No direct filesystem or shell access from the workflow itself」）ので、生成器 `attention/scripts/gen-prompts.mjs` が md から JS の関数を作り、script を組むときに区画（`// ==== prompts (section 3) ====` から `// ==== end of prompts ====` まで）として入れる。script のほかのコードは部品 `attention/workflow-parts/my-turn-dig/*.js` に在り、生成器が部品と区画をつないで script を書く（script は手で直さない。部品の並びは生成器の TARGETS の `parts`）。
 
 - `<定数の名前>.md`: エージェントに届く英語の文。正本はこれ。
 - `<定数の名前>.ja.md`: 持ち主が読む日本語の訳。頭の `source_sha256` は、訳した時の英語の md の sha256。`about` は、その文がどの段の何かの説明。エージェントには届かない。
@@ -37,8 +37,8 @@ md にするのは観点だけ。持ち主が資産として直す文で、訳�
 
 ## 指示文を直す手順
 
-1. 英語の `<定数の名前>.md` を直す。受け取る値を足す・消すときは、頭の `vars:` も直し、呼ぶ側（`my-turn-dig.js` の区画の後のコード）で値を渡す。
-2. `node attention/scripts/gen-prompts.mjs` を打って script の区画を書き戻す。壊れた md（下の「止まる物」）なら、書かずに理由を出して止まる。訳が古いと `warning:` の行に、`.ja.md` に書く `source_sha256` の値が出る。
+1. 英語の `<定数の名前>.md` を直す。受け取る値を足す・消すときは、頭の `vars:` も直し、呼ぶ側（`workflow-parts/my-turn-dig/` の部品のコード）で値を渡す。
+2. `node attention/scripts/gen-prompts.mjs` を打って script を組み直す。壊れた md（下の「止まる物」）なら、書かずに理由を出して止まる。訳が古いと `warning:` の行に、`.ja.md` に書く `source_sha256` の値が出る。
 3. `<定数の名前>.ja.md` の訳を英語に合わせて直し、`source_sha256` を 2 の値に書き替える。`node tests/my-turn-dig-dry.mjs prompts` を打ち、終わりの行が「PROMPTS_OK」なら揃っている。
 
 訳だけを直すときは 3 だけでよい（ハッシュは英語の md の物なので変わらない）。英語だけを直して 2 か 3 を忘れると、main へ入れるゲート（空回しの試験の `prompts`）で止まる。
@@ -82,7 +82,7 @@ md にするのは観点だけ。持ち主が資産として直す文で、訳�
 
 ## dig-lines の指示文（lines/）
 
-`attention/workflows/dig-lines.js`（/attention:check-world が、今の head の /attention:my-turn-deep の記録が無いときに起動する、依頼の行を作る Workflow の script）の観点の文も、同じ形で `attention/prompts/lines/` に置く。生成器は `lines/` の md から作った関数を dig-lines.js の区画（`// ==== lines prompts ====` から `// ==== end of lines prompts ====` まで）に書き戻す。LENSES は入れない。
+`attention/workflows/dig-lines.js`（/attention:check-world が、今の head の /attention:my-turn-deep の記録が無いときに起動する、依頼の行を作る Workflow の script）の観点の文も、同じ形で `attention/prompts/lines/` に置く。生成器は `lines/` の md から作った関数を dig-lines.js の区画（`// ==== lines prompts ====` から `// ==== end of lines prompts ====` まで）として、部品 `attention/workflow-parts/dig-lines/*.js` の間に入れる。LENSES は入れない。
 
 - `PURPOSE_PROMPT.md`: 段「目的と手段」。重い版の `PURPOSE_PROMPT.md` の 1・2（目的と手段）と同じ文で、種類の 1 文と主張は取らない。
 - `LINES_PROMPT.md`: 段「依頼の行」。重い版の `W1_PROMPT.md` の 2・7（仕組みと補う前提・部品を言えない訳）と同じ文で、構造の図・標準などは取らない。
@@ -91,12 +91,11 @@ md にするのは観点だけ。持ち主が資産として直す文で、訳�
 
 ## 小さな関数の共用（helpers.js）
 
-`attention/prompts/helpers.js` は、dig-world.js と dig-lines.js が同じ字で持つ小さな関数（文字の掃除の `clean`・写し違いの印の `fnv`・base64 の `b64`・手段の語の `meansWords` など）の正本。script はファイルを読み込めない（https://code.claude.com/docs/en/workflows の「No module loading」）ので、生成器が各 script の区画（`// ==== shared helpers: ... ====` から `// jscpd:ignore-end` まで）に、その script が使う名前の定義だけを書き戻す。どの script がどの名前を取るかは生成器の TARGETS の `helpers`。
+`attention/prompts/helpers.js` は、my-turn-dig.js・dig-world.js・dig-lines.js が同じ字で使う小さな関数（文字の掃除の `clean`・写し違いの印の `fnv`・base64 の `b64`・手段の語の `meansWords`・スキーマの部品の `obj` など・args の照合の止めの `argsStop`）の正本。script はファイルを読み込めない（https://code.claude.com/docs/en/workflows の「No module loading」）ので、生成器が script を組むときに、その script が使う名前の定義だけを区画（`// ==== shared helpers: ... ====` から `// ==== end of shared helpers ====` まで）として入れる。どの script がどの名前を取るかは生成器の TARGETS の `helpers`、区画をどの部品の間に入れるかは `parts` の `@helpers`。
 
-- 直すときは helpers.js を直して `node attention/scripts/gen-prompts.mjs` を打つ。区画は手で直さない（空回しの試験の texts が、区画が helpers.js から作った物と同じかを見る）。
-- 区画の 2 行目と終わりの行は、重なりの検査 jscpd の印（`// jscpd:ignore-start`・`// jscpd:ignore-end`）。同じ字が 2 本の script に在るのは生成のためで、正本は helpers.js の 1 つなので、汚れの照合（`scripts/code-dirt.py`）の重なりに数えない。
+- 直すときは helpers.js を直して `node attention/scripts/gen-prompts.mjs` を打つ。script は手で直さない（空回しの試験が、script が部品・md・helpers.js から組んだ物と同じかを見る）。
+- 同じ字が 3 本の script に在るのは生成のためで、正本は helpers.js の 1 つ。script は生成の印の行を持つので、汚れの照合（`scripts/code-dirt.py`）は script を数えず、helpers.js と部品を数える。
 - 定義の上のコメントは写さない。何をする関数かは helpers.js の頭に書く。
-- my-turn-dig.js は、同じ字の写し（CTRL・`clean`・`fnv`・`shq`・`asciiJson`・B64・`b64`・`meansWords`）をまだ手で持つ（空回しの試験 tests/dig-world-dry.mjs の texts が、dig-world.js と同じ字かを見る）。my-turn-dig.js の区画への切り替えは、空回しの試験 tests/my-turn-dig-dry.mjs を点検のタスク 10e9f9 で入口と部品に分け終えたので、次の直しで回す。
 
 ## 写した観点（LENSES）
 
@@ -109,4 +108,4 @@ md にするのは観点だけ。持ち主が資産として直す文で、訳�
   1. `node attention/scripts/gen-prompts.mjs --upstream <works-factory の clone> [--ref <ref>]` を打つ（読むだけ。ref の既定は main）。写した 1 本ごとに、写した commit から ref までの差分が出て、終わりに変わった本の数が出る。
   2. 取り込む物を、clone から `attention/perspectives/` へ 1 字も変えずに写す（commit を固定して `git show <commit>:perspectives/<名>/SKILL.md` で取り出すのが確実）。
   3. `COPIED_FROM` の 1 行目の commit と、写したファイルの sha256 を書き替える。
-  4. `node attention/scripts/gen-prompts.mjs` で区画を書き戻し、`node tests/my-turn-dig-dry.mjs prompts` の終わりの行が「PROMPTS_OK」になることを確かめる。
+  4. `node attention/scripts/gen-prompts.mjs` で script を組み直し、`node tests/my-turn-dig-dry.mjs prompts` の終わりの行が「PROMPTS_OK」になることを確かめる。

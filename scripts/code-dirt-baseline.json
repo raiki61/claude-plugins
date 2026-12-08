@@ -6,8 +6,6 @@
   },
   "complex": {},
   "long_files": {
-   "attention/workflows/dig-world.js": 836,
-   "attention/workflows/my-turn-dig.js": 1876,
    "multi-account/multi_account.py": 693,
    "works-dispatch/dispatch/vendor/multi_account.py": 693
   },

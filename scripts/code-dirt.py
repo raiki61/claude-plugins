@@ -6,7 +6,10 @@
 回す所は 3 つ: 軽い検査（scripts/light-check.sh。main へ入れるゲートと main への push の前のフックが回す）、main に入った後の
 CI（.github/workflows/test.yml の code-dirt の段）、業務改革の週 1 回の測り（docs/reform/ledger.md の「タスク 5da377」。--table）。
 
-見るファイル: git が追う .py・.js・.mjs・.sh のうち works/ を除いた物。試験は、tests か test のフォルダの下・test_ で始まる・
+見るファイル: git が追う .py・.js・.mjs・.sh のうち works/ と生成したファイルを除いた物。生成したファイルは、行の全体が
+`// Code generated <何から> DO NOT EDIT.`（Python などは // の代わりに #）の行を持つ物で、形は Go の決まりに倣う
+（https://pkg.go.dev/cmd/go#hdr-Generate_Go_files_by_processing_source ）。人が直すのは生成の元なので、元のほうを数える
+（attention の Workflow の台本は、1 本のファイルしか読めない台本を attention/workflow-parts/ の部品から組んで書く）。試験は、tests か test のフォルダの下・test_ で始まる・
 _test.py で終わるファイル。数える物と線（線を超えた物だけを数えるので、線より小さい新しいファイルは基準に載らずに通る）:
 - long_files: 本体は 500 行、試験は 1000 行を超えるファイル
 - long_funcs: 50 行を超える本体の Python の関数（def の行から終わりの行まで。デコレータは数えない）
@@ -82,6 +85,7 @@ BUG_RULES = ("F821", "F822", "F823", "S110", "S112")
 RUFF_CONFIG = ("lint.flake8-bandit.check-typed-exception = true",
                'lint.per-file-ignores = {"attention/steps/world/copied/*" = ["S110", "S112"]}')
 MARK = re.compile(r"^(?:#[ \t]*)?shared-copy:[ \t]*(\S+)[ \t]*$", re.M)
+GENERATED = re.compile(r"^(?://|#) Code generated .* DO NOT EDIT\.$", re.M)
 
 
 class ToolMissing(Exception):
@@ -103,13 +107,19 @@ def is_test(path):
     return any(p in ("tests", "test") for p in parts[:-1]) or name.startswith("test_") or name.endswith("_test.py")
 
 
-def tracked_files():
-    out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=True).stdout
-    return [p for p in out.splitlines() if p.endswith(EXTS) and not p.startswith("works/") and (ROOT / p).is_file()]
-
-
 def read(path):
     return (ROOT / path).read_text(encoding="utf-8", errors="replace")
+
+
+def is_generated(text):
+    """生成したファイルか（行の全体が生成の印の行を持つ）。数えるのは生成の元のほう。"""
+    return GENERATED.search(text) is not None
+
+
+def tracked_files():
+    out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    return [p for p in out.splitlines()
+            if p.endswith(EXTS) and not p.startswith("works/") and (ROOT / p).is_file() and not is_generated(read(p))]
 
 
 def long_files(files):
