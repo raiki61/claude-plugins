@@ -367,12 +367,12 @@ if usage.returncode:
     sys.stderr.write(usage.stderr.decode("utf-8", "replace"))
     failures.append("読み手の使用量記録の試験が失敗した")
 
-# タスク cae1e2 で直した穴 13 件の回帰も同じ入口から回す(前の版の本体を引数に渡すと全部が赤になる)
-fixes = subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "coldread-fix-case.py")], capture_output=True)
-if fixes.returncode:
-    sys.stdout.write(fixes.stdout.decode("utf-8", "replace"))
-    sys.stderr.write(fixes.stderr.decode("utf-8", "replace"))
-    failures.append("直した穴の回帰の試験が失敗した")
+# コマンドを読む決まりの試験(本文・書き手・前置の後ろの gh・走る場所)も同じ入口から回す(前の版の本体を引数に渡すと、その版が守らない決まりが赤になる)
+rules = subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "coldread-rules-case.py")], capture_output=True)
+if rules.returncode:
+    sys.stdout.write(rules.stdout.decode("utf-8", "replace"))
+    sys.stderr.write(rules.stderr.decode("utf-8", "replace"))
+    failures.append("コマンドを読む決まりの試験が失敗した")
 
 if failures:
     for f in failures:

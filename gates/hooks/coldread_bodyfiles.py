@@ -91,7 +91,7 @@ class BodyFiles(FileWriters):
 
         below_ok が真なら、_between は m までの区切りがどれも _op_ok かだけで決まり、m を伸ばすと一度偽になった後は
         真に戻らない。なので j の後ろを 1 度だけ走って端を求められる(前は書き手の候補ごとに _between を打ち、
-        `find . -exec true \\; …` を 7000 回連ねた 98054 字の find で CPU 6〜10 秒かかった。tests/coldread-fix-case.py の 47)。
+        `find . -exec true \\; …` を 7000 回連ねた 98054 字の find で CPU 6〜10 秒かかった。tests/coldread_rules_words.py の every_find_exec_gh_is_a_call)。
         """
         d = self.cmds[j].depth
         m = j + 1
