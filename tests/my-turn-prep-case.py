@@ -623,10 +623,10 @@ def case_quotes():
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         for k, v in JS_FNV.items():
-            check(mod.fnv32(k) == v, "fnv32 が my-turn-dig.js の fnv と違う %r" % k)
+            check(mod.my_turn_quotes.fnv.fnv32(k) == v, "fnv32 が my-turn-dig.js の fnv と違う %r" % k)
 
         def item(i, path, line, quote, bad=False):
-            return ascii_json([i, path, line, quote, "0" * 8 if bad else mod.fnv32("%s\n%s\n%s\n%s" % (i, path, line, quote))])
+            return ascii_json([i, path, line, quote, "0" * 8 if bad else mod.my_turn_quotes.fnv.fnv32("%s\n%s\n%s\n%s" % (i, path, line, quote))])
 
         lines = [ascii_json({"workdir": e.repo, "base": base, "head": head, "recordDir": e.tmp}),
                  item("Q1", "f.txt", 2, "TWO changed"),

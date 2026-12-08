@@ -479,7 +479,7 @@ const blank = v => v === undefined || v === null || (typeof v === 'string' && !v
   (Array.isArray(v) && v.length === 0)
 const keyOf = q => String(q ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/[\s.?!。？]+$/u, '').trim()
 const WEIGHT = { big: 3, medium: 2, small: 1 }
-const foldDots = p => {   // posixpath.normpath: fold '.', '..' and '//', keeping exactly two leading slashes (prep's abs_path)
+const foldDots = p => {   // posixpath.normpath: fold '.', '..' and '//', keeping exactly two leading slashes (abs_path in scripts/lib/my_turn_git.py)
   const abs = p.startsWith('/'), out = []
   const lead = abs ? (/^\/\/(?!\/)/.test(p) ? '//' : '/') : ''
   for (const seg of p.split('/')) {
@@ -491,7 +491,7 @@ const foldDots = p => {   // posixpath.normpath: fold '.', '..' and '//', keepin
 }
 const WORKDIR = foldDots(String(A.workdir).replace(/\\/g, '/')).replace(/\/+$/, '')
 const RECORD_DIR = P.recordDir ? foldDots(String(P.recordDir).replace(/\\/g, '/')).replace(/\/+$/, '') : ''
-// slashes, joined to the working tree when relative, '.'/'..' folded (prep's abs_path)
+// slashes, joined to the working tree when relative, '.'/'..' folded (abs_path in scripts/lib/my_turn_git.py)
 const absOf = p => {
   const s = String(p ?? '').trim().replace(/\\/g, '/')
   return foldDots(/^(\/|[A-Za-z]:\/)/.test(s) ? s : `${WORKDIR}/${s}`)
@@ -502,7 +502,7 @@ const norm = p => {
 }
 const BASE7 = String(P.base7 ?? String(P.base).slice(0, 7))
 const isUrl = s => /^https?:\/\//.test(String(s ?? '').trim())
-// a GitHub issue, PR or search URL: the answer rests on what gh read (my-turn-prep.py is_live_github is the same)
+// a GitHub issue, PR or search URL: the answer rests on what gh read (is_live_github in scripts/lib/my_turn_prior.py is the same)
 const liveGitHub = s => /^https?:\/\/(api\.)?github\.com\/(search|repos\/[^/]+\/[^/]+\/(issues|pulls)|[^/]+\/[^/]+\/(issues|pulls?))([/?#]|$)/i.test(String(s ?? '').trim())
 // the file an evidence entry names. <base7>: and a reused node's <old base7>: (any commit prefix, as prep --quotes
 // reads it) name the version, not the path; a URL names no file
@@ -786,7 +786,7 @@ const LENS = Object.fromEntries(Object.entries(LENS_TABLE).map(([k, v]) => [k, A
   : Object.fromEntries(Object.entries(v).map(([k2, v2]) => [k2, lensBlock(v2)]))]))
 const FINDING_FIELDS_TEXT = FINDING_FIELDS({})
 
-// ---- stage 0 values the eyes read (my-turn-prep.py: lines, deletedTests, identitySignals) ----
+// ---- stage 0 values the eyes read (scripts/lib/my_turn_stage0.py: lines, deletedTests, identitySignals) ----
 const LINES_TEXT = (() => {
   const by = P.lines?.byClass
   if (!by || typeof by !== 'object') return '(not counted)'
@@ -842,7 +842,7 @@ function buildRoots(structure, compare, smells, smellQs, purpose) {
     for (const s of structure.selfMade ?? []) add(7, W5_SELF_MADE({ part: s.part, files: s.files, why: s.why }), s.files, 'self-made')
   }
   // a second run puts, inside each class, the roots touching files changed since the previous head first (section 3)
-  // prep's fingerprints: path -> 'same' | 'moved' | 'gone' | 'absent' (my-turn-prep.py file_state)
+  // prep's fingerprints: path -> 'same' | 'moved' | 'gone' | 'absent' (file_state in scripts/lib/my_turn_prior.py)
   const moved = new Set(Object.entries(P.fingerprints ?? {}).filter(([, f]) => P.priorHead && !P.priorHeadMissing && (f === 'moved' || f === 'gone')).map(([p]) => p))
   // a whole path word must equal a changed path: a.py does not touch data.py or lib/a.py
   // markdown around a path (**a.py**, [a.py](url), <a.py>, (a.py); not '_', which starts __init__.py) is trimmed from the ends, not split on: app/[slug]/page.tsx stays whole

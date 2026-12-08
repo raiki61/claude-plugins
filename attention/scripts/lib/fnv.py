@@ -1,4 +1,4 @@
-"""Workflow（my-turn-dig.js・dig-world.js）の fnv と同じ値を Python で出す。my-turn-prep.py・steps-prep.py・world-excerpts.py で共用。"""
+"""Workflow（my-turn-dig.js・dig-world.js）の fnv と同じ値を Python で出す。lib/my_turn_quotes.py（my-turn-prep.py --quotes の照合）・steps-prep.py・world-excerpts.py で共用。"""
 
 
 def fnv32(s):
