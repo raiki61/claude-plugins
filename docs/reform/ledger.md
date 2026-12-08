@@ -1155,8 +1155,8 @@ done
 
 ## タスク a1ad13（2026-12-08、本社の core.hooksPath が絶対パスに書き換わり、軽い検査が先頭で止まる。窓口から）
 
-- 起きた事: 本社の .git/config の core.hooksPath が、決まりの値 .githooks から代表の clone の絶対パス（…/claude-plugins/.githooks）に 2 回書き換わり、`bash scripts/light-check.sh` が先頭で止まった。見渡しの部署が 2 回とも手で戻した。
-- 元: Claude Code のサブエージェントの作業場（Agent の isolation: "worktree"。代表の clone の .claude/worktrees/agent-* に切る）。部署 work-ask-e545de（タスク a967e5）の会話の記録で、作業場を切った時刻は 01:25:50Z（3 つ）と 01:44:59.711Z、.git/config の更新の時刻は 10:44:59（+0900）、軽い検査が絶対パスで止まった最初の時刻は 01:26:29Z と 01:45:20Z で、2 回とも作業場を切った直後だった。Claude Code 2.1.339 の実行ファイルの作業場を扱う所に hooksPath の名が在る。ほかの道（global の git の設定・herdr・プラグインのフック・部署の Bash）は、書く所が見つからなかった。
+- 起きた事: 本社の .git/config の core.hooksPath が、決まりの値 .githooks から代表の clone の絶対パス（…/claude-plugins/.githooks）に 2 回書き換わり、`bash scripts/light-check.sh` が先頭で止まった。本社を見て回る部署（見渡し）が 2 回とも手で戻した。
+- 元: Claude Code のサブエージェントの作業場（Agent の isolation: "worktree"。代表の clone の .claude/worktrees/agent-* に切る）。tests/run.sh を分けていた部署（タスク a967e5）の会話の記録（~/.claude/projects/ の下の jsonl）で、作業場を切った時刻は 10:25:50（3 つ）と 10:44:59.7、軽い検査がほかの部署で絶対パスで止まった最初の時刻は 10:26:29 と 10:45:20 だった（どれも +0900）。2 回目の .git/config の更新の時刻 10:44:59 は作業場を切った時刻と同じ秒で、1 回目の更新の時刻は後の書き込みで消えて残っていない。Claude Code 2.1.339 の実行ファイル（~/.local/share/claude/versions/2.1.339）を `grep -abo hooksPath` で引くと、作業場を扱う名前（refuseGitWorktree など）の並びの中に hooksPath が在る。ほかの道（global の git の設定・herdr・プラグインのフック・部署の Bash）は、書く所が見つからなかった。
 - 元は Claude Code の中なので、このリポジトリでは直せない。軽い検査（scripts/light-check.sh）が、clone の設定の値がこのリポジトリのどれかの作業ツリーの .githooks を指す別の書き方なら .githooks に書き戻して続けるようにした。絶対パスを通すほうは採らなかった。絶対パスのままだと、どの作業場の push でも代表の clone のフックが走り、代表の clone が遅れていると古いゲートが走る（2026-10-17 の my_notes の件。works-dispatch/dispatch/landing.py の push の所）。ほかの値は今までどおり止める。
 
 ## ルートの CLAUDE.md の経緯
