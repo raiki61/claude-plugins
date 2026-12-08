@@ -1,13 +1,9 @@
 {
  "items": {
-  "clones": {
-   "gates/hooks/run-python.sh と works-dispatch/hooks/run-python.sh": 14,
-   "scripts/shared-copies.py と scripts/terms.py": 9
-  },
+  "clones": {},
   "complex": {},
   "long_files": {
-   "multi-account/multi_account.py": 693,
-   "works-dispatch/dispatch/vendor/multi_account.py": 693
+   "multi-account/multi_account.py": 693
   },
   "long_funcs": {}
  },

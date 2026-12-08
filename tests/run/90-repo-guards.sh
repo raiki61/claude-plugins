@@ -33,7 +33,7 @@ assert "c/x.py / a/x.py・b/x.py" in got and "--sync <直した 1 本>" in got, 
 print("SHARED_SPLIT_HINT_OK")
 PY
 # 印は ASCII の行 `shared-copy: <正本の path>`（語の直しで書き換わらない）。行の全体が印の形の行だけを数え（本文で触れた説明は
-# 数えない）、.md は frontmatter の中だけを見て、CRLF で checkout したローカルの cloneでも読む。正本が無い・正本に自分を名指す印が無い・works の台帳の写しに印が在るは赤
+# 数えない）、.md は frontmatter の中だけを見て（.py・.sh・.js・.mjs は本文のどこでも）、CRLF で checkout したローカルの cloneでも読む。正本が無い・正本に自分を名指す印が無い・works の台帳の写しに印が在るは赤
 expect_output 0 "SHARED_MARK_OK" "写しの印が行の全体の ASCII の行だけで、正本が無い・正本に印が無い・works の台帳の写しに印が在るを赤にする" \
     "$PY_BIN" - "$ROOT/scripts/shared-copies.py" "$WORK/shared-mark" <<'PY'
 import importlib.util, pathlib, subprocess, sys
@@ -60,8 +60,12 @@ assert len(unmarked) == 1 and "自分を名指す印が無い" in unmarked[0], u
 put("works/.shared/core/COPIED_FROM.p", "abc1234  写しの元\n# 説明の行\n! {}\nagents/r.md  d/r.md  # 注\n")
 assert sc.pinned() == {root / "works/.shared/core/agents/r.md"}, sc.pinned()
 put("works/.shared/core/agents/r.md", "---\nname: r\n# shared-copy: d/r.md\n---\n")
+# 汚れの照合（code-dirt.py）が印で重なりから外すコード（.sh・.js など）も、同じかを確かめる組に入れる
+put("f/p.sh", "#!/bin/sh\n# shared-copy: f/p.sh\n")
+put("g/p.sh", "# shared-copy: f/p.sh\n")
 subprocess.run(["git", "init", "-q", str(root)], check=True)
 gs, bad = sc.groups()
+assert sorted(str(p.relative_to(root)).replace("\\", "/") for p in gs["f/p.sh"]) == ["f/p.sh", "g/p.sh"], gs
 assert [str(p.relative_to(root)).replace("\\", "/") for p, _ in bad] == ["works/.shared/core/agents/r.md"], bad
 assert "COPIED_FROM" in bad[0][1] and root / "works/.shared/core/agents/r.md" not in gs.get("d/r.md", []), (gs, bad)
 print("SHARED_MARK_OK")

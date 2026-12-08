@@ -36,7 +36,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
   - main に入れる前のゲート: `coldread_branchmarks`（判定の控えと問い直し。メインブランチの版との比べ・前の回の詰まり）→ 上の部品と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_read`・`coldread_branch`（branch-check）→ branchmarks と `coldread_doc_state`・`coldread_doc_base`・`coldread_doc_excerpt`・`coldread_doc_pick`・`coldread_doc_read`（下の「ローカルの文書の初見読み」の部品）
 - searchgate の部品: `searchgate_limits`（何も読まない）・`searchgate_paths`（何も読まない）・`searchgate_text` → limits・`searchgate_tools` → limits・`searchgate_layout`（何も読まない）・`searchgate_reach` → layout・`searchgate_scope` → limits・paths・layout・reach
 - waitgate の部品: `waitgate_flags`（何も読まない）・`waitgate_ends` → flags・`waitgate_hash` → flags・ends・`waitgate_shells`（何も読まない）・`waitgate_heredoc` → ends・hash・shells・`waitgate_text` → ends・hash・shells・heredoc
-- `run-python.sh`: フックと手で打つコマンドが Python を選ぶ入口（OS をまたぐ標準 docs/standards/cross-os.md）。
+- `run-python.sh`: フックと手で打つコマンドが Python を選ぶ入口（OS をまたぐ標準 docs/standards/cross-os.md）。gates の名前と、`--min` を省いたときの版（3.9）を決めて、選び方の本体 `pick-python.sh` を読む。`pick-python.sh` は works-dispatch の `hooks/pick-python.sh` を正本とする写しで、`scripts/shared-copies.py` が同じ中身かを確かめる（直すのは正本）。
 
 ## 新しいファイルの置き場の決まり
 
@@ -129,4 +129,4 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 
 gates の本体は、どのファイルも 500 行以下、どの関数も 50 行以下、どの関数も複雑さ（ruff の C901 が数える McCabe の複雑さ）10 以下に収めた（測り方は `python3 scripts/code-dirt.py`。軽い検査 `scripts/light-check.sh` の中でこの検査が回り、基準 `scripts/code-dirt-baseline.json` と比べて、線を超える物を足す・伸ばす直しを止める）。複雑さを下げるときも上と同じく、if の 1 つのブランチか 1 つの段を名前の付いた関数かメソッドに出し、外へ出せない局所の変数は引数で渡して返り値で受ける。分けると読みにくくなる関数が出ても、読みにくさは名前と引数で補い、線を外す例外にはしない。今、例外にした関数は無い。
 
-例外は重なり（jscpd が 50 トークン・5 行で見つける同じコード）の 1 組だけ: `gates/hooks/run-python.sh` と `works-dispatch/hooks/run-python.sh` の、使える Python を探して `exec` し、見つからないときに会話ごとに 1 回だけ知らせる所（jscpd の出力ではどちらも 32〜45 行目。字が同じなのは 33〜44 行目）。プラグインは別々に入れるので、片方からもう片方のファイルを呼べず、各々が自分の写しを持つ。2 本は中身が少し違う（`--min` を省いたときの版が 3.9 と 3.11、版の付いた名前〔python3.N〕を試す条件、知らせの文と印のファイルの名前）ので、丸ごと同じ写し（`scripts/shared-copies.py` の印 `shared-copy:`）にもできない。直すときは 2 本を一緒に見る。
+例外は無い。前は重なり（jscpd が 50 トークン・5 行で見つける同じコード）の 1 組を例外にしていた: `gates/hooks/run-python.sh` と `works-dispatch/hooks/run-python.sh` の、使える Python を探して `exec` し、見つからないときに会話ごとに 1 回だけ知らせる所。2 本の違い（`--min` を省いたときの版・知らせの文と印のファイルの名前）を各プラグインの `run-python.sh` の頭の 1 行に寄せ、残りを同じ本文の写し `pick-python.sh`（正本は works-dispatch の物）にして、重なりを無くした（タスク bf4423）。
