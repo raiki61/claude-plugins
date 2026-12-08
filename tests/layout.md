@@ -15,7 +15,10 @@
 - `.github/workflows/claude-latest.yml`: 週 1 回、最新の Claude Code と依存先の今の main で同じ検査を回す。赤でも main は止めない。
 - `.github/workflows/cover-moved.yml`: 手で起動する、`tests/py` へ移した検査の被覆の照合。
 - `.github/actions/install-claude`: Claude Code を npm で入れ、3 回まで入れ直す手順。`test.yml` の `validate`（版を固定）と `claude-latest.yml`（latest）が版を渡して使う。前は 2 つの workflow に同じ 12 行が在り、「直すときは両方を直す」の注で揃えていた。
-- `tests/run.sh`: 試験の台本の本体。プラグインごとの `# ---- … ----` のセクションに、1 件ずつ `expect_output <終了の値> <期待の字> <説明> <コマンド…>` を並べる（終了の値は、コマンドの終了コードの期待。期待の字は、コマンドの出力に含まれるはずの字で、`DOCS_GATE_OK` のように検査の最後に出す合図）。`scope <プラグイン> <パス…>` は、その後の検査が見る入力で、`--land`（部署のブランチを main に入れる操作）のゲート（`.claude/company.toml` の `[land]` の `check`。`tests/land-check.py` を回す）は、`scope` を宣言した検査のうち、宣言したプラグインかパスの頭に当たるファイルが変わった物だけを回し、当たらない物は見送る（`scope` の無い検査は毎回回す）。
+- `tests/run.sh`: 試験の台本の本体。プラグインごとの `# ---- … ----` のセクションに、1 件ずつ `expect_output <終了の値> <期待の字> <説明> <コマンド…>` を並べる。
+  - 終了の値は、コマンドの終了コードの期待。期待の字は、コマンドの出力に含まれるはずの字で、`DOCS_GATE_OK` のように検査の最後に出す合図。
+  - `scope <プラグイン> <パス…>` は、その後の検査が見る入力の宣言。`tests/land-check.py` で回すと、`scope` を宣言した検査は、宣言したプラグイン（変わった物と、それに依存する物）か、宣言したパスの頭に当たる変わったファイルが在る物だけが走り、ほかは見送られる（`scope` の無い検査と、`tests/run.sh` 自身が変わった回は全部が走る）。
+  - 今の `--land`（部署のブランチを main に入れる操作）のゲート（`.claude/company.toml` の `[land]` の `check`）は `tests/land-check.py` を回さない（[docs/adr/0077-tests-run-only-in-ci.md](../docs/adr/0077-tests-run-only-in-ci.md)）。試験は main に入った後の CI が全部回す。`scope` と `land-check.py` は、手元で試験を回す形へ戻すときのために残してある。
 - `tests/<名前>-case.py`・`<名前>-case.sh`: `tests/run.sh` の 1 件（か数件）の検査の本体。`run.sh` が引数を渡して起動し、最後に期待の字（検査が通ったときの合図で、`DOCS_GATE_OK` など）を出す。
 - `tests/<名前>-suite.py`: 1 つの部品を細かく見る unittest の一式。`run.sh` が起動する。
 - `tests/<頭>_<役目>.py`: 1000 行を超えた `-suite.py`・`-case.py` を分けた部品。入口（`run.sh` が起動する `-suite.py`・`-case.py`）は短く残し、試験は部品に置く。材料を作る関数と試す本体の読み込みは `<頭>_fixtures.py`（searchgate は `searchgate_hook.py`）に在る。今の部品は `whose_turn_*`・`catchup_html_*`・`catchup_case_*`・`searchgate_*`（頭の `whose_turn`・`catchup`・`searchgate` は、試す本体のファイルや部品の名前で、プラグイン名とは限らない）。
@@ -26,12 +29,12 @@
   - `removed-tests.py`: ブランチが消した試験の一覧。
   - `value-rules.py`: 機械が読む値の決まり 3・4（[docs/standards/machine-readable-values.md](../docs/standards/machine-readable-values.md)）を、ファイルごとの数で守らせる。決まり 3 は日本語の定数を `==`・`in`・`startswith`・`re` の引数などで比べる所、決まり 4 は本体が `pass` か `continue` だけで注記の無い `except`。
   - `plugin-validate.py`: 配る形の検査。
-  - `land-check.py`: `--land` のゲートから `run.sh` を回す。
+  - `land-check.py`: `run.sh` のうち変わった入力に当たる検査を回し、赤を `land-known-red.txt` と照合する。今の `--land` のゲートは回さない（上の `tests/run.sh` の項）。
   - `ci-watch.py`: main の CI の赤を点検に届ける。
 
 ## 新しいファイルの置き場の決まり
 
-1. 検査の本体が 20 行を超える Python なら、`tests/run.sh` に heredoc で埋めず `tests/<プラグインか部品>-<何を見るか>-case.py` に置き、`run.sh` の `expect_output` から `"$PY_BIN" "$ROOT/tests/…-case.py" <引数>` で起動する。名前の頭は、`run.sh` のその検査の `scope` のパスの頭に合わせる（例: `scope gates tests/coldread` の検査は `tests/coldread-…`。合わないと、本体だけを直したときに `--land` のゲートがその検査を回さない）。
+1. 検査の本体が 20 行を超える Python なら、`tests/run.sh` に heredoc で埋めず `tests/<プラグインか部品>-<何を見るか>-case.py` に置き、`run.sh` の `expect_output` から `"$PY_BIN" "$ROOT/tests/…-case.py" <引数>` で起動する。名前の頭は、`run.sh` のその検査の `scope` のパスの頭に合わせる（例: `scope gates tests/coldread` の検査は `tests/coldread-…`。合わないと、本体だけを直したときに `tests/land-check.py` がその検査を見送る）。
 2. `expect_output` の説明と期待の字は、検査を移すときも変えない（`removed-tests.py` が説明の字で消えた試験を数える）。
 3. 2 つ以上の検査が使う部品は、`tests/<役目>.py`（`_` 区切りの import できる名前）に置く。
 4. 試験ファイルの頭の、部品をパスから読む 3 行（`importlib.util.spec_from_file_location` → `module_from_spec` → `exec_module`）は、各ファイルに書いたままにする（1 本の試験を部品に分けたときは、決まり 6 のとおり `<頭>_fixtures.py` に 1 回だけ書く）。Python の文書の書き方（https://docs.python.org/3/library/importlib.html#importing-a-source-file-directly ）そのままで、共有の関数に寄せると、試験を 1 本だけ起動するときにも試験の部品への依存が増える。

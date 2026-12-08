@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""メインブランチに入れるゲート（.claude/company.toml の [land] の check）から、ルートの tests/run.sh を回す。
+"""ルートの tests/run.sh のうち、変更が入力に当たる検査を回して赤を照合する。メインブランチに入れるゲート（.claude/company.toml の
+[land] の check）から回していたが、2026-11-23 にゲートから外した（docs/adr/0077-tests-run-only-in-ci.md。手元で試験を回す形へ戻すときのために残す）。
+以下の「ゲート」は、ゲートから回していたときの書き方のまま。
 
 tests/run.sh を回し、赤の検査の名前を tests/land-known-red.txt と照合する（2026-12-06 まで渡していた TESTS_LAND=1 は、
 graphloops の模擬実行の 1 件を見送る印で、graphloops と一緒に外した）。
