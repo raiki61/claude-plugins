@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 10 個（共有の写し・語・機械が読む値の決まり・action の SHA の固定・
-# 文書が名指す定数の実在・works-dispatch の決まり D1〜D9 のチェック・コードの汚れのラチェット〔大きさ・複雑さ・重なり・定義されていない名前〕・shellcheck・
+# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 11 個（共有の写し・語・機械が読む値の決まり・action の SHA の固定・
+# 文書が名指す定数の実在・子の出力と標準出力の文字コード・works-dispatch の決まり D1〜D9 のチェック・コードの汚れのラチェット〔大きさ・複雑さ・重なり・定義されていない名前〕・shellcheck・
 # actionlint・モジュールの依存の向きの Tach）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
 # （2026-11-18 の実測で、shellcheck を足す前が約 9 秒、shellcheck だけで約 15 秒）。
 # 回すのは 2 か所: main へ入れるコマンド（works-dispatch の --land）のゲート（.claude/company.toml の [land] の check の頭）と、
@@ -11,7 +11,7 @@
 # 回し直さない（--land はゲートで回した後に同じ commit を push するので、二度回さない）。
 # 止めない道: --no-verify の push と GitHub の画面での変更。サーバの側（GitHub の ruleset の必須の status check）で止めると、
 # --land も main へ入れる前に CI を待つことになり、「main の CI は待たない」決め（持ち主 2026-10-16。ルートの CLAUDE.md の「判断の線」）とぶつかる。
-# 入った後の赤は main の CI（.github/workflows/test.yml。tests/run.sh が actionlint と Tach のほかの 7 つを回し〔works-dispatch の決まりのチェックは
+# 入った後の赤は main の CI（.github/workflows/test.yml。tests/run.sh が actionlint と Tach のほかの 8 つを回し〔works-dispatch の決まりのチェックは
 # その試験 test_rules の中で〕、actionlint と Tach とコードの汚れのラチェットは test.yml の段が回す）が見つける。
 # core.hooksPath がどの設定（clone・global など）にも無ければ、この clone に .githooks を書く（clone ごとの入れ忘れを、--land のゲートで塞ぐ。worktree は設定を共有する）。
 # clone の設定の値が、このリポジトリのどれかの作業ツリーの .githooks を指す別の書き方（絶対パスなど）なら、.githooks に書き戻して続ける。Claude Code は
@@ -56,6 +56,10 @@ PY_BIN=$(command -v python3 || command -v python || true)
 # tests/run.sh の DOC_SYMBOLS_OK も同じ口）。約 1 秒。2026-12-06 の 1 日に、外の名を書いた文書が main に入るたびに CI を 3 回赤にした
 # （run 47620822955・run 47638430237 と GET の名指し。タスク 1a899f）ので、main に入る前に書いた部署が気づけるよう足した
 "$PY_BIN" scripts/doc-symbols.py >/dev/null
+# 子の出力を文字で読む呼びが encoding を付けているか、日本語を出す入口と tests/run.sh の台本に埋めた Python が標準出力の encoding を直しているか
+# （Windows の既定 cp1252 で落ちる形。訳と母数の取り方は scripts/sub-encoding.py の頭。tests/run.sh の SUB_ENCODING_OK も同じ口）。ast で読むだけで約 3 秒。
+# main に入った後の CI でしか見ていなかったので、入口を足した部署が気づかないまま main を赤にした（run 47997376795。タスク 9fc694）ので足した
+"$PY_BIN" scripts/sub-encoding.py
 # works-dispatch の決まり D1〜D9（外に書く関数を呼んでよい所・外のツールの名前を書いてよい所など。works-dispatch/dispatch/tests/fences.py の頭）。
 # 構文木を読むだけで約 1 秒。main の CI はこの照合を試験（test_rules の RealTree）で回すが、2026-12-06 に役のフックの違反が main に入り、
 # CI を赤にした（run 47632087952、タスク e138bf）。持ち主の決め（2026-12-05、タスク 20b983 の答え: 赤を減らすなら速い物だけを
