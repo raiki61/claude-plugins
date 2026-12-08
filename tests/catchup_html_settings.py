@@ -1,4 +1,6 @@
-"""catchup の HTML のページの試験の部品: 雛形（TemplateTest）・VS Code で開く口（VscodeTest・OpenerExtensionTest）・設定（SettingsTest）。"""
+"""catchup の HTML のページの試験の部品: 雛形（TemplateTest）・VS Code で開く口（VscodeTest・OpenerExtensionTest）・attention-open（OpenFileTest）・設定（SettingsTest）。"""
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -10,7 +12,7 @@ import unittest
 import zipfile
 
 from unittest import mock
-from catchup_html_fixtures import ch, page_js, ROOT, vscode_opener
+from catchup_html_fixtures import ch, load, page_js, ROOT, SCRIPTS, vscode_opener
 
 
 class TemplateTest(unittest.TestCase):
@@ -306,6 +308,88 @@ class OpenerExtensionTest(unittest.TestCase):
             self.assertTrue(vscode_opener.up_to_date(home))
             (ext / "extension.js").write_text("// 古い中身\n", encoding="utf-8")
             self.assertFalse(vscode_opener.up_to_date(home))
+
+
+class OpenFileTest(unittest.TestCase):
+    """attention-open（bin/。中身は scripts/open-file.py）: ホームの下のファイルと行を、フォーカスを取らずに開く拡張に頼む。
+    頼むのはファイルと行を受ける版（印の proto が 2 以上）の窓だけで、開けなければ 0 以外で返し、code の CLI へは戻さない
+    （持ち主 2026-12-08「ひらいていいけど、フォーカスは取らないで」。タスク 27f20b）。拡張の側は偽物の返事で置き換える。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = pathlib.Path(self.tmp.name).resolve()
+        self.opener = vscode_opener.root(self.home)
+        self.file = self.home / "notes" / "a.md"
+        self.file.parent.mkdir()
+        self.file.write_text("1\n2\n3\n", encoding="utf-8")
+        self.of = load("open_file", SCRIPTS / "open-file.py")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def alive(self, pid, beat):
+        p = self.opener / "alive" / f"{pid}.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(beat), encoding="utf-8")
+
+    def run_open(self, *argv, answer=None):
+        """open-file の main を走らせ、(終了の値, stdout, stderr)。answer（pid → 返事）が有れば、待つ間に偽の拡張が答える。"""
+        def sleep(_sec):
+            for req in (self.opener / "requests").glob("*.json"):
+                rid = json.loads(req.read_text(encoding="utf-8"))["id"]
+                for pid, ack in (answer or {}).items():
+                    (self.opener / "acks").mkdir(parents=True, exist_ok=True)
+                    (self.opener / "acks" / f"{rid}.{pid}.json").write_text(json.dumps(ack), encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("time.sleep", sleep), mock.patch.object(vscode_opener, "ACK_WAIT_SEC", 0.3), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = self.of.main([str(a) for a in argv], home=self.home)
+        return rc, out.getvalue(), err.getvalue()
+
+    def requests(self):
+        return [json.loads(p.read_text(encoding="utf-8")) for p in (self.opener / "requests").glob("*.json")]
+
+    def test_opens_the_file_at_the_line_in_windows_that_take_files(self):
+        self.alive("111", {"pid": 111, "proto": 2})
+        self.alive("222", {"pid": 222})  # 版を書かない前の拡張（読み直していない窓）には頼まず、数にも入れない
+        rc, out, _ = self.run_open(self.file, 2, answer={"111": {"ok": True}, "222": {"ok": False, "error": "x"}})
+        self.assertEqual(rc, 0)
+        self.assertIn("窓 1 個", out)
+        [req] = self.requests()
+        self.assertEqual((req["path"], req["line"], req["preview"], req["view_type"]), (str(self.file), 2, False, None))
+
+    def test_without_a_window_that_takes_files_it_does_not_open(self):
+        rc, _, err = self.run_open(self.file)
+        self.assertEqual(rc, 1)
+        self.assertIn("入っていない", err)
+        self.alive("222", {"pid": 222, "proto": 1})
+        rc, _, err = self.run_open(self.file)
+        self.assertEqual(rc, 1)
+        self.assertIn("古い", err)
+        self.assertIn("Reload Window", err)
+        self.assertEqual(self.requests() if (self.opener / "requests").exists() else [], [])
+
+    def test_refused_or_unanswered_is_not_success(self):
+        self.alive("111", {"pid": 111, "proto": 2})
+        rc, _, err = self.run_open(self.file, answer={"111": {"ok": False, "error": "refused-by-extension"}})
+        self.assertEqual(rc, 1)
+        self.assertIn("refused-by-extension", err)  # 拡張の断った訳をそのまま見せる
+        self.assertEqual(self.run_open(self.file)[0], 1)  # 待ちきっても返事が無い
+
+    def test_wrong_arguments_return_2_and_ask_nothing(self):
+        self.alive("111", {"pid": 111, "proto": 2})
+        outside = tempfile.NamedTemporaryFile(suffix=".md")
+        self.addCleanup(outside.close)
+        for argv in ([self.home / "notes" / "none.md"], [self.file.parent], [outside.name], [self.file, 0]):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.run_open(*argv)[0], 2)
+        self.assertFalse((self.opener / "requests").exists())
+
+    def test_extension_reads_the_new_fields_at_the_same_version(self):
+        js = (vscode_opener.SOURCE / "extension.js").read_text(encoding="utf-8")
+        self.assertEqual(int(re.search(r"const PROTO = (\d+);", js).group(1)), self.of.PROTO)
+        for name in ("proto: PROTO", "req.line", "req.preview", "options.selection", "fs.realpathSync"):
+            self.assertIn(name, js)
 
 
 class SettingsTest(unittest.TestCase):

@@ -9,7 +9,8 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
 依存は上から下への一方向だけにする（入口 → 処理の部品 → 共用の部品 → 下回り）。下の層は上の層を import しない。図の `A → B` は「A が B を import する」の意味だけに使う（処理の順ではない）。
 
 ```text
-スキル・コマンド（skills/*/SKILL.md・commands/*.md）が打つ
+スキル・コマンド（skills/*/SKILL.md・commands/*.md）が打つ。bin/ の attention-open は会話が Bash から直に打つ（Claude Code が
+有効なプラグインの bin/ を Bash のツールの PATH に入れる）
   ▼
 入口（scripts/*.py。引数を読み、処理の部品を順に呼び、出す。誰からも import されない）
   catchup.py → catchup_ を略した fetch・judge・since・body・map・threads・switch・local・text・page・html と、changeframe・filelang・localgit・outfile・ghcli
@@ -18,7 +19,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   what-am-i-doing.py → changemap・changeframe・filelang・localgit・stance・ghtext・transcript・claude_auth・outfile・extcmd
   reflect.py → reflect_ を略した sessions・github・assets・privacy・ledger・fields と、pagefile・vscode_view・atomic
   my-turn-prep.py → my_turn_ を略した git・base・stage0・prior・quotes・record と、localgit     my-turn-headless.py → my_turn_record・claude_auth
-  project-dates.py → ghpage・ghcli     figure-check.py → eawidth
+  project-dates.py → ghpage・ghcli     figure-check.py → eawidth     open-file.py（bin/attention-open の中身）→ vscode_opener
   steps-prep.py → steps_ を略した io・deps・names・shape と、atomic・people（と my-turn-prep.py を、import でなくファイルのパスを指して読み込み、その my_turn_git で gh を呼ぶ。
                   依頼の行の識別子は steps/world/excerpts.py の banned_tokens で取る）
   steps-headless.py → steps_io・steps_shape・claude_auth（と my-turn-headless.py を、同じくファイルのパスを指して読み込む）
@@ -86,8 +87,8 @@ Workflow（workflows/*.js）: スキルが Workflow のツールで回す。ほ�
 /check-world の照合（steps/world/）: world-excerpts.py（dig-world.js の取り直しの段が打つ入口）・excerpts.py（抜き書きの照合と識別子の取り出し）・
   copied/（工場 works-factory から字のまま写した物。台帳は COPIED_FROM）。Tach のルートの外
 雛形（templates/*.html）: catchup.html・reflect.html・milestone-map.html。入口か catchup_html が材料を流し込む
-VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH の先の VS Code で動き、vscode_opener が書き出した「このページを開いて」の依頼のファイルを読んで、
-  フォーカスを取らずにページを開く。/catchup setup が vscode_opener で vsix に詰めて入れる（marketplace には出さない）
+VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH の先の VS Code で動き、vscode_opener が書き出した「このファイルを開いて」の依頼のファイルを読んで、
+  フォーカスを取らずに開く（描いたページと、attention-open が頼むホームの下のファイルと行）。/catchup setup が vscode_opener で vsix に詰めて入れる（marketplace には出さない）
 ```
 
 `attention/tach.toml` の `source_roots` は `scripts/lib` だけで、入口（`scripts/*.py`）は誰からも import されない一番上の層として Tach の外に置いている（訳は tach.toml の頭）。
@@ -126,7 +127,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - `catchup_fields.py`: AI が書くフィールドの検査（ページの形の決まりが変わるときに直す）。
 - `catchup_figure.py`（2026-12-08、タスク 710a18 で `catchup_fields.py` の 568 行から分けた）: 図（figure）の形ごとの検査と、フィールドの検査も使う文字・知らないフィールド・色・前後の印・コードの指し先の検査（`label`・`keys`・`tone`・`phase`・`code_errors`。`catchup_code` で指した先の在るかを見る）。図の形を足すときはここだけを直す。長い 2 本は段に分けた: `catchup_fields.validate_fields`（79 行）は 1 つの文字・事実の並び・文字列の並び・図の並びの検査（`_text`・`_facts`・`_str_list`・`_figures_errors`）に、`_graph_errors`（60 行）は箱 1 つと線 1 本の検査（`_graph_node_errors`・`_graph_edge_errors`）に。
 - `vscode_view.py`: 描いたページを VS Code で開く所と、`/catchup setup` の VS Code の側（CLI・窓・拡張・Machine の設定）。VS Code と拡張の版が変わるときに直す。/reflect と /milestone-map も使う。
-- `vscode_opener.py`（2026-12-08、タスク e126e7 で足した）: フォーカスを取らずに開く拡張（`attention/vscode-opener/` の `package.json` と `extension.js`）との受け渡し（`~/.cache/attention/opener/` の下の動いている印・頼み・返事）と、拡張の vsix を作る所。拡張との受け渡しの形を変えるときは、`extension.js` と同じ commit で直す。
+- `vscode_opener.py`（2026-12-08、タスク e126e7 で足した）: フォーカスを取らずに開く拡張（`attention/vscode-opener/` の `package.json` と `extension.js`）との受け渡し（`~/.cache/attention/opener/` の下の動いている印・頼み・返事）と、拡張の vsix を作る所。拡張との受け渡しの形を変えるときは、`extension.js` と同じ commit で直す。頼みに項目を足すときは、拡張の印に書く頼みの版（`extension.js` の `PROTO`）を上げ、新しい項目を使う呼び手は `request_open` に要る版を渡す（2026-12-08、タスク 27f20b で版 2 にした。入れ直した後に窓を読み直していない窓は前の版のまま動き、黙って項目を読み捨てるため）。
 - `catchup_html.py`: ページを書く・index を組み直す・`setup` の入口・見本のページ。上の部品（vscode_opener を除く 5 本）の公開の名前を出し直す。`setup` は VS Code の側の 4 つの段（`vscode_view` の `check_windows`・`no_server`・`ensure_extension`・`ensure_settings`）と見本を描く段に分けた。
 
 ### /whose-turn の報告（`scripts/whose-turn.py` の `report` 341 行・`pr_facts` 121 行）
