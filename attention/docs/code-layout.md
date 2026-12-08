@@ -260,7 +260,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ### 読み手の git の設定への合わせ（2026-12-08、タスク 710a18）
 
-改名の探し方の設定（`diff.renames`・`status.renames`）が `copies` の読み手のために、木の組を改名だけの探し方で取り直して複写の元を添える所（`localgit.no_copies`・`with_copy_sources`・`changemap.working_tree` の取り直し）が 3 か所に重なっていた。設定ごとに出力を合わせる代わりに、`localgit.run` が毎回 `-c diff.renames=true -c status.renames=true`（git の既定）を足し、どの読み手でも同じ探し方にした（`diff.relative=false` と同じ考え）。/my-turn の git の呼び口（`my_turn_git.git`・`git_bytes`）も同じ `CONFIG_SANE` を足す（/check-world の `steps-prep.py` は作り直し中の例外なので触っていない）。木・行数・コードブロックの diff が同じ対で数えられるので、合わせる所は要らなくなった。
+改名の探し方の設定（`diff.renames`・`status.renames`）が `copies` の読み手のために、木の組を改名だけの探し方で取り直して複写の元を添える所（`localgit.no_copies`・`with_copy_sources`・`changemap.working_tree` の取り直し）が 3 か所に重なっていた。設定ごとに出力を合わせる代わりに、`localgit.run` が毎回 `-c diff.renames=true -c status.renames=true`（git の既定）を足し、どの読み手でも同じ探し方にした（`diff.relative=false` と同じ考え）。/my-turn の git の呼び口（`my_turn_git.git`・`git_bytes`）も同じ `CONFIG_SANE` を足す（/check-world の git の呼び口 `steps_io.git` は、まだ `CONFIG_SANE` を足していない）。木・行数・コードブロックの diff が同じ対で数えられるので、合わせる所は要らなくなった。
 
 読み手から見て変わる所: `copies` の読み手の木で、複写先の右に出ていた「複写元: <元>」が出なくなり、設定の無い読み手と同じく新規（`+`）とだけ出る。`false` の読み手でも、改名は削除と新規に割らずに 1 行で出る。試験（`tests/changemap-suite.py` の `test_reader_rename_setting_cannot_change_the_tree_or_the_frames`）は、設定なし・`false`・`true`・`copies` の 4 通りで、木とコードブロックが設定なしのときと同じかを見る。
 
@@ -289,7 +289,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ### Workflow の小さな関数（2026-12-08、タスク f641c7）
 
-dig-lines.js と dig-world.js が同じ字で持っていた CTRL・`clean`・`fnv`・`meansWords`・`str`（dig-world.js は `shq`・`asciiJson`・B64・`b64` も）を、正本 `prompts/helpers.js` から生成器が各台本の区画に書き戻す形にした。区画は jscpd の印で囲み、重なりに数えない（正本は 1 つ。`prompts/README.md` の「小さな関数の共用」）。コードの行は前と同じで、並びが変わったのは `str` と `blank` の前後だけ。my-turn-dig.js の写しは、空回しの試験 `tests/my-turn-dig-dry.mjs` を点検のタスク 10e9f9 が分けている間は触らず、後で同じ区画に替える。
+dig-lines.js と dig-world.js が同じ字で持っていた CTRL・`clean`・`fnv`・`meansWords`・`str`（dig-world.js は `shq`・`asciiJson`・B64・`b64` も）を、正本 `prompts/helpers.js` から生成器が各台本の区画に書き戻す形にした。区画は jscpd の印で囲み、重なりに数えない（正本は 1 つ。`prompts/README.md` の「小さな関数の共用」）。コードの行は前と同じで、並びが変わったのは `str` と `blank` の前後だけ。my-turn-dig.js の写しは、空回しの試験 `tests/my-turn-dig-dry.mjs` を点検のタスク 10e9f9 が分けている間は触らず、後で同じ区画に替える。それまでの my-turn-dig.js の写しと区画との重なりは、区画の jscpd の印のため汚れの照合に数えない（同じ字かは空回しの試験 tests/dig-world-dry.mjs の texts が見る）。
 
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 
