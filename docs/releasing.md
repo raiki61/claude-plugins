@@ -27,7 +27,7 @@
 1. 一時の場所（ブランチに乗らない git worktree）で、部署のブランチの先頭に対して `[land]` の `check` のコマンド（ゲート）を回す。試験は回さない（[ADR 0077](adr/0077-tests-run-only-in-ci.md)）。
 2. ゲートが緑なら、main をブランチの先頭へ fast-forward して push する。CI は待たない。
 
-main に入った commit の SHA が新しい版になり、自動の更新を有効にした利用者の手元には次の起動か `/plugin marketplace update` で届く（[公式の文書「Release a new version」](https://code.claude.com/docs/en/plugins/host-marketplace#release-a-new-version)）。plugin のフォルダの外だけを変えた commit でも、版の字（main の SHA）は変わる。
+main に入った commit の SHA が新しい版になり、自動の更新を有効にした利用者の環境には次の起動か `/plugin marketplace update` で届く（[公式の文書「Release a new version」](https://code.claude.com/docs/en/plugins/host-marketplace#release-a-new-version)）。plugin のフォルダの外だけを変えた commit でも、版の字（main の SHA）は変わる。
 
 ## tag を作らない理由と、依存の版の範囲
 

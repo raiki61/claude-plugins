@@ -20,7 +20,7 @@ desk = "my_notes/司令塔"
 default_role = "作業"   # --task で --role を省いたときの役
 
 # 受け持ちごとの model・effort（2026-10-17。持ち主「雑用っぽい部署はsonnetでいい」「全部がopus highで都度も常設も動いてるのもあるのでは」）。
-# 手元の測りでは決めず、公開の指針で決める（my_notes の AGENTS.md の「モデル」。仕事ごとの格と effort の成績・費用の目安は works-dispatch/skills/dispatch/references/models.md）。
+# 自前の測りでは決めず、公開の指針で決める（my_notes の AGENTS.md の「モデル」。仕事ごとの格と effort の成績・費用の目安は works-dispatch/skills/dispatch/references/models.md）。
 # - 安いモデル（Sonnet）は、正確に言い表せる決まった仕事だけ（"Pick a smaller model when the work is routine."）。
 # - プラグインのコードを直す受け持ちは Opus・high（"Long-horizon coding is where effort genuinely buys accuracy."）。
 #   アカウントの既定は high（main・p1・p2）と medium（p3。Opus 5.5 の既定）で割れるので、high を書いてそろえる。
@@ -31,7 +31,7 @@ default_role = "作業"   # --task で --role を省いたときの役
 #   書いた日（2026-10-18）は main・p1・p2・p3 の 4 アカウントの ~/.claude*/settings.json がどれも "model": "opus" で、動くモデルは変わらない。
 #   ただし new の部署は、起動したときの値と違うので、次のタスクの前に一度起動し直される。
 #   my_notes の .claude/company.toml（my_notes の 4 役とも model = "opus"）と同じ書き方（タスク a41972）。
-# new の担当は、次のタスクの前に新しい値で起動し直す。入れた後の外れは手元の測り（docs/model-replay.md）で見つけ、戻すのは my_notes の司令塔が持つ
+# new の担当は、次のタスクの前に新しい値で起動し直す。入れた後の外れは自前の再演（docs/model-replay.md）で見つけ、戻すのは my_notes の司令塔が持つ
 
 # always の部署と、until-idle（頼まれたときに立て、手が空いたら畳む）の部署（持ち主 2026-10-17「そうね。そうして」「作業量が増えたり依頼がふえたらスケール出来るようにね」。社長室のタスク 813bb8）
 # - always に残す: 本社の窓口だけ（my_notes の司令塔・調べもの・ノートの手入れは my_notes の会社の形）。仕組みも 2026-10-29 に until-idle にした（仕組みの項のコメント）。
@@ -294,7 +294,7 @@ Before asking, look at the departments' in-progress and queued asks with --todo.
 Also take asks that departments send by company name (--ask claude-plugins): for a --land blocked by auto mode's permission check, rerun --land <department> with the asking department's name and reply with a delivery saying whether it went in. \
 For rooms left in the --clean list, read the reasons and decide whether to clean them up; if so, run --retire <department>. \
 Of the open questions in departments' deliveries, ask the owner only those whose holder is owner:choose or owner:confirm. \
-Keep main checked out in the head office; do not switch branches there and do not edit there (so conversations that read the head office directly see the current main; 「手元の操作」 of the root CLAUDE.md). \
+Keep main checked out in the head office; do not switch branches there and do not edit there (so conversations that read the head office directly see the current main; 「ローカルの操作」 of the root CLAUDE.md). \
 `my_notes/司令塔` (the control tower) also asks this company's departments directly, so do not relay its asks. \
 Language: talk with the owner in Japanese, and keep everything the owner reads in Japanese, as 「会話」 of the root CLAUDE.md says; only text that AI alone reads, like this role text, is in English. Terms: duty = 「受け持ち」 (one entry of [[skills]]), department = 「部署」, ask = 「タスク」, ask id = 「タスク番号」, asker = 「依頼元」, delivery = 「結果報告」, open questions = 「未解決の質問」, holder = 「担当者」, front desk = 「窓口」, control tower = 「司令塔」."""
 # terms: english-end
@@ -382,7 +382,7 @@ main への取り込みは、人のレビューの代わりに、会社の形（
 # main に入れるたびに下の [[land.after]] の合図で呼ばれ、片づかなければ（1 つでも失敗したら）作業に回る（名前「配布：全アカウントに配る」の部署が立つ）。
 # 手で呼ぶなら dispatch.py --call 配布 spread-plugins（--input '{"dry_run": true}' で空打ち）。どの会話に /reload-plugins を打つか
 # （部署と窓口だけ）はこの組織の決まりなのでスクリプトに置き、その人だけの除外は ~/.config/claude-plugins/spread.toml の skip に置く。
-# 配る先は works-dispatch の設定のアカウントと、同じ手元の設定の accounts（Claude Code を使うが部署は起動しないアカウント）
+# 配る先は works-dispatch の設定のアカウントと、同じローカルの設定の accounts（Claude Code を使うが部署は起動しないアカウント）
 [[roles]]
 name = "配布"
 machine = true
@@ -390,7 +390,7 @@ machine = true
 [[roles.tools]]
 name = "spread-plugins"
 title = "全アカウントに配る"
-description = "works-dispatch の設定と手元の設定（~/.config/claude-plugins/spread.toml の accounts）の全アカウントで、この marketplace と入っているそのプラグインを更新し、marketplace に載っているのに入っていないプラグインを入れ（手元の設定の no_install の物は除く）、全アカウントに配った後に、入った版を origin/main の版（plugin.json の version。無ければ commit の SHA の頭 12 字）と照合し（そろわなければ失敗に数える）、部署と窓口の会話に /reload-plugins を打つ（ターンの途中の会話と、入力フィールドに字の在る会話は飛ばす）"
+description = "works-dispatch の設定とローカルの設定（~/.config/claude-plugins/spread.toml の accounts）の全アカウントで、この marketplace と入っているそのプラグインを更新し、marketplace に載っているのに入っていないプラグインを入れ（ローカルの設定の no_install の物は除く）、全アカウントに配った後に、入った版を origin/main の版（plugin.json の version。無ければ commit の SHA の頭 12 字）と照合し（そろわなければ失敗に数える）、部署と窓口の会話に /reload-plugins を打つ（ターンの途中の会話と、入力フィールドに字の在る会話は飛ばす）"
 inputSchema = { type = "object", properties = { dry_run = { type = "boolean", description = "true なら、することを出すだけで何も打たない" } }, additionalProperties = false }
 command = "python3 scripts/spread-plugins.py"
 fallback_role = "作業"
@@ -414,18 +414,18 @@ command = "python3 tests/ci-watch.py"
 fallback_role = "点検"
 
 # 部署の成果を main に入れる決まり（works-dispatch の --land）。持ち主の方針（2026-10-16）: CI は待たない。
-# 試験は手元でもここでも回さず、main に入った後の CI に任せる（持ち主 2026-11-23「重いのでテストはCIで回すようにしてね」。docs/adr/0077-tests-run-only-in-ci.md）。
+# 試験はローカルでもここでも回さず、main に入った後の CI に任せる（持ち主 2026-11-23「重いのでテストはCIで回すようにしてね」。docs/adr/0077-tests-run-only-in-ci.md）。
 # ここでは試験を走らせない照合だけを、下の check の順に機械で確かめる。版は上げない（プラグインの版は commit の SHA。docs/adr/0078-plugin-version-is-commit-sha.md）
 # ブランチが消した試験の一覧も出す（tests/removed-tests.py。止めない。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）
 # 文の IT の定着語でない言い方が、ファイルごとの基準の件数より増えていないかも確かめる（scripts/terms.py。辞書は works-dispatch/dispatch/terms.py）
 # 機械が読む値の受け渡しの決まり 3・4 に当たる所の件数が、ファイルごとの基準と違わないかも確かめる（tests/value-rules.py。標準 docs/standards/machine-readable-values.md。数えるだけで数秒）
 # 2026-10-20 から 2026-11-23 までは、軽い検査の次に、変更が入力に当たる試験だけを回す tests/land-check.py を置いていた（docs/adr/0076-land-runs-affected-tests.md）。
-# 部署の手元の試験と合わせて機械が重くなったので外し、試験は全部 main に入った後の CI が回す。赤は点検が原因の commit を git revert で戻す（docs/adr/0073-land-bumps-and-no-tags.md）
+# 部署がローカルで回す試験と合わせて機械が重くなったので外し、試験は全部 main に入った後の CI が回す。赤は点検が原因の commit を git revert で戻す（docs/adr/0073-land-bumps-and-no-tags.md）
 # 最後に、ブランチが書いた文書を初見の読み手に読ませ、詰まりが在れば止める（gates の branch-check。推測で埋めた箇所だけなら通す。読み 1 回に 2〜4 分。
 # 同じ中身の判定は覚えるので、リベースの打ち直しでは読み直さない）。安いゲートを先に、遅い初見読みを最後に並べる
 # 初見読みには --fixer で語の一覧の置き換え（works-dispatch/dispatch/terms.py の fix_text）を渡し、IT の定着語に語を置き換えただけの行は
 # 書き換えに数えない（置き換えは文書の全体に散り、文書を丸ごと読み直させて、元からある書き方の詰まりで止めた。2026-10-19、タスク 109fb3）
-# mode の名前 ff-after-ci は「ゲートの後に fast-forward」の意味で、ゲートが CI とは限らない。ここは gate = "check"（手元の検証）なので CI を待たない
+# mode の名前 ff-after-ci は「ゲートの後に fast-forward」の意味で、ゲートが CI とは限らない。ここは gate = "check"（ローカルの検証）なので CI を待たない
 [land]
 mode = "ff-after-ci"
 gate = "check"
