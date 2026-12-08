@@ -33,6 +33,6 @@ def run(args, cwd=None, timeout=60, env=None, input=None, text=True):
             env={**os.environ, **env} if env else None, **io, **enc)
     except subprocess.TimeoutExpired:
         return Done(None, empty, f"{timeout} 秒で応答がない")
-    except (OSError, subprocess.SubprocessError) as e:
+    except (OSError, ValueError, subprocess.SubprocessError) as e:  # ValueError は引数の NUL 文字など
         return Done(None, empty, f"{type(e).__name__}: {e}")
     return Done(r.returncode, r.stdout, r.stderr)
