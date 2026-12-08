@@ -142,52 +142,72 @@ REUSE_FIELDS = ("key", "question", "resultStatus", "answer", "files", "urls", "e
                 "children", "verdict", "worth", "findingKind", "locations", "cost", "finePremise")
 
 
+class _ReuseJudge:
+    """前の回のノード 1 件が、今の差分とファイルの上でも使い回せるかを決める（prior_reuse の判定の部分）。"""
+
+    def __init__(self, fingerprints, top, record_dir, same_diff):
+        self.fingerprints, self.top, self.record_dir, self.same_diff = fingerprints, top, record_dir, same_diff
+
+    def is_diff(self, p):
+        return is_record_diff(p, self.top, self.record_dir)
+
+    def considered(self, paths):
+        # 記録のフォルダの差分のファイルは、ファイルごとには数えない（same_diff〔本文が今と同じ、前の回の 1 本目の
+        # 差分のファイルの名前。なければ None〕で見る）
+        return [p for p in paths if not self.is_diff(p)]
+
+    def same(self, p):
+        # 記録のフォルダのほかのファイル（thread・justifications）は毎回書き直すので、同じとみなさない
+        if not isinstance(p, str) or in_record_dir(p, self.top, self.record_dir):
+            return False
+        n = my_turn_git.norm_path(p, self.top)
+        fp = self.fingerprints.get(n) if n else None
+        return bool(fp) and fp["then"] is not None and fp["then"] == fp["now"]
+
+    def same_d(self, p):
+        return bool(self.same_diff) and posixpath.basename(p.strip().replace("\\", "/")) == self.same_diff
+
+    def files_unchanged(self, paths):
+        """paths のうち、記録のフォルダの差分でないものが全部同じで、差分のものは本文が同じ。"""
+        return all(self.same(f) for f in self.considered(paths)) and all(self.same_d(f) for f in paths if self.is_diff(f))
+
+    def reusable(self, node):
+        """使い回せるなら (読んだ・部品のファイル, 反証の根拠のファイル)、使い回せないなら None。"""
+        if node.get("resultStatus") not in ("leaf", "split", "unverified", "undecided"):
+            return None
+        urls, read, parts = node_paths(node)
+        files = self.considered(read)
+        # 差分のファイルを読んだノードは、files に挙げていないファイルの差分も読んでいる。
+        # 差分の本文が前の回と同じときだけ使い回す
+        diffs = [f for f in read + parts if self.is_diff(f)]
+        if not (files or diffs) or not all(self.same(f) for f in files) or not all(self.same_d(f) for f in diffs):
+            return None
+        # GitHub の今の状態（open な issue・PR・検索の結果）に頼った答えは使い回さない（my-turn-dig.js の liveGitHub）
+        if any(is_live_github(u) for u in urls + [e.get("path") for e in node.get("evidence") or [] if isinstance(e, dict)]):
+            return None
+        # web のページに頼った答えは、比べた PR の部品のファイルも同じときだけ
+        if urls and not all(self.same(f) for f in self.considered(parts)):
+            return None
+        return verdict_paths(node)
+
+
 def prior_reuse(rec, fingerprints, top, record_dir, same_diff):
     """前の回の記録から、使い回せるノードだけを抜いた小さい形（Workflow の args の priorRecord に渡す）。
 
     記録を丸ごと args に載せると、会話がその全部を Workflow の呼び出しに書き写すことになる。使い回せるかの
     判定は Workflow（my-turn-dig.js の reuse）も同じ条件でもう一度するので、ここは絞るだけ（設計の 7）。
     """
-    def is_diff(p):
-        return is_record_diff(p, top, record_dir)
-
-    def considered(paths):
-        # 記録のフォルダの差分のファイルは、ファイルごとには数えない（same_diff〔本文が今と同じ、前の回の 1 本目の
-        # 差分のファイルの名前。なければ None〕で見る）
-        return [p for p in paths if not is_diff(p)]
-
-    def same(p):
-        # 記録のフォルダのほかのファイル（thread・justifications）は毎回書き直すので、同じとみなさない
-        if not isinstance(p, str) or in_record_dir(p, top, record_dir):
-            return False
-        n = my_turn_git.norm_path(p, top)
-        fp = fingerprints.get(n) if n else None
-        return bool(fp) and fp["then"] is not None and fp["then"] == fp["now"]
-
-    def same_d(p):
-        return bool(same_diff) and posixpath.basename(p.strip().replace("\\", "/")) == same_diff
-
+    judge = _ReuseJudge(fingerprints, top, record_dir, same_diff)
     nodes = []
     for node in rec.get("nodes") or []:
-        if not isinstance(node, dict) or node.get("resultStatus") not in ("leaf", "split", "unverified", "undecided"):
+        if not isinstance(node, dict):
             continue
-        urls, read, parts = node_paths(node)
-        files = considered(read)
-        # 差分のファイルを読んだノードは、files に挙げていないファイルの差分も読んでいる。
-        # 差分の本文が前の回と同じときだけ使い回す
-        diffs = [f for f in read + parts if is_diff(f)]
-        if not (files or diffs) or not all(same(f) for f in files) or not all(same_d(f) for f in diffs):
-            continue
-        # GitHub の今の状態（open な issue・PR・検索の結果）に頼った答えは使い回さない（my-turn-dig.js の liveGitHub）
-        if any(is_live_github(u) for u in urls + [e.get("path") for e in node.get("evidence") or [] if isinstance(e, dict)]):
-            continue
-        # web のページに頼った答えは、比べた PR の部品のファイルも同じときだけ
-        if urls and not all(same(f) for f in considered(parts)):
+        vread = judge.reusable(node)
+        if vread is None:
             continue
         item = {k: node.get(k) for k in REUSE_FIELDS}
         # 反証が根拠にしたファイルが変わったら、判定は持ち越さない（もう一度反証する）
-        vread = verdict_paths(node)
-        if not all(same(f) for f in considered(vread)) or not all(same_d(f) for f in vread if is_diff(f)):
+        if not judge.files_unchanged(vread):
             item["verdict"] = None
         nodes.append(item)
     return {"version": my_turn_record.RECORD_VERSION, "kind": rec.get("kind"), "purpose": rec.get("purpose"),

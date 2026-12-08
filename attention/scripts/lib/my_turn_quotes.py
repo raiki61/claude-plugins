@@ -62,22 +62,24 @@ class QuoteReader:
                 self.cache[key] = lines_of(out.decode("utf-8", "replace")) if rc == 0 else None
         return self.cache[key]
 
+    def resolve_rev(self, spec):
+        """path の頭の commit の印を版に解く。(版, 印を外した path, 解けなかった印) を返す。"""
+        m = re.match(r"^([0-9a-f]{7,64}):(.+)$", spec)
+        if not m:
+            return self.head, spec, None
+        sha, rest = m.groups()
+        if self.base and self.base.startswith(sha):
+            return self.base, rest, None
+        if sha not in self.revs:
+            rc_r, out_r = my_turn_git.git("rev-parse", "--verify", "--quiet", sha + "^{commit}")
+            self.revs[sha] = out_r.strip() if rc_r == 0 and out_r.strip() else None
+        if self.revs[sha]:
+            return self.revs[sha], rest, None
+        return self.head, spec, sha
+
     def why_missing(self, path, line, quote):
         """合えば None、合わなければ訳。"""
-        rev, spec, unresolved = self.head, path.strip(), None
-        m = re.match(r"^([0-9a-f]{7,64}):(.+)$", spec)
-        if m:
-            sha, rest = m.groups()
-            if self.base and self.base.startswith(sha):
-                rev, spec = self.base, rest
-            else:
-                if sha not in self.revs:
-                    rc_r, out_r = my_turn_git.git("rev-parse", "--verify", "--quiet", sha + "^{commit}")
-                    self.revs[sha] = out_r.strip() if rc_r == 0 and out_r.strip() else None
-                if self.revs[sha]:
-                    rev, spec = self.revs[sha], rest
-                else:
-                    unresolved = sha
+        rev, spec, unresolved = self.resolve_rev(path.strip())
         disk = os.path.realpath(my_turn_git.abs_path(spec, self.top))
         if rev == self.head and disk.startswith(self.record_dir + os.sep):
             where, lines = "記録のフォルダ", self.lines("disk", disk)
@@ -155,14 +157,8 @@ def b64_rows(words):
     return rows
 
 
-def check_rows(rows):
-    """根拠の行を照合する（Workflow の写しの照合の段が打つ形）。
-
-    1 行目は {workdir, base, head, recordDir}、続く行は 1 件ずつ [id, path, line, quote, sum]。sum が合わない行と
-    読めない行は照合せず garbled に数える。id も読めない行と、前の行と同じ id の行は checked に数えない（Workflow は
-    数の違う束を丸ごと確かめていないものにする。同じ id を数えると、1 件を重ねて別の 1 件を落とした写しの数が合い、
-    落ちた件が照合済みに数わる）。"""
-    rows = [l for l in (x.rstrip("\r\n") for x in rows) if l.strip()]
+def _reader_of_head_row(rows):
+    """照合の入力の 1 行目から、作業場に移って QuoteReader を作る。入力が悪ければ Stop。"""
     try:
         head_row = json.loads(rows[0]) if rows else None
     except ValueError:
@@ -177,30 +173,47 @@ def check_rows(rows):
     if rc != 0 or not top.strip():
         raise my_turn_git.Stop("quotes-input", "%s は git の作業場でありません" % head_row["workdir"])
     rd = head_row.get("recordDir")
-    reader = QuoteReader(head_row.get("base") or None, head_row.get("head") or None, top.strip(),
-                         os.path.realpath(rd) if isinstance(rd, str) and rd else os.path.join(top.strip(), ".no-record-dir"))
+    return QuoteReader(head_row.get("base") or None, head_row.get("head") or None, top.strip(),
+                       os.path.realpath(rd) if isinstance(rd, str) and rd else os.path.join(top.strip(), ".no-record-dir"))
+
+
+def _row_garbled(item):
+    """[id, path, line, quote, sum] の形か、sum が合うかを見て、壊れていれば True。"""
+    return (len(item) != 5 or not isinstance(item[1], str) or not isinstance(item[3], str) or not isinstance(item[4], str)
+            or not isinstance(item[2], int) or fnv.fnv32("%s\n%s\n%s\n%s" % (item[0], item[1], item[2], item[3])) != item[4])
+
+
+def _row_id(row):
+    """読めない行から id だけ取る。取れなければ None。"""
+    m = re.match(r'^\s*\["(Q\d+)"', row)
+    return m.group(1) if m else None
+
+
+def check_rows(rows):
+    """根拠の行を照合する（Workflow の写しの照合の段が打つ形）。
+
+    1 行目は {workdir, base, head, recordDir}、続く行は 1 件ずつ [id, path, line, quote, sum]。sum が合わない行と
+    読めない行は照合せず garbled に数える。id も読めない行と、前の行と同じ id の行は checked に数えない（Workflow は
+    数の違う束を丸ごと確かめていないものにする。同じ id を数えると、1 件を重ねて別の 1 件を落とした写しの数が合い、
+    落ちた件が照合済みに数わる）。"""
+    rows = [l for l in (x.rstrip("\r\n") for x in rows) if l.strip()]
+    reader = _reader_of_head_row(rows)
     checked, missing, garbled, seen = 0, [], [], set()
     for row in rows[1:]:
         try:
             item = json.loads(row)
         except ValueError:
             item = None
-        if not (isinstance(item, list) and item and isinstance(item[0], str)):
-            m = re.match(r'^\s*\["(Q\d+)"', row)
-            if m and m.group(1) not in seen:
-                seen.add(m.group(1))
-                checked += 1
-                garbled.append(m.group(1))
+        readable = isinstance(item, list) and item and isinstance(item[0], str)
+        rid = item[0] if readable else _row_id(row)
+        if rid is None or rid in seen:
             continue
-        if item[0] in seen:
-            continue
-        seen.add(item[0])
+        seen.add(rid)
         checked += 1
-        if len(item) != 5 or not isinstance(item[1], str) or not isinstance(item[3], str) or not isinstance(item[4], str) \
-                or not isinstance(item[2], int) or fnv.fnv32("%s\n%s\n%s\n%s" % (item[0], item[1], item[2], item[3])) != item[4]:
-            garbled.append(item[0])
+        if not readable or _row_garbled(item):
+            garbled.append(rid)
             continue
         why = bad_shape(item[1], item[2], item[3]) or reader.why_missing(item[1], item[2], item[3])
         if why:
-            missing.append({"id": item[0], "why": why})
+            missing.append({"id": rid, "why": why})
     return {"ok": True, "checked": checked, "missing": missing, "garbled": garbled}

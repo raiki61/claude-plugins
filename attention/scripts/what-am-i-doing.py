@@ -125,6 +125,26 @@ def text_of(content):
     return "\n".join(p for p in parts if p)
 
 
+def take_prompt(o, turns, unknown):
+    """user のレコード 1 件から、依頼者が打った発言なら新しい往復を始め、知らない promptSource なら数える。"""
+    source = transcript.prompt_source(o)
+    body = text_of(o.get("message", {}).get("content")).strip() if source == "human" else ""
+    if body:
+        turns.append({"at": o.get("timestamp"), "ask": body,
+                      "reply": "", "tools": {}, "marks": []})
+    elif source == "unknown":
+        unknown[o["promptSource"]] = unknown.get(o["promptSource"], 0) + 1
+
+
+def read_notes(unknown, replies, turns):
+    """記録の形が変わったかもしれない印（知らない promptSource・返答だけで依頼が 0 件）の注記の並び。"""
+    notes = [n for n in [transcript.unknown_sources_note(unknown)] if n]
+    if replies and not turns:
+        notes.append(f"返答が {replies} 件あるのに、打った発言が 0 件だった。コマンドだけの会話でなければ、"
+                     "Claude Code が記録の形（promptSource の値）を変えたかもしれない")
+    return notes
+
+
 def read(path):
     """記録を 1 度なめて、題と往復の並びを組み立てる。
 
@@ -149,21 +169,12 @@ def read(path):
             if kind == "ai-title" and o.get("aiTitle"):
                 title = o["aiTitle"]
             elif kind == "user":
-                source = transcript.prompt_source(o)
-                body = text_of(o.get("message", {}).get("content")).strip() if source == "human" else ""
-                if body:
-                    turns.append({"at": o.get("timestamp"), "ask": body,
-                                  "reply": "", "tools": {}, "marks": []})
-                elif source == "unknown":
-                    unknown[o["promptSource"]] = unknown.get(o["promptSource"], 0) + 1
+                take_prompt(o, turns, unknown)
             elif kind == "assistant":
                 replies += 1
-            if kind == "assistant" and turns:
-                add_reply(turns[-1], o.get("message", {}).get("content", []))
-    notes = [n for n in [transcript.unknown_sources_note(unknown)] if n]
-    if replies and not turns:
-        notes.append(f"返答が {replies} 件あるのに、打った発言が 0 件だった。コマンドだけの会話でなければ、"
-                     "Claude Code が記録の形（promptSource の値）を変えたかもしれない")
+                if turns:
+                    add_reply(turns[-1], o.get("message", {}).get("content", []))
+    notes = read_notes(unknown, replies, turns)
     return title, turns, first_ts, dt.datetime.fromtimestamp(path.stat().st_mtime), notes
 
 
