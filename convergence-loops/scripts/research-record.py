@@ -47,8 +47,8 @@ import sys
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import (  # noqa: E402
-    DECIDERS, GATE_VERDICTS, THICKNESS, _rows, _tables, check_convergence, check_gate, check_lists, check_sampling,
-    check_thickness, fail, is_str_list, not_applicable, publish_main, require_bool, require_dict, require_int, require_key, require_labels,
+    DECIDERS, GATE_VERDICTS, THICKNESS, Gate, _rows, _tables, check_convergence, check_gates, check_lists, check_sampling,
+    check_thickness, fail, gate_blockers, is_str_list, not_applicable, publish_main, require_bool, require_dict, require_int, require_key, require_labels,
     require_list, require_record, require_str, require_str_list, run, utf8_output,
 )
 
@@ -75,9 +75,13 @@ VERDICT_FIELDS = _rows("判定語", Verdict, {
     "qualified": (("correction",), "概ね正しいが重要な限定・精密化が要る。correction に限定を書く"),
     "unverifiable": (("needs",), "一次情報に到達できない。needs に「何が確認できれば判定できるか」"),
 })
-# **収束ゲート（rederiver / cold-reader）を走らせる段。** 「軽量でない」を読む側が 2 語で並べていたので、
-# 段を足した周にその 1 段だけゲートを課されないまま緑になる。厚みの三段の表がここの正本。
-GATED_THICKNESS = tuple(t for t in THICKNESS if t != "light")
+# ゲートと、必須になる段（厚みの三段の表が正本: rederiver / cold-reader は標準以上、cartographer は重厚だけ）。
+# 検査は record_common.check_gates が行の属性で分ける（名前で分岐しない）
+GATES = _rows("ゲート", Gate, {
+    "rederiver": ("standard", False, (), "独立導出なしで収束を名乗るな"),
+    "cold_reader": ("standard", True, (), "初見の読み手なしで報告を出すな"),
+    "cartographer": ("heavy", False, ("new_blind_spots",), "これ無しで盲点ゼロを名乗るな"),
+})
 # 制約の出典の独立性（P0-1/P0-5）。surveyor 自書は rederiver の扱いが変わるため、
 # 自由文字列でなく二値で申告させる。
 ORIGINS = ("independent", "surveyor_written")
@@ -225,7 +229,7 @@ def _check_claim(cl, path, i, ids, cluster_expect):
         require_str(cl, field, f"{where}（verdict={verdict}）")
     for flag in ("load_bearing", "refuted"):
         require_bool(cl, flag, where)
-    if verdict != "unverifiable":
+    if verdict in CHECKED_VERDICTS:
         if "sources" not in cl:
             fail(f"{where} に 'sources' が無い——出典なしの判定は認めない")
         if not is_str_list(cl["sources"]) or not cl["sources"]:
@@ -247,36 +251,6 @@ def _check_corrections(rec, path):
         elif no != start + i:
             fail(f"{path}: 訂正の番号が連番でない（{i}番目が no={no}、先頭は no={start}）")
         require_str(c, "text", f"{path}: corrections[{i}]")
-
-
-def _check_gates(rec, path, conv):
-    """ゲート 3 つ: 厚みの段ごとに省略（not_applicable）と飛ばし（not_run）を受けるかと、走ったゲートの形（validate の一部）"""
-    gates = require_dict(rec["gates"], f"{path}: 'gates'")
-    for g in ("rederiver", "cold_reader", "cartographer"):
-        if g not in gates:
-            fail(f"{path}: gates に '{g}' が無い")
-        v = gates[g]
-        # ゲートの省略が許される段は「厚みの三段」の表が正本:
-        # rederiver / cold-reader は標準以上で必須、cartographer は重厚のみ必須。
-        required = rec["thickness"] == "heavy" if g == "cartographer" else rec["thickness"] in GATED_THICKNESS
-        if not_applicable(v):
-            if required:
-                what = ("重厚段で cartographer を省略している——これ無しで盲点ゼロを名乗るな" if g == "cartographer"
-                        else f"{rec['thickness']} 段でゲート '{g}' を省略している")
-                fail(f"{path}: {what}（止まった run で走らなかったなら status=not_run と reason）")
-            continue
-        # **飛ばした（not_run）は「この段では走らせない」（not_applicable）と別の値。** 止まった run の必須の
-        # ゲートにだけ許す——収束を名乗る記録で受けると、走らなかったゲートが緑と区別できなくなる
-        if isinstance(v, dict) and v.get("status") == "not_run":
-            require_str(v, "reason", f"{path}: gates.{g}（not_run）")
-            if conv["outcome"] != "stopped":
-                fail(f"{path}: 収束を名乗りながらゲート '{g}' を飛ばしている（not_run は outcome=stopped の記録でだけ受ける）")
-            if not required:
-                fail(f"{path}: {rec['thickness']} 段で走らせないゲート '{g}' を飛ばしたと名乗っている（not_applicable と reason で書け）")
-            continue
-        check_gate(g, v, path)
-        if g == "cartographer":
-            require_int(v, "new_blind_spots", f"{path}: gates.cartographer")
 
 
 def _check_process(rec, path, gaps, ids, load_bearing_count):
@@ -336,7 +310,7 @@ def validate(rec, path):
     _check_corrections(rec, path)
     check_lists(rec, path, (("terms", ("term", "definition")), ("numbers", ("value", "source"))))
     check_convergence(conv, path, OUTCOMES)   # 結末は上で先に見てある（ここでの結末の検査は必ず通る）
-    _check_gates(rec, path, conv)
+    check_gates(rec, path, GATES, conv["outcome"])
     check_sampling(rec["sampling"], path, "sampled_ids", ids, "主張 id")
     _check_process(rec, path, gaps, ids, load_bearing_count)
     _check_decisions(rec, path, gaps)
@@ -360,20 +334,13 @@ def blockers(rec):
             f"抜き取りで判定が {smp['overturned']} 件覆っている——飽和ではない。通常ラウンドへ戻れ"
         )
 
-    for g in ("rederiver", "cartographer"):
-        v = rec["gates"][g]
-        if not not_applicable(v) and v["verdict"] != "pass":
-            out.append(f"{g} が pass していないのに収束を名乗っている（{v['verdict']}）")
+    out += gate_blockers(rec, GATES, "収束")
 
     cart = rec["gates"]["cartographer"]
     if not not_applicable(cart) and cart["new_blind_spots"] > 0:
         out.append(
             f"cartographer の新規盲点が {cart['new_blind_spots']} 件残っている——盲点ゼロが収束条件"
         )
-
-    cr = rec["gates"]["cold_reader"]
-    if not not_applicable(cr) and cr["rounds"][-1]["verdict"] != "pass":
-        out.append("cold-reader が pass していないのに収束を名乗っている")
     return out
 
 

@@ -185,7 +185,7 @@ def _check_question_fields(q, where):
     extra_fields = QUESTION_KINDS[kind].fields
     require_fields(q, ("reason",) + extra_fields + QUESTION_STATUS[status], where,
                    "きっかけ・根拠を書け", f"kind={kind} / status={status}")
-    if kind == "fork":
+    if "options" in extra_fields:
         opts = q["options"]
         if (
             not isinstance(opts, list)

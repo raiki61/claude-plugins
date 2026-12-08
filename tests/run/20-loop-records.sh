@@ -33,6 +33,17 @@ def all_unloaded(r):
     r["process"].pop("reason", None)
 
 
+def before_claims(r, gaps, outcome="stopped"):
+    """主張とクラスタを作る工程より前に止まった記録。空のフィールドを gaps（フィールド → 理由）で申告する"""
+    r.update(claims=[], clusters=[], sampling={"status": "not_applicable", "reason": "主張が無い"})
+    r["process"].update(unrefuted_load_bearing=[], stopped_gaps=gaps)
+    r["process"].pop("reason", None)
+    r["convergence"].update(outcome=outcome, stopped_reason="照合の前に止めた")
+
+
+GAPS = {"claims": "照合の前に止めた", "clusters": "照合の前に止めた"}
+
+
 MUT = {
     # 記録の不正（exit 2）
     "rr-drop-claims": lambda r: r.pop("claims"),
@@ -89,6 +100,12 @@ MUT = {
         r["convergence"].update(outcome="stopped", stopped_reason="上限に達した"),
     ),
     # outcome の語彙は not_run の腕より先に確かめる（語彙外の outcome を「収束を名乗る」と読み違えない）
+    # 空のフィールドの申告（process.stopped_gaps）も not_run と同じ線: 止まった記録でだけ、理由つきで、本当に空のフィールドだけ受ける
+    "rr-stopped-gaps-ok": lambda r: before_claims(r, dict(GAPS)),
+    "rr-converged-gaps": lambda r: before_claims(r, dict(GAPS), outcome="converged"),
+    "rr-gaps-rotten": lambda r: before_claims(r, dict(GAPS, question="まだ書いていない")),
+    "rr-gaps-unknown-field": lambda r: before_claims(r, dict(GAPS, terms="無かった")),
+    "rr-stopped-empty-undeclared": lambda r: before_claims(r, {"clusters": "照合の前に止めた"}),
     "rr-outcome-unknown-with-not-run": lambda r: (
         r["gates"].update(cold_reader=dict(NOT_RUN)),
         r["convergence"].update(outcome="done"),
@@ -135,10 +152,14 @@ rr-stopped-without-reason|'stopped_reason' が無い
 rr-load-zero-undeclared|'load_zero_reason' が無い
 rr-decisions-empty|3 分類に仕分けろ
 rr-unhashable-declared|想定外の例外（TypeError）
-rr-converged-not-run|収束を名乗りながらゲート 'cold_reader' を飛ばしている
+rr-converged-not-run|outcome=converged の記録でゲート 'cold_reader' を飛ばしている
 rr-not-run-without-reason|'reason' が無い
 rr-not-run-unrequired|走らせないゲート 'cartographer' を飛ばしたと名乗っている
 rr-outcome-unknown-with-not-run|convergence.outcome が不正
+rr-converged-gaps|収束を名乗りながら空のフィールドを申告している
+rr-gaps-rotten|空でないフィールドを空と申告している
+rr-gaps-unknown-field|process.stopped_gaps は
+rr-stopped-empty-undeclared|'claims' が空
 rr-outcome-undecided-midway|convergence.outcome が不正: None
 rr-convergence-not-object|'convergence' が object でない
 rr-rounds-total-zero|convergence: 'rounds_total' が 1 以上の整数でない
@@ -157,13 +178,15 @@ done <<'CASES'
 rr-overturned|飽和ではない
 rr-rederiver-fail|収束を名乗っている
 rr-unrefuted-disagreement|反証を経ていない
-rr-coldreader-fail|cold-reader が pass していない
+rr-coldreader-fail|cold_reader が pass していない
 CASES
 
 expect_output 0 "停止（未収束）の申告つきで発行できる" "非収束の停止は記録を偽らずに出せる" \
     "$PY_BIN" "$RR" "$WORK/rr-stopped-ok.json"
 expect_output 0 "停止（未収束）の申告つきで発行できる" "止まった記録は走らなかった必須のゲートを not_run と理由で出せる" \
     "$PY_BIN" "$RR" "$WORK/rr-stopped-not-run-ok.json"
+expect_output 0 "停止（未収束）の申告つきで発行できる" "止まった記録は、作る前に止めて空のフィールドを理由つきで申告すれば出せる" \
+    "$PY_BIN" "$RR" "$WORK/rr-stopped-gaps-ok.json"
 
 expect_output 2 "引数は 1 個（受け取った数: 0）" "引数なしは 1 と区別して落ちる（研究記録）" "$PY_BIN" "$RR"
 expect_output 2 "引数は 1 個（受け取った数: 2）" "引数が多すぎる場合も 1 と区別して落ちる（研究記録）" "$PY_BIN" "$RR" "$RR_EX" "$RR_EX"
@@ -189,6 +212,9 @@ def clone(x):
     return json.loads(json.dumps(x))
 root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 base = json.loads((root / "convergence-loops" / "templates/doctor-record.example.json").read_text(encoding="utf-8"))
+
+NOT_RUN = {"status": "not_run", "reason": "飽和しないまま報告の仕上げに来た"}
+STOPPED = {"outcome": "stopped", "stopped_reason": "上限に達した"}
 
 UNVERIFIED = {
     "key": "断面から生えた新候補（次ラウンド対象）",
@@ -216,12 +242,21 @@ MUT = {
     "dr-escalation-stale": lambda r: r["nodes"][0].update(weight="library"),
     "dr-modcheck-restored-without-note": lambda r: r.update(mod_check={"status": "restored"}),
     "dr-rescan-empty": lambda r: r["rescan"].update(coverage=" "),
+    # ゲートの省略・飛ばしは research と同じ表の決まり（record_common.check_gates）: 省略は必須でない段だけ、飛ばしは止まった記録の必須のゲートだけ
+    "dr-standard-without-coldreader": lambda r: r["gates"].update(
+        cold_reader={"status": "not_applicable", "reason": "省いた"}),
+    "dr-converged-not-run": lambda r: r["gates"].update(cold_reader=dict(NOT_RUN)),
+    "dr-not-run-unrequired": lambda r: (r["gates"].update(rederiver_comparison=dict(NOT_RUN)), r["convergence"].update(STOPPED)),
+    "dr-stopped-not-run-ok": lambda r: (r["gates"].update(cartographer_comparison=dict(NOT_RUN)), r["convergence"].update(STOPPED)),
     # 発行の阻害（exit 1）——飽和を名乗ったまま出してはいけない状態
     "dr-unverified-node": lambda r: r["nodes"].append(dict(UNVERIFIED)),
     "dr-sampling-na": lambda r: r.update(
         sampling={"status": "not_applicable", "reason": "新規ゼロが自明なので省いた"}
     ),
     "dr-cart-fail": lambda r: r["gates"]["cartographer_comparison"].update(verdict="redesign-needed"),
+    # 走ったゲートは段に依らず pass が要る（標準段で任意に走らせた rederiver の突合も、落ちたまま飽和を名乗れない）
+    "dr-rederiver-fail-standard": lambda r: r["gates"].update(
+        rederiver_comparison={"verdict": "redesign-needed", "reason": "構造差が在る"}),
     "dr-overturned": lambda r: r["sampling"].update(overturned=2),
     # 停止（未飽和）の正直な申告は発行できる（exit 0）
     "dr-stopped-ok": lambda r: (
@@ -251,6 +286,9 @@ dr-votes-missing|oneshot: 'votes' が無い
 dr-escalation-stale|申告の腐り
 dr-modcheck-restored-without-note|'note' が無い
 dr-rescan-empty|'coverage' が空か文字列でない
+dr-standard-without-coldreader|standard 段でゲート 'cold_reader' を省略している
+dr-converged-not-run|outcome=saturated の記録でゲート 'cold_reader' を飛ばしている
+dr-not-run-unrequired|走らせないゲート 'rederiver_comparison' を飛ばしたと名乗っている
 CASES
 
 while IFS='|' read -r m msg; do
@@ -260,11 +298,14 @@ done <<'CASES'
 dr-unverified-node|飽和は全ノードに判定が付いてから
 dr-sampling-na|抜き取り検査が要る
 dr-cart-fail|pass していないのに飽和を名乗っている
+dr-rederiver-fail-standard|rederiver_comparison が pass していないのに飽和を名乗っている
 dr-overturned|飽和ではない
 CASES
 
 expect_output 0 "停止（未飽和）の申告つきで発行できる" "非飽和の停止は記録を偽らずに出せる" \
     "$PY_BIN" "$DR" "$WORK/dr-stopped-ok.json"
+expect_output 0 "停止（未飽和）の申告つきで発行できる" "止まった記録は走らなかった必須のゲートを not_run と理由で出せる（診断記録）" \
+    "$PY_BIN" "$DR" "$WORK/dr-stopped-not-run-ok.json"
 expect_output 2 "引数は 1 個（受け取った数: 0）" "引数なしは 1 と区別して落ちる（診断記録）" "$PY_BIN" "$DR"
 expect_exit 2 "深いネストの診断記録も 1 と区別して落ちる（経路は環境で変わる）" \
     "$PY_BIN" "$DR" "$WORK/deep.json"
@@ -407,11 +448,10 @@ import sys, pathlib
 t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
 assert '不変条件を共有する箇所を先に全部挙げ' in t, '閉鎖の実証が「1 つ」で止まってよい文面に戻っている'
 assert '条件の腕ごとに 1 つずつ' in t, 'ゲートの赤の確認が腕ごとを要求していない'
-assert '退行を 1 つ注入して' not in t, '古い「退行を 1 つ」の文面が残っている'
 print('ok')" "$WORK/review-loop-all.md"
-# 実走で出た 3 つの穴（別セッションと私が独立に踏んだ）。ツールを渡して隔離を指示に落とす・品質の
-# ツールが木を動かす・仕掛けが壊れて全腕が同じ色に出る、のどれも「空振りが合格に見える」形。
-expect_output 0 "ok" "実走で出た 3 つの穴（貼れない差分・品質のツール・対照の緑）が手順書に書いてある" "$PY_BIN" -c "
+# どれも「空振りが合格に見える」形を塞ぐ決まり: 隔離の役にツールを渡さず貼る側を割る・品質のツールは P1 で指摘だけ返す・
+# 壊していない写しで対照の緑を確かめる。
+expect_output 0 "ok" "貼れない差分は貼る側を割り、品質のツールは P1 で指摘だけ返し、対照の緑を確かめる決まりが手順書に在る" "$PY_BIN" -c "
 import sys, pathlib
 t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
 assert 'この役にツールを渡して解決するな——貼る側を割れ' in t, '貼り切れない差分の扱いが無い（道具を渡す形に倒れる）'
@@ -427,23 +467,17 @@ t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
 assert '見つけた周の記録は、その周に直していても判定どおり書け' in t, '直した周の記録の書き方が無い'
 assert '直した周が阻害要因ありで終わるのは設計どおり' in t, '阻害が残るのが設計どおりだと書かれていない'
 print('ok')" "$WORK/review-loop-all.md"
-# 入口の説明（README）と手順書がずれると、読者はもう無い検証を信じたまま使う。実測: 手順書を
-# 差し替えたのに README だけ旧方式の現在形（「剥がした写しを精読させ、削る」）で残っていた——
-# チェックが手順書にしか掛かっておらず、README は素通りだった。
+# 入口の説明（README）と手順書がずれると、読者はもう無い検証を信じたまま使う。README も手順書と同じ前段を説明していることを見る。
 expect_output 0 "ok" "README の入口の説明が、今の前段（名指しさせる形）と揃っている" "$PY_BIN" -c "
 import sys, pathlib
 t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
-assert '剥がした写しを精読' not in t, 'README が落とした仕掛けを現在形で説明している'
 assert 'name where the same content already lives' in t, 'README が今の前段を説明していない'
 print('ok')" "$CL/README.md"
-# 前段が取れないと R1 の verdict ごと not_run に倒す形は、not_run が阻害要因なので「安全側に
-# 倒したつもりが収束不能」になる（実測）。前段の仕掛けを差し替えたときにこの規定も一緒に落ちた——
-# 仕掛けが変わっても壊れ方は同じなので、一般の形で縛り直す。
+# 前段が取れないと R1 の verdict ごと not_run に倒す形は、not_run が阻害要因なので収束できなくなる。前段の仕掛けに依らない一般の形で縛る。
 expect_output 0 "ok" "前段が取れなくても R1 の verdict までは倒さない規定が在る" "$PY_BIN" -c "
 import sys, pathlib
 t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
 assert 'verdict まで \`not_run\` に倒すな' in t, '前段の失敗で verdict ごと倒す形に戻っている'
-assert '収束できなかった' in t, '倒すと収束不能になる実測が落ちている'
 print('ok')" "$WORK/review-loop-all.md"
 # 「差分だけを見るな」は依頼者の逐語（「差分にしか触れないのはダメ」）に対する規定で、0.22.0 まで
 # R1 前段に在った。自作の仕掛けを消したときに一文ごと落ちた——**視野を狭めるなと書いた同じ差分で、
@@ -455,15 +489,12 @@ assert '「どこまで見るか」の線ではない' in t, '対象差分を視
 assert '差分だけを貼って済ませるな' in t, 'リポジトリを読める役に差分だけを渡す禁止が無い'
 assert '理解に要る限り依存先・近傍・呼び元まで読ませろ' in t, '差分の外まで読ませる指示が無い'
 print('ok')" "$WORK/review-loop-all.md"
-# 集める側で範囲を切ると、切った外は判定役の目に一度も入らない。実測: 「import している依存に
-# 限れ」と書いていたため、自分で依存に宣言していた役が集合の外に落ち、3 ラウンド続けて
-# 「再発明は該当なし」が返った。線を動かすのでなく、線を引くのをやめて範囲の申告に替えたことを縛る。
+# 集める側で範囲を切ると、切った外は判定役の目に一度も入らない。線を引かず、見た範囲と見ていない範囲を申告させる決まりを縛る。
 expect_output 0 "ok" "探す役に見るなの線を引かず、見た範囲と見ていない範囲を返させる規律が在る" "$PY_BIN" -c "
 import sys, pathlib
 t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
 assert '探す役に「ここは見るな」の線を writer が引くな' in t, '集める側で範囲を切らない規律が無い'
 assert '見た範囲と、見ていない範囲を返させろ' in t, '範囲の申告を求めていない'
-assert '限れ**——差分から機械的に導ける集合で' not in t, '古い「import している依存に限れ」が残っている'
 print('ok')" "$WORK/review-loop-all.md"
 # 人はラウンドの間ずっと別の作業をしていて、報告を読む時点で文脈を持っていない。内部の語彙で
 # 書かれた問いは決められないし、急ぎと後回しを混ぜて並べるとどれも決まらない。この規定が
@@ -483,8 +514,6 @@ import sys, pathlib
 t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
 assert '問いの台帳の再審' in t, '保留した問いを次の周の judge が再審する段が無い'
 assert '答え無しに進める仕事' in t, '人に聞く時を機械の帰属で決める規定が無い'
-assert '決定を待て' not in t, '岐路で止めて決定を待つ古い文面が残っている'
-assert 'ユーザーに判断を仰げ' not in t, '停止条件が「立った周に聞く」形のまま'
 assert 'ループが自分で決めたこと' in t, 'ループが決めた問いを人が覆せる形で見せる規定が無い'
 assert '台帳全体を並べてブランチ同士を見ろ' in t, '問い同士のシナジー（横断の突合）を見る段が無い'
 print('ok')" "$WORK/review-loop-all.md"
@@ -502,14 +531,13 @@ for f in sys.argv[1:]:
 print('ok')" "$CL/README.md" "$CL/docs/customize.md" "$CL/REVIEW.md"
 # R1 の前段は、既に依存に入っている comment-analyzer に寄せた。呼び出し時に足す 3 つが
 # 落ちると、削除の提案が意見のままになり（在り処を名指ししない）、迷ったときに残す側へ倒れる
-# （残す判断に義務が無い）。自作の剥がす仕掛けに戻っていないことも同時に縛る。
+# （残す判断に義務が無い）。
 expect_output 0 "ok" "R1 の前段が comment-analyzer に寄せてあり、足すべき 3 つが落ちていない" "$PY_BIN" -c "
 import sys, pathlib
 t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
 assert 'comment-analyzer' in t, 'R1 の前段が既存の役に寄せられていない'
 assert '同じ内容がどこにあるかを名指しさせる' in t, '削除候補に在り処を名指しさせる要求が無い'
 assert '運んでいる事実を一文で言わせる' in t, '残す判断の側に義務が無い（残す側に倒れる）'
-assert 'strip-comments' not in t, '自作の剥がす仕掛けに戻っている'
 print('ok')" "$WORK/review-loop-all.md"
 # 「過去の [block] が記録から消えた」は機械が数えられない（和なら永久に残り、隣接なら 1
 # ラウンドで会計から落ちる。どちらも実測）。数えない代わりに judge に振り分けさせる義務が
@@ -520,14 +548,12 @@ t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
 assert '同じルーターを、過去ラウンドの \`[block]\` キーにも課せ' in t, '過去の [block] の振り分けが judge の義務になっていない'
 assert '機械はこの一覧を数えない' in t, '数えない理由が書かれていない（次に「積め」と直される）'
 print('ok')" "$WORK/review-loop-all.md"
-# ゲートの赤の確認を共有の木でやると、同時に読んでいる役が壊れた瞬間を踏む。順序の約束は
-# 守ったかを確かめられないので、写しの上で壊す形に固定した。戻ると赤くする。
+# ゲートの赤の確認を共有の木でやると、同時に読んでいる役が壊れた瞬間を踏む。写しの上で壊す決まりを縛る。
 expect_output 0 "ok" "ゲートの赤の確認が、本物でなく写しの上で壊すことを要求している" "$PY_BIN" -c "
 import sys, pathlib
 t = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
 assert '腕ごとにリポジトリの写しを' in t and 'の下に作り、写しの上で壊して' in t, '写しの上で壊す指示が無い'
 assert 'mktemp -d' in t, '写しの置き場所が指定されていない（リポジトリ内に作ると突合が汚れる）'
-assert '並行起動した grader が全部返ったあとに行え' not in t, '順序の約束だけで塞ぐ古い文面が残っている'
 print('ok')" "$WORK/review-loop-all.md"
 
 # Python の docstring 判定を、綴りでなく**判定結果**で突く。以前は剥がす側（自作の

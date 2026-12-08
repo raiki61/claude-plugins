@@ -16,6 +16,7 @@
 ——`_rows` と `_tables` はインポート時に呼ばれるので、`fail` が後ろに在ると属性の書き忘れが
 NameError（未処理例外の exit 1）になり、「記録が不正」と「阻害要因あり」の区別が付かなくなる。
 """
+import collections
 import json
 import sys
 
@@ -271,22 +272,71 @@ def check_thickness(rec, path, shown):
     if rec["thickness_decider"] not in DECIDERS:
         fail(f"{path}: 'thickness_decider' が不正: {rec['thickness_decider']!r}")
 
-def check_gate(g, v, path):
-    """走ったゲート 1 つの形。cold_reader は周ごとの判定の並び、他は判定と理由"""
+# ゲートの表の行。**名前で分岐せず、行の属性で分ける**——以前は「cartographer なら重厚だけ必須」「cold_reader なら周の並び」を
+# 本ごとに名前の if で持ち、止まった run の飛ばし（not_run）は research にだけ足されて doctor には無かった（片側にだけ当てた直し）。
+# from_: 必須になる最も薄い段（THICKNESS のキー。None は必須にしない）／rounds: 判定を周ごとの並びで持つか（cold-reader）／
+# ints: 走ったときに要る 0 以上の整数のフィールド／why: 必須なのに省略したときの訳
+Gate = collections.namedtuple("Gate", "from_ rounds ints why")
+
+def gate_required(row, thickness):
+    """その厚みの段で、ゲートが必須か（厚みの三段の表が正本で、段は薄い順に並ぶ）"""
+    return row.from_ is not None and THICKNESS.index(thickness) >= THICKNESS.index(row.from_)
+
+def gate_verdict(row, v):
+    """走ったゲートの判定（周の並びなら最後の周）"""
+    return v["rounds"][-1]["verdict"] if row.rounds else v["verdict"]
+
+def check_gates(rec, path, table, outcome):
+    """ゲートの表 `table`（名前 → Gate）の全部: 省略（not_applicable）は必須でない段だけ、飛ばし（not_run と理由）は止まった記録の必須のゲートだけ、
+    走ったゲートは形を見る。**not_run は not_applicable と別の値**——収束を名乗る記録で受けると、走らなかったゲートが緑と区別できなくなる"""
+    gates = require_dict(rec["gates"], f"{path}: 'gates'")
+    for g, row in table.items():
+        if g not in gates:
+            fail(f"{path}: gates に '{g}' が無い")
+        v = gates[g]
+        required = gate_required(row, rec["thickness"])
+        if not_applicable(v):
+            if required:
+                fail(f"{path}: {rec['thickness']} 段でゲート '{g}' を省略している——{row.why}"
+                     "（止まった run で走らなかったなら status=not_run と reason）")
+            continue
+        if isinstance(v, dict) and v.get("status") == "not_run":
+            require_str(v, "reason", f"{path}: gates.{g}（not_run）")
+            if outcome != "stopped":
+                fail(f"{path}: outcome={outcome} の記録でゲート '{g}' を飛ばしている（not_run は outcome=stopped の記録でだけ受ける）")
+            if not required:
+                fail(f"{path}: {rec['thickness']} 段で走らせないゲート '{g}' を飛ばしたと名乗っている（not_applicable と reason で書け）")
+            continue
+        check_gate(g, v, path, row)
+
+def gates_ran(rec, table):
+    """走ったゲートの (名前, 行, 返答) の並び（省略と飛ばしを除く。blockers が読む）"""
+    return [(g, row, rec["gates"][g]) for g, row in table.items()
+            if not not_applicable(rec["gates"][g]) and rec["gates"][g].get("status") != "not_run"]
+
+def gate_blockers(rec, table, claim):
+    """走ったのに pass していないゲートの阻害要因。`claim` は名乗っているもの（収束・飽和）"""
+    return [f"{g} が pass していないのに{claim}を名乗っている（{gate_verdict(row, v)}）"
+            for g, row, v in gates_ran(rec, table) if gate_verdict(row, v) != "pass"]
+
+def check_gate(g, v, path, row):
+    """走ったゲート 1 つの形。周の並び（row.rounds）なら周ごとの判定と指摘の数、他は判定と理由。row.ints の整数も要る"""
     require_dict(v, f"{path}: gates.{g}")
-    if g == "cold_reader":
-        rounds = require_key(v, "rounds", f"{path}: gates.cold_reader")
+    if row.rounds:
+        rounds = require_key(v, "rounds", f"{path}: gates.{g}")
         if not isinstance(rounds, list) or not rounds:
-            fail(f"{path}: cold_reader の rounds が空か配列でない: {rounds!r}")
+            fail(f"{path}: {g} の rounds が空か配列でない: {rounds!r}")
         for i, r in enumerate(rounds):
-            require_dict(r, f"{path}: cold_reader rounds[{i}]")
-            if require_key(r, "verdict", f"{path}: cold_reader rounds[{i}]") not in GATE_VERDICTS:
-                fail(f"{path}: cold_reader rounds[{i}] の verdict が不正: {r['verdict']!r}")
-            require_int(r, "findings", f"{path}: cold_reader rounds[{i}]")
+            require_dict(r, f"{path}: {g} rounds[{i}]")
+            if require_key(r, "verdict", f"{path}: {g} rounds[{i}]") not in GATE_VERDICTS:
+                fail(f"{path}: {g} rounds[{i}] の verdict が不正: {r['verdict']!r}")
+            require_int(r, "findings", f"{path}: {g} rounds[{i}]")
     else:
         if require_key(v, "verdict", f"{path}: gates.{g}") not in GATE_VERDICTS:
             fail(f"{path}: {g} の verdict が不正: {v['verdict']!r}")
         require_str(v, "reason", f"{path}: gates.{g}")
+    for k in row.ints:
+        require_int(v, k, f"{path}: gates.{g}")
 
 def check_sampling(smp, path, field, known, noun):
     """抜き取りは status=done か「該当なし+理由」。`field` は抜いた物の一覧の鍵、`known` はその母集団、`noun` は診断の呼び名"""
