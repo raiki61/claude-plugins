@@ -8,8 +8,8 @@
 # - 芯（taskcore。設計 docs/specs/2026-12-06-task-core-design.md の 7）は芯の外を読まない（depends_on が空）。
 # - dispatch/vendor/ はほかの場所からの写し（claude_auth.py の正本はリポジトリ直下の scripts/claude_auth.py、残りは attention。
 #   scripts/shared-copies.py が見張る）。config と limits・limits_probe が import する vendor/claude_auth.py と、config・limits・limits_probe・ghx・nodes.accounts が
-#   import する vendor/multi_account.py（複数アカウントの部品。正本はリポジトリ直下の multi-account/）だけを置き場（vendor.claude_auth・
-#   vendor.multi_account。ほかを読まない）に書き、残り（vendor/lib/ と vendor/whose-turn.py。dispatch の .py は import せず、
+#   import する vendor/multi_account_lib/（複数アカウントの部品。正本はリポジトリ直下の multi-account/）だけを置き場（vendor.claude_auth・
+#   vendor.multi_account_lib。ほかを読まない）に書き、残り（vendor/lib/ と vendor/whose-turn.py。dispatch の .py は import せず、
 #   パスで起動するだけ）は向きの対象から外す。vendor/ をまるごと外すと、claude_auth を読む import が <root>（どの置き場にも入らない物）
 #   への向きになり、root_module = "allow" の下で赤になる（タスク 465cc3）。
 # - tests/ と docs/ は下の exclude で外す。Tach 0.35.3 は tach.toml に exclude を書かないと何も外さない（src/config/project.rs の
@@ -117,13 +117,13 @@ path = "vendor.claude_auth"
 depends_on = []
 
 [[modules]]
-path = "vendor.multi_account"
+path = "vendor.multi_account_lib"
 depends_on = []
 
 # 段 1
 [[modules]]
 path = "ghx"
-depends_on = ["cmdrun", "vendor.multi_account"]
+depends_on = ["cmdrun", "vendor.multi_account_lib"]
 
 [[modules]]
 path = "claudex"
@@ -204,7 +204,7 @@ depends_on = ["claudex", "claudex_proc", "claudex_talk", "claudex_trust", "herdr
 # 段 3
 [[modules]]
 path = "config"
-depends_on = ["known_keys", "ports", "vendor.claude_auth", "vendor.multi_account"]
+depends_on = ["known_keys", "ports", "vendor.claude_auth", "vendor.multi_account_lib"]
 
 [[modules]]
 path = "nodes.clean"
@@ -311,7 +311,7 @@ depends_on = ["filex"]
 
 [[modules]]
 path = "limits_probe"
-depends_on = ["limits_store", "vendor.claude_auth", "vendor.multi_account"]
+depends_on = ["limits_store", "vendor.claude_auth", "vendor.multi_account_lib"]
 
 [[modules]]
 path = "limits_tabbar"
@@ -319,7 +319,7 @@ depends_on = ["filex", "limits_entry", "limits_store"]
 
 [[modules]]
 path = "limits"
-depends_on = ["config", "limits_probe", "limits_store", "limits_tabbar", "vendor.claude_auth", "vendor.multi_account"]
+depends_on = ["config", "limits_probe", "limits_store", "limits_tabbar", "vendor.claude_auth", "vendor.multi_account_lib"]
 
 [[modules]]
 path = "nodes.assign"
@@ -437,7 +437,7 @@ depends_on = ["nodes.deliver", "ports", "roster", "taskcore", "todo"]
 
 [[modules]]
 path = "nodes.accounts"
-depends_on = ["config", "jsonio", "ports", "vendor.multi_account", "wiring"]
+depends_on = ["config", "jsonio", "ports", "vendor.multi_account_lib", "wiring"]
 
 [[modules]]
 path = "queuerun"

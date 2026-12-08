@@ -5,8 +5,8 @@
 
 この文書で使う語:
 
-- **部品**: このフォルダの `multi_account.py` 1 本。ライブラリとしても、コマンドとしても使う。
-- **使う側**: 部品を写して使うプログラム。works-dispatch（このリポジトリのプラグイン。もう使っている）と arsenal（Archon のワークフローを置く、持ち主の公開の別のリポジトリ。これから写して使う）の 2 つ。
+- **部品**: このフォルダのコマンド `multi_account.py` と、ライブラリのフォルダ `multi_account_lib/`（責務ごとの 4 つのモジュール。3）。
+- **使う側**: 部品を写して使うプログラム。今は works-dispatch（このリポジトリのプラグイン）の 1 つだけ。初めは arsenal（Archon のワークフローを置く、持ち主の公開の別のリポジトリ）も写して使う見込みだったが、arsenal の設計はアカウントの選び方を arsenal に写さないと決めている（3 の 1）。
 - **部署・会社の形**: このリポジトリで仕事ごとに立てる、役を持った AI の会話と作業場が部署。その役と受け持ちの決めが会社の形。arsenal にも別の会社（arsenal を直す AI の会話の一式）が在る。
 - **控え**: アカウントごとの使用率を書いた JSON（`<limits_dir>/<名前>.json`）。部品は読むだけで、書くのは使う側。
 - **1 段目・2 段目**: 1 段目は、この文書と同じ commit（タスク b03c1d）で部品に移した範囲（2）。2 段目は、まだ移していない使用率の取り直しとフォルダの信頼の継ぎ（2・6）。
@@ -15,19 +15,19 @@
 ## 1. 結論
 
 1. 置き場はこのリポジトリの直下の `multi-account/`（プラグインでない部品のフォルダ）。新しい公開のリポジトリは作らない。
-2. 使う側は、正本の 1 ファイルを写して使う。このリポジトリの中の写しは shared-copies が揃いを見て、ほかのリポジトリは正本の commit の SHA を決めて写し、その SHA を写しの隣に書いて版を固定する（4）。
+2. 使う側は、正本のライブラリのフォルダ（コマンドを使うならコマンドのファイルも）を写して使う。このリポジトリの中の写しは shared-copies が揃いを見て、ほかのリポジトリは正本の commit の SHA を決めて写し、その SHA を写しの隣に書いて版を固定する（4）。
 3. 部品に入れるのは、アカウントの一覧の読み方・選び方・起動の環境（CLAUDE_CONFIG_DIR）・gh の鍵の環境（GH_TOKEN）まで。使用率の取り直し（API への問い合わせ）と、使う側の言葉の付いた判断は入れない（2）。
 
 ## 2. 何を入れるか
 
-入れる物（1 段目。この文書と同じ commit で入れた）:
+入れる物（1 段目。この文書と同じ commit で入れた。置き場のモジュールは 3 の 1 の表）:
 
 - 設定: `Account`・`Hours`・`parse_hours`・`zone_of`・`parse_accounts`・`parse_settings`。TOML を読んだ表から、アカウントの並びと選び方の値を作る。読むのは、選び方とコマンドが使う鍵（アカウントの表では name・command・config_dir・limits・hours・named_only）だけで、ほかの鍵は見ないので、使う側の設定のファイル（works-dispatch の dispatch.toml など）をそのまま渡せる。
 - 控えの読み方: `read_usage`・`stale`（`TRUST_HOURS` より古い控えを当てにしない）。
 - 選び方: `rank`（使用率が上限に達したアカウント・今の時間帯に使えないアカウント・名指しのときだけ使うアカウント（名指しが無いとき）を外し、週の枠の切り替わりの早い順に並べる）・`named`・`why`。
 - 起動の環境: `config_env`（子の環境に CLAUDE_CONFIG_DIR を入れる）。Claude Code はログインの記録を設定のフォルダごとに持つので、フォルダを替えればアカウントが替わる（https://code.claude.com/docs/en/env-vars 、https://code.claude.com/docs/en/authentication ）。
 - gh の鍵: `gh_env`（`gh auth token --user` で取り出した鍵を、子の環境の GH_TOKEN にだけ入れる）・`owner_of`・`read_owners`・`user_for`。gh にはフォルダごとにアカウントを替える仕組みが無く、GH_TOKEN が保存したログインより優先される（https://cli.github.com/manual/gh_help_environment 、https://cli.github.com/manual/gh_auth_token ）。マシン全体の有効なアカウントを替える `gh auth switch` は、並行するほかの作業まで巻き込むので使わない。
-- コマンド: `rank`・`pick`・`exec`・`gh-exec`。Python で書いていない使う側（arsenal の Archon は TypeScript と Bun）が、ファイルを写してコマンドとして呼べるようにする。
+- コマンド: `rank`・`pick`・`exec`・`gh-exec`。Python で書いていない使う側が、ファイルを写してコマンドとして呼べるようにする。
 
 入れない物と、その訳:
 
@@ -42,40 +42,32 @@
 
 部品は次を守る。`tests/test_multi_account.py` の `Boundary`（1〜3）と `Gh`（4）の試験が機械で見る。
 
-1. 標準ライブラリだけで書き、1 ファイルで写せる。このため、リポジトリの長さの目安（本体の 1 ファイル 500 行以下。`works-dispatch/docs/structure.md` の「長さの目安と例外」）の例外にし、500 行を超えても分けない（1 関数 50 行以下の目安は守る）。汚れの照合（`scripts/code-dirt.py`）の基準に残る長いファイルは、この正本の 1 件だけ（写しの `works-dispatch/dispatch/vendor/multi_account.py` は正本で 1 回だけ数える）。ほかの手を採らなかった訳（2026-12-08、タスク bf4423 で問い直した）:
-   - モジュールに分ける（設定の読み方・選び方・gh の鍵・コマンドなど）: ほかのリポジトリは、正本の 1 つの URL を commit の SHA で決めて写す（4）。分けると、写す側が組のファイルを同じ SHA で揃えて写し、互いを import できる置き方にする手順が要る。このリポジトリの中の写しも、`from vendor import multi_account` で読むので、分けた先を import する道（相対の import と、直に起動したときの import の両方）を足すことになる。
-   - コマンドの所（`rank`・`pick`・`exec`・`gh-exec`。約 130 行）だけを別のファイルに出す: Python で書いていない使う側（arsenal の Archon）は、写したファイルをコマンドとして呼ぶ（2）。部品とコマンドが別のファイルになると、その使う側は 2 本を揃えて写すことになり、上と同じ手間が残る。
-   - パッケージ（PyPI）か別のリポジトリにする: 版の付け方と出荷の手順が 1 つ増え、外への公開なので作る前に持ち主に問う（4）。使う側が 3 つを超えるか、写しの手間が目立ってきたら問う。
-   - 1 ファイルのまま 500 行以下に縮める（2026-12-08、タスク 363f82 で確かめた）: 重なった処理を畳んで 693 行から 575 行にした。設定の値の形の確かめを 1 つの関数 `_take` にまとめ、1 か所からしか呼ばない小さな関数（控えの読み・pick の出力・gh のアカウントの決め方など）を呼ぶ側に入れ、`rank` の並べ替えの最後の鍵（設定の順）を消した（Python の並べ替えは安定なので、同じ順の物は設定の順に残る。https://docs.python.org/3/howto/sorting.html#sort-stability-and-complex-sorts ）。残りの行は、`rank` の行の鍵の意味と点数の決め方を書いた docstring（使う側への約束）と、関数の間の空行（PEP 8 の 2 行。https://peps.python.org/pep-0008/#blank-lines ）が多く、消すと読みやすさを下げて行数だけを合わせることになるので、消さない。
-   - works-dispatch だけが読む口を works-dispatch へ移す（2026-12-08、タスク a88539）: 「1 ファイルで写せる」が守るのは、ほかのリポジトリが写して呼ぶ口（4 つのコマンドと、その出力）だけ。そこで、コマンドが使わず works-dispatch だけが読む口（2 の「入れない物」の最初の項）を works-dispatch へ移し、575 行から 552 行にした。コマンドの出力と選び方は変わらず、変わるのは、移した 4 つの鍵の値をコマンドが確かめなくなり、悪い値が書いてあっても止めずに読み飛ばすことだけ（README の「Other keys in the same file are ignored」と同じ扱い）。残りの口は、下の一覧のとおり全部をコマンドが使うので、500 行以下にするにはコマンドの振る舞い（`rank` の JSON の行の鍵と並び、`pick` の訳の文、`exec`・`gh-exec` の決まり）を変えることになる。ほかのリポジトリから見た振る舞いを変えないので、ここで止める。
+1. 標準ライブラリだけで書き、責務ごとのモジュールに分けて、どのファイルもリポジトリの長さの目安（本体の 1 ファイル 500 行以下・1 関数 50 行以下。`works-dispatch/docs/structure.md` の「長さの目安と例外」）に収める。ライブラリの中のモジュールは相対の import で読み合い、写した先の置き場の名前（`vendor` など）に縛られない。コマンドだけが隣のライブラリを `multi_account_lib` の名前で読む。
 
-   部品の口と、使う物の一覧（2026-12-08 の正本。行数はセクションの見出しから次の見出しの前まで。works-dispatch のフィールドは `vendor.multi_account` を読むモジュール）:
-
-   | セクション | 行数 | コマンド | works-dispatch |
+   | ファイル | 行数 | 受け持つこと | works-dispatch で読むモジュール |
    | --- | --- | --- | --- |
-   | 頭の docstring | 27 | `--help` | — |
-   | import・定数・型 | 66 | 全部 | config・limits・nodes/accounts・ghx |
-   | 設定 | 107 | 全部 | config |
-   | 使用率の控え | 38 | 全部 | limits・limits_probe |
-   | 選び方 | 154 | 全部 | nodes/accounts |
-   | gh のアカウント | 43 | 全部 | ghx（`gh_env` だけ） |
-   | コマンド | 112 | 全部 | — |
-   | 起動の入口 | 5 | 全部 | — |
+   | `multi_account_lib/settings.py` | 150 | 設定の読み方 | config・limits・limits_probe |
+   | `multi_account_lib/usage.py` | 46 | 使用率の控え | limits・limits_probe・nodes/accounts |
+   | `multi_account_lib/ranking.py` | 166 | 選び方 | nodes/accounts |
+   | `multi_account_lib/gh.py` | 55 | gh の鍵 | ghx |
+   | `multi_account_lib/__init__.py` | 18 | 決まりの説明 | — |
+   | `multi_account.py` | 156 | コマンド | 写さない |
 
-   - 「全部」は、そのセクションの関数と定数をどれもコマンドが使う（呼ぶ物から辿って使う物も入れる）という意味。コマンドだけが使う口は、`CONFIG_ENV`・`SETTINGS_ENV`・`OWNERS_ENV`・`DEFAULT_COMMAND`・`Account`・`Settings`・`parse_accounts`・`config_env`・`owner_of`・`read_owners`・`user_for`・`load_settings`・`main`。works-dispatch だけが読む口は無い。
-   - 頭の docstring は、コマンドの `--help` に出る使い方の文を兼ねる。
-   - 機械で確かめる手: 正本の関数と定数の名前ごとに、works-dispatch の `vendor/` の外で `multi_account.<名前>` を grep し、どれもコマンドの `main` から辿れるかを見る。口を足すときも同じ手で、works-dispatch だけが読む物なら works-dispatch の側に置く。
+   - モジュールの間の向きは、`ranking` → `usage` → `settings` と、`ranking` → `settings` だけ。`gh` はほかを読まない。コマンドは 4 つ全部を読む。
+   - `__init__.py` は何も import しない。使う側は使うモジュールを名指して import する（例 `from multi_account_lib import ranking`）。全部の名前を `__init__.py` から出し直す形にしないのは、どの名前がどの責務に在るかを読む側から隠さないため。
+   - 前は「1 ファイルで写せる」を決まりにし、552 行の 1 ファイルを長さの目安の例外にしていた（2026-12-06〜12-08。タスク bf4423・363f82・a88539）。守りたかったのは、arsenal が 1 つの URL を SHA で決めて写し、TypeScript からコマンドとして呼べることだった。2026-12-08（タスク 0b51a2）に、写して使うほかのリポジトリが無いことを確かめた（持ち主の clone の arsenal・my_notes・lean-models・dotfiles を全部のブランチで grep し、GitHub の raiki61 の全部のリポジトリをコード検索して、当たるのはこのリポジトリだけだった）。arsenal の設計は、アカウントと認証を呼び出し元の層が決め、「鍵の探し方やアカウントの選び方を、arsenal に写さない」と決めている（https://github.com/raiki61/arsenal/blob/595d3c28e01aa517006a720d844820180bb50d4a/docs/design.md#L101-L103 、https://github.com/raiki61/arsenal/blob/595d3c28e01aa517006a720d844820180bb50d4a/docs/specs/launch.md#L88 ）。今いない使う側のために長さの目安を外す訳は無いので、1 ファイルの決まりをやめて分けた。コマンドの形（`python3 multi_account.py ...` の引数）と出力は変えていない（`--help` の説明の文のうち、写しの決まりを書いた段落だけが替わった）。
+   - 口を足すときは、受け持つモジュールに足す。works-dispatch だけが読む物は works-dispatch の側に置く（2 の「入れない物」）。
 2. Python 3.9 で読める文法で書く。works-dispatch の `limits.py` は herdr（複数の AI の会話を並べて動かす端末のツール）のタブバーから macOS の 3.9 で起動されることがあり、部品を import する。TOML を読むコマンドだけは tomllib の在る 3.11 からで、関数の中で import する。
-3. 使う側の言葉（部署・会社の形・works-dispatch・herdr）と、手元の値（パス・アカウントの名前・持ち主のほかのリポジトリの名前）を持たない。値は設定のファイルと引数から入る。arsenal も、このリポジトリも公開なので、写しに手元の値を残さない。
+3. 使う側の言葉（部署・会社の形・works-dispatch・herdr）と、手元の値（パス・アカウントの名前・持ち主のほかのリポジトリの名前）を持たない。値は設定のファイルと引数から入る。このリポジトリは公開なので、写しに手元の値を残さない。
 4. 鍵とトークンを、標準出力・標準エラー・ファイルに書かない。鍵は子のプロセスの環境にだけ入れる。
 
-依存の向きは使う側から部品への 1 方向だけ。works-dispatch では `tach.toml`（Tach は、Python のどのモジュールがどれを import してよいかを検査するツールで、その設定）に置き場 `vendor.multi_account`（import してよい先の一覧 depends_on は空）を書き、config・limits・limits_probe・ghx・nodes.accounts だけが読む。
+依存の向きは使う側から部品への 1 方向だけ。works-dispatch では `tach.toml`（Tach は、Python のどのモジュールがどれを import してよいかを検査するツールで、その設定）に置き場 `vendor.multi_account_lib`（フォルダごと 1 つ。import してよい先の一覧 depends_on は空）を書き、config・limits・limits_probe・ghx・nodes.accounts だけが読む。
 
 ## 4. 配り方と版の固定
 
-- このリポジトリの中: 正本は `multi-account/multi_account.py`。works-dispatch には `works-dispatch/dispatch/vendor/multi_account.py` に写す。直すのは正本だけで、`python3 scripts/shared-copies.py --sync multi-account/multi_account.py` で配る。写しが割れると shared-copies が赤にする。プラグインは入れた後の置き場に自分のフォルダしか無いので、実行の時に正本を読む道は無い（標準の決まり 1）。
-- ほかのリポジトリ（arsenal など）: 正本の commit の SHA を決め、`https://raw.githubusercontent.com/raiki61/claude-plugins/<SHA>/multi-account/multi_account.py` を写し、写した元の SHA を写しの隣（例 `vendor/multi_account.SOURCE` か README）に書く。上げるときは、新しい SHA から写し直し、書いた SHA を替える。動くブランチ（main）から直に読まない。shared-copies はこのリポジトリの中の写しだけを見るので、ほかのリポジトリの写しが古くなっていないかは、その使う側の持ち主が版を上げる時に確かめる（arsenal は、arsenal の会社にタスクで頼む。6）。pip が依存を写して持つ時の決まり（写した元と版を記録し、直さずに写し直す。https://github.com/pypa/pip/blob/main/src/pip/_vendor/README.rst ）と同じ形にした。
-- 公開の置き場を別に作らない訳: 使う側は 2 つ（works-dispatch と arsenal）で、どちらも 1 ファイルを写すだけで足りる。パッケージ（PyPI）や別のリポジトリにすると、版の付け方と出荷の手順が 1 つ増える。使う側が 3 つを超えるか、写しの手間が目立ってきたら、別のリポジトリへ出すかを持ち主に問う（外への公開なので、作る前に問う）。
+- このリポジトリの中: 正本は `multi-account/multi_account_lib/`。works-dispatch には `works-dispatch/dispatch/vendor/multi_account_lib/` にフォルダごと写す（コマンドは works-dispatch が起動しないので写さない）。直すのは正本だけで、直したファイルごとに `python3 scripts/shared-copies.py --sync multi-account/multi_account_lib/<ファイル>` で配る。ファイルを足したときは、写し先へも同じ名前で置く（印を持つ正本に写しが無いと shared-copies が赤にする）。写しが割れると shared-copies が赤にする。プラグインは入れた後の置き場に自分のフォルダしか無いので、実行の時に正本を読む道は無い（標準の決まり 1）。
+- ほかのリポジトリ: 正本の commit の SHA を決め、`multi-account/multi_account_lib/` の全部のファイルを（コマンドを使うなら `multi-account/multi_account.py` も、`multi_account_lib/` の隣に置いて）その SHA から写し、写した元の SHA を写しの隣（例 `vendor/multi_account_lib.SOURCE` か README）に書く。上げるときは、新しい SHA から写し直し、書いた SHA を替える。動くブランチ（main）から直に読まない。shared-copies はこのリポジトリの中の写しだけを見るので、ほかのリポジトリの写しが古くなっていないかは、その使う側の持ち主が版を上げる時に確かめる。pip が依存を写して持つ時の決まり（写した元と版を記録し、直さずに写し直す。https://github.com/pypa/pip/blob/main/src/pip/_vendor/README.rst ）と同じ形にした。
+- 公開の置き場を別に作らない訳: 使う側は works-dispatch の 1 つで、このリポジトリの中の写しで足りる。パッケージ（PyPI）や別のリポジトリにすると、版の付け方と出荷の手順が 1 つ増える。使う側が 3 つを超えるか、写しの手間が目立ってきたら、別のリポジトリへ出すかを持ち主に問う（外への公開なので、作る前に問う）。
 
 ## 5. works-dispatch の移し方
 
@@ -86,5 +78,5 @@
 
 ## 6. 次に要る物
 
-- arsenal が部品を写して使う。arsenal のリポジトリにはこのリポジトリから直に書かない。arsenal を受け持つ側（arsenal の会社）に、タスクで頼む。
-- 2 段目（使用率の取り直し・フォルダの信頼の継ぎ）は、arsenal が同じ物を要るときに移す。
+- ほかのリポジトリが部品を写して使うときは、そのリポジトリの会社にタスクで頼む（このリポジトリから直に書かない）。arsenal は今の設計では写さない（3 の 1）。
+- 2 段目（使用率の取り直し・フォルダの信頼の継ぎ）は、2 つ目の使う側が同じ物を要るときに移す。
