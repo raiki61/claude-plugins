@@ -13,6 +13,7 @@ import ghx
 import gitx
 import landtidy
 import retire
+import retirelost
 import wakenames
 import wakequeue
 import wakestate
@@ -255,6 +256,7 @@ def _clean(cfg, repo, apply, ports):
     dept_paths = {os.path.realpath(d["path"]) for d in depts}
     swept = landtidy.sweep_branches(repo, ports, found, apply)
     _print_departments(depts, ports)
+    _print_lost(cfg, repo, ports, listed, notes)
     if notes or swept:
         print("\n".join(notes + swept))
     failed, stale = _tool_places(repo, ports, apply)
@@ -281,6 +283,21 @@ def _print_departments(depts, ports):
               + (("消せる" + (f"（会話の一時の置き場の {kept} 件は、共通の .git の company/kept-tmp/ に写してから消す）" if kept else "")
                   + _boards_note(d["path"], ports))
                  if d["removable"] else f"残す（{DEPT_REASONS[d['reason']]}{_running_note(d, ports.attrs(d['path']), ports)}）"))
+
+
+def _print_lost(cfg, repo, ports, listed, notes):
+    """作業場が先に消えた部署（retirelost）のうち、この元の clone の物を出す。片付けは --apply でもせず、--retire に任せる（会話を止めるのは
+    --retire だけがする）。読めなければ訳を notes に足す。"""
+    try:
+        lost = retirelost.of_root(retirelost.find(ports.term.workspaces(), ports.term.panes(), listed,
+                                                  {acc.name: acc.config_dir for acc in cfg.accounts}), repo.source)
+    except term.Error as e:
+        notes.append(f"作業場が先に消えた部署を探せなかった（{e}）")
+        return
+    for e in lost:
+        talks = "・".join(s.get("id") or s.get("sessionId") for s in e["sessions"]) or "無し"
+        aim = e["label"] or next((s.get("id") or s.get("sessionId") for s in e["sessions"]), None)
+        print(f"部署 {retirelost.title(e)}  作業場 {e['path']} が先に消えた（会話 {talks}）  残す（畳むなら --retire {aim}）")
 
 
 def _retire_departments(depts, repo, ports):

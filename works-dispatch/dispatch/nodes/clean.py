@@ -349,6 +349,30 @@ def retire(row, source, label, h=term, g=gitx, c=None, env=None):
     return out
 
 
+def retire_lost(lost, source, h=term, g=gitx, c=None, env=None):
+    """作業場が先に消えた部署（retirelost.find の 1 件。会話は止めてある）の残りを消す: 会話ごとに一時の置き場を source の共通の .git に
+    写して（cleankeep.keep_tmp）c.remove_session で消し、端末の作業場が残っていれば閉じる。作業場もブランチも無いので、retire の
+    remove は呼ばない。写せない・消せない物が在ればそこで止める。(消せたか, 訳か消した中身)。書く口。"""
+    done = []
+    for s in lost["sessions"]:
+        job = s.get("id") or s.get("sessionId")
+        try:
+            n, dest = cleankeep.keep_tmp(c.job_tmp(s["config_dir"], job, env), source, job, g)
+        except OSError as e:
+            return False, "。".join(done + [f"会話 {job} の一時の置き場を写せないので消さない（{e}）"])
+        ok, said = c.remove_session(s["config_dir"], job, base_env=env)
+        if not ok:
+            return False, "。".join(done + [f"{chat.REMOVE_COMMAND} が会話 {job} を断った（{said}）"])
+        done.append(f"会話 {job} を消した" + (f"（一時の置き場の {n} 件を {dest} に写した）" if n else ""))
+    if lost["workspace"]:
+        try:
+            h.close_workspace(lost["workspace"])
+        except (h.Error, OSError) as e:
+            return False, "。".join(done + [f"{term.NAME} の作業場 {lost['workspace']} を閉じられない（{e}）"])
+        done.append(f"{term.NAME} の作業場 {lost['workspace']} を閉じた")
+    return True, "。".join(done)
+
+
 UNCOPIED = object()   # remove の boards の既定: 盤面をまだ写していない
 
 

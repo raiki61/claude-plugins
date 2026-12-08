@@ -7,6 +7,9 @@
 
 順:
 1. 部署を名前で探す（--move と同じ deliver_target.find_target）。窓口・always の部署は畳まない。
+1b. 名前で部署を引けなければ、作業場が先に消えた部署（retirelost。部署の記録は作業場と一緒に消えるので、端末の作業場の名札・会話の名前・
+   会話の id で引く）を探し、当たればペインをシェルに戻し、会話を止めて消し、端末の作業場を閉じて終える（2 から 4 は確かめる作業場が無いので通らない）。
+   部署の PR を本社から gh pr merge --delete-branch で入れると、gh が worktree を消し、会話だけが残った（2026-12-09、arsenal。タスク番号 c8c864）。
 1a. per-ask の受け持ちの素の名前で立った always でない部署（deliver_target.stray_duty。前の版の周期の起動が立てた物）なら、順番待ちのタスクを
    1 件ずつ受け持ちへ頼み直し、タスクごとの部署に分ける（spread。タスク番号 36ea2a）。2 の確かめより前に回すので、受けたタスクをまだ結果報告して
    いない部署でも、順番待ちのタスクは先にタスクごとの部署へ移る（その後で 2 が断る）。回せなかった件は残り、2 の確かめで断る。
@@ -37,6 +40,7 @@ from ports import chat, term  # noqa: E402
 import config  # noqa: E402
 import gitx  # noqa: E402
 import queuecmds  # noqa: E402
+import retirelost  # noqa: E402
 import endings  # noqa: E402
 import roster  # noqa: E402
 import deliver_target  # noqa: E402
@@ -73,19 +77,27 @@ class _Retire:
         """畳む部署を名前で探す（窓口と、設定の読めないときは断る）。"""
         a, ports = self.a, self.ports
         common = ports.git.common_dir(self.cwd)
+        here = gitx.root_of(common) if common else None
         try:
-            cfg, _, _, _, companies, _, notes = roster.survey(a.config, ports)
-            target = deliver_target.find_target(companies, gitx.root_of(common) if common else None, a.retire)
+            cfg, accounts, sessions, panes, companies, _, notes = roster.survey(a.config, ports)
         except term.Error as e:
             print(f"止めた: {term.NAME} を読めない（{e}）")
             return 1
+        try:
+            target = deliver_target.find_target(companies, here, a.retire)
         except deliver_target.DeliverError as e:
-            print(f"止めた: {e}")
-            return 2
-        company, dept = target["company"], target["department"]
-        if dept is None or dept.get("head_office"):
-            print("\n".join(notes + [f"止めた: 「{a.retire}」という部署が無い（畳むのは --task が立てた畳む部署。窓口は畳まない）"]))
-            return 2
+            target, refused = None, f"止めた: {e}"
+        else:
+            refused = f"止めた: 「{a.retire}」という部署が無い（畳むのは --task が立てた畳む部署。窓口は畳まない）"
+        dept = target and target["department"]
+        if not dept or dept.get("head_office"):
+            # 名前で部署を引けない: 作業場が先に消えた部署（retirelost）の残りを探す。本社の名前は探さない（窓口は畳まない）
+            got = None if dept else self.lost(companies, here, accounts, sessions, panes, notes)
+            if got is None:
+                print("\n".join(notes + [refused]))
+                return 2
+            return got
+        company = target["company"]
         if cfg is None:
             print("\n".join(notes + ["止めた: 畳むには、読める dispatch の設定が要る（会話を止めるアカウントを読む）"]))
             return 2
@@ -96,6 +108,42 @@ class _Retire:
         self.repo = config.repo_at(cfg, company["root"], ports.origin)
         self.inbox = deliver.inbox_of(ports.git.common_dir(company["root"]))
         return None
+
+    def lost(self, companies, here, accounts, sessions, panes, notes):
+        """作業場が先に消えた部署（retirelost.find）のうち、宛てた名前に当たる物を畳む。当たらなければ None、ほかは終了の値。
+        「会社/名前」で宛てたときは、その会社の元の clone の物（元の clone の分からない物も）に絞る。会話の一時の置き場は、その部署の
+        元の clone か、打った場所の会社の共通の .git の company/kept-tmp/ に写す。"""
+        ports = self.ports
+        try:
+            company_name, name = deliver_target.parse_target(self.a.retire)
+            found = retirelost.find(ports.term.workspaces(), panes, sessions, {acc.name: acc.config_dir for acc in accounts})
+        except (deliver_target.DeliverError, term.Error):
+            return None
+        roots = None if company_name is None else {os.path.realpath(c["root"]) for c in companies
+                                                   if company_name in (c["name"], os.path.basename(os.path.normpath(c["root"])))}
+        hits = [e for e in found if (name in retirelost.names(e) or self.a.retire in retirelost.names(e))
+                and (roots is None or e["root"] is None or os.path.realpath(e["root"]) in roots)]
+        if not hits:
+            return None
+        if len(hits) > 1:
+            listed = "、".join(f"{retirelost.title(e)} {e['path']}（会話 "
+                              + ("・".join(s.get("id") or s.get("sessionId") for s in e["sessions"]) or "無し") + "）" for e in hits)
+            print("\n".join(notes + [f"止めた: 作業場が先に消えた部署で「{self.a.retire}」に当たる物が 2 つ以上ある（{listed}）。"
+                                       "会話の id で --retire <会話の id> と宛てる"]))
+            return 2
+        e = hits[0]
+        source = e["root"] or here
+        if not source:
+            print("\n".join(notes + [f"止めた: 部署 {retirelost.title(e)} は作業場 {e['path']} が先に消えていて、元の clone が分からない。"
+                                       "会話の一時の置き場を写す先を決めるため、会社の場所（本社か部署の作業場）から打ち直す"]))
+            return 2
+        inbox = deliver.inbox_of(ports.git.common_dir(source))
+        ok, detail = retirelost.retire(e, source, ports)
+        deliver.log(inbox, {"kind": "retired", "at": ports.now(), "name": retirelost.title(e), "path": e["path"], "lost": True,
+                            "status": "done" if ok else "kept", "detail": detail})
+        where = f"部署 {retirelost.title(e)}（作業場 {e['path']} は先に消えていた）"
+        print("\n".join(notes + [f"{where}を畳んだ" + (f"（{detail}）" if detail else "") if ok else f"{where}は残した（{detail}）"]))
+        return 0 if ok else 1
 
     def row(self, assume_stopped=()):
         """部署の行（rows の並びのうち、この部署の作業場の物）。無ければ None。"""

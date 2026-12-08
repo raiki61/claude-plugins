@@ -276,7 +276,8 @@ def _parser_areas_land(ap):
     ap.add_argument("--done", action="store_true", help="畳む部署の場所から、結果報告してメインブランチに入れ終えたので片付けてよいと印す（このターンの"
                     "終わりに、機械が会話を止めて部屋を --clean と同じ決まりで片付ける。人がその会話に打つと外れる）")
     ap.add_argument("--retire", metavar="部署", help="畳む部署の会話を止めてから、部屋を --clean と同じ決まりで片付ける（--done の"
-                    "ターンの終わりに機械が打つ。段取りが残った部屋を止めると決めたときも打つ）")
+                    "ターンの終わりに機械が打つ。段取りが残った部屋を止めると決めたときも打つ。作業場が先に消えた部署は、"
+                    "残った会話と作業場を名前か会話の id で引いて畳む）")
     ap.add_argument("--land", metavar="部署", help="部署の成果を、会社の形の [land] の決まりでメインブランチに入れる（ゲートを待ち、緑なら fast-forward）")
     ap.add_argument("--land-order", nargs="*", metavar="部署",
                     help="メインブランチへ入れる列（会社の形の [land] の queue）を出す。部署の名前かブランチを並べれば、その順に先に入れる"

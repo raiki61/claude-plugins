@@ -96,6 +96,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `movehold.py` — `--move --if-limited` が使用上限で移さずに待つ所（待ちの印・見直す時刻・続きの知らせ）。
 - `moverestart.py` — `--move --if-changed` の判断（会社の形の起動の設定が替わったか、ほかのアカウントへ移す訳が在るか）。
 - `retire.py` — `--retire`。畳む部署の会話を止め、作業場とローカルのブランチを片付ける。
+- `retirelost.py` — 作業場が先に消えた部署（gh pr merge --delete-branch が worktree を消した形など）の残り（会話・端末の作業場・ペイン）を、消えた場所を鍵に集める。`retire.py` が名前で部署を引けなかったときに畳み、`cleans.py` が `--clean` の一覧に出す。消す手は `nodes/clean.py` の `retire_lost`。
 - `reorg.py` — 組み直しの流れ（`--reorg`・`--desk`）。
 - `handover.py` — 引き継ぎの流れ（`--handover`）。
 - `reminds.py` — リマインダーの流れ。
