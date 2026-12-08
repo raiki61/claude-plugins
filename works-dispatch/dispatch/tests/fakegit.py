@@ -58,8 +58,8 @@ class FakeGit:
         self.commits = {}   # id → {"parent", "files", "subject"}
         root = self._new(None, dict(files), "init")
         self.origin = {"main": root, **{b: root for b in branches}}      # origin のブランチ
-        self.tracking = dict(self.origin)    # 手元の refs/remotes/origin/*
-        self.local = {"main": root}       # 手元の refs/heads/*（worktree の間で共有）
+        self.tracking = dict(self.origin)    # ローカルの refs/remotes/origin/*
+        self.local = {"main": root}       # ローカルの refs/heads/*（worktree の間で共有）
         self.heads = {self.source: "main"}   # worktree の場所 → 開いているブランチ（ブランチに居なければ None）
         self.detached = {}   # ブランチに居ない worktree の場所 → 先頭の commit
         self.ids = {self.source: gitx.MAIN_ID}   # worktree の場所 → worktree の id（管理の場所 .git/worktrees/<id> の <id>）
@@ -68,12 +68,12 @@ class FakeGit:
         self.worktree_config = False   # 元の clone に extensions.worktreeConfig が入っているか
         self.stashes = []    # stash の記録（「WIP on <ブランチ>: …」の形の字）
         self.ignored = {}    # 場所 → .gitignore に当たるファイルの並び
-        self.has_origin_head = True    # 手元の origin/HEAD が在るか
+        self.has_origin_head = True    # ローカルの origin/HEAD が在るか
         self.excludes = set()
         self.dirty = set()   # 未コミットの変更が有る場所
         self.rebases = {}    # リベースの途中の場所 → (ブランチ, 元の先頭, 解けていないファイル)
         self.visits = {}     # worktree の場所 → {居たことのあるブランチ: 最後に居た時刻}（HEAD の reflog のブランチを替えた行から読む物）
-        self.upstreams = {}  # 手元のブランチ → upstream の ref（git の設定 branch.<名前>.merge。例 refs/heads/main）
+        self.upstreams = {}  # ローカルのブランチ → upstream の ref（git の設定 branch.<名前>.merge。例 refs/heads/main）
 
     # 試験が世界を作る口
 
@@ -83,7 +83,7 @@ class FakeGit:
         return sha
 
     def add_worktree(self, path, branch, start=None, creator=None):
-        """git -C <creator> worktree add [-b branch] path start の形。branch が手元に在れば start は要らない。作った場所を返す。
+        """git -C <creator> worktree add [-b branch] path start の形。branch がローカルに在れば start は要らない。作った場所を返す。
         本物の git と同じく、extensions.worktreeConfig が入っていれば、作った元の worktree（creator。既定は元の clone）の属性を写す
         （読む側は、書いた worktree の id が違うので写しと見て空と読む）。"""
         path = os.path.realpath(path)
@@ -105,7 +105,7 @@ class FakeGit:
         return path
 
     def checkout(self, path, branch, at, start=None):
-        """git -C path checkout [-b] branch の形（branch が手元に無ければ start から作る）。HEAD の reflog に、移る前と移った先を時刻 at で残す。"""
+        """git -C path checkout [-b] branch の形（branch がローカルに無ければ start から作る）。HEAD の reflog に、移る前と移った先を時刻 at で残す。"""
         path = os.path.realpath(path)
         if branch in self.heads.values():
             raise gitx.GitError(f"fatal: '{branch}' is already used by worktree")
@@ -158,7 +158,7 @@ class FakeGit:
         return self.local[branch]
 
     def push_origin(self, branch, changes, subject):
-        """ほかの clone が origin の branch に commit を足した形（手元の ref は動かさない）。"""
+        """ほかの clone が origin の branch に commit を足した形（ローカルの ref は動かさない）。"""
         parent = self.origin[branch]
         files = {**self.commits[parent]["files"], **changes}
         self.origin[branch] = self._new(parent, {k: v for k, v in files.items() if v is not None}, subject)
@@ -317,7 +317,7 @@ class FakeGit:
         return any(x.startswith((f"WIP on {branch}: ", f"On {branch}: ")) for x in self.stashes)
 
     def unpushed(self, cwd, landed=None):
-        """HEAD の上に、どの origin のブランチ（手元の控え）にも入っていない commit が有るか、今のブランチの stash が有るか。"""
+        """HEAD の上に、どの origin のブランチ（ローカルの控え）にも入っていない commit が有るか、今のブランチの stash が有るか。"""
         head = self.head_sha(cwd)
         if head is None:
             return True
@@ -392,7 +392,7 @@ class FakeGit:
         sha = self._resolve(cwd, sha)
         if not force and ref in self.origin and self.origin[ref] not in self._line(sha):
             raise gitx.GitError(f"! [rejected] {ref} (non-fast-forward)")
-        self.origin[ref] = self.tracking[ref] = sha   # git の push は手元の origin/<ref> も書き換える
+        self.origin[ref] = self.tracking[ref] = sha   # git の push はローカルの origin/<ref> も書き換える
 
     def push_rebased(self, cwd, branch, old, new):
         if (self.origin.get(branch) or "") != old:
@@ -432,11 +432,11 @@ class FakeGit:
         return "updated"
 
     def fast_forward(self, cwd, branch):
-        """手元のブランチが origin/<branch> の祖先なら fast-forward だけする（current・updated・local_only）。"""
+        """ローカルのブランチが origin/<branch> の祖先なら fast-forward だけする（current・updated・local_only）。"""
         target, head = self.tracking.get(branch), self._resolve(cwd, "HEAD")
         if head == target:
             return "current"
-        if target is None or head not in self._line(target):   # 手元が先に進んでいる・分かれた・origin/<branch> が読めない
+        if target is None or head not in self._line(target):   # ローカルが先に進んでいる・分かれた・origin/<branch> が読めない
             return "local_only"
         self.local[self.heads[self._place(cwd)]] = target
         return "updated"

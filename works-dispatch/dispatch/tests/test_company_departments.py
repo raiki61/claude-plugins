@@ -16,7 +16,7 @@ from . import scratch
 
 
 class Departments(unittest.TestCase):
-    """部署の片付け: 会話が終わり、手元の作業が無く、ブランチがメインブランチに入った部署だけを、claude rm と一緒に消す。"""
+    """部署の片付け: 会話が終わり、ローカルの作業が無く、ブランチがメインブランチに入った部署だけを、claude rm と一緒に消す。"""
 
     def setUp(self):
         self.cfg, self.root, self.g = fake_cfg()

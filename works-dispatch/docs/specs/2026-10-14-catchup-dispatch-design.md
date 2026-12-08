@@ -137,9 +137,9 @@ cost が書くのは、dispatch の控え（`<limits_dir>/dispatch-cost.json`）
    - herdr の `agent start` も使わない。素の `claude` を起こすので、アカウントを選べない。
 3'. **fresh**（一覧で回すときだけ。ただし、この段落の最初の文の「自分が作者でレビュアーの付いていない PR は 1 ターン目の `/catchup` だけを送る」は、名指しでも同じ）: 自分が作者でレビュアーの付いていない PR（`own_unreviewed`）は開くが、1 ターン目の `/catchup` だけを送り、2 ターン目の文は送らない（2026-10-16 の持ち主の決め「いつも開くようにして、my-turn はいらない」。2 ターン目の文はレビューの進め方なので、レビュアーのいない自分の作業には合わない）。会話がどこにも開いていない PR は、前に送った控えが有り、送った時刻より後に自分以外の人の動きが無く、PR の今の head（`ghx.pr_activity` が読む `headRefOid`）も控えの head のままなら、開かずに `no_news` にする（セクション 1 の 2026-10-15 の決め。アカウントも作業場も取らない）。控えが無い・動きが有る・head が違う・PR の動きが読めないなら、今までどおり assign へ渡す。`--pr` で名指したときはこの判断をしない。PR のブランチの場所で会話が開いている PR は、次の全部を満たせば送り直す（`refresh`）。満たさなければ、その理由を結末にして触らない。`--pr` で名指した PR も同じ判断をするが、3 つ目（相手の動き）は見ずに送り直す（2026-11-23 の持ち主の決め「開いてっていったときに絶対にcatchupうつの修正させて」。タスク 2d6839。名指しの PR の場所が部署の作業場〔`--task` が立てた worktree で、git 設定 `company.role` を持つ〕なら、結末は `department`）。場所で会話が 2 つ以上開いていれば `many_open`、一覧の回で GitHub から PR の動きを読めず送り直すか決められなければ `unread_news` とし、どれにも触らない。
    - 会話が手すき（`claude agents --json` の status が `idle`）。作業中は `busy`。
-   - 場所に未コミットの変更も git に足していないファイルも無い（`dirty`）、手元にしか無い commit もその枝の上の stash も無い（`unpushed`）。worktree は枝と stash を元の clone と共有するので、数えるのはその場所の HEAD とその枝の物だけ。
+   - 場所に未コミットの変更も git に足していないファイルも無い（`dirty`）、ローカルにしか無い commit もその枝の上の stash も無い（`unpushed`）。worktree は枝と stash を元の clone と共有するので、数えるのはその場所の HEAD とその枝の物だけ。
    - 前に送った時と会話を起こした時の遅い方より後に、自分以外の人の動き（コメント・レビュー・commit。Bot は数えない）が PR に有る。PR の今の head が前に送った時の控えの head と違えば（作者の push）、時刻に依らず動きが有るとする（会話の開いていない PR の判断と同じ見方。force-push で古い時刻の commit が来ることがあるため）。どちらも無ければ相手の返事を待っている途中なので `no_news`。前に送った時は `<limits_dir>/dispatch-sent.json` の控えで、入口（`dispatch.py`）が書く。書くのは PR の 1 ターン目を送れた回（結末が `sent`。2 ターン目まで送った回も、`--no-second` で 1 ターン目だけ送った回も）で、中身は PR ごとに、1 ターン目を送る直前の時刻と、その時の場所の head の commit（`{"at", "head"}`。前の版の時刻だけの控えも読む）。送った後の動きを「新しい返事」と数えるため、時刻は送る前に取る。issue から始めた件は書かない。`--open-only`（`--pr`・`--issue` と一緒に使い、作業場と会話を開くだけで `/catchup` を送らない）で PR を開いた回は、開いた時刻と head に印 `"via": "open_only"` を添えて書き、会話が開いている間は、相手の動きが有っても送り直さない（結末 `open_only`。持ち主が手で打つ前提。`--pr N` で名指せば送り直す。タスク 4f95ed）。
-   - 場所の HEAD が控えの head のままなら、どの remote の枝にも無い commit は作者の force-push で origin から消えた物で、手元で積んだ物ではない。そのときは `unpushed` を、その枝の stash だけで決める。
+   - 場所の HEAD が控えの head のままなら、どの remote の枝にも無い commit は作者の force-push で origin から消えた物で、ローカルで積んだ物ではない。そのときは `unpushed` を、その枝の stash だけで決める。
    送り直す PR は assign で新しくアカウントを選び直す。provision の前に、その場所で herdr が Claude Code の会話を見ているペイン（agent が claude）に `/exit` を送ってペインの前がシェルに戻るのを読み戻し（turn の close_session）、その場所の worktree の作業場（herdr がその場所に返す `open_workspace_id`）を閉じる（clean の release。checkout は残る）。provision は同じ場所の作業場を開き直す。
    - herdr にその場所の会話のペインが無ければ（会話が herdr の外の端末に居るなど）終えず、`close_failed`。
    - release は、その作業場の全部のペインの前がシェルかを確かめてから閉じる。シェルでない物（別の会話・エディタ・dev server）が居れば閉じず `close_failed`。同じフォルダに cd しただけのほかの作業場は閉じない（ペインの作業フォルダで探すと、持ち主の別の作業場ごと閉じてしまう）。
@@ -166,12 +166,12 @@ PR が複数あるときは、provision と launch を PR ごとに順に全部�
 
 - 場所を探す: 元の clone（`source`）の worktree を `herdr worktree list --cwd <source>` で並べ、その枝を開いている linked worktree があれば、それがその枝の場所。フォルダの名前では探さない。
 - 会話の作業フォルダが場所の中かは、assign・fresh・clean のどれでも、リンクを辿った実際のパスで比べる（`~/src` がリンクでも、`claude agents --json` が実際のパスを返しても見落とさない）。
-- 無ければ作る: `git fetch origin <枝>` の後、`herdr worktree create --cwd <source> --branch <枝> --base origin/<枝> --label <リポジトリの名前>/<枝> --no-focus` で作る。`--trust-repository` は付けない（2026-10-15 に手元の herdr 0.9.3 で、自分の持ち物の一時の git リポジトリに付けずに打って通った。herdr の文書は、持ち主が確かめたリポジトリにだけ付けるよう求めている）。元の clone が herdr で開いていなければ、herdr は create のときにその作業場も開く（list は開かない）。置き場は herdr の既定（設定の `worktrees.directory` の下の `<リポジトリ>/<枝の slug>`）に任せ、こちらで決めない。herdr は、手元に同じ名前の枝が有ればそれを開き、無ければ `--base` から作る。名前（label）は人が見るためだけで、探すのには使わない（herdr の作業場の名前は重なっても止められない。Discussion #3567「not unique by contract」）。名前を `<リポジトリの名前>/` で始めるのは、issue の番号で始まる枝の名前でも、数字で始まらないようにするため（herdr はチケットの番号で始まる表示名を受け付けなかった、という報告がある。Discussion #3284）。
-- 設定の `copy_files`（git が追わない手元だけのファイル。例 `frontend/.env.local`）を、`copy_from` のフォルダ（省けば元の clone）から作った場所へ写す。依存（仮想環境・`node_modules`）は入れない。`/catchup` と 2 ターン目は主に読む仕事で、試験を走らせる段になってから、その会話の中で入れれば足りる。
+- 無ければ作る: `git fetch origin <枝>` の後、`herdr worktree create --cwd <source> --branch <枝> --base origin/<枝> --label <リポジトリの名前>/<枝> --no-focus` で作る。`--trust-repository` は付けない（2026-10-15 にローカルの herdr 0.9.3 で、自分の持ち物の一時の git リポジトリに付けずに打って通った。herdr の文書は、持ち主が確かめたリポジトリにだけ付けるよう求めている）。元の clone が herdr で開いていなければ、herdr は create のときにその作業場も開く（list は開かない）。置き場は herdr の既定（設定の `worktrees.directory` の下の `<リポジトリ>/<枝の slug>`）に任せ、こちらで決めない。herdr は、ローカルに同じ名前の枝が有ればそれを開き、無ければ `--base` から作る。名前（label）は人が見るためだけで、探すのには使わない（herdr の作業場の名前は重なっても止められない。Discussion #3567「not unique by contract」）。名前を `<リポジトリの名前>/` で始めるのは、issue の番号で始まる枝の名前でも、数字で始まらないようにするため（herdr はチケットの番号で始まる表示名を受け付けなかった、という報告がある。Discussion #3284）。
+- 設定の `copy_files`（git が追わないローカルだけのファイル。例 `frontend/.env.local`）を、`copy_from` のフォルダ（省けば元の clone）から作った場所へ写す。依存（仮想環境・`node_modules`）は入れない。`/catchup` と 2 ターン目は主に読む仕事で、試験を走らせる段になってから、その会話の中で入れれば足りる。
 - 有れば使い直す: `git fetch origin <枝>` の後、`herdr worktree open --cwd <source> --path <場所> --label <リポジトリの名前>/<枝> --no-focus` で作業場を開く（`--path` だけでは `worktree_not_found` が返り、元の clone を `--cwd` で渡すと通った。開いている場所に打てば、その作業場をそのまま返す。2026-10-15 に 0.9.3 で見た）。
-- 作る・使い直すのどちらでも、手元の枝が origin の枝の祖先なら早送り（`git merge --ff-only`）だけする。作るときも、手元に同じ名前の古い枝が残っていれば herdr はそれを開くので、同じく揃える。
-- 祖先でないときは、作者の force-push か、手元で積んだ commit かを見分ける。HEAD が前に送った時の head（`dispatch-sent.json` の控え）と同じで、場所に未コミットの変更も git に足していないファイルも無ければ、作者の force-push とみなして `git reset --keep origin/<枝>` で揃え、注記に書く（`--keep` は未コミットの変更と重なれば git が断る）。それ以外は手元にしか無い commit があるとみなして動かさず、報告の注記に書く（fresh の `unpushed` と同じ扱い）。
-- 手元の枝が古いまま `/catchup` に渡さない。`/catchup` は枝を移るときも pull や merge をしないので、作る・使い直すのどちらでも、origin の今の head に揃えてから渡す。
+- 作る・使い直すのどちらでも、ローカルの枝が origin の枝の祖先なら早送り（`git merge --ff-only`）だけする。作るときも、ローカルに同じ名前の古い枝が残っていれば herdr はそれを開くので、同じく揃える。
+- 祖先でないときは、作者の force-push か、ローカルで積んだ commit かを見分ける。HEAD が前に送った時の head（`dispatch-sent.json` の控え）と同じで、場所に未コミットの変更も git に足していないファイルも無ければ、作者の force-push とみなして `git reset --keep origin/<枝>` で揃え、注記に書く（`--keep` は未コミットの変更と重なれば git が断る）。それ以外はローカルにしか無い commit があるとみなして動かさず、報告の注記に書く（fresh の `unpushed` と同じ扱い）。
+- ローカルの枝が古いまま `/catchup` に渡さない。`/catchup` は枝を移るときも pull や merge をしないので、作る・使い直すのどちらでも、origin の今の head に揃えてから渡す。
 - その場所かその下を作業フォルダにする会話が、どのアカウントにも有れば、2 節の 3' の fresh で送り直すかを決める。送り直すときは古い会話を終え、herdr の作業場を閉じ（checkout は残る）、同じ場所を開き直す。送り直さないものは作業場に触らない。
 - fork の PR（head が別のリポジトリ）は、origin に枝が無いので作らず `provision_failed` で知らせる（判断。guided-resolver では起きていない）。
 
@@ -180,18 +180,18 @@ PR が複数あるときは、provision と launch を PR ごとに順に全部�
 - `gh issue develop --list <番号>` で issue に結んだ枝を探し、有ればその枝の場所を使う（2 本以上なら最初の 1 本で、残りを報告の注記に並べる）。
 - 結んだ枝が見えなければ、その issue を閉じる PR（`gh issue view --json closedByPullRequestsReferences` のうち、このリポジトリの開いた PR。fork の PR は除く）の枝を使う。GitHub の文書は、issue に結んだ枝から PR を作ると、枝の結びつきを外して PR に置き換えると書く。PR を作った後の issue に枝を作り直さないため（判断）。
 - どちらも無ければ `gh issue develop <番号> --base <既定の枝>` で GitHub に枝を作って issue に結び、`--list` で読み戻した枝を使う。枝の名前は gh の既定に任せる。この操作は GitHub に枝を作る外への書き込みで、持ち主が `--issue` で指したときだけ、`--dry-run` でないときだけ行う（`--dry-run` は「枝を作って結ぶ」と注記に書くだけ）。
-- その枝の場所を上と同じに作り、会話を起こして 1 ターン目に `/catchup <番号>` を送って止める。`/catchup` に issue の番号を渡すと、attention はその issue で前回自分が触ってから何が起きたかを出す（PR がまだ無いので、PR の指摘・CI の材料は無い。枝は、名前にその番号を持つ手元の枝が 1 本のときだけ移るが、会話はもうその枝の場所で起きている）。2 ターン目の文はレビューの文なので送らない。PR を作るのは起こした会話の中の仕事。
+- その枝の場所を上と同じに作り、会話を起こして 1 ターン目に `/catchup <番号>` を送って止める。`/catchup` に issue の番号を渡すと、attention はその issue で前回自分が触ってから何が起きたかを出す（PR がまだ無いので、PR の指摘・CI の材料は無い。枝は、名前にその番号を持つローカルの枝が 1 本のときだけ移るが、会話はもうその枝の場所で起きている）。2 ターン目の文はレビューの文なので送らない。PR を作るのは起こした会話の中の仕事。
 - issue が閉じていれば、枝を探しも作りもせず、`issue_closed` を結末にして止める（閉じた作業のために GitHub に枝を作らない。判断）。
 - `--issue` は `--pr` と一緒には使えない（1 回に 1 つの入口）。送り直しも片付けもしない。
 
 片付けは、一覧で回す dispatch の最後に同じコマンドがする（2026-10-15 から。`--pr`・`--issue` で指したときと `--dry-run` は消さない。`--dry-run` は片付ける物を並べる）。`dispatch.py --clean`（並べる）と `--clean --apply`（消す）も残す。
 
 - 対象は、元の clone の linked worktree（元の clone 自身は対象にしない。herdr が linked と返しても、元の clone と同じ実際のパスの物は必ず外す）。対象を元の clone の worktree に限るので、関係ないリポジトリの場所は並びにも入らない。
-- 候補にするのは、次の 5 つを全部満たす場所（worktree）だけ。1 つ目は、その枝の PR が閉じている（マージ済みか閉じた）こと。2 つ目は、その場所かその下を作業フォルダにする会話がどのアカウントにも無いこと。3 つ目は、未コミットの変更も git に足していないファイルも無いこと。4 つ目は、手元の枝の先頭（いちばん新しい commit）が、PR の head の commit と同じか、PR の head から辿れる祖先であること（origin より遅れているだけで、手元にしか無い commit が無い）。PR の head の commit が手元に無くて祖先かを確かめられなければ、4 つ目は満たさないとして残す。5 つ目は、設定の `copy_files` に書いたファイルのうち写し元と中身が違うもの（その場所で書き換えた手元だけのファイル）が無いこと。git が追わないファイルのうち、それ以外（依存・生成物など）は場所と一緒に捨ててよい（作り直せる。持ち主 2026-10-15 の決め）。写し元と違う `copy_files` が有れば消さずに残し、そのファイルを報告に出す。PR の無い枝（issue から始めて PR をまだ作っていないもの）は消さない。
-- 枝の PR は `gh pr list --head <枝> --state all` で読む（fork の PR は除き、開いたものが有ればそれ、無ければいちばん新しいもの）。手元の作業の判定は、その場所の HEAD とその枝の上の stash だけを見る（worktree は枝と stash を元の clone と共有する）。
-- `--clean` は候補を並べるだけで、`--apply` を付けた時だけ消す。消すのは `herdr worktree remove --workspace <ID>`（未コミットの変更か git に足していないファイルがあれば、herdr は `dirty_worktree_requires_force` で断る。`--force` は付けない）。herdr の remove は作業場の ID で指すので、開いていない場所は `herdr worktree open` で開いてから消す。消えたことを herdr の並びで読み戻してから、手元の枝も消す（herdr の remove は手元の枝を残す。消す直前に、先頭が候補に選んだ時と同じことをもう一度確かめ、違えば残して注記に書く）。遅れているだけの場所を候補にするのは 2026-10-20 から（前は同じかどうかだけを見て、遅れているだけの場所を残し続けた）。
-- 一覧で回す dispatch は、閉じた PR の場所のうち、会話が開いていても、会話が 1 つだけで手すきで手元の作業も無いものは、会話を終えてから消す。会話を終えるのは送り直しと同じ形（herdr で会話を見ているペインに `/exit`。herdr の外の会話は終えない）で、終えた後に会話の一覧を取り直し、その場所に会話が無いことを確かめてから消す。作業中・会話が 2 つ以上・手元の作業の有るものは残し、注記で名指す。会話や herdr を読めないときは、片付けを飛ばすか、その場所を残して注記に書き、traceback で止めない。
-- 一覧で回す dispatch は、開いている PR のうち自分の番の一覧に無い物（自分の番でなくなった PR）の場所も見る（2026-10-19 から。タスク 0ac81f）。閉じる会話は、引数なしの dispatch がその PR に `/catchup` を送った相手と言い切れる物に限る。言い切れるのは、次の 2 つを両方満たすとき。1 つ目は、その PR の送った控え（`dispatch-sent.json`。最後に `/catchup` を送った時刻と head を持つ）に、引数なしの回で送った印 `via: listing` が有ること（印は 2026-10-19 から書くので、それより前の控えは満たさない）。2 つ目は、会話の起動の時刻（`claude agents --json` の `startedAt`）が、控えの送った時刻より前であること（送った後に起動した会話は、持ち主が自分で開いた物）。その会話が 1 つだけ開いていて、手すきで、未コミットの変更も手元にしか無い commit も無ければ（送り直しと同じ見方）、会話を終えて herdr の作業場を閉じる（clean の release）。worktree と枝は残す。自分の番に戻れば、一覧の回が同じ場所に新しい会話を立てる（送り直しと同じく、古い会話は使わない）。作業中・手元の作業の有るものは残して注記で名指す。持ち主が自分で開いた会話・`--pr` で見に行った会話には触らない。同じ PR の worktree（ブランチの checkout）の中で会話が 2 つ以上開いているときは、どれにも触らない。触らない会話は、言い切れない訳（送った記録が無い・`via: listing` が無い・記録より後に起動された・起動の時刻が分からない・会話が 2 つ以上）を添えた 1 行で名指す（2026-10-20 から。前は何も出さなかった）。自分の番の一覧（whose-turn）を読めなければ dispatch ごと止まり、`--pr`・`--issue` の回は一覧を読まないので、どちらも閉じない。whose-turn は PR ごとのコメントなどを上限の件数までしか取らず、上限に当たった PR を画面の出力の「走査の上限に当たったもの」に並べるが、`--json` の出力にはこの並びを出さない。そのため、取りこぼしで自分の番から外れた PR を dispatch は見分けられず、その会話を閉じうる。閉じても worktree・枝・会話の記録は残り、自分の番に戻れば開き直す。
+- 候補にするのは、次の 5 つを全部満たす場所（worktree）だけ。1 つ目は、その枝の PR が閉じている（マージ済みか閉じた）こと。2 つ目は、その場所かその下を作業フォルダにする会話がどのアカウントにも無いこと。3 つ目は、未コミットの変更も git に足していないファイルも無いこと。4 つ目は、ローカルの枝の先頭（いちばん新しい commit）が、PR の head の commit と同じか、PR の head から辿れる祖先であること（origin より遅れているだけで、ローカルにしか無い commit が無い）。PR の head の commit がローカルに無くて祖先かを確かめられなければ、4 つ目は満たさないとして残す。5 つ目は、設定の `copy_files` に書いたファイルのうち写し元と中身が違うもの（その場所で書き換えたローカルだけのファイル）が無いこと。git が追わないファイルのうち、それ以外（依存・生成物など）は場所と一緒に捨ててよい（作り直せる。持ち主 2026-10-15 の決め）。写し元と違う `copy_files` が有れば消さずに残し、そのファイルを報告に出す。PR の無い枝（issue から始めて PR をまだ作っていないもの）は消さない。
+- 枝の PR は `gh pr list --head <枝> --state all` で読む（fork の PR は除き、開いたものが有ればそれ、無ければいちばん新しいもの）。ローカルの作業の判定は、その場所の HEAD とその枝の上の stash だけを見る（worktree は枝と stash を元の clone と共有する）。
+- `--clean` は候補を並べるだけで、`--apply` を付けた時だけ消す。消すのは `herdr worktree remove --workspace <ID>`（未コミットの変更か git に足していないファイルがあれば、herdr は `dirty_worktree_requires_force` で断る。`--force` は付けない）。herdr の remove は作業場の ID で指すので、開いていない場所は `herdr worktree open` で開いてから消す。消えたことを herdr の並びで読み戻してから、ローカルの枝も消す（herdr の remove はローカルの枝を残す。消す直前に、先頭が候補に選んだ時と同じことをもう一度確かめ、違えば残して注記に書く）。遅れているだけの場所を候補にするのは 2026-10-20 から（前は同じかどうかだけを見て、遅れているだけの場所を残し続けた）。
+- 一覧で回す dispatch は、閉じた PR の場所のうち、会話が開いていても、会話が 1 つだけで手すきでローカルの作業も無いものは、会話を終えてから消す。会話を終えるのは送り直しと同じ形（herdr で会話を見ているペインに `/exit`。herdr の外の会話は終えない）で、終えた後に会話の一覧を取り直し、その場所に会話が無いことを確かめてから消す。作業中・会話が 2 つ以上・ローカルの作業の有るものは残し、注記で名指す。会話や herdr を読めないときは、片付けを飛ばすか、その場所を残して注記に書き、traceback で止めない。
+- 一覧で回す dispatch は、開いている PR のうち自分の番の一覧に無い物（自分の番でなくなった PR）の場所も見る（2026-10-19 から。タスク 0ac81f）。閉じる会話は、引数なしの dispatch がその PR に `/catchup` を送った相手と言い切れる物に限る。言い切れるのは、次の 2 つを両方満たすとき。1 つ目は、その PR の送った控え（`dispatch-sent.json`。最後に `/catchup` を送った時刻と head を持つ）に、引数なしの回で送った印 `via: listing` が有ること（印は 2026-10-19 から書くので、それより前の控えは満たさない）。2 つ目は、会話の起動の時刻（`claude agents --json` の `startedAt`）が、控えの送った時刻より前であること（送った後に起動した会話は、持ち主が自分で開いた物）。その会話が 1 つだけ開いていて、手すきで、未コミットの変更もローカルにしか無い commit も無ければ（送り直しと同じ見方）、会話を終えて herdr の作業場を閉じる（clean の release）。worktree と枝は残す。自分の番に戻れば、一覧の回が同じ場所に新しい会話を立てる（送り直しと同じく、古い会話は使わない）。作業中・ローカルの作業の有るものは残して注記で名指す。持ち主が自分で開いた会話・`--pr` で見に行った会話には触らない。同じ PR の worktree（ブランチの checkout）の中で会話が 2 つ以上開いているときは、どれにも触らない。触らない会話は、言い切れない訳（送った記録が無い・`via: listing` が無い・記録より後に起動された・起動の時刻が分からない・会話が 2 つ以上）を添えた 1 行で名指す（2026-10-20 から。前は何も出さなかった）。自分の番の一覧（whose-turn）を読めなければ dispatch ごと止まり、`--pr`・`--issue` の回は一覧を読まないので、どちらも閉じない。whose-turn は PR ごとのコメントなどを上限の件数までしか取らず、上限に当たった PR を画面の出力の「走査の上限に当たったもの」に並べるが、`--json` の出力にはこの並びを出さない。そのため、取りこぼしで自分の番から外れた PR を dispatch は見分けられず、その会話を閉じうる。閉じても worktree・枝・会話の記録は残り、自分の番に戻れば開き直す。
 - 前の版が作った PR ごとの clone（前の版の設定の `clone_root` の下の `<リポジトリの名前>-pr-<番号>`）は、この版では扱わない。元の clone の worktree ではないので、並びにも入らない。移る時に持ち主の前で 1 回だけ手で片付ける（判断。同じ片付けを 2 通り持たない）。設定に `clone_root` が残っていても、ほかの知らない鍵と同じく読み飛ばす（止めない）。
 
 ## 4. ノードの作りの決まり
@@ -201,9 +201,9 @@ PR が複数あるときは、provision と launch を PR ごとに順に全部�
 - **D1 旧 works の部品に頼らない。** `works-dispatch/dispatch/` は、`works/.shared/`・`works/dev/`・`works/darkfactory/`・`works/blk-*` のファイルを読まず、import もしない。darkfactory は works-factory に置き換わったら外されるので、頼ると一緒に壊れる。機械: `works-dispatch/dispatch/` の字にそれらのパスが無い。
 - **D2 処理は Python に置き、シェルの文字列に Python を埋めない。** 旧 works は起動の処理を sh の関数と、sh の文字列に埋めた Python に持ち、写しが食い違った。入口も Python にする。機械: `works-dispatch/dispatch/` に `.sh` が無い。
 - **D3 ノードは流れを知らない。** ノードは引数と JSON のファイルのパスで受け、JSON で返す。どのノードの次に何を呼ぶかは、入口の `works-dispatch/dispatch/dispatch.py` だけが持つ（works-factory の、流れはグラフだけが持ち助け手は流れを知らない、の形）。後で、入口の流れの一部をぶつかりを減らすために別のファイル（`orders.py`・`landing.py`・`calls.py`・`move.py`・`reorg.py`・`retire.py`・`starts.py`）に分け、Claude Code が起こすフック（`*_hook.py`）も足したので、流れを持つのはこの入口の側の全部になった（層の全体は [internals.md](../internals.md) の「形」）。機械: `works-dispatch/dispatch/nodes/` のファイルが、ほかのノードも、入口の側のファイルも import しない（`from nodes import x`・`import nodes.x` の形も数える）。今在る破れは柵の `D3_KNOWN` に載せて外し、増やさない。ノードを足す・ノードに import を足す人は、この決まりに従い、ほかのノードの物が要るならノードの外へ出す。
-- **D4 外に書くのは決まったノードだけで、書いた後に読み戻す。** provision・launch・turn と、片付けの clean。機械: Python の構文木で見る。`subprocess` を import するのは外への口（`herdr.py`・`gitx.py`・`claudex.py`・`ghx.py`。送り終えた PR の /catchup のページを VS Code の窓に開く `vscode.py` は、2026-12-08 に code の CLI をやめて attention の拡張にファイルで頼む形にしたので外した）と、whose-turn を呼ぶ prs のノードと、始める前の確かめを持つ入口だけ（後で入口から分けた流れのファイルとフックにも許した。どのファイルに許したかと許した理由は、柵の表 `SUBPROCESS_OK` と、その上の注記にファイルごとに書く）。herdr に書く関数（`run`・`prompt`・場所を作る・開く・消す `create_worktree`・`open_worktree`・`remove_worktree`・`close_workspace`）と、git に書く関数（`fetch`・早送りの `fast_forward`・作者の force-push に揃える `reset_keep`・手元の枝を消す `delete_branch`）と、gh に書く関数（issue に枝を結ぶ `issue_develop`。`gh issue develop`）を呼ぶのは、初めはその 4 つのノードだけだった。後で書く関数とノードが増えた（部署の表示の sync、タスクと結果報告の deliver、本流に入れる land・bump、機械窓口の tools、古い版の会話を入れ替える refresh）ので、どのノードがどれを呼ぶかの正は柵の表（`works-dispatch/dispatch/tests/fences.py` の `WRITES`）にする。外に書く関数やそれを呼ぶノードを足す人は、先にこの表に足す（足さないと柵が誤りにする）。字の書き方を変えても逃げられないようにするため、字では探さない。読み戻しは人が見る。
+- **D4 外に書くのは決まったノードだけで、書いた後に読み戻す。** provision・launch・turn と、片付けの clean。機械: Python の構文木で見る。`subprocess` を import するのは外への口（`herdr.py`・`gitx.py`・`claudex.py`・`ghx.py`。送り終えた PR の /catchup のページを VS Code の窓に開く `vscode.py` は、2026-12-08 に code の CLI をやめて attention の拡張にファイルで頼む形にしたので外した）と、whose-turn を呼ぶ prs のノードと、始める前の確かめを持つ入口だけ（後で入口から分けた流れのファイルとフックにも許した。どのファイルに許したかと許した理由は、柵の表 `SUBPROCESS_OK` と、その上の注記にファイルごとに書く）。herdr に書く関数（`run`・`prompt`・場所を作る・開く・消す `create_worktree`・`open_worktree`・`remove_worktree`・`close_workspace`）と、git に書く関数（`fetch`・早送りの `fast_forward`・作者の force-push に揃える `reset_keep`・ローカルの枝を消す `delete_branch`）と、gh に書く関数（issue に枝を結ぶ `issue_develop`。`gh issue develop`）を呼ぶのは、初めはその 4 つのノードだけだった。後で書く関数とノードが増えた（部署の表示の sync、タスクと結果報告の deliver、本流に入れる land・bump、機械窓口の tools、古い版の会話を入れ替える refresh）ので、どのノードがどれを呼ぶかの正は柵の表（`works-dispatch/dispatch/tests/fences.py` の `WRITES`）にする。外に書く関数やそれを呼ぶノードを足す人は、先にこの表に足す（足さないと柵が誤りにする）。字の書き方を変えても逃げられないようにするため、字では探さない。読み戻しは人が見る。
 - **D5 こちらから期限を足さない。** 機械: `works-dispatch/dispatch/` に `timeout` の字が無い（herdr の組み込みの見張りの結末の語 `agent_prompt_stalled` は除く）。
-  - 狭い例外（判断。2026-11-11、タスク番号 36ea2a）: 窓の前の処理のコマンド行を手元の `/proc/<pid>/cmdline` から読む `herdr._proc_argv` は、読むのを別の処理（`cat`）にさせ、終わったかを 0.1 秒おきに 20 回まで見て、終わらなければその `cat` を止めて諦める（実質 2 秒の期限）。WSL の herdr 0.9.5 は、読むと止まることがあるので Claude Code の処理のコマンド行を返さなくなった（herdr の `src/platform/linux.rs`）。こちらが読むときも止まりうるので、上限が無いと dispatch の処理ごと止まる。打ち切るのは自分で起動した読み手だけで、部署の会話の仕事は打ち切らない。close_session の読み戻し（2 の 7. turn の項）は送った操作の結果の状態を読み直す物で、この例外とは別。柵は字を探すだけなので、ほかの所で回数と間で期限を作らない（作るならここに例外を足す）。
+  - 狭い例外（判断。2026-11-11、タスク番号 36ea2a）: 窓の前の処理のコマンド行をローカルの `/proc/<pid>/cmdline` から読む `herdr._proc_argv` は、読むのを別の処理（`cat`）にさせ、終わったかを 0.1 秒おきに 20 回まで見て、終わらなければその `cat` を止めて諦める（実質 2 秒の期限）。WSL の herdr 0.9.5 は、読むと止まることがあるので Claude Code の処理のコマンド行を返さなくなった（herdr の `src/platform/linux.rs`）。こちらが読むときも止まりうるので、上限が無いと dispatch の処理ごと止まる。打ち切るのは自分で起動した読み手だけで、部署の会話の仕事は打ち切らない。close_session の読み戻し（2 の 7. turn の項）は送った操作の結果の状態を読み直す物で、この例外とは別。柵は字を探すだけなので、ほかの所で回数と間で期限を作らない（作るならここに例外を足す）。
   - 狭い例外（2026-11-23、タスク 27f431）: 使用率を確かめる問い合わせ（`limits.fetch`）は、1 回を `FETCH_WAIT`（10 秒）で打ち切り、`nodes/accounts.py --pick` の取り直しは全体を `PICK_PROBE_BUDGET`（30 秒）で打ち切る（使い切ったら残りのアカウントに問い合わせない）。上限が無いと、届かない接続を OS の接続の時間切れ（Linux の既定で約 130 秒）まで待ち、`--pick` を 120 秒で切る呼び手（my_notes の調べのツール `research.py`）が先に止まった（2026-11-23 に 4 回続いた）。打ち切るのは自分で投げた問い合わせだけで、部署の会話の仕事は打ち切らない。取り直せなかったアカウントは前の控えのまま選び、`--pick --json` の `unchecked` と注記で呼び手に知らせる。柵の字を避けるため、コードでは待ちの上限を `wait` と書く。
   - 狭い例外（2026-12-07、タスク 2284f6）: 電話への通知（`notify.post`。ntfy のサーバーへの POST）は、1 通を `SEND_WAIT`（10 秒）で打ち切る。上限が無いと、届かないサーバーを OS の接続の時間切れまで待ち、その間 `--board` の見張りの糸が止まり、送った物の控えの錠を持ったままなので、同じ控えを使うほかの会社の `--board` も待つ。打ち切るのは自分で投げた送りだけで、送れなかった物は次の差分で送り直す（続けて 3 回送れなければ止め、10 分ごとに 1 通だけ試す。設計 [2026-12-06-task-api-and-phone-notify-design.md](2026-12-06-task-api-and-phone-notify-design.md) の 4）。`limits.fetch` と同じく、urlopen の 3 つ目の引数で渡す。
 - **D6 持ち主の環境の値をリポジトリに書かない。** アカウントの名前、起動のコマンド、置き場のパス、使用率の控えの場所は、設定のファイルで渡す（works-factory の「既定の道は普通の利用者の環境でそのまま動く」と同じ）。機械: `works-dispatch/dispatch/` に `raiki61`・`claude-code-oauth-`・`/Users/`・`claude-p` の字が無い。
@@ -214,9 +214,9 @@ PR が複数あるときは、provision と launch を PR ごとに順に全部�
 
 - 各ノードは `works-dispatch/dispatch/nodes/<名>.py` の単独のコマンド。入力は引数と JSON のファイルのパス、出力は JSON を標準出力か `--out <パス>` に書く。標準ライブラリだけで書く。
 - 各出力の頭に `schema: 1` を置き、読む側は知らない版を読んだら止まる。
-- herdr を呼ぶのは `works-dispatch/dispatch/herdr.py` の 1 か所だけ。git と Claude Code（`claude agents --json`）も同じく 1 か所ずつ（`gitx.py`・`claudex.py`）に寄せる。herdr は互換を約束していない（herdr の文書は、手元の版の API を `herdr api schema` で確かめるよう求めている）ので、壊れたら直すのはこの 1 か所になる。
+- herdr を呼ぶのは `works-dispatch/dispatch/herdr.py` の 1 か所だけ。git と Claude Code（`claude agents --json`）も同じく 1 か所ずつ（`gitx.py`・`claudex.py`）に寄せる。herdr は互換を約束していない（herdr の文書は、ローカルの版の API を `herdr api schema` で確かめるよう求めている）ので、壊れたら直すのはこの 1 か所になる。
 - `works/skills/dispatch/SKILL.md`: `/works-dispatch:dispatch` の入口。`dispatch.py` を 1 回走らせ、出た報告をそのまま見せるだけ。判断はさせない。`dispatch.py` は端末から直に打っても同じに動く。
-- `whose-turn.py` の場所: works は attention をそのまま呼べない（プラグインは 1 つずつ配られ、ほかのプラグインのフォルダは手元に無いことがある）。このリポジトリの写しの仕組み（`scripts/shared-copies.py`。正本を 1 つ持ち、写しが割れたら試験が赤になる）で、正本の attention から works へ写す。写すのは `whose-turn.py` と、それが読む部品（`attention/scripts/lib/outfile.py`）。
+- `whose-turn.py` の場所: works は attention をそのまま呼べない（プラグインは 1 つずつ配られ、ほかのプラグインのフォルダはローカルに無いことがある）。このリポジトリの写しの仕組み（`scripts/shared-copies.py`。正本を 1 つ持ち、写しが割れたら試験が赤になる）で、正本の attention から works へ写す。写すのは `whose-turn.py` と、それが読む部品（`attention/scripts/lib/outfile.py`）。
 
 ## 5. 設定
 
@@ -252,7 +252,7 @@ accounts = [
 repo = "<owner>/guided-resolver"
 second_prompt_file = "~/.config/works-dispatch/dispatch-second-prompt.md"   # 2 ターン目の文（複数行）
 source = "~/src/guided-resolver"        # 元の clone。枝ごとの worktree はここから作る（置き場は herdr の worktrees.directory）
-copy_files = [                          # git が追わない手元だけのファイル（リポジトリの中の相対パス）
+copy_files = [                          # git が追わないローカルだけのファイル（リポジトリの中の相対パス）
   "frontend/.env.local",
   "deploy/local/secrets.local.yaml",
   "deploy/local/real-data.local.yaml",
@@ -280,7 +280,7 @@ gh_user = "<会社の GitHub のログイン名>"   # このリポジトリを�
 ## 7. 作らないもの
 
 - 依存（仮想環境・`node_modules`）を入れること（3 節）。
-- 片付けで、作業中の会話のある作業場・閉じていない PR の作業場・手元にしか無い変更のある作業場を消すこと（ここの作業場は worktree。自分の番でない開いている PR は、herdr の作業場を閉じても worktree は消さない）。
+- 片付けで、作業中の会話のある作業場・閉じていない PR の作業場・ローカルにしか無い変更のある作業場を消すこと（ここの作業場は worktree。自分の番でない開いている PR は、herdr の作業場を閉じても worktree は消さない）。
 - 作業中の会話を閉じる・止めること、`/clear` を打つこと（送り直しも片付けも、手すきの会話に `/exit` を送るだけ）。
 - 一覧で回すときの issue への割り振り（一覧は PR だけ。issue は `--issue` で指したときだけ）。
 - 元の clone の枝を替えること（`branch_busy` で知らせるだけ）。
@@ -291,15 +291,15 @@ gh_user = "<会社の GitHub のログイン名>"   # このリポジトリを�
 
 - 試験は `works-dispatch/dispatch/tests/` に置き、旧 works の試験の殻（`works/tests/run.sh`）には載せない（D1）。CI で回す道は、リポジトリの根の試験の殻から呼ぶ形にし、計画で決める。
 - 判断のノード（accounts・assign・report と、片付けの候補の判定）は、速い段の単体テストで確かめる。外とのやりとりは偽物に差し替える。出力は schema で照らす。
-- provision と clean は、一時のフォルダに作った小さな git のリポジトリを元の clone に見立てて、本物の git で試す（herdr だけ偽物。偽物の worktree の口は本物の `git worktree` で作り・並べ・消し、herdr アダプタと同じ形（場所の言葉）で返す）。herdr アダプタの場所の関数は、手元の herdr の実物の出力（2026-10-15 に 0.9.3 で読んだ `worktree create`・`list`・`remove` の JSON）を写した試験で縛る。
-- 外とのやりとりは、手元の herdr で `--dry-run` を走らせ、持ち主の今の作業場の一覧と照らして確かめる。実際に起こすのは、持ち主が見ている前で 1 件だけ試す。
+- provision と clean は、一時のフォルダに作った小さな git のリポジトリを元の clone に見立てて、本物の git で試す（herdr だけ偽物。偽物の worktree の口は本物の `git worktree` で作り・並べ・消し、herdr アダプタと同じ形（場所の言葉）で返す）。herdr アダプタの場所の関数は、ローカルの herdr の実物の出力（2026-10-15 に 0.9.3 で読んだ `worktree create`・`list`・`remove` の JSON）を写した試験で縛る。
+- 外とのやりとりは、ローカルの herdr で `--dry-run` を走らせ、持ち主の今の作業場の一覧と照らして確かめる。実際に起こすのは、持ち主が見ている前で 1 件だけ試す。
 
 ## 9. 作り手に任せること
 
 - ファイルの分け方の細部、関数の名前、schema の細部。
 - 報告の行の形の細部（1 PR 1 行は守る）。
 - herdr の対象（TARGET）にはペイン ID を渡す（2026-10-14 に `herdr agent get <ペイン ID>` が通ることを確かめた）。
-- launch で、herdr が会話を見つけて `idle` になるまでをどう待つか（会話が見つかる前のペインに `herdr agent wait` が効くか）。手元の版で、持ち主が見ている前で、PR 1 件の作業場で確かめてから決める。
+- launch で、herdr が会話を見つけて `idle` になるまでをどう待つか（会話が見つかる前のペインに `herdr agent wait` が効くか）。ローカルの版で、持ち主が見ている前で、PR 1 件の作業場で確かめてから決める。
 - 既定のアカウントで、`CLAUDE_CONFIG_DIR=~/.claude` と明示した時と何も付けない時に、`claude agents --json` が同じ一覧を返すか。2026-10-14 にはどちらも空で一致した。
 - `claude agents --json` の `cwd` は会話を起こした時のフォルダで、会話の途中で別のフォルダへ移ったことは追えない。作業場は枝ごとに分かれているので実害は小さいと見るが、持ち主の前の確かめで、起こした会話が選んだアカウントの一覧に出るかと合わせて見る。
 - 複数行の 2 ターン目の文を `herdr agent prompt` で送ったときに、途中の改行で送信されずに 1 つの文として届くか。同じく持ち主の前で確かめる。届かなければ、herdr の貼り付けの口か、改行の送り方を探す。

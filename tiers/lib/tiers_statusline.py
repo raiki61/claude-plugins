@@ -4,7 +4,7 @@
 なぜツールが要るか（2026-10-19 に読んだ公式の文書）:
 - プラグインは statusLine を入れられない。プラグインの settings.json で効くのは agent と subagentStatusLine だけ
   （https://code.claude.com/docs/en/plugins-reference の settings）。そこで、アカウントごとの settings.json の statusLine を、ここで書く。
-- herdr の判定ルールの手元の上書き（~/.config/herdr/agent-detection/claude.toml）は、配られたルールに足すのでなく丸ごと置き換え、
+- herdr の判定ルールのローカルの上書き（~/.config/herdr/agent-detection/claude.toml）は、配られたルールに足すのでなく丸ごと置き換え、
   上書きが在る間は herdr が配り直したルールも効かない（https://raw.githubusercontent.com/herdrdev/herdr/v0.9.5/docs/next/website/src/content/docs/agents.mdx
   の「Local overrides can replace a remote or bundled manifest」「Local overrides always win」）。そこで上書きを手で写さず、herdr が取った
   配られたルール（~/.local/state/herdr/agent-detection/remote/claude.toml）の後ろに statusline/claude-rule.toml を足して作り、配られた
@@ -53,7 +53,7 @@ def command_for(config_dir):
 
 
 def herdr_paths(env):
-    """(手元の上書き, herdr が取った配られたルール)。"""
+    """(ローカルの上書き, herdr が取った配られたルール)。"""
     home = env.get("HOME") or os.path.expanduser("~")
     conf = env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
     state = env.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state")

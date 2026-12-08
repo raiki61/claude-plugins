@@ -69,7 +69,7 @@ def make_world():
 
 
 def advance(src, branch):
-    """origin のブランチに、手元に無い commit を 1 つ積む（ほかの人が push した形）。積んだ commit を返す。"""
+    """origin のブランチに、ローカルに無い commit を 1 つ積む（ほかの人が push した形）。積んだ commit を返す。"""
     git("-C", src, "fetch", "-q", "origin", branch)
     sha = git("-C", src, "-c", "user.name=o", "-c", "user.email=o@o", "commit-tree", f"origin/{branch}^{{tree}}",
               "-p", f"origin/{branch}", "-m", "theirs")
@@ -83,7 +83,7 @@ def _same(a, b):
 
 class WorktreeHerdr:
     """herdr アダプタの場所の口と作業場の口の偽物。worktree は本物の git worktree で作り（g に git の偽物〔fakegit.FakeGit〕を渡せば
-    その偽物の worktree で作り）、作業場とペインは手元の表で持つ。"""
+    その偽物の worktree で作り）、作業場とペインはローカルの表で持つ。"""
     Error = real_herdr.Error
 
     def __init__(self, root=None, g=None):
@@ -261,7 +261,7 @@ class Prepare(unittest.TestCase):
         self.assertEqual(gitx.head_sha(first["path"]), theirs)
 
     def test_existing_local_branch_behind_origin_is_fast_forwarded_when_created(self):
-        # 前の片付けで場所は消えたが手元のブランチが残っている形。herdr は手元のブランチを開くので、その後で origin に揃える
+        # 前の片付けで場所は消えたがローカルのブランチが残っている形。herdr はローカルのブランチを開くので、その後で origin に揃える
         git("-C", self.src, "branch", "-q", "feat/7", "origin/feat/7")
         theirs = advance(self.src, "feat/7")
         got = provision.prepare(self.row, self.repo, WorktreeHerdr(self.root), gitx)
@@ -277,7 +277,7 @@ class Prepare(unittest.TestCase):
         got = provision.prepare(self.row, self.repo, h, gitx)
         self.assertEqual(got["status"], "ready", got)
         self.assertEqual(gitx.head_sha(first["path"]), mine)
-        self.assertIn("手元にしか無い commit", got["detail"])
+        self.assertIn("ローカルにしか無い commit", got["detail"])
 
     def test_force_pushed_branch_is_reset_only_when_head_is_what_was_sent(self):
         h = WorktreeHerdr(self.root)
@@ -288,7 +288,7 @@ class Prepare(unittest.TestCase):
         git("-C", self.src, "push", "-q", "--force", "origin", f"{rewritten}:refs/heads/feat/7")
         got = provision.prepare({**self.row, "sent_head": "f" * 40}, self.repo, h, gitx)   # 送った時の head と違う
         self.assertEqual(gitx.head_sha(first["path"]), old)
-        self.assertIn("手元にしか無い commit", got["detail"])
+        self.assertIn("ローカルにしか無い commit", got["detail"])
         pathlib.Path(first["path"], "draft.py").write_text("x\n")                         # 場所がきれいでない
         provision.prepare({**self.row, "sent_head": old}, self.repo, h, gitx)
         self.assertEqual(gitx.head_sha(first["path"]), old)
@@ -323,7 +323,7 @@ class Prepare(unittest.TestCase):
 
 
 def merge_of(src, branch):
-    """手元のブランチの upstream（git の設定 branch.<名前>.merge）。無ければ None。"""
+    """ローカルのブランチの upstream（git の設定 branch.<名前>.merge）。無ければ None。"""
     p = subprocess.run(["git", "-C", src, "config", "--get", f"branch.{branch}.merge"], capture_output=True, text=True,
                        encoding="utf-8")
     return p.stdout.strip() if p.returncode == 0 else None

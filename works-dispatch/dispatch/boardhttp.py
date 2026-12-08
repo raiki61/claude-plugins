@@ -63,7 +63,7 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
         pass
 
     def _local(self):
-        # DNS rebinding（外のページが自分の名前を 127.0.0.1 に向けて読みに来る）を断る: Host が手元の名前の要求だけ受ける
+        # DNS rebinding（外のページが自分の名前を 127.0.0.1 に向けて読みに来る）を断る: Host がローカルの名前の要求だけ受ける
         host = (self.headers.get("Host") or "").strip()
         name = host[1:host.index("]")] if host.startswith("[") and "]" in host else host.rsplit(":", 1)[0]
         return name in LOCAL_HOSTS
@@ -198,7 +198,7 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
         if not self._local() and self.path.startswith(API):
             return self._json(403, {"reason": "host"})
         if not self._local():
-            return self._send(403, "text/plain; charset=utf-8", "手元の名前（localhost）で開く\n".encode("utf-8"))
+            return self._send(403, "text/plain; charset=utf-8", "ローカルの名前（localhost）で開く\n".encode("utf-8"))
         if self.path.startswith(API):
             return self._api("GET")
         path = self.path.split("?", 1)[0]

@@ -137,7 +137,7 @@ class Settle(unittest.TestCase):
 
 
 class Server(unittest.TestCase):
-    """待ち受けは手元の名前（Host が localhost・127.0.0.1・::1）の要求だけに答える（DNS rebinding を断る）。/text も同じ守りの下。"""
+    """待ち受けはローカルの名前（Host が localhost・127.0.0.1・::1）の要求だけに答える（DNS rebinding を断る）。/text も同じ守りの下。"""
 
     def setUp(self):
         self.asked = []

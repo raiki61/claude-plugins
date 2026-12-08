@@ -36,7 +36,7 @@
    bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch/dispatch.py" --init --repo OWNER/NAME --source <代表の clone>
    ```
 
-   設定の `[[repos]]` が要るのは、PR を開く回のほかは、`--repo` を `OWNER/NAME` の形で指すとき、git の外から `--repo` 無しで打つとき、部署の gh を会社の形と違うアカウント（`gh_user`）にするとき、新しい worktree へ手元だけのファイルを写す（`copy_files`）ときだけ。
+   設定の `[[repos]]` が要るのは、PR を開く回のほかは、`--repo` を `OWNER/NAME` の形で指すとき、git の外から `--repo` 無しで打つとき、部署の gh を会社の形と違うアカウント（`gh_user`）にするとき、新しい worktree へローカルだけのファイルを写す（`copy_files`）ときだけ。
 3. アカウントを切り替える人だけ、dispatch の設定に `accounts` を書く（下の「アカウントの書き方」）。書かなければ `claude` 1 つで動く。
 4. `--check` を、足りない物が出なくなるまで走らせる（`[[repos]]` が無ければ、部署の前提だけを見る）。`[[repos]]` は有るがこのリポジトリが書かれていないときは、`--check --repo <代表の clone>` で、その clone の部署の前提だけを見る（部署の回のために `[[repos]]` を足さなくてよい）。
 5. 窓口（持ち主と話し、部署を立てる会話）は、持ち主が名前を付けて起動する（`claude --name 窓口`。アカウントを切り替える人は、そのアカウントのコマンドに `--name 窓口` を足す）。部署はその名前を SendMessage（Claude Code の、同じアカウントのほかの会話へ名前で文を送るツール）の宛先にする。名前が無いと `my-notes-31` のような自動の名前になる。起動した窓口の会話から `--desk`（打った会話を、この会社の窓口として記録する引数）を打つと、代表の clone の属性に窓口（役・名前・アカウント・会話の id）を書き、herdr のペインと作業場の名前・表示を属性に合わせて付け直す（[reorg.md](reorg.md) の「組み直す」）。会社の形の窓口の役に起動の設定（`[roles.settings]`。その会話にだけ効く Claude Code の設定〔権限・プラグインの有効と無効など〕）が有れば、`--desk` はそれをファイルに書き、そのファイルを `--settings <ファイル>` で渡す起動コマンドを出す。そのコマンドで窓口を起動し直すと、役の設定が窓口の会話に効く。

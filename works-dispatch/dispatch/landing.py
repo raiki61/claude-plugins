@@ -7,7 +7,7 @@
 2. pr: 部署のブランチを origin に出し、メインブランチへの PR を出して止める。
 3. ff-after-ci: メインブランチを取り直す。もう入っていれば片付けへ。メインブランチが部署のブランチの祖先でなければ、部署の場所で git でリベースする
    （nodes/landrebase.py の auto_rebase）。機械で解けないぶつかりが残れば、元に戻して部署にリベースを頼んで止める。
-4. ゲート: CI のブランチの形なら、そのブランチの頭を GitHub Actions の設定が書いていることを確かめ、そのブランチへ部署のブランチの先頭を push して run を待つ。check なら、手元の検証のコマンドを部署の場所で回す。
+4. ゲート: CI のブランチの形なら、そのブランチの頭を GitHub Actions の設定が書いていることを確かめ、そのブランチへ部署のブランチの先頭を push して run を待つ。check なら、ローカルの検証のコマンドを部署の場所で回す。
    版の番号は上げない（プラグインの版は commit の SHA に任せる。claude-plugins の docs/adr/0078-plugin-version-is-commit-sha.md）。
 5. 赤なら、部署に失敗の要点を頼む。緑ならメインブランチを取り直し、まだ祖先ならメインブランチを fast-forward して push する（ゲートのブランチは消す）。
    進んでいれば、同じにリベースしてゲートから回し直す（リベースできなければ部署に頼む）。
@@ -20,8 +20,8 @@
 1 本ずつ「リベース → ゲート → push」を通り、互いの push でメインブランチが先に進んでやり直すことが無い。
 
 --dry-run（_preview）は 1 の後で分かれ、決まりと、することの見立て（リベースが要るか・入れる commit・ゲート・片付け）を
-出すだけにする。何も書かない: メインブランチの先頭は fetch せず origin に問い合わせて読み（ls-remote。手元の ref は変えない）、
-ゲートに出さず、手元の検証を回さず、
+出すだけにする。何も書かない: メインブランチの先頭は fetch せず origin に問い合わせて読み（ls-remote。ローカルの ref は変えない）、
+ゲートに出さず、ローカルの検証を回さず、
 部署に知らせを置かず、片付けない。本当の流れが止まる所と、見立てそのものの失敗では 1 を返す。
 
 段の部品は役目ごとに分けた: ゲートの段は landgate.py、部署の場所への操作（探す・頼む・リベース・書き換えの取り合いのゲート）は landplace.py、
@@ -134,7 +134,7 @@ def _land_ready(ports, source, path, branch, dry_run):
         print("止めた: 部署がブランチに乗っていない")
         return 1
     try:
-        provision.hide_claude_dir(source, ports.git)   # 前の版で立てた部署にも、手元だけの無視の決まり（__pycache__/ など）を足す
+        provision.hide_claude_dir(source, ports.git)   # 前の版で立てた部署にも、ローカルだけの無視の決まり（__pycache__/ など）を足す
     except (gitx.GitError, OSError):
         pass   # 足せなくても、下の確かめがそのまま見る
     if not ports.is_clean(path):
@@ -150,7 +150,7 @@ def _land_prepare(cfg, repo, name, ports, rows, reasons, found, place, attrs, ru
     g, source, branch, path = ports.git, repo.source, place.get("branch"), place["path"]
     try:
         main = rules["main"] or ports.default_branch(repo)
-        # gh の鍵は、GitHub を使う取り込み方（pr と CI のブランチのゲート）でだけ取り出す。手元の検証のゲートなら GitHub を要さない
+        # gh の鍵は、GitHub を使う取り込み方（pr と CI のブランチのゲート）でだけ取り出す。ローカルの検証のゲートなら GitHub を要さない
         env = ports.gh_env(repo) if rules["mode"] == "pr" or rules["gate"] != land.GATE_CHECK else None
         head = g.rev(path, "HEAD")
         if dry_run:
@@ -278,8 +278,8 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
     if rules["queue"]:
         print(f"列: 本当に打てば、メインブランチを取り直す前に列 {os.path.join(g.common_dir(source), rules['queue'])} に並び、"
               "push し終えるまで先頭を持つ（空打ちでは並ばない）")
-    known = g.rev(source, base) is not None   # 手元に無い commit なら、メインブランチは手元の知らない所へ進んでいる
-    print(f"メインブランチ {main}: origin の先頭 {base[:7]}（origin に問い合わせて読んだ。手元の ref は取り直していない）")
+    known = g.rev(source, base) is not None   # ローカルに無い commit なら、メインブランチはローカルの知らない所へ進んでいる
+    print(f"メインブランチ {main}: origin の先頭 {base[:7]}（origin に問い合わせて読んだ。ローカルの ref は取り直していない）")
     if known and g.is_ancestor(source, head, base):
         print(f"見立て: ブランチ {branch} はもうメインブランチ {main} に入っているので、片付けに進む")
         return landtidy.tidy(cfg, repo, ports, found, path, rows, reasons, head, dry_run=True)
@@ -321,7 +321,7 @@ def _preview_commits_and_gate(g, source, rules, name, branch, path, main, base, 
         got = g.subjects(source, base, head)
         print(f"入れる commit（{len(got)} 件）:\n" + "\n".join(f"- {c}" for c in got))
         if rules["gate"] == land.GATE_CHECK:
-            print(f"ゲート: 手元の検証 {rules['check']} を部署の場所で回す")
+            print(f"ゲート: ローカルの検証 {rules['check']} を部署の場所で回す")
         else:
             ref = landgate.gate_ref(rules["gate"], name, branch, path, (main, branch))
             print(f"ゲート: 候補の commit をブランチ {ref} に push し、その run の結末を待つ（緑ならゲートのブランチを消す）")

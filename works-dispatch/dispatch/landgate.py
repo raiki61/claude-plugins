@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""--land のゲートの段（landing.py から分けた）。手元の検証を回す run_check・land_env、ゲートの段 gate（手元の検証か CI のブランチ）、
-手元の検証が残した物を消す sweep、一時の場所を消す unstage を持つ。流れの順（landing.py）と束の道（landbatch.py）は持たない。"""
+"""--land のゲートの段（landing.py から分けた）。ローカルの検証を回す run_check・land_env、ゲートの段 gate（ローカルの検証か CI のブランチ）、
+ローカルの検証が残した物を消す sweep、一時の場所を消す unstage を持つ。流れの順（landing.py）と束の道（landbatch.py）は持たない。"""
 
 import os
 import shutil
@@ -9,25 +9,25 @@ import subprocess
 from nodes import deliver, land, landcheck
 import gitx
 
-# 手元の検証に渡す環境変数の名前（land_env。gates の coldread-gate.py の LAND_TIP・LAND_KEY・LAND_BRANCH と同じ字）
+# ローカルの検証に渡す環境変数の名前（land_env。gates の coldread-gate.py の LAND_TIP・LAND_KEY・LAND_BRANCH と同じ字）
 WORKS_LAND_TIP, WORKS_LAND_KEY, WORKS_LAND_BRANCH = "WORKS_LAND_TIP", "WORKS_LAND_KEY", "WORKS_LAND_BRANCH"
 
 
 def run_check(command, cwd, env=None):
-    """手元の検証のコマンドを cwd で回す。env は今の環境に足す変数（land_env）。(終わりの値, 出力)。"""
+    """ローカルの検証のコマンドを cwd で回す。env は今の環境に足す変数（land_env）。(終わりの値, 出力)。"""
     p = subprocess.run(command, shell=True, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                        env={**deliver.child_env(), **(env or {})})
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 
 def land_env(tip, key, branch):
-    """手元の検証に渡す環境変数（束の設計 5.3）。初見の読み手のゲート（gates の branch-check）が、推し量りより先に使う。
+    """ローカルの検証に渡す環境変数（束の設計 5.3）。初見の読み手のゲート（gates の branch-check）が、推し量りより先に使う。
     tip は文書を読む commit（部署のブランチの先頭）、key は前の回の控えの鍵、branch は読み手の記録の帰属を引く部署のブランチ。"""
     return {WORKS_LAND_TIP: tip, WORKS_LAND_KEY: key, WORKS_LAND_BRANCH: branch}
 
 
 def sweep(place, made):
-    """手元の検証が部署の場所に作った、git に足していないファイル（py_compile の __pycache__ など）を消す。--clean が「git に足して
+    """ローカルの検証が部署の場所に作った、git に足していないファイル（py_compile の __pycache__ など）を消す。--clean が「git に足して
     いないファイルが有る」として部署を残さないため。消すのは検証の前に無かった物だけ（.gitignore に当たる物は数えず、触らない）。"""
     for rel in sorted(made):
         target = os.path.join(place, rel)
@@ -56,8 +56,8 @@ def unstage(run, stage):
 
 
 def gate(run, head, candidate, where, riders=()):
-    """ゲートの段: 候補 candidate を、手元の検証なら場所 where で回し、CI のブランチの形ならゲートのブランチに出して run を待つ。
-    (結末, ゲートの名前, 失敗の要点, ゲートのブランチ〔手元の検証なら None〕)。手元の検証には、初見の読み手のゲート（gates の branch-check）が
+    """ゲートの段: 候補 candidate を、ローカルの検証なら場所 where で回し、CI のブランチの形ならゲートのブランチに出して run を待つ。
+    (結末, ゲートの名前, 失敗の要点, ゲートのブランチ〔ローカルの検証なら None〕)。ローカルの検証には、初見の読み手のゲート（gates の branch-check）が
     文書を読む commit（head。束なら束ね役の先頭）と前の回の控えの鍵と帰属を引くブランチを、環境変数で渡す（束の設計 5.3）。
     riders は束に乗せた部署のブランチの並び。束なら控えの鍵に束の印を付け、ゲートのブランチの名前を全員のブランチと比べ、
     ゲートのブランチへの push を一時の場所 where から打つ（束の設計 5.2）。"""
@@ -68,7 +68,7 @@ def gate(run, head, candidate, where, riders=()):
         code, said = run.checker(rules["check"], where, land_env(head, key, run.branch))
         if where == run.path:
             sweep(where, g.untracked(where) - before)
-        return ({"result": "green" if code == 0 else "red"}, f"手元の検証 {rules['check']}",
+        return ({"result": "green" if code == 0 else "red"}, f"ローカルの検証 {rules['check']}",
                 landcheck.fail_points(said.splitlines()), None)
     ref = gate_ref(rules["gate"], run.name, run.branch, where, (run.main, run.branch, *riders))
     land.publish(where if riders else run.path, candidate, ref, g)   # push は部署の作業場から（下の advance と同じ訳）。束は候補の木から

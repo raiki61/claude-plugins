@@ -24,7 +24,7 @@ def _kind(line):
 
 
 def fail_points(lines, tail=FAIL_LINES):
-    """手元の検証の出力から要点の行を選ぶ: 終わりの tail 行と、それより前のエラーと警告の行（警告は red_text が数だけにする）。
+    """ローカルの検証の出力から要点の行を選ぶ: 終わりの tail 行と、それより前のエラーと警告の行（警告は red_text が数だけにする）。
     出力の終わりが警告の山でも、前に出たエラーの行を落とさないため（タスク e7c495）。"""
     lines = [x for x in lines if x.strip()]
     early = lines[:-tail] if len(lines) > tail else []

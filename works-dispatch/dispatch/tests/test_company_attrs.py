@@ -226,7 +226,7 @@ class Info(unittest.TestCase):
             f"{got['path']}: skills[2]（c）の paths は空でないパスの並び。外して、受け持ちの外の照合をしない"])
 
     def test_repo_file_wins_and_unknown_fields_are_skipped(self):
-        write(tree.settings_info_path(self.settings, self.root), 'name = "手元"\n')
+        write(tree.settings_info_path(self.settings, self.root), 'name = "ローカル"\n')
         write(os.path.join(self.root, ".claude", "company.toml"),
               'name = "会社"\ndescription = "説明"\nversion = "1"\n'
               '[[skills]]\nid = "r"\nname = "調べもの"\ndescription = "結論と原典の一句"\nrole = "調べ役"\ntags = ["x"]\n')
@@ -258,7 +258,7 @@ class Info(unittest.TestCase):
 
     def test_broken_file_is_a_problem_and_does_not_fall_back(self):
         write(os.path.join(self.root, ".claude", "company.toml"), "name = \n")
-        write(tree.settings_info_path(self.settings, self.root), 'name = "手元"\n')
+        write(tree.settings_info_path(self.settings, self.root), 'name = "ローカル"\n')
         got = tree.read_info(self.root, self.settings)
         self.assertEqual(got["source"], "repo")
         self.assertIsNone(got["name"])

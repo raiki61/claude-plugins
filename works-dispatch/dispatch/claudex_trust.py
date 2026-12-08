@@ -11,7 +11,7 @@ import filex
 def trust_file(config_dir, env):
     """Claude Code がフォルダの信頼を記録するファイル（全体の設定のファイル .claude.json）。
     CLAUDE_CONFIG_DIR を入れて起動するなら <そのフォルダ>/.claude.json、入れなければ ~/.claude.json
-    （2026-10-14 に手元の 4 アカウントで、信頼したフォルダの記録がこの形で分かれているのを見た）。"""
+    （2026-10-14 にローカルの 4 アカウントで、信頼したフォルダの記録がこの形で分かれているのを見た）。"""
     folder = config_dir or env.get("CLAUDE_CONFIG_DIR")
     if folder:
         return os.path.join(os.path.expanduser(folder), ".claude.json")

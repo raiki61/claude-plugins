@@ -18,7 +18,7 @@ OLD_WORKS = (".shared/", "works/dev", "darkfactory", "blk-")
 
 # D4: subprocess を import してよい所（外への口・段の点検 tiers を呼ぶ tierx・始める前の確かめを持つ入口）
 # cmdrun.py は外への口と whose-turn を呼ぶ nodes/prs.py が使う、外のコマンドの既定の起動（出力を字で受ける 1 行）を 1 か所に寄せた下回り（タスク a1e13d）
-# landgate.py は入口 dispatch.py の --land の流れ（landing.py）からゲートの段を分けた物で、手元の検証のコマンドを回す
+# landgate.py は入口 dispatch.py の --land の流れ（landing.py）からゲートの段を分けた物で、ローカルの検証のコマンドを回す
 # calls.py は入口 dispatch.py の --call と --land の合図の流れを分けた物で、会社の形に書かれたツールのコマンドを回す
 # installed.py は入口 dispatch.py が前の版の置き場で打たれたとき、今入っている版の dispatch.py を起動する
 # orders.py は入口 dispatch.py の --ask の流れを分けた物で、会社の形に書かれたタスクの検査（ask_check）のコマンドを回す
@@ -58,14 +58,14 @@ WRITES = {
     "open_worktree": {"nodes/provision.py"},
     "remove_worktree": {"nodes/clean.py"},
     "close_workspace": {"nodes/clean.py"},
-    # git: origin のブランチを取る・fast-forward する・作者の force-push に揃える・手元のブランチを消す
+    # git: origin のブランチを取る・fast-forward する・作者の force-push に揃える・ローカルのブランチを消す
     "fetch": {"nodes/provision.py", "nodes/land.py"},
     "fast_forward": {"nodes/provision.py"},
     "fast_forward_to": {"nodes/provision.py"},   # always の部署の作業場を、次のタスクを受ける前にメインブランチの先頭へ進める
     "reset_keep": {"nodes/provision.py"},
     "drop_stray_upstreams": {"nodes/provision.py"},   # 部署の作業場のブランチの upstream が origin/main などを指していれば外す（タスク 83ef4d）
     "delete_branch": {"nodes/clean.py"},
-    # git: 部署の成果をメインブランチに入れる（ゲートのブランチとメインブランチへ push・ゲートのブランチを消す・手元のメインブランチを fast-forward・束の一時の場所）
+    # git: 部署の成果をメインブランチに入れる（ゲートのブランチとメインブランチへ push・ゲートのブランチを消す・ローカルのメインブランチを fast-forward・束の一時の場所）
     # tools は機械窓口のツールを origin の既定のブランチの中身で走らせる一時の場所を作って消す
     "push": {"nodes/land.py"},
     # git: メインブランチが先に進んだ部署のブランチを、メインブランチに入れるコマンドがリベースして origin に出す

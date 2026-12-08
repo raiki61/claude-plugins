@@ -1,10 +1,10 @@
 """PR ごとの場所の一生を 1 つのコマンドで回す（設計書のセクション 2 の 3・セクション 3 の片付け）。
 - 自分が作者でレビュアーの付いていない PR は、一覧からは開かない（--pr で指せば開く）
-- 会話の開いている PR は、自分以外の動きが前に送った時より後に有り、会話が手すきで手元の作業も無ければ、会話を終えてペインを畳み、
+- 会話の開いている PR は、自分以外の動きが前に送った時より後に有り、会話が手すきでローカルの作業も無ければ、会話を終えてペインを畳み、
   同じ場所（checkout）に新しい作業場と会話を立てて /catchup から送り直す
-- 自分の番でなくなった開いている PR は、dispatch が一覧の回で送った会話が手すきで手元の作業も無ければ、会話を終えて作業場を閉じる
+- 自分の番でなくなった開いている PR は、dispatch が一覧の回で送った会話が手すきでローカルの作業も無ければ、会話を終えて作業場を閉じる
   （worktree は残す）
-- 閉じた PR のブランチの場所は、会話が手すきで手元の作業も無ければ会話を終えて消す。元の clone の linked worktree だけを見る
+- 閉じた PR のブランチの場所は、会話が手すきでローカルの作業も無ければ会話を終えて消す。元の clone の linked worktree だけを見る
 - 1 ターン目の終わりは Claude Code 自身の状態で見る（herdr の画面の見立てだけに頼らない）
 """
 
@@ -42,7 +42,7 @@ class Decide(unittest.TestCase):
         self.assertEqual(fresh.decide(session("busy"), moved, 200.0, True, False, sent_head="a" * 40), "busy")
 
     def test_a_named_pr_is_refreshed_without_news_but_never_over_work(self):
-        # --pr で名指した PR は、相手の新しい返事が無くても立て直す（タスク 2d6839）。作業中と手元の作業は名指しでも守る
+        # --pr で名指した PR は、相手の新しい返事が無くても立て直す（タスク 2d6839）。作業中とローカルの作業は名指しでも守る
         self.assertEqual(fresh.decide(session(), {}, 200.0, True, False, named=True), "refresh")
         self.assertEqual(fresh.decide(session("busy"), {}, 200.0, True, False, named=True), "busy")
         self.assertEqual(fresh.decide(session(), {}, 200.0, False, False, named=True), "dirty")

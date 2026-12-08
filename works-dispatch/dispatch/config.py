@@ -43,7 +43,7 @@ class Repo(NamedTuple):
     repo: str  # OWNER/NAME
     second_prompt: str  # 2 ターン目の文（second_prompt_file の中身）
     source: str  # 元の clone。ブランチごとの worktree はここから作る（置き場は herdr の worktrees.directory）
-    copy_files: tuple[str, ...] = ()  # git が追わない手元だけのファイル（リポジトリの中の相対パス）
+    copy_files: tuple[str, ...] = ()  # git が追わないローカルだけのファイル（リポジトリの中の相対パス）
     copy_from: str | None = None  # copy_files を写す元のフォルダ。None は元の clone
     gh_user: str | None = None  # このリポジトリを読む gh のアカウント。None はその人の今の設定（有効なアカウントか GH_TOKEN）
 

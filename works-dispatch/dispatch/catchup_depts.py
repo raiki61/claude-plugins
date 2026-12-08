@@ -121,7 +121,7 @@ def step_back_departments(cfg, repo, ports, dry_run, places, names, turn_numbers
     開いている物）、names は {ブランチ: 部署の名前}、turn_numbers は自分の番に居る部署の PR の番号。部署の裏の会話・worktree・ブランチは
     残す（--retire しない。レビューの指摘を、事情を知った同じ会話へ --ask で回すため。次の --ask が作業場を開き直す: convos.revive）。
     閉じるのは、窓が開いていて、部署の場所の会話がどれも手すきか止まっていて、受けたタスクを結果報告し終え、順番待ちにタスクが無く、未コミットの
-    変更も手元にしか無い commit・stash も無いときだけ（2026-10-29 に guided-resolver で、相手の番の PR の部署の窓が 8 つ開いたまま残った。
+    変更もローカルにしか無い commit・stash も無いときだけ（2026-10-29 に guided-resolver で、相手の番の PR の部署の窓が 8 つ開いたまま残った。
     持ち主「部署も同じ扱いにして」）。窓の前の attach の画面は Ctrl+Z でシェルに戻してから閉じる（launch.to_shell。裏の会話は止まらない）。
     limited（whose-turn がその PR の材料を取り切れなかった）なら閉じない。返すのは報告の行。"""
     places = [p for p in places if p.get("workspace")]
@@ -276,7 +276,7 @@ def fold_departments(a, cfg, repo, ports, places, names):
     打つきっかけが無い（2026-11-01 に guided-resolver で残った。持ち主の決め: タスク番号 0d6927）。会話を再開させると、手が空いて時間が経った会話は
     キャッシュが切れていて文脈を全部読み直すので、機械で決められる部署は会話を再開させずに畳む:
     - 会話が手すきか止まっていて、--done の断る条件（endings.leftover と _department_busy: 結果報告していないタスク・回答待ち・順番待ち・
-      未コミットの変更・手元にしか無い commit か stash・main に入っていない）に当たらず、窓の入力フィールドが見えて打ちかけの字が無く、
+      未コミットの変更・ローカルにしか無い commit か stash・main に入っていない）に当たらず、窓の入力フィールドが見えて打ちかけの字が無く、
       同じ場所にほかの会話が無く、最初の結果報告より後に人がその会話へ文を打っていない（endings.talked_since。--done の印が人の文で外れるのと同じ守り）なら、
       --retire と同じ手で畳む。
     - 結果報告の後に人が打った・会話の記録で見分けられないときだけ、--say と同じ道で短い合図（endings.fold_line）を 1 本送り、印を打つかは
@@ -368,11 +368,11 @@ class _Fold:
         self.where = f"部署「{self.name}」（タスク番号 {self.ask}）"
 
     def blocker(self, listed):
-        """畳まない訳（手元の作業・入力中・ほかの会話）。無ければ空。"""
+        """畳まない訳（ローカルの作業・入力中・ほかの会話）。無ければ空。"""
         attrs, ports, path = self.attrs, self.ports, self.path
         mine = sessions_at(listed, path)
         other = [s.get("sessionId") or "?" for s in mine if not attrs.get("session") or s.get("sessionId") != attrs["session"]]
-        # ブランチは main か、マージ済みの PR のマージ先に入っている。マージの後に head のブランチが消えた PR の commit を手元の作業と数えない
+        # ブランチは main か、マージ済みの PR のマージ先に入っている。マージの後に head のブランチが消えた PR の commit をローカルの作業と数えない
         return (_department_busy(ports, path, mine, landed=lambda: True) or _typing(ports, self.p.get("workspace"))
                 or (other and f"同じ場所に部署の会話のほかの会話（{', '.join(other)}）が開いている"))
 
@@ -459,7 +459,7 @@ def _typing(ports, workspace):
 
 def _department_busy(ports, path, mine, landed=None):
     """部署の窓を閉じない訳（無ければ None）。mine はその場所の会話の一覧の行。landed（引数なしで呼ぶ関数）が真を返せば、remote の
-    どのブランチにも無い commit を手元の作業と数えない（gitx.unpushed。マージの後に head のブランチが消えた PR の部署。--done と同じ）。"""
+    どのブランチにも無い commit をローカルの作業と数えない（gitx.unpushed。マージの後に head のブランチが消えた PR の部署。--done と同じ）。"""
     if any(s.get("state") == "blocked" or (s.get("status") or s.get("state")) not in ("idle",) + clean.DONE for s in mine):
         return "会話が作業中か回答待ち"
     attrs = ports.attrs(path)
@@ -471,5 +471,5 @@ def _department_busy(ports, path, mine, landed=None):
     if not ports.is_clean(path):
         return "未コミットの変更が有る"
     if ports.unpushed(path, landed=landed):
-        return "手元にしか無い commit か stash が有る"
+        return "ローカルにしか無い commit か stash が有る"
     return None

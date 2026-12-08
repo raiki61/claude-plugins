@@ -104,7 +104,7 @@ class Rules(unittest.TestCase):
 
     def test_problems(self):
         # 悪い設定と、問題の文が名指すべき鍵の表。どれも問題は 1 件だけで、狙いの鍵で止まる（別の理由で止まって緑にならない）。
-        # 境目の良い形（release/* と、check に手元の検証のコマンドを添えた形）は問題を出さない
+        # 境目の良い形（release/* と、check にローカルの検証のコマンドを添えた形）は問題を出さない
         cases = (
             ('[land]\nmode = "merge"\n', "land.mode"),
             ('[land]\nmode = "ff-after-ci"\n', "land.gate"),

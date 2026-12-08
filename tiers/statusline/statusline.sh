@@ -9,7 +9,7 @@
 #
 # 描画は無条件に先に済ませる。herdr への送信が失敗してもステータスラインは壊れない。
 #
-# tiers プラグインの物（元は持ち主の手元の ~/.claude/statusline.sh。2026-10-19 に移した）。settings.json の statusLine は
+# tiers プラグインの物（元は持ち主のローカルの ~/.claude/statusline.sh。2026-10-19 に移した）。settings.json の statusLine は
 # tiers-statusline setup が書き、このファイルを ${CLAUDE_PLUGIN_DATA}/current（プラグインの SessionStart のフックが今の版へ張り替える
 # リンク）の下で指す。使い方は tiers の README の「Status line」。
 set -u
@@ -38,7 +38,7 @@ printf '%s' "$json" | jq -rf "$here/statusline.jq"
 
 # 終わりのあるバックグラウンド（run_in_background の Bash と Monitor〔印 herdr:ignore の付いた終わらない見張りは
 # 数えない〕と、バックグラウンドで起動したサブエージェント）が残っている間だけ、印「⧖ バックグラウンド作業中 N 本」を
-# 2 行目に出す。herdr は判定ルールの手元の上書き（~/.config/herdr/agent-detection/claude.toml。足す規則は claude-rule.toml）で
+# 2 行目に出す。herdr は判定ルールのローカルの上書き（~/.config/herdr/agent-detection/claude.toml。足す規則は claude-rule.toml）で
 # この印を作業中と見分ける。数え方は bg-count.sh の 1 か所。
 # 上書きは herdr が配ったルールの丸ごとの置き換えなので、上書きが無いか、tiers の作った上書き（1 行目の印で見分ける。中身は
 # tiers_statusline.py の MARK）より配られたルールか足す規則の方が新しければ、tiers-statusline refresh を裏で起動して作り直す。
@@ -270,7 +270,7 @@ metrics=$(printf '%s' "$json" | jq -r '
 # 課金額と同じくカスタムトークンとして押し込むしか経路が無い。
 #
 # PR の番号とタイトルは gh が GitHub API を叩くので、ブランチ単位でキャッシュする。
-# 期限切れは背景で取り直し、今回の描画は手元の値で済ませる（このスクリプトは 30 秒ごとに
+# 期限切れは背景で取り直し、今回の描画はローカルの値で済ませる（このスクリプトは 30 秒ごとに
 # 走るので、次の描画までに間に合う）。PR が無いことも "-" として覚える。覚えないと
 # PR を持たないブランチで毎回 API を叩くことになる。返す形は「番号 TAB タイトル」。
 #
@@ -367,7 +367,7 @@ if [ -n "$dir" ]; then
   fi
 fi
 
-# 今どの PR / issue を見ているか。値を作るのはフック側（持ち主の手元の herdr-activity.sh。tiers は配らないので、無ければ
+# 今どの PR / issue を見ているか。値を作るのはフック側（持ち主のローカルの herdr-activity.sh。tiers は配らないので、無ければ
 # ここは何も送らず、下のブランチから引いた PR に落ちる）で、ここは読んで送るだけ。会話記録を読んで番号を拾うのは
 # フックの受け持ち（statusLine の入力にも transcript_path は来るが、30 秒ごとに会話記録を読み直さない）。それでも送信を
 # ここへ寄せるのは、TTL と消去を br と揃えるため——フックから別 TTL で送ると、

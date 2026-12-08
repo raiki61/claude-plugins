@@ -36,7 +36,7 @@ def _changed(repo):
 
 def _department_rows(cfg, repo, ports, found, notes, assume_stopped=()):
     """部署（--task が立てた worktree）の片付けの候補（clean.departments）。会話は全アカウントの一覧（終わった物も）で引く。
-    メインブランチは origin の既定のブランチの手元の控え。ブランチが入ったかは endings.landed で見る（マージ済みの PR も入ったとみなす）。
+    メインブランチは origin の既定のブランチのローカルの控え。ブランチが入ったかは endings.landed で見る（マージ済みの PR も入ったとみなす）。
     読めなければ、部署は並べない（消さない側に倒す）。assume_stopped の会話の id
     （sessionId か短い id）は、止まった物とみなす（--retire が、止める前に会話のほかに残す訳が無いかを見る）。"""
     try:
@@ -99,7 +99,7 @@ class _DeptLookup:
         return endings.asked_open(deliver.inbox_of(common), attrs, ports.git.toplevel(path) or path) if common else []
 
 
-DEPT_REASONS = {"persistent": "always の部署は畳まない", "running": "会話がまだ動いている", "dirty": "未コミットの変更が有る", "unpushed": "手元にしか無い commit か stash が有る",
+DEPT_REASONS = {"persistent": "always の部署は畳まない", "running": "会話がまだ動いている", "dirty": "未コミットの変更が有る", "unpushed": "ローカルにしか無い commit か stash が有る",
                 "not_merged": "ブランチがメインブランチに入っていない", "no_branch": "ブランチに乗っていない",
                 "queued": "順番待ちにタスクが在る（待ち受けが渡す次のタスクを済ませてから畳む。会話が止まっていれば --nudge <部署> で戻す）",
                 "open_ask": "受けたタスクをまだ結果報告していない（会話が止まっていれば --nudge <部署> で戻す）",
@@ -134,13 +134,13 @@ def _running_note(d, attrs, ports):
 def _unlanded_note(d, attrs, ports, name, base):
     """結果報告済みでブランチが入れ先（base）に入っていない部署の訳。入れ先の先頭が別のブランチに入っていればそれを添える。"""
     try:
-        # 入れ先のブランチの先頭は GitHub が作った commit（マージの commit など）で手元に無いことがあるので、取ってから比べる
+        # 入れ先のブランチの先頭は GitHub が作った commit（マージの commit など）でローカルに無いことがあるので、取ってから比べる
         parked = retire.parked_on(d["path"], d["pr_head"], d["branch"], ports.git, fetch=True,
                                   merged=endings.merged_into(d["path"], attrs, ports.git, ports.gh))
     except gitx.GitError:
         parked = None   # origin を読めなければ、入れ損ねの訳のまま出す
     if parked == base:
-        return (f"。タスクは結果報告済みで、部署の先頭は origin の {parked} に入っている（手元の origin/{parked} の控えが古い。"
+        return (f"。タスクは結果報告済みで、部署の先頭は origin の {parked} に入っている（ローカルの origin/{parked} の控えが古い。"
                 f"git fetch origin で揃う）。畳むなら --retire {name}")
     if parked:
         return (f"。タスクは結果報告済みで、部署の先頭は origin の {parked} に入っている（{base} へはまだ）。"

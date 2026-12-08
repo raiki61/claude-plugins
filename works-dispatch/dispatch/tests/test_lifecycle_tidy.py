@@ -26,9 +26,9 @@ class LifecycleTidy(LifecycleWorld, unittest.TestCase):
         self.assertEqual(ports.term.writes, [("prompt", old["pane_id"], "/exit", False), ("remove_worktree", path)])
 
     def test_closed_pr_with_a_busy_session_or_local_work_is_kept_and_named(self):
-        for status, local, want in (("busy", None, "会話が作業中か手元の作業が有るので残した"),
-                                    ("idle", "commit", "会話が作業中か手元の作業が有るので残した"),
-                                    (None, "file", "手元の作業が有るので残した")):
+        for status, local, want in (("busy", None, "会話が作業中かローカルの作業が有るので残した"),
+                                    ("idle", "commit", "会話が作業中かローカルの作業が有るので残した"),
+                                    (None, "file", "ローカルの作業が有るので残した")):
             with self.subTest(status=status, local=local):
                 self.setUp()
                 path = self.place(5)
@@ -47,8 +47,8 @@ class LifecycleTidy(LifecycleWorld, unittest.TestCase):
                 self.assertEqual(ports.term.writes, [])
 
     def test_closed_pr_whose_place_is_only_behind_the_pr_head_is_removed(self):
-        # 2026-10-20: 手元が origin のブランチより遅れているだけ（手元の先頭が PR の head の祖先）なら、手元の作業ではない。
-        # 会話が無くても、手すきの会話が 1 つ開いていても片付け、手元のブランチも消す
+        # 2026-10-20: ローカルが origin のブランチより遅れているだけ（ローカルの先頭が PR の head の祖先）なら、ローカルの作業ではない。
+        # 会話が無くても、手すきの会話が 1 つ開いていても片付け、ローカルのブランチも消す
         for talking in (False, True):
             with self.subTest(talking=talking):
                 self.setUp()
@@ -64,17 +64,17 @@ class LifecycleTidy(LifecycleWorld, unittest.TestCase):
                 self.assertEqual(self.g.local.get("feat/5"), None)
 
     def test_closed_pr_whose_head_commit_is_not_in_the_clone_is_kept(self):
-        # PR の head の commit が手元に無ければ、手元の先頭がその祖先かを確かめられないので残す
+        # PR の head の commit がローカルに無ければ、ローカルの先頭がその祖先かを確かめられないので残す
         path = self.place(5)
         ports = FakePorts([], git=self.g)
         ports.branch_prs = {"feat/5": {"number": 5, "state": "MERGED", "head_sha": "f" * 40}}
         rc, out = run_main(self.cfg, ports)
-        self.assertIn("#5 feat/5: 閉じた PR だが、手元の作業が有るので残した", out)
+        self.assertIn("#5 feat/5: 閉じた PR だが、ローカルの作業が有るので残した", out)
         self.assertTrue(pathlib.Path(path).exists())
 
     def test_closed_pr_whose_place_has_its_own_commit_behind_the_pr_head_is_kept(self):
-        # PR の head が先に進んでいても、手元にしか無い commit が有れば（手元の先頭が PR の head の祖先でない）残す
-        for talking, want in ((False, "手元の作業が有るので残した"), (True, "会話が作業中か手元の作業が有るので残した")):
+        # PR の head が先に進んでいても、ローカルにしか無い commit が有れば（ローカルの先頭が PR の head の祖先でない）残す
+        for talking, want in ((False, "ローカルの作業が有るので残した"), (True, "会話が作業中かローカルの作業が有るので残した")):
             with self.subTest(talking=talking):
                 self.setUp()
                 path = self.place(5)
@@ -212,7 +212,7 @@ class LifecycleTidy(LifecycleWorld, unittest.TestCase):
                     pathlib.Path(path, "draft.py").write_text("x\n")
                     self.g.dirty.add(path)
                 rc, out = run_main(self.cfg, ports)
-                self.assertIn("#3 feat/3: 自分の番でない PR だが、会話が作業中か手元の作業が有るので会話を残した", out)
+                self.assertIn("#3 feat/3: 自分の番でない PR だが、会話が作業中かローカルの作業が有るので会話を残した", out)
                 self.assertEqual(ports.term.writes, [])
 
     def test_off_turn_conversations_dispatch_did_not_open_are_left_alone_and_named(self):
@@ -222,7 +222,7 @@ class LifecycleTidy(LifecycleWorld, unittest.TestCase):
                                             (100.0, {"at": 200.0}, False, "送った記録に一覧の回の印 via: listing が無い"),
                                             (300.0, None, False, "記録より後に起動された会話"),
                                             (None, None, False, "会話の起動の時刻が分からない"),
-                                            (100.0, None, True, "同じ手元に会話が 2 つ開いている")):
+                                            (100.0, None, True, "同じローカルに会話が 2 つ開いている")):
             with self.subTest(started=started, record=record, extra=extra):
                 self.setUp()
                 path, ports, _ = self.off_turn(started=started or 100.0, record=record)
@@ -295,15 +295,15 @@ class LifecycleTidy(LifecycleWorld, unittest.TestCase):
         self.assertNotIn("via", sent["o/r#2"])
 
     def test_off_turn_stash_on_the_branch_keeps_the_conversation(self):
-        # HEAD が送った時の head のままでも、そのブランチの stash は手元の作業
+        # HEAD が送った時の head のままでも、そのブランチの stash はローカルの作業
         path, ports, _ = self.off_turn()
         self.g.stashes.append("On feat/3: wip")   # 書きかけのファイルを stash に入れた（git stash push -u -m wip）
         rc, out = run_main(self.cfg, ports)
-        self.assertIn("#3 feat/3: 自分の番でない PR だが、会話が作業中か手元の作業が有るので会話を残した", out)
+        self.assertIn("#3 feat/3: 自分の番でない PR だが、会話が作業中かローカルの作業が有るので会話を残した", out)
         self.assertEqual(ports.term.writes, [])
 
     def test_off_turn_branch_force_pushed_by_the_author_is_not_local_work(self):
-        # 作者の force-push で、手元の HEAD（送った時の head）が origin に無くなった。送り直しと同じく、手元で積んだ commit とは見分ける
+        # 作者の force-push で、ローカルの HEAD（送った時の head）が origin に無くなった。送り直しと同じく、ローカルで積んだ commit とは見分ける
         self.advance("feat/3")
         path, ports, pane = self.off_turn()
         self.force_pushed("feat/3", self.g.head_sha(path))

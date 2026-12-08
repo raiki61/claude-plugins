@@ -196,7 +196,7 @@ def adopt(run, head, base):
         return None, head
     step, record, row = got
     leader = record.get("leader") or "-"
-    again = f"中身はメインブランチに入った（束ね役 {leader}）。手元の変更を commit してから --land を打ち直す"
+    again = f"中身はメインブランチに入った（束ね役 {leader}）。ローカルの変更を commit してから --land を打ち直す"
     if step == "dirty":
         print(landplace.ask(ports, run.place, again, run.config_path))
         return 1, head

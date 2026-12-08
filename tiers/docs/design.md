@@ -31,7 +31,7 @@ tiers（プラグインが要る外のツールがそろっているかを点検
 
 ## 試して確かめたこと（2026-10-16、Claude Code 2.1.301、使い捨ての marketplace）
 
-文書（Plugin dependencies と Plugin manifest reference）に書かれていない 2 点を、使い捨ての marketplace（手元のフォルダの git のリポジトリ）に、`bin/` とスキルを持つプラグイン `base` と、それに依存する `user` を置いて確かめた。隔離した `CLAUDE_CONFIG_DIR` に `claude plugin install user@<marketplace>` で `user` だけを入れると、`base` も依存として入った（`+ 1 dependency: base`）。その上で `claude -p` に次を走らせた。
+文書（Plugin dependencies と Plugin manifest reference）に書かれていない 2 点を、使い捨ての marketplace（ローカルのフォルダの git のリポジトリ）に、`bin/` とスキルを持つプラグイン `base` と、それに依存する `user` を置いて確かめた。隔離した `CLAUDE_CONFIG_DIR` に `claude plugin install user@<marketplace>` で `user` だけを入れると、`base` も依存として入った（`+ 1 dependency: base`）。その上で `claude -p` に次を走らせた。
 
 - 依存として入ったプラグインの `bin/` は、Bash のツールの PATH に入る。PATH に `base/bin` が載り、`command -v base-probe` が見つかり、走った。
 - 依存先のスキルは、依存する側の会話から `<依存先のプラグイン>:<スキル>`（例 `base:probe`）の名前で一覧に載り、Skill のツールで呼べた。
@@ -55,14 +55,14 @@ tiers（プラグインが要る外のツールがそろっているかを点検
 
 ## 裏の処理の印（statusline。2026-10-19）
 
-herdr（端末を作業場とペインに分けて並べ、中の AI の会話の状態を見せるツール）は、会話がターンを閉じて裏の処理（`run_in_background` の Bash・Monitor・裏で立てたサブエージェント）の終わりを待つ間、その会話を done（終わった）と見せる。持ち主は手元の 3 つのファイル（`~/.claude/statusline.sh`・`~/.claude/herdr-bg-hold.sh`・`~/.config/herdr/agent-detection/claude.toml`）で、画面の下に印「⧖ バックグラウンド作業中 N 本」を出し、herdr の判定ルールでその印を作業中と見分けさせていた。これを tiers の `statusline/` に移し、プラグインの版の管理と、直したプラグインを全アカウントに配るスクリプト（ルートの `scripts/spread-plugins.py`）に載せた。tiers に置いたのは、持ち主の「準備用のやつが入ってるとこに入れていい」による（準備用の物＝要るツールの点検と支度を持つプラグインで、それが tiers）。
+herdr（端末を作業場とペインに分けて並べ、中の AI の会話の状態を見せるツール）は、会話がターンを閉じて裏の処理（`run_in_background` の Bash・Monitor・裏で立てたサブエージェント）の終わりを待つ間、その会話を done（終わった）と見せる。持ち主はローカルの 3 つのファイル（`~/.claude/statusline.sh`・`~/.claude/herdr-bg-hold.sh`・`~/.config/herdr/agent-detection/claude.toml`）で、画面の下に印「⧖ バックグラウンド作業中 N 本」を出し、herdr の判定ルールでその印を作業中と見分けさせていた。これを tiers の `statusline/` に移し、プラグインの版の管理と、直したプラグインを全アカウントに配るスクリプト（ルートの `scripts/spread-plugins.py`）に載せた。tiers に置いたのは、持ち主の「準備用のやつが入ってるとこに入れていい」による（準備用の物＝要るツールの点検と支度を持つプラグインで、それが tiers）。
 
 決めたこと:
 
-- **ツールで入れる。** プラグインは statusLine を入れられない（[plugins reference](https://code.claude.com/docs/en/plugins-reference) の settings: プラグインの `settings.json` で効くのは `agent` と `subagentStatusLine` だけ）。herdr の判定ルールも、手元の上書き（`~/.config/herdr/agent-detection/claude.toml`）に置くしかない。そこで `tiers-statusline setup` が、アカウントごとの `settings.json` の `statusLine` と herdr の上書きを書く。点検（`tiers`）は今までどおり何も入れず、段 2 で支度がそろっているかを見るだけ。
+- **ツールで入れる。** プラグインは statusLine を入れられない（[plugins reference](https://code.claude.com/docs/en/plugins-reference) の settings: プラグインの `settings.json` で効くのは `agent` と `subagentStatusLine` だけ）。herdr の判定ルールも、ローカルの上書き（`~/.config/herdr/agent-detection/claude.toml`）に置くしかない。そこで `tiers-statusline setup` が、アカウントごとの `settings.json` の `statusLine` と herdr の上書きを書く。点検（`tiers`）は今までどおり何も入れず、段 2 で支度がそろっているかを見るだけ。
 - **使うかは利用者が決める。** statusLine はアカウントに 1 つなので、プラグインを入れただけでは利用者の statusLine を押しのけない。`setup` を打ったアカウントだけ、前の `settings.json` を `.bak` で残して `statusLine` を書き替える。点検は、statusLine が tiers を指すアカウントだけ見る。
 - **版が上がっても書き直さない。** プラグインの置き場は版ごとに替わり、置き場の名前に commit の印の物も混ざる（持ち主のアカウントの 1 つ p2 では `tiers/922c475075de`）ので、名前の並びで最新を選べない。SessionStart のフックが、会話を始めるたびに `${CLAUDE_PLUGIN_DATA}/current` を今の版（`${CLAUDE_PLUGIN_ROOT}`）へのリンクに張り替え、statusLine はリンクの下を指す（2 つの環境変数は [plugins reference](https://code.claude.com/docs/en/plugins-reference) の「Environment variables」）。`setup` は、リンクが無い間のために、`installed_plugins.json`（Claude Code の、入れたプラグインの記録）で user の範囲（アカウント全体に入れた物。`scope` が `user`）の置き場へ先に張る。
-- **herdr の上書きは作って保つ。** herdr の上書きは配られたルールに足す物でなく丸ごとの置き換えで、在る間は配り直したルールが効かない（[herdr の agents](https://raw.githubusercontent.com/herdrdev/herdr/v0.9.5/docs/next/website/src/content/docs/agents.mdx)）。手元の上書きは 2026.09.11.1 のまま、herdr が配った 2026.10.11.1 を隠していて、配られた規則 `live_blocked_form_named_session`（名前を付けた会話の、答えを待つ入力のフィールドを待機と見分ける）が効いていなかった。そこで上書きは、herdr が取ってきた配られたルール（`~/.local/state/herdr/agent-detection/remote/claude.toml`）を写し、その後ろに tiers の足す規則 `statusline/claude-rule.toml` を付けて作る。statusline.sh は、配られたルールか足す規則の方が新しければ `tiers-statusline refresh` を裏で起動して作り直す。tiers の作った上書きは 1 行目の印（`# tiers-statusline が作った herdr の判定ルールの上書き。` で始まる）で見分ける。手で書いた上書きは、`setup` でだけ（`.bak` を残して）置き換える。
+- **herdr の上書きは作って保つ。** herdr の上書きは配られたルールに足す物でなく丸ごとの置き換えで、在る間は配り直したルールが効かない（[herdr の agents](https://raw.githubusercontent.com/herdrdev/herdr/v0.9.5/docs/next/website/src/content/docs/agents.mdx)）。ローカルの上書きは 2026.09.11.1 のまま、herdr が配った 2026.10.11.1 を隠していて、配られた規則 `live_blocked_form_named_session`（名前を付けた会話の、答えを待つ入力のフィールドを待機と見分ける）が効いていなかった。そこで上書きは、herdr が取ってきた配られたルール（`~/.local/state/herdr/agent-detection/remote/claude.toml`）を写し、その後ろに tiers の足す規則 `statusline/claude-rule.toml` を付けて作る。statusline.sh は、配られたルールか足す規則の方が新しければ `tiers-statusline refresh` を裏で起動して作り直す。tiers の作った上書きは 1 行目の印（`# tiers-statusline が作った herdr の判定ルールの上書き。` で始まる）で見分ける。手で書いた上書きは、`setup` でだけ（`.bak` を残して）置き換える。
 - **works-dispatch の印は外した（DRY）。** works-dispatch の Stop のフックも、部署の会話（works-dispatch が仕事ごとに立てる作業場で動く会話）の herdr の表示名に「・裏の処理待ち」を添えていた。statusline の印は、全部の会話に効く・herdr の状態そのものを作業中にする・30 秒ごとに描き直す・サブエージェントと Monitor も数える。表示名の字は、部署の会話だけ・ターンの終わりにだけ書き替わる。同じ事を 2 か所で出さないよう、表示名の字を外した。Stop のフックには、もう 1 つの働きがある。部署の会話が受けたタスクを結果報告（依頼元へ結果を返すこと）せずに止まろうとすると、止まるのを差し戻して結果報告を促す。裏の処理の数を見て、待っている間はこの差し戻しをしない所は残す（印でなく、差し戻すかの判定なので）。
 
 採らなかった形:
@@ -72,7 +72,7 @@ herdr（端末を作業場とペインに分けて並べ、中の AI の会話�
 - statusLine のコマンドで、置き場の名前を並べて最新の版を選ぶ: 置き場の名前に commit の印の物が混ざり、古い版を選ぶ。
 - 足す規則だけを配り、上書きは人が手で作る: herdr が配り直すたびに古くなる（今回の不具合の形そのもの）。
 
-手元の 3 つのファイルは、プラグインの版で印が出るのを確かめるまで残す（消すかは持ち主に確かめる）。`~/.claude/herdr-activity.sh`（今見ている PR の番号を控えるフック）は、今回の移し替えの外なので手元に残る。
+ローカルの 3 つのファイルは、プラグインの版で印が出るのを確かめるまで残す（消すかは持ち主に確かめる）。`~/.claude/herdr-activity.sh`（今見ている PR の番号を控えるフック）は、今回の移し替えの外なのでローカルに残る。
 
 ## フィードバックの下書きを切る設定（feedbackDrafts。2026-10-23）
 
@@ -81,7 +81,7 @@ tiers が段 2 でこの設定を点検し、書く側のコマンド `tiers-set
 Claude が SendFeedback のツールでフィードバックの下書きをためた会話は、`/exit` の前に送るか捨てるかの確認を出して止まる（[tools reference](https://code.claude.com/docs/en/tools-reference) の「SendFeedback tool behavior」: 「When you run /exit with drafts from the session still in the queue, Claude Code asks whether to review them or discard them before exiting.」）。2026-10-23 に、持ち主（このリポジトリの作者）の勤め先のリポジトリ guided-resolver で、works-dispatch（Claude Code の会話を作業ごとに開き、要らなくなった会話を `/exit` で閉じるプラグイン）が、自分の番でなくなった PR の会話を `/exit` で閉じられなかった。持ち主はフィードバックを送らないので、確認の画面に答える作りにせず、下書きをためない設定を前提の環境にして、その点検を tiers が持つ（持ち主の決め。works-dispatch の部署へのタスク 20261023-043724-0b4b8b〔タスクのファイルの名前〕で決めた）。
 
 - **何を見るか。** 各アカウントの `settings.json` の `feedbackDrafts` が `"off"` か（[settings reference](https://code.claude.com/docs/en/settings-reference) の feedbackDrafts: 範囲は User か managed〔管理者が配る設定〕、`"off"` で SendFeedback のツールが外れる）。環境変数の `CLAUDE_CODE_SEND_FEEDBACK=0` は 1 つの会話にしか効かず、`DISABLE_FEEDBACK_COMMAND=1` は人が打つ `/feedback` も止めるので見ない。
-- **どのフォルダを見るか。** 段 2 の起動コマンドは、シェルの関数が `CLAUDE_CONFIG_DIR` を入れて claude を起動する物が多く、tiers からはフォルダが見えない。ログインの点検で打つ `<起動コマンド> auth status --json` の答えに `configDirectory` が在る（2.1.309 で見た。公式の文書には書かれていない）ので、そこから引く。無ければ足りない物として出し、`--config-dir` で渡す手を示す（`--config-dir` を渡したときは、どのフォルダの物かは引けないので、渡したフォルダを見たことで通す）。管理者の managed settings はアカウントの値より先に効くが、点検は読まない（持ち主の手元に無く、置き場が OS と配り方で分かれるため）。`--config-dir` で渡したフォルダも見て、同じフォルダは 1 つにまとめる。
+- **どのフォルダを見るか。** 段 2 の起動コマンドは、シェルの関数が `CLAUDE_CONFIG_DIR` を入れて claude を起動する物が多く、tiers からはフォルダが見えない。ログインの点検で打つ `<起動コマンド> auth status --json` の答えに `configDirectory` が在る（2.1.309 で見た。公式の文書には書かれていない）ので、そこから引く。無ければ足りない物として出し、`--config-dir` で渡す手を示す（`--config-dir` を渡したときは、どのフォルダの物かは引けないので、渡したフォルダを見たことで通す）。管理者の managed settings はアカウントの値より先に効くが、点検は読まない（持ち主のローカルに無く、置き場が OS と配り方で分かれるため）。`--config-dir` で渡したフォルダも見て、同じフォルダは 1 つにまとめる。
 - **段。** 外から会話を閉じるツール（works-dispatch）の前提なので、起動コマンドを見る段 2 に置いた。
 - **書く側を statusline の setup と分けた。** `tiers-statusline setup` は、使うかを利用者が決める statusLine を書く（アカウントに 1 つの statusLine を押しのける）。feedbackDrafts は段 2 の前提で、statusLine を使わないアカウントにも要る。相乗りさせると、片方だけ欲しい人が書けない。そこで `tiers-settings setup` を別に置き、`.bak` の残し方と書き方（`tiers_statusline.backup`〔前の `settings.json` を `settings.json.bak.<日時>-tiers` に写す〕・`write_file`〔ファイルを書く〕）は同じ物を使う。ほかのキーは残し、`feedbackDrafts` だけを足すか書き換える。打つのは利用者で、点検は書かない。
 

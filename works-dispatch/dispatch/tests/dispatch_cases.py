@@ -55,7 +55,7 @@ copy_files = ["frontend/.env.local"]
 
 
 class FakeHerdr(WorktreeHerdr):
-    """場所の口は本物の git worktree（WorktreeHerdr）、会話の口は手元の表。"""
+    """場所の口は本物の git worktree（WorktreeHerdr）、会話の口はローカルの表。"""
 
     def __init__(self, fail_run_for=(), root=None, g=None):
         super().__init__(root, g)
@@ -277,7 +277,7 @@ class FakeGh:
         name = f"{number}-fix"
         self.ports.issues[number].setdefault("branches", []).append(name)
         src, g = self.ports.source, self.ports.git
-        if isinstance(g, fakegit.FakeGit):   # 手元の origin/<base> を origin の新しいブランチに push した形
+        if isinstance(g, fakegit.FakeGit):   # ローカルの origin/<base> を origin の新しいブランチに push した形
             g.origin[name] = g.tracking[base]
             return
         subprocess.run(["git", "-C", src, "push", "-q", "origin", f"refs/remotes/origin/{base}:refs/heads/{name}"],

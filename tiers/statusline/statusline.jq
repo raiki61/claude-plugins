@@ -1,5 +1,5 @@
 # Claude Code のステータスライン。標準入力の JSON を整形する。
-# statusline.sh が呼ぶ（tiers プラグインの物。元は持ち主の手元の ~/.claude/statusline.jq）。
+# statusline.sh が呼ぶ（tiers プラグインの物。元は持ち主のローカルの ~/.claude/statusline.jq）。
 
 def esc: "\u001b[" + . + "m";
 def dim: ("2" | esc) + . + ("0" | esc);

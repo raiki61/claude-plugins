@@ -1,6 +1,6 @@
 """メインブランチに入れる（--land）・リベースするための、git を書く部品。gitx.py が名前を出し直す口の一部。
 
-push・リベース一式・手元のブランチを進める・一時の worktree を作る/消す・commit を残す。読むだけの git の口は gitx.py。
+push・リベース一式・ローカルのブランチを進める・一時の worktree を作る/消す・commit を残す。読むだけの git の口は gitx.py。
 """
 
 import os
@@ -105,8 +105,8 @@ def _holder(source, branch, runner):
 
 
 def advance_branch(source, branch, sha, runner=gitcore.default_runner):
-    """手元のブランチ branch を sha へ fast-forward だけする。書く口。current（もう同じ）・updated（進めた）・absent（手元にブランチが無い）・
-    local_only（手元のブランチにしか無い commit が有るので動かさない）・dirty（ブランチを開いている worktree の書きかけがメインブランチの変更とぶつかるので
+    """ローカルのブランチ branch を sha へ fast-forward だけする。書く口。current（もう同じ）・updated（進めた）・absent（ローカルにブランチが無い）・
+    local_only（ローカルのブランチにしか無い commit が有るので動かさない）・dirty（ブランチを開いている worktree の書きかけがメインブランチの変更とぶつかるので
     動かさない）のどれか。ブランチを開いている worktree が有れば、そこで git merge --ff-only を打つ（中身もそろえる。書きかけがメインブランチの
     変更に触れなければ進む）。"""
     old = gitcore.rev(source, f"refs/heads/{branch}", runner)

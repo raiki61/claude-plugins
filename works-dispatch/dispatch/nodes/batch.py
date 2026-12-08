@@ -78,7 +78,7 @@ def adoptable(records, branch, base, head, clean, place, g):
 def finished(record, base, tip_of, g, place):
     """束の控えを消してよいか（束の設計 11）: 束の全員のブランチが写しを含む（受け取った・ブランチがもう無い）か、候補がメインブランチ base に
     入っていない（push されなかった）。写しを含まないブランチでも、先頭がメインブランチに入っていれば（部署が書き換えて今の道で入れた）
-    受け取る物は無いので数えない。tip_of はブランチの名前から手元のブランチの先頭（無ければ None）を引く関数。"""
+    受け取る物は無いので数えない。tip_of はブランチの名前からローカルのブランチの先頭（無ければ None）を引く関数。"""
     if not record.get("candidate") or not g.is_ancestor(place, record["candidate"], base):
         return True
     for row in record.get("members", []):

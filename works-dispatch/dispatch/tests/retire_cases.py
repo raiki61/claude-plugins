@@ -59,7 +59,7 @@ class RetireWorld(FlowWorld):
         return got and got[0]
 
     def squash_into_another_branch(self):
-        """積み重ねた PR が squash でほかのブランチ（feat/x）に入り、head のブランチも手元の控えも消えた形（2026-11-01、guided-resolver の
+        """積み重ねた PR が squash でほかのブランチ（feat/x）に入り、head のブランチもローカルの控えも消えた形（2026-11-01、guided-resolver の
         #2280。タスク番号 bc8c0b）。部署の先頭はどのブランチの祖先にもならず、GitHub だけが PR #2280 のマージ先を知っている。先頭を返す。"""
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         head = self.g.commit(self.place, {}, "y")

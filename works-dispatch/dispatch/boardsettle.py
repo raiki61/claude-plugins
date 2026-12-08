@@ -93,7 +93,7 @@ def _pick_before(before, qs, chosen):
     """--before の日時より前に届いた、閉じていない問いを chosen に足す。日時に読めなければ訳を出して偽（止める）。"""
     cut = remind.parse_on(before)
     if cut is None:
-        print(f"止めた: --before {before} を日時に読めない（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）")
+        print(f"止めた: --before {before} を日時に読めない（ローカルの時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）")
         return False
     chosen.update({q["id"]: q for q in qs if not q["settled"] and G.stamp(q["since"]) < cut})
     return True

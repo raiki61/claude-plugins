@@ -15,7 +15,7 @@ FORMATS = ("%Y-%m-%d", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M")
 
 
 def parse_on(text):
-    """--on の日時（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM。日付だけならその日の 0 時）の UNIX 時刻か、読めなければ None。"""
+    """--on の日時（ローカルの時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM。日付だけならその日の 0 時）の UNIX 時刻か、読めなければ None。"""
     for f in FORMATS:
         try:
             return time.mktime(time.strptime(text.strip(), f))

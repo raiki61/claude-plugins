@@ -14,7 +14,7 @@ from nodes import tree
 from ports import chat, chat_talk, term
 
 
-# 代表の clone の、git が追わないファイルのうち、PR ごとの clone へ写す候補（環境変数・手元だけの設定）
+# 代表の clone の、git が追わないファイルのうち、PR ごとの clone へ写す候補（環境変数・ローカルだけの設定）
 LOCAL_FILE = re.compile(r"(^|/)\.env[^/]*$|\.local(\.[^/]+)?$")
 
 
@@ -51,7 +51,7 @@ def _init(a, ports):
         f"repo = {q(a.repo)}",
         f"second_prompt_file = {q(second)}   # 2 ターン目に送る文。空のままだと --check が止める。後ろに /catchup の調べを引き継ぐ一言を足して送る",
         f"source = {q(source)}   # 代表の clone。ブランチごとの worktree はここから作る（置き場は {term.NAME} の worktrees.directory）",
-        "copy_files = [   # git が追わない手元だけのファイル。代表の clone で見つかった候補",
+        "copy_files = [   # git が追わないローカルだけのファイル。代表の clone で見つかった候補",
         *[f"  {q(f)}," for f in local],
         "]",
         '# copy_from = "<フォルダ>"   # copy_files を写す元。省けば代表の clone から',
@@ -193,7 +193,7 @@ instructions = {desk}
 [land]
 mode = "none"
 # gate = "check"
-# check = "<手元の検証のコマンド>"
+# check = "<ローカルの検証のコマンド>"
 
 # 組織の決まり（この会社の作り方。部署の会話には届かないので、部署に守らせることは役の本文にも書く）
 # - 役は 4 つ: 窓口（持ち主と話してタスクを配る、本社の会話。--desk で名付ける）・担当（受け持ちごとに always で 1 人）・作業（一度きりの

@@ -84,7 +84,7 @@ def _mark_persistent(repo, ports, path, row, landed):
             else:
                 later = f"ブランチ {row['branch']} に入れた後の commit が在るので、入れたブランチとは書かない（続きを入れれば消える）"
         except (gitx.GitError, OSError) as e:
-            later = f"入れたブランチを書けなかった（{e}）ので、手元のブランチ {row['branch']} は手で消す"
+            later = f"入れたブランチを書けなかった（{e}）ので、ローカルのブランチ {row['branch']} は手で消す"
     return later
 
 
@@ -93,7 +93,7 @@ SWEEP_SAID = {"deleted": "消した", "open": "まだ開いている（部署が
 
 
 def sweep_branches(repo, ports, found, apply):
-    """always の部署が入れ終えた前の手元のブランチを消し（clean.sweep_landed）、残す物を属性に書き戻す。出す行の並び。"""
+    """always の部署が入れ終えた前のローカルのブランチを消し（clean.sweep_landed）、残す物を属性に書き戻す。出す行の並び。"""
     rows = clean.sweep_landed(found, ports.attrs, repo.source, apply, ports.git)
     out, written = [], set()
     for r in rows:

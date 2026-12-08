@@ -213,7 +213,7 @@ def no_rows(cfg, repo, ports, found, notes):
 
 
 class StuckLocalMain:
-    """本物の git（gitx）の口のうち、手元のブランチを進める advance_branch だけが誤りを返す。"""
+    """本物の git（gitx）の口のうち、ローカルのブランチを進める advance_branch だけが誤りを返す。"""
 
     def __getattr__(self, name):
         return getattr(gitx, name)

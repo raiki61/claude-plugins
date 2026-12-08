@@ -1,7 +1,7 @@
 """git への口。dispatch で git を呼ぶのはこの口（gitx と、役目で分けた gitcore・gitattrs・gitland）だけ。
 
 作業場は元の clone の git worktree（作る・消すは herdr の口。herdr.py）。worktree は中身（objects・refs・stash）を元の clone と
-共有するので、手元の作業の判定は「その worktree の HEAD とそのブランチ」に絞る（ほかのブランチや元の clone の作業を数えない）。
+共有するので、ローカルの作業の判定は「その worktree の HEAD とそのブランチ」に絞る（ほかのブランチや元の clone の作業を数えない）。
 
 部署の属性（役・アカウント・依頼元など）は、部署（worktree）ごとの git の設定 `company.<名前>` に置く（worktree_attrs・
 enable_worktree_config・set_worktree_attr）。値は元の clone の `.git/worktrees/<部署>/config.worktree` に入り、ほかの部署と元の clone に
@@ -37,7 +37,7 @@ from gitland import (
 )
 
 
-# git@host:o/r.git・ssh://git@host/o/r.git・https://host/o/r(.git)・手元のパス（Windows では C:\…\o\r.git）の末尾 2 つを OWNER/NAME として取る
+# git@host:o/r.git・ssh://git@host/o/r.git・https://host/o/r(.git)・ローカルのパス（Windows では C:\…\o\r.git）の末尾 2 つを OWNER/NAME として取る
 _REPO = re.compile(r"[:/\\]([^/:\\]+)[/\\]([^/\\]+?)(?:\.git)?[/\\]?$")
 
 
@@ -49,7 +49,7 @@ def branch(cwd, runner=gitcore.default_runner):
 def is_clean(cwd, runner=gitcore.default_runner):
     """未コミットの変更も、git にまだ足していない新しいファイルも無いか。読めない時は、汚れているとみなす（消さない側に倒す）。
 
-    .gitignore に当たるファイル（.env.local など、写し元から作り直せる手元だけのファイル）は数えない。
+    .gitignore に当たるファイル（.env.local など、写し元から作り直せるローカルだけのファイル）は数えない。
     """
     out = gitcore.run_git(cwd, ["status", "--porcelain"], runner)
     return out == ""
@@ -74,8 +74,8 @@ def fetch(cwd, branch, runner=gitcore.default_runner):
 
 
 def fast_forward(cwd, branch, runner=gitcore.default_runner):
-    """そのブランチを開いている worktree（cwd）で、手元のブランチが origin/<ブランチ> の祖先なら fast-forward だけする。書く口。
-    current（もう同じ）・updated（fast-forward した）・local_only（手元にしか無い commit が有るので動かさない）のどれか。
+    """そのブランチを開いている worktree（cwd）で、ローカルのブランチが origin/<ブランチ> の祖先なら fast-forward だけする。書く口。
+    current（もう同じ）・updated（fast-forward した）・local_only（ローカルにしか無い commit が有るので動かさない）のどれか。
     未コミットの変更と重なって git が断れば GitError（変更は消さない）。"""
     if gitcore.run_git(cwd, ["rev-parse", "HEAD"], runner) == gitcore.run_git(cwd, ["rev-parse", f"refs/remotes/origin/{branch}"], runner):
         return "current"
@@ -101,7 +101,7 @@ def fast_forward_to(cwd, ref, runner=gitcore.default_runner):
 
 def reset_keep(cwd, branch, runner=gitcore.default_runner):
     """そのブランチを開いている worktree（cwd）を、origin/<ブランチ> へ `git reset --keep` で揃える。書く口。
-    作者が force-push して、手元の HEAD が origin の祖先でなくなったときだけ使う（呼ぶ側が、HEAD が前に送った時の head と同じで、
+    作者が force-push して、ローカルの HEAD が origin の祖先でなくなったときだけ使う（呼ぶ側が、HEAD が前に送った時の head と同じで、
     場所がきれいなことを確かめてから）。--keep は、未コミットの変更と重なるなら git が断る（変更は消さない）。"""
     gitcore.must(["git", "-C", cwd, "reset", "--quiet", "--keep", f"refs/remotes/origin/{branch}"], runner)
 
@@ -121,7 +121,7 @@ def head_sha(cwd, runner=gitcore.default_runner):
 
 
 def delete_branch(source, branch, expected_sha, runner=gitcore.default_runner):
-    """元の clone の手元のブランチを消す。先頭が expected_sha（PR の head）と同じときだけ消す。書く口。
+    """元の clone のローカルのブランチを消す。先頭が expected_sha（PR の head）と同じときだけ消す。書く口。
     deleted・moved（先頭が違うので消さない）・absent（もう無い）のどれか。どこかの worktree が開いているブランチは git が断る（GitError）。"""
     now = gitcore.run_git(source, ["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], runner)
     if not now:
@@ -133,7 +133,7 @@ def delete_branch(source, branch, expected_sha, runner=gitcore.default_runner):
 
 
 def drop_stray_upstreams(source, branches, runner=gitcore.default_runner):
-    """手元のブランチ（branches）のうち、upstream（git の設定 branch.<名前>.merge）が別の名前のブランチ（origin/main など）を指す物の
+    """ローカルのブランチ（branches）のうち、upstream（git の設定 branch.<名前>.merge）が別の名前のブランチ（origin/main など）を指す物の
     upstream を外す（git branch --unset-upstream）。書く口。外したブランチと、外す前に指していた ref の [(ブランチ, ref)] を返す。
 
     git の worktree add -b <ブランチ> <場所> origin/main は、branch.autoSetupMerge の既定（true）で、新しいブランチの upstream を
@@ -186,12 +186,12 @@ def visited_branches(cwd, runner=gitcore.default_runner):
 
 
 def unpushed(cwd, runner=gitcore.default_runner, landed=None):
-    """その worktree に、手元にしか無い作業があるか。読めない時は、有るとみなす（消さない側に倒す）。
+    """その worktree に、ローカルにしか無い作業があるか。読めない時は、有るとみなす（消さない側に倒す）。
 
     HEAD の上の、どの remote のブランチにも入っていない commit（ブランチに乗っていない HEAD も同じ）と、今のブランチの上で作った stash を数える。
     ほかのブランチ（元の clone のブランチなど）は数えない。worktree はブランチと stash を元の clone と共有するため。
     landed（引数なしで呼ぶ関数）が真を返せば、その commit は数えない（マージ済みの PR に入った commit は GitHub に残る。マージの後に head の
-    ブランチが消され、手元の origin/<ブランチ> の控えも fetch --prune で消えると、remote のどのブランチにも入っていない形になる）。
+    ブランチが消され、ローカルの origin/<ブランチ> の控えも fetch --prune で消えると、remote のどのブランチにも入っていない形になる）。
     """
     out = gitcore.run_git(cwd, ["rev-list", "-n", "1", "HEAD", "--not", "--remotes"], runner)
     if out is None or out != "" and not (landed and landed()):
@@ -236,7 +236,7 @@ def untracked(cwd, runner=gitcore.default_runner):
 
 
 def exclude(source, pattern, runner=gitcore.default_runner):
-    """元の clone の .git/info/exclude（commit されない、手元だけの無視の決まり。worktree と共有）に pattern の行が無ければ足す。書く口。
+    """元の clone の .git/info/exclude（commit されない、ローカルだけの無視の決まり。worktree と共有）に pattern の行が無ければ足す。書く口。
     added（足した）・already（もう有る）。勤め先のリポジトリの .gitignore を触らずに、Claude Code が作る .claude/ を隠すのに使う。"""
     common = common_dir(source, runner)
     if not common:
@@ -277,9 +277,9 @@ def applied_in(cwd, sha, upstream, runner=gitcore.default_runner):
 
 
 def holding_branches(cwd, sha, own=None, runner=gitcore.default_runner):
-    """手元のブランチ（refs/heads/*。worktree の間で共有）のうち、先頭か祖先に sha を持つ物の名前の並び（名前の順。own は除く）。
+    """ローカルのブランチ（refs/heads/*。worktree の間で共有）のうち、先頭か祖先に sha を持つ物の名前の並び（名前の順。own は除く）。
     読めなければ空（無いとみなし、消さない側に倒す）。--retire が、部署のブランチのほかに部署の先頭を持つ控えのブランチ
-    （backup/<ブランチ> など）が在れば、手元にしか無い commit も消えないとみなすのに使う（タスク番号 bc8c0b・d70b23）。"""
+    （backup/<ブランチ> など）が在れば、ローカルにしか無い commit も消えないとみなすのに使う（タスク番号 bc8c0b・d70b23）。"""
     if not sha:
         return []
     out = gitcore.run_git(cwd, ["for-each-ref", "--contains", sha, "--format=%(refname:short)", "refs/heads/"], runner)
@@ -287,13 +287,13 @@ def holding_branches(cwd, sha, own=None, runner=gitcore.default_runner):
 
 
 def remote_rev(cwd, branch, runner=gitcore.default_runner):
-    """origin のそのブランチの先頭の commit を origin に問い合わせて読む（git ls-remote）。ブランチが無ければ None。手元の ref は書かない。"""
+    """origin のそのブランチの先頭の commit を origin に問い合わせて読む（git ls-remote）。ブランチが無ければ None。ローカルの ref は書かない。"""
     out = gitcore.must(["git", "-C", cwd, "ls-remote", "--heads", "origin", f"refs/heads/{branch}"], runner)
     return out.split()[0] if out else None
 
 
 def remote_heads(cwd, runner=gitcore.default_runner):
-    """origin のブランチと先頭の commit を origin に問い合わせて読む（git ls-remote --heads）。{ブランチ: commit}。手元の ref は書かない。
+    """origin のブランチと先頭の commit を origin に問い合わせて読む（git ls-remote --heads）。{ブランチ: commit}。ローカルの ref は書かない。
     読めなければ GitError。"""
     out = gitcore.must(["git", "-C", cwd, "ls-remote", "--heads", "origin"], runner)
     return {ref[len("refs/heads/"):]: sha for sha, ref in (line.split() for line in out.splitlines() if line.strip())
@@ -301,7 +301,7 @@ def remote_heads(cwd, runner=gitcore.default_runner):
 
 
 def branch_names(cwd, runner=gitcore.default_runner):
-    """手元のブランチ（refs/heads/ の下）と、remote を追うブランチ（refs/remotes/<remote>/ の下。<remote>/HEAD は除く）の名前の集まり。
+    """ローカルのブランチ（refs/heads/ の下）と、remote を追うブランチ（refs/remotes/<remote>/ の下。<remote>/HEAD は除く）の名前の集まり。
     読めなければ空。remote の名前に / を含むリポジトリは考えない。"""
     out = gitcore.run_git(cwd, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"], runner)
     names = set()
@@ -376,14 +376,14 @@ def blame_line(cwd, rev, path, line, runner=gitcore.default_runner):
 
 
 def origin_head(cwd, runner=gitcore.default_runner):
-    """origin の既定のブランチを指す手元の ref（origin/HEAD が指す先。例 origin/main）。origin/HEAD が無い・git でない時は None。
-    手元の ref を読むだけで、origin へは問い合わせない（最後に fetch・push した時の形）。"""
+    """origin の既定のブランチを指すローカルの ref（origin/HEAD が指す先。例 origin/main）。origin/HEAD が無い・git でない時は None。
+    ローカルの ref を読むだけで、origin へは問い合わせない（最後に fetch・push した時の形）。"""
     return gitcore.run_git(cwd, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], runner) or None
 
 
 def default_branch(cwd, runner=gitcore.default_runner):
-    """origin の既定のブランチの名前（メインブランチ。例 main）。手元の origin/HEAD を先に、無ければ origin に `git ls-remote --symref origin HEAD`
-    で問う（GitHub に限らず、手元の bare リポジトリでも答える）。どちらでも決まらなければ GitError（直し方を添える）。
+    """origin の既定のブランチの名前（メインブランチ。例 main）。ローカルの origin/HEAD を先に、無ければ origin に `git ls-remote --symref origin HEAD`
+    で問う（GitHub に限らず、ローカルの bare リポジトリでも答える）。どちらでも決まらなければ GitError（直し方を添える）。
     メインブランチの名前の元はこれ 1 つにする（会社の形を読む ref の origin/HEAD と同じ物を、部署のブランチを作る元と --land のメインブランチにも使う）。"""
     head = origin_head(cwd, runner)
     if head and head.startswith("origin/"):
@@ -392,7 +392,7 @@ def default_branch(cwd, runner=gitcore.default_runner):
     for line in out.splitlines():
         if line.startswith("ref: refs/heads/") and line.rstrip().endswith("HEAD"):
             return line[len("ref: refs/heads/"):].split("\t")[0].strip()
-    raise gitcore.GitError(f"{cwd}: origin の既定のブランチを決められない（手元の origin/HEAD が無く、origin も HEAD を答えない。"
+    raise gitcore.GitError(f"{cwd}: origin の既定のブランチを決められない（ローカルの origin/HEAD が無く、origin も HEAD を答えない。"
                    f"origin にメインブランチを push してから git -C {cwd} remote set-head origin --auto を打つ）")
 
 

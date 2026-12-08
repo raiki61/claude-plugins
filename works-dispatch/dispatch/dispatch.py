@@ -23,8 +23,8 @@
 片付け（--clean）は、元の clone の linked worktree のうち消してよいものを並べるだけで、--apply を付けた時だけ消す（nodes/clean.py）。
 
 --pr N は自分の番の一覧（whose-turn）を使わず、指した PR だけを開く。止めている実装や、見に行くだけの PR に使う。会話がその PR の
-場所で既に開いていても、手すきで手元の作業が無ければ、相手の新しい返事が無くても一覧の回の送り直しと同じに立て直して /catchup を打つ
-（タスク 2d6839）。作業中・手元の作業が有る・会話が 2 つ以上・部署の作業場なら触らない。
+場所で既に開いていても、手すきでローカルの作業が無ければ、相手の新しい返事が無くても一覧の回の送り直しと同じに立て直して /catchup を打つ
+（タスク 2d6839）。作業中・ローカルの作業が有る・会話が 2 つ以上・部署の作業場なら触らない。
 どの回も、/catchup が届かなかった PR を、報告の終わりに 1 本 1 行で訳と一緒に出す（report.skipped）。
 --issue N は、issue に結んだブランチの場所を開き（ブランチが無ければ GitHub に作って issue に結ぶ）、1 ターン目の /catchup N まで送って止める。
 --no-second は 2 ターン目の文を送らず、/catchup だけで止める。
@@ -231,7 +231,7 @@ def _parser():
                     "見る時の来たリマインダーを担当者に知らせる（--ask と --deliver が通るたびに裏で打つ。手で打ってもよい）")
     ap.add_argument("--remind", metavar="何を見るか", help="部署か窓口の場所から、後で見ることをログにリマインダーとして残す（--on か --after を"
                     "付ける。見る時が来たら --due がこの会話に知らせ、--todo にも出る）")
-    ap.add_argument("--on", metavar="日時", help="--remind と一緒に: 見る日（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）。"
+    ap.add_argument("--on", metavar="日時", help="--remind と一緒に: 見る日（ローカルの時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）。"
                     "条件を文でしか書けない待ちは、見直す日をここに付ける")
     ap.add_argument("--after", metavar="タスク番号", action="append", help="--remind と一緒に: このタスクが閉じたら見る（何度でも付けられ、"
                     "--on と合わせて先に来た方で知らせる）")
@@ -276,7 +276,7 @@ def _parser():
     ap.add_argument("--restart", action="store_true", help="--board と一緒に: 同じポートで動いている --board を止めてから起動し直す（プラグインを更新した後など）")
     ap.add_argument("--settle", metavar="タスク番号[#番号]", nargs="*", help="持ち主が担当者の未解決の質問を閉じた印をログに残す（結果報告かタスク番号。"
                     "#番号でその結果報告の何番目の問いだけ。--text に訳。--board から消える）")
-    ap.add_argument("--before", metavar="日付", help="--settle と一緒に: この日時（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）より前に"
+    ap.add_argument("--before", metavar="日付", help="--settle と一緒に: この日時（ローカルの時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）より前に"
                     "結果報告された持ち主の問いを全部閉じる（溜まった物の片づけ。--dry-run で数だけ見る）")
     ap.add_argument("--copies", action="store_true", help="--settle と一緒に: 上へ写して返した問いの写しの側だけ閉じて、元の側（下のタスクの"
                     "結果報告）が開いたまま残った物を拾って閉じる（of の無かった頃の写しの片づけ。--dry-run で先に見る）")

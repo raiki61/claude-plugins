@@ -7,14 +7,14 @@ worktrees が返す、元の clone と中身を共有する worktree なので�
 - ブランチに居る（ブランチに乗っていない checkout は消さない）
 - そのブランチの PR が閉じている（MERGED か CLOSED）。PR の無いブランチ（issue から始めて PR をまだ作っていないもの）は消さない。
   PR が読めなければ消さない
-- その場所かその下を作業フォルダにする会話が、どのアカウントにも無い（入口は、閉じた PR の会話が手すきで手元の作業も無ければ、
+- その場所かその下を作業フォルダにする会話が、どのアカウントにも無い（入口は、閉じた PR の会話が手すきでローカルの作業も無ければ、
   先に会話を終え（turn.close_session）、会話の一覧を取り直して無いことを確かめてから消す）
 - 未コミットの変更も、git にまだ足していない新しいファイルも、そのブランチの上の stash も無い
-- 手元のブランチの先頭が PR の head の commit と同じか、その祖先（origin より遅れているだけで、手元にしか無い commit が無い。in_pr）
-- 設定の copy_files に書いたファイルのうち、写し元と中身が違うもの（その場所で書き換えた手元だけのファイル）が無い
+- ローカルのブランチの先頭が PR の head の commit と同じか、その祖先（origin より遅れているだけで、ローカルにしか無い commit が無い。in_pr）
+- 設定の copy_files に書いたファイルのうち、写し元と中身が違うもの（その場所で書き換えたローカルだけのファイル）が無い
 git が追わないファイルのうち、それ以外（依存・生成物など）は場所と一緒に捨ててよい（作り直せる）。
 パスはリンクを辿った実際のパスで比べる（会話の作業フォルダを見落とさない）。
-消す時は herdr の worktree の口で checkout と作業場を消し（--force は付けない）、消えたことを読み戻してから、手元のブランチも消す
+消す時は herdr の worktree の口で checkout と作業場を消し（--force は付けない）、消えたことを読み戻してから、ローカルのブランチも消す
 （先頭が候補に選んだ時の先頭と同じときだけ）。消す前に、場所の git の置き場に graphloops の盤面（run の記録）が在れば、共通の .git の
 graphloops/boards-archive/ に写す（cleankeep.keep_boards。写せなければ消さない。部署を消すときも同じ remove を通る）。前の版の PR ごとの clone（<リポジトリの名前>-pr-<番号>）は扱わない。
 
@@ -23,14 +23,14 @@ graphloops/boards-archive/ に写す（cleankeep.keep_boards。写せなけれ�
 - 部署の会話が終わっている（state が stopped・failed か、done で処理の番号が無い）か、会話の一覧にもう無い（done で処理の番号の有る
   会話は、手が空いただけで生きているので残す）
 - 受けたタスクを結果報告していて、この部署が頼んだ返事（頼んだ先の結果報告）を待っていない（結果報告の未解決の質問の担当者に書いたタスク番号は数えない）
-- 未コミットの変更も git に足していないファイルも、手元にしか無い commit や stash も無い
-- 部署のブランチの先頭がメインブランチ（origin の既定のブランチの手元の控え）に入っている（ブランチに乗っていない部署も、先頭が入っていれば消す）
+- 未コミットの変更も git に足していないファイルも、ローカルにしか無い commit や stash も無い
+- 部署のブランチの先頭がメインブランチ（origin の既定のブランチのローカルの控え）に入っている（ブランチに乗っていない部署も、先頭が入っていれば消す）
 消す時は、会話を `claude rm` で消し（会話の worktree は下回りが作ったので、rm は worktree を残す。rm が一緒に消す会話の一時の
 置き場は、物が在れば先に共通の .git の下の company/kept-tmp/<会話の id> に写す）、続けて上と同じく herdr の
-worktree の口で場所と作業場（attach の窓）を消し、手元のブランチも消す。メインブランチに入れる方法は会社ごとに決める（設計の 8 章）ので、
+worktree の口で場所と作業場（attach の窓）を消し、ローカルのブランチも消す。メインブランチに入れる方法は会社ごとに決める（設計の 8 章）ので、
 ここは「入っていれば消す」だけを持つ。
 
-always の部署は作業場を残したまま、タスクごとにブランチを切り替える。入れ終えた前のブランチは手元に残るので、--land が入れたブランチとその commit を
+always の部署は作業場を残したまま、タスクごとにブランチを切り替える。入れ終えた前のブランチはローカルに残るので、--land が入れたブランチとその commit を
 属性 company.landed-branches（JSON の ブランチ → commit）に書き、--clean --apply と次の --land が sweep_landed で消す。消すのは、
 どの worktree も開いていないブランチで、先頭がまだ入れた commit と同じ物だけ（入れた後に commit を積んだブランチは消さず、記録から外す）。
 部署の会話に「切り替えるときに前のブランチを消す」と任せず機械で消すのは、会話は前のブランチを消し忘れても止まらず、消してよいかの見極め
@@ -73,9 +73,9 @@ def changed_copies(path, copy_root, copy_files):
 
 
 def in_pr(path, pr_head, head_sha, is_ancestor):
-    """手元の先頭が PR の head と同じか、その祖先（origin より遅れているだけ）なら、その先頭の commit。手元にしか無い commit が有る・
-    読めない（PR の head の commit が手元に無いときも含む）なら None（消さない側に倒す）。is_ancestor(場所, a, b) は a が b の祖先か。
-    2026-10-20 に、遅れているだけのマージ済みの PR の手元（behind 10 と 2）を、先頭が PR の head と違うだけで手元の作業と数えて残し続けた。"""
+    """ローカルの先頭が PR の head と同じか、その祖先（origin より遅れているだけ）なら、その先頭の commit。ローカルにしか無い commit が有る・
+    読めない（PR の head の commit がローカルに無いときも含む）なら None（消さない側に倒す）。is_ancestor(場所, a, b) は a が b の祖先か。
+    2026-10-20 に、遅れているだけのマージ済みの PR のローカルのブランチ（behind 10 と 2）を、先頭が PR の head と違うだけでローカルの作業と数えて残し続けた。"""
     head = head_sha(path)
     if head and pr_head and (head == pr_head or is_ancestor(path, head, pr_head)):
         return head
@@ -107,8 +107,8 @@ def candidates(places, pr_for_branch, open_cwds, is_clean, stashed, head_sha, so
                is_ancestor=lambda path, a, b: False):
     """places は herdr.worktrees の並び。pr_for_branch(ブランチ) は {number, state, head_sha}・None（PR が無い）・Unknown を投げる。
     changed(場所) は、写し元と中身の違う copy_files の並び（changed_copies）。is_ancestor は in_pr に渡す。
-    返す 1 行は {path, branch, number, state, pr_head, head, removable, reason, files}。head は、手元の先頭が PR の head と同じかその祖先と
-    確かめた先頭（in_pr）で、消す時に手元のブランチの先頭と比べる。確かめていなければ None。"""
+    返す 1 行は {path, branch, number, state, pr_head, head, removable, reason, files}。head は、ローカルの先頭が PR の head と同じかその祖先と
+    確かめた先頭（in_pr）で、消す時にローカルのブランチの先頭と比べる。確かめていなければ None。"""
     rows = []
     for place in sorted((p for p in places if p.get("linked")), key=lambda p: p.get("path") or ""):
         path, branch = place["path"], place.get("branch")
@@ -178,7 +178,7 @@ def is_agent_place(path, source):
 
 def agent_rows(entries, source, open_cwds, is_clean, stashed, in_main, touched, now):
     """サブエージェントの作業場ごとに、消してよいか。entries は gitx.listed_worktrees。in_main(場所, commit) はその commit がメインブランチ
-    （origin の既定のブランチの手元の控え）に入っているか（祖先か、rebase・cherry-pick で同じ差分が全部入っている。gitx.applied_in）。touched(場所) は場所と git の置き場（HEAD・index・HEAD の reflog）の更新の時刻の
+    （origin の既定のブランチのローカルの控え）に入っているか（祖先か、rebase・cherry-pick で同じ差分が全部入っている。gitx.applied_in）。touched(場所) は場所と git の置き場（HEAD・index・HEAD の reflog）の更新の時刻の
     いちばん新しい物（読めなければ None）。
     返す 1 行は {path, branch, head, removable, reason}。reason は locked（鍵が掛かっている。Claude Code が最初の走りの間に掛ける・人が
     掛けた）・session（会話の作業フォルダがその中）・dirty（未コミットの変更か git に足していないファイル）・unpushed（メインブランチに
@@ -222,7 +222,7 @@ def touched_at(path, g=gitx):
 
 def remove_agent(row, source, g=gitx):
     """サブエージェントの作業場の 1 行を消す: git worktree remove（--force を付けない。消すまでの間に変更か鍵が付いたら git が断る）で
-    消し、手元のブランチも消す（先頭が行の head と同じときだけ）。消す前に graphloops の盤面を写す（cleankeep.keep_boards。写せなければ消さない。
+    消し、ローカルのブランチも消す（先頭が行の head と同じときだけ）。消す前に graphloops の盤面を写す（cleankeep.keep_boards。写せなければ消さない。
     git worktree remove は git の置き場ごと盤面を消す）。{path, removed, branch_deleted, detail}。書く口。"""
     out = {"path": row["path"], "removed": False, "branch_deleted": False, "detail": None}
     try:
@@ -242,9 +242,9 @@ def remove_agent(row, source, g=gitx):
     try:
         out["branch_deleted"] = not row["branch"] or g.delete_branch(source, row["branch"], row["head"]) in ("deleted", "absent")
     except gitx.GitError as e:
-        out["detail"] = f"場所は消したが、手元のブランチ {row['branch']} を消せなかった（{e}）"
+        out["detail"] = f"場所は消したが、ローカルのブランチ {row['branch']} を消せなかった（{e}）"
     if not out["branch_deleted"] and not out["detail"]:
-        out["detail"] = f"場所は消したが、手元のブランチ {row['branch']} の先頭が片付けを決めた時と違うので残した"
+        out["detail"] = f"場所は消したが、ローカルのブランチ {row['branch']} の先頭が片付けを決めた時と違うので残した"
     return out
 
 
@@ -268,7 +268,7 @@ def departments(places, attrs_of, session_of, is_clean, unpushed, merged, head_s
     まだ来ていないタスク番号の並び（endings.asked_open。結果報告の未解決の質問の担当者に書いたタスク番号は除く）。
     会話は ended が真のときだけ終わったとみなす（手が空いただけの会話は running）。
     返す 1 行は {path, branch, name, account, session, config_dir, state, pid, pr_head, removable, reason, waiting}。pid は会話の一覧の処理の番号で、
-    動く処理の無い会話には無い。pr_head は消す時に手元のブランチの先頭と比べる commit で、今の先頭。waiting は reason が waiting のときの
+    動く処理の無い会話には無い。pr_head は消す時にローカルのブランチの先頭と比べる commit で、今の先頭。waiting は reason が waiting のときの
     タスク番号の並び（ほかは空）。reason は persistent・running・queued・open_ask（受けたタスクを結果報告していない）・dirty・unpushed・not_merged・
     no_branch・waiting（ほかの訳が無く、頼んだ返事だけを待つ。--retire はこの訳の部署を畳み、返事は受信箱に届く）。"""
     rows = []
@@ -319,7 +319,7 @@ def _decide_removable(row, attrs, s, is_clean, unpushed, merged, queued, waiting
 
 
 def retire(row, source, label, h=term, g=gitx, c=None, env=None):
-    """部署の 1 行を消す: 会話が一覧に在れば c.remove_session（claude rm）で消し、続けて remove で場所と窓と手元のブランチを消す。
+    """部署の 1 行を消す: 会話が一覧に在れば c.remove_session（claude rm）で消し、続けて remove で場所と窓とローカルのブランチを消す。
     env は claude を呼ぶ環境で、config_dir を書かないアカウントの置き場をこの環境の CLAUDE_CONFIG_DIR で決める。打った会話の
     環境のままにせず、会話の一覧を読んだのと同じ環境を渡す（2026-10-17 に p2 の会話から打った --clean --apply が、main の会話を
     p2 の置き場で探して「No job matching」で断られた）。
@@ -353,7 +353,7 @@ UNCOPIED = object()   # remove の boards の既定: 盤面をまだ写してい
 
 
 def remove(row, source, label, h=term, g=gitx, boards=UNCOPIED):
-    """候補の 1 行の場所を消し、手元のブランチも消す（先頭が行の head〔無ければ pr_head〕と同じときだけ）。消す前に graphloops の盤面を写す（cleankeep.keep_boards。写せなければ消さない）。
+    """候補の 1 行の場所を消し、ローカルのブランチも消す（先頭が行の head〔無ければ pr_head〕と同じときだけ）。消す前に graphloops の盤面を写す（cleankeep.keep_boards。写せなければ消さない）。
     boards は呼び手が先に写した cleankeep.keep_boards の返り値（retire が rm の前に写す）。{path, branch, removed, branch_deleted, detail}。"""
     path = row["path"]
     out = {"path": path, "branch": row["branch"], "removed": False, "branch_deleted": False, "detail": None}
@@ -372,13 +372,13 @@ def remove(row, source, label, h=term, g=gitx, boards=UNCOPIED):
         out["detail"] = out["detail"] or "消した後の読み戻しで、場所がまだ在る"
         return out
     try:
-        # ブランチに乗っていない場所は、消す手元のブランチが無い
+        # ブランチに乗っていない場所は、消すローカルのブランチが無い
         out["branch_deleted"] = not row["branch"] or g.delete_branch(source, row["branch"], row.get("head") or row["pr_head"]) in (
             "deleted", "absent")
     except gitx.GitError as e:
-        out["detail"] = f"場所は消したが、手元のブランチ {row['branch']} を消せなかった（{e}）"
+        out["detail"] = f"場所は消したが、ローカルのブランチ {row['branch']} を消せなかった（{e}）"
     if not out["branch_deleted"] and not out["detail"]:
-        out["detail"] = f"場所は消したが、手元のブランチ {row['branch']} の先頭が片付けを決めた時と違うので残した"
+        out["detail"] = f"場所は消したが、ローカルのブランチ {row['branch']} の先頭が片付けを決めた時と違うので残した"
     if boards:
         out["detail"] = f"graphloops の盤面を {boards} に写した" + (f"。{out['detail']}" if out["detail"] else "")
     return out
@@ -413,7 +413,7 @@ def landed_of(attrs, strict=False):
 
 
 def sweep_landed(places, attrs_of, source, apply, g=gitx):
-    """always の部署が入れ終えた前の手元のブランチを消す（apply が偽なら見立てだけ）。1 行は {path, name, branch, status, keep}。
+    """always の部署が入れ終えた前のローカルのブランチを消す（apply が偽なら見立てだけ）。1 行は {path, name, branch, status, keep}。
     status は deleted（消した・もう無い）・open（どこかの worktree が開いている。次に回す）・moved（入れた後に commit が有るので
     消さず、記録から外す）・would（apply が偽で、消せる）・failed（git が断った。次に回す）。keep はその部署の記録に残す {ブランチ: commit}
     （呼んだ側が属性に書き戻す。同じ部署の行は同じ keep を持つ）。"""

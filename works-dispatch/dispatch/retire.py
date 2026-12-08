@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""--retire <部署>（retire）: 畳む部署の会話を止めてから、部屋（作業場・worktree・会話・手元のブランチ）を --clean と同じ決まりで片付ける。
+"""--retire <部署>（retire）: 畳む部署の会話を止めてから、部屋（作業場・worktree・会話・ローカルのブランチ）を --clean と同じ決まりで片付ける。
 
 畳む部署は、結果報告してメインブランチに入れ終えた後も会話が生きたまま残り、--clean は「会話がまだ動いている」と見て残す。終わったかを機械が
 推し量るのは難しいので、部署が自分で終わりの印（--done。属性 company.finished）を打ち、そのターンの終わりに待ち受け（wake_hook.py）が
@@ -11,11 +11,11 @@
    1 件ずつ受け持ちへ頼み直し、タスクごとの部署に分ける（spread。タスク番号 36ea2a）。2 の確かめより前に回すので、受けたタスクをまだ結果報告して
    いない部署でも、順番待ちのタスクは先にタスクごとの部署へ移る（その後で 2 が断る）。回せなかった件は残り、2 の確かめで断る。
 2. 止める前に確かめる: 受けたタスクを結果報告している・順番待ちにタスクが無い・--clean の部署の決まり（clean.departments）で、会話が止まったとみなしたときに
-   残す訳が無い（未コミットの変更・手元にしか無い commit・メインブランチに入っていないブランチなど）。訳が有れば何も止めない。
+   残す訳が無い（未コミットの変更・ローカルにしか無い commit・メインブランチに入っていないブランチなど）。訳が有れば何も止めない。
    ただし、残す訳がこの部署の頼んだ返事を待つこと（waiting）だけなら畳み、待っていたタスク番号を出す（返事は部署が畳まれても受信箱に届き、
    --todo がタスク番号で追う。--clean の一覧と --done は残す側のまま。窓口が待たないと決めて打つ手。タスク番号 d70b23）。
-   また、部署の先頭を部署のブランチのほかに手元のブランチ（控えの backup/<ブランチ> など）が持ち、未コミットの変更も stash も無ければ、
-   手元にしか無い commit やメインブランチに入っていないブランチでも畳み、部署のブランチだけを消す（kept_here。タスク番号 bc8c0b・d70b23）。
+   また、部署の先頭を部署のブランチのほかにローカルのブランチ（控えの backup/<ブランチ> など）が持ち、未コミットの変更も stash も無ければ、
+   ローカルにしか無い commit やメインブランチに入っていないブランチでも畳み、部署のブランチだけを消す（kept_here。タスク番号 bc8c0b・d70b23）。
    ただし、メインブランチに入っていないブランチでも、部署の先頭が origin のどれかのブランチに在る（同じ名前のブランチの先頭が同じか、
    ほかのブランチの先頭の祖先。origin に問い合わせて確かめる。parked_on）なら畳み、どのブランチに残っているかを出す。成果は origin のブランチに残る（中止したタスクの部署は、入れずにブランチを残せと頼まれる。--done は入れていない部署を断るので、
    依頼元が --retire で畳む。2026-10-20 に、origin に push 済みの中止した部署が「メインブランチに入っていない」で残った。タスク番号 d28a74）。
@@ -67,7 +67,7 @@ class _Retire:
         self.a, self.ports, self.cwd, self.rows, self.reasons, self.task = a, ports, cwd, rows, reasons, task
         self.parked = None   # 入れずに origin に残したブランチ（メインブランチに入っていないが、origin に同じ先頭が在る）
         self.merged = []   # 先頭を含むマージ済みの PR（endings.merged_into。ほかの部署のブランチへ squash で入った部署の成果の在りか）
-        self.held = None   # 部署の先頭を持つ手元のほかのブランチ（控え）
+        self.held = None   # 部署の先頭を持つローカルのほかのブランチ（控え）
 
     def find(self):
         """畳む部署を名前で探す（窓口と、設定の読めないときは断る）。"""
@@ -228,12 +228,12 @@ class _Retire:
         if r["removable"] or r["reason"] == "waiting":
             self.parked = self.held = None   # 止める間にメインブランチに入った（か、残す訳が回答待ちだけになった）
         elif self.held:
-            # 止める間に控えのブランチを消されていないか・手元の作業が足されていないかを、消す直前に見直す
+            # 止める間に控えのブランチを消されていないか・ローカルの作業が足されていないかを、消す直前に見直す
             self.held = kept_here(r, self.ports)
             if not self.held:
                 return self.kept(f"会話を止めたが、{self.reasons[r['reason']]}")
         elif self.parked:
-            # 止めるのを待つ間に origin のブランチが書き換わっていないかを、消す直前に問い直す（手元の控えとの比べでは分からない）
+            # 止めるのを待つ間に origin のブランチが書き換わっていないかを、消す直前に問い直す（ローカルの控えとの比べでは分からない）
             self.parked, why = on_origin(r, self.ports.git, self.merged)
             if not self.parked:
                 return self.kept(f"会話を止めたが、{why}")
@@ -251,12 +251,12 @@ class _Retire:
                     "--todo で追える")
             got["detail"] = f"{note}。{got['detail']}" if got["detail"] else note
         elif held:
-            note = f"部署の先頭 {(r['pr_head'] or '-')[:9]} は手元のブランチ {'・'.join(held)} に残した（部署のブランチ {r['branch'] or '-'} だけを消した）"
+            note = f"部署の先頭 {(r['pr_head'] or '-')[:9]} はローカルのブランチ {'・'.join(held)} に残した（部署のブランチ {r['branch'] or '-'} だけを消した）"
             got["detail"] = f"{note}。{got['detail']}" if got["detail"] else note
         elif parked:
             note = (f"ブランチ {parked} はメインブランチに入れずに origin に残した" if parked == r["branch"]
                     else f"部署の先頭は origin の {parked} に入っている（"
-                    + ("手元の控えが古かった）" if parked == main else "メインブランチへはまだ）"))
+                    + ("ローカルの控えが古かった）" if parked == main else "メインブランチへはまだ）"))
             got["detail"] = f"{note}。{got['detail']}" if got["detail"] else note
         deliver.log(self.inbox, {"kind": "retired", "at": ports.now(), "name": self.attrs.get("name"), "path": self.path,
                                  "status": "done", "detail": got["detail"]})
@@ -285,15 +285,15 @@ def spread(a, ports, company, duty, items, task):
     return moved
 
 
-# 部署の行の残す訳のうち、部署の先頭を手元のほかのブランチが持てば失う物が無い物（kept_here）
+# 部署の行の残す訳のうち、部署の先頭をローカルのほかのブランチが持てば失う物が無い物（kept_here）
 HELD = ("unpushed", "not_merged", "no_branch")
 
 
 def kept_here(row, ports):
-    """部署の行（reason が HELD のどれか）の先頭を、部署のブランチのほかに手元のブランチ（控えの backup/<ブランチ> など）が持っていれば、
+    """部署の行（reason が HELD のどれか）の先頭を、部署のブランチのほかにローカルのブランチ（控えの backup/<ブランチ> など）が持っていれば、
     そのブランチの名前の並び。持たない・ほかの訳で残す・未コミットの変更か git に足していないファイルか部署のブランチの stash が在るなら空。
-    --retire が消すのは作業場と部署のブランチだけなので、ほかのブランチが先頭を持てば、手元にしか無い commit も消えない（2026-11-01、
-    guided-resolver の試作の部署 policy-bot-ci。持ち主が控えのブランチを作ってから --retire を打ったが、手元にしか無い commit で残った。
+    --retire が消すのは作業場と部署のブランチだけなので、ほかのブランチが先頭を持てば、ローカルにしか無い commit も消えない（2026-11-01、
+    guided-resolver の試作の部署 policy-bot-ci。持ち主が控えのブランチを作ってから --retire を打ったが、ローカルにしか無い commit で残った。
     タスク番号 bc8c0b。持ち主の決め 2026-11-03、タスク番号 d70b23）。--clean の一覧と --done は今までどおり残す（控えを作ったと決めたのは人なので、
     人が打つ --retire だけで畳む）。"""
     if row.get("reason") not in HELD or not row.get("pr_head"):
@@ -306,7 +306,7 @@ def kept_here(row, ports):
 
 def on_origin(row, g, merged=()):
     """メインブランチに入っていない部署の行（reason が not_merged）の先頭が、origin のどれかのブランチに在るか（parked_on。merged は
-    endings.merged_into の並び）。(ブランチ, None) か (None, 残す訳)。手元の origin/* の控えは古いことがあるので、origin に問い合わせる。"""
+    endings.merged_into の並び）。(ブランチ, None) か (None, 残す訳)。ローカルの origin/* の控えは古いことがあるので、origin に問い合わせる。"""
     branch = row["branch"]
     try:
         there = parked_on(row["path"], row["pr_head"], branch, g, fetch=True, merged=merged)
@@ -314,8 +314,8 @@ def on_origin(row, g, merged=()):
         return None, f"ブランチがメインブランチに入っておらず、origin のブランチを読めない（{e}）"
     if there:
         return there, None
-    return None, (f"ブランチがメインブランチに入っておらず、origin のどのブランチにも手元の先頭 {(row['pr_head'] or '-')[:9]} が無い"
-                  + f"。入れずに畳むなら、git push origin {branch} で手元の先頭を origin に残してから打ち直す")
+    return None, (f"ブランチがメインブランチに入っておらず、origin のどのブランチにもローカルの先頭 {(row['pr_head'] or '-')[:9]} が無い"
+                  + f"。入れずに畳むなら、git push origin {branch} でローカルの先頭を origin に残してから打ち直す")
 
 
 def _main_of(path, g):
@@ -327,7 +327,7 @@ def _main_of(path, g):
 
 def parked_on(path, sha, branch, g, fetch=False, merged=()):
     """部署の先頭 sha を持つ origin のブランチ（先頭か、その祖先に sha が在る）。部署のブランチ branch が同じ先頭で在れば、それを先に
-    返す。ほかはブランチの名前の順で、メインブランチは最後。無ければ None。origin を読めなければ GitError。fetch なら、手元に無い先頭を取ってから比べる（書く口）。
+    返す。ほかはブランチの名前の順で、メインブランチは最後。無ければ None。origin を読めなければ GitError。fetch なら、ローカルに無い先頭を取ってから比べる（書く口）。
     部署の PR が main でなくほかの部署のブランチに入り（積み重ねた PR）、GitHub が head のブランチを消しても、成果はそのブランチに
     残る（2026-10-29、guided-resolver の #2240 が feat/design-doc-writing-form に入り、--retire が push を求めた。タスク番号 5f175e）。
     squash で入った形（sha がどこからも辿れない）は、merged（endings.merged_into の (PR の番号, マージ先のブランチ) の並び）のマージ先が
@@ -342,7 +342,7 @@ def parked_on(path, sha, branch, g, fetch=False, merged=()):
         missing = sorted(b for b, top in heads.items() if not g.rev(path, top))
         if missing:
             g.fetch_heads(path, missing)
-    main = g.default_branch(path)   # メインブランチは最後に見る（手元の origin/main の控えが古いと、入った部署もここへ来る）
+    main = g.default_branch(path)   # メインブランチは最後に見る（ローカルの origin/main の控えが古いと、入った部署もここへ来る）
     return (next((b for b in sorted(heads, key=lambda b: (b == main, b))
                   if g.rev(path, heads[b]) and g.is_ancestor(path, sha, heads[b])), None)
             or next((base for _, base in merged if base in heads), None))

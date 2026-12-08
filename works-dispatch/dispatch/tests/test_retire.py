@@ -37,7 +37,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.g.commit(self.place, {"note.txt": ""}, "note")
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
-        self.assertIn("手元にしか無い commit", out)
+        self.assertIn("ローカルにしか無い commit", out)
         self.g.push(self.place, "HEAD", "dept/a")
         rc, out = self.main(self.place, "--done")
         self.assertEqual(rc, 2, out)
@@ -137,14 +137,14 @@ class Retire(RetireWorld, unittest.TestCase):
         self.g.commit(self.place, {}, "x")
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 2, out)
-        self.assertIn("手元にしか無い commit", out)
+        self.assertIn("ローカルにしか無い commit", out)
         self.assertEqual((self.stopped, self.removed), ([], []))
         self.assertTrue(os.path.exists(self.place))
         self.assertEqual([r["status"] for r in self.retired()], ["kept"])
-        self.assertIn("手元にしか無い commit", self.g.worktree_attrs(self.place)[wakenames.RETIRE_KEPT])
+        self.assertIn("ローカルにしか無い commit", self.g.worktree_attrs(self.place)[wakenames.RETIRE_KEPT])
 
     def test_retire_folds_an_unpushed_department_whose_head_a_backup_branch_holds(self):
-        # PR の無い試作の部署の commit を push せず、持ち主が手元に控えのブランチを作ってから --retire を打った（2026-11-01、
+        # PR の無い試作の部署の commit を push せず、持ち主がローカルに控えのブランチを作ってから --retire を打った（2026-11-01、
         # guided-resolver の policy-bot-ci。タスク番号 bc8c0b・d70b23）。控えが先頭を持てば、部署のブランチだけを消して畳む
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         head = self.g.commit(self.place, {}, "x")
@@ -184,7 +184,7 @@ class Retire(RetireWorld, unittest.TestCase):
         self.ports.stop_session = stop
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 1, out)
-        self.assertIn("会話を止めたが、手元にしか無い commit", out)
+        self.assertIn("会話を止めたが、ローカルにしか無い commit", out)
         self.assertTrue(os.path.exists(self.place))
 
     def test_retire_refuses_an_open_ask(self):
@@ -325,11 +325,11 @@ class Retire(RetireWorld, unittest.TestCase):
 
     def test_a_branch_landed_by_a_squashed_pr_is_done_and_retired(self):
         # 2026-10-19 に works-factory で、squash でマージした PR（#776・#789・#790）のブランチが main の祖先にならず、--done・--retire・
-        # --clean が「メインブランチに入っていない」で止まった。マージの後に head のブランチが消え、手元の控えも消えた形でも畳める
+        # --clean が「メインブランチに入っていない」で止まった。マージの後に head のブランチが消え、ローカルの控えも消えた形でも畳める
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1", "gh-user": "someone"}, self.g)
         head = self.g.commit(self.place, {}, "x")
         self.g.push(self.place, "HEAD", "dept/a")
-        del self.g.tracking["dept/a"]   # マージの後に head のブランチが消え、手元の控えも消えた
+        del self.g.tracking["dept/a"]   # マージの後に head のブランチが消え、ローカルの控えも消えた
         self.g.url, asked = "https://github.com/o/r.git", []
         self.ports.gh.merged_pr_of = lambda repo, sha, base, env=None: asked.append((repo, sha, base, env["GH_TOKEN"])) or (
             7 if (repo, sha, base) == ("o/r", head, "main") else None)
@@ -405,7 +405,7 @@ class Landed(unittest.TestCase):
 
 class RetireStaleMain(RetireWorld, unittest.TestCase):
     def test_retire_says_the_local_copy_of_main_was_stale_after_the_room_is_removed(self):
-        # メインブランチの名前を、片付けで消した作業場で問うていた。本物の git は消えた場所では答えないので、「手元の控えが古かった」が出なかった
+        # メインブランチの名前を、片付けで消した作業場で問うていた。本物の git は消えた場所では答えないので、「ローカルの控えが古かった」が出なかった
         real, refused = self.g.default_branch, []
 
         def default_branch(cwd):
@@ -417,8 +417,8 @@ class RetireStaleMain(RetireWorld, unittest.TestCase):
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         head = self.g.commit(self.place, {}, "y")
         self.g.push(self.place, head, "work/b")
-        del self.g.origin["work/b"]   # 入れた後に消えた head のブランチ（手元の origin/work/b の控えにだけ残る）
-        self.g.origin["main"] = head   # origin の main には入ったが、手元の origin/main の控えは古いまま
+        del self.g.origin["work/b"]   # 入れた後に消えた head のブランチ（ローカルの origin/work/b の控えにだけ残る）
+        self.g.origin["main"] = head   # origin の main には入ったが、ローカルの origin/main の控えは古いまま
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertEqual(refused, [], out)   # メインブランチの名前は、作業場を消す前に問う
