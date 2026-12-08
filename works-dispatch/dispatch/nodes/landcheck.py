@@ -71,7 +71,7 @@ def hunks(text, side="new"):
         else:
             _header_name(line, names)
     return out
-
+# hunk より前のヘッダーの行の並び: (行の頭, names のどちら側か, 後ろのタブを外すか)
 
 # hunk より前のヘッダーの行の頭 → (names のどちら側か, 頭の長さ, 後ろのタブを外すか)
 _HEADERS = (("--- a/", "old", True), ("+++ b/", "new", True), ("rename from ", "old", False), ("rename to ", "new", False))
