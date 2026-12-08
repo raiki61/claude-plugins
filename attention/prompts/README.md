@@ -63,7 +63,7 @@ md にするのは観点だけ。持ち主が資産として直す文で、訳�
 
 ## 止まる物
 
-生成器は次の md を書き戻さずに止める。
+生成器は次の md が在ると、script を書かずに止める。
 
 - `vars:` に無い値を本文で使う・`vars:` に在る値を本文で使わない
 - 知らないフィルタ・閉じの無い `{{#if}}`
@@ -72,7 +72,7 @@ md にするのは観点だけ。持ち主が資産として直す文で、訳�
 
 ## dig-world の指示文（world/）
 
-`attention/workflows/dig-world.js`（/attention:check-world が起動する、頼みの手段をほかのやり方と比べる Workflow の script）の観点の文も、同じ形で `attention/prompts/world/` に置く。書き方・止まる物・訳の決まりは上と同じで、生成器は `world/` の md から作った関数を dig-world.js の区画（`// ==== world prompts ====` から `// ==== end of world prompts ====` まで）に書き戻す。LENSES は入れない。
+`attention/workflows/dig-world.js`（/attention:check-world が起動する、頼みの手段をほかのやり方と比べる Workflow の script）の観点の文も、同じ形で `attention/prompts/world/` に置く。書き方・止まる物・訳の決まりは上と同じで、生成器は `world/` の md から作った関数を dig-world.js の区画（`// ==== world prompts ====` から `// ==== end of world prompts ====` まで）として、部品 `attention/workflow-parts/dig-world/*.js` の間に入れる。LENSES は入れない。
 
 - `LEAK_PROMPT.md`: 段「言い直しの漏れ」。言い直した問題の種類が、頼みの選んだ手段を前提にしていないかを見る。
 - `COMPARE_PROMPT.md`: 段「比べる」。頼みの手段と相手の行のやり方を層ごとに比べる。

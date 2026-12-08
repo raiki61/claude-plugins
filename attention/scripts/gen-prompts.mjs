@@ -208,10 +208,10 @@ export const TARGETS = {
     helpers: ['CTRL', 'clean', 'fnv', 'shq', 'asciiJson', 'B64', 'b64', 'meansWords', 'S', 'B', 'I', 'arr', 'obj', 'oneOf'],
     parts: ['meta.js', 'head.js', PROMPTS_BLOCK, SHARED_BLOCK, 'setup.js', 'checks.js', 'tree.js', 'dig.js', 'refute.js'] },
   'dig-world': { dir: WORLD_DIR, script: WORLD_SCRIPT, start: WORLD_START, end: WORLD_END, header: WORLD_HEADER, rel: 'attention/prompts/world', lenses: false,
-    helpers: ['CTRL', 'clean', 'fnv', 'shq', 'asciiJson', 'B64', 'b64', 'meansWords', 'str', 'S', 'B', 'I', 'arr', 'obj', 'oneOf', 'argsStop'],
+    helpers: ['CTRL', 'clean', 'fnv', 'shq', 'asciiJson', 'B64', 'b64', 'meansWords', 'str', 'canon', 'S', 'B', 'I', 'arr', 'obj', 'oneOf', 'argsStop'],
     parts: ['meta.js', 'head.js', SHARED_BLOCK, 'setup.js', PROMPTS_BLOCK, 'prompts.js', 'run.js'] },
   'dig-lines': { dir: LINES_DIR, script: LINES_SCRIPT, start: LINES_START, end: LINES_END, header: LINES_HEADER, rel: 'attention/prompts/lines', lenses: false,
-    helpers: ['CTRL', 'clean', 'fnv', 'meansWords', 'str', 'S', 'B', 'arr', 'obj', 'argsStop'],
+    helpers: ['CTRL', 'clean', 'fnv', 'meansWords', 'str', 'canon', 'S', 'B', 'arr', 'obj', 'argsStop'],
     parts: ['meta.js', 'head.js', SHARED_BLOCK, 'setup.js', PROMPTS_BLOCK, 'run.js'] },
 }
 

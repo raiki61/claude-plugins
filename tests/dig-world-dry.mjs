@@ -98,8 +98,7 @@ const hasFixed = (prompt, name, flags) => {
   return true
 }
 const H = evalDefs(['fnv', 'shq', 'asciiJson'].map(n => defText(SRC, n)).join('\n'), ['fnv', 'shq', 'asciiJson'])
-const canonText = between(SRC, 'const canon =', '\n\n')
-const { sumOf } = evalDefs(`${defText(SRC, 'fnv')}\n${canonText}`, ['sumOf'])
+const { sumOf } = evalDefs(['fnv', 'canon', 'SUM_KEYS', 'sumOf'].map(n => defText(SRC, n)).join('\n'), ['sumOf'])
 
 const py = (code, input) => execFileSync(PY, ['-c', code], { input, encoding: 'utf8' })
 // 標準入力は UTF-8 のバイトで読む（Windows の Python は管の標準入力を ANSI のコードページで読み、日本語の args の sum が変わる。main の CI の run 44695969416）
@@ -560,12 +559,6 @@ print(json.dumps(m.shape_problems(json.loads(sys.stdin.buffer.read().decode("utf
     const rj = read(path.join(WORLD, 'copied/rejected.md')).trim()
     const { REJECTED } = evalDefs(between(SRC, 'const REJECTED =', '\n// workflows/.shared/prompts/query-rule.md'), ['REJECTED'])
     check(REJECTED('{rejection}') === rj, 'REJECTED が copied/rejected.md と違う')
-    // 重い版と同じ文で写した小さな関数
-    const heavy = read(path.join(ROOT, 'attention/workflows/my-turn-dig.js'))
-    for (const n of ['fnv', 'shq', 'asciiJson', 'CTRL', 'clean', 'meansWords']) {
-      const a = defText(SRC, n), b = defText(heavy, n)
-      check(a && a === b, `${n} が my-turn-dig.js の文と違う`)
-    }
     // AI に渡す文は英語（日本語の字は、受け付けの訳と固有の語の引用の外に無い）
     const prompts = between(SRC, '// ---- shared prompt parts ----', '// ---- acceptance (3.7) ----')
     check(prompts && !/[぀-ヿ一-鿿]/.test(prompts), '指示文に日本語の字が在る')

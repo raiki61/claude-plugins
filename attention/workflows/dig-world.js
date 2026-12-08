@@ -61,6 +61,9 @@ const meansWords = means => [...new Set(means.flatMap(m => [
   ...(String(m ?? '').match(/[\p{Script=Han}\p{Script=Katakana}ー]{4,}/gu) ?? []),
 ]))]
 const str = v => (typeof v === 'string' ? v.trim() : '')
+const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]`
+  : (v && typeof v === 'object') ? `{${Object.keys(v).sort().map(k => `${canon(k)}:${canon(v[k])}`).join(',')}}`
+  : JSON.stringify(v ?? null).replace(/[\u0080-\uffff]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)
 const S = { type: 'string' }
 const B = { type: 'boolean' }
 const I = { type: 'integer' }
@@ -72,11 +75,7 @@ const argsStop = (A, missing, sum) => missing.length ? { stopped: 'args', missin
   : null
 // ==== end of shared helpers ====
 const blank = v => v === undefined || v === null || (typeof v === 'string' && !v.trim())
-// the sum steps-prep.py puts in args: FNV over the sorted-key JSON with every character above U+007F as \uXXXX
-// (Python's json.dumps(sort_keys=True, ensure_ascii=True, separators=(',', ':')))
-const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]`
-  : (v && typeof v === 'object') ? `{${Object.keys(v).sort().map(k => `${canon(k)}:${canon(v[k])}`).join(',')}}`
-  : JSON.stringify(v ?? null).replace(/[\u0080-\uffff]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)
+// the sum steps-prep.py puts in args: fnv over canon (attention/prompts/helpers.js) of the args named here
 const SUM_KEYS = ['lines', 'purpose', 'means', 'deps', 'deps_note', 'lang', 'own_names']
 const sumOf = a => fnv(canon(Object.fromEntries(SUM_KEYS.map(k => [k, a[k] ?? null]))))
 

@@ -1,7 +1,4 @@
-// the sum steps-prep.py puts in args (the same canon as dig-world.js)
-const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]`
-  : (v && typeof v === 'object') ? `{${Object.keys(v).sort().map(k => `${canon(k)}:${canon(v[k])}`).join(',')}}`
-  : JSON.stringify(v ?? null).replace(/[\u0080-\uffff]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)
+// the sum steps-prep.py puts in args: fnv over canon (attention/prompts/helpers.js) of the args named here
 const SUM_KEYS = ['pr', 'head', 'base', 'diff', 'thread']
 const sumOf = a => fnv(canon(Object.fromEntries(SUM_KEYS.map(k => [k, a[k] ?? null]))))
 
