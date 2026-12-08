@@ -5,9 +5,14 @@
  "attention/scripts/lib/catchup_text.py": {
   "rule3": 1
  },
- "attention/scripts/reflect.py": {
-  "rule3": 1,
-  "rule4": 3
+ "attention/scripts/lib/reflect_assets.py": {
+  "rule4": 1
+ },
+ "attention/scripts/lib/reflect_privacy.py": {
+  "rule3": 1
+ },
+ "attention/scripts/lib/reflect_sessions.py": {
+  "rule4": 2
  },
  "attention/scripts/what-am-i-doing.py": {
   "rule4": 1

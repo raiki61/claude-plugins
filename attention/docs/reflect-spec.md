@@ -1,6 +1,6 @@
 # /reflect の仕様
 
-`/reflect [期間]` は、ある期間の持ち主（このプラグインを使う人）の作業を振り返り、**改善の提案**と、持ち主の仕事の仕方についての**気づきとヒント**を 1 枚の HTML に出す。手で打てば動く。定時に回す仕組みは持たない（回したい人は、自分の環境の定時の仕組みから `claude -p "/attention:reflect yesterday"` を呼ぶ）。この文書の読み手は、`scripts/reflect.py` と `commands/reflect.md` を直す人である。
+`/reflect [期間]` は、ある期間の持ち主（このプラグインを使う人）の作業を振り返り、**改善の提案**と、持ち主の仕事の仕方についての**気づきとヒント**を 1 枚の HTML に出す。手で打てば動く。定時に回す仕組みは持たない（回したい人は、自分の環境の定時の仕組みから `claude -p "/attention:reflect yesterday"` を呼ぶ）。この文書の読み手は、`scripts/reflect.py`（と、そこから分けた `scripts/lib/reflect_*.py`。分け方は [コードの構成](code-layout.md)）と `commands/reflect.md` を直す人である。
 
 ## 役割分担
 

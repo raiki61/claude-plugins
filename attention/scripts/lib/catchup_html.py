@@ -18,8 +18,8 @@ index.html が、ページごとに 1 行（件・件名・誰のターン・次
 〈分け方〉このファイルはページを書く・index を組み直す・/catchup setup の入口で、部品は役目ごとに別のファイルに在る
 （attention/docs/code-layout.md）: 差分の解析と抜粋は catchup_diff、変更点と図の箱が指すコードは
 catchup_code、AI のフィールドの検査は catchup_fields、VS Code で開く所と setup の VS Code の側は vscode_view。
-呼び手（catchup.py・catchup_page・reflect.py・milestone-map.py）と試験は今までどおり catchup_html の名前で読むので、
-部品の公開の名前をここから出し直す。
+呼び手（catchup.py・catchup_page）と試験は今までどおり catchup_html の名前で読むので、部品の公開の名前をここから
+出し直す。ページの置き場・埋める JSON・file 名の字は /reflect・/milestone-map と共用の pagefile に在る。
 """
 
 import datetime as dt
@@ -34,6 +34,7 @@ import tempfile
 import time
 
 import atomic  # 同じ lib/ にある。書きかけを残さない書き方
+import pagefile  # ページの置き場・埋める JSON・file 名の字（/reflect・/milestone-map と共用）
 import vscode_view
 # 呼び手と試験が catchup_html の名前で読む部品の名前（下の各ファイルが正本）
 from catchup_code import point_code  # noqa: F401
@@ -53,14 +54,10 @@ INDEX_HEAD_BYTES = 16384  # ページの頭のこの量だけを読んで index 
 
 
 def cache_root(home=None):
-    return pathlib.Path(home or pathlib.Path.home()) / ".cache" / "attention" / "catchup"
+    return pagefile.cache_dir("catchup", home)
 
 
 # ---- ページを書く ----------------------------------------------------------------
-
-
-def _safe(s):
-    return re.sub(r"[^A-Za-z0-9._-]+", "_", s).strip("_") or "_"
 
 
 def page_rel(data, fields):
@@ -84,12 +81,6 @@ def index_entry(data, fields, rel, now):
             "next": ((fields or {}).get("next") or [""])[0], "updated": now.isoformat(timespec="seconds")}
 
 
-def _script_json(obj):
-    """<script type="application/json"> に埋める JSON。`<` を全部 \\u003c にする——`</script>` や `<!--` で
-    script の中身が閉じない（JSON の構文に `<` はないので、文字列の中だけが変わる）。"""
-    return json.dumps(obj, ensure_ascii=False).replace("<", "\\u003c")
-
-
 def build_html(template, data, fields, entry, read=None):
     title = " ".join(x for x in (entry["ref"], entry["title"]) if x) or "catchup"
     for slot in (DATA_SLOT, INDEX_SLOT, TITLE_SLOT):
@@ -97,8 +88,8 @@ def build_html(template, data, fields, entry, read=None):
             raise ValueError(f"雛形に差し込み口 {slot} がない")
     # 3 つを 1 回の走査で差し込む。順に replace すると、先に入れた件名などに後の差し込み口の文字列が
     # 含まれていたとき、そちらに当たって本物の口が空のまま残る
-    filled = {TITLE_SLOT: f"<title>{html.escape(title)}</title>", INDEX_SLOT: _script_json(entry),
-              DATA_SLOT: _script_json({"data": data, "fields": fields, "code": point_code(data, fields, read)})}
+    filled = {TITLE_SLOT: f"<title>{html.escape(title)}</title>", INDEX_SLOT: pagefile.script_json(entry),
+              DATA_SLOT: pagefile.script_json({"data": data, "fields": fields, "code": point_code(data, fields, read)})}
     pattern = re.compile("|".join(re.escape(slot) for slot in filled))
     return pattern.sub(lambda m: filled.pop(m.group(0), m.group(0)), template)
 

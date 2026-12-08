@@ -71,7 +71,8 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import atomic  # noqa: E402 — 書きかけを残さない書き方。/catchup と共用
-import catchup_html  # noqa: E402 — ページの書き方と VS Code で開く口を /catchup と共用
+import pagefile  # noqa: E402 — ページの置き場・埋める JSON・file 名の字。/catchup・/reflect と共用
+import vscode_view  # noqa: E402 — 描いたページを VS Code で開く口。/catchup・/reflect と共用
 # 担当者・Linked PR の作者・閉じた人の事実は /whose-turn・/catchup と共用。誰が進めているか（doers）の規則だけをここに置く
 from people import ASSIGNEES_FIRST, LEGACY_ASSIGNEES, closer_of, linked_prs, logins  # noqa: E402
 from ghcli import gh  # noqa: E402 — gh を呼ぶ共通部。/whose-turn・/catchup と共用
@@ -807,13 +808,13 @@ def build_html(template, data):
     head, tail = template.split(BODY_SLOT, 1)
     title = f"<title>{esc('マイルストーンの地図 ' + data['repo'])}</title>"
     return (head.replace(TITLE_SLOT, title, 1) + body_html(data)
-            + tail.replace(DATA_SLOT, catchup_html._script_json(view(data)), 1))
+            + tail.replace(DATA_SLOT, pagefile.script_json(view(data)), 1))
 
 
 def repo_dir(repo, root=None):
     """保存先。/catchup の保存先（~/.cache/attention/catchup）と並べて ~/.cache/attention/milestone-map に置く。"""
-    root = pathlib.Path(root) if root else catchup_html.cache_root().parent / "milestone-map"
-    return root / catchup_html._safe(repo.replace("/", "-"))
+    root = pathlib.Path(root) if root else pagefile.cache_dir("milestone-map")
+    return root / pagefile.safe_name(repo.replace("/", "-"))
 
 
 def edges_note(s):
@@ -864,7 +865,7 @@ def main(argv=None, env=None, root=None):
     data = build(raw, loose, repo, today, dates=dates)
     page = repo_dir(repo, root) / "map.html"
     atomic.write_text(page, build_html(TEMPLATE.read_text(encoding="utf-8"), data))
-    print("\n".join([str(page), summary_line(data), catchup_html.open_in_vscode(page, env)]))
+    print("\n".join([str(page), summary_line(data), vscode_view.open_in_vscode(page, env)]))
     return 0
 
 

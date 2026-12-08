@@ -10,6 +10,7 @@ import re
 import localgit
 import people
 import catchup_html
+import pagefile
 import catchup_fetch
 import catchup_judge
 import catchup_since
@@ -250,7 +251,7 @@ def page_range(rev, cwd=None):
     slug, repo = catchup_fetch.local_slug(cwd)
     text = catchup_fetch.plain_diff(rev, cwd)
     head = catchup_fetch.local_head("range", f"{sa}..{sb}", f"commit {n} 件")
-    page = page_base("range", f"{slug}/range-{catchup_html._safe(sa)}-{catchup_html._safe(sb)}", repo, head)
+    page = page_base("range", f"{slug}/range-{pagefile.safe_name(sa)}-{pagefile.safe_name(sb)}", repo, head)
     page["views"] = [files_view("all", "この範囲", text)] if text else []
     page["unseen"] = catchup_local.range_unseen(sa, sb)
     return page
@@ -263,7 +264,7 @@ def page_local(cwd=None, pre_lines=()):
     branch = localgit.current_branch(cwd) or ""
     slug, repo = catchup_fetch.local_slug(cwd)
     head = catchup_fetch.local_head("local", branch or "（detached）", f"今のブランチ {branch or '（detached）'}")
-    page = page_base("local", f"{slug}/branch-{catchup_html._safe(branch or 'detached')}", repo, head)
+    page = page_base("local", f"{slug}/branch-{pagefile.safe_name(branch or 'detached')}", repo, head)
     views = []
     text = catchup_fetch.plain_diff(localgit.diff_base("HEAD", cwd), cwd)  # commit がまだなければ空のツリーと比べる（端末と同じ）
     if text:

@@ -4,7 +4,8 @@
 CLI は setup が拡張を入れるときにだけ使う。
 
 catchup_html.py から分けた（分け方は attention/docs/code-layout.md）。見本のページを描く所は
-catchup_html の setup に残した（ページの書き方に頼るため）。呼び手は catchup_html の同じ名前で読む。
+catchup_html の setup に残した（ページの書き方に頼るため）。/catchup の呼び手と試験は catchup_html の同じ名前で読み、
+reflect.py と milestone-map.py はここを直に読む。
 """
 
 import datetime as dt
@@ -20,7 +21,7 @@ import atomic  # 同じ lib/ にある。書きかけを残さない書き方
 import vscode_opener  # 同じ lib/ にある。フォーカスを取らずに開く拡張との受け渡し
 
 OPEN_ENV = "ATTENTION_CATCHUP_OPEN"  # 0 なら描いた後に開かない（works-dispatch が起動する会話）。ほかは、フォーカスを取らない拡張で開く
-# 外部コマンドを無制限に待たない（reflect.py の GIT_TIMEOUT_SEC と同じ秒）。code --status は生きた窓なら数秒、
+# 外部コマンドを無制限に待たない（lib/reflect_github.py の GIT_TIMEOUT_SEC と同じ秒）。code --status は生きた窓なら数秒、
 # 死んだ socket ならすぐ失敗する
 CODE_TIMEOUT_SEC = 20
 EXTENSION_ID = "austin-spagnolo.simple-html-viewer"

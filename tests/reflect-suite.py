@@ -39,6 +39,13 @@ def load(name, path):
 
 
 rf = load("reflect", SCRIPTS / "reflect.py")
+# 材料を読む所とフィールドの検査は reflect.py から scripts/lib/reflect_*.py に分けた（attention/docs/code-layout.md）
+import reflect_assets  # noqa: E402
+import reflect_fields  # noqa: E402
+import reflect_github  # noqa: E402
+import reflect_ledger  # noqa: E402
+import reflect_privacy  # noqa: E402
+import reflect_sessions  # noqa: E402
 
 DAY = dt.date(2026, 10, 15)
 
@@ -85,21 +92,21 @@ def fields(**kw):
 
 class Period(unittest.TestCase):
     def test_words_and_dates(self):
-        self.assertEqual(rf.period("today", DAY), (DAY, DAY))
-        self.assertEqual(rf.period("yesterday", DAY), (DAY - dt.timedelta(1), DAY - dt.timedelta(1)))
-        self.assertEqual(rf.period("week", DAY), (DAY - dt.timedelta(6), DAY))
-        self.assertEqual(rf.period(None, DAY), (DAY - dt.timedelta(6), DAY))
-        self.assertEqual(rf.period("month", DAY), (DAY - dt.timedelta(29), DAY))
-        self.assertEqual(rf.period("2026-10-01", DAY), (dt.date(2026, 10, 1),) * 2)
-        self.assertEqual(rf.period("2026-10-01..2026-10-03", DAY), (dt.date(2026, 10, 1), dt.date(2026, 10, 3)))
+        self.assertEqual(reflect_sessions.period("today", DAY), (DAY, DAY))
+        self.assertEqual(reflect_sessions.period("yesterday", DAY), (DAY - dt.timedelta(1), DAY - dt.timedelta(1)))
+        self.assertEqual(reflect_sessions.period("week", DAY), (DAY - dt.timedelta(6), DAY))
+        self.assertEqual(reflect_sessions.period(None, DAY), (DAY - dt.timedelta(6), DAY))
+        self.assertEqual(reflect_sessions.period("month", DAY), (DAY - dt.timedelta(29), DAY))
+        self.assertEqual(reflect_sessions.period("2026-10-01", DAY), (dt.date(2026, 10, 1),) * 2)
+        self.assertEqual(reflect_sessions.period("2026-10-01..2026-10-03", DAY), (dt.date(2026, 10, 1), dt.date(2026, 10, 3)))
 
     def test_bad_words_stop(self):
         for bad in ("lastweek", "2026-10-03..2026-10-01", "10/15"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                rf.period(bad, DAY)
+                reflect_sessions.period(bad, DAY)
 
     def test_bounds_are_local_midnights(self):
-        start, end = rf.bounds(DAY, DAY)
+        start, end = reflect_sessions.bounds(DAY, DAY)
         self.assertEqual((start.hour, end - start), (0, dt.timedelta(days=1)))
 
 
@@ -129,8 +136,8 @@ class Sessions(unittest.TestCase):
                 reply(f"{name}-r", out, at(11, 1), model="m-small"),
             ])
         write_jsonl(proj / "old.jsonl", [user("昔の話", at(9, day=DAY - dt.timedelta(3)))])
-        start, end = rf.bounds(DAY, DAY)
-        self.human, self.background = rf.sessions([self.cfg], start, end)
+        start, end = reflect_sessions.bounds(DAY, DAY)
+        self.human, self.background = reflect_sessions.sessions([self.cfg], start, end)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -144,7 +151,7 @@ class Sessions(unittest.TestCase):
         self.assertEqual(asks, ["どうぞ", "/attention:catchup 1933", "貼った本文 を見て", "どうぞ"])
 
     def test_tokens_count_each_reply_once(self):
-        row = rf.human_rows(self.human)[0]
+        row = reflect_sessions.human_rows(self.human)[0]
         self.assertEqual(row["output_tokens"], 150)
         self.assertEqual(sum(row["output_by_model"].values()), 150)
         self.assertEqual(row["marks"], {"commit": 1, "push": 1})
@@ -152,10 +159,10 @@ class Sessions(unittest.TestCase):
 
     def test_tokens_are_kept_apart_by_model(self):
         s = {"out": {"a": 10, "b": 20, "c": 5}, "models": {"a": "m-big", "b": "m-small"}}
-        self.assertEqual(rf.tokens_by_model([s, s]), {"m-small": 40, "m-big": 20, "?": 10})
+        self.assertEqual(reflect_sessions.tokens_by_model([s, s]), {"m-small": 40, "m-big": 20, "?": 10})
 
     def test_background_is_grouped_by_origin(self):
-        rows = rf.background_rows(self.background)
+        rows = reflect_sessions.background_rows(self.background)
         self.assertEqual(len(rows), 1)
         r = rows[0]
         self.assertEqual((r["runs"], r["output_tokens"], r["median_output_tokens"], r["max_output_tokens"]), (3, 60, 20, 30))
@@ -163,15 +170,15 @@ class Sessions(unittest.TestCase):
         self.assertEqual(r["cwd"], "/gate")
 
     def test_repeats_count_asks_and_commands_apart(self):
-        asks, cmds = rf.repeats(self.human)
+        asks, cmds = reflect_sessions.repeats(self.human)
         self.assertEqual(cmds, {"/attention:catchup": 1})
         self.assertEqual([(a["text"], a["count"]) for a in asks], [("どうぞ", 2)])
 
     def test_long_periods_keep_fewer_asks(self):
         s = {**self.human[0], "asks": [f"発言 {i}" for i in range(30)]}
-        self.assertEqual(len(rf.human_rows([s], days=1)[0]["asks"]), 2 * rf.ASKS_KEEP)
-        self.assertLess(len(rf.human_rows([s], days=7)[0]["asks"]), 2 * rf.ASKS_KEEP)
-        self.assertEqual(rf.human_rows([s], days=7)[0]["asks_total"], 30)
+        self.assertEqual(len(reflect_sessions.human_rows([s], days=1)[0]["asks"]), 2 * reflect_sessions.ASKS_KEEP)
+        self.assertLess(len(reflect_sessions.human_rows([s], days=7)[0]["asks"]), 2 * reflect_sessions.ASKS_KEEP)
+        self.assertEqual(reflect_sessions.human_rows([s], days=7)[0]["asks_total"], 30)
 
 
 class ConfigDirs(unittest.TestCase):
@@ -179,13 +186,13 @@ class ConfigDirs(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             a, b = pathlib.Path(tmp) / "a", pathlib.Path(tmp) / "b"
             a.mkdir(), b.mkdir()
-            env = {"CLAUDE_CONFIG_DIR": str(a), rf.DIRS_ENV: os.pathsep.join([str(b), str(a), str(pathlib.Path(tmp) / "none")])}
-            self.assertEqual(rf.config_dirs(env), [a, b])
+            env = {"CLAUDE_CONFIG_DIR": str(a), reflect_sessions.DIRS_ENV: os.pathsep.join([str(b), str(a), str(pathlib.Path(tmp) / "none")])}
+            self.assertEqual(reflect_sessions.config_dirs(env), [a, b])
 
     def test_default_is_home_dot_claude(self):
         with tempfile.TemporaryDirectory() as tmp:
             (pathlib.Path(tmp) / ".claude").mkdir()
-            self.assertEqual(rf.config_dirs({"HOME": tmp}), [pathlib.Path(tmp) / ".claude"])
+            self.assertEqual(reflect_sessions.config_dirs({"HOME": tmp}), [pathlib.Path(tmp) / ".claude"])
 
 
 def git(cwd, *args, env=None):
@@ -211,8 +218,8 @@ class Commits(unittest.TestCase):
             git(repo, "update-ref", "refs/subrepo/x/fetch", "HEAD")
             git(repo, "checkout", "-q", "main")
             git(repo, "branch", "-q", "-D", "other")
-            start, end = rf.bounds(DAY, DAY)
-            out = rf.commits([str(repo), str(repo / "missing")], start, end)
+            start, end = reflect_sessions.bounds(DAY, DAY)
+            out = reflect_github.commits([str(repo), str(repo / "missing")], start, end)
             self.assertEqual(len(out), 1)
             self.assertEqual([c["subject"] for c in out[0]["commits"]], ["mine"])
 
@@ -231,8 +238,8 @@ class Commits(unittest.TestCase):
             git(repo, "commit", "-q", "--allow-empty", "-m", "mine", env=stamp)
             git(repo, "commit", "-q", "--allow-empty", "-m", "theirs",
                 "--author", "j <j1+me@users.noreply.github.com>", env=stamp)
-            start, end = rf.bounds(DAY, DAY)
-            out = rf.commits([str(repo)], start, end)
+            start, end = reflect_sessions.bounds(DAY, DAY)
+            out = reflect_github.commits([str(repo)], start, end)
             self.assertEqual([c["subject"] for row in out for c in row["commits"]], ["mine"])
 
 
@@ -256,9 +263,9 @@ class GitHub(unittest.TestCase):
                 return "tok"
             return json.dumps(events)
 
-        with mock.patch.object(rf, "run", fake):
-            start, end = rf.bounds(DAY, DAY)
-            out = rf.github(start, end)
+        with mock.patch.object(reflect_github, "run", fake):
+            start, end = reflect_sessions.bounds(DAY, DAY)
+            out = reflect_github.github(start, end)
         self.assertEqual([g["login"] for g in out], ["a"])
         self.assertEqual(out[0]["count"], 1)
         self.assertEqual(out[0]["events"][0]["number"], 7)
@@ -276,14 +283,14 @@ class GitHub(unittest.TestCase):
                 return "tok"
             return None  # gh api が失敗
 
-        with mock.patch.object(rf, "run", fake):
-            start, end = rf.bounds(DAY, DAY)
+        with mock.patch.object(reflect_github, "run", fake):
+            start, end = reflect_sessions.bounds(DAY, DAY)
             fake.status = status
             page_unseen = []
-            out = rf.github(start, end, page_unseen)
+            out = reflect_github.github(start, end, page_unseen)
             fake.status = None
             auth_unseen = []
-            none = rf.github(start, end, auth_unseen)
+            none = reflect_github.github(start, end, auth_unseen)
         self.assertEqual(out[0]["count"], 0)
         self.assertTrue(any("a の 1 ページ目を読めなかった" in u for u in page_unseen), page_unseen)
         self.assertEqual(none, [])
@@ -302,7 +309,7 @@ class Privacy(unittest.TestCase):
                 {"repo": "corp/unknown", "commits": [{"subject": "feat: y (#7)"}]},
                 {"repo": "me/open-tool", "commits": [{"subject": "z (#43)"}]}]
         asked = []
-        priv = rf.privacy(rows, gh, ask=lambda label: asked.append(label) or True)
+        priv = reflect_privacy.privacy(rows, gh, ask=lambda label: asked.append(label) or True)
         return rows, priv, asked
 
     def test_flags_from_events_first_and_unknown_is_private(self):
@@ -316,9 +323,9 @@ class Privacy(unittest.TestCase):
         _, priv, _ = self.material()
         data = {"private": priv}
         ok = fields(headline="me/open-tool の #42 と PR 43 を直した。レビュー 14 件")
-        self.assertEqual(rf.leaks(ok, data), [])
+        self.assertEqual(reflect_privacy.leaks(ok, data), [])
         # - を含まない一般の語の名前（corp/unknown）は、id の語の一部に当てない
-        self.assertEqual(rf.leaks(fields(headline="unknown-one を足した"), data), [])
+        self.assertEqual(reflect_privacy.leaks(fields(headline="unknown-one を足した"), data), [])
         # 日本語の字に直に続く名前と、大小の違う綴りも当てる（前は \w の切れ目で日本語に続く名前を見逃した）
         for bad in ("#1971 をレビュー", "PR 1665 を直した", "secret-app の検索を直した", "corp/secret-app で",
                     "secret-appで直した", "でsecret-app", "Secret-App を直した",
@@ -331,13 +338,13 @@ class Privacy(unittest.TestCase):
                     "PR: 1665", "PR（1665）", "PR番号 1665", "プルリク 1665", "イシュー 1971", "issue no. 1971",
                     "PR 42〜1665", "#42-1971"):
             with self.subTest(bad=bad):
-                self.assertTrue(rf.leaks(fields(diary=bad), data))
+                self.assertTrue(reflect_privacy.leaks(fields(diary=bad), data))
 
     def test_repos_seen_only_in_conversations_and_on_other_hosts_are_checked(self):
         # commit の無い作業フォルダのリポジトリも問い合わせる。github.com でない host の物は問い合わせずに非公開
         # （同じ名前の公開リポジトリが github.com に在ると公開と答える）
         asked = []
-        priv = rf.privacy([], [], ask=lambda label: asked.append(label) or label == "me/talked",
+        priv = reflect_privacy.privacy([], [], ask=lambda label: asked.append(label) or label == "me/talked",
                           local=[("me/talked", True, []), ("me/notes", False, [])])
         self.assertEqual(asked, ["me/talked"])
         self.assertEqual(priv["repos"], ["me/notes", "me/talked"])
@@ -351,7 +358,7 @@ class Privacy(unittest.TestCase):
                 subprocess.run(["git", "-C", tmp, "remote", "remove", "origin"], capture_output=True)
                 subprocess.run(["git", "-C", tmp, "remote", "add", "origin", url], check=True)
                 with self.subTest(url=url):
-                    self.assertEqual(rf.on_github(tmp), hub)
+                    self.assertEqual(reflect_github.on_github(tmp), hub)
 
     def test_background_only_repos_are_checked_and_folder_names_are_not(self):
         # 裏の claude -p だけが動いたリポジトリも作業フォルダが AI に渡るので見る。origin の無いリポジトリは、フォルダの
@@ -364,41 +371,41 @@ class Privacy(unittest.TestCase):
             subprocess.run(["git", "-C", bg, "remote", "add", "origin", "git@gitlab.corp:corp/oms.git"], check=True)
             human = [{"cwd": docs, "asks": ["PR 3 を見て"], "first_prompt": "PR 3 を見て"}]
             background = [{"cwd": bg, "asks": [], "first_prompt": "issue 812 を直して"}, {"cwd": None}]
-            local = rf.local_repos(human, background)
+            local = reflect_github.local_repos(human, background)
             self.assertEqual(local[0], ("corp/oms", False, ["issue 812 を直して"]))
-            priv = rf.privacy([], [], ask=lambda label: True, local=local)
+            priv = reflect_privacy.privacy([], [], ask=lambda label: True, local=local)
             self.assertEqual((priv["repos"], priv["numbers"]), (["corp/oms"], [3, 812]))
 
     def test_numbers_said_in_private_repo_conversations_are_counted(self):
         # 非公開のリポジトリの会話（人の頼み・裏の claude -p の頼みの頭）は AI に渡るので、中の番号も書かせない。
         # 公開のリポジトリの会話の番号は書いてよい（前は commit と動きの記録の番号だけを集め、会話の番号が漏れた）
-        priv = rf.privacy([], [], ask=lambda label: label != "me/open",
+        priv = reflect_privacy.privacy([], [], ask=lambda label: label != "me/open",
                           local=[("corp/oms", True, ["PR 812 を直して", "#813"]), ("me/open", True, ["#5"])])
         self.assertEqual((priv["repos"], priv["numbers"]), (["corp/oms"], [812, 813]))
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(["git", "init", "-q", tmp], check=True)
             human = [{"cwd": tmp, "asks": ["PR 7 と 8"], "first_prompt": "PR 7 と 8"}]
-            with mock.patch.object(rf, "repo_label", return_value="corp/oms"), \
-                    mock.patch.object(rf, "on_github", return_value=False):
-                local = rf.local_repos(human, [{"cwd": tmp, "asks": [], "first_prompt": "#9"}])
-            self.assertEqual(rf.privacy([], [], ask=lambda label: True, local=local)["numbers"], [7, 8, 9])
+            with mock.patch.object(reflect_github, "repo_label", return_value="corp/oms"), \
+                    mock.patch.object(reflect_github, "on_github", return_value=False):
+                local = reflect_github.local_repos(human, [{"cwd": tmp, "asks": [], "first_prompt": "#9"}])
+            self.assertEqual(reflect_privacy.privacy([], [], ask=lambda label: True, local=local)["numbers"], [7, 8, 9])
 
     def test_numbers_in_titles_summaries_and_removed_folders_are_counted(self):
         # 非公開の PR の題の中の番号（revert の題）、/insights の会話の要約、作業フォルダが消えた会話（畳んだ worktree）の
         # 番号も AI に渡るので集める。消えたフォルダはどのリポジトリか分からないので、名前は並べずに番号だけ当て過ぎに倒す
         gh = [{"events": [{"repo": "corp/oms", "number": 900, "private": True, "title": 'Revert "fix: x (#811)"'},
                           {"repo": "me/open", "number": 5, "private": False, "title": "fix (#6)"}]}]
-        self.assertEqual(rf.privacy([], gh, ask=lambda label: True)["numbers"], [811, 900])
+        self.assertEqual(reflect_privacy.privacy([], gh, ask=lambda label: True)["numbers"], [811, 900])
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(["git", "init", "-q", tmp], check=True)
             gone = os.path.join(tmp, "removed-worktree")
             human = [{"id": "s1", "cwd": tmp, "asks": ["見て"], "first_prompt": "見て"},
                      {"id": "s2", "cwd": gone, "asks": ["issue 812 を直して"], "first_prompt": "issue 812 を直して"}]
             facets = [{"session_id": "s1", "brief_summary": "Fixed PR #813", "friction_detail": None}]
-            with mock.patch.object(rf, "repo_label", return_value="corp/oms"), \
-                    mock.patch.object(rf, "on_github", return_value=False):
-                local = rf.local_repos(human, [], facets)
-            priv = rf.privacy([], [], ask=lambda label: True, local=local)
+            with mock.patch.object(reflect_github, "repo_label", return_value="corp/oms"), \
+                    mock.patch.object(reflect_github, "on_github", return_value=False):
+                local = reflect_github.local_repos(human, [], facets)
+            priv = reflect_privacy.privacy([], [], ask=lambda label: True, local=local)
             self.assertEqual((priv["repos"], priv["numbers"]), (["corp/oms"], [812, 813]))
 
     def test_folder_names_and_local_path_origins_are_not_private_names(self):
@@ -406,7 +413,7 @@ class Privacy(unittest.TestCase):
         # path のリポジトリも、path の末尾 2 つを owner/name と読まない
         rows = [{"repo": "docs", "commits": [{"subject": "memo (#31)"}]}]
         asked = []
-        priv = rf.privacy(rows, [], ask=lambda label: asked.append(label) or True)
+        priv = reflect_privacy.privacy(rows, [], ask=lambda label: asked.append(label) or True)
         self.assertEqual((asked, priv["repos"], priv["numbers"], rows[0]["private"]), ([], [], [31], True))
         with tempfile.TemporaryDirectory() as tmp:
             top = os.path.join(tmp, "work")
@@ -415,13 +422,13 @@ class Privacy(unittest.TestCase):
                 subprocess.run(["git", "-C", top, "remote", "remove", "origin"], capture_output=True)
                 subprocess.run(["git", "-C", top, "remote", "add", "origin", url], check=True)
                 with self.subTest(url=url):
-                    self.assertEqual((rf.repo_label(top), rf.on_github(top)), ("work", False))
+                    self.assertEqual((reflect_github.repo_label(top), reflect_github.on_github(top)), ("work", False))
 
     def test_private_events_past_the_page_cut_are_counted(self):
         # ページに出す動きは先頭の 200 件だが、非公開の名前と番号は全件から集める
         rows = [{"repo": "me/open", "number": i, "private": False} for i in range(200)]
         rows.append({"repo": "corp/late", "number": 9001, "private": True})
-        priv = rf.privacy([], [{"events": rows[:200], "all_events": rows}], ask=lambda label: True)
+        priv = reflect_privacy.privacy([], [{"events": rows[:200], "all_events": rows}], ask=lambda label: True)
         self.assertEqual((priv["repos"], priv["numbers"]), (["corp/late"], [9001]))
 
     def test_render_stops_on_a_leak(self):
@@ -453,10 +460,10 @@ class InsightsAndAssets(unittest.TestCase):
             (cfg / "plugins" / "installed_plugins.json").write_text(json.dumps(
                 {"plugins": {"p@m": [{"version": "1.0.0", "installPath": str(plug)}]}}), encoding="utf-8")
             (cfg / "CLAUDE.md").write_text("x", encoding="utf-8")
-            ins = rf.insights([cfg], {"s1", "s2", "s3"})
+            ins = reflect_assets.insights([cfg], {"s1", "s2", "s3"})
             self.assertEqual([f["brief_summary"] for f in ins["facets"]], ["要約"])
             self.assertEqual(len(ins["reports"]), 1)
-            a = rf.assets([cfg], [])
+            a = reflect_assets.assets([cfg], [])
             self.assertEqual(a["plugins"][0]["commands"], [{"name": "go", "about": "行くコマンド"}])
             self.assertEqual(a["plugins"][0]["skills"], [{"name": "s", "about": "技"}])
             self.assertEqual(len(a["instructions"]), 1)
@@ -464,19 +471,19 @@ class InsightsAndAssets(unittest.TestCase):
 
 class Fields(unittest.TestCase):
     def test_good_fields_pass(self):
-        self.assertEqual(rf.validate_fields(fields()), [])
+        self.assertEqual(reflect_fields.validate_fields(fields()), [])
 
     def test_bad_fields_are_listed(self):
         bad = fields(proposals=[{"id": "X", "kind": "maybe", "title": "", "evidence": "e", "where": "w",
                                  "action": "a", "count": -1, "extra": 1}], insights="x", surprise=1)
-        errs = rf.validate_fields(bad)
+        errs = reflect_fields.validate_fields(bad)
         for want in ("知らない key: surprise", "proposals[0].id", "proposals[0].kind", "proposals[0].title",
                      "proposals[0].count", "proposals[0] の知らない key", "insights は"):
             with self.subTest(want=want):
                 self.assertTrue(any(want in e for e in errs), errs)
 
     def test_rank_puts_bigger_cost_first_and_unknown_last(self):
-        self.assertEqual([p["id"] for p in rf.rank(fields()["proposals"])], ["big-one", "small-one", "unknown-one"])
+        self.assertEqual([p["id"] for p in reflect_ledger.rank(fields()["proposals"])], ["big-one", "small-one", "unknown-one"])
 
 
 class LedgerAndRender(unittest.TestCase):
@@ -502,19 +509,19 @@ class LedgerAndRender(unittest.TestCase):
         page = (self.dir / "out" / "2026-10-15_2026-10-15.html").read_text(encoding="utf-8")
         self.assertNotIn(rf.DATA_SLOT, page)
         self.assertNotIn("</script><b>", page)  # フィールドの文字で script を閉じない
-        led = rf.ledger_path(self.env)
-        self.assertEqual({p["id"]: p["status"] for p in rf.read_ledger(led)["proposals"]},
+        led = reflect_ledger.ledger_path(self.env)
+        self.assertEqual({p["id"]: p["status"] for p in reflect_ledger.read_ledger(led)["proposals"]},
                          {"small-one": "open", "big-one": "open", "unknown-one": "open"})
-        rf.decide(led, "big-one", "dismissed", "要らない", today=DAY)
+        reflect_ledger.decide(led, "big-one", "dismissed", "要らない", today=DAY)
         with self.assertRaises(ValueError):
-            rf.decide(led, "nothing", "dismissed")
+            reflect_ledger.decide(led, "nothing", "dismissed")
         with self.assertRaises(ValueError):
-            rf.decide(led, "big-one", "maybe")
+            reflect_ledger.decide(led, "big-one", "maybe")
         code, lines = self.render(fields())
         self.assertIn("却下済みなので落とした提案: big-one", lines)
         payload = json.loads(re.search(r'id="data">(.*?)</script>', (self.dir / "out" / "2026-10-15_2026-10-15.html").read_text(encoding="utf-8"), re.S).group(1))
         self.assertEqual([p["id"] for p in payload["fields"]["proposals"]], ["small-one", "unknown-one"])
-        self.assertEqual(rf.read_ledger(led)["proposals"][1]["status"], "dismissed")  # render は状態を変えない
+        self.assertEqual(reflect_ledger.read_ledger(led)["proposals"][1]["status"], "dismissed")  # render は状態を変えない
 
     def test_bad_fields_and_old_materials_stop_before_writing(self):
         code, lines = self.render({"headline": ""})
@@ -522,10 +529,10 @@ class LedgerAndRender(unittest.TestCase):
         code, lines = self.render(fields(), data={"schema": 0})
         self.assertEqual(code, 2)
         self.assertFalse((self.dir / "out").exists())
-        self.assertFalse(rf.ledger_path(self.env).exists())
+        self.assertFalse(reflect_ledger.ledger_path(self.env).exists())
 
     def test_a_broken_ledger_stops_instead_of_being_overwritten(self):
-        led = rf.ledger_path(self.env)
+        led = reflect_ledger.ledger_path(self.env)
         led.parent.mkdir(parents=True)
         led.write_text("{壊れた", encoding="utf-8")
         code, lines = self.render(fields())
@@ -534,7 +541,7 @@ class LedgerAndRender(unittest.TestCase):
         self.assertEqual(led.read_text(encoding="utf-8"), "{壊れた")  # 却下の記録を空で上書きしない
         self.assertFalse((self.dir / "out").exists())
         with self.assertRaises(ValueError):
-            rf.decide(led, "big-one", "dismissed")
+            reflect_ledger.decide(led, "big-one", "dismissed")
 
     def test_diary_section_is_replaced_and_hand_lines_kept(self):
         diary = self.dir / "diary"
@@ -563,7 +570,8 @@ class NoOwnerValues(unittest.TestCase):
     BANNED = re.compile(r"/Users/|\.claude-p\d|claude-code-oauth-|my_notes|raiki61|190578_")
 
     def test_reflect_files_have_no_owner_values(self):
-        for p in (SCRIPTS / "reflect.py", ROOT / "attention" / "templates" / "reflect.html",
+        for p in (SCRIPTS / "reflect.py", *sorted((SCRIPTS / "lib").glob("reflect_*.py")),
+                  ROOT / "attention" / "templates" / "reflect.html",
                   ROOT / "attention" / "commands" / "reflect.md", ROOT / "attention" / "docs" / "reflect-spec.md"):
             with self.subTest(file=p.name):
                 hits = [i for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if self.BANNED.search(line)]
@@ -576,20 +584,20 @@ class Description(unittest.TestCase):
 
     def test_folded_value_is_joined(self):
         text = "---\nname: x\ndescription: >\n  一行目\n  二行目\n---\n本文\n"
-        self.assertEqual(rf.frontmatter_description(text), "一行目 二行目")
+        self.assertEqual(reflect_assets.frontmatter_description(text), "一行目 二行目")
 
     def test_bom_before_the_frontmatter_is_skipped(self):
-        self.assertEqual(rf.frontmatter_description("\ufeff---\ndescription: 説明\n---\n"), "説明")
+        self.assertEqual(reflect_assets.frontmatter_description("\ufeff---\ndescription: 説明\n---\n"), "説明")
 
     def test_description_in_the_body_is_not_read(self):
-        self.assertIsNone(rf.frontmatter_description("---\nname: x\n---\ndescription: 本文\n"))
+        self.assertIsNone(reflect_assets.frontmatter_description("---\nname: x\n---\ndescription: 本文\n"))
 
     def test_missing_and_unreadable_are_told_apart(self):
         with tempfile.TemporaryDirectory() as d:
             p = pathlib.Path(d) / "SKILL.md"
             p.write_text("---\nname: x\n---\n", encoding="utf-8")
-            self.assertIn("説明がない", rf.first_line(p))
-            self.assertIn("読めなかった", rf.first_line(pathlib.Path(d) / "none.md"))
+            self.assertIn("説明がない", reflect_assets.first_line(p))
+            self.assertIn("読めなかった", reflect_assets.first_line(pathlib.Path(d) / "none.md"))
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "reflect-prompt-sources.jsonl"
@@ -617,9 +625,9 @@ class PromptSources(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = pathlib.Path(tmp) / "cfg"
             write_jsonl(cfg / "projects" / "p" / "s.jsonl", rows)
-            start, end = rf.bounds(DAY, DAY)
-            human, background = rf.sessions([cfg], start, end)
-            return human, background, rf.source_notes(human, background)
+            start, end = reflect_sessions.bounds(DAY, DAY)
+            human, background = reflect_sessions.sessions([cfg], start, end)
+            return human, background, reflect_sessions.source_notes(human, background)
 
     def test_the_real_record_counts_three_human_asks_and_says_nothing(self):
         human, _, notes = self.run_on(real_lines())
@@ -656,10 +664,10 @@ class Coverage(unittest.TestCase):
             write_jsonl(cfg / "projects" / "p" / "s.jsonl", [user("x", at(9))])
             newest = dt.datetime.combine(DAY, dt.time(9)).astimezone().timestamp()
             os.utime(cfg / "projects" / "p" / "s.jsonl", (newest, newest))
-            rows, notes = rf.records_from([cfg], rf.bounds(DAY - dt.timedelta(29), DAY)[0])
+            rows, notes = reflect_sessions.records_from([cfg], reflect_sessions.bounds(DAY - dt.timedelta(29), DAY)[0])
             self.assertEqual(rows[0]["from"][:10], DAY.isoformat())
             self.assertTrue(any(f"{DAY.isoformat()} 09:00 から" in n for n in notes), notes)
-            _, none = rf.records_from([cfg], rf.bounds(DAY, DAY)[1])
+            _, none = reflect_sessions.records_from([cfg], reflect_sessions.bounds(DAY, DAY)[1])
             self.assertEqual(none, [])
 
     def test_unreadable_records_are_counted_not_dropped_silently(self):
@@ -667,17 +675,17 @@ class Coverage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = pathlib.Path(tmp) / ".claude"
             write_jsonl(cfg / "projects" / "p" / "ok.jsonl", [user("どうぞ", at(9))])
-            start, end = rf.bounds(DAY, DAY)
+            start, end = reflect_sessions.bounds(DAY, DAY)
             notes = []
-            rf.sessions([cfg], start, end, notes)
+            reflect_sessions.sessions([cfg], start, end, notes)
             self.assertEqual(notes, [])
             (cfg / "projects" / "p" / "broken.jsonl").mkdir()  # 開くと IsADirectoryError（OSError）
-            human, _ = rf.sessions([cfg], start, end, notes)
+            human, _ = reflect_sessions.sessions([cfg], start, end, notes)
             self.assertEqual(len(human), 1)
             self.assertEqual(len(notes), 1, notes)
             self.assertIn(cfg.name, notes[0])  # 一時の場所がホームの下なら ~ に縮むので、フォルダの名前だけを見る
             self.assertRegex(notes[0], r" 1 ")
-            env = {"HOME": tmp, rf.DIRS_ENV: str(cfg)}
+            env = {"HOME": tmp, reflect_sessions.DIRS_ENV: str(cfg)}
             data = rf.collect(DAY.isoformat(), env, with_github=False, today=DAY)
             self.assertIn(notes[0], data["coverage"]["notes"])  # ページの頭（見た範囲の欠け）に届く
 
@@ -687,9 +695,9 @@ class Coverage(unittest.TestCase):
             for name in (".claude", ".claude-a", ".claude-b"):
                 (home / name / "projects").mkdir(parents=True)
             (home / ".claude-empty").mkdir()  # 会話の記録を持たないフォルダは数えない
-            env = {"HOME": tmp, rf.DIRS_ENV: os.pathsep.join([str(home / ".claude-a"), str(home / ".claude-gone")])}
-            dirs = rf.config_dirs(env)
-            notes = rf.dir_notes(env, dirs)
+            env = {"HOME": tmp, reflect_sessions.DIRS_ENV: os.pathsep.join([str(home / ".claude-a"), str(home / ".claude-gone")])}
+            dirs = reflect_sessions.config_dirs(env)
+            notes = reflect_sessions.dir_notes(env, dirs)
             self.assertEqual(dirs, [home / ".claude", home / ".claude-a"])
             self.assertTrue(any(".claude-gone" in n and "ない" in n for n in notes), notes)
             unread = [n for n in notes if "読んでいない" in n]
@@ -704,7 +712,7 @@ class Coverage(unittest.TestCase):
             for name in (".claude", ".claude-b"):
                 (home / name / "projects").mkdir(parents=True)
             env = {"HOME": tmp}
-            dirs = rf.config_dirs(env)
+            dirs = reflect_sessions.config_dirs(env)
             real = pathlib.Path.resolve
 
             def resolve(self, *a, **k):
@@ -713,10 +721,10 @@ class Coverage(unittest.TestCase):
                 return real(self, *a, **k)
 
             with mock.patch.object(pathlib.Path, "resolve", resolve):
-                notes = rf.dir_notes(env, dirs)
+                notes = reflect_sessions.dir_notes(env, dirs)
             self.assertEqual(len(notes), 1, notes)
             self.assertIn(".claude-b", notes[0])
-            self.assertNotIn(rf.DIRS_ENV, notes[0])  # 「読んでいない」の注記（足し方の案内付き）でない
+            self.assertNotIn(reflect_sessions.DIRS_ENV, notes[0])  # 「読んでいない」の注記（足し方の案内付き）でない
 
 
 class GitHubSearch(unittest.TestCase):
@@ -741,10 +749,10 @@ class GitHubSearch(unittest.TestCase):
 
     def collect(self, search_raw):
         fake, calls = self.fake(search_raw)
-        with mock.patch.object(rf, "run", fake):
-            start, end = rf.bounds(DAY, DAY)
+        with mock.patch.object(reflect_github, "run", fake):
+            start, end = reflect_sessions.bounds(DAY, DAY)
             unseen = []
-            out = rf.github(start, end, unseen)
+            out = reflect_github.github(start, end, unseen)
         return out, unseen, calls
 
     def test_cut_events_are_told_and_searched(self):
@@ -761,18 +769,18 @@ class GitHubSearch(unittest.TestCase):
                          [("pr", "o/r", 5), ("issue", "o/s", 6)])
         q = next(a for a in calls if "search/issues" in a)
         self.assertTrue(any(x.startswith("q=involves:a updated:") for x in q), q)
-        notes = rf.github_notes(out)
+        notes = reflect_github.github_notes(out)
         self.assertEqual(len(notes), 1)
         self.assertIn("検索で 2 件補った", notes[0])
         self.assertEqual(unseen, [])
-        priv = rf.privacy([], out, ask=lambda label: label == "o/s")
+        priv = reflect_privacy.privacy([], out, ask=lambda label: label == "o/s")
         self.assertEqual((priv["repos"], priv["numbers"]), (["o/s"], [6]))
 
     def test_an_unreadable_search_is_said(self):
         out, unseen, _ = self.collect(None)
         self.assertIsNone(out[0]["search"])
         self.assertTrue(any("検索" in u and "読めなかった" in u for u in unseen), unseen)
-        self.assertEqual(len(rf.github_notes(out)), 1)
+        self.assertEqual(len(reflect_github.github_notes(out)), 1)
 
 
 class CoverageOnThePage(unittest.TestCase):
