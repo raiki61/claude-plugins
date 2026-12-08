@@ -333,7 +333,7 @@ scope
 # claude・herdr・git は偽物の runner で回す。/reload-plugins を部署と窓口の会話にだけ打つのはこの組織の決まりで、works-dispatch には置かない
 SPREAD_CASE="$ROOT/tests/spread-plugins-case.py"
 expect_output 0 "ONLY_COMPANY_TALKS_OK" \
-    "spread-plugins: 手の空いた部署と窓口の会話にだけ打ち、ターンの途中・打ちかけの会話と手元の除外は飛ばす（薄字の候補は打ちかけと見ない）。自分の marketplace の物だけ更新" \
+    "spread-plugins: 手の空いた部署と窓口の会話にだけ打ち、ターンの途中・打ちかけの会話とローカルの除外は飛ばす（薄字の候補は打ちかけと見ない）。自分の marketplace の物だけ更新" \
     "$PY_BIN" "$SPREAD_CASE" only-company-talks
 expect_output 0 "BAD_CONFIG_OK" \
     "spread-plugins: 設定の accounts と skip に形の違う物が混ざれば、黙って飛ばさずに止める" \
@@ -342,7 +342,7 @@ expect_output 0 "FAILURE_IS_NONZERO_OK" \
     "spread-plugins: 1 つでも失敗したら 0 以外で終わる（works-dispatch が AI の部署に回す）。marketplace の更新は落ちたら 1 回だけ打ち直し、なお落ちても入った版がメインブランチとそろえば数えない。プラグインの更新が落ちたアカウントは 1 回だけ配り直す" \
     "$PY_BIN" "$SPREAD_CASE" failure-is-nonzero
 expect_output 0 "LOCAL_ACCOUNTS_OK" \
-    "spread-plugins: 手元の設定の accounts（部署を起動しないアカウント）にも配り、同じ設定のフォルダは 1 回だけ" \
+    "spread-plugins: ローカルの設定の accounts（部署を起動しないアカウント）にも配り、同じ設定のフォルダは 1 回だけ" \
     "$PY_BIN" "$SPREAD_CASE" local-accounts
 expect_output 0 "BROKEN_COPY_OK" \
     "spread-plugins: 更新が 0 で終わっても入った写しに plugin.json が無いか版がメインブランチ（全アカウントに配った後に読む）と違えば、ずれたアカウントだけ 1 回配り直してなお違うときに失敗に数え、失敗の行を出力の終わりに並べ直す" \
@@ -354,7 +354,7 @@ expect_output 0 "REAL_SHAPES_OK" \
     "spread-plugins: claude plugin list --json と herdr pane list の実物から採った見本で、使うフィールドが読めて配れる" \
     "$PY_BIN" "$SPREAD_CASE" real-shapes
 expect_output 0 "INSTALL_MISSING_OK" \
-    "spread-plugins: marketplace の clone に載っているのに入っていないプラグインは install で入れ、写しと版も照合する（手元の設定の no_install は入れない。marketplace から外した物は update しない。入っている物を読めなければ入れない。一覧の形が違えば失敗に数える）" \
+    "spread-plugins: marketplace の clone に載っているのに入っていないプラグインは install で入れ、写しと版も照合する（ローカルの設定の no_install は入れない。marketplace から外した物は update しない。入っている物を読めなければ入れない。一覧の形が違えば失敗に数える）" \
     "$PY_BIN" "$SPREAD_CASE" install-missing
 expect_output 0 "SHAPE_CHANGED_OK" \
     "spread-plugins: 外のツールの形が変わったら（id が無い・この marketplace の物が 0 件・claude の窓が 0 件・知らない状態）、配ったと出さずに失敗に数える" \

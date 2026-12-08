@@ -298,7 +298,7 @@ class OpenerExtensionTest(unittest.TestCase):
             with zipfile.ZipFile(vsix) as z:
                 self.assertEqual(sorted(z.namelist()), sorted(["[Content_Types].xml", "extension.vsixmanifest",
                                                                "extension/package.json", "extension/extension.js"]))
-                # 拡張に入るのはファイルのバイトのまま（Windows の core.autocrlf で CRLF に checkout した手元でも、文字で読み直した LF と比べない）
+                # 拡張に入るのはファイルのバイトのまま（Windows の core.autocrlf で CRLF に checkout したローカルの clone でも、文字で読み直した LF と比べない）
                 self.assertEqual(z.read("extension/extension.js"), (vscode_opener.SOURCE / "extension.js").read_bytes())
                 self.assertIn('Publisher="raiki61"', z.read("extension.vsixmanifest").decode("utf-8"))
             self.assertFalse(vscode_opener.up_to_date(home))

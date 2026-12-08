@@ -1,6 +1,6 @@
 {
   "name": "gates",
-  "description": "外に出る操作と、マシン全体を重くする操作を、検査が通るまで止めるフック集（4 本）。coldread は gh で GitHub へ投稿する本文（issue・PR の本文とコメント・release notes・gist など）を別プロセスの初見の読み手に読ませ、語・指す先・文のつながりの詰まりが直るまで投稿を止める（既に在るスレッドへの返信には画面の文脈を渡す）。手元の文書（md など）は書いた後に読ませ、ターンの終わりに指摘を返す。destgate は投稿の宛先を人が管理する許可一覧で縛る（一覧が無ければ眠る）。searchgate は / やホームを起点にした find・fd・rg・grep -r と Glob・Grep を走る前に止める。waitgate は sleep を回す手書きの待ちのループを止め、run_in_background で待つよう返す。coldread・searchgate・waitgate には、エージェントが自分で外す逃げ道が無い。",
+  "description": "外に出る操作と、マシン全体を重くする操作を、検査が通るまで止めるフック集（4 本）。coldread は gh で GitHub へ投稿する本文（issue・PR の本文とコメント・release notes・gist など）を別プロセスの初見の読み手に読ませ、語・指す先・文のつながりの詰まりが直るまで投稿を止める（既に在るスレッドへの返信には画面の文脈を渡す）。ローカルの文書（md など）は書いた後に読ませ、ターンの終わりに指摘を返す。destgate は投稿の宛先を人が管理する許可一覧で縛る（一覧が無ければ眠る）。searchgate は / やホームを起点にした find・fd・rg・grep -r と Glob・Grep を走る前に止める。waitgate は sleep を回す手書きの待ちのループを止め、run_in_background で待つよう返す。coldread・searchgate・waitgate には、エージェントが自分で外す逃げ道が無い。",
   "author": {
     "name": "raiki61"
   }

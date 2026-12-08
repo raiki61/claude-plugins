@@ -82,7 +82,7 @@ def _scratch(path):
 def _in_git_dir(path):
     """.git の下のファイルか(リポジトリの管理の場所。worktree の git の場所 .git/worktrees/<名前>/ も含む)。
 
-    git は .git の名前を持つパスを索引に入れない(https://github.com/git/git/blob/master/read-cache.c の verify_path。手元の git でも
+    git は .git の名前を持つパスを索引に入れない(https://github.com/git/git/blob/master/read-cache.c の verify_path。ローカルの git でも
     update-index が「Invalid path」で断る)ので、
     ここのファイルは commit も push もされず、書いた会話と AI だけが読む: 部署へのタスクの下書き(--brief)・窓口の台帳
     (works-factory の .git/wf-briefs/decisions.md)・段取りのメモ(my_notes の .git/company/desk-backlog.md)など。外へ出す文は

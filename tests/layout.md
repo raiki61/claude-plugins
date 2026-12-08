@@ -2,7 +2,7 @@
 
 ルートの `tests/`（全部のプラグインの試験の台本。プラグインはルート直下の `gates/`・`works/`・`attention/` などのフォルダ）と `.github/`（CI）の、どのファイルが何を持つかの図と、新しいファイルを置く場所の決まり。
 読むのは、CI とルートの `tests/` を受け持つ担当（点検）。gates（`gates/` のプラグイン）のフックの図は [gates/docs/hooks-layout.md](../gates/docs/hooks-layout.md) に在る。
-試験は手元で回さず、main に入った後の CI が回す（[docs/adr/0077-tests-run-only-in-ci.md](../docs/adr/0077-tests-run-only-in-ci.md)）。
+試験はローカルで回さず、main に入った後の CI が回す（[docs/adr/0077-tests-run-only-in-ci.md](../docs/adr/0077-tests-run-only-in-ci.md)）。
 
 ## 構成図
 
@@ -19,7 +19,7 @@
   - `tests/run/NN-<何を見るか>.sh`: 検査の本体の部品（`NN` は部品ごとに違う 2 桁の番号で、読む順）。プラグインごとの `# ---- … ----` のセクションに、1 件ずつ `expect_output <終了の値> <期待の字> <説明> <コマンド…>` を並べる。今は `10-review-record.sh` から `90-repo-guards.sh` までの 9 本。
   - 終了の値は、コマンドの終了コードの期待。期待の字は、コマンドの出力に含まれるはずの字で、`DOCS_GATE_OK` のように検査の最後に出す合図。
   - `scope <プラグイン> <パス…>` は、その後の検査が見る入力の宣言。`tests/land-check.py` で回すと、`scope` を宣言した検査は、宣言したプラグイン（変わった物と、それに依存する物）か、宣言したパスの頭に当たる変わったファイルが在る物だけが走り、ほかは見送られる（`scope` の無い検査と、`tests/run.sh` 自身か `tests/run/` の部品が変わった回は全部が走る）。宣言は部品の境目で切れず、次の部品へ続く。
-  - 今の `--land`（部署のブランチを main に入れる操作）のゲート（`.claude/company.toml` の `[land]` の `check`）は `tests/land-check.py` を回さない（[docs/adr/0077-tests-run-only-in-ci.md](../docs/adr/0077-tests-run-only-in-ci.md)）。試験は main に入った後の CI が全部回す。`scope` と `land-check.py` は、手元で試験を回す形へ戻すときのために残してある。
+  - 今の `--land`（部署のブランチを main に入れる操作）のゲート（`.claude/company.toml` の `[land]` の `check`）は `tests/land-check.py` を回さない（[docs/adr/0077-tests-run-only-in-ci.md](../docs/adr/0077-tests-run-only-in-ci.md)）。試験は main に入った後の CI が全部回す。`scope` と `land-check.py` は、ローカルで試験を回す形へ戻すときのために残してある。
 - `tests/<名前>-case.py`・`<名前>-case.sh`: `tests/run.sh` の 1 件（か数件）の検査の本体。`run.sh` が引数を渡して起動し、最後に期待の字（検査が通ったときの合図で、`DOCS_GATE_OK` など）を出す。
 - `tests/<名前>-suite.py`: 1 つの部品を細かく見る unittest の一式。`run.sh` が起動する。
 - `tests/<頭>_<役目>.py`: 1000 行を超えた `-suite.py`・`-case.py` を分けた部品。入口（`run.sh` が起動する `-suite.py`・`-case.py`）は短く残し、試験は部品に置く。材料を作る関数と試す本体の読み込みは `<頭>_fixtures.py`（searchgate は `searchgate_hook.py`）に在る。今の部品は `whose_turn_suite_*`・`catchup_html_*`・`catchup_case_*`・`searchgate_*`（頭の `whose_turn_suite`・`catchup`・`searchgate` は、試す本体のファイルや部品の名前で、プラグイン名とは限らない）。
@@ -48,7 +48,7 @@
 
 ## 今の形に分けた理由
 
-- `tests/run.sh` は heredoc の検査を移す前に 7645 行（移した後は 6070 行で、その後 tests/run/ の部品に分けた）で、そのうち約 1640 行は gates の手元の文書・ブランチのゲート・結果報告の送りの検査 13 本を Python の heredoc（シェルの `<<EOF` 形式で、`run.sh` の中に Python のコードを文字列として埋める書き方）で埋めた物だった。heredoc の中は shellcheck も Python の静的検査（pyflakes など）も通らず、エディタも Python として読まない。`tests/coldread-<名前>-case.py` に移した（`expect_output` の期待の字・説明・`scope`・渡す引数は変えず、標準入力も heredoc の頃と同じく空にした〔`</dev/null`〕）。
+- `tests/run.sh` は heredoc の検査を移す前に 7645 行（移した後は 6070 行で、その後 tests/run/ の部品に分けた）で、そのうち約 1640 行は gates のローカルの文書・ブランチのゲート・結果報告の送りの検査 13 本を Python の heredoc（シェルの `<<EOF` 形式で、`run.sh` の中に Python のコードを文字列として埋める書き方）で埋めた物だった。heredoc の中は shellcheck も Python の静的検査（pyflakes など）も通らず、エディタも Python として読まない。`tests/coldread-<名前>-case.py` に移した（`expect_output` の期待の字・説明・`scope`・渡す引数は変えず、標準入力も heredoc の頃と同じく空にした〔`</dev/null`〕）。
 - 移した 13 本は `.py` になったので、`value-rules.py` の決まり 3（日本語の定数で比べる所）の数に入るようになった。基準（`value-rules-baseline.json`）に足したのは、heredoc の中では数えられず、`.py` になって初めて数えられた分（移す前と同じ比べで、移すときに比べる式を新しく書き足してはいない）。つまり基準の数は増えたが、日本語の定数で比べる所そのものは増えていない。
 - `tests/run.sh` とその部品に残る heredoc（attention・works-dispatch などのセクション）は、そのセクションを直すときに同じ形で移す。
 - `tests/run.sh` は heredoc を移した後も 6070 行で、試験のファイルを 1000 行以下にする決まり（決まり 6）に残った最後の 1 本だった。2026-12-08 に、頭の共通の部分と最後の集計を `tests/run.sh` に残し、検査の本体を `tests/run/` の 9 本の部品に分けた（タスク a967e5）。行は 1 行も変えずに並びのまま移し、足したのは部品の頭と見出し、部品を読む所と RUN_PARTS_OK の検査、本文を読むツールの直しだけ。

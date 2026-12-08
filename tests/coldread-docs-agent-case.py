@@ -1,5 +1,5 @@
 """coldread の検査の本体。tests/run.sh の expect_output "DOCS_AGENT_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する
-(見る物はその expect_output の説明に在る)。手元では回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
+(見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
 import json, os, pathlib, subprocess, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):

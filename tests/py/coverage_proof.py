@@ -8,7 +8,7 @@
   包含も作りの上で成り立ち、何も測らない。新しい側は pytest を回す。どちらも python の起動ごとに sitecustomize から
   coverage.py を始め（COVERAGE_PROCESS_START）、子プロセス（台本の検査・煙テスト）も測る。旧い側は、このツールを動かす python を
   PATH の先頭に置いて回し、台本が選ぶ python がそれと違えば止める（両側を同じ解釈系で測る）
-- --only-new: 旧い側を回し直さず、<置き場>/old の測りを使う（台本のセクションを手元で回すのは人が許した回数に限るため）。測った時の入力
+- --only-new: 旧い側を回し直さず、<置き場>/old の測りを使う（台本のセクションをローカルで回すのは人が許した回数に限るため）。測った時の入力
   （検証器・台本のセクションの終わりまで・templates/・python と coverage.py の版）のハッシュが今と違えば止める
 - -- の後の引数は、新しい側から検査を選び外すためだけに渡す（赤の腕）。pytest の要約に「N deselected」が無ければ止める
 - 撃つのは CI の手で起動する job（.github/workflows/cover-moved.yml の段 root cover）。engine の子の中では tests/run.sh の入口が撃ちを拒む

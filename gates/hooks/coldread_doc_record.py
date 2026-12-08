@@ -274,7 +274,7 @@ def _bash_docs(payload):
     try:
         wrote, copied, git_tree = _written_by_command(command, payload.get("cwd") or None)
     except Exception:
-        wrote, copied, git_tree = [], [], False   # 静的な読みの失敗で記録の口を落とさない(手元の文書は止めない側)
+        wrote, copied, git_tree = [], [], False   # 静的な読みの失敗で記録の口を落とさない(ローカルの文書は止めない側)
     if moved or git_tree:
         found = []   # 変更一覧の差は git の持ち込みと見る
     skip = set(copied) - {os.path.realpath(p) for p in wrote}

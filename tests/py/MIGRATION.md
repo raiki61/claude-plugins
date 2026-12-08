@@ -198,7 +198,7 @@
 
 **結果: 包含は未実施（2026-09-28 の周も）。** 撃つ口は CI の手で起動する job（[.github/workflows/cover-moved.yml](../../.github/workflows/cover-moved.yml) の段
 root cover）だが、回す側の token では起動できない（dispatch が 403）。engine の子の中では tests/run.sh の入口が旧い側のセクションの回しを拒み、
-coverage_proof.py は本物の bash で台本のセクションを回すので、手元でも書く子の中でも撃たない（人の方針）。測るのは起動できる人の
+coverage_proof.py は本物の bash で台本のセクションを回すので、ローカルでも書く子の中でも撃たない（人の方針）。測るのは起動できる人の
 `gh workflow run cover-moved.yml` だけで、成果物 cover-moved の cover-root.txt（ツールの出力と終了コードの 1 行）を読んで結果をここに書く。赤の腕は、その回の cover-root/old を置き場に戻して `--only-new` と
 `-- --deselect` で撃つ（外す 1 件はその回の出力から決める）。包含が立つまで台本の review-record.py のセクションは消さない（台本を消す条件の 4 は必須——
 [docs/adr/0067 の台本を消す条件](../../docs/adr/0067-test-migration-layer2-and-removal-conditions.md#台本を消す条件)）。

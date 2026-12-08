@@ -185,7 +185,7 @@ depends_on = ["coldread_common", "coldread_screen", "coldread_log"]
 path = "coldread_reader"
 depends_on = ["claude_auth", "coldread_common", "coldread_log", "coldread_verdict"]
 
-# ---- 手元の文書の初見読みの部品（coldread_doc_* と coldread_docs）。state が下回りで、docs が上の流れ ----
+# ---- ローカルの文書の初見読みの部品（coldread_doc_* と coldread_docs）。state が下回りで、docs が上の流れ ----
 
 # 置き場と帳面・読みの時間と数の上限・読んだ中身の一覧・指摘の全文の書き出し
 [[modules]]

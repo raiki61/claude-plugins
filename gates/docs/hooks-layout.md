@@ -16,7 +16,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 入口は 4 本で、中身は役目ごとの部品に在る。矢印は「import する」の向きで、どの部品も自分より下の物だけを読む（循環しない）。
 
 - 入口（`hooks.json` が起動する。Tach では `<root>`）
-  - `coldread-gate.py`: 投稿の初見読み（引数なし）・手元の文書の初見読み（`docs-record`・`docs-check`・`docs-check-async`・`docs-session-end`）・main に入れる前のゲート（`branch-check`）・手で 1 本読む（`read`）・観点の正本を出す（`prompt`）。coldread は、会話の経緯を持たない読み手（`claude -p`）に、投稿の本文や手元の文書を初見で読ませて通じるかを確かめる仕組みで、この入口が 1 つにまとめている。中身は下の `coldread_*` を全部読み、名前を写すだけ。
+  - `coldread-gate.py`: 投稿の初見読み（引数なし）・ローカルの文書の初見読み（`docs-record`・`docs-check`・`docs-check-async`・`docs-session-end`）・main に入れる前のゲート（`branch-check`）・手で 1 本読む（`read`）・観点の正本を出す（`prompt`）。coldread は、会話の経緯を持たない読み手（`claude -p`）に、投稿の本文やローカルの文書を初見で読ませて通じるかを確かめる仕組みで、この入口が 1 つにまとめている。中身は下の `coldread_*` を全部読み、名前を写すだけ。
   - `search-gate.py` → `searchgate_*`。`wait-gate.py` → `waitgate_*`。`dest-gate.py`（投稿の宛先を許可一覧で縛る）は部品を持たない。この 3 本は `gate_shell` を読み、要るときだけ `gate_shell.load_coldread()` で `coldread-gate.py` をパスから読む（import の文でないので Tach は見ない）。
 - 殻の共有: `gate_shell`（標準入出力を UTF-8 に・coldread を読む口・止めた記録を書いて拒む口）→ `claude_auth`。
 - 認証: `claude_auth`（読み手の `claude -p` を起動するときに、認証を子の環境へ足す部品。coldread_common は、状態の置き場の決め方でこれに頼る。Claude Code の設定の置き場と読み手の資格の決め方）。正本はリポジトリのルートの `scripts/claude_auth.py` で、ここは写し。直すのは正本だけ（`scripts/shared-copies.py` が揃える）。
@@ -30,10 +30,10 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
   - `coldread_log`: 記録の書き方・期限の知らせ → claude_auth・common
   - `coldread_verdict`: 依頼文（観点の正本 `COLD_PROMPT`）・答えの形・指摘・allow と deny → common・screen・log
   - `coldread_reader`: 読み手（`claude -p`）の起動 → claude_auth・common・log・verdict
-  - 手元の文書の部品 `coldread_doc_*`（下の「手元の文書の初見読み」）→ 上の部品
+  - ローカルの文書の部品 `coldread_doc_*`（下の「ローカルの文書の初見読み」）→ 上の部品
   - `coldread_docs`: 書いた役の終わりの読み（docs-check）→ 文書の部品
   - 投稿のゲート: `coldread_postnotes`（書き手に返す文と、もう効かない逃げ道の印）→ common・normalize・shell・heads・verdict・doc_state・`coldread_postround`（書き直しの回の記録と、読み手に読ませる本文の選び）→ postnotes ほか・`coldread_post`（本体の `main`）→ 上の部品と `coldread_doc_state`・`coldread_doc_record`
-  - main に入れる前のゲート: `coldread_branchmarks`（判定の控えと問い直し。メインブランチの版との比べ・前の回の詰まり）→ 上の部品と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_read`・`coldread_branch`（branch-check）→ branchmarks と `coldread_doc_state`・`coldread_doc_base`・`coldread_doc_excerpt`・`coldread_doc_pick`・`coldread_doc_read`（下の「手元の文書の初見読み」の部品）
+  - main に入れる前のゲート: `coldread_branchmarks`（判定の控えと問い直し。メインブランチの版との比べ・前の回の詰まり）→ 上の部品と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_read`・`coldread_branch`（branch-check）→ branchmarks と `coldread_doc_state`・`coldread_doc_base`・`coldread_doc_excerpt`・`coldread_doc_pick`・`coldread_doc_read`（下の「ローカルの文書の初見読み」の部品）
 - searchgate の部品: `searchgate_limits`（何も読まない）・`searchgate_paths`（何も読まない）・`searchgate_text` → limits・`searchgate_tools` → limits・`searchgate_layout`（何も読まない）・`searchgate_reach` → layout・`searchgate_scope` → limits・paths・layout・reach
 - waitgate の部品: `waitgate_flags`（何も読まない）・`waitgate_ends` → flags・`waitgate_hash` → flags・ends・`waitgate_shells`（何も読まない）・`waitgate_heredoc` → ends・hash・shells・`waitgate_text` → ends・hash・shells・heredoc
 - `run-python.sh`: フックと手で打つコマンドが Python を選ぶ入口（OS をまたぐ標準 docs/standards/cross-os.md）。
@@ -47,7 +47,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 5. 部品は自分より下の物だけを読む。上の部品の物が欲しくなったら、その物を下の部品へ移す（循環を作らない）。
 6. 1 つの部品には、変わる理由が 1 つの物だけを置き、docstring の 1 行目にそれを書く。部品は 1 ファイル 500 行以下、関数は 50 行以下に収め（持ち主の目安。2026-12-08）、超えるなら部品か段ごとの関数に分ける。例外は下の「長い関数の分け方」の末に書く。
 
-## coldread（投稿の初見読みと、手元の文書の初見読み）
+## coldread（投稿の初見読みと、ローカルの文書の初見読み）
 
 部品の名前の頭を `coldread_` に揃えるのは、試験の一部（`tests/run.sh` の、配る版の置き場（plugin cache）へ入口と部品を `coldread_*.py` で写す所と、`tests/coldread-rules-case.py` の部品・`coldread-table-case.py`・`coldread-usage-case.py`）が `coldread_*.py` の glob で部品を集めるため。頭の違う部品を足すと、その試験の写しから漏れる。
 works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、シェルの字の解析ではないので `coldread_shell` から `coldread_dispatch` へ移した（`coldread_shell` の変わる理由をシェルの文法だけにする）。
@@ -68,7 +68,7 @@ works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、
 - `coldread_bodyenv`・`coldread_bodywriters`・`coldread_bodyfiles`: gh が読む本文ファイルと変数の静的な解き（`BodyFiles`）。本文ファイルを同じコマンドの中で書く物の見分けは、mixin の `FileWriters`（`coldread_bodywriters`）に分けた。
 - `coldread_body`: コマンドの解析（`analyze`。単純コマンドごとの段 `_calls_in`・`_read_calls`・`_note_miss` と置換の中の足し `_add_inner`）と、置換の中の読み。
 
-### 手元の文書の初見読み（coldread_doc_* と coldread_docs）
+### ローカルの文書の初見読み（coldread_doc_* と coldread_docs）
 
 「役」は、文書を書いた会話（親の会話か、サブエージェント）。「待ちの一覧」は、書いたのにまだ読まれていない文書のパスを役ごとに溜める帳面で、場所は `coldread_doc_state` が決める。「切られた口」は、読みの途中で止まった読む口。
 
@@ -125,7 +125,7 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 ## 長い関数の分け方
 
 字を 1 字ずつ読む状態機械は、局所の変数を多くの段が読み書きするので、1 回の読みを class にして状態を `self` に移し、段ごと（`_in_*`）と字の種類ごと（`_on_*`）のメソッドに分ける（`waitgate_hash._HashScan`・`coldread_shield._Shield`・`coldread_normalize._Normalize`・`searchgate_text._QuotedBodies`・`searchgate_layout._Layout`）。どのメソッドも次に読む位置を返し、読み切れないと決めた所は `_Unreadable` を投げて、入口の関数が元の返り値に替える。段の並びの長い関数（`classify`・`analyze`・`dest_of`・`screen_for` など）は、段ごとの関数に分ける。50 行を少し超えた字の読みは、1 つの段（二重引用の段・組の閉じの位置・`{ }` のまとまりの広げ方など）を名前の付いた関数かメソッドに出す。同じ手が複数の部品に在れば下回りに 1 つだけ置く（`$(`・`${` の段を積む `coldread_lex.push_open`）。
-振る舞いを変えずに移すには、1 本ずつ進めて main に入れ、CI の試験に掛ける。手元では試験を回さず、元の if の分岐の中身と新しいメソッドの本体を AST で突き合わせて確かめる（`self.x` を `x` に、元の `continue` をメソッドの `return i`（`i` は次に読む位置）に、元の読めないときの `return` を `raise _Unreadable` に読み替えて比べる）。
+振る舞いを変えずに移すには、1 本ずつ進めて main に入れ、CI の試験に掛ける。ローカルでは試験を回さず、元の if の分岐の中身と新しいメソッドの本体を AST で突き合わせて確かめる（`self.x` を `x` に、元の `continue` をメソッドの `return i`（`i` は次に読む位置）に、元の読めないときの `return` を `raise _Unreadable` に読み替えて比べる）。
 
 gates の本体は、どのファイルも 500 行以下、どの関数も 50 行以下、どの関数も複雑さ（ruff の C901 が数える McCabe の複雑さ）10 以下に収めた（測り方は `python3 scripts/code-dirt.py`。軽い検査 `scripts/light-check.sh` の中でこの検査が回り、基準 `scripts/code-dirt-baseline.json` と比べて、線を超える物を足す・伸ばす直しを止める）。複雑さを下げるときも上と同じく、if の 1 つのブランチか 1 つの段を名前の付いた関数かメソッドに出し、外へ出せない局所の変数は引数で渡して返り値で受ける。分けると読みにくくなる関数が出ても、読みにくさは名前と引数で補い、線を外す例外にはしない。今、例外にした関数は無い。
 

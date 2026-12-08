@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 配布物の検証。CI と手元で同じものを回す（/review-loop の P0-2 が「CI のテスト・lint を
+# 配布物の検証。CI とローカルで同じものを回す（/review-loop の P0-2 が「CI のテスト・lint を
 # ローカル実行し緑を確認」を要求するので、その実体がこれ）。
 #
 # set -e は使わない——各ケースの終了コードを検査するのが目的で、
@@ -7,10 +7,10 @@
 #
 # graphloops の engine（2026-12-06 にプラグインを消し、今は works の写し works/.shared/core/graphloops）が起動した子（役・任せ先・
 # 書く子。環境に GRAPHLOOPS_ENGINE_CHILD が立つ）からは走らせない——人の方針
-# 『テスト（今だけ）』: 手元で e2e の一式を回さない（CI で回す）。宣言の deny は sh -c や絶対パスの呼びに当たらないので入口でも拒む。
+# 『テスト（今だけ）』: ローカルで e2e の一式を回さない（CI で回す）。宣言の deny は sh -c や絶対パスの呼びに当たらないので入口でも拒む。
 # 方針を解くときにこの段を消す（docs/adr/0069-engine-launches-skill-node-and-lanes.md の結果）
 if [ -n "${GRAPHLOOPS_ENGINE_CHILD:-}" ]; then
-    echo "tests/run.sh: engine が起動した子からは走らせない（人の方針: 手元で e2e の一式を回さない。CI で回る）" >&2
+    echo "tests/run.sh: engine が起動した子からは走らせない（人の方針: ローカルで e2e の一式を回さない。CI で回る）" >&2
     exit 2
 fi
 set -uo pipefail
@@ -50,9 +50,9 @@ unset PYTHONOPTIMIZE
 # 止める猶予の環境変数（graphloops の engine の role_run.py の GRACE_ENV。今は works の写しに在る）は外して走る——外の土台の下で engine がこの一式を
 # 走らせると値を継ぎ、既定の 5 秒を前提に子を止める検査がその下でだけ崩れる（読めない値なら engine の import で全部落ちる）
 unset GL_KILL_GRACE
-# Claude Code の会話の中で回すと、会話の入口(cli・sdk-cli)と会話の一時の置き場を継ぐ。gates の手元の文書の初見読みは
+# Claude Code の会話の中で回すと、会話の入口(cli・sdk-cli)と会話の一時の置き場を継ぐ。gates のローカルの文書の初見読みは
 # これで親の Stop を待って読むか裏で読むか・どこを一時の置き場と見るかを変えるので、外して CI と同じ前提で走る(要る検査は自分で渡す)。
-# GH_REPO は destgate が -R の無い投稿を宛先不明と見る環境の値なので、手元の値を継がない
+# GH_REPO は destgate が -R の無い投稿を宛先不明と見る環境の値なので、ローカルの値を継がない
 unset CLAUDE_CODE_ENTRYPOINT CLAUDE_JOB_DIR GH_REPO
 # **番人自身に `assert` を使うな。** 最適化が効いていると `assert __debug__` ごと消えるので、
 # 番人が常に通る（実測: この形で書いたとき、最適化を効かせた写しが 529 件すべて緑になった）。
@@ -107,7 +107,7 @@ skip_check() {
 # **変えた所だけを回す回（メインブランチに入れるゲート。tests/land-check.py が TESTS_AFFECTED と TESTS_CHANGED を渡す）。**
 # scope で入力を宣言した検査は、宣言したプラグイン（TESTS_AFFECTED。変わったプラグインと、それに依存するプラグイン）がどれも無く、
 # 宣言したパス（/ か . を含む語。頭で当てる）に当たる変わったファイル（TESTS_CHANGED。1 行に 1 本）も無ければ、走らせずに見送る。
-# 宣言は次の scope まで続き、引数の無い scope で解く（「# ---- 」の区切りのコメントでは切り替わらない）。宣言の無い検査と、渡されない回（CI・手元）は全部を回す。
+# 宣言は次の scope まで続き、引数の無い scope で解く（「# ---- 」の区切りのコメントでは切り替わらない）。宣言の無い検査と、渡されない回（CI・ローカル）は全部を回す。
 # 宣言は検査が読むプラグインとファイルを全部書く（漏れると、変えた所の赤を main に入った後の CI まで見落とす）。
 # 子に継がせない——写しの上で tests/run.sh や台本を起動する検査まで見送りの回になる
 LAND_AFFECTED=${TESTS_AFFECTED-} LAND_CHANGED=${TESTS_CHANGED-} LAND_SCOPED=${TESTS_AFFECTED+1}

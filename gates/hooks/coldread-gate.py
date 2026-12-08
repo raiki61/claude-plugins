@@ -75,7 +75,7 @@ gh でその「画面」を取り、読み手に既知として渡す。新し�
 
 記録は $CLAUDE_CONFIG_DIR/coldread-gate/ に置く。投稿の検査の記録は次の 4 本と置き場 1 つ(ほかに、読み手の使った量の
 reader-usage.jsonl〔READER_LOG。中身は gates/README.md〕・期限の注記を出した日の expiry-told.json〔EXPIRY_TOLD〕・
-手元の文書の初見読みの docs.log と docs/〔DOC_LOG・DOC_DIR〕を置く):
+ローカルの文書の初見読みの docs.log と docs/〔DOC_LOG・DOC_DIR〕を置く):
   denies.log  allow / deny の別(deny はタブ区切りで種別も。maxlen・parse-fail・
               blocked・reader-down・reader-auth・reader-shape・finding)。finding と allow には本文の長さと読み方
               (screen=スレッドの画面を渡した / new=新しい PR・issue の画面を渡した / cold=文脈ゼロ)も付く——連続 deny の間に本文が
@@ -95,7 +95,7 @@ reader-usage.jsonl〔READER_LOG。中身は gates/README.md〕・期限の注記
                              sh -c 実行。$1 以降に gh の引数列)。テスト用
   COLDREAD_MODEL             既定 sonnet
   COLDREAD_EFFORT            既定 medium
-  (手元の文書の読み手の環境変数 COLDREAD_DOC_* は、下の「手元の文書」のセクションの冒頭)
+  (ローカルの文書の読み手の環境変数 COLDREAD_DOC_* は、下の「ローカルの文書」のセクションの冒頭)
   COLDREAD_MAX_LEN           これを超えるコマンドは解析せず deny。既定 100000
   COLDREAD_IN_READER=1       読み役の中であることの印(自動で付く)。入れ子の再発火を防ぐ
   WORKS_DISPATCH_CONFIG      会話がモデルを読み替えているとき、読み手を走らせるほかのアカウントの一覧(既定
@@ -124,7 +124,7 @@ reader-usage.jsonl〔READER_LOG。中身は gates/README.md〕・期限の注記
   coldread_log          記録の書き方・続けて止まった回数・入っている版と期限の知らせ
   coldread_verdict      読み手への依頼文(初見で読む観点の正本 COLD_PROMPT)・答えの形・指摘・allow と deny
   coldread_reader       読み手(claude -p)の起動
-  coldread_doc_state    手元の文書の初見読みの状態の置き場と帳面・読みの時間と数の上限・指摘の全文の書き出し
+  coldread_doc_state    ローカルの文書の初見読みの状態の置き場と帳面・読みの時間と数の上限・指摘の全文の書き出し
   coldread_doc_writes   書いた文書の見分け(Bash のコマンドの字と、書くツールの入力)
   coldread_doc_base     書く前の版の控えと取り出し
   coldread_doc_excerpt  書き換えた所を含むセクションの抜き出し
@@ -293,7 +293,7 @@ def read_now(path):
 
 
 def hook_main(mode):
-    """手元の文書の口。フックの入力は JSON の stdin。失敗しても書き手の作業を止めない(手元の文書は書いた後でも直せる)。"""
+    """ローカルの文書の口。フックの入力は JSON の stdin。失敗しても書き手の作業を止めない(ローカルの文書は書いた後でも直せる)。"""
     if docs_off() or os.environ.get("COLDREAD_IN_READER") == "1":
         return
     try:

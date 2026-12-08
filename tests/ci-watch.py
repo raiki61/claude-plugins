@@ -38,7 +38,7 @@ works-dispatch の機械窓口のツールとして、main に入れた後の合
 直し済みとみて知らせない（その run より新しい赤の run が決着すれば、番号が違うので知らせる）。ログは clone ごとで、ほかの機械の clone から
 回して直したタスクはこの clone のログに無いので、閉じたかをログでは見分けられない（2026-11-16 のタスク fefcc3。mutation の赤 run 42609686710 を
 ほかの機械のタスク 4f82f4 が直し〔e8721ecb〕、その後の定期の run がまだ回らないうちに、この clone で同じ赤を頼み直した）。commit は
-origin/main までを git log で読み、fetch はしない（main へ入れた後の合図では push したばかりなので揃っている。ほかの契機で手元が古ければ、
+origin/main までを git log で読み、fetch はしない（main へ入れた後の合図では push したばかりなので揃っている。ほかの契機でローカルが古ければ、
 直しを見落として知らせる側に倒れる。読めなければ、直し済みとみずに知らせる）。番号に触れただけの commit（戻しを見送った旨など）も直し済みと
 読むので、番号を書くのは直した commit だけにする。同じ run を gh run rerun で回し直すと番号が変わらないので、直し済みとみたまま黙る
 （同じ commit を回し直しても直しは試されない。直しを確かめるのは、直しを含む commit の新しい run）。赤が多い件は、閉じた後に新しく赤が始まったときだけ知らせ直す（赤の件と同じく決着した時刻で見る）。回っていない・止められた・止まった定期の件は、閉じた後は知らせ直さない（担当が見て閉じた物。直って消えた後に
@@ -196,7 +196,7 @@ def often(wf, runs, decided, runner, now):
 
 def fixed_by(run_id, sha, runner, root=ROOT):
     """sha より後に main（origin/main）へ入った commit のうち、メッセージに run の番号 run_id を書いた物の短い印（無ければ None）。
-    git log が読めない（sha が手元に無いなど）なら None で、直し済みとみない。番号は前後に数字の続かない形で探す（桁の違う番号に当てない）。"""
+    git log が読めない（sha がローカルに無いなど）なら None で、直し済みとみない。番号は前後に数字の続かない形で探す（桁の違う番号に当てない）。"""
     code, out, _ = runner(["git", "-C", str(root), "log", "--format=%h%x00%B%x1e", f"{sha}..origin/main"])
     if code != 0:
         return None

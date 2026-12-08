@@ -74,7 +74,7 @@ def reload_talk(p, label, skip, dry, runner, herdr_run):
     """1 つの会話のペインに /reload-plugins を打つか飛ばす。行の 1 つか、黙って飛ばすとき None。"""
     where = f"{label or p.get('workspace_id')}（{p['pane_id']}）"
     if label in skip:
-        return talk("talk", f"{where}: 手元の設定で除く", False)
+        return talk("talk", f"{where}: ローカルの設定で除く", False)
     if not is_company_place(p["cwd"], runner):
         return None   # 持ち主の作業の会話（部署でも窓口でもない）には打たない
     return (status_skip(where, p.get("agent_status")) or input_skip(where, p["pane_id"], herdr_run)

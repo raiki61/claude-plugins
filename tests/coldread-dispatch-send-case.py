@@ -1,5 +1,5 @@
 """coldread の検査の本体。tests/run.sh の expect_output "DISPATCH_SEND_OK" が、リポジトリのルートと作業の置き場を引数に渡して起動する
-(見る物はその expect_output の説明に在る)。手元では回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
+(見る物はその expect_output の説明に在る)。ローカルでは回さない(docs/adr/0077-tests-run-only-in-ci.md)。"""
 import json, os, pathlib, shlex, subprocess, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
@@ -44,7 +44,7 @@ summary.write_text("+++\nopen = []\n+++\n" + "例の件を直して main に入�
 # 結果報告は AI の会話（依頼元）が読むので、持ち主に向けた問いが無ければ読み手を走らせずに通す（タスク d8829b・c64abc）
 got = bash("%s --deliver %s" % (D, summary.as_posix()), FIND)
 assert got is None and read() == 0, (got, read())
-# 送った要約は、ターンの終わりの手元の文書の読みが読み直さない（送った後に直せない指摘を出さない。タスク 5bb988）
+# 送った要約は、ターンの終わりのローカルの文書の読みが読み直さない（送った後に直せない指摘を出さない。タスク 5bb988）
 hook(gate, {"session_id": "d1", "tool_input": {"file_path": str(summary)}}, None, "docs-record")
 assert hook(gate, {"session_id": "d1", "hook_event_name": "Stop"}, FIND, "docs-check") == "" and read() == 0, \
     "送った要約をターンの終わりにまた読んだ（送った後に直せない指摘が出る）"
@@ -59,7 +59,7 @@ assert bash(ask, FIND) is None and read() == 1, "タスクの文を読んだか�
 assert bash('%s --ask claude-plugins/点検 --brief %s' % (D, summary.as_posix()), FIND) is None and read() == 1
 assert bash('%s --note 20261019-000000-abcdef --text "$BODY"' % D, FIND) is None and read() == 1, "足しを読めない形で止めた"
 assert bash("%s --land 点検" % D, FIND) is None and read() == 1, "本文を運ばないコマンドを読んだ"
-# 宛先の許可制（destgate）は GitHub の宛先を縛るもので、手元の会社の中で届くタスクを止めない（本文に gh の語が在っても）
+# 宛先の許可制（destgate）は GitHub の宛先を縛るもので、ローカルの会社の中で届くタスクを止めない（本文に gh の語が在っても）
 assert bash(ask, None, dest) is None, "destgate が works-dispatch のタスクを宛先不明で止めた"
 # 未解決の質問のうち担当者が持ち主（owner:choose・owner:confirm）の物は、持ち主が文脈を持たずに読むので、それだけを文脈ゼロで読む。
 # 要約のほかの所と、ほかの担当者の疑問は読ませない。ファイルは替えない

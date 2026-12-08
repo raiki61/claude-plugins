@@ -376,9 +376,9 @@ class LongCommands(unittest.TestCase):
 
     def test_deeply_nested_substitutions_with_many_comments_are_read_in_time(self):
         # 前はヒアドキュメントの無い置換の中身も入れ子ごとに読み直し、270 段で 30 秒を超えた。
-        # 今のフックの CPU の秒は、入れ子の段の数と中の行の数の積に比例して伸びる。コメントの行が 46000 行のとき、手元の macOS で 5.9 秒、
+        # 今のフックの CPU の秒は、入れ子の段の数と中の行の数の積に比例して伸びる。コメントの行が 46000 行のとき、ローカルの macOS で 5.9 秒、
         # CI の Linux・Windows の runner で写しを 4 本並べた回(tests/mutate.py の control)で 23〜27 秒になり、上限の 20 秒を超えた
-        # (run 41244654074)。runner は手元の 4〜4.5 倍かかるので、行を 15000 行にして 2 秒(runner で 9 秒ほど)に収める。
+        # (run 41244654074)。runner はローカルの 4〜4.5 倍かかるので、行を 15000 行にして 2 秒(runner で 9 秒ほど)に収める。
         # 入れ子の段の数は変えない(前の戻りは段の数で膨らんだ)
         command = 'echo ' + '"$(echo ' * 270 + "#\n" * 15000 + ')"' * 270 + "\necho $(date)# ; while true; do sleep 1; done"
         reason, _ = run(command, cpu_limit=20)

@@ -167,7 +167,7 @@ assert g._expiry_lines(today) == [], "同じ日の次の起動でも出した"
 fresh()
 g._expiry("item-a")
 assert any("item-a" in n for n in g._expiry_lines("2999-01-01")), "次の日に出さない"
-# 読む文書が無くても、手元の文書の口は期限の注記だけで知らせを出す
+# 読む文書が無くても、ローカルの文書の口は期限の注記だけで知らせを出す
 fresh()
 g._expiry("item-a")
 told.write_text("{}", encoding="utf-8")
