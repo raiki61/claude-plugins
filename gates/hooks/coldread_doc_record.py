@@ -135,7 +135,7 @@ def _windows(root):
     live = []
     try:
         for e in os.scandir(DOC_SNAP_DIR):
-            w = _read_dict(e.path)
+            w = None if e.name.endswith(".tmp") else _read_dict(e.path)   # .tmp は書きかけの一時のファイル(_replace_text)
             if w is None:
                 continue   # ほかの役が消した・書きかけの控え(並ぶ役の控えは書いた役の終わりに消える)
             if w.get("root") == root and w.get("r") is not None and later.get(w["r"], 0) <= w.get("t0", 0):
