@@ -25,7 +25,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 下回り  cmdrun  filex  jsonio  config  known_keys  installed
 
 タスク管理の芯  taskcore/（芯の外を何も読まない。流れとノードが読む）
-写し  vendor/（ほかの場所の正本の写し。claude_auth・multi_account_lib のライブラリが tach の対象。写して配るツール whose-turn/ は外す）
+写し  vendor/（ほかの場所の正本の写し。claude_auth・multi_account_lib・login_shell のライブラリが tach の対象。写して配るツール whose-turn/ は外す）
 流れの外のツール  limits（+ _probe _store _tabbar）  activity  terms ...（どの層にも入れない任意のツール）
 ```
 
@@ -226,6 +226,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 - `vendor/claude_auth.py` — 別プロセスの claude を起動するときに、認証だけを子の環境へ足す（正本はリポジトリの `libs/claude-auth/claude_auth.py`）。
 - `vendor/multi_account_lib/` — 複数アカウントの Claude Code と gh を使い分ける部品のライブラリ（正本は `libs/multi-account/multi_account_lib/`。設定の読み方 `settings`・使用率の控え `usage`・選び方 `ranking`・gh の鍵 `gh`）。使うモジュールを名指して import する。部品のコマンド `libs/multi-account/multi_account.py` は works-dispatch が起動しないので写さない。
+- `vendor/login_shell.py` — 利用者のシェル（POSIX はログインかつ対話のシェル、Windows は PATH と PowerShell）でコマンドが見つかるか（正本は `libs/login-shell/login_shell.py`。tiers の点検も同じ写しを使う）。`wiring.py` の始める前の確かめが、アカウントの起動コマンドを探すのに使う。
 - `vendor/__init__.py` — 空。`vendor` をほかの置き場の `vendor` と混ざらない普通のパッケージにする（docs/standards/shared-libraries.md の決まり 5）。
 - `vendor/whose-turn/` — attention プラグインの `whose-turn.py` と、それが読む `lib/` の写し（正本の並びのまま）。`nodes/prs.py` がパスで起動するだけで import しないので、tach の対象外。
 

@@ -10,7 +10,8 @@
 #   決まり 5・7）。プラグインをまたぐライブラリ（正本はリポジトリの libs/）のうち import する物を、ライブラリごとに置き場（depends_on = []。
 #   ほかを読まない）に書く: vendor.claude_auth（正本 libs/claude-auth/claude_auth.py。config・limits・limits_probe が読む）・
 #   vendor.multi_account_lib（複数アカウントの部品。正本 libs/multi-account/multi_account_lib/。config・limits・limits_probe・ghx・
-#   nodes.accounts が読む）。写して配るツール vendor/whose-turn/（正本は
+#   nodes.accounts が読む）・vendor.login_shell（利用者のシェルでコマンドを探す。正本 libs/login-shell/login_shell.py。wiring が読む）。
+#   写して配るツール vendor/whose-turn/（正本は
 #   attention の whose-turn.py と lib/。dispatch の .py は import せず、パスで起動するだけ）は向きの対象から外す。vendor/ をまるごと
 #   外すと、ライブラリを読む import が <root>（どの置き場にも入らない物）への向きになり、root_module = "allow" の下で赤になる（タスク 465cc3）。
 #   vendor/__init__.py は空で、vendor をほかの置き場の vendor と混ざらない普通のパッケージにする（標準の決まり 5）。
@@ -119,6 +120,10 @@ depends_on = []
 
 [[modules]]
 path = "vendor.multi_account_lib"
+depends_on = []
+
+[[modules]]
+path = "vendor.login_shell"
 depends_on = []
 
 # 段 1
@@ -397,7 +402,7 @@ depends_on = ["limits_entry", "limits_tabbar"]
 [[modules]]
 path = "wiring"
 depends_on = ["config", "filex", "ghx", "gitx", "termsettings", "limits", "limits_probe", "nodes.clean", "nodes.cost",
-    "nodes.prs", "ports", "tierx", "vscode"]
+    "nodes.prs", "ports", "tierx", "vendor.login_shell", "vscode"]
 
 # 段 6
 # board.py を役目で分けた（タスク a1e13d）: 射影と読み手 boardview・ログの写し boardsnap・HTTP の受け手 boardhttp・--settle boardsettle・起動と止める手順 board

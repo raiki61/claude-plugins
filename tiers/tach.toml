@@ -13,6 +13,12 @@ exact = true
 # 置き場に書いていない新しいファイル（<root>）を import したときも赤にする
 root_module = "allow"
 
+# lib/vendor/ はリポジトリの libs/ の正本の写し（scripts/shared-copies.py が見張る。docs/standards/shared-libraries.md の決まり 5・7）。
+# 利用者のシェルでコマンドを探す部品（正本 libs/login-shell/login_shell.py）。ほかを読まない
+[[modules]]
+path = "vendor.login_shell"
+depends_on = []
+
 # ステータスラインの表示。ほかを import しない
 [[modules]]
 path = "tiers_statusline"
@@ -26,7 +32,7 @@ depends_on = ["tiers_statusline"]
 # 外のツールへの口（コマンドの起動・シェルでの探索・auth status）
 [[modules]]
 path = "tiers_probe"
-depends_on = ["tiers_statusline"]
+depends_on = ["tiers_statusline", "vendor.login_shell"]
 
 # 入れ方のコマンドと案内の文。何も import しない
 [[modules]]

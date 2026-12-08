@@ -9,7 +9,7 @@
 
 ## 結論
 
-1. ライブラリは今 2 か所以上で使っている 3 つ（claude_auth・multi_account_lib・pick-python）だけ。ファイルの読み書きの部品（works-dispatch の `filex.py`）は、使うのが works-dispatch だけなので作らない（持ち主の線「小さな関数で書き、2 つ目の使う側が現れた時に切り出す」。標準の決まり 1）。attention の whose-turn と、それが読む 11 本の部品は、ライブラリでなく「写して配るツール」として扱う。
+1. ライブラリは今 2 か所以上で使っている 3 つ（claude_auth・multi_account_lib・pick-python）だけ（後の 2 回目の棚卸しで login_shell を足した。下の「2 回目の棚卸し」）。ファイルの読み書きの部品（works-dispatch の `filex.py`）は、使うのが works-dispatch だけなので作らない（持ち主の線「小さな関数で書き、2 つ目の使う側が現れた時に切り出す」。標準の決まり 1）。attention の whose-turn と、それが読む 11 本の部品は、ライブラリでなく「写して配るツール」として扱う。
 2. 正本はリポジトリ直下の `libs/<名前>/` に集め、仕組みが預かる。使うプラグインは、ソースのルートの下の `vendor/` に写し、`from vendor import <名前>` で読む。
 3. 配り方は今の「写して印で揃える」を続ける。公式の symlink の道は Windows で壊れるので採らない。外への公開（PyPI・別のリポジトリ）はしない。
 
@@ -39,6 +39,22 @@
 - frontmatter と TOML の読み: 形が違う（TOML・YAML に近い `---`）うえ、attention は 3.9 のために TOML を自分で読む。
 - herdr の呼び出し（works-dispatch）・語の検査の辞書（works-dispatch の `terms.py`。ルートの `scripts/terms.py` は importlib で正本を読み、写さない）・時刻の読み: 使う側が 1 つか、標準ライブラリで足りる。
 - attention の `steps/world/copied/`: ほかのリポジトリ（works-factory）の commit を固めた写しで、台帳 `COPIED_FROM` が sha256 で見る。このリポジトリの中の写しとは別の決まり（標準の決まり 6 の「このリポジトリの外」）。
+
+### 2 回目の棚卸し（2026-12-08、main d3bd99c6、タスク c4863e）
+
+重なりの照合は字面の重なりを 0 組と言うので、字面が違っても同じ役目の小さな関数が 2 つ以上のプラグインに在るかを、役目ごと（gh の呼び出し・外のコマンドの起動・コマンドと Python の探し方・時刻・ファイルへの書き出し・設定の読み）に読み取り専用のサブエージェントで集めた。決め方は「目的を満たし、全体がより簡潔か」と標準の決まり 1。
+
+- **login_shell を足した**（正本 `libs/login-shell/login_shell.py`。使う側は works-dispatch と tiers）。アカウントの起動コマンドが利用者のシェルで見つかるかを、works-dispatch の `wiring.py`（始める前の確かめ）と tiers の `tiers_probe.py`（段 2 の点検）が別々に書いていた。Windows で割れていた: tiers は PATH の次に PowerShell の関数を探すが、works-dispatch は PATH しか見ず、`$PROFILE` に書いた起動コマンドを、tiers は在ると言い works-dispatch は無いと言う（コードを読んで確かめた。Windows で走らせてはいない）。OS の違いで割れやすい物なので、tiers の振る舞いを正本にして切り出した。標準ライブラリの `shutil.which` はシェルの関数を見ないので、置き換えにならない。
+- gates の初見読みの読み手がアカウントを選ぶ `coldread_reader.py` の `direct_accounts` は、multi_account_lib（既に在るライブラリ）と同じ役目を自前で持つ。gates の受け持ちなので、写しに替えるかを点検に頼んだ（タスク 20261208-124255-072d8b）。
+- 留めた物と訳:
+  - gh の呼び出し（attention の `ghcli.gh`・`gh_try`・`gh_json`、gates の `Screen.gh`、works-dispatch の `ghx`）と、外のコマンドの起動（attention の `extcmd.run`、works-dispatch の `cmdrun.run`、tiers の `_run_apart` など）: 1 回目と同じで、失敗の扱い（止める・空・None・例外）と待つ時間が呼ぶ側ごとに違う。
+  - attention の `reflect_github.gh_env`: multi_account_lib の `gh.gh_env` と同じ役目だが、鍵が取れないときは止めずに今のアカウントのまま進む（ライブラリは例外）。2 行のために 5 本のパッケージを写すと、全体が大きくなる。
+  - 時刻の読み（ISO 8601 の字を時刻にする関数が works-dispatch・attention・rent-or-buy に 9 つ）: どれも標準ライブラリの `datetime.fromisoformat` の上の 1〜2 行で、返す形（Unix 時刻・その地の時刻・UTC）が呼ぶ側ごとに違う。末尾の `Z` を書き換える行は、3.9 で動く attention にだけ要る。
+  - 期間の表示（works-dispatch の `limits._left`・`todoview.age`、multi_account_lib の `ranking.left`）: 言い方が違う（英字の短い形・日本語の 1 単位・時間と分）。
+  - 原子的な書き込みとファイルのロック: 1 回目のとおり（filex を作らない）。ほかのプラグインが filex の関数を写していない。
+  - `CLAUDE_CONFIG_DIR` の既定・XDG のフォルダ・tomllib の読めない版への備え・使用率の控えのフォルダの名前: 1〜2 行の慣用句。
+  - frontmatter の読み: 1 回目のとおり形が違う（TOML の `+++` と YAML に近い `---`）。
+  - works-dispatch の中で同じ役目の物（tiers と rent-or-buy の入口を探す `tierx.locate`・`rentx.locate`、JSON の状態を読む `limits_store.read_json`・`wakestate.read_json`）: 使う側が 1 つのプラグインなので、ライブラリの話ではない。
 
 ## 比べた既製品
 

@@ -1,4 +1,4 @@
-"""外のツールへの口。コマンドを起動する・PATH とシェルでコマンドを探す・auth status を読む Probe と、OS の見分け。
+"""外のツールへの口。コマンドを起動する・PATH とシェルでコマンドを探す（シェルの探し方は vendor/login_shell.py）・auth status を読む Probe と、OS の見分け。
 何を点検するか（段ごとの項目）と、案内の文は持たない（tiers_check.py と tiers_guide.py）。
 """
 
@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 import tiers_statusline as statusline
+from vendor import login_shell
 
 
 def os_key(platform):
@@ -33,13 +34,6 @@ def _run(argv):
     """(終了コード, 標準出力と標準エラーを合わせた文)。起動できなければ (None, 訳)。"""
     code, out, err = _run_apart(argv)
     return code, out + err
-
-
-def _posix_shell(env, platform):
-    """利用者のログインのシェル。POSIX のシェルが無い所（Windows）では None。"""
-    if os_key(platform) == "win32":
-        return None
-    return env.get("SHELL") or "/bin/sh"
 
 
 class Probe:
@@ -77,13 +71,13 @@ class Probe:
         fd, out = tempfile.mkstemp(prefix="tiers-auth-", suffix=".json")
         os.close(fd)
         try:
-            shell = _posix_shell(self.env, self.platform)
+            shell = login_shell.posix_shell(self.env, self.platform)
             if shell is not None:
                 code, text = _run([shell, "-lic", f"{shlex.quote(cmd)} auth status --json > {shlex.quote(out)}"])
             else:
                 code, text = None, f"{cmd} を起動できる PowerShell が無い"
-                quoted, target = ("'" + x.replace("'", "''") + "'" for x in (cmd, out))
-                for ps in ("pwsh", "powershell"):
+                quoted, target = login_shell.ps_quote(cmd), login_shell.ps_quote(out)
+                for ps in login_shell.POWERSHELLS:
                     exe = self.which(ps)
                     if exe:
                         code, text = _run([exe, "-NoLogo", "-NonInteractive", "-Command",
@@ -109,21 +103,6 @@ class Probe:
                 pass
 
     def shell_has(self, cmd):
-        """ログインかつ対話のシェル（-lic）でそのコマンドが見つかるか。シェルの関数と別名も数える。
-        アカウントの起動コマンドは、シェルの設定に書いた関数であることが多く、PATH を探すだけでは見つからないため。
-        Windows では PATH の上と、PowerShell（pwsh と Windows PowerShell の在る方。どちらも $PROFILE を読む）の関数を探す。"""
-        shell = _posix_shell(self.env, self.platform)
-        if shell is None:
-            if self.which(cmd) is not None:
-                return True
-            quoted = "'" + cmd.replace("'", "''") + "'"
-            for ps in ("pwsh", "powershell"):
-                exe = self.which(ps)
-                if exe:
-                    code, _ = _run([exe, "-NoLogo", "-NonInteractive", "-Command",
-                                    f"if (Get-Command -Name {quoted} -ErrorAction SilentlyContinue) {{ exit 0 }} else {{ exit 1 }}"])
-                    if code == 0:
-                        return True
-            return False
-        code, _ = _run([shell, "-lic", f"command -v {shlex.quote(cmd)}"])
-        return code == 0
+        """利用者のシェルでそのコマンドが見つかるか（シェルの関数と別名も数える）。アカウントの起動コマンドは、シェルの設定に書いた
+        関数であることが多く、PATH を探すだけでは見つからないため。探し方は libs/login-shell の写し（vendor/login_shell.py）。"""
+        return login_shell.shell_has(cmd, self.env, self.platform, run=lambda argv: _run(argv)[0], which=self.which)

@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2154,SC2034
 # tests/run.sh が頭の番号の順にこの同じシェルで読む部品（置き場の決まりは tests/layout.md）。変数は tests/run.sh の頭・前後の部品と
 # 受け渡す（ROOT・WORK・PY_BIN を読み、fail に書く）ので、1 本ずつ見る shellcheck に見えない代入の指摘（SC2154）と読む側の指摘（SC2034）は外す
-# ---- attention・works-dispatch・tiers・rent-or-buy・multi-account の部品とツール ----
+# ---- attention・works-dispatch・tiers・rent-or-buy・multi-account・login-shell の部品とツール ----
 scope attention tests/catchup tests/changemap tests/reflect tests/attention-run-python
 # ---- attention/catchup: 1 件の PR / issue の「前回から何が起きたか」 ----
 # 取得(gh / GraphQL)はテストの外。ここで検査するのは材料 → 出力の規則だけで、取得をモックすると
@@ -664,6 +664,11 @@ expect_output 0 "OK" "rent-or-buy: fixed の最悪 2 倍未満・問い合わせ
 scope libs/multi-account/ works-dispatch/dispatch/vendor/multi_account_lib/
 expect_output 0 "OK" "multi-account: 設定の読み方・選ぶ順・gh の鍵を子にだけ渡し出力に書かない・境目（標準ライブラリだけ・3.9 で読める・使う側の言葉を持たない）を守る" \
     "$PY_BIN" -B -m unittest discover -s "$ROOT/libs/multi-account/tests"
+scope
+# ---- login-shell（libs/login-shell/）: 利用者のシェルでコマンドを探す部品（アカウントの起動コマンドの点検。写しは works-dispatch/dispatch/vendor/ と tiers/lib/vendor/）----
+scope libs/login-shell/ works-dispatch/dispatch/vendor/login_shell.py tiers/lib/vendor/login_shell.py
+expect_output 0 "OK" "login-shell: POSIX はログインかつ対話のシェルに聞き、Windows は PATH の次に PowerShell に聞き、起動できなければ見つからないと答える・境目（標準ライブラリだけ・3.8 で読める）を守る" \
+    "$PY_BIN" -B -m unittest discover -s "$ROOT/libs/login-shell/tests"
 scope
 # --out に値を取らせると `<位置引数> --out` の並びで位置引数を吸う。3 本とも並びごと固定する
 expect_output 0 "OUT_FLAG_OK" \
