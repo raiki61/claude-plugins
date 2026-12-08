@@ -121,9 +121,9 @@ path = "changemap"
 depends_on = ["changeframe", "filelang", "fileoutline", "filetree", "gitdiff", "localgit"]
 
 # /catchup の報告を 1 枚の HTML に描く部品（catchup.py が読む）。ページを書く・index・setup の入口が
-# catchup_html で、下の 4 つは役目ごとに分けた部品（attention/docs/code-layout.md）。/reflect と /milestone-map は
+# catchup_html で、下の 5 つは役目ごとに分けた部品（attention/docs/code-layout.md）。/reflect と /milestone-map は
 # 共用の pagefile と vscode_view を直に読み、catchup_html は読まない。
-# 下から: 差分の解析（diff）→ 変更点が指すコード（code）→ フィールドの検査（fields）。VS Code で開く所（vscode_view）はほかの 3 つを読まない。
+# 下から: 差分の解析（diff）→ 変更点が指すコード（code）→ 図の形の検査（figure）→ フィールドの検査（fields）。VS Code で開く所（vscode_view）はほかの 4 つを読まない。
 [[modules]]
 path = "catchup_diff"
 depends_on = ["gitdiff"]
@@ -133,8 +133,12 @@ path = "catchup_code"
 depends_on = ["catchup_diff"]
 
 [[modules]]
-path = "catchup_fields"
+path = "catchup_figure"
 depends_on = ["catchup_code"]
+
+[[modules]]
+path = "catchup_fields"
+depends_on = ["catchup_code", "catchup_figure"]
 
 # フォーカスを取らずに開く拡張（attention/vscode-opener/）との受け渡し（vscode_opener）は、VS Code で開く所（vscode_view）だけが読む。
 [[modules]]
@@ -147,7 +151,7 @@ depends_on = ["atomic", "vscode_opener"]
 
 [[modules]]
 path = "catchup_html"
-depends_on = ["atomic", "catchup_code", "catchup_diff", "catchup_fields", "pagefile", "vscode_view"]
+depends_on = ["atomic", "catchup_code", "catchup_diff", "catchup_fields", "catchup_figure", "pagefile", "vscode_view"]
 
 # /catchup の部品（入口の scripts/catchup.py から役目ごとに分けた。標準の決まり 5。2026-12-06 の頼み 6db4bb）。
 # 下から: 取得（fetch）と判定（judge）→ 集めて行にする物（since・body・map・threads・switch）→ 報告（local・text）→ HTML の材料（page）。

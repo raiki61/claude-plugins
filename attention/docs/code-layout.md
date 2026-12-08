@@ -32,7 +32,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   catchup_map（変更の地図）→ catchup_fetch・changemap・changeframe・filetree・fileoutline・filelang・gitdiff
   catchup_switch（--switch。手元のブランチを PR の head のブランチへ切り替える）→ catchup_fetch・localgit・gitremote・filetree     catchup_body（本文）→ catchup_fetch・ghtext
   catchup_fetch（取得）→ catchup_html・localgit・gitremote・turn・people・ghcli・extcmd・pagefile     catchup_judge（判定）→ turn・people・stance・ghtext
-  ページを書く: catchup_html → catchup_fields（AI が書くフィールドの検査）→ catchup_code（変更点が指すコード）→ catchup_diff（差分の解析）→ gitdiff
+  ページを書く: catchup_html → catchup_fields（AI が書くフィールドの検査）→ catchup_figure（図の形の検査）→ catchup_code（変更点が指すコード）→ catchup_diff（差分の解析）→ gitdiff
                 catchup_html → vscode_view・pagefile・atomic
 処理の部品（scripts/lib/。/reflect の役目ごと）
   reflect_assets（Claude Code の /insights が残した会話の要約と報告、と持ち物）→ reflect_github・reflect_sessions     reflect_privacy（非公開の名前と番号）→ reflect_github
@@ -100,7 +100,8 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 - `catchup_diff.py`: 差分の文字列を file ごとに解き、指摘の行の前後の抜粋を作る（差分の形が変わるときに直す）。
 - `catchup_code.py`: 変更点と図の箱が指すコードを差分から引く（`catchup_diff` を読む）。
-- `catchup_fields.py`: AI が書くフィールドと図の形の検査（ページの形の決まりが変わるときに直す。`catchup_code` で指した先の在るかを見る）。
+- `catchup_fields.py`: AI が書くフィールドの検査（ページの形の決まりが変わるときに直す）。
+- `catchup_figure.py`（2026-12-08、タスク 710a18 で `catchup_fields.py` の 568 行から分けた）: 図（figure）の形ごとの検査と、フィールドの検査も使う文字・知らないフィールド・色・前後の印・コードの指し先の検査（`label`・`keys`・`tone`・`phase`・`code_errors`。`catchup_code` で指した先の在るかを見る）。図の形を足すときはここだけを直す。長い 2 本は段に分けた: `catchup_fields.validate_fields`（79 行）は 1 つの文字・事実の並び・文字列の並び・図の並びの検査（`_text`・`_facts`・`_str_list`・`_figures_errors`）に、`_graph_errors`（60 行）は箱 1 つと線 1 本の検査（`_graph_node_errors`・`_graph_edge_errors`）に。
 - `vscode_view.py`: 描いたページを VS Code で開く所と、`/catchup setup` の VS Code の側（CLI・窓・拡張・Machine の設定）。VS Code と拡張の版が変わるときに直す。/reflect と /milestone-map も使う。
 - `vscode_opener.py`（2026-12-08、タスク e126e7 で足した）: フォーカスを取らずに開く拡張（`attention/vscode-opener/` の `package.json` と `extension.js`）との受け渡し（`~/.cache/attention/opener/` の下の動いている印・頼み・返事）と、拡張の vsix を作る所。拡張との受け渡しの形を変えるときは、`extension.js` と同じ commit で直す。
 - `catchup_html.py`: ページを書く・index を組み直す・`setup` の入口・見本のページ。上の 4 本の公開の名前を出し直す。`setup` は VS Code の側の 4 つの段（`vscode_view` の `check_windows`・`no_server`・`ensure_extension`・`ensure_settings`）と見本を描く段に分けた。
