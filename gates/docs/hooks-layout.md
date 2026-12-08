@@ -49,7 +49,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 
 ## coldread（投稿の初見読みと、手元の文書の初見読み）
 
-部品の名前の頭を `coldread_` に揃えるのは、試験の一部（`tests/run.sh` の、配る版の置き場（plugin cache）へ入口と部品を `coldread_*.py` で写す所と、`tests/coldread-fix-case.py`・`coldread-table-case.py`・`coldread-usage-case.py`）が `coldread_*.py` の glob で部品を集めるため。頭の違う部品を足すと、その試験の写しから漏れる。
+部品の名前の頭を `coldread_` に揃えるのは、試験の一部（`tests/run.sh` の、配る版の置き場（plugin cache）へ入口と部品を `coldread_*.py` で写す所と、`tests/coldread-rules-case.py` の部品・`coldread-table-case.py`・`coldread-usage-case.py`）が `coldread_*.py` の glob で部品を集めるため。頭の違う部品を足すと、その試験の写しから漏れる。
 works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、シェルの字の解析ではないので `coldread_shell` から `coldread_dispatch` へ移した（`coldread_shell` の変わる理由をシェルの文法だけにする）。
 
 ### 投稿の判定（シェルの字の解析・コマンドの見分け・本文の取り出し）
@@ -102,7 +102,7 @@ main に入れる前のゲートと投稿のゲートの部品（`coldread_branc
 入口に残すのは、入力の読み（`main`）・コマンドを単純コマンドに割って見る流れ（`check_command`・`check_simple`・`before_scope`）・止め方（`deny`）。
 長かった字の読みは、1 回の読みを class にした: `without_quoted_bodies`（115 行）は `_QuotedBodies`、`layout`（97 行）は `_Layout`（どちらも字の種類ごとの `_on_*` のメソッド。読み切れない形は `_Unreadable` を投げる）。`_close`（67 行）は読みの本体 `_close_scan` を、`substitutions`（70 行）は数え方の中身も読む所 `_read_past_close` を、`ScopeFlow._walk`（84 行）は届き方の引き `_flow_of` と cd を場所ごとに当てる所 `_cd_places` を分けた。入口の `check_command`（95 行）は、読みに進むかの確かめ（`_worth_reading`）・読めない形（`_unparsed`）・1 つの写しの読み（`_check_text`）・単純コマンド 1 つの読み（`_check_one`）に分けた。
 coldread-gate.py は重いので、今までどおり探すツールの語が在るときだけ読み込み、そのときに `Scope` の型を作る。部品は coldread の部品を import せず、入口が読んだ物を引数 `cr` で受ける（Tach の向きに coldread を入れない）。
-試験は searchgate をプロセスとして起動するだけで、中の名前を引かない（`tests/searchgate-suite.py`）。中の名前を動かしても試験の側は直さなくてよい。ただし、`re.split` などの書き方を見る検査（`tests/coldread-fix-case.py` の 53）は部品のファイルを glob で集める。
+試験は searchgate をプロセスとして起動するだけで、中の名前を引かない（`tests/searchgate-suite.py`）。中の名前を動かしても試験の側は直さなくてよい。ただし、`re.split` などの書き方を見る検査（`tests/coldread_rules_words.py` の `regex_split_counts_are_keywords`）は部品のファイルを glob で集める。
 
 ## waitgate（手で書いた待ちのループを止める）
 
