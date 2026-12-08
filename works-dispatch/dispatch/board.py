@@ -583,15 +583,8 @@ def _spawn(cwd, port):
     return False
 
 
-def serve(a, ports, cwd, api=None):
-    """--board。終了の値を返す（前景で動く間は返らない）。api は inbox_for を受けて受け口の層（api_core.Core）を返す関数で、
-    渡せば /api/v1/ を出す（流れの入口を知るのは呼び手の dispatch.py。設計の 8）。"""
-    common = ports.git.common_dir(cwd)
-    if not common:
-        print(f"止めた: {cwd} が git でないので、ログをたどる元の受信箱が決まらない（会社の本社か部署の場所から打つ）")
-        return 2
-    port = a.port or PORT
-    url = f"http://localhost:{port}/"
+def _check_running(a, port, url):
+    """もう動いている物・ポートを使う物を確かめる。そこで終わるなら終了の値を、前へ進むなら None を返す（--restart なら止める）。"""
     info = running(port)
     if info and a.restart:
         if not _stop(info, port):
@@ -605,24 +598,42 @@ def serve(a, ports, cwd, api=None):
     if info == {}:
         print(f"止めた: ポート {port} はほかの物が使っている（--port で替える）")
         return 2
-    if a.detach:
-        if not _spawn(cwd, port):
-            return 1
-        print(f"裏で起動した: {url}（VS Code の Remote-SSH なら「ポート」のパネルで {port} を開く。入れ替えは --restart、止めるには "
-              f"{url}health の pid を確かめて kill）")
-        return 0
+    return None
+
+
+def _detach(cwd, port, url):
+    """--detach。裏で起動して終了の値を返す。"""
+    if not _spawn(cwd, port):
+        return 1
+    print(f"裏で起動した: {url}（VS Code の Remote-SSH なら「ポート」のパネルで {port} を開く。入れ替えは --restart、止めるには "
+          f"{url}health の pid を確かめて kill）")
+    return 0
+
+
+def _build_snapshot(ports, common):
+    """ログの写し（Snapshot）を作って 1 回組む。通知（設計の 4）が使えれば付ける。"""
     snap = Snapshot([deliver.inbox_of(common)], ports.git.common_dir)
     notifier, note = notify.from_env(ports.env)   # 通知（設計の 4）。設定が無ければ出さない
     if note:
         print(note, flush=True)
     snap.notifier = notifier if notifier.enabled else None
     snap.build()
+    return snap
+
+
+def _api_wiring(snap, ports, api):
+    """/api/v1/ の受け口の組（core・tokens・fails）。api が無ければ None。"""
+    if api is None:
+        return None
+    return {"core": api(inbox_for(snap.starts, snap.common_dir)), "tokens": api_core.Tokens(api_core.tokens_path(ports.env)),
+            "fails": Fails()}
+
+
+def _serve_foreground(snap, ports, api, port, url):
+    """前景で HTTP を出す。止める合図（Ctrl+C・SIGTERM）が来るまで返らない。"""
     with open(PAGE, "rb") as f:
         page = f.read()
-    wired = None
-    if api is not None:
-        wired = {"core": api(inbox_for(snap.starts, snap.common_dir)), "tokens": api_core.Tokens(api_core.tokens_path(ports.env)),
-                 "fails": Fails()}
+    wired = _api_wiring(snap, ports, api)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler(snap, page, wired))
     server.daemon_threads = True
     stop = threading.Event()
@@ -636,6 +647,23 @@ def serve(a, ports, cwd, api=None):
     finally:
         stop.set()
         server.server_close()
+
+
+def serve(a, ports, cwd, api=None):
+    """--board。終了の値を返す（前景で動く間は返らない）。api は inbox_for を受けて受け口の層（api_core.Core）を返す関数で、
+    渡せば /api/v1/ を出す（流れの入口を知るのは呼び手の dispatch.py。設計の 8）。"""
+    common = ports.git.common_dir(cwd)
+    if not common:
+        print(f"止めた: {cwd} が git でないので、ログをたどる元の受信箱が決まらない（会社の本社か部署の場所から打つ）")
+        return 2
+    port = a.port or PORT
+    url = f"http://localhost:{port}/"
+    done = _check_running(a, port, url)
+    if done is not None:
+        return done
+    if a.detach:
+        return _detach(cwd, port, url)
+    _serve_foreground(_build_snapshot(ports, common), ports, api, port, url)
     return 0
 
 

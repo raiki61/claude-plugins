@@ -673,30 +673,11 @@ def sync_entry(limits_dir):
 
 
 def main(argv=None, env=os.environ, stdin=sys.stdin):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--config")
-    ap.add_argument("--accounts", help="herdr-config が書いたアカウントの写し。渡すと設定の TOML を読まない")
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("show").add_argument("name")
-    sub.add_parser("probe")
-    sub.add_parser("record")
-    sub.add_parser("herdr-config")
-    sub.add_parser("plan").add_argument("--json", action="store_true", help="機械向けに JSON の並びで出す")
-    a = ap.parse_args(argv)
-    if a.accounts and a.cmd != "herdr-config":
-        try:
-            accts, limits_dir = read_snapshot(a.accounts)
-        except ValueError as e:
-            print(e, file=sys.stderr)
-            return 1
-    else:
-        import config  # TOML を読む道だけが引く（tomllib は 3.11 から）
-        try:
-            cfg = config.load(a.config, env)
-        except config.ConfigError as e:
-            print(e, file=sys.stderr)
-            return 1
-        accts, limits_dir = cfg.accounts, cfg.limits_dir
+    a = _parse_args(argv)
+    got = _load_accounts(a, env)
+    if got is None:
+        return 1
+    accts, limits_dir = got
     now = time.time()
     if a.cmd == "show":
         line = render(a.name, _read(pathlib.Path(limits_dir) / f"{a.name}.json"), now, failure(limits_dir, a.name))
@@ -708,33 +689,75 @@ def main(argv=None, env=os.environ, stdin=sys.stdin):
         plans = [plan_of(x, env) for x in accts]
         print(json.dumps(plans, ensure_ascii=False, indent=2) if a.json else "\n".join(render_plan(p) for p in plans))
     elif a.cmd == "record":
-        try:
-            rate_limits = json.load(stdin).get("rate_limits")
-        except (ValueError, AttributeError):
-            return 0  # statusline の入力が読めない回は書かない。statusline の表示を止めない
-        name = account_for(accts, env)
-        acct = next((x for x in accts if x.name == name), None)
-        if acct is None or not acct.limits:
-            return 0
-        path = pathlib.Path(limits_dir) / f"{name}.json"
-        snap = merge_statusline(_read(path), rate_limits, now)
-        if snap is not None:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            _write(path, snap)
+        _record(accts, limits_dir, env, stdin, now)
     else:
+        return _herdr_config(accts, limits_dir)
+    return 0
+
+
+def _parse_args(argv):
+    """コマンドの引数の表を組んで読む。"""
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config")
+    ap.add_argument("--accounts", help="herdr-config が書いたアカウントの写し。渡すと設定の TOML を読まない")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("show").add_argument("name")
+    sub.add_parser("probe")
+    sub.add_parser("record")
+    sub.add_parser("herdr-config")
+    sub.add_parser("plan").add_argument("--json", action="store_true", help="機械向けに JSON の並びで出す")
+    return ap.parse_args(argv)
+
+
+def _load_accounts(a, env):
+    """(アカウントの並び, 使用率の控えの置き場)。読めなければ理由を出して None。"""
+    if a.accounts and a.cmd != "herdr-config":
         try:
-            snapshot = pathlib.Path(limits_dir) / SNAPSHOT_NAME
-            herdr_entries(accts, str(HERE / "limits.py"), snapshot)   # 写す前に、行が組めるか（アカウントの数）を確かめる
-            entry, picker = copy_entry(limits_dir)
-            lines = herdr_entries(accts, str(entry), snapshot, picker)
-            write_snapshot(snapshot, accts, limits_dir)
-        except (ValueError, OSError) as e:
+            return read_snapshot(a.accounts)
+        except ValueError as e:
             print(e, file=sys.stderr)
-            return 1
-        print("tab_bar_right = [")
-        print("\n".join("  " + x for x in lines))
-        print("]")
-        print('tab_bar_right_separator = " | "')
+            return None
+    import config  # TOML を読む道だけが引く（tomllib は 3.11 から）
+    try:
+        cfg = config.load(a.config, env)
+    except config.ConfigError as e:
+        print(e, file=sys.stderr)
+        return None
+    return cfg.accounts, cfg.limits_dir
+
+
+def _record(accts, limits_dir, env, stdin, now):
+    """statusline の入力から使用率の控えを書く（読めない回・控えを取らないアカウントは書かない）。"""
+    try:
+        rate_limits = json.load(stdin).get("rate_limits")
+    except (ValueError, AttributeError):
+        return  # statusline の入力が読めない回は書かない。statusline の表示を止めない
+    name = account_for(accts, env)
+    acct = next((x for x in accts if x.name == name), None)
+    if acct is None or not acct.limits:
+        return
+    path = pathlib.Path(limits_dir) / f"{name}.json"
+    snap = merge_statusline(_read(path), rate_limits, now)
+    if snap is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write(path, snap)
+
+
+def _herdr_config(accts, limits_dir):
+    """herdr の tab_bar_right の設定を出し、アカウントの写しを書く。終わりの値。"""
+    try:
+        snapshot = pathlib.Path(limits_dir) / SNAPSHOT_NAME
+        herdr_entries(accts, str(HERE / "limits.py"), snapshot)   # 写す前に、行が組めるか（アカウントの数）を確かめる
+        entry, picker = copy_entry(limits_dir)
+        lines = herdr_entries(accts, str(entry), snapshot, picker)
+        write_snapshot(snapshot, accts, limits_dir)
+    except (ValueError, OSError) as e:
+        print(e, file=sys.stderr)
+        return 1
+    print("tab_bar_right = [")
+    print("\n".join("  " + x for x in lines))
+    print("]")
+    print('tab_bar_right_separator = " | "')
     return 0
 
 

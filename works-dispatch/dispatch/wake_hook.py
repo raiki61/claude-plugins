@@ -208,19 +208,14 @@ VACANT_NOTE = ("(works-dispatch: this conversation runs in the head office of co
 # terms: english-end
 
 
-def watch_vacant(got, err, h=term, me=lambda: chat.host()[0], attrs_of=placeattrs.read, now=time.time, pause=time.sleep, parent=os.getppid):
-    """席の空いた本社の、席に付いていない会話の待ち受け（vacant_plan）。終了の値（2 は会話に渡す字を err に出した）。
-    この会話が herdr のペインの前に居る会話でなければ（talk_window。会話の中から起動した claude -p の試しなど）張らない。
-    窓口宛ての順番待ちのタスクと、ログに足された窓口宛ての知らせ（wake.mine）のうち、この会話にまだ知らせていないタスク番号があれば、
-    VACANT_NOTE で会話を再開させる（同じタスク番号は 1 度だけ。知らせたタスク番号とログを読んだ所は控え wake.vacant_path に会話ごとに残す）。
-    タスクも知らせも渡さず、席の待ち受けの読んだ所（wake.pos_path）も進めない（席に付いた会話の待ち受けが、順番待ちとログから渡す）。
-    抜けるのは、新しい待ち受けに替わった・人の文で止めた（pause_here）・会話の処理が落ちた・席に会話が付いた（属性の会話が替わった）とき。"""
+def _vacant_begin(got, h, me, now):
+    """席の空いた待ち受けの始め。張らないとき（ペインの前の会話でない・控えを書けない）は None、張るなら (印, 控えの状態, ログの道)。"""
     inbox, place = got["inbox"], got["place"]
     try:
         if talk_window(got["cwd"], h, [me()]) is None:
-            return 0
+            return None
     except term.Error:
-        return 0
+        return None
     log = os.path.join(inbox, wake.LOG)
     token = wake.new_token()
     kept = wake.read_vacant(inbox, place)
@@ -229,38 +224,64 @@ def watch_vacant(got, err, h=term, me=lambda: chat.host()[0], attrs_of=placeattr
     seat_pos = wake.read_pos(inbox, place)
     state = {"token": token, "session": got["session"], "owner": got["owner"], "pid": os.getpid(), "since": now(),
              "pos": mine_.get("pos", wake._size(log) if seat_pos is None else seat_pos), "told": list(mine_.get("told") or [])}
+    if not _vacant_save(inbox, place, state):
+        return None   # 控えを書けない（ディスクが一杯など）と、同じタスク番号を何度も知らせうるので張らない
+    return token, state, log
+
+
+def _vacant_save(inbox, place, state):
+    """席の空いた待ち受けの控えを書く。書けなければ False。"""
     try:
         wake.write_vacant(inbox, place, state)
     except OSError:
-        return 0   # 控えを書けない（ディスクが一杯など）と、同じタスク番号を何度も知らせうるので張らない
+        return False
+    return True
+
+
+def _seat_taken(got, attrs_of):
+    """席に会話が付いたか（属性の会話が替わったか）。属性を読めない回は席が替わったか分からないので False（待ち受けを続ける・知らせる側に倒す）。"""
+    try:
+        return attrs_of(got["cwd"]).get("session") != got["seat"]
+    except (gitx.GitError, OSError):
+        return False
+
+
+def _vacant_new(got, state, log):
+    """順番待ちとログから、まだ知らせていないタスク番号を集める。返しは (新しい番号, 読む前のログの位置)。state["pos"] を進める。"""
+    inbox, place = got["inbox"], got["place"]
+    ids, pos = [q["id"] for q in wake.queued(inbox, place) if q.get("id")], state["pos"]
+    if wake._size(log) > pos:
+        records, state["pos"], _ = wake.read_new(log, pos)
+        ids += [r["id"] for r in records if wake.mine(r, got["names"]) and r.get("id")]
+    return [i for i in dict.fromkeys(ids) if i not in state["told"]], pos
+
+
+def watch_vacant(got, err, h=term, me=lambda: chat.host()[0], attrs_of=placeattrs.read, now=time.time, pause=time.sleep, parent=os.getppid):
+    """席の空いた本社の、席に付いていない会話の待ち受け（vacant_plan）。終了の値（2 は会話に渡す字を err に出した）。
+    この会話が herdr のペインの前に居る会話でなければ（talk_window。会話の中から起動した claude -p の試しなど）張らない。
+    窓口宛ての順番待ちのタスクと、ログに足された窓口宛ての知らせ（wake.mine）のうち、この会話にまだ知らせていないタスク番号があれば、
+    VACANT_NOTE で会話を再開させる（同じタスク番号は 1 度だけ。知らせたタスク番号とログを読んだ所は控え wake.vacant_path に会話ごとに残す）。
+    タスクも知らせも渡さず、席の待ち受けの読んだ所（wake.pos_path）も進めない（席に付いた会話の待ち受けが、順番待ちとログから渡す）。
+    抜けるのは、新しい待ち受けに替わった・人の文で止めた（pause_here）・会話の処理が落ちた・席に会話が付いた（属性の会話が替わった）とき。"""
+    inbox, place = got["inbox"], got["place"]
+    begun = _vacant_begin(got, h, me, now)
+    if begun is None:
+        return 0
+    token, state, log = begun
     beat = now()
     while True:
         if (wake.read_vacant(inbox, place) or {}).get("token") != token or parent() != got["owner"]:
             return 0
         if now() - beat >= wake.BEAT:
             beat = now()
-            try:
-                if attrs_of(got["cwd"]).get("session") != got["seat"]:
-                    return 0   # 席に会話が付いた（この会話か、ほかの会話）。付いた会話の待ち受けが渡す
-            except (gitx.GitError, OSError):
-                pass   # 属性を読めない回は席が替わったか分からないので、待ち受けを続ける（次の BEAT で読み直す）
-        ids, pos = [q["id"] for q in wake.queued(inbox, place) if q.get("id")], state["pos"]
-        if wake._size(log) > pos:
-            records, state["pos"], _ = wake.read_new(log, pos)
-            ids += [r["id"] for r in records if wake.mine(r, got["names"]) and r.get("id")]
-        new = [i for i in dict.fromkeys(ids) if i not in state["told"]]
-        if new:
-            try:
-                if attrs_of(got["cwd"]).get("session") != got["seat"]:
-                    return 0   # ターンの途中に席に会話が付いた（BEAT より前）。付いた会話の待ち受けが渡す
-            except (gitx.GitError, OSError):
-                pass   # 属性を読めない回は席が替わったか分からないので、知らせる側に倒す
+            if _seat_taken(got, attrs_of):
+                return 0   # 席に会話が付いた（この会話か、ほかの会話）。付いた会話の待ち受けが渡す
+        new, pos = _vacant_new(got, state, log)
+        if new and _seat_taken(got, attrs_of):
+            return 0   # ターンの途中に席に会話が付いた（BEAT より前）。付いた会話の待ち受けが渡す
         state["told"] += new
-        if new or state["pos"] != pos:
-            try:
-                wake.write_vacant(inbox, place, state)
-            except OSError:
-                return 0   # 知らせたタスク番号を残せないと、次の待ち受けが同じタスク番号をまた知らせるので、知らせずに抜ける
+        if (new or state["pos"] != pos) and not _vacant_save(inbox, place, state):
+            return 0   # 知らせたタスク番号を残せないと、次の待ち受けが同じタスク番号をまた知らせるので、知らせずに抜ける
         if new:
             err.write(VACANT_NOTE.format(company=got["company"], desk=got["desk"], seat=got["seat"], ids=", ".join(new),
                                          queued=len(wake.queued(inbox, place)), run=RUN) + "\n")
@@ -420,12 +441,21 @@ def follow_main(got, attrs, catch_up=None, adopt=None):
         except Exception as e:  # 受け取れなくても、タスクは渡す
             return f"束で入った中身を受け取れなかったので、この作業場のまま渡す（{type(e).__name__}: {e}）"
     if r["status"] == "local_only":
-        return lead + (f"作業場のブランチに {main} に無い commit が {r['ahead']} 個在るので、{main} の先頭（足りない commit {r['behind']} 個）へ"
-                       f"進めていない（書き換えない）。このタスクはこのブランチのまま受ける。前のタスクの書きかけなら、その依頼元に確かめてから --land で入れ、"
-                       "違うなら扱いを依頼元に問う")
+        return _local_only_note(r, main, lead)
     if r["status"] != "updated":
         return lead[:-1] or None
-    said = lead + f"作業場のブランチを {main} の先頭へ進めた（{r['behind']} 個の commit を取り込んだ）"
+    return _restart_note(got, attrs, r, lead + f"作業場のブランチを {main} の先頭へ進めた（{r['behind']} 個の commit を取り込んだ）")
+
+
+def _local_only_note(r, main, lead):
+    """メインブランチに無い commit の在るブランチは動かさない、と渡す字に添える文。"""
+    return lead + (f"作業場のブランチに {main} に無い commit が {r['ahead']} 個在るので、{main} の先頭（足りない commit {r['behind']} 個）へ"
+                   f"進めていない（書き換えない）。このタスクはこのブランチのまま受ける。前のタスクの書きかけなら、その依頼元に確かめてから --land で入れ、"
+                   "違うなら扱いを依頼元に問う")
+
+
+def _restart_note(got, attrs, r, said):
+    """進めた後、起動するときにしか読まないファイルが替わっていれば、起動し直す印を書いて添える文を返す。said は進めたと言う頭の文。"""
     # 会社の形（tree.INFO_FILE）は起動の設定（role.launch_key）と役の文（role_hook.changed）が別に見るので、起動し直す訳にしない
     if r["startup"] is None:   # 替わったかが分からなければ、起動し直す側に倒す（起動し直しても失う物は空にするのと同じ）
         said += "。会話が起動するときにしか読まないファイルが替わったかを比べられなかった"
