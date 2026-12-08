@@ -26,4 +26,5 @@ if [ -z "${GH_TOKEN:-}" ]; then
     net=(--offline)
 fi
 cd "$ROOT" || exit 1
-"${zz[@]}" "${net[@]}" --quiet .github || exit 1
+# net の空の配列は bash 3.2（macOS）の set -u で落ちるので、在るときだけ展開する
+"${zz[@]}" ${net[@]+"${net[@]}"} --quiet .github || exit 1
