@@ -1,5 +1,5 @@
 // my-turn-dig-dry.mjs の部品: 木を掘る流れと上限・飛ばし・返す形の検査（fixed・grow・same・allot・skips・schema・map）。
-// 入口は tests/my-turn-dig-dry.mjs、共有の道具は tests/my_turn_dig_dry_fixtures.mjs。
+// 入口は tests/my-turn-dig-dry.mjs、共有の部品は tests/my_turn_dig_dry_fixtures.mjs。
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'

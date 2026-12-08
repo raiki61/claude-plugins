@@ -1,4 +1,4 @@
-// my-turn-dig-dry.mjs と、その部品（tests/my_turn_dig_dry_*.mjs）が共有する道具: 偽物の agent() などで台本を回す run・既定の答えを返す responder・
+// my-turn-dig-dry.mjs と、その部品（tests/my_turn_dig_dry_*.mjs）が共有する部品: 偽物の agent() などで台本を回す run・既定の答えを返す responder・
 // 期待を台本と md の 1 か所の定義から引く助け。fails は 1 本の配列で、入口（my-turn-dig-dry.mjs）が読む。
 import fs from 'node:fs'
 import path from 'node:path'

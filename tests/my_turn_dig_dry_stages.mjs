@@ -1,5 +1,5 @@
 // my-turn-dig-dry.mjs の部品: 後ろの段の検査（quotes・prompts・refute・purpose・eyes・redig・ledger・lines・fixes）。
-// 入口は tests/my-turn-dig-dry.mjs、共有の道具は tests/my_turn_dig_dry_fixtures.mjs。
+// 入口は tests/my-turn-dig-dry.mjs、共有の部品は tests/my_turn_dig_dry_fixtures.mjs。
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'

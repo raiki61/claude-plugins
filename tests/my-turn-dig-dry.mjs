@@ -1,6 +1,6 @@
 // attention/workflows/my-turn-dig.js を、agent() などを偽物に替えて node で空回しする（設計 attention/docs/my-turn-workflow-design.md の 11）。
 // 使い方: node tests/my-turn-dig-dry.mjs <case>   case は fixed・grow・same・skips・allot・map・schema・rests・dedup・quotes・prompts・refute・purpose・eyes・redig・ledger・lines・fixes。通れば <CASE>_OK を出す。
-// 検査の本体は、共有の道具 tests/my_turn_dig_dry_fixtures.mjs と、役目ごとの部品 tests/my_turn_dig_dry_{tree,rests,stages}.mjs に分けてある（tests/layout.md の決まり 6）。
+// 検査の本体は、共有の部品 tests/my_turn_dig_dry_fixtures.mjs と、役目ごとの部品 tests/my_turn_dig_dry_{tree,rests,stages}.mjs に分けてある（tests/layout.md の決まり 6）。
 import { fails } from './my_turn_dig_dry_fixtures.mjs'
 import { caseFixed, caseGrow, caseSame, caseAllot, caseSkips, caseSchema, caseMap } from './my_turn_dig_dry_tree.mjs'
 import { caseRests, caseDedup } from './my_turn_dig_dry_rests.mjs'
