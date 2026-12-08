@@ -62,6 +62,11 @@ depends_on = []
 path = "outfile"
 depends_on = []
 
+# ページの置き場・<script> に埋める JSON・file 名の字（/catchup・/reflect・/milestone-map が共用）。
+[[modules]]
+path = "pagefile"
+depends_on = []
+
 [[modules]]
 path = "stance"
 depends_on = []
@@ -115,8 +120,9 @@ depends_on = ["eawidth", "filelang", "gitdiff"]
 path = "changemap"
 depends_on = ["changeframe", "filelang", "fileoutline", "filetree", "gitdiff", "localgit"]
 
-# /catchup の報告を 1 枚の HTML に描く部品（catchup.py・reflect.py・milestone-map.py が読む）。ページを書く・index・setup の入口が
-# catchup_html で、下の 4 つは役目ごとに分けた部品（attention/docs/code-layout.md）。
+# /catchup の報告を 1 枚の HTML に描く部品（catchup.py が読む）。ページを書く・index・setup の入口が
+# catchup_html で、下の 4 つは役目ごとに分けた部品（attention/docs/code-layout.md）。/reflect と /milestone-map は
+# 共用の pagefile と vscode_view を直に読み、catchup_html は読まない。
 # 下から: 差分の解析（diff）→ 変更点が指すコード（code）→ フィールドの検査（fields）。VS Code で開く所（vscode_view）はほかの 3 つを読まない。
 [[modules]]
 path = "catchup_diff"
@@ -141,13 +147,13 @@ depends_on = ["atomic", "vscode_opener"]
 
 [[modules]]
 path = "catchup_html"
-depends_on = ["atomic", "catchup_code", "catchup_diff", "catchup_fields", "vscode_view"]
+depends_on = ["atomic", "catchup_code", "catchup_diff", "catchup_fields", "pagefile", "vscode_view"]
 
 # /catchup の部品（入口の scripts/catchup.py から役目ごとに分けた。標準の決まり 5。2026-12-06 の頼み 6db4bb）。
 # 下から: 取得（fetch）と判定（judge）→ 集めて行にする物（since・body・map・threads・switch）→ 報告（local・text）→ HTML の材料（page）。
 [[modules]]
 path = "catchup_fetch"
-depends_on = ["catchup_html", "extcmd", "ghcli", "gitremote", "localgit", "people", "turn"]
+depends_on = ["catchup_html", "extcmd", "ghcli", "gitremote", "localgit", "pagefile", "people", "turn"]
 
 [[modules]]
 path = "catchup_judge"
@@ -184,4 +190,31 @@ depends_on = ["catchup_body", "catchup_judge", "catchup_since", "catchup_threads
 [[modules]]
 path = "catchup_page"
 depends_on = ["catchup_body", "catchup_fetch", "catchup_html", "catchup_judge", "catchup_local", "catchup_map",
-              "catchup_since", "catchup_text", "catchup_threads", "localgit", "people"]
+              "catchup_since", "catchup_text", "catchup_threads", "localgit", "pagefile", "people"]
+
+# /reflect の部品（入口の scripts/reflect.py から役目ごとに分けた。2026-12-08、タスク 710a18）。
+# 下から: 期間と会話（sessions）→ commit と GitHub（github）→ /insights の控えと持ち物（assets）・非公開の名前と番号（privacy）。
+# 台帳（ledger）とフィールドの検査（fields）はほかの reflect_ を読まない。
+[[modules]]
+path = "reflect_sessions"
+depends_on = ["claude_auth", "transcript"]
+
+[[modules]]
+path = "reflect_github"
+depends_on = ["extcmd", "gitremote", "reflect_sessions", "transcript"]
+
+[[modules]]
+path = "reflect_assets"
+depends_on = ["reflect_github", "reflect_sessions"]
+
+[[modules]]
+path = "reflect_privacy"
+depends_on = ["reflect_github"]
+
+[[modules]]
+path = "reflect_ledger"
+depends_on = ["atomic"]
+
+[[modules]]
+path = "reflect_fields"
+depends_on = []

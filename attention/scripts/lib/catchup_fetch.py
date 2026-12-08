@@ -19,6 +19,7 @@ from ghcli import GH_TIMEOUT_SEC, gh
 import turn
 import people
 import catchup_html
+import pagefile
 
 
 def query(assignees):
@@ -302,7 +303,7 @@ def local_slug(cwd=None):
     repo = gitremote.repo_of(gitremote.origin_url(top)) if top else None
     if repo:
         return repo.replace("/", "-"), repo
-    return "local-" + catchup_html._safe(os.path.basename(top) if top else "unknown"), ""
+    return "local-" + pagefile.safe_name(os.path.basename(top) if top else "unknown"), ""
 
 
 def plain_diff(rev, cwd=None, paths=(), opts=()):
