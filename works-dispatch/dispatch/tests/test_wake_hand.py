@@ -409,7 +409,8 @@ class HookHand(HookBase):
         same = rolelaunch.launch_key(None)
         self.fresh_dept(lifecycle=gitx.PERSISTENT, account="a1", launched=same)
         stop = {"hook_event_name": "Stop"}
-        provision.mark(self.place, self.src, {"delivered": "a0b", "cleared": "a0b"}, self.g)
+        # a0b を受けて結果報告し終え、空にした部署（受けたタスク company.ask も a0b。結果報告していないタスクを持つ間は次を渡さない）
+        provision.mark(self.place, self.src, {"ask": "a0b", "delivered": "a0b", "cleared": "a0b"}, self.g)
         self.put("a1")
         check = wake_check.checker(self.plan(), stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
                                   restart=lambda got_, key: False, key_of=lambda cwd, a: same)
@@ -653,6 +654,8 @@ class HookHand(HookBase):
             stays = Window(self.place, box=left)
             self.assertEqual(self.checker(window=stays)(), wake.HOLD, left)
             self.assertEqual(stays.writes, [("ctrl+u",)], left)
+        # 消えれば打つ。控えは残った字と同じ物（控えと違う字は人の打ちかけと見て、消さずに止まる。test_own_typed_tells_the_machines_leftover_from_a_humans_text）
+        provision.mark(self.place, self.src, {wakenames.TYPED: wakenames.typed_mark("s1", "/compact 次の手")}, self.g)
         w = self.emptied()
         w.box = "/compact 次の手"
         w.send_keys = lambda pane, *k: (w.writes.append(k), setattr(w, "box", ""))

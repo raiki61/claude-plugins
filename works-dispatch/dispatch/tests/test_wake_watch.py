@@ -495,7 +495,8 @@ class HookPlan(HookBase):
         self.assertIsNone(vacant(running=lambda pid: True))   # 席の会話の処理がまだ動いている
         self.assertIsNone(vacant(sid="s1"))   # 席の会話そのもの
         self.assertIsNone(vacant(attrs_of=lambda cwd: {"role": "窓口", "name": "窓口", "session": "s1"}))   # 処理の番号の無い席
-        self.assertIsNone(vacant(cwd=place, attrs_of=lambda cwd: {"role": "作業", "name": "調べ", "session": "s1", "pid": "7"}))
+        # 部署の場所（本社の clone でない worktree）の会話には張らない
+        self.assertIsNone(vacant(cwd=self.place, attrs_of=lambda cwd: {"role": "作業", "name": "調べ", "session": "s1", "pid": "7"}))
         wakemark.claim(self.inbox, place, ["co/窓口"], "s1", os.getpid(), "t", time.time())
         self.assertIsNone(vacant())   # 席の待ち受けの印の会話が生きている
         os.remove(wakemark.mark_path(self.inbox, place))
