@@ -54,7 +54,7 @@
   - 原子的な書き込みとファイルのロック: 1 回目のとおり（filex を作らない）。ほかのプラグインが filex の関数を写していない。
   - `CLAUDE_CONFIG_DIR` の既定・XDG のフォルダ・tomllib の読めない版への備え・使用率の控えのフォルダの名前: 1〜2 行の慣用句。
   - frontmatter の読み: 1 回目のとおり形が違う（TOML の `+++` と YAML に近い `---`）。
-  - works-dispatch の中で同じ役目の物（tiers と rent-or-buy の入口を探す `tierx.locate`・`rentx.locate`、JSON の状態を読む `limits_store.read_json`・`wakestate.read_json`）: 使う側が 1 つのプラグインなので、ライブラリの話ではない。
+  - works-dispatch の中で同じ役目の物（tiers と rent-or-buy の入口を探す `tierx.locate`・`rentx.locate`、JSON の状態を読む `limits_store.read_json`・`wakestate.read_json`）: 使う側が 1 つのプラグインなので、ライブラリの話ではない。後に works-dispatch の中で 1 つずつに寄せた（入口の探し方の共通の所は `installed.plugin_bin`、JSON の状態の読みは `filex.read_dict`。tiers の入口だけが PATH と置き場のフォルダの時刻でも探すのは、tiers が依存で、無いと `--check` が止まるため。タスク 8a91a7）。
 
 ## 比べた既製品
 

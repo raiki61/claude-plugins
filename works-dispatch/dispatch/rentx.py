@@ -13,7 +13,8 @@ import pathlib
 import subprocess
 import sys
 
-from ports import chat, chat_talk
+import installed
+from ports import chat
 
 NAME = "rent-or-buy"
 
@@ -23,28 +24,10 @@ def _plugin_root(here=None):
 
 
 def locate(here=None):
-    """部品の入口のパス（無ければ None）。探す順:
-    1. リポジトリの checkout の隣の rent-or-buy/bin/rent-or-buy（試験・開発）
-    2. このプラグインの置き場（<設定のフォルダ>/plugins/cache/<マーケット>/<プラグイン>/<版>）の入れた物の控えの、同じマーケットの
-       rent-or-buy の置き場の bin/rent-or-buy（アカウント全体に入れた物〔scope が user〕を先にする）"""
-    root = _plugin_root(here)
-    sibling = root.parent / NAME / "bin" / NAME
-    if sibling.is_file():
-        return str(sibling)
-    parts = root.parts
-    if len(parts) < 5 or parts[-4] != "cache":
-        return None
-    record = pathlib.Path(*parts[:-4]) / chat_talk.PLUGINS_FILE
-    try:
-        entries = (json.loads(record.read_text(encoding="utf-8")).get("plugins") or {}).get(f"{NAME}@{parts[-3]}") or []
-    except (OSError, ValueError, AttributeError):
-        return None
-    entries = [e for e in (entries if isinstance(entries, list) else [entries]) if isinstance(e, dict) and e.get("installPath")]
-    for e in sorted(entries, key=lambda e: e.get("scope") != "user"):
-        there = pathlib.Path(e["installPath"]) / "bin" / NAME
-        if there.is_file():
-            return str(there)
-    return None
+    """部品の入口のパス（無ければ None）。探す順は installed.plugin_bin（リポジトリの checkout の隣、次にこのプラグインと同じ
+    マーケットの入れた物の控え）。tierx と違い、控えに無い置き場をフォルダの時刻で拾わない: 部品は依存でなく、無ければ決まった数で
+    動くので、外した後に残る前の版（Claude Code は置き場を消すまで残す）を使う訳が無い。tiers は依存で、無いと --check が止まる。"""
+    return installed.plugin_bin(NAME, _plugin_root(here))
 
 
 def missing_note(here=None):

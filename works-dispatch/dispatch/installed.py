@@ -10,7 +10,8 @@
 checkout など）・乗り換えた先から起動された（HOPPED）ときは乗り換えない。置き場の中なのに控えの形が違って探せないときは、
 その訳を標準エラーに出してから、そのまま動く（壊れの見つけ方の標準 docs/standards/breakage-detection.md の決まり 3）。
 
-このプラグインの版を読む plugin_version も置く（同じ置き場の読み方。orders と board に在った同じ処理を寄せた。タスク 4f1797）。"""
+このプラグインの版を読む plugin_version も置く（同じ置き場の読み方。orders と board に在った同じ処理を寄せた。タスク 4f1797）。
+ほかのプラグイン（tiers・rent-or-buy）の入口を探す plugin_bin も置く（同じ控えの読み方。tierx と rentx に在った同じ処理を寄せた。タスク 8a91a7）。"""
 
 import json
 import os
@@ -19,6 +20,7 @@ import subprocess
 import sys
 
 HOPPED = "WORKS_DISPATCH_HOPPED"   # 乗り換えた先の印（行ったり来たりを止める）
+RECORD = "installed_plugins.json"   # 置き場のルート（<設定のフォルダ>/plugins）の、入れた物の控え
 
 
 def plugin_version(root=None):
@@ -37,6 +39,34 @@ def plugin_version(root=None):
     return root.name if root.parent.parent.parent.name == "cache" else None
 
 
+def entries_of(record, key):
+    """入れた物の控え record の key（<プラグイン>@<マーケット>）の、installPath の有る物の並び。同じプラグインを user と project の
+    両方に入れていれば、アカウント全体に効く user の物を先にする。控えが読めない・形が違えば OSError・ValueError・AttributeError。"""
+    with open(record, encoding="utf-8") as f:
+        got = (json.load(f).get("plugins") or {}).get(key) or []
+    got = [e for e in (got if isinstance(got, list) else [got]) if isinstance(e, dict) and e.get("installPath")]
+    return sorted(got, key=lambda e: e.get("scope") != "user")
+
+
+def plugin_bin(name, root):
+    """root（このプラグインのルート）から見た、ほかのプラグイン name の入口 bin/<name> のパス（無ければ None）。探す順:
+    1. リポジトリの checkout の隣の <name>/bin/<name>（試験・開発）
+    2. root が置き場（<設定のフォルダ>/plugins/cache/<マーケット>/<プラグイン>/<版>）なら、入れた物の控えが指す、同じマーケットの
+       name の置き場の bin/<name>（控えが読めなければ None）
+    tierx（tiers）と rentx（rent-or-buy）が使う。tierx は前に PATH を、後に置き場のフォルダの時刻を足して探す（tierx.locate）。"""
+    root = pathlib.Path(root)
+    sibling = root.parent / name / "bin" / name
+    if sibling.is_file():
+        return str(sibling)
+    if len(root.parts) < 5 or root.parts[-4] != "cache":
+        return None
+    try:
+        entries = entries_of(root.parents[3] / RECORD, f"{name}@{root.parts[-3]}")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return next((str(p) for p in (pathlib.Path(e["installPath"]) / "bin" / name for e in entries) if p.is_file()), None)
+
+
 def _same(a, b):
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 
@@ -53,19 +83,16 @@ def look(script, env=os.environ):
             return None, f"{here} はプラグインの置き場の中だが、<設定のフォルダ>/plugins/cache/<マーケット>/<プラグイン>/<版>/ の形でない"
         return None, None
     version_dir, plugin, market, root = here.parents[1], here.parents[2].name, here.parents[3].name, here.parents[5]
-    record = root / "installed_plugins.json"
+    record = root / RECORD
     try:
-        with open(record, encoding="utf-8") as f:
-            entries = (json.load(f).get("plugins") or {}).get(f"{plugin}@{market}") or []
+        entries = entries_of(record, f"{plugin}@{market}")
     except (OSError, ValueError, AttributeError) as e:
         return None, f"入れた物の控え {record} が読めない（{e}）"
-    entries = [e for e in (entries if isinstance(entries, list) else [entries]) if isinstance(e, dict) and e.get("installPath")]
     if not entries:
         return None, f"入れた物の控え {record} に {plugin}@{market} の installPath が無い"
     if any(_same(e["installPath"], version_dir) for e in entries):
         return None, None
-    # 同じプラグインを user と project の両方に入れていれば、アカウント全体に効く user の物を先にする
-    for e in sorted(entries, key=lambda e: e.get("scope") != "user"):
+    for e in entries:
         there = pathlib.Path(e["installPath"]) / here.parent.name / here.name
         if there.is_file():
             return str(there), None

@@ -1,4 +1,4 @@
-"""使用率の控えとアカウントの写しの読み書き。控えの JSON を読む・書く部品と、取り直しの失敗の控え、写しの形（Snap）を持つ。
+"""使用率の控えとアカウントの写しの読み書き。控えの JSON を書く部品と、取り直しの失敗の控え、写しの形（Snap）を持つ（読むのは filex.read_dict）。
 控えの中身を作る・出す規則（limits.py）や、API への問い合わせ（limits_probe.py）は持たない。
 タブバーから呼ぶ道が引くので、macOS 付属の Python 3.9 でも読める形で書く。
 """
@@ -16,22 +16,13 @@ SNAPSHOT_NAME = "accounts.json"
 FAILED = "probe-failed-{}.json"   # 取り直しに失敗したアカウントの {at, reason}。取れたら消す
 
 
-def read_json(path):
-    try:
-        raw = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return raw if isinstance(raw, dict) else None
-
-
 def write_json(path, data):
     filex.replace(path, json.dumps(data, ensure_ascii=False) + "\n")
 
 
 def failure(limits_dir, name):
     """取り直しの失敗の控え {at, reason}。無ければ None。"""
-    got = read_json(pathlib.Path(limits_dir) / FAILED.format(name))
-    return got if isinstance(got, dict) else None
+    return filex.read_dict(pathlib.Path(limits_dir) / FAILED.format(name))
 
 
 def write_snapshot(path, accounts, limits_dir):

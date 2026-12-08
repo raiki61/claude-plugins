@@ -10,6 +10,7 @@
 - append_line: ロックを取って 1 行足す。前に書いた処理が改行の前で落ちていれば、改行を補ってから足す（切れた行に次の行を
   つなげない。切れた行は、読む側が読めない行として出す）。
 - read_jsonl: 書き終わった行（改行まで）だけを読み、読めない行を数えて返す（黙って飛ばさない）。
+- read_dict: 控えの JSON（1 つの物）を読む。無い・読めない・物でなければ None（前は wakestate と limits_store に同じ物を写していた。タスク 8a91a7）。
 - inside: cwd が置き場かその下か。リンクを辿った実際のパスで比べる（前はノードの 6 か所に写していた）。
 """
 
@@ -100,6 +101,16 @@ def append_line(path, line):
                 data = data[os.write(fd, data):]
         finally:
             os.close(fd)
+
+
+def read_dict(path):
+    """path の JSON の物（dict）。無い・読めない・物でない（並びなど）ときは None。空の控えを {} で読みたい側は `or {}` を付ける。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            got = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return got if isinstance(got, dict) else None
 
 
 class Read:

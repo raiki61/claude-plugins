@@ -14,6 +14,8 @@ import pathlib
 import subprocess
 import sys
 
+import installed
+
 NEEDED_TIER = 2
 NAME = "tiers"
 
@@ -36,23 +38,6 @@ def install_command(here=None):
     return f"claude plugin install {NAME}@{market}"
 
 
-def _recorded(installed):
-    """Claude Code の入れた物の控え（<設定のフォルダ>/plugins/installed_plugins.json）が指す tiers の置き場（無い・読めなければ None）。
-    installed は <設定のフォルダ>/plugins/cache/<マーケットプレイス>/tiers。"""
-    record = installed.parent.parent.parent / "installed_plugins.json"
-    try:
-        with open(record, encoding="utf-8") as f:
-            entries = (json.load(f).get("plugins") or {}).get(f"{NAME}@{installed.parent.name}") or []
-    except (OSError, ValueError, AttributeError):
-        return None
-    # 同じプラグインを user と project の両方に入れていれば、アカウント全体に効く user の物を先にする（installed.py と同じ）
-    for e in sorted((e for e in (entries if isinstance(entries, list) else [entries]) if isinstance(e, dict) and e.get("installPath")),
-                    key=lambda e: e.get("scope") != "user"):
-        if (pathlib.Path(e["installPath"]) / "bin" / NAME).is_file():
-            return pathlib.Path(e["installPath"])
-    return None
-
-
 def locate(env, here=None):
     """tiers の入口のパス（無ければ None）。探す順:
     1. PATH の上の、拡張子の無い台本（Claude Code の会話の中では、依存の tiers の bin/ が PATH に入る。Windows の which は拡張子で
@@ -67,17 +52,14 @@ def locate(env, here=None):
         if p and os.path.isfile(p):
             return p
     root = pathlib.Path(here or __file__).resolve().parent.parent   # このプラグインのルート
-    sibling = root.parent / "tiers" / "bin" / NAME
-    if sibling.is_file():
-        return str(sibling)
-    installed = root.parent.parent / NAME
-    if not installed.is_dir():
+    found = installed.plugin_bin(NAME, root)   # 2 と、3 の控えが指す置き場
+    if found:
+        return found
+    versions = root.parent.parent / NAME
+    if not versions.is_dir():
         return None
-    chosen = _recorded(installed)
-    if chosen is None:
-        found = sorted((d for d in installed.iterdir() if (d / "bin" / NAME).is_file()), key=lambda d: d.stat().st_mtime)
-        chosen = found[-1] if found else None
-    return str(chosen / "bin" / NAME) if chosen else None
+    found = sorted((d for d in versions.iterdir() if (d / "bin" / NAME).is_file()), key=lambda d: d.stat().st_mtime)
+    return str(found[-1] / "bin" / NAME) if found else None
 
 
 def check(launchers, env=None, runner=subprocess.run, here=None):
