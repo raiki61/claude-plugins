@@ -11,7 +11,7 @@
 - ライブラリ: 2 つ以上のプラグインが import か source して使う部品。正本は 1 つで、使うプラグインは写しを持つ。
 - 写して配るツール: ほかのプラグインのコマンドを、import せずにパスで起動して使うために、フォルダごと写した物（今は attention の whose-turn を works-dispatch が写して起動する物だけ）。
 - 正本・写し・印: 正本は直す 1 本。写しは正本とバイトで同じファイルで、本文に印の行 `shared-copy: <正本の path>` を持つ（印の書き方と訳は `scripts/shared-copies.py` の冒頭と[部品の共有とモジュールの境界の標準](module-boundaries.md)の決まり 1）。
-- ソースのルート: そのプラグインの `tach.toml` の `source_roots` に書いたフォルダ。入口のスクリプトが `sys.path` に足して、部品を平らな名前で import する所（attention は `scripts/lib/`、gates は `hooks/`、works-dispatch は `dispatch/`、tiers は `lib/`、rent-or-buy はプラグインのフォルダ）。
+- ソースのルート: そのプラグインの `tach.toml` の `source_roots` に書いたフォルダ。入口のスクリプトが `sys.path` に足して、部品を平らな名前で import する所（attention は `scripts/lib/`、gates は `hooks/`、works-dispatch は `dispatch/`、convergence-loops は `scripts/`、tiers は `lib/`、rent-or-buy はプラグインのフォルダ）。
 
 ## なぜ要るか
 
@@ -20,13 +20,13 @@
 - 正本の置き場が 4 通りに散っていた（ルートの `scripts/`・ルートの `multi-account/`・attention の `scripts/lib/`・works-dispatch の `hooks/`）。ルートの `scripts/claude_auth.py` は、どの担当の受け持ちにも入っていなかった。
 - 写しの置き場と読み方が 3 通りだった（gates は `hooks/` の直下に平らに、attention は `scripts/lib/` に平らに置いて `import claude_auth`、works-dispatch は `dispatch/vendor/` に置いて `from vendor import claude_auth`）。
 - どの名前が公開の口かを書いた物が無く、使う側は中身の名前まで読んでいた（例: multi_account_lib の `ranking` から 14 の名前）。
-- ファイルのロック（flock と msvcrt）は 3 か所、原子的な書き込みは 5 か所以上で、それぞれのプラグインが自分の書き方で持っていた。OS で分かれる処理を 1 か所に置く決まり（[OS をまたいで動かす標準](cross-os.md)の決まり 2）と、標準ライブラリに無い物は 1 か所にまとめる決まり（[機械が読む値の受け渡しの標準](machine-readable-values.md)の決まり 5）から外れていた。
+- ファイルのロック（flock と msvcrt）と原子的な書き込みは、似た役目を各プラグインが別のコードで持つ（重なりの照合は重なりを出していない）。これは先回りして 1 つに寄せず、どれかのプラグインが同じ関数を写す時に切り出す（決まり 1）。[機械が読む値の受け渡しの標準](machine-readable-values.md)の決まり 6（プラグインをまたいで同じ処理を写すときは写しの仕組みに載せる）も、写す時の決まり。
 
 写して配る形そのものは変えない。プラグインは 1 つずつ配られ、入れた後の置き場に自分のフォルダしか無い（Claude Code の文書 [Plugin loading](https://code.claude.com/docs/en/plugins/loading)「Files outside the plugin directory aren't copied」）。公式の symlink の道（[Host and maintain a marketplace](https://code.claude.com/docs/en/plugins/host-marketplace)「Share files within a marketplace with symlinks」）は、Windows の Git が既定で symlink を作らない（[Git for Windows の Symbolic Links](https://gitforwindows.org/symbolic-links)「Git for Windows disables support for symbolic links by default」）ので採らない（設計の文書の「比べた既製品」）。
 
 ## 決まり
 
-1. **ライブラリにするのは、2 つ以上のプラグインが同じ役目を持ち、中身が数行の慣用句を超える物だけ。** OS の違い・失敗の扱い・外の形の読み方のように、各自で書くと割れやすい物が当たる。1 つのプラグインでしか使わない物と、使う側の言葉（部署・会社の形・PR のターンなど）を持つ物はプラグインに留める。標準出力を UTF-8 に替える 3 行のような慣用句は、ライブラリにせず各自で書く（既製の検査 `scripts/sub-encoding.py` が形を見る）。今のライブラリと、留めた物の訳は設計の文書の「棚卸し」。
+1. **ライブラリは先に設計して作らない。小さな関数で書いた物を、2 つ目の使う側が現れた時に `libs/` へ切り出す。** 各プラグインは、役目ごとの小さな関数で書く。同じ関数を別のプラグインも要ると分かった時（写そうとした時か、重なりの照合 `scripts/code-dirt.py` が重なりを出した時）に、その関数を `libs/` へ切り出し、両方が写しを使う。持ち主の言葉（2026-12-08）「基本的に、全部は小さくメソッド事に作っていって、いけばそのうちそれがライブラリになる余地が見えてくるってものでしょ」。今 1 か所でしか使わない物は、ほかのプラグインに似た役目の自前の物が在っても、先回りしてライブラリにしない（似た物の書き換えは振る舞いの差を生み、得は使う側が現れるまで出ない）。既にライブラリが在る役目を新しく要るプラグインは、自分で書かずにその写しを使う。切り出す物は、中身が数行の慣用句を超え、各自で書くと割れやすい物（OS の違い・失敗の扱い・外の形の読み方）に限る。1 つのプラグインでしか使わない物と、使う側の言葉（部署・会社の形・PR のターンなど）を持つ物はプラグインに留める。標準出力を UTF-8 に替える 3 行のような慣用句は、ライブラリにせず各自で書く（既製の検査 `scripts/sub-encoding.py` が形を見る）。今のライブラリと、留めた物の訳は設計の文書の「棚卸し」。
 2. **ライブラリの正本は、リポジトリ直下の `libs/<名前>/` に置く。** どのプラグインの中にも置かない（正本が使う側の 1 つの中に在ると、ほかの使う側がそのプラグインの中身に頼る向きになる）。フォルダには、import か source する物（モジュール 1 本・パッケージ 1 つ・シェルの部品 1 本）と、英語の README（公開の口と使い方。[README の言葉の決まり](../readme-language.md)）と、試験（`tests/`。CI で回す）を置く。受け持ちは仕組み（`.claude/company.toml`）。写して配るツールは、そのコマンドを持つプラグインが正本を持つ（ツールはそのプラグインの成果物で、ほかの使う側はパスで起動するだけ）。
 3. **ライブラリは標準ライブラリだけを使い、ほかのライブラリと使う側を import しない。** 依存の向きは使う側からライブラリへの 1 方向だけにする。パッケージの中のモジュールは相対の import で読み合い、写した先の置き場の名前に縛られない。文法は、そのライブラリを使う側のうち一番古い Python で読める形にする（使う側が要る版は [OS をまたいで動かす標準](cross-os.md)の決まり 1。tiers の `bin/tiers` は 3.8、works-dispatch の `limits.py` は macOS 付属の 3.9 で動く）。
 4. **公開の口は `__all__` に書き、中身の名前は `_` で始める。** モジュール 1 本のライブラリはそのモジュール、パッケージは `__init__.py` か、使う側が import するモジュールごとに `__all__` を持つ。使う側は `__all__` に在る名前だけを使う。Python の文書の決まり（[PEP 8 の Public and Internal Interfaces](https://peps.python.org/pep-0008/#public-and-internal-interfaces)「To better support introspection, modules should explicitly declare the names in their public API using the `__all__` attribute.」「Even with `__all__` set appropriately, internal interfaces (packages, modules, classes, functions, attributes or other names) should still be prefixed with a single leading underscore.」）に合わせた。シェルの部品は、頭のコメントに、source した側が使う変数と関数を書く。
