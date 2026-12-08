@@ -41,7 +41,6 @@ def why_not(said):
     return next((x for x in reversed(lines) if x.startswith("止めた")), None) or ("；".join(told) or None)
 
 
-
 class NewDept:
     """`--ask` の宛先の役の部署が無いときの段（`to_new` から）。`orders._Asking` が継ぐ。"""
 

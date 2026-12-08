@@ -256,7 +256,6 @@ def _read_head_role(raw, key, path, out):
         out[key] = role.current(out, name)
 
 
-
 def _holders(value):
     """役の holders・ask_holders の値を、検査しないなら None、するなら持ち主の側とみなす名前の並び（空でもよい）にする。"""
     if value is True:

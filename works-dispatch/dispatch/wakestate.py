@@ -34,7 +34,7 @@ def warm_note(inbox, place, session, tasks, sent, stopped=False, spent=0):
     """keepalive を送った本数と、止めたかと、送った分の費用の累計を控えに書く。"""
     os.makedirs(wakenames.wake_dir(inbox), exist_ok=True)
     filex.replace(warm_path(inbox, place), json.dumps({"session": session, "tasks": tasks, "sent": sent, "stopped": stopped,
-                                                  "spent": spent}, ensure_ascii=False))
+                                                         "spent": spent}, ensure_ascii=False))
 
 
 def compact_path(inbox, place):
@@ -62,7 +62,7 @@ def compact_note(inbox, place, session, asked=False, deferred=0, judged=False, e
     """compact の判断の控えを書く。"""
     os.makedirs(wakenames.wake_dir(inbox), exist_ok=True)
     filex.replace(compact_path(inbox, place), json.dumps({"session": session, "asked": asked, "deferred": deferred, "ending": ending,
-                                                     "judged": judged, "forced": forced}, ensure_ascii=False))
+                                                            "judged": judged, "forced": forced}, ensure_ascii=False))
 
 
 def compact_forget(inbox, place):
@@ -139,7 +139,7 @@ def waiting_note(inbox, place, session, ask, tasks, at, transcript=None):
         at = before["at"]
     os.makedirs(wakenames.wake_dir(inbox), exist_ok=True)
     filex.replace(path, json.dumps({"session": session, "ask": ask, "tasks": tasks, "at": at, "transcript": transcript, "pos": pos},
-                              ensure_ascii=False))
+                                     ensure_ascii=False))
 
 
 def waiting_kept(inbox, place):

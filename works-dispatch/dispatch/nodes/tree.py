@@ -280,7 +280,7 @@ def talk_gone(attrs, sessions):
     アカウントの一覧にも、その会話が落ちていない形（FALLEN でない状態）で無い。窓口の会話は手前の会話なので、終われば一覧から消える
     （2026-10-31 に guided-resolver の本社で、10-19 の席の会話 a0bb7898 が一覧に無く、受けたままのタスクを持ったまま順番待ちを 4 日止めた）。
     会話の id かアカウントが属性に無いか、そのアカウントの一覧を読めていなければ、分からないので False。待ち受けが起動し直している間
-    （属性 restarting。nodes/wake.py の RESTARTING）は、前の会話を止めて次を起動する途中なので False。"""
+    （属性 restarting。wakenames.py の RESTARTING）は、前の会話を止めて次を起動する途中なので False。"""
     sid = attrs.get("session")
     if not (sid and sessions and attrs.get("account") in sessions) or attrs.get("restarting"):
         return False

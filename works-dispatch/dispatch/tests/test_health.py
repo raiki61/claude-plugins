@@ -237,7 +237,6 @@ class Reused(unittest.TestCase):
         self.assertEqual(claudex_proc.start_times(lambda argv: subprocess.CompletedProcess(argv, 1, "", "")), {})
 
 
-
 class Agents(unittest.TestCase):
     """claude agents --json の形（claudex）。本物の見本で、知っている値だけが出ることと、知らない値を数えることを確かめる。"""
 

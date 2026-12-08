@@ -38,7 +38,7 @@ import deliver_front
 import filex
 import gitx
 from taskcore.ledger import INBOX, LOG, closed_ids, common_of_inbox, inbox_of, open_asks  # noqa: F401  芯へ移した名前を、呼ぶ側のため読み直して出す
-from taskcore.questions import OWNER_KEYS, SEVERITIES, SEVERITY_DEFAULT  # noqa: F401
+from taskcore.questions import OWNER_KEYS  # noqa: F401
 
 DEFAULT_ITEMS = ("結論", "決め手", "未解決の質問", "ブランチ")
 BRANCH_ITEM = "ブランチ"                 # 書かなければ部署のブランチを機械が足す項目
@@ -134,7 +134,6 @@ def park_record(attrs, cwd, why, at, auto=None):
     """保留にしたことをログに残す kind waiting の行（parked が true）。auto は、待ち受けが自分で保留にしたときの訳。"""
     return {"id": attrs["ask"], "kind": "waiting", "at": at, "why": why, "parked": True,
             "from": {"name": attrs.get("name"), "session": attrs.get("session"), "place": cwd}, **({"auto": auto} if auto else {})}
-
 
 
 def unsure_problems(items):

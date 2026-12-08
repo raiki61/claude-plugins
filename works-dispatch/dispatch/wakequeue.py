@@ -21,7 +21,7 @@ def queued(inbox, place):
 
 def _item(path):
     """順番待ちの 1 件のファイルを読む。無ければ None。読めない・JSON の物でなければ、標準エラーに知らせて None（積むのは
-    _replace なので書きかけは無く、読めないのは壊れた物。黙って飛ばすと、そのタスクが順番待ちからも --todo からも消えて見える）。"""
+    filex.replace なので書きかけは無く、読めないのは壊れた物。黙って飛ばすと、そのタスクが順番待ちからも --todo からも消えて見える）。"""
     try:
         with open(path, encoding="utf-8") as f:
             got = json.load(f)

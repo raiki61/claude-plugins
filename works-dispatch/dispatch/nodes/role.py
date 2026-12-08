@@ -249,8 +249,6 @@ def per_ask_name(duty_name, ask_id):
     return f"{duty_name}{DUTY_SEP}{ask_id[-6:]}"
 
 
-
-
 def gh_user(repo_user, shape):
     """部署の会話に渡す gh のアカウントと、注記。dispatch の設定の [[repos]] の gh_user を先に、無ければ会社の形の gh_user。
     利用者の手元の設定を先にするのは、commit された会社の形に書かれたアカウントは、ほかの人のものでありうるため。"""
@@ -277,7 +275,6 @@ def context(role_name, role, company, duty=None, head_office=False, lifecycle=No
 # 頼まれたときだけ立てる受け持ちの部署の会話の始まりに足す文（役の本文がこの字で寿命を見分ける。claude-plugins の会社の形の担当）
 LIFETIME_LINES = {UNTIL_IDLE: "この受け持ちの寿命は until-idle（頼まれたときに立て、手が空いたら畳む）。",
                   PER_ASK: "この受け持ちの寿命は per-ask（タスクごとに部署を立て、完了したら畳む）。"}
-
 
 
 def warnings(role, plugin="works-dispatch"):
