@@ -318,17 +318,21 @@ def deliver_problems(payload):
             for n, found, expected in text_problems(summary if isinstance(summary, str) else "", regions=False)]
 
 
-def main(argv):
-    if argv[:1] == ["--deliver"]:
-        try:
-            payload = json.load(sys.stdin)
-        except ValueError as e:
-            print(f"結果報告の検査の JSON を読めない（{e}）")
-            return 2
-        bad = deliver_problems(payload)
-        if bad:
-            print("\n".join(["要約に IT の定着語でない言い方がある（引くときは「」で囲む）:"] + [f"  {x}" for x in bad]))
-        return 1 if bad else 0
+def _deliver_main():
+    """--deliver: 標準入力の JSON（結果報告の検査の入力）の要約を検査する。"""
+    try:
+        payload = json.load(sys.stdin)
+    except ValueError as e:
+        print(f"結果報告の検査の JSON を読めない（{e}）")
+        return 2
+    bad = deliver_problems(payload)
+    if bad:
+        print("\n".join(["要約に IT の定着語でない言い方がある（引くときは「」で囲む）:"] + [f"  {x}" for x in bad]))
+    return 1 if bad else 0
+
+
+def _parse_args(argv):
+    """(fix, quoted, word, paths)。--main の後に語が無ければ None。"""
     fix, quoted, word, paths = False, False, MAIN, []
     args = iter(argv)
     for x in args:
@@ -339,28 +343,46 @@ def main(argv):
         elif x == "--main":
             word = next(args, None)
             if not word:
-                print("--main の後に、本流と書いた所に入れる語を書く（例: --main main）")
-                return 2
+                return None
         else:
             paths.append(x)
+    return fix, quoted, word, paths
+
+
+def _check_file(p, fix, word, quoted):
+    """ファイル 1 つを検査する（fix なら直してから）。(違反が有ったか, 読めたか)。"""
+    path = pathlib.Path(p)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        # 無いパス・読めないファイルを飛ばして 0 で終わると、打ち損じたパスが「当たり無し」と読める
+        print(f"{p}: 読めない（{e}）", file=sys.stderr)
+        return False, False
+    if fix:
+        fixed = fix_text(text, word, quoted)
+        if fixed != text:
+            path.write_text(fixed, encoding="utf-8")
+        text = fixed
+    found_any = False
+    for n, found, expected in text_problems(text):
+        print(f"{p}:{n}: {describe(found, expected)}")
+        found_any = True
+    return found_any, True
+
+
+def main(argv):
+    if argv[:1] == ["--deliver"]:
+        return _deliver_main()
+    parsed = _parse_args(argv)
+    if parsed is None:
+        print("--main の後に、本流と書いた所に入れる語を書く（例: --main main）")
+        return 2
+    fix, quoted, word, paths = parsed
     bad, unread = 0, 0
     for p in paths:
-        path = pathlib.Path(p)
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as e:
-            # 無いパス・読めないファイルを飛ばして 0 で終わると、打ち損じたパスが「当たり無し」と読める
-            print(f"{p}: 読めない（{e}）", file=sys.stderr)
-            unread += 1
-            continue
-        if fix:
-            fixed = fix_text(text, word, quoted)
-            if fixed != text:
-                path.write_text(fixed, encoding="utf-8")
-            text = fixed
-        for n, found, expected in text_problems(text):
-            print(f"{p}:{n}: {describe(found, expected)}")
-            bad = 1
+        found, read = _check_file(p, fix, word, quoted)
+        bad = 1 if found else bad
+        unread += 0 if read else 1
     return 2 if unread else bad
 
 

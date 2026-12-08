@@ -230,6 +230,18 @@ def _opt_str(body, key):
     return body.get(key) is None or (isinstance(body.get(key), str) and body[key].strip() != "")
 
 
+def _note_bad_request(tid, body):
+    """足しの入力の形が違うときの 400 の答え。形が合えば None。"""
+    if not ID_RE.match(tid or ""):
+        return 400, {"reason": "bad_request", "said": "タスク番号の形が違う"}
+    if not _text(body.get("text")):
+        return 400, {"reason": "bad_request", "said": "text（字）が要る"}
+    nid = body.get("id")
+    if nid is not None and not ID_RE.match(str(nid)):
+        return 400, {"reason": "bad_request", "said": "id は YYYYMMDD-HHMMSS-<16 進の 6 字> の形"}
+    return None
+
+
 class Core:
     """受け口の層の本体。ask(req, check) は値を返す入口（check が真なら検査だけ）で、{"rc", "said", "id"〔届いた先のタスク番号〕,
     "status"} を返す。note(req)・settle(req) は {"rc", "said", ...}。inbox_for(タスク番号) は (受けた会社の受信箱, 頼んだ会社の受信箱)
@@ -321,21 +333,29 @@ class Core:
 
     def add_note(self, tid, body, who, via="api"):
         """POST /api/v1/tasks/<番号>/notes。"""
-        if not ID_RE.match(tid or ""):
-            return 400, {"reason": "bad_request", "said": "タスク番号の形が違う"}
-        if not _text(body.get("text")):
-            return 400, {"reason": "bad_request", "said": "text（字）が要る"}
+        refused = _note_bad_request(tid, body)
+        if refused:
+            return refused
         nid = body.get("id")
-        if nid is not None and not ID_RE.match(str(nid)):
-            return 400, {"reason": "bad_request", "said": "id は YYYYMMDD-HHMMSS-<16 進の 6 字> の形"}
+        tid, refused = self._note_home(tid)
+        if refused:
+            return refused
+        if nid is None:
+            return self._note_now(tid, body["text"], who, via, deliver.new_id(self.now()))
+        return self._note_once(tid, body, who, via, nid)
+
+    def _note_home(self, tid):
+        """足し先のタスク番号と、足せない答え（起動の途中の 503。足せるなら None）の組。同じ中身の動いているタスクへ寄せた物は、寄せた先に足す。"""
         target = self.res.live(tid)
         if target and target.get("kind", "ask") == "ask":
             if target.get("state") == STARTING:
-                return 503, {"reason": "starting", "retry_after": RETRY_AFTER, "said": "タスクを起動している途中。少し置いて同じ番号で送り直す"}
+                return tid, (503, {"reason": "starting", "retry_after": RETRY_AFTER, "said": "タスクを起動している途中。少し置いて同じ番号で送り直す"})
             if target.get("held"):
                 tid = target["held"]   # 同じ中身の動いているタスクへ寄せた: 寄せた先に足す（GET と同じ読み方）
-        if nid is None:
-            return self._note_now(tid, body["text"], who, via, deliver.new_id(self.now()))
+        return tid, None
+
+    def _note_once(self, tid, body, who, via, nid):
+        """番号 nid を指した足しを、同じ番号の送り直しなら 1 回だけ足すように回す。"""
         dig = _digest({"task": tid, "text": body["text"]}, who)
         with filex.lock(self.res.path(nid)[:-len(".json")] + filex.LOCK_SUFFIX):
             rec = self.res.read(nid)

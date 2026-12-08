@@ -32,12 +32,19 @@ def config_dirs(snapshot, env=os.environ):
     return list(dict.fromkeys(os.path.expanduser(d) for d in dirs))
 
 
-def install_paths(config_dir):
-    """その設定のフォルダに works-dispatch の入った場所の並び（user の scope が先）。読めなければ空。"""
+def installed_plugins(config_dir):
+    """その設定のフォルダの入れた物の控え（installed_plugins.json）の plugins。読めなければ None。"""
     try:
         with open(os.path.join(config_dir, "plugins", "installed_plugins.json"), encoding="utf-8") as f:
-            plugins = json.load(f).get("plugins") or {}
+            return json.load(f).get("plugins") or {}
     except (OSError, ValueError, AttributeError):
+        return None
+
+
+def install_paths(config_dir):
+    """その設定のフォルダに works-dispatch の入った場所の並び（user の scope が先）。読めなければ空。"""
+    plugins = installed_plugins(config_dir)
+    if plugins is None:
         return []
     entries = []
     for name, got in plugins.items():
@@ -49,10 +56,8 @@ def install_paths(config_dir):
 def gone_installs(config_dir):
     """その設定のフォルダの入れた物の控えのうち、置き場（installPath）が無い項目の (プラグイン, 範囲, 置き場) の並び（どのプラグインも見る）。
     project の範囲の項目は、そのプロジェクトで開き直すまで控えに残り、どの項目が効くかが分からなくなる。"""
-    try:
-        with open(os.path.join(config_dir, "plugins", "installed_plugins.json"), encoding="utf-8") as f:
-            plugins = json.load(f).get("plugins") or {}
-    except (OSError, ValueError, AttributeError):
+    plugins = installed_plugins(config_dir)
+    if plugins is None:
         return []
     out = []
     for name, got in plugins.items() if isinstance(plugins, dict) else ():

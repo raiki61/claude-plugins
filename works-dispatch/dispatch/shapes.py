@@ -236,25 +236,44 @@ def _clone_of(cfg, name, ports):
     return config.repo_at(cfg, root, ports.origin) if root else None
 
 
-def _check(cfg, ports, task=None, lead=None):
-    """--check。task は部署の回の前提だけを確かめるか（省けば、設定に [[repos]] が無いとき）。lead は注記の先頭に置く 1 行。"""
-    if task is None:
-        task = not cfg.repos
-    # 先に要るツールの段（tiers）を点検する。足りなければ、その案内を出して止まる（設計 4.11）。部品が無ければ注記にして、今までの確かめを続ける
+def _tier_step(cfg, ports, task):
+    """先に要るツールの段（tiers）を点検する。(部署の回に要らない物の注記の並び, 止める終わりの値)。足りなければ案内を出して 2 を返す（設計 4.11）。
+    部品が無ければ注記にして、今までの確かめを続ける。"""
     tier_notes = []
     try:
         tiers = ports.tiers(list(dict.fromkeys(a.command for a in cfg.accounts)))
     except tierx.TierError as e:
         # 段の点検を回せないまま「足りない物は無い」と言わない（herdr が動いていなくても通ってしまう）
         print(f"足りない物（要るツールの段の点検を回せない）:\n- {e}")
-        return 2
+        return tier_notes, 2
     if tiers is not None and task:
         tiers, no_gh = tierx.without_gh(tiers)
         tier_notes += [f"{line}（部署の回には要らない。PR を開く回と、gh を使う役の部署に要る）" for line in no_gh]
     if tiers is not None and not tiers.get("ok"):
         print("足りない物（要るツールの段の点検。手で入れてから --check を打ち直す）:")
         print("\n".join(tierx.report(tiers)))
-        return 2
+        return tier_notes, 2
+    return tier_notes, 0
+
+
+def _session_problems(cfg, ports):
+    """アカウントごとに開いている会話を読めるかを確かめ、読めない物の文の並びを返す。"""
+    out = []
+    for acc in cfg.accounts:
+        try:
+            ports.list_sessions(acc.config_dir)
+        except chat.Error as e:
+            out.append(f"アカウント {acc.name}: {e}（開いている会話を読む {chat.LIST_COMMAND} が通らない。{chat.NAME} を新しくする）")
+    return out
+
+
+def _check(cfg, ports, task=None, lead=None):
+    """--check。task は部署の回の前提だけを確かめるか（省けば、設定に [[repos]] が無いとき）。lead は注記の先頭に置く 1 行。"""
+    if task is None:
+        task = not cfg.repos
+    tier_notes, code = _tier_step(cfg, ports, task)
+    if code:
+        return code
     problems, notes = ports.preflight(cfg, task=task)
     # origin/HEAD が無い元の clone は、会社の形を作業ツリーから読む（止めずに直し方を出す）
     heads = [n for n in dict.fromkeys(tree.head_note(r.source, ports.git) for r in cfg.repos if r.source) if n]
@@ -267,11 +286,7 @@ def _check(cfg, ports, task=None, lead=None):
     elif not cfg.repos:
         notes.insert(0, "設定に [[repos]] が無いので、部署の回（--task・--ask・--land）の前提だけを確かめた"
                         "（PR を開く回も使うなら python3 dispatch.py --init --repo OWNER/NAME --source <代表の clone> で下書きを作る）")
-    for acc in cfg.accounts:
-        try:
-            ports.list_sessions(acc.config_dir)
-        except chat.Error as e:
-            problems.append(f"アカウント {acc.name}: {e}（開いている会話を読む {chat.LIST_COMMAND} が通らない。{chat.NAME} を新しくする）")
+    problems += _session_problems(cfg, ports)
     shown = _overview(cfg.accounts, ports)
     if shown:
         notes += accounts.overview_lines(shown)

@@ -127,16 +127,9 @@ def bundle(run, head, base):
     """束の道（束の設計 4〜8）。列の先頭を取ったこの --land が束ね役になり、後ろに待つ札の部署のブランチを一時の場所に重ねて、1 回の
     ゲートで入れる。束にしない・ほどいたなら (None, head)（呼ぶ側が束の数 1 の道を head で回す）、止まるか入れたなら (終わりの値, head)。"""
     queue = run.hold.queue
-    if landqueue.suspects(queue).get(run.branch) == head:
-        print("束にしない（このブランチには疑いの印が有る。前の束が赤だった）")
-        return None, head
-    riders, closed, why = batch.select(_look(run, base), run.rules["batch"])
+    riders = _first_riders(run, head, base)
     if not riders:
-        if closed is not None:
-            print(f"束にしない（次の札 {closed['name']}: {why}）")
         return None, head
-    if closed is not None:
-        print(f"束: 札 {closed['name']} で閉じた（{why}）")
     marked, got = set(), None
     try:
         while True:
@@ -163,6 +156,17 @@ def bundle(run, head, base):
     candidate, ref, kept = got
     print(f"束で入れた: {run.name}・{'・'.join(f['name'] for f in kept)}（乗った部署は、それぞれの --land か作業場の追いつきで受け取る）")
     return landafter.finish(run, candidate, ref, kept), head
+
+
+def _first_riders(run, head, base):
+    """束の最初の顔ぶれ。束にしないなら理由を出して空を返す。"""
+    if landqueue.suspects(run.hold.queue).get(run.branch) == head:
+        print("束にしない（このブランチには疑いの印が有る。前の束が赤だった）")
+        return []
+    riders, closed, why = batch.select(_look(run, base), run.rules["batch"])
+    if closed is not None:
+        print(f"束にしない（次の札 {closed['name']}: {why}）" if not riders else f"束: 札 {closed['name']} で閉じた（{why}）")
+    return riders
 
 
 def _batch_moved(run, head, base, riders):

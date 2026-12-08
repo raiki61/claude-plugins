@@ -25,6 +25,33 @@ def _number(key, v):
     return v
 
 
+def _check_types(out):
+    """数・整数・真偽の鍵の型と下限を確かめる（違えば InputError）。"""
+    for k in _NUMBERS:
+        # null を受けるのは hazard だけ（無い、の意味）。ほかの数の null は黙って直さず止める
+        if k in out and not (k == "hazard" and out[k] is None):
+            out[k] = _number(k, out[k])
+    for k in _INTS:
+        if k in out and (isinstance(out[k], bool) or not isinstance(out[k], int) or out[k] < 0):
+            raise InputError("%s must be an integer of 0 or more: %r" % (k, out[k]))
+    for k in _BOOLS:
+        if k in out and not isinstance(out[k], bool):
+            raise InputError("%s must be true or false: %r" % (k, out[k]))
+
+
+def _check_ranges(out):
+    """miss・hazard の上限と、answer・policy の形を確かめる（違えば InputError）。"""
+    if out.get("miss", 0) > 1:
+        raise InputError("miss must be a share from 0 to 1: %r" % out["miss"])
+    if out.get("hazard") is not None and out["hazard"] > 1:
+        raise InputError("hazard must be a probability from 0 to 1: %r" % out["hazard"])
+    if out.get("answer") is not None and _reply(out["answer"]) is None:
+        # コマンドで渡された answer の形の違いは黙って買いにせず止める（関数の返事の形の違いだけは買いにする）
+        raise InputError("answer must be {\"go\": true, \"prep\": {...}} or {\"go\": false, \"why\": \"...\"}: %r" % (out["answer"],))
+    if not isinstance(out.get("policy", "fixed"), str):
+        raise InputError("policy must be a string: %r" % (out["policy"],))
+
+
 def parse(raw: dict) -> Inputs:
     """表を Inputs に直す。知らない鍵・足りない鍵・型や範囲の違いは InputError。"""
     if not isinstance(raw, dict):
@@ -37,25 +64,8 @@ def parse(raw: dict) -> Inputs:
     if missing:
         raise InputError("missing keys: %s" % ", ".join(missing))
     out = dict(raw)
-    for k in _NUMBERS:
-        # null を受けるのは hazard だけ（無い、の意味）。ほかの数の null は黙って直さず止める
-        if k in out and not (k == "hazard" and out[k] is None):
-            out[k] = _number(k, out[k])
-    for k in _INTS:
-        if k in out and (isinstance(out[k], bool) or not isinstance(out[k], int) or out[k] < 0):
-            raise InputError("%s must be an integer of 0 or more: %r" % (k, out[k]))
-    for k in _BOOLS:
-        if k in out and not isinstance(out[k], bool):
-            raise InputError("%s must be true or false: %r" % (k, out[k]))
-    if out.get("miss", 0) > 1:
-        raise InputError("miss must be a share from 0 to 1: %r" % out["miss"])
-    if out.get("hazard") is not None and out["hazard"] > 1:
-        raise InputError("hazard must be a probability from 0 to 1: %r" % out["hazard"])
-    if out.get("answer") is not None and _reply(out["answer"]) is None:
-        # コマンドで渡された answer の形の違いは黙って買いにせず止める（関数の返事の形の違いだけは買いにする）
-        raise InputError("answer must be {\"go\": true, \"prep\": {...}} or {\"go\": false, \"why\": \"...\"}: %r" % (out["answer"],))
-    if not isinstance(out.get("policy", "fixed"), str):
-        raise InputError("policy must be a string: %r" % (out["policy"],))
+    _check_types(out)
+    _check_ranges(out)
     return Inputs(**out)
 
 

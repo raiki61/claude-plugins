@@ -236,8 +236,8 @@ def _stale(fetched, snap_fetched, now: Optional[float]) -> bool:
         return True
 
 
-def lookup(model: str, override: Optional[dict] = None, env=os.environ, now: Optional[float] = None) -> Price:
-    """モデル名から単価を引く。知らないモデルは PricesError（unknown_model、コード 3）。"""
+def _layers(override, env, now):
+    """単価の層の並び（snapshot・latest・RENT_OR_BUY_PRICES・引数の上書き）と、latest を古くて外したときの印（外さなければ None）。"""
     snap, snap_origin = _layer(HERE / "snapshot.json", "bundled snapshot", tolerate=False)
     layers = [("snapshot", snap, snap_origin)]
     refresh_latest(env, now)
@@ -256,6 +256,12 @@ def lookup(model: str, override: Optional[dict] = None, env=os.environ, now: Opt
         layers.append(("override", data, {"file": path}))
     if override:
         layers.append(("override", _override(override, "prices"), {"arg": True}))
+    return layers, skipped
+
+
+def lookup(model: str, override: Optional[dict] = None, env=os.environ, now: Optional[float] = None) -> Price:
+    """モデル名から単価を引く。知らないモデルは PricesError（unknown_model、コード 3）。"""
+    layers, skipped = _layers(override, env, now)
 
     try:
         aliases = names.parse_aliases(env.get("RENT_OR_BUY_MODEL_ALIASES"))

@@ -299,18 +299,23 @@ def _play(rows, tasks):
     return received
 
 
+def _step_ask(t, r, at, i, asked, received):
+    """ask の行 r（to が字でない物）を、開いているタスク t に当てる。"""
+    # failed は、そのタスク番号の最初の ask の行でだけ当てる。2 つ目からの failed は、順番待ちのタスクを --take で
+    # 頼み直して断られた行で、タスクは順番待ちに戻っている（open_asks も前の行で開いたと見る。設計 docs/specs/2026-12-06-task-core-design.md の 5）
+    first = i not in asked
+    asked.add(i)
+    if r.get("status") != "failed" or first:
+        t["state"] = {"sent": "working", "queued": "queued", "failed": "failed"}.get(r.get("status"), t["state"])
+    to = r.get("to") or {}
+    if r.get("status") == "sent" and to.get("path"):
+        received.append((at, to["path"], to.get("name"), i))
+
+
 def _step(t, r, kind, at, i, asked, received):
     """開いているタスク t に行 r を 1 つ当てる。asked は ask の行を見たタスク番号の集まり、received は受けた場所の並び（どちらも足していく）。"""
     if kind == "ask" and not isinstance(r.get("to"), str):
-        # failed は、そのタスク番号の最初の ask の行でだけ当てる。2 つ目からの failed は、順番待ちのタスクを --take で
-        # 頼み直して断られた行で、タスクは順番待ちに戻っている（open_asks も前の行で開いたと見る。設計 docs/specs/2026-12-06-task-core-design.md の 5）
-        first = i not in asked
-        asked.add(i)
-        if r.get("status") != "failed" or first:
-            t["state"] = {"sent": "working", "queued": "queued", "failed": "failed"}.get(r.get("status"), t["state"])
-        to = r.get("to") or {}
-        if r.get("status") == "sent" and to.get("path"):
-            received.append((at, to["path"], to.get("name"), i))
+        _step_ask(t, r, at, i, asked, received)
     elif kind == "handed":
         t["state"] = "working"
         if r.get("place"):

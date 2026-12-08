@@ -28,6 +28,39 @@ def talk_window(cwd, h=term, pids=(), jobs=()):
 NOT_CLEARED_BACKGROUND = "裏の処理が残っている"   # clear_now が空にしない訳のうち、checker が前の会話のまま次を渡す物
 
 
+def _refuse(why, reason):
+    """空にしなかった訳 reason を why に足し（why が None なら足さず）、False を返す。"""
+    if why is not None:
+        why.append(reason)
+    return False
+
+
+def _session_changed(got):
+    """/clear の後の会話の始まりで張った待ち受けが、新しい会話の id で印を書いたか。"""
+    held = wakemark.read_mark(got["inbox"], got["place"]) or {}
+    return bool(held.get("session")) and held.get("session") != got["session"]
+
+
+def _clear_pane(got, payload, attrs, h, me):
+    """/clear を打つ窓の確かめ。打てるなら (窓, 打ちかけの /clear が残っているか, None)、打てないなら (None, False, 訳)。"""
+    try:
+        jobs = (attrs.get("job"), got.get("job"), chat.attach_id(None, payload.get("session_id")))
+        pane = talk_window(got["cwd"], h, [me()], jobs)
+        if pane is None:
+            return None, False, "この会話の居る窓を 1 つに確かめられない（部署の窓で attach を開けば続く）"
+        if (h.agent(pane) or {}).get("agent_status") not in IDLE:
+            return None, False, "会話がまだ動いている"   # ほかの止まる前のフックがターンを続けさせたなど
+        box = chat.typed(h.read(pane, 40, ansi=True))
+        if box is None:
+            return None, False, "窓の入力フィールドが見えない"
+        left = bool(box) and wakenames.own_clear(box, attrs, got["session"])   # 前に打って送られずに残った /clear は送り直す
+        if box and not left:
+            return None, False, f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」。薄字の候補は数えない）"
+    except h.Error as e:
+        return None, False, f"{term.NAME} を読めない（{e}）"
+    return pane, left, None
+
+
 def clear_now(got, payload, attrs, h=term, pause=lambda: time.sleep(1), marks=None, me=lambda: chat_proc.host()[0], why=None):
     """止まった会話を、自分の窓に /clear を打って空にする。空になった（空にした後の会話の始まりの待ち受けが印を書いた）のを見たら
     True（属性に marks を書く。省けば、結果報告し終えた fresh の部署の company.cleared）。裏の処理が残る・会話がまだ動いている・窓の
@@ -36,39 +69,19 @@ def clear_now(got, payload, attrs, h=term, pause=lambda: time.sleep(1), marks=No
     残った /clear（wakenames.own_clear。打つ直前に属性 company.clear-typed を書く）なら、打ちかけと見ずに Enter で送り直す。見られないまま True を返すと、この待ち受けは
     終わるのに次の待ち受けが張られず、順番待ちを渡す者が居なくなる（2026-10-17 に my_notes のノートの手入れで、別の窓に /clear を
     打った後に約 70 分止まった）。why に並びを渡せば、空にしなかった訳を 1 つ足す。"""
-    def no(reason):
-        if why is not None:
-            why.append(reason)
-        return False
     if payload.get("background_tasks"):
-        return no(NOT_CLEARED_BACKGROUND)
-    try:
-        jobs = (attrs.get("job"), got.get("job"), chat.attach_id(None, payload.get("session_id")))
-        pane = talk_window(got["cwd"], h, [me()], jobs)
-        if pane is None:
-            return no("この会話の居る窓を 1 つに確かめられない（部署の窓で attach を開けば続く）")
-        if (h.agent(pane) or {}).get("agent_status") not in IDLE:
-            return no("会話がまだ動いている")   # ほかの止まる前のフックがターンを続けさせたなど
-        box = chat.typed(h.read(pane, 40, ansi=True))
-        if box is None:
-            return no("窓の入力フィールドが見えない")
-        left = bool(box) and wakenames.own_clear(box, attrs, got["session"])   # 前に打って送られずに残った /clear は送り直す
-        if box and not left:
-            return no(f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」。薄字の候補は数えない）")
-    except h.Error as e:
-        return no(f"{term.NAME} を読めない（{e}）")
-
-    def cleared():   # /clear の後の会話の始まりで張った待ち受けが、新しい会話の id で印を書く
-        held = wakemark.read_mark(got["inbox"], got["place"]) or {}
-        return bool(held.get("session")) and held.get("session") != got["session"]
+        return _refuse(why, NOT_CLEARED_BACKGROUND)
+    pane, left, reason = _clear_pane(got, payload, attrs, h, me)
+    if reason:
+        return _refuse(why, reason)
     if not left:
         # 打った /clear が送られずに残ったとき（打った直後に会話がまた動き出したなど）、次の試しと --move・--nudge が人の字と見分ける
         provision.mark(got["cwd"], got["root"], {wakenames.CLEAR_TYPED: got["session"]}, gitx)
-    status, detail = keys.clear_talk(pane, h, pause, cleared, left)
+    status, detail = keys.clear_talk(pane, h, pause, lambda: _session_changed(got), left)
     if status == "failed":
-        return no(f"{chat.CLEAR} を打てない（{detail}）")
+        return _refuse(why, f"{chat.CLEAR} を打てない（{detail}）")
     if status != "cleared":
-        return no(f"{chat.CLEAR} を打ったが、会話が空になったのを見られない")   # この待ち受けが続く（次の待ち受けが張られたかが分からない）
+        return _refuse(why, f"{chat.CLEAR} を打ったが、会話が空になったのを見られない")   # この待ち受けが続く（次の待ち受けが張られたかが分からない）
     provision.mark(got["cwd"], got["root"], {**(marks or {"cleared": attrs["ask"]}), wakenames.CLEAR_TYPED: None}, gitx)
     return True
 
@@ -90,6 +103,41 @@ def still_since(path):
     return lambda: not wakestate.turned(path, start)[0]
 
 
+def _idle_or_why(pane, h, pause):
+    """Stop の直後は herdr の会話の状態がまだ動いているのままのことがあるので、手が空くのを IDLE_LOOKS 回まで見直す。空かなければ訳。"""
+    for n in range(IDLE_LOOKS):
+        if (h.agent(pane) or {}).get("agent_status") in IDLE:
+            return None
+        if n == IDLE_LOOKS - 1:
+            return "会話がまだ動いている"
+        pause()
+    return None
+
+
+def _compact_pane(got, payload, attrs, h, pause, me, busy, still):
+    """/compact を打つ窓の確かめ。打てるなら (窓, None)、打てないなら (None, 訳)。"""
+    try:
+        jobs = (attrs.get("job"), got.get("job"), chat.attach_id(None, payload.get("session_id")))
+        pane = talk_window(got["cwd"], h, [me()], jobs)
+        if pane is None:
+            return None, "この会話の居る窓を 1 つに確かめられない"
+        if busy:
+            pause()   # Stop の直後は、窓に入力フィールドがまだ戻っていないことがある
+            if not still():
+                return None, MOVED
+        reason = None if busy else _idle_or_why(pane, h, pause)
+        if reason:
+            return None, reason
+        box = chat.typed(h.read(pane, 40, ansi=True))
+        if box is None:
+            return None, "窓の入力フィールドが見えない"
+        if box:
+            return None, f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」）"
+    except h.Error as e:
+        return None, f"{term.NAME} を読めない（{e}）"
+    return pane, None
+
+
 def compact_now(got, payload, attrs, h=term, pause=lambda: time.sleep(5), me=lambda: chat_proc.host()[0], looks=None, still=None):
     """止まった会話の窓に /compact <焦点> を打ち、完了した（compact の後の会話の始まりの待ち受けが印 company.compact を外した）のを見たら
     None。打たなかった・完了したのを見られなかった訳を返す（印は外さない）。窓の確かめは clear_now と同じ（自分の会話の居る窓・手が空いて
@@ -101,28 +149,9 @@ def compact_now(got, payload, attrs, h=term, pause=lambda: time.sleep(5), me=lam
     busy = payload.get("background_tasks")
     if busy and still is None:
         return NOT_CLEARED_BACKGROUND
-    try:
-        jobs = (attrs.get("job"), got.get("job"), chat.attach_id(None, payload.get("session_id")))
-        pane = talk_window(got["cwd"], h, [me()], jobs)
-        if pane is None:
-            return "この会話の居る窓を 1 つに確かめられない"
-        if busy:
-            pause()   # Stop の直後は、窓に入力フィールドがまだ戻っていないことがある
-            if not still():
-                return MOVED
-        for n in range(0 if busy else IDLE_LOOKS):   # Stop の直後は、herdr の会話の状態がまだ動いているのままのことがある
-            if (h.agent(pane) or {}).get("agent_status") in IDLE:
-                break
-            if n == IDLE_LOOKS - 1:
-                return "会話がまだ動いている"
-            pause()
-        box = chat.typed(h.read(pane, 40, ansi=True))
-        if box is None:
-            return "窓の入力フィールドが見えない"
-        if box:
-            return f"窓の入力フィールドに打ちかけの字が在る（「{box[:20]}」）"
-    except h.Error as e:
-        return f"{term.NAME} を読めない（{e}）"
+    pane, reason = _compact_pane(got, payload, attrs, h, pause, me, busy, still)
+    if reason:
+        return reason
     focus = attrs.get(wakenames.COMPACT_FOCUS)
     why = keys.compact_talk(pane, h, pause, lambda: not gitx.worktree_attrs(got["cwd"]).get(wakenames.COMPACT),
                             f"{chat.COMPACT} {focus}" if focus else chat.COMPACT, COMPACT_LOOKS if looks is None else looks)

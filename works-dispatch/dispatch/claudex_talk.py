@@ -240,6 +240,15 @@ HOOK_SAID_WITHIN = 400   # 印は文の頭から 400 字の内に在る（包み
 _COMMAND_NAME = re.compile(r"<command-name>([^<]*)</command-name>")
 
 
+def project_places(home, folder):
+    """そのアカウントの設定のフォルダの projects の下の、プロジェクトごとのフォルダのパスの並び。会話の記録が無ければ空。"""
+    root = os.path.join(home, folder[2:], "projects")
+    try:
+        return [e.path for e in os.scandir(root) if e.is_dir()]
+    except OSError:   # このアカウントに会話の記録が無い
+        return []
+
+
 def talk_of(session, home=None):
     """会話の id（session）の記録（アカウントごとの設定のフォルダ〔config_dirs〕の projects/<フォルダ>/<会話の id>.jsonl）のパス。
     同じ id の記録が複数のアカウントに在れば（部署が別のアカウントへ移ると写る）一番大きい物。無ければ None。フックの入力を持たない
@@ -253,12 +262,7 @@ def talk_of(session, home=None):
     except OSError:
         return None
     for folder in folders:
-        root = os.path.join(home, folder[2:], "projects")
-        try:
-            places = [e.path for e in os.scandir(root) if e.is_dir()]
-        except OSError:   # このアカウントに会話の記録が無い
-            continue
-        for place in places:
+        for place in project_places(home, folder):
             path = os.path.join(place, session + ".jsonl")
             try:
                 size = os.path.getsize(path)
@@ -276,12 +280,7 @@ def talk_files(home=None, since=None):
     home = home or os.path.expanduser("~")
     found = {}
     for folder in config_dirs(home):
-        root = os.path.join(home, folder[2:], "projects")
-        try:
-            places = [e.path for e in os.scandir(root) if e.is_dir()]
-        except OSError:   # このアカウントに会話の記録が無い
-            continue
-        for place in places:
+        for place in project_places(home, folder):
             try:
                 entries = [e for e in os.scandir(place) if e.name.endswith(".jsonl") and e.is_file()]
             except OSError:   # 読む間に消えたフォルダは飛ばす

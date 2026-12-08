@@ -6,13 +6,15 @@ from taskcore import ledger, states
 from taskcore.ledger import OLD_STATE_WORDS, STATES
 
 
-def forwarded_open(view, i):
-    """回した先（forwarded の線）だけをたどって、i から続くタスクのうち、自分がまだ終わっていない物の番号の並び（i 自身が終わって
-    いなければ [i]）。足し（--note）を、回して閉じたタスクから今動いている先へ回すのに使う。"""
-    tasks = view["tasks"]
-    if i not in tasks:
-        return []
-    out, stack, seen = [], [i], set()
+def _forwarded_kids(tasks, t):
+    """t の子のうち、回した先（forwarded の線）の番号の並び（逆順。stack に積んで元の順に取り出す）。"""
+    return [c for c in reversed(t["children"]) if tasks[c]["parent_by"] == "forwarded"]
+
+
+def _walk_open(tasks, stack, ahead, collect=None):
+    """stack の番号から ahead(t) の先へたどり、自分がまだ終わっていないタスクの番号の並びを返す（開いた物の先へは進まない）。
+    終わった物ごとに collect(t, out) を呼ぶ（out に足せる）。"""
+    out, seen = [], set()
     while stack:
         j = stack.pop()
         if j in seen:
@@ -22,8 +24,22 @@ def forwarded_open(view, i):
         if states.is_open(t["state"]):
             out.append(j)
             continue
-        stack += [c for c in reversed(t["children"]) if tasks[c]["parent_by"] == "forwarded"]
+        if collect:
+            collect(t, out)
+        stack += ahead(t)
     return out
+
+
+def forwarded_open(view, i):
+    """回した先（forwarded の線）だけをたどって、i から続くタスクのうち、自分がまだ終わっていない物の番号の並び（i 自身が終わって
+    いなければ [i]）。足し（--note）を、回して閉じたタスクから今動いている先へ回すのに使う。"""
+    tasks = view["tasks"]
+    if i not in tasks:
+        return []
+
+    def ahead(t):
+        return _forwarded_kids(tasks, t)
+    return _walk_open(tasks, [i], ahead)
 
 
 def awaited(view, i):
@@ -32,19 +48,13 @@ def awaited(view, i):
     タスクの途中で出した別の仕事で、i の答えを待つ物ではない（開いているか〔open〕は子もたどるので、持ち主への中継のようにタスクを受けたまま
     別のタスクを出し続ける部署の先では、いつまでも閉じない。2026-10-19 の my_notes のタスク 22e6bf）。"""
     tasks = view["tasks"]
-    out, stack, seen = [], [i] if i in tasks else [], set()
-    while stack:
-        j = stack.pop()
-        if j in seen:
-            continue
-        seen.add(j)
-        t = tasks[j]
-        if states.is_open(t["state"]):
-            out.append(j)
-            continue
+
+    def open_reminders(t, out):
         out += [r for r in t["reminders"] if not view["reminders"][r]["closed"] and r not in out]
-        stack += [c for c in reversed(t["children"]) if tasks[c]["parent_by"] == "forwarded"] + list(reversed(t["follows"]))
-    return out
+
+    def ahead(t):
+        return _forwarded_kids(tasks, t) + list(reversed(t["follows"]))
+    return _walk_open(tasks, [i] if i in tasks else [], ahead, open_reminders)
 
 
 def select(view, top=None, everything=False):
@@ -203,27 +213,37 @@ reveal();
 """
 
 
+def _title(t):
+    """タスクの題（無ければ「（題なし）」）を HTML に escape した字。"""
+    return html.escape(t["title"] or "（題なし）")
+
+
+def _extra(n, tasks):
+    """木の 1 つのタスク n の下に足す行（回答待ちの訳・続きのタスク・続きのリマインダー）の HTML。"""
+    t = n["task"]
+    extra = ""
+    if t["state"] == "waiting" and t.get("why"):
+        extra += f'<div class="why">回答待ちの訳: {html.escape(t["why"])}</div>'
+    for f in n["follows"]:
+        extra += f'<div class="follow">→ 続き: <a href="#t-{f}">{_title(tasks[f])}</a></div>'
+    for r in n["reminders"]:
+        extra += (f'<div class="follow">→ 続き（リマインダー{"、閉じた" if r["closed"] else ""}）: {html.escape(r["text"][:60])}'
+                  f' ・ {r["id"][-6:]}</div>')
+    return extra
+
+
 def page(forest, view, made, when=None, everything=False, counted=None, flat=False):
     """タスクの木の 1 枚の HTML。forest は select(view, everything=True) の物を渡し、完了したブランチは class closed で畳む（everything でなければ
     始めは隠す）。made は作った時刻の字。when(時刻) は日時の字を返す。counted は tally の物で、渡せばページの頭に数えの 1 行を出す。
     flat は絞り込みの見せ方（flat の forest）で、完了の印を下のタスクでなく自分の状態で付け、数えの行が絞る前の範囲の物と添える。"""
     tasks = view["tasks"]
-    def title(t):
-        return html.escape(t["title"] or "（題なし）")
     def row(t):
         stamp = f"{when(t['updated'])} ・ " if when else ""
         return (f'<span class="mark" title="{html.escape(t["label"])}">{MARKS[t["state"]]}</span>'
-                f'<span class="title">{title(t)}</span><span class="meta">{t["label"]} ・ {stamp}{t["id"][-6:]}</span>')
+                f'<span class="title">{_title(t)}</span><span class="meta">{t["label"]} ・ {stamp}{t["id"][-6:]}</span>')
     def item(n):
         t = n["task"]
-        extra = ""
-        if t["state"] == "waiting" and t.get("why"):
-            extra += f'<div class="why">回答待ちの訳: {html.escape(t["why"])}</div>'
-        for f in n["follows"]:
-            extra += f'<div class="follow">→ 続き: <a href="#t-{f}">{title(tasks[f])}</a></div>'
-        for r in n["reminders"]:
-            extra += (f'<div class="follow">→ 続き（リマインダー{"、閉じた" if r["closed"] else ""}）: {html.escape(r["text"][:60])}'
-                      f' ・ {r["id"][-6:]}</div>')
+        extra = _extra(n, tasks)
         live = states.is_open(t["state"]) if flat else t["open"]
         cls = f'task s-{t["state"]} {"open" if live else "closed"}'
         if n["kids"]:

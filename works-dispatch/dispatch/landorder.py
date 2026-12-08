@@ -59,36 +59,51 @@ def rows(queue, source, main, g, now=None, limit=1):
     seen = {}
     for n in names:
         w = landqueue.who(queue, n)
-        files = "no-branch"
-        if w and w[1]:
-            try:
-                files = set(g.forked_paths(source, f"origin/{main}", w[1]))
-            except gitx.GitError:
-                files = None
-        seen[n] = (w, files)
+        seen[n] = (w, _changed_files(g, source, main, w))
     out = []
     for i, n in enumerate(names, 1):
         w, files = seen[n]
-        try:
-            waited = int((now - int(n[:20]) / 1e9) // 60)
-        except ValueError:
-            waited = None
         head = f"{i}. " + (f"部署 {w[0] or '-'}（ブランチ {w[1] or '-'}）" if w else "名乗りの無い札（my_notes の collect など、--land でない処理）")
+        waited = _waited_minutes(n, now)
         bits = [f"待って {waited} 分" if waited is not None else "待った分は読めない"]
-        if w and files == "no-branch":
-            bits.append("名乗りにブランチが無い（変えたファイルを読めない）")
-        elif w and files is None:
-            bits.append("変えたファイルを読めない")
-        elif w:
-            others = [f for m, (v, f) in seen.items() if m != n and isinstance(f, set)]
-            shared = sorted(set().union(*others) & files) if files else []
-            bits.append(f"変えたファイル {len(files)} 件")
-            if shared:
-                bits.append(f"ほかの待ちと重なる {len(shared)} 件（{', '.join(shared[:SHOWN])}{' ほか' if len(shared) > SHOWN else ''}）")
+        if w:
+            bits += _file_bits(n, files, seen)
         if n in nxt:
             bits.append("次の束の束ね役（見込み）" if n == nxt[0] else "次の束に乗る見込み")
         out.append(head + ": " + "、".join(bits))
     return out
+
+
+def _changed_files(g, source, main, w):
+    """名乗り w のブランチが origin/main から変えたファイルの集合。名乗りにブランチが無ければ "no-branch"、読めなければ None。"""
+    if not (w and w[1]):
+        return "no-branch"
+    try:
+        return set(g.forked_paths(source, f"origin/{main}", w[1]))
+    except gitx.GitError:
+        return None
+
+
+def _waited_minutes(n, now):
+    """札 n が列で待った分。札の名前から読めなければ None。"""
+    try:
+        return int((now - int(n[:20]) / 1e9) // 60)
+    except ValueError:
+        return None
+
+
+def _file_bits(n, files, seen):
+    """札 n の変えたファイルの注記（読めない・件数・ほかの待ちとの重なり）。"""
+    if files == "no-branch":
+        return ["名乗りにブランチが無い（変えたファイルを読めない）"]
+    if files is None:
+        return ["変えたファイルを読めない"]
+    others = [f for m, (v, f) in seen.items() if m != n and isinstance(f, set)]
+    shared = sorted(set().union(*others) & files) if files else []
+    bits = [f"変えたファイル {len(files)} 件"]
+    if shared:
+        bits.append(f"ほかの待ちと重なる {len(shared)} 件（{', '.join(shared[:SHOWN])}{' ほか' if len(shared) > SHOWN else ''}）")
+    return bits
 
 
 def main(repo, names, ports, config_path=None):

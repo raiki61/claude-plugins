@@ -140,10 +140,23 @@ def prepare(row, repo, h=term, g=gitx):
                 notes.append(f"ブランチ {branch} は前に送った後に origin で書き換えられていた（force-push）ので、origin の head に揃えた")
             else:
                 notes.append(f"ブランチ {branch} に手元にしか無い commit が有るので、origin の head へ fast-forward しなかった")
+    except (gitx.GitError, h.Error, OSError) as e:
+        return _failed(out, notes, e)
+    return _confirm(out, made, repo, branch, notes, h, g)
+
+
+def _failed(out, notes, error):
+    """場所を用意する途中の失敗（error）を、それまでの注記（notes）と並べて out の detail に書いて返す。"""
+    out["detail"] = "／".join(notes + [str(error)])
+    return out
+
+
+def _confirm(out, made, repo, branch, notes, h, g):
+    """herdr の worktree の並びを引き直して _read_back に渡す。引けなければ _failed。"""
+    try:
         seen = find(h.worktrees(repo.source), branch)
     except (gitx.GitError, h.Error, OSError) as e:
-        out["detail"] = "／".join(notes + [str(e)])
-        return out
+        return _failed(out, notes, e)
     return _read_back(out, made, seen, branch, notes, g)
 
 
@@ -198,11 +211,9 @@ def prepare_task(row, repo, default_branch, h=term, g=gitx):
         else:
             made = h.open_worktree(repo.source, place["path"], name)
         _drop_upstreams(repo, places, branch, g)
-        seen = find(h.worktrees(repo.source), branch)
     except (gitx.GitError, h.Error, OSError) as e:
-        out["detail"] = "／".join(notes + [str(e)])
-        return out
-    return _read_back(out, made, seen, branch, notes, g)
+        return _failed(out, notes, e)
+    return _confirm(out, made, repo, branch, notes, h, g)
 
 
 # 部署を立てる前のディスクの空きの確かめ（タスク 96620c。2026-11-28 に部署の作業場と一時の置き場で / が埋まった）。

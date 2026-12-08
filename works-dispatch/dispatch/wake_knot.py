@@ -70,45 +70,50 @@ def queued_children(children, records):
     return out
 
 
-def knot(got, attrs, children, records=None):
-    """この部署が渡さずに止まっている間に、回答待ちが輪になっているか。輪なら、ほどく 1 つの輪のタスクの並び [(タスク番号, 頼んだ部署の名前,
-    積まれた部署の名前, 積まれた部署の場所)]（先頭がほどくタスク）、輪でなければ None。
-    たどるのは「止まっている部署（blocked）が出して返事の来ていないタスクが、ほかの部署の順番待ちに積まれたまま」の線だけ。会社を
-    またぐタスクも、タスクの行の宛先の場所からその会社の受信箱を読んでたどる。children はこの部署の子のタスク（open_children）。
-    ほどくタスクは、この部署からたどれて、この部署へ戻れる部署どうしの線（輪に載る線）のうちタスク番号の一番小さい物（一番古く出された
-    物）。輪がいくつ重なっていても、その輪のどの部署から見ても同じ線の集まりなので、どの待ち受けが見つけても同じタスクを選ぶ。"""
-    here = _root_of(got["cwd"])
-    rows = deliver.records(got["inbox"]) if records is None else records
+def _blocked_next(dest):
+    """積まれた先 dest が、止まっている部署ならその (名前, 子の線)。止まっていなければ None。"""
+    a = gitx.worktree_attrs(dest)
+    common, place = gitx.common_dir(dest), gitx.git_dir(dest)
+    if not common or not place or not a.get("role"):
+        return None
+    inbox = deliver.inbox_of(common)
+    if not blocked(a, inbox, place):
+        return None
+    return a.get("name") or dest, queued_children(open_children({"cwd": dest, "inbox": inbox}, a), deliver.records(inbox))
+
+
+def _blocked_graph(here, attrs, first_outs):
+    """この部署からたどれる、止まっている部署の (名前の表, 部署ごとの出ている線の表)。"""
     names, todo = {here: attrs.get("name") or here}, [here]
-    out_of = {here: queued_children(children, rows)}
+    out_of = {here: first_outs}
     while todo:
         node = todo.pop(0)
         for _, dest in out_of[node]:
             if dest in names:
                 continue
-            a = gitx.worktree_attrs(dest)
-            common, place = gitx.common_dir(dest), gitx.git_dir(dest)
-            if not common or not place or not a.get("role"):
+            found = _blocked_next(dest)
+            if found is None:
                 continue
-            inbox = deliver.inbox_of(common)
-            if not blocked(a, inbox, place):
-                continue
-            names[dest] = a.get("name") or dest
-            out_of[dest] = queued_children(open_children({"cwd": dest, "inbox": inbox}, a), deliver.records(inbox))
+            names[dest], out_of[dest] = found
             todo.append(dest)
-    lines = [(c, node, dest) for node, outs in out_of.items() for c, dest in outs if dest in out_of]
-    back, grew = {here}, True   # この部署へ戻れる部署（たどった部署はどれもこの部署から行ける）
+    return names, out_of
+
+
+def _can_return(here, lines):
+    """この部署へ戻れる部署の集まり（たどった部署はどれもこの部署から行ける）。"""
+    back, grew = {here}, True
     while grew:
         grew = False
         for _, node, dest in lines:
             if dest in back and node not in back:
                 back.add(node)
                 grew = True
-    ring = [x for x in lines if x[1] in back and x[2] in back]
-    if not ring:
-        return None
-    first = min(ring)
-    came, todo = {first[2]: None}, [first[2]]   # ほどく線の先から元へ戻る道（輪の残り）
+    return back
+
+
+def _way_back(first, ring):
+    """ほどく線 first の先から元へ戻る道（輪の残りの線の並び）。"""
+    came, todo = {first[2]: None}, [first[2]]
     while todo and first[1] not in came:
         node = todo.pop(0)
         for x in ring:
@@ -119,4 +124,24 @@ def knot(got, attrs, children, records=None):
     while came.get(cur):
         path.append(came[cur])
         cur = came[cur][1]
+    return path
+
+
+def knot(got, attrs, children, records=None):
+    """この部署が渡さずに止まっている間に、回答待ちが輪になっているか。輪なら、ほどく 1 つの輪のタスクの並び [(タスク番号, 頼んだ部署の名前,
+    積まれた部署の名前, 積まれた部署の場所)]（先頭がほどくタスク）、輪でなければ None。
+    たどるのは「止まっている部署（blocked）が出して返事の来ていないタスクが、ほかの部署の順番待ちに積まれたまま」の線だけ。会社を
+    またぐタスクも、タスクの行の宛先の場所からその会社の受信箱を読んでたどる。children はこの部署の子のタスク（open_children）。
+    ほどくタスクは、この部署からたどれて、この部署へ戻れる部署どうしの線（輪に載る線）のうちタスク番号の一番小さい物（一番古く出された
+    物）。輪がいくつ重なっていても、その輪のどの部署から見ても同じ線の集まりなので、どの待ち受けが見つけても同じタスクを選ぶ。"""
+    here = _root_of(got["cwd"])
+    rows = deliver.records(got["inbox"]) if records is None else records
+    names, out_of = _blocked_graph(here, attrs, queued_children(children, rows))
+    lines = [(c, node, dest) for node, outs in out_of.items() for c, dest in outs if dest in out_of]
+    back = _can_return(here, lines)
+    ring = [x for x in lines if x[1] in back and x[2] in back]
+    if not ring:
+        return None
+    first = min(ring)
+    path = _way_back(first, ring)
     return [(c, names[node], names[dest], dest) for c, node, dest in [first] + path[::-1]]

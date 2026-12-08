@@ -114,8 +114,8 @@ def _fields(a, goals, me=None):
     return row, None
 
 
-def _title_text_on_order(a, row):
-    """--title・--text・--on・--order を row に書く。誤りなら (None, 文)、無ければ None。"""
+def title_and_text(a, row):
+    """--title・--text を row に書く。誤りなら (None, 文)、無ければ None。領域（areas）の行も同じ書き方。"""
     if getattr(a, "goal_title", None) is not None:
         title = " ".join(a.goal_title.split())
         if not title:
@@ -124,6 +124,14 @@ def _title_text_on_order(a, row):
     if a.text is not None:
         gone, text = _clearable(a.text)
         row["summary"] = None if gone or not text else text
+    return None
+
+
+def _title_text_on_order(a, row):
+    """--title・--text・--on・--order を row に書く。誤りなら (None, 文)、無ければ None。"""
+    stop = title_and_text(a, row)
+    if stop:
+        return stop
     if a.on is not None:
         gone, text = _clearable(a.on)
         due = None if gone else date_of(text)
@@ -257,14 +265,10 @@ def change(a, ports, cwd):
               "--done-when）")
         return 2
     g = goals[gid]
-    owner = G.OWNER in (g["source"], fields.get("source"))
-    if owner and not a.by_owner:
-        if "parent" in fields:
-            return _refuse_owner("持ち主の目標の親を変える")
-        if fields.get("status") in G.CLOSED:
-            return _refuse_owner(f"持ち主の目標を {fields['status']} にする")
-        if fields.get("source") == G.OWNER and g["source"] != G.OWNER:
-            return _refuse_owner("ai の目標を持ち主の目標（owner）に上げる")
+    if not a.by_owner and G.OWNER in (g["source"], fields.get("source")):
+        why = _owner_only(g, fields)
+        if why:
+            return _refuse_owner(why)
     shown = "・".join(f"{k}={v}" for k, v in fields.items())
     if a.dry_run:
         print(f"目標 {gid}（{g['title']}）を直す: {shown}（--dry-run なので書いていない）")
@@ -273,6 +277,17 @@ def change(a, ports, cwd):
     deliver.log(_home(inboxes, gid) or here, {"id": gid, "kind": G.GOAL, "at": ports.now(), "by": _by(a, origin), **fields, "from": origin})
     print(f"目標 {gid}（{g['title']}）を直した: {shown}")
     return 0
+
+
+def _owner_only(g, fields):
+    """持ち主の目標の直しのうち、持ち主だけが打てる物（--by-owner が要る物）なら、断る訳の字。ほかは None。"""
+    if "parent" in fields:
+        return "持ち主の目標の親を変える"
+    if fields.get("status") in G.CLOSED:
+        return f"持ち主の目標を {fields['status']} にする"
+    if fields.get("source") == G.OWNER and g["source"] != G.OWNER:
+        return "ai の目標を持ち主の目標（owner）に上げる"
+    return None
 
 
 def note(a, ports, cwd):

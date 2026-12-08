@@ -433,11 +433,38 @@ class _Waiter:
                 return code
 
 
+def _settle_ended(payload, handed, err):
+    """前の版の待ち受けから替わった（hop）のでなければ、ターンの終わりの後始末（ended_well）を 1 回する。"""
+    if handed:
+        return
+    try:
+        ended_well(payload)
+    except (gitx.GitError, OSError) as e:
+        print(f"works-dispatch: 使用上限で止まった会話を待つ印を外せなかった（{e}）", file=err)
+
+
+def _adopt_here(got):
+    """会話の id が替わった部署の印を、今の会話に付け替える。付け替えられなければ False。"""
+    try:
+        attrs = gitx.worktree_attrs(got["cwd"])
+        provision.mark(got["cwd"], got["root"], provision.renew_session(attrs, got["session"]), gitx)
+    except (gitx.GitError, OSError):
+        return False
+    return True
+
+
+def _hook_payload(stdin):
+    """フックの入力（JSON）を読む。読めなければ None。"""
+    try:
+        return json.loads(stdin.read() or "{}") or {}
+    except ValueError:
+        return None
+
+
 def main(argv=None, stdin=sys.stdin, err=sys.stderr, newer=newer_self, jump=hop, now=time.time, env=os.environ):
     argv = sys.argv[1:] if argv is None else argv
-    try:
-        payload = json.loads(stdin.read() or "{}") or {}
-    except ValueError:
+    payload = _hook_payload(stdin)
+    if payload is None:
         return 0
     if chat.in_subagent(payload):
         # サブエージェントの compact の SessionStart。待ち受けは本体の会話に 1 本だけ。立てると本体の待ち受けを替え、keepalive の時計を
@@ -450,11 +477,7 @@ def main(argv=None, stdin=sys.stdin, err=sys.stderr, newer=newer_self, jump=hop,
     # 前の版の待ち受けから替わった（hop）。フックの入力は何時間も前の物なので、ターンの終わりの後始末（ended_well）はもう完了していて、
     # 繰り返さない。印は外す（ここから起動する --retire などの子に継がせない）
     handed = env.pop(HANDED_OVER, None)
-    if not handed:
-        try:
-            ended_well(payload)
-        except (gitx.GitError, OSError) as e:
-            print(f"works-dispatch: 使用上限で止まった会話を待つ印を外せなかった（{e}）", file=err)
+    _settle_ended(payload, handed, err)
     got = plan(payload)
     if not got:
         vacant = wake_vacant.vacant_plan(payload)
@@ -463,12 +486,8 @@ def main(argv=None, stdin=sys.stdin, err=sys.stderr, newer=newer_self, jump=hop,
         return watch_plain(got, err)
     if handed and (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token") != handed:
         return 0   # 替わる間に、人の文で止められた（--pause）か、新しい待ち受けに替わった
-    if got["adopt"]:
-        try:
-            attrs = gitx.worktree_attrs(got["cwd"])
-            provision.mark(got["cwd"], got["root"], provision.renew_session(attrs, got["session"]), gitx)
-        except (gitx.GitError, OSError):
-            return 0
+    if got["adopt"] and not _adopt_here(got):
+        return 0
     keep_job(got)
     return _Waiter(got, payload, argv, err, newer, jump, now, handed).wait(handed)
 
