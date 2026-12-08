@@ -38,6 +38,10 @@ path = "filelang"
 depends_on = []
 
 [[modules]]
+path = "extcmd"
+depends_on = []
+
+[[modules]]
 path = "fnv"
 depends_on = []
 
@@ -53,9 +57,6 @@ depends_on = []
 path = "gitdiff"
 depends_on = []
 
-[[modules]]
-path = "localgit"
-depends_on = []
 
 [[modules]]
 path = "outfile"
@@ -68,6 +69,11 @@ depends_on = []
 [[modules]]
 path = "transcript"
 depends_on = []
+
+# 手元の git（localgit）は、外のコマンドを走らせる下回り（extcmd）の上に在る。
+[[modules]]
+path = "localgit"
+depends_on = ["extcmd"]
 
 # 人の事実と PR のターンの判定（/catchup・/whose-turn・/milestone-map が共用）。
 [[modules]]
@@ -141,7 +147,7 @@ depends_on = ["atomic", "catchup_code", "catchup_diff", "catchup_fields", "vscod
 # 下から: 取得（fetch）と判定（judge）→ 集めて行にする物（since・body・map・threads・switch）→ 報告（local・text）→ HTML の材料（page）。
 [[modules]]
 path = "catchup_fetch"
-depends_on = ["catchup_html", "ghcli", "gitremote", "localgit", "people", "turn"]
+depends_on = ["catchup_html", "extcmd", "ghcli", "gitremote", "localgit", "people", "turn"]
 
 [[modules]]
 path = "catchup_judge"

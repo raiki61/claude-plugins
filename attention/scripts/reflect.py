@@ -22,11 +22,11 @@ import os
 import pathlib
 import re
 import statistics
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import atomic  # noqa: E402 — 書きかけを残さない書き方。/catchup と共用
+import extcmd  # noqa: E402 — 外のコマンドを上限の秒つきで走らせる下回り（attention で共用）
 import catchup_html  # noqa: E402 — ページの書き方と VS Code で開く口を /catchup と共用
 import gitremote  # noqa: E402 — remote URL の読み方。/catchup と共用
 import claude_auth  # noqa: E402 — 設定のフォルダの決め方（リポジトリの scripts/ の写し）
@@ -53,7 +53,7 @@ FIRST_PROMPT_KEY = 40    # 裏の会話を起動した元を見分ける依頼�
 COMMITS_PER_REPO = 60
 EVENT_PAGES = 3          # GitHub の events は 1 ページ 100 件・300 件まで（4 ページ目は 422。2026-10-19 実測）
 SEARCH_PAGES = 3         # events で期間の頭が切れたときに補う検索の API のページ数（1 ページ 100 件）
-GIT_TIMEOUT_SEC = 20     # 外部コマンドを無制限に待たない（lib/catchup_html.py の CODE_TIMEOUT_SEC と同じ秒）
+GIT_TIMEOUT_SEC = 20     # 外部コマンドを無制限に待たない（lib/vscode_view.py の CODE_TIMEOUT_SEC と同じ秒）
 PROPOSALS_CAP = 7
 INSIGHTS_CAP = 7
 DIARY_CHARS = 2000
@@ -398,12 +398,8 @@ def repeats(human):
 
 def run(args, cwd=None, env=None):
     """外部コマンドの標準出力。失敗・時間切れ・ないコマンドは None（材料が減るだけで止まらない）。"""
-    try:
-        p = subprocess.run(args, cwd=cwd, env=env, capture_output=True, encoding="utf-8",  # noqa: S603 — 引数はこのファイルの組み立て
-                           errors="replace", timeout=GIT_TIMEOUT_SEC)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return p.stdout if p.returncode == 0 else None
+    done = extcmd.run(args, cwd=cwd, env=env, timeout=GIT_TIMEOUT_SEC)
+    return done.out if done.code == 0 else None
 
 
 def run_json(args, env=None):

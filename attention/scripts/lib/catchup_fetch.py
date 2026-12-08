@@ -9,10 +9,10 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 from urllib.parse import quote
 
+import extcmd
 import gitremote
 import localgit
 from ghcli import GH_TIMEOUT_SEC, gh
@@ -123,15 +123,12 @@ def current_pr_url():
     exe = shutil.which("gh")
     if not exe:
         sys.exit("gh が見つからない（PATH に通す）")
-    try:
-        r = subprocess.run(  # noqa: S603 — gh は which で解決。引数はリテラルだけ
-            [exe, "pr", "view", "--json", "url", "-q", ".url"],
-            capture_output=True, encoding="utf-8", errors="replace", timeout=GH_TIMEOUT_SEC)
-    except subprocess.TimeoutExpired:
-        sys.exit(f"gh pr view が {GH_TIMEOUT_SEC} 秒で返らない")
-    if r.returncode == 0:
-        return r.stdout.strip()
-    err = r.stderr.strip()
+    done = extcmd.run([exe, "pr", "view", "--json", "url", "-q", ".url"], timeout=GH_TIMEOUT_SEC)
+    if done.code is None:
+        sys.exit(f"gh pr view が走らない（{done.err}）")
+    if done.code == 0:
+        return done.out.strip()
+    err = done.err.strip()
     # no git remotes found / none of the git remotes（remote なし）、not on any branch（detached）は PR が有り得ない
     if ("no pull requests found" in err or "git remotes" in err or "not on any branch" in err
             or "could not determine current branch" in err):
@@ -239,14 +236,8 @@ def gh_try(*args):
     exe = shutil.which("gh")
     if not exe:
         return None
-    try:
-        r = subprocess.run(  # noqa: S603 — gh は which で解決。引数はこのファイル内のリテラルと番号だけ
-            [exe, *args], capture_output=True, encoding="utf-8", errors="replace",
-            timeout=GH_TIMEOUT_SEC,
-        )
-    except subprocess.TimeoutExpired:
-        return None     # 地図の入力データはなくても本体の報告は成り立つ
-    return r.stdout if r.returncode == 0 else None
+    done = extcmd.run([exe, *args], timeout=GH_TIMEOUT_SEC)
+    return done.out if done.code == 0 else None  # 時間切れ・失敗でも、地図の入力データはなくても本体の報告は成り立つ
 
 
 @functools.lru_cache(maxsize=None)
