@@ -439,7 +439,7 @@ queue = "land-queue"
 # check は一時の worktree で回るので、部署の場所にだけ在るファイルに頼らない（書く前に、追跡外のファイルの無い一時の worktree で緑を確かめた）
 batch = 4
 # 検査の基準のファイル（--update で書き直す件数の控え）。部署のブランチがこれを緩めたら、--land が止めずに出力に出す（タスク 3d08a5。works-dispatch の docs/land.md の baselines）
-baselines = ["scripts/terms-baseline.json", "tests/value-rules-baseline.json"]
+baselines = ["scripts/terms-baseline.json", "tests/value-rules-baseline.json", "scripts/code-dirt-baseline.json"]
 
 # main に入れた後の合図: 全アカウントに配る（出荷のたびに窓口が手で配っていた物。片づかなければ作業に回り、依頼元は main に入れた部署の依頼元）
 [[land.after]]

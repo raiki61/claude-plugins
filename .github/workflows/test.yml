@@ -96,6 +96,16 @@ jobs:
         run: |
           python -m pip install tach==0.35.3
           bash scripts/tach.sh
+      # **コードの汚れ（ファイルと関数の大きさ・複雑さ・重なり）は基準と物ごとに比べ、悪くした commit を赤にする**（線・比べ方・使い方は scripts/code-dirt.py の頭）。
+      # 定義されていない名前（ruff の F821 など）は基準なしで 1 件でも赤。main へ入れる前は軽い検査が回すので、ここは --no-verify の push を拾う。
+      # 版は scripts/code-dirt.py の RUFF と同じ値（違えば台本が 3 で終わって赤）。jscpd は台本が npx で固定の版を取る（runner の Node を使う）。
+      # 回すのは ubuntu の 1 本だけ: ファイルの字を読むだけで、OS で答えが変わらない（docs/standards/cross-os.md の決まり 6 の静的検査）
+      - name: code-dirt
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          python -m pip install ruff==0.14.8
+          python scripts/code-dirt.py
       # shell: bash を明示しないと Windows では PowerShell になり、pipefail も付かない
       - name: tests/run.sh
         shell: bash
