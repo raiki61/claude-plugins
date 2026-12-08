@@ -257,7 +257,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 - 新しいモジュールは、同じ commit で `tach.toml` に段と `depends_on` を書く。書かない・使っていない向きを書くと、tach（`exact = true`）が赤にする。
 - ほかのモジュールから呼ぶ名前には、頭に `_` を付けない。
-- 上の「名前は移した先のモジュールの名前で呼ぶ（出し直さない）」の例外は `gitx.py` だけ: モジュールそのものが git の口（`Ports.git`）で、呼ぶ側と試験の偽物（`tests/fakegit.py` の `FakeGit`）は `gitx` の名前で呼ぶので、役目で分けた先（`gitcore`・`gitattrs`・`gitland`）の名前を `gitx` から出し直す（ほかのモジュールは出し直さない）。分けた先は `gitx` の外から直接 import しない。
+- 上の「名前は移した先のモジュールの名前で呼ぶ（出し直さない）」の例外は `gitx.py` だけ: モジュールそのものが git の口（`Ports.git`）で、呼ぶ側と試験の偽物（`tests/fakegit.py` の `FakeGit`）は `gitx` の名前で呼ぶので、役目で分けた先（`gitcore`・`gitattrs`・`gitland`）の名前を `gitx` から出し直す（ほかのモジュールは出し直さない）。製品のコードは、分けた先を `gitx` の外から直接 import しない（試験と `tests/fakegit.py` は、移った非公開の名前や定数を差し替えるときだけ直接読む）。
 - 名前は、そのファイルが持つ物で付ける（`wake_knot` は待ち受けの輪の読み、のように）。`utils`・`helpers` のような、持ち物の見えない名前は付けない。
 - フックなどの単独の入口から分けたモジュールが、モジュールの `gitx` を git の口に使うなら、`dispatch/tests/fakegit.py` の `wire` の呼び出しにも足す。
 - 単独の入口のフックが、打たれた場所の部署の属性を既定の引数で読むときは、各フックに `_attrs` を書かず `placeattrs.read` を渡す（`wire` は `placeattrs` の `gitx` をいつも一緒に替える）。

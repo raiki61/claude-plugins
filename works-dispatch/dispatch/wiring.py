@@ -18,9 +18,9 @@ import config
 import filex
 import ghx
 import gitx
-import termsettings
 import limits
 import limits_probe
+import termsettings
 import tierx
 import vscode
 from nodes import clean, cost, prs
