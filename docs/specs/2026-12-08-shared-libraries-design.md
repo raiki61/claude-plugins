@@ -22,7 +22,7 @@
 - **claude_auth**（今の正本はルートの `scripts/claude_auth.py`。使う側は attention・gates・works-dispatch。works は commit を固めた写しを持つ）。Claude Code の設定のフォルダと、子の claude に足す認証（macOS の Keychain を含む）。使う側が読む名前は `config_dir`・`auth_env`・`auth_failed`・`account_token`・`expiry_note`・`keychain_service`・`added` と定数 3 つ。どの担当の受け持ちにも入っていなかった。
 - **multi_account_lib**（今の正本はルートの `multi-account/`。使う側は works-dispatch）。アカウントの一覧の読み方・選び方・gh の鍵の環境。既にパッケージで、中は相対の import。設計は [multi-account の設計](../../multi-account/docs/design.md)。
 - **pick-python**（今の正本は works-dispatch の `hooks/pick-python.sh`。使う側は gates）。Python の選び方の本体で、各プラグインの `run-python.sh` が名前と既定の版を決めてから source する。attention の `scripts/run-python.sh` と convergence-loops の `scripts/run-python.sh` は、同じ選び方を自分の中に書いている（違うのは既定の版と、選べないときの終了の値だけ）ので、使う側に足す。
-- **filex は作らない**（タスクの足し 20261208-113228-aec5a6 で持ち主の線が入り、見直した）。works-dispatch の `dispatch/filex.py`（原子的な書き込み・ファイルのロック・JSON Lines の足しと読み）を使うのは works-dispatch だけ。ほかのプラグインは似た役目を自前の別のコードで持つ（ロックは gates の `hooks/coldread_common.py` の `_locked`、原子的な書き込みは attention の `scripts/lib/atomic.py`、gates の `hooks/coldread_log.py` の `_replace_text`、tiers の `lib/tiers_statusline.py` の `write_file`、rent-or-buy の `prompt_cache/prices.py` の `_atomic_write`）が、重なりの照合（`scripts/code-dirt.sh`）は重なりを出していない。似た物を 1 つに書き換えると、一時ファイルの名前・権限の引き継ぎ・待つか待たないかの差で振る舞いが変わる。どれかのプラグインが `filex.py` と同じ関数を写して使う時に `libs/filex/` へ切り出す。
+- **filex は作らない**（タスクの足し 20261208-113228-aec5a6 で持ち主の線が入り、見直した）。works-dispatch の `dispatch/filex.py`（原子的な書き込み・ファイルのロック・JSON Lines の足しと読み）を使うのは works-dispatch だけ。ほかのプラグインは似た役目を自前の別のコードで持つ（ロックは gates の `hooks/coldread_common.py` の `_locked`、原子的な書き込みは attention の `scripts/lib/atomic.py`、gates の `hooks/coldread_common.py` の `_replace_text`、tiers の `lib/tiers_statusline.py` の `write_file`、rent-or-buy の `prompt_cache/prices.py` の `_atomic_write`）が、重なりの照合（`scripts/code-dirt.sh`）は重なりを出していない。似た物を 1 つに書き換えると、一時ファイルの名前・権限の引き継ぎ・待つか待たないかの差で振る舞いが変わる。どれかのプラグインが `filex.py` と同じ関数を写して使う時に `libs/filex/` へ切り出す。
 
 ### 写して配るツール
 
@@ -55,6 +55,7 @@
   - `CLAUDE_CONFIG_DIR` の既定・XDG のフォルダ・tomllib の読めない版への備え・使用率の控えのフォルダの名前: 1〜2 行の慣用句。
   - frontmatter の読み: 1 回目のとおり形が違う（TOML の `+++` と YAML に近い `---`）。
   - works-dispatch の中で同じ役目の物（tiers と rent-or-buy の入口を探す `tierx.locate`・`rentx.locate`、JSON の状態を読む `limits_store.read_json`・`wakestate.read_json`）: 使う側が 1 つのプラグインなので、ライブラリの話ではない。後に works-dispatch の中で 1 つずつに寄せた（タスク 8a91a7）。入口の探し方のうち共通の所（リポジトリの checkout の隣と、Claude Code の入れた物の控え `installed_plugins.json` が指すフォルダを見る）は `installed.plugin_bin`、JSON の状態の読みは `filex.read_dict` にした。tiers の入口だけは、その前に PATH も探し、控えで決まらなければ入れた版のフォルダのうち更新日時のいちばん新しい物を使う。tiers は依存で、見つからないと `--check` が止まるため。rent-or-buy は無くても決まった数で動くので、控えに無いフォルダ（外した後の残り）は使わない。
+  - gates の中で同じ役目の物も、同じ目で gates の中の 1 つずつに寄せた（タスク 19c87d）。JSON の控えの読みは `coldread_common._read_dict`、git の起動は `coldread_common._git`、一時のファイルを経た書き出しは `coldread_common._replace_text`。寄せた所と寄せなかった訳は gates の `docs/hooks-layout.md` の「重なりを寄せた所と、寄せなかった所」。
 
 ## 比べた既製品
 

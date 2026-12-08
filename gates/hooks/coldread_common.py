@@ -3,6 +3,7 @@
 
 入口(coldread-gate.py)が __main__ で走るときの口の名前(MODE)も、入口がここに置く(読み役の記録が口ごとに数える。run_reader)。"""
 import errno
+import json
 import os
 import re
 import subprocess
@@ -86,6 +87,32 @@ READER_LOG = os.path.join(STATE_DIR, "reader-usage.jsonl")
 READER_NOTICES = set()
 
 
+def _read_dict(path, what=None):
+    """path の JSON の物(dict)。無ければ None。壊れている・読めない・物でないときも None で、what を渡せば _lost で知らせる
+    (控えの読みの全部がこれを使う。無いのは知らせず、読めないのを知らせるかは呼ぶ側が what で決める)。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            got = json.load(f)
+        if not isinstance(got, dict):
+            raise ValueError("JSON の物でない(%s)" % type(got).__name__)
+        return got
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        if what:
+            _lost(what, exc)
+        return None
+
+
+def _replace_text(path, text):
+    """path を text に替える。一時のファイルに書き切ってから名前を替えるので、読む口は書きかけを見ない。一時のファイルは
+    口(プロセス)ごとに分ける(並んだ口どうしで同じ一時のファイルを取り合わない)。"""
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
 def _safe(name):
     return re.sub(r"[^A-Za-z0-9_-]", "_", name)
 
@@ -93,10 +120,11 @@ def _safe(name):
 GIT_TIMEOUT = 5             # git 1 回の上限(秒)。PostToolUse のフックの timeout(10s)に収める。超えたら静的な読みだけにする
 
 
-def _git(args, cwd):
-    """git を読み取りで走らせ、標準出力(bytes)を返す。失敗・時間切れは None。index の lock を取らない(並行の会話と競らない)。"""
+def _git(args, cwd, stdin=None):
+    """git を読み取りで走らせ、標準出力(bytes)を返す。失敗・時間切れは None。index の lock を取らない(並行の会話と競らない)。
+    stdin(bytes)を渡せば標準入力に流す(cat-file --batch・check-attr --stdin)。"""
     try:
-        r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, timeout=GIT_TIMEOUT,
+        r = subprocess.run(["git", "-C", cwd, *args], input=stdin, capture_output=True, timeout=GIT_TIMEOUT,
                            env=dict(os.environ, GIT_OPTIONAL_LOCKS="0", LC_ALL="C"))   # 訳されない形で読む(coldread_doc_record の OWN_COMMIT_MSGS)
     except (OSError, subprocess.SubprocessError):
         return None

@@ -122,9 +122,9 @@ class UsageTests(unittest.TestCase):
         calls = []
         def fake(argv, **kwargs):
             calls.append(argv)
-            if argv[1:3] == ["config", "--null"]:
+            if "--get-regexp" in argv:
                 raw = b"company.name\nteam\0company.ask\nrequest\0company.session\nattribute-session\0"
-            elif argv[1] == "rev-parse":
+            elif "rev-parse" in argv:
                 raw = str(common).encode()
             elif "symbolic-ref" in argv:
                 raw = b"refs/remotes/origin/main\n"
@@ -145,9 +145,9 @@ class UsageTests(unittest.TestCase):
         file.parent.mkdir(parents=True)
         file.write_text('name = "external-company"\n')
         def fake(argv, **kwargs):
-            if argv[1] == "config":
+            if "config" in argv:
                 return subprocess.CompletedProcess(argv, 1, b"", b"")
-            if argv[1] == "rev-parse":
+            if "rev-parse" in argv:
                 return subprocess.CompletedProcess(argv, 0, str(root / ".git").encode(), b"")
             return subprocess.CompletedProcess(argv, 1, b"", b"")
         with patch.object(g.subprocess, "run", side_effect=fake), \
@@ -157,11 +157,11 @@ class UsageTests(unittest.TestCase):
     def test_stage_uses_unique_branch_worktree(self):
         origin = str(Path(self.tmp.name) / "writer")
         def fake(argv, **kwargs):
-            if argv[1] == "config":
-                raw = b"company.name\nteam\0company.ask\nrequest\0company.session\nwriter-session\0" if kwargs["cwd"] == origin else b""
+            if "config" in argv:
+                raw = b"company.name\nteam\0company.ask\nrequest\0company.session\nwriter-session\0" if origin in argv else b""
             elif "worktree" in argv:
                 raw = ("worktree " + origin + "\0HEAD abc\0branch refs/heads/work/test\0\0").encode()
-            elif argv[1] == "rev-parse":
+            elif "rev-parse" in argv:
                 raw = str(ROOT / ".git").encode()
             else:
                 return subprocess.CompletedProcess(argv, 1, b"", b"")

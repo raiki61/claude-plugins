@@ -16,7 +16,7 @@ except ImportError:   # 3.10 以前(works-dispatch の頭書きを TOML とし�
     tomllib = None
 
 import coldread_common
-from coldread_common import _git, _locked, _lost, GIT_TIMEOUT, READER_LOG, READER_NOTICES, READER_TIMEOUT, STATE_DIR
+from coldread_common import _git, _locked, _lost, READER_LOG, READER_NOTICES, READER_TIMEOUT, STATE_DIR
 from coldread_log import _expiry, _rotate, GATE_VERSION
 from coldread_verdict import reader_reply, ReaderAuth, ReaderShape
 
@@ -35,11 +35,9 @@ def reader_source(payload=None, cwd=None, branch=None):
               "company": None, "department": None, "request_id": None}
     cwd = cwd or payload.get("cwd") or os.getcwd()
     try:
-        proc = subprocess.run(["git", "config", "--null", "--get-regexp", r"^company\."],
-                              cwd=cwd, capture_output=True, timeout=GIT_TIMEOUT)
-        if proc.returncode not in (0, 1):
-            return source   # git の外の読み。会社への帰属は欠測として残す
-        attrs = dict(item.split("\n", 1) for item in _child_text(proc.stdout).split("\0") if "\n" in item)
+        # 属性が無い(git config は 1 で終わる)・git の外・時間切れは、どれも空の属性(会社への帰属は欠測として残す)
+        listed = _git(["config", "--null", "--get-regexp", r"^company\."], cwd)
+        attrs = dict(item.split("\n", 1) for item in _child_text(listed).split("\0") if "\n" in item)
         if not attrs and branch:
             # --land の一時の作業場は部署属性を持たない。既存のブランチ検出で1本に決まった元の作業場だけを使う。
             matches = _branch_worktrees(branch, cwd)
@@ -47,17 +45,16 @@ def reader_source(payload=None, cwd=None, branch=None):
                 return reader_source(payload, cwd=matches[0])
         source.update(department=attrs.get("company.name"), request_id=attrs.get("company.ask"))
         source["writer_session_id"] = source["writer_session_id"] or attrs.get("company.session")
-        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                                cwd=cwd, capture_output=True, timeout=GIT_TIMEOUT)
-        if common.returncode == 0:
-            root = os.path.dirname(_child_text(common.stdout).strip())
+        common = _git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd)
+        if common is not None:
+            root = os.path.dirname(_child_text(common).strip())
             source["company"] = os.path.basename(root)
             if tomllib:
                 text = _company_toml(root, cwd)
                 if text is not None:
                     name = tomllib.loads(text.decode("utf-8")).get("name")
                     source["company"] = name if isinstance(name, str) and name else source["company"]
-    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError) as exc:
         _lost("読み手の依頼元の識別子を取れない(帰属は欠測)", exc)
     return source
 
@@ -75,7 +72,7 @@ def _branch_worktrees(branch, cwd):
 
 def _company_toml(root, cwd):
     """会社の形(company.toml)の中身のバイト列。origin の既定のブランチの版、無ければ本体の clone の版、works-dispatch の設定の
-    companies/ の版の順に探し、最初に在る物。どれも無ければ None。読めない・git の時間切れなどの例外はここで捕まえず、呼ぶ側(reader_source)が捕まえる。"""
+    companies/ の版の順に探し、最初に在る物。どれも無ければ None。読めない(OSError)・字の崩れ(ValueError)の例外はここで捕まえず、呼ぶ側(reader_source)が捕まえる(git の失敗と時間切れは _git が None にする)。"""
     head = _git(["symbolic-ref", "refs/remotes/origin/HEAD"], cwd)
     text = _git(["show", head.decode().strip() + ":.claude/company.toml"], cwd) if head else None
     if text is None:
@@ -210,7 +207,7 @@ def direct_accounts(env):
         if account.name is None or account.name in seen:
             continue
         seen.add(account.name)
-        folder = account.config_dir or os.path.join(os.path.expanduser("~"), ".claude")
+        folder = account.config_dir or claude_auth.config_dir({})   # 既定のフォルダ(~/.claude)
         if os.path.realpath(folder) == here or settings_redirected(folder) is not False:
             continue
         keys[account.name] = (account.config_dir, folder, table.get("keychain_service"))

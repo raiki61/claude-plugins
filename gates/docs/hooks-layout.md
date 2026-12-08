@@ -21,7 +21,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 - 殻の共有: `gate_shell`（標準入出力を UTF-8 に・coldread を読む口・止めた記録を書いて拒む口）→ `vendor.claude_auth`。
 - 認証: `vendor/claude_auth.py`（Tach では `vendor.claude_auth`、読む側は `from vendor import claude_auth`。読み手の `claude -p` を起動するときに、認証を子の環境へ足す部品。`coldread_common` は、状態の置き場を決めるときに、Claude Code の設定の置き場の求め方をこの部品から借りる）。正本はリポジトリの `libs/claude-auth/claude_auth.py` で、ここは写し。直すのは正本だけ（`scripts/shared-copies.py` が揃える）。`vendor/` は写しだけの置き場で、`vendor/__init__.py` は空（置き場と読み方の決まりは docs/standards/shared-libraries.md の決まり 5・7）。
 - coldread の部品（一覧の先に書いた物ほど下回り。「→」は、左の部品が右の部品を読む（import する）向き。「何も読まない」は、ほかの部品を import しない意味）。「投稿」は、`gh` で GitHub に書き込むコマンド（issue・PR の本文やコメントなど）と、works-dispatch の結果報告（`--deliver`）の送信を指す。works-dispatch は、部署（作業ごとの別の会話）を立てて頼み・結果報告を返すこのリポジトリのプラグイン（`works-dispatch/`）
-  - `coldread_common`: 状態の置き場・ロック・失敗の知らせ・git の呼び方（`_git` は bytes、`_git_text` は字）→ `vendor.claude_auth`
+  - `coldread_common`: 状態の置き場・ロック・失敗の知らせ・JSON の控えの読み（`_read_dict`）・一時のファイルを経た書き出し（`_replace_text`）・git の呼び方（`_git` は bytes、`_git_text` は字）→ `vendor.claude_auth`
   - シェルの字の解析（下の「投稿の判定」）: `coldread_lex`（何も読まない）・`coldread_subst` → lex・`coldread_shield` → lex・`coldread_normalize` → lex・subst・shield・`coldread_shell` → lex・subst
   - `coldread_dispatch`: works-dispatch の結果報告の読み（送る要約のうち持ち主に向けた問い `[[open]]` だけの取り出し `owner_view` と、送った本文を覚えるための要約の値 `sent_digests`）。ほかの部品を import しない
   - コマンドの見分け: `coldread_heads` → lex・shell・`coldread_values` → lex・shell・`coldread_ghargs` → heads・`coldread_classify` → lex・heads・values・ghargs
@@ -117,9 +117,16 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 ## 重なりを寄せた所と、寄せなかった所
 
 - 寄せた: git の出力を字で読む形（UTF-8 で読み、読めない字は置き換える）は 13 か所に散っていたので、`coldread_common._git_text` 1 つにした。commit の SHA を ASCII で読む所と、読めない字を誤りにする所（`_tip_text`・`_cat_blobs`）は意味が違うので `_git` のまま。
+- 寄せた（タスク 19c87d）: JSON の控えを読み、無い・壊れた・物（dict）でないときに None にする形は 10 か所（`coldread_doc_base`・`coldread_doc_record` に 3・`coldread_branchmarks` に 2・`coldread_postround`・`coldread_log` に 3）に散っていたので、`coldread_common._read_dict` 1 つにした。壊れた控えを `_lost` で知らせるかは前と同じく呼ぶ側が決める（引数 `what`）。物でない JSON は、前は呼ぶ側の多くで `.get` の例外になっていた。
+- 寄せた（タスク 19c87d）: git を `subprocess.run` で直に起動していた 4 か所（`coldread_doc_base._cat_blobs`・`coldread_doc_pick._generated`・`coldread_reader.reader_source` の 2 つ）を `_git` にした（標準入力を流す引数 `stdin` を足した）。`reader_source` は、前は `git config` の終わりの値 1（属性が無い）と git の外を分けて先に返していたが、どちらも帰属を欠測にする同じ結果なので分けない。git の時間切れも、ほかの `_git` と同じく黙って欠測にする（前は `_lost` で知らせていた）。
+- 寄せた（タスク 19c87d）: 一時のファイルを経た書き出し `_replace_text` を `coldread_log` から `coldread_common` へ移し、一時のファイルの名前（前は呼ぶ側ごとに `<名前>.tmp`・`<名前>.<pid>`・`<名前>.<pid>.tmp`）を中で `<名前>.<pid>.tmp` に決める。じかに `open(..., "w")` で書いていたブランチの読みの覚え（`coldread_branchmarks._branch_cached`）と走る前の文書の控え（`coldread_doc_record.docs_snapshot`）もこれで書く（読む口が書きかけを読めない控えと見て捨てない）。
+- 寄せた（タスク 19c87d）: 読み手のアカウントの既定の設定のフォルダ（`coldread_reader.direct_accounts` の `~/.claude`）は、共有の `claude_auth.config_dir` で求める。
 - 寄せた: CI で Claude Code を入れる手順（3 回まで入れ直す）は `test.yml` と `claude-latest.yml` に同じ 12 行が在ったので、`.github/actions/install-claude` にした（[tests/layout.md](../../tests/layout.md)）。
 - 寄せなかった: `coldread_docs._read_all` と `coldread_branch._branch_read` の並べて読む形。どちらも `ThreadPoolExecutor` の数行で、片方は読み終えた物から読みかけに印を付け、片方は覚えた判定を使うので、共有の関数にすると引数で振る舞いを切り替えるだけになる。
 - 寄せなかった: `dest-gate.py` の `GIT_VALUE_OPTS` と `coldread_doc_writes.GIT_VALUE_OPTS`（値を次の語に取る git の旗）。dest-gate は coldread-gate.py を要るときだけ読み込む（毎回は読まない）ので、coldread の部品から import すると起動が重くなる。
+- 寄せなかった（タスク 19c87d）: `coldread_reader.settings_redirected` の settings.json の読み。無いとき（読み替えていない＝False）と読めないとき（分からない＝None）で返す値を分けるので、両方を None にする `_read_dict` では足りない。`direct_accounts` の TOML の読みも、読む形が違う。
+- 寄せなかった（タスク 19c87d）: 記録を `.1` に替える形は `coldread_log._rotate` と `gate_shell.keep_traceback` に在るが、後者は coldread の部品を読めずに落ちたときも traceback を残すため、`vendor.claude_auth` のほかを読まない（ロックも取らない）。
+- 寄せなかった（タスク 19c87d）: フックの入力（標準入力の JSON）の読み。入口ごとに 1 行の `json.load(sys.stdin)` で、読めないときの倒し方（記録だけして通す・止める・止めた記録を書いて止める）が口ごとに違う。`coldread_postround.save_round` の書き出しは本文を持つので本人だけが読める権限で作り、`coldread_doc_base._keep_base` は先に書いた版を残すために在れば書かない（`open` の `x`）ので、`_replace_text` にしない。
 - 寄せなかった: 帳面（JSON の行）の読み書きは `coldread_doc_state._ledger`・`_note` と `coldread_log` に似た形が在るが、前者は古い行を時刻で捨て、後者は大きさで `.1` に替えるので、捨て方が違う。
 
 ## 長い関数の分け方
