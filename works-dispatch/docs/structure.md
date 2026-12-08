@@ -274,11 +274,11 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 長い関数は、名前の付いた小さな関数に分け、元の関数はそれを順に呼ぶだけにする。分けた関数の間で多くの値を受け渡すときは、1 回分の状態を持つ内部用のクラス（頭に `_` を付ける）を作り、メソッドを順に並べる（`move._Once`・`retire._Retire` など）。長いファイルは、上の「新しいファイルを置く場所」の規則 1 で隣のモジュールへ分ける。
 
-分けると読みにくくなる物だけを例外にし、ここに訳を書く。
+分けると読みにくくなる物だけを例外にし、ここに訳を書く。今、works-dispatch の中に例外は無い（2026-12-08、タスク bf4423 で 0 件にした）。
 
-- 引数の表 `_parser`（`dispatch.py`）: argparse の引数の表だけで、分岐を持たない。行は引数 1 つずつの宣言で、分けると、どのコマンドがどの引数を持つかを 1 か所で見渡せなくなる。
-- 複数アカウントの部品の写し `vendor/multi_account.py`（正本は `multi-account/multi_account.py`。約 700 行）: 正本の決まりが「1 ファイルで写せる」（`multi-account/docs/design.md` の 3 の 1。ほかのリポジトリへは 1 ファイルを SHA を決めて写す）で、正本の試験 `Boundary` が見る。分けると、写す側が組のファイルを揃えて写す手順が要る。
-- ほかのプラグインとの重なり 1 組（`hooks/run-python.sh` と gates の `hooks/run-python.sh`）: プラグインは 1 つずつ配られ、入れた後はほかのプラグインのファイルを読めないので、同じ働きをそれぞれが持つ。中身が全く同じなら `scripts/shared-copies.py` の印 `shared-copy:` で写しとして揃えるが、この組は前後の行（既定の版・持つ部品）が違い、重なるのは一部だけ。`dispatch/vscode.py` は 2026-12-08 に、attention の `scripts/lib/vscode_view.py` と重なっていた VS Code の窓の探し方（code の CLI と socket）を持たなくなった（attention の拡張にファイルで頼む）。
+- 引数の表 `_parser`（`dispatch.py`）: 前は「分けるとどのコマンドがどの引数を持つかを 1 か所で見渡せない」として 206 行の例外にしていた。引数の並びごとの部品（`_parser_tasks`・`_parser_remind_goals`・`_parser_areas_land`・`_parser_reorg`・`_parser_api`）に分け、`_parser` が順に呼ぶ形にした。引数の定義と順と `--help` の出力は変えていない。
+- 複数アカウントの部品の写し `vendor/multi_account.py`: 写し（印 `shared-copy:` が自分でない正本を名指すファイル）は、汚れの照合が正本で 1 回だけ数える（写しは `scripts/shared-copies.py` が正本と同じかを確かめ、直すのも正本だけ）。正本 `multi-account/multi_account.py`（約 700 行）を 1 ファイルのままにする訳と、ほかの手を採らなかった訳は `multi-account/docs/design.md` の 3 の 1。
+- Python を選ぶ入口 `hooks/run-python.sh`: 選び方の本体を `hooks/pick-python.sh` に出し、gates の `hooks/pick-python.sh` と同じ本文の写し（印 `shared-copy: works-dispatch/hooks/pick-python.sh`）にした。プラグインごとに違う物（名前・`--min` を省いたときの版・知らせに足す一言）は、各プラグインの `run-python.sh` が決めてから本体を読む。herdr のタブバーのために `limits_dir` へ写すときも、2 本を組で写す（`limits_tabbar.ENTRY_PARTS`）。
 
 ## この文書を新しく保つ
 

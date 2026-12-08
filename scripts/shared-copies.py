@@ -7,8 +7,10 @@
 代わりに、写しが割れたら赤くなるチェックをここに置く。
 
 **走査対象は印から導く**(名前を手で並べない)。印は `shared-copy: <正本のリポジトリの中の path>` だけの 1 行(頭に `# ` を付けて
-よい)。`.py` は本文のどこか（ふつうは docstring か頭のコメント）、`.md` は frontmatter(先頭の `---` の間)の YAML の注記の行に
-書く。同じ正本を名指す本文を 1 組として見る。3 つ目の写しを作った周に、誰も見ない写しが増える形にしない。`.md` は frontmatter
+よい)。`.py`・`.sh`・`.js`・`.mjs` は本文のどこか（ふつうは docstring か頭のコメント）、`.md` は frontmatter(先頭の `---` の間)の
+YAML の注記の行に書く。見る拡張子は、汚れの照合（scripts/code-dirt.py）が見るコードの拡張子と `.md` で、照合が印を見て重なりから
+外す組は、どれもここで同じことを確かめる（前は `.py` と `.md` だけを見ていたので、`.sh` に印を書くと、同じかを誰も確かめないまま
+照合の重なりから外れた。タスク bf4423）。同じ正本を名指す本文を 1 組として見る。3 つ目の写しを作った周に、誰も見ない写しが増える形にしない。`.md` は frontmatter
 の中だけを見る——役の定義(agents/*.md)は本文がそのまま役への指示になるので、印を本文に置かない。行の全体が印の形の行だけを
 印に数えるので、本文で印に触れる文書(このツールの説明など。`` ` `` で囲む)を写しに数えない。
 
@@ -43,6 +45,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SELF = pathlib.Path(__file__).resolve()  # 印を**データとして**持つのはこのツールだけ——走査からは外す
 # 印の行: 行の全体が `shared-copy: <path>`（頭に `# ` を付けてよい）。path はリポジトリの直下からの相対で、空白を含まない
 MARK = re.compile(r"^(?:#[ \t]*)?shared-copy:[ \t]*(\S+)[ \t]*$", re.M)
+SUFFIXES = (".py", ".sh", ".js", ".mjs", ".md")  # 印を見るファイル（code-dirt.py の EXTS と .md）
 PINNED = "works/.shared/core"  # works の写しの置き場。下の台帳 COPIED_FROM* の 1 行目が写した commit、2 行目からが台帳の置き場からの写しの path
 
 
@@ -75,7 +78,7 @@ def groups():
     names = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                            capture_output=True, text=True, encoding="utf-8", check=True).stdout.split("\0")
     out, bad, fixed = {}, [], pinned()
-    for p in sorted({ROOT / x for x in names if x.endswith((".py", ".md"))}):
+    for p in sorted({ROOT / x for x in names if x.endswith(SUFFIXES)}):
         if p.resolve() == SELF:
             continue
         try:

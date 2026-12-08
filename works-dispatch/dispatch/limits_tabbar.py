@@ -15,8 +15,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 TEMPLATE = HERE / "templates" / "herdr-tab-bar.toml"
 PICKER = HERE.parent / "hooks" / "run-python.sh"   # Python を選ぶ入口（フックと同じ決まり。Store へ誘う代わりの物を飛ばす）
 ENTRY = HERE / "limits_entry.py"   # タブバーが呼ぶ、版に依らない入口（herdr-config が limits_dir に写す）
-# herdr-config が limits_dir に写すファイル: 写した先の名前 → プラグインの中の元
-ENTRY_COPIES = {"limits-entry.py": ENTRY, "run-python.sh": PICKER}
+# herdr-config が limits_dir に写すファイル: 写した先の名前 → プラグインのルートからの元の path。run-python.sh は同じ
+# 置き場の pick-python.sh（選び方の本体）を読むので、一緒に写す
+ENTRY_PARTS = {"limits-entry.py": "dispatch/limits_entry.py", "run-python.sh": "hooks/run-python.sh", "pick-python.sh": "hooks/pick-python.sh"}
+ENTRY_COPIES = {name: HERE.parent / part for name, part in ENTRY_PARTS.items()}
 
 # herdr の tab_bar_right は 16 個まで。アカウントの表示と、取り直しの 1 個
 HERDR_MAX_ENTRIES = 16
@@ -51,7 +53,7 @@ def herdr_entries(accounts, script, snapshot_path, picker=PICKER):
 
 
 def copy_entry(limits_dir):
-    """版に依らない入口（limits-entry.py と run-python.sh）を limits_dir に写し、(入口, Python を選ぶ入口) のパス。写せなければ OSError。"""
+    """版に依らない入口（ENTRY_COPIES）を limits_dir に写し、(入口, Python を選ぶ入口) のパス。写せなければ OSError。"""
     d = pathlib.Path(limits_dir)
     d.mkdir(parents=True, exist_ok=True)
     for name, src in ENTRY_COPIES.items():
@@ -73,33 +75,46 @@ def entry_sources(limits_dir):
     if not script:
         return ENTRY_COPIES
     root = pathlib.Path(script).parent.parent
-    return {"limits-entry.py": root / "dispatch" / "limits_entry.py", "run-python.sh": root / "hooks" / "run-python.sh"}
+    return {name: root / part for name, part in ENTRY_PARTS.items()}
 
 
 def entry_drift(limits_dir):
     """limits_dir に写した入口のうち、元（entry_sources）と中身の違うファイルの名前の並び（写していなければ空）。"""
     d = pathlib.Path(limits_dir)
-    out = []
-    for name, src in entry_sources(d).items():
+    out, srcs = [], entry_sources(d)
+    copied = _copied(d, srcs)
+    for name, src in srcs.items():
+        if not copied or not src.is_file():
+            continue   # 写していない（herdr-config を打っていない）か、元の版がこのファイルを持たない
         try:
             if (d / name).read_text(encoding="utf-8") != src.read_text(encoding="utf-8"):
                 out.append(name)
-        except FileNotFoundError:  # noqa: S112
-            continue   # 写していない（herdr-config を打っていない）か、元の版がこのファイルを持たない
+        except FileNotFoundError:
+            out.append(name)   # 前の版で写した後に、入口の組に足された物（pick-python.sh など）
         except OSError as e:
             out.append(f"{name}（読めない: {e.strerror or e}）")
     return out
 
 
+def _copied(d, srcs):
+    """limits_dir に入口の組を写したことが在るか（どれか 1 つでも在る）。"""
+    return any((d / name).exists() for name in srcs)
+
+
 def sync_entry(limits_dir):
     """limits_dir に写した入口が元（entry_sources）と違えば写し直し、写し直した後も違う物を entry_drift の形で返す。
     入口は版に依らない物で、プラグインを上げるたびに中身だけ変わる。人が herdr-config を打ち直すのを待つと、打つまで注記が出続けた
-    （2026-10-19、my_notes のタスク 50f263）。写していない物は写さない（タブバーに入口を置くかは herdr-config で人が決める）。"""
+    （2026-10-19、my_notes のタスク 50f263）。組を 1 つも写していなければ写さない（タブバーに入口を置くかは herdr-config で人が決める）。
+    写していれば、組に後から足されたファイルも写す（run-python.sh は pick-python.sh を読むので、片方だけ新しくすると動かない）。"""
     d = pathlib.Path(limits_dir)
-    for name, src in entry_sources(d).items():
+    srcs = entry_sources(d)
+    if not _copied(d, srcs):
+        return []
+    for name, src in srcs.items():
         try:
-            if (d / name).read_text(encoding="utf-8") != (text := src.read_text(encoding="utf-8")):
-                filex.replace(str(d / name), text)
+            text = src.read_text(encoding="utf-8")
+            if not (d / name).is_file() or (d / name).read_text(encoding="utf-8") != text:
+                filex.replace(str(d / name), text)   # 組に後から足された物（前の版で写した後の pick-python.sh など）も写す
         except OSError:  # noqa: S112
-            continue   # 写していないか、読めない・書けない。残った違いは entry_drift が言う
+            continue   # 元の版がこのファイルを持たないか、読めない・書けない。残った違いは entry_drift が言う
     return entry_drift(d)
