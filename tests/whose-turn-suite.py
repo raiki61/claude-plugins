@@ -322,8 +322,8 @@ class PrBalls(unittest.TestCase):
         unseen = pr(reviews=before["reviews"], reviewRequests=requests(user("bob")))
         self.assertEqual(tiers(unseen)["bob"], 3)
 
-    def test_the_1843_order_keeps_the_rerequested_reviewer_on_turn(self):
-        """#1843 の順: 変更要求 → 作者の再依頼 → 本人が解決済みスレッドで「確認しました」（本文の無い COMMENTED つき）。
+    def test_a_reviewers_ack_in_a_resolved_thread_after_the_rerequest_keeps_their_turn(self):
+        """変更要求 → 作者の再依頼 → 本人が解決済みスレッドで相槌（本文の無い COMMENTED つき）の順。
         依頼の後の本人の相槌は何も待たないのでターンはレビュアーにあり、その行に作者の無言の催促も出さない"""
         p = pr(
             reviewDecision="CHANGES_REQUESTED",
