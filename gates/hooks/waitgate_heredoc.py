@@ -68,16 +68,8 @@ def scan_code(text, index, stop, found):
         elif char == "\n":
             index = _read_bodies(text, index + 1, pending, found, stop)
             pending = []
-        elif char == "#" and comment_at(text, index):
-            end = text.find("\n", index)
-            index = len(text) if end < 0 else end
-        elif char == "'":
-            end = text.find("'", index + 1)
-            index = len(text) if end < 0 else end + 1
-        elif char == '"':
-            index = scan_double_quote(text, index, found) + 1
-        elif text.startswith("$(", index):
-            index = scan_code(text, index + 2, ")", found) + 1
+        elif (skipped := _skip_span(text, index, char, found)) is not None:
+            index = skipped
         elif char == "`":
             if stop == "`":
                 return index
@@ -91,13 +83,37 @@ def scan_code(text, index, stop, found):
             depth = max(depth - 1, 0)
             index += 1
         else:
-            match = HEREDOC.match(text, index) if char == "<" else None
-            if match:
-                pending.append(match)
-                index = match.end()
-            else:
-                index += 1
+            index = _heredoc_head(text, index, char, pending)
     return len(text)
+
+
+def _skip_span(text, index, char, found):
+    """scan_code の、index から読み飛ばす所(コメント・単一引用・二重引用・$( ))の次の位置。二重引用と $( ) の中は scan_code で
+    読む。どれでもなければ None。"""
+    if char == "#" and comment_at(text, index):
+        end = text.find("\n", index)
+        index = len(text) if end < 0 else end
+    elif char == "'":
+        end = text.find("'", index + 1)
+        index = len(text) if end < 0 else end + 1
+    elif char == '"':
+        index = scan_double_quote(text, index, found) + 1
+    elif text.startswith("$(", index):
+        index = scan_code(text, index + 2, ")", found) + 1
+    else:
+        return None
+    return index
+
+
+def _heredoc_head(text, index, char, pending):
+    """scan_code の、ほかの段に当たらない字。`<<WORD` なら pending に積んで演算子の後ろへ、ほかは 1 字進む。→ 次に読む位置。"""
+    match = HEREDOC.match(text, index) if char == "<" else None
+    if match:
+        pending.append(match)
+        index = match.end()
+    else:
+        index += 1
+    return index
 
 
 def scan_double_quote(text, start, found):
