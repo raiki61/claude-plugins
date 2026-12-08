@@ -11,6 +11,7 @@ import types
 import unittest
 
 import api_core
+import board
 import boardhttp
 from nodes import deliver
 
@@ -48,12 +49,25 @@ class Tokens(Env):
 
     def test_refuses_local_bad_names_bad_scope_and_duplicates(self):
         path = api_core.tokens_path(self.env)
-        for name, scope in (("local", "ask"), ("Bad", "ask"), ("a/b", "ask"), ("x" * 65, "ask"), ("muse", "admin")):
+        for name, scope in (("local", "ask"), (api_core.PAGE, "read"), ("Bad", "ask"), ("a/b", "ask"), ("x" * 65, "ask"), ("muse", "admin")):
             with self.assertRaises(ValueError):
                 api_core.new_token(path, name, scope)
         api_core.new_token(path, "muse", "ask")
         with self.assertRaises(ValueError):
             api_core.new_token(path, "muse", "read")
+
+    def test_the_page_token_is_checked_like_file_entries_but_never_written(self):
+        # --board のページの鍵（範囲 owner・名前 board）は extra で渡し、ファイルの項目と同じく比べる。ファイルには書かない
+        path = api_core.tokens_path(self.env)
+        value, entry = api_core.page_token()
+        tokens = api_core.Tokens(path, extra=[entry])
+        self.assertEqual(tokens.who(value), {"name": api_core.PAGE, "scope": "owner"})
+        self.assertIsNone(tokens.who(value[:-1]))
+        self.assertFalse(os.path.exists(path))
+        other = api_core.new_token(path, "muse", "ask")
+        self.assertEqual((tokens.who(value)["name"], tokens.who(other)["name"]), (api_core.PAGE, "muse"))
+        self.assertNotIn(value, open(path, encoding="utf-8").read())
+        self.assertNotEqual(api_core.page_token()[0], value)   # 起動ごとに別の鍵
 
     def test_revoke_takes_effect_without_restart(self):
         path = api_core.tokens_path(self.env)
@@ -262,22 +276,25 @@ class Routes(Env):
         self.seen = []
         fake_core = types.SimpleNamespace(
             add_task=lambda body, who: (self.seen.append(("add", body, who)) or (202, {"id": TID, "state": "starting"})),
-            add_note=lambda tid, body, who: (200, {"id": NID, "task": tid}),
-            settle=lambda qid, body, who: (self.seen.append(("settle", qid)) or (200, {"question": qid, "already": False, "closed": 1})),
+            add_note=lambda tid, body, who: (self.seen.append(("note", tid, body["text"], who)) or (200, {"id": NID, "task": tid})),
+            settle=lambda qid, body, who: (self.seen.append(("settle", qid, who)) or (200, {"question": qid, "already": False, "closed": 1})),
             claim=lambda op, tid, prefix, claimant, ttl, fence: (self.seen.append(("claim", op, prefix, claimant)) or (200, {"lease": None})),
             task_view=lambda view, tid, now: (404, {"reason": "not_found"}))
         snap = types.SimpleNamespace(fresh=lambda: (b"{}", 1), view={"schema": 1, "tasks": {}, "roots": []}, qs=[],
-                                     cond=threading.Condition())
-        api = {"core": fake_core, "tokens": api_core.Tokens(path), "fails": boardhttp.Fails(pause=lambda s: None)}
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), boardhttp.handler(snap, b"<html></html>", api))
+                                     cond=threading.Condition(), starts=[], common_dir=lambda *a: None)
+        # --board と同じ組み方: /api/v1/ の組とページの鍵を board._api_wiring で作り、鍵をページに埋める
+        api, self.page_key = board._api_wiring(snap, types.SimpleNamespace(env=self.env), lambda inbox_for: fake_core)
+        api["fails"] = boardhttp.Fails(pause=lambda s: None)
+        page = board.page_with_key(b"<html><head>" + board.KEY_SLOT + b"</head></html>", self.page_key)
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), boardhttp.handler(snap, page, api))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def call(self, method, path, token=None, body=None, kind="application/json", host="localhost"):
+    def call(self, method, path, token=None, body=None, kind="application/json", host="localhost", origin=None):
         c = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=5)
         data = json.dumps(body).encode("utf-8") if body is not None else None
-        headers = {"Host": host}
+        headers = {"Host": host} | ({"Origin": origin} if origin is not None else {})
         if token:
             headers["Authorization"] = f"Bearer {token}"
         if data is not None:
@@ -301,7 +318,7 @@ class Routes(Env):
         self.assertEqual((code, got["id"]), (202, TID))
         self.assertEqual(self.seen[0][2], "memoria")
         self.assertEqual(self.call("POST", "/api/v1/questions/abcdef%231/settle", token=self.owner, body={})[0], 200)
-        self.assertIn(("settle", "abcdef#1"), self.seen)
+        self.assertIn(("settle", "abcdef#1", "memoria"), self.seen)
 
     def test_claim_route_maps_the_verb_and_prefixes_the_token_name(self):
         self.assertEqual(self.call("POST", f"/api/v1/tasks/{TID}/heartbeat", token=self.owner, body={"claimant": "phone", "fence": 1})[0], 200)
@@ -322,6 +339,41 @@ class Routes(Env):
 
     def test_unknown_api_path_is_404(self):
         self.assertEqual(self.call("GET", "/api/v1/nope", token=self.owner)[0], 404)
+
+    def test_the_page_carries_its_key_and_refuses_to_be_framed(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=5)
+        c.request("GET", "/", headers={"Host": "localhost"})
+        r = c.getresponse()
+        body, headers = r.read(), dict(r.getheaders())
+        c.close()
+        self.assertIn(f'content="{self.page_key}"'.encode("ascii"), body)
+        self.assertEqual(headers.get("Content-Security-Policy"), "frame-ancestors 'none'")   # 答える口が在るので、ほかのページの枠に入れない
+        self.assertEqual(headers.get("X-Frame-Options"), "DENY")
+        self.assertNotIn("Access-Control-Allow-Origin", headers)
+
+    def test_the_page_key_answers_through_the_note_and_settle_routes_as_board(self):
+        # ページの「送る」と同じ 2 つの要求。書いた人の名前は board（足しと閉じの記録の from に残る）
+        code, _, _ = self.call("POST", f"/api/v1/tasks/{TID}/notes", token=self.page_key, body={"text": "A にする"})
+        self.assertEqual(code, 200)
+        self.assertEqual(self.call("POST", "/api/v1/questions/abcdef%231/settle", token=self.page_key, body={"why": "A にする"})[0], 200)
+        self.assertEqual(self.seen, [("note", TID, "A にする", api_core.PAGE), ("settle", "abcdef#1", api_core.PAGE)])
+
+    def test_a_post_from_another_origin_is_refused_before_the_token_is_read(self):
+        port = self.server.server_address[1]
+        for origin in ("http://evil.example", "null", f"http://127.0.0.1:{port}"):
+            code, got, _ = self.call("POST", "/api/v1/questions/abcdef%231/settle", token=self.page_key, body={},
+                                     host=f"localhost:{port}", origin=origin)
+            self.assertEqual((code, got["reason"]), (403, "origin"), origin)
+        self.assertEqual(self.seen, [])
+        same = self.call("POST", "/api/v1/questions/abcdef%231/settle", token=self.page_key, body={}, host=f"localhost:{port}",
+                         origin=f"http://localhost:{port}")
+        self.assertEqual(same[0], 200)   # ボード自身のページからの要求と、Origin を付けない要求（curl など）は通る
+
+    def test_without_the_api_there_is_no_page_key(self):
+        snap = types.SimpleNamespace(starts=[], common_dir=lambda *a: None)
+        self.assertEqual(board._api_wiring(snap, types.SimpleNamespace(env=self.env), None), (None, ""))
+        page = b"<head>" + board.KEY_SLOT + b"</head>"
+        self.assertEqual(board.page_with_key(page, ""), page)   # 鍵が空のページは答える口を出さない
 
 
 class Entries(unittest.TestCase):

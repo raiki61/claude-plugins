@@ -31,6 +31,7 @@ from taskcore import ledger, states
 
 SCOPES = ("read", "ask", "owner")   # 範囲。後ろほど広い（owner は ask に加えて持ち主の問いを閉じられる）
 LOCAL = "local"                     # CLI と stdio の取り手の名前の前に付ける字。トークンの名前には使えない
+PAGE = "board"                      # --board のページの使い捨ての鍵（page_token）の名前。トークンの名前には使えない
 VIA = ("api", "mcp")
 ID_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}\Z")          # deliver.new_id の形
 QUESTION_RE = re.compile(r"(?:\d{8}-\d{6}-)?[0-9a-f]{6}(?:#\d+)?\Z")   # 問いの番号（--board と同じ <結果報告の番号>#<n>）
@@ -104,8 +105,8 @@ def _change_tokens(path, change):
 
 def new_token(path, name, scope, now=time.time):
     """名前 name・範囲 scope のトークンを作って書き、値を返す（値は 1 度だけ呼び手が画面に出す）。止める訳は ValueError。"""
-    if not C.NAME.fullmatch(name or "") or name == LOCAL:
-        raise ValueError(f"トークンの名前は [a-z0-9._-] の 1〜64 字で、{LOCAL} 以外にする")
+    if not C.NAME.fullmatch(name or "") or name in (LOCAL, PAGE):
+        raise ValueError(f"トークンの名前は [a-z0-9._-] の 1〜64 字で、{LOCAL}・{PAGE} 以外にする")
     if scope not in SCOPES:
         raise ValueError(f"範囲は {'・'.join(SCOPES)} のどれか")
     value = secrets.token_urlsafe(32)
@@ -124,11 +125,20 @@ def revoke_token(path, name):
                           else [t for t in entries if t["name"] != name])
 
 
-class Tokens:
-    """要求ごとに設定ファイルの更新時刻を見て、変わっていれば読み直す（取り消しは --board を立て直さずに効く）。"""
+def page_token():
+    """--board のページに埋める使い捨ての鍵: (値, Tokens の extra に渡す項目)。範囲は owner で、名前は PAGE（足しと閉じの記録の
+    from に残る）。ファイルには書かず、--board を止めれば効かなくなる。"""
+    value = secrets.token_urlsafe(32)
+    return value, {"name": PAGE, "scope": "owner", "sha256": _hash(value)}
 
-    def __init__(self, path):
+
+class Tokens:
+    """要求ごとに設定ファイルの更新時刻を見て、変わっていれば読み直す（取り消しは --board を立て直さずに効く）。
+    extra はファイルの外の項目（page_token の物）で、ファイルの項目と同じく比べる。"""
+
+    def __init__(self, path, extra=()):
         self.path, self.key, self.entries, self.lock = path, None, [], threading.Lock()
+        self.extra = list(extra)
 
     def _fresh(self):
         try:
@@ -146,7 +156,7 @@ class Tokens:
         if not value:
             return None
         got, h = None, _hash(value)
-        for t in self._fresh():
+        for t in self._fresh() + self.extra:
             if hmac.compare_digest(t["sha256"], h):
                 got = {"name": t["name"], "scope": t["scope"]}
         return got

@@ -1,6 +1,7 @@
 """持ち主の TODO のダッシュボードのページ（templates/board.html。docs/specs/2026-12-06-board-look-design.md）を偽のブラウザー（tests/board_page.js。node）で動かす試験のうち、ページの形と画面の描き方（PageFile・Page）。"""
 
 import datetime
+import html
 import pathlib
 import re
 import time
@@ -13,7 +14,8 @@ from .board_cases import rid, goal, link, R1, R2, area, area_link, ask, delivere
 
 
 class PageFile(unittest.TestCase):
-    """ページは 1 枚で完結し（外のファイル・CDN を読まない）、読むだけ（書き込む要求を出さない）。設計 6 と依頼の 5・6。"""
+    """ページは 1 枚で完結し（外のファイル・CDN を読まない）、書き込むのは持ち主の質問に答える小窓の 2 つの道だけ。設計 6 と依頼の 5・6、
+    タスク 4b1110（持ち主「ボードから返信打ったりもできるかな。」）。"""
 
     def setUp(self):
         self.text = pathlib.Path(board.PAGE).read_text(encoding="utf-8")
@@ -24,9 +26,19 @@ class PageFile(unittest.TestCase):
         self.assertEqual(re.findall(r"@import|\burl\(\s*['\"]?(?!data:)[^)]", self.text), [])   # CSS でも読まない
         self.assertEqual(re.findall(r"\bimport\s*\(|\bimportScripts\s*\(", self.text), [])
 
-    def test_the_page_sends_no_writing_requests(self):
-        self.assertEqual(re.findall(r"""method\s*:\s*["'`]\s*(?!get\b)\w+""", self.text, re.I), [])   # fetch は GET だけ
+    def test_the_page_writes_only_answers_through_the_api_with_the_bearer_key(self):
+        # GET でない fetch は 1 か所（post）だけで、行き先はタスクへの足しと質問を閉じる /api/v1/ の道だけ
+        self.assertEqual([m for m in re.findall(r"""method\s*:\s*["'`]\s*(\w+)""", self.text, re.I) if m.upper() != "GET"], ["POST"])
+        posts = re.findall(r"""\bpost\(\s*`([^`]*)`""", self.text)
+        self.assertEqual(sorted(re.sub(r"\$\{[^}]*\}", "<id>", u) for u in posts), ["api/v1/questions/<id>/settle", "api/v1/tasks/<id>/notes"])
+        # 鍵は Authorization の Bearer で付ける。cookie を使わないので、ほかのサイトのページから要求を偽れない（CSRF）
+        self.assertRegex(self.text, r"""["']Authorization["']\s*:\s*`Bearer \$\{KEY\}`""")
+        self.assertEqual(re.findall(r"document\.cookie|credentials\s*:", self.text), [])
         self.assertEqual(re.findall(r"<form\b|\bsendBeacon\s*\(|\bXMLHttpRequest\b|\bWebSocket\b", self.text, re.I), [])
+
+    def test_the_key_slot_is_empty_in_the_file_and_written_once(self):
+        # 鍵は --board が起動ごとに埋める（board.page_with_key）。ファイルのページは空の鍵で、答える口を出さない
+        self.assertEqual(self.text.count(board.KEY_SLOT.decode("ascii")), 1)
 
     def test_the_chip_base_rule_is_written_once(self):
         # 札（.chip）の土台の決まりは 1 つだけ。本文のパネルの担当者の札は .items の中に絞る。前は後に書いた .chip の決まりが
@@ -270,6 +282,16 @@ class Page(unittest.TestCase):
         self.assertNotIn("<script>x()</script>", html_writes(got, step))
         self.assertEqual(got["navigations"], [])   # ページを移らない
         self.assertEqual(got["errors"], [])
+
+    def test_answer_buttons_appear_on_owner_questions_only_with_the_page_key(self):
+        wait = next(a for a in self.data["turn"]["asks"] if a["id"] == self.ids["wait"])
+        qid = wait["questions"][0]["id"]
+        without = browse(self.data)
+        self.assertNotIn("data-answer=", html_writes(without))
+        got = browse(self.data, key="k" * 43)
+        self.assertEqual(got["errors"], [])
+        self.assertIn(f'data-answer="{html.escape(qid)}" data-ask="{self.ids["wait"]}"', html_writes(got))
+        self.assertEqual({r["method"] for r in got["requests"]} - {"GET"}, set())   # 押すまでは書き込まない
 
     def test_the_panel_shows_the_preview_and_keeps_the_source(self):
         r = self.ids["done"]

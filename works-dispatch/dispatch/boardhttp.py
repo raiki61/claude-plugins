@@ -16,6 +16,11 @@ import installed
 APP = "works-dispatch-board"
 PING = 15        # ページへの空の知らせの間隔（秒）。つながりが切れたのを両側が知るため
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+PAGE_HEADERS = (   # ページに答える口（書き込むボタン）が在るので、ほかのサイトの枠に入れさせない（クリックジャッキングを断る）
+    ("Content-Security-Policy", "frame-ancestors 'none'"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "no-referrer"),
+)
 
 # ---- API（/api/v1/。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3） ----
 
@@ -68,18 +73,15 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
         name = host[1:host.index("]")] if host.startswith("[") and "]" in host else host.rsplit(":", 1)[0]
         return name in LOCAL_HOSTS
 
-    def _send(self, code, kind, body):
+    def _same_origin(self):
+        """POST の Origin が無いか、ボード自身（http://<Host>）か。ブラウザーはほかのサイトのページからの POST に Origin を付けるので、
+        Bearer の鍵（CSRF はこれで通らない）に重ねて、出どころがボードでない要求を断る。Origin を付けない curl などはそのまま通す。"""
+        origin = self.headers.get("Origin")
+        return origin is None or origin == "http://" + (self.headers.get("Host") or "").strip()
+
+    def _send(self, code, kind, body, headers=()):
         self.send_response(code)
         self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def _json(self, code, value, headers=()):
-        body = json.dumps(value, ensure_ascii=False, default=str).encode("utf-8")   # 射影の値に集まり（set）などが混ざっても落ちない
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         for k, v in headers:
@@ -87,9 +89,13 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _json(self, code, value, headers=()):
+        body = json.dumps(value, ensure_ascii=False, default=str).encode("utf-8")   # 射影の値に集まり（set）などが混ざっても落ちない
+        self._send(code, "application/json; charset=utf-8", body, headers)
+
     def _api(self, method):
-        """/api/v1/ の道。Host の検査の後に呼ぶ。認証は Authorization の Bearer トークンだけ（cookie を使わないので CSRF を受けない。
-        CORS を許すヘッダーは返さない）。"""
+        """/api/v1/ の道。Host の検査（POST は Origin の検査も）の後に呼ぶ。認証は Authorization の Bearer トークンだけ（cookie を使わない
+        ので CSRF を受けない。CORS を許すヘッダーは返さない）。--board のページの答える口も、ページに埋めた鍵でこの道を通る。"""
         if self.api is None:
             return self._json(404, {"reason": "not_found"})
         hit = self._api_route(method)
@@ -190,6 +196,8 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local():
             return self._json(403, {"reason": "host"})
+        if not self._same_origin():
+            return self._json(403, {"reason": "origin"})
         if not self.path.startswith(API):
             return self._json(405, {"reason": "method_not_allowed"})
         return self._api("POST")
@@ -203,7 +211,7 @@ class _BoardHandler(http.server.BaseHTTPRequestHandler):
             return self._api("GET")
         path = self.path.split("?", 1)[0]
         if path == "/":
-            return self._send(200, "text/html; charset=utf-8", self.page)
+            return self._send(200, "text/html; charset=utf-8", self.page, PAGE_HEADERS)
         if path == "/data":
             return self._send(200, "application/json; charset=utf-8", self.snap.fresh()[0])
         if path == "/health":

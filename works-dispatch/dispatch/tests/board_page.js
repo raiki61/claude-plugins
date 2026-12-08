@@ -11,7 +11,8 @@
 //
 // Scenario JSON: {"permission": "granted"|"denied"|"default", "storage": {key: value},
 //                 "data": <JSON served at data>, "texts": {receipt: <JSON served at text?id=receipt>},
-//                 "updates": [<JSON sent as an SSE "update" event>, ...], "click": <receipt or absent>}
+//                 "updates": [<JSON sent as an SSE "update" event>, ...], "click": <receipt or absent>,
+//                 "key": <content of <meta name="works-dispatch-key"> (the page key board.py writes in), or absent for "">}
 // "click": after the updates, for every data-* attribute whose value is the receipt in the written HTML, a fake click
 // target carrying only that attribute is sent to every click listener (document, window, elements, onclick properties,
 // and inline onclick="..." attributes that mention the receipt). The clicks are written as the last step.
@@ -103,7 +104,14 @@ const docListeners = [];
 const document = fakeElement("#document");
 const docExtra = {
   getElementById: id => { if (!byId.has(id)) byId.set(id, fakeElement()); return byId.get(id); },
-  querySelector: s => { if (!bySelector.has(s)) bySelector.set(s, fakeElement()); return bySelector.get(s); },
+  querySelector: s => {
+    if (!bySelector.has(s)) {
+      const el = fakeElement();
+      if (String(s).includes("works-dispatch-key")) el.setAttribute("content", sc.key || "");
+      bySelector.set(s, el);
+    }
+    return bySelector.get(s);
+  },
   querySelectorAll: () => [],
   createElement: t => fakeElement(t),
   createDocumentFragment: () => fakeElement("#fragment"),
