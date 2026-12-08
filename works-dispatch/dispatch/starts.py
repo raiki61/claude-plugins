@@ -73,6 +73,48 @@ def _boss(report_to, company, companies, ports):
             "boss-inbox": deliver.inbox_of(common) if common else None}, None
 
 
+def _the_role(skill, info):
+    """受け持ちの役を会社の形から引く。無いか、AI の部署を持たない役なら None。"""
+    shape = role.load(info["path"], info["text"])
+    the_role = shape["roles"].get(role.current(shape, skill["role"]))
+    if the_role is None or the_role.get("machine"):
+        return None
+    return the_role
+
+
+def _earlier_departments(company, name, inbox, ports):
+    """前の回の部署: 受け持ちの名前の部署と、per-ask の受け持ちの前の起動が立てた「<受け持ち>：<タスク番号の終わり 6 字>」の部署
+    （同じ受け持ちへのふつうのタスクが立てた部署は数えない）。"""
+    earlier = {role.per_ask_name(name, r["id"]) for r in (deliver.records(inbox) if inbox else ())
+               if r.get("kind") == "start" and r.get("skill") == name and r.get("id")}
+    return [d for d in company["departments"] if d["attrs"].get("name") == name] + \
+        [d for d in company["departments"] if d["attrs"].get("name") in earlier]
+
+
+def _still_running_line(skill, name, running):
+    """前の回の部署がまだ立っているときの、起動しなかった行。"""
+    stray = skill.get("lifetime") == role.PER_ASK and running[0]["attrs"].get("name") == name
+    return (f"起動しなかった: 受け持ち「{name}」の前の回の部署がまだ立っている（{running[0]['path']}）。"
+            + (f"per-ask の受け持ちの素の名前で立った部署（前の版の起動が立てた物）なので、--retire {name} で畳む（順番待ちのタスクは"
+               "畳む前にタスクごとの部署へ回る）" if stray else
+               "結果報告して畳まれて（--done・--clean --apply）から起動する"))
+
+
+def _send_start(company, skill, by, ports, a, task, inbox, ask_id, per_ask, text, boss):
+    """タスクの本文を置いて --ask で送り、起動の記録を足す。(終了の値, 出す行)。"""
+    name, st = skill["name"], skill["start"]
+    brief = deliver.put(inbox, f"{ask_id}-start.md", start.body(name, by, text))
+    ns = argparse.Namespace(**{**vars(a), "ask": f"{company['name']}/{skill['role']}", "text": None, "brief": brief,
+                               "task": role.per_ask_name(name, ask_id) if per_ask else name, "branch": start.branch(skill, ask_id), "role": None, "persistent": False,
+                               "ask_id": ask_id, "from_boss": boss, "forward": False, "title": f"受け持ち「{name}」の起動（{by}）"})
+    rc = orders.ask(ns, ports, company["root"], task)
+    deliver.log(inbox, {"kind": "start", "skill": name, "id": ask_id, "by": by, "report_to": st["report_to"],
+                        "status": "sent" if rc == 0 else "failed", "at": ports.now()})
+    if rc != 0:
+        return 1, [f"受け持ち「{name}」を起動しようとしたが、タスクが通らなかった（終了の値 {rc}。上の出力を見る）"]
+    return 0, [f"起動した: {company['name']}/{ns.task}（{by}）タスク番号 {ask_id}。結果報告は {st['report_to']} に返る"]
+
+
 def fire(company, companies, skill, by, ports, a, task, settings):
     """受け持ちを 1 つ起動する。(終了の値 0 起動した・1 起動できなかった・2 起動しなかった〔形の誤りか前の回が立っている〕, 出す行)。
     by は本文の頭とログに書く、起動した者（周期かコマンド）。"""
@@ -80,26 +122,16 @@ def fire(company, companies, skill, by, ports, a, task, settings):
     info = tree.read_info(company["root"], settings, ports.git)
     if not skill.get("role"):
         return 2, [f"止めた: 受け持ち「{name}」に役（role）が無いので起動できない"]
-    shape = role.load(info["path"], info["text"])
-    the_role = shape["roles"].get(role.current(shape, skill["role"]))
-    if the_role is None or the_role.get("machine"):
+    the_role = _the_role(skill, info)
+    if the_role is None:
         return 2, [f"止めた: 受け持ち「{name}」の役「{skill['role']}」が会社の形に無いか、AI の部署を持たない役"]
     life = role.lifetime_at(the_role, info["skills"], name)
     common = ports.git.common_dir(company["root"])
     inbox = deliver.inbox_of(common)
-    # 前の回の部署: 受け持ちの名前の部署と、per-ask の受け持ちの前の起動が立てた「<受け持ち>：<タスク番号の終わり 6 字>」の部署
-    # （同じ受け持ちへのふつうのタスクが立てた部署は数えない）
-    earlier = {role.per_ask_name(name, r["id"]) for r in (deliver.records(inbox) if inbox else ())
-               if r.get("kind") == "start" and r.get("skill") == name and r.get("id")}
-    running = [d for d in company["departments"] if d["attrs"].get("name") == name] + \
-        [d for d in company["departments"] if d["attrs"].get("name") in earlier]
+    running = _earlier_departments(company, name, inbox, ports)
     resident = bool(running) and running[0]["attrs"].get("name") == name and running[0]["attrs"].get("lifecycle") == gitx.PERSISTENT
     if running and life != role.ALWAYS and not resident:
-        stray = skill.get("lifetime") == role.PER_ASK and running[0]["attrs"].get("name") == name
-        return 2, [f"起動しなかった: 受け持ち「{name}」の前の回の部署がまだ立っている（{running[0]['path']}）。"
-                   + (f"per-ask の受け持ちの素の名前で立った部署（前の版の起動が立てた物）なので、--retire {name} で畳む（順番待ちのタスクは"
-                      "畳む前にタスクごとの部署へ回る）" if stray else
-                      "結果報告して畳まれて（--done・--clean --apply）から起動する")]
+        return 2, [_still_running_line(skill, name, running)]
     # per-ask の受け持ちは、タスクと同じく起動ごとに「<受け持ち>：<タスク番号の終わり 6 字>」の部署を立てる。前は素の受け持ちの名前で
     # 立て、後から同じ受け持ちへ頼んだ物がみなその部署の順番待ちに積まれた（タスク番号 36ea2a）。受け持ちの名前の always の部署が立って
     # いれば、今までどおりその順番待ちに積む。per-ask かはタスクと同じく、tree.read_info が解いた受け持ちの lifetime（deliver.find_target の per_ask）
@@ -115,16 +147,7 @@ def fire(company, companies, skill, by, ports, a, task, settings):
         return 0, [f"起動する: {company['name']}/{role.per_ask_name(name, ask_id) if per_ask else name}（役 {skill['role']}、{by}）"
                    f"→ 結果報告は {st['report_to']} に返す",
                    f"- タスクの本文の頭: {start.body(name, by, text).splitlines()[0]}"]
-    brief = deliver.put(inbox, f"{ask_id}-start.md", start.body(name, by, text))
-    ns = argparse.Namespace(**{**vars(a), "ask": f"{company['name']}/{skill['role']}", "text": None, "brief": brief,
-                               "task": role.per_ask_name(name, ask_id) if per_ask else name, "branch": start.branch(skill, ask_id), "role": None, "persistent": False,
-                               "ask_id": ask_id, "from_boss": boss, "forward": False, "title": f"受け持ち「{name}」の起動（{by}）"})
-    rc = orders.ask(ns, ports, company["root"], task)
-    deliver.log(inbox, {"kind": "start", "skill": name, "id": ask_id, "by": by, "report_to": st["report_to"],
-                        "status": "sent" if rc == 0 else "failed", "at": ports.now()})
-    if rc != 0:
-        return 1, [f"受け持ち「{name}」を起動しようとしたが、タスクが通らなかった（終了の値 {rc}。上の出力を見る）"]
-    return 0, [f"起動した: {company['name']}/{ns.task}（{by}）タスク番号 {ask_id}。結果報告は {st['report_to']} に返る"]
+    return _send_start(company, skill, by, ports, a, task, inbox, ask_id, per_ask, text, boss)
 
 
 def _caller(a, ports, cwd, sessions_):

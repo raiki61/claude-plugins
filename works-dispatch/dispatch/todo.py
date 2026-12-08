@@ -85,55 +85,52 @@ def when(at):
     return time.strftime("%m-%d %H:%M", time.localtime(at)) if at else "-"
 
 
-def todo(a, ports, cwd):
-    """--todo。終了の値を返す。"""
-    common = ports.git.common_dir(cwd)
-    if not common:
-        print(f"止めた: {cwd} が git でないので、受信箱が決まらない（会社の本社か部署の場所から打つ）")
-        return 2
-    inboxes, rows = inboxes_from([deliver.inbox_of(common)], ports.git.common_dir)
-    view = ledger.build(rows, title_of=lambda f: deliver.task_title(f, 60), questions_of=questions, reminders=remind.project(rows))
-    top = None
-    if a.todo:
-        hits = [i for i in view["tasks"] if i == a.todo or i.endswith("-" + a.todo)]
-        got = [r for i, r in view["reminders"].items() if i == a.todo or i.endswith("-" + a.todo)]
-        if got and not hits and len(got) == 1:
-            if a.html or getattr(a, "state", None) or getattr(a, "to", None):
-                print(f"止めた: タスク番号 {got[0]['id']} はリマインダーで、--html・--state・--to はタスクにだけ使える（付けずに打ち直す）")
-                return 2
-            return reminder(view, got[0], ports.now(), a.json, inboxes)
-        hits += [r["id"] for r in got]
-        if len(hits) != 1:
-            print(f"止めた: タスク番号 {a.todo} がログに" + ("無い" if not hits else f" {len(hits)} 件ある（長いタスク番号で渡す）"))
-            return 2
-        top = hits[0]
-    now = ports.now()
-    states = None
-    if getattr(a, "state", None):
-        states = [ledger.state_of(w.strip()) for w in a.state.split(",") if w.strip()]
-        if not states or None in states:
-            print(f"止めた: --state {a.state} に知らない状態が在る（使える物: "
-                  + "・".join(f"{k}（{v[0]}）" for k, v in ledger.STATES.items()) + "）")
-            return 2
-    to = getattr(a, "to", None)
-    ids = ledger.scope(view, top, to)
-    counted = ledger.tally(view, ids, now)
-    filtering = states is not None or bool(to)
-    if filtering and states is None:
-        states = list(ledger.STATES) if a.all else ["queued", "working", "waiting"]
-    if a.html:
-        forest = ledger.flat(view, ids, states) if filtering else ledger.select(view, top, everything=True)
-        made = time.strftime("%Y-%m-%d %H:%M", time.localtime(now))
-        try:
-            with open(os.path.expanduser(a.html), "w", encoding="utf-8") as f:
-                f.write(ledger.page(forest, view, made, when, everything=filtering or a.all or top is not None, counted=counted,
-                                    flat=filtering))
-        except OSError as e:
-            print(f"止めた: ページを書けない（{e}）")
-            return 1
-        print(f"タスクの木のページを書いた: {a.html}（ログ {len(inboxes)} つから {len(view['tasks'])} 件）")
-        return 0
-    forest = ledger.flat(view, ids, states) if filtering else ledger.select(view, top, everything=a.all or top is not None)
+def _target(a, view, inboxes, ports):
+    """--todo <タスク番号> の絞り先。(絞り先のタスク番号か None, 終わりの値か None)。終わりの値が None でなければそこで終える。"""
+    if not a.todo:
+        return None, None
+    hits = [i for i in view["tasks"] if i == a.todo or i.endswith("-" + a.todo)]
+    got = [r for i, r in view["reminders"].items() if i == a.todo or i.endswith("-" + a.todo)]
+    if got and not hits and len(got) == 1:
+        if a.html or getattr(a, "state", None) or getattr(a, "to", None):
+            print(f"止めた: タスク番号 {got[0]['id']} はリマインダーで、--html・--state・--to はタスクにだけ使える（付けずに打ち直す）")
+            return None, 2
+        return None, reminder(view, got[0], ports.now(), a.json, inboxes)
+    hits += [r["id"] for r in got]
+    if len(hits) != 1:
+        print(f"止めた: タスク番号 {a.todo} がログに" + ("無い" if not hits else f" {len(hits)} 件ある（長いタスク番号で渡す）"))
+        return None, 2
+    return hits[0], None
+
+
+def _states_of(a):
+    """--state の状態の並び。(並びか None, 知らない状態が在るか)。在れば止めた行を出す。"""
+    if not getattr(a, "state", None):
+        return None, False
+    states = [ledger.state_of(w.strip()) for w in a.state.split(",") if w.strip()]
+    if not states or None in states:
+        print(f"止めた: --state {a.state} に知らない状態が在る（使える物: "
+              + "・".join(f"{k}（{v[0]}）" for k, v in ledger.STATES.items()) + "）")
+        return None, True
+    return states, False
+
+
+def _write_html(a, view, forest, counted, filtering, top, inboxes, now):
+    """--html のページを書く。終了の値を返す。"""
+    made = time.strftime("%Y-%m-%d %H:%M", time.localtime(now))
+    try:
+        with open(os.path.expanduser(a.html), "w", encoding="utf-8") as f:
+            f.write(ledger.page(forest, view, made, when, everything=filtering or a.all or top is not None, counted=counted,
+                                flat=filtering))
+    except OSError as e:
+        print(f"止めた: ページを書けない（{e}）")
+        return 1
+    print(f"タスクの木のページを書いた: {a.html}（ログ {len(inboxes)} つから {len(view['tasks'])} 件）")
+    return 0
+
+
+def _show(a, view, rows, forest, counted, states, to, top, filtering, inboxes, now):
+    """木と注意書きを JSON か文で出す。終了の値を返す。"""
     # 裏の処理の失敗・誰も受けないタスク・ログの大きさ。受信箱が 2 つ以上なら、どの受信箱の話かを頭に付ける
     notes = [(f"{x}: " if len(inboxes) > 1 else "") + n for x in inboxes for n in health.inbox_notes(x, now)] + strays(view, rows, inboxes)
     notes += forgotten(rows)
@@ -146,6 +143,34 @@ def todo(a, ports, cwd):
     empty = "当たるタスクは無い" if filtering else "開いているタスクは無い（完了した物は --all で出す）"
     print("\n".join([f"! {n}" for n in notes] + reminder_lines(rems) + [ledger.tally_line(counted), ""] + (out or [empty])))
     return 0
+
+
+def todo(a, ports, cwd):
+    """--todo。終了の値を返す。"""
+    common = ports.git.common_dir(cwd)
+    if not common:
+        print(f"止めた: {cwd} が git でないので、受信箱が決まらない（会社の本社か部署の場所から打つ）")
+        return 2
+    inboxes, rows = inboxes_from([deliver.inbox_of(common)], ports.git.common_dir)
+    view = ledger.build(rows, title_of=lambda f: deliver.task_title(f, 60), questions_of=questions, reminders=remind.project(rows))
+    top, rc = _target(a, view, inboxes, ports)
+    if rc is not None:
+        return rc
+    now = ports.now()
+    states, bad = _states_of(a)
+    if bad:
+        return 2
+    to = getattr(a, "to", None)
+    ids = ledger.scope(view, top, to)
+    counted = ledger.tally(view, ids, now)
+    filtering = states is not None or bool(to)
+    if filtering and states is None:
+        states = list(ledger.STATES) if a.all else ["queued", "working", "waiting"]
+    if a.html:
+        forest = ledger.flat(view, ids, states) if filtering else ledger.select(view, top, everything=True)
+        return _write_html(a, view, forest, counted, filtering, top, inboxes, now)
+    forest = ledger.flat(view, ids, states) if filtering else ledger.select(view, top, everything=a.all or top is not None)
+    return _show(a, view, rows, forest, counted, states, to, top, filtering, inboxes, now)
 
 
 def reminder(view, rem, now, as_json, inboxes):

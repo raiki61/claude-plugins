@@ -138,6 +138,87 @@ def _str(d, key, where, problems):
     return v
 
 
+def _name_and_command(a, where, seen, problems):
+    """アカウントの name と command を読む。name の重なりも問題にする。"""
+    name, command = _str(a, "name", where, problems), _str(a, "command", where, problems)
+    if name in seen:
+        # 名前で引く表（使用率の控えのファイル <limits_dir>/<name>.json など）で、後の 1 つが前の 1 つを隠す
+        problems.append(f"{where}: name の {name} が {seen[name]} と重なる")
+    elif name:
+        seen[name] = where
+    return name, command
+
+
+def _login_fields(a, where, problems):
+    """ログインの置き場の config_dir・keychain_service・token_file を読む（(cdir, service, token_file)）。"""
+    cdir = a.get("config_dir")
+    if cdir is not None and not isinstance(cdir, str):
+        problems.append(f"{where}: config_dir が文字列で無い")
+        cdir = None
+    service = a.get("keychain_service")
+    if service is not None and not isinstance(service, str):
+        problems.append(f"{where}: keychain_service が文字列で無い")
+        service = None
+    token_file = a.get("token_file")
+    if token_file is not None and (not isinstance(token_file, str) or not token_file):
+        problems.append(f"{where}: token_file が空でない文字列で無い")
+        token_file = None
+    return cdir, service, token_file
+
+
+def _limits_and_plan(a, where, problems):
+    """limits と plan を読む（(has_limits, plan)）。"""
+    has_limits = a.get("limits", True)
+    if not isinstance(has_limits, bool):
+        problems.append(f"{where}: limits が true か false で無い")
+        has_limits = True
+    plan = a.get("plan")
+    if plan is not None and (not isinstance(plan, str) or not re.fullmatch(r"[a-z0-9_]+", plan)):
+        problems.append(f"{where}: plan がログインの記録と同じ形（英小文字・数字・_ の語。例 default_claude_max_20x）で無い")
+        plan = None
+    elif plan is not None and not has_limits:
+        problems.append(f"{where}: limits = false のアカウントにはプランが無いので、plan は書かない")
+        plan = None
+    return has_limits, plan
+
+
+def _open_fields(a, where, problems):
+    """named_only と max_open を読む（(named_only, max_open)）。"""
+    named_only = a.get("named_only", False)
+    if not isinstance(named_only, bool):
+        problems.append(f"{where}: named_only が true か false で無い")
+        named_only = False
+    max_open = a.get("max_open", 1)
+    if isinstance(max_open, bool) or not isinstance(max_open, int) or max_open < 1:
+        problems.append(f"{where}: max_open が 1 以上の整数で無い")
+        max_open = 1
+    return named_only, max_open
+
+
+def _hours_field(a, where, margin, problems):
+    """hours を読む。margin が hours の長さ以上なら、選ばれないことも問題にする。"""
+    hours = a.get("hours")
+    if hours is not None:
+        hours = parse_hours(hours)
+        if isinstance(hours, str):
+            problems.append(f"{where}: {hours}")
+            hours = None
+    if hours is not None and hours.length < 24 * 60 and margin >= hours.length:
+        problems.append(f"{where}: hours_margin_minutes（{margin:g} 分）が hours の長さ以上なので、このアカウントは一度も選ばれない")
+    return hours
+
+
+def _account_of(a, where, margin, seen, problems):
+    """表 1 つ（accounts の 1 要素）から Account を作る。"""
+    name, command = _name_and_command(a, where, seen, problems)
+    cdir, service, token_file = _login_fields(a, where, problems)
+    has_limits, plan = _limits_and_plan(a, where, problems)
+    named_only, max_open = _open_fields(a, where, problems)
+    hours = _hours_field(a, where, margin, problems)
+    return Account(name, command, os.path.expanduser(cdir) if cdir else None, service or None, has_limits, plan,
+                   hours, named_only, max_open, os.path.expanduser(token_file) if token_file else None)
+
+
 def parse_accounts(items, margin):
     """設定の accounts の並び（TOML を読んだ表の並び）を (Account の並び, 問題の文の並び) にする。margin は hours_margin_minutes。
     問題が在っても、読めた分は返す（呼び手が問題をまとめて止める）。知らない鍵は見ない（呼び手が注記にする）。"""
@@ -147,53 +228,7 @@ def parse_accounts(items, margin):
         if not isinstance(a, dict):
             problems.append(f"{where} が表で無い")
             continue
-        name, command = _str(a, "name", where, problems), _str(a, "command", where, problems)
-        if name in seen:
-            # 名前で引く表（使用率の控えのファイル <limits_dir>/<name>.json など）で、後の 1 つが前の 1 つを隠す
-            problems.append(f"{where}: name の {name} が {seen[name]} と重なる")
-        elif name:
-            seen[name] = where
-        cdir = a.get("config_dir")
-        if cdir is not None and not isinstance(cdir, str):
-            problems.append(f"{where}: config_dir が文字列で無い")
-            cdir = None
-        service = a.get("keychain_service")
-        if service is not None and not isinstance(service, str):
-            problems.append(f"{where}: keychain_service が文字列で無い")
-            service = None
-        token_file = a.get("token_file")
-        if token_file is not None and (not isinstance(token_file, str) or not token_file):
-            problems.append(f"{where}: token_file が空でない文字列で無い")
-            token_file = None
-        has_limits = a.get("limits", True)
-        if not isinstance(has_limits, bool):
-            problems.append(f"{where}: limits が true か false で無い")
-            has_limits = True
-        plan = a.get("plan")
-        if plan is not None and (not isinstance(plan, str) or not re.fullmatch(r"[a-z0-9_]+", plan)):
-            problems.append(f"{where}: plan がログインの記録と同じ形（英小文字・数字・_ の語。例 default_claude_max_20x）で無い")
-            plan = None
-        elif plan is not None and not has_limits:
-            problems.append(f"{where}: limits = false のアカウントにはプランが無いので、plan は書かない")
-            plan = None
-        named_only = a.get("named_only", False)
-        if not isinstance(named_only, bool):
-            problems.append(f"{where}: named_only が true か false で無い")
-            named_only = False
-        max_open = a.get("max_open", 1)
-        if isinstance(max_open, bool) or not isinstance(max_open, int) or max_open < 1:
-            problems.append(f"{where}: max_open が 1 以上の整数で無い")
-            max_open = 1
-        hours = a.get("hours")
-        if hours is not None:
-            hours = parse_hours(hours)
-            if isinstance(hours, str):
-                problems.append(f"{where}: {hours}")
-                hours = None
-        if hours is not None and hours.length < 24 * 60 and margin >= hours.length:
-            problems.append(f"{where}: hours_margin_minutes（{margin:g} 分）が hours の長さ以上なので、このアカウントは一度も選ばれない")
-        accounts.append(Account(name, command, os.path.expanduser(cdir) if cdir else None, service or None, has_limits, plan,
-                                hours, named_only, max_open, os.path.expanduser(token_file) if token_file else None))
+        accounts.append(_account_of(a, where, margin, seen, problems))
     return accounts, problems
 
 
@@ -336,6 +371,50 @@ def lasting_hot(windows, early_percent, reset_hours, now):
             and (windows[k]["resets_at"] is None or windows[k]["resets_at"] - now > reset_hours * 3600)]
 
 
+def _usage_of(a, limits, limit_percent, now):
+    """アカウント 1 つの控えを読んで (raw, old, known, w) にする。w は枠の名 → window の表。"""
+    raw = limits.get(a.name) if a.limits else None
+    old = stale(raw, now)   # 古い控え（取り直せていない）は、使用率が分からない物と同じに扱う
+    known = isinstance(raw, dict) and not old
+    w = {k: window(raw.get(k) if known else None, now) for k in WINDOWS}
+    return raw, old, known, w
+
+
+def _row(a, i, usage, limit_percent, now, running, margin_minutes, early_percent, early_reset_hours):
+    """アカウント 1 つ（設定の i 番目）の行。usage は _usage_of の返し。"""
+    raw, old, known, w = usage
+    over = [k for k in WINDOWS if w[k]["used"] is not None and w[k]["used"] >= limit_percent]
+    used = [w[k]["used"] for k in WINDOWS if w[k]["used"] is not None]
+    last = [window(raw.get(k), now)["used"] for k in WINDOWS] if old else []
+    closed = shut(a.hours, now, margin_minutes)
+    ends = [w[k]["resets_at"] for k in over] + ([reopens(a.hours, now)] if closed else [])
+    why_not = [f"{k} が {w[k]['used']}% で上限 {limit_percent}% に達した" for k in over] + ([closed] if closed else [])
+    named_only = getattr(a, "named_only", False)
+    return {
+        "name": a.name,
+        "command": a.command,
+        "config_dir": a.config_dir,
+        "seven_day": w["seven_day"],
+        "five_hour": w["five_hour"],
+        "known": known,
+        "absent": [k for k in WINDOWS if known and raw.get(k) is None and any(isinstance(raw.get(j), dict) for j in WINDOWS)],
+        "stale": old,
+        "stale_over": any(u is not None and u >= limit_percent for u in last),
+        "eligible": not why_not and not named_only,
+        "reason": "、".join(why_not) or (NAMED_ONLY if named_only else None),
+        "named_only": named_only,
+        "named_ok": named_only and not why_not,
+        "eligible_at": max(ends) if why_not and None not in ends and not named_only else None,
+        "hours": a.hours.text if a.hours else None,
+        "shut": closed is not None,
+        "score": urgency(w["seven_day"], w["five_hour"], limit_percent, now) if known else None,
+        "held": known and bool(lasting_hot(w, early_percent, early_reset_hours, now)),
+        "peak": max(used) if used else None,
+        "running": running.get(a.name, 0),
+        "_order": i,
+    }
+
+
 def rank(accounts, limits, limit_percent, now, running=None, margin_minutes=DEFAULT_HOURS_MARGIN_MINUTES,
          early_percent=DEFAULT_EARLY_PERCENT, early_reset_hours=DEFAULT_EARLY_RESET_HOURS):
     """アカウントを選ぶ順に並べた行の並び。limits は名 → 控え（read_usage の形）、running は名 → 動いている会話の数（無い名は 0）。
@@ -351,42 +430,8 @@ def rank(accounts, limits, limit_percent, now, running=None, margin_minutes=DEFA
     - named_ok: 名指しのときだけ使うアカウントで、上限にも時間帯にも外れていない（名指せば使える）か。
     - absent: known なのに null だった枠の名の並び（5 時間の枠の無いアカウントなら ["five_hour"]）。どの枠も null のときは空。"""
     running = running or {}
-    rows = []
-    for i, a in enumerate(accounts):
-        raw = limits.get(a.name) if a.limits else None
-        old = stale(raw, now)   # 古い控え（取り直せていない）は、使用率が分からない物と同じに扱う
-        known = isinstance(raw, dict) and not old
-        w = {k: window(raw.get(k) if known else None, now) for k in WINDOWS}
-        over = [k for k in WINDOWS if w[k]["used"] is not None and w[k]["used"] >= limit_percent]
-        used = [w[k]["used"] for k in WINDOWS if w[k]["used"] is not None]
-        last = [window(raw.get(k), now)["used"] for k in WINDOWS] if old else []
-        closed = shut(a.hours, now, margin_minutes)
-        ends = [w[k]["resets_at"] for k in over] + ([reopens(a.hours, now)] if closed else [])
-        why_not = [f"{k} が {w[k]['used']}% で上限 {limit_percent}% に達した" for k in over] + ([closed] if closed else [])
-        named_only = getattr(a, "named_only", False)
-        rows.append({
-            "name": a.name,
-            "command": a.command,
-            "config_dir": a.config_dir,
-            "seven_day": w["seven_day"],
-            "five_hour": w["five_hour"],
-            "known": known,
-            "absent": [k for k in WINDOWS if known and raw.get(k) is None and any(isinstance(raw.get(j), dict) for j in WINDOWS)],
-            "stale": old,
-            "stale_over": any(u is not None and u >= limit_percent for u in last),
-            "eligible": not why_not and not named_only,
-            "reason": "、".join(why_not) or (NAMED_ONLY if named_only else None),
-            "named_only": named_only,
-            "named_ok": named_only and not why_not,
-            "eligible_at": max(ends) if why_not and None not in ends and not named_only else None,
-            "hours": a.hours.text if a.hours else None,
-            "shut": closed is not None,
-            "score": urgency(w["seven_day"], w["five_hour"], limit_percent, now) if known else None,
-            "held": known and bool(lasting_hot(w, early_percent, early_reset_hours, now)),
-            "peak": max(used) if used else None,
-            "running": running.get(a.name, 0),
-            "_order": i,
-        })
+    rows = [_row(a, i, _usage_of(a, limits, limit_percent, now), limit_percent, now, running, margin_minutes, early_percent, early_reset_hours)
+            for i, a in enumerate(accounts)]
     rows.sort(key=lambda r: (
         not r["eligible"],
         not r["known"],
@@ -530,7 +575,8 @@ def _child(cmd, env):
         return 127
 
 
-def main(argv=None, env=os.environ):
+def _parser():
+    """コマンドの引数の表（rank・pick・exec・gh-exec）。"""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", help=f"設定のファイル（TOML）。省くと環境変数 {SETTINGS_ENV}")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -549,33 +595,73 @@ def main(argv=None, env=os.environ):
     g.add_argument("rest", nargs=argparse.REMAINDER)
     for q in (r, p, x):
         q.add_argument("--now", type=float, help="時刻を固定する（試験用）。省くと今")
-    a = ap.parse_args(argv)
+    return ap
+
+
+def _gh_user(a, env):
+    """gh-exec の gh のアカウントを決める。決められないとき (None, 終わりの値) を返す（対応表に無いときは起動まで済ませた値）。"""
+    user = a.user
+    if user:
+        return user, None
+    owner = a.owner or owner_of(a.repo)
+    if not owner:
+        print(f"--repo {a.repo} から OWNER を読めない（OWNER/NAME の形で書く）", file=sys.stderr)
+        return None, 2
+    table = a.owners or env.get(OWNERS_ENV)
+    if not table:
+        print(f"--owner と --repo には、対応表を --owners か環境変数 {OWNERS_ENV} で指す", file=sys.stderr)
+        return None, 2
+    if not os.path.isfile(os.path.expanduser(table)):
+        print(f"対応表 {table} が無い（--owners か環境変数 {OWNERS_ENV} のパスを確かめる）", file=sys.stderr)
+        return None, 2
+    user = user_for(owner, read_owners(table))
+    if not user:
+        print(f"対応表に {owner} が無いので、gh の今の設定のまま起動する", file=sys.stderr)
+        return None, _child(a.rest, dict(env))
+    return user, None
+
+
+def _gh_exec(a, env):
+    """gh-exec。gh のアカウントの鍵を子の環境にだけ入れて起動し、終わりの値を返す。"""
+    user, code = _gh_user(a, env)
+    if user is None:
+        return code
+    try:
+        child = gh_env(user, env)
+    except TokenError as e:
+        print(e, file=sys.stderr)
+        return 2
+    child.pop("GITHUB_TOKEN", None)   # gh の外のツールが古い鍵を拾わないよう、渡すのは GH_TOKEN だけにする
+    return _child(a.rest, child)
+
+
+def _named_gate(a, rows):
+    """exec --account の名指しを rows の頭に出す。名指せなければ (rows, 終わりの値)、通れば (rows, None)。"""
+    rows = named(rows, a.account)
+    if not rows or rows[0]["name"] != a.account:
+        print(f"アカウント {a.account} は設定に無い", file=sys.stderr)
+        return rows, 2
+    if not rows[0]["eligible"]:
+        print(f"アカウント {a.account} は選べない（{rows[0]['reason']}）", file=sys.stderr)
+        return rows, 1
+    return rows, None
+
+
+def _pick(head, rows, now, as_json):
+    """pick。選んだ 1 件を出す。"""
+    pick = {"name": head["name"], "command": head["command"], "config_dir": head["config_dir"], "why": why(head, now)}
+    if as_json:
+        print(json.dumps({"pick": pick, "accounts": rows}, ensure_ascii=False, indent=2))
+    else:
+        print(f"{pick['name']}: {pick['command']} — {pick['why']}")
+    return 0
+
+
+def main(argv=None, env=os.environ):
+    a = _parser().parse_args(argv)
 
     if a.cmd == "gh-exec":
-        user = a.user
-        if not user:
-            owner = a.owner or owner_of(a.repo)
-            if not owner:
-                print(f"--repo {a.repo} から OWNER を読めない（OWNER/NAME の形で書く）", file=sys.stderr)
-                return 2
-            table = a.owners or env.get(OWNERS_ENV)
-            if not table:
-                print(f"--owner と --repo には、対応表を --owners か環境変数 {OWNERS_ENV} で指す", file=sys.stderr)
-                return 2
-            if not os.path.isfile(os.path.expanduser(table)):
-                print(f"対応表 {table} が無い（--owners か環境変数 {OWNERS_ENV} のパスを確かめる）", file=sys.stderr)
-                return 2
-            user = user_for(owner, read_owners(table))
-            if not user:
-                print(f"対応表に {owner} が無いので、gh の今の設定のまま起動する", file=sys.stderr)
-                return _child(a.rest, dict(env))
-        try:
-            child = gh_env(user, env)
-        except TokenError as e:
-            print(e, file=sys.stderr)
-            return 2
-        child.pop("GITHUB_TOKEN", None)   # gh の外のツールが古い鍵を拾わないよう、渡すのは GH_TOKEN だけにする
-        return _child(a.rest, child)
+        return _gh_exec(a, env)
 
     s, problems = load_settings(a.config, env)
     if problems:
@@ -587,24 +673,15 @@ def main(argv=None, env=os.environ):
         print(json.dumps({"accounts": rows}, ensure_ascii=False, indent=2))
         return 0
     if a.cmd == "exec" and a.account:
-        rows = named(rows, a.account)
-        if not rows or rows[0]["name"] != a.account:
-            print(f"アカウント {a.account} は設定に無い", file=sys.stderr)
-            return 2
-        if not rows[0]["eligible"]:
-            print(f"アカウント {a.account} は選べない（{rows[0]['reason']}）", file=sys.stderr)
-            return 1
+        rows, code = _named_gate(a, rows)
+        if code is not None:
+            return code
     head = rows[0] if rows and rows[0]["eligible"] else None
     if head is None:
         print("選べるアカウントが無い: " + "／".join(f"{x['name']}（{x['reason']}）" for x in rows), file=sys.stderr)
         return 1
     if a.cmd == "pick":
-        pick = {"name": head["name"], "command": head["command"], "config_dir": head["config_dir"], "why": why(head, now)}
-        if a.json:
-            print(json.dumps({"pick": pick, "accounts": rows}, ensure_ascii=False, indent=2))
-        else:
-            print(f"{pick['name']}: {pick['command']} — {pick['why']}")
-        return 0
+        return _pick(head, rows, now, a.json)
     return _child(a.rest, config_env(env, head["config_dir"]))
 
 

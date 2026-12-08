@@ -23,6 +23,73 @@ def _cache(usage: dict) -> tuple:
     return _context(usage) - read, read
 
 
+def _lines(path) -> list:
+    """記録を行に割って返す。開けなければ TranscriptError。"""
+    try:
+        # バイトのまま行に割る（bytes.splitlines は \n と \r だけで割る。str.splitlines は JSON の文字列の中の U+2028 などでも割る）。
+        # 書き込み中の記録は最後で多バイトの字が切れていることがあるので、字への直しは行ごとにして、その行だけ飛ばす
+        with open(path, "rb") as f:
+            return f.read().splitlines()
+    except OSError as e:
+        raise TranscriptError("cannot open the transcript: %s" % e)
+
+
+class _Scan:
+    """記録の行を 1 行ずつ読んで溜める状態。"""
+
+    def __init__(self):
+        self.last_request_at: Optional[str] = None
+        self.compacted = False
+        self.responses: dict = {}  # message.id → (model, 文脈, (書いた量, 読んだ量))。同じ id の行は内容のブロックごとで、最後の行を採る
+        self.order: list = []      # compact の後に出た id の順
+        self.skipped = 0
+
+    def feed(self, line: bytes) -> None:
+        """1 行を読む。形の違う行は飛ばして数える。"""
+        if not line.strip():
+            return
+        try:
+            row = json.loads(line.decode("utf-8"))
+            kind = row.get("type")
+            if kind == "api-request":
+                if row.get("querySource") == "repl_main_thread" and row.get("timestamp"):
+                    self.last_request_at = row["timestamp"]
+            elif kind == "system" and row.get("subtype") == "compact_boundary":
+                self.compacted, self.responses, self.order = True, {}, []
+            elif kind == "assistant" and not row.get("isSidechain"):
+                self._response(row)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.skipped += 1  # 形の違う行は飛ばして数える。出力の transcript.skipped_lines に出る
+
+    def _response(self, row: dict) -> None:
+        """assistant の行の応答を溜める。"""
+        msg = row["message"]
+        ctx = _context(msg["usage"])
+        if not isinstance(msg["model"], str):
+            raise TypeError("model is not a string")
+        if ctx > 0 and not msg["model"].startswith("<"):  # <synthetic> は実の応答ではない
+            if msg["id"] not in self.responses:
+                self.order.append(msg["id"])
+            self.responses[msg["id"]] = (msg["model"], ctx, _cache(msg["usage"]))
+
+    def result(self) -> dict:
+        """溜めた物から出力の表を組む。何も読めなければ TranscriptError。"""
+        responses, order = self.responses, self.order
+        out: dict = {"skipped_lines": self.skipped}
+        if order:
+            model, ctx, _ = responses[order[-1]]
+            out.update(model=model, context_tokens=ctx)
+            if self.compacted:
+                out["after_write_tokens"], out["after_read_tokens"] = responses[order[0]][2]
+        # compact の直後に応答がまだ無いときも、直前の応答の値は捨てている（compact の前の文脈は古い）
+        out["contexts_after_compact"] = [responses[i][1] for i in order]
+        if self.last_request_at:
+            out["last_request_at"] = self.last_request_at
+        if not self.compacted and not ({"model", "last_request_at"} & set(out)):
+            raise TranscriptError("no response, request or compact mark could be read from the transcript (skipped lines: %d)" % self.skipped)
+        return out
+
+
 def read(path) -> dict:
     """次の鍵を持つ表を返す（読めた物だけ）。
 
@@ -30,50 +97,7 @@ def read(path) -> dict:
     （最後の compact の後の最初の応答がキャッシュに書いた量と読んだ量。compact が無いか、その後に応答がまだ無ければ出さない）、
     contexts_after_compact（最後の compact の後の応答ごとの文脈。compact が無ければ全部）、skipped_lines。
     """
-    last_request_at: Optional[str] = None
-    compacted = False
-    responses: dict = {}  # message.id → (model, 文脈, (書いた量, 読んだ量))。同じ id の行は内容のブロックごとで、最後の行を採る
-    order: list = []      # compact の後に出た id の順
-    skipped = 0
-    try:
-        # バイトのまま行に割る（bytes.splitlines は \n と \r だけで割る。str.splitlines は JSON の文字列の中の U+2028 などでも割る）。
-        # 書き込み中の記録は最後で多バイトの字が切れていることがあるので、字への直しは行ごとにして、その行だけ飛ばす
-        with open(path, "rb") as f:
-            lines = f.read().splitlines()
-    except OSError as e:
-        raise TranscriptError("cannot open the transcript: %s" % e)
-    for line in lines:
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line.decode("utf-8"))
-            kind = row.get("type")
-            if kind == "api-request":
-                if row.get("querySource") == "repl_main_thread" and row.get("timestamp"):
-                    last_request_at = row["timestamp"]
-            elif kind == "system" and row.get("subtype") == "compact_boundary":
-                compacted, responses, order = True, {}, []
-            elif kind == "assistant" and not row.get("isSidechain"):
-                msg = row["message"]
-                ctx = _context(msg["usage"])
-                if not isinstance(msg["model"], str):
-                    raise TypeError("model is not a string")
-                if ctx > 0 and not msg["model"].startswith("<"):  # <synthetic> は実の応答ではない
-                    if msg["id"] not in responses:
-                        order.append(msg["id"])
-                    responses[msg["id"]] = (msg["model"], ctx, _cache(msg["usage"]))
-        except (ValueError, KeyError, TypeError, AttributeError):
-            skipped += 1  # 形の違う行は飛ばして数える。出力の transcript.skipped_lines に出る
-    out: dict = {"skipped_lines": skipped}
-    if order:
-        model, ctx, _ = responses[order[-1]]
-        out.update(model=model, context_tokens=ctx)
-        if compacted:
-            out["after_write_tokens"], out["after_read_tokens"] = responses[order[0]][2]
-    # compact の直後に応答がまだ無いときも、直前の応答の値は捨てている（compact の前の文脈は古い）
-    out["contexts_after_compact"] = [responses[i][1] for i in order]
-    if last_request_at:
-        out["last_request_at"] = last_request_at
-    if not compacted and not ({"model", "last_request_at"} & set(out)):
-        raise TranscriptError("no response, request or compact mark could be read from the transcript (skipped lines: %d)" % skipped)
-    return out
+    scan = _Scan()
+    for line in _lines(path):
+        scan.feed(line)
+    return scan.result()
