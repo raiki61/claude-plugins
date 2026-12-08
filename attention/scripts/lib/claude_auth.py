@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """別プロセスの claude を起動するときに、**認証だけ**を子の環境へ足す。起動そのものは呼ぶ側が持つ。
 
-**この本文は複数のプラグインに写しである**。**正本はリポジトリ直下の `scripts/claude_auth.py`**で、
+**この本文は複数のプラグインに写しで在る**。**正本はリポジトリ直下の `scripts/claude_auth.py`**で、
 写しは `gates/hooks/` と `graphloops/scripts/` と `works/.shared/core/` と `works-dispatch/dispatch/vendor/` と `attention/scripts/lib/`（2026-10-15 時点）。
 
-実行時に跨いで読む道はない——キャッシュに写るのはプラグインごとに自分のフォルダだけである。`convergence-loops` が
-リポジトリのルートを配っていた間（0.43 まで。実測 2026-09-15: キャッシュに `gates/ graphloops/ scripts/ …` が丸ごとあった）も、
+実行時に跨いで読む道は無い——キャッシュに写るのはプラグインごとに自分のフォルダだけである。`convergence-loops` が
+リポジトリのルートを配っていた間（0.43 まで。実測 2026-09-15: キャッシュに `gates/ graphloops/ scripts/ …` が丸ごと在った）も、
 その道は採らなかった。キャッシュから拾えるのが「いちばん新しい版」で、gates の版と認証コードの版が黙ってずれる組み合わせが
 起こるからである。認証は静かに壊れる場所（実測: 認証切れは終了コード 0 の 1 行で返る）なので、ここに版のずれを持ち込まない。
 
@@ -27,13 +27,13 @@ Bash から見える環境では `CLAUDE_CODE_OAUTH_TOKEN` も `CLAUDE_CONFIG_DI
 
 **段**（上から順に、決まった時点で止める）:
 
-1. 親の環境に認証がある（`INHERITED`）→ 何も足さない。**利用者が選んだ経路を黙って別の口に差し替えない**
+1. 親の環境に認証が在る（`INHERITED`）→ 何も足さない。**利用者が選んだ経路を黙って別の口に差し替えない**
 2. 利用者の窓口（環境変数 `CLAUDE_TOKEN_HELPER` が指すコマンド）。設定のフォルダを 1 つ引数に渡し、標準出力のトークンを使う。
    全 OS で効く。鍵の置き場（Keychain・ファイルなど）と項目名の決め方を利用者の側の 1 か所だけが知り、ここに写さないための口。
    呼ぶ側が Keychain の項目を名指したときは頼まない。空・失敗・形違いなら次の段へ進む
 3. macOS の Keychain（サービス名は呼ぶ側の指定 → `CLAUDE_KEYCHAIN_SERVICE` → `CLAUDE_CONFIG_DIR` から導出）
 4. 何も足さない——子自身の保存済み認証（`<CLAUDE_CONFIG_DIR>/.credentials.json`）に委ねる。
-   窓口のない人の **Keychain のない環境ではここが本線**で、3 は空振りする。全 OS で効くのは
+   窓口の無い人の **Keychain の無い環境ではここが本線**で、3 は空振りする。全 OS で効くのは
    「`CLAUDE_CONFIG_DIR` を必ず子へ明示する」ことの方
 
 `auth_env` は採った段の名前も返す。呼ぶ側はそれを人の見える所（標準エラー・ログ）に出すこと
@@ -50,16 +50,16 @@ import subprocess
 import sys
 import unicodedata
 
-# 親の環境にあれば認証は足さない。子（claude）が読む経路——サブスクの OAuth・API キー・
+# 親の環境に在れば認証は足さない。子（claude）が読む経路——サブスクの OAuth・API キー・
 # 企業のゲートウェイ・Bedrock / Vertex / Microsoft Foundry（旗の名は https://code.claude.com/docs/en/microsoft-foundry ）。
-# **旗の 3 つは値も見る**（`=0` は「使わない」の意味で、あるだけで認証があることにはならない）。
+# **旗の 3 つは値も見る**（`=0` は「使わない」の意味で、在るだけで認証が在ることにはならない）。
 INHERITED = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
              "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
 FLAGS = ("CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
 OFF = ("", "0", "false", "False", "no")
 TOKEN_PREFIX = "sk-ant-oat01-"
 # `claude setup-token` のトークンの寿命（https://code.claude.com/docs/en/authentication の「Generate a long-lived token」:
-# 「generate a one-year OAuth token」）。期限はサーバの側にあり、トークンの文字列からは読めないので、Keychain の項目を書き換えた日から数える
+# 「generate a one-year OAuth token」）。期限はサーバの側に在り、トークンの文字列からは読めないので、Keychain の項目を書き換えた日から数える
 TOKEN_LIFETIME_DAYS = 365
 EXPIRY_WARN_DAYS = 30   # 切れる日の何日前から知らせるか
 # 認証の失敗は、子の標準出力に短い 1 行の JSON でない文が出て、終了コード 0 で返る（実測 2026-09-15 は 73 バイト）。
@@ -89,13 +89,13 @@ def keychain_service(cfg, env, explicit=None):
 def read_keychain(service, runner=subprocess.run):
     """`(トークン, 段の名前)`。取れなければ `(None, 空振りの理由)`——**例外は投げない**。
 
-    取れないことは異常ではない（mac 以外・項目がない・利用者が別経路で認証している）。ここで落とすと、
+    取れないことは異常ではない（mac 以外・項目が無い・利用者が別経路で認証している）。ここで落とすと、
     子の保存済み認証で普通に動く場まで起動できなくなる。
     """
     try:
         p = runner(["security", "find-generic-password", "-s", service, "-w"],
                    capture_output=True, encoding="utf-8", timeout=10)
-    except Exception as e:  # security がない・落ちた・時間切れ
+    except Exception as e:  # security が無い・落ちた・時間切れ
         return None, "keychain-error(%s)" % type(e).__name__
     tok = (p.stdout or "").strip()
     if not tok:
@@ -107,7 +107,7 @@ def read_keychain(service, runner=subprocess.run):
 
 
 def keychain_age_days(service, runner=subprocess.run, now=None):
-    """Keychain の項目を最後に書き換えてから経った日数。項目がない・読めなければ None——例外は投げない。
+    """Keychain の項目を最後に書き換えてから経った日数。項目が無い・読めなければ None——例外は投げない。
 
     属性（mdat。書き換えた時刻）だけを読み、値（トークン）は読まない（`-w` を付けない）。当てるのは、利用者が
     `claude setup-token` で作ったトークンを自分で書いた項目（keychain_service の名）だけ。同じトークンを書き直しても
@@ -128,7 +128,7 @@ def keychain_age_days(service, runner=subprocess.run, now=None):
 
 def expiry_note(service, runner=subprocess.run, now=None):
     """Keychain の項目のトークンが、切れる日（書き換えた日から TOKEN_LIFETIME_DAYS 日）の EXPIRY_WARN_DAYS 日前を過ぎていれば
-    人に見せる 1 行、まだなら None。書き換えた日を読めない（項目がない・mac でない）ときも None。"""
+    人に見せる 1 行、まだなら None。書き換えた日を読めない（項目が無い・mac でない）ときも None。"""
     age = keychain_age_days(service, runner, now)
     if age is None or age < TOKEN_LIFETIME_DAYS - EXPIRY_WARN_DAYS:
         return None
@@ -139,7 +139,7 @@ def expiry_note(service, runner=subprocess.run, now=None):
         when = "今日切れる見込み"
     else:
         when = "切れた見込み（%d 日過ぎ）" % -left
-    return ("Keychain の項目 %s のトークンは %d 日前に書いたもので、%s。`claude setup-token` で作り直し、"
+    return ("Keychain の項目 %s のトークンは %d 日前に書いた物で、%s。`claude setup-token` で作り直し、"
             "この項目に書き直す" % (service, age, when))
 
 
@@ -172,7 +172,7 @@ HELPER_TIMEOUT_S = 10
 
 def read_helper(cfg, env, runner=subprocess.run):
     """利用者の窓口（`CLAUDE_TOKEN_HELPER`）に、設定のフォルダ cfg のアカウントの OAuth トークンを頼む。
-    `(トークン, 注)` を返し、窓口がない・使えない回は `(None, 注)`。注にトークン（形違いの値も）は出さない。
+    `(トークン, 注)` を返し、窓口が無い・使えない回は `(None, 注)`。注にトークン（形違いの値も）は出さない。
     窓口は argv の 1 つ目として起動し、シェルを通さない（空白を含むパスもそのまま使える）。"""
     helper = env.get(HELPER_ENV)
     if not helper:
@@ -190,10 +190,10 @@ def read_helper(cfg, env, runner=subprocess.run):
 
 
 def claude_code_items(user_config, home=None):
-    """Claude Code 自身が Keychain に認証を置く項目の名の候補（先に試すものから）。CLAUDE_CONFIG_DIR を設定した Claude Code は
-    `Claude Code-credentials-<その値（NFC）の sha256 の頭 8 桁>` に置き、なければ `Claude Code-credentials`。
+    """Claude Code 自身が Keychain に認証を置く項目の名の候補（先に試す物から）。CLAUDE_CONFIG_DIR を設定した Claude Code は
+    `Claude Code-credentials-<その値（NFC）の sha256 の頭 8 桁>` に置き、無ければ `Claude Code-credentials`。
     user_config は Claude Code を起動するときの CLAUDE_CONFIG_DIR の値（入れずに起動するなら None）。
-    足し書きのない項目は既定のアカウントのものなので、user_config が既定のフォルダ（<home>/.claude）のときだけ候補に足す。
+    足し書きの無い項目は既定のアカウントの物なので、user_config が既定のフォルダ（<home>/.claude）のときだけ候補に足す。
     別のフォルダのアカウントがそれを読むと、黙って別のアカウントの鍵で動く。"""
     if not user_config:
         return ["Claude Code-credentials"]
@@ -225,13 +225,13 @@ def login_json_runner(runner):
 
 
 def account_token(user_config, env, explicit=None, platform=sys.platform, runner=subprocess.run):
-    """1 つのアカウントの OAuth トークンを探し、`(トークン, 出どころ)` を返す。なければ `(None, 探した所)`——例外は投げない。
+    """1 つのアカウントの OAuth トークンを探し、`(トークン, 出どころ)` を返す。無ければ `(None, 探した所)`——例外は投げない。
 
     アカウントの持ち方は人で違うので、次の順に探す。
-    0. 利用者の窓口（read_helper。全 OS。explicit があるときは頼まない）
+    0. 利用者の窓口（read_helper。全 OS。explicit が在るときは頼まない）
     1. 利用者が作った Keychain の項目（explicit → CLAUDE_KEYCHAIN_SERVICE → 設定のフォルダから導いた名）。値はトークンそのもの
     2. Claude Code 自身が置いた Keychain の項目（claude_code_items）。値は JSON
-    3. 設定のフォルダの .credentials.json（Keychain のない環境で Claude Code が置く所）
+    3. 設定のフォルダの .credentials.json（Keychain の無い環境で Claude Code が置く所）
     user_config は Claude Code を起動するときの CLAUDE_CONFIG_DIR の値で、入れずに起動するアカウントは None。
     """
     cfg = user_config or str(pathlib.Path(env.get("HOME") or pathlib.Path.home()) / ".claude")
@@ -264,7 +264,7 @@ def account_token(user_config, env, explicit=None, platform=sys.platform, runner
 
 
 def inherited(env):
-    """親の環境にある認証の名前（なければ None）。旗は値が「使わない」でないことまで見る。"""
+    """親の環境に在る認証の名前（無ければ None）。旗は値が「使わない」でないことまで見る。"""
     for k in INHERITED:
         v = env.get(k)
         if v and not (k in FLAGS and v in OFF):
