@@ -20,6 +20,9 @@ from .test_provision import git
 import dispatch
 import gitx
 import orders
+import asknew
+import askboss
+import queuecmds
 import stops
 import wake_check
 import wake_handoff
@@ -34,6 +37,7 @@ import role_hook
 import limit_hook
 import refresh_hook
 import shape_hook
+import wakequeue
 from nodes import deliver, provision, wake
 
 
@@ -50,7 +54,7 @@ class FlowWorld:
             self.g = gitx
         else:
             self.cfg, self.root, self.g = fake_cfg()
-            fakegit.wire(self, self.g, orders, stops, wake_hook, wake_vacant, wake_handoff, wake_check, wake_warm, wake_window, wake_compact,
+            fakegit.wire(self, self.g, orders, asknew, askboss, queuecmds, stops, wake_hook, wake_vacant, wake_handoff, wake_check, wake_warm, wake_window, wake_compact,
                          wake_knot, wake_spawn, role_hook, limit_hook, refresh_hook, shape_hook)
         self.src = gitx_source(self.cfg)
         self.place = str(pathlib.Path(self.root) / "dept")
@@ -97,7 +101,7 @@ class FlowWorld:
         """部署の待ち受けが順番待ちの先頭を渡したところまで進める（--take。待ち受けと同じに依頼元の属性を書く）。立っている部署への
         --ask は部署の窓に打たずに順番待ちに積むので（タスク番号 d70b23）、結果報告などの試験はこれで部署がタスクを受けた形にする。渡した件。"""
         place = place or self.place
-        [first, *_] = wake.queued(self.inbox, self.ports.git.git_dir(place))
+        [first, *_] = wakequeue.queued(self.inbox, self.ports.git.git_dir(place))
         rc, out = self.main(place, "--take", first["id"])
         self.assertEqual(rc, 0, out)
         return first
@@ -129,7 +133,7 @@ class FlowWorld:
         self.ports.term.run = run
 
     def ask_args(self, **given):
-        """orders.ask・orders.take・retire.spread に直に渡す引数。本物の dispatch の引数の定義（dispatch._parser）の既定に given を重ねて
+        """orders.ask・queuecmds.take・retire.spread に直に渡す引数。本物の dispatch の引数の定義（dispatch._parser）の既定に given を重ねて
         作るので、dispatch に引数が増えても試験の側で引数の写しを直さない。"""
         a = dispatch._parser().parse_args(["--config", self.cfg])
         vars(a).update(given)

@@ -9,7 +9,8 @@ import roster
 from taskcore import goal as G
 from taskcore import area as A
 import todo
-from nodes import deliver, wake
+import wakequeue
+from nodes import deliver
 from ports import term
 from taskcore import ledger
 
@@ -50,7 +51,7 @@ def find_queued(ask_id, config_path, ports, cwd, companies=None):
             companies = []
             notes.append(f"{term.NAME} を読めないので、打った場所の会社の順番待ちだけを探した（{e}）")
     for inbox in dict.fromkeys(inboxes_of(ports, cwd, companies)):
-        item = wake.find(inbox, ask_id)
+        item = wakequeue.find(inbox, ask_id)
         if item:
             return item, notes
     return None, notes

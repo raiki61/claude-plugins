@@ -23,7 +23,7 @@ import gitx
 import herdr as real_herdr
 from nodes import clean
 from nodes import provision
-from nodes import wake
+import wakenames
 from nodes import launch
 from nodes import prs as prs_node
 from nodes import report
@@ -516,7 +516,7 @@ class Main(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         place = next(w["path"] for w in ports.term.worktrees(src) if w["linked"])
         # 写しは読み飛ばすだけでなく、消す。残るのは dispatch が開いた印（--say の知らせを受ける待ち受けが張られる）だけ
-        self.assertEqual(self.g.worktree_attrs(place, copies=True), {wake.OPENED: "pr"})
+        self.assertEqual(self.g.worktree_attrs(place, copies=True), {wakenames.OPENED: "pr"})
         self.assertEqual(self.g.worktree_attrs(src)["role"], "窓口")
 
     def test_a_pr_place_gets_the_repos_gh_user(self):
@@ -530,7 +530,7 @@ class Main(unittest.TestCase):
         rc, out = run_main(["--config", self.cfg, "--no-second"], ports)
         self.assertEqual(rc, 0, out)
         place = next(w["path"] for w in ports.term.worktrees(src) if w["linked"])
-        self.assertEqual(self.g.worktree_attrs(place, copies=True), {wake.OPENED: "pr", "gh-user": "me-at-work"})
+        self.assertEqual(self.g.worktree_attrs(place, copies=True), {wakenames.OPENED: "pr", "gh-user": "me-at-work"})
         self.g.unset_worktree_attr(place, "gh-user")
         rc, out = run_main(["--config", self.cfg, "--pr", "1", "--no-second"], FakePorts([pr(1)], git=self.g))
         self.assertEqual(rc, 0, out)

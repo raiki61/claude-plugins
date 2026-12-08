@@ -1,0 +1,106 @@
+"""部署ごとの順番待ち（受信箱の queue/<場所の鍵>/<タスク番号>.json）: 積む・並べる・探す・取る・移す。
+渡すかどうかの決めは持たない（nodes/wake.py の watch と wake_check.py）。
+"""
+
+import json
+import os
+
+import filex
+import wakenames
+
+
+def queue_dir(inbox, place):
+    return os.path.join(inbox, wakenames.QUEUE_DIR, wakenames.key(place))
+
+
+def queued(inbox, place):
+    """その場所の順番待ちの並び（渡す順。各件に path を添える）。先頭に回した件（front に回した時刻）が、新しく回した物から先に
+    並び、ほかは積んだ順。"""
+    return listed(queue_dir(inbox, place))
+
+
+def _item(path):
+    """順番待ちの 1 件のファイルを読む。無ければ None。読めない・JSON の物でなければ、標準エラーに知らせて None（積むのは
+    _replace なので書きかけは無く、読めないのは壊れた物。黙って飛ばすと、そのタスクが順番待ちからも --todo からも消えて見える）。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            got = json.load(f)
+    except FileNotFoundError:
+        return None   # 読む間にほかが取った
+    except (OSError, ValueError) as e:
+        filex.warn(f"注記: 順番待ちの {path} が読めない（{e}）。このタスクを飛ばした。直すか、要らなければ消す")
+        return None
+    if not isinstance(got, dict):
+        filex.warn(f"注記: 順番待ちの {path} が JSON の物でない（{type(got).__name__}）。このタスクを飛ばした。直すか、要らなければ消す")
+        return None
+    return {**got, "path": path}
+
+
+def listed(d):
+    """順番待ちの置き場 d（queue/<場所の鍵>）の並び（queued と同じ順）。"""
+    try:
+        names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
+    except FileNotFoundError:
+        return []
+    out = [x for x in (_item(os.path.join(d, n)) for n in names) if x]
+    out.sort(key=lambda q: (0, -float(q["front"])) if isinstance(q.get("front"), (int, float)) else (1, 0))
+    return out
+
+
+def find(inbox, ask_id):
+    """受信箱のどれかの順番待ちに積まれたタスク番号 ask_id の件（path を添える）。無ければ None。"""
+    root = os.path.join(inbox, wakenames.QUEUE_DIR)
+    try:
+        keys = sorted(os.listdir(root))
+    except OSError:
+        return None
+    for k in keys:
+        got = _item(os.path.join(root, k, f"{ask_id}.json"))
+        if got:
+            return got
+    return None
+
+
+def pull(item):
+    """順番待ちから、find で見つけた件を取る（ファイルを消す）。ほかが先に取っていれば False。"""
+    try:
+        os.unlink(item["path"])
+    except OSError:
+        return False
+    return True
+
+
+def put_back(item):
+    """pull で取った件を、同じ順番待ちの同じ場所（同じファイルの名前なので、積んだ順も同じ）に戻す。"""
+    filex.replace(item["path"], json.dumps({k: v for k, v in item.items() if k != "path"}, ensure_ascii=False))
+
+
+def enqueue(inbox, place, item):
+    """順番待ちに 1 件積み、そのファイルのパスを返す。item には id が要る。"""
+    path = os.path.join(queue_dir(inbox, place), f"{item['id']}.json")
+    try:
+        filex.replace(path, json.dumps(item, ensure_ascii=False))
+    except FileNotFoundError:   # 作った置き場を、片付け（health.stale_queue の古い空の置き場）が書く前に消した。作り直して 1 度だけ書き直す
+        filex.replace(path, json.dumps(item, ensure_ascii=False))
+    return path
+
+
+def move(item, inbox, place, body):
+    """find か queued で見つけた件を、中身を body に書き直してから、ほかの場所の順番待ちへ rename で移す（同じ受信箱の中なので、
+    件はどの時点でもどちらか 1 か所にだけ在る。途中で落ちても、2 か所に残らず、消えもしない）。移した先のパスを返す。"""
+    filex.replace(item["path"], json.dumps(body, ensure_ascii=False))
+    path = os.path.join(queue_dir(inbox, place), f"{body['id']}.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    os.replace(item["path"], path)
+    return path
+
+
+def take(inbox, place):
+    """順番待ちの先頭を取り（ファイルを消し）、その件を返す。無ければ None。"""
+    for item in queued(inbox, place):
+        try:
+            os.unlink(item["path"])
+        except OSError:
+            continue   # ほかが先に取った
+        return {k: v for k, v in item.items() if k != "path"}
+    return None

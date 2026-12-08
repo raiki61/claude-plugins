@@ -13,6 +13,8 @@ import wiring
 import filex
 import gitx
 import terms
+import wakenames
+import wakequeue
 from nodes import clean, tools, wake
 from . import scratch
 
@@ -65,7 +67,7 @@ class FileX(unittest.TestCase):
 class WakeReads(unittest.TestCase):
     def setUp(self):
         self.inbox = scratch()
-        self.log = os.path.join(self.inbox, wake.LOG)
+        self.log = os.path.join(self.inbox, wakenames.LOG)
         self.place = scratch()
 
     def test_read_new_does_not_move_past_a_bad_line_and_tells_once(self):
@@ -85,7 +87,7 @@ class WakeReads(unittest.TestCase):
         pathlib.Path(d, "2.json").write_text('{"id": ', encoding="utf-8")
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            self.assertEqual([x["id"] for x in wake.listed(d)], ["a"])
+            self.assertEqual([x["id"] for x in wakequeue.listed(d)], ["a"])
         self.assertIn("2.json が読めない", err.getvalue())
 
 

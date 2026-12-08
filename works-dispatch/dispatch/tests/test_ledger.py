@@ -14,6 +14,7 @@ import unittest
 
 from . import DISPATCH, schemacheck
 import todo
+import deliver_legacy
 from nodes import deliver, wake
 from taskcore import ledger
 
@@ -248,10 +249,10 @@ class Catalog(unittest.TestCase):
 class Holders(unittest.TestCase):
     def test_open_holders_reads_each_question(self):
         text = (f"- A を決める。担当者: 持ち主（価値で選ぶ）\n- B を直す。担当者: 割り振り（タスク番号 {B}）\n- 担当者の無い件")
-        self.assertEqual(deliver.open_holders(text), [{"holder": "持ち主（価値で選ぶ）", "ask": None, "severity": "P2"},
+        self.assertEqual(deliver_legacy.open_holders(text), [{"holder": "持ち主（価値で選ぶ）", "ask": None, "severity": "P2"},
                                                       {"holder": f"割り振り（タスク番号 {B}）", "ask": B}])
-        self.assertEqual(deliver.open_holders("なし"), [])
-        self.assertEqual(deliver.open_holders(None), [])
+        self.assertEqual(deliver_legacy.open_holders("なし"), [])
+        self.assertEqual(deliver_legacy.open_holders(None), [])
 
     def test_task_title_is_not_the_name_of_a_heading(self):
         """段取りのタスクは「## 困りごと」の見出しから始まる。見出し・誰からの何かだけを言う文・項目名を題にせず、中身の最初の文を題にする。"""
@@ -264,34 +265,34 @@ class Holders(unittest.TestCase):
                          "知らせです（返事は要りません）。--todo の題が見出しの名前になる。\n",
                          "社長室からのタスクです。\n困っていること:\n--todo の題が見出しの名前になる。\n"):
                 p.write_text(text, encoding="utf-8")
-                self.assertEqual(deliver.task_title(str(p)), "--todo の題が見出しの名前になる", text)
+                self.assertEqual(deliver_legacy.task_title(str(p)), "--todo の題が見出しの名前になる", text)
             p.write_text("## 困りごと\n0.66.2 の題を直す\n", encoding="utf-8")
-            self.assertEqual(deliver.task_title(str(p)), "0.66.2 の題を直す")
+            self.assertEqual(deliver_legacy.task_title(str(p)), "0.66.2 の題を直す")
             p.write_text("## 困りごと\n1. 題を直す\n", encoding="utf-8")
-            self.assertEqual(deliver.task_title(str(p)), "題を直す")
+            self.assertEqual(deliver_legacy.task_title(str(p)), "題を直す")
             p.write_text("## 困りごと\np1からp3へ\n", encoding="utf-8")
-            self.assertEqual(deliver.task_title(str(p)), "p1からp3へ")
+            self.assertEqual(deliver_legacy.task_title(str(p)), "p1からp3へ")
             p.write_text("## 困りごと\n", encoding="utf-8")
-            self.assertEqual(deliver.task_title(str(p)), "困りごと")
+            self.assertEqual(deliver_legacy.task_title(str(p)), "困りごと")
             p.write_text("## 困りごと\n" + "あ" * 70 + "。\n", encoding="utf-8")
-            self.assertEqual(deliver.task_title(str(p)), "あ" * 60 + "…")
+            self.assertEqual(deliver_legacy.task_title(str(p)), "あ" * 60 + "…")
 
     def test_task_title_takes_the_first_owner_words(self):
         with tempfile.TemporaryDirectory() as d:
             p = pathlib.Path(d, "a.md")
             p.write_text("持ち主のタスクです（社長室から）。\n\n## 持ち主の言葉\n- 「ログから木を作って」\n- 「次」\n", encoding="utf-8")
-            self.assertEqual(deliver.task_title(str(p)), "ログから木を作って")
+            self.assertEqual(deliver_legacy.task_title(str(p)), "ログから木を作って")
             p.write_text("タスク: ブランチを直す\n\n本文\n", encoding="utf-8")
-            self.assertEqual(deliver.task_title(str(p)), "ブランチを直す")
+            self.assertEqual(deliver_legacy.task_title(str(p)), "ブランチを直す")
             p.write_text("持ち主のタスクです（社長室から）。\n\n持ち主の言葉（そのまま）:「p3 に張り替えて。」\n", encoding="utf-8")
-            self.assertEqual(deliver.task_title(str(p)), "p3 に張り替えて。")
+            self.assertEqual(deliver_legacy.task_title(str(p)), "p3 に張り替えて。")
             p.write_text("持ち主のタスクです（社長室から）。\n\n持ち主の言葉（そのまま）:\n「都度が何個かあるけど「動いて」ないね」（補足）\n", encoding="utf-8")
-            self.assertEqual(deliver.task_title(str(p)), "都度が何個かあるけど「動いて」ないね")
+            self.assertEqual(deliver_legacy.task_title(str(p)), "都度が何個かあるけど「動いて」ないね")
             p.write_text("## 持ち主の言葉\n「困りごと」が題になる\n", encoding="utf-8")
-            self.assertEqual(deliver.task_title(str(p)), "「困りごと」が題になる")
+            self.assertEqual(deliver_legacy.task_title(str(p)), "「困りごと」が題になる")
             p.write_text("## 持ち主の言葉\n「閉じの無い言葉\n", encoding="utf-8")
-            self.assertEqual(deliver.task_title(str(p)), "閉じの無い言葉")
-            self.assertIsNone(deliver.task_title(os.path.join(d, "nope.md")))
+            self.assertEqual(deliver_legacy.task_title(str(p)), "閉じの無い言葉")
+            self.assertIsNone(deliver_legacy.task_title(os.path.join(d, "nope.md")))
 
 
 class Todo(unittest.TestCase):

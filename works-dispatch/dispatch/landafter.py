@@ -6,6 +6,8 @@ import time
 
 from ports import term
 import gitx
+import deliver_target
+import wakenames
 from nodes import batch, deliver, land, landqueue, provision, tree, wake
 import landtidy
 
@@ -111,7 +113,7 @@ def tell_desk(source, info, main, candidate, local, g, err=None):
                          f"代表の clone で git fetch origin {main} と git merge --ff-only origin/{main} を打つ")}[local]
     attrs = g.worktree_attrs(source)
     company = tree.company_name(source, info)
-    to = wake.address(company, attrs["name"]) if attrs.get("name") else info.get("desk")   # 会社の形の desk: ほかの会社の窓口が兼ねる
+    to = wakenames.address(company, attrs["name"]) if attrs.get("name") else info.get("desk")   # 会社の形の desk: ほかの会社の窓口が兼ねる
     if not to:
         return f"注記: 代表の clone の {main} をメインブランチ {candidate[:7]} に進められなかった（{why}）。窓口が名付けられていないので知らせていない"
     seen = f"{local} {g.rev(source, f'refs/heads/{main}')}"
@@ -120,7 +122,7 @@ def tell_desk(source, info, main, candidate, local, g, err=None):
     text = (f"知らせ（返事は要らない）: {company} の代表の clone（{source}）の {main} をメインブランチ {candidate[:7]} に進められなかった（{why}）。"
             f"代表の clone の作業ツリーから読むフックと会社の形は前の版のまま。{fix}")
     try:
-        far, _ = deliver.parse_target(to)
+        far, _ = deliver_target.parse_target(to)
         inbox = deliver.inbox_of(g.common_dir(source))
         if far and far != company:
             # ほかの会社の窓口: その窓口の居る会社の受信箱のログに置く（待ち受けはその会社のログを読む）

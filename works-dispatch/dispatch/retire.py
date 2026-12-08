@@ -6,8 +6,8 @@
 このコマンドを会話から切り離して裏で走らせる。印の無い部屋は、段取りが --clean の一覧で残った訳を見て、止めると決めたらこのコマンドを打つ。
 
 順:
-1. 部署を名前で探す（--move と同じ deliver.find_target）。窓口・always の部署は畳まない。
-1a. per-ask の受け持ちの素の名前で立った always でない部署（deliver.stray_duty。前の版の周期の起動が立てた物）なら、順番待ちのタスクを
+1. 部署を名前で探す（--move と同じ deliver_target.find_target）。窓口・always の部署は畳まない。
+1a. per-ask の受け持ちの素の名前で立った always でない部署（deliver_target.stray_duty。前の版の周期の起動が立てた物）なら、順番待ちのタスクを
    1 件ずつ受け持ちへ頼み直し、タスクごとの部署に分ける（spread。タスク番号 36ea2a）。2 の確かめより前に回すので、受けたタスクをまだ結果報告して
    いない部署でも、順番待ちのタスクは先にタスクごとの部署へ移る（その後で 2 が断る）。回せなかった件は残り、2 の確かめで断る。
 2. 止める前に確かめる: 受けたタスクを結果報告している・順番待ちにタスクが無い・--clean の部署の決まり（clean.departments）で、会話が止まったとみなしたときに
@@ -36,10 +36,13 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from ports import chat, term  # noqa: E402
 import config  # noqa: E402
 import gitx  # noqa: E402
-import orders  # noqa: E402
+import queuecmds  # noqa: E402
 import endings  # noqa: E402
 import roster  # noqa: E402
-from nodes import clean, deliver, launch, provision, wake  # noqa: E402
+import deliver_target  # noqa: E402
+import wakenames  # noqa: E402
+import wakequeue  # noqa: E402
+from nodes import clean, deliver, launch, provision  # noqa: E402
 
 # 会話が止まったのを読み戻す回数（1 回ごとに ports.pause。--move と同じ）
 STOP_LOOKS = 20
@@ -72,11 +75,11 @@ class _Retire:
         common = ports.git.common_dir(self.cwd)
         try:
             cfg, _, _, _, companies, _, notes = roster.survey(a.config, ports)
-            target = deliver.find_target(companies, gitx.root_of(common) if common else None, a.retire)
+            target = deliver_target.find_target(companies, gitx.root_of(common) if common else None, a.retire)
         except term.Error as e:
             print(f"止めた: {term.NAME} を読めない（{e}）")
             return 1
-        except deliver.DeliverError as e:
+        except deliver_target.DeliverError as e:
             print(f"止めた: {e}")
             return 2
         company, dept = target["company"], target["department"]
@@ -102,7 +105,7 @@ class _Retire:
     def kept(self, why, code=1):
         """残した訳を属性 company.retire-kept とログに書いて出す。code。"""
         try:
-            provision.mark(self.path, self.company["root"], {wake.RETIRE_KEPT: why}, self.ports.git)
+            provision.mark(self.path, self.company["root"], {wakenames.RETIRE_KEPT: why}, self.ports.git)
         except (gitx.GitError, OSError):
             pass   # 属性に書けなくても、ログと出力には残す
         deliver.log(self.inbox, {"kind": "retired", "at": self.ports.now(), "name": self.attrs.get("name"), "path": self.path,
@@ -120,15 +123,15 @@ class _Retire:
         """順番待ちにタスクが在るか。作業場がもう無ければ None（同じ部署を畳む回が 2 つ重なり、先の回が消した。2026-10-30 に
         guided-resolver で、--done の後の裏の --retire が git_dir の None で落ちた。タスク番号 bc8c0b）。"""
         place = self.ports.git.git_dir(self.path)
-        return None if place is None and not os.path.isdir(self.path) else bool(wake.queued(self.inbox, place or self.path))
+        return None if place is None and not os.path.isdir(self.path) else bool(wakequeue.queued(self.inbox, place or self.path))
 
     def spread_queue(self):
         """per-ask の受け持ちの素の名前で立った部署なら、順番待ちをタスクごとの部署へ回す（retire の 1a）。"""
-        duty = deliver.stray_duty(self.company, self.dept)
+        duty = deliver_target.stray_duty(self.company, self.dept)
         if duty and self.task is not None and os.path.isdir(self.path):
             place = self.ports.git.git_dir(self.path)
             if place:
-                spread(self.a, self.ports, self.company, duty, wake.queued(self.inbox, place), self.task)
+                spread(self.a, self.ports, self.company, duty, wakequeue.queued(self.inbox, place), self.task)
         return None
 
     def check(self):
@@ -261,9 +264,9 @@ class _Retire:
 
 
 def spread(a, ports, company, duty, items, task):
-    """per-ask の受け持ち duty の素の名前で立った部署（deliver.stray_duty）の順番待ち items を、1 件ずつ <会社>/<受け持ち> へ
+    """per-ask の受け持ち duty の素の名前で立った部署（deliver_target.stray_duty）の順番待ち items を、1 件ずつ <会社>/<受け持ち> へ
     頼み直す（--take <タスク番号> --ask <会社>/<受け持ち> と同じ。タスク番号と依頼元はそのまま）。タスクは素の名前の部署を飛ばすので
-    （deliver.find_target の ask）、1 件ごとに「<受け持ち>：<タスク番号の終わり 6 字>」の部署が立って並んで動く。前の版の周期の起動が
+    （deliver_target.find_target の ask）、1 件ごとに「<受け持ち>：<タスク番号の終わり 6 字>」の部署が立って並んで動く。前の版の周期の起動が
     素の名前で立てた部署は、後から同じ受け持ちへ頼んだ物を順番待ちに積み、1 本ずつしか流さず、順番待ちが在るので --retire も断った
     （2026-11-11 の my_notes の『調べもの』で 7 件。タスク番号 36ea2a）。回せなかった件は元の順番待ちに戻り、--retire はそれを理由に残す。
     回した件の数を返す（各件のタスクの行は --take と同じに出す）。"""
@@ -275,7 +278,7 @@ def spread(a, ports, company, duty, items, task):
         ns = argparse.Namespace(**{**vars(a), "take": item.get("id"), "ask": f"{company['name']}/{duty}", "task": None,
                                    "branch": None, "text": None, "brief": None, "role": None, "persistent": False,
                                    "forward": False, "retire": None, "dry_run": False})
-        rc = orders.take(ns, ports, company["root"], task)
+        rc = queuecmds.take(ns, ports, company["root"], task)
         moved += rc == 0
         print(f"- タスク番号 {item.get('id')}: " + ("回した" if rc == 0 else f"終了の値 {rc}（タスクが届いたか・元の順番待ちに戻ったかは上の出力を見る）"))
     return moved

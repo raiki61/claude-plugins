@@ -33,6 +33,7 @@ import orders
 import roleload
 import roster
 import reminds
+import deliver_target
 from nodes import deliver, role, start, tree
 
 DISPATCH_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dispatch.py")
@@ -135,7 +136,7 @@ def fire(company, companies, skill, by, ports, a, task, settings):
         return 2, [_still_running_line(skill, name, running)]
     # per-ask の受け持ちは、タスクと同じく起動ごとに「<受け持ち>：<タスク番号の終わり 6 字>」の部署を立てる。前は素の受け持ちの名前で
     # 立て、後から同じ受け持ちへ頼んだ物がみなその部署の順番待ちに積まれた（タスク番号 36ea2a）。受け持ちの名前の always の部署が立って
-    # いれば、今までどおりその順番待ちに積む。per-ask かはタスクと同じく、tree.read_info が解いた受け持ちの lifetime（deliver.find_target の per_ask）
+    # いれば、今までどおりその順番待ちに積む。per-ask かはタスクと同じく、tree.read_info が解いた受け持ちの lifetime（deliver_target.find_target の per_ask）
     per_ask = skill.get("lifetime") == role.PER_ASK and not resident
     text, why = _text(company["root"], info, st, ports.git)
     if why:
@@ -177,8 +178,8 @@ def start_now(a, ports, cwd, task):
         print("\n".join(notes + [f"止めた: 受け持ち「{a.start}」の会社が {term.NAME} に開いていない（「会社/受け持ち」で渡すか、会社の場所から打つ）"]))
         return 2
     try:
-        company = deliver.one_company(pool, where or pool[0]["name"])
-    except deliver.DeliverError as e:
+        company = deliver_target.one_company(pool, where or pool[0]["name"])
+    except deliver_target.DeliverError as e:
         print("\n".join(notes + [f"止めた: {e}"]))
         return 2
     info = tree.read_info(company["root"], settings, ports.git)

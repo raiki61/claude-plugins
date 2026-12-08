@@ -137,23 +137,28 @@
  "works-dispatch/dispatch/activity.py": {
   "rule4": 1
  },
+ "works-dispatch/dispatch/asknew.py": {
+  "rule3": 1
+ },
  "works-dispatch/dispatch/claudex.py": {
   "rule4": 1
+ },
+ "works-dispatch/dispatch/deliver_legacy.py": {
+  "rule3": 14
  },
  "works-dispatch/dispatch/landgate.py": {
   "rule4": 1
  },
- "works-dispatch/dispatch/move.py": {
+ "works-dispatch/dispatch/movelaunch.py": {
   "rule4": 1
  },
  "works-dispatch/dispatch/nodes/deliver.py": {
-  "rule3": 15
+  "rule3": 1
  },
  "works-dispatch/dispatch/nodes/tools.py": {
   "rule4": 1
  },
  "works-dispatch/dispatch/orders.py": {
-  "rule3": 1,
   "rule4": 1
  },
  "works-dispatch/dispatch/role_hook.py": {

@@ -7,7 +7,8 @@ import types
 
 from ports import chat, term
 import gitx
-from nodes import deliver, land, role, tree
+import deliver_target
+from nodes import land, role, tree
 
 
 def tell(name, text, config_path, ports, cwd):
@@ -34,7 +35,7 @@ def ask(ports, place, text, config_path=None):
         return f"部署の名前もブランチも無いので知らせを置けなかった。次の文を部署に渡す: {text}"
     try:
         code, said = tell(name, text, config_path, ports, place["path"])
-    except (term.Error, deliver.DeliverError, OSError) as e:
+    except (term.Error, deliver_target.DeliverError, OSError) as e:
         code, said = 1, str(e)
     if code:
         return f"部署 {name} に知らせを置けなかった（{said or f'終わりの値 {code}'}）。次の文を部署に渡す: {text}"

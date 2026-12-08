@@ -139,7 +139,7 @@ class AskWithoutRepos(FlowWorld, unittest.TestCase):
 
 
 # AskWithoutRepos が回し直す test_deliver.Flow の本。新しい部署を立てる道（orders.ask の config.repo_at を通る。retire.spread も
-# orders.take からこの道を通る）と、設定を読み（roster.survey）打った場所から会社と受信箱を決めて頼んで結果報告するひと回り
+# queuecmds.take からこの道を通る）と、設定を読み（roster.survey）打った場所から会社と受信箱を決めて頼んで結果報告するひと回り
 ASK_WITHOUT_REPOS = (
     "test_ask_to_a_role_without_a_resident_department_starts_one_through_the_task_path",
     "test_a_new_department_on_the_askers_own_branch_stops_and_says_to_go_on_here",

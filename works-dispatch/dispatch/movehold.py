@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""--move --if-limited が使用上限で移さずに待つ所。待ちの印を書いて見直す時刻を決め（hold）、待った後に止まった会話へ続きの知らせを渡し（go_on）、
+待っている間に部署か窓口が消えたか・会話が動き出したかを見る。起動し直す所は movelaunch が持つ。
+"""
+
+import os
+import pathlib
+import sys
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from ports import chat  # noqa: E402
+import gitx  # noqa: E402
+import convos  # noqa: E402
+import unstick  # noqa: E402
+import movelaunch  # noqa: E402
+import wakemark  # noqa: E402
+import wakenames  # noqa: E402
+from nodes import accounts, deliver, provision, wake  # noqa: E402
+
+
+# --if-limited が移さずに待つとき、次に見直すまでの最短と最長の秒。最短はフックが続けて走らない間（limit_hook.AGAIN）と同じにする
+# （待った後に続けたターンがまた断られたら、フックがまた走って待ち直す）。最長の間で見直すのは、控えの取り直しや設定の替わりで
+# 選べるアカウントが見込みより早く空くことがあるため
+WAIT = 600
+LONGEST = 3600
+GONE_ON = "使用上限か使える時間帯で止まった会話を、待った後に同じアカウントで続けた"   # ログの nudged の行の why
+GONE = "待っている間に部署か窓口が消えた"   # ログの moved の行の why（status は skipped。待つのをやめた）
+WAITING = "waiting"   # ログの moved の行の status: 移さずに待ち始めた（待った後に、起動し直すか、同じ会話に続きの知らせを渡す）
+# 待った後に、止まった会話へログで渡す続きの知らせ（{account} は今のアカウント）
+GO_ON = ("続きの知らせです: 前のターンは、提供元が要求を断った誤り（使用上限・使える時間帯の外・同時の要求の超過など）で途中で止まった。"
+         "アカウント {account} がまた使えるようになったので、止まった所から続ける。もう続けて済ませていれば、何もせずにこのターンを終える")
+
+
+def watched(dept, company):
+    """待つ部署か窓口の、待った後に消えたかを見る値（gone に渡す）。"""
+    return {"place": dept["path"], "root": company["root"], "name": dept["attrs"].get("name") or dept.get("branch")}
+
+
+def gone(held, token, ports):
+    """待っている部署か窓口が消えた（作業場が無いか、部署の属性 company.role が無い）なら、ログに kind moved・status skipped で訳を
+    残して 0。待ちの印（company.limit-hold）がもう token でなければ、_once と同じく何もせずに 0。居て印もそのままか、作業場の属性を
+    読めなければ None（読めないのは一時の誤りと見て待ち続ける）。宛先は herdr の一覧から引くので、畳まれた部署は引けず、その誤りを
+    一時の誤りと見て 10 分ごとに見直し続けた（works-factory で約 2254 分。タスク番号 5b5019）。そこで herdr を通さずに作業場を見る。"""
+    place = held["place"]
+    if os.path.isdir(place):
+        try:
+            attrs = ports.attrs(place) or {}
+        except (gitx.GitError, OSError):
+            return None
+        if not attrs and os.path.exists(os.path.join(place, ".git")):
+            return None   # git の読み取りが落ちると属性は空で返る。作業場の git が在る間は、読めなかったと見る
+        if attrs.get("role"):
+            if attrs.get(wakenames.LIMIT_HOLD) == token:
+                return None
+            print(f"待つのをやめた: {held['name']} の待ちの印（company.{wakenames.LIMIT_HOLD}）が替わった（会話のターンが誤りなく終わったか、"
+                  "起動し直したか、後から止まった回の --move が待ちを引き継いだ）")
+            return 0
+        why = "作業場の部署の属性（company.role）が無い"
+    else:
+        why = "作業場が無い"
+    detail = f"待つのをやめた: 待っている間に {held['name']} が消えた（{why}。畳まれたか片付けられた）"
+    try:
+        deliver.log(deliver.inbox_of(ports.git.common_dir(held["root"])),
+                    {"kind": "moved", "at": ports.now(), "name": held["name"], "path": place, "from": None, "to": None,
+                     "why": GONE, "status": "skipped", "detail": detail})
+    except Exception as e:   # noqa: BLE001
+        print(f"ログに書けなかった（{type(e).__name__}: {e}）", file=sys.stderr)
+    print(detail)
+    return 0
+
+
+
+def pane_of(dept, ports):
+    """止まった会話の居るペイン。窓口は属性の会話の居るペイン、部署は会話の居る窓（convos.live_window）。無ければ None。"""
+    if dept.get("head_office"):
+        sid = dept["attrs"].get("session")
+        return next((p["pane_id"] for p in dept["panes"] if sid and p.get("agent_session") == sid), None)
+    return convos.live_window(dept, ports)
+
+
+def stay(dept, pane, ports, company, token, notes, where):
+    """待った後に、窓の会話に手を出さない訳が在れば、その終わり方（会話が動いていれば待つのをやめて 0、入力フィールドに字が在れば
+    待ち直す）。手を出してよければ None。窓を読めなければ term.Error。"""
+    if pane is None:
+        return None
+    status = (ports.term.agent(pane) or {}).get("agent_status")
+    if status in movelaunch.BUSY:
+        _unhold(dept, company, token, ports)
+        print("\n".join(notes + [f"待つのをやめた: {where} の会話はもう動いている（{status}）"]))
+        return 0
+    box = chat.typed(ports.term.read(pane, 40, ansi=True))
+    if wakenames.own_clear(box, dept["attrs"]):
+        box = ""   # 待ち受けが打って残った /clear は、会話を止めれば一緒に消える
+    if box:
+        now = ports.now()
+        print("\n".join(notes + [f"待つ: {where} の窓 {pane} の入力フィールドに字（「{box[:20]}」）が在る（持ち主が打ちかけの字を消さない）"
+                                 f"。{time.strftime('%H:%M', time.localtime(now + WAIT))} に見直す"]))
+        return {"until": now + WAIT, "token": token}
+    return None
+
+
+def _unhold(dept, company, token, ports):
+    """待ちの印がまだこの処理の字なら外す（後から待ち始めた --move の字は消さない）。"""
+    try:
+        now_mark = (ports.attrs(dept["path"]) or {}).get(wakenames.LIMIT_HOLD)
+    except (gitx.GitError, OSError):
+        return
+    if now_mark == token:
+        provision.mark(dept["path"], company["root"], {wakenames.LIMIT_HOLD: None}, ports.git)
+
+
+def _tries(inbox, place, now):
+    """この場所で、続きの知らせを渡そうとした最近（LONGEST の 3 倍の間）の回数。続きの知らせの後もまた断られ続けるときに、待つ間を延ばす。"""
+    return sum(1 for r in deliver.records(inbox) if r.get("kind") == "nudged" and r.get("why") == GONE_ON
+               and r.get("place") == place and isinstance(r.get("at"), (int, float)) and now - r["at"] < 3 * LONGEST)
+
+
+def hold(ports, company, dept, ranked, mine, notes, why, token):
+    """--if-limited で移さずに待つ。初めて待つ（token が None）ときは、待ちの印（company.limit-hold）をこの処理の字で書き（前に待って
+    いた処理は、印が替わったのを見てやめる）、ログに kind moved・status waiting で残す。{"until", "token"}。"""
+    attrs = dept["attrs"]
+    now = ports.now()
+    inbox = deliver.inbox_of(ports.git.common_dir(company["root"]))
+    # 続きの知らせの後もまた断られ続ける（使用率の控えに出ない上限など）なら、渡す間を 2 倍ずつ延ばす（LONGEST まで）
+    until = min(max(accounts.next_look(ranked, now, WAIT), now + WAIT * 2 ** _tries(inbox, dept["path"], now)), now + LONGEST)
+    if token is None:
+        token = f"{os.getpid()}-{int(now)}"
+        provision.mark(dept["path"], company["root"], {wakenames.LIMIT_HOLD: token}, ports.git)
+        deliver.log(inbox,
+                    {"kind": "moved", "at": now, "name": attrs.get("name"), "path": dept["path"], "from": attrs.get("account"),
+                     "to": None, "why": movelaunch.CLOSED if mine and mine["shut"] else movelaunch.LIMITED, "status": WAITING, "detail": why})
+    at = time.strftime("%H:%M", time.localtime(until))
+    print("\n".join(notes + [f"待つ: {why}。{at} に見直す（ほかのアカウントが空けば移し、今のアカウントが使えれば同じ会話に続きの知らせを渡す）"]))
+    return {"until": until, "token": token, "held": watched(dept, company)}
+
+
+def go_on(ports, accounts_, sessions_, company, dept, mine, notes, token):
+    """待った後に、止まった会話（部署か窓口）へ続きの知らせ（GO_ON）を渡す。窓には打たず（持ち主 2026-11-01「herdrが逆に直でうたれると
+    まずい。裏で送ってほしい」。タスク番号 9dccfe・7714db）、宛先「会社/名前」へのログの知らせ（kind say）で置き、待ち受けに渡させる。
+    誤りで終わったターンでは Stop のフックが走らず、止まった会話に待ち受けは居ないので、部署なら、窓に会話が居なければ attach で戻し
+    （convos.revive）、居れば裏の会話を止めて attach で起動し直し（unstick.restart_quiet）、戻った会話の始まりの待ち受けが渡す。
+    窓口は手前の会話で裏で起動し直せないので、置くだけにする（窓口の会話の次のターンの終わりに張られる待ち受けが渡す）。
+    知らせは待ちの印の字（token）をタスク番号にして 1 度だけ置き、起動し直せずに待ち直した回は置き直さない。ログに kind nudged で残す。
+    会話が動いていれば置かずにやめ、入力フィールドに人の打ちかけの字が在れば待ち直す（起動し直すと消える）。終了の値か待ち。"""
+    attrs = dept["attrs"]
+    where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
+    head = bool(dept.get("head_office"))
+    pane = pane_of(dept, ports)
+    waiting = stay(dept, pane, ports, company, token, notes, where)
+    if waiting is not None:
+        return waiting
+    inbox = deliver.inbox_of(ports.git.common_dir(company["root"]))
+    place = ports.git.git_dir(dept["path"])
+    ask = attrs.get("ask") if attrs.get("ask") and attrs.get("delivered") != attrs.get("ask") else None
+    row = {"id": ask, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": pane, "why": GONE_ON}
+    to = wakenames.address(company["name"], attrs["name"]) if attrs.get("name") else None
+    said = None
+    if to and place:
+        if not any(r.get("kind") == wake.SAY and r.get("id") == token and r.get("to") == to for r in deliver.records(inbox)):
+            convos.start_reading(inbox, place, notes)
+            deliver.log(inbox, wake.notice(to, token, wake.SAY, None, GO_ON.format(account=mine["name"]), ports.now()))
+        if wakemark.listening(inbox, to):
+            status, said = "noticed", "待ち受けが渡す"
+        elif head:
+            status, said = "noticed", "窓口は手前の会話で裏で起動し直せないので、窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
+        elif pane is None:
+            back, said = convos.revive(dept, accounts_, ports, sessions_, company["root"])
+            status = "revived" if back else "failed"
+        else:
+            said, back = unstick.restart_quiet(dept, inbox, place, accounts_, ports, sessions_, company["root"])
+            status = "restarted" if back else "failed"
+    else:
+        status, said = "failed", "部署の名前（company.name）か作業場の git の場所が無いので、続きの知らせの宛先を作れない"
+    deliver.log(inbox, {**row, "status": status, "detail": said})
+    if status == "failed":
+        # 渡せなかった（戻せない・起動し直せない）: 印を残して待ち直す（試した回に数えるので、待つ間は延びていく）。知らせはログに残る
+        now = ports.now()
+        until = now + min(WAIT * 2 ** _tries(inbox, dept["path"], now), LONGEST)
+        print("\n".join(notes + [f"待つ: {where} の止まった会話に続きの知らせを渡せなかった（{said}）。"
+                                 f"{time.strftime('%H:%M', time.localtime(until))} に見直す"]))
+        return {"until": until, "token": token}
+    print("\n".join(notes + [f"{where}: 止まった会話への、アカウント {mine['name']} のまま続ける知らせをログに置いた（窓には打たない。{said}）"]))
+    _unhold(dept, company, token, ports)
+    return 0

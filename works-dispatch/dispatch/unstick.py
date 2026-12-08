@@ -8,6 +8,10 @@ orders.py から分けた（1 モジュール 1 役目。docs/standards/module-b
 import os
 
 import convos
+import wakemark
+import wakenames
+import wakequeue
+import wakestate
 from nodes import deliver, launch, tree, wake
 from ports import chat, term
 
@@ -64,7 +68,7 @@ def vacant_desk(dept, pane, dest_inbox=None, place_dir=None):
     """本社の窓口の席の会話がもう居ない（tree.talk_gone）とき、窓口宛ての物がどう渡るか（渡らないか）と、窓に打たずに済ませる手の言葉。
     ほかは None（いつもの道。席の会話が居る・本社でない・窓の会話の印が席の会話のまま）。席に付いていない会話のターンの終わりにも
     窓口の待ち受けは張られない（wake_hook.plan）ので、「窓口の会話の次のターンの終わりに張られる」と言わない。その会話に、席が空いた
-    ときの待ち受け（wake_vacant.watch_vacant。wake.vacant_watcher）が居れば、届いた物とその会話が --desk で席に付く手を知らせる。
+    ときの待ち受け（wake_vacant.watch_vacant。wakemark.vacant_watcher）が居れば、届いた物とその会話が --desk で席に付く手を知らせる。
     2026-11-28 に guided-resolver の本社で、窓口の会話が終わり、同じ窓に席に付いていない会話が居て、--ask と --nudge が「次のターンの
     終わりに張られる」と言ったまま渡らず、司令塔が持ち主に窓へ一言打つよう頼んだ（タスク番号 cbc737）。"""
     a = dept.get("attrs") or {}
@@ -81,7 +85,7 @@ def vacant_desk(dept, pane, dest_inbox=None, place_dir=None):
     if not other:
         return (f"{seat}。窓 {pane} の会話を特定できない（{term.NAME} が会話の id を出していない）。その会話が --desk で席に付くまで"
                 f"渡らない。{take}")
-    if dest_inbox and place_dir and wake.vacant_watcher(dest_inbox, place_dir) == other:
+    if dest_inbox and place_dir and wakemark.vacant_watcher(dest_inbox, place_dir) == other:
         return (f"{seat}。窓 {pane} の会話 {other} は席に付いていないが、席が空いたときの待ち受けがその会話を再開させ、窓口宛ての物が"
                 "届いたことと --desk で席に付く手を知らせる（その会話が --desk を打てば、そのターンの終わりの待ち受けが渡す）")
     return (f"{seat}。窓 {pane} の会話 {other} は席に付いていないので、その会話のターンの終わりにも窓口の待ち受けは張られない。"
@@ -116,7 +120,7 @@ def wake_stuck(dept, where, dest_inbox, place_dir, accounts_, ports, sessions_=N
     if not why:
         return []
     head = f"宛先の部署 {where} の順番待ちが止まっていた（{why}）"
-    first_id = (wake.queued(dest_inbox, place_dir) or [{}])[0].get("id")
+    first_id = (wakequeue.queued(dest_inbox, place_dir) or [{}])[0].get("id")
 
     def logged(status, detail):
         deliver.log(dest_inbox, {"id": first_id, "kind": "nudged", "at": ports.now(), "place": dept["path"], "pane": pane,
@@ -203,10 +207,10 @@ def _quiet_refusal(dept, dest_inbox, place_dir, ports, pane):
         return f"窓 {pane} を読めないので起動し直さなかった（{e}）"
     if status not in ("idle", "done"):
         return f"部署の会話が{'確かめの画面で人の答えを待っている' if status == 'blocked' else '動いている'}ので起動し直さなかった（ターンの終わりに待ち受けが張られる）"
-    if typed is None or (typed and not wake.own_clear(typed, a)):
+    if typed is None or (typed and not wakenames.own_clear(typed, a)):
         return (f"窓 {pane} の" + ("入力フィールドが見えない" if typed is None else "入力フィールドに人の打ちかけの字が在る")
                 + f"ので起動し直さなかった（attach の画面を閉じると消える。字を送るか消してから --nudge {name}）")
-    kept = wake.waiting_of(dest_inbox, place_dir) if dest_inbox and place_dir else {}
+    kept = wakestate.waiting_of(dest_inbox, place_dir) if dest_inbox and place_dir else {}
     # 控えは、その場所の会話が裏の処理を残さずにターンを終えると消える。在れば、/clear で会話の id が替わっていても今の会話の物と見る
     if kept.get("tasks"):
         return ("部署の会話は前のターンで裏の処理を残している（止めると消える）ので起動し直さなかった。処理が終われば知らせでターンが回り、"

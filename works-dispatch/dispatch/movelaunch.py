@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""--move の、前の会話を止めて移る先で起動し直す所（部署は --task と同じ道、窓口は同じペインで）と、最初の文・ログの why の字・起動し直さない形の見分け。
+待って見直す所は movehold、--if-changed の判断は moverestart、--move の入口と 1 回分の流れは move が持つ。
+"""
+
+import argparse
+import os
+import pathlib
+import sys
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from ports import chat, term  # noqa: E402
+import config  # noqa: E402
+import filex  # noqa: E402
+import gitx  # noqa: E402
+import orders  # noqa: E402
+import convos  # noqa: E402
+import rolelaunch  # noqa: E402
+import roster  # noqa: E402
+import deliver_target  # noqa: E402
+import wakenames  # noqa: E402
+import wakestate  # noqa: E402
+from nodes import accounts, deliver, keys, launch, provision, role, wake  # noqa: E402
+
+
+LIMITED = "使用上限に当たった"   # ログの why（--if-limited で移したとき）
+CLOSED = "使える時間帯の外か終わる手前で止まった"   # ログの why（--if-limited で、今のアカウントが時間帯で選べないので移したとき）
+CHANGED = "会社の形の起動の設定（model・effort・settings）が替わった"   # ログの why（--if-changed で起動し直したとき）
+SAME = "持ち主か窓口が同じアカウントのまま起動し直した"   # ログの why（--account に今のアカウントを名指したとき）
+OWN = "部署だけのモデル・effort を替えた"   # ログの why（--model・--effort で値を替え、同じアカウントのまま起動し直したとき）
+EARLY = wakenames.EARLY   # ログの why（--if-changed で、使用率の目安か --move の名指しで移したとき・移さなかったとき）
+# 起動し直しても残す依頼元の属性（--task が呼んだ会話で書き直す物）
+KEEP = ("boss", "boss-account", "boss-session", "boss-pane", "boss-inbox")
+# 前の裏の会話が止まったのを会話の一覧で見る回数（1 回ごとに ports.pause）
+STOP_LOOKS = 20
+# ブランチの決まらない部署を移さない訳（unbranched）
+UNBRANCHED = "作業場のブランチが決まっていない（detached HEAD）ので移さない（--task と同じ道で起動し直せない）"
+NOT_NOW = wakenames.NOT_NOW   # 今は起動し直さない（ターンの途中・打ちかけの字）。待ち受けが次の区切りで試し直す
+# 今は起動し直さないで終わったときに、その会話の中か待ち受けから打った --move の出力に添える案内（外から打てば、訳を知らせで渡す）
+INSIDE = ("。--account を名指して打てば、次の区切り（new の部署は次のタスクを渡す前、ほかはタスクを結果報告した後にその会話で --rest を"
+          "打ったターンの終わり）で、待ち受けがそのアカウントで起動し直すよう印す")
+BUSY = ("working", "blocked")   # herdr が会話がターンの途中（動いている・確かめの画面で待つ）と見る状態。/exit を打たない
+
+
+def unbranched(dept):
+    """部署の作業場がブランチに居ない（detached HEAD。PR の head を見るレビューの部署など）か。--move は --task と同じ道で起動し直し、
+    --task はブランチの無い作業場に会話を立てられない（provision の「ブランチが決まっていない」）ので、こうした部署は移しの対象にしない。
+    前の会話を止めてから断られると、attach で戻した会話の始まりの待ち受けがまた早めに移そうとし、止めて戻すのを繰り返す
+    （2026-10-29、works-factory の変更のレビューで約 25 秒おきに 30 回ほど）。窓口は同じペインで起動し直すので、ブランチに依らない。"""
+    return not dept.get("head_office") and not dept.get("branch")
+
+
+def relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, notes, cwd=None, early_why=None, hold=None):
+    """前の会話を止めて、アカウント chosen で起動し直し、ログに kind moved で残す。終了の値。cwd は --move を打った場所
+    （その会話の外から打って、今は起動し直さないで終わったら、訳をその会話に知らせる）。early_why は区切りで早めに移す訳（ログに添える）。
+    hold は起動する前に書く待ちの印（company.limit-hold）の字（None なら外す）。"""
+    attrs = dept["attrs"]
+    old = attrs.get("account")
+    acc = {x.name: x for x in cfg.accounts}
+    if head:
+        rc, said = _move_desk(company, dept, acc[chosen], lambda: first_text(attrs, dept, old, chosen, why, head) + _handoff_line(
+            os.path.join(ports.git.git_dir(company["root"]), wakenames.HANDOFF)), ports, settings, acc.get(old), hold)
+    else:
+        rc, said = _move_dept(a, cfg, company, dept, acc.get(old), chosen, lambda at: first_text(at, dept, old, chosen, why, head),
+                              ports, task, settings, hold)
+    inbox = deliver.inbox_of(ports.git.common_dir(company["root"]))
+    deliver.log(inbox, {"kind": "moved", "at": ports.now(), "name": attrs.get("name"), "path": dept["path"], "from": old,
+                        "to": chosen, "why": why, "status": "done" if rc == 0 else "failed",
+                        "detail": "。".join(x for x in (early_why, said) if x) or None})
+    where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
+    told = None
+    if why == EARLY and rc not in (0, NOT_NOW):
+        # 起動できずに前の会話へ戻した。同じ先へは早めに移し直さない（区切りのたびに止めて戻すのを繰り返さない）。前に起動できなかった
+        # 先も覚えたまま足す（1 つだけ覚えると、2 つの先を交互に選び直す）
+        provision.mark(dept["path"], company["root"], {wakenames.MOVE_KEPT: accounts.kept_with(attrs.get(wakenames.MOVE_KEPT), chosen)}, ports.git)
+    if rc == NOT_NOW and not (a.if_changed or a.if_limited) and a.account:
+        # 区切りまで待って移す（待ち受けの --if-changed が、new の部署は次のタスクを渡す前、ほかは --rest のターンの終わりに移す。
+        # 今のアカウントを名指したなら、同じアカウントのまま起動し直す）
+        provision.mark(dept["path"], company["root"], {wakenames.MOVE_TO: chosen}, ports.git)
+        said += ("。次の区切り（new の部署は次のタスクを渡す前、ほかは" + ("タスクを結果報告した後に " if chosen == old else "")
+                 + f"その会話で --rest を打ったターンの終わり）で{'起動し直す' if chosen == old else '移す'}よう印した（属性 company.{wakenames.MOVE_TO}）")
+    if rc == NOT_NOW and not (a.if_changed or a.if_limited) and cwd and not filex.inside(cwd, dept["path"]):
+        told = _tell(inbox, company["name"], dept, old, chosen, said, ports)
+    elif rc == NOT_NOW and not a.account:
+        said += INSIDE
+    print("\n".join(notes + [f"{'窓口' if head else '部署'} {where}: アカウント {old or '-'} → {chosen}  "
+                             + ("起動し直した" if rc == 0 else "起動し直せなかった") + (f"（{said}）" if said else "")]
+                     + ([told] if told else [])))
+    return rc
+
+
+def _tell(inbox, company_name, dept, old, chosen, said, ports):
+    """今は起動し直さないで止めた訳を、起動し直そうとした会話にログの知らせで渡す（待ち受けが入力フィールドに打たずに会話へ渡すので、
+    持ち主はその会話の窓で訳を見る）。待ち受けが居ないか張った跡も無ければ渡さない（--note と同じ見方）。出す行。"""
+    to, heard = convos.listener(inbox, company_name, dept["attrs"].get("name"))
+    if not (to and (heard or wakestate.has_history(inbox, ports.git.git_dir(dept["path"])))):
+        return f"注記: {to or '名前の無い会話'} には待ち受けの跡が無いので、起動し直さなかった訳を知らせていない"
+    if chosen == old:
+        text = (f"知らせ（返事は要らない）: この会話を --move で同じアカウント {chosen} のまま起動し直そうとしたが、止めた（{said}）。"
+                "次の区切り（new の部署は次のタスクを渡す前、ほかはタスクを結果報告した後にこの会話で dispatch.py --rest を打ったターンの"
+                f"終わり）で、待ち受けが同じアカウント {chosen} のまま、会社の形の今の起動の設定で起動し直す")
+    else:
+        text = (f"知らせ（返事は要らない）: この会話を --move でアカウント {chosen} へ移して起動し直そうとしたが、止めた（{said}）。"
+                "区切り（new の部署は次のタスクを渡す前、ほかはこの会話で dispatch.py --rest を打ったターンの終わり）で、"
+                f"待ち受けがアカウント {chosen} へ移す。タスクの途中でも、区切りのよい所で作業場の git ディレクトリ（git rev-parse --git-dir）の"
+                f" {wakenames.HANDOFF} に引継ぎ（完了したこと・次の手）を書いて --rest を打てば、そのターンの終わりに移り、新しい会話がタスクを続ける")
+    try:
+        deliver.log(inbox, wake.notice(to, None, wake.NOTE, None, text, ports.now()))
+    except OSError as e:
+        return f"注記: 止めた訳を {to} の会話に知らせられなかった（{e}）"
+    return f"注記: 止めた訳を {to} の会話にログの知らせで渡した（持ち主はその会話の窓で見る）"
+
+
+def first_text(attrs, dept, old, chosen, why, head):
+    """起動し直した会話への最初の文。会話の記憶は引き継がないので、続きへ戻る手がかり（タスクとブランチ）を渡す。"""
+    ask = attrs.get("ask")
+    pending = ask and attrs.get("delivered") != ask
+    file = os.path.join(attrs.get("boss-inbox") or "", f"{ask}-ask.md") if pending else None
+    head_line = (f"前の会話（アカウント {old or '-'}）が使用上限に当たったので、アカウント {chosen} で起動し直した。" if why == LIMITED else
+                 f"前の会話（アカウント {old or '-'}）が使える時間帯の外か終わる手前で止まったので、アカウント {chosen} で起動し直した。" if why == CLOSED else
+                 f"{CHANGED}ので、アカウント {chosen} で起動し直した。" if why == CHANGED else
+                 f"前の会話を、同じアカウント {chosen} のまま、会社の形の今の起動の設定で起動し直した（--move）。" if why == SAME else
+                 f"部署だけのモデル・effort を替えたので、同じアカウント {chosen} のまま起動し直した（--move）。" if why == OWN else
+                 f"前の会話（アカウント {old or '-'}）を、使用上限か使える時間帯の終わりに当たる前の区切りで、アカウント {chosen} へ移して起動し直した。" if why == EARLY else
+                 f"前の会話（アカウント {old or '-'}）を、アカウント {chosen} へ移して起動し直した（--move）。") + "前の会話の記憶は引き継いでいない。"
+    if head:
+        head_line += (f" まず、この会話の中から works-dispatch の --desk {attrs.get('name') or ''} を打って、窓口の席をこの会話に移す。"
+                      "次に、受信箱のログ（log.jsonl）と、本社の属性のタスク（company.ask）から、受けていた仕事の続きへ戻る。")
+    if pending:
+        head_line += (f" 受けているタスクはタスク番号 {ask}（本文: {file if file and os.path.isfile(file) else '受信箱の ' + ask + '-ask.md'}）。"
+                      f"作業場のブランチ {dept['branch'] or '-'} の commit と差分（git status・git log）から、続きを再開する。")
+    elif not head:
+        head_line += " 受けているタスクは無い。次のタスクを待つ。"
+    return head_line
+
+
+def _handoff_line(path):
+    """前の会話が書いた引継ぎ（wakenames.HANDOFF）が在れば、最初の文に足す一文。引継ぎは書いた時刻の名前（handoff-<時刻>.md）に替えて
+    退け、退けた先を指す（残すと、後のタスクの --move がそのタスクの物でない引継ぎを指し続ける）。名前を替えられなければ、元の場所を指す。"""
+    try:
+        at = time.localtime(os.path.getmtime(path))
+    except OSError:
+        return ""   # 引継ぎを書いていない
+    kept = os.path.join(os.path.dirname(path), f"handoff-{time.strftime('%Y%m%d-%H%M%S', at)}.md")
+    try:
+        os.replace(path, kept)
+    except OSError:
+        kept = path   # 退けられなくても、引継ぎは指す
+    return f" 前の会話が書いた引継ぎ {kept}（{time.strftime('%Y-%m-%d %H:%M', at)} に書いた）が在る。続きを再開する前に読む。"
+
+
+def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, settings, hold=None):
+    """部署の裏の会話を止め、--task と同じ道で移る先のアカウントの会話を起動する。(終了の値, 言葉)。text_of は属性から最初の文を作る。"""
+    attrs = dept["attrs"]
+    pane = next((p["pane_id"] for p in dept["panes"]), None)
+    job = attrs.get("job") or attrs.get("session")
+    failed = _stop_dept_chat(a, dept, old_acc, ports, attrs, pane, job)
+    if failed:
+        return failed
+    # 止めた後の属性で続ける。読んだ後、止めるまでの間に前の会話の待ち受けが順番待ちのタスクを渡していれば（属性のタスクと依頼元を
+    # 書き替えてから会話を起動する）、渡した字は止めた会話と一緒に消えるので、そのタスクを最初の文で渡し、依頼元も今の物を残す
+    try:
+        attrs = ports.attrs(dept["path"]) or attrs
+    except (gitx.GitError, OSError):
+        pass
+    _clear_stopped_marks(company, dept, attrs, hold, ports)
+    brief = os.path.join(ports.git.git_dir(dept["path"]), "move-brief.md")
+    pathlib.Path(brief).write_text(text_of(attrs) + _handoff_line(os.path.join(ports.git.git_dir(dept["path"]), wakenames.HANDOFF)) + "\n",
+                                   encoding="utf-8")
+    ns, tail = _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings)
+    repo = config.repo_at(cfg, company["root"], ports.origin)
+    rc = task(cfg, repo, ns, ports, extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
+    if rc == 0:
+        return 0, None
+    return rc, _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, ports)
+
+
+def _stop_dept_chat(a, dept, old_acc, ports, attrs, pane, job):
+    """部署の裏の会話を止める（窓をシェルに戻し、会話を止め、止まるのを待つ）。止められなければ (終了の値, 言葉)、止めたら None。"""
+    talk = deliver_target.window(dept)
+    if talk and not a.if_limited:
+        # 部署の窓で持ち主と話す会話（社長室など）を、ターンの途中や打ちかけの字の上から止めない（窓口の /exit と同じ守り）。
+        # 使用上限で止まった会話は、待っても動かないので移す
+        try:
+            held = _held(talk, ports, "部署", "止めない", attrs)
+        except term.Error as e:
+            return 1, f"部署の窓 {talk} を読めない（{e}）"
+        if held:
+            return NOT_NOW, held
+    if pane and not launch.to_shell(pane, ports.term, ports.pause):
+        return 1, f"部署の窓 {pane} をシェルに戻せない（attach の画面を手で閉じてから打ち直す）"
+    if job:
+        ok, said = ports.stop_session(old_acc.config_dir if old_acc else None, job)
+        if not ok:
+            return 1, f"前の会話 {job} を止められない（{said}）"
+        for _ in range(STOP_LOOKS):
+            try:
+                items = ports.list_sessions(old_acc.config_dir if old_acc else None)
+            except chat.Error:
+                break
+            if not any(s.get("name") == attrs.get("name") and s.get("state") not in ("done", "failed", "stopped") for s in items):
+                break
+            ports.pause()
+    return None
+
+
+def _clear_stopped_marks(company, dept, attrs, hold, ports):
+    """止めた会話の印を属性から外す。"""
+    # 新しい会話の待ち受けが、前の会話の id を見て待たないことの無いよう、会話の id を消してから起動する（--task が新しい id を書く）
+    # 前の会話は止まったので、--if-changed の待ち受けの印も外す（新しい会話の待ち受けがすぐ渡す）。new の部署でタスクを結果報告し
+    # 終えていれば、空にした印も書く（起動し直した会話は空なので、最初の文のターンの終わりに /clear を打たない）
+    ask = attrs.get("ask")
+    done = ask and attrs.get("delivered") == ask and attrs.get("fresh") == role.FRESH
+    provision.mark(dept["path"], company["root"], {"session": None, "job": None, wakenames.RESTARTING: None, wakenames.RESTART_KEPT: None, wakenames.REST: None,
+                                                   wakenames.MOVE_TO: None, wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.LIMIT_HOLD: hold,
+                                                   **({"cleared": ask} if done else {})}, ports.git)
+
+
+def _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings):
+    """--task の道へ渡す引数（Namespace）と、受けているタスクがあるときの結びの文。"""
+    ask = attrs.get("ask")
+    pending = ask and attrs.get("delivered") != ask
+    the_role, _ = orders.shape_role(company["root"], settings, attrs.get("role"), ports.git)
+    tail = deliver.tail(deliver.required_items(the_role), roster.RUN) if pending else None
+    ns = argparse.Namespace(**{**vars(a), "task": attrs.get("name"), "branch": dept["branch"], "brief": brief,
+                               "role": attrs.get("role"), "persistent": attrs.get("lifecycle") == gitx.PERSISTENT, "from_name": None,
+                               "from_account": None, "only_account": chosen, "base": None, "dry_run": False,
+                               # 部署だけのモデルと effort は、属性に書いた物を --task の道が場所から読む（--move の --model の - は外す字）
+                               "model": None, "effort": None})
+    return ns, tail
+
+
+def _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, ports):
+    """新しい会話が立たなかったときの戻し。止めた前の会話を attach で戻し、結果を言葉にする。"""
+    # 新しい会話が立たなかった: 止めた前の会話を attach で戻す（裏の会話は止めても記録が残り、attach で前の続きから戻る）。
+    # 新しい会話が立っていて窓につなぐ所だけ落ちたなら戻さない（同じ部署の会話を 2 つ立てない）
+    try:
+        risen = any(x.get("name") == attrs.get("name") and x.get("state") not in ("done", "failed", "stopped")
+                    for x in ports.list_sessions(next((c.config_dir for c in cfg.accounts if c.name == chosen), None)))
+    except chat.Error:
+        risen = True   # 確かめられなければ戻さない
+    if risen:
+        back = "移る先のアカウントに同じ名前の会話が立っているか、確かめられないので戻さない"
+    elif pane and job:
+        back = launch.bring_back(pane, chat.attach_command(old_acc.command if old_acc else None, job), ports.term)
+    else:
+        back = "戻す窓か会話の id が無い"
+    if back is None:
+        provision.mark(dept["path"], company["root"], {k: attrs.get(k) for k in ("session", "job", "account", wakenames.LAUNCHED, "cleared")}, ports.git)
+    return "--task と同じ道で起動できなかった（上の出力を見る）。" + ("前の会話を attach で戻した" if back is None else f"前の会話も戻せなかった（{back}）")
+
+
+def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=None):
+    """窓口の会話を /exit で終え、同じペインで移る先のアカウントの会話を窓口の名前（と役の起動の設定）で起動する。(終了の値, 言葉)。
+    text_of は最初の文を作る（引継ぎを時刻の名前へ退けるので、起動する直前にだけ呼ぶ。今は起動し直さないときに退けると、次が指さない）。"""
+    attrs = dept["attrs"]
+    sid = attrs.get("session")
+    pane = next((p["pane_id"] for p in dept["panes"] if sid and p.get("agent_session") == sid), None)
+    if pane is None:
+        return 1, "窓口の会話の居るペインが分からない（属性の会話 company.session の居るペインが無い）"
+    try:
+        held = _held(pane, ports, "窓口", f"{chat.EXIT} を打たない", attrs)
+        box = None if held else chat.typed(ports.term.read(pane, 40, ansi=True))
+        if box and wakenames.own_clear(box, attrs):
+            box = keys.wipe_box(pane, ports.term, ports.pause)   # 待ち受けが打って残った /clear の後ろに /exit を続けて打たない
+        if box:   # 読み直す間に人が打ち足したか、消えなかった
+            held = f"窓口の窓 {pane} の入力フィールドに字（「{box[:20]}」）が在るので{chat.EXIT} を打たない（持ち主が打ちかけの字を消さない）"
+    except term.Error as e:
+        return 1, f"窓口の窓 {pane} を読めない（{e}）"
+    if held:
+        return NOT_NOW, held
+    the_role, _ = orders.shape_role(company["root"], settings, attrs.get("role"), ports.git)
+    warn = None
+    try:
+        conf = rolelaunch.write_desk_settings(ports.git.git_dir(company["root"]), the_role)
+    except (gitx.GitError, OSError, TypeError) as e:
+        conf, warn = None, f"役 {attrs.get('role')} の設定を書けなかったので、役の設定なしで起動した（{e}）"
+    model, effort = rolelaunch.desk_flags(the_role)
+    stuck = keys.exit_talk(pane, ports.term, ports.pause)
+    if stuck:
+        return 1, f"窓口の会話を終えられない（{stuck}）"
+    # 前の会話は終わった。起動する値を書き（設定を書けなければ、起動した値を知らないと見る）、待ち受けと区切りの印を外す
+    provision.mark(company["root"], company["root"], {wakenames.LAUNCHED: None if warn else rolelaunch.launch_key(the_role), wakenames.LAUNCHING: "1",
+                                                      wakenames.RESTARTING: None, wakenames.RESTART_KEPT: None, wakenames.REST: None, wakenames.MOVE_TO: None,
+                                                      wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.LIMIT_HOLD: hold},
+                   ports.git)
+    got = launch.start_named(acc.command, pane, attrs.get("name") or "窓口", text_of(), ports.term, settings=conf, model=model, effort=effort)
+    if got["status"] == "ready":
+        return 0, warn
+    # 新しい会話が立たなかった: 前の会話を --resume で同じペインに戻す（窓口を消したままにしない。2026-10-17 に段取りが 22 分消えた）
+    provision.mark(company["root"], company["root"], {wakenames.LAUNCHED: attrs.get(wakenames.LAUNCHED), wakenames.LAUNCHING: None}, ports.git)
+    back = launch.bring_back(pane, f"{(old_acc or acc).command} --resume {sid}", ports.term)
+    if back is None and not warn:
+        # 戻した会話は前の設定のまま。同じ値で区切りのたびに起動し直しと戻しを繰り返さない（会社の形が替われば試し直す）
+        provision.mark(company["root"], company["root"], {wakenames.RESTART_KEPT: rolelaunch.launch_key(the_role)}, ports.git)
+    return 1, (got["detail"] or got["status"]) + ("。前の会話を --resume で戻した" if back is None else f"。前の会話も戻せなかった（{back}）")
+
+
+def _held(pane, ports, who, act, attrs):
+    """窓の会話がターンの途中（herdr の状態が working か blocked）か、入力フィールドに人の打ちかけの字（薄字の候補と、待ち受けが打って
+    送られずに残った /clear〔wakenames.own_clear。attrs は部署か窓口の属性〕は数えない）が在れば、今は止めない訳。ほかは None。
+    窓を読めなければ term.Error。"""
+    status = (ports.term.agent(pane) or {}).get("agent_status")
+    if status in BUSY:
+        return f"{who}の会話がターンの途中（{status}）なので{act}"
+    box = chat.typed(ports.term.read(pane, 40, ansi=True))
+    if box and not wakenames.own_clear(box, attrs):
+        return f"{who}の窓 {pane} の入力フィールドに字（「{box[:20]}」）が在るので{act}（持ち主が打ちかけの字を消さない）"
+    return None

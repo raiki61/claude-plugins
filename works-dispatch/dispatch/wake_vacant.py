@@ -11,6 +11,10 @@ import config
 import gitx
 import placeattrs
 from ports import chat_proc, term
+import wakemark
+import wakenames
+import wakequeue
+import wakestate
 from nodes import deliver, tree, wake
 from wake_spawn import RUN
 from wake_window import talk_window
@@ -25,7 +29,7 @@ def vacant_plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.get
     （watch_vacant）。窓口の会話を持ち主が /exit などで終え、同じ窓で別の会話を起動したまま --desk を打たないと、窓口の待ち受けが
     張られず、窓口宛てのタスクが順番待ちに積まれたまま誰にも知らされなかった（2026-11-28、guided-resolver の本社。タスク番号 cbc737）。
     Windows では張らない（None）。会話の処理が動いているかを見る口（chat_proc.running）が Windows ではいつも偽を返し、席の待ち受けの印の
-    生死（wake.alive）も印の更新の時刻でしか見ないので、動いている窓口の席を空いたと見てしまう（wake.vacant_watcher も Windows では None）。"""
+    生死（wakemark.alive）も印の更新の時刻でしか見ないので、動いている窓口の席を空いたと見てしまう（wakemark.vacant_watcher も Windows では None）。"""
     if not posix:
         return None
     cwd = payload.get("cwd") or os.getcwd()
@@ -39,13 +43,13 @@ def vacant_plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.get
     inbox = deliver.inbox_of(common)
     if not os.path.isdir(inbox) or running(attrs["pid"]):
         return None
-    held = wake.read_mark(inbox, place)
-    if held and wake.alive(held):
+    held = wakemark.read_mark(inbox, place)
+    if held and wakemark.alive(held):
         return None
     root = gitx.root_of(common)
     info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), env)), gitx)
     company = tree.company_name(root, info)
-    return {"cwd": cwd, "root": root, "inbox": inbox, "place": place, "names": wake.addresses(company, attrs, gitx.former_names(attrs)),
+    return {"cwd": cwd, "root": root, "inbox": inbox, "place": place, "names": wakenames.addresses(company, attrs, gitx.former_names(attrs)),
             "session": sid, "owner": parent(), "company": company, "desk": attrs["name"], "seat": attrs["session"], "vacant": True}
 
 
@@ -69,14 +73,14 @@ def _vacant_begin(got, h, me, now):
             return None
     except term.Error:
         return None
-    log = os.path.join(inbox, wake.LOG)
-    token = wake.new_token()
-    kept = wake.read_vacant(inbox, place)
+    log = os.path.join(inbox, wakenames.LOG)
+    token = wakemark.new_token()
+    kept = wakestate.read_vacant(inbox, place)
     mine_ = kept if kept.get("session") == got["session"] else {}
     # 初めての会話は、席の待ち受けが読んだ所から読む（席の会話が終わってからこの会話が張るまでに届いた知らせも知らせる）
-    seat_pos = wake.read_pos(inbox, place)
+    seat_pos = wakestate.read_pos(inbox, place)
     state = {"token": token, "session": got["session"], "owner": got["owner"], "pid": os.getpid(), "since": now(),
-             "pos": mine_.get("pos", wake._size(log) if seat_pos is None else seat_pos), "told": list(mine_.get("told") or [])}
+             "pos": mine_.get("pos", wakestate.size_of(log) if seat_pos is None else seat_pos), "told": list(mine_.get("told") or [])}
     if not _vacant_save(inbox, place, state):
         return None   # 控えを書けない（ディスクが一杯など）と、同じタスク番号を何度も知らせうるので張らない
     return token, state, log
@@ -85,7 +89,7 @@ def _vacant_begin(got, h, me, now):
 def _vacant_save(inbox, place, state):
     """席の空いた待ち受けの控えを書く。書けなければ False。"""
     try:
-        wake.write_vacant(inbox, place, state)
+        wakestate.write_vacant(inbox, place, state)
     except OSError:
         return False
     return True
@@ -102,8 +106,8 @@ def _seat_taken(got, attrs_of):
 def _vacant_new(got, state, log):
     """順番待ちとログから、まだ知らせていないタスク番号を集める。返しは (新しい番号, 読む前のログの位置)。state["pos"] を進める。"""
     inbox, place = got["inbox"], got["place"]
-    ids, pos = [q["id"] for q in wake.queued(inbox, place) if q.get("id")], state["pos"]
-    if wake._size(log) > pos:
+    ids, pos = [q["id"] for q in wakequeue.queued(inbox, place) if q.get("id")], state["pos"]
+    if wakestate.size_of(log) > pos:
         records, state["pos"], _ = wake.read_new(log, pos)
         ids += [r["id"] for r in records if wake.mine(r, got["names"]) and r.get("id")]
     return [i for i in dict.fromkeys(ids) if i not in state["told"]], pos
@@ -113,8 +117,8 @@ def watch_vacant(got, err, h=term, me=lambda: chat_proc.host()[0], attrs_of=plac
     """席の空いた本社の、席に付いていない会話の待ち受け（vacant_plan）。終了の値（2 は会話に渡す字を err に出した）。
     この会話が herdr のペインの前に居る会話でなければ（talk_window。会話の中から起動した claude -p の試しなど）張らない。
     窓口宛ての順番待ちのタスクと、ログに足された窓口宛ての知らせ（wake.mine）のうち、この会話にまだ知らせていないタスク番号があれば、
-    VACANT_NOTE で会話を再開させる（同じタスク番号は 1 度だけ。知らせたタスク番号とログを読んだ所は控え wake.vacant_path に会話ごとに残す）。
-    タスクも知らせも渡さず、席の待ち受けの読んだ所（wake.pos_path）も進めない（席に付いた会話の待ち受けが、順番待ちとログから渡す）。
+    VACANT_NOTE で会話を再開させる（同じタスク番号は 1 度だけ。知らせたタスク番号とログを読んだ所は控え wakestate.vacant_path に会話ごとに残す）。
+    タスクも知らせも渡さず、席の待ち受けの読んだ所（wakestate.pos_path）も進めない（席に付いた会話の待ち受けが、順番待ちとログから渡す）。
     抜けるのは、新しい待ち受けに替わった・人の文で止めた（pause_here）・会話の処理が落ちた・席に会話が付いた（属性の会話が替わった）とき。"""
     inbox, place = got["inbox"], got["place"]
     begun = _vacant_begin(got, h, me, now)
@@ -123,7 +127,7 @@ def watch_vacant(got, err, h=term, me=lambda: chat_proc.host()[0], attrs_of=plac
     token, state, log = begun
     beat = now()
     while True:
-        if (wake.read_vacant(inbox, place) or {}).get("token") != token or parent() != got["owner"]:
+        if (wakestate.read_vacant(inbox, place) or {}).get("token") != token or parent() != got["owner"]:
             return 0
         if now() - beat >= wake.BEAT:
             beat = now()
@@ -137,7 +141,7 @@ def watch_vacant(got, err, h=term, me=lambda: chat_proc.host()[0], attrs_of=plac
             return 0   # 知らせたタスク番号を残せないと、次の待ち受けが同じタスク番号をまた知らせるので、知らせずに抜ける
         if new:
             err.write(VACANT_NOTE.format(company=got["company"], desk=got["desk"], seat=got["seat"], ids=", ".join(new),
-                                         queued=len(wake.queued(inbox, place)), run=RUN) + "\n")
+                                         queued=len(wakequeue.queued(inbox, place)), run=RUN) + "\n")
             err.flush()
             return 2
         pause(wake.POLL)

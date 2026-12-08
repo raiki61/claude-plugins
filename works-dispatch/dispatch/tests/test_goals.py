@@ -19,7 +19,8 @@ import dispatch
 import deptstart
 import goals
 import orders
-from nodes import deliver, provision, wake
+import wakequeue
+from nodes import deliver, provision
 from taskcore import ledger
 from taskcore import goal as G
 from taskcore import area as AR
@@ -734,7 +735,7 @@ class AskUnder(FlowWorld, unittest.TestCase):
 
     def nothing_sent(self):
         self.assertEqual(self.rows("ask"), [])
-        self.assertEqual(wake.queued(self.inbox, self.g.git_dir(self.place)), [])
+        self.assertEqual(wakequeue.queued(self.inbox, self.g.git_dir(self.place)), [])
         self.assertEqual(self.prompts(), [])
 
     def test_a_company_without_goals_needs_neither(self):

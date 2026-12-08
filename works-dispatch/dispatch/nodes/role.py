@@ -240,7 +240,7 @@ def asked_of(skills, name):
 
 def asked(duty):
     """受け持ち（tree.read_info の 1 件）が、頼まれたときだけ立てる物（lifetime が until-idle か per-ask）か。宛て方 --ask <会社>/<受け持ち> で
-    その受け持ちの部署を立てる（deliver.find_target）。"""
+    その受け持ちの部署を立てる（deliver_target.find_target）。"""
     return bool(duty) and duty.get("lifetime") in (UNTIL_IDLE, PER_ASK)
 
 

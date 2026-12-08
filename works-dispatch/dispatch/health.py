@@ -4,7 +4,7 @@ docs/standards/breakage-detection.md）。
 
 - 裏の処理（background）: 待ち受けと使用上限のフックが会話から切り離して走らせる --move・--retire・--take は、出力を受信箱の
   moves/・retires/・takes/ に <名前>-<秒>.log で、終わりの値を同じ名前の .done に書く（nodes/wake.py の detached。走らせる前に空の
-  .done を作る）。0 と 75（今は起動し直さない。wake.NOT_NOW）でない終わりの値と、UNFINISHED_MIN 分たっても .done が空の物を出す。
+  .done を作る）。0 と 75（今は起動し直さない。wakenames.NOT_NOW）でない終わりの値と、UNFINISHED_MIN 分たっても .done が空の物を出す。
   .done の無い物（Windows で殻を使わずに走らせた物・空の .done を作るより前の版の跡）は、終わりが分からないので出さない。出すのは RECENT_HOURS 時間
   以内の物だけ。KEEP_DAYS 日より古い出力は、読むときに消す（足し続ける置き場の片付け。標準の決まり 5）。
 - 順番待ち（stale_queue）: QUEUE_STALE_MIN 分より前に積まれたまま誰も受けていないタスクの在る順番待ち（宛先ごとに 1 行）。
@@ -28,17 +28,19 @@ import os
 import time
 
 import filex
-from nodes import clean, start, wake
+import wakenames
+import wakequeue
+from nodes import clean, start
 from ports import chat
 
 BACKGROUND = ("moves", "retires", "takes")   # 受信箱の下の、裏の処理の出力の置き場（limit_hook.py・wake_hook.py と同じ名前）
-FINE = (0, wake.NOT_NOW)
+FINE = (0, wakenames.NOT_NOW)
 UNFINISHED_MIN = 30
 RECENT_HOURS = 48   # .done を書く殻より前の版の跡（.done が無い）を出し続けない
 KEEP_DAYS = 14
 QUEUE_STALE_MIN = 30
 LEDGER_LIMIT = 32 * 1024 * 1024
-LEDGERS = (wake.LOG, "due.log")   # due.log は starts.DUE_LOG と同じ名前
+LEDGERS = (wakenames.LOG, "due.log")   # due.log は starts.DUE_LOG と同じ名前
 EMPTY_DAYS = 1
 DUE_LATE_MIN = 60
 SIZES_DIR = "role-sizes"   # 受信箱の下の、足した文が上限を超えた場所の控えの置き場（note_size）
@@ -128,7 +130,7 @@ def background(inbox, now):
 def stale_queue(inbox, now):
     """QUEUE_STALE_MIN 分より前に積まれたまま誰も受けていないタスクの在る順番待ちの注記の並び（宛先ごとに 1 行）。EMPTY_DAYS 日より古い空の置き場は消す。"""
     out = []
-    root = os.path.join(inbox, wake.QUEUE_DIR)
+    root = os.path.join(inbox, wakenames.QUEUE_DIR)
     try:
         keys = sorted(os.listdir(root))
     except OSError:
@@ -137,7 +139,7 @@ def stale_queue(inbox, now):
         d = os.path.join(root, k)
         if not os.path.isdir(d):
             continue   # .DS_Store など。置き場でない物を読むと NotADirectoryError で --tree と --todo ごと落ちる
-        items = wake.listed(d)
+        items = wakequeue.listed(d)
         if not items:
             try:
                 if now - os.stat(d).st_mtime > EMPTY_DAYS * 86400:
@@ -175,9 +177,9 @@ def growth(inbox):
         if size > LEDGER_LIMIT:
             out.append(f"受信箱の {name} が {size // (1024 * 1024)} MiB（上限の目安 {LEDGER_LIMIT // (1024 * 1024)} MiB）。"
                        "読むたびに全部を読むので遅くなる。片付け方を決める")
-    bad = filex.read_jsonl(os.path.join(inbox, wake.LOG)).bad
+    bad = filex.read_jsonl(os.path.join(inbox, wakenames.LOG)).bad
     if bad:
-        out.append(f"受信箱の {wake.LOG} に読めない行が {len(bad)} 行ある（その行のタスクや結果報告は --todo に出ない）。"
+        out.append(f"受信箱の {wakenames.LOG} に読めない行が {len(bad)} 行ある（その行のタスクや結果報告は --todo に出ない）。"
                    f"最初の行は {bad[0]['at']} バイト目: {bad[0]['why']}")
     return out
 
@@ -222,7 +224,7 @@ def due(skills, records, now):
 
 def note_size(inbox, place, name, chars):
     """場所 place（worktree の .git の場所。部署の名前 name）に足した文の字数 chars を控える。上限を超えていれば控えを書き、収まっていれば消す。"""
-    path = os.path.join(inbox, SIZES_DIR, f"{wake.key(place)}.json")
+    path = os.path.join(inbox, SIZES_DIR, f"{wakenames.key(place)}.json")
     if chars <= chat.CONTEXT_LIMIT:
         try:
             os.unlink(path)

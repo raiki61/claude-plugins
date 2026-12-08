@@ -12,7 +12,10 @@ import ghx
 import gitx
 import landtidy
 import retire
-from nodes import clean, deliver, provision, tools, wake
+import wakenames
+import wakequeue
+import wakestate
+from nodes import clean, deliver, provision, tools
 from ports import chat, term
 
 
@@ -71,7 +74,7 @@ class _DeptLookup:
     def queued(self, path):
         ports = self.ports
         common, place = ports.git.common_dir(path), ports.git.git_dir(path)
-        return bool(common and place and wake.queued(deliver.inbox_of(common), place))
+        return bool(common and place and wakequeue.queued(deliver.inbox_of(common), place))
 
     def landed(self, path):   # gh に問うことがあるので、部署の場所ごとに 1 度だけ
         ports = self.ports
@@ -109,10 +112,10 @@ def _running_note(d, attrs, ports):
         return f"。タスク番号 {'・'.join(d['waiting'])}"
     if d["reason"] != "running":
         return ""
-    if attrs.get(wake.RETIRE_KEPT):
-        return f"。終わりの印で畳もうとして残った: {attrs[wake.RETIRE_KEPT]}"
-    if attrs.get(wake.FINISHED):
-        return f"。終わりの印が有る（ターンの終わりに畳む。裏の処理が残れば、終わるか {wake.RETIRE_GRACE // 60} 分たってから畳む）"
+    if attrs.get(wakenames.RETIRE_KEPT):
+        return f"。終わりの印で畳もうとして残った: {attrs[wakenames.RETIRE_KEPT]}"
+    if attrs.get(wakenames.FINISHED):
+        return f"。終わりの印が有る（ターンの終わりに畳む。裏の処理が残れば、終わるか {wakestate.RETIRE_GRACE // 60} 分たってから畳む）"
     name = d["name"] or d["branch"]
     got = endings.leftover(d["path"], attrs, ports.git, ports.gh)
     if got is None:

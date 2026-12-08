@@ -27,6 +27,7 @@ from . import schemacheck
 import board
 import todo
 import installed
+import deliver_front
 from nodes import deliver
 from taskcore import ledger
 from taskcore import goal as G
@@ -153,7 +154,7 @@ def goal_in(entries, gid):
 
 def summary_text(questions):
     """受信箱に置く形の要約（頭書きの [[open]] を本文の「未解決の質問」に直した物）。"""
-    return f"## 結論\n完了した\n\n## {deliver.OPEN}\n{deliver.render_open(questions)}\n"
+    return f"## 結論\n完了した\n\n## {deliver.OPEN}\n{deliver_front.render_open(questions)}\n"
 
 
 class Questions(unittest.TestCase):
@@ -166,7 +167,7 @@ class Questions(unittest.TestCase):
     def summary(self, name, questions):
         """受信箱に置く形の要約（頭書きの [[open]] を本文の「未解決の質問」に直した物）。"""
         p = self.inbox / name
-        p.write_text(f"## 結論\n完了した\n\n## {deliver.OPEN}\n{deliver.render_open(questions)}\n", encoding="utf-8")
+        p.write_text(f"## 結論\n完了した\n\n## {deliver.OPEN}\n{deliver_front.render_open(questions)}\n", encoding="utf-8")
         return str(p)
 
     def test_owner_questions_are_read_from_the_stored_summary(self):
@@ -924,7 +925,7 @@ class Files(unittest.TestCase):
 
 
 class HolderAt(unittest.TestCase):
-    """board.holder_at: 結果報告の未解決の質問の箇条の末尾の「担当者: 名前」を、deliver.HOLDER_RE で読む（本文のパネルの担当者の札）。"""
+    """board.holder_at: 結果報告の未解決の質問の箇条の末尾の「担当者: 名前」を、deliver_legacy.HOLDER_RE で読む（本文のパネルの担当者の札）。"""
 
     def test_reads_the_last_holder_at_the_end_of_the_line(self):
         line = "- 担当者: の字を含む問い 担当者: owner:choose"

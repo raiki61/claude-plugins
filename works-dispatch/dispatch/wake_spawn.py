@@ -14,6 +14,8 @@ import time
 import config
 import gitx
 import roleload
+import wakemark
+import wakenames
 from nodes import deliver, provision, role, tree, wake
 
 
@@ -46,11 +48,11 @@ def retire_later(got, attrs, spawn=subprocess.Popen, now=time.time, detach=None)
     name = attrs["name"]
     argv = ([sys.executable, "-u", DISPATCH_PY, "--retire", f"{got['company']}/{name}"]
             + (["--config", attrs["config"]] if attrs.get("config") else []))
-    provision.mark(got["cwd"], got["root"], {wake.FINISHED: None}, gitx)
+    provision.mark(got["cwd"], got["root"], {wakenames.FINISHED: None}, gitx)
     try:
         _run_logged(argv, os.path.join(got["inbox"], RETIRES), name, got["root"], spawn, now, detach)
     except OSError as e:
-        provision.mark(got["cwd"], got["root"], {wake.RETIRE_KEPT: f"--retire を走らせられなかった（{e}）"}, gitx)
+        provision.mark(got["cwd"], got["root"], {wakenames.RETIRE_KEPT: f"--retire を走らせられなかった（{e}）"}, gitx)
         return False
     return True
 
@@ -111,29 +113,29 @@ def restart_first(got, key, spawn=subprocess.Popen, now=time.time, pause=time.sl
     """dispatch.py --move <会社/部署> --if-changed を会話から切り離して走らせ、終わるまで待つ。--move がこの会話を止めて起動し直したら
     True（新しい会話の待ち受けがタスクを渡す）。止めずに終わったら（起動し直さない・起動できない）、印を外して今の値を
     company.restart-kept に残し、False（この会話にタスクを渡す。前の model・effort のまま受ける）。--move が今は起動し直さない
-    （wake.NOT_NOW。ターンの途中・打ちかけの字）で終わったときは今の値を残さない（次の区切りでまた試す）。待つ間も印の更新の時刻を進め、
+    （wakenames.NOT_NOW。ターンの途中・打ちかけの字）で終わったときは今の値を残さない（次の区切りでまた試す）。待つ間も印の更新の時刻を進め、
     会話の処理が替わる（止められた）か待ち受けが替わったら True。detach（既定は POSIX で本物の Popen のとき）なら detached の殻で
     走らせ、殻の書く終わりの値のファイルで終わりを見る（--move は前の会話を止めても走り続け、起動し直すか、起動できなければ訳をログに書く）。"""
     attrs = gitx.worktree_attrs(got["cwd"])
     name = attrs["name"]
     argv = ([sys.executable, "-u", DISPATCH_PY, "--move", f"{got['company']}/{name}", "--if-changed"]
             + (["--config", attrs["config"]] if attrs.get("config") else []))   # -u: 途中で止まっても、そこまでの出力を残す
-    provision.mark(got["cwd"], got["root"], {wake.RESTARTING: got["session"]}, gitx)
-    token = (wake.read_mark(got["inbox"], got["place"]) or {}).get("token")
+    provision.mark(got["cwd"], got["root"], {wakenames.RESTARTING: got["session"]}, gitx)
+    token = (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token")
     try:
         _, proc = _run_logged(argv, os.path.join(got["inbox"], MOVES), name, got["cwd"], spawn, now, detach)
     except OSError:
         proc = None
     while proc is not None and proc.poll() is None:
-        if parent() != got["owner"] or (wake.read_mark(got["inbox"], got["place"]) or {}).get("token") != token:
+        if parent() != got["owner"] or (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token") != token:
             return True
-        wake.touch_mark(got["inbox"], got["place"])
+        wakemark.touch_mark(got["inbox"], got["place"])
         pause(wake.POLL)
-    if not gitx.worktree_attrs(got["cwd"]).get(wake.RESTARTING):
+    if not gitx.worktree_attrs(got["cwd"]).get(wakenames.RESTARTING):
         return True   # --move が前の会話を止めた
     # 今は起動し直さない（ターンの途中・打ちかけの字）で終わったなら、今の値を残さない（次の区切りで試し直す）
-    later = proc is not None and proc.poll() == wake.NOT_NOW
-    provision.mark(got["cwd"], got["root"], {wake.RESTARTING: None, **({} if later else {wake.RESTART_KEPT: key})}, gitx)
+    later = proc is not None and proc.poll() == wakenames.NOT_NOW
+    provision.mark(got["cwd"], got["root"], {wakenames.RESTARTING: None, **({} if later else {wakenames.RESTART_KEPT: key})}, gitx)
     return False
 
 

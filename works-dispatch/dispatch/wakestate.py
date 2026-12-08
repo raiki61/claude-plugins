@@ -1,0 +1,261 @@
+"""待ち受けの控え（受信箱の wake/ の下の印でないファイル）の読み書き: keepalive・compact の判断・裏の処理を残したターン・ログを
+読んだ所・読めない行を知らせた所・席の空いた待ち受け。印と錠は wakemark、順番待ちは wakequeue が持ち、ここは持たない。
+"""
+
+import contextlib
+import json
+import os
+import time
+
+import filex
+import wakenames
+
+
+def warm_path(inbox, place):
+    """keepalive の控え（{session, tasks, sent, stopped, spent}。同じ会話が同じ物〔裏の処理とタスク〕を待つ間に続けて送った本数と、
+    止めたかと、送った分の費用の累計〔ドル。借りるか買うかの部品の rent の和〕）。"""
+    return os.path.join(wakenames.wake_dir(inbox), wakenames.key(place) + ".warm.json")
+
+
+def warm_state(inbox, place, session, tasks):
+    """同じ会話（session）が同じ物（tasks。裏の処理の id か数と、ask:・child:・parked: のタスク。wake_warm.warm_for）を待つ間の keepalive の
+    控え {sent, stopped, spent}。控えが無い・読めない・会話か待つ物が替わっていれば {sent: 0, stopped: False, spent: 0}（新しい待ちの始まり）。"""
+    fresh = {"sent": 0, "stopped": False, "spent": 0}
+    # 控えが無いか壊れていれば {} を読み、下の判定が fresh と同じ値を返す（新しい待ちとして数え直す。多く数えても、送る本数の上限に早く着くだけ）
+    got = read_json(warm_path(inbox, place))
+    if got.get("session") != session or got.get("tasks") != tasks:
+        return fresh
+    spent = got.get("spent")   # 控えはこの待ち受けだけが書く。壊れた spent は、壊れた控えと同じく新しい待ちとして 0 から数える
+    return {"sent": got.get("sent") if isinstance(got.get("sent"), int) else 0, "stopped": got.get("stopped") is True,
+            "spent": spent if isinstance(spent, (int, float)) and not isinstance(spent, bool) and spent >= 0 else 0}
+
+
+def warm_note(inbox, place, session, tasks, sent, stopped=False, spent=0):
+    """keepalive を送った本数と、止めたかと、送った分の費用の累計を控えに書く。"""
+    os.makedirs(wakenames.wake_dir(inbox), exist_ok=True)
+    filex.replace(warm_path(inbox, place), json.dumps({"session": session, "tasks": tasks, "sent": sent, "stopped": stopped,
+                                                  "spent": spent}, ensure_ascii=False))
+
+
+def compact_path(inbox, place):
+    """keepalive の時刻の compact の判断の控え（{session, asked, deferred, ending, judged}。wake_warm.Warm が会話に compact の焦点を
+    問うたか・会話が keepalive の時刻の問いに skip と答えて延ばした回数・終わり際と答えた〔skip: end〕待ちか・判断で compact の印を
+    付けたか）。"""
+    return os.path.join(wakenames.wake_dir(inbox), wakenames.key(place) + ".compact.json")
+
+
+def compact_state(inbox, place, session):
+    """同じ会話（session）の compact の判断の控え {asked, deferred, ending, judged, forced}。控えが無い・読めない・会話が替わっていれば
+    {asked: False, deferred: 0, ending: False, judged: False, forced: False}。forced は、判断で付けた印（judged）が強制の線の物か
+    （ログの compact の行の mouth を forced にする）。前の版の控えの turned（ターンの終わりの問いに延ばした回数）は読まない。"""
+    fresh = {"asked": False, "deferred": 0, "ending": False, "judged": False, "forced": False}
+    # 控えが無いか壊れていれば {} を読み、下の判定が fresh と同じ値を返す（問うていない・延ばしていないと見る。延ばす回数が上限から数え直しになるだけ）
+    got = read_json(compact_path(inbox, place))
+    if got.get("session") != session:
+        return fresh
+    count = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
+    return {"asked": got.get("asked") is True, "judged": got.get("judged") is True, "ending": got.get("ending") is True,
+            "forced": got.get("forced") is True, "deferred": count(got.get("deferred"))}
+
+
+def compact_note(inbox, place, session, asked=False, deferred=0, judged=False, ending=False, forced=False):
+    """compact の判断の控えを書く。"""
+    os.makedirs(wakenames.wake_dir(inbox), exist_ok=True)
+    filex.replace(compact_path(inbox, place), json.dumps({"session": session, "asked": asked, "deferred": deferred, "ending": ending,
+                                                     "judged": judged, "forced": forced}, ensure_ascii=False))
+
+
+def compact_forget(inbox, place):
+    """compact の判断の控えを消す（compact が完了した・会話が --compact を打った。次の回は延ばした回数を 0 から数える）。"""
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(compact_path(inbox, place))
+
+
+LONG_WAIT = 3600   # --tree が「裏の処理を待ったまま動きが無い」と出す、裏の処理を残したターンの終わりからの秒
+RETIRE_GRACE = 600   # 終わりの印（--done）の会話が裏の処理を残してターンを終えたとき、待ち受けが畳むのを待つ秒。過ぎたら会話ごと止めて畳む
+                     # （wake_check.checker。--tree は、その倍を過ぎても印が残る部署を出す。finish_stuck）
+TURN_ROWS = ("user", "assistant")   # 会話の記録の行のうち、ターンが動いた印の type（人の文・知らせ・ツールの結果と、答え）
+
+
+def turn_row(line):
+    """会話の記録（transcript_path の JSONL）の 1 行がターンの行（type が TURN_ROWS）か。読めない行はターンの行と見ない。
+    ターンの行でない行（ターンの終わりのフックの要約・手が空いた会話の要約 away_summary など）は、会話が止まっていても足される。
+    サブエージェントの行（isSidechain）は本体の会話のターンでないので数えない。終えたターンの答えの行は Stop のフックより前に
+    書かれる（2026-10-24 に my_notes の調べものの記録の 17 回のターンの終わりで、答えの行が stop_hook_summary より前に在るのを見た）。"""
+    try:
+        row = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(row, dict) and row.get("type") in TURN_ROWS and not row.get("isSidechain")
+
+
+def turned(path, pos):
+    """会話の記録の pos バイト目より後に、ターンの行が足されたか。(足されたか, 次に読む位置)。書きかけの行（改行の無い終わり）は
+    次に回す。記録が読めなければ足されていないと見る。記録が縮んだ（作り直された）なら足されたと見る。"""
+    try:
+        size = os.path.getsize(path)
+        if size < pos:
+            return True, size
+        with open(path, "rb") as f:
+            f.seek(pos)
+            for line in iter(f.readline, b""):   # 行ごとに読み、ターンの行が見つかった所で打ち切る
+                if not line.endswith(b"\n"):
+                    break
+                pos += len(line)
+                if turn_row(line):
+                    return True, pos
+    except (OSError, TypeError, ValueError):
+        return False, pos
+    return False, pos
+
+
+def waiting_path(inbox, place):
+    """裏の処理を残して終えたターンの控え（{session, ask, tasks, at, transcript, pos}。--tree の long_wait が読む）。"""
+    return os.path.join(wakenames.wake_dir(inbox), wakenames.key(place) + ".waiting.json")
+
+
+def waiting_of(inbox, place):
+    """裏の処理を残して終えたターンの控え（waiting_path）の中身。無いか読めなければ空の dict。"""
+    return read_json(waiting_path(inbox, place))
+
+
+def waiting_note(inbox, place, session, ask, tasks, at, transcript=None):
+    """ターンの終わり（Stop）に、裏の処理（tasks。id の並びか数）を残したなら控えに書き、残さなかったなら控えを消す。控えには、その時の
+    会話の記録（transcript）の大きさを pos に書く（long_wait が、その後にターンの行が足されたかで会話が動いたかを見る）。
+    keepalive のターン（waiting_kept の印の有る控えの後のターン）の終わりで、会話・タスク・待つ処理が前の控えと同じなら、at は前の値を
+    残す（keepalive は会話を動かしていない。残さないと、送るたびに long_wait の時計が戻り、止まった部署が --tree に出ない）。"""
+    path = waiting_path(inbox, place)
+    if not tasks:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(path)
+        return
+    try:
+        pos = os.path.getsize(transcript) if transcript else None
+    except OSError:
+        pos = None
+    before = read_json(path)
+    if (before.get("kept") is True and isinstance(before.get("at"), (int, float))
+            and (before.get("session"), before.get("ask"), before.get("tasks")) == (session, ask, tasks)):
+        at = before["at"]
+    os.makedirs(wakenames.wake_dir(inbox), exist_ok=True)
+    filex.replace(path, json.dumps({"session": session, "ask": ask, "tasks": tasks, "at": at, "transcript": transcript, "pos": pos},
+                              ensure_ascii=False))
+
+
+def waiting_kept(inbox, place):
+    """keepalive を送った印を控えに付ける（次のターンの終わりの waiting_note が、そのターンを会話の動きと数えない）。"""
+    path = waiting_path(inbox, place)
+    got = read_json(path)
+    if got:
+        filex.replace(path, json.dumps({**got, "kept": True}, ensure_ascii=False))
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            got = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def long_wait(inbox, place, attrs, now=None):
+    """部署が、結果報告していない同じタスクを受けたまま、裏の処理を残したターンの終わりから LONG_WAIT 秒を超えて会話が動いていなければ
+    {since: そのターンの終わりの時刻, tasks: 待つ裏の処理の数}。ほかは None（控えが無い・会話かタスクが替わった・結果報告した・その後に
+    会話の記録にターンの行が足された・記録の場所が控えに無い）。裏の処理の終わりを待つ形の誤り（待ちのループが互いに当たって
+    終わらないなど）で、人が気づくまで止まった部署を --tree に出す（2026-10-23 に my_notes の調べものが約 11 時間止まった。
+    my_notes のタスク f55a1b）。"""
+    try:
+        with open(waiting_path(inbox, place), encoding="utf-8") as f:
+            got = json.load(f)
+    except (OSError, ValueError):
+        return None
+    ask = attrs.get("ask")
+    if (not isinstance(got, dict) or not isinstance(got.get("at"), (int, float)) or not ask or attrs.get("delivered") == ask
+            or got.get("ask") != ask or got.get("session") != attrs.get("session")
+            or not isinstance(got.get("transcript"), str) or not isinstance(got.get("pos"), int) or got["pos"] < 0):
+        return None
+    if (time.time() if now is None else now) - got["at"] < LONG_WAIT or turned(got["transcript"], got["pos"])[0]:   # 読むのは控えの後だけ
+        return None
+    return {"since": got["at"], "tasks": _task_count(got)}
+
+
+def _task_count(got):
+    """控え（waiting_note）の待つ裏の処理の数。id の分からない裏の処理は数だけ（warm_for の count:N）。分からなければ None。"""
+    tasks = got.get("tasks") if isinstance(got.get("tasks"), list) else []
+    if len(tasks) == 1 and str(tasks[0]).startswith("count:"):
+        return int(tasks[0][6:]) if tasks[0][6:].isdigit() else None
+    return len(tasks) or None
+
+
+def finish_stuck(inbox, place, attrs, now=None):
+    """部署が終わりの印（--done。属性 company.finished）を持ったまま、その会話が裏の処理を残して終えたターンの終わりから
+    RETIRE_GRACE の倍の秒を超えても畳まれていなければ {since: そのターンの終わりの時刻, tasks: 待つ裏の処理の数}。ほかは None。
+    待ち受けは RETIRE_GRACE 秒で畳むので、ここに当たるのは、待ち受けが居なくなったなどで畳む者が居ない部署（2026-11-11 に my_notes の
+    調べものが、終わらない裏の処理を残して約 1 日畳まれず、持ち主が --tree で見つけた。タスク番号 471732）。裏の処理を残さなかった
+    ターンの終わりは、待ち受けがその場で --retire を走らせ、走らせた後の失敗は retires/ の終わりの値で出る（health.py）。"""
+    if not attrs.get(wakenames.FINISHED):
+        return None
+    got = waiting_of(inbox, place)
+    if not isinstance(got.get("at"), (int, float)) or got.get("session") != attrs.get(wakenames.FINISHED):
+        return None
+    if (time.time() if now is None else now) - got["at"] < 2 * RETIRE_GRACE:
+        return None
+    if isinstance(got.get("transcript"), str) and isinstance(got.get("pos"), int) and turned(got["transcript"], got["pos"])[0]:
+        return None   # その後に会話が動いた（裏の処理の終わりの知らせのターンなど）。そのターンの終わりの待ち受けが畳む
+    return {"since": got["at"], "tasks": _task_count(got)}
+
+
+def pos_path(inbox, place):
+    return os.path.join(wakenames.wake_dir(inbox), wakenames.key(place) + ".pos")
+
+
+def bad_path(inbox, place):
+    """待ち受けが会話に知らせた、ログの読めない行の頭（バイト）を覚えるファイル（同じ行を 2 度知らせない）。"""
+    return os.path.join(wakenames.wake_dir(inbox), wakenames.key(place) + ".bad")
+
+
+def vacant_path(inbox, place):
+    """席の空いた本社で、席に付いていない会話の待ち受け（wake_vacant.watch_vacant）の控え。{token, session, owner, pid, since, pos, told}。
+    名前が印（MARK_NAME）に当たらないので、送る側が待ち受けを探すとき（listening）に、渡す待ち受けと数えない（この待ち受けは渡さない）。"""
+    return os.path.join(wakenames.wake_dir(inbox), wakenames.key(place) + ".vacant.json")
+
+
+def read_vacant(inbox, place):
+    return read_json(vacant_path(inbox, place))
+
+
+def write_vacant(inbox, place, state):
+    filex.replace(vacant_path(inbox, place), json.dumps(state, ensure_ascii=False))
+
+
+def has_history(inbox, place):
+    """その場所に待ち受けが居た跡（読んだ所のファイル）が在るか。無ければフックの無い古い版の会話で、順番待ちを渡す者が居ない。"""
+    return os.path.isfile(pos_path(inbox, place))
+
+
+def size_of(path):
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+def read_pos(inbox, place):
+    """その場所の待ち受けがログを読んだ所（バイト）。無いか読めなければ None。"""
+    try:
+        with open(pos_path(inbox, place), encoding="utf-8") as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def start_pos(inbox, place, pos):
+    """その場所に読んだ所が無ければ pos を書く（初めての待ち受けがログの終わりから読み始めて、その前に置いた行を取りこぼさない）。"""
+    if read_pos(inbox, place) is None:
+        filex.replace(pos_path(inbox, place), str(pos))
+
+
+def start_at_end(inbox, place):
+    """その場所に読んだ所が無ければ、今のログの終わりを書く（start_pos）。知らせを足す前に呼ぶと、初めての待ち受けもその知らせから読む。"""
+    start_pos(inbox, place, size_of(os.path.join(inbox, wakenames.LOG)))

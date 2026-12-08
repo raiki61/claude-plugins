@@ -14,11 +14,13 @@ from . import test_deliver
 from .test_provision import git
 import calls
 import filex
-import orders
+import askboss
 import roleload
 import roster
 import gitx
-from nodes import deliver, land, provision, tools, tree, wake
+import wakequeue
+import wakestate
+from nodes import deliver, land, provision, tools, tree
 from . import rmtree, scratch
 
 
@@ -202,7 +204,7 @@ class Call(unittest.TestCase):
         self.assertEqual(tools.handed_asks(deliver.records(self.inbox), "spread-plugins"), {r["id"] for r in asks})
         self.assertEqual(tools.handed_asks(deliver.records(self.inbox), "ほかのツール"), set())
         self.assertEqual(self.prompts(), [])   # always の部署「調べ」に頼む（待ち受けが居なくても窓には打たず、順番待ちに積む）
-        (item,) = wake.queued(self.inbox, self.g.git_dir(self.place))
+        (item,) = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
         self.assertIn("-ask.md を読んで", item["line"])
         self.assertEqual(item["marks"].get("boss"), "desk")   # 会話の中から打った --call の依頼元は、打った会話
         brief = next(pathlib.Path(self.inbox).glob("*-call.md")).read_text(encoding="utf-8")
@@ -246,7 +248,7 @@ class Call(unittest.TestCase):
         rc, out = self.main(self.src, "--call", "配布", "spread-plugins")
         self.assertEqual(rc, calls.CALLED, out)
         self.assertNotIn("依頼元が分からない", out)
-        (item,) = wake.queued(self.inbox, self.g.git_dir(self.place))
+        (item,) = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
         self.assertEqual((item["marks"].get("boss"), item["marks"].get("boss-session"), item["marks"].get("boss-inbox")),
                          ("配布", None, self.inbox))
 
@@ -377,7 +379,7 @@ class Call(unittest.TestCase):
                            {"boss": "窓口", "boss-account": "a1", "boss-inbox": self.inbox})
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回した")
         # 回したタスクの依頼元は、メインブランチに入れた部署の依頼元（順番待ちの件の印。渡すときに部署の属性へ書く）
-        (item,) = wake.queued(self.inbox, self.g.git_dir(self.place))
+        (item,) = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
         self.assertEqual((item["marks"]["boss"], item["marks"]["boss-account"]), ("窓口", "a1"))
         self.assertEqual(self.prompts(), [])
 
@@ -398,13 +400,13 @@ class Call(unittest.TestCase):
         self.assertIn("タスクが通らなかった（終了の値 2）。--ask の出力:", lines[1])
         self.assertIn("この会話自身（調べ）で、この作業場に待ち受けの居た跡が無い", lines[2])
         # 跡が在れば順番待ちに積み、窓には打たない（今のタスクの結果報告の後に待ち受けが渡す）
-        pos = pathlib.Path(wake.pos_path(self.inbox, place_dir))
+        pos = pathlib.Path(wakestate.pos_path(self.inbox, place_dir))
         pos.parent.mkdir(parents=True, exist_ok=True)
         pos.write_text("0", encoding="utf-8")
         lines = fire()
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回した", lines)
         self.assertIn("順番待ちに積んだ", "\n".join(lines))
-        (item,) = wake.queued(self.inbox, place_dir)
+        (item,) = wakequeue.queued(self.inbox, place_dir)
         self.assertEqual(self.prompts(), [])
         (row,) = [r for r in deliver.records(self.inbox) if r["kind"] == "ask"]
         # 依頼元は合図が借りた物（窓口）なので、部署が自分で出したタスク（返事を待つ子）には数えない
@@ -423,7 +425,7 @@ class Call(unittest.TestCase):
         provision.mark(self.src, self.src, {"name": "タスク番号", "lifecycle": "persistent"}, self.g)   # 本社の名付いた会話（窓口）
         lines = calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, self.ports, a, None, {"name": None})
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回した")
-        (item,) = wake.queued(self.inbox, self.g.git_dir(self.place))   # 回したタスクの依頼元は会社の窓口
+        (item,) = wakequeue.queued(self.inbox, self.g.git_dir(self.place))   # 回したタスクの依頼元は会社の窓口
         self.assertEqual((item["marks"].get("boss"), item["marks"].get("boss-inbox")), ("タスク番号", self.inbox))
         (row,) = [r for r in deliver.records(self.inbox) if r["kind"] == "ask"]
         self.assertEqual((row["from"]["name"], row.get("cause")), ("タスク番号", None))   # 立った部署のタスクは親にしない
@@ -437,7 +439,7 @@ class Call(unittest.TestCase):
         lines = calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, self.ports, a, None, {"name": None})
         self.assertEqual(lines[0], "合図（メインブランチに入れた後）: 配布/spread-plugins AI に回した")
         self.assertNotIn("依頼元が分からない", "\n".join(lines))
-        (item,) = wake.queued(self.inbox, self.g.git_dir(self.place))
+        (item,) = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
         self.assertEqual((item["marks"].get("boss"), item["marks"].get("boss-inbox")), ("配布", self.inbox))
         (row,) = [r for r in deliver.records(self.inbox) if r["kind"] == "ask"]
         self.assertEqual(row["from"]["name"], "配布")
@@ -450,7 +452,7 @@ class Call(unittest.TestCase):
         provision.mark(self.src, self.src, {"ask": "20261029-005748-29e7fd", "boss": "窓口", "boss-session": "s0",
                                             "boss-inbox": self.inbox}, self.g)
         calls.fire([{"role": "配布", "tool": "spread-plugins", "input": {}}], self.src, self.ports, a, None, {"name": None})
-        (item,) = wake.queued(self.inbox, self.g.git_dir(self.place))
+        (item,) = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
         marks = item["marks"]
         self.assertEqual((marks.get("boss"), marks.get("boss-session"), marks.get("boss-inbox")), ("窓口", "s0", self.inbox))
         (row,) = [r for r in deliver.records(self.inbox) if r["kind"] == "ask"]
@@ -459,12 +461,12 @@ class Call(unittest.TestCase):
     def test_a_handed_boss_falls_back_to_the_parent_asks_boss_then_the_desk(self):
         parent = {"name": "窓口", "session": "s0", "account": "a0", "pane": "w1:p1", "inbox": "/in"}
         desk = {"boss": "タスク番号", "boss-inbox": "/desk"}
-        self.assertEqual(orders.lent_boss({"ask": "x", "boss": "依頼元", "boss-inbox": "/b"}, parent, lambda: desk),
+        self.assertEqual(askboss.lent_boss({"ask": "x", "boss": "依頼元", "boss-inbox": "/b"}, parent, lambda: desk),
                          {"boss": "依頼元", "boss-inbox": "/b"})
-        self.assertEqual(orders.lent_boss({"ask": "x", "boss": None, "boss-session": None}, parent, lambda: desk),
+        self.assertEqual(askboss.lent_boss({"ask": "x", "boss": None, "boss-session": None}, parent, lambda: desk),
                          {"boss": "窓口", "boss-session": "s0", "boss-account": "a0", "boss-pane": "w1:p1", "boss-inbox": "/in"})
-        self.assertEqual(orders.lent_boss({"boss": None}, None, lambda: desk), desk)
-        self.assertEqual(orders.lent_boss({"boss": None}, None, lambda: None), {"boss": None})
+        self.assertEqual(askboss.lent_boss({"boss": None}, None, lambda: desk), desk)
+        self.assertEqual(askboss.lent_boss({"boss": None}, None, lambda: None), {"boss": None})
 
     def test_fire_after_a_batch_names_every_member_and_parents_the_riders_asks(self):
         # 束（束の設計 9）: 合図は 1 回。ツールに部署の名前の並びを渡し、回したタスクの親に乗った部署の受けているタスクを並べる（結果報告済みと束ね役と同じタスクは除く）

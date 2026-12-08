@@ -221,7 +221,7 @@ def _settle_former(path, out):
 def _drop_bad_tool_targets(raw, path, out):
     """役のツールのうち、回す先（fallback_role）が AI の部署を持つ役に当たらない物を problems に書いて外す。"""
     # 回す先は --ask 会社/<名前> と同じ宛て方なので、受け持ちの名前（[[skills]] の name）でも書ける。その受け持ちの役で確かめる。
-    # 引く順は deliver.find_target と同じ（until-idle の受け持ちが役より先、同じ名前の受け持ちは先の物）
+    # 引く順は deliver_target.find_target と同じ（until-idle の受け持ちが役より先、同じ名前の受け持ちは先の物）
     duties = {}
     for s in raw.get("skills", []) if isinstance(raw.get("skills", []), list) else []:
         if isinstance(s, dict) and isinstance(s.get("name"), str):

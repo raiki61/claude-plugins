@@ -46,7 +46,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 `hooks/hooks.json` が起動するファイルと、使う側が直に打つファイル。パスは替えず、中身は分けて持たせる（internals.md の「モジュールの分け方」）。
 
 - `dispatch.py` — コマンドの入口。自分の番の PR ごとに作業場を用意して Claude Code を起動し、`/catchup` を送る流れの本体と、各コマンドの振り分け。
-- `orders.py` — 依頼（`--ask`）の流れと `--take`・`--withdraw`。Stop フックの入口でもあり、`hooks.json` が `orders.py stop` で起動する（判定の本体は `stops.py`）。
+- `orders.py` — 依頼（`--ask`）の流れ（宛先と役を決め、検査を通し、順番待ちに積むか新しく部署を立てるかへ回す段の並び）。Stop フックの入口でもあり、`hooks.json` が `orders.py stop` で起動する（判定の本体は `stops.py`）。`--take`・`--withdraw`・`--first` は `queuecmds.py`、依頼元の決め方は `askboss.py`、積む段は `askqueue.py`、新しく立てる段は `asknew.py` に分けた。
 - `wake_hook.py` — 待ち受けのフックの入口。会話のターンの終わりに、タスクと知らせを届ける・会話を空にする・起動し直すを決める（段の中身は `wake_*` の部品に分けた）。待つ会話の決め方・人の文での印の外し・今の版への替わりを持つ。
 - `role_hook.py` — SessionStart のフック。部署か本社の窓口の会話に、役の本文を指示として足す。
 - `limit_hook.py` — StopFailure のフック。always の部署の会話が使用上限で止まったら、ほかのアカウントで起動し直す。
@@ -76,13 +76,20 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `landtidy.py` — 入れた部署の片付けと、always の部署の入れ終えたブランチの掃除（`--clean` も使う）。
 - `landorder.py` — `--land-order`（main へ入れる列の順を判断役が決める）。
 - `queuerun.py` — `--queue-run`（main へ入れる列に並んで外のツールのコマンドを 1 つ走らせる）。
+- `queuecmds.py` — 順番待ちのタスクを扱うコマンド（`--take`・`--withdraw`・`--first`）。`--take --ask` は `orders.ask` を呼ぶ。`orders.py` から分けた。
+- `askqueue.py` — `--ask` の宛先の部署が立っているときに、タスクを順番待ちに積む段（同じ中身の確かめ・積み・部署を動かす）。`orders.py` から分けた。
+- `asknew.py` — `--ask` の宛先の部署が無いときに、新しい部署を立てて最初の文でタスクを渡す段（名前とブランチを決める・立てる道を走らせる・届いたかを書く）。`orders.py` の `_Asking` が継ぐ。`orders.py` から分けた。
+- `askboss.py` — `--ask` の依頼元（boss）と親のタスク（cause）を決める部品（依頼元の鍵・渡された依頼元を借りる・窓口を依頼元にする・打った場所が受けているタスク）。`orders.py` から分けた。
 - `calls.py` — 機械窓口の流れ（ツールの呼び出しと `--land` の合図）。
 - `delivers.py` — 結果報告の流れ（`--deliver`）。
 - `says.py` — 返事の要らない知らせ（`--say`）と、頼んだ後の足し・変更（`--note`）。
 - `nudges.py` — 止まって見える部署への催促（`--nudge`）。
 - `endings.py` — 部署の止まり方と終わり方（`--wait`・`--rest`・`--done`）。
 - `starts.py` — 受け持ちを起動する流れ。
-- `move.py` — `--move`。立っている部署か窓口の会話を、ほかのアカウントで起動し直す。
+- `move.py` — `--move`。立っている部署か窓口の会話を、ほかのアカウントで起動し直す入口と、1 回分の流れ（設定を読み、移る先を選び、起動し直すか待つかを決める）。
+- `movelaunch.py` — `--move` の起動し直す所（前の会話を止めて移る先で起動し直す・最初の文・ログの why の字）。
+- `movehold.py` — `--move --if-limited` が使用上限で移さずに待つ所（待ちの印・見直す時刻・続きの知らせ）。
+- `moverestart.py` — `--move --if-changed` の判断（会社の形の起動の設定が替わったか、早めに移す先が在るか）。
 - `retire.py` — `--retire`。畳む部署の会話を止め、作業場と手元のブランチを片付ける。
 - `reorg.py` — 組み直しの流れ（`--reorg`・`--desk`）。
 - `handover.py` — 引き継ぎの流れ（`--handover`）。
@@ -121,8 +128,15 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `stops.py` — Stop フックの判定（部署の会話が結果報告せずにターンを終えるのを差し戻す文と数え方。`stop_hook`・`stop_reason`）。入口は `orders.py stop` のまま。待ち受け（`wake_warm.py`）も同じ `stop_reason` を呼ぶ。
 - `unstick.py` — 順番待ちが渡らずに止まった部署の訳を読み、窓に字を打たずに動かす（`convos.py` の上。`orders.py`・`says.py`・`nudges.py`・`move.py` が呼ぶ）。
 - `queues.py` — 受信箱のログを書き、順番待ちのタスクを探す。
+- `deliver_target.py` — 宛先（「会社/役」か部署の名前か会社の名前）と依頼元の窓を決める（`find_target`・`boss_session`・`boss_window`）。`nodes/deliver.py` から分けた。
+- `deliver_front.py` — タスクと結果報告の頭書き（本文の頭の TOML）の読みと形の検査、タスクと要約の書き方の文、未解決の質問を字にする部品。`nodes/deliver.py` から分けた。
+- `deliver_legacy.py` — 頭書きの無い古いタスクと結果報告を読む部品（題の拾い方と、古い要約の担当者）。`nodes/deliver.py` から分けた。
 - `roleload.py` — 会社の形のファイルを読んで、役の項目・gh のアカウント・頭の項目の表にする（`roleload.load`）。形の違う役は注記に書いて外す。`nodes/role.py` から分けた。
 - `rolelaunch.py` — 部署と窓口を起動する設定を組み立てる（旗の model・effort・account、起動したときの字 `launch_key`、`--settings` の中身、keepalive と自動の compact の線、設定のファイルの書き込み）。`nodes/role.py` から分けた。ノードの `nodes/tree.py` が読むので、ノードに置かず共有の部品にした。
+- `wakenames.py` — 待ち受けと順番待ちが使う名前: 受信箱の置き場と場所の鍵（`key`）、部署と窓口の属性（`REST`・`COMPACT`・`FINISHED`・`MOVE_TO` など）の名前、宛先の作り方（`address`・`addresses`）、残った `/clear` の見分け（`own_clear`）。ファイルは読み書きしない。
+- `wakestate.py` — 受信箱の `wake/` の控えの読み書き（keepalive と compact の判断・裏の処理を残したターン・ログを読んだ所・席の空いた待ち受け）と、`--tree` が出す止まった部署の見立て（`long_wait`・`finish_stuck`）。
+- `wakemark.py` — 待ち受けの印（`claim`・`release`・`read_mark`）と、生きた会話の印を探す口（`listening`・`alive`・`watching`）、タスクの錠（`ask_lock`）。
+- `wakequeue.py` — 部署ごとの順番待ちを受信箱の `queue/` に積む・並べる・探す・取る・移す（`enqueue`・`queued`・`take`・`move`）。
 - `health.py` — 受信箱のまわりの、壊れても知らせが来ない所を見て、`--tree` と `--todo` の注記にする。
 - `mdview.py` — `--board` の本文のパネルに出す HTML を作る。
 
@@ -146,9 +160,9 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `nodes/tree.py` — 会社ごとに、会社の情報と部署の様子を組み立てる。
 - `nodes/sync.py` — 部署の git の属性から、herdr の表示を組み立て直す。
 - `nodes/refresh.py` — 古い版のプラグインで動く会話を、手が空いた時に新しい版へ替える。
-- `nodes/deliver.py` — 依頼と結果報告の中身（宛先と依頼元の窓を決め、受信箱に置く）。
+- `nodes/deliver.py` — 依頼と結果報告の中身（要約の項目の検査・受信箱の記録・結果報告の検査・会話に渡す 1 行・Stop フックの判定）。宛先と依頼元の窓の決め方は `deliver_target.py`、頭書きの読みと書き方の文は `deliver_front.py`、頭書きの無い古い物の読みは `deliver_legacy.py`。
 - `nodes/keys.py` — 窓の会話に `/clear`・`/compact`・`/exit` を打ち、効いたのを見届ける。残った字への Enter と Ctrl+U もここ（待ち受けの `wake_window.py` と `move.py` が呼ぶ）。
-- `nodes/wake.py` — 知らせの待ち受けの印・読んだ所・順番待ち。
+- `nodes/wake.py` — 知らせの待ち受けの本体（`watch`）と、知らせの 1 行（`notice`・`mine`）、順番待ちが止まったかの見立て（`stalled`・`wait_blocks`・`held`）。印・控え・順番待ちのファイルは `wakemark.py`・`wakestate.py`・`wakequeue.py`。
 - `nodes/handover.py` — 部署か窓口の受け持ちを、後継へ移す。
 - `nodes/clean.py` — 消してよい作業場を選び、消す。
 - `nodes/land.py` — 部署の成果を main に入れる決まり（ゲートのブランチ・CI の待ち・リベース・fast-forward）。

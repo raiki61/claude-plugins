@@ -20,6 +20,8 @@ import claudex
 import claudex_proc
 import claudex_talk
 import orders
+import asknew
+import queuecmds
 import rolelaunch
 import roleload
 import stops
@@ -33,6 +35,13 @@ import wake_hook
 import wake_compact
 import installed
 import unstick
+import deliver_front
+import deliver_target
+import deliver_legacy
+import wakemark
+import wakenames
+import wakequeue
+import wakestate
 from nodes import deliver, provision, wake
 from taskcore import ledger
 from nodes import tree as nodes_tree
@@ -68,32 +77,32 @@ class Target(unittest.TestCase):
         self.b = company("b", "/r/b", dept_row(name="出荷b", role="出荷役", path="/r/b-w1"))
 
     def test_parse_target(self):
-        self.assertEqual(deliver.parse_target("a/出荷役"), ("a", "出荷役"))
-        self.assertEqual(deliver.parse_target("出荷役"), (None, "出荷役"))
-        with self.assertRaises(deliver.DeliverError):
-            deliver.parse_target("a/")
+        self.assertEqual(deliver_target.parse_target("a/出荷役"), ("a", "出荷役"))
+        self.assertEqual(deliver_target.parse_target("出荷役"), (None, "出荷役"))
+        with self.assertRaises(deliver_target.DeliverError):
+            deliver_target.parse_target("a/")
 
     def test_department_name_wins_anywhere_and_role_goes_to_the_resident(self):
-        got = deliver.find_target([self.a, self.b], "/r/a", "出荷b")
+        got = deliver_target.find_target([self.a, self.b], "/r/a", "出荷b")
         self.assertEqual((got["company"]["name"], got["department"]["path"]), ("b", "/r/b-w1"))
-        got = deliver.find_target([self.a, self.b], "/r/b", "a/出荷役")
+        got = deliver_target.find_target([self.a, self.b], "/r/b", "a/出荷役")
         self.assertEqual(got["department"]["path"], "/r/a-w2")
 
     def test_role_without_a_resident_department_means_a_new_one(self):
-        got = deliver.find_target([self.a, self.b], "/r/b", "出荷役")   # b の出荷役は畳む部署
+        got = deliver_target.find_target([self.a, self.b], "/r/b", "出荷役")   # b の出荷役は畳む部署
         self.assertEqual((got["company"]["name"], got["department"], got["role"]), ("b", None, "出荷役"))
 
     def test_unknown_company_and_twin_names_stop(self):
-        with self.assertRaises(deliver.DeliverError) as e:
-            deliver.find_target([self.a], "/r/a", "zz/出荷役")
+        with self.assertRaises(deliver_target.DeliverError) as e:
+            deliver_target.find_target([self.a], "/r/a", "zz/出荷役")
         self.assertIn("herdr に開いていない", str(e.exception))
         twin = company("c", "/r/c", dept_row(name="調べ", path="/r/c-w"))
-        with self.assertRaises(deliver.DeliverError):
-            deliver.find_target([self.a, twin], "/r/a", "調べ")
-        self.assertEqual(deliver.find_target([self.a, twin], "/r/a", "c/調べ")["department"]["path"], "/r/c-w")
+        with self.assertRaises(deliver_target.DeliverError):
+            deliver_target.find_target([self.a, twin], "/r/a", "調べ")
+        self.assertEqual(deliver_target.find_target([self.a, twin], "/r/a", "c/調べ")["department"]["path"], "/r/c-w")
         same = company("c", "/r/c", dept_row(name="調べ", path="/r/c-w"), dept_row(name="調べ", branch=None, path="/t/tree"))
-        with self.assertRaises(deliver.DeliverError) as e:
-            deliver.find_target([same], "/r/c", "c/調べ")   # 同じ会社の中の重なりは、会社を添えても分けられない
+        with self.assertRaises(deliver_target.DeliverError) as e:
+            deliver_target.find_target([same], "/r/c", "c/調べ")   # 同じ会社の中の重なりは、会社を添えても分けられない
         self.assertIn("c/（ブランチ無し） /t/tree", str(e.exception))
         self.assertIn("宛て方では分けられない", str(e.exception))
 
@@ -102,12 +111,12 @@ class Target(unittest.TestCase):
         slash = dept_row(name="ルートの scripts/ のリファクタリング", path="/r/a-w3")
         a = {**self.a, "departments": self.a["departments"] + [slash]}
         for target in ("ルートの scripts/ のリファクタリング", "a/ルートの scripts/ のリファクタリング"):
-            got = deliver.find_target([a, self.b], "/r/b", target)
+            got = deliver_target.find_target([a, self.b], "/r/b", target)
             self.assertEqual((got["company"]["name"], got["department"]["path"]), ("a", "/r/a-w3"), target)
-        self.assertEqual(deliver.slashed([a, self.b], "a/出荷役"), None)   # 部署で当たらなければ「会社/役」で読む
-        self.assertEqual(deliver.find_target([a, self.b], "/r/b", "a/出荷役")["department"]["path"], "/r/a-w2")
-        with self.assertRaises(deliver.DeliverError):
-            deliver.find_target([a, self.b], "/r/b", "b/ルートの scripts/ のリファクタリング")   # ほかの会社の中には無い
+        self.assertEqual(deliver_target.slashed([a, self.b], "a/出荷役"), None)   # 部署で当たらなければ「会社/役」で読む
+        self.assertEqual(deliver_target.find_target([a, self.b], "/r/b", "a/出荷役")["department"]["path"], "/r/a-w2")
+        with self.assertRaises(deliver_target.DeliverError):
+            deliver_target.find_target([a, self.b], "/r/b", "b/ルートの scripts/ のリファクタリング")   # ほかの会社の中には無い
 
 
     def test_a_company_name_alone_goes_to_its_desk(self):
@@ -115,20 +124,20 @@ class Target(unittest.TestCase):
         desk = {**dept_row(name="段取り", role="段取り", lifecycle="persistent", path="/r/n"), "head_office": True}
         notes = {**company("my_notes", "/r/n", desk, dept_row(name="調べもの", role="担当", path="/r/n-w")), "info_source": "origin"}
         a = {**self.a, "info_source": "repo"}
-        got = deliver.find_target([a, notes], "/r/a", "my_notes")
+        got = deliver_target.find_target([a, notes], "/r/a", "my_notes")
         self.assertEqual((got["company"]["name"], got["department"]["path"], got["role"]), ("my_notes", "/r/n", "段取り"))
-        with self.assertRaises(deliver.DeliverError) as e:   # 窓口を名付けていない会社
-            deliver.find_target([a, notes], "/r/n", "a")
+        with self.assertRaises(deliver_target.DeliverError) as e:   # 窓口を名付けていない会社
+            deliver_target.find_target([a, notes], "/r/n", "a")
         self.assertIn("窓口が名付けられていない", str(e.exception))
         # 会社の形の無いリポジトリの名前は会社に当たらず、今までどおり頼む側の会社の役で宛てる
         plain = company("出荷役", "/r/出荷役")
-        self.assertEqual(deliver.find_target([a, plain], "/r/a", "出荷役")["department"]["path"], "/r/a-w2")
+        self.assertEqual(deliver_target.find_target([a, plain], "/r/a", "出荷役")["department"]["path"], "/r/a-w2")
         # 部署の名前は会社の名前より先に当たる
         named = company("c", "/r/c", dept_row(name="my_notes", role="担当", path="/r/c-w"))
-        self.assertEqual(deliver.find_target([a, notes, named], "/r/a", "my_notes")["department"]["path"], "/r/c-w")
+        self.assertEqual(deliver_target.find_target([a, notes, named], "/r/a", "my_notes")["department"]["path"], "/r/c-w")
         twin = {**company("my_notes", "/s/my_notes", desk), "info_source": "origin"}   # 同じ会社を別の所にも clone した
-        with self.assertRaises(deliver.DeliverError) as e:
-            deliver.find_target([a, notes, twin], "/r/a", "my_notes")
+        with self.assertRaises(deliver_target.DeliverError) as e:
+            deliver_target.find_target([a, notes, twin], "/r/a", "my_notes")
         self.assertIn("2 つ以上ある", str(e.exception))
 
     def test_a_company_name_alone_goes_to_the_desk_written_in_its_shape_and_skips_a_bare_clone(self):
@@ -140,12 +149,12 @@ class Target(unittest.TestCase):
                              dept_row(name="割り振り", role="担当", path="/r/cp-w")), "info_source": "origin", "desk_of": "my_notes/段取り"}
         bare = {**company("claude-plugins", "/r/cp-work1", {**dept_row(path="/r/cp-work1"), "head_office": True}),
                 "info_source": "origin", "desk_of": "my_notes/段取り"}
-        got = deliver.find_target([notes, plugins, bare], "/r/n", "claude-plugins")
+        got = deliver_target.find_target([notes, plugins, bare], "/r/n", "claude-plugins")
         self.assertEqual((got["company"]["name"], got["department"]["path"], got["role"]), ("my_notes", "/r/n", "段取り"))
         self.assertIn("会社の形の desk", got["via"])
         for far in ("claude-plugins", "my_notes/無い窓口"):   # 書いた先が部署の名前で当たらなければ、役の道に落とさずに止める
-            with self.assertRaises(deliver.DeliverError) as e:
-                deliver.find_target([notes, {**plugins, "desk_of": far}], "/r/n", "claude-plugins")
+            with self.assertRaises(deliver_target.DeliverError) as e:
+                deliver_target.find_target([notes, {**plugins, "desk_of": far}], "/r/n", "claude-plugins")
             self.assertIn("その窓口が見つからない", str(e.exception))
 
     def test_company_and_role_with_two_clones_uses_the_one_with_departments_or_stops(self):
@@ -153,10 +162,10 @@ class Target(unittest.TestCase):
         plugins = company("claude-plugins", "/r/cp", dept_row(name="割り振り", role="担当", path="/r/cp-w"))
         bare = company("claude-plugins", "/r/cp-work1")
         for order in ([bare, plugins], [plugins, bare]):
-            self.assertEqual(deliver.find_target(order, "/r/n", "claude-plugins/作業")["company"]["root"], "/r/cp")
+            self.assertEqual(deliver_target.find_target(order, "/r/n", "claude-plugins/作業")["company"]["root"], "/r/cp")
         other = company("claude-plugins", "/r/cp2", dept_row(name="調べ", role="作業", path="/r/cp2-w"))
-        with self.assertRaises(deliver.DeliverError) as e:
-            deliver.find_target([plugins, other], "/r/n", "claude-plugins/作業")
+        with self.assertRaises(deliver_target.DeliverError) as e:
+            deliver_target.find_target([plugins, other], "/r/n", "claude-plugins/作業")
         self.assertIn("2 つ以上ある", str(e.exception))
 
 
@@ -167,9 +176,9 @@ class Holders(unittest.TestCase):
     def test_each_question_needs_a_holder_that_the_ledger_can_follow(self):
         ok = [{"question": "測り直す", "holder": "20261018-120448-b6778d"}, {"question": "どれを採るか", "holder": "owner:choose"},
               {"question": "消してよいか", "holder": "owner:confirm"}, {"question": "次を回す", "holder": "段取り"}]
-        self.assertEqual(deliver.holder_problems(ok, ["社長室"], "段取り"), [])
-        self.assertEqual(deliver.holder_problems([], ["社長室"], "段取り"), [])
-        bad = deliver.holder_problems([{"question": "担当者の無い疑問"}, {"question": "部署へ", "holder": "割り振り"},
+        self.assertEqual(deliver_front.holder_problems(ok, ["社長室"], "段取り"), [])
+        self.assertEqual(deliver_front.holder_problems([], ["社長室"], "段取り"), [])
+        bad = deliver_front.holder_problems([{"question": "担当者の無い疑問"}, {"question": "部署へ", "holder": "割り振り"},
                                        {"question": "中継", "holder": "社長室"}, {"question": "持ち主", "holder": "持ち主"},
                                        {"question": "番号の混ざった字", "holder": "割り振り（タスク番号 20261018-120448-b6778d）"}],
                                       ["社長室"], "段取り")
@@ -177,7 +186,7 @@ class Holders(unittest.TestCase):
         self.assertIn("担当者（holder）が無い: 担当者の無い疑問", bad[0])
         self.assertIn("タスク番号・owner:choose・owner:confirm・段取り のどれでもない", bad[1])
         # 依頼元が持ち主への中継なら、依頼元の名前も担当者に書けない
-        self.assertEqual(len(deliver.holder_problems([{"question": "q", "holder": "社長室"}], ["社長室"], "社長室")), 1)
+        self.assertEqual(len(deliver_front.holder_problems([{"question": "q", "holder": "社長室"}], ["社長室"], "社長室")), 1)
 
     def test_an_ask_id_holder_must_be_in_a_ledger(self):
         # --ask の出力を待たずに書いた番号は、どのログにも無く --todo が追えない（my_notes のタスク 20261019-022419-b50f85）
@@ -185,92 +194,92 @@ class Holders(unittest.TestCase):
               {"question": "選ぶ", "holder": "owner:choose"}]
         # 外れたのはログに無い番号の 1 件だけ（ログに在る番号と、タスク番号の形でない担当者〔owner:choose〕は見ない）。違反の文は、外れた
         # 番号と疑問の文を載せる
-        (bad,) = deliver.unknown_asks(qs, {"20261018-224301-4e6a26"})
+        (bad,) = deliver_front.unknown_asks(qs, {"20261018-224301-4e6a26"})
         self.assertIn("20261018-224226-c5ec66", bad)
         self.assertIn("待たずに書いた", bad)
         self.assertNotIn("20261018-224301-4e6a26", bad)
-        self.assertEqual(deliver.unknown_asks(qs, {"20261018-224301-4e6a26", "20261018-224226-c5ec66"}), [])
+        self.assertEqual(deliver_front.unknown_asks(qs, {"20261018-224301-4e6a26", "20261018-224226-c5ec66"}), [])
 
     def test_the_front_matter_is_toml_between_plus_lines_and_unknown_fields_stop(self):
-        data, body, bad = deliver.front('+++\ntitle = "題"\n[[open]]\nquestion = "q"\nholder = "owner:choose"\n+++\n\n## 結論\nx\n')
+        data, body, bad = deliver_front.front('+++\ntitle = "題"\n[[open]]\nquestion = "q"\nholder = "owner:choose"\n+++\n\n## 結論\nx\n')
         self.assertEqual((data, body, bad), ({"title": "題", "open": [{"question": "q", "holder": "owner:choose"}]}, "## 結論\nx\n", []))
-        self.assertEqual(deliver.front("## 結論\nx"), ({}, "## 結論\nx", []))
-        self.assertIn("閉じの +++", deliver.front("+++\nopen = []\n## 結論")[2][0])
-        self.assertIn("TOML として読めない", deliver.front("+++\nopen = [\n+++\n")[2][0])
-        self.assertEqual(deliver.front_problems({"open": [], "title": "t"}, deliver.ASK_FIELDS), [])
+        self.assertEqual(deliver_front.front("## 結論\nx"), ({}, "## 結論\nx", []))
+        self.assertIn("閉じの +++", deliver_front.front("+++\nopen = []\n## 結論")[2][0])
+        self.assertIn("TOML として読めない", deliver_front.front("+++\nopen = [\n+++\n")[2][0])
+        self.assertEqual(deliver_front.front_problems({"open": [], "title": "t"}, deliver_front.ASK_FIELDS), [])
         # タスクの種類（type）は task か question だけ。省けば task（タスク番号 5e6029）
-        self.assertEqual(deliver.front_problems({"title": "t", "type": "question"}, deliver.ASK_FIELDS), [])
-        self.assertIn("type は task・question", deliver.front_problems({"title": "t", "type": "notice"}, deliver.ASK_FIELDS)[0])
-        self.assertIn("type は task・question", deliver.front_problems({"title": "t", "type": ["question"]}, deliver.ASK_FIELDS)[0])
-        self.assertEqual((deliver.ask_type_of({}), deliver.ask_type_of({"type": "question"})), ("task", "question"))
-        bad = deliver.front_problems({"title": "t", "holders": 1, "open": [{"question": "", "who": "x", "holder": 3}]},
-                                     deliver.DELIVER_FIELDS)
+        self.assertEqual(deliver_front.front_problems({"title": "t", "type": "question"}, deliver_front.ASK_FIELDS), [])
+        self.assertIn("type は task・question", deliver_front.front_problems({"title": "t", "type": "notice"}, deliver_front.ASK_FIELDS)[0])
+        self.assertIn("type は task・question", deliver_front.front_problems({"title": "t", "type": ["question"]}, deliver_front.ASK_FIELDS)[0])
+        self.assertEqual((deliver_front.ask_type_of({}), deliver_front.ask_type_of({"type": "question"})), ("task", "question"))
+        bad = deliver_front.front_problems({"title": "t", "holders": 1, "open": [{"question": "", "who": "x", "holder": 3}]},
+                                     deliver_front.DELIVER_FIELDS)
         self.assertEqual(len(bad), 5, bad)   # 結果報告に title は無い・知らないフィールド holders・件の知らないフィールド who・空の question・文字列でない holder
-        self.assertIn("表の並び", deliver.front_problems({"open": "なし"}, deliver.DELIVER_FIELDS)[0])
+        self.assertIn("表の並び", deliver_front.front_problems({"open": "なし"}, deliver_front.DELIVER_FIELDS)[0])
 
     def test_questions_are_rendered_for_the_summary_and_the_ledger(self):
         qs = [{"question": "どれを採るか", "holder": "owner:choose"}, {"question": "測る", "holder": "20261018-120448-b6778d"}]
-        self.assertEqual(deliver.render_open(qs), "- どれを採るか [severity: P2] 担当者: 持ち主（価値で選ぶ）\n- 測る 担当者: 20261018-120448-b6778d")
-        self.assertEqual(deliver.render_open([]), "なし")
-        self.assertEqual(deliver.holders_of(qs), [{"holder": "持ち主（価値で選ぶ）", "ask": None, "severity": "P2"},
+        self.assertEqual(deliver_front.render_open(qs), "- どれを採るか [severity: P2] 担当者: 持ち主（価値で選ぶ）\n- 測る 担当者: 20261018-120448-b6778d")
+        self.assertEqual(deliver_front.render_open([]), "なし")
+        self.assertEqual(deliver_front.holders_of(qs), [{"holder": "持ち主（価値で選ぶ）", "ask": None, "severity": "P2"},
                                                   {"holder": "20261018-120448-b6778d", "ask": "20261018-120448-b6778d"}])
         # 描いた字は、頭書きの無い古い要約の読み手（--todo の古い行と my_notes の結果報告のゲート）でも同じ担当者に読める
-        self.assertEqual(deliver.open_holders(deliver.render_open(qs)), deliver.holders_of(qs))
-        self.assertEqual(deliver.open_holders(deliver.render_open([])), [])
+        self.assertEqual(deliver_legacy.open_holders(deliver_front.render_open(qs)), deliver_front.holders_of(qs))
+        self.assertEqual(deliver_legacy.open_holders(deliver_front.render_open([])), [])
 
     def test_severity_is_carried_into_holders_and_the_summary_for_owner_questions_only(self):
         qs = [{"question": "止まる", "holder": "owner:choose", "severity": "P0"},
               {"question": "確かめる", "holder": "owner:confirm", "severity": "P1", "of": "738b1a#1"},
               {"question": "部署で追う", "holder": "20261018-120448-b6778d", "severity": "P0"}]
-        self.assertEqual([h.get("severity") for h in deliver.holders_of(qs)], ["P0", "P1", None])
-        self.assertEqual(deliver.holders_of(qs[:1] + [{"question": "x", "holder": "owner:choose", "severity": "P9"}])[1]["severity"], "P2")
-        text = deliver.render_open(qs)
+        self.assertEqual([h.get("severity") for h in deliver_front.holders_of(qs)], ["P0", "P1", None])
+        self.assertEqual(deliver_front.holders_of(qs[:1] + [{"question": "x", "holder": "owner:choose", "severity": "P9"}])[1]["severity"], "P2")
+        text = deliver_front.render_open(qs)
         self.assertEqual(text.splitlines()[0], "- 止まる [severity: P0] 担当者: 持ち主（価値で選ぶ）")
         self.assertEqual(text.splitlines()[1], "- 確かめる（元の問い: 738b1a#1） [severity: P1] 担当者: 持ち主（確認してからやる）")
         self.assertEqual(text.splitlines()[2], "- 部署で追う 担当者: 20261018-120448-b6778d")   # 持ち主の問いでなければ書かない
-        self.assertEqual(deliver.open_holders(text), deliver.holders_of(qs[:2] + [{**qs[2], "severity": None}]))
+        self.assertEqual(deliver_legacy.open_holders(text), deliver_front.holders_of(qs[:2] + [{**qs[2], "severity": None}]))
 
     def test_the_delivery_check_refuses_a_severity_outside_p0_to_p2(self):
         for good in ("P0", "P1", "P2"):
             q = {"question": "選ぶ", "holder": "owner:choose", "severity": good}
-            self.assertEqual(deliver.front_problems({"open": [q]}, deliver.DELIVER_FIELDS), [], good)
-        self.assertEqual(deliver.front_problems({"open": [{"question": "選ぶ", "holder": "owner:choose"}]}, deliver.DELIVER_FIELDS), [])
+            self.assertEqual(deliver_front.front_problems({"open": [q]}, deliver_front.DELIVER_FIELDS), [], good)
+        self.assertEqual(deliver_front.front_problems({"open": [{"question": "選ぶ", "holder": "owner:choose"}]}, deliver_front.DELIVER_FIELDS), [])
         for bad in ("P3", "p0", "", 0, ["P0"]):
-            got = deliver.front_problems({"open": [{"question": "選ぶ", "holder": "owner:choose", "severity": bad}]}, deliver.DELIVER_FIELDS)
+            got = deliver_front.front_problems({"open": [{"question": "選ぶ", "holder": "owner:choose", "severity": bad}]}, deliver_front.DELIVER_FIELDS)
             self.assertEqual(len(got), 1, bad)
             self.assertIn("severity は P0・P1・P2", got[0])
         # タスクの頭書き（ASK_FIELDS）では severity は使えない（of と同じく結果報告だけ）
-        got = deliver.front_problems({"open": [{"question": "選ぶ", "holder": "owner:choose", "severity": "P0"}]}, deliver.ASK_FIELDS)
+        got = deliver_front.front_problems({"open": [{"question": "選ぶ", "holder": "owner:choose", "severity": "P0"}]}, deliver_front.ASK_FIELDS)
         self.assertIn("知らないフィールド「severity」", got[0])
 
     def test_of_is_only_for_owner_questions_in_a_delivery(self):
         q = {"question": "選ぶ", "holder": "owner:choose", "of": "738b1a#1"}
-        self.assertEqual(deliver.front_problems({"open": [q]}, deliver.DELIVER_FIELDS), [])
-        self.assertIn("of があるが、holder が", deliver.front_problems({"open": [{**q, "holder": "20261018-120448-b6778d"}]},
-                                                                      deliver.DELIVER_FIELDS)[0])
-        self.assertIn("of は、元の問い", deliver.front_problems({"open": [{**q, "of": "あの問い"}]}, deliver.DELIVER_FIELDS)[0])
-        self.assertIn("知らないフィールド「of」", deliver.front_problems({"title": "t", "open": [q]}, deliver.ASK_FIELDS)[0])
-        self.assertEqual(deliver.front_problems({"open": [{**q, "holder": 5}]}, deliver.DELIVER_FIELDS),
+        self.assertEqual(deliver_front.front_problems({"open": [q]}, deliver_front.DELIVER_FIELDS), [])
+        self.assertIn("of があるが、holder が", deliver_front.front_problems({"open": [{**q, "holder": "20261018-120448-b6778d"}]},
+                                                                      deliver_front.DELIVER_FIELDS)[0])
+        self.assertIn("of は、元の問い", deliver_front.front_problems({"open": [{**q, "of": "あの問い"}]}, deliver_front.DELIVER_FIELDS)[0])
+        self.assertIn("知らないフィールド「of」", deliver_front.front_problems({"title": "t", "open": [q]}, deliver_front.ASK_FIELDS)[0])
+        self.assertEqual(deliver_front.front_problems({"open": [{**q, "holder": 5}]}, deliver_front.DELIVER_FIELDS),
                          ["頭書きの open の 1 件目の holder は文字列にする"])   # 文字列でない holder で落ちない
 
     def test_an_ask_title_comes_from_the_front_matter_or_a_one_line_body(self):
-        self.assertEqual(deliver.ask_title_of('+++\ntitle = "題"\n+++\n## 困りごと\n本文'), "題")
-        self.assertEqual(deliver.ask_title_of("直して"), "直して")
-        self.assertIsNone(deliver.ask_title_of("## 困りごと\n本文"))
+        self.assertEqual(deliver_front.ask_title_of('+++\ntitle = "題"\n+++\n## 困りごと\n本文'), "題")
+        self.assertEqual(deliver_front.ask_title_of("直して"), "直して")
+        self.assertIsNone(deliver_front.ask_title_of("## 困りごと\n本文"))
         # 回す側の添え書きは頭書きの後ろに置く（頭書きは本文の頭に残る）
-        wrapped = deliver.wrap("段取りが回した", '+++\ntitle = "題"\n+++\n## 困りごと\n本文')
-        self.assertEqual(deliver.ask_title_of(wrapped), "題")
+        wrapped = deliver_front.wrap("段取りが回した", '+++\ntitle = "題"\n+++\n## 困りごと\n本文')
+        self.assertEqual(deliver_front.ask_title_of(wrapped), "題")
         self.assertIn("段取りが回した\n\n---\n\n## 困りごと", wrapped)
-        self.assertEqual(deliver.wrap("添え書き", "本文"), "添え書き\n\n---\n\n本文")
+        self.assertEqual(deliver_front.wrap("添え書き", "本文"), "添え書き\n\n---\n\n本文")
 
     def test_old_summaries_are_still_read_for_the_ledger(self):
         # 頭書きの無い古い要約（ログに今ある物）は、--todo が holders の無い古い行のために文から読む。前の名前「持ち手」も読む
         # （前の名前は、語の置き換え〔terms.py --fix〕に書き換えられないように字の番号で書く）
         old = "\u6301\u3061\u624b"
         text = f"- 測る。{old}: 割り振り\n- 回した。担当者: 20261018-031120-52e05e"
-        self.assertEqual([x["ask"] for x in deliver.open_holders(text)], [None, "20261018-031120-52e05e"])
+        self.assertEqual([x["ask"] for x in deliver_legacy.open_holders(text)], [None, "20261018-031120-52e05e"])
         for none in ("なし", "- なし", "ありません", "無し。https://x.example/?a=1"):
-            self.assertEqual(deliver.open_holders(none), [], none)
+            self.assertEqual(deliver_legacy.open_holders(none), [], none)
         self.assertEqual(deliver.unsure_problems({"結論": "直した（要確認）", deliver.OPEN: "要確認。担当者: 割り振り"}),
                          ["「結論」に「要確認」がある。頭書きの [[open]] に移して holder（担当者）を付ける"])
 
@@ -299,12 +308,12 @@ class Summary(unittest.TestCase):
                          {"結果報告": "", "結論": "a", deliver.OPEN: "b", "決め手": "c"})
         # 英語の名前は見出しだけ（本文の「Branch: …」の行で項目を切り替えない）
         self.assertEqual(deliver.parse("## 結論\nBranch: main に入れた", deliver.DEFAULT_ITEMS), {"結論": "Branch: main に入れた"})
-        self.assertEqual(deliver.front("\ufeff+++\nopen = []\n+++\n## 結論\nx")[0], {"open": []})
-        self.assertIsNone(deliver.ask_title_of("## 直して"))
-        self.assertEqual(deliver.ask_title_of("あ" * 70), "あ" * 60 + "…")
+        self.assertEqual(deliver_front.front("\ufeff+++\nopen = []\n+++\n## 結論\nx")[0], {"open": []})
+        self.assertIsNone(deliver_front.ask_title_of("## 直して"))
+        self.assertEqual(deliver_front.ask_title_of("あ" * 70), "あ" * 60 + "…")
 
     def test_check_names_what_is_missing(self):
-        items = {**deliver.parse(deliver.front(GOOD)[1], deliver.DEFAULT_ITEMS), deliver.OPEN: deliver.render_open([])}
+        items = {**deliver.parse(deliver_front.front(GOOD)[1], deliver.DEFAULT_ITEMS), deliver.OPEN: deliver_front.render_open([])}
         self.assertEqual(deliver.check(items, ["結論", "決め手", "未解決の質問"]), [])
         self.assertIn("頭書きの open が無い", deliver.check({}, [deliver.OPEN])[0])
         self.assertEqual(deliver.check({**items, "結論": "1\n2\n3\n4"}, ["結論"]), ["結論（3 行を超える）"])
@@ -315,7 +324,7 @@ class Summary(unittest.TestCase):
         # main に入れる前の見直し（タスク 5c841f。元は Anthropic の evaluator が 1 行目に返す PASS・NEEDS_WORK）。by と verdict はキーで比べる
         for ok in ({"by": "inspector", "verdict": "pass"}, {"by": "cold-reader", "verdict": "needs_work", "why": "指摘の 2 件を直した"},
                    {"by": "none", "why": "commit の無いタスク"}):
-            self.assertEqual(deliver.front_problems({"open": [], "review": ok}, deliver.DELIVER_FIELDS), [], ok)
+            self.assertEqual(deliver_front.front_problems({"open": [], "review": ok}, deliver_front.DELIVER_FIELDS), [], ok)
         cases = [("表（[review]", "見た"), ("by は inspector・cold-reader・none", {"by": "self", "verdict": "pass"}),
                  ("by は inspector・cold-reader・none", {"verdict": "pass"}),
                  ("verdict は pass・needs_work", {"by": "inspector"}), ("verdict は pass・needs_work", {"by": "inspector", "verdict": "PASS!"}),
@@ -323,21 +332,21 @@ class Summary(unittest.TestCase):
                  ("why が無いか空", {"by": "none"}), ("why が無いか空", {"by": "inspector", "verdict": "needs_work", "why": " "}),
                  ("why は文字列", {"by": "none", "why": 1}), ("知らないフィールド「who」", {"by": "inspector", "verdict": "pass", "who": "x"})]
         for want, review in cases:
-            bad = deliver.front_problems({"review": review}, deliver.DELIVER_FIELDS)
+            bad = deliver_front.front_problems({"review": review}, deliver_front.DELIVER_FIELDS)
             self.assertEqual(len(bad), 1, (review, bad))
             self.assertIn(want, bad[0], review)
         # タスクの頭書きには書けない（結果報告だけのフィールド）
-        self.assertIn("知らないフィールド「review」", deliver.front_problems({"review": {"by": "none"}}, deliver.ASK_FIELDS)[0])
-        self.assertEqual(deliver.render_review({"by": "inspector", "verdict": "pass"}), "convergence-loops の inspector: 通った（pass）")
-        self.assertEqual(deliver.render_review({"by": "none", "why": "commit\nが無い"}), "見直し無し。commit が無い")
+        self.assertIn("知らないフィールド「review」", deliver_front.front_problems({"review": {"by": "none"}}, deliver_front.ASK_FIELDS)[0])
+        self.assertEqual(deliver_front.render_review({"by": "inspector", "verdict": "pass"}), "convergence-loops の inspector: 通った（pass）")
+        self.assertEqual(deliver_front.render_review({"by": "none", "why": "commit\nが無い"}), "見直し無し。commit が無い")
         # 頭書きの例は TOML として読め、例の review は検査を通る
-        example = deliver.DELIVER_FORMAT.split(":\n", 1)[1].split("## 結論")[0]
-        data = deliver.front(example)[0]
-        self.assertEqual(deliver.front_problems(data, deliver.DELIVER_FIELDS), [])
+        example = deliver_front.DELIVER_FORMAT.split(":\n", 1)[1].split("## 結論")[0]
+        data = deliver_front.front(example)[0]
+        self.assertEqual(deliver_front.front_problems(data, deliver_front.DELIVER_FIELDS), [])
         self.assertEqual(data["review"], {"by": "inspector", "verdict": "pass"})
 
     def test_the_review_item_is_required_only_when_the_role_lists_it(self):
-        items = {**deliver.parse(deliver.front(GOOD)[1], deliver.DEFAULT_ITEMS), deliver.OPEN: deliver.render_open([])}
+        items = {**deliver.parse(deliver_front.front(GOOD)[1], deliver.DEFAULT_ITEMS), deliver.OPEN: deliver_front.render_open([])}
         self.assertNotIn(deliver.REVIEW, deliver.DEFAULT_ITEMS)
         self.assertEqual(deliver.check(items, list(deliver.DEFAULT_ITEMS)[:3]), [])
         (missing,) = deliver.check(items, ["結論", deliver.REVIEW])
@@ -394,31 +403,31 @@ class TypedBox(unittest.TestCase):
 class BossWindow(unittest.TestCase):
     def test_department_window_then_matching_mark_then_the_pane_at_ask_time(self):
         boss_dept = dept_row(session="s-boss", panes=[{"pane_id": "P9", "agent": "claude"}])
-        self.assertEqual(deliver.boss_window({}, "s-boss", None, [], [company("a", "/r", boss_dept)]), ("P9", "部署の窓"))
+        self.assertEqual(deliver_target.boss_window({}, "s-boss", None, [], [company("a", "/r", boss_dept)]), ("P9", "部署の窓"))
         panes = [{"pane_id": "P1", "agent": "claude", "cwd": "/r/w", "agent_session": "s-boss"},
                  {"pane_id": "P2", "agent": "claude", "cwd": "/r/home", "agent_session": "s-boss"}]
         # herdr は attach の窓に別の会話の印を付けることがある。場所が会話と合うペインだけを使う
-        self.assertEqual(deliver.boss_window({}, "s-boss", {"cwd": "/r/home"}, panes, []), ("P2", "会話の印"))
-        self.assertEqual(deliver.boss_window({"boss-pane": "P1"}, "s-x", None, panes, [])[0], "P1")
-        pane, why = deliver.boss_window({}, None, None, panes, [])
+        self.assertEqual(deliver_target.boss_window({}, "s-boss", {"cwd": "/r/home"}, panes, []), ("P2", "会話の印"))
+        self.assertEqual(deliver_target.boss_window({"boss-pane": "P1"}, "s-x", None, panes, [])[0], "P1")
+        pane, why = deliver_target.boss_window({}, None, None, panes, [])
         self.assertIsNone(pane)
         self.assertIn("分からない", why)
 
     def test_boss_session_by_name_only_when_it_is_one(self):
         sessions = {"m": [{"sessionId": "s1", "name": "desk", "state": "working"},
                           {"sessionId": "s0", "name": "desk", "state": "done"}]}
-        self.assertEqual(deliver.boss_session({"boss": "desk", "boss-account": "m"}, sessions)[0], "s1")
+        self.assertEqual(deliver_target.boss_session({"boss": "desk", "boss-account": "m"}, sessions)[0], "s1")
         sessions["m"].append({"sessionId": "s2", "name": "desk"})
-        self.assertEqual(deliver.boss_session({"boss": "desk", "boss-account": "m"}, sessions), (None, None))
-        self.assertEqual(deliver.boss_session({"boss-session": "s2", "boss-account": "m"}, sessions)[0], "s2")
+        self.assertEqual(deliver_target.boss_session({"boss": "desk", "boss-account": "m"}, sessions), (None, None))
+        self.assertEqual(deliver_target.boss_session({"boss-session": "s2", "boss-account": "m"}, sessions)[0], "s2")
 
     def test_boss_session_takes_the_current_process_of_a_resumed_session(self):
         old = {"pid": 1, "startedAt": 100, "sessionId": "s1", "name": "desk", "cwd": "/old"}
         new = {"pid": 2, "startedAt": 200, "sessionId": "s1", "name": "desk", "cwd": "/new"}
         sessions = {"m": [old, new]}
-        self.assertEqual(deliver.boss_session({"boss-session": "s1", "boss-account": "m"}, sessions), ("s1", new))
+        self.assertEqual(deliver_target.boss_session({"boss-session": "s1", "boss-account": "m"}, sessions), ("s1", new))
         # 名前で引くときも、同じ id の 2 件は 1 つの会話に数える
-        self.assertEqual(deliver.boss_session({"boss": "desk", "boss-account": "m"}, sessions), ("s1", new))
+        self.assertEqual(deliver_target.boss_session({"boss": "desk", "boss-account": "m"}, sessions), ("s1", new))
 
 
 class StopVerdict(unittest.TestCase):
@@ -591,13 +600,13 @@ class AskerRoute(unittest.TestCase):
         got = says.asker_route("s1", None, companies, self.ports)
         self.assertEqual((got["to"], got["plain"], got["inbox"]), ("co/調べ", False, deliver.inbox_of("/r/.git")))
         got = says.asker_route("s9", {"cwd": "/w/pr"}, companies, self.ports)   # 会話の id で引けなければ、場所で引く
-        self.assertEqual((got["to"], got["plain"]), (wake.place_address("/r/.git/worktrees/pr"), True))
+        self.assertEqual((got["to"], got["plain"]), (wakenames.place_address("/r/.git/worktrees/pr"), True))
         self.assertIsNone(says.asker_route("s0", None, companies, self.ports))   # 本社の役の無い会話
         self.assertIsNone(says.asker_route("s9", {"cwd": "/r"}, companies, self.ports))
         self.assertIsNone(says.asker_route("s2", None, companies, self.ports))   # 名前の無い部署
         self.assertIsNone(says.asker_route("s9", None, companies, self.ports))   # 見つからない
         got = says.asker_route("s9", {"cwd": "/w/pr/src"}, companies, self.ports)   # 作業場の中のフォルダで動く会話も引く
-        self.assertEqual(got["to"], wake.place_address("/r/.git/worktrees/pr"))
+        self.assertEqual(got["to"], wakenames.place_address("/r/.git/worktrees/pr"))
         self.assertIsNone(says.asker_route("s9", {"cwd": "/w/prx"}, companies, self.ports))   # 名前の頭が同じだけの別のフォルダ
 
     def test_post_with_a_listener_on_the_route_does_not_restart(self):
@@ -607,7 +616,7 @@ class AskerRoute(unittest.TestCase):
         dept = {"path": "/w/dept", "attrs": {"role": "調べ役", "name": "調べ", "session": "s1"}}
         route = {"company": {"name": "co", "root": "/r"}, "dept": dept, "to": "co/調べ", "inbox": inbox,
                  "place": "/r/.git/worktrees/dept", "plain": False}
-        with mock.patch.object(orders.wake, "listening", return_value={"names": ["co/調べ"]}), \
+        with mock.patch.object(wakemark, "listening", return_value={"names": ["co/調べ"]}), \
                 mock.patch.object(unstick, "restart_quiet") as restart, mock.patch.object(convos, "revive") as revive, \
                 mock.patch.object(convos, "start_reading"):
             self.ports.now = lambda: 100.0
@@ -630,7 +639,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(runs, [("run", self.window, "claude-a1 attach d")])   # 会話の一覧の短い id で打つ（長い id は断られる）
         self.assertIn("部署の窓に会話が居なかったので", out)
         self.assertEqual(self.prompts(), [])   # タスクは窓に打たず順番待ちに積む。戻った会話の始まりの待ち受けが渡す（タスク番号 d70b23）
-        self.assertEqual(len(wake.queued(self.inbox, self.g.git_dir(self.place))), 1)
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
 
     @unittest.skipIf(os.name == "nt", "Windows では前に居るプロセスを見る口が当てにならないので見ず、画面の exited の行で見分ける"
                                       "（test_exited_line_on_the_screen_counts_as_fallen）")
@@ -800,11 +809,11 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual([w for w in self.ports.term.writes if w[0] == "run"], [("run", self.window, "claude-a1 attach d")])
         self.assertEqual(self.prompts(), [])   # 戻した窓には打たない（タスク番号 9dccfe・d70b23）
         [said] = [r for r in deliver.records(self.inbox) if r.get("kind") == wake.SAY]
-        self.assertEqual((said["id"], said["to"]), ("20261016-000000-aaaaaa", wake.address("src", "調べ")))
+        self.assertEqual((said["id"], said["to"]), ("20261016-000000-aaaaaa", wakenames.address("src", "調べ")))
         self.assertIn("タスク番号 20261016-000000-aaaaaa", said["text"])
         self.assertIn("--deliver", said["text"])
         # 初めての待ち受けも取りこぼさないように、知らせを置く前に読んだ所をログの終わりに書く
-        self.assertTrue(os.path.exists(wake.pos_path(self.inbox, self.g.git_dir(self.place))))
+        self.assertTrue(os.path.exists(wakestate.pos_path(self.inbox, self.g.git_dir(self.place))))
         nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
         self.assertEqual([(r["id"], r["status"]) for r in nudged], [("20261016-000000-aaaaaa", "revived")])
 
@@ -860,7 +869,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") in (wake.SAY, "nudged")], [])
         # 順番待ちが在る: --tree は止まっていると出して --nudge を勧め、--nudge は戻す（戻った会話の待ち受けが保留にして渡す）。結果報告は促さない
         place_dir = self.g.git_dir(self.place)
-        wake.enqueue(self.inbox, place_dir, {"id": "q1", "line": "タスクです（タスク番号 q1）", "marks": {"ask": "q1", "boss": "desk"}})
+        wakequeue.enqueue(self.inbox, place_dir, {"id": "q1", "line": "タスクです（タスク番号 q1）", "marks": {"ask": "q1", "boss": "desk"}})
         dept, out = tree()
         self.assertTrue(dept["wait_blocks"])
         self.assertIn(nodes_tree.WAIT_BLOCKS.format(*dept["wait_blocks"]), out)
@@ -881,7 +890,7 @@ class Flow(FlowWorld, unittest.TestCase):
         # 回答待ちでないタスクを持つ部署は、順番待ちが在っても、--tree の言うとおり戻して結果報告を促す
         held = "20261016-000000-aaaaaa"
         provision.mark(self.place, self.src, {"ask": held, "boss": "desk"}, self.g)
-        wake.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q1", "line": "タスクです（タスク番号 q1）", "marks": {"ask": "q1"}})
+        wakequeue.enqueue(self.inbox, self.g.git_dir(self.place), {"id": "q1", "line": "タスクです（タスク番号 q1）", "marks": {"ask": "q1"}})
         self.fall()
         rc, out = self.main(self.src, "--tree")
         self.assertIn("--nudge 調べ で戻して結果報告を促す", out)
@@ -903,7 +912,7 @@ class Flow(FlowWorld, unittest.TestCase):
         [said] = [r for r in deliver.records(self.inbox) if r.get("kind") == wake.SAY]
         self.assertIn("タスク番号 20261016-000000-aaaaaa", said["text"])
         self.assertIn("--deliver", said["text"])
-        self.assertEqual(len(wake.queued(self.inbox, self.g.git_dir(self.place))), 1)
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
 
     def test_ask_to_a_fallen_department_that_cannot_be_revived_queues_and_records_why(self):
         # 戻せない（属性にも一覧にも会話の id が無い）部署へもタスクは積む（届いている）。戻せなかった訳はログのタスクの行と出力に残す
@@ -912,7 +921,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.ports.list_sessions = lambda cdir, include_done=False: []
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "次")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(len(wake.queued(self.inbox, self.g.git_dir(self.place))), 1)
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
         [row] = [r for r in deliver.records(self.inbox) if r.get("kind") == "ask"]
         self.assertEqual(row["status"], "queued")
         self.assertIn("部署の会話を戻せなかった", row["detail"])
@@ -959,7 +968,7 @@ class Flow(FlowWorld, unittest.TestCase):
                     self.assertEqual(self.prompts(), [])
                 else:   # 窓口（desk）のペインへの書き込みは見ない（元の 2 本と同じ）
                     self.assertEqual([w for w in self.prompts() if w[1] != self.desk], [])
-                self.assertEqual(len(wake.queued(self.inbox, self.g.git_dir(self.place))), 1)
+                self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
                 (rec,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "ask"]
                 self.assertEqual((rec["status"], rec["to"]["name"]), ("queued", "調べ"))
                 if state != "idle":
@@ -1086,9 +1095,9 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("until-idle の受け持ち", buf.getvalue())
         companies = [{"name": "co", "root": self.src, "departments": [],
                       "skills": [{"name": "見渡し", "role": "担当", "lifetime": "until-idle"}]}]
-        self.assertEqual(deliver.find_target(companies, self.src, "co/見渡し")["asked"], "見渡し")
+        self.assertEqual(deliver_target.find_target(companies, self.src, "co/見渡し")["asked"], "見渡し")
         companies[0]["departments"] = [dept_row(name="見渡し", role="担当", path="/r/w")]   # 立っている間は、その部署に届ける
-        self.assertEqual(deliver.find_target(companies, self.src, "co/見渡し")["department"]["path"], "/r/w")
+        self.assertEqual(deliver_target.find_target(companies, self.src, "co/見渡し")["department"]["path"], "/r/w")
 
     def test_ask_to_a_duty_raised_only_when_asked_moves_off_a_branch_name_that_clashes_with_one_in_the_repo(self):
         # ブランチ work が在ると work/ask-… を作れない（git が ref の名前のぶつかりで断る）ので、既定の名前を次の候補にする（my_notes のタスク e77306）
@@ -1131,22 +1140,22 @@ class Flow(FlowWorld, unittest.TestCase):
         duty = {"name": "見渡し", "role": "担当", "lifetime": "per-ask"}
         companies = [{"name": "co", "root": self.src, "skills": [duty],
                       "departments": [dept_row(name="見渡し：abc123", role="担当", path="/r/a")]}]
-        got = deliver.find_target(companies, self.src, "co/見渡し")   # タスクごとの部署が立っていても、次のタスクは別の部署
+        got = deliver_target.find_target(companies, self.src, "co/見渡し")   # タスクごとの部署が立っていても、次のタスクは別の部署
         self.assertEqual((got["department"], got["asked"], got["per_ask"]), (None, "見渡し", True))
-        self.assertEqual(orders.asked_name(got, "20261026-092520-d14822"), "見渡し：d14822")
+        self.assertEqual(asknew.asked_name(got, "20261026-092520-d14822"), "見渡し：d14822")
         companies[0]["departments"].append(dept_row(name="見渡し", role="担当", path="/r/w"))   # 受け持ちの名前の部署（移す前の always）へは届く
-        self.assertEqual(deliver.find_target(companies, self.src, "co/見渡し")["department"]["path"], "/r/w")
+        self.assertEqual(deliver_target.find_target(companies, self.src, "co/見渡し")["department"]["path"], "/r/w")
         # タスク（ask）は、受け持ちと同じ素の名前で立った always でない部署（前の周期の起動の誤り。タスク番号 36ea2a）に積まず、タスクごとの部署を立てる。
         # always の部署へは今までどおり届き、名前で畳む（ask でない）ときはその部署に当たる
-        got = deliver.find_target(companies, self.src, "co/見渡し", ask=True)
+        got = deliver_target.find_target(companies, self.src, "co/見渡し", ask=True)
         self.assertEqual((got["department"], got["asked"], got["per_ask"], got["role"]), (None, "見渡し", True, "担当"))
-        got = deliver.find_target(companies, self.src, "見渡し", "見渡し：24ace8", ask=True)   # --take … --task 見渡し：24ace8 の形
+        got = deliver_target.find_target(companies, self.src, "見渡し", "見渡し：24ace8", ask=True)   # --take … --task 見渡し：24ace8 の形
         self.assertEqual((got["department"], got["role"]), (None, "担当"))
         companies[0]["departments"][-1]["attrs"].update(name="見渡しの残り", **{"former-names": '["見渡し"]'})   # --reorg で替えても前の名前で当たらない
-        self.assertEqual(deliver.find_target(companies, self.src, "co/見渡し")["department"]["path"], "/r/w")
-        self.assertIsNone(deliver.find_target(companies, self.src, "co/見渡し", ask=True)["department"])
+        self.assertEqual(deliver_target.find_target(companies, self.src, "co/見渡し")["department"]["path"], "/r/w")
+        self.assertIsNone(deliver_target.find_target(companies, self.src, "co/見渡し", ask=True)["department"])
         companies[0]["departments"][-1]["attrs"].update(name="見渡し", lifecycle=gitx.PERSISTENT)
-        self.assertEqual(deliver.find_target(companies, self.src, "co/見渡し", ask=True)["department"]["path"], "/r/w")
+        self.assertEqual(deliver_target.find_target(companies, self.src, "co/見渡し", ask=True)["department"]["path"], "/r/w")
 
     def test_an_ask_to_a_per_ask_duty_skips_a_stray_department_of_the_bare_name(self):
         # 前の版の周期の起動は、per-ask の受け持ち「調べ」の部署を素の名前「調べ」（always でない）で立て、後のタスクがみなその順番待ちに
@@ -1154,7 +1163,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.shape('[[roles]]\nname = "調べ役"\nlifetime = "always"\n[[skills]]\nname = "調べ"\nrole = "調べ役"\nlifetime = "until-idle"\n')
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "前に積まれたタスク")   # until-idle の間は、立っている部署に積む
         self.assertEqual(rc, 0, out)
-        [held] = wake.queued(self.inbox, self.g.git_dir(self.place))
+        [held] = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
         self.shape('[[roles]]\nname = "調べ役"\nlifetime = "always"\n[[skills]]\nname = "調べ"\nrole = "調べ役"\nlifetime = "per-ask"\n')
         seen = []
 
@@ -1163,7 +1172,7 @@ class Flow(FlowWorld, unittest.TestCase):
             return 1
         with contextlib.chdir(self.src), contextlib.redirect_stdout(io.StringIO()) as buf:
             orders.ask(self.ask_args(ask="調べ", text="新しいタスク"), self.ports, self.src, task)
-            orders.take(self.ask_args(task=f"調べ：{held['id'][-6:]}", branch=f"work/ask-{held['id'][-6:]}", ask="src/調べ",
+            queuecmds.take(self.ask_args(task=f"調べ：{held['id'][-6:]}", branch=f"work/ask-{held['id'][-6:]}", ask="src/調べ",
                                       take=held["id"]),
                         self.ports, self.src, task)
         self.assertEqual(len(seen), 2, buf.getvalue())
@@ -1180,7 +1189,7 @@ class Flow(FlowWorld, unittest.TestCase):
         for text in ("一つ目", "二つ目"):
             rc, out = self.main(self.src, "--ask", "調べ", "--text", text)
             self.assertEqual(rc, 0, out)
-        held = wake.queued(self.inbox, self.g.git_dir(self.place))
+        held = wakequeue.queued(self.inbox, self.g.git_dir(self.place))
         self.assertEqual(len(held), 2)
         self.shape('[[roles]]\nname = "調べ役"\nlifetime = "always"\n[[skills]]\nname = "調べ"\nrole = "調べ役"\nlifetime = "per-ask"\n')
         seen = []
@@ -1194,18 +1203,18 @@ class Flow(FlowWorld, unittest.TestCase):
         companies = roster.survey(self.cfg, self.ports)[4]
         company = next(c for c in companies if c["name"] == "src")
         dept = next(d for d in company["departments"] if os.path.realpath(d["path"]) == os.path.realpath(self.place))
-        self.assertEqual(deliver.stray_duty(company, dept), "調べ")
+        self.assertEqual(deliver_target.stray_duty(company, dept), "調べ")
         a = self.ask_args(retire="調べ")
         with contextlib.chdir(self.src), contextlib.redirect_stdout(io.StringIO()) as buf:
             moved = retire.spread(a, self.ports, company, "調べ", held, task)
         self.assertEqual(moved, 2, buf.getvalue())
         self.assertEqual(seen, [(f"調べ：{h['id'][-6:]}", f"work/ask-{h['id'][-6:]}", "調べ役") for h in held])
-        self.assertEqual(wake.queued(self.inbox, self.g.git_dir(self.place)), [])   # 順番待ちは空になり、--retire が畳める
+        self.assertEqual(wakequeue.queued(self.inbox, self.g.git_dir(self.place)), [])   # 順番待ちは空になり、--retire が畳める
         self.assertIn("順番待ちの 2 件をタスクごとの部署へ回す", buf.getvalue())
         # always の部署・タスクごとの名前の部署は、素の名前の部署と見ない
-        self.assertIsNone(deliver.stray_duty(company, {"attrs": {"name": "調べ", "lifecycle": gitx.PERSISTENT}}))
-        self.assertIsNone(deliver.stray_duty(company, {"attrs": {"name": f"調べ：{held[0]['id'][-6:]}"}}))
-        self.assertEqual(deliver.stray_duty(company, {"attrs": {"name": "改名", "former-names": '["調べ"]'}}), "調べ")
+        self.assertIsNone(deliver_target.stray_duty(company, {"attrs": {"name": "調べ", "lifecycle": gitx.PERSISTENT}}))
+        self.assertIsNone(deliver_target.stray_duty(company, {"attrs": {"name": f"調べ：{held[0]['id'][-6:]}"}}))
+        self.assertEqual(deliver_target.stray_duty(company, {"attrs": {"name": "改名", "former-names": '["調べ"]'}}), "調べ")
 
     def test_ask_to_a_role_without_a_resident_department_starts_one_through_the_task_path(self):
         seen = {}
@@ -1309,7 +1318,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.prompts(), [])
         (n,) = self.deliver_notices()
-        self.assertEqual(n["to"], wake.address("src", "desk"))
+        self.assertEqual(n["to"], wakenames.address("src", "desk"))
         self.assertIn("結果報告です（タスク番号 ", n["text"])
         self.assertIn("調べ・ブランチ dept/a から）: 【結論】直した。 / 試験は緑。 【決め手】", n["text"])
         self.assertIn("【ブランチ】dept/a", n["text"])   # ブランチは機械が足す
@@ -1377,7 +1386,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(self.g.worktree_attrs(self.src)["delivered"], "x-1")
         self.assertEqual([r["ask"] for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and "status" in r], [ask])
         self.assertEqual(self.main(self.src, "--rest")[0], 0)
-        self.assertEqual((self.g.worktree_attrs(self.place)[wake.REST], self.g.worktree_attrs(self.src).get(wake.REST)), ("s-dept", None))
+        self.assertEqual((self.g.worktree_attrs(self.place)[wakenames.REST], self.g.worktree_attrs(self.src).get(wakenames.REST)), ("s-dept", None))
         # 打った会話の部署の候補が 2 つ在れば決めず、打った場所のまま読む
         twin = str(pathlib.Path(self.root) / "twin")
         self.g.add_worktree(twin, "dept/b", "origin/main")
@@ -1466,35 +1475,35 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(self.main(self.place, "--deliver", summary)[0], 0)
         rc, out = self.main(self.place, "--rest")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.g.worktree_attrs(self.place)[wake.REST], "s-dept")
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.REST], "s-dept")
         self.assertEqual(self.main(self.src, "--rest")[0], 2)   # 部署でも窓口でもない所
 
     def test_rest_marks_a_break_before_delivery_when_a_move_waits_for_one(self):
         # --move がほかのアカウントへ移す印（company.move-to）を付けた会話は、結果報告の前でも区切りを印せる（タスク番号 f39d00）
         self.ask_then_summary(GOOD)
-        provision.mark(self.place, self.src, {"account": "a1", wake.MOVE_TO: "a1"}, self.g)
+        provision.mark(self.place, self.src, {"account": "a1", wakenames.MOVE_TO: "a1"}, self.g)
         self.assertEqual(self.main(self.place, "--rest")[0], 2)   # 今のアカウントを名指した印は移さない
-        provision.mark(self.place, self.src, {wake.MOVE_TO: "a2"}, self.g)
+        provision.mark(self.place, self.src, {wakenames.MOVE_TO: "a2"}, self.g)
         rc, out = self.main(self.place, "--rest")
         self.assertEqual(rc, 0, out)
         self.assertIn("アカウント a2 へ移して起動し直し", out)
-        self.assertIn(os.path.join(self.g.git_dir(self.place), wake.HANDOFF), out)
-        self.assertEqual(self.g.worktree_attrs(self.place)[wake.REST], "s-dept")
+        self.assertIn(os.path.join(self.g.git_dir(self.place), wakenames.HANDOFF), out)
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.REST], "s-dept")
 
     def test_compact_marks_a_break_even_before_delivery_and_the_stop_hook_lets_the_turn_end(self):
         # タスクの途中でも、同じ仕事の前の部分が完了した区切りで compact を印せる（compact するのはターンの終わりの待ち受け）
         self.ask_then_summary(GOOD)
         inbox, place = deliver.inbox_of(self.g.common_dir(self.src)), self.g.git_dir(self.place)
-        wake.compact_note(inbox, place, "s-dept", deferred=1, judged=True)   # 待ち受けが費用の判断で付けた印の控え
+        wakestate.compact_note(inbox, place, "s-dept", deferred=1, judged=True)   # 待ち受けが費用の判断で付けた印の控え
         self.ports.env = {**self.ports.env, "HOME": scratch()}   # 会話の記録は見つからない（決められないので印を書く）
         rc, out = self.main(self.place, "--compact", "次は  直しを書く")
         self.assertEqual(rc, 0, out)
         self.assertIn("決められなかった（会話の記録が見つからない）", out)
         row = deliver.records(inbox)[-1]
         self.assertEqual((row["kind"], row["status"], row["worth"], row["session"]), ("compact", "marked", None, "s-dept"))
-        self.assertFalse(os.path.exists(wake.compact_path(inbox, place)))   # 会話が付けた印として扱わせる
+        self.assertFalse(os.path.exists(wakestate.compact_path(inbox, place)))   # 会話が付けた印として扱わせる
         attrs = self.g.worktree_attrs(self.place)
-        self.assertEqual((attrs[wake.COMPACT], attrs[wake.COMPACT_FOCUS]), ("s-dept", "次は 直しを書く"))
+        self.assertEqual((attrs[wakenames.COMPACT], attrs[wakenames.COMPACT_FOCUS]), ("s-dept", "次は 直しを書く"))
         self.assertIn("/compact 次は 直しを書く", out)
         self.assertEqual(self.main(self.src, "--compact")[0], 2)   # 部署でも窓口でもない所
         # 印したターンの終わりは、結果報告していなくても差し戻さない
@@ -1504,7 +1513,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(out.getvalue(), "")
         for other in (None, "s-other", "1"):   # 印が無いか、ほかの会話の物なら差し戻す
             out = io.StringIO()
-            stops.stop_hook(io.StringIO(payload), out, lambda cwd: {**attrs, wake.COMPACT: other}, scratch(), lambda: None)
+            stops.stop_hook(io.StringIO(payload), out, lambda cwd: {**attrs, wakenames.COMPACT: other}, scratch(), lambda: None)
             self.assertEqual(json.loads(out.getvalue())["decision"], "block")
 
     def test_compact_does_not_mark_when_it_does_not_pay_yet(self):
@@ -1522,7 +1531,7 @@ class Flow(FlowWorld, unittest.TestCase):
             rc, out = self.main(self.place, "--compact", "次")
         self.assertEqual((rc, seen), (0, ["/h/s-dept.jsonl"]))
         self.assertIn("まだ安い", out)   # 判断の訳が届く
-        self.assertNotIn(wake.COMPACT, self.g.worktree_attrs(self.place))
+        self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
         row = deliver.records(inbox)[-1]
         self.assertEqual({k: row.get(k) for k in ("kind", "status", "worth", "context", "spent", "compact_cost", "reason")},
                          {"kind": "compact", "status": "declined", "worth": False, "context": 5000, "spent": 0.01,
@@ -1530,10 +1539,10 @@ class Flow(FlowWorld, unittest.TestCase):
         with mock.patch.object(wake_compact, "mark_judge", lambda *a: {"worth": True, "why": "w"}):
             rc, out = self.main(self.place, "--compact", "次")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.g.worktree_attrs(self.place)[wake.COMPACT], "s-dept")
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.COMPACT], "s-dept")
         self.assertEqual(deliver.records(inbox)[-1]["status"], "marked")
         # 判断が落ちても（会社の形が壊れているなど）、決められないときと同じく印を書く
-        provision.mark(self.place, self.src, {wake.COMPACT: None}, self.g)
+        provision.mark(self.place, self.src, {wakenames.COMPACT: None}, self.g)
 
         def broken(*a):
             raise ValueError("company.toml が壊れている")
@@ -1541,7 +1550,7 @@ class Flow(FlowWorld, unittest.TestCase):
             rc, out = self.main(self.place, "--compact")
         self.assertEqual(rc, 0)
         self.assertIn("company.toml が壊れている", out)   # 落ちた訳が届く
-        self.assertEqual(self.g.worktree_attrs(self.place)[wake.COMPACT], "s-dept")
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.COMPACT], "s-dept")
         self.assertEqual(deliver.records(inbox)[-1]["status"], "marked")
 
     def test_deliver_with_a_wrong_front_matter_sends_nothing_and_ends_with_the_redo_line(self):
@@ -1549,7 +1558,7 @@ class Flow(FlowWorld, unittest.TestCase):
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 2, out)
         self.assertIn("送らなかった: 要約の頭書き（機械が読むフィールド）か見出しの形が違う", out)
-        self.assertEqual(out.rstrip().splitlines()[-1], deliver.REDO)
+        self.assertEqual(out.rstrip().splitlines()[-1], deliver_front.REDO)
         self.assertEqual(self.prompts(), [])
 
     def test_deliver_with_missing_items_sends_nothing_and_names_them(self):
@@ -1558,7 +1567,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 2, out)
         for missing in ("決め手", "未解決の質問", "open = []"):   # 足りない項目の名前と、頭書きに書く鍵
             self.assertIn(missing, out)
-        self.assertEqual(out.rstrip().splitlines()[-1], deliver.REDO)   # 直しと打ち直しを分けさせる（初見の読み手のゲートが止めない形。タスク番号 8cac6e）
+        self.assertEqual(out.rstrip().splitlines()[-1], deliver_front.REDO)   # 直しと打ち直しを分けさせる（初見の読み手のゲートが止めない形。タスク番号 8cac6e）
         self.assertEqual(self.prompts(), [])
         self.assertEqual(self.deliver_notices(), [])
         attrs = self.g.worktree_attrs(self.place)
@@ -1613,7 +1622,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("--move 調べ --model opus", out)
         self.assertEqual(deliver.records(self.inbox), before)
-        self.assertEqual(wake.queued(self.inbox, self.g.git_dir(self.place)), [])
+        self.assertEqual(wakequeue.queued(self.inbox, self.g.git_dir(self.place)), [])
 
     def test_a_department_that_failed_to_launch_keeps_the_reason_from_before_the_summary(self):
         # launch_failed の訳は要約の行より前の行に在る。要約の行だけを残すと、状態の語しか残らない
@@ -1689,7 +1698,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("送らなかった: 結果報告の検査が通らなかった（終了の値 1）", out)
         self.assertIn("  reference/ に無い URL: https://example.com/spec", out)
-        self.assertEqual(out.rstrip().splitlines()[-1], deliver.REDO)
+        self.assertEqual(out.rstrip().splitlines()[-1], deliver_front.REDO)
         self.assertEqual(self.prompts(), [])
         self.assertNotIn("delivered", self.g.worktree_attrs(self.place))
         payload = json.loads(got.read_text(encoding="utf-8"))
@@ -1715,13 +1724,13 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("見直し（頭書きの [review] が無い", out)
         self.assertIn("[review]", out)   # 書き方の例
-        self.assertEqual(out.rstrip().splitlines()[-1], deliver.REDO)
+        self.assertEqual(out.rstrip().splitlines()[-1], deliver_front.REDO)
         self.assertEqual(self.deliver_notices(), [])
         # 本文の見出しで書いた物は送らない（頭書きに移させる）
         pathlib.Path(summary).write_text(GOOD + "\n## 見直し\ninspector が見た\n", encoding="utf-8")
         rc, out = self.main(self.place, "--deliver", summary)
         self.assertEqual(rc, 2, out)
-        self.assertIn(deliver.REVIEW_IN_BODY, out)
+        self.assertIn(deliver_front.REVIEW_IN_BODY, out)
         self.assertEqual(self.deliver_notices(), [])
         pathlib.Path(summary).write_text(GOOD.replace("open = []", 'open = []\n[review]\nby = "none"'), encoding="utf-8")
         rc, out = self.main(self.place, "--deliver", summary)
@@ -1760,7 +1769,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("roles[0]（担当）", out)   # どの役の項目か
         self.assertIn("deliver_chek", out)       # 読まない鍵の名前
-        self.assertEqual(out.rstrip().splitlines()[-1], deliver.REDO)
+        self.assertEqual(out.rstrip().splitlines()[-1], deliver_front.REDO)
         self.assertEqual(self.prompts(), [])
         self.assertEqual(self.deliver_notices(), [])
         self.assertNotIn("delivered", self.g.worktree_attrs(self.place))
@@ -1958,7 +1967,7 @@ class Flow(FlowWorld, unittest.TestCase):
         notice, record = deliver.records(self.inbox)[-2:]   # 打ち直しの分
         self.assertEqual((record["status"], record["kind"]), (delivers.POSTED, "deliver"))
         self.assertTrue(pathlib.Path(record["file"]).is_file())
-        self.assertEqual((notice["kind"], notice["to"], notice["file"]), ("deliver", wake.address("src", "desk"), record["file"]))
+        self.assertEqual((notice["kind"], notice["to"], notice["file"]), ("deliver", wakenames.address("src", "desk"), record["file"]))
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], self.g.worktree_attrs(self.place)["ask"])
         self.assertEqual(len(self.prompts()), before)   # 窓には打たない
 
@@ -1971,7 +1980,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(self.prompts(), [])
         self.assertIn("待ち受けが張られない", out)
         (n,) = self.deliver_notices()
-        self.assertEqual(n["to"], wake.address("src", "desk"))
+        self.assertEqual(n["to"], wakenames.address("src", "desk"))
         self.assertEqual(deliver.records(self.inbox)[-1]["status"], delivers.POSTED)
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], self.g.worktree_attrs(self.place)["ask"])
 
@@ -1996,7 +2005,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(self.prompts(), [])
         self.assertIn("依頼元は会話でなく名前だけ", out)
         (n,) = self.deliver_notices()
-        self.assertEqual(n["to"], wake.address("src", "工場の版の見張り"))
+        self.assertEqual(n["to"], wakenames.address("src", "工場の版の見張り"))
         self.assertEqual(deliver.records(self.inbox)[-1]["status"], delivers.POSTED)
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], self.g.worktree_attrs(self.place)["ask"])
 

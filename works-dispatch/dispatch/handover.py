@@ -6,7 +6,7 @@
 
 移す物と、移さずに残す物:
 - 宛先: 前の名前（と前の部署の former-names）を後継の company.former-names に足す。会社の名前だけの宛先と会社の形の desk も、
-  後継の company.inherited の desk（本社の窓口を継いだ）か前の名前で後継へ届く（deliver.find_target）。前の場所の company.* は全部消す。
+  後継の company.inherited の desk（本社の窓口を継いだ）か前の名前で後継へ届く（deliver_target.find_target）。前の場所の company.* は全部消す。
 - 未読の知らせ: 前の部署の待ち受けが読んだ所からログの終わりまでの、前の宛先宛ての知らせを、後継の宛先宛てに写し直す。後継の待ち受けは、
   前の宛先宛ての知らせを、移した時のログの終わり（since）より後の物だけ拾う（wake.watch の since）。重ねず、取りこぼさない。
 - 順番待ち: 前の部署の順番待ちの件を、後継の役の ask_check を通してから後継の順番待ちへ移す（通らない件が 1 つでも在れば移さずに止める）。
@@ -34,6 +34,10 @@ import delivers
 import roster
 import reorg
 import windows
+import wakemark
+import wakenames
+import wakequeue
+import wakestate
 from nodes import deliver, handover as ho, provision, tree, wake
 
 
@@ -187,8 +191,8 @@ class _Handover:
         """前の宛先と後継の宛先を決め、属性の読めない所と移せない訳（_blockers）が無いかを見る。"""
         ports, row, prev, attrs, company = self.ports, self.row, self.prev, self.attrs, self.company
         self.prev_attrs = prev_attrs = prev["attrs"]
-        self.names = wake.addresses(company, prev_attrs, gitx.former_names(prev_attrs)) if not row else row["from"].get("names") or []
-        self.me = wake.address(company, attrs["name"])
+        self.names = wakenames.addresses(company, prev_attrs, gitx.former_names(prev_attrs)) if not row else row["from"].get("names") or []
+        self.me = wakenames.address(company, attrs["name"])
         try:
             self.parked_prev = deliver.parked_of(prev_attrs, strict=True)
             deliver.parked_of(attrs, strict=True)
@@ -206,13 +210,13 @@ class _Handover:
         """後継の役で順番待ちを通し、読んだ所と写す未読の知らせを読み、移す物の行（plan）を作る。"""
         a, ports, old, prev, attrs, inbox = self.a, self.ports, self.old, self.prev, self.attrs, self.inbox
         self.the_role, self.notes = the_role, notes = orders.shape_role(self.source, self.settings, attrs["role"], ports.git)
-        self.queue = queue = wake.queued(inbox, prev["place"]) if prev.get("place") else []
+        self.queue = queue = wakequeue.queued(inbox, prev["place"]) if prev.get("place") else []
         bad = delivers.gate_queued(queue, the_role, self.company, self.source, attrs["name"], ports)
         if bad:
             print("\n".join(notes + ["止めた: 前の部署の順番待ちに、後継の役が受けないタスクが在る（移さない）"] + [f"  {x}" for x in bad]
                             + ["- その件を前の部署か依頼元が中止するか、後継の役の ask_check が受ける形にしてから打ち直す"]))
             return 2
-        self.pos = pos = wake.read_pos(inbox, prev["place"]) if prev.get("place") else None
+        self.pos = pos = wakestate.read_pos(inbox, prev["place"]) if prev.get("place") else None
         self.end = end = _line_end(self.log, pos)
         copies = _unread(self.log, end if pos is None else pos, end, self.names)
         try:
@@ -238,8 +242,8 @@ class _Handover:
         """後継と前の部署の錠を取り、錠の中で読み直してから、始めの行を書いて手順（_apply）を回し、done の行を書く。"""
         inbox, prev, place = self.inbox, self.prev, self.place
         with contextlib.ExitStack() as stack:
-            for p in sorted({place, prev["place"]} - {None}, key=wake.key):
-                stack.enter_context(wake.ask_lock(inbox, p))
+            for p in sorted({place, prev["place"]} - {None}, key=wakenames.key):
+                stack.enter_context(wakemark.ask_lock(inbox, p))
             why = self._recheck()
             if why:
                 print("\n".join(why))
@@ -276,8 +280,8 @@ class _Handover:
         if not self.row and not why:
             # 錠を取る前に読んだ所と順番待ちが、錠の中でも同じか（その間に前の待ち受けが読み進めるか、タスクが積まれたら、
             # 写す知らせと ask_check を通した順番待ちが替わる）
-            if (wake.read_pos(inbox, prev["place"]) if prev.get("place") else None) != self.pos \
-                    or [q["id"] for q in wake.queued(inbox, prev["place"]) if prev.get("place")] != [q["id"] for q in self.queue]:
+            if (wakestate.read_pos(inbox, prev["place"]) if prev.get("place") else None) != self.pos \
+                    or [q["id"] for q in wakequeue.queued(inbox, prev["place"]) if prev.get("place")] != [q["id"] for q in self.queue]:
                 why = ["止めた: 移す物を読んだ後に、前の部署の待ち受けがログを読み進めたか、順番待ちにタスクが積まれた。前の待ち受けを止めて"
                        "から打ち直す（--dry-run で移す物を読み直す）"]
         return why
@@ -310,10 +314,10 @@ class _Handover:
 def _blockers(inbox, prev, place, prev_attrs):
     """移せない訳の並び（空なら移せる）。prev_attrs は前の場所の今の属性（続きで、もう消してあれば空）。"""
     out = []
-    if prev.get("place") and wake.watching(inbox, prev["place"]):
+    if prev.get("place") and wakemark.watching(inbox, prev["place"]):
         out.append(f"止めた: 前の部署（{prev['path']}）の待ち受けが動いている。前の会話を止める（/exit）か、その会話のターンの途中にしてから打つ"
                    "（待ち受けが知らせを読み進めると、移す未読の知らせが決まらない）")
-    if place and wake.watching(inbox, place):
+    if place and wakemark.watching(inbox, place):
         out.append("止めた: この部署の待ち受けが動いている。この部署の会話のターンの中で打つ（ターンの外の別の処理から打つと、待ち受けが"
                    "読み進めて、前の宛先宛ての知らせを取りこぼす）")
     held = wake.pending(prev_attrs)
@@ -333,7 +337,7 @@ def _apply(ports, source, inbox, log, hid, row, old, prev, attrs, here, place, m
     # 2. 未読の知らせを写し直す（後継の待ち受けは動いていないので、写した行は後継が次に読む）
     records = deliver.records(inbox)
     out += _copy_unread(inbox, log, hid, row, me, place, names, records)
-    # 4. 前の場所の属性を全部消す（本社なら窓口を解く）。この後は、前の場所を宛てた --ask が錠の中で読み直して止まる（orders.moved_away）
+    # 4. 前の場所の属性を全部消す（本社なら窓口を解く）。この後は、前の場所を宛てた --ask が錠の中で読み直して止まる（askqueue.moved_away）
     left = ports.attrs(prev["path"]) if prev.get("path") else {}
     if left:
         provision.mark(prev["path"], source, {**{k: None for k in left}, gitx.OWN_ID: None}, ports.git)
@@ -344,7 +348,7 @@ def _apply(ports, source, inbox, log, hid, row, old, prev, attrs, here, place, m
 def _gate_left_queue(ports, source, inbox, hid, row, prev, attrs, company, the_role):
     """手順 0。後継の役が受けない順番待ちが積まれていれば、止める行の並び。無ければ None。"""
     # 0. 引き継ぎを始めた後に前の部署の順番待ちに積まれた件は、ここで後継の役の ask_check を通す（通らなければ何も替えずに止める）
-    left_queue = wake.queued(inbox, prev["place"]) if prev.get("place") else []
+    left_queue = wakequeue.queued(inbox, prev["place"]) if prev.get("place") else []
     bad = delivers.gate_queued([q for q in left_queue if q["id"] not in set(row.get("queue") or [])], the_role, company, source,
                              attrs["name"], ports)
     if bad:
@@ -387,7 +391,7 @@ def _copy_unread(inbox, log, hid, row, me, place, names, records):
     for r in copies:
         deliver.log(inbox, ho.copied(r, me, hid))
     # 3. 後継に読んだ所が無ければ、移した時のログの終わりを書く（初めての待ち受けがログの終わりから読み始めて、写した行を取りこぼさない）
-    wake.start_pos(inbox, place, end)
+    wakestate.start_pos(inbox, place, end)
     return [f"- 未読の知らせ {len(copies)} 件を {me} 宛てに写し直した"]
 
 
@@ -398,10 +402,10 @@ def _move_queue(ports, inbox, hid, prev, place, me, the_role, records):
     #    途中で落ちても 2 度渡らず、中止などが片方にだけ効くこともない）。ログの知らせの行は移す前に書き、引き継ぎの id で 2 度書かない
     fresh = orders.FRESH if (the_role or {}).get("context") == orders.NEW else None
     logged = {r.get("id") for r in records if r.get("kind") == wake.QUEUED and r.get(ho.KIND) == hid}
-    for q in wake.queued(inbox, prev["place"]) if prev.get("place") else []:
+    for q in wakequeue.queued(inbox, prev["place"]) if prev.get("place") else []:
         item = {k: v for k, v in q.items() if k != "path"}
         if item["id"] not in logged:
             deliver.log(inbox, {**wake.notice(me, item["id"], wake.QUEUED, item.get("file"), None, ports.now()), ho.KIND: hid})
-        wake.move(q, inbox, place, {**item, "to": me, "marks": {**(item.get("marks") or {}), "fresh": fresh}})
+        wakequeue.move(q, inbox, place, {**item, "to": me, "marks": {**(item.get("marks") or {}), "fresh": fresh}})
         out.append(f"- 順番待ちの {item['id']} を移した")
     return out

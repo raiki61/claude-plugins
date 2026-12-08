@@ -1,0 +1,175 @@
+"""新しい部署を立てて頼む段（`--ask` の宛先の部署が無いとき）。部署の名前とブランチを決め、立てる道（deptstart._task）に渡し、届いたかをログに書く。
+立っている部署への順番待ち（askqueue.py）と、--ask の段の並び（orders.py の `_Asking`）は持たない。
+
+orders.py から分けた（1 モジュール 1 役目。docs/standards/module-boundaries.md の決まり 5。タスク a1e13d）。`NewDept` は `orders._Asking` の
+段の一部で、`_Asking` が継ぐ（`self` の値〔a・ports・cwd・company・role・boss・notes ほか〕は `_Asking` の段が決めた物を読む）。
+"""
+
+import argparse
+import contextlib
+import io
+import os
+import sys
+
+import config
+import gitx
+import queues
+import roster
+from nodes import deliver, provision, role
+from ports import term
+
+
+def asked_name(target, ask_id):
+    """頼まれたときだけ立てる受け持ちへのタスク（deliver_target.find_target が asked を付けた宛先）で立てる部署の名前。受け持ちの名前か、
+    lifetime = "per-ask" ならタスクごとの部署の名前（role.per_ask_name）。"""
+    return role.per_ask_name(target["asked"], ask_id) if target.get("per_ask") else target["asked"]
+
+
+def own_branch(cwd, branch, source, g=gitx):
+    """頼んだ会話の居る場所（cwd）が、同じリポジトリのブランチの作業場（linked worktree）で、そのブランチ（branch）を開いているか。"""
+    common, theirs = g.common_dir(cwd), g.common_dir(source)
+    if not common or not theirs or os.path.realpath(common) != os.path.realpath(theirs):
+        return False
+    return g.is_main_worktree(cwd) is False and g.branch(cwd) == branch
+
+
+def why_not(said):
+    """部署を立てる道（deptstart._task）が画面に書いた物から、立たなかった訳の 1 行（ログの detail）。止めた行が有ればその最後、
+    無ければ箇条（「- 」で始まる行）でない行を「；」でつないだ物（起動に失敗した訳は要約の行より前の行に在る）。何も書いていなければ None。"""
+    lines = [x.strip() for x in said.splitlines() if x.strip()]
+    told = [x for x in lines if not x.startswith("- ")]
+    return next((x for x in reversed(lines) if x.startswith("止めた")), None) or ("；".join(told) or None)
+
+
+
+class NewDept:
+    """`--ask` の宛先の役の部署が無いときの段（`to_new` から）。`orders._Asking` が継ぐ。"""
+
+    def to_new(self):
+        """宛先の役の部署が無い: タスクごとに新しい部署を立て、最初の文でタスクを渡す。"""
+        # 宛先の役の部署が無い: タスクごとに新しい部署を立てる（会社の形の設計 4.10 の 2。ブランチの名前は頼む側が渡す）
+        if self.target.get("asked"):
+            self._name_asked()
+        rc = self._check_new()
+        if rc is not None:
+            return rc
+        if self.a.dry_run:
+            print("\n".join(self.notes + [f"頼む先: {self.company['name']} に部署 {self.a.task}（役 {self.role}、ブランチ {self.a.branch}）を立て、最初の文で頼む"
+                                          + (f"（部署だけの値: {'、'.join(self.own)}）" if self.own else ""),
+                                          f"- 受信箱: {self.inbox}",
+                                          "- 書く属性: " + "、".join(f"company.{k}={v}" for k, v in self.boss.items() if v)]))
+            return 0
+        return self._start_new()
+
+    def _name_asked(self):
+        """頼まれたときだけ立てる受け持ちへのタスク: 部署の名前とブランチを決めて a に入れる。"""
+        # 頼まれたときだけ立てる受け持ち（lifetime が until-idle か per-ask）: 部署の名前は受け持ちの名前、ブランチはタスク番号から作る
+        # （--task・--branch を渡さなくてよい）。部署は畳む部署で立ち（deptstart._task が role.lifetime_at を見る）、結果報告してメインブランチに
+        # 入れたら --done で畳まれる。per-ask の受け持ちは、タスクごとに「<受け持ち>：<タスク番号の終わり 6 字>」の部署を立てる（並べて進む）
+        # 既定のブランチ名は、在るブランチと ref の名前でぶつかれば次の候補にする（ブランチ work の在るリポジトリでは work/ask-… を
+        # 作れない。my_notes のタスク e77306）
+        a, target, ask_id = self.a, self.target, self.ask_id
+        branch = a.branch
+        if not branch:
+            first, names = gitx.ASK_BRANCHES[0].format(ask_id[-6:]), self.ports.git.branch_names(self.company["root"])
+            branch = gitx.ask_branch(ask_id[-6:], names)
+            if branch != first:
+                self.notes.append(f"既定のブランチ名 {first} は在るブランチ {gitx.clash(names, first)} とぶつかるので、{branch} にする")
+        a = self.a = argparse.Namespace(**{**vars(a), "task": asked_name(target, ask_id), "branch": branch})
+        self.notes.append(f"{target["asked"]} は " + ("per-ask の受け持ち（タスクごとに別の部署で受ける）" if target.get("per_ask")
+                                                          else "until-idle の受け持ち（頼まれたときに立て、手が空いたら畳む）")
+                          + f"なので、部署 {a.task}（ブランチ {a.branch}）を立てる")
+
+    def _check_new(self):
+        """新しく立てる部署の名前・ブランチ・dispatch の設定を確かめ、repo を決める。頼んだ会話の居るブランチには立てない。"""
+        a, notes, company = self.a, self.notes, self.company
+        if not (a.task and a.task.strip() and a.branch):
+            print("\n".join(notes + [f"止めた: {company['name']} に役「{self.role}」の always の部署が無いので新しく立てる。"
+                                     "部署の名前を --task <名前>、ブランチを --branch <ブランチ> で渡す"]))
+            return 2
+        if self.cfg is None:
+            print("\n".join(notes + ["止めた: 部署を立てるには、読める dispatch の設定が要る（アカウントと使用率の上限を読む。"
+                                     "ファイルが無ければ既定で動くが、在って読めない物は直す）"]))
+            return 2
+        self.repo = config.repo_at(self.cfg, company["root"], self.ports.origin)
+        if own_branch(self.cwd, a.branch, self.repo.source, self.ports.git):
+            # 部署はブランチの作業場で起動するので、頼んだ会話の居るブランチには立たない。前は立てる道が「会話がもう開いている」で
+            # 何もせず、ログに訳の無い failed を残し、会話は道を持ち主に問い直した（3d3ccc）
+            print("\n".join(notes + [f"止めた: ブランチ {a.branch} は、このタスクを打った会話の居る作業場 {self.cwd} が開いている。部署は"
+                                     "ブランチの作業場で起動するので、同じブランチには立てない。この会話がそのブランチの作業場に居るので、"
+                                     "部署を立てずにこの会話で進める（別の仕事なら別の --branch で頼む）"]))
+            return 2
+        return None
+
+    def _start_new(self):
+        """タスクを取り（taskclaim）、本文を受信箱に置いて部署を立て（task）、届いたかをログに書く。終了の値を返す。"""
+        # 同じタスクに会話を 2 本立てない（taskclaim。my_notes のタスク f0e56a）: 立てる前に、立てる部署（clone とブランチ）がタスクを取る。
+        # 頼み直し（--take --ask）のタスクはログに在るので、ほかの部署が生きた lease を持てば止める。新しい番号はまだログに無いので、
+        # 立てた後に取る
+        import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
+        a, ports, ask_id, company = self.a, self.ports, self.ask_id, self.company
+        dest_common = ports.git.common_dir(company["root"])
+        claim_boxes = [deliver.inbox_of(dest_common) if dest_common else None, self.inbox, self.boss["boss-inbox"]]
+        pre, stamp, claim_why = taskclaim.take(ask_id, self.repo.source, a.branch, claim_boxes, ports.git, ports.env)
+        if pre == taskclaim.HELD:
+            print("\n".join(self.notes + [f"止めた: {claim_why}"]))
+            return 1
+        path = deliver.put(self.inbox, f"{ask_id}-ask.md", self.body)
+        rc, said = self._run_task(path)
+        got, status = self._log_new(path, rc, said)
+        self._settle_claim(status, got, (pre, stamp, claim_why), claim_boxes)
+        if status == "sent":
+            self.sent.update(id=ask_id, to={"company": company["name"], "name": a.task, "role": self.role})
+        print("\n".join(self.notes + [f"タスク {ask_id} → {company['name']}/{a.task}（新しく立てた部署）  {status}", f"- 本文: {path}"]))
+        return rc if status == "sent" else (rc or 1)
+
+    def _run_task(self, path):
+        """部署を立てる道（task）を、画面に書いた物を拾いながら走らせる。(終了の値, 拾った物の StringIO)。"""
+        ns = argparse.Namespace(**{**vars(self.a), "brief": path, "role": self.role})
+        said = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(said):
+                rc = self.task(self.cfg, self.repo, ns, self.ports, extra_attrs=self.boss, tail=deliver.tail(self.required, roster.RUN),
+                               refreshed=True)
+        finally:
+            sys.stdout.write(said.getvalue())   # 立てる道が誤りで抜けても、そこまでに書いた物を捨てない
+        return rc, said
+
+    def _log_new(self, path, rc, said):
+        """立てた部署の場所（got）を引き、届いたか（sent か failed）を決めてタスクの行と goal_link をログに書く。(got, 届いたかの語)。"""
+        a, ports, ask_id = self.a, self.ports, self.ask_id
+        try:
+            got = next((p for p in ports.places(self.repo) if p.get("branch") == a.branch), None)
+        except term.Error as e:
+            got = None
+            self.notes.append(f"立てた後に部署の場所を読めない（{e}）")
+        attrs = ports.attrs(got["path"]) if got else {}
+        # 届いたかは、部署にこのタスクの属性が在り、会話の id（company.session）が書かれたか、立てる道が会話を起動して窓につないだ（rc 0）かで見る。
+        # 前は会話の id だけを見たので、会話の id を書く git が設定の鍵の取り合いで断られると、タスクが部署の会話に届いて作業が始まっていても
+        # failed と書き、--forward と未解決の質問の担当者の検査がこの番号を使えなかった（my_notes のタスク 8fc454。55ff19）。
+        # 会話の id が無いまま届いたときは、書けなかった訳を detail に残す
+        status = "sent" if attrs.get("ask") == ask_id and (attrs.get("session") or rc == 0) else "failed"
+        queues.log_ask(self.inbox, self.boss["boss-inbox"], {"id": ask_id, "kind": "ask", "at": ports.now(), "status": status,
+                            "detail": None if status == "sent" and attrs.get("session") else (why_not(said.getvalue()) or f"rc={rc}"),
+                            **self.links, "from": self.origin,
+                            "to": {"company": self.company["name"], "name": a.task, "role": self.role, "branch": a.branch,
+                                   "path": got and got["path"], "pane": None}, "file": path, "title": self.title})
+        queues.log_goal_link(self.goal, ask_id, self.name, ports)
+        return got, status
+
+    def _settle_claim(self, status, got, claim, claim_boxes):
+        """タスクの取り（claim。taskclaim.take の (結末, 印, 訳)）の後始末: 届けば取り（まだなら今取る）を部署の属性に書き、届かなければ放す。"""
+        import taskclaim   # Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
+        ports = self.ports
+        pre, stamp, claim_why = claim
+        if status == "sent" and pre != taskclaim.TAKEN:
+            pre, stamp, claim_why = taskclaim.take(self.ask_id, self.repo.source, self.a.branch, claim_boxes, ports.git, ports.env)
+            if pre == taskclaim.HELD:   # 番号を知る者がほかに無いので起きないはず。起きたら訳を出す（立てた部署は止めない）
+                self.notes.append(f"注記: {claim_why}")
+        if status == "sent" and pre == taskclaim.TAKEN and got:
+            try:
+                provision.mark(got["path"], self.repo.source, {taskclaim.ATTR: stamp}, ports.git)
+            except (gitx.GitError, OSError) as e:
+                self.notes.append(f"タスクの取り（claim）を部署の属性に書けなかった（{e}）。期限〔{taskclaim.TTL // 60} 分〕を延ばせない")
+        elif pre == taskclaim.TAKEN:
+            self.notes += [f"注記: {x}" for x in [taskclaim.release(stamp, claim_boxes, ports.git, ports.env)] if x]

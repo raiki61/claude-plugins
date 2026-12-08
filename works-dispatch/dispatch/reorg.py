@@ -29,7 +29,8 @@ from ports import chat, term
 import rolelaunch
 import roleload
 import roster
-from nodes import deliver, launch, provision, role, sync, tree, wake
+import wakenames
+from nodes import deliver, launch, provision, role, sync, tree
 
 DESK_ROLE = "窓口"   # 会社の形に desk_role も本社の役も無いときの、本社の会話の役（持ち主 2026-10-16）
 
@@ -84,7 +85,7 @@ def _seat_changes(attrs, shape, cfg, source, ports, the_role, name, account, ses
     if account:
         changes.update({"account": account, "session": session, "pid": str(pid) if pid else None})
         if session != attrs.get("session"):
-            changes.update({wake.LAUNCHING: None, **({} if attrs.get(wake.LAUNCHING) else {wake.LAUNCHED: None})})
+            changes.update({wakenames.LAUNCHING: None, **({} if attrs.get(wakenames.LAUNCHING) else {wakenames.LAUNCHED: None})})
     common = ports.git.common_dir(source)
     former = _renamed(attrs, name, _asked_as(ports, common, talk_name) if common and talk_name != name else ())
     if former:

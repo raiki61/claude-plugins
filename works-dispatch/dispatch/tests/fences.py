@@ -132,13 +132,13 @@ def d2_no_sh(root):
 
 # D3: ノードが流れを知らないよう、ノードから読んではいけない物。ほかのノードと、流れを持つ側（入口・入口から分けた流れ・フック）
 UPWARD = {"dispatch", "orders", "delivers", "compacts", "roster", "landing", "landgate", "landplace", "landbatch",
-          "landafter", "landtidy", "calls", "move", "reorg", "retire", "starts", "installed",
+          "landafter", "landtidy", "calls", "move", "movelaunch", "movehold", "moverestart", "reorg", "retire", "starts", "installed",
           "queuerun", "convos", "queues", "endings", "says", "nudges", "catchups", "catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "shapes", "inits",
-          "cleans", "wake_vacant", "wake_handoff", "wake_check", "wake_warm"}
+          "cleans", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "askboss", "asknew", "askqueue", "queuecmds"}
 # D3 を破っていると分かっていて、まだ直していない読み（ノード, 読む物）。増やさない。直したら消す（消し忘れはチェックが誤りにする）
-# - refresh・tree・sync が読むのは、役の名前と並べ方（role）・属性の名前（wake.REST）・起動方法のフィールド
-#   （start.parse）で、どれも流れではなく共有の読み取り。ノードの外の共有の置き場に出すまで外す
-D3_KNOWN = {("nodes/refresh.py", "role"), ("nodes/refresh.py", "wake"),
+# - refresh・tree・sync が読むのは、役の名前と並べ方（role）・起動方法のフィールド（start.parse）で、どれも流れではなく
+#   共有の読み取り。ノードの外の共有の置き場に出すまで外す（属性の名前は wakenames に出したので、wake の読みは無くなった）
+D3_KNOWN = {("nodes/refresh.py", "role"),
             ("nodes/tree.py", "role"), ("nodes/tree.py", "start"), ("nodes/sync.py", "role")}
 
 
