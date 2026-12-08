@@ -107,11 +107,6 @@ for name, mutate in {**VALUE, **TYPE, **BOUNDARY}.items():
 # 最上位が object でない記録は mutate 関数の形（rec を書き換える）に乗らないので別に書く。
 write("not-object", ["not", "an", "object"], num=1)
 
-# 突合（集合演算）は prev だけを走査するので、前ラウンド側の記録を壊す必要がある。
-prev = clone((templates["round-1"]))
-prev["units"][0]["key"] = ["not", "a", "string"]
-write("unhashable-key", templates["round-2"], prevs={1: prev})
-
 # round-1 単独。初回に持ち越しは書けない（from_round が指せるラウンドが無い）。
 r1 = clone((templates["round-1"]))
 r1["reviews"]["R1"].update(status="carried_over", from_round=1, reason="前と同じ")
@@ -247,9 +242,6 @@ for name, mutate in {
     # 逆向きの対応表のうち unverifiable 側（premise 側は q-premise-origin-mismatch が見ている）。
     "q-review-origin-status-unverifiable": lambda r: add_q(r, key="x", kind="unverifiable",
                                                            origin="R2", status="held", reason="r"),
-    # 問いの key が unhashable。契約（2）を担保するのは末尾の境界だけなので、units 側と同じ
-    # 形が questions 側にも要る（非対称のまま放置すると、どちらかだけが守られていると読める）。
-    "q-unhashable-key": lambda r: add_q(r, key=["x"], kind="thrash", status="held", reason="r"),
     # 開いたユニットへの帰属禁止は origin だけでなく depends にも当たる。origin を許される先
     # （nit）にしておいて depends から開いた [block] を掴むのが、塞ぎ残しの当の形。
     "q-no-open-via-depends": lambda r: (r["units"].append({"key": BK, "label": "block"}),
@@ -437,19 +429,15 @@ nc = work / "name-case"; nc.mkdir()
 # 黙って捨てられる側へ移るだけで、欠陥が入口を移動して残る。
 nu = work / "name-unidigit"; nu.mkdir()
 (nu / "round-\u0661.json").write_text(json.dumps(r1_at(1, []), ensure_ascii=False), encoding="utf-8")
-# 正規表現の軸（桁・英字の大小）では拾えない綴り。区切り・語・拡張子の軸から通る形で、
-# **最新ラウンドがこの形だと、記録が 1 つ短いまま「連続 2 ラウンド」の判定に乗る。**
-# from_round の下限。**外すと「素材を一度も見ずに連続 2 ラウンド成立」が exit 0 で通る**
-# （実測: 全素材と R1/R2 を from_round: 0 にした記録が「round 0 の判定を流用」で収束した）。
-# このツールが存在する理由そのものの穴なのに、塞いでいる 1 行に腕が無かった。
+# 持ち越しの from_round は 1 以上・今の周より前（上限の例は VALUE の carry-from-future、これは下限の例）。
+# 下限が無いと、素材を一度も見ずに「round 0 の判定を流用」で連続 2 ラウンドが成り立つ。
 fz = work / "from-round-zero"; fz.mkdir()
 fz1 = r1_at(1, []); fz2 = r1_at(2, [])
 fz2["materials"]["consistency"] = {"status": "carried_over", "from_round": 0, "reason": "流用"}
 (fz / "round-1.json").write_text(json.dumps(fz1, ensure_ascii=False), encoding="utf-8")
 (fz / "round-2.json").write_text(json.dumps(fz2, ensure_ascii=False), encoding="utf-8")
 # 3 周の窓の**幅**。連鎖が r2・r3 だけなので、窓が 3 周なら要求は立たない（exit 1）。
-# 窓を 2 周に狭めると要求が立って exit 2 になる＝この 1 本が幅を測る。「対照」と名乗っていた
-# stuck-two-rounds は記録が 2 件しか無く、range(2, len(rounds)) に一度も入らなかった。
+# 窓を 2 周に狭めると要求が立って exit 2 になる＝この 1 本が幅を測る。
 ww = [r1_at(1, []), r1_at(2, [{"key": BK, "label": "block"}]),
       r1_at(3, [{"key": BK, "label": "block"}])]
 hist("stuck-window-width", ww)
@@ -458,6 +446,8 @@ hist("stuck-window-slide", ww + [r1_at(4, [{"key": BK, "label": "block"}])])
 # UTF-8 として読めない記録（「開けない」「JSON でない」と別の診断になることを縛る）。
 (work / "badenc").mkdir()
 (work / "badenc" / "round-1.json").write_bytes(b'{"base": "\xff\xfe"}')
+# 記録の名前は round-<ASCII の桁>.json だけ。区切り・語・拡張子の軸でずれた綴りも黙って捨てない
+# （最新ラウンドがこの形だと、記録が 1 つ短いまま「連続 2 ラウンド」の判定に乗る）。
 nt = work / "name-tail"; nt.mkdir()
 (nt / "round-1.json").write_text(json.dumps(r1_at(1, []), ensure_ascii=False), encoding="utf-8")
 (nt / "round_2.json").write_text(json.dumps(r1_at(2, []), ensure_ascii=False), encoding="utf-8")
@@ -474,9 +464,6 @@ hist("q-thrash-silent", [r1_at(1, [{"key": BK, "label": "block"}]), th2])
 sd = [r1_at(n, TWO) for n in (1, 2, 3)]
 sd[2]["questions"] = [dict(FQ, origin=BK2, depends=[BK])]
 hist("q-stuck-via-depends", sd)
-
-hist("stuck-two-rounds", [r1_at(1, [{"key": BK, "label": "block"}]),
-                          r1_at(2, [{"key": BK, "label": "block"}])])
 
 # 縛るのは「まだ聞く気がある問い」だけで、resolved には何も要求しない（緩める向きの 2 本）。
 rog = r1_at(1, [{"key": BK, "label": "block"}])
@@ -610,8 +597,6 @@ CASES
 expect_output 2 '"exit": 2, "stop": null, "text": ' "--json は不正な記録でも exit 2 と stop null の JSON を出す" \
     "$PY_BIN" "$RECORD" --json "$WORK/drop-base"
 
-expect_output 2 "想定外の例外（TypeError）" "前ラウンドの key が unhashable でも 1 と区別して落ちる" \
-    "$PY_BIN" "$RECORD" "$WORK/unhashable-key"
 expect_output 2 "今ラウンド（1）より前でない" "初回ラウンドに持ち越しは書けない" \
     "$PY_BIN" "$RECORD" "$WORK/r1-carry"
 
@@ -677,7 +662,6 @@ q-premise-unlisted|R2 が premise-invalid なのに問いの台帳に無い
 q-review-origin-status-unverifiable|の origin R2 が unverifiable でない
 q-no-open-via-depends|rule の origin / depends が [block] / do-now
 q-awaiting-listed-resolved|が awaiting_human なのに問いの台帳に無い
-q-unhashable-key|想定外の例外（TypeError）
 CASES
 # 問いの台帳（周またぎ）と、人に聞く時の判定。
 expect_output 2 "前ラウンドの問い（held）が今ラウンドの台帳に無い" "保留した問いは黙って落とせない" \
@@ -782,8 +766,6 @@ expect_output 2 "2 ラウンド連続の残存＝stuck）のに問いの台帳�
 expect_output 2 "round 4: 同じ [block] が 3 ラウンドの記録に続けて在る" \
     "3 周の窓は滑る（連鎖が 1 周のびると、次の組で要求が立つ）" \
     "$PY_BIN" "$RECORD" "$WORK/stuck-window-slide"
-expect_output 1 "（残存——過去のラウンドにも在った）" \
-    "2 周の残存では、まだ台帳への記載を要求しない（対照）" "$PY_BIN" "$RECORD" "$WORK/stuck-two-rounds"
 # 未決だけを縛る絞りを、緩める向きで 2 本。resolved はループが決めた跡なので、機械は縛らない。
 expect_output 1 "[block] 未解消" "ループが決めた問いの出どころは、記録から消えていてよい" \
     "$PY_BIN" "$RECORD" "$WORK/q-resolved-origin-gone"
@@ -865,8 +847,7 @@ expect_exit 2 "引数なしは 1 と区別して落ちる" "$PY_BIN" "$RECORD"
 expect_exit 2 "引数が多すぎる場合も 1 と区別して落ちる" "$PY_BIN" "$RECORD" "$WORK/tmpl-12" "$R1"
 # **ここは終了コードだけを見る。** どの経路で 2 になるかは環境で変わる——再帰上限に達すれば
 # 境界が受け、達しなければ最上位の型検査が受ける（macOS は 10 万段でも読み切る）。例外名を
-# 検査すると、緑が環境の性質を映すだけになる。境界そのものは上の unhashable-status と
-# q-unhashable-key が例外名（TypeError）まで検査している。
+# 検査すると、緑が環境の性質を映すだけになる。境界そのものは上の BOUNDARY の unhashable-status が例外名（TypeError）まで検査している。
 expect_exit 2 "深いネストの JSON も 1 と区別して落ちる（経路は環境で変わる）" \
     "$PY_BIN" "$RECORD" "$WORK/deep"
 

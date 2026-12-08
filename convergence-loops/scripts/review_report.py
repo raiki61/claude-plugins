@@ -7,7 +7,8 @@
 """
 from record_common import BLOCKERS_SHOWN, print_list
 from review_rules import (
-    ASKING, DECIDED_STATUS, MATERIALS, QUESTION_STATUS, REVIEW_STATUS, REVIEW_TO_HUMAN, REVIEWS, STATUS, is_open, targets,
+    ASKING, DECIDED_STATUS, MATERIALS, QUESTION_STATUS, QUESTION_STATUS_LABEL, REVIEW_STATUS, REVIEW_TO_HUMAN, REVIEWS, STATUS, is_open,
+    targets,
 )
 
 # 「聞く時」の分岐を外のツールが読めるように定数で持つ。**文言を直すときはここを直す**
@@ -417,8 +418,7 @@ def print_context(rounds, where):
         print("問いの台帳（人に聞く候補。載せた周には聞かない——次の周の judge が再審する。"
               "目的の内側でないかは R1 が監査）:")
         for q in rec["questions"]:
-            tag = {"held": "未決", "escalate": "人へ", "decided": "ループが決めた（欠陥は残存）",
-                   "resolved": "ループが決めた"}[q["status"]]
+            tag = QUESTION_STATUS_LABEL[q["status"]]
             tail = q["reason"] if q["status"] in ASKING else q["resolution"]
             print(bullet(f"[{tag}] {q['kind']}: {q['key']} — {tail}"))
 

@@ -33,8 +33,8 @@ import sys
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import (  # noqa: E402
-    DECIDERS, THICKNESS, check_convergence, check_gate, check_lists, check_sampling, check_thickness, fail, is_str_list,
-    not_applicable, publish_main, require_bool, require_dict, require_int, require_key, require_labels, require_list, require_record,
+    DECIDERS, THICKNESS, Gate, _rows, check_convergence, check_gates, check_lists, check_sampling, check_thickness, fail,
+    gate_blockers, is_str_list, not_applicable, publish_main, require_bool, require_dict, require_int, require_key, require_labels, require_list, require_record,
     require_str, require_str_list, run, utf8_output,
 )
 
@@ -61,6 +61,13 @@ CONFIDENCES = ("certain", "likely", "hypothesis")
 WEIGHTS = ("mechanical_small", "behavior_medium", "library", "architecture")
 ESCALATION_WEIGHTS = ("library", "architecture")  # 増し掛け（独立 3 票）の対象
 OUTCOMES = ("saturated", "stopped")
+# ゲートと、必須になる段（厚みの三段の表が正本: cartographer の突合と cold-reader は標準以上、rederiver の突合は重厚だけ）。
+# 検査は record_common.check_gates が行の属性で分ける（名前で分岐しない）
+GATES = _rows("ゲート", Gate, {
+    "cartographer_comparison": ("standard", False, (), "これ無しで「掘り尽くした」を名乗るな"),
+    "cold_reader": ("standard", True, (), "初見の読み手なしで報告を出すな"),
+    "rederiver_comparison": ("heavy", False, (), "重厚段は独立再導出の突合までを含む段"),
+})
 FEASIBILITY = ("high", "medium", "low")
 # **値は ASCII のキーで持ち、比べる。** 日本語の語は人に見せる表示で、キーから引く（docs/standards/machine-readable-values.md の
 # 決まり 3）。以前は値そのものが日本語の語（推奨・軽量など）で、文言を直すと記録と検証器の比較が黙って割れた
@@ -201,24 +208,6 @@ def _check_triage(rec, path, adoptable):
         fail(f"{path}: 採用候補が {adoptable} 件あるのに消化の三分類が全部空")
 
 
-def _check_gates(rec, path):
-    """ゲート 3 つ: 厚みの段ごとに省略を受けるかと、走ったゲートの形（validate の一部）"""
-    gates = require_dict(rec["gates"], f"{path}: 'gates'")
-    for g in ("cartographer_comparison", "cold_reader", "rederiver_comparison"):
-        if g not in gates:
-            fail(f"{path}: gates に '{g}' が無い")
-        v = gates[g]
-        if not_applicable(v):
-            # 省略が許される段は「厚みの三段」の表が正本: cartographer の突合と
-            # cold-reader は標準以上で必須、rederiver の突合は重厚のみ必須。
-            if g in ("cartographer_comparison", "cold_reader") and rec["thickness"] != "light":
-                fail(f"{path}: {rec['thickness']} 段でゲート '{g}' を省略している")
-            if g == "rederiver_comparison" and rec["thickness"] == "heavy":
-                fail(f"{path}: 重厚段で rederiver の突合を省略している")
-            continue
-        check_gate(g, v, path)
-
-
 def _check_mod_check(rec, path):
     """変更禁止の機械確認の状態と、clean でないときの注記（validate の一部）"""
     # 変更禁止の機械確認は必須フィールド——確認せずに「変更していない」と書かせない。
@@ -264,8 +253,9 @@ def validate(rec, path):
         ("out_of_scope", ("finding",)),
     ))
     check_sampling(rec["sampling"], path, "sampled_keys", keys, "ノード")
-    _check_gates(rec, path)
-    check_convergence(require_dict(rec["convergence"], f"{path}: 'convergence'"), path, OUTCOMES)
+    conv = require_dict(rec["convergence"], f"{path}: 'convergence'")
+    check_convergence(conv, path, OUTCOMES)
+    check_gates(rec, path, GATES, conv["outcome"])   # 止まった記録でだけ飛ばし（not_run）を受けるので、結末を先に見る
     _check_mod_check(rec, path)
     _check_process(rec, path, escalation_targets)
     _check_rescan(rec, path)
@@ -288,20 +278,10 @@ def blockers(rec):
     elif smp["overturned"] > 0:
         out.append(f"抜き取りで判定が {smp['overturned']} 件覆っている——飽和ではない")
 
-    cart = rec["gates"]["cartographer_comparison"]
-    if not_applicable(cart):
+    # 飽和の三条件の「欠けていない」は cartographer の突合が測る（p4-saturation.md）ので、省略できる軽量段でも飽和は名乗れない
+    if not_applicable(rec["gates"]["cartographer_comparison"]):
         out.append("cartographer の突合なしで飽和を名乗っている——これ無しで「掘り尽くした」を名乗るな")
-    elif cart["verdict"] != "pass":
-        out.append(f"cartographer の突合が pass していないのに飽和を名乗っている（{cart['verdict']}）")
-
-    red = rec["gates"]["rederiver_comparison"]
-    if rec["thickness"] == "heavy" and not not_applicable(red) and red["verdict"] != "pass":
-        out.append(f"rederiver の突合が pass していないのに飽和を名乗っている（{red['verdict']}）")
-
-    cr = rec["gates"]["cold_reader"]
-    if not not_applicable(cr) and cr["rounds"][-1]["verdict"] != "pass":
-        out.append("cold-reader が pass していないのに飽和を名乗っている")
-    return out
+    return out + gate_blockers(rec, GATES, "飽和")
 
 
 def main():

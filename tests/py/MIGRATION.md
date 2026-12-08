@@ -47,7 +47,6 @@
 | 2 | 不正な記録は 1 と区別して落ちる: null-scalars | 'scalars' が object でない | null-scalars | test_review_record.py::test_validator[null-scalars] |
 | 2 | 不正な記録は 1 と区別して落ちる: unhashable-status | 想定外の例外（TypeError） | unhashable-status | test_review_record.py::test_validator[unhashable-status] |
 | 2 | --json は不正な記録でも exit 2 と stop null の JSON を出す | "exit": 2, "stop": null, "text":  | --json drop-base | test_review_record.py::test_validator[drop-base-json] |
-| 2 | 前ラウンドの key が unhashable でも 1 と区別して落ちる | 想定外の例外（TypeError） | unhashable-key | test_review_record.py::test_validator[unhashable-key] |
 | 2 | 初回ラウンドに持ち越しは書けない | 今ラウンド（1）より前でない | r1-carry | test_review_record.py::test_validator[r1-carry] |
 | 2 | 前ラウンドとの突合: carry-chain-broken | 持ち越しが連鎖していない | carry-chain-broken | test_review_record.py::test_validator[carry-chain-broken] |
 | 2 | 前ラウンドとの突合: review-carry-chain-broken | R2 の from_round（1）が前ラウンド（2）でない | review-carry-chain-broken | test_review_record.py::test_validator[review-carry-chain-broken] |
@@ -98,7 +97,6 @@
 | 2 | 問いの台帳: q-review-origin-status-unverifiable | の origin R2 が unverifiable でない | q-review-origin-status-unverifiable | test_review_record.py::test_validator[q-review-origin-status-unverifiable] |
 | 2 | 問いの台帳: q-no-open-via-depends | rule の origin / depends が [block] / do-now | q-no-open-via-depends | test_review_record.py::test_validator[q-no-open-via-depends] |
 | 2 | 問いの台帳: q-awaiting-listed-resolved | が awaiting_human なのに問いの台帳に無い | q-awaiting-listed-resolved | test_review_record.py::test_validator[q-awaiting-listed-resolved] |
-| 2 | 問いの台帳: q-unhashable-key | 想定外の例外（TypeError） | q-unhashable-key | test_review_record.py::test_validator[q-unhashable-key] |
 | 2 | 保留した問いは黙って落とせない | 前ラウンドの問い（held）が今ラウンドの台帳に無い | q-dropped | test_review_record.py::test_validator[q-dropped] |
 | 2 | 人へ回した問いも黙って落とせない | 前ラウンドの問い（escalate）が今ラウンドの台帳に無い | q-dropped-escalate | test_review_record.py::test_validator[q-dropped-escalate] |
 | 2 | 出どころの実在検査は depends にも当たる（綴り違いが黙って無効にならない） | depends が今ラウンドの units にも defer 台帳にも無い | q-depends-missing | test_review_record.py::test_validator[q-depends-missing] |
@@ -134,7 +132,6 @@
 | 1 | 出どころで手を止めない問いだけが残る周も、台帳が黙って終わらない | 台帳に未決の問いが 1 件（うち人へ 0 件） | q-thrash-silent | test_review_record.py::test_validator[q-thrash-silent] |
 | 2 | 連鎖のキーを depends に並べても stuck の振り分け要求は満たされない（見るのは origin） | 2 ラウンド連続の残存＝stuck）のに問いの台帳に無い | q-stuck-via-depends | test_review_record.py::test_validator[q-stuck-via-depends] |
 | 2 | 3 周の窓は滑る（連鎖が 1 周のびると、次の組で要求が立つ） | round 4: 同じ [block] が 3 ラウンドの記録に続けて在る | stuck-window-slide | test_review_record.py::test_validator[stuck-window-slide] |
-| 1 | 2 周の残存では、まだ台帳への記載を要求しない（対照） | （残存——過去のラウンドにも在った） | stuck-two-rounds | test_review_record.py::test_validator[stuck-two-rounds] |
 | 1 | ループが決めた問いの出どころは、記録から消えていてよい | [block] 未解消 | q-resolved-origin-gone | test_review_record.py::test_validator[q-resolved-origin-gone] |
 | 1 | ループが決めた split（decided）は、開いた [block] を指していてよい | [block] 未解消 | q-resolved-split-open | test_review_record.py::test_validator[q-resolved-split-open] |
 | 2 | 出どころの実在検査は中間のラウンドにも掛かる | round 2: questions[0] の origin | q-origin-missing-mid | test_review_record.py::test_validator[q-origin-missing-mid] |

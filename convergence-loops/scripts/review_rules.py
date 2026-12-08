@@ -10,7 +10,7 @@
 """
 import collections
 
-from record_common import _rows, _tables
+from record_common import _rows, _tables, require_labels
 
 
 # 明示返答を要求する素材。ここが正本で、手順書は列挙を持たない。
@@ -192,6 +192,9 @@ QUESTION_STATUS_NOTE = {
     "resolved": "ループが決め、出どころも閉じた——次の周の台帳から落としてよい",
     "escalate": "再審の結果、人でないと決められない（好み・方針・可逆性の低い合意・目的の書き換え）",
 }
+# 状態を人に見せる短い語（検証器が出す問いの台帳の行の印）。鍵は QUESTION_STATUS と同じで、足し忘れはインポート時に落ちる
+QUESTION_STATUS_LABEL = {"held": "未決", "escalate": "人へ", "decided": "ループが決めた（欠陥は残存）", "resolved": "ループが決めた"}
+require_labels("QUESTION_STATUS_LABEL", QUESTION_STATUS_LABEL, QUESTION_STATUS)
 
 # 決着した状態＝ `resolution`（何をどう決めたか）を要求する状態。**2 語を手で並べない**
 # ——状態を足した周に、その 1 値だけ「決着した問い」の一覧から静かに漏れる。
@@ -278,7 +281,7 @@ def settled_state_errors(q, units):
     k = QUESTION_KINDS.get(q.get("kind"))
     status = q.get("status")
     by_key = {u.get("key"): u for u in units}
-    if not k or k.domain != "unit" or status not in ("decided", "resolved") or q.get("origin") not in by_key:
+    if not k or k.domain != "unit" or status not in DECIDED_STATUS or q.get("origin") not in by_key:
         return []
     still_open = is_open(by_key[q["origin"]])
     if status == "resolved" and still_open:
