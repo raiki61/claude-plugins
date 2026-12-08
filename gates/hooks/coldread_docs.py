@@ -76,7 +76,7 @@ def _left_old(entries, now):
         if e.name.endswith(".pending") or e.name.endswith(DOC_READING):
             try:
                 mtime = e.stat().st_mtime
-            except OSError:
+            except OSError:  # noqa: S112
                 continue   # 見ている間に消えた(ほかの口が読み終えた): 残った物に数えない
             if now - mtime > DOC_LEFT_AGE:
                 old.append((mtime, e.path))
@@ -90,7 +90,7 @@ def _forget_left(new):
             try:
                 with open(p, encoding="utf-8") as f:
                     _forget(_claim_parts(f.read().splitlines())[1])
-            except OSError:
+            except OSError:  # noqa: S112
                 continue   # 消えたか読めない: 忘れる中身が分からない(覚えは残る)
 
 
@@ -226,7 +226,7 @@ def _read_all(claim, picked, timeout):
                 try:
                     with open(claim, "a", encoding="utf-8") as f:
                         f.write("%s%s\n" % (DOC_DONE_MARK, futures[fut][2]))
-                except OSError:
+                except OSError:  # noqa: S110
                     pass   # 印が無ければ、切られたときに読み直すだけ
     return futures
 

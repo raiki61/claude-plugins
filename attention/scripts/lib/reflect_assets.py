@@ -23,7 +23,7 @@ def insights(dirs, session_ids):
                 continue
             try:
                 f = json.loads(p.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+            except (OSError, ValueError):  # noqa: S112 読めない・壊れた JSON のファイルは飛ばす
                 continue
             if isinstance(f, dict):
                 facets.append({k: f.get(k) for k in ("session_id", "brief_summary", "outcome", "friction_counts",

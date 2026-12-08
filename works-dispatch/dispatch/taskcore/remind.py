@@ -19,7 +19,7 @@ def parse_on(text):
     for f in FORMATS:
         try:
             return time.mktime(time.strptime(text.strip(), f))
-        except ValueError:
+        except ValueError:  # noqa: S112
             continue   # 次の形で読む。どの形でも読めなければ None を返し、呼ぶ側（--remind）が止める
     return None
 

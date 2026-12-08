@@ -143,7 +143,7 @@ def refresh(env=None, force=False, run=None):
         elif cur is None:   # 上書きが無いときは、時刻を進める物が無いので失敗の印を残す（statusline.sh は印より新しいルールを待つ）
             try:
                 write_file(failed, str(e) + "\n")
-            except OSError:   # 印が書けないだけなら、作れない訳は呼び元に返す（前と同じく 30 秒ごとに起動し直すだけ）
+            except OSError:   # noqa: S110 印が書けないだけなら、作れない訳は呼び元に返す（前と同じく 30 秒ごとに起動し直すだけ）
                 pass
         return False, str(e)
     failed.unlink(missing_ok=True)   # 残すと、後で上書きを消したときに statusline.sh が作り直さない
@@ -155,7 +155,7 @@ def refresh(env=None, force=False, run=None):
     # 動いている herdr に読み直させる。動いていなければ、次に起動したときに読む
     try:
         run(["herdr", "server", "reload-agent-manifests"], capture_output=True)
-    except OSError:   # herdr が PATH に無い。上書きは書けたので、herdr を起動したときに読まれる
+    except OSError:   # noqa: S110 herdr が PATH に無い。上書きは書けたので、herdr を起動したときに読まれる
         pass
     return True, f"{over} を作り直した" + (f"（前の物は {saved}）" if saved else "")
 

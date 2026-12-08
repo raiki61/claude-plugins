@@ -34,7 +34,7 @@ def _branch_cached(key, compute, valid):
         if valid(got):
             return got, True
         _lost("ブランチの読みの覚えの形が違う(出し直す)", where)
-    except FileNotFoundError:
+    except FileNotFoundError:  # noqa: S110
         pass   # 覚えた結果が無い: 出す(下の compute)
     except (OSError, ValueError) as exc:
         _lost("ブランチの読みの覚えを読めない(出し直す)", exc)

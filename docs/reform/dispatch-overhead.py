@@ -103,7 +103,7 @@ def read_jsonl(path):
         for line in f:
             try:
                 yield json.loads(line)
-            except ValueError:
+            except ValueError:  # noqa: S112 書きかけ・壊れた行は飛ばす
                 continue
 
 

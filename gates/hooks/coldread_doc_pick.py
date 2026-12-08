@@ -48,7 +48,7 @@ def _job_tmp(p, jobs_roots):
     for jobs in jobs_roots:
         try:
             rel = os.path.relpath(p, jobs)
-        except ValueError:   # Windows で別のドライブ
+        except ValueError:   # noqa: S112 Windows で別のドライブ
             continue
         parts = rel.split(os.sep)
         if parts[0] != os.pardir and len(parts) >= 3 and parts[1] == "tmp":
@@ -70,7 +70,7 @@ def _scratch(path):
         for r in roots:
             try:
                 under = under or os.path.commonpath([p, r]) == r
-            except ValueError:   # Windows で別のドライブ
+            except ValueError:   # noqa: S110 Windows で別のドライブ
                 pass
     if not under:
         return False
@@ -132,7 +132,7 @@ def _generated(paths):
             r = subprocess.run(["git", "-C", d, "check-attr", "-z", "--stdin", GENERATED_ATTR, SKIP_ATTR],
                                input=b"".join(os.path.basename(p).encode("utf-8") + b"\0" for p in ps),
                                capture_output=True, timeout=GIT_TIMEOUT, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"))
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError):  # noqa: S112
             continue   # 印を引けない: 生成物と見ずに読む側に倒す(読まずに通す側には倒さない)
         if r.returncode != 0:
             continue

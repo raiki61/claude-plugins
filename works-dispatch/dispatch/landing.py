@@ -135,7 +135,7 @@ def _land_ready(ports, source, path, branch, dry_run):
         return 1
     try:
         provision.hide_claude_dir(source, ports.git)   # 前の版で立てた部署にも、ローカルだけの無視の決まり（__pycache__/ など）を足す
-    except (gitx.GitError, OSError):
+    except (gitx.GitError, OSError):  # noqa: S110
         pass   # 足せなくても、下の確かめがそのまま見る
     if not ports.is_clean(path):
         print("止めた: 部署の場所に未コミットの変更か git に足していないファイルが有る")

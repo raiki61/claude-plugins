@@ -77,14 +77,14 @@ expect_output 0 "TERMS_HTML_OK" "語の検査（scripts/terms.py）が、画面�
     "$PY_BIN" -c 'import importlib.util, sys
 s = importlib.util.spec_from_file_location("t", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
 print("TERMS_HTML_OK" if "attention/templates/catchup.html" in m.targets() else "見ない: attention/templates/catchup.html")' "$ROOT/scripts/terms.py"
-# **機械が読む値の標準の決まり 3（日本語の定数で比べる所）と決まり 4（訳の注記の無い pass・continue だけの except）の数が、ファイルごとに
-# 基準どおりであること。** 数え方は docs/standards/machine-readable-values.md の「守らせ方」で、見る口は tests/value-rules.py の 1 本
+# **機械が読む値の標準の決まり 3（日本語の定数で比べる所）の数が、ファイルごとに基準どおりであること。** 決まり 4（訳を書かずに
+# 例外を握りつぶす except）は ruff の S110・S112 に任せた（scripts/code-dirt.py が 1 件でも赤にする）。数え方は docs/standards/machine-readable-values.md の「守らせ方」で、見る口は tests/value-rules.py の 1 本
 # （基準は tests/value-rules-baseline.json。増えたら赤、減ったら --update で基準を書き直させる。terms.py と同じ形）
-expect_output 0 "VALUE_RULES_OK" "決まり 3・4 の数が、ファイルごとに基準（tests/value-rules-baseline.json）と同じ" \
+expect_output 0 "VALUE_RULES_OK" "決まり 3 の数が、ファイルごとに基準（tests/value-rules-baseline.json）と同じ" \
     "$PY_BIN" "$ROOT/tests/value-rules.py"
 # 数え方の腕: 数える形（比べる式の左右・右のタプルの中・startswith と endswith・re の関数の 1 つ目・連なりの比べる式で 1 度）と、
-# 数えない形（f-string・re の 2 つ目の引数・is の比べ・注記の付いた except・2 文の except）を、書いた通りに数えるか
-expect_output 0 "VALUE_RULES_ARMS_OK" "決まり 3・4 の数え方が、標準の「守らせ方」の数える形と数えない形の通り" \
+# 数えない形（f-string・re の 2 つ目の引数・is の比べ）を、書いた通りに数えるか
+expect_output 0 "VALUE_RULES_ARMS_OK" "決まり 3 の数え方が、標準の「守らせ方」の数える形と数えない形の通り" \
     "$PY_BIN" - "$ROOT" <<'PYVR'
 import importlib.util, pathlib, sys
 for _s in (sys.stdout, sys.stderr):
@@ -126,7 +126,7 @@ x == "日" == x
 """
 got = vr.hits(src)
 # 26〜28 行は re の別名・from import の名前・pattern= の名前つき、29 行は拡張 B の漢字、30 行は連なりの真ん中の定数（1 度だけ）
-want = ([3, 4, 4, 5, 7, 8, 9, 22, 22, 26, 27, 28, 29, 30], [11])
+want = [3, 4, 4, 5, 7, 8, 9, 22, 22, 26, 27, 28, 29, 30]
 assert got == want, f"数え方が標準と違う: {got}（期待 {want}）"
 try:
     vr.hits("def (:\n")

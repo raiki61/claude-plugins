@@ -46,7 +46,7 @@ def touch_mark(inbox, place):
     """待ち受けが生きている合図に、印の更新の時刻を進める。"""
     try:
         os.utime(mark_path(inbox, place))
-    except OSError:
+    except OSError:  # noqa: S110
         pass   # 印が消えたか触れない（消えていれば次の周の read_mark が見て抜ける）
 
 
@@ -94,7 +94,7 @@ def alive(mark, now=None, posix=os.name != "nt", starts=None):
             return False
         try:
             os.kill(owner, 0)
-        except PermissionError:
+        except PermissionError:  # noqa: S110
             pass   # 処理は在り、別の利用者の物（生きている）
         except OSError:
             return False
@@ -127,7 +127,7 @@ def release(inbox, place, token):
         if got and got.get("token") == token:
             try:
                 os.unlink(mark_path(inbox, place))
-            except OSError:
+            except OSError:  # noqa: S110
                 pass   # 残った印は、会話が終われば送る側が待ち受けを探すとき（listening）の _drop_dead が消し、会話が生きていれば次の待ち受けが書き直す（claim）
 
 
@@ -150,7 +150,7 @@ def _living(inbox, now, posix, starts=None):
             mtime = os.stat(path).st_mtime
             with open(path, encoding="utf-8") as f:
                 got = json.load(f)
-        except FileNotFoundError:
+        except FileNotFoundError:  # noqa: S112
             continue   # 並べた後に消えた（印は差し替えで書く _replace なので、書きかけは無い）
         except (OSError, ValueError) as e:
             filex.warn(f"注記: 待ち受けの印 {path} が読めない（{e}）。居ない待ち受けとした。直すか、要らなければ消す")
@@ -171,7 +171,7 @@ def _drop_dead(path, token):
                 again = json.load(f)
             if isinstance(again, dict) and again.get("token") == token:
                 os.unlink(path)   # 閉じてから消す（Windows は開いたファイルを消せない）
-    except (OSError, ValueError):
+    except (OSError, ValueError):  # noqa: S110
         pass   # 先に消えたか消せない。死んだ会話の印は alive が死んだとし続けるので、次の掃除でまた消す
 
 

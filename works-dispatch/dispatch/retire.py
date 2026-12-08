@@ -106,7 +106,7 @@ class _Retire:
         """残した訳を属性 company.retire-kept とログに書いて出す。code。"""
         try:
             provision.mark(self.path, self.company["root"], {wakenames.RETIRE_KEPT: why}, self.ports.git)
-        except (gitx.GitError, OSError):
+        except (gitx.GitError, OSError):  # noqa: S110
             pass   # 属性に書けなくても、ログと出力には残す
         deliver.log(self.inbox, {"kind": "retired", "at": self.ports.now(), "name": self.attrs.get("name"), "path": self.path,
                                  "status": "kept", "detail": why})

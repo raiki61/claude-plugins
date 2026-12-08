@@ -52,8 +52,6 @@ PY_BIN=$(command -v python3 || command -v python || true)
 "$PY_BIN" tests/removed-tests.py
 "$PY_BIN" scripts/terms.py
 "$PY_BIN" tests/value-rules.py
-# 外の action を commit の SHA で固定しているか（足した訳は scripts/action-pins.py の頭。tests/run.sh の ACTION_PINS_OK も同じ口）
-"$PY_BIN" scripts/action-pins.py
 # 文書とコメントが名指す大文字の名が、コードに実在するか（決まりと、外の名に出典の URL で印を付ける書き方は scripts/doc-symbols.py の頭。
 # tests/run.sh の DOC_SYMBOLS_OK も同じ口）。約 1 秒。2026-12-06 の 1 日に、外の名を書いた文書が main に入るたびに CI を 3 回赤にした
 # （run 47620822955・run 47638430237 と GET の名指し。タスク 1a899f）ので、main に入る前に書いた部署が気づけるよう足した
@@ -92,6 +90,16 @@ if [ "$al_rc" = 3 ]; then
     echo "light-check: actionlint を見送った（上の訳。main に入った後の CI が回す）"
 elif [ "$al_rc" != 0 ]; then
     echo "light-check: actionlint が指摘を出した（上の行を直す）"
+    exit 1
+fi
+# GitHub Actions の設定の検査 zizmor（外の action の SHA 固定・checkout の資格情報の残りなど。CI と同じ版。訳と版の選び方は scripts/zizmor.sh の頭）。
+# 用意できない機械では見送る
+zz_rc=0
+bash scripts/zizmor.sh || zz_rc=$?
+if [ "$zz_rc" = 3 ]; then
+    echo "light-check: zizmor を見送った（上の訳。main に入った後の CI が回す）"
+elif [ "$zz_rc" != 0 ]; then
+    echo "light-check: zizmor が指摘を出した（上の行を直す）"
     exit 1
 fi
 # モジュールの依存の向きの検査 Tach（CI と同じ版。足した訳と版の選び方は scripts/tach.sh の頭。docs/standards/module-boundaries.md の決まり 2〜4）。

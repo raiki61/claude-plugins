@@ -57,16 +57,12 @@ fi
 # 見送りも計画の件数に入れる——回した分岐でだけ数えていたとき、ツールの無い環境で件数の照合が合わなくなった。合格とは別の印で出し、末尾の一覧に載る
 ran=$((ran + 1))
 
-# **外の action は commit の SHA で固定し、行末の注に元のタグを残す。** 見る口は scripts/action-pins.py の 1 本（軽い検査でも回す）。
-# タグは action の持ち主が後から付け替えられる（足した訳は台本の頭）
-expect_output 0 "ACTION_PINS_OK" "workflow の外の action が commit の SHA で固定され、行末の注に元のタグが在る" \
-    "$PY_BIN" "$ROOT/scripts/action-pins.py"
 
 # **チェックが CI から消えないことを見る。** ローカルにツールが無い環境では上が回らないので、
 # 「CI が回す設定になっている」ことだけは必ず測る（設定ごと消せば静かに覆いが無くなる形を塞ぐ）
 # YAML の読み手（PyYAML）で読む。ローカルに無ければ見送り、CI の FAIL_ON_SKIP=1 が SKIP_ALLOW に無い名前（pyyaml）として赤にする（上のスキルの説明と同じ）
 if "$PY_BIN" -c 'import yaml' >/dev/null 2>&1; then
-    expect_output 0 "CI_LINT_OK" "CI の設定が shellcheck を回す（ローカルにツールが無い環境でも覆いが消えない）。どの OS にも同じ版の shellcheck を入れ、tests/run.sh の段に FAIL_ON_SKIP=1 と OS ごとの SKIP_ALLOW を渡す。engine が走らせる宣言（.review-checks.json）の段の名前が CI の run を持つ段に在る。works の job が全履歴で取り、works/tests/run.sh を 0..N-1 の組に分けて組の数を段に渡し、FAIL_ON_SKIP=1 で回す。validate の job が版を固定した claude を入れて tests/plugin-validate.py を回す。dep-names の job が依存先を commit の SHA で固定して取り、convergence-loops/scripts/dep-names.py を回す。actionlint・tach・code-dirt の段が、版のファイル（scripts/lint-requirements.txt）から入れて workflow・モジュールの依存の向き・コードの汚れを見る。どの job の頭にも if: と continue-on-error: が無い。起動するのは main と release/** への push と手での起動だけで、同じブランチで待つ run は 1 つまで（走っている run は止めない）" \
+    expect_output 0 "CI_LINT_OK" "CI の設定が shellcheck を回す（ローカルにツールが無い環境でも覆いが消えない）。どの OS にも同じ版の shellcheck を入れ、tests/run.sh の段に FAIL_ON_SKIP=1 と OS ごとの SKIP_ALLOW を渡す。engine が走らせる宣言（.review-checks.json）の段の名前が CI の run を持つ段に在る。works の job が全履歴で取り、works/tests/run.sh を 0..N-1 の組に分けて組の数を段に渡し、FAIL_ON_SKIP=1 で回す。validate の job が版を固定した claude を入れて tests/plugin-validate.py を回す。dep-names の job が依存先を commit の SHA で固定して取り、convergence-loops/scripts/dep-names.py を回す。actionlint・zizmor・tach・code-dirt の段が、版のファイル（scripts/lint-requirements.txt）から入れて workflow の書き方・GitHub Actions の設定・モジュールの依存の向き・コードの汚れを見る。どの job の頭にも if: と continue-on-error: が無い。起動するのは main と release/** への push と手での起動だけで、同じブランチで待つ run は 1 つまで（走っている run は止めない）" \
         "$PY_BIN" - "$ROOT" <<'PYCI'
 import json, pathlib, re, sys
 import yaml
@@ -120,6 +116,11 @@ assert re.fullmatch(PINS + r"tach\nbash scripts/tach\.sh\n?", str(tc.get("run", 
     and "continue-on-error" not in tc, f"{wf}: tach の段が、版を固定して入れて scripts/tach.sh を回す形でない: {tc}"
 # **コードの汚れのラチェット（scripts/code-dirt.py）を回す段が在る。** 段が消えると、汚れの悪化を見るのは uvx か同じ版の ruff の在る機械の
 # 軽い検査だけになる（タスク 75911e）
+# **GitHub Actions の設定の検査（zizmor）を回す段が在る。** 外の action の SHA 固定を見るのはこの段と軽い検査だけ（前の自前の
+# scripts/action-pins.py を置き換えた。タスク f48a3a）
+zz = step("zizmor")
+assert re.fullmatch(PINS + r"zizmor\nbash scripts/zizmor\.sh\n?", str(zz.get("run", ""))) \
+    and "continue-on-error" not in zz, f"{wf}: zizmor の段が、版のファイルから入れて scripts/zizmor.sh を回す形でない: {zz}"
 cd = step("code-dirt")
 assert re.fullmatch(PINS + r"ruff\npython scripts/code-dirt\.py\n?", str(cd.get("run", ""))) \
     and "continue-on-error" not in cd, f"{wf}: code-dirt の段が、版のファイルから ruff を入れて scripts/code-dirt.py を回す形でない: {cd}"

@@ -76,7 +76,7 @@ def _remove(path):
     """消せなければその注記の文（消せたか、もう無ければ None）。"""
     try:
         os.unlink(path)
-    except FileNotFoundError:
+    except FileNotFoundError:  # noqa: S110
         pass   # もう無い（.done を書かない走らせ方の .log だけの跡か、ほかの --tree が先に消した）
     except OSError as e:
         return f"古い裏の処理の出力 {path} を消せない（{e.strerror or e}）。中を見て要らなければ消す"
@@ -190,7 +190,7 @@ def growth(inbox):
     for name in LEDGERS:
         try:
             size = os.path.getsize(os.path.join(inbox, name))
-        except FileNotFoundError:
+        except FileNotFoundError:  # noqa: S112
             continue   # まだ 1 行も書いていないログ
         except OSError as e:
             out.append(f"受信箱の {name} の大きさを読めない（{e.strerror or e}）。上限を超えたかが分からない")
@@ -249,7 +249,7 @@ def note_size(inbox, place, name, chars):
     if chars <= chat.CONTEXT_LIMIT:
         try:
             os.unlink(path)
-        except FileNotFoundError:
+        except FileNotFoundError:  # noqa: S110
             pass   # 前から収まっている（控えは超えたときだけ書く）
         return
     filex.replace(path, json.dumps({"place": place, "name": name, "chars": chars, "at": time.time()}, ensure_ascii=False))
@@ -270,7 +270,7 @@ def oversize(inbox):
         try:
             with open(path, encoding="utf-8") as f:
                 got = json.load(f)
-        except FileNotFoundError:
+        except FileNotFoundError:  # noqa: S112
             continue   # 読む間にフックが消した（収まった）
         except (OSError, ValueError) as e:
             out.append(f"役の本文の字数の控え {path} を読めない（{e}）。中を見て要らなければ消す")
@@ -281,7 +281,7 @@ def oversize(inbox):
         if not os.path.isdir(got.get("place") or ""):
             try:
                 os.unlink(path)   # 部署が畳まれた
-            except FileNotFoundError:
+            except FileNotFoundError:  # noqa: S110
                 pass   # ほかの --tree か --todo が先に消した
             except OSError as e:
                 out.append(f"畳まれた部署の役の本文の字数の控え {path} を消せない（{e.strerror or e}）。中を見て要らなければ消す")

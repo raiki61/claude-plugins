@@ -148,7 +148,7 @@ def _serve_foreground(snap, ports, api, port, url):
     print(f"ダッシュボードを出している: {url}（127.0.0.1 だけで待ち受ける。Ctrl+C で止める）", flush=True)
     try:
         server.serve_forever()
-    except KeyboardInterrupt:
+    except KeyboardInterrupt:  # noqa: S110
         pass   # Ctrl+C は止める合図
     finally:
         stop.set()

@@ -62,7 +62,7 @@ def run(payload, env=os.environ, sync=_sync):
         with open(mark, encoding="utf-8") as f:
             if f.read().strip() == digest:
                 return False, []
-    except OSError:
+    except OSError:  # noqa: S110 印が読めなければ、まだ見ていないとみる
         pass
     lines, rc = sync(config_path, root)
     if rc != 0:

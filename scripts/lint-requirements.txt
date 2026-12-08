@@ -6,3 +6,4 @@ shellcheck-py==0.11.0.1
 actionlint-py==1.7.12.25
 tach==0.35.3
 ruff==0.14.8
+zizmor==1.20.0

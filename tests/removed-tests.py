@@ -53,7 +53,7 @@ def names(path, text):
                     if w is None:
                         break
                     words.append(w)
-            except ValueError:   # 説明までの引用が閉じない行は試験の行でない
+            except ValueError:   # noqa: S112 説明までの引用が閉じない行は試験の行でない
                 continue
             if len(words) > SH_ARG[head[0]]:
                 out.add(words[SH_ARG[head[0]]])

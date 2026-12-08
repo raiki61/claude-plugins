@@ -15,7 +15,7 @@
 - 持ち主との会話は日本語。サブエージェントへの指示は英語でもよいが、持ち主に見せる文は全部日本語。
 - 判断してほしいことは冒頭の 1 か所に集める。途中経過の実況は書かない。
 - 文（指示ファイル・スキル・ツールの出力・結果報告）は IT の定着語で書く（ブランチ・ターン・セクション・ゲート・担当者・ローカルなど）。語の一覧は works-dispatch/dispatch/terms.py の TERMS と works-dispatch/docs/glossary.md。直すときは `python3 works-dispatch/dispatch/terms.py --fix <ファイル>` を打ち、差分を読んで意味の変わった所を手で直す。人の言葉とほかの文書の見出しは「」で囲む（「」・`` ` ``・コードブロックの中は検査が見ない）。経緯 1。
-  - main へ入れるゲートの `python3 scripts/terms.py` と `python3 tests/value-rules.py`（docs/standards/machine-readable-values.md の決まり 3・4）は、ファイルごとの件数が基準（scripts/terms-baseline.json・tests/value-rules-baseline.json）と違えば減っても止まる。直したら各々 `--update` で基準を書き直して一緒に commit する。
+  - main へ入れるゲートの `python3 scripts/terms.py` と `python3 tests/value-rules.py`（docs/standards/machine-readable-values.md の決まり 3）は、ファイルごとの件数が基準（scripts/terms-baseline.json・tests/value-rules-baseline.json）と違えば減っても止まる。直したら各々 `--update` で基準を書き直して一緒に commit する。
   - 部署と窓口の結果報告は、検査（会社の形の `deliver_check`）が定着語でない言い方を見つけると送られない。
 - 英語のまま通じる短い IT の語（tmp・main・CI・PR・push・fast-forward など）と、カタカナにすると長くなる語は英語で書いてよい。許すのは語だけで、文は日本語。和製の語・コンサル英語（アジェンダ・アサイン など）・直訳の横文字は使わない。TERMS の正しい表記もこの線で決める。経緯 2。
 - AI だけが読む文は英語、持ち主が読む文は日本語で書く。経緯 3。

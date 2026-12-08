@@ -253,7 +253,7 @@ def _probe_one(d, a, now, token, fetch):
     stamp.write_text(str(now), encoding="utf-8")
     try:
         failed.unlink()
-    except FileNotFoundError:
+    except FileNotFoundError:  # noqa: S110
         pass   # 前の回も失敗していない（失敗の印が無い）
     return {"result": "ok", "reason": None}
 

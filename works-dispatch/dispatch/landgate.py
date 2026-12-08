@@ -33,7 +33,7 @@ def sweep(place, made):
         target = os.path.join(place, rel)
         try:
             os.remove(target)
-        except OSError:
+        except OSError:  # noqa: S112 消せないファイルは飛ばす（片付けの失敗で止めない）
             continue
         folder = os.path.dirname(target)
         while os.path.realpath(folder) != os.path.realpath(place):

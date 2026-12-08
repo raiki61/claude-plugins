@@ -218,7 +218,7 @@ def _branch_picked(root, mb, docs, where, tip, fixer):
             if text is None:
                 with open(full, encoding="utf-8") as f:
                     text = f.read()
-        except FileNotFoundError:
+        except FileNotFoundError:  # noqa: S112
             continue   # ブランチが書いた後に作業ツリーで消した文書(main へは入らない)
         except (OSError, UnicodeDecodeError) as exc:
             unread.append("%s: %s" % (rel, str(exc)[:80]))   # 数えずに飛ばすと、読めない文書が読んだ文書の数から黙って消える

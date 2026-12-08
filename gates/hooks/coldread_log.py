@@ -24,7 +24,7 @@ def _rotate(path):
         with _locked(path):
             if os.path.getsize(path) > LOG_MAX:
                 os.replace(path, path + ".1")
-    except FileNotFoundError:
+    except FileNotFoundError:  # noqa: S110
         pass   # ほかの口が先に替えたか消した: 替える物が無い
     except OSError as exc:
         _lost("記録を回せない(%s。書き足しは続ける)" % path, exc)
@@ -190,7 +190,7 @@ def _here():
                     common = os.path.realpath(os.path.join(gd, f.read().strip()))
                 if os.path.basename(common) == ".git":
                     out.add(os.path.dirname(common))
-        except (OSError, ValueError):
+        except (OSError, ValueError):  # noqa: S110
             pass   # .git がフォルダ(主の作業ツリー)か、読めない: 主の作業ツリーは足さない
     if os.environ.get("CLAUDE_PROJECT_DIR"):
         out.add(os.path.realpath(os.environ["CLAUDE_PROJECT_DIR"]))
@@ -266,7 +266,7 @@ def _version_once(session):
         return note
     try:
         _drop_oldest(VERSION_TOLD, VERSION_TOLD_KEEP)
-    except OSError:
+    except OSError:  # noqa: S110
         pass   # 古い印を消せなければ次の回にまた消す
     return note
 

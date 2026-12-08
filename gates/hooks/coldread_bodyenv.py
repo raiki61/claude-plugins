@@ -114,7 +114,7 @@ def native_path(p):
                                env=dict(os.environ, LC_ALL="C.UTF-8"))
             if r.returncode == 0:
                 out = r.stdout.decode("utf-8").strip() or None
-        except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        except (OSError, subprocess.SubprocessError, UnicodeDecodeError):  # noqa: S110
             pass   # cygpath が無い・答えない: 元の綴りのまま返す(下の out が None)。読めないパスは後の open で止まる
         if out is None:
             m = _MSYS_DRIVE_RE.match(p)

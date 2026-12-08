@@ -145,7 +145,7 @@ def place(root, g, parent=None):
         # 落ちて残せなければ消さない（鍵は残す。この処理が居なくなれば、次の sweep と --clean が残して消す）
         try:
             settle({"path": path, "head": g.rev(path, "HEAD")}, g, root)
-        except g.GitError:
+        except g.GitError:  # noqa: S110 残せなければ消さない（上の注記）
             pass
 
 

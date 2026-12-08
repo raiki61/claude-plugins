@@ -54,7 +54,7 @@ def windows(base, now):
     for beat in (base / "alive").glob("*.json"):
         try:
             fresh = now - os.path.getmtime(beat) <= BEAT_STALE_SEC
-        except OSError:
+        except OSError:  # noqa: S112
             continue  # 拡張が閉じるときに消した
         if fresh and _proto(beat) >= PROTO:
             alive.append(beat.stem)
@@ -123,7 +123,7 @@ def request_all(paths, home=None, clock=time.time, sleep=time.sleep):
         for f in [base / "requests" / f"{rid}.json", *(base / "acks").glob(f"{rid}.*.json")]:
             try:
                 os.unlink(f)
-            except OSError:
+            except OSError:  # noqa: S110
                 pass  # 消せなくても開いたことは変わらない（attention の描く側が 5 分より古い物を消す）
     return len(alive), answers
 

@@ -105,7 +105,7 @@ class Probe:
         finally:
             try:
                 os.unlink(out)
-            except OSError:
+            except OSError:  # noqa: S110 一時ファイルを消せなくても結果に関わらない
                 pass
 
     def shell_has(self, cmd):

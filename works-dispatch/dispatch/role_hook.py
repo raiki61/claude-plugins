@@ -128,7 +128,7 @@ def _append_line(path, line):
         with open(path, encoding="utf-8") as f:
             if line in f.read().splitlines():
                 return
-    except OSError:
+    except OSError:  # noqa: S110 読めなければ、まだ書いていないとみて下で書く
         pass
     with open(path, "a", encoding="utf-8", newline="\n") as f:   # bash が走らせるので、Windows でも行末に \r を付けない
         f.write(line + "\n")
@@ -280,7 +280,7 @@ def remember(sid, text, env=os.environ):
     try:
         with open(seen_path(sid, env), "w", encoding="utf-8") as f:
             f.write(_digest(text))
-    except OSError:
+    except OSError:  # noqa: S110 控えを書けなくても続ける（次の回にもう一度足すだけ）
         pass
 
 
@@ -303,7 +303,7 @@ def changed(payload, env=os.environ, attrs=None):
         with open(seen_path(sid, env), encoding="utf-8") as f:
             if f.read().strip() == _digest(text):
                 return None
-    except OSError:
+    except OSError:  # noqa: S110 控えが読めなければ、まだ渡していないとみる
         pass
     remember(sid, text, env)
     note_size(text, cwd, attrs)   # 待ち受けが再開させる字（wake_hook）に足す道でも、控えを今の文にそろえる

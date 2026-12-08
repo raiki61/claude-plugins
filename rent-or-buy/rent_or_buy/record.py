@@ -66,13 +66,13 @@ def _rows(p: Path, since: Optional[datetime], until: Optional[datetime]) -> Iter
     for f in (_old(p), p):
         try:
             data = f.read_bytes()
-        except FileNotFoundError:
+        except FileNotFoundError:  # noqa: S112 前の版のファイルが無ければ飛ばす
             continue
         for line in data.splitlines():
             try:
                 # 字の読みは行ごと（書きかけで多バイト字の途中で切れた行も、その行だけ飛ばす。UnicodeDecodeError も ValueError）
                 row = json.loads(line.decode("utf-8"))
-            except ValueError:
+            except ValueError:  # noqa: S112 書きかけの行は飛ばす（上の注記）
                 continue
             ts = row.get("ts") if isinstance(row, dict) else None
             t = _instant(ts) if isinstance(ts, str) else None

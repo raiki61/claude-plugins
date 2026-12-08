@@ -264,7 +264,7 @@ def _member_value(toks, start, close, key):
             try:
                 if json.loads(t) == key:
                     found = m + 2
-            except ValueError:
+            except ValueError:  # noqa: S110
                 pass  # 閉じのない文字列。key でないので次へ
         if t in ("{", "["):
             depth += 1

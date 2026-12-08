@@ -86,7 +86,7 @@ def _company_toml(root, cwd):
                 with open(path, "rb") as f:
                     text = f.read()
                 break
-            except FileNotFoundError:
+            except FileNotFoundError:  # noqa: S112
                 continue   # どちらにも無ければ、既存の宛先と同じくフォルダ名
     return text
 

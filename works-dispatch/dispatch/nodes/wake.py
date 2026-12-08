@@ -143,7 +143,7 @@ def _bad_news(inbox, place, log, bad):
         with open(wakestate.bad_path(inbox, place), encoding="utf-8") as f:
             if f.read().strip() == at:
                 return ""
-    except OSError:
+    except OSError:  # noqa: S110
         pass   # 覚えが無いか読めない: まだ知らせていないとして知らせる（黙る側に倒さない）
     filex.replace(wakestate.bad_path(inbox, place), at)
     return ("works-dispatch の待ち受け: " + filex.bad_text(log, bad)

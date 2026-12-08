@@ -65,7 +65,7 @@ def up_to_date(home=None):
         try:
             if all((pathlib.Path(d) / n).read_bytes() == b for n, b in want.items()):
                 return True
-        except OSError:
+        except OSError:  # noqa: S112
             continue  # 読めない（ファイルが欠けた）入れ物は、元と同じでない物と見る
     return False
 
@@ -78,7 +78,7 @@ def receivers(home=None, now=None, proto=1):
         try:
             if now - os.path.getmtime(p) <= BEAT_STALE_SEC and _proto(p) >= proto:
                 out.append(pathlib.Path(p).stem)
-        except OSError:
+        except OSError:  # noqa: S112
             continue  # 拡張が閉じるときに消した
     return sorted(out)
 
@@ -139,7 +139,7 @@ def _sweep(base, now):
             try:
                 if now - os.path.getmtime(p) > KEEP_SEC:
                     os.unlink(p)
-            except OSError:
+            except OSError:  # noqa: S110
                 pass  # 消せなくても開くのは止めない（次の回に消す）
 
 

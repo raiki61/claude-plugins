@@ -86,7 +86,7 @@ def queued_inputs(payload):
             continue   # 速さのための絞り込み。読むのは type が待ち行列の行の物だけ
         try:
             row = json.loads(line)
-        except ValueError:
+        except ValueError:  # noqa: S112
             continue   # 読み始めの切れた行や書きかけの行は飛ばす
         if not isinstance(row, dict) or row.get("type") != QUEUE_ROW:
             continue
@@ -128,7 +128,7 @@ def last_text(payload, limit=400):
     for line in reversed(tail_lines(payload) or []):
         try:
             row = json.loads(line)
-        except ValueError:
+        except ValueError:  # noqa: S112
             continue   # 読み始めの切れた行や書きかけの行は飛ばす
         content = (row.get("message") or {}).get("content") if isinstance(row, dict) and row.get("type") == "assistant" else None
         texts = [x.get("text") for x in content if isinstance(x, dict) and x.get("type") == "text" and x.get("text")] \
@@ -144,7 +144,7 @@ def last_model(payload):
     for line in reversed(tail_lines(payload) or []):   # 記録を読めなければモデルは分からない（呼んだ側は表に無いモデルの倍率で見る）
         try:
             row = json.loads(line)
-        except ValueError:
+        except ValueError:  # noqa: S112
             continue   # 読み始めの切れた行や書きかけの行は飛ばす
         model = (row.get("message") or {}).get("model") if isinstance(row, dict) and row.get("type") == "assistant" else None
         if isinstance(model, str) and model.startswith("claude-"):
@@ -178,7 +178,7 @@ def turn_replies(path):
             for line in f:
                 try:
                     row = json.loads(line)
-                except ValueError:
+                except ValueError:  # noqa: S112
                     continue   # 書きかけの行は飛ばす
                 if not isinstance(row, dict) or row.get("isSidechain") or not isinstance(row.get("message"), dict):
                     continue
@@ -212,7 +212,7 @@ def last_reply(payload):
     for line in reversed(lines):
         try:
             row = json.loads(line)
-        except ValueError:
+        except ValueError:  # noqa: S112
             continue   # 記録の終わりから読むので、頭の切れた行と書きかけの行は読み飛ばす（答えが読めなければ空を返す）
         if not isinstance(row, dict) or row.get("isSidechain"):
             continue
@@ -266,7 +266,7 @@ def talk_of(session, home=None):
             path = os.path.join(place, session + ".jsonl")
             try:
                 size = os.path.getsize(path)
-            except OSError:   # この会話の記録はこのフォルダに無い
+            except OSError:   # noqa: S112 この会話の記録はこのフォルダに無い
                 continue
             if best is None or size > best[0]:
                 best = (size, path)
@@ -283,7 +283,7 @@ def talk_files(home=None, since=None):
         for place in project_places(home, folder):
             try:
                 entries = [e for e in os.scandir(place) if e.name.endswith(".jsonl") and e.is_file()]
-            except OSError:   # 読む間に消えたフォルダは飛ばす
+            except OSError:   # noqa: S112 読む間に消えたフォルダは飛ばす
                 continue
             for e in entries:
                 st = e.stat()
@@ -381,7 +381,7 @@ def talk_events(path, marks=()):
     for line in raw.splitlines():
         try:
             row = json.loads(line)
-        except ValueError:   # 書きかけの最後の行など、読めない行は飛ばす
+        except ValueError:   # noqa: S112 書きかけの最後の行など、読めない行は飛ばす
             continue
         if not isinstance(row, dict) or row.get("isSidechain"):
             continue

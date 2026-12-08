@@ -84,7 +84,7 @@ def entry_drift(limits_dir):
         try:
             if (d / name).read_text(encoding="utf-8") != src.read_text(encoding="utf-8"):
                 out.append(name)
-        except FileNotFoundError:
+        except FileNotFoundError:  # noqa: S112
             continue   # 写していない（herdr-config を打っていない）か、元の版がこのファイルを持たない
         except OSError as e:
             out.append(f"{name}（読めない: {e.strerror or e}）")
@@ -100,6 +100,6 @@ def sync_entry(limits_dir):
         try:
             if (d / name).read_text(encoding="utf-8") != (text := src.read_text(encoding="utf-8")):
                 filex.replace(str(d / name), text)
-        except OSError:
+        except OSError:  # noqa: S112
             continue   # 写していないか、読めない・書けない。残った違いは entry_drift が言う
     return entry_drift(d)

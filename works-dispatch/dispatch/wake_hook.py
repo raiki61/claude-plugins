@@ -251,7 +251,7 @@ def keep_job(got, attrs_of=placeattrs.read):
     try:
         if got.get("job") and attrs_of(got["cwd"]).get("job") != got["job"]:
             provision.mark(got["cwd"], got["root"], {"job": got["job"]}, gitx)
-    except (gitx.GitError, OSError):
+    except (gitx.GitError, OSError):  # noqa: S110 印を書けなくても続ける（次の回に書き直す）
         pass
 
 
@@ -312,7 +312,7 @@ class WithRole:
             self.done = True
             try:
                 self.woke()
-            except Exception:  # 印を外せなくても、知らせは届ける
+            except Exception:  # noqa: S110 印を外せなくても、知らせは届ける
                 pass
             try:
                 note = self.changed(self.payload)

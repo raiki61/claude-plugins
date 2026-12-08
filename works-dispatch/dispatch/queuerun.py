@@ -59,7 +59,7 @@ def _run(command):
         while True:
             try:
                 return child.wait()
-            except KeyboardInterrupt:   # Ctrl-C は同じプロセスグループのコマンドにも届いている。コマンドが終わるのを待つ
+            except KeyboardInterrupt:   # noqa: S112 Ctrl-C は同じプロセスグループのコマンドにも届いている。コマンドが終わるのを待つ
                 continue
     finally:
         for s, h in old.items():
