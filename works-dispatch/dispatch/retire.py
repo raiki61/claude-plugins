@@ -314,8 +314,8 @@ def on_origin(row, g, merged=()):
         return None, f"ブランチがメインブランチに入っておらず、origin のブランチを読めない（{e}）"
     if there:
         return there, None
-    return None, (f"ブランチがメインブランチに入っておらず、origin のどのブランチにもローカルの先頭 {(row['pr_head'] or '-')[:9]} が無い"
-                  + f"。入れずに畳むなら、git push origin {branch} でローカルの先頭を origin に残してから打ち直す")
+    return None, (f"ブランチがメインブランチに入っておらず、origin のどのブランチにもローカルのブランチの先頭 {(row['pr_head'] or '-')[:9]} が無い"
+                  + f"。入れずに畳むなら、git push origin {branch} でローカルのブランチの先頭を origin に残してから打ち直す")
 
 
 def _main_of(path, g):

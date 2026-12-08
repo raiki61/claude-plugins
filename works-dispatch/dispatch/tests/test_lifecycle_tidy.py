@@ -222,7 +222,7 @@ class LifecycleTidy(LifecycleWorld, unittest.TestCase):
                                             (100.0, {"at": 200.0}, False, "送った記録に一覧の回の印 via: listing が無い"),
                                             (300.0, None, False, "記録より後に起動された会話"),
                                             (None, None, False, "会話の起動の時刻が分からない"),
-                                            (100.0, None, True, "同じローカルに会話が 2 つ開いている")):
+                                            (100.0, None, True, "同じ作業場に会話が 2 つ開いている")):
             with self.subTest(started=started, record=record, extra=extra):
                 self.setUp()
                 path, ports, _ = self.off_turn(started=started or 100.0, record=record)
