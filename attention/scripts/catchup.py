@@ -355,13 +355,7 @@ def report_item(a, owner, name, num, local, focus, pre_lines, keep):
     my_email = "" if a.me else catchup_fetch.local_email()
     node = catchup_fetch.fetch(owner, name, num)
     is_pr = node["__typename"] == "PullRequest"
-    # 切り替えるのは render より前——地図の「同じ階層の既存」は手元の HEAD から数えるので、切り替えた後のブランチで描く。
-    # this で呼んだときは今のブランチが対象なので何もしない
-    # ブランチ名で切り替えた（または切り替えられなかった）行は見出しに足す。PR のブランチへの switch は重ねない
-    branch_lines, on_branch = list(pre_lines), None
-    if a.switch and not pre_lines:
-        branch_lines, on_branch = (["ブランチ: this では切り替えない（今のブランチのまま）"], None) if local \
-            else catchup_switch.switch_branch(owner, name, num, node)
+    branch_lines, on_branch = _switch_first(a, local, pre_lines, owner, name, num, node)
     ev, refs, unlinked = catchup_events.collect_events(node, me, my_email)
     anchor, anchor_kind = catchup_events.find_anchor(ev, node, me)
     with_map, with_threads, with_ci = pick_tails(
@@ -384,12 +378,8 @@ def report_item(a, owner, name, num, local, focus, pre_lines, keep):
         tails.append(catchup_threads.render_ci(node, owner, name, full=a.full, failures=ci))
     if with_map:
         tails.append(catchup_map.render_map(node, owner, name))
-    local_text = ""
+    local_text = _local_text(local, on_branch, num, pr_head, is_pr)
     if local or on_branch:
-        local_text = catchup_local.render_local(
-            num if local == "branch" else None,
-            "this で呼んだので出す" if local else "--switch でこの件のブランチに居るので出す",
-            pr_head=pr_head, derived_kind="PR" if is_pr else "issue")
         tails.append(local_text)
     keep(lambda: catchup_page.page_item(
         node, owner, name, me, ev, refs, unlinked, anchor, anchor_kind, collect_caps(node), full=a.full,
@@ -401,6 +391,27 @@ def report_item(a, owner, name, num, local, focus, pre_lines, keep):
         print()
         print(t)
     return 0
+
+
+def _switch_first(a, local, pre_lines, owner, name, num, node):
+    """--switch のとき、PR のブランチへ切り替える。戻り値は (見出しに足す行, 切り替えた先に居るか)。"""
+    # 切り替えるのは render より前——地図の「同じ階層の既存」は手元の HEAD から数えるので、切り替えた後のブランチで描く。
+    # this で呼んだときは今のブランチが対象なので何もしない
+    # ブランチ名で切り替えた（または切り替えられなかった）行は見出しに足す。PR のブランチへの switch は重ねない
+    if a.switch and not pre_lines:
+        return (["ブランチ: this では切り替えない（今のブランチのまま）"], None) if local \
+            else catchup_switch.switch_branch(owner, name, num, node)
+    return list(pre_lines), None
+
+
+def _local_text(local, on_branch, num, pr_head, is_pr):
+    """手元の状態のセクション。this で呼んだか、--switch でこの件のブランチに居るときだけ（ほかは空の字）。"""
+    if not (local or on_branch):
+        return ""
+    return catchup_local.render_local(
+        num if local == "branch" else None,
+        "this で呼んだので出す" if local else "--switch でこの件のブランチに居るので出す",
+        pr_head=pr_head, derived_kind="PR" if is_pr else "issue")
 
 
 def stacked_and_since(owner, name, node, is_pr, anchor, anchor_kind):

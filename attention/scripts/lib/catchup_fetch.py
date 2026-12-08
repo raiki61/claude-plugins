@@ -22,13 +22,9 @@ import catchup_html
 import pagefile
 
 
-def query(assignees):
-    return """
-query($owner:String!,$name:String!,$num:Int!){
-  repository(owner:$owner,name:$name){
-    issueOrPullRequest(number:$num){
-      __typename
-      ... on PullRequest {
+def _pr_fields(assignees):
+    """query の PullRequest の側で取るフィールド。"""
+    return """\
         number title url state isDraft createdAt body
         headRefName headRepository{nameWithOwner} baseRefOid headRefOid
         maintainerCanModify baseRepository{defaultBranchRef{name}}
@@ -69,8 +65,12 @@ query($owner:String!,$name:String!,$num:Int!){
             ... on CrossReferencedEvent{createdAt source{__typename
               ... on PullRequest{number title state url}
               ... on Issue{number title state url}}}}}
-      }
-      ... on Issue {
+"""
+
+
+def _issue_fields(assignees):
+    """query の Issue の側で取るフィールド。"""
+    return """\
         number title url state createdAt body
         author { __typename login }
         """ + assignees + """
@@ -82,7 +82,19 @@ query($owner:String!,$name:String!,$num:Int!){
             ... on CrossReferencedEvent{createdAt source{__typename
               ... on PullRequest{number title state url}
               ... on Issue{number title state url}}}}}
-      }
+"""
+
+
+def query(assignees):
+    return """
+query($owner:String!,$name:String!,$num:Int!){
+  repository(owner:$owner,name:$name){
+    issueOrPullRequest(number:$num){
+      __typename
+      ... on PullRequest {
+""" + _pr_fields(assignees) + """      }
+      ... on Issue {
+""" + _issue_fields(assignees) + """      }
     }
   }
 }

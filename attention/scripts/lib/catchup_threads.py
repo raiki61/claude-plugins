@@ -156,30 +156,14 @@ def render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=True):
     hunk だけ。行のない指摘（file 全体）は、変わった所ごとにその関数。戻り値は (行の列, コードブロックを出したか)。出せない
     理由も行で返す（黙って落とさない）。frame が偽なら、変わったかどうかの行だけでコードブロックは出さない（削除された側の行への
     指摘。head に行がなく、どの関数かを決められない）。"""
-    out = []
-    w = out.append
     when = f"私の発言（{catchup_events.hhmm(th['mine_t'])}）"
 
     def no(msg):
         return [f"  {when}{msg}"], False
 
-    found = catchup_since.since_base({"t": th["mine_t"]}, node)
-    if not found:
-        return no("以降の変更: 基準の commit を置けない（発言が取った commit の全部より前）")
-    base, _ = found
-    authored, merges, missing = catchup_since.since_commits(node, base)
-    if missing:
-        return no(f"以降の変更: 基準の commit {base[:7]} が今の head の履歴にない（履歴の書き換えか、窓の外）")
-    if not authored and not merges:
-        return no("以降、commit はない")
-    tally = f"作者側の commit {len(authored)} 本" + (f"。取り込み {merges} 本の分も含む" if merges else "")
-    head = node.get("headRefOid")
-    text = diff_since(th["path"], base, head) if diff_since and head else None
-    if text is None:
-        return no("以降の変更: 出せない（ローカルにこの PR の commit がない。gh pr diff で見る）")
-    hunks = split_hunks(gitdiff.split_diff(text)[0].get(th["path"], []))
-    if not hunks:
-        return no(f"以降、この file は変わっていない（{tally}）")
+    hunks, tally, why = _since_hunks(th, node, diff_since)
+    if why:
+        return no(why)
     if not frame:
         return no(f"以降、この file は {len(hunks)} か所変わっている（{tally}。削除された側の行への指摘なのでコードブロックにしない。"
                   "gh pr diff で見る）")
@@ -193,7 +177,36 @@ def render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=True):
     picked = [p for p in picked if p[2]]
     if not picked:
         return no(f"以降、この関数は変わっていない（file の他の所に {len(hunks)} か所。{tally}）")
-    w(f"  {when}以降のこの file の変更（{tally}）。今の姿に帯（前の行は #│、色の行は今。`| ` の後ろをそのまま写す）:")
+    return _since_blocks(th, lines, picked, f"  {when}以降のこの file の変更（{tally}）", full), True
+
+
+def _since_hunks(th, node, diff_since):
+    """私の発言以降のこの file の hunk と、commit の数の言い方。(hunks, tally, 出せない訳)。訳が在れば前の 2 つは使わない。"""
+    found = catchup_since.since_base({"t": th["mine_t"]}, node)
+    if not found:
+        return None, None, "以降の変更: 基準の commit を置けない（発言が取った commit の全部より前）"
+    base, _ = found
+    authored, merges, missing = catchup_since.since_commits(node, base)
+    if missing:
+        return None, None, f"以降の変更: 基準の commit {base[:7]} が今の head の履歴にない（履歴の書き換えか、窓の外）"
+    if not authored and not merges:
+        return None, None, "以降、commit はない"
+    tally = f"作者側の commit {len(authored)} 本" + (f"。取り込み {merges} 本の分も含む" if merges else "")
+    head = node.get("headRefOid")
+    text = diff_since(th["path"], base, head) if diff_since and head else None
+    if text is None:
+        return None, None, "以降の変更: 出せない（ローカルにこの PR の commit がない。gh pr diff で見る）"
+    hunks = split_hunks(gitdiff.split_diff(text)[0].get(th["path"], []))
+    if not hunks:
+        return None, None, f"以降、この file は変わっていない（{tally}）"
+    return hunks, tally, None
+
+
+def _since_blocks(th, lines, picked, title, full):
+    """変わった関数ごとに、今の姿に帯を入れたコードブロック。picked は [(頭の行, 末の行, 掛かる hunk)]。"""
+    out = []
+    w = out.append
+    w(f"{title}。今の姿に帯（前の行は #│、色の行は今。`| ` の後ろをそのまま写す）:")
     total = 0
     for i, (a, b, hs) in enumerate(picked):
         items = framed_span(lines, a, b, hs)
@@ -206,7 +219,7 @@ def render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=True):
         w(f"  飛び先 {th['path']}:{a}（head の {a}〜{b} 行" + (f"。共通の字下げ {len(prefix)} 桁を落とした" if prefix else "") + "）")
         out.extend("  | " + ln for ln in frame)
         total += len(frame)
-    return out, True
+    return out
 
 
 def thread_turn_label(th):
@@ -239,40 +252,48 @@ def render_threads(node, me, read_lines, full=False, diff_since=None):
         out.extend("    " + ln for ln in body[:THREAD_BODY_CAP])
         if len(body) > THREAD_BODY_CAP:
             w(f"    （発言はあと {len(body) - THREAD_BODY_CAP} 行。gh api で見る）")
-        # 削除された側の行への指摘は head に行がなく、どの関数かを決められない。私の発言以降に変わったかは出し、
-        # コードブロックは出さない（file の変わった所ごとの関数を並べると、指摘と関係のない関数ばかりになる）
-        since_turn = th["my_turn"] and bool(th["mine_t"])
-        lines = read_lines(th["path"]) if (th["line"] or since_turn) and not th["left"] else None
-        lo = hi = whole = None
-        if th["line"] and not th["left"] and lines is not None and th["line"] <= len(lines):
-            lo, hi, whole = func_span(lines, th["line"])
-        if since_turn:
-            since_out, framed = render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=not th["left"])
-            out.extend(since_out)
-            if framed:
-                continue  # 変更に帯を入れた関数まるごとが出た。今の姿だけの行を重ねない
-        if not th["line"]:
-            w("  行: 今の head にない（消えた行か、diff の外）")
-            continue
-        if th["left"]:
-            w(f"  行: 削除された側の行 {th['line']}（base の版）への指摘。head にこの行はない（gh pr diff で見る）")
-            continue
-        if lines is None:
-            w("  行: 取れない（ローカルにその commit がなく、GitHub からも読めなかった）")
-            continue
-        if lo is None:
-            w(f"  行 {th['line']} は head のファイル（{len(lines)} 行）の外")
-            continue
-        span = lines[lo - 1:hi]
-        prefix = changeframe.common_indent(span)
-        w(f"  head の {lo}〜{hi} 行" + ("（指摘の行を含む関数まるごと）" if whole else f"（指摘の行の前後 {THREAD_CONTEXT} 行）")
-          + (f"（共通の字下げ {len(prefix)} 桁を落とした）" if prefix else "")
-          + ("（指摘した時点から行がずれている。isOutdated）" if th["outdated"] else "") + ":")
-        out.extend((f"  | {lo + k:4} {ln}" if k is not None else f"  |      {ln}")
-                   for k, ln in changeframe.fold_literals(changeframe.dedent(span, prefix), th["path"]))
+        out.extend(_thread_code(th, node, read_lines, full, diff_since))
     if not full and len(threads) > THREAD_CAP:
         w(f"  （スレッドは他に {len(threads) - THREAD_CAP} 件。--full で全部）")
     return "\n".join(out)
+
+
+def _thread_code(th, node, read_lines, full, diff_since):
+    """スレッド 1 本の、指摘の行の head の姿（私が返すターンなら、私の発言以降の変更に帯を入れた姿）。"""
+    out = []
+    w = out.append
+    # 削除された側の行への指摘は head に行がなく、どの関数かを決められない。私の発言以降に変わったかは出し、
+    # コードブロックは出さない（file の変わった所ごとの関数を並べると、指摘と関係のない関数ばかりになる）
+    since_turn = th["my_turn"] and bool(th["mine_t"])
+    lines = read_lines(th["path"]) if (th["line"] or since_turn) and not th["left"] else None
+    lo = hi = whole = None
+    if th["line"] and not th["left"] and lines is not None and th["line"] <= len(lines):
+        lo, hi, whole = func_span(lines, th["line"])
+    if since_turn:
+        since_out, framed = render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=not th["left"])
+        out.extend(since_out)
+        if framed:
+            return out  # 変更に帯を入れた関数まるごとが出た。今の姿だけの行を重ねない
+    if not th["line"]:
+        w("  行: 今の head にない（消えた行か、diff の外）")
+        return out
+    if th["left"]:
+        w(f"  行: 削除された側の行 {th['line']}（base の版）への指摘。head にこの行はない（gh pr diff で見る）")
+        return out
+    if lines is None:
+        w("  行: 取れない（ローカルにその commit がなく、GitHub からも読めなかった）")
+        return out
+    if lo is None:
+        w(f"  行 {th['line']} は head のファイル（{len(lines)} 行）の外")
+        return out
+    span = lines[lo - 1:hi]
+    prefix = changeframe.common_indent(span)
+    w(f"  head の {lo}〜{hi} 行" + ("（指摘の行を含む関数まるごと）" if whole else f"（指摘の行の前後 {THREAD_CONTEXT} 行）")
+      + (f"（共通の字下げ {len(prefix)} 桁を落とした）" if prefix else "")
+      + ("（指摘した時点から行がずれている。isOutdated）" if th["outdated"] else "") + ":")
+    out.extend((f"  | {lo + k:4} {ln}" if k is not None else f"  |      {ln}")
+               for k, ln in changeframe.fold_literals(changeframe.dedent(span, prefix), th["path"]))
+    return out
 
 
 def ci_excerpt(log, tail=CI_TAIL):
