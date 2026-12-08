@@ -21,7 +21,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.join(os.homedir(), '.cache', 'attention', 'opener');
-const HOME = os.homedir(); // 開くのはこの下の通常のファイルだけ（リンクは先を辿って見る）
+const HOME = fs.realpathSync(os.homedir()); // 開くのはこの下の通常のファイルだけ（ホームも頼みもリンクは先を辿って比べる）
 const PROTO = 2; // 受けられる頼みの版。1: ~/.cache/attention の下の .html だけ。2: ホームの下のファイル・line・preview
 const POLL_MS = 500;
 const BEAT_MS = 10000;
