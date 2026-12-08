@@ -73,6 +73,15 @@ class Prices:
         return 0.0 if p is None else p[name]
 
 
+def _turn_kind(e):
+    """said の出来事が始めるターンの種類（ask・ping・real）。hook の文だけが ask か ping になる。"""
+    if e["by"] == "hook" and ASK_MARK in e["text"]:
+        return "ask"
+    if e["by"] == "hook" and e["text"].lstrip("（(").startswith(PING_HEAD):
+        return "ping"
+    return "real"
+
+
 def turns(events):
     """出来事を要求ごとに (要求, そのターンの種類) にする。種類は ping（keepalive の文で始まったターン）・ask（焦点の問いで始まった
     ターン）・real（ほか）。compact は ("compact", 出来事) で並べ、その種類（judged・cut・auto・person）は後に続く文の印で決める。
@@ -84,12 +93,7 @@ def turns(events):
             continue
         if e["type"] == "said":
             text, opens = e["text"], True
-            if e["by"] == "hook" and ASK_MARK in text:
-                kind = "ask"
-            elif e["by"] == "hook" and text.lstrip("（(").startswith(PING_HEAD):
-                kind = "ping"
-            else:
-                kind = "real"
+            kind = _turn_kind(e)
             if pending is not None and e["by"] == "hook":
                 pending["how"] = "judged" if JUDGED_MARK in text else "cut" if CUT_MARK in text else pending["how"]
             if e["by"] == "command" and e["text"] == chat.CLEAR:

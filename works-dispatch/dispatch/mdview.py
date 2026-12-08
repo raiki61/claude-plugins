@@ -183,8 +183,7 @@ def _blocks(lines, depth=0):
             i = _fence(lines, i, m, out)
             continue
         if m := HEADING.match(line):
-            level = len(m.group(1))
-            out.append(f'<div class="h h{level}" role="heading" aria-level="{min(level + 3, 6)}">{_inline(_heading(m.group(2)))}</div>')
+            out.append(_heading_block(m))
             i += 1
             continue
         if RULE.match(line):
@@ -192,16 +191,7 @@ def _blocks(lines, depth=0):
             i += 1
             continue
         if QUOTE.match(line):
-            body = []
-            while i < n and lines[i].strip():
-                if q := QUOTE.match(lines[i]):
-                    body.append(q.group(1))
-                elif not _starts_block(lines[i]):   # > を付けない続きの行（段落の続き）
-                    body.append(lines[i])
-                else:
-                    break
-                i += 1
-            out.append(f"<blockquote>{_blocks(body, depth + 1)}</blockquote>")
+            i = _quote(lines, i, out, depth)
             continue
         if ITEM.match(line):
             i = _list(lines, i, out, depth)
@@ -209,13 +199,42 @@ def _blocks(lines, depth=0):
         if _starts_table(lines, i):
             i = _table(lines, i, out)
             continue
-        para = [line]
-        i += 1
-        while i < n and lines[i].strip() and not _starts_block(lines[i]) and not _starts_table(lines, i):   # 表は段落の途中からも始まる（GFM）
-            para.append(lines[i])
-            i += 1
-        out.append("<p>" + "<br>".join(_inline(p.strip()) for p in para) + "</p>")
+        i = _paragraph(lines, i, out)
     return "".join(out)
+
+
+def _heading_block(m):
+    """見出しの行の match から、見出しの 1 ブロックの HTML。"""
+    level = len(m.group(1))
+    return f'<div class="h h{level}" role="heading" aria-level="{min(level + 3, 6)}">{_inline(_heading(m.group(2)))}</div>'
+
+
+def _quote(lines, i, out, depth):
+    """i 行目から続く引用を out に足し、次の行の番号を返す。"""
+    n = len(lines)
+    body = []
+    while i < n and lines[i].strip():
+        if q := QUOTE.match(lines[i]):
+            body.append(q.group(1))
+        elif not _starts_block(lines[i]):   # > を付けない続きの行（段落の続き）
+            body.append(lines[i])
+        else:
+            break
+        i += 1
+    out.append(f"<blockquote>{_blocks(body, depth + 1)}</blockquote>")
+    return i
+
+
+def _paragraph(lines, i, out):
+    """i 行目から続く段落を out に足し、次の行の番号を返す。"""
+    n = len(lines)
+    para = [lines[i]]
+    i += 1
+    while i < n and lines[i].strip() and not _starts_block(lines[i]) and not _starts_table(lines, i):   # 表は段落の途中からも始まる（GFM）
+        para.append(lines[i])
+        i += 1
+    out.append("<p>" + "<br>".join(_inline(p.strip()) for p in para) + "</p>")
+    return i
 
 
 def _starts_table(lines, i):

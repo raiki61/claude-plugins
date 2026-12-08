@@ -130,11 +130,8 @@ def main(argv=None, stdout=None, env=None, stderr=None):
         a = ap.parse_args(argv)
     except SystemExit as e:
         return 2 if e.code else 0
-    dirs = list(dict.fromkeys(a.config_dir)) or [env.get("CLAUDE_CONFIG_DIR") or "~/.claude"]
-    results = [setup_one(d) for d in dirs]
-    for ok, said in results:
-        print(said if ok else f"できなかった: {said}", file=stdout if ok else stderr)
-    return 0 if all(ok for ok, _ in results) else 1
+    results = [setup_one(d) for d in statusline.account_dirs(a.config_dir, env)]
+    return statusline.report(results, stdout, stderr)
 
 
 if __name__ == "__main__":

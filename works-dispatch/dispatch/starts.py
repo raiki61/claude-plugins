@@ -214,6 +214,38 @@ def _due_lock(inbox):
         yield got
 
 
+def _fire_due_skills(company, companies, settings, records, now, a, ports, task):
+    """会社の受け持ちのうち周期の来た物を起動する。(報告の行, 起動できなかった物が在れば 1・無ければ 0)。"""
+    lines, worst = [], 0
+    for skill in company["skills"]:
+        st = skill.get("start")
+        if not start.due(st, start.last_started(records, skill["name"]), now):
+            continue
+        rc, out = fire(company, companies, skill, f"周期（{st['every']} ごと）", ports, a, task, settings)
+        lines += out
+        worst = max(worst, 1 if rc == 1 else 0)
+    return lines, worst
+
+
+def _notify_reminds(inbox, company, companies, settings, now, a, ports, task):
+    """見る時の来たリマインダーを担当者に知らせる（docs/ledger.md の「リマインダー」。同じ錠の中なので 2 度は知らせない）。
+    (報告の行, 知らせられなければ 1・でなければ 0)。"""
+    try:
+        return reminds.notify(inbox, ports.git.common_dir, now, dry_run=a.dry_run,
+                              reach=reminds.asker(company, companies, settings, ports, a, task)), 0
+    except (OSError, ValueError) as e:
+        return [f"注記: {company['name']} のリマインダーを知らせられなかった（{e}）"], 1
+
+
+def _fold_company(fold, company):
+    """終わりの印を打てずに止まった部署を、引数なしの dispatch を待たずに拾う（2026-11-28 に my_notes の部署が、ディスクが満杯の
+    間に --done を打てずに 1 時間半残った。my_notes のタスク 7eb034 の足し deae42）。片付けの行を返す。"""
+    try:
+        return [f"{company['name']}: {x}" for x in fold(company["root"])]
+    except Exception as e:  # 片付けを読めなくても、周期の起動とリマインダーの報告は止めない
+        return [f"注記: {company['name']} の、終わりの印の無い部署を片付けるかを読めなかった（{e}）"]
+
+
 def due_all(a, ports, task, fold=None):
     """--due。周期の来た受け持ちを全部起動する。終了の値（0 起動できなかった物が無い・1 1 つでも起動できなかった）。
     fold（会社の代表の clone を受けて報告の行を返す関数。catchup_depts.fold_company）が在れば、同じ錠の中で、結果報告して main に入ったのに
@@ -235,28 +267,15 @@ def due_all(a, ports, task, fold=None):
                 lines.append(f"飛ばした: {company['name']} はほかの --due が数えている")
                 continue
             records = deliver.records(inbox) if inbox else []
-            for skill in company["skills"]:
-                st = skill.get("start")
-                if not start.due(st, start.last_started(records, skill["name"]), now):
-                    continue
-                rc, out = fire(company, companies, skill, f"周期（{st['every']} ごと）", ports, a, task, settings)
-                lines += out
-                worst = max(worst, 1 if rc == 1 else 0)
+            out, rc = _fire_due_skills(company, companies, settings, records, now, a, ports, task)
+            lines += out
+            worst = max(worst, rc)
             if inbox:
-                # 見る時の来たリマインダーを担当者に知らせる（docs/ledger.md の「リマインダー」。同じ錠の中なので 2 度は知らせない）
-                try:
-                    lines += reminds.notify(inbox, ports.git.common_dir, now, dry_run=a.dry_run,
-                                            reach=reminds.asker(company, companies, settings, ports, a, task))
-                except (OSError, ValueError) as e:
-                    lines.append(f"注記: {company['name']} のリマインダーを知らせられなかった（{e}）")
-                    worst = 1
+                out, rc = _notify_reminds(inbox, company, companies, settings, now, a, ports, task)
+                lines += out
+                worst = rc or worst
             if fold:
-                # 終わりの印を打てずに止まった部署を、引数なしの dispatch を待たずに拾う（2026-11-28 に my_notes の部署が、ディスクが満杯の
-                # 間に --done を打てずに 1 時間半残った。my_notes のタスク 7eb034 の足し deae42）
-                try:
-                    folded += [f"{company['name']}: {x}" for x in fold(company["root"])]
-                except Exception as e:  # 片付けを読めなくても、周期の起動とリマインダーの報告は止めない
-                    folded.append(f"注記: {company['name']} の、終わりの印の無い部署を片付けるかを読めなかった（{e}）")
+                folded += _fold_company(fold, company)
     if len(lines) == len(notes):
         lines.append("周期の来た受け持ちも、見る時の来たリマインダーも無い")
     print("\n".join(lines + folded))

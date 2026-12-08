@@ -215,6 +215,18 @@ def setup_one(config_dir):
     return True, f"{config_dir}: statusLine を {want['command']} にした" + (f"（前の物は {saved}）" if saved else "")
 
 
+def account_dirs(given, env):
+    """--config-dir で渡された設定のフォルダ（重複を除く）。省けば CLAUDE_CONFIG_DIR か ~/.claude。"""
+    return list(dict.fromkeys(given)) or [env.get("CLAUDE_CONFIG_DIR") or "~/.claude"]
+
+
+def report(results, stdout, stderr):
+    """(成否, 文) の並びを出して終了コードを返す。できなかった物は stderr にも出す（statusline.sh は裏で打つ refresh の stderr だけをエラーの記録に残す）。"""
+    for ok, said in results:
+        print(said if ok else f"できなかった: {said}", file=stdout if ok else stderr)
+    return 0 if all(ok for ok, _ in results) else 1
+
+
 def main(argv=None, stdout=None, env=None, stderr=None, platform=None):
     stdout = stdout or sys.stdout
     stderr = stderr or sys.stderr
@@ -236,13 +248,9 @@ def main(argv=None, stdout=None, env=None, stderr=None, platform=None):
         return 1
     results = []
     if a.cmd == "setup":
-        dirs = list(dict.fromkeys(a.config_dir)) or [env.get("CLAUDE_CONFIG_DIR") or "~/.claude"]
-        results += [setup_one(d) for d in dirs]
+        results += [setup_one(d) for d in account_dirs(a.config_dir, env)]
     results.append(refresh(env, force=a.cmd == "setup"))
-    for ok, said in results:
-        # できなかった物は stderr にも出す（statusline.sh は裏で打つ refresh の stderr だけをエラーの記録に残す）
-        print(said if ok else f"できなかった: {said}", file=stdout if ok else stderr)
-    return 0 if all(ok for ok, _ in results) else 1
+    return report(results, stdout, stderr)
 
 
 if __name__ == "__main__":

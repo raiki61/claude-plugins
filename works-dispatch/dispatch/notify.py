@@ -132,20 +132,25 @@ def _event(key, kind, priority, task, title, text):
     return {"key": key, "kind": kind, "priority": priority, "task": task, "short": short, "title": title, "text": f"{text}: {short}"}
 
 
-def events(rows, view, qs):
-    """今知らせる出来事の並び（優先度の高い順、同じなら鍵の順）。各々 {"key", "kind"（question・failed・deliver）, "priority", "task"（タスク番号）,
-    "short"（その末尾の 6 字）, "title", "text"}。title と text は送る字で、種類・重大度・短い番号のほかを入れない。
-    rows はログの行（ledger.merge した物）、view はその射影（ledger.build）、qs は持ち主の問い（taskcore.questions.questions）。"""
-    out = {}
+def _question_events(out, qs):
+    """閉じていない持ち主の問いごとの知らせを out に足す。"""
     for q in qs:
         if q.get("settled") or not q.get("id"):
             continue
         sev = Q.severity_value(q.get("severity"))
         out[f"question:{q['id']}"] = _event(f"question:{q['id']}", "question", PRIORITY[sev], q.get("ask"), f"問い（{sev}）",
                                             f"問い 1 件（{sev}）")
+
+
+def _failed_events(out, view):
+    """失敗したタスクごとの知らせを out に足す。"""
     for i, t in view["tasks"].items():
         if t.get("state") == "failed":
             out[f"failed:{i}"] = _event(f"failed:{i}", "failed", FAILED_PRIORITY, i, "失敗", "失敗")
+
+
+def _deliver_events(out, rows, view):
+    """API 経由か持ち主の目標のタスクの結果報告ごとの知らせを out に足す。"""
     via = {}
     for r in rows:
         if r.get("kind") == "ask" and isinstance(r.get("id"), str) and r.get("via") in api_core.VIA:
@@ -160,6 +165,16 @@ def events(rows, view, qs):
             out[key] = _event(key, "deliver", API_PRIORITY, tid, "結果報告", f"結果報告（{via[tid].upper()}）")
         elif tid in owned:
             out[key] = _event(key, "deliver", GOAL_PRIORITY, tid, "結果報告", "結果報告（持ち主の目標）")
+
+
+def events(rows, view, qs):
+    """今知らせる出来事の並び（優先度の高い順、同じなら鍵の順）。各々 {"key", "kind"（question・failed・deliver）, "priority", "task"（タスク番号）,
+    "short"（その末尾の 6 字）, "title", "text"}。title と text は送る字で、種類・重大度・短い番号のほかを入れない。
+    rows はログの行（ledger.merge した物）、view はその射影（ledger.build）、qs は持ち主の問い（taskcore.questions.questions）。"""
+    out = {}
+    _question_events(out, qs)
+    _failed_events(out, view)
+    _deliver_events(out, rows, view)
     return sorted(out.values(), key=lambda e: (-e["priority"], e["key"]))
 
 

@@ -205,14 +205,19 @@ def _land_head(run, head, base):
         code, head = landbatch.bundle(run, head, base)
         if code is not None:
             return code
+    return _gate_and_publish(run, head)
+
+
+def _gate_and_publish(run, head):
+    """ゲートを回し、緑なら push して片付ける。終了の値。"""
     try:
-        verdict, label, points, ref = landgate.gate(run, head, head, path)
+        verdict, label, points, ref = landgate.gate(run, head, head, run.path)
     except (gitx.GitError, ghx.GhError, OSError, ValueError) as e:
         print(f"止めた: {e}")
         return 1
     print(f"ゲート（{label}）: {'緑' if verdict['result'] == 'green' else '赤'}")
     if verdict["result"] == "red":
-        print(landplace.ask(run.ports, place, landcheck.red_text(branch, label, points), run.config_path))
+        print(landplace.ask(run.ports, run.place, landcheck.red_text(run.branch, label, points), run.config_path))
         return 1
     code = _publish(run, head)
     return landafter.finish(run, head, ref) if code is None else code
@@ -267,13 +272,8 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
         print(f"する事: 部署のブランチ {branch}（{head[:7]}）を origin に push し、メインブランチ {main} への PR を出す"
               "（開いた PR が既に在れば push だけ。マージ先がメインブランチでない開いた PR しか無ければ、push だけして PR は出さずに止める）")
         return 0
-    try:
-        base = g.remote_rev(source, main)
-    except gitx.GitError as e:
-        print(f"止めた: origin のメインブランチ {main} を読めない（{e}）")
-        return 1
+    base = _preview_base(g, source, main)
     if base is None:
-        print(f"止めた: origin にメインブランチ {main} が無い")
         return 1
     if rules["queue"]:
         print(f"列: 本当に打てば、メインブランチを取り直す前に列 {os.path.join(g.common_dir(source), rules['queue'])} に並び、"
@@ -293,6 +293,30 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
         print(stop)
         return 1
     landplace.notices(g, source, info, attrs or {}, rules, base, head)
+    if _preview_commits_and_gate(g, source, rules, name, branch, path, main, base, head) != 0:
+        return 1
+    print(f"緑なら: メインブランチをもう一度取り直し、まだ祖先ならメインブランチ {main} を候補へ fast-forward して push する。赤なら失敗の要点を部署に頼む")
+    if rules["batch"] > 1 and rules["queue"]:
+        _preview_batch(g, source, os.path.join(g.common_dir(source), rules["queue"]), rules["batch"], branch, head)
+    if rules["after"]:
+        print("入れた後の合図: " + "、".join(f"{x['role']}/{x['tool']}" for x in rules["after"]) + " を呼ぶ（片づかなければ AI に回す）")
+    return landtidy.tidy(cfg, repo, ports, found, path, rows, reasons, head, dry_run=True)
+
+
+def _preview_base(g, source, main):
+    """origin のメインブランチの先頭。読めない・無いときは理由を出して None。"""
+    try:
+        base = g.remote_rev(source, main)
+    except gitx.GitError as e:
+        print(f"止めた: origin のメインブランチ {main} を読めない（{e}）")
+        return None
+    if base is None:
+        print(f"止めた: origin にメインブランチ {main} が無い")
+    return base
+
+
+def _preview_commits_and_gate(g, source, rules, name, branch, path, main, base, head):
+    """見立てのうち、入れる commit とゲートの回し方を出す段。読めなければ 1、出せたら 0。"""
     try:
         got = g.subjects(source, base, head)
         print(f"入れる commit（{len(got)} 件）:\n" + "\n".join(f"- {c}" for c in got))
@@ -304,12 +328,7 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
     except (gitx.GitError, OSError, ValueError) as e:
         print(f"止めた: {e}")
         return 1
-    print(f"緑なら: メインブランチをもう一度取り直し、まだ祖先ならメインブランチ {main} を候補へ fast-forward して push する。赤なら失敗の要点を部署に頼む")
-    if rules["batch"] > 1 and rules["queue"]:
-        _preview_batch(g, source, os.path.join(g.common_dir(source), rules["queue"]), rules["batch"], branch, head)
-    if rules["after"]:
-        print("入れた後の合図: " + "、".join(f"{x['role']}/{x['tool']}" for x in rules["after"]) + " を呼ぶ（片づかなければ AI に回す）")
-    return landtidy.tidy(cfg, repo, ports, found, path, rows, reasons, head, dry_run=True)
+    return 0
 
 
 def _preview_batch(g, source, queue, limit, branch, head):

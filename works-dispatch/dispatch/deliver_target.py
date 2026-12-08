@@ -59,6 +59,16 @@ def one_company(pool, name):
     return pool[0]
 
 
+def pr_company(name, target, companies, here_root):
+    """PR の番号の宛先 target（「#番号」か「会社/#番号」。name は会社の部分か None）の会社。無ければ DeliverError。"""
+    pool = [c for c in companies if ((c["name"] == name or os.path.basename(os.path.normpath(c["root"])) == name) if name
+                                     else here_root and os.path.realpath(c["root"]) == os.path.realpath(here_root))]
+    if not pool:
+        raise DeliverError(f"「{target}」の会社が {term.NAME} に開いていない" + (
+            "" if name else "（ほかの会社の PR なら「会社/#番号」で宛てる）"))
+    return one_company(pool, pool[0]["name"])
+
+
 def _stray(company, dept, name):
     """name（今の名前か前の名前で当たった名前）が per-ask の受け持ちの素の名前で、dept が always でない部署か（per-ask の部署は
     「<受け持ち>：<タスク番号の終わり 6 字>」で立つので、素の名前で当たる物は前の版の周期の起動の誤り〔タスク番号 36ea2a〕か手で立てた物。

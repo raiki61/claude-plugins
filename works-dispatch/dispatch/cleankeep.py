@@ -222,6 +222,21 @@ def _again_writable(func, path, err):
     func(path)
 
 
+def _copy_entry(s, d):
+    """ファイル・リンク・パイプ 1 つを s から d へ写す。d に前の回の物が在れば先に消す（フォルダは読み取り専用でも消す）。"""
+    mode = os.lstat(s).st_mode
+    if os.path.isdir(d) and not os.path.islink(d):
+        shutil.rmtree(d, **{"onexc" if sys.version_info >= (3, 12) else "onerror": _again_writable})
+    elif os.path.lexists(d):
+        _unlink(d)
+    if stat.S_ISLNK(mode):
+        os.symlink(os.readlink(s), d)
+    elif stat.S_ISFIFO(mode):
+        os.mkfifo(d, stat.S_IMODE(mode))
+    else:
+        shutil.copy2(s, d)
+
+
 def copy_over(src, dest, skip=None):
     """src の木を dest に写す。前の回が途中で止まって dest に写しが残っていても、打ち直せば写し終える: 写し先に在る物は
     消してから写し直す（git の objects は読み取り専用で写るので、上に書けず Errno 13 になる。前の回が写したシンボリックリンクは、
@@ -240,20 +255,8 @@ def copy_over(src, dest, skip=None):
         if skip:
             dirs[:] = [n for n in dirs if os.path.islink(os.path.join(root, n)) or not skip(os.path.join(root, n), True)]
         for name in dirs + files:
-            s, d = os.path.join(root, name), os.path.join(here, name)
-            mode = os.lstat(s).st_mode
-            if stat.S_ISDIR(mode):
+            s = os.path.join(root, name)
+            if stat.S_ISDIR(os.lstat(s).st_mode) or (skip and name in files and skip(s, False)):
                 continue
-            if skip and name in files and skip(s, False):
-                continue
-            if os.path.isdir(d) and not os.path.islink(d):
-                shutil.rmtree(d, **{"onexc" if sys.version_info >= (3, 12) else "onerror": _again_writable})
-            elif os.path.lexists(d):
-                _unlink(d)
-            if stat.S_ISLNK(mode):
-                os.symlink(os.readlink(s), d)
-            elif stat.S_ISFIFO(mode):
-                os.mkfifo(d, stat.S_IMODE(mode))
-            else:
-                shutil.copy2(s, d)
+            _copy_entry(s, os.path.join(here, name))
 

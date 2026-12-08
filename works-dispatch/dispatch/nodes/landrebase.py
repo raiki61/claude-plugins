@@ -35,29 +35,36 @@ def resolve_changelog(path):
             out.append(lines[i])
             i += 1
             continue
-        before = [x for x in out if x.strip()]
-        if not before or before[-1].strip() != UNRELEASED:
+        got = _solve_block(lines, i, out)
+        if got is None:
             return False
-        try:
-            mid = next(j for j in range(i + 1, len(lines)) if lines[j] == "=======")
-            end = next(j for j in range(mid + 1, len(lines)) if lines[j].startswith(">>>>>>> "))
-        except StopIteration:
-            return False
-        ours = lines[i + 1:mid]
-        if any(x.startswith("## [") for x in lines[mid + 1:end]):
-            return False   # 部署の側に版の見出しが在る（版の見出しを書く会社）。ほかの部署の書き足しを部署の版に入れない
-        base = next((j for j in range(i + 1, mid) if lines[j].startswith("||||||| ")), None)   # diff3 の形なら共通の祖先を外す
-        if base is not None:
-            ours = lines[i + 1:base]
-        theirs = lines[mid + 1:end]
-        while theirs and not theirs[-1].strip():
-            theirs.pop()
-        out += theirs + [""] + ours
-        i, solved = end + 1, True
+        out, i, solved = got + (True,)
     if not solved:
         return False
     pathlib.Path(path).write_text("\n".join(out), encoding="utf-8")
     return True
+
+
+def _solve_block(lines, i, out):
+    """lines[i] から始まるぶつかり 1 つを、Unreleased の頭の物なら解く。(解いた後の out, ぶつかりの次の行) か、解けなければ None。"""
+    before = [x for x in out if x.strip()]
+    if not before or before[-1].strip() != UNRELEASED:
+        return None
+    try:
+        mid = next(j for j in range(i + 1, len(lines)) if lines[j] == "=======")
+        end = next(j for j in range(mid + 1, len(lines)) if lines[j].startswith(">>>>>>> "))
+    except StopIteration:
+        return None
+    ours = lines[i + 1:mid]
+    if any(x.startswith("## [") for x in lines[mid + 1:end]):
+        return None   # 部署の側に版の見出しが在る（版の見出しを書く会社）。ほかの部署の書き足しを部署の版に入れない
+    base = next((j for j in range(i + 1, mid) if lines[j].startswith("||||||| ")), None)   # diff3 の形なら共通の祖先を外す
+    if base is not None:
+        ours = lines[i + 1:base]
+    theirs = lines[mid + 1:end]
+    while theirs and not theirs[-1].strip():
+        theirs.pop()
+    return out + theirs + [""] + ours, end + 1
 
 
 def replay(place, start, g):

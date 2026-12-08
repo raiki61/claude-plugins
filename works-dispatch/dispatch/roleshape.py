@@ -24,14 +24,22 @@ def shape_at(cwd, attrs, env):
     return root, info, roleload.load(info["path"], info["text"])
 
 
-def launch_key(cwd, attrs, env=os.environ):
-    """その場所の部署を今起動するなら属性 company.launched に書く字（rolelaunch.launch_key）。会社の形を読めない・役が無いときは None
-    （読めないのを「model・effort を外した」と取り違えて起動し直さない）。"""
+def role_in_shape(cwd, attrs, env):
+    """属性に役が在る場所の (会社の形の読み込み情報, 会社の形, 役)。役が無い・会社の形を読めないときは None。役は会社の形に無ければ None。"""
     got = attrs.get("role") and shape_at(cwd, attrs, env)
     if not got:
         return None
     _, info, shape = got
-    the_role = shape["roles"].get(role.current(shape, attrs["role"]))
+    return info, shape, shape["roles"].get(role.current(shape, attrs["role"]))
+
+
+def launch_key(cwd, attrs, env=os.environ):
+    """その場所の部署を今起動するなら属性 company.launched に書く字（rolelaunch.launch_key）。会社の形を読めない・役が無いときは None
+    （読めないのを「model・effort を外した」と取り違えて起動し直さない）。"""
+    got = role_in_shape(cwd, attrs, env)
+    if not got:
+        return None
+    info, shape, the_role = got
     if the_role is None or shape["problems"] or info.get("problems"):
         return None
     here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
@@ -61,11 +69,10 @@ def role_duty(cwd, attrs, env):
     リポジトリの既定の役「作業」など）は役を None にする（rent-or-buy は鍵を書かなくても全部の部署で効くので、役の項目が無くても既定で
     効かせる）。ただし会社の形を読めず（problems）役も引けないときは、rent_or_buy = false を書いたかを確かめられないので None。窓口は
     部署でないので受け持ちを None にする。"""
-    got = attrs.get("role") and shape_at(cwd, attrs, env)
+    got = role_in_shape(cwd, attrs, env)
     if not got:
         return None
-    _, info, shape = got
-    the_role = shape["roles"].get(role.current(shape, attrs["role"]))
+    info, shape, the_role = got
     if the_role is None and (shape["problems"] or info.get("problems")):
         return None
     here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)

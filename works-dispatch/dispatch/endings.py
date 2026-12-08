@@ -413,6 +413,34 @@ def delivered_at(inboxes, ask, place):
     return min(times) if times else None
 
 
+_UNREADABLE = object()   # 会話の記録の行が JSON として読めない
+_PARTIAL = object()   # 改行の無い最後の行（書きかけ）。決めるのに使わない
+
+
+def _parse_row(line, last):
+    """会話の記録の 1 行を読む。読めなければ _UNREADABLE。改行の無い最後の行は書きかけ（Claude Code が書いている途中）なので _PARTIAL。"""
+    try:
+        return json.loads(line)
+    except ValueError:
+        return _PARTIAL if last and not line.endswith("\n") else _UNREADABLE
+
+
+def _origin_kind(row):
+    """人かコマンドか知らせかを、origin の kind で返す。origin を書かない行・ユーザーの行でない行・書きかけの行は None。"""
+    if row is _PARTIAL or not isinstance(row, dict) or row.get("type") != "user" or row.get("isSidechain"):
+        return None
+    origin = row.get("origin")
+    return origin.get("kind") or "" if isinstance(origin, dict) else None
+
+
+def _stamp_of(row):
+    """行の timestamp の時刻（秒）。読めなければ None。"""
+    try:
+        return datetime.datetime.fromisoformat(str(row.get("timestamp")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
 def talked_since(transcript, since):
     """会話の記録（transcript。Claude Code の <会話の id>.jsonl）に、時刻 since より後の人の文が在るか。True（在る）・False（無い）・
     None（記録を読めない・人の文の印を書かない Claude Code で見分けられない）。人の文は、Claude Code が行に書く origin の kind が human の
@@ -428,26 +456,19 @@ def talked_since(transcript, since):
     for i, line in enumerate(lines):
         if not line.strip():
             continue
-        try:
-            row = json.loads(line)
-        except ValueError:
-            if i == len(lines) - 1 and not line.endswith("\n"):
-                continue   # 改行の無い最後の行は書きかけ（Claude Code が書いている途中）。前の行までで決める
+        row = _parse_row(line, i == len(lines) - 1)
+        if row is _UNREADABLE:
             return None   # 読めない行が人の文かもしれない。見分けられないとして、畳まずに合図の側へ倒す
-        if not isinstance(row, dict) or row.get("type") != "user" or row.get("isSidechain"):
-            continue
-        origin = row.get("origin")
-        if not isinstance(origin, dict):
+        kind = _origin_kind(row)
+        if kind is None:
             continue
         marked = True
-        if origin.get("kind") != "human":
-            continue
-        try:
-            at = datetime.datetime.fromisoformat(str(row.get("timestamp")).replace("Z", "+00:00")).timestamp()
-        except ValueError:
-            return None
-        if at > since:
-            return True
+        if kind == "human":
+            at = _stamp_of(row)
+            if at is None:
+                return None
+            if at > since:
+                return True
     return False if marked else None
 
 

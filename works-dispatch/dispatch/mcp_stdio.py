@@ -139,33 +139,41 @@ class Server:
         if not isinstance(params, dict):
             return _error(i, INVALID_PARAMS, "params must be an object")
         if method == "initialize":
-            asked = params.get("protocolVersion")
-            return {"jsonrpc": "2.0", "id": i, "result": {
-                "protocolVersion": asked if asked in PROTOCOLS else PROTOCOL,
-                "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": NAME, "version": installed.plugin_version() or "dev"},
-                "instructions": INSTRUCTIONS}}
+            return self._initialize(i, params)
         if method == "ping":
             return {"jsonrpc": "2.0", "id": i, "result": {}}
         if method == "tools/list":
             return {"jsonrpc": "2.0", "id": i, "result": {"tools": [_listed(t) for t in self.tools.values()]}}
         if method == "tools/call":
-            name, args = params.get("name"), params.get("arguments")
-            args = {} if args is None else args
-            if not isinstance(name, str) or name not in self.tools:
-                return _error(i, INVALID_PARAMS, f"unknown tool: {name}")
-            if not isinstance(args, dict):
-                return _error(i, INVALID_PARAMS, "arguments must be an object")
-            try:
-                code, got = self.call(name, args)
-            except Exception as e:   # 部品の誤りも、会話を切らずにツールの誤りとして返す（中身は標準エラーにも残す）
-                traceback.print_exc(file=sys.stderr)
-                code, got = 500, {"reason": "internal", "said": f"{type(e).__name__}: {e}"}
-            value = {"status": code, **got}
-            text = json.dumps(value, ensure_ascii=False, default=str)
-            return {"jsonrpc": "2.0", "id": i, "result": {"content": [{"type": "text", "text": text}],
-                                                          "structuredContent": json.loads(text), "isError": code >= 400}}
+            return self._tools_call(i, params)
         return _error(i, METHOD_NOT_FOUND, f"method not found: {method}")
+
+    def _initialize(self, i, params):
+        """initialize への答え（相手の protocolVersion が対応する物ならそれ、でなければこちらの PROTOCOL）。"""
+        asked = params.get("protocolVersion")
+        return {"jsonrpc": "2.0", "id": i, "result": {
+            "protocolVersion": asked if asked in PROTOCOLS else PROTOCOL,
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": NAME, "version": installed.plugin_version() or "dev"},
+            "instructions": INSTRUCTIONS}}
+
+    def _tools_call(self, i, params):
+        """tools/call への答え。部品の誤りも、会話を切らずにツールの誤りとして返す。"""
+        name, args = params.get("name"), params.get("arguments")
+        args = {} if args is None else args
+        if not isinstance(name, str) or name not in self.tools:
+            return _error(i, INVALID_PARAMS, f"unknown tool: {name}")
+        if not isinstance(args, dict):
+            return _error(i, INVALID_PARAMS, "arguments must be an object")
+        try:
+            code, got = self.call(name, args)
+        except Exception as e:   # 部品の誤りも、会話を切らずにツールの誤りとして返す（中身は標準エラーにも残す）
+            traceback.print_exc(file=sys.stderr)
+            code, got = 500, {"reason": "internal", "said": f"{type(e).__name__}: {e}"}
+        value = {"status": code, **got}
+        text = json.dumps(value, ensure_ascii=False, default=str)
+        return {"jsonrpc": "2.0", "id": i, "result": {"content": [{"type": "text", "text": text}],
+                                                      "structuredContent": json.loads(text), "isError": code >= 400}}
 
     def call(self, name, args):
         """ツール 1 回の (状態の番号, 答えの辞書)。番号の意味は --board の /api/v1/ の同じ道と同じ（docs/api.md）。"""

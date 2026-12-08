@@ -221,17 +221,9 @@ def model_window(env):
     return chat.NO_1M_WINDOW if env.get(chat.NO_1M_ENV) == "1" else chat.MODEL_WINDOW
 
 
-def auto_compact(written, env, percent=None):
-    """Claude Code の自動の compact が打つ文脈の量（トークン）と、決められないときの訳（(トークン, None) か (None, 訳)）。
-    窓は、環境変数 chat.AUTO_COMPACT_ENV が起動の設定の値（written）より先に効き、どちらも無ければモデルの窓（model_window）。
-    割合は、環境変数 chat.AUTO_COMPACT_PCT_ENV が会社の形の値（percent）より先に効く。割合が在れば、線は窓 × 割合（窓が頭）で、
-    モデルの窓が広がれば線も一緒に上がる。窓 × 割合が窓の chat.AUTO_COMPACT_BUFFER 手前より上なら、そこで頭を打つ（文書
-    「higher ones stop at its default threshold」）。割合が無ければ線は窓（前の版と同じ。Claude Code は窓の chat.AUTO_COMPACT_BUFFER 手前で
-    打つ。窓だけのときはモデルの窓で頭を打たない。前の版と同じで、references/roles.md の autoCompactWindow の項 2 に書いた）。
-    会話の環境変数の割合の形が違えば、使わずに会社の形の割合を読む。どれも書いていない（Claude Code がモデルに合わせて選ぶ）とき・幅の外か数でない値（Claude Code は 10 万に直すか無視する）は、
-    線が分からないので訳を返す。env は会話の環境変数（フックは会話の環境を継ぐ）。"""
+def _window_setting(written, env):
+    """自動の compact の窓の指定（環境変数が起動の設定 written より先）。(トークン か None, 訳 か None)。どちらも無ければ (None, None)。"""
     low, high = chat.AUTO_COMPACT_RANGE
-    window = None
     for name, value in ((f"環境変数 {chat.AUTO_COMPACT_ENV}", env.get(chat.AUTO_COMPACT_ENV) or None), (chat.AUTO_COMPACT_SETTING, written)):
         if value is None:
             continue
@@ -240,8 +232,12 @@ def auto_compact(written, env, percent=None):
             got = int(got[1]) * {"": 1, "k": 1000, "m": 1000000}[got[2].lower()]
         if got is None or not low <= got <= high:
             return None, f"{name} の {value!r} は {low} から {high} までのトークンの数でない"
-        window = got
-        break
+        return got, None
+    return None, None
+
+
+def _percent_setting(env, percent):
+    """自動の compact の割合の指定（環境変数が会社の形の値 percent より先）。(割合 か None, 訳 か None)。"""
     pct = None
     for name, value in ((f"環境変数 {chat.AUTO_COMPACT_PCT_ENV}", env.get(chat.AUTO_COMPACT_PCT_ENV)), (chat.AUTO_COMPACT_PCT_SETTING, percent)):
         pct, why = compact_percent(value)
@@ -251,6 +247,24 @@ def auto_compact(written, env, percent=None):
             return None, f"{name} の {why}"
         if pct is not None:
             break
+    return pct, None
+
+
+def auto_compact(written, env, percent=None):
+    """Claude Code の自動の compact が打つ文脈の量（トークン）と、決められないときの訳（(トークン, None) か (None, 訳)）。
+    窓は、環境変数 chat.AUTO_COMPACT_ENV が起動の設定の値（written）より先に効き、どちらも無ければモデルの窓（model_window）。
+    割合は、環境変数 chat.AUTO_COMPACT_PCT_ENV が会社の形の値（percent）より先に効く。割合が在れば、線は窓 × 割合（窓が頭）で、
+    モデルの窓が広がれば線も一緒に上がる。窓 × 割合が窓の chat.AUTO_COMPACT_BUFFER 手前より上なら、そこで頭を打つ（文書
+    「higher ones stop at its default threshold」）。割合が無ければ線は窓（前の版と同じ。Claude Code は窓の chat.AUTO_COMPACT_BUFFER 手前で
+    打つ。窓だけのときはモデルの窓で頭を打たない。前の版と同じで、references/roles.md の autoCompactWindow の項 2 に書いた）。
+    会話の環境変数の割合の形が違えば、使わずに会社の形の割合を読む。どれも書いていない（Claude Code がモデルに合わせて選ぶ）とき・幅の外か数でない値（Claude Code は 10 万に直すか無視する）は、
+    線が分からないので訳を返す。env は会話の環境変数（フックは会話の環境を継ぐ）。"""
+    window, why = _window_setting(written, env)
+    if why:
+        return None, why
+    pct, why = _percent_setting(env, percent)
+    if why:
+        return None, why
     if pct is None:
         if window is None:
             return None, (f"{chat.AUTO_COMPACT_PCT_SETTING} も {chat.AUTO_COMPACT_SETTING} も書いていない（{chat.NAME} がモデルに"

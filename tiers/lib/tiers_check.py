@@ -242,27 +242,34 @@ def check_settings(probe, launchers, dirs, config_dirs):
         if probe.isdir(os.path.expanduser(d)):   # 無いフォルダは段 0 のプラグインの控えの点検が足りない物として出す
             folders.setdefault(_same_path(d), (d, []))
     for d, cmds in folders.values():
-        path = os.path.join(os.path.expanduser(d), "settings.json")
-        who = f"。{'・'.join(cmds)} が起動するアカウント" if cmds else ""
-        setup = f"tiers-settings setup --config-dir {shlex.quote(d)}"
-        try:
-            text = probe.read(path)
-            got = json.loads(text) if text and text.strip() else {}   # 無い・空は {} と同じ（tiers-settings setup も同じに扱う）
-            broken = None if isinstance(got, dict) else f"{path} の一番外が {{}} でない"
-        except (OSError, ValueError) as e:
-            got, broken = {}, f"{path} が読めない（{e}）"
-        for need in settings.NEEDS:
-            label = f"{need.name}（{d}）"
-            fix = [setup, f"か、{path} の{need.manual}"]
-            if broken:
-                out.append(_item(2, label, problem=broken, fix=[f"{path} を JSON の {{}} として読める形に直してから、下のどれか"] + fix))
-                continue
-            state, said = need.state(got)
-            if state == settings.OK:
-                out.append(_item(2, label, found=f"{said}（{path}{who}）"))
-            else:   # 形が違うと setup は書かないので、先に手で直させる
-                out.append(_item(2, label, problem=f"{path} の{said}（{need.why}{who}）",
-                                 fix=fix if state == settings.MISSING else [f"{path} の形を直してから、下のどれか"] + fix))
+        out += _folder_items(probe, d, cmds)
+    return out
+
+
+def _folder_items(probe, d, cmds):
+    """設定のフォルダ d（cmds はそこで起動するコマンドの並び）の settings.json を、設定（settings.NEEDS）ごとに点検した項目の並び。"""
+    out = []
+    path = os.path.join(os.path.expanduser(d), "settings.json")
+    who = f"。{'・'.join(cmds)} が起動するアカウント" if cmds else ""
+    setup = f"tiers-settings setup --config-dir {shlex.quote(d)}"
+    try:
+        text = probe.read(path)
+        got = json.loads(text) if text and text.strip() else {}   # 無い・空は {} と同じ（tiers-settings setup も同じに扱う）
+        broken = None if isinstance(got, dict) else f"{path} の一番外が {{}} でない"
+    except (OSError, ValueError) as e:
+        got, broken = {}, f"{path} が読めない（{e}）"
+    for need in settings.NEEDS:
+        label = f"{need.name}（{d}）"
+        fix = [setup, f"か、{path} の{need.manual}"]
+        if broken:
+            out.append(_item(2, label, problem=broken, fix=[f"{path} を JSON の {{}} として読める形に直してから、下のどれか"] + fix))
+            continue
+        state, said = need.state(got)
+        if state == settings.OK:
+            out.append(_item(2, label, found=f"{said}（{path}{who}）"))
+        else:   # 形が違うと setup は書かないので、先に手で直させる
+            out.append(_item(2, label, problem=f"{path} の{said}（{need.why}{who}）",
+                             fix=fix if state == settings.MISSING else [f"{path} の形を直してから、下のどれか"] + fix))
     return out
 
 

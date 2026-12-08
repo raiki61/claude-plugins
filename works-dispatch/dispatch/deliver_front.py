@@ -56,6 +56,36 @@ def front(text):
     return data, "".join(lines[end + 1:]).lstrip("\n"), []
 
 
+def _open_problems(qs, fields):
+    """頭書きの open（未解決の質問の表の並び）の形の違反の並び。"""
+    if not isinstance(qs, list) or not all(isinstance(q, dict) for q in qs):
+        return ["頭書きの open は表の並び（[[open]] を 1 件ずつ。疑問が無ければ open = []）にする"]
+    out = []
+    for n, q in enumerate(qs, 1):
+        usable = QUESTION_FIELDS if "review" in fields else tuple(k for k in QUESTION_FIELDS if k not in ("of", "severity"))   # of・severity は結果報告だけ
+        out += [f"頭書きの open の {n} 件目に知らないフィールド「{k}」がある（使えるフィールド: {'・'.join(usable)}）" for k in q if k not in usable]
+        out += _question_problems(n, q, usable)
+    return out
+
+
+def _question_problems(n, q, usable):
+    """頭書きの open の n 件目 q の、question・holder・severity・of の形の違反の並び。usable は q に使えるフィールド。"""
+    out = []
+    if not (isinstance(q.get("question"), str) and q["question"].strip()):
+        out.append(f"頭書きの open の {n} 件目の question が無いか空")
+    if "holder" in q and not isinstance(q["holder"], str):
+        out.append(f"頭書きの open の {n} 件目の holder は文字列にする")
+    if "severity" in q and "severity" in usable and not (isinstance(q["severity"], str) and q["severity"] in SEVERITIES):
+        out.append(f"頭書きの open の {n} 件目の severity は {'・'.join(SEVERITIES)} のどれかにする（省けば {SEVERITY_DEFAULT}）")
+    if "of" in q and "of" in usable and not (isinstance(q["of"], str) and OF_RE.fullmatch(q["of"].strip())):
+        out.append(f"頭書きの open の {n} 件目の of は、元の問いの「結果報告かタスクの番号[#番号]」の文字列にする（例: "
+                   f"\"20261205-221630-738b1a#1\"。番号は末尾の 6 文字でもよい）")
+    elif "of" in q and "of" in usable and isinstance(q.get("holder"), str) and q["holder"].strip() not in OWNER_KEYS:
+        out.append(f"頭書きの open の {n} 件目に of があるが、holder が {'・'.join(OWNER_KEYS)} でない（of は持ち主への問いを"
+                   "上へ返すときの印。ほかの担当者へ回すなら of を消し、元の問いは --settle で閉じる）")
+    return out
+
+
 def front_problems(data, fields):
     """頭書き（front の dict）の形の違反の並び。fields はその文書で使えるフィールド（ASK_FIELDS か DELIVER_FIELDS）。"""
     out = [f"頭書きに知らないフィールド「{k}」がある（使えるフィールド: {'・'.join(fields)}）" for k in data if k not in fields]
@@ -64,25 +94,7 @@ def front_problems(data, fields):
     if "type" in data and "type" in fields and not (isinstance(data["type"], str) and data["type"] in ASK_TYPES):   # 並びや表は dict を引けない
         out.append(f"頭書きの type は {'・'.join(ASK_TYPES)} のどれかにする（省けば {ASK_TYPE}）")
     if "open" in data:
-        qs = data["open"]
-        if not isinstance(qs, list) or not all(isinstance(q, dict) for q in qs):
-            out.append("頭書きの open は表の並び（[[open]] を 1 件ずつ。疑問が無ければ open = []）にする")
-        else:
-            for n, q in enumerate(qs, 1):
-                usable = QUESTION_FIELDS if "review" in fields else tuple(k for k in QUESTION_FIELDS if k not in ("of", "severity"))   # of・severity は結果報告だけ
-                out += [f"頭書きの open の {n} 件目に知らないフィールド「{k}」がある（使えるフィールド: {'・'.join(usable)}）" for k in q if k not in usable]
-                if not (isinstance(q.get("question"), str) and q["question"].strip()):
-                    out.append(f"頭書きの open の {n} 件目の question が無いか空")
-                if "holder" in q and not isinstance(q["holder"], str):
-                    out.append(f"頭書きの open の {n} 件目の holder は文字列にする")
-                if "severity" in q and "severity" in usable and not (isinstance(q["severity"], str) and q["severity"] in SEVERITIES):
-                    out.append(f"頭書きの open の {n} 件目の severity は {'・'.join(SEVERITIES)} のどれかにする（省けば {SEVERITY_DEFAULT}）")
-                if "of" in q and "of" in usable and not (isinstance(q["of"], str) and OF_RE.fullmatch(q["of"].strip())):
-                    out.append(f"頭書きの open の {n} 件目の of は、元の問いの「結果報告かタスクの番号[#番号]」の文字列にする（例: "
-                               f"\"20261205-221630-738b1a#1\"。番号は末尾の 6 文字でもよい）")
-                elif "of" in q and "of" in usable and isinstance(q.get("holder"), str) and q["holder"].strip() not in OWNER_KEYS:
-                    out.append(f"頭書きの open の {n} 件目に of があるが、holder が {'・'.join(OWNER_KEYS)} でない（of は持ち主への問いを"
-                               "上へ返すときの印。ほかの担当者へ回すなら of を消し、元の問いは --settle で閉じる）")
+        out += _open_problems(data["open"], fields)
     if "review" in data and "review" in fields:
         out += review_problems(data["review"])
     return out

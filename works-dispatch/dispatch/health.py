@@ -83,48 +83,68 @@ def _remove(path):
     return None
 
 
+def _listed_logs(d):
+    """置き場 d の .log の名前の並びと、読めない注記の文（名前は読めなければ空）。置き場がまだ無いのは注記なし。"""
+    try:
+        return sorted(n for n in os.listdir(d) if n.endswith(".log")), None
+    except FileNotFoundError:
+        return [], None   # この種類の裏の処理はまだ走っていない（置き場は走らせるときに作る）
+    except OSError as e:
+        return [], f"裏の処理の置き場 {d} を読めない（{e.strerror or e}）。この置き場の失敗と止まった物は出ない"
+
+
+def _log_time(kind, n, log):
+    """出力の時刻と、読めない注記の文。名前に時刻が無ければ mtime を見る。並べた後に消えた物は (None, None)。"""
+    at = _stamp(n)
+    if at is not None:
+        return at, None
+    try:
+        return os.stat(log).st_mtime, None
+    except FileNotFoundError:
+        return None, None   # 並べた後に消えた（ほかの --tree が古い物として先に消した）
+    except OSError as e:
+        return None, f"裏の処理の出力 {kind}/{n} を読めない（{e.strerror or e}）。終わり方が分からない"
+
+
+def _log_note(kind, n, log, age):
+    """出力 1 つの年齢 age から、出す注記の文（無ければ None）。KEEP_DAYS 日より古ければ消す。"""
+    done = log[:-len(".log")] + ".done"
+    if age > KEEP_DAYS * 86400:
+        # .done を先に消し、消せなければ .log も残す（並べるのは .log なので、先に .log を消すと残った .done を二度と見ない）
+        return _remove(done) or _remove(log)
+    if age > RECENT_HOURS * 3600:
+        return None
+    code = _exit(done)
+    if code is None:
+        return None
+    if code == "":
+        if age > UNFINISHED_MIN * 60:
+            return (f"裏の処理 {kind}/{n} が {int(age // 60)} 分たっても終わりの値（.done）を書いていない"
+                    f"（途中で止められたか、止まったまま）。出力の最後: {_tail(log) or '空'}")
+        return None
+    if code not in FINE:
+        return f"裏の処理 {kind}/{n} が終わりの値 {code} で終わった。出力の最後: {_tail(log) or '空'}"
+    return None
+
+
 def background(inbox, now):
     """裏の処理の失敗と、終わりの値の無い物の注記の並び。KEEP_DAYS 日より古い出力は消す。"""
     out = []
     for kind in BACKGROUND:
         d = os.path.join(inbox, kind)
-        try:
-            names = sorted(n for n in os.listdir(d) if n.endswith(".log"))
-        except FileNotFoundError:
-            continue   # この種類の裏の処理はまだ走っていない（置き場は走らせるときに作る）
-        except OSError as e:
-            out.append(f"裏の処理の置き場 {d} を読めない（{e.strerror or e}）。この置き場の失敗と止まった物は出ない")
-            continue
+        names, note = _listed_logs(d)
+        if note:
+            out.append(note)
         for n in names:
             log = os.path.join(d, n)
-            done = log[:-len(".log")] + ".done"
-            at = _stamp(n)
+            at, note = _log_time(kind, n, log)
             if at is None:
-                try:
-                    at = os.stat(log).st_mtime
-                except FileNotFoundError:
-                    continue   # 並べた後に消えた（ほかの --tree が古い物として先に消した）
-                except OSError as e:
-                    out.append(f"裏の処理の出力 {kind}/{n} を読めない（{e.strerror or e}）。終わり方が分からない")
-                    continue
-            age = now - at
-            if age > KEEP_DAYS * 86400:
-                # .done を先に消し、消せなければ .log も残す（並べるのは .log なので、先に .log を消すと残った .done を二度と見ない）
-                note = _remove(done) or _remove(log)
                 if note:
                     out.append(note)
                 continue
-            if age > RECENT_HOURS * 3600:
-                continue
-            code = _exit(done)
-            if code is None:
-                continue
-            if code == "":
-                if age > UNFINISHED_MIN * 60:
-                    out.append(f"裏の処理 {kind}/{n} が {int(age // 60)} 分たっても終わりの値（.done）を書いていない"
-                               f"（途中で止められたか、止まったまま）。出力の最後: {_tail(log) or '空'}")
-            elif code not in FINE:
-                out.append(f"裏の処理 {kind}/{n} が終わりの値 {code} で終わった。出力の最後: {_tail(log) or '空'}")
+            note = _log_note(kind, n, log, now - at)
+            if note:
+                out.append(note)
     return out
 
 

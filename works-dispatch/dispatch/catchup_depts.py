@@ -220,6 +220,16 @@ def _ask_department(a, ports, repo, name, p):
     return rc, ask_id, [x for x in said.getvalue().splitlines() if x.strip()]
 
 
+def _dept_activity(ports, repo, p, rec):
+    """PR p の、前に頼んだ後の発言（rec は送った控え）。頼んだことが無ければ None、読めなければその誤りの字。"""
+    if not rec:
+        return None
+    try:
+        return ports.activity(repo, p["number"])
+    except ghx.GhError as e:
+        return str(e)
+
+
 def ask_departments(a, cfg, repo, ports, owed, places, sent, sent_ok):
     """返していない人のスレッドが残る部署の PR（owed。(PR, 部署の名前) の並び）を、_dept_review が頼むとした物だけ部署に頼む。
     頼んだら送った控えに頼んだ時刻とタスク番号を書く。試し打ち（--dry-run）なら頼まずに、頼む物を言う。返すのは報告の頭に置く行。"""
@@ -229,12 +239,7 @@ def ask_departments(a, cfg, repo, ports, owed, places, sent, sent_ok):
     out, wrote = [], False
     for p, name, gone in owed:
         rec = sent.get(_dept_key(repo, p["number"]))
-        act = None
-        if rec:
-            try:
-                act = ports.activity(repo, p["number"])
-            except ghx.GhError as e:
-                act = str(e)
+        act = _dept_activity(ports, repo, p, rec)
         try:
             attrs = ports.attrs(paths[p["head"]]) if p["head"] in paths else {}
         except (gitx.GitError, OSError) as e:

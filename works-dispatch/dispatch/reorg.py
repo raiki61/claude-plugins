@@ -373,6 +373,20 @@ def auto_desk(a, ports, here, sid, sessions_, cfg, companies):
         return None, [f"注記: 本社のこの会話を窓口に名付けなかった（読めなかった: {e}）"]
 
 
+def _desk_refusal(account, entry, held, pid, others, name, companies, source, ports):
+    """この会話を窓口に名付けない訳と、持ち主の会話が 2 つ以上居て機械が窓口を選べないか（pick）。名付けてよければ (空, False)。"""
+    if not account or not entry:
+        return "この会話が会話の一覧に見えない", False
+    if entry.get("kind") != "interactive":
+        return f"この会話は持ち主と話す会話でない（会話の一覧の kind が {entry.get('kind') or '-'}）", False
+    if held and held != str(pid) and ports.running_chat(held):
+        return f"窓口 {name} の会話（処理 {held}）が動いている", False
+    if others:
+        return f"本社にほかの会話（{', '.join(others)}）も居て、どれが窓口か見分けられない", True
+    clash = _clash(companies, source, name, ports.git)
+    return clash and f"「{name}」という名前の部署がもう在る（{clash}）", False
+
+
 def _auto_desk(a, ports, here, sid, sessions_, cfg, companies):
     """auto_desk の本体。git か会社の形を読めなければ gitx.GitError か OSError。"""
     common = ports.git.common_dir(here)
@@ -392,19 +406,7 @@ def _auto_desk(a, ports, here, sid, sessions_, cfg, companies):
     others = sorted({s.get("name") or s.get("sessionId") or "-" for items in sessions_.values() for s in items
                      if s.get("sessionId") != sid and s.get("kind") == "interactive" and s.get("state") not in roster.FALLEN
                      and _at_office(ports, s.get("cwd"), common)})
-    pick = False   # 持ち主の会話が 2 つ以上居て、機械が窓口を選べない
-    if not account or not entry:
-        why = "この会話が会話の一覧に見えない"
-    elif entry.get("kind") != "interactive":
-        why = f"この会話は持ち主と話す会話でない（会話の一覧の kind が {entry.get('kind') or '-'}）"
-    elif held and held != str(pid) and ports.running_chat(held):
-        why = f"窓口 {name} の会話（処理 {held}）が動いている"
-    elif others:
-        pick = True
-        why = f"本社にほかの会話（{', '.join(others)}）も居て、どれが窓口か見分けられない"
-    else:
-        why = _clash(companies, source, name, ports.git)
-        why = why and f"「{name}」という名前の部署がもう在る（{why}）"
+    why, pick = _desk_refusal(account, entry, held, pid, others, name, companies, source, ports)
     if why:
         # --desk を勧めるのは、持ち主の会話が 2 つ居て機械が選べないときだけ（試しの会話が読んで席を取らない。role_hook の DESK_HINT と同じ）
         return None, [f"注記: 本社のこの会話を窓口に名付けなかった（{why}）。依頼元は会話の一覧の名前 {talk_name or '-'} で書く"

@@ -42,18 +42,22 @@ def kanban(text):
             card = {"title": m.group(1), "column": column, "done": (column or "").strip() in DONE_COLUMNS, "due": None, "steps": [], "note": []}
             cards.append(card)
             continue
-        if card is None:
-            continue
-        m = STEP.match(line)
-        if m:
-            card["steps"].append([m.group(1) != " ", m.group(2)])
-            continue
-        m = DUE.match(line)
-        if m:
-            card["due"] = goals.date_of(m.group(1)) or None
+        if card is not None:
+            _card_line(card, line)
     for c in cards:
         c["note"] = "\n".join(c["note"]).strip() or None
     return cards
+
+
+def _card_line(card, line):
+    """カードの下の 1 行を読む: チェックリストの行は steps に、「- due:」の行は due に入れる。ほかの行は読まない。"""
+    m = STEP.match(line)
+    if m:
+        card["steps"].append([m.group(1) != " ", m.group(2)])
+        return
+    m = DUE.match(line)
+    if m:
+        card["due"] = goals.date_of(m.group(1)) or None
 
 
 def refs(text, tasks):

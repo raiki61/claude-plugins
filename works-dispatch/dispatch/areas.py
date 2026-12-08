@@ -38,14 +38,9 @@ def _area(areas, key, what="領域"):
 def _fields(a):
     """--title・--text・--order・--area-status から、行に書くフィールド。誤りなら (None, 文)。"""
     row = {}
-    if getattr(a, "goal_title", None) is not None:
-        title = " ".join(a.goal_title.split())
-        if not title:
-            return None, "止めた: --title が空"
-        row["title"] = title
-    if a.text is not None:
-        gone, text = GS._clearable(a.text)
-        row["summary"] = None if gone or not text else text
+    stop = GS.title_and_text(a, row)
+    if stop:
+        return stop
     if a.order is not None:
         gone, text = GS._clearable(a.order)
         if not gone and not re.fullmatch(r"-?\d+", text):

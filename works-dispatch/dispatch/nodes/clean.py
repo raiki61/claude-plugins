@@ -82,6 +82,27 @@ def in_pr(path, pr_head, head_sha, is_ancestor):
     return None
 
 
+def _settle(row, pr, probes):
+    """PR を持つ行の消せるか（removable）と訳（reason）を決める。probes は candidates の open_cwds・is_clean・stashed・head_sha・changed・is_ancestor。"""
+    open_cwds, is_clean, stashed, head_sha, changed, is_ancestor = probes
+    path, branch = row["path"], row["branch"]
+    if pr["state"] not in FINISHED:
+        row["reason"] = "pr_open"
+    elif any(filex.inside(c, path) for c in open_cwds if c):
+        row["reason"] = "session"
+    elif not is_clean(path):
+        row["reason"] = "dirty"
+    elif stashed(path, branch) or not (head := in_pr(path, pr.get("head_sha"), head_sha, is_ancestor)):
+        row["reason"] = "unpushed"
+    else:
+        row["head"] = head
+        row["files"] = changed(path)
+        if row["files"]:
+            row["reason"] = "local_files"
+        else:
+            row["removable"] = True
+
+
 def candidates(places, pr_for_branch, open_cwds, is_clean, stashed, head_sha, source=None, changed=lambda p: [],
                is_ancestor=lambda path, a, b: False):
     """places は herdr.worktrees の並び。pr_for_branch(ブランチ) は {number, state, head_sha}・None（PR が無い）・Unknown を投げる。
@@ -108,21 +129,7 @@ def candidates(places, pr_for_branch, open_cwds, is_clean, stashed, head_sha, so
             row["reason"] = "no_pr"
             continue
         row.update(number=pr["number"], state=pr["state"], pr_head=pr.get("head_sha"))
-        if pr["state"] not in FINISHED:
-            row["reason"] = "pr_open"
-        elif any(filex.inside(c, path) for c in open_cwds if c):
-            row["reason"] = "session"
-        elif not is_clean(path):
-            row["reason"] = "dirty"
-        elif stashed(path, branch) or not (head := in_pr(path, pr.get("head_sha"), head_sha, is_ancestor)):
-            row["reason"] = "unpushed"
-        else:
-            row["head"] = head
-            row["files"] = changed(path)
-            if row["files"]:
-                row["reason"] = "local_files"
-            else:
-                row["removable"] = True
+        _settle(row, pr, (open_cwds, is_clean, stashed, head_sha, changed, is_ancestor))
     return rows
 
 

@@ -68,15 +68,23 @@ def hunks(text, side="new"):
         elif body:
             if cur is not None and line[:1] in "+-":
                 cur[4].append(line)
-        elif line.startswith("--- a/"):   # 新しいファイル（--- /dev/null）は diff --git の行の名前のまま
-            names["old"] = line[6:].rstrip("\t")   # 空白を含む名前の後には、git がタブを付ける
-        elif line.startswith("+++ b/"):   # 消したファイル（+++ /dev/null）は diff --git の行の名前のまま
-            names["new"] = line[6:].rstrip("\t")
-        elif line.startswith("rename from "):
-            names["old"] = line[len("rename from "):]
-        elif line.startswith("rename to "):
-            names["new"] = line[len("rename to "):]
+        else:
+            _header_name(line, names)
     return out
+
+
+# hunk より前のヘッダーの行の頭 → (names のどちら側か, 頭の長さ, 後ろのタブを外すか)
+_HEADERS = (("--- a/", "old", True), ("+++ b/", "new", True), ("rename from ", "old", False), ("rename to ", "new", False))
+
+
+def _header_name(line, names):
+    """hunk より前のヘッダーの行（--- a/・+++ b/・rename from・rename to）から、ファイルの名前を names に読む。
+    新しいファイル（--- /dev/null）・消したファイル（+++ /dev/null）は diff --git の行の名前のまま。"""
+    for head, side, strip_tab in _HEADERS:
+        if line.startswith(head):
+            name = line[len(head):]
+            names[side] = name.rstrip("\t") if strip_tab else name   # 空白を含む名前の後には、git がタブを付ける
+            return
 
 
 def taken(source, since, main, head, g):

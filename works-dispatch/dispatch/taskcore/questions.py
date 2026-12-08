@@ -183,6 +183,20 @@ def _acted_on(r, task):
     return None
 
 
+def _acted_after(candidates, task, since, deliver_id, to):
+    """candidates（動かしうる行）のうち、since より後に、結果報告の行 deliver_id でなく、to と同じ側の物が task を動かした行と動かし方の組の並び。"""
+    seen, acted = set(), []
+    for r in candidates:
+        if id(r) in seen:
+            continue
+        seen.add(id(r))
+        if _stamp(r.get("at")) > since and r.get("id") != deliver_id and _same_party(r.get("from"), to):
+            how = _acted_on(r, task)
+            if how:
+                acted.append((r, how))
+    return acted
+
+
 def forgotten(rows):
     """閉じ忘れの疑い: 閉じていない持ち主の問いの束のうち、代表（rep。持ち主に出す問い）の結果報告を受けた依頼元が、その結果報告より後に
     同じタスクを動かした物。{束の id: {"how"（ACTED の鍵）, "what"（ACTED の訳）, "id"（動かした行の番号）, "at"}}（動かした行の一番早い物）。動かしたと見るのは、
@@ -201,15 +215,7 @@ def forgotten(rows):
         task, since, to = rep["ask"], _stamp(rep["at"]), rep["row"].get("to")
         if not task:
             continue
-        seen, acted = set(), []
-        for r in acting.get(task.rsplit("-", 1)[-1], []):
-            if id(r) in seen:
-                continue
-            seen.add(id(r))
-            if _stamp(r.get("at")) > since and r.get("id") != rep["deliver"] and _same_party(r.get("from"), to):
-                how = _acted_on(r, task)
-                if how:
-                    acted.append((r, how))
+        acted = _acted_after(acting.get(task.rsplit("-", 1)[-1], []), task, since, rep["deliver"], to)
         if acted:
             r, how = min(acted, key=lambda a: (_stamp(a[0].get("at")), a[0].get("id") or ""))
             out[g["id"]] = {"how": how, "what": ACTED[how], "id": r.get("id"), "at": r.get("at")}

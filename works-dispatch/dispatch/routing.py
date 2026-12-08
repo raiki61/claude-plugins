@@ -176,6 +176,11 @@ def todo_claim_token(a, ports):
     if (a.before is not None or a.copies) and a.settle is None:
         print("止めた: --before と --copies は --settle と一緒にだけ使う")
         return 2
+    return _claim_token(a, ports)
+
+
+def _claim_token(a, ports):
+    """--claim・--heartbeat・--release・--token・--assignee・--id の確かめ（--todo と --board・--settle の引数の後）。"""
     claims = [(op, v) for op, v in (("acquire", a.claim), ("renew", a.heartbeat), ("release", a.release)) if v is not None]
     if len(claims) > 1:
         print("止めた: --claim・--heartbeat・--release は 1 つずつ打つ")
@@ -212,21 +217,27 @@ def api_and_orders(a, ports):
         rc = boardsettle.settle(a, ports, os.getcwd(), out)
         apicmds.result(a, **out)
         return rc
+    return _orders(a, ports)
+
+
+def _orders(a, ports):
+    """タスクのやりとり（--take・--withdraw・--first・--nudge・--note・--say・--ask）。"""
+    cwd = os.getcwd()
     if a.take is not None:
-        return queuecmds.take(a, ports, os.getcwd(), deptstart._task)
+        return queuecmds.take(a, ports, cwd, deptstart._task)
     if a.withdraw is not None:
-        return queuecmds.withdraw(a, ports, os.getcwd())
+        return queuecmds.withdraw(a, ports, cwd)
     if a.first is not None:
-        return queuecmds.first(a, ports, os.getcwd())
+        return queuecmds.first(a, ports, cwd)
     if a.nudge is not None:
-        return nudges.nudge(a, ports, os.getcwd())
+        return nudges.nudge(a, ports, cwd)
     if a.note is not None:
         out = {}
-        rc = says.note(a, ports, os.getcwd(), out)
+        rc = says.note(a, ports, cwd, out)
         apicmds.result(a, **out)
         return rc
     if a.say is not None:
-        return says.say(a, ports, os.getcwd())
+        return says.say(a, ports, cwd)
     if a.ask is not None:
         return _ask(a, ports)
     return NEXT
@@ -370,21 +381,31 @@ def _repo_entry(a, ports, cfg, repo, clone):
                             keep_removal=a.keep_removal,
                             after=lambda rules, source, attrs, members=(): calls.fire(rules, source, ports, a, deptstart._task, attrs, members))
     if a.task is not None:
-        if a.pr or a.issue is not None or a.clean or a.check or a.no_second:
-            print("止めた: --task は --pr・--issue・--clean・--check・--no-second と一緒に使えない（1 回に 1 つの入口）")
-            return 2
-        if not (a.task.strip() and a.branch and a.brief):
-            print("止めた: --task には、名前と --branch <ブランチ> と --brief <タスクのファイル> が要る")
-            return 2
-        return deptstart._task(cfg, repo, a, ports)
+        return _task_entry(a, ports, cfg, repo)
     if a.clean:
         return cleans._clean(cfg, repo, a.apply, ports)
     if a.check:
-        if clone and clone not in cfg.repos:
-            # 設定の [[repos]] に無い代表の clone のパス。部署の回は [[repos]] 無しで立つので、その clone の部署の前提を確かめる
-            # （2026-10-19 に works-factory の会社で「設定の repos に無い」で止まり、要らない [[repos]] を手で書いた）
-            return shapes._check(cfg._replace(repos=(clone,)), ports, task=True,
-                          lead=f"{clone.source} は設定の [[repos]] に無いので、部署の回（--task・--ask・--land）の前提だけを確かめた"
-                               "（部署の回は [[repos]] が無くても立つ。PR を開く回も使うなら [[repos]] に足す）")
-        return shapes._check(cfg, ports)
+        return _check_entry(ports, cfg, clone)
     return catchups._listing(a, cfg, repo, ports)
+
+
+def _task_entry(a, ports, cfg, repo):
+    """--task の入口。ほかの入口と混ぜず、名前と --branch と --brief が揃っているのを確かめて回す。"""
+    if a.pr or a.issue is not None or a.clean or a.check or a.no_second:
+        print("止めた: --task は --pr・--issue・--clean・--check・--no-second と一緒に使えない（1 回に 1 つの入口）")
+        return 2
+    if not (a.task.strip() and a.branch and a.brief):
+        print("止めた: --task には、名前と --branch <ブランチ> と --brief <タスクのファイル> が要る")
+        return 2
+    return deptstart._task(cfg, repo, a, ports)
+
+
+def _check_entry(ports, cfg, clone):
+    """--check の入口。"""
+    if clone and clone not in cfg.repos:
+        # 設定の [[repos]] に無い代表の clone のパス。部署の回は [[repos]] 無しで立つので、その clone の部署の前提を確かめる
+        # （2026-10-19 に works-factory の会社で「設定の repos に無い」で止まり、要らない [[repos]] を手で書いた）
+        return shapes._check(cfg._replace(repos=(clone,)), ports, task=True,
+                      lead=f"{clone.source} は設定の [[repos]] に無いので、部署の回（--task・--ask・--land）の前提だけを確かめた"
+                           "（部署の回は [[repos]] が無くても立つ。PR を開く回も使うなら [[repos]] に足す）")
+    return shapes._check(cfg, ports)
