@@ -1,23 +1,18 @@
 # shellcheck shell=bash disable=SC2154
-# （plugin・stopped・missing_status は読む側が決める。1 本ずつ見る shellcheck には見えないので SC2154 を外す）
+# （plugin・stopped・missing_status は読む側の run-python.sh が決める。1 本ずつ見る shellcheck には見えないので SC2154 を外す）
 # shared-copy: libs/pick-python/pick-python.sh
-# プラグインが Python の台本を起動するときの、Python の選び方の本体。読む側（各プラグインの run-python.sh と、tiers・rent-or-buy の
-# bin/ の入口）が、名前（plugin）・省いたときの下限（min）・選べないときの知らせに足す一言（stopped）を決めてから、この本文を . で読む。
-# 本文は POSIX の sh（dash など）でも読める。bash だけの書き方は --once を渡したときに通る所だけで、sh で読む物（sh と Python の両方が読む台本の
-# bin/ の入口。#!/bin/sh で起動する）は --once を渡さない。プラグインは 1 つずつ
+# プラグインが Python の台本を起動するときの、Python の選び方の本体。各プラグインの run-python.sh が、名前（plugin）・
+# 省いたときの下限（min）・選べないときの知らせに足す一言（stopped）を決めてから、この本文を . で読む。プラグインは 1 つずつ
 # 配られ、入れた後はほかのプラグインのファイルを読めないので、同じ本文を各プラグインに写して持つ（scripts/shared-copies.py が
 # 写しを同じに保つ。正本はリポジトリの libs/pick-python/pick-python.sh で、直すのは正本、配るのは
 # python3 scripts/shared-copies.py --sync libs/pick-python/pick-python.sh。決まりは docs/standards/shared-libraries.md）。
 #
-# 公開の口（docs/standards/shared-libraries.md の決まり 4）: 読む側が先に決める変数は plugin・min・stopped・missing_status・
-# missing_message の 5 つ。missing_message は選べないときに出す 1 行で、省けば下の日本語の 1 行（rent-or-buy は、ほかの訳と同じ英語の
-# 1 行を渡す）。missing_status は選べないときの終了の値で、省けば 1。台本の終了の値の 1 や 2 に意味を持たせている読む側（convergence-loops は
-# 記録の検証器の「阻害要因あり」「記録が不正」に使い、選べないときは 127 で分ける。tiers の tiers-statusline も 127 で、statusline.sh が
-# refresh の失敗の 1 と分ける）が、混ざらない値を決める。この本文は
+# 公開の口（docs/standards/shared-libraries.md の決まり 4）: 読む側が先に決める変数は plugin・min・stopped・missing_status の 4 つ。
+# missing_status は選べないときの終了の値で、省けば 1。台本の終了の値の 1 や 2 に意味を持たせている読む側（convergence-loops は
+# 記録の検証器の「阻害要因あり」「記録が不正」に使い、選べないときは 127 で分ける）が、混ざらない値を決める。この本文は
 # 選んだ Python で台本を exec するか、選べなければ missing_status で終わるので、読む側へ返す変数と関数は無い。
 #
-# 使い方（run-python.sh が受ける引数）: [--once] [--min <版>] <台本> [引数...]。bin/ の入口は自分の path を頭に足して
-# （set -- "$0" "$@"）読み、選んだ Python で自分を起動し直す。
+# 使い方（run-python.sh が受ける引数）: [--once] [--min <版>] <台本> [引数...]
 # python3・python・版の付いた名前（python3.20 から --min の版まで、新しい順）・py -3 の順に、実際に起きて --min 以上の物を選ぶ。
 # 版の付いた名前を試すのは、uv で入れた Python がその名前でだけ PATH に在り、PATH の python3 が macOS 付属の 3.9 のことがあるため
 # （uv は既定で版の付いた名前だけを入れる。https://docs.astral.sh/uv/guides/install-python/ 。docs/standards/cross-os.md の決まり 1）。
@@ -64,6 +59,5 @@ if [ -n "$once" ]; then
   [ -e "$mark" ] && exit 0
   : > "$mark" 2>/dev/null
 fi
-[ -n "${missing_message-}" ] || missing_message="${plugin}: Python $min 以上が見つからない${stopped}（python3・python・${tried}py -3 を試した）。Python $min 以上を入れる。入れてあるのに見つからないなら、入れた場所を PATH に足す。Windows で python3 や python が Microsoft Store へ誘うなら、設定 → アプリ → アプリ実行エイリアス で python.exe と python3.exe の「アプリ インストーラー」を切る"
-echo "$missing_message" >&2
+echo "${plugin}: Python $min 以上が見つからない${stopped}（python3・python・${tried}py -3 を試した）。Python $min 以上を入れる。入れてあるのに見つからないなら、入れた場所を PATH に足す。Windows で python3 や python が Microsoft Store へ誘うなら、設定 → アプリ → アプリ実行エイリアス で python.exe と python3.exe の「アプリ インストーラー」を切る" >&2
 exit "${missing_status:-1}"
