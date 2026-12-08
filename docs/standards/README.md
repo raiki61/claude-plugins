@@ -30,6 +30,7 @@ works は誰の受け持ちでもないので、標準の担当は見るだけ�
 - 標準ではないが、外の技を照合した記録: [Anthropic の公開リポジトリの技を照合した記録](anthropic-techniques.md)（2026-11-30。当たる物・同じ形の物・当てない物）
 - [OS をまたいで動かす（Python は起きるかで選ぶ・POSIX の形で書く・一時の置き場は標準の関数で引く・OS の形の一覧・1 つの OS 専用は入口で止まる・確かめは CI の Linux と Windows に載せる）](cross-os.md)。対象は上の 5 つに加え rent-or-buy・works と、ルートの `scripts/`・`tests/`・CI
 - [部品の共有とモジュールの境界（プラグインの間は写して揃える・プラグインの中は Tach で向きを書いて守る・循環を作らない・役目で分ける）](module-boundaries.md)。対象は上の 5 つに加え rent-or-buy
+- [プラグインをまたぐライブラリ（正本は libs/・写しは vendor/・公開の口は __all__・依存は使う側からの 1 方向・版は同じ commit で揃える）](shared-libraries.md)。対象は上の 5 つに加え rent-or-buy・`libs/`・ルートの `scripts/`
 
 ## 進め方（標準の担当がすること）
 
@@ -259,3 +260,14 @@ BSD と GNU で振る舞いの違うコマンドを、無い時の代わりの�
 - 10-4 tiers・rent-or-buy・works-dispatch に `tach.toml` を置き、works-dispatch の循環 2 組を解き、orders.py・dispatch.py を役目で分ける（10-1 の後。works-dispatch は仕組みのダッシュボードの直しの後）。状態: 頼んだ（仕組み 20261205-220040-431aaa）
 
 持ち主が選ぶ物だった、graphloops を消すか（設計の文書の「順と見込み」の 1）は、消すと決まった。2026-12-06 にプラグインごと消した（見直し 20261205-221415-1727d2）ので、graphloops の `tach.toml`・循環・大きいファイルは頼まない。
+
+### 11 回目（2026-12-08、タスク 20261208-110912-5fae84）
+
+持ち主の言葉（「ライブラリ化できるものはそろってきてますか」「ライブラリを意識したかっこいい作りにしていきますか」）を受け、works を除く全部のプラグインを棚卸しし、ライブラリにする物と留める物を分け、配り方を既製品と比べて[設計の文書](../specs/2026-12-08-shared-libraries-design.md)にした。続けて守る決まりは[プラグインをまたぐライブラリ](shared-libraries.md)の標準にした。どれも今壊れてはいない（今の写しは全部 `scripts/shared-copies.py` が揃いを見ている）。
+
+- 11-1 正本を `libs/` に集め（claude_auth・multi-account・pick-python・新しい filex）、`.claude/company.toml` の仕組みの受け持ちに `libs/` を足し、works-dispatch を新しい形にする。状態: 頼んだ（仕組み 20261208-111744-80e4d6）
+- 11-2 attention の写しを `scripts/vendor/` へ移し、`run-python.sh` を pick-python に、原子的な書き込みを filex に替える（11-1 の後）。状態: 頼んだ（見渡し 20261208-111819-366205）
+- 11-3 gates の写しを `hooks/vendor/` へ移し、ロックと原子的な書き込みを filex に替える（11-1 の後）。状態: 頼んだ（点検 20261208-111822-ff09bf）
+- 11-4 convergence-loops の `run-python.sh` を pick-python の写しに替える（11-1 の後）。状態: 頼んだ（見直し 20261208-111834-454a7d）
+- 11-5 tiers と rent-or-buy の原子的な書き込みを filex の写しに替える（11-1 の後）。状態: 頼んだ（仕組み 20261208-111844-5c21de）
+- 11-6 `scripts/shared-copies.py` に、写しが `vendor/` の下に在ることと、パッケージの写しに欠けが無いことを見る項目を足す。状態: 頼んだ（作業 20261208-111805-59cfd1）
