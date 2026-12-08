@@ -29,16 +29,6 @@
    "attention/workflows/my-turn-dig.js": 1876,
    "multi-account/multi_account.py": 693,
    "tests/my-turn-dig-dry.mjs": 1552,
-   "works-dispatch/dispatch/tests/test_board.py": 1669,
-   "works-dispatch/dispatch/tests/test_company.py": 1158,
-   "works-dispatch/dispatch/tests/test_deliver.py": 2047,
-   "works-dispatch/dispatch/tests/test_dispatch.py": 1174,
-   "works-dispatch/dispatch/tests/test_land.py": 1819,
-   "works-dispatch/dispatch/tests/test_lifecycle.py": 1296,
-   "works-dispatch/dispatch/tests/test_move.py": 1106,
-   "works-dispatch/dispatch/tests/test_retire.py": 1137,
-   "works-dispatch/dispatch/tests/test_role.py": 1099,
-   "works-dispatch/dispatch/tests/test_wake.py": 4382,
    "works-dispatch/dispatch/vendor/multi_account.py": 693
   },
   "long_funcs": {
