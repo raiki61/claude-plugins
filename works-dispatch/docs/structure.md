@@ -78,7 +78,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `queuerun.py` — `--queue-run`（main へ入れる列に並んで外のツールのコマンドを 1 つ走らせる）。
 - `queuecmds.py` — 順番待ちのタスクを扱うコマンド（`--take`・`--withdraw`・`--first`）。`--take --ask` は `orders.ask` を呼ぶ。`orders.py` から分けた。
 - `askqueue.py` — `--ask` の宛先の部署が立っているときに、タスクを順番待ちに積む段（同じ中身の確かめ・積み・部署を動かす）。`orders.py` から分けた。
-- `asknew.py` — `--ask` の宛先の部署が無いときに、新しい部署を立てて最初の文でタスクを渡す段（名前とブランチを決める・立てる道を走らせる・届いたかを書く）。`orders.py` の `_Asking` が継ぐ。`orders.py` から分けた。
+- `asknew.py` — `--ask` の宛先の部署が無いときに、新しい部署を立てて最初の文でタスクを渡す段（部署の名前とブランチを決める・作業場を用意して会話を起動する `deptstart.py` の `--task` の処理に渡す・届いたかをログに書く）。`orders.py` の `_Asking` が継ぐ。`orders.py` から分けた。
 - `askboss.py` — `--ask` の依頼元（boss）と親のタスク（cause）を決める部品（依頼元の鍵・渡された依頼元を借りる・窓口を依頼元にする・打った場所が受けているタスク）。`orders.py` から分けた。
 - `calls.py` — 機械窓口の流れ（ツールの呼び出しと `--land` の合図）。
 - `delivers.py` — 結果報告の流れ（`--deliver`）。
@@ -134,7 +134,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `roleload.py` — 会社の形のファイルを読んで、役の項目・gh のアカウント・頭の項目の表にする（`roleload.load`）。形の違う役は注記に書いて外す。`nodes/role.py` から分けた。
 - `rolelaunch.py` — 部署と窓口を起動する設定を組み立てる（旗の model・effort・account、起動したときの字 `launch_key`、`--settings` の中身、keepalive と自動の compact の線、設定のファイルの書き込み）。`nodes/role.py` から分けた。ノードの `nodes/tree.py` が読むので、ノードに置かず共有の部品にした。
 - `wakenames.py` — 待ち受けと順番待ちが使う名前: 受信箱の置き場と場所の鍵（`key`）、部署と窓口の属性（`REST`・`COMPACT`・`FINISHED`・`MOVE_TO` など）の名前、宛先の作り方（`address`・`addresses`）、残った `/clear` の見分け（`own_clear`）。ファイルは読み書きしない。
-- `wakestate.py` — 受信箱の `wake/` の控えの読み書き（keepalive と compact の判断・裏の処理を残したターン・ログを読んだ所・席の空いた待ち受け）と、`--tree` が出す止まった部署の見立て（`long_wait`・`finish_stuck`）。
+- `wakestate.py` — 受信箱の `wake/` の控えの読み書き（keepalive と compact の判断・裏の処理を残したターン・ログを読んだ所・窓口の席〔本社で持ち主と話す会話の枠〕が空いている間に、席に付いていない会話に張る待ち受け）と、`--tree` が出す止まった部署の見立て（`long_wait`・`finish_stuck`）。
 - `wakemark.py` — 待ち受けの印（`claim`・`release`・`read_mark`）と、生きた会話の印を探す口（`listening`・`alive`・`watching`）、タスクの錠（`ask_lock`）。
 - `wakequeue.py` — 部署ごとの順番待ちを受信箱の `queue/` に積む・並べる・探す・取る・移す（`enqueue`・`queued`・`take`・`move`）。
 - `health.py` — 受信箱のまわりの、壊れても知らせが来ない所を見て、`--tree` と `--todo` の注記にする。
