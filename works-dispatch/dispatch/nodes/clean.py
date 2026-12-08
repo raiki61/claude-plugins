@@ -282,29 +282,35 @@ def departments(places, attrs_of, session_of, is_clean, unpushed, merged, head_s
                "state": (s or {}).get("state") or (s or {}).get("status") or "gone", "pid": (s or {}).get("pid"), "pr_head": head_sha(path),
                "removable": False, "reason": None, "waiting": []}
         rows.append(row)
-        if attrs.get("lifecycle") == gitx.PERSISTENT:
-            row["reason"] = "persistent"
-        elif s is not None and not ended(s):
-            row["reason"] = "running"
-        elif queued(path):
-            row["reason"] = "queued"
-        elif attrs.get("ask") and attrs.get("delivered") != attrs["ask"]:
-            row["reason"] = "open_ask"   # 受けたタスクを結果報告していない（--done と --retire も断る）
-        elif not branch and not merged(path):
-            # ブランチに乗っていなくても、先頭がメインブランチに入っていれば失う物は無い（読むために main の commit を開いた
-            # 部署が、そのまま残った。2026-10-19 の claude-plugins の見渡し）
-            row["reason"] = "no_branch"
-        elif not is_clean(path):
-            row["reason"] = "dirty"
-        elif unpushed(path):
-            row["reason"] = "unpushed"
-        elif not merged(path):
-            row["reason"] = "not_merged"
-        elif asked := list(waiting(path, attrs)):
-            row["reason"], row["waiting"] = "waiting", asked
-        else:
-            row["removable"] = True
+        _decide_removable(row, attrs, s, is_clean, unpushed, merged, queued, waiting)
     return rows
+
+
+def _decide_removable(row, attrs, s, is_clean, unpushed, merged, queued, waiting):
+    """部署 1 件の行 row に、消してよいか（removable）と、消せない訳（reason。waiting のときは waiting も）を書く。訳は上から順に当て、最初の物で止める。"""
+    path, branch = row["path"], row["branch"]
+    if attrs.get("lifecycle") == gitx.PERSISTENT:
+        row["reason"] = "persistent"
+    elif s is not None and not ended(s):
+        row["reason"] = "running"
+    elif queued(path):
+        row["reason"] = "queued"
+    elif attrs.get("ask") and attrs.get("delivered") != attrs["ask"]:
+        row["reason"] = "open_ask"   # 受けたタスクを結果報告していない（--done と --retire も断る）
+    elif not branch and not merged(path):
+        # ブランチに乗っていなくても、先頭がメインブランチに入っていれば失う物は無い（読むために main の commit を開いた
+        # 部署が、そのまま残った。2026-10-19 の claude-plugins の見渡し）
+        row["reason"] = "no_branch"
+    elif not is_clean(path):
+        row["reason"] = "dirty"
+    elif unpushed(path):
+        row["reason"] = "unpushed"
+    elif not merged(path):
+        row["reason"] = "not_merged"
+    elif asked := list(waiting(path, attrs)):
+        row["reason"], row["waiting"] = "waiting", asked
+    else:
+        row["removable"] = True
 
 
 KEPT_TMP = ("company", "kept-tmp")   # 共通の .git の下の、消した部署の会話の一時の置き場の写し

@@ -49,6 +49,64 @@ def settings_info_path(settings_dir, root):
     return os.path.join(settings_dir, SETTINGS_DIR, urllib.parse.quote(os.path.realpath(root), safe="") + ".toml")
 
 
+def _skill_launch(s, label, got, problems):
+    """受け持ち 1 件の、起動のときに効く値（model・effort・account）を got に足す。形が違う値は、そのフィールドだけ外して知らせる。"""
+    # その部署を起動するときの --model と --effort。役の値より先に効く（role.launch_flags）。形の違う値はそのフィールドだけ外し、役の値で起動する
+    if "model" in s and not (isinstance(s["model"], str) and s["model"] and s["model"] != role.INHERIT):
+        problems.append(f"{label}の model は空でないモデルの名前（inherit は作っていない。依頼元の会話の"
+                        f"今のモデルを外から読む口が無い）。外して、役の model で起動する")
+    elif "model" in s:
+        got["model"] = s["model"]
+    if "effort" in s and s["effort"] not in role.EFFORTS + (role.INHERIT,):
+        problems.append(f"{label}の effort は {'・'.join(role.EFFORTS + (role.INHERIT,))} のどれか。"
+                        f"外して、役の effort で起動する")
+    elif "effort" in s:
+        got["effort"] = s["effort"]
+    # その部署を新しく立てるときに先に使うアカウント。役の値より先に効く（role.launch_account）。形が違えば外し、役の値で選ぶ
+    if "account" in s and not (isinstance(s["account"], str) and s["account"].strip()):
+        problems.append(f"{label}の account は空でないアカウントの名前。外して、役の account で選ぶ")
+    elif "account" in s:
+        got["account"] = s["account"].strip()
+
+
+def _skill_settings(s, label, got, problems):
+    """受け持ち 1 件の settings（部署を起動するときの Claude Code の設定）を got に足す。表でなければ外して知らせる。"""
+    # その部署を起動するときの --settings に、役の [roles.settings] の上から重ねる Claude Code の設定（role.settings_for）。表でなければ外す
+    if "settings" in s and not isinstance(s["settings"], dict):
+        problems.append(f"{label}の settings は表。外して、役の settings だけで起動する")
+    elif s.get("settings"):
+        got["settings"] = s["settings"]
+        # 自動の compact の割合（autoCompactPercent）の形が違えば知らせる（起動するときは外す。role.chat_settings）
+        odd_pct = role.compact_problem(s["settings"], f"{label}の settings")
+        if odd_pct:
+            problems.append(odd_pct)
+
+
+def _skill_life(s, label, got, problems, lifetimes):
+    """受け持ち 1 件の起動方法（start）と部署の寿命（lifetime）を got に足す。形が違えば外して知らせる。"""
+    # 起動方法（周期かコマンド・返す先。start ノード）。形が違えば外し、その受け持ちは起動しない
+    got["start"] = start.parse(s.get("start"), label, problems)
+    # lifetime（部署の寿命）: until-idle は受け持ちの名前の部署を頼まれたときだけ立て（--ask が立て、手が空いたら --done で畳む）、
+    # per-ask はタスクごとに別の一度きりの部署（「<受け持ち>：<タスク番号の終わり 6 字>」。role.per_ask_name）で受けて並べて進め、
+    # always はいつも立てておく。書かなければ受け持ちの役の lifetime（lifetimes。無ければ per-ask）。形が違えば外して役の値で扱う
+    own = role.lifetime_of(s.get("lifetime"), label, problems)
+    got["lifetime"] = own or (lifetimes.get(got["role"]) if got["role"] else None) or role.PER_ASK
+
+
+def _skill_rules(s, label, got, problems):
+    """受け持ち 1 件の rent_or_buy と paths を got に足す。形が違えば外して知らせる。"""
+    # rent_or_buy = false: この受け持ちの部署に借りるか買うかの判断（keepalive と compact）を効かせない。役の値より先に効く（role.rent_or_buy_of）
+    if "rent_or_buy" in s and not isinstance(s["rent_or_buy"], bool):
+        problems.append(f"{label}の rent_or_buy は true か false。外して、役の値で扱う")
+    else:
+        got["rent_or_buy"] = s.get("rent_or_buy")
+    # paths: この受け持ちが預かるファイル（/ で終わればフォルダ、ほかは fnmatch の形）。--land が受け持ちの外の変更を知らせる（land.outside）。形が違えば外す
+    if "paths" in s and not (isinstance(s["paths"], list) and all(isinstance(x, str) and x.strip() for x in s["paths"])):
+        problems.append(f"{label}の paths は空でないパスの並び。外して、受け持ちの外の照合をしない")
+    elif s.get("paths"):
+        got["paths"] = [x.strip() for x in s["paths"]]
+
+
 def _skills(raw, where, problems, lifetimes=None):
     """会社の形の受け持ち（[[skills]]）の並びを読む。lifetimes は役の名前 → 役の lifetime（受け持ちに lifetime が無いときに使う。前の
     名前でも引ける）。"""
@@ -61,49 +119,12 @@ def _skills(raw, where, problems, lifetimes=None):
         if not isinstance(s, dict) or not isinstance(s.get("name"), str):
             problems.append(f"{where}: skills[{i}] に name が無い")
             continue
+        label = f"{where}: skills[{i}]（{s['name']}）"
         got = {k: s[k] if isinstance(s.get(k), str) else None for k in ("id", "name", "description", "role")}
-        # その部署を起動するときの --model と --effort。役の値より先に効く（role.launch_flags）。形の違う値はそのフィールドだけ外し、役の値で起動する
-        if "model" in s and not (isinstance(s["model"], str) and s["model"] and s["model"] != role.INHERIT):
-            problems.append(f"{where}: skills[{i}]（{s['name']}）の model は空でないモデルの名前（inherit は作っていない。依頼元の会話の"
-                            f"今のモデルを外から読む口が無い）。外して、役の model で起動する")
-        elif "model" in s:
-            got["model"] = s["model"]
-        if "effort" in s and s["effort"] not in role.EFFORTS + (role.INHERIT,):
-            problems.append(f"{where}: skills[{i}]（{s['name']}）の effort は {'・'.join(role.EFFORTS + (role.INHERIT,))} のどれか。"
-                            f"外して、役の effort で起動する")
-        elif "effort" in s:
-            got["effort"] = s["effort"]
-        # その部署を新しく立てるときに先に使うアカウント。役の値より先に効く（role.launch_account）。形が違えば外し、役の値で選ぶ
-        if "account" in s and not (isinstance(s["account"], str) and s["account"].strip()):
-            problems.append(f"{where}: skills[{i}]（{s['name']}）の account は空でないアカウントの名前。外して、役の account で選ぶ")
-        elif "account" in s:
-            got["account"] = s["account"].strip()
-        # その部署を起動するときの --settings に、役の [roles.settings] の上から重ねる Claude Code の設定（role.settings_for）。表でなければ外す
-        if "settings" in s and not isinstance(s["settings"], dict):
-            problems.append(f"{where}: skills[{i}]（{s['name']}）の settings は表。外して、役の settings だけで起動する")
-        elif s.get("settings"):
-            got["settings"] = s["settings"]
-            # 自動の compact の割合（autoCompactPercent）の形が違えば知らせる（起動するときは外す。role.chat_settings）
-            odd_pct = role.compact_problem(s["settings"], f"{where}: skills[{i}]（{s['name']}）の settings")
-            if odd_pct:
-                problems.append(odd_pct)
-        # 起動方法（周期かコマンド・返す先。start ノード）。形が違えば外し、その受け持ちは起動しない
-        got["start"] = start.parse(s.get("start"), f"{where}: skills[{i}]（{s['name']}）", problems)
-        # lifetime（部署の寿命）: until-idle は受け持ちの名前の部署を頼まれたときだけ立て（--ask が立て、手が空いたら --done で畳む）、
-        # per-ask はタスクごとに別の一度きりの部署（「<受け持ち>：<タスク番号の終わり 6 字>」。role.per_ask_name）で受けて並べて進め、
-        # always はいつも立てておく。書かなければ受け持ちの役の lifetime（lifetimes。無ければ per-ask）。形が違えば外して役の値で扱う
-        own = role.lifetime_of(s.get("lifetime"), f"{where}: skills[{i}]（{s['name']}）", problems)
-        got["lifetime"] = own or (lifetimes.get(got["role"]) if got["role"] else None) or role.PER_ASK
-        # rent_or_buy = false: この受け持ちの部署に借りるか買うかの判断（keepalive と compact）を効かせない。役の値より先に効く（role.rent_or_buy_of）
-        if "rent_or_buy" in s and not isinstance(s["rent_or_buy"], bool):
-            problems.append(f"{where}: skills[{i}]（{s['name']}）の rent_or_buy は true か false。外して、役の値で扱う")
-        else:
-            got["rent_or_buy"] = s.get("rent_or_buy")
-        # paths: この受け持ちが預かるファイル（/ で終わればフォルダ、ほかは fnmatch の形）。--land が受け持ちの外の変更を知らせる（land.outside）。形が違えば外す
-        if "paths" in s and not (isinstance(s["paths"], list) and all(isinstance(x, str) and x.strip() for x in s["paths"])):
-            problems.append(f"{where}: skills[{i}]（{s['name']}）の paths は空でないパスの並び。外して、受け持ちの外の照合をしない")
-        elif s.get("paths"):
-            got["paths"] = [x.strip() for x in s["paths"]]
+        _skill_launch(s, label, got, problems)
+        _skill_settings(s, label, got, problems)
+        _skill_life(s, label, got, problems, lifetimes)
+        _skill_rules(s, label, got, problems)
         out.append({"model": None, "effort": None, "settings": None, "account": None, "rent_or_buy": None, "paths": None, **got})
     return out
 
@@ -139,41 +160,34 @@ def company_name(root, info):
     return info.get("name") or os.path.basename(os.path.normpath(root))
 
 
-def read_info(root, settings_dir, g=gitx, committed=None):
-    """その会社の情報。{source: origin|repo|settings|None, path, text, name, description, skills, problems, notes}。会社の形を読む場所を
-    決めるのはこの 1 か所で、読む順は origin の既定のブランチに commit された物（committed。path は ref:パス の札）、元の clone の作業
-    ツリーの物、設定の置き場の物。text は読んだ中身（role.load・land.read_rules に渡す。同じ物を読み直さない）。
-    読めない・形の違うファイルは problems に書き、そこで止める（次の置き場へ落とさない。書いた物が効いていないことを隠さない）。
-    notes は、止めずに知らせる事（origin/HEAD が無い clone の直し方〔head_note〕と、会社の形の知らない鍵・外した鍵〔keys にも入れる。
-    --tree の会社の注記に出す〕）。知らない鍵で止めるのは、ゲートを持つ所（役の項目〔role.load の odd〕と [land]〔land.read_rules〕）だけ。
-    g は git の口（ports.git）。committed を渡せば、origin の既定のブランチの物をそれで読む（既定は committed_info を g で）。"""
+def _locate_info(root, settings_dir, g, committed):
+    """会社の情報を読む場所を決めて中身を読む。(early, source, path, text, notes)。early は、そこで止める read_info の結果（情報が無い・
+    読めないとき）で、止めないなら None。"""
     got = committed(root) if committed else committed_info(root, g)
     notes = []
     if got:
-        source, path, text = "origin", got[0], got[1]
+        return None, "origin", got[0], got[1], notes
+    notes = [n for n in [head_note(root, g)] if n]
+    places = [("repo", os.path.join(root, *INFO_FILE))]
+    if settings_dir:
+        places.append(("settings", settings_info_path(settings_dir, root)))
+    for source, path in places:
+        if os.path.isfile(path):
+            break
     else:
-        notes = [n for n in [head_note(root, g)] if n]
-        places = [("repo", os.path.join(root, *INFO_FILE))]
-        if settings_dir:
-            places.append(("settings", settings_info_path(settings_dir, root)))
-        for source, path in places:
-            if os.path.isfile(path):
-                break
-        else:
-            return _blank(notes=notes)
-        try:
-            with open(path, encoding="utf-8") as f:
-                text = f.read()
-        except (OSError, UnicodeDecodeError) as e:
-            out = _blank(source, path, notes)
-            out["problems"].append(f"{path}: 読めない（{e}）")
-            return out
-    out = {**_blank(source, path, notes), "text": text}
+        return _blank(notes=notes), None, None, None, notes
     try:
-        raw = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as e:
-        out["problems"].append(f"{path}: TOML として読めない（{e}）")
-        return out
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError) as e:
+        out = _blank(source, path, notes)
+        out["problems"].append(f"{path}: 読めない（{e}）")
+        return out, source, path, None, notes
+    return None, source, path, text, notes
+
+
+def _info_header(raw, path, out):
+    """会社の情報の頭の項目（name・description・desk）を out に読む。形の違う物は problems に書く。"""
     for k in ("name", "description"):
         if isinstance(raw.get(k), str):
             out[k] = raw[k]
@@ -184,6 +198,26 @@ def read_info(root, settings_dir, g=gitx, committed=None):
         out["desk"] = desk   # ほかの会社の窓口が兼ねる（「会社/名前」）。本社に窓口が立っていないときの窓口
     elif "desk" in raw:
         out["problems"].append(f"{path}: desk は「会社/名前」の文字列で書く（ほかの会社の窓口が兼ねるとき）")
+
+
+def read_info(root, settings_dir, g=gitx, committed=None):
+    """その会社の情報。{source: origin|repo|settings|None, path, text, name, description, skills, problems, notes}。会社の形を読む場所を
+    決めるのはこの 1 か所で、読む順は origin の既定のブランチに commit された物（committed。path は ref:パス の札）、元の clone の作業
+    ツリーの物、設定の置き場の物。text は読んだ中身（role.load・land.read_rules に渡す。同じ物を読み直さない）。
+    読めない・形の違うファイルは problems に書き、そこで止める（次の置き場へ落とさない。書いた物が効いていないことを隠さない）。
+    notes は、止めずに知らせる事（origin/HEAD が無い clone の直し方〔head_note〕と、会社の形の知らない鍵・外した鍵〔keys にも入れる。
+    --tree の会社の注記に出す〕）。知らない鍵で止めるのは、ゲートを持つ所（役の項目〔role.load の odd〕と [land]〔land.read_rules〕）だけ。
+    g は git の口（ports.git）。committed を渡せば、origin の既定のブランチの物をそれで読む（既定は committed_info を g で）。"""
+    early, source, path, text, notes = _locate_info(root, settings_dir, g, committed)
+    if early is not None:
+        return early
+    out = {**_blank(source, path, notes), "text": text}
+    try:
+        raw = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        out["problems"].append(f"{path}: TOML として読めない（{e}）")
+        return out
+    _info_header(raw, path, out)
     shape = role.load(path, text)
     lifetimes = {**{old: shape["roles"][now]["lifetime"] for old, now in shape["former"].items()},
                  **{name: r["lifetime"] for name, r in shape["roles"].items()}}
@@ -264,23 +298,29 @@ def copied_from(office, attrs):
     return (attrs["name"], attrs.get("role")) == (office.get("name"), office.get("role"))
 
 
-def build(company_roots, places_of, panes, attrs_of, info_of, sessions=None):
-    """会社の並び。places_of は 元の clone のルート → herdr.worktrees の並び（元の clone 自身は linked=False）。panes は herdr の
-    ペインの並び。attrs_of は 部署の場所 → その部署の git の属性。info_of は ルート → read_info の結果。sessions は
-    アカウントの名 → そのアカウントの claude agents --json --all の並び（無ければ会話を見ない）。"""
-    every = [(root, p) for root in company_roots for p in places_of.get(root, []) if not p.get("prunable")]
-    flat = [p for _, p in every]
+def _owned_panes(flat, panes):
+    """部署（id）→ その部署の物のペインの並び（_owner で決める）。"""
     owned = {}
     for pane in panes:
         got = _owner(flat, pane)
         if got is not None:
             owned.setdefault(id(got), []).append(pane)
-    attrs = {id(p): attrs_of(p["path"]) for p in flat}
+    return owned
+
+
+def _place_attrs(company_roots, every, attrs_of):
+    """部署（id）→ その部署の git の属性。本社の属性の写しを載せた worktree は部署に数えず、属性を空にする（copied_from）。"""
+    attrs = {id(p): attrs_of(p["path"]) for _, p in every}
     for root in company_roots:
         # 本社の属性の写しを載せた worktree は部署に数えない（copied_from）
         office = next((attrs[id(p)] for r, p in every if r == root and not p.get("linked")), {})
         for p in (p for r, p in every if r == root and p.get("linked") and copied_from(office, attrs[id(p)])):
             attrs[id(p)] = {}
+    return attrs
+
+
+def _found_sessions(flat, attrs, sessions):
+    """部署（id）→ その部署の会話の並び。会話は属性の会話の id で結び、無ければ会話の作業フォルダの場所で結ぶ。"""
     by_id = {a.get("session"): p for p in flat for a in [attrs[id(p)]] if a.get("session")}
     found = {}
     for account, items in (sessions or {}).items():
@@ -288,38 +328,59 @@ def build(company_roots, places_of, panes, attrs_of, info_of, sessions=None):
             got = by_id.get(s.get("sessionId")) or _deepest(flat, s.get("cwd"))
             if got is not None:
                 found.setdefault(id(got), []).append({**s, "account": account})
+    return found
+
+
+def _department_row(p, a, seat, mine, talks, sessions):
+    """部署 1 件の行。p は herdr.worktrees の 1 件、a はその属性、seat は役の席、mine はその部署のペイン、talks はその部署の会話（新しい順）。"""
+    main = next((s for s in talks if a.get("session") and s.get("sessionId") == a["session"]), None) or \
+        next(iter(talks), None)
+    return {
+        "path": p["path"], "branch": p.get("branch"), "head_office": not p.get("linked"),
+        "workspace": p.get("workspace") or next((x.get("workspace_id") for x in mine), None),
+        "state": session_state(main),
+        "session": None if main is None else {k: main.get(k) for k in ("id", "sessionId", "name", "account", "kind",
+                                                                       "state", "status", "cwd")},
+        "sessions": len(talks),
+        "talk_gone": talk_gone(a, sessions),
+        "panes": [{"pane_id": x["pane_id"], "label": x.get("label"), "agent": x.get("agent"),
+                   "agent_status": x.get("agent_status"),
+                   "agent_session": x.get("agent_session")} for x in mine],
+        "attrs": a,
+        "role": a.get("role"), "seat": seat,
+        "account": a.get("account") or (main or {}).get("account"),
+        "name": a.get("name") or (main or {}).get("name"), "boss": a.get("boss"),
+    }
+
+
+def _company_rows(root, info, every, attrs, owned, found, sessions):
+    """会社 1 件の部署の行の並び。本社（元の clone）を頭に、部署は herdr の作業場の並びと同じ仕事の流れの順（role.flow_rank）、同じ順の中は
+    ブランチの名前。"""
+    rows = []
+    duties = [x.get("name") for x in info.get("skills", [])]
+    shape = role.load(info.get("path"), info.get("text"))
+    seats = {id(p): role.seat(attrs[id(p)], info.get("skills", []), shape) for r, p in every if r == root}
+    for p in sorted((p for r, p in every if r == root),
+                    key=lambda p: (p.get("linked", False), *role.flow_rank(seats[id(p)], attrs[id(p)].get("name"), duties),
+                                   p.get("branch") or "")):
+        talks = sorted(found.get(id(p), []), key=lambda s: -(s.get("startedAt") or 0))
+        rows.append(_department_row(p, attrs[id(p)], seats[id(p)], owned.get(id(p), []), talks, sessions))
+    return rows
+
+
+def build(company_roots, places_of, panes, attrs_of, info_of, sessions=None):
+    """会社の並び。places_of は 元の clone のルート → herdr.worktrees の並び（元の clone 自身は linked=False）。panes は herdr の
+    ペインの並び。attrs_of は 部署の場所 → その部署の git の属性。info_of は ルート → read_info の結果。sessions は
+    アカウントの名 → そのアカウントの claude agents --json --all の並び（無ければ会話を見ない）。"""
+    every = [(root, p) for root in company_roots for p in places_of.get(root, []) if not p.get("prunable")]
+    flat = [p for _, p in every]
+    owned = _owned_panes(flat, panes)
+    attrs = _place_attrs(company_roots, every, attrs_of)
+    found = _found_sessions(flat, attrs, sessions)
     companies = []
     for root in company_roots:
         info = info_of(root)
-        rows = []
-        # 本社（元の clone）を頭に、部署は herdr の作業場の並びと同じ仕事の流れの順（role.flow_rank）、同じ順の中はブランチの名前
-        duties = [x.get("name") for x in info.get("skills", [])]
-        shape = role.load(info.get("path"), info.get("text"))
-        seats = {id(p): role.seat(attrs[id(p)], info.get("skills", []), shape) for r, p in every if r == root}
-        for p in sorted((p for r, p in every if r == root),
-                        key=lambda p: (p.get("linked", False), *role.flow_rank(seats[id(p)], attrs[id(p)].get("name"), duties),
-                                       p.get("branch") or "")):
-            a = attrs[id(p)]
-            mine = owned.get(id(p), [])
-            talks = sorted(found.get(id(p), []), key=lambda s: -(s.get("startedAt") or 0))
-            main = next((s for s in talks if a.get("session") and s.get("sessionId") == a["session"]), None) or \
-                next(iter(talks), None)
-            rows.append({
-                "path": p["path"], "branch": p.get("branch"), "head_office": not p.get("linked"),
-                "workspace": p.get("workspace") or next((x.get("workspace_id") for x in mine), None),
-                "state": session_state(main),
-                "session": None if main is None else {k: main.get(k) for k in ("id", "sessionId", "name", "account", "kind",
-                                                                               "state", "status", "cwd")},
-                "sessions": len(talks),
-                "talk_gone": talk_gone(a, sessions),
-                "panes": [{"pane_id": x["pane_id"], "label": x.get("label"), "agent": x.get("agent"),
-                           "agent_status": x.get("agent_status"),
-                           "agent_session": x.get("agent_session")} for x in mine],
-                "attrs": a,
-                "role": a.get("role"), "seat": seats[id(p)],
-                "account": a.get("account") or (main or {}).get("account"),
-                "name": a.get("name") or (main or {}).get("name"), "boss": a.get("boss"),
-            })
+        rows = _company_rows(root, info, every, attrs, owned, found, sessions)
         companies.append({"root": root, "name": company_name(root, info),
                           "info_source": info.get("source"), "info_path": info.get("path"),
                           "description": info.get("description"), "skills": info.get("skills", []), "desk_of": info.get("desk"),
@@ -392,6 +453,102 @@ def away_note(d):
     return "・会話が居ない（受けたタスクは結果報告済みなので attach で戻さなくてよい。次の --ask が戻してから頼む）"
 
 
+def _skill_line(s):
+    """受ける仕事 1 件の行。"""
+    return (f"  受ける仕事: {s['name']}" + (f"（{s['description']}）" if s["description"] else "")
+            + (f" → {s['role']}" if s["role"] else "")
+            + "".join(f"  {k} {s[k]}" for k in ("model", "effort") if s.get(k))
+            + (f"  先に使うアカウント {s['account_wish']}" if s.get("account_wish") else "")
+            + (f"  起動方法: {(s['start']['every'] + ' ごとか') if s['start']['every'] else ''}--start"
+               f"、{s['start']['report_to']} に返す" if s.get("start") else "")
+            + (f"（前 {_at(s.get('last_started'))}・次 {_at(s.get('next_start'))}）"
+               if "next_start" in s else "")
+            + (f"  {s['lifetime']}" if s.get("lifetime") else "")
+            + ("  rent-or-buy off" if s.get("rent_or_buy") is False else "")
+            + (f"  宛て方 {s['ask']}" if s.get("ask") else ""))
+
+
+def _desk_lines(c):
+    """窓口の行（無ければ空の並び）。"""
+    if c.get("desk"):
+        desk = c["desk"]   # model・effort はこの会社の本社の窓口だけ（ほかの会社が兼ねる窓口は、その会社の行に出る）
+        return [f"  窓口: {desk['name']}（受ける仕事に当たらない件・部署をまたぐ件）"
+                + ("".join(f"  {k} {desk[k] or '既定'}" for k in ("model", "effort")) if "model" in desk else "")
+                + f"  宛て方 {desk['ask']}"]
+    if "desk" in c and c["skills"]:
+        return ["  窓口: 名付けていない（本社で持ち主と話す会話から --desk を打つと名付く）"]
+    return []
+
+
+def _tool_line(t):
+    """ツール 1 件の行。"""
+    return (f"  ツール: {t['role']}/{t['name']}" + (f"（{t['title']}）" if t["title"] else "")
+            + f"  片づかなければ {t['fallback_role']} に回す"
+            + (f"（先に使うアカウント {t['account']}）" if t.get("account") else "") + f"  外れ {t['misses']} 回")
+
+
+def _queue_field(d):
+    """部署の順番待ちのフィールド（止まっていれば、その訳と動かし方を添える）。"""
+    stuck = ("渡す待ち受けが居ない" + ("（窓口の席の会話がもう居ない。窓の会話が --desk で席に付くまで渡らない"
+                                      + ("。受けたままのタスクも持っている）" if d.get("holder_gone") else "）")
+                                      if d.get("seat_vacant") else
+                                      "（受けたままのタスクを持つ会話がもう居ない）" if d.get("holder_gone") else "")
+             if d.get("stalled") else WAIT_BLOCKS.format(*d["wait_blocks"]) if d.get("wait_blocks") else
+             (f"渡さずに待っている（{d['held']}）" if d.get("held") else None))
+    # 受けたままのタスクを持つ会話が居ない形は、--nudge で動かせないことがある（unstick.seat_lost）ので、動かし方を先に見せる
+    how = "--dry-run で動かし方を見る" if d.get("holder_gone") or d.get("seat_vacant") else "で動かす"
+    return (f"順番待ち {d['queue']} 件（{d['queue_dir']}）"
+            + (f"  ! {stuck}（--nudge {d['name'] or d['branch']} {how}）" if stuck else ""))
+
+
+def _stuck_fields(d):
+    """部署の止まりのフィールド（裏の処理を待ったままの会話・畳まれない終わりの印・会話の id の欠け）。"""
+    fields = []
+    if d.get("long_wait"):
+        w = d["long_wait"]
+        fields.append(f"! 裏の処理{'（' + str(w['tasks']) + ' 本）' if w.get('tasks') else ''}を待ってターンを終えたまま、"
+                      f"{_at(w['since'])} から同じタスクで会話が動いていない（待つ処理が終わらない形かを窓で確かめる）")
+    if d.get("finish_stuck"):
+        w = d["finish_stuck"]
+        fields.append(f"! 終わりの印（--done）が有るのに、裏の処理{'（' + str(w['tasks']) + ' 本）' if w.get('tasks') else ''}を残した"
+                      f"{_at(w['since'])} のターンの終わりから畳まれていない（畳む待ち受けが居ない。--retire {d['name'] or d['branch']} で畳む）")
+    if d.get("no_talk_id"):
+        fields.append("! 会話の id（company.session）が無い（窓の会話が落ちたとき、--ask か --nudge が会話の一覧の部署の場所の会話で戻して書き戻す）")
+    return fields
+
+
+def _department_line(d, i, depts):
+    """部署 1 件の行（i は depts の中の順番）。"""
+    head = "本社" if d["head_office"] else ("└" if i == len(depts) - 1 else "├")
+    fields = [STATES[d["state"]] + (f"（会話 {d['sessions']}）" if d["sessions"] > 1 else "")]
+    if d["name"]:
+        fields.append(f"会話 {d['name']}")
+    fields += [f"役 {d['role'] or '-'}" + (f"（{role.seat_label(d['seat'])}）" if d.get("seat") else ""), f"アカウント {d['account'] or '-'}", f"依頼元 {d['boss'] or '-'}",
+               f"窓 {'あり' if d['panes'] else 'なし'}" + (away_note(d) if d.get("talk_away") else "")]
+    own = role.own_of(d.get("attrs"))
+    if any(own.values()):
+        # 立てるときに渡した部署だけのモデルと effort（会社の形の受け持ち・役の値より先に効く。role.launch_spec）
+        fields.append("部署だけの起動の設定 " + "・".join(f"{k} {v}" for k, v in own.items() if v))
+    if d.get("queue"):
+        fields.append(_queue_field(d))
+    fields += _stuck_fields(d)
+    if d.get("tool_place"):
+        return f"  {head} （ツールの一時の場所）  {d['path']}  ツールが走り終えれば消える。作った処理が居なければ、次にツールを走らせるときと --clean --apply が消す"
+    return f"  {head} {d['branch'] or '（ブランチ無し）'}  " + "  ".join(fields)
+
+
+def _ask_lines(c):
+    """動いているタスクの行（無ければ空の並び）。"""
+    if not c.get("asks"):
+        return []
+    out = [f"  動いているタスク（ログでまだ閉じていない物。{len(c['asks'])} 件）:"]
+    for a in c["asks"]:
+        stamp = time.strftime("%m-%d %H:%M", time.localtime(a["at"])) if a.get("at") else "-"
+        out.append(f"    {a['id']}  {stamp}  {a['from'] or '-'} → {a['to'] or '-'}  {a['state']}"
+                   + (f"  {a['title']}" if a.get("title") else ""))
+    return out
+
+
 def lines(companies):
     """人の読む形。会社ごとに、頭の行・受ける仕事（と宛て方）・窓口・本社・部署の行。"""
     if not companies:
@@ -402,71 +559,11 @@ def lines(companies):
         out.append(f"{c['name']}  {c['root']}" + (f"  （会社の情報: {where}）" if where else "  （会社の情報なし）"))
         if c["description"]:
             out.append(f"  {c['description']}")
-        for s in c["skills"]:
-            out.append(f"  受ける仕事: {s['name']}" + (f"（{s['description']}）" if s["description"] else "")
-                       + (f" → {s['role']}" if s["role"] else "")
-                       + "".join(f"  {k} {s[k]}" for k in ("model", "effort") if s.get(k))
-                       + (f"  先に使うアカウント {s['account_wish']}" if s.get("account_wish") else "")
-                       + (f"  起動方法: {(s['start']['every'] + ' ごとか') if s['start']['every'] else ''}--start"
-                          f"、{s['start']['report_to']} に返す" if s.get("start") else "")
-                       + (f"（前 {_at(s.get('last_started'))}・次 {_at(s.get('next_start'))}）"
-                          if "next_start" in s else "")
-                       + (f"  {s['lifetime']}" if s.get("lifetime") else "")
-                       + ("  rent-or-buy off" if s.get("rent_or_buy") is False else "")
-                       + (f"  宛て方 {s['ask']}" if s.get("ask") else ""))
-        if c.get("desk"):
-            desk = c["desk"]   # model・effort はこの会社の本社の窓口だけ（ほかの会社が兼ねる窓口は、その会社の行に出る）
-            out.append(f"  窓口: {desk['name']}（受ける仕事に当たらない件・部署をまたぐ件）"
-                       + ("".join(f"  {k} {desk[k] or '既定'}" for k in ("model", "effort")) if "model" in desk else "")
-                       + f"  宛て方 {desk['ask']}")
-        elif "desk" in c and c["skills"]:
-            out.append("  窓口: 名付けていない（本社で持ち主と話す会話から --desk を打つと名付く）")
-        for t in c.get("tools", []):
-            out.append(f"  ツール: {t['role']}/{t['name']}" + (f"（{t['title']}）" if t["title"] else "")
-                       + f"  片づかなければ {t['fallback_role']} に回す"
-                       + (f"（先に使うアカウント {t['account']}）" if t.get("account") else "") + f"  外れ {t['misses']} 回")
+        out += [_skill_line(s) for s in c["skills"]]
+        out += _desk_lines(c)
+        out += [_tool_line(t) for t in c.get("tools", [])]
         out += [f"  ! {p}" for p in c["problems"] + c.get("health", [])]
         depts = c["departments"]
-        for i, d in enumerate(depts):
-            head = "本社" if d["head_office"] else ("└" if i == len(depts) - 1 else "├")
-            fields = [STATES[d["state"]] + (f"（会話 {d['sessions']}）" if d["sessions"] > 1 else "")]
-            if d["name"]:
-                fields.append(f"会話 {d['name']}")
-            fields += [f"役 {d['role'] or '-'}" + (f"（{role.seat_label(d['seat'])}）" if d.get("seat") else ""), f"アカウント {d['account'] or '-'}", f"依頼元 {d['boss'] or '-'}",
-                       f"窓 {'あり' if d['panes'] else 'なし'}" + (away_note(d) if d.get("talk_away") else "")]
-            own = role.own_of(d.get("attrs"))
-            if any(own.values()):
-                # 立てるときに渡した部署だけのモデルと effort（会社の形の受け持ち・役の値より先に効く。role.launch_spec）
-                fields.append("部署だけの起動の設定 " + "・".join(f"{k} {v}" for k, v in own.items() if v))
-            if d.get("queue"):
-                stuck = ("渡す待ち受けが居ない" + ("（窓口の席の会話がもう居ない。窓の会話が --desk で席に付くまで渡らない"
-                                                  + ("。受けたままのタスクも持っている）" if d.get("holder_gone") else "）")
-                                                  if d.get("seat_vacant") else
-                                                  "（受けたままのタスクを持つ会話がもう居ない）" if d.get("holder_gone") else "")
-                         if d.get("stalled") else WAIT_BLOCKS.format(*d["wait_blocks"]) if d.get("wait_blocks") else
-                         (f"渡さずに待っている（{d['held']}）" if d.get("held") else None))
-                # 受けたままのタスクを持つ会話が居ない形は、--nudge で動かせないことがある（unstick.seat_lost）ので、動かし方を先に見せる
-                how = "--dry-run で動かし方を見る" if d.get("holder_gone") or d.get("seat_vacant") else "で動かす"
-                fields.append(f"順番待ち {d['queue']} 件（{d['queue_dir']}）"
-                              + (f"  ! {stuck}（--nudge {d['name'] or d['branch']} {how}）" if stuck else ""))
-            if d.get("long_wait"):
-                w = d["long_wait"]
-                fields.append(f"! 裏の処理{'（' + str(w['tasks']) + ' 本）' if w.get('tasks') else ''}を待ってターンを終えたまま、"
-                              f"{_at(w['since'])} から同じタスクで会話が動いていない（待つ処理が終わらない形かを窓で確かめる）")
-            if d.get("finish_stuck"):
-                w = d["finish_stuck"]
-                fields.append(f"! 終わりの印（--done）が有るのに、裏の処理{'（' + str(w['tasks']) + ' 本）' if w.get('tasks') else ''}を残した"
-                              f"{_at(w['since'])} のターンの終わりから畳まれていない（畳む待ち受けが居ない。--retire {d['name'] or d['branch']} で畳む）")
-            if d.get("no_talk_id"):
-                fields.append("! 会話の id（company.session）が無い（窓の会話が落ちたとき、--ask か --nudge が会話の一覧の部署の場所の会話で戻して書き戻す）")
-            if d.get("tool_place"):
-                out.append(f"  {head} （ツールの一時の場所）  {d['path']}  ツールが走り終えれば消える。作った処理が居なければ、次にツールを走らせるときと --clean --apply が消す")
-                continue
-            out.append(f"  {head} {d['branch'] or '（ブランチ無し）'}  " + "  ".join(fields))
-        if c.get("asks"):
-            out.append(f"  動いているタスク（ログでまだ閉じていない物。{len(c['asks'])} 件）:")
-            for a in c["asks"]:
-                stamp = time.strftime("%m-%d %H:%M", time.localtime(a["at"])) if a.get("at") else "-"
-                out.append(f"    {a['id']}  {stamp}  {a['from'] or '-'} → {a['to'] or '-'}  {a['state']}"
-                           + (f"  {a['title']}" if a.get("title") else ""))
+        out += [_department_line(d, i, depts) for i, d in enumerate(depts)]
+        out += _ask_lines(c)
     return out

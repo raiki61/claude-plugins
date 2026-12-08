@@ -89,21 +89,8 @@ def read_rules(path, role=None, text=None):
     [land] にだけ書ける。"""
     out = {"mode": "none", "gate": None, "check": None, "main": None, "queue": None, "batch": 1, "after": [],
            "baselines": [], "problems": []}
-    if not path or text is None and not os.path.isfile(path):
-        return out
-    try:
-        if text is None:
-            with open(path, "rb") as f:
-                raw = tomllib.load(f).get("land")
-        else:
-            raw = tomllib.loads(text).get("land")
-    except (OSError, tomllib.TOMLDecodeError) as e:
-        out["problems"].append(f"{path}: TOML として読めない（{e}）")
-        return out
+    raw = _land_table(path, text, out)
     if raw is None:
-        return out
-    if not isinstance(raw, dict):
-        out["problems"].append(f"{path}: land が表で無い")
         return out
     out["problems"] += known_keys.land(raw, path, role)
     out["after"] = _after(raw.get("after", []), path, out["problems"])
@@ -116,6 +103,35 @@ def read_rules(path, role=None, text=None):
     roles = raw.get("roles", {})
     if role and isinstance(roles, dict) and isinstance(roles.get(role), dict):
         layers.append(roles[role])
+    _layer_fields(layers, path, out)
+    _check_mode(path, out)
+    return out
+
+
+def _land_table(path, text, out):
+    """会社の形のファイルの [land] の表。読まずに止める（ファイルが無い・表が無い・読めない・表で無い）ときは None で、読めない・表で無いは
+    out の problems に書く。"""
+    if not path or text is None and not os.path.isfile(path):
+        return None
+    try:
+        if text is None:
+            with open(path, "rb") as f:
+                raw = tomllib.load(f).get("land")
+        else:
+            raw = tomllib.loads(text).get("land")
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        out["problems"].append(f"{path}: TOML として読めない（{e}）")
+        return None
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        out["problems"].append(f"{path}: land が表で無い")
+        return None
+    return raw
+
+
+def _layer_fields(layers, path, out):
+    """頂きの [land]、続けて役の [land.roles.<役>] の順に、文字列の項目（FIELDS）を out に重ねる。空・文字列でなければ problems に書く。"""
     for layer in layers:
         for k in FIELDS:
             if k in layer:
@@ -123,6 +139,10 @@ def read_rules(path, role=None, text=None):
                     out[k] = layer[k].strip()
                 else:
                     out["problems"].append(f"{path}: land の {k} が空でない文字列で無い")
+
+
+def _check_mode(path, out):
+    """land.mode と、ff-after-ci のときの land.gate・land.check の整合を確かめ、違えば out の problems に書く。"""
     if out["mode"] not in MODES:
         out["problems"].append(f"{path}: land.mode は {'・'.join(MODES)} のどれか（{out['mode']} は知らない）")
     if out["mode"] == "ff-after-ci":
@@ -132,7 +152,6 @@ def read_rules(path, role=None, text=None):
             out["problems"].append(f"{path}: land.gate が check なのに land.check（手元の検証のコマンド）が無い")
         elif out["gate"] != GATE_CHECK and not re.fullmatch(r"[^*]+/\*", out["gate"]):
             out["problems"].append(f"{path}: land.gate は check か、固定の頭の後ろに /* を付けたブランチの形（例 release/*）")
-    return out
 
 
 def gate_branch(gate, name, branch):
