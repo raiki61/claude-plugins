@@ -257,10 +257,22 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 読み手から見て変わる所: `copies` の読み手の木で、複写先の右に出ていた「複写元: <元>」が出なくなり、設定の無い読み手と同じく新規（`+`）とだけ出る。`false` の読み手でも、改名は削除と新規に割らずに 1 行で出る。試験（`tests/changemap-suite.py` の `test_reader_rename_setting_cannot_change_the_tree_or_the_frames`）は、設定なし・`false`・`true`・`copies` の 4 通りで、木とコードブロックが設定なしのときと同じかを見る。
 
+### 複雑さの規則に当たる関数（16 本。2026-12-08、タスク 09ac56）
+
+業務改革の照合（`docs/reform/code-dirt.py`。ruff の C901〔McCabe の複雑さ〕が既定の 10 を超える関数）に当たっていた 22 本のうち、/check-world の外の 16 本を、同じファイルの中で名前の付いた段に分け、10 以下にした。分け方は場合ごとの処理を段の関数にし、場合から値への表にできる物は表にした。どれも前の版と、作った入力（実の差分・手で作った端の例・乱数）で戻り値と例外を比べ、全部同じだった。
+
+- /catchup の 6 本: `catchup_diff.parse_diff`・`catchup_fetch.resolve_target`・`catchup_judge.reason_table`・`catchup_switch.switch_branch`・`fileoutline.file_head`・`gitdiff.split_diff`（22838 通り）
+- /my-turn・/milestone-map・/what-am-i-doing の 7 本: `milestone_graph.cycles_of`・`my_turn_prior.prior_reuse`・`my_turn_quotes.why_missing`・`my_turn_quotes.check_rows`・`my-turn-prep.py` の `check_report`・`sync`・`what-am-i-doing.py` の `read`（18421 通り）
+- /reflect の 3 本: `reflect_assets.frontmatter_description`・`reflect_privacy.leaks`・`reflect_sessions.scan`（6300 通り）
+
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 
 2026-12-08 の時点で残る物と、分けない訳。数は `git ls-files` に載った attention の本体のコード（`.py`・`.js`・`.mjs`・`.sh`）を数えた。
 
 - `workflows/my-turn-dig.js`（1876 行。2026-12-08 のタスク 20ffe7 で最後の段「ごっそり消す目」を足して 1801 行から増えた）と `workflows/dig-world.js`（836 行）: Workflow のツールは台本を 1 本だけ読み、ほかのファイルを import できないので、ファイルには分けない。`my-turn-dig.js` の約 400 行は `prompts/*.md` から生成した観点の文で、手で直す所ではない（`node attention/scripts/gen-prompts.mjs`）。関数は、どちらも 50 行以下にした。
 - `scripts/steps-prep.py`（636 行）と、`steps-headless.py` の `main`（113 行）・`steps-prep.py` の `collect_deps`（54 行）: /check-world は持ち主の別のリポジトリ my_notes で作り直し中で、Tach の外に置いている（上の「今ある例外」）。作り直すときに、共用する関数を `scripts/lib/` へ下ろして分ける。
+- 複雑さの規則に当たる関数（6 本）: `steps-headless.py` の `main`（20）・`steps-prep.py` の `shape_problems`（18）・`collect_deps`（13）・`toml_strings`（11）・`score-world.py` の `tool_calls`（12）・`steps/world/copied/excerpts.py` の `verify`（13）。どれも /check-world の物で、上と同じ訳で作り直すときに分ける。`copied/` は元の worldcheck の写しで、組み込むときに消す。
+- 重なったコード（3 組）:
+  - `workflows/dig-lines.js` と `workflows/dig-world.js` の小さい関数（`clean`・`fnv`・`meansWords` と、入力の照合）の 2 組: Workflow の台本はほかのファイルを読めないので、同じ文を両方に置き、空回しの試験が同じかを見る。
+  - `scripts/lib/vscode_view.py` の `ipc_sockets` と works-dispatch の `dispatch/vscode.py` の `sockets`: works-dispatch の開く口を attention の開き方にそろえる仕組みの部署のタスク（5e5a1f）で、1 か所に寄せる（ぶつからないよう、こちらは今は触らない）。
 - 試験（リポジトリのルートの `tests/`。点検の受け持ち）: 1000 行を超えていた 5 本のうち 4 本（`whose-turn-suite.py`・`catchup-case.py`・`catchup-html-suite.py`・`my-turn-prep-case.py`）は、入口と役目ごとの部品（`tests/whose_turn_suite_*.py`・`catchup_case_*`・`catchup_html_*`・`my_turn_prep_*`）に分けた（分け方は `tests/layout.md` の決まり 6）。残る `my-turn-dig-dry.mjs`（1543 行）は点検の受け持ちで、別の回に分ける。
