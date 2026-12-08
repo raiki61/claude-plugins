@@ -74,6 +74,7 @@ def _ansi_c_end(text, j):
         j += 2 if text[j] == "\\" else 1
     return min(j + 1, len(text))
 
+
 _HEREDOC_HEAD_RE = re.compile(r"<<(-)?\s*")
 
 

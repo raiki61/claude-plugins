@@ -244,6 +244,7 @@ class Simple:
         weak = [op for op in plain if op not in _SEQUENTIAL]
         self.sep = weak[0] if weak else (plain[-1] if plain else "")
 
+
 _OP_RE = re.compile(r"&&|\|\||;;|[;&|()\n]")
 
 
@@ -323,6 +324,7 @@ def split_commands(tokens):
 def simple_commands(tokens):
     """演算子で区切った単純コマンドのトークン列を返す。リダイレクトは演算子と行き先ごと除く。"""
     return [c.args for c in split_commands(tokens)]
+
 
 _SEQUENTIAL = (";", "&&", "\n")   # 前のコマンドの効果(代入・cd)が後ろへ届く区切り
 

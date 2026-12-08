@@ -16,14 +16,14 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 入口は 4 本で、中身は役目ごとの部品に在る。矢印は「import する」の向きで、どの部品も自分より下の物だけを読む（循環しない）。
 
 - 入口（`hooks.json` が起動する。Tach では `<root>`）
-  - `coldread-gate.py`: 投稿の初見読み（引数なし）・手元の文書の初見読み（`docs-record`・`docs-check`・`docs-check-async`・`docs-session-end`）・main に入れる前のゲート（`branch-check`）・手で 1 本読む（`read`）・観点の正本を出す（`prompt`）。中身は下の `coldread_*` を全部読み、名前を写すだけ。
+  - `coldread-gate.py`: 投稿の初見読み（引数なし）・手元の文書の初見読み（`docs-record`・`docs-check`・`docs-check-async`・`docs-session-end`）・main に入れる前のゲート（`branch-check`）・手で 1 本読む（`read`）・観点の正本を出す（`prompt`）。coldread は、会話の経緯を持たない読み手（`claude -p`）に、投稿の本文や手元の文書を初見で読ませて通じるかを確かめる仕組みで、この入口が 1 つにまとめている。中身は下の `coldread_*` を全部読み、名前を写すだけ。
   - `search-gate.py` → `searchgate_*`。`wait-gate.py` → `waitgate_text`。`dest-gate.py`（投稿の宛先を許可一覧で縛る）は部品を持たない。この 3 本は `gate_shell` を読み、要るときだけ `gate_shell.load_coldread()` で `coldread-gate.py` をパスから読む（import の文でないので Tach は見ない）。
 - 殻の共有: `gate_shell`（標準入出力を UTF-8 に・coldread を読む口・止めた記録を書いて拒む口）→ `claude_auth`。
-- 認証: `claude_auth`（Claude Code の設定の置き場と読み手の資格の決め方）。正本はリポジトリのルートの `scripts/claude_auth.py` で、ここは写し。直すのは正本だけ（`scripts/shared-copies.py` が揃える）。
-- coldread の部品（上の物ほど下回り）
+- 認証: `claude_auth`（読み手の `claude -p` を起動するときに、認証を子の環境へ足す部品。coldread_common は、状態の置き場の決め方でこれに頼る。Claude Code の設定の置き場と読み手の資格の決め方）。正本はリポジトリのルートの `scripts/claude_auth.py` で、ここは写し。直すのは正本だけ（`scripts/shared-copies.py` が揃える）。
+- coldread の部品（上の物ほど下回り。「→」は、左の部品が右の部品を読む（import する）向き。「何も読まない」は、ほかの部品を import しない意味）。「投稿」は、`gh` で GitHub に書き込むコマンド（issue・PR の本文やコメントなど）と、works-dispatch の結果報告（`--deliver`）の送信を指す。works-dispatch は、部署（作業ごとの別の会話）を立てて頼み・結果報告を返すこのリポジトリのプラグイン（`works-dispatch/`）
   - `coldread_common`: 状態の置き場・ロック・失敗の知らせ・git の呼び方（`_git` は bytes、`_git_text` は字）→ `claude_auth`
   - シェルの字の解析（下の「投稿の判定」）: `coldread_lex`（何も読まない）・`coldread_subst` → lex・`coldread_shield` → lex・`coldread_normalize` → lex・subst・shield・`coldread_shell` → lex・subst
-  - `coldread_dispatch`: works-dispatch の結果報告の読み（持ち主への問いの取り出し・送った本文の鍵）。何も読まない
+  - `coldread_dispatch`: works-dispatch の結果報告の読み（送る要約のうち持ち主に向けた問い `[[open]]` だけの取り出し `owner_view` と、送った本文を覚えるための要約の値 `sent_digests`）。ほかの部品を import しない
   - コマンドの見分け: `coldread_heads` → lex・shell・`coldread_values` → lex・shell・`coldread_ghargs` → heads・`coldread_classify` → lex・heads・values・ghargs
   - `coldread_screen`: 投稿先の画面 → common・heads・ghargs
   - 本文の取り出し: `coldread_bodyenv` → common・shell・heads・`coldread_bodywriters` → bodyenv ほか・`coldread_bodyfiles` → bodywriters ほか・`coldread_body` → 上の部品
@@ -33,7 +33,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
   - 手元の文書の部品 `coldread_doc_*`（下の「手元の文書の初見読み」）→ 上の部品
   - `coldread_docs`: 書いた役の終わりの読み（docs-check）→ 文書の部品
   - `coldread_post`: 投稿のゲートの本体（`main`）→ 上の部品と `coldread_doc_state`・`coldread_doc_record`
-  - `coldread_branch`: main に入れる前のゲート（branch-check）→ 上の部品と `coldread_doc_state`・`base`・`excerpt`・`pick`・`read`
+  - `coldread_branch`: main に入れる前のゲート（branch-check）→ 上の部品と `coldread_doc_state`・`coldread_doc_base`・`coldread_doc_excerpt`・`coldread_doc_pick`・`coldread_doc_read`（下の「手元の文書の初見読み」の部品）
 - searchgate の部品: `searchgate_limits`（何も読まない）・`searchgate_paths`（何も読まない）・`searchgate_text` → limits・`searchgate_tools` → limits・`searchgate_scope` → limits・paths
 - waitgate の部品: `waitgate_text`（何も読まない）
 - `run-python.sh`: フックと手で打つコマンドが Python を選ぶ入口（OS をまたぐ標準 docs/standards/cross-os.md）。
@@ -118,6 +118,6 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 ## 長い関数の分け方
 
 字を 1 字ずつ読む状態機械は、局所の変数を多くの段が読み書きするので、1 回の読みを class にして状態を `self` に移し、段ごと（`_in_*`）と字の種類ごと（`_on_*`）のメソッドに分ける（`waitgate_text._HashScan`・`coldread_shield._Shield`・`coldread_normalize._Normalize`・`searchgate_text._QuotedBodies`・`searchgate_scope._Layout`）。どのメソッドも次に読む位置を返し、読み切れないと決めた所は `_Unreadable` を投げて、入口の関数が元の返り値に替える。段の並びの長い関数（`classify`・`analyze`・`dest_of`・`screen_for` など）は、段ごとの関数に分ける。
-振る舞いを変えずに移すには、1 本ずつ進めて main に入れ、CI の試験に掛ける。手元では試験を回さず、元の if の分岐の中身と新しいメソッドの本体を AST で突き合わせて確かめる（`self.x` を `x` に、元の `continue` をメソッドの `return i` に、元の読めないときの `return` を `raise _Unreadable` に読み替えて比べる）。
+振る舞いを変えずに移すには、1 本ずつ進めて main に入れ、CI の試験に掛ける。手元では試験を回さず、元の if の分岐の中身と新しいメソッドの本体を AST で突き合わせて確かめる（`self.x` を `x` に、元の `continue` をメソッドの `return i`（`i` は次に読む位置）に、元の読めないときの `return` を `raise _Unreadable` に読み替えて比べる）。
 
-まだ目安を超える物は、次の回で分ける（数は結果報告に書く）。
+まだ目安（1 ファイル 500 行・1 関数 50 行）を超える物は、次の回で分ける。
