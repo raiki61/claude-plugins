@@ -8,7 +8,7 @@ import tomllib
 import unittest
 
 from . import DISPATCH, fakegit  # noqa: F401
-from . import land_cases, test_deliver
+from . import land_cases, test_deliver_ask, test_deliver_check, test_deliver_fallen, test_deliver_report
 from .worlds import FlowWorld
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
 import claudex
@@ -130,7 +130,7 @@ class TaskWithoutRepos(unittest.TestCase):
 class AskWithoutRepos(FlowWorld, unittest.TestCase):
     """頼む・結果報告する（--ask・--deliver）の流れを、[[repos]] の無い設定で回す。--ask・--deliver の道で設定の [[repos]] が効くのは、
     新しい部署を立てるときに会社の repo を決める所（orders.ask の config.repo_at。最小の repo になり、source は代表の clone）だけなので、
-    test_deliver.Flow のうちその道を通る本と、設定を読んで打った場所から会社を決めて頼んで結果報告するひと回りの本だけを回し直す（ほかの本は
+    test_deliver_*.py の Flow の組（FlowAsk・FlowReport など）のうちその道を通る本と、設定を読んで打った場所から会社を決めて頼んで結果報告するひと回りの本だけを回し直す（ほかの本は
     [[repos]] を読まず、同じ入力・同じ結論になる）。"""
 
     def setUp(self):
@@ -138,7 +138,7 @@ class AskWithoutRepos(FlowWorld, unittest.TestCase):
         drop_repos(self.cfg)
 
 
-# AskWithoutRepos が回し直す test_deliver.Flow の本。新しい部署を立てる道（orders.ask の config.repo_at を通る。retire.spread も
+# AskWithoutRepos が回し直す、test_deliver_*.py の Flow の組の本。新しい部署を立てる道（orders.ask の config.repo_at を通る。retire.spread も
 # queuecmds.take からこの道を通る）と、設定を読み（roster.survey）打った場所から会社と受信箱を決めて頼んで結果報告するひと回り
 ASK_WITHOUT_REPOS = (
     "test_ask_to_a_role_without_a_resident_department_starts_one_through_the_task_path",
@@ -158,8 +158,20 @@ ASK_WITHOUT_REPOS = (
     "test_ask_typed_in_another_clone_returns_to_the_askers_own_inbox",
     "test_deliver_brings_the_main_clone_up_to_a_push_that_skipped_land",
 )
+# 本を持つ組。名前はこの中のどれか 1 つに在る（無ければ import の時に名前を添えて落ちる）
+FLOW_CASES = (test_deliver_ask.FlowAsk, test_deliver_report.FlowReport, test_deliver_check.FlowCheck, test_deliver_fallen.FlowFallen)
+
+
+def _flow_test(name):
+    """Flow の組から、名前 name の試験の本を引く。"""
+    found = [vars(c)[name] for c in FLOW_CASES if name in vars(c)]
+    if len(found) != 1:
+        raise AttributeError(f"{name} は Flow の組（{', '.join(c.__name__ for c in FLOW_CASES)}）にちょうど 1 つ在るはず（{len(found)} 個）")
+    return found[0]
+
+
 for _name in ASK_WITHOUT_REPOS:
-    setattr(AskWithoutRepos, _name, getattr(test_deliver.Flow, _name))
+    setattr(AskWithoutRepos, _name, _flow_test(_name))
 
 
 class LandGhUser(land_cases.LandCase):
