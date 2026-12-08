@@ -37,7 +37,7 @@
 
 ## 守らせ方
 
-- 決まり 5 の置き場・決まり 6 の揃い・パッケージの全部のファイルを写すこと: `scripts/shared-copies.py`（軽い検査 `bash scripts/light-check.sh` と CI）。置き場とファイルの欠けを見る項目は、台帳の 11 回目で作業に頼んで足す。入るまでは、各担当が移すときに目で揃える。
+- 決まり 5 の置き場・決まり 6 の揃い・パッケージの全部のファイルを写すこと: `scripts/shared-copies.py`（軽い検査 `bash scripts/light-check.sh` と CI）。置き場とファイルの欠けを見る項目は 624c8f98 で入った（台帳の 11-6）。今 `vendor/` の外に在る写しは、台本の中の一覧 `OUTSIDE_VENDOR` に載せて通し、移した担当が同じ commit で一覧から消す（消し忘れも赤）。
 - 決まり 3 と 7: 使う側の `tach.toml`（CI と軽い検査の `tach check`）。ライブラリが使う側やほかのライブラリを読むと、`depends_on = []` の置き場からの向きとして赤になる。
 - 決まり 4: 機械では守らせない。Tach の公開の口の検査（[Tach の interfaces](https://docs.gauge.sh/usage/interfaces)）は import の文だけを見るが、使う側の多くはモジュールを import して `claude_auth.config_dir` のように属性で読むので、検査が素通りする。見直しの役が見る。
 - 決まり 1・2: 機械では守らせない。新しい写しを作る担当が、この標準と設計の文書の棚卸しを見て決める。
