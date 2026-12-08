@@ -70,6 +70,8 @@ uv run --no-project --with pytest python -m pytest tests/py   # ルートの pyt
 
 `/review-loop` が「固有規約の把握」でここを読んだら、差分に次の決まり破りがあれば、ふつうの不具合と同じく [block]（必ず直す指摘）として報告し、破った決まりを正本（ルートの `CLAUDE.md` など）から引いて書く。
 
+main へ入れる前の見直し役（部署が `--land` の前に立てる convergence-loops の inspector）も、この一覧で差分を見る。初見の読み手（cold reader）はツールを持たず構成図や既存のコードを読めないので、ファイルを足した・コードを変えた差分は inspector に見せる（役「担当」「作業」の本文の決まり）。
+
 一覧は決まりの写しでなく索引で、決まりの中身と訳は正本が持つ。機械が止める物は、`REVIEW.md` の「固有規約の把握」の決め（機械で既に赤くなる検査は緑の確認だけに留める）のとおり、軽い検査（`bash scripts/light-check.sh`）が緑かを確かめるだけにする。
 
 - 試験を手元で回した、または回す手順を足した（`bash tests/run.sh`・`sh works/tests/run.sh`・pytest・unittest・模擬実行の台本・変異テスト。サブエージェントに回させるのも入る）。正本: ルートの `CLAUDE.md` の「試験」と `docs/adr/0077-tests-run-only-in-ci.md`。上の「動作確認」のセクション全体（コードブロックと、`FAIL_ON_SKIP=1 bash tests/run.sh` などの散文）は、手で clone して直す人のための物で、部署（works-dispatch がタスクごとに立てる AI の会話）には当たらない。
@@ -81,3 +83,6 @@ uv run --no-project --with pytest python -m pytest tests/py   # ルートの pyt
   - 件数が増えた（新しい当たりを基準に呑ませた）。
 
   正本: ルートの `CLAUDE.md` の「会話」。件数が基準と違えば軽い検査が止めるが、基準を書き直せば緑になるので、訳は目で見る。
+- 足した・移したファイルが、その受け持ちの構成図の置き場の決まりに合わない。構成図がファイルを 1 つずつ載せる物は、構成図への載せ漏れも入る。正本: `works-dispatch/docs/structure.md` の「新しいファイルを置く場所」・`attention/docs/code-layout.md` の「新しいファイルを置く場所」・`gates/docs/hooks-layout.md` の「新しいファイルの置き場の決まり」・`convergence-loops/docs/structure.md` の「新しいファイルを置く場所の決まり」・`tests/layout.md` の「新しいファイルの置き場の決まり」。import の向きは Tach（軽い検査の `scripts/tach.sh`）が止めるので、緑を確かめるだけ。
+- 1 件の出来事だけに当てた特例・分岐・回避の条件を足した、または出来事 1 件の再現だけをなぞる試験を足した。正本: ルートの `CLAUDE.md` の「判断の線」の「直しは症状を塞がず、原因の設計を直す」の項。
+- 既に在る関数・部品と同じ働きの処理を、それを呼ばずに新しく書いた。字面が違っても働きが同じ物を見る（字面の重なりは機械が受け持つ）。正本: `convergence-loops/REVIEW.md` の「整合性観点」の「標準機構の迂回」と、各構成図の寄せ先の決まり（例: `convergence-loops/docs/structure.md` の「新しいファイルを置く場所の決まり」の 7）。

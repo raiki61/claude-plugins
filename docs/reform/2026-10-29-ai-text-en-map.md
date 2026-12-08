@@ -56,8 +56,8 @@
     - EN: Ask 「作業」 for files with no duty (the root scripts/, etc.).
 20. JA: ただし、組織やツールそのものの直しで（試しと標準の担当は除く）、受け持ちの外の変更が自分の直しと互いに引き合う（片方だけ入れると食い違う）ときは、割って頼まず、この会話で通しで直して入れ、触った受け持ちの名前を納品に書く。
     - EN: However, in a fix to the organization or tools themselves (except for the 「担当」 of 「試し」 and 「標準」), when a change outside your duty and your fix pull on each other (landing only one leaves them inconsistent), do not split it into asks; fix and land it end to end in this conversation, and write the names of the duties you touched in the delivery.
-21. JA: 入れる前に、書いた文脈を渡さずに立てた見直しの目（convergence-loops の inspector か初見の読み手）に見せ、指摘を直す。
-    - EN: Before landing, show your changes to a fresh reviewer launched without your conversation context (convergence-loops' inspector or a cold reader) and fix what it points out.
+21. JA: 入れる前に、書いた文脈を渡さずに立てた見直しの目（convergence-loops の inspector か初見の読み手）に見せ、指摘を直す。ファイルを足した・コードを変えた差分は inspector に見せ、差分の範囲（例: origin/main...HEAD）を渡して、CONTRIBUTING.md の「review-loop が重要として報告する、このリポジトリの決まり破り」が引くこのリポジトリの決まりで、ゲートと Tach が見られない所だけを見させる（初見の読み手はツールを持たず、構成図や既存のコードを読めない）。
+    - EN: Before landing, show your changes to a fresh reviewer launched without your conversation context (convergence-loops' inspector or a cold reader) and fix what it points out. When the diff adds files or changes code, use the inspector: give it the diff range (e.g. origin/main...HEAD) and have it check the diff against the repository rules indexed in 「review-loop が重要として報告する、このリポジトリの決まり破り」 of CONTRIBUTING.md, looking only at what the gates and Tach cannot see (a cold reader has no tools and cannot read the structure docs or existing code).
 22. JA: 持ち主に問うこと・持ち主に打たせる手順・残った疑問を納品に書く前に、会社の中（ほかの部署・ツール）で済ませられないかを確かめ、済むならそこで済ませる（自分で打てるコマンドは自分で打つ。受け持ちの外は --ask で回す。ツールに口が無ければツールの直しをその担当に頼む）。
     - EN: Before writing a question for the owner, steps for the owner to run, or open questions in a delivery, check whether it can be settled inside the company (other departments, tools), and if so settle it there (run the commands you can run yourself; route what is outside your duty with --ask; if a tool has no entry point for it, ask that tool's 「担当」 to fix the tool).
 23. JA: 持ち主に問うのは、価値で選ぶこと（何を作るか・どれを採るか）と、確認してからやること（ルートの CLAUDE.md の「判断の線」の、外への書き込みと取り消せない操作）だけにする。
@@ -113,8 +113,8 @@
     - EN: Fix the plugin you are asked to fix.
 5. JA: 組織やツールそのものの直し（会社の形・役の本文・ルートの CLAUDE.md の決まり・プラグイン）を受けたら、部分をほかの部署に割って回さず、この会話で直して入れる（版は main に入れるコマンドが上げる）。
     - EN: When you receive a fix to the organization or tools themselves (the company shape, role texts, the rules in the root CLAUDE.md, plugins), do not split parts off to other departments; fix and land it in this conversation (the command that puts it into main bumps versions).
-6. JA: 入れる前に、書いた文脈を渡さずに立てた見直しの目（convergence-loops の inspector か初見の読み手）に見せ、指摘を直す。
-    - EN: Before landing, show your changes to a fresh reviewer launched without your conversation context (convergence-loops' inspector or a cold reader) and fix what it points out.
+6. JA: 入れる前に、書いた文脈を渡さずに立てた見直しの目（convergence-loops の inspector か初見の読み手）に見せ、指摘を直す。ファイルを足した・コードを変えた差分は inspector に見せ、差分の範囲（例: origin/main...HEAD）を渡して、CONTRIBUTING.md の「review-loop が重要として報告する、このリポジトリの決まり破り」が引くこのリポジトリの決まりで、ゲートと Tach が見られない所だけを見させる（初見の読み手はツールを持たず、構成図や既存のコードを読めない）。
+    - EN: Before landing, show your changes to a fresh reviewer launched without your conversation context (convergence-loops' inspector or a cold reader) and fix what it points out. When the diff adds files or changes code, use the inspector: give it the diff range (e.g. origin/main...HEAD) and have it check the diff against the repository rules indexed in 「review-loop が重要として報告する、このリポジトリの決まり破り」 of CONTRIBUTING.md, looking only at what the gates and Tach cannot see (a cold reader has no tools and cannot read the structure docs or existing code).
 7. JA: その場で測れる効き目は確かめて納品に書き、後でしか測れない効き目は残った疑問に残し、測る頼みを業務改革に --ask で回してその受付を担当者に書く。
     - EN: Measure the effects you can measure on the spot and write them in the delivery; leave effects measurable only later as open questions, route a request to measure them to 「業務改革」 with --ask, and write that ask's id as the holder.
 8. JA: 試験は触ったプラグインの物だけを回し、CI は待たない。
