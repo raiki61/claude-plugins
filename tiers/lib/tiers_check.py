@@ -66,6 +66,14 @@ def _first_line(text):
     return ""
 
 
+def _json(text):
+    """外のコマンドが出した JSON の字を読んだ値。読めなければ None（呼ぶ側が、読めない訳を項目に書く）。"""
+    try:
+        return json.loads(text or "")
+    except ValueError:
+        return None
+
+
 def _installed(probe, tier, cmd, label, version_args, guide=()):
     """コマンドが PATH に在り、版を出せるか。(点検の項目, コマンドのパスか None)"""
     path = probe.which(cmd)
@@ -85,10 +93,7 @@ def _login(probe, tier, cmd, label, dirs=None):
     dirs[cmd] へ設定のフォルダ（答えの configDirectory。2.1.309 で在るのを見た。無ければ None）を控える（check_settings が読む）。"""
     code, text = probe.auth_status(cmd)
     fix = [f"{cmd} を起動して /login を打つ（か {cmd} auth login）"]
-    try:
-        got = json.loads(text or "")
-    except ValueError:
-        got = None
+    got = _json(text)
     if not isinstance(got, dict) or not isinstance(got.get("loggedIn"), bool):
         return _item(tier, label, problem=f"{cmd} auth status --json の答えが読めない（終了コード {code}）: {_first_line(text)[:200]}",
                      fix=fix)
@@ -249,15 +254,13 @@ def check_settings(probe, launchers, dirs, config_dirs):
 def _folder_items(probe, d, cmds):
     """設定のフォルダ d（cmds はそこで起動するコマンドの並び）の settings.json を、設定（settings.NEEDS）ごとに点検した項目の並び。"""
     out = []
-    path = os.path.join(os.path.expanduser(d), "settings.json")
+    path = statusline.settings_path(d)
     who = f"。{'・'.join(cmds)} が起動するアカウント" if cmds else ""
     setup = f"tiers-settings setup --config-dir {shlex.quote(d)}"
-    try:
-        text = probe.read(path)
-        got = json.loads(text) if text and text.strip() else {}   # 無い・空は {} と同じ（tiers-settings setup も同じに扱う）
-        broken = None if isinstance(got, dict) else f"{path} の一番外が {{}} でない"
-    except (OSError, ValueError) as e:
-        got, broken = {}, f"{path} が読めない（{e}）"
+    try:   # 無い・空は {} と同じ（tiers-settings setup と同じ読み）
+        got, broken = statusline.read_settings(path, probe.read)[1], None
+    except ValueError as e:
+        got, broken = {}, str(e)
     for need in settings.NEEDS:
         label = f"{need.name}（{d}）"
         fix = [setup, f"か、{path} の{need.manual}"]
@@ -300,10 +303,7 @@ def check_herdr(probe, launchers, config_dirs=(), dirs=None):
         # status は not_running、running は false）。人向けの「status: running」の行を読まない
         # 止まっているときに 0 以外で終わっても、答えの JSON（running と socket）は読む
         code, text, err = probe.run_apart([path, "status", "server", "--json"])
-        try:
-            got = json.loads(text)
-        except ValueError:
-            got = None
+        got = _json(text)
         if isinstance(got, dict) and got.get("running") is True:
             out.append(_item(2, "herdr の動き", found="herdr の server が動いている"))
         else:

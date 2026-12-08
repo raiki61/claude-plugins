@@ -34,7 +34,6 @@ import argparse
 import collections
 import json
 import os
-import pathlib
 import sys
 
 import tiers_statusline as statusline
@@ -91,17 +90,13 @@ NEEDS = (
 
 def setup_one(config_dir):
     """(済んだか, 言うこと)。形が違う項目が 1 つでも有れば、何も書かない。"""
-    root = pathlib.Path(os.path.expanduser(config_dir))
-    if not root.is_dir():   # 打ち間違いで、使われないフォルダを作らない
+    path = statusline.settings_path(config_dir)
+    if not path.parent.is_dir():   # 打ち間違いで、使われないフォルダを作らない
         return False, f"{config_dir}: フォルダが無い（アカウントの設定のフォルダ〔CLAUDE_CONFIG_DIR に入れる物〕を渡す）"
-    path = root / "settings.json"
     try:
-        text = statusline.read_file(path)
-        settings = json.loads(text) if text and text.strip() else {}
-    except (OSError, ValueError) as e:   # フォルダ・読めない・UTF-8 でない物も、落ちずに止まる（点検と同じ扱い）
-        return False, f"{path} が JSON として読めない（{e}）。直してから、もう一度打つ"
-    if not isinstance(settings, dict):
-        return False, f"{path} の一番外が {{}} でない。直してから、もう一度打つ"
+        text, settings = statusline.read_settings(path)   # フォルダ・読めない・UTF-8 でない物も、落ちずに止まる（点検と同じ扱い）
+    except ValueError as e:
+        return False, f"{e}。直してから、もう一度打つ"
     states = [(need, *need.state(settings)) for need in NEEDS]
     broken = [said for _, state, said in states if state == BROKEN]
     if broken:

@@ -45,6 +45,11 @@ class PricesError(Exception):
         self.key, self.why, self.code = key, why, code
 
 
+def utc_date(now: Optional[float] = None) -> str:
+    """その時刻（Unix 時刻。省けば今）の UTC の日付の字（2026-12-08 の形）。写しと最新の控えの fetched と、その古さの比べに使う。"""
+    return time.strftime("%Y-%m-%d", time.gmtime(now))
+
+
 def cache_dir(env=os.environ) -> Path:
     return Path(env.get("RENT_OR_BUY_CACHE_DIR") or Path.home() / ".cache" / "rent-or-buy")
 
@@ -169,7 +174,7 @@ def refresh_latest(env=os.environ, now: Optional[float] = None) -> None:
         d.mkdir(parents=True, exist_ok=True)
         tried.touch()
         os.utime(tried, (now, now))
-        snap = _fetch_within_deadline(time.strftime("%Y-%m-%d", time.gmtime(now)))
+        snap = _fetch_within_deadline(utc_date(now))
         if snap["models"]:
             _atomic_write(d / "latest.json", json.dumps(snap, ensure_ascii=False))
     except Exception:
@@ -230,7 +235,7 @@ def _stale(fetched, snap_fetched, now: Optional[float]) -> bool:
         got = date.fromisoformat(fetched)
         if snap_fetched and got < date.fromisoformat(snap_fetched):
             return True
-        today = date.fromisoformat(time.strftime("%Y-%m-%d", time.gmtime(time.time() if now is None else now)))
+        today = date.fromisoformat(utc_date(now))
         return (today - got).days > LATEST_MAX_AGE_DAYS
     except (TypeError, ValueError):
         return True
