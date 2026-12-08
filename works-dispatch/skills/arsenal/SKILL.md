@@ -20,9 +20,9 @@ arsenal（https://github.com/raiki61/arsenal ）のワークフローを、こ�
    置き場は、環境変数 `ARSENAL_ROOT`（clone を使うとき）、無ければ Claude Code に入れた arsenal のプラグインの置き場。見つからなければ、出力の 1 行と次の 2 つの道を使う人に見せて止まる。入れる・設定するのは使う人で、代わりにしない。
    - プラグインを入れる: `claude plugin install arsenal --marketplace raiki61/arsenal`（arsenal の README の入れ方）
    - clone を使う: clone の置き場を `ARSENAL_ROOT` に書く（Claude Code の settings.json の `env` に書けば会話の Bash に届く）
-2. `<置き場>/skills/run-workflow/SKILL.md` を読み、その手順に従う。ただし次の 2 つを置き換えて打つ。
-   - 起動スクリプト `bun "${CLAUDE_PLUGIN_ROOT}/engine/launch/arsenal.ts"` は、このプラグインの入口 `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch/arsenal.py"` に置き換える（後ろの引数はそのまま）。ここの `${CLAUDE_PLUGIN_ROOT}` はこのプラグイン（works-dispatch）の置き場で、Claude Code が入れる。
-   - それ以外の `${CLAUDE_PLUGIN_ROOT}`（ワークフローの一覧 `workflows/`・README・`install-archon.ts` など）は、1 の置き場に置き換える。
+2. `<置き場>/skills/run-workflow/SKILL.md` を読み、その手順に従う。その手順は、arsenal のプラグインの置き場を変数（名前は CLAUDE_PLUGIN_ROOT。ここに `$` と波括弧で書くと、Claude Code がこのプラグインの置き場に置き換えてしまうので、名前だけを書く）で書いている。読んだ手順の中のその変数は、次のとおり置き換えて打つ。
+   - 起動スクリプト（`bun "<その変数>/engine/launch/arsenal.ts"` の形の部分）は、このプラグインの入口 `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch/arsenal.py"` に置き換える（後ろの引数はそのまま）。
+   - それ以外のその変数（ワークフローの一覧 `workflows/`・README・`install-archon.ts` など）は、1 の置き場に置き換える。
 
 ## 落とし穴
 

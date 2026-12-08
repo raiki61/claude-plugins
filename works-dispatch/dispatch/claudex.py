@@ -210,7 +210,7 @@ def catchup_commands(config_dir):
 
 def plugin_paths(name, runner=_default_runner):
     """入れたプラグイン name の置き場（installPath）の並びと、見つからない訳（見つかれば空）。読むのは公式の機械向けの出力
-    `claude plugin list --json`（id が <name>@<マーケット> の項目）。"""
+    `claude plugin list --json`（id が <name>@<マーケット> の項目。enabled が偽の物は外す）。"""
     try:
         p = runner([COMMAND, "plugin", "list", "--json"])
     except OSError as e:
@@ -221,7 +221,11 @@ def plugin_paths(name, runner=_default_runner):
         items = json.loads(p.stdout)
     except ValueError:
         return [], "%s plugin list --json の出力が JSON でない" % COMMAND
-    paths = [i["installPath"] for i in items if isinstance(i, dict) and str(i.get("id", "")).startswith(name + "@") and i.get("installPath")]
+    mine = [i for i in items if isinstance(i, dict) and str(i.get("id", "")).startswith(name + "@") and i.get("installPath")]
+    # 使う人が無効にした（enabled が偽の）物は採らない。項目の無い古い版の出力は有効と見る
+    paths = [i["installPath"] for i in mine if i.get("enabled", True) is not False]
+    if mine and not paths:
+        return [], "%s のプラグイン %s は入っているが無効になっている（%s plugin enable で有効にする）" % (NAME, name, COMMAND)
     return paths, "" if paths else "%s のプラグイン %s が入っていない（%s plugin list --json）" % (NAME, name, COMMAND)
 
 

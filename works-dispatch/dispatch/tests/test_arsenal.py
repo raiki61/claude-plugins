@@ -53,6 +53,12 @@ class PluginPaths(unittest.TestCase):
                              {"id": "works-dispatch@raiki61", "installPath": "/c"}])
         self.assertEqual(claudex.plugin_paths("arsenal", runner=lambda argv: _done(0, listed)), (["/a"], ""))
 
+    def test_disabled_plugin_is_not_used(self):
+        listed = json.dumps([{"id": "arsenal@arsenal", "installPath": "/a", "enabled": False}])
+        paths, why = claudex.plugin_paths("arsenal", runner=lambda argv: _done(0, listed))
+        self.assertEqual(paths, [])
+        self.assertTrue(why)
+
     def test_failures_return_no_paths_and_a_reason(self):
         for runner in (lambda argv: _done(1, ""), lambda argv: _done(0, "not json"), lambda argv: _done(0, "[]")):
             with self.subTest(runner=runner):
