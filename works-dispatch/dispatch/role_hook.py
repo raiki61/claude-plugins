@@ -373,7 +373,7 @@ def _rewrite_attrs(payload, cwd, attrs, env):
     """会話の id と役の名前を書き直す。返しは (属性, 書いた物の 2 項 [会話の id, 役の名前])。"""
     wrote = [None, None]
     try:
-        wrote = [roleseat.refresh_session(payload, cwd, attrs), roleshape.rename_role(cwd, attrs, env)]
+        wrote = [roleseat.refresh_session(payload, cwd, attrs, env=env), roleshape.rename_role(cwd, attrs, env)]
         if any(wrote):
             attrs = gitx.worktree_attrs(cwd)
     except (gitx.GitError, OSError) as e:

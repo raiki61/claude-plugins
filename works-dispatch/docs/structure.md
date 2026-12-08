@@ -147,7 +147,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `roleload.py` — 会社の形のファイルを読んで、役の項目・gh のアカウント・頭の項目の表にする（`roleload.load`）。形の違う役は注記に書いて外す。`nodes/role.py` から分けた。
 - `rolelaunch.py` — 部署と窓口を起動する設定を組み立てる（旗の model・effort・account、起動したときの字 `launch_key`、`--settings` の中身、keepalive と自動の compact の線、設定のファイルの書き込み）。`nodes/role.py` から分けた。ノードの `nodes/tree.py` が読むので、ノードに置かず共有の部品にした。
 - `roleshape.py` — 会社の形と部署の属性から、その場所の役の値を読む（役の名前の書き直し `rename_role`・起動の値 `launch_key`・keepalive の設定・プロンプトキャッシュの寿命と自動の compact の線）。役の本文フックと待ち受けの部品が読む。`role_hook.py` から分けた。
-- `roleseat.py` — 会話の始まりの、部署の会話の席の取り合い（やり直しで変わった会話の id の書き直し・確認で止まった起動の後に始まった会話が席を取る・2 本目の裏の会話を止める・役の本文を足してよい会話かの判定）。`role_hook.py` から分けた。
+- `roleseat.py` — 会話の始まりの、部署の会話の席の取り合い（やり直しで変わった会話の id を書き直してよいかの決まり〔`wake_hook.py` も使う〕と書き直し・確認で止まった起動の後に始まった会話が席を取る・2 本目の裏の会話を止める・役の本文を足してよい会話かの判定）。`role_hook.py` から分けた。
 - `roleopen.py` — 部署が結果報告に書いた、持ち主への質問のうち、まだ答えの記録が無い物を並べ、持ち主が会話で答えたら `--settle` で閉じるよう部署の会話に伝える文を作る（`owner_open`）。`role_hook.py` から分けた。
 - `cleankeep.py` — 場所や部署を消す前に残す物の写し（会話の一時の置き場と graphloops の盤面）と、写しの片付け（古い物と上限を超えた分を消す）。どの場所を消してよいかの選び方と、場所を消す手は持たない。`nodes/clean.py` が読み、`cleans.py`・`health.py`・`calls.py`・`role_hook.py` も読む。`nodes/clean.py` から分けた。
 - `wakenames.py` — 待ち受けと順番待ちが使う名前: 受信箱の置き場と場所の鍵（`key`）、部署と窓口の属性（`REST`・`COMPACT`・`FINISHED`・`MOVE_TO` など）の名前、宛先の作り方（`address`・`addresses`）、機械が打った字の控えの値（`typed_mark`）と、入力フィールドに残った字が機械の物かの見分け（`own_typed`）。ファイルは読み書きしない。
