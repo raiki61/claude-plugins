@@ -3,6 +3,7 @@
 並べる中身は入口 whose-turn.py の Scan が決め、行に添える事実は whose_turn_facts が組む。ここは並べ方と字の形だけを持つ。
 """
 
+# shared-copy: attention/scripts/lib/whose_turn_report.py
 # この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/whose_turn_report.py、写しは works-dispatch/dispatch/vendor/lib/whose_turn_report.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/whose_turn_report.py。
 

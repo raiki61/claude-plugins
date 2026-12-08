@@ -4,6 +4,7 @@
 判定はしない（どの段に置くかは whose_turn_tiers）。gh は呼ばない。
 """
 
+# shared-copy: attention/scripts/lib/whose_turn_facts.py
 # この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/whose_turn_facts.py、写しは works-dispatch/dispatch/vendor/lib/whose_turn_facts.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/whose_turn_facts.py。
 
