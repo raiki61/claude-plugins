@@ -24,7 +24,7 @@ five_hour は null のことがある。5 時間の枠を持たないプラン�
 
 アカウントの写し（<limits_dir>/accounts.json）は、herdr-config が dispatch の設定から書く JSON。herdr のタブバーから呼ぶ道は
 設定の TOML を読まずにこれを読む。herdr がタブバーのコマンドに渡す PATH の python3 は、macOS では OS に付いてくる 3.9 のことがあり、
-TOML を読む tomllib（3.11 から）が無いため。タブバーから呼ぶ道（このファイルと vendor/claude_auth.py・vendor/multi_account.py）は 3.9 の文法で書く。
+TOML を読む tomllib（3.11 から）が無いため。タブバーから呼ぶ道（このファイルと vendor/claude_auth.py・vendor/multi_account_lib/）は 3.9 の文法で書く。
 
 タブバーの行は、版ごとのフォルダのこのファイルでなく、herdr-config が limits_dir に写した入口（limits_entry.py。起動のたびに
 今入っている版のこのファイルを探して起動する）を指す。プラグインを上げても行を書き直さなくてよい。
@@ -47,14 +47,14 @@ import limits_probe  # noqa: E402
 import limits_store  # noqa: E402
 import limits_tabbar  # noqa: E402
 from vendor import claude_auth  # noqa: E402
-from vendor import multi_account  # noqa: E402
+from vendor.multi_account_lib import settings as ma_settings, usage as ma_usage  # noqa: E402
 
-# 控えの枠の鍵・古さの線・読み方は、複数アカウントの部品（vendor/multi_account.py。正本はリポジトリ直下の multi-account/）に在る。
+# 控えの枠の鍵・古さの線・読み方は、複数アカウントの部品（vendor/multi_account_lib/usage.py。正本はリポジトリ直下の multi-account/）に在る。
 # ここからも同じ名前で読めるようにする
-TRUST_HOURS = multi_account.TRUST_HOURS
-stale = multi_account.stale
-_num = multi_account.is_num
-read_limits = multi_account.read_usage
+TRUST_HOURS = ma_usage.TRUST_HOURS
+stale = ma_usage.stale
+_num = ma_settings.is_num
+read_limits = ma_usage.read_usage
 
 # Windows の既定の標準入出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):

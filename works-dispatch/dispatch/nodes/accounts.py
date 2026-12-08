@@ -46,30 +46,30 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from ports import chat  # noqa: E402
 import config  # noqa: E402
 import jsonio  # noqa: E402
-from vendor import multi_account  # noqa: E402
+from vendor.multi_account_lib import ranking as ma_ranking, usage as ma_usage  # noqa: E402
 
 # Windows の既定の標準出力は cp1252 などで、日本語を書くと UnicodeEncodeError で落ちる。UTF-8 に直す
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 
-# 使用率と使える時間帯から順を決める部分は、複数アカウントの部品（vendor/multi_account.py。正本はリポジトリ直下の multi-account/）に在る。
+# 使用率と使える時間帯から順を決める部分は、複数アカウントの部品（vendor/multi_account_lib/ranking.py。正本はリポジトリ直下の multi-account/）に在る。
 # ここからも同じ名前で読めるようにする（呼ぶ側と試験はこのモジュールの名前を使う）
-WINDOWS = multi_account.WINDOWS
-WEEK_HOURS = multi_account.WEEK_HOURS
-MIN_HOURS = multi_account.MIN_HOURS
-NAMED_ONLY = multi_account.NAMED_ONLY
-_window = multi_account.window
-opening = multi_account.opening
-shut = multi_account.shut
-_reopens = multi_account.reopens
-urgency = multi_account.urgency
-lasting_hot = multi_account.lasting_hot
-rank = multi_account.rank
-named = multi_account.named
-_pct = multi_account.pct
-_left = multi_account.left
-why = multi_account.why
+WINDOWS = ma_usage.WINDOWS
+WEEK_HOURS = ma_ranking.WEEK_HOURS
+MIN_HOURS = ma_ranking.MIN_HOURS
+NAMED_ONLY = ma_ranking.NAMED_ONLY
+_window = ma_ranking.window
+opening = ma_ranking.opening
+shut = ma_ranking.shut
+_reopens = ma_ranking.reopens
+urgency = ma_ranking.urgency
+lasting_hot = ma_ranking.lasting_hot
+rank = ma_ranking.rank
+named = ma_ranking.named
+_pct = ma_ranking.pct
+_left = ma_ranking.left
+why = ma_ranking.why
 RUNNING_STATES = ("working", "blocked")  # 背景の会話の state のうち、動いているもの
 # --pick の取り直しの全体の時間の上限（秒）。多くて PICK_PROBE_BUDGET + limits_probe.FETCH_WAIT と鍵の探しの分（50 秒ほど）で答えを返し、
 # 呼び手の時間切れ（my_notes の research.py は 120 秒）より先に返す
@@ -255,8 +255,8 @@ def unchecked_note(item, now):
         used = "控えの時刻が分からない（控えが無ければ、使用率の分からない物として順の最後に置いた）"
     else:
         at = f"{time.strftime('%m-%d %H:%M', time.localtime(since))}（{_left(now - since)}前）の控え"
-        used = (f"{at}は {multi_account.TRUST_HOURS} 時間より古いので、使用率の分からない物として順の最後に置いた"
-                if now - since > multi_account.TRUST_HOURS * 3600 else f"{at}の値で選んだ")
+        used = (f"{at}は {ma_usage.TRUST_HOURS} 時間より古いので、使用率の分からない物として順の最後に置いた"
+                if now - since > ma_usage.TRUST_HOURS * 3600 else f"{at}の値で選んだ")
     return f"アカウント {item['name']} の使用率を取り直せなかった（{item['reason']}）。{used}"
 
 

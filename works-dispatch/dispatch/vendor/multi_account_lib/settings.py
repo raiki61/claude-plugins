@@ -1,0 +1,150 @@
+"""設定の読み方。TOML を読んだ表から、アカウントの並びと選び方の値（Settings）を作る。
+
+shared-copy: multi-account/multi_account_lib/settings.py
+**この本文は複数のプラグインに写しで在る**。正本はリポジトリ直下の `multi-account/multi_account_lib/` で、写しを直さない（決まりは __init__.py）。
+"""
+
+import datetime
+import os
+import re
+import zoneinfo
+from typing import NamedTuple, Optional
+
+DEFAULT_LIMIT = 95
+DEFAULT_LIMITS_DIR = "~/.cache/claude-limits"
+# 早めにほかのアカウントへ移す目安。5 時間か週の枠がこの使用率に達し、その枠が DEFAULT_EARLY_RESET_HOURS より先まで戻らなければ、
+# 順で後ろに回す（lasting_hot）。上限（limit_percent）より手前で、上限に当たってターンの途中で切られる前に移すため
+DEFAULT_EARLY_PERCENT = 93
+DEFAULT_EARLY_RESET_HOURS = 1.0   # 達した枠がこの時間以内に戻るなら後ろに回さない
+# 使える時間帯（アカウントの hours）の終わりのこの分数より手前から、そのアカウントを選ばない。終わりで要求が断られ、
+# ターンの途中で切られる前に移すため
+DEFAULT_HOURS_MARGIN_MINUTES = 30
+HOURS_FORM = re.compile(r"(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2}) +(\S+)")
+HOURS_EXAMPLE = 'hours = "08:00-16:00 UTC" か hours = "17:00-25:00 Asia/Tokyo"'
+
+
+class Hours(NamedTuple):
+    """アカウントの使える時間帯。毎日 start 分（0 時からの分）から length 分の間。zone は時刻の基準（UTC か IANA の地域の名前）。"""
+    start: int
+    length: int
+    zone: str
+    text: str  # 設定に書いた字のまま（表示と訳に使う）
+
+
+class Account(NamedTuple):
+    """アカウント 1 つ。選び方（rank）とコマンドが読む鍵だけを持つ。使う側は同じ名前の属性を持つ別の型を渡してもよい。"""
+    name: str  # 使用率の控えのファイル名（<limits_dir>/<name>.json）
+    command: str  # そのアカウントで Claude Code を起動するシェルのコマンド
+    config_dir: Optional[str] = None  # Claude Code の設定のフォルダ。None は既定のフォルダ（親の CLAUDE_CONFIG_DIR か ~/.claude）
+    limits: bool = True  # 使用率の枠があるか。false は枠の無いアカウントで、控えを読まず使用率で外さない
+    hours: Optional[Hours] = None  # 使える時間帯。None は一日中使える。外では選ばない（rank）
+    named_only: bool = False  # 名指しのときだけ使うか。真なら自動の選び方（rank の eligible）に入れない
+
+
+class Settings(NamedTuple):
+    limit_percent: int
+    limits_dir: str
+    accounts: tuple
+    early_percent: int = DEFAULT_EARLY_PERCENT
+    early_reset_hours: float = DEFAULT_EARLY_RESET_HOURS
+    hours_margin_minutes: float = DEFAULT_HOURS_MARGIN_MINUTES
+
+
+def zone_of(name):
+    """時刻の基準の名前の tzinfo。UTC は地域の表（tzdata）の無い環境〔Windows など〕でも読めるよう、表を引かない。読めなければ None。"""
+    if name == "UTC":
+        return datetime.timezone.utc
+    # 地域の名前（「/」を含み、表にちょうど同じ字で在る物）だけ受ける。EST・Japan のような略や別名は、夏時間の有無などで書き手の思う
+    # 基準とずれうる。大文字と小文字の違う名前は、macOS では通り Linux では止まるので、表の字と比べて揃える
+    if "/" not in name or name not in zoneinfo.available_timezones():
+        return None
+    try:
+        return zoneinfo.ZoneInfo(name)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError):
+        return None   # 表に在っても読めない物は、読めない基準として呼び手が止める
+
+
+def parse_hours(text):
+    """「HH:MM-HH:MM <時刻の基準>」を Hours にする。形が違えば、直し方を添えた訳の文（str）を返す。
+    時刻の基準は書き落としを許さない（日本時間か UTC かを書き手が取り違えないため）。終わりが始まり以下か 24:00 を超えれば、翌日にまたぐ。"""
+    m = HOURS_FORM.fullmatch(text.strip()) if isinstance(text, str) else None
+    if not m:
+        return f"hours が「HH:MM-HH:MM <時刻の基準>」の形で無い（時刻の基準は UTC か Asia/Tokyo などの地域の名前を必ず書く。例 {HOURS_EXAMPLE}）"
+    sh, sm, eh, em, zone = int(m[1]), int(m[2]), int(m[3]), int(m[4]), m[5]
+    if sh > 23 or sm > 59 or em > 59 or eh > 48:
+        return f"hours の時刻が範囲の外（始まりは 00:00〜23:59、終わりは 48:00 まで。例 {HOURS_EXAMPLE}）"
+    start, end = sh * 60 + sm, eh * 60 + em
+    length = end - start if end > start else end + 24 * 60 - start if end < start else 0   # 同じ時刻は長さ 0（一日中は 00:00-24:00）
+    if not 0 < length <= 24 * 60:
+        return f"hours の長さが 0 分か 24 時間を超える（例 {HOURS_EXAMPLE}）"
+    if zone_of(zone) is None:
+        if not zoneinfo.available_timezones():
+            return f"hours の時刻の基準 {zone} を読めない（この機械には地域の時刻の表〔tzdata〕が無いので、UTC で書く）"
+        return f"hours の時刻の基準 {zone} を読めない（UTC か Asia/Tokyo などの IANA の地域の名前を書く。JST・EST のような略は読まない）"
+    return Hours(start, length, zone, text.strip())
+
+
+def _int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _take(d, key, default, ok, bad, problems, where=""):
+    """表 d の key の値（無ければ default）。ok(値) が偽なら「<where><key> が<bad>」を problems に足し、default を返す。
+    bad は「が」の直後に字のまま続く（英数字で始まる bad は頭に空白を持つ）。"""
+    v = d.get(key, default)
+    if ok(v):
+        return v
+    problems.append(f"{where}{key} が{bad}")
+    return default
+
+
+def _account_of(a, where, margin, seen, problems):
+    """表 1 つ（accounts の 1 要素）から Account を作る。name の重なりと、margin（hours_margin_minutes）が hours の長さ以上で
+    一度も選ばれないことも問題にする。"""
+    at = f"{where}: "
+    name, command = [_take(a, k, None, lambda v: isinstance(v, str) and v != "", "文字列で無い", problems, at) for k in ("name", "command")]
+    if name in seen:   # 名前で引く表（使用率の控えのファイル <limits_dir>/<name>.json など）で、後の 1 つが前の 1 つを隠す
+        problems.append(f"{at}name の {name} が {seen[name]} と重なる")
+    elif name:
+        seen[name] = where
+    cdir = _take(a, "config_dir", None, lambda v: v is None or isinstance(v, str), "文字列で無い", problems, at)
+    has_limits = _take(a, "limits", True, lambda v: isinstance(v, bool), " true か false で無い", problems, at)
+    named_only = _take(a, "named_only", False, lambda v: isinstance(v, bool), " true か false で無い", problems, at)
+    hours = None if a.get("hours") is None else parse_hours(a["hours"])
+    if isinstance(hours, str):
+        problems.append(at + hours)
+        hours = None
+    elif hours is not None and hours.length < 24 * 60 and margin >= hours.length:
+        problems.append(f"{at}hours_margin_minutes（{margin:g} 分）が hours の長さ以上なので、このアカウントは一度も選ばれない")
+    return Account(name, command, os.path.expanduser(cdir) if cdir else None, has_limits, hours, named_only)
+
+
+def parse_accounts(items, margin):
+    """設定の accounts の並び（TOML を読んだ表の並び）を (Account の並び, 問題の文の並び) にする。margin は hours_margin_minutes。
+    Account は表の要素 1 つにつき 1 つ、並びの順に返す（表で無い要素は問題にして飛ばす）。問題が在っても、読めた分は返す（呼び手が
+    問題をまとめて止める）。知らない鍵は見ない（呼び手が注記にするか、自分の鍵として読む）。"""
+    accounts, seen, problems = [], {}, []
+    for i, a in enumerate(items):
+        if isinstance(a, dict):
+            accounts.append(_account_of(a, f"accounts[{i}]", margin, seen, problems))
+        else:
+            problems.append(f"accounts[{i}] が表で無い")
+    return accounts, problems
+
+
+def parse_settings(raw):
+    """TOML を読んだ表 raw の、アカウントの選び方の鍵（limit_percent・limits_dir・move_early_percent・move_early_reset_hours・
+    hours_margin_minutes・accounts）を (Settings, 問題の文の並び) にする。ほかの鍵は見ない（同じファイルにほかのツールの鍵が在ってよい）。
+    形の違う値は既定の値に替える。accounts を書かなければ Settings.accounts は空（既定の 1 つを足すかは呼び手が決める）。"""
+    problems = []
+    limit = _take(raw, "limit_percent", DEFAULT_LIMIT, _int, "整数で無い", problems)
+    limits_dir = _take(raw, "limits_dir", DEFAULT_LIMITS_DIR, lambda v: isinstance(v, str), "文字列で無い", problems)
+    early = _take(raw, "move_early_percent", DEFAULT_EARLY_PERCENT, _int, "整数で無い", problems)
+    early_hours = _take(raw, "move_early_reset_hours", DEFAULT_EARLY_RESET_HOURS, lambda v: is_num(v) and not v < 0, " 0 以上の数で無い", problems)
+    margin = _take(raw, "hours_margin_minutes", DEFAULT_HOURS_MARGIN_MINUTES, lambda v: is_num(v) and not v < 0, " 0 以上の数で無い", problems)
+    accounts, bad = parse_accounts(raw.get("accounts", []), margin)
+    return Settings(limit, os.path.expanduser(limits_dir), tuple(accounts), early, early_hours, margin), problems + bad

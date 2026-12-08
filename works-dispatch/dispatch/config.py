@@ -16,26 +16,26 @@ import tomllib
 import known_keys
 from ports import chat
 from vendor import claude_auth
-from vendor import multi_account
+from vendor.multi_account_lib import settings as ma_settings
 from typing import NamedTuple
 
 DEFAULT_PATH = "~/.config/works-dispatch/dispatch.toml"
 ENV = "WORKS_DISPATCH_CONFIG"
-# アカウントの一覧と選び方の値は、複数アカウントの部品（vendor/multi_account.py。正本はリポジトリ直下の multi-account/）に在る。
+# アカウントの一覧と選び方の値は、複数アカウントの部品（vendor/multi_account_lib/settings.py。正本はリポジトリ直下の multi-account/）に在る。
 # ここからも同じ名前で読めるようにする
-DEFAULT_LIMIT = multi_account.DEFAULT_LIMIT
-DEFAULT_LIMITS_DIR = multi_account.DEFAULT_LIMITS_DIR
-DEFAULT_EARLY_PERCENT = multi_account.DEFAULT_EARLY_PERCENT
-DEFAULT_EARLY_RESET_HOURS = multi_account.DEFAULT_EARLY_RESET_HOURS
-DEFAULT_HOURS_MARGIN_MINUTES = multi_account.DEFAULT_HOURS_MARGIN_MINUTES
-HOURS_FORM = multi_account.HOURS_FORM
-HOURS_EXAMPLE = multi_account.HOURS_EXAMPLE
-Hours = multi_account.Hours
-zone_of = multi_account.zone_of
-parse_hours = multi_account.parse_hours
+DEFAULT_LIMIT = ma_settings.DEFAULT_LIMIT
+DEFAULT_LIMITS_DIR = ma_settings.DEFAULT_LIMITS_DIR
+DEFAULT_EARLY_PERCENT = ma_settings.DEFAULT_EARLY_PERCENT
+DEFAULT_EARLY_RESET_HOURS = ma_settings.DEFAULT_EARLY_RESET_HOURS
+DEFAULT_HOURS_MARGIN_MINUTES = ma_settings.DEFAULT_HOURS_MARGIN_MINUTES
+HOURS_FORM = ma_settings.HOURS_FORM
+HOURS_EXAMPLE = ma_settings.HOURS_EXAMPLE
+Hours = ma_settings.Hours
+zone_of = ma_settings.zone_of
+parse_hours = ma_settings.parse_hours
 
 
-# works-dispatch だけが読むアカウントの鍵: 鍵 → (既定, 良い値か, 悪いときに「<鍵> が」に続ける字)。部品（multi_account.parse_settings）は
+# works-dispatch だけが読むアカウントの鍵: 鍵 → (既定, 良い値か, 悪いときに「<鍵> が」に続ける字)。部品（ma_settings.parse_settings）は
 # 選び方とコマンドが読む鍵だけを読むので、取り直し（limits_probe）の鍵の在りか・名指しの数の上限はここで読む。plan は limits と組で見る（_account）
 EXTRA_KEYS = {
     "keychain_service": (None, lambda v: v is None or isinstance(v, str), "文字列で無い"),
@@ -184,7 +184,7 @@ def load(path=None, env=os.environ, missing_ok=False):
     raw = _read_raw(path, missing_ok)
 
     notes = _odd("", raw, path)
-    picked, problems = multi_account.parse_settings(raw)
+    picked, problems = ma_settings.parse_settings(raw)
     tables = [(i, a) for i, a in enumerate(raw.get("accounts", [])) if isinstance(a, dict)]   # 部品は表 1 つにつき 1 つを順に返す
     accounts = []
     for base, (i, a) in zip(picked.accounts, tables):

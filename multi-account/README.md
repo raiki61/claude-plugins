@@ -1,12 +1,12 @@
 # multi-account
 
-A single-file Python part for people who use several Claude Code accounts and several GitHub accounts on one machine. It does three things:
+A small Python part for people who use several Claude Code accounts and several GitHub accounts on one machine. It does three things:
 
 - **Pick an account.** It reads your account list and each account's usage snapshot, then ranks the accounts: accounts at the usage limit or outside their allowed hours are skipped, and among the rest the one whose weekly window resets first comes first.
 - **Launch Claude Code as that account.** It starts a command with `CLAUDE_CONFIG_DIR` set to the account's config folder, in the child process only. Claude Code keeps each account's login in its own config folder ([environment variables](https://code.claude.com/docs/en/env-vars)).
 - **Run gh as the right GitHub account.** It takes the token of one gh account with `gh auth token --user` and passes it as `GH_TOKEN` to the child process only. It never runs `gh auth switch`, so other terminals keep their account ([gh environment](https://cli.github.com/manual/gh_help_environment)).
 
-It is not a Claude Code plugin and has nothing to install. Use it as a command, or copy the file into your project and import it. It needs only the Python standard library. The library reads on Python 3.9 or later; the command needs 3.11 or later because it reads TOML.
+It is not a Claude Code plugin and has nothing to install. It has two parts: the command `multi_account.py`, and the library folder `multi_account_lib/` next to it (`settings` reads the account list, `usage` reads usage snapshots, `ranking` orders the accounts, `gh` passes a gh token to a child process). Use it as a command, or copy the folder into your project and import the module you need, for example `from multi_account_lib import ranking`. It needs only the Python standard library. The library reads on Python 3.9 or later; the command needs 3.11 or later because it reads TOML.
 
 The design (what belongs in this part and what does not, how copies are kept in sync, how another repository pins a version) is in [docs/design.md](docs/design.md), in Japanese. The skill-level text of this repository is in Japanese; this README is English only.
 
@@ -59,7 +59,7 @@ my-name      personal-login
 
 ## Using it from another repository
 
-Copy `multi_account.py` from a fixed commit of this repository and record that commit SHA next to the copy. To update, copy the file again from a newer commit and change the recorded SHA. Do not import it from a moving branch. See section 4 of [docs/design.md](docs/design.md).
+Copy `multi_account_lib/` (and `multi_account.py` if you use the command, into the folder that holds `multi_account_lib/`) from one fixed commit of this repository, and record that commit SHA next to the copy. To update, copy them again from a newer commit and change the recorded SHA. Do not import it from a moving branch. See section 4 of [docs/design.md](docs/design.md).
 
 ## Tests
 

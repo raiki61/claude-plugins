@@ -25,7 +25,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 下回り  cmdrun  filex  jsonio  config  known_keys  installed
 
 タスク管理の芯  taskcore/（芯の外を何も読まない。流れとノードが読む）
-写し  vendor/（ほかの場所の正本の写し。claude_auth と multi_account だけが tach の対象）
+写し  vendor/（ほかの場所の正本の写し。claude_auth と multi_account_lib だけが tach の対象）
 流れの外のツール  limits（+ _probe _store _tabbar）  activity  terms ...（どの層にも入れない任意のツール）
 ```
 
@@ -225,7 +225,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 ほかの場所の正本の写し。直接直さず、正本を直して配り直す。
 
 - `vendor/claude_auth.py` — 別プロセスの claude を起動するときに、認証だけを子の環境へ足す（正本はリポジトリ直下の `scripts/claude_auth.py`）。
-- `vendor/multi_account.py` — 複数アカウントの Claude Code と gh を使い分ける部品（正本は `multi-account/`）。
+- `vendor/multi_account_lib/` — 複数アカウントの Claude Code と gh を使い分ける部品のライブラリ（正本は `multi-account/multi_account_lib/`。設定の読み方 `settings`・使用率の控え `usage`・選び方 `ranking`・gh の鍵 `gh`）。使うモジュールを名指して import する。部品のコマンド `multi-account/multi_account.py` は works-dispatch が起動しないので写さない。
 - `vendor/lib/`・`vendor/whose-turn.py` — attention の写し。パスで起動するだけで import しないので、tach の対象外。
 
 ### 流れの外のツール
@@ -277,7 +277,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 分けると読みにくくなる物だけを例外にし、ここに訳を書く。今、works-dispatch の中に例外は無い（2026-12-08、タスク bf4423 で 0 件にした）。
 
 - 引数の表 `_parser`（`dispatch.py`）: 前は「分けるとどのコマンドがどの引数を持つかを 1 か所で見渡せない」として 206 行の例外にしていた。引数の並びごとの部品（`_parser_tasks`・`_parser_remind_goals`・`_parser_areas_land`・`_parser_reorg`・`_parser_api`）に分け、`_parser` が順に呼ぶ形にした。引数の定義と順と `--help` の出力は変えていない。
-- 複数アカウントの部品の写し `vendor/multi_account.py`: 写し（印 `shared-copy:` が自分でない正本を名指すファイル）は、汚れの照合が正本で 1 回だけ数える（写しは `scripts/shared-copies.py` が正本と同じかを確かめ、直すのも正本だけ）。正本 `multi-account/multi_account.py`（500 行を超える）を 1 ファイルのままにする訳と、ほかの手を採らなかった訳は `multi-account/docs/design.md` の 3 の 1。
+- 複数アカウントの部品の写し `vendor/multi_account_lib/`: 前は正本 `multi-account/multi_account.py`（552 行）を、ほかのリポジトリが 1 ファイルで写せるように例外にしていた。写して使うほかのリポジトリが無いと確かめ、2026-12-08（タスク 0b51a2）に責務ごとのモジュールに分けて、どのファイルも 500 行以下にした（`multi-account/docs/design.md` の 3 の 1）。写し（印 `shared-copy:` が自分でない正本を名指すファイル）は、汚れの照合が正本で 1 回だけ数える（写しは `scripts/shared-copies.py` が正本と同じかを確かめ、直すのも正本だけ）。
 - Python を選ぶ入口 `hooks/run-python.sh`: 選び方の本体を `hooks/pick-python.sh` に出し、gates の `hooks/pick-python.sh` と同じ本文の写し（印 `shared-copy: works-dispatch/hooks/pick-python.sh`）にした。プラグインごとに違う物（名前・`--min` を省いたときの版・知らせに足す一言）は、各プラグインの `run-python.sh` が決めてから本体を読む。herdr のタブバーのために `limits_dir` へ写すときも、2 本を組で写す（`limits_tabbar.ENTRY_PARTS`）。
 
 ## この文書を新しく保つ

@@ -11,7 +11,7 @@
 
 控えの古さ: 待ち受けは控えを取り直さない（ターンの終わりごとに API へ問い合わせない）。今のアカウントの控えは、そのアカウントの会話の
 statusline が毎ターン書き（limits.py の record）、ほかのアカウントの控えは limits.py の probe が 60 分より古ければ取り直す。
-控えが multi_account.TRUST_HOURS（3 時間）より古いアカウントは、使用率の分からない物（rank の known が偽）として、移す腕にも移る先にも
+控えが multi_account_lib の usage.TRUST_HOURS（3 時間）より古いアカウントは、使用率の分からない物（rank の known が偽）として、移す腕にも移る先にも
 使わない。移す処理（--move --if-changed）は、全部のアカウントの控えを取り直してから、同じ accounts.early で決め直す。
 """
 

@@ -1,4 +1,4 @@
-"""複数アカウントの部品（multi_account.py）の約束: 設定の読み方・選ぶ順・gh の鍵を子の環境にだけ渡すこと・境目（docs/design.md の 3）。"""
+"""複数アカウントの部品（コマンド multi_account.py とライブラリ multi_account_lib/）の約束: 設定の読み方・選ぶ順・gh の鍵を子の環境にだけ渡すこと・境目（docs/design.md の 3）。"""
 import ast
 import contextlib
 import io
@@ -14,6 +14,7 @@ from unittest import mock
 PART = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PART))
 import multi_account as ma  # noqa: E402
+from multi_account_lib import gh, ranking, settings, usage  # noqa: E402
 
 NOW = 1_800_000_000
 SECRET = "gho_not-a-real-token-0123"
@@ -27,14 +28,14 @@ def snap(five=None, seven=None, at=NOW):
 
 class Settings(unittest.TestCase):
     def test_defaults_and_expansion(self):
-        s, problems = ma.parse_settings({"accounts": [{"name": "a", "command": "claude", "config_dir": "~/a"}]})
+        s, problems = settings.parse_settings({"accounts": [{"name": "a", "command": "claude", "config_dir": "~/a"}]})
         self.assertEqual(problems, [])
-        self.assertEqual(s.limit_percent, ma.DEFAULT_LIMIT)
-        self.assertEqual(s.limits_dir, os.path.expanduser(ma.DEFAULT_LIMITS_DIR))
-        self.assertEqual(s.accounts, (ma.Account("a", "claude", os.path.expanduser("~/a")),))
+        self.assertEqual(s.limit_percent, settings.DEFAULT_LIMIT)
+        self.assertEqual(s.limits_dir, os.path.expanduser(settings.DEFAULT_LIMITS_DIR))
+        self.assertEqual(s.accounts, (settings.Account("a", "claude", os.path.expanduser("~/a")),))
 
     def test_problems_are_collected(self):
-        _, problems = ma.parse_settings({"limit_percent": "x", "accounts": [
+        _, problems = settings.parse_settings({"limit_percent": "x", "accounts": [
             {"name": "a", "command": "c"}, {"name": "a", "command": "c"}, "bad", {"name": "b", "command": "c", "hours": "9-17"}]})
         self.assertEqual(problems[0], "limit_percent が整数で無い")
         self.assertIn("accounts[1]: name の a が accounts[0] と重なる", problems)
@@ -43,7 +44,7 @@ class Settings(unittest.TestCase):
 
     def test_problem_texts(self):
         # 問題の文は設定を直す人が読み、works-dispatch の設定の誤りの文にもそのまま載る
-        _, problems = ma.parse_settings({
+        _, problems = settings.parse_settings({
             "limit_percent": True, "limits_dir": 1, "move_early_percent": 1.5, "move_early_reset_hours": -1,
             "hours_margin_minutes": "x", "accounts": [{"name": "", "command": 1, "config_dir": 1, "limits": "no", "named_only": 1}]})
         self.assertEqual(problems, [
@@ -54,16 +55,16 @@ class Settings(unittest.TestCase):
 
     def test_other_keys_are_ignored(self):
         # 使う側の鍵（表の外も、アカウントの表の中も）は見ない。アカウントの表の中の鍵は、使う側が自分で読む
-        s, problems = ma.parse_settings({"repos": [{"repo": "x/y"}], "anything": 1,
+        s, problems = settings.parse_settings({"repos": [{"repo": "x/y"}], "anything": 1,
                                          "accounts": [{"name": "a", "command": "c", "max_open": 0, "plan": 20}]})
         self.assertEqual(problems, [])
-        self.assertEqual(s.accounts, (ma.Account("a", "c"),))
+        self.assertEqual(s.accounts, (settings.Account("a", "c"),))
 
     def test_hours(self):
-        self.assertEqual(ma.parse_hours("08:00-16:00 UTC"), ma.Hours(480, 480, "UTC", "08:00-16:00 UTC"))
-        self.assertEqual(ma.parse_hours("22:00-02:00 UTC").length, 240)
-        self.assertIsInstance(ma.parse_hours("08:00-16:00 JST"), str)
-        self.assertIsInstance(ma.parse_hours("08:00-16:00"), str)
+        self.assertEqual(settings.parse_hours("08:00-16:00 UTC"), settings.Hours(480, 480, "UTC", "08:00-16:00 UTC"))
+        self.assertEqual(settings.parse_hours("22:00-02:00 UTC").length, 240)
+        self.assertIsInstance(settings.parse_hours("08:00-16:00 JST"), str)
+        self.assertIsInstance(settings.parse_hours("08:00-16:00"), str)
 
     def test_config_env_only_sets_when_given(self):
         base = {"CLAUDE_CONFIG_DIR": "/parent", "X": "1"}
@@ -74,42 +75,42 @@ class Settings(unittest.TestCase):
 
 class Rank(unittest.TestCase):
     def test_over_limit_is_not_eligible(self):
-        accts = [ma.Account("a", "c"), ma.Account("b", "c")]
-        rows = ma.rank(accts, {"a": snap((96, NOW + 3600), (10, NOW + 86400)), "b": snap((10, NOW + 3600), (10, NOW + 86400))}, 95, NOW)
+        accts = [settings.Account("a", "c"), settings.Account("b", "c")]
+        rows = ranking.rank(accts, {"a": snap((96, NOW + 3600), (10, NOW + 86400)), "b": snap((10, NOW + 3600), (10, NOW + 86400))}, 95, NOW)
         self.assertEqual([r["name"] for r in rows], ["b", "a"])
         self.assertFalse(rows[1]["eligible"])
         self.assertEqual(rows[1]["eligible_at"], NOW + 3600)
 
     def test_earlier_week_reset_comes_first(self):
-        accts = [ma.Account("late", "c"), ma.Account("soon", "c")]
-        rows = ma.rank(accts, {"late": snap((0, None), (10, NOW + 6 * 86400)), "soon": snap((0, None), (80, NOW + 86400))}, 95, NOW)
+        accts = [settings.Account("late", "c"), settings.Account("soon", "c")]
+        rows = ranking.rank(accts, {"late": snap((0, None), (10, NOW + 6 * 86400)), "soon": snap((0, None), (80, NOW + 86400))}, 95, NOW)
         self.assertEqual(rows[0]["name"], "soon")
 
     def test_unknown_goes_last_and_stale_is_unknown(self):
-        accts = [ma.Account("old", "c"), ma.Account("none", "c"), ma.Account("ok", "c")]
-        old = snap((10, NOW + 3600), (10, NOW + 86400), at=NOW - (ma.TRUST_HOURS + 1) * 3600)
-        rows = ma.rank(accts, {"old": old, "ok": snap((10, NOW + 3600), (10, NOW + 86400))}, 95, NOW)
+        accts = [settings.Account("old", "c"), settings.Account("none", "c"), settings.Account("ok", "c")]
+        old = snap((10, NOW + 3600), (10, NOW + 86400), at=NOW - (usage.TRUST_HOURS + 1) * 3600)
+        rows = ranking.rank(accts, {"old": old, "ok": snap((10, NOW + 3600), (10, NOW + 86400))}, 95, NOW)
         self.assertEqual(rows[0]["name"], "ok")
         self.assertTrue(next(r for r in rows if r["name"] == "old")["stale"])
         self.assertFalse(any(r["known"] for r in rows if r["name"] != "ok"))
 
     def test_named_only_and_hours(self):
-        closed = ma.parse_hours("00:00-00:01 UTC")
-        accts = [ma.Account("n", "c", named_only=True), ma.Account("h", "c", hours=closed)]
-        rows = ma.rank(accts, {}, 95, NOW + 3600)
+        closed = settings.parse_hours("00:00-00:01 UTC")
+        accts = [settings.Account("n", "c", named_only=True), settings.Account("h", "c", hours=closed)]
+        rows = ranking.rank(accts, {}, 95, NOW + 3600)
         self.assertFalse(any(r["eligible"] for r in rows))
-        self.assertTrue(ma.named(rows, "n")[0]["eligible"])
+        self.assertTrue(ranking.named(rows, "n")[0]["eligible"])
         self.assertTrue(next(r for r in rows if r["name"] == "h")["shut"])
 
     def test_why_reads(self):
-        rows = ma.rank([ma.Account("a", "c")], {"a": snap((20, NOW + 3600), (30, NOW + 86400))}, 95, NOW)
-        self.assertIn("5 時間 20%・週 30%", ma.why(rows[0], NOW))
+        rows = ranking.rank([settings.Account("a", "c")], {"a": snap((20, NOW + 3600), (30, NOW + 86400))}, 95, NOW)
+        self.assertIn("5 時間 20%・週 30%", ranking.why(rows[0], NOW))
 
     def test_read_usage(self):
         with tempfile.TemporaryDirectory() as d:
             pathlib.Path(d, "a.json").write_text(json.dumps(snap((1, None), (2, None))), encoding="utf-8")
             pathlib.Path(d, "b.json").write_text("not json", encoding="utf-8")
-            got = ma.read_usage(d, ["a", "b", "c"])
+            got = usage.read_usage(d, ["a", "b", "c"])
         self.assertEqual(got["a"]["five_hour"]["used_percentage"], 1)
         self.assertIsNone(got["b"])
         self.assertIsNone(got["c"])
@@ -117,29 +118,29 @@ class Rank(unittest.TestCase):
 
 class Gh(unittest.TestCase):
     def test_owner_of(self):
-        self.assertEqual(ma.owner_of("octo/repo"), "octo")
-        self.assertEqual(ma.owner_of("https://github.com/octo/repo.git"), "octo")
-        self.assertEqual(ma.owner_of("git@github.com:octo/repo.git"), "octo")
-        self.assertIsNone(ma.owner_of("nope"))
+        self.assertEqual(gh.owner_of("octo/repo"), "octo")
+        self.assertEqual(gh.owner_of("https://github.com/octo/repo.git"), "octo")
+        self.assertEqual(gh.owner_of("git@github.com:octo/repo.git"), "octo")
+        self.assertIsNone(gh.owner_of("nope"))
 
     def test_owners_table(self):
         with tempfile.TemporaryDirectory() as d:
             p = pathlib.Path(d, "owners")
             p.write_text("# owner account\nOcto  alice  # note\n\nother bob\n", encoding="utf-8")
-            table = ma.read_owners(str(p))
-            self.assertEqual(ma.user_for("octo", table), "alice")
-            self.assertIsNone(ma.user_for("nobody", table))
-            self.assertEqual(ma.read_owners(str(pathlib.Path(d, "missing"))), {})
+            table = gh.read_owners(str(p))
+            self.assertEqual(gh.user_for("octo", table), "alice")
+            self.assertIsNone(gh.user_for("nobody", table))
+            self.assertEqual(gh.read_owners(str(pathlib.Path(d, "missing"))), {})
 
     def test_gh_env_puts_token_in_copy_only(self):
         base = {"A": "1"}
-        got = ma.gh_env("alice", base, lambda argv, env=None: subprocess.CompletedProcess(argv, 0, SECRET + "\n", ""))
+        got = gh.gh_env("alice", base, lambda argv, env=None: subprocess.CompletedProcess(argv, 0, SECRET + "\n", ""))
         self.assertEqual(got["GH_TOKEN"], SECRET)
         self.assertNotIn("GH_TOKEN", base)
 
     def test_gh_env_failure_has_no_token(self):
-        with self.assertRaises(ma.TokenError) as e:
-            ma.gh_env("alice", {}, lambda argv, env=None: subprocess.CompletedProcess(argv, 1, "", "not logged in"))
+        with self.assertRaises(gh.TokenError) as e:
+            gh.gh_env("alice", {}, lambda argv, env=None: subprocess.CompletedProcess(argv, 1, "", "not logged in"))
         self.assertIn("alice", str(e.exception))
 
     def test_gh_exec_passes_token_to_child_and_never_prints_it(self):
@@ -147,7 +148,7 @@ class Gh(unittest.TestCase):
         probe = ("import os, sys; sys.exit(0 if os.environ.get('GH_TOKEN') == %r and 'GITHUB_TOKEN' not in os.environ else 3)"
                  % SECRET)
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(ma, "_run", fake), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with mock.patch.object(gh, "_run", fake), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = ma.main(["gh-exec", "--user", "alice", "--", sys.executable, "-c", probe], env={**os.environ, "GITHUB_TOKEN": "old"})
         self.assertEqual(rc, 0)
         self.assertNotIn(SECRET, out.getvalue() + err.getvalue())
@@ -203,28 +204,38 @@ class Cli(unittest.TestCase):
 
 
 class Boundary(unittest.TestCase):
-    """境目（docs/design.md の 3）: 標準ライブラリだけ・3.9 で読める・使う側の言葉と手元の値を持たない。"""
+    """境目（docs/design.md の 3）: 標準ライブラリだけ・3.9 で読める・使う側の言葉と手元の値を持たない。コマンドとライブラリの全部の .py を見る。
+    ライブラリの中は相対の import だけで読み合う（写した先の置き場の名前に縛られない）。"""
 
     def setUp(self):
-        self.text = (PART / "multi_account.py").read_text(encoding="utf-8")
+        self.files = {p: p.read_text(encoding="utf-8") for p in [PART / "multi_account.py", *sorted((PART / "multi_account_lib").glob("*.py"))]}
+        self.assertGreater(len(self.files), 2, "ライブラリの .py が拾えない（検査が空振りしている）")
 
     def test_reads_on_python_3_9(self):
-        ast.parse(self.text, feature_version=(3, 9))
+        for p, text in self.files.items():
+            with self.subTest(file=p.name):
+                ast.parse(text, feature_version=(3, 9))
 
     def test_stdlib_only(self):
-        mods = set()
-        for n in ast.walk(ast.parse(self.text)):
-            if isinstance(n, ast.Import):
-                mods |= {a.name.split(".")[0] for a in n.names}
-            elif isinstance(n, ast.ImportFrom):
-                mods.add((n.module or "").split(".")[0])
-        self.assertTrue(mods, "import が 1 つも拾えない（検査が空振りしている）")
-        if hasattr(sys, "stdlib_module_names"):
-            self.assertEqual(mods - set(sys.stdlib_module_names), set())
+        for p, text in self.files.items():
+            mods = set()
+            for n in ast.walk(ast.parse(text)):
+                if isinstance(n, ast.Import):
+                    mods |= {a.name.split(".")[0] for a in n.names}
+                elif isinstance(n, ast.ImportFrom) and n.level == 0:
+                    mods.add((n.module or "").split(".")[0])
+            if p.name == "multi_account.py":
+                mods.discard("multi_account_lib")   # コマンドだけが隣のライブラリを名前で読む
+            with self.subTest(file=p.name):
+                self.assertTrue(mods, "import が 1 つも拾えない（検査が空振りしている）")
+                if hasattr(sys, "stdlib_module_names"):
+                    self.assertEqual(mods - set(sys.stdlib_module_names), set())
 
     def test_no_user_side_words(self):
-        for word in ("works-dispatch", "dispatch", "herdr", "部署", "会社の形", "arsenal", "/home/", "/Users/"):
-            self.assertNotIn(word, self.text, word)
+        for p, text in self.files.items():
+            for word in ("works-dispatch", "dispatch", "herdr", "部署", "会社の形", "arsenal", "/home/", "/Users/"):
+                with self.subTest(file=p.name, word=word):
+                    self.assertNotIn(word, text)
 
 
 if __name__ == "__main__":

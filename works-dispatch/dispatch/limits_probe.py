@@ -14,7 +14,7 @@ import urllib.request
 
 import limits_store
 from vendor import claude_auth
-from vendor import multi_account
+from vendor.multi_account_lib import settings as ma_settings, usage as ma_usage
 
 # 取り直しの間隔（分）。使っていないアカウントの値は claude.ai など外で使わない限り動かないので、5 時間の枠は長く取る。
 # 7 日の枠は statusline が大きさで採らず（放置した会話の古い高い値が今の値を潰すため）、書き手が probe だけなので短く取る。
@@ -86,10 +86,10 @@ def need_probe(snap, now):
     """
     if not isinstance(snap, dict) or not isinstance(snap.get("seven_day"), dict):
         return True
-    ws = multi_account.windows_of(snap)
-    if any(multi_account.is_num(w.get("resets_at")) and w["resets_at"] <= now for w in ws):
+    ws = ma_usage.windows_of(snap)
+    if any(ma_settings.is_num(w.get("resets_at")) and w["resets_at"] <= now for w in ws):
         return True
-    if any(multi_account.is_num(w.get("used_percentage")) and w["used_percentage"] >= 100 for w in ws):
+    if any(ma_settings.is_num(w.get("used_percentage")) and w["used_percentage"] >= 100 for w in ws):
         return False
     five = snap.get("five_hour")
     age5 = now - (five.get("updated_at") or 0) if isinstance(five, dict) else 0
@@ -231,9 +231,9 @@ def _held_back(d, name, now, force):
         got = None
     fail = limits_store.failure(d, name) or {}
     tried = fail.get("at")
-    last = max([x for x in (got, tried) if multi_account.is_num(x)], default=None)
+    last = max([x for x in (got, tried) if ma_settings.is_num(x)], default=None)
     if not force and last is not None and now - last < PROBE_RETRY_MIN * 60:
-        if multi_account.is_num(tried) and tried == last:
+        if ma_settings.is_num(tried) and tried == last:
             when = time.strftime("%H:%M", time.localtime(tried))
             return {"result": "failed",
                     "reason": f"{when} の取り直しが失敗し、{PROBE_RETRY_MIN} 分は投げ直さない: {fail.get('reason')}"}

@@ -14,7 +14,7 @@ import datetime
 import json
 
 import cmdrun
-from vendor import multi_account
+from vendor.multi_account_lib import gh as ma_gh
 
 
 _default_runner = cmdrun.run   # 外のコマンドの既定の起動（出力を字で受ける。中身は cmdrun.py の 1 か所）
@@ -26,10 +26,10 @@ class GhError(Exception):
 
 def env_for(user, base_env, runner=_default_runner):
     """base_env の写しに、gh のアカウント user の鍵を GH_TOKEN として入れて返す。base_env は変えない。
-    鍵の取り出しは複数アカウントの部品（vendor/multi_account.py の gh_env。正本はリポジトリ直下の multi-account/）に在る。"""
+    鍵の取り出しは複数アカウントの部品（vendor/multi_account_lib/gh.py の gh_env。正本はリポジトリ直下の multi-account/）に在る。"""
     try:
-        return multi_account.gh_env(user, base_env, runner)
-    except multi_account.TokenError as e:
+        return ma_gh.gh_env(user, base_env, runner)
+    except ma_gh.TokenError as e:
         raise GhError(str(e)) from None
 
 
