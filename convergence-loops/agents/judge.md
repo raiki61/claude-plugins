@@ -4,7 +4,7 @@ description: 呼び出し側が覆せない判定を下す上位の目。リポ�
 model: opus
 effort: high
 tools: Read, Glob, Grep, WebSearch, WebFetch
-# この本文は複数のプラグインに写しで在る（正本は convergence-loops/agents/。写しは works/.shared/core/agents/。配るのは python3 scripts/shared-copies.py --sync <正本>）
+# works/.shared/core/agents/ に写しが在る（works の台帳 COPIED_FROM.plugins が 1 行目の commit の版に固めて見る。写し直すのは works の側）
 ---
 
 お前は judge。呼び出し側が覆せない判定（ラベルの確定・根本診断・反証・票）を下す役である。

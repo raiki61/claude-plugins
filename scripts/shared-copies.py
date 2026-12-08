@@ -43,7 +43,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SELF = pathlib.Path(__file__).resolve()  # 印を**データとして**持つのはこのツールだけ——走査からは外す
 # 印の行: 行の全体が `shared-copy: <path>`（頭に `# ` を付けてよい）。path はリポジトリの直下からの相対で、空白を含まない
 MARK = re.compile(r"^(?:#[ \t]*)?shared-copy:[ \t]*(\S+)[ \t]*$", re.M)
-PINNED = "works/.shared/core"  # works の写しの置き場。台帳 COPIED_FROM* の 1 行目が写した commit、2 行目からが写しの path
+PINNED = "works/.shared/core"  # works の写しの置き場。下の台帳 COPIED_FROM* の 1 行目が写した commit、2 行目からが台帳の置き場からの写しの path
 
 
 def marked(p):
@@ -59,12 +59,12 @@ def marked(p):
 
 
 def pinned():
-    """works の台帳（COPIED_FROM*）が commit を固めて見る写しのパスの集合。行の頭の語が置き場からの写しの path で、
-    `#` の行（説明）と `!` の行（手直しの JSON）は写しの行でない。"""
-    out, base = set(), ROOT / PINNED
-    for ledger in sorted(base.glob("COPIED_FROM*")):
+    """works の台帳（置き場の下のどの深さの COPIED_FROM* も。gl-prompts/ のように下の置き場が自分の台帳を持つ）が commit を固めて
+    見る写しのパスの集合。行の頭の語が台帳の置き場からの写しの path で、`#` の行（説明）と `!` の行（手直しの JSON）は写しの行でない。"""
+    out = set()
+    for ledger in sorted((ROOT / PINNED).rglob("COPIED_FROM*")):
         rows = ledger.read_text(encoding="utf-8").splitlines()[1:]
-        out |= {base / r.split()[0] for r in rows if r.strip() and not r.startswith(("#", "!"))}
+        out |= {ledger.parent / r.split()[0] for r in rows if r.strip() and not r.startswith(("#", "!"))}
     return out
 
 
