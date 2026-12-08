@@ -25,9 +25,9 @@
 
 ## 判断の線
 
-- 人に聞くかは「答えが自明か」で決める。業界の定石（一次の出典が揃う）・元にした graphloops と同じ・持ち主が前に決めた事、のどれかで 1 つに決まるなら、根拠を書いて進め、台帳（works は works/docs/owner-decisions.md、組織の改善は docs/reform/ledger.md）に残す。出典が割れる・どれでも決まらない物だけ聞く。graphloops は、レビューなどの手順を機械が段ごとに回した、今は無いプラグイン（最後の形 https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 、works の写しは works/.shared/core/graphloops）。経緯 4。
+- 人に聞くかは「答えが自明か」で決める。業界の定石（一次の出典が揃う）・元にした graphloops と同じ・持ち主が前に決めた事、のどれかで 1 つに決まるなら、根拠を書いて進め、決めたことの記録（works は works/docs/owner-decisions.md、組織の改善は docs/reform/ledger.md）に残す。出典が割れる・どれでも決まらない物だけ聞く。graphloops は、レビューなどの手順を機械が段ごとに回した、今は無いプラグイン（最後の形 https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 、works の写しは works/.shared/core/graphloops）。経緯 4。
 - works は graphloops の review-graph（https://github.com/raiki61/claude-plugins/blob/58c6d08b/graphloops/skills/review-graph/SKILL.md ）の上位互換を作る。能力で比べて同等か上位互換なら聞かずに進める。経緯 4。
-  - 移し替え・作り替えでよく起きる失敗は、元の能力を気づかずに削ること。削る・置き換える前に、元の能力（works/docs/keep-essence.md の 12 の仕組みと、review-graph の同じ場面での振る舞い）が残るかを確かめる。残るなら「目的を満たし、全体がより簡潔か」で決めて台帳に残し、元の能力が落ちる物だけ先に聞く。
+  - 移し替え・作り替えでよく起きる失敗は、元の能力を気づかずに削ること。削る・置き換える前に、元の能力（works/docs/keep-essence.md の 12 の仕組みと、review-graph の同じ場面での振る舞い）が残るかを確かめる。残るなら「目的を満たし、全体がより簡潔か」で決めて、決めたことの記録に残し、元の能力が落ちる物だけ先に聞く。
   - graphloops の写しにしない。先に works 自身の事実（配る先・OS・負荷・何が壊れうるか）から要るかを導き、その後で比べる。
 - 直しは症状を塞がず、原因の設計を直す。1 件の出来事にだけ当てた場合分け・特例・回避の分岐を足さず、その出来事の元になった作り（データの形・責務の分け方・入口の決まり）を直して、同じ型の出来事がまとめて起きなくなるようにする。試験も、出来事 1 件の再現だけをなぞる物は書かず、仕様（入口から見た振る舞い・不変条件）を確かめる物を書く（その出来事の入力を仕様の試験の例に入れるのはよい）。経緯 15。
 - 外への書き込み（公開・PR や issue への書き込み・ほかのリポジトリへの push）と取り消せない操作は持ち主に聞く。部署のブランチの push と main へ入れることは聞かない。main へは `--land` で入れる（会社の形の `[land]` の `check` をゲートに回し、緑なら fast-forward で push する。docs/specs/2026-10-16-company-shape-design.md の 8・docs/releasing.md）。経緯 5。
