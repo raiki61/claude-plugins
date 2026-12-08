@@ -114,21 +114,10 @@ def role_on(cwd, failures, number=None):
     return pr
 
 
-def text_of(content):
-    """message.content から人に見える文字列だけを取る。"""
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
-        return ""
-    parts = [b.get("text", "") for b in content
-             if isinstance(b, dict) and b.get("type") == "text"]
-    return "\n".join(p for p in parts if p)
-
-
 def take_prompt(o, turns, unknown):
     """user のレコード 1 件から、依頼者が打った発言なら新しい往復を始め、知らない promptSource なら数える。"""
     source = transcript.prompt_source(o)
-    body = text_of(o.get("message", {}).get("content")).strip() if source == "human" else ""
+    body = (transcript.content_text(o.get("message", {}).get("content")) or "").strip() if source == "human" else ""
     if body:
         turns.append({"at": o.get("timestamp"), "ask": body,
                       "reply": "", "tools": {}, "marks": []})
@@ -180,7 +169,7 @@ def read(path):
 
 def add_reply(turn, content):
     """返答 1 件（assistant のレコードの content）を、その往復の返答とツールの数と目印に足す。"""
-    said = text_of(content)
+    said = transcript.content_text(content) or ""
     # 返答は最初のひとまとまりだけ。以降はツールを挟んだ続きで、冒頭に結論が来る
     if said.strip() and not turn["reply"]:
         turn["reply"] = said.strip()

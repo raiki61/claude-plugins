@@ -18,7 +18,6 @@ steps-prep.py --next <DW の名> が書いた <PR>-steps/<DW の名>-args.json �
 """
 
 import argparse
-import importlib.util
 import json
 import os
 import re
@@ -38,14 +37,7 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 
-def load(name, file):
-    spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, file))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-heavy = load("my_turn_headless", "my-turn-headless.py")   # child_env・parse_result・BLIND_JUDGE_PROMPT・RULE_UNSAFE
+heavy = steps_io.load_file("my_turn_headless", os.path.join(HERE, "my-turn-headless.py"))   # child_env・parse_result・BLIND_JUDGE_PROMPT・RULE_UNSAFE
 
 # DW ごとの Workflow の script・段・既定の額・裏の会話が使ってよいツール
 DWS = {

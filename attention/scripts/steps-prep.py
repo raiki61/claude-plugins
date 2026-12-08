@@ -23,7 +23,6 @@
 """
 
 import argparse
-import importlib.util
 import json
 import os
 import sys
@@ -38,7 +37,7 @@ import excerpts  # noqa: E402 — 依頼の行の識別子の取り出し（工�
 import people  # noqa: E402 — 人の事実（login）の読み方。/catchup と共用
 import steps_deps  # noqa: E402 — 依存の一覧
 import steps_names  # noqa: E402 — PR の中の名前
-from steps_io import LINES_SUM_KEYS, SUM_KEYS, Stop, args_sum, git, must_git, steps_dir, write_json  # noqa: E402,F401
+from steps_io import LINES_SUM_KEYS, SUM_KEYS, Stop, args_sum, git, load_file, must_git, steps_dir, write_json  # noqa: E402,F401
 from steps_shape import LINES_DW_KEYS, save_val, shape_problems, unwrap  # noqa: E402,F401
 
 for _stream in (sys.stdout, sys.stderr):
@@ -57,10 +56,7 @@ DWS = ["lines", "world"]
 def heavy_prep():
     """重い版の下ごしらえ（my-turn-prep.py）を読み込む。差分の範囲（取り込み先が書き換わった PR の始まりの選び直しを含む）と
     差分のファイルの形を、重い版と 1 か所で持つため"""
-    spec = importlib.util.spec_from_file_location("my_turn_prep", os.path.join(HERE, "my-turn-prep.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_file("my_turn_prep", os.path.join(HERE, "my-turn-prep.py"))
 
 
 def gh_json(heavy, args, what):
@@ -115,7 +111,7 @@ def next_lines(pr, caller):
         # 重い版の第 3 の値（headless）は、全部の段を 1 つのモデルにする環境変数を止めるかで、依頼の行の DW には別のモデルを
         # 求める段がないので止めない
         p = heavy.prep(int(pr), None, True)
-    except heavy.my_turn_git.Stop as e:
+    except Stop as e:  # 重い版の止まり（steps_io の Stop は my_turn_git の Stop そのもの）。打ち直す先の字だけを替える
         msg = e.message.replace("/my-turn-deep を呼び直して", "/attention:check-world を打ち直して")
         raise Stop(e.code, msg)
     sdir = steps_dir(pr)

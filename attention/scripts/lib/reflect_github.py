@@ -23,8 +23,7 @@ GIT_TIMEOUT_SEC = 20     # 外部コマンドを無制限に待たない（lib/v
 
 def run(args, cwd=None, env=None):
     """外部コマンドの標準出力。失敗・時間切れ・ないコマンドは None（材料が減るだけで止まらない）。"""
-    done = extcmd.run(args, cwd=cwd, env=env, timeout=GIT_TIMEOUT_SEC)
-    return done.out if done.code == 0 else None
+    return extcmd.output(args, cwd=cwd, env=env, timeout=GIT_TIMEOUT_SEC)
 
 
 def run_json(args, env=None):

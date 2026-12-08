@@ -14,10 +14,10 @@ import json
 import os
 import pathlib
 import shutil
-import subprocess
 import time
 
 import atomic  # 同じ lib/ にある。書きかけを残さない書き方
+import extcmd  # 同じ lib/ にある。外のコマンドを上限の秒つきで走らせる下回り
 import vscode_opener  # 同じ lib/ にある。フォーカスを取らずに開く拡張との受け渡し
 
 OPEN_ENV = "ATTENTION_CATCHUP_OPEN"  # 0 なら描いた後に開かない（works-dispatch が起動する会話）。ほかは、フォーカスを取らない拡張で開く
@@ -34,18 +34,9 @@ ASSOC_KEY = "workbench.editorAssociations"
 # ---- VS Code で開く -------------------------------------------------------------
 
 
-def _vscode_server(home=None):
-    return pathlib.Path(home or pathlib.Path.home()) / ".vscode-server"
-
-
 def run_code(args, env):
-    """code を呼んで終了コードを返す。起動できない・時間内に返らないなら None。"""
-    try:
-        r = subprocess.run(args, env=env, capture_output=True, encoding="utf-8", errors="replace",  # noqa: S603 — code は which か固定の置き場で解決
-                           timeout=CODE_TIMEOUT_SEC, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return r.returncode
+    """code を呼んで終了コードを返す。起動できない・時間内に返らないなら None。env は環境に足す変数（extcmd.run と同じ）。"""
+    return extcmd.run(args, env=env, timeout=CODE_TIMEOUT_SEC).code
 
 
 def code_cli(home=None, which=shutil.which):
@@ -53,7 +44,7 @@ def code_cli(home=None, which=shutil.which):
     exe = which("code")
     if exe:
         return exe
-    server = _vscode_server(home)
+    server = vscode_opener.vscode_server(home)
     found = glob.glob(str(server / "cli" / "servers" / "*" / "server" / "bin" / "remote-cli" / "code"))
     found += glob.glob(str(server / "bin" / "*" / "bin" / "remote-cli" / "code"))
     return max(found, key=_mtime) if found else None
@@ -120,7 +111,7 @@ def _assoc_note(home=None):
     """Remote の Machine の設定にページの紐付けがなければ、そう添える 1 句。code は紐付けがないと HTML をソースのまま開き、
     開いたことは成功に見える（2026-11-30 に持ち主の窓で起きた。Machine の設定は注記付きで setup が書かずにいた）。
     ローカルの User の設定に紐付けが有れば効くので、断定せずに添える。Remote でないマシン・読めない設定には何も添えない。"""
-    if not _vscode_server(home).is_dir():
+    if not vscode_opener.vscode_server(home).is_dir():
         return ""
     obj, _, _ = read_settings(settings_path(home))
     if obj is None or not any(ASSOC_KEY in g for g in settings_gaps(obj)):
@@ -132,7 +123,7 @@ def _assoc_note(home=None):
 
 
 def settings_path(home=None):
-    return _vscode_server(home) / "data" / "Machine" / "settings.json"
+    return vscode_opener.vscode_server(home) / "data" / "Machine" / "settings.json"
 
 
 def _strip_jsonc(text):
@@ -382,7 +373,7 @@ def merge_settings(path, now=None):
 
 
 def extension_dirs(home=None):
-    return sorted(glob.glob(str(_vscode_server(home) / "extensions" / f"{EXTENSION_ID}-*")))
+    return sorted(glob.glob(str(vscode_opener.vscode_server(home) / "extensions" / f"{EXTENSION_ID}-*")))
 
 
 # ---- /catchup setup の VS Code の側（見本のページを描く所は catchup_html の setup） ----------------------------
@@ -405,7 +396,7 @@ def check_windows(home, env, run, which, did, missing):
 def no_server(home, cli, missing):
     """Remote-SSH で繋いだことのないマシンなら真。ローカルの VS Code は拡張と設定を別の置き場から読むので、ここに書いても効かない。
     置き場を作らずに訳を足す（code がないときの訳は check_windows が足している）。"""
-    server = _vscode_server(home)
+    server = vscode_opener.vscode_server(home)
     if server.is_dir():
         return False
     if cli:

@@ -14,7 +14,7 @@ import re
 import statistics
 
 from vendor import claude_auth  # 設定のフォルダの決め方（リポジトリの libs/claude-auth/ の写し）
-import transcript  # 区切りの操作の表。/what-am-i-doing と共用
+import transcript  # 区切りの操作の表と、行の文字の読み方。/what-am-i-doing と共用
 
 DIRS_ENV = "ATTENTION_REFLECT_CONFIG_DIRS"
 PASTED = re.compile(r"</?pasted_content[^>]*>")  # 貼り付けの囲み。中身は人の発言として残し、印だけ外す
@@ -162,18 +162,6 @@ def source_notes(human, background):
 # ---- 会話 ------------------------------------------------------------------------
 
 
-def text_of(entry):
-    """user の行の文字。ツールの結果なら None。"""
-    content = (entry.get("message") or {}).get("content")
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
-        return None
-    if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
-        return None
-    return "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
-
-
 def human_ask(entry, text):
     """人の発言なら、その文（コマンドは「/名前 引数」に直す）。そうでなければ None。
 
@@ -197,7 +185,7 @@ def _scan_user(s, o):
     if source == "unknown":
         s["unknown_sources"][o["promptSource"]] += 1
     s["interactive"] = s["interactive"] or o.get("entrypoint") == "cli"
-    text = text_of(o)
+    text = transcript.content_text((o.get("message") or {}).get("content"))
     ask = human_ask(o, text)
     if ask is not None:
         s["asks"].append(ask)

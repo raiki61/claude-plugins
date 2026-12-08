@@ -584,7 +584,7 @@ class Fetch(unittest.TestCase):
         pages = [{"issueCount": 2, "pageInfo": {"hasNextPage": True, "endCursor": "1"}, "nodes": [issue(1)]},
                  {"issueCount": 2, "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [issue(1), issue(2), None]}]
         it = iter(pages)
-        with mock.patch.object(mm, "gh", lambda *a, **k: json.dumps({"data": {"search": next(it)}})):
+        with mock.patch.object(ghpage, "gh", lambda *a, **k: json.dumps({"data": {"search": next(it)}})):
             got = mm.search_all(mm.LOOSE_OPEN_QUERY, "q")
         self.assertEqual([i["number"] for i in got["nodes"]], [1, 2])
 
@@ -778,7 +778,7 @@ class ProjectDates(unittest.TestCase):
         def run(*args, **kw):
             seen.append(list(args))
             return json.dumps({"data": {"search": pages[len(seen) - 1]}})
-        with mock.patch.object(pd, "gh", run):
+        with mock.patch.object(ghpage, "gh", run):
             got = pd.search_all("repo:o/r is:issue no:milestone is:open", "Target Date")
         self.assertEqual([i["number"] for i in got], [1, 2])
         self.assertIn("field=Target Date", seen[0])
@@ -787,7 +787,7 @@ class ProjectDates(unittest.TestCase):
     def test_search_cap_goes_to_stderr(self):
         page = {"issueCount": 1500, "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [self.item(1, (9, "2026-11-20"))]}
         err = io.StringIO()
-        with mock.patch.object(pd, "gh", lambda *a, **k: json.dumps({"data": {"search": page}})), contextlib.redirect_stderr(err):
+        with mock.patch.object(ghpage, "gh", lambda *a, **k: json.dumps({"data": {"search": page}})), contextlib.redirect_stderr(err):
             self.assertEqual(len(pd.search_all("q", "Target Date")), 1)
         self.assertIn("1500 件のうち 1 件", err.getvalue())
 
