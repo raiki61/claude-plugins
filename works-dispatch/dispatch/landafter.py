@@ -30,7 +30,7 @@ def finish(run, candidate, ref, riders=()):
     _, local, err, notes = _follow(source, main, g, candidate)
     for n in notes:
         print(n)
-    print(f"メインブランチ {main} を {candidate[:7]} へ fast-forward して push した（手元の {main}: {local if err is None else f'そろえられなかった: {err}'}）")
+    print(f"メインブランチ {main} を {candidate[:7]} へ fast-forward して push した（ローカルの {main}: {local if err is None else f'そろえられなかった: {err}'}）")
     if local in LAGS:
         print(tell_desk(source, run.info, main, candidate, local, g, err))
     if run.after and run.rules["after"]:
@@ -71,10 +71,10 @@ def sweep_batches(run, base):
 
 
 def catch_up(source, info, main, g):
-    """代表の clone の手元のメインブランチを、origin のメインブランチの先頭へそろえる（--deliver の後）。--land の後のそろえと同じく、そろえられなければ
+    """代表の clone のローカルのメインブランチを、origin のメインブランチの先頭へそろえる（--deliver の後）。--land の後のそろえと同じく、そろえられなければ
     窓口にログの知らせで渡す。部署が --land を通さずに手で push した成果も、代表の clone に届けるため（2026-10-17 の my_notes。
-    部署が git push origin HEAD:master で入れ、代表の clone の master が黙って遅れた。タスク番号 d3f166）。取り直せなくても（手元のネットワークの
-    誤りなど）、手元の origin/<メインブランチ>（部署の push が書き換える）までそろえる。出す行の並びを返す。"""
+    部署が git push origin HEAD:master で入れ、代表の clone の master が黙って遅れた。タスク番号 d3f166）。取り直せなくても（ローカルのネットワークの
+    誤りなど）、ローカルの origin/<メインブランチ>（部署の push が書き換える）までそろえる。出す行の並びを返す。"""
     sha, local, err, out = _follow(source, main, g)
     if not sha:
         return out
@@ -86,13 +86,13 @@ def catch_up(source, info, main, g):
 
 
 def _follow(source, main, g, sha=None):
-    """メインブランチを取り直し、代表の clone の手元のメインブランチを sha（省けば取り直した origin/<メインブランチ> の先頭）へ fast-forward する。取り直せなくても、
-    sha か手元の origin/<メインブランチ> まではそろえる。(sha, 結果, 誤り, 注記の並び)。結果は gitx.advance_branch の値か FAILED。"""
+    """メインブランチを取り直し、代表の clone のローカルのメインブランチを sha（省けば取り直した origin/<メインブランチ> の先頭）へ fast-forward する。取り直せなくても、
+    sha かローカルの origin/<メインブランチ> まではそろえる。(sha, 結果, 誤り, 注記の並び)。結果は gitx.advance_branch の値か FAILED。"""
     notes = []
     try:
         land.refresh(source, main, g)
     except gitx.GitError as e:
-        notes.append(f"注記: メインブランチ {main} を取り直せなかった（{e}）。手元に在るメインブランチの先頭まで代表の clone をそろえる")
+        notes.append(f"注記: メインブランチ {main} を取り直せなかった（{e}）。ローカルに在るメインブランチの先頭まで代表の clone をそろえる")
     sha = sha or g.rev(source, f"refs/remotes/origin/{main}")
     if not sha:
         return None, None, None, notes

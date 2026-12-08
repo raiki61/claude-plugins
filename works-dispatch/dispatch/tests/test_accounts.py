@@ -309,7 +309,7 @@ class NoFiveHourWindow(unittest.TestCase):
 
 class Running(unittest.TestCase):
     def test_background_by_state_and_interactive_by_status(self):
-        # 2026-10-16 に手元の 2.1.x で見た形: 背景の会話は state（status も付くことがある）、対話の会話は status だけ
+        # 2026-10-16 にローカルの 2.1.x で見た形: 背景の会話は state（status も付くことがある）、対話の会話は status だけ
         items = [
             {"kind": "background", "state": "working", "status": "busy"},
             {"kind": "background", "state": "blocked"},

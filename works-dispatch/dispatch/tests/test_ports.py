@@ -1,6 +1,6 @@
 """外への口（herdr・git・Claude Code）。本物のツールは呼ばず、偽物の runner が受けた argv と環境を見る。
 
-herdr の出力の形は 2026-10-14 に手元の herdr 0.9.3 で読んだ実物（`pane list`・`workspace list`・`agent get`・`api schema --json`）と、
+herdr の出力の形は 2026-10-14 にローカルの herdr 0.9.3 で読んだ実物（`pane list`・`workspace list`・`agent get`・`api schema --json`）と、
 2026-10-15 に同じ版で一時の git リポジトリに打って読んだ `worktree list`・`create`・`open`・`remove` の実物に合わせた。
 """
 
@@ -165,7 +165,7 @@ class Herdr(unittest.TestCase):
         self.assertEqual(f.calls[0][0], ["herdr", "pane", "run", "wB:p1", "claude-x"])
 
     def test_write_commands_accept_empty_output(self):
-        # 2026-10-14 に手元の herdr 0.9.3 で見た実物: pane run と workspace close は、成功しても何も出さない
+        # 2026-10-14 にローカルの herdr 0.9.3 で見た実物: pane run と workspace close は、成功しても何も出さない
         f = Fake((0, "", ""), (0, "", ""))
         herdr.run("wB:p1", "claude-x", runner=f)
         herdr.close_workspace("wB", runner=f)
@@ -177,7 +177,7 @@ class Herdr(unittest.TestCase):
 
     @staticmethod
     def procs(shell_in_front):
-        # 2026-10-14 に手元の herdr 0.9.3 で読んだ pane process-info の形。シェルが前に居れば前の組はシェルの pid
+        # 2026-10-14 にローカルの herdr 0.9.3 で読んだ pane process-info の形。シェルが前に居れば前の組はシェルの pid
         return ok({"id": "x", "result": {"type": "pane_process_info", "process_info": {
             "pane_id": "p", "shell_pid": 10, "foreground_process_group_id": 10 if shell_in_front else 20,
             "foreground_processes": [{"pid": 10, "argv0": "bash"}] if shell_in_front else [{"pid": 21, "argv0": "claude"}]}}})
@@ -493,7 +493,7 @@ class Gh(unittest.TestCase):
 
 
 class GitWorktree(unittest.TestCase):
-    """fetch・fast-forward・手元のブランチを消す、を本物の git で。"""
+    """fetch・fast-forward・ローカルのブランチを消す、を本物の git で。"""
 
     def setUp(self):
         from .test_provision import git, make_world
@@ -573,7 +573,7 @@ class Claude(unittest.TestCase):
         self.assertNotIn("CLAUDE_CONFIG_DIR", f.calls[0][1])
 
     def test_trust_file_follows_where_claude_code_keeps_its_global_config(self):
-        # 2026-10-14 に手元の 4 アカウントで見た実物: CLAUDE_CONFIG_DIR を入れて起動するアカウントは <そのフォルダ>/.claude.json、
+        # 2026-10-14 にローカルの 4 アカウントで見た実物: CLAUDE_CONFIG_DIR を入れて起動するアカウントは <そのフォルダ>/.claude.json、
         # 入れずに起動するアカウントは ~/.claude.json に、信頼したフォルダを記録している
         self.assertEqual(claudex_trust.trust_file("/c/p2", {"HOME": "/h"}), os.path.join("/c/p2", ".claude.json"))
         self.assertEqual(claudex_trust.trust_file(None, {"HOME": "/h", "CLAUDE_CONFIG_DIR": "/x"}), os.path.join("/x", ".claude.json"))

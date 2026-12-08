@@ -9,7 +9,7 @@
 2. メインブランチが部署のブランチの祖先でなければ（ほかの部署が先に入れた）、部署の場所で git でリベースする（landrebase.auto_rebase）。機械で解けないぶつかりが
    残れば、リベースを元に戻して、部署にリベースを頼む（landrebase.rebase_text。渡すのは入口）。
 3. ゲートに出す。ゲートが CI のブランチの形（例 release/*。* に部署の名前）なら、そのブランチへ候補の commit を push し（publish）、その commit の
-   run を待つ（wait_gate）。ゲートが check なら、入口が手元の検証のコマンドを回す。
+   run を待つ（wait_gate）。ゲートが check なら、入口がローカルの検証のコマンドを回す。
 4. 赤なら、部署に失敗の要点を渡す（landcheck.red_text。エラーの行を先に、警告は数だけにする）。緑で、メインブランチがまだ候補の祖先なら、メインブランチを候補へ fast-forward して push する（advance）。
    その間にメインブランチが進んでいれば、2 と同じにリベースしてゲートから回し直す（リベースできなければ部署に頼む）。2 つの部署が同時に入れようとしても、メインブランチに入る順は
    fast-forward で 1 本ずつに決まる。
@@ -25,7 +25,7 @@ import tomllib
 import known_keys
 
 MODES = ("ff-after-ci", "pr", "none")
-GATE_CHECK = "check"   # ゲートを CI でなく手元の検証にする印
+GATE_CHECK = "check"   # ゲートを CI でなくローカルの検証にする印
 FIELDS = ("mode", "gate", "check", "main")
 
 
@@ -145,7 +145,7 @@ def _check_mode(path, out):
         if not out["gate"]:
             out["problems"].append(f"{path}: land.mode が ff-after-ci なのに land.gate（CI のブランチの形か check）が無い")
         elif out["gate"] == GATE_CHECK and not out["check"]:
-            out["problems"].append(f"{path}: land.gate が check なのに land.check（手元の検証のコマンド）が無い")
+            out["problems"].append(f"{path}: land.gate が check なのに land.check（ローカルの検証のコマンド）が無い")
         elif out["gate"] != GATE_CHECK and not re.fullmatch(r"[^*]+/\*", out["gate"]):
             out["problems"].append(f"{path}: land.gate は check か、固定の頭の後ろに /* を付けたブランチの形（例 release/*）")
 
@@ -203,7 +203,7 @@ def advance(source, main, sha, g):
 
 
 def advance_local(source, main, sha, g):
-    """手元のメインブランチを sha へ fast-forward だけする（取り直さない）。gitx.advance_branch の値を返す。"""
+    """ローカルのメインブランチを sha へ fast-forward だけする（取り直さない）。gitx.advance_branch の値を返す。"""
     return g.advance_branch(source, main, sha)
 
 

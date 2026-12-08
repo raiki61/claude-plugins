@@ -1,6 +1,6 @@
 """herdr への口。dispatch で herdr を呼ぶのはこの 1 か所だけ（設計書のセクション 4）。
 
-herdr は版が 0.x で互換を約束していない。herdr の文書は、手元の版の API を `herdr api schema` で確かめるよう求めている。
+herdr は版が 0.x で互換を約束していない。herdr の文書は、ローカルの版の API を `herdr api schema` で確かめるよう求めている。
 出力の形が変わって壊れたら、直すのはこのファイルだけになる。出力の形は 2026-10-14 と 2026-10-15 に herdr 0.9.3 の実物で読んだ。
 
 作業場の場所（元の clone の git worktree）も、作る・並べる・開く・消すをここに寄せる（worktrees・create_worktree・open_worktree・
@@ -133,7 +133,7 @@ def agent(target, runner=_default_runner):
 
 
 def methods(runner=_default_runner):
-    """手元の herdr の API のメソッドの名の集合（始める前の確かめに使う）。"""
+    """ローカルの herdr の API のメソッドの名の集合（始める前の確かめに使う）。"""
     p = runner(["herdr", "api", "schema", "--json"])
     if p.returncode != 0:
         raise HerdrError(["herdr", "api", "schema"], (p.stderr or p.stdout).strip()[:300])
@@ -237,7 +237,7 @@ _STUCK_STATES = (b"D", b"Z", b"X", b"x")   # コマンド行を読まない処�
 
 
 def _proc_argv(pid, tries=PROC_READ_TRIES, pause=lambda: time.sleep(PROC_READ_PAUSE)):
-    """前の処理の起動の argv を、手元の /proc/<pid>/cmdline から読む（Linux だけ。/proc の無い所と、読めない・読み終わらないときは []）。
+    """前の処理の起動の argv を、ローカルの /proc/<pid>/cmdline から読む（Linux だけ。/proc の無い所と、読めない・読み終わらないときは []）。
 
     herdr 0.9.5 は WSL の上で、会話のツールと名前で分かる処理（name が claude など）の argv も cmdline も返さない（読むと、終わりかけの
     処理で止まったままになることがあるため。herdr の src/platform/linux.rs の foreground_job_from_members と、変更履歴の 0.9.5 の
@@ -393,7 +393,7 @@ def _opened(result):
 def create_worktree(source, branch, base, label, runner=_default_runner):
     """元の clone からブランチの worktree を作り、herdr の作業場を開く（前に出さない）。書く口。
 
-    置き場は herdr の既定（設定の worktrees.directory の下の <リポジトリ>/<ブランチの slug>）に任せる。手元に同じ名前のブランチが有ればそれを開き、
+    置き場は herdr の既定（設定の worktrees.directory の下の <リポジトリ>/<ブランチの slug>）に任せる。ローカルに同じ名前のブランチが有ればそれを開き、
     無ければ base から作る。元の clone が herdr で開いていなければ、herdr はその作業場も開く（2026-10-15 に 0.9.3 で見た）。
     --trust-repository は付けない。自分の持ち物のリポジトリでは要らなかった（2026-10-15 に 0.9.3 で見た）。herdr の文書は、
     持ち主が確かめたリポジトリにだけ付けるよう求めている。"""
@@ -411,7 +411,7 @@ def open_worktree(source, path, label, runner=_default_runner):
 def remove_worktree(source, path, label, runner=_default_runner):
     """worktree の checkout を消し、その作業場も閉じる。書く口。herdr の remove は作業場の ID で指すので、開いていなければ開いてから消す。
     --force は付けない。未コミットの変更か git に足していないファイルが有れば、herdr は dirty_worktree_requires_force で断る
-    （2026-10-15 に 0.9.3 で見た）。手元のブランチは消さない（herdr も残す）。{path, workspace_id} を返す。"""
+    （2026-10-15 に 0.9.3 で見た）。ローカルのブランチは消さない（herdr も残す）。{path, workspace_id} を返す。"""
     ws = _opened(_call(["herdr", "worktree", "open", "--cwd", source, "--path", path, "--label", label, "--no-focus"],
                        runner))["workspace_id"]
     got = _call(["herdr", "worktree", "remove", "--workspace", ws], runner)

@@ -4,7 +4,7 @@
 #
 # 使い方: bg-count.sh <会話の記録 transcript_path>（statusline の入力の transcript_path。空ならサブエージェントは数えない）
 #
-# 元は持ち主の手元の ~/.claude/herdr-bg-hold.sh の --count（2026-10-19 に tiers へ移した）。herdr へ作業中を報告し続ける見張り
+# 元は持ち主のローカルの ~/.claude/herdr-bg-hold.sh の --count（2026-10-19 に tiers へ移した）。herdr へ作業中を報告し続ける見張り
 # （--hook と report-agent の繰り返し）は 2026-10-13 に止めてあったので写していない。2026-10-12 から herdr の Claude 連携が会話の
 # 持ち主を herdr:claude に登録し、ほかの報告を捨てるため、作業中は画面の印と herdr の判定ルール（claude-rule.toml）で出す。
 #

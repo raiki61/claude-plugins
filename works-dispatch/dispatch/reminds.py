@@ -45,7 +45,7 @@ def _text_and_on(a):
     if a.on is not None:
         on = remind.parse_on(a.on)
         if on is None:
-            print(f"止めた: --on {a.on} を日時に読めない（手元の時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）")
+            print(f"止めた: --on {a.on} を日時に読めない（ローカルの時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）")
             return None
     return text, on
 

@@ -302,7 +302,7 @@ class Keepalive(unittest.TestCase):
         # 数だけ分かる裏の処理（count:N）は数を出す
         wakestate.waiting_note(self.inbox, self.place, "s1", "a1", ["count:2"], 0.0, self.log)
         self.assertEqual(wakestate.long_wait(self.inbox, self.place, attrs, now=long)["tasks"], 2)
-        # 時刻は手元の時刻で 11-03 09:05 になる時点を置き、書式は試験の側の字で見る（対象と同じ strftime で期待値を作らない）
+        # 時刻はローカルの時刻で 11-03 09:05 になる時点を置き、書式は試験の側の字で見る（対象と同じ strftime で期待値を作らない）
         since = time.mktime((2026, 11, 3, 9, 5, 0, 0, 0, -1))
         line = dept_line(long_wait={"since": since, "tasks": 2})
         self.assertNotIn("!", dept_line())
@@ -329,7 +329,7 @@ class Keepalive(unittest.TestCase):
         # 裏の処理を残さずに終えたターン（その場で畳む）は控えが消えて出さない
         wake_warm.warm_for(self.got, {**self.payload, "background_tasks": []}, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: 2000.0)
         self.assertIsNone(wakestate.finish_stuck(self.inbox, self.place, attrs, now=late + 2000))
-        since = time.mktime((2026, 11, 3, 9, 5, 0, 0, 0, -1))   # 手元の時刻で 11-03 09:05
+        since = time.mktime((2026, 11, 3, 9, 5, 0, 0, 0, -1))   # ローカルの時刻で 11-03 09:05
         line = dept_line(state="working", finish_stuck={"since": since, "tasks": 1})
         self.assertNotIn("!", dept_line(state="working"))
         for part in ("!", "--done", "（1 本）", "11-03 09:05", "--retire 調べ"):   # 警告・印・裏の処理の数・時刻・畳む手

@@ -251,7 +251,7 @@ def per_ask_name(duty_name, ask_id):
 
 def gh_user(repo_user, shape):
     """部署の会話に渡す gh のアカウントと、注記。dispatch の設定の [[repos]] の gh_user を先に、無ければ会社の形の gh_user。
-    利用者の手元の設定を先にするのは、commit された会社の形に書かれたアカウントは、ほかの人のものでありうるため。"""
+    利用者のローカルの設定を先にするのは、commit された会社の形に書かれたアカウントは、ほかの人のものでありうるため。"""
     company = shape.get("gh_user")
     if repo_user and company and repo_user != company:
         return repo_user, f"gh のアカウントは dispatch の設定の {repo_user} を使う（会社の形の gh_user {company} より先）"

@@ -119,7 +119,7 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertEqual(json.loads(self.g.worktree_attrs(path)["landed-branches"]), {"task/fix": first})
 
     def test_a_keep_department_stood_up_on_a_branch_with_unlanded_commits_does_not_mark_it_as_landed(self):
-        # 前に入れずに移ったブランチ（手元にしか無い commit が載っている）で always の部署を立てると、その先頭を入れた commit と記録していた。
+        # 前に入れずに移ったブランチ（ローカルにしか無い commit が載っている）で always の部署を立てると、その先頭を入れた commit と記録していた。
         # 部署が次のブランチへ移った後の --land・--clean --apply が、そのブランチを commit ごと消してしまう
         side = self.g.add_worktree(str(pathlib.Path(self.root).parent / "side"), "task/fix", "main")
         self.g.commit(side, {"work.txt": "まだ入れていない"}, "work")
@@ -274,7 +274,7 @@ class Task(TaskWorld, unittest.TestCase):
         rc, out = self.run_task(self.ports(), "--dry-run")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.g.tracking["main"], before)
-        self.assertIn("- 会社の形: 無い（--dry-run なので origin を取り直さず、手元の控えで読んだ）", out)
+        self.assertIn("- 会社の形: 無い（--dry-run なので origin を取り直さず、ローカルの控えで読んだ）", out)
 
     def test_refresh_fetches_only_the_default_branch_and_notes_a_failure(self):
         src = gitx_source(self.cfg)
@@ -282,7 +282,7 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertIsNone(provision.refresh_shape(src, self.g))
         self.assertEqual(self.g.tracking["main"], sha)
         with mock.patch.object(self.g, "fetch", side_effect=gitx.GitError("fatal: '/gone.git' does not appear to be a git repository")):
-            self.assertIn("origin の既定のブランチを取り直せないので、手元の origin/main", provision.refresh_shape(src, self.g))
+            self.assertIn("origin の既定のブランチを取り直せないので、ローカルの origin/main", provision.refresh_shape(src, self.g))
             self.g.has_origin_head = False
             self.assertIsNone(provision.refresh_shape(src, self.g))   # 既定のブランチが分からなければ取りに行かない
 
@@ -436,7 +436,7 @@ class Task(TaskWorld, unittest.TestCase):
         rc, out = self.run_task(self.ports())   # 使えるなら、名指しのときだけ使うアカウントで立てる
         self.assertEqual(rc, 0, out)
         self.assertIn("task/fix  a2  started", out)
-        self.g.fetch(self.g.source, "main")   # --dry-run は origin を取り直さないので、手元の控えに入れておく
+        self.g.fetch(self.g.source, "main")   # --dry-run は origin を取り直さないので、ローカルの控えに入れておく
         busy = {dirs["a2"]: [{"sessionId": "w1", "cwd": "/x", "kind": "background", "state": "idle"}]}
         rc, out = self.run_task(self.ports(busy), "--dry-run", name="別", branch="task/other")   # 試しでも同じに止まる
         self.assertEqual(rc, 1, out)
@@ -455,7 +455,7 @@ class Task(TaskWorld, unittest.TestCase):
                                                            'name = "a1", command = "claude-a1", hours = "08:00-16:00 UTC",'),
                      encoding="utf-8")
         push_shape(self.g, '[[roles]]\nname = "作業"\naccount = "a1"\n')
-        self.g.fetch(self.g.source, "main")   # --dry-run は origin を取り直さないので、手元の控えに入れておく
+        self.g.fetch(self.g.source, "main")   # --dry-run は origin を取り直さないので、ローカルの控えに入れておく
         ports = self.ports()
         rc, out = self.run_task(ports, "--dry-run")
         self.assertEqual(rc, 0, out)

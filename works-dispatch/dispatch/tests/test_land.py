@@ -37,7 +37,7 @@ class FastForwardAfterCi(LandCase):
         self.assertEqual(w.origin("main"), head)
         self.assertEqual(ports.gh.seen, ("release/a", head))
         self.assertFalse(w.has("release/a"), "入れた後もゲートのブランチが origin に残っている")
-        self.assertEqual(w.g.local["main"], head, "手元のメインブランチが fast-forward されていない")
+        self.assertEqual(w.g.local["main"], head, "ローカルのメインブランチが fast-forward されていない")
         self.assertEqual(self.told, [])
         self.assertEqual(w.g.attrs[w.dept]["base"], head, "入れた後のメインブランチを、次の書き換えのゲートの位置にする")
 
@@ -227,7 +227,7 @@ class FastForwardAfterCi(LandCase):
         code, out = self.land(w, Ports(w))
         self.assertEqual(code, 0, out)
         self.assertEqual(w.origin("main"), head)
-        self.assertIn("手元の main: updated", out)
+        self.assertIn("ローカルの main: updated", out)
         self.assertEqual(git("-C", w.source, "rev-parse", "main"), head)
         self.assertEqual(pathlib.Path(w.source, "diary.md").read_text(encoding="utf-8"), "書きかけ\n")
 
@@ -239,7 +239,7 @@ class FastForwardAfterCi(LandCase):
         w.work()
         code, out = self.land(w, Ports(w))
         self.assertEqual(code, 0, out)
-        self.assertIn("手元の main: dirty", out)
+        self.assertIn("ローカルの main: dirty", out)
         self.assertIn("窓口 src/窓口 にログの知らせで渡した", out)
         info = {"name": None, "desk": None}
         again = landafter.tell_desk(w.source, info, "main", w.origin("main"), "dirty", gitx)
@@ -258,11 +258,11 @@ class FastForwardAfterCi(LandCase):
         ports.git = StuckLocalMain()   # 本物の git のうち、代表の clone のメインブランチを進める所だけが誤りを返す
         code, out = self.land(w, ports)
         self.assertEqual(code, 0, out)
-        self.assertIn("手元の main: そろえられなかった: 進められない", out)
+        self.assertIn("ローカルの main: そろえられなかった: 進められない", out)
         self.assertIn("窓口 src/窓口 にログの知らせで渡した", out)
 
     def test_land_follows_the_pushed_commit_even_when_fetch_fails_after_the_push(self):
-        # push の後の取り直しが一時に落ちても、push した commit は手元に在るので、窓口を起動せずに代表の clone を進める
+        # push の後の取り直しが一時に落ちても、push した commit はローカルに在るので、窓口を起動せずに代表の clone を進める
         # 偽物の git に「origin のメインブランチへ push した後の取り直し（fetch）は落ちる」を持たせる（取り直しを呼ぶ回数に頼らない）
         w = FakeWorld(self.tmp, CI_FILES)
         head = w.work()
@@ -283,11 +283,11 @@ class FastForwardAfterCi(LandCase):
         self.assertEqual(w.origin("main"), head)   # push は通った
         self.assertTrue(pushed)
         self.assertIn("ネットワークが無い", out)   # 取り直せなかった訳を添える
-        self.assertIn("手元の main: updated", out)
+        self.assertIn("ローカルの main: updated", out)
         self.assertEqual(w.g.local["main"], head)
 
     def test_catch_up_brings_the_main_clone_up_to_a_push_that_skipped_land(self):
-        # 部署が --land を通さずに手で push した形（push が手元の origin/main も書き換える）。--deliver の後のそろえ（タスク番号 d3f166）
+        # 部署が --land を通さずに手で push した形（push がローカルの origin/main も書き換える）。--deliver の後のそろえ（タスク番号 d3f166）
         w = World(self.tmp, CI_FILES)
         write(os.path.join(w.source, "diary.md"), "書きかけ\n")
         head = w.work()
@@ -312,7 +312,7 @@ class FastForwardAfterCi(LandCase):
         self.assertEqual(pathlib.Path(w.source, "a.txt").read_text(encoding="utf-8"), "持ち主の書きかけ\n")
 
     def test_catch_up_without_the_network_follows_the_local_origin_ref(self):
-        # 取り直せなくても、部署の push が書き換えた手元の origin/main まではそろえる
+        # 取り直せなくても、部署の push が書き換えたローカルの origin/main まではそろえる
         w = FakeWorld(self.tmp, CI_FILES)
         head = w.work()
         w.g.push(w.dept, head, "main")
@@ -414,7 +414,7 @@ class GitBoundary(LandCase):
         base = w.origin("main")
         head = w.work()
         gitx.push(w.dept, head, "release/a")
-        self.assertEqual(gitx.rev(w.source, "refs/remotes/origin/release/a"), head, "push が手元の origin/<ブランチ> を書き換えない")
+        self.assertEqual(gitx.rev(w.source, "refs/remotes/origin/release/a"), head, "push がローカルの origin/<ブランチ> を書き換えない")
         with self.assertRaises(gitx.GitError):
             gitx.push(w.dept, base, "release/a")   # 戻す push は fast-forward でないので断る
         gitx.push(w.dept, base, "release/a", force=True)

@@ -33,7 +33,7 @@ class RetireFold(RetireWorld, unittest.TestCase):
         self.g.push(self.place, self.g.commit(self.place, {}, "x"), "dept/a")
         head = self.g.commit(self.place, {}, "y")
         self.g.push(self.place, head, "other")
-        del self.g.origin["other"]   # 先頭を持つ origin のブランチは消え、手元の origin/other の控えにだけ残る
+        del self.g.origin["other"]   # 先頭を持つ origin のブランチは消え、ローカルの origin/other の控えにだけ残る
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 2, out)
         for got in (out, self.g.worktree_attrs(self.place)[wakenames.RETIRE_KEPT]):   # どの先頭が origin に無いかと、残す手（push）を出す
@@ -52,7 +52,7 @@ class RetireFold(RetireWorld, unittest.TestCase):
         self.assertEqual(self.stopped, ["d"])
         self.assertFalse(os.path.exists(self.place))
         self.assertEqual(self.g.origin["dept/a"], head)
-        self.assertNotIn("dept/a", self.g.local)   # 手元のブランチは消す
+        self.assertNotIn("dept/a", self.g.local)   # ローカルのブランチは消す
         self.assertEqual([r["status"] for r in self.retired()], ["kept", "done"])
 
     def test_retire_folds_a_department_whose_head_is_in_another_branch_on_origin(self):
@@ -62,7 +62,7 @@ class RetireFold(RetireWorld, unittest.TestCase):
         head = self.g.commit(self.place, {}, "y")
         self.g.push(self.place, head, "dept/a")
         self.g.push(self.place, head, "feat/x")
-        self.g.origin["feat/x"] = self.g._new(head, {}, "z")   # 入れ先のブランチは先へ進み、その先頭はまだ手元に無い
+        self.g.origin["feat/x"] = self.g._new(head, {}, "z")   # 入れ先のブランチは先へ進み、その先頭はまだローカルに無い
         del self.g.origin["dept/a"]   # head のブランチは消えた
         self.assertEqual(self.kind(), "unlanded")
         row = self.clean_row()   # 先頭を持つ origin のブランチと、畳む手を出す（入れ先は部署のブランチでないので --land は勧めない）
@@ -80,7 +80,7 @@ class RetireFold(RetireWorld, unittest.TestCase):
     def test_retire_folds_a_department_squashed_into_another_branch(self):
         head = self.squash_into_another_branch()
         merged_into = self.ports.gh.merged_into.pop(head)
-        rc, out = self.main(self.src, "--retire", "調べ")   # GitHub がマージを知らなければ、前と同じく手元の作業として残す
+        rc, out = self.main(self.src, "--retire", "調べ")   # GitHub がマージを知らなければ、前と同じくローカルの作業として残す
         self.assertEqual(rc, 2, out)
         self.assertEqual((self.stopped, self.retired()[-1]["status"]), ([], "kept"))
         self.assertIn(cleans.DEPT_REASONS["unpushed"], self.g.worktree_attrs(self.place)[wakenames.RETIRE_KEPT])
@@ -130,25 +130,25 @@ class RetireFold(RetireWorld, unittest.TestCase):
                 self.assertEqual(self.retired(), [])   # 先の回がログに書く。後の回は書かない
 
     def test_retire_names_main_last_when_the_local_copy_of_main_is_stale(self):
-        # 手元の origin/main の控えが古いと、main に入った部署も入れ損ねに見える。ほかのブランチに在ればそれを出し、main にだけ在れば
+        # ローカルの origin/main の控えが古いと、main に入った部署も入れ損ねに見える。ほかのブランチに在ればそれを出し、main にだけ在れば
         # 「控えが古い」と出す（main へはまだ、と事実と違う文を出さない）
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         head = self.g.commit(self.place, {}, "y")
         self.g.push(self.place, head, "work/b")
         stale = self.g.tracking["main"]
-        self.g.origin["main"] = self.g._new(head, {}, "z")   # origin の main には入ったが、手元の控えはまだ古い
+        self.g.origin["main"] = self.g._new(head, {}, "z")   # origin の main には入ったが、ローカルの控えはまだ古い
         row = self.clean_row()   # ほかのブランチに在ればそれを出し、控えを揃える手は出さない
         self.assertIn("work/b", row)
         self.assertNotIn("git fetch origin", row)
         del self.g.origin["work/b"]
-        self.g.tracking["main"] = stale   # --clean は手元に無い先頭を取るので、控えを古いまま戻す
+        self.g.tracking["main"] = stale   # --clean はローカルに無い先頭を取るので、控えを古いまま戻す
         row = self.clean_row()   # main にだけ在れば、控えを揃える手（git fetch origin）を出す
         self.assertNotIn("work/b", row)
         self.assertIn("origin/main", row)
         self.assertIn("git fetch origin", row)
         self.assertIn("--retire 調べ", row)
         self.g.tracking["main"] = stale
-        self.g.origin["main"] = self.g._new(self.g.origin["main"], {}, "w")   # 先頭がまた手元に無い
+        self.g.origin["main"] = self.g._new(self.g.origin["main"], {}, "w")   # 先頭がまたローカルに無い
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 0, out)
         # 確かめるときに取った先頭で控えが揃い、止めた後の見立てでは main に入っている（入れずに origin に残した、とは出さない）
@@ -160,7 +160,7 @@ class RetireFold(RetireWorld, unittest.TestCase):
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         head = self.g.commit(self.place, {}, "y")
         self.g.push(self.place, head, "dept/a")
-        del self.g.origin["dept/a"]   # head のブランチは消え、手元の origin/dept/a の控えにだけ残る
+        del self.g.origin["dept/a"]   # head のブランチは消え、ローカルの origin/dept/a の控えにだけ残る
         self.g.origin["feat/x"] = self.g._new(self.g.origin["main"], {}, "squashed")
         self.assertEqual(self.kind(), "unlanded")
         row = self.clean_row()   # 先頭を持つ origin のブランチが無いので、入れる手と畳む手を両方出し、ほかのブランチの名前は出さない
@@ -323,7 +323,7 @@ class FoldFromListing(RetireWorld, unittest.TestCase):
                     self.assertNotIn("部署「調べ」（タスク番号 q1）", out)
 
     def test_a_squash_merged_department_whose_branch_is_gone_from_origin_is_still_folded(self):
-        # マージの後に head のブランチが消え、手元の commit が remote のどのブランチにも無い形（--done と同じく手元の作業と数えない）
+        # マージの後に head のブランチが消え、ローカルの commit が remote のどのブランチにも無い形（--done と同じくローカルの作業と数えない）
         self.transcript(self.user("human", "1970-01-01T00:10:00Z"))
         self.g.commit(self.place, {"note.txt": "x"}, "note")
         self.assertTrue(self.g.unpushed(self.place))

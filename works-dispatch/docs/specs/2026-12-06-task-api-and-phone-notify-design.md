@@ -11,7 +11,7 @@
 - **受け口の層**: API と MCP サーバーが共通に呼ぶ関数の集まり（新しいモジュール `dispatch/api_core.py`）。認証の済んだ要求を、流れの側の入口の関数に渡す。持つのは、同じ番号の 2 度目の POST の判定（3 の予約）と、起動を裏の糸で回すことと、タスクを取る操作の錠と書き（3）だけで、タスクの決まり（止める条件など）は持たない。
 - **値を返す入口**: 今の CLI の入口（`orders.ask`・`says.note`・`board.settle`）は argparse の値を受け、結果を画面に print して終了の値で返すので、API からはそのまま呼べない。そこで流れの側に、辞書を受けて結果を値（番号・止めた訳・注記）で返す入口を足し、CLI の入口はそれを呼んで print する形に替える。CLI と API が同じ入口を通るので、止める条件がずれない。
 - **ntfy**: HTTP で POST した文を電話へ push で届ける OSS のサーバーとアプリ。https://docs.ntfy.sh/
-- **Tailscale Serve と Funnel**: Tailscale（端末どうしを WireGuard でつなぐ私用のネットワーク。その中を tailnet と呼ぶ）の機能。Serve は手元のサービスを tailnet の中だけに出し、Funnel はインターネットに公開する。
+- **Tailscale Serve と Funnel**: Tailscale（端末どうしを WireGuard でつなぐ私用のネットワーク。その中を tailnet と呼ぶ）の機能。Serve はローカルのサービスを tailnet の中だけに出し、Funnel はインターネットに公開する。
 - **MCP**: AI のアプリが外のツールを呼ぶための決まり（Model Context Protocol）。この文書は 2025-11-25 の版に合わせる。
 - **Muse**: 持ち主が使う Meta の AI アシスタント。外の公開 API か、ホスト型の MCP サーバーへのカスタム統合を作れる（https://parallel.ai/articles/meta-muse-custom-integrations.md ）。
 - **取る（claim）**・**取り手**・**期限（lease）**: タスクを 1 者だけが期限つきで受け持つ印を付けること・その者・その期限。3 の「タスクを取る（claim）」で決める。取り手は中身を問わない短い字で、部署・作業場・会話の語を持たない。
@@ -45,7 +45,7 @@
 
 HTTP の処理は `board.py` に置き、受け口の層（`api_core.py`）は値を返す入口を呼ぶ。芯は API を知らない（`tach.toml` の芯の `depends_on` は替えない）。
 
-- **口は 2 つに分ける**。今の口（127.0.0.1 の 8790 番）は今のまま手元だけのものにし、Tailscale Serve の後ろに置く口を別の番号（例 8791 番。これも 127.0.0.1 だけで待つ）で開く。Serve はこちらにだけ中継する。tailnet から来た要求かどうかを Host や身元のヘッダーで見分けずに、口の番号で分けられる（Serve は `Tagged` の端末からの要求には身元のヘッダーを付けないので、ヘッダーの有無では見分けられない。https://tailscale.com/kb/1312/serve ）。
+- **口は 2 つに分ける**。今の口（127.0.0.1 の 8790 番）は今のままローカルだけのものにし、Tailscale Serve の後ろに置く口を別の番号（例 8791 番。これも 127.0.0.1 だけで待つ）で開く。Serve はこちらにだけ中継する。tailnet から来た要求かどうかを Host や身元のヘッダーで見分けずに、口の番号で分けられる（Serve は `Tagged` の端末からの要求には身元のヘッダーを付けないので、ヘッダーの有無では見分けられない。https://tailscale.com/kb/1312/serve ）。
 - **常駐は systemd のユーザーのサービスにする**（`systemctl --user`。ログアウトしても動かすため `loginctl enable-linger`）。通知（4）は `--board` が動いている間しか出ないので、今のように持ち主がページを見るときだけ立てる形では足りない。unit の例を README に書く。
 - **書きの副作用**: API でタスクを足すと、CLI の `--ask` と同じに、宛先の部署が在れば順番待ちに積み、無ければ部署を立てる（herdr と Claude Code を起動する）。`--board` は持ち主の OS ユーザーで本社に立っているので、`--ask` を打つのと同じ権限で起動できる。
 - **応答は起動を待たない**。部署を立てるのは数十秒かかり、電話の要求の待ちの上限を越えうる。そこで値を返す入口を、検査（宛先の解決・領域と目標の結び忘れなど。すぐ終わる）と起動（順番待ちに積むか部署を立てる）の 2 段に分ける。POST は検査までを待ち、止まれば 422、通れば下の「不変の条件との当たり」の予約を書いて 202 と番号を返す。起動は裏の糸で回し、結果（`sent`・`failed`・同じ中身のタスクへの寄せ）を予約に書く。`GET /api/v1/tasks/<番号>` は、ログに行が在ればその射影を、まだ無ければ（今の `orders.ask` はログの行を起動の後に書く）予約の中身（`starting` か起動の結果と注記）を返す。HTTP の 202 と、結果を後で GET で取る形は https://www.rfc-editor.org/rfc/rfc9110#name-202-accepted に合わせた。
@@ -156,10 +156,10 @@ HTTP の処理は `board.py` に置き、受け口の層（`api_core.py`）は�
 - 範囲は 3 つ: `read`（読みだけ）・`ask`（タスクと足しを書ける）・`owner`（`ask` に加えて、持ち主の問いを閉じられる）。Memoria の電話には `owner` を、Muse と AI のツールには `ask` を渡す。目標の操作（`--by-owner` の要る物）は API に出さない。
 - `owner` の範囲が防ぐのは、外の端末（tailnet の中のほかの機械・漏れたトークン）だけ。同じ OS ユーザーで動く AI は、ログに直に書けるし `--settle` も打てるので、この範囲はその AI への防壁にならない。そのうえで、AI が自分で `owner` のトークンを持たないよう、`--token new --scope owner` は対話の端末（標準入力が TTY）からだけ受け、MCP の stdio（5）は `WORKS_DISPATCH_SCOPE=owner` なら起動を断る。
 - トークンを出す・取り消すコマンド（`--token new <名前> --scope <範囲>` と `--token revoke <名前>`）を足す。値は作ったときに 1 度だけ画面に出す。`--board` は要求ごとに設定ファイルの更新時刻（mtime）を見て、変わっていれば読み直す。取り消しは立て直さずに効く。
-- 外れは 401、範囲の外の操作は 403。認証の外れは標準エラーに記録し、同じ相手からの外れが続いたら応答を遅らせる（総当たりを遅くする）。「同じ相手」は、手元の口では送り元の番地で数える。Serve の口は送り元が全部 127.0.0.1 になるので、`Tailscale-User-Login` の値で数え、無ければ（`Tagged` の端末）その口の全体で 1 つの数にする。
-- 手元の口（8790 番）は今のまま。HTML のページ（`/`・`/data`・`/events`・`/text`）は認証なしで、手元の名前（`LOCAL_HOSTS`）の Host だけ受ける。`/api/v1/` は Host の検査に加えてトークンが要る。
-- Serve の口（8791 番）は全部の道に認証を求める。`/api/v1/` はトークン。HTML のページとその読み（`/`・`/data`・`/events`・`/text`。`/text` は結果報告の本文を返す）は、Serve が付ける `Tailscale-User-Login` を設定の許可リスト（持ち主のアカウント）と照合し、無いか外れなら 403。Serve は外から偽った身元のヘッダーを消す。同じ機械のプロセスはヘッダーを偽れるが、それは手元の口を認証なしで読めるのと同じ範囲。
-- `/health`（pid と cwd を返す）は Serve の口では出さない（404）。手元の口だけに置く。
+- 外れは 401、範囲の外の操作は 403。認証の外れは標準エラーに記録し、同じ相手からの外れが続いたら応答を遅らせる（総当たりを遅くする）。「同じ相手」は、ローカルの口では送り元の番地で数える。Serve の口は送り元が全部 127.0.0.1 になるので、`Tailscale-User-Login` の値で数え、無ければ（`Tagged` の端末）その口の全体で 1 つの数にする。
+- ローカルの口（8790 番）は今のまま。HTML のページ（`/`・`/data`・`/events`・`/text`）は認証なしで、ローカルの名前（`LOCAL_HOSTS`）の Host だけ受ける。`/api/v1/` は Host の検査に加えてトークンが要る。
+- Serve の口（8791 番）は全部の道に認証を求める。`/api/v1/` はトークン。HTML のページとその読み（`/`・`/data`・`/events`・`/text`。`/text` は結果報告の本文を返す）は、Serve が付ける `Tailscale-User-Login` を設定の許可リスト（持ち主のアカウント）と照合し、無いか外れなら 403。Serve は外から偽った身元のヘッダーを消す。同じ機械のプロセスはヘッダーを偽れるが、それはローカルの口を認証なしで読めるのと同じ範囲。
+- `/health`（pid と cwd を返す）は Serve の口では出さない（404）。ローカルの口だけに置く。
 - Serve の口の Host の検査は、設定で渡す期待の Host（`serve_host`。例 `<機械>.<tailnet>.ts.net`）だけを受ける。設定が無いか、届いた Host が合わなければ、全部の道を断る（fail closed。Serve の口は開いても何も返さない）。DNS rebinding（悪いページが自分の名前を tailnet の中のこの機械の番地に向け直し、持ち主のブラウザーから Serve を通して読ませる攻撃。Serve は持ち主の身元のヘッダーを付けてしまう）で来る要求は、相手の名前の Host を持つので断れる。Serve が中継のときに Host をそのまま渡すか書き換えるかは、9 の 1 に着手する前に実機で確かめ、`serve_host` の既定の値と説明をそれに合わせる。確かめが済むまで Serve の口は作らない。
 
 ### POST の検査
@@ -171,7 +171,7 @@ HTTP の処理は `board.py` に置き、受け口の層（`api_core.py`）は�
 
 既定は **Tailscale Serve**（tailnet の中だけ）にする。Funnel（公開の 443 番）は今は開けない。
 
-- Serve は手元のサービスへ HTTPS で中継し、相手の身元を `Tailscale-User-Login` などのヘッダーで渡し、外から偽ったそのヘッダーは消す。サービスは localhost だけで待つよう勧めている（「only have the service listen on localhost」）。Serve の口（8791 番）も 127.0.0.1 だけで待つので、この勧めに合う。https://tailscale.com/kb/1312/serve
+- Serve はローカルのサービスへ HTTPS で中継し、相手の身元を `Tailscale-User-Login` などのヘッダーで渡し、外から偽ったそのヘッダーは消す。サービスは localhost だけで待つよう勧めている（「only have the service listen on localhost」）。Serve の口（8791 番）も 127.0.0.1 だけで待つので、この勧めに合う。https://tailscale.com/kb/1312/serve
 - `/api/v1/` の認証はトークンで行い、身元のヘッダーは、ログの行に誰が書いたかの控えとして残すだけにする（Memoria のアプリが送る要求も、ブラウザーと同じ持ち主のアカウントで来るので、ヘッダーではアプリとブラウザーを分けられない）。
 - Memoria の電話は Tailscale の Android のアプリで tailnet に入る。
 - Funnel を開けない訳: Funnel はインターネットの誰からも届き（https://tailscale.com/kb/1223/funnel 。待てるのは 443・8443・10000 番だけ）、API の書きはコードを動かす部署にタスクを渡す。トークンが漏れたときの害が、tailnet の中に閉じた場合より大きい。
@@ -220,7 +220,7 @@ ntfy の操作のボタン（Actions。最大 3 つ）には、ページを開�
 - 今の見張り（`Snapshot.watch`）は、ページを開いている相手が居ない（`clients` が 0）と射影を作り直さず、印（`dirty`）を立てるだけ。通知が有効なら、相手の数に依らず作り直すように替える。重さは、ページを開いている間と同じ（ログの更新を 1 秒ごとに見て、作り直しは 2 秒に 1 度まで。`POLL`・`MIN_GAP`）。
 - 送った物の控えを会社の外の 1 か所（`~/.local/state/works-dispatch/notify-sent.jsonl`。3 の予約と同じ所）に置き、サーバーを立て直しても同じ物を 2 度送らない。`--board` は 1 つで複数の会社を見る（`inboxes_from`）ので、会社ごとに控えを置くと、別の会社に立てた 2 つ目の `--board` が同じ問いを送ってしまう。送る前に控えのファイルの錠（今の `filex.lock`。`board` の `depends_on` に `filex` を足す）を取り、控えに無いことを錠の中で確かめてから送って書く。控えはタスクの状態でないので、ログには書かない。
 - 控えのファイルが無いとき（初めて通知を有効にしたとき）だけ、その時に開いている物を送らずに控えへ入れる（過去の問いが一度に鳴らない）。控えが在れば、止まっていた間に開いた物も、立てたときの差分として送る。
-- 送れなかった物は、次の差分の見張りでもう 1 度送る。3 回続けて送れなければ、そのサーバーへの送りを止め、手元の口の `/health` と `--board` のページに出す（Gas Town のスケジューラーが、派遣の失敗を数えて止める閾値 `maxDispatchFailures = 3` と同じ数。https://github.com/gastownhall/gastown/blob/main/docs/design/scheduler.md ）。
+- 送れなかった物は、次の差分の見張りでもう 1 度送る。3 回続けて送れなければ、そのサーバーへの送りを止め、ローカルの口の `/health` と `--board` のページに出す（Gas Town のスケジューラーが、派遣の失敗を数えて止める閾値 `maxDispatchFailures = 3` と同じ数。https://github.com/gastownhall/gastown/blob/main/docs/design/scheduler.md ）。
 - 止めた後は 10 分ごとに 1 通だけ試し、通ったら控えに無い物を優先度の高い順（P0 から）に送る。5 件を超えるなら 1 通にまとめる（「問い 3 件・失敗 4 件」）。電話が続けて鳴らないため。
 
 ## 5. MCP サーバー
@@ -285,7 +285,7 @@ Taskwarrior のフックの形（https://taskwarrior.org/docs/hooks/ ）は、�
 ### 持ち主の言葉との合わせ方
 
 - 「どこからでも取れる・更新できる」: サーバー（本社の機械の部署と CLI）・Memoria・Muse のどれからも、同じ入口（3 の値を返す入口と受け口の層）で、タスクを足す・足しを書く・問いを閉じる・取るができる。
-- 「てことでmemoriaはオンライン限定になるな」「連携したらオンライン限定かな」: 操作が成り立つのは、サーバーに届いたときだけにする。Memoria はつながらない間も、読む・足す・答えるを手元でできるが、書きは「送り待ち」で、まだ成り立っていない。取る操作は送り待ちにしない（下の「操作ごとの線」）。この線は、このセクションを頼んだタスク 368ed2 の文が、持ち主の言葉との合わせ方を仕組みが決めると任せ、例に挙げた線（読む・足す・答えるは端末で貯めて後で送れる。取るはサーバーに届いたときだけ）に合わせた。オンライン限定を操作の成り立ちに当て、つながらない間の手元の操作までは止めない。
+- 「てことでmemoriaはオンライン限定になるな」「連携したらオンライン限定かな」: 操作が成り立つのは、サーバーに届いたときだけにする。Memoria はつながらない間も、読む・足す・答えるをローカルでできるが、書きは「送り待ち」で、まだ成り立っていない。取る操作は送り待ちにしない（下の「操作ごとの線」）。この線は、このセクションを頼んだタスク 368ed2 の文が、持ち主の言葉との合わせ方を仕組みが決めると任せ、例に挙げた線（読む・足す・答えるは端末で貯めて後で送れる。取るはサーバーに届いたときだけ）に合わせた。オンライン限定を操作の成り立ちに当て、つながらない間のローカルの操作までは止めない。
 - Muse は記録を持たない: Muse は Meta のクラウドから呼ぶ AI で、写しや送り待ちの列を置く端末が無い。呼んだときに成り立つだけなので、いつもオンライン限定。
 
 ### 正本の置き場
@@ -310,7 +310,7 @@ Taskwarrior のフックの形（https://taskwarrior.org/docs/hooks/ ）は、�
 
 - 写しは古いことが在る。Memoria は写しを読んだ時刻を画面に出す。
 - 送り待ちの操作は、画面で「送り待ち」と出し、成り立った物と分ける。
-- 送り待ちの列は、アプリを閉じても消えない所（端末の保存域）に置く。Todoist は、同期が済む前にアプリを閉じる・ログアウトする・手元のデータを消すと、オフラインの変更を消す（「Don’t close Todoist, shut down your computer, log out, or clear local data before your offline changes have finished syncing, because those changes are deleted.」。https://www.todoist.com/help/articles/205144561-Can-I-use-Todoist-offline- ）。
+- 送り待ちの列は、アプリを閉じても消えない所（端末の保存域）に置く。Todoist は、同期が済む前にアプリを閉じる・ログアウトする・ローカルのデータを消すと、オフラインの変更を消す（「Don’t close Todoist, shut down your computer, log out, or clear local data before your offline changes have finished syncing, because those changes are deleted.」。https://www.todoist.com/help/articles/205144561-Can-I-use-Todoist-offline- ）。
 - 取る操作を貯めない訳: 取れたかどうかは、届いたときの lease で決まる（3 の「入口の答え」）。貯めて後で送ると、端末は取れたつもりで手を動かし、届いたときに 409 `held` になりうる。
 - 取りの期限はサーバーの時計だけで決まる。`claim` の行を書くのはサーバーの入口だけなので、`at` と `lease_expires_at` はサーバーの時計の値。端末は自分の時計と比べず、API の答え（切れていれば `lease: null`）を使う。前の版のこのセクションの心配（場所の時計がずれると期限の切れ目がずれる）は、これで起きない。
 
@@ -416,7 +416,7 @@ Memoria の側の作り込みは 2 の後（司令塔の見立て「Memoria の�
 - **期限を足さない**。値を返す入口は、CLI を手で打つのと同じに終わるまで待つ。途中で打ち切ると、ログに半端な行が残るか二重に打たれる余地が出るため（根拠の続きは docs/internals.md の D5）。
 - **Serve の口（8791 番）と `serve_host` は作っていない**。着手の条件（Serve が中継のときに渡す Host を実機で確かめる）を、このタスクを
   回した機械で満たせなかった（Tailscale が入っていない）。確かめが済むまで、通知の `Click` は設定の `click_base` を書いたときだけ付け、既定は付けない。
-  API は手元の口だけで出す。重大度・通知・API の残りは、Serve の口に依らないので先に作った。
+  API はローカルの口だけで出す。重大度・通知・API の残りは、Serve の口に依らないので先に作った。
   見込み: Tailscale の main のソースでは、Serve の中継（`ipn/ipnlocal/serve.go` の `reverseProxy.ServeHTTP`）は、TCP の先へは届いた Host をそのまま
   渡し（`r.Out.Host = r.In.Host`）、Unix のソケットの先へだけ書き換える（https://github.com/tailscale/tailscale/blob/main/ipn/ipnlocal/serve.go ）。
   なので `serve_host` の既定は `<機械>.<tailnet>.ts.net` になる見込み。ソースは版で替わりうるので、決めるのは [docs/api.md](../api.md) の

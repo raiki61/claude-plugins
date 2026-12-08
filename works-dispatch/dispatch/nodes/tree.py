@@ -12,7 +12,7 @@
 - 窓は、部署の作業場か部署の場所のペイン（attach の画面など）が herdr に在るか。
 - 会社の情報（名前と受ける仕事）は、リポジトリの中の INFO_FILE を先に読み、無ければ設定の置き場の companies/ の中の、その
   リポジトリの分を読む（書き方は同じ。Claude Code の settings.json と settings.local.json の分け方と同じ考え）。リポジトリの中の
-  物は、origin の既定のブランチ（origin/HEAD が指す手元の ref）に commit された物を先に読み、無ければ元の clone の作業ツリーの物を読む
+  物は、origin の既定のブランチ（origin/HEAD が指すローカルの ref）に commit された物を先に読み、無ければ元の clone の作業ツリーの物を読む
   （read_info）。元の clone の作業ツリーはほかの会話が古いブランチで使っていることがあり、部署のブランチは部署が書き換えうるので、どちらにも
   頼らない。会社の形を読む所（--tree・--task・--ask・--deliver・--land・役を足すフック）は全部 read_info を通る。origin は在るのに
   origin/HEAD が無い clone では既定のブランチを決められないので、作業ツリーから読み、直し方（HEAD_FIX）を注記に出す（head_note）。
@@ -131,7 +131,7 @@ def _skills(raw, where, problems, lifetimes=None):
 
 def committed_info(root, g=gitx):
     """origin の既定のブランチに commit された INFO_FILE。(場所の札 例 origin/main:.claude/company.toml, 中身) か None。
-    手元の ref を読むだけで fetch しない（毎回の会話の始まりに走るフックも通るので、外へ問い合わせない）。"""
+    ローカルの ref を読むだけで fetch しない（毎回の会話の始まりに走るフックも通るので、外へ問い合わせない）。"""
     ref = g.origin_head(root)
     rel = "/".join(INFO_FILE)
     text = g.file_at(root, ref, rel) if ref else None
@@ -143,10 +143,10 @@ HEAD_FIX = "remote set-head origin --auto"  # origin/HEAD を origin の今の�
 
 def head_note(root, g=gitx):
     """origin は在るのに origin/HEAD が無い clone なら、会社の形の読み方が落ちる訳と直し方の注記。それ以外（git でない・origin が
-    無い・origin/HEAD が在る）は None。手元の ref を読むだけ。"""
+    無い・origin/HEAD が在る）は None。ローカルの ref を読むだけ。"""
     if not g.origin_url(root) or g.origin_head(root):
         return None
-    return (f"{root} に origin/HEAD（origin の既定のブランチを指す手元の印）が無いので、origin の既定のブランチに commit された会社の形を読めず、"
+    return (f"{root} に origin/HEAD（origin の既定のブランチを指すローカルの印）が無いので、origin の既定のブランチに commit された会社の形を読めず、"
             f"元の clone の作業ツリー（古いブランチなら古い形）か設定の置き場の物で読む。直すには: git -C {root} {HEAD_FIX}")
 
 

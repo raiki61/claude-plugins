@@ -1,5 +1,5 @@
 """片付け（clean ノードと dispatch.py --clean）。消してよいのは、元の clone の linked worktree のうち、ブランチの PR が閉じていて、会話が無く、
-手元の作業も無く、手元のブランチの先頭が PR の head と同じかその祖先の場所だけ。"""
+ローカルの作業も無く、ローカルのブランチの先頭が PR の head と同じかその祖先の場所だけ。"""
 
 import contextlib
 import io
@@ -44,7 +44,7 @@ class Candidates(unittest.TestCase):
         rows = self.rows([place("/w/a", "a"), place("/w/b", "b")], {"a": self.merged(1), "b": self.merged(2, "CLOSED")})
         self.assertEqual([(r["number"], r["removable"]) for r in rows], [(1, True), (2, True)])
 
-    # 残す訳と、その訳を立てる手元の条件。並びは訳の強さの順（2 つ重なれば前の訳が出る）。PR の状態の 3 つは 1 つの PR の答えなので重ならない
+    # 残す訳と、その訳を立てるローカルの条件。並びは訳の強さの順（2 つ重なれば前の訳が出る）。PR の状態の 3 つは 1 つの PR の答えなので重ならない
     KEEP = (("no_branch", {"branch": None}),                         # ブランチに乗っていない（detached）
             ("pr_state_unknown", {"prs": {"a": "unknown"}}),         # PR の状態を GitHub から読めない
             ("no_pr", {"prs": {}}),                                  # issue から始めて PR をまだ作っていない
@@ -52,7 +52,7 @@ class Candidates(unittest.TestCase):
             ("session", {"open_cwds": ["/w/a/backend"]}),            # 中のフォルダで会話が動いている
             ("dirty", {"dirty": ["/w/a"]}),                          # 未コミットの変更
             ("unpushed", {"stashed": ["/w/a"]}),                     # このブランチの stash
-            ("local_files", {"changed": [".env.local"]}))            # 写したファイルを手元で書き換えた
+            ("local_files", {"changed": [".env.local"]}))            # 写したファイルをローカルで書き換えた
     PR_ANSWERS = {"pr_state_unknown", "no_pr", "pr_open"}
 
     def keep_row(self, *conds):
@@ -113,7 +113,7 @@ class LocalWork(unittest.TestCase):
 
     def test_local_commits_in_the_source_clone_do_not_count_here(self):
         src, path = self.world()
-        self.commit(src)   # 元の clone の main にだけ手元の commit
+        self.commit(src)   # 元の clone の main にだけローカルの commit
         self.assertFalse(gitx.unpushed(path))
 
     def test_new_file_not_yet_added_is_not_clean(self):
@@ -231,7 +231,7 @@ class Copies(unittest.TestCase):
         self.assertEqual((rows[0]["removable"], rows[0]["reason"], rows[0]["files"]), (False, "local_files", [".env.local"]))
 
     def test_place_behind_the_pr_head_is_removable_and_one_with_its_own_commit_is_kept(self):
-        # 手元の先頭が PR の head の祖先（origin より遅れているだけ）なら手元の作業は無い。祖先でなければ手元にしか無い commit が有る
+        # ローカルの先頭が PR の head の祖先（origin より遅れているだけ）ならローカルの作業は無い。祖先でなければローカルにしか無い commit が有る
         old = "b" * 40
         for ancestor, removable, reason, head in ((True, True, None, old), (False, False, "unpushed", None)):
             with self.subTest(ancestor=ancestor):
@@ -312,7 +312,7 @@ class Main(unittest.TestCase):
         pathlib.Path(self.paths[1], "new.py").write_text("x\n")
         self.g.dirty.add(self.paths[1])
         ports = self.ports()
-        ports.is_clean = lambda p: True   # 候補の判定の後に手元の作業が増えた形
+        ports.is_clean = lambda p: True   # 候補の判定の後にローカルの作業が増えた形
         rc, out = self.run_clean(["--clean", "--apply"], ports)
         self.assertEqual(rc, 1)
         self.assertIn("消せなかった", out)

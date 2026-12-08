@@ -5,12 +5,12 @@
 「ブランチの場所を探す・作る・開く」の言葉だけで書く。
 - 場所を探す: 元の clone の worktree のうち、そのブランチを開いている linked worktree。フォルダの名前では探さない。
   元の clone 自身がそのブランチを開いていれば、作らずに branch_busy（元の clone のブランチを勝手に替えない）。
-- 無ければ作る: origin のそのブランチを取ってから、origin/<ブランチ> を元に worktree を作り、copy_files（git が追わない手元だけのファイル）を写す。
+- 無ければ作る: origin のそのブランチを取ってから、origin/<ブランチ> を元に worktree を作り、copy_files（git が追わないローカルだけのファイル）を写す。
   置き場は herdr の既定に任せる。依存は入れない。
 - 有れば使い直す: origin のそのブランチを取り、作業場が開いていなければ開く。
-- どちらでも、手元のブランチが origin のブランチの祖先なら fast-forward だけする（/catchup はブランチを移るときも pull・merge をしないので、origin の今の
+- どちらでも、ローカルのブランチが origin のブランチの祖先なら fast-forward だけする（/catchup はブランチを移るときも pull・merge をしないので、origin の今の
   head に揃えてから渡す）。祖先でなくても、HEAD が前に送った時の head（行の sent_head）のままで場所がきれいなら、作者の
-  force-push なので `git reset --keep` で origin に揃える。それ以外（手元にしか無い commit が有る）は動かさず、注記に書く。
+  force-push なので `git reset --keep` で origin に揃える。それ以外（ローカルにしか無い commit が有る）は動かさず、注記に書く。
 - fork の PR（head が別のリポジトリ）は origin にブランチが無いので作らず provision_failed。
 - どちらでも、そのブランチと元の clone のほかの作業場のブランチの upstream が別の名前のブランチ（origin/main など）を指していれば外す
   （_drop_upstreams。引数なしの git push がメインブランチに入らないように）。
@@ -134,12 +134,12 @@ def prepare(row, repo, h=term, g=gitx):
         if moved == "local_only":
             sent_head = row.get("sent_head")
             if sent_head and g.head_sha(made["path"]) == sent_head and g.is_clean(made["path"]):
-                # 手元の HEAD が前に送った時の head のまま（手元で積んだ commit ではない）で、origin の祖先でなくなった:
+                # ローカルの HEAD が前に送った時の head のまま（ローカルで積んだ commit ではない）で、origin の祖先でなくなった:
                 # 作者が force-push した。場所がきれいなら origin に揃える（--keep は未コミットの変更と重なれば断る）
                 g.reset_keep(made["path"], branch)
                 notes.append(f"ブランチ {branch} は前に送った後に origin で書き換えられていた（force-push）ので、origin の head に揃えた")
             else:
-                notes.append(f"ブランチ {branch} に手元にしか無い commit が有るので、origin の head へ fast-forward しなかった")
+                notes.append(f"ブランチ {branch} にローカルにしか無い commit が有るので、origin の head へ fast-forward しなかった")
     except (gitx.GitError, h.Error, OSError) as e:
         return _failed(out, notes, e)
     return _confirm(out, made, repo, branch, notes, h, g)
@@ -182,8 +182,8 @@ def prepare_task(row, repo, default_branch, h=term, g=gitx):
     無ければ herdr に作らせる（置き場は herdr の worktrees.directory）。元の clone 自身がそのブランチを開いていれば branch_busy。
 
     PR と違い、ブランチは origin に無くてよい（作業はこれから始める）。作るときの元は、origin にそのブランチが在れば origin/<ブランチ>、無ければ
-    origin の既定のブランチ（default_branch）。手元に同じ名前のブランチが在れば、herdr はそれを開く。在る場所は git で動かさない
-    （サブエージェントのブランチは手元で積む物なので、origin へ fast-forward しない）。作業場の名前（herdr の label）は作業の名前にする。"""
+    origin の既定のブランチ（default_branch）。ローカルに同じ名前のブランチが在れば、herdr はそれを開く。在る場所は git で動かさない
+    （サブエージェントのブランチはローカルで積む物なので、origin へ fast-forward しない）。作業場の名前（herdr の label）は作業の名前にする。"""
     branch, name = row.get("head"), row.get("label")
     out = {"number": None, "branch": branch, "path": None, "pane": None, "workspace": None,
            "created": False, "status": "provision_failed", "detail": None}
@@ -273,8 +273,8 @@ def reopen(source, path, name, h=term):
 
 
 def refresh_shape(source, g=gitx):
-    """部署を立てる前に、会社の形を読む ref（origin の既定のブランチ。origin/HEAD が指す先）だけを origin から取り直す。書く口（手元の
-    origin/<ブランチ> を動かす）。取り直せなければ注記を返し、手元の控えのまま読ませる。origin/HEAD が無ければ何もしない（読む側の
+    """部署を立てる前に、会社の形を読む ref（origin の既定のブランチ。origin/HEAD が指す先）だけを origin から取り直す。書く口（ローカルの
+    origin/<ブランチ> を動かす）。取り直せなければ注記を返し、ローカルの控えのまま読ませる。origin/HEAD が無ければ何もしない（読む側の
     注記が直し方を出す）。
 
     作業場を作った後に会社の形を読む並びにしないのは、役の名前の誤りを作業場を作る前に止め、--dry-run でも役の起動の設定を
@@ -286,7 +286,7 @@ def refresh_shape(source, g=gitx):
     try:
         g.fetch(source, ref.split("/", 1)[1])
     except g.GitError as e:
-        return f"origin の既定のブランチを取り直せないので、手元の {ref}（最後に取った時の形）で会社の形を読む（{e}）"
+        return f"origin の既定のブランチを取り直せないので、ローカルの {ref}（最後に取った時の形）で会社の形を読む（{e}）"
     return None
 
 
@@ -396,11 +396,11 @@ def drop_copies(path, g=gitx):
     return g.drop_copied_attrs(path)
 
 
-# 元の clone の .git/info/exclude（commit されない、手元だけの無視の決まり。worktree と共有）に足す物
+# 元の clone の .git/info/exclude（commit されない、ローカルだけの無視の決まり。worktree と共有）に足す物
 LOCAL_EXCLUDES = (
     chat.LOCAL_SETTINGS,             # 部署の会話が書く許可の記録（会社の形の設計 9.1 で確かめた）。.claude/ を丸ごと隠すと、exclude は
                                      # 全 worktree で共有なので、.claude/ の下に新しく作ったフックの台本などが未追跡に出ず、
-                                     # commit し忘れに気づけない（my_notes で見つかった）。Claude Code の手元のファイルは Claude Code が
+                                     # commit し忘れに気づけない（my_notes で見つかった）。Claude Code のローカルのファイルは Claude Code が
                                      # 自分で exclude に足す（# claude-code-runtime の行）
     "__pycache__/",   # 部署が試しに走らせた Python が作る控え。.gitignore の無いリポジトリで、--land と --clean が
                       # 「git に足していないファイルが有る」として止まっていた（まっさらな環境での 4 回目の試しの 7）
@@ -408,7 +408,7 @@ LOCAL_EXCLUDES = (
 
 
 def hide_claude_dir(source, g=gitx):
-    """元の clone の .git/info/exclude に LOCAL_EXCLUDES を足す（無い物だけ）。部署の会話と、部署が走らせたツールが作る手元だけの
+    """元の clone の .git/info/exclude に LOCAL_EXCLUDES を足す（無い物だけ）。部署の会話と、部署が走らせたツールが作るローカルだけの
     ファイルを、勤め先のリポジトリの .gitignore を触らずに git status から隠す。結末の語の並び（gitx.exclude の added・already）。"""
     return [g.exclude(source, pattern) for pattern in LOCAL_EXCLUDES]
 

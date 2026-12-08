@@ -214,7 +214,7 @@ class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
 
     def test_off_turn_departments_window_with_work_left_is_kept_and_named(self):
         for case, why in (("busy", "会話が作業中か回答待ち"), ("blocked", "会話が作業中か回答待ち"),
-                          ("ask", "結果報告していないタスク（タスク番号 a1b2c3）が在る"), ("commit", "手元にしか無い commit か stash が有る"),
+                          ("ask", "結果報告していないタスク（タスク番号 a1b2c3）が在る"), ("commit", "ローカルにしか無い commit か stash が有る"),
                           ("file", "未コミットの変更が有る"), ("editor", "attach の画面でない物が動いている"),
                           ("limited", "whose-turn が材料を取り切れなかった")):
             with self.subTest(case):

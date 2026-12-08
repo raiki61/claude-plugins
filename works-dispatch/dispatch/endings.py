@@ -150,16 +150,16 @@ def _done_refuse_open_work(attrs, common, place, cwd, ports):
 
 
 def _done_refuse_unlanded(cwd, main, attrs, ports):
-    """手元にしか無い commit か、メインブランチに入っていないブランチが在れば、止めた行を出して 2。無ければ None。"""
+    """ローカルにしか無い commit か、メインブランチに入っていないブランチが在れば、止めた行を出して 2。無ければ None。"""
     merged = landed(cwd, main, attrs, ports.git, ports.gh)
     if ports.unpushed(cwd, landed=lambda: merged):
-        print("止めた: 手元にしか無い commit か stash が在る（片付けると消える）。メインブランチに入れてから印す")
+        print("止めた: ローカルにしか無い commit か stash が在る（片付けると消える）。メインブランチに入れてから印す")
         return 2
     if not merged:
         # 読むだけの部署がほかのブランチを detached で開いたまま打つと、そのブランチの commit で断られる。手を添える（2026-10-19 の
         # works-factory の会社で、部署が自分で手を考えた）
         here = ports.git.branch(cwd)
-        print(f"止めた: ブランチがメインブランチ（origin/{main} の手元の控え）に入っておらず、先頭の commit を含む PR も {main} に"
+        print(f"止めた: ブランチがメインブランチ（origin/{main} のローカルの控え）に入っておらず、先頭の commit を含む PR も {main} に"
               "マージされていない。--land で入れるか、PR で入れる会社なら PR がマージされてから印す"
               "（ほかの会話が入れたなら、git fetch してから打ち直す）"
               + ("。今はブランチに乗っていない（detached）。読むためにほかのブランチを開いたなら、自分のブランチ（部署を立てたときのブランチ）を"
@@ -175,7 +175,7 @@ def _done_refuse_unlanded(cwd, main, attrs, ports):
 def finish_here(a, ports, cwd):
     """--done。畳む部署の会話が、結果報告してメインブランチに入れ終えたので片付けてよいと印す（属性 company.finished に場所の会話の id）。このターンの
     終わりに待ち受け（wake_hook.py）が --retire を会話から切り離して走らせ、会話を止めて部屋を --clean と同じ決まりで片付ける。
-    断るのは、部署でない・窓口・always・会話の id が属性に無く、打った会話が部署の裏の会話とも確かめられない・結果報告していないタスクか順番待ちのタスクが在る・未コミットの変更か手元にしか無い
+    断るのは、部署でない・窓口・always・会話の id が属性に無く、打った会話が部署の裏の会話とも確かめられない・結果報告していないタスクか順番待ちのタスクが在る・未コミットの変更かローカルにしか無い
     commit が在る・ブランチがメインブランチに入っていない（landed。マージ済みの PR に入った物も入ったとみなす）時（commit の無い部署は入っているとみなす）。前の --retire が
     残した訳（company.retire-kept）は消す。人がその会話に打つと印が外れる。終了の値を返す。
     この部署が頼んで返事の来ていないタスクが在る時も断る（結果報告の未解決の質問の担当者に書いたタスクは数えない。asked_open）。"""
@@ -210,7 +210,7 @@ def finish_here(a, ports, cwd):
     except (gitx.GitError, OSError) as e:
         print(f"止めた: 終わりの印を書けなかった（{e}）")
         return 1
-    print("終わりと印した。このターンの終わりに、機械がこの会話を止め、部屋（作業場・worktree・会話・手元のブランチ）を --clean と同じ決まりで"
+    print("終わりと印した。このターンの終わりに、機械がこの会話を止め、部屋（作業場・worktree・会話・ローカルのブランチ）を --clean と同じ決まりで"
           "片付ける。片付けられなければ部屋を残し、訳は --clean の一覧に出る。人がこの会話に打つと印が外れる。"
           "裏の処理（run_in_background の Bash・裏のサブエージェントなど）が残っていれば、要らない物は止めてからターンを終える"
           f"（残したままなら、終わるか {wakestate.RETIRE_GRACE // 60} 分たつまで待ち、会話ごと止めて畳む）")
@@ -239,7 +239,7 @@ def inside(path, top):
 
 
 def received_inboxes(rows, top):
-    """この部署（作業場 top）が受けたタスクの依頼元の受信箱の並び。rows は手元の会社の受信箱のログの行。受けたタスクは、待ち受けが渡した行
+    """この部署（作業場 top）が受けたタスクの依頼元の受信箱の並び。rows はローカルの会社の受信箱のログの行。受けたタスクは、待ち受けが渡した行
     （kind が handed。場所は渡した部署の作業場）と、部署を立てたタスクの行（宛先の場所 to.path）で当て、そのタスク番号の行が指す受信箱
     （本文のファイルの置き場と依頼元の受信箱。ledger.inboxes_in）を返す。ほかの会社から受けたタスクの結果報告の行は、その会社の受信箱に在る。"""
     got = {r.get("id") for r in rows if r.get("id") and (
@@ -275,7 +275,7 @@ def handed_open(common, attrs, cwd, g=gitx):
     預けた先の答えが出るまで差し戻さないのに使う（2026-10-19 に my_notes の写しの部署が、段取りに預けた後も 3 回差し戻された。
     タスク番号 2a2001）。出したタスクは、タスクの行の cause が今のタスクの物（結果報告の前に出した物）と、cause が無く、今のタスクを結果報告した後に出した物
     （--ask は結果報告の後には cause を書かない。cause_of）。前のタスクを受けていた間に出した物と、ほかの部署のタスクは数えない。
-    会社をまたいでログをたどるので、ブランチが入っていないときだけ呼び、手元の受信箱に出したタスクが無ければたどらない。"""
+    会社をまたいでログをたどるので、ブランチが入っていないときだけ呼び、ローカルの受信箱に出したタスクが無ければたどらない。"""
     ask = attrs.get("ask")
 
     def mine(rows):
@@ -286,7 +286,7 @@ def handed_open(common, attrs, cwd, g=gitx):
                 and (r.get("cause") == ask or "cause" in r and r["cause"] is None and after is not None and (r.get("at") or 0) >= after)
                 and asked_here(r, attrs, cwd)]
 
-    # 手元と依頼元の受信箱だけで出したタスクが無ければ、会社をまたいでたどらない
+    # ローカルと依頼元の受信箱だけで出したタスクが無ければ、会社をまたいでたどらない
     starts = [x for x in dict.fromkeys([deliver.inbox_of(common), attrs.get("boss-inbox")]) if x and os.path.isdir(x)]
     if not mine(ledger.merge(*[deliver.records(x) for x in starts])):
         return []
@@ -297,7 +297,7 @@ def handed_open(common, attrs, cwd, g=gitx):
 
 
 def landed(cwd, main, attrs, g=gitx, gh=ghx):
-    """部署のブランチの先頭がメインブランチ main に入ったか。origin/<main> の手元の控えの祖先なら入った。祖先でなくても、先頭の commit を
+    """部署のブランチの先頭がメインブランチ main に入ったか。origin/<main> のローカルの控えの祖先なら入った。祖先でなくても、先頭の commit を
     含む PR が GitHub で main にマージ済みなら入ったとみなす（squash でのマージと、束ねた別の PR で入れた形。どちらも先頭は祖先にならない。
     2026-10-19 に works-factory の #776・#789・#790 で、マージ済みの部署が --done・--retire・--clean で止まった）。gh に問う鍵は部署の
     属性 company.gh-user（無ければこの処理の環境のまま）。origin が GitHub でない・gh で読めないときは入っていないとみなす（消さない側に倒す）。"""

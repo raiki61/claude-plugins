@@ -6,7 +6,7 @@
   見る時の来たリマインダー（--remind）も、担当者に 1 度だけ知らせる（reminds.notify）。
   結果報告して main に入ったのに終わりの印（--done）の無い畳む部署も、引数なしの dispatch と同じ決まり（catchup_depts.fold_departments）で片付ける。
   刻むのはタスクと結果報告（due_later）: 入口の --ask と --deliver が通るたびに、--due を会話から切り離して裏で打つ（タスク番号の設計の 9 章）。
-  タスクも結果報告も来ない間も刻みたい人は、手元の OS の予定（macOS の launchd・Linux の cron か systemd の timer・Windows のタスク
+  タスクも結果報告も来ない間も刻みたい人は、ローカルの OS の予定（macOS の launchd・Linux の cron か systemd の timer・Windows のタスク
   スケジューラ）に、例えば 10 分ごとに --due を打たせる。
 
 起動するのは orders.ask と同じ宛て方（宛先「会社/受け持ちの役」、部署の名前は受け持ちの名前。per-ask の受け持ちはタスクと同じく

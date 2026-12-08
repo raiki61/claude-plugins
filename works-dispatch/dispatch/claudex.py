@@ -70,7 +70,7 @@ AUTO_COMPACT_BUFFER = 33000
 CACHE_WRITE_RATE = {300: 1.25, 3600: 2.0}
 CACHE_READ_RATE = 0.1
 CACHE_READ_RATES = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05, "claude-fable-5-1": 0.025, "claude-mythos-5-1": 0.025}
-LOCAL_SETTINGS = ".claude/settings.local.json"   # リポジトリの中の、会話が書く手元だけの設定（許可の記録など。commit しない）
+LOCAL_SETTINGS = ".claude/settings.local.json"   # リポジトリの中の、会話が書くローカルだけの設定（許可の記録など。commit しない）
 AGENT_WORKTREES = (".claude", "worktrees")   # リポジトリの中の、isolation: worktree のサブエージェントの作業場を切る置き場（https://code.claude.com/docs/en/worktrees ）
 # 会話が起動するときにしか読まないファイル（/clear では読み直さない）。.claude/ の下（役の定義・設定・フックなど）と、ルートのこれら
 STARTUP_DIR, STARTUP_FILES = ".claude/", ("CLAUDE.md", "CLAUDE.local.md", ".mcp.json")

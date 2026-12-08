@@ -44,7 +44,7 @@ def _branch_places(places):
 
 def _contact(caller, account):
     """サブエージェントの最初の文の後ろに書き足す、連絡の道の 1 文。呼んだ会話と同じアカウントで、その名前が分かれば SendMessage。
-    アカウントが違うと SendMessage が届かない（2026-10-16 に持ち主の手元で、別のアカウントの会話どうしで両方向とも
+    アカウントが違うと SendMessage が届かない（2026-10-16 に持ち主のローカルで、別のアカウントの会話どうしで両方向とも
     「No agent named … is reachable」になり、各会話の一覧にも同じアカウントの会話しか出なかった）ので、タスク番号を通す --say で
     呼んだ会話へ送らせる（前は画面に書いて止まらせ、呼んだ側が herdr でこの画面に打ち込んで読んでいた。タスク番号 23101c）。呼んだ会話の
     名前が分からなければ --say の宛先も決められないので、画面に書いて止まらせる。"""
@@ -317,7 +317,7 @@ class _TaskStart:
             f"- ペインの名前: {self.pane_label}／会話の名前: {a.task}",
             "- 部署の属性: " + "、".join(f"company.{k}={v}" for k, v in self.attrs.items() if v),
             f"- 連絡の道: {self.route}",
-            f"- 会社の形: {self.info['path'] or '無い'}（--dry-run なので origin を取り直さず、手元の控えで読んだ）",
+            f"- 会社の形: {self.info['path'] or '無い'}（--dry-run なので origin を取り直さず、ローカルの控えで読んだ）",
             "- 先に使うアカウント: " + (f"{wish}（{self.wisher}。{'使わない' if self.wish_note else '使う'}）" if wish else "名指し無し（使用率の順）"),
             f"- 役の起動の設定: モデル {self.model or '既定'}、effort {self.effort or '既定'}"
             + (f"（部署だけの値: {'、'.join(f'{k} {v}' for k, v in own.items() if v)}）" if any(own.values()) else "")
@@ -376,9 +376,9 @@ class _TaskStart:
                     provision.mark(prov["path"], repo.source, {"base": known}, ports.git)
             if attrs["lifecycle"] == gitx.PERSISTENT and a.branch and not self.existed and not ports.unpushed(prov["path"]):
                 # always の部署の最初のブランチも、入れたブランチと同じに記録する。タスクごとにブランチを移るので、入れずに移った最初のブランチ（--brief で
-                # 立てただけのブランチなど）も手元に残る。先頭が今のままなら、部署が移った後の --land か --clean --apply が消す。
+                # 立てただけのブランチなど）もローカルに残る。先頭が今のままなら、部署が移った後の --land か --clean --apply が消す。
                 # 書くのは部署を立てたときだけ（開き直し〔--task の打ち直し・--move〕の先頭には、まだ入れていない commit が載りうる）。
-                # 立てたときも、手元にしか無い commit の載ったブランチ（前に入れずに移ったブランチを開き直した）は書かない（消すと commit ごと失う）
+                # 立てたときも、ローカルにしか無い commit の載ったブランチ（前に入れずに移ったブランチを開き直した）は書かない（消すと commit ごと失う）
                 first = {**clean.landed_of(ports.attrs(prov["path"]), strict=True), a.branch: ports.git.rev(prov["path"], "HEAD")}
                 provision.mark(prov["path"], repo.source, {clean.LANDED_BRANCHES: json.dumps(first, ensure_ascii=False)}, ports.git)
         except (gitx.GitError, OSError) as e:

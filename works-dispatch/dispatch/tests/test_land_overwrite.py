@@ -384,7 +384,7 @@ class OtherModes(LandCase):
         self.assertIn("失敗の要点: FAILED test_a / AssertionError: 版が据え置き / 警告の行 1 本は省いた / 壊れた", text)
 
     def test_python_cache_the_department_made_does_not_stop_the_landing(self):
-        # .gitignore の無いリポジトリで、部署が試しに import して作った __pycache__ は、手元だけの無視の決まりで数えない
+        # .gitignore の無いリポジトリで、部署が試しに import して作った __pycache__ は、ローカルだけの無視の決まりで数えない
         w = World(self.tmp, {".claude/company.toml": '[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "c"\n'})
         head = w.work()
         cache = pathlib.Path(w.dept, "src", "__pycache__")
@@ -403,7 +403,7 @@ class OtherModes(LandCase):
 
 
 class DryRun(LandCase):
-    """--land --dry-run は決まりと見立てを出すだけで、origin・手元の ref・部署の窓・ゲートのどれにも書かない。"""
+    """--land --dry-run は決まりと見立てを出すだけで、origin・ローカルの ref・部署の窓・ゲートのどれにも書かない。"""
 
     def snapshot(self, w):
         return (git("--git-dir", w.remote, "for-each-ref"), git("-C", w.source, "for-each-ref"),
@@ -444,7 +444,7 @@ class DryRun(LandCase):
         code, out = self.land(w, FakePorts(w), checker=lambda cmd, cwd, env=None: ran.append(cmd) or (0, ""), dry_run=True)
         self.assertEqual(code, 0, out)
         self.assertEqual(ran, [])
-        self.assertIn("手元の検証 tools/check", out)
+        self.assertIn("ローカルの検証 tools/check", out)
         self.assertEqual(w.g.snapshot(), before)
 
     def test_pr_mode_neither_pushes_nor_opens_a_pr(self):

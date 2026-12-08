@@ -39,7 +39,7 @@ class LifecycleWorld:
         return self.g.add_worktree(str(pathlib.Path(self.root, f"feat-{n}")), f"feat/{n}", f"origin/feat/{n}")
 
     def advance(self, branch):
-        """origin のブランチに、手元に無い commit を 1 つ積む（ほかの人が push した形。手元の origin/<branch> も取った後）。積んだ commit を返す。"""
+        """origin のブランチに、ローカルに無い commit を 1 つ積む（ほかの人が push した形。ローカルの origin/<branch> も取った後）。積んだ commit を返す。"""
         sha = self.g.push_origin(branch, {}, "theirs")
         self.g.tracking[branch] = sha
         return sha

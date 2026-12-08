@@ -72,7 +72,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `cleans.py` — 片付け（`--clean`）。
 - `compacts.py` — compact の区切りの印（`--compact`）。
 - `landing.py` — `--land` の流れ（部署の成果を main に入れる）。段を並べる順と、空打ち（`--dry-run`）の見立て。
-- `landgate.py` — `--land` のゲートの段（手元の検証か CI のブランチで回す）と、手元の検証に渡す環境変数。
+- `landgate.py` — `--land` のゲートの段（ローカルの検証か CI のブランチで回す）と、ローカルの検証に渡す環境変数。
 - `landplace.py` — `--land` が部署の場所にする操作（部署を探す・知らせで直しを頼む・リベース・書き換えの取り合いのゲート）。
 - `landbatch.py` — `--land` の束の道（後ろに待つ部署を束ねて 1 回のゲートで入れる）と、前の束で入った部署の受け取り。
 - `landafter.py` — `--land` が push し終えた後の始末と、代表の clone の main を origin にそろえる処理（`--deliver` の後も使う）。
@@ -95,7 +95,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `movelaunch.py` — `--move` の起動し直す所（前の会話を止めて移る先で起動し直す・最初の文・ログの why の字）。
 - `movehold.py` — `--move --if-limited` が使用上限で移さずに待つ所（待ちの印・見直す時刻・続きの知らせ）。
 - `moverestart.py` — `--move --if-changed` の判断（会社の形の起動の設定が替わったか、ほかのアカウントへ移す訳が在るか）。
-- `retire.py` — `--retire`。畳む部署の会話を止め、作業場と手元のブランチを片付ける。
+- `retire.py` — `--retire`。畳む部署の会話を止め、作業場とローカルのブランチを片付ける。
 - `reorg.py` — 組み直しの流れ（`--reorg`・`--desk`）。
 - `handover.py` — 引き継ぎの流れ（`--handover`）。
 - `reminds.py` — リマインダーの流れ。
@@ -201,7 +201,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `gitx.py` — git への口（`Ports.git`）。ブランチ・commit・worktree を読む関数と、取り込み前の取り直し・ブランチを消すなどの書く関数を持ち、次の 3 本の名前を出し直す。
 - `gitcore.py` — git の口の土台。外のコマンドの既定の起動（`default_runner`）・エラー（`GitError`・`AttrError`）・git を打つ最小の部品（`run_git`・`must`・`is_ancestor`・`rev`）。
 - `gitattrs.py` — 部署の属性（worktree ごとの git の設定 `company.<名前>`）を読む・書く。読む側は、`git worktree add` が別の worktree の属性を写した物を空と読み、継いだ物（`--handover`）と前の名前を読む。書く側は、属性の書き込みと、その前提の `extensions.worktreeConfig` を元の clone に入れる処理。
-- `gitland.py` — メインブランチに入れる・リベースするための git を書く部品（push・リベース一式・手元のブランチを進める・一時の worktree の作成と削除・commit を残す）。
+- `gitland.py` — メインブランチに入れる・リベースするための git を書く部品（push・リベース一式・ローカルのブランチを進める・一時の worktree の作成と削除・commit を残す）。
 - `ghx.py` — gh への口（PR と issue・アカウントの鍵・issue へのブランチの結び）。
 - `tierx.py` — 要るツールの段の点検（tiers プラグイン）への口。
 - `rentx.py` — 借りるか買うかの判断（rent-or-buy プラグイン）への口。
@@ -262,7 +262,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - 名前は、そのファイルが持つ物で付ける（`wake_knot` は待ち受けの輪の読み、のように）。`utils`・`helpers` のような、持ち物の見えない名前は付けない。
 - フックなどの単独の入口から分けたモジュールが、モジュールの `gitx` を git の口に使うなら、`dispatch/tests/fakegit.py` の `wire` の呼び出しにも足す。
 - 単独の入口のフックが、打たれた場所の部署の属性を既定の引数で読むときは、各フックに `_attrs` を書かず `placeattrs.read` を渡す（`wire` は `placeattrs` の `gitx` をいつも一緒に替える）。
-- 試験は手元で回さず、main に入った後の CI に任せる（リポジトリの CLAUDE.md）。手元の確かめは `bash scripts/light-check.sh`。
+- 試験はローカルで回さず、main に入った後の CI に任せる（リポジトリの CLAUDE.md）。ローカルの確かめは `bash scripts/light-check.sh`。
 
 ## 長さの目安と例外
 

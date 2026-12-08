@@ -1,7 +1,7 @@
 # タスクを外から操作する API（`--board` の `/api/v1/`）
 
 電話の Android アプリ Memoria や AI（Meta の Muse など）のツールから、タスクを足す・足しを書く・持ち主の問いを閉じる・タスクを取る・射影を読む
-ための HTTP の口と、同じ操作を手元の AI エージェント（Claude Code・Codex）に出す MCP の stdio のサーバー（下の「MCP の stdio」）。
+ための HTTP の口と、同じ操作をローカルの AI エージェント（Claude Code・Codex）に出す MCP の stdio のサーバー（下の「MCP の stdio」）。
 呼ぶ側が使うときの仕様で、読んだら `curl` などで呼べる。設計は
 [specs/2026-12-06-task-api-and-phone-notify-design.md](specs/2026-12-06-task-api-and-phone-notify-design.md) の 3（API）・7（同期。タスクを取る操作）。
 作ったときの決め（CLI を別の処理として打つ形にした訳など）は同じ設計の 11。
@@ -10,12 +10,12 @@
 - 会社: works-dispatch を回しているリポジトリ。部署: タスク 1 つごとの Claude Code の会話と git の worktree。窓口: 会社の受付の会話。
 - ログ: `.git/company/inbox/log.jsonl`（タスクの出来事を 1 行ずつ足すファイル）。射影: そのログから毎回組み直すタスクの今の状態の一覧。
 - 足し: タスクに書き足す本文（`--note`）。持ち主の問い: 持ち主が答えて閉じる質問（`--settle`）。
-- `--board`: works-dispatch の手元のダッシュボードの常駐サーバー。会社の main の clone から `python3 works-dispatch/dispatch/dispatch.py --board` で立てる。
+- `--board`: works-dispatch のローカルのダッシュボードの常駐サーバー。会社の main の clone から `python3 works-dispatch/dispatch/dispatch.py --board` で立てる。
 - ntfy: 電話へ通知を送る外部のサービス。
 
 ## 今使える範囲
 
-- 口は `--board` の手元の口（127.0.0.1 の 8790 番。API は同じ口の `/api/v1/` の下）だけ。Host は手元の名前（`localhost`・`127.0.0.1`・`::1`）だけ受ける。
+- 口は `--board` のローカルの口（127.0.0.1 の 8790 番。API は同じ口の `/api/v1/` の下）だけ。Host はローカルの名前（`localhost`・`127.0.0.1`・`::1`）だけ受ける。
 - Tailscale Serve の後ろに置く口（8791 番）は、この版では作っていない。Serve が中継のときに渡す Host を実機で確かめてから作る（設計の 3 の「認証」の
   終わりと 11）。それまで電話からは届かない。
 - 書きの道は、CLI と同じ入口（`--ask`・`--note`・`--settle`）を、`--board` が別の処理として打って通す（検査の段は `--dry-run`）。止める条件（領域・目標の結び忘れ・閉じたタスクへの
@@ -93,7 +93,7 @@ POST /api/v1/tasks/<番号>/release    {"claimant": "phone", "fence": 1}
 
 ## MCP の stdio（Claude Code・Codex から）
 
-手元の AI エージェントは、HTTP を経ずに `dispatch.py --mcp` を MCP（AI のアプリが外のツールを呼ぶ決まり）の stdio のサーバーとして起動し、
+ローカルの AI エージェントは、HTTP を経ずに `dispatch.py --mcp` を MCP（AI のアプリが外のツールを呼ぶ決まり）の stdio のサーバーとして起動し、
 同じ操作をツールで呼べる。`--board` は要らない。設計は同じ設計の 5、作ったときの決めは 13。
 
 Claude Code（`--scope user` で全部のプロジェクトに。`--env` の後には別のオプションを挟む。https://code.claude.com/docs/en/mcp ）:

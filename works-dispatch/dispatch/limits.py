@@ -230,7 +230,7 @@ def plan_of(account, env):
     """1 アカウントのプラン。{"name", "tier", "type", "fetched_at", "source", "told", "record", "reason"}。tier が None なら reason に訳を書く。
 
     tier は Claude Code が記録する organizationRateLimitTier（例 default_claude_max_20x）、type は organizationType（例 claude_max）。
-    fetched_at は Claude Code がプランを問い合わせた時刻（手元の時差を付けた ISO 8601。記録に無いか読めなければ None）。記録は Claude Code が問い合わせ直す
+    fetched_at は Claude Code がプランを問い合わせた時刻（ローカルの時差を付けた ISO 8601。記録に無いか読めなければ None）。記録は Claude Code が問い合わせ直す
     まで古いまま（setup-token の鍵で動かしているアカウントは問い合わせ直せない）なので、契約を変えた後は時点を見る。
     source は tier の出どころ。"record" はログインの記録（Anthropic から引いた値）、"told" は設定の plan（持ち主が教えた値）で、
     記録が読めないときだけ使う。told は設定の plan をそのまま写す（記録が読めても入れ、記録と食い違えば render_plan が添える）。

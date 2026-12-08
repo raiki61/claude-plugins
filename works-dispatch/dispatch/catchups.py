@@ -134,7 +134,7 @@ class _Listing:
         self.quiet, self.in_dept = set(), set()
         self.direct = {}   # --then で、開いている手すきの会話に立て直さずに打つ PR → (ペイン, sessions の行)
         keys = sessions.open_keys(self.sess)
-        named = bool(self.a.pr)   # --pr で名指した PR は、会話が開いていても手すきで手元の作業が無ければ立て直して /catchup を打つ（タスク 2d6839）
+        named = bool(self.a.pr)   # --pr で名指した PR は、会話が開いていても手すきでローカルの作業が無ければ立て直して /catchup を打つ（タスク 2d6839）
         for p in (self.my_prs if self.a.issue is None else []):
             self._judge(p, keys, named)
 
@@ -203,7 +203,7 @@ class _Listing:
             self.quiet.add(p["number"])
 
     def _judge_then(self, p, path, inside):
-        # --then は、開いている会話を立て直さずにその会話へ打つ（前のレビューの報告が会話に残る。タスク 96bf89）。手元の作業が有っても
+        # --then は、開いている会話を立て直さずにその会話へ打つ（前のレビューの報告が会話に残る。タスク 96bf89）。ローカルの作業が有っても
         # 会話を終えないので止めない。手すきかと入力フィールドの打ちかけの字は、1 本ずつ打つ直前にも見る（turn.in_order）
         if inside[0].get("status") != "idle":
             self.verdicts[p["number"]] = "busy"

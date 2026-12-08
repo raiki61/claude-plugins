@@ -26,7 +26,7 @@ class Source(unittest.TestCase):
 
     def test_default_branch_wins_over_a_clone_without_the_shape(self):
         publish(self.src, 'name = "メインブランチ"\n')
-        write(tree.settings_info_path(self.settings, self.src), 'name = "手元"\n')
+        write(tree.settings_info_path(self.settings, self.src), 'name = "ローカル"\n')
         got = tree.read_info(self.src, self.settings)
         self.assertEqual((got["source"], got["name"], got["path"]), ("origin", "メインブランチ", "origin/main:.claude/company.toml"))
         self.assertEqual(got["text"], 'name = "メインブランチ"')
@@ -46,9 +46,9 @@ class Source(unittest.TestCase):
 
     def test_without_origin_head_the_clone_is_read(self):
         git("-C", self.src, "remote", "set-head", "origin", "--delete")
-        write(os.path.join(self.src, ".claude", "company.toml"), 'name = "手元の clone"\n')
+        write(os.path.join(self.src, ".claude", "company.toml"), 'name = "ローカルの clone"\n')
         got = tree.read_info(self.src, self.settings)
-        self.assertEqual((got["source"], got["name"]), ("repo", "手元の clone"))
+        self.assertEqual((got["source"], got["name"]), ("repo", "ローカルの clone"))
         # 既定のブランチを決められない訳と直し方を、止めずに知らせる（会社の形が無くても）
         self.assertEqual(len(got["notes"]), 1)
         self.assertIn(f"git -C {self.src} remote set-head origin --auto", got["notes"][0])
@@ -62,12 +62,12 @@ class Source(unittest.TestCase):
 
     def test_default_branch_without_the_shape_falls_back_to_the_clone(self):
         git("-C", self.src, "remote", "set-head", "origin", "main")
-        write(os.path.join(self.src, ".claude", "company.toml"), 'name = "手元の clone"\n')
+        write(os.path.join(self.src, ".claude", "company.toml"), 'name = "ローカルの clone"\n')
         self.assertEqual(tree.read_info(self.src, self.settings)["source"], "repo")
 
     def test_broken_shape_on_the_default_branch_is_a_problem_and_does_not_fall_back(self):
         publish(self.src, "name = \n")
-        write(os.path.join(self.src, ".claude", "company.toml"), 'name = "手元"\n')
+        write(os.path.join(self.src, ".claude", "company.toml"), 'name = "ローカル"\n')
         got = tree.read_info(self.src, self.settings)
         self.assertEqual((got["source"], got["name"]), ("origin", None))
         self.assertIn("origin/main:.claude/company.toml: TOML として読めない", got["problems"][0])

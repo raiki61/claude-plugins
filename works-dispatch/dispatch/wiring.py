@@ -26,7 +26,7 @@ import vscode
 from nodes import clean, cost, prs
 from ports import chat, chat_proc, chat_trust, term
 
-# 手元の herdr の API に要るメソッド（herdr の文書は、手元の版の API を api schema で確かめるよう求めている）。PR を開く道が使う物。
+# ローカルの herdr の API に要るメソッド（herdr の文書は、ローカルの版の API を api schema で確かめるよう求めている）。PR を開く道が使う物。
 # pane.process_info はコマンドを打つ前にペインの前がシェルかを見る口（herdr pane process-info）
 HERDR_METHODS = {"agent.prompt", "agent.get", "agent.wait", "pane.list", "pane.send_text", "pane.process_info", "workspace.list",
                  "workspace.close", "worktree.list", "worktree.create", "worktree.open", "worktree.remove"}
@@ -153,14 +153,14 @@ class Ports:
         return problems, notes
 
     def _pre_herdr(self, problems, task_only):
-        """preflight の herdr: 手元の herdr の API に要るメソッドが在るか。"""
+        """preflight の herdr: ローカルの herdr の API に要るメソッドが在るか。"""
         try:
             have = self._herdr_methods()
             missing = HERDR_METHODS - have
             if missing:
-                problems.append(f"手元の herdr の API に {', '.join(sorted(missing))} が無い（herdr の版を確かめる）")
+                problems.append(f"ローカルの herdr の API に {', '.join(sorted(missing))} が無い（herdr の版を確かめる）")
             if TASK_HERDR_METHODS - have:
-                task_only.append(f"手元の herdr の API に {', '.join(sorted(TASK_HERDR_METHODS - have))} が無い"
+                task_only.append(f"ローカルの herdr の API に {', '.join(sorted(TASK_HERDR_METHODS - have))} が無い"
                                  "（部署（--task）のペインに名前と札を付けられない。herdr を新しくする）")
         except (term.Error, OSError, ValueError) as e:
             problems.append(f"herdr に届かない: {e}")
@@ -230,7 +230,7 @@ class Ports:
                                                    "鍵を GH_TOKEN で渡しているなら gh_user を書かない" if task else ""))
             return
         if task:
-            return   # 部署の回は GitHub を読まない（メインブランチの名前は手元の origin/HEAD から。手元の bare リポジトリでも立つ）
+            return   # 部署の回は GitHub を読まない（メインブランチの名前はローカルの origin/HEAD から。ローカルの bare リポジトリでも立つ）
         if not self._gh_ok(repo.repo, env=env):
             problems.append(f"gh が {repo.repo} を読めない。whose-turn が自分の番の PR を集められない"
                             "（gh auth status で、このリポジトリを読めるアカウントが有効かを確かめる）")
@@ -305,8 +305,8 @@ class Ports:
         return ghx.issue_branches(repo.repo, number, env=self.gh_env(repo))
 
     def default_branch(self, repo):
-        """メインブランチの名前。GitHub に問わず、代表の clone の手元の origin/HEAD（無ければ origin に問う）から取る（gitx.default_branch。
-        部署の回を手元の bare リポジトリでも動かすため）。読めなければ gitx.GitError。"""
+        """メインブランチの名前。GitHub に問わず、代表の clone のローカルの origin/HEAD（無ければ origin に問う）から取る（gitx.default_branch。
+        部署の回をローカルの bare リポジトリでも動かすため）。読めなければ gitx.GitError。"""
         return self.git.default_branch(repo.source)
 
     def read_limits(self, limits_dir, names):

@@ -35,15 +35,15 @@ def end_conversation(ports, path):
 
 
 def local_work(ports, path, branch, rec):
-    """手元にしか無い作業が有るか。HEAD が前に送った時の head のままなら、remote に見えない commit は作者の force-push で消えた物
-    （手元で積んだ物でない）。"""
+    """ローカルにしか無い作業が有るか。HEAD が前に送った時の head のままなら、remote に見えない commit は作者の force-push で消えた物
+    （ローカルで積んだ物でない）。"""
     return ports.stashed(path, branch) if rec["head"] and ports.head_sha(path) == rec["head"] else ports.unpushed(path)
 
 
 def tidy(cfg, repo, ports, dry_run, found, turn_numbers=None, sent=None, limited=frozenset()):
     """閉じた PR（MERGED・CLOSED）のブランチの場所を片付ける（一覧で回すときだけ）。元の clone の linked worktree だけを見る（clean.candidates）。
-    会話が 1 つだけ開いていて、手すきで手元の作業も無ければ、会話を終え、会話の一覧を取り直して居ないことを確かめてから消す。
-    作業中・会話が 2 つ以上・手元の作業の有る場所は残して名指す。返すのは報告の頭に置く行。読めない・終えられない物は、その場所の
+    会話が 1 つだけ開いていて、手すきでローカルの作業も無ければ、会話を終え、会話の一覧を取り直して居ないことを確かめてから消す。
+    作業中・会話が 2 つ以上・ローカルの作業の有る場所は残して名指す。返すのは報告の頭に置く行。読めない・終えられない物は、その場所の
     行にして続ける。
     開いている PR で自分の番（turn_numbers。whose-turn の一覧。読めなければ main がその前に止まる）でない物は、step_back で会話を終えて
     作業場を閉じる（worktree は残す）。limited（whose-turn の limited）に入った PR は閉じずに名指す。"""
@@ -73,7 +73,7 @@ def _tidy_row(cfg, repo, ports, dry_run, r, sess, changed):
         if line:
             return line
     if finished and r["reason"] in ("dirty", "unpushed"):
-        return f"{cleans._where(r)}: 閉じた PR だが、手元の作業が有るので残した"
+        return f"{cleans._where(r)}: 閉じた PR だが、ローカルの作業が有るので残した"
     if finished and r["reason"] == "local_files":
         return f"{cleans._where(r)}: 閉じた PR だが、写したファイルが写し元と違うので残した: {', '.join(r['files'])}"
     if not r["removable"]:
@@ -94,7 +94,7 @@ def _tidy_session(cfg, ports, dry_run, r, sess, changed):
     if len(mine) > 1:
         return f"{cleans._where(r)}: 閉じた PR だが、会話が {len(mine)} つ開いているので残した", r
     if any(x["status"] != "idle" for x in mine) or local:
-        return f"{cleans._where(r)}: 閉じた PR だが、会話が作業中か手元の作業が有るので残した", r
+        return f"{cleans._where(r)}: 閉じた PR だが、会話が作業中かローカルの作業が有るので残した", r
     if dry_run:
         return f"{cleans._where(r)}: 閉じた PR なので、会話を終えて片付ける", r
     closed, why = end_conversation(ports, r["path"])
@@ -112,7 +112,7 @@ def _tidy_session(cfg, ports, dry_run, r, sess, changed):
 def step_back(repo, ports, dry_run, r, sess, sent, limited=False):
     """自分の番でなくなった開いている PR の場所で、dispatch が開いた会話を終えて herdr の作業場を閉じる（worktree は残す。自分の番に戻れば、
     一覧の回が同じ場所に新しい会話を立てる）。送り直し（fresh.decide の refresh）と同じく、会話が 1 つだけで手すき・未コミットの変更も
-    手元にしか無い commit も無いときだけ。加えて、dispatch が一覧の回で送った会話（控えに一覧の回の印が有り、会話の起動が送った時より前）
+    ローカルにしか無い commit も無いときだけ。加えて、dispatch が一覧の回で送った会話（控えに一覧の回の印が有り、会話の起動が送った時より前）
     だけを閉じる。持ち主が自分で開いた会話と、--pr・--issue で開いた会話と、印を書く前の版の控えの会話には触らず、触らない訳を報告の
     行に書く（_not_listed_why）。limited（whose-turn がその PR の材料を取り切れなかった）なら、自分の番でないという判定が取りこぼしの上に立つので閉じない。返すのは報告の行。"""
     rec = catchup_depts.sent_record(sent.get(catchup_depts.sent_key(repo, r["number"])))
@@ -127,7 +127,7 @@ def step_back(repo, ports, dry_run, r, sess, sent, limited=False):
     path = r["path"]
     local = local_work(ports, path, r["branch"], rec)
     if mine[0]["status"] != "idle" or not ports.is_clean(path) or local:
-        return [f"{cleans._where(r)}: 自分の番でない PR だが、会話が作業中か手元の作業が有るので会話を残した"]
+        return [f"{cleans._where(r)}: 自分の番でない PR だが、会話が作業中かローカルの作業が有るので会話を残した"]
     if dry_run:
         return [f"{cleans._where(r)}: 自分の番でない PR なので、会話を終えて作業場を閉じる（worktree は残す）"]
     closed, why = end_conversation(ports, path)
@@ -145,7 +145,7 @@ def _not_listed_why(rec, mine):
     """その場所の会話（mine。1 つ以上）が、dispatch が一覧の回で送った会話と言い切れない訳。言い切れれば None。
     持ち主に閉じない訳が見えるように、step_back が報告の行に書く（2026-10-20 に、前の版で送った会話が訳を出さずに残った）。"""
     if len(mine) > 1:
-        return f"同じ手元に会話が {len(mine)} つ開いている"
+        return f"同じローカルに会話が {len(mine)} つ開いている"
     if not isinstance(rec["at"], (int, float)):
         return "送った記録が無い。持ち主が自分で開いた会話か"
     if rec["open_only"]:

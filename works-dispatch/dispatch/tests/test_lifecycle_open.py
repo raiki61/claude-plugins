@@ -296,12 +296,12 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
         self.assertTrue(line(out, 1).endswith("no_news"), out)
 
     def test_force_pushed_branch_is_refreshed_and_reset_to_origin(self):
-        # 作者が force-push した: 手元の HEAD は前に送った時の head のまま、origin の祖先ではない。手元で積んだ commit とは見分け、
+        # 作者が force-push した: ローカルの HEAD は前に送った時の head のまま、origin の祖先ではない。ローカルで積んだ commit とは見分け、
         # 送り直して origin の head に揃える
         self.advance("feat/1")
         path = self.place(1)
         old = self.g.head_sha(path)
-        rewritten = self.force_pushed("feat/1", old)   # 持ち主が取った後でも、手元だけの commit とはみなさない
+        rewritten = self.force_pushed("feat/1", old)   # 持ち主が取った後でも、ローカルだけの commit とはみなさない
         limits = pathlib.Path(self.root).parent / "limits"
         limits.mkdir(exist_ok=True)
         (limits / wiring.SENT_FILE).write_text(json.dumps({"o/r#1": {"at": 100.0, "head": old}}))
