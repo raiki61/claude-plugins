@@ -5,7 +5,7 @@
 """
 
 # shared-copy: attention/scripts/lib/ghtext.py
-# この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/ghtext.py、写しは works-dispatch/dispatch/vendor/lib/ghtext.py。
+# この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/ghtext.py、写しは works-dispatch/dispatch/vendor/whose-turn/lib/ghtext.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/ghtext.py。
 
 import re

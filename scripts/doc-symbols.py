@@ -86,7 +86,7 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "PYTHONPATH", "CLAUDE_KEYCHAIN_SERVICE", "AN
                   "WORKS_DISPATCH_CONFIG",
                   # attention の /reflect が読む環境変数（読む設定のフォルダを足す・日記の置き場。同じく os.environ から読む）
                   "ATTENTION_REFLECT_CONFIG_DIRS", "ATTENTION_REFLECT_DIARY_DIR",
-                  # 共通の認証の部品（scripts/claude_auth.py）が読む、利用者の鍵の窓口の環境変数（CLAUDE_KEYCHAIN_SERVICE と同じく
+                  # 共通の認証の部品（libs/claude-auth/claude_auth.py）が読む、利用者の鍵の窓口の環境変数（CLAUDE_KEYCHAIN_SERVICE と同じく
                   # このリポジトリが定める名で、モジュールの定数は HELPER_ENV。os.environ の写しから読む）
                   "CLAUDE_TOKEN_HELPER",
                   # works のファイル名（写しの印・pack の版・盤面の止め札）
@@ -211,7 +211,7 @@ works_env |= set().union(*(re.findall(r"\bRENT_OR_BUY_[A-Z0-9_]+", q.read_text(e
 assert {"RENT_OR_BUY_PRICES", "RENT_OR_BUY_RECORD"} <= works_env, "rent-or-buy のコードから環境変数の名を拾えていない（走査が壊れている）"
 # multi-account（プラグインでない部品。上の CODE の */.claude-plugin から導く面に入らない）の MULTI_ACCOUNT_ で始まる名も環境変数で、
 # 定数の値として字で持つ（SETTINGS_ENV = "MULTI_ACCOUNT_CONFIG"）。部品の .py のどこかに字で在れば実在と見る
-MA_CODE = sorted((root / "multi-account").glob("*.py"))
+MA_CODE = sorted((root / "libs" / "multi-account").glob("*.py"))
 works_env |= set().union(*(re.findall(r"\bMULTI_ACCOUNT_[A-Z0-9_]+", q.read_text(encoding="utf-8")) for q in MA_CODE))
 assert {"MULTI_ACCOUNT_CONFIG", "MULTI_ACCOUNT_GH_OWNERS"} <= works_env, "multi-account のコードから環境変数の名を拾えていない（走査が壊れている）"
 

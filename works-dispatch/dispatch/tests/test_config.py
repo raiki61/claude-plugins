@@ -284,7 +284,7 @@ class EffectiveConfigDir(unittest.TestCase):
         self.assertEqual(config.effective_config_dir(config.Account("a", "c", "/d"), {"CLAUDE_CONFIG_DIR": "/x"}), "/d")
 
     def test_unset_follows_the_repository_common_rule(self):
-        # 決め方の正本はリポジトリ直下の scripts/claude_auth.py の config_dir（写しは vendor/claude_auth.py）
+        # 決め方の正本はリポジトリの libs/claude-auth/claude_auth.py の config_dir（写しは vendor/claude_auth.py）
         from vendor import claude_auth
         acct = config.Account("default", "claude", None)
         for env in ({"CLAUDE_CONFIG_DIR": "/x"}, {}):

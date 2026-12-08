@@ -54,7 +54,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
 処理の部品（scripts/lib/。/check-world の役目ごと）
   steps_deps（依存の一覧。マニフェストとロックファイルの読み）→ steps_io     steps_names（PR の中の名前）→ steps_io
   steps_shape（DW の返りの照合と保存）→ steps_io     steps_io（止める例外・git の呼び口・置き場・書き方・sum）→ atomic・extcmd・fnv
-処理の部品（scripts/lib/。/whose-turn の役目ごと。どれも works-dispatch の vendor/lib/ に写しが在る）
+処理の部品（scripts/lib/。/whose-turn の役目ごと。どれも works-dispatch の vendor/whose-turn/lib/ に写しが在る）
   whose_turn_report（--json と文の報告の形）→ whose_turn_facts・whose_turn_signals・whose_turn_posts・people・ghtext
   whose_turn_facts（行に添える事実）→ whose_turn_signals・whose_turn_posts・turn・people・ghpage・ghtext
   whose_turn_tiers（信号を人ごとにまとめて 4 段に分ける）→ whose_turn_signals・whose_turn_posts・turn・people
@@ -78,7 +78,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   extcmd（外のコマンドを上限の秒つきで 1 回走らせる。起動できない・時間切れを例外にせず値で返す）
   localgit（git を extcmd で呼び、ブランチ・commit・変わったファイルを問い合わせる。下回りの中で extcmd だけを読む）  gitdiff（diff の本文の読み）  filelang（拡張子ごとの表）  eawidth（東アジア幅の桁）
   atomic（書きかけを残さない書き方）  outfile（報告をファイルへ）  fnv（FNV-1a 32 ビットのハッシュ。Workflow の台本 my-turn-dig.js・dig-world.js 内の `fnv` 関数と同じ値を出し、写した引用の照合に使う）
-  claude_auth（子の claude に認証を足す。正本はリポジトリのルートの `scripts/claude_auth.py` で、これは他のプラグインにもある写し。`scripts/shared-copies.py` が同一に保つ）
+  claude_auth（子の claude に認証を足す。正本はリポジトリの `libs/claude-auth/claude_auth.py` で、これは他のプラグインにもある写し。`scripts/shared-copies.py` が同一に保つ）
 
 Workflow（workflows/*.js）: スキルが Workflow のツールで回す。ほかのファイルを import できないので、台本は 1 本のファイルで、
   生成器 gen-prompts.mjs が部品（workflow-parts/<名>/*.js）・観点の文（prompts/*.md）・小さな関数（prompts/helpers.js）から組んで書く。
@@ -244,7 +244,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - `turn.thread_turns`（58 行）: スレッド 1 本で答えに数える人と返すターンを負う人を決める `_answer_and_owe`。決め方の説明は `thread_turns` の docstring に残した。
 - `whose_turn_report.json_report`（79 行）: 並びの 3 つ（`_mine_items`・`_issue_items`・`_thread_items`）。`whose_turn_facts._thread_facts`（54 行）: 内訳の字の `_part`・`_per_person` と、自注のスレッドの内訳 `_self_note_parts`。`last_speaker_facts`（52 行）: 催促の宛先を決める `_owing`。
 
-`turn`・`whose_turn_report`・`whose_turn_facts` は works-dispatch の `vendor/lib/` の写しも同じ commit でそろえた。前後で同じかは、`catchup_fetch.query` はクエリの字を比べ、`filetree.render_tree` は乱数で作った 3000 通りの入力、`what-am-i-doing.py` の `read` は会話の記録 40 本で、前の版と出力を比べた。ほかは段を出しただけで、式は変えていない。
+`turn`・`whose_turn_report`・`whose_turn_facts` は works-dispatch の `vendor/lib/`（今の `vendor/whose-turn/lib/`）の写しも同じ commit でそろえた。前後で同じかは、`catchup_fetch.query` はクエリの字を比べ、`filetree.render_tree` は乱数で作った 3000 通りの入力、`what-am-i-doing.py` の `read` は会話の記録 40 本で、前の版と出力を比べた。ほかは段を出しただけで、式は変えていない。
 
 ### Workflow と VS Code の拡張の長い関数（JS の 2 本。2026-12-08、タスク 710a18）
 

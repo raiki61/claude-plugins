@@ -193,7 +193,7 @@ def probe_all(accounts, limits_dir, env, now, token=None, fetch=fetch, force=Fal
       失敗していて投げ直さなかったときも、前の失敗の訳を添えてこれにする
     - "over_budget": budget を使い切ったので問い合わせなかった
 
-    token(user_config, explicit) は (トークン, 出どころ) か (None, 探した所) を返す。既定は scripts/claude_auth.py の account_token。
+    token(user_config, explicit) は (トークン, 出どころ) か (None, 探した所) を返す。既定は vendor/claude_auth.py（正本 libs/claude-auth/claude_auth.py）の account_token。
     設定に token_file の有るアカウントは、先にそのファイルを読み（file_token）、読めなかったときだけ token で探す。
     取れた時刻を .probe-<名前> に、失敗した時刻と訳を probe-failed-<名前>.json に残し、どちらからも PROBE_RETRY_MIN の間は投げ直さない。
     時刻は試みた後に書く。失敗は .probe-<名前> に書かない（取れたように見せない。--tree とタブバーが失敗を出す）。

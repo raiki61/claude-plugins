@@ -56,7 +56,7 @@ class Prs(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0, json.dumps({"schema": 1, "prs": [{"number": 1}], "limited": [1, 7]}), "")
 
         self.assertEqual(prs_node.read("o/r", runner=runner), ([{"number": 1}], {1, 7}))
-        self.assertTrue(pathlib.PurePath(calls[0][1]).as_posix().endswith("vendor/whose-turn.py"))
+        self.assertTrue(pathlib.PurePath(calls[0][1]).as_posix().endswith("vendor/whose-turn/whose-turn.py"))
         self.assertEqual(calls[0][2:], ["--repo", "o/r", "--json"])
 
     def test_read_passes_env_to_whose_turn(self):

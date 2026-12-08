@@ -6,7 +6,7 @@ whose_turn_tiers。純粋関数だけを置き、gh は呼ばない（tests/whos
 """
 
 # shared-copy: attention/scripts/lib/whose_turn_signals.py
-# この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/whose_turn_signals.py、写しは works-dispatch/dispatch/vendor/lib/whose_turn_signals.py。
+# この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/whose_turn_signals.py、写しは works-dispatch/dispatch/vendor/whose-turn/lib/whose_turn_signals.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/whose_turn_signals.py。
 
 import ghtext

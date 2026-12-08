@@ -23,7 +23,7 @@ tiers（プラグインが要る外のツールがそろっているかを点検
 置き場の候補は 2 つあった。
 
 1. 共通のプラグイン（tiers 自身）を 1 つ作り、各プラグインが `plugin.json` の `dependencies` で依存する。
-2. このリポジトリの今の共有の形（`scripts/claude_auth.py` を各プラグインの中へ写し、`scripts/shared-copies.py` が写しの一致を CI で縛る）に載せ、点検の本文を各プラグインへ写す。
+2. このリポジトリの今の共有の形（正本 `libs/claude-auth/claude_auth.py`〔2026-12-08 までは `scripts/claude_auth.py`〕を各プラグインの中へ写し、`scripts/shared-copies.py` が写しの一致を CI で縛る）に載せ、点検の本文を各プラグインへ写す。
 
 1 を選んだ。2 の形は、Claude Code のプラグインが入った後に自分のフォルダしか持たず、実行時に 1 か所を共有する道が無かった時（2026-09-15 の実測。記録は `scripts/shared-copies.py` の頭）の答えである。その後、依存として入れたプラグインの `bin/` が PATH に入ると確かめられたので（下の「試して確かめたこと」）、点検の本文を 1 か所に置いて呼べる。1 なら、点検の中身を直すと全部のプラグインに 1 回で効き、写しの割れを縛るチェックも要らない。人が走らせる入口（`/tiers:check`）も同じ所に置ける。設計の 4.11 が挙げる Neovim の `:checkhealth`（点検の枠を共有する）と `brew doctor`・`flutter doctor`（1 つのコマンドが環境を点検する）のうち、`brew doctor`・`flutter doctor` の形に近い。各プラグインの点検（works-dispatch の設定や `/catchup` のコマンドなど、そのプラグインだけが知る物）は、各プラグインが続けて持つ。
 

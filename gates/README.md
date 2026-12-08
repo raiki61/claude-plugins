@@ -292,7 +292,7 @@ The following are accepted as out of scope in principle, or as forms that are st
 - `gh agent-task create` (and its aliases `gh agent-tasks`/`agent`/`agents create`; hands a task to the GitHub Copilot agent; the task description goes out to GitHub) has no body flag: its first
   positional argument and the file of `-F`/`--from-file` (`-` is stdin) are read as the text. Its `-b` is `--base` (a branch), not text.
   Without either, gh opens an editor, and that form is not read (the same as `gh pr create --fill`)
-- The hook's start line runs `hooks/run-python.sh` with bash (it sets the plugin name and the default minimum version, then sources `hooks/pick-python.sh`, a shared copy of works-dispatch's file kept identical by `scripts/shared-copies.py`). It tries `python3`, `python`, the versioned names from `python3.20`
+- The hook's start line runs `hooks/run-python.sh` with bash (it sets the plugin name and the default minimum version, then sources `hooks/vendor/pick-python.sh`, a shared copy of `libs/pick-python/pick-python.sh` kept identical by `scripts/shared-copies.py`). It tries `python3`, `python`, the versioned names from `python3.20`
   down to `python3.9`, and `py -3` in that order and uses the
   first one that actually starts and is Python 3.9 or newer (on Windows, `python3`/`python` can be the Microsoft Store placeholder,
   which only prints an install hint; picking the first name on PATH would make every hook fail and the gates silently not run.

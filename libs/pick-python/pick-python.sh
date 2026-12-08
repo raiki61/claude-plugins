@@ -1,10 +1,14 @@
 # shellcheck shell=bash disable=SC2154
 # （plugin・stopped は読む側の run-python.sh が決める。1 本ずつ見る shellcheck には見えないので SC2154 を外す）
-# shared-copy: works-dispatch/hooks/pick-python.sh
-# プラグインが Python の台本を起動するときの、Python の選び方の本体。各プラグインの hooks/run-python.sh が、名前（plugin）・
+# shared-copy: libs/pick-python/pick-python.sh
+# プラグインが Python の台本を起動するときの、Python の選び方の本体。各プラグインの run-python.sh が、名前（plugin）・
 # 省いたときの下限（min）・選べないときの知らせに足す一言（stopped）を決めてから、この本文を . で読む。プラグインは 1 つずつ
 # 配られ、入れた後はほかのプラグインのファイルを読めないので、同じ本文を各プラグインに写して持つ（scripts/shared-copies.py が
-# 写しを同じに保つ。直すのは正本で、配るのは python3 scripts/shared-copies.py --sync works-dispatch/hooks/pick-python.sh）。
+# 写しを同じに保つ。正本はリポジトリの libs/pick-python/pick-python.sh で、直すのは正本、配るのは
+# python3 scripts/shared-copies.py --sync libs/pick-python/pick-python.sh。決まりは docs/standards/shared-libraries.md）。
+#
+# 公開の口（docs/standards/shared-libraries.md の決まり 4）: 読む側が先に決める変数は plugin・min・stopped の 3 つ。この本文は
+# 選んだ Python で台本を exec するか、選べなければ exit 1 で終わるので、読む側へ返す変数と関数は無い。
 #
 # 使い方（run-python.sh が受ける引数）: [--once] [--min <版>] <台本> [引数...]
 # python3・python・版の付いた名前（python3.20 から --min の版まで、新しい順）・py -3 の順に、実際に起きて --min 以上の物を選ぶ。

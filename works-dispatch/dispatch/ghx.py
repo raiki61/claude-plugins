@@ -26,7 +26,7 @@ class GhError(Exception):
 
 def env_for(user, base_env, runner=_default_runner):
     """base_env の写しに、gh のアカウント user の鍵を GH_TOKEN として入れて返す。base_env は変えない。
-    鍵の取り出しは複数アカウントの部品（vendor/multi_account_lib/gh.py の gh_env。正本はリポジトリ直下の multi-account/）に在る。"""
+    鍵の取り出しは複数アカウントの部品（vendor/multi_account_lib/gh.py の gh_env。正本はリポジトリの libs/multi-account/）に在る。"""
     try:
         return ma_gh.gh_env(user, base_env, runner)
     except ma_gh.TokenError as e:

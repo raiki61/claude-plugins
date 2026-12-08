@@ -7,7 +7,7 @@
 
 - 見渡し: attention
 - 見直し: convergence-loops（graphloops は 2026-12-06 に消した）
-- 仕組み: works-dispatch・tiers・rent-or-buy・multi-account（複数アカウントの部品。プラグインでない）
+- 仕組み: works-dispatch・tiers・rent-or-buy・libs/（プラグインをまたぐライブラリの正本。multi-account〔複数アカウントの部品〕・claude-auth・pick-python）
 - 点検: gates と、CI・ルートの `tests/`
 - 説明書: ルートの README・CLAUDE.md・CONTRIBUTING.md など、プラグインをまたぐ文書
 - 作業: 受け持ちの無い一度きりの直し

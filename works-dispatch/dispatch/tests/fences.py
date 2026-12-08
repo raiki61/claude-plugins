@@ -256,7 +256,7 @@ LOCKIN_OK = {"herdr.py", "claudex.py", "claudex_proc.py", "claudex_talk.py", "cl
 # D9 を破っていると分かっていて、まだ口へ移していない所の数（ファイル: 数）。増やさない。減らしたらここも減らす（減らし忘れも
 # チェックが誤りにする。D3_KNOWN と同じ扱い）
 D9_KNOWN = {
-    "config.py": 2,           # 写しの vendor/claude_auth.py（正本はルートの scripts/claude_auth.py。名前は写しの見張りが決める）
+    "config.py": 2,           # 写しの vendor/claude_auth.py（正本はリポジトリの libs/claude-auth/claude_auth.py。名前は写しの見張りが決める）
     "deptstart.py": 1,        # 設定のフィールドの名前 hide_claude_dir（使う人の設定に書いてあるので名前を替えない）
     "landing.py": 1,          # 同じ
     "nodes/provision.py": 1,  # 同じ

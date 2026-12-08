@@ -95,7 +95,7 @@ Bash の出力に乗って、また退避される。
 """
 
 # shared-copy: attention/scripts/whose-turn.py
-# この本文は複数のプラグインに写しで在る。正本は attention/scripts/whose-turn.py、写しは works-dispatch/dispatch/vendor/whose-turn.py。
+# この本文は複数のプラグインに写しで在る。正本は attention/scripts/whose-turn.py、写しは works-dispatch/dispatch/vendor/whose-turn/whose-turn.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/whose-turn.py。
 
 import argparse

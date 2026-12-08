@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """herdr のタブバーが呼ぶ、版に依らない入口。limits.py herdr-config が、使用率の控えの置き場（limits_dir）に limits-entry.py として
-写す（Python を選ぶ hooks/run-python.sh と、その本体の hooks/pick-python.sh も同じ所に写す）。
+写す（Python を選ぶ hooks/run-python.sh と、その本体の hooks/vendor/pick-python.sh も、同じ並びで同じ所に写す）。
 
 プラグインの置き場は版ごとのフォルダ（<設定のフォルダ>/plugins/cache/<マーケット>/works-dispatch/<版>/）で、プラグインを上げると
 前の版のフォルダには .orphaned_at が付き、Claude Code が 14 日で消す。タブバーの行が版のフォルダの limits.py を直に指すと、上げた

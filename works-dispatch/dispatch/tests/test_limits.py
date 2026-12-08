@@ -171,7 +171,7 @@ class ProbeAll(unittest.TestCase):
     def test_keychain_service_comes_from_the_config_or_the_shared_rule(self):
         accts = (config.Account("a", "c", "/h/.claude-a", "my-item"), config.Account("b", "c", "/h/.claude-b"))
         asked = self.run_probe(accts)
-        # 鍵を探す口（scripts/claude_auth.py の account_token）には、設定のフォルダと項目の名前の上書きをそのまま渡す
+        # 鍵を探す口（libs/claude-auth/claude_auth.py の account_token）には、設定のフォルダと項目の名前の上書きをそのまま渡す
         self.assertEqual(asked, ["tok-my-item", "tok-/h/.claude-b"])
 
     def test_token_file_is_read_first_and_falls_back_to_the_shared_rule(self):
@@ -564,11 +564,11 @@ class Breakage(unittest.TestCase):
         self.assertIn("limits-entry.py（読めない", limits_tabbar.entry_drift(self.dir)[0])
 
     def test_a_part_added_to_the_entry_set_later_is_copied_with_the_rest(self):
-        # 前の版は limits-entry.py と run-python.sh だけを写した。今の run-python.sh は pick-python.sh を読むので、組ごと揃える
+        # 前の版は limits-entry.py と run-python.sh だけを写した。今の run-python.sh は vendor/pick-python.sh を読むので、組ごと揃える
         entry, picker = limits_tabbar.copy_entry(self.dir)
-        (self.dir / "pick-python.sh").unlink()
+        (self.dir / "vendor" / "pick-python.sh").unlink()
         picker.write_text("# 前の版の run-python.sh\n", encoding="utf-8")
-        self.assertEqual(limits_tabbar.entry_drift(self.dir), ["pick-python.sh", "run-python.sh"])
+        self.assertEqual(limits_tabbar.entry_drift(self.dir), ["vendor/pick-python.sh", "run-python.sh"])
         self.assertEqual(limits_tabbar.sync_entry(self.dir), [])
         for name, src in limits_tabbar.ENTRY_COPIES.items():
             self.assertEqual((self.dir / name).read_text(encoding="utf-8"), src.read_text(encoding="utf-8"), name)

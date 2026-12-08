@@ -61,7 +61,6 @@ VENDOR = "vendor"  # 写しの置き場のフォルダの名前（標準の決�
 OUTSIDE_VENDOR = (
     "attention/scripts/lib/claude_auth.py",
     "gates/hooks/claude_auth.py",
-    "gates/hooks/pick-python.sh",
 )
 UNWATCHED = "works/"  # 置き場を見ない写しの頭（標準の対象の外）
 PINNED = "works/.shared/core"  # works の写しの置き場。下の台帳 COPIED_FROM* の 1 行目が写した commit、2 行目からが台帳の置き場からの写しの path

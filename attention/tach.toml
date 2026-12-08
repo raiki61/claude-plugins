@@ -263,7 +263,7 @@ depends_on = ["fnv", "my_turn_git", "my_turn_prior"]
 
 # /whose-turn の判定と報告（入口の scripts/whose-turn.py から分けた。2026-12-08、タスク 710a18）。
 # 下から、発言とメンションの読み（posts）→ 信号（signals）→ 4 段（tiers）、行に添える事実（facts）→ 報告の形（report）。
-# どれも works-dispatch/dispatch/vendor/lib/ に写しが在る（scripts/shared-copies.py が見張る）。
+# どれも works-dispatch/dispatch/vendor/whose-turn/lib/ に写しが在る（scripts/shared-copies.py が見張る）。
 [[modules]]
 path = "whose_turn_posts"
 depends_on = ["ghpage", "ghtext", "people"]

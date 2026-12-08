@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 DEFAULT_PATH = "~/.config/works-dispatch/dispatch.toml"
 ENV = "WORKS_DISPATCH_CONFIG"
-# アカウントの一覧と選び方の値は、複数アカウントの部品（vendor/multi_account_lib/settings.py。正本はリポジトリ直下の multi-account/）に在る。
+# アカウントの一覧と選び方の値は、複数アカウントの部品（vendor/multi_account_lib/settings.py。正本はリポジトリの libs/multi-account/）に在る。
 # ここからも同じ名前で読めるようにする
 DEFAULT_LIMIT = ma_settings.DEFAULT_LIMIT
 DEFAULT_LIMITS_DIR = ma_settings.DEFAULT_LIMITS_DIR
@@ -238,7 +238,7 @@ def effective_config_dir(account, env=os.environ):
     """そのアカウントの Claude Code の設定のフォルダ。設定に書かなければ、利用者の CLAUDE_CONFIG_DIR、無ければ ~/.claude。
 
     アカウントを切り替えない人は config_dir を書かない。その人の Claude Code がふだん使うフォルダを、そのまま指す。
-    決め方の正本はリポジトリ直下の scripts/claude_auth.py の config_dir で、ここは写し（vendor/claude_auth.py）を呼ぶだけ。
+    決め方の正本はリポジトリの libs/claude-auth/claude_auth.py の config_dir で、ここは写し（vendor/claude_auth.py）を呼ぶだけ。
     """
     if account.config_dir:
         return account.config_dir

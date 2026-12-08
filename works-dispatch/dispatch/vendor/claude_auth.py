@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """別プロセスの claude を起動するときに、**認証だけ**を子の環境へ足す。起動そのものは呼ぶ側が持つ。
 
-shared-copy: scripts/claude_auth.py
-**この本文は複数のプラグインに写しで在る**。**正本はリポジトリ直下の `scripts/claude_auth.py`**で、
-写しは `gates/hooks/` と `graphloops/scripts/` と `works/.shared/core/` と `works-dispatch/dispatch/vendor/` と `attention/scripts/lib/`（2026-10-15 時点）。
+shared-copy: libs/claude-auth/claude_auth.py
+**この本文は複数のプラグインに写しで在る**。**正本はリポジトリ直下の `libs/claude-auth/claude_auth.py`**で（公開の口は下の `__all__` と
+同じフォルダの README。決まりは docs/standards/shared-libraries.md）、
+写しは `gates/hooks/` と `works/.shared/core/` と `works-dispatch/dispatch/vendor/` と `attention/scripts/lib/`（2026-12-08 時点）。
 
 実行時に跨いで読む道は無い——キャッシュに写るのはプラグインごとに自分のフォルダだけである。`convergence-loops` が
 リポジトリのルートを配っていた間（0.43 まで。実測 2026-09-15: キャッシュに `gates/ graphloops/ scripts/ …` が丸ごと在った）も、
 その道は採らなかった。キャッシュから拾えるのが「いちばん新しい版」で、gates の版と認証コードの版が黙ってずれる組み合わせが
 起こるからである。認証は静かに壊れる場所（実測: 認証切れは終了コード 0 の 1 行で返る）なので、ここに版のずれを持ち込まない。
 
-直すのは正本 1 か所、配るのは `python3 scripts/shared-copies.py --sync scripts/claude_auth.py`。
+直すのは正本 1 か所、配るのは `python3 scripts/shared-copies.py --sync libs/claude-auth/claude_auth.py`。
 同一性は `tests/run.sh` のチェックが見る——**どれか 1 つだけ直すと赤くなる**。
 
 **なぜ要るか。** 子は対話の claude の認証を継がない。利用者の `claude` がシェル関数のラッパ
@@ -50,6 +51,11 @@ import re
 import subprocess
 import sys
 import unicodedata
+
+# 公開の口（使う側が読んでよい名前。docs/standards/shared-libraries.md の決まり 4）
+__all__ = ["INHERITED", "TOKEN_PREFIX", "AUTH_FAILURE_MAX_BYTES", "QUIET_FAILURE_NOTE", "config_dir", "keychain_service",
+           "read_keychain", "keychain_age_days", "expiry_note", "auth_failed", "claude_code_items", "login_json_runner",
+           "account_token", "inherited", "auth_env", "added"]
 
 # 親の環境に在れば認証は足さない。子（claude）が読む経路——サブスクの OAuth・API キー・
 # 企業のゲートウェイ・Bedrock / Vertex / Microsoft Foundry（旗の名は https://code.claude.com/docs/en/microsoft-foundry ）。

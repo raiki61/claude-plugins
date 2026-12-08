@@ -29,7 +29,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(HERE, "lib"))
-import claude_auth  # noqa: E402 — 子の claude に認証を足す（リポジトリの scripts/ の写し）
+import claude_auth  # noqa: E402 — 子の claude に認証を足す（リポジトリの libs/claude-auth/ の写し）
 import steps_io  # noqa: E402 — steps_dir・write_json・Stop（steps-prep.py と共用の下回り）
 import steps_shape  # noqa: E402 — save_val・unwrap（返りの照合と保存。steps-prep.py の --save と同じ物）
 

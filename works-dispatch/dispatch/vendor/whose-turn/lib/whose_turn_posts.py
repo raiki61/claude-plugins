@@ -7,7 +7,7 @@
 """
 
 # shared-copy: attention/scripts/lib/whose_turn_posts.py
-# この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/whose_turn_posts.py、写しは works-dispatch/dispatch/vendor/lib/whose_turn_posts.py。
+# この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/whose_turn_posts.py、写しは works-dispatch/dispatch/vendor/whose-turn/lib/whose_turn_posts.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/whose_turn_posts.py。
 
 import datetime as dt

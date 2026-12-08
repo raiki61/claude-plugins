@@ -10,11 +10,11 @@
 - **部署・会社の形**: このリポジトリで仕事ごとに立てる、役を持った AI の会話と作業場が部署。その役と受け持ちの決めが会社の形。arsenal にも別の会社（arsenal を直す AI の会話の一式）が在る。
 - **控え**: アカウントごとの使用率を書いた JSON（`<limits_dir>/<名前>.json`）。部品は読むだけで、書くのは使う側。
 - **1 段目・2 段目**: 1 段目は、この文書と同じ commit（タスク b03c1d）で部品に移した範囲（2）。2 段目は、まだ移していない使用率の取り直しとフォルダの信頼の継ぎ（2・6）。
-- **写し**: 正本と中身がバイトで同じファイル。このリポジトリでは `scripts/shared-copies.py` が、印の行 `shared-copy: <正本の path>` を持つファイルを、名指す正本ごとに組にして揃いを見る（[部品の共有とモジュールの境界の標準](../../docs/standards/module-boundaries.md)の決まり 1）。
+- **写し**: 正本と中身がバイトで同じファイル。このリポジトリでは `scripts/shared-copies.py` が、印の行 `shared-copy: <正本の path>` を持つファイルを、名指す正本ごとに組にして揃いを見る（[部品の共有とモジュールの境界の標準](../../../docs/standards/module-boundaries.md)の決まり 1）。
 
 ## 1. 結論
 
-1. 置き場はこのリポジトリの直下の `multi-account/`（プラグインでない部品のフォルダ）。新しい公開のリポジトリは作らない。
+1. 置き場はこのリポジトリの `libs/multi-account/`（プラグインでない部品のフォルダ。2026-12-08 までは直下の `multi-account/` に在り、プラグインをまたぐライブラリの正本を `libs/` に集める標準 docs/standards/shared-libraries.md で移した。タスク 80e4d6）。新しい公開のリポジトリは作らない。
 2. 使う側は、正本のライブラリのフォルダ（コマンドを使うならコマンドのファイルも）を写して使う。このリポジトリの中の写しは shared-copies が揃いを見て、ほかのリポジトリは正本の commit の SHA を決めて写し、その SHA を写しの隣に書いて版を固定する（4）。
 3. 部品に入れるのは、アカウントの一覧の読み方・選び方・起動の環境（CLAUDE_CONFIG_DIR）・gh の鍵の環境（GH_TOKEN）まで。使用率の取り直し（API への問い合わせ）と、使う側の言葉の付いた判断は入れない（2）。
 
@@ -35,7 +35,7 @@
 - 作業場のフォルダの信頼（`.claude.json` の hasTrustDialogAccepted を新しいアカウントへ継ぐ）。Claude Code の手元のファイルの形に縛られ、使う側がまだ 1 つ。
 - works-dispatch だけが読む口（2026-12-08、タスク a88539 で works-dispatch へ移した）: アカウントの表の `keychain_service`・`plan`・`max_open`・`token_file`（取り直しの鍵の在りかと、名指しで開いてよい会話の数。works-dispatch の `config.Account` と `config.EXTRA_KEYS` が読む）と、選べるアカウントを待つときに次に見直す時刻 `next_look`（`--move` の待ち。works-dispatch の `nodes/accounts.py`）。どのコマンドも使わない。
 - works-dispatch の言葉の付いた判断（区切りで移す `early`・会社の形の名指し `prefer`・起動できなかったアカウントの覚え `kept`・動いている会話の数え方 `is_running`）。部署・会社の形の言葉を部品に持ち込まないため、works-dispatch に残す。`rank` は動いている会話の数を引数（running）で受け取るだけにした。
-- macOS の Keychain から Claude Code の鍵を読む所。リポジトリ直下の `scripts/claude_auth.py` が正本で、このリポジトリの works/ にも写しが在り（works のコードと試験は、どの部署も触らない決まり）、移すと works の写しが割れる。部品は CLAUDE_CONFIG_DIR を替えるだけで、鍵は Claude Code 自身がそのフォルダの分を読む。
+- macOS の Keychain から Claude Code の鍵を読む所。`libs/claude-auth/claude_auth.py` が正本で、このリポジトリの works/ にも写しが在り（works のコードと試験は、どの部署も触らない決まり）、移すと works の写しが割れる。部品は CLAUDE_CONFIG_DIR を替えるだけで、鍵は Claude Code 自身がそのフォルダの分を読む。
 - gh の呼び出しのたびに鍵を差し替える gh のラッパ。gh を呼ぶたびに Python を起動すると遅いので、ラッパはシェルのままにし、OWNER → アカウントの対応表の形（1 行に「OWNER アカウント」、`#` から注記、OWNER は大文字と小文字を区別しない）を部品と共通の約束にした。部品の `read_owners` は同じ表を読む。
 
 ## 3. 境目
@@ -65,8 +65,8 @@
 
 ## 4. 配り方と版の固定
 
-- このリポジトリの中: 正本は `multi-account/multi_account_lib/`。works-dispatch には `works-dispatch/dispatch/vendor/multi_account_lib/` にフォルダごと写す（コマンドは works-dispatch が起動しないので写さない）。直すのは正本だけで、直したファイルごとに `python3 scripts/shared-copies.py --sync multi-account/multi_account_lib/<ファイル>` で配る。ファイルを足したときは、写し先へも同じ名前で置く（印を持つ正本に写しが無いと shared-copies が赤にする）。写しが割れると shared-copies が赤にする。プラグインは入れた後の置き場に自分のフォルダしか無いので、実行の時に正本を読む道は無い（標準の決まり 1）。
-- ほかのリポジトリ: 正本の commit の SHA を決め、`multi-account/multi_account_lib/` の全部のファイルを（コマンドを使うなら `multi-account/multi_account.py` も、`multi_account_lib/` の隣に置いて）その SHA から写し、写した元の SHA を写しの隣（例 `vendor/multi_account_lib.SOURCE` か README）に書く。上げるときは、新しい SHA から写し直し、書いた SHA を替える。動くブランチ（main）から直に読まない。shared-copies はこのリポジトリの中の写しだけを見るので、ほかのリポジトリの写しが古くなっていないかは、その使う側の持ち主が版を上げる時に確かめる。pip が依存を写して持つ時の決まり（写した元と版を記録し、直さずに写し直す。https://github.com/pypa/pip/blob/main/src/pip/_vendor/README.rst ）と同じ形にした。
+- このリポジトリの中: 正本は `libs/multi-account/multi_account_lib/`。works-dispatch には `works-dispatch/dispatch/vendor/multi_account_lib/` にフォルダごと写す（コマンドは works-dispatch が起動しないので写さない）。直すのは正本だけで、直したファイルごとに `python3 scripts/shared-copies.py --sync libs/multi-account/multi_account_lib/<ファイル>` で配る。ファイルを足したときは、写し先へも同じ名前で置く（印を持つ正本に写しが無いと shared-copies が赤にする）。写しが割れると shared-copies が赤にする。プラグインは入れた後の置き場に自分のフォルダしか無いので、実行の時に正本を読む道は無い（標準の決まり 1）。
+- ほかのリポジトリ: 正本の commit の SHA を決め、`libs/multi-account/multi_account_lib/` の全部のファイルを（コマンドを使うなら `libs/multi-account/multi_account.py` も、`multi_account_lib/` の隣に置いて）その SHA から写し、写した元の SHA を写しの隣（例 `vendor/multi_account_lib.SOURCE` か README）に書く。上げるときは、新しい SHA から写し直し、書いた SHA を替える。動くブランチ（main）から直に読まない。shared-copies はこのリポジトリの中の写しだけを見るので、ほかのリポジトリの写しが古くなっていないかは、その使う側の持ち主が版を上げる時に確かめる。pip が依存を写して持つ時の決まり（写した元と版を記録し、直さずに写し直す。https://github.com/pypa/pip/blob/main/src/pip/_vendor/README.rst ）と同じ形にした。
 - 公開の置き場を別に作らない訳: 使う側は works-dispatch の 1 つで、このリポジトリの中の写しで足りる。パッケージ（PyPI）や別のリポジトリにすると、版の付け方と出荷の手順が 1 つ増える。使う側が 3 つを超えるか、写しの手間が目立ってきたら、別のリポジトリへ出すかを持ち主に問う（外への公開なので、作る前に問う）。
 
 ## 5. works-dispatch の移し方

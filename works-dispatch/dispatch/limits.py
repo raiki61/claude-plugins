@@ -49,7 +49,7 @@ import limits_tabbar  # noqa: E402
 from vendor import claude_auth  # noqa: E402
 from vendor.multi_account_lib import settings as ma_settings, usage as ma_usage  # noqa: E402
 
-# 控えの枠の鍵・古さの線・読み方は、複数アカウントの部品（vendor/multi_account_lib/usage.py。正本はリポジトリ直下の multi-account/）に在る。
+# 控えの枠の鍵・古さの線・読み方は、複数アカウントの部品（vendor/multi_account_lib/usage.py。正本はリポジトリの libs/multi-account/）に在る。
 # ここからも同じ名前で読めるようにする
 TRUST_HOURS = ma_usage.TRUST_HOURS
 stale = ma_usage.stale

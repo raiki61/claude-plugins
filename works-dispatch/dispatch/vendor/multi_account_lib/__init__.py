@@ -2,9 +2,9 @@
 使用率と使える時間帯から順を決め（ranking）、gh のアカウントの鍵を子の環境にだけ入れる（gh）。コマンドは隣の multi_account.py。
 使う側は、使うモジュールを名指して import する（例 `from multi_account_lib import ranking`）。
 
-shared-copy: multi-account/multi_account_lib/__init__.py
-**この本文は複数のプラグインに写しで在る**。正本はリポジトリ直下の `multi-account/multi_account_lib/` で、写しを直さない。
-直すのは正本で、写しへ配るのは、直したファイルごとに `python3 scripts/shared-copies.py --sync multi-account/multi_account_lib/<ファイル>`。
+shared-copy: libs/multi-account/multi_account_lib/__init__.py
+**この本文は複数のプラグインに写しで在る**。正本はリポジトリ直下の `libs/multi-account/multi_account_lib/` で、写しを直さない。
+直すのは正本で、写しへ配るのは、直したファイルごとに `python3 scripts/shared-copies.py --sync libs/multi-account/multi_account_lib/<ファイル>`。
 別のリポジトリへは、正本の commit の SHA を決めてこのフォルダを写し、写した元の SHA を写した側に書いて使う（設計 docs/design.md の 4）。
 
 決まり:
@@ -16,3 +16,6 @@ shared-copy: multi-account/multi_account_lib/__init__.py
 - Claude Code のアカウントは設定のフォルダで分ける（https://code.claude.com/docs/en/env-vars の CLAUDE_CONFIG_DIR。ログインの記録は
   フォルダごとに別に持つ）。
 """
+
+# 公開の口（使う側が読んでよい名前。docs/standards/shared-libraries.md の決まり 4）
+__all__ = ["gh", "ranking", "settings", "usage"]
