@@ -600,9 +600,13 @@ depends_on = ["askboss", "config", "convos", "deliver_target", "gitx", "nodes.de
     "taskcore", "todo", "wakenames"]
 
 [[modules]]
+path = "retirelost"
+depends_on = ["nodes.clean", "nodes.launch", "ports"]
+
+[[modules]]
 path = "retire"
 depends_on = ["config", "deliver_target", "endings", "gitx", "nodes.clean", "nodes.deliver", "nodes.launch", "nodes.provision", "ports",
-    "queuecmds", "roster", "wakenames", "wakequeue"]
+    "queuecmds", "retirelost", "roster", "wakenames", "wakequeue"]
 
 [[modules]]
 path = "says"
@@ -667,7 +671,7 @@ depends_on = ["askboss", "cleankeep", "config", "deliver_legacy", "deliver_targe
 [[modules]]
 path = "cleans"
 depends_on = ["cleankeep", "config", "endings", "ghx", "gitx", "landtidy", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.tools", "ports",
-    "retire", "wakenames", "wakequeue", "wakestate"]
+    "retire", "retirelost", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "delivers"
