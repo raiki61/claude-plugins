@@ -18,7 +18,7 @@ import wakemark
 import wakenames
 import wakequeue
 import wakestate
-from nodes import deliver, keys, provision, wake
+from nodes import deliver, provision, wake
 from . import scratch
 from .wake_cases import dead_pid, busy_reason, FlowBase
 
@@ -41,38 +41,6 @@ class WakeFlowNudge(FlowBase):
         self.assertNotIn("ask", self.g.worktree_attrs(self.place))   # 属性は待ち受けが渡すときに書く
         self.assertIn(rec["id"], out)
         self.assertIn(rec["detail"], out)   # ログに残した訳と同じ物を出す
-
-    def restartable(self, stop_ok=True):
-        """部署の裏の会話を止めて attach で戻せる形。窓は attach の画面で、Ctrl+Z の後の Esc でシェルに戻り、attach を打つと会話が戻る。
-        止めた会話の id は self.stopped に残り、会話の一覧ではその会話が stopped に替わる。"""
-        h = self.ports.term
-        self.stopped = []
-        h.front[self.window] = ["claude-a1", "attach", "d"]
-        real_keys, real_run, listed = h.send_keys, h.run, self.ports.list_sessions
-
-        def keys(pane, *k):
-            real_keys(pane, *k)
-            if k == ("escape",):
-                h.talking.discard(pane)
-                h.front.pop(pane, None)
-
-        def run(pane, command):
-            real_run(pane, command)
-            if " attach " in command:
-                h.talking.add(pane)
-                h.front[pane] = command.split()
-
-        def stop(cdir, job):
-            if not stop_ok:
-                return False, "No job matching"
-            self.stopped.append(job)
-            return True, ""
-        h.send_keys, h.run, self.ports.stop_session = keys, run, stop
-        self.ports.list_sessions = lambda cdir, include_done=False: [
-            {**x, "state": "stopped"} if x.get("sessionId") in self.stopped else x for x in listed(cdir, include_done)]
-
-    def attaches(self):
-        return [w[2] for w in self.ports.term.writes if w[0] == "run" and " attach " in w[2]]
 
     @unittest.skipIf(os.name == "nt", "Windows は会話と待ち受けを同じ印の更新の新しさで見るので、会話だけ生きている形を作れない")
     def test_ask_to_a_stopped_department_without_a_running_waiter_says_so(self):

@@ -169,7 +169,7 @@ class HookBase(unittest.TestCase):
 
 
 class FlowBase(unittest.TestCase):
-    """--ask・--deliver の待ち受けへの道の試験の場。場の作りは Flow の物を借りる（継ぐと、その試験が二度走る）。この中に試験は置かない。"""
+    """--ask・--deliver の待ち受けへの道の試験の場。場の作りは Flow の物を借りる。窓を止めて attach で戻す形（restartable・attaches）は、知らせと順番待ちの両方の組が使う。この中に試験は置かない。"""
 
     Flow = test_deliver.Flow
     setUp, main, prompts, ask_then_summary, shape = Flow.setUp, Flow.main, Flow.prompts, Flow.ask_then_summary, Flow.shape
@@ -186,3 +186,35 @@ class FlowBase(unittest.TestCase):
 
     def dept_place(self):
         return self.g.git_dir(self.place)
+
+    def restartable(self, stop_ok=True):
+        """部署の裏の会話を止めて attach で戻せる形。窓は attach の画面で、Ctrl+Z の後の Esc でシェルに戻り、attach を打つと会話が戻る。
+        止めた会話の id は self.stopped に残り、会話の一覧ではその会話が stopped に替わる。"""
+        h = self.ports.term
+        self.stopped = []
+        h.front[self.window] = ["claude-a1", "attach", "d"]
+        real_keys, real_run, listed = h.send_keys, h.run, self.ports.list_sessions
+
+        def keys(pane, *k):
+            real_keys(pane, *k)
+            if k == ("escape",):
+                h.talking.discard(pane)
+                h.front.pop(pane, None)
+
+        def run(pane, command):
+            real_run(pane, command)
+            if " attach " in command:
+                h.talking.add(pane)
+                h.front[pane] = command.split()
+
+        def stop(cdir, job):
+            if not stop_ok:
+                return False, "No job matching"
+            self.stopped.append(job)
+            return True, ""
+        h.send_keys, h.run, self.ports.stop_session = keys, run, stop
+        self.ports.list_sessions = lambda cdir, include_done=False: [
+            {**x, "state": "stopped"} if x.get("sessionId") in self.stopped else x for x in listed(cdir, include_done)]
+
+    def attaches(self):
+        return [w[2] for w in self.ports.term.writes if w[0] == "run" and " attach " in w[2]]

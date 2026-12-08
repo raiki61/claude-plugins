@@ -481,8 +481,6 @@ class Call(unittest.TestCase):
         self.assertEqual([r["tail"] for r in rows if r["kind"] == "miss"], ["a,b,c,d,e"])
         self.assertEqual([(r.get("cause"), r.get("causes")) for r in rows if r["kind"] == "ask"], [("l", ["r-b"])])
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class ToolPlace(unittest.TestCase):
@@ -715,3 +713,6 @@ class ToolPlace(unittest.TestCase):
         shown = pathlib.Path(os.path.realpath(held)).as_posix() if os.name == "nt" else os.path.realpath(held)   # git の並べる字（Windows は / 区切り）
         self.assertIn(f"ツールの一時の場所 {shown}  残す（鍵の訳が「持ち主が調べている」。ツールが走っているかもしれないので", out)
         self.assertTrue(os.path.exists(made) and os.path.exists(held))
+
+if __name__ == "__main__":
+    unittest.main()
