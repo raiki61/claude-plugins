@@ -517,6 +517,7 @@ declared = 0
 # modulefinder で検証器の import をたどって求める（https://docs.python.org/3/library/modulefinder.html ）。手で持つと、検証器から
 # 部品を分けるたびに、移った表が黙って母数の外に落ちる（共有の部品 record_common.py へ表 3 個が移ったときも、review-record.py から
 # review_rules.py などを分けたときも、置き場の一覧を足すまで落ちていた）
+# 被覆の包含の測り tests/py/coverage_proof.py の sibling_modules も同じたどり方（片方を直したらもう片方もそろえる）
 SCRIPTS = root / "convergence-loops" / "scripts"
 validators = sorted(SCRIPTS.glob("*-record.py"))
 # **検証器を 1 本は拾うこと。** 検証器が scripts/ から convergence-loops/scripts/ へ移った後も
