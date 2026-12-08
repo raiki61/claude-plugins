@@ -96,7 +96,7 @@ def counts():
         try:
             r3 = hits((ROOT / path).read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
-            # 読めないファイルを数から黙って外さない（決まり 4）。外すと、そのファイルの数が増えても誰も気づかない
+            # 読めないファイルを数から黙って外さない（標準の決まり 4: 読めない入力を黙って捨てない）。外すと、そのファイルの数が増えても誰も気づかない
             unread.append(f"{path}（{type(exc).__name__}: {exc}）")
             continue
         got = {"rule3": len(r3)} if r3 else {}
