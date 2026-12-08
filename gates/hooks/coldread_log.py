@@ -6,7 +6,7 @@ import threading
 import time
 from vendor import claude_auth
 
-from coldread_common import _locked, _lost, _safe, DENY_LOG, DENY_STREAK_WINDOW, STATE_DIR
+from coldread_common import _locked, _lost, _read_dict, _replace_text, _safe, DENY_LOG, DENY_STREAK_WINDOW, STATE_DIR
 
 
 # 1 本のログの上限(バイト)。超えたら <名前>.1 に替えて新しく書き始める(前の .1 は消える)。上限が無かった頃は、
@@ -28,13 +28,6 @@ def _rotate(path):
         pass   # ほかの口が先に替えたか消した: 替える物が無い
     except OSError as exc:
         _lost("記録を回せない(%s。書き足しは続ける)" % path, exc)
-
-
-def _replace_text(path, text, tmp):
-    """path を text に替える。tmp に書き切ってから名前を替えるので、読む口は書きかけを見ない。"""
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
 
 
 def _drop_oldest(folder, keep):
@@ -152,11 +145,7 @@ def plugin_version():
     """このプラグインの版。plugin.json に version が在ればそれ、無ければ置き場(~/.claude/plugins/cache/<マーケット>/<プラグイン>/<版>)の
     フォルダの名前(版を書かないプラグインは commit の SHA が入る。https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version )。
     置き場の外(clone から直に読む --plugin-dir など)は "?"。"""
-    try:
-        with open(os.path.join(PLUGIN_DIR, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
-            got = json.load(f).get("version")
-    except (OSError, ValueError):
-        got = None
+    got = (_read_dict(os.path.join(PLUGIN_DIR, ".claude-plugin", "plugin.json")) or {}).get("version")
     if got:
         return str(got)
     in_cache = os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(PLUGIN_DIR)))) == "cache"
@@ -213,11 +202,10 @@ def installed_elsewhere():
     cache = os.path.dirname(os.path.dirname(os.path.dirname(here)))
     if os.path.basename(cache) != "cache":
         return None
-    try:
-        with open(os.path.join(os.path.dirname(cache), "installed_plugins.json"), encoding="utf-8") as f:
-            entries = json.load(f).get("plugins") or {}
-    except (OSError, ValueError, AttributeError):
+    installed = _read_dict(os.path.join(os.path.dirname(cache), "installed_plugins.json"))
+    if installed is None:
         return None
+    entries = installed.get("plugins") or {}
     places = _here()
     plugin_dir = os.path.dirname(here)
     rows = entries.get("%s@%s" % (os.path.basename(plugin_dir), os.path.basename(os.path.dirname(plugin_dir))))
@@ -302,21 +290,12 @@ def _expiry_lines(today=None):
         if due:
             today = today or time.strftime("%Y-%m-%d")
             with _locked(EXPIRY_TOLD):
-                try:
-                    with open(EXPIRY_TOLD, encoding="utf-8") as f:
-                        told = json.load(f)
-                except FileNotFoundError:
-                    told = {}
-                except (OSError, ValueError) as exc:
-                    _lost("期限を知らせた日を読めない(%s。今日も知らせる)" % EXPIRY_TOLD, exc)
-                    told = {}
-                if not isinstance(told, dict):
-                    told = {}
+                told = _read_dict(EXPIRY_TOLD, "期限を知らせた日を読めない(%s。今日も知らせる)" % EXPIRY_TOLD) or {}
                 for svc in due:
                     _EXPIRY_SHOWN[svc] = None if told.get(svc) == today else _EXPIRY[svc]
                     told[svc] = today
                 try:
-                    _replace_text(EXPIRY_TOLD, json.dumps(told, ensure_ascii=False), "%s.%d.tmp" % (EXPIRY_TOLD, os.getpid()))
+                    _replace_text(EXPIRY_TOLD, json.dumps(told, ensure_ascii=False))
                 except OSError as exc:
                     _lost("期限を知らせた日を書けない(%s。次の起動でも知らせる)" % EXPIRY_TOLD, exc)
         return [note for _, note in sorted(_EXPIRY_SHOWN.items()) if note]

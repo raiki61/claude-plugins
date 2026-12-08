@@ -4,10 +4,9 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
 import time
 
-from coldread_common import _git_text, GIT_TIMEOUT
+from coldread_common import _git, _git_text, _read_dict
 from coldread_doc_state import DOC_DIR, DOC_SNAP_KEEP, _role
 
 
@@ -63,12 +62,7 @@ def _prune_bases():
 
 def _cat_blobs(root, specs):
     """git cat-file --batch で <rev>:<path> の中身を読む。読めない(HEAD に無い・UTF-8 でない)ものは None。"""
-    try:
-        r = subprocess.run(["git", "-C", root, "cat-file", "--batch"], input="".join(s + "\n" for s in specs).encode("utf-8"),
-                           capture_output=True, timeout=GIT_TIMEOUT, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"))
-    except (OSError, subprocess.SubprocessError):
-        return [None] * len(specs)
-    out, pos, data = [], 0, r.stdout if r.returncode == 0 else b""
+    out, pos, data = [], 0, _git(["cat-file", "--batch"], root, "".join(s + "\n" for s in specs).encode("utf-8")) or b""
     for _ in specs:
         nl = data.find(b"\n", pos)
         if nl < 0:
@@ -92,11 +86,7 @@ def _bases(where, paths):
     """{パス: 前の版の本文}。控えの無い・前の版の無い(新しい)文書は None(全体を読む)。"""
     out, revs = {}, {}
     for p in paths:
-        try:
-            with open(_base_file(where, p), encoding="utf-8") as f:
-                e = json.load(f)
-        except (OSError, ValueError):
-            e = {}
+        e = _read_dict(_base_file(where, p)) or {}
         if isinstance(e.get("text"), str):
             out[p] = e["text"]
         elif e.get("rev") and e.get("root") and e.get("rel") and "\n" not in e["rel"]:

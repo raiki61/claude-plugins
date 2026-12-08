@@ -6,7 +6,7 @@ import re
 import stat
 import time
 
-from coldread_common import _git, _git_text, _locked, _lost, _safe
+from coldread_common import _git, _git_text, _locked, _lost, _read_dict, _replace_text, _safe
 from coldread_doc_state import DOC_DIR, DOC_EXTS, DOC_PENDING_LOCK, DOC_SNAP_KEEP, docs_off, _ledger, _note, _pending, _role, _who
 from coldread_doc_writes import _named, _tool_docs, _written_by_command
 from coldread_doc_base import _base_dir, _base_file, _keep_base, _prune_bases, _rev_entry
@@ -135,10 +135,8 @@ def _windows(root):
     live = []
     try:
         for e in os.scandir(DOC_SNAP_DIR):
-            try:
-                with open(e.path, encoding="utf-8") as f:
-                    w = json.load(f)
-            except (OSError, ValueError):  # noqa: S112
+            w = _read_dict(e.path)
+            if w is None:
                 continue   # ほかの役が消した・書きかけの控え(並ぶ役の控えは書いた役の終わりに消える)
             if w.get("root") == root and w.get("r") is not None and later.get(w["r"], 0) <= w.get("t0", 0):
                 live.append(dict(w, t1=None))
@@ -152,13 +150,12 @@ def _drop_snaps(role):
     見続けないため。"""
     try:
         for e in os.scandir(DOC_SNAP_DIR):
+            w = _read_dict(e.path)
             try:
-                with open(e.path, encoding="utf-8") as f:
-                    mine = json.load(f).get("r") == role
-                if mine:
+                if w is not None and w.get("r") == role:
                     os.remove(e.path)
-            except (OSError, ValueError):  # noqa: S112
-                continue   # ほかの役が先に消した・書きかけの控え(残った物は DOC_SNAP_KEEP の秒で消える)
+            except OSError:  # noqa: S112
+                continue   # ほかの役が先に消した(読めない・書きかけの控えは残し、DOC_SNAP_KEEP の秒で消える)
     except FileNotFoundError:  # noqa: S110
         pass   # 控えの置き場がまだ無い: 消す物も無い
 
@@ -204,24 +201,22 @@ def docs_snapshot(payload):
         except OSError:  # noqa: S110
             pass   # 消せない古い控えは次の回にまた消す(古い控えは時刻で外れるので、残っても見分けを崩さない)
     command = (payload.get("tool_input") or {}).get("command") or ""
-    with open(_snap_file(payload), "w", encoding="utf-8") as f:
-        json.dump({"root": root if docs is not None else None, "docs": docs or {},
-                   "head": head.decode("ascii", "replace").strip() if head else None,
-                   "reflog": last[0] if last else None,
-                   "r": _role(*_who(payload)), "t0": t0, "w": _named(command), "c": bool(COMMIT_RE.search(command))}, f)
+    _replace_text(_snap_file(payload), json.dumps({
+        "root": root if docs is not None else None, "docs": docs or {},
+        "head": head.decode("ascii", "replace").strip() if head else None,
+        "reflog": last[0] if last else None,
+        "r": _role(*_who(payload)), "t0": t0, "w": _named(command), "c": bool(COMMIT_RE.search(command))}))
 
 
 def _load_snap(payload):
     """走る前の控え(_snap_file。読めなければ None)。読んだ控えは消す。"""
-    snap = None
-    try:
-        with open(_snap_file(payload), encoding="utf-8") as f:
-            snap = json.load(f)
-        os.remove(_snap_file(payload))
-    except FileNotFoundError:  # noqa: S110
-        pass   # 走る前の控えが無い(走る前のフックが来なかった): git の差を取らず、書き込み先の読みだけで拾う
-    except (OSError, ValueError) as exc:
-        _lost("走る前の文書の控えを読めない", exc)
+    # 無ければ None(走る前のフックが来なかった): git の差を取らず、書き込み先の読みだけで拾う
+    snap = _read_dict(_snap_file(payload), "走る前の文書の控えを読めない")
+    if snap is not None:
+        try:
+            os.remove(_snap_file(payload))
+        except OSError as exc:
+            _lost("読んだ走る前の文書の控えを消せない(古い控えは時刻で消える)", exc)
     return snap
 
 

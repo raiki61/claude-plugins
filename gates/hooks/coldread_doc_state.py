@@ -5,8 +5,8 @@ import json
 import os
 import time
 
-from coldread_common import _locked, _lost, _safe, STATE_DIR
-from coldread_log import _drop_oldest, _replace_text
+from coldread_common import _locked, _lost, _replace_text, _safe, STATE_DIR
+from coldread_log import _drop_oldest
 
 
 # 文書と見なす拡張子。記録の口はこれで終わるファイルだけを待ちの一覧に載せる
@@ -90,7 +90,7 @@ def _ledger(path):
             if os.path.getsize(path) > LEDGER_MAX:
                 cut = time.time() - DOC_SNAP_KEEP
                 rows = [r for r in rows if (r.get("t1") or r.get("t") or 0) >= cut]
-                _replace_text(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), "%s.%d" % (path, os.getpid()))
+                _replace_text(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
                 if bad:   # 書き直しは読めた行だけを残す。読めなかった行も消えたことを、消えた後に分かるように残す
                     _lost("帳面の古い行を捨てるときに、読めない行も捨てた(%s)" % path, "%d 行" % bad)
         except OSError as exc:
@@ -128,8 +128,7 @@ def _rewrite_seen(new_lines, failed):
     try:
         with _locked(DOC_SEEN):   # 並んだ読みどうしで、片方が覚えた分を書き直しで消さない
             lines = new_lines(_seen_list())
-            # 一時のファイルは口ごとに分ける(並んだ読みどうしで同じ一時のファイルを取り合わない)
-            _replace_text(DOC_SEEN, "\n".join(lines) + ("\n" if lines else ""), "%s.%d.tmp" % (DOC_SEEN, os.getpid()))
+            _replace_text(DOC_SEEN, "\n".join(lines) + ("\n" if lines else ""))
     except OSError as exc:
         _lost(failed, exc)
 

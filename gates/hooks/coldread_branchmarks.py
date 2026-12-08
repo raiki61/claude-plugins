@@ -5,8 +5,8 @@ import hashlib
 import json
 import os
 
-from coldread_common import _lost
-from coldread_log import _drop_oldest, _replace_text, log_line
+from coldread_common import _lost, _read_dict, _replace_text
+from coldread_log import _drop_oldest, log_line
 from coldread_verdict import COLD_KINDS, COLD_PROMPT, finding_line, ReaderShape
 from coldread_reader import run_reader
 from coldread_doc_state import DOC_DIR, DOC_LOG, DOC_READ_TIMEOUT
@@ -28,21 +28,15 @@ def _branch_cached(key, compute, valid):
     """覚えた結果か、compute() で出して覚えた結果。(結果, 覚えた結果か)。compute の例外はそのまま出す。
     覚えた結果が valid(結果) で真でない(形の違う覚え・前の版の形)ときは捨てて出し直す(形の違う覚えで止まり続けない)。"""
     where = os.path.join(DOC_BRANCH, key + ".json")
-    try:
-        with open(where, encoding="utf-8") as f:
-            got = json.load(f)
+    got = _read_dict(where, "ブランチの読みの覚えを読めない(出し直す)")   # 無ければ None: 出す(下の compute)
+    if got is not None:
         if valid(got):
             return got, True
         _lost("ブランチの読みの覚えの形が違う(出し直す)", where)
-    except FileNotFoundError:  # noqa: S110
-        pass   # 覚えた結果が無い: 出す(下の compute)
-    except (OSError, ValueError) as exc:
-        _lost("ブランチの読みの覚えを読めない(出し直す)", exc)
     found = compute()
     try:
         os.makedirs(DOC_BRANCH, exist_ok=True)
-        with open(where, "w", encoding="utf-8") as f:
-            json.dump(found, f, ensure_ascii=False)
+        _replace_text(where, json.dumps(found, ensure_ascii=False))
         _drop_oldest(DOC_BRANCH, DOC_BRANCH_KEEP)
     except OSError as exc:
         _lost("ブランチの読みの結果を覚えられない(次も読み直す)", exc)
@@ -184,27 +178,22 @@ def _last_sig():
 def _load_last(path):
     """前の回の控え {"text": 読んだ版, "premise": 前提, "found": 判定(止めた詰まりだけ), "quoted": 出した版の字のとおりに引いた詰まり}。
     無い・読めない・形が違う・印(_last_sig)が違えば None。"""
-    try:
-        with open(path, encoding="utf-8") as f:
-            last = json.load(f)
-        ok = (last.get("sig") == _last_sig() and isinstance(last.get("text"), str) and isinstance(last.get("premise"), str)
-              and isinstance(last.get("found"), dict) and isinstance(last.get("quoted"), list)
-              and all(isinstance(last["found"].get(k), list) for k in COLD_KINDS))
-        if not ok:
-            _lost("前の回の控えの形か印が違う(分かれ目から読む)", path)
-        return last if ok else None
-    except FileNotFoundError:
-        return None   # 前の回が無い: 分かれ目から読む
-    except (OSError, ValueError, TypeError, AttributeError) as exc:
-        _lost("前の回の控えを読めない(分かれ目から読む)", exc)
-        return None
+    last = _read_dict(path, "前の回の控えを読めない(分かれ目から読む)")
+    if last is None:
+        return None   # 前の回が無いか読めない: 分かれ目から読む
+    ok = (last.get("sig") == _last_sig() and isinstance(last.get("text"), str) and isinstance(last.get("premise"), str)
+          and isinstance(last.get("found"), dict) and isinstance(last.get("quoted"), list)
+          and all(isinstance(last["found"].get(k), list) for k in COLD_KINDS))
+    if not ok:
+        _lost("前の回の控えの形か印が違う(分かれ目から読む)", path)
+    return last if ok else None
 
 
 def _save_last(path, text, premise, found, quoted):
     try:
         os.makedirs(DOC_BRANCH_LAST, exist_ok=True)
         _replace_text(path, json.dumps({"sig": _last_sig(), "text": text, "premise": premise, "found": found, "quoted": quoted},
-                                       ensure_ascii=False), "%s.%d.tmp" % (path, os.getpid()))
+                                       ensure_ascii=False))
         _drop_oldest(DOC_BRANCH_LAST, DOC_BRANCH_KEEP)
     except OSError as exc:
         _lost("前の回の控えを書けない(次の回は分かれ目から読む)", exc)

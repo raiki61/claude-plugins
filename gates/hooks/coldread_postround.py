@@ -6,7 +6,7 @@ import os
 import re
 import time
 
-from coldread_common import _lost, DENY_STREAK_WINDOW, STATE_DIR
+from coldread_common import _lost, _read_dict, DENY_STREAK_WINDOW, STATE_DIR
 from coldread_dispatch import owner_view, sent_digests
 from coldread_classify import DISPATCH_SUB
 from coldread_log import GATE_VERSION, same_post
@@ -47,12 +47,8 @@ def _round_path(session, target):
 
 def load_round(session, target, fp):
     """同じ投稿の前の回の記録({round, body, found, fp, t, v})。無い・古い・別の版の・本文が似ていない(別の投稿)なら None。"""
-    try:
-        with open(_round_path(session, target), encoding="utf-8") as f:
-            prev = json.load(f)
-    except (OSError, ValueError):
-        return None
-    if not (isinstance(prev, dict) and isinstance(prev.get("t"), (int, float)) and isinstance(prev.get("body"), str)
+    prev = _read_dict(_round_path(session, target))
+    if not (prev is not None and isinstance(prev.get("t"), (int, float)) and isinstance(prev.get("body"), str)
             and isinstance(prev.get("found"), dict) and isinstance(prev.get("round"), int)):
         return None   # 壊れた記録は無いものとして、1 回目の読み方に戻る
     if (time.time() - prev["t"] > DENY_STREAK_WINDOW or prev.get("v") != GATE_VERSION

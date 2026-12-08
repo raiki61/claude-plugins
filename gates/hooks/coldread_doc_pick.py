@@ -2,10 +2,9 @@
 生成物の印(.gitattributes)の文書を外す。"""
 import hashlib
 import os
-import subprocess
 import tempfile
 
-from coldread_common import _git, CONFIG_DIR, GIT_TIMEOUT
+from coldread_common import _git, CONFIG_DIR
 
 
 DOC_MIN_LEN = int(os.environ.get("COLDREAD_DOC_MIN_LEN", "300"))   # これ未満の文書は読まない(字)
@@ -128,15 +127,11 @@ def _generated(paths):
     for p in paths:
         by_dir.setdefault(os.path.dirname(p) or ".", []).append(p)
     for d, ps in by_dir.items():
-        try:
-            r = subprocess.run(["git", "-C", d, "check-attr", "-z", "--stdin", GENERATED_ATTR, SKIP_ATTR],
-                               input=b"".join(os.path.basename(p).encode("utf-8") + b"\0" for p in ps),
-                               capture_output=True, timeout=GIT_TIMEOUT, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"))
-        except (OSError, subprocess.SubprocessError):  # noqa: S112
+        got = _git(["check-attr", "-z", "--stdin", GENERATED_ATTR, SKIP_ATTR], d,
+                   b"".join(os.path.basename(p).encode("utf-8") + b"\0" for p in ps))
+        if got is None:
             continue   # 印を引けない: 生成物と見ずに読む側に倒す(読まずに通す側には倒さない)
-        if r.returncode != 0:
-            continue
-        f = r.stdout.decode("utf-8", "replace").split("\0")
+        f = got.decode("utf-8", "replace").split("\0")
         for k in range(0, len(f) - 2, 3):
             if (f[k + 2] not in ("unspecified", "unset", "false") if f[k + 1] == GENERATED_ATTR else f[k + 2] == "unset"):
                 out.update(p for p in ps if os.path.basename(p) == f[k])

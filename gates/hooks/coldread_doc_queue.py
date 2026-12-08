@@ -3,8 +3,8 @@
 import os
 import time
 
-from coldread_common import _locked, _lost
-from coldread_log import _replace_text, log_line
+from coldread_common import _locked, _lost, _replace_text
+from coldread_log import log_line
 from coldread_doc_state import DOC_LOG, DOC_PENDING_LOCK, DOC_STOP_TIMEOUT, _forget
 
 
@@ -111,7 +111,7 @@ def _absorb(claim, lines, left):
     for took, old, got in left:   # 読み終えた中身は覚えたままなので、パスを足しても読み直さない
         lines += _claim_parts(got)[0]
     try:
-        _replace_text(claim, "".join(line + "\n" for line in lines), "%s.tmp" % claim)
+        _replace_text(claim, "".join(line + "\n" for line in lines))
     except OSError as exc:
         _lost("残った読みかけを取り戻せない(%s)" % claim, exc)
         return False
