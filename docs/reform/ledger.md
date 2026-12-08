@@ -1153,6 +1153,12 @@ done
 - 見直し役 inspector の指摘で、このセクションの下の経緯 6・13 の題を評価実行に、経緯 9・15 のローカルの意味の「手元」をローカルに直し、CLAUDE.md の評価実行の止め方の項に skill-authoring.md の決まり 8 の参照を戻した。
 - 過去の回の記録（この台帳の上の回・docs/reform/2026-10-29-ai-text-en-map.md）の「手元の操作」は、書いた時の語のまま残した。
 
+## タスク a1ad13（2026-12-08、本社の core.hooksPath が絶対パスに書き換わり、軽い検査が先頭で止まる。窓口から）
+
+- 起きた事: 本社の .git/config の core.hooksPath が、決まりの値 .githooks から代表の clone の絶対パス（…/claude-plugins/.githooks）に 2 回書き換わり、`bash scripts/light-check.sh` が先頭で止まった。見渡しの部署が 2 回とも手で戻した。
+- 元: Claude Code のサブエージェントの作業場（Agent の isolation: "worktree"。代表の clone の .claude/worktrees/agent-* に切る）。部署 work-ask-e545de（タスク a967e5）の会話の記録で、作業場を切った時刻は 01:25:50Z（3 つ）と 01:44:59.711Z、.git/config の更新の時刻は 10:44:59（+0900）、軽い検査が絶対パスで止まった最初の時刻は 01:26:29Z と 01:45:20Z で、2 回とも作業場を切った直後だった。Claude Code 2.1.339 の実行ファイルの作業場を扱う所に hooksPath の名が在る。ほかの道（global の git の設定・herdr・プラグインのフック・部署の Bash）は、書く所が見つからなかった。
+- 元は Claude Code の中なので、このリポジトリでは直せない。軽い検査（scripts/light-check.sh）が、clone の設定の値がこのリポジトリのどれかの作業ツリーの .githooks を指す別の書き方なら .githooks に書き戻して続けるようにした。絶対パスを通すほうは採らなかった。絶対パスのままだと、どの作業場の push でも代表の clone のフックが走り、代表の clone が遅れていると古いゲートが走る（2026-10-17 の my_notes の件。works-dispatch/dispatch/landing.py の push の所）。ほかの値は今までどおり止める。
+
 ## ルートの CLAUDE.md の経緯
 
 ルートの CLAUDE.md の決まりの末の「経緯 N」が、このセクションの項 N を指す。決まりの本文は CLAUDE.md を正とし、ここには、なぜその決まりになったか（持ち主の言葉・日付・タスク番号・起きた事）だけを置く。タスク 6fcf72（2026-12-06）で CLAUDE.md から移した。

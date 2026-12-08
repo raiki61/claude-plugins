@@ -13,11 +13,29 @@
 # 入った後の赤は main の CI（.github/workflows/test.yml。tests/run.sh が actionlint と Tach のほかの 7 つを回し〔works-dispatch の決まりのチェックは
 # その試験 test_rules の中で〕、actionlint と Tach は test.yml の段が回す）が見つける。
 # core.hooksPath がどの設定（clone・global など）にも無ければ、この clone に .githooks を書く（clone ごとの入れ忘れを、--land のゲートで塞ぐ。worktree は設定を共有する）。
-# 別の値なら止める（持ち主の他のフックを黙って外さない）。終わりの値: 0 は緑、それ以外は赤。
+# clone の設定の値が、このリポジトリのどれかの作業ツリーの .githooks を指す別の書き方（絶対パスなど）なら、.githooks に書き戻して続ける。Claude Code は
+# サブエージェントの作業場（Agent の isolation: "worktree"）を切るときに、相対の値を代表の clone の絶対パスに書き換える（2026-12-08 に 2 回。
+# 書き換わった時刻が作業場を切った時刻と 1 秒以内で合った。タスク a1ad13）。絶対パスのままだと、どの作業場の push でも代表の clone のフックが走り、
+# 代表の clone が遅れていると古いゲートが走る（works-dispatch/dispatch/landing.py の push の所の 2026-10-17 の件）。
+# ほかの値なら止める（持ち主の他のフックを黙って外さない）。終わりの値: 0 は緑、それ以外は赤。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 hooks=$(git config --get core.hooksPath || true)
+# 値がこのリポジトリのどれかの作業ツリーの .githooks を指すか（相対の値は git と同じく作業ツリーの頂から解く）
+own_hooks() {
+    local want wt
+    want=$(cd "$ROOT" && cd -- "$1" 2>/dev/null && pwd -P) || return 1
+    while read -r wt; do
+        [ "$want" = "$(cd -- "$wt/.githooks" 2>/dev/null && pwd -P)" ] && return 0
+    done < <(git worktree list --porcelain | sed -n 's/^worktree //p')
+    return 1
+}
+if [ -n "$hooks" ] && [ "$hooks" != .githooks ] && [ "$(git config --local --get core.hooksPath || true)" = "$hooks" ] && own_hooks "$hooks"; then
+    git config --local core.hooksPath .githooks
+    echo "light-check: core.hooksPath が $hooks（このリポジトリの .githooks の絶対パス）だったので .githooks に書き戻した（Claude Code がサブエージェントの作業場を切ると書き換える）"
+    hooks=.githooks
+fi
 if [ -z "$hooks" ]; then
     git config --local core.hooksPath .githooks
     echo "light-check: この clone の core.hooksPath に .githooks を書いた（main への push の前に軽い検査を回す）"
