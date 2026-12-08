@@ -169,7 +169,7 @@ PR と issue を開く回 `dispatch/catchups.py`（引数なしの dispatch の�
 
 ### 使用率の控えのモジュール
 
-`dispatch/limits.py`（使用率の控え。herdr のタブバーが `python3 limits.py ...` とパスで起動するので、パスと CLI は替えない）が 500 行を超えたので、役目で 3 本の部品に分けた（タスク a1e13d）。タブバーから呼ぶ道なので、どれも `config` などの TOML を読む物を import せず、Python 3.9 の文法で書く（試験 `test_tab_bar_path_reads_as_python_3_9` が 4 本とも縛る）。
+`dispatch/limits.py`（使用率の控え。herdr のタブバーが `python3 limits.py ...` とパスで起動するので、パスと CLI は替えない）が 500 行を超えたので、役目で 3 本の部品に分けた（タスク a1e13d）。タブバーから呼ぶ道なので、どれも `config` などの TOML を読む物を import せず、Python 3.9 の文法で書く（試験 `test_tab_bar_path_reads_as_python_3_9` が 4 本とも縛る。読み込む `vendor/claude_auth.py` と `vendor/multi_account_lib/` の .py も同じ試験が縛る）。
 
 - `limits_store.py`: 控え（`<アカウント>.json`）と取り直しの失敗の控えの読み書き（`read_json`・`write_json`・`failure`）、アカウントの写し（`write_snapshot`・`read_snapshot`・`Snap`・`SNAPSHOT_NAME`）。
 - `limits_probe.py`: API への問い合わせ。応答ヘッダから控えを作る（`from_headers`）・取り直しが要るかの決め（`need_probe`）・1 回の問い合わせ（`fetch`。`FETCH_WAIT` で打ち切る）・アカウントごとの取り直し（`probe_all`）。

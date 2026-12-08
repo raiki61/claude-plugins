@@ -658,7 +658,7 @@ expect_output 0 "OK" "rent-or-buy: fixed の最悪 2 倍未満・問い合わせ
     "$PY_BIN" -B -m unittest discover -s "$ROOT/rent-or-buy/tests"
 
 # ---- multi-account: 複数アカウントの部品（アカウントの選び方・CLAUDE_CONFIG_DIR と GH_TOKEN を子の環境にだけ渡す。写しは works-dispatch/dispatch/vendor/）----
-scope multi-account/ works-dispatch/dispatch/vendor/multi_account.py
+scope multi-account/ works-dispatch/dispatch/vendor/multi_account_lib/
 expect_output 0 "OK" "multi-account: 設定の読み方・選ぶ順・gh の鍵を子にだけ渡し出力に書かない・境目（標準ライブラリだけ・3.9 で読める・使う側の言葉を持たない）を守る" \
     "$PY_BIN" -B -m unittest discover -s "$ROOT/multi-account/tests"
 scope
