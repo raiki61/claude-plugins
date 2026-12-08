@@ -21,6 +21,7 @@ import wiring
 import ghx
 import gitx
 import herdr as real_herdr
+import termsettings
 from nodes import clean
 from nodes import provision
 import wakenames
@@ -774,7 +775,7 @@ class RealPorts(unittest.TestCase):
 
     def test_gone_plugin_paths_with_backslashes_are_found(self):
         gone = r"C:\Users\me\.claude\plugins\cache\m\works-dispatch\0.1.0\dispatch\limits.py"
-        self.assertEqual(wiring.gone_plugin_paths([f'command = "py {gone} --accounts x show a"']), [(gone, "もう無い")])
+        self.assertEqual(termsettings.gone_plugin_paths([f'command = "py {gone} --accounts x show a"']), [(gone, "もう無い")])
 
     def test_gone_plugin_paths_inside_escaped_json_and_toml_strings_are_read_unescaped(self):
         # settings.json と herdr の TOML は、文字列の中の \ を \\ と書く。書かれた形のままでは、パスが別物になる
@@ -784,10 +785,10 @@ class RealPorts(unittest.TestCase):
         (d / "config.toml").write_text('[ui]\ntab_bar_right = [{ command = "py %s" }]\n' % gone.replace("\\", "\\\\"), encoding="utf-8")
         for f in ("settings.json", "config.toml"):
             with self.subTest(f=f):
-                self.assertEqual(wiring.gone_plugin_paths(wiring.setting_strings(d / f)), [(gone, "もう無い")])
+                self.assertEqual(termsettings.gone_plugin_paths(termsettings.setting_strings(d / f)), [(gone, "もう無い")])
         (d / "broken.toml").write_text(f'{{ command = "py {gone}" }},\n', encoding="utf-8")
-        self.assertEqual(wiring.gone_plugin_paths(wiring.setting_strings(d / "broken.toml")), [(gone, "もう無い")])  # 読めない形はそのまま
-        self.assertEqual(wiring.setting_strings(d / "missing.json"), [])
+        self.assertEqual(termsettings.gone_plugin_paths(termsettings.setting_strings(d / "broken.toml")), [(gone, "もう無い")])  # 読めない形はそのまま
+        self.assertEqual(termsettings.setting_strings(d / "missing.json"), [])
 
     def test_plugin_notes_name_install_records_pointing_at_gone_folders(self):
         # 2026-10-18、~/.claude-p2 の控えに、消えた置き場（gates 0.7.0・attention 0.10.1）を指す project の範囲の項目が残っていた
@@ -798,7 +799,7 @@ class RealPorts(unittest.TestCase):
             "gates@m": [{"scope": "user", "installPath": str(here)},
                         {"scope": "project", "projectPath": "/r/x", "installPath": str(cfg / "plugins" / "cache" / "m" / "gates" / "0.7.0")}]}}),
             encoding="utf-8")
-        notes = wiring.plugin_notes(cfg / "none.toml", [str(cfg)])
+        notes = termsettings.plugin_notes(cfg / "none.toml", [str(cfg)])
         self.assertEqual(len(notes), 1, notes)
         self.assertIn("gates@m（project）", notes[0])
 
@@ -808,7 +809,7 @@ class RealPorts(unittest.TestCase):
         (d / "run-python.sh").write_text("")
         toml = d / "config.toml"
         toml.write_text(f'command = "sh {d / "run-python.sh"} {d / "limits-entry.py"} show a"\n', encoding="utf-8")
-        notes = wiring.plugin_notes(toml, [])
+        notes = termsettings.plugin_notes(toml, [])
         self.assertEqual(len(notes), 1, notes)
         self.assertIn(f"入口 {d / 'limits-entry.py'} が無い", notes[0])
 
@@ -820,11 +821,11 @@ class RealPorts(unittest.TestCase):
             (cache / v / "dispatch" / "limits.py").write_text("")
         (cache / "0.1.3" / ".orphaned_at").write_text("1")
         texts = [f"py {cache / v / 'dispatch' / 'limits.py'}" for v in ("0.1.3", "0.2.0", "0.3.0")]
-        got = dict(wiring.gone_plugin_paths(texts, installed=[str(cache / "0.3.0")]))
+        got = dict(termsettings.gone_plugin_paths(texts, installed=[str(cache / "0.3.0")]))
         self.assertIn("前の版", got[str(cache / "0.1.3" / "dispatch" / "limits.py")])
         self.assertEqual(got[str(cache / "0.2.0" / "dispatch" / "limits.py")], "今入っていない版")
         self.assertNotIn(str(cache / "0.3.0" / "dispatch" / "limits.py"), got)
-        self.assertEqual([p for p, _ in wiring.gone_plugin_paths(texts)], [str(cache / "0.1.3" / "dispatch" / "limits.py")])  # 入っている場所が分からなければ版では比べない
+        self.assertEqual([p for p, _ in termsettings.gone_plugin_paths(texts)], [str(cache / "0.1.3" / "dispatch" / "limits.py")])  # 入っている場所が分からなければ版では比べない
 
     def test_real_ports_carry_the_herdr_and_git_modules(self):
         # 偽物の Ports は herdr と git を自分で持つので、本物から消えても Main の試験は通ってしまう
@@ -882,7 +883,7 @@ class Preflight(unittest.TestCase):
         for text in ("", '[ui.sidebar.spaces]\nrows = [["state_icon", "workspace"]]\n'):
             herdr_cfg.write_text(text, encoding="utf-8")
             problems, notes = ports.preflight(cfg, task=True)
-            self.assertIn(wiring.SPACES_ROWS, "\n".join(problems))
+            self.assertIn(termsettings.SPACES_ROWS, "\n".join(problems))
             problems, notes = ports.preflight(cfg)
             self.assertNotIn("$kind", "\n".join(problems))
             self.assertIn("$kind", "\n".join(notes))
@@ -891,9 +892,9 @@ class Preflight(unittest.TestCase):
             problems, notes = ports.preflight(cfg, task=True)
             self.assertNotIn("$kind", "\n".join(problems + notes))
         # 足す行は、そのまま足せば前提を満たす
-        herdr_cfg.write_text(wiring.SPACES_ROWS + "\n", encoding="utf-8")
-        self.assertTrue(wiring.spaces_show_kind(herdr_cfg))
-        self.assertFalse(wiring.spaces_show_kind(home / "missing.toml"))
+        herdr_cfg.write_text(termsettings.SPACES_ROWS + "\n", encoding="utf-8")
+        self.assertTrue(termsettings.spaces_show_kind(herdr_cfg))
+        self.assertFalse(termsettings.spaces_show_kind(home / "missing.toml"))
 
     def test_account_without_usage_window_gets_no_missing_limits_note(self):
         # 同じ設定・同じ口で、使用率の枠を持つ回と持たない回を比べる。枠を持たない回は、持つ回の注記から a1 の使用率の注記

@@ -11,6 +11,7 @@ import calls
 import config
 import convos
 import gitx
+import termsettings
 import jsonio
 import limits
 import rentx
@@ -18,7 +19,6 @@ import roleload
 import roster
 import treelines
 import tierx
-import wiring
 from nodes import accounts, provision, role, sync, tools, tree
 from ports import chat, term
 
@@ -87,13 +87,13 @@ def _company(a, ports):
 def survey_companies(config_path, ports, only=None, plugins=False):
     """herdr の作業場から会社を出し（tree.roots）、会社ごとに部署（herdr アダプタの worktrees）と属性（git）と会社の情報を読んで
     組み立てる（tree.build）。only を渡せば、その代表の clone の会社だけ。(アカウントの並び, herdr の作業場の並び, 会社の並び,
-    設定の置き場, 注記)。plugins が真なら、注記に wiring.setting_notes（使えない版を指す設定など）と limits.expiry_notes
+    設定の置き場, 注記)。plugins が真なら、注記に termsettings.setting_notes（使えない版を指す設定など）と limits.expiry_notes
     （Keychain のトークンの期限）も足す（どちらも --tree だけが出す）。herdr を読めなければ term.Error。"""
     notes = []
     cfg, accounts_, path = roster.load_accounts(config_path, notes)
     limits_dir = cfg.limits_dir if cfg else None
     if plugins:
-        notes += wiring.setting_notes(os.environ, [config.effective_config_dir(a, os.environ) for a in accounts_], limits_dir)
+        notes += termsettings.setting_notes(os.environ, [config.effective_config_dir(a, os.environ) for a in accounts_], limits_dir)
         notes += limits.expiry_notes(accounts_, os.environ)
     if limits_dir:
         notes += limits.problems(accounts_, os.path.expanduser(limits_dir), time.time())

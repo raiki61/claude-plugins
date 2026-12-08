@@ -6,11 +6,11 @@ dispatch.py から分けた（役目で分ける。docs/standards/module-boundar
 
 import json
 import os
-import re
 import shlex
 
 import calls
 import config
+import deptfind
 import filex
 import ghx
 import gitx
@@ -413,7 +413,7 @@ class _TaskStart:
     def attach(self):
         """起動した裏の会話を一覧で見つけ、id を属性に書いて窓につなぎ、表示名と札を付ける。"""
         a, ports, row, prov, pane = self.a, self.ports, self.row, self.prov, self.pane
-        talk, why = _started(ports, row["account"].get("config_dir"), a.task, prov["path"], pane)
+        talk, why = deptfind.started(ports, row["account"].get("config_dir"), a.task, prov["path"], pane)
         if talk is None:
             self.result = "launch_failed"
             self.notes.append(why)
@@ -450,45 +450,6 @@ class _TaskStart:
         print("\n".join(self.notes + [f"部署 {a.task}  {a.branch}  {self.account}  {self.result}"] +
                         ([f"- ペイン {pane}（{self.pane_label}）、作業場 {prov['path']}、連絡の道: {self.route}"] if pane else [])))
         return 0 if self.result == "started" else 1   # 起きなかった（launch_failed・blocked など）を、呼んだ側（--ask・台本）に終了の値で知らせる
-
-
-# 起動した裏の会話が会話の一覧に出るのを見る回数（1 回ごとに ports.pause）。Windows の `claude --bg` は、裏の会話を受ける
-# 仕組み（background service）を起動するのに 2〜3 秒かかり、その間もペインの前のプロセスを見る口（shell_in_front）は戻ったと
-# 答える（2026-10-16 に Windows 11 ARM64 の Claude Code 2.1.301 で、打ってから一覧に出るまで 2.7 秒を測った）。1 回だけ
-# 見ると、立った会話を見落として launch_failed にし、attach を打たなかった（まっさらな環境での 4 回目の試しの 2）。
-STARTED_LOOKS = 20
-
-
-# `claude --bg` が起動した後にペインへ出す行（「backgrounded · <短い id> · <名前>」）。一覧より先に画面に出ることがある
-BACKGROUNDED = re.compile(r"backgrounded\s*·\s*([0-9a-f]{6,})\s*·")
-
-
-def _started(ports, config_dir, name, path, pane):
-    """起動した裏の会話を、そのアカウントの会話の一覧（終わった物も）から、名前と場所で探す。(会話の 1 件, None) か
-    (None, 訳)。出るまで STARTED_LOOKS 回まで見直す。見つからなければ、ペインの画面の終わりを訳に添える。"""
-    tail = ""
-    for look in range(STARTED_LOOKS):
-        if look:
-            ports.pause()
-        try:
-            items = ports.list_sessions(config_dir, include_done=True)
-        except chat.Error as e:
-            return None, f"起動した後に会話の一覧を読めない（{e}）"
-        mine = [s for s in items if s.get("name") == name and s.get("cwd") and filex.inside(s["cwd"], path)]
-        if mine:
-            return max(mine, key=lambda s: s.get("startedAt") or 0), None
-        try:
-            screen = ports.term.read(pane, 6)
-        except term.Error as e:
-            screen = f"画面も読めない（{e}）"
-        tail = " ".join(screen.split())[-300:]
-        shown = BACKGROUNDED.search(screen)
-        if shown:   # 画面には起きたと出た: 一覧のその id の会話を使う（名前の字が一覧で違って見えるときも拾う）
-            hit = [s for s in items if (s.get("id") or "").startswith(shown.group(1))
-                   or (s.get("sessionId") or "").startswith(shown.group(1))]
-            if hit:
-                return hit[0], None
-    return None, f"打ち込んだが、会話の一覧に「{name}」の裏の会話が出ない（{STARTED_LOOKS} 回見た。画面の終わり: {tail}）"
 
 
 def _order_company(source, skills, shape, ports):

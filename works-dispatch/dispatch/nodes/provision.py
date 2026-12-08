@@ -325,7 +325,7 @@ def copied(office, here, keep=()):
     書いた窓口の属性が PR の作業場に写って残ると、その場所で起動した PR の会話が役を足すフックから窓口の本文を受け、窓口として振る舞った
     （guided-resolver の PR #1987 の作業場で、自分の居るブランチに部署を立てようとした。my_notes のタスク 3d3ccc）。
     本社の属性に書いた worktree の id（gitx.OWN_ID）が在れば、here は写しを空と読み、写しは mark が丸ごと消す。これは id を書く前の版の
-    本社から写った属性のための物（そのうち窓口の属性〔company.pid を持つ〕は、here が空と読む。gitx._copy_of）。"""
+    本社から写った属性のための物（そのうち窓口の属性〔company.pid を持つ〕は、here が空と読む。gitattrs.copy_of）。"""
     return {k: None for k, v in here.items() if k not in keep and office.get(k) == v}
 
 

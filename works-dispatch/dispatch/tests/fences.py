@@ -38,7 +38,7 @@ SUBPROCESS_OK = {"cmdrun.py", "herdr.py", "gitx.py", "claudex.py", "ghx.py", "vs
 # apicmds.py は dispatch.py の値を返す入口の部品を分けた物で、dispatch.py を別の処理として打つ（subprocess.run を既定の引数に持つ）
 # D4: 外のコマンドの既定の起動 cmdrun を import してよい所。cmdrun は subprocess を包んだだけなので、ここを見ないと subprocess の一覧の外から
 # cmdrun.run で外のコマンドを起動できる。外への口（PORTS）と、whose-turn を呼ぶ nodes/prs.py だけ（タスク a1e13d）
-CMDRUN_OK = {"herdr.py", "gitx.py", "claudex.py", "claudex_proc.py", "ghx.py", "nodes/prs.py"}   # claudex_proc は ps を cmdrun.run で読む
+CMDRUN_OK = {"herdr.py", "gitcore.py", "claudex.py", "claudex_proc.py", "ghx.py", "nodes/prs.py"}   # claudex_proc は ps を cmdrun.run で読む
 # D4: 外に書く関数（herdr・git・gh の口が持つ）と、それを呼んでよいノード。口を引数で渡されて呼ぶ形（h.run(...)）も数える。
 # 口そのもの（herdr.py・gitx.py・ghx.py）は定義する側なので照合しない。subprocess.run は herdr の run ではないので数えない
 WRITES = {
@@ -94,7 +94,8 @@ WRITES = {
     # herdr: サイドバーの印
     "report_activity": {"activity.py"},
 }
-PORTS = {"herdr.py", "gitx.py", "ghx.py", "claudex.py"}
+# gitcore・gitattrs・gitland は gitx（モジュールそのものが git の口）を役目で分けた先で、gitx が名前を出し直す（呼ぶ側は gitx の名前で呼ぶ）
+PORTS = {"herdr.py", "gitx.py", "gitcore.py", "gitattrs.py", "gitland.py", "ghx.py", "claudex.py"}
 
 # D6: 持ち主の環境の字
 OWNER_ENV = ("raiki61", "claude-code-oauth-", "/Users/")
@@ -134,7 +135,7 @@ def d2_no_sh(root):
 # D3: ノードが流れを知らないよう、ノードから読んではいけない物。ほかのノードと、流れを持つ側（入口・入口から分けた流れ・フック）
 UPWARD = {"dispatch", "orders", "delivers", "compacts", "roster", "landing", "landgate", "landplace", "landbatch",
           "landafter", "landtidy", "calls", "move", "movelaunch", "movehold", "moverestart", "reorg", "retire", "starts", "installed",
-          "queuerun", "convos", "queues", "endings", "says", "nudges", "catchups", "catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "shapes", "inits",
+          "queuerun", "convos", "queues", "endings", "says", "nudges", "catchups", "catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "deptfind", "shapes", "inits",
           "cleans", "deliver_find", "deliver_close", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "askboss", "asknew", "askqueue", "queuecmds", "routing", "apicmds",
           "roleshape", "roleseat", "roleopen", "treelines"}
 # D3 を破っていると分かっていて、まだ直していない読み（ノード, 読む物）。増やさない。直したら消す（消し忘れはチェックが誤りにする）
@@ -248,7 +249,7 @@ LOCKIN_TEXT = re.compile(
 # 口のアダプタと、口の向こうのツールそのものに付ける部品（ツールの名前を知ってよい所）
 # - limits.py・limits_probe.py・limits_store.py・limits_tabbar.py・limits_entry.py は herdr のタブバーに Claude Code の使用率を出す部品、activity.py は herdr のサイドバーに Claude Code の
 #   作業内容を出すフックで、どちらも 2 つのツールをつなぐこと自体が仕事
-LOCKIN_OK = {"herdr.py", "claudex.py", "claudex_proc.py", "claudex_talk.py", "claudex_trust.py", "gitx.py", "ghx.py", "tierx.py", "vscode.py", "ports.py", "wiring.py", "limits.py",
+LOCKIN_OK = {"herdr.py", "claudex.py", "claudex_proc.py", "claudex_talk.py", "claudex_trust.py", "gitx.py", "gitcore.py", "gitattrs.py", "gitland.py", "ghx.py", "tierx.py", "vscode.py", "ports.py", "wiring.py", "termsettings.py", "limits.py",
              "limits_probe.py", "limits_store.py", "limits_tabbar.py", "limits_entry.py", "activity.py"}
 # D9 を破っていると分かっていて、まだ口へ移していない所の数（ファイル: 数）。増やさない。減らしたらここも減らす（減らし忘れも
 # チェックが誤りにする。D3_KNOWN と同じ扱い）

@@ -64,7 +64,7 @@ def add(a, ports, cwd):
     if not title:
         print("止めた: 領域の題を --area-add に書く")
         return 2
-    got = GS._ledger(ports, cwd)
+    got = GS.inbox_rows(ports, cwd)
     if got is None:
         return 2
     here, _, rows = got
@@ -77,7 +77,7 @@ def add(a, ports, cwd):
     if fields is None:
         print(err)
         return 2
-    origin = GS._origin(ports, cwd)
+    origin = GS.origin_of(ports, cwd)
     aid = A.new_id(areas)
     row = {"id": aid, "kind": A.AREA, "at": ports.now(), "by": GS._by(a, origin), "title": title, "status": A.ACTIVE, **fields, "from": origin}
     if a.dry_run:
@@ -90,7 +90,7 @@ def add(a, ports, cwd):
 
 def change(a, ports, cwd):
     """--area-set <領域>。終了の値を返す。"""
-    got = GS._ledger(ports, cwd)
+    got = GS.inbox_rows(ports, cwd)
     if got is None:
         return 2
     here, inboxes, rows = got
@@ -112,7 +112,7 @@ def change(a, ports, cwd):
     if a.dry_run:
         print(f"領域 {aid}（{areas[aid]['title']}）を直す: {shown}（--dry-run なので書いていない）")
         return 0
-    origin = GS._origin(ports, cwd)
+    origin = GS.origin_of(ports, cwd)
     deliver.log(GS._home(inboxes, aid, A.AREA) or here, {"id": aid, "kind": A.AREA, "at": ports.now(), "by": GS._by(a, origin), **fields,
                                                          "from": origin})
     print(f"領域 {aid}（{areas[aid]['title']}）を直した: {shown}")
@@ -124,7 +124,7 @@ def link(a, ports, cwd):
     if a.area is None:
         print("止めた: --area-link は --area <領域>（結ぶ・結び直す）か --area -（外す）と一緒に打つ")
         return 2
-    got = GS._ledger(ports, cwd)
+    got = GS.inbox_rows(ports, cwd)
     if got is None:
         return 2
     here, inboxes, rows = got
@@ -150,7 +150,7 @@ def link(a, ports, cwd):
     if a.dry_run:
         print(f"タスク {ask_id} を{what}（--dry-run なので書いていない）")
         return 0
-    origin = GS._origin(ports, cwd)
+    origin = GS.origin_of(ports, cwd)
     deliver.log(GS._home(inboxes, aid or now, A.AREA) or here,
                 A.link_row(deliver.new_id(ports.now()), ports.now(), ask_id, aid, GS._by(a, origin)))
     print(f"タスク {ask_id} を{what}")
@@ -162,7 +162,7 @@ def move(a, ports, cwd):
     if a.area is None:
         print("止めた: --goal-move は --area <移す先の領域> と一緒に打つ")
         return 2
-    got = GS._ledger(ports, cwd)
+    got = GS.inbox_rows(ports, cwd)
     if got is None:
         return 2
     here, inboxes, rows = got
@@ -187,7 +187,7 @@ def move(a, ports, cwd):
     if a.dry_run:
         print(f"{what}（--dry-run なので書いていない）")
         return 0
-    origin = GS._origin(ports, cwd)
+    origin = GS.origin_of(ports, cwd)
     deliver.log(GS._home(inboxes, gid) or here, {"id": gid, "kind": G.GOAL, "at": ports.now(), "by": GS._by(a, origin), "moved_to": aid,
                                                  "from": origin})
     print(what.replace("移す（", "移した（", 1))
@@ -196,7 +196,7 @@ def move(a, ports, cwd):
 
 def show(a, ports, cwd):
     """--areas [--all]。終了の値を返す。"""
-    got = GS._ledger(ports, cwd)
+    got = GS.inbox_rows(ports, cwd)
     if got is None:
         return 2
     _, _, rows = got

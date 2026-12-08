@@ -13,6 +13,7 @@ from .test_provision import WorktreeHerdr
 from .worlds import TaskWorld
 import dispatch
 import calls
+import deptfind
 import deptstart
 import gitx
 from config import Repo
@@ -307,7 +308,7 @@ class Task(TaskWorld, unittest.TestCase):
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 1, out)   # 起きなかったことを終了の値でも知らせる
         self.assertIn("task/fix  a1  launch_failed", out)
-        self.assertIn(f"「直し」の裏の会話が出ない（{deptstart.STARTED_LOOKS} 回見た。画面の終わり: Error: something $）", out)
+        self.assertIn(f"「直し」の裏の会話が出ない（{deptfind.STARTED_LOOKS} 回見た。画面の終わり: Error: something $）", out)
         self.assertFalse([w for w in ports.term.writes if w[0] == "run" and " attach " in w[2]])
 
     def test_desk_attributes_copied_by_git_worktree_add_are_not_kept(self):

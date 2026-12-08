@@ -138,8 +138,21 @@ path = "claudex_trust"
 depends_on = ["filex"]
 
 [[modules]]
+path = "gitcore"
+depends_on = ["cmdrun"]
+
+[[modules]]
+path = "gitattrs"
+depends_on = ["filex", "gitcore"]
+
+[[modules]]
+path = "gitland"
+depends_on = ["gitattrs", "gitcore"]
+
+# gitx はモジュールそのものが git の口（Ports.git）なので、役目で分けた gitattrs・gitcore・gitland の名前を出し直す（ほかのモジュールは gitx の名前で呼ぶ）
+[[modules]]
 path = "gitx"
-depends_on = ["cmdrun", "filex"]
+depends_on = ["gitattrs", "gitcore", "gitland"]
 
 [[modules]]
 path = "herdr"
@@ -376,8 +389,13 @@ path = "todo"
 depends_on = ["deliver_legacy", "health", "jsonio", "nodes.deliver", "taskcore", "wakequeue"]
 
 [[modules]]
+path = "termsettings"
+depends_on = ["limits_entry", "limits_tabbar"]
+
+# wiring は段 5 の termsettings（herdr の設定を読む注記。wiring から分けた。タスク a1e13d）を読むので、termsettings の次に置く
+[[modules]]
 path = "wiring"
-depends_on = ["config", "filex", "ghx", "gitx", "limits", "limits_entry", "limits_probe", "limits_tabbar", "nodes.clean", "nodes.cost",
+depends_on = ["config", "filex", "ghx", "gitx", "termsettings", "limits", "limits_probe", "nodes.clean", "nodes.cost",
     "nodes.prs", "ports", "tierx", "vscode"]
 
 # 段 6
@@ -437,6 +455,10 @@ depends_on = ["config", "gitx", "nodes.deliver", "nodes.launch", "nodes.provisio
 # 段 7
 [[modules]]
 path = "areas"
+depends_on = ["goals", "nodes.deliver", "taskcore"]
+
+[[modules]]
+path = "goals_import"
 depends_on = ["goals", "nodes.deliver", "taskcore"]
 
 [[modules]]
@@ -653,8 +675,12 @@ depends_on = ["config", "ghx", "gitx", "landafter", "landbatch", "landgate", "la
     "nodes.landcheck", "nodes.landqueue", "nodes.landrebase", "nodes.provision", "nodes.role", "nodes.tree", "ports", "roleload"]
 
 [[modules]]
+path = "deptfind"
+depends_on = ["filex", "ports"]
+
+[[modules]]
 path = "deptstart"
-depends_on = ["calls", "config", "filex", "ghx", "gitx", "nodes.accounts", "nodes.assign", "nodes.clean", "nodes.launch",
+depends_on = ["calls", "config", "deptfind", "filex", "ghx", "gitx", "nodes.accounts", "nodes.assign", "nodes.clean", "nodes.launch",
     "nodes.provision", "nodes.role", "nodes.sessions", "nodes.sync", "nodes.tree", "ports", "rolelaunch", "roleload", "roster", "wakenames"]
 
 [[modules]]
@@ -664,8 +690,8 @@ depends_on = ["config", "delivers", "filex", "gitx", "nodes.deliver", "nodes.han
 
 [[modules]]
 path = "shapes"
-depends_on = ["calls", "config", "convos", "gitx", "jsonio", "limits", "nodes.accounts", "nodes.provision", "nodes.role",
-    "nodes.sync", "nodes.tools", "nodes.tree", "ports", "rentx", "roleload", "roster", "tierx", "treelines", "wiring"]
+depends_on = ["calls", "config", "convos", "gitx", "termsettings", "jsonio", "limits", "nodes.accounts", "nodes.provision", "nodes.role",
+    "nodes.sync", "nodes.tools", "nodes.tree", "ports", "rentx", "roleload", "roster", "tierx", "treelines"]
 
 # 段 15
 [[modules]]
@@ -697,7 +723,7 @@ depends_on = ["catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "ghx
 # 段 18（dispatch から分けた apicmds と routing。タスク a1e13d）
 [[modules]]
 path = "apicmds"
-depends_on = ["api_core", "areas", "boardview", "goals", "nodes.deliver", "ports"]
+depends_on = ["api_core", "areas", "boardview", "goals", "goals_import", "nodes.deliver", "ports"]
 
 # 段 19（routing は段 18 の apicmds を読む）
 [[modules]]

@@ -19,7 +19,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 ノード  nodes/*（1 つの仕事を JSON の入出力で持つ。ノードどうし・流れは import しない）
    │                                  │
    ▼                                  ▼
-外への口  ports（束ね役）  herdr  claudex（+ _talk _proc _trust）  gitx  ghx  tierx  rentx  vscode
+外への口  ports（束ね役）  herdr  claudex（+ _talk _proc _trust）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  vscode
    │
    ▼
 下回り  cmdrun  filex  jsonio  config  known_keys  installed
@@ -65,7 +65,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `catchup_depts.py` — 一覧の回で、部署の作業場を扱う部品（窓を閉じる・スレッドの残る部署の PR を部署に頼む・窓に会話が居ない場所を調べる）と、送った控え（PR ごとに /catchup を送った時刻などを残す dispatch-sent.json）の鍵（`リポジトリ#番号`）と 1 件の読み。
 - `catchup_open.py` — PR と issue を開いて送る段の部品（issue の 1 件を PR の形にする・前の会話の報告を残す・`--then` のコマンドを打つ・作業場に書く gh のアカウント）。
 - `catchup_tidy.py` — 一覧の回で、会話を終える・閉じた PR と自分の番でない PR の場所を片付ける部品。
-- `deptstart.py` — 部署を 1 つ立てる回（`--task`）。
+- `deptstart.py` — 部署を 1 つ立てる回（`--task`）。部品は `deptfind.py`。
+- `deptfind.py` — 起動した裏の会話が会話の一覧に出るのを見て探す段（`deptstart.py` から分けた）。
 - `shapes.py` — 会社を決めて読み、herdr の表示をそろえる回（`--tree`・`--sync`・`--check`）。
 - `inits.py` — 初めの設定（`--init`・`--init-company`）。
 - `cleans.py` — 片付け（`--clean`）。
@@ -98,7 +99,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `reorg.py` — 組み直しの流れ（`--reorg`・`--desk`）。
 - `handover.py` — 引き継ぎの流れ（`--handover`）。
 - `reminds.py` — リマインダーの流れ。
-- `goals.py` — 目標（`--goal` など）の流れ。
+- `goals.py` — 目標（`--goal`・`--goal-set`・`--goal-update`・`--goal-link`・`--goals`）の流れと、`--ask` の結び忘れの規則。`--goal-import` は `goals_import.py` に分けた。
+- `goals_import.py` — `--goal-import`（Markdown Kanban の md のカードを持ち主の目標に 1 度だけ移す。md を読む `kanban`・`refs`、移す行を決める `plan_import`、入口の `migrate`）。`goals.py` から分けた。
 - `areas.py` — 領域（`--area-add` など）の流れ。
 - `taskclaim.py` — 部署がタスクを取る（claim）所。
 - `todo.py` — `--todo` の流れ。
@@ -129,7 +131,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 流れとノードの両方が使う、役目の小さな部品。
 
 - `windows.py` — 会話の窓（その会話を映すペイン）の決め方。
-- `wiring.py` — 口の束（`Ports`）の組み立て（composition root）。どの口にどのアダプタを差すかを決める 1 か所。
+- `wiring.py` — 口の束（`Ports`）の組み立て（composition root）。どの口にどのアダプタを差すかを決める 1 か所。始める前の確かめ（`Ports.preflight`）も持つ。herdr の設定を読む注記は `termsettings.py` に分けた。
+- `termsettings.py` — herdr の設定とアカウントの settings.json を読み、使えない版のこのプラグインを指す所・作業場の行の `$kind` の抜け・消えたタブバーの入口を注記にする（`plugin_notes`・`setting_notes`・`spaces_show_kind`）。`--check` と `--tree` が出す。口の束の組み立てと始める前の確かめは持たない。`wiring.py` から分けた。
 - `roster.py` — herdr に開いている会社と部署を読み、頼んだ場所の名前を引く。
 - `convos.py` — 部署の会話と待ち受けの様子を見て、止まった会話を起動し直す。
 - `placeattrs.py` — フックが打たれた場所の部署の属性を読む既定の口（`placeattrs.read`）。単独の入口のフック（`wake_hook.py`・`limit_hook.py`・`refresh_hook.py`）と `stops.py` が、属性を読む関数の既定の引数に渡す。
@@ -194,7 +197,10 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `claudex_talk.py` — アカウントの設定のフォルダの決め方と、その中の会話の記録（transcript）の読み方（最後の答え・出来事・裏で動く処理の数）。読むだけで、何も書かない。`ports.chat_talk`。
 - `claudex_proc.py` — 会話の処理（Claude Code のプロセス）を `ps` で読む（親をたどる・動いているか・一時停止か・起きた時刻・裏の Bash の数）。`ports.chat_proc`。
 - `claudex_trust.py` — フォルダの信頼の印（`.claude.json` の `projects`）を読む・付ける。元の clone の信頼を作業場へ引き継ぐ。`ports.chat_trust`。
-- `gitx.py` — git への口。
+- `gitx.py` — git への口（`Ports.git`）。ブランチ・commit・worktree を読む関数と、取り込み前の取り直し・ブランチを消すなどの書く関数を持ち、次の 3 本の名前を出し直す。
+- `gitcore.py` — git の口の土台。外のコマンドの既定の起動（`default_runner`）・エラー（`GitError`・`AttrError`）・git を打つ最小の部品（`run_git`・`must`・`is_ancestor`・`rev`）。
+- `gitattrs.py` — 部署の属性（worktree ごとの git の設定 `company.<名前>`）を読む・書く。読む側は、`git worktree add` が別の worktree の属性を写した物を空と読み、継いだ物（`--handover`）と前の名前を読む。書く側は、属性の書き込みと、その前提の `extensions.worktreeConfig` を元の clone に入れる処理。
+- `gitland.py` — メインブランチに入れる・リベースするための git を書く部品（push・リベース一式・手元のブランチを進める・一時の worktree の作成と削除・commit を残す）。
 - `ghx.py` — gh への口（PR と issue・アカウントの鍵・issue へのブランチの結び）。
 - `tierx.py` — 要るツールの段の点検（tiers プラグイン）への口。
 - `rentx.py` — 借りるか買うかの判断（rent-or-buy プラグイン）への口。
@@ -251,6 +257,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 - 新しいモジュールは、同じ commit で `tach.toml` に段と `depends_on` を書く。書かない・使っていない向きを書くと、tach（`exact = true`）が赤にする。
 - ほかのモジュールから呼ぶ名前には、頭に `_` を付けない。
+- 上の「名前は移した先のモジュールの名前で呼ぶ（出し直さない）」の例外は `gitx.py` だけ: モジュールそのものが git の口（`Ports.git`）で、呼ぶ側と試験の偽物（`tests/fakegit.py` の `FakeGit`）は `gitx` の名前で呼ぶので、役目で分けた先（`gitcore`・`gitattrs`・`gitland`）の名前を `gitx` から出し直す（ほかのモジュールは出し直さない）。分けた先は `gitx` の外から直接 import しない。
 - 名前は、そのファイルが持つ物で付ける（`wake_knot` は待ち受けの輪の読み、のように）。`utils`・`helpers` のような、持ち物の見えない名前は付けない。
 - フックなどの単独の入口から分けたモジュールが、モジュールの `gitx` を git の口に使うなら、`dispatch/tests/fakegit.py` の `wire` の呼び出しにも足す。
 - 単独の入口のフックが、打たれた場所の部署の属性を既定の引数で読むときは、各フックに `_attrs` を書かず `placeattrs.read` を渡す（`wire` は `placeattrs` の `gitx` をいつも一緒に替える）。

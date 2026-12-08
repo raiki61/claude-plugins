@@ -10,7 +10,7 @@ docs/ledger.md の「目標」と docs/specs/2026-12-05-goals-board-design.md。
 --goal-update <目標> --text <一言> [--about <タスク番号>]（note）: 進みの記録を書く。
 --goal-link <タスク番号> (--under <目標> | --single)（link）: タスクを目標に結ぶ・結び直す・外す。
 --goals [--all]（show）: 開いている目標の木と、結んだタスクの数と状態を出す。
---goal-import <md>（migrate）: Markdown Kanban の md（~/todo/todo.md）のカードを持ち主の目標に移す（1 度だけ）。
+--goal-import <md>（goals_import.migrate）: Markdown Kanban の md（~/todo/todo.md）のカードを持ち主の目標に移す（1 度だけ）。
 --ask … [--area <領域>] [--under <目標> | --single]（for_ask）: 入口の --ask の結び忘れの規則を作る（判じるのは orders._ask）。ログに
   領域の在る会社のルートのタスクは --area が要り、領域の無い会社でログに目標の在る物は --under か --single が要る。
 
@@ -18,7 +18,6 @@ docs/ledger.md の「目標」と docs/specs/2026-12-05-goals-board-design.md。
 --ask … --under はその目標の最初の行が在る受信箱。
 """
 
-import os
 import re
 import time
 
@@ -32,12 +31,11 @@ from taskcore import area as A
 
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 CLEAR = "-"   # --goal-set で値を消す字
-REF = re.compile(r"(?<![0-9A-Za-z-])((?:\d{8}-\d{6}-)?[0-9a-f]{6})(?![0-9A-Za-z])")   # md に書いたタスク番号（全部か末尾の 6 文字）
 STATUS_WORDS = {G.ACTIVE: "進行中", G.PAUSED: "一時停止", G.COMPLETED: "達成", G.RETIRED: "中止"}
 MOMENTUM_WORDS = {"on_track": "順調", "at_risk": "危うい", "behind": "遅れ"}
 
 
-def _due(text):
+def date_of(text):
     """期限の字（YYYY-MM-DD）を確かめた物か、読めなければ False。"""
     text = (text or "").strip()
     if not DATE.match(text):
@@ -49,7 +47,7 @@ def _due(text):
     return text
 
 
-def _ledger(ports, cwd):
+def inbox_rows(ports, cwd):
     """(打った場所の受信箱, たどった受信箱の並び, 全部の行) か、git でなければ None。"""
     common = ports.git.common_dir(cwd)
     if not common:
@@ -77,7 +75,7 @@ def _goal(goals, key, what="目標"):
     return gid
 
 
-def _origin(ports, cwd):
+def origin_of(ports, cwd):
     sid = chat.session_of(ports.env)
     return {"name": roster.place_name(cwd, sid, ports), "session": sid, "place": cwd}
 
@@ -128,7 +126,7 @@ def _title_text_on_order(a, row):
         row["summary"] = None if gone or not text else text
     if a.on is not None:
         gone, text = _clearable(a.on)
-        due = None if gone else _due(text)
+        due = None if gone else date_of(text)
         if due is False:
             return None, f"止めた: 期限 --on {a.on} を日付に読めない（YYYY-MM-DD。消すなら -）"
         row["due"] = due
@@ -209,7 +207,7 @@ def add(a, ports, cwd):
     if not title:
         print("止めた: 目標の題を --goal に書く")
         return 2
-    got = _ledger(ports, cwd)
+    got = inbox_rows(ports, cwd)
     if got is None:
         return 2
     here, _, rows = got
@@ -226,7 +224,7 @@ def add(a, ports, cwd):
         print("止めた: AI の目標は、何をしたら終わるかを 1 行で書ける物だけ立てる。--done-when <終わりの条件の 1 行> を足して打ち直す。"
               "終わりの無い分類（「〇〇の直し」のような、続けて来るタスクの束）なら、目標でなく領域にする（--area-add <題>。--areas で見る）")
         return 2
-    origin = _origin(ports, cwd)
+    origin = origin_of(ports, cwd)
     gid = G.new_id(goals)
     row = {"id": gid, "kind": G.GOAL, "at": ports.now(), "by": _by(a, origin), "title": title, "source": source,
            "status": G.ACTIVE, **fields, "from": origin}
@@ -241,7 +239,7 @@ def add(a, ports, cwd):
 
 def change(a, ports, cwd):
     """--goal-set <目標>。終了の値を返す。"""
-    got = _ledger(ports, cwd)
+    got = inbox_rows(ports, cwd)
     if got is None:
         return 2
     here, inboxes, rows = got
@@ -271,7 +269,7 @@ def change(a, ports, cwd):
     if a.dry_run:
         print(f"目標 {gid}（{g['title']}）を直す: {shown}（--dry-run なので書いていない）")
         return 0
-    origin = _origin(ports, cwd)
+    origin = origin_of(ports, cwd)
     deliver.log(_home(inboxes, gid) or here, {"id": gid, "kind": G.GOAL, "at": ports.now(), "by": _by(a, origin), **fields, "from": origin})
     print(f"目標 {gid}（{g['title']}）を直した: {shown}")
     return 0
@@ -283,7 +281,7 @@ def note(a, ports, cwd):
     if not text:
         print("止めた: 進みの一言を --text に書く")
         return 2
-    got = _ledger(ports, cwd)
+    got = inbox_rows(ports, cwd)
     if got is None:
         return 2
     here, inboxes, rows = got
@@ -301,7 +299,7 @@ def note(a, ports, cwd):
         print(f"目標 {gid}（{goals[gid]['title']}）に進みを書く: {text}（--dry-run なので書いていない）")
         return 0
     deliver.log(_home(inboxes, gid) or here, {"id": deliver.new_id(ports.now()), "kind": G.UPDATE, "at": ports.now(), "goal": gid,
-                                              "summary": text, "ask": about, "by": _by(a, _origin(ports, cwd))})
+                                              "summary": text, "ask": about, "by": _by(a, origin_of(ports, cwd))})
     print(f"目標 {gid}（{goals[gid]['title']}）に進みを書いた: {text}")
     return 0
 
@@ -311,7 +309,7 @@ def link(a, ports, cwd):
     if (a.under is None) == (not a.single):
         print("止めた: --goal-link は --under <目標>（結ぶ・結び直す）か --single（外す）のどちらか 1 つと一緒に打つ")
         return 2
-    got = _ledger(ports, cwd)
+    got = inbox_rows(ports, cwd)
     if got is None:
         return 2
     here, inboxes, rows = got
@@ -333,7 +331,7 @@ def link(a, ports, cwd):
     if a.dry_run:
         print(f"タスク {ask_id} を{what}（--dry-run なので書いていない）")
         return 0
-    origin = _origin(ports, cwd)
+    origin = origin_of(ports, cwd)
     deliver.log(_home(inboxes, gid or now) or here, G.link_row(deliver.new_id(ports.now()), ports.now(), ask_id, gid, _by(a, origin)))
     print(f"タスク {ask_id} を{what}" + (f"。報告に「目標『{goals[gid]['title']}』の下」と添える" if gid else ""))
     return 0
@@ -348,7 +346,7 @@ def _line(g):
 
 def show(a, ports, cwd):
     """--goals。終了の値を返す。"""
-    got = _ledger(ports, cwd)
+    got = inbox_rows(ports, cwd)
     if got is None:
         return 2
     _, _, rows = got
@@ -381,123 +379,6 @@ def show(a, ports, cwd):
             lines += [f"    終わりの条件: {c['done_when']}"] if c["done_when"] else []
             lines += asks_of(c["id"], 2)
     print("\n".join(lines))
-    return 0
-
-
-# ---- todo.md から移す（--goal-import） ----
-
-H2 = re.compile(r"^##\s+(.+?)\s*$")
-H3 = re.compile(r"^###\s+(.+?)\s*$")
-DUE = re.compile(r"^\s{1,4}-\s+due\s*:\s*(.*?)\s*$")
-STEP = re.compile(r"^\s+-\s+\[([ xX])\]\s+(.*?)\s*$")
-FENCE = re.compile(r"^\s*(```|~~~)")
-DONE_COLUMNS = ("済", "完了", "done", "Done", "DONE")
-
-
-def kanban(text):
-    """Markdown Kanban（VS Code の拡張 holooooo.markdown-kanban）の形の md からカードの並び。## が列、### がカード、カードの下の
-    「- due:」と「- [ ]」「- [x]」の行、``` で囲んだメモを読む（tags・priority などほかの行は読まない）。完了の列（DONE_COLUMNS）の
-    カードは done。[{"title", "column", "done", "due", "steps": [[完了か, 字]], "note"}]。"""
-    cards, column, card, fence = [], None, None, False
-    for line in (text or "").splitlines():
-        if FENCE.match(line):
-            fence = not fence
-            continue
-        if fence:
-            if card is not None:
-                card["note"].append(line.strip())
-            continue
-        m = H2.match(line)
-        if m:
-            column, card = m.group(1), None
-            continue
-        m = H3.match(line)
-        if m:
-            card = {"title": m.group(1), "column": column, "done": (column or "").strip() in DONE_COLUMNS, "due": None, "steps": [], "note": []}
-            cards.append(card)
-            continue
-        if card is None:
-            continue
-        m = STEP.match(line)
-        if m:
-            card["steps"].append([m.group(1) != " ", m.group(2)])
-            continue
-        m = DUE.match(line)
-        if m:
-            card["due"] = _due(m.group(1)) or None
-    for c in cards:
-        c["note"] = "\n".join(c["note"]).strip() or None
-    return cards
-
-
-def refs(text, tasks):
-    """字に書いたタスク番号（全部か末尾の 6 文字）のうち、ログのタスクにちょうど 1 つ当たる物の番号の並び（書いた順）。"""
-    tails = {}
-    for i in tasks:
-        tails.setdefault(i.rsplit("-", 1)[-1], []).append(i)
-    out = []
-    for m in REF.finditer(text or ""):
-        key = m.group(1)
-        hit = [key] if key in tasks else tails.get(key, []) if len(key) == 6 else []
-        if len(hit) == 1 and hit[0] not in out:
-            out.append(hit[0])
-    return out
-
-
-def plan_import(cards, goals, tasks, now, row_id, origin):
-    """移す行の並びと、移さないカードの題の並び。カード 1 枚を持ち主の目標（source owner・by owner）1 件にし、チェックリストとメモを
-    summary に写す（チェックリストの行は目標にしない）。カードの題・チェックリスト・メモに書いたタスク番号のタスクを goal_link で結ぶ。
-    同じ題の持ち主の目標がログに在るカードは移さない。row_id は goal_link の行のタスク番号を作る関数。"""
-    have = {g["title"] for g in goals.values() if g["source"] == G.OWNER}
-    made, rows, skipped = set(goals), [], []
-    for c in cards:
-        if c["title"] in have:
-            skipped.append(c["title"])
-            continue
-        have.add(c["title"])
-        gid = G.new_id(made)
-        made.add(gid)
-        checks = [f"- [{'x' if done else ' '}] {step}" for done, step in c["steps"]]
-        summary = "\n".join(checks + ([c["note"]] if c["note"] else [])) or None
-        rows.append({"id": gid, "kind": G.GOAL, "at": now, "by": G.OWNER, "title": c["title"], "summary": summary, "parent": None,
-                     "source": G.OWNER, "status": G.COMPLETED if c["done"] else G.ACTIVE, "due": c["due"], "from": origin})
-        text = "\n".join([c["title"], *(s[1] for s in c["steps"]), c["note"] or ""])
-        rows += [G.link_row(row_id(), now, ask_id, gid, G.OWNER) for ask_id in refs(text, tasks)]
-    return rows, skipped
-
-
-def migrate(a, ports, cwd):
-    """--goal-import <md>。終了の値を返す。"""
-    path = os.path.abspath(os.path.expanduser(a.goal_import))
-    try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    except (OSError, UnicodeDecodeError) as e:
-        print(f"止めた: {path} を読めない（{e}）")
-        return 2
-    got = _ledger(ports, cwd)
-    if got is None:
-        return 2
-    here, _, rows = got
-    cards = kanban(text)
-    if not cards:
-        print(f"止めた: {path} にカード（### の見出し）が無い")
-        return 2
-    plan, skipped = plan_import(cards, G.project(rows), ledger.build(rows)["tasks"], ports.now(), lambda: deliver.new_id(ports.now()),
-                                _origin(ports, cwd))
-    made = [r for r in plan if r["kind"] == G.GOAL]
-    for r in made:
-        tied = sum(1 for x in plan if x["kind"] == G.LINK and x["goal"] == r["id"])
-        print(f"{'移す' if not a.dry_run else '移す見込み'}: {r['title']}（結ぶタスク {tied} 件"
-              + (f"・期限 {r['due']}" if r["due"] else "") + ("・完了" if r["status"] == G.COMPLETED else "") + "）")
-    for t in skipped:
-        print(f"移さない: {t}（同じ題の持ち主の目標がもうログに在る）")
-    if a.dry_run:
-        print(f"全 {len(made)} 件（--dry-run なので書いていない）")
-        return 0
-    for r in plan:
-        deliver.log(here, r)
-    print(f"移した: 持ち主の目標 {len(made)} 件（結びを含めて {len(plan)} 行）を {here} のログへ。この md はもう読まない")
     return 0
 
 
