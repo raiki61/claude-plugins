@@ -12,6 +12,7 @@ import api_core
 import areas
 import boardview
 import goals
+import goals_import
 from nodes import deliver
 
 
@@ -134,5 +135,5 @@ def goal(a, ports, which):
         return 2
     cwd = os.getcwd()
     return {"--goal": goals.add, "--goal-set": goals.change, "--goal-update": goals.note, "--goal-link": goals.link,
-            "--goals": goals.show, "--goal-import": goals.migrate, "--area-add": areas.add, "--area-set": areas.change,
+            "--goals": goals.show, "--goal-import": goals_import.migrate, "--area-add": areas.add, "--area-set": areas.change,
             "--area-link": areas.link, "--areas": areas.show, "--goal-move": areas.move}[which](a, ports, cwd)

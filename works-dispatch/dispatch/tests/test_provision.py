@@ -14,6 +14,7 @@ import unittest
 
 from . import DISPATCH  # noqa: F401
 from . import schemacheck
+import gitattrs
 import gitx
 import herdr as real_herdr
 from config import Repo
@@ -403,16 +404,16 @@ class ConfigLock(unittest.TestCase):
 
     def test_a_locked_config_is_written_again(self):
         run, calls = self.runner(3)
-        real = gitx.CONFIG_PAUSE
-        gitx.CONFIG_PAUSE = 0
-        self.addCleanup(setattr, gitx, "CONFIG_PAUSE", real)
+        real = gitattrs.CONFIG_PAUSE
+        gitattrs.CONFIG_PAUSE = 0
+        self.addCleanup(setattr, gitattrs, "CONFIG_PAUSE", real)
         gitx.set_worktree_attr("/w", "session", "s", runner=run)
         self.assertEqual(len(calls), 4)
 
     def test_other_errors_and_a_lock_that_stays_are_errors(self):
-        real = gitx.CONFIG_PAUSE
-        gitx.CONFIG_PAUSE = 0
-        self.addCleanup(setattr, gitx, "CONFIG_PAUSE", real)
+        real = gitattrs.CONFIG_PAUSE
+        gitattrs.CONFIG_PAUSE = 0
+        self.addCleanup(setattr, gitattrs, "CONFIG_PAUSE", real)
         run, calls = self.runner(1, err="error: invalid key")
         with self.assertRaises(gitx.GitError):
             gitx.set_worktree_attr("/w", "session", "s", runner=run)

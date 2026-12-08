@@ -21,6 +21,7 @@ import traceback
 from unittest import mock
 
 import cmdrun
+import gitattrs
 import gitx
 import placeattrs
 import roleopen
@@ -371,7 +372,7 @@ class FakeGit:
     def drop_copied_attrs(self, cwd):
         place = self._attr_place(cwd)
         got = self.attrs.get(place) or {}
-        if not gitx._copy_of(got, self.ids[place] if got else None):
+        if not gitattrs.copy_of(got, self.ids[place] if got else None):
             return False
         self.attrs.pop(place, None)
         return True
@@ -594,7 +595,7 @@ class _NoGit:
 
     def run(self, argv, *args, **kwargs):
         if argv and os.path.basename(str(argv[0])) == "git":
-            caller = next((f for f in reversed(traceback.extract_stack()[:-1]) if not f.filename.endswith(("gitx.py", "cmdrun.py", "fakegit.py"))), None)
+            caller = next((f for f in reversed(traceback.extract_stack()[:-1]) if not f.filename.endswith(("gitx.py", "gitcore.py", "gitattrs.py", "gitland.py", "cmdrun.py", "fakegit.py"))), None)
             where = f"（{os.path.basename(caller.filename)}:{caller.lineno} {caller.name}）" if caller else ""
             raise AssertionError(f"偽物の git の世界で本物の git を起動した{where}: {' '.join(map(str, argv[:6]))}")
         return self._real.run(argv, *args, **kwargs)

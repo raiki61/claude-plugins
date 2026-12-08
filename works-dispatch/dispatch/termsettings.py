@@ -1,0 +1,116 @@
+"""herdr の設定とアカウントの settings.json を読み、使えない版のこのプラグインを指す所や、作業場の行の $kind の抜けを注記にする。
+設定の文字列の読み・注記の組み立てだけを持ち、口の束（Ports）の組み立て（wiring.py）と始める前の確かめは持たない。
+herdr の設定の置き場を知ってよい（チェック D9〔tests/fences.py〕の外す所）。
+"""
+
+import json
+import os
+import pathlib
+import re
+import tomllib
+
+import limits_entry
+import limits_tabbar
+
+
+# タブバーの行とサイドバーのフックが指す、このプラグインのスクリプト。プラグインを更新すると、入った場所（版ごとのフォルダ）が変わる
+PLUGIN_SCRIPT = re.compile(r"""[^\s"'=]+[/\\]dispatch[/\\](?:limits|activity)\.py""")
+ENTRY_SCRIPT = re.compile(r"""[^\s"'=]+[/\\](?:limits-entry\.py|run-python\.sh)""")   # limits_dir に写した版に依らない入口
+
+
+def gone_plugin_paths(texts, installed=None):
+    """設定の文字列のなかの、このプラグインのスクリプトを指すパスのうち、使えないもの（重なりは 1 つ）の (パス, 訳) の並び。
+    使えないのは、もう無い・版のフォルダに .orphaned_at が付いた（前の版。Claude Code が 14 日で消す）・installed（今入っている
+    場所の並び）を渡したとき、版の置き場（plugins/cache/ の下）に在ってそのどれでもない、の 3 つ。"""
+    found, seen = [], set()
+    roots = {os.path.normcase(os.path.realpath(x)) for x in installed or ()}
+    for text in texts:
+        for m in PLUGIN_SCRIPT.findall(text):
+            path = os.path.expanduser(m)
+            if path in seen:
+                continue
+            seen.add(path)
+            version = pathlib.Path(path).parent.parent
+            if not os.path.isfile(path):
+                found.append((path, "もう無い"))
+            elif (version / limits_entry.ORPHANED).exists():
+                found.append((path, f"前の版（{limits_entry.ORPHANED} が付き、Claude Code が消す）"))
+            elif roots and version.parent.parent.parent.name == "cache" and os.path.normcase(os.path.realpath(version)) not in roots:
+                found.append((path, "今入っていない版"))
+    return found
+
+
+def herdr_config_path(env):
+    home = env.get("HOME") or os.path.expanduser("~")
+    return pathlib.Path(env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")) / "herdr" / "config.toml"
+
+
+def plugin_notes(herdr_toml, config_dirs, limits_dir=None):
+    """herdr の設定とアカウントの settings.json が、使えない版のこのプラグインを指していれば、その注記の並び。入れた物の控えが
+    消えた置き場を指していれば、それも足す。設定が指す写した入口（limits-entry.py・run-python.sh）が無ければ、それも足す。limits_dir に写した
+    タブバーの入口（limits.py herdr-config）が今の版とずれていれば写し直し、写し直せなかった物を足す。--check と --tree が出す。"""
+    files = [herdr_toml] + [pathlib.Path(d) / "settings.json" for d in config_dirs]
+    installed = [x for d in config_dirs for x in limits_entry.install_paths(os.path.expanduser(d))]
+    texts = [s for f in files for s in setting_strings(f)]
+    notes = [f"herdr の設定かフックが、使えない版のスクリプトを指している: {path}（{why}。プラグインの更新で場所が変わった。"
+             "skills/dispatch/references/setup.md の「任意: herdr の見た目を整える」で行を出し直す）"
+             for path, why in gone_plugin_paths(texts, installed)]
+    lost = sorted({os.path.expanduser(m) for t in texts for m in ENTRY_SCRIPT.findall(t)} - {""})
+    notes += [f"herdr の設定が指すタブバーの入口 {p} が無い（消された。limits.py herdr-config を打ち直すと写し直す）"
+              for p in lost if not os.path.isfile(p)]
+    for d in config_dirs:
+        gone = limits_entry.gone_installs(os.path.expanduser(d))
+        if gone:
+            notes.append(f"{d} の入れたプラグインの控え（plugins/installed_plugins.json）が、消えた置き場を指している: "
+                         + "、".join(f"{n}（{s}）" for n, s, _ in gone)
+                         + "（どの項目が効くかが分からない。要らなければ CLAUDE_CONFIG_DIR を合わせて claude plugin uninstall <名前> --scope <範囲> を、"
+                           "project の範囲はそのフォルダで打つ。tiers --config-dir でも見られる）")
+    drift = limits_tabbar.sync_entry(limits_dir) if limits_dir else []   # 違えば写し直す。写し直せなかった物だけ言う
+    if drift:
+        notes.append(f"{limits_dir} に写したタブバーの入口（{'・'.join(drift)}）が今の版と違い、写し直せなかった（limits.py herdr-config を打ち直す）")
+    return notes
+
+
+def _leaves(value):
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return [s for v in value for s in _leaves(v)]
+    return [value] if isinstance(value, str) else []
+
+
+def setting_strings(path):
+    """設定のファイル（.json か .toml）の中の文字列を、書くときのエスケープ（\\ など）を解いて返す。
+    その形で読めなければ中身をそのまま 1 つ、ファイルが無ければ空。"""
+    try:
+        text = pathlib.Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return []
+    try:
+        return _leaves(json.loads(text) if str(path).endswith(".json") else tomllib.loads(text))
+    except ValueError:
+        return [text]
+
+
+# herdr の設定に足す作業場の行（$kind に部署の席の見え方を出す。herdr の既定の行〔state_icon・workspace と branch・git_status〕に足した形）
+SPACES_ROWS = ('[ui.sidebar.spaces]\n'
+               'rows = [\n'
+               '  ["state_icon", "workspace", { token = "$kind" }],\n'
+               '  ["branch", "git_status"],\n'
+               ']')
+
+
+def spaces_show_kind(path):
+    """herdr の設定（config.toml）の作業場の行（[ui.sidebar.spaces] の rows）に $kind が在るか。字のまま（"$kind"）でも
+    表（{ token = "$kind" }）でもよい。ファイルが無い・読めないときも無いとする。"""
+    try:
+        rows = tomllib.loads(pathlib.Path(path).read_text(encoding="utf-8"))["ui"]["sidebar"]["spaces"]["rows"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    cells = [c for row in rows if isinstance(row, list) for c in row] if isinstance(rows, list) else []
+    return any((c.get("token") if isinstance(c, dict) else c) == "$kind" for c in cells)
+
+
+def setting_notes(env, config_dirs, limits_dir=None):
+    """端末の口の設定とアカウントの settings.json の注記（plugin_notes）。端末の口の設定の場所は env から決める。--tree が出す。"""
+    return plugin_notes(herdr_config_path(env), config_dirs, limits_dir)

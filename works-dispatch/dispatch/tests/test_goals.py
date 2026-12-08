@@ -18,6 +18,7 @@ from .worlds import FlowWorld
 import dispatch
 import deptstart
 import goals
+import goals_import
 import orders
 import wakequeue
 from nodes import deliver, provision
@@ -269,18 +270,18 @@ class AreaProject(unittest.TestCase):
 
 class Import(unittest.TestCase):
     def test_kanban_reads_cards_due_steps_and_memo(self):
-        cards = goals.kanban(KANBAN)
+        cards = goals_import.kanban(KANBAN)
         self.assertEqual([c["title"] for c in cards], ["書類を出す", "人と話す", "終わった札"])   # コードブロックの中の見出しはカードにしない
         first = cards[0]
         self.assertEqual(first["due"], "2026-12-05")
         self.assertEqual(first["steps"], [[True, "用紙を取る"], [False, "書いて出す（調べ aaaaaa）"]])
         self.assertIn("見出しに見えるメモ", first["note"])
         self.assertEqual([c["done"] for c in cards], [False, False, True])   # 完了の列のカード
-        self.assertIsNone(goals.kanban("## a\n### b\n  - due: 来週\n")[0]["due"])
+        self.assertIsNone(goals_import.kanban("## a\n### b\n  - due: 来週\n")[0]["due"])
 
     def test_refs_ignore_unknown_and_ambiguous_numbers(self):
         tasks = {"20261201-000005-abcdef": {}, "20261202-000006-abcdef": {}, A: {}}
-        self.assertEqual(goals.refs(f"abcdef と 123456 と {A}", tasks), [A])
+        self.assertEqual(goals_import.refs(f"abcdef と 123456 と {A}", tasks), [A])
 
 
 class Commands(unittest.TestCase):
