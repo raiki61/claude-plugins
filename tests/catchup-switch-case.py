@@ -219,11 +219,8 @@ def _worktree(tmp):
                     "still": current(repo) == "main"}, out + "\n" + out2)
 
 
-@case("branch-name")
-def _branch_name(tmp):
-    """ブランチ名で呼ばれたときの switch_to_branch: 手元のブランチへ移る／origin にだけ有るブランチは origin/<名前> を追跡する
-    ブランチを作って移る／既に居ればその旨／追跡 file に未コミットがあれば移らず理由と今の位置。移ったブランチで
-    ahead_of_default が既定ブランチより先の commit の変更（木と枠）を出し、main では何も出さない。"""
+def _origin_only_branch(tmp):
+    """origin にだけ有るブランチ only-origin（main より 1 commit 先）を持つ repo を作り、(repo, その先端) を返す。"""
     repo = make_repo(tmp)
     make_origin(tmp, repo)
     git(repo, "config", "branch.autoSetupMerge", "false")
@@ -241,7 +238,16 @@ def _branch_name(tmp):
     git(repo, "push", "-q", "origin", f"{new}:refs/heads/only-origin")
     git(repo, "switch", "-q", "main")
     git(repo, "branch", "-q", "-D", "tmp-work")
-    exists = catchup.localgit.branch_exists("only-origin", cwd=repo)
+    return repo, new
+
+
+@case("branch-name")
+def _branch_name(tmp):
+    """ブランチ名で呼ばれたときの switch_to_branch: 手元のブランチへ移る／origin にだけ有るブランチは origin/<名前> を追跡する
+    ブランチを作って移る／既に居ればその旨／追跡 file に未コミットがあれば移らず理由と今の位置。移ったブランチで
+    ahead_of_default が既定ブランチより先の commit の変更（木と枠）を出し、main では何も出さない。"""
+    repo, new = _origin_only_branch(tmp)
+    exists =catchup.localgit.branch_exists("only-origin", cwd=repo)
     local_exists = catchup.localgit.branch_exists(HEAD_REF, cwd=repo)
     none_exists = catchup.localgit.branch_exists("nope", cwd=repo)
     git(repo, "remote", "set-head", "origin", "main")   # origin/HEAD が有っても HEAD・HEAD~1 はブランチではない

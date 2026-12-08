@@ -4343,32 +4343,32 @@ expect_output 0 "THREADS_LEFT_OK" \
     "catchup: 削除された行への指摘（diffSide が LEFT）は head の同じ番号の行を出さず、端末は削除された側と言い、HTML の抜粋は削除された行の前後" \
     "$PY_BIN" "$CU_CASE" threads-left
 
-expect_output 0 "PASS2_THREADS_OK" \
+expect_output 0 "THREAD_SPEAKER_AND_MENTIONS_OK" \
     "catchup: @Me は me への呼びかけ・他の人同士のスレッドを私が最後に発言したと言わない・空行で終わる引用だけの発言も全文を出す・自分の PR の未返信の指摘を 1 行目の理由に数える・削除された行の場所に base の版と添える・渡した PR で担当の仲間が返したスレッドを私のターンにしない" \
-    "$PY_BIN" "$CU_CASE" pass2-threads
+    "$PY_BIN" "$CU_CASE" thread-speaker-and-mentions
 
-expect_output 0 "PASS3_FIXES_OK" \
+expect_output 0 "ASK_CONDITIONS_AND_SIDE_THREADS_OK" \
     "catchup: 私の後の発言より前の指摘を依頼にしない・担当に渡した自分の PR の新しい指摘を私のターンにしない・解決済みのスレッドの @me を依頼にしない・CI の材料も見ていない残りを断る・削除された側の行への指摘で file まるごとを枠にしない・HTML も持ち主の側の人が最後に返したと言う・commit の無いリポジトリでも HTML に差分を出す" \
-    "$PY_BIN" "$CU_CASE" pass3-fixes
+    "$PY_BIN" "$CU_CASE" ask-conditions-and-side-threads
 
-expect_output 0 "PASS4_FIXES_OK" \
+expect_output 0 "HANDED_PR_REASONS_AND_THREAD_ORDER_OK" \
     "catchup: 担当に渡した自分の PR で、レビュアーの新しい指摘・担当が返したスレッド・名指しの無いコメントを 1 行目の私の番の理由と依頼にしない・削除された側の行への指摘でも私の発言以降に変わったかを出す・私が返すターンのスレッドを一覧の先に出す・依頼は私が入っているスレッドの返事を先に取る・HTML の差分も複写先を元との差にしない" \
-    "$PY_BIN" "$CU_CASE" pass4-fixes
-expect_output 0 "PASS5_FIXES_OK" \
+    "$PY_BIN" "$CU_CASE" handed-pr-reasons-and-thread-order
+expect_output 0 "ASSIGNEE_THREAD_AND_PUSH_ATTRIBUTION_OK" \
     "catchup: 担当に渡した自分の PR で担当が立てたスレッドを私のターンにする・名指しの無い発言を見ていないのに「私の件への発言も無い」と言わない・日付のブランチ名の年を番号にしない・他の人が rebase した私の commit を私の push に数えない" \
-    "$PY_BIN" "$CU_CASE" pass5-fixes
-expect_output 0 "PASS6_FIXES_OK" \
+    "$PY_BIN" "$CU_CASE" assignee-thread-and-push-attribution
+expect_output 0 "ISSUE_ASKS_AND_ASSIGNEE_THREAD_TURNS_OK" \
     "catchup: ほかの人だけが assignee の自分の issue で名指しの無い発言を私への依頼に読まない・他の人の commit を私が rebase して push したら私の push に数える・持ち主でない共同の担当に作者のスレッドのターンを立てない・担当が立てて重ねて聞いたスレッドを私のターンにする" \
-    "$PY_BIN" "$CU_CASE" pass6-fixes
-expect_output 0 "HANDED_THREAD_TURNS_OK" \
+    "$PY_BIN" "$CU_CASE" issue-asks-and-assignee-thread-turns
+expect_output 0 "THREAD_TURNS_MATCH_WHOSE_TURN_OK" \
     "catchup: スレッドのターンを /whose-turn と同じ式で決める——担当に渡した PR で担当のメモや私も書いたスレッドにレビュアーが返したら担当のターン、ほかの人の PR で作者でないレビュアーが重ねたら作者のターン" \
-    "$PY_BIN" "$CU_CASE" handed-thread-turns
-expect_output 0 "PASS7_FIXES_OK" \
+    "$PY_BIN" "$CU_CASE" thread-turns-match-whose-turn
+expect_output 0 "BOT_ASSIGNEE_ISSUE_AND_HEAD_LINES_OK" \
     "catchup: Bot だけが assignee の自分の issue で名指しの無い発言を依頼に読む・私が rebase して push した結び付き無しの commit を挙げない・変わった file を path 順に並べる・head の file の行を改行でだけ分ける" \
-    "$PY_BIN" "$CU_CASE" pass7-fixes
-expect_output 0 "FRESH_REVIEW_FIXES_OK" \
+    "$PY_BIN" "$CU_CASE" bot-assignee-issue-and-head-lines
+expect_output 0 "OWED_THREAD_STAYS_IN_ASK_OK" \
     "catchup: 私が返すターンのスレッドは、ほかの所で後から私が発言しても依頼から落とさない" \
-    "$PY_BIN" "$CU_CASE" fresh-review-fixes
+    "$PY_BIN" "$CU_CASE" owed-thread-stays-in-ask
 
 expect_output 0 "BRANCH_WIRING_OK" \
     "catchup: ブランチ名で呼んだ回の配線——origin にだけ在る PR の無いブランチは origin/<名前> の tip を commit として出し、引けなければ理由で止まる。移れた先に PR が無ければ移った行を出し「移らない」と言わない（HTML の手元のセクションにも残す）" \

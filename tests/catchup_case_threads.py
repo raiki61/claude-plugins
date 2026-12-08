@@ -174,9 +174,10 @@ def _threads_quote_only():
     return verdict("THREADS_QUOTE", want, out + str([t["quote"] for t in page]))
 
 
-@case("pass2-threads")
-def _pass2_threads():
-    """2 巡目のレビューの指摘。@Me は me への呼びかけ（login は大文字小文字を区別しない。/whose-turn と同じ）。人の PR の
+@case("thread-speaker-and-mentions")
+def _thread_speaker_and_mentions():
+    """スレッドの最後の発言者と呼びかけの読み。
+    @Me は me への呼びかけ（login は大文字小文字を区別しない。/whose-turn と同じ）。人の PR の
     他の人同士のスレッドを「私が最後に発言している」と言わない。空行で終わる引用だけの発言も全文を出す。自分の PR で私がまだ入っていない指摘も 1 行目の理由に数える。削除された行への指摘は、場所の
     行番号が base の版だと添える。"""
     called = pr(comments=conn([comment(T1, "other", "@Me ここを見てください")]))
@@ -205,12 +206,13 @@ def _pass2_threads():
         "own_new_thread_counted": "未解決スレッド 1 件" in " ".join(catchup.catchup_judge.my_turn(own, ME, False)),
         "left_where": catchup.catchup_events.thread_where(left) == "app/m.py:10（削除された側。base の版の行）",
     }
-    return verdict("PASS2_THREADS", want, str(want))
+    return verdict("THREAD_SPEAKER_AND_MENTIONS", want, str(want))
 
 
-@case("pass3-fixes")
-def _pass3_fixes():
-    """3 巡目のレビューの指摘。私の後の発言より前の新しい指摘を「その後に私は発言していない」依頼にしない（名指しの無い
+@case("ask-conditions-and-side-threads")
+def _ask_conditions_and_side_threads():
+    """依頼に拾う発言の条件と、渡した PR・削除された側のスレッドの扱い。
+    私の後の発言より前の新しい指摘を「その後に私は発言していない」依頼にしない（名指しの無い
     スレッドは名指しが無いと断る）。担当に渡した自分の PR の新しい指摘は担当のターン。解決済みのスレッドの @me は依頼に
     しない。CI の材料のセクションも見ていない残りを断る。削除された側の行への指摘で file まるごとを枠にしない。HTML の
     スレッドも持ち主の側の人が最後に返したと言う。commit の無いリポジトリでも HTML に未コミットの差分を出す。"""
@@ -257,20 +259,45 @@ def _pass3_fixes():
         "page_side_last": page[0].get("side_last") == "bob" and page[0]["my_turn"] is False,
         "empty_repo_page_diff": len(views) == 1,
     }
-    return verdict("PASS3_FIXES", want, str(want) + "\n" + left_out)
+    return verdict("ASK_CONDITIONS_AND_SIDE_THREADS", want, str(want) + "\n" + left_out)
 
 
-@case("pass4-fixes")
-def _pass4_fixes():
-    """4 巡目のレビューの指摘。担当に渡した自分の PR で、レビュアーの新しい指摘や担当が返したスレッドを、1 行目の
-    「私の件に相手の発言があり」の理由と依頼にしない（スレッドの一覧は私のターンでないと言うのに 1 行目が私の番だった）。
-    自分で持つ PR の名指しの無いコメントは、これまでどおり依頼に拾う。削除された側の行への指摘でも私の発言以降に
-    変わったかを出す。私が返すターンのスレッドを一覧の先に出す。依頼は私が入っているスレッドの返事を先に取る。HTML の
-    差分も複写先を元との差にしない。"""
+def _reasons(node):
+    ev, _, _ = catchup.catchup_events.collect_events(node, ME, "")
+    return catchup.catchup_judge.turn_reasons(node, ME, ev, False)
+
+
+def _copy_diff():
+    """diff.renames=copies の一時リポジトリで、複写した b.py の差分（plain_diff の出力）を返す。"""
     import os
     import shutil
     import subprocess
     import tempfile
+    with tempfile.TemporaryDirectory() as top:
+        git = lambda *a: subprocess.run(["git", "-C", top, "-c", "user.name=t", "-c", "user.email=t@t", *a],  # noqa: E731
+                                        check=True, capture_output=True)
+        git("init", "-q")
+        git("config", "diff.renames", "copies")
+        with open(os.path.join(top, "a.py"), "w") as f:
+            f.write("".join(f"x{i}\n" for i in range(30)))
+        git("add", ".")
+        git("commit", "-qm", "1")
+        shutil.copy(os.path.join(top, "a.py"), os.path.join(top, "b.py"))
+        with open(os.path.join(top, "a.py"), "a") as f:
+            f.write("y\n")
+        git("add", ".")
+        git("commit", "-qm", "2")
+        return catchup.catchup_fetch.plain_diff("HEAD~1..HEAD", cwd=top) or ""
+
+
+@case("handed-pr-reasons-and-thread-order")
+def _handed_pr_reasons_and_thread_order():
+    """渡した PR の 1 行目の理由と、スレッド一覧の順・差分の出し方。
+    担当に渡した自分の PR で、レビュアーの新しい指摘や
+    担当が返したスレッドを、1 行目の「私の件に相手の発言があり」の理由と依頼にしない（スレッドの一覧は私のターンでないと言うのに 1 行目が私の番だった）。
+    自分で持つ PR の名指しの無いコメントは、これまでどおり依頼に拾う。削除された側の行への指摘でも私の発言以降に
+    変わったかを出す。私が返すターンのスレッドを一覧の先に出す。依頼は私が入っているスレッドの返事を先に取る。HTML の
+    差分も複写先を元との差にしない。"""
     handed = pr(author=user(ME), assignees=conn([user("bob")]),
                 reviewThreads=conn([thread("app/h.py", False, comment(T1, "rev", "ここは？"))]))
     side = pr(author=user(ME), assignees=conn([user("bob")]),
@@ -279,11 +306,7 @@ def _pass4_fixes():
     handed_comment = pr(author=user(ME), assignees=conn([user("bob")]), comments=conn([comment(T1, "rev", "rebase して")]))
     kept = pr(author=user(ME), comments=conn([comment(T1, "rev", "rebase して")]))
 
-    def reasons(node):
-        ev, _, _ = catchup.catchup_events.collect_events(node, ME, "")
-        return catchup.catchup_judge.turn_reasons(node, ME, ev, False)
-
-    kept_reasons, kept_ask, _, _ = reasons(kept)
+    kept_reasons, kept_ask, _, _ = _reasons(kept)
     # 削除された側の行への指摘でも、私の発言以降に file が変わったかは出す（枠は出さない）
     left = thread("app/m.py", False, comment(T1, "rev", "なぜ消した？"), comment(T2, ME, "不要なので"),
                   comment(T3, "rev", "でも使っている"))
@@ -304,25 +327,11 @@ def _pass4_fixes():
     ev2, _, _ = catchup.catchup_events.collect_events(two, ME, "")
     ask2 = catchup.catchup_judge.find_ask(ev2, two, ME, None, True)
     # HTML の差分も、diff.renames=copies の複写先を元との差にしない（端末の枠と同じく新規の中身を出す）
-    with tempfile.TemporaryDirectory() as top:
-        git = lambda *a: subprocess.run(["git", "-C", top, "-c", "user.name=t", "-c", "user.email=t@t", *a],  # noqa: E731
-                                        check=True, capture_output=True)
-        git("init", "-q")
-        git("config", "diff.renames", "copies")
-        with open(os.path.join(top, "a.py"), "w") as f:
-            f.write("".join(f"x{i}\n" for i in range(30)))
-        git("add", ".")
-        git("commit", "-qm", "1")
-        shutil.copy(os.path.join(top, "a.py"), os.path.join(top, "b.py"))
-        with open(os.path.join(top, "a.py"), "a") as f:
-            f.write("y\n")
-        git("add", ".")
-        git("commit", "-qm", "2")
-        copy_diff = catchup.catchup_fetch.plain_diff("HEAD~1..HEAD", cwd=top) or ""
+    copy_diff = _copy_diff()
     want = {
-        "handed_thread_no_reason": reasons(handed)[:2] == ([], None),
-        "side_reply_no_reason": reasons(side)[:2] == ([], None),
-        "handed_comment_no_reason": reasons(handed_comment)[:2] == ([], None),
+        "handed_thread_no_reason": _reasons(handed)[:2] == ([], None),
+        "side_reply_no_reason": _reasons(side)[:2] == ([], None),
+        "handed_comment_no_reason": _reasons(handed_comment)[:2] == ([], None),
         "own_comment_kept": bool(kept_ask) and kept_ask["text"] == "rebase して"
         and any(r.startswith("私の件に相手の発言があり") for r in kept_reasons),
         "left_since_status": "以降、この file は 1 か所変わっている" in left_out and "飛び先" not in left_out,
@@ -330,12 +339,13 @@ def _pass4_fixes():
         "ask_prefers_my_thread": bool(ask2) and ask2["text"] == "直しました" and not ask2.get("unaddressed"),
         "html_copy_is_new": "copy to b.py" not in copy_diff and "+x29" in copy_diff.split("b/b.py", 1)[-1],
     }
-    return verdict("PASS4_FIXES", want, str(want))
+    return verdict("HANDED_PR_REASONS_AND_THREAD_ORDER", want, str(want))
 
 
-@case("pass5-fixes")
-def _pass5_fixes():
-    """5 巡目のレビューの指摘。担当に渡した自分の PR で、担当が立てたスレッドは私（側の残り）のターン（/whose-turn と
+@case("assignee-thread-and-push-attribution")
+def _assignee_thread_and_push_attribution():
+    """担当が立てたスレッドのターンと、ブランチ番号・push の読み。
+    担当に渡した自分の PR で、担当が立てたスレッドは私（側の残り）のターン（/whose-turn と
     同じ）。名指しの無い発言を見ていないのに「私の件への発言も無い」と言わない。日付のブランチ名の年を番号にしない。
     他の人が rebase した私の commit を私の push に数えない。"""
     asked = pr(author=user(ME), assignees=conn([user("bob")]),
@@ -362,12 +372,13 @@ def _pass5_fixes():
         "rebase_not_my_push": catchup.catchup_events.find_anchor(ev2, None, ME)[0]["kind"] != "push",
         "ui_commit_mine": catchup.catchup_events.find_anchor(ev3, None, ME)[0]["kind"] == "push",
     }
-    return verdict("PASS5_FIXES", want, str(want))
+    return verdict("ASSIGNEE_THREAD_AND_PUSH_ATTRIBUTION", want, str(want))
 
 
-@case("pass6-fixes")
-def _pass6_fixes():
-    """6 巡目のレビューの指摘。ほかの人だけが assignee の自分の issue は、名指しの無い発言を私への依頼に読まない
+@case("issue-asks-and-assignee-thread-turns")
+def _issue_asks_and_assignee_thread_turns():
+    """issue の依頼の読みと、担当ごとのスレッドのターン。
+    ほかの人だけが assignee の自分の issue は、名指しの無い発言を私への依頼に読まない
     （assignee の無い自分の issue は読む）。他の人の commit を私が rebase して push したら私の push。スレッドの
     ターンを /whose-turn の thread_turns に合わせる（持ち主でない共同の担当・側の人が立てて重ねて聞いたスレッド）。"""
     def turns(node):
@@ -395,12 +406,12 @@ def _pass6_fixes():
                                      reviewThreads=conn([thread("c.py", False, comment(T1, "bob", "@me 要る？"),
                                                                 comment(T3, "bob", "@me どう？"))]))) == [True],
     }
-    return verdict("PASS6_FIXES", want, str(want))
+    return verdict("ISSUE_ASKS_AND_ASSIGNEE_THREAD_TURNS", want, str(want))
 
 
-@case("handed-thread-turns")
-def _handed_thread_turns():
-    """スレッドのターンを /whose-turn と揃える（タスク e07d56。持ち主 2026-10-31）。担当に渡した自分の PR で、担当のメモに
+@case("thread-turns-match-whose-turn")
+def _thread_turns_match_whose_turn():
+    """スレッドのターンを /whose-turn と揃える（持ち主 2026-10-31）。担当に渡した自分の PR で、担当のメモに
     レビュアーが返したら担当のターン（受けた担当の私から見れば私のターン）。担当に渡した自分の PR で、私も書いたスレッドに
     レビュアーが返したら担当のターン。ほかの人の PR で、私の返事の後に作者でないレビュアーが返したら作者のターン。"""
     def turns(node):
@@ -431,12 +442,13 @@ def _handed_thread_turns():
         "ghost_author_no_owes": [th["owes"] for th in catchup.catchup_judge.unresolved_threads(ghost, ME)] == [[]]
         and isinstance(catchup.catchup_threads.render_threads(ghost, ME, lambda p: None), str),
     }
-    return verdict("HANDED_THREAD_TURNS", want, str(want))
+    return verdict("THREAD_TURNS_MATCH_WHOSE_TURN", want, str(want))
 
 
-@case("pass7-fixes")
-def _pass7_fixes():
-    """7 巡目のレビューの指摘。Bot だけが assignee の自分の issue は私が持つ（名指しの無い発言を依頼に読む）。
+@case("bot-assignee-issue-and-head-lines")
+def _bot_assignee_issue_and_head_lines():
+    """Bot の担当・commit・file の読み。
+    Bot だけが assignee の自分の issue は私が持つ（名指しの無い発言を依頼に読む）。
     login に結び付かない作者の commit を私が rebase して push したら、「私の commit かもしれない」に挙げない。変わった file は path 順。
     PR の head の file の行は改行でだけ分ける。"""
     def ask_of(node):
@@ -462,12 +474,12 @@ def _pass7_fixes():
         "status_by_path": catchup.catchup_since.latest_status([("A", "z.py"), ("D", "b.py"), ("M", "a.py")])
                           == [("M", "a.py"), ("D", "b.py"), ("A", "z.py")],
     }
-    return verdict("PASS7_FIXES", want, str(want))
+    return verdict("BOT_ASSIGNEE_ISSUE_AND_HEAD_LINES", want, str(want))
 
 
-@case("fresh-review-fixes")
-def _fresh_review_fixes():
-    """初見のレビューの指摘。私が入っていて相手が返したスレッド（私が返すターン）は、その後にほかのスレッドで私が
+@case("owed-thread-stays-in-ask")
+def _owed_thread_stays_in_ask():
+    """私が返すターンのスレッドは依頼に残す。私が入っていて相手が返したスレッド（私が返すターン）は、その後にほかのスレッドで私が
     発言しても依頼から落とさない。前は私の最後の発言（どこでも）より後の返事だけを見て、まだ返していない返事が
     「求められていること」から消えた。"""
     owed = thread("app/b.py", False, comment(T1, ME, "これでどう？"), comment(T2, "rev", "まだ足りない"))
@@ -478,7 +490,7 @@ def _fresh_review_fixes():
     want = {
         "owed_thread_kept": bool(ask) and ask["t"] == catchup.catchup_events.ts(T2) and ask["who"] == "rev" and not ask.get("unaddressed"),
     }
-    return verdict("FRESH_REVIEW_FIXES", want, str(want))
+    return verdict("OWED_THREAD_STAYS_IN_ASK", want, str(want))
 
 
 @case("threads-left")
@@ -504,37 +516,43 @@ def _threads_left():
     return verdict("THREADS_LEFT", want, out + "\n" + ex)
 
 
+_FLAT = [f"line {i}" for i in range(1, 30)]
+_SINCE_FILES = {
+    "app/main.py": _FLAT, "app/util.py": _FLAT, "app/other.py": _FLAT, "app/nogit.py": _FLAT,
+    "app/deep.py": ["class A:", "    def f(self):"] + [f"        x{i} = {i}" for i in range(12)]
+                   + ["", "    def g(self):", "        pass"],
+    "app/sql.py": ["def q():", '    query = """', "    INSERT INTO t ("] + [f"        c{i}," for i in range(12)]
+                  + ["    ) VALUES (%s)", '    """', "    return query"],
+    "app/whole.py": ["def a():", "    return 1", "", "def b():", "    return 2"],
+}
+
+
+def _since_diff(path, start, old, new):
+    return (f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n"
+            f"@@ -{start} +{start} @@\n-{old}\n+{new}\n")
+
+
+_SINCE_DIFFS = {
+    "app/main.py": _since_diff("app/main.py", 10, "old 10", "line 10"),
+    "app/util.py": "",                                                    # 変わっていない
+    "app/other.py": _since_diff("app/other.py", 25, "old 25", "line 25"),  # 関数（窓 5〜15）の外
+    "app/nogit.py": None,                                                 # 手元に commit が無い
+    "app/whole.py": _since_diff("app/whole.py", 2, "    return 0", "    return 1"),
+}
+
+
+def _replied(path):
+    return thread(path, False, comment(T1, "other", "[block] 直して"), comment(T2, ME, "こう直す"),
+                  comment(T3, "other", "直しました"))
+
+
 @case("threads-since")
 def _threads_since():
     """私が返すターンで相手が私の発言の後に返している件は、私の発言以降のこの file の変更を今の姿に帯で出し（-U0 の
     hunk を head の関数の範囲に重ねる）、今の姿だけの行は重ねない。file が変わっていない・関数が変わっていない・
     diff が取れないはそれぞれそう言う。行の無い指摘は変わった所ごとにその関数。私が未発言の件は今の姿で、共通の
     字下げを落として見出しに桁数を書き、代入の文字列リテラルの中は畳む。字下げのある def も関数の境目。"""
-    flat = [f"line {i}" for i in range(1, 30)]
-    files = {
-        "app/main.py": flat, "app/util.py": flat, "app/other.py": flat, "app/nogit.py": flat,
-        "app/deep.py": ["class A:", "    def f(self):"] + [f"        x{i} = {i}" for i in range(12)]
-                       + ["", "    def g(self):", "        pass"],
-        "app/sql.py": ["def q():", '    query = """', "    INSERT INTO t ("] + [f"        c{i}," for i in range(12)]
-                      + ["    ) VALUES (%s)", '    """', "    return query"],
-        "app/whole.py": ["def a():", "    return 1", "", "def b():", "    return 2"],
-    }
-
-    def diff(path, start, old, new):
-        return (f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n"
-                f"@@ -{start} +{start} @@\n-{old}\n+{new}\n")
-    diffs = {
-        "app/main.py": diff("app/main.py", 10, "old 10", "line 10"),
-        "app/util.py": "",                                              # 変わっていない
-        "app/other.py": diff("app/other.py", 25, "old 25", "line 25"),  # 関数（窓 5〜15）の外
-        "app/nogit.py": None,                                           # 手元に commit が無い
-        "app/whole.py": diff("app/whole.py", 2, "    return 0", "    return 1"),
-    }
-
-    def replied(path):
-        return thread(path, False, comment(T1, "other", "[block] 直して"), comment(T2, ME, "こう直す"),
-                      comment(T3, "other", "直しました"))
-    whole = replied("app/whole.py")
+    whole = _replied("app/whole.py")
     whole["line"] = None
     deep = thread("app/deep.py", False, comment(T1, "other", "[nit] 字下げ"))
     deep["line"] = 5
@@ -542,9 +560,9 @@ def _threads_since():
     sql["line"] = 5
     node = pr(author=user("other"), headRefOid="bbb",
               allCommits=conn([commit(T1, "aaa", "最初"), commit(T3, "bbb", "直した")]),
-              reviewThreads=conn([replied("app/main.py"), replied("app/util.py"), replied("app/other.py"),
-                                  replied("app/nogit.py"), whole, deep, sql]))
-    out = catchup.catchup_threads.render_threads(node, ME, lambda p: files.get(p), diff_since=lambda p, b, h: diffs.get(p))
+              reviewThreads=conn([_replied("app/main.py"), _replied("app/util.py"), _replied("app/other.py"),
+                                  _replied("app/nogit.py"), whole, deep, sql]))
+    out = catchup.catchup_threads.render_threads(node, ME, lambda p: _SINCE_FILES.get(p), diff_since=lambda p, b, h: _SINCE_DIFFS.get(p))
     seg = {blk.split("\n", 1)[0].split()[0]: blk for blk in out.split("=== ")[1:]}   # "n/N" → セクション
     main, util, other, nogit, whole_s, deep_s, sql_s = (seg[f"{i}/7"] for i in range(1, 8))
     want = {

@@ -6,37 +6,46 @@ from catchup_case_fixtures import (
 )
 
 
+_LEGACY_MISSING = {"errors": [{"message": "Field 'assignedActors' doesn't exist on type 'PullRequest'", "extensions": {
+    "code": "undefinedField", "typeName": "PullRequest", "fieldName": "assignedActors"}}]}
+_LEGACY_NODE = {"__typename": "PullRequest", "number": 1}
+_LEGACY_PAGE = {"data": {"repository": {"issueOrPullRequest": _LEGACY_NODE}}}
+
+
+def _gh_runs(calls, *responses):
+    """gh の呼び出しを、決めた応答（終了コード・本文・stderr）を順に返す物に差し替える部品。"""
+    import json
+    import subprocess
+    it = iter(responses)
+
+    def run(argv, **_kw):
+        calls.append(argv)
+        code, body, err = next(it)
+        return subprocess.CompletedProcess(argv, code, body if isinstance(body, str) else json.dumps(body), err)
+    return run
+
+
+def _gh_go(ghcli, calls, *responses):
+    """差し替えた gh で fetch を 1 回呼び、結果と gh に渡した query の並びを返す。"""
+    calls.clear()
+    ghcli.subprocess.run = _gh_runs(calls, *responses)
+    try:
+        got = catchup.catchup_fetch.fetch("o", "n", 1)
+    except SystemExit as e:
+        got = f"EXIT {e}"
+    return got, [next(a for a in argv if a.startswith("query=")) for argv in calls]
+
+
 @case("fetch-legacy")
 def _fetch_legacy():
     """assignedActors の無い GitHub（undefinedField）では種別なしで取り直して印を付け、ほかの GraphQL エラーと gh の
     失敗では止まる。504 は本文に errors があってもやり直す。"""
-    import json
-    import subprocess
     ghcli = sys.modules["ghcli"]  # catchup の gh は lib/ghcli.py の物
     calls = []
-
-    def runs(*responses):
-        it = iter(responses)
-
-        def run(argv, **_kw):
-            calls.append(argv)
-            code, body, err = next(it)
-            return subprocess.CompletedProcess(argv, code, body if isinstance(body, str) else json.dumps(body), err)
-        return run
-
-    missing = {"errors": [{"message": "Field 'assignedActors' doesn't exist on type 'PullRequest'", "extensions": {
-        "code": "undefinedField", "typeName": "PullRequest", "fieldName": "assignedActors"}}]}
-    node = {"__typename": "PullRequest", "number": 1}
-    page = {"data": {"repository": {"issueOrPullRequest": node}}}
+    missing, node, page = _LEGACY_MISSING, _LEGACY_NODE, _LEGACY_PAGE
 
     def go(*responses):
-        calls.clear()
-        ghcli.subprocess.run = runs(*responses)
-        try:
-            got = catchup.catchup_fetch.fetch("o", "n", 1)
-        except SystemExit as e:
-            got = f"EXIT {e}"
-        return got, [next(a for a in argv if a.startswith("query=")) for argv in calls]
+        return _gh_go(ghcli, calls, *responses)
 
     saved = (ghcli.shutil.which, ghcli.subprocess.run)
     ghcli.shutil.which = lambda _name: "gh"
@@ -76,6 +85,31 @@ _SINCE_FILES = {
 }
 
 
+def _since_capped():
+    """上限: 1 commit の file が 300 件・作者側 21 本（新しい 20 本だけ取る）・file 21 件（20 行＋ほか 1）。"""
+    many = pr(allCommits=conn([commit(T1, "aaa1111", "最初", login="other")]
+                              + [commit(T3, f"c{i:07d}", f"c{i}", login="other") for i in range(21)]),
+              reviews=conn([{"submittedAt": T2, "state": "COMMENTED", "body": "見た", "author": user(ME),
+                             "commit": {"oid": "aaa1111"}}]))
+    asked_many = []
+    big = "\n".join(f"modified\tf{i}.py" for i in range(300))
+    capped = anchored(many, get_gh=lambda sha: asked_many.append(sha) or big)
+    return capped, asked_many, render(many, since=capped)
+
+
+def _since_thread_and_push_nodes():
+    """スレッドの最初の発言と自分の push は厳密（commit 付き）。返信は元の commit を継ぐので近似に落とす。"""
+    threaded = pr(allCommits=_SINCE_COMMITS, reviewThreads=conn([thread(
+        "app/main.py", False,
+        dict(comment(T2, ME, "ここ"), originalCommit={"oid": "bbb2222"}),
+        dict(comment(T3, "other", "直した"), originalCommit={"oid": "bbb2222"}),
+        dict(comment(T4, ME, "確認した"), originalCommit={"oid": "bbb2222"}))]))
+    pushed = pr(allCommits=conn([commit(T1, "aaa1111", "最初", login="other"),
+                                 commit(T2, "bbb2222", "私の push", login=ME),
+                                 commit(T3, "ccc3333", "続き", login="other")]))
+    return threaded, pushed
+
+
 @case("since-review")
 def _since_review():
     """基準がレビュー（commit 付き）なら厳密。その後の作者側の commit だけ file を取り、取り込みは数だけ。
@@ -92,24 +126,8 @@ def _since_review():
     since = anchored(node, get_gh=get_gh)
     out = render(node, since=since)
     base, approx = catchup.catchup_since.since_base({"oid": "bbb2222", "t": catchup.catchup_events.ts(T2)}, node)
-    # 上限: 1 commit の file が 300 件・作者側 21 本（新しい 20 本だけ取る）・file 21 件（20 行＋ほか 1）
-    many = pr(allCommits=conn([commit(T1, "aaa1111", "最初", login="other")]
-                              + [commit(T3, f"c{i:07d}", f"c{i}", login="other") for i in range(21)]),
-              reviews=conn([{"submittedAt": T2, "state": "COMMENTED", "body": "見た", "author": user(ME),
-                             "commit": {"oid": "aaa1111"}}]))
-    asked_many = []
-    big = "\n".join(f"modified\tf{i}.py" for i in range(300))
-    capped = anchored(many, get_gh=lambda sha: asked_many.append(sha) or big)
-    capped_out = render(many, since=capped)
-    # スレッドの最初の発言と自分の push は厳密（commit 付き）。返信は元の commit を継ぐので近似に落とす
-    threaded = pr(allCommits=_SINCE_COMMITS, reviewThreads=conn([thread(
-        "app/main.py", False,
-        dict(comment(T2, ME, "ここ"), originalCommit={"oid": "bbb2222"}),
-        dict(comment(T3, "other", "直した"), originalCommit={"oid": "bbb2222"}),
-        dict(comment(T4, ME, "確認した"), originalCommit={"oid": "bbb2222"}))]))
-    pushed = pr(allCommits=conn([commit(T1, "aaa1111", "最初", login="other"),
-                                 commit(T2, "bbb2222", "私の push", login=ME),
-                                 commit(T3, "ccc3333", "続き", login="other")]))
+    capped, asked_many, capped_out = _since_capped()
+    threaded, pushed = _since_thread_and_push_nodes()
     want = {
         "base": (base, approx) == ("bbb2222", False),
         "commits": catchup.catchup_since.since_commits(node, "bbb2222") == (["ccc3333", "eee5555"], 1, False),
@@ -341,10 +359,8 @@ def _range_dotted():
     return verdict("RANGE_DOTTED", want, str(got))
 
 
-@case("range")
-def _range():
-    """commit の範囲 A..B（A...B は merge-base から）を渡すと、1 commit と同じ形で範囲の差を出す——commit の
-    一覧（古い順）・木・変更の中身（枠と飛び先は B の版）。--frame はその 1 file を上限なしで。"""
+def _patch_range():
+    """範囲の試験のために gh・git・木・枠の部品を差し替え、元の部品の組と、枠の呼び出しの記録（seen）を返す。"""
     cm, lg, cf = catchup.catchup_local.changemap, catchup.localgit, catchup.changeframe
     saved = (catchup.catchup_fetch.gh_try, lg.commit_oid, cm.commit_tree, cm.frames_section, lg.git, cm.frame_diff,
              cf.framed_diff, cf.frame_lines, lg.branch_exists)
@@ -370,6 +386,15 @@ def _range():
     cm.frame_diff = lambda cwd=None, rev="HEAD", paths=(): "diff"
     cf.framed_diff = lambda text: {"src/a.py": {"new": False, "blocks": [["def f():"]], "gaps": [], "starts": [1]}}
     cf.frame_lines = lambda path, info, cap=None, **kw: ["    | def f():"]
+    return saved, seen
+
+
+@case("range")
+def _range():
+    """commit の範囲 A..B（A...B は merge-base から）を渡すと、1 commit と同じ形で範囲の差を出す——commit の
+    一覧（古い順）・木・変更の中身（枠と飛び先は B の版）。--frame はその 1 file を上限なしで。"""
+    cm, lg, cf = catchup.catchup_local.changemap, catchup.localgit, catchup.changeframe
+    saved, seen = _patch_range()
     try:
         target = catchup.catchup_fetch.resolve_target("aaa..bbb", None)
         caret = catchup.catchup_fetch.resolve_target("aaa^..HEAD", None)
@@ -404,10 +429,8 @@ def _range():
     return verdict("RANGE", want, out)
 
 
-@case("commit")
-def _commit():
-    """commit（sha・HEAD~2・タグ・ブランチ名）を渡すと、GitHub に聞かずにその commit を出す——題と
-    本文・変更ファイルの木・変更の中身（枠と飛び先）。--frame はその 1 file を上限なしで。"""
+def _patch_commit():
+    """commit の試験のために gh・git・木・枠の部品を差し替え、元の部品の組と、枠の呼び出しの記録（seen）を返す。"""
     cm, lg, cf = catchup.catchup_local.changemap, catchup.localgit, catchup.changeframe
     saved = (catchup.catchup_fetch.gh_try, lg.commit_oid, lg.commit_range, cm.commit_tree, cm.frames_section,
              lg.git, cm.frame_diff, cf.framed_diff, cf.frame_lines, lg.branch_exists)
@@ -425,6 +448,15 @@ def _commit():
     cf.framed_diff = lambda text: {"src/a.py": {"new": False, "blocks": [["def f():"]],
                                                 "gaps": [], "starts": [1]}}
     cf.frame_lines = lambda path, info, cap=None, **kw: ["    | def f():"]
+    return saved, seen
+
+
+@case("commit")
+def _commit():
+    """commit（sha・HEAD~2・タグ・ブランチ名）を渡すと、GitHub に聞かずにその commit を出す——題と
+    本文・変更ファイルの木・変更の中身（枠と飛び先）。--frame はその 1 file を上限なしで。"""
+    cm, lg, cf = catchup.catchup_local.changemap, catchup.localgit, catchup.changeframe
+    saved, seen = _patch_commit()
     try:
         target = catchup.catchup_fetch.resolve_target("2971ea2", None)
         digits = catchup.catchup_fetch.resolve_target("1234567", None)   # 数字だけでも 7 桁以上で commit に解ければ commit
@@ -502,21 +534,13 @@ def _main_wiring():
     return verdict("WIRING", want, out1 + out4 + (out5 or ""))
 
 
-@case("branch-wiring")
-def _branch_wiring():
-    """ブランチ名で呼んだときの report() の配線。origin にだけ在って PR も無いブランチ（移らない回）は、短い名前で
-    引けない tip を origin/<名前> から引いて commit として出す（前は oid が None のまま描いて TypeError で止まった）。
-    両方に無ければ例外でなく理由を言って止まる。移れた先に PR も番号も無いときは、移った行を出し「移らない」とは言わず、
-    HTML の手元のセクションにも移った行を残す（前は「this では移らない」と出て、移った行が落ちていた）。"""
-    import argparse
-    import contextlib
-    import io
+def _patch_branch_wiring(state):
+    """report() の配線の試験のために、取得・切り替え・描く関数を差し替え、元の関数の組を返す。"""
     names = (("catchup_fetch", "resolve_target"), ("catchup_switch", "switch_to_branch"), ("catchup_fetch", "gh_try"),
              ("catchup_local", "render_commit"), ("catchup_page", "page_commit"), ("catchup_local", "render_no_target"),
              ("catchup_local", "render_local"), ("catchup_fetch", "plain_diff"), ("catchup_fetch", "local_slug"))
     saved = {(m, n): getattr(getattr(catchup, m), n) for m, n in names}
     saved_oid, saved_branch = catchup.localgit.commit_oid, catchup.localgit.current_branch
-    state = {"moved": False, "oids": {"refs/remotes/origin/feat-x": "OID"}}
     catchup.catchup_fetch.resolve_target = lambda token, repo: ((None, None, None, "none") if token == "this"
                                                   else (None, None, "feat-x", "branchname"))
     catchup.catchup_switch.switch_to_branch = lambda name, cwd=None: (
@@ -531,22 +555,38 @@ def _branch_wiring():
     catchup.catchup_local.render_local = lambda *args, **kw: "LOCAL"
     catchup.catchup_fetch.plain_diff = lambda *args, **kw: ""
     catchup.catchup_fetch.local_slug = lambda cwd=None: ("o/r", "o/r")
+    return saved, saved_oid, saved_branch
 
-    def run():
-        a = argparse.Namespace(words=["feat-x"], repo=None, switch=True, frame=None, full=False)
-        sink, buf = {}, io.StringIO()
-        try:
-            with contextlib.redirect_stdout(buf):
-                rc = catchup.report(a, sink)
-        except SystemExit as e:
-            return None, str(e), sink
-        return rc, buf.getvalue(), sink
+
+def _run_report():
+    """ブランチ名 feat-x を --switch 付きで report() に渡し、(終了コード, 出力, 受け渡しの辞書) を返す。"""
+    import argparse
+    import contextlib
+    import io
+    a = argparse.Namespace(words=["feat-x"], repo=None, switch=True, frame=None, full=False)
+    sink, buf = {}, io.StringIO()
     try:
-        rc1, out1, _ = run()
+        with contextlib.redirect_stdout(buf):
+            rc = catchup.report(a, sink)
+    except SystemExit as e:
+        return None, str(e), sink
+    return rc, buf.getvalue(), sink
+
+
+@case("branch-wiring")
+def _branch_wiring():
+    """ブランチ名で呼んだときの report() の配線。origin にだけ在って PR も無いブランチ（移らない回）は、短い名前で
+    引けない tip を origin/<名前> から引いて commit として出す（前は oid が None のまま描いて TypeError で止まった）。
+    両方に無ければ例外でなく理由を言って止まる。移れた先に PR も番号も無いときは、移った行を出し「移らない」とは言わず、
+    HTML の手元のセクションにも移った行を残す（前は「this では移らない」と出て、移った行が落ちていた）。"""
+    state = {"moved": False, "oids": {"refs/remotes/origin/feat-x": "OID"}}
+    saved, saved_oid, saved_branch = _patch_branch_wiring(state)
+    try:
+        rc1, out1, _ = _run_report()
         state["oids"] = {}
-        rc2, out2, _ = run()
+        rc2, out2, _ = _run_report()
         state["moved"] = True
-        rc3, out3, sink3 = run()
+        rc3, out3, sink3 = _run_report()
     finally:
         for (m, n), f in saved.items():
             setattr(getattr(catchup, m), n, f)
