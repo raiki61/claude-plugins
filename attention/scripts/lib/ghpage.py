@@ -5,6 +5,7 @@ fetch_all() はカーソルで最後のページまで取り、GraphQL のエラ
 取り直せるようにする。truncated() は、ページを取らない入れ子の一覧（first: N）が上限に当たったかを 1 行で言う。
 """
 
+# shared-copy: attention/scripts/lib/ghpage.py
 # この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/ghpage.py、写しは works-dispatch/dispatch/vendor/lib/ghpage.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/ghpage.py。
 
