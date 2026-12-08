@@ -14,7 +14,7 @@
 convergence-loops/
 ├── .claude-plugin/plugin.json   プラグインの名前・説明・依存（pr-review-toolkit）
 ├── README.md                    利用者向けの説明（英語）
-├── REVIEW.md                    review-loop の観点の正本（手順書と役が「REVIEW.md の「…」」の形で引く）
+├── REVIEW.md                    review-loop の観点の正本（手順書と役が、セクション名を鉤括弧で囲んで引く）
 ├── skills/<ループ>/             ループ 1 本ごとの手順書。SKILL.md が入口で、段ごとの詳しい手順は references/ に分ける
 ├── agents/                      ループが起動する役（judge・inspector・cold-reader など）の定義
 ├── scripts/                     手順書が打つスクリプト（検証器・照合・測り）と、その部品

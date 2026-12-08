@@ -161,7 +161,7 @@ def loaded(**env):
     e = {k: v for k, v in os.environ.items() if not k.startswith("COLDREAD_")}
     r = subprocess.run([sys.executable, "-c", "import importlib.util as u, sys; s = u.spec_from_file_location('g', sys.argv[1]); m = u.module_from_spec(s); "
                         "s.loader.exec_module(m); a = m.reader_argv('claude', {}); print(m.DOC_MODEL, m.DOC_EFFORT, a[a.index('--model') + 1], a[a.index('--effort') + 1])", str(gate)],
-                       capture_output=True, text=True, env=dict(e, CLAUDE_CONFIG_DIR=str(cfg), **env))
+                       capture_output=True, text=True, encoding="utf-8", env=dict(e, CLAUDE_CONFIG_DIR=str(cfg), **env))
     return r.stdout.split()
 assert loaded() == ["haiku", "high", "sonnet", "medium"], loaded()
 assert loaded(COLDREAD_DOC_EFFORT="low")[1] == "low", "COLDREAD_DOC_EFFORT で手元の文書の effort を替えられない"

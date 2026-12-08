@@ -88,7 +88,7 @@ def is_test(path):
 
 
 def tracked_files():
-    out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=True).stdout
     return [p for p in out.splitlines() if p.endswith(EXTS) and not p.startswith("works/") and (ROOT / p).is_file()]
 
 
@@ -140,7 +140,7 @@ def read_funcs(py_files):
 
 def _run(cmd, what):
     try:
-        return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
     except FileNotFoundError as e:
         raise ToolMissing(f"{what} を起動できない（{cmd[0]} が PATH に無い）") from e
 
