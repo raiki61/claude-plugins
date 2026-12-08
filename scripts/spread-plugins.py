@@ -29,6 +29,8 @@ works-dispatch の機械窓口のツールとして、`dispatch.py --call 配布
    残るため（2026-10-17 に works-dispatch 0.37.0 で実測）。全アカウントが main の版に合えば、版はそろっている（会話が installed_plugins.json を手で見なくて済む）。
 2. herdr に開いている Claude Code の会話のうち、部署と窓口の会話（場所の git の設定に company.role が在る物）にだけ
    `/reload-plugins` を打つ（ターンの途中の会話と、入力フィールドに字が入っている会話は飛ばす）。打つ所と決まりの訳は隣の spread_talks.py。
+   その後に、配る先の全アカウントのプラグインの置き場から、どの会話も使っていない古い版を消す（前の版の印から 1 時間を超え、
+   いま読んでいる会話もプロセスも無い版だけ。Linux だけ）。消す決まりと訳は隣の spread_prune.py。消せなかった版は失敗に数える。
 3. その人だけの除外はローカルの設定の `skip`（herdr の作業場の名前の並び）と `no_install`（入れないプラグインの名前の並び）に置く。持ち主の値を配布物に書かない。
 4. 外のツールの形が変わったら、何も更新せずに「配った」と出さず、失敗に数える: `claude plugin list --json` の物に id か scope が無い・
    この marketplace のプラグインが user の scope に 0 件・herdr のペインに claude の会話が 0 個・herdr の知らない状態（spread_talks.KNOWN_STATUS の外）。
@@ -53,6 +55,7 @@ for _s in (sys.stdout, sys.stderr):
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 # 会話に /reload-plugins を打つ所（すること 2）は隣の spread_talks.py。試験は importlib でこのファイルを読むので、隣を探せるようにする
 sys.path.insert(0, str(ROOT / "scripts"))
+import spread_prune  # noqa: E402
 import spread_talks  # noqa: E402
 
 DISPATCH_CONFIG = "~/.config/works-dispatch/dispatch.toml"   # works-dispatch の設定の既定の場所（WORKS_DISPATCH_CONFIG で替わる）
@@ -105,7 +108,7 @@ def accounts(env=os.environ, local=LOCAL):
 
 def step(account, kind, text, failed):
     """1 つの手の結果。成否と種類はフィールドで持ち、text は人に見せるだけ（後で text を読んで分岐しない）。
-    kind は marketplace-update・mend・list・offered・left・install・update・version・main・talk・reload のどれか。
+    kind は marketplace-update・mend・list・offered・left・install・update・version・main・talk・reload・prune のどれか。
     left（入っているが clone の一覧に無いので update しなかった物）だけは、その id を id のフィールドに持つ。"""
     return {"account": account, "kind": kind, "text": text, "failed": failed}
 
@@ -433,7 +436,7 @@ def spread_and_check(accs, market, dry, runner, keep_out):
     return steps
 
 
-def main(stdin=sys.stdin, runner=run, env=os.environ, local=LOCAL, herdr_run=None):
+def main(stdin=sys.stdin, runner=run, env=os.environ, local=LOCAL, herdr_run=None, prune=spread_prune.prune):
     try:
         dry, market, accs, skip, keep_out = read_settings(stdin, env, local)
     except (OSError, ValueError, KeyError, tomllib.TOMLDecodeError) as e:
@@ -441,6 +444,8 @@ def main(stdin=sys.stdin, runner=run, env=os.environ, local=LOCAL, herdr_run=Non
         return 2
     steps = spread_and_check(accs, market, dry, runner, keep_out)
     steps += [dict(t, account=None) for t in spread_talks.reload_talks(skip, dry, runner, herdr_run)]
+    # 読み直しを打った後に片付ける（読み直した会話の前の版は、この回か次の回に消える）
+    steps += prune(accs, dry)
     bad = [s["text"] for s in steps if s["failed"]]
     # 失敗の行は終わりに並べ直す（works-dispatch が作業に回すタスクには出力の終わりしか載らない）
     print("\n".join([s["text"] for s in steps] + ([f"失敗 {len(bad)} 件:"] + [f"- {x}" for x in bad] if bad else ["配った"])))

@@ -383,6 +383,8 @@ main への取り込みは、人のレビューの代わりに、会社の形（
 # 手で呼ぶなら dispatch.py --call 配布 spread-plugins（--input '{"dry_run": true}' で空打ち）。どの会話に /reload-plugins を打つか
 # （部署と窓口だけ）はこの組織の決まりなのでスクリプトに置き、その人だけの除外は ~/.config/claude-plugins/spread.toml の skip に置く。
 # 配る先は works-dispatch の設定のアカウントと、同じローカルの設定の accounts（Claude Code を使うが部署は起動しないアカウント）
+# 配った後に、同じアカウントの置き場から使われていない古い版を消す（版は commit ごとにできるので、Claude Code の 14 日を待つとディスクが尽きる。
+# 2026-12-08 に 2 度尽きた。my_notes の相談のタスク 14710f。決まりは scripts/spread_prune.py）
 [[roles]]
 name = "配布"
 machine = true
@@ -390,7 +392,7 @@ machine = true
 [[roles.tools]]
 name = "spread-plugins"
 title = "全アカウントに配る"
-description = "works-dispatch の設定とローカルの設定（~/.config/claude-plugins/spread.toml の accounts）の全アカウントで、この marketplace と入っているそのプラグインを更新し、marketplace に載っているのに入っていないプラグインを入れ（ローカルの設定の no_install の物は除く）、全アカウントに配った後に、入った版を origin/main の版（plugin.json の version。無ければ commit の SHA の頭 12 字）と照合し（そろわなければ失敗に数える）、部署と窓口の会話に /reload-plugins を打つ（ターンの途中の会話と、入力フィールドに字の在る会話は飛ばす）"
+description = "works-dispatch の設定とローカルの設定（~/.config/claude-plugins/spread.toml の accounts）の全アカウントで、この marketplace と入っているそのプラグインを更新し、marketplace に載っているのに入っていないプラグインを入れ（ローカルの設定の no_install の物は除く）、全アカウントに配った後に、入った版を origin/main の版（plugin.json の version。無ければ commit の SHA の頭 12 字）と照合し（そろわなければ失敗に数える）、部署と窓口の会話に /reload-plugins を打ち（ターンの途中の会話と、入力フィールドに字の在る会話は飛ばす）、配った全アカウントのプラグインの置き場から、前の版の印から 1 時間を超え、いま読んでいる会話もプロセスも無い古い版を消す（Linux だけ。消せなければ失敗に数える）"
 inputSchema = { type = "object", properties = { dry_run = { type = "boolean", description = "true なら、することを出すだけで何も打たない" } }, additionalProperties = false }
 command = "python3 scripts/spread-plugins.py"
 fallback_role = "作業"
