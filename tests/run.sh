@@ -4696,7 +4696,7 @@ if command -v node >/dev/null 2>&1; then
         node "$LINES_DRY" no-such-case
 fi
 
-scope attention tests/what-am-i-doing tests/whose-turn tests/milestone-map tests/people
+scope attention tests/what-am-i-doing tests/whose-turn tests/whose_turn tests/milestone-map tests/people
 # ---- attention/what-am-i-doing: いま居るセッションで何が起きたか ----
 # 本物のセッション記録には触らない。作業用の設定ディレクトリを毎回作って差し替える
 WAI_CASE="$ROOT/tests/what-am-i-doing-case.py"

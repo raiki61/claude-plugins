@@ -18,6 +18,7 @@
 - `tests/run.sh`: 試験の台本の本体。プラグインごとの `# ---- … ----` のセクションに、1 件ずつ `expect_output <終了の値> <期待の字> <説明> <コマンド…>` を並べる。`scope <プラグイン> <パス…>` は、その後の検査が見る入力で、`--land` のゲートは変わった入力の検査だけを回す。
 - `tests/<名前>-case.py`・`<名前>-case.sh`: `tests/run.sh` の 1 件（か数件）の検査の本体。`run.sh` が引数を渡して起動し、最後に期待の字（`DOCS_GATE_OK` など）を出す。
 - `tests/<名前>-suite.py`: 1 つの部品を細かく見る unittest の一式。`run.sh` が起動する。
+- `tests/<頭>_<役目>.py`: 1000 行を超えた `-suite.py`・`-case.py` を分けた部品。入口（`run.sh` が起動する `-suite.py`・`-case.py`）は短く残し、試験は部品に置く。材料を作る関数と試す本体の読み込みは `<頭>_fixtures.py`（searchgate は `searchgate_hook.py`）に在る。今の部品は `whose_turn_*`・`catchup_html_*`・`catchup_case_*`・`searchgate_*`。
 - `tests/py/`: pytest の試験（`test.yml` の `pytest` の job）。`MIGRATION.md` は `run.sh` から移した検査の台帳。
 - `tests/fixtures/`: 試験が読む固定の入力。
 - 試験の部品: `child_cpu.py`（子のプロセスの CPU の秒）・`frontmatter.py`（頭の YAML の読み）・`page_js.py`（ページの JS を node で呼ぶ）・`pytest_nodes.py`（pytest の結果を JSON に書くプラグイン）・`coldread-reply.py`（読み手の偽物の答え）・`*-dry.mjs`（Workflow の台本を偽物の agent で回す）。
@@ -35,6 +36,7 @@
 3. 2 つ以上の検査が使う部品は、`tests/<役目>.py`（`_` 区切りの import できる名前）に置く。
 4. 試験ファイルの頭の、部品をパスから読む 3 行（`importlib.util.spec_from_file_location` → `module_from_spec` → `exec_module`）は、各ファイルに書いたままにする。Python の文書の書き方（https://docs.python.org/3/library/importlib.html#importing-a-source-file-directly ）そのままで、共有の関数に寄せると、試験を 1 本だけ起動するときにも試験の部品への依存が増える。
 5. 2 つ以上の workflow が使う手順は `.github/actions/<名前>/action.yml`（composite）に置き、`uses: ./.github/actions/<名前>` で呼ぶ。`tests/run.sh` の CI の設定のチェック（期待の字が CI_LINT_OK と CLAUDE_LATEST_OK の検査）が workflow の形を見ているので、同じ commit で直す。
+6. 試験のファイルは 1 本 1000 行以下、試験の関数は 1 本 50 行以下にする。ファイルが超えるなら、入口を残して役目ごとの部品 `tests/<頭>_<役目>.py` に分ける。unittest の一式は、入口が `load_tests`（https://docs.python.org/3/library/unittest.html#load-tests-protocol ）で部品の試験を足す。ケースの名前で起動する `-case.py` は、入口が部品を読み、部品が `case` で表に載せる。試す本体の読み込み（決まり 4 の 3 行）は `<頭>_fixtures.py` に 1 回だけ書き、部品はそこから名前を引く（部品ごとに読むと別のモジュールになり、試験が差し替えた名前がほかの部品に届かない）。部品の名前の頭が `scope` のパスの頭に当たらないとき（`tests/whose-turn` と `tests/whose_turn` のように `-` と `_` が違うとき）は、`scope` に `_` の頭も足す。関数が超えるなら、場合ごとの関数か、入力と期待の表に分ける。
 
 ## 今の形に分けた理由
 
