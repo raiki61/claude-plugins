@@ -5,6 +5,7 @@
 スクリプトとして打つと、そのスクリプトのフォルダが import の先に入るので、`import measure` で読める。
 """
 import datetime
+import functools
 import importlib.util
 import os
 import sys
@@ -19,6 +20,7 @@ def utf8_output():
             s.reconfigure(encoding="utf-8")
 
 
+@functools.cache
 def overhead():
     """dispatch-overhead.py（名前に - が在り import では読めない）を読み込んで返す。"""
     spec = importlib.util.spec_from_file_location("dispatch_overhead", os.path.join(HERE, "dispatch-overhead.py"))
