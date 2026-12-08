@@ -44,7 +44,7 @@
 7. `tests/run.sh` の検査は、そのプラグインのセクションを持つ部品（`tests/run/NN-<何を見るか>.sh`）に足す。部品が 1000 行を超えるなら、セクションの境目（heredoc・`if`・`for`・関数・行末の `\` で続く行の外）で切って新しい部品にし、番号は前後の部品の間の空いた 2 桁にする（`30` と `40` の間なら `35`）。
    - 部品の頭は、ほかの部品と同じ 3 行（shellcheck の `shell=bash` と、1 本ずつ見ると読めない変数の受け渡しの指摘 SC2154・SC2034 を外す行と、その訳）と、`# ---- … ----` の見出しにする。
    - `tests/run.sh` に部品の一覧は無い（置き場の glob で読む）。名前の形と順は、`tests/run.sh` の RUN_PARTS_OK の検査が見る。
-   - `tests/run.sh` の本文を読むツールは、部品も読む。台本の行の並びが要る物は `tests/run_parts.py` の `script_lines` を通し、名前や字を探すだけの物は `tests/run.sh` と `tests/run/*.sh`（名前の順）を読む。今の読み手は `scripts/doc-symbols.py`・`tests/land-check.py`・`tests/py/` の `ledger.py`・`coverage_proof.py`・`broken_records.py` と、部品の中の SUB_ENCODING_OK と LAND_CHECK_OK の検査。
+   - `tests/run.sh` の本文を読むツールは、部品も読む。台本の行の並びが要る物は `tests/run_parts.py` の `script_lines` を通し、名前や字を探すだけの物は `tests/run.sh` と `tests/run/*.sh`（名前の順）を読む。今の読み手は `scripts/doc-symbols.py`・`tests/land-check.py`・`tests/py/` の `ledger.py`・`coverage_proof.py`・`broken_records.py` と、部品の中の SUB_ENCODING_OK（台本に埋めた Python が標準出力の encoding を直し、子の出力を文字で読むときに encoding を付けているか）と LAND_CHECK_OK（`tests/land-check.py` の照合が台本の検査の名前と出力の形に合うか）の検査。
 
 ## 今の形に分けた理由
 
@@ -54,4 +54,4 @@
 - `tests/run.sh` は heredoc を移した後も 6070 行で、試験のファイルを 1000 行以下にする決まり（決まり 6）に残った最後の 1 本だった。2026-12-08 に、頭の共通の部分と最後の集計を `tests/run.sh` に残し、検査の本体を `tests/run/` の 9 本の部品に分けた（タスク a967e5）。行は 1 行も変えずに並びのまま移し、足したのは部品の頭と見出し、部品を読む所と RUN_PARTS_OK の検査、本文を読むツールの直しだけ。
   - 部品は別のプロセスで起動せず、同じシェルで `source` する。変数・関数・`scope` の宣言・trap・`exit`・`$0` が 1 本だった頃と同じに効き、検査の中身と順を変えずに済む。
   - 読む部品は手で並べた一覧でなく置き場の glob から取る。一覧を持つと、一覧に書き忘れた部品が黙って読まれず、検査が抜けても緑のままになる。glob なら置き場の `.sh` は必ず読まれ、残る穴（`.sh` でない名前・番号の重なりでロケールにより順が変わること）は RUN_PARTS_OK が赤にする。
-  - 部品を読む前に `bash -n` で構文を確かめる。`source` した部品の構文の誤りは、bash がその部品の残りを飛ばして次の部品へ進むので、1 本だった頃と同じく終わりの値 2 で止める。
+  - 部品を読む前に `bash -n` で構文を確かめ、誤りが在ればそこで終わりの値 2 で止める。確かめずに `source` すると、構文の誤りの在る部品は bash が残りを飛ばして次の部品へ進み、その部品の検査が抜けたまま最後まで走る。1 本だった頃は構文の誤りで台本ごと終わりの値 2 で止まったので、その振る舞いを `bash -n` で保つ。
