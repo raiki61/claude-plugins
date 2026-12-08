@@ -140,6 +140,42 @@ else:
     raise AssertionError("構文木にできない本文を数えた")
 print("VALUE_RULES_ARMS_OK")
 PYVR
+# **試験のファイル（test_*.py）を持つフォルダは、どれも CI が回す。** 各フォルダの試験は台本（tests/run.sh と tests/run/ の部品）か
+# .github/workflows/test.yml に 1 本ずつ手で書いて回すので、新しいプラグインの試験を書き足し忘れると、CI は黙って回さない。
+# 置き場の集合から、台本と workflow が回す形（`unittest discover -s "$ROOT/<フォルダ>"`・`pytest <フォルダ>`・`"$ROOT/<フォルダ>/<台本>.py"`
+# の起動）で名指すフォルダを引き、残りを赤にする（30-manifests-docs.sh の「plugin.json を持つのに marketplace.json の plugins に無い
+# フォルダ」と同じ形）。説明の文・コメントの名指しは回したことにしない。works/ は自分の job（test.yml の works）が丸ごと回すので除く。
+# 台本が置き場を全部 discover する形にしないのは、フォルダごとに起動の仕方（works-dispatch は tests/parallel.py で並べる）と、変わった
+# ファイルで見送る範囲（scope）と説明が違うから
+expect_output 0 "TEST_DIRS_RUN_OK" "試験のファイルを持つフォルダは、どれも台本か workflow が名指して回す" \
+    "$PY_BIN" - "$ROOT" <<'PYTD'
+import pathlib, re, subprocess, sys
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8")
+root = pathlib.Path(sys.argv[1])
+tracked = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True, text=True, encoding="utf-8",
+                         check=True).stdout.split("\0")
+dirs = sorted({p.rsplit("/", 1)[0] for p in tracked
+               if re.search(r"(^|/)test_[^/]*\.py$", p) and "/" in p and not p.startswith("works/")})
+runners = [root / "tests/run.sh", *sorted((root / "tests/run").glob("*.sh")), root / ".github/workflows/test.yml"]
+code = "\n".join(line for f in runners for line in f.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
+def named(d, text):
+    """フォルダ d を回す起動の形が text に在るか（unittest discover -s "$ROOT/d"・pytest d・"$ROOT/d/<台本>.py"）"""
+    q = re.escape(d)
+    return re.search(r'discover\s+-s\s+"?\$ROOT/' + q + r'"?(?![\w./-])|\bpytest\s+' + q + r'(?![\w./-])|"\$ROOT/' + q + r'/[\w.-]+\.py"',
+                     text) is not None
+assert named("a/tests", 'unittest discover -s "$ROOT/a/tests"') and named("tests/py", "python -m pytest tests/py || rc") \
+    and named("a/tests", '"$PY_BIN" -B "$ROOT/a/tests/parallel.py"'), "回す形の名指しを拾わない"
+assert not named("a/tests", 'discover -s "$ROOT/x/a/tests"') and not named("a/tests", 'discover -s "$ROOT/a/tests2"') \
+    and not named("a/tests", 'expect_output 0 "OK" "a/tests の試験"') and not named("a/tests", "echo a/tests"), \
+    "回さない名指し（ほかのフォルダの途中・説明の文）を回したことにする"
+assert len(dirs) >= 3, f"試験のファイルを持つフォルダを {len(dirs)} 個しか拾えていない（git ls-files の結果が壊れている）: {dirs}"
+miss = [d for d in dirs if not named(d, code)]
+assert not miss, (f"試験のファイルを持つのに、どの台本と workflow も回さないフォルダ: {miss}（tests/run/ の部品に "
+                  "unittest discover などの検査を足す）")
+print("TEST_DIRS_RUN_OK")
+PYTD
 # **main への push の前のフック（.githooks/pre-push）が、軽い検査（scripts/light-check.sh）の赤の commit を main へ入れないこと。**
 # --land を通さない急ぎの直接の push で、語の検査に落ちる commit が main に入り、ほかの --land が全部落ちた（2026-10-20、タスク 2ee37b）。
 # 検査の本物は数十秒かかるので、ここでは light-check.sh を「BAD というファイルが在れば赤」の代役に替えて、フックの振る舞いだけを見る:
