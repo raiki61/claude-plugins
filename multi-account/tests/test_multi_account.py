@@ -217,6 +217,8 @@ class Boundary(unittest.TestCase):
                 ast.parse(text, feature_version=(3, 9))
 
     def test_stdlib_only(self):
+        lib = {p.stem for p in self.files if p.parent.name == "multi_account_lib"}
+        seen = set()
         for p, text in self.files.items():
             mods = set()
             for n in ast.walk(ast.parse(text)):
@@ -224,12 +226,18 @@ class Boundary(unittest.TestCase):
                     mods |= {a.name.split(".")[0] for a in n.names}
                 elif isinstance(n, ast.ImportFrom) and n.level == 0:
                     mods.add((n.module or "").split(".")[0])
+                elif isinstance(n, ast.ImportFrom):
+                    # 相対の import は、同じライブラリの兄弟のモジュールだけを指す
+                    with self.subTest(file=p.name, relative=n.module):
+                        self.assertEqual(n.level, 1)
+                        self.assertIn(n.module, lib)
             if p.name == "multi_account.py":
                 mods.discard("multi_account_lib")   # コマンドだけが隣のライブラリを名前で読む
-            with self.subTest(file=p.name):
-                self.assertTrue(mods, "import が 1 つも拾えない（検査が空振りしている）")
-                if hasattr(sys, "stdlib_module_names"):
+            seen |= mods
+            if hasattr(sys, "stdlib_module_names"):
+                with self.subTest(file=p.name):
                     self.assertEqual(mods - set(sys.stdlib_module_names), set())
+        self.assertTrue(seen, "import が 1 つも拾えない（検査が空振りしている）")
 
     def test_no_user_side_words(self):
         for p, text in self.files.items():
