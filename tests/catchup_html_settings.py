@@ -51,14 +51,12 @@ class TemplateTest(unittest.TestCase):
         # 並べるのは新しい方の cap 個まで。古い方は省いて数を返す
         short = rows(1)
         self.assertEqual(([r["when"] for r in short["rows"]], short["cut"]), (["11/02 12:00"], 2))
-        # 記録を描く関数がこの数え方を使い、畳んだ記録（evlog）にする。別のセクションの縦の流れ（timeline）は無い（配線）
+        # 記録を描く関数がこの数え方を使い、畳んだ記録（evlog）にする（配線）
         tpl = ch.TEMPLATE.read_text(encoding="utf-8")
         log = page_js.body(ch.TEMPLATE, "eventLog")
         for want in ("CALC.eventRows(", 'class: "evlog"'):
             self.assertIn(want, log)
         self.assertIn("CALC.groupEvents(", tpl)
-        for gone in ('class: "timeline"', "laneFigure"):
-            self.assertNotIn(gone, tpl)
 
     def test_blocker_chips_keep_their_spacing_and_only_figure_chips_are_tight(self):
         # 図の点の印を詰める規則を .chips だけで書いたら、上部の「マージを止めているもの」の印の間隔も 8px から 4px に
@@ -73,13 +71,11 @@ class TemplateTest(unittest.TestCase):
     def test_toc_folds_and_the_choice_survives_reopening(self):
         # 左の目次は折りたたんで本文を広く使える（持ち主 2026-12-01「catchupで出るhtmlの左アウトラインはたためるようにできますか。」）。
         # 閉じても左の端のボタンで開き直せ、開閉は localStorage に残す。ページは VS Code の HTML ビューアで開くので、
-        # 別のファイルを読まずにページの中だけで済ませる
+        # 別のファイルを読まずにページの中だけで済ませる（形の決まりは下の CALC の試験。ここは配線と CSS）
         tpl = self.TPL
-        # ボタンの文言は定着語。開閉の状態を支援技術にも伝え、目次の並び（id="toc-list"）を指す
-        for want in ('"折りたたむ"', '"目次を開く"', '"aria-expanded"', '"aria-controls": "toc-list"', 'el("ol", { id: "toc-list" }'):
+        # 開閉の状態を支援技術にも伝え、目次の並び（id="toc-list"）を指す
+        for want in ('"aria-expanded"', '"aria-controls": "toc-list"', 'el("ol", { id: "toc-list" }'):
             self.assertIn(want, tpl)
-        # 残した形は図を描く前に読む（図は本文の幅で組むので、後から閉じると図が狭いまま残る）
-        self.assertLess(tpl.index('tocSaved() === "shut"'), tpl.index("const figEls = drawFigs();"))
         # localStorage を使えない窓でもページが止まらないよう、読み書きは try の中だけ
         lines = re.findall(r"^.*localStorage\.(?:get|set)Item.*$", tpl, re.M)
         self.assertEqual(len(lines), 2)
@@ -92,26 +88,40 @@ class TemplateTest(unittest.TestCase):
         self.assertRegex(tpl, r"(?m)^body\.toc-shut \.toc-h, body\.toc-shut \.toc ol \{ display: none; \}")
         self.assertNotRegex(tpl, r"(?m)^body\.toc-shut[^{]*\.toc-btn[^{]*\{[^}]*display: none")
 
+    @unittest.skipUnless(page_js.NODE, "node が無い")
+    def test_toc_shape_follows_the_window_width_and_the_kept_choice(self):
+        # 目次はどの幅でも作り、閉じた形でも開閉のボタンを出す（VS Code でエディタを分割すると窓が 1200px 未満になる。
+        # 持ち主 2026-12-01「あれ。折りたたむかどうかの選択もでないことある？」）。広ければ本文の左に並べて残した開閉で始め、
+        # 狭ければ閉じた形で始めて、開くと本文に重ねる
+        calc = lambda expr: page_js.calc(ch.TEMPLATE, expr)  # noqa: E731
+        for wide in (True, False):
+            for saved in (None, "open", "shut"):
+                got = calc(f"CALC.tocClasses({json.dumps(wide)}, {json.dumps(saved)})")
+                self.assertEqual(got, {"toc-on": wide, "toc-narrow": not wide, "toc-shut": not wide or saved == "shut"},
+                                 (wide, saved))
+        # 押した開閉を残すのは広い時だけ（狭い時に開いても、広い時の形を書き換えない）
+        self.assertEqual(calc("[[true, true], [true, false], [false, true], [false, false]].map(([w, s]) => CALC.tocKeep(w, s))"),
+                         ["shut", "open", None, None])
+        # ボタンの字は定着語で、閉じていれば開く字、開いていれば閉じる字。aria-expanded は開いているか
+        self.assertEqual(calc("[[true, true], [true, false], [false, true], [false, false]]"
+                              ".map(([w, s]) => { const b = CALC.tocButton(w, s); return [b.text, b.expanded]; })"),
+                         [["目次を開く", "false"], ["折りたたむ", "true"], ["目次を開く", "false"], ["閉じる", "true"]])
+
     def test_toc_button_shows_on_narrow_windows_and_follows_resize(self):
-        # 窓が 1200px 未満だと目次も開閉のボタンも出なかった（持ち主 2026-12-01「あれ。折りたたむかどうかの選択もでないことある？」。
-        # VS Code でエディタを分割すると窓が狭くなる）。狭い時も閉じた形でボタンを出し、開くと本文に重ねる。窓の幅を変えても追従する
+        # 目次の形を決めるのは CALC（上の試験）で、ページはそれを窓の幅が変わるたびに当てる（配線）
         tpl = self.TPL
-        # 目次は窓の幅で作るかを分けない（作った後の形は fitToc が決める）
-        self.assertNotRegex(tpl, r"if \(WIDE\) \{\n  const secs")
-        self.assertNotIn('if (WIDE) document.body.classList.add("toc-on")', tpl)
+        # 目次は窓の幅で作るかを分けない（目次の塊は条件の無い塊）
+        self.assertRegex(tpl, r"\n\{\n  const secs = \[\.\.\.app\.querySelectorAll\(\"section\.sec\"\)\];")
         fit = re.search(r"^const fitToc = \(\) => \{\n(.*?)^\};", tpl, re.M | re.S)
         self.assertIsNotNone(fit)
-        body = fit.group(1)
-        self.assertIn('classList.toggle("toc-on", wide)', body)
-        self.assertIn('classList.toggle("toc-narrow", !wide)', body)
-        # 狭ければ必ず閉じた形で始め、広ければ残した開閉で始める
-        self.assertIn('classList.toggle("toc-shut", !wide || tocSaved() === "shut")', body)
+        self.assertIn("CALC.tocClasses(wide, tocSaved())", fit.group(1))
         # 形を決めるのは図を描く前（図は本文の幅で組む）
         self.assertLess(tpl.index("\nfitToc();\n"), tpl.index("const figEls = drawFigs();"))
         # 開いた後の resize にも追従する
         self.assertIn('window.addEventListener("resize", () => { if (fitToc()) paintBtn(); });', tpl)
-        # 開閉を残すのは広い時だけ（狭い時に開いても、広い時の形を書き換えない）
-        self.assertIn('if (tocWide) tocSave(shut() ? "shut" : "open");', tpl)
+        # 押した開閉を残すか・ボタンの字は CALC が決め、残すのはボタンの 1 か所だけ
+        self.assertIn("CALC.tocKeep(tocWide, shut())", tpl)
+        self.assertIn("CALC.tocButton(tocWide, shut())", tpl)
         self.assertEqual(tpl.count("tocSave("), 1)
         # 狭い時の目次は表に出し、閉じた形は左の端のボタンだけにする。本文はボタンの分だけ空け、開いても本文を寄せず重ねる
         self.assertRegex(tpl, r"(?m)^body\.toc-on \.toc, body\.toc-narrow \.toc \{ display: block; position: fixed;")

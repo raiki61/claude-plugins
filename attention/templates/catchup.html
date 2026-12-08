@@ -720,6 +720,18 @@ const CALC = {
       : th.owes && th.owes.length ? `${th.owes.join(", ")} が返すターン（相手のターン）`
       : th.mine ? "自分が最後に発言している（相手のターン）" : "自分は入っていない（他の人同士の会話）", severe: false };
   },
+  // 目次の形（body の class）。wide は窓が広いか、saved は残した開閉（"shut"・"open"・残せなかった時は null）。
+  // 広ければ本文の左に並べ（toc-on）、残した開閉で始める。狭ければ閉じた形で始め、開くと本文に重ねる（toc-narrow）。
+  // どの幅でも目次を作り、閉じた形でも左の端に開閉のボタンを残す（形の見た目は CSS の toc-on・toc-narrow・toc-shut）
+  tocClasses(wide, saved) { return { "toc-on": wide, "toc-narrow": !wide, "toc-shut": !wide || saved === "shut" }; },
+  // 押した後の開閉のうち残す値。残すのは広い時だけ（狭い時に開いても、広い時の形を書き換えない）。残さなければ null
+  tocKeep(wide, shut) { return wide ? (shut ? "shut" : "open") : null; },
+  // 開閉のボタンの字・説明・aria-expanded の値
+  tocButton(wide, shut) {
+    return { text: shut ? "目次を開く" : wide ? "折りたたむ" : "閉じる",
+      title: shut ? (wide ? "左に目次を出す" : "目次を本文に重ねて出す") : wide ? "目次を閉じて本文を広く使う" : "目次を閉じる",
+      expanded: String(!shut) };
+  },
 };
 </script>
 <script>
@@ -1434,16 +1446,14 @@ const WIDE = window.innerWidth >= WIDE_AT;
 const TOC_KEY = "catchup.toc";
 const tocSaved = () => { try { return localStorage.getItem(TOC_KEY); } catch (e) { return null; } };
 const tocSave = v => { try { localStorage.setItem(TOC_KEY, v); } catch (e) { /* 残せなくても開閉はできる */ } };
-// 目次の形を窓の幅に合わせる。広ければ本文の左に並べ、残した開閉で始める。狭ければ閉じた形で始め、開くと本文に重ねる
-// （狭い時の開閉は残さない）。窓の幅が 1200px をまたいだ時だけ形を替え、またがない resize では開閉を保つ
+// 目次の形を窓の幅に合わせる（形の決まりは CALC.tocClasses）。窓の幅が 1200px をまたいだ時だけ形を替え、またがない resize では
+// 開閉を保つ
 let tocWide = null;
 const fitToc = () => {
   const wide = window.innerWidth >= WIDE_AT;
   if (wide === tocWide) return false;
   tocWide = wide;
-  document.body.classList.toggle("toc-on", wide);
-  document.body.classList.toggle("toc-narrow", !wide);
-  document.body.classList.toggle("toc-shut", !wide || tocSaved() === "shut");
+  for (const [name, on] of Object.entries(CALC.tocClasses(wide, tocSaved()))) document.body.classList.toggle(name, on);
   return true;
 };
 fitToc();
@@ -1607,12 +1617,14 @@ if (unseen.length) app.append(el("details", { class: "foot" }, el("summary", {},
   const setShut = v => { document.body.classList.toggle("toc-shut", v); paintBtn(); };
   const tocBtn = el("button", { type: "button", class: "toc-btn", "aria-controls": "toc-list", onclick: () => {
     setShut(!shut());
-    if (tocWide) tocSave(shut() ? "shut" : "open");
+    const keep = CALC.tocKeep(tocWide, shut());
+    if (keep) tocSave(keep);
   } });
   const paintBtn = () => {
-    tocBtn.textContent = shut() ? "目次を開く" : tocWide ? "折りたたむ" : "閉じる";
-    tocBtn.title = shut() ? (tocWide ? "左に目次を出す" : "目次を本文に重ねて出す") : tocWide ? "目次を閉じて本文を広く使う" : "目次を閉じる";
-    tocBtn.setAttribute("aria-expanded", String(!shut()));
+    const b = CALC.tocButton(tocWide, shut());
+    tocBtn.textContent = b.text;
+    tocBtn.title = b.title;
+    tocBtn.setAttribute("aria-expanded", b.expanded);
   };
   paintBtn();
   // 狭い時に本文に重ねて出した目次は、項目を押した時・目次の外を押した時・Esc で閉じる（重ねたままだと飛んだ先の本文を隠す）
