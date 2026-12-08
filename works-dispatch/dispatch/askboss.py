@@ -14,10 +14,11 @@ BOSS_KEYS = deliver.BOSS_KEYS
 BOSS_FIELDS = dict(zip(BOSS_KEYS, ("name", "session", "account", "pane", "inbox")))
 
 
-def lent_boss(given, cause_boss, desk, fallback_name=None, own_inbox=None):
+def lent_boss(given, cause_boss, desk, fallback_name=None, base=None):
     """依頼元の返り先を決める順番を 1 か所に持つ。渡された依頼元 given（部署の属性の形。ask の鍵は除く）→ 親のタスク（cause）の依頼元
     cause_boss → 頼む側の会社の窓口（desk が返す）→ ツールの役の名前 fallback_name（会話の外から --call したツールのタスク。
-    窓口も決まらないとき、役の名前を依頼元に残す。受信箱は、窓口の物か渡された物が空なら own_inbox）。前の物が決まれば後ろは見ない。
+    窓口も決まらないとき、役の名前を依頼元に残す）。前の物が決まれば後ろは見ない。base は呼ぶ側が今持つ依頼元の属性で、決めた物を
+    base に重ねても依頼元が空のときだけ fallback_name を使う（受信箱は、重ねた物が空なら base の物）。
     どれも決まらなければ given のまま。依頼元の無いまま回すと、立った部署の結果報告が受信箱を引けずに止まり、--done も断られる。"""
     lent = {k: v for k, v in given.items() if k != "ask"}
     if not (lent.get("boss") or lent.get("boss-session")):
@@ -25,8 +26,9 @@ def lent_boss(given, cause_boss, desk, fallback_name=None, own_inbox=None):
             lent = {k: cause_boss.get(f) for k, f in BOSS_FIELDS.items()}
         else:
             lent = desk() or lent
-    if fallback_name and not (lent.get("boss") or lent.get("boss-session")):
-        return {**lent, "boss": fallback_name, "boss-inbox": lent.get("boss-inbox") or own_inbox}
+    merged = {**(base or {}), **lent}
+    if fallback_name and not (merged.get("boss") or merged.get("boss-session")):
+        return {**lent, "boss": fallback_name, "boss-inbox": merged.get("boss-inbox") or (base or {}).get("boss-inbox")}
     return lent
 
 

@@ -43,7 +43,9 @@ BUSY = ("working", "blocked")   # herdr が会話がターンの途中（動い�
 
 def blocker(ports, company, dept):
     """部署を起動し直せない訳（provision.task_blockers）か None。元の clone の worktree は herdr から読み、読めなければ空で見る
-    （読めないことでは止めない）。前の会話を止める前に呼ぶ。"""
+    （読めないことでは止めない）。前の会話を止める前に呼ぶ。窓口は起動し直せない訳を持たないので、herdr を読まない。"""
+    if dept.get("head_office"):
+        return None
     try:
         places = ports.term.worktrees(company["root"])
     except term.Error:

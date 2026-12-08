@@ -29,6 +29,7 @@ import retire
 import says
 import shapes
 import deliver_target
+import unstick
 import wakequeue
 from nodes import clean, deliver, launch, provision, tree, wake
 from ports import chat, chat_talk, term
@@ -76,9 +77,10 @@ def talk_away_places(ports, places, listed):
                       key=lambda s: -(s.get("startedAt") or 0))
         talk = next((s for s in here if attrs.get("session") and s.get("sessionId") == attrs["session"]), None) or next(iter(here), None)
         if convos.talk_away({"panes": mine, "state": tree.session_state(talk)}, ports):
-            held = wake.pending(attrs)
-            # 回答待ち（--wait）のタスクは結果報告を促さない（--nudge も促さない。nudges.nudge_away）
-            out[p["branch"]] = (held, attrs.get("waiting") == held) if held else None
+            # 結果報告していないタスクと回答待ち（--wait）かは、--tree・--nudge と同じ分類（unstick.dept_state）の答えを読む
+            # （回答待ちのタスクは結果報告を促さない）。順番待ちの止まりは見ない（窓に会話が居ない部署の言葉だけ）ので、seen は talk_away だけ
+            _, state = unstick.dept_state({"attrs": attrs}, {"talk_away": True})
+            out[p["branch"]] = (state["task"], state["waiting"]) if state["task"] else None
     return out
 
 

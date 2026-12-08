@@ -400,11 +400,10 @@ class _Asking(asknew.NewDept):
         # 無いので、合図のタスクと同じく親のタスクの依頼元か窓口を借りる
         a, ports, boss, companies, settings = self.a, self.ports, self.boss, self.companies, self.settings
         home = next((c for c in companies if os.path.realpath(c["root"]) == os.path.realpath(gitx.root_of(self.common))), self.company)   # 頼む側の会社
-        # 窓口も決まらないときの、ツールの役の名前（askboss.lent_boss）。頼んだ会話が在れば使わない
-        fallback = tool if not (self.name or self.sid) else None
+        # 窓口も決まらないときは、ツールの役の名前を依頼元に残す（askboss.lent_boss。今の依頼元に重ねても空のときだけ）
         boss.update(askboss.lent_boss(a.from_boss or {}, self.cause_boss,
                                       lambda: askboss.desk_boss(home["name"], companies, home["root"], current_role(settings, ports.git), ports.git),
-                                      fallback, boss["boss-inbox"]))
+                                      tool, dict(boss)))
         self.name = boss.get("boss")
         self.sender = self.name or self.sender
 

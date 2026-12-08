@@ -97,19 +97,37 @@ class RetireFold(RetireWorld, unittest.TestCase):
         self.assertFalse(os.path.exists(self.place))
 
     def test_retire_of_a_department_another_run_already_folded_ends_quietly(self):
-        # 部署を探した後で作業場が消えた（同じ部署を畳むほかの回が先に畳んだ）なら、いつ消えても、何も畳まず、残したともせずに、
-        # 「もう無い」と出して 0 で終える（ログの retired の行は先の回が書く）
-        find = deliver_target.find_target
+        """いつ作業場が消えても静かに終わる: --retire が部署を探した後で作業場が消えた（同じ部署を畳むほかの回が先に畳んだ）なら、消えたのが
+        どの確かめの直後でも、何も畳まず、残したともせずに、「もう無い」と出して 0 で終える（ログの retired の行は先の回が書く）。"""
+        find, rows = deliver_target.find_target, cleans._department_rows
+        # (消える時, check・stop のどの分かれ道に着くか)。読みの n 回目は、1 回目が止める前の見立て・2 回目が止めた後の見立て（どちらも check）・
+        # 3 回目が会話を止めた後の読み戻し（stop）
+        moments = (("find", "check: 部署の行が読めない（r も before も None）"),
+                   (1, "check: 止める前の見立てだけ読めて、止めた後の見立てが None"),
+                   (2, "check: 両方読めた後の順番待ちを読むとき（queued が None）"),
+                   (3, "stop: 会話を止めた後の順番待ちを読むとき（queued が None）"))
+        for when, _ in moments:
+            with self.subTest(when):
+                self.setUp()
+                reads = []
 
-        def then_gone(*args):   # 畳む部署を見つけた直後に、先の回が作業場を消す
-            got = find(*args)
-            self.g.remove_worktree(self.place)
-            return got
-        with mock.patch.object(deliver_target, "find_target", then_gone):
-            rc, out = self.main(self.src, "--retire", "調べ")
-        self.assertEqual(rc, 0, out)
-        self.assertIn("部署 src/調べ はもう無い（作業場", out)
-        self.assertEqual(self.retired(), [])   # 先の回がログに書く。後の回は書かない
+                def vanish(got):
+                    self.g.remove_worktree(self.place)
+                    return got
+
+                def then_found(*args):   # 畳む部署を見つけた直後に、先の回が作業場を消す
+                    return vanish(find(*args))
+
+                def then_read(*args):   # n 回目の読みの直後に、先の回が作業場を消す
+                    got = rows(*args)
+                    reads.append(1)
+                    return vanish(got) if len(reads) == when else got
+                with mock.patch.object(deliver_target, "find_target", then_found if when == "find" else find), \
+                        mock.patch.object(cleans, "_department_rows", rows if when == "find" else then_read):
+                    rc, out = self.main(self.src, "--retire", "調べ")
+                self.assertEqual(rc, 0, out)
+                self.assertIn("部署 src/調べ はもう無い（作業場", out)
+                self.assertEqual(self.retired(), [])   # 先の回がログに書く。後の回は書かない
 
     def test_retire_names_main_last_when_the_local_copy_of_main_is_stale(self):
         # 手元の origin/main の控えが古いと、main に入った部署も入れ損ねに見える。ほかのブランチに在ればそれを出し、main にだけ在れば
