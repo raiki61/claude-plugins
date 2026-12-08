@@ -35,13 +35,13 @@ def frame_diff(cwd=None, rev="HEAD", paths=()):
         pairs = [(p, known.get(p, (p,))) for p in paths]
     if pairs is None:
         return None
-    parts, copies = [], localgit.no_copies(cwd)
+    parts = []
     for flag, group in ((("-W",), [g for key, g in pairs if not filelang.is_prose(key)]),
                         ((f"-U{changeframe.PROSE_CONTEXT}",), [g for key, g in pairs if filelang.is_prose(key)])):
         names = [n for g in group for n in g]
         if not names:
             continue
-        text = localgit.git("-c", "core.quotePath=false", "diff", *localgit.DIFF_SANE, *copies, *flag, rev, "--",
+        text = localgit.git("-c", "core.quotePath=false", "diff", *localgit.DIFF_SANE, *flag, rev, "--",
                             *localgit.pathspecs(names), cwd=cwd)
         if text is None:
             return None
@@ -63,17 +63,8 @@ def working_tree(cwd=None):
     porcelain = localgit.git("status", "--porcelain", "-z", "--untracked-files=all", cwd=cwd)
     if porcelain is None:
         return None, None
-    records = filetree.porcelain_records(porcelain)
-    if any("C" in xy for xy, _, _ in records):
-        # 複写が出たら組を改名だけで取り直す（行数は -M で取るので。name_status の with_copy_sources と同じ）
-        renamed = localgit.git("-c", "status.renames=true", "status", "--porcelain", "-z", "--untracked-files=all",
-                               cwd=cwd)
-        if renamed is None:
-            return None, None
-        sources = {path: old for _, path, old in records if old}
-        records = [(xy.replace("A", "C", 1), path, sources[path]) if "A" in xy and path in sources else (xy, path, old)
-                   for xy, path, old in filetree.porcelain_records(renamed)]
-    entries = filetree.entries_from_records(records, _numstat(localgit.diff_base("HEAD", cwd), cwd))
+    entries = filetree.entries_from_records(filetree.porcelain_records(porcelain),
+                                            _numstat(localgit.diff_base("HEAD", cwd), cwd))
     return _tree(entries, cwd)
 
 
@@ -87,17 +78,16 @@ def commit_tree(rev, cwd=None):
     nums = _numstat(rev, cwd)
     entries = []
     for status, old, path in recs:
-        mark, label = filetree.status_mark(status[:1])
+        mark = filetree.status_mark(status[:1])
         entries.append({"path": path, "mark": mark,
-                        "note": filetree.change_note(mark, *nums.get(path, (None, None)), old=old, label=label)})
+                        "note": filetree.change_note(mark, *nums.get(path, (None, None)), old=old)})
     return _tree(entries, cwd)
 
 
 def _numstat(rev, cwd):
-    """rev と比べた file ごとの (追加, 削除)。手元の木（working_tree）と commit の木（commit_tree）が共用する——行数は
-    no_copies（-M）で取り、組（name_status・status）も -M に揃えてあるので、木の印と行数が食い違わない。"""
-    return filetree.parse_numstat(localgit.git("diff", *localgit.DIFF_SANE, *localgit.no_copies(cwd), "--numstat", "-z",
-                                               rev, "--", cwd=cwd))
+    """rev と比べた file ごとの (追加, 削除)。手元の木（working_tree）と commit の木（commit_tree）が共用する——改名の
+    探し方は localgit.run が既定に固定するので、組（name_status・status）と行数が同じ対で数えられ、木の印と行数が食い違わない。"""
+    return filetree.parse_numstat(localgit.git("diff", *localgit.DIFF_SANE, "--numstat", "-z", rev, "--", cwd=cwd))
 
 
 def _tree(entries, cwd):

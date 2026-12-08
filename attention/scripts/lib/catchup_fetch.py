@@ -319,10 +319,9 @@ def local_slug(cwd=None):
 
 
 def plain_diff(rev, cwd=None, paths=(), opts=()):
-    """git diff の本文。失敗なら None。複写の探し（diff.renames=copies）は止める——端末に出すコードブロック（localgit.no_copies）と同じく、
-    複写先を元との差にすると、そのままの複写は中身がない。"""
-    return localgit.git("-c", "core.quotePath=false", "diff", *localgit.DIFF_SANE, *localgit.no_copies(cwd), *opts,
-                         rev, "--",
+    """git diff の本文。失敗なら None。改名の探し方は、端末に出すコードブロックと同じく localgit.run が既定に固定する
+    （diff.renames=copies のままだと、そのままの複写は元との差になって中身がない）。"""
+    return localgit.git("-c", "core.quotePath=false", "diff", *localgit.DIFF_SANE, *opts, rev, "--",
                          *localgit.pathspecs(paths), cwd=cwd)
 
 

@@ -137,15 +137,14 @@ def porcelain_records(porcelain):
 
 
 def status_mark(codes):
-    """状態の文字（git status --porcelain の XY か、--name-status の 1 字目）を (木の印, 元の path の呼び名) に。
-    手元の木（entries_from_porcelain）と commit の木（commit_tree）が共用する——片方だけ直すと、同じ複写が
-    手元では改名、commit では新規に読める。複写（C。status.renames か diff.renames が copies）は元が残る
-    新規なので "+" と「複写元」。"~" と「旧」だと改名に読める（元は消えていない）。"""
-    if "?" in codes or "A" in codes or "C" in codes:
-        return "+", "複写元" if "C" in codes else "旧"
+    """状態の文字（git status --porcelain の XY か、--name-status の 1 字目）を木の印に。
+    手元の木（entries_from_porcelain）と commit の木（commit_tree）が共用する——片方だけ直すと、同じ変更が
+    手元と commit で別の印に読める。複写（C）は来ない（localgit.run が改名だけを探す既定に固定する）。"""
+    if "?" in codes or "A" in codes:
+        return "+"
     if "D" in codes:
-        return "-", "旧"
-    return "~", "旧"
+        return "-"
+    return "~"
 
 
 def entries_from_porcelain(porcelain, numstat=None):
@@ -162,14 +161,14 @@ def entries_from_records(records, numstat=None):
         path = path.rstrip("/")
         if not path:
             continue
-        mark, label = status_mark(xy)
-        note = change_note(mark, *numstat.get(path, (None, None)), whole_dir=whole_dir, old=old, label=label)
+        mark = status_mark(xy)
+        note = change_note(mark, *numstat.get(path, (None, None)), whole_dir=whole_dir, old=old)
         entries.append({"path": path, "mark": mark, "note": note})
     return entries
 
 
-def change_note(mark, a, d, whole_dir=False, old=None, label="旧"):
-    """木の行の右に出す ±行数（と改名の旧名。複写なら label="複写元"）。手元の未コミットと commit の両方が使う。"""
+def change_note(mark, a, d, whole_dir=False, old=None):
+    """木の行の右に出す ±行数（と改名の旧名）。手元の未コミットと commit の両方が使う。"""
     if mark == "+" and a is None:
         note = "新規（階層ごと。中は git status -uall で）" if whole_dir else "新規"
     elif a is None:
@@ -178,7 +177,7 @@ def change_note(mark, a, d, whole_dir=False, old=None, label="旧"):
         note = f"-{d}"
     else:
         note = f"+{a}" if not d else f"+{a}/-{d}"
-    return (note + "  " if note else "") + f"{label}: " + old if old else note
+    return (note + "  " if note else "") + "旧: " + old if old else note
 
 
 def parse_numstat(text):

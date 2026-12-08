@@ -13,6 +13,14 @@ import shutil
 import extcmd  # 同じ lib/ にある。外のコマンドを上限の秒つきで走らせる
 
 
+# 読み手の git の設定のうち、出力の形を変える物を git の既定に戻す（-c は設定のファイルより強い）。
+# diff.relative=true は下の階層から呼ぶと path が cwd からの相対になり、cwd の外の file が落ちる（--no-relative は git 2.28 から。
+# 古い git は知らない設定の -c を黙って捨てる）。diff.renames と status.renames は改名の探し方で、copies だと複写先を元との差にして
+# そのままの複写に中身も行数も無くなり、false だと改名を削除と新規に割る。既定（true。改名だけを探す）に固定すると、木の組・行数・
+# コードブロックの diff が同じ探し方になり、設定ごとに組を取り直して合わせる所が要らない。
+CONFIG_SANE = ("-c", "diff.relative=false", "-c", "diff.renames=true", "-c", "status.renames=true")
+
+
 def run(*args, cwd=None, timeout=15, env=None):
     """git を呼んで (終了コード, stdout, stderr) を返す。失敗の言い分（stderr）が要るとき用（/catchup の
     git switch）。git がない・timeout・起動できないなら (None, "", 理由)。timeout は読むだけの呼び出し用
@@ -24,7 +32,7 @@ def run(*args, cwd=None, timeout=15, env=None):
     exe = shutil.which("git")
     if not exe:
         return None, "", "git が見つからない"
-    return tuple(extcmd.run([exe, "-c", "diff.relative=false", *args], cwd=cwd, timeout=timeout,
+    return tuple(extcmd.run([exe, *CONFIG_SANE, *args], cwd=cwd, timeout=timeout,
                             env={"LC_ALL": "C", **(env or {})}))
 
 
@@ -93,8 +101,7 @@ def commit_range(oid, cwd=None):
 # 前の 2 つは split_diff の "diff --git " 一致を外して全 file が「中身が diff にない」という嘘の断りになり、
 # textconv は嘘の行を枠に貼る（どれも実測）。他人の checkout（fork）は相手の .gitattributes を持つ。
 # diff.mnemonicPrefix=true は `git diff HEAD` の接頭辞を c/ w/ にし、GIT_DIFF_HEAD（a/ b/ だけ）が外れる。
-# diff.relative=true は下の階層から呼ぶと path が cwd からの相対になり、cwd の外の file が落ちる。これは run() が
-# -c diff.relative=false で止める（--no-relative は git 2.28 から。古い git は知らない設定の -c を黙って捨てる）
+# 設定のうち -c で既定に戻せる物（diff.relative・diff.renames・status.renames）は run() の CONFIG_SANE が止める
 DIFF_SANE = ("--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/")
 
 
@@ -113,28 +120,10 @@ def diff_base(rev="HEAD", cwd=None):
     return rev
 
 
-def no_copies(cwd=None):
-    """中身と行数を取る git diff に足す引数。diff.renames=copies だと git は複写先を元との差にし、そのままの
-    複写は hunk も行数もない（commit の木で「+0」、枠で「中身が diff にない。…改名だけ」。元も変わった
-    commit では、元を一緒に渡すので複写先だけ渡しても防げない。実測）。-M で改名だけを探す既定に戻す。
-    木の振り分け（name_status・working_tree）も複写が出たら -M の組に取り直し、「複写元」だけ添える。設定が copies でなければ何も
-    足さない（false のときに -M を足すと、name_status が削除と新規に分けた対を diff だけが改名に組む）。"""
-    val = (git("config", "--get", "diff.renames", cwd=cwd) or "").strip().lower()
-    return ("-M",) if val in ("copies", "copy") else ()
-
-
 def name_status(cwd=None, rev="HEAD"):
-    """rev と比べて変わった file を [(状態, 改名・複写の元の path か None, path)]。-z なので path は引用形に
-    ならない。失敗なら None。複写（C。diff.renames=copies）が出たら、組は改名だけを探す -M で取り直し、
-    -M で新規（A）になった file にだけ複写の元を添える（with_copy_sources）。"""
-    recs = _name_status(cwd, rev)
-    if recs is None or not any(status[:1] == "C" for status, _, _ in recs):
-        return recs
-    return with_copy_sources(_name_status(cwd, rev, "-M"), {path: old for _, old, path in recs if old})
-
-
-def _name_status(cwd, rev, *extra):
-    text = git("-c", "core.quotePath=false", "diff", *DIFF_SANE, *extra, "--name-status", "-z", rev, "--", cwd=cwd)
+    """rev と比べて変わった file を [(状態, 改名の元の path か None, path)]。-z なので path は引用形に
+    ならない。失敗なら None。"""
+    text = git("-c", "core.quotePath=false", "diff", *DIFF_SANE, "--name-status", "-z", rev, "--", cwd=cwd)
     if text is None:
         return None
     parts = [p for p in text.split("\0") if p]
@@ -149,22 +138,10 @@ def _name_status(cwd, rev, *extra):
     return out
 
 
-def with_copy_sources(recs, sources):
-    """改名だけを探した組（-M）の新規（A）に、複写を探した組（copies）の元を添えて「C」にする。中身と行数は
-    no_copies（-M）で取るので、組も -M に揃えないと、1 つの元から複写と改名の両方が出た commit（file の
-    分割）で、木は c を「旧: a」の改名、行数と枠は -M が選んだ b を改名にして食い違う（実測）。
-    recs は (状態, 元, path) の列。sources は copies の組の path → 元。失敗なら None のまま。"""
-    if recs is None:
-        return None
-    return [("C" + status[1:], sources[path], path) if status[:1] == "A" and path in sources else (status, old, path)
-            for status, old, path in recs]
-
-
 def changed_pairs(cwd=None, rev="HEAD"):
     """rev と比べて変わった file を [(振り分けに使う path, git に渡す path の組)]。改名は新旧を 1 組で
     返す——新側だけを pathspec に渡すと git が対を作れず、中身の変更が消えて全行 + の「新規」diff に
-    なる（実測）。複写（C。diff.renames=copies）は組にしない——元は残っているので、複写先は単独で渡す。
-    組は name_status が -M に揃え、中身の diff も no_copies を足して取るので、複写先は新規の diff になる。
+    なる（実測）。改名の探し方は run() が既定に固定するので、ここで組んだ対と中身の diff の対は一致する。
     失敗なら None。"""
     recs = name_status(cwd=cwd, rev=rev)
     if recs is None:
