@@ -66,8 +66,7 @@ keepalive の時計と遅れた差し戻し（Warm・Late）は wake_warm.py に
 
 部署か窓口（その場所の git の設定に company.role と company.name が在る）でなければ、すぐ 0 で終わる。待つのは場所の属性
 company.session の会話だけ（部署で属性に id が無ければ誰でも。窓口〔代表の clone〕は id が要る）。この会話の id と違うときは、
-同じ処理の会話が /clear などで id を替えた（前の待ち受けの印の会話の id が属性の id で、印を書いた処理がこの待ち受けの親と同じか、
-窓口で --desk が書いた会話の処理の番号 company.pid がこの待ち受けの親の処理に在る）ときだけ、属性の id を書き直して待つ。
+/clear・resume の始まりで役の本文のフックと同じ決まり（roleseat.renews。どちらのフックが先に属性を読んでも同じ答え。タスク 267afc）が真か、窓口で company.pid が親の処理に在るときだけ、属性の id を書き直して待つ。
 会話を再開させる字の頭には、その会話に前に足した役の文と今の文が違えば、今の文を足す（role_hook.changed。会社の形を替えたことを、
 会話を引き継いでいる部署と窓口に届ける）。確かめは印を書く前にする（待たない会話は、ほかの待ち受けの印に触らない）。
 
@@ -89,6 +88,7 @@ try:
     import gitx  # noqa: E402
     import placeattrs  # noqa: E402
     import role_hook  # noqa: E402
+    import roleseat  # noqa: E402
     import filex  # noqa: E402
     import installed  # noqa: E402
     import rolelaunch  # noqa: E402
@@ -132,10 +132,9 @@ def plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, s
     root = gitx.root_of(common)
     adopt = False
     if attrs.get("session") and sid and attrs["session"] != sid:
-        held = wakemark.read_mark(inbox, place)
-        if not (held and held.get("session") == attrs["session"] and held.get("owner") == parent()
-                or desk and same(attrs.get("pid"))):
-            return None   # 窓口は、--desk が書いた会話の処理（company.pid）の会話なら、印が消えていても続きと見る
+        # 前の待ち受けの印の親では見分けない（フックは /bin/sh -c の子で走り、親はフックごとに違うシェル。タスク 267afc）
+        if not (roleseat.renews(payload, cwd, attrs, env, lambda a: same(a.get("pid"))) or desk and same(attrs.get("pid"))):
+            return None   # 窓口は、--desk が書いた会話の処理（company.pid）の会話なら、ターンの終わりでも続きと見る
         adopt = True
     info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), env)), gitx)
     company = tree.company_name(root, info)

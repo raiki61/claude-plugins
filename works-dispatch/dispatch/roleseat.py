@@ -1,4 +1,5 @@
-"""会話の始まりの、部署の会話の席の取り合い。やり直しで変わった会話の id の書き直し（refresh_session）・確認で止まった起動の後に始まった
+"""会話の始まりの、部署の会話の席の取り合い。やり直しで変わった会話の id を書き直してよいかの決まり（renews。待ち受けのフックも使う）と
+書き直し（refresh_session）・確認で止まった起動の後に始まった
 会話が席を取る（take_seat）・2 本目の裏の会話を止める（stand_down・stood_down）・役の本文を足してよい会話かの判定（seated）を持つ。
 役の本文を組む処理と、そのほかのフックの処理は role_hook.py に在る。role_hook.py から分けた。
 """
@@ -18,17 +19,31 @@ from ports import chat, chat_proc, term
 RENEWED = ("clear", "compact", "resume")
 
 
-def refresh_session(payload, cwd, attrs, same=lambda attrs: chat_proc.in_process(attrs.get("pid"))):
-    """部署か本社の窓口の会話をやり直して会話の id が変わったら、属性 company.session を書き直す。書いたら新しい id、書かなければ None。"""
+def renews(payload, cwd, attrs, env=os.environ, same=lambda attrs: chat_proc.in_process(attrs.get("pid"))):
+    """この会話の始まりが、部署か本社の窓口の会話のやり直し（/clear・compact・resume）で、会話の id が属性 company.session と変わった物か。
+    真なら、属性の会話の id をこの会話の id に書き直してよい。2 本目と見て止めた会話（stood_down）と、窓口の席（本社か、本社の属性が
+    写った作業場）の窓口でない会話（same が偽）は偽。
+    役の本文のフック（refresh_session）と待ち受けのフック（wake_hook.plan）は、この 1 つの決まりで決める。2 つのフックは同じ会話の始まりに
+    並んで走るので、決まりが違うと、どちらが先に属性を読んだかで /clear の後の会話に待ち受けが張られたり張られなかったりした
+    （2026-12-08 の claude-plugins の点検・見渡しで、待ち受けが空になったのを見られずに /clear を十数秒ごとに打ち直し、--nudge まで 1 時間あまり
+    止まった。タスク 267afc）。"""
     sid = payload.get("session_id")
     if not (attrs.get("role") and sid and payload.get("source") in RENEWED and attrs.get("session") != sid):
-        return None
+        return False
+    if stood_down(env):
+        return False   # 2 本目と見て止めた会話の /clear・compact・resume は、部署の会話の席を奪わない
     here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
     if not here or not common:
+        return False
+    return not (provision.desk_seat(here, common, attrs) and not same(attrs))
+
+
+def refresh_session(payload, cwd, attrs, same=lambda attrs: chat_proc.in_process(attrs.get("pid")), env=os.environ):
+    """部署か本社の窓口の会話をやり直して会話の id が変わったら（renews）、属性 company.session を書き直す。書いたら新しい id、書かなければ None。"""
+    if not renews(payload, cwd, attrs, env, same):
         return None
-    if provision.desk_seat(here, common, attrs) and not same(attrs):
-        return None   # 窓口の席（本社か、本社の属性が写った作業場）の、窓口でない会話
-    provision.mark(cwd, gitx.root_of(common), provision.renew_session(attrs, sid), gitx)
+    sid = payload.get("session_id")
+    provision.mark(cwd, gitx.root_of(gitx.common_dir(cwd)), provision.renew_session(attrs, sid), gitx)
     return sid
 
 

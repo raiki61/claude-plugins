@@ -607,7 +607,7 @@ depends_on = ["config", "convos", "deliver_target", "ghx", "gitx", "installed", 
 [[modules]]
 path = "wake_hook"
 depends_on = ["config", "filex", "gitx", "installed", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tree", "nodes.wake",
-    "placeattrs", "ports", "role_hook", "rolelaunch", "wake_check", "wake_compact", "wake_handoff", "wake_vacant", "wake_warm", "wakemark",
+    "placeattrs", "ports", "role_hook", "rolelaunch", "roleseat", "wake_check", "wake_compact", "wake_handoff", "wake_vacant", "wake_warm", "wakemark",
     "wakenames", "wakestate"]
 
 # 段 12
