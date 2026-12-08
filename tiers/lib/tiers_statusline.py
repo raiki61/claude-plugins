@@ -68,6 +68,24 @@ def read_file(path):
         return None
 
 
+def settings_path(config_dir):
+    """そのアカウントの Claude Code の settings.json。"""
+    return pathlib.Path(os.path.expanduser(config_dir), "settings.json")
+
+
+def read_settings(path, read=None):
+    """settings.json の (中身の字か None, 表)。無い・空は {}。読めない（フォルダ・権限・UTF-8 でない）・JSON でない・一番外が {} でない
+    なら、訳の文の ValueError。read はファイルの中身を返す関数（無ければ None。読めなければ OSError。省けば read_file）。"""
+    try:
+        text = (read or read_file)(str(path))
+        got = json.loads(text) if text and text.strip() else {}
+    except (OSError, ValueError) as e:
+        raise ValueError(f"{path} が JSON として読めない（{e}）") from e
+    if not isinstance(got, dict):
+        raise ValueError(f"{path} の一番外が {{}} でない")
+    return text, got
+
+
 def stat_key(path):
     """読んでいる間に書き換わったかを見分ける目印。無ければ None。"""
     try:
@@ -173,13 +191,12 @@ def installed_root(config_dir):
     return None
 
 
-def uses_it(config_dir, read=read_file):
+def uses_it(config_dir, read=None):
     """そのアカウントの statusLine が、ここの statusline を指しているか。settings.json が読めない・JSON の表でないのは、使っていないのと
-    同じに扱う（Claude Code の起動が先に止まる）。read はファイルの中身を返す関数（無ければ None。読めなければ OSError）。"""
+    同じに扱う（Claude Code の起動が先に止まる）。read は read_settings に渡す。"""
     try:
-        text = read(str(pathlib.Path(os.path.expanduser(config_dir), "settings.json")))
-        line = json.loads(text).get("statusLine") if text else None
-    except (OSError, ValueError, AttributeError):
+        line = read_settings(settings_path(config_dir), read)[1].get("statusLine")
+    except ValueError:
         return False
     return isinstance(line, dict) and line.get("command") == command_for(config_dir)
 
@@ -199,12 +216,11 @@ def setup_one(config_dir):
             os.unlink(tmp)
         os.symlink(root, tmp)
         os.replace(tmp, link)
-    path = pathlib.Path(os.path.expanduser(config_dir), "settings.json")
-    text = read_file(path)
+    path = settings_path(config_dir)
     try:
-        settings = json.loads(text) if text else {}
+        text, settings = read_settings(path)
     except ValueError as e:
-        return False, f"{path} が JSON として読めない（{e}）。直してから、もう一度打つ"
+        return False, f"{e}。直してから、もう一度打つ"
     want = {**(settings.get("statusLine") if isinstance(settings.get("statusLine"), dict) else {}),
             "type": "command", "command": command_for(config_dir)}
     want.setdefault("refreshInterval", 30)   # 裏の処理の数は会話が黙っている間にも替わる。印を消すのが遅れないように時計でも描き直す

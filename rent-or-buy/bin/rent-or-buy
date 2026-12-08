@@ -210,7 +210,7 @@ def main() -> int:
             return 0
         if args.cmd == "snapshot":
             try:
-                snap = prices.fetch_snapshot(time.strftime("%Y-%m-%d", time.gmtime()), timeout=120)
+                snap = prices.fetch_snapshot(prices.utc_date(), timeout=120)
             except (OSError, ValueError, KeyError) as e:
                 return _fail("fetch_failed", "could not fetch from LiteLLM: %s" % e, 1)
             try:

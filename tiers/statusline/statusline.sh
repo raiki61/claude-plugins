@@ -52,8 +52,10 @@ if [ "${HERDR_ENV:-}" = 1 ]; then
   hd_over="${XDG_CONFIG_HOME:-$HOME/.config}/herdr/agent-detection/claude.toml"
   hd_remote="${XDG_STATE_HOME:-$HOME/.local/state}/herdr/agent-detection/remote/claude.toml"
   hd_failed="$hd_over.tiers-failed"
+  # 上書きが tiers の作った物か（1 行目の印で見分ける。中身は tiers_statusline.py の MARK）
+  hd_ours() { head -n 1 "$hd_over" 2>/dev/null | grep -qF '# tiers-statusline が作った herdr の判定ルールの上書き。'; }
   if [ -e "$hd_remote" ] && { { [ ! -e "$hd_over" ] && ! { [ "$hd_failed" -nt "$hd_remote" ] && [ "$hd_failed" -nt "$here/claude-rule.toml" ]; }; } \
-       || { head -n 1 "$hd_over" 2>/dev/null | grep -qF '# tiers-statusline が作った herdr の判定ルールの上書き。' \
+       || { hd_ours \
        && { [ "$hd_remote" -nt "$hd_over" ] || [ "$here/claude-rule.toml" -nt "$hd_over" ]; }; }; }; then
     # 入口が Python 3.11 以上を見つけられず（PATH の python3 が 3.10 まで）に落ちると、refresh は Python を読み込む前に終わるので、
     # 失敗の印を書けない。そう落ちたら、ここで Python の refresh の失敗と同じ手当てをする（しないと 30 秒ごとにペインの数だけ入口が
@@ -64,7 +66,7 @@ if [ "${HERDR_ENV:-}" = 1 ]; then
     { "$here/../bin/tiers-statusline" refresh >/dev/null 2>>"$err_log"; [ $? -ne 127 ] || {
         if [ ! -e "$hd_over" ]; then
           mkdir -p "${hd_over%/*}" && touch "$hd_failed"
-        elif head -n 1 "$hd_over" | grep -qF '# tiers-statusline が作った herdr の判定ルールの上書き。'; then
+        elif hd_ours; then
           touch "$hd_over"
         fi
       } 2>/dev/null; } &

@@ -3,13 +3,12 @@
 結果の行（scene が outcome）は、前に記録した判断の鍵（key）に、実際に払った額と選ばなかった手の見積もりを結ぶ。
 """
 import json
-import math
 import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional
 
-from .core import InputError
+from .core import InputError, _number
 
 MAX_BYTES = 10 * 1024 * 1024
 KEY_CHARS = 200   # 鍵の字数の上限（呼ぶ側の識別の字で、長い文を入れる所ではない）
@@ -81,12 +80,11 @@ def _rows(p: Path, since: Optional[datetime], until: Optional[datetime]) -> Iter
             yield row
 
 
-def _amount(item: dict, name: str, nullable: bool):
-    v = item.get(name)
-    if v is None and nullable:
-        return
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
-        raise InputError("%s must be a number >= 0%s" % (name, " or null" if nullable else ""))
+def check_key(key, error=InputError) -> str:
+    """判断と結果を結ぶ鍵（1〜KEY_CHARS 字の字。中身は問わない）を確かめて返す。違えば error（呼ぶ側の誤りの型。省けば InputError）。"""
+    if not isinstance(key, str) or not 0 < len(key) <= KEY_CHARS:
+        raise error("key must be a string of 1 to %d characters" % KEY_CHARS)
+    return key
 
 
 def check_outcome(item) -> dict:
@@ -97,10 +95,10 @@ def check_outcome(item) -> dict:
     unknown = sorted(set(item) - {"key", "paid", "alternative", "detail"})
     if unknown:
         raise InputError("unknown keys in an outcome: %s" % ", ".join(unknown))
-    if not isinstance(item.get("key"), str) or not 0 < len(item["key"]) <= KEY_CHARS:
-        raise InputError("key must be a string of 1 to %d characters" % KEY_CHARS)
-    _amount(item, "paid", False)
-    _amount(item, "alternative", True)
+    check_key(item.get("key"))
+    _number("paid", item.get("paid"))
+    if item.get("alternative") is not None:
+        _number("alternative", item["alternative"])
     if "detail" in item and not isinstance(item["detail"], dict):
         raise InputError("detail must be a JSON object")
     return item

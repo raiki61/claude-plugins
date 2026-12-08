@@ -51,9 +51,8 @@ def _check(facts: dict, required, optional) -> None:
         raise FactsError("unknown keys: %s" % ", ".join(unknown))
     if missing:
         raise FactsError("missing keys: %s" % ", ".join(missing))
-    # key は 1〜KEY_CHARS 字の字（呼ぶ側が判断と結果を結ぶ字。中身は問わない）
-    if "key" in facts and (not isinstance(facts["key"], str) or not 0 < len(facts["key"]) <= rent_or_buy.KEY_CHARS):
-        raise FactsError("key must be a string of 1 to %d characters" % rent_or_buy.KEY_CHARS)
+    if "key" in facts:   # 呼ぶ側が判断と結果を結ぶ字。結果の行の鍵と同じ決まり
+        rent_or_buy.check_key(facts["key"], FactsError)
 
 
 def count(facts: dict, key: str, default):

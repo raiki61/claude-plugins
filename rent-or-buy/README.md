@@ -42,7 +42,7 @@ The input key `prices` overrides unit prices for one call (`{"claude-opus-5-5": 
 
 ## Layout
 
-- `rent_or_buy/`: the algorithm. Knows nothing about Claude. Public names: `decide`, `InputError`, `register` (add a stopping rule by name), `append_record` (append one line to the decision log), `read_records` (read rows back by time), `check_outcome` (check an outcome row), `KEY_CHARS` (the key length limit).
+- `rent_or_buy/`: the algorithm. Knows nothing about Claude. Public names: `decide`, `InputError`, `register` (add a stopping rule by name), `append_record` (append one line to the decision log), `read_records` (read rows back by time), `check_outcome` (check an outcome row), `check_key` (check the key that links a decision to its outcome).
 - `prompt_cache/`: the fit to Claude's prompt cache: prices, model-name normalization, transcript reader, translation from session facts to the core's input.
 - `bin/rent-or-buy`: the command. Nothing outside the plugin imports the two modules; `tests/test_boundary.py` checks four rules: the algorithm imports only the standard library and itself; the cache layer uses only the algorithm's public names; nothing outside the plugin imports either module; the algorithm contains no Claude-specific words.
 
