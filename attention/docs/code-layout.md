@@ -142,8 +142,8 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 寄せていない物と訳:
 
-- `ghcli.gh`: works-dispatch の `vendor/` に写しが在る組で、`extcmd` を読ませると写しの組が 1 本増える（上の「新しいファイルを置く場所」の 6）。gh の一時的な失敗のやり直しも自分で持つ。
-- `my-turn-headless.py`・`steps-headless.py` の `claude -p`: 出力を捕まえず、長く走る子の標準出力をファイルへ流す形で、上限の秒も持たない（止め方は `--max-budget-usd`）。
+- `ghcli.gh`: works-dispatch の `vendor/` に写しが在る組で、ほかの部品を読まない（`ghcli` 1 本で写しが済む）。`extcmd` を読ませると、`vendor/` の写しにも `extcmd` を足すことになり、写しの組が 1 本増える（上の「新しいファイルを置く場所」の 6）。gh の一時的な失敗のやり直しも自分で持つ。
+- `my-turn-headless.py`・`steps-headless.py` の `claude -p`: 出力を捕まえず、長く走る子の標準出力をファイルへ流す形で、上限の秒も持たない（止め方は `--max-budget-usd` で、使った額がその上限に届くまで走り続けることがある）。
 
 ## 直す順（残り）
 
