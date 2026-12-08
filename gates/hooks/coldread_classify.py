@@ -227,25 +227,14 @@ class _GhArgs:
         # 名前のファイルは、--body-file のファイルと同じ読み方(BodySink._read_file。読めない・glob のまま・同じコマンドの中で書き換えうるなら
         # 止める)で 1 つずつ読む。前は手元のファイルを読まずに一律に止め、gh の help の例の `gh gist create hello.py -d …` まで止めていた
         if sub == ("gist", "create"):
-            files = gist_positionals(args, GIST_VALUE_FLAGS[sub])[0]
-            if not files or "-" in files:
-                add("file", "-")
-            for name in dict.fromkeys(t for t in files if t != "-"):
-                add("file", name)
+            self._gist_create_files()
         # gh gist edit は、id の後ろの位置引数(- は stdin)の中身で -f のファイル(無ければ gist の唯一のファイル)を置き換え、-a は
         # そのファイルを足す(位置引数が無ければ -a の名前の手元のファイルを読む。cli/cli の pkg/cmd/gist/edit/edit.go)。中身は
         # gist create の位置引数と同じに読む(- はヒアドキュメント、手元のファイルは --body-file と同じに読む)。前はどちらも読まず、
         # `gh gist edit <id> -f a.md x.md` で gist の中身を読まずに通していた。位置引数も -a も無い形(エディタで直す)と、
         # -d(説明)・-r(ファイルを消す)だけの形は、gist create の -d と同じく本文と見ない
         if sub == ("gist", "edit"):
-            pos, flags = gist_positionals(args, GIST_VALUE_FLAGS[sub])
-            # -a の値は、位置引数が無ければ手元のファイルの名前(- でも標準入力でなく、- という名前のファイル)。位置引数は 2 つまでで、
-            # 3 つ目からは gh が止まるが、在れば読む(止める側に倒す)
-            if len(pos) > 1:
-                for name in dict.fromkeys(pos[1:]):
-                    add("file", name)
-            elif "-a" in flags:
-                add("file", "./-" if flags["-a"] == "-" else flags["-a"])
+            self._gist_edit_files()
 
         # gh agent-task create(GitHub Copilot のエージェントに仕事を渡す。本文は GitHub へ出る)は、位置引数の 1 つ目が仕事の説明の本文で、
         # -F・--from-file のファイル(- は標準入力)からも読む(gh 2.102.0 の `gh agent-task create --help`)。-b は --base(ブランチ)で
@@ -257,6 +246,27 @@ class _GhArgs:
                 add("text", text)
             if "-F" in flags:
                 add("file", flags["-F"])
+
+    def _gist_create_files(self):
+        """gh gist create の位置引数のファイル(- とファイルの名前の無い形は標準入力)を積む。決まりは _positionals の注に在る。"""
+        args, sub, add = self.args, self.sub, self.sink.add
+        files = gist_positionals(args, GIST_VALUE_FLAGS[sub])[0]
+        if not files or "-" in files:
+            add("file", "-")
+        for name in dict.fromkeys(t for t in files if t != "-"):
+            add("file", name)
+
+    def _gist_edit_files(self):
+        """gh gist edit の、id の後ろの位置引数か -a のファイルを積む。決まりは _positionals の注に在る。"""
+        args, sub, add = self.args, self.sub, self.sink.add
+        pos, flags = gist_positionals(args, GIST_VALUE_FLAGS[sub])
+        # -a の値は、位置引数が無ければ手元のファイルの名前(- でも標準入力でなく、- という名前のファイル)。位置引数は 2 つまでで、
+        # 3 つ目からは gh が止まるが、在れば読む(止める側に倒す)
+        if len(pos) > 1:
+            for name in dict.fromkeys(pos[1:]):
+                add("file", name)
+        elif "-a" in flags:
+            add("file", "./-" if flags["-a"] == "-" else flags["-a"])
 
     def _graphql(self):
         """gh api graphql。query を読み、mutation なら本文のフィールドの値だけを候補に積む。"""

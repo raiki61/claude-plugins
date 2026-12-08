@@ -399,6 +399,26 @@ def create_flags(args, sub):
     return out
 
 
+def _pr_branch_lines(g, flags, repo, default_branch, lines, missed):
+    """新しく作る PR の、取り込む先と元のブランチの行と変更ファイルの一覧を lines に足す。取れなかった物は missed に足す。
+    取り込む先は -B、無ければ既定のブランチ default_branch。元は -H、無ければ g.cwd の今のブランチ。"""
+    base = flags.get("--base") or default_branch
+    head = flags.get("--head")
+    if not head and g.cwd:
+        out = _git_text(["rev-parse", "--abbrev-ref", "HEAD"], g.cwd)
+        head = out.strip() if out else None
+        head = None if head == "HEAD" else head  # ブランチの無い状態(detached)では gh もブランチを決められない
+    if base and head:
+        lines.append("[取り込む先 ← 元のブランチ] %s ← %s" % (base, head))
+    try:
+        if not (repo and base and head):
+            raise RuntimeError("比べるブランチが分からない")
+        cmp = g.json(["api", "repos/%s/compare/%s...%s" % (repo, base, head)])
+        lines += files_lines([f.get("filename") for f in cmp.get("files") or []])
+    except Exception:
+        missed.append("変更ファイルの一覧")
+
+
 def new_item_screen(sub, args, cwd, body):
     """新しく作る PR/issue を開いた読み手に、GitHub が本文の周りに出すものを返す (画面の文, 取れなかった物)。
     題・-R・-B・-H はコマンドから読み、省かれた分(リポジトリ・既定のブランチ・今のブランチ)は gh と git で引く。
@@ -423,21 +443,7 @@ def new_item_screen(sub, args, cwd, body):
     lines = ["新しい %s%s(%s%s)" % (NEW_ITEM_SUBS[sub], "「%s」" % title if title else "",
                                   repo or "このリポジトリ", "、draft" if draft else "")]
     if sub == ("pr", "create"):
-        base = flags.get("--base") or default_branch
-        head = flags.get("--head")
-        if not head and g.cwd:
-            out = _git_text(["rev-parse", "--abbrev-ref", "HEAD"], g.cwd)
-            head = out.strip() if out else None
-            head = None if head == "HEAD" else head  # ブランチの無い状態(detached)では gh もブランチを決められない
-        if base and head:
-            lines.append("[取り込む先 ← 元のブランチ] %s ← %s" % (base, head))
-        try:
-            if not (repo and base and head):
-                raise RuntimeError("比べるブランチが分からない")
-            cmp = g.json(["api", "repos/%s/compare/%s...%s" % (repo, base, head)])
-            lines += files_lines([f.get("filename") for f in cmp.get("files") or []])
-        except Exception:
-            missed.append("変更ファイルの一覧")
+        _pr_branch_lines(g, flags, repo, default_branch, lines, missed)
     nums = referenced_numbers([title, body], None)
     if nums:
         refs = referenced_lines(g, repo, nums, "[本文が参照している番号]") if repo else []

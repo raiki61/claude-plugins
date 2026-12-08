@@ -69,13 +69,9 @@ DOC_LEFT_AGE = 24 * 3600
 DOC_LEFT_TOLD = os.path.join(DOC_DIR, "left-told")   # 知らせた残り物の帳面
 
 
-def _left_behind():
-    """書いた役が終わったまま読まれずに残った待ちの一覧・読みかけのうち、まだ知らせていない物の知らせの文。無ければ ""。"""
-    try:
-        entries = list(os.scandir(DOC_DIR))
-    except OSError:
-        return ""
-    now, old = time.time(), []
+def _left_old(entries, now):
+    """フォルダの項目 entries のうち、DOC_LEFT_AGE より古い待ちの一覧・読みかけの (更新時刻, パス) の列。"""
+    old = []
     for e in entries:
         if e.name.endswith(".pending") or e.name.endswith(DOC_READING):
             try:
@@ -84,13 +80,11 @@ def _left_behind():
                 continue   # 見ている間に消えた(ほかの口が読み終えた): 残った物に数えない
             if now - mtime > DOC_LEFT_AGE:
                 old.append((mtime, e.path))
-    if not old:
-        return ""
-    told = {(r.get("p"), r.get("m")) for r in _ledger(DOC_LEFT_TOLD)}
-    new = sorted((m, p) for m, p in old if (p, m) not in told)
-    if not new:
-        return ""
-    _note(DOC_LEFT_TOLD, [{"p": p, "m": m, "t": now} for m, p in new])
+    return old
+
+
+def _forget_left(new):
+    """知らせる残り物 new((更新時刻, パス) の列)のうち読みかけの物が、読む前に覚えた中身を忘れる。"""
     for _, p in new:   # 切られた読みかけが読む前に覚えた中身は、読まれていないので忘れる(書き直さなくても、ほかの口がまた読める)
         if p.endswith(DOC_READING):
             try:
@@ -98,6 +92,24 @@ def _left_behind():
                     _forget(_claim_parts(f.read().splitlines())[1])
             except OSError:
                 continue   # 消えたか読めない: 忘れる中身が分からない(覚えは残る)
+
+
+def _left_behind():
+    """書いた役が終わったまま読まれずに残った待ちの一覧・読みかけのうち、まだ知らせていない物の知らせの文。無ければ ""。"""
+    try:
+        entries = list(os.scandir(DOC_DIR))
+    except OSError:
+        return ""
+    now = time.time()
+    old = _left_old(entries, now)
+    if not old:
+        return ""
+    told = {(r.get("p"), r.get("m")) for r in _ledger(DOC_LEFT_TOLD)}
+    new = sorted((m, p) for m, p in old if (p, m) not in told)
+    if not new:
+        return ""
+    _note(DOC_LEFT_TOLD, [{"p": p, "m": m, "t": now} for m, p in new])
+    _forget_left(new)
     shown = [p for _, p in new[:5]]
     return ("初見読みの待ちの一覧 %d 本が、書いた会話が終わったまま読まれずに残っている(一番古い物は %d 日前。ほかの会話か、"
             "切られたサブエージェントの物)。一覧の各行(# で始まる行を除く)が読まれていない文書のパス。読むなら %s <文書のパス>、要らなければ"
