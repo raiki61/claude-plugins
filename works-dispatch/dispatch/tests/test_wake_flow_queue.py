@@ -1,0 +1,728 @@
+"""--ask・--deliver・--take・--withdraw・--note・--say・--forward が待ち受けに知らせる道（下）: 順番待ちと結果報告。"""
+
+import io
+import json
+import os
+import pathlib
+import sys
+import time
+import unittest
+from unittest import mock
+
+from . import test_deliver
+import orders
+import askqueue
+import convos
+import deliver_find
+import unstick
+import wakemark
+import wakenames
+import wakequeue
+import wakestate
+from nodes import deliver, provision, wake
+from taskcore import ledger
+from .wake_cases import dead_pid, FlowBase
+
+
+class WakeFlowQueue(FlowBase):
+    """順番待ち（--take・--withdraw・--first）と知らせ（--note・--say・--forward）と結果報告（--deliver）が、待ち受けへログの知らせで届く。"""
+
+    def test_the_same_ask_twice_returns_the_first_number(self):
+        self.listen("調べ", self.dept_place())
+        self.assertEqual(self.main(self.src, "--ask", "調べ", "--text", "これを調べて")[0], 0)
+        first = wakequeue.queued(self.inbox, self.dept_place())[0]["id"]
+        asks = len([r for r in deliver.records(self.inbox) if r.get("kind") == "ask"])
+        self.ports.now = lambda: 99
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "  これを調べて  ")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"タスク {first} → ", out)
+        self.assertEqual(len([r for r in deliver.records(self.inbox) if r.get("kind") == "ask"]), asks)   # タスクの行を足さない
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.dept_place())), 1)
+
+    def test_a_department_busy_with_an_ask_gets_the_next_one_queued(self):
+        # 待ち受けの跡は在るが今は会話の処理が見えない。前のタスクを結果報告していない
+        provision.mark(self.place, self.src, {"ask": "a0", "boss": "desk"}, self.g)
+        self.listen("調べ", self.dept_place(), owner=dead_pid())
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "次のタスク")
+        self.assertEqual(rc, 0, out)
+        rec = [r for r in deliver.records(self.inbox) if r.get("kind") == "ask"][-1]
+        self.assertEqual(rec["status"], "queued")
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.dept_place())), 1)
+        self.assertIn(rec["detail"], out)   # ログに残した訳と同じ物を出す
+        self.assertEqual(self.prompts(), [])
+
+    def test_an_idle_department_without_a_living_waiter_gets_the_ask_queued_not_typed(self):
+        # 待ち受けが居なくても窓には打たない（タスク番号 9dccfe・d70b23）。順番待ちに積み、止まった順番待ちと同じに起動し直して渡させる
+        self.listen("調べ", self.dept_place(), owner=dead_pid())   # 7 日の持ち時間が尽きた・待ち受けの誤りなど
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "これを調べて")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.prompts(), [])
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.dept_place())), 1)
+        self.assertIn(unstick.STALLED, out)
+
+    def test_an_ask_handed_meanwhile_keeps_its_asker_and_the_new_one_queues(self):
+        # 部署を読んだ時はタスクが無く待ち受けも見えなかったが、積む前に待ち受けが順番待ちのタスク a1 を渡した。新しいタスクは順番待ちに
+        # 積み、部署の属性の a1 の依頼元を上書きしない（2026-10-17 に my_notes の調べもので、窓に打った後のタスクが前のタスクの依頼元を
+        # 上書きした。タスク番号 20261017-082903-87f45f。今は窓に打たず、属性は渡すときに待ち受けが書く）
+        provision.mark(self.place, self.src, {"ask": "a0", "delivered": "a0", "boss": "desk"}, self.g)
+        self.listen("調べ", self.dept_place(), owner=dead_pid())
+        real = convos.live_window
+
+        def handed_meanwhile(dept, ports):
+            provision.mark(self.place, self.src, {"ask": "a1", "boss": "段取り"}, self.g)
+            return real(dept, ports)
+        with mock.patch.object(convos, "live_window", handed_meanwhile):
+            rc, out = self.main(self.src, "--ask", "調べ", "--text", "これを調べて")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.prompts(), [])
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual((attrs["ask"], attrs["boss"]), ("a1", "段取り"))
+        (item,) = wakequeue.queued(self.inbox, self.dept_place())
+        self.assertEqual((item["marks"]["boss"], deliver.records(self.inbox)[-1]["status"]), ("desk", "queued"))
+        self.assertIn(deliver.records(self.inbox)[-1]["detail"], out)   # ログに残した訳と同じ物を出す
+
+    def test_ask_dry_run_names_the_queue(self):
+        self.listen("調べ", self.dept_place())
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--dry-run")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(wakequeue.queue_dir(self.inbox, self.dept_place()), out)   # 積む順番待ちの置き場
+        self.assertIn("調べて", out)   # 渡す 1 行
+        self.assertEqual((deliver.records(self.inbox), wakequeue.queued(self.inbox, self.dept_place())), ([], []))
+
+    def queue_two(self):
+        """順番待ちに 2 件積み、(先の件, 後の件) を返す。"""
+        self.listen("調べ", self.dept_place())
+        self.assertEqual(self.main(self.src, "--ask", "調べ", "--text", "先のタスク")[0], 0)
+        self.ports.now = lambda: 99
+        self.assertEqual(self.main(self.src, "--ask", "調べ", "--text", "急ぎのタスク")[0], 0)
+        return wakequeue.queued(self.inbox, self.dept_place())
+
+    def test_take_pulls_a_later_ask_ahead_and_the_department_receives_it_now(self):
+        # 積んだ順を飛ばして、急ぎのタスクを今受ける（2d707e。順番待ちのファイルを手で動かさない）
+        first, urgent = self.queue_two()
+        rc, out = self.main(self.place, "--take", urgent["id"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn(urgent["line"], out)
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.dept_place())], [first["id"]])
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual((attrs["ask"], attrs["boss"]), (urgent["id"], "desk"))   # 待ち受けが渡すときと同じ属性
+        taken = [r for r in deliver.records(self.inbox) if r.get("kind") == "taken"]
+        self.assertEqual([(r["id"], r["skipped"], r["to"]["name"]) for r in taken], [(urgent["id"], [first["id"]], attrs["name"])])
+        # 記録の行で、受けた部署の会話を知らせと取り違えて起動しない（to が字の行だけが知らせ。設計の 3.1）
+        me = wakenames.address(convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), attrs["name"])
+        self.assertFalse([r for r in taken if wake.mine(r, {me})])
+
+    def test_take_waits_until_the_current_ask_is_delivered_and_only_takes_its_own_queue(self):
+        first, urgent = self.queue_two()
+        provision.mark(self.place, self.src, {"ask": "a0", "boss": "desk"}, self.g)
+        rc, out = self.main(self.place, "--take", urgent["id"])
+        self.assertEqual(rc, 2, out)
+        self.assertIn("a0", out)
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.dept_place())), 2)   # 取らない
+        provision.mark(self.place, self.src, {"delivered": "a0"}, self.g)
+        rc, out = self.main(self.src, "--take", urgent["id"])   # 本社（窓口）の順番待ちには無い
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.dept_place())), 2)
+
+    def test_take_with_ask_hands_it_on_with_the_same_number_and_asker_and_puts_it_back_on_failure(self):
+        # 担当が手一杯のとき、受け持ちの名前の付いた作業へ回す。結果報告は元の依頼元に返るよう、タスク番号と依頼元を渡す
+        first, urgent = self.queue_two()
+        seen = []
+
+        def fake_ask(a, ports, cwd, task, sent):
+            seen.append(a)
+            return rc_of_ask
+        rc_of_ask = 1
+        with mock.patch.object(orders, "ask", fake_ask):
+            rc, out = self.main(self.place, "--take", urgent["id"], "--ask", "作業", "--task", "調べ：急ぎ", "--branch", "b/x")
+        self.assertEqual(rc, 1, out)
+        self.assertIn(urgent["id"], out)
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.dept_place())], [first["id"], urgent["id"]])
+        rc_of_ask = 0
+        with mock.patch.object(orders, "ask", fake_ask):
+            rc, out = self.main(self.place, "--take", urgent["id"], "--ask", "作業", "--task", "調べ：急ぎ", "--branch", "b/x")
+        self.assertEqual(rc, 0, out)
+        a = seen[-1]
+        self.assertEqual((a.ask_id, a.brief, a.text, a.task), (urgent["id"], urgent["file"], None, "調べ：急ぎ"))
+        self.assertEqual(a.from_boss["boss"], "desk")
+        # 回す側の添え書きは、元の本文の前に置く
+        with mock.patch.object(orders, "ask", fake_ask):
+            rc, out = self.main(self.place, "--take", first["id"], "--ask", "作業", "--task", "調べ：先", "--branch", "b/y",
+                                "--text", "割り振りが回した")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(seen[-1].text, None)
+        self.assertRegex(pathlib.Path(seen[-1].brief).read_text(encoding="utf-8"), r"^割り振りが回した\n\n---\n\n.*先のタスク")
+        self.assertNotIn("ask", a.from_boss)
+        self.assertEqual(wakequeue.queued(self.inbox, self.dept_place()), [])
+        taken = [r for r in deliver.records(self.inbox) if r.get("kind") == "taken"]
+        self.assertEqual([(r["id"], r["to"], r["name"]) for r in taken], [(urgent["id"], {"ask": "作業"}, "調べ：急ぎ"), (first["id"], {"ask": "作業"}, "調べ：先")])
+
+    def test_take_with_ask_and_text_keeps_the_original_body_when_the_hand_on_fails(self):
+        # 添え書きを足した本文は元のタスクと同じファイルに書く。頼み直しが断られて順番待ちに戻すときは、元の本文に戻す
+        first, _ = self.queue_two()
+        before = pathlib.Path(first["file"]).read_text(encoding="utf-8")
+        with mock.patch.object(orders, "ask", lambda *a: 2):
+            for _ in range(2):
+                rc, out = self.main(self.place, "--take", first["id"], "--ask", "作業", "--task", "調べ：先", "--branch", "b/y",
+                                    "--text", "割り振りが回した")
+                self.assertEqual(rc, 2, out)
+        self.assertEqual(pathlib.Path(first["file"]).read_text(encoding="utf-8"), before)
+
+    def test_take_with_ask_does_not_put_back_an_ask_that_reached_the_new_department(self):
+        # 部署の会話は起動してタスクが届いたが、窓につなげずに立てる道が 0 以外を返した。前は順番待ちに戻し、同じタスクが 2 度渡った
+        first, _ = self.queue_two()
+
+        def fake_ask(a, ports, cwd, task, sent):
+            sent.update(id=a.ask_id, to={"company": "co", "name": "調べ：先", "role": "作業"})
+            return 1
+        note = "割り振りが回した"
+        with mock.patch.object(orders, "ask", fake_ask):
+            rc, out = self.main(self.place, "--take", first["id"], "--ask", "作業", "--task", "調べ：先", "--branch", "b/y",
+                                "--text", note)
+        self.assertEqual(rc, 1, out)
+        self.assertNotIn(first["id"], [q["id"] for q in wakequeue.queued(self.inbox, self.dept_place())])
+        self.assertTrue(pathlib.Path(first["file"]).read_text(encoding="utf-8").startswith(note), "届いた部署が読む本文を戻さない")
+        self.assertEqual([r["id"] for r in deliver.records(self.inbox) if r.get("kind") == "taken"], [first["id"]])
+
+    def test_withdraw_drops_an_ask_and_leaves_it_in_the_ledger(self):
+        first, urgent = self.queue_two()
+        rc, out = self.main(self.place, "--withdraw", first["id"], "--dry-run")
+        self.assertEqual((rc, len(wakequeue.queued(self.inbox, self.dept_place()))), (0, 2), out)
+        rc, out = self.main(self.place, "--withdraw", first["id"])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.dept_place())], [urgent["id"]])
+        self.assertEqual([r["id"] for r in deliver.records(self.inbox) if r.get("kind") == "withdrawn"], [first["id"]])
+        rc, out = self.main(self.place, "--withdraw", first["id"])
+        self.assertEqual(rc, 2, out)
+        self.assertIn(first["id"], out)
+        self.assertIn(ledger.STATES["dropped"][0], out)   # ログの閉じ方の字
+        self.assertEqual(len([r for r in deliver.records(self.inbox) if r.get("kind") == "withdrawn"]), 1)
+
+    def test_withdraw_closes_an_ask_the_ledger_shows_open_with_nothing_behind_it(self):
+        # 2026-10-17 の朝、--withdraw の無かった頃に段取りが順番待ちの件を手で動かし、ログには順番待ちのまま残った（my_notes の 5b3433 など）
+        first, _ = self.queue_two()
+        os.unlink(first["path"])
+        rc, out = self.main(self.place, "--withdraw", first["id"], "--dry-run")
+        self.assertEqual(rc, 0, out)
+        self.assertFalse([r for r in deliver.records(self.inbox) if r.get("kind") == "withdrawn"])
+        rc, out = self.main(self.place, "--withdraw", first["id"])
+        self.assertEqual(rc, 0, out)
+        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "withdrawn"]
+        self.assertIn(row["why"], out)   # ログに残した訳を出す
+        self.assertEqual((row["id"], row["was"], row["why"]), (first["id"], "queued", "順番待ちの置き場に無い"))
+        self.assertEqual(self.main(self.place, "--withdraw", first["id"])[0], 2)
+
+    def test_withdraw_does_not_close_an_ask_the_department_still_holds(self):
+        self.ask_taken("調べ", "--text", "これを調べて")
+        held = self.g.worktree_attrs(self.place)["ask"]
+        rc, out = self.main(self.src, "--withdraw", held)
+        self.assertEqual(rc, 2, out)
+        self.assertIn(self.place, out)
+        self.assertIn(f"--note {held}", out)   # 中止を伝えるコマンド
+        self.assertFalse([r for r in deliver.records(self.inbox) if r.get("kind") == "withdrawn"])
+        # 部署の属性がほかのタスクに替わった（10-16 の 75aeee は、69 秒後に同じ本文のタスクが別の部署へ出た）なら閉じる
+        provision.mark(self.place, self.src, {"ask": "20261019-000000-ffffff"}, self.g)
+        rc, out = self.main(self.src, "--withdraw", held)
+        self.assertEqual(rc, 0, out)
+        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "withdrawn"]
+        self.assertEqual((row["was"], row["why"]), ("working", f"受けた作業場 {self.place} の部署は、今はこのタスクを受けていない"))
+
+    def test_withdraw_closes_an_ask_whose_worktree_is_gone_and_stops_on_an_unknown_one(self):
+        # 10-16 の 75aeee: 宛先の作業場が結果報告せずに消えた
+        gone = str(pathlib.Path(self.root) / "gone")
+        i = "20261016-103911-aaaaaa"
+        deliver.log(self.inbox, {"id": i, "kind": "ask", "at": 1, "status": "sent", "file": None,
+                                 "from": {"name": "desk", "place": self.src}, "to": {"name": "点検", "path": gone}})
+        rc, out = self.main(self.src, "--withdraw", i)
+        self.assertEqual(rc, 0, out)
+        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "withdrawn"]
+        self.assertEqual((row["was"], row["why"]), ("working", f"受けた作業場 {gone} がもう無い"))
+        rc, out = self.main(self.src, "--withdraw", "20261016-103911-bbbbbb")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("20261016-103911-bbbbbb", out)
+        self.assertEqual(len([r for r in deliver.records(self.inbox) if r.get("kind") == "withdrawn"]), 1)
+
+    def test_an_ask_taken_here_is_working_and_not_closed_by_withdraw(self):
+        # --take をその場で受けたタスクは taken の行だけを残す。ログで順番待ちのままに見えると、--todo が置き場に無いと注記した
+        first, _ = self.queue_two()
+        self.assertEqual(self.main(self.place, "--take", first["id"])[0], 0)
+        rc, out = self.main(self.src, "--withdraw", first["id"])
+        self.assertEqual(rc, 2, out)
+        self.assertIn(f"--note {first['id']}", out)   # 中止を伝えるコマンド
+        self.assertFalse([r for r in deliver.records(self.inbox) if r.get("kind") == "withdrawn"])
+
+    def test_first_moves_a_queued_ask_to_the_head_and_leaves_it_in_the_ledger(self):
+        first, urgent = self.queue_two()
+        rc, out = self.main(self.src, "--first", urgent["id"], "--dry-run")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.dept_place())], [first["id"], urgent["id"]])
+        rc, out = self.main(self.src, "--first", urgent["id"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("1 件", out)
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.dept_place())], [urgent["id"], first["id"]])
+        self.assertEqual(wakequeue.take(self.inbox, self.dept_place())["id"], urgent["id"])   # 待ち受けが渡すのも先頭から
+        (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "reordered"]
+        self.assertEqual((moved["id"], moved["passed"]), (urgent["id"], [first["id"]]))
+        rc, out = self.main(self.src, "--first", urgent["id"])
+        self.assertEqual(rc, 2, out)
+
+    def test_note_on_a_queued_ask_rides_on_the_line_it_is_handed_with(self):
+        first, urgent = self.queue_two()
+        rc, out = self.main(self.src, "--note", first["id"], "--text", "範囲に B も足す")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.dept_place())], [first["id"], urgent["id"]])   # 順は替えない
+        handed = wakequeue.take(self.inbox, self.dept_place())
+        self.assertIn(first["line"], handed["line"])
+        self.assertRegex(handed["line"], rf"\nタスクの足しです（タスク番号 {first['id']} への、desk から。足しの番号 \S+）: 範囲に B も足す")
+        (rec,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "note"]
+        self.assertEqual((rec["ask"], rec["status"]), (first["id"], "queued"))
+        self.assertEqual(self.prompts(), [])
+
+    def test_note_on_a_held_ask_goes_through_the_ledger_and_not_the_window(self):
+        # ターンの途中の部署（待ち受けは居ないが跡は在る）にも、窓に打たずにログで届く。ターンの終わりの待ち受けが渡す
+        provision.mark(self.place, self.src, {"ask": "a0", "boss": "desk"}, self.g)
+        to = self.listen("調べ", self.dept_place(), owner=dead_pid())
+        rc, out = self.main(self.src, "--note", "a0", "--text", "中止する。止めて、どこまで済んだかを返す")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("a0", out)
+        self.assertEqual([w for w in self.ports.term.writes if w[0] in ("prompt", "run")], [])
+        notice = next(r for r in deliver.records(self.inbox) if isinstance(r.get("to"), str))
+        self.assertEqual((notice["to"], notice["kind"]), (to, wake.NOTE))
+        for given in ("a0", "desk", notice["id"], "中止する。止めて、どこまで済んだかを返す"):   # タスク番号・足した者・足しの番号・本文
+            self.assertIn(given, notice["text"])
+        (rec,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "note" and not isinstance(r.get("to"), str)]
+        self.assertEqual((rec["ask"], rec["status"], rec["to"]["wake"]), ("a0", "noticed", to))
+        self.assertIn(rec["detail"], out)   # ログに残した渡り方と同じ物を出す
+
+    def test_note_without_a_waiter_goes_through_the_ledger_and_stops_once_delivered(self):
+        # 待ち受けの跡の無い部署にも窓には打たず、ログの知らせで置く（タスク番号 9dccfe・d70b23）。初めての待ち受けが取りこぼさないように、
+        # 読んだ所をログの終わりに書いてから置く
+        provision.mark(self.place, self.src, {"ask": "a0", "boss": "desk"}, self.g)
+        rc, out = self.main(self.src, "--note", "a0", "--text", "B も見る")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.prompts(), [])
+        notice = next(r for r in deliver.records(self.inbox) if isinstance(r.get("to"), str))
+        self.assertEqual(notice["kind"], wake.NOTE)
+        for given in ("a0", "desk", notice["id"], "B も見る"):   # タスク番号・足した者・足しの番号・本文
+            self.assertIn(given, notice["text"])
+        self.assertTrue(os.path.exists(wakestate.pos_path(self.inbox, self.dept_place())))
+        provision.mark(self.place, self.src, {"delivered": "a0"}, self.g)
+        before = deliver.records(self.inbox)
+        rc, out = self.main(self.src, "--note", "a0", "--text", "B も見る")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("a0", out)
+        self.assertIn("--ask", out)   # 足すなら新しいタスクとして打つコマンド
+        rc, out = self.main(self.src, "--note", "nope", "--text", "x")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("nope", out)
+        self.assertEqual(deliver.records(self.inbox), before)   # 止めた足しは置かない
+        rc, out = self.main(self.src, "--note", "a0")
+        self.assertEqual(rc, 2, out)
+
+    def test_note_runs_the_note_check_of_the_company_and_stops_when_it_fails(self):
+        # 会社の足しの決まり（my_notes の見出しの印）を、その会社のフックが見えない所から打った足しにも効かせる。ゲートは会社の
+        # origin の既定のブランチの中身で走り、足しを JSON で受ける（タスク 6b548f）
+        script = pathlib.Path(self.src, "note_gate.py")
+        script.write_text("import json,sys\nd=json.load(sys.stdin)\n"
+                          "ok = d['body'].startswith('## 持ち主の言葉') and (d['side'], d['ask'], d['to']) == ('to', 'a0', '調べ') "
+                          "and 'version' in d\nprint('見出しの印が無い。')\nsys.exit(0 if ok else 1)\n", encoding="utf-8")
+        self.shape(f'note_check = {json.dumps(pathlib.Path(sys.executable).as_posix() + " note_gate.py")}\n'
+                   '[[roles]]\nname = "調べ役"\n')
+        self.g.push(self.src, self.g.commit(self.src, {"note_gate.py": script.read_text(encoding="utf-8")}, "gate"), "main")
+        self.g.fetch(self.src, "main")
+        provision.mark(self.place, self.src, {"ask": "a0", "boss": "desk"}, self.g)
+        rc, out = self.main(self.src, "--note", "a0", "--text", "B も見る", "--dry-run")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("note_check", out)   # 止めたゲートの設定の名前
+        self.assertIn("見出しの印が無い。", out)
+        rc, out = self.main(self.src, "--note", "a0", "--text", "B も見る")
+        self.assertEqual(rc, 2, out)
+        self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "note"], [])   # 止めた足しは置かない
+        rc, out = self.main(self.src, "--note", "a0", "--text", "## 持ち主の言葉\n「B も見て」")
+        self.assertEqual(rc, 0, out)
+        # 通した足しは 1 件。ログには、部署への知らせ（to が字）と足しの記録（to が宛先の表）の 2 行が同じ足しの番号で入る
+        notes = [r for r in deliver.records(self.inbox) if r.get("kind") == "note"]
+        self.assertEqual(len({r["id"] for r in notes}), 1, notes)
+        self.assertEqual(sorted(type(r.get("to")).__name__ for r in notes), ["dict", "str"], notes)
+
+    def test_note_to_a_fallen_department_revives_it_and_leaves_the_line_to_its_listener(self):
+        # 窓に会話が居ない部署への足し: ログに置いてから attach で戻す。戻した窓にも打たない（--say と同じ渡し方。タスク番号 d70b23）
+        provision.mark(self.place, self.src, {"ask": "a0", "boss": "desk"}, self.g)
+        self.fall()
+        rc, out = self.main(self.src, "--note", "a0", "--text", "C も見る")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(("run", self.window, "claude-a1 attach d"), self.ports.term.writes)
+        self.assertEqual(self.prompts(), [])
+        notice = next(r for r in deliver.records(self.inbox) if isinstance(r.get("to"), str))
+        self.assertEqual(notice["kind"], wake.NOTE)
+
+    EMPTY_BOX = f"{'─' * 20}\n❯ \n{'─' * 20}\n"   # 手の空いた窓（入力フィールドが空）
+
+    def test_say_to_a_listening_department_goes_through_the_ledger(self):
+        # タスクに結び付かない知らせも、待ち受けの居る部署には窓に打たずにログで届く（herdr で直に打たない。タスク番号 23101c）
+        to = self.listen("調べ", self.dept_place())
+        rc, out = self.main(self.src, "--say", "調べ", "--text", "main が進んだので取り込んでから続ける")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([w for w in self.ports.term.writes if w[0] in ("prompt", "run")], [])
+        notice = next(r for r in deliver.records(self.inbox) if isinstance(r.get("to"), str))
+        self.assertEqual((notice["to"], notice["kind"]), (to, wake.SAY))
+        self.assertTrue(wake.mine(notice, [to]))
+        self.assertIn("知らせです（desk から。タスク番号", notice["text"])
+        self.assertIn("main が進んだので取り込んでから続ける 返事は要らない", notice["text"])
+        (rec,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "say" and not isinstance(r.get("to"), str)]
+        self.assertEqual((rec["status"], rec["to"]["wake"], rec["to"]["name"]), ("noticed", to, "調べ"))
+        self.assertIsNone(ledger.subject(rec))   # タスクを指さない行
+
+    def test_say_to_a_pr_conversation_goes_through_the_ledger_to_its_place_without_typing(self):
+        # --pr で開いた会話（役の無い作業場）にも窓には打たず、場所の鍵の宛先（wakenames.place_address）でログに置く。作業場に開いた印
+        # （company.opened）を書き、読んだ所を知らせの前に置いて、次に張られる待ち受けが取りこぼさないようにする（タスク番号 9dccfe）。
+        # PR の番号でもブランチの名前でも引ける
+        place = str(pathlib.Path(self.root) / "pr7")
+        self.g.add_worktree(place, "feat/7", "origin/main")
+        pane = self.ports.term.open_at(place, agent="claude")["pane_id"]
+        self.ports.term.talking.add(pane)
+        self.ports.term.screen = self.EMPTY_BOX
+        rc, out = self.main(self.src, "--say", "feat/7", "--text", "x", "--dry-run")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("feat/7", out)   # 知らせる先
+        rc, out = self.main(self.src, "--say", "#7", "--text", "レビューの指摘を見てから push する")
+        self.assertEqual((rc, self.prompts()), (0, []), out)
+        here = self.g.git_dir(place)
+        to = wakenames.place_address(here)
+        (notice,) = [r for r in deliver.records(self.inbox) if isinstance(r.get("to"), str)]
+        self.assertEqual((notice["to"], notice["kind"]), (to, wake.SAY))
+        for given in ("desk", notice["id"], "レビューの指摘を見てから push する"):   # 知らせた者・タスク番号・本文
+            self.assertIn(given, notice["text"])
+        (rec,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "say" and isinstance(r.get("to"), dict)]
+        self.assertEqual((rec["status"], rec["to"]["branch"], rec["to"]["wake"]), ("noticed", "feat/7", to))
+        self.assertEqual(self.g.worktree_attrs(place).get(wakenames.OPENED), "say")
+        # 次に張られる待ち受け（場所の鍵の宛先だけを受ける）が、その知らせを渡す
+        err = io.StringIO()
+        got = wake.watch(self.inbox, here, [to], "s-pr", os.getppid(), "t", err, pause=lambda s: None)
+        self.assertEqual(got, 2)
+        self.assertIn("レビューの指摘を見てから push する", err.getvalue())
+
+    def test_say_to_a_department_without_a_listener_restarts_an_idle_talk_but_not_a_busy_one(self):
+        # 待ち受けの居ない部署: 窓には打たずログに置く。ターンの途中なら、ターンの終わりの待ち受けが渡す。手が空いていれば、
+        # 裏の会話を止めて attach で起動し直し、戻った会話の始まりの待ち受けが渡す（タスク番号 9dccfe）
+        to = self.listen("調べ", self.dept_place(), owner=dead_pid())
+        self.ports.term.screen = self.EMPTY_BOX
+        self.restartable()
+        self.ports.term.agent = lambda p: {"agent": "claude", "agent_status": "working"}
+        rc, out = self.main(self.src, "--say", "調べ", "--text", "main が進んだ")
+        self.assertEqual((rc, self.prompts(), self.stopped), (0, [], []), out)
+        (busy,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "say" and isinstance(r.get("to"), dict)]
+        self.assertIn(busy["detail"], out)   # ログに残した渡り方と同じ物を出す
+        self.ports.term.agent = lambda p: {"agent": "claude", "agent_status": "idle"}
+        rc, out = self.main(self.src, "--say", "調べ", "--text", "もう 1 つ")
+        self.assertEqual((rc, self.prompts(), self.stopped), (0, [], ["s-dept"]), out)
+        idle = [r for r in deliver.records(self.inbox) if r.get("kind") == "say" and isinstance(r.get("to"), dict)][-1]
+        self.assertIn("s-dept", idle["detail"])   # 起動し直した会話
+        self.assertNotEqual(idle["detail"], busy["detail"])
+        self.assertIn(idle["detail"], out)
+        notices = [r for r in deliver.records(self.inbox) if isinstance(r.get("to"), str)]
+        self.assertEqual([(n["to"], n["kind"]) for n in notices], [(to, wake.SAY)] * 2)
+
+    def test_say_to_a_fork_pr_refuses_instead_of_matching_a_same_named_branch(self):
+        # fork の PR のブランチの名前（main など）は、この会社の同じ名前の作業場と取り違える
+        self.ports.pr_info = lambda repo, n: {"number": n, "title": "t", "head": "main", "url": None, "state": "OPEN", "fork": True}
+        rc, out = self.main(self.src, "--say", "#9", "--text", "x")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("#9", out)
+        self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "say"], [])
+        self.assertEqual(self.prompts(), [])
+
+    def test_say_refuses_slash_text_and_unknown_targets_and_never_types_over_a_draft(self):
+        with self.subTest('コマンドの字・知らない宛先・本文の無い知らせは断る'):
+            rc, out = self.main(self.src, "--say", "調べ", "--text", "/model opus")
+            self.assertEqual(rc, 2, out)
+            self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "say"], [])
+            rc, out = self.main(self.src, "--say", "調べ", "--text", "/Users/x/a.md を読んだ", "--dry-run")   # パスで始まる文は通す
+            self.assertEqual(rc, 0, out)
+            rc, out = self.main(self.src, "--say", "nope", "--text", "x")
+            self.assertEqual(rc, 2, out)
+            self.assertIn("nope", out)
+            self.assertIn("--tree", out)   # 宛先を見るコマンド
+            rc, out = self.main(self.src, "--say", "調べ")
+            self.assertEqual(rc, 2, out)
+        # 待ち受けの居ない部署の窓に打ちかけの字が在っても、窓には打たず、起動し直しもしない（知らせはログに置く）
+        with self.subTest('待ち受けの居ない部署の窓に打ちかけの字が在っても、窓には打たず、起動し直しもしな'):
+            self.restartable()
+            self.ports.term.screen = f"{'─' * 20}\n❯ 打ちかけ\n{'─' * 20}\n"
+            rc, out = self.main(self.src, "--say", "調べ", "--text", "x")
+            self.assertEqual((rc, self.prompts(), self.stopped), (0, [], []), out)
+            (rec,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "say" and isinstance(r.get("to"), dict)]
+            self.assertIn(rec["detail"], out)   # 起動し直さなかった訳と渡る道をログに残し、同じ物を出す
+            self.assertIn(self.window, rec["detail"])
+            self.assertIn("--nudge 調べ", rec["detail"])   # 字を送るか消してから打ち直すコマンド
+            self.assertEqual(self.ports.term.read(self.window, 40), f"{'─' * 20}\n❯ 打ちかけ\n{'─' * 20}\n")
+
+    def test_forward_closes_the_held_ask_without_waking_its_asker_and_links_it_in_the_ledger(self):
+        # 窓口が受けたタスクを部署へ回しただけなら、依頼元（社長室）の会話を再開させない。回した先はログにだけ結ぶ
+        with self.subTest('回すと元のタスクを閉じ、依頼元の会話を動かさずにログで結ぶ'):
+            rc, out = self.main(self.src, "--ask", "調べ", "--text", "回すタスク", "--forward")
+            self.assertEqual(rc, 2, out)
+            self.assertIn("--forward", out)
+            self.assertEqual(wakequeue.queued(self.inbox, self.dept_place()), [])
+            provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "ask": "a0", "boss": "社長室", "boss-inbox": self.inbox}, self.g)
+            to = self.listen("調べ", self.dept_place())
+            rc, out = self.main(self.src, "--ask", "調べ", "--text", "回すタスク", "--forward", "--dry-run")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("a0", out)
+            self.assertIn("社長室", out)   # 起動しない依頼元
+            self.assertEqual((deliver.records(self.inbox), self.g.worktree_attrs(self.src).get("delivered")), ([], None))
+            rc, out = self.main(self.src, "--ask", "調べ", "--text", "回すタスク", "--forward")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("a0", out)
+            (item,) = wakequeue.queued(self.inbox, self.dept_place())
+            self.assertEqual(item["marks"]["boss"], "desk")   # 回した先の結果報告は、回した側（窓口）に返る
+            (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "ask"]
+            self.assertEqual((row["id"], row["cause"]), (item["id"], "a0"))   # タスクの行の親は、打った場所が受けていたタスク
+            (link,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "forwarded"]   # 同じ受信箱には 1 行だけ
+            self.assertEqual((link["id"], link["child"], link["to"]["name"], link["boss"]["name"]), ("a0", item["id"], "調べ", "社長室"))
+            self.assertEqual([r["to"] for r in deliver.records(self.inbox) if isinstance(r.get("to"), str)], [to])   # 社長室への知らせは無い
+            self.assertEqual(self.g.worktree_attrs(self.src)["delivered"], "a0")
+        # 閉じた後は、もう回す元のタスクが無い
+        with self.subTest('閉じた後は、もう回す元のタスクが無い'):
+            rc, out = self.main(self.src, "--ask", "調べ", "--text", "別のタスク", "--forward")
+            self.assertEqual(rc, 2, out)
+            self.assertEqual(len(wakequeue.queued(self.inbox, self.dept_place())), 1)
+        # 回して閉じたタスクへの足しは、回した先のタスクに届く（「もう結果報告した」で止めない）
+        with self.subTest('回して閉じたタスクへの足しは、回した先のタスクに届く'):
+            rc, out = self.main(self.src, "--note", "a0", "--text", "範囲に B も足す")
+            self.assertEqual(rc, 0, out)
+            self.assertIn(item["id"], out)
+            (rec,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "note"]
+            self.assertEqual(rec["ask"], item["id"])
+        # 回した先も閉じたら止める
+        with self.subTest('回した先も閉じたら止める'):
+            deliver.log(self.inbox, {"id": "f", "kind": "deliver", "ask": item["id"], "at": 9e9, "status": "sent"})
+            rc, out = self.main(self.src, "--note", "a0", "--text", "まだ足す")
+            self.assertEqual(rc, 2, out)
+            self.assertIn("a0", out)
+            self.assertEqual(len([r for r in deliver.records(self.inbox) if r.get("kind") == "note"]), 1)   # 止めた足しは置かない
+
+    def test_forward_from_another_place_closes_the_callers_own_ask(self):
+        # 部署の会話が本社へ移って --forward を打っても、本社の部署（段取り）のタスクでなく、打った会話の部署のタスクを閉じ、回した先の
+        # タスクの親と依頼元もその部署にする（タスク番号 7d7f41）
+        other = str(pathlib.Path(self.root) / "boss")
+        self.g.add_worktree(other, "dept/b", "origin/main")
+        provision.mark(other, self.src, {"role": "相談", "name": "社長室", "session": "s-boss", "ask": "q1", "boss": "段取り"}, self.g)
+        provision.mark(self.src, self.src, {"role": "段取り", "name": "段取り", "session": "s-desk", "ask": "a0", "boss": "持ち主"}, self.g)
+        self.listen("調べ", self.dept_place())
+        self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-boss"}   # 会話の一覧に見えない会話
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "回すタスク", "--forward")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("q1", out)
+        self.assertEqual(self.g.worktree_attrs(other)["delivered"], "q1")
+        self.assertNotIn("delivered", self.g.worktree_attrs(self.src))
+        (item,) = wakequeue.queued(self.inbox, self.dept_place())
+        self.assertEqual(item["marks"]["boss"], "社長室")
+        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "ask"]
+        self.assertEqual(row["cause"], "q1")
+
+    def test_forward_to_a_department_without_a_waiter_closes_the_held_ask_once_queued(self):
+        provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "ask": "a0", "boss": "社長室"}, self.g)
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "回すタスク", "--forward")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.prompts(), [])
+        (link,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "forwarded"]
+        self.assertEqual(link["child"], wakequeue.queued(self.inbox, self.dept_place())[0]["id"])
+        self.assertEqual(self.g.worktree_attrs(self.src)["delivered"], "a0")
+
+    def test_forward_does_not_close_the_held_ask_when_the_ask_did_not_reach(self):
+        provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "ask": "a0", "boss": "社長室"}, self.g)
+        # 読んでから積むまでの間に宛先が畳まれた（--handover）: 順番待ちに積まずに止まる
+        with mock.patch.object(askqueue, "moved_away", lambda before, now: True):
+            rc, out = self.main(self.src, "--ask", "調べ", "--text", "回すタスク", "--forward")
+        self.assertEqual(rc, 1, out)
+        self.assertNotIn("delivered", self.g.worktree_attrs(self.src))
+        self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "forwarded"], [])
+        rc, out = self.main(self.src, "--take", "x", "--ask", "調べ", "--forward")
+        self.assertEqual(rc, 2, out)
+        for given in ("--forward", "--ask"):
+            self.assertIn(given, out)
+
+    def test_deliver_for_returns_a_forwarded_ask_to_its_asker_without_closing_the_one_held_now(self):
+        # 窓口が回して閉じたタスク（a0）の結果を返すとき、その後に受けたタスク（a1）は閉じない
+        with self.subTest('回して閉じたタスクへ --for を付けずに返すと止める'):
+            provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "ask": "a0", "boss": "社長室", "boss-session": "s-boss",
+                                                "boss-inbox": self.inbox}, self.g)
+            self.listen("調べ", self.dept_place())
+            self.assertEqual(self.main(self.src, "--ask", "調べ", "--text", "回すタスク", "--forward")[0], 0)
+            (child,) = [r["child"] for r in deliver.records(self.inbox) if r.get("kind") == "forwarded"]
+            summary = pathlib.Path(self.root).parent / "summary.md"
+            summary.write_text(test_deliver.GOOD, encoding="utf-8")
+            rc, out = self.main(self.src, "--deliver", str(summary))   # 回して閉じたタスクへ --for を付けずに返そうとした
+            self.assertEqual(rc, 2, out)
+            self.assertIn("--for a0", out)   # 打ち直すコマンド
+        # ほかの部署が回した行の番号は渡せない（その部署の依頼元へ届く。タスク番号 b54685）
+        with self.subTest('ほかの部署が回した行の番号は渡せず、回した元か先の番号で返す'):
+            deliver.log(self.inbox, {"id": "f0", "kind": "forwarded", "child": "f1", "from": {"name": "窓口2", "place": "/elsewhere"},
+                                     "boss": {"name": "社長室", "session": "s-boss", "inbox": self.inbox}})
+            rc, out = self.main(self.src, "--deliver", str(summary), "--for", "f1")
+            self.assertEqual(rc, 2, out)
+            for given in ("f1", "desk", "窓口2"):   # 渡したタスク番号・この部署・回した部署
+                self.assertIn(given, out)
+            provision.mark(self.src, self.src, {"ask": "a1", "boss": "持ち主", "boss-session": "s-owner"}, self.g)
+            boss = self.listen("社長室", "/elsewhere/.git")
+            rc, out = self.main(self.src, "--deliver", str(summary), "--for", "nope")
+            self.assertEqual(rc, 2, out)
+            self.assertIn("nope", out)
+            for key in ("a0", child):   # 回した元の番号でも、回した先の番号でも引ける
+                rc, out = self.main(self.src, "--deliver", str(summary), "--for", key)
+                self.assertEqual(rc, 0, out)
+                notice, rec = deliver.records(self.inbox)[-2:]
+                self.assertEqual((notice["to"], notice["id"]), (boss, "a0"))
+                self.assertEqual((rec["ask"], rec["for"], rec["to"]["name"], rec["to"]["session"]), ("a0", key, "社長室", "s-boss"))
+            attrs = self.g.worktree_attrs(self.src)
+            self.assertEqual((attrs["ask"], attrs["delivered"], attrs["boss"]), ("a1", "a0", "持ち主"))   # 今のタスクはそのまま
+            rc, out = self.main(self.src, "--for", "a0")
+            self.assertEqual(rc, 2, out)
+            for given in ("--for", "--deliver"):
+                self.assertIn(given, out)
+
+    def test_deliver_for_returns_a_child_asks_answer_to_the_asker_of_the_ask_it_came_from(self):
+        # 受けたタスク（a0）を閉じずに cause 付きの --ask で回した子のタスクの答えを、a0 の依頼元へ返す。a0 を結果報告し、次のタスク（a1）を
+        # 受けた後でも、子の行に残した依頼元（cause_boss）へ届く（my_notes のタスク 20261019-005554-1f3389）
+        provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "ask": "a0", "boss": "社長室", "boss-session": "s-boss",
+                                            "boss-inbox": self.inbox}, self.g)
+        # a0 はこの部署が受けたタスク（ログのタスクの行の宛先がこの部署）。受けたタスクでも、子を回した元の番号は --for に渡せる
+        with self.subTest('a0 を結果報告した後に、子の答えを a0 の依頼元へ返す'):
+            deliver.log(self.inbox, {"id": "a0", "kind": "ask", "cause": None, "from": {"name": "社長室", "place": "/elsewhere"},
+                                     "to": {"name": "desk"}})
+            self.listen("調べ", self.dept_place())
+            self.assertEqual(self.main(self.src, "--ask", "調べ", "--text", "未解決の質問を調べて")[0], 0)
+            (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "ask" and r.get("cause") == "a0"]
+            self.assertEqual((row["cause_boss"]["name"], row["cause_boss"]["session"]), ("社長室", "s-boss"))
+            boss = self.listen("社長室", "/elsewhere/.git")
+            summary = pathlib.Path(self.root).parent / "summary.md"
+            summary.write_text(test_deliver.GOOD, encoding="utf-8")
+            rc, out = self.main(self.src, "--deliver", str(summary), "--for", row["id"])   # a0 をまだ結果報告していない
+            self.assertEqual(rc, 2, out)
+            for given in (row["id"], "a0"):   # 渡したタスク番号と、まだ結果報告していない元の番号
+                self.assertIn(given, out)
+            self.assertEqual(self.main(self.src, "--deliver", str(summary))[0], 0)   # a0 の結果報告
+            provision.mark(self.src, self.src, {"ask": "a1", "boss": "持ち主", "boss-session": "s-owner"}, self.g)
+            for key in ("a0", row["id"]):   # 元の番号でも、子の番号でも引ける
+                rc, out = self.main(self.src, "--deliver", str(summary), "--for", key)
+                self.assertEqual(rc, 0, out)
+                notice, rec = deliver.records(self.inbox)[-2:]
+                self.assertEqual((notice["to"], notice["id"]), (boss, "a0"))
+                self.assertEqual((rec["ask"], rec["for"], rec["to"]["name"], rec["to"]["session"]), ("a0", key, "社長室", "s-boss"))
+            attrs = self.g.worktree_attrs(self.src)
+            self.assertEqual((attrs["ask"], attrs["boss"]), ("a1", "持ち主"))   # 今のタスクはそのまま
+        # ほかの部署（点検）が回してこの部署が受けた子のタスク c9 は、子の番号でも元の番号でも渡せない（点検の依頼元へ届く。タスク番号 b54685
+        # の 481db2 は、届け先が割り振り自身に決まった）。誰が閉じたかも出す
+        with self.subTest('ほかの部署が回してこの部署が受けた子のタスクは渡せない'):
+            deliver.log(self.inbox, {"id": "c9", "kind": "ask", "cause": "a9", "from": {"name": "点検", "place": "/elsewhere"},
+                                     "to": {"name": "desk"}, "cause_boss": {"name": "desk", "session": "s-desk", "inbox": self.inbox}})
+            deliver.log(self.inbox, {"id": "d9", "kind": "deliver", "ask": "c9", "status": "sent", "from": {"name": "desk：c9"}})
+            for key in ("c9", "a9"):
+                rc, out = self.main(self.src, "--deliver", str(summary), "--for", key)
+                self.assertEqual(rc, 2, out)
+                for given in (key, "desk", "点検"):   # 渡したタスク番号・この部署・回した部署
+                    self.assertIn(given, out)
+            self.assertNotIn("desk：c9", out)   # a9 には結果報告の行が無い（閉じた部署を出さない）
+            rc, out = self.main(self.src, "--deliver", str(summary), "--for", "c9")
+            for given in ("c9", "desk：c9", "d9"):   # 閉じたタスク番号・閉じた部署・その結果報告
+                self.assertIn(given, out)
+
+    def test_a_child_ask_without_cause_boss_finds_the_asker_in_the_original_asks_row(self):
+        # cause_boss を書く前の版の行: 元のタスクの行（依頼元の受信箱のログに在る）の from と本文の置き場から依頼元を組み立てる
+        theirs = os.path.join("/x", "other", ".git", "company", "inbox")
+        rows = [{"kind": "ask", "id": "a0", "file": os.path.join(theirs, "a0-ask.md"), "cause": None,
+                 "from": {"name": "fc", "session": "s-fc", "account": "p1", "place": "/x/other"}},
+                {"kind": "ask", "id": "c1", "cause": "a0", "file": "/y/.git/company/inbox/c1-ask.md", "from": {"name": "調べもの"}}]
+        for key in ("a0", "c1"):
+            got = deliver_find.caused_ask(rows, key)
+            self.assertEqual((got["id"], got["boss"]["name"], got["boss"]["session"], got["boss"]["inbox"]), ("a0", "fc", "s-fc", theirs))
+        self.assertIsNone(deliver_find.caused_ask(rows, "nope"))
+        # 子が回した孫の行（cause が子）と、--take で回し直した子の行（cause が回し直した部署のタスク）が後に在っても、子の最初の行で引く
+        later = rows + [{"kind": "ask", "id": "g1", "cause": "c1", "cause_boss": {"name": "調べもの"}},
+                        {"kind": "ask", "id": "c1", "cause": "b9", "cause_boss": {"name": "ほか"}}]
+        self.assertEqual(deliver_find.caused_ask(later, "c1")["id"], "a0")
+        self.assertIsNone(deliver_find.caused_ask(rows[1:], "c1"))   # 元のタスクの行が読めなければ引けない
+
+    def test_a_machine_role_cannot_be_asked(self):
+        self.shape('[[roles]]\nname = "配布"\nmachine = true\n')
+        rc, out = self.main(self.src, "--ask", "配布", "--text", "配って", "--task", "x", "--branch", "b/x")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("配布", out)
+        self.assertIn("--call", out)   # 代わりに打つコマンド
+        self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "ask"], [])
+
+    def test_deliver_to_a_listening_asker_needs_no_window(self):
+        summary = self.ask_then_summary(test_deliver.GOOD)
+        to = self.listen("desk", self.g.git_dir(self.src))
+        self.ports.term._panes = [p for p in self.ports.term._panes if p["pane_id"] != self.desk]   # 依頼元の窓が無くても届く
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.prompts(), [])
+        notice, rec = deliver.records(self.inbox)[-2:]
+        self.assertEqual((notice["to"], notice["kind"], notice["file"]), (to, "deliver", rec["file"]))
+        self.assertIn("【結論】直した。", notice["text"])
+        self.assertEqual((rec["status"], rec["to"]["wake"]), ("sent", to))
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual(attrs["delivered"], attrs["ask"])
+
+
+    def test_deliver_finds_the_asker_by_its_talk_when_the_name_misses(self):
+        # 前の版が会話の一覧の名前（my-notes-d7）を依頼元に書いた部署: 名前では待ち受けが引けないので、頼んだ会話の id で引く
+        summary = self.ask_then_summary(test_deliver.GOOD)
+        provision.mark(self.place, self.src, {"boss": "my-notes-d7"}, self.g)
+        to = wakenames.address(convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), "段取り")
+        wakemark.claim(self.inbox, self.g.git_dir(self.src), [to], "s-desk", os.getpid(), "t", time.time())
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.prompts(), [])
+        notice, rec = deliver.records(self.inbox)[-2:]
+        self.assertEqual((notice["to"], rec["to"]["wake"]), (to, to))
+
+    def test_deliver_to_an_asker_mid_turn_goes_to_the_ledger_not_the_window(self):
+        # 依頼元の会話は生きているが、人の文で始まったターンの途中で待ち受けが止まっている（生きた印は無く、読んだ所のファイルは残る）:
+        # 窓に打ち込まずログに置き、ターンの終わりに張り直した待ち受けに渡させる（2026-10-20 に works-factory-co の工場窓口で、結果報告が
+        # 持ち主の入力として窓に打ち込まれた）
+        summary = self.ask_then_summary(test_deliver.GOOD)
+        provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "session": "s-desk"}, self.g)
+        to = self.listen("desk", self.g.git_dir(self.src))
+        wakemark.release(self.inbox, self.g.git_dir(self.src), "t")
+        self.assertIsNone(wakemark.listening(self.inbox, to))
+        listed = self.ports.list_sessions
+        self.ports.list_sessions = lambda cdir, include_done=False: [
+            {**s, "status": "busy"} if s["sessionId"] == "s-desk" else s for s in listed(cdir, include_done)]
+        company = convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g)
+        talk = self.ports.list_sessions(None)[0]
+        self.assertEqual(convos.resting_listener(self.inbox, company, {**talk, "status": "idle"}, self.ports), [])   # 手が空いている
+        # 確かめの画面で人の答えを待つ（waiting）のもターンの途中。窓に打たずログに置く（打つと確かめの画面が受ける）
+        self.assertEqual(convos.resting_listener(self.inbox, company, {**talk, "status": "waiting"}, self.ports),
+                         convos.resting_listener(self.inbox, company, talk, self.ports))
+        self.assertNotEqual(convos.resting_listener(self.inbox, company, talk, self.ports), [])
+        provision.mark(self.src, self.src, {"session": "s-other"}, self.g)   # 属性の会話が依頼元でない場所（本社のほかの会話のタスク）
+        self.assertEqual(convos.resting_listener(self.inbox, company, talk, self.ports), [])
+        provision.mark(self.src, self.src, {"session": "s-desk"}, self.g)
+        self.ports.env = {**self.ports.env, "CLAUDE_CODE_SESSION_ID": "s-dept"}   # 結果報告は部署の会話が打つ（convos.own_place）
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.prompts(), [])
+        notice, rec = deliver.records(self.inbox)[-2:]
+        self.assertEqual((notice["to"], notice["kind"], notice["file"]), (to, "deliver", rec["file"]))
+        self.assertEqual((rec["status"], rec["to"]["wake"]), ("sent", to))
+        self.assertIn("ターンの終わりに渡す", rec["detail"])
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual(attrs["delivered"], attrs["ask"])
+
+    def test_deliver_to_an_asker_without_a_listener_trace_posts_and_never_types(self):
+        # 待ち受けの居た跡の無い依頼元（フックの無い前の版の会話）にも窓に打たず、依頼元の宛先へログの知らせを置く（タスク 7714db）
+        summary = self.ask_then_summary(test_deliver.GOOD)
+        provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "session": "s-desk"}, self.g)
+        self.ports.env = {**self.ports.env, "CLAUDE_CODE_SESSION_ID": "s-dept"}   # 結果報告は部署の会話が打つ（convos.own_place）
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.prompts(), [])
+        to = wakenames.address(convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), "desk")
+        self.assertTrue([r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and r.get("to") == to and "text" in r], out)
+
+
+if __name__ == "__main__":
+    unittest.main()

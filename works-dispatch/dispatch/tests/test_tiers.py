@@ -8,7 +8,7 @@ import types
 import unittest
 
 from . import DISPATCH  # noqa: F401
-from .test_dispatch import FakePorts, make_cfg, run_main
+from .dispatch_cases import FakePorts, make_cfg, run_main
 import tierx
 import wiring
 

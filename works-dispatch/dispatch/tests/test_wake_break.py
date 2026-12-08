@@ -1,0 +1,417 @@
+"""fresh の部署を空にする・起動し直す・区切り（break）の扱い（wake_window・wake_check）。"""
+
+import io
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import time
+import unittest
+from unittest import mock
+
+import role_hook
+import wake_check
+import wake_handoff
+import wake_hook
+import wake_window
+import wake_spawn
+import unstick
+import rolelaunch
+import wakenames
+import wakequeue
+from nodes import deliver, keys, provision, role, wake
+from . import scratch
+from .wake_cases import ME, busy_reason, Window, HookBase
+
+
+class HookBreak(HookBase):
+    """fresh の部署を空にする・起動し直す・区切りの印の扱い。"""
+
+    def test_a_parked_ask_keeps_the_conversation_from_being_cleared_or_restarted(self):
+        # --wait --park の保留が在る間は、空にも起動し直しもしない（保留の答えを返す会話の中身が消える）
+        opus = rolelaunch.launch_key({"model": "opus"})
+        attrs = self.fresh_dept(launched=rolelaunch.launch_key(None), cleared=None)
+        self.put("a1")
+        got, stop = self.plan(), {"hook_event_name": "Stop", "session_id": "s1"}
+        self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus), opus)
+        self.assertTrue(wake_handoff.must_clear(stop, attrs))
+        parked = {**attrs, deliver.PARKED: json.dumps([{"id": "c1", "boss": "段取り"}])}
+        self.assertIsNone(wake_handoff.restart_due(got, stop, parked, key_of=lambda cwd, a: opus))
+        self.assertIsNone(wake_handoff.restart_due(got, stop, parked, key_of=lambda cwd, a: opus, at_rest=True))
+        self.assertFalse(wake_handoff.must_clear(stop, parked))
+
+    def test_a_break_clears_the_talk_even_with_a_parked_ask(self):
+        # 会話が自分で区切りと印した（--rest）なら、保留が在っても空にする。保留の一覧と返し方は空にした後の会話の始まりに足される
+        # （my_notes の司令塔が、持ち主の席外しが長いときに始め直せるように。タスク番号 7b8dff）
+        parked = json.dumps([{"id": "c1", "boss": "段取り", "why": "持ち主の答え"}], ensure_ascii=False)
+        provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wakenames.REST: "s1",
+                                              deliver.PARKED: parked}, self.g)
+        w = self.emptied()
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
+            self.assertEqual(self.checker({"hook_event_name": "Stop", "session_id": "s1"}, w)(), ("end", None))
+        self.assertEqual(w.writes[0], keys.CLEAR)
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertNotIn(wakenames.REST, attrs)
+        self.assertIn("タスク番号 c1", role_hook.parked_text(attrs))
+
+    def test_fresh_department_restarts_before_the_next_ask_when_the_shape_changed_its_model(self):
+        # /clear は起動したときの --model・--effort を残すので、会社の形の値が起動したときと違えば起動し直す（6bdc72）
+        opus = rolelaunch.launch_key({"model": "opus"})
+        attrs = self.fresh_dept(launched=rolelaunch.launch_key(None))
+        got = self.plan()
+        stop = {"hook_event_name": "Stop"}
+        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus))   # 渡すタスクが無い
+        self.put("a1")
+        self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus), opus)
+        for payload, attrs_, key in ((stop, attrs, rolelaunch.launch_key(None)),   # 起動したときと同じ
+                                     (stop, {**attrs, wakenames.RESTART_KEPT: opus}, opus),   # 前に起動し直さなかった値
+                                     (stop, attrs, None),   # 会社の形を読めない
+                                     ({**stop, "background_tasks": [{"id": "b"}]}, attrs, opus),
+                                     (stop, {**attrs, "fresh": None}, opus),   # 会話を引き継ぐ部署
+                                     (stop, {**attrs, wakenames.RESTARTING: got["session"]}, opus)):   # この会話の起動し直しが走っている
+            self.assertIsNone(wake_handoff.restart_due(got, payload, attrs_, key_of=lambda cwd, a: key))
+        # 前の会話の id の印は残り物（/clear の後）。起動し直してよい
+        self.assertEqual(wake_handoff.restart_due(got, stop, {**attrs, wakenames.RESTARTING: "old"}, key_of=lambda cwd, a: opus), opus)
+        # 属性の無い部署（この版より前に起動した）は旗なしで起動したと見る
+        self.assertIsNone(wake_handoff.restart_due(got, stop, {**attrs, "launched": None}, key_of=lambda cwd, a: rolelaunch.launch_key(None)))
+        tried = []
+        check = wake_check.checker(got, stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+                                  restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
+        self.assertEqual(check(), ("end", None))   # 起動し直した会話の待ち受けが渡す
+        self.assertEqual(tried, [opus])
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)
+        check = wake_check.checker(got, stop, h=Window(self.place), now=lambda: 5, me=lambda: ME,
+                                  restart=lambda got_, key: False, key_of=lambda cwd, a: opus)
+        self.assertEqual(check(), ("wake", "タスクです（タスク番号 a1）"))   # 起動し直せなければ、前の会話に渡す
+
+    def test_fresh_department_restarts_before_the_next_ask_to_move_early_off_a_hot_account(self):
+        # 起動の設定が同じでも、上限に当たる前の区切りで移すときは起動し直す（タスク番号 215886）
+        same = rolelaunch.launch_key(None)
+        attrs = self.fresh_dept(launched=same, account="a1")
+        got = self.plan()
+        stop = {"hook_event_name": "Stop"}
+        self.put("a1")
+        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: False))
+        self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: True), same)
+        # 作業場がブランチに居ない部署は起動し直せないので、--move を走らせない（movelaunch.unbranched）
+        branch = self.g.heads[os.path.realpath(self.place)]
+        self.g.heads[os.path.realpath(self.place)] = None
+        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: same, early_of=lambda g, a: True))
+        self.g.heads[os.path.realpath(self.place)] = branch
+        # 早めに移す目安は、設定と使用率の控えから読む（控えは取り直さない）
+        d = scratch()
+        cfg = os.path.join(d, "c.toml")
+        pathlib.Path(cfg).write_text(f"limits_dir = '{d}'\naccounts = [{{ name = \"a1\", command = \"c1\" }}, "
+                                     f"{{ name = \"a2\", command = \"c2\" }}]\n", encoding="utf-8")
+        hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 ** 10}, "seven_day": {"used_percentage": 50}}
+        cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
+        for name, raw in (("a1", hot), ("a2", cool)):
+            pathlib.Path(d, f"{name}.json").write_text(json.dumps(raw), encoding="utf-8")
+        here = {**attrs, "config": cfg}
+        self.assertTrue(wake_handoff.early_due(got, here, env={}))
+        self.assertFalse(wake_handoff.early_due(got, {**here, "account": "a2"}, env={}))   # 移る先の側は目安に届かない
+        self.assertTrue(wake_handoff.early_due(got, {**here, "account": "a2", wakenames.MOVE_TO: "a1"}, env={}))   # 名指し
+        self.assertTrue(wake_handoff.early_due(got, {**here, "account": "a2", wakenames.MOVE_TO: "a2"}, env={}))   # 今のアカウントの名指し（そのまま起動し直す）
+        self.assertFalse(wake_handoff.early_due(got, {**here, "config": os.path.join(d, "無い.toml")}, env={}))   # 設定が無ければ控えも無い
+        self.assertFalse(wake_handoff.early_due(got, {**here, wakenames.MOVE_KEPT: "a2"}, env={}))   # 前に起動できなかった先は選ばない
+        # 目安に達したのに移す先が無ければ、訳をログに 1 度だけ残す
+        provision.mark(self.place, self.src, {"config": cfg}, self.g)
+        for _ in range(2):
+            self.assertFalse(wake_handoff.early_due(got, {**self.g.worktree_attrs(self.place), wakenames.MOVE_KEPT: "a2"}, env={}))
+        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
+        self.assertEqual((row["status"], row["to"], row["why"]), ("skipped", None, wakenames.EARLY))
+        self.assertIn("ほかのアカウントが無い", row["detail"])
+
+    def test_a_just_started_background_talk_is_unready_until_its_transcript_exists(self):
+        path = os.path.join(self.place, "t.jsonl")
+        start = {"hook_event_name": "SessionStart", "source": "startup", "transcript_path": path}
+        self.assertTrue(wake_handoff.unready(start, "j1"))
+        self.assertFalse(wake_handoff.unready(start, None))   # 人が端末で起動した会話は、最初の文を打つまで知らせを止めない
+        for payload in ({**start, "source": "clear"}, {**start, "hook_event_name": "Stop"}, {**start, "transcript_path": None}):
+            self.assertFalse(wake_handoff.unready(payload, "j1"))
+        pathlib.Path(path).write_text('{"type":"custom-title"}\n', encoding="utf-8")
+        self.assertTrue(wake_handoff.unready(start, "j1"))   # 記録のファイルはできたが、最初の文の行がまだ無い
+        pathlib.Path(path).write_text('{"type":"custom-title"}\n{"type":"user","message":{}}\n', encoding="utf-8")
+        self.assertFalse(wake_handoff.unready(start, "j1"))
+
+    def test_an_ask_whose_text_never_reached_the_talk_is_handed_once_again(self):
+        # my_notes のタスク 4bae53: 渡した字は殺された会話の処理と消え、起動し直した会話は move-brief.md の「タスクは無い」だけを読んだ
+        boss_inbox = scratch()
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "q1", "delivered": "q0", "session": "s1",
+                                              "boss": "段取り", "boss-inbox": boss_inbox}, self.g)
+        brief = os.path.join(self.g.git_dir(self.place), "move-brief.md")
+        pathlib.Path(brief).write_text("起動し直した。受けているタスクは無い。次のタスクを待つ。\n", encoding="utf-8")
+        talk = os.path.join(self.place, "t.jsonl")
+        pathlib.Path(talk).write_text('{"content": "move-brief.md を読んで進めてください。"}\n', encoding="utf-8")
+        stop = {"hook_event_name": "Stop", "transcript_path": talk}
+        kind, text = self.checker(stop)()
+        self.assertEqual(kind, "wake")
+        self.assertIn("タスク番号 q1、段取り から", text)
+        self.assertIn("本文は 段取り に問い合わせる", text)   # 本文のファイルが無ければ、無いパスを指さない
+        pathlib.Path(boss_inbox, "q1-ask.md").write_text("タスク", encoding="utf-8")
+        self.assertIn(os.path.join(boss_inbox, "q1-ask.md"), wake_handoff.again_text(self.g.worktree_attrs(self.place), "/d.py"))
+        self.assertIn("--deliver", text)
+        (again,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "handed"]
+        self.assertEqual((again["id"], again["session"]), ("q1", "s1"))
+        self.assertTrue(again["again"])
+        self.assertIsNone(self.checker(stop)())   # 同じ会話へは 1 度まで
+        self.assertIsNone(self.checker({**stop, "transcript_path": None})())   # 記録の場所が無ければ届いたと見る
+
+    def test_an_ask_the_talk_saw_is_not_handed_again(self):
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "q1", "delivered": "q0", "session": "s1"}, self.g)
+        talk = os.path.join(self.place, "t.jsonl")
+        stop = {"hook_event_name": "Stop", "transcript_path": talk}
+        pathlib.Path(talk).write_text('{"content": "タスクです（タスク番号 q1）"}\n', encoding="utf-8")
+        self.assertIsNone(self.checker(stop)())
+        # --move の最初の文で渡したタスク（move-brief.md にタスク番号が在る）
+        pathlib.Path(talk).write_text('{"content": "move-brief.md を読んで進めてください。"}\n', encoding="utf-8")
+        pathlib.Path(self.g.git_dir(self.place), "move-brief.md").write_text("受け持ちのタスク（タスク番号 q1）を続ける", encoding="utf-8")
+        self.assertIsNone(self.checker(stop)())
+        # タスクを持つ会話がこの会話でなければ見ない
+        pathlib.Path(talk).write_text("{}\n", encoding="utf-8")
+        got = self.plan()
+        self.assertTrue(wake_handoff.unseen(got, stop, self.g.worktree_attrs(self.place)))
+        provision.mark(self.place, self.src, {"session": "s9"}, self.g)
+        self.assertFalse(wake_handoff.unseen(got, stop, self.g.worktree_attrs(self.place)))
+        self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "handed"], [])
+
+    def test_restart_first_waits_for_the_move_and_hands_the_ask_back_when_the_talk_was_not_stopped(self):
+        opus = rolelaunch.launch_key({"model": "opus"})
+        self.fresh_dept()
+        got = self.plan(sid="j1")
+        seen = []
+
+        class Done:
+            def poll(self):
+                return 0
+
+        def spawn(argv, **kw):
+            seen.append((argv, kw["cwd"]))
+            self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.RESTARTING], "j1")   # 走らせる前に印を付ける
+            return Done()
+        self.assertFalse(wake_spawn.restart_first(got, opus, spawn=spawn, now=lambda: 5))
+        (argv, cwd), = seen
+        self.assertEqual(argv[1:], ["-u", wake_spawn.DISPATCH_PY, "--move", "co/調べ", "--if-changed"])
+        self.assertEqual(cwd, self.place)
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertNotIn(wakenames.RESTARTING, attrs)
+        self.assertEqual(attrs[wakenames.RESTART_KEPT], opus)   # 同じ値では試し直さない
+
+        def stopped(argv, **kw):   # --move が前の会話を止めて印を外した
+            provision.mark(self.place, self.src, {wakenames.RESTARTING: None}, self.g)
+            return Done()
+        self.assertTrue(wake_spawn.restart_first(got, opus, spawn=stopped, now=lambda: 5))
+
+        class Later:   # --move が今は起動し直さない（ターンの途中・打ちかけの字）で終わった
+            def poll(self):
+                return wakenames.NOT_NOW
+        provision.mark(self.place, self.src, {wakenames.RESTART_KEPT: None}, self.g)
+        self.assertFalse(wake_spawn.restart_first(got, opus, spawn=lambda argv, **kw: Later(), now=lambda: 5))
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertNotIn(wakenames.RESTARTING, attrs)
+        self.assertNotIn(wakenames.RESTART_KEPT, attrs)   # 次の区切りでまた試す
+
+    @unittest.skipIf(os.name == "nt", "切り離しは /bin/sh の殻で、Windows では使わない（wake_hook・limit_hook は Windows で切り離さずに起動する）")
+    def test_the_move_runs_detached_from_the_talk_and_writes_its_output_and_end(self):
+        # 会話を止めると Claude Code はフックの子孫も止める。--move は切り離して走らせ、前の会話を止めても最後まで走る
+        d = scratch()
+        log, done = os.path.join(d, "m.log"), os.path.join(d, "m.done")
+        p = subprocess.Popen(wake.detached([sys.executable, "-c", "print('動いた')"], log, done), start_new_session=True)
+        p.wait()
+        for _ in range(200):
+            if os.path.exists(done) and pathlib.Path(done).read_text().strip():   # 殻は走らせる前に空の .done を作る
+                break
+            time.sleep(0.05)
+        self.assertEqual(pathlib.Path(done).read_text().strip(), "0")
+        self.assertEqual(pathlib.Path(log).read_text(encoding="utf-8").strip(), "動いた")
+        self.assertIsNone(wake_spawn._DoneFile(log + ".x").poll())
+        self.assertEqual(wake_spawn._DoneFile(done).poll(), 0)
+        pathlib.Path(done).write_text("75\n")
+        self.assertEqual(wake_spawn._DoneFile(done).poll(), wakenames.NOT_NOW)   # 終わりの値を読む（今は起動し直さない、を見分ける）
+        pathlib.Path(done).write_text("")
+        self.assertIsNone(wake_spawn._DoneFile(done).poll())   # 殻が書いている途中
+
+    def test_a_break_marked_by_an_earlier_talk_does_not_restart_this_one(self):
+        # 区切りの印は打った会話の id。前の会話の印が残っていても、今の会話（持ち主と話している）を起動し直さない（16:03 の段取り）
+        opus = rolelaunch.launch_key({"model": "opus"})
+        provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wakenames.REST: "s0"}, self.g)
+        tried, w = [], Window(self.place)
+        check = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "session_id": "s1"}, h=w, now=lambda: 5, me=lambda: ME,
+                                  restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
+        self.assertIsNone(check())
+        self.assertEqual((tried, w.writes), ([], []))
+
+    def test_fresh_department_is_not_cleared_while_busy_typed_or_waiting_on_background_work(self):
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "a0", "delivered": "a0",
+                                              "fresh": role.FRESH}, self.g)
+        for payload, window in (({"hook_event_name": "Stop", "background_tasks": [{"id": "b"}]}, Window(self.place)),
+                                ({"hook_event_name": "Stop"}, Window(self.place, status="working")),
+                                ({"hook_event_name": "Stop"}, Window(self.place, box="打ちかけ"))):
+            self.assertEqual(self.checker(payload, window)(), wake.HOLD)   # 空にせず、空にできるまで待つ
+            self.assertEqual(window.writes, [])
+        self.assertNotIn("cleared", self.g.worktree_attrs(self.place))
+
+    def test_fresh_department_that_cannot_be_cleared_holds_the_next_ask(self):
+        # 空にできない間は、前の会話のまま次のタスクを渡さない（my_notes のタスク 6f32b7 が 26 万トークンの会話のまま渡った）。
+        # 渡さない訳はログに 1 度だけ残し、空にできたら次のターンに回す
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "a0", "delivered": "a0",
+                                              "fresh": role.FRESH}, self.g)
+        self.put("a1")
+        place = self.g.git_dir(self.place)
+        for payload, window in (({"hook_event_name": "Stop"}, Window(self.place, status="working")),
+                                ({"hook_event_name": "Stop"}, Window(self.place, box="打ちかけ")),
+                                ({"hook_event_name": "Stop"}, Window(self.place, front=[]))):
+            check = self.checker(payload, window)
+            self.assertEqual(check(), wake.HOLD)
+            self.assertEqual(check(), wake.HOLD)
+            self.assertEqual(window.writes, [])
+            self.assertEqual(len(wakequeue.queued(self.inbox, place)), 1)
+            self.assertEqual(self.g.worktree_attrs(self.place)["ask"], "a0")
+        held = [r for r in deliver.records(self.inbox) if r["kind"] == "held"]
+        self.assertEqual(len(held), 3)   # 訳ごとに 1 度
+        self.assertIn(busy_reason(self.place), held[0]["detail"])
+        # 会話が動いている・打ちかけの字の訳は、--nudge がすぐ替わる訳（unstick.PASSING）と読んで起動し直さない。窓を確かめられない訳は読まない
+        self.assertEqual([any(p in r["detail"] for p in unstick.PASSING) for r in held], [True, True, False])
+        # 裏の処理が残るだけなら止めない（知らせをこの会話で受ける）。前の会話のまま、訳を頭に付けて渡し、起動し直さない
+        tried = []
+        kind, text = wake_check.checker(self.plan(), {"hook_event_name": "Stop", "background_tasks": [{"id": "b"}]}, h=Window(self.place),
+                                       now=lambda: 5, me=lambda: ME, restart=lambda got_, key: tried.append(key) or True,
+                                       key_of=lambda cwd, a: "other")()
+        self.assertEqual(kind, "wake")
+        self.assertIn(wake_window.NOT_CLEARED_BACKGROUND, text.splitlines()[0])
+        self.assertEqual(tried, [])
+        provision.mark(self.place, self.src, {"delivered": "a1"}, self.g)
+        self.put("a2")
+        # 会話が前の会話を持って始まった（resume・compact）ときも空にしてから。空で始まった時は渡す
+        self.assertEqual(self.checker({"hook_event_name": "SessionStart", "source": "resume"}, Window(self.place, status="working"))(),
+                         wake.HOLD)
+        got = wake_check.checker(self.plan(), {"hook_event_name": "SessionStart", "source": "startup"}, h=Window(self.place),
+                                now=lambda: 5)
+        self.assertEqual(got(), ("wake", "タスクです（タスク番号 a2）"))
+
+    def test_a_held_watcher_tries_again_each_beat_until_it_can_clear(self):
+        provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "a0", "delivered": "a0",
+                                              "fresh": role.FRESH}, self.g)
+        self.put("a1")
+        w = Window(self.place, status="working", on_clear=self.emptied().on_clear)
+        got = self.plan()
+        clock = [0.0]
+
+        def pause(sec):
+            clock[0] += sec
+            if clock[0] > 60:
+                raise AssertionError("待ち受けが終わらない")
+            if clock[0] > 10:
+                w.status = "idle"   # ターンが終わって手が空いた
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
+            rc = wake.watch(got["inbox"], got["place"], got["names"], "s1", 7, "t1", io.StringIO(), now=lambda: clock[0],
+                            pause=pause, parent=lambda: 7, check=wake_check.checker(got, {"hook_event_name": "Stop"}, h=w,
+                                                                                    now=lambda: 5, me=lambda: ME))
+        self.assertEqual(rc, 0)
+        self.assertEqual(w.writes[0], keys.CLEAR)
+        self.assertEqual(self.g.worktree_attrs(self.place)["cleared"], "a0")
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)   # 渡すのは空にした後の待ち受け
+
+    def test_a_resident_talk_is_cleared_at_the_end_of_the_turn_it_marked_a_break(self):
+        # 会話を引き継ぐ部署と窓口は、会話が自分で区切りと印した（--rest）ターンの終わりに、機械が窓に /clear を打つ（持ち主が手で打たない）
+        provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wakenames.REST: "s1"}, self.g)
+        self.put("a1")
+        w = self.emptied()
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
+            self.assertEqual(self.checker({"hook_event_name": "Stop", "session_id": "s1"}, w)(), ("end", None))
+        self.assertEqual(w.writes[0], keys.CLEAR)
+        self.assertNotIn(wakenames.REST, self.g.worktree_attrs(self.place))   # 印は 1 度で外れる
+        self.assertEqual(len(wakequeue.queued(self.inbox, self.g.git_dir(self.place))), 1)   # 次は空にした後の会話に渡す
+
+    def test_a_break_restarts_the_talk_instead_of_clearing_it_when_the_shape_changed_its_launch(self):
+        # 窓口の役の起動の設定を替えたら、区切りのターンの終わりに /clear でなく起動し直す（順番待ちが空でも。持ち主の手で起動し直さない）
+        opus = rolelaunch.launch_key({"model": "opus"})
+        provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wakenames.REST: "s1"}, self.g)
+        stop = {"hook_event_name": "Stop", "session_id": "s1"}
+        got = self.plan()
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus, at_rest=True), opus)
+        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus))   # 区切りでなければ引き継ぐ
+        self.assertIsNone(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: rolelaunch.launch_key(None), at_rest=True))
+        tried, w = [], Window(self.place)
+        check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME,
+                                  restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
+        self.assertEqual(check(), ("end", None))
+        self.assertEqual((tried, w.writes), ([opus], []))
+        w = self.emptied()   # 起動し直せなければ、前と同じく /clear で空にする
+        check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME, restart=lambda got_, key: False,
+                                  key_of=lambda cwd, a: opus)
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
+            self.assertEqual(check(), ("end", None))
+        self.assertEqual(w.writes[0], keys.CLEAR)
+
+    def test_a_break_clears_over_a_faint_suggestion_and_says_why_when_it_hands_without_clearing(self):
+        # 入力フィールドの薄字（SGR 2）は Claude Code の次の文の候補で、打てば消える。2026-10-18 に my_notes の段取りで、候補を打ちかけと見て
+        # 区切りの /clear を 1 時間打たず、訳を残さないまま前の会話に 12 回渡した
+        provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wakenames.REST: "s1"}, self.g)
+        self.put("a1")
+        stop = {"hook_event_name": "Stop", "session_id": "s1"}
+        w = self.emptied()
+        w.box = "\x1b[0m\x1b[2m消していいよ\x1b[0m"
+        with mock.patch.object(keys, "CONFIRM_LOOKS", 1):
+            self.assertEqual(self.checker(stop, w)(), ("end", None))
+        self.assertEqual(w.writes[0], keys.CLEAR)
+        # 人の打ちかけの字は消さない。前の会話のまま渡すなら、空にできなかった訳を会話とログに添える
+        provision.mark(self.place, self.src, {wakenames.REST: "s1"}, self.g)
+        w = Window(self.place, box="打ちかけ")
+        kind, text = self.checker(stop, w)()
+        self.assertEqual((kind, w.writes), ("wake", []))
+        self.assertTrue(text.endswith("タスクです（タスク番号 a1）"), text)
+        handed = [r for r in deliver.records(self.inbox) if r["kind"] == "handed"]
+        self.assertIn("打ちかけ", handed[-1]["unrested"])
+        # 空にできなかった訳（ログの unrested と同じ物）を、どの区切り〔--rest〕かと一緒に、タスクの文より前の行で会話に添える
+        head = text.splitlines()[0]
+        self.assertIn(handed[-1]["unrested"], head)
+        self.assertIn("--rest", head)
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.REST], "s1")   # 印は残る（次のターンの終わりにまた試す）
+
+    def test_a_break_is_not_cleared_with_an_open_ask_typed_text_or_outside_stop(self):
+        provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wakenames.REST: "s1"}, self.g)
+        for payload, window in (({"hook_event_name": "Stop"}, Window(self.place, box="打ちかけ")),   # 持ち主が打っている途中
+                                ({"hook_event_name": "Stop"}, Window(self.place, status="working")),
+                                ({"hook_event_name": "SessionStart"}, Window(self.place))):
+            self.assertIsNone(self.checker(payload, window)())
+            self.assertEqual(window.writes, [])
+        provision.mark(self.place, self.src, {"ask": "a0"}, self.g)   # 結果報告していないタスクが在る
+        w = Window(self.place)
+        self.assertIsNone(self.checker(window=w)())
+        self.assertEqual(w.writes, [])
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.REST], "s1")
+
+    def test_a_break_before_delivery_moves_the_talk_marked_to_move_and_never_clears_it(self):
+        # --move がターンの途中で移せずに移す印（company.move-to）を付けても、区切り（--rest）は結果報告の後にしか打てず、タスクが長いと移す時が
+        # 来なかった（タスク番号 f39d00）。印の在る会話は結果報告の前でも区切りで移り、新しい会話がタスクを続ける。タスクの途中の会話は空にしない
+        opus = rolelaunch.launch_key({"model": "opus"})
+        provision.mark(self.place, self.src, {"role": "担当", "name": "割り振り", "session": "s1", "ask": "a0", wakenames.REST: "s1",
+                                              wakenames.MOVE_TO: "a2", wakenames.LAUNCHED: opus}, self.g)
+        stop = {"hook_event_name": "Stop", "session_id": "s1"}
+        got = self.plan()
+        tried, w = [], Window(self.place)
+        check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME,
+                                  restart=lambda got_, key: tried.append(key) or True, key_of=lambda cwd, a: opus)
+        with mock.patch.object(wake_handoff, "early_due", lambda got_, attrs: bool(attrs.get(wakenames.MOVE_TO))):
+            self.assertEqual(check(), ("end", None))
+            self.assertEqual((tried, w.writes), ([opus], []))
+            check = wake_check.checker(got, stop, h=w, now=lambda: 5, me=lambda: ME, restart=lambda got_, key: False,
+                                      key_of=lambda cwd, a: opus)
+            self.assertIsNone(check())   # 移せなければ、空にせず、この会話のまま続ける
+        self.assertEqual(w.writes, [])
+        self.assertNotIn(wakenames.REST, self.g.worktree_attrs(self.place))
+
+    def test_a_typed_prompt_takes_the_break_mark_off(self):
+        # 人の文でターンが始まったら、区切りの印を外す（人と話している途中の会話を空にしない）
+        provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wakenames.REST: "s1"}, self.g)
+        wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s9"})   # 場所のほかの会話の文では外さない
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.REST], "s1")
+        wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s1"})
+        self.assertNotIn(wakenames.REST, self.g.worktree_attrs(self.place))
+
+
+if __name__ == "__main__":
+    unittest.main()

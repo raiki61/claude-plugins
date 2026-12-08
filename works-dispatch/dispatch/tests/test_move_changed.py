@@ -1,0 +1,268 @@
+"""--move --if-changed と早めの移し（形が変わった部署の起動し直し）の試験。git（tests/fakegit.py）・herdr・claude は偽物で回す。"""
+
+import os
+import pathlib
+import unittest
+from unittest import mock
+
+import deptstart
+import move
+import movehold
+import movelaunch
+import rolelaunch
+import wakenames
+from nodes import deliver, provision
+from .move_cases import MoveWorld
+
+
+class MoveIfChanged(MoveWorld, unittest.TestCase):
+    def test_if_changed_restarts_a_fresh_department_on_the_same_account_when_the_model_changed(self):
+        self.changed_world(rolelaunch.launch_key(None))
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.stopped, [("c1", "d")])
+        (got,) = seen
+        self.assertEqual(got["ns"].only_account, "a1")   # 空きがあれば同じアカウントで
+        self.assertIn(movelaunch.CHANGED, got["brief"])
+        self.assertNotIn("q1", got["brief"])   # 結果報告したタスク（delivered = ask）は渡さない
+        self.assertIsNone(got["tail"])
+        # 前の会話を止めたら待ち受けの印を外す。起動し直した会話は空なので、空にした印も書く
+        self.assertNotIn(wakenames.RESTARTING, got["attrs"])
+        self.assertEqual(got["attrs"]["cleared"], "q1")
+        (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
+        self.assertEqual((moved["from"], moved["to"], moved["why"]), ("a1", "a1", movelaunch.CHANGED))
+
+    def test_a_department_on_a_named_only_account_stays_on_it(self):
+        # 名指しのときだけ使うアカウント（named_only）で動く部署は、名指しで移せて、区切りの起動し直しでもそのアカウントに残る
+        p = pathlib.Path(self.cfg)
+        text = p.read_text(encoding="utf-8")
+        self.assertIn('name = "a1", command = "claude-a1",', text)
+        p.write_text(text.replace('name = "a1", command = "claude-a1",', 'name = "a1", command = "claude-a1", named_only = true,'),
+                     encoding="utf-8")
+        self.changed_world(rolelaunch.launch_key(None))
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(seen[-1]["ns"].only_account, "a1")
+            rc, out = self.main(self.src, "--move", "調べ", "--account", "a1")
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(seen[-1]["ns"].only_account, "a1")
+            # 名指さなければ、自動の候補（a2）へ移す
+            rc, out = self.main(self.src, "--move", "調べ")
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(seen[-1]["ns"].only_account, "a2")
+            # 上限の a1 は名指しても使わず、前の会話を止めない
+            self.stopped.clear()
+            full = {"five_hour": {"used_percentage": 100}, "seven_day": {"used_percentage": 50}}
+            self.ports.limits_seq = [{"a1": full, "a2": None}]
+            rc, out = self.main(self.src, "--move", "調べ", "--account", "a1")
+            self.assertEqual(rc, 2, out)
+            self.assertIn("止めた: アカウント a1 は、five_hour が 100% で上限", out)
+            self.assertEqual(self.stopped, [])
+
+    def test_if_limited_goes_on_in_the_same_talk_on_a_named_only_account(self):
+        p = pathlib.Path(self.cfg)
+        p.write_text(p.read_text(encoding="utf-8").replace('name = "a1", command = "claude-a1",',
+                                                           'name = "a1", command = "claude-a1", named_only = true,'), encoding="utf-8")
+        under = {"a1": {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 20}}, "a2": None}
+        self.ports.limits_seq = [under, under]
+        self.ports.term.screen = self.READY
+        provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "ask": "q1", "rest": "s-dept"}, self.g)
+        self.attach_comes_back()
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--if-limited")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.stopped, [("c1", "d")])   # 止まった会話を裏で止めて、同じアカウントで attach で戻す（移さない）
+        self.assertEqual(seen, [])
+        self.assertEqual((self.typed_lines(), self.go_on_notices()), ([], [movehold.GO_ON.format(account="a1")]))
+
+    def test_if_changed_keeps_the_talk_when_the_values_are_the_same_or_it_carries_its_talk(self):
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("起動し直さない", out)
+            # 印は待ち受けが外す（止めなかったと見て、前の会話にタスクを渡す）
+            self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.RESTARTING], "s-dept")
+            # 空いたアカウントが無ければ起動し直さない（上限のアカウントで起動すると、前の会話だけが止まる）
+            full = {"five_hour": {"used_percentage": 100}, "seven_day": {"used_percentage": 50}}
+            self.ports.limits_seq = [{"a1": full, "a2": full}]
+            provision.mark(self.place, self.src, {"launched": rolelaunch.launch_key(None)}, self.g)
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("使用率が上限に届かず、使える時間帯の中のアカウントが無い", out)
+            provision.mark(self.place, self.src, {"fresh": None}, self.g)
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+            self.assertEqual(rc, 2, out)
+            self.assertIn("区切りの印（--rest）も無い", out)
+        self.assertEqual((seen, self.stopped), ([], []))
+
+    def test_if_changed_moves_early_at_the_break_when_the_account_nears_its_limit(self):
+        # 起動の設定は同じでも、今のアカウントの枠が早めに移す目安（既定 93%）に達し、すぐ戻らなければ、空いているアカウントへ移す
+        # （上限に当たってから移ると、ターンの途中で切られて作業が消える。タスク番号 215886）
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
+        provision.mark(self.place, self.src, {"account": "a1"}, self.g)
+        far = 10 * 3600
+        self.ports.limits_seq = [{"a1": {"five_hour": {"used_percentage": 94, "resets_at": far}, "seven_day": {"used_percentage": 50}},
+                                  "a2": {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}}]
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+        self.assertEqual(rc, 0, out)
+        (got,) = seen
+        self.assertEqual(got["ns"].only_account, "a2")
+        for account in ("a1", "a2"):
+            self.assertIn(account, got["brief"])
+        (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
+        self.assertEqual((moved["from"], moved["to"], moved["why"], moved["status"]), ("a1", "a2", movelaunch.EARLY, "done"))
+        self.assertIn("5 時間の枠 94%", moved["detail"])
+
+    def test_an_early_move_that_cannot_start_is_not_tried_again_on_the_same_account(self):
+        # 起動できずに前の会話へ戻したら、同じ先へは区切りのたびに止めて戻すのを繰り返さない
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
+        provision.mark(self.place, self.src, {"account": "a1"}, self.g)
+        hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
+        cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
+        self.ports.limits_seq = [{"a1": hot, "a2": cool}, {"a1": hot, "a2": cool}]
+        seen, task = self.fake_task(rc=1)
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+            self.assertEqual(rc, 1, out)
+            self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_KEPT], "a2")
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("移さない", out)
+        self.assertEqual(len(seen), 1)
+
+    def test_an_early_move_that_cannot_start_keeps_the_accounts_it_failed_on_before(self):
+        # 起動できなかった先は、前に起動できなかった先に足していく（1 つだけ覚えると、2 つの先を交互に選び直し、区切りのたびに
+        # 止めて戻すのを繰り返す。2026-10-29、works-factory の変更のレビューで main → p1・main → p2 を約 25 秒おきに 30 回ほど）
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
+        provision.mark(self.place, self.src, {"account": "a1", wakenames.MOVE_KEPT: "a3"}, self.g)
+        hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
+        cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
+        self.ports.limits_seq = [{"a1": hot, "a2": cool}]
+        seen, task = self.fake_task(rc=1)
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_KEPT], "a2,a3")
+
+    def test_a_department_off_any_branch_is_not_moved(self):
+        # 作業場がブランチに居ない部署（detached HEAD）は、--task と同じ道で起動し直せない。前の会話を止めずに断る
+        # （止めてから断ると、attach で戻した会話の始まりの待ち受けがまた移そうとし、繰り返す。2026-10-29、works-factory の変更のレビュー）
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
+        provision.mark(self.place, self.src, {"account": "a1"}, self.g)
+        self.g.heads[os.path.realpath(self.place)] = None
+        hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
+        cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
+        full = {"five_hour": {"used_percentage": 100, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
+        self.ports.limits_seq = [{"a1": hot, "a2": cool}, {"a1": full, "a2": cool}, {"a1": full, "a2": cool}]   # --if-changed は控えを読む前に断る
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+            self.assertEqual(rc, 0, out)
+            self.assertIn(movelaunch.UNBRANCHED, out)
+            rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
+            self.assertEqual(rc, 2, out)
+            self.assertIn(movelaunch.UNBRANCHED, out)
+            rc, out = self.main(self.src, "--move", "調べ", "--if-limited", "--dry-run")
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"待つ: {movelaunch.UNBRANCHED}", out)   # 使用上限で止まったら、移さずに待つ（使えるようになれば続きの知らせを渡す）
+            rc, out = self.main(self.src, "--move", "調べ", "--if-limited", "--account", "a2")
+            self.assertEqual(rc, 2, out)   # 名指しは --if-limited でも断る（前の会話を止めない）
+            self.assertIn(movelaunch.UNBRANCHED, out)
+        self.assertEqual((seen, self.stopped), ([], []))
+        self.assertEqual([r for r in deliver.records(self.inbox) if r.get("kind") == "moved"], [])
+
+    def test_if_changed_does_not_move_early_without_a_roomy_account_or_when_the_window_resets_soon(self):
+        # 移る先が目安に届く・達した枠がすぐ戻るときは移さず、訳をログに status skipped で残す
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
+        provision.mark(self.place, self.src, {"account": "a1"}, self.g)
+        hot = {"five_hour": {"used_percentage": 94, "resets_at": 10 * 3600}, "seven_day": {"used_percentage": 50}}
+        soon = {"five_hour": {"used_percentage": 94, "resets_at": 1800}, "seven_day": {"used_percentage": 50}}
+        cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
+        self.ports.limits_seq = [{"a1": hot, "a2": {"five_hour": {"used_percentage": 93}, "seven_day": {"used_percentage": 1}}},
+                                 {"a1": soon, "a2": cool}]
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("ほかのアカウントが無いので移さない", out)
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("1 時間以内に戻るので移さない", out)
+        self.assertEqual((seen, self.stopped), ([], []))
+        rows = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
+        self.assertEqual([(r["status"], r["to"], r["why"]) for r in rows], [("skipped", None, movelaunch.EARLY)] * 2)
+
+    def test_a_move_stopped_mid_turn_marks_the_account_and_the_break_moves_there(self):
+        # 手で打った --move がターンの途中で止まったら（2026-10-19 に p3 の 5 部署）、移す先を印し、区切りの --if-changed がそこへ移す
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
+        provision.mark(self.place, self.src, {"account": "a1"}, self.g)
+        h = self.ports.term
+        h.agent = lambda pane: {"agent": "claude", "agent_status": "working"}
+        rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
+        self.assertEqual(rc, movelaunch.NOT_NOW, out)
+        self.assertIn("で移すよう印した", out)
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_TO], "a2")
+        h.agent = lambda pane: {"agent": "claude", "agent_status": "idle"}
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")   # 使用率は分からなくても、名指しで移す
+        self.assertEqual(rc, 0, out)
+        (got,) = seen
+        self.assertEqual(got["ns"].only_account, "a2")
+        self.assertNotIn(wakenames.MOVE_TO, got["attrs"])
+        moved = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
+        self.assertEqual([(r["to"], r["why"], r["status"]) for r in moved],
+                         [("a2", "持ち主か窓口が移した", "failed"), ("a2", movelaunch.EARLY, "done")])
+
+    def test_a_same_account_move_stopped_mid_turn_is_kept_and_the_break_starts_again_on_it(self):
+        # 部署が自分の会話から同じアカウントのまま起動し直そうとして、ターンの途中で止まった（2026-10-20、タスク番号 c149fa）。印を残し、
+        # 起動の設定が同じでも、次のタスクを渡す前の --if-changed が同じアカウントのまま起動し直す
+        opus = rolelaunch.launch_key({"model": "opus"})
+        self.changed_world(opus)
+        provision.mark(self.place, self.src, {"account": "a1"}, self.g)
+        h = self.ports.term
+        h.agent = lambda pane: {"agent": "claude", "agent_status": "working"}
+        rc, out = self.main(self.place, "--move", "調べ", "--account", "a1")
+        self.assertEqual(rc, movelaunch.NOT_NOW, out)
+        self.assertIn("起動し直すよう印した", out)
+        self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_TO], "a1")
+        h.agent = lambda pane: {"agent": "claude", "agent_status": "idle"}
+        rc, out = self.main(self.src, "--move", "調べ", "--if-changed", "--dry-run")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(movelaunch.SAME, out)
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+        self.assertEqual(rc, 0, out)
+        (got,) = seen
+        self.assertEqual(got["ns"].only_account, "a1")
+        self.assertIn("同じアカウント a1 のまま", got["brief"])
+        self.assertNotIn(wakenames.MOVE_TO, got["attrs"])
+        moved = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
+        self.assertEqual([(r["to"], r["why"], r["status"]) for r in moved], [("a1", movelaunch.SAME, "failed"), ("a1", movelaunch.SAME, "done")])
+        # 印が無く、起動の設定も同じなら起動し直さない
+        provision.mark(self.place, self.src, {wakenames.MOVE_TO: None, wakenames.LAUNCHED: opus}, self.g)
+        rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("起動し直さない", out)
+        # 名指した今のアカウントが上限に達していれば、ほかへ移さず、印を外す（区切りのたびに試し直さない）
+        full = {"five_hour": {"used_percentage": 100, "resets_at": 1800}, "seven_day": {"used_percentage": 50}}
+        cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
+        self.ports.limits_seq = [{"a1": full, "a2": cool}]
+        provision.mark(self.place, self.src, {wakenames.MOVE_TO: "a1"}, self.g)
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("同じアカウントのまま起動し直さない", out)
+        self.assertEqual(seen, [])
+        self.assertNotIn(wakenames.MOVE_TO, self.g.worktree_attrs(self.place))

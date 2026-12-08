@@ -12,7 +12,7 @@ _template）は、組ごとに作り直す（どの試験も、作り置きの�
 
 使い方: python3 -B works-dispatch/dispatch/tests/parallel.py [-j N] [試験の名前 ...]
   -j を省けば DISPATCH_TEST_WORKERS、それも無ければ 4（ルートの CLAUDE.md の「並べすぎない」に合わせる）。-j 1 で直列。
-  試験の名前（例 test_land・test_land.Queue）を渡せば、その試験だけを回す。
+  試験の名前（例 test_land・test_land_queue.Queue）を渡せば、その試験だけを回す。
 最後の行は unittest と同じ「OK」か「FAILED (...)」。終わりの値は、全部緑で 0、赤があれば 1。
 集めた試験の数と走った数が合わなければ赤にする（プロセスが落ちて試験が黙って抜けるのを止めるため）。
 試験の一時の物は回ごとの 1 つの親（tests/__init__.py の ROOT）の下に作らせ、終わりに親に物が残っていれば赤にする（消し忘れを止めるため）。

@@ -14,8 +14,8 @@ import shlex
 from unittest import mock
 
 from . import fakegit
-from .test_company import CompanyHerdr
-from .test_dispatch import FakePorts, fake_cfg, gitx_source, make_cfg, run_main
+from .company_cases import CompanyHerdr
+from .dispatch_cases import FakePorts, fake_cfg, gitx_source, make_cfg, run_main
 from .test_provision import git
 import dispatch
 import gitx

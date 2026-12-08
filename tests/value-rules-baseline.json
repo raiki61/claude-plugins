@@ -174,9 +174,12 @@
   "rule3": 1
  },
  "works-dispatch/dispatch/tests/test_deliver.py": {
-  "rule3": 2
+  "rule3": 1
  },
- "works-dispatch/dispatch/tests/test_dispatch.py": {
+ "works-dispatch/dispatch/tests/test_deliver_check.py": {
+  "rule3": 1
+ },
+ "works-dispatch/dispatch/tests/test_dispatch_preflight.py": {
   "rule3": 3
  },
  "works-dispatch/dispatch/tests/test_health.py": {
@@ -189,16 +192,22 @@
   "rule3": 1
  },
  "works-dispatch/dispatch/tests/test_move.py": {
-  "rule3": 3
+  "rule3": 2
+ },
+ "works-dispatch/dispatch/tests/test_move_desk.py": {
+  "rule3": 1
  },
  "works-dispatch/dispatch/tests/test_reorg.py": {
   "rule3": 1
  },
- "works-dispatch/dispatch/tests/test_role.py": {
+ "works-dispatch/dispatch/tests/test_role_hook.py": {
   "rule3": 1
  },
- "works-dispatch/dispatch/tests/test_wake.py": {
-  "rule3": 2
+ "works-dispatch/dispatch/tests/test_wake_break.py": {
+  "rule3": 1
+ },
+ "works-dispatch/dispatch/tests/test_wake_watch.py": {
+  "rule3": 1
  },
  "works-dispatch/dispatch/vendor/lib/whose_turn_facts.py": {
   "rule3": 1

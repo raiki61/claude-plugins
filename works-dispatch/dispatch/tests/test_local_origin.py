@@ -8,7 +8,7 @@ import subprocess
 import unittest
 
 from . import DISPATCH  # noqa: F401
-from .test_dispatch import FakePorts, make_cfg, quiet_ports, run_main
+from .dispatch_cases import FakePorts, make_cfg, quiet_ports, run_main
 from .test_provision import git
 import config
 import wiring

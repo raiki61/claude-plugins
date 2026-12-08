@@ -1,4 +1,4 @@
-// Runs the inline scripts of the board page (templates/board.html) in node with a fake browser, for test_board.py.
+// Runs the inline scripts of the board page (templates/board.html) in node with a fake browser, for test_board_page.py and test_board_page_inbox.py.
 // Usage: node board_page.js <page.html> <scenario.json>  -> prints one JSON object on stdout.
 //
 // The fake browser is permissive: any element property or method that is not modelled returns another fake element,

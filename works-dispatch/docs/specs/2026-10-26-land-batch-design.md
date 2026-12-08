@@ -310,7 +310,7 @@
 
 ## 13. 試験の方針
 
-`dispatch/tests/test_land.py` の今の分け方に合わせる（[internals.md](../internals.md) の試験の項）。判断の試験は試験用のクラス `FakeWorld`・`FakePorts` と git の偽物（`tests/fakegit.py`）で回す。本物の git を起動するのは、git の動きに頼る処理（重ねる・受け取る・ぶつかり）の試験（`World`・`Ports`）と、偽物の前提を確かめる `GitBoundary` だけ。
+`dispatch/tests/test_land*.py`（共通の物は `land_cases.py`）の今の分け方に合わせる（[internals.md](../internals.md) の試験の項）。判断の試験は試験用のクラス `FakeWorld`・`FakePorts` と git の偽物（`tests/fakegit.py`）で回す。本物の git を起動するのは、git の動きに頼る処理（重ねる・受け取る・ぶつかり）の試験（`World`・`Ports`）と、偽物の前提を確かめる `GitBoundary` だけ。
 
 1. 固める試験（実装の前に書く。偽物で回せる物は偽物で）: 今の道の、入れた・赤・ぶつかり・取り合い（`--keep-removal` を含む）・版上げで止まる・ゲートの間にメインブランチが進んだ・push の断り（進んでいた・保護）・CI のブランチのゲート・代表の clone のそろえと知らせ・合図とその帰属（`calls.fire` に渡る属性）・`company.base`・片付け・`mode = "pr"`・`--dry-run`、の出力と終わりの値。今の試験で足りない所を足す。16 の 3 の「残る」の行は、どれもここのどれかで押さえる。
 2. 判断の試験（`FakeWorld`・`FakePorts`）:

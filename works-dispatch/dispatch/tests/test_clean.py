@@ -8,7 +8,7 @@ import pathlib
 import unittest
 
 from . import DISPATCH, fakegit  # noqa: F401
-from .test_dispatch import FakeHerdr, FakePorts, fake_cfg, gitx_source
+from .dispatch_cases import FakeHerdr, FakePorts, fake_cfg, gitx_source
 from .test_provision import git, make_world
 import dispatch
 import gitx
