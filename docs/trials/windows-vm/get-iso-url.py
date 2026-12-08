@@ -1,5 +1,8 @@
 # Fido.ps1 (pbatard/Fido) の手順を写したもの: ARM64 の Windows 11 ISO のダウンロードの口の URL を得る
 import json, re, sys, time, uuid, urllib.request
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8")
 EDITION = sys.argv[1] if len(sys.argv) > 1 else "3816"   # 3816 = Windows 11 Home/Pro/Edu ARM64 (Fido の表)
 ORG, PROFILE, INST = "y6jn8c31", "606624d44113", "560dc9f3-1aa5-4a2f-b63c-9e18f8d0e175"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:130.0) Gecko/20100101 Firefox/130.0"

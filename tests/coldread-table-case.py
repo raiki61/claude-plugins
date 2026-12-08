@@ -20,6 +20,9 @@ import pathlib
 import sys
 import tempfile
 import subprocess
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8")
 
 gate_path = os.path.join(os.path.dirname(__file__), "..", "gates", "hooks", "coldread-gate.py")
 spec = importlib.util.spec_from_file_location("coldread_gate", gate_path)

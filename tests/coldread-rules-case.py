@@ -13,6 +13,9 @@ import importlib
 import sys
 
 from coldread_rules_fixtures import _WORK_DIR, FAILED, guarded, RULES
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8")
 
 PARTS = ("coldread_rules_bodies", "coldread_rules_comments", "coldread_rules_words", "coldread_rules_places")   # 読むと決まりを RULES に載せる
 for _name in PARTS:
