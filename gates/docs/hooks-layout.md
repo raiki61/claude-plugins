@@ -13,14 +13,14 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 
 ## 構成図
 
-入口は 4 本で、中身は役目ごとの部品に在る。矢印は「import する」の向きで、どの部品も自分より下の物だけを読む（循環しない）。「下」は、読まれる側（図では下に書く）で、`tach.toml` の `depends_on` に書かれる先。「上」は読む側。
+入口は 4 本で、中身は役目ごとの部品に在る。矢印は「import する」の向きで、どの部品も自分より下の物だけを読む（循環しない）。「下」は読まれる側（`tach.toml` の `depends_on` に書かれる先）、「上」は読む側。一覧の並びの上下とは別で、下の coldread の部品の一覧は、下回り（読まれる側）を先に書く。
 
 - 入口（`hooks.json` が起動する。Tach では `<root>`）
   - `coldread-gate.py`: 投稿の初見読み（引数なし）・ローカルの文書の初見読み（`docs-record`・`docs-check`・`docs-check-async`・`docs-session-end`）・main に入れる前のゲート（`branch-check`）・手で 1 本読む（`read`）・観点の正本を出す（`prompt`）。coldread は、会話の経緯を持たない読み手（`claude -p`）に、投稿の本文やローカルの文書を初見で読ませて通じるかを確かめる仕組みで、この入口が 1 つにまとめている。中身は下の `coldread_*` を全部読み、名前を写すだけ。
   - `search-gate.py` → `searchgate_*`。`wait-gate.py` → `waitgate_*`。`dest-gate.py`（投稿の宛先を許可一覧で縛る）は部品を持たない。この 3 本は `gate_shell` を読み、要るときだけ `gate_shell.load_coldread()` で `coldread-gate.py` をパスから読む（import の文でないので Tach は見ない）。
 - 殻の共有: `gate_shell`（標準入出力を UTF-8 に・coldread を読む口・止めた記録を書いて拒む口）→ `vendor.claude_auth`。
 - 認証: `vendor/claude_auth.py`（Tach では `vendor.claude_auth`、読む側は `from vendor import claude_auth`。読み手の `claude -p` を起動するときに、認証を子の環境へ足す部品。`coldread_common` は、状態の置き場を決めるときに、Claude Code の設定の置き場の求め方をこの部品から借りる）。正本はリポジトリの `libs/claude-auth/claude_auth.py` で、ここは写し。直すのは正本だけ（`scripts/shared-copies.py` が揃える）。`vendor/` は写しだけの置き場で、`vendor/__init__.py` は空（置き場と読み方の決まりは docs/standards/shared-libraries.md の決まり 5・7）。
-- coldread の部品（上の物ほど下回り。「→」は、左の部品が右の部品を読む（import する）向き。「何も読まない」は、ほかの部品を import しない意味）。「投稿」は、`gh` で GitHub に書き込むコマンド（issue・PR の本文やコメントなど）と、works-dispatch の結果報告（`--deliver`）の送信を指す。works-dispatch は、部署（作業ごとの別の会話）を立てて頼み・結果報告を返すこのリポジトリのプラグイン（`works-dispatch/`）
+- coldread の部品（一覧の先に書いた物ほど下回り。「→」は、左の部品が右の部品を読む（import する）向き。「何も読まない」は、ほかの部品を import しない意味）。「投稿」は、`gh` で GitHub に書き込むコマンド（issue・PR の本文やコメントなど）と、works-dispatch の結果報告（`--deliver`）の送信を指す。works-dispatch は、部署（作業ごとの別の会話）を立てて頼み・結果報告を返すこのリポジトリのプラグイン（`works-dispatch/`）
   - `coldread_common`: 状態の置き場・ロック・失敗の知らせ・git の呼び方（`_git` は bytes、`_git_text` は字）→ `vendor.claude_auth`
   - シェルの字の解析（下の「投稿の判定」）: `coldread_lex`（何も読まない）・`coldread_subst` → lex・`coldread_shield` → lex・`coldread_normalize` → lex・subst・shield・`coldread_shell` → lex・subst
   - `coldread_dispatch`: works-dispatch の結果報告の読み（送る要約のうち持ち主に向けた問い `[[open]]` だけの取り出し `owner_view` と、送った本文を覚えるための要約の値 `sent_digests`）。ほかの部品を import しない
@@ -54,7 +54,7 @@ works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、
 
 ### 投稿の判定（シェルの字の解析・コマンドの見分け・本文の取り出し）
 
-分ける前は `coldread_shell`（1381 行）・`coldread_classify`（1197 行）・`coldread_body`（870 行）の 3 本だった。今は次のように分けた（上の物ほど下回り）。
+分ける前は `coldread_shell`（1381 行）・`coldread_classify`（1197 行）・`coldread_body`（870 行）の 3 本だった。今は次のように分けた（一覧の先に書いた物ほど下回り）。
 
 - `coldread_lex`: シェルの字を読む下回り。本文を運ぶ旗と予約語と区切りの表・盾の印の形・括弧と case と # の読み。読めないと決めたことを伝える `_Unreadable` もここに置く。
 - `coldread_subst`: `$( )`・`` ` ` ``・`${ }` の置換の範囲と、展開される置換・変数が在るかの見分け。
@@ -72,7 +72,7 @@ works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、
 
 「役」は、文書を書いた会話（親の会話か、サブエージェント）。「待ちの一覧」は、書いたのにまだ読まれていない文書のパスを役ごとに溜める帳面で、場所は `coldread_doc_state` が決める。「切られた口」は、読みの途中で止まった読む口。
 
-分ける前は `coldread_docs.py` 1 本（1638 行）に、記録の口（docs-record）と読む口（docs-check）と、main に入れる前のゲート（`coldread_branch`）・投稿のゲート（`coldread_post`）が借りる部品が同居していた。`coldread_branch` は 1 本の読みと抜き出しを借りるだけなのに、読む口の流れ全体に依存していた。今は次のように分けた（上の物ほど下回り）。
+分ける前は `coldread_docs.py` 1 本（1638 行）に、記録の口（docs-record）と読む口（docs-check）と、main に入れる前のゲート（`coldread_branch`）・投稿のゲート（`coldread_post`）が借りる部品が同居していた。`coldread_branch` は 1 本の読みと抜き出しを借りるだけなのに、読む口の流れ全体に依存していた。今は次のように分けた（一覧の先に書いた物ほど下回り）。
 
 - `coldread_doc_state`: 状態の置き場のパス・1 回の終わりの読みの時間と数の上限・役の名前と待ちの一覧の場所・帳面（JSON の行）の読み書き・読んだ中身の一覧・指摘の全文の書き出し。ほかの文書の部品を読まない。
 - `coldread_doc_writes`: Bash のコマンドの字と、書くツールの入力から、どの文書を書いたかを読む。ファイルも git も見ない。
