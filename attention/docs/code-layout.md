@@ -20,8 +20,8 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   reflect.py → reflect_ を略した sessions・github・assets・privacy・ledger・fields と、pagefile・vscode_view・atomic
   my-turn-prep.py → my_turn_ を略した git・base・stage0・prior・quotes・record と、localgit     my-turn-headless.py → my_turn_record・claude_auth
   project-dates.py → ghpage・ghcli     figure-check.py → eawidth     open-file.py（bin/attention-open の中身）→ vscode_opener
-  steps-prep.py → steps_ を略した io・deps・names・shape と、atomic・people（と my-turn-prep.py を、import でなくファイルのパスを指して読み込み、その my_turn_git で gh を呼ぶ。
-                  依頼の行の識別子は steps/world/excerpts.py の banned_tokens で取る）
+  steps-prep.py → steps_ を略した io・deps・names・shape と、atomic・people・steps/world/excerpts.py（と my-turn-prep.py を、import でなくファイルのパスを指して読み込み、
+                  その my_turn_git で gh を呼ぶ）
   steps-headless.py → steps_io・steps_shape・claude_auth（と my-turn-headless.py を、同じくファイルのパスを指して読み込む）
   ▼
 処理の部品（scripts/lib/。/catchup の役目ごと。読む先は attention/tach.toml の depends_on）
@@ -293,7 +293,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 Workflow のツールが読むのは 1 本の台本で、台本はほかのファイルを import できない（https://code.claude.com/docs/en/workflows の「No module loading」）。そこで、人が直す元と、ツールが読む 1 本を分けた。元は役目ごとの部品（`workflow-parts/<名>/*.js`）・観点の文（`prompts/**/*.md`）・小さな関数（`prompts/helpers.js`）で、生成器 `scripts/gen-prompts.mjs` が TARGETS の `parts` の順につないで `workflows/<名>.js` を書く。部品は前の部品の名前を使う（同じ 1 本の台本の続きなので、import は無い）。
 
-- `my-turn-dig/`: `meta.js`（Workflow の一覧に出る meta）・`head.js`（設計の出典と小さな文字の部品）・`setup.js`（起動の合図・args・段ごとのモデル・小さな部品・スキーマ）・`checks.js`（空のフィールドの表・数の台帳・走る間に変わらない文・観点の表・段 0 の値）・`tree.js`（ルート・木の状態・W6・W7・上限・前の回の使い回し）・`dig.js`（段 1〜10。目的から引用の照合まで）・`refute.js`（段 11〜15 と最後の段・数・記録）。
+- `my-turn-dig/`: `meta.js`（Workflow の一覧に出る meta）・`head.js`（設計の出典と小さな文字の部品）・`setup.js`（起動の合図・args・段ごとのモデル・小さな部品・スキーマ）・`checks.js`（空のフィールドの表・数の台帳・走る間に変わらない文・観点の表・段 0 の値）・`tree.js`（ルート・木の状態・ノード 1 つを掘る段 W6・同じ問いをまとめる段 W7・上限・前の回の使い回し）・`dig.js`（段 1〜10。目的から引用の照合まで）・`refute.js`（段 11〜15 と最後の段・数・記録）。
 - `dig-world/`: `meta.js`・`head.js`（起動の合図）・`setup.js`（args の検査・モデル・スキーマ・数）・`prompts.js`（言い直す・探す・取り直し・一般の構造・比べる段の文と受け入れの検査）・`run.js`（段を回す所）。
 - `dig-lines/`: `meta.js`・`head.js`・`setup.js`・`run.js`。
 - `prompts/helpers.js` は 3 本が同じ字で持っていた小さな関数の正本（文字の掃除・`fnv`・base64・手段の語・sum の正規化 `canon`・スキーマの部品・args の照合の止め `argsStop`）。前は my-turn-dig.js が写しを手で持ち、dig-world.js と dig-lines.js の区画は jscpd の印で重なりから外していた。今は 3 本とも生成の区画で取るので、写しも印も無い。
