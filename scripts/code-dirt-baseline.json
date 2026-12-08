@@ -1,7 +1,6 @@
 {
  "items": {
   "clones": {
-   "attention/scripts/lib/vscode_view.py と works-dispatch/dispatch/vscode.py": 10,
    "gates/hooks/run-python.sh と works-dispatch/hooks/run-python.sh": 14,
    "scripts/shared-copies.py と scripts/terms.py": 9
   },

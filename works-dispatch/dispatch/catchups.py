@@ -473,7 +473,7 @@ class _Listing:
                 ports.save_cost(cfg.limits_dir, cost.samples(self.before, ports.read_limits(cfg.limits_dir, measured), counts))
             except cost.CostError as e:
                 self.notes.append(f"{e}（この回の測った値は書かなかった）")
-        # 起動した会話には /catchup のページを開かせていない（launch の ATTENTION_CATCHUP_OPEN=0）。送り終えた件だけ、ここで 1 回扱う（旗が 1 なら開き、既定は path を報告に出す）
+        # 起動した会話には /catchup のページを開かせていない（launch の ATTENTION_CATCHUP_OPEN=0）。送り終えた件だけ、ここで 1 回、フォーカスを取らずに開く（旗が 0 なら開かず path を報告に出す）
         opened = ports.open_pages(self.repo, [r["number"] for r, _ in ready
                                               if r["kind"] == "pr" and self.results.get(r["number"]) in ("sent", "refreshed")])
         if opened:

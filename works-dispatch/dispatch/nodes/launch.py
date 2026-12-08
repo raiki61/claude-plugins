@@ -7,7 +7,7 @@
 起動した後に、そのペインに会話が見えることを herdr から読み戻してから返す（送ったつもりで起きていない、を返さない）。
 打ち込む前に、ペインの前にシェルだけが居ることを確かめる。vim・dev server・別の会話が残っていれば打ち込まない（pane_busy）。
 起動した後に確認の画面（フォルダの信頼・ログインなど）で止まったら、blocked で返し、/catchup は送らない。
-POSIX のシェルでは、コマンドの前に `ATTENTION_CATCHUP_OPEN=0` を置く。attention の /catchup は旗が 1 なら書いたページを VS Code の窓に
+POSIX のシェルでは、コマンドの前に `ATTENTION_CATCHUP_OPEN=0` を置く。attention の /catchup は旗が 0 でなければ書いたページを VS Code の窓に
 開くが、dispatch は何件も一度に起動するので、窓にタブが一気に開かないようにする（ページは書かれ、一覧のページに載る）。
 シェル関数のアカウントのコマンドにも、この前置きは関数の間だけ環境変数として渡る（bash・zsh で確かめた）。
 PR・issue の会話には `--settings <templates/session-settings.json>` を付け、選択肢の画面で問うツール（AskUserQuestion）を外す。その画面で

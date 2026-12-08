@@ -1,5 +1,7 @@
-"""vscode.py（送り終えた PR の /catchup のページを、ATTENTION_CATCHUP_OPEN=1 のときだけ VS Code の窓に開く口）の試験。code も窓も偽物。"""
+"""vscode.py（送り終えた PR の /catchup のページを、attention の拡張に頼んでフォーカスを取らずに VS Code の窓に開く口）の試験。
+拡張は偽物（~/.cache/attention/opener/ の下のファイルを、拡張の代わりに試験が読み書きする）。"""
 
+import json
 import os
 import pathlib
 import sys
@@ -10,57 +12,120 @@ import vscode  # noqa: E402
 from . import scratch  # noqa: E402
 
 
-class OpenPages(unittest.TestCase):
-    def setUp(self):
-        self.tmp = pathlib.Path(scratch())
-        self.socks = []
-        for i, name in enumerate(("vscode-ipc-old.sock", "vscode-ipc-new.sock")):
-            s = self.tmp / name
-            s.write_text("")
-            os.utime(s, (1000 + i, 1000 + i))
-            self.socks.append(str(s))
-        self.calls = []
+class Clock:
+    """時計と sleep の偽物。sleep のたびに on_sleep（拡張の代わり）を呼んで時を進める。"""
+    def __init__(self, on_sleep=None):
+        self.now = 10_000.0
+        self.on_sleep = on_sleep or (lambda: None)
 
-    def run_ok(self, argv, env):
-        self.calls.append((argv, env["VSCODE_IPC_HOOK_CLI"]))
-        return 0 if env["VSCODE_IPC_HOOK_CLI"].endswith("new.sock") else 1
+    def __call__(self):
+        return self.now
+
+    def sleep(self, sec):
+        self.now += sec
+        self.on_sleep()
+
+
+class Opener(unittest.TestCase):
+    def setUp(self):
+        self.home = pathlib.Path(scratch())
+        self.base = vscode.opener_dir(self.home)
+
+    def beat(self, pid, age, clock):
+        p = self.base / "alive" / f"{pid}.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("{}")
+        os.utime(p, (clock.now - age, clock.now - age))
+
+    def requests(self):
+        return [json.loads(p.read_text()) for p in sorted((self.base / "requests").glob("*.json"))]
+
+    def answer(self, pids, ok=True, error=""):
+        """動いている窓（pids）の拡張が、まだ答えていない頼みのすべてに答える。"""
+        for req in self.requests():
+            for pid in pids:
+                ack = self.base / "acks" / f"{req['id']}.{pid}.json"
+                if not ack.exists():
+                    ack.parent.mkdir(parents=True, exist_ok=True)
+                    ack.write_text(json.dumps({"ok": ok, "error": error, "window": "w"}))
 
     def test_page_path_follows_the_catchup_layout(self):
-        self.assertEqual(vscode.page_path("o/r", 12, home=self.tmp),
-                         self.tmp / ".cache" / "attention" / "catchup" / "o-r" / "12.html")
+        self.assertEqual(vscode.page_path("o/r", 12, home=self.home),
+                         self.home / ".cache" / "attention" / "catchup" / "o-r" / "12.html")
 
-    def test_all_pages_go_to_every_socket_in_one_call_each(self):
-        line = vscode.open_pages(["/p/1.html", "/p/2.html"], env={"TMPDIR": str(self.tmp), "ATTENTION_CATCHUP_OPEN": "1"},
-                                 run=self.run_ok, which=lambda c: "/bin/code")
-        self.assertEqual([s for _, s in self.calls], [self.socks[1], self.socks[0]])   # 新しい順に全部
-        self.assertEqual(self.calls[0][0], ["/bin/code", "--reuse-window", "/p/1.html", "/p/2.html"])
-        self.assertEqual(line, "/catchup のページ 2 件を VS Code の窓 1 個に開いた")
+    def test_no_live_window_writes_nothing(self):
+        clock = Clock()
+        self.beat("1", vscode.BEAT_STALE_SEC + 1, clock)   # 古い印は死んだ窓
+        self.assertIsNone(vscode.request_all(["/p/1.html"], self.home, clock, clock.sleep))
+        self.assertFalse((self.base / "requests").exists())
 
-    def test_default_does_not_open_and_shows_the_paths(self):
-        # 旗が未設定なら開かない（開くと持ち主の端末からフォーカスを取る）。path は出す
-        line = vscode.open_pages(["/p/1.html", "/p/2.html"], env={"TMPDIR": str(self.tmp)}, run=self.run_ok,
-                                 which=lambda c: "/bin/code")
-        self.assertIn("フォーカス", line)
-        self.assertIn("ATTENTION_CATCHUP_OPEN=1", line)
+    def test_every_page_is_asked_once_and_answers_are_gathered_then_cleaned(self):
+        seen = []
+        clock = Clock(lambda: (seen.extend(self.requests()), self.answer(["1", "2"])))
+        self.beat("1", 0, clock)
+        self.beat("2", 5, clock)
+        waited, answers = vscode.request_all(["/p/1.html", "/p/2.html"], self.home, clock, clock.sleep)
+        self.assertEqual(waited, 2)
+        # 頼みは全件を先に書く（返事を待ってから次を書かない）。プレビューのタブで置き換わらないよう preview は偽
+        self.assertEqual(sorted(r["path"] for r in seen), ["/p/1.html", "/p/2.html"])
+        self.assertTrue(all(r["view_type"] == vscode.VIEW_TYPE and r["preview"] is False and r["id"] for r in seen))
+        self.assertEqual({p: len(a) for p, a in answers.items()}, {"/p/1.html": 2, "/p/2.html": 2})
+        self.assertEqual(self.requests(), [])
+        self.assertEqual(list((self.base / "acks").glob("*.json")), [])
+
+    def test_waiting_stops_when_answers_stop_coming(self):
+        clock = Clock()
+        self.beat("1", 0, clock)
+        start = clock.now
+        waited, answers = vscode.request_all(["/p/1.html"], self.home, clock, clock.sleep)
+        self.assertEqual((waited, answers), (1, {"/p/1.html": []}))
+        self.assertLess(clock.now - start, vscode.ACK_WAIT_SEC + 1)
+
+
+class OpenPages(unittest.TestCase):
+    def fake(self, result):
+        calls = []
+
+        def request(paths, home):
+            calls.append(paths)
+            return result(paths) if callable(result) else result
+        return calls, request
+
+    def test_unset_flag_opens_like_attention(self):
+        calls, request = self.fake(lambda ps: (2, {p: [{"ok": True}, {"ok": True}] for p in ps}))
+        line = vscode.open_pages(["/p/1.html", "/p/2.html"], env={}, request=request)
+        self.assertEqual(calls, [["/p/1.html", "/p/2.html"]])
+        self.assertEqual(line, "/catchup のページ 2 件を、VS Code の窓 2 個でフォーカスを取らずに開いた")
+
+    def test_flag_zero_does_not_ask(self):
+        calls, request = self.fake(None)
+        line = vscode.open_pages(["/p/1.html"], env={"ATTENTION_CATCHUP_OPEN": "0"}, request=request)
+        self.assertEqual(calls, [])
+        self.assertIn("ATTENTION_CATCHUP_OPEN=0", line)
+        self.assertIn("/p/1.html", line)
+
+    def test_no_window_shows_paths_and_the_setup(self):
+        _, request = self.fake(None)
+        line = vscode.open_pages(["/p/1.html", "/p/2.html"], env={"ATTENTION_CATCHUP_OPEN": "1"}, request=request)
+        self.assertIn("/catchup setup", line)
         self.assertIn("/p/1.html、/p/2.html", line)
-        self.assertEqual(self.calls, [])
 
-    def test_flag_no_cli_no_window_and_nothing_to_open(self):
-        env = {"TMPDIR": str(self.tmp), "ATTENTION_CATCHUP_OPEN": "1"}
-        self.assertIn("ATTENTION_CATCHUP_OPEN=0", vscode.open_pages(["/p/1.html"], env={**env, "ATTENTION_CATCHUP_OPEN": "0"},
-                                                                     run=self.run_ok, which=lambda c: "/bin/code"))
-        self.assertIn("code が見つからない", vscode.open_pages(["/p/1.html"], env=env, home=self.tmp, run=self.run_ok,
-                                                             which=lambda c: None))
-        self.assertIn("繋がっていない", vscode.open_pages(["/p/1.html"], env=env, run=lambda a, e: 1, which=lambda c: "/bin/code"))
-        self.assertIsNone(vscode.open_pages([], env=env, run=self.run_ok, which=lambda c: "/bin/code"))
-        self.assertEqual(self.calls, [])
+    def test_pages_left_unopened_are_named_with_the_reason(self):
+        _, request = self.fake((1, {"/p/1.html": [{"ok": True}], "/p/2.html": [{"ok": False, "error": "置き場の外"}]}))
+        line = vscode.open_pages(["/p/1.html", "/p/2.html"], env={}, request=request)
+        self.assertIn("1 件を開き、1 件は開いていない", line)
+        self.assertIn("置き場の外", line)
+        self.assertTrue(line.endswith(": /p/2.html"))
+        _, request = self.fake((1, {"/p/1.html": []}))
+        self.assertIn("応えなかった", vscode.open_pages(["/p/1.html"], env={}, request=request))
 
-    def test_failure_inside_is_swallowed(self):
-        def boom(argv, env):
+    def test_nothing_to_open_and_failure_inside(self):
+        _, request = self.fake(None)
+        self.assertIsNone(vscode.open_pages([], env={}, request=request))
+
+        def boom(paths, home):
             raise RuntimeError("x")
-        line = vscode.open_pages(["/p/1.html"], env={"TMPDIR": str(self.tmp), "ATTENTION_CATCHUP_OPEN": "1"}, run=boom,
-                                 which=lambda c: "/bin/code")
-        self.assertIn("RuntimeError", line)
+        self.assertIn("RuntimeError", vscode.open_pages(["/p/1.html"], env={}, request=boom))
 
 
 if __name__ == "__main__":

@@ -205,7 +205,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `ghx.py` — gh への口（PR と issue・アカウントの鍵・issue へのブランチの結び）。
 - `tierx.py` — 要るツールの段の点検（tiers プラグイン）への口。
 - `rentx.py` — 借りるか買うかの判断（rent-or-buy プラグイン）への口。
-- `vscode.py` — VS Code への口。
+- `vscode.py` — VS Code への口（attention の拡張にファイルで頼み、フォーカスを取らずにページを開く）。
 
 ### 下回り
 
@@ -278,7 +278,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 - 引数の表 `_parser`（`dispatch.py`）: argparse の引数の表だけで、分岐を持たない。行は引数 1 つずつの宣言で、分けると、どのコマンドがどの引数を持つかを 1 か所で見渡せなくなる。
 - 複数アカウントの部品の写し `vendor/multi_account.py`（正本は `multi-account/multi_account.py`。約 700 行）: 正本の決まりが「1 ファイルで写せる」（`multi-account/docs/design.md` の 3 の 1。ほかのリポジトリへは 1 ファイルを SHA を決めて写す）で、正本の試験 `Boundary` が見る。分けると、写す側が組のファイルを揃えて写す手順が要る。
-- ほかのプラグインとの重なり 2 組（`hooks/run-python.sh` と gates の `hooks/run-python.sh`、`dispatch/vscode.py` と attention の `scripts/lib/vscode_view.py`）: プラグインは 1 つずつ配られ、入れた後はほかのプラグインのファイルを読めないので、同じ働きをそれぞれが持つ。中身が全く同じなら `scripts/shared-copies.py` の印 `shared-copy:` で写しとして揃えるが、この 2 組は前後の行（既定の版・持つ部品）が違い、重なるのは一部だけ。
+- ほかのプラグインとの重なり 1 組（`hooks/run-python.sh` と gates の `hooks/run-python.sh`）: プラグインは 1 つずつ配られ、入れた後はほかのプラグインのファイルを読めないので、同じ働きをそれぞれが持つ。中身が全く同じなら `scripts/shared-copies.py` の印 `shared-copy:` で写しとして揃えるが、この組は前後の行（既定の版・持つ部品）が違い、重なるのは一部だけ。`dispatch/vscode.py` は 2026-12-08 に、attention の `scripts/lib/vscode_view.py` と重なっていた VS Code の窓の探し方（code の CLI と socket）を持たなくなった（attention の拡張にファイルで頼む）。
 
 ## この文書を新しく保つ
 
