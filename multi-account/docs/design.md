@@ -22,9 +22,9 @@
 
 入れる物（1 段目。この文書と同じ commit で入れた）:
 
-- 設定: `Account`・`Hours`・`parse_hours`・`zone_of`・`parse_accounts`・`parse_settings`。TOML を読んだ表から、アカウントの並びと選び方の値を作る。ほかの鍵は見ないので、使う側の設定のファイル（works-dispatch の dispatch.toml など）をそのまま渡せる。
+- 設定: `Account`・`Hours`・`parse_hours`・`zone_of`・`parse_accounts`・`parse_settings`。TOML を読んだ表から、アカウントの並びと選び方の値を作る。読むのは、選び方とコマンドが使う鍵（アカウントの表では name・command・config_dir・limits・hours・named_only）だけで、ほかの鍵は見ないので、使う側の設定のファイル（works-dispatch の dispatch.toml など）をそのまま渡せる。
 - 控えの読み方: `read_usage`・`stale`（`TRUST_HOURS` より古い控えを当てにしない）。
-- 選び方: `rank`（使用率が上限に達したアカウント・今の時間帯に使えないアカウント・名指しのときだけ使うアカウント（名指しが無いとき）を外し、週の枠の切り替わりの早い順に並べる）・`named`・`next_look`・`why`。
+- 選び方: `rank`（使用率が上限に達したアカウント・今の時間帯に使えないアカウント・名指しのときだけ使うアカウント（名指しが無いとき）を外し、週の枠の切り替わりの早い順に並べる）・`named`・`why`。
 - 起動の環境: `config_env`（子の環境に CLAUDE_CONFIG_DIR を入れる）。Claude Code はログインの記録を設定のフォルダごとに持つので、フォルダを替えればアカウントが替わる（https://code.claude.com/docs/en/env-vars 、https://code.claude.com/docs/en/authentication ）。
 - gh の鍵: `gh_env`（`gh auth token --user` で取り出した鍵を、子の環境の GH_TOKEN にだけ入れる）・`owner_of`・`read_owners`・`user_for`。gh にはフォルダごとにアカウントを替える仕組みが無く、GH_TOKEN が保存したログインより優先される（https://cli.github.com/manual/gh_help_environment 、https://cli.github.com/manual/gh_auth_token ）。マシン全体の有効なアカウントを替える `gh auth switch` は、並行するほかの作業まで巻き込むので使わない。
 - コマンド: `rank`・`pick`・`exec`・`gh-exec`。Python で書いていない使う側（arsenal の Archon は TypeScript と Bun）が、ファイルを写してコマンドとして呼べるようにする。
@@ -33,6 +33,7 @@
 
 - 使用率の取り直し（works-dispatch の `limits.py` の probe。API に出力 0 トークンの要求を投げて応答ヘッダを読む）と statusline（Claude Code が下端に出す状態表示。そこから使用率を取り込める）の取り込み。Anthropic の API のヘッダの形に縛られ、変わる理由が選び方と違う。使う側が 2 つになり、同じ取り直しを両方が要ると分かった時に 2 段目として移す。
 - 作業場のフォルダの信頼（`.claude.json` の hasTrustDialogAccepted を新しいアカウントへ継ぐ）。Claude Code の手元のファイルの形に縛られ、使う側がまだ 1 つ。
+- works-dispatch だけが読む口（2026-12-08、タスク a88539 で works-dispatch へ移した）: アカウントの表の `keychain_service`・`plan`・`max_open`・`token_file`（取り直しの鍵の在りかと、名指しで開いてよい会話の数。works-dispatch の `config.Account` と `config.EXTRA_KEYS` が読む）と、選べるアカウントを待つときに次に見直す時刻 `next_look`（`--move` の待ち。works-dispatch の `nodes/accounts.py`）。どのコマンドも使わない。
 - works-dispatch の言葉の付いた判断（区切りで移す `early`・会社の形の名指し `prefer`・起動できなかったアカウントの覚え `kept`・動いている会話の数え方 `is_running`）。部署・会社の形の言葉を部品に持ち込まないため、works-dispatch に残す。`rank` は動いている会話の数を引数（running）で受け取るだけにした。
 - macOS の Keychain から Claude Code の鍵を読む所。リポジトリ直下の `scripts/claude_auth.py` が正本で、このリポジトリの works/ にも写しが在り（works のコードと試験は、どの部署も触らない決まり）、移すと works の写しが割れる。部品は CLAUDE_CONFIG_DIR を替えるだけで、鍵は Claude Code 自身がそのフォルダの分を読む。
 - gh の呼び出しのたびに鍵を差し替える gh のラッパ。gh を呼ぶたびに Python を起動すると遅いので、ラッパはシェルのままにし、OWNER → アカウントの対応表の形（1 行に「OWNER アカウント」、`#` から注記、OWNER は大文字と小文字を区別しない）を部品と共通の約束にした。部品の `read_owners` は同じ表を読む。
@@ -45,15 +46,30 @@
    - モジュールに分ける（設定の読み方・選び方・gh の鍵・コマンドなど）: ほかのリポジトリは、正本の 1 つの URL を commit の SHA で決めて写す（4）。分けると、写す側が組のファイルを同じ SHA で揃えて写し、互いを import できる置き方にする手順が要る。このリポジトリの中の写しも、`from vendor import multi_account` で読むので、分けた先を import する道（相対の import と、直に起動したときの import の両方）を足すことになる。
    - コマンドの所（`rank`・`pick`・`exec`・`gh-exec`。約 130 行）だけを別のファイルに出す: Python で書いていない使う側（arsenal の Archon）は、写したファイルをコマンドとして呼ぶ（2）。部品とコマンドが別のファイルになると、その使う側は 2 本を揃えて写すことになり、上と同じ手間が残る。
    - パッケージ（PyPI）か別のリポジトリにする: 版の付け方と出荷の手順が 1 つ増え、外への公開なので作る前に持ち主に問う（4）。使う側が 3 つを超えるか、写しの手間が目立ってきたら問う。
-   - 1 ファイルのまま 500 行以下に縮める（2026-12-08、タスク 363f82 で確かめた）: 重なった処理を畳んで 693 行から 575 行にした。設定の値の形の確かめを 1 つの関数 `_take` にまとめ、1 か所からしか呼ばない小さな関数（控えの読み・pick の出力・gh のアカウントの決め方など）を呼ぶ側に入れ、`rank` の並べ替えの最後の鍵（設定の順）を消した（Python の並べ替えは安定なので、同じ順の物は設定の順に残る。https://docs.python.org/3/howto/sorting.html#sort-stability-and-complex-sorts ）。残りの 575 行は、コード 386・docstring 83・空行 92・注記 14。500 行にはあと 75 行を消すことになるが、消せる物が残っていない:
-     - 使われていない口: 無い。関数と定数は、コマンドか、works-dispatch の config・limits・limits_probe・ghx・nodes/accounts が読む。`rank` の行の鍵は `rank` のコマンドの JSON に出るので、消すとコマンドの出力が変わる。
-     - 今は要らない互換の作り: 行数の減る物は無い。3.9 の文法（2）と、Windows で標準出力を UTF-8 にする所は今も要る。`named_only` を `getattr` で読む所と、`why`・`named`・`next_look` が行の鍵を `.get` で読む所は、手で組んだ物を渡す呼び手が無いかを確かめておらず、直しても行数は減らないので残した。
-     - 残るのは、`rank` の行の鍵の意味と点数の決め方を書いた docstring（使う側への約束）と、関数の間の空行（PEP 8 の 2 行。https://peps.python.org/pep-0008/#blank-lines ）。消すと読みやすさを下げて行数だけを合わせることになるので、消さない。
+   - 1 ファイルのまま 500 行以下に縮める（2026-12-08、タスク 363f82 で確かめた）: 重なった処理を畳んで 693 行から 575 行にした。設定の値の形の確かめを 1 つの関数 `_take` にまとめ、1 か所からしか呼ばない小さな関数（控えの読み・pick の出力・gh のアカウントの決め方など）を呼ぶ側に入れ、`rank` の並べ替えの最後の鍵（設定の順）を消した（Python の並べ替えは安定なので、同じ順の物は設定の順に残る。https://docs.python.org/3/howto/sorting.html#sort-stability-and-complex-sorts ）。残りの行は、`rank` の行の鍵の意味と点数の決め方を書いた docstring（使う側への約束）と、関数の間の空行（PEP 8 の 2 行。https://peps.python.org/pep-0008/#blank-lines ）が多く、消すと読みやすさを下げて行数だけを合わせることになるので、消さない。
+   - works-dispatch だけが読む口を works-dispatch へ移す（2026-12-08、タスク a88539）: 「1 ファイルで写せる」が守るのは、ほかのリポジトリが写して呼ぶ口（4 つのコマンドと、その出力）だけ。そこで、コマンドが使わず works-dispatch だけが読む口（2 の「入れない物」の最初の項）を works-dispatch へ移し、575 行から 552 行にした。残りの口は、下の一覧のとおり全部をコマンドが使うので、500 行以下にするにはコマンドの振る舞い（`rank` の JSON の行の鍵と並び、`pick` の訳の文、`exec`・`gh-exec` の決まり）を変えることになる。ほかのリポジトリから見た振る舞いを変えないので、ここで止める。
+
+   部品の口と、使う物の一覧（2026-12-08 の正本。行数はセクションの見出しから次の見出しの前まで。works-dispatch のフィールドは `vendor.multi_account` を読むモジュール）:
+
+   | セクション | 行数 | コマンド | works-dispatch |
+   | --- | --- | --- | --- |
+   | 頭の docstring | 27 | `--help` | — |
+   | import・定数・型 | 66 | 全部 | config・limits・nodes/accounts・ghx |
+   | 設定 | 107 | 全部 | config |
+   | 使用率の控え | 38 | 全部 | limits・limits_probe |
+   | 選び方 | 154 | 全部 | nodes/accounts |
+   | gh のアカウント | 43 | 全部 | ghx（`gh_env` だけ） |
+   | コマンド | 112 | 全部 | — |
+   | 起動の入口 | 5 | 全部 | — |
+
+   - 「全部」は、そのセクションの関数と定数をどれもコマンドが使う（呼ぶ物から辿って使う物も入れる）という意味。コマンドだけが使う口は、`CONFIG_ENV`・`SETTINGS_ENV`・`OWNERS_ENV`・`DEFAULT_COMMAND`・`Account`・`Settings`・`parse_accounts`・`config_env`・`owner_of`・`read_owners`・`user_for`・`load_settings`・`main`。works-dispatch だけが読む口は無い。
+   - 頭の docstring は、コマンドの `--help` に出る使い方の文を兼ねる。
+   - 機械で確かめる手: 正本の関数と定数の名前ごとに、works-dispatch の `vendor/` の外で `multi_account.<名前>` を grep し、どれもコマンドの `main` から辿れるかを見る。口を足すときも同じ手で、works-dispatch だけが読む物なら works-dispatch の側に置く。
 2. Python 3.9 で読める文法で書く。works-dispatch の `limits.py` は herdr（複数の AI の会話を並べて動かす端末のツール）のタブバーから macOS の 3.9 で起動されることがあり、部品を import する。TOML を読むコマンドだけは tomllib の在る 3.11 からで、関数の中で import する。
 3. 使う側の言葉（部署・会社の形・works-dispatch・herdr）と、手元の値（パス・アカウントの名前・持ち主のほかのリポジトリの名前）を持たない。値は設定のファイルと引数から入る。arsenal も、このリポジトリも公開なので、写しに手元の値を残さない。
 4. 鍵とトークンを、標準出力・標準エラー・ファイルに書かない。鍵は子のプロセスの環境にだけ入れる。
 
-依存の向きは使う側から部品への 1 方向だけ。works-dispatch では `tach.toml`（Tach は、Python のどのモジュールがどれを import してよいかを検査するツールで、その設定）に置き場 `vendor.multi_account`（import してよい先の一覧 depends_on は空）を書き、config・limits・ghx・nodes.accounts だけが読む。
+依存の向きは使う側から部品への 1 方向だけ。works-dispatch では `tach.toml`（Tach は、Python のどのモジュールがどれを import してよいかを検査するツールで、その設定）に置き場 `vendor.multi_account`（import してよい先の一覧 depends_on は空）を書き、config・limits・limits_probe・ghx・nodes.accounts だけが読む。
 
 ## 4. 配り方と版の固定
 
@@ -65,7 +81,7 @@
 
 使う側の名前は変えない。部品へ移した関数と定数は、元のモジュール（`config`・`limits`・`ghx`・`nodes/accounts`）から同じ名前で読めるように、元のモジュールが部品の物を名前に結ぶ。呼ぶ側と試験は直さない（タスク管理の芯 taskcore を切り出した時と同じ形。works-dispatch/docs/specs/2026-12-06-task-core-design.md）。
 
-- `config.load` は、知らない鍵の注記と既定のアカウント（`claude` 1 つ）と [[repos]] を受け持ち、アカウントと選び方の値は `parse_settings` で読む。設定の誤りで出す警告・エラーの文と、出す順は前と同じ。
+- `config.load` は、知らない鍵の注記と既定のアカウント（`claude` 1 つ）と [[repos]] を受け持ち、アカウントと選び方の値は `parse_settings` で読む。部品の `Account` に works-dispatch だけが読む鍵（`keychain_service`・`plan`・`max_open`・`token_file`）を足した `config.Account` を、`parse_settings` の返すアカウント（表 1 つにつき 1 つ、並びの順）と同じ表から作る（2026-12-08、タスク a88539）。設定の誤りで出す警告・エラーの文は前と同じで、順は、部品が読む鍵の誤りを全部のアカウントの分だけ先に出し、works-dispatch だけが読む鍵の誤りをその後に出す。
 - `ghx.env_for` は `gh_env` を呼び、部品の `TokenError` を works-dispatch の `GhError` に替える。
 
 ## 6. 次に要る物

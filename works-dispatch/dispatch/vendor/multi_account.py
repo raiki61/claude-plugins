@@ -69,17 +69,13 @@ class Hours(NamedTuple):
 
 
 class Account(NamedTuple):
+    """アカウント 1 つ。選び方（rank）とコマンドが読む鍵だけを持つ。使う側は同じ名前の属性を持つ別の型を渡してもよい。"""
     name: str  # 使用率の控えのファイル名（<limits_dir>/<name>.json）
     command: str  # そのアカウントで Claude Code を起動するシェルのコマンド
     config_dir: Optional[str] = None  # Claude Code の設定のフォルダ。None は既定のフォルダ（親の CLAUDE_CONFIG_DIR か ~/.claude）
-    keychain_service: Optional[str] = None  # 鍵を置いた macOS の Keychain の項目の名前。None は設定のフォルダから導く
     limits: bool = True  # 使用率の枠があるか。false は枠の無いアカウントで、控えを読まず使用率で外さない
-    plan: Optional[str] = None  # 持ち主が教えたプラン（例 default_claude_max_20x）。ログインの記録からプランが読めないときに使う
     hours: Optional[Hours] = None  # 使える時間帯。None は一日中使える。外では選ばない（rank）
     named_only: bool = False  # 名指しのときだけ使うか。真なら自動の選び方（rank の eligible）に入れない
-    max_open: int = 1  # 名指して使うとき、そのアカウントに開いていてよい終わっていない会話の数
-    # `claude setup-token` で作った鍵を、中身がその鍵だけのファイルに置いたときのパス（Keychain の無い環境で鍵を読む先）
-    token_file: Optional[str] = None
 
 
 class Settings(NamedTuple):
@@ -154,32 +150,22 @@ def _account_of(a, where, margin, seen, problems):
         problems.append(f"{at}name の {name} が {seen[name]} と重なる")
     elif name:
         seen[name] = where
-    cdir, service = [_take(a, k, None, lambda v: v is None or isinstance(v, str), "文字列で無い", problems, at)
-                     for k in ("config_dir", "keychain_service")]
-    token_file = _take(a, "token_file", None, lambda v: v is None or (isinstance(v, str) and v != ""), "空でない文字列で無い", problems, at)
+    cdir = _take(a, "config_dir", None, lambda v: v is None or isinstance(v, str), "文字列で無い", problems, at)
     has_limits = _take(a, "limits", True, lambda v: isinstance(v, bool), " true か false で無い", problems, at)
-    plan = a.get("plan")
-    if plan is not None and not (isinstance(plan, str) and re.fullmatch(r"[a-z0-9_]+", plan)):
-        problems.append(f"{at}plan がログインの記録と同じ形（英小文字・数字・_ の語。例 default_claude_max_20x）で無い")
-        plan = None
-    elif plan is not None and not has_limits:
-        problems.append(f"{at}limits = false のアカウントにはプランが無いので、plan は書かない")
-        plan = None
     named_only = _take(a, "named_only", False, lambda v: isinstance(v, bool), " true か false で無い", problems, at)
-    max_open = _take(a, "max_open", 1, lambda v: _int(v) and v >= 1, " 1 以上の整数で無い", problems, at)
     hours = None if a.get("hours") is None else parse_hours(a["hours"])
     if isinstance(hours, str):
         problems.append(at + hours)
         hours = None
     elif hours is not None and hours.length < 24 * 60 and margin >= hours.length:
         problems.append(f"{at}hours_margin_minutes（{margin:g} 分）が hours の長さ以上なので、このアカウントは一度も選ばれない")
-    return Account(name, command, os.path.expanduser(cdir) if cdir else None, service or None, has_limits, plan,
-                   hours, named_only, max_open, os.path.expanduser(token_file) if token_file else None)
+    return Account(name, command, os.path.expanduser(cdir) if cdir else None, has_limits, hours, named_only)
 
 
 def parse_accounts(items, margin):
     """設定の accounts の並び（TOML を読んだ表の並び）を (Account の並び, 問題の文の並び) にする。margin は hours_margin_minutes。
-    問題が在っても、読めた分は返す（呼び手が問題をまとめて止める）。知らない鍵は見ない（呼び手が注記にする）。"""
+    Account は表の要素 1 つにつき 1 つ、並びの順に返す（表で無い要素は問題にして飛ばす）。問題が在っても、読めた分は返す（呼び手が
+    問題をまとめて止める）。知らない鍵は見ない（呼び手が注記にするか、自分の鍵として読む）。"""
     accounts, seen, problems = [], {}, []
     for i, a in enumerate(items):
         if isinstance(a, dict):
@@ -376,15 +362,6 @@ def named(rows, name):
     if row is None:
         return rows
     return [{**row, "eligible": True} if row.get("named_ok") else row] + [r for r in rows if r is not row]
-
-
-def next_look(rows, now, wait):
-    """選べるアカウントを待つときに、次に見直す Unix 時刻。選べるアカウントが在れば now + wait。無ければ、また選べるように
-    なる時刻（rank の eligible_at）のうち最も早い物で、now + wait より早くしない（分からなければ now + wait）。"""
-    if any(r["eligible"] for r in rows):
-        return now + wait
-    soon = [r["eligible_at"] for r in rows if r.get("eligible_at") is not None]
-    return max(min(soon, default=now + wait), now + wait)
 
 
 def pct(v):
