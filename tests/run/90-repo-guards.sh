@@ -33,10 +33,10 @@ assert "c/x.py / a/x.py・b/x.py" in got and "--sync <直した 1 本>" in got, 
 print("SHARED_SPLIT_HINT_OK")
 PY
 # 印は ASCII の行 `shared-copy: <正本の path>`（語の直しで書き換わらない）。行の全体が印の形の行だけを数え（本文で触れた説明は
-# 数えない）、.md は frontmatter の中だけを見て、CRLF の手元でも読む。正本が無い・正本に自分を名指す印が無いは赤
-expect_output 0 "SHARED_MARK_OK" "写しの印が行の全体の ASCII の行だけで、正本が無い・正本に印が無いを赤にする" \
+# 数えない）、.md は frontmatter の中だけを見て、CRLF の手元でも読む。正本が無い・正本に自分を名指す印が無い・works の台帳の写しに印が在るは赤
+expect_output 0 "SHARED_MARK_OK" "写しの印が行の全体の ASCII の行だけで、正本が無い・正本に印が無い・works の台帳の写しに印が在るを赤にする" \
     "$PY_BIN" - "$ROOT/scripts/shared-copies.py" "$WORK/shared-mark" <<'PY'
-import importlib.util, pathlib, sys
+import importlib.util, pathlib, subprocess, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
@@ -56,6 +56,14 @@ gone = sc.canon_problems({"z/x.py": [root / "b/x.py"]})
 assert len(gone) == 1 and "正本のファイルが無い" in gone[0], gone
 unmarked = sc.canon_problems({"c/y.py": [root / "b/x.py"]})
 assert len(unmarked) == 1 and "自分を名指す印が無い" in unmarked[0], unmarked
+# works の台帳（COPIED_FROM*）に載る写しは commit を固めて works の試験が見るので、印を持てば組に入れずに赤（説明と手直しの行は写しでない）
+put("works/.shared/core/COPIED_FROM.p", "abc1234  写しの元\n# 説明の行\n! {}\nagents/r.md  d/r.md  # 注\n")
+assert sc.pinned() == {root / "works/.shared/core/agents/r.md"}, sc.pinned()
+put("works/.shared/core/agents/r.md", "---\nname: r\n# shared-copy: d/r.md\n---\n")
+subprocess.run(["git", "init", "-q", str(root)], check=True)
+gs, bad = sc.groups()
+assert [str(p.relative_to(root)).replace("\\", "/") for p, _ in bad] == ["works/.shared/core/agents/r.md"], bad
+assert "COPIED_FROM" in bad[0][1] and root / "works/.shared/core/agents/r.md" not in gs.get("d/r.md", []), (gs, bad)
 print("SHARED_MARK_OK")
 PY
 # **リポジトリの文の、IT の定着語でない言い方の件数が、ファイルごとに基準どおりであること。** 見る口は scripts/terms.py の 1 本

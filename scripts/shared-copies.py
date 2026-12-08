@@ -18,6 +18,11 @@ attention と works-dispatch/dispatch/vendor の写し 7 組が組ごと印を�
 無さも出ない)。語の直しの辞書は日本語の言い方を当てるので、ASCII の印と path は書き換わらない。正本の path を印に持たせ、
 正本が在り自分を名指す印を持つことも見るので、正本の名前を替えた・正本の印が崩れた・名前の同じ別の物が混ざった、も赤になる。
 
+**works の台帳の写しには印を付けない。** works/.shared/core の台帳（COPIED_FROM・COPIED_FROM.<名>）に載る写しは、1 行目の commit の
+版に固めて写し、works の試験が「その commit の元と同じか」を見る。印を付けると、こちらは正本の今と同じかを見るので、正本を直すたびに
+どちらかが赤になる（2026-12-08、05f91b14 が役の定義 5 本と works の写しに印を足し、works の試験が赤になった。CI の run 47962956624）。
+台帳に載る写しが印を持てば赤にする。
+
 使い方:
     python3 scripts/shared-copies.py                     # 確かめる(tests/run.sh がこれを呼ぶ)
     python3 scripts/shared-copies.py --sync <直した写し>  # その 1 本を組の全員へ配る
@@ -38,6 +43,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SELF = pathlib.Path(__file__).resolve()  # 印を**データとして**持つのはこのツールだけ——走査からは外す
 # 印の行: 行の全体が `shared-copy: <path>`（頭に `# ` を付けてよい）。path はリポジトリの直下からの相対で、空白を含まない
 MARK = re.compile(r"^(?:#[ \t]*)?shared-copy:[ \t]*(\S+)[ \t]*$", re.M)
+PINNED = "works/.shared/core"  # works の写しの置き場。台帳 COPIED_FROM* の 1 行目が写した commit、2 行目からが写しの path
 
 
 def marked(p):
@@ -52,13 +58,23 @@ def marked(p):
     return sorted(set(MARK.findall(text)))
 
 
+def pinned():
+    """works の台帳（COPIED_FROM*）が commit を固めて見る写しのパスの集合。行の頭の語が置き場からの写しの path で、
+    `#` の行（説明）と `!` の行（手直しの JSON）は写しの行でない。"""
+    out, base = set(), ROOT / PINNED
+    for ledger in sorted(base.glob("COPIED_FROM*")):
+        rows = ledger.read_text(encoding="utf-8").splitlines()[1:]
+        out |= {base / r.split()[0] for r in rows if r.strip() and not r.startswith(("#", "!"))}
+    return out
+
+
 def groups():
     """(名指す正本の path ごとの組, 読めなかった・印の形が違う [(パス, 訳)])。読めない物は写しかどうか決まらないので、組から黙って
     外さずに呼ぶ側へ返す（3 つの組の 1 つが読めずに 2 つに減っても、残りが揃えば通ってしまう）。"""
     # 見るのは git の載る物（載った物と、まだ add していない無視されない物）。手元に置いただけの無視されるファイルで止めない
     names = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                            capture_output=True, text=True, encoding="utf-8", check=True).stdout.split("\0")
-    out, bad = {}, []
+    out, bad, fixed = {}, [], pinned()
     for p in sorted({ROOT / x for x in names if x.endswith((".py", ".md"))}):
         if p.resolve() == SELF:
             continue
@@ -69,6 +85,8 @@ def groups():
             continue
         if len(canon) > 1:
             bad.append((p, f"印が違う正本を {len(canon)} つ名指している({'・'.join(canon)})。1 つにせよ"))
+        elif canon and p in fixed:
+            bad.append((p, "works の台帳（COPIED_FROM*）が commit を固めて見る写しなので、印を外せ（正本の今と揃えると works の試験が赤になる）"))
         elif canon:
             out.setdefault(canon[0], []).append(p)
     return out, bad
