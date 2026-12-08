@@ -157,8 +157,9 @@ def calls_sibling_fixer(p, tree):
 
 # **起動の口を持つ .py も書く側に入れる。** 埋め込みの script だけを見ていたとき、単体の入口（2026-12-06 に消した tests/mutate.py）が
 # 日本語を print して windows-latest だけで落ちた（実測: 25d6338 以降の Windows の run すべて）。母数は
-# `if __name__ == "__main__"` を持ち、print か sys.stdout / sys.stderr に触れるファイルと、その形を持たずに関数とクラスの外（モジュールの頂）で
-# 触れるファイル（import しても何かを書く物は、直に起動する台本と見る）。後ろを数えていなかったとき、この検査自身（2026-12-08 に
+# `if __name__ == "__main__"` を持ち、print か sys.stdout / sys.stderr に触れるファイルと、その形を持たずに、頂の直下の def と class を除いた
+# 頂の文の中で触れるファイル（import しても何かを書く物は、直に起動する台本と見る）。頂の main() の呼びから def の中で書く台本は数えない。
+# __main__ の形を持たない物を数えていなかったとき、この検査自身（2026-12-08 に
 # tests/run/ の台本から scripts/sub-encoding.py に移した）と scripts/doc-symbols.py が、reconfigure を消しても緑のままだった（タスク 51985d の
 # 見直し）。呼びの形は ast で見る
 def writes(nodes):
