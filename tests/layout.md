@@ -34,9 +34,9 @@
 1. 検査の本体が 20 行を超える Python なら、`tests/run.sh` に heredoc で埋めず `tests/<プラグインか部品>-<何を見るか>-case.py` に置き、`run.sh` の `expect_output` から `"$PY_BIN" "$ROOT/tests/…-case.py" <引数>` で起動する。名前の頭は、`run.sh` のその検査の `scope` のパスの頭に合わせる（例: `scope gates tests/coldread` の検査は `tests/coldread-…`。合わないと、本体だけを直したときに `--land` のゲートがその検査を回さない）。
 2. `expect_output` の説明と期待の字は、検査を移すときも変えない（`removed-tests.py` が説明の字で消えた試験を数える）。
 3. 2 つ以上の検査が使う部品は、`tests/<役目>.py`（`_` 区切りの import できる名前）に置く。
-4. 試験ファイルの頭の、部品をパスから読む 3 行（`importlib.util.spec_from_file_location` → `module_from_spec` → `exec_module`）は、各ファイルに書いたままにする。Python の文書の書き方（https://docs.python.org/3/library/importlib.html#importing-a-source-file-directly ）そのままで、共有の関数に寄せると、試験を 1 本だけ起動するときにも試験の部品への依存が増える。
+4. 試験ファイルの頭の、部品をパスから読む 3 行（`importlib.util.spec_from_file_location` → `module_from_spec` → `exec_module`）は、各ファイルに書いたままにする（1 本の試験を部品に分けたときは、決まり 6 のとおり `<頭>_fixtures.py` に 1 回だけ書く）。Python の文書の書き方（https://docs.python.org/3/library/importlib.html#importing-a-source-file-directly ）そのままで、共有の関数に寄せると、試験を 1 本だけ起動するときにも試験の部品への依存が増える。
 5. 2 つ以上の workflow が使う手順は `.github/actions/<名前>/action.yml`（composite）に置き、`uses: ./.github/actions/<名前>` で呼ぶ。`tests/run.sh` の CI の設定のチェック（期待の字が CI_LINT_OK と CLAUDE_LATEST_OK の検査）が workflow の形を見ているので、同じ commit で直す。
-6. 試験のファイルは 1 本 1000 行以下、試験の関数は 1 本 50 行以下にする。ファイルが超えるなら、入口を残して役目ごとの部品 `tests/<頭>_<役目>.py` に分ける。unittest の一式は、入口が `load_tests`（https://docs.python.org/3/library/unittest.html#load-tests-protocol ）で部品の試験を足す。ケースの名前で起動する `-case.py` は、入口が部品を読み、部品が `case` で表に載せる。試す本体の読み込み（決まり 4 の 3 行）は `<頭>_fixtures.py` に 1 回だけ書き、部品はそこから名前を引く（部品ごとに読むと別のモジュールになり、試験が差し替えた名前がほかの部品に届かない）。部品の名前の頭が `scope` のパスの頭に当たらないとき（`tests/whose-turn` と `tests/whose_turn` のように `-` と `_` が違うとき）は、`scope` に `_` の頭も足す。関数が超えるなら、場合ごとの関数か、入力と期待の表に分ける。
+6. 試験のファイルは 1 本 1000 行以下、試験の関数は 1 本 50 行以下にする。ファイルが超えるなら、入口を残して役目ごとの部品 `tests/<頭>_<役目>.py` に分ける。unittest の一式は、入口が `load_tests`（https://docs.python.org/3/library/unittest.html#load-tests-protocol ）で部品の試験を足す。ケースの名前で起動する `-case.py` は、入口が部品を読み、部品が `case` で表に載せる。試す本体の読み込み（決まり 4 の 3 行）は `<頭>_fixtures.py` に 1 回だけ書き、部品はそこから名前を引く（部品ごとに読むと別のモジュールになり、試験が差し替えた名前がほかの部品に届かない）。部品の名前の頭が `scope` のパスの頭に当たらないとき（`tests/whose-turn` と `tests/whose_turn` のように `-` と `_` が違うとき）は、`scope` に `_` の頭も足す。50 行の目安はファイルの数と別に、関数 1 本ごとに見る。関数が超えるなら、場合ごとの関数か、入力と期待の表に分ける。
 
 ## 今の形に分けた理由
 
