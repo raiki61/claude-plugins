@@ -265,7 +265,7 @@ rent-or-buy/
   docs/design.md, docs/design.ja.md   この文書と訳
   bin/rent-or-buy             コマンド（5）
   rent_or_buy/                アルゴリズム（3）
-    __init__.py               公開する名前: decide, InputError, register, append_record
+    __init__.py               公開する名前: decide, InputError, register, append_record, read_records, check_outcome, check_key
     core.py                   decide、強制の上限、延期、問い合わせ口
     policies.py               決め方の表と fixed
     record.py                 判断の記録を足す・上限で切り替える
