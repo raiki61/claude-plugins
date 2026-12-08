@@ -142,40 +142,8 @@ def _queue_run_others(argv):
     return out
 
 
-def _parser():
-    """dispatch.py の引数の定義（main が読む）。"""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--config")
-    ap.add_argument("--repo")
-    ap.add_argument("--dry-run", action="store_true", help="することの案までを決めて報告し、何も起動しない（--land では決まりと見立てだけを出し、push しない）")
-    ap.add_argument("--pr", type=int, action="append", metavar="N",
-                    help="自分の番の一覧を使わず、この番号の PR だけを開く（繰り返して複数）")
-    ap.add_argument("--issue", type=int, metavar="N",
-                    help="この issue に結んだブランチの場所を開き（無ければブランチを作って結ぶ）、/catchup N まで送って止める")
-    ap.add_argument("--no-second", action="store_true", help="2 ターン目の文を送らず、/catchup だけで止める")
-    ap.add_argument("--open-only", action="store_true",
-                    help="--pr か --issue と一緒に: 作業場と会話を開くだけで、/catchup も 2 ターン目の文も送らない（会話で手で打つ）")
-    ap.add_argument("--then", action="append", metavar="コマンド",
-                    help="--pr と一緒に: その PR の会話に、このスラッシュコマンドを前のターンが終わってから 1 本ずつ順に打つ（繰り返して複数。"
-                         "会話が開いて手すきなら立て直さずにその会話に、開いていなければ開いて /catchup の後に。2 ターン目の文は送らない）")
-    ap.add_argument("--init", action="store_true", help="設定の下書きを書く（--repo と --source が要る。有れば上書きしない）")
-    ap.add_argument("--source", help="--init と一緒に: そのリポジトリの代表の clone")
-    ap.add_argument("--init-company", action="store_true",
-                    help="会社の形（.claude/company.toml）の下書きを書く（--repo に代表の clone のパス。省けば今いる場所。有れば上書きしない）")
-    ap.add_argument("--local", action="store_true",
-                    help="--init-company と一緒に: リポジトリの中でなく、設定の置き場の companies/ に書く（commit しない側）")
-    ap.add_argument("--check", action="store_true", help="始める前の確かめだけを走らせ、足りない物と直し方を出す")
-    ap.add_argument("--clean", action="store_true", help="元の clone の worktree のうち消してよいものを並べる")
-    ap.add_argument("--apply", action="store_true", help="--clean と一緒に: 並べたものを本当に消す")
-    ap.add_argument("--task", metavar="名前", help="部署を 1 つ起動する。名前は会話・ペイン・作業場の名前になる（--branch と --brief が要る）")
-    ap.add_argument("--branch", help="--task と一緒に: 部署のブランチ（在れば開き、無ければ作る）")
-    ap.add_argument("--brief", help="--task と一緒に: 部署に最初に読ませるタスクのファイル")
-    ap.add_argument("--base", help="--task と一緒に: ブランチを新しく作るときの元にする origin のブランチ（省けば既定のブランチ）")
-    ap.add_argument("--from-name", help=f"--task か --ask と一緒に: 呼んだ会話の名前（{chat.NAME} の中から走らせれば自分で探す）")
-    ap.add_argument("--from-account", help="--task か --ask と一緒に: 呼んだ会話のアカウントの名（同上）")
-    ap.add_argument("--role", help=f"--task と一緒に: 部署の役（省けば会社の形の default_role、無ければ {deptstart.DEFAULT_ROLE}）")
-    ap.add_argument("--persistent", action="store_true",
-                    help="--task と一緒に: always の部署にする（--clean で畳まず、次のタスクを同じ部署で受ける。省けば畳む部署）")
+def _parser_tasks(ap):
+    """引数の定義: 部署の起動・タスクの一覧・頼む・移す・知らせる。"""
     ap.add_argument("--tree", action="store_true", help=f"{term.NAME} に開いている会社ごとに、会社の情報と部署の様子を出す")
     ap.add_argument("--json", action="store_true", help="--tree か --todo か --rent-effect と一緒に: JSON で出す")
     ap.add_argument("--todo", metavar="タスク番号", nargs="?", const="",
@@ -220,6 +188,10 @@ def _parser():
                     "「会社/名前」・会社の名前〔窓口〕・作業場のブランチの名前・PR の「#番号」か「会社/#番号」。窓には打たず、いつもログに"
                     "知らせを置き、待ち受けが裏で渡す〔居なければ、ターンの終わりか会話の始まりに張られる待ち受けが渡す。手の空いた部署の"
                     "会話は裏で起動し直す〕。端末のペインに直に打つ代わり）")
+
+
+def _parser_remind_goals(ap):
+    """引数の定義: 機械窓口・リマインダー・board・目標。"""
     ap.add_argument("--call", nargs=2, metavar=("会社/役", "ツール"),
                     help="役の機械窓口のツールを呼ぶ（会社の形の [[roles.tools]]。片づかなければ同じ役か回す役の AI の部署に回す）")
     ap.add_argument("--input", help="--call と一緒に: ツールへの入力（JSON の字か @ファイル。省けば {}）")
@@ -263,6 +235,10 @@ def _parser():
     ap.add_argument("--title", dest="goal_title", metavar="題", help="--goal-set・--area-set と一緒に: 目標・領域の題を替える")
     ap.add_argument("--done-when", metavar="1 行", help="--goal・--goal-set と一緒に: 目標の終わりの条件（何をしたら終わるか。AI の目標を立てる時に要る。"
                     "- で消す）")
+
+
+def _parser_areas_land(ap):
+    """引数の定義: 領域・未解決の質問・結果報告・待ち・メインブランチへ入れる。"""
     ap.add_argument("--area-add", metavar="題", help="領域（終わりの無い分類。docs/ledger.md の「領域」）をログに立てる（--text・--order を付けられる）")
     ap.add_argument("--area-set", metavar="領域", help="領域を直す（a- 付きの id か 6 文字か題。--title・--text・--order・--area-status。値を - にすると消す）")
     ap.add_argument("--area-link", metavar="タスク番号", help="タスクを領域に結ぶ・結び直す（--area <領域>）か外す（--area -）")
@@ -309,6 +285,10 @@ def _parser():
                     help="-- の後ろのコマンドを、メインブランチへ入れる列（会社の形の [land] の queue）の先頭を取ってから走らせ、"
                          "終わったら次に渡す（works-dispatch の外のツールが --land と同じ列に並ぶ口。ほかの引数は --queue-run の前に書く。"
                          "終了の値はコマンドの物で、列に入れなければ 125。docs/land.md の「外のツールが列に並ぶ」）")
+
+
+def _parser_reorg(ap):
+    """引数の定義: 借りるか買うかの集計・付け替え・窓口。"""
     ap.add_argument("--rent-effect", action="store_true",
                     help="借りるか買うかの部品（rent-or-buy）が効いたかの集計の点を出す（--since・--until の期間の会話の記録で、部品の"
                          "無かった世界との差を keepalive・compact の得失に分けて出し、閉じた待ちの結果を部品の判断の記録に足す。定義は docs/rent-effect.md）")
@@ -326,6 +306,10 @@ def _parser():
     ap.add_argument("--desk", metavar="名前", nargs="?", const="",
                     help="本社で持ち主と話す今の会話を窓口として名付ける（役は --role、会社の形の desk_role、今の役、窓口 の順。"
                          f"名前を省けば今の名前か役の名前）。{term.NAME} の表示も付け直す")
+
+
+def _parser_api(ap):
+    """引数の定義: タスクを外から操作する API・MCP。"""
     # タスクを外から操作する API と取る操作（設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3）
     ap.add_argument("--assignee", metavar="取り手", help="--ask と一緒に: その取り手（<トークンの名前か local>/<名前>）だけがタスクを取れる"
                     "（--claim。省けば誰でも取れる）")
@@ -347,6 +331,47 @@ def _parser():
     ap.add_argument("--id", dest="given_id", help=argparse.SUPPRESS)
     ap.add_argument("--via", choices=api_core.VIA, help=argparse.SUPPRESS)
     ap.add_argument("--result", help=argparse.SUPPRESS)
+
+
+def _parser():
+    """dispatch.py の引数の定義（main が読む）。"""
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config")
+    ap.add_argument("--repo")
+    ap.add_argument("--dry-run", action="store_true", help="することの案までを決めて報告し、何も起動しない（--land では決まりと見立てだけを出し、push しない）")
+    ap.add_argument("--pr", type=int, action="append", metavar="N",
+                    help="自分の番の一覧を使わず、この番号の PR だけを開く（繰り返して複数）")
+    ap.add_argument("--issue", type=int, metavar="N",
+                    help="この issue に結んだブランチの場所を開き（無ければブランチを作って結ぶ）、/catchup N まで送って止める")
+    ap.add_argument("--no-second", action="store_true", help="2 ターン目の文を送らず、/catchup だけで止める")
+    ap.add_argument("--open-only", action="store_true",
+                    help="--pr か --issue と一緒に: 作業場と会話を開くだけで、/catchup も 2 ターン目の文も送らない（会話で手で打つ）")
+    ap.add_argument("--then", action="append", metavar="コマンド",
+                    help="--pr と一緒に: その PR の会話に、このスラッシュコマンドを前のターンが終わってから 1 本ずつ順に打つ（繰り返して複数。"
+                         "会話が開いて手すきなら立て直さずにその会話に、開いていなければ開いて /catchup の後に。2 ターン目の文は送らない）")
+    ap.add_argument("--init", action="store_true", help="設定の下書きを書く（--repo と --source が要る。有れば上書きしない）")
+    ap.add_argument("--source", help="--init と一緒に: そのリポジトリの代表の clone")
+    ap.add_argument("--init-company", action="store_true",
+                    help="会社の形（.claude/company.toml）の下書きを書く（--repo に代表の clone のパス。省けば今いる場所。有れば上書きしない）")
+    ap.add_argument("--local", action="store_true",
+                    help="--init-company と一緒に: リポジトリの中でなく、設定の置き場の companies/ に書く（commit しない側）")
+    ap.add_argument("--check", action="store_true", help="始める前の確かめだけを走らせ、足りない物と直し方を出す")
+    ap.add_argument("--clean", action="store_true", help="元の clone の worktree のうち消してよいものを並べる")
+    ap.add_argument("--apply", action="store_true", help="--clean と一緒に: 並べたものを本当に消す")
+    ap.add_argument("--task", metavar="名前", help="部署を 1 つ起動する。名前は会話・ペイン・作業場の名前になる（--branch と --brief が要る）")
+    ap.add_argument("--branch", help="--task と一緒に: 部署のブランチ（在れば開き、無ければ作る）")
+    ap.add_argument("--brief", help="--task と一緒に: 部署に最初に読ませるタスクのファイル")
+    ap.add_argument("--base", help="--task と一緒に: ブランチを新しく作るときの元にする origin のブランチ（省けば既定のブランチ）")
+    ap.add_argument("--from-name", help=f"--task か --ask と一緒に: 呼んだ会話の名前（{chat.NAME} の中から走らせれば自分で探す）")
+    ap.add_argument("--from-account", help="--task か --ask と一緒に: 呼んだ会話のアカウントの名（同上）")
+    ap.add_argument("--role", help=f"--task と一緒に: 部署の役（省けば会社の形の default_role、無ければ {deptstart.DEFAULT_ROLE}）")
+    ap.add_argument("--persistent", action="store_true",
+                    help="--task と一緒に: always の部署にする（--clean で畳まず、次のタスクを同じ部署で受ける。省けば畳む部署）")
+    _parser_tasks(ap)
+    _parser_remind_goals(ap)
+    _parser_areas_land(ap)
+    _parser_reorg(ap)
+    _parser_api(ap)
     return ap
 
 

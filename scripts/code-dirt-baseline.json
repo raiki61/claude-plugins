@@ -9,9 +9,7 @@
    "multi-account/multi_account.py": 693,
    "works-dispatch/dispatch/vendor/multi_account.py": 693
   },
-  "long_funcs": {
-   "works-dispatch/dispatch/dispatch.py::_parser": 206
-  }
+  "long_funcs": {}
  },
  "tools": [
   "ruff@0.14.8",
