@@ -9,12 +9,15 @@ ATTENTION_CATCHUP_OPEN=0）。その代わり、全件を送り終えた後に�
 （持ち主 2026-12-01「vscodeのフォーカス取らないようにできますか」、2026-12-08「フォーカスが持っていかれないようにだけしてほしい」。
 タスク 10caa7・e126e7・5e5a1f）。拡張とは ~/.cache/attention/opener/ の下のファイルで話す。受け渡しの形は attention の文書
 （attention/docs/catchup-spec.md の 5.10）から引き、attention の中は読まない（vendor の決まり。プラグインは 1 つずつ配られる）:
-- alive/<pid>.json: 拡張の窓ごとの動いている印。拡張が 10 秒ごとに書き直すので、BEAT_STALE_SEC より古い印は死んだ窓
-- requests/<id>.json: 開いてほしいページ（{id, path, view_type, at}）。拡張は 0.5 秒ごとに見て、10 秒より古い頼みは開かない
+- alive/<pid>.json: 拡張の窓ごとの動いている印。拡張が 10 秒ごとに書き直すので、BEAT_STALE_SEC より古い印は死んだ窓。
+  中の proto は拡張が受けられる頼みの版（無ければ 1）
+- requests/<id>.json: 開いてほしいページ（{id, path, view_type, at} と、版 2 の任意の項目 preview・line）。拡張は 0.5 秒ごとに
+  見て、10 秒より古い頼みは開かない
 - acks/<id>.<pid>.json: 窓ごとの返事（{ok, error, window}）
 attention の描く側は 1 回に 1 件を頼むが、ここは全件の頼みを先に書いてから返事をまとめて待つ（件数ぶん待ちを重ねない）。
-頼みには "preview": false も書く。拡張は新しいタブをプレビュー（次に開く物に置き換わるタブ）で開くので、何件も続けて開くと
-最後の 1 件しか残らない。拡張がこの項目を読むまでは、残るのは最後の 1 件になる。
+頼みには "preview": false を書く。拡張は新しいタブを、ふつうはプレビュー（次に開く物に置き換わるタブ）で開くので、何件も続けて
+開くと最後の 1 件しか残らない。preview を読むのは版 2 の拡張だけなので、印の proto が PROTO 以上の窓にだけ頼み、その窓の返事
+だけを待つ（版 1 の窓も同じ頼みを読んで開き返事を書くが、数えない。attention の request_open と同じ。タスク 27f20b）。
 
 ページの置き場は attention の /catchup の決まり（~/.cache/attention/catchup/<owner>-<name>/<番号>.html）。書かれていない
 ページは開かない。開けなくても dispatch は失敗にしない（path を添えた、人に見せる 1 行を返すだけ）。
@@ -31,6 +34,7 @@ VIEW_TYPE = "simpleHtmlViewer.preview"  # 拡張 Simple HTML Viewer の view typ
 BEAT_STALE_SEC = 30  # 拡張は 10 秒ごとに印を書き直す。3 回ぶん書かれなければ死んだ窓
 ACK_WAIT_SEC = 5  # 新しい返事が来なくなってから待つ秒。拡張は 0.5 秒ごとに頼みを見て、1 件ずつ開く
 POLL_SEC = 0.1
+PROTO = 2  # preview を読む拡張の頼みの版
 
 
 def page_path(repo, number, home=None):
@@ -45,16 +49,26 @@ def opener_dir(home=None):
 
 
 def windows(base, now):
-    """動いている印の新しい窓（拡張のプロセス）の pid の並び。置き場が無ければ空。"""
+    """動いている印の新しい窓（拡張のプロセス）のうち、版 PROTO の頼みを受けられる物の pid の並び。置き場が無ければ空。"""
     alive = []
     for beat in (base / "alive").glob("*.json"):
         try:
             fresh = now - os.path.getmtime(beat) <= BEAT_STALE_SEC
         except OSError:
             continue  # 拡張が閉じるときに消した
-        if fresh:
+        if fresh and _proto(beat) >= PROTO:
             alive.append(beat.stem)
     return sorted(alive)
+
+
+def _proto(beat):
+    """印に書かれた頼みの版。版を書かない前の拡張と、書きかけ・消えかけで読めない印は 1。"""
+    try:
+        got = json.loads(beat.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 1
+    got = got.get("proto", 1) if isinstance(got, dict) else 1
+    return got if isinstance(got, int) else 1
 
 
 def _write(path, data):
@@ -65,10 +79,15 @@ def _write(path, data):
     os.replace(tmp, path)
 
 
-def _answers(base, rid):
-    """頼み rid への返事の dict の並び。読めない返事は失敗の返事として数える。"""
+def _acks(base, rid, alive):
+    """頼み rid への、頼んだ窓（alive）の返事のファイルのうち在る物。"""
+    return [a for a in (base / "acks" / f"{rid}.{pid}.json" for pid in alive) if a.exists()]
+
+
+def _answers(base, rid, alive):
+    """頼み rid への、頼んだ窓の返事の dict の並び。読めない返事は失敗の返事として数える。"""
     out = []
-    for p in sorted((base / "acks").glob(f"{rid}.*.json")):
+    for p in _acks(base, rid, alive):
         try:
             got = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -78,7 +97,7 @@ def _answers(base, rid):
 
 
 def request_all(paths, home=None, clock=time.time, sleep=time.sleep):
-    """動いている窓のすべてに paths を開かせる。動いている窓が無ければ None（何も書かない）。
+    """版 PROTO の拡張が動いている窓のすべてに paths を開かせる。そういう窓が無ければ None（何も書かない）。
     戻り値は (窓の数, {path: 返事の dict の並び})。全部の返事が揃うか、新しい返事が ACK_WAIT_SEC 来なければ返す。
     書いた頼みと返事は返す前に消す（拡張はもう読んだか、もう開かない）。"""
     base = opener_dir(home)
@@ -93,13 +112,13 @@ def request_all(paths, home=None, clock=time.time, sleep=time.sleep):
         rids[p] = rid
     want, seen, last = len(alive) * len(rids), 0, clock()
     while True:
-        got = sum(len(list((base / "acks").glob(f"{rid}.*.json"))) for rid in rids.values())
+        got = sum(len(_acks(base, rid, alive)) for rid in rids.values())
         if got != seen:
             seen, last = got, clock()
         if got >= want or clock() - last >= ACK_WAIT_SEC:
             break
         sleep(POLL_SEC)
-    answers = {p: _answers(base, rid) for p, rid in rids.items()}
+    answers = {p: _answers(base, rid, alive) for p, rid in rids.items()}
     for rid in rids.values():
         for f in [base / "requests" / f"{rid}.json", *(base / "acks").glob(f"{rid}.*.json")]:
             try:
@@ -123,8 +142,8 @@ def open_pages(paths, env=None, home=None, request=request_all):
     except Exception as e:  # noqa: BLE001 — 開けないことで dispatch を落とさない
         return f"/catchup のページは開いていない（{type(e).__name__}: {e}。path をクリックして開く）: {where}"
     if got is None:
-        return ("/catchup のページは開いていない（フォーカスを取らずに開く attention の拡張が動いている VS Code の窓が無い。"
-                f"拡張は /catchup setup で入れ、入れた後なら窓を読み直す。path をクリックして開く）: {where}")
+        return ("/catchup のページは開いていない（フォーカスを取らずに開く attention の拡張が、今の版で動いている VS Code の窓が無い。"
+                f"拡張は /catchup setup で入れるか入れ直し、入れた後なら窓を読み直す。path をクリックして開く）: {where}")
     waited, answers = got
     opened = [p for p in paths if any(a.get("ok") for a in answers[p])]
     left = [p for p in paths if p not in opened]
