@@ -7,7 +7,7 @@
 // module loading" and "No direct filesystem or shell access from the workflow itself"), so the script the Workflow tool
 // runs is one file, put together here at build time. Edit the parts and the .md files, never the script: the script
 // carries the generated-code line (GENERATED below; the form is Go's, https://pkg.go.dev/cmd/go#hdr-Generate_Go_files_by_processing_source),
-// and scripts/code-dirt.py measures the parts instead of it.
+// and scripts/code-dirt.sh skips attention/workflows/ by path and measures the parts instead.
 //
 //   node attention/scripts/gen-prompts.mjs           write every target's script from its parts and blocks
 //   node attention/scripts/gen-prompts.mjs --check   exit 1 when a committed script differs from what its parts and files make

@@ -61,7 +61,7 @@ works-dispatch がタスクと結果報告の題・担当者を日本語の語�
   - `re` のモジュールの関数（`re.compile`・`re.search`・`re.match`・`re.fullmatch`・`re.findall`・`re.sub`・`re.split`）の 1 つ目の引数。
   - f-string・変数に入れてから使う物・`match` 文は数えない（構文木だけで決まらないので、レビューで見る）。
 - 決まり 3 の外の物（日本語の文を読むのが仕事の `scripts/terms.py` など）は、検査の側で外さず、基準の数に載せる。
-- 決まり 4: 本体が `pass` か `continue` の 1 文だけの `except` を、ruff の S110・S112（型を書いた `except` も見る設定 `check-typed-exception`）が見つけ、`scripts/code-dirt.py` が 1 件でも赤にする（https://docs.astral.sh/ruff/rules/try-except-pass/ ）。訳は `except` の行に `# noqa: S110 <訳>` の形で書く（中身はレビューで見る）。前は `tests/value-rules.py` が注記の無い物を数えていた（2026-12-08 に既製品へ移した）。空の値を返す・カーソルを進める・ゲートを通す側に倒す、は構文木で見分けにくいので数えず、レビューで見る。
+- 決まり 4: 本体が `pass` か `continue` の 1 文だけの `except` を、ruff の S110・S112（型を書いた `except` も見る設定 `check-typed-exception`）が見つけ、`scripts/code-dirt.sh` が 1 件でも赤にする（設定はルートの `ruff.toml`。https://docs.astral.sh/ruff/rules/try-except-pass/ ）。訳は `except` の行に `# noqa: S110 <訳>` の形で書く（中身はレビューで見る）。前は `tests/value-rules.py` が注記の無い物を数えていた（2026-12-08 に既製品へ移した）。空の値を返す・カーソルを進める・ゲートを通す側に倒す、は構文木で見分けにくいので数えず、レビューで見る。
 
 検査は点検に頼む（[README](README.md) の「ずれの台帳」の 3 回目の 3-3）。決まり 1・2・5・6 と、上で数えない物（英語のキーでも受けるか、など）は、各担当が直すときにこの標準を読んで合わせ、レビューで見る。
 

@@ -80,7 +80,7 @@ comment_ratio.py                 → record_common.py（出力を UTF-8 にす�
 
 ## 複雑さと重なりを減らした経緯（2026-12-08、works-dispatch のタスク 08d24d）
 
-- 業務改革の照合（ルートの `docs/reform/code-dirt.py`。今は `scripts/code-dirt.py` に移り、軽い検査が回す）で、複雑さの規則（ruff の C901。分岐の数が 10 を超える関数）に 5 本（`review_checks.py` の `_check_question_origin`・`_check_units`、`research-record.py` の `_check_claims`、`doctor-record.py` の `_check_nodes`、`firstread-record.py` の `blockers`）と、重なったコード 1 組（review と firstread の素材の検査の 8 行）が出ていた
+- 業務改革の照合（ルートの `docs/reform/code-dirt.py`。今はルートの `ruff.toml`・`.jscpd.json` の線を `scripts/code-dirt.sh` が軽い検査で回す）で、複雑さの規則（ruff の C901。分岐の数が 10 を超える関数）に 5 本（`review_checks.py` の `_check_question_origin`・`_check_units`、`research-record.py` の `_check_claims`、`doctor-record.py` の `_check_nodes`、`firstread-record.py` の `blockers`）と、重なったコード 1 組（review と firstread の素材の検査の 8 行）が出ていた
 - 複雑な関数は、1 件ずつの検査（`_check_node`・`_check_claim`・`_check_unit_key` など）と、まとめて数える所に分けた。`_check_question_origin` は、問いの種類の域（unit・material・review・none）ごとの検査を名前の付いた関数にし、域 → 関数の表 `_ORIGIN_CHECKS` から引く。表に無い域は前と同じく落ちる。`blockers` は、この周の記録だけで決まる物と前の周との突合で決まる物に分けた。doctor の採用候補の判定（推奨・条件付き）は 2 か所に写していたので、表 `ADOPTABLE` に寄せた
 - 重なりは決まり 7 のとおり `record_common.check_material` に寄せた
 - 分けた後の `review_checks.py` が 500 行を超えたので、周をまたぐ突合と stuck の振り分けの漏れを `review_across.py` に出した。線は「1 周の記録だけで決まるか、前の周が要るか」

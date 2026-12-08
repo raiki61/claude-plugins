@@ -7,7 +7,7 @@
 
 ## md にする物・しない物
 
-md にするのは観点だけ。持ち主が資産として直す文で、訳を添える。データの並べ方の文と、運び役の文は md にせず、値を組むコードの隣に script の関数か式で書く。訳も付けない（持ち主 2026-11-18。頼み 0e03c3）。
+md にするのは観点だけ。持ち主が資産として直す文で、訳を添える。データの並べ方の文と、運び役の文は md にせず、値を組むコードの隣に script の関数か式で書く。訳も付けない（持ち主 2026-11-18。タスク 0e03c3）。
 
 - 並べ方の文: 値を決まった順に並べるだけで、何を見るかも、どう判定するかも言わない文。script の `stageText`（段の文の枠）・PR_FILES_TEXT（PR の差分と会話の置き場の一覧）・`leafClaim`・`smellClaim`・`fixClaim`・`groupClaim`（W10 が崩しにかかる主張の並べ方）。
 - 運び役の文: 決まったコマンドを打たせて、その出力を返させるだけの文。script の `quotesText`（根拠の照合の段）。
@@ -94,7 +94,7 @@ md にするのは観点だけ。持ち主が資産として直す文で、訳�
 `attention/prompts/helpers.js` は、my-turn-dig.js・dig-world.js・dig-lines.js が同じ字で使う小さな関数（文字の掃除の `clean`・写し違いの印の `fnv`・base64 の `b64`・手段の語の `meansWords`・sum の正規化の `canon`・スキーマの部品の `obj` など・args の照合の止めの `argsStop`）の正本。script はファイルを読み込めない（https://code.claude.com/docs/en/workflows の「No module loading」）ので、生成器が script を組むときに、その script が使う名前の定義だけを区画（`// ==== shared helpers: ... ====` から `// ==== end of shared helpers ====` まで）として入れる。どの script がどの名前を取るかは生成器の TARGETS の `helpers`、区画をどの部品の間に入れるかは `parts` の `@helpers`。
 
 - 直すときは helpers.js を直して `node attention/scripts/gen-prompts.mjs` を打つ。script は手で直さない（空回しの試験が、script が部品・md・helpers.js から組んだ物と同じかを見る）。
-- 同じ字が 3 本の script に在るのは生成のためで、正本は helpers.js の 1 つ。script は生成の印の行を持つので、汚れの照合（`scripts/code-dirt.py`）は script を数えず、helpers.js と部品を数える。
+- 同じ字が 3 本の script に在るのは生成のためで、正本は helpers.js の 1 つ。汚れの照合（`scripts/code-dirt.sh`）は script の置き場 `attention/workflows/` をパスで外し、helpers.js と部品を数える。
 - 定義の上のコメントは写さない。何をする関数かは helpers.js の頭に書く。
 
 ## 写した観点（LENSES）
