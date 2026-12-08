@@ -24,6 +24,7 @@ import roleload
 import stops
 import role_hook
 import wake_hook
+import wake_move
 import wake_compact
 import wake_window
 import wake_check
@@ -40,7 +41,7 @@ from .role_cases import SHAPE, OTHER
 class Hook(unittest.TestCase):
     def setUp(self):
         self.g, self.src, root = fakegit.world()
-        fakegit.wire(self, self.g, role_hook, orders, asknew, askboss, queuecmds, stops, wake_hook, wake_vacant, wake_handoff, wake_check, wake_warm, wake_window, wake_compact,
+        fakegit.wire(self, self.g, role_hook, orders, asknew, askboss, queuecmds, stops, wake_hook, wake_vacant, wake_handoff, wake_move, wake_check, wake_warm, wake_window, wake_compact,
                      wake_knot, wake_spawn)
         self.place = self.g.add_worktree(str(pathlib.Path(root) / "dept"), "dept/a", "origin/main")
         self.env = {"WORKS_DISPATCH_CONFIG": str(pathlib.Path(root).parent / "conf" / "dispatch.toml"),

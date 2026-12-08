@@ -147,8 +147,11 @@ class _Checker:
 
     def _move(self, attrs):
         """ターンの終わりにほかのアカウントへ移す段（wake_handoff.move_due）。移したら ("end", None)（移った先の会話の待ち受けが、
-        タスクと知らせを渡す）、ほかは None。"""
+        タスクと知らせを渡す）、ほかは None。使用率の目安の腕（kind move）は、この会話が出した子のタスクの返事を待つ間は移さない
+        （予約・時間帯・選ばない線の腕は、上限や時間帯で止まる前に移すので待たない）。"""
         found = wake_handoff.move_due(self.got, self.payload, attrs, self.key_of)
+        if found and found[2] == "move" and open_children(self.got, attrs, read=wake_handoff.read_part(self.got)):
+            return None   # 目安の腕は急がない。子の返事を待つ会話は移さない（起動し直すと、子の返事を受ける会話が居なくなる）
         return ("end", None) if found and self.restart(self.got, found[0], light=found[1]) else None
 
     def _unfinished(self, attrs, ask):

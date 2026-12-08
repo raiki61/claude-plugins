@@ -255,10 +255,10 @@ class MoveIfChanged(MoveWorld, unittest.TestCase):
         rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
         self.assertEqual(rc, 0, out)
         self.assertIn("起動し直さない", out)
-        # 名指した今のアカウントが上限に達していれば、ほかへ移さず、印を外す（区切りのたびに試し直さない）
+        # 名指した今のアカウントが上限に達し、移る先も無ければ、同じアカウントで起動し直さず、印を外す（区切りのたびに試し直さない）。
+        # 移る先が在れば、選ばない線の腕（accounts.early の limit）がそこへ移す（上の「早めに移す」の試験と同じ道）
         full = {"five_hour": {"used_percentage": 100, "resets_at": 1800}, "seven_day": {"used_percentage": 50}}
-        cool = {"five_hour": {"used_percentage": 10}, "seven_day": {"used_percentage": 40}}
-        self.ports.limits_seq = [{"a1": full, "a2": cool}]
+        self.ports.limits_seq = [{"a1": full, "a2": full}]
         provision.mark(self.place, self.src, {wakenames.MOVE_TO: "a1"}, self.g)
         seen, task = self.fake_task()
         with mock.patch.object(deptstart, "_task", task):

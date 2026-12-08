@@ -39,9 +39,11 @@ class Movable(unittest.TestCase):
         # 設定のファイルが無い（既定のアカウント 1 つ）
         self.assertIsNone(wake_move.judge(got, {"config": os.path.join(d, "無い.toml"), "account": "default"}, False, env={}))
         self.assertFalse(os.path.exists(got["inbox"]))
-        # 予約が在れば、設定にほかのアカウントが無くても judge は読む（使えない予約を外すため）
+        # ほかのアカウントへの予約が在れば、設定にほかのアカウントが無くても judge は読む（使えない予約を外すため）。今のアカウントのまま
+        # 起動し直す印（follow_main が 1 つのアカウントでも書く）は数えない
         cfg = config.load(self.config(scratch(), [("a1", False)]), {})
         self.assertTrue(wake_move.movable(cfg, {"account": "a1", wakenames.MOVE_TO: "a2"}))
+        self.assertFalse(wake_move.movable(cfg, {"account": "a1", wakenames.MOVE_TO: "a1"}))
 
 
 class Light(unittest.TestCase):

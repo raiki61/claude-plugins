@@ -22,6 +22,7 @@ import role_hook
 import wake_check
 import wake_handoff
 import wake_hook
+import wake_move
 import wake_vacant
 import wake_warm
 import wake_compact
@@ -133,7 +134,7 @@ class HookBase(unittest.TestCase):
         self.src = self.g.source
         self.place = self.g.add_worktree(str(d / "dept"), "dept/a", "main")
         self.repos = fakegit.Repos(self.g)   # フックの git の口（ほかの会社の clone を足せる）
-        fakegit.wire(self, self.repos, wake_hook, wake_vacant, wake_handoff, wake_check, wake_warm, wake_window, wake_compact, wake_knot, wake_spawn,
+        fakegit.wire(self, self.repos, wake_hook, wake_vacant, wake_handoff, wake_move, wake_check, wake_warm, wake_window, wake_compact, wake_knot, wake_spawn,
                      role_hook, orders, asknew, askboss, queuecmds, stops)
         self.inbox = deliver.inbox_of(self.g.common_dir(self.src))
         self.env = {"WORKS_DISPATCH_CONFIG": "/none/c.toml", "TMPDIR": scratch()}   # 会話に足した役の文の控え（role_hook.seen_path）の置き場

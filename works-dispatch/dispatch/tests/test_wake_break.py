@@ -413,7 +413,7 @@ class HookBreak(HookBase):
             provision.mark(self.place, self.src, {wakenames.FINISHED: None}, self.g)
             start = {"hook_event_name": "SessionStart", "session_id": "s1", "source": "compact"}
             self.assertIsNone(wake_handoff.move_due(got, start, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus))
-            self.assertEqual(wake_handoff.move_due(got, stop, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus), (opus, False))
+            self.assertEqual(wake_handoff.move_due(got, stop, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus), (opus, False, "wish"))
         self.assertEqual(w.writes, [])
 
     def test_the_early_mark_moves_only_when_the_moment_is_cheap(self):
@@ -431,14 +431,14 @@ class HookBreak(HookBase):
         self.assertIsNone(wake_handoff.move_due(got, stop, attrs, key_of=lambda cwd, a: opus, judge_of=judge, light_of=lambda p, a: False))
         self.assertEqual(asked, [True, False])
         self.assertEqual(wake_handoff.move_due(got, stop, attrs, key_of=lambda cwd, a: opus, judge_of=judge, light_of=lambda p, a: True),
-                         (opus, True))
+                         (opus, True, "move"))
         # 予約・選ばない線の腕は、文脈の長さを読まない（タスクの区切りかだけを返す）
         limit = lambda got_, attrs, light: {"to": "a2", "kind": "limit", "why": ""}
         self.assertEqual(wake_handoff.move_due(got, stop, attrs, key_of=lambda cwd, a: opus, judge_of=limit,
-                                               light_of=lambda p, a: self.fail("文脈を読んだ")), (opus, False))
+                                               light_of=lambda p, a: self.fail("文脈を読んだ")), (opus, False, "limit"))
         provision.mark(self.place, self.src, {"delivered": "a0"}, self.g)   # 結果報告し終えた区切りでは、目安の腕も文脈を読まずに移す
         self.assertEqual(wake_handoff.move_due(got, stop, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus, judge_of=judge,
-                                               light_of=lambda p, a: self.fail("文脈を読んだ")), (opus, True))
+                                               light_of=lambda p, a: self.fail("文脈を読んだ")), (opus, True, "move"))
 
     def test_a_typed_prompt_takes_the_break_mark_off(self):
         # 人の文でターンが始まったら、区切りの印を外す（人と話している途中の会話を空にしない）
