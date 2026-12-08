@@ -667,23 +667,18 @@ def prompt(stdin=sys.stdin, env=os.environ):
     return 0
 
 
-def main(stdin=sys.stdin, env=os.environ):
-    payload = _payload(stdin)
-    if chat.in_subagent(payload):
-        return 0   # サブエージェントの compact の SessionStart。役の本文は本体の会話の物で、サブエージェントに部署を名乗らせない
-    if stood_down(env):
-        # 2 本目と見て止めた会話の /clear・compact・resume: 属性の会話の id を書き直さず（部署の会話の席を奪わない）、役の本文も足さない
-        print(chat.added_context(chat.START, STANDDOWN_AGAIN))
-        return 0
-    cwd = payload.get("cwd") or os.getcwd()
-    attrs = gitx.worktree_attrs(cwd)
+def _take_seat_safely(payload, cwd, attrs, env):
+    """席の取り合い（take_seat）を、書けなくても会話を止めずに回す。返しは (属性, 先に居る会話, 足す訳の行)。"""
     held, seat_notes = None, []
     try:
         attrs, held, seat_notes = take_seat(payload, cwd, attrs, env)
     except (gitx.GitError, OSError) as e:
         print(f"works-dispatch: 確認で止まった起動の後に始まった会話を、部署の会話として書けなかった（{e}）", file=sys.stderr)
-    if held:
-        return stand_down(held, attrs, env)
+    return attrs, held, seat_notes
+
+
+def _rewrite_attrs(payload, cwd, attrs, env):
+    """会話の id と役の名前を書き直す。返しは (属性, 書いた物の 2 項 [会話の id, 役の名前])。"""
     wrote = [None, None]
     try:
         wrote = [refresh_session(payload, cwd, attrs), rename_role(cwd, attrs, env)]
@@ -691,6 +686,11 @@ def main(stdin=sys.stdin, env=os.environ):
             attrs = gitx.worktree_attrs(cwd)
     except (gitx.GitError, OSError) as e:
         print(f"works-dispatch: 部署の会話の id か役の名前を書き直せなかった（{e}）", file=sys.stderr)
+    return attrs, wrote
+
+
+def _put_env_files(attrs, env):
+    """会話の Bash の環境（GH_TOKEN と TMPDIR）を整える。返しは TMPDIR を向けた置き場（向けなければ None）。"""
     try:
         put_env(attrs, env)
     except OSError as e:
@@ -700,6 +700,11 @@ def main(stdin=sys.stdin, env=os.environ):
         tmp = put_tmpdir(attrs, env)
     except OSError as e:
         print(f"works-dispatch: TMPDIR を会話の置き場に向ける行を書けなかった（{e}）", file=sys.stderr)
+    return tmp
+
+
+def _base_text(payload, cwd, env, attrs):
+    """足す本文を作り、控える。返しは (本文, 部署の会話か)。"""
     dept = bool(attrs.get("role")) and seated(payload, cwd, attrs)
     text = text_for(cwd, env, attrs) if dept else hint_for(cwd, env, attrs, payload.get("session_title"))
     if text:
@@ -708,7 +713,13 @@ def main(stdin=sys.stdin, env=os.environ):
         remember(payload.get("session_id"), text, env)
         if dept:
             note_size(text, cwd, attrs)
-    if text and wrote[0] and gitx.is_main_worktree(cwd) is True:
+    return text, dept
+
+
+def _append_notes(text, cwd, attrs, flags):
+    """本文の後ろに、席の引き継ぎ・TMPDIR・席の訳の行を足す。flags は (部署の会話か, 会話の id を書いたか, TMPDIR の置き場, 席の訳の行)。"""
+    dept, wrote_session, tmp, seat_notes = flags
+    if text and wrote_session and gitx.is_main_worktree(cwd) is True:
         # 本社の窓口の会話が /clear などで会話の id を替えた: 席はこのフックが引き継いだと会話に知らせる（窓口が空にした後に毎回
         # --desk --dry-run を打って確かめなくてよい。c52730 の 6）
         text += (f"\n（窓口 {attrs.get('name') or '-'} の席はこの会話に引き継いだ: 属性の会話の id（company.session）をこの会話の id に"
@@ -717,6 +728,25 @@ def main(stdin=sys.stdin, env=os.environ):
         text += "\n\n" + TMPDIR_NOTE.format(where=tmp)
     if text and seat_notes:
         text += "\n\n" + "\n".join(seat_notes)
+    return text
+
+
+def main(stdin=sys.stdin, env=os.environ):
+    payload = _payload(stdin)
+    if chat.in_subagent(payload):
+        return 0   # サブエージェントの compact の SessionStart。役の本文は本体の会話の物で、サブエージェントに部署を名乗らせない
+    if stood_down(env):
+        # 2 本目と見て止めた会話の /clear・compact・resume: 属性の会話の id を書き直さず（部署の会話の席を奪わない）、役の本文も足さない
+        print(chat.added_context(chat.START, STANDDOWN_AGAIN))
+        return 0
+    cwd = payload.get("cwd") or os.getcwd()
+    attrs, held, seat_notes = _take_seat_safely(payload, cwd, gitx.worktree_attrs(cwd), env)
+    if held:
+        return stand_down(held, attrs, env)
+    attrs, wrote = _rewrite_attrs(payload, cwd, attrs, env)
+    tmp = _put_env_files(attrs, env)
+    text, dept = _base_text(payload, cwd, env, attrs)
+    text = _append_notes(text, cwd, attrs, (dept, wrote[0], tmp, seat_notes))
     if text and dept:
         text = fit(text)
     if text:

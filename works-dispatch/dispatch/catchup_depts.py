@@ -87,44 +87,50 @@ def step_back_departments(cfg, repo, ports, dry_run, places, names, turn_numbers
         return [f"部署の窓を閉じるのを飛ばした（開いている会話を読めない: {e}）"]
     out = []
     for p in sorted(places, key=lambda p: p["path"]):
-        path, where = p["path"], f"部署「{names[p['branch']]}」"
-        try:
-            got = ports.pr_for_branch(repo, p["branch"])
-        except clean.Unknown as e:
-            out.append(f"{where}: ブランチの PR を読めないので窓を残した（{e}）")
-            continue
-        if not got or got.get("state") != "OPEN" or got["number"] in turn_numbers:
-            continue
-        where = f"#{got['number']} {where}"
-        if got["number"] in limited:
-            out.append(f"{where}: 自分の番でないと出たが、whose-turn が材料を取り切れなかった（走査の上限に当たった）ので窓を残した")
-            continue
-        why = _department_busy(ports, path, sessions_at(listed, path))
-        if why:
-            out.append(f"{where}: 自分の番でない PR だが、{why}ので窓を残した")
-            continue
-        try:
-            panes = [x["pane_id"] for x in ports.term.panes() if x.get("workspace_id") == p["workspace"]]
-            other = [x for x in panes if not ports.term.shell_in_front(x)
-                     and not any(" attach " in f" {c} " for c in ports.term.foreground(x))]
-        except term.Error as e:
-            out.append(f"{where}: 自分の番でない PR だが、窓のペインを読めないので残した（{e}）")
-            continue
-        if other:
-            out.append(f"{where}: 自分の番でない PR だが、窓のペイン {', '.join(other)} の前で attach の画面でない物が動いているので残した")
-            continue
-        if dry_run:
-            out.append(f"{where}: 自分の番でない PR なので、部署の窓を閉じる（会話と worktree は残す）")
-            continue
-        stuck = [x for x in panes if not launch.to_shell(x, ports.term, ports.pause)]
-        if stuck:
-            out.append(f"{where}: 自分の番でない PR だが、窓のペイン {', '.join(stuck)} の attach の画面をシェルに戻せないので残した")
-            continue
-        rel = clean.release(repo.source, path, ports.term)
-        out.append(f"{where}: " + (f"自分の番でない PR だが、部署の窓を閉じられなかった（{rel['detail']}）" if rel["status"] == "close_failed" else
-                                   f"自分の番でない PR だが、部署の窓は {term.NAME} にもう開いていなかった" if rel["status"] == "none" else
-                                   f"自分の番でない PR なので、部署の窓を閉じた（会話と worktree は残した。返しは --ask '{names[p['branch']]}' で回す）"))
+        line = _step_back_one(repo, ports, dry_run, p, names, turn_numbers, limited, listed)
+        if line:
+            out.append(line)
     return out
+
+
+def _step_back_one(repo, ports, dry_run, p, names, turn_numbers, limited, listed):
+    """step_back_departments の部署 1 つ分。報告の 1 行（触らない部署は None）。"""
+    path, where = p["path"], f"部署「{names[p['branch']]}」"
+    try:
+        got = ports.pr_for_branch(repo, p["branch"])
+    except clean.Unknown as e:
+        return f"{where}: ブランチの PR を読めないので窓を残した（{e}）"
+    if not got or got.get("state") != "OPEN" or got["number"] in turn_numbers:
+        return None
+    where = f"#{got['number']} {where}"
+    if got["number"] in limited:
+        return f"{where}: 自分の番でないと出たが、whose-turn が材料を取り切れなかった（走査の上限に当たった）ので窓を残した"
+    why = _department_busy(ports, path, sessions_at(listed, path))
+    if why:
+        return f"{where}: 自分の番でない PR だが、{why}ので窓を残した"
+    return _close_department_window(repo, ports, dry_run, p, names, where)
+
+
+def _close_department_window(repo, ports, dry_run, p, names, where):
+    """閉じてよい部署の窓を、ペインを確かめて閉じる。報告の 1 行。"""
+    path = p["path"]
+    try:
+        panes = [x["pane_id"] for x in ports.term.panes() if x.get("workspace_id") == p["workspace"]]
+        other = [x for x in panes if not ports.term.shell_in_front(x)
+                 and not any(" attach " in f" {c} " for c in ports.term.foreground(x))]
+    except term.Error as e:
+        return f"{where}: 自分の番でない PR だが、窓のペインを読めないので残した（{e}）"
+    if other:
+        return f"{where}: 自分の番でない PR だが、窓のペイン {', '.join(other)} の前で attach の画面でない物が動いているので残した"
+    if dry_run:
+        return f"{where}: 自分の番でない PR なので、部署の窓を閉じる（会話と worktree は残す）"
+    stuck = [x for x in panes if not launch.to_shell(x, ports.term, ports.pause)]
+    if stuck:
+        return f"{where}: 自分の番でない PR だが、窓のペイン {', '.join(stuck)} の attach の画面をシェルに戻せないので残した"
+    rel = clean.release(repo.source, path, ports.term)
+    return f"{where}: " + (f"自分の番でない PR だが、部署の窓を閉じられなかった（{rel['detail']}）" if rel["status"] == "close_failed" else
+                           f"自分の番でない PR だが、部署の窓は {term.NAME} にもう開いていなかった" if rel["status"] == "none" else
+                           f"自分の番でない PR なので、部署の窓を閉じた（会話と worktree は残した。返しは --ask '{names[p['branch']]}' で回す）")
 
 
 def _dept_key(repo, number):
@@ -267,6 +273,20 @@ def _fold_one(a, repo, ports, p, names, listed, dirs):
         return f"部署「{names.get(p.get('branch'), path)}」: 終わりの印が要るかを読めないので触らない（{e}）"
     if got is None or got[0] not in ("finish", "unlanded"):
         return None
+    landing = _fold_landing(got, p, attrs, ports, names)
+    if not isinstance(landing, tuple):
+        return landing
+    fold = _Fold(a, repo, ports, p, attrs, *landing)
+    why = fold.blocker(listed)
+    if why:
+        return f"{fold.where}: 結果報告済みで {fold.landed_at}が、{why}ので今回は畳まない"
+    talked = fold.talked(dirs)
+    return fold.retire() if talked is False else fold.signal(talked)
+
+
+def _fold_landing(got, p, attrs, ports, names):
+    """main に入った訳の組 (landed_at, landed_and, into)。畳まない部署は報告の行か None を返す。"""
+    path = p["path"]
     landed_at, landed_and, into = "main に入った", "main に入り", None
     if got[0] == "unlanded":
         # ほかの部署のブランチへ積み重ねた PR が squash で入った部署は、先頭がどのブランチの祖先にもならず、メインブランチにも入らない
@@ -283,54 +303,79 @@ def _fold_one(a, repo, ports, p, names, listed, dirs):
         if into is None:
             return None
         landed_at, landed_and = f"PR #{into[0]} が {into[1]} にマージされた", f"PR #{into[0]} が {into[1]} にマージされ"
-    name, ask = attrs.get("name") or p["branch"], attrs["ask"]
-    where = f"部署「{name}」（タスク番号 {ask}）"
-    mine = sessions_at(listed, path)
-    other = [s.get("sessionId") or "?" for s in mine if not attrs.get("session") or s.get("sessionId") != attrs["session"]]
-    # ブランチは main か、マージ済みの PR のマージ先に入っている。マージの後に head のブランチが消えた PR の commit を手元の作業と数えない
-    why = (_department_busy(ports, path, mine, landed=lambda: True) or _typing(ports, p.get("workspace"))
-           or (other and f"同じ場所に部署の会話のほかの会話（{', '.join(other)}）が開いている"))
-    if why:
-        return f"{where}: 結果報告済みで {landed_at}が、{why}ので今回は畳まない"
-    talked = None
-    if attrs.get("session") and dirs.get(attrs.get("account")):
-        since = endings.delivered_at([deliver.inbox_of(ports.git.common_dir(path)), attrs.get("boss-inbox")], ask, path)
-        if since is not None:
-            talked = endings.talked_since(os.path.join(chat.talk_dir(dirs[attrs["account"]], path, ports.account_env),
-                                                      f"{attrs['session']}.jsonl"), since)
-    if talked is False:
-        if attrs.get(endings.FOLD_TRIED) == ask:
+    return landed_at, landed_and, into
+
+
+class _Fold:
+    """畳む部署 1 つ分の値（作業場・属性・main に入った訳）と、畳む手の段。"""
+
+    def __init__(self, a, repo, ports, p, attrs, landed_at, landed_and, into):
+        self.a, self.repo, self.ports, self.p, self.attrs = a, repo, ports, p, attrs
+        self.landed_at, self.landed_and, self.into = landed_at, landed_and, into
+        self.path = p["path"]
+        self.name, self.ask = attrs.get("name") or p["branch"], attrs["ask"]
+        self.where = f"部署「{self.name}」（タスク番号 {self.ask}）"
+
+    def blocker(self, listed):
+        """畳まない訳（手元の作業・入力中・ほかの会話）。無ければ空。"""
+        attrs, ports, path = self.attrs, self.ports, self.path
+        mine = sessions_at(listed, path)
+        other = [s.get("sessionId") or "?" for s in mine if not attrs.get("session") or s.get("sessionId") != attrs["session"]]
+        # ブランチは main か、マージ済みの PR のマージ先に入っている。マージの後に head のブランチが消えた PR の commit を手元の作業と数えない
+        return (_department_busy(ports, path, mine, landed=lambda: True) or _typing(ports, self.p.get("workspace"))
+                or (other and f"同じ場所に部署の会話のほかの会話（{', '.join(other)}）が開いている"))
+
+    def talked(self, dirs):
+        """結果報告の後に人が会話に打ったか（None は見分けられない）。"""
+        attrs, ports, path = self.attrs, self.ports, self.path
+        talked = None
+        if attrs.get("session") and dirs.get(attrs.get("account")):
+            since = endings.delivered_at([deliver.inbox_of(ports.git.common_dir(path)), attrs.get("boss-inbox")], self.ask, path)
+            if since is not None:
+                talked = endings.talked_since(os.path.join(chat.talk_dir(dirs[attrs["account"]], path, ports.account_env),
+                                                          f"{attrs['session']}.jsonl"), since)
+        return talked
+
+    def retire(self):
+        """人が打っていない部署を、会話を再開させずに畳む（--retire と同じ手）。報告の 1 行。"""
+        a, repo, ports, path, where, name, ask = self.a, self.repo, self.ports, self.path, self.where, self.name, self.ask
+        if self.attrs.get(endings.FOLD_TRIED) == ask:
             # 前の回に --retire の手が断った（訳は --clean の一覧とログの retired の行）。回ごとにログへ同じ行を足さない
-            return f"{where}: 結果報告済みで {landed_at}が、前の回に畳もうとして残した（訳は --clean の一覧）。畳むなら --retire '{name}'"
+            return f"{where}: 結果報告済みで {self.landed_at}が、前の回に畳もうとして残した（訳は --clean の一覧）。畳むなら --retire '{name}'"
         if a.dry_run:
-            return f"{where}: 結果報告済みで {landed_and}、結果報告の後に人の文が無いので、会話を再開させずに畳む（--retire と同じ手）"
+            return f"{where}: 結果報告済みで {self.landed_and}、結果報告の後に人の文が無いので、会話を再開させずに畳む（--retire と同じ手）"
         rc, said = _quiet(retire.retire, argparse.Namespace(**{**vars(a), "retire": name}), ports, repo.source,
                           cleans._department_rows, cleans.DEPT_REASONS)
         if rc == 0:
-            return f"{where}: 結果報告済みで {landed_and}、結果報告の後に人の文が無いので、会話を再開させずに畳んだ"
+            return f"{where}: 結果報告済みで {self.landed_and}、結果報告の後に人の文が無いので、会話を再開させずに畳んだ"
         try:
             if os.path.isdir(path):
                 provision.mark(path, repo.source, {endings.FOLD_TRIED: ask}, ports.git)
         except (gitx.GitError, OSError) as e:
             said += f"。試した印を書けなかったので、次の回にまた試す（{e}）"
         return f"{where}: 会話を再開させずに畳もうとしたが残した（{said}）"
-    reason = "結果報告の後に人がこの会話に打った" if talked else "結果報告の後に人が打ったかを会話の記録から見分けられない"
-    if into:
-        # 部署の --done はメインブランチに入っていないブランチを断るので、合図を送っても部署は印を打てない
-        return f"{where}: 結果報告済みで {landed_at}が、{reason}ので畳まない（畳むなら --retire '{name}'）"
-    if attrs.get(endings.FOLD_TOLD) == ask:
-        return f"{where}: 結果報告済みで {landed_at}が、{reason}。畳んでよいかの合図は送り済みで、部署の --done を待つ（畳むなら --retire '{name}'）"
-    if a.dry_run:
-        return f"{where}: 結果報告済みで {landed_at}が、{reason}ので、畳んでよいかの合図を 1 行送る（印を打つかは部署が決める）"
-    rc, said = _quiet(says.say, argparse.Namespace(**{**vars(a), "say": name, "text": endings.fold_line(ask), "brief": None,
-                                                        "from_name": "dispatch"}), ports, repo.source)
-    if rc != 0:
-        return f"{where}: 結果報告済みで {landed_at}が、{reason}。畳んでよいかの合図を送れなかった（{said}）"
-    try:
-        provision.mark(path, repo.source, {endings.FOLD_TOLD: ask}, ports.git)
-    except (gitx.GitError, OSError) as e:
-        said += f"。送った印を書けなかったので、次の回にまた送る（{e}）"
-    return f"{where}: 結果報告済みで {landed_at}が、{reason}ので、畳んでよいかの合図を送った（{said}）"
+
+    def signal(self, talked):
+        """人が打った・見分けられない部署へ、畳んでよいかの合図を送る。報告の 1 行。"""
+        a, repo, ports, path, where, name, ask = self.a, self.repo, self.ports, self.path, self.where, self.name, self.ask
+        landed_at = self.landed_at
+        reason = "結果報告の後に人がこの会話に打った" if talked else "結果報告の後に人が打ったかを会話の記録から見分けられない"
+        if self.into:
+            # 部署の --done はメインブランチに入っていないブランチを断るので、合図を送っても部署は印を打てない
+            return f"{where}: 結果報告済みで {landed_at}が、{reason}ので畳まない（畳むなら --retire '{name}'）"
+        if self.attrs.get(endings.FOLD_TOLD) == ask:
+            return f"{where}: 結果報告済みで {landed_at}が、{reason}。畳んでよいかの合図は送り済みで、部署の --done を待つ（畳むなら --retire '{name}'）"
+        if a.dry_run:
+            return f"{where}: 結果報告済みで {landed_at}が、{reason}ので、畳んでよいかの合図を 1 行送る（印を打つかは部署が決める）"
+        rc, said = _quiet(says.say, argparse.Namespace(**{**vars(a), "say": name, "text": endings.fold_line(ask), "brief": None,
+                                                            "from_name": "dispatch"}), ports, repo.source)
+        if rc != 0:
+            return f"{where}: 結果報告済みで {landed_at}が、{reason}。畳んでよいかの合図を送れなかった（{said}）"
+        try:
+            provision.mark(path, repo.source, {endings.FOLD_TOLD: ask}, ports.git)
+        except (gitx.GitError, OSError) as e:
+            said += f"。送った印を書けなかったので、次の回にまた送る（{e}）"
+        return f"{where}: 結果報告済みで {landed_at}が、{reason}ので、畳んでよいかの合図を送った（{said}）"
 
 
 def _quiet(run, *args):

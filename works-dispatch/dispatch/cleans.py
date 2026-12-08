@@ -41,47 +41,58 @@ def _department_rows(cfg, repo, ports, found, notes, assume_stopped=()):
     except (chat.Error, ghx.GhError, gitx.GitError) as e:
         notes.append(f"部署の片付けを飛ばした（会話の一覧か既定のブランチを読めない: {e}）")
         return []
+    look = _DeptLookup(ports, listed, main, assume_stopped)
+    return clean.departments(found, ports.attrs, look.session_of, ports.is_clean,
+                             lambda path: ports.unpushed(path, landed=lambda: look.kept_on_github(path)), look.landed, ports.head_sha,
+                             source=repo.source, queued=look.queued, waiting=look.waiting)
 
-    def entry(acc, s):
-        return {**s, "config_dir": acc.config_dir, **({"state": "stopped"} if {s.get("sessionId"), s.get("id")} & set(assume_stopped) else {})}
 
-    def session_of(attrs, path):
+class _DeptLookup:
+    """_department_rows が clean.departments へ渡す引き方（会話・順番待ち・入ったか）。gh に問う物は部署の場所ごとに控える。"""
+
+    def __init__(self, ports, listed, main, assume_stopped):
+        self.ports, self.listed, self.main, self.assume_stopped = ports, listed, main, assume_stopped
+        self.merged, self.into = {}, {}
+
+    def entry(self, acc, s):
+        return {**s, "config_dir": acc.config_dir,
+                **({"state": "stopped"} if {s.get("sessionId"), s.get("id")} & set(self.assume_stopped) else {})}
+
+    def session_of(self, attrs, path):
         if attrs.get("session"):
-            return next((entry(acc, s) for acc, items in listed.values() for s in items if s.get("sessionId") == attrs["session"]), None)
+            return next((self.entry(acc, s) for acc, items in self.listed.values() for s in items if s.get("sessionId") == attrs["session"]), None)
         # 長い id（company.session）が無い部署は、短い id（company.job。会話の一覧の id）で引く。job は前の裏の会話のまま残りうるので、
         # 部署の場所でほかの会話が動いていればそちらを返す（動いているとみなして畳まない）
-        here = [entry(acc, s) for acc, items in listed.values() for s in items
+        here = [self.entry(acc, s) for acc, items in self.listed.values() for s in items
                 if s.get("cwd") and os.path.realpath(s["cwd"]) == os.path.realpath(path)]
         live = [s for s in here if not clean.ended(s)]
         return next(iter(live), None) or next((s for s in here if s.get("id") == attrs.get("job")), None)
 
-    def queued(path):
+    def queued(self, path):
+        ports = self.ports
         common, place = ports.git.common_dir(path), ports.git.git_dir(path)
         return bool(common and place and wake.queued(deliver.inbox_of(common), place))
 
-    merged, into = {}, {}
+    def landed(self, path):   # gh に問うことがあるので、部署の場所ごとに 1 度だけ
+        ports = self.ports
+        if path not in self.merged:
+            self.merged[path] = endings.landed(path, self.main, ports.attrs(path), ports.git, ports.gh)
+        return self.merged[path]
 
-    def landed(path):   # gh に問うことがあるので、部署の場所ごとに 1 度だけ
-        if path not in merged:
-            merged[path] = endings.landed(path, main, ports.attrs(path), ports.git, ports.gh)
-        return merged[path]
-
-    def kept_on_github(path):
+    def kept_on_github(self, path):
         # マージ済みの PR に入った commit は GitHub に残る。メインブランチでなく、ほかの部署のブランチへ squash で入った PR も
         # 同じ（その先は not_merged として --retire が origin のマージ先を確かめる。タスク番号 bc8c0b）
-        if landed(path):
+        ports = self.ports
+        if self.landed(path):
             return True
-        if path not in into:
-            into[path] = bool(endings.merged_into(path, ports.attrs(path), ports.git, ports.gh))
-        return into[path]
+        if path not in self.into:
+            self.into[path] = bool(endings.merged_into(path, ports.attrs(path), ports.git, ports.gh))
+        return self.into[path]
 
-    def waiting(path, attrs):   # この部署が頼んで返事の来ていないタスク（--done が断るのと同じ見方。タスク番号 e7bbd1・d70b23）
+    def waiting(self, path, attrs):   # この部署が頼んで返事の来ていないタスク（--done が断るのと同じ見方。タスク番号 e7bbd1・d70b23）
+        ports = self.ports
         common = ports.git.common_dir(path)
         return endings.asked_open(deliver.inbox_of(common), attrs, ports.git.toplevel(path) or path) if common else []
-
-    return clean.departments(found, ports.attrs, session_of, ports.is_clean,
-                             lambda path: ports.unpushed(path, landed=lambda: kept_on_github(path)), landed, ports.head_sha,
-                             source=repo.source, queued=queued, waiting=waiting)
 
 
 DEPT_REASONS = {"persistent": "always の部署は畳まない", "running": "会話がまだ動いている", "dirty": "未コミットの変更が有る", "unpushed": "手元にしか無い commit か stash が有る",
@@ -234,12 +245,7 @@ def _clean(cfg, repo, apply, ports):
     depts = _department_rows(cfg, repo, ports, found, notes)
     dept_paths = {os.path.realpath(d["path"]) for d in depts}
     swept = landing.sweep_branches(repo, ports, found, apply)
-    for d in depts:
-        kept = len(clean.tmp_entries(chat.job_tmp(d["config_dir"], d["session"], ports.account_env))) if d["removable"] and d["session"] else 0
-        print(f"部署 {d['name'] or '-'} {d['branch'] or '（ブランチ無し）'}  {d['state']}  "
-              + (("消せる" + (f"（会話の一時の置き場の {kept} 件は、共通の .git の company/kept-tmp/ に写してから消す）" if kept else "")
-                  + _boards_note(d["path"], ports))
-                 if d["removable"] else f"残す（{DEPT_REASONS[d['reason']]}{_running_note(d, ports.attrs(d['path']), ports)}）"))
+    _print_departments(depts, ports)
     if notes or swept:
         print("\n".join(notes + swept))
     failed, stale = _tool_places(repo, ports, apply)
@@ -250,14 +256,37 @@ def _clean(cfg, repo, apply, ports):
         print("\n".join(agent_notes))
     failed += agent_failed
     if apply:
-        for d in (d for d in depts if d["removable"]):
-            got = clean.retire(d, repo.source, provision.label(repo, d["branch"]), ports.term, ports.git, chat, ports.account_env)
-            print(f"部署 {d['name'] or '-'} {'消した' if got['removed'] else '消せなかった'}" + (f": {got['detail']}" if got["detail"] else ""))
-            failed += not got["removed"]
+        failed += _retire_departments(depts, repo, ports)
         _prune_kept(repo, ports)
     found = [p for p in found if os.path.realpath(p.get("path") or "") not in dept_paths and not tools.is_place(p.get("path"))
              and not clean.is_agent_place(p.get("path"), repo.source)]
     removable = stale or agents or any(d["removable"] for d in depts)
+    return _clean_places(cfg, repo, apply, ports, found, cwds, (depts, agent_count, removable), failed)
+
+
+def _print_departments(depts, ports):
+    """部署の行（消せる・残す）を出す。"""
+    for d in depts:
+        kept = len(clean.tmp_entries(chat.job_tmp(d["config_dir"], d["session"], ports.account_env))) if d["removable"] and d["session"] else 0
+        print(f"部署 {d['name'] or '-'} {d['branch'] or '（ブランチ無し）'}  {d['state']}  "
+              + (("消せる" + (f"（会話の一時の置き場の {kept} 件は、共通の .git の company/kept-tmp/ に写してから消す）" if kept else "")
+                  + _boards_note(d["path"], ports))
+                 if d["removable"] else f"残す（{DEPT_REASONS[d['reason']]}{_running_note(d, ports.attrs(d['path']), ports)}）"))
+
+
+def _retire_departments(depts, repo, ports):
+    """消せる部署を消す（--apply）。消せなかった件数。"""
+    failed = 0
+    for d in (d for d in depts if d["removable"]):
+        got = clean.retire(d, repo.source, provision.label(repo, d["branch"]), ports.term, ports.git, chat, ports.account_env)
+        print(f"部署 {d['name'] or '-'} {'消した' if got['removed'] else '消せなかった'}" + (f": {got['detail']}" if got["detail"] else ""))
+        failed += not got["removed"]
+    return failed
+
+
+def _clean_places(cfg, repo, apply, ports, found, cwds, seen, failed):
+    """_clean の PR の作業場の段。seen は (部署の行, 会話の置き場の数, 消せる物が有るか)。終わりの値を返す。"""
+    depts, agent_count, removable = seen
     # 設定の [[repos]] に無い会社: PR の作業場は見ない（PR の状態を GitHub に問うのは、PR を開く回に使うリポジトリだけ）
     known = any(os.path.realpath(r.source) == os.path.realpath(repo.source) for r in cfg.repos)
     rows = _candidates(repo, ports, found, cwds, _changed(repo)) if known else []

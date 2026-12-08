@@ -993,6 +993,43 @@ def _said(content):
     return "person", None, text
 
 
+def _compact_event(row, at):
+    """compact_boundary の行を、会話の要約の出来事（compact）にする。"""
+    meta = row.get("compactMetadata") or {}
+    return {"type": "compact", "at": at, "trigger": meta.get("trigger"),
+            "pre": int(meta.get("preTokens") or 0), "post": int(meta.get("postTokens") or 0)}
+
+
+def _add_request(events, by_id, row, at):
+    """assistant の行の使用量を、要求の出来事（request）に足す。同じ要求の行は最後の行の値で上書きし、使用量の無い行は飛ばす。"""
+    msg = row["message"]
+    u, model = msg.get("usage"), msg.get("model")
+    if not isinstance(u, dict) or not isinstance(model, str) or model.startswith("<"):
+        return
+    rid = row.get("requestId") or msg.get("id") or object()   # 鍵の無い行は、ほかの行とまとめない
+    c = u.get("cache_creation") if isinstance(u.get("cache_creation"), dict) else {}
+    w1 = int(c.get("ephemeral_1h_input_tokens") or 0)
+    got = {"model": model, "input": int(u.get("input_tokens") or 0), "write_1h": w1,
+           "write_5m": int(c.get("ephemeral_5m_input_tokens", (u.get("cache_creation_input_tokens") or 0) - w1) or 0),
+           "read": int(u.get("cache_read_input_tokens") or 0), "output": int(u.get("output_tokens") or 0)}
+    if rid in by_id:
+        by_id[rid].update(got)
+    else:
+        by_id[rid] = {"type": "request", "at": at, **got}
+        events.append(by_id[rid])
+
+
+def _said_event(row, at):
+    """user の行を、ターンを始めた文の出来事（said）にする。ツールの結果の行・コマンドの出力の行は None。"""
+    content = row["message"].get("content")
+    if isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "tool_result" for c in content):
+        return None
+    said = _said(content)
+    if not said:
+        return None
+    return {"type": "said", "at": at, "by": said[0], "event": said[1], "text": said[2]}
+
+
 def talk_events(path, marks=()):
     """会話の記録のファイルを、本体の会話（サブエージェントの行を除く）の出来事の並びに読み替える。marks を渡せば、記録の字にそのどれも
     無いときは読まずに None を返す（集計で関わりの無い会話を飛ばす）。読めなければ None。出来事は表で、type ごとに:
@@ -1018,30 +1055,11 @@ def talk_events(path, marks=()):
             continue
         kind, at = row.get("type"), _epoch_of(row.get("timestamp"))
         if kind == "system" and row.get("subtype") == "compact_boundary":
-            meta = row.get("compactMetadata") or {}
-            events.append({"type": "compact", "at": at, "trigger": meta.get("trigger"),
-                           "pre": int(meta.get("preTokens") or 0), "post": int(meta.get("postTokens") or 0)})
+            events.append(_compact_event(row, at))
         elif kind == "assistant" and isinstance(row.get("message"), dict):
-            msg = row["message"]
-            u, model = msg.get("usage"), msg.get("model")
-            if not isinstance(u, dict) or not isinstance(model, str) or model.startswith("<"):
-                continue
-            rid = row.get("requestId") or msg.get("id") or object()   # 鍵の無い行は、ほかの行とまとめない
-            c = u.get("cache_creation") if isinstance(u.get("cache_creation"), dict) else {}
-            w1 = int(c.get("ephemeral_1h_input_tokens") or 0)
-            got = {"model": model, "input": int(u.get("input_tokens") or 0), "write_1h": w1,
-                   "write_5m": int(c.get("ephemeral_5m_input_tokens", (u.get("cache_creation_input_tokens") or 0) - w1) or 0),
-                   "read": int(u.get("cache_read_input_tokens") or 0), "output": int(u.get("output_tokens") or 0)}
-            if rid in by_id:
-                by_id[rid].update(got)
-            else:
-                by_id[rid] = {"type": "request", "at": at, **got}
-                events.append(by_id[rid])
+            _add_request(events, by_id, row, at)
         elif kind == "user" and isinstance(row.get("message"), dict) and not row.get("isMeta") and not row.get(COMPACT_SUMMARY):
-            content = row["message"].get("content")
-            if isinstance(content, list) and any(isinstance(c, dict) and c.get("type") == "tool_result" for c in content):
-                continue
-            said = _said(content)
+            said = _said_event(row, at)
             if said:
-                events.append({"type": "said", "at": at, "by": said[0], "event": said[1], "text": said[2]})
+                events.append(said)
     return events

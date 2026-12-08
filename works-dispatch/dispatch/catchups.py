@@ -687,49 +687,54 @@ def _tidy(cfg, repo, ports, dry_run, found, turn_numbers=None, sent=None, limite
         if r["reason"] == "pr_open" and turn_numbers is not None and r["number"] not in turn_numbers:
             out += _step_back(repo, ports, dry_run, r, sess, sent or {}, r["number"] in limited)
             continue
-        finished = r["state"] in clean.FINISHED
-        if r["reason"] == "session" and finished:
-            mine = sessions_at(sess, r["path"])
-            files = changed(r["path"])
-            head = clean.in_pr(r["path"], r["pr_head"], ports.head_sha, ports.is_ancestor)
-            local = (not ports.is_clean(r["path"]) or ports.stashed(r["path"], r["branch"]) or not head or files)
-            if len(mine) > 1:
-                out.append(f"{cleans._where(r)}: 閉じた PR だが、会話が {len(mine)} つ開いているので残した")
-                continue
-            if any(x["status"] != "idle" for x in mine) or local:
-                out.append(f"{cleans._where(r)}: 閉じた PR だが、会話が作業中か手元の作業が有るので残した")
-                continue
-            if dry_run:
-                out.append(f"{cleans._where(r)}: 閉じた PR なので、会話を終えて片付ける")
-                continue
-            closed, why = _end_conversation(ports, r["path"])
-            if closed != "closed":
-                out.append(f"{cleans._where(r)}: 閉じた PR の会話を終えられなかったので残した（{why}）")
-                continue
-            try:
-                left = sessions_at([s for acc in cfg.accounts for s in ports.list_sessions(acc.config_dir)], r["path"])
-            except chat.Error as e:
-                out.append(f"{cleans._where(r)}: 会話を終えた後の一覧を読めないので残した（{e}）")
-                continue
-            if left:
-                out.append(f"{cleans._where(r)}: 会話を終えた後も、その場所に会話が見えるので残した")
-                continue
-            r = {**r, "head": head, "removable": True, "reason": None}
-        if finished and r["reason"] in ("dirty", "unpushed"):
-            out.append(f"{cleans._where(r)}: 閉じた PR だが、手元の作業が有るので残した")
-            continue
-        if finished and r["reason"] == "local_files":
-            out.append(f"{cleans._where(r)}: 閉じた PR だが、写したファイルが写し元と違うので残した: {', '.join(r['files'])}")
-            continue
-        if not r["removable"]:
-            continue
-        if dry_run:
-            out.append(f"{cleans._where(r)}: 閉じた PR なので片付ける")
-            continue
-        got = clean.remove(r, repo.source, provision.label(repo, r["branch"]), ports.term, ports.git)
-        out.append(f"{cleans._where(r)}: " + ("片付けた" if got["removed"] and got["branch_deleted"] else
-                                       f"片付けた（{got['detail']}）" if got["removed"] else f"片付けられなかった（{got['detail']}）"))
+        line = _tidy_row(cfg, repo, ports, dry_run, r, sess, changed)
+        if line:
+            out.append(line)
     return out
+
+
+def _tidy_row(cfg, repo, ports, dry_run, r, sess, changed):
+    """_tidy の閉じた PR の場所 1 つ分。報告の 1 行（触らない場所は None）。"""
+    finished = r["state"] in clean.FINISHED
+    if r["reason"] == "session" and finished:
+        line, r = _tidy_session(cfg, ports, dry_run, r, sess, changed)
+        if line:
+            return line
+    if finished and r["reason"] in ("dirty", "unpushed"):
+        return f"{cleans._where(r)}: 閉じた PR だが、手元の作業が有るので残した"
+    if finished and r["reason"] == "local_files":
+        return f"{cleans._where(r)}: 閉じた PR だが、写したファイルが写し元と違うので残した: {', '.join(r['files'])}"
+    if not r["removable"]:
+        return None
+    if dry_run:
+        return f"{cleans._where(r)}: 閉じた PR なので片付ける"
+    got = clean.remove(r, repo.source, provision.label(repo, r["branch"]), ports.term, ports.git)
+    return f"{cleans._where(r)}: " + ("片付けた" if got["removed"] and got["branch_deleted"] else
+                                   f"片付けた（{got['detail']}）" if got["removed"] else f"片付けられなかった（{got['detail']}）")
+
+
+def _tidy_session(cfg, ports, dry_run, r, sess, changed):
+    """会話が開いている閉じた PR の場所で、会話を終える。(残す・終えた報告の行か None, 片付ける印を付けた r)。"""
+    mine = sessions_at(sess, r["path"])
+    files = changed(r["path"])
+    head = clean.in_pr(r["path"], r["pr_head"], ports.head_sha, ports.is_ancestor)
+    local = (not ports.is_clean(r["path"]) or ports.stashed(r["path"], r["branch"]) or not head or files)
+    if len(mine) > 1:
+        return f"{cleans._where(r)}: 閉じた PR だが、会話が {len(mine)} つ開いているので残した", r
+    if any(x["status"] != "idle" for x in mine) or local:
+        return f"{cleans._where(r)}: 閉じた PR だが、会話が作業中か手元の作業が有るので残した", r
+    if dry_run:
+        return f"{cleans._where(r)}: 閉じた PR なので、会話を終えて片付ける", r
+    closed, why = _end_conversation(ports, r["path"])
+    if closed != "closed":
+        return f"{cleans._where(r)}: 閉じた PR の会話を終えられなかったので残した（{why}）", r
+    try:
+        left = sessions_at([s for acc in cfg.accounts for s in ports.list_sessions(acc.config_dir)], r["path"])
+    except chat.Error as e:
+        return f"{cleans._where(r)}: 会話を終えた後の一覧を読めないので残した（{e}）", r
+    if left:
+        return f"{cleans._where(r)}: 会話を終えた後も、その場所に会話が見えるので残した", r
+    return None, {**r, "head": head, "removable": True, "reason": None}
 
 
 def _step_back(repo, ports, dry_run, r, sess, sent, limited=False):
