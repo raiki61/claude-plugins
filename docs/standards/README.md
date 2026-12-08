@@ -263,9 +263,9 @@ BSD と GNU で振る舞いの違うコマンドを、無い時の代わりの�
 
 ### 11 回目（2026-12-08、タスク 20261208-110912-5fae84）
 
-持ち主の言葉（「ライブラリ化できるものはそろってきてますか」「ライブラリを意識したかっこいい作りにしていきますか」）を受け、works（コードの直しを AI の段の流れで回す pack で、決まりが別なので対象の外）を除く全部のプラグインを棚卸しし、ライブラリにする物と留める物を分け、配り方を既製品と比べて[設計の文書](../specs/2026-12-08-shared-libraries-design.md)にした。続けて守る決まりは[プラグインをまたぐライブラリ](shared-libraries.md)の標準にした。どれも今壊れてはいない（今の写し、つまり正本のコピーを使う側のプラグインに置いた物は全部、`scripts/shared-copies.py` が正本と同じ中身かを見ている）。下の 11-1〜11-4 は頼んだ段階で、移し替えはこれから。11-5 は取り消し、11-6 は入った。片付いた結果は台帳の次の回に書く。
+持ち主の言葉（「ライブラリ化できるものはそろってきてますか」「ライブラリを意識したかっこいい作りにしていきますか」）を受け、works（コードの直しを AI の段の流れで回す pack で、決まりが別なので対象の外）を除く全部のプラグインを棚卸しし、ライブラリにする物と留める物を分け、配り方を既製品と比べて[設計の文書](../specs/2026-12-08-shared-libraries-design.md)にした。続けて守る決まりは[プラグインをまたぐライブラリ](shared-libraries.md)の標準にした。どれも今壊れてはいない（今の写し、つまり正本のコピーを使う側のプラグインに置いた物は全部、`scripts/shared-copies.py` が正本と同じ中身かを見ている）。下の 11-1〜11-3 と 11-6 は入り、11-4 は頼んだ段階で、11-5 は取り消した。片付いた結果は台帳の次の回に書く。
 
-- 11-1 正本を `libs/` に集め（claude_auth・multi-account・pick-python）、`.claude/company.toml` の役「仕組み」の `paths`（その部署が預かるファイルの範囲）に `libs/` を足し、works-dispatch（部署を立てるプラグイン）がこれらのライブラリを `libs/` の正本から `vendor/` の写しで使う形にする。pick-python の写しは、works-dispatch と gates の分を 11-1 が `hooks/vendor/` へ移す（`run-python.sh` の source の行と引き合うため）。attention と convergence-loops の分は 11-2・11-4 が置く。状態: 頼んだ（仕組み 20261208-111744-80e4d6）
+- 11-1 正本を `libs/` に集め（claude_auth・multi-account・pick-python）、`.claude/company.toml` の役「仕組み」の `paths`（その部署が預かるファイルの範囲）に `libs/` を足し、works-dispatch（部署を立てるプラグイン）がこれらのライブラリを `libs/` の正本から `vendor/` の写しで使う形にする。pick-python の写しは、works-dispatch と gates の分を 11-1 が `hooks/vendor/` へ移す（`run-python.sh` の source の行と引き合うため）。attention と convergence-loops の分は 11-2・11-4 が置く。状態: 入った（main の 0c22a87a。仕組み 20261208-111744-80e4d6）
 - 11-2 attention の claude_auth の写しを `scripts/lib/vendor/` へ移し、`run-python.sh` を pick-python の写し（`scripts/vendor/`）に替える（11-1 の後）。状態: 入った（見渡し 20261208-114957-e36969。前のタスク 20261208-111819-366205 を頼み直した）
 - 11-3 gates の claude_auth の写しを `hooks/vendor/` へ移す（pick-python の写しは 11-1 が移す）（11-1 の後）。状態: 入った（点検 20261208-115007-652646。前のタスク 20261208-111822-ff09bf を頼み直した）
 - 11-4 convergence-loops の `run-python.sh` を pick-python の写しに替える（11-1 の後）。状態: 頼んだ（見直し 20261208-111834-454a7d）
