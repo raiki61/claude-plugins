@@ -53,7 +53,7 @@ for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 
-# 使用率と使える時間帯から順を決める部分は、複数アカウントの部品（vendor/multi_account_lib/ranking.py。正本はリポジトリ直下の multi-account/）に在る。
+# 使用率と使える時間帯から順を決める部分は、複数アカウントの部品（vendor/multi_account_lib/ranking.py。正本はリポジトリの libs/multi-account/）に在る。
 # ここからも同じ名前で読めるようにする（呼ぶ側と試験はこのモジュールの名前を使う）
 WINDOWS = ma_usage.WINDOWS
 WEEK_HOURS = ma_ranking.WEEK_HOURS

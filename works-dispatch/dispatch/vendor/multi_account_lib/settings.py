@@ -1,7 +1,7 @@
 """設定の読み方。TOML を読んだ表から、アカウントの並びと選び方の値（Settings）を作る。
 
-shared-copy: multi-account/multi_account_lib/settings.py
-**この本文は複数のプラグインに写しで在る**。正本はリポジトリ直下の `multi-account/multi_account_lib/` で、写しを直さない（決まりは __init__.py）。
+shared-copy: libs/multi-account/multi_account_lib/settings.py
+**この本文は複数のプラグインに写しで在る**。正本はリポジトリ直下の `libs/multi-account/multi_account_lib/` で、写しを直さない（決まりは __init__.py）。
 """
 
 import datetime
@@ -9,6 +9,11 @@ import os
 import re
 import zoneinfo
 from typing import NamedTuple, Optional
+
+# 公開の口（使う側が読んでよい名前。docs/standards/shared-libraries.md の決まり 4）
+__all__ = ["DEFAULT_LIMIT", "DEFAULT_LIMITS_DIR", "DEFAULT_EARLY_PERCENT", "DEFAULT_EARLY_RESET_HOURS",
+           "DEFAULT_HOURS_MARGIN_MINUTES", "HOURS_FORM", "HOURS_EXAMPLE", "Hours", "Account", "Settings", "zone_of",
+           "parse_hours", "is_num", "parse_accounts", "parse_settings"]
 
 DEFAULT_LIMIT = 95
 DEFAULT_LIMITS_DIR = "~/.cache/claude-limits"

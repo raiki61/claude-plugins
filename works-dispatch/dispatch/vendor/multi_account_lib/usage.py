@@ -1,14 +1,17 @@
 """使用率の控え（<limits_dir>/<名前>.json。{"five_hour": {used_percentage, resets_at, updated_at}, "seven_day": {...}}）の読み方。
 控えは読むだけで、書くのは使う側。
 
-shared-copy: multi-account/multi_account_lib/usage.py
-**この本文は複数のプラグインに写しで在る**。正本はリポジトリ直下の `multi-account/multi_account_lib/` で、写しを直さない（決まりは __init__.py）。
+shared-copy: libs/multi-account/multi_account_lib/usage.py
+**この本文は複数のプラグインに写しで在る**。正本はリポジトリ直下の `libs/multi-account/multi_account_lib/` で、写しを直さない（決まりは __init__.py）。
 """
 
 import json
 import pathlib
 
 from .settings import is_num
+
+# 公開の口（使う側が読んでよい名前。docs/standards/shared-libraries.md の決まり 4）
+__all__ = ["WINDOWS", "TRUST_HOURS", "windows_of", "stale", "read_usage"]
 
 WINDOWS = ("seven_day", "five_hour")   # 控えの枠の鍵（週の枠を先に）
 TRUST_HOURS = 3   # 控えがこれより古ければ当てにしない

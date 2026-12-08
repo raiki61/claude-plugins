@@ -1,13 +1,17 @@
 """選び方。使用率の控えと使える時間帯から、アカウントを選ぶ順に並べ（rank）、頭の 1 件を選んだ訳を文にする（why）。
 
-shared-copy: multi-account/multi_account_lib/ranking.py
-**この本文は複数のプラグインに写しで在る**。正本はリポジトリ直下の `multi-account/multi_account_lib/` で、写しを直さない（決まりは __init__.py）。
+shared-copy: libs/multi-account/multi_account_lib/ranking.py
+**この本文は複数のプラグインに写しで在る**。正本はリポジトリ直下の `libs/multi-account/multi_account_lib/` で、写しを直さない（決まりは __init__.py）。
 """
 
 import datetime
 
 from .settings import DEFAULT_EARLY_PERCENT, DEFAULT_EARLY_RESET_HOURS, DEFAULT_HOURS_MARGIN_MINUTES, zone_of
 from .usage import TRUST_HOURS, WINDOWS, stale
+
+# 公開の口（使う側が読んでよい名前。docs/standards/shared-libraries.md の決まり 4）
+__all__ = ["WEEK_HOURS", "MIN_HOURS", "NAMED_ONLY", "window", "opening", "shut", "reopens", "urgency", "lasting_hot",
+           "rank", "named", "pct", "left", "why"]
 
 WEEK_HOURS = 7 * 24   # 週の枠の長さ。切り替わりの時刻が分からない週の枠は、今から 1 週間で切り替わるとみなす
 MIN_HOURS = 1   # 週の切り替わりまでの時間の下限。切り替わりの直前で点数が際限なく大きくならないため

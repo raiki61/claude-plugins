@@ -1,4 +1,4 @@
-"""共通の認証の部品 scripts/claude_auth.py のうち、アカウントの OAuth トークンを探す口（account_token）の試験。
+"""共通の認証の部品 libs/claude-auth/claude_auth.py のうち、アカウントの OAuth トークンを探す口（account_token）の試験。
 Keychain（security）と資格情報のファイルは偽物にする。
 
 アカウントの持ち方は人で違う。次の 3 つを同じ口で扱う。
@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "libs" / "claude-auth"))
 import claude_auth  # noqa: E402
 
 TOK = "sk-ant-oat01-" + "x" * 20

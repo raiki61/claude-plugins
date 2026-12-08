@@ -6,12 +6,14 @@
 # 初めの形は 2026-12-06 の import をそのまま写した（タスク 431aaa）。関数の中の import も数える（Tach の既定）。
 # 並びは下の層から上へ（段 N は、段 N より下の置き場だけを読む）。
 # - 芯（taskcore。設計 docs/specs/2026-12-06-task-core-design.md の 7）は芯の外を読まない（depends_on が空）。
-# - dispatch/vendor/ はほかの場所からの写し（claude_auth.py の正本はリポジトリ直下の scripts/claude_auth.py、残りは attention。
-#   scripts/shared-copies.py が見張る）。config と limits・limits_probe が import する vendor/claude_auth.py と、config・limits・limits_probe・ghx・nodes.accounts が
-#   import する vendor/multi_account_lib/（複数アカウントの部品。正本はリポジトリ直下の multi-account/）だけを置き場（vendor.claude_auth・
-#   vendor.multi_account_lib。ほかを読まない）に書き、残り（vendor/lib/ と vendor/whose-turn.py。dispatch の .py は import せず、
-#   パスで起動するだけ）は向きの対象から外す。vendor/ をまるごと外すと、claude_auth を読む import が <root>（どの置き場にも入らない物）
-#   への向きになり、root_module = "allow" の下で赤になる（タスク 465cc3）。
+# - dispatch/vendor/ はほかの場所からの写し（scripts/shared-copies.py が見張る。置き場と読み方の決まりは docs/standards/shared-libraries.md の
+#   決まり 5・7）。プラグインをまたぐライブラリ（正本はリポジトリの libs/）のうち import する物を、ライブラリごとに置き場（depends_on = []。
+#   ほかを読まない）に書く: vendor.claude_auth（正本 libs/claude-auth/claude_auth.py。config・limits・limits_probe が読む）・
+#   vendor.multi_account_lib（複数アカウントの部品。正本 libs/multi-account/multi_account_lib/。config・limits・limits_probe・ghx・
+#   nodes.accounts が読む）。写して配るツール vendor/whose-turn/（正本は
+#   attention の whose-turn.py と lib/。dispatch の .py は import せず、パスで起動するだけ）は向きの対象から外す。vendor/ をまるごと
+#   外すと、ライブラリを読む import が <root>（どの置き場にも入らない物）への向きになり、root_module = "allow" の下で赤になる（タスク 465cc3）。
+#   vendor/__init__.py は空で、vendor をほかの置き場の vendor と混ざらない普通のパッケージにする（標準の決まり 5）。
 # - tests/ と docs/ は下の exclude で外す。Tach 0.35.3 は tach.toml に exclude を書かないと何も外さない（src/config/project.rs の
 #   exclude は serde の既定の空の並びで、「**/tests」などの 5 つは ProjectConfig の Default の実装でだけ使われ、tach.toml を読むときには
 #   入らない）ので、5 つも並べる。
@@ -38,8 +40,7 @@
 #   wake_warm（keepalive の時計 Warm と遅れた差し戻し Late）。
 forbid_circular_dependencies = true
 source_roots = ["dispatch"]
-exclude = ["**/tests", "**/docs", "**/*__pycache__", "**/*egg-info", "**/venv", "dispatch/vendor/lib",
-    "dispatch/vendor/whose-turn.py"]
+exclude = ["**/tests", "**/docs", "**/*__pycache__", "**/*egg-info", "**/venv", "dispatch/vendor/whose-turn"]
 # 書いた depends_on のうち使っていない物も赤にする（書いた向きと今の import を揃えたままにする）
 exact = true
 # 置き場に書いていない新しいファイル（<root>）を import したときも赤にする
@@ -111,7 +112,7 @@ depends_on = []
 path = "vscode"
 depends_on = []
 
-# リポジトリ直下の scripts/claude_auth.py の写し（別プロセスの claude を起動するときに認証だけを子の環境へ足す）
+# libs/claude-auth/claude_auth.py の写し（別プロセスの claude を起動するときに認証だけを子の環境へ足す）
 [[modules]]
 path = "vendor.claude_auth"
 depends_on = []

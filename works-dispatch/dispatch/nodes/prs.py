@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """prs ノード: 自分の番の PR を集める（設計書のセクション 2 の 1）。外には書かない。
 
-attention の whose-turn を works へ写した `vendor/whose-turn.py` を `--json` で走らせ、「自分の番」のセクションの PR を全部取る。
+attention の whose-turn を works-dispatch へ写した `vendor/whose-turn/whose-turn.py`（読む部品の lib/ も同じ並びで写す）を `--json` で走らせ、「自分の番」のセクションの PR を全部取る。
 集合と並びは whose-turn の報告と同じ。写しは scripts/shared-copies.py が正本と同じかを見張る。
 あわせて limited（判定の材料が走査の上限に当たった open な PR の番号。prs に無い PR も含む）を取る。
 
@@ -17,7 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import cmdrun  # noqa: E402
 import jsonio  # noqa: E402
 
-WHOSE_TURN = pathlib.Path(__file__).resolve().parent.parent / "vendor" / "whose-turn.py"
+WHOSE_TURN = pathlib.Path(__file__).resolve().parent.parent / "vendor" / "whose-turn" / "whose-turn.py"
 
 
 class PrsError(Exception):

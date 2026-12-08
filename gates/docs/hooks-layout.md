@@ -19,7 +19,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
   - `coldread-gate.py`: 投稿の初見読み（引数なし）・ローカルの文書の初見読み（`docs-record`・`docs-check`・`docs-check-async`・`docs-session-end`）・main に入れる前のゲート（`branch-check`）・手で 1 本読む（`read`）・観点の正本を出す（`prompt`）。coldread は、会話の経緯を持たない読み手（`claude -p`）に、投稿の本文やローカルの文書を初見で読ませて通じるかを確かめる仕組みで、この入口が 1 つにまとめている。中身は下の `coldread_*` を全部読み、名前を写すだけ。
   - `search-gate.py` → `searchgate_*`。`wait-gate.py` → `waitgate_*`。`dest-gate.py`（投稿の宛先を許可一覧で縛る）は部品を持たない。この 3 本は `gate_shell` を読み、要るときだけ `gate_shell.load_coldread()` で `coldread-gate.py` をパスから読む（import の文でないので Tach は見ない）。
 - 殻の共有: `gate_shell`（標準入出力を UTF-8 に・coldread を読む口・止めた記録を書いて拒む口）→ `claude_auth`。
-- 認証: `claude_auth`（読み手の `claude -p` を起動するときに、認証を子の環境へ足す部品。coldread_common は、状態の置き場の決め方でこれに頼る。Claude Code の設定の置き場と読み手の資格の決め方）。正本はリポジトリのルートの `scripts/claude_auth.py` で、ここは写し。直すのは正本だけ（`scripts/shared-copies.py` が揃える）。
+- 認証: `claude_auth`（読み手の `claude -p` を起動するときに、認証を子の環境へ足す部品。coldread_common は、状態の置き場の決め方でこれに頼る。Claude Code の設定の置き場と読み手の資格の決め方）。正本はリポジトリの `libs/claude-auth/claude_auth.py` で、ここは写し。直すのは正本だけ（`scripts/shared-copies.py` が揃える）。
 - coldread の部品（上の物ほど下回り。「→」は、左の部品が右の部品を読む（import する）向き。「何も読まない」は、ほかの部品を import しない意味）。「投稿」は、`gh` で GitHub に書き込むコマンド（issue・PR の本文やコメントなど）と、works-dispatch の結果報告（`--deliver`）の送信を指す。works-dispatch は、部署（作業ごとの別の会話）を立てて頼み・結果報告を返すこのリポジトリのプラグイン（`works-dispatch/`）
   - `coldread_common`: 状態の置き場・ロック・失敗の知らせ・git の呼び方（`_git` は bytes、`_git_text` は字）→ `claude_auth`
   - シェルの字の解析（下の「投稿の判定」）: `coldread_lex`（何も読まない）・`coldread_subst` → lex・`coldread_shield` → lex・`coldread_normalize` → lex・subst・shield・`coldread_shell` → lex・subst
@@ -36,7 +36,7 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
   - main に入れる前のゲート: `coldread_branchmarks`（判定の控えと問い直し。メインブランチの版との比べ・前の回の詰まり）→ 上の部品と `coldread_doc_state`・`coldread_doc_excerpt`・`coldread_doc_read`・`coldread_branch`（branch-check）→ branchmarks と `coldread_doc_state`・`coldread_doc_base`・`coldread_doc_excerpt`・`coldread_doc_pick`・`coldread_doc_read`（下の「ローカルの文書の初見読み」の部品）
 - searchgate の部品: `searchgate_limits`（何も読まない）・`searchgate_paths`（何も読まない）・`searchgate_text` → limits・`searchgate_tools` → limits・`searchgate_layout`（何も読まない）・`searchgate_reach` → layout・`searchgate_scope` → limits・paths・layout・reach
 - waitgate の部品: `waitgate_flags`（何も読まない）・`waitgate_ends` → flags・`waitgate_hash` → flags・ends・`waitgate_shells`（何も読まない）・`waitgate_heredoc` → ends・hash・shells・`waitgate_text` → ends・hash・shells・heredoc
-- `run-python.sh`: フックと手で打つコマンドが Python を選ぶ入口（OS をまたぐ標準 docs/standards/cross-os.md）。gates の名前と、`--min` を省いたときの版（3.9）を決めて、選び方の本体 `pick-python.sh` を読む。`pick-python.sh` は works-dispatch の `hooks/pick-python.sh` を正本とする写しで、`scripts/shared-copies.py` が同じ中身かを確かめる（直すのは正本）。
+- `run-python.sh`: フックと手で打つコマンドが Python を選ぶ入口（OS をまたぐ標準 docs/standards/cross-os.md）。gates の名前と、`--min` を省いたときの版（3.9）を決めて、選び方の本体 `vendor/pick-python.sh` を読む。`vendor/pick-python.sh` はリポジトリの `libs/pick-python/pick-python.sh` を正本とする写しで、`scripts/shared-copies.py` が同じ中身かを確かめる（直すのは正本）。
 
 ## 新しいファイルの置き場の決まり
 
@@ -129,4 +129,4 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 
 gates の本体は、どのファイルも 500 行以下、どの関数も 50 行以下、どの関数も複雑さ（ruff の C901 が数える McCabe の複雑さ）10 以下に収めた（測り方は `python3 scripts/code-dirt.py`。軽い検査 `scripts/light-check.sh` の中でこの検査が回り、基準 `scripts/code-dirt-baseline.json` と比べて、線を超える物を足す・伸ばす直しを止める）。複雑さを下げるときも上と同じく、if の 1 つのブランチか 1 つの段を名前の付いた関数かメソッドに出し、外へ出せない局所の変数は引数で渡して返り値で受ける。分けると読みにくくなる関数が出ても、読みにくさは名前と引数で補い、線を外す例外にはしない。今、例外にした関数は無い。
 
-例外は無い。前は重なり（jscpd が 50 トークン・5 行で見つける同じコード）の 1 組を例外にしていた: `gates/hooks/run-python.sh` と `works-dispatch/hooks/run-python.sh` の、使える Python を探して `exec` し、見つからないときに会話ごとに 1 回だけ知らせる所。2 本の違い（`--min` を省いたときの版・知らせの文と印のファイルの名前）を各プラグインの `run-python.sh` の頭の 1 行に寄せ、残りを同じ本文の写し `pick-python.sh`（正本は works-dispatch の物）にして、重なりを無くした（タスク bf4423）。
+例外は無い。前は重なり（jscpd が 50 トークン・5 行で見つける同じコード）の 1 組を例外にしていた: `gates/hooks/run-python.sh` と `works-dispatch/hooks/run-python.sh` の、使える Python を探して `exec` し、見つからないときに会話ごとに 1 回だけ知らせる所。2 本の違い（`--min` を省いたときの版・知らせの文と印のファイルの名前）を各プラグインの `run-python.sh` の頭の 1 行に寄せ、残りを同じ本文の写し `pick-python.sh`（正本は 2026-12-08 から `libs/pick-python/pick-python.sh`。前は works-dispatch の物）にして、重なりを無くした（タスク bf4423）。

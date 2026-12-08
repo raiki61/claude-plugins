@@ -23,7 +23,7 @@
  "gates/hooks/coldread_verdict.py": {
   "rule3": 2
  },
- "multi-account/tests/test_multi_account.py": {
+ "libs/multi-account/tests/test_multi_account.py": {
   "rule3": 1
  },
  "rent-or-buy/tests/test_boundary.py": {
@@ -176,7 +176,7 @@
  "works-dispatch/dispatch/tests/test_wake_watch.py": {
   "rule3": 1
  },
- "works-dispatch/dispatch/vendor/lib/whose_turn_facts.py": {
+ "works-dispatch/dispatch/vendor/whose-turn/lib/whose_turn_facts.py": {
   "rule3": 1
  }
 }

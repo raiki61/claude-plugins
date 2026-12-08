@@ -13,7 +13,7 @@ import pathlib
 import re
 import statistics
 
-import claude_auth  # 設定のフォルダの決め方（リポジトリの scripts/ の写し）
+import claude_auth  # 設定のフォルダの決め方（リポジトリの libs/claude-auth/ の写し）
 import transcript  # 区切りの操作の表。/what-am-i-doing と共用
 
 DIRS_ENV = "ATTENTION_REFLECT_CONFIG_DIRS"

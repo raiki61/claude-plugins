@@ -1,13 +1,16 @@
 """gh のアカウント。OWNER → アカウントの対応表を読み、アカウントの鍵を GH_TOKEN として子の環境にだけ入れる。
 
-shared-copy: multi-account/multi_account_lib/gh.py
-**この本文は複数のプラグインに写しで在る**。正本はリポジトリ直下の `multi-account/multi_account_lib/` で、写しを直さない（決まりは __init__.py）。
+shared-copy: libs/multi-account/multi_account_lib/gh.py
+**この本文は複数のプラグインに写しで在る**。正本はリポジトリ直下の `libs/multi-account/multi_account_lib/` で、写しを直さない（決まりは __init__.py）。
 """
 
 import os
 import pathlib
 import re
 import subprocess
+
+# 公開の口（使う側が読んでよい名前。docs/standards/shared-libraries.md の決まり 4）
+__all__ = ["TokenError", "owner_of", "read_owners", "user_for", "gh_env"]
 
 
 class TokenError(Exception):

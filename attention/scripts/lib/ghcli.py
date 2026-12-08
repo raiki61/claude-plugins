@@ -7,7 +7,7 @@ processResponse）を止めずに本文で返す——呼ぶ側が errors を読
 """
 
 # shared-copy: attention/scripts/lib/ghcli.py
-# この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/ghcli.py、写しは works-dispatch/dispatch/vendor/lib/ghcli.py。
+# この本文は複数のプラグインに写しで在る。正本は attention/scripts/lib/ghcli.py、写しは works-dispatch/dispatch/vendor/whose-turn/lib/ghcli.py。
 # 直すのは正本だけで、配るのは python3 scripts/shared-copies.py --sync attention/scripts/lib/ghcli.py。
 
 import json

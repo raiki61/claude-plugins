@@ -15,10 +15,12 @@ HERE = pathlib.Path(__file__).resolve().parent
 TEMPLATE = HERE / "templates" / "herdr-tab-bar.toml"
 PICKER = HERE.parent / "hooks" / "run-python.sh"   # Python を選ぶ入口（フックと同じ決まり。Store へ誘う代わりの物を飛ばす）
 ENTRY = HERE / "limits_entry.py"   # タブバーが呼ぶ、版に依らない入口（herdr-config が limits_dir に写す）
-# herdr-config が limits_dir に写すファイル: 写した先の名前 → プラグインのルートからの元の path。run-python.sh は同じ
-# 置き場の pick-python.sh（選び方の本体）を読むので、一緒に写す。写す順はこの並びで、読まれる側の pick-python.sh を先に置く
-# （上げた直後に新しい run-python.sh だけが在り、まだ無い pick-python.sh を読む間を作らない）
-ENTRY_PARTS = {"limits-entry.py": "dispatch/limits_entry.py", "pick-python.sh": "hooks/pick-python.sh", "run-python.sh": "hooks/run-python.sh"}
+# herdr-config が limits_dir に写すファイル: 写した先の名前（limits_dir からの相対）→ プラグインのルートからの元の path。
+# run-python.sh は同じ置き場の vendor/pick-python.sh（選び方の本体）を読むので、同じ並びのまま一緒に写す。写す順はこの並びで、
+# 読まれる側の vendor/pick-python.sh を先に置く（上げた直後に新しい run-python.sh だけが在り、まだ無い本体を読む間を作らない）。
+# 本体が hooks/ の直下に在った版（2026-12-08 まで）が写した limits_dir/pick-python.sh は、その版の run-python.sh だけが読む
+ENTRY_PARTS = {"limits-entry.py": "dispatch/limits_entry.py", "vendor/pick-python.sh": "hooks/vendor/pick-python.sh",
+               "run-python.sh": "hooks/run-python.sh"}
 ENTRY_COPIES = {name: HERE.parent / part for name, part in ENTRY_PARTS.items()}
 
 # herdr の tab_bar_right は 16 個まで。アカウントの表示と、取り直しの 1 個
@@ -91,7 +93,7 @@ def entry_drift(limits_dir):
             if (d / name).read_text(encoding="utf-8") != src.read_text(encoding="utf-8"):
                 out.append(name)
         except FileNotFoundError:
-            out.append(name)   # 前の版で写した後に、入口の組に足された物（pick-python.sh など）
+            out.append(name)   # 前の版で写した後に、入口の組に足された物（vendor/pick-python.sh など）
         except OSError as e:
             out.append(f"{name}（読めない: {e.strerror or e}）")
     return out
@@ -106,7 +108,7 @@ def sync_entry(limits_dir):
     """limits_dir に写した入口が元（entry_sources）と違えば写し直し、写し直した後も違う物を entry_drift の形で返す。
     入口は版に依らない物で、プラグインを上げるたびに中身だけ変わる。人が herdr-config を打ち直すのを待つと、打つまで注記が出続けた
     （2026-10-19、my_notes のタスク 50f263）。組を 1 つも写していなければ写さない（タブバーに入口を置くかは herdr-config で人が決める）。
-    写していれば、組に後から足されたファイルも写す（run-python.sh は pick-python.sh を読むので、片方だけ新しくすると動かない）。"""
+    写していれば、組に後から足されたファイルも写す（run-python.sh は vendor/pick-python.sh を読むので、片方だけ新しくすると動かない）。"""
     d = pathlib.Path(limits_dir)
     srcs = entry_sources(d)
     if not _copied(d, srcs):
@@ -115,7 +117,7 @@ def sync_entry(limits_dir):
         try:
             text = src.read_text(encoding="utf-8")
             if not (d / name).is_file() or (d / name).read_text(encoding="utf-8") != text:
-                filex.replace(str(d / name), text)   # 組に後から足された物（前の版で写した後の pick-python.sh など）も写す
+                filex.replace(str(d / name), text)   # 組に後から足された物（前の版で写した後の vendor/pick-python.sh など）も写す
         except OSError:  # noqa: S112
             continue   # 元の版がこのファイルを持たないか、読めない・書けない。残った違いは entry_drift が言う
     return entry_drift(d)
