@@ -81,7 +81,7 @@ REASON_SLEEP = (
 
 
 def reason_for(command):
-    """止める訳。通すなら None。読み方の迷う所(# と `$( )` の中のヒアドキュメントの閉じ方)は、waitgate_text の read_both_ways が
+    """止める訳。通すなら None。読み方の迷う所(# と `$( )` の中のヒアドキュメントの閉じ方)は、waitgate_flags の read_both_ways が
     読み方を替えて reason_in を回す。"""
     return read_both_ways(command, reason_in)
 
