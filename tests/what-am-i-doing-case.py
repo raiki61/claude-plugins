@@ -316,12 +316,8 @@ def _dirty_tree(tmp):
     return verdict("TREE", want, out)
 
 
-@case("frames")
-def _frames(tmp):
-    """未コミットの変更の中身は、今の姿に機械が帯を入れた枠で出る（関数まるごと、言語のコメント記法）。
-    未追跡の新規 file は diff に無いので先頭と骨組みだけ。--frame path は 1 file を上限なしで出す。
-    各枠の前の「飛び先 path:行」は手元の file の行番号（-W なので関数の先頭。def f() は 1 行目）。"""
-    cwd = build(tmp, [ask("中身を見せて"), reply("はい")])
+def _frames_setup(cwd):
+    """枠の試験の作業場: 初期の commit のあと、変更・未追跡・add 済み・バイナリ・改名＋変更を作る。"""
     git(cwd, "init", "-q")
     (cwd / "src").mkdir()
     # 変更行の後ろに変わらない行を 5 行置く——unified diff の既定の文脈は 3 行なので、-W が無いと
@@ -346,14 +342,11 @@ def _frames(tmp):
     # 渡すと対が作れず「新規」に化けて中身の変更が消える（実測。新旧を同じ pathspec に入れて防ぐ）
     git(cwd, "mv", "src/old_name.py", "src/new_name.py")
     (cwd / "src" / "new_name.py").write_text("def moved():\n    return 99\n" + tail, encoding="utf-8")
-    out = run()
-    one = run(["--frame", "src/x.py"])
-    try:
-        run(["--frame", "img.bin"])
-        refused = ""
-    except SystemExit as e:
-        refused = str(e)
-    want = {
+
+
+def _frames_want(out, one, refused):
+    """枠の出力 out・--frame の出力 one・拒まれた文 refused から、枠の検査の真偽を返す。"""
+    return {
         "heading": "変更の中身（" in out and "=== src/x.py" in out,
         "band": "    |     # ┏━━ 変更 ━━" in out,
         "old_is_marked": "    | #│  x = 1" in out,
@@ -376,6 +369,23 @@ def _frames(tmp):
         "renamed_is_not_new": "=== src/new_name.py （言語名 python）\n    飛び先 src/new_name.py:1\n    | def moved():" in out
                               and "    | #│  return 1" in out and "    |     return 99" in out,
     }
+
+
+@case("frames")
+def _frames(tmp):
+    """未コミットの変更の中身は、今の姿に機械が帯を入れた枠で出る（関数まるごと、言語のコメント記法）。
+    未追跡の新規 file は diff に無いので先頭と骨組みだけ。--frame path は 1 file を上限なしで出す。
+    各枠の前の「飛び先 path:行」は手元の file の行番号（-W なので関数の先頭。def f() は 1 行目）。"""
+    cwd = build(tmp, [ask("中身を見せて"), reply("はい")])
+    _frames_setup(cwd)
+    out = run()
+    one = run(["--frame", "src/x.py"])
+    try:
+        run(["--frame", "img.bin"])
+        refused = ""
+    except SystemExit as e:
+        refused = str(e)
+    want = _frames_want(out, one, refused)
     with mock.patch.object(wai.changemap, "frame_diff", lambda **kw: None):
         failed = "\n".join(wai.changemap.frames_section(cwd, ["src/x.py"]))
     # 文の言い回しは見ない。失敗と言い、file ごとの枠や「diff に無い」の断定（変更なしに読める）を出さないこと

@@ -128,6 +128,73 @@ def tree():
     return 0
 
 
+# (落ちるはずか, why, 頭の YAML を含む本文, kind, 落ちる文に含む語)。この順に見る
+ARM_ROWS = [
+    (False, "素の 1 行",
+     "---\nname: a\ndescription: 何をするか。いつ使うか。\n---\n本文\n", "skill", ""),
+    (False, "CRLF の行末",
+     "---\r\nname: a\r\ndescription: 何をするか\r\n---\r\n本文\r\n", "skill", ""),
+    (False, "引用符の中の #",
+     '---\ndescription: "「issue #1300 を始めて」と言われたときに使う"\nname: a\n---\n', "skill", ""),
+    (False, "空白の無い #",
+     "---\ndescription: 「issue#1300 を始めて」と言われたときに使う\n---\n", "skill", ""),
+    (False, "畳む書き方の中の #",
+     "---\ndescription: >\n  「issue #1300 を始めて」と\n  言われたときに使う\nname: a\n---\n", "skill", ""),
+    (False, "複数行の素の値",
+     "---\ndescription: 何をするか。\n  いつ使うか。\nname: a\n---\n", "skill", ""),
+    (False, "BOM と開きの後ろの空白",
+     "\ufeff--- \ndescription: 何をするか\n---\n", "skill", ""),
+    (False, "フィールドと同じ深さの注釈の行",
+     "---\ndescription: 何をするか\n# 注\nname: a\n# 注\n---\n", "skill", ""),
+    (False, "塊の後ろの浅い注釈の行",
+     "---\ndescription: |+\n  何をするか\n\n# 注\nname: a\n---\n", "skill", ""),
+    (True, "値の中の ---",
+     "---\ndescription: 前の版 --- 後の版を比べる\n---\n", "skill", "値の中の「---」"),
+    (True, "畳む書き方の中の ---",
+     "---\ndescription: >\n  前の版\n  ---\n  後の版\n---\n", "skill", "値の中の「---」"),
+    (True, "空白の後の # で切れる（dispatch の実例の形）",
+     "---\nname: a\ndescription: 「issue #1300 を始めて」と言われたときに使う\n---\n", "skill", "読み捨てる"),
+    (True, "最後のフィールドで切れる",
+     "---\ndescription: 何をするか #いつ使うか\n---\n", "skill", "読み捨てる"),
+    (True, "引用符の後ろの注釈",
+     '---\ndescription: "何をするか" # いつ使うか\n---\n', "skill", "読み捨てる"),
+    (True, "続きの行が注釈になる",
+     "---\ndescription: 何をするか。\n  # いつ使うか\nname: a\n---\n", "skill", ""),
+    (True, "when_to_use で切れる",
+     "---\ndescription: 何をするか\nwhen_to_use: 「#1 を見て」 #と言われたとき\n---\n", "skill", "when_to_use の後ろ"),
+    (True, "読めない YAML",
+     "---\ndescription: 使い方: こう\n  打つ: こう\n---\n", "skill", "読めない"),
+    (True, "1 行目が「---」でない",
+     "\n---\ndescription: 何をするか\n---\n", "skill", "頭の YAML が無い"),
+    (True, "閉じの「---」が無い",
+     "---\ndescription: 何をするか\n", "skill", "頭の YAML が無い"),
+    (True, "description が無い",
+     "---\nname: a\n---\n", "skill", "description が無い"),
+    (True, "description が空",
+     "---\ndescription: \"\"\n---\n", "skill", "description が無い"),
+    (True, "description が文字列でない",
+     "---\ndescription: [a, b]\n---\n", "skill", "description が無い"),
+    (True, "並びでない",
+     "---\n- a\n---\n", "skill", "並び"),
+    (False, "SKILL.md の 1,024 字",
+     f"---\ndescription: {'あ' * SKILL_MAX}\n---\n", "skill", ""),
+    (True, "SKILL.md の 1,025 字",
+     f"---\ndescription: {'あ' * (SKILL_MAX + 1)}\n---\n", "skill", "1025 字"),
+    (False, "コマンドは 1,024 字を超えてよい",
+     f"---\ndescription: {'あ' * 1500}\n---\n", "command", ""),
+    (False, "コマンドの合わせて 1,536 字",
+     f"---\ndescription: {'あ' * 1000}\nwhen_to_use: {'い' * 536}\n---\n", "command", ""),
+    (True, "コマンドの合わせて 1,537 字",
+     f"---\ndescription: {'あ' * 1000}\nwhen_to_use: {'い' * 537}\n---\n", "command", "1537 字"),
+    (True, "スキルの合わせて 1,537 字",
+     f"---\ndescription: {'あ' * 1000}\nwhen_to_use: {'い' * 537}\n---\n", "skill", "1537 字"),
+    (False, "役は字数を見ない",
+     f"---\ndescription: {'あ' * 2000}\n---\n", "agent", ""),
+    (True, "役も切れは見る",
+     "---\ndescription: 何をするか #いつ\n---\n", "agent", "読み捨てる"),
+]
+
+
 def arms():
     d = pathlib.Path(tempfile.mkdtemp())
 
@@ -136,49 +203,18 @@ def arms():
         f.write_text(body, encoding="utf-8", newline="")
         return check_file(f, kind)
 
-    def must_fail(why, body, kind="skill", word=""):
+    for must_fail, why, body, kind, word in ARM_ROWS:
         got = probe(body, kind)
-        assert got and all(word in g for g in got[:1]), f"{why}: 落ちるはずが {got}"
+        if must_fail:
+            assert got and all(word in g for g in got[:1]), f"{why}: 落ちるはずが {got}"
+        else:
+            assert not got, f"{why}: 通るはずが {got}"
+    _scan_arms(d)
+    print("SKILL_DESCRIPTION_ARMS_OK")
+    return 0
 
-    def must_pass(why, body, kind="skill"):
-        got = probe(body, kind)
-        assert not got, f"{why}: 通るはずが {got}"
 
-    must_pass("素の 1 行", "---\nname: a\ndescription: 何をするか。いつ使うか。\n---\n本文\n")
-    must_pass("CRLF の行末", "---\r\nname: a\r\ndescription: 何をするか\r\n---\r\n本文\r\n")
-    must_pass("引用符の中の #", '---\ndescription: "「issue #1300 を始めて」と言われたときに使う"\nname: a\n---\n')
-    must_pass("空白の無い #", "---\ndescription: 「issue#1300 を始めて」と言われたときに使う\n---\n")
-    must_pass("畳む書き方の中の #", "---\ndescription: >\n  「issue #1300 を始めて」と\n  言われたときに使う\nname: a\n---\n")
-    must_pass("複数行の素の値", "---\ndescription: 何をするか。\n  いつ使うか。\nname: a\n---\n")
-    must_pass("BOM と開きの後ろの空白", "\ufeff--- \ndescription: 何をするか\n---\n")
-    must_pass("フィールドと同じ深さの注釈の行", "---\ndescription: 何をするか\n# 注\nname: a\n# 注\n---\n")
-    must_pass("塊の後ろの浅い注釈の行", "---\ndescription: |+\n  何をするか\n\n# 注\nname: a\n---\n")
-    must_fail("値の中の ---", "---\ndescription: 前の版 --- 後の版を比べる\n---\n", word="値の中の「---」")
-    must_fail("畳む書き方の中の ---", "---\ndescription: >\n  前の版\n  ---\n  後の版\n---\n", word="値の中の「---」")
-    must_fail("空白の後の # で切れる（dispatch の実例の形）",
-              "---\nname: a\ndescription: 「issue #1300 を始めて」と言われたときに使う\n---\n", word="読み捨てる")
-    must_fail("最後のフィールドで切れる", "---\ndescription: 何をするか #いつ使うか\n---\n", word="読み捨てる")
-    must_fail("引用符の後ろの注釈", '---\ndescription: "何をするか" # いつ使うか\n---\n', word="読み捨てる")
-    must_fail("続きの行が注釈になる", "---\ndescription: 何をするか。\n  # いつ使うか\nname: a\n---\n")
-    must_fail("when_to_use で切れる", "---\ndescription: 何をするか\nwhen_to_use: 「#1 を見て」 #と言われたとき\n---\n",
-              word="when_to_use の後ろ")
-    must_fail("読めない YAML", "---\ndescription: 使い方: こう\n  打つ: こう\n---\n", word="読めない")
-    must_fail("1 行目が「---」でない", "\n---\ndescription: 何をするか\n---\n", word="頭の YAML が無い")
-    must_fail("閉じの「---」が無い", "---\ndescription: 何をするか\n", word="頭の YAML が無い")
-    must_fail("description が無い", "---\nname: a\n---\n", word="description が無い")
-    must_fail("description が空", "---\ndescription: \"\"\n---\n", word="description が無い")
-    must_fail("description が文字列でない", "---\ndescription: [a, b]\n---\n", word="description が無い")
-    must_fail("並びでない", "---\n- a\n---\n", word="並び")
-    must_pass("SKILL.md の 1,024 字", f"---\ndescription: {'あ' * SKILL_MAX}\n---\n")
-    must_fail("SKILL.md の 1,025 字", f"---\ndescription: {'あ' * (SKILL_MAX + 1)}\n---\n", word="1025 字")
-    must_pass("コマンドは 1,024 字を超えてよい", f"---\ndescription: {'あ' * 1500}\n---\n", kind="command")
-    must_pass("コマンドの合わせて 1,536 字", f"---\ndescription: {'あ' * 1000}\nwhen_to_use: {'い' * 536}\n---\n", kind="command")
-    must_fail("コマンドの合わせて 1,537 字", f"---\ndescription: {'あ' * 1000}\nwhen_to_use: {'い' * 537}\n---\n",
-              kind="command", word="1537 字")
-    must_fail("スキルの合わせて 1,537 字", f"---\ndescription: {'あ' * 1000}\nwhen_to_use: {'い' * 537}\n---\n", word="1537 字")
-    must_pass("役は字数を見ない", f"---\ndescription: {'あ' * 2000}\n---\n", kind="agent")
-    must_fail("役も切れは見る", "---\ndescription: 何をするか #いつ\n---\n", kind="agent", word="読み捨てる")
-
+def _scan_arms(d):
     # 走査: 置き場を変えたプラグインと、何も見つからないプラグインを落とす。見つかる物は skills・commands（入れ子も）・agents。
     # bin/ のコマンドだけのプラグインは落とさない
     r = d / "repo"
@@ -202,8 +238,6 @@ def arms():
         f"走査の食い違いの拾い方が違う: {bad}"
     (r / "full" / "commands" / "y.md").write_text("---\ndescription: 何を #いつ\n---\n", encoding="utf-8")
     assert any(b.startswith("full/commands/y.md: description の後ろ") for b in scan(r)[1]), "走査がファイルの食い違いを返さない"
-    print("SKILL_DESCRIPTION_ARMS_OK")
-    return 0
 
 
 if __name__ == "__main__":

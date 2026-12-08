@@ -60,81 +60,126 @@ HEAD = "1234567890ab" + "c" * 28     # origin/main の commit
 FOLDER = "abcdef012345" + "d" * 28   # origin/main でプラグインのフォルダを最後に触った commit
 
 
+DEFAULT_PANES = [{"pane_id": "a:1", "workspace_id": "a", "agent": "claude", "agent_status": "idle", "cwd": "/dept"},
+                 {"pane_id": "b:1", "workspace_id": "b", "agent": "claude", "agent_status": "idle", "cwd": "/mine"},
+                 {"pane_id": "c:1", "workspace_id": "c", "agent": "claude", "agent_status": "done", "cwd": "/typed"},
+                 {"pane_id": "d:1", "workspace_id": "d", "agent": "claude", "agent_status": "idle", "cwd": "/skipped"},
+                 {"pane_id": "e:1", "workspace_id": "e", "agent": None, "cwd": "/dept"},
+                 {"pane_id": "f:1", "workspace_id": "f", "agent": "claude", "agent_status": "working", "cwd": "/busy"},
+                 {"pane_id": "g:1", "workspace_id": "g", "agent": "claude", "agent_status": "idle", "cwd": "/suggested"}]
+LABELS = {"a": "割り振り", "b": "作業の会話", "c": "点検", "d": "plugins1", "e": "シェル", "f": "説明書", "g": "見渡し"}
+
+
+class FakeWorld:
+    """claude・herdr・git の偽物の runner。呼ばれた argv を順に calls に記録し、コマンドの種類ごとの段に回す。"""
+
+    def __init__(self, fail, installed, gone, version, main, flaky, listed, panes, offered):
+        self.calls = []
+        self.fail, self.installed, self.gone, self.version = fail, installed, gone, version
+        self.main, self.flaky, self.listed, self.panes, self.offered = main, flaky, listed, panes, offered
+
+    def __call__(self, argv, env=None):
+        self.calls.append((argv, (env or {}).get("CLAUDE_CONFIG_DIR")))
+        for step in (self._clone_offered, self._plugin_list, self._marketplace_list, self._claude, self._herdr,
+                     self._root_git, self._clone_git, self._work_git):
+            got = step(argv, env)
+            if got is not None:
+                return got
+        raise AssertionError(argv)
+
+    def _clone_offered(self, argv, env):
+        if argv[:4] != ["git", "-C", "/m/mine", "show"]:
+            return None
+        assert argv[4] == "HEAD:.claude-plugin/marketplace.json", argv
+        if self.offered is not None:
+            return 0, json.dumps({"plugins": [{"name": n, "source": f"./{n}"} for n in self.offered]})
+        code, out = self(["claude", "plugin", "list", "--json"], env)
+        self.calls.pop()
+        return 0, json.dumps({"plugins": [{"name": p["id"].rsplit("@", 1)[0]} for p in json.loads(out)
+                                          if p.get("id", "").endswith("@" + MARKET) and p.get("scope") == "user"]})
+
+    def _plugin_list(self, argv, env):
+        if argv[:3] != ["claude", "plugin", "list"]:
+            return None
+        v = self.version(sum(1 for a, e in self.calls if a[:3] == ["claude", "plugin", "update"] and e == (env or {}).get(
+            "CLAUDE_CONFIG_DIR"))) if callable(self.version) else self.version
+        if self.listed:
+            return 0, json.dumps(self.listed(self.installed, v))
+        return 0, json.dumps([{"id": f"a@{MARKET}", "scope": "user", "installPath": self.installed, "version": v},
+                              {"id": "x@other", "scope": "user"}, {"id": f"p@{MARKET}", "scope": "project"}])
+
+    def _marketplace_list(self, argv, env):
+        if argv[:4] != ["claude", "plugin", "marketplace", "list"]:
+            return None
+        return 0, json.dumps([{"name": "other", "installLocation": "/m/other"},
+                              {"name": MARKET, "installLocation": "/m/mine"}])
+
+    def _claude(self, argv, env):
+        if argv[:1] != ["claude"]:
+            return None
+        line = " ".join(argv)
+        first = line in self.flaky and sum(1 for a, _ in self.calls if " ".join(a) == line) == 1
+        return (1, "network") if line in self.fail or first else (0, "")
+
+    def _herdr(self, argv, env):
+        if argv[:3] == ["herdr", "workspace", "list"]:
+            return 0, json.dumps({"result": {"workspaces": [{"workspace_id": k, "label": v} for k, v in LABELS.items()]}})
+        if argv[:3] == ["herdr", "pane", "list"]:
+            return 0, json.dumps({"result": {"panes": self.panes}})
+        if argv[:3] == ["herdr", "pane", "read"]:
+            assert "--ansi" in argv, argv   # 薄字を見分けるには制御の字ごと読む
+            return 0, {"c:1": TYPED, "g:1": SUGGESTED}.get(argv[3], EMPTY)
+        if argv[:3] == ["herdr", "agent", "prompt"]:
+            return 0, json.dumps({"result": {}})
+        return None
+
+    def _root_git(self, argv, env):
+        if not (argv[:2] == ["git", "-C"] and argv[2] == str(sp.ROOT)):
+            return None
+        if argv[3] == "fetch":
+            return 0, ""
+        if argv[3] == "show":
+            return self._root_show(argv)
+        if argv[3:] == ["rev-parse", "origin/main"]:
+            return 0, HEAD + "\n"
+        if argv[3:7] == ["log", "-1", "--format=%H", "origin/main"]:
+            assert argv[7:8] == ["--"] and argv[8] in ("a", "gone", "attention"), argv
+            return 0, FOLDER + "\n"
+        return None
+
+    def _root_show(self, argv):
+        if self.main is None:
+            return 128, "fatal: invalid object name 'origin/main'"
+        if argv[4] == "origin/main:.claude-plugin/marketplace.json":
+            return 0, json.dumps({"plugins": [{"name": "a", "source": "./a"}, {"name": "gone", "source": "./gone"},
+                                              {"name": "attention", "source": "./attention"}]})
+        if argv[4] in ("origin/main:a/.claude-plugin/plugin.json", "origin/main:gone/.claude-plugin/plugin.json",
+                       "origin/main:attention/.claude-plugin/plugin.json"):
+            return 0, json.dumps({} if self.main == SHA else {"version": self.main})
+        raise AssertionError(argv)
+
+    def _clone_git(self, argv, env):
+        if argv[:4] == ["git", "-C", "/m/mine", "ls-files"]:
+            return 0, self.gone
+        if argv[:4] == ["git", "-C", "/m/mine", "checkout"]:
+            return 0, ""
+        return None
+
+    def _work_git(self, argv, env):
+        if argv[:1] != ["git"]:
+            return None
+        return (0, "作業\n") if argv[2] in ("/dept", "/typed", "/skipped", "/busy", "/suggested") else (1, "")
+
+
 def world(fail=(), installed=None, gone="", version="1.0.0", main="1.0.0", flaky=(), listed=None, panes=None, offered=None):
     """(runner, 打ったコマンドの並び)。flaky は最初の 1 回だけ落ちるコマンド。installed は入った写しの場所（省けば plugin.json の在る場所）、gone は clone から消えたファイル。
     version は入った版（関数なら、その設定のフォルダで打った plugin update の数から版を返す）、main はメインブランチ（origin/main）の
     plugin.json の版（None ならメインブランチを読めない。SHA なら version が無く、版は commit の SHA の頭 12 字）。listed は claude plugin list --json の並びを返す関数（入った場所と版を受ける）、
     panes は herdr pane list の窓の並び（どちらも省けば手で書いた見本）。offered は marketplace の clone に載っている
     プラグインの名前の並び（省けば、claude plugin list --json に user の scope で入っている物と同じ。入っていない物が無い）。"""
-    calls = []
-    installed = installed or plugin_dir()
-    panes = panes if panes is not None else [{"pane_id": "a:1", "workspace_id": "a", "agent": "claude", "agent_status": "idle", "cwd": "/dept"},
-             {"pane_id": "b:1", "workspace_id": "b", "agent": "claude", "agent_status": "idle", "cwd": "/mine"},
-             {"pane_id": "c:1", "workspace_id": "c", "agent": "claude", "agent_status": "done", "cwd": "/typed"},
-             {"pane_id": "d:1", "workspace_id": "d", "agent": "claude", "agent_status": "idle", "cwd": "/skipped"},
-             {"pane_id": "e:1", "workspace_id": "e", "agent": None, "cwd": "/dept"},
-             {"pane_id": "f:1", "workspace_id": "f", "agent": "claude", "agent_status": "working", "cwd": "/busy"},
-             {"pane_id": "g:1", "workspace_id": "g", "agent": "claude", "agent_status": "idle", "cwd": "/suggested"}]
-    labels = {"a": "割り振り", "b": "作業の会話", "c": "点検", "d": "plugins1", "e": "シェル", "f": "説明書", "g": "見渡し"}
-
-    def runner(argv, env=None):
-        calls.append((argv, (env or {}).get("CLAUDE_CONFIG_DIR")))
-        if argv[:4] == ["git", "-C", "/m/mine", "show"]:
-            assert argv[4] == "HEAD:.claude-plugin/marketplace.json", argv
-            if offered is not None:
-                return 0, json.dumps({"plugins": [{"name": n, "source": f"./{n}"} for n in offered]})
-            code, out = runner(["claude", "plugin", "list", "--json"], env)
-            calls.pop()
-            return 0, json.dumps({"plugins": [{"name": p["id"].rsplit("@", 1)[0]} for p in json.loads(out)
-                                              if p.get("id", "").endswith("@" + MARKET) and p.get("scope") == "user"]})
-        if argv[:3] == ["claude", "plugin", "list"]:
-            v = version(sum(1 for a, e in calls if a[:3] == ["claude", "plugin", "update"] and e == (env or {}).get(
-                "CLAUDE_CONFIG_DIR"))) if callable(version) else version
-            if listed:
-                return 0, json.dumps(listed(installed, v))
-            return 0, json.dumps([{"id": f"a@{MARKET}", "scope": "user", "installPath": installed, "version": v},
-                                  {"id": "x@other", "scope": "user"}, {"id": f"p@{MARKET}", "scope": "project"}])
-        if argv[:4] == ["claude", "plugin", "marketplace", "list"]:
-            return 0, json.dumps([{"name": "other", "installLocation": "/m/other"},
-                                  {"name": MARKET, "installLocation": "/m/mine"}])
-        if argv[:1] == ["claude"]:
-            line = " ".join(argv)
-            first = line in flaky and sum(1 for a, _ in calls if " ".join(a) == line) == 1
-            return (1, "network") if line in fail or first else (0, "")
-        if argv[:3] == ["herdr", "workspace", "list"]:
-            return 0, json.dumps({"result": {"workspaces": [{"workspace_id": k, "label": v} for k, v in labels.items()]}})
-        if argv[:3] == ["herdr", "pane", "list"]:
-            return 0, json.dumps({"result": {"panes": panes}})
-        if argv[:3] == ["herdr", "pane", "read"]:
-            assert "--ansi" in argv, argv   # 薄字を見分けるには制御の字ごと読む
-            return 0, {"c:1": TYPED, "g:1": SUGGESTED}.get(argv[3], EMPTY)
-        if argv[:3] == ["herdr", "agent", "prompt"]:
-            return 0, json.dumps({"result": {}})
-        if argv[:2] == ["git", "-C"] and argv[2] == str(sp.ROOT) and argv[3] == "fetch":
-            return 0, ""
-        if argv[:2] == ["git", "-C"] and argv[2] == str(sp.ROOT) and argv[3] == "show":
-            if main is None:
-                return 128, "fatal: invalid object name 'origin/main'"
-            if argv[4] == "origin/main:.claude-plugin/marketplace.json":
-                return 0, json.dumps({"plugins": [{"name": "a", "source": "./a"}, {"name": "gone", "source": "./gone"},
-                                                  {"name": "attention", "source": "./attention"}]})
-            if argv[4] in ("origin/main:a/.claude-plugin/plugin.json", "origin/main:gone/.claude-plugin/plugin.json",
-                           "origin/main:attention/.claude-plugin/plugin.json"):
-                return 0, json.dumps({} if main == SHA else {"version": main})
-            raise AssertionError(argv)
-        if argv[:2] == ["git", "-C"] and argv[2] == str(sp.ROOT) and argv[3:] == ["rev-parse", "origin/main"]:
-            return 0, HEAD + "\n"
-        if argv[:2] == ["git", "-C"] and argv[2] == str(sp.ROOT) and argv[3:7] == ["log", "-1", "--format=%H", "origin/main"]:
-            assert argv[7:8] == ["--"] and argv[8] in ("a", "gone", "attention"), argv
-            return 0, FOLDER + "\n"
-        if argv[:4] == ["git", "-C", "/m/mine", "ls-files"]:
-            return 0, gone
-        if argv[:4] == ["git", "-C", "/m/mine", "checkout"]:
-            return 0, ""
-        if argv[:1] == ["git"]:
-            return (0, "作業\n") if argv[2] in ("/dept", "/typed", "/skipped", "/busy", "/suggested") else (1, "")
-        raise AssertionError(argv)
-    return runner, calls
+    runner = FakeWorld(fail, installed or plugin_dir(), gone, version, main, flaky, listed,
+                       panes if panes is not None else list(DEFAULT_PANES), offered)
+    return runner, runner.calls
 
 
 def herdr_runner(runner):
@@ -186,7 +231,7 @@ def bad_config():
     print("BAD_CONFIG_OK")
 
 
-def failure_is_nonzero():
+def _update_retries():
     runner, calls = world(fail={f"claude plugin update a@{MARKET}"})
     rc, out = run(runner, {})
     updates = [env for a, env in calls if a[:3] == ["claude", "plugin", "update"]]
@@ -207,6 +252,9 @@ def failure_is_nonzero():
         return runner(argv, env)
     rc, out = run(mid_clone, {})
     assert rc == 0 and [a for a, _ in calls if a[:4] == ["git", "-C", "/m/mine", "checkout"]], (rc, out)   # 配り直して通れば、1 回目の clone の欠けの戻し損ねも数えない
+
+
+def _marketplace_update_fails():
     runner, calls = world(fail={f"claude plugin marketplace update {MARKET}"}, version="0.9.0")
     rc, out = run(runner, {})
     tries = [a for a, _ in calls if a[:4] == ["claude", "plugin", "marketplace", "update"]]
@@ -219,6 +267,9 @@ def failure_is_nonzero():
     runner, calls = world(fail={f"claude plugin marketplace update {MARKET}"})
     rc, out = run(runner, {})
     assert rc == 1 and "- main: claude plugin marketplace update" in out and "gone@" in out and "attention@" in out, (rc, out)
+
+
+def _marketplace_update_unconfirmed():
     runner, _ = world(fail={f"claude plugin marketplace update {MARKET}"})
     def stale(argv, env=None):   # fetch が落ちると手元の origin/main は古いかもしれず、そろったと言えない
         return (1, "network") if argv[:2] == ["git", "-C"] and argv[3:4] == ["fetch"] else runner(argv, env)
@@ -242,12 +293,22 @@ def failure_is_nonzero():
     rc, out = run(runner, {})
     tries = [a for a, _ in calls if a[:4] == ["claude", "plugin", "marketplace", "update"]]
     assert rc == 0 and len(tries) == 3, (rc, out, tries)   # 落ちた 1 回だけ打ち直す
+
+
+def _herdr_failures():
     for broken in ({"herdr", "pane", "list"}, {"herdr", "agent", "prompt"}):   # herdr が落ちても配った結果を出し、失敗に数える
         runner, _ = world()
         def failing(argv, env=None, runner=runner, broken=broken):
             return (1, "boom") if broken <= set(argv[:3]) else runner(argv, env)
         rc, out = run(failing, {})
         assert rc == 1 and "boom" in out.strip().splitlines()[-1], (broken, rc, out)
+
+
+def failure_is_nonzero():
+    _update_retries()
+    _marketplace_update_fails()
+    _marketplace_update_unconfirmed()
+    _herdr_failures()
     print("FAILURE_IS_NONZERO_OK")
 
 
