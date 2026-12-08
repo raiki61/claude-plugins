@@ -475,11 +475,11 @@ expect_output 0 "SUB_ENCODING_OK" "子の出力を文字で読む呼びは encod
 # 落とすと 80 件出て、ほぼ全部が検査の中の普通のデータだった（実測 2026-09-13）——**チェックが自分の測るものより
 # 広いことを名乗る**形になるので、今日それを 3 回直した当の周に作らない。
 cat > "$WORK/table-copies.py" <<'TBLCOPY'
-import ast, pathlib, sys
+import ast, modulefinder, pathlib, sys
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
-root = pathlib.Path(sys.argv[1])
+root = pathlib.Path(sys.argv[1]).resolve()   # modulefinder の返すパスと同じ形にそろえる（macOS の一時の置き場は symlink の先）
 MIN = 2  # 1 語の一致は普通の参照。2 語以上そろって初めて「並べ直し」と見なす
 
 
@@ -513,19 +513,23 @@ def pick(globs):
 
 owners = {}  # 正本を持つ側: 検証器と共有の部品の module 直下の大文字の名前表（engine の側は 2026-12-06 に graphloops と一緒に消えた）
 declared = 0
-# 検証器の側は、検証器 4 本（*-record.py）だけでなく、4 本が import する共有の部品 record_common.py も正本に入れる。doctor と research が
-# 別々に持っていた表 THICKNESS・DECIDERS・GATE_VERDICTS がそこへ移り、*-record.py だけでは、名前表の宣言 98 個のうちこの 3 個が
-# 黙って数の外に落ちていた（2026-10-26。works-dispatch のタスク 20261026-074948-504978）
-# review-record.py の表と述語は、2026-12-08 に同じ置き場の部品 review_rules.py（ほかに review_checks.py・review_report.py）へ分けた
-# （タスク a06813）。部品の置き場を足さないと、移った表 20 ほどが黙って母数の外に落ちる
-OWNER_GLOBS = ["convergence-loops/scripts/*-record.py", "convergence-loops/scripts/record_common.py", "convergence-loops/scripts/review_*.py"]
-# **正本の置き場ごとに 1 本は拾うこと。** 検証器が scripts/ から convergence-loops/scripts/ へ移った後も
+# 正本は、検証器（*-record.py）と、検証器が同じ置き場から直にか間接に import する部品の全部。部品の一覧は手で持たず、標準の
+# modulefinder で検証器の import をたどって求める（https://docs.python.org/3/library/modulefinder.html ）。手で持つと、検証器から
+# 部品を分けるたびに、移った表が黙って母数の外に落ちる（共有の部品 record_common.py へ表 3 個が移ったときも、review-record.py から
+# review_rules.py などを分けたときも、置き場の一覧を足すまで落ちていた）
+SCRIPTS = root / "convergence-loops" / "scripts"
+validators = sorted(SCRIPTS.glob("*-record.py"))
+# **検証器を 1 本は拾うこと。** 検証器が scripts/ から convergence-loops/scripts/ へ移った後も
 # 古い glob のまま 0 本を拾い、検証器の表が黙って母数の外に落ちていた（declared の照合は、拾う数が 0 でも気づかない）
-for g in OWNER_GLOBS:
-    if not pick([g]):
-        print(f"NG 正本の置き場 {g} から 1 本も拾えない（置き場が移ったのに glob が古い）")
-        sys.exit(1)
-for p in pick(OWNER_GLOBS):
+if not validators:
+    print(f"NG 検証器（{SCRIPTS.relative_to(root).as_posix()}/*-record.py）を 1 本も拾えない（置き場が移ったのに glob が古い）")
+    sys.exit(1)
+owner_files = set()
+for v in validators:
+    finder = modulefinder.ModuleFinder(path=[str(SCRIPTS)])
+    finder.run_script(str(v))
+    owner_files |= {pathlib.Path(m.__file__).resolve() for m in finder.modules.values() if m.__file__}
+for p in sorted(f for f in owner_files if f.parent == SCRIPTS.resolve()):
     for n in ast.parse(p.read_text(encoding="utf-8")).body:
         if (isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
                 and n.targets[0].id.isupper()):
@@ -592,7 +596,7 @@ good_py = ("import subprocess, sys\nsys.stdout.reconfigure(encoding=\"utf-8\")\n
            "subprocess.run([\"x\"], text=True, encoding=\"utf-8\")\n"
            "if __name__ == \"__main__\":\n    print(\"x\")\n")
 helper = "import sys\ndef fix():\n    sys.stdout.reconfigure(encoding=\"utf-8\")\n"
-# table-copies.py: 正本の置き場 2 つに名前表（検証器 2 本と共有の部品）、読む側は表と 1 語だけ重なる所属の判定
+# table-copies.py: 検証器 2 本と、検証器が import する部品 2 本（共有の部品は直にと部品の先の間接の両方）に名前表、読む側は表と 1 語だけ重なる所属の判定
 eng, rec, common, part, reader = ("convergence-loops/scripts/e-record.py", "convergence-loops/scripts/x-record.py",
                                   "convergence-loops/scripts/record_common.py", "convergence-loops/scripts/review_t.py", "tests/t.py")
 TABLE = {
@@ -617,8 +621,9 @@ TABLE = {
         ("その関数を import しただけで呼ばない起動の口は赤", {"helper.py": helper, "main2.py": "from helper import fix\nif __name__ == \"__main__\":\n    print(\"x\")\n"}, 1,
          "main2.py: 起動の口を持ち標準出力に書くのに"),
     ]),
-    "table-copies.py": ({eng: "KINDS = (\"alpha\", \"beta\", \"gamma\")\n", rec: "FIELDS = [\"one\", \"two\"]\n",
-                         common: "COMMON = {\"p\": 1, \"q\": 2}\n", part: "PART = (\"m\", \"n\")\n",
+    "table-copies.py": ({eng: "import record_common\nKINDS = (\"alpha\", \"beta\", \"gamma\")\n",
+                         rec: "from review_t import PART\nFIELDS = [\"one\", \"two\"]\n",
+                         common: "COMMON = {\"p\": 1, \"q\": 2}\n", part: "from record_common import COMMON\nPART = (\"m\", \"n\")\n",
                          reader: "def f(k):\n    return k in (\"alpha\", \"delta\")\n"}, [
         ("見本どおりなら緑", {}, 0, "TABLE_COPIES_OK"),
         ("検証器の表の 2 語を並べ直すと赤", {reader: "def f(k):\n    return k in (\"alpha\", \"beta\")\n"}, 1,
@@ -627,9 +632,15 @@ TABLE = {
                                               reader: "def f(k):\n    return k in (\"alpha\", \"beta\")\n"}, 1, "KINDS（e-record.py の 2 語）"),
         ("共有の部品（record_common.py）の表を not in で並べ直すと赤", {reader: "def f(k):\n    return k not in [\"p\", \"q\"]\n"}, 1,
          "COMMON（record_common.py の 2 語）"),
-        ("検証器の部品（review_*.py）の表を並べ直すと赤", {reader: "def f(k):\n    return k in (\"m\", \"n\")\n"}, 1,
+        ("検証器が import する部品の表を並べ直すと赤", {reader: "def f(k):\n    return k in (\"m\", \"n\")\n"}, 1,
          "PART（review_t.py の 2 語）"),
-        ("正本の置き場から 1 本も拾えなければ赤", {common: None}, 1, "正本の置き場 convergence-loops/scripts/record_common.py から 1 本も拾えない"),
+        ("間接の import（検証器 → 部品 → 共有の部品）の先の表も正本に数える",
+         {eng: "KINDS = (\"alpha\", \"beta\", \"gamma\")\n", reader: "def f(k):\n    return k not in [\"p\", \"q\"]\n"}, 1,
+         "COMMON（record_common.py の 2 語）"),
+        ("どの検証器も import しない部品の表は正本に数えない",
+         {rec: "FIELDS = [\"one\", \"two\"]\n", reader: "def f(k):\n    return k in (\"m\", \"n\")\n"}, 0, "TABLE_COPIES_OK"),
+        ("検証器を 1 本も拾えなければ赤", {eng: None, rec: None}, 1,
+         "NG 検証器（convergence-loops/scripts/*-record.py）を 1 本も拾えない"),
     ]),
 }
 base, arms = TABLE[which]
