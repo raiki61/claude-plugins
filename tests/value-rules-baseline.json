@@ -29,14 +29,26 @@
  "gates/hooks/coldread_verdict.py": {
   "rule3": 2
  },
- "tests/catchup-case.py": {
-  "rule3": 235
- },
- "tests/catchup-html-suite.py": {
-  "rule3": 44
- },
  "tests/catchup-switch-case.py": {
   "rule3": 61
+ },
+ "tests/catchup_case_branch.py": {
+  "rule3": 73
+ },
+ "tests/catchup_case_since.py": {
+  "rule3": 73
+ },
+ "tests/catchup_case_threads.py": {
+  "rule3": 84
+ },
+ "tests/catchup_case_turns.py": {
+  "rule3": 5
+ },
+ "tests/catchup_html_page.py": {
+  "rule3": 42
+ },
+ "tests/catchup_html_wiring.py": {
+  "rule3": 2
  },
  "tests/changemap-suite.py": {
   "rule3": 17
@@ -107,8 +119,14 @@
  "tests/what-am-i-doing-case.py": {
   "rule3": 52
  },
- "tests/whose-turn-suite.py": {
-  "rule3": 21
+ "tests/whose_turn_suite_balls.py": {
+  "rule3": 2
+ },
+ "tests/whose_turn_suite_facts.py": {
+  "rule3": 16
+ },
+ "tests/whose_turn_suite_output.py": {
+  "rule3": 3
  },
  "tiers/lib/tiers_check.py": {
   "rule4": 1
