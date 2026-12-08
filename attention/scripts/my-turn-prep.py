@@ -24,10 +24,10 @@ import json
 import os
 import posixpath
 import re
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import extcmd  # noqa: E402 — 外のコマンドを上限の秒つきで走らせる下回り（attention で共用）
 import localgit  # noqa: E402 — 手元の git の部品（DIFF_SANE・has_commit）を /what-am-i-doing と共用
 import my_turn_record  # noqa: E402 — 記録の版と書き方（my-turn-headless.py と共用）
 from fnv import fnv32  # noqa: E402 — my-turn-dig.js の fnv と同じ値（steps-prep.py・world-excerpts.py と共用）
@@ -55,12 +55,8 @@ class Stop(Exception):
 
 def run(args, cwd=None, timeout=120, stdin=None, text=True, env=None):
     """外部コマンドを 1 回走らせる。(終了の値, 標準出力)。起動できない・時間切れは (-1, "")。text=False はバイトのまま。"""
-    enc = {"encoding": "utf-8", "errors": "replace"} if text else {}
-    try:
-        r = subprocess.run(args, cwd=cwd, input=stdin, capture_output=True, timeout=timeout, env=env, **enc)
-    except (OSError, subprocess.TimeoutExpired):
-        return -1, ("" if text else b"")
-    return r.returncode, r.stdout
+    done = extcmd.run(args, cwd=cwd, timeout=timeout, env=env, input=stdin, text=text)
+    return (-1 if done.code is None else done.code), done.out
 
 
 def git_bytes(*args, stdin=None):

@@ -28,12 +28,12 @@ import json
 import os
 import posixpath
 import re
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "steps", "world", "copied"))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import atomic  # noqa: E402 — 書きかけを残さない書き方。/catchup と共用
+import extcmd  # noqa: E402 — 外のコマンドを上限の秒つきで走らせる下回り（attention で共用）
 from fnv import fnv32  # noqa: E402 — Workflow の fnv と同じ値
 import excerpts  # noqa: E402 — 依頼の行の識別子の取り出し（工場の excerpts.banned_tokens の字のままの写し）
 import people  # noqa: E402 — 人の事実（login）の読み方。/catchup と共用
@@ -61,11 +61,8 @@ class Stop(Exception):
 
 
 def git(*args):
-    try:
-        r = subprocess.run(["git", *args], capture_output=True, encoding="utf-8", errors="replace", timeout=120)
-    except (OSError, subprocess.TimeoutExpired):
-        return -1, ""
-    return r.returncode, r.stdout
+    done = extcmd.run(["git", *args], timeout=120)
+    return (-1 if done.code is None else done.code), done.out
 
 
 def must_git(*args):

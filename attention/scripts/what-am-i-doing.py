@@ -22,12 +22,12 @@ import datetime as dt
 import json
 import os
 import pathlib
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import changeframe  # noqa: E402 — 変更の枠（--frame の 1 file）。/catchup と共用
 import changemap  # noqa: E402 — 変更ファイルの木と変更の中身のセクション。/catchup と共用
+import extcmd  # noqa: E402 — 外のコマンドを上限の秒つきで走らせる下回り（attention で共用）
 import filelang  # noqa: E402 — 枠の見出しの言語名
 import localgit  # noqa: E402 — 手元の git（ブランチ・log・追跡の有無）
 import claude_auth  # noqa: E402 — 設定のフォルダの決め方（リポジトリの scripts/ の写し）
@@ -65,20 +65,12 @@ def gh(cwd, failures, *args):
     呼び出し側でセクションごと落とす（材料が減るだけで、判定は壊れない）。ただし失敗は failures に
     「何を打って何と言われたか」で積み、報告の「見ていないもの」に出す——黙って落とすと、
     「読めなかった」が「扱っている PR はない」と同じに見える。失敗の文は読んで分岐しない（出すだけ）。"""
-    try:
-        r = subprocess.run(  # noqa: S603 — 引数はこのファイル内のリテラルと数字だけ
-            # encoding を明示する——Windows の既定は cp1252 で、日本語を含む子の出力が
-            # UnicodeDecodeError で落ちる（実測 2026-09-13: CI の windows-latest）
-            ["gh", *args], cwd=cwd, capture_output=True, text=True, timeout=20,
-            encoding="utf-8", errors="replace")
-    except (OSError, subprocess.SubprocessError) as e:
-        failures.append(f"gh {' '.join(args[:3])}: {type(e).__name__}: {e}")
-        return ""
-    if r.returncode != 0:
-        why = (r.stderr.strip().splitlines() or [f"終了コード {r.returncode}"])[-1]
+    done = extcmd.run(["gh", *args], cwd=cwd, timeout=20)
+    if done.code != 0:
+        why = done.err if done.code is None else (done.err.strip().splitlines() or [f"終了コード {done.code}"])[-1]
         failures.append(f"gh {' '.join(args[:3])}: {why}")
         return ""
-    return r.stdout.strip()
+    return done.out.strip()
 
 
 def role_on(cwd, failures, number=None):
