@@ -17,7 +17,6 @@ import {
   leaf,
   split,
   MODELS,
-  LENSES,
   LENS_TABLE,
   hasLenses,
   mdLines,
@@ -37,12 +36,12 @@ import {
 const isRoot = isRootQ
 
 // 写しの照合の段の既定の答えから、条件に合う根拠だけ「その行に無い」と返す答えを作る
-  const missingWhere = pred => call => {
-    const items = quoteItems(call.prompt)
-    return { ran: true, checked: items.length, missing: items.filter(pred).map(x => ({ id: x[0], why: 'not on that line' })), garbled: [], error: '' }
-  }
+const missingWhere = pred => call => {
+  const items = quoteItems(call.prompt)
+  return { ran: true, checked: items.length, missing: items.filter(pred).map(x => ({ id: x[0], why: 'not on that line' })), garbled: [], error: '' }
+}
 
-  // 1. 末端の写しが全部合わない: 末端は確かめていない物になり、反証も直しの案にも乗らない。ほかの根拠は残る
+// 1. 末端の写しが全部合わない: 末端は確かめていない物になり、反証も直しの案にも乗らない。ほかの根拠は残る
 async function quotesAllMismatch() {
   const fnvT = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
   const W6 = call => {
@@ -74,14 +73,14 @@ async function quotesAllMismatch() {
   check(items.length === 3 && items.every(([id, pth, line, quote, sum]) => sum === fnvT(`${id}\n${pth}\n${line}\n${quote}`)), `quotes: 送る行がまとまらないか印が違う ${JSON.stringify(items)}`)
 }
 
-  // 2. 臭いの答えの写しが合わない: 臭いの答えは確かめていない物になり、反証しない
+// 2. 臭いの答えの写しが合わない: 臭いの答えは確かめていない物になり、反証しない
 async function quotesSmellMismatch() {
   const { out, calls } = await run(baseArgs(), responder({ Quotes: missingWhere(x => x[3] === 'y') }))
   check(out.smells[0].answer.verdict === 'unverified' && !calls.some(c => c.label === 'W10 S1') && calls.some(c => c.label === 'W10 S2')
     && out.counts.quotes.toUnverified.includes('S1') && out.smells[0].answer.evidence.length === 0, 'quotes: 写しの合わない臭いの答えが反証された')
 }
 
-  // 3. 照合の段が返らない・数が合わない・印の合わない行: 根拠は落とさず、確かめていない件数に出す
+// 3. 照合の段が返らない・数が合わない・印の合わない行: 根拠は落とさず、確かめていない件数に出す
 async function quotesStageFails() {
   for (const [name, Quotes, field] of [['null', () => null, 'unchecked'], ['count', call => ({ ...quotesOk(call), checked: 0 }), 'unchecked'],
     ['garbled', call => ({ ...quotesOk(call), missing: quoteItems(call.prompt).map(x => ({ id: x[0], why: 'w' })), garbled: quoteItems(call.prompt).map(x => x[0]) }), 'garbled']]) {
@@ -91,8 +90,8 @@ async function quotesStageFails() {
   }
 }
 
-  // 3b. 照合の役がコマンドを打てなかった（字を足した写しが許しの規則に拒まれた。check-world の取り直しで PR 2560 の回し直し）なら、
-  // 訳を添えて 1 回だけ頼み直す。2 回とも打てなければ、確かめていない件数と訳（uncheckedWhy）に出す
+// 3b. 照合の役がコマンドを打てなかった（字を足した写しが許しの規則に拒まれた。check-world の取り直しで PR 2560 の回し直し）なら、
+// 訳を添えて 1 回だけ頼み直す。2 回とも打てなければ、確かめていない件数と訳（uncheckedWhy）に出す
 async function quotesAgain() {
   const DENIED = { ran: false, checked: 0, missing: [], garbled: [], error: 'Permission to use Bash was denied' }
   let d = 0
@@ -115,7 +114,7 @@ async function quotesAgain() {
     `quotes(again): 数の合わない束を頼み直したか、訳が出ない ${JSON.stringify(short.out.counts.quotes)}`)
 }
 
-  // 4. prep.quoteCheck が無い: 段を飛ばし、全部を確かめていない件数に出す
+// 4. prep.quoteCheck が無い: 段を飛ばし、全部を確かめていない件数に出す
 async function quotesNoPrep() {
   const a = baseArgs(); delete a.prep.quoteCheck
   const { out, calls } = await run(a, responder())
@@ -123,7 +122,7 @@ async function quotesNoPrep() {
     'quotes(noPrep): 照合の道具が無いのに照合したか、件数に出ない')
 }
 
-  // 5. 件数が多いときは束に分けて並べる。web のページ（line 0）の写しは送らず、それが残る末端は落とさない。日本語の写しは \uXXXX で送る
+// 5. 件数が多いときは束に分けて並べる。web のページ（line 0）の写しは送らず、それが残る末端は落とさない。日本語の写しは \uXXXX で送る
 async function quotesBatch() {
   const W6 = call => leaf(nodeId(call.prompt), { evidence: [{ path: 'https://example.org/doc', line: 0, quote: 'Exact sentence.' },
     { path: 'b.py', line: 9, quote: `日本語 ${nodeId(call.prompt)}` }] })
@@ -193,9 +192,9 @@ async function promptsGenerator(gen) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
 }
 
-  // 写した観点（works-factory）: 台帳は観点ごとに 2 ファイル（SKILL.md と SKILL.ja.md）を過不足なく並べ、各ファイルが在って sha256 が合い、
-  // script の LENSES は台帳と同じ観点を名前の順に持ち、載せない見出し（How to report・Example・Works well with）を含まない。
-  // 観点の名は台帳から引き、試験に写さない（台帳と LENSES を互いに比べる）
+// 写した観点（works-factory）: 台帳は観点ごとに 2 ファイル（SKILL.md と SKILL.ja.md）を過不足なく並べ、各ファイルが在って sha256 が合い、
+// script の LENSES は台帳と同じ観点を名前の順に持ち、載せない見出し（How to report・Example・Works well with）を含まない。
+// 観点の名は台帳から引き、試験に写さない（台帳と LENSES を互いに比べる）
 async function promptsLenses(gen) {
   const { lines, a, b } = promptRange(gen)
   const ledger = gen.readLedger()
@@ -216,7 +215,7 @@ async function promptsLenses(gen) {
     check(typeof t === 'string' && t.startsWith('### ') && !/^#{1,6}\s+(How to report|Example|Works well with)/m.test(t) && !/^#{1,2} /m.test(t), `prompts: LENSES の ${n} の見出しが決まりと違う`)
 }
 
-  // 生成した関数は、足りない値・型の違う値で投げる（「undefined」を文に混ぜない）
+// 生成した関数は、足りない値・型の違う値で投げる（「undefined」を文に混ぜない）
 async function promptsThrows(gen) {
   const { lines, a, b } = promptRange(gen)
   const block = lines.slice(a, b + 1).join('\n')
@@ -240,9 +239,9 @@ export async function casePrompts() {
 }
 
 // 反証の答えの既定の形（extra で足す）
-  const ok = (extra = {}) => ({ verdict: 'stands', reason: 'r', evidence: [{ path: 'a.py', line: 1, quote: 'x' }], ...extra })
+const ok = (extra = {}) => ({ verdict: 'stands', reason: 'r', evidence: [{ path: 'a.py', line: 1, quote: 'x' }], ...extra })
 
-  // 1. 体の数・目ごとの文・スキーマ
+// 1. 体の数・目ごとの文・スキーマ
 async function refuteEyes() {
   const { out, calls } = await run(baseArgs(), responder())
   const w10 = of(calls, 'W10'), leafT = out.nodes.filter(n => n.verdict).length, smellT = out.smells.filter(x => x.verdict).length
@@ -262,7 +261,7 @@ async function refuteEyes() {
     `refute: 2 体とも崩せない末端が stands にならない ${JSON.stringify(out.nodes.find(n => n.verdict)?.verdict)}`)
 }
 
-  // 2. 票の組み方。末端 1 つ（ルートの 1 本目）にだけ答えを替え、ほかは stands のまま
+// 2. 票の組み方。末端 1 つ（ルートの 1 本目）にだけ答えを替え、ほかは stands のまま
 async function refuteVotes() {
   const combos = [
     ['split', ok({ verdict: 'falls' }), ok({ problem: true, scenario: 'in a, out b' }), 'suspected'],
@@ -299,7 +298,7 @@ async function refuteVotes() {
   }
 }
 
-  // 3. 行と写しの無い指摘: 写しの無い臭いの答えは確かめていない物にして反証しない。問題だと言う末端に行と写しが無ければ unverifiable
+// 3. 行と写しの無い指摘: 写しの無い臭いの答えは確かめていない物にして反証しない。問題だと言う末端に行と写しが無ければ unverifiable
 async function refuteNoQuote() {
   let target = null
   const W4 = call => ({ verdict: 'smell', answer: 'A', evidence: call.label === 'W4 smell 1' ? [{ path: 'a.py', line: 0, quote: '' }] : [{ path: 'a.py', line: 2, quote: 'y' }] })
@@ -327,7 +326,7 @@ async function refuteNoQuote() {
   check(n3?.verdict?.verdict === 'falls', `refute(noQuote): 2 体とも崩した、写しの無い末端を崩れたにしない ${JSON.stringify(n3?.verdict)}`)
 }
 
-  // 4. 使い回し: 2 つの目の票（lenses）の無い前の回の判定は持ち越さず、もう一度 2 体で反証する
+// 4. 使い回し: 2 つの目の票（lenses）の無い前の回の判定は持ち越さず、もう一度 2 体で反証する
 async function refuteReuse() {
   const { out } = await run(baseArgs(), responder())
   const prior = { ...out, nodes: out.nodes.map(n => (n.verdict ? { ...n, verdict: { verdict: n.verdict.verdict, reason: 'r', evidence: n.verdict.evidence } } : n)) }

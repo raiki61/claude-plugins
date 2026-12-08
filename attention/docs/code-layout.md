@@ -290,7 +290,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ### Workflow の小さな関数（2026-12-08、タスク f641c7）
 
-dig-lines.js と dig-world.js が同じ字で持っていた CTRL・`clean`・`fnv`・`meansWords`・`str`（dig-world.js は `shq`・`asciiJson`・B64・`b64` も）を、正本 `prompts/helpers.js` から生成器が各台本の区画に書き戻す形にした。区画は jscpd の印で囲み、重なりに数えない（正本は 1 つ。`prompts/README.md` の「小さな関数の共用」）。コードの行は前と同じで、並びが変わったのは `str` と `blank` の前後だけ。my-turn-dig.js の写しは、空回しの試験 `tests/my-turn-dig-dry.mjs` を点検のタスク 10e9f9 が分けている間は触らず、後で同じ区画に替える。それまでの my-turn-dig.js の写しと区画との重なりは、区画の jscpd の印のため汚れの照合に数えない（同じ字かは空回しの試験 tests/dig-world-dry.mjs の texts が見る）。
+dig-lines.js と dig-world.js が同じ字で持っていた CTRL・`clean`・`fnv`・`meansWords`・`str`（dig-world.js は `shq`・`asciiJson`・B64・`b64` も）を、正本 `prompts/helpers.js` から生成器が各台本の区画に書き戻す形にした。区画は jscpd の印で囲み、重なりに数えない（正本は 1 つ。`prompts/README.md` の「小さな関数の共用」）。コードの行は前と同じで、並びが変わったのは `str` と `blank` の前後だけ。my-turn-dig.js の写しは、空回しの試験 `tests/my-turn-dig-dry.mjs` は点検のタスク 10e9f9 で入口と部品に分け終えたので、次の直しで同じ区画に替える。それまでの my-turn-dig.js の写しと区画との重なりは、区画の jscpd の印のため汚れの照合に数えない（同じ字かは空回しの試験 tests/dig-world-dry.mjs の texts が見る）。
 
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 
