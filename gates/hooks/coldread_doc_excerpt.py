@@ -195,6 +195,54 @@ def _lead(lines, marks):
     return start, min(j, start + DOC_LEAD_MAX)
 
 
+def _touched_spans(lines, marks, starts, touched):
+    """書き換えた行の範囲(touched)ごとに、読ませる範囲 (始め, 終わり, 種類) の列。starts はセクションの始めの行、marks は見出しの行。"""
+    spans = []   # (始め, 終わり, 種類)。種類は 0 が冒頭、1 がセクションの見出し、2 が書き換えた所
+    for a, b in touched:
+        if starts:   # 範囲の頭の行が入るセクションの始めから、尻の行が入るセクションの終わりまで
+            i, j = bisect.bisect_right(starts, a) - 1, bisect.bisect_right(starts, b - 1) - 1
+            sa, sb = starts[i] if i >= 0 else 0, starts[j + 1] if j + 1 < len(starts) else len(lines)
+            bounds = [sa] + [s for s in starts if sa < s < sb] + [sb]
+            if max(len("\n".join(lines[x:y])) for x, y in zip(bounds, bounds[1:])) <= DOC_SECTION_MAX:
+                spans.append((sa, sb, 2))
+                continue
+            # 長いセクションは、書き換えた段落・箇条と、どのセクションかを知るための見出しだけ(上の DOC_SECTION_MAX)
+            spans.append(_block(lines, marks, a, b, sa, sb) + (2,))
+            hb = sa
+            while hb < sb and hb in marks:
+                hb += 1
+            if hb > sa:
+                spans.append((sa, hb, 1))
+        else:
+            spans.append(_paragraph(lines, a, b) + (2,))
+    return spans
+
+
+def _merged(spans):
+    """重なるか接する範囲を合わせた [始め, 終わり, 種類] の列。合わせた範囲の種類は、書き換えた所・セクションの見出し・冒頭の順に強い物。"""
+    parts = []
+    for a, b, kind in sorted(spans):
+        if parts and a <= parts[-1][1]:
+            parts[-1] = [parts[-1][0], max(parts[-1][1], b), max(parts[-1][2], kind)]
+        else:
+            parts.append([a, b, kind])
+    return parts
+
+
+def _render(lines, parts):
+    """合わせた範囲を、種類の見出しを付けて並べた本文。範囲の間の飛ばした行は (略: N 行) と書く。"""
+    n = len(lines)
+    out, pos = [], 0
+    for a, b, kind in parts:
+        if a > pos and any(line.strip() for line in lines[pos:a]):
+            out.append("(略: %d 行)" % (a - pos))
+        out.append((DOC_LEAD_LABEL, DOC_HEAD_LABEL, DOC_PART_LABEL)[kind] + "\n" + "\n".join(lines[a:b]).strip("\n"))
+        pos = max(pos, b)
+    if pos < n and any(line.strip() for line in lines[pos:]):
+        out.append("(略: %d 行)" % (n - pos))
+    return "\n\n".join(out) + "\n"
+
+
 def doc_excerpt(path, text, base, fixer=None):
     """前の版 base から書き換えた所を含むセクション(長いセクションはセクションの見出しと書き換えた段落・箇条)と冒頭を抜き出した本文。全体を読ませるなら None、書き換えが無ければ ""。
     fixer は語の置き換え(本文を受けて置き換えた本文を返す。branch-check の --fixer)で、前の行を置き換えた結果と同じ行は書き換えに数えない。"""
@@ -211,41 +259,11 @@ def doc_excerpt(path, text, base, fixer=None):
         return ""
     n = len(lines)
     starts, marks = _sections(lines, os.path.splitext(path)[1].lower())
-    spans = []   # (始め, 終わり, 種類)。種類は 0 が冒頭、1 がセクションの見出し、2 が書き換えた所
-    for a, b in touched:
-        if starts:   # 範囲の頭の行が入るセクションの始めから、尻の行が入るセクションの終わりまで
-            i, j = bisect.bisect_right(starts, a) - 1, bisect.bisect_right(starts, b - 1) - 1
-            sa, sb = starts[i] if i >= 0 else 0, starts[j + 1] if j + 1 < len(starts) else n
-            bounds = [sa] + [s for s in starts if sa < s < sb] + [sb]
-            if max(len("\n".join(lines[x:y])) for x, y in zip(bounds, bounds[1:])) <= DOC_SECTION_MAX:
-                spans.append((sa, sb, 2))
-                continue
-            # 長いセクションは、書き換えた段落・箇条と、どのセクションかを知るための見出しだけ(上の DOC_SECTION_MAX)
-            spans.append(_block(lines, marks, a, b, sa, sb) + (2,))
-            hb = sa
-            while hb < sb and hb in marks:
-                hb += 1
-            if hb > sa:
-                spans.append((sa, hb, 1))
-        else:
-            spans.append(_paragraph(lines, a, b) + (2,))
+    spans = _touched_spans(lines, marks, starts, touched)
     la, lb = _lead(lines, marks)
     if lb > la:
         spans.append((la, lb, 0))
-    parts = []   # 重なるか接する範囲を合わせる。合わせた範囲の種類は、書き換えた所・セクションの見出し・冒頭の順に強い物
-    for a, b, kind in sorted(spans):
-        if parts and a <= parts[-1][1]:
-            parts[-1] = [parts[-1][0], max(parts[-1][1], b), max(parts[-1][2], kind)]
-        else:
-            parts.append([a, b, kind])
+    parts = _merged(spans)
     if sum(b - a for a, b, _ in parts) >= DOC_WHOLE_RATIO * n:
         return None
-    out, pos = [], 0
-    for a, b, kind in parts:
-        if a > pos and any(line.strip() for line in lines[pos:a]):
-            out.append("(略: %d 行)" % (a - pos))
-        out.append((DOC_LEAD_LABEL, DOC_HEAD_LABEL, DOC_PART_LABEL)[kind] + "\n" + "\n".join(lines[a:b]).strip("\n"))
-        pos = max(pos, b)
-    if pos < n and any(line.strip() for line in lines[pos:]):
-        out.append("(略: %d 行)" % (n - pos))
-    return "\n\n".join(out) + "\n"
+    return _render(lines, parts)

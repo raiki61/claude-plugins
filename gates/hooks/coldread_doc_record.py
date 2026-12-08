@@ -211,13 +211,9 @@ def docs_snapshot(payload):
                    "r": _role(*_who(payload)), "t0": t0, "w": _named(command), "c": bool(COMMIT_RE.search(command))}, f)
 
 
-def _bash_docs(payload):
-    """PostToolUse(Bash): (書いた文書, 走る前の控え, {書いた役の commit で拾った文書: その commit の前の版})。
-
-    書いた文書は、控えと取り直しの差で増えた・変わった文書と、走った間の書いた役の commit が変えた文書と、
-    コマンドの書き込み先の文書。git が作業ツリーに持ち込んだ分は外す(上の OWN_COMMIT_MSGS の注)。
-    """
-    found, commits, snap, bases, moved, items = [], [], None, {}, False, []
+def _load_snap(payload):
+    """走る前の控え(_snap_file。読めなければ None)。読んだ控えは消す。"""
+    snap = None
     try:
         with open(_snap_file(payload), encoding="utf-8") as f:
             snap = json.load(f)
@@ -226,6 +222,45 @@ def _bash_docs(payload):
         pass   # 走る前の控えが無い(走る前のフックが来なかった): git の差を取らず、書き込み先の読みだけで拾う
     except (OSError, ValueError) as exc:
         _lost("走る前の文書の控えを読めない", exc)
+    return snap
+
+
+def _commit_docs(snap, commits, bases, items):
+    """HEAD が走る前の控え(snap)から動いたなら、動いた間の書いた役の commit が変えた文書を commits に、その commit の前の版を
+    bases に、(文書, 時刻, 窓の始め, commit で拾ったか) を items に足す。返すのは、HEAD の動きに commit 以外の移動
+    (リベース・merge・checkout など)が在ったか(_head_moves の moved)。"""
+    head = _git(["rev-parse", "--verify", "-q", "HEAD"], snap["root"])
+    if (head or b"").decode("ascii", "replace").strip() == (snap.get("head") or "") and snap.get("reflog") is not None:
+        return False   # HEAD が動いていない
+    steps, moved = _head_moves(snap)
+    for old, new, when, lo in steps:
+        diff = (_git_text(["diff", "--name-only", "-z", "--no-renames", old, new, "--"], snap["root"]) if old else
+                _git_text(["diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", new],
+                          snap["root"]))
+        for rel in (diff or "").split("\0"):
+            full = os.path.realpath(os.path.join(snap["root"], rel)) if rel.lower().endswith(DOC_EXTS) else ""
+            if full and os.path.isfile(full):
+                commits.append(full)
+                bases.setdefault(full, old)
+                # 走った間に書き換わった文書は、変更一覧の差と同じに見る(mtime と走り始め)。前から在った変更を
+                # commit しただけなら、前の HEAD の移動からの印と、commit の時刻を含む窓で見る
+                t0 = snap.get("t0") or 0
+                try:
+                    mt = os.stat(full).st_mtime
+                except OSError:
+                    mt = 0
+                items.append((full, mt, t0, False) if mt >= t0 else (full, when, lo, True))
+    return moved
+
+
+def _bash_docs(payload):
+    """PostToolUse(Bash): (書いた文書, 走る前の控え, {書いた役の commit で拾った文書: その commit の前の版})。
+
+    書いた文書は、控えと取り直しの差で増えた・変わった文書と、走った間の書いた役の commit が変えた文書と、
+    コマンドの書き込み先の文書。git が作業ツリーに持ち込んだ分は外す(上の OWN_COMMIT_MSGS の注)。
+    """
+    found, commits, bases, moved, items = [], [], {}, False, []
+    snap = _load_snap(payload)
     if snap and snap.get("root"):
         now = _git_docs(snap["root"])
         if now is not None:
@@ -234,26 +269,7 @@ def _bash_docs(payload):
             items += [(p, now[p][0] / 1e9, snap.get("t0") or 0, False) for p in found]
         # 同じコマンドの中で書いて commit した文書は、変更一覧から消えている。HEAD が動いたなら、動いた間の書いた役の
         # commit ごとの差の文書も拾う(リベース・merge・checkout などで動いた分は拾わない)
-        head = _git(["rev-parse", "--verify", "-q", "HEAD"], snap["root"])
-        if (head or b"").decode("ascii", "replace").strip() != (snap.get("head") or "") or snap.get("reflog") is None:
-            steps, moved = _head_moves(snap)
-            for old, new, when, lo in steps:
-                diff = (_git_text(["diff", "--name-only", "-z", "--no-renames", old, new, "--"], snap["root"]) if old else
-                        _git_text(["diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "-z", "--no-renames", new],
-                                  snap["root"]))
-                for rel in (diff or "").split("\0"):
-                    full = os.path.realpath(os.path.join(snap["root"], rel)) if rel.lower().endswith(DOC_EXTS) else ""
-                    if full and os.path.isfile(full):
-                        commits.append(full)
-                        bases.setdefault(full, old)
-                        # 走った間に書き換わった文書は、変更一覧の差と同じに見る(mtime と走り始め)。前から在った変更を
-                        # commit しただけなら、前の HEAD の移動からの印と、commit の時刻を含む窓で見る
-                        t0 = snap.get("t0") or 0
-                        try:
-                            mt = os.stat(full).st_mtime
-                        except OSError:
-                            mt = 0
-                        items.append((full, mt, t0, False) if mt >= t0 else (full, when, lo, True))
+        moved = _commit_docs(snap, commits, bases, items)
     command = (payload.get("tool_input") or {}).get("command") or ""
     try:
         wrote, copied, git_tree = _written_by_command(command, payload.get("cwd") or None)

@@ -208,3 +208,9 @@ class _Unreadable(Exception):
 # 閉じる ) と見分けられない。語の位置だけを見るのは、`$(cat docs/use-case.md)`・`grep 'test case'` のように、コマンドの
 # 語でない case まで読めない物として止めないため(前は語の境目の case と esac をすべて見て、置換の中に在れば止めていた)
 _CASE_WORD_RE = re.compile(r"(?:^|[;&|(){}!`\n]|(?<![\w-])(?:do|then|else|elif|if|while|until|time))[ \t]*case(?=[ \t\n])")
+
+
+def push_open(text, i, stack):
+    """i の `$(` か `${` の段(閉じの字の ) か })を stack に積み、開きの 2 字目の位置を返す(置換の段を積んで読む関数の共通の手)。"""
+    stack.append(")" if text[i + 1] == "(" else "}")
+    return i + 1

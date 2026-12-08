@@ -81,11 +81,8 @@ def _drop_comments(text):
     return "".join(out)
 
 
-def _written_by_command(command, cwd):
-    """コマンドの書き込み先の文書の実パスを、(書いた文書, 外から来た中身の写し, git が作業ツリーを書くコマンドが在るか) に分ける。
-
-    書いた文書は在るものだけ。
-    """
+def _parsed(command):
+    """書き込み先を読むための (前処理した字, ヒアドキュメントの中身, トークン, 読めない形を寛く読んだか)。字句解析が止まれば None。"""
     norm, heredoc_bodies = prepare(command)
     # 注釈を落とす前処理が読めない形と見たコマンド(`case $x in a)# c` の後の `echo a > x.md`・`$[1+1]` を含む物)も、
     # 書き込み先は拾う(前は何も拾わず、一時の置き場に書いた文書が検査から漏れた)。ここは記録を足す側にだけ倒し、
@@ -101,7 +98,39 @@ def _written_by_command(command, cwd):
         norm = _drop_comments(norm)
         tokens = tokenize(norm, words=False)
     if tokens is None:
+        return None
+    return norm, heredoc_bodies, tokens, lenient
+
+
+def _split_dests(c, at, name, rest, authored):
+    """単純コマンド c の書き込み先を (書いた物, 外から来た中身の写し) に分ける。at はコマンドの名前の位置、name はその名前、
+    rest は名前の後ろの旗でない語、authored は c が中身を字面に持つ(書いた物を出す)か。"""
+    mine, theirs = [], []
+    dests = [d for op, d in c.redirects if op in WRITE_OPS]
+    if name == "tee":
+        dests += [a for a in rest if "__HEREDOC" not in a]
+    if name in CLOSE_WORDS:
+        # `{ echo …; } > x.md`・`for …; done > x.md` の書き込み先は、中の複数のコマンドの出力をまとめた物で、
+        # 書いた物か写しかを 1 つに決められない。写しに分けると変更一覧の差からも外れて読まれないので、
+        # どちらにも入れず、git の作業ツリーの差で拾わせる
+        dests = []
+    (mine if authored else theirs).extend(dests)
+    if name in ("sed", "gsed") and any(a.startswith(("-i", "--in-place")) for a in c.args[at + 1:]):
+        mine += [a for a in rest if a.lower().endswith(DOC_EXTS)]
+    elif name in ("cp", "mv", "install") and len(rest) >= 2:
+        theirs += [rest[-1]] + [os.path.join(rest[-1], os.path.basename(s)) for s in rest[:-1]]
+    return mine, theirs
+
+
+def _written_by_command(command, cwd):
+    """コマンドの書き込み先の文書の実パスを、(書いた文書, 外から来た中身の写し, git が作業ツリーを書くコマンドが在るか) に分ける。
+
+    書いた文書は在るものだけ。
+    """
+    parsed = _parsed(command)
+    if parsed is None:
         return [], [], False
+    norm, heredoc_bodies, tokens, lenient = parsed
     cmds = split_commands(tokens)
     files = BodyFiles(cmds, cwd, heredoc_bodies, norm, tokens)
     wrote, copied, git_tree = [], [], False
@@ -117,20 +146,7 @@ def _written_by_command(command, cwd):
         fed = (any("__HEREDOC" in a for a in c.args) or any(op == "<<<" for op, _ in c.redirects)
                or (piped and authored_prev))
         authored = name in AUTHOR_CMDS or (name in PASS_CMDS and fed)
-        mine, theirs = [], []
-        dests = [d for op, d in c.redirects if op in WRITE_OPS]
-        if name == "tee":
-            dests += [a for a in rest if "__HEREDOC" not in a]
-        if name in CLOSE_WORDS:
-            # `{ echo …; } > x.md`・`for …; done > x.md` の書き込み先は、中の複数のコマンドの出力をまとめた物で、
-            # 書いた物か写しかを 1 つに決められない。写しに分けると変更一覧の差からも外れて読まれないので、
-            # どちらにも入れず、git の作業ツリーの差で拾わせる
-            dests = []
-        (mine if authored else theirs).extend(dests)
-        if name in ("sed", "gsed") and any(a.startswith(("-i", "--in-place")) for a in c.args[at + 1:]):
-            mine += [a for a in rest if a.lower().endswith(DOC_EXTS)]
-        elif name in ("cp", "mv", "install") and len(rest) >= 2:
-            theirs += [rest[-1]] + [os.path.join(rest[-1], os.path.basename(s)) for s in rest[:-1]]
+        mine, theirs = _split_dests(c, at, name, rest, authored)
         for d in mine:
             p = f.path(d)
             if p and p.lower().endswith(DOC_EXTS) and os.path.isfile(p):

@@ -213,6 +213,25 @@ class CdReach:
         return sorted(((start, end) for start, end in self.braces.items() if (start <= j if own else start < j) and j < end),
                       reverse=True)
 
+    def _brace_unit(self, j, path, d):
+        """_unit_end の、j 番目の cd を頭か頭から ; 改行だけで繋がる所に持つ `{ }` のまとまりを外へ広げた (組の頭のコマンドの番号,
+        組の後ろを探し始める番号, まとまりの印か None)。path・d は j の道と括弧の深さ。まとまりが落ちても後ろが走るなら None。"""
+        head, scan, key = j, j + 1, None
+        for start, end in self._groups(j, True):
+            # cd がまとまりのじかのコマンドでなければ(if・case・サブシェルの中)、まとまりが走っても走るとは限らない。じかか
+            # は閉じの } と道・深さが同じかで見る(頭のコマンドは if の条件の中のこともある)。前は見ず、`true && { cd ..;
+            # if [ -d build ]; then cd build; fi; }; rg foo .` の if の中の cd もまとまりの組に入れて必ず走ると読み、~/src で通していた
+            if self.lay[end][0] != path or self.lay[end][1] != d:
+                break
+            if start < head and (any(op not in (";", "\n", "(", ")") for m in range(start + 1, head + 1)
+                                     if self.lay[m][0] == path and self.lay[m][1] == d for op, _ in self.lay[m][2])
+                                 or any(self.lay[m][3] in ("break", "continue", "return") for m in range(start, head))):
+                break
+            head, scan, key = start, end + 1, ("{", start)
+            if scan < len(self.lay) and any(op == "||" and dep <= d for op, dep in self.lay[scan][2]):
+                return None   # まとまりが落ちても後ろが走る
+        return head, scan, key
+
     def _unit_end(self, j):
         """j 番目の cd が、まとめて走るか走らない組(if の then・elif・else の区画と、&& の繋がり)の中に在り、組が走れば必ず
         走るなら、(組の後ろのコマンドの番号, 区画の組なら区画の道) (でなければ (None, None))。区画の組は、cd が区画のじかのコマンドで、区画の頭から cd までが
@@ -232,20 +251,10 @@ class CdReach:
             # cd がまとまり(`{ }`)の頭か、頭から ; 改行だけで繋がる所に在れば、まとまりを 1 つのコマンドと見て、頭の前の && と
             # 閉じの } の後ろの && の繋がりまでを組にする(前は cd の前の区切りだけを見て、`[ -d build ] && { cd build; make; cd ..; }`
             # の組を make の前で切り、入らなかった場所にも cd .. を当てていた)
-            head, scan, key = j, j + 1, None
-            for start, end in self._groups(j, True):
-                # cd がまとまりのじかのコマンドでなければ(if・case・サブシェルの中)、まとまりが走っても走るとは限らない。じかか
-                # は閉じの } と道・深さが同じかで見る(頭のコマンドは if の条件の中のこともある)。前は見ず、`true && { cd ..;
-                # if [ -d build ]; then cd build; fi; }; rg foo .` の if の中の cd もまとまりの組に入れて必ず走ると読み、~/src で通していた
-                if self.lay[end][0] != path or self.lay[end][1] != d:
-                    break
-                if start < head and (any(op not in (";", "\n", "(", ")") for m in range(start + 1, head + 1)
-                                         if self.lay[m][0] == path and self.lay[m][1] == d for op, _ in self.lay[m][2])
-                                     or any(self.lay[m][3] in ("break", "continue", "return") for m in range(start, head))):
-                    break
-                head, scan, key = start, end + 1, ("{", start)
-                if scan < len(self.lay) and any(op == "||" and dep <= d for op, dep in self.lay[scan][2]):
-                    return self._units[j]   # まとまりが落ちても後ろが走る
+            got = self._brace_unit(j, path, d)
+            if got is None:
+                return self._units[j]   # まとまりが落ちても後ろが走る
+            head, scan, key = got
             plain = [(op, dep) for op, dep in self.lay[head][2] if op not in "()"]
             if plain and all(op == "&&" and dep == d for op, dep in plain):
                 for m in range(scan, len(self.lay)):

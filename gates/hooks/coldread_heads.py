@@ -360,6 +360,50 @@ def gh_calls(tokens):
 FIND_OPEN_WHY = "find の -exec か括弧が閉じていない"
 
 
+class _FindGlue:
+    """glued_find の 1 回の読み。繋いだ引数(args)・開いた式の括弧の数(open_)・-exec が閉じたか(closed)・次の語が -name などの
+    値か(value)を持つ。"""
+
+    def __init__(self):
+        self.args, self.open_, self.closed, self.value = [], 0, True, False
+
+    def add(self, words):
+        """語を繋ぐ。足した語だけを見る(繋ぐたびに全体を読み直さない)。"""
+        for w in words:
+            if self.value:
+                self.value = False   # -name などの値の語(`-name -exec` の -exec も値)
+            elif w in FIND_EXEC:
+                self.closed = False
+            elif w == ";" or (w == "+" and self.args[-1:] == ["{}"]):   # find は `{} +` の + でだけ閉じる(`-exec echo + \;`)
+                self.closed = True
+            elif self.closed and FIND_VALUE_RE.fullmatch(w):
+                self.value = True
+            self.args.append(w)
+
+    def read_op(self, op, cmds, k, m):
+        """m 番目のコマンドの前の区切り op を読む。繋ぎを止めるなら glued_find の答え (引数, 繋ぎ切れたか)、続けるなら None。"""
+        # 字句解析は引用した区切りの字(`')'`・`';'`)を本物の区切りと同じ語にするので、find が語として読む所の区切りは語として
+        # 繋ぐ: -name などの値の所と、-exec の中の括弧(find は読まず、走らせるコマンドの引数になる)。前は
+        # `find d -name ')' -exec gh …`・`find d -exec grep -q ')' {} \; -exec gh …` の ) をサブシェルの閉じと読んで繋ぎを止め、gh を
+        # 見落とした
+        if self.value or (not self.closed and op in ("(", ")")):
+            self.add([op])
+        elif op == ";" and not self.closed:
+            self.add([";"])
+        elif op in ("(", ")"):
+            self.open_ += 1 if op == "(" else -1
+            if self.open_ < 0:
+                if cmds[k].depth > 0:
+                    return self.args, True
+                # 深さが 0 より上でない find の後ろには閉じるサブシェルが無いので、引用した ) の語として繋ぐ
+                self.open_ = 0
+            self.args.append(op)
+        else:
+            stuck = self.open_ > 0 or not self.closed
+            return self.args, not (stuck and any(GH_WORD_RE.search(" ".join(c.args)) for c in cmds[m:]))
+        return None
+
+
 def glued_find(cmds, k):
     r"""k 番目のコマンド(find)の引数と、繋ぎ切れたか。式の \( \) と -exec の後ろの \; はトークン化で区切りと読まれ、後ろが別の
     コマンドに割れるので、括弧と、開いた -exec の後の ; だけで続くコマンドを繋ぎ直す。区切りは 1 つずつ読む(`\; \)`・`\; \(`
@@ -370,47 +414,17 @@ def glued_find(cmds, k):
     -exec が開いたまま、ほかの区切りで止まったら(読み切れない)、後ろに gh の語が在れば繋ぎ切れなかったと返す(呼び元は止める)。
     探す範囲のゲート(search-gate.py の glued_find_args)と同じ読み方。本物の区切りを繋いでも、繋いだ後ろのコマンドは別にも読むので、
     見落としは増えない。"""
-    args, open_, closed, value = [], 0, True, False
-
-    def add(words):
-        nonlocal closed, value
-        for w in words:   # 足した語だけを見る(繋ぐたびに全体を読み直さない)
-            if value:
-                value = False   # -name などの値の語(`-name -exec` の -exec も値)
-            elif w in FIND_EXEC:
-                closed = False
-            elif w == ";" or (w == "+" and args[-1:] == ["{}"]):   # find は `{} +` の + でだけ閉じる(`-exec echo + \;`)
-                closed = True
-            elif closed and FIND_VALUE_RE.fullmatch(w):
-                value = True
-            args.append(w)
-
-    add(cmds[k].args)
+    glue = _FindGlue()
+    glue.add(cmds[k].args)
     for m in range(k + 1, len(cmds)):
         for op, _ in cmds[m].ops:
-            # 字句解析は引用した区切りの字(`')'`・`';'`)を本物の区切りと同じ語にするので、find が語として読む所の区切りは語として
-            # 繋ぐ: -name などの値の所と、-exec の中の括弧(find は読まず、走らせるコマンドの引数になる)。前は
-            # `find d -name ')' -exec gh …`・`find d -exec grep -q ')' {} \; -exec gh …` の ) をサブシェルの閉じと読んで繋ぎを止め、gh を
-            # 見落とした
-            if value or (not closed and op in ("(", ")")):
-                add([op])
-            elif op == ";" and not closed:
-                add([";"])
-            elif op in ("(", ")"):
-                open_ += 1 if op == "(" else -1
-                if open_ < 0:
-                    if cmds[k].depth > 0:
-                        return args, True
-                    # 深さが 0 より上でない find の後ろには閉じるサブシェルが無いので、引用した ) の語として繋ぐ
-                    open_ = 0
-                args.append(op)
-            else:
-                stuck = open_ > 0 or not closed
-                return args, not (stuck and any(GH_WORD_RE.search(" ".join(c.args)) for c in cmds[m:]))
+            done = glue.read_op(op, cmds, k, m)
+            if done is not None:
+                return done
         if not cmds[m].ops:
             break
-        add(cmds[m].args)
-    return args, True
+        glue.add(cmds[m].args)
+    return glue.args, True
 
 
 def dispatch_args(tokens):

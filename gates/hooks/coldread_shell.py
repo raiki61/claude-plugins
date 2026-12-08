@@ -266,6 +266,17 @@ def procsub_split(nxt):
     return bool(nxt) and nxt[0][:2] in ("<(", ">(") and all(c in OP_CHARS for c in nxt[0])
 
 
+def _push_ops(tok, ops, depth):
+    """区切りの語 tok を演算子に割って (演算子, 括弧の深さ) を ops に積み、後ろの深さを返す。shlex は続いた区切りを 1 語にする(`);`)。"""
+    for op in _OP_RE.findall(tok):
+        if op == ")":
+            depth -= 1
+        ops.append((op, depth))
+        if op == "(":
+            depth += 1
+    return depth
+
+
 def split_commands(tokens):
     """演算子で区切った単純コマンド(Simple)の列。リダイレクトは引数列から除き、redirects に残す。
 
@@ -290,12 +301,7 @@ def split_commands(tokens):
             if cur:
                 cmds.append(Simple(cur, redirects, ops, cmd_depth))
                 cur, redirects, ops = [], [], []
-            for op in _OP_RE.findall(tok):
-                if op == ")":
-                    depth -= 1
-                ops.append((op, depth))
-                if op == "(":
-                    depth += 1
+            depth = _push_ops(tok, ops, depth)
             i += 1
             continue
         # 予約語はコマンド位置(蓄積中の単純コマンドが空)でだけ読み飛ばす。ここで捌くのは、

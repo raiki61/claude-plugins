@@ -344,13 +344,8 @@ def _api_dest(sub, explicit, cwd, here_unknown):
     return None  # users/... 等は宛先を特定できない
 
 
-def main():
-    global cr, _DEADLINE
-    allow_patterns = patterns()
-    if not allow_patterns:
-        return   # 一覧が無ければ眠る(入力も読まない)
-    cr = gate_shell.load_coldread()
-    _DEADLINE = time.time() + GH_BUDGET
+def _read_input():
+    """フックの入力の JSON と、Bash のコマンドの字(Bash でなければ空)。読めなければ止める。"""
     try:
         raw = json.load(sys.stdin)
         command = raw.get("tool_input", {}).get("command", "") if raw.get("tool_name") == "Bash" else ""
@@ -361,6 +356,42 @@ def main():
         why = str(exc)[:150]
         gate_shell.refuse(cr, "destgate", "deny 入力を読めない: %s" % why,
                           "外部投稿ゲート(destgate): フックの入力(JSON)を読めないので、宛先を検査できない: %s" % why)
+    return raw, command
+
+
+def _check_calls(analysis, allow_patterns, unsure, snippet):
+    """解析した gh の呼び出しごとに宛先を読み、許可一覧に無い宛先か、読めない宛先が在れば止める。unsure は、-R の無い宛先を
+    走る場所の repo と決められないか(GH_REPO などを書いた・宛先の repo を替えうるコマンドが在る)。snippet は記録に残すコマンドの頭。"""
+    for n, (sub, args, candidates, blocked, cwd) in enumerate(analysis.calls):
+        # zip で組むと、resolvers が短いときに残りの呼び出しを黙って飛ばす。足りなければ解かない(今までどおり)
+        resolve = analysis.resolvers[n] if n < len(analysis.resolvers) else None
+        if not candidates and not blocked and not api_input_post(args, sub):
+            continue  # 投稿の形をしていない
+        if sub and sub[0] == cr.DISPATCH_SUB:
+            continue  # works-dispatch の結果報告・タスクは手元の会社の中で届き、GitHub の宛先を持たない(本文は coldread が読む)
+        dests = dest_of(args, sub, cwd, unsure, resolve)
+        if dests is None:
+            gate_shell.refuse(cr, "destgate", "deny 宛先不明: " + snippet,
+                              "外部投稿ゲート(destgate): 宛先の許可制が有効だが、この投稿の宛先を"
+                              "コマンドから特定できない。-R owner/repo で宛先を明示して再実行すること。")
+        for dest in sorted(dests):
+            if any(fnmatch.fnmatchcase(dest.lower(), pat.lower()) for pat in allow_patterns):
+                continue
+            gate_shell.refuse(cr, "destgate", f"deny {dest}: " + snippet,
+                              f"外部投稿ゲート(destgate): この投稿の宛先 {dest} は許可一覧に無い。\n"
+                              f"許可一覧は {ALLOWLIST}(owner/repo か owner/* を 1 行ずつ)。\n"
+                              "一覧の管理は人の仕事——この deny を受けたモデルは一覧を自分で編集せず、"
+                              "宛先を許してよいか人に確認すること。")
+
+
+def main():
+    global cr, _DEADLINE
+    allow_patterns = patterns()
+    if not allow_patterns:
+        return   # 一覧が無ければ眠る(入力も読まない)
+    cr = gate_shell.load_coldread()
+    _DEADLINE = time.time() + GH_BUDGET
+    raw, command = _read_input()
     if not cr.GH_WORD_RE.search(command):
         return
     # 解析の入口は coldread と同じ cr.analyze 1 本。ここで独自に組むと、片方だけ
@@ -382,26 +413,7 @@ def main():
     # 宛先の repo を替えうるコマンドは、gh の前でも後でも見る(繰り返しの中・`&` で並べた物は後に書いても先に走りうる)。
     # 引用の外の $( ) の中のコマンドも見るので、置換を語に留めない割り方(words を偽)で割る
     retargeted = any(retargets(c.args) for c in cr.split_commands(cr.tokenize(prepared[0], words=False)))
-    for n, (sub, args, candidates, blocked, cwd) in enumerate(analysis.calls):
-        # zip で組むと、resolvers が短いときに残りの呼び出しを黙って飛ばす。足りなければ解かない(今までどおり)
-        resolve = analysis.resolvers[n] if n < len(analysis.resolvers) else None
-        if not candidates and not blocked and not api_input_post(args, sub):
-            continue  # 投稿の形をしていない
-        if sub and sub[0] == cr.DISPATCH_SUB:
-            continue  # works-dispatch の結果報告・タスクは手元の会社の中で届き、GitHub の宛先を持たない(本文は coldread が読む)
-        dests = dest_of(args, sub, cwd, dest_env or retargeted, resolve)
-        if dests is None:
-            gate_shell.refuse(cr, "destgate", "deny 宛先不明: " + snippet,
-                              "外部投稿ゲート(destgate): 宛先の許可制が有効だが、この投稿の宛先を"
-                              "コマンドから特定できない。-R owner/repo で宛先を明示して再実行すること。")
-        for dest in sorted(dests):
-            if any(fnmatch.fnmatchcase(dest.lower(), pat.lower()) for pat in allow_patterns):
-                continue
-            gate_shell.refuse(cr, "destgate", f"deny {dest}: " + snippet,
-                              f"外部投稿ゲート(destgate): この投稿の宛先 {dest} は許可一覧に無い。\n"
-                              f"許可一覧は {ALLOWLIST}(owner/repo か owner/* を 1 行ずつ)。\n"
-                              "一覧の管理は人の仕事——この deny を受けたモデルは一覧を自分で編集せず、"
-                              "宛先を許してよいか人に確認すること。")
+    _check_calls(analysis, allow_patterns, dest_env or retargeted, snippet)
 
 
 if __name__ == "__main__":

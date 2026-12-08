@@ -195,16 +195,7 @@ class ScopeFlow(CdReach):
             escape = max(escape, out)
             if via:
                 passed += places   # cd が落ちると、continue・break で後ろの cd を飛ばして k に来る(_skips_pass)
-            end = None if surely else self._then_end(j)
-            if end is not None:
-                path = self.lay[j][0]
-                entered.add(path[:-1] + ((path[-1][0], path[-1][1] + 1, False),))
-            elif not surely:
-                end, key = self._unit_end(j)
-                if key in entered:
-                    surely, end = True, None   # 区画に入った側の場所だけが来る: 区画のじかの cd は必ず走る
-                elif key is not None:
-                    entered.add(key)
+            surely, end = self._skip_end(j, surely, entered)
             if end is not None:
                 stays = sorted(stays + [(end, p) for p in places], key=lambda e: e[0])
             alone = surely or end is not None   # 落ちた側の場所は stays で then・do を飛ばす
@@ -212,6 +203,21 @@ class ScopeFlow(CdReach):
         # then・do を飛ばした場所は、k が then・do の後ろなら k に来る(k が then・do の中なら、cd が移れたときにだけ走る)
         passed += [p for r, p in stays if r <= k]
         return _shallow(list(dict.fromkeys(places + passed))) if passed else places
+
+    def _skip_end(self, j, surely, entered):
+        """届く j 番目の cd の (必ず走ったか, 落ちた側の場所が飛ばす所の後ろのコマンドの番号か None)。飛ばす所は、条件の cd の
+        then・do(_then_end)か、まとめて走る組(_unit_end)。entered は _walk の、入らなかった側の場所を回した区画の道で、ここで足す。"""
+        end = None if surely else self._then_end(j)
+        if end is not None:
+            path = self.lay[j][0]
+            entered.add(path[:-1] + ((path[-1][0], path[-1][1] + 1, False),))
+        elif not surely:
+            end, key = self._unit_end(j)
+            if key in entered:
+                return True, None   # 区画に入った側の場所だけが来る: 区画のじかの cd は必ず走る
+            if key is not None:
+                entered.add(key)
+        return surely, end
 
     def _flow_of(self, j, k):
         """j 番目の cd から k 番目への届き方 (届くか, 必ず走ったか, continue・break で後ろの cd を飛ばして k に来るか,

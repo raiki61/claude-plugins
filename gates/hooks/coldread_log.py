@@ -69,6 +69,20 @@ def tail_lines(path, n, chunk=256 << 10):
     return (lines[1:] if start else lines)[-n:]
 
 
+def _deny_row(line):
+    """止めた記録の 1 行の (時刻, 判定, 種別, 本文の長さか None, 列の名前 → 値)。行の形でなければ None。"""
+    parts = line.split("\t")
+    if len(parts) < 2:
+        return None
+    try:
+        ts = time.mktime(time.strptime(parts[0], "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return None
+    cols = dict(p.split("=", 1) for p in parts[2:] if "=" in p)
+    size = int(parts[3]) if len(parts) >= 4 and parts[3].isdigit() else None
+    return ts, parts[1], parts[2] if len(parts) > 2 else "-", size, cols
+
+
 def deny_streak(session, target, fp=None, inspected=True):
     """同じ書き手(session)の同じ投稿が直近に続けて止められた (回数, その間の本文の長さの列, 止めた種別の列)。列は古い順。
 
@@ -91,25 +105,18 @@ def deny_streak(session, target, fp=None, inspected=True):
     n, lens, kinds = 0, [], []
     now = time.time()
     for line in reversed(lines):
-        parts = line.split("\t")
-        if len(parts) < 2:
+        row = _deny_row(line)
+        if row is None or now - row[0] > DENY_STREAK_WINDOW:
             break
-        try:
-            ts = time.mktime(time.strptime(parts[0], "%Y-%m-%d %H:%M:%S"))
-        except ValueError:
-            break
-        if now - ts > DENY_STREAK_WINDOW:
-            break
-        cols = dict(p.split("=", 1) for p in parts[2:] if "=" in p)
+        _, verdict, kind, size, cols = row
         if cols.get("sid", "") != session:
             continue
-        if parts[1] != "deny":
+        if verdict != "deny":
             break
         if cols.get("v") != GATE_VERSION:
             break
         if cols.get("to", "-") != target:
             continue
-        kind = parts[2] if len(parts) > 2 else "-"
         if (kind == "finding") != inspected:
             continue
         # 本文の近さは、読んで止めた回どうしでだけ比べる。読めなかった回は指紋の有る物(読み手が動かない)と無い物
@@ -120,8 +127,8 @@ def deny_streak(session, target, fp=None, inspected=True):
             break
         n += 1
         kinds.append(kind)
-        if len(parts) >= 4 and parts[3].isdigit():
-            lens.append(int(parts[3]))  # 逆順に辿っているので後で戻す
+        if size is not None:
+            lens.append(size)  # 逆順に辿っているので後で戻す
     lens.reverse()
     kinds.reverse()
     return n, lens, kinds

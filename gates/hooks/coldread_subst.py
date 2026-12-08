@@ -1,7 +1,7 @@
 """coldread-gate.py の部品: $( )・` `・${ } の置換の範囲と、展開される置換・変数が在るかの見分け。"""
 import re
 
-from coldread_lex import _CASE_WORD_RE, _tick_end
+from coldread_lex import _CASE_WORD_RE, push_open, _tick_end
 
 
 def has_live_variable(text):
@@ -69,6 +69,20 @@ def substitution_spans(norm):
     return spans
 
 
+def _quoted_step(text, i, stack, opens):
+    """substitution_end の二重引用の段で i の字を読み、読んだ最後の字の位置を返す。中の ` は数え方が bash とずれうるので None。"""
+    c = text[i]
+    if c == "\\":
+        i += 1
+    elif c == '"':
+        stack.pop()
+    elif c == "`":
+        return None
+    elif opens:
+        i = push_open(text, i, stack)
+    return i
+
+
 def substitution_end(text, start):
     """start の $( ・ ${ ・ ` を bash が閉じる字の位置。言い切れなければ None。
 
@@ -85,15 +99,9 @@ def substitution_end(text, start):
         c, top = text[i], stack[-1]
         opens = text.startswith("$(", i) or text.startswith("${", i)
         if top == '"':
-            if c == "\\":
-                i += 1
-            elif c == '"':
-                stack.pop()
-            elif c == "`":
+            i = _quoted_step(text, i, stack, opens)
+            if i is None:
                 return None
-            elif opens:
-                stack.append(")" if text[i + 1] == "(" else "}")
-                i += 1
         elif c == "`" or text.startswith("$'", i) or (c == "\\" and top == "}"):
             return None
         elif c == "\\":
@@ -110,14 +118,11 @@ def substitution_end(text, start):
         elif text.startswith("<<", i) and not text.startswith("<<<", i):
             return None
         elif opens:
-            stack.append(")" if text[i + 1] == "(" else "}")
-            i += 1
-        elif c == "(":
-            if top == "}":
-                return None
-            stack.append(")")
-        elif c == "{" and top == "}":
+            i = push_open(text, i, stack)
+        elif c in "({" and top == "}":
             return None
+        elif c == "(":
+            stack.append(")")
         elif c in ")}":
             if c == top:
                 stack.pop()

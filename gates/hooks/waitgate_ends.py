@@ -115,6 +115,21 @@ def logical_line_start(text, index, starts):
     return line_start
 
 
+def _jump(text, index, jumps, ends, early):
+    """heredoc_end が index から読む行の頭: 終わりの語の行(ends)・早く閉じる行(early)・`` ` `` を持つ行のどれかに当たりうる、
+    いちばん前の行(無ければ末尾)。jumps は種類ごとの前の答えで、読む位置が越えた物だけ探し直して書き換える。"""
+    if jumps["ends"] < index:
+        hit = ends.search(text, index)
+        jumps["ends"] = hit.start() if hit else len(text)
+    if jumps["early"] < index:
+        hit = early.search(text, index)
+        jumps["early"] = hit.start() if hit else len(text)
+    if jumps["tick"] < index:
+        tick = text.find("`", index)
+        jumps["tick"] = len(text) if tick < 0 else text.rfind("\n", 0, tick) + 1
+    return max(index, min(jumps.values()))
+
+
 def heredoc_end(text, index, match, found, stop=None):
     """index の行から始まるヒアドキュメントの中身を found に積み、(読み終えた位置, 置き換えが閉じたか)を返す。
 
@@ -139,16 +154,7 @@ def heredoc_end(text, index, match, found, stop=None):
     jumps = {"ends": -1, "early": -1 if early else len(text), "tick": -1 if stop == "`" else len(text)}
     while index < len(text):
         # 当たりうる行まで飛ぶ(行ごとに読むと、閉じない入れ子のヒアドキュメントで深さ × 長さの手間になる)
-        if jumps["ends"] < index:
-            hit = ends.search(text, index)
-            jumps["ends"] = hit.start() if hit else len(text)
-        if jumps["early"] < index:
-            hit = early.search(text, index)
-            jumps["early"] = hit.start() if hit else len(text)
-        if jumps["tick"] < index:
-            tick = text.find("`", index)
-            jumps["tick"] = len(text) if tick < 0 else text.rfind("\n", 0, tick) + 1
-        index = max(index, min(jumps.values()))
+        index = _jump(text, index, jumps, ends, early)
         if index >= len(text):
             break
         end = text.find("\n", index)
