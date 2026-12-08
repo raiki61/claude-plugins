@@ -60,15 +60,20 @@ class Opener(unittest.TestCase):
         self.assertFalse((self.base / "requests").exists())
 
     def test_every_page_is_asked_once_and_answers_are_gathered_then_cleaned(self):
-        seen = []
-        clock = Clock(lambda: (seen.extend(self.requests()), self.answer(["1", "2"])))
+        seen, names = [], []
+        clock = Clock(lambda: (seen.extend(self.requests()), names.extend(os.listdir(self.base / "requests")),
+                               self.answer(["1", "2"])))
         self.beat("1", 0, clock)
         self.beat("2", 5, clock)
+        start = clock.now
         waited, answers = vscode.request_all(["/p/1.html", "/p/2.html"], self.home, clock, clock.sleep)
         self.assertEqual(waited, 2)
         # 頼みは全件を先に書く（返事を待ってから次を書かない）。プレビューのタブで置き換わらないよう preview は偽
         self.assertEqual(sorted(r["path"] for r in seen), ["/p/1.html", "/p/2.html"])
-        self.assertTrue(all(r["view_type"] == vscode.VIEW_TYPE and r["preview"] is False and r["id"] for r in seen))
+        # 拡張が要る形: <id>.json の名前・文字列の id と path・数の at（欠けると拡張は黙って捨てる）。書きかけの .tmp は残さない
+        self.assertTrue(all(r["view_type"] == vscode.VIEW_TYPE and r["preview"] is False and isinstance(r["id"], str)
+                            and r["at"] == start for r in seen))
+        self.assertEqual(sorted(names), sorted(f"{r['id']}.json" for r in seen))
         self.assertEqual({p: len(a) for p, a in answers.items()}, {"/p/1.html": 2, "/p/2.html": 2})
         self.assertEqual(self.requests(), [])
         self.assertEqual(list((self.base / "acks").glob("*.json")), [])
@@ -80,6 +85,26 @@ class Opener(unittest.TestCase):
         waited, answers = vscode.request_all(["/p/1.html"], self.home, clock, clock.sleep)
         self.assertEqual((waited, answers), (1, {"/p/1.html": []}))
         self.assertLess(clock.now - start, vscode.ACK_WAIT_SEC + 1)
+
+
+    def test_waiting_goes_on_while_answers_keep_coming(self):
+        # 返事が 1 件来るたびに待ちは延び、来なくなってから ACK_WAIT_SEC で返す（窓 2 個のうち 1 個だけが答える）
+        clock = Clock()
+        steps = iter([(vscode.ACK_WAIT_SEC - 1, None), (0.1, "1")])
+
+        def extension():
+            step = next(steps, None)
+            if step:
+                clock.now += step[0]
+                if step[1]:
+                    self.answer([step[1]])
+        clock.on_sleep = extension
+        self.beat("1", 0, clock)
+        self.beat("2", 0, clock)
+        start = clock.now
+        waited, answers = vscode.request_all(["/p/1.html"], self.home, clock, clock.sleep)
+        self.assertEqual((waited, len(answers["/p/1.html"])), (2, 1))
+        self.assertGreater(clock.now - start, vscode.ACK_WAIT_SEC + vscode.ACK_WAIT_SEC - 1)
 
 
 class OpenPages(unittest.TestCase):

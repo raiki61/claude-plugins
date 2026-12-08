@@ -20,7 +20,6 @@ attention の描く側は 1 回に 1 件を頼むが、ここは全件の頼み�
 ページは開かない。開けなくても dispatch は失敗にしない（path を添えた、人に見せる 1 行を返すだけ）。
 """
 
-import glob
 import json
 import os
 import pathlib
@@ -48,13 +47,13 @@ def opener_dir(home=None):
 def windows(base, now):
     """動いている印の新しい窓（拡張のプロセス）の pid の並び。置き場が無ければ空。"""
     alive = []
-    for beat in glob.glob(str(base / "alive" / "*.json")):
+    for beat in (base / "alive").glob("*.json"):
         try:
             fresh = now - os.path.getmtime(beat) <= BEAT_STALE_SEC
         except OSError:
             continue  # 拡張が閉じるときに消した
         if fresh:
-            alive.append(pathlib.Path(beat).stem)
+            alive.append(beat.stem)
     return sorted(alive)
 
 
@@ -69,9 +68,9 @@ def _write(path, data):
 def _answers(base, rid):
     """頼み rid への返事の dict の並び。読めない返事は失敗の返事として数える。"""
     out = []
-    for p in sorted(glob.glob(str(base / "acks" / f"{rid}.*.json"))):
+    for p in sorted((base / "acks").glob(f"{rid}.*.json")):
         try:
-            got = json.loads(pathlib.Path(p).read_text(encoding="utf-8"))
+            got = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             got = None
         out.append(got if isinstance(got, dict) else {"ok": False, "error": "返事を読めない"})
@@ -94,7 +93,7 @@ def request_all(paths, home=None, clock=time.time, sleep=time.sleep):
         rids[p] = rid
     want, seen, last = len(alive) * len(rids), 0, clock()
     while True:
-        got = sum(len(glob.glob(str(base / "acks" / f"{rid}.*.json"))) for rid in rids.values())
+        got = sum(len(list((base / "acks").glob(f"{rid}.*.json"))) for rid in rids.values())
         if got != seen:
             seen, last = got, clock()
         if got >= want or clock() - last >= ACK_WAIT_SEC:
@@ -102,7 +101,7 @@ def request_all(paths, home=None, clock=time.time, sleep=time.sleep):
         sleep(POLL_SEC)
     answers = {p: _answers(base, rid) for p, rid in rids.items()}
     for rid in rids.values():
-        for f in [base / "requests" / f"{rid}.json", *glob.glob(str(base / "acks" / f"{rid}.*.json"))]:
+        for f in [base / "requests" / f"{rid}.json", *(base / "acks").glob(f"{rid}.*.json")]:
             try:
                 os.unlink(f)
             except OSError:
