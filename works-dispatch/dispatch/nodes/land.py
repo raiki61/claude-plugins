@@ -155,6 +155,7 @@ def gate_branch(gate, name, branch):
     part = name if name and re.fullmatch(r"[A-Za-z0-9._-]+", name) else branch.replace("/", "-")
     return gate.replace("*", part)
 
+
 def publish(source, sha, ref, g):
     """候補の commit を origin のゲートのブランチへ出す（前に出した物は上書きする。ゲートのブランチは取り込みのコマンドの持ち物）。"""
     g.push(source, sha, ref, force=True)

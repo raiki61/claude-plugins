@@ -96,7 +96,7 @@ def taken(source, since, main, head, g):
     for path, hs in hunks(g.diff_zero(source, main, head), side="old").items():
         if path not in added:
             continue
-        for old_start, old_count, _, _, _ in hunks:
+        for old_start, old_count, _, _, _ in hs:
             for n in range(old_start, old_start + old_count):
                 if n in added[path]:
                     sha, subject = g.blame_line(source, main, path, n)

@@ -20,7 +20,7 @@ works だけは `works/CHANGELOG.md` を残す（works は誰の受け持ちで�
 1. works の外の 6 本の `CHANGELOG.md` を消す。変更の記録の正本は commit の本文。利用者に効く違い（足した口・変えた動き・直した不具合）は commit の本文に書く。
 2. `docs/releasing.md` の「作業ブランチで」の決まり（CHANGELOG の `## [Unreleased]` に書き足す）を、commit の本文に書く決まりに替える。
 3. `works/CHANGELOG.md` は残す（0078 の決定 7 と同じ線。works の決まりは `works/CLAUDE.md` に在り、どの部署も触らない）。
-4. works-dispatch の `--land` が `## [Unreleased]` の頭のぶつかりを解く仕組み（`dispatch/nodes/land.py` の `resolve_changelog`）は消さない。works-dispatch はほかの会社（my_notes など）でも使う一般のツールで、CHANGELOG を持つ会社のために残す。説明の文から、このリポジトリに固有の前提だけを外した。
+4. works-dispatch の `--land` が `## [Unreleased]` の頭のぶつかりを解く仕組み（`dispatch/nodes/landrebase.py` の `resolve_changelog`）は消さない。works-dispatch はほかの会社（my_notes など）でも使う一般のツールで、CHANGELOG を持つ会社のために残す。説明の文から、このリポジトリに固有の前提だけを外した。
 5. 初見読みのゲート（gates の `hooks/coldread_verdict.py`）が CHANGELOG を初見読みの対象から外す決まりも残す。一般のリポジトリの CHANGELOG を対象にする物で、このリポジトリに CHANGELOG が無くなっても害は無い。
 6. 語の検査（`scripts/terms.py`）の対象から CHANGELOG を外していた除外は消す（消すファイルを指す決まりを残さない）。
 7. `tests/run.sh` の、文書が名指す名の照合（doc-symbols）の外の名の表（`EXTERNAL_NAMES`）から、消した CHANGELOG だけが名指していた名（環境変数と git・GitHub の値の名 6 つ。「GIT_DIR」「GIT_WORK_TREE」「EOF」「DISPATCH_TEST_WORKERS」「LEFT」「NOT_FOUND」）を外す。どこからも名指されない名を表に残すと、照合が赤にするため。ここでも名を `` ` `` で囲まないのは、囲むと照合がこの ADR を名指しと数えるため。「LICENSE」も、main で既にどこからも名指されていなかったので一緒に外した。
