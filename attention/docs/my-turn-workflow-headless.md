@@ -26,7 +26,7 @@
     - my_notes は、アカウントを決める `CLAUDE_CONFIG_DIR` も外し、works-dispatch が選んだアカウントの鍵を `CLAUDE_CODE_OAUTH_TOKEN` で子にだけ渡し直す。
     - ここは /my-turn の会話のアカウントで回すので、`CLAUDE_CONFIG_DIR` と認証の経路を残す。
     - 認証の経路は `CLAUDE_CODE_OAUTH_TOKEN`・`ANTHROPIC_API_KEY`・`ANTHROPIC_BASE_URL` など。
-    - 親に無ければ、attention の `scripts/lib/claude_auth.py` が、利用者の窓口のコマンドか Keychain から足す。
+    - 親に無ければ、attention の `scripts/lib/vendor/claude_auth.py` が、利用者の窓口のコマンドか Keychain から足す。
     - 子は対話の claude の認証を継がず、認証が無いと終了の値 0 のまま 1 行で落ちる。
   - **これで届かなくなる物**:
     - 全部の段を 1 つのモデルにする `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL`。
@@ -121,7 +121,7 @@
   - その決まり: 試しは前の版と直した版の 1 対まで。それより多く走らせたいときは、何を確かめるか・何回・見込みの額を添えて、走らせる前に司令塔に問う。
 
 1. **認証と Workflow の呼び出し**: 次の会話で、アカウントの認証が通り、Workflow のツールが在り、`scriptPath` で Workflow を呼べるか。
-   - 対象の会話: 設定のファイルを読まず、名前が CLAUDE か ANTHROPIC で始まる環境変数を、`CLAUDE_CONFIG_DIR` と認証の経路（attention の `scripts/lib/claude_auth.py` が足す物）のほかに持たない会話。
+   - 対象の会話: 設定のファイルを読まず、名前が CLAUDE か ANTHROPIC で始まる環境変数を、`CLAUDE_CONFIG_DIR` と認証の経路（attention の `scripts/lib/vendor/claude_auth.py` が足す物）のほかに持たない会話。
    - 見る所: ヘッドレスの会話の記録に Workflow の呼び出しが在り、エラーで返っていないか。
    - 駄目なら:
      - 認証は、my_notes と同じく鍵を `CLAUDE_CODE_OAUTH_TOKEN` で子にだけ渡す形を考える（鍵の取り出し方は、my_notes の `tools/secret_store.py` を見てそのとき決める）。

@@ -78,7 +78,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   extcmd（外のコマンドを上限の秒つきで 1 回走らせる。起動できない・時間切れを例外にせず値で返す）
   localgit（git を extcmd で呼び、ブランチ・commit・変わったファイルを問い合わせる。下回りの中で extcmd だけを読む）  gitdiff（diff の本文の読み）  filelang（拡張子ごとの表）  eawidth（東アジア幅の桁）
   atomic（書きかけを残さない書き方）  outfile（報告をファイルへ）  fnv（FNV-1a 32 ビットのハッシュ。Workflow の台本 my-turn-dig.js・dig-world.js 内の `fnv` 関数と同じ値を出し、写した引用の照合に使う）
-  claude_auth（子の claude に認証を足す。正本はリポジトリの `libs/claude-auth/claude_auth.py` で、これは他のプラグインにもある写し。`scripts/shared-copies.py` が同一に保つ）
+  vendor/claude_auth（子の claude に認証を足す。正本はリポジトリの `libs/claude-auth/claude_auth.py` で、これは他のプラグインにもある写し。`scripts/shared-copies.py` が同一に保つ。`from vendor import claude_auth` で読む）
 
 Workflow（workflows/*.js）: スキルが Workflow のツールで回す。ほかのファイルを import できないので、台本は 1 本のファイルで、
   生成器 gen-prompts.mjs が部品（workflow-parts/<名>/*.js）・観点の文（prompts/*.md）・小さな関数（prompts/helpers.js）から組んで書く。
@@ -92,6 +92,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
   フォーカスを取らずに開く（描いたページと、attention-open が頼むホームの下のファイルと行）。/catchup setup が vscode_opener で vsix に詰めて入れる（marketplace には出さない）
 ```
 
+ほかの場所の正本の写しは、Python の部品を `scripts/lib/vendor/` に、`scripts/run-python.sh` が読む Python の選び方の本体（正本 `libs/pick-python/pick-python.sh`）を `scripts/vendor/pick-python.sh` に置き、手で直さない（リポジトリの標準 [プラグインをまたぐライブラリ](../../docs/standards/shared-libraries.md)の決まり 5・6）。
 `attention/tach.toml` の `source_roots` は `scripts/lib` だけで、入口（`scripts/*.py`）は誰からも import されない一番上の層として Tach の外に置いている（訳は tach.toml の頭）。
 
 ### 今ある例外（直していない）

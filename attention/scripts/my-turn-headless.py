@@ -19,7 +19,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
-import claude_auth  # noqa: E402 — 子の claude に認証を足す（リポジトリの libs/claude-auth/ の写し）
+from vendor import claude_auth  # noqa: E402 — 子の claude に認証を足す（リポジトリの libs/claude-auth/ の写し）
 import my_turn_record  # noqa: E402 — 記録の版と書き方（my-turn-prep.py の --save-record と共用）
 
 for _stream in (sys.stdout, sys.stderr):
