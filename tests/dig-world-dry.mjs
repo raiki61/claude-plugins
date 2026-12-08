@@ -590,6 +590,7 @@ print(json.dumps({"CALLERS": m.CALLERS, "SUM_KEYS": m.SUM_KEYS}))`, ''))
     const js = { banned: [...bannedTokens(lines)].sort(), hits: texts.map(t => textProblems(t, bannedTokens(lines))) }
     const pyOut = JSON.parse(py(`import json, sys
 sys.path.insert(0, ${JSON.stringify(path.join(WORLD, 'copied'))})
+sys.path.insert(0, ${JSON.stringify(WORLD)})
 import excerpts
 d = json.load(sys.stdin)
 b = excerpts.banned_tokens(d["lines"])
@@ -656,10 +657,10 @@ print(json.dumps(m.excerpt_check()))`, path.join(ROOT, 'attention/scripts/steps-
     // 定数は工場の steps.py と同じ値（工場の steps.py はこのリポジトリに無いので、MAX_BODY と User-Agent は字面で見る）
     const src = read(scr)
     check(/^MAX_BODY = 2 \* 1024 \* 1024\b/m.test(src) && src.includes('"User-Agent": "works-world/1"'), '定数が工場の steps.py の値と違う')
-    // 抜き書きの上限・下限は、DW の LIMITS と台本の定義を互いに比べる（上限は台本 world-excerpts.py、下限は照合の写し copied/excerpts.py）
+    // 抜き書きの上限・下限は、DW の LIMITS と台本の定義を互いに比べる（上限は台本 world-excerpts.py、下限は照合の excerpts.py）
     const { LIMITS } = evalDefs(defText(SRC, 'LIMITS'), ['LIMITS'])
     const pyMax = Number((src.match(/^MAX_EXCERPTS = (\d+)\b/m) ?? [])[1])
-    const pyMin = Number((read(path.join(WORLD, 'copied/excerpts.py')).match(/^MIN_EXCERPT = (\d+)\b/m) ?? [])[1])
+    const pyMin = Number((read(path.join(WORLD, 'excerpts.py')).match(/^MIN_EXCERPT = (\d+)\b/m) ?? [])[1])
     check(pyMax > 0 && LIMITS.maxExcerpts === pyMax && pyMin > 0 && LIMITS.minExcerpt === pyMin,
       `DW の抜き書きの上限・下限が台本と違う: DW ${LIMITS.maxExcerpts}・${LIMITS.minExcerpt} / 台本 ${pyMax}・${pyMin}`)
     fs.rmSync(tmp, { recursive: true, force: true })

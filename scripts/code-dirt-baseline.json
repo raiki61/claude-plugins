@@ -2,20 +2,11 @@
  "items": {
   "clones": {
    "attention/scripts/lib/vscode_view.py と works-dispatch/dispatch/vscode.py": 10,
-   "attention/workflows/dig-lines.js と attention/workflows/dig-world.js": 18,
    "gates/hooks/run-python.sh と works-dispatch/hooks/run-python.sh": 14,
    "scripts/shared-copies.py と scripts/terms.py": 9
   },
-  "complex": {
-   "attention/scripts/score-world.py::tool_calls": 12,
-   "attention/scripts/steps-headless.py::main": 20,
-   "attention/scripts/steps-prep.py::collect_deps": 13,
-   "attention/scripts/steps-prep.py::shape_problems": 18,
-   "attention/scripts/steps-prep.py::toml_strings": 11,
-   "attention/steps/world/copied/excerpts.py::verify": 13
-  },
+  "complex": {},
   "long_files": {
-   "attention/scripts/steps-prep.py": 636,
    "attention/workflows/dig-world.js": 836,
    "attention/workflows/my-turn-dig.js": 1876,
    "multi-account/multi_account.py": 693,
@@ -23,8 +14,6 @@
    "works-dispatch/dispatch/vendor/multi_account.py": 693
   },
   "long_funcs": {
-   "attention/scripts/steps-headless.py::main": 113,
-   "attention/scripts/steps-prep.py::collect_deps": 54,
    "works-dispatch/dispatch/dispatch.py::_parser": 205
   }
  },

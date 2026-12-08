@@ -23,7 +23,8 @@ if (!CALLERS.includes(A.caller)) {
   return { stopped: 'caller', message: 'Not started by /attention:check-world, so no agent was started. Type /attention:check-world to run it.' }
 }
 
-// ---- small pure helpers (fnv, clean and meansWords are the same text as in dig-world.js; the dry test checks) ----
+// ==== shared helpers: generated from attention/prompts/helpers.js, do not edit by hand ====
+// jscpd:ignore-start
 const CTRL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F؜‎‏‪-‮⁦-⁩]/g
 const clean = v => typeof v === 'string' ? v.replace(CTRL, '')
   : Array.isArray(v) ? v.map(clean)
@@ -39,6 +40,7 @@ const meansWords = means => [...new Set(means.flatMap(m => [
   ...(String(m ?? '').match(/[\p{Script=Han}\p{Script=Katakana}ー]{4,}/gu) ?? []),
 ]))]
 const str = v => (typeof v === 'string' ? v.trim() : '')
+// jscpd:ignore-end
 // the sum steps-prep.py puts in args (the same canon as dig-world.js)
 const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]`
   : (v && typeof v === 'object') ? `{${Object.keys(v).sort().map(k => `${canon(k)}:${canon(v[k])}`).join(',')}}`

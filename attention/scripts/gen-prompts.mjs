@@ -1,6 +1,7 @@
 // Generator: attention/prompts/<NAME>.md -> the prompts block of attention/workflows/my-turn-dig.js, and
 // attention/prompts/world/<NAME>.md -> the prompts block of attention/workflows/dig-world.js, and
-// attention/prompts/lines/<NAME>.md -> the prompts block of attention/workflows/dig-lines.js (TARGETS below).
+// attention/prompts/lines/<NAME>.md -> the prompts block of attention/workflows/dig-lines.js (TARGETS below), and
+// attention/prompts/helpers.js -> the shared helpers block of dig-world.js and dig-lines.js (the names in TARGETS).
 // A Workflow script cannot read files at run time (https://code.claude.com/docs/en/workflows "No direct filesystem
 // or shell access from the workflow itself"), so the prompt files are compiled into the script here, at build time.
 //
@@ -38,6 +39,12 @@ export const LINES_DIR = path.resolve(HERE, '../prompts/lines')
 export const LINES_SCRIPT = path.resolve(HERE, '../workflows/dig-lines.js')
 export const LINES_START = '// ==== lines prompts ===='
 export const LINES_END = '// ==== end of lines prompts ===='
+export const HELPERS_FILE = path.resolve(HERE, '../prompts/helpers.js')
+// the shared helpers block: the same text is in the other scripts on purpose and its one source is helpers.js, so the
+// block's second line and its end line are jscpd's own marks (jscpd matches only a comment that is the bare mark) that
+// make the duplicate check (scripts/code-dirt.py) skip it
+export const SHARED_START = '// ==== shared helpers: generated from attention/prompts/helpers.js, do not edit by hand ===='
+export const SHARED_END = '// jscpd:ignore-end'
 
 const FILTERS = { join: 1, or: 1, bullets: 0 }   // filter name -> number of arguments
 const TYPES = ['text', 'list', 'flag']
@@ -188,11 +195,46 @@ const LINES_HEADER = [
   ...HELPERS,
 ]
 
-// a block and the script it goes in. lenses: whether the block carries the copied perspectives (LENSES)
+// a block and the script it goes in. lenses: whether the block carries the copied perspectives (LENSES).
+// helpers: the definitions of attention/prompts/helpers.js the script takes, in its shared helpers block (none: no block)
 export const TARGETS = {
-  'my-turn-dig': { dir: PROMPTS_DIR, script: SCRIPT, start: START, end: END, header: HEADER, rel: 'attention/prompts', lenses: true },
-  'dig-world': { dir: WORLD_DIR, script: WORLD_SCRIPT, start: WORLD_START, end: WORLD_END, header: WORLD_HEADER, rel: 'attention/prompts/world', lenses: false },
-  'dig-lines': { dir: LINES_DIR, script: LINES_SCRIPT, start: LINES_START, end: LINES_END, header: LINES_HEADER, rel: 'attention/prompts/lines', lenses: false },
+  'my-turn-dig': { dir: PROMPTS_DIR, script: SCRIPT, start: START, end: END, header: HEADER, rel: 'attention/prompts', lenses: true, helpers: [] },
+  'dig-world': { dir: WORLD_DIR, script: WORLD_SCRIPT, start: WORLD_START, end: WORLD_END, header: WORLD_HEADER, rel: 'attention/prompts/world', lenses: false,
+    helpers: ['CTRL', 'clean', 'fnv', 'shq', 'asciiJson', 'B64', 'b64', 'meansWords', 'str'] },
+  'dig-lines': { dir: LINES_DIR, script: LINES_SCRIPT, start: LINES_START, end: LINES_END, header: LINES_HEADER, rel: 'attention/prompts/lines', lenses: false,
+    helpers: ['CTRL', 'clean', 'fnv', 'meansWords', 'str'] },
+}
+const SHARED = { start: SHARED_START, end: SHARED_END }
+
+// ---- shared helpers: attention/prompts/helpers.js, by name. A definition starts with "const <NAME> =" at the start of a
+// line and goes on over the lines that start with a space, } or ] (comments are not copied) ----
+export function helperDefs(file = HELPERS_FILE) {
+  const defs = new Map()
+  let cur = null
+  for (const l of lf(fs.readFileSync(file, 'utf8')).split('\n')) {
+    const m = l.match(/^const (\w+) =/)
+    if (m) { cur = [l]; defs.set(m[1], cur); continue }
+    if (cur && l.trim() && /^(\s|\}|\])/.test(l)) cur.push(l)
+    else cur = null
+  }
+  return defs
+}
+
+// the shared helpers block of a target, from its start line to its end line, or the problems that stop it
+export function sharedBlock(target, file = HELPERS_FILE) {
+  const defs = helperDefs(file), problems = []
+  for (const n of target.helpers) if (!defs.has(n)) problems.push(`${path.basename(file)}: no definition of ${n} (${path.basename(target.script)} takes it)`)
+  const block = [SHARED_START, '// jscpd:ignore-start', ...target.helpers.flatMap(n => defs.get(n) ?? []), SHARED_END].join('\n')
+  return { block, problems }
+}
+
+// the script with every generated block of the target rebuilt; null names the markers that are missing
+function rebuild(script, t, block) {
+  let next = splice(script, block, t)
+  if (next === null) return { next: null, missing: [t.start, t.end] }
+  if (!t.helpers.length) return { next }
+  next = splice(next, sharedBlock(t).block, SHARED)
+  return next === null ? { next: null, missing: [SHARED_START, SHARED_END] } : { next }
 }
 
 // ---- lenses: perspectives copied verbatim from works-factory (attention/perspectives/COPIED_FROM is the ledger) ----
@@ -318,10 +360,11 @@ export function splice(script, block, target = TARGETS['my-turn-dig']) {
 export function check(name = 'my-turn-dig') {
   const t = TARGETS[name]
   const { block, problems } = generate(t.dir, PERSPECTIVES_DIR, t)
+  if (t.helpers.length) problems.push(...sharedBlock(t).problems)
   const script = fs.readFileSync(t.script, 'utf8')
-  const want = problems.length ? null : splice(script, block, t)
-  if (!problems.length && want === null) problems.push(`${path.basename(t.script)}: the markers "${t.start}" and "${t.end}" are missing`)
-  if (want !== null && want !== lf(script)) problems.push(`${path.basename(t.script)}: the prompts block is not what ${t.rel}/*.md make. Run: node attention/scripts/gen-prompts.mjs`)
+  const built = problems.length ? null : rebuild(script, t, block)
+  if (built && built.next === null) problems.push(`${path.basename(t.script)}: the markers "${built.missing[0]}" and "${built.missing[1]}" are missing`)
+  if (built?.next && built.next !== lf(script)) problems.push(`${path.basename(t.script)}: a generated block is not what ${t.rel}/*.md${t.helpers.length ? ' and attention/prompts/helpers.js' : ''} make. Run: node attention/scripts/gen-prompts.mjs`)
   return [...problems, ...translationProblems(t.dir)]
 }
 
@@ -338,16 +381,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } else {
     // every target is checked before any script is written: a broken md stops them all
     const built = Object.values(TARGETS).map(t => ({ t, ...generate(t.dir, PERSPECTIVES_DIR, t) }))
-    const problems = built.flatMap(b => b.problems)
+    const problems = built.flatMap(b => [...b.problems, ...(b.t.helpers.length ? sharedBlock(b.t).problems : [])])
     if (problems.length) { console.error(problems.join('\n')); process.exit(1) }
     // splice every target before writing any, so a script without markers does not leave the other one written alone
     const spliced = built.map(({ t, block }) => {
       const script = fs.readFileSync(t.script, 'utf8')
-      return { t, script, next: splice(script, block, t) }
+      return { t, script, ...rebuild(script, t, block) }
     })
     const unmarked = spliced.filter(x => x.next === null)
     if (unmarked.length) {
-      for (const { t } of unmarked) console.error(`${t.script}: the markers "${t.start}" and "${t.end}" are missing`)
+      for (const { t, missing } of unmarked) console.error(`${t.script}: the markers "${missing[0]}" and "${missing[1]}" are missing`)
       process.exit(1)
     }
     for (const { t, script, next } of spliced) {

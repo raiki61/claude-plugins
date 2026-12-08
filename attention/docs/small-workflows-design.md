@@ -469,7 +469,7 @@ args の値（`steps-prep.py --next world` が組む）。`lines`・`purpose`・
 DW の script は web を開けない（公開の文書の「No direct filesystem or shell access from the workflow itself」）。取り直す形は 3 つ考えた。
 
 - 案 a（採る）: haiku のエージェントが台本を 1 回打つ。
-  - 台本は工場の `lib/webget.py` と `workflows/world/src/excerpts.py` を字のまま写した Python（標準のライブラリだけ）と、その 2 つを呼ぶ入口の小さな台本（新しく書く）。
+  - 台本は工場の `lib/webget.py` と `workflows/world/src/excerpts.py` を字のまま写した Python（標準のライブラリだけ）と、その 2 つを呼ぶ入口の小さな台本（新しく書く）。（2026-12-08、タスク f641c7 で `excerpts.py` は `copied/` から出し、`verify` を段に分けて書き替えた。台帳 `attention/steps/world/COPIED_FROM` の「書き替えた」の行）
   - 上限の定数（`MAX_BODY`・`MAX_EXCERPTS`）は工場では `workflows/world/src/steps.py:51-53` に在り、写す 2 つには無い。入口の台本に同じ値を置き、台帳に `steps.py` の sha256 と「定数だけ写した」を書く。
   - エージェントは、渡されたコマンドを字のまま打ち、出力の JSON をそのまま返すだけ。
   - 行ごとに FNV の照合の値を付け、写し違えた行は照合せずに数える。

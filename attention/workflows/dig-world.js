@@ -18,15 +18,15 @@ export const meta = {
 
 let A = args ?? {}
 if (typeof A === 'string') { try { A = JSON.parse(A) ?? {} } catch { A = {} } }
-// Section 7: only the skills listed here put their name in args.caller. meta has no field that keeps the model from
-// starting a workflow on its own, so a start without it stops here, before any agent. This is a guard against a model
-// starting it by mistake, not a lock: a start that copies the value on purpose passes.
+// Section 7: only the skills listed here put their name in args.caller (meta cannot keep a model from starting it), so a
+// start without it stops here, before any agent: a guard against a start by mistake, not a lock against one on purpose.
 const CALLERS = ['attention:check-world']
 if (!CALLERS.includes(A.caller)) {
   return { stopped: 'caller', message: 'Not started by /attention:check-world, so no agent was started. Type /attention:check-world to run it.' }
 }
 
-// ---- small pure helpers (fnv, shq, asciiJson, clean and meansWords are the same text as in my-turn-dig.js; the dry test checks) ----
+// ==== shared helpers: generated from attention/prompts/helpers.js, do not edit by hand ====
+// jscpd:ignore-start
 const CTRL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F؜‎‏‪-‮⁦-⁩]/g
 const clean = v => typeof v === 'string' ? v.replace(CTRL, '')
   : Array.isArray(v) ? v.map(clean)
@@ -38,7 +38,6 @@ const fnv = s => {
 }
 const shq = s => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(String(s)) ? String(s) : `'${String(s).replace(/'/g, `'\\''`)}'`)
 const asciiJson = v => JSON.stringify(v).replace(/[\u007f-\uffff]/g, ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)
-// base64 of the UTF-8 bytes of a string, by hand (no btoa or TextEncoder is promised in the Workflow runtime)
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 const b64 = s => {
   const bytes = []
@@ -61,8 +60,9 @@ const meansWords = means => [...new Set(means.flatMap(m => [
     .filter(w => w.length >= 3 && (/[-_\d/.]/.test(w) || /[a-z][A-Z]/.test(w))),
   ...(String(m ?? '').match(/[\p{Script=Han}\p{Script=Katakana}ー]{4,}/gu) ?? []),
 ]))]
-const blank = v => v === undefined || v === null || (typeof v === 'string' && !v.trim())
 const str = v => (typeof v === 'string' ? v.trim() : '')
+// jscpd:ignore-end
+const blank = v => v === undefined || v === null || (typeof v === 'string' && !v.trim())
 // the sum steps-prep.py puts in args: FNV over the sorted-key JSON with every character above U+007F as \uXXXX
 // (Python's json.dumps(sort_keys=True, ensure_ascii=True, separators=(',', ':')))
 const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]`

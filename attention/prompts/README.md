@@ -89,6 +89,15 @@ md にするのは観点だけ。持ち主が資産として直す文で、訳�
 
 並べ方の文（PR の会話と差分のファイルの置き場と、読むだけの決まり。script の `FILES`）は script の中に在る。
 
+## 小さな関数の共用（helpers.js）
+
+`attention/prompts/helpers.js` は、dig-world.js と dig-lines.js が同じ字で持つ小さな関数（文字の掃除の `clean`・写し違いの印の `fnv`・base64 の `b64`・手段の語の `meansWords` など）の正本。script はファイルを読み込めない（https://code.claude.com/docs/en/workflows の「No module loading」）ので、生成器が各 script の区画（`// ==== shared helpers: ... ====` から `// jscpd:ignore-end` まで）に、その script が使う名前の定義だけを書き戻す。どの script がどの名前を取るかは生成器の TARGETS の `helpers`。
+
+- 直すときは helpers.js を直して `node attention/scripts/gen-prompts.mjs` を打つ。区画は手で直さない（空回しの試験の texts が、区画が helpers.js から作った物と同じかを見る）。
+- 区画の 2 行目と終わりの行は、重なりの検査 jscpd の印（`// jscpd:ignore-start`・`// jscpd:ignore-end`）。同じ字が 2 本の script に在るのは生成のためで、正本は helpers.js の 1 つなので、汚れの照合（`scripts/code-dirt.py`）の重なりに数えない。
+- 定義の上のコメントは写さない。何をする関数かは helpers.js の頭に書く。
+- my-turn-dig.js は、同じ字の写し（CTRL・`clean`・`fnv`・`shq`・`asciiJson`・B64・`b64`・`meansWords`）をまだ手で持つ（空回しの試験 tests/dig-world-dry.mjs の texts が、dig-world.js と同じ字かを見る）。my-turn-dig.js の区画への切り替えは、その空回しの試験 tests/my-turn-dig-dry.mjs を分けている点検のタスクの後に回す。
+
 ## 写した観点（LENSES）
 
 段の指示文に載せる観点の一部は、別の会社のリポジトリ works-factory の観点（`perspectives/<名>/SKILL.md`）を 1 字も変えずに写した物で、19 本ある。works-factory は 2026-12-06 にアーカイブした（GitHub の raiki61/works-factory。読み取り専用）ので、元の観点はもう変わらない。下の取り込み直す手順は、アーカイブを clone して元と写しの差を見るときに使う。

@@ -13,7 +13,7 @@
 #   （Tach 0.35.3 の src/filesystem.rs の file_to_module_path は、ファイルを含む最初のルートで名前を決め、
 #   src/resolvers/source_root.rs はルートを HashSet に集めるので並びが決まらない）。
 # - 入口は誰からも import されない一番上の層（名前にハイフンが在るか、`python3 <入口>` で打つ物）なので、外しても守る向きは減らない。
-# my_notes で作り直し中の check-world（steps/world/ と、そこを sys.path に足す scripts/steps-prep.py）はルートの外で、見ない。
+# check-world の steps/world/（工場の写しの copied/ と、照合の excerpts.py・入口 world-excerpts.py）はルートの外で、見ない。
 # lib/ の写し（印の行 `shared-copy: <正本の path>` の在る claude_auth.py など）の中身は
 # scripts/shared-copies.py の組のままで、ここでは置き場と向きだけを書く。
 
@@ -283,3 +283,22 @@ depends_on = ["ghpage", "ghtext", "people", "turn", "whose_turn_posts", "whose_t
 [[modules]]
 path = "whose_turn_report"
 depends_on = ["ghtext", "people", "whose_turn_facts", "whose_turn_posts", "whose_turn_signals"]
+
+# /check-world の下ごしらえ（scripts/steps-prep.py）とヘッドレスの形（scripts/steps-headless.py）の部品（2026-12-08、タスク f641c7
+# で steps-prep.py から下ろした）。下から、git の呼び口・置き場・書き方・sum（io）→ 依存の一覧（deps）・PR の中の名前（names）・
+# 返りの照合と保存（shape）。依頼の行の識別子の取り出し（steps/world/excerpts.py の banned_tokens）は入口が呼んで names に渡す。
+[[modules]]
+path = "steps_io"
+depends_on = ["atomic", "extcmd", "fnv"]
+
+[[modules]]
+path = "steps_deps"
+depends_on = ["steps_io"]
+
+[[modules]]
+path = "steps_names"
+depends_on = ["steps_io"]
+
+[[modules]]
+path = "steps_shape"
+depends_on = ["steps_io"]
