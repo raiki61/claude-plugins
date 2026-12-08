@@ -225,29 +225,43 @@ def gist_positionals(args, value_flags):
         elif tok == "--" and not ddash:
             ddash = True
         elif not ddash and tok.startswith("--"):
-            name = tok.split("=", 1)[0]
-            if name in value_flags:
-                if tok != name:
-                    flags[value_flags[name]] = tok[len(name) + 1:]
-                elif i + 1 < len(args):
-                    i += 1
-                    flags[value_flags[name]] = args[i]
+            i = _long_value_flag(args, i, tok, value_flags, flags)
         elif not ddash and tok.startswith("-") and tok != "-":
-            for k in range(1, len(tok)):
-                name, rest = "-" + tok[k], tok[k + 1:]
-                if name in value_flags:
-                    if rest:
-                        flags[value_flags[name]] = rest[1:] if rest.startswith("=") else rest
-                    elif i + 1 < len(args):
-                        i += 1
-                        flags[value_flags[name]] = args[i]
-                    break
-                if rest.startswith("="):
-                    break   # `-p=true` の = の後ろは -p の値
+            i = _short_value_flags(args, i, tok, value_flags, flags)
         elif not tok.startswith("__HEREDOC"):
             pos.append(tok)
         i += 1
     return pos, flags
+
+
+def _long_value_flag(args, i, tok, value_flags, flags):
+    """args[i] の長い旗 tok が値を取る旗なら、その値(= の後ろか次の語)を flags に入れる。次の語を値に取ったらその位置を、
+    取らなければ i を返す。"""
+    name = tok.split("=", 1)[0]
+    if name in value_flags:
+        if tok != name:
+            flags[value_flags[name]] = tok[len(name) + 1:]
+        elif i + 1 < len(args):
+            i += 1
+            flags[value_flags[name]] = args[i]
+    return i
+
+
+def _short_value_flags(args, i, tok, value_flags, flags):
+    """args[i] の短い旗の語 tok(束ねた形も)を 1 字ずつ読み、値を取る字の値(語の残りか次の語)を flags に入れる。次の語を値に
+    取ったらその位置を、取らなければ i を返す。"""
+    for k in range(1, len(tok)):
+        name, rest = "-" + tok[k], tok[k + 1:]
+        if name in value_flags:
+            if rest:
+                flags[value_flags[name]] = rest[1:] if rest.startswith("=") else rest
+            elif i + 1 < len(args):
+                i += 1
+                flags[value_flags[name]] = args[i]
+            break
+        if rest.startswith("="):
+            break   # `-p=true` の = の後ろは -p の値
+    return i
 
 
 # gh api の gist のファイルの中身のフィールド(files[<名前>][content]。https://docs.github.com/rest/gists/gists#create-a-gist)

@@ -41,12 +41,7 @@ def reader_source(payload=None, cwd=None, branch=None):
         attrs = dict(item.split("\n", 1) for item in _child_text(proc.stdout).split("\0") if "\n" in item)
         if not attrs and branch:
             # --land の一時の作業場は部署属性を持たない。既存のブランチ検出で1本に決まった元の作業場だけを使う。
-            listed = _git(["worktree", "list", "--porcelain", "-z"], cwd)
-            matches = []
-            for record in _child_text(listed or b"").split("\0\0"):
-                fields = dict(item.split(" ", 1) for item in record.split("\0") if " " in item)
-                if fields.get("branch") == "refs/heads/" + branch and fields.get("worktree"):
-                    matches.append(fields["worktree"])
+            matches = _branch_worktrees(branch, cwd)
             if len(matches) == 1 and os.path.realpath(matches[0]) != os.path.realpath(cwd):
                 return reader_source(payload, cwd=matches[0])
         source.update(department=attrs.get("company.name"), request_id=attrs.get("company.ask"))
@@ -57,25 +52,43 @@ def reader_source(payload=None, cwd=None, branch=None):
             root = os.path.dirname(_child_text(common.stdout).strip())
             source["company"] = os.path.basename(root)
             if tomllib:
-                head = _git(["symbolic-ref", "refs/remotes/origin/HEAD"], cwd)
-                text = _git(["show", head.decode().strip() + ":.claude/company.toml"], cwd) if head else None
-                if text is None:
-                    settings = os.path.dirname(os.path.expanduser(os.environ.get("WORKS_DISPATCH_CONFIG") or DISPATCH_CONFIG))
-                    places = [os.path.join(root, ".claude", "company.toml"),
-                              os.path.join(settings, "companies", urllib.parse.quote(os.path.realpath(root), safe="") + ".toml")]
-                    for path in places:
-                        try:
-                            with open(path, "rb") as f:
-                                text = f.read()
-                            break
-                        except FileNotFoundError:
-                            continue   # どちらにも無ければ、既存の宛先と同じくフォルダ名
+                text = _company_toml(root, cwd)
                 if text is not None:
                     name = tomllib.loads(text.decode("utf-8")).get("name")
                     source["company"] = name if isinstance(name, str) and name else source["company"]
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         _lost("読み手の依頼元の識別子を取れない(帰属は欠測)", exc)
     return source
+
+
+def _branch_worktrees(branch, cwd):
+    """ブランチ branch を出している作業場のパスの列(git worktree list から)。"""
+    listed = _git(["worktree", "list", "--porcelain", "-z"], cwd)
+    matches = []
+    for record in _child_text(listed or b"").split("\0\0"):
+        fields = dict(item.split(" ", 1) for item in record.split("\0") if " " in item)
+        if fields.get("branch") == "refs/heads/" + branch and fields.get("worktree"):
+            matches.append(fields["worktree"])
+    return matches
+
+
+def _company_toml(root, cwd):
+    """会社の形(company.toml)の中身のバイト列。origin の既定のブランチの版、無ければ本体の clone の版、works-dispatch の設定の
+    companies/ の版の順に探し、最初に在る物。どれも無ければ None。読めない・git の時間切れなどの例外はここで捕まえず、呼ぶ側(reader_source)が捕まえる。"""
+    head = _git(["symbolic-ref", "refs/remotes/origin/HEAD"], cwd)
+    text = _git(["show", head.decode().strip() + ":.claude/company.toml"], cwd) if head else None
+    if text is None:
+        settings = os.path.dirname(os.path.expanduser(os.environ.get("WORKS_DISPATCH_CONFIG") or DISPATCH_CONFIG))
+        places = [os.path.join(root, ".claude", "company.toml"),
+                  os.path.join(settings, "companies", urllib.parse.quote(os.path.realpath(root), safe="") + ".toml")]
+        for path in places:
+            try:
+                with open(path, "rb") as f:
+                    text = f.read()
+                break
+            except FileNotFoundError:
+                continue   # どちらにも無ければ、既存の宛先と同じくフォルダ名
+    return text
 
 
 def reader_argv(claude_bin, schema, model=None, effort=None):

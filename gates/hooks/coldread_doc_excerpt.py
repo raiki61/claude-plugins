@@ -52,34 +52,44 @@ def _front_end(lines):
     return 0
 
 
+def _md_heads(lines, starts, marks):
+    """Markdown の見出し(コードブロックの中を除く)を starts と marks に足す。"""
+    fence = None
+    for k in range(_front_end(lines), len(lines)):
+        m = _MD_FENCE.match(lines[k])
+        if m:
+            mark = m.group(1)[0]
+            fence = mark if fence is None else (None if fence == mark else fence)
+        elif fence is None and _MD_HEAD.match(lines[k]):
+            starts.append(k)
+            marks.add(k)
+
+
+def _rst_heads(lines, starts, marks):
+    """reStructuredText の見出し(題の行と下線、在れば上線)を starts と marks に足す。"""
+    for k in range(len(lines) - 1):
+        title, rule = lines[k], lines[k + 1]
+        if (title.strip() and not _RST_RULE.match(title) and _RST_RULE.match(rule)
+                and len(rule.rstrip()) >= len(title.rstrip())):
+            over = k > 0 and _RST_RULE.match(lines[k - 1]) and lines[k - 1].strip()[:1] == rule.strip()[:1]
+            start = k - 1 if over else k
+            if not starts or starts[-1] < start:
+                starts.append(start)
+                marks.update((start, k, k + 1))
+
+
 def _sections(lines, ext):
     """(セクションの始まりの行の並び, 見出しを成す行の集まり)。"""
     starts, marks = [], set()
     if ext in (".md", ".mdx"):
-        fence = None
-        for k in range(_front_end(lines), len(lines)):
-            m = _MD_FENCE.match(lines[k])
-            if m:
-                mark = m.group(1)[0]
-                fence = mark if fence is None else (None if fence == mark else fence)
-            elif fence is None and _MD_HEAD.match(lines[k]):
-                starts.append(k)
-                marks.add(k)
+        _md_heads(lines, starts, marks)
     elif ext in (".adoc", ".asciidoc"):
         for k, line in enumerate(lines):
             if _ADOC_HEAD.match(line):
                 starts.append(k)
                 marks.add(k)
     elif ext == ".rst":
-        for k in range(len(lines) - 1):
-            title, rule = lines[k], lines[k + 1]
-            if (title.strip() and not _RST_RULE.match(title) and _RST_RULE.match(rule)
-                    and len(rule.rstrip()) >= len(title.rstrip())):
-                over = k > 0 and _RST_RULE.match(lines[k - 1]) and lines[k - 1].strip()[:1] == rule.strip()[:1]
-                start = k - 1 if over else k
-                if not starts or starts[-1] < start:
-                    starts.append(start)
-                    marks.update((start, k, k + 1))
+        _rst_heads(lines, starts, marks)
     return starts, marks
 
 

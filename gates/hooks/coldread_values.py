@@ -235,28 +235,34 @@ def json_bodies(raw):
         return None, "json"
     texts, rest = [], obj
     if isinstance(obj, dict):
-        rest = dict(obj)
-        body = rest.pop("body", None)
-        if isinstance(body, str):
-            texts.append(body)
-        elif body is not None:
-            rest["body"] = body
-        comments = rest.pop("comments", None)
-        if isinstance(comments, list):
-            left = []
-            for c in comments:
-                if isinstance(c, dict) and isinstance(c.get("body"), str):
-                    c = dict(c)
-                    texts.append("[行コメント: %s]\n%s" % (c.get("path") or "?", c.pop("body")))
-                left.append(c)
-            rest["comments"] = left
-        elif comments is not None:
-            rest["comments"] = comments
+        rest = _pop_bodies(obj, texts)
     if json_has_long_text(rest):
         return None, "pos"
     if not texts:
         return None, None
     return "\n\n".join(t for t in texts if t.strip()), None
+
+
+def _pop_bodies(obj, texts):
+    """JSON の物 obj の本文の位置(.body と comments[].body)の文字列を texts に足し、それを抜いた残り(写し。obj は変えない)を返す。"""
+    rest = dict(obj)
+    body = rest.pop("body", None)
+    if isinstance(body, str):
+        texts.append(body)
+    elif body is not None:
+        rest["body"] = body
+    comments = rest.pop("comments", None)
+    if isinstance(comments, list):
+        left = []
+        for c in comments:
+            if isinstance(c, dict) and isinstance(c.get("body"), str):
+                c = dict(c)
+                texts.append("[行コメント: %s]\n%s" % (c.get("path") or "?", c.pop("body")))
+            left.append(c)
+        rest["comments"] = left
+    elif comments is not None:
+        rest["comments"] = comments
+    return rest
 
 
 def json_has_long_text(obj, limit=200):

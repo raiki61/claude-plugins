@@ -83,6 +83,28 @@ def _deny_row(line):
     return ts, parts[1], parts[2] if len(parts) > 2 else "-", size, cols
 
 
+def _streak_step(verdict, kind, cols, session, target, fp, inspected):
+    """deny_streak が辿る止めた記録の 1 行(判定 verdict・種別 kind・列 cols)を、飛ばす("skip")・連続を切る("stop")・数える
+    ("count")のどれにするか。見る順は deny_streak の注の決まりの順。"""
+    if cols.get("sid", "") != session:
+        return "skip"
+    if verdict != "deny":
+        return "stop"
+    if cols.get("v") != GATE_VERSION:
+        return "stop"
+    if cols.get("to", "-") != target:
+        return "skip"
+    if (kind == "finding") != inspected:
+        return "skip"
+    # 本文の近さは、読んで止めた回どうしでだけ比べる。読めなかった回は指紋の有る物(読み手が動かない)と無い物
+    # (本文を取り出せない)が混ざるので、投稿先だけで数える(比べると並び方しだいで数が変わる)
+    if inspected and not cols.get("fp"):
+        return "skip"
+    if inspected and not same_post(fp, cols.get("fp")):
+        return "stop"
+    return "count"
+
+
 def deny_streak(session, target, fp=None, inspected=True):
     """同じ書き手(session)の同じ投稿が直近に続けて止められた (回数, その間の本文の長さの列, 止めた種別の列)。列は古い順。
 
@@ -109,21 +131,10 @@ def deny_streak(session, target, fp=None, inspected=True):
         if row is None or now - row[0] > DENY_STREAK_WINDOW:
             break
         _, verdict, kind, size, cols = row
-        if cols.get("sid", "") != session:
+        step = _streak_step(verdict, kind, cols, session, target, fp, inspected)
+        if step == "skip":
             continue
-        if verdict != "deny":
-            break
-        if cols.get("v") != GATE_VERSION:
-            break
-        if cols.get("to", "-") != target:
-            continue
-        if (kind == "finding") != inspected:
-            continue
-        # 本文の近さは、読んで止めた回どうしでだけ比べる。読めなかった回は指紋の有る物(読み手が動かない)と無い物
-        # (本文を取り出せない)が混ざるので、投稿先だけで数える(比べると並び方しだいで数が変わる)
-        if inspected and not cols.get("fp"):
-            continue
-        if inspected and not same_post(fp, cols.get("fp")):
+        if step == "stop":
             break
         n += 1
         kinds.append(kind)
