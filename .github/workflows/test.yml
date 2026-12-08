@@ -63,10 +63,11 @@ jobs:
           python-version: "3.12"
       # **shell の静的検査は定番解（shellcheck）で。** 自作の正規表現は for の位置しか見なかった。
       # runner の既定では ubuntu にしか無く（版もローカルと違う）、tests/run.sh の中の同じ検査が macOS と Windows で
-      # 見送りになっていた。どの OS にも PyPI のホイールで同じ版を入れ、見送り自体を無くす（pytest と同じく版を固定する）。
+      # 見送りになっていた。どの OS にも PyPI のホイールで同じ版を入れ、見送り自体を無くす。静的検査のツールの版は scripts/lint-requirements.txt の 1 か所で、
+      # pip の constraints（-c）で入れる（ローカルの台本も同じファイルから版を読むので、2 か所の版を突き合わせる検査を持たない）。
       - name: install shellcheck
         shell: bash
-        run: python -m pip install shellcheck-py==0.11.0.1
+        run: python -m pip install -c scripts/lint-requirements.txt shellcheck-py
       # スキルの説明のチェック（tests/run.sh の skill-descriptions-case.py）が使う YAML の読み手。版は works の job と同じ。
       # 無ければそのチェックは「# SKIP pyyaml」の見送りになり、SKIP_ALLOW に無いので FAIL_ON_SKIP=1 で赤になる。
       # 入れる先は tests/run.sh が選ぶのと同じ解釈系（PY_BIN: python3、無ければ python）——Windows で python3 が別の物を指しても入れ違えない
@@ -80,31 +81,31 @@ jobs:
         shell: bash
         run: find . -name '*.sh' -not -path './.git/*' -print0 | xargs -0 shellcheck -S warning
       # **workflow の書き方は actionlint で見る**（重複した key・式の型・危ない式の展開。足した訳と版の選び方は scripts/actionlint.sh の頭）。
-      # 版は scripts/actionlint.sh の ACTIONLINT_PY と同じ値（違えば台本が 3 で終わって赤）。上の段で入れた shellcheck を run: の中のシェルに当てる
+      # 版は scripts/lint-requirements.txt から入れる。上の段で入れた shellcheck を run: の中のシェルに当てる
       - name: actionlint
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
-          python -m pip install actionlint-py==1.7.12.25
+          python -m pip install -c scripts/lint-requirements.txt actionlint-py
           bash scripts/actionlint.sh
       # **プラグインの中のモジュールの依存の向きは Tach で見る**（docs/standards/module-boundaries.md の決まり 2〜4。足した訳と版の選び方は scripts/tach.sh の頭）。
-      # 版は scripts/tach.sh の TACH_VERSION と同じ値（違えば台本が 3 で終わって赤）。tach.toml の在るフォルダごとに回し、1 つも無ければ緑。
+      # 版は scripts/lint-requirements.txt から入れる。tach.toml の在るフォルダごとに回し、1 つも無ければ緑。
       # 回すのは ubuntu の 1 本だけ: import の字を読むだけで、OS で答えが変わらない（shellcheck・actionlint と同じ。docs/standards/cross-os.md の決まり 6 の静的検査）
       - name: tach
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
-          python -m pip install tach==0.35.3
+          python -m pip install -c scripts/lint-requirements.txt tach
           bash scripts/tach.sh
       # **コードの汚れ（ファイルと関数の大きさ・複雑さ・重なり）は基準と物ごとに比べ、悪くした commit を赤にする**（線・比べ方・使い方は scripts/code-dirt.py の頭）。
       # 定義されていない名前（ruff の F821 など）は基準なしで 1 件でも赤。main へ入れる前は軽い検査が回すので、ここは --no-verify の push を拾う。
-      # 版は scripts/code-dirt.py の RUFF と同じ値（違えば台本が 3 で終わって赤）。jscpd は台本が npx で固定の版を取る（runner の Node を使う）。
+      # ruff の版は scripts/lint-requirements.txt から入れる。jscpd は台本が npx で固定の版を取る（runner の Node を使う）。
       # 回すのは ubuntu の 1 本だけ: ファイルの字を読むだけで、OS で答えが変わらない（docs/standards/cross-os.md の決まり 6 の静的検査）
       - name: code-dirt
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
-          python -m pip install ruff==0.14.8
+          python -m pip install -c scripts/lint-requirements.txt ruff
           python scripts/code-dirt.py
       # shell: bash を明示しないと Windows では PowerShell になり、pipefail も付かない
       - name: tests/run.sh

@@ -29,7 +29,7 @@ ruff は基準の機能を持たない〔https://github.com/astral-sh/ruff/issue
 サーバーかクラウドの機能、diff-cover・qlty の --upstream は変えた行だけを見てファイルの行数と重なりの悪化を見ない、
 betterer は Node の試験の形で Python の測りを包む手が今の比べより大きい）。測り自体は ruff と jscpd に任せる。
 
-ツールの版は RUFF・JSCPD に固定する（版が替わると数が動く）。ruff は uvx で取り、uvx が無ければ PATH の同じ版の ruff を使う。
+ツールの版は固定する（版が替わると数が動く）。ruff の版は scripts/lint-requirements.txt、jscpd の版は JSCPD。ruff は uvx で取り、uvx が無ければ PATH の同じ版の ruff を使う。
 jscpd は npx で取る（どちらも初回だけ取りに行き、後は cache）。
 
 使い方:
@@ -55,7 +55,17 @@ import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "scripts/code-dirt-baseline.json"
-RUFF = "0.14.8"
+
+
+def _pinned(name):
+    """版の正本 scripts/lint-requirements.txt の `<名前>==<版>` の行の版（CI も同じファイルから入れる。2 か所に版を書かない）。"""
+    for row in (ROOT / "scripts/lint-requirements.txt").read_text(encoding="utf-8").splitlines():
+        if row.startswith(f"{name}=="):
+            return row.split("==", 1)[1].strip()
+    raise SystemExit(f"code-dirt: scripts/lint-requirements.txt に {name}==<版> の行が無い")
+
+
+RUFF = _pinned("ruff")
 PY_TARGET = "py312"  # ルートの README が書く、要る Python の下限（3.12）。ruff の既定（--isolated では py39）だと新しい構文を誤りに読む
 JSCPD = "jscpd@4.0.5"
 BODY_FILE_LINES = 500

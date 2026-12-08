@@ -6,13 +6,15 @@
 # 1 つも無ければ緑で終わる。フォルダごとに cd して `tach check` を打つ（tach は今のフォルダから上へ tach.toml を探す）。
 # tach の選び方: PATH の tach が同じ版のときだけ使う。ローカルのマシンに入れる道（uvx で取るなど）は作らない（ローカルで回してよいのは軽い検査と
 # 語の直しだけ、の決め〔ルートの CLAUDE.md の「試験」〕の下で、入れるかは持ち主が決める。タスク 9947df）。
-# 版は下の TACH_VERSION。CI の pip の行と違えば、CI では PATH の版が合わずに 3 で終わり、段が赤になる（版のずれは黙って通らない）。
+# 版は scripts/lint-requirements.txt の tach の行。CI も同じファイルから入れる。
 # tach は外へ送る物を持たない（0.35.3 のソースで、ネットワークを使う所は無い）。調べた物の印を、tach.toml の隣の .tach/ に書く
 # （中に「*」の .gitignore を置くので、git の作業ツリーは汚れない）。
 # 終わりの値: 0 は指摘なし（tach.toml が 1 つも無いときも）、1 は指摘あり、3 は同じ版の tach が無い。3 を赤にするか見送りにするかは呼ぶ側が決める。
 set -uo pipefail
-TACH_VERSION=0.35.3
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+pin() { tr -d '\r' < "$ROOT/scripts/lint-requirements.txt" | sed -n "s/^$1==\([0-9.]*\)\$/\1/p"; }  # 版の正本 scripts/lint-requirements.txt から読む
+TACH_VERSION=$(pin tach)
+[ -n "$TACH_VERSION" ] || { echo "tach.sh: scripts/lint-requirements.txt に tach==<版> の行が無い"; exit 1; }
 cd "$ROOT" || exit 1
 shopt -s nullglob
 tomls=(*/tach.toml)

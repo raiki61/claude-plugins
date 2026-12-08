@@ -56,29 +56,6 @@ else
 fi
 # 見送りも計画の件数に入れる——回した分岐でだけ数えていたとき、ツールの無い環境で件数の照合が合わなくなった。合格とは別の印で出し、末尾の一覧に載る
 ran=$((ran + 1))
-# ローカルとゲートの shellcheck の版（scripts/shellcheck.sh の SHELLCHECK_PY）が CI の入れる版（test.yml の pip の行）と同じか。
-# ずれると、ローカルとゲートで緑・CI で赤（またはその逆）になり、ゲートで回す意味が無くなる
-expect_output 0 "SHELLCHECK_PIN_OK" "ローカルとゲートの shellcheck の版（scripts/shellcheck.sh）が、CI が入れる版（.github/workflows/test.yml）と同じ" \
-    bash -c 'a=$(sed -n "s/^SHELLCHECK_PY=\([0-9.]*\)\$/\1/p" "$1/scripts/shellcheck.sh")
-        b=$(sed -n "s/.*pip install shellcheck-py==\([0-9.]*\).*/\1/p" "$1/.github/workflows/test.yml")
-        if [ -n "$a" ] && [ "$a" = "$b" ]; then echo SHELLCHECK_PIN_OK; else echo "版が違う: scripts/shellcheck.sh は「$a」、test.yml は「$b」"; fi' _ "$ROOT"
-# actionlint も同じ（scripts/actionlint.sh の ACTIONLINT_PY と test.yml の pip の行）。ずれると CI の段が 3 で赤になるが、訳が遠い
-expect_output 0 "ACTIONLINT_PIN_OK" "ローカルの actionlint の版（scripts/actionlint.sh）が、CI が入れる版（.github/workflows/test.yml）と同じ" \
-    bash -c 'a=$(sed -n "s/^ACTIONLINT_PY=\([0-9.]*\)\$/\1/p" "$1/scripts/actionlint.sh")
-        b=$(sed -n "s/.*pip install actionlint-py==\([0-9.]*\).*/\1/p" "$1/.github/workflows/test.yml")
-        if [ -n "$a" ] && [ "$a" = "$b" ]; then echo ACTIONLINT_PIN_OK; else echo "版が違う: scripts/actionlint.sh は「$a」、test.yml は「$b」"; fi' _ "$ROOT"
-# Tach も同じ（scripts/tach.sh の TACH_VERSION と test.yml の pip の行）。ずれると CI の段が 3 で赤になるが、訳が遠い（タスク 9947df）
-expect_output 0 "TACH_PIN_OK" "依存の向きの検査 Tach の版（scripts/tach.sh）が、CI が入れる版（.github/workflows/test.yml）と同じ" \
-    bash -c 'a=$(sed -n "s/^TACH_VERSION=\([0-9.]*\)\$/\1/p" "$1/scripts/tach.sh")
-        b=$(sed -n "s/.*pip install tach==\([0-9.]*\).*/\1/p" "$1/.github/workflows/test.yml")
-        if [ -n "$a" ] && [ "$a" = "$b" ]; then echo TACH_PIN_OK; else echo "版が違う: scripts/tach.sh は「$a」、test.yml は「$b」"; fi' _ "$ROOT"
-# コードの汚れのラチェット（scripts/code-dirt.py）も同じ: CI の段が台本を回し、台本の RUFF と同じ版の ruff を入れる。段が消えると、
-# 汚れの悪化を見るのは uvx か同じ版の ruff の在る機械の軽い検査だけになる。版がずれると台本が 3 で終わって CI が赤になるが、訳が遠い（タスク 75911e）
-expect_output 0 "CODE_DIRT_CI_OK" "CI がコードの汚れのラチェット（scripts/code-dirt.py）を回し、台本の RUFF と同じ版の ruff を入れる" \
-    bash -c 'a=$(sed -n "s/^RUFF = \"\([0-9.]*\)\"\$/\1/p" "$1/scripts/code-dirt.py")
-        b=$(sed -n "s/.*pip install ruff==\([0-9.]*\).*/\1/p" "$1/.github/workflows/test.yml")
-        if ! grep -q "^ *python scripts/code-dirt.py\$" "$1/.github/workflows/test.yml"; then echo "test.yml に python scripts/code-dirt.py を回す段が無い"
-        elif [ -n "$a" ] && [ "$a" = "$b" ]; then echo CODE_DIRT_CI_OK; else echo "版が違う: scripts/code-dirt.py は「$a」、test.yml は「$b」"; fi' _ "$ROOT"
 
 # **外の action は commit の SHA で固定し、行末の注に元のタグを残す。** 見る口は scripts/action-pins.py の 1 本（軽い検査でも回す）。
 # タグは action の持ち主が後から付け替えられる（足した訳は台本の頭）
@@ -89,7 +66,7 @@ expect_output 0 "ACTION_PINS_OK" "workflow の外の action が commit の SHA �
 # 「CI が回す設定になっている」ことだけは必ず測る（設定ごと消せば静かに覆いが無くなる形を塞ぐ）
 # YAML の読み手（PyYAML）で読む。ローカルに無ければ見送り、CI の FAIL_ON_SKIP=1 が SKIP_ALLOW に無い名前（pyyaml）として赤にする（上のスキルの説明と同じ）
 if "$PY_BIN" -c 'import yaml' >/dev/null 2>&1; then
-    expect_output 0 "CI_LINT_OK" "CI の設定が shellcheck を回す（ローカルにツールが無い環境でも覆いが消えない）。どの OS にも同じ版の shellcheck を入れ、tests/run.sh の段に FAIL_ON_SKIP=1 と OS ごとの SKIP_ALLOW を渡す。engine が走らせる宣言（.review-checks.json）の段の名前が CI の run を持つ段に在る。works の job が全履歴で取り、works/tests/run.sh を 0..N-1 の組に分けて組の数を段に渡し、FAIL_ON_SKIP=1 で回す。validate の job が版を固定した claude を入れて tests/plugin-validate.py を回す。dep-names の job が依存先を commit の SHA で固定して取り、convergence-loops/scripts/dep-names.py を回す。actionlint の段が版を固定して workflow を見る。tach の段が版を固定してモジュールの依存の向きを見る。どの job の頭にも if: と continue-on-error: が無い。起動するのは main と release/** への push と手での起動だけで、同じブランチで待つ run は 1 つまで（走っている run は止めない）" \
+    expect_output 0 "CI_LINT_OK" "CI の設定が shellcheck を回す（ローカルにツールが無い環境でも覆いが消えない）。どの OS にも同じ版の shellcheck を入れ、tests/run.sh の段に FAIL_ON_SKIP=1 と OS ごとの SKIP_ALLOW を渡す。engine が走らせる宣言（.review-checks.json）の段の名前が CI の run を持つ段に在る。works の job が全履歴で取り、works/tests/run.sh を 0..N-1 の組に分けて組の数を段に渡し、FAIL_ON_SKIP=1 で回す。validate の job が版を固定した claude を入れて tests/plugin-validate.py を回す。dep-names の job が依存先を commit の SHA で固定して取り、convergence-loops/scripts/dep-names.py を回す。actionlint・tach・code-dirt の段が、版のファイル（scripts/lint-requirements.txt）から入れて workflow・モジュールの依存の向き・コードの汚れを見る。どの job の頭にも if: と continue-on-error: が無い。起動するのは main と release/** への push と手での起動だけで、同じブランチで待つ run は 1 つまで（走っている run は止めない）" \
         "$PY_BIN" - "$ROOT" <<'PYCI'
 import json, pathlib, re, sys
 import yaml
@@ -127,19 +104,25 @@ def matrix(job):
     return (jobs[job].get("strategy") or {}).get("matrix") or {}
 # **見送り自体を無くすツールはどの OS にも同じ版で入れる。** OS の条件（if:）を付けると、条件から外れた OS で tests/run.sh の中の
 # shellcheck が見送りになり、SKIP_ALLOW に無い名前なので赤になる——黙って緑には戻らないが、原因が遠い
-inst = [s for s in steps if re.fullmatch(r"python -m pip install shellcheck-py==[0-9][0-9.]*", str(s.get("run", "")))]
-assert inst, f"{wf}: shellcheck を版を固定して入れる段（run: python -m pip install shellcheck-py==<版>）が無い"
+PINS = r"python -m pip install -c scripts/lint-requirements\.txt "   # 静的検査のツールの版は scripts/lint-requirements.txt の 1 か所から入れる
+inst = [s for s in steps if re.fullmatch(PINS + r"shellcheck-py", str(s.get("run", "")))]
+assert inst, f"{wf}: shellcheck を版のファイルから入れる段（run: python -m pip install -c scripts/lint-requirements.txt shellcheck-py）が無い"
 assert not any("if" in s for s in inst), f"{wf}: shellcheck を入れる段に OS の条件（if:）が付いている: {inst}"
 # **workflow の書き方の検査（actionlint）を回す段が在る。** 版を固定して入れ、台本（scripts/actionlint.sh）を回す。台本が版を照合し、
 # 用意できない（終わりの値 3）も赤になる。段が消えると、重複した key などを見るのはローカルの軽い検査（uv の在る機械）だけになる
 al = step("actionlint")
-assert re.fullmatch(r"python -m pip install actionlint-py==[0-9][0-9.]*\nbash scripts/actionlint\.sh\n?", str(al.get("run", ""))) \
+assert re.fullmatch(PINS + r"actionlint-py\nbash scripts/actionlint\.sh\n?", str(al.get("run", ""))) \
     and "continue-on-error" not in al, f"{wf}: actionlint の段が、版を固定して入れて scripts/actionlint.sh を回す形でない: {al}"
 # **モジュールの依存の向きの検査（Tach）を回す段が在る。** 版を固定して入れ、台本（scripts/tach.sh）を回す。台本が版を照合し、用意できない
 # （終わりの値 3）も赤になる。段が消えると、tach.toml の向きを見るのは同じ版の tach が PATH に在る機械の軽い検査だけになる（タスク 9947df）
 tc = step("tach")
-assert re.fullmatch(r"python -m pip install tach==[0-9][0-9.]*\nbash scripts/tach\.sh\n?", str(tc.get("run", ""))) \
+assert re.fullmatch(PINS + r"tach\nbash scripts/tach\.sh\n?", str(tc.get("run", ""))) \
     and "continue-on-error" not in tc, f"{wf}: tach の段が、版を固定して入れて scripts/tach.sh を回す形でない: {tc}"
+# **コードの汚れのラチェット（scripts/code-dirt.py）を回す段が在る。** 段が消えると、汚れの悪化を見るのは uvx か同じ版の ruff の在る機械の
+# 軽い検査だけになる（タスク 75911e）
+cd = step("code-dirt")
+assert re.fullmatch(PINS + r"ruff\npython scripts/code-dirt\.py\n?", str(cd.get("run", ""))) \
+    and "continue-on-error" not in cd, f"{wf}: code-dirt の段が、版のファイルから ruff を入れて scripts/code-dirt.py を回す形でない: {cd}"
 rs = step("tests/run.sh")
 want = {"name": "tests/run.sh", "shell": "bash",
         "env": {"FAIL_ON_SKIP": "1", "SKIP_ALLOW": "${{ matrix.skip_allow }}"},
