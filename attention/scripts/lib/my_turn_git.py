@@ -10,7 +10,7 @@ import posixpath
 import re
 
 import extcmd  # 外のコマンドを上限の秒つきで走らせる下回り（attention で共用）
-import localgit  # 手元の git の部品（DIFF_SANE）を /what-am-i-doing と共用
+import localgit  # 手元の git の部品（DIFF_SANE・CONFIG_SANE）を /what-am-i-doing と共用
 
 # 差分の本文から外す lock file（basename で照合）。--stat と changed には残す
 LOCK_NAMES = {"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock",
@@ -37,11 +37,13 @@ def run(args, cwd=None, timeout=120, stdin=None, text=True, env=None):
 
 def git_bytes(*args, stdin=None):
     """git をバイトのまま走らせる。テキストの読みは \r\n を \n に変えるので、改行だけの直しを見落とす。"""
-    return run(["git", *args], stdin=stdin, text=False)
+    return run(["git", *localgit.CONFIG_SANE, *args], stdin=stdin, text=False)
 
 
 def git(*args, stdin=None):
-    return run(["git", *args], stdin=stdin)
+    """git を走らせる。読み手の設定のうち出力の形を変える物（改名の探し方など）は localgit.CONFIG_SANE で既定に戻す
+    （/what-am-i-doing・/catchup と同じ探し方で差分を読む）。"""
+    return run(["git", *localgit.CONFIG_SANE, *args], stdin=stdin)
 
 
 def must_git(*args, stdin=None):
