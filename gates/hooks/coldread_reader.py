@@ -204,10 +204,12 @@ def direct_accounts(env):
         _lost("works-dispatch の設定に形の違う値が在る(%s。読めた分で選ぶ)" % path, "／".join(problems))
     here = os.path.realpath(claude_auth.config_dir(env))
     tables = [a for a in raw.get("accounts", []) if isinstance(a, dict)]   # 部品は表 1 つにつき 1 つを順に返す
-    keys, found = {}, []
+    keys, found, seen = {}, [], set()
     for account, table in zip(picked.accounts, tables):
-        if account.name is None or account.name in keys:   # 名前の無い・重なるアカウントは problems に出ている
+        # 名前の無い・前と重なるアカウントは problems に出ている。前の物が下で外れても、後の物は使わない
+        if account.name is None or account.name in seen:
             continue
+        seen.add(account.name)
         folder = account.config_dir or os.path.join(os.path.expanduser("~"), ".claude")
         if os.path.realpath(folder) == here or settings_redirected(folder) is not False:
             continue
