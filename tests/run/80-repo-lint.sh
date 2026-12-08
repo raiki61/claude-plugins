@@ -62,6 +62,9 @@ ran=$((ran + 1))
 expect_output 0 "CODE_DIRT_GENERATED_OK" "汚れの照合は、先頭の行の中に行の全体が生成の印で、名指す生成器が在るファイルだけを数えない（行の途中の印・後ろの方の印・無い生成器を名指す印・印の無い部品は数える）。attention の Workflow の台本は印を持ち、部品は持たない" \
     "$PY_BIN" - "$ROOT" <<'PYGEN'
 import importlib.util, pathlib, sys
+for _s in (sys.stdout, sys.stderr):
+    if hasattr(_s, "reconfigure"):
+        _s.reconfigure(encoding="utf-8")
 root = pathlib.Path(sys.argv[1])
 spec = importlib.util.spec_from_file_location("code_dirt", root / "scripts" / "code-dirt.py")
 cd = importlib.util.module_from_spec(spec)

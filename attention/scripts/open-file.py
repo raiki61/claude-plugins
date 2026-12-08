@@ -73,4 +73,8 @@ def main(argv=None, home=None):
 
 
 if __name__ == "__main__":
+    # 訳と結果は日本語なので、標準出力を UTF-8 にする（Windows の既定 cp1252 では print した時点で落ちる）
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())
