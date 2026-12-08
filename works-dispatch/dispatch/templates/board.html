@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<!-- 持ち主の問いに答える鍵。--board が起動ごとに作って埋める（board.page_with_key）。空ならページは答える口を出さない -->
+<meta name="works-dispatch-key" content="">
 <title>TODO ボード</title>
 <!-- タブのアイコン（青い角丸に白いチェックの 2 行）。外を読まないように data URI でページに埋める -->
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234c6fff'/%3E%3Cpath d='M7 10.5l2.5 2.5L14 8.5M7 21.5l2.5 2.5L14 19.5' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M18 11h7M18 22h7' stroke='%23fff' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -334,6 +336,28 @@
     .sec-b { padding-left:0; }
     .md { font-size:15px; line-height:1.7; }
   }
+  /* 持ち主の問いに答える口（「答える」のボタンと、答えを書く小窓。小窓は #main の外に置き、描き直しで書きかけを消さない） */
+  button.answer { flex:none; font-size:12px; padding:0 8px; color:var(--blue); border-color:color-mix(in srgb, var(--blue) 40%, var(--line)); }
+  #panel-qs:empty { display:none; }
+  #panel-qs { margin:10px 0 0; max-height:30vh; overflow:auto; font-size:13px; }
+  .pq-head { font-size:12px; font-weight:650; color:var(--violet); margin-bottom:2px; }
+  .pq { display:flex; gap:8px; align-items:baseline; padding:4px 0; border-top:1px solid var(--line2); }
+  .pq-text { flex:1; min-width:0; overflow-wrap:anywhere; }
+  #answer { width:min(560px, calc(100vw - 32px)); border:1px solid var(--line); border-radius:10px; padding:16px 20px;
+           background:var(--panel); color:var(--ink); box-shadow:0 12px 32px rgba(0,0,0,.25); }
+  #answer::backdrop { background:rgba(0,0,0,.35); }
+  #answer h2 { margin:0 0 4px; font-size:16px; }
+  #answer-task { margin:0 0 8px; font-size:12px; color:var(--mute); overflow-wrap:anywhere; }
+  #answer-q { margin:0 0 12px; padding:8px 12px; border-left:3px solid var(--violet); background:var(--raise); white-space:pre-wrap;
+           overflow-wrap:anywhere; max-height:30vh; overflow:auto; }
+  #answer textarea { width:100%; box-sizing:border-box; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line);
+           border-radius:6px; padding:8px; resize:vertical; }
+  .answer-help { font-size:12px; color:var(--mute); margin:6px 0 12px; }
+  .answer-acts { display:flex; gap:8px; flex-wrap:wrap; }
+  .answer-acts .primary { background:var(--focus); border-color:var(--focus); color:#fff; font-weight:600; }
+  .answer-acts button:disabled { opacity:.5; cursor:default; }
+  #answer-status { min-height:1.4em; margin:10px 0 0; font-size:13px; }
+  #answer-status.bad { color:var(--red); }
   @media (prefers-reduced-motion: reduce) { * { transition:none !important; } }
 </style>
 </head>
@@ -361,15 +385,26 @@
   <div id="panel-head">
     <div class="ph-top"><span id="panel-state"></span><h2 id="panel-title"></h2><button id="panel-close">閉じる</button></div>
     <div class="ph-meta"><span id="panel-id" class="mono"></span><button id="panel-copy">番号をコピー</button><span id="panel-meta"></span></div>
+    <div id="panel-qs"></div>
     <div class="ph-bar"><div id="panel-tabs" role="tablist" aria-label="本文の種類"></div>
       <span id="text-view" class="seg" role="group" aria-label="本文の表示（Markdown のプレビューか、ファイルのままの字か）"><button data-text-view="md" aria-pressed="true">プレビュー</button><button data-text-view="raw" aria-pressed="false">ソース</button></span></div>
   </div>
   <div id="panel-body" tabindex="0" role="region" aria-label="本文"></div>
 </aside>
 <div id="toast" role="status"></div>
+<dialog id="answer" aria-labelledby="answer-title">
+  <h2 id="answer-title">質問に答える</h2>
+  <p id="answer-task"></p>
+  <div id="answer-q"></div>
+  <label for="answer-text">答え</label>
+  <textarea id="answer-text" rows="6"></textarea>
+  <p class="answer-help">「送る」は、答えを質問したタスクに足し（--note と同じ）、質問を閉じます（--settle と同じ。閉じた理由に答えを書きます）。Ctrl+Enter でも送れます。</p>
+  <div class="answer-acts"><button id="answer-send" class="primary">送る</button><button id="answer-settle" title="答えを足さずに質問だけ閉じる。書いた字があれば閉じた理由にする">答えずに閉じる</button><button id="answer-cancel">やめる</button></div>
+  <p id="answer-status" role="status"></p>
+</dialog>
 <script>
 // TODO ボードのページ（docs/specs/2026-12-05-goals-board-design.md の 5・6、見た目は docs/specs/2026-12-06-board-look-design.md）。
-// boardview.py の model が返す JSON を /data と /events（SSE）で受けて描くだけで、ログには書かない。
+// boardview.py の model が返す JSON を /data と /events（SSE）で受けて描く。ログに書くのは、持ち主の質問に答える小窓（answer）だけ。
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const short = id => String(id ?? "").slice(-6);
@@ -518,7 +553,7 @@ function askRow(a, here) {
     + `<span class="ago">${esc(ago(a.updated))}</span></span></span>`;
 }
 function askExtra(a, sec) {   // あなたへの質問と、待っている理由。長いので畳み、タスクの行の下に件数と最初の質問の頭だけ出す
-  const qs = (a.questions || []).map(q => `<div class="q">${sevChip(q)}<b>${esc(QUESTION[q.kind] || q.kind)}</b>${esc(q.text || "（質問を読み込めませんでした）")}</div>`);
+  const qs = (a.questions || []).map(q => `<div class="q">${sevChip(q)}<b>${esc(QUESTION[q.kind] || q.kind)}</b>${esc(q.text || "（質問を読み込めませんでした）")}${answerButton(a, q)}</div>`);
   if (a.why) qs.push(`<div class="q"><b>待っている理由</b>${esc(a.why)}</div>`);
   if (!qs.length) return "";
   const count = {};
@@ -544,7 +579,7 @@ function questionRow(a, q) {
   return `<span class="row"><span class="lead">${badge(a.state)}</span>`
     + `<span class="main"><span class="line1">${sevChip(q)}<span class="title" title="${esc(text)}">${esc(text)}</span>${after}${forgot}${belowChip(a)}${areaTag(a)}</span>`
     + `<span class="sub qtask" title="${esc(title)}"><b>${esc(QUESTION[q.kind] || q.kind)}</b>${esc(title)}</span></span>`
-    + `<span class="meta">${kids}<span class="co" title="${esc(a.company || "")}">${esc(a.company || "")}</span>${receipt(a.id)}`
+    + `<span class="meta">${answerButton(a, q)}${kids}<span class="co" title="${esc(a.company || "")}">${esc(a.company || "")}</span>${receipt(a.id)}`
     + `<span class="ago" title="問いが届いた時刻">${esc(ago(q.at || a.updated))}</span></span></span>`;
 }
 function turnLeaves(a) {   // 回答待ちのタスク 1 件を、問いごとの行 {rank, html} に分ける（rank は重大度の段で P0 が 0）。問いの無いタスク（待っている理由だけ）は今までどおりタスクの行（rank は P2）
@@ -987,6 +1022,7 @@ function panelHead(id, ask, texts) {   // 頭の帯。題はボードのタス�
   $("panel-title").textContent = (ask && ask.title) || (askText && askText.outline && askText.outline.title) || `タスク ${short(id)}`;
   $("panel-state").innerHTML = ask ? badge(ask.state) : "";
   $("panel-id").textContent = id;
+  drawPanelQs();
   const party = askText && (askText.from || askText.to) ? `${askText.from || "?"} → ${askText.to || "?"}` : "";
   $("panel-meta").innerHTML = [
     ask && ask.company ? `<span>${esc(ask.company)}</span>` : "",
@@ -1111,7 +1147,80 @@ function toast(text) {
   toast.timer = setTimeout(() => { t.className = ""; }, 1500);
 }
 
-// ---- 操作（どれも画面の中だけで、ログには書かない） ----
+// ---- 持ち主の質問に答える（docs/board.md の「持ち主の質問に答える口」） ----
+// ログに書くのはここだけで、/api/v1/ の 2 つの道（タスクへの足しと、質問を閉じる）を、meta に埋まった鍵を Authorization の Bearer で
+// 付けて呼ぶ。cookie を使わないので、ほかのサイトのページから要求を偽れない（CSRF）。鍵が空なら答える口を出さない
+const KEY = String((document.querySelector('meta[name="works-dispatch-key"]') || {getAttribute: () => ""}).getAttribute("content") || "");
+const answerButton = (a, q) => (KEY && q && q.id
+  ? `<button class="answer" data-answer="${esc(q.id)}" data-ask="${esc(a.id)}" title="この質問に答えを書いて送る">答える</button>` : "");
+let answering = null;   // 開いている小窓: {ask: タスク番号, qid: 質問の番号, note: 足しの番号, noted: 足しが届いたか}
+function drawPanelQs() {   // パネルの頭に、そのタスクのまだ閉じていない質問と「答える」を出す
+  const ask = panelId && last ? allAsks(last).find(x => x.id === panelId) : null;
+  const qs = (ask && ask.questions) || [];
+  $("panel-qs").innerHTML = qs.length
+    ? `<div class="pq-head">あなたへの質問 ${qs.length} 件</div>` + qs.map(q => `<div class="pq">${sevChip(q)}`
+      + `<span class="pq-text">${esc(q.text || "（質問を読み込めませんでした）")}</span>${answerButton(ask, q)}</div>`).join("")
+    : "";
+}
+function noteId() {   // 足しの番号（api_core.ID_RE の形。UTC の時刻と 16 進の 6 字）。送り直しても同じ番号なので、足しは 1 回だけ入る
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  const hex = [...crypto.getRandomValues(new Uint8Array(3))].map(b => b.toString(16).padStart(2, "0")).join("");
+  return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}-${hex}`;
+}
+function openAnswer(askId, qid) {
+  const ask = last ? allAsks(last).find(x => x.id === askId) : null;
+  const q = ask && (ask.questions || []).find(x => x.id === qid);
+  if (!q) { toast("この質問はもう閉じています"); return; }
+  answering = {ask: askId, qid, note: noteId(), noted: false};
+  $("answer-task").textContent = `${QUESTION[q.kind] || q.kind}・${ask.title || "（タイトルなし）"}（${ask.company || ""} ${short(askId)}）`;
+  $("answer-q").textContent = q.text || "（質問を読み込めませんでした）";
+  $("answer-text").value = "";
+  $("answer-text").readOnly = false;
+  answerSay("");
+  $("answer").showModal();
+  $("answer-text").focus();
+}
+function answerSay(text, bad) {
+  $("answer-status").textContent = text;
+  $("answer-status").className = bad ? "bad" : "";
+}
+async function post(path, body) {   // 書き込みの道を呼ぶ。2xx でなければ、答えの said を添えて投げる
+  const r = await fetch(path, {method: "POST", headers: {"Authorization": `Bearer ${KEY}`, "Content-Type": "application/json"},
+                               body: JSON.stringify(body)});
+  let j = null;
+  try { j = await r.json(); } catch (e) { j = null; }
+  if (r.ok) return j;
+  if (r.status === 401) throw new Error("鍵が合いません。--board を起動し直した後なら、ページを読み直してください");
+  throw new Error(`${r.status} ${(j && (j.said || j.reason)) || r.statusText}`);
+}
+async function sendAnswer(withNote) {   // 送る: 足してから閉じる。答えずに閉じる: 閉じるだけ
+  const s = answering;
+  const text = $("answer-text").value.trim();
+  if (!s) return;
+  if (withNote && !text) { answerSay("答えを書いてから送ってください", true); return; }
+  const acts = [...document.querySelectorAll(".answer-acts button")];
+  acts.forEach(b => { b.disabled = true; });
+  try {
+    if (withNote && !s.noted) {
+      answerSay("答えをタスクに足しています…");
+      await post(`api/v1/tasks/${encodeURIComponent(s.ask)}/notes`, {text: `持ち主の答え（ボードから。質問 ${s.qid}）: ${text}`, id: s.note});
+      s.noted = true;
+      $("answer-text").readOnly = true;   // 足した字と閉じた理由をそろえる
+    }
+    answerSay("質問を閉じています…");
+    await post(`api/v1/questions/${encodeURIComponent(s.qid)}/settle`, {why: text || "ボードから答えずに閉じた"});
+    answering = null;
+    $("answer").close();
+    toast(withNote ? "答えを送り、質問を閉じました" : "質問を閉じました");
+  } catch (e) {
+    answerSay((s.noted ? "答えはタスクに足しましたが、質問を閉じられませんでした" : "送れませんでした")
+              + `（${e.message}）。もう一度押すと、まだの所から送ります`, true);
+  } finally {
+    acts.forEach(b => { b.disabled = false; });
+  }
+}
+
+// ---- 操作（ここから下は画面の中だけで、ログには書かない） ----
 document.addEventListener("toggle", e => {
   const k = e.target && e.target.dataset && e.target.dataset.key;
   if (k) ui.open.set(k, e.target.open);
@@ -1120,6 +1229,11 @@ document.addEventListener("click", e => {
   const t = e.target;
   if (!t || !t.closest) return;
   // 番号とコピーのボタンは summary の中にも在る。押したときに木を開け閉じしないよう preventDefault する
+  const answer = t.closest("[data-answer]");
+  if (answer) { e.preventDefault(); openAnswer(answer.getAttribute("data-ask"), answer.getAttribute("data-answer")); return; }
+  if (t.closest("#answer-send")) { sendAnswer(true); return; }
+  if (t.closest("#answer-settle")) { sendAnswer(false); return; }
+  if (t.closest("#answer-cancel")) { $("answer").close(); return; }
   const text = t.closest("[data-text]");
   if (text) { e.preventDefault(); openText(text.getAttribute("data-text")); return; }
   const copy = t.closest("[data-copy]");
@@ -1166,6 +1280,10 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("pagehide", leaveInbox);
 document.addEventListener("keydown", e => {
+  if ($("answer").open) {   // 小窓は showModal で開くので、Esc で閉じるのと Tab を中に留めるのはブラウザーに任せる
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && e.target && e.target.id === "answer-text") { e.preventDefault(); sendAnswer(true); }
+    return;
+  }
   if (e.key === "Escape") closePanel();
   else if (e.key === "Tab" && panelId !== null) trapFocus(e);
   else if (panelId !== null && e.target && e.target.closest && e.target.closest("#panel-tabs")) tabKey(e);
@@ -1187,6 +1305,7 @@ function receive(d) {
   last = d;
   primeInbox(d);
   render(d);
+  if (panelId !== null) drawPanelQs();   // 答えて閉じた質問をパネルからも消す
   notify(d);
   openWanted();
 }

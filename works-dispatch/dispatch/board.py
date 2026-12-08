@@ -32,6 +32,7 @@ PORT = 8790
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, "templates", "board.html")
 LOG = "~/.cache/works-dispatch/board.log"
+KEY_SLOT = b'<meta name="works-dispatch-key" content="">'   # ページの中の、持ち主の問いに答える鍵を埋める所
 
 
 def running(port):
@@ -119,19 +120,27 @@ def _build_snapshot(ports, common):
 
 
 def _api_wiring(snap, ports, api):
-    """/api/v1/ の受け口の組（core・tokens・fails）。api が無ければ None。"""
+    """/api/v1/ の受け口の組（core・tokens・fails）と、ページに埋める使い捨ての鍵（api_core.page_token）の値の組。
+    api が無ければ (None, "")（鍵が無いので、ページは答える口を出さない）。"""
     if api is None:
-        return None
-    return {"core": api(boardview.inbox_for(snap.starts, snap.common_dir)), "tokens": api_core.Tokens(api_core.tokens_path(ports.env)),
-            "fails": boardhttp.Fails()}
+        return None, ""
+    key, entry = api_core.page_token()
+    return {"core": api(boardview.inbox_for(snap.starts, snap.common_dir)),
+            "tokens": api_core.Tokens(api_core.tokens_path(ports.env), extra=[entry]), "fails": boardhttp.Fails()}, key
+
+
+def page_with_key(page, key):
+    """ページの字（bytes）の KEY_SLOT に鍵を埋める。鍵は token_urlsafe の字（英数と - と _）だけなので、属性の中で逃がす字は無い。
+    ページは Host がローカルの名前の要求にだけ出し（boardhttp._local）、ほかのサイトのページからは同一オリジンポリシーで読めない。"""
+    return page.replace(KEY_SLOT, KEY_SLOT[:-2] + key.encode("ascii") + b'">', 1)
 
 
 def _serve_foreground(snap, ports, api, port, url):
     """前景で HTTP を出す。止める合図（Ctrl+C・SIGTERM）が来るまで返らない。"""
     with open(PAGE, "rb") as f:
         page = f.read()
-    wired = _api_wiring(snap, ports, api)
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), boardhttp.handler(snap, page, wired))
+    wired, key = _api_wiring(snap, ports, api)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), boardhttp.handler(snap, page_with_key(page, key), wired))
     server.daemon_threads = True
     stop = threading.Event()
     threading.Thread(target=snap.watch, args=(stop,), daemon=True).start()
