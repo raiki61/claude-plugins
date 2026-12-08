@@ -223,7 +223,7 @@ section.sec { margin-top: 40px; }
 .chips .mine i { background: var(--bgColor-severe-emphasis); } .chips .bad i { background: var(--bgColor-danger-emphasis); }
 .chips b { font-weight: 600; } .chips span { color: var(--fgColor-default); }
 .nb-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px 32px; max-width: calc(var(--measure) * 2 + 32px); }
-/* 図と変えたことの凡例を横に並べる（窓が 1200px 以上のとき）。凡例はスクロールしても見えたままにする */
+/* 図と変えたことの凡例を横に並べる（窓が 1400px 以上のとき。下の @media）。凡例はスクロールしても見えたままにする */
 .fig-key { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
 .fk-key { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
 /* 凡例を図の右に置くのは、目次の分を引いても図が狭くなりすぎない窓（1400px 以上）だけ。狭い窓では図の下に回す。
@@ -325,7 +325,7 @@ figure.fig figcaption { font-size: 12px; color: var(--fgColor-muted); margin-top
   border: 1px solid var(--borderColor-default); background: var(--bgColor-default); font-size: 13px; line-height: 1.45;
   text-align: center; overflow-wrap: anywhere; box-shadow: 0 1px 0 var(--borderColor-translucent); }
 .g-measure { position: absolute; visibility: hidden; left: -9999px; top: 0; }
-.g-measure .g-node, .g-measure .g-elabel { position: static; display: inline-block; }
+.g-measure .g-node, .g-measure .g-elabel, .g-measure .g-glabel { position: static; display: inline-block; }
 .g-node .s { display: block; font-size: 11.5px; color: var(--fgColor-muted); margin-top: 2px; }
 .g-node .tag { display: inline-block; font-size: 10.5px; font-weight: 700; line-height: 16px; padding: 0 5px; border-radius: 4px; margin-right: 4px; vertical-align: 1px; }
 .g-node .chips { justify-content: safe center; gap: 4px; margin-top: 5px; }
@@ -644,8 +644,6 @@ details.foot { margin-top: 40px; color: var(--fgColor-muted); font-size: 12px; }
 details.foot summary { cursor: pointer; width: max-content; max-width: 100%; }
 details.foot ul { margin: 6px 0 0; padding-left: 1.4em; }
 
-@media (max-width: 700px) {
-}
 @media (max-width: 560px) {
   .terms dl { grid-template-columns: 1fr; gap: 0; }
   .terms dd { margin-bottom: 6px; }
@@ -671,6 +669,29 @@ const CALC = {
   // 低くなって勝ち、横に長い図の文字が 9px まで小さくなった（2026-10-16）。どれも入らなければ、窓から出る幅が一番
   // 小さいもの（横に送る量が一番少ない）。入らない形どうしを倍率で比べると、どれも下限の倍率で並び、前後の 2 枚を
   // 横に並べた形（幅が 2 倍）が低さで勝って、窓の 2 倍の幅を横に送らせた（2026-12-08、PR3268 の図）
+  // 図（graph）の形の候補を組む。dims は向きごとに組んだ大きさ {w, h}（0 番が AI の dir、1 番がもう一方。同じくらいなら
+  // 0 番が勝つ）、room は描く幅、phased は前後の 2 枚を描くか。2 枚は上下に積む（左に「変更前」の札の列。3.5em と間 8px を
+  // 多めに見て 64px）か、左右に並べる（間 48px。間は拡げ縮めしない）。倍率は 0.7〜1.35 倍で幅に合わせる
+  graphCands(dims, room, phased) {
+    const ROW_HEAD = 64, SIDE_GAP = 48;
+    const zoomFit = (need, r) => { const fit = r / need; return fit < 1 ? Math.max(0.7, fit) : Math.min(1.35, fit); };
+    const out = [];
+    dims.forEach(({ w, h }, k) => {
+      const pen = k ? 1.25 : 1;
+      const rs = room - (phased ? ROW_HEAD : 0), zs = zoomFit(w, rs);
+      out.push({ k, side: false, zoom: zs, over: w * zs - rs, cost: h * zs * (phased ? 2 : 1) * pen });
+      if (phased) {
+        const rl = room - SIDE_GAP, zl = zoomFit(2 * w, rl);
+        out.push({ k, side: true, zoom: zl, over: 2 * w * zl - rl, cost: h * zl * pen });
+      }
+    });
+    return out;
+  },
+  // 描くものの座標の並び vals の範囲に margin px の余白を付けた [lo, hi]。何も無ければ [0, 0]（前後の片方の枚に箱が
+  // 1 つも無い図。空の並びの Math.min は Infinity で、枚の高さが -Infinity になる）
+  extent(vals, margin) {
+    return vals.length ? [Math.min(...vals) - margin, Math.max(...vals) + margin] : [0, 0];
+  },
   pickLayout(cands) {
     const fits = cands.filter(c => c.over <= 1), readable = fits.filter(c => c.zoom >= 1);
     if (readable.length) return readable.reduce((a, b) => (b.cost < a.cost ? b : a));
@@ -980,13 +1001,17 @@ function openCode(title, code) {
 // 直感的でないと言われた）。動きを減らす設定なら自動で始めない
 const REDUCED = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const FRAME_MS = 3200, REST_MS = 1800;  // 1 コマの長さと、一巡した後に全体を見せる長さ
+// 読む人が止めたコマ送り（コマの並びで覚える）。窓の幅が変わって図を描き直しても、止めたままにする
+const USER_STOPPED = new WeakSet();
 function player(frames, apply) {
-  let i = -1, playing = false, anim = null, seen = false, userStopped = false;
+  let i = -1, playing = false, anim = null, seen = false, userStopped = USER_STOPPED.has(frames);
+  // 読む人が止めた・動かしたかは、描き直した図にも引き継ぐ（USER_STOPPED）。止めるのは読む人の操作の所だけで覚える
+  const hold = v => { userStopped = v; if (v) USER_STOPPED.add(frames); else USER_STOPPED.delete(frames); };
   const cap = el("span", { class: "pl-cap" });
   const bar = el("i");
-  const dots = frames.map((f, k) => el("button", { type: "button", class: "pl-dot", title: f.text, onclick: () => { userStopped = true; stop(); go(k); } }, String(k + 1)));
-  const btn = el("button", { type: "button", class: "pl-btn", onclick: () => { if (playing) { userStopped = true; stop(); } else { userStopped = false; start(); } } }, "▶ 順に見る");
-  const all = el("button", { type: "button", class: "pl-btn ghost", onclick: () => { userStopped = true; stop(); go(-1); } }, "全体");
+  const dots = frames.map((f, k) => el("button", { type: "button", class: "pl-dot", title: f.text, onclick: () => { hold(true); stop(); go(k); } }, String(k + 1)));
+  const btn = el("button", { type: "button", class: "pl-btn", onclick: () => { if (playing) { hold(true); stop(); } else { hold(false); start(); } } }, "▶ 順に見る");
+  const all = el("button", { type: "button", class: "pl-btn ghost", onclick: () => { hold(true); stop(); go(-1); } }, "全体");
   function go(k) {
     i = k; apply(k);
     dots.forEach((d, j) => d.classList.toggle("on", j === k));
@@ -995,6 +1020,8 @@ function player(frames, apply) {
   // 時間は進み具合の帯の動きで測る。止めると帯も止まり、続きから進む
   function tick() {
     if (!playing) return;
+    // 描き直しで外れた古い図のコマ送りは止める（外れた後も時間で回り続けないように）
+    if (!root.isConnected) { stop(); return; }
     const last = i >= frames.length - 1;
     if (last) go(-1); else go(i + 1);
     const ms = last ? REST_MS : FRAME_MS;
@@ -1009,9 +1036,10 @@ function player(frames, apply) {
   const root = el("div", { class: "player" }, btn, el("span", { class: "pl-dots" }, dots), all, cap, el("span", { class: "pl-bar" }, bar));
   requestAnimationFrame(() => {
     const fig = root.closest("figure") || root;
-    fig.addEventListener("click", e => { if (playing && !root.contains(e.target)) { userStopped = true; stop(); } });
+    fig.addEventListener("click", e => { if (playing && !root.contains(e.target)) { hold(true); stop(); } });
     if (!("IntersectionObserver" in window)) return;
-    new IntersectionObserver(es => {
+    const io = new IntersectionObserver(es => {
+      if (!root.isConnected) { stop(); io.disconnect(); return; }
       for (const e of es) {
         // 画面より背の高い図は 6 割入ることがないので、画面の半分以上を占めたら見えているとする
         seen = e.isIntersecting && (e.intersectionRatio >= 0.6 || e.intersectionRect.height >= window.innerHeight * 0.5);
@@ -1019,7 +1047,8 @@ function player(frames, apply) {
         if (!playing && !userStopped && !REDUCED) start();
         else if (anim) anim.play();
       }
-    }, { threshold: [0, 0.2, 0.4, 0.6, 0.8] }).observe(fig);
+    }, { threshold: [0, 0.2, 0.4, 0.6, 0.8] });
+    io.observe(fig);
   });
   return root;
 }
@@ -1075,9 +1104,23 @@ function graphFigure(F, room) {
     e.text ? rich(e.text) : null,
     (e.points || []).length ? el("span", { class: "chips" }, e.points.map(p => el("span", { class: "chip" }, String(p)))) : null);
   const lsize = edges.map(e => e.text || edgeHit(e) ? measure(edgeLabel(e, "")) : { w: 0, h: 0 });
+  const glw = new Map(groups.map(gr => [gr.id, measure(el("div", { class: "g-glabel" }, gr.text)).w]));
   host.remove();
-  // 向きは AI の dir を先に試し、窓の幅に入らなければもう一方で組み直す。どちらも入らなければ狭い方を縮める（0.7 倍まで。それより狭いなら横に送る）。
+  // 向きは AI の dir と、もう一方の両方で組む。幅に入らなければ縮める（0.7 倍まで。それより狭いなら横に送る）。
   // 窓より狭い図は 1.35 倍まで広げて幅を埋める（等倍のままだと、広い窓で図が小さく余白ばかりになる）
+  // 囲みは、その枚にある箱だけを包む（dagre の囲みは前後の両方の箱を包むので、片方の枚では空の所まで伸びる）。
+  // 幅は囲みの名前の字も包む（字は折り返さないので、狭い囲みでは字が囲みの外へ出た）。ph が null なら両方の枚の箱
+  const groupBox = (lg, gr, ph) => {
+    const inside = nodes.filter(n => n.group === gr.id && inPanel(n, ph));
+    if (!inside.length) return null;
+    const xs = inside.flatMap(n => { const p = lg.node(n.id), sz = size.get(n.id); return [p.x - sz.w / 2, p.x + sz.w / 2]; });
+    const ys = inside.flatMap(n => { const p = lg.node(n.id), sz = size.get(n.id); return [p.y - sz.h / 2, p.y + sz.h / 2]; });
+    const x = Math.min(...xs) - 14, y = Math.min(...ys) - 28;
+    return { x, y, w: Math.max(Math.max(...xs) + 14 - x, glw.get(gr.id) + 16), h: Math.max(...ys) + 12 - y };
+  };
+  // 組んだ形の横の範囲。dagre の幅（0〜width）に、そこからはみ出す囲みを足す（範囲の外は .g-panel が切るので、
+  // 描くものは全部この中に入れる）。横の位置は前後の 2 枚で同じに保つので、両方の枚の箱で取る
+  const spanX = lg => CALC.extent([0, lg.graph().width, ...groups.flatMap(gr => { const b = groupBox(lg, gr, null); return b ? [b.x - 8, b.x + b.w + 8] : []; })], 0);
   const layout = dir => {
     const g = new dagre.graphlib.Graph({ compound: groups.length > 0, multigraph: true });
     g.setGraph({ rankdir: dir, nodesep: groups.length ? 34 : 22, ranksep: dir === "LR" ? 54 : 44, edgesep: 12, marginx: 8, marginy: 8 });
@@ -1094,38 +1137,19 @@ function graphFigure(F, room) {
   // 向き（横・縦）と、前後の 2 枚の並べ方（上下・左右）を全部組んでみて、窓の幅に収まり、描いたときの高さが一番低い形を
   // 選ぶ（AI の dir は同じくらいなら優先する）。縦に細長い図を上下に 2 枚積むと、広い窓で左右が空いて縦に長くなった（2026-10-16）。
   // room は図の枠の中の幅（描く所の実の幅。mountFigures が測って渡し、幅が変わると描き直す）
-  const zoomFit = (need, r) => { const fit = r / need; return fit < 1 ? Math.max(0.7, fit) : Math.min(1.35, fit); };
-  const SIDE_GAP = 48;
+  // 候補の倍率と幅から出る量は CALC.graphCands、選び方は CALC.pickLayout（文字が等倍以上で読める形を先に取る）
   const first = F.dir || "LR";
-  const cands = [];
-  [first, first === "LR" ? "TB" : "LR"].forEach((d, k) => {
-    const lg = layout(d), w = lg.graph().width, h = lg.graph().height;
-    const rs = room - (phased ? 64 : 0), zs = zoomFit(w, rs);
-    cands.push({ g: lg, side: false, zoom: zs, over: w * zs - rs, cost: h * zs * (phased ? 2 : 1) * (k ? 1.25 : 1) });
-    if (phased) {
-      const need = 2 * w + SIDE_GAP, zl = zoomFit(need, room);
-      cands.push({ g: lg, side: true, zoom: zl, over: need * zl - room, cost: h * zl * (k ? 1.25 : 1) });
-    }
-  });
-  // 文字が等倍以上で読める形を先に取る（選び方は CALC.pickLayout）
-  const best = CALC.pickLayout(cands);
-  const g = best.g, zoom = best.zoom, side = best.side;
-  const gw = Math.ceil(g.graph().width), gh = Math.ceil(g.graph().height);
+  const lays = [first, first === "LR" ? "TB" : "LR"].map(layout);
+  const dims = lays.map(lg => { const [x0, x1] = spanX(lg); return { w: x1 - x0, h: lg.graph().height }; });
+  const best = CALC.pickLayout(CALC.graphCands(dims, room, phased));
+  const g = lays[best.k], zoom = best.zoom, side = best.side;
+  const [gx0, gx1] = spanX(g).map(Math.round), gw = gx1 - gx0, gh = Math.ceil(g.graph().height);
   const curve = pts => pts.map((p, i) => {
     if (!i) return `M${p.x},${p.y}`;
     if (i === pts.length - 1) return `L${p.x},${p.y}`;
     const q = pts[i + 1];
     return `Q${p.x},${p.y} ${(p.x + q.x) / 2},${(p.y + q.y) / 2}`;
   }).join(" ");
-  // 囲みは、その枚にある箱だけを包む（dagre の囲みは前後の両方の箱を包むので、片方の枚では空の所まで伸びる）
-  const groupBox = (gr, ph) => {
-    const inside = nodes.filter(n => n.group === gr.id && inPanel(n, ph));
-    if (!inside.length) return null;
-    const xs = inside.flatMap(n => { const p = g.node(n.id), sz = size.get(n.id); return [p.x - sz.w / 2, p.x + sz.w / 2]; });
-    const ys = inside.flatMap(n => { const p = g.node(n.id), sz = size.get(n.id); return [p.y - sz.h / 2, p.y + sz.h / 2]; });
-    const x = Math.min(...xs) - 14, y = Math.min(...ys) - 28;
-    return { x, y, w: Math.max(...xs) + 14 - x, h: Math.max(...ys) + 12 - y };
-  };
   // その枚に線を描くか（線と両端の箱がその枚にある）
   const drawn = (e, ph) => inPanel(e, ph) && inPanel(nodes.find(n => n.id === e.from), ph) && inPanel(nodes.find(n => n.id === e.to), ph);
   const panel = ph => {
@@ -1135,29 +1159,29 @@ function graphFigure(F, room) {
     // 図の下に数 px の縦のスクロールが出て下の端が切れて見えた（2026-12-08、PR3268 の図）
     const ys = [];
     for (const n of nodes) if (inPanel(n, ph)) { const p = g.node(n.id), sz = size.get(n.id); ys.push(p.y - sz.h / 2, p.y + sz.h / 2); }
-    for (const gr of groups) { const b = groupBox(gr, ph); if (b) ys.push(b.y, b.y + b.h); }
+    for (const gr of groups) { const b = groupBox(g, gr, ph); if (b) ys.push(b.y, b.y + b.h); }
     edges.forEach((e, i) => {
       if (!drawn(e, ph)) return;
       const ge = g.edge(e.from, e.to, "e" + i);
       ys.push(...ge.points.map(p => p.y));
       if (lsize[i].h) ys.push(ge.y - lsize[i].h / 2, ge.y + lsize[i].h / 2);
     });
-    const top = Math.max(0, Math.min(...ys) - 8), bottom = Math.min(gh, Math.max(...ys) + 8);
+    const [top, bottom] = CALC.extent(ys, 8).map(Math.round);
     // 倍率は、等倍で組んだ枚を見た目だけ拡げ縮めする（transform）。外の g-fit が拡げ縮めした後の大きさを場所に取る。
     // CSS の zoom で拡げ縮めすると、字の幅が倍率どおりに伸びず、等倍で測って 1 行に入った箱の字が 2 行に折れて、箱が
     // 測った高さより 18px 高くなり、枚の下からはみ出した（2026-12-08、PR3268 の図の「Actions の実行の記録」）
     const panelH = bottom - top;
     const box = el("div", { class: "g-panel", style: `width:${gw}px;height:${panelH}px${zoom !== 1 ? `;transform:scale(${zoom.toFixed(3)})` : ""}` });
-    const inner = el("div", { style: `position:absolute;left:0;top:${-top}px;width:${gw}px;height:${gh}px` });
+    const inner = el("div", { style: `position:absolute;left:${-gx0}px;top:${-top}px;width:${gx1}px;height:${gh}px` });
     box.append(inner);
-    const svg = el("svg:svg", { class: "g-svg", width: gw, height: gh, viewBox: `0 0 ${gw} ${gh}`, "aria-hidden": "true" });
+    const svg = el("svg:svg", { class: "g-svg", width: gx1, height: gh, viewBox: `0 0 ${gx1} ${gh}`, "aria-hidden": "true" });
     const mk = (id, color) => el("svg:marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" },
       el("svg:path", { d: "M0,0 L10,5 L0,10 z", style: `fill:${color}` }));
     const uid = "g" + Math.random().toString(36).slice(2, 8);
     svg.append(el("svg:defs", {}, mk(uid + "-", "var(--fgColor-muted)"), mk(uid + "-good", "var(--fgColor-success)"), mk(uid + "-bad", "var(--fgColor-danger)")));
     inner.append(svg);
     for (const gr of groups) {
-      const b = groupBox(gr, ph);
+      const b = groupBox(g, gr, ph);
       if (!b) continue;
       svg.append(el("svg:rect", { class: "g-group", x: b.x, y: b.y, width: b.w, height: b.h, rx: 8 }));
       inner.append(el("div", { class: "g-glabel", style: `left:${b.x + 8}px;top:${b.y + 4}px` }, gr.text));
@@ -1482,11 +1506,12 @@ const fitToc = () => {
   return true;
 };
 fitToc();
-// 図は、描く所（figSlots の 1 つずつ）をページに置いてから、その実の幅を測って描く。幅が変わったら（窓の幅を変えた・
-// 目次を開け閉めした・VS Code で横に分けた）描き直す。図の形（graph の向き・前後の並べ方・倍率）は幅で決まるので、描いた時の
-// 幅のままだと、狭めた窓で図が枠からはみ出した（2026-12-08、PR3268 の図）。描く幅は枠の内側（figure.fig の左右の
-// padding 16px と線 1px を引いた幅）
+// 図は、描く所（figSlots の 1 つずつ）をページに置いてから、その実の幅を測って描く。幅で形を決める図（BY_WIDTH。graph の
+// 向き・前後の並べ方・倍率）は、幅が変わったら（窓の幅を変えた・目次を開け閉めした・VS Code で横に分けた）描き直す。
+// 描いた時の幅のままだと、狭めた窓で図が枠からはみ出した（2026-12-08、PR3268 の図）。ほかの形は CSS で幅に沿うので描き直さない。
+// 描く幅は枠の内側（figure.fig の左右の padding 16px と線 1px を引いた幅）
 const FIG_INSET = 34;
+const BY_WIDTH = new Set(["graph"]);
 const figSlots = FIGS.map(() => el("div", { class: "fig-slot" }));
 function mountFigures() {
   FIGS.forEach((f, i) => {
@@ -1497,10 +1522,12 @@ function mountFigures() {
       const room = Math.max(240, slot.clientWidth - FIG_INSET);
       if (room === drawnAt) return;
       drawnAt = room;
+      // 外す図の箱から開いた札は閉じる（外れた箱に付いたまま残ると、同じ箱を押し直しても閉じない）
+      if (pop && slot.contains(pop.anchor)) closePop();
       slot.replaceChildren(...[draw(f, room)].flat().filter(Boolean));
     };
     paint();
-    if ("ResizeObserver" in window) { let q = 0; new ResizeObserver(() => { cancelAnimationFrame(q); q = requestAnimationFrame(paint); }).observe(slot); }
+    if (BY_WIDTH.has(f.kind) && "ResizeObserver" in window) { let q = 0; new ResizeObserver(() => { cancelAnimationFrame(q); q = requestAnimationFrame(paint); }).observe(slot); }
   });
 }
 if (A.lead || (A.explain || []).length || FIGS.length || A.points) {
