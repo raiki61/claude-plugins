@@ -77,7 +77,7 @@ for p in files:
         # この不変条件の当たる面（文字で読む呼び）かが緑の顔からは見えなかった
         textual += 1 if textish else 0
         if textish and "encoding" not in kw:
-            bad.append(f"{p.relative_to(root)}:{node.lineno}")
+            bad.append(f"{p.relative_to(root)}:{node.lineno}: 子の出力を文字で読むのに encoding が無い（Windows の既定 cp1252 で日本語が落ちる）")
 if not calls:
     print("NG subprocess の呼びが 1 件も見つからない（走査が空回り）")
     sys.exit(1)
@@ -191,7 +191,7 @@ if not entries:
     sys.exit(1)
 if bad:
     for b in bad:
-        print(f"NG {b}" if b.startswith(("tests/run.sh", "tests/run/")) or "起動の口" in b else f"NG {b}: 子の出力を文字で読むのに encoding が無い（Windows の既定 cp1252 で日本語が落ちる）")
+        print(f"NG {b}")
     sys.exit(1)
 print(f"SUB_ENCODING_OK（走査した呼び {calls} 件のうち文字で読む {textual} 件を突合／対象外 {calls - textual} 件: バイトで読むので既定コーデックに依らない"
       f"・{len(files)} ファイル・書く側 ファイルに書く形 {len(here)} 本・標準入力の形 {len(stdin_here)} 本と起動の口 {entries} 本〔うち同じ置き場の関数で直す {via_helper} 本〕）")

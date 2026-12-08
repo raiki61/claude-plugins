@@ -45,7 +45,10 @@
 7. `tests/run.sh` の検査は、そのプラグインのセクションを持つ部品（`tests/run/NN-<何を見るか>.sh`）に足す。部品が 1000 行を超えるなら、セクションの境目（heredoc・`if`・`for`・関数・行末の `\` で続く行の外）で切って新しい部品にし、番号は前後の部品の間の空いた 2 桁にする（`30` と `40` の間なら `35`）。
    - 部品の頭は、ほかの部品と同じ 3 行（shellcheck の `shell=bash` と、1 本ずつ見ると読めない変数の受け渡しの指摘 SC2154・SC2034 を外す行と、その訳）と、`# ---- … ----` の見出しにする。
    - `tests/run.sh` に部品の一覧は無い（置き場の glob で読む）。名前の形と順は、`tests/run.sh` の RUN_PARTS_OK の検査が見る。
-   - `tests/run.sh` の本文を読むツールは、部品も読む。台本の行の並びが要る物は `tests/run_parts.py` の `script_lines` を通し、名前や字を探すだけの物は `tests/run.sh` と `tests/run/*.sh`（名前の順）を読む。今の読み手は `scripts/doc-symbols.py`・`scripts/sub-encoding.py`（台本に埋めた Python が標準出力の encoding を直し、子の出力を文字で読むときに encoding を付けているか）・`tests/land-check.py`・`tests/py/` の `ledger.py`・`coverage_proof.py`・`broken_records.py` と、部品の中の LAND_CHECK_OK（`tests/land-check.py` の照合が台本の検査の名前と出力の形に合うか）の検査。
+   - `tests/run.sh` の本文を読むツールは、部品も読む。台本の行の並びが要る物は `tests/run_parts.py` の `script_lines` を通し、名前や字を探すだけの物は `tests/run.sh` と `tests/run/*.sh`（名前の順）を読む。今、この本文を読むのは次の物。
+     - スクリプト: `scripts/doc-symbols.py`、`tests/land-check.py`、`tests/py/` の `ledger.py`・`coverage_proof.py`・`broken_records.py`。
+     - スクリプト `scripts/sub-encoding.py`: 台本に埋めた Python が標準出力の encoding を直しているか、子の出力を文字で読む呼びに encoding を付けているかを確かめる。
+     - 部品の中の検査 LAND_CHECK_OK: `tests/land-check.py` の照合が、台本の検査の名前と出力の形に合っているかを確かめる。
 
 ## 今の形に分けた理由
 
