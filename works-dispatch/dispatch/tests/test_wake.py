@@ -34,6 +34,7 @@ import convos
 import delivers
 import rentfx
 import role_hook
+import roleshape
 import wake_check
 import wake_handoff
 import wake_hook
@@ -1850,23 +1851,23 @@ class Hook(unittest.TestCase):
         shape = os.path.join(self.src, ".claude", "company.toml")
         pathlib.Path(shape).write_text(toml.format(more=""), encoding="utf-8")
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ"}, self.g)
-        got = role_hook.keepalive_of(self.place, self.g.worktree_attrs(self.place), env=self.env)
+        got = roleshape.keepalive_of(self.place, self.g.worktree_attrs(self.place), env=self.env)
         # 会社の形に何も書かなくても送る。間はキャッシュの寿命から余裕を引いた秒
         self.assertEqual((got["every"], got["ttl"], got["limit"]), (300 - rolelaunch.KEEPALIVE_MARGIN, 300, 13))
         # 上限は会話のモデルのキャッシュの読みの値段で決める（Opus 5.5 は 0.05 倍で 25 本）
-        self.assertEqual(role_hook.keepalive_of(self.place, self.g.worktree_attrs(self.place), env=self.env, read=0.05)["limit"], 25)
+        self.assertEqual(roleshape.keepalive_of(self.place, self.g.worktree_attrs(self.place), env=self.env, read=0.05)["limit"], 25)
         # 窓口も読む（タスクは受けないが、出したタスクの返事を待つ間に送る）。窓口は部署でないので受け持ちを引かず、役の値で決める
-        self.assertEqual(role_hook.keepalive_of(self.src, {"role": "担当", "name": "調べ"}, env=self.env)["every"], 300 - rolelaunch.KEEPALIVE_MARGIN)
+        self.assertEqual(roleshape.keepalive_of(self.src, {"role": "担当", "name": "調べ"}, env=self.env)["every"], 300 - rolelaunch.KEEPALIVE_MARGIN)
         # 寿命の値を読めなければ、黙って 1 時間と見ずに送らず、訳を注記に出す
         pathlib.Path(shape).write_text(toml.format(more='settings = { promptCacheTtl = "10m" }\n'), encoding="utf-8")
         err = io.StringIO()
         with mock.patch.object(sys, "stderr", err):
-            self.assertIsNone(role_hook.keepalive_of(self.place, self.g.worktree_attrs(self.place), env=self.env))
+            self.assertIsNone(roleshape.keepalive_of(self.place, self.g.worktree_attrs(self.place), env=self.env))
         self.assertIn("'10m'", err.getvalue())
         # rent_or_buy = false の受け持ちの部署には送らない（窓口は受け持ちを引かないので、役の値で送る）
         pathlib.Path(shape).write_text(toml.format(more="rent_or_buy = false\n"), encoding="utf-8")
-        self.assertIsNone(role_hook.keepalive_of(self.place, self.g.worktree_attrs(self.place), env=self.env))
-        self.assertIsNotNone(role_hook.keepalive_of(self.src, {"role": "担当", "name": "調べ"}, env=self.env))
+        self.assertIsNone(roleshape.keepalive_of(self.place, self.g.worktree_attrs(self.place), env=self.env))
+        self.assertIsNotNone(roleshape.keepalive_of(self.src, {"role": "担当", "name": "調べ"}, env=self.env))
 
     def fresh_dept(self, **more):
         provision.mark(self.place, self.src, {"role": "担当", "name": "調べ", "ask": "a0", "delivered": "a0", "cleared": "a0",

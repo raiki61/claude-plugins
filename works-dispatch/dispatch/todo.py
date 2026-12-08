@@ -26,7 +26,7 @@ import jsonio
 import deliver_legacy
 import wakequeue
 from nodes import deliver
-from taskcore import ledger, questions as owner_questions, remind
+from taskcore import ledger, questions as owner_questions, remind, todoview
 
 
 def inboxes_from(starts, common_dir, records=deliver.records):
@@ -109,7 +109,7 @@ def _states_of(a):
     """--state の状態の並び。(並びか None, 知らない状態が在るか)。在れば止めた行を出す。"""
     if not getattr(a, "state", None):
         return None, False
-    states = [ledger.state_of(w.strip()) for w in a.state.split(",") if w.strip()]
+    states = [todoview.state_of(w.strip()) for w in a.state.split(",") if w.strip()]
     if not states or None in states:
         print(f"止めた: --state {a.state} に知らない状態が在る（使える物: "
               + "・".join(f"{k}（{v[0]}）" for k, v in ledger.STATES.items()) + "）")
@@ -122,7 +122,7 @@ def _write_html(a, view, forest, counted, filtering, top, inboxes, now):
     made = time.strftime("%Y-%m-%d %H:%M", time.localtime(now))
     try:
         with open(os.path.expanduser(a.html), "w", encoding="utf-8") as f:
-            f.write(ledger.page(forest, view, made, when, everything=filtering or a.all or top is not None, counted=counted,
+            f.write(todoview.page(forest, view, made, when, everything=filtering or a.all or top is not None, counted=counted,
                                 flat=filtering))
     except OSError as e:
         print(f"止めた: ページを書けない（{e}）")
@@ -141,9 +141,9 @@ def _show(a, view, rows, forest, counted, states, to, top, filtering, inboxes, n
         jsonio.dump({"schema": ledger.SCHEMA, "inboxes": inboxes, "notes": notes, "forest": forest, "reminders": rems,
                      "summary": {**counted, "filter": {"states": states, "to": to} if filtering else None}}, None)
         return 0
-    out = ledger.lines(forest, when, now if filtering else None)
+    out = todoview.lines(forest, when, now if filtering else None)
     empty = "当たるタスクは無い" if filtering else "開いているタスクは無い（完了した物は --all で出す）"
-    print("\n".join([f"! {n}" for n in notes] + reminder_lines(rems) + [ledger.tally_line(counted), ""] + (out or [empty])))
+    print("\n".join([f"! {n}" for n in notes] + reminder_lines(rems) + [todoview.tally_line(counted), ""] + (out or [empty])))
     return 0
 
 
@@ -163,15 +163,15 @@ def todo(a, ports, cwd):
     if bad:
         return 2
     to = getattr(a, "to", None)
-    ids = ledger.scope(view, top, to)
-    counted = ledger.tally(view, ids, now)
+    ids = todoview.scope(view, top, to)
+    counted = todoview.tally(view, ids, now)
     filtering = states is not None or bool(to)
     if filtering and states is None:
         states = list(ledger.STATES) if a.all else ["queued", "working", "waiting"]
     if a.html:
-        forest = ledger.flat(view, ids, states) if filtering else ledger.select(view, top, everything=True)
+        forest = todoview.flat(view, ids, states) if filtering else todoview.select(view, top, everything=True)
         return _write_html(a, view, forest, counted, filtering, top, inboxes, now)
-    forest = ledger.flat(view, ids, states) if filtering else ledger.select(view, top, everything=a.all or top is not None)
+    forest = todoview.flat(view, ids, states) if filtering else todoview.select(view, top, everything=a.all or top is not None)
     return _show(a, view, rows, forest, counted, states, to, top, filtering, inboxes, now)
 
 

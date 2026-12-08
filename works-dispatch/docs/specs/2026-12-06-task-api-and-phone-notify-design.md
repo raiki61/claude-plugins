@@ -401,7 +401,7 @@ Memoria の側の作り込みは 2 の後（司令塔の見立て「Memoria の�
 9 の 1（重大度と通知）と 2（API）を作ったときに、この設計から替えた所と、決めた所。使い方は [docs/api.md](../api.md)。
 
 - **値を返す入口は、CLI を別の処理として打つ形にした**。`orders`・`says`・`board` を辞書を受ける形に書き替えず、受け口の層に渡す 3 つの関数
-  （`dispatch._api_entries` の中の入口で、`--ask`・`--note`・`--settle` に 1 つずつ対応する）が、`dispatch.py --ask`・`--note`・`--settle` を、
+  （`apicmds.api_entries` の中の入口で、`--ask`・`--note`・`--settle` に 1 つずつ対応する）が、`dispatch.py --ask`・`--note`・`--settle` を、
   隠しの引数 `--id`（外から来た番号）・`--via`（どの口から来たか。`api` か `mcp`）・`--result`（番号などの値を JSON で書くファイル）を付けて打つ。
   `orders`・`says`・`board` は、それぞれ `--ask`・`--note`・`--settle` の処理を持つ `dispatch/` の下のモジュール。2 段の検査は、1 段目に `--dry-run`（止める条件だけを調べる）を打ち、
   通れば 2 段目として本番の起動を裏のスレッドで打つ。訳は 3 つ。
@@ -451,7 +451,7 @@ Memoria の側の作り込みは 2 の後（司令塔の見立て「Memoria の�
 - **取り手の名前は部署の clone とブランチから決める**: `local/dept-<ブランチ名を小文字の `[a-z0-9._-]` に直した物（40 字まで）>-<clone の場所とブランチ名をつなげた字の SHA-256 の頭 8 字（16 進）>`。3 の「取り手の名前」が
   「部署の会話が使うときに何を `claimant` に渡すかは会社の形の側で決める」とした物。会話の id にしないのは、起動の前（会話がまだ無い）に取るため。
   同じ部署の起動し直し（`--move`・確認の画面で止まった起動の後に始まった会話）は同じ名前なので通る。同じ作業場の 2 本目の会話は取りでは
-  止まらず、今までどおり会話の始まりのフック（`role_hook.take_seat`）と、`--task` の「同じ名前の会話がもう開いている」の検査が止める。
+  止まらず、今までどおり会話の始まりのフック（`roleseat.take_seat`）と、`--task` の「同じ名前の会話がもう開いている」の検査が止める。
 - **取る所は 3 つ**。どれも部署の属性を書く前に取り、ほかの部署が生きた lease を持てば渡さない。
   1. `--ask` が部署を新しく立てる道（`orders._ask`）: 頼み直し（`--take <番号> --ask <宛先>`）のタスクはログに在るので、立てる前に取り、
      ほかの部署が持てば止める。新しく振る番号はまだログに無く取れない（取りの入口は 404 を返す）ので、部署を立てた後に取る。立てられなかったら外す。
@@ -490,7 +490,7 @@ Memoria の側の作り込みは 2 の後（司令塔の見立て「Memoria の�
   環境変数 `CLAUDE_PROJECT_DIR` で渡し、起動する場所（cwd）は文書に決まりが無い（https://code.claude.com/docs/en/mcp ）。そこで `CLAUDE_PROJECT_DIR` が
   在ればそれを、無ければ起動された場所を使う。Codex は設定の `cwd` で場所を渡す（https://developers.openai.com/codex/mcp ）。
 - **依頼元**: 5 のとおり、`ask`・`note` は CLI の `--ask`・`--note` を、サーバーを起動した会話から打ったのと同じにする。11 の値を返す入口
-  （`dispatch._api_entries`）に `mcp` の形を足し、API の形と違って会話の id（`CLAUDE_CODE_SESSION_ID`）を外さず、`--from-name` を付けない。
+  （`apicmds.api_entries`）に `mcp` の形を足し、API の形と違って会話の id（`CLAUDE_CODE_SESSION_ID`）を外さず、`--from-name` を付けない。
   会話は、その会話の印（id・herdr の窓）が環境に在れば決まり、無ければ CLI と同じ「依頼元が分からない」の注記になる。行の `via` は `mcp`。
   実機で確かめた（2026-12-07、Claude Code 2.1.337。環境を書き出すだけの MCP のサーバーを `claude -p --mcp-config` で 1 度起動した）: Claude Code は
   stdio のサーバーに、その会話の id（`CLAUDE_CODE_SESSION_ID`。会話の `session_id` と同じ値）・`CLAUDE_PROJECT_DIR`・herdr の窓の印（`HERDR_PANE_ID` など。

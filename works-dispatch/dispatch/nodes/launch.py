@@ -126,7 +126,7 @@ def start_background(row, pane, name, settings, text, h=term, posix=None, pause=
 
 
 # run_when_shell が、ペインの前にシェルが戻るのを見る回数と間（秒）。確認の画面に答えた後、起動の打ち込み（claude --bg）がシェルに
-# 戻るのを待つ（役のフックの role_hook.take_seat が使う）
+# 戻るのを待つ（役のフックの roleseat.take_seat が使う）
 ATTACH_LOOKS, ATTACH_PAUSE = 20, 0.5
 
 

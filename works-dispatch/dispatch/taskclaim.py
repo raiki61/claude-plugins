@@ -4,7 +4,7 @@ api_core.Core.claim と芯の taskcore/claim.py で、ここは部署の側の 3
 
 - 取り手の名前（claimant_of）: 部署の会社の clone とブランチから決める。同じ部署の起動し直し（--move・確認で止まった起動の後に始まった
   会話）は同じ名前なので取り直しが通り、ほかの部署が同じタスクを取ろうとすると、生きた lease があれば 409 held で断られる。同じ作業場の
-  2 本目の会話は、取りでなく、会話の始まりのフック（role_hook.take_seat）と --task の同じ名前の会話の検査が止める。
+  2 本目の会話は、取りでなく、会話の始まりのフック（roleseat.take_seat）と --task の同じ名前の会話の検査が止める。
 - 取る（take）: 渡す道（--ask が部署を立てる道・待ち受けが順番待ちを渡す道・--take）が、部署の属性を書く前に呼ぶ。答えは
   「取れた」「ほかが持つ」「取らずに渡す（割り当てがほかの者・タスクがログに無い・閉じている）」の 3 つ。取れたら、属性 company.claim
   （JSON {"ask", "claimant", "fence", "until"}）に書く物を返す。
@@ -23,7 +23,7 @@ import re
 import time
 
 import api_core
-import board
+import boardview
 from nodes import deliver
 
 ATTR = "claim"            # 部署の属性 company.claim（JSON {"ask", "claimant", "fence", "until"}）
@@ -44,7 +44,7 @@ def claimant_of(source, branch):
 
 def _core(inboxes, git, env, clock):
     starts = [x for x in dict.fromkeys(inboxes) if x]
-    return api_core.Core(None, None, None, board.inbox_for(starts, git.common_dir), now=clock, env=env)
+    return api_core.Core(None, None, None, boardview.inbox_for(starts, git.common_dir), now=clock, env=env)
 
 
 def _stamp(ask_id, lease):

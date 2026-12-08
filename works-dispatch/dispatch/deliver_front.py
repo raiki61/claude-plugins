@@ -198,7 +198,7 @@ def severity_of(q):
 
 
 SEVERITY_NOTE = " [severity: {}]"   # 持ち主の問いの行の、担当者の前に書き添える札
-SEVERITY_TAIL_RE = re.compile(r"\s*\[severity: (P[0-2])\]\s*$")   # 担当者の前の部分の末尾に在る札（board.owner_questions_of が読む）
+SEVERITY_TAIL_RE = re.compile(r"\s*\[severity: (P[0-2])\]\s*$")   # 担当者の前の部分の末尾に在る札（boardview.owner_questions_of が読む）
 OF_NOTE = "（元の問い: {}）"   # 上へ写して返した問いの行の、問いの字の後ろに書き添える元の問い（open_holders が読み戻す）
 OF_TAIL_RE = re.compile(rf"（元の問い: ({OF_RE.pattern})）(?=(?:\s*\[severity: P[0-2]\])?\s*$)")   # 担当者の前の部分の末尾の、元の問いの札
 
@@ -206,7 +206,7 @@ OF_TAIL_RE = re.compile(rf"（元の問い: ({OF_RE.pattern})）(?=(?:\s*\[sever
 def render_open(questions):
     """未解決の質問（頭書きの open）を、要約の本文の「未解決の質問」の字にする（受信箱の要約・依頼元の窓・結果報告の検査に渡す）。無ければ「なし」。
     持ち主の問い（担当者が owner:choose・owner:confirm）の行には、担当者の前に重大度の札（「[severity: P0]」）を書き添える。担当者は行の末尾のまま
-    （board.holder_at・HOLDER_RE が末尾の担当者を読む）。"""
+    （boardview.holder_at・HOLDER_RE が末尾の担当者を読む）。"""
     lines = []
     for q in questions or []:
         text = " ".join(str(q.get("question") or "").split())

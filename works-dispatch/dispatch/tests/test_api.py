@@ -11,7 +11,7 @@ import types
 import unittest
 
 import api_core
-import board
+import boardhttp
 from nodes import deliver
 
 TID = "20261207-010203-abcdef"
@@ -268,8 +268,8 @@ class Routes(Env):
             task_view=lambda view, tid, now: (404, {"reason": "not_found"}))
         snap = types.SimpleNamespace(fresh=lambda: (b"{}", 1), view={"schema": 1, "tasks": {}, "roots": []}, qs=[],
                                      cond=threading.Condition())
-        api = {"core": fake_core, "tokens": api_core.Tokens(path), "fails": board.Fails(pause=lambda s: None)}
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), board.handler(snap, b"<html></html>", api))
+        api = {"core": fake_core, "tokens": api_core.Tokens(path), "fails": boardhttp.Fails(pause=lambda s: None)}
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), boardhttp.handler(snap, b"<html></html>", api))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -328,13 +328,13 @@ class Entries(unittest.TestCase):
     """dispatch.py の値を返す入口が、CLI と同じコマンドを、会話の id を外した環境で打つこと。"""
 
     def test_ask_runs_the_cli_with_front_matter_and_without_the_session(self):
-        import dispatch
+        import apicmds
         seen = {}
 
         def run(cmd, **kw):
             seen["cmd"], seen["env"] = cmd, kw["env"]
             return types.SimpleNamespace(returncode=0, stdout="ok", stderr="")
-        ask, note, settle = dispatch._api_entries("/x", env={"CLAUDE_CODE_SESSION_ID": "s", "HOME": "/h"}, run=run)
+        ask, note, settle = apicmds.api_entries("/x", env={"CLAUDE_CODE_SESSION_ID": "s", "HOME": "/h"}, run=run)
         got = ask({"to": "co", "title": "T \"q\"", "text": "本文", "boss": "memoria", "via": "api", "id": TID, "single": True}, True)
         self.assertEqual(got["rc"], 0)
         self.assertNotIn("CLAUDE_CODE_SESSION_ID", seen["env"])
@@ -346,13 +346,14 @@ class Entries(unittest.TestCase):
         self.assertIn(f"--id={TID}", cmd)
 
     def test_values_starting_with_a_dash_stay_values(self):
+        import apicmds
         import dispatch
         seen = {}
 
         def run(cmd, **kw):
             seen["cmd"] = cmd
             return types.SimpleNamespace(returncode=0, stdout="", stderr="")
-        _, note, _ = dispatch._api_entries("/x", env={}, run=run)
+        _, note, _ = apicmds.api_entries("/x", env={}, run=run)
         note({"task": TID, "text": "--board", "boss": "-x", "via": "api", "id": NID})
         self.assertIn("--text=--board", seen["cmd"])
         self.assertIn("--from-name=-x", seen["cmd"])

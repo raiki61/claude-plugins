@@ -8,10 +8,10 @@ tools/list・tools/call と ping だけ）。ツールは --board の /api/v1/ �
 
 - 会社: 打った場所の git から決める。場所は、会話のツールが起動したサーバーに渡すプロジェクトのルート（chat.PROJECT_ENV。
   https://code.claude.com/docs/en/mcp ）が在ればそれ、無ければ起動された場所（Codex は設定の cwd で渡す）。読みは --board と同じに、その会社の受信箱からログを
-  たどる（board.read_view を呼ぶたびに読み直す）。書きは CLI の --ask・--note を同じ場所から打つ。
+  たどる（boardview.read_view を呼ぶたびに読み直す）。書きは CLI の --ask・--note を同じ場所から打つ。
 - 範囲: 環境変数 WORKS_DISPATCH_SCOPE（read か ask。既定 ask）。owner と知らない値は起動を断る。read なら書くツールを出さない。
   同じ OS ユーザーの AI への防壁ではなく、取り違えを防ぐ物（設計の 3 の「認証」）。
-- 依頼元: CLI の --ask を打ったときと同じに、打った会話から決める（dispatch._api_entries の mcp）。取り手の名前は local/<claimant>。
+- 依頼元: CLI の --ask を打ったときと同じに、打った会話から決める（apicmds.api_entries の mcp）。取り手の名前は local/<claimant>。
 - 標準出力は JSON-RPC だけに使う。起動したら sys.stdout を標準エラーに向け直し、ほかの部品の print が混ざらないようにする。
 """
 
@@ -22,7 +22,7 @@ import time
 import traceback
 
 import api_core
-import board
+import boardview
 import installed
 from nodes import deliver
 from ports import chat
@@ -238,11 +238,11 @@ def serve(ports, cwd, make_core, stdin=None, stdout=None):
         print(f"止めた: {cwd} が git でないので、どの会社の受信箱を読むかが決まらない（会社の本社か部署の場所で起動する）", file=sys.stderr)
         return 2
     starts = [deliver.inbox_of(common)]
-    core = make_core(board.inbox_for(starts, ports.git.common_dir))
+    core = make_core(boardview.inbox_for(starts, ports.git.common_dir))
 
     def read():
-        _, rows, view = board.read_view(starts, ports.git.common_dir)
-        return view, board.questions(rows, view)
+        _, rows, view = boardview.read_view(starts, ports.git.common_dir)
+        return view, boardview.questions(rows, view)
     out, before = stdout or sys.stdout.buffer, sys.stdout
     sys.stdout = sys.stderr   # ほかの部品の print を JSON-RPC の道に混ぜない
     try:

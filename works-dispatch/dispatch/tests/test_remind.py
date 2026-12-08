@@ -19,7 +19,7 @@ import delivers
 import reminds
 import todo
 from nodes import deliver, wake
-from taskcore import ledger, remind
+from taskcore import ledger, remind, todoview
 
 A = "20261019-000001-aaaaaa"
 
@@ -63,15 +63,15 @@ class Node(unittest.TestCase):
         t = view["tasks"][A]
         self.assertEqual((t["state"], t["follows"], t["reminders"], t["open"]), ("done", [], [r], True))
         self.assertEqual(list(view["tasks"]), [A])   # タスクの木には入れない
-        self.assertEqual(ledger.awaited(view, A), [r])
-        (node,) = ledger.select(view)
+        self.assertEqual(todoview.awaited(view, A), [r])
+        (node,) = todoview.select(view)
         self.assertEqual([x["id"] for x in node["reminders"]], [r])
-        self.assertIn(f"→ 続き（リマインダー）: {r}  測りを頼み直す", "\n".join(ledger.lines([node])))
-        self.assertIn("測りを頼み直す", ledger.page(ledger.select(view, everything=True), view, "now"))
+        self.assertIn(f"→ 続き（リマインダー）: {r}  測りを頼み直す", "\n".join(todoview.lines([node])))
+        self.assertIn("測りを頼み直す", todoview.page(todoview.select(view, everything=True), view, "now"))
         rows.append({"id": r, "kind": "remind-done", "at": 4})
         view = ledger.build(rows, reminders=remind.project(rows))
-        self.assertEqual((view["tasks"][A]["open"], ledger.awaited(view, A), ledger.select(view)), (False, [], []))
-        self.assertIn("リマインダー、閉じた", "\n".join(ledger.lines(ledger.select(view, everything=True))))
+        self.assertEqual((view["tasks"][A]["open"], todoview.awaited(view, A), todoview.select(view)), (False, [], []))
+        self.assertIn("リマインダー、閉じた", "\n".join(todoview.lines(todoview.select(view, everything=True))))
 
 
 class Flow(unittest.TestCase):

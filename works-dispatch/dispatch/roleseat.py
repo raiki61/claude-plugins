@@ -1,0 +1,186 @@
+"""会話の始まりの、部署の会話の席の取り合い。やり直しで変わった会話の id の書き直し（refresh_session）・確認で止まった起動の後に始まった
+会話が席を取る（take_seat）・2 本目の裏の会話を止める（stand_down・stood_down）・役の本文を足してよい会話かの判定（seated）を持つ。
+役の本文を組む処理と、そのほかのフックの処理は role_hook.py に在る。role_hook.py から分けた。
+"""
+
+import json
+import os
+import sys
+
+import config
+import filex
+import gitx
+from nodes import launch, provision
+from ports import chat, chat_proc, term
+
+
+# 会話の id が変わるやり直し（SessionStart の source）
+RENEWED = ("clear", "compact", "resume")
+
+
+def refresh_session(payload, cwd, attrs, same=lambda attrs: chat_proc.in_process(attrs.get("pid"))):
+    """部署か本社の窓口の会話をやり直して会話の id が変わったら、属性 company.session を書き直す。書いたら新しい id、書かなければ None。"""
+    sid = payload.get("session_id")
+    if not (attrs.get("role") and sid and payload.get("source") in RENEWED and attrs.get("session") != sid):
+        return None
+    here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
+    if not here or not common:
+        return None
+    if provision.desk_seat(here, common, attrs) and not same(attrs):
+        return None   # 窓口の席（本社か、本社の属性が写った作業場）の、窓口でない会話
+    provision.mark(cwd, gitx.root_of(common), provision.renew_session(attrs, sid), gitx)
+    return sid
+
+
+# 2 本目の会話の印（裏の会話の置き場 CLAUDE_JOB_DIR の下のファイル）。会話の始まり（take_seat）が書き、UserPromptSubmit（prompt）が
+# 見て、この会話への発言を止める。置き場は会話を消すと一緒に消える
+STANDDOWN = "works-dispatch-standdown"
+ENDED = ("done", "failed", "stopped")
+
+
+def _held_alive(attrs, env, listed=None):
+    """属性の会話（company.session）が会話の一覧で動いているなら、その 1 件。一覧は属性のアカウント（company.account）の設定のフォルダで
+    読む（dispatch の設定に無ければ、この会話のフォルダ）。読めなければ None（止めない側に倒す）。"""
+    if listed is None:
+        folder = next((x.config_dir for x in _accounts(attrs, env) if x.name == attrs.get("account")), None)
+        try:
+            listed = chat.sessions(folder)
+        except chat.Error:
+            return None
+    return next((x for x in listed if x.get("sessionId") == attrs.get("session") and x.get("state") not in ENDED), None)
+
+
+def _attach_later(blocked, job, cwd, h=term, pause=None, looks=launch.ATTACH_LOOKS):
+    """確認の画面で止まった起動の印（provision.BLOCKED_START の JSON）のペインに、シェルが前に戻るのを待って attach を打つ
+    （打つのは launch ノード。D4）。打てなければ訳。"""
+    try:
+        mark = json.loads(blocked)
+        pane, command = mark["pane"], mark.get("command")
+    except (ValueError, TypeError, KeyError) as e:
+        return f"確認で止まった起動の印を読めない（{e}）"
+    try:
+        # 印のペインがほかの場所に使い直されていたら打たない（印は確認に答えずに置かれた間だけ残る。残っている間に、ペインが
+        # 別の作業場に移っていることがある）
+        info = next((p for p in h.panes() if p.get("pane_id") == pane), None)
+        top = gitx.toplevel(cwd) or cwd
+        if not info or not info.get("cwd") or not filex.inside(info["cwd"], top):
+            return f"ペイン {pane} がこの作業場に無いので attach を打たなかった（窓で {chat.attach_command(command, job)} を打つ）"
+        if launch.run_when_shell(pane, chat.attach_command(command, job), h, pause, looks):
+            return None
+    except h.Error as e:
+        return f"ペイン {pane} に attach を打てなかった（{e}）"
+    return f"ペイン {pane} の前にシェルが戻らないので attach を打たなかった（窓で {chat.attach_command(command, job)} を打つ）"
+
+
+def take_seat(payload, cwd, attrs, env=os.environ, listed=None, h=term, pause=None):
+    """新しく起動した裏の会話（SessionStart の source が startup で、CLAUDE_JOB_DIR の在る会話）が、部署の会話の席を取る。
+    返すのは (今の属性, 2 本目の会話なら席に座る会話の 1 件、ほかは None, 注記の並び)。
+    - 確認の画面で止まった起動の印（provision.BLOCKED_START）が在り、属性の会話が動いていなければ、この会話を部署の会話として属性に書き、
+      印を消し、印のペインに attach を打つ（確認に答えた後に始まった会話を、誰も属性に書かず窓にもつながなかった）。
+    - 属性の会話が別に動いていれば、この会話は同じ作業場の 2 本目。属性は書き換えず、座る会話を返す（呼ぶ側が役の本文の代わりに
+      引く文を足し、発言を止める）。2 本目は、ペインへの貼り付けで起動のコマンドがもう一度打たれて起きた（2026-12-06、my_notes の
+      タスク 265241。窓口の作業場の会話 b1504c13 の 10 秒後に cd5e5154 が同じ作業場で始まった）。
+    取り合いは作業場の git の場所のロック（provision.START_LOCK）の中で属性を読み直して決める（先に書いた会話が席を取る。
+    https://en.wikipedia.org/wiki/Compare-and-swap と同じ形）。窓口の席・部署でない場所・裏でない会話には何もしない。"""
+    sid, job = payload.get("session_id"), chat.job_of(env)
+    if payload.get("source") != "startup" or not (sid and job and attrs.get("role")):
+        return attrs, None, []
+    here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
+    if not here or not common or provision.desk_seat(here, common, attrs):
+        return attrs, None, []
+    if not attrs.get(provision.BLOCKED_START) and not (attrs.get("session") and attrs["session"] != sid and attrs.get("job") != job):
+        return attrs, None, []   # ふつうの起動（--task がこの後に会話の id を書く）か、属性の会話そのもの
+    notes = []
+    with filex.lock(os.path.join(here, provision.START_LOCK)):
+        attrs = gitx.worktree_attrs(cwd)   # 同じ時に始まった会話が先に書いたかを、ロックの中で読み直す
+        held = _held_alive(attrs, env, listed) if attrs.get("session") and attrs["session"] != sid else None
+        if held and held.get("id") != job:
+            return attrs, held, notes
+        blocked = attrs.get(provision.BLOCKED_START)
+        if not blocked:
+            return attrs, None, notes
+        provision.mark(cwd, gitx.root_of(common), {"session": sid, "job": job, provision.BLOCKED_START: None}, gitx)
+        attrs = gitx.worktree_attrs(cwd)
+    why = _attach_later(blocked, job, cwd, h, pause)
+    notes.append(f"確認の画面で止まっていた起動の後に始まったこの会話を、部署の会話として属性に書いた（会話 {job}）"
+                 + (f"。{why}" if why else "。窓に attach を打った"))
+    return attrs, None, notes
+
+
+# terms: english-begin
+STANDDOWN_TEXT = ("This conversation is a second background conversation in a department workspace that already has a live one "
+                  "(the department conversation is job {held}). It most likely started from a launch command pasted into the window. "
+                  "Do not work in this workspace and do not run any works-dispatch command. End the turn now. "
+                  "The machine blocks every prompt to this conversation; remove it with `{remove}`.")
+STANDDOWN_AGAIN = ("This conversation was stopped as a second background conversation in a department workspace. "
+                   "Do not work here and do not run any works-dispatch command. End the turn now.")
+# terms: english-end
+STANDDOWN_REASON = ("works-dispatch: この会話は、部署の会話（{held}）が動いている作業場で始まった 2 本目の裏の会話なので、発言を止めた。"
+                    "要らないので `{remove}` で消す（部署の会話は `{attach}` で窓に開く）")
+
+
+def _accounts(attrs, env):
+    """dispatch の設定のアカウントの並び。読めなければ空（会話の始まりを止めない）。"""
+    try:
+        return config.load(attrs.get("config"), env, missing_ok=True).accounts
+    except Exception:   # noqa: BLE001（設定が読めなくても会話の始まりを止めない）
+        return ()
+
+
+def standdown_words(held, job, attrs, env):
+    """2 本目の会話に出す (会話に足す英語の文, 持ち主に見せる止めの訳)。消すコマンドはこの会話のアカウント（CLAUDE_CONFIG_DIR）の物、
+    開くコマンドは部署の会話のアカウント（company.account）の物。"""
+    accounts_ = _accounts(attrs, env)
+    mine = chat.config_folder(None, env)
+    own = next((x.command for x in accounts_ if chat.config_folder(x.config_dir, {}) == mine), None)
+    theirs = next((x.command for x in accounts_ if x.name == attrs.get("account")), None)
+    remove = f"{own or chat.COMMAND} rm {job}"
+    shown = held.get("id") or attrs.get("job") or held.get("sessionId")
+    return (STANDDOWN_TEXT.format(held=shown, remove=remove),
+            STANDDOWN_REASON.format(held=shown, remove=remove, attach=chat.attach_command(theirs, shown)))
+
+
+def seated(payload, cwd, attrs, running=None, same=None):
+    """この会話に、その場所の役の本文を足してよいか。部署の worktree なら足す。窓口の席（本社〔代表の clone〕か、本社の属性が写って
+    残った作業場。provision.desk_seat）では、窓口の席に座る会話だけ:
+    属性の会話（company.session）か、--desk を打った会話と同じ処理（company.pid。/clear の後）か、窓口の会話が動いていない
+    ときに窓口の名前（company.name か前の名前）を付けて起動した会話（claude --name）。代表の clone で起きた試しや裏の 1 回きりの処理
+    （claude -p。名前が無い）と、窓口が動いている間に起きたほかの会話には足さない（それらが窓口として振る舞い、--desk で席を
+    取った。53d5d1・6be241）。"""
+    if not provision.desk_seat(gitx.git_dir(cwd), gitx.common_dir(cwd), attrs):
+        return True
+    running = running or chat_proc.running
+    same = same or (lambda attrs: chat_proc.in_process(attrs.get("pid")))
+    sid = payload.get("session_id")
+    if sid and sid == attrs.get("session") or same(attrs):
+        return True
+    if running(attrs.get("pid")):
+        return False
+    title = payload.get("session_title")
+    return bool(title) and title in [attrs.get("name"), *gitx.former_names(attrs)]
+
+
+def stand_down(held, attrs, env):
+    """2 本目の会話の始まり: 役の本文の代わりに引く文を足し、裏の会話の置き場に印（STANDDOWN）を書く（以後の発言は prompt が止める）。"""
+    job = chat.job_of(env)
+    text, reason = standdown_words(held, job, attrs, env)
+    try:
+        with open(os.path.join(env[chat.JOB_ENV], STANDDOWN), "w", encoding="utf-8") as f:
+            f.write(reason)
+    except OSError as e:
+        print(f"works-dispatch: 2 本目の会話の印を書けなかった（{e}）。発言は止まらない", file=sys.stderr)
+    print(reason, file=sys.stderr)
+    print(chat.added_context(chat.START, text))
+    return 0
+
+
+def stood_down(env):
+    """この会話が 2 本目の会話の印（STANDDOWN）を持てば、止めの訳。無ければ None。"""
+    folder = env.get(chat.JOB_ENV)
+    if not folder:
+        return None
+    try:
+        with open(os.path.join(folder, STANDDOWN), encoding="utf-8") as f:
+            return f.read().strip() or "works-dispatch: 同じ作業場の 2 本目の会話なので、発言を止めた"
+    except OSError:
+        return None

@@ -25,6 +25,11 @@ from unittest import mock
 
 from . import schemacheck
 import board
+import boardhttp
+import boardsettle
+import boardsnap
+import boardview
+import mdview
 import todo
 import installed
 import deliver_front
@@ -33,7 +38,8 @@ from taskcore import ledger
 from taskcore import goal as G
 from taskcore import area as AR
 from taskcore.questions import asking as questions_asking, resolve as questions_resolve, unlinked as questions_unlinked
-from taskcore.questions import ACTED, forgotten as questions_forgotten
+from taskcore.questions import ACTED, SETTLED, forgotten as questions_forgotten, pick
+from taskcore.views import DONE_LIMIT, SCHEMA, TITLE_MAX, files_of
 
 A, B = "20261201-000001-aaaaaa", "20261201-000002-bbbbbb"
 D1, D2 = "20261202-000001-111111", "20261202-000002-222222"
@@ -107,9 +113,9 @@ CHOOSE, CONFIRM = deliver.OWNER_KEYS["owner:choose"], deliver.OWNER_KEYS["owner:
 
 
 def run(rows, now=NOW, read=None, **kw):
-    """ログの行から --board の射影（board.model）。行は ledger.merge で時刻の順にする。"""
+    """ログの行から --board の射影（boardview.model）。行は ledger.merge で時刻の順にする。"""
     rows = ledger.merge(rows)
-    return board.model(rows, ledger.build(rows), now=now, read=read or (lambda _: None), **kw)
+    return boardview.model(rows, ledger.build(rows), now=now, read=read or (lambda _: None), **kw)
 
 
 def ids(entries):
@@ -175,14 +181,14 @@ class Questions(unittest.TestCase):
                                    {"question": "部署で追う", "holder": B},
                                    {"question": "出す前に確かめる 担当者: の字を含む問い", "holder": "owner:confirm"}])
         text = pathlib.Path(f).read_text(encoding="utf-8")
-        self.assertEqual(board.owner_questions_of(text), [("choose", "A と B のどちらを採るか", "P2"),
+        self.assertEqual(boardview.owner_questions_of(text), [("choose", "A と B のどちらを採るか", "P2"),
                                                           ("confirm", "出す前に確かめる 担当者: の字を含む問い", "P2")])
 
     def test_owner_questions_are_read_from_front_matter_too(self):
         text = '+++\n[[open]]\nquestion = "選ぶ"\nholder = "owner:choose"\n\n[[open]]\nquestion = "x"\nholder = "my_notes"\n+++\n## 結論\nx\n'
-        self.assertEqual(board.owner_questions_of(text), [("choose", "選ぶ", "P2")])
+        self.assertEqual(boardview.owner_questions_of(text), [("choose", "選ぶ", "P2")])
         text = '+++\n[[open]]\nquestion = "急ぐ"\nholder = "owner:confirm"\nseverity = "P0"\n+++\n## 結論\nx\n'
-        self.assertEqual(board.owner_questions_of(text), [("confirm", "急ぐ", "P0")])
+        self.assertEqual(boardview.owner_questions_of(text), [("confirm", "急ぐ", "P0")])
 
     def test_the_severity_written_in_the_summary_is_read_back_and_kept_out_of_the_question(self):
         f = self.summary("d1.md", [{"question": "止まっている", "holder": "owner:choose", "severity": "P0"},
@@ -191,42 +197,42 @@ class Questions(unittest.TestCase):
                                    {"question": "急がない", "holder": "owner:choose"}])
         text = pathlib.Path(f).read_text(encoding="utf-8")
         self.assertIn("- 止まっている [severity: P0] 担当者: 持ち主（価値で選ぶ）", text)
-        self.assertEqual(board.owner_questions_of(text), [("choose", "止まっている", "P0"),
+        self.assertEqual(boardview.owner_questions_of(text), [("choose", "止まっている", "P0"),
                                                           ("confirm", "今日中に [severity: P2] の字を含む", "P1"),
                                                           ("choose", "急がない", "P2")])
         line = "- 止まっている [severity: P0] 担当者: 持ち主（価値で選ぶ）"
-        self.assertEqual(board.holder_at(line), (line.rindex("担当者"), "持ち主（価値で選ぶ）"))   # 札は書かれた字のまま（重大度の札を名前に入れない）
+        self.assertEqual(boardview.holder_at(line), (line.rindex("担当者"), "持ち主（価値で選ぶ）"))   # 札は書かれた字のまま（重大度の札を名前に入れない）
 
     def test_only_owner_holders_count_and_settled_closes_them(self):
         f1 = self.summary("d1.md", [{"question": "一", "holder": "owner:choose"}, {"question": "二", "holder": "owner:confirm"}])
         rows = ledger.merge([ask(A, 1), delivered(D1, A, 2, [CHOOSE, CONFIRM], f1), delivered(D2, B, 3, ["割り振り"]),
                              delivered(D1, A, 2, [CHOOSE, CONFIRM], f1) | {"copy": True}])   # 2 つのログに在る同じ結果報告は 1 度だけ
         view = ledger.build(rows)
-        qs = board.questions(rows, view)
+        qs = boardview.questions(rows, view)
         self.assertEqual([(q["id"], q["kind"], q["text"], q["company"]) for q in qs],
                          [(f"{D1}#1", "choose", "一", "co"), (f"{D1}#2", "confirm", "二", "co")])
-        rows2 = rows + [{"id": "x1", "kind": board.SETTLED, "at": 5, "deliver": D1, "ask": A, "n": [2]}]
-        self.assertEqual([q["settled"] for q in board.questions(rows2, view)], [None, 5])
-        rows3 = rows2 + [{"id": "x2", "kind": board.SETTLED, "at": 6, "deliver": D1, "ask": A, "n": None}]
-        self.assertEqual([q["settled"] for q in board.questions(rows3, view)], [6, 5])
+        rows2 = rows + [{"id": "x1", "kind": SETTLED, "at": 5, "deliver": D1, "ask": A, "n": [2]}]
+        self.assertEqual([q["settled"] for q in boardview.questions(rows2, view)], [None, 5])
+        rows3 = rows2 + [{"id": "x2", "kind": SETTLED, "at": 6, "deliver": D1, "ask": A, "n": None}]
+        self.assertEqual([q["settled"] for q in boardview.questions(rows3, view)], [6, 5])
 
     def test_a_count_that_does_not_match_the_ledger_keeps_the_items_without_text(self):
         f1 = self.summary("d1.md", [{"question": "一", "holder": "owner:choose"}])
         rows = [ask(A, 1), delivered(D1, A, 2, [CHOOSE, CHOOSE], f1)]
-        self.assertEqual([q["text"] for q in board.questions(rows, ledger.build(rows))], [None, None])
+        self.assertEqual([q["text"] for q in boardview.questions(rows, ledger.build(rows))], [None, None])
 
     def test_failed_deliveries_and_notices_are_skipped(self):
         rows = [ask(A, 1), delivered(D1, A, 2, [CHOOSE]) | {"status": "failed"}, delivered(D2, A, 3, [CHOOSE]) | {"to": "担当"}]
-        self.assertEqual(board.questions(rows, ledger.build(rows), read=lambda _: None), [])
+        self.assertEqual(boardview.questions(rows, ledger.build(rows), read=lambda _: None), [])
 
     def test_pick_by_delivery_or_ask_and_number(self):
         rows = [ask(A, 1), delivered(D1, A, 2, [CHOOSE, CONFIRM]), ask(B, 3), delivered(D2, B, 4, [CHOOSE])]
-        qs = board.questions(rows, ledger.build(rows), read=lambda _: None)
-        self.assertEqual([q["id"] for q in board.pick(qs, "111111")], [f"{D1}#1", f"{D1}#2"])
-        self.assertEqual([q["id"] for q in board.pick(qs, "111111#2")], [f"{D1}#2"])
-        self.assertEqual([q["id"] for q in board.pick(qs, B)], [f"{D2}#1"])   # タスク番号なら、その結果報告の問い
-        self.assertEqual(board.pick(qs, "ffffff"), [])
-        self.assertEqual(board.pick(qs, "#1"), [])
+        qs = boardview.questions(rows, ledger.build(rows), read=lambda _: None)
+        self.assertEqual([q["id"] for q in pick(qs, "111111")], [f"{D1}#1", f"{D1}#2"])
+        self.assertEqual([q["id"] for q in pick(qs, "111111#2")], [f"{D1}#2"])
+        self.assertEqual([q["id"] for q in pick(qs, B)], [f"{D2}#1"])   # タスク番号なら、その結果報告の問い
+        self.assertEqual(pick(qs, "ffffff"), [])
+        self.assertEqual(pick(qs, "#1"), [])
 
 
 class Copies(unittest.TestCase):
@@ -242,7 +248,7 @@ class Copies(unittest.TestCase):
                              copied(self.E2, self.C2, 5, f"{self.E1}#1", "/co/.git/company/inbox/e2.md"), *more])
 
     def qs(self, rows):
-        return board.questions(rows, ledger.build(rows), read=lambda _: None)
+        return boardview.questions(rows, ledger.build(rows), read=lambda _: None)
 
     def test_a_copy_and_its_original_are_one_question_held_by_the_top_copy(self):
         rows = self.rows()
@@ -256,7 +262,7 @@ class Copies(unittest.TestCase):
 
     def test_settling_the_copy_closes_the_original_and_the_other_way(self):
         for closed in ((self.E2, self.C2), (self.E1, self.C1)):
-            rows = self.rows({"id": rid(401), "kind": board.SETTLED, "at": 9, "deliver": closed[0], "ask": closed[1], "n": None})
+            rows = self.rows({"id": rid(401), "kind": SETTLED, "at": 9, "deliver": closed[0], "ask": closed[1], "n": None})
             (q,) = self.qs(rows)
             self.assertEqual(q["settled"], 9, closed)
             self.assertEqual(run(rows)["turn"]["asks"], [], closed)
@@ -282,8 +288,8 @@ class Copies(unittest.TestCase):
         self.assertEqual((q["ask"], [m["deliver"] for m in q["members"]]), (self.C3, [self.E1, self.E2, self.E3]))
         self.assertEqual(ids(run(rows)["turn"]["asks"]), [self.C3])
         for target in (self.E1, self.E2[-6:], self.C3):   # どの段の番号でも同じ束に当たる
-            self.assertEqual([x["id"] for x in board.pick(self.qs(rows), target)], [f"{self.E1}#1"], target)
-        rows = rows + [{"id": rid(402), "kind": board.SETTLED, "at": 9, "deliver": self.E2, "ask": self.C2, "n": None}]
+            self.assertEqual([x["id"] for x in pick(self.qs(rows), target)], [f"{self.E1}#1"], target)
+        rows = rows + [{"id": rid(402), "kind": SETTLED, "at": 9, "deliver": self.E2, "ask": self.C2, "n": None}]
         self.assertEqual([x["settled"] for x in self.qs(rows)], [9])
         self.assertEqual(run(rows)["turn"]["asks"], [])
 
@@ -307,7 +313,7 @@ class Copies(unittest.TestCase):
         (g,) = questions_unlinked(rows, [self.C1], self.C2, set())
         self.assertEqual(g["id"], f"{self.E1}#1")
         self.assertEqual(questions_unlinked(rows, [self.C1], self.C2, {f"{self.E1}#1"}), [])   # of で指した
-        settled = rows + [{"id": rid(403), "kind": board.SETTLED, "at": 5, "deliver": self.E1, "ask": self.C1, "n": None}]
+        settled = rows + [{"id": rid(403), "kind": SETTLED, "at": 5, "deliver": self.E1, "ask": self.C1, "n": None}]
         self.assertEqual(questions_unlinked(settled, [self.C1], self.C2, set()), [])   # 自分で答えて閉じた
         again = self.rows()   # 同じタスクの前の結果報告が指していれば、打ち直し（--again）では指さなくてよい
         self.assertEqual(questions_unlinked(again, [self.C1], self.C2, set()), [])
@@ -325,7 +331,7 @@ class States(unittest.TestCase):
             ask(x["a"], 1), {"id": x["a"], "kind": "withdrawn", "at": 2}, delivered(rid(101), x["a"], 3, [CHOOSE], f),
             ask(x["b"], 1), delivered(rid(102), x["b"], 3, [CHOOSE], f),
             ask(x["c"], 1), delivered(rid(103), x["c"], 3, [CHOOSE], f),
-            {"id": rid(104), "kind": board.SETTLED, "at": 4, "deliver": rid(103), "ask": x["c"], "n": None},
+            {"id": rid(104), "kind": SETTLED, "at": 4, "deliver": rid(103), "ask": x["c"], "n": None},
             ask(x["e"], 1), {"id": x["e"], "kind": "waiting", "at": 2, "why": "持ち主の答え"},
             ask(x["f"], 1, status="failed"),
             ask(x["h"], 1, status="queued"),
@@ -389,7 +395,7 @@ class Followups(unittest.TestCase):
 
     def test_a_new_question_after_an_answer_points_at_the_answered_one(self):
         rows = [ask(self.T, 1), self.deliver_to_desk(201, self.T, 3, CHOOSE, "/s/1.md"),
-                {"id": rid(202), "kind": board.SETTLED, "at": 4, "deliver": rid(201), "ask": self.T, "n": None},
+                {"id": rid(202), "kind": SETTLED, "at": 4, "deliver": rid(201), "ask": self.T, "n": None},
                 self.deliver_to_desk(203, self.T, 5, CHOOSE, "/s/2.md")]
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
         (q,) = self.questions_of(rows, {"/s/1.md": "SHA で固めるか", "/s/2.md": "次の版をどう出すか"})[self.T]
@@ -427,7 +433,7 @@ class Followups(unittest.TestCase):
             (q,) = self.questions_of(base + [row], {})[self.T]
             self.assertIsNone(q["forgot"], why)
         settled = base + [ask(self.U, 6, cause=self.T),
-                          {"id": rid(232), "kind": board.SETTLED, "at": 7, "deliver": rid(231), "ask": self.T, "n": None}]
+                          {"id": rid(232), "kind": SETTLED, "at": 7, "deliver": rid(231), "ask": self.T, "n": None}]
         self.assertEqual(questions_forgotten(settled), {})   # 閉じた問いは疑わない
         self.assertEqual(len(questions_forgotten(base + [ask(self.U, 6, cause=self.T)])), 1)   # 疑いは知らせるだけで、閉じない
         self.assertIn(self.T, questions_asking(base + [ask(self.U, 6, cause=self.T)]))
@@ -442,8 +448,8 @@ class Followups(unittest.TestCase):
     def test_a_new_question_points_at_the_last_answer_before_it(self):
         rows = [ask(self.T, 1), self.deliver_to_desk(261, self.T, 2, CHOOSE, "/s/1.md"),
                 self.deliver_to_desk(262, self.T, 3, CHOOSE, "/s/2.md"),
-                {"id": rid(263), "kind": board.SETTLED, "at": 5, "deliver": rid(262), "ask": self.T, "n": None},
-                {"id": rid(264), "kind": board.SETTLED, "at": 4, "deliver": rid(261), "ask": self.T, "n": None},
+                {"id": rid(263), "kind": SETTLED, "at": 5, "deliver": rid(262), "ask": self.T, "n": None},
+                {"id": rid(264), "kind": SETTLED, "at": 4, "deliver": rid(261), "ask": self.T, "n": None},
                 self.deliver_to_desk(265, self.T, 6, CHOOSE, "/s/3.md")]
         (q,) = self.questions_of(rows, {"/s/1.md": "一", "/s/2.md": "二", "/s/3.md": "三"})[self.T]
         self.assertEqual((q["text"], q["after"]["id"]), ("三", f"{rid(262)}#1"))   # 一番遅く閉じた問い
@@ -459,7 +465,7 @@ class Followups(unittest.TestCase):
 class Entry(unittest.TestCase):
     def test_an_ask_entry_has_the_fields_the_page_needs(self):
         long = "長い題" * 60
-        i = "/c/.git/company/inbox/"   # /text が出すのは受信箱の中のファイルだけ（board.files_of）
+        i = "/c/.git/company/inbox/"   # /text が出すのは受信箱の中のファイルだけ（files_of）
         rows = [ask(A, 1, company="other", title="調べ直し", file=i + "a.md"), delivered(D1, A, 2, [], file=i + "d1.md"),
                 ask(B, 3, title=long)]
         got = run(rows)
@@ -468,7 +474,7 @@ class Entry(unittest.TestCase):
                          (A, "調べ直し", "completed", "other", 2, f"{A}:completed"))
         self.assertEqual([(f["kind"], f["id"], f["path"]) for f in e["files"]], [("ask", A, i + "a.md"), ("deliver", D1, i + "d1.md")])
         short = asks_of(got)[B]["title"]
-        self.assertTrue(long.startswith(short) and 0 < len(short) <= board.TITLE_MAX, short)   # 短い題
+        self.assertTrue(long.startswith(short) and 0 < len(short) <= TITLE_MAX, short)   # 短い題
         self.assertEqual(asks_of(got)[B]["files"], [])
 
 
@@ -779,7 +785,7 @@ class Rollup(unittest.TestCase):
 
 class Done(unittest.TestCase):
     def test_done_is_newest_first_capped_and_counts_all(self):
-        n = board.DONE_LIMIT + 1
+        n = DONE_LIMIT + 1
         rows = []
         for k in range(n):
             i = rid(k + 1)
@@ -792,7 +798,7 @@ class Done(unittest.TestCase):
         got = run(rows)
         items = got["done"]["items"]
         self.assertEqual(got["done"]["total"], n + 3)   # 切る前の全件
-        self.assertEqual(len(items), board.DONE_LIMIT)
+        self.assertEqual(len(items), DONE_LIMIT)
         self.assertEqual([(i["type"], i["id"]) for i in items[:3]], [("ask", drop), ("goal", Q), ("ask", rid(n))])
         self.assertEqual(items[0]["key"], f"{drop}:canceled")
         self.assertEqual(items[2]["key"], f"{rid(n)}:completed")
@@ -806,7 +812,7 @@ class Model(unittest.TestCase):
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
         self.assertTrue({"schema", "made", "turn", "goals", "tracking", "areas", "unsorted", "done", "inbox", "inboxes", "notes"} <= set(got), set(got))
         self.assertNotIn("single", got)   # 「目標なし」の箱はやめた（設計 10）
-        self.assertEqual(got["schema"], board.SCHEMA)
+        self.assertEqual(got["schema"], SCHEMA)
         self.assertEqual(got["made"], NOW)
         self.assertEqual(set(got["turn"]), {"asks", "goals", "promote"})
         self.assertEqual(got["inboxes"], [{"path": "/x/co/.git/company/inbox", "company": "co"}])
@@ -816,14 +822,14 @@ class Model(unittest.TestCase):
 
     def test_the_old_card_projection_is_gone(self):
         for name in ("cards_of", "card_asks", "waits", "done_events"):
-            self.assertFalse(hasattr(board, name), name)   # 置き換えた古い射影は残さない
+            self.assertFalse(hasattr(boardview, name), name)   # 置き換えた古い射影は残さない
 
 
 class Inbox(unittest.TestCase):
     """お知らせ（射影の inbox。docs/specs/2026-12-06-board-look-design.md の 10。タスク 390056）: 回答待ち（自分の状態）と完了（木の全部）の
     出来事を、7 日より新しい物だけ新しい順に。束ねは目標の一番上の題か領域の題。完了には結果報告の結論の 1 行、回答待ちには問いの字。"""
 
-    F = "/c/.git/company/inbox/"   # 本文と要約は受信箱の中のファイル（board.files_of が出す物だけ）
+    F = "/c/.git/company/inbox/"   # 本文と要約は受信箱の中のファイル（files_of が出す物だけ）
 
     def test_waits_and_completions_of_the_last_week_come_newest_first_with_group_and_note(self):
         H, day, f = 3600, 86400, self.F
@@ -875,10 +881,10 @@ class Inbox(unittest.TestCase):
         self.assertNotIn("\n", note)
 
     def test_the_gist_is_the_first_line_of_the_conclusion(self):
-        self.assertEqual(board.gist_of("## 結論\n\n1. 直した。\n2. 次\n## 決め手\nx\n"), "直した。")
-        self.assertEqual(board.gist_of("結論: 行の頭の札で書いた\n\n## 決め手\nx\n"), "行の頭の札で書いた")
-        self.assertIsNone(board.gist_of("## 決め手\nx\n"))   # 結論が無い
-        self.assertIsNone(board.gist_of('+++\ntitle = \n+++\n## 結論\nx\n'))   # 頭書きが読めない
+        self.assertEqual(boardview.gist_of("## 結論\n\n1. 直した。\n2. 次\n## 決め手\nx\n"), "直した。")
+        self.assertEqual(boardview.gist_of("結論: 行の頭の札で書いた\n\n## 決め手\nx\n"), "行の頭の札で書いた")
+        self.assertIsNone(boardview.gist_of("## 決め手\nx\n"))   # 結論が無い
+        self.assertIsNone(boardview.gist_of('+++\ntitle = \n+++\n## 結論\nx\n'))   # 頭書きが読めない
 
 
 class Version(unittest.TestCase):
@@ -911,7 +917,7 @@ class Files(unittest.TestCase):
                              delivered(D2, A, 3, [], file=i + "d2.md") | {"status": "failed"},
                              {"id": A, "kind": "deliver", "ask": A, "to": "窓口", "at": 4, "file": i + "notice.md"},
                              ask(A, 1, file=i + "a.md") | {"copy": True}, ask(B, 5)])
-        got = board.files_of(rows)
+        got = files_of(rows)
         self.assertEqual([(f["kind"], f["id"], f["path"]) for f in got[A]], [("ask", A, i + "a.md"), ("deliver", D1, i + "d1.md")])
         self.assertFalse(got.get(B))
         # パネルの頭に出す「依頼元 → 宛先」。名前の無い形（宛先の無い結果報告）は None
@@ -919,22 +925,22 @@ class Files(unittest.TestCase):
 
     def test_files_outside_a_company_inbox_are_not_served(self):
         rows = ledger.merge([ask(A, 1, file="/home/me/.ssh/id_ed25519"), delivered(D1, A, 2, [], file="/c/.git/company/inbox/d1.md")])
-        self.assertEqual([f["id"] for f in board.files_of(rows)[A]], [D1])   # 崩れた行の file でも受信箱の外は出さない
+        self.assertEqual([f["id"] for f in files_of(rows)[A]], [D1])   # 崩れた行の file でも受信箱の外は出さない
         rows = ledger.merge([ask(A, 1, file="/x/company/inbox/../../etc/passwd")])
-        self.assertFalse(board.files_of(rows).get(A))   # .. で受信箱の外へ抜ける物も出さない
+        self.assertFalse(files_of(rows).get(A))   # .. で受信箱の外へ抜ける物も出さない
 
 
 class HolderAt(unittest.TestCase):
-    """board.holder_at: 結果報告の未解決の質問の箇条の末尾の「担当者: 名前」を、deliver_legacy.HOLDER_RE で読む（本文のパネルの担当者の札）。"""
+    """boardview.holder_at: 結果報告の未解決の質問の箇条の末尾の「担当者: 名前」を、deliver_legacy.HOLDER_RE で読む（本文のパネルの担当者の札）。"""
 
     def test_reads_the_last_holder_at_the_end_of_the_line(self):
         line = "- 担当者: の字を含む問い 担当者: owner:choose"
-        self.assertEqual(board.holder_at(line), (line.rindex("担当者"), "owner:choose"))
-        self.assertEqual(board.holder_at("- 問い 担当者：相談 "), (5, "相談"))
+        self.assertEqual(boardview.holder_at(line), (line.rindex("担当者"), "owner:choose"))
+        self.assertEqual(boardview.holder_at("- 問い 担当者：相談 "), (5, "相談"))
 
     def test_text_after_the_name_or_no_holder_is_none(self):
         for line in ("- 担当者: 相談。続きの文", "- 担当者の無い項目", "- 問い 担当者: "):
-            self.assertIsNone(board.holder_at(line), line)
+            self.assertIsNone(boardview.holder_at(line), line)
 
 
 class SnapshotText(unittest.TestCase):
@@ -952,7 +958,7 @@ class SnapshotText(unittest.TestCase):
         d1.write_text("結果報告", encoding="utf-8")
         for r in (ask(A, 1, file=str(a)), delivered(D1, A, 2, [], file=str(d1)), ask(B, 3, file=str(self.inbox / "missing.md"))):
             deliver.log(str(self.inbox), r)
-        self.snap = board.Snapshot([str(self.inbox)], lambda cwd: None, now=lambda: NOW)
+        self.snap = boardsnap.Snapshot([str(self.inbox)], lambda cwd: None, now=lambda: NOW)
         self.snap.build()
 
     def test_text_returns_the_ledger_files_of_the_receipt(self):
@@ -987,7 +993,7 @@ class Settle(unittest.TestCase):
         common = str(self.root / ".git")
         self.ports = types.SimpleNamespace(git=types.SimpleNamespace(common_dir=lambda cwd: common if str(cwd).startswith(str(self.root)) else None),
                                            env={}, now=lambda: self.now)
-        patch = mock.patch.object(board.chat, "session_of", lambda env: "s1")
+        patch = mock.patch.object(boardsettle.chat, "session_of", lambda env: "s1")
         patch.start()
         self.addCleanup(patch.stop)
         f = str(self.inbox / "d1.md")
@@ -998,11 +1004,11 @@ class Settle(unittest.TestCase):
         a = argparse.Namespace(**{"settle": None, "before": None, "text": None, "dry_run": False, "copies": False, **kw})
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = board.settle(a, self.ports, str(self.root))
+            rc = boardsettle.settle(a, self.ports, str(self.root))
         return rc, buf.getvalue()
 
     def settled(self):
-        return [r for r in deliver.records(str(self.inbox)) if r.get("kind") == board.SETTLED]
+        return [r for r in deliver.records(str(self.inbox)) if r.get("kind") == SETTLED]
 
     def test_one_question_then_the_rest(self):
         rc, out = self.call(settle=["111111#2"], text="決めた")
@@ -1017,7 +1023,7 @@ class Settle(unittest.TestCase):
 
     def test_before_closes_the_old_backlog_and_dry_run_writes_nothing(self):
         self.now = 2000.0
-        with mock.patch.object(board.remind, "parse_on", lambda text: 500.0):
+        with mock.patch.object(boardsettle.remind, "parse_on", lambda text: 500.0):
             rc, out = self.call(settle=[], before="2026-12-01", dry_run=True)
             self.assertEqual(rc, 0, out)
             self.assertIn("全 2 件", out)
@@ -1045,7 +1051,7 @@ class Settle(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("写しと元を一緒に閉じた", out)
         self.assertEqual(sorted((r["deliver"], r["n"], r["why"]) for r in self.settled()), [(E2, None, "写しで答えた"), (E3, None, "写しで答えた")])
-        there = [r for r in deliver.records(str(other)) if r.get("kind") == board.SETTLED]
+        there = [r for r in deliver.records(str(other)) if r.get("kind") == SETTLED]
         self.assertEqual([(r["deliver"], r["n"]) for r in there], [(E1, None)])
         self.assertIn("もう閉じている", self.call(settle=[E1])[1])
         self.assertIn("もう閉じている", self.call(settle=[E3])[1])
@@ -1055,13 +1061,13 @@ class Settle(unittest.TestCase):
         rc, out = self.call(settle=[C1])
         self.assertEqual(rc, 0, out)
         self.assertEqual(sorted(r["deliver"] for r in self.settled()), [E2, E3])
-        self.assertEqual([r["deliver"] for r in deliver.records(str(other)) if r.get("kind") == board.SETTLED], [E1])
+        self.assertEqual([r["deliver"] for r in deliver.records(str(other)) if r.get("kind") == SETTLED], [E1])
 
     def test_copies_closes_the_open_original_of_an_answered_copy(self):
         """of の無かった頃の写し: 窓口 C2 が子 C1 の問いを指さずに写して返し（E2）、持ち主が E2 を閉じた。元の E1 が開いたまま残る。"""
         C1, C2, E1, E2, E4 = rid(211), rid(212), rid(311), rid(312), rid(314)
         for r in (ask(C2, 10), ask(C1, 11, cause=C2), delivered(E1, C1, 200, [CHOOSE]), delivered(E2, C2, 300, [CONFIRM]),
-                  {"id": rid(401), "kind": board.SETTLED, "at": 350, "deliver": E2, "ask": C2, "n": None},
+                  {"id": rid(401), "kind": SETTLED, "at": 350, "deliver": E2, "ask": C2, "n": None},
                   delivered(E4, C1, 500, [CHOOSE])):   # 写しの後に届いた子の問いは写しでない（拾わない）
             deliver.log(str(self.inbox), r)
         rc, out = self.call(settle=[], copies=True, dry_run=True)
@@ -1072,14 +1078,14 @@ class Settle(unittest.TestCase):
         self.assertEqual([r["deliver"] for r in self.settled()], [E2])
         self.call(settle=[], copies=True)
         got = [r for r in self.settled() if r["deliver"] != E2]
-        self.assertEqual([(r["deliver"], r["n"], r["why"]) for r in got], [(E1, None, board.COPIES_WHY.format(E2))])
+        self.assertEqual([(r["deliver"], r["n"], r["why"]) for r in got], [(E1, None, boardsettle.COPIES_WHY.format(E2))])
         self.assertIn("閉じる問いは無い", self.call(settle=[], copies=True)[1])
 
     def test_copies_leaves_an_open_copy_made_with_of_after_the_answered_delivery(self):
         """C2 の E2 を閉じた後に、C2 が子 C1 の問いを of で写して E5 で返した（まだ開いている）。--copies は拾わない。"""
         C1, C2, E1, E2, E5 = rid(221), rid(222), rid(321), rid(322), rid(325)
         for r in (ask(C2, 10), ask(C1, 11, cause=C2), delivered(E1, C1, 200, [CHOOSE]), delivered(E2, C2, 300, [CONFIRM]),
-                  {"id": rid(402), "kind": board.SETTLED, "at": 350, "deliver": E2, "ask": C2, "n": None},
+                  {"id": rid(402), "kind": SETTLED, "at": 350, "deliver": E2, "ask": C2, "n": None},
                   copied(E5, C2, 500, f"{E1}#1")):
             deliver.log(str(self.inbox), r)
         self.assertIn("閉じる問いは無い", self.call(settle=[], copies=True)[1])
@@ -1101,7 +1107,7 @@ class Server(unittest.TestCase):
             self.asked.append(i)
             return b'{"id": "x"}' if i == A else None
         snap = types.SimpleNamespace(fresh=lambda: (b'{"schema": 1}', 1), text=text, notifier=None)   # 通知の無いボード（/health が読む）
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), board.handler(snap, b"<html></html>"))
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), boardhttp.handler(snap, b"<html></html>"))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -1123,7 +1129,7 @@ class Server(unittest.TestCase):
         self.assertEqual(self.get("/data", f"evil.example:{port}")[0], 403)
         self.assertEqual(self.get("/data", "")[0], 403)
         status, body = self.get("/health", "localhost")
-        self.assertEqual((status, json.loads(body)["app"]), (200, board.APP))
+        self.assertEqual((status, json.loads(body)["app"]), (200, boardhttp.APP))
         self.assertEqual(self.get("/nothing", "localhost")[0], 404)
 
     def test_text_answers_only_receipts_the_snapshot_knows(self):
@@ -1185,7 +1191,7 @@ def last_render(got):
 
 
 def projected(rows, now=None, read=None):
-    """ログの行 → ページに届く JSON（board.model をそのまま JSON に通した物）。"""
+    """ログの行 → ページに届く JSON（boardview.model をそのまま JSON に通した物）。"""
     return json.loads(json.dumps(run(rows, now=now or NOW, read=read), ensure_ascii=False))
 
 
@@ -1213,7 +1219,7 @@ class PageFile(unittest.TestCase):
 
 @unittest.skipUnless(NODE, "node が無い")
 class Page(unittest.TestCase):
-    """ページのスクリプトを、board.model の JSON で偽のブラウザーの中で動かす（設計 5「欄」「知らせ」・6 の見本・依頼の 1〜5）。
+    """ページのスクリプトを、boardview.model の JSON で偽のブラウザーの中で動かす（設計 5「欄」「知らせ」・6 の見本・依頼の 1〜5）。
     描き方は HTML の文字列でも createElement でもよいが、畳んだセクションの中身も描いておく（details などで畳む）前提で見る。"""
 
     def setUp(self):
@@ -1400,7 +1406,7 @@ class Page(unittest.TestCase):
 
     def test_tracking_and_done_sections_render_their_contents_and_more_when_the_projection_has_more(self):
         rows = list(self.rows)
-        for k in range(board.DONE_LIMIT + 5):
+        for k in range(DONE_LIMIT + 5):
             i = rid(500 + k)
             rows += [ask(i, 100 + 2 * k, title=f"完了したタスク{k:02d}"), delivered(rid(700 + k), i, 101 + 2 * k, [])]
         data = projected(rows, now=time.time(), read=self.read)
@@ -1409,7 +1415,7 @@ class Page(unittest.TestCase):
         self.assertIn("AI の目標の題", text)   # 畳んでも中身は 2 と同じ形で描く
         self.assertIn("AI の目標のタスク", text)
         self.assertIn(MORE, text)
-        newest, older = f"完了したタスク{board.DONE_LIMIT + 4:02d}", f"完了したタスク{board.DONE_LIMIT + 3:02d}"
+        newest, older = f"完了したタスク{DONE_LIMIT + 4:02d}", f"完了したタスク{DONE_LIMIT + 3:02d}"
         self.assertLess(text.find(newest), text.find(older))   # 新しい順
         _, few = last_render(browse(self.data))
         self.assertNotIn(MORE, few)   # 全部出せていれば出さない
@@ -1451,7 +1457,7 @@ class Page(unittest.TestCase):
     def test_the_panel_shows_the_preview_and_keeps_the_source(self):
         r = self.ids["done"]
         source = "## 結論\n- 箇条 <b>x</b>"
-        preview = board.mdview.render(source)
+        preview = mdview.render(source)
         texts = {r: {"id": r, "texts": [{"kind": "ask", "id": r, "at": 14, "path": "/i/a.md", "text": source, "html": preview}]}}
         got = browse(self.data, texts=texts, click=r)
         h = html_writes(got, len([self.data]))

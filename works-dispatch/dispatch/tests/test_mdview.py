@@ -137,7 +137,7 @@ class Inline(unittest.TestCase):
 
 
 def at(line):
-    """試験の担当者の読み手: 行の末尾の「 @名前」。本物の読み手（結果報告の「担当者:」を読む board.holder_at）は test_board で見る。"""
+    """試験の担当者の読み手: 行の末尾の「 @名前」。本物の読み手（結果報告の「担当者:」を読む boardview.holder_at）は test_board で見る。"""
     i = line.rfind(" @")
     return (i, line[i + 2:]) if i >= 0 else None
 

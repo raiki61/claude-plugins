@@ -21,7 +21,7 @@ import wakequeue
 import wakestate
 from nodes import deliver, land, provision, tree
 from ports import chat
-from taskcore import ledger, remind, states
+from taskcore import ledger, remind, states, todoview
 
 
 # 人の回答待ちの印（部署の属性）。値はタスク番号と訳。A2A の input-required（人の入力が要って止まっているタスク）に当たる
@@ -272,7 +272,7 @@ def handed_over(inbox, attrs, top=None):
 
 
 def handed_open(common, attrs, cwd, g=gitx):
-    """この部署が今のタスク（attrs の ask）を受けてから出したタスクのうち、ログの射影（taskcore/ledger）で答えがまだ出ていない物（ledger.awaited）の
+    """この部署が今のタスク（attrs の ask）を受けてから出したタスクのうち、ログの射影（taskcore/ledger）で答えがまだ出ていない物（todoview.awaited）の
     タスク番号の並び。返事（結果報告）が来ても、返事の未解決の質問の担当者のタスクが終わっていなければ答えは出ていない（--todo にも開いているタスクとして出る）。
     入れられない訳を別のタスクに預けた部署（--land を窓口や段取りに依頼し、その返事が「持ち主の回答待ち」の番号を担当者に書いて返った形）を、
     預けた先の答えが出るまで差し戻さないのに使う（2026-10-19 に my_notes の写しの部署が、段取りに預けた後も 3 回差し戻された。
@@ -296,7 +296,7 @@ def handed_open(common, attrs, cwd, g=gitx):
     _, rows = todo.inboxes_from(starts, g.common_dir)
     got = mine(rows)
     view = ledger.build(rows, questions_of=todo.questions, reminders=remind.project(rows))
-    return [i for i in dict.fromkeys(got) if ledger.awaited(view, i)]
+    return [i for i in dict.fromkeys(got) if todoview.awaited(view, i)]
 
 
 def landed(cwd, main, attrs, g=gitx, gh=ghx):

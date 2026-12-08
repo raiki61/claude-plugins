@@ -1,0 +1,262 @@
+"""--board の HTTP の受け手（ページ・/data・/text・/health・/events と /api/v1/ の道）と、API の認証の外れを遅らせる Fails。
+ログの写し（boardsnap）・読み手（boardview）・起動と止める手順（board）は持たない。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3。"""
+
+import http.server
+import json
+import os
+import re
+import sys
+import threading
+import time
+import urllib.parse
+
+import api_core
+import installed
+
+APP = "works-dispatch-board"
+PING = 15        # ページへの空の知らせの間隔（秒）。つながりが切れたのを両側が知るため
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+# ---- API（/api/v1/。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3） ----
+
+# ---- API（/api/v1/。設計 docs/specs/2026-12-06-task-api-and-phone-notify-design.md の 3） ----
+
+API = "/api/v1/"
+BODY_MAX = 64 * 1024   # POST の本文の上限（超えれば 413）
+SLOW_AFTER = 5         # 同じ相手からの認証の外れがこの数を超えたら、応答を遅らせる
+SLOW_MAX = 30          # 遅らせる秒の上限
+API_ROUTES = (         # (メソッド, 道の形, 要る範囲, 名前)
+    ("GET", re.compile(r"tasks"), "read", "tree"),
+    ("GET", re.compile(r"tasks/([^/]+)"), "read", "task"),
+    ("GET", re.compile(r"questions"), "read", "questions"),
+    ("GET", re.compile(r"events"), "read", "events"),
+    ("POST", re.compile(r"tasks"), "ask", "add"),
+    ("POST", re.compile(r"tasks/([^/]+)/notes"), "ask", "note"),
+    ("POST", re.compile(r"questions/([^/]+)/settle"), "owner", "settle"),
+    ("POST", re.compile(r"tasks/([^/]+)/(claim|heartbeat|release)"), "ask", "claim"),
+)
+CLAIM_OPS = {"claim": "acquire", "heartbeat": "renew", "release": "release"}
+
+
+class Fails:
+    """認証の外れを相手ごとに数え、続いたら応答を遅らせる（総当たりを遅くする）。通れば数を消す。"""
+
+    def __init__(self, pause=time.sleep):
+        self.count, self.lock, self.pause = {}, threading.Lock(), pause
+
+    def failed(self, key):
+        with self.lock:
+            n = self.count[key] = self.count.get(key, 0) + 1
+        print(f"注記: API の認証の外れ（相手 {key}・続けて {n} 回）", file=sys.stderr, flush=True)
+        if n > SLOW_AFTER:
+            self.pause(min(2 ** (n - SLOW_AFTER - 1), SLOW_MAX))
+
+    def passed(self, key):
+        with self.lock:
+            self.count.pop(key, None)
+
+
+class _BoardHandler(http.server.BaseHTTPRequestHandler):
+    """--board の HTTP の受け手。snap（Snapshot）・page（ページの字）・api（/api/v1/ の部品か None）は、handler が作る子のクラスに持たせる。"""
+
+    snap = page = api = None
+
+    def log_message(self, *args):
+        pass
+
+    def _local(self):
+        # DNS rebinding（外のページが自分の名前を 127.0.0.1 に向けて読みに来る）を断る: Host が手元の名前の要求だけ受ける
+        host = (self.headers.get("Host") or "").strip()
+        name = host[1:host.index("]")] if host.startswith("[") and "]" in host else host.rsplit(":", 1)[0]
+        return name in LOCAL_HOSTS
+
+    def _send(self, code, kind, body):
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, code, value, headers=()):
+        body = json.dumps(value, ensure_ascii=False, default=str).encode("utf-8")   # 射影の値に集まり（set）などが混ざっても落ちない
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in headers:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _api(self, method):
+        """/api/v1/ の道。Host の検査の後に呼ぶ。認証は Authorization の Bearer トークンだけ（cookie を使わないので CSRF を受けない。
+        CORS を許すヘッダーは返さない）。"""
+        if self.api is None:
+            return self._json(404, {"reason": "not_found"})
+        hit = self._api_route(method)
+        if hit is None:
+            return self._json(404, {"reason": "not_found"})
+        need, name, args = hit
+        who = self._api_caller(need)
+        if who is None:   # 認証か範囲で断った（応答は送った）
+            return None
+        body = {}
+        if method == "POST":
+            body = self._api_body()
+            if body is None:   # 本文を断った（応答は送った）
+                return None
+        core, now = self.api["core"], time.time()
+        if name == "events":
+            return self._events(api_only=True)
+        if name in ("tree", "task", "questions"):
+            return self._api_read(name, args, core, now)
+        return self._api_write(name, args, body, who, core)
+
+    def _api_route(self, method):
+        """要求の道に当たる API_ROUTES の (要る範囲, 名前, 道から取った値)。当たらなければ None。"""
+        rest = urllib.parse.unquote(self.path.split("?", 1)[0][len(API):])
+        return next(((need, name, m.groups()) for verb, pattern, need, name in API_ROUTES
+                     if verb == method and (m := pattern.fullmatch(rest))), None)
+
+    def _api_caller(self, need):
+        """Bearer トークンの持ち主（api_core.Tokens.who）。トークンが外れるか範囲 need が足りなければ、401 か 403 を返して None。"""
+        auth = self.headers.get("Authorization") or ""
+        key = self.client_address[0] if self.client_address else "-"
+        who = self.api["tokens"].who(auth[7:].strip()) if auth[:7].lower() == "bearer " else None
+        if who is None:
+            self.api["fails"].failed(key)
+            self._json(401, {"reason": "unauthorized"}, [("WWW-Authenticate", "Bearer")])
+            return None
+        self.api["fails"].passed(key)
+        if not api_core.allowed(who["scope"], need):
+            self._json(403, {"reason": "scope", "said": f"範囲 {who['scope']} では {need} の操作はできない"})
+            return None
+        return who
+
+    def _api_body(self):
+        """POST の本文の JSON のオブジェクト。形・大きさ・字が違えば、400・413・415 を返して None。"""
+        if (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower() != "application/json":
+            self._json(415, {"reason": "unsupported_media_type", "said": "Content-Type は application/json"})
+            return None
+        try:
+            size = int(self.headers.get("Content-Length") or "0")
+        except ValueError:
+            self._json(400, {"reason": "bad_request", "said": "Content-Length が数でない"})
+            return None
+        if size < 0:
+            self._json(400, {"reason": "bad_request", "said": "Content-Length が負"})
+            return None
+        if size > BODY_MAX:
+            self._json(413, {"reason": "too_large", "said": f"本文は {BODY_MAX} バイトまで"})
+            return None
+        try:
+            body = json.loads(self.rfile.read(size).decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            self._json(400, {"reason": "bad_request", "said": "本文が JSON に読めない"})
+            return None
+        if not isinstance(body, dict):
+            self._json(400, {"reason": "bad_request", "said": "本文は JSON のオブジェクト"})
+            return None
+        return body
+
+    def _api_read(self, name, args, core, now):
+        """GET の tree・task・questions。今の射影と持ち主の問いを読んで返す。"""
+        self.snap.fresh()
+        with self.snap.cond:
+            view, qs = self.snap.view, self.snap.qs
+        if name == "tree":
+            return self._json(200, api_core.public_tree(view, now))
+        if name == "questions":
+            # 問いの並びは集まり（set）などを含みうるので、字にできない値は字に直して返す（_json の default=str）
+            return self._json(200, api_core.public_questions(qs))
+        code, got = core.task_view(view, args[0], now)
+        return self._json(code, got)
+
+    def _api_write(self, name, args, body, who, core):
+        """POST の add・note・settle・claim。core に渡し、503 なら Retry-After を添えて返す。"""
+        if name == "add":
+            code, got = core.add_task(body, who["name"])
+        elif name == "note":
+            code, got = core.add_note(args[0], body, who["name"])
+        elif name == "settle":
+            code, got = core.settle(args[0], body, who["name"])
+        else:
+            if body.get("claimant") is None:
+                return self._json(400, {"reason": "bad_request", "said": "claimant が要る"})
+            code, got = core.claim(CLAIM_OPS[args[1]], args[0], who["name"], str(body.get("claimant")), body.get("ttl_seconds"),
+                                   body.get("fence"))
+        headers = [("Retry-After", str(got.get("retry_after")))] if code == 503 and got.get("retry_after") else []
+        return self._json(code, got, headers)
+
+    def do_POST(self):
+        if not self._local():
+            return self._json(403, {"reason": "host"})
+        if not self.path.startswith(API):
+            return self._json(405, {"reason": "method_not_allowed"})
+        return self._api("POST")
+
+    def do_GET(self):
+        if not self._local() and self.path.startswith(API):
+            return self._json(403, {"reason": "host"})
+        if not self._local():
+            return self._send(403, "text/plain; charset=utf-8", "手元の名前（localhost）で開く\n".encode("utf-8"))
+        if self.path.startswith(API):
+            return self._api("GET")
+        path = self.path.split("?", 1)[0]
+        if path == "/":
+            return self._send(200, "text/html; charset=utf-8", self.page)
+        if path == "/data":
+            return self._send(200, "application/json; charset=utf-8", self.snap.fresh()[0])
+        if path == "/health":
+            return self._send(200, "application/json; charset=utf-8", self._health())
+        if path == "/events":
+            return self._events()
+        if path == "/text":
+            query = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            body = self.snap.text((query.get("id") or [""])[0])
+            if body is None:
+                return self._send(404, "text/plain; charset=utf-8", b"not found\n")
+            return self._send(200, "application/json; charset=utf-8", body)
+        return self._send(404, "text/plain; charset=utf-8", b"not found\n")
+
+    def _health(self):
+        """/health の中身（APP の名前・版・pid・cwd・通知の状態）の JSON の字。running がこれを読んで、動いている --board を見分ける。"""
+        snap = self.snap
+        return json.dumps({"app": APP, "version": installed.plugin_version(), "pid": os.getpid(), "cwd": os.getcwd(),
+                           "notify": snap.notifier.state() if snap.notifier is not None else {"enabled": False}},
+                          ensure_ascii=False).encode("utf-8")
+
+    def _events(self, api_only=False):
+        """/events はページへ中身ごと流す。/api/v1/events（api_only）は、射影が変わったことと版の数だけを流す（中身は GET で読む）。"""
+        snap = self.snap
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        with snap.cond:
+            snap.clients += 1
+        def say(body, ver):
+            if api_only:
+                return b"event: changed\ndata: " + json.dumps({"version": ver}).encode("utf-8") + b"\n\n"
+            return b"event: update\ndata: " + body + b"\n\n"
+        try:
+            body, seen = snap.fresh()
+            self.wfile.write(say(body, seen))
+            self.wfile.flush()
+            while True:
+                body, ver = snap.wait(seen, PING)
+                self.wfile.write(say(body, ver) if ver != seen else b": ping\n\n")
+                self.wfile.flush()
+                seen = ver
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass   # ページを閉じた（切れたら流すのをやめるだけ）
+        finally:
+            with snap.cond:
+                snap.clients -= 1
+
+
+def handler(snap, page, api=None):
+    """api は {"core": api_core.Core, "tokens": api_core.Tokens, "fails": Fails} か None（/api/v1/ を出さない）。
+    返すのは、この 3 つを持たせた _BoardHandler の子のクラス（http.server の受け手。呼ぶたびに別のクラス）。"""
+    return type("H", (_BoardHandler,), {"snap": snap, "page": page, "api": api})

@@ -301,11 +301,11 @@ def _lag(path, g):
 
 
 # 確認の画面（フォルダの信頼など）で止まった起動の印（属性 company.blocked-start。JSON {"pane", "command"}）。--task の起動が blocked で
-# 返ったときに書く。後で人が確認に答えて始まった会話の SessionStart のフック（role_hook.take_seat）が、自分を部署の会話として属性に
+# 返ったときに書く。後で人が確認に答えて始まった会話の SessionStart のフック（roleseat.take_seat）が、自分を部署の会話として属性に
 # 書き、印のペインに attach を打って印を消す。--task が会話の id を書く回も消す（2026-12-06、my_notes のタスク 265241。印が無く、
 # 確認に答えた後に始まった会話を誰も属性に書かず、窓にもつながなかった）
 BLOCKED_START = "blocked-start"
-# 部署の作業場で会話の席を取り合う回（role_hook.take_seat）が持つロックのファイル（作業場の git の場所の下）
+# 部署の作業場で会話の席を取り合う回（roleseat.take_seat）が持つロックのファイル（作業場の git の場所の下）
 START_LOCK = "works-dispatch-start.lock"
 
 

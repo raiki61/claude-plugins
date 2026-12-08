@@ -8,7 +8,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import rolelaunch  # noqa: E402
-import role_hook  # noqa: E402
+import roleshape  # noqa: E402
 import movelaunch  # noqa: E402
 import wakenames  # noqa: E402
 from nodes import accounts, deliver, provision, role  # noqa: E402
@@ -25,7 +25,7 @@ def restart(a, ports, task, cfg, sessions_, company, dept, settings, notes):
         return rc
     if not a.dry_run:
         notes = notes + [n for n in [provision.refresh_shape(company["root"], ports.git)] if n]
-    now_key = role_hook.launch_key(dept["path"], attrs, ports.env)
+    now_key = roleshape.launch_key(dept["path"], attrs, ports.env)
     if now_key is None:
         print("\n".join(notes + [f"起動し直さない: {where} の会社の形を読めない（役が無いか、読めない所がある）"]))
         return 0

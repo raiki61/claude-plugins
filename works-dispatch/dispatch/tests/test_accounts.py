@@ -499,7 +499,7 @@ class ReadLimits(unittest.TestCase):
         self.assertIsNone(got["p3"])
 
     def test_a_null_window_keeps_the_other_and_the_account_is_over_the_limit(self):
-        # 5 時間の枠が 429 で断られ、7 日の枠の見出しが無い控え（limits.from_headers が seven_day を null で書く）。全体を捨てると、
+        # 5 時間の枠が 429 で断られ、7 日の枠の見出しが無い控え（limits_probe.from_headers が seven_day を null で書く）。全体を捨てると、
         # 断られているアカウントを使用率の分からない物として選んでいた
         d = pathlib.Path(scratch())
         (d / "p1.json").write_text(json.dumps({"five_hour": {"used_percentage": 100, "resets_at": 2000}, "seven_day": None}), encoding="utf-8")

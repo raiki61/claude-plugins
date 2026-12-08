@@ -14,7 +14,7 @@ import config
 import filex
 import gitx
 import limits
-import role_hook
+import roleshape
 from ports import chat, chat_talk
 import rolelaunch
 import wakenames
@@ -248,7 +248,7 @@ def lag_note(got, attrs, count=None):
     return said + f"{main} に入った直しが要るなら、裏の処理が終わってから、この会話で git merge --ff-only origin/{main} を打って進める"
 
 
-def restart_due(got, payload, attrs, key_of=role_hook.launch_key, at_rest=False, early_of=early_due):
+def restart_due(got, payload, attrs, key_of=roleshape.launch_key, at_rest=False, early_of=early_due):
     """new の部署が次のタスクを受ける前に（at_rest なら、会話を引き継ぐ部署か窓口が区切り〔--rest〕のターンの終わりに）、起動し直すか。
     起動し直すなら会社の形の今の値（rolelaunch.launch_key の字）、ほかは None。/clear は起動したときの --model・--effort・--settings を
     残すので、会社の形の起動の設定を替えたら、空にするのでなく起動し直す（6bdc72）。値が同じでも、使用上限に当たる前の区切りで
