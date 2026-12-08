@@ -105,6 +105,19 @@ def _fields(a, goals, me=None):
     """--title・--text・--on・--order・--under・--goal-status・--goal-source・--momentum・--momentum-note・--done-when から、行に書くフィールド。
     me は直す目標（--goal-set）。誤りなら (None, 文)。"""
     row = {}
+    for step in (_title_text_on_order, _status_source, _momentum_done_when):
+        stop = step(a, row)
+        if stop:
+            return stop
+    if a.under is not None:
+        stop = _under_field(a, goals, me, row)
+        if stop:
+            return stop
+    return row, None
+
+
+def _title_text_on_order(a, row):
+    """--title・--text・--on・--order を row に書く。誤りなら (None, 文)、無ければ None。"""
     if getattr(a, "goal_title", None) is not None:
         title = " ".join(a.goal_title.split())
         if not title:
@@ -124,6 +137,11 @@ def _fields(a, goals, me=None):
         if not gone and not re.fullmatch(r"-?\d+", text):
             return None, f"止めた: --order {a.order} は整数（小さいほど上。消すなら -）"
         row["order"] = None if gone else int(text)
+    return None
+
+
+def _status_source(a, row):
+    """--goal-status・--goal-source を row に書く。誤りなら (None, 文)、無ければ None。"""
     if a.goal_status is not None:
         if a.goal_status not in G.STATUSES:
             return None, f"止めた: --goal-status は {'・'.join(G.STATUSES)} のどれか"
@@ -132,6 +150,11 @@ def _fields(a, goals, me=None):
         if a.goal_source not in G.SOURCES:
             return None, f"止めた: --goal-source は {'・'.join(G.SOURCES)} のどれか"
         row["source"] = a.goal_source
+    return None
+
+
+def _momentum_done_when(a, row):
+    """--momentum・--momentum-note・--done-when を row に書く。誤りなら (None, 文)、無ければ None。"""
     if a.momentum is not None:
         gone, text = _clearable(a.momentum)
         if not gone and text not in G.MOMENTUM:
@@ -145,19 +168,23 @@ def _fields(a, goals, me=None):
         if "\n" in text:
             return None, "止めた: --done-when は 1 行で書く（何をしたら終わるか。1 行で書けないなら目標でなく領域にする）"
         row["done_when"] = None if gone or not text else " ".join(text.split())
-    if a.under is not None:
-        gone, text = _clearable(a.under)
-        if gone:
-            row["parent"] = None
-        else:
-            parent = _goal(goals, text, "親の目標")
-            if parent is None:
-                return None, None
-            why = _two_levels(goals, parent, me)
-            if why:
-                return None, why
-            row["parent"] = parent
-    return row, None
+    return None
+
+
+def _under_field(a, goals, me, row):
+    """--under（親の目標）を row に書く。誤りなら (None, 文か None)、無ければ None。"""
+    gone, text = _clearable(a.under)
+    if gone:
+        row["parent"] = None
+        return None
+    parent = _goal(goals, text, "親の目標")
+    if parent is None:
+        return None, None
+    why = _two_levels(goals, parent, me)
+    if why:
+        return None, why
+    row["parent"] = parent
+    return None
 
 
 def _two_levels(goals, parent, me):

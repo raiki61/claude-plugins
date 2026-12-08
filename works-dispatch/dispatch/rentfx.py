@@ -230,55 +230,83 @@ class Session:
         - base_first: 基準だけが compact した後の最初の要求の、基準の額（全部を書く）− 実際の額
         - kept: ほかの本当の要求の delta × 単価（読めた要求は読み、書き直した要求は書き込みの単価）
         差はどれも「基準の額 − 実際の額」で、正なら部品が安くした。"""
-        delta, fresh_a, fresh_b, prev = 0, None, False, None
+        walk = _CompactWalk(self, out, auto_line, auto_post, g, rebuild)
         for kind, r in self.rows:
             if kind == "clear":
-                delta, fresh_a, fresh_b = 0, None, False
-                continue
-            if kind == "compact":
-                inside = self._in(r["at"])
-                # 間に本当の要求の無い 2 回目の compact は、基準の前の文脈（pre + delta）と最後に触れた要求を 1 回目の物のまま持つ
-                d = delta if fresh_a is None else fresh_a[0]["pre"] + fresh_a[2] - r["pre"]
-                if r["how"] == "person" or r["how"] == "cut" and r["pre"] + d >= wake.COMPACT_FLOOR or r["how"] == "auto" and d >= 0:
-                    out["shared"] += inside
-                    delta, fresh_a, fresh_b = 0, None, False
-                    continue
-                if inside and prev is not None:
-                    # 要約の要求は、キャッシュが生きていれば前の文脈を読み、切れていれば書き直す（Claude Code の prompt caching の文書）
-                    cold = r["at"] - prev["at"] > prev["life"]
-                    out["count"][r["how"]] += 1
-                    out["cold"] += cold
-                    out["summary"] += r["pre"] * self.p.rate(prev, "write_5m" if cold else "read") + r["post"] * self.p.rate(prev, "output")
-                fresh_a = (r, prev if fresh_a is None else fresh_a[1], d)
-                continue
-            if kind != "real":
-                prev = r
-                continue
-            inside, ctx, warm = self._in(r["at"]), _ctx(r), _warm(r)
-            p_r, p_w = self.p.rate(r, "read"), self._write(r)
-            new = _new(r)
-            turn = min(new, g)
-            if fresh_a is not None:
-                delta = fresh_a[2] + fresh_a[0]["pre"] + turn - ctx
-            actual = r["input"] * self.p.rate(r, "input") + r["write_5m"] * self.p.rate(r, "write_5m") \
-                + r["write_1h"] * self.p.rate(r, "write_1h") + r["read"] * p_r
-            if not fresh_b and ctx + delta >= auto_line:
-                if inside:
-                    out["base_auto"] += 1
-                    out["base_summary"] += (ctx + delta) * p_r + auto_post * self.p.rate(r, "output")
-                base_ctx = rebuild + (turn if fresh_a else new)
-                delta, fresh_b = base_ctx - ctx, True
-            if fresh_a is not None and not fresh_b:
-                c, before, was = fresh_a
-                alive = before is not None and r["at"] - before["at"] <= before["life"]
-                diff, slot = (c["pre"] + was) * (p_r if alive else p_w) + turn * p_w - actual, "first"
-            elif fresh_b:
-                diff, slot = (ctx + delta) * p_w - actual, "base_first"
+                walk.reset()
+            elif kind == "compact":
+                walk.on_compact(r)
+            elif kind == "real":
+                walk.on_real(r)
             else:
-                diff, slot = delta * (p_r if warm else p_w), "kept"
+                walk.prev = r
+
+
+class _CompactWalk:
+    """Session.compacts の 1 回分の歩き。基準の文脈との差 delta と、実際だけが打った compact の後の状態（fresh_a・fresh_b）、
+    直前の要求 prev を持ち、行ごとの段（clear・compact・本当の要求）で更新して out に足す。"""
+
+    def __init__(self, sess, out, auto_line, auto_post, g, rebuild):
+        self.s, self.out, self.auto_line, self.auto_post, self.g, self.rebuild = sess, out, auto_line, auto_post, g, rebuild
+        self.delta, self.fresh_a, self.fresh_b, self.prev = 0, None, False, None
+
+    def reset(self):
+        """基準と実際がそろった（clear か、基準でも同じ所で打つ compact の後）。delta と実際だけの compact の印を戻す。"""
+        self.delta, self.fresh_a, self.fresh_b = 0, None, False
+
+    def on_compact(self, r):
+        """compact の行。基準でも打つ物は差に数えず戻し、ほか（実際だけが打つ物）は要約の額を足して fresh_a に覚える。"""
+        out, prev, fresh_a = self.out, self.prev, self.fresh_a
+        inside = self.s._in(r["at"])
+        # 間に本当の要求の無い 2 回目の compact は、基準の前の文脈（pre + delta）と最後に触れた要求を 1 回目の物のまま持つ
+        d = self.delta if fresh_a is None else fresh_a[0]["pre"] + fresh_a[2] - r["pre"]
+        if r["how"] == "person" or r["how"] == "cut" and r["pre"] + d >= wake.COMPACT_FLOOR or r["how"] == "auto" and d >= 0:
+            out["shared"] += inside
+            self.reset()
+            return
+        if inside and prev is not None:
+            # 要約の要求は、キャッシュが生きていれば前の文脈を読み、切れていれば書き直す（Claude Code の prompt caching の文書）
+            cold = r["at"] - prev["at"] > prev["life"]
+            out["count"][r["how"]] += 1
+            out["cold"] += cold
+            out["summary"] += r["pre"] * self.s.p.rate(prev, "write_5m" if cold else "read") + r["post"] * self.s.p.rate(prev, "output")
+        self.fresh_a = (r, prev if fresh_a is None else fresh_a[1], d)
+
+    def on_real(self, r):
+        """本当の要求の行。delta を更新し（基準だけの自動 compact を含む）、差を first・base_first・kept のどれかのキーに足して状態を戻す。"""
+        s = self.s
+        inside, ctx, warm = s._in(r["at"]), _ctx(r), _warm(r)
+        p_r, p_w = s.p.rate(r, "read"), s._write(r)
+        turn = min(_new(r), self.g)
+        actual = r["input"] * s.p.rate(r, "input") + r["write_5m"] * s.p.rate(r, "write_5m") \
+            + r["write_1h"] * s.p.rate(r, "write_1h") + r["read"] * p_r
+        self._advance(r, inside, ctx, p_r, turn)
+        diff, slot = self._diff(r, ctx, warm, p_r, p_w, turn, actual)
+        if inside:
+            self.out[slot] += diff
+        self.fresh_a, self.fresh_b, self.prev = None, False, r
+
+    def _advance(self, r, inside, ctx, p_r, turn):
+        """この要求の前までの delta を決める。実際だけが compact した後なら基準の文脈を組み直し、基準が自動の線に着けば基準だけが自動 compact を打つ。"""
+        out, fresh_a = self.out, self.fresh_a
+        if fresh_a is not None:
+            self.delta = fresh_a[2] + fresh_a[0]["pre"] + turn - ctx
+        if not self.fresh_b and ctx + self.delta >= self.auto_line:
             if inside:
-                out[slot] += diff
-            fresh_a, fresh_b, prev = None, False, r
+                out["base_auto"] += 1
+                out["base_summary"] += (ctx + self.delta) * p_r + self.auto_post * self.s.p.rate(r, "output")
+            base_ctx = self.rebuild + (turn if fresh_a else _new(r))
+            self.delta, self.fresh_b = base_ctx - ctx, True
+
+    def _diff(self, r, ctx, warm, p_r, p_w, turn, actual):
+        """(基準の額 − 実際の額, 足す先のキー)。実際だけが compact した後は first、基準だけは base_first、ほかは kept。"""
+        if self.fresh_a is not None and not self.fresh_b:
+            c, before, was = self.fresh_a
+            alive = before is not None and r["at"] - before["at"] <= before["life"]
+            return (c["pre"] + was) * (p_r if alive else p_w) + turn * p_w - actual, "first"
+        if self.fresh_b:
+            return (ctx + self.delta) * p_w - actual, "base_first"
+        return self.delta * (p_r if warm else p_w), "kept"
 
 
 def _median(xs):

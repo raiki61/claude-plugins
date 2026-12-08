@@ -293,38 +293,58 @@ def model(rows, view, now, owner_qs, inboxes=(), notes=(), gist=None):
     ページは「要対応」のカードを問いごとに出し、頭は問いの字にする（同じタスクに続けて来た問いを、タスクの題で見分けられないため）。
     タスクの項目の state は木の状態で、自分の状態は own（入力待ちのタスクの turn の集めと、問いを付けるのは own で見る）。key（タスク番号と木の
     状態）は、ページが入力待ちと完了を 1 度だけ知らせるための鍵（設計 5「知らせ」）。"""
-    qs = questions.questions(rows, view, owner_qs)
-    tasks = view["tasks"]
-    state = states(rows, view)
-    tree = rollup(tasks, state)
-    open_q = _open_questions(rows, qs)
-    goals = G.project(rows)
-    owner = assign(tasks, G.links(rows, goals))
-    # 目標の木に出す割り振り: 割り振った目標の一番上が開いている物だけ。一番上が閉じた目標のタスクは木が出ないので、結ばれていない
-    # タスクと同じに扱い、動いていれば領域ごとのタスクに出す（その下のタスクも、同じ木で一緒に出る）
-    placed = {i: g for i, g in owner.items() if goals[G.top_of(goals, g)]["status"] in G.OPEN}
-    areas = A.project(rows)
-    area_of = assign(tasks, A.ties(rows, areas))
-    files = files_of(rows)
-    asks = _Asks(view, state, tree, open_q, files, placed, {i: areas[a]["title"] for i, a in area_of.items()})
-    newest = lambda i: -(tasks[i].get("updated") or 0)
-    grouped = _grouped(tasks, tree, placed, area_of, asks, newest)
-    by_area = _by_area(areas, grouped, _last_done(tasks, tree, area_of), asks, tree)
+    d = _Derived(rows, view, owner_qs)
+    tasks, goals, asks = d.tasks, d.goals, d.asks
+    grouped = _grouped(tasks, d.tree, d.placed, d.area_of, asks, d.newest)
+    by_area = _by_area(d.areas, grouped, _last_done(tasks, d.tree, d.area_of), asks, d.tree)
     tops = sorted((g for g in goals.values() if g["status"] in G.OPEN and not g["parent"]), key=G.sort_key)
-    due = _due(goals, now)
-    promote = _promote(goals, owner, asks)
     tracking = [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.AI]
-    done = _done(tasks, tree, goals, asks)
-    inbox = _inbox(tasks, state, tree, open_q, _groups(tasks, goals, owner, areas, area_of), files, now, gist)
-    return {"schema": SCHEMA, "made": now,
-            "turn": {"asks": [asks.entry(i) for i in sorted((i for i in tasks if state[i] == INPUT_REQUIRED), key=newest)],
-                     "goals": [_goal_entry(goals, g["id"], asks) for g in sorted(due, key=lambda g: (g["due"], G.sort_key(g)))],
-                     "promote": promote},
+    done = _done(tasks, d.tree, goals, asks)
+    return {"schema": SCHEMA, "made": now, "turn": _turn(d, now),
             "goals": [_goal_entry(goals, g["id"], asks) for g in tops if g["source"] == G.OWNER],
             "tracking": {"count": len(tracking), "goals": tracking},
             "areas": by_area, "unsorted": grouped.get(None, []),
-            "done": {"items": done[:DONE_LIMIT], "total": len(done)}, "inbox": inbox,
+            "done": {"items": done[:DONE_LIMIT], "total": len(done)}, "inbox": d.inbox(now, gist),
             "inboxes": [{"path": x, "company": ledger.company_of_inbox(x)} for x in inboxes], "notes": list(notes)}
+
+
+class _Derived:
+    """model が行から導く物の束（タスクの状態・木・目標・領域・割り振り・問いと、それを引く _Asks）。"""
+
+    def __init__(self, rows, view, owner_qs):
+        qs = questions.questions(rows, view, owner_qs)
+        self.rows, self.tasks = rows, view["tasks"]
+        self.state = states(rows, view)
+        self.tree = rollup(self.tasks, self.state)
+        self.open_q = _open_questions(rows, qs)
+        self.goals = G.project(rows)
+        self.owner = assign(self.tasks, G.links(rows, self.goals))
+        # 目標の木に出す割り振り: 割り振った目標の一番上が開いている物だけ。一番上が閉じた目標のタスクは木が出ないので、結ばれていない
+        # タスクと同じに扱い、動いていれば領域ごとのタスクに出す（その下のタスクも、同じ木で一緒に出る）
+        self.placed = {i: g for i, g in self.owner.items() if self.goals[G.top_of(self.goals, g)]["status"] in G.OPEN}
+        self.areas = A.project(rows)
+        self.area_of = assign(self.tasks, A.ties(rows, self.areas))
+        self.files = files_of(rows)
+        self.asks = _Asks(view, self.state, self.tree, self.open_q, self.files, self.placed,
+                          {i: self.areas[a]["title"] for i, a in self.area_of.items()})
+
+    def newest(self, i):
+        """更新の新しい順に並べる鍵。"""
+        return -(self.tasks[i].get("updated") or 0)
+
+    def inbox(self, now, gist):
+        """お知らせ（_inbox）。"""
+        groups = _groups(self.tasks, self.goals, self.owner, self.areas, self.area_of)
+        return _inbox(self.tasks, self.state, self.tree, self.open_q, groups, self.files, now, gist)
+
+
+def _turn(d, now):
+    """「要対応」: 入力待ちのタスク・期限の近い目標・目標に上げる候補。"""
+    due = _due(d.goals, now)
+    promote = _promote(d.goals, d.owner, d.asks)
+    return {"asks": [d.asks.entry(i) for i in sorted((i for i in d.tasks if d.state[i] == INPUT_REQUIRED), key=d.newest)],
+            "goals": [_goal_entry(d.goals, g["id"], d.asks) for g in sorted(due, key=lambda g: (g["due"], G.sort_key(g)))],
+            "promote": promote}
 
 
 def _open_questions(rows, qs):
