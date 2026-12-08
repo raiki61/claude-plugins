@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 10 個（共有の写し・語・機械が読む値の決まり・action の SHA の固定・
-# 文書が名指す定数の実在・works-dispatch の決まり D1〜D9 のチェック・コードの汚れのラチェット〔大きさ・複雑さ・重なり・定義されていない名前〕・
-# shellcheck・actionlint・モジュールの依存の向きの Tach）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
+# 文書が名指す定数の実在・works-dispatch の決まり D1〜D9 のチェック・コードの汚れのラチェット〔大きさ・複雑さ・重なり・定義されていない名前〕・shellcheck・
+# actionlint・モジュールの依存の向きの Tach）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
 # （2026-11-18 の実測で、shellcheck を足す前が約 9 秒、shellcheck だけで約 15 秒）。
 # 回すのは 2 か所: main へ入れるコマンド（works-dispatch の --land）のゲート（.claude/company.toml の [land] の check の頭）と、
 # main への push の前のフック（.githooks/pre-push）。--land を通さない急ぎの直接の push でも、フックがこれを回し、落ちれば push を止める
