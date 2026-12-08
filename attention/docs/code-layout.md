@@ -261,6 +261,6 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 2026-12-08 の時点で残る物と、分けない訳。数は `git ls-files` に載った attention の本体のコード（`.py`・`.js`・`.mjs`・`.sh`）を数えた。
 
-- `workflows/my-turn-dig.js`（1801 行）と `workflows/dig-world.js`（836 行）: Workflow のツールは台本を 1 本だけ読み、ほかのファイルを import できないので、ファイルには分けない。`my-turn-dig.js` の約 400 行は `prompts/*.md` から生成した観点の文で、手で直す所ではない（`node attention/scripts/gen-prompts.mjs`）。関数は、どちらも 50 行以下にした。
+- `workflows/my-turn-dig.js`（1876 行。2026-12-08 のタスク 20ffe7 で最後の段「ごっそり消す目」を足して 1801 行から増えた）と `workflows/dig-world.js`（836 行）: Workflow のツールは台本を 1 本だけ読み、ほかのファイルを import できないので、ファイルには分けない。`my-turn-dig.js` の約 400 行は `prompts/*.md` から生成した観点の文で、手で直す所ではない（`node attention/scripts/gen-prompts.mjs`）。関数は、どちらも 50 行以下にした。
 - `scripts/steps-prep.py`（636 行）と、`steps-headless.py` の `main`（113 行）・`steps-prep.py` の `collect_deps`（54 行）: /check-world は持ち主の別のリポジトリ my_notes で作り直し中で、Tach の外に置いている（上の「今ある例外」）。作り直すときに、共用する関数を `scripts/lib/` へ下ろして分ける。
 - 試験（リポジトリのルートの `tests/`。点検の受け持ち）: 1000 行を超えていた 5 本のうち 4 本（`whose-turn-suite.py`・`catchup-case.py`・`catchup-html-suite.py`・`my-turn-prep-case.py`）は、入口と役目ごとの部品（`tests/whose_turn_suite_*.py`・`catchup_case_*`・`catchup_html_*`・`my_turn_prep_*`）に分けた（分け方は `tests/layout.md` の決まり 6）。残る `my-turn-dig-dry.mjs`（1543 行）は点検の受け持ちで、別の回に分ける。

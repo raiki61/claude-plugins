@@ -11,6 +11,7 @@ export const meta = {
     { title: 'Refute', detail: 'stages 11-12: the ledger of findings (code), two refuters per finding, "fine" leaf and smell answer' },
     { title: 'Lines', detail: 'stage 13: one agent labels every finding and routes it (draft, report, fold, drop); code checks the routes' },
     { title: 'Fix options', detail: 'stages 14-15: W9 fix options on the finding ids, one refuter per fix and group' },
+    { title: 'Remove', detail: 'last stage: one agent puts the PR beside the smallest solution W2 drew from the purpose alone, lists what could go as a whole, the findings that patch a symptom, and whether fixing every finding grows the PR' },
   ],
 }
 
@@ -149,6 +150,30 @@ ${c.leaked.length ? `
 On the first ask these words of the means appeared in purpose or kind: ${c.leaked.join(", ")}. Rewrite purpose and kind without them; keep means and claims as they were unless they were wrong.
 ` : ''}`)
 
+// REMOVE_PROMPT: attention/prompts/REMOVE_PROMPT.md
+const REMOVE_PROMPT = c => (_need('REMOVE_PROMPT', c, { prFiles: 'text', structure: 'text', purpose: 'text', lines: 'text', smallest: 'list', items: 'list', fixes: 'list' }), `${c.prFiles}
+
+Structure of the system:
+${c.structure}
+
+Purpose of this PR: ${c.purpose}
+Added and deleted lines by file class (counted by the prep stage): ${c.lines}
+
+The smallest solution, drawn by a blind reader from the purpose alone (it saw neither the diff nor the PR):
+${_bullets(c.smallest)}
+
+Findings that will be shown (id [kind; route]: finding | locations):
+${_bullets(c.items)}
+
+Fix options on them (id: fix | finding ids):
+${_bullets(c.fixes)}
+
+This is the last look over the whole PR, for what could go as a whole. The findings above were found by reading what the PR has, so they lean toward adding to it: a line in a list, one more check, one more test.
+
+1. removable: Put the PR beside the smallest solution. List each part of the PR that the smallest solution does not have and that could go while the purpose stays met: a file, a mechanism, an option or flag, a test, a comment or a document. Name the biggest whole that can go (a whole file or mechanism, not its lines one by one). For each: what (the part), kind, at (the files and lines, "path:line" comma-separated), why (why the purpose is met without it, citing the element of the smallest solution or the PR line it rests on), lines (about how many lines go with it) and moots (the finding ids above that are no longer needed if it goes, comma-separated, or empty). If the smallest solution was not drawn, judge from the purpose alone. If nothing can go, return no entries.
+2. patches: The findings above whose fix patches one symptom or one incident (a special case, a workaround branch, a regression test that replays only that incident) instead of changing the design that let it happen. For each: id, why, and in cause the design whose change would make the whole kind of incident impossible.
+3. growth: Suppose every finding above is fixed as its fix options say (a finding with no fix option, as its claim implies). Count growthLines (about how many lines the PR gains, negative when it loses) and growthMechanisms (how many mechanisms, files, options, checks or tests it gains, negative when it loses), and set growthDirection to "grows", "shrinks" or "flat". In growthWhy, name the findings that make it grow.`)
+
 // RULES: attention/prompts/RULES.md
 const RULES = c => (_need('RULES', c, { pr: 'text', repo: 'text', workdir: 'text', head7: 'text', base7: 'text', stance: 'text', prCommits: 'list', justifications: 'text', rulesDocs: 'list', claudeMdChanged: 'text?' }), `You are one stage of the /my-turn dig workflow. You work on pull request #${c.pr} of ${c.repo}; the working tree ${c.workdir} is checked out at the PR head ${c.head7}, and the base (merge-base) is ${c.base7}. The person you work for is the PR's ${c.stance}. Your final answer is data for a script, not a message to a person.
 
@@ -231,7 +256,7 @@ ${_bullets(c.hidden)}
 If you cannot say anything beyond statements that would fit any system, set notFound to true and say so in general.
 
 Then design from zero. Purpose: ${c.purpose}
-First doubt whether the question holds: is something to be built at all for this purpose? Set questionStands and say why in whyQuestion. If it holds, list in design the elements you would build from this purpose alone (D1, D2, ... in id), each with what it adds and what it removes or makes unnecessary. If it does not hold, leave design empty.${c.noTools ? `
+First doubt whether the question holds: is something to be built at all for this purpose? Set questionStands and say why in whyQuestion. If it holds, list in design the fewest elements that meet this purpose alone (the smallest solution: nothing built for later, no option, check or test nobody asked for; D1, D2, ... in id), each with what it adds and what it removes or makes unnecessary. If it does not hold, leave design empty.${c.noTools ? `
 
 Do not use any tool. Think only from what is given here.` : ''}`)
 
@@ -458,6 +483,7 @@ const MODELS = {
   W4: { model: 'sonnet', effort: 'high' }, W6: { model: 'sonnet', effort: 'high' },
   W7: { model: 'sonnet', effort: 'high' }, W9: { model: 'opus', effort: 'medium' },
   W10answers: { model: 'opus', effort: 'medium' }, W10fixes: { model: 'sonnet', effort: 'high' },
+  Remove: { model: 'opus', effort: 'medium' },       // the last look over the whole PR; nothing after it refutes it (section 9)
   Quotes: { model: 'haiku', effort: 'high' },         // copies one command exactly and its output (section 3)
   W2fallback: { model: 'opus', effort: 'medium' },   // no blind-judge role, or the headless roles.W2 (section 2)
 }
@@ -609,6 +635,12 @@ const GROUP_VERDICT = obj({ verdict: oneOf(['stands', 'falls', 'unverifiable']),
 // stage 13: one entry per ledger id
 const LINES = obj({ items: arr(obj({ id: S, label: S, level: oneOf(['design', 'detail', 'taste']),
   route: oneOf(['draft', 'report', 'fold', 'drop']), into: S, why: S, rule: S })) })
+// the last stage: what could go as a whole, the findings that patch a symptom, and the growth if every finding is fixed
+const REMOVAL = obj({
+  removable: arr(obj({ what: S, kind: oneOf(['file', 'mechanism', 'flag', 'test', 'comment', 'document', 'other']), at: S, why: S, lines: I, moots: S })),
+  patches: arr(obj({ id: S, why: S, cause: S })),
+  growthDirection: oneOf(['grows', 'shrinks', 'flat']), growthLines: I, growthMechanisms: I, growthWhy: S,
+})
 
 // ---- section 4, layer 2: empty fields. The table of fields that may be empty lives here (and in the dry test) ----
 // one checker per stage: (answer, helpers) adds the paths of the fields that are blank but must not be
@@ -683,6 +715,11 @@ const EMPTY_CHECKS = new Map([
     each('items', r.items, (x, p) => { need(`${p}.id`, x.id); need(`${p}.why`, x.why)
       need(`${p}.into`, x.into, x.route === 'fold'); need(`${p}.rule`, x.rule, x.route === 'drop') })
   }],
+  ['Remove', (r, { need, each }) => {
+    need('growthWhy', r.growthWhy)
+    each('removable', r.removable, (x, p) => { need(`${p}.what`, x.what); need(`${p}.at`, x.at); need(`${p}.why`, x.why) })
+    each('patches', r.patches, (x, p) => { need(`${p}.id`, x.id); need(`${p}.why`, x.why); need(`${p}.cause`, x.cause) })
+  }],
 ])
 EMPTY_CHECKS.set('Redig', EMPTY_CHECKS.get('W6'))
 
@@ -733,7 +770,8 @@ const redig = { asked: 0, settled: 0 }
 const ledgerItems = []
 const notSeen = { nullNodes: [], cut: [], extraSmellsCut: [], fixesCut: [], gapsAfterCap: [], afterNullMerge: [] }
 const repairs = { childrenWithoutHow: [], clusterMissing: [], clusterDuplicate: [], clusterUnknown: [], foldIntoOwnLine: [], droppedKnown: [],
-  redigSplit: [], lines: { unknown: [], duplicate: [], missing: [], badFold: [], dropNoRule: [], detailToDesign: [], draftToReport: [], allReport: false } }
+  redigSplit: [], lines: { unknown: [], duplicate: [], missing: [], badFold: [], dropNoRule: [], detailToDesign: [], draftToReport: [], allReport: false },
+  removal: { unknown: [] } }
 // the quote check (section 3): items sent, items checked, dropped evidence, items not checked (the stage did not run,
 // or its count differs from what was sent), lines copied wrong, and the leaves and smell answers left without evidence
 const quotes = { items: 0, agents: 0, checked: 0, dropped: [], unchecked: [], uncheckedWhy: [], garbled: [], toUnverified: [], noQuote: [] }
@@ -1732,6 +1770,39 @@ for (const g of groupsKept) {
 const goneIds = new Set(removedFixes.map(f => f.id))
 for (const it of ledgerItems) it.fixes = fixesKept.filter(f => !goneIds.has(f.id) && f.itemIds.includes(it.id)).map(f => f.id)
 
+// ---- the last stage (task 20ffe7): what could go as a whole. Findings come from reading what the PR has, so they
+// lean toward adding to it; this stage puts the PR beside the smallest solution W2 drew from the purpose alone (it saw
+// no diff), and counts whether fixing every finding grows the PR. It reads no node, so the node limit never cuts it.
+// Nothing refutes it: the report shows its answers as candidates, and a finding a removal makes unnecessary carries
+// the removal's id in mootIf ----
+phase('Remove')
+const smallestOf = g => {
+  if (!g) return [`(not drawn: ${structure.noParts ? 'no parts' : !purpose ? 'no purpose' : 'the blind reader returned nothing'})`]
+  if (g.questionStands === false) return [`Build nothing: ${line1(g.whyQuestion) || 'nothing needs building for this purpose'}`]
+  const d = designList(g)
+  return d.length ? d : ['(not drawn: the blind reader named no element)']
+}
+const SMALLEST = smallestOf(compare?.general)
+const liveFixes = fixesKept.filter(f => !goneIds.has(f.id))
+const removal = structure.noParts ? (ledger.skipped('Remove', 'Remove', 'noParts'), null) : await ask('Remove', 'Remove', REMOVE_PROMPT({
+  prFiles: PR_FILES_TEXT, structure: STRUCTURE_TEXT, purpose: PURPOSE_TEXT, lines: LINES_TEXT, smallest: SMALLEST,
+  items: fixItems.map(it => `${it.id} [${it.findingKind ?? '-'}; ${it.route}]: ${String(it.claim).replace(/\n+/g, ' ')} | ${it.locations.map(locOf).join(', ') || '-'}`),
+  fixes: liveFixes.map(f => `${f.id}: ${line1(f.fix)} | ${f.itemIds.join(', ')}`),
+}), { schema: REMOVAL, phase: 'Remove', ...M('Remove') })
+// an id the stage names must be a finding it was shown; others are dropped and counted (counts.repairs.removal)
+const shownIds = ids => ids.filter(id => fixItemIds.has(id) || (repairs.removal.unknown.push(id), false))
+const removable = (removal?.removable ?? []).filter(x => !blank(x?.what)).map((x, i) => ({ id: `R${i + 1}`, what: x.what, kind: x.kind ?? 'other',
+  at: x.at ?? '', why: x.why ?? '', lines: Number.isInteger(x.lines) ? x.lines : 0, moots: shownIds(splitIds(x.moots)) }))
+const patches = (removal?.patches ?? []).filter(x => shownIds([String(x?.id ?? '').trim()]).length)
+  .map(x => ({ id: String(x.id).trim(), why: x.why ?? '', cause: x.cause ?? '' }))
+for (const it of ledgerItems) {
+  it.mootIf = removable.filter(r => r.moots.includes(it.id)).map(r => r.id)
+  const p = patches.find(x => x.id === it.id)
+  if (p) it.patch = { why: p.why, cause: p.cause }
+}
+const growth = removal ? { direction: removal.growthDirection ?? 'flat', lines: Number.isInteger(removal.growthLines) ? removal.growthLines : 0,
+  mechanisms: Number.isInteger(removal.growthMechanisms) ? removal.growthMechanisms : 0, why: removal.growthWhy ?? '' } : null
+
 // ---- counts (section 4) ----
 function countsOf() {
   const countBy = (list, key) => list.reduce((acc, x) => { const k = key(x) ?? 'none'; acc[k] = (acc[k] ?? 0) + 1; return acc }, {})
@@ -1770,7 +1841,8 @@ const nodeOut = n => ({ id: n.id, key: n.key, question: n.question, rootClass: n
 const itemOut = it => ({ id: it.id, state: it.state, findingKind: it.findingKind, question: it.question, claim: it.claim,
   locations: it.locations, evidence: it.evidence, from: it.from, cost: it.cost, worth: it.worth,
   ...(it.reopenedBecause ? { reopenedBecause: it.reopenedBecause } : {}),
-  verdict: it.verdict ?? null, label: it.label, level: it.level, route: it.route, into: it.into, why: it.why, rule: it.rule, fixes: it.fixes ?? [] })
+  verdict: it.verdict ?? null, label: it.label, level: it.level, route: it.route, into: it.into, why: it.why, rule: it.rule, fixes: it.fixes ?? [],
+  mootIf: it.mootIf ?? [], ...(it.patch ? { patch: it.patch } : {}) })
 return {
   version: RECORD_VERSION, pr: A.pr, repo: A.repo ?? null, now: A.now ?? null, stance: A.stance,
   base: P.base, head: P.head, patchId: P.patchId ?? null, stat: P.stat ?? null, excluded: P.excluded ?? [],
@@ -1792,6 +1864,9 @@ return {
   fixes: { fixes: fixesKept, groups: groupsKept, searched: fixesRaw?.searched ?? null, outside: fixesRaw?.outside ?? [],
     verdicts: fixTargets.map(t => ({ id: t.id, verdict: t.verdict ?? null })),
     removed: removedFixes, returned: !!fixesRaw },
+  // the last stage: the smallest solution it was shown, what could go (R1, R2 ...), the findings that patch a symptom,
+  // and the growth if every finding is fixed (null when the stage did not return)
+  removal: { returned: !!removal, smallest: SMALLEST, removable, patches, growth },
   undecided: nodes.filter(n => n.status === 'undecided').map(n => ({ id: n.id, question: n.question, answer: n.result?.answer ?? null })),
   restsOnUnverified: nodes.filter(n => n.dependsOnUnverified).map(n => n.id),
   unread: A.unread ?? [],
