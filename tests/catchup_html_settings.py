@@ -31,19 +31,19 @@ class TemplateTest(unittest.TestCase):
         # ターンの動きは、いまのターンのセクションの中に畳んだ記録として、時刻・誰・何の 1 行ずつで置く（別のセクションの
         # 縦の流れは、同じことを文と 2 回言って読みにくかった）。続けて動いた同じ人（20 分以内）は 1 行にまとめ、
         # 担当の付け替えはターンを動かさないので入れない。私の行には印（me）を付ける
-        evs = [{"who": "私", "when": "11-02 10:00", "min": 0, "kind": "コメント"},
-               {"who": "私", "when": "11-02 10:15", "min": 15, "kind": "スレッドに返信"},
+        evs = [{"who": "自分", "when": "11-02 10:00", "min": 0, "kind": "コメント"},
+               {"who": "自分", "when": "11-02 10:15", "min": 15, "kind": "スレッドに返信"},
                {"who": "hanako", "when": "11-02 10:20", "min": 20, "kind": "担当を付けた"},
                {"who": "hanako", "when": "11-02 11:00", "min": 60, "cat": "push", "kind": "push", "sha": "abc1234"},
                {"who": "hanako", "when": "11-02 11:15", "min": 75, "cat": "push", "kind": "push", "sha": "def5678"},
                # 同じ人でも 20 分より空けば別の行
                {"who": "hanako", "when": "11-02 12:00", "min": 120, "kind": "スレッドに指摘"}]
         rows = lambda cap: page_js.calc(  # noqa: E731
-            ch.TEMPLATE, f"CALC.eventRows(CALC.groupEvents({json.dumps(evs, ensure_ascii=False)}, '私'), {cap})")
+            ch.TEMPLATE, f"CALC.eventRows(CALC.groupEvents({json.dumps(evs, ensure_ascii=False)}, '自分'), {cap})")
         got = rows(12)
         self.assertEqual(got["cut"], 0)
         self.assertEqual([(r["when"], r["who"], r["label"], r["me"]) for r in got["rows"]],
-                         [("11/02 10:00–10:15", "私", "1 件に返信 · コメント", True),
+                         [("11/02 10:00–10:15", "自分", "1 件に返信 · コメント", True),
                           ("11/02 11:00–11:15", "hanako", "push def5678 ほか 1", False),
                           ("11/02 12:00", "hanako", "1 件に指摘", False)])
         # 並べるのは新しい方の cap 個まで。古い方は省いて数を返す

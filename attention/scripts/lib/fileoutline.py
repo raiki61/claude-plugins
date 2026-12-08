@@ -85,7 +85,7 @@ def head_and_outline(path, lines, more=""):
     """新規 file の材料——先頭コメント / docstring（作者の自己紹介）と骨組み。全行が新しいので枠は何も
     伝えない。返すのは join_frames と同じ (prefix, text) の列（"| " は貼る行、"" は機械の説明）。more は
     先頭が切れたときに添える、続きを読む場所。飛び先は先頭行（新規は 1 行目から読む）。"""
-    out = [("", f"飛び先 {path}:1")]
+    out = [("", f"ジャンプ先 {path}:1")]
     head, cut = file_head(path, lines)
     out.extend(("| ", ln) for ln in head)
     if not head:

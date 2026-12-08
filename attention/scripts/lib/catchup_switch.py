@@ -280,7 +280,7 @@ def switch_branch(owner, name, num, node, cwd=None):
             return stay([label + f"{who} のブランチ。ローカルの {target} {why}ので切り替えない。"
                          f"gh pr checkout {num} で取り直せる"])
     if cur == target:
-        return [label + "既に居る"], target
+        return [label + "既にチェックアウトしている"], target
     # 片付けた後の一手。origin から作るブランチはまだないので git switch では取れない
     nxt = f"もう一度 /catchup {num}（機械が origin から取って作る）" if fresh else f"git switch {target}"
     block, untracked = switch_blocker(top, target, branches.get(target), nxt)
@@ -351,7 +351,7 @@ def switch_to_branch(name, cwd=None):
         return stay("ブランチ: ローカルのブランチ一覧が読めないので切り替えない")
     label = f"ブランチ {name}: "
     if cur == name:
-        return [label + "既に居る"], True
+        return [label + "既にチェックアウトしている"], True
     fresh = name not in branches
     block, untracked = switch_blocker(top, name, branches.get(name), f"git switch {name}")
     if block:

@@ -146,8 +146,8 @@ def _threads_material():
     out = catchup.catchup_threads.render_threads(node, ME, lambda p: files.get(p))
     want = {
         # 私が返すターンのスレッドが先（一覧を THREAD_CAP 件で切っても落ちない）。ほかは GitHub の順
-        "theirs_turn": "=== 4/4 app/main.py:10  ← 私が最後に発言している（相手のターン）" in out,
-        "my_turn": "=== 1/4 app/main.py:10  ← 私が返すターン （言語名 python）" in out,
+        "theirs_turn": "=== 4/4 app/main.py:10  ← 自分が最後に発言している（相手のターン）" in out,
+        "my_turn": "=== 1/4 app/main.py:10  ← 自分が返すターン （言語名 python）" in out,
         "body": "[block] ここは握り潰し" in out and "引用は落とす" not in out,
         "window": "|    5 line 5" in out and "|   15 line 15" in out and "line 16" not in out,
         "gone": "=== 2/4 app/gone.py  ←" in out and "今の head にない" in out,
@@ -200,7 +200,7 @@ def _thread_speaker_and_mentions():
         "teammate_reply_not_mine": [th["my_turn"] for th in catchup.catchup_judge.unresolved_threads(handed, ME)] == [False]
         and "持ち主の側の bob が最後に返している" in catchup.catchup_threads.render_threads(handed, ME, lambda p: None),
         "mention_any_case": bool(ask) and ask["text"] == "@Me ここを見てください",
-        "others_not_mine_last": "私は入っていない" in catchup.catchup_threads.render_threads(others, ME, lambda p: None),
+        "others_not_mine_last": "自分は入っていない" in catchup.catchup_threads.render_threads(others, ME, lambda p: None),
         "alert_body_kept": catchup.catchup_events.their_lines(alert) == ["> [!NOTE]", "> fix this", ""],
         "ask_text_kept": bool(ask2) and ask2["text"] == alert,
         "own_new_thread_counted": "未解決スレッド 1 件" in " ".join(catchup.catchup_judge.my_turn(own, ME, False)),
@@ -333,8 +333,8 @@ def _handed_pr_reasons_and_thread_order():
         "side_reply_no_reason": _reasons(side)[:2] == ([], None),
         "handed_comment_no_reason": _reasons(handed_comment)[:2] == ([], None),
         "own_comment_kept": bool(kept_ask) and kept_ask["text"] == "rebase して"
-        and any(r.startswith("私の件に相手の発言があり") for r in kept_reasons),
-        "left_since_status": "以降、この file は 1 か所変わっている" in left_out and "飛び先" not in left_out,
+        and any(r.startswith("自分の件に相手の発言があり") for r in kept_reasons),
+        "left_since_status": "以降、この file は 1 か所変わっている" in left_out and "ジャンプ先" not in left_out,
         "my_turn_thread_listed": "app/z.py" in busy_out and "=== 1/12 app/z.py" in busy_out,
         "ask_prefers_my_thread": bool(ask2) and ask2["text"] == "直しました" and not ask2.get("unaddressed"),
         "html_copy_is_new": "copy to b.py" not in copy_diff and "+x29" in copy_diff.split("b/b.py", 1)[-1],
@@ -354,7 +354,7 @@ def _assignee_thread_and_push_attribution():
                 comments=conn([comment(T1, ME, "bob に渡します"), comment(T2, "rev", "rebase して")]))
     ev, _, _ = catchup.catchup_events.collect_events(handed, ME, "")
     _, ask, spoke, own = catchup.catchup_judge.turn_reasons(handed, ME, ev, False)
-    rebased = commit(T3, "ccc", "私の直し", login=ME)
+    rebased = commit(T3, "ccc", "自分の直し", login=ME)
     rebased["commit"]["committer"] = {"user": {"login": "bob"}}
     ui = commit(T3, "ddd", "提案を取り込む", login=ME)
     ui["commit"]["committer"] = {"user": {"login": "web-flow"}}
@@ -364,8 +364,8 @@ def _assignee_thread_and_push_attribution():
     ev3, _, _ = catchup.catchup_events.collect_events(pr(author=user(ME), allCommits=conn([ui])), ME, "")
     want = {
         "assignee_thread_mine": [th["my_turn"] for th in catchup.catchup_judge.unresolved_threads(asked, ME)] == [True]
-        and "私は入っていない" not in catchup.catchup_threads.render_threads(asked, ME, lambda p: None),
-        "no_blanket_claim": ask is None and not any("私の件への発言も" in ln
+        and "自分は入っていない" not in catchup.catchup_threads.render_threads(asked, ME, lambda p: None),
+        "no_blanket_claim": ask is None and not any("自分の件への発言も" in ln
                                                     for ln in catchup.catchup_text.asked_lines(ME, ask, spoke, own, False)),
         "date_branch": [catchup.catchup_fetch.branch_number(b) for b in ("release/2026-10-30", "hotfix/2026-10", "chore/1513-fold")]
         == [None, None, 1513],
@@ -426,7 +426,7 @@ def _thread_turns_match_whose_turn():
                                                   comment(T3, "rev", "でも遅い"))]))
     others = pr(author=user("other"),
                 reviewThreads=conn([thread("c.py", False, comment(T1, "rev", "ここは？"), comment(T2, ME, "同感です"),
-                                           comment(T3, "dave", "私もそう思う"))]))
+                                           comment(T3, "dave", "自分もそう思う"))]))
     page = catchup.catchup_page.page_threads(others, ME, "https://example.invalid/pull/1", {}, lambda p: None, None, False)[0]
     # 退会済みの作者（author が null）の PR は返す人がいない。名義の無い人を「返すターン」に挙げない
     ghost = pr(author=None, reviewThreads=others["reviewThreads"])
@@ -554,7 +554,7 @@ def _threads_since():
     字下げを落として見出しに桁数を書き、代入の文字列リテラルの中は畳む。字下げのある def も関数の境目。"""
     whole = _replied("app/whole.py")
     whole["line"] = None
-    deep = thread("app/deep.py", False, comment(T1, "other", "[nit] 字下げ"))
+    deep = thread("app/deep.py", False, comment(T1, "other", "[nit] インデント"))
     deep["line"] = 5
     sql = thread("app/sql.py", False, comment(T1, "other", "[nit] SQL"))
     sql["line"] = 5
@@ -566,8 +566,8 @@ def _threads_since():
     seg = {blk.split("\n", 1)[0].split()[0]: blk for blk in out.split("=== ")[1:]}   # "n/N" → セクション
     main, util, other, nogit, whole_s, deep_s, sql_s = (seg[f"{i}/7"] for i in range(1, 8))
     want = {
-        "framed": f"私の発言（{catchup.catchup_events.hhmm(catchup.catchup_events.ts(T2))}）以降のこの file の変更（作者側の commit 1 本）" in main
-                  and "飛び先 app/main.py:5（head の 5〜15 行）" in main
+        "framed": f"自分の発言（{catchup.catchup_events.hhmm(catchup.catchup_events.ts(T2))}）以降のこの file の変更（作者側の commit 1 本）" in main
+                  and "ジャンプ先 app/main.py:5（head の 5〜15 行）" in main
                   and "  | #│ old 10" in main and "  | line 10" in main and "┏━━ 変更" in main,
         "no_plain_when_framed": "（指摘の行の前後 5 行）" not in main and "|   10 line 10" not in main,
         "file_unchanged": "以降、この file は変わっていない（作者側の commit 1 本）" in util and "|   10 line 10" in util,
@@ -575,13 +575,13 @@ def _threads_since():
                           and "|   10 line 10" in other,
         "no_diff": "以降の変更: 出せない（ローカルにこの PR の commit がない" in nogit and "|   10 line 10" in nogit,
         # 2 行の関数は窓（前後 5 行）より小さいので file 全体（1〜5 行）が範囲。行の無い指摘は変わった所の関数
-        "file_level": "飛び先 app/whole.py:1（head の 1〜5 行）" in whole_s and "  | #│  return 0" in whole_s
+        "file_level": "ジャンプ先 app/whole.py:1（head の 1〜5 行）" in whole_s and "  | #│  return 0" in whole_s
                       and "  |     return 1" in whole_s and "（指摘の行の前後 5 行）" not in whole_s,
-        "dedent": "head の 2〜14 行（指摘の行を含む関数まるごと）（共通の字下げ 4 桁を落とした）" in deep_s
+        "dedent": "head の 2〜14 行（指摘の行を含む関数まるごと）（共通のインデント 4 桁を落とした）" in deep_s
                   and "|    2 def f(self):" in deep_s and "|    5     x2 = 2" in deep_s and "class A:" not in deep_s,
         "literal_fold": "文字列の中 10 行省略" in sql_s and "|    5         c1," in sql_s and "c5," not in sql_s
                         and "|   16     ) VALUES (%s)" in sql_s and "|   18     return query" in sql_s,
-        "silent_me_no_since": "私の発言" not in deep_s and "私の発言" not in sql_s,
+        "silent_me_no_since": "自分の発言" not in deep_s and "自分の発言" not in sql_s,
     }
     return verdict("SINCE", want, out)
 
@@ -601,7 +601,7 @@ def _threads_since_big():
               reviewThreads=conn([th]))
     out = catchup.catchup_threads.render_threads(node, ME, lambda p: files.get(p), diff_since=lambda p, b, h: text)
     want = {
-        "first_frame": "飛び先 app/big.py:1（head の 1〜195 行" in out and "  | #│  old10" in out,
+        "first_frame": "ジャンプ先 app/big.py:1（head の 1〜195 行" in out and "  | #│  old10" in out,
         "no_rest_note": "残り" not in out,
     }
     return verdict("SINCE_BIG", want, out)

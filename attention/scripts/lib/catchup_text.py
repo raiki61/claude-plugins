@@ -54,7 +54,7 @@ def cap_text(label, total, got):
         return (f"{label}の残り {total - got} 件（{total} 件中、{got} 件だけ取った）。赤がそこにあれば見落とす"
                 "（CI の判定は取った分だけで出している）")
     return (f"{label}の古い方 {total - got} 件（{total} 件中、新しい {got} 件だけ取った）。"
-            "私の痕跡や私宛の依頼がそこにあれば見落とす")
+            "自分の痕跡や自分宛の依頼がそこにあれば見落とす")
 
 
 def head_lines(node, me, ev, reasons, branch_lines):
@@ -98,14 +98,14 @@ def last_done_lines(me, anchor, anchor_kind, anchor_t, full):
     """「私が最後にしたこと」のセクション。"""
     out = []
     w = out.append
-    w("## 私が最後にしたこと")
+    w("## 自分が最後にしたこと")
     if anchor_kind == "mine":
         w(f"  {catchup_events.hhmm(anchor['t'])}  {anchor['kind']}")
         w("  " + catchup_events.excerpt(anchor["text"], 0 if full else 220, keep_quotes=full))
     else:
-        w("  この件で私はまだ何もしていない")
+        w("  この件で自分はまだ何もしていない")
         if anchor_kind == "handover":
-            w(f"  {catchup_events.hhmm(anchor['t'])}  {catchup_judge.me_or(anchor['who'], me)} の {anchor['kind']} で私に渡された")
+            w(f"  {catchup_events.hhmm(anchor['t'])}  {catchup_judge.me_or(anchor['who'], me)} の {anchor['kind']} で自分に渡された")
         else:
             w(f"  {catchup_events.hhmm(anchor_t)}  作成")
     return out
@@ -115,9 +115,9 @@ def asked_lines(me, ask, spoke, own, full):
     """「私に求められていること」のセクション。"""
     out = []
     w = out.append
-    w("## 私に求められていること")
+    w("## 自分に求められていること")
     if ask:
-        note = "（名指しはない。私の件への発言）" if ask.get("unaddressed") else ""
+        note = "（名指しはない。自分の件への発言）" if ask.get("unaddressed") else ""
         w(f"  {catchup_events.hhmm(ask['t'])}  {catchup_judge.me_or(ask['who'], me)} の {ask['kind']}{note}")
         # 依頼の抜粋だけ長めに取る。220 文字だと結論の前で切れて用件が読めない（実測: 対象ファイルの
         # パスの途中で切れ、初見の読み手 2 人が「何を直せばよいか分からない」で止まった）
@@ -126,8 +126,8 @@ def asked_lines(me, ask, spoke, own, full):
         if f:
             w(f"  （その後 {catchup_events.hhmm(f['t'])} に {catchup_judge.me_or(f['who'], me)} が {f['kind']} を出している）")
     elif spoke:
-        w(f"  私の最後の発言（{catchup_events.hhmm(spoke['t'])}）より後にはない"
-          + ("（名指しも、私の件への発言も）" if own else ""))
+        w(f"  自分の最後の発言（{catchup_events.hhmm(spoke['t'])}）より後にはない"
+          + ("（名指しも、自分の件への発言も）" if own else ""))
     else:
         w("  ない")
     return out
@@ -240,10 +240,10 @@ def unseen_lines(node, me, caps, unlinked, ask, since, full, red, human,
         w(f"  - 本文の残り {cut} 行（--full か gh {kind.lower()} view で見る）")
     if unlinked:
         w(f"  - GitHub の login に結び付いていない commit（名前: {', '.join(unlinked)}）が誰のものか。"
-          "自分のものなら「私が最後にしたこと」は実際より古い（ローカルの git config の user.email と"
-          "一致すれば私の push と数える）")
-    w("  - 名指しのない発言が私への問いかどうか"
-      + ("（私の件なので、最後の 1 件だけは上に出した）" if ask and ask.get("unaddressed") else ""))
+          "自分のものなら「自分が最後にしたこと」は実際より古い（ローカルの git config の user.email と"
+          "一致すれば自分の push と数える）")
+    w("  - 名指しのない発言が自分への問いかどうか"
+      + ("（自分の件なので、最後の 1 件だけは上に出した）" if ask and ask.get("unaddressed") else ""))
     if not full:
         w("  - 発言の全文。--full で出る")
     return out

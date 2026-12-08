@@ -265,7 +265,7 @@ ul.plain { margin: 6px 0 0; padding-left: 20px; }
       el("ul", { class: "plain" }, (g.search.items || []).slice(0, 60).map((it) => el("li", null,
         el("span", { class: "muted mono" }, (it.at || "").slice(5, 16).replace("T", " ")), " ",
         `${it.kind === "pr" ? "PR" : "issue"} ${it.state || ""} ${it.repo || ""}${it.number ? " #" + it.number : ""} ${it.title || ""}`)))] : []));
-  app.append(section("材料", null, sd, cd, gd));
+  app.append(section("入力データ", null, sd, cd, gd));
 
   const unseen = [...(fields.unseen || []), ...(data.unseen || [])];
   if (unseen.length) app.append(section("見ていないもの", null, el("ul", { class: "plain" }, unseen.map((u) => el("li", null, u)))));

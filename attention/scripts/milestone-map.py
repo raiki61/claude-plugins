@@ -309,7 +309,7 @@ def read_dates(text):
     if not isinstance(raw, dict):
         raise ValueError("--dates の JSON は {\"issue の番号\": \"YYYY-MM-DD\"} の形にする")
     if any(v is not None and not isinstance(v, str) for v in raw.values()):
-        raise ValueError("--dates の日付は \"YYYY-MM-DD\" の字で書く")
+        raise ValueError("--dates の日付は \"YYYY-MM-DD\" の文字で書く")
     return {int(k): dt.date.fromisoformat(v) for k, v in raw.items() if v}
 
 

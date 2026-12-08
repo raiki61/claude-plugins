@@ -198,7 +198,7 @@ def _already(tmp):
     repo = make_repo(tmp)
     git(repo, "switch", "-q", HEAD_REF)
     out, on = call(repo)
-    return verdict({"line": "既に居る" in out and "切り替えた" not in out,
+    return verdict({"line": "既にチェックアウトしている" in out and "切り替えた" not in out,
                     "branch": current(repo) == HEAD_REF, "on": on == HEAD_REF}, out)
 
 
@@ -270,11 +270,11 @@ def _branch_name(tmp):
         "made_tip": tip1 == new,
         "made_upstream": upstream1 == "refs/remotes/origin/only-origin",
         "ahead": "## origin/main より先の commit 1 件の変更（入力データ。ブランチ全体の差。未コミットは含まない）" in ahead
-        and "a.txt" in ahead and "飛び先 a.txt:" in ahead and "git diff -W" in ahead,
+        and "a.txt" in ahead and "ジャンプ先 a.txt:" in ahead and "git diff -W" in ahead,
         "big_new_is_head_and_outline": "=== docs/big.md （新規。342 行。先頭と骨組みだけ——全文は git diff -W" in ahead
-        and "    飛び先 docs/big.md:1" in ahead and "    | ## セクション 3" in ahead and "    | 本文 100" not in ahead
-        and "残り 1 枠" not in ahead,
-        "already": lines2 == ["ブランチ only-origin: 既に居る"] and on2 is True,
+        and "    ジャンプ先 docs/big.md:1" in ahead and "    | ## セクション 3" in ahead and "    | 本文 100" not in ahead
+        and "残り 1 コードブロック" not in ahead,
+        "already": lines2 == ["ブランチ only-origin: 既にチェックアウトしている"] and on2 is True,
         "local": f"ブランチ {HEAD_REF}: only-origin から切り替えた" in "\n".join(lines3) and on3 is True
         and current(repo) == HEAD_REF,
         "dirty": on4 is False and "未コミット" in lines4[0] and f"（ローカルは {HEAD_REF} のまま）" in lines4[0]
@@ -534,7 +534,7 @@ def _fork_main(tmp):
     out_null_main, on_null_main = call(repo, node(repo, headRefName="main", headRepository=None,
                                                   head={"nodes": [{"commit": {"oid": head}}]}))
     return verdict({
-        "no_default_stays": "既に居る" not in out_nodef and "含まない" in out_nodef and not on_nodef and stayed,
+        "no_default_stays": "既にチェックアウトしている" not in out_nodef and "含まない" in out_nodef and not on_nodef and stayed,
         "made": "ブランチ other/main: ローカルになかったので PR の head" in out_made and on_made == "other/main"
         and made and git(repo, "rev-parse", "main") == base,
         "prefixed": "ブランチ other/main: main から切り替えた" in out_pref and on_pref == "other/main" and moved,

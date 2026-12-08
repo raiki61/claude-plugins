@@ -167,9 +167,9 @@ def render(data_path, fields_path, env=None, root=None, template=None, today=Non
         data = json.loads(pathlib.Path(data_path).read_text(encoding="utf-8"))
         fields = json.loads(pathlib.Path(fields_path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        return 2, [f"材料かフィールドの JSON が読めない（{e}）"]
+        return 2, [f"入力データかフィールドの JSON が読めない（{e}）"]
     if not isinstance(data, dict) or data.get("schema") != SCHEMA:
-        return 2, [f"材料の形が違う（schema {SCHEMA} の reflect.py --out で集め直す）"]
+        return 2, [f"入力データの形が違う（schema {SCHEMA} の reflect.py --out で集め直す）"]
     errs = reflect_fields.validate_fields(fields) or reflect_privacy.leaks(fields, data)
     if errs:
         return 2, ["フィールドの JSON を直す:"] + [f"- {e}" for e in errs]
@@ -199,10 +199,10 @@ def render(data_path, fields_path, env=None, root=None, template=None, today=Non
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="/reflect の材料を集め、ページを描く。仕様は attention/docs/reflect-spec.md")
+    ap = argparse.ArgumentParser(description="/reflect の入力データを集め、ページを描く。仕様は attention/docs/reflect-spec.md")
     ap.add_argument("period", nargs="?", default="week", help="today・yesterday・week（既定）・month・YYYY-MM-DD・YYYY-MM-DD..YYYY-MM-DD")
-    ap.add_argument("--out", action="store_true", help="材料を JSON の file に書き、その path を出す")
-    ap.add_argument("--render", nargs=2, metavar=("材料", "フィールド"), help="材料とフィールドの JSON からページを描く")
+    ap.add_argument("--out", action="store_true", help="入力データを JSON の file に書き、その path を出す")
+    ap.add_argument("--render", nargs=2, metavar=("入力データ", "フィールド"), help="入力データとフィールドの JSON からページを描く")
     ap.add_argument("--decide", nargs=2, metavar=("id", "状態"), help="台帳の提案の状態を変える（open・adopted・dismissed・held）")
     ap.add_argument("--note", default="", help="--decide に添える一言")
     ap.add_argument("--config-dir", action="append", default=[], help="読む設定のフォルダを足す（重ねてよい）")

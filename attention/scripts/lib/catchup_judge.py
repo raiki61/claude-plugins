@@ -29,8 +29,8 @@ APPROVAL = {
 }
 
 MERGEABLE = {
-    "MERGEABLE": "衝突なし（MERGEABLE）",
-    "CONFLICTING": "衝突あり。解消しないと入らない（CONFLICTING）",
+    "MERGEABLE": "コンフリクトなし（MERGEABLE）",
+    "CONFLICTING": "コンフリクトあり。解消しないと入らない（CONFLICTING）",
     "UNKNOWN": "GitHub が判定中（UNKNOWN）",
 }
 
@@ -94,18 +94,18 @@ def my_turn(node, me, red):
     reasons = []
     if node["__typename"] == "PullRequest":
         if any(reviewer_name(r) == me for r in requested_reviewers(node)):
-            reasons.append("レビュー依頼が私に来ている")
+            reasons.append("レビュー依頼が自分に来ている")
         if any(r["state"] == "PENDING" and people.login(r["author"]) == me
                for r in node["reviews"]["nodes"]):
             reasons.append("書きかけのレビューが未送信（相手には届いていない）")
 
         waiting = sum(1 for _ in threads_awaiting(node, me))
         if waiting:
-            reasons.append(f"未解決スレッド {waiting} 件で相手が返している（私が返すターン）")
+            reasons.append(f"未解決スレッド {waiting} 件で相手が返している（自分が返すターン）")
     return reasons + reason_table(node, red).get(me, [])
 
 
-ASSIGNED = "私が担当（assignee）"
+ASSIGNED = "自分が担当（assignee）"
 
 
 def reason_table(node, red):
@@ -125,16 +125,16 @@ def reason_table(node, red):
     holder = "作者" if author in holders else "担当"
     owned = []
     if node["isDraft"]:
-        owned.append("下書きのまま（渡すのは私）")
+        owned.append("下書きのまま（渡すのは自分）")
     if red:
-        owned.append(f"CI 赤は{holder}（私）しか外せない")
+        owned.append(f"CI 赤は{holder}（自分）しか外せない")
     if node["mergeable"] == "CONFLICTING":
-        owned.append(f"衝突の解消は{holder}（私）")
+        owned.append(f"コンフリクトの解消は{holder}（自分）")
     # 変更要求を出した人全員に依頼し直していれば、ターンはレビュアー（#1843）
     if turn.owes_change_requests(node):
-        owned.append("要修正が付いている（指摘対応は私）")
+        owned.append("要修正が付いている（指摘対応は自分）")
     elif node["reviewDecision"] == "APPROVED" and not requested_reviewers(node):
-        owned.append("承認済みで依頼も残っていない（マージは私）")
+        owned.append("承認済みで依頼も残っていない（マージは自分）")
     for o in holders:
         table.setdefault(o, []).extend(owned)
     kinds, asked = formal_state(node)
@@ -142,11 +142,11 @@ def reason_table(node, red):
         if kind in ("unrequested", "review_requested"):
             # 誰にも渡していない PR は、渡すまで誰も動けない。ここを「待ち」に落とすと、
             # 自分が止めている件が相手のターンに見える
-            table.setdefault(who, []).append("レビュー依頼が誰にも出ていない（依頼先を決めるのは私）")
+            table.setdefault(who, []).append("レビュー依頼が誰にも出ていない（依頼先を決めるのは自分）")
         elif kind == "rerequest":
             table.setdefault(who, []).append(
-                "作者以外の人のレビューが付き、依頼は残っていない（再依頼か指摘対応は私）" if asked else
-                "作者以外の人のレビューが付いた。人宛のレビュー依頼を出した記録はない（依頼先を決めるか指摘対応は私）")
+                "作者以外の人のレビューが付き、依頼は残っていない（再依頼か指摘対応は自分）" if asked else
+                "作者以外の人のレビューが付いた。人宛のレビュー依頼を出した記録はない（依頼先を決めるか指摘対応は自分）")
     # 作者が assignee にもなっているのは普通の運用で、それだけではターンの理由にならない。持ち主でない assignee は、
     # 担当がターンの根拠
     for a in people.logins(node):
@@ -222,9 +222,9 @@ def request_cap_line(node, me):
     if asked is None and kind == "rerequest":
         note = "。前に人へ依頼していれば再依頼のターンで、出している依頼先の候補は要らない"
     elif asked is None and kind == "assigned" and turn.author_holds_handed(node):
-        note = "。前に人へ依頼していれば、担当に渡したと分けたのは誤りで、依頼先を決めるのは私（依頼先の候補も出していない）"
+        note = "。前に人へ依頼していれば、担当に渡したと分けたのは誤りで、依頼先を決めるのは自分（依頼先の候補も出していない）"
     return (f"レビュー依頼の出来事の古い方（新しい {REQUEST_WINDOW} 件で窓が埋まり、それより前が有りうる。件数は"
-            "読めない。Bot 宛の依頼もこの数に入る）。私宛の依頼がそこにだけあれば見落とす" + note)
+            "読めない。Bot 宛の依頼もこの数に入る）。自分宛の依頼がそこにだけあれば見落とす" + note)
 
 
 def owner_cap_lines(node):
@@ -234,7 +234,7 @@ def owner_cap_lines(node):
     out = []
     author = turn.login(node["author"])
     if node.get("assigneeKindsUnknown") and any(a != author for a in people.logins(node)):
-        out.append("assignee が人か Bot か（この GitHub は assignedActors を返さない。CI 赤・衝突・要修正・マージ・下書きの"
+        out.append("assignee が人か Bot か（この GitHub は assignedActors を返さない。CI 赤・コンフリクト・要修正・マージ・下書きの"
                    "ターンを担当へ移さず作者が持つ形で出した。Bot の assignee も人として数え、作者が assignee に入っていない"
                    "未依頼の PR は担当待ちと出した）")
     opinions = node["latestOpinionatedReviews"]
@@ -289,7 +289,7 @@ def approval(decision):
 
 
 def me_or(who, me):
-    return "私" if who == me else who
+    return "自分" if who == me else who
 
 
 # ---- 私への依頼とターンの理由 --------------------------------------------------
@@ -387,9 +387,9 @@ def turn_reasons(node, me, ev, red):
     # 別の事実で、片方だけ告げると依頼の存在が 1 行目から消える。名指しのない発言（unaddressed）は
     # 問いかどうか機械では決められないが、自分の件で相手が最後に発言していれば少なくとも読むのは私
     if ask:
-        reasons.append("私の件に相手の発言があり、その後に私は発言していない（問いかは本文で確かめる）"
+        reasons.append("自分の件に相手の発言があり、その後に自分は発言していない（問いかは本文で確かめる）"
                        if ask.get("unaddressed") else
-                       "私宛の依頼が来ていて、その後に私は発言していない")
+                       "自分宛の依頼が来ていて、その後に自分は発言していない")
     return reasons, ask, spoke, own
 
 

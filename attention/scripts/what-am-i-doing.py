@@ -205,7 +205,7 @@ def squeeze(text, limit):
 def render(title, turns, started, touched, cwd, full, limit, topic=None, note=None):
     out = []
     w = out.append
-    w(f"# このスレッド — {title or '（題が付いていない）'}")
+    w(f"# このスレッド — {title or '（タイトルが付いていない）'}")
     branch = localgit.current_branch(cwd) or ""
     w(f"  {cwd}" + (f" · ブランチ {branch}" if branch else ""))
     span = f"開始 {started:%m-%d %H:%M}" if started else "開始 不明"
@@ -275,12 +275,12 @@ def item_lines(out, cwd, turns, branch):
     if not pr and branch:
         pr = role_on(cwd, failures)
     if pr:
-        w("## 扱っている件と、私の立場")
+        w("## 扱っている件と、自分の立場")
         draft = "・下書き" if pr.get("isDraft") else ""
         w(f"  #{pr.get('number')} {pr.get('title', '')}"
           f"（{str(pr.get('state', '')).lower()}{draft}）")
         w(f"  {pr.get('url', '')}")
-        w(f"  **私の立場: {pr['role']}**")
+        w(f"  **自分の立場: {pr['role']}**")
         others = [n for n in numbers if n != str(pr.get("number"))]
         if others:
             w("  会話に出てきた他の番号: " + ", ".join("#" + n for n in others[:OTHERS_SHOWN])
@@ -313,7 +313,7 @@ def local_lines(out, cwd):
           + ("…" if len(dirty) > 8 else ""))
         # 木は「全体のどこを触っているか」を IDE の変更一覧と同じ形で見せる。周辺の追跡ファイルを
         # 薄く並べるので、変更ファイルの名前だけより場所が読める。そのまま diff の枠に貼れる
-        w("  木（行頭 + が新規・~ が変更・- が削除。そのまま diff の枠に貼る）:")
+        w("  ツリー（行頭 + が新規・~ が変更・- が削除。そのまま diff のコードブロックに貼る）:")
         out.extend(tree)
         out.extend(changemap.frames_section(cwd, dirty))
     else:
@@ -326,7 +326,7 @@ def unseen_lines(out, turns, total, topic, elided, pr, others, failures):
     件数だけでは、読む人がこの報告のどこを疑えばよいか分からない。"""
     w = out.append
     w("見ていないもの:")
-    w("  - 私の返答は各ターンの冒頭だけ。続きと、ツールに渡した中身は記録の側にある")
+    w("  - 自分の返答は各ターンの冒頭だけ。続きと、ツールに渡した中身は記録の側にある")
     if elided:
         w(f"  - 間の {elided} 往復（--full で出る）。そこで決めたことがあれば見落とす")
     if topic and total > len(turns):
@@ -338,7 +338,7 @@ def unseen_lines(out, turns, total, topic, elided, pr, others, failures):
         w("  - 扱っている件と立場（gh で引けなかった: " + " / ".join(failures[:4])
           + (f" ほか {len(failures) - 4} 件" if len(failures) > 4 else "") + "）")
     w("  - 記録に残らないやり取り（別のセッション・チャット・口頭）")
-    w("  - 題は序盤に付いたまま更新されない。古い可能性がある")
+    w("  - タイトルは序盤に付いたまま更新されない。古い可能性がある")
 
 
 def frame_one(cwd, path):
@@ -347,7 +347,7 @@ def frame_one(cwd, path):
     骨組み。file がなければ []。"""
     text = changemap.frame_diff(cwd=cwd, rev="HEAD", paths=(path,))
     if text is None:
-        sys.exit("ローカルの git diff が失敗した（枠は出せない）")
+        sys.exit("ローカルの git diff が失敗した（コードブロックは出せない）")
     info = changeframe.framed_diff(text).get(path)
     if info:
         return [f"    === {path} " + ("（新規）" if info["new"] else f"（{changeframe.JUMP_NOTE}）")
@@ -362,7 +362,7 @@ def parser():
     p = argparse.ArgumentParser(
         description="このセッションで何が起きたかを、追いつける形で並べる")
     p.add_argument("--frame", metavar="path",
-                   help="この file の未コミットの変更だけを、関数まるごとの枠で全部出す（上限なし）。"
+                   help="この file の未コミットの変更だけを、関数まるごとのコードブロックで全部出す（上限なし）。"
                         "セッション記録は読まない")
     p.add_argument("--limit", type=int, default=25,
                    help="出す往復の上限（既定 25。超えたら間を省く）")

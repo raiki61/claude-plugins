@@ -156,7 +156,7 @@ def render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=True):
     hunk だけ。行のない指摘（file 全体）は、変わった所ごとにその関数。戻り値は (行の列, コードブロックを出したか)。出せない
     理由も行で返す（黙って落とさない）。frame が偽なら、変わったかどうかの行だけでコードブロックは出さない（削除された側の行への
     指摘。head に行がなく、どの関数かを決められない）。"""
-    when = f"私の発言（{catchup_events.hhmm(th['mine_t'])}）"
+    when = f"自分の発言（{catchup_events.hhmm(th['mine_t'])}）"
 
     def no(msg):
         return [f"  {when}{msg}"], False
@@ -216,7 +216,7 @@ def _since_blocks(th, lines, picked, title, full):
         if not full and total and total + len(frame) > THREAD_DIFF_CAP:   # 最初のコードブロックは上限を超えても出す（render_map と同じ）
             w(f"  （残り {len(picked) - i} 個のコードブロックは --full か gh pr diff で）")
             break
-        w(f"  飛び先 {th['path']}:{a}（head の {a}〜{b} 行" + (f"。共通の字下げ {len(prefix)} 桁を落とした" if prefix else "") + "）")
+        w(f"  ジャンプ先 {th['path']}:{a}（head の {a}〜{b} 行" + (f"。共通のインデント {len(prefix)} 桁を落とした" if prefix else "") + "）")
         out.extend("  | " + ln for ln in frame)
         total += len(frame)
     return out
@@ -225,14 +225,14 @@ def _since_blocks(th, lines, picked, title, full):
 def thread_turn_label(th):
     """スレッドの見出しに添える、いま誰が返すターンか"""
     if th["my_turn"]:
-        return "← 私が返すターン"
+        return "← 自分が返すターン"
     if th["side_last"]:
         return f"← 持ち主の側の {th['side_last']} が最後に返している（相手のターン）"
     if th["owes"]:
         return f"← {', '.join(th['owes'])} が返すターン（相手のターン）"
     if th["mine_last"]:
-        return "← 私が最後に発言している（相手のターン）"
-    return "← 私は入っていない（他の人同士の会話）"
+        return "← 自分が最後に発言している（相手のターン）"
+    return "← 自分は入っていない（他の人同士の会話）"
 
 
 def render_threads(node, me, read_lines, full=False, diff_since=None):
@@ -240,7 +240,7 @@ def render_threads(node, me, read_lines, full=False, diff_since=None):
     out = []
     w = out.append
     w("## 指摘（入力データ。未解決スレッドごとに、相手の最後の発言の全文と head のその行の前後）")
-    w("  `| ` の後ろは head の実物の行（行番号つき。共通の字下げは落としてある——字下げ分は戻さない）。写すときはそのまま使う")
+    w("  `| ` の後ろは head の実物の行（行番号つき。共通のインデントは落としてある——インデント分は戻さない）。写すときはそのまま使う")
     if not threads:
         w("  人が入っている未解決スレッドはない")
         return "\n".join(out)
@@ -289,7 +289,7 @@ def _thread_code(th, node, read_lines, full, diff_since):
     span = lines[lo - 1:hi]
     prefix = changeframe.common_indent(span)
     w(f"  head の {lo}〜{hi} 行" + ("（指摘の行を含む関数まるごと）" if whole else f"（指摘の行の前後 {THREAD_CONTEXT} 行）")
-      + (f"（共通の字下げ {len(prefix)} 桁を落とした）" if prefix else "")
+      + (f"（共通のインデント {len(prefix)} 桁を落とした）" if prefix else "")
       + ("（指摘した時点から行がずれている。isOutdated）" if th["outdated"] else "") + ":")
     out.extend((f"  | {lo + k:4} {ln}" if k is not None else f"  |      {ln}")
                for k, ln in changeframe.fold_literals(changeframe.dedent(span, prefix), th["path"]))

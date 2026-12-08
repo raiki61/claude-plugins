@@ -16,7 +16,7 @@ def _str(v, at, errs, cap=None, empty=False):
         errs.append(f"{at} は空でない文字列")
         return
     if cap and len(v) > cap:
-        errs.append(f"{at} は {cap} 字まで（{len(v)} 字）")
+        errs.append(f"{at} は {cap} 文字まで（{len(v)} 文字）")
 
 
 def _num(v, at, errs):
@@ -60,7 +60,7 @@ def _proposal(p, at, ids, errs):
         errs.append(f"{at} は {{…}}")
         return
     if not isinstance(p.get("id"), str) or not ID_RE.match(p["id"]):
-        errs.append(f"{at}.id は [a-z0-9-] の 3〜60 字")
+        errs.append(f"{at}.id は [a-z0-9-] の 3〜60 文字")
     elif p["id"] in ids:
         errs.append(f"{at}.id が重なっている: {p['id']}")
     else:

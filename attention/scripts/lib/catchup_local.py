@@ -25,13 +25,13 @@ COMMIT_UNSEEN = (
 
 def range_unseen(sa, sb):
     return ["GitHub の PR / issue（この範囲を含む PR があっても見ていない。番号か URL を渡せば出る）",
-            f"範囲の外の commit（{sa} より前と {sb} より後）と、各 commit の本文（題だけ出した）",
+            f"範囲の外の commit（{sa} より前と {sb} より後）と、各 commit の本文（タイトルだけ出した）",
             "この範囲を誰かが取り込んだか、ローカルと origin のどちらが先か"]
 
 
 def commit_jump(sha):
     # 飛び先の行番号は commit の版のもの——手元の file は先へ進んでいて別の行（実走で実測）
-    return (f"各コードブロックの前の『飛び先 path:行』は commit {sha} の版の行番号（git show {sha}:path で開く）。"
+    return (f"各コードブロックの前の『ジャンプ先 path:行』は commit {sha} の版の行番号（git show {sha}:path で開く）。"
             "AI は箇所の見出しとコードブロックの上の注釈に写す")
 
 
@@ -109,7 +109,7 @@ def render_range(rev, cwd=None, frame=None, full=False):
            f"  {'分からない' if paths is None else len(paths)} ファイル · 差は {sa} の版と {sb} の版の間",
            "  GitHub 側は見ていない——ローカルの git の commit の範囲として出す"]
     shown = commits if full else commits[:catchup_body.BODY_CAP]
-    out += ["", "## 範囲の commit（入力データ。古い順に sha・日付・作者・題。本文は git show <sha>）"]
+    out += ["", "## 範囲の commit（入力データ。古い順に sha・日付・作者・タイトル。本文は git show <sha>）"]
     for ln in reversed(shown):
         h, d, an, s = (ln.split("\t", 3) + ["", "", ""])[:4]
         out.append(f"  | {h}  {d}  {an}  {s}")
@@ -144,7 +144,7 @@ def ahead_of_default(cwd=None):
     out += tree
     out += changemap.frames_section(cwd, paths, rev=rev, new_from_file=False,
                                     frame_cmd=f"git diff -W {mb[:7]}..HEAD --",
-                                    jump_note="各コードブロックの前の『飛び先 path:行』は HEAD（ローカルの commit）の行番号。"
+                                    jump_note="各コードブロックの前の『ジャンプ先 path:行』は HEAD（ローカルの commit）の行番号。"
                                               "AI は箇所の見出しとコードブロックの上の注釈に写す")
     return out
 

@@ -338,6 +338,6 @@ def stale_reference_facts(pr, targets, repo):
     if not stale:
         return []
     return [
-        "スレッドが逃がした先で、参照後に動いていないもの: "
+        "スレッドが切り出し先で、参照後に動いていないもの: "
         + ", ".join(f"{'PR ' if is_pr else ''}#{n}" for is_pr, n in sorted(stale))
     ]

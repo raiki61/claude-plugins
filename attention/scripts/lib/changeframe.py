@@ -37,7 +37,7 @@ FRAME_FILE_CAP = 300  # 1 file の枠の行数の目安。超えたら関数の�
 FRAME_TOTAL_CAP = 800  # 変更の中身の合計の目安。超えた file は名前だけ（大きい変更で報告が材料に埋もれない）
 FRAME_NOTE = ("今の姿に機械が帯を入れた。実線の枠 ┏…┗ が変わった所で、中の行頭が `#│`（コメント記号＋│）の"
               "行は前・色の行は今。間 3 行以内の変更は 1 枠で、挟まった変わっていない行の数は帯に書いてある。"
-              "点線 ┅ は畳んだ区間。`| ` の後ろをそのまま、見出しの（言語名 X）を付けた枠に貼る")
+              "点線 ┅ は畳んだ区間。`| ` の後ろをそのまま、見出しの（言語名 X）を付けたコードブロックに貼る")
 
 
 def band(marks, indent, glyph, label, fill):
@@ -261,7 +261,7 @@ FRAME_CAP_NOTE = cap_note()
 
 
 # 飛び先の断り。/catchup の地図と /what-am-i-doing の変更の中身が、見出しの括弧に同じ文で入れる
-JUMP_NOTE = ("各枠の前の『飛び先 path:行』は head（ローカル）の行番号。AI は箇所の見出しと枠の上の注釈に写す。"
+JUMP_NOTE = ("各コードブロックの前の『ジャンプ先 path:行』は head（ローカル）の行番号。AI は箇所の見出しとコードブロックの上の注釈に写す。"
              "path の前後は半角スペースで離す（端末のクリックが隣の文字を巻き込む）")
 
 
@@ -284,14 +284,14 @@ def join_frames(path, info, cap=FRAME_FILE_CAP, frame_cmd="--frame"):
         # 上限ゼロで全部出る（実測: 1000 行の枠が 300 行の上限を素通りした）
         if cap and total + len(block) > cap:
             rest = info["blocks"][i:]
-            out.append(("", f"（残り {len(rest)} 枠 {sum(len(b) for b in rest)} 行は"
+            out.append(("", f"（残り {len(rest)} コードブロック {sum(len(b) for b in rest)} 行は"
                             f" {frame_cmd} {path} で全部出る）"))
             break
         if i:
             gap = info["gaps"][i - 1] if i - 1 < len(info["gaps"]) else 0
             out.append(("| ", band(marks, "", "┅", f"{gap} 行省略" if gap else "別の関数", "┅")))
         if info["starts"][i] is not None:
-            out.append(("", f"飛び先 {path}:{info['starts'][i]}"))
+            out.append(("", f"ジャンプ先 {path}:{info['starts'][i]}"))
         out.extend(("| ", ln) for ln in block)
         total += len(block)
     return out

@@ -64,7 +64,7 @@ def page_status(node, me, red, running, green):
         human = catchup_judge.unresolved_threads(node, me)
         mine_n = sum(1 for t in human if t["my_turn"])
         add("threads", "未解決の会話", f"{len(unresolved)} 件（うち人が入っているもの {len(human)} 件）"
-            + (f" · 私が返すターン {mine_n} 件" if mine_n else ""),
+            + (f" · 自分が返すターン {mine_n} 件" if mine_n else ""),
             "mine" if mine_n else "warn" if human else "ok")
         unseen = catchup_threads.ci_unseen(node)
         add("ci", "CI", catchup_threads.ci_summary(red, running, green, unseen),
@@ -165,7 +165,7 @@ def page_unseen(caps, unlinked, since, more_threads, ci_more, threads, ask):
     out = [catchup_text.cap_text(*cap) for cap in caps]
     out.append("GitHub の外（チャット・口頭・メール）でのやり取り")
     if threads:
-        out.append("指摘のスレッドの途中の発言（私と相手の最後の発言だけを出した）")
+        out.append("指摘のスレッドの途中の発言（自分と相手の最後の発言だけを出した）")
     if more_threads:
         out.append(f"指摘の残り {more_threads} 件（上限 {catchup_threads.THREAD_CAP} 件。--full で出る）")
     if ci_more:
@@ -174,8 +174,8 @@ def page_unseen(caps, unlinked, since, more_threads, ci_more, threads, ask):
         out.extend(catchup_since.since_unseen(since))
     if unlinked:
         out.append(f"GitHub の login に結び付いていない commit（名前: {', '.join(unlinked)}）が誰のものか")
-    out.append("名指しのない発言が私への問いかどうか"
-               + ("（私の件なので、最後の 1 件だけは入力データに出した）" if ask and ask.get("unaddressed") else ""))
+    out.append("名指しのない発言が自分への問いかどうか"
+               + ("（自分の件なので、最後の 1 件だけは入力データに出した）" if ask and ask.get("unaddressed") else ""))
     return out
 
 
