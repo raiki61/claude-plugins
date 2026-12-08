@@ -10,6 +10,7 @@
 """
 
 import os
+import re
 import tomllib
 
 import known_keys
@@ -30,9 +31,33 @@ DEFAULT_HOURS_MARGIN_MINUTES = multi_account.DEFAULT_HOURS_MARGIN_MINUTES
 HOURS_FORM = multi_account.HOURS_FORM
 HOURS_EXAMPLE = multi_account.HOURS_EXAMPLE
 Hours = multi_account.Hours
-Account = multi_account.Account
 zone_of = multi_account.zone_of
 parse_hours = multi_account.parse_hours
+
+
+# works-dispatch だけが読むアカウントの鍵: 鍵 → (既定, 良い値か, 悪いときに「<鍵> が」に続ける字)。部品（multi_account.parse_settings）は
+# 選び方とコマンドが読む鍵だけを読むので、取り直し（limits_probe）の鍵の在りか・名指しの数の上限はここで読む。plan は limits と組で見る（_account）
+EXTRA_KEYS = {
+    "keychain_service": (None, lambda v: v is None or isinstance(v, str), "文字列で無い"),
+    "token_file": (None, lambda v: v is None or (isinstance(v, str) and v != ""), "空でない文字列で無い"),
+    "max_open": (1, lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 1, " 1 以上の整数で無い"),
+}
+
+
+class Account(NamedTuple):
+    """アカウント 1 つ。部品の Account の鍵（name・command・config_dir・limits・hours・named_only）に、works-dispatch だけが読む鍵を足した物。
+    部品の rank はこの形もそのまま受ける（同じ名前の属性を読む）。"""
+    name: str  # 使用率の控えのファイル名（<limits_dir>/<name>.json）
+    command: str  # そのアカウントで Claude Code を起動するシェルのコマンド
+    config_dir: str | None = None  # Claude Code の設定のフォルダ。None は既定のフォルダ（親の CLAUDE_CONFIG_DIR か ~/.claude）
+    keychain_service: str | None = None  # 鍵を置いた macOS の Keychain の項目の名前。None は設定のフォルダから導く
+    limits: bool = True  # 使用率の枠があるか。false は枠の無いアカウントで、控えを読まず使用率で外さない
+    plan: str | None = None  # 持ち主が教えたプラン（例 default_claude_max_20x）。ログインの記録からプランが読めないときに使う
+    hours: Hours | None = None  # 使える時間帯。None は一日中使える。外では選ばない（rank）
+    named_only: bool = False  # 名指しのときだけ使うか。真なら自動の選び方（rank の eligible）に入れない
+    max_open: int = 1  # 名指して使うとき、そのアカウントに開いていてよい終わっていない会話の数
+    # `claude setup-token` で作った鍵を、中身がその鍵だけのファイルに置いたときのパス（Keychain の無い環境で鍵を読む先）
+    token_file: str | None = None
 
 
 class ConfigError(Exception):
@@ -134,17 +159,37 @@ def _repo(i, r, path, problems, notes):
                 _path(copy_from) if copy_from else None, gh_user or None)
 
 
+def _account(base, a, where, problems):
+    """部品の読んだアカウント base に、表 a（accounts の 1 要素）の works-dispatch だけが読む鍵（EXTRA_KEYS と plan）を足す。"""
+    got = {}
+    for key, (default, ok, bad) in EXTRA_KEYS.items():
+        got[key] = a.get(key, default)
+        if not ok(got[key]):
+            problems.append(f"{where}: {key} が{bad}")
+            got[key] = default
+    plan = a.get("plan")
+    if plan is not None and not (isinstance(plan, str) and re.fullmatch(r"[a-z0-9_]+", plan)):
+        problems.append(f"{where}: plan がログインの記録と同じ形（英小文字・数字・_ の語。例 default_claude_max_20x）で無い")
+        plan = None
+    elif plan is not None and not base.limits:
+        problems.append(f"{where}: limits = false のアカウントにはプランが無いので、plan は書かない")
+        plan = None
+    return Account(base.name, base.command, base.config_dir, got["keychain_service"] or None, base.limits, plan, base.hours,
+                   base.named_only, got["max_open"], _path(got["token_file"]) if got["token_file"] else None)
+
+
 def load(path=None, env=os.environ, missing_ok=False):
     """missing_ok が真なら、設定のファイルが無いときに、何も書いていない設定（既定の値・アカウント 1 つ・repos 無し）を返す（部署の回）。"""
     path = path_of(path, env)
     raw = _read_raw(path, missing_ok)
 
     notes = _odd("", raw, path)
-    for i, a in enumerate(raw.get("accounts", [])):
-        if isinstance(a, dict):
-            notes += _odd("accounts", a, f"{path}: accounts[{i}]")
     picked, problems = multi_account.parse_settings(raw)
-    accounts = list(picked.accounts)
+    tables = [(i, a) for i, a in enumerate(raw.get("accounts", [])) if isinstance(a, dict)]   # 部品は表 1 つにつき 1 つを順に返す
+    accounts = []
+    for base, (i, a) in zip(picked.accounts, tables):
+        notes += _odd("accounts", a, f"{path}: accounts[{i}]")
+        accounts.append(_account(base, a, f"accounts[{i}]", problems))
     if not raw.get("accounts"):
         accounts = [Account("default", chat.COMMAND, None)]
 

@@ -67,7 +67,6 @@ urgency = multi_account.urgency
 lasting_hot = multi_account.lasting_hot
 rank = multi_account.rank
 named = multi_account.named
-next_look = multi_account.next_look
 _pct = multi_account.pct
 _left = multi_account.left
 why = multi_account.why
@@ -76,6 +75,15 @@ RUNNING_STATES = ("working", "blocked")  # 背景の会話の state のうち、
 # 呼び手の時間切れ（my_notes の research.py は 120 秒）より先に返す
 PICK_PROBE_BUDGET = 30
 UNCHECKED = ("failed", "over_budget")   # 取り直しの結果（limits_probe.probe_all）のうち、使用率を確かめられなかった物
+
+
+def next_look(rows, now, wait):
+    """選べるアカウントを待つとき（--move の待ち。movehold）に、次に見直す Unix 時刻。選べるアカウントが在れば now + wait。無ければ、
+    また選べるようになる時刻（rank の eligible_at）のうち最も早い物で、now + wait より早くしない（分からなければ now + wait）。"""
+    if any(r["eligible"] for r in rows):
+        return now + wait
+    soon = [r["eligible_at"] for r in rows if r.get("eligible_at") is not None]
+    return max(min(soon, default=now + wait), now + wait)
 
 
 def is_running(item):
