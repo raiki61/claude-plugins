@@ -103,6 +103,22 @@ def request_kind(pr, reviews, asked):
     return "review_requested" if asked else "unrequested"
 
 
+def _answer_and_owe(humans, side, holders, mute):
+    """スレッド 1 本で、発言を答えに数える人（answer）と、返すターンを負う人（owe）。決め方は thread_turns の docstring。"""
+    opener = login(humans[0]["author"])
+    # 側の人が立てたスレッドでも、側の外の人（返答できる人）が返したら、その人への返事のスレッドになる
+    outsiders = {answerable(c["author"]) for c in humans} - side - {None}
+    # 返答できない作者の自注は、外の人が返しても返す人がいない（ターンを立てると誰も読まない）
+    if opener in side and (not outsiders or opener in mute):
+        answer = owe = side - {opener} - mute
+        return answer, owe
+    if opener in side:
+        # 返すのは持ち主。立てた人の発言を答えに数えるのは、立てた人が持ち主のときだけ——渡した作者が担当に聞いた
+        # 問いは、外の人が重ねて聞いても、作者の問いのまま担当の答えを待つ
+        return (side - {opener} - mute) | set(holders), set(holders)
+    return side, set(holders)
+
+
 def thread_turns(pr):
     """未解決スレッドで返すターンがある人と、その人が読むべき発言。
     [(スレッド, ターンの人, 読む発言, その人の返事を待っている人)]。4 つ目は返すターンの行だけ非空で、
@@ -138,18 +154,7 @@ def thread_turns(pr):
         humans = [c for c in t["comments"]["nodes"] if not is_bot(c["author"])]
         if t["isResolved"] or not humans:
             continue
-        opener = login(humans[0]["author"])
-        # 側の人が立てたスレッドでも、側の外の人（返答できる人）が返したら、その人への返事のスレッドになる
-        outsiders = {answerable(c["author"]) for c in humans} - side - {None}
-        # 返答できない作者の自注は、外の人が返しても返す人がいない（ターンを立てると誰も読まない）
-        if opener in side and (not outsiders or opener in mute):
-            answer = owe = side - {opener} - mute
-        elif opener in side:
-            # 返すのは持ち主。立てた人の発言を答えに数えるのは、立てた人が持ち主のときだけ——渡した作者が担当に聞いた
-            # 問いは、外の人が重ねて聞いても、作者の問いのまま担当の答えを待つ
-            answer, owe = (side - {opener} - mute) | set(holders), set(holders)
-        else:
-            answer, owe = side, set(holders)
+        answer, owe = _answer_and_owe(humans, side, holders, mute)
         if not answer:
             continue
         mine = [i for i, c in enumerate(humans) if login(c["author"]) in answer]

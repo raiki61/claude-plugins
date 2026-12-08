@@ -25,6 +25,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import localgit  # noqa: E402 — 手元の git の部品（has_commit）を /what-am-i-doing と共用
+import my_turn_base  # noqa: E402 — 取り込み先が書き換わった PR の範囲の始まり
 import my_turn_git  # noqa: E402 — git の呼び口・差分のファイル・規約の文書（steps-prep.py もこれを通して使う）
 import my_turn_prior  # noqa: E402 — 前の回の記録の読みと使い回せる答え
 import my_turn_quotes  # noqa: E402 — 根拠の写しの照合（--quotes）
@@ -144,110 +145,19 @@ def sync(pr):
     return {"ok": True, "synced": True, "branch": cur, "from": old, "head": new, "commits": int(count)}
 
 
-def own_base(base_ref, merge_base):
-    """(範囲の始まり, 訳)。取り込み先のブランチが書き換わった（rebase の後に force push された）PR では、merge-base が
-    取り込み先の今の先頭でなく、もっと前（多くは main）に落ち、取り込み先の前の版の commit まで PR の差分に載る
-    （guided-resolver の #2653。取り込み先 issue-1732 が書き換わり、merge でない 22 commit のうち 10 が #2531 の前の版だった）。
-    取り込み先に同じ変更（patch-id）のない commit（PR 自身の commit）が、先頭から first-parent で続く所（間の merge の
-    commit は PR のブランチが取り込んだものとして通す）だけにあるなら、その下の commit（取り込み先の前の版の先頭）を始まりに
-    する。間に merge の commit があれば、取り込んだ側をその前の版の先頭に同じ順で merge した commit を作り（ref は作らない）、
-    それを始まりにする。そうでない（PR 自身の commit が混ざっている・作った merge がぶつかる）なら merge-base のままにし、
-    訳に書く。訳は、範囲を変えたときと、変えられなかったときだけ。
-    取り込み先が remote の既定のブランチ（`<remote>/HEAD` の指す先。ふつうは main）なら照合しない。既定のブランチは
-    ふつう書き換えないうえ、--cherry-pick は merge-base の後に取り込み先に入った commit の全部の patch-id を数えるので、
-    main が大きく進んだ PR で毎回遅くなる。"""
-    rc, head_ref = my_turn_git.git("symbolic-ref", "-q", "refs/remotes/%s/HEAD" % base_ref.split("/", 1)[0])
-    if rc == 0 and head_ref.strip() == "refs/remotes/" + base_ref:
-        return merge_base, ""
-    rc, out = my_turn_git.git("rev-list", "--right-only", "--cherry-pick", "--no-merges", "%s...HEAD" % base_ref)
-    if rc != 0:
-        return merge_base, ""
-    own = set(out.split())
-    rest = [c for c in my_turn_git.must_git("rev-list", "--no-merges", "%s..HEAD" % merge_base).split() if c]
-    if not own or len(own) == len(rest):
-        return merge_base, ""
-    keep = ("%s との merge-base の後の、merge でない %d commit のうち %d は同じ変更が %s にある（取り込み先が書き換わった）が、"
-            "PR 自身の commit と分けられないので、範囲は merge-base から取った。PR を %s に rebase すると分かれる"
-            % (base_ref, len(rest), len(rest) - len(own), base_ref, base_ref))
-    merged, seen, old_tip = [], 0, None
-    for line in my_turn_git.must_git("rev-list", "--first-parent", "--parents", "%s..HEAD" % merge_base).splitlines():
-        c, *parents = line.split()
-        if len(parents) > 1:
-            merged.extend(reversed(parents[1:]))  # 3 つ以上の親（octopus）も、取り込んだ側を全部足す
-        elif c in own:
-            seen += 1
-        else:
-            old_tip = c
-            break
-    if old_tip is None or seen != len(own):
-        return merge_base, keep
-    base = old_tip
-    if merged:
-        env = dict(os.environ, GIT_AUTHOR_NAME="attention", GIT_AUTHOR_EMAIL="attention@invalid",
-                   GIT_COMMITTER_NAME="attention", GIT_COMMITTER_EMAIL="attention@invalid")
-        # 同じ PR の先頭からは同じ commit になるよう、日時は PR の先頭のものにする
-        env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = my_turn_git.must_git("log", "-1", "--format=%cI", "HEAD").strip()
-        unmerged = ("%s との merge-base の後の、merge でない %d commit のうち %d は同じ変更が %s にある（取り込み先が書き換わった）が、"
-                    "%s の前の版の先頭 %s に PR のブランチが取り込んだものを merge できなかった（ぶつかった・git が 2.38 より古い）"
-                    "ので、範囲は merge-base から取った" % (base_ref, len(rest), len(rest) - len(own), base_ref, base_ref, old_tip[:7]))
-        for side in reversed(merged):  # 古い merge から
-            rc, tree = my_turn_git.git("merge-tree", "--write-tree", base, side)  # --write-tree は git 2.38 から
-            if rc != 0 or not tree.strip():
-                return merge_base, unmerged
-            # 利用者の commit.gpgsign で署名させない（pinentry で止まる・回ごとに commit が変わる）
-            rc, made = my_turn_git.run(["git", "-c", "commit.gpgsign=false", "commit-tree", tree.split()[0], "-p", base, "-p", side,
-                            "-m", "attention: %s の前の版の先頭に、PR のブランチが取り込んだものを merge した始まり" % base_ref],
-                           env=env)
-            if rc != 0 or not made.strip():
-                return merge_base, unmerged
-            base = made.strip()
-    return base, ("%s との merge-base の後の、merge でない %d commit のうち %d は同じ変更が %s にある（取り込み先が書き換わった）"
-                  "ので、範囲を %s から取った"
-                  % (base_ref, len(rest), len(rest) - len(own), base_ref,
-                     ("%s の前の版の先頭 %s に、PR のブランチが merge で取り込んだ %d 件を merge した commit %s"
-                      % (base_ref, old_tip[:7], len(merged), base[:7])) if merged
-                     else "%s の前の版の先頭 %s" % (base_ref, old_tip[:7])))
-
-
 def prep(pr, prior, headless):
-    if os.environ.get(ENV_SUBAGENT_MODEL) and not headless:
-        raise my_turn_git.Stop("subagent-model-env",
-                   "環境変数 %s が設定されています。Workflow の段のモデル指定が効かなくなるので、"
-                   "unset してから /my-turn-deep を呼び直してください（ヘッドレスの形なら --headless）" % ENV_SUBAGENT_MODEL)
+    _check_env(headless)
     head_oid, base_ref, repo_name = _pr_view(pr)
     remote, remote_matched = pr_remote(repo_name)
     head, base, base_note, commits = _pr_range(pr, remote, base_ref, head_oid)
-
-    # 読めない記録（書きかけで切れたなど）で毎回止まらないよう、前の回がないものとして全部を掘る
-    rec, prior_unreadable = None, None
-    if prior:
-        try:
-            rec = my_turn_prior.load_record(prior)
-        except my_turn_git.Stop as e:
-            prior_unreadable = e.message
-    common = my_turn_git.must_git("rev-parse", "--git-common-dir").strip()
-    # リンクを解いた実パス（top〔--show-toplevel〕と、--quotes が比べる realpath と同じ綴り）
-    record_dir = os.path.join(os.path.realpath(common), "attention", "my-turn")
-    os.makedirs(record_dir, exist_ok=True)
-    top = my_turn_git.must_git("rev-parse", "--show-toplevel").strip()
+    rec, prior_unreadable = _load_prior(prior)
+    record_dir, top = _record_dir()
     # 差分のファイルの名前の印は 7 字（前の回の名前 priorRunDiff と合わせる）。段が打つ git show の印（base7）は、
     # 大きいリポジトリでも曖昧にならない長さにする
     head7 = head[:7]
     base7 = my_turn_git.must_git("rev-parse", "--short=7", base).strip()
-
-    diff_path = os.path.join(record_dir, "%s..%s.diff" % (base[:7], head7))
-    changed, excluded, stat = my_turn_git.write_diff(diff_path, base, head, base[:7], head7)
-    rc_p, patch = my_turn_git.git_bytes("diff", *my_turn_git.DIFF_PLAIN, base, head)
-    if rc_p != 0:
-        raise my_turn_git.Stop("git-failed", "git diff %s %s が失敗しました" % (base7, head7))
-    patch_id = my_turn_git.patch_id_of(patch)
-    stat_lines = stat.strip().splitlines()
-
-    prior_head, prior_missing, pb = None, False, None
-    if rec is not None:
-        ph, pb = rec.get("head"), rec.get("base")
-        prior_head = ph if isinstance(ph, str) and ph else None
-        prior_missing = bool(prior_head) and not localgit.has_commit(prior_head)
+    diff_path, changed, excluded, patch_id, stat_lines = _diff_files(record_dir, base, head, base7, head7)
+    prior_head, prior_missing, pb = _prior_head(rec)
     then_ok = bool(prior_head) and not prior_missing
 
     rule_list = my_turn_git.rule_paths(changed, base)
@@ -255,9 +165,7 @@ def prep(pr, prior, headless):
     old_shape = rec is not None and rec.get("version") != my_turn_record.RECORD_VERSION
     fingerprints, unknown = _fingerprints(rec, old_shape, changed, rule_list, top, record_dir, prior_head, then_ok)
 
-    unchanged = False
-    prior_diff = None
-    diff_same = False
+    unchanged, prior_diff, diff_same = False, None, False
     if rec is not None:
         unchanged, prior_diff, diff_same = _compare_prior(rec, patch_id, then_ok, unknown, fingerprints, set(changed),
                                                           prior_head, pb, base, head, head7, top, record_dir)
@@ -289,6 +197,53 @@ def prep(pr, prior, headless):
     }
 
 
+def _check_env(headless):
+    """Workflow の段のモデル指定を潰す環境変数が在れば止める（ヘッドレスの形では子の claude に渡さないので通す）。"""
+    if os.environ.get(ENV_SUBAGENT_MODEL) and not headless:
+        raise my_turn_git.Stop("subagent-model-env",
+                   "環境変数 %s が設定されています。Workflow の段のモデル指定が効かなくなるので、"
+                   "unset してから /my-turn-deep を呼び直してください（ヘッドレスの形なら --headless）" % ENV_SUBAGENT_MODEL)
+
+
+def _load_prior(prior):
+    """前の回の記録と、読めなかった訳。(記録か None, 訳か None)。"""
+    # 読めない記録（書きかけで切れたなど）で毎回止まらないよう、前の回がないものとして全部を掘る
+    if not prior:
+        return None, None
+    try:
+        return my_turn_prior.load_record(prior), None
+    except my_turn_git.Stop as e:
+        return None, e.message
+
+
+def _record_dir():
+    """記録と差分のファイルの置き場（git の共通のフォルダの下）と、作業場のルート。"""
+    common = my_turn_git.must_git("rev-parse", "--git-common-dir").strip()
+    # リンクを解いた実パス（top〔--show-toplevel〕と、--quotes が比べる realpath と同じ綴り）
+    record_dir = os.path.join(os.path.realpath(common), "attention", "my-turn")
+    os.makedirs(record_dir, exist_ok=True)
+    return record_dir, my_turn_git.must_git("rev-parse", "--show-toplevel").strip()
+
+
+def _diff_files(record_dir, base, head, base7, head7):
+    """段が読む差分のファイルを書き、変えたファイル・外したファイル・patch-id・--stat の行を返す。"""
+    diff_path = os.path.join(record_dir, "%s..%s.diff" % (base[:7], head7))
+    changed, excluded, stat = my_turn_git.write_diff(diff_path, base, head, base[:7], head7)
+    rc_p, patch = my_turn_git.git_bytes("diff", *my_turn_git.DIFF_PLAIN, base, head)
+    if rc_p != 0:
+        raise my_turn_git.Stop("git-failed", "git diff %s %s が失敗しました" % (base7, head7))
+    return diff_path, changed, excluded, my_turn_git.patch_id_of(patch), stat.strip().splitlines()
+
+
+def _prior_head(rec):
+    """前の回の先頭の commit・それが手元に無いか・前の回の base。(head か None, 無いか, base か None)。"""
+    if rec is None:
+        return None, False, None
+    ph, pb = rec.get("head"), rec.get("base")
+    prior_head = ph if isinstance(ph, str) and ph else None
+    return prior_head, bool(prior_head) and not localgit.has_commit(prior_head), pb
+
+
 def _pr_view(pr):
     """gh pr view で PR の先頭・base のブランチ・owner/name を引く。"""
     rc, out = my_turn_git.run(["gh", "pr", "view", str(pr), "--json", "headRefOid,baseRefName,url"], timeout=60)
@@ -314,7 +269,7 @@ def _pr_range(pr, remote, base_ref, head_oid):
     rc, out = my_turn_git.git("merge-base", remote + "/" + base_ref, "HEAD")
     if rc != 0 or not out.strip():
         raise my_turn_git.Stop("no-merge-base", "%s/%s と HEAD の共通の祖先が見つかりません（履歴が別、または浅い clone）。git fetch --unshallow などで履歴を取ってください" % (remote, base_ref))
-    base, base_note = own_base(remote + "/" + base_ref, out.strip())
+    base, base_note = my_turn_base.own_base(remote + "/" + base_ref, out.strip())
     commits = [c for c in my_turn_git.must_git("rev-list", "--reverse", "%s..HEAD" % base).split() if c]
     if not commits:
         raise my_turn_git.Stop("empty-range", "base..HEAD に commit がありません。見る差分がないので止めます")

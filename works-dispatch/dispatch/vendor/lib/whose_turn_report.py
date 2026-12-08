@@ -27,27 +27,15 @@ BUCKETS = (("mine", "自分の番", lambda t: t in MINE), ("theirs", "相手の�
 
 
 def json_report(s):
-    a, me, by_number = s.a, s.me, s.by_number
+    """--json の報告。キーの意味は各行の注記。読む側（works-dispatch の dispatch）はキーで読む。"""
+    a, me = s.a, s.me
     data = {
         "schema": 1,
         "repo": s.repo,
         "login": me,
         "generated_at": s.now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         # 「自分の番」の PR（読む側: works-dispatch の dispatch）。集合と並びは sections の me の mine と同じ
-        "prs": [
-            {
-                "number": n,
-                "url": by_number[n]["url"],
-                "title": by_number[n]["title"],
-                "head": by_number[n]["headRefName"],
-                "role": whose_turn_facts.role_key(by_number[n], me),
-                "days": s.days(since),
-                # 返すターンが自分にある、人の未解決スレッドの数（Bot だけのスレッドは数えない）。dispatch が、部署の PR を
-                # 部署に回すかと、前に送った後に相手が動いていない PR を開き直すかを、この数で決める
-                "owed_threads": whose_turn_signals.owed_count(by_number[n], me),
-            }
-            for t, since, n in s.pr_rows(me) if t in MINE
-        ],
+        "prs": _mine_items(s),
         # 走査の上限に当たった open な PR の番号（prs にないものも含む）。自分の番かの判定が取りこぼしで外れうる。
         # 判定に効かないリアクションの上限は入れない
         "limited": sorted(s.limited),
@@ -69,17 +57,7 @@ def json_report(s):
         # 返していないメンション（古い順）。--materials なら text に投稿の全文（1500 字まで）
         "waits": [_wait_item(s, *w) for w in s.waits],
         # 担当 issue（me の分。文の報告は --all のときは出さない）
-        "assigned_issues": [
-            {
-                "number": i["number"],
-                "url": i["url"],
-                "title": i["title"],
-                "assigned_days": s.days(whose_turn_posts.assigned_at(i, me)) if whose_turn_posts.assigned_at(i, me) else None,
-                "updated_at": i["updatedAt"],
-                "referenced_by_open_prs": whose_turn_posts.open_prs_referencing(i, s.prs),
-            }
-            for i in s.assigned_sorted()
-        ],
+        "assigned_issues": _issue_items(s),
         "limits": s.limits,
         # 見ていないもの。死角の確認（スキルの手順 5）が引く数は blind_spots に、全文は not_seen に
         "blind_spots": {
@@ -90,21 +68,61 @@ def json_report(s):
     }
     if a.materials:
         # 返すターンがあるスレッドの、相手の最後の発言の全文（1500 字まで）
-        data["threads"] = [
-            {
-                "who": who,
-                "number": n,
-                "url": by_number[n]["url"],
-                "path": t["path"],
-                "line": t["line"],
-                "outdated": bool(t["isOutdated"]),
-                "author": people.login(last["author"]),
-                "at": last["createdAt"],
-                "text": whose_turn_posts.cut(ghtext.readable(last["body"]), 1500),
-            }
-            for who, n, t, last in s.owed_threads()
-        ]
+        data["threads"] = _thread_items(s)
     return data
+
+
+def _mine_items(s):
+    """--json の prs。「自分の番」の PR を、文の報告と同じ並びで。"""
+    me, by_number = s.me, s.by_number
+    return [
+        {
+            "number": n,
+            "url": by_number[n]["url"],
+            "title": by_number[n]["title"],
+            "head": by_number[n]["headRefName"],
+            "role": whose_turn_facts.role_key(by_number[n], me),
+            "days": s.days(since),
+            # 返すターンが自分にある、人の未解決スレッドの数（Bot だけのスレッドは数えない）。dispatch が、部署の PR を
+            # 部署に回すかと、前に送った後に相手が動いていない PR を開き直すかを、この数で決める
+            "owed_threads": whose_turn_signals.owed_count(by_number[n], me),
+        }
+        for t, since, n in s.pr_rows(me) if t in MINE
+    ]
+
+
+def _issue_items(s):
+    """--json の assigned_issues。me が担当の issue。"""
+    me = s.me
+    return [
+        {
+            "number": i["number"],
+            "url": i["url"],
+            "title": i["title"],
+            "assigned_days": s.days(whose_turn_posts.assigned_at(i, me)) if whose_turn_posts.assigned_at(i, me) else None,
+            "updated_at": i["updatedAt"],
+            "referenced_by_open_prs": whose_turn_posts.open_prs_referencing(i, s.prs),
+        }
+        for i in s.assigned_sorted()
+    ]
+
+
+def _thread_items(s):
+    """--json --materials の threads。返すターンがあるスレッドごとに、相手の最後の発言。"""
+    return [
+        {
+            "who": who,
+            "number": n,
+            "url": s.by_number[n]["url"],
+            "path": t["path"],
+            "line": t["line"],
+            "outdated": bool(t["isOutdated"]),
+            "author": people.login(last["author"]),
+            "at": last["createdAt"],
+            "text": whose_turn_posts.cut(ghtext.readable(last["body"]), 1500),
+        }
+        for who, n, t, last in s.owed_threads()
+    ]
 
 
 def _pr_item(s, who, since, n, intro):

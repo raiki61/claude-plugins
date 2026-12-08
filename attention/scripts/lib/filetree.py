@@ -47,61 +47,70 @@ def render_tree(entries, siblings=None, root_label="."):
     """変更ファイルの木。entries は {path, mark, note} の列（mark は "+" 新規 / "~" 変更 / "-" 削除、
     note は "+526" や "+5/-1"）。siblings は 階層 → 追跡ファイル名（None なら周辺は出さない）。
     行頭 1 桁が mark。diff の枠に入れると + が緑、- が赤になる。"""
-    siblings = siblings or {}
     by_dir = {}
     for e in entries:
         d, base = (e["path"].rsplit("/", 1) if "/" in e["path"] else (".", e["path"]))
         by_dir.setdefault(d, []).append((base, e))
-    # 木に出る階層: 変更のある階層と、その親
-    dirs = set()
-    for d in by_dir:
-        parts = [] if d == "." else d.split("/")
-        for i in range(len(parts) + 1):
-            dirs.add("/".join(parts[:i]) or ".")
-    out = []
+    tree = _Tree(by_dir, siblings or {}, root_label)
+    tree.walk(".", 0)
+    return tree.out
 
-    def label(d, depth, marker=" "):
-        names = siblings.get(d)
-        shown_children = {b for b, _ in by_dir.get(d, [])}
-        shown_children |= {c.split("/")[-1] for c in dirs if c != "." and parent_dir(c) == d}
+
+class _Tree:
+    """render_tree の 1 回分。階層ごとの変更ファイル（by_dir）と、木に出る階層（dirs）から行を積む。"""
+
+    def __init__(self, by_dir, siblings, root_label):
+        self.by_dir, self.siblings, self.root_label = by_dir, siblings, root_label
+        # 木に出る階層: 変更のある階層と、その親
+        self.dirs = set()
+        for d in by_dir:
+            parts = [] if d == "." else d.split("/")
+            for i in range(len(parts) + 1):
+                self.dirs.add("/".join(parts[:i]) or ".")
+        self.out = []
+
+    def label(self, d, depth, marker=" "):
+        names = self.siblings.get(d)
+        shown_children = {b for b, _ in self.by_dir.get(d, [])}
+        shown_children |= {c.split("/")[-1] for c in self.dirs if c != "." and parent_dir(c) == d}
         picked = rank_siblings(names, shown_children) if names else []
         bare = {n.rstrip("/") for n in names} if names else set()
         rest = len(names) - len(shown_children & bare) - len(picked) if names else 0
-        text = (root_label + "/") if d == "." else (d.rsplit("/", 1)[-1] + "/")
+        text = (self.root_label + "/") if d == "." else (d.rsplit("/", 1)[-1] + "/")
         line = marker + "  " * depth + text
         if rest > 0:
             line += f"  … ほか {rest}"
-        out.append(line)
+        self.out.append(line)
         return picked
 
-    def walk(d, depth):
-        picked = label(d, depth)
+    def walk(self, d, depth):
+        picked = self.label(d, depth)
         if picked:
             row = " " + "  " * (depth + 1)
             joined = row + "  ".join(picked)
             if eawidth.width(joined) <= 60:
-                out.append(joined)
+                self.out.append(joined)
             else:
                 for n in picked:
-                    out.append(row + n)
-        for base, e in sorted(by_dir.get(d, []), key=lambda x: x[0]):
-            line = e.get("mark", "~") + "  " * (depth + 1) + base
-            note = e.get("note") or ""
-            if note:
-                pad = max(2, TREE_NOTE_COL - eawidth.width(line))
-                if eawidth.width(line) + pad + eawidth.width(note) <= 60:
-                    line += " " * pad + note
-                else:
-                    # 長い名前は注記を次の行に落とす。折り返すと行頭の印が消える
-                    out.append(line)
-                    line = " " + "  " * (depth + 1) + "  " + note
-            out.append(line)
-        children = sorted(c for c in dirs if c != "." and c != d and parent_dir(c) == d)
+                    self.out.append(row + n)
+        for base, e in sorted(self.by_dir.get(d, []), key=lambda x: x[0]):
+            self.file_line(base, e, depth)
+        children = sorted(c for c in self.dirs if c != "." and c != d and parent_dir(c) == d)
         for c in children:
-            walk(c, depth + 1)
+            self.walk(c, depth + 1)
 
-    walk(".", 0)
-    return out
+    def file_line(self, base, e, depth):
+        line = e.get("mark", "~") + "  " * (depth + 1) + base
+        note = e.get("note") or ""
+        if note:
+            pad = max(2, TREE_NOTE_COL - eawidth.width(line))
+            if eawidth.width(line) + pad + eawidth.width(note) <= 60:
+                line += " " * pad + note
+            else:
+                # 長い名前は注記を次の行に落とす。折り返すと行頭の印が消える
+                self.out.append(line)
+                line = " " + "  " * (depth + 1) + "  " + note
+        self.out.append(line)
 
 
 def porcelain_records(porcelain):

@@ -153,36 +153,15 @@ def _thread_facts(pr, author):
     # 「相手の発言で止まっている」と出すと、その「相手」は読んでいる本人を指してしまう。
     # 返すターンも持ち主が 2 人なら人ごとに書く——名前を 1 つに結ぶと、内訳の区切りと見分けられない
     rechecks, owed = whose_turn_signals.answered_threads(pr)
-
-    def part(n, label, moved=0):
-        if not n:
-            return None
-        return f"{label} {n}" + (f"（{moved} は差分が動いた）" if moved else "")
-
-    def per_person(turns, label):
-        return [
-            part(sum(o == w for o, _, _ in turns), label(w), sum(o == w and m for o, _, m in turns))
-            for w in sorted({o for o, _, _ in turns}, key=str)
-        ]
-
     # 退会済みは login が None
-    parts = per_person(rechecks, lambda w: f"{w or '退会済み'} が再確認")
-    parts += per_person(owed, lambda w: f"{w or '作者'} が返答")
-    # 人が書いたのにターンが 1 つも立たないスレッドは、答えられる人のいない自注（thread_turns）。
-    # 書いた人の名で数える——数えないと「未解決 N」の合計にだけ入り、内訳のどこにも出ない。
-    # 退会済みの書き手を作者の名へ寄せるのは、作者自身が退会済みのときだけ
-    turned = {id(t) for t, _, _, _ in turn.thread_turns(pr)}
-    notes = {}
-    for t, h in zip(unresolved, humans):
-        if h and id(t) not in turned:
-            label = ", ".join(sorted({w or ("退会済み" if author else "作者") for w in h}))
-            notes[label] = notes.get(label, 0) + 1
-    parts += [part(n, f"人は {label} だけ") for label, n in sorted(notes.items())]
+    parts = _per_person(rechecks, lambda w: f"{w or '退会済み'} が再確認")
+    parts += _per_person(owed, lambda w: f"{w or '作者'} が返答")
+    parts += _self_note_parts(pr, author, unresolved, humans)
     parts += [
         # Bot だけのスレッドにも差分が動いた数を添える。人が誰も発言していないので誰のターンでも
         # なく、指摘した行が動いていれば対応済みで resolve するだけ——数に混ざったまま
         # 「未解決 N」を膨らませると、生きている指摘が何件なのかが読めなくなる
-        part(
+        _part(
             sum(1 for h in humans if not h),
             "Bot だけ",
             sum(1 for t, h in zip(unresolved, humans) if not h and t["isOutdated"]),
@@ -190,6 +169,34 @@ def _thread_facts(pr, author):
     ]
     detail = "・".join(p for p in parts if p)
     return [f"未解決 {len(unresolved)} スレッド" + (f"（{detail}）" if detail else "")]
+
+
+def _part(n, label, moved=0):
+    """内訳の 1 つ（「bob が再確認 2（1 は差分が動いた）」）。数が 0 なら None。"""
+    if not n:
+        return None
+    return f"{label} {n}" + (f"（{moved} は差分が動いた）" if moved else "")
+
+
+def _per_person(turns, label):
+    """[(ターンの人, …, 差分が動いたか)] を人ごとの内訳にする。label は人 → 呼び名。"""
+    return [
+        _part(sum(o == w for o, _, _ in turns), label(w), sum(o == w and m for o, _, m in turns))
+        for w in sorted({o for o, _, _ in turns}, key=str)
+    ]
+
+
+def _self_note_parts(pr, author, unresolved, humans):
+    """人が書いたのにターンが 1 つも立たないスレッド（答えられる人のいない自注。thread_turns）の内訳。
+    書いた人の名で数える——数えないと「未解決 N」の合計にだけ入り、内訳のどこにも出ない。
+    退会済みの書き手を作者の名へ寄せるのは、作者自身が退会済みのときだけ。"""
+    turned = {id(t) for t, _, _, _ in turn.thread_turns(pr)}
+    notes = {}
+    for t, h in zip(unresolved, humans):
+        if h and id(t) not in turned:
+            label = ", ".join(sorted({w or ("退会済み" if author else "作者") for w in h}))
+            notes[label] = notes.get(label, 0) + 1
+    return [_part(n, f"人は {label} だけ") for label, n in sorted(notes.items())]
 
 
 def role_facts(pr, who):
@@ -260,17 +267,7 @@ def last_speaker_facts(pr, who):
     mine = whose_turn_posts.latest_human_post(whose_turn_signals.turn_posts(pr, who)) if who else None
     if not mine or people.login(mine["author"]) != who:
         return facts
-    rechecks, owed = whose_turn_signals.answered_threads(pr)
-    owing = {o for o, _, _ in rechecks} - {who}
-    owing |= {o for o, _, _ in owed}
-    # 同じ人が二度喋れば上書きされ、その人の最新の発言だけが残る
-    said = {}
-    for p in posts:
-        if not ghtext.is_bot(p["author"]) and people.login(p["author"]) not in (who, None):
-            said[people.login(p["author"])] = p["at"]
-    owing.discard(None)  # 退会済みは催促の宛先にならない
-    if not owing and said:
-        owing = {max(said, key=said.get)}
+    owing, said = _owing(pr, posts, who)
     author = people.login(pr["author"])
     cut_off = any(ghpage.truncated(c, w, "") for c, w in whose_turn_posts.post_conns(pr))
     for target in sorted(owing - {who}, key=str):
@@ -293,6 +290,22 @@ def last_speaker_facts(pr, who):
             tail = "" if target == author else "（この PR で発言がない）"
         facts.append(f"{target} は {whose_turn_posts.local_time(received or pr['createdAt'])} 以降 発言なし{tail}")
     return facts
+
+
+def _owing(pr, posts, who):
+    """催促の宛先（返すターンを負っている人。誰も負っていなければ直近に発言した相手）と、人ごとの最後の発言の時刻。"""
+    rechecks, owed = whose_turn_signals.answered_threads(pr)
+    owing = {o for o, _, _ in rechecks} - {who}
+    owing |= {o for o, _, _ in owed}
+    # 同じ人が二度喋れば上書きされ、その人の最新の発言だけが残る
+    said = {}
+    for p in posts:
+        if not ghtext.is_bot(p["author"]) and people.login(p["author"]) not in (who, None):
+            said[people.login(p["author"])] = p["at"]
+    owing.discard(None)  # 退会済みは催促の宛先にならない
+    if not owing and said:
+        owing = {max(said, key=said.get)}
+    return owing, said
 
 
 def stale_reference_facts(pr, targets, repo):

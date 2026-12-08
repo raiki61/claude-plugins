@@ -312,6 +312,11 @@ def find_ask(ev, node, me, cutoff, own):
     返し、表示側で「名指しはない」と断る。拾うのは本文のある発言だけで、解決済みスレッドは
     見ない——本文なしの承認や、push で直して閉じたスレッドが「求められていること」に化ける。"""
     later = [e for e in ev if cutoff is None or e["t"] > cutoff]
+    return _named_ask(later, me) or _thread_ask(node, me, cutoff) or (_unaddressed_ask(later, me) if own else None)
+
+
+def _named_ask(later, me):
+    """名指しの発言とレビュー依頼のうち、最後の 1 つ（find_ask の 1 つ目の出どころ）。"""
     hits = [e for e in later if (
         (e["cat"] == catchup_events.SPOKEN and mentioned(e["text"], me) and not e["resolved"])
         or (e["key"] == "review_request" and e["to"] == me))]
@@ -325,7 +330,11 @@ def find_ask(ev, node, me, cutoff, own):
         if buttons:
             chosen = dict(chosen, followup=buttons[-1])
         return chosen
+    return None
 
+
+def _thread_ask(node, me, cutoff):
+    """私が返すターンの未解決スレッドの、相手の返事（find_ask の 2 つ目の出どころ）。"""
     # 名指しがなくても、私が返すターンの未解決スレッドに相手が返していれば、それが依頼にあたる。新しい返事のものを取る。
     # 私が入っているスレッドは、そのスレッドの私の発言の後に相手が返している（my_turn）ので、cutoff（ほかの所の私の
     # 発言かもしれない）で落とさない。落とすと、まだ返していない返事が「求められていること」から消える。私がまだ
@@ -342,14 +351,17 @@ def find_ask(ev, node, me, cutoff, own):
                "bot": is_bot(c["author"]), "cat": catchup_events.SPOKEN,
                "key": "thread", "to": None, "resolved": False}
         return ask if th["mine_last"] else dict(ask, unaddressed=True)
+    return None
 
-    # スレッドの発言は上の threads_awaiting が私のターンかを決め終えているので、ここでは見ない。担当に渡した自分の
+
+def _unaddressed_ask(later, me):
+    """自分の件への、名指しのない最後の発言（find_ask の 3 つ目の出どころ。own のときだけ見る）。"""
+    # スレッドの発言は _thread_ask（threads_awaiting）が私のターンかを決め終えているので、ここでは見ない。担当に渡した自分の
     # PR は担当のターンで（unresolved_threads・/whose-turn と同じ）、own が偽で来る（turn_reasons）
-    if own:
-        others = [e for e in later if e["cat"] == catchup_events.SPOKEN and e["key"] != "thread" and e["who"] != me
-                  and not e["bot"] and not e["resolved"] and (e["text"] or "").strip()]
-        if others:
-            return dict(others[-1], unaddressed=True)
+    others = [e for e in later if e["cat"] == catchup_events.SPOKEN and e["key"] != "thread" and e["who"] != me
+              and not e["bot"] and not e["resolved"] and (e["text"] or "").strip()]
+    if others:
+        return dict(others[-1], unaddressed=True)
     return None
 
 
@@ -406,17 +418,7 @@ def unresolved_threads(node, me):
             continue
         mine = [c for c in cs if people.login(c["author"]) == me]
         last = people.login(cs[-1]["author"])
-        # 仲間の返事を私の側に数えるのは、スレッドに持ち主の側の外の人（レビュアー）が居るときだけ。私と担当だけの
-        # スレッドで担当が返せば、それは私への返事で私が返すターン
-        ours = side if any(people.login(c["author"]) not in side for c in cs) else {me}
-        opener = people.login(cs[0]["author"])
-        # 持ち主の側の私以外の人（渡した担当など）が立てて、側の外の人（返答できる人）が返していないスレッドは、側の残り
-        # （私を含む）への問い。答える側は立てた人を除いた残り（turn.thread_turns と同じ）。私が側に居ないとき（持ち主でない
-        # 共同の担当）は当たらない
-        osd = set(turn.owner_side(node)) if own else set()
-        outsiders = {turn.answerable(c["author"]) for c in cs} - osd - {None}
-        if me in osd and opener in osd - {me} and not outsiders:
-            ours = osd - {opener}
+        ours = _our_side(cs, me, side, set(turn.owner_side(node)) if own else set())
         mine_turn = any(t is th and w == me for t, w, _, _ in turns)
         # 私でない人が返すターン。人の最後の発言が私でなく、私が書いたか自分の件のスレッドだけに添える（私が最後なら「私が
         # 最後に発言している」、人の PR で私の入っていないスレッドは「私は入っていない」）
@@ -439,6 +441,21 @@ def unresolved_threads(node, me):
     # スレッドが前に 10 件並ぶと、1 行目が「私が返すターン」と言うスレッドが一覧から落ちた
     out.sort(key=lambda th: not th["my_turn"])
     return out
+
+
+def _our_side(cs, me, side, osd):
+    """スレッド 1 本で、私の側に数える人（その人の返事は私の側の返事）。side は私と仲間、osd は自分の件の持ち主の側。"""
+    # 仲間の返事を私の側に数えるのは、スレッドに持ち主の側の外の人（レビュアー）が居るときだけ。私と担当だけの
+    # スレッドで担当が返せば、それは私への返事で私が返すターン
+    ours = side if any(people.login(c["author"]) not in side for c in cs) else {me}
+    opener = people.login(cs[0]["author"])
+    # 持ち主の側の私以外の人（渡した担当など）が立てて、側の外の人（返答できる人）が返していないスレッドは、側の残り
+    # （私を含む）への問い。答える側は立てた人を除いた残り（turn.thread_turns と同じ）。私が側に居ないとき（持ち主でない
+    # 共同の担当）は当たらない
+    outsiders = {turn.answerable(c["author"]) for c in cs} - osd - {None}
+    if me in osd and opener in osd - {me} and not outsiders:
+        ours = osd - {opener}
+    return ours
 
 
 def threads_awaiting(node, me):

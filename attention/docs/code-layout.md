@@ -17,7 +17,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   milestone-map.py → milestone_ を略した graph・page と、pagefile・vscode_view・ghpage・ghcli・people・atomic
   what-am-i-doing.py → changemap・changeframe・filelang・localgit・stance・ghtext・transcript・claude_auth・outfile・extcmd
   reflect.py → reflect_ を略した sessions・github・assets・privacy・ledger・fields と、pagefile・vscode_view・atomic
-  my-turn-prep.py → my_turn_ を略した git・stage0・prior・quotes・record と、localgit     my-turn-headless.py → my_turn_record・claude_auth
+  my-turn-prep.py → my_turn_ を略した git・base・stage0・prior・quotes・record と、localgit     my-turn-headless.py → my_turn_record・claude_auth
   project-dates.py → ghpage・ghcli     figure-check.py → eawidth
   steps-prep.py → atomic・people・fnv・extcmd（と my-turn-prep.py を、import でなくファイルのパスを指して読み込み、その my_turn_git で gh を呼ぶ）
   steps-headless.py → claude_auth（と my-turn-headless.py・steps-prep.py を、同じくファイルのパスを指して読み込む）
@@ -47,6 +47,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   my_turn_quotes（根拠の写しの照合。--quotes）→ my_turn_prior・my_turn_git・fnv
   my_turn_prior（前の回の記録の読みと、使い回せる答え）→ my_turn_git・my_turn_record
   my_turn_stage0（段 0 の足し。区分ごとの行・消した試験・決まりの文書の広げ・権限と秘密に触る行）→ my_turn_git
+  my_turn_base（取り込み先が書き換わった PR の範囲の始まり）→ my_turn_git
   my_turn_git（git の呼び口・差分のファイル・規約の文書の場所）→ extcmd・localgit
 処理の部品（scripts/lib/。/whose-turn の役目ごと。どれも works-dispatch の vendor/lib/ に写しが在る）
   whose_turn_report（--json と文の報告の形）→ whose_turn_facts・whose_turn_signals・whose_turn_posts・people・ghtext
@@ -194,12 +195,13 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ### /my-turn の下ごしらえ（`scripts/my-turn-prep.py`、1204 行を分ける。2026-12-08、タスク 710a18）
 
-入口に、git の呼び口・差分のファイル・段 0 の数え・前の記録の使い回し・根拠の写しの照合が 1 本に在った。2 回に分けて、役目ごとに 4 本を下ろした（1 回目は git を読む下の 2 つ、2 回目は記録を読む 2 つ）。
+入口に、git の呼び口・差分のファイル・段 0 の数え・前の記録の使い回し・根拠の写しの照合が 1 本に在った。3 回に分けて、役目ごとに 5 本を下ろした（1 回目は git を読む下の 2 つ、2 回目は記録を読む 2 つ、3 回目は範囲の始まりの 1 つ）。
 
 - `my_turn_git.py`: git と外のコマンドの呼び口（`run`・`git`・`git_bytes`・`must_git`）と止めるときの例外 `Stop`・差分の範囲の中身（変えたファイル・本文の鍵 `diff_key`・段が読む差分のファイル `write_diff`。lock file は本文から外す）・規約の文書の場所（`rule_paths`）・その版のファイルの字（`show_text`）・path の直し（`abs_path`・`norm_path`）。
 - `my_turn_stage0.py`: 段 0 の足し。ファイルの区分ごとの行（`count_lines`）・消した試験（`deleted_tests`）・決まりの文書の広げ（`extra_rule_paths`）・権限と秘密に触る足した行（`identity_signals`）。`my_turn_git` を読む。
 - `my_turn_prior.py`: 前の回の記録を読む（`load_record`・どの段も欠けずに返した回かの `record_complete`）・記録の中の path の読み・指紋の印（`file_state`）・今の回に使い回せる答え（`prior_reuse`。読んだファイルが変わった答えと、GitHub の今の状態に頼った答えは外す）。
 - `my_turn_quotes.py`: 根拠の写しの照合（`--quotes`）。記録の中の根拠（`check_quotes`）と、Workflow の写しの照合の段が打つ `--b64` の行（`b64_rows`・`check_rows`。写し違いの印 `fnv` も見る）。
+- `my_turn_base.py`（3 回目に下ろした）: 取り込み先のブランチが書き換わった PR で、範囲の始まりを PR 自身の commit の下に置き直す `own_base`。63 行を、先頭から PR 自身の commit をたどる `_own_run` と、取り込んだ側を前の版の先頭に merge し直す `_merge_onto` に分けた。
 - `my-turn-prep.py`: 入口・PR のブランチへの fast-forward（`--sync`）・下ごしらえ（`prep`）・記録の書き込み（`--save-record`）と報告の照合（`--check-report`）。
 
 `steps-prep.py` は `my-turn-prep.py` をファイルのパスで読み込み、`run` と `Stop` を、読み込んだ物の `my_turn_git` から使う（入口が再公開しない）。試験（`tests/my-turn-prep-case.py`）の `fnv32` の照合も、照合が使う `my_turn_quotes.fnv` を読む。
@@ -218,6 +220,22 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 関数の中の変数 `people`（`recalled` の、レビューを出した人の集まり）は、部品のモジュール `people` と名がぶつかるので `reviewers` に替えた。ほかの関数は、モジュール名の頭を外すと前の版と構文木で同じ。
 
 試験（`tests/whose-turn-suite.py`）は部品のモジュールを直に import して読む（入口が `sys.path` に足した `scripts/lib/` から読むので、入口が読み込んだ物と同じモジュール）。入口から読むのは、取得と走査（`main`・`fetch_prs`・クエリ）と、差し替える `gh`・`fetch_all`。時刻の差し替え（`LOCAL_TZ`）は `whose_turn_posts` に当てる。`tests/people-suite.py` の「/catchup と同じ依頼先の名を出すか」の照合は、`whose_turn_signals` が読む `people.reviewer` を見る。
+
+### 50 行を超えていた関数（14 本。2026-12-08、タスク 710a18）
+
+どれも振る舞いは変えず、名前の付いた段に分けた。分けた段は、元の関数と同じファイルに置いた（`own_base` だけは、入口 `my-turn-prep.py` が 500 行を超えたので `my_turn_base.py` へ移した）。
+
+- `catchup_fetch.query`（65 行）: GraphQL のクエリの、PullRequest の側と Issue の側のフィールド（`_pr_fields`・`_issue_fields`）。組み上がるクエリの字は前と同じ。
+- `catchup_threads.render_since_thread`（58 行）: 私の発言以降の hunk と commit の数を引く `_since_hunks` と、帯を入れたコードブロックを並べる `_since_blocks`。`render_threads`（51 行）: スレッド 1 本のコードの姿を出す `_thread_code`。
+- `catchup_judge.find_ask`（56 行）: 依頼の 3 つの出どころ（名指しとレビュー依頼の `_named_ask`・私が返すターンのスレッドの `_thread_ask`・自分の件への名指しのない発言の `_unaddressed_ask`）を、この順に見る。`unresolved_threads`（53 行）: スレッド 1 本で私の側に数える人を決める `_our_side`。
+- `catchup.py` の `report_item`（53 行）: `--switch` で先に切り替える `_switch_first` と、手元の状態のセクション `_local_text`。
+- `what-am-i-doing.py` の `read`（54 行）: 返答 1 件を往復に足す `add_reply`。
+- `my-turn-prep.py` の `prep`（78 行）: 環境変数の検査 `_check_env`・前の回の記録 `_load_prior`・記録の置き場 `_record_dir`・差分のファイル `_diff_files`・前の回の先頭 `_prior_head`。
+- `filetree.render_tree`（59 行）: 入れ子の関数が外の変数を読み合っていた所を、1 回分の木を積む `_Tree`（階層の見出し `label`・階層をたどる `walk`・ファイルの行 `file_line`）にした。
+- `turn.thread_turns`（58 行）: スレッド 1 本で答えに数える人と返すターンを負う人を決める `_answer_and_owe`。決め方の説明は `thread_turns` の docstring に残した。
+- `whose_turn_report.json_report`（79 行）: 並びの 3 つ（`_mine_items`・`_issue_items`・`_thread_items`）。`whose_turn_facts._thread_facts`（54 行）: 内訳の字の `_part`・`_per_person` と、自注のスレッドの内訳 `_self_note_parts`。`last_speaker_facts`（52 行）: 催促の宛先を決める `_owing`。
+
+`turn`・`whose_turn_report`・`whose_turn_facts` は works-dispatch の `vendor/lib/` の写しも同じ commit でそろえた。前後で同じかは、`catchup_fetch.query` はクエリの字を比べ、`filetree.render_tree` は乱数で作った 3000 通りの入力、`what-am-i-doing.py` の `read` は会話の記録 40 本で、前の版と出力を比べた。ほかは段を出しただけで、式は変えていない。
 
 ### 外のコマンドの呼び口（2026-12-08、タスク 710a18 で `extcmd.py` に寄せた）
 

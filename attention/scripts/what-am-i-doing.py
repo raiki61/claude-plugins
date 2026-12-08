@@ -159,26 +159,30 @@ def read(path):
             elif kind == "assistant":
                 replies += 1
             if kind == "assistant" and turns:
-                turn = turns[-1]
-                content = o.get("message", {}).get("content", [])
-                said = text_of(content)
-                # 返答は最初のひとまとまりだけ。以降はツールを挟んだ続きで、冒頭に結論が来る
-                if said.strip() and not turn["reply"]:
-                    turn["reply"] = said.strip()
-                if isinstance(content, list):
-                    for b in content:
-                        if not isinstance(b, dict) or b.get("type") != "tool_use":
-                            continue
-                        name = b.get("name", "?")
-                        turn["tools"][name] = turn["tools"].get(name, 0) + 1
-                        for key in transcript.landmarks((b.get("input") or {}).get("command")):
-                            if key not in turn["marks"]:
-                                turn["marks"].append(key)
+                add_reply(turns[-1], o.get("message", {}).get("content", []))
     notes = [n for n in [transcript.unknown_sources_note(unknown)] if n]
     if replies and not turns:
         notes.append(f"返答が {replies} 件あるのに、打った発言が 0 件だった。コマンドだけの会話でなければ、"
                      "Claude Code が記録の形（promptSource の値）を変えたかもしれない")
     return title, turns, first_ts, dt.datetime.fromtimestamp(path.stat().st_mtime), notes
+
+
+def add_reply(turn, content):
+    """返答 1 件（assistant のレコードの content）を、その往復の返答とツールの数と目印に足す。"""
+    said = text_of(content)
+    # 返答は最初のひとまとまりだけ。以降はツールを挟んだ続きで、冒頭に結論が来る
+    if said.strip() and not turn["reply"]:
+        turn["reply"] = said.strip()
+    if not isinstance(content, list):
+        return
+    for b in content:
+        if not isinstance(b, dict) or b.get("type") != "tool_use":
+            continue
+        name = b.get("name", "?")
+        turn["tools"][name] = turn["tools"].get(name, 0) + 1
+        for key in transcript.landmarks((b.get("input") or {}).get("command")):
+            if key not in turn["marks"]:
+                turn["marks"].append(key)
 
 
 def about(turn, phrase):
