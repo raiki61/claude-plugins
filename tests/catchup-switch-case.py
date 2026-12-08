@@ -247,7 +247,7 @@ def _branch_name(tmp):
     ブランチを作って移る／既に居ればその旨／追跡 file に未コミットがあれば移らず理由と今の位置。移ったブランチで
     ahead_of_default が既定ブランチより先の commit の変更（木と枠）を出し、main では何も出さない。"""
     repo, new = _origin_only_branch(tmp)
-    exists =catchup.localgit.branch_exists("only-origin", cwd=repo)
+    exists = catchup.localgit.branch_exists("only-origin", cwd=repo)
     local_exists = catchup.localgit.branch_exists(HEAD_REF, cwd=repo)
     none_exists = catchup.localgit.branch_exists("nope", cwd=repo)
     git(repo, "remote", "set-head", "origin", "main")   # origin/HEAD が有っても HEAD・HEAD~1 はブランチではない

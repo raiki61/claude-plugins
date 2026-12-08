@@ -13,7 +13,7 @@ _LEGACY_PAGE = {"data": {"repository": {"issueOrPullRequest": _LEGACY_NODE}}}
 
 
 def _gh_runs(calls, *responses):
-    """gh の呼び出しを、決めた応答（終了コード・本文・stderr）を順に返す物に差し替える部品。"""
+    """gh の呼び出しの代わりに、決めた応答（終了コード・本文・stderr）を順に返す関数を作って返す（差し替えは _gh_go がする）。"""
     import json
     import subprocess
     it = iter(responses)
