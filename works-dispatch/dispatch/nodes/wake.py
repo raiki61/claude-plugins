@@ -783,66 +783,114 @@ def watch(inbox, place, names, session, owner, token, err, now=time.time, pause=
     再開させる（keepalive。wake_hook.Warm）。None を返せば待ち続ける。"""
     claim(inbox, place, names, session, owner, token, now())
     pause(GRACE)
-    log = os.path.join(inbox, LOG)
-    pos = read_pos(inbox, place)
-    if pos is None:
-        pos = _size(log)
-        _replace(pos_path(inbox, place), str(pos))
-    holding, first = False, check is not None   # first: 読み始めの check をまだ呼んでいない
-    beat = now()
+    w = _Watch(inbox, place, names, owner, token, err, now, pause, parent, check, ready, since, idle)
     while True:
-        got = read_mark(inbox, place)
-        if not got or got.get("token") != token:
+        done = w.step()
+        if done is not None:
+            return done
+
+
+class _Watch:
+    """watch の 1 回分の状態（読んだ位置・渡せる時を待っているか・最後に印に触った時）と、周ごとの段。step が 1 周で、終わるなら終了の値を、
+    続けるなら None を返す。now・pause・parent は watch に渡された物で、段の中でもそのまま呼ぶ（呼ぶ順と回数を変えない）。"""
+
+    def __init__(self, inbox, place, names, owner, token, err, now, pause, parent, check, ready, since, idle):
+        self.inbox, self.place, self.names, self.owner, self.token, self.err = inbox, place, names, owner, token, err
+        self.now, self.pause, self.parent = now, pause, parent
+        self.check, self.ready, self.since, self.idle = check, ready, since, idle
+        self.log = os.path.join(inbox, LOG)
+        self.pos = read_pos(inbox, place)
+        if self.pos is None:
+            self.pos = _size(self.log)
+            _replace(pos_path(inbox, place), str(self.pos))
+        self.holding, self.first = False, check is not None   # first: 読み始めの check をまだ呼んでいない
+        self.beat = now()
+
+    def step(self):
+        """1 周。終わる値か、続けるなら None。"""
+        out = self._gone()
+        if out is not None:
+            return out
+        if self.ready is not None and not self.ready():
+            self._idle_beat()
+            return None
+        out = self._first_check()
+        if out is not None:
+            return out
+        out = self._read_log()
+        if out is not None:
+            return out
+        return self._beat_and_idle()
+
+    def _gone(self):
+        """待ち受けが要らなくなったか（新しい待ち受けに替わった・部署の場所が消えた・会話の処理が落ちた）。要らなければ 0。"""
+        got = read_mark(self.inbox, self.place)
+        if not got or got.get("token") != self.token:
             return 0   # 新しい待ち受けに替わった
-        if not os.path.isdir(place):
-            release(inbox, place, token)
+        if not os.path.isdir(self.place):
+            release(self.inbox, self.place, self.token)
             return 0   # 部署の場所が消えた（畳まれた）。渡す先が無い
-        if parent() != owner:
-            release(inbox, place, token)
+        if self.parent() != self.owner:
+            release(self.inbox, self.place, self.token)
             return 0
-        if ready is not None and not ready():
-            if now() - beat >= BEAT:
-                touch_mark(inbox, place)
-                beat = now()
-            pause(POLL)
-            continue
-        if first:
-            first = False
-            verdict = check()
-            holding = verdict == HOLD
-            if verdict and not holding:
-                return _finish(verdict, err)
+        return None
+
+    def _idle_beat(self):
+        """会話が字を受けられない周: 印を張ったまま、BEAT ごとに印に触って待つ（ログは読まない）。"""
+        if self.now() - self.beat >= BEAT:
+            touch_mark(self.inbox, self.place)
+            self.beat = self.now()
+        self.pause(POLL)
+
+    def _first_check(self):
+        """読み始めの check（1 回だけ）。終わらせる答えなら終了の値、そうでなければ None。"""
+        if self.first:
+            self.first = False
+            verdict = self.check()
+            self.holding = verdict == HOLD
+            if verdict and not self.holding:
+                return _finish(verdict, self.err)
+        return None
+
+    def _read_log(self):
+        """ログの新しい行を読み、自分宛ての知らせか check の答えが在れば会話へ渡す。渡して終わるなら終了の値、そうでなければ None。"""
+        log = self.log
         size = _size(log)
-        if size < pos:
-            pos = size   # ログを作り直した
-        if size > pos:
-            now_names, cut = _names_at(names, since or {}, pos)
-            records, pos, bad = read_new(log, pos, cut)
+        if size < self.pos:
+            self.pos = size   # ログを作り直した
+        if size > self.pos:
+            now_names, cut = _names_at(self.names, self.since or {}, self.pos)
+            records, self.pos, bad = read_new(log, self.pos, cut)
             hits = [r for r in records if mine(r, now_names)]
-            _replace(pos_path(inbox, place), str(pos))   # 出す前に進める（同じ行で 2 度起動しない）
+            _replace(pos_path(self.inbox, self.place), str(self.pos))   # 出す前に進める（同じ行で 2 度起動しない）
             said = [r for r in hits if r.get("kind") != QUEUED]
-            broken = _bad_news(inbox, place, log, bad)
+            broken = _bad_news(self.inbox, self.place, log, bad)
             # 知らせ（said）が在れば先に会話へ渡し、順番待ちはそのターンの終わりに見る（同じ回に見ると、知らせを受ける前に空にしうる）
-            verdict = check() if check and hits and not said else None
-            holding = holding or verdict == HOLD
+            verdict = self.check() if self.check and hits and not said else None
+            self.holding = self.holding or verdict == HOLD
             if verdict and verdict[0] == "end" and not said and not broken:
                 return 0
             text = "\n".join(x for x in [wake_text(said) if said else "", broken,
                                           verdict[1] if verdict and verdict[0] == "wake" else ""] if x)
             if text:
-                return _finish(("wake", text), err)
-        if now() - beat >= BEAT:
-            if holding:
-                verdict = check()
-                holding = verdict == HOLD
-                if verdict and not holding:
-                    return _finish(verdict, err)
-            touch_mark(inbox, place)
-            beat = now()
-        said = idle() if idle else None
+                return _finish(("wake", text), self.err)
+        return None
+
+    def _beat_and_idle(self):
+        """BEAT ごとの印の更新（渡せる時を待っていれば check も）と、渡す知らせが無い周の idle。字が返れば会話を再開させる終了の値、無ければ待って None。"""
+        if self.now() - self.beat >= BEAT:
+            if self.holding:
+                verdict = self.check()
+                self.holding = verdict == HOLD
+                if verdict and not self.holding:
+                    return _finish(verdict, self.err)
+            touch_mark(self.inbox, self.place)
+            self.beat = self.now()
+        said = self.idle() if self.idle else None
         if said:
-            return _finish(("wake", said), err)
-        pause(POLL)
+            return _finish(("wake", said), self.err)
+        self.pause(POLL)
+        return None
 
 
 # 会話から切り離してコマンドを走らせる殻（POSIX）。外の sh はすぐ終わり、中の ( … ) & は親を失って init の子になる。会話の処理を止めると
