@@ -24,14 +24,15 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   ▼
 処理の部品（scripts/lib/。/catchup の役目ごと。読む先は attention/tach.toml の depends_on）
   catchup_page（ページの材料）→ catchup_text・catchup_local・catchup_threads・catchup_since・catchup_map・
-                                catchup_body・catchup_judge・catchup_fetch・catchup_html・localgit・pagefile
-  catchup_text（文字の報告）→ catchup_threads・catchup_since・catchup_body・catchup_judge
+                                catchup_body・catchup_judge・catchup_events・catchup_fetch・catchup_html・localgit・pagefile
+  catchup_text（文字の報告）→ catchup_threads・catchup_since・catchup_body・catchup_judge・catchup_events
   catchup_local（PR でない対象）→ catchup_map・catchup_body・changemap・changeframe・filelang・localgit
-  catchup_threads（指摘と CI）→ catchup_since・catchup_judge・catchup_fetch・changeframe・filelang・gitdiff
-  catchup_since（取り込み先と、その上に積む PR・依頼先の候補・自分が最後に触った所以降の commit と変わったファイル）→ catchup_judge・catchup_fetch・localgit
+  catchup_threads（指摘と CI）→ catchup_since・catchup_judge・catchup_events・catchup_fetch・changeframe・filelang・gitdiff
+  catchup_since（取り込み先と、その上に積む PR・依頼先の候補・自分が最後に触った所以降の commit と変わったファイル）→ catchup_judge・catchup_events・catchup_fetch・localgit
   catchup_map（変更の地図）→ catchup_fetch・changemap・changeframe・filetree・fileoutline・filelang・gitdiff
   catchup_switch（--switch。手元のブランチを PR の head のブランチへ切り替える）→ catchup_fetch・localgit・gitremote・filetree     catchup_body（本文）→ catchup_fetch・ghtext
-  catchup_fetch（取得）→ catchup_html・localgit・gitremote・turn・people・ghcli・extcmd・pagefile     catchup_judge（判定）→ turn・people・stance・ghtext
+  catchup_fetch（取得）→ catchup_html・localgit・gitremote・turn・people・ghcli・extcmd・pagefile     catchup_judge（判定）→ catchup_events・turn・people・stance・ghtext
+  catchup_events（出来事の並び・私の最後の発言・行の整形の補助）→ people・ghtext
   ページを書く: catchup_html → catchup_fields（AI が書くフィールドの検査）→ catchup_figure（図の形の検査）→ catchup_code（変更点が指すコード）→ catchup_diff（差分の解析）→ gitdiff
                 catchup_html → vscode_view・pagefile・atomic
 処理の部品（scripts/lib/。/reflect の役目ごと）
@@ -140,7 +141,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ### 部品の長い関数（3 本。ファイルの中で段ごとに分けた）
 
-- `catchup_judge.collect_events`（91 行）: 出来事を積む入れ物 `_Timeline` と、出どころごとの段（発言の `_spoken_events`・push の `_push_events` と誰の push に数えるかの `_pusher`・レビュー依頼の `_request_events`・受け渡しと参照の `_timeline_events`）。
+- `catchup_judge.collect_events`（91 行。今は `catchup_events.collect_events`）: 出来事を積む入れ物 `_Timeline` と、出どころごとの段（発言の `_spoken_events`・push の `_push_events` と誰の push に数えるかの `_pusher`・レビュー依頼の `_request_events`・受け渡しと参照の `_timeline_events`）。
 - `milestone-map.py` の `card_order`（83 行）: 材料（線の向き・区画・枠の帯の幅・線のないカードの高さ）と置き方を持つ `_CardLayout`（座標と交差を出す `place`・前の版の枠の順 `first_key`・重心で並べ替える `barycenter`・枠を置く順 `frame_order`）。`card_order` には、並べ替えを繰り返して交差のいちばん少ない並びを採る所だけを残した。
 - `whose-turn.py` の `formal_rows`（82 行）: PR 1 件の `_Formal`（作者が止めている行 `blocking_rows`・依頼先の行 `request_rows`・依頼も止めている物も無いときの持ち主の行 `owner_row`）。works-dispatch の写しも同じ commit でそろえた。
 
@@ -157,6 +158,15 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - `reflect.py`: 入口・材料を 1 つにまとめる `collect`（数の行は `_counts`）・ページと台帳と日記を書く `render`。
 
 ページの置き場・`<script>` に埋める JSON・file 名の字は、/reflect と /milestone-map が `catchup_html` の私用の関数（`_script_json`・`_safe`）と置き場（`cache_root().parent`）を借りていたので、共用の `pagefile.py` に下ろした。VS Code で開く口も `vscode_view` を直に読む。これで `catchup_html` を読むのは /catchup だけになった。
+
+### /catchup の判定（`scripts/lib/catchup_judge.py`、649 行を 2 本に。2026-12-08、タスク 710a18）
+
+出来事を時刻の順に並べる所と、その並びと PR の状態から判定する所が 1 本に在った。
+
+- `catchup_events.py`: 出来事の並び（`collect_events`。発言・push・レビュー依頼・受け渡し）と私の最後の発言（`find_anchor`・`last_spoken`）、報告の行に使う整形の補助（`ts`・`hhmm`・`excerpt`・`name_of`・`thread_where`・`their_lines`）と出来事の種別（`SPOKEN`・`PUSH`・`EVENT`）。PR の状態は見ない。
+- `catchup_judge.py`: CI と承認とレビューの状態・誰のターンか・私への依頼・未解決のスレッド（`threads_awaiting` も、`unresolved_threads` を読むのでここに残した）。`catchup_events` を読む。
+
+呼び手（`catchup.py`・`catchup_since`・`catchup_threads`・`catchup_text`・`catchup_page`）と試験は、移した名前を `catchup_events` から読む（`catchup_judge` から再公開しない）。
 
 ### 外のコマンドの呼び口（2026-12-08、タスク 710a18 で `extcmd.py` に寄せた）
 

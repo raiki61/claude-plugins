@@ -65,7 +65,8 @@ from ghcli import gh  # noqa: E402 — gh を呼ぶ共通部。/whose-turn と�
 import catchup_html  # noqa: E402 — 報告を 1 枚の HTML に描く部品（--render と --setup）
 # 下の catchup_*.py は、この入口が読む /catchup だけの部品（lib/ にある。役目ごとに分けた。向きは attention/tach.toml）
 import catchup_fetch  # noqa: E402 — GitHub と git から読む口（GraphQL の取得・対象の決め方・gh と git の小さな呼び出し）
-import catchup_judge  # noqa: E402 — 出来事の並び・状態・誰のターンかの判定と、整形の補助
+import catchup_events  # noqa: E402 — 出来事の並び・私の最後の発言と、整形の補助
+import catchup_judge  # noqa: E402 — 状態・誰のターンか・私への依頼の判定
 import catchup_since  # noqa: E402 — 積まれている先・依頼先の候補・私の痕跡以降に変わった file
 import catchup_body  # noqa: E402 — 本文（入力データ）
 import catchup_map  # noqa: E402 — 変更の地図（入力データ）
@@ -361,8 +362,8 @@ def report_item(a, owner, name, num, local, focus, pre_lines, keep):
     if a.switch and not pre_lines:
         branch_lines, on_branch = (["ブランチ: this では切り替えない（今のブランチのまま）"], None) if local \
             else catchup_switch.switch_branch(owner, name, num, node)
-    ev, refs, unlinked = catchup_judge.collect_events(node, me, my_email)
-    anchor, anchor_kind = catchup_judge.find_anchor(ev, node, me)
+    ev, refs, unlinked = catchup_events.collect_events(node, me, my_email)
+    anchor, anchor_kind = catchup_events.find_anchor(ev, node, me)
     with_map, with_threads, with_ci = pick_tails(
         is_pr, focus, bool(catchup_judge.unresolved_threads(node, me)),
         bool(catchup_judge.check_state(node)[0]) if is_pr else False)

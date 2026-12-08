@@ -1092,8 +1092,8 @@ def pr_node(**over):
 
 class PageItemTest(unittest.TestCase):
     def build(self, node, with_threads=True, ci=None):
-        ev, refs, unlinked = cu.catchup_judge.collect_events(node, ME)
-        anchor, kind = cu.catchup_judge.find_anchor(ev, node, ME)
+        ev, refs, unlinked = cu.catchup_events.collect_events(node, ME)
+        anchor, kind = cu.catchup_events.find_anchor(ev, node, ME)
         return cu.catchup_page.page_item(node, "o", "r", ME, ev, refs, unlinked, anchor, kind, cu.collect_caps(node), full=False,
                             stacked=(), since=None, with_map=False, with_threads=with_threads, ci=ci,
                             read_lines=lambda p: [f"l{i}" for i in range(1, 30)], local_text="ブランチ: 移った")
@@ -1275,18 +1275,18 @@ class HandoverTest(unittest.TestCase):
     """自分に渡された件は、宛先の login と種類のキーで決める（表示の文字の末尾一致で決めない）"""
 
     def test_review_request_to_a_longer_login_is_not_mine(self):
-        ev = [event("alice", cu.catchup_judge.EVENT, key="review_request", to="jimbob")]
-        self.assertEqual(cu.catchup_judge.find_anchor(ev, {}, "bob"), (None, "created"))
+        ev = [event("alice", cu.catchup_events.EVENT, key="review_request", to="jimbob")]
+        self.assertEqual(cu.catchup_events.find_anchor(ev, {}, "bob"), (None, "created"))
         self.assertIsNone(cu.catchup_judge.find_ask(ev, {}, "bob", None, False))
 
     def test_review_request_to_me_is_a_handover(self):
-        ev = [event("alice", cu.catchup_judge.EVENT, key="review_request", to="bob")]
-        self.assertEqual(cu.catchup_judge.find_anchor(ev, {}, "bob")[1], "handover")
+        ev = [event("alice", cu.catchup_events.EVENT, key="review_request", to="bob")]
+        self.assertEqual(cu.catchup_events.find_anchor(ev, {}, "bob")[1], "handover")
         self.assertIsNotNone(cu.catchup_judge.find_ask(ev, {}, "bob", None, False))
 
     def test_mention_of_a_hyphenated_login_is_not_mine(self):
-        ev = [event("alice", cu.catchup_judge.SPOKEN, text="@bob-smith 見てください")]
-        self.assertEqual(cu.catchup_judge.find_anchor(ev, {}, "bob"), (None, "created"))
+        ev = [event("alice", cu.catchup_events.SPOKEN, text="@bob-smith 見てください")]
+        self.assertEqual(cu.catchup_events.find_anchor(ev, {}, "bob"), (None, "created"))
         self.assertIsNone(cu.catchup_judge.find_ask(ev, {}, "bob", None, False))
 
 

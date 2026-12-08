@@ -10,6 +10,7 @@ import changeframe
 import filelang
 import gitdiff
 import catchup_fetch
+import catchup_events
 import catchup_judge
 import catchup_since
 
@@ -157,7 +158,7 @@ def render_since_thread(th, node, lines, lo, hi, diff_since, full, frame=True):
     指摘。head に行がなく、どの関数かを決められない）。"""
     out = []
     w = out.append
-    when = f"私の発言（{catchup_judge.hhmm(th['mine_t'])}）"
+    when = f"私の発言（{catchup_events.hhmm(th['mine_t'])}）"
 
     def no(msg):
         return [f"  {when}{msg}"], False
@@ -231,10 +232,10 @@ def render_threads(node, me, read_lines, full=False, diff_since=None):
         w("  人が入っている未解決スレッドはない")
         return "\n".join(out)
     for i, th in enumerate(threads if full else threads[:THREAD_CAP], 1):
-        w(f"  === {i}/{len(threads)} {catchup_judge.thread_where(th)}  {thread_turn_label(th)} {filelang.lang_tag(th['path'])}")
+        w(f"  === {i}/{len(threads)} {catchup_events.thread_where(th)}  {thread_turn_label(th)} {filelang.lang_tag(th['path'])}")
         c = th["last"]
-        w(f"  {catchup_judge.name_of(c['author'])}（{catchup_judge.hhmm(catchup_judge.ts(c['createdAt']))}）:")
-        body = catchup_judge.their_lines(c["body"])
+        w(f"  {catchup_events.name_of(c['author'])}（{catchup_events.hhmm(catchup_events.ts(c['createdAt']))}）:")
+        body = catchup_events.their_lines(c["body"])
         out.extend("    " + ln for ln in body[:THREAD_BODY_CAP])
         if len(body) > THREAD_BODY_CAP:
             w(f"    （発言はあと {len(body) - THREAD_BODY_CAP} 行。gh api で見る）")

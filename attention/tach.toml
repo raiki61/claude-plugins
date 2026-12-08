@@ -160,12 +160,16 @@ path = "catchup_fetch"
 depends_on = ["catchup_html", "extcmd", "ghcli", "gitremote", "localgit", "pagefile", "people", "turn"]
 
 [[modules]]
+path = "catchup_events"
+depends_on = ["ghtext", "people"]
+
+[[modules]]
 path = "catchup_judge"
-depends_on = ["ghtext", "people", "stance", "turn"]
+depends_on = ["catchup_events", "ghtext", "people", "stance", "turn"]
 
 [[modules]]
 path = "catchup_since"
-depends_on = ["catchup_fetch", "catchup_judge", "localgit"]
+depends_on = ["catchup_events", "catchup_fetch", "catchup_judge", "localgit"]
 
 [[modules]]
 path = "catchup_body"
@@ -177,7 +181,7 @@ depends_on = ["catchup_fetch", "changeframe", "changemap", "filelang", "fileoutl
 
 [[modules]]
 path = "catchup_threads"
-depends_on = ["catchup_fetch", "catchup_judge", "catchup_since", "changeframe", "filelang", "gitdiff"]
+depends_on = ["catchup_events", "catchup_fetch", "catchup_judge", "catchup_since", "changeframe", "filelang", "gitdiff"]
 
 [[modules]]
 path = "catchup_switch"
@@ -189,11 +193,11 @@ depends_on = ["catchup_body", "catchup_map", "changeframe", "changemap", "filela
 
 [[modules]]
 path = "catchup_text"
-depends_on = ["catchup_body", "catchup_judge", "catchup_since", "catchup_threads", "people"]
+depends_on = ["catchup_body", "catchup_events", "catchup_judge", "catchup_since", "catchup_threads", "people"]
 
 [[modules]]
 path = "catchup_page"
-depends_on = ["catchup_body", "catchup_fetch", "catchup_html", "catchup_judge", "catchup_local", "catchup_map",
+depends_on = ["catchup_body", "catchup_events", "catchup_fetch", "catchup_html", "catchup_judge", "catchup_local", "catchup_map",
               "catchup_since", "catchup_text", "catchup_threads", "localgit", "pagefile", "people"]
 
 # /reflect の部品（入口の scripts/reflect.py から役目ごとに分けた。2026-12-08、タスク 710a18）。

@@ -9,6 +9,7 @@ import json
 
 import localgit
 import catchup_fetch
+import catchup_events
 import catchup_judge
 
 
@@ -49,7 +50,7 @@ def base_lines(node, me):
     total = assoc.get("totalCount") or len(fetched)
     for p in prs:
         out.append(f"  そのブランチの PR: #{p['number']} {p['state'].lower()}・{catchup_judge.approval(p.get('reviewDecision'))}"
-                   f"・作者 {catchup_judge.me_or(catchup_judge.name_of(p.get('author')), me)}")
+                   f"・作者 {catchup_judge.me_or(catchup_events.name_of(p.get('author')), me)}")
     see = f"gh pr list --head {base} --state all で見る"
     if not prs:
         out.append("  そのブランチの PR: ない" if not total else
@@ -64,7 +65,7 @@ def suggested_line(node):
     names = []
     for sg in node.get("suggestedReviewers") or []:
         why = SUGGESTED_WHY[(bool(sg.get("isCommenter")), bool(sg.get("isAuthor")))]
-        names.append(catchup_judge.name_of(sg.get("reviewer")) + (f"（{why}）" if why else ""))
+        names.append(catchup_events.name_of(sg.get("reviewer")) + (f"（{why}）" if why else ""))
     if not names:
         return "  依頼先の候補（GitHub の提案）: なし"
     return "  依頼先の候補（GitHub の提案。決めるのは私）: " + "、".join(names)
@@ -84,7 +85,7 @@ def since_base(anchor, node):
     commit の全部より前なら基準を置けない。"""
     if anchor.get("oid"):
         return anchor["oid"], False
-    before = [c for c in commit_window(node)[0] if catchup_judge.ts(c["committedDate"]) <= anchor["t"]]
+    before = [c for c in commit_window(node)[0] if catchup_events.ts(c["committedDate"]) <= anchor["t"]]
     if not before:
         return None
     return before[-1]["oid"], True

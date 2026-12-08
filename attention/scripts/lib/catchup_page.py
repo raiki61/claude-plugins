@@ -12,6 +12,7 @@ import people
 import catchup_html
 import pagefile
 import catchup_fetch
+import catchup_events
 import catchup_judge
 import catchup_since
 import catchup_body
@@ -35,9 +36,9 @@ def page_base(kind, page, repo, head):
 
 
 def page_event(e, me):
-    return {"when": catchup_judge.hhmm(e["t"]), "min": int(e["t"].timestamp() // 60), "who": catchup_judge.me_or(e["who"], me),
-            "kind": e["kind"], "cat": e["cat"], "sha": (e.get("oid") or "")[:7] if e["cat"] == catchup_judge.PUSH else "",
-            "text": catchup_judge.excerpt(e["text"], 160)}
+    return {"when": catchup_events.hhmm(e["t"]), "min": int(e["t"].timestamp() // 60), "who": catchup_judge.me_or(e["who"], me),
+            "kind": e["kind"], "cat": e["cat"], "sha": (e.get("oid") or "")[:7] if e["cat"] == catchup_events.PUSH else "",
+            "text": catchup_events.excerpt(e["text"], 160)}
 
 
 def page_turn(node, me, reasons):
@@ -99,9 +100,9 @@ def page_threads(node, me, url, by_path, read_lines, since_paths, full):
         mine = th.get("mine_last")
         out.append({
             "path": th["path"], "line": th["line"], "left": bool(th["left"]), "my_turn": th["my_turn"], "side_last": th["side_last"], "owes": th["owes"], "outdated": bool(th["outdated"]),
-            "who": catchup_judge.name_of(c["author"]), "when": catchup_judge.hhmm(catchup_judge.ts(c["createdAt"])),
-            "quote": "\n".join(catchup_judge.their_lines(c["body"])).strip(),
-            "mine": {"when": catchup_judge.hhmm(catchup_judge.ts(mine["createdAt"])), "quote": catchup_judge.excerpt(mine["body"], 300)} if mine else None,
+            "who": catchup_events.name_of(c["author"]), "when": catchup_events.hhmm(catchup_events.ts(c["createdAt"])),
+            "quote": "\n".join(catchup_events.their_lines(c["body"])).strip(),
+            "mine": {"when": catchup_events.hhmm(catchup_events.ts(mine["createdAt"])), "quote": catchup_events.excerpt(mine["body"], 300)} if mine else None,
             "href": c.get("url") or (f"{url}/files#{catchup_html.anchor(th['path'])}" if url else ""),
             "excerpt": ex, "changed": None if since_paths is None else th["path"] in since_paths})
     return out, max(0, len(threads) - len(out))
@@ -186,14 +187,14 @@ def page_item(node, owner, name, me, ev, refs, unlinked, anchor, anchor_kind, ca
     reasons, ask, _, _ = catchup_judge.turn_reasons(node, me, ev, red)
     head = {"kind": "pr" if is_pr else "issue", "ref": f"#{node['number']}", "title": node["title"], "url": node["url"],
             "state": node["state"].lower(), "draft": bool(node.get("isDraft")),
-            "author": catchup_judge.me_or(catchup_judge.name_of(node["author"]), me), "role": catchup_judge.role_of(node, me, ev),
+            "author": catchup_judge.me_or(catchup_events.name_of(node["author"]), me), "role": catchup_judge.role_of(node, me, ev),
             "turn": page_turn(node, me, reasons),
             "files": node.get("changedFiles"), "additions": node.get("additions"), "deletions": node.get("deletions"),
             "notes": []}
     if is_pr and catchup_fetch.head_oid(node):
         head["oid"] = catchup_fetch.head_oid(node)  # 差分の外のファイル（受け先の API の形など）を、描くときにこの版から読む
     page = page_base(head["kind"], f"{owner}-{name}/{node['number']}", f"{owner}/{name}", head)
-    anchor_t = anchor["t"] if anchor else catchup_judge.ts(node["createdAt"])
+    anchor_t = anchor["t"] if anchor else catchup_events.ts(node["createdAt"])
     page["anchor"] = anchor_kind
     page["anchor_label"] = {"mine": "前回から", "handover": "渡されてから"}.get(anchor_kind, "作られてから")
     if anchor:
@@ -203,7 +204,7 @@ def page_item(node, owner, name, me, ev, refs, unlinked, anchor, anchor_kind, ca
     linked = catchup_body.closing_issues(node)
     page["links"] = {"closes": [{"number": i["number"], "state": i["state"].lower(), "title": i["title"]} for i in linked],
                      "stacked": [{"number": s["number"], "title": s["title"]} for s in (stacked or ())[:catchup_since.STACKED_SHOWN]],
-                     "refs": [{"when": catchup_judge.hhmm(r["t"]), "text": r["text"]} for r in refs[-3:]]}
+                     "refs": [{"when": catchup_events.hhmm(r["t"]), "text": r["text"]} for r in refs[-3:]]}
     more_threads = 0
     if is_pr and with_map:
         page["views"], since_paths = pr_views(owner, name, node, since)
