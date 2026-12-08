@@ -4560,7 +4560,7 @@ expect_output 0 "TMP_CLEAN_OK" \
     "一時の場所の残り: ci-watch の場合を回し終えた TMPDIR に、試験が一時の場所を残さない" \
     "$PY_BIN" -c 'import os, sys; left = sorted(os.listdir(sys.argv[1])); print("TMP_CLEAN_OK" if not left else "残った: " + " ".join(left)); sys.exit(1 if left else 0)' "$LEAK_TMP_NATIVE"
 
-scope attention tests/my-turn
+scope attention tests/my-turn tests/my_turn
 # ---- attention/my-turn: 掘る段の下ごしらえ（my-turn-prep.py）とヘッドレスの起動（my-turn-headless.py） ----
 expect_output 0 "ENV_STOP_OK" \
     "my-turn-prep: 環境変数 CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL が在れば止まり、--headless なら止まらない" \
