@@ -67,14 +67,14 @@ WRITES = {
     # tools は機械窓口のツールを origin の既定のブランチの中身で走らせる一時の場所を作って消す
     "push": {"nodes/land.py"},
     # git: メインブランチが先に進んだ部署のブランチを、メインブランチに入れるコマンドがリベースして origin に出す
-    "rebase": {"nodes/land.py"},
-    "rebase_onto": {"nodes/land.py"},   # 束: 一時の場所へ部署のブランチを重ねる・受け取りで束の後の commit を写しの上へ移す
-    "detach": {"nodes/land.py"},   # 束: 重ねられなかった部署を外し、一時の場所を前の先頭へ戻す
-    "reset_to": {"nodes/land.py"},   # 束: 受け取りで部署のブランチを写しへ替える
-    "rebase_continue": {"nodes/land.py"},
-    "rebase_abort": {"nodes/land.py"},
-    "add_path": {"nodes/land.py"},
-    "push_rebased": {"nodes/land.py"},
+    "rebase": {"nodes/landrebase.py"},
+    "rebase_onto": {"nodes/landrebase.py"},   # 束: 一時の場所へ部署のブランチを重ねる・受け取りで束の後の commit を写しの上へ移す
+    "detach": {"nodes/landrebase.py"},   # 束: 重ねられなかった部署を外し、一時の場所を前の先頭へ戻す
+    "reset_to": {"nodes/landrebase.py"},   # 束: 受け取りで部署のブランチを写しへ替える
+    "rebase_continue": {"nodes/landrebase.py"},
+    "rebase_abort": {"nodes/landrebase.py"},
+    "add_path": {"nodes/landrebase.py"},
+    "push_rebased": {"nodes/landrebase.py"},
     "drop_remote": {"nodes/land.py"},
     "advance_branch": {"nodes/land.py"},
     "add_detached": {"nodes/land.py", "nodes/tools.py"},
@@ -135,8 +135,8 @@ def d2_no_sh(root):
 UPWARD = {"dispatch", "orders", "delivers", "compacts", "roster", "landing", "landgate", "landplace", "landbatch",
           "landafter", "landtidy", "calls", "move", "movelaunch", "movehold", "moverestart", "reorg", "retire", "starts", "installed",
           "queuerun", "convos", "queues", "endings", "says", "nudges", "catchups", "catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "shapes", "inits",
-          "cleans", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "askboss", "asknew", "askqueue", "queuecmds", "routing", "apicmds",
-          "roleshape", "roleseat", "roleopen"}
+          "cleans", "deliver_find", "deliver_close", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "askboss", "asknew", "askqueue", "queuecmds", "routing", "apicmds",
+          "roleshape", "roleseat", "roleopen", "treelines"}
 # D3 を破っていると分かっていて、まだ直していない読み（ノード, 読む物）。増やさない。直したら消す（消し忘れはチェックが誤りにする）
 # - refresh・tree・sync が読むのは、役の名前と並べ方（role）・起動方法のフィールド（start.parse）で、どれも流れではなく
 #   共有の読み取り。ノードの外の共有の置き場に出すまで外す（属性の名前は wakenames に出したので、wake の読みは無くなった）

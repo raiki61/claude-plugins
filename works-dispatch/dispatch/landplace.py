@@ -8,7 +8,7 @@ import types
 from ports import chat, term
 import gitx
 import deliver_target
-from nodes import land, role, tree
+from nodes import landcheck, landrebase, role, tree
 
 
 def tell(name, text, config_path, ports, cwd):
@@ -52,16 +52,16 @@ def find(found, name, attrs_of):
 
 
 def rebase_here(ports, place, path, branch, base, main, rules, config_path=None):
-    """メインブランチが先に進んだ部署のブランチを、部署の場所で git のリベース（land.auto_rebase）でメインブランチの上に載せ、origin の部署のブランチにも出す。
+    """メインブランチが先に進んだ部署のブランチを、部署の場所で git のリベース（landrebase.auto_rebase）でメインブランチの上に載せ、origin の部署のブランチにも出す。
     リベースした頭の commit を返す。git が機械で解けないぶつかりが残れば、リベースをやめて元のブランチに戻し、部署の会話にリベースを
     頼んで（ログの知らせ。ask）None（今までどおり）。部署の会話の手直しは、git の解けないぶつかりだけに要る（持ち主 2026-10-17「gitとかの機能で
     マージをできるだけ」）。"""
     if not ports.is_clean(path):
         # ゲートを待つ間に部署の会話が書いた（窓口から打った --land）。書きかけをリベースに巻き込まない
-        print(ask(ports, place, land.rebase_text(branch, main), config_path))
+        print(ask(ports, place, landrebase.rebase_text(branch, main), config_path))
         return None
     try:
-        new, left = land.auto_rebase(path, branch, base, ports.git)
+        new, left = landrebase.auto_rebase(path, branch, base, ports.git)
     except gitx.GitError as e:
         new, left = None, [f"（{e}）"]
     if new:
@@ -69,7 +69,7 @@ def rebase_here(ports, place, path, branch, base, main, rules, config_path=None)
               + (f"。注記: {'・'.join(left)}" if left else f"。origin の {branch} にも出した"))
         return new
     print(f"メインブランチ {main} が先に進んでいて、git でリベースするとぶつかりが残った（{'・'.join(left)}）。リベースは元に戻した")
-    print(ask(ports, place, land.rebase_text(branch, main) + f" ぶつかるファイル: {'・'.join(left)}", config_path))
+    print(ask(ports, place, landrebase.rebase_text(branch, main) + f" ぶつかるファイル: {'・'.join(left)}", config_path))
     return None
 
 
@@ -84,7 +84,7 @@ def overwrite_gate(ports, place, attrs, branch, main_sha, head, keep_removal, dr
               "（前の版で立てた部署。この --land の後から記録する）")
         return None
     try:
-        hits = land.taken(place["path"], since, main_sha, head, ports.git)
+        hits = landcheck.taken(place["path"], since, main_sha, head, ports.git)
     except gitx.GitError as e:
         print(f"注記: 書き換えの取り合いのゲートを見られなかった（{e}）")
         return None
@@ -94,7 +94,7 @@ def overwrite_gate(ports, place, attrs, branch, main_sha, head, keep_removal, dr
     if keep_removal:
         print(f"書き換えの取り合いのゲート: このブランチはほかの部署が入れた {len(hits)} 行を消すが、--keep-removal で通す")
         return None
-    text = land.taken_text(branch, since, hits)
+    text = landcheck.taken_text(branch, since, hits)
     if dry_run:
         return f"止まる見立て: {text}"
     return ask(ports, place, text, config_path)
@@ -106,15 +106,15 @@ def notices(g, source, info, attrs, rules, base, head):
     その受け持ちに --ask で頼むかを促すため。どちらも、受け持ちの外を一続きに直す正しい場合が有るので止めない。"""
     try:
         changed = g.forked_paths(source, base, head)
-        hits = [h for h in (land.loosened(p, g.file_at(source, base, p), g.file_at(source, head, p))
+        hits = [h for h in (landcheck.loosened(p, g.file_at(source, base, p), g.file_at(source, head, p))
                             for p in rules["baselines"] if p in changed) if h]
     except gitx.GitError as e:
         print(f"注記: 変えたファイルを読めないので、基準の書き換えと受け持ちの外の照合をしなかった（{e}）")
         return
     if hits:
-        print(land.loosened_text(hits))
+        print(landcheck.loosened_text(hits))
     skills = (info or {}).get("skills") or []
     duty = role.duty_of(skills, attrs.get("name"))
-    groups = land.outside(skills, duty, [p for p in changed if p not in rules["baselines"]])
+    groups = landcheck.outside(skills, duty, [p for p in changed if p not in rules["baselines"]])
     if groups:
-        print(land.outside_text(duty["name"], groups))
+        print(landcheck.outside_text(duty["name"], groups))

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """入口の --land（部署の成果をメインブランチに入れる）の流れ。dispatch.py の一部で、同じ入口の層に置く（ほかの部署と同時に dispatch.py を
-触るぶつかりを減らすため、別のファイルにした）。ノード（nodes/land.py・nodes/clean.py）を並べる順だけを持つ。
+触るぶつかりを減らすため、別のファイルにした）。ノード（nodes/land.py・nodes/landrebase.py・nodes/landcheck.py・nodes/clean.py）を並べる順だけを持つ。
 
 順（会社の形の設計 8 章。決まりのフィールドは nodes/land.py の read_rules）:
 1. 部署を名前（属性 company.name。無ければ前の名前 company.former-names）かブランチの名前で探し、会社の形の [land] を、部署の役で読む。取り込み方が none なら何もしない。
 2. pr: 部署のブランチを origin に出し、メインブランチへの PR を出して止める。
 3. ff-after-ci: メインブランチを取り直す。もう入っていれば片付けへ。メインブランチが部署のブランチの祖先でなければ、部署の場所で git でリベースする
-   （nodes/land.py の auto_rebase）。機械で解けないぶつかりが残れば、元に戻して部署にリベースを頼んで止める。
+   （nodes/landrebase.py の auto_rebase）。機械で解けないぶつかりが残れば、元に戻して部署にリベースを頼んで止める。
 4. ゲート: CI のブランチの形なら、そのブランチの頭を GitHub Actions の設定が書いていることを確かめ、そのブランチへ部署のブランチの先頭を push して run を待つ。check なら、手元の検証のコマンドを部署の場所で回す。
    版の番号は上げない（プラグインの版は commit の SHA に任せる。claude-plugins の docs/adr/0078-plugin-version-is-commit-sha.md）。
 5. 赤なら、部署に失敗の要点を頼む。緑ならメインブランチを取り直し、まだ祖先ならメインブランチを fast-forward して push する（ゲートのブランチは消す）。
@@ -37,7 +37,7 @@ import config
 import ghx
 import gitx
 import roleload
-from nodes import batch, land, landqueue, provision, role, tree
+from nodes import batch, land, landcheck, landqueue, landrebase, provision, role, tree
 import landafter
 import landbatch
 import landgate
@@ -212,7 +212,7 @@ def _land_head(run, head, base):
         return 1
     print(f"ゲート（{label}）: {'緑' if verdict['result'] == 'green' else '赤'}")
     if verdict["result"] == "red":
-        print(landplace.ask(run.ports, place, land.red_text(branch, label, points), run.config_path))
+        print(landplace.ask(run.ports, place, landcheck.red_text(branch, label, points), run.config_path))
         return 1
     code = _publish(run, head)
     return landafter.finish(run, head, ref) if code is None else code
@@ -286,7 +286,7 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
     if not (known and g.is_ancestor(source, base, head)):
         print(f"見立て: メインブランチが部署のブランチの祖先でないので、本当に打てば部署の場所で git でリベースしてからゲートに出す（空打ちでは"
               f"リベースしないので、ここで止まる）。機械で解けないぶつかりが残れば、部署に頼む文:\n"
-              f"{land.rebase_text(branch, main)}")
+              f"{landrebase.rebase_text(branch, main)}")
         return 1
     stop = landplace.overwrite_gate(ports, place, attrs or {}, branch, base, head, keep_removal, dry_run=True)
     if stop is not None:

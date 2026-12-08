@@ -18,11 +18,13 @@ from .test_provision import git, make_world
 import dispatch
 import roleload
 import shapes
+import cleankeep
 import cleans
 import gitx
 import herdr as real_herdr
 import orders
 import shape_hook
+import treelines
 import wakenames
 from nodes import clean, land, provision, role, sync, tree
 from . import rmtree, scratch, write
@@ -82,7 +84,7 @@ class OpenAsks(unittest.TestCase):
         self.assertEqual(first["asks"], [])
         (got,) = second["asks"]
         self.assertEqual((got["id"], got["from"], got["to"], got["state"]), ("a1", "段取り", "調べ", "渡った"))
-        line = "\n".join(tree.lines([{"name": "co", "root": "/co", "info_source": None, "description": None, "skills": [],
+        line = "\n".join(treelines.lines([{"name": "co", "root": "/co", "info_source": None, "description": None, "skills": [],
                                        "problems": [], "departments": [], "asks": second["asks"]}]))
         self.assertIn("動いているタスク（ログでまだ閉じていない物。1 件）:", line)
         self.assertIn("    a1  ", line)
@@ -481,7 +483,7 @@ class Build(unittest.TestCase):
 
     def test_lines_show_the_tree(self):
         sessions = {"p2": [{"id": "a1", "sessionId": "s-a", "cwd": "/wt/r/a", "kind": "background", "state": "working"}]}
-        text = "\n".join(tree.lines(self.build((), sessions)))
+        text = "\n".join(treelines.lines(self.build((), sessions)))
         self.assertIn("r  /s/r  （会社の情報なし）", text)
         self.assertIn("  本社 main  会話なし", text)
         self.assertIn("  ├ dept/a  作業中  会話 調べ  役 調べ役（always · carry）  アカウント p2  依頼元 窓口  窓 なし", text)
@@ -505,19 +507,19 @@ class Build(unittest.TestCase):
                           None, None])
         self.assertEqual(company["desk"], {"name": "段取り", "role": "段取り", "ask": "--ask c/段取り", "model": None, "effort": None})
         company.update({"root": "/s/c", "info_source": "origin", "description": None, "problems": []})
-        text = "\n".join(tree.lines([company | {"departments": []}]))
+        text = "\n".join(treelines.lines([company | {"departments": []}]))
         self.assertIn("  受ける仕事: 調べ → 担当  always  宛て方 --ask c/調べ", text)
         per_ask = company | {"departments": [], "skills": [{"name": "見渡し", "description": None, "role": "担当", "lifetime": "per-ask",
                                                             "rent_or_buy": False, "ask": "--ask c/見渡し"}]}
-        self.assertIn("  受ける仕事: 見渡し → 担当  per-ask  rent-or-buy off  宛て方 --ask c/見渡し", "\n".join(tree.lines([per_ask])))
+        self.assertIn("  受ける仕事: 見渡し → 担当  per-ask  rent-or-buy off  宛て方 --ask c/見渡し", "\n".join(treelines.lines([per_ask])))
         self.assertIn("  窓口: 段取り（受ける仕事に当たらない件・部署をまたぐ件）  model 既定  effort 既定  宛て方 --ask c/段取り", text)
         # ほかの会社が兼ねる窓口（会社の形の desk）は、その会社の形を読まないので model・effort を出さない
         other = company | {"departments": [], "desk": None, "desk_of": "n/段取り"}
         tree.contacts(other, shape)
-        self.assertIn("  窓口: n/段取り（受ける仕事に当たらない件・部署をまたぐ件）  宛て方 --ask n/段取り", "\n".join(tree.lines([other])))
+        self.assertIn("  窓口: n/段取り（受ける仕事に当たらない件・部署をまたぐ件）  宛て方 --ask n/段取り", "\n".join(treelines.lines([other])))
         # 本社を名付けていなければ、名付けていないと出す
         unnamed = company | {"departments": [], "desk": None}
-        self.assertIn("  窓口: 名付けていない", "\n".join(tree.lines([unnamed])))
+        self.assertIn("  窓口: 名付けていない", "\n".join(treelines.lines([unnamed])))
 
     def test_skill_rows_show_the_account_named_by_the_duty_or_its_role(self):
         problems = []
@@ -528,7 +530,7 @@ class Build(unittest.TestCase):
         shape = roleload.load("t", '[[roles]]\nname = "写しの後始末"\naccount = "cheapest"\n[[roles]]\nname = "担当"\n')
         company = tree.contacts({"name": "c", "root": "/s/c", "info_source": "origin", "description": None, "problems": [],
                                  "skills": skills, "departments": []}, shape)
-        text = "\n".join(tree.lines([company]))
+        text = "\n".join(treelines.lines([company]))
         self.assertIn("受ける仕事: 写し → 写しの後始末  先に使うアカウント cheapest", text)
         self.assertIn("受ける仕事: 割り振り → 担当  先に使うアカウント p2", text)
         self.assertNotIn("直し → 担当  先に使う", text)
@@ -549,7 +551,7 @@ class Build(unittest.TestCase):
         company = {"name": "c", "root": "/s/c", "info_source": "origin", "description": None, "problems": [], "skills": [],
                    "departments": [], "desk": got}
         self.assertIn("  窓口: 段取り（受ける仕事に当たらない件・部署をまたぐ件）  model 既定  effort high  宛て方 --ask c/段取り",
-                      "\n".join(tree.lines([company])))
+                      "\n".join(treelines.lines([company])))
 
     def test_roots_come_from_herdr_then_from_conversations(self):
         common = {"/notes": "/notes", "/wt/n/x": "/notes", "/r2/sub": "/r2"}
@@ -1018,7 +1020,7 @@ class Departments(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn(f"graphloops の盤面を {dest} に写した", out)
         self.assertEqual((dest / "review-loop" / "20261019-000000" / "state.json").read_text(encoding="utf-8"), "{}\n")
-        self.assertEqual(int((dest.parent / clean.ARCHIVED).read_text(encoding="utf-8")), clean.archived_size(str(dest.parent.parent)))
+        self.assertEqual(int((dest.parent / cleankeep.ARCHIVED).read_text(encoding="utf-8")), cleankeep.archived_size(str(dest.parent.parent)))
         self.assertEqual(len(self.removed), 1)
 
     def test_boards_copied_over_a_hand_copy_stay_out_of_the_pruning(self):
@@ -1027,16 +1029,16 @@ class Departments(unittest.TestCase):
         (here / "graphloops" / "new").mkdir(parents=True)
         hand = pathlib.Path(self.g.common_dir(self.src), "graphloops", "boards-archive", here.name)
         (hand / "graphloops" / "old").mkdir(parents=True)
-        self.assertEqual(clean.keep_boards(self.place, self.g), str(hand / "graphloops"))
+        self.assertEqual(cleankeep.keep_boards(self.place, self.g), str(hand / "graphloops"))
         self.assertTrue((hand / "graphloops" / "old").exists() and (hand / "graphloops" / "new").exists())
-        self.assertFalse((hand / clean.ARCHIVED).exists())
-        self.assertEqual(clean.archived_entries(str(hand.parent)), [])
+        self.assertFalse((hand / cleankeep.ARCHIVED).exists())
+        self.assertEqual(cleankeep.archived_entries(str(hand.parent)), [])
 
     def test_place_is_kept_when_the_boards_cannot_be_copied(self):
         (pathlib.Path(self.g.git_dir(self.place)) / "graphloops").mkdir()
-        real = clean._copy_over
-        clean._copy_over = lambda src, dest, skip=None: (_ for _ in ()).throw(OSError("disk full"))
-        self.addCleanup(setattr, clean, "_copy_over", real)
+        real = cleankeep.copy_over
+        cleankeep.copy_over = lambda src, dest, skip=None: (_ for _ in ()).throw(OSError("disk full"))
+        self.addCleanup(setattr, cleankeep, "copy_over", real)
         rc, out = self.clean("--apply")
         self.assertEqual(rc, 1, out)
         self.assertIn("graphloops の盤面を写せないので消さない（disk full）", out)
@@ -1050,25 +1052,25 @@ class Departments(unittest.TestCase):
         obj = tmp / "repo" / "objects" / "ab"
         obj.write_text("blob\n", encoding="utf-8")
         obj.chmod(0o444)
-        n, dest = clean.keep_tmp(str(tmp), self.src, "ro", self.g)
+        n, dest = cleankeep.keep_tmp(str(tmp), self.src, "ro", self.g)
         obj.chmod(0o644)
         obj.write_text("blob2\n", encoding="utf-8")
         obj.chmod(0o444)
-        clean.keep_tmp(str(tmp), self.src, "ro", self.g)
+        cleankeep.keep_tmp(str(tmp), self.src, "ro", self.g)
         self.assertEqual(pathlib.Path(dest, "repo", "objects", "ab").read_text(encoding="utf-8"), "blob2\n")
         obj.chmod(0o644)
         shutil.rmtree(tmp / "repo")
         (tmp / "repo").write_text("now a file\n", encoding="utf-8")
-        clean.keep_tmp(str(tmp), self.src, "ro", self.g)
+        cleankeep.keep_tmp(str(tmp), self.src, "ro", self.g)
         self.assertEqual(pathlib.Path(dest, "repo").read_text(encoding="utf-8"), "now a file\n")
         # 逆の向き: 写し先に読み取り専用で写ったファイルが、写し元でフォルダに替わった
         (tmp / "repo").chmod(0o444)
-        clean.keep_tmp(str(tmp), self.src, "ro", self.g)
+        cleankeep.keep_tmp(str(tmp), self.src, "ro", self.g)
         (tmp / "repo").chmod(0o644)
         (tmp / "repo").unlink()
         (tmp / "repo").mkdir()
         (tmp / "repo" / "in").write_text("in\n", encoding="utf-8")
-        clean.keep_tmp(str(tmp), self.src, "ro", self.g)
+        cleankeep.keep_tmp(str(tmp), self.src, "ro", self.g)
         self.assertEqual(pathlib.Path(dest, "repo", "in").read_text(encoding="utf-8"), "in\n")
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "名前付きパイプ（mkfifo）は Windows に無い（Windows でも起きる部分は上の試験で見る）")
@@ -1082,9 +1084,9 @@ class Departments(unittest.TestCase):
         obj.chmod(0o444)
         (tmp / "link").symlink_to("repo")
         os.mkfifo(tmp / "pipe")
-        clean.keep_tmp(str(tmp), self.src, "half", self.g)
+        cleankeep.keep_tmp(str(tmp), self.src, "half", self.g)
         (tmp / "new").write_text("later\n", encoding="utf-8")
-        n, dest = clean.keep_tmp(str(tmp), self.src, "half", self.g)
+        n, dest = cleankeep.keep_tmp(str(tmp), self.src, "half", self.g)
         self.assertEqual(n, 4)
         self.assertEqual(pathlib.Path(dest, "repo", "objects", "ab").read_text(encoding="utf-8"), "blob\n")
         self.assertEqual(os.readlink(os.path.join(dest, "link")), "repo")
@@ -1096,7 +1098,7 @@ class Departments(unittest.TestCase):
         (tmp / "link" / "in").write_text("in\n", encoding="utf-8")
         shutil.rmtree(tmp / "repo")
         (tmp / "repo").write_text("now a file\n", encoding="utf-8")
-        clean.keep_tmp(str(tmp), self.src, "half", self.g)
+        cleankeep.keep_tmp(str(tmp), self.src, "half", self.g)
         self.assertFalse(os.path.islink(os.path.join(dest, "link")))
         self.assertEqual(pathlib.Path(dest, "link", "in").read_text(encoding="utf-8"), "in\n")
         self.assertEqual(pathlib.Path(dest, "repo").read_text(encoding="utf-8"), "now a file\n")
@@ -1110,7 +1112,7 @@ class Departments(unittest.TestCase):
         (tmp / "locked").chmod(0o300)
         self.addCleanup((tmp / "locked").chmod, 0o700)
         with self.assertRaises(OSError):
-            clean.keep_tmp(str(tmp), self.src, "locked", self.g)
+            cleankeep.keep_tmp(str(tmp), self.src, "locked", self.g)
 
     def test_retire_keeps_everything_when_job_tmp_cannot_be_copied(self):
         tmp = pathlib.Path(scratch())

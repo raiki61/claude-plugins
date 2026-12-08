@@ -31,7 +31,7 @@ import nudges
 import says
 import endings
 import convos
-import delivers
+import deliver_find
 import rentfx
 import role_hook
 import roleshape
@@ -45,6 +45,7 @@ import wake_window
 import wake_knot
 import wake_spawn
 import unstick
+import treelines
 import windows
 from ports import chat, chat_proc, chat_talk
 import rolelaunch
@@ -64,10 +65,10 @@ def write_line(log, record):
 
 
 def dept_line(head_office=False, name="調べ", branch="b", state="done", **extra):
-    """--tree の部署の 1 行（tree.lines）。警告の句は人が読むだけなので、試験は差し込む値（名前・/q・コマンドの旗）と、ほかの形との違いで見る。"""
+    """--tree の部署の 1 行（treelines.lines）。警告の句は人が読むだけなので、試験は差し込む値（名前・/q・コマンドの旗）と、ほかの形との違いで見る。"""
     d = {"head_office": head_office, "state": state, "sessions": 1, "name": name, "role": None, "account": None, "boss": None,
          "panes": [], "branch": branch, **extra}
-    return "\n".join(tree.lines([{"name": "co", "root": "/co", "info_source": None, "description": None, "skills": [],
+    return "\n".join(treelines.lines([{"name": "co", "root": "/co", "info_source": None, "description": None, "skills": [],
                                    "problems": [], "departments": [d]}]))
 
 
@@ -355,7 +356,7 @@ class Watch(unittest.TestCase):
         self.assertIsNone(unstick.vacant_desk({**office, "talk_gone": False}, "w1:p1"))
         self.assertIsNone(unstick.vacant_desk({**office, "head_office": False}, "w1:p1"))
         self.assertIsNone(unstick.vacant_desk({**office, "panes": [{"pane_id": "w1:p1", "agent_session": "s1"}]}, "w1:p1"))
-        line = "\n".join(tree.lines([{"name": "co", "root": "/co", "info_source": None, "description": None, "skills": [],
+        line = "\n".join(treelines.lines([{"name": "co", "root": "/co", "info_source": None, "description": None, "skills": [],
                                        "problems": [], "departments": [
                                            {"head_office": True, "state": "idle", "sessions": 1, "name": "窓口", "role": None,
                                             "account": None, "boss": None, "panes": [], "branch": "main", "queue": 1,
@@ -4288,14 +4289,14 @@ class WakeFlow(unittest.TestCase):
                  "from": {"name": "fc", "session": "s-fc", "account": "p1", "place": "/x/other"}},
                 {"kind": "ask", "id": "c1", "cause": "a0", "file": "/y/.git/company/inbox/c1-ask.md", "from": {"name": "調べもの"}}]
         for key in ("a0", "c1"):
-            got = delivers.caused_ask(rows, key)
+            got = deliver_find.caused_ask(rows, key)
             self.assertEqual((got["id"], got["boss"]["name"], got["boss"]["session"], got["boss"]["inbox"]), ("a0", "fc", "s-fc", theirs))
-        self.assertIsNone(delivers.caused_ask(rows, "nope"))
+        self.assertIsNone(deliver_find.caused_ask(rows, "nope"))
         # 子が回した孫の行（cause が子）と、--take で回し直した子の行（cause が回し直した部署のタスク）が後に在っても、子の最初の行で引く
         later = rows + [{"kind": "ask", "id": "g1", "cause": "c1", "cause_boss": {"name": "調べもの"}},
                         {"kind": "ask", "id": "c1", "cause": "b9", "cause_boss": {"name": "ほか"}}]
-        self.assertEqual(delivers.caused_ask(later, "c1")["id"], "a0")
-        self.assertIsNone(delivers.caused_ask(rows[1:], "c1"))   # 元のタスクの行が読めなければ引けない
+        self.assertEqual(deliver_find.caused_ask(later, "c1")["id"], "a0")
+        self.assertIsNone(deliver_find.caused_ask(rows[1:], "c1"))   # 元のタスクの行が読めなければ引けない
 
     def test_a_machine_role_cannot_be_asked(self):
         self.shape('[[roles]]\nname = "配布"\nmachine = true\n')

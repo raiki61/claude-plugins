@@ -153,6 +153,15 @@ depends_on = ["filex"]
 path = "nodes.land"
 depends_on = ["known_keys"]
 
+# land から分けた 2 本のノード（長さの目安。タスク a1e13d）。ノードどうしは読まない
+[[modules]]
+path = "nodes.landrebase"
+depends_on = []
+
+[[modules]]
+path = "nodes.landcheck"
+depends_on = []
+
 [[modules]]
 path = "nodes.landqueue"
 depends_on = ["filex"]
@@ -170,6 +179,11 @@ depends_on = ["gitx"]
 path = "nodes.handover"
 depends_on = ["gitx"]
 
+# nodes/clean.py から分けた共有の部品（場所や部署を消す前に残す写しと、その片付け。ノードも流れも読まない）
+[[modules]]
+path = "cleankeep"
+depends_on = ["filex", "gitx"]
+
 [[modules]]
 path = "ports"
 depends_on = ["claudex", "claudex_proc", "claudex_talk", "claudex_trust", "herdr"]
@@ -181,7 +195,7 @@ depends_on = ["known_keys", "ports", "vendor.claude_auth", "vendor.multi_account
 
 [[modules]]
 path = "nodes.clean"
-depends_on = ["filex", "gitx", "ports"]
+depends_on = ["cleankeep", "filex", "gitx", "ports"]
 
 # nodes/deliver.py から分けた共有の部品（宛先の決め方・頭書きの読みと書き方の文・頭書きの無い古い物の読み。ノードも流れも読まない）
 [[modules]]
@@ -276,7 +290,7 @@ depends_on = ["claudex", "claudex_proc", "herdr", "windows"]
 
 [[modules]]
 path = "health"
-depends_on = ["filex", "nodes.clean", "nodes.start", "ports", "wakenames", "wakequeue"]
+depends_on = ["cleankeep", "filex", "nodes.start", "ports", "wakenames", "wakequeue"]
 
 [[modules]]
 path = "limits_store"
@@ -316,7 +330,7 @@ depends_on = ["nodes.role"]
 
 [[modules]]
 path = "nodes.tree"
-depends_on = ["filex", "gitx", "known_keys", "nodes.role", "nodes.start", "ports", "rolelaunch", "roleload"]
+depends_on = ["filex", "gitx", "known_keys", "nodes.role", "nodes.start", "rolelaunch", "roleload"]
 
 [[modules]]
 path = "rentfx"
@@ -347,6 +361,11 @@ depends_on = ["config", "filex", "gitx", "nodes.batch", "nodes.land", "nodes.lan
 [[modules]]
 path = "refresh_hook"
 depends_on = ["gitx", "nodes.provision", "nodes.refresh", "placeattrs", "ports", "windows"]
+
+# nodes/tree.py から分けた、--tree の人の読む形（タスク a1e13d）。nodes.tree の STATES を読むので、ノードの上に置く
+[[modules]]
+path = "treelines"
+depends_on = ["nodes.role", "nodes.tree", "ports", "rolelaunch"]
 
 [[modules]]
 path = "roster"
@@ -446,7 +465,7 @@ depends_on = ["boardview", "gitx", "nodes.deliver", "taskcore", "todo"]
 
 [[modules]]
 path = "role_hook"
-depends_on = ["config", "gitx", "health", "nodes.clean", "nodes.deliver", "nodes.role", "nodes.tree", "ports", "roleopen", "roleseat",
+depends_on = ["cleankeep", "config", "gitx", "health", "nodes.deliver", "nodes.role", "nodes.tree", "ports", "roleopen", "roleseat",
     "roleshape"]
 
 # 段 8
@@ -463,7 +482,7 @@ depends_on = ["config", "gitx", "nodes.deliver", "nodes.tree", "nodes.wake", "pl
 [[modules]]
 path = "wake_handoff"
 depends_on = ["config", "filex", "gitx", "limits", "nodes.accounts", "nodes.batch", "nodes.deliver", "nodes.land", "nodes.landqueue",
-    "nodes.provision", "nodes.role", "nodes.tree", "ports", "rolelaunch", "roleshape", "taskclaim", "wakenames", "wakequeue", "wakestate"]
+    "nodes.landrebase", "nodes.provision", "nodes.role", "nodes.tree", "ports", "rolelaunch", "roleshape", "taskclaim", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "convos"
@@ -478,7 +497,7 @@ depends_on = ["config", "convos", "endings", "ghx", "gitx", "nodes.deliver", "no
 
 [[modules]]
 path = "unstick"
-depends_on = ["convos", "nodes.deliver", "nodes.launch", "nodes.tree", "nodes.wake", "ports", "wakemark", "wakenames", "wakequeue", "wakestate"]
+depends_on = ["convos", "nodes.deliver", "nodes.launch", "nodes.wake", "ports", "treelines", "wakemark", "wakenames", "wakequeue", "wakestate"]
 
 # orders から分けた、依頼元と親のタスクを決める部品（askboss）・新しい部署を立てる段（asknew）・順番待ちに積む段（askqueue）。orders が読む
 # （タスク a1e13d）
@@ -496,7 +515,7 @@ depends_on = ["convos", "nodes.deliver", "nodes.role", "nodes.wake", "queues", "
 
 [[modules]]
 path = "landgate"
-depends_on = ["gitx", "nodes.deliver", "nodes.land"]
+depends_on = ["gitx", "nodes.deliver", "nodes.land", "nodes.landcheck"]
 
 [[modules]]
 path = "landtidy"
@@ -583,12 +602,21 @@ depends_on = ["gitx", "nodes.deliver", "nodes.provision", "ports", "wake_compact
 # 部署に頼む tell が says を関数の中で読む）→ landbatch（段 13）→ landing（段 14）。
 [[modules]]
 path = "landplace"
-depends_on = ["deliver_target", "gitx", "nodes.land", "nodes.role", "nodes.tree", "ports", "says"]
+depends_on = ["deliver_target", "gitx", "nodes.landcheck", "nodes.landrebase", "nodes.role", "nodes.tree", "ports", "says"]
 
 [[modules]]
 path = "starts"
 depends_on = ["deliver_target", "filex", "gitx", "nodes.deliver", "nodes.role", "nodes.start", "nodes.tree", "orders", "ports", "reminds",
     "roleload", "roster"]
+
+# delivers から分けた 2 本（長さの目安。タスク a1e13d）。delivers が読むので 1 段下に置いた
+[[modules]]
+path = "deliver_find"
+depends_on = ["askboss", "gitx", "nodes.deliver", "taskcore", "todo"]
+
+[[modules]]
+path = "deliver_close"
+depends_on = ["config", "deliver_front", "endings", "gitx", "landafter", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree"]
 
 # 段 13
 [[modules]]
@@ -598,31 +626,31 @@ depends_on = ["deliver_target", "gitx", "movehold", "movelaunch", "moverestart",
 
 [[modules]]
 path = "calls"
-depends_on = ["askboss", "config", "deliver_legacy", "deliver_target", "filex", "gitx", "health", "nodes.clean", "nodes.deliver",
+depends_on = ["askboss", "cleankeep", "config", "deliver_legacy", "deliver_target", "filex", "gitx", "health", "nodes.deliver",
     "nodes.land", "nodes.role", "nodes.tools", "nodes.tree", "nodes.wake", "orders", "ports", "rolelaunch", "roleload", "roster", "starts",
     "wakequeue", "wakestate"]
 
 [[modules]]
 path = "cleans"
-depends_on = ["config", "endings", "ghx", "gitx", "landtidy", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.tools", "ports",
+depends_on = ["cleankeep", "config", "endings", "ghx", "gitx", "landtidy", "nodes.clean", "nodes.deliver", "nodes.provision", "nodes.tools", "ports",
     "retire", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "delivers"
-depends_on = ["askboss", "config", "convos", "deliver_front", "deliver_target", "endings", "gitx", "installed", "landafter",
-    "nodes.deliver", "nodes.handover", "nodes.land", "nodes.provision", "nodes.tools", "nodes.tree", "nodes.wake", "orders", "ports",
-    "roster", "says", "taskcore", "todo", "wakemark", "wakenames"]
+depends_on = ["askboss", "config", "convos", "deliver_close", "deliver_find", "deliver_front", "deliver_target", "endings", "gitx",
+    "installed", "nodes.deliver", "nodes.handover", "nodes.tools", "nodes.wake", "orders", "ports", "roster", "says", "todo", "wakemark",
+    "wakenames"]
 
 [[modules]]
 path = "landbatch"
-depends_on = ["ghx", "gitx", "landafter", "landgate", "landplace", "landtidy", "nodes.batch", "nodes.land", "nodes.landqueue",
-    "nodes.provision"]
+depends_on = ["ghx", "gitx", "landafter", "landgate", "landplace", "landtidy", "nodes.batch", "nodes.land", "nodes.landcheck",
+    "nodes.landqueue", "nodes.landrebase", "nodes.provision"]
 
 # 段 14
 [[modules]]
 path = "landing"
 depends_on = ["config", "ghx", "gitx", "landafter", "landbatch", "landgate", "landplace", "landtidy", "nodes.batch", "nodes.land",
-    "nodes.landqueue", "nodes.provision", "nodes.role", "nodes.tree", "ports", "roleload"]
+    "nodes.landcheck", "nodes.landqueue", "nodes.landrebase", "nodes.provision", "nodes.role", "nodes.tree", "ports", "roleload"]
 
 [[modules]]
 path = "deptstart"
@@ -637,7 +665,7 @@ depends_on = ["config", "delivers", "filex", "gitx", "nodes.deliver", "nodes.han
 [[modules]]
 path = "shapes"
 depends_on = ["calls", "config", "convos", "gitx", "jsonio", "limits", "nodes.accounts", "nodes.provision", "nodes.role",
-    "nodes.sync", "nodes.tools", "nodes.tree", "ports", "rentx", "roleload", "roster", "tierx", "wiring"]
+    "nodes.sync", "nodes.tools", "nodes.tree", "ports", "rentx", "roleload", "roster", "tierx", "treelines", "wiring"]
 
 # 段 15
 [[modules]]

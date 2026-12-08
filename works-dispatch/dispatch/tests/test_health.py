@@ -1,4 +1,4 @@
-"""壊れても誰にも知らせが来ない所を、--tree と --todo の注記にする所（health.py）と、その元の片付け（clean.prune_kept）・
+"""壊れても誰にも知らせが来ない所を、--tree と --todo の注記にする所（health.py）と、その元の片付け（cleankeep.prune_kept）・
 版に依らない入口（limits_entry.py）・待ち受けの印の処理の番号の使い回し（wakemark.alive と claudex_proc.start_times）。
 標準は docs/standards/breakage-detection.md。"""
 
@@ -13,11 +13,12 @@ from . import DISPATCH
 import claudex
 import claudex_proc
 import claudex_talk
+import cleankeep
 import health
 import limits_entry
 import wakemark
 import wakenames
-from nodes import clean
+
 from . import scratch
 
 NOW = 1_800_000_000
@@ -110,28 +111,28 @@ class Growth(unittest.TestCase):
 
 
 class BoardsArchive(unittest.TestCase):
-    """盤面の写しの片付け（clean.keep_boards が写すたびに呼ぶ prune_kept）は、works-dispatch が写した物（印の有る物）だけを大きさで消す。"""
+    """盤面の写しの片付け（cleankeep.keep_boards が写すたびに呼ぶ prune_kept）は、works-dispatch が写した物（印の有る物）だけを大きさで消す。"""
 
     def setUp(self):
         self.archive = pathlib.Path(scratch())
-        limit = clean.ARCHIVE_LIMIT
-        clean.ARCHIVE_LIMIT = 25   # 3 つで 30。古い 1 つを消せば収まる
-        self.addCleanup(setattr, clean, "ARCHIVE_LIMIT", limit)
+        limit = cleankeep.ARCHIVE_LIMIT
+        cleankeep.ARCHIVE_LIMIT = 25   # 3 つで 30。古い 1 つを消せば収まる
+        self.addCleanup(setattr, cleankeep, "ARCHIVE_LIMIT", limit)
 
     def copy(self, name, age, mark=True):
         d = self.archive / name
         touch(d / "graphloops" / "f", "x" * 10)
         if mark:
-            touch(d / clean.ARCHIVED, "")
-            os.utime(d / clean.ARCHIVED, (NOW - age,) * 2)
+            touch(d / cleankeep.ARCHIVED, "")
+            os.utime(d / cleankeep.ARCHIVED, (NOW - age,) * 2)
         return d
 
     def test_only_marked_copies_are_pruned_oldest_first_and_age_alone_does_not_prune(self):
         hand = self.copy("wt-adr", 10 ** 9, mark=False)   # graphloops の持ち主が手で写した物
         first, second, third = (self.copy(n, age) for n, age in (("a", 10 ** 9), ("b", 200), ("c", 100)))
         self.assertEqual(len(health.boards_archive(str(self.archive))), 1)
-        clean.prune_kept(str(self.archive), NOW, keep=(str(third),), days=0, limit=clean.ARCHIVE_LIMIT,
-                         listed=clean.archived_entries)
+        cleankeep.prune_kept(str(self.archive), NOW, keep=(str(third),), days=0, limit=cleankeep.ARCHIVE_LIMIT,
+                         listed=cleankeep.archived_entries)
         self.assertEqual([p.exists() for p in (hand, first, second, third)], [True, False, True, True])
         self.assertEqual(health.boards_archive(str(self.archive)), [])
 
@@ -147,22 +148,22 @@ class KeptTmp(unittest.TestCase):
         return d
 
     def test_old_copies_are_pruned_and_ones_left_behind_are_shown(self):
-        old = self.copy("old", clean.KEPT_DAYS * 86400 + 1)
+        old = self.copy("old", cleankeep.KEPT_DAYS * 86400 + 1)
         new = self.copy("new", 60)
         self.assertEqual(len(health.kept_tmp(str(self.kept), NOW)), 1)
-        self.assertEqual(clean.prune_kept(str(self.kept), NOW), 1)
+        self.assertEqual(cleankeep.prune_kept(str(self.kept), NOW), 1)
         self.assertFalse(old.exists())
         self.assertTrue(new.exists())
         self.assertEqual(health.kept_tmp(str(self.kept), NOW), [])
 
     def test_over_the_size_limit_the_oldest_go_first_but_kept_ones_stay(self):
         first, second, third = (self.copy(n, age) for n, age in (("a", 300), ("b", 200), ("c", 100)))
-        limit = clean.KEPT_LIMIT
-        clean.KEPT_LIMIT = 25   # 3 つで 30。古い 1 つを消せば収まる
+        limit = cleankeep.KEPT_LIMIT
+        cleankeep.KEPT_LIMIT = 25   # 3 つで 30。古い 1 つを消せば収まる
         try:
-            clean.prune_kept(str(self.kept), NOW, keep=(str(third),))
+            cleankeep.prune_kept(str(self.kept), NOW, keep=(str(third),))
         finally:
-            clean.KEPT_LIMIT = limit
+            cleankeep.KEPT_LIMIT = limit
         self.assertEqual([p.exists() for p in (first, second, third)], [False, True, True])
 
 

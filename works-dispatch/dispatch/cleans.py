@@ -6,6 +6,7 @@ dispatch.py から分けた（役目で分ける。docs/standards/module-boundar
 
 import os
 
+import cleankeep
 import config
 import endings
 import ghx
@@ -217,24 +218,24 @@ def _agent_places(repo, ports, apply, cwds, notes):
 
 def _boards_note(path, ports):
     """消せる場所に graphloops の盤面が在れば、写す先を添える注記（無ければ空の字）。"""
-    got = clean.boards_of(path, ports.git)
+    got = cleankeep.boards_of(path, ports.git)
     return f"（graphloops の盤面は {got[1]} に写してから消す）" if got else ""
 
 
 def _prune_kept(repo, ports):
-    """--clean --apply のたびに、会話の一時の置き場の写し（共通の .git の company/kept-tmp）の古い物と上限を超えた分を消す（clean.prune_kept。
+    """--clean --apply のたびに、会話の一時の置き場の写し（共通の .git の company/kept-tmp）の古い物と上限を超えた分を消す（cleankeep.prune_kept。
     前の版は写すときにしか消さず、部署を畳まない間は期限を過ぎた写しが残った）。消した数を 1 行出す（0 なら出さない）。
     1 日より新しい写しは上限の超えでは消さない（同じ回に畳んだ部署の写しは、claude rm の後に残るただ 1 つの写しなので）。"""
     common = ports.git.common_dir(repo.source)
     if not common:
         return
-    kept = os.path.join(common, *clean.KEPT_TMP)
+    kept = os.path.join(common, *cleankeep.KEPT_TMP)
     now = ports.now()
-    fresh = tuple(p for t, p in clean.kept_entries(kept) if now - t < 86400)
-    gone = clean.prune_kept(kept, now, keep=fresh)
+    fresh = tuple(p for t, p in cleankeep.kept_entries(kept) if now - t < 86400)
+    gone = cleankeep.prune_kept(kept, now, keep=fresh)
     if gone:
-        print(f"一時の置き場の写し {kept} の古い物か上限（{clean.KEPT_LIMIT // (1024 * 1024)} MiB）を超えた分を {gone} つ消した"
-              f"（{clean.KEPT_DAYS} 日より古い物と、合計が上限を超えた分の 1 日より古い物）")
+        print(f"一時の置き場の写し {kept} の古い物か上限（{cleankeep.KEPT_LIMIT // (1024 * 1024)} MiB）を超えた分を {gone} つ消した"
+              f"（{cleankeep.KEPT_DAYS} 日より古い物と、合計が上限を超えた分の 1 日より古い物）")
 
 
 def _clean(cfg, repo, apply, ports):
@@ -270,7 +271,7 @@ def _clean(cfg, repo, apply, ports):
 def _print_departments(depts, ports):
     """部署の行（消せる・残す）を出す。"""
     for d in depts:
-        kept = len(clean.tmp_entries(chat.job_tmp(d["config_dir"], d["session"], ports.account_env))) if d["removable"] and d["session"] else 0
+        kept = len(cleankeep.tmp_entries(chat.job_tmp(d["config_dir"], d["session"], ports.account_env))) if d["removable"] and d["session"] else 0
         print(f"部署 {d['name'] or '-'} {d['branch'] or '（ブランチ無し）'}  {d['state']}  "
               + (("消せる" + (f"（会話の一時の置き場の {kept} 件は、共通の .git の company/kept-tmp/ に写してから消す）" if kept else "")
                   + _boards_note(d["path"], ports))

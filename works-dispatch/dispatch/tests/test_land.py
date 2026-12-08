@@ -35,7 +35,7 @@ import landplace
 import landtidy
 import queuerun
 from config import Repo
-from nodes import land, landqueue
+from nodes import land, landcheck, landqueue, landrebase
 
 from . import fakegit
 from . import rmtree, scratch, write
@@ -451,10 +451,10 @@ class FastForwardAfterCi(LandCase):
         d = scratch()
         path = os.path.join(d, "CHANGELOG.md")
         write(path, "# 記録\n\n## [0.1.0]\n<<<<<<< HEAD\nあ\n=======\nい\n>>>>>>> c\n")
-        self.assertFalse(land.resolve_changelog(path))   # Unreleased の頭でないぶつかり
+        self.assertFalse(landrebase.resolve_changelog(path))   # Unreleased の頭でないぶつかり
         other = os.path.join(d, "README.md")
         write(other, "## [Unreleased]\n<<<<<<< HEAD\nあ\n=======\nい\n>>>>>>> c\n")
-        self.assertFalse(land.resolve_changelog(other))   # 変更の記録でないファイル
+        self.assertFalse(landrebase.resolve_changelog(other))   # 変更の記録でないファイル
 
     def test_the_main_clone_with_unrelated_drafts_is_fast_forwarded_and_old_pre_push_checks_there_do_not_run(self):
         # 代表の clone の書きかけ（持ち主の日記）がメインブランチの変更に触れなければ、fast-forward で進める。push は部署の作業場から打つので、代表の
@@ -898,39 +898,39 @@ class Notices(LandCase):
 
 
 class NoticeParts(unittest.TestCase):
-    """受け持ちの外と基準の緩みを見る部品（land.owners・outside・loosened・read_rules の baselines）。"""
+    """受け持ちの外と基準の緩みを見る部品（landcheck.owners・outside・loosened・read_rules の baselines）。"""
 
     SKILLS = [{"name": "docs", "paths": ["docs/"]}, {"name": "std", "paths": ["docs/standards/"]},
               {"name": "top", "paths": ["*.md"]}, {"name": "any", "paths": None}]
 
     def test_longest_pattern_owns_the_file(self):
-        self.assertEqual(land.owners(self.SKILLS, "docs/standards/a.md"), ["std"])
-        self.assertEqual(land.owners(self.SKILLS, "docs/a.md"), ["docs"])
-        self.assertEqual(land.owners(self.SKILLS, "README.md"), ["top"])
-        self.assertEqual(land.owners(self.SKILLS, "x/y.py"), [])
+        self.assertEqual(landcheck.owners(self.SKILLS, "docs/standards/a.md"), ["std"])
+        self.assertEqual(landcheck.owners(self.SKILLS, "docs/a.md"), ["docs"])
+        self.assertEqual(landcheck.owners(self.SKILLS, "README.md"), ["top"])
+        self.assertEqual(landcheck.owners(self.SKILLS, "x/y.py"), [])
 
     def test_same_length_shares_the_file(self):
         skills = [{"name": "p", "paths": ["x/"]}, {"name": "q", "paths": ["x/"]}]
-        self.assertEqual(land.owners(skills, "x/1"), ["p", "q"])
-        self.assertEqual(land.outside(skills, skills[1], ["x/1"]), {})
+        self.assertEqual(landcheck.owners(skills, "x/1"), ["p", "q"])
+        self.assertEqual(landcheck.outside(skills, skills[1], ["x/1"]), {})
 
     def test_outside_groups_by_owner_and_skips_duties_without_paths(self):
-        got = land.outside(self.SKILLS, self.SKILLS[0], ["docs/a.md", "docs/standards/b.md", "z.py"])
+        got = landcheck.outside(self.SKILLS, self.SKILLS[0], ["docs/a.md", "docs/standards/b.md", "z.py"])
         self.assertEqual(got, {"std": ["docs/standards/b.md"], "": ["z.py"]})
-        self.assertIsNone(land.outside(self.SKILLS, self.SKILLS[3], ["z.py"]))
-        self.assertIsNone(land.outside(self.SKILLS, None, ["z.py"]))
+        self.assertIsNone(landcheck.outside(self.SKILLS, self.SKILLS[3], ["z.py"]))
+        self.assertIsNone(landcheck.outside(self.SKILLS, None, ["z.py"]))
 
     def test_outside_text_caps_the_list(self):
-        text = land.outside_text("docs", {"": [f"f{i}" for i in range(land.SHOWN + 2)]})
+        text = landcheck.outside_text("docs", {"": [f"f{i}" for i in range(landcheck.SHOWN + 2)]})
         self.assertIn("ほか 2 件", text)
 
     def test_loosened(self):
-        self.assertIsNone(land.loosened("b.json", '{"a": 1}', '{"a": 1}'))
-        self.assertIsNone(land.loosened("b.json", '{"a": 2}', '{"a": 1}'))
-        self.assertEqual(land.loosened("b.json", '{"f": {"r": 1}}', '{"f": {"r": 3}}'), "b.json で 1 件緩めた（f の r 1→3）")
-        self.assertEqual(land.loosened("b.json", None, '{"a": 0}'), "b.json で 1 件緩めた（a 新規→0）")
-        self.assertEqual(land.loosened("b.json", '{"a": 1}', None), "b.json を消した")
-        self.assertIn("JSON として読めない", land.loosened("b.json", '{"a": 1}', "{"))
+        self.assertIsNone(landcheck.loosened("b.json", '{"a": 1}', '{"a": 1}'))
+        self.assertIsNone(landcheck.loosened("b.json", '{"a": 2}', '{"a": 1}'))
+        self.assertEqual(landcheck.loosened("b.json", '{"f": {"r": 1}}', '{"f": {"r": 3}}'), "b.json で 1 件緩めた（f の r 1→3）")
+        self.assertEqual(landcheck.loosened("b.json", None, '{"a": 0}'), "b.json で 1 件緩めた（a 新規→0）")
+        self.assertEqual(landcheck.loosened("b.json", '{"a": 1}', None), "b.json を消した")
+        self.assertIn("JSON として読めない", landcheck.loosened("b.json", '{"a": 1}', "{"))
 
     def test_baselines_rule(self):
         d = scratch(prefix="dispatch-rules-")
@@ -1017,8 +1017,8 @@ class OverwriteGateRenames(LandCase):
     def test_lines_that_look_like_headers_inside_a_hunk_are_contents(self):
         text = ("diff --git a/q.sql b/q.sql\nindex 1..2 100644\n--- a/q.sql\n+++ b/q.sql\n"
                 "@@ -2,1 +1,0 @@\n--- a/x\n@@ -5,0 +5,1 @@\n+++ b/y\n")
-        self.assertEqual(land._hunks(text, side="old"), {"q.sql": [(2, 1, 1, 0, ["--- a/x"]), (5, 0, 5, 1, ["+++ b/y"])]})
-        self.assertEqual(list(land._hunks(text)), ["q.sql"])
+        self.assertEqual(landcheck.hunks(text, side="old"), {"q.sql": [(2, 1, 1, 0, ["--- a/x"]), (5, 0, 5, 1, ["+++ b/y"])]})
+        self.assertEqual(list(landcheck.hunks(text)), ["q.sql"])
 
 
 class OtherModes(LandCase):
@@ -1127,7 +1127,7 @@ class OtherModes(LandCase):
         w.work()
         warns = [f"WARN  reference/{'x' * 120}-{i}.md: 古い" for i in range(40)]
         said = "\n".join(["ERROR 先の誤り", *warns, "ERROR 後ろの誤り", "check: all / 2 errors / 40 warnings"])
-        self.assertGreater(len("".join(warns)), land.ASK_CHARS)
+        self.assertGreater(len("".join(warns)), landcheck.ASK_CHARS)
         code, out = self.land(w, FakePorts(w), checker=lambda cmd, cwd, env=None: (1, said))
         self.assertEqual(code, 1)
         told = self.told[0][1]
@@ -1136,10 +1136,10 @@ class OtherModes(LandCase):
 
     def test_red_text_keeps_the_warnings_when_no_line_is_an_error(self):
         # 警告を誤りとして止めるゲートでは、警告の行が赤の訳なので残す
-        self.assertIn("失敗の要点: WARN a / WARN b", land.red_text("b", "w", ["WARN a", "WARN b"]))
+        self.assertIn("失敗の要点: WARN a / WARN b", landcheck.red_text("b", "w", ["WARN a", "WARN b"]))
 
     def test_red_text_reads_a_warning_that_names_an_error_as_a_warning(self):
-        text = land.red_text("b", "w", ["WARN link error in x", "壊れた", "FAILED test_a", "AssertionError: 版が据え置き"])
+        text = landcheck.red_text("b", "w", ["WARN link error in x", "壊れた", "FAILED test_a", "AssertionError: 版が据え置き"])
         self.assertIn("失敗の要点: FAILED test_a / AssertionError: 版が据え置き / 警告の行 1 本は省いた / 壊れた", text)
 
     def test_python_cache_the_department_made_does_not_stop_the_landing(self):

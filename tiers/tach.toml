@@ -23,7 +23,17 @@ depends_on = []
 path = "tiers_settings"
 depends_on = ["tiers_statusline"]
 
+# 外のツールへの口（コマンドの起動・シェルでの探索・auth status）
+[[modules]]
+path = "tiers_probe"
+depends_on = ["tiers_statusline"]
+
+# 入れ方のコマンドと案内の文。何も import しない
+[[modules]]
+path = "tiers_guide"
+depends_on = []
+
 # 要るツールの段ごとの点検
 [[modules]]
 path = "tiers_check"
-depends_on = ["tiers_settings", "tiers_statusline"]
+depends_on = ["tiers_guide", "tiers_probe", "tiers_settings", "tiers_statusline"]

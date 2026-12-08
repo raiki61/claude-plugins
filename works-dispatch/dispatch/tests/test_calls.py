@@ -17,6 +17,7 @@ import filex
 import askboss
 import roleload
 import roster
+import treelines
 import gitx
 import wakequeue
 import wakestate
@@ -308,7 +309,7 @@ class Call(unittest.TestCase):
         calls.annotate(companies, os.path.dirname(self.cfg), self.g)
         self.assertEqual(companies[0]["tools"][0]["account"], "cheapest")
         companies[0].update(info_source=None, description=None)
-        self.assertIn("片づかなければ 調べ役 に回す（先に使うアカウント cheapest）  外れ 0 回", "\n".join(tree.lines(companies)))
+        self.assertIn("片づかなければ 調べ役 に回す（先に使うアカウント cheapest）  外れ 0 回", "\n".join(treelines.lines(companies)))
 
     def test_a_tool_dropped_for_its_fallback_shows_on_the_tree(self):
         # 外したツールは --land の合図で黙って呼ばれなくなるので、--tree の会社の注記に出す
