@@ -45,7 +45,7 @@ for p in files:
     src = p.read_text(encoding="utf-8", errors="replace")
     try:
         tree = ast.parse(src)
-    except SyntaxError:
+    except SyntaxError:  # noqa: S112 構文の誤りは scripts/code-dirt.py（ruff）が 1 件でも止めるので、ここでは読めないファイルを母数から外すだけ
         continue
     # **module の綴りを決め打ちしない。** `mod != "subprocess"` で見ていたとき、
     # `import subprocess as sp` → `sp.run(...)` が母数から静かに落ちた（実測 2026-09-14: 修正を
@@ -127,7 +127,7 @@ def sibling_fixers(path):
             try:
                 names = {n.name for n in ast.walk(ast.parse(path.read_text(encoding="utf-8", errors="replace")))
                          if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and fixes_encoding(n)}
-            except SyntaxError:
+            except SyntaxError:  # noqa: S110 構文の誤りは scripts/code-dirt.py（ruff）が 1 件でも止めるので、ここでは読めないファイルを母数から外すだけ
                 pass
         helpers[path] = names
     return helpers[path]
@@ -172,7 +172,7 @@ via_helper = 0
 for p in files:
     try:
         tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
-    except SyntaxError:
+    except SyntaxError:  # noqa: S112 構文の誤りは scripts/code-dirt.py（ruff）が 1 件でも止めるので、ここでは読めないファイルを母数から外すだけ
         continue
     guarded = any(isinstance(n, ast.If) and "__main__" in ast.unparse(n.test) for n in tree.body)
     top = [n for n in tree.body if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
