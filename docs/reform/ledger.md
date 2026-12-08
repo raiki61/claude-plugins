@@ -1220,6 +1220,29 @@ done
 - 直し: 台帳を読む口 `measure.ledger_rows(<会社>)` を docs/reform/measure.py に足し、場所（今と前の clone の在る方）と壊れたバイトの扱い（json で読めない行は飛ばす）を dispatch-overhead.py の LOGS・read_jsonl に揃えた。cache-cost.py・compact-window.py は台帳をこの口で読み、cache-cost.py と dispatch-calls.py は会話の記録を read_jsonl（と transcripts）で読む。
 - 確かめ: 3 本とも実データで最後まで走った（cache-cost.py は 2026-12-07 の 1 日で会話 198・要求 747 回、dispatch-calls.py は 2026-12-01 からで dispatch.py を打った会話 289）。
 
+## タスク 50874c（2026-12-08、文字コードの検査を軽い検査へ移した効き目を測る。直しはタスク 51985d。点検から）
+
+直しは、文字コードの検査（SUB_ENCODING_OK。子の出力を文字で読む呼びの encoding と、日本語を出す入口の標準出力の reconfigure を見る）を scripts/sub-encoding.py に移し、軽い検査（scripts/light-check.sh）でも回すようにしたこと。軽い検査は `--land` のゲート（会社の形の `[land]` の `check`）と、main への push の前のフック（.githooks/pre-push）が回す。時刻はこの節では全部 UTC で書く。直しの最後の commit acd2564c が main に入ったのは 2026-12-08 06:51 で、この測りのタスクが届いたのは 06:55。後の期間はまだ無いので、今は入る前を数えて控えにし、本測りは 2027-01-08 に次の回の業務改革がする。
+
+### 入る前の基準（main の CI。2026-11-08 00:00 から 2026-12-08 06:51）
+
+- 数え方（本測りも同じ）:
+  1. `gh run list -R raiki61/claude-plugins --workflow test.yml --branch main --created '<始め>..<終わり>' --limit 1000 --json databaseId,conclusion,createdAt,headSha` で run を取る（run が立った時刻で切る）。
+  2. conclusion が failure の run ごとに `gh run view <run> -R raiki61/claude-plugins --log-failed` を読み、行 `FAIL 子の出力を文字で読む呼びは encoding を明示している` が 1 つでも在る run を 1 と数える（ubuntu と windows の job を分けない）。この行は tests/run/80-repo-lint.sh の `expect_output` の説明の文で、変わっていたらその時の文で探す。cancelled（同じブランチで待つ run が後の push に替わった物）と走っている run は数えない。
+  3. 赤の run の NG の行（`NG <ファイル>…`）から違反の場所を取り、場所ごとに、それが初めて出た run の headSha を「違反を入れた commit」とする。
+- 全 333 run のうち、failure は 101、success は 60、cancelled は 171、走っている物 1。
+- SUB_ENCODING_OK が赤の run は 26。どれも 2026-11-30 以降で、ubuntu と windows の両方で赤（ast の走査なので OS に依らない）。
+- 違反の場所は 10 か所（同じ run に 2 か所以上が重なるので、run の数の和は 26 にならない）: convergence-loops/scripts/dep-names.py、works-dispatch/dispatch/board.py の 2 か所、works-dispatch/dispatch/tests/test_provision.py、works-dispatch/dispatch/tests/test_mcp.py、tests/coldread-docs-gate-case.py、docs/reform/code-dirt.py、scripts/code-dirt.py、attention/scripts/open-file.py、tests/run/80-repo-lint.sh の PYGEN（最後の 2 つの赤は run 47997376795 と 48000342146）。
+- この期間は、軽い検査にこの検査が無かった。なので「--land を通ったか」は基準の側では見ていない。
+
+### 本測りのやり方（2027-01-08）
+
+1. 上の数え方を、2026-12-08 06:51 から 2027-01-07 06:51 までの 30 日で回す。比べるのは「違反の場所の数」（基準は 10）。run の数（基準は 26）は直すまでに積んだ push の数に引きずられるので、添えるだけにする。
+2. 判定: 軽い検査が main の前で止めるので、期待は 0 か所。0 なら効いたとする。1 か所以上なら、違反を入れた commit ごとに、一時の worktree にその commit を出し、その中で `python3 scripts/sub-encoding.py`（その commit の版の検査）を打つ。
+   - 赤なら、その commit は軽い検査を通らずに main へ入った。本社の `git config core.hooksPath` が `.githooks` でなければ pre-push が効いていない（タスク a1ad13 で同じ壊れが在った）。その commit の本文に書かれたタスク番号の結果報告で、`--land` で入れたかを見る。
+   - 緑なら、軽い検査と CI の検査が食い違っている（同じスクリプトなので、OS の差か、tests/run/80-repo-lint.sh が渡す root の差を疑う）。scripts/ は作業、tests/run/ は点検の受け持ちなので、`--ask claude-plugins/作業` か `--ask claude-plugins/点検` で直しを頼む。
+3. 結果はこのセクションに書き、`dispatch.py --deliver <要約のファイル> --again` でタスク 20261208-065520-50874c（点検の部署が頼んだ測り）の依頼元へ返す。見る日は works-dispatch の `--remind` でリマインダー（タスク番号 20261208-065738-2ab8a5、2027-01-08 09:00 日本時間）を置いた。見たら `--remind-done 20261208-065738-2ab8a5` で閉じる。
+
 ## ルートの CLAUDE.md の経緯
 
 ルートの CLAUDE.md の決まりの末の「経緯 N」が、このセクションの項 N を指す。決まりの本文は CLAUDE.md を正とし、ここには、なぜその決まりになったか（持ち主の言葉・日付・タスク番号・起きた事）だけを置く。タスク 6fcf72（2026-12-06）で CLAUDE.md から移した。
