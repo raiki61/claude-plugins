@@ -1,20 +1,23 @@
 // Shared helpers of the Workflow scripts: the source of the "shared helpers" block that attention/scripts/gen-prompts.mjs
-// writes into attention/workflows/dig-world.js and dig-lines.js (each target takes the names it lists in TARGETS of the
-// generator). A Workflow script cannot import a file (https://code.claude.com/docs/en/workflows "No module loading"),
+// writes into attention/workflows/my-turn-dig.js, dig-world.js and dig-lines.js (each target takes the names it lists in
+// TARGETS of the generator). A Workflow script cannot import a file (https://code.claude.com/docs/en/workflows "No module loading"),
 // so the same text is compiled into each script at build time. Edit here, then run `node attention/scripts/gen-prompts.mjs`.
 // Each definition starts with "const <NAME> =" at the start of a line and goes on over the lines that start with a space,
 // } or ]. Comments here are not copied, so what each helper does is written here:
 // - CTRL and clean: strip control characters (ESC and friends) and the invisible characters that reorder text from every
 //   string an agent returns, before it is pasted into another prompt or returned to the conversation
-// - fnv: FNV-1a 32-bit over UTF-16 code units (scripts/lib/fnv.py computes the same)
+// - fnv: FNV-1a 32-bit over UTF-16 code units (scripts/lib/fnv.py computes the same; my-turn-prep.py --quotes uses it
+//   to find a line copied wrong)
 // - shq: a shell word, left bare when it holds only safe characters, else in single quotes
 // - asciiJson: JSON with every non-ASCII character as \uXXXX, so the copying agent sees ASCII only
 // - B64 and b64: base64 of the UTF-8 bytes of a string, by hand (no btoa or TextEncoder is promised in the Workflow runtime)
 // - meansWords: the words of the means, a word with a hyphen, an underscore, a digit, a slash, a dot or an inner capital
 //   (a name of the request's choice), or a run of four or more kanji or katakana
 // - str: a string trimmed, anything else as ''
-// my-turn-dig.js still holds its own copies of CTRL, clean, fnv, shq, asciiJson, B64, b64 and meansWords;
-// tests/dig-world-dry.mjs (case texts) checks they are the same text as here.
+// - S, B, I, arr, obj and oneOf: the pieces of the JSON Schemas the stages answer in (obj makes every field required)
+// - argsStop: what a script returns, before any agent, when args lack a value (missing: the names) or args.sum does not
+//   match the args (sum: a function that computes it from the args, called only when nothing is missing); null when
+//   both are fine
 
 const CTRL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F؜‎‏‪-‮⁦-⁩]/g
 const clean = v => typeof v === 'string' ? v.replace(CTRL, '')
@@ -50,3 +53,12 @@ const meansWords = means => [...new Set(means.flatMap(m => [
   ...(String(m ?? '').match(/[\p{Script=Han}\p{Script=Katakana}ー]{4,}/gu) ?? []),
 ]))]
 const str = v => (typeof v === 'string' ? v.trim() : '')
+const S = { type: 'string' }
+const B = { type: 'boolean' }
+const I = { type: 'integer' }
+const arr = items => ({ type: 'array', items })
+const obj = props => ({ type: 'object', properties: props, required: Object.keys(props) })
+const oneOf = values => ({ type: 'string', enum: values })
+const argsStop = (A, missing, sum) => missing.length ? { stopped: 'args', missing }
+  : A.sum !== sum() ? { stopped: 'sum', message: 'args.sum does not match the args (a value was changed or copied wrong). Pass the JSON steps-prep.py printed, unchanged.', want: sum(), got: A.sum ?? null }
+  : null

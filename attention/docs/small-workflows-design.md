@@ -180,7 +180,7 @@ lines → premises → purpose → world → ┬ prior ┬ → findings → veri
 - 台本の名前と置き場（`attention/scripts/steps-prep.py`）は実装の頼みで決め直してよい。
 - 共有のコード:
   - DW の script は `import()` を使えない（公開の文書の「No module loading」）。
-  - DW の間で同じ JS の関数（FNV・手段の語の取り出し・起動の合図の止めなど）を使うときは、重い版の `gen-prompts.mjs`（指示文を script に埋める生成の台本）を広げて、生成のときに各 DW へ埋める。
+  - DW の間で同じ JS の関数（FNV・手段の語の取り出し・起動の合図の止めなど）を使うときは、重い版の `gen-prompts.mjs`（指示文を script に埋める生成の台本）を広げて、生成のときに各 DW へ埋める（2026-12-08 に、正本 `attention/prompts/helpers.js` から 3 本の script へ入れる形にした。`attention/docs/code-layout.md` の「Workflow の台本」）。
   - 埋めた写しが元と同じかは、試験で照合する。
 
 ### 2.3 DW ごとの中身
