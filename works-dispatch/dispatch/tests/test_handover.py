@@ -14,7 +14,7 @@ from .test_company import CompanyHerdr
 from .test_dispatch import FakePorts, fake_cfg, gitx_source, run_main
 import filex
 import gitx
-import delivers
+import deliver_close
 import roster
 import role_hook
 import deliver_target
@@ -478,11 +478,11 @@ class Handover(unittest.TestCase):
         own = os.path.join(self.src, ".git", "company", "inbox")
         mine = {"name": "社長室", "former-names": '["段取り", "調べもの"]', "session": "s-a",
                 gitx.INHERITED: json.dumps([{"id": h, "from": "段取り", "names": ["段取り"], "since": 0}])}
-        self.assertTrue(delivers.to_self(mine, {"boss": "段取り", "boss-inbox": own}, own))
-        self.assertTrue(delivers.to_self(mine, {"boss": "社長室", "boss-inbox": own}, own))
-        self.assertFalse(delivers.to_self(mine, {"boss": "調べもの", "boss-inbox": own}, own))
-        self.assertFalse(delivers.to_self(mine, {"boss": "段取り", "boss-inbox": "/elsewhere"}, own))
-        self.assertFalse(delivers.to_self(mine, {"boss": "窓口をたたむ", "boss-inbox": own}, own))
+        self.assertTrue(deliver_close.to_self(mine, {"boss": "段取り", "boss-inbox": own}, own))
+        self.assertTrue(deliver_close.to_self(mine, {"boss": "社長室", "boss-inbox": own}, own))
+        self.assertFalse(deliver_close.to_self(mine, {"boss": "調べもの", "boss-inbox": own}, own))
+        self.assertFalse(deliver_close.to_self(mine, {"boss": "段取り", "boss-inbox": "/elsewhere"}, own))
+        self.assertFalse(deliver_close.to_self(mine, {"boss": "窓口をたたむ", "boss-inbox": own}, own))
 
     def test_the_held_ask_of_the_successor_closes_as_self_after_the_handover(self):
         # 社長室は段取りから受けたタスク c1 を持ったまま、段取りを継ぐ。結果報告すると依頼元が自分なので、知らせずに閉じる
@@ -497,9 +497,9 @@ class Handover(unittest.TestCase):
         with contextlib.chdir(self.place):
             rc, out = self.main("--deliver", str(summary))
         self.assertEqual(rc, 0, out)
-        self.assertIn(delivers.SELF, out)
+        self.assertIn(deliver_close.SELF, out)
         got = [r for r in self.rows("deliver") if r.get("ask") == "c1"]
-        self.assertEqual([r["status"] for r in got], [delivers.SELF])
+        self.assertEqual([r["status"] for r in got], [deliver_close.SELF])
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], "c1")
         self.assertEqual(self.ports.term.writes and [w for w in self.ports.term.writes if w[0] == "prompt"], [])
 
@@ -628,7 +628,7 @@ class Handover(unittest.TestCase):
         self.ports._cwd, self.ports.env = self.place, {"CLAUDE_CODE_SESSION_ID": "s-a"}
         rc, out = self.deliver_with(self.place, "owner:choose")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.delivered(self.PRE), [(delivers.SELF, "社長室")], out)
+        self.assertEqual(self.delivered(self.PRE), [(deliver_close.SELF, "社長室")], out)
 
 
 class Park(unittest.TestCase):

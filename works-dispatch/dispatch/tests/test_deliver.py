@@ -25,7 +25,7 @@ import queuecmds
 import rolelaunch
 import roleload
 import stops
-import delivers
+import deliver_close
 import says
 import endings
 import convos
@@ -44,7 +44,7 @@ import wakequeue
 import wakestate
 from nodes import deliver, provision, wake
 from taskcore import ledger
-from nodes import tree as nodes_tree
+import treelines
 from . import rmtree, scratch
 
 
@@ -760,7 +760,7 @@ class Flow(FlowWorld, unittest.TestCase):
 
     def test_tree_says_a_fallen_department_has_no_talk_in_its_window(self):
         # PC の再起動で窓がシェルだけになった結果報告済みの部署が「終わった … 窓 あり」と出続けた（2026-11-01、guided-resolver。タスク番号 29b389）
-        # 「窓 あり」に添える字は tree.away_note が --nudge と同じ見分けで組む。ここでは --tree --json の talk_away と、その字が
+        # 「窓 あり」に添える字は treelines.away_note が --nudge と同じ見分けで組む。ここでは --tree --json の talk_away と、その字が
         # --tree に出ることと、結果報告済みなら --nudge を勧めず、結果報告していなければタスク番号と --nudge <部署> を出すことを見る
         def tree():
             rc, out = self.main(self.src, "--tree", "--json")
@@ -771,17 +771,17 @@ class Flow(FlowWorld, unittest.TestCase):
             return dept, out
         dept, out = tree()
         self.assertFalse(dept["talk_away"])
-        self.assertNotIn(nodes_tree.away_note(dept), out)
+        self.assertNotIn(treelines.away_note(dept), out)
         self.fall()
         dept, out = tree()
         self.assertTrue(dept["talk_away"])
-        self.assertIn("窓 あり" + nodes_tree.away_note(dept), out)
-        self.assertNotIn("--nudge", nodes_tree.away_note(dept))   # 受けたタスクは結果報告済みなので戻さなくてよい
+        self.assertIn("窓 あり" + treelines.away_note(dept), out)
+        self.assertNotIn("--nudge", treelines.away_note(dept))   # 受けたタスクは結果報告済みなので戻さなくてよい
         provision.mark(self.place, self.src, {"ask": "20261016-000000-aaaaaa", "boss": "desk"}, self.g)
         dept, out = tree()
-        self.assertIn("窓 あり" + nodes_tree.away_note(dept), out)
-        self.assertIn("タスク番号 20261016-000000-aaaaaa", nodes_tree.away_note(dept))
-        self.assertIn("--nudge 調べ", nodes_tree.away_note(dept))
+        self.assertIn("窓 あり" + treelines.away_note(dept), out)
+        self.assertIn("タスク番号 20261016-000000-aaaaaa", treelines.away_note(dept))
+        self.assertIn("--nudge 調べ", treelines.away_note(dept))
         self.assertEqual([w for w in self.ports.term.writes if w[0] in ("run", "prompt")], [], "--tree が窓に打った")
         dept = {**dept, "panes": []}
         self.assertFalse(convos.talk_away(dept, self.ports))                          # 窓の無い部署は「窓 なし」のまま
@@ -855,13 +855,13 @@ class Flow(FlowWorld, unittest.TestCase):
             rc, out = self.main(self.src, "--tree")
             self.assertEqual(rc, 0, out)
             self.assertTrue(dept["talk_away"])
-            self.assertIn(nodes_tree.away_note(dept), out)   # 「窓 あり」に添える字は --nudge と同じ見分け（tree.away_note）
+            self.assertIn(treelines.away_note(dept), out)   # 「窓 あり」に添える字は --nudge と同じ見分け（treelines.away_note）
             return dept, out
         # 順番待ちが空: 回答待ちのタスクは急かさない。--tree は --nudge を勧めず、--nudge は戻さずログに何も置かない
         dept, out = tree()
         self.assertFalse(dept.get("wait_blocks"))
-        self.assertIn(f"タスク番号 {held}", nodes_tree.away_note(dept))
-        self.assertNotIn("--nudge", nodes_tree.away_note(dept))
+        self.assertIn(f"タスク番号 {held}", treelines.away_note(dept))
+        self.assertNotIn("--nudge", treelines.away_note(dept))
         rc, out = self.main(self.src, "--nudge", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertIn("11-07 まで測らない", out)   # 回答待ちの訳（--wait に渡した文）が届く
@@ -872,9 +872,9 @@ class Flow(FlowWorld, unittest.TestCase):
         wakequeue.enqueue(self.inbox, place_dir, {"id": "q1", "line": "タスクです（タスク番号 q1）", "marks": {"ask": "q1", "boss": "desk"}})
         dept, out = tree()
         self.assertTrue(dept["wait_blocks"])
-        self.assertIn(nodes_tree.WAIT_BLOCKS.format(*dept["wait_blocks"]), out)
-        self.assertIn(held, nodes_tree.WAIT_BLOCKS.format(*dept["wait_blocks"]))
-        self.assertIn("--nudge 調べ", nodes_tree.away_note(dept))
+        self.assertIn(treelines.WAIT_BLOCKS.format(*dept["wait_blocks"]), out)
+        self.assertIn(held, treelines.WAIT_BLOCKS.format(*dept["wait_blocks"]))
+        self.assertIn("--nudge 調べ", treelines.away_note(dept))
         rc, out = self.main(self.src, "--nudge", "調べ", "--dry-run")
         self.assertEqual(rc, 0, out)
         self.assertIn(held, out)
@@ -1965,7 +1965,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("見つからない", out)
         notice, record = deliver.records(self.inbox)[-2:]   # 打ち直しの分
-        self.assertEqual((record["status"], record["kind"]), (delivers.POSTED, "deliver"))
+        self.assertEqual((record["status"], record["kind"]), (deliver_close.POSTED, "deliver"))
         self.assertTrue(pathlib.Path(record["file"]).is_file())
         self.assertEqual((notice["kind"], notice["to"], notice["file"]), ("deliver", wakenames.address("src", "desk"), record["file"]))
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], self.g.worktree_attrs(self.place)["ask"])
@@ -1981,7 +1981,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("待ち受けが張られない", out)
         (n,) = self.deliver_notices()
         self.assertEqual(n["to"], wakenames.address("src", "desk"))
-        self.assertEqual(deliver.records(self.inbox)[-1]["status"], delivers.POSTED)
+        self.assertEqual(deliver.records(self.inbox)[-1]["status"], deliver_close.POSTED)
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], self.g.worktree_attrs(self.place)["ask"])
 
     def test_deliver_with_no_asker_name_fails_and_does_not_close_the_ask(self):
@@ -2006,7 +2006,7 @@ class Flow(FlowWorld, unittest.TestCase):
         self.assertIn("依頼元は会話でなく名前だけ", out)
         (n,) = self.deliver_notices()
         self.assertEqual(n["to"], wakenames.address("src", "工場の版の見張り"))
-        self.assertEqual(deliver.records(self.inbox)[-1]["status"], delivers.POSTED)
+        self.assertEqual(deliver.records(self.inbox)[-1]["status"], deliver_close.POSTED)
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], self.g.worktree_attrs(self.place)["ask"])
 
     def test_each_delivery_gets_its_own_file(self):

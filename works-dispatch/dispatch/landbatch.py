@@ -6,7 +6,7 @@ import tempfile
 
 import ghx
 import gitx
-from nodes import batch, land, landqueue, provision
+from nodes import batch, land, landcheck, landqueue, landrebase, provision
 import landafter
 import landgate
 import landplace
@@ -53,17 +53,17 @@ def _stack(run, head, base, riders, stage):
     top, kept = head, []
     for f in riders:
         fork = g.merge_base(stage, f["head"], base) or base
-        new, left = land.stack_one(stage, top, fork, f["head"], g)
+        new, left = landrebase.stack_one(stage, top, fork, f["head"], g)
         why = None if new else f"ぶつかる（{'・'.join(left)}）"
         if why is None and f["attrs"].get("base"):
             try:
-                hits = land.taken(stage, f["attrs"]["base"], top, new, g)
+                hits = landcheck.taken(stage, f["attrs"]["base"], top, new, g)
                 why = f"ほかの部署が入れた行を {len(hits)} 行消す" if hits else None
             except gitx.GitError as e:
                 why = f"書き換えの取り合いを見られない（{e}）"
         if why:
             if new:
-                land.drop_to(stage, top, g)
+                landrebase.drop_to(stage, top, g)
             print(f"束: 札 {f['name']} で閉じた（{why}）。その札は自分の順番で 1 本で通る")
             break
         kept.append({**f, "original": f["head"], "stacked": new})
@@ -197,14 +197,14 @@ def adopt(run, head, base):
         print(landplace.ask(ports, run.place, again, run.config_path))
         return 1, head
     try:
-        new, said = land.adopt(run.path, run.branch, row, step, g)
+        new, said = landrebase.adopt(run.path, run.branch, row, step, g)
     except gitx.GitError as e:
         print(f"受け取りの git が断った（{e}）")
         print(landplace.ask(ports, run.place, again, run.config_path))
         return 1, head
     if new is None:
         print(f"束（束ね役 {leader}）で入った中身の上に、その後の commit を移すとぶつかりが残った（{'・'.join(said)}）。元に戻した")
-        print(landplace.ask(ports, run.place, land.rebase_text(run.branch, run.main) + f" ぶつかるファイル: {'・'.join(said)}", run.config_path))
+        print(landplace.ask(ports, run.place, landrebase.rebase_text(run.branch, run.main) + f" ぶつかるファイル: {'・'.join(said)}", run.config_path))
         return 1, head
     for n in said:
         print(f"注記: {n}")

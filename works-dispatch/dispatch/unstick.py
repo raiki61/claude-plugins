@@ -8,18 +8,19 @@ orders.py から分けた（1 モジュール 1 役目。docs/standards/module-b
 import os
 
 import convos
+import treelines
 import wakemark
 import wakenames
 import wakequeue
 import wakestate
-from nodes import deliver, launch, tree, wake
+from nodes import deliver, launch, wake
 from ports import chat, term
 
 STALLED = "渡す待ち受けが居ない"   # stuck_why の訳のうち、ターンを終えたのに渡す待ち受けが居ない物
 
 
-# stuck_why の訳のうち、回答待ちのタスクが順番待ちを止めている物（--tree の行と同じ字。tree.WAIT_BLOCKS）
-WAIT_BLOCKS = tree.WAIT_BLOCKS
+# stuck_why の訳のうち、回答待ちのタスクが順番待ちを止めている物（--tree の行と同じ字。treelines.WAIT_BLOCKS）
+WAIT_BLOCKS = treelines.WAIT_BLOCKS
 
 
 def stuck_why(dest_inbox, place_dir, dept):

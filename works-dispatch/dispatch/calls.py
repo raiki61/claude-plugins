@@ -25,6 +25,7 @@ import sys
 import time
 import tomllib
 
+import cleankeep
 import config
 import filex
 import gitx
@@ -40,7 +41,7 @@ import deliver_target
 import deliver_legacy
 import wakequeue
 import wakestate
-from nodes import clean, deliver, land, role, tools, tree, wake
+from nodes import deliver, land, role, tools, tree, wake
 
 CALLED = 3   # 片づかず AI に回した --call の終了の値
 # ツールの入力のうち、空打ち（知らせる物を出すだけで、覚えず何も打たない）を頼む鍵。この鍵が true の呼びは、片づかなくても AI に回さない
@@ -263,8 +264,8 @@ def annotate(companies, settings, g):
         c["inbox"] = inbox
         now = time.time()
         c["health"] = (health.inbox_notes(inbox, now) + health.due(c["skills"], records, now)
-                       + (health.kept_tmp(os.path.join(common, *clean.KEPT_TMP), now)
-                          + health.boards_archive(os.path.join(common, *clean.BOARDS_ARCHIVE)) if common else []))
+                       + (health.kept_tmp(os.path.join(common, *cleankeep.KEPT_TMP), now)
+                          + health.boards_archive(os.path.join(common, *cleankeep.BOARDS_ARCHIVE)) if common else []))
         for d in c["departments"]:
             here = g.git_dir(d["path"]) if inbox else None
             d["queue"] = len(wakequeue.queued(inbox, here)) if here else 0

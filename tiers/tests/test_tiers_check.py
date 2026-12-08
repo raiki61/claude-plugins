@@ -13,6 +13,7 @@ import unittest.mock
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "lib"))
 import tiers_check  # noqa: E402
+import tiers_probe  # noqa: E402
 
 # tiers-settings setup の書く設定がそろった settings.json
 GOOD_SETTINGS = '{"feedbackDrafts": "off", "permissions": {"deny": ["AskUserQuestion"]}}'
@@ -223,20 +224,20 @@ class RealProbe(unittest.TestCase):
         # 渡した PATH の上だけを探す: 置いたフォルダを渡せば見つかり、空の PATH では同じ名前も見つからない
         with tempfile.TemporaryDirectory() as folder:
             path = command_in(folder, "tiers-probe-command")
-            got = tiers_check.Probe(env={"PATH": folder}, platform="linux").which("tiers-probe-command")
+            got = tiers_probe.Probe(env={"PATH": folder}, platform="linux").which("tiers-probe-command")
             self.assertIsNotNone(got)
             self.assertTrue(os.path.samefile(got, path))
-            self.assertIsNone(tiers_check.Probe(env={"PATH": ""}, platform="linux").which("tiers-probe-command"))
-        self.assertIsNone(tiers_check.Probe(env={"PATH": ""}, platform="linux").which("tiers-no-such-command"))
+            self.assertIsNone(tiers_probe.Probe(env={"PATH": ""}, platform="linux").which("tiers-probe-command"))
+        self.assertIsNone(tiers_probe.Probe(env={"PATH": ""}, platform="linux").which("tiers-no-such-command"))
 
     def test_shell_has_falls_back_to_which_on_windows(self):
         # POSIX のシェルの無い所（win32）では PATH の上を探す: 置いたコマンドは在ると答え、無いコマンドは（PowerShell も無いので）無いと答える
         with tempfile.TemporaryDirectory() as folder:
             command_in(folder, "tiers-probe-command")
-            probe = tiers_check.Probe(env={"PATH": folder}, platform="win32")
+            probe = tiers_probe.Probe(env={"PATH": folder}, platform="win32")
             self.assertTrue(probe.shell_has("tiers-probe-command"))
             self.assertFalse(probe.shell_has("tiers-no-such-command"))
-        self.assertFalse(tiers_check.Probe(env={"PATH": ""}, platform="win32").shell_has("tiers-no-such-command"))
+        self.assertFalse(tiers_probe.Probe(env={"PATH": ""}, platform="win32").shell_has("tiers-no-such-command"))
 
     def test_shell_has_looks_for_powershell_functions_on_windows(self):
         # $PROFILE に書いた関数は PATH に無いので、在る方の PowerShell に Get-Command で聞く
@@ -246,14 +247,14 @@ class RealProbe(unittest.TestCase):
             calls.append(argv)
             return (0 if pathlib.PurePath(argv[0]).name == "powershell" else 1), ""
 
-        probe = tiers_check.Probe(env={"PATH": ""}, platform="win32")
+        probe = tiers_probe.Probe(env={"PATH": ""}, platform="win32")
         probe.which = lambda cmd: {"pwsh": "/ps/pwsh", "powershell": "/ps/powershell"}.get(cmd)
-        orig = tiers_check._run
-        tiers_check._run = fake_run
+        orig = tiers_probe._run
+        tiers_probe._run = fake_run
         try:
             self.assertTrue(probe.shell_has("claude-o'p"))
         finally:
-            tiers_check._run = orig
+            tiers_probe._run = orig
         self.assertEqual([pathlib.PurePath(c[0]).name for c in calls], ["pwsh", "powershell"])
         self.assertIn("Get-Command -Name 'claude-o''p'", calls[-1][-1])
 

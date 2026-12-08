@@ -16,6 +16,7 @@ import limits
 import rentx
 import roleload
 import roster
+import treelines
 import tierx
 import wiring
 from nodes import accounts, provision, role, sync, tools, tree
@@ -79,7 +80,7 @@ def _company(a, ports):
     if a.json:
         jsonio.dump({"companies": companies, "accounts": shown, "notes": notes}, None)
         return 0
-    print("\n".join(notes + tree.lines(companies) + (accounts.overview_lines(shown) if shown else [])))
+    print("\n".join(notes + treelines.lines(companies) + (accounts.overview_lines(shown) if shown else [])))
     return 0
 
 

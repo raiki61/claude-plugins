@@ -74,13 +74,14 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 try:
     from ports import chat, term  # noqa: E402
+    import cleankeep  # noqa: E402
     import config  # noqa: E402
     import gitx  # noqa: E402
     import health  # noqa: E402
     import roleopen  # noqa: E402
     import roleseat  # noqa: E402
     import roleshape  # noqa: E402
-    from nodes import clean, deliver, role, tree  # noqa: E402
+    from nodes import deliver, role, tree  # noqa: E402
 except (ImportError, SyntaxError) as _e:
     # どの会話の始まりにも走るので、PATH の python3 が古い（tomllib の無い 3.10 以前）ときも会話を邪魔しない
     print(f"works-dispatch: 役を足すフックを動かせない（Python 3.11 以上が要る: {_e}）", file=sys.stderr)
@@ -144,12 +145,12 @@ def put_env(attrs, env):
 def put_tmpdir(attrs, env, posix=os.name != "nt"):
     """部署の会話の Bash の一時の置き場（TMPDIR）を、その会話の裏の処理の置き場の中（$CLAUDE_JOB_DIR/tmp/tmpdir）に向ける 1 行を
     CLAUDE_ENV_FILE に足す（タスク 96620c。部署が /tmp に置いた venv や build の物が会話の後も残り、/ を埋めた）。その場所は会話を消すと
-    一緒に消え、部署を畳むときの一時の置き場の写し（clean.keep_tmp）も写さない。足した場所を返す。部署でない・裏の会話でない
+    一緒に消え、部署を畳むときの一時の置き場の写し（cleankeep.keep_tmp）も写さない。足した場所を返す。部署でない・裏の会話でない
     （CLAUDE_JOB_DIR が無い）・Windows（Git Bash に Windows の形のパスを渡さない）ときは足さずに None。"""
     path, job = env.get(chat.ENV_FILE), env.get(chat.JOB_ENV)
     if not attrs.get("role") or not path or not job or not posix:
         return None
-    where = os.path.join(job, "tmp", clean.TMPDIR_NAME)
+    where = os.path.join(job, "tmp", cleankeep.TMPDIR_NAME)
     os.makedirs(where, exist_ok=True)
     _append_line(path, f"export TMPDIR={shlex.quote(where)}")
     return where

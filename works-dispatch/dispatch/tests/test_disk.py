@@ -1,6 +1,6 @@
 """VM のディスク（/）を部署の作業場と一時の置き場で埋めないための部品（タスク 96620c）。部署の会話の Bash の TMPDIR（role_hook.put_tmpdir）・
 部署を立てる前の空きの確かめ（provision.room_need・room_short と --task）・サブエージェントの作業場の片付け（clean.agent_rows・remove_agent）・
-一時の置き場の写しで写さない物（clean.keep_tmp）。"""
+一時の置き場の写しで写さない物（cleankeep.keep_tmp）。"""
 
 import os
 import pathlib
@@ -13,6 +13,7 @@ from . import DISPATCH, fakegit  # noqa: F401
 from .test_dispatch import FakePorts, fake_cfg, run_main
 from .test_provision import git
 from . import scratch
+import cleankeep
 import gitx
 import role_hook
 from nodes import clean, provision
@@ -31,7 +32,7 @@ class TmpDir(unittest.TestCase):
 
     def test_department_bash_gets_tmpdir_under_the_job_folder_once(self):
         where = role_hook.put_tmpdir({"role": "担当"}, self.env, posix=True)
-        self.assertEqual(where, os.path.join(self.job, "tmp", clean.TMPDIR_NAME))
+        self.assertEqual(where, os.path.join(self.job, "tmp", cleankeep.TMPDIR_NAME))
         self.assertTrue(os.path.isdir(where))
         role_hook.put_tmpdir({"role": "担当"}, self.env, posix=True)   # やり直しの SessionStart でも 1 行のまま
         # 1 行のまま、シェルが読み戻すと置き場のパスになる（Windows の runner のパスは \ と : を含むので引用で包まれる）
@@ -244,7 +245,7 @@ class AgentBoards(unittest.TestCase):
         row = {"path": os.path.join(source, ".claude", "worktrees", "agent-a"), "branch": "worktree-agent-a", "head": "a" * 40}
         os.makedirs(row["path"])
         here = os.path.join(scratch(), "worktrees", "agent-a")
-        os.makedirs(os.path.join(here, clean.BOARDS))
+        os.makedirs(os.path.join(here, cleankeep.BOARDS))
 
         class G:
             git_dir = staticmethod(lambda path: here)
@@ -254,9 +255,9 @@ class AgentBoards(unittest.TestCase):
             def remove_worktree(source, path):
                 raise AssertionError("盤面を写せなければ消さない")
 
-        orig = clean._copy_over
-        clean._copy_over = lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
-        self.addCleanup(setattr, clean, "_copy_over", orig)
+        orig = cleankeep.copy_over
+        cleankeep.copy_over = lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
+        self.addCleanup(setattr, cleankeep, "copy_over", orig)
         out = clean.remove_agent(row, source, G)
         self.assertFalse(out["removed"])
         self.assertIn("graphloops の盤面を写せない", out["detail"])
@@ -275,28 +276,28 @@ class KeptTmpSkips(unittest.TestCase):
         self.g = G
 
     def test_tmpdir_rebuilt_folders_and_big_files_are_not_copied(self):
-        (self.tmp / clean.TMPDIR_NAME / "x").mkdir(parents=True)
-        (self.tmp / clean.TMPDIR_NAME / "x" / "f").write_text("tmp", encoding="utf-8")
+        (self.tmp / cleankeep.TMPDIR_NAME / "x").mkdir(parents=True)
+        (self.tmp / cleankeep.TMPDIR_NAME / "x" / "f").write_text("tmp", encoding="utf-8")
         (self.tmp / "work" / ".venv" / "lib").mkdir(parents=True)
         (self.tmp / "work" / ".venv" / "lib" / "m.py").write_text("x", encoding="utf-8")
         (self.tmp / "work" / "note.md").write_text("keep", encoding="utf-8")
         with open(self.tmp / "big.bin", "wb") as f:
-            f.truncate(clean.KEPT_FILE_LIMIT + 1)
-        n, dest = clean.keep_tmp(str(self.tmp), "/src", "s1", self.g)
+            f.truncate(cleankeep.KEPT_FILE_LIMIT + 1)
+        n, dest = cleankeep.keep_tmp(str(self.tmp), "/src", "s1", self.g)
         self.assertEqual(n, 2)   # work と big.bin（tmpdir は数えない）
         self.assertEqual(pathlib.Path(dest, "work", "note.md").read_text(encoding="utf-8"), "keep")
-        self.assertFalse(os.path.exists(os.path.join(dest, clean.TMPDIR_NAME)))
+        self.assertFalse(os.path.exists(os.path.join(dest, cleankeep.TMPDIR_NAME)))
         self.assertFalse(os.path.exists(os.path.join(dest, "work", ".venv")))
         self.assertFalse(os.path.exists(os.path.join(dest, "big.bin")))
-        listed = pathlib.Path(dest, clean.SKIPPED).read_text(encoding="utf-8")
+        listed = pathlib.Path(dest, cleankeep.SKIPPED).read_text(encoding="utf-8")
         self.assertIn(f"work{os.sep}.venv/\t-", listed)
-        self.assertIn(f"big.bin\t{clean.KEPT_FILE_LIMIT + 1}", listed)
-        self.assertIn(f"{clean.TMPDIR_NAME}/\t-", listed)
+        self.assertIn(f"big.bin\t{cleankeep.KEPT_FILE_LIMIT + 1}", listed)
+        self.assertIn(f"{cleankeep.TMPDIR_NAME}/\t-", listed)
 
     def test_only_tmpdir_means_nothing_to_copy(self):
-        (self.tmp / clean.TMPDIR_NAME).mkdir()
-        (self.tmp / clean.TMPDIR_NAME / "f").write_text("tmp", encoding="utf-8")
-        self.assertEqual(clean.keep_tmp(str(self.tmp), "/src", "s2", self.g), (0, None))
+        (self.tmp / cleankeep.TMPDIR_NAME).mkdir()
+        (self.tmp / cleankeep.TMPDIR_NAME / "f").write_text("tmp", encoding="utf-8")
+        self.assertEqual(cleankeep.keep_tmp(str(self.tmp), "/src", "s2", self.g), (0, None))
 
 
 if __name__ == "__main__":

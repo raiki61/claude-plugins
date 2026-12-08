@@ -15,7 +15,7 @@ from . import schemacheck
 import gitx
 import orders
 import convos
-import delivers
+import deliver_find
 import reminds
 import todo
 from nodes import deliver, wake
@@ -188,9 +188,9 @@ class Flow(unittest.TestCase):
         got = json.loads(shown(r, True)[1])
         self.assertEqual(schemacheck.check(got, schemacheck.schema("todo")), [])
         self.assertEqual(([x["id"] for x in got["reminders"]], got["held_by"]), ([r], [A]))
-        self.assertIn(r, delivers.ledger_asks(self.attrs, self.ports, str(self.root)))   # 結果報告の担当者に書ける
+        self.assertIn(r, deliver_find.ledger_asks(self.attrs, self.ports, str(self.root)))   # 結果報告の担当者に書ける
         self.assertEqual(self.call(reminds.close, remind_done=r)[0], 0)
-        self.assertNotIn(r, delivers.ledger_asks(self.attrs, self.ports, str(self.root)))   # 閉じた物は今までどおり止める
+        self.assertNotIn(r, deliver_find.ledger_asks(self.attrs, self.ports, str(self.root)))   # 閉じた物は今までどおり止める
         self.assertEqual(shown("ffffff")[0], 2)
         rc, out = shown(r, page=str(self.root / "p.html"))
         self.assertEqual(rc, 2, out)   # ページはタスクの木だけ。黙って標準出力に出さない

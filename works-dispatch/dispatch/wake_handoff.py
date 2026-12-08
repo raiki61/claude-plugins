@@ -20,7 +20,7 @@ import rolelaunch
 import wakenames
 import wakequeue
 import wakestate
-from nodes import accounts, batch, deliver, land, landqueue, provision, role, tree
+from nodes import accounts, batch, deliver, land, landqueue, landrebase, provision, role, tree
 
 
 # 会話の始まり（SessionStart）のうち、会話が空で始まった物（source）。ほかの始まり（resume・compact）は前の会話を持っている
@@ -204,7 +204,7 @@ def _restart_note(got, attrs, r, said):
 
 def adopt_batch(got, attrs, main):
     """always の部署の作業場のブランチが、前の束でメインブランチ main に写しが入った物のままなら（HEAD が束に重ねる前の先頭と同じ）、写しに
-    替える（--land の受け取りと同じ手。batch.adoptable と land.adopt）。受け取ったら添える文、受け取る物が無ければ None。
+    替える（--land の受け取りと同じ手。batch.adoptable と landrebase.adopt）。受け取ったら添える文、受け取る物が無ければ None。
     束の後に commit を足した作業場（受け取りの手が onto）は替えない（足した commit は書きかけで、部署の次の --land が受け取って入れる）。"""
     root, cwd = got["root"], got["cwd"]
     info = tree.read_info(root, os.path.dirname(config.path_of(attrs.get("config"), os.environ)), gitx)
@@ -218,7 +218,7 @@ def adopt_batch(got, attrs, main):
     if not hit or hit[0] != "reset":
         return None
     _, record, row = hit
-    new, notes = land.adopt(cwd, branch, row, "reset", gitx)
+    new, notes = landrebase.adopt(cwd, branch, row, "reset", gitx)
     provision.mark(cwd, root, {"base": record["candidate"]}, gitx)
     return "；".join([f"束（束ね役 {record.get('leader') or '-'}）でメインブランチに入った中身を受け取った（ブランチ {branch} を写し "
                      f"{new[:7]} に替えた）", *notes])

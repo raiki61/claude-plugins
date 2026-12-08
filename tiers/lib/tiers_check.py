@@ -42,158 +42,16 @@ import json
 import os
 import re
 import shlex
-import shutil
-import subprocess
 import sys
-import tempfile
 
+import tiers_guide
+import tiers_probe
 import tiers_settings as settings
 import tiers_statusline as statusline
 
 SCHEMA = 1
 TOP = 3
 TIERS = {0: "Claude Code だけ", 1: "gh（GitHub の CLI）", 2: "herdr と、アカウントの起動コマンド", 3: "Archon"}
-
-# 入れ方。キーは sys.platform の頭（darwin・win32・それ以外は linux の扱い）
-INSTALL = {
-    "claude": {
-        "darwin": ["curl -fsSL https://claude.ai/install.sh | bash"],
-        "linux": ["curl -fsSL https://claude.ai/install.sh | bash"],
-        "win32": ["irm https://claude.ai/install.ps1 | iex   （PowerShell）"],
-    },
-    "gh": {
-        "darwin": ["brew install gh"],
-        "linux": ["sudo apt install gh   （Debian・Ubuntu。ほかは https://github.com/cli/cli#installation ）"],
-        "win32": ["winget install --id GitHub.cli"],
-    },
-    "herdr": {
-        "darwin": ["curl -fsSL https://herdr.dev/install.sh | sh   （か brew install herdr）"],
-        "linux": ["curl -fsSL https://herdr.dev/install.sh | sh"],
-        "win32": ['powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"'],
-    },
-    "archon": {
-        "darwin": ["curl -fsSL https://archon.diy/install | bash   （か brew install coleam00/archon/archon）"],
-        "linux": ["curl -fsSL https://archon.diy/install | bash"],
-        "win32": ["irm https://archon.diy/install.ps1 | iex   （PowerShell）"],
-    },
-}
-
-
-def _os_key(platform):
-    if platform.startswith("darwin"):
-        return "darwin"
-    if platform.startswith("win"):
-        return "win32"
-    return "linux"
-
-
-def _run_apart(argv, env=None):
-    """(終了コード, 標準出力, 標準エラー)。起動できなければ (None, "", 訳)。"""
-    try:
-        p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
-    except OSError as e:
-        return None, "", str(e)
-    return p.returncode, p.stdout or "", p.stderr or ""
-
-
-def _run(argv):
-    """(終了コード, 標準出力と標準エラーを合わせた文)。起動できなければ (None, 訳)。"""
-    code, out, err = _run_apart(argv)
-    return code, out + err
-
-
-def _posix_shell(env, platform):
-    """利用者のログインのシェル。POSIX のシェルが無い所（Windows）では None。"""
-    if _os_key(platform) == "win32":
-        return None
-    return env.get("SHELL") or "/bin/sh"
-
-
-class Probe:
-    """外への口。試験は同じ名前の口を持つ偽物を渡す。"""
-
-    def __init__(self, env=None, platform=None):
-        self.env = os.environ if env is None else env
-        self.platform = platform or sys.platform
-
-    def which(self, cmd):
-        return shutil.which(cmd, path=self.env.get("PATH"))
-
-    def run(self, argv):
-        return _run(argv)
-
-    def run_apart(self, argv):
-        """機械向けの出力（JSON）を読む口。標準エラーを混ぜない。"""
-        return _run_apart(argv)
-
-    def run_in(self, argv, config_dir):
-        """CLAUDE_CONFIG_DIR を config_dir にして打つ (終了コード, 標準出力, 標準エラー)。"""
-        return _run_apart(argv, env={**self.env, "CLAUDE_CONFIG_DIR": config_dir})
-
-    def read(self, path):
-        """ファイルの中身。無ければ None。読めなければ OSError。"""
-        return statusline.read_file(path)
-
-    def isdir(self, path):
-        return os.path.isdir(path)
-
-    def auth_status(self, cmd):
-        """cmd auth status --json の (終了コード, 出力の JSON の字)。起動コマンドはシェルの関数のことが多く、ログインの鍵もシェルの
-        設定が渡すことがある（CLAUDE_CODE_OAUTH_TOKEN）ので、shell_has と同じシェルで打つ。出力は一時のファイルに書かせて読む
-        （シェルの設定ファイルが標準出力に出す字を JSON に混ぜない）。起動できなければ (None, 訳)。"""
-        fd, out = tempfile.mkstemp(prefix="tiers-auth-", suffix=".json")
-        os.close(fd)
-        try:
-            shell = _posix_shell(self.env, self.platform)
-            if shell is not None:
-                code, text = _run([shell, "-lic", f"{shlex.quote(cmd)} auth status --json > {shlex.quote(out)}"])
-            else:
-                code, text = None, f"{cmd} を起動できる PowerShell が無い"
-                quoted, target = ("'" + x.replace("'", "''") + "'" for x in (cmd, out))
-                for ps in ("pwsh", "powershell"):
-                    exe = self.which(ps)
-                    if exe:
-                        code, text = _run([exe, "-NoLogo", "-NonInteractive", "-Command",
-                                           f"& {quoted} auth status --json | Out-File -FilePath {target} -Encoding utf8; "
-                                           "exit $LASTEXITCODE"])
-                        break
-                else:
-                    path = self.which(cmd)
-                    if path:
-                        code, out_text, err_text = _run_apart([path, "auth", "status", "--json"])
-                        return code, out_text if out_text.strip() else err_text
-            if code is None:
-                return code, text
-            with open(out, encoding="utf-8-sig") as f:   # Windows PowerShell 5 の utf8 は BOM を付ける
-                got = f.read()
-            return code, got if got.strip() else text   # 何も書かなければ、シェルの出した訳（コマンドが無いなど）を返す
-        except OSError as e:
-            return None, str(e)
-        finally:
-            try:
-                os.unlink(out)
-            except OSError:
-                pass
-
-    def shell_has(self, cmd):
-        """ログインかつ対話のシェル（-lic）でそのコマンドが見つかるか。シェルの関数と別名も数える。
-        アカウントの起動コマンドは、シェルの設定に書いた関数であることが多く、PATH を探すだけでは見つからないため。
-        Windows では PATH の上と、PowerShell（pwsh と Windows PowerShell の在る方。どちらも $PROFILE を読む）の関数を探す。"""
-        shell = _posix_shell(self.env, self.platform)
-        if shell is None:
-            if self.which(cmd) is not None:
-                return True
-            quoted = "'" + cmd.replace("'", "''") + "'"
-            for ps in ("pwsh", "powershell"):
-                exe = self.which(ps)
-                if exe:
-                    code, _ = _run([exe, "-NoLogo", "-NonInteractive", "-Command",
-                                    f"if (Get-Command -Name {quoted} -ErrorAction SilentlyContinue) {{ exit 0 }} else {{ exit 1 }}"])
-                    if code == 0:
-                        return True
-            return False
-        code, _ = _run([shell, "-lic", f"command -v {shlex.quote(cmd)}"])
-        return code == 0
 
 
 def _item(tier, name, found=None, problem=None, fix=(), guide=()):
@@ -211,7 +69,7 @@ def _first_line(text):
 def _installed(probe, tier, cmd, label, version_args, guide=()):
     """コマンドが PATH に在り、版を出せるか。(点検の項目, コマンドのパスか None)"""
     path = probe.which(cmd)
-    install = INSTALL[cmd][_os_key(probe.platform)]
+    install = tiers_guide.INSTALL[cmd][tiers_probe.os_key(probe.platform)]
     if not path:
         return _item(tier, label, problem=f"{cmd} が PATH に無い", fix=install, guide=guide), None
     code, out = probe.run([path, *version_args])
@@ -295,7 +153,7 @@ HERDR_LINK = re.compile(r"^claude:\s+(current|outdated|not installed|unknown)\b"
 def check_herdr_links(probe, herdr, config_dirs):
     """フォルダごとの、herdr の Claude Code の連携の点検の項目（段 2）。連携はフォルダごとに入れる物で、入っていないアカウントの会話は
     herdr から会話の状態が見えない（待ち受けと部署の様子の元）。"""
-    os_key = _os_key(probe.platform)
+    os_key = tiers_probe.os_key(probe.platform)
     out = []
     for d in config_dirs:
         label = f"herdr の連携（{d}）"
@@ -309,7 +167,7 @@ def check_herdr_links(probe, herdr, config_dirs):
             out.append(_item(2, label, found="入っている"))
         elif m and m.group(1) in ("outdated", "not installed"):
             out.append(_item(2, label, problem=f"herdr の Claude Code の連携が{'古い' if m.group(1) == 'outdated' else '入っていない'}",
-                             fix=fix, guide=herdr_link_guide(os_key)))
+                             fix=fix, guide=tiers_guide.herdr_link_guide(os_key)))
         else:
             seen = next((line.strip() for line in (text or "").splitlines() if line.startswith("claude")), "") or _first_line(text + err)
             out.append(_item(2, label, problem=f"herdr integration status の claude の行が読めない（終了コード {code}）: {seen[:200]}",
@@ -424,76 +282,11 @@ def check_gh(probe):
     return [item, _item(1, "gh のログイン", found="gh auth status が通る")]
 
 
-def herdr_link_guide(os_key):
-    """Claude Code の連携（herdr integration install claude）の案内。herdr が無いときも動いていないときも出す。"""
-    if os_key == "win32":
-        per_dir = ('$env:CLAUDE_CONFIG_DIR = "$HOME\\.claude-p2"; herdr integration install claude; '
-                   "Remove-Item Env:CLAUDE_CONFIG_DIR   （PowerShell）")
-    else:
-        per_dir = 'CLAUDE_CONFIG_DIR="$HOME/.claude-p2" herdr integration install claude'
-    return [
-        "Claude Code の連携: herdr integration install claude を打つ。Claude Code の会話が始まると、その会話の識別子を herdr に"
-        "知らせるフックを、Claude Code の設定のフォルダ（環境変数 CLAUDE_CONFIG_DIR、無ければ ~/.claude）に足す。"
-        "同じ物が既に在れば何も書き換えない。入っているかは herdr integration status で見る",
-        "アカウントごとに設定のフォルダを分けているなら、フォルダごとに入れる（~/.claude-p2 は例）: " + per_dir,
-    ]
-
-
-def herdr_install_guide(os_key):
-    """herdr が無い（版を出せない）ときの案内。入れ方のコマンド（fix）の前後に要ること。"""
-    if os_key == "win32":
-        out = [
-            "Windows は WSL を通さずにネイティブで動く（一般提供。Linux・macOS と違う所は herdr の文書の Windows support に在る）。"
-            "Windows の ARM64 は x86_64 の版をエミュレーションで動かす",
-            "エンドポイントのセキュリティが PowerShell のインストーラを止めるときは、コマンドプロンプトで: "
-            "curl.exe -fsSLo install.cmd https://herdr.dev/install.cmd && install.cmd && del install.cmd",
-            "インストーラは版ごとのフォルダを %USERPROFILE%\\.herdr\\packages\\standalone\\releases の下に置き、今の版のフォルダを PATH に入れる。"
-            "シェルが herdr を見つけないときは端末を開き直す",
-            "手で落とすなら GitHub の releases の herdr-windows-x86_64.zip。中の herdr.exe だけを写さず、展開したフォルダごと置く"
-            "（同じフォルダの ConPTY の実行時のファイルが要る）",
-        ]
-    else:
-        out = [
-            "インストーラは herdr を ~/.local/bin に置く（環境変数 HERDR_INSTALL_DIR で替えられる）。"
-            "シェルが herdr を見つけないときは、端末を開き直すか、そのフォルダが PATH に在るかを見る",
-            "ほかの入れ方: Homebrew（brew install herdr）・mise（mise use -g herdr）・Nix。"
-            "更新は、インストーラで入れた物は herdr update、パッケージマネージャで入れた物はそのパッケージマネージャで",
-        ]
-    return out + ["入ったかは herdr --version で確かめる"] + herdr_link_guide(os_key)
-
-
-def herdr_start_guide(os_key):
-    """herdr が動いていないときの案内。"""
-    return ["初めて起動すると初回の案内が出る。進めると設定の integrations のタブが開き、PATH に在るエージェントの連携を入れられる"] \
-        + herdr_link_guide(os_key)
-
-
-# アカウントの起動コマンドの案内。名前（claude-p2）とフォルダ（~/.claude-p2）は例で、点検は決め打ちしない
-LAUNCHER_GUIDE = [
-    "アカウントが 1 つなら、このコマンドは作らなくてよい。--launcher を省けば claude をそのまま見る"
-    "（呼んだプラグインの設定でも、アカウントを 1 つにして起動するコマンドを claude にすれば動く）",
-    "アカウントを分けるなら、アカウントごとに Claude Code の設定のフォルダを分け、そのフォルダを環境変数 CLAUDE_CONFIG_DIR に"
-    "入れて claude を起動するコマンド（シェルの関数か別名）を作る。下の claude-p2 と ~/.claude-p2 は例で、名前とフォルダは自由。"
-    "作った名前を --launcher で渡す",
-    'bash: ~/.bashrc に claude-p2() { CLAUDE_CONFIG_DIR="$HOME/.claude-p2" claude "$@"; } を書く。'
-    "点検はログインのシェルで探すので、~/.bash_profile が ~/.bashrc を読まないなら、~/.bash_profile に "
-    "[ -f ~/.bashrc ] && . ~/.bashrc も足す",
-    'zsh: ~/.zshrc に同じ関数 claude-p2() { CLAUDE_CONFIG_DIR="$HOME/.claude-p2" claude "$@"; } を書く',
-    "bash・zsh で別名にするなら: alias claude-p2='CLAUDE_CONFIG_DIR=\"$HOME/.claude-p2\" claude'",
-    "PowerShell: $PROFILE のファイル（無ければ New-Item -ItemType File -Force $PROFILE で作る）に "
-    'function claude-p2 { $old = $env:CLAUDE_CONFIG_DIR; $env:CLAUDE_CONFIG_DIR = Join-Path $HOME .claude-p2; '
-    "try { claude @args } finally { $env:CLAUDE_CONFIG_DIR = $old } } を書く。"
-    "PowerShell の別名（Set-Alias）は引数や環境変数を持てないので、関数にする",
-    "新しい設定のフォルダで初めて起動すると、ログインを求められる。そのアカウントでログインする",
-    "書いたら端末を開き直してから点検し直す",
-]
-
-
 def check_herdr(probe, launchers, config_dirs=(), dirs=None):
     """dirs は、起動コマンド → 設定のフォルダ（_login が控える。段 0 の claude の分も入る）。"""
     dirs = {} if dirs is None else dirs
-    os_key = _os_key(probe.platform)
-    item, path = _installed(probe, 2, "herdr", "herdr", ["--version"], guide=herdr_install_guide(os_key))
+    os_key = tiers_probe.os_key(probe.platform)
+    item, path = _installed(probe, 2, "herdr", "herdr", ["--version"], guide=tiers_guide.herdr_install_guide(os_key))
     out = [item]
     if path:
         # herdr status server --json（0.9.3 で読んだ形: {"status": "running", "running": true, …, "socket": "<パス>"}。動いていなければ
@@ -514,7 +307,7 @@ def check_herdr(probe, launchers, config_dirs=(), dirs=None):
             said = (f"herdr の server が動いていない{where}" if isinstance(got, dict)
                     else f"herdr status server --json の答えが読めない（終了コード {code}）: {_first_line(text + err)[:200]}")
             out.append(_item(2, "herdr の動き", problem=said,
-                             fix=["作業するフォルダで herdr を起動する: herdr"], guide=herdr_start_guide(os_key)))
+                             fix=["作業するフォルダで herdr を起動する: herdr"], guide=tiers_guide.herdr_start_guide(os_key)))
         out += check_herdr_links(probe, path, config_dirs)
         out += check_statusline(probe, config_dirs)
     found = []
@@ -528,20 +321,20 @@ def check_herdr(probe, launchers, config_dirs=(), dirs=None):
             out.append(_item(2, f"起動コマンド {cmd}", problem=f"アカウントの起動コマンド {cmd} がシェルで見つからない",
                              fix=[f"シェルの設定に {cmd} を足す（中身は、そのアカウントの CLAUDE_CONFIG_DIR を決めて claude を起動する関数か別名）。"
                                   "アカウントが 1 つなら claude のままでよい"],
-                             guide=LAUNCHER_GUIDE))
+                             guide=tiers_guide.LAUNCHER_GUIDE))
     return out + check_settings(probe, found, dirs, config_dirs)
 
 
 def check_archon(probe):
     path = probe.which("archon")
     if not path:
-        return [_item(3, "Archon", problem="archon が PATH に無い", fix=INSTALL["archon"][_os_key(probe.platform)])]
+        return [_item(3, "Archon", problem="archon が PATH に無い", fix=tiers_guide.INSTALL["archon"][tiers_probe.os_key(probe.platform)])]
     return [_item(3, "Archon", found=path)]
 
 
 def check(tier, launchers=(), probe=None, config_dirs=()):
     """段 0〜tier を点検した結果（--json の形の dict）。config_dirs を渡せば、フォルダごとの点検も足す。"""
-    probe = probe or Probe()
+    probe = probe or tiers_probe.Probe()
     config_dirs = list(dict.fromkeys(config_dirs))
     dirs = {}   # 起動コマンド → 設定のフォルダ（ログインの点検が控える）
     items = check_claude(probe, dirs) + check_plugins(probe, config_dirs)

@@ -43,7 +43,7 @@ def nudge(a, ports, cwd):
     why = unstick.stuck_why(dest_inbox, place_dir, dept)
     if not why:
         n = len(wakequeue.queued(dest_inbox, place_dir))
-        # 窓に会話が居なければ、順番待ちの有無によらず、--tree の「会話が居ない」（tree.away_note）と同じ見分けで戻す。以前は順番待ちが
+        # 窓に会話が居なければ、順番待ちの有無によらず、--tree の「会話が居ない」（treelines.away_note）と同じ見分けで戻す。以前は順番待ちが
         # 在ると「止まっていない」で何もせず、--tree は「--nudge で戻して結果報告を促す」と出していた（2026-11-03、my_notes の業務改革。タスク番号 481ed4）
         to = convos.listener(dest_inbox, company["name"], dept["attrs"].get("name"))[0]
         if convos.talk_away(dept, ports):

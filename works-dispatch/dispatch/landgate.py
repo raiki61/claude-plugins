@@ -6,7 +6,7 @@ import os
 import shutil
 import subprocess
 
-from nodes import deliver, land
+from nodes import deliver, land, landcheck
 import gitx
 
 # 手元の検証に渡す環境変数の名前（land_env。gates の coldread-gate.py の LAND_TIP・LAND_KEY・LAND_BRANCH と同じ字）
@@ -69,13 +69,13 @@ def gate(run, head, candidate, where, riders=()):
         if where == run.path:
             sweep(where, g.untracked(where) - before)
         return ({"result": "green" if code == 0 else "red"}, f"手元の検証 {rules['check']}",
-                land.fail_points(said.splitlines()), None)
+                landcheck.fail_points(said.splitlines()), None)
     ref = gate_ref(rules["gate"], run.name, run.branch, where, (run.main, run.branch, *riders))
     land.publish(where if riders else run.path, candidate, ref, g)   # push は部署の作業場から（下の advance と同じ訳）。束は候補の木から
     print(f"ゲートに出した: {ref}（commit {candidate[:7]}）")
     verdict = land.wait_gate(run.repo.repo, ref, candidate, run.ports.gh, run.env, run.pause)
     label = f"CI {ref}" + (f" {verdict['run'].get('url')}" if verdict.get("run") else "")
-    points = run.ports.gh.run_failure(run.repo.repo, verdict["run"]["id"], land.FAIL_LINES, env=run.env) \
+    points = run.ports.gh.run_failure(run.repo.repo, verdict["run"]["id"], landcheck.FAIL_LINES, env=run.env) \
         if verdict["result"] == "red" else []
     return verdict, label, points, ref
 
