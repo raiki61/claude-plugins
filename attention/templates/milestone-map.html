@@ -9,7 +9,7 @@
 <!--
 マイルストーンの地図の雛形。埋めるのは attention/scripts/milestone-map.py（手で埋めない）。
   - body の頭の差し込み口: 見出し・数・クリティカルパスの 1 行・ツールバー・地図の入れ物
-  - id="map-data": 地図の材料（列・マイルストーン・issue・線）。形は milestone-map.py の view()
+  - id="map-data": 地図の材料（列・マイルストーン・issue・線）。形は scripts/lib/milestone_page.py の view()
 どの列に置くかは Python が決め、画面の上の座標はこのスクリプトが決める（枠の開け閉めで置き直すため）。
 色は /catchup と同じ Primer の functional の token（@primer/primitives）。VS Code の暗い色の設定にも合わせる。
 -->
@@ -392,7 +392,7 @@ const CALC = {
   function part(c, list, done) {
     const linked = list.filter(i => linkedSet.has(i.n)), loose = list.filter(i => !linkedSet.has(i.n));
     const ranks = linked.map(i => i.rank);
-    // 行は Python が決める（milestone-map.py の part_rows。段ごとに上から詰め、止めている側と同じ行に並べて鎖を横 1 本にし、
+    // 行は Python が決める（scripts/lib/milestone_graph.py の part_rows。段ごとに上から詰め、止めている側と同じ行に並べて鎖を横 1 本にし、
     // 線の交差が少なくなる順に並べる）
     const row = new Map(linked.map(i => [i.n, i.row || 0]));
     return { c, list, linked, loose, done, fold: FOLD ? loose.filter(i => i.state === "idle") : [],
