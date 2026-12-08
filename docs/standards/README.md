@@ -266,8 +266,8 @@ BSD と GNU で振る舞いの違うコマンドを、無い時の代わりの�
 持ち主の言葉（「ライブラリ化できるものはそろってきてますか」「ライブラリを意識したかっこいい作りにしていきますか」）を受け、works を除く全部のプラグインを棚卸しし、ライブラリにする物と留める物を分け、配り方を既製品と比べて[設計の文書](../specs/2026-12-08-shared-libraries-design.md)にした。続けて守る決まりは[プラグインをまたぐライブラリ](shared-libraries.md)の標準にした。どれも今壊れてはいない（今の写しは全部 `scripts/shared-copies.py` が揃いを見ている）。
 
 - 11-1 正本を `libs/` に集め（claude_auth・multi-account・pick-python・新しい filex）、`.claude/company.toml` の仕組みの受け持ちに `libs/` を足し、works-dispatch を新しい形にする。状態: 頼んだ（仕組み 20261208-111744-80e4d6）
-- 11-2 attention の claude_auth の写しを `scripts/lib/vendor/` へ移し、`run-python.sh` を pick-python に、原子的な書き込みを filex に替える（11-1 の後）。状態: 頼んだ（見渡し 20261208-111819-366205）
-- 11-3 gates の写しを `hooks/vendor/` へ移し、ロックと原子的な書き込みを filex に替える（11-1 の後）。状態: 頼んだ（点検 20261208-111822-ff09bf）
+- 11-2 attention の claude_auth の写しを `scripts/lib/vendor/` へ移し、`run-python.sh` を pick-python の写し（`scripts/vendor/`）に、原子的な書き込みを filex に替える（11-1 の後）。状態: 頼んだ（見渡し 20261208-111819-366205）
+- 11-3 gates の claude_auth の写しを `hooks/vendor/` へ移し（pick-python の写しは 11-1 が移す）、ロックと原子的な書き込みを filex に替える（11-1 の後）。状態: 頼んだ（点検 20261208-111822-ff09bf）
 - 11-4 convergence-loops の `run-python.sh` を pick-python の写しに替える（11-1 の後）。状態: 頼んだ（見直し 20261208-111834-454a7d）
 - 11-5 tiers と rent-or-buy の原子的な書き込みを filex の写しに替える（11-1 の後）。状態: 頼んだ（仕組み 20261208-111844-5c21de）
 - 11-6 `scripts/shared-copies.py` に、写しが `vendor/` の下に在ることと、パッケージの写しに欠けが無いことを見る項目を足す。状態: 頼んだ（作業 20261208-111805-59cfd1）
