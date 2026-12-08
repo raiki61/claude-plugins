@@ -6,18 +6,26 @@
 リポジトリの他の場所は無い)。だから実行時に 1 か所を共有する道が無く、**写して配るしかない**。
 代わりに、写しが割れたら赤くなるチェックをここに置く。
 
-**走査対象は印から導く**(名前を手で並べない)。本文のどこか（ふつうは docstring）に `MARK` の 1 文を持つ `.py` と、frontmatter(先頭の
-`---` の間)の YAML の注記の行に `MARK` を持つ `.md` を集め、同じファイル名のものを 1 組として見る。3 つ目の写しを
-作った周に、誰も見ない写しが増える形にしない。`.md` は frontmatter の中だけを見る——役の定義(agents/*.md)は本文が
-そのまま役への指示になるので、印を本文に置かない。本文で印の文言に触れる文書(このツールの説明など)を写しに数えない。
+**走査対象は印から導く**(名前を手で並べない)。印は `shared-copy: <正本のリポジトリの中の path>` だけの 1 行(頭に `# ` を付けて
+よい)。`.py` は本文のどこか（ふつうは docstring か頭のコメント）、`.md` は frontmatter(先頭の `---` の間)の YAML の注記の行に
+書く。同じ正本を名指す本文を 1 組として見る。3 つ目の写しを作った周に、誰も見ない写しが増える形にしない。`.md` は frontmatter
+の中だけを見る——役の定義(agents/*.md)は本文がそのまま役への指示になるので、印を本文に置かない。行の全体が印の形の行だけを
+印に数えるので、本文で印に触れる文書(このツールの説明など。`` ` `` で囲む)を写しに数えない。
+
+**印を ASCII の 1 行にした訳。** 前の印は日本語の 1 文「この本文は複数のプラグインに写しで在る」だった。2026-12-06 の 7064baa8
+(attention の画面の語の直し)で、語の直し(works-dispatch/dispatch/terms.py の --fix)が「写しで在る」を「写しである」に書き換え、
+attention と works-dispatch/dispatch/vendor の写し 7 組が組ごと印を失い、照合から黙って外れた(組ごと消えると、割れも写し先の
+無さも出ない)。語の直しの辞書は日本語の言い方を当てるので、ASCII の印と path は書き換わらない。正本の path を印に持たせ、
+正本が在り自分を名指す印を持つことも見るので、正本の名前を替えた・正本の印が崩れた・名前の同じ別の物が混ざった、も赤になる。
 
 使い方:
     python3 scripts/shared-copies.py                     # 確かめる(tests/run.sh がこれを呼ぶ)
     python3 scripts/shared-copies.py --sync <直した写し>  # その 1 本を組の全員へ配る
 
-終了コード: 0 = 揃っている / 1 = 割れている・写し先が無い・走査が空回り・読めない本文が在る / 2 = 使い方が違う
+終了コード: 0 = 揃っている / 1 = 割れている・写し先が無い・正本が無いか印が無い・走査が空回り・読めない本文が在る / 2 = 使い方が違う
 """
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -28,36 +36,52 @@ for _s in (sys.stdout, sys.stderr):
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SELF = pathlib.Path(__file__).resolve()  # 印を**データとして**持つのはこのツールだけ——走査からは外す
-MARK = "この本文は複数のプラグインに写しで在る"
+# 印の行: 行の全体が `shared-copy: <path>`（頭に `# ` を付けてよい）。path はリポジトリの直下からの相対で、空白を含まない
+MARK = re.compile(r"^(?:#[ \t]*)?shared-copy:[ \t]*(\S+)[ \t]*$", re.M)
 
 
 def marked(p):
-    """p が写しだと名乗っているか(.py は本文のどこか、.md は frontmatter の中)。"""
+    """p が写しだと名乗っていれば、名指す正本の path の一覧（.py は本文のどこか、.md は frontmatter の中）。名乗らなければ空。"""
     text = p.read_text(encoding="utf-8")
     if p.suffix == ".md":
         if not text.startswith("---\n"):
-            return False
+            return []
         end = text.find("\n---", 4)
         text = text[4:end] if end != -1 else ""
-    return MARK in text
+    return sorted(set(MARK.findall(text)))
 
 
 def groups():
-    """(印を持つ本文のファイル名ごとの組, 読めなかった [(パス, 訳)])。読めない物は写しかどうか決まらないので、組から黙って外さずに
-    呼ぶ側へ返す（3 つの組の 1 つが読めずに 2 つに減っても、残りが揃えば通ってしまう）。"""
+    """(名指す正本の path ごとの組, 読めなかった・印の形が違う [(パス, 訳)])。読めない物は写しかどうか決まらないので、組から黙って
+    外さずに呼ぶ側へ返す（3 つの組の 1 つが読めずに 2 つに減っても、残りが揃えば通ってしまう）。"""
     # 見るのは git の載る物（載った物と、まだ add していない無視されない物）。手元に置いただけの無視されるファイルで止めない
     names = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                            capture_output=True, text=True, encoding="utf-8", check=True).stdout.split("\0")
-    out, unread = {}, []
+    out, bad = {}, []
     for p in sorted({ROOT / x for x in names if x.endswith((".py", ".md"))}):
         if p.resolve() == SELF:
             continue
         try:
-            if marked(p):
-                out.setdefault(p.name, []).append(p)
+            canon = marked(p)
         except (OSError, UnicodeDecodeError) as e:
-            unread.append((p, e))
-    return out, unread
+            bad.append((p, f"読めないので写しかどうかを確かめられない({type(e).__name__}: {e})"))
+            continue
+        if len(canon) > 1:
+            bad.append((p, f"印が違う正本を {len(canon)} つ名指している({'・'.join(canon)})。1 つにせよ"))
+        elif canon:
+            out.setdefault(canon[0], []).append(p)
+    return out, bad
+
+
+def canon_problems(gs):
+    """正本の path ごとに、正本が在って組に入っているか（自分を名指す印を持つか）。名前を替えた・正本の印が崩れたを赤にする。"""
+    out = []
+    for canon, ps in sorted(gs.items()):
+        c = ROOT / canon
+        if c not in ps:
+            why = "正本に自分を名指す印が無い" if c.is_file() else "正本のファイルが無い"
+            out.append(f"NG shared-copy: {canon}: {why}(名指す写し: {'・'.join(rel(p) for p in ps)})")
+    return out
 
 
 def rel(p):
@@ -69,7 +93,7 @@ def check(gs):
         print("NG 写しだと名乗る本文が 1 つも無い(走査が空回り——このチェックは何も測っていない)")
         return 1
     bad = 0
-    for name, ps in sorted(gs.items()):
+    for name, ps in sorted(gs.items()):  # name は名指す正本の path
         where = [rel(p) for p in ps]
         if len(ps) < 2:
             print(f"NG {where[0]}: 写しだと名乗っているのに写し先が無い(配られていない。印を外すか、配れ)")
@@ -93,9 +117,9 @@ def check(gs):
 
 def sync(src, gs):
     src = pathlib.Path(src).resolve()
-    ps = gs.get(src.name, [])
-    if src not in ps:
-        print(f"NG {src} は写しの組に無い(印『{MARK}』を持つ .py か、frontmatter に持つ .md を指せ)")
+    ps = next((ps for ps in gs.values() if src in ps), [])
+    if not ps:
+        print(f"NG {src} は写しの組に無い(印の行 `shared-copy: <正本の path>` を持つ .py か、frontmatter に持つ .md を指せ)")
         return 2
     data = src.read_bytes()
     wrote = [p for p in ps if p != src and p.read_bytes() != data]
@@ -106,10 +130,13 @@ def sync(src, gs):
 
 
 def main(argv):
-    gs, unread = groups()
-    for p, e in unread:
-        print(f"NG {rel(p)}: 読めないので写しかどうかを確かめられない({type(e).__name__}: {e})")
-    if unread:
+    gs, bad = groups()
+    for p, why in bad:
+        print(f"NG {rel(p)}: {why}")
+    lost = canon_problems(gs)
+    for line in lost:
+        print(line)
+    if bad or lost:
         return 1
     if not argv:
         return check(gs)

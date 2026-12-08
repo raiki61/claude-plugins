@@ -14,7 +14,7 @@
 #   src/resolvers/source_root.rs はルートを HashSet に集めるので並びが決まらない）。
 # - 入口は誰からも import されない一番上の層（名前にハイフンが在るか、`python3 <入口>` で打つ物）なので、外しても守る向きは減らない。
 # my_notes で作り直し中の check-world（steps/world/ と、そこを sys.path に足す scripts/steps-prep.py）はルートの外で、見ない。
-# lib/ の写し（docstring に「この本文は複数のプラグインに写しで在る」の印の在る claude_auth.py など）の中身は
+# lib/ の写し（印の行 `shared-copy: <正本の path>` の在る claude_auth.py など）の中身は
 # scripts/shared-copies.py の組のままで、ここでは置き場と向きだけを書く。
 
 source_roots = ["scripts/lib"]

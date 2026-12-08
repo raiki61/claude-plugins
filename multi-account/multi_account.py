@@ -2,6 +2,7 @@
 """複数のアカウントの Claude Code と gh を使い分ける部品。アカウントの一覧を読み、使用率の控えと使える時間帯から 1 つを選び、
 選んだアカウントの設定のフォルダ（CLAUDE_CONFIG_DIR）や gh の鍵（GH_TOKEN）を、子のプロセスの環境にだけ入れて起動する。
 
+shared-copy: multi-account/multi_account.py
 **この本文は複数のプラグインに写しで在る**。正本はリポジトリ直下の `multi-account/multi_account.py` 1 本で、写しを直さない。
 直すのは正本で、写しへ配るのは `python3 scripts/shared-copies.py --sync multi-account/multi_account.py`。
 別のリポジトリへは、正本の commit の SHA を決めてこのファイルを写し、写した元の SHA を写した側に書いて使う（設計 docs/design.md の 4）。
