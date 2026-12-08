@@ -501,10 +501,16 @@ path = "wake_vacant"
 depends_on = ["config", "gitx", "nodes.deliver", "nodes.tree", "nodes.wake", "placeattrs", "ports", "wake_spawn", "wake_window",
     "wakemark", "wakenames", "wakequeue", "wakestate"]
 
+# wake_move は wake_compact の文脈の長さ（context_of）を読み、wake_handoff が wake_move を読む（タスク 1abaa4）
+[[modules]]
+path = "wake_move"
+depends_on = ["config", "gitx", "limits", "nodes.accounts", "nodes.deliver", "nodes.provision", "ports", "wake_compact", "wakenames"]
+
 [[modules]]
 path = "wake_handoff"
-depends_on = ["config", "filex", "gitx", "limits", "nodes.accounts", "nodes.batch", "nodes.deliver", "nodes.land", "nodes.landqueue",
-    "nodes.landrebase", "nodes.provision", "nodes.role", "nodes.tree", "ports", "rolelaunch", "roleshape", "taskclaim", "wakenames", "wakequeue", "wakestate"]
+depends_on = ["config", "filex", "gitx", "nodes.batch", "nodes.deliver", "nodes.land", "nodes.landqueue",
+    "nodes.landrebase", "nodes.provision", "nodes.role", "nodes.tree", "ports", "rolelaunch", "roleshape", "taskclaim", "wake_move", "wakenames",
+    "wakequeue", "wakestate"]
 
 [[modules]]
 path = "convos"

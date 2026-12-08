@@ -21,10 +21,13 @@ always の部署の会話は、起動したアカウントが 5 時間か 1 週�
 --account に今のアカウントを名指すと、同じアカウントのまま、会社の形の今の起動の設定で起動し直す（持ち主が起動し直してよいと
 答えた、区切りを印さない会話を引き継ぐ部署。タスク番号 93d98b）。部署の窓に会話が見えていれば（窓口と同じく）、ターンの途中か入力フィールドに字が
 在るときは止めずに NOT_NOW で終わる（使用上限で移す --if-limited を除く）。会話の外から打った --move がそうして止まったら
-（--if-changed を除く）、起動し直さなかった訳をその会話にログの知らせで渡す。--account を名指したときは、そのアカウントを属性
-company.move-to に印し、区切りで --if-changed がそのアカウントで起動し直す（区切りまで待って移す口。2026-10-19 に p3 の 5 部署を手で
-移そうとして、5 つともターンの途中で止まった）。今のアカウントを名指したときも同じく印し、区切りで同じアカウントのまま起動し直す
-（2026-10-20、調べものが自分の会話から同じアカウントで起動し直そうとして、印が残らなかった。タスク番号 c149fa）。
+（--if-changed を除く）、起動し直さなかった訳をその会話にログの知らせで渡す。止めたときは断らずに予約する: ほかのアカウントへ移すなら
+属性 company.move-to に名指したアカウント（名指さなければ accounts.ANY。移す時に空いている物を選ぶ）を書き、そのターンの終わりに
+待ち受け（wake_handoff.move_due）が --if-changed で移す（2026-12-08、p2 の週の枠が 98% のとき、窓口の --move が部署ごとに「ターンの途中」で
+断られ、打ち直しを繰り返した）。今のアカウントを名指したときは同じく印し、区切り（new の部署は次のタスクを渡す前、ほかは --rest のターンの
+終わり）で同じアカウントのまま起動し直す（2026-10-20、調べものが自分の会話から同じアカウントで起動し直そうとして、印が残らなかった。タスク番号 c149fa）。
+--move --from <アカウント>（move_from）は、そのアカウントで動いている全部の会社の部署と窓口に 1 つずつ --move を打つ（手の空いた会話は今、
+ターンの途中の会話はそのターンの終わりに移る）。アカウントを空ける 1 つの口。
 知らせは待ち受けが入力フィールドに打たずに会話へ渡すので、持ち主はその会話の窓で訳を見る（打ちかけの字は消えない）。
 
 --if-limited は、上限に当たって止まったときのフック（limit_hook.py）が付ける。今のアカウントの使用率の控えが上限に達しておらず、
@@ -41,17 +44,19 @@ company.move-to に印し、区切りで --if-changed がそのアカウント�
 --move が待ちを引き継いだ）、何もせずにやめる。
 
 --if-changed は、待ち受け（wake_hook.py）が付ける。new の部署（役が fresh）では次のタスクを渡す前（6bdc72）、会話を引き継ぐ
-部署と本社の窓口では、会話が自分で区切りと印した（--rest）ターンの終わりに、/clear の代わりに走らせる。/clear は会話を空にしても
+部署と本社の窓口では、会話が自分で区切りと印した（--rest）ターンの終わりに、/clear の代わりに走らせる。ほかのアカウントへ移す訳が
+在れば（wake_handoff.move_due）、どの部署と窓口でもターンの終わりに走らせる。/clear は会話を空にしても
 起動したときの --model・--effort・--settings を残すので、会社の形の起動の設定を替えても、立っている会話には起動し直すまで効かない。
 会話の中で /model を打つと、そのアカウントの新しい会話の既定まで替わる（持ち主の会話にも効く）ので打たない。会社の形の今の値
 （rolelaunch.launch_key。origin の既定のブランチを取り直してから読む）が、起動したときの値（属性 company.launched）と違えば起動し直す。
 アカウントは、今のアカウントの使用率が上限に届かなければ同じアカウント、届けば空いているほかの物。どれも無ければ起動し直さない。
 起動の設定が同じでも、名指し（company.move-to）が今のアカウントなら、同じアカウントのまま起動し直す（SAME）。
-起動の設定が同じでも、使用上限に当たる前の区切りで、空いているアカウントへ早めに移す（accounts.early）。移すのは、--move の名指し
-（company.move-to）が在るときと、今のアカウントが使える時間帯の外か、終わりまで設定の hours_margin_minutes（既定 30 分）を切ったときと、今のアカウントの 5 時間か週の枠が設定の move_early_percent（既定 93%）に達し、達した枠のどれかが
-move_early_reset_hours（既定 1 時間）より先まで戻らないとき。移る先は、使用率の高い方の枠が move_early_percent に届かないほかの
-アカウントのうち、使用率の順の頭。移る先が無いなどで移さなかった訳は、ログに kind moved・status skipped で残す。
-区切りの印の無い、会話を引き継ぐ部署と窓口は起動し直さない（持ち主と話している途中の会話を切らない。区切りの印は、人がその
+起動の設定が同じでも、ほかのアカウントへ移す訳が在れば移す（accounts.early。腕と線は nodes/accounts.py と wake_move.py）: 予約
+（company.move-to）・今のアカウントが使える時間帯の外か終わりまで設定の hours_margin_minutes（既定 30 分）を切った・5 時間か週の枠が設定の
+limit_percent（このアカウントを選ばない線）に達した、のどれかならいつでも、枠が設定の move_early_percent に達し、達した枠のどれかが
+move_early_reset_hours（既定 1 時間）より先まで戻らないときは、移す費用の安い時（--mid-task が無い）だけ移す。移る先は accounts.spare
+（立てる時の rank と同じ線）。移る先が無いなどで移さなかった訳は、ログに kind moved・status skipped で残す。
+ほかのアカウントへ移す訳が無ければ、区切りの印の無い、会話を引き継ぐ部署と窓口は起動し直さない（持ち主と話している途中の会話を切らない。区切りの印は、人がその
 会話に打つと外れる）。区切りで起動し直しても、/clear で空にするのと比べて失う物は無い。前の会話を止めたら、待ち受けが付けた印
 （属性 company.restarting）と区切りの印を外す。待ち受けは --if-changed が終わるのを待ち、印が残っていれば（前の会話を止めずに終わった）、
 タスクを前の会話に渡す（wake_spawn.restart_first）。窓口か部署の会話がターンの途中か窓の入力フィールドに打ちかけの字が在って止めなかったときは
@@ -104,6 +109,55 @@ def move(a, ports, cwd, task):
             return got
         token, held = got["token"], got.get("held") or held
         ports.sleep(max(got["until"] - ports.now(), 0))
+
+
+def move_from(a, ports, cwd, task):
+    """--move --from <アカウント>。そのアカウントで動いている全部の会社の部署と窓口に、1 つずつ --move を打つ（移す先は会話ごとに使用率の
+    順で選ぶ）。手の空いた会話は今移り、ターンの途中の会話はそのターンの終わりに移す予約になる（movelaunch.relaunch）。終了の値は、全部が
+    移ったか予約できれば 0、ほかは 1。使用率の控えは初めに 1 度だけ取り直す（会話ごとに全部のアカウントへ問い合わせない）。"""
+    try:
+        cfg, _, sessions_, _, companies, _, notes = roster.survey(a.config, ports)
+    except term.Error as e:
+        print(f"止めた: {term.NAME} を読めない（{e}）")
+        return 1
+    if cfg is None or a.move_from not in [x.name for x in cfg.accounts]:
+        print("\n".join(notes + [f"止めた: --from の {a.move_from} が設定の accounts に無い"
+                                 + (f"（{', '.join(x.name for x in cfg.accounts)}）" if cfg else "")]))
+        return 2
+    alive = {s.get("name") for s in sessions_.get(a.move_from, []) if s.get("state") not in ("done", "failed", "stopped")}
+    targets = [f"{c['name']}/{d['attrs']['name']}" for c in companies for d in c["departments"]
+               if d["attrs"].get("account") == a.move_from and d["attrs"].get("role") and d["attrs"].get("name") in alive]
+    if not targets:
+        print("\n".join(notes + [f"アカウント {a.move_from} で動いている部署も窓口も無い"]))
+        return 0
+    if not a.dry_run:
+        ports.refresh_limits(cfg, [x.name for x in cfg.accounts if x.limits])
+    done = {}
+    for target in targets:
+        try:
+            done[target] = move(argparse.Namespace(**{**vars(a), "move": target, "move_from": None}), _Probed(ports), cwd, task)
+        except Exception as e:   # noqa: BLE001  1 つの会話で落ちても、ほかの会話は移す
+            print(f"{target}: 移せなかった（{type(e).__name__}: {e}）")
+            done[target] = 1
+    kinds = (("今移した", (0,)), ("ターンの終わりに移すよう予約した", (movelaunch.NOT_NOW,)))
+    lines = [f"{what}: {'、'.join(t for t, rc in done.items() if rc in codes)}" for what, codes in kinds
+             if any(rc in codes for rc in done.values())]
+    bad = [t for t, rc in done.items() if rc not in (0, movelaunch.NOT_NOW)]
+    print("\n".join([f"アカウント {a.move_from} の {len(targets)} 件の会話:"] + lines + ([f"移せなかった: {'、'.join(bad)}"] if bad else [])))
+    return 1 if bad else 0
+
+
+class _Probed:
+    """--move --from の 2 件目からの口。使用率の控えを取り直さない（初めに 1 度だけ取り直した）。ほかは元の口のまま。"""
+
+    def __init__(self, ports):
+        self._ports = ports
+
+    def __getattr__(self, name):
+        return getattr(self._ports, name)
+
+    def refresh_limits(self, *_, **__):
+        return {}
 
 
 def _once(a, ports, cwd, task, token):
@@ -246,7 +300,8 @@ class _Once:
         """今のアカウントのほかで、使える物を順位の順に選ぶ。無ければ、--if-limited は待ち、ほかは止める。"""
         a, old, stuck, notes = self.a, self.old, self.stuck, self.notes
         # ブランチの決まらない部署は移さずに待つ（今のアカウントが使えるようになれば、同じ会話に続きの知らせを渡す）
-        self.chosen = chosen = None if stuck else next((r["name"] for r in self.ranked if r["name"] != old and r["eligible"]), None)
+        # 移す先は待ち受けの移し（accounts.early）と同じ spare の順の頭（目安を越えていない物が先。ほかが無ければ目安を越えた物も選ぶ）
+        self.chosen = chosen = None if stuck else accounts.spare(self.ranked, old)
         none = stuck or (f"移れるアカウントが無い（{old or '-'} のほかに、使用率が上限に届かず、"
                                          "使える時間帯の中のアカウントが無い）")
         if chosen is None and a.if_limited and not a.dry_run:

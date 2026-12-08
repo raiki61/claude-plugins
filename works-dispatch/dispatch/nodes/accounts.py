@@ -6,8 +6,9 @@
 - 切り替わりの時刻（resets_at）が過ぎた枠は、切り替わった後なので使用率 0 とみなす。
 - 選べるものを、次の順に並べる（持ち主の決め 2026-11-30「それなら早く使い切ったほうが良いとかっていう考え方ない？」「95ぐらいまで」。
   タスク 8467bf。前の 2026-10-29 の pace の式〔週の残り ÷ 切り替わりまでの時間〕を置き換えた）。
-  1. 区切りで早めに移す目安（設定の move_early_percent。既定 93）に、5 時間か週の枠が達し、その枠が move_early_reset_hours（既定 1 時間）より
-     先まで戻らないアカウント（held）は後ろ。立てても区切りで early がほかへ移すので、立ててすぐ移す往復をしない。全部が held なら held の中で選ぶ。
+  1. 早めに移す目安（設定の move_early_percent。既定 93。limit_percent の既定 95 の 2 ポイント手前）に、5 時間か週の枠が達し、その枠が
+     move_early_reset_hours（既定 1 時間）より先まで戻らないアカウント（held）は後ろ。立てても early がほかへ移すので、立ててすぐ移す往復を
+     しない。全部が held なら held の中で選ぶ。移る先（spare）も同じ線で held を除くので、移した先が既に目安を越えている形も作らない。
   2. 点数（score）の高い順。点数は urgency の式で、5 時間の枠の上限までの残りの割合を、週の切り替わりまでの時間で割った物。
      週の切り替わりの早いアカウントから使い切り（早く期限の来る枠から使う。残りの少ないアカウントも上限の手前まで使い、
      残りの多いアカウントを後に取っておく）、5 時間の枠を使うほど滑らかに下がる（5 時間の枠を先に食い潰さない）。
@@ -143,48 +144,86 @@ def kept_with(value, name):
     return ",".join(sorted(kept(value) | {name}))
 
 
-def early(rows, old, early_percent, reset_hours, now, wish=None, avoid=None):
-    """区切りで早めに移すか（--move --if-changed と待ち受け）。rows は rank の並び、old は今のアカウント、wish は持ち主か窓口が
-    --move で名指したが、ターンの途中で移せなかったアカウント（属性 company.move-to）。avoid は前に早めに移そうとして起動できなかった
-    アカウントの並び（属性 company.move-kept の字。kept で読む。選び直すと区切りのたびに止めて戻すのを繰り返す）。
-    {"to": 移る先か None, "why": 移す訳か移さない訳, "kind": move・wish・soon・none・bad・hours・hours_none}。移す訳の無いとき（まだ目安に届かない・控えが無い）は None。
-    - wish が在れば、それが選べて（上限に届かず、使える時間帯の中で）今のアカウントと違えば移る先にする（使用率の目安を待たない）。
-    - 今のアカウントが使える時間帯の外か終わる手前（rank の shut）なら、選べるほかのアカウントのうち rank の順の頭へ移す（kind hours）。
-    - 今のアカウントの 5 時間か週の枠が early_percent に達し、達した枠のどれかが reset_hours より先まで戻らなければ、
-      使用率が分かり、高い方の枠が early_percent に届かないほかのアカウントのうち、rank の順の頭へ移す。"""
+ANY = "*"   # 属性 company.move-to の値のうち、移る先を名指さない予約（--move を名指さずに打ったか --from。移す時に spare で選ぶ）
+
+
+def spare(rows, old, avoid=None, roomy=None):
+    """今のアカウント old のほかに移る先の名前（無ければ None）。rows は rank の並び、avoid は属性 company.move-kept の字（kept で読む）。
+    rank の順の頭から、選べる（eligible）物を採る。roomy（(early_percent, reset_hours, now)）を渡せば、使用率が分かり、早めに移す目安に
+    達した枠が reset_hours より先まで戻らない物（rank の held と同じ線。lasting_hot）を除く。立てる時の選び（rank）・区切りで早めに移す先・
+    上限の線で移す先・--move の先が、この 1 つの関数と同じ線で決まる（立てた直後に移す往復と、移した先が既に目安を越えている形を作らない）。"""
     avoid = kept(avoid)
-    if wish and wish != old:
-        row = next((r for r in rows if r["name"] == wish), None)
-        if row and (row["eligible"] or row.get("named_ok")) and wish not in avoid:
-            return {"to": wish, "why": f"--move で名指したアカウント {wish} へ、区切りまで待って移す", "kind": "wish"}
-        bad = ("設定に無い" if row is None else "前に起動できなかった" if wish in avoid
-               else "使える時間帯の外か終わる手前な" if row.get("shut") else "使用率が上限に達した")
-        mine = next((r for r in rows if r["name"] == old), None)
-        if not (mine and mine.get("shut")):   # 今のアカウントが時間帯で選べないなら、名指しが使えなくても下でほかへ移す
-            return {"to": None, "why": f"--move で名指したアカウント {wish} は{bad}ので移さない", "kind": "bad"}
+    for r in rows:
+        if r["name"] == old or r["name"] in avoid or not r["eligible"]:
+            continue
+        if roomy and not (r["known"] and r["peak"] is not None and not lasting_hot(r, *roomy)):
+            continue
+        return r["name"]
+    return None
+
+
+def _wished(rows, old, wish, avoid, mine):
+    """early の予約の腕。移す答えか、使えない予約の答え（kind bad）。今のアカウントが時間帯で選べないときは、予約が使えなくても None
+    （early が下の時間帯の腕でほかへ移す）。"""
+    row = None if wish == ANY else next((r for r in rows if r["name"] == wish), None)
+    to = spare(rows, old, avoid) if wish == ANY else wish
+    if wish == ANY and to:
+        return {"to": to, "why": f"--move の予約で、空いているアカウント {to} へ移す", "kind": "wish"}
+    if row and (row["eligible"] or row.get("named_ok")) and wish not in kept(avoid):
+        return {"to": wish, "why": f"--move で名指したアカウント {wish} へ、ターンの終わりを待って移す", "kind": "wish"}
+    if mine and mine.get("shut"):
+        return None
+    bad = ("ほかに選べるアカウントが無い" if wish == ANY else "設定に無い" if row is None else "前に起動できなかった" if wish in kept(avoid)
+           else "使える時間帯の外か終わる手前な" if row.get("shut") else "使用率が上限に達した")
+    what = "予約は" if wish == ANY else f"名指したアカウント {wish} は"
+    return {"to": None, "why": f"--move の{what}{bad}ので移さない", "kind": "bad"}
+
+
+def early(rows, old, early_percent, reset_hours, now, wish=None, avoid=None, limit_percent=None, light=True):
+    """ほかのアカウントへ移すか（待ち受けのターンの終わりと、--move --if-changed）。rows は rank の並び、old は今のアカウント、wish は持ち主か
+    窓口が --move で予約したアカウント（属性 company.move-to。ANY は名指さない予約）。avoid は前に移そうとして起動できなかったアカウントの
+    並び（属性 company.move-kept の字。選び直すと区切りのたびに止めて戻すのを繰り返す）。limit_percent は設定の limit_percent（このアカウント
+    を選ばない線。None なら上限の線の腕を使わない）。light は今が移す費用の安い時か（タスクの区切りか、文脈が短い。wake_move.light）。
+    {"to": 移る先か None, "why": 移す訳か移さない訳, "kind": wish・hours・limit・move・soon・heavy・none・bad・hours_none}。移す訳の無いとき
+    （まだ目安に届かない・控えが無い）は None。腕は次の順に見る。移る先は spare で選ぶ。
+    - wish（予約）: それが選べて（上限に届かず、使える時間帯の中で）今のアカウントと違えば移る先にする（使用率の目安を待たない）。ANY なら
+      spare の頭（目安を越えた先も、ほかが無ければ選ぶ）。いつでも移す。
+    - hours: 今のアカウントが使える時間帯の外か終わる手前（rank の shut）なら、spare の頭へ。いつでも移す。
+    - limit: 今のアカウントの 5 時間か週の枠が limit_percent に達したら（もう選ばないアカウント）、目安に届かない先（spare の roomy）へ。
+      いつでも移し、枠がすぐ戻るかは見ない（その線から上限までの残りは少なく、戻る前に当たりやすい）。
+    - move: 5 時間か週の枠が early_percent に達し、達した枠のどれかが reset_hours より先まで戻らなければ、目安に届かない先へ。light の時だけ
+      移し、ほかは heavy（区切りか文脈が短くなる時まで待つ）。"""
     mine = next((r for r in rows if r["name"] == old), None)
+    got = _wished(rows, old, wish, avoid, mine) if wish and wish != old else None
+    if got:
+        return got
     if mine and mine.get("shut"):
         # 使える時間帯の外になる前に移す。移る先は rank の順の頭（使用率の分からないアカウントも、目安を見ずに選べる）
-        to = next((r["name"] for r in rows if r["name"] != old and r["name"] not in avoid and r["eligible"]), None)
+        to = spare(rows, old, avoid)
         if to is None:
             return {"to": None, "why": f"アカウント {old} は{mine['reason']}が、選べるほかのアカウントが無いので移さない", "kind": "hours_none"}
-        return {"to": to, "why": f"アカウント {old} は{mine['reason']}（時間帯の外になる前に、区切りで移す）", "kind": "hours"}
+        return {"to": to, "why": f"アカウント {old} は{mine['reason']}（時間帯の外になる前に、ターンの終わりで移す）", "kind": "hours"}
     if not mine or not mine["known"]:
         return None
     hot = [k for k in WINDOWS if mine[k]["used"] is not None and mine[k]["used"] >= early_percent]
     if not hot:
         return None
     use = "・".join(f"{'週' if k == 'seven_day' else '5 時間'}の枠 {mine[k]['used']:g}%" for k in hot)
-    lasting = lasting_hot(mine, early_percent, reset_hours, now)
-    if not lasting:
+    full = limit_percent is not None and any(mine[k]["used"] >= limit_percent for k in hot)
+    if not full and not lasting_hot(mine, early_percent, reset_hours, now):
         return {"to": None, "why": f"アカウント {old} の{use}は目安 {early_percent}% に達したが、{reset_hours:g} 時間以内に戻るので移さない",
                 "kind": "soon"}
-    to = next((r["name"] for r in rows if r["name"] != old and r["name"] not in avoid and r["eligible"] and r["known"]
-               and r["peak"] is not None and r["peak"] < early_percent), None)
+    if not full and not light:
+        return {"to": None, "why": f"アカウント {old} の{use}が目安 {early_percent}% に達したが、タスクの途中で文脈が長いので、"
+                                   "タスクの区切りか文脈が短くなった（compact の後など）ターンの終わりまで待つ", "kind": "heavy"}
+    line = f"選ばない線 {limit_percent}%" if full else f"目安 {early_percent}%"
+    to = spare(rows, old, avoid, (early_percent, reset_hours, now))
     if to is None:
-        return {"to": None, "why": f"アカウント {old} の{use}が目安 {early_percent}% に達したが、使用率がそれに届かないほかのアカウントが無いので移さない",
-                "kind": "none"}
-    return {"to": to, "why": f"アカウント {old} の{use}が目安 {early_percent}% に達した（上限に当たる前に、区切りで移す）", "kind": "move"}
+        return {"to": None, "why": f"アカウント {old} の{use}が{line}に達したが、使用率が目安 {early_percent}% に届かないほかのアカウントが"
+                                   "無いので移さない", "kind": "none"}
+    if full:
+        return {"to": to, "why": f"アカウント {old} の{use}が{line}に達した（上限に当たる前に、このターンの終わりで移す）", "kind": "limit"}
+    return {"to": to, "why": f"アカウント {old} の{use}が{line}に達した（上限に当たる前に、移す費用の安いターンの終わりで移す）", "kind": "move"}
 
 
 def unchecked(probed, limits):

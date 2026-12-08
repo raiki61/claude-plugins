@@ -35,7 +35,8 @@ _GO = object()
 
 class _Checker:
     """checker が返す check と、check が回をまたいで持つ物（ログに 1 度だけ残した訳・回した輪・作業場を進めた文・取り直す時刻・
-    畳むのを待つ間）。check は段を順に回す: compact の区切り（compact_turn）→ 回答待ちの保留（_park）→ 結果報告していないタスク
+    畳むのを待つ間）。check は段を順に回す: compact の区切り（compact_turn）→ ほかのアカウントへ移す（_move。ターンの終わりごと）→
+    回答待ちの保留（_park）→ 結果報告していないタスク
     （_unfinished）→ 畳む（_retire）→ 作業場を進める（_follow）→ 空にする（_clear）→ 区切り（_rest）→ 起動し直す → 取る（_take）→
     渡す（_hand）。"""
 
@@ -95,7 +96,7 @@ class _Checker:
     def check(self):
         got, payload = self.got, self.payload
         attrs = self.attrs_of(got["cwd"])
-        verdict = compact_turn(got, payload, attrs, self.h, me=self.me)
+        verdict = compact_turn(got, payload, attrs, self.h, me=self.me) or self._move(attrs)
         if verdict:
             return verdict
         held = self._park(attrs)
@@ -144,8 +145,15 @@ class _Checker:
                     return self.attrs_of(got["cwd"]), parked
         return attrs, None
 
+    def _move(self, attrs):
+        """ターンの終わりにほかのアカウントへ移す段（wake_handoff.move_due）。移したら ("end", None)（移った先の会話の待ち受けが、
+        タスクと知らせを渡す）、ほかは None。"""
+        found = wake_handoff.move_due(self.got, self.payload, attrs, self.key_of)
+        return ("end", None) if found and self.restart(self.got, found[0], light=found[1]) else None
+
     def _unfinished(self, attrs, ask):
-        """結果報告していないタスク ask を持つ間の段（渡し直す・区切りで移す・回答待ちの輪をほどく）。check の答えを返す。"""
+        """結果報告していないタスク ask を持つ間の段（渡し直す・回答待ちの輪をほどく）。check の答えを返す。ほかのアカウントへ移すのは、
+        この段の前の移す段（wake_handoff.move_due）。"""
         got, payload, now = self.got, self.payload, self.now
         if wake_handoff.unseen(got, payload, attrs) and not any(r.get("kind") == "handed" and r.get("again") and r.get("id") == ask
                                                     and r.get("session") == got["session"] for r in deliver.records(got["inbox"])):
@@ -153,15 +161,6 @@ class _Checker:
             deliver.log(got["inbox"], {"id": ask, "kind": "handed", "at": now(), "place": got["cwd"], "session": got["session"],
                                        "again": "会話の記録にタスク番号が無い（渡した字が届かなかった）"})
             return "wake", wake_handoff.again_text(attrs, RUN)
-        if (chat.event(payload) == "Stop" and attrs.get(wakenames.MOVE_TO) not in (None, "", attrs.get("account"))
-                and attrs.get(wakenames.REST) in (got["session"], "1")):
-            # --move がほかのアカウントへ移す印を付け、会話が結果報告の前に区切りと印した（--rest）。移して起動し直し、新しい会話が
-            # タスクを続ける（--move の最初の文がタスクを渡す）。タスクの途中の会話は空にしない。移せなければ印を外し、この会話のまま続ける
-            key = wake_handoff.restart_due(got, payload, attrs, self.key_of, at_rest=True)
-            if key and self.restart(got, key):
-                return "end", None
-            if not payload.get("background_tasks"):   # 裏の処理が残る間は、終わった後のターンの終わりでまた試す
-                provision.mark(got["cwd"], got["root"], {wakenames.REST: None}, gitx)
         if not payload.get("background_tasks"):
             # 結果報告の前に子の返事を待ってターンを終えた部署（always の担当なども）も、輪の途中に入りうる
             self.loose(attrs)

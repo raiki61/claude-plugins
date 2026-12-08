@@ -194,8 +194,8 @@ def _parser():
                     "閉じる（回した先はログにだけ書き、依頼元の会話は起動しない。結果と問いは今までどおり --deliver で返す）")
     ap.add_argument("--take", metavar="タスク番号", help="順番待ちの 1 件を、積んだ順を飛ばして取り出す。部署の場所から打てばその部署が今受け、"
                     "--ask <宛先>（と --task・--branch）を添えれば、タスク番号と依頼元をそのままにほかの部署へ頼み直す（--text は元の本文の前に置く添え書き）")
-    ap.add_argument("--move", metavar="部署か窓口", help="立っている部署か本社の窓口の会話を、ほかのアカウントで起動し直す"
-                    "（前の会話を止めてから。--account で名指さなければ、使用率の順で空いている物）")
+    ap.add_argument("--move", metavar="部署か窓口", nargs="?", const="", help="立っている部署か本社の窓口の会話を、ほかのアカウントで起動し直す（前の会話を"
+                    "止めてから。--account が無ければ使用率の順で空いている物。ターンの途中ならそのターンの終わりに移す予約。--from でアカウントの全部）")
     ap.add_argument("--account", help="--move と一緒に: 移る先のアカウントの名（今のアカウントを名指せば、同じアカウントのまま"
                     "会社の形の今の起動の設定で起動し直す）")
     ap.add_argument("--model", help="--task か --ask（部署を新しく立てるとき）か --move と一緒に: その部署だけのモデル（opus・sonnet など）。"
@@ -204,9 +204,10 @@ def _parser():
     ap.add_argument("--effort", help="--model と同じく、その部署だけの effort（" + "・".join(role.EFFORTS) + "）。属性 company.effort に残る")
     ap.add_argument("--if-limited", action="store_true",
                     help="--move と一緒に: 今のアカウントの使用率が上限に達しているときだけ移す（上限で止まったときのフックが付ける）")
-    ap.add_argument("--if-changed", action="store_true",
-                    help="--move と一緒に: new の部署を、会社の形の model・effort が起動したときと違うときだけ起動し直す"
-                    "（今のアカウントに空きがあれば同じアカウントで。タスクを渡す前の待ち受けが付ける）")
+    ap.add_argument("--if-changed", action="store_true", help="--move と一緒に: 会社の形の model・effort が起動したときと違うときか、ほかのアカウントへ"
+                    "移す訳が在るときだけ起動し直す（今のアカウントに空きがあれば同じアカウントで。待ち受けが区切りとターンの終わりに付ける）")
+    ap.add_argument("--mid-task", action="store_true", help="--if-changed と一緒に: 移す費用の安い時でないので、move_early_percent では移さない（待ち受けが付ける）")
+    ap.add_argument("--from", dest="move_from", metavar="アカウント", help="--move と一緒に: そのアカウントで動いている全部の部署と窓口を移す（ターンの途中なら予約）")
     ap.add_argument("--withdraw", metavar="タスク番号", help="順番待ちの 1 件を、渡さずに中止する（ログに残す）。順番待ちに無いタスク番号なら、ログで開いていると出るタスクを、"
                     "中止の行を足して閉じる（受けた部署がまだ受けていれば止まる）")
     ap.add_argument("--nudge", metavar="部署", help="順番待ちが渡らずに止まった部署を動かす（会話が落ちていれば attach で戻し、"
