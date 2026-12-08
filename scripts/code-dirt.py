@@ -38,11 +38,13 @@ jscpd は npx で取る（どちらも初回だけ取りに行き、後は cache
     python3 scripts/code-dirt.py --update   # 今の測りを基準に書く（定義されていない名前・構文の誤りが在れば書かない）
 
 終了コード: 0 = 基準どおり / 1 = 悪くした・下げ忘れ・定義されていない名前か構文の誤りが在る / 2 = 基準が無い・読めない /
-3 = 同じ版のツールを用意できない（軽い検査は見送りの行を出して止めない。CI では赤）
+3 = 同じ版のツールを用意できない（取りに行けない・起動できない。軽い検査は見送りの行を出して止めない。CI では赤）。
+用意できたツールが測りの途中で落ちたときは 1（見送らない）
 """
 import argparse
 import ast
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -54,6 +56,7 @@ import tomllib
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "scripts/code-dirt-baseline.json"
 RUFF = "0.14.8"
+PY_TARGET = "py312"  # ルートの README が書く、要る Python の下限（3.12）。ruff の既定（--isolated では py39）だと新しい構文を誤りに読む
 JSCPD = "jscpd@4.0.5"
 BODY_FILE_LINES = 500
 TEST_FILE_LINES = 1000
@@ -66,7 +69,16 @@ MARK = re.compile(r"^(?:#[ \t]*)?shared-copy:[ \t]*(\S+)[ \t]*$", re.M)
 
 
 class ToolMissing(Exception):
-    pass
+    """同じ版のツールを用意できない（終了コード 3。軽い検査は見送る）。"""
+
+
+class ToolFailed(Exception):
+    """用意できたツールが測りの途中で落ちた（終了コード 1。見送らずに赤）。"""
+
+
+def rel(name):
+    """ツールが返したファイルの名前（絶対でも相対でも）を、ルートからの / 区切りの相対の名前にする。"""
+    return pathlib.Path(os.path.relpath(os.path.realpath(os.path.join(ROOT, name)), ROOT)).as_posix()
 
 
 def is_test(path):
@@ -108,9 +120,10 @@ def _qualnames(tree):
                 stack.append((prefix, child))
 
 
-def long_funcs(py_files):
-    """50 行を超える関数と、構文木に読めないファイルの一覧（構文の誤りは基準に載せない物として返す）。"""
-    found, broken = {}, []
+def read_funcs(py_files):
+    """(50 行を超える関数, (ファイル, def の行) → 修飾名, 構文木に読めないファイルの行の並び)。
+    修飾名の表は、ruff の C901 が裸の関数名しか言わないので、同じファイルの同じ名前のメソッドを分けるのに使う。"""
+    found, names, broken = {}, {}, []
     for p in py_files:
         try:
             tree = ast.parse(read(p), filename=p)
@@ -118,10 +131,11 @@ def long_funcs(py_files):
             broken.append(f"{p}:{e.lineno}: 構文の誤り（{e.msg}）")
             continue
         for name, node in _qualnames(tree):
+            names[(p, node.lineno)] = name
             n = node.end_lineno - node.lineno + 1
             if n > FUNC_LINES:
                 found[f"{p}::{name}"] = n
-    return found, broken
+    return found, names, broken
 
 
 def _run(cmd, what):
@@ -131,10 +145,18 @@ def _run(cmd, what):
         raise ToolMissing(f"{what} を起動できない（{cmd[0]} が PATH に無い）") from e
 
 
+def _ready(cmd, what):
+    """--version で起動を確かめる。取りに行けない・起動できないのはここで ToolMissing にし、測りの本番の失敗と分ける。"""
+    r = _run([*cmd, "--version"], what)
+    if r.returncode != 0:
+        raise ToolMissing(f"{what} を用意できない（終了コード {r.returncode}）: {r.stderr.strip()[-400:]}")
+    return cmd
+
+
 def ruff_command():
     """固定した版の ruff を起動する字の並び。uvx を先に使い、無ければ PATH の ruff が同じ版のときだけ使う。"""
     if shutil.which("uvx"):
-        return ["uvx", f"ruff@{RUFF}"]
+        return _ready(["uvx", f"ruff@{RUFF}"], f"ruff（{RUFF}）")
     if shutil.which("ruff"):
         version = _run(["ruff", "--version"], "ruff").stdout.split()
         if version[-1:] == [RUFF]:
@@ -144,23 +166,24 @@ def ruff_command():
 
 
 def ruff_hits(py_files):
-    cmd = [*ruff_command(), "check", "--isolated", "--select", ",".join(("C901", *BUG_RULES)),
-           "--output-format", "json", *py_files]
+    cmd = [*ruff_command(), "check", "--isolated", "--target-version", PY_TARGET,
+           "--select", ",".join(("C901", *BUG_RULES)), "--output-format", "json", *py_files]
     r = _run(cmd, f"ruff（{RUFF}）")
     if r.returncode not in (0, 1):
-        raise ToolMissing(f"ruff（{RUFF}）が終了コード {r.returncode} で落ちた: {r.stderr.strip()[-400:]}")
+        raise ToolFailed(f"ruff（{RUFF}）が終了コード {r.returncode} で落ちた: {r.stderr.strip()[-400:]}")
     return json.loads(r.stdout or "[]")
 
 
-def complex_and_bugs(py_files):
-    """(複雑さの線を超えた本体の関数, 基準に載せない物の行の並び)。C901 は試験のファイルの物を数えない。"""
+def complex_and_bugs(py_files, names):
+    """(複雑さの線を超えた本体の関数, 基準に載せない物の行の並び)。C901 は試験のファイルの物を数えない。
+    関数の名前は def の行から修飾名（クラス名つき）に引く（引けなければ ruff の言う裸の名前）。"""
     found, bugs = {}, []
     for hit in ruff_hits(py_files):
-        p = pathlib.Path(hit["filename"]).resolve().relative_to(ROOT).as_posix()
+        p = rel(hit["filename"])
         m = re.match(r"`([^`]+)` is too complex \((\d+) > \d+\)", hit["message"])
         if hit.get("code") == "C901" and m:
             if not is_test(p):
-                found[f"{p}::{m.group(1)}"] = int(m.group(2))
+                found[f"{p}::{names.get((p, hit['location']['row']), m.group(1))}"] = int(m.group(2))
             continue
         bugs.append(f"{p}:{hit['location']['row']}: {hit.get('code') or '構文の誤り'} {hit['message']}")
     return found, bugs
@@ -168,16 +191,17 @@ def complex_and_bugs(py_files):
 
 def clones(body):
     marks = {p: (MARK.search(read(p)) or [None, None])[1] for p in body}
+    cmd = _ready(["npx", "-y", JSCPD], f"jscpd（{JSCPD}）")
     with tempfile.TemporaryDirectory() as out:
-        r = _run(["npx", "-y", JSCPD, "--silent", "--reporters", "json", "--max-size", "10mb",
+        r = _run([*cmd, "--silent", "--reporters", "json", "--max-size", "10mb",
                   "--output", out, *body], f"jscpd（{JSCPD}）")
         report = pathlib.Path(out) / "jscpd-report.json"
         if r.returncode != 0 or not report.is_file():
-            raise ToolMissing(f"jscpd（{JSCPD}）が報告を出さなかった（終了コード {r.returncode}）: {r.stderr.strip()[-400:]}")
+            raise ToolFailed(f"jscpd（{JSCPD}）が報告を出さなかった（終了コード {r.returncode}）: {r.stderr.strip()[-400:]}")
         dups = json.loads(report.read_text(encoding="utf-8"))["duplicates"]
     found = {}
     for d in dups:
-        a, b = sorted((d["firstFile"]["name"], d["secondFile"]["name"]))  # 組の向きで新しい物に見せない
+        a, b = sorted((rel(d["firstFile"]["name"]), rel(d["secondFile"]["name"])))  # 組の向きで新しい物に見せない
         if marks.get(a) and marks.get(a) == marks.get(b):
             continue
         key = f"{a} と {b}"  # 行の範囲は名前に入れない（数行ずれただけで新しい物と読まない）
@@ -190,10 +214,10 @@ def measure():
     files = tracked_files()
     body = [p for p in files if not is_test(p)]
     if not body:
-        raise ToolMissing("見るファイルが 1 本も無い（git ls-files の結果か、絞り方が壊れている）")
+        raise ToolFailed("見るファイルが 1 本も無い（git ls-files の結果か、絞り方が壊れている）")
     py_files = [p for p in files if p.endswith(".py")]
-    funcs, broken = long_funcs([p for p in body if p.endswith(".py")])
-    complex_found, bugs = complex_and_bugs(py_files)
+    funcs, names, broken = read_funcs([p for p in body if p.endswith(".py")])
+    complex_found, bugs = complex_and_bugs(py_files, names)
     items = {"long_files": long_files(files), "long_funcs": funcs, "complex": complex_found, "clones": clones(body)}
     return {"tools": [f"ruff@{RUFF}", JSCPD], "items": items}, sorted(set(broken + bugs))
 
@@ -294,6 +318,9 @@ def main():
     except ToolMissing as e:
         print(f"code-dirt: {e}")
         return 3
+    except ToolFailed as e:
+        print(f"code-dirt: {e}")
+        return 1
     if a.update:
         return write_base(now, bugs)
     base = load_base()
