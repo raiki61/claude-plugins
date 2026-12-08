@@ -109,22 +109,29 @@ class _HashScan:
             self.frames.append(['"', 0, 0, 0, -1])
             return index + 1
         if char == "`":
-            if frame[0] == "`":
-                self.frames.pop()
-            else:
-                self.frames.append(["`", 0, 0, 0, -1])
-            return index + 1
+            return self._on_backtick(index, frame)
         if text.startswith("$(", index):
-            arithmetic = text.startswith("$((", index)   # $(( )) は ( を 1 つ開いた置換と数える
-            self.frames.append(["sub", 0, 0, int(arithmetic), -1])
-            return index + 2 + arithmetic
-        if char in "{[(":
-            return self._on_open(index, frame, char)
-        if char in "}])":
-            return self._on_close(index, frame, char)
+            return self._on_substitution(index)
+        if char in "{[(}])":
+            return self._on_bracket(index, frame, char)
         if char == "#":
             return self._on_hash(index, frame)
         return self._on_heredoc_head(index)
+
+    def _on_backtick(self, index, frame):
+        """引用の外の `。`…` の中なら閉じ、外なら開く。"""
+        if frame[0] == "`":
+            self.frames.pop()
+        else:
+            self.frames.append(["`", 0, 0, 0, -1])
+        return index + 1
+
+    def _on_substitution(self, index):
+        """引用の外の $( 。置換の段を開く。"""
+        text = self.text
+        arithmetic = text.startswith("$((", index)   # $(( )) は ( を 1 つ開いた置換と数える
+        self.frames.append(["sub", 0, 0, int(arithmetic), -1])
+        return index + 2 + arithmetic
 
     def _on_backslash(self, index):
         if self.text.startswith("\n", index + 1):
@@ -152,6 +159,13 @@ class _HashScan:
             return _ANSI_QUOTED.match(text, index + 1).end()
         found = text.find("'", index + 1)
         return self.size if found < 0 else found + 1
+
+    def _on_bracket(self, index, frame, char):
+        """{・[・( は _on_open に、}・]・) は _on_close に渡す。"""
+        if char in "{[(":
+            return self._on_open(index, frame, char)
+        if char in "}])":
+            return self._on_close(index, frame, char)
 
     def _on_open(self, index, frame, char):
         text = self.text

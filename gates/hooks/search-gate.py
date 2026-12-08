@@ -185,20 +185,11 @@ def check_simple(cr, files, cmds, k, words, bodies, here, depth):
     at = cr.command_start(c.args)
     if not words or ("command" in c.args[:at] and {"-v", "-V"} & set(c.args[:at])):
         return   # command -v rg は在るかを引くだけ
-    if hops == "parallel":
-        lines = parallel_lines(words)
-        if lines is not None:
-            for line in lines:
-                check_command(cr, line, here, depth + 1, files)
-            return
+    if hops == "parallel" and _check_parallel_lines(cr, files, words, here, depth):
+        return
     name = os.path.basename(words[0])
     if name in SHELLS:
-        script = shell_script(words[1:])
-        if script is not None:
-            check_command(cr, script, here, depth + 1, before_scope(cr, cmds, k, files, bodies, script))
-        elif shell_stdin(words[1:]):
-            for script in stdin_scripts(cr, cmds, k, c, bodies):
-                check_command(cr, script, here, depth + 1, before_scope(cr, cmds, k, files, bodies, script))
+        _check_shell(cr, files, cmds, k, c, words, bodies, here, depth)
         return
     if name == "eval":
         check_command(cr, " ".join(words[1:]), here, depth + 1, before_scope(cr, cmds, k, files, bodies, " ".join(words[1:])))
@@ -208,6 +199,36 @@ def check_simple(cr, files, cmds, k, words, bodies, here, depth):
         args = glued_find_args(cmds, k)[len(c.args) - len(words) + 1:]
     if hops == "parallel":
         args = parallel_words(args)
+    _check_runs(cr, files, name, args, here, depth)
+    piped = any(op == "|" for op, _ in c.ops)
+    for start in starts_of(name, args, piped, hops):
+        if "$" in start:
+            start = files.var(start)
+        check_path(name, start, here)
+
+
+def _check_parallel_lines(cr, files, words, here, depth):
+    """parallel の後ろのコマンド words を、::: の値を足した行ごとに見る。行に読めたら真(check_simple はそこで終わる)。"""
+    lines = parallel_lines(words)
+    if lines is not None:
+        for line in lines:
+            check_command(cr, line, here, depth + 1, files)
+        return True
+    return False
+
+
+def _check_shell(cr, files, cmds, k, c, words, bodies, here, depth):
+    """bash・sh などの殻(words[0])が走らせる中身(-c の字か、標準入力のスクリプト)を見る。"""
+    script = shell_script(words[1:])
+    if script is not None:
+        check_command(cr, script, here, depth + 1, before_scope(cr, cmds, k, files, bodies, script))
+    elif shell_stdin(words[1:]):
+        for script in stdin_scripts(cr, cmds, k, c, bodies):
+            check_command(cr, script, here, depth + 1, before_scope(cr, cmds, k, files, bodies, script))
+
+
+def _check_runs(cr, files, name, args, here, depth):
+    """find の -exec・-ok などと、fd の -x・-X の後ろの、ツール name が走らせるコマンドを見る。"""
     if name in FIND:
         for run, in_place in find_execs(args):
             check_command(cr, shlex.join(run), None if in_place else here, depth + 1, files)
@@ -220,11 +241,6 @@ def check_simple(cr, files, cmds, k, words, bodies, here, depth):
                 if not any(FD_PLACEHOLDER_RE.search(w) for w in run[1:]):
                     run = run + ["{}"]
                 check_command(cr, shlex.join(run), here, depth + 1, files)
-    piped = any(op == "|" for op, _ in c.ops)
-    for start in starts_of(name, args, piped, hops):
-        if "$" in start:
-            start = files.var(start)
-        check_path(name, start, here)
 
 
 def before_scope(cr, cmds, k, files, bodies, inner, upto=None):

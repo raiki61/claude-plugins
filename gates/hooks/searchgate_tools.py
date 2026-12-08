@@ -114,7 +114,25 @@ def find_starts(args):
 
     式の後ろの語も起点と読む: Claude Code は find を bfs で走らせ、bfs はどこに書いた起点もたどる(`find . -name x /`)。
     式の中では、値を取る旗の値(FIND_VALUE。`-path "/Users/me/*"` の型は起点でない)と、-exec などの後ろの ; か + までを飛ばす。"""
-    starts, i = [], 0
+    starts = []
+    i = _find_flags_end(args, starts)
+    while i < len(args):
+        a = args[i]
+        if a in FIND_EXEC:
+            i = exec_end(args, i)
+        elif a in FIND_VALUE or FIND_NEWER_RE.fullmatch(a):
+            i += 1
+        elif a == "-fprintf":
+            i += 2
+        elif not a.startswith(("-", "(", "!", ")")) and a != ",":
+            starts.append(a)
+        i += 1
+    return starts or ["."]
+
+
+def _find_flags_end(args, starts):
+    """find_starts の、式の前の旗(値を取る旗は値ごと)を読み終えた位置。BSD の -f <起点> の起点は starts に足す。"""
+    i = 0
     while i < len(args) and args[i].startswith("-") and args[i] != "-":
         a = args[i]
         if a == "--":   # 旗の終わり(BSD・GNU・bfs の find)。後ろは起点
@@ -128,18 +146,7 @@ def find_starts(args):
             i += 1
         else:
             break
-    while i < len(args):
-        a = args[i]
-        if a in FIND_EXEC:
-            i = exec_end(args, i)
-        elif a in FIND_VALUE or FIND_NEWER_RE.fullmatch(a):
-            i += 1
-        elif a == "-fprintf":
-            i += 2
-        elif not a.startswith(("-", "(", "!", ")")) and a != ",":
-            starts.append(a)
-        i += 1
-    return starts or ["."]
+    return i
 
 
 def exec_end(args, i):
@@ -211,20 +218,7 @@ def fd_split(args):
                     i += 1
                     own.append(args[i])
         else:
-            for j in range(1, len(a)):
-                if a[j] in "xX":
-                    start = [a[j + 1:]] if a[j + 1:] else []
-                    if j > 1:
-                        own.append(a[:j])
-                    break
-                if a[j] in FD_SHORT:
-                    own.append(a)
-                    if j + 1 == len(a) and i + 1 < len(args):
-                        i += 1
-                        own.append(args[i])
-                    break
-            else:
-                own.append(a)
+            i, start = _fd_short(args, i, a, own)
         if start is not None:
             j = i + 1
             while j < len(args) and args[j] != ";":
@@ -233,6 +227,27 @@ def fd_split(args):
             i = j
         i += 1
     return own, runs
+
+
+def _fd_short(args, i, a, own):
+    """fd_split の、- で始まる短い旗の語 a(args[i])。fd そのものの引数を own に足す。→ (読み終えた語の位置,
+    -x・-X の後ろの走らせるコマンドの頭の語の列か、-x・-X でなければ None)。"""
+    start = None
+    for j in range(1, len(a)):
+        if a[j] in "xX":
+            start = [a[j + 1:]] if a[j + 1:] else []
+            if j > 1:
+                own.append(a[:j])
+            break
+        if a[j] in FD_SHORT:
+            own.append(a)
+            if j + 1 == len(a) and i + 1 < len(args):
+                i += 1
+                own.append(args[i])
+            break
+    else:
+        own.append(a)
+    return i, start
 
 
 def starts_of(name, args, piped, xargs=False):
@@ -302,21 +317,11 @@ def glued_find_args(cmds, k):
     の rg を見落とした)。式の括弧か -exec が開いたまま、ほかの区切りで止まったら(読み切れない)、後ろに探すツールの語が在れば止める
     (投稿の前のゲート〔coldread-gate.py の glued_find〕と同じ読み方)。"""
     args, open_, closed = [], 0, True
-
-    def add(words):
-        nonlocal closed
-        for w in words:   # 足した語だけを見る(繋ぐたびに全体を読み直さない)
-            if w in FIND_EXEC:
-                closed = False
-            elif w == ";" or (w == "+" and args[-1:] == ["{}"]):
-                closed = True
-            args.append(w)
-
-    add(cmds[k].args)
+    closed = _add_find_words(args, cmds[k].args, closed)
     for m in range(k + 1, len(cmds)):
         for op, _ in cmds[m].ops:
             if op == ";" and not closed:
-                add([";"])
+                closed = _add_find_words(args, [";"], closed)
             elif op in ("(", ")"):
                 open_ += 1 if op == "(" else -1
                 if open_ < 0 and cmds[k].depth > 0:
@@ -329,8 +334,19 @@ def glued_find_args(cmds, k):
                 return args
         if not cmds[m].ops:
             break
-        add(cmds[m].args)
+        closed = _add_find_words(args, cmds[m].args, closed)
     return args
+
+
+def _add_find_words(args, words, closed):
+    """glued_find_args の、find の引数 args に words を足す。closed は足す前に -exec が閉じているか。→ 足した後に閉じているか。"""
+    for w in words:   # 足した語だけを見る(繋ぐたびに全体を読み直さない)
+        if w in FIND_EXEC:
+            closed = False
+        elif w == ";" or (w == "+" and args[-1:] == ["{}"]):
+            closed = True
+        args.append(w)
+    return closed
 
 
 def shell_stdin(args):

@@ -187,9 +187,7 @@ class ScopeFlow(CdReach):
             if loop is not None:
                 places, closed = self._through(loop, places, k), self._inside(loop)[-1]
                 continue
-            if (j, k) not in self._flow:
-                self._flow[j, k] = self._flow_of(j, k)
-            reach, surely, via, out = self._flow[j, k]
+            reach, surely, via, out = self._flow_at(j, k)
             if not reach:
                 continue
             escape = max(escape, out)
@@ -219,9 +217,15 @@ class ScopeFlow(CdReach):
                 entered.add(key)
         return surely, end
 
+    def _flow_at(self, j, k):
+        """j 番目の cd から k 番目への届き方(_flow_of の答え)。(j, k) ごとに 1 度だけ引いて self._flow に覚える。"""
+        if (j, k) not in self._flow:
+            self._flow[j, k] = self._flow_of(j, k)
+        return self._flow[j, k]
+
     def _flow_of(self, j, k):
         """j 番目の cd から k 番目への届き方 (届くか, 必ず走ったか, continue・break で後ろの cd を飛ばして k に来るか,
-        逃げ口の最後のコマンドの番号か -1)。_walk が (j, k) ごとに 1 度だけ引いて self._flow に覚える。"""
+        逃げ口の最後のコマンドの番号か -1)。_flow_at が (j, k) ごとに 1 度だけ引いて self._flow に覚える。"""
         self._spend(STEP_COST)   # 届き方を k ごとに引く(_reaches・_surely・_escapes)
         self._via = False
         flow = (self._reaches(j, k), self._surely(j, k)) if self.lay else (True, False)
@@ -270,10 +274,7 @@ class ScopeFlow(CdReach):
             return None
         rest = args[1:]
         if args[0] == "cd":
-            while rest[:1] and rest[0] in ("-P", "-L", "-e", "-@", "-Pe", "-eP"):
-                rest = rest[1:]
-            if rest[:1] == ["--"]:
-                rest = rest[1:]
+            rest = _cd_operands(rest)
             if not rest:
                 return home()
         if len(rest) != 1 or rest[0] == "-" or rest[0].startswith(("-", "+")) and args[0] == "pushd":
@@ -286,6 +287,15 @@ class ScopeFlow(CdReach):
         if dest.startswith("~") or not base or not os.path.isabs(base):
             return None
         return os.path.normpath(os.path.join(base, dest))
+
+
+def _cd_operands(rest):
+    """cd の後ろの語 rest から、旗(-P・-L・-e・-@ とその束ね)と、旗の終わりの -- を越えた残り。"""
+    while rest[:1] and rest[0] in ("-P", "-L", "-e", "-@", "-Pe", "-eP"):
+        rest = rest[1:]
+    if rest[:1] == ["--"]:
+        rest = rest[1:]
+    return rest
 
 
 def scope_class(cr):

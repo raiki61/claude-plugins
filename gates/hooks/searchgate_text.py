@@ -38,6 +38,39 @@ def _pair_end(text, j):
     return end if end >= 0 else None
 
 
+def _scan_open(j, memo, stack):
+    """_close_scan の、j の $(。memo に答えが在ればそれ(閉じる ) の次の位置か、閉じなかった印の None)を、無ければ stack に
+    積んで中を読む位置を返す。"""
+    if j in memo:
+        return memo[j]
+    stack.append([j, 1, False])
+    j += 2
+    return j
+
+
+def _scan_char(c, j, top, stack, memo):
+    """_close_scan の、引用の頭・\\・$( ・` でない字 c(j の字)。読んでいる $( の top の二重引用と括弧の深さを替え、閉じた $( を
+    stack から降ろして memo に置く。→ 次に読む位置。"""
+    if top[2]:
+        if c == '"':
+            top[2] = False
+        j += 1
+    elif c == '"':
+        top[2] = True
+        j += 1
+    elif c == "(":
+        top[1] += 1
+        j += 1
+    elif c == ")":
+        top[1] -= 1
+        j += 1
+        if not top[1]:
+            memo[stack.pop()[0]] = j
+    else:
+        j += 1
+    return j
+
+
 def _close_scan(text, i, memo):
     """_close の読み。i の $( から字を 1 度ずつ読み、閉じた $( ごとに閉じる ) の次の位置を memo に置く(閉じなかった物は None)。
     → 読んだ字の数。"""
@@ -52,36 +85,17 @@ def _close_scan(text, i, memo):
         if c == "\\":
             j += 2
         elif text.startswith("$(", j):
-            if j in memo:
-                if memo[j] is None:
-                    break
-                j = memo[j]
-            else:
-                stack.append([j, 1, False])
-                j += 2
+            j = _scan_open(j, memo, stack)
+            if j is None:
+                break
         elif c == "`" or (c == "'" and not top[2]):
             end = _pair_end(text, j)
             if end is None:
                 break
             read += end - j
             j = end + 1
-        elif top[2]:
-            if c == '"':
-                top[2] = False
-            j += 1
-        elif c == '"':
-            top[2] = True
-            j += 1
-        elif c == "(":
-            top[1] += 1
-            j += 1
-        elif c == ")":
-            top[1] -= 1
-            j += 1
-            if not top[1]:
-                memo[stack.pop()[0]] = j
         else:
-            j += 1
+            j = _scan_char(c, j, top, stack, memo)
         read += 1
     for start, _, _ in stack:   # 閉じなかった $( (中の $( が閉じないなら外も閉じない)
         memo[start] = None
@@ -149,24 +163,7 @@ def substitutions(text, bare=True, heredoc=False):
         elif c == '"' and not heredoc:
             quote = None if quote == '"' else '"'
         elif text.startswith("$(", i) and not text.startswith("$((", i):
-            jc = _count_close(text, i)
-            j = jc or n
-            # 引用の中の ) では閉じない(前は引用を見ずに数え、`x=$(echo ')' `rg foo /`)` の ' の中の ) で閉じたと読んで、後ろの
-            # ` … ` を単一引用の中と見て通していた)。引用を見て閉じる所が決まればそこまでを中身にし、決まらないときだけ引用を
-            # 見ない数え方の所にする(前は遠い方まで中身にし、`x=$(sed 's/(.*//' f); n=`rg foo /`` の引用の中の ( で数え方が
-            # 閉じずに終わりまで中身と読み、後ろの ` … ` を外のコマンドとして見ずに通していた)
-            jq = _close(text, i)
-            j = jq or j
-            if bare or quote == '"':
-                if jq and (jc is None or jq < jc):
-                    _read_past_close(text, i, jc, jq, out)
-                out.append(text[i + 2:j - 1])
-            else:
-                if "`" in text[i + 2:j - 1]:
-                    # 中に ` が在る引用の外の $( … ) は、トークン化が語に留めず単純コマンドに割る。割った語は ` の中身を持たないので、
-                    # 中の ` … ` をここで拾う(前は $( … ) ごと飛ばし、`x=$(echo `rg foo /`)` を通していた)
-                    out.extend(substitutions(text[i + 2:j - 1], bare=False))
-            i = j
+            i = _paren_substitution(text, i, n, bare, quote, out)
             continue
         elif c == "`":
             j = text.find("`", i + 1)
@@ -176,6 +173,29 @@ def substitutions(text, bare=True, heredoc=False):
             i = j
         i += 1
     return out
+
+
+def _paren_substitution(text, i, n, bare, quote, out):
+    """substitutions の、i の $( … )。中身を out に足し(bare が偽で引用の外なら、中の ` … ` だけ)、閉じる ) の次の位置を返す。
+    quote は i の所の引用(二重引用の中なら '"')。"""
+    jc = _count_close(text, i)
+    j = jc or n
+    # 引用の中の ) では閉じない(前は引用を見ずに数え、`x=$(echo ')' `rg foo /`)` の ' の中の ) で閉じたと読んで、後ろの
+    # ` … ` を単一引用の中と見て通していた)。引用を見て閉じる所が決まればそこまでを中身にし、決まらないときだけ引用を
+    # 見ない数え方の所にする(前は遠い方まで中身にし、`x=$(sed 's/(.*//' f); n=`rg foo /`` の引用の中の ( で数え方が
+    # 閉じずに終わりまで中身と読み、後ろの ` … ` を外のコマンドとして見ずに通していた)
+    jq = _close(text, i)
+    j = jq or j
+    if bare or quote == '"':
+        if jq and (jc is None or jq < jc):
+            _read_past_close(text, i, jc, jq, out)
+        out.append(text[i + 2:j - 1])
+    else:
+        if "`" in text[i + 2:j - 1]:
+            # 中に ` が在る引用の外の $( … ) は、トークン化が語に留めず単純コマンドに割る。割った語は ` の中身を持たないので、
+            # 中の ` … ` をここで拾う(前は $( … ) ごと飛ばし、`x=$(echo `rg foo /`)` を通していた)
+            out.extend(substitutions(text[i + 2:j - 1], bare=False))
+    return j
 
 
 def _read_past_close(text, i, jc, jq, out):
@@ -218,6 +238,15 @@ _CASE_RE = re.compile(r"(?<![\w.-])(?:case|esac)(?![\w.-])")
 _HERE_HEAD_RE = re.compile(r"<<(-)?[ \t]*")
 
 
+def _past_double_quote(text, i):
+    """_closes_in の、i の " を閉じる " の次の位置(\\ の後の字は飛ばす)。閉じなければ text の終わりより後ろ。"""
+    j = i + 1
+    while j < len(text) and text[j] != '"':
+        j += 2 if text[j] == "\\" else 1
+    i = j + 1
+    return i
+
+
 def _closes_in(text, s, end, comments):
     """s の `$(` を、bash 3.2 のように括弧と引用符を数えて閉じる ) が、end より前に在るか。3.2 は置換の中のヒアドキュメントを
     知らずに数えるので、本文の中の ) で置換を閉じ、本文の後ろの字をコマンドとして走らせる(`x=$(cat <<'E'` の次の行の
@@ -235,10 +264,7 @@ def _closes_in(text, s, end, comments):
             i = j + 1
             continue
         if c == '"':
-            j = i + 1
-            while j < len(text) and text[j] != '"':
-                j += 2 if text[j] == "\\" else 1
-            i = j + 1
+            i = _past_double_quote(text, i)
             continue
         if comments and c == "#" and (i == 0 or text[i - 1] in " \t\n;&|("):
             nl = text.find("\n", i)
@@ -317,10 +343,7 @@ class _QuotedBodies:
             if c == "`" or command.startswith(("$((", "$'", '$"'), i):
                 raise _Unreadable
             if command.startswith("${", i):
-                m = _PLAIN_BRACE_RE.match(command, i)
-                if m is None:
-                    raise _Unreadable
-                i = m.end()
+                i = self._on_brace(i)
                 continue
             if command.startswith("$(", i):
                 stack.append(("$(", i))
@@ -332,10 +355,7 @@ class _QuotedBodies:
                 i += 1
                 continue
             if c == "'":
-                j = command.find("'", i + 1)
-                if j < 0:
-                    raise _Unreadable
-                i = j + 1
+                i = self._on_single_quote(i)
                 continue
             i = self._in_code(i, c, top)
         if stack or self.pending:
@@ -348,21 +368,13 @@ class _QuotedBodies:
         if c == '"':
             stack.append(('"', i))
         elif c == "(":
-            if command.startswith("((", i):
-                raise _Unreadable
-            stack.append(("(", i))
+            self._on_open(i)
         elif c == ")":
             if not stack:
                 raise _Unreadable
             stack.pop()
         elif c == "#":
-            prev = command[i - 1] if i else "\n"
-            if i - 1 != self.escaped and prev in " \t\n;&|":
-                nl = command.find("\n", i)
-                i = self.n if nl < 0 else nl
-                return i
-            if i - 1 != self.escaped and prev in "()<>":
-                raise _Unreadable   # zsh はパターンの字と読みうる(`(#i)`)
+            return self._on_hash(i)
         elif c in "ce" and _CASE_RE.match(command, i):
             raise _Unreadable   # 型の閉じの ) を括弧と数えてしまう
         elif command.startswith("<<<", i):
@@ -374,6 +386,44 @@ class _QuotedBodies:
         elif c == "\n" and self.pending:
             i = self._on_bodies(i)
             return i
+        i += 1
+        return i
+
+    def _on_brace(self, i):
+        """${。中に引用も置換も持たない ${名前} だけを読み飛ばし、閉じの } の次の位置を返す。"""
+        command = self.command
+        m = _PLAIN_BRACE_RE.match(command, i)
+        if m is None:
+            raise _Unreadable
+        i = m.end()
+        return i
+
+    def _on_single_quote(self, i):
+        """引用の外の '。閉じの ' の次の位置を返す。"""
+        command = self.command
+        j = command.find("'", i + 1)
+        if j < 0:
+            raise _Unreadable
+        i = j + 1
+        return i
+
+    def _on_open(self, i):
+        """引用の外の (。(( は読み切れない。"""
+        command, stack = self.command, self.stack
+        if command.startswith("((", i):
+            raise _Unreadable
+        stack.append(("(", i))
+
+    def _on_hash(self, i):
+        """引用の外の #。語の頭の # なら行の終わり(改行の位置)へ飛ぶ。→ 次に読む位置。"""
+        command = self.command
+        prev = command[i - 1] if i else "\n"
+        if i - 1 != self.escaped and prev in " \t\n;&|":
+            nl = command.find("\n", i)
+            i = self.n if nl < 0 else nl
+            return i
+        if i - 1 != self.escaped and prev in "()<>":
+            raise _Unreadable   # zsh はパターンの字と読みうる(`(#i)`)
         i += 1
         return i
 
