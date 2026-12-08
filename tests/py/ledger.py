@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """台帳: tests/run.sh の review-record.py のセクションの検査（ok 行 1 件）ごとに、移した先の pytest の検査を 1 行で示す。
 
-台本の行は、セクション（`echo "review-record.py"` から `echo "research-record.py"` の手前まで）を bash に読ませて取る。
+台本の行は、セクション（`echo "review-record.py"` から `echo "research-record.py"` の手前まで）を bash に読ませて取る。台本は部品
+（tests/run/）まで置き換えた 1 本の形で読む（tests/run_parts.py）。
 expect_output・expect_exit を「引数を書き出すだけ」の関数に差し替え、検証器は起動しない——表のループ（CASES）の
 展開も bash 自身がするので、読み違えない。行き先は pytest が集めたテストの node id（rootdir は tests/py）と照合する。
 
@@ -19,6 +20,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "tests"))
 import pytest_nodes  # noqa: E402  ——pytest の結果を JSON で受ける 1 か所（tests/pytest_nodes.py）
+import run_parts  # noqa: E402  ——tests/run.sh を部品（tests/run/）まで置き換えた 1 本の台本として読む（tests/run_parts.py）
 DOC = HERE / "MIGRATION.md"
 BEGIN, END = "<!-- ledger:begin -->", "<!-- ledger:end -->"
 SECTION = ('echo "review-record.py"', 'echo "research-record.py"')
@@ -66,7 +68,7 @@ def bounds(lines):
 
 def script_rows(root=REPO):
     """台本のセクションの検査を Row の並びで返す（台本の順）"""
-    lines = (root / "tests" / "run.sh").read_text(encoding="utf-8").splitlines()
+    lines = run_parts.script_lines(root)
     a, b = bounds(lines)
     bash = shutil.which("bash") or "bash"
     got = subprocess.run([bash, "-s"], input="\n".join([STUB, *lines[a:b], "printf '\\x1c%s' \"$ran\"", ""]).encode("utf-8"),

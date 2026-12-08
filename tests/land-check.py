@@ -10,7 +10,7 @@ graphloops の模擬実行の 1 件を見送る印で、graphloops と一緒に�
 分かれ目から変わったファイル（作業ツリーまで）を取り、変わったプラグイン（頭のディレクトリに .claude-plugin/plugin.json が在る物）と、それに
 plugin.json の dependencies で依存するプラグインを、変わったプラグインに数える（Nx の affected と同じ形。https://nx.dev/ci/features/affected ）。
 tests/run.sh の検査のうち scope で入力を宣言した物は、宣言したプラグインがどれも変わっておらず、宣言したパスの頭に当たる
-変わったファイルも無ければ、走らせずに見送る（scope の無い検査は毎回回す）。tests/run.sh 自身が変わった回と、分かれ目を
+変わったファイルも無ければ、走らせずに見送る（scope の無い検査は毎回回す）。tests/run.sh 自身か、それが読む部品（tests/run/）が変わった回と、分かれ目を
 取れない回は全部を回す。見送った検査は main に入った後の CI が回す（決まった時刻に走る実行は置かない。持ち主は cron などの
 定期の起動を置かない）。全部を回したいときは TESTS_LAND_ALL=1 を付ける。直す前は全部で 24 分 12 秒（2026-10-20、負荷 10〜37 の機械）。
 どのテストをどこで回すかの決めは docs/adr/0076-land-runs-affected-tests.md。
@@ -56,7 +56,8 @@ ANY_FAIL = re.compile(r"^  FAIL ", re.M)   # 赤の行の全部（expect_output 
 OK_LINE = re.compile(r"^  ok   (.+)$", re.M)
 SKIP_MARK = " # SKIP"   # 見送りの行（tests/run.sh の SKIP_MARK）。走らなかった検査で、緑に数えない
 DONE = re.compile(r"^\d+ 件(すべて緑|のうち失敗あり)", re.M)   # tests/run.sh が最後まで走ったときだけ出す行
-RUN_ALL = ("tests/run.sh",)   # 変われば全部を回すファイル（全部の検査の定義と scope の宣言を持つ）
+# 変われば全部を回すファイルと置き場（全部の検査の定義と scope の宣言を持つ。tests/run/ は tests/run.sh が source する部品で、/ で終わる物は頭で当てる）
+RUN_ALL = ("tests/run.sh", "tests/run/")
 SCOPE_SKIP = " # SKIP unchanged:"   # tests/run.sh が入力の変わっていない検査の「  ok   」の行に出す見送りの印
 
 
@@ -69,9 +70,14 @@ def plugins(root):
     return out
 
 
+def runs_all(path):
+    """変われば全部を回すファイルか（RUN_ALL の 1 本と同じか、/ で終わる置き場の下に在る）"""
+    return any(path == r or (r.endswith("/") and path.startswith(r)) for r in RUN_ALL)
+
+
 def affected(changed, graph):
     """(変わったファイルの並び, plugins() の形) → 変わったプラグインの組（依存する側まで足す）。全部を回す回は None。"""
-    if any(c in RUN_ALL for c in changed):
+    if any(runs_all(c) for c in changed):
         return None
     hit = {c.split("/", 1)[0] for c in changed if "/" in c}   # 今の木に無い頭（消したプラグイン）も、依存する側を足すために残す
     grew = True
@@ -107,7 +113,7 @@ def scope_env(root, base=None):
         return {}, "全部を回す（メインブランチとの分かれ目を取れない）"
     hit = affected(changed, plugins(root))
     if hit is None:
-        return {}, "全部を回す（%s が変わった）" % " ".join(c for c in changed if c in RUN_ALL)
+        return {}, "全部を回す（%s が変わった）" % " ".join(c for c in changed if runs_all(c))
     return ({"TESTS_AFFECTED": " ".join(sorted(hit)), "TESTS_CHANGED": "\n".join(changed)},
             "変わったファイル %d 本・変わったプラグイン（依存する側を含む）: %s" % (len(changed), " ".join(sorted(hit)) or "無し"))
 

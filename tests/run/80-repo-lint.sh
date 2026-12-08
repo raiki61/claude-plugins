@@ -526,20 +526,25 @@ if not calls:
 # **母数は tests/run.sh のヒアドキュメントの 2 つの形**——ファイルに書く形（cat > "$WORK/<名前>" <<'<印>'）と、標準入力で
 # 渡す形（"$PY_BIN" - <引数> <<'<印>'）。前者だけを数えていたとき、後者の 1 本（ENTRY_SURFACE_OK）が日本語の合格行を
 # print して windows-latest だけで落ちた（実測 2026-09-26、run 36206449136）。`"$PY_BIN" -c` の 1 行形は数えない——
-# 合格の出力は ASCII か、PYTHONIOENCODING=utf-8 を前置した呼びだけで、日本語を stdout に出す形はここに来ない
-run_sh = (root / "tests/run.sh").read_text(encoding="utf-8")
-here = re.findall(r"cat > \"\$WORK/([\w.-]+)\" <<'(\w+)'\n(.*?)\n\2\n", run_sh, re.S)
-stdin_here = [(f"標準入力の {m.group(1)}（{run_sh.count(chr(10), 0, m.start()) + 1} 行）", m.group(1), m.group(2))
-              for m in re.finditer(r"\"\$PY_BIN\" - [^\n]*<<'(\w+)'[^\n]*\n(.*?)\n\1\n", run_sh, re.S)]
+# 合格の出力は ASCII か、PYTHONIOENCODING=utf-8 を前置した呼びだけで、日本語を stdout に出す形はここに来ない。
+# tests/run.sh は検査の本体を tests/run/ の部品に分けて source する（tests/layout.md）ので、tests/run.sh と部品を 1 本ずつ見る
+# （heredoc はファイルをまたがない。tests/run.sh だけを見ると、部品の埋め込みの script が黙って母数から落ちる）
+here, stdin_here = [], []
+for sh in [root / "tests/run.sh", *sorted((root / "tests/run").glob("*.sh"))]:
+    rel = sh.relative_to(root).as_posix()
+    run_sh = sh.read_text(encoding="utf-8")
+    here += [(f"{rel} の {name}", tag, body) for name, tag, body in re.findall(r"cat > \"\$WORK/([\w.-]+)\" <<'(\w+)'\n(.*?)\n\2\n", run_sh, re.S)]
+    stdin_here += [(f"{rel} の 標準入力の {m.group(1)}（{run_sh.count(chr(10), 0, m.start()) + 1} 行）", m.group(1), m.group(2))
+                   for m in re.finditer(r"\"\$PY_BIN\" - [^\n]*<<'(\w+)'[^\n]*\n(.*?)\n\1\n", run_sh, re.S)]
 if not here or not stdin_here:
-    print(f"NG tests/run.sh の埋め込みの script を拾えない（ファイルに書く形 {len(here)} 本・標準入力の形 {len(stdin_here)} 本。走査が壊れている）")
+    print(f"NG tests/run.sh と部品（tests/run/）の埋め込みの script を拾えない（ファイルに書く形 {len(here)} 本・標準入力の形 {len(stdin_here)} 本。走査が壊れている）")
     sys.exit(1)
 for name, _tag, body in here + stdin_here:
     # **平坦な部分一致で見ない。** `"reconfigure" not in body` で見ていたとき、実コードを消して
     # コメントに語だけ残す退行が通った（実測 2026-09-13）——**呼びの形まで見る**。
     # 同じ commit が stdout-shape.py で潰した `"def bullet" not in t` と同型の穴だった。
     if not re.search(r"^\s*_s\.reconfigure\(encoding=", body, re.M):
-        bad.append(f"tests/run.sh の {name}: 標準出力の encoding を直す呼びが無い"
+        bad.append(f"{name}: 標準出力の encoding を直す呼びが無い"
                    "（Windows の既定 cp1252 で、日本語を print した時点で落ちる。語がコメントに在るだけでは足りない）")
 
 
@@ -619,7 +624,7 @@ if not entries:
     sys.exit(1)
 if bad:
     for b in bad:
-        print(f"NG {b}" if b.startswith("tests/run.sh") or "起動の口" in b else f"NG {b}: 子の出力を文字で読むのに encoding が無い（Windows の既定 cp1252 で日本語が落ちる）")
+        print(f"NG {b}" if b.startswith(("tests/run.sh", "tests/run/")) or "起動の口" in b else f"NG {b}: 子の出力を文字で読むのに encoding が無い（Windows の既定 cp1252 で日本語が落ちる）")
     sys.exit(1)
 print(f"SUB_ENCODING_OK（走査した呼び {calls} 件のうち文字で読む {textual} 件を突合／対象外 {calls - textual} 件: バイトで読むので既定コーデックに依らない"
       f"・{len(files)} ファイル・書く側 ファイルに書く形 {len(here)} 本・標準入力の形 {len(stdin_here)} 本と起動の口 {entries} 本〔うち同じ置き場の関数で直す {via_helper} 本〕）")
@@ -741,7 +746,7 @@ for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 work, which = pathlib.Path(sys.argv[1]), sys.argv[2]
-# sub-encoding.py: run.sh の埋め込みの 2 つの形（ファイルに書く形・標準入力の形）と、encoding を付けた呼びと、直す起動の口
+# sub-encoding.py: run.sh と部品（tests/run/）の埋め込みの 2 つの形（ファイルに書く形・標準入力の形）と、encoding を付けた呼びと、直す起動の口
 fix = "for _s in (sys.stdout,):\n    _s.reconfigure(encoding=\"utf-8\")\n"
 run_sh = ("cat > \"$WORK/a.py\" <<'A'\nimport sys\n" + fix + "A\n"
           "\"$PY_BIN\" - x <<'B'\nimport sys\n" + fix + "B\n")
@@ -760,6 +765,9 @@ TABLE = {
         ("埋め込みの script が reconfigure を語のコメントだけで持つと赤",
          {"tests/run.sh": run_sh.replace("    _s.reconfigure(encoding=\"utf-8\")\nA\n", "    pass  # _s.reconfigure(encoding=\nA\n")}, 1,
          "tests/run.sh の a.py: 標準出力の encoding を直す呼びが無い"),
+        ("部品（tests/run/）の埋め込みの script も見る",
+         {"tests/run/10-x.sh": run_sh.replace("    _s.reconfigure(encoding=\"utf-8\")\nA\n", "    pass\nA\n")}, 1,
+         "tests/run/10-x.sh の a.py: 標準出力の encoding を直す呼びが無い"),
         ("起動の口が直さずに print すると赤", {"entry.py": "if __name__ == \"__main__\":\n    print(\"x\")\n"}, 1,
          "entry.py: 起動の口を持ち標準出力に書くのに"),
         ("同じ置き場の関数で直す起動の口は緑", {"helper.py": helper, "main2.py": "from helper import fix\nif __name__ == \"__main__\":\n    fix()\n    print(\"x\")\n"}, 0,
