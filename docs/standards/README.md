@@ -267,7 +267,7 @@ BSD と GNU で振る舞いの違うコマンドを、無い時の代わりの�
 
 - 11-1 正本を `libs/` に集め（claude_auth・multi-account・pick-python）、`.claude/company.toml` の役「仕組み」の `paths`（その部署が預かるファイルの範囲）に `libs/` を足し、works-dispatch（部署を立てるプラグイン）がこれらのライブラリを `libs/` の正本から `vendor/` の写しで使う形にする。pick-python の写しは、works-dispatch と gates の分を 11-1 が `hooks/vendor/` へ移す（`run-python.sh` の source の行と引き合うため）。attention と convergence-loops の分は 11-2・11-4 が置く。状態: 頼んだ（仕組み 20261208-111744-80e4d6）
 - 11-2 attention の claude_auth の写しを `scripts/lib/vendor/` へ移し、`run-python.sh` を pick-python の写し（`scripts/vendor/`）に替える（11-1 の後）。状態: 入った（見渡し 20261208-114957-e36969。前のタスク 20261208-111819-366205 を頼み直した）
-- 11-3 gates の claude_auth の写しを `hooks/vendor/` へ移す（pick-python の写しは 11-1 が移す）（11-1 の後）。状態: 頼んだ（点検 20261208-111822-ff09bf）
+- 11-3 gates の claude_auth の写しを `hooks/vendor/` へ移す（pick-python の写しは 11-1 が移す）（11-1 の後）。状態: 入った（点検 20261208-115007-652646。前のタスク 20261208-111822-ff09bf を頼み直した）
 - 11-4 convergence-loops の `run-python.sh` を pick-python の写しに替える（11-1 の後）。状態: 頼んだ（見直し 20261208-111834-454a7d）
 - 11-5 tiers と rent-or-buy の原子的な書き込みを filex の写しに替える。状態: 取り消した（仕組み 20261208-111844-5c21de）。タスクの足し 20261208-113228-aec5a6 の持ち主の線（小さな関数で書き、2 つ目の使う側が現れた時に切り出す）で見直すと、filex を使うのは works-dispatch だけなので作らない
 - 11-6 `scripts/shared-copies.py` に、写しが `vendor/` の下に在ることと、パッケージ（複数ファイルのフォルダ）の写しに欠けが無いことを見る項目を足す。状態: 入った（624c8f98。作業 20261208-111805-59cfd1。vendor/ の外に残る写しは一覧 `OUTSIDE_VENDOR` に載り、移す担当が一覧から消す）

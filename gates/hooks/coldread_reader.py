@@ -8,7 +8,7 @@ import subprocess
 import time
 import uuid
 import urllib.parse
-import claude_auth
+from vendor import claude_auth
 try:
     import tomllib
 except ImportError:   # 3.10 以前(works-dispatch の頭書きを TOML として読まない。owner_view)
