@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 from vendor import claude_auth
 try:
     import fcntl
@@ -106,8 +107,9 @@ def _read_dict(path, what=None):
 
 def _replace_text(path, text):
     """path を text に替える。一時のファイルに書き切ってから名前を替えるので、読む口は書きかけを見ない。一時のファイルは
-    口(プロセス)ごとに分ける(並んだ口どうしで同じ一時のファイルを取り合わない)。"""
-    tmp = "%s.%d.tmp" % (path, os.getpid())
+    口(プロセス)とスレッドごとに分ける(並んだ口どうしと、1 つの口で並べた読み手どうしで、同じ一時のファイルを取り合わない)。
+    名前は <path>.<pid>.<スレッド>.tmp で、置き場を見て回る口は .tmp で終わる名前を控えに数えない。"""
+    tmp = "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(text)
     os.replace(tmp, path)
