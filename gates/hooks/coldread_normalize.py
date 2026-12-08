@@ -128,8 +128,8 @@ class _Normalize:
         return bool(got) and (self.marks is None or int(got.group(0)[9:-2]) < self.marks)
 
     def _read(self):
-        """引用と置換の段を追う。盾の印・\・引用符・`${` と、引用・`…`・${ } の段の中の字はここで読み、引用の外(と $( ) の中)の
-        ほかの字は _in_code に渡す。"""
+        """引用と置換の段を追う。盾の印・\・` と、単一引用・`…` の段の中の字はここで読み、引用符の " と '・`${` と、二重引用・${ } の
+        段の中の字は _in_open に、引用の外(と $( ) の中)のほかの字は _in_open から _in_code に渡す。"""
         text, stack = self.text, self.stack
         i = 0
         while True:
@@ -139,9 +139,7 @@ class _Normalize:
             i = m.start()
             c, top = text[i], stack[-1]
             if c == "_":   # 盾の印
-                if top[0] in ("'", '"', "{") and self._real_mark(i):
-                    raise _Unreadable
-                i += len("__HEREDOC")
+                i = self._on_mark(i, top)
             elif top[0] == "'":
                 if c == "'":
                     stack.pop()
@@ -156,26 +154,41 @@ class _Normalize:
                 i += 1
             elif top[0] == "`":
                 i += 1
-            elif c == '"':
-                if top[0] == '"':
-                    stack.pop()
-                else:
-                    stack.append(['"', 0])
-                i += 1
-            elif top[0] == '"':
-                i = self._in_double_quote(i)
-            elif c == "'":
-                stack.append(["'", 0])
-                i += 1
-            elif text.startswith("${", i):
-                stack.append(["{", 0])
-                i += 2
-            elif top[0] == "{":
-                if c == "}":
-                    stack.pop()
-                i += 1
             else:
-                i = self._in_code(i, c, top, m)
+                i = self._in_open(i, c, top, m)
+
+    def _on_mark(self, i, top):
+        """盾の印。引用・${ } の段の中に在れば、盾とこちらで引用の読みが割れているので読めない。次に読む位置を返す。"""
+        if top[0] in ("'", '"', "{") and self._real_mark(i):
+            raise _Unreadable
+        i += len("__HEREDOC")
+        return i
+
+    def _in_open(self, i, c, top, m):
+        """_read の続き(単一引用・`…` の段の外の、盾の印・\・` でない字)。引用符の " と '・`${` と、二重引用・${ } の段の中の字を
+        読み、引用の外(と $( ) の中)のほかの字は _in_code に渡す。次に読む位置を返す。"""
+        stack = self.stack
+        if c == '"':
+            if top[0] == '"':
+                stack.pop()
+            else:
+                stack.append(['"', 0])
+            i += 1
+        elif top[0] == '"':
+            i = self._in_double_quote(i)
+        elif c == "'":
+            stack.append(["'", 0])
+            i += 1
+        elif self.text.startswith("${", i):
+            stack.append(["{", 0])
+            i += 2
+        elif top[0] == "{":
+            if c == "}":
+                stack.pop()
+            i += 1
+        else:
+            i = self._in_code(i, c, top, m)
+        return i
 
     def _in_double_quote(self, i):
         """二重引用の段の中の、盾の印・\・` でも閉じの " でもない字。`$(`・`${` は置換の段を積む。次に読む位置を返す。"""

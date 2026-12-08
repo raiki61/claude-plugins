@@ -176,41 +176,11 @@ class BodyFiles(FileWriters):
         if not self._sq:
             return None   # $ の後に引用・\\ が続き、字のままの $名前 を作りうる('$'S・"$"S)
         literal, live = self._sq
-        table = self.assigned()
-        failed, kept = [], []
-
-        def plain(m):
-            """字のままの所にだけ在る名前は印に替えて残す(最後に戻す)。両方に在る名前は解かない。"""
-            if (m.group(1) or m.group(2)) in live:
-                failed.append(m.group(0))
-                return ""
-            kept.append(m.group(0))
-            return "\0%d\0" % (len(kept) - 1)
-
-        def shared(m, top=False):
-            if (m.group(1) or m.group(2)) in literal and not top:
-                return plain(m)
-            got = self.inherited(m.group(1) or m.group(2))
-            if got is None:
-                failed.append(m.group(0))
-            return got or ""
-
-        def sub(m):
-            name = m.group(1) or m.group(2)
-            if name in literal and not live_here:
-                return plain(m)
-            if name not in table:
-                return shared(m, live_here)
-            entry = table[name]
-            if not entry or not self._flows(entry[1]) or "`" in entry[0]:
-                failed.append(m.group(0))
-                return ""
-            return _VAR_REF_RE.sub(shared, entry[0])   # F=$CLAUDE_JOB_DIR/tmp/a.md の右辺も、フックの環境の値でだけ解く
-
-        out = _VAR_REF_RE.sub(sub, value)
-        if failed or "$" in out:
+        subst = _VarSubst(self, literal, live, self.assigned(), live_here)
+        out = _VAR_REF_RE.sub(subst.sub, value)
+        if subst.failed or "$" in out:
             return None
-        return re.sub(r"\0(\d+)\0", lambda m: kept[int(m.group(1))], out) if kept else out
+        return re.sub(r"\0(\d+)\0", lambda m: subst.kept[int(m.group(1))], out) if subst.kept else out
 
     def cwd_here(self, k=None):
         """k 番目(既定は gh)のコマンドが走る cwd。決まらなければ None。
@@ -293,3 +263,43 @@ class BodyFiles(FileWriters):
                 return None
             v = os.path.join(cwd, v)
         return os.path.realpath(v)
+
+
+class _VarSubst:
+    """BodyFiles._var の 1 回の置き換え。_VAR_REF_RE.sub に渡す手(sub・shared・plain)と、解けなかった所(failed)・字のまま残す所
+    (kept)を持つ。files は呼んだ BodyFiles で、代入が届くか(_flows)とフックの環境の値(inherited)をそこから引く。literal と live は
+    _dollar_names の 2 つの名前の集まり、table は assigned の代入の表、live_here は _var の同じ名前の引数。"""
+
+    def __init__(self, files, literal, live, table, live_here):
+        self.files, self.literal, self.live, self.table, self.live_here = files, literal, live, table, live_here
+        self.failed, self.kept = [], []
+
+    def plain(self, m):
+        """字のままの所にだけ在る名前は印に替えて残す(最後に戻す)。両方に在る名前は解かない。"""
+        if (m.group(1) or m.group(2)) in self.live:
+            self.failed.append(m.group(0))
+            return ""
+        self.kept.append(m.group(0))
+        return "\0%d\0" % (len(self.kept) - 1)
+
+    def shared(self, m, top=False):
+        """コマンドの中で代入していない名前を、フックの環境の値(inherited)で解く。top でなければ、字のままの所に在る名前は plain に渡す。"""
+        if (m.group(1) or m.group(2)) in self.literal and not top:
+            return self.plain(m)
+        got = self.files.inherited(m.group(1) or m.group(2))
+        if got is None:
+            self.failed.append(m.group(0))
+        return got or ""
+
+    def sub(self, m):
+        """$名前・${名前} 1 つの置き換え。同じコマンドの中の代入が gh まで届けばその右辺で、無ければ shared で解く。"""
+        name = m.group(1) or m.group(2)
+        if name in self.literal and not self.live_here:
+            return self.plain(m)
+        if name not in self.table:
+            return self.shared(m, self.live_here)
+        entry = self.table[name]
+        if not entry or not self.files._flows(entry[1]) or "`" in entry[0]:
+            self.failed.append(m.group(0))
+            return ""
+        return _VAR_REF_RE.sub(self.shared, entry[0])   # F=$CLAUDE_JOB_DIR/tmp/a.md の右辺も、フックの環境の値でだけ解く

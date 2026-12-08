@@ -100,38 +100,55 @@ def substitution_end(text, start):
         opens = text.startswith("$(", i) or text.startswith("${", i)
         if top == '"':
             i = _quoted_step(text, i, stack, opens)
-            if i is None:
-                return None
-        elif c == "`" or text.startswith("$'", i) or (c == "\\" and top == "}"):
+        else:
+            i = _unquoted_step(text, i, c, top, stack, opens)
+        if i is None:
             return None
-        elif c == "\\":
-            i += 1
-        elif c == "'":
-            j = text.find("'", i + 1)
-            if j < 0 or (top == "}" and "}" in text[i:j]):
-                return None
-            i = j
-        elif c == '"':
-            stack.append('"')
-        elif c == "#" and top == ")" and text[i - 1] in " \t\n;|&()<>":
-            return None
-        elif text.startswith("<<", i) and not text.startswith("<<<", i):
-            return None
-        elif opens:
-            i = push_open(text, i, stack)
-        elif c in "({" and top == "}":
-            return None
-        elif c == "(":
-            stack.append(")")
-        elif c in ")}":
-            if c == top:
-                stack.pop()
-                if not stack:
-                    return None if _CASE_WORD_RE.search(text, start, i) else i
-            elif c == ")":
-                return None
+        # 段を下ろして空になるのは、start の段を閉じた所だけ(二重引用の段の下には必ず start の段が在る)
+        if not stack:
+            return None if _CASE_WORD_RE.search(text, start, i) else i
         i += 1
     return None
+
+
+def _unquoted_step(text, i, c, top, stack, opens):
+    """substitution_end の、二重引用の外の段(top は ) か })で i の字 c を読み、読んだ最後の字の位置を返す。数え方が bash と
+    ずれうる形(`…`・$'…'・語の頭の #・読めなかった << など)なら None。"""
+    if c == "`" or text.startswith("$'", i) or (c == "\\" and top == "}"):
+        return None
+    elif c == "\\":
+        i += 1
+    elif c == "'":
+        j = text.find("'", i + 1)
+        if j < 0 or (top == "}" and "}" in text[i:j]):
+            return None
+        i = j
+    elif c == '"':
+        stack.append('"')
+    elif c == "#" and top == ")" and text[i - 1] in " \t\n;|&()<>":
+        return None
+    elif text.startswith("<<", i) and not text.startswith("<<<", i):
+        return None
+    else:
+        i = _nesting_step(text, i, c, top, stack, opens)
+    return i
+
+
+def _nesting_step(text, i, c, top, stack, opens):
+    """_unquoted_step の続きで、置換の段の開閉を読む。$( ・ ${ と ( で段を積み、組になる ) ・ } で下ろす。${ } の段の中の ( { と、
+    対にならない ) は None。読んだ最後の字の位置を返す。"""
+    if opens:
+        i = push_open(text, i, stack)
+    elif c in "({" and top == "}":
+        return None
+    elif c == "(":
+        stack.append(")")
+    elif c in ")}":
+        if c == top:
+            stack.pop()
+        elif c == ")":
+            return None
+    return i
 
 
 def _live(text, hit, where=(None, '"')):
@@ -140,16 +157,14 @@ def _live(text, hit, where=(None, '"')):
     while i < len(text):
         c = text[i]
         if quote == "'":
-            if c == "'":
-                quote = None
-            elif "'" in where and hit(text, i):
+            quote, found = _in_quote(text, i, quote, hit, where)
+            if found:
                 return True
         elif c == "\\":
             i += 1
         elif quote == '"':
-            if c == '"':
-                quote = None
-            elif '"' in where and hit(text, i):
+            quote, found = _in_quote(text, i, quote, hit, where)
+            if found:
                 return True
         elif c in "'\"":
             quote = c
@@ -157,3 +172,13 @@ def _live(text, hit, where=(None, '"')):
             return True
         i += 1
     return False
+
+
+def _in_quote(text, i, quote, hit, where):
+    """_live の、引用 quote(' か ")の中の i の字の読み → (後ろの引用の状態, hit が真になったか)。閉じの字なら引用を閉じ(None)、
+    ほかの字は quote が where に在るときだけ hit に渡す。"""
+    if text[i] == quote:
+        return None, False
+    if quote in where and hit(text, i):
+        return quote, True
+    return quote, False

@@ -61,24 +61,25 @@ def _dollar_names(norm):
             if c == "'":
                 quote = None
             elif c == "$":
-                m = _VAR_REF_RE.match(norm, i)
-                if m:
-                    literal.add(m.group(1) or m.group(2))
+                _add_ref(literal, norm, i)
         elif c == "\\":
-            m = _VAR_REF_RE.match(norm, i + 1)
-            if m:
-                literal.add(m.group(1) or m.group(2))
+            _add_ref(literal, norm, i + 1)
             i += 1
         elif c == '"' and quote == '"':
             quote = None
         elif c in "'\"" and quote is None:
             quote = c
         elif c == "$":
-            m = _VAR_REF_RE.match(norm, i)
-            if m:
-                live.add(m.group(1) or m.group(2))
+            _add_ref(live, norm, i)
         i += 1
     return literal, live
+
+
+def _add_ref(names, norm, at):
+    """norm の at から $名前・${名前} が始まれば、その名前を names に足す(_dollar_names の手)。"""
+    m = _VAR_REF_RE.match(norm, at)
+    if m:
+        names.add(m.group(1) or m.group(2))
 
 
 # コマンドの中で代入していなければ、フックの環境の値で解く変数。どれも Claude Code が Bash のツールとフックの両方に同じ値で渡す
