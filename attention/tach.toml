@@ -255,3 +255,26 @@ depends_on = ["my_turn_git", "my_turn_record"]
 [[modules]]
 path = "my_turn_quotes"
 depends_on = ["fnv", "my_turn_git", "my_turn_prior"]
+
+# /whose-turn の判定と報告（入口の scripts/whose-turn.py から分けた。2026-12-08、タスク 710a18）。
+# 下から、発言とメンションの読み（posts）→ 信号（signals）→ 4 段（tiers）、行に添える事実（facts）→ 報告の形（report）。
+# どれも works-dispatch/dispatch/vendor/lib/ に写しが在る（scripts/shared-copies.py が見張る）。
+[[modules]]
+path = "whose_turn_posts"
+depends_on = ["ghpage", "ghtext", "people"]
+
+[[modules]]
+path = "whose_turn_signals"
+depends_on = ["ghtext", "people", "turn", "whose_turn_posts"]
+
+[[modules]]
+path = "whose_turn_tiers"
+depends_on = ["people", "turn", "whose_turn_posts", "whose_turn_signals"]
+
+[[modules]]
+path = "whose_turn_facts"
+depends_on = ["ghpage", "ghtext", "people", "turn", "whose_turn_posts", "whose_turn_signals"]
+
+[[modules]]
+path = "whose_turn_report"
+depends_on = ["ghtext", "people", "whose_turn_facts", "whose_turn_posts", "whose_turn_signals"]

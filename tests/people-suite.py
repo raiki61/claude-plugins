@@ -163,9 +163,9 @@ class Reviewer(unittest.TestCase):
 
     def test_whose_turn_and_catchup_show_the_same_name(self):
         team = {"__typename": "Team", "combinedSlug": "o/core"}
-        self.assertEqual(cu.catchup_judge.reviewer_name(team), wt.reviewer(team))
+        self.assertEqual(cu.catchup_judge.reviewer_name(team), wt.whose_turn_signals.people.reviewer(team))
         self.assertIs(cu.catchup_judge.reviewer_name, people.reviewer)
-        self.assertIs(wt.reviewer, people.reviewer)
+        self.assertIs(wt.whose_turn_signals.people.reviewer, people.reviewer)
         self.assertEqual(cu.catchup_fetch.QUERY.count("requestedReviewer " + people.REVIEWER), 2)
         self.assertIn("requestedReviewer " + people.REVIEWER, wt.PR_QUERY)
 

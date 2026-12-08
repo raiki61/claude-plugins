@@ -13,7 +13,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   ▼
 入口（scripts/*.py。引数を読み、処理の部品を順に呼び、出す。誰からも import されない）
   catchup.py → catchup_ を略した fetch・judge・since・body・map・threads・switch・local・text・page・html と、changeframe・filelang・localgit・outfile・ghcli
-  whose-turn.py → turn・people・ghpage・ghcli・ghtext・outfile
+  whose-turn.py → whose_turn_ を略した posts・signals・tiers・report と、turn・people・ghpage・ghcli・outfile
   milestone-map.py → milestone_ を略した graph・page と、pagefile・vscode_view・ghpage・ghcli・people・atomic
   what-am-i-doing.py → changemap・changeframe・filelang・localgit・stance・ghtext・transcript・claude_auth・outfile・extcmd
   reflect.py → reflect_ を略した sessions・github・assets・privacy・ledger・fields と、pagefile・vscode_view・atomic
@@ -48,6 +48,12 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   my_turn_prior（前の回の記録の読みと、使い回せる答え）→ my_turn_git・my_turn_record
   my_turn_stage0（段 0 の足し。区分ごとの行・消した試験・決まりの文書の広げ・権限と秘密に触る行）→ my_turn_git
   my_turn_git（git の呼び口・差分のファイル・規約の文書の場所）→ extcmd・localgit
+処理の部品（scripts/lib/。/whose-turn の役目ごと。どれも works-dispatch の vendor/lib/ に写しが在る）
+  whose_turn_report（--json と文の報告の形）→ whose_turn_facts・whose_turn_signals・whose_turn_posts・people・ghtext
+  whose_turn_facts（行に添える事実）→ whose_turn_signals・whose_turn_posts・turn・people・ghpage・ghtext
+  whose_turn_tiers（信号を人ごとにまとめて 4 段に分ける）→ whose_turn_signals・whose_turn_posts・turn・people
+  whose_turn_signals（PR 1 件から立つ、誰のターンかの信号）→ whose_turn_posts・turn・people・ghtext
+  whose_turn_posts（発言・メンション・時刻と表示の幅の読み）→ people・ghpage・ghtext
   ▼
 共用の部品（scripts/lib/。2 つ以上のコマンドが使う）
   turn（PR の今の番。次に誰が動くかの判定）→ people（関わる人）→ ghtext     ghpage（一覧を全ページ）→ ghcli・turn
@@ -89,7 +95,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 3. `scripts/lib/` にファイルを足したら、同じ commit で `attention/tach.toml` に置き場と `depends_on` を手で書く（`tach sync` で写さない）。頼る先の無い部品にも `depends_on = []` を書く。
 4. 入口から別の入口を読まない。2 つの入口が同じ関数を使うなら、その関数を `scripts/lib/` に下ろす。
 5. 外のコマンド（gh・git・claude・code）を呼ぶ所は、判定の関数と分ける。判定の関数は値を受け取って値を返し、試験は偽の値を渡して確かめられる形にする。
-6. works-dispatch に写しが在る物（`scripts/whose-turn.py` と `scripts/lib/` の `ghcli`・`ghpage`・`ghtext`・`outfile`・`people`・`turn`。写し先は `works-dispatch/dispatch/vendor/`）は、直したら写しも同じ commit で揃える。ファイルを足すと写しの組も増えるので、まずファイルの中の関数の分けで済むかを見る。
+6. works-dispatch に写しが在る物（`scripts/whose-turn.py` と `scripts/lib/` の `ghcli`・`ghpage`・`ghtext`・`outfile`・`people`・`turn` と `whose_turn_` の 5 本。写し先は `works-dispatch/dispatch/vendor/`）は、直したら写しも同じ commit で揃える。ファイルを足すと写しの組も増えるので、まずファイルの中の関数の分けで済むかを見る。
 7. Workflow は `workflows/<名>.js` の 1 本。観点の文は `prompts/<名>.md` に書き、`node attention/scripts/gen-prompts.mjs` で台本の中へ生成する（手で直さない。`prompts/README.md`）。
 8. ページの雛形は `templates/<コマンド>.html`。雛形の中の JS が DOM に触らない計算は `<script id="calc">` に置く（試験が node で呼ぶ）。
 9. 試験はリポジトリのルートの `tests/`（点検の受け持ち）。attention の名前を動かしたときは、試験の import と差し替え（`mock.patch.object`）の当て先も同じ commit で合わせる。
@@ -117,7 +123,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ### /whose-turn の報告（`scripts/whose-turn.py` の `report` 341 行・`pr_facts` 121 行）
 
-写しの訳でファイルは分けず、関数を分けた。
+このときは写しの組が増えるのを避けてファイルは分けず、関数を分けた（後にファイルも分けた。下の「/whose-turn の判定と報告」。今は `report` の 2 つの形が `whose_turn_report`、`pr_facts` が `whose_turn_facts` に在る）。
 
 - `report` は、走査と判定（`Scan`。取得・PR ごとと issue ごとの判定・範囲の数・死角の数を段ごとのメソッドに）、`--json` の組み立て（`json_report` と `_pr_item`・`_wait_item`）、文の報告（`text_report` と、`--all` の `_text_everyone`・自分だけの `_text_me`・`--materials` の `_text_materials`・行を組む `_pr_lines`・`_wait_lines`・`_issue_lines`）に分けた。前は入れ子の関数が外の変数を読み合っていたので、どの値がどこで決まるかが `Scan` の属性に集まった。
 - `pr_facts` は、事実の種類ごとに `_intro_facts`（本文と規模）・`_request_facts`（レビュー依頼と未送信のレビュー）・`_decision_facts`（判定・CI 赤・main 未追従）・`_assignee_facts`・`_thread_facts`（未解決のスレッドの内訳）に分けた。並びは前と同じ。
@@ -147,11 +153,11 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 名前の頭の `_` を外したのは、ほかのモジュールから呼ぶようになった 2 つ（`_ext` → `filelang.ext_of`、`_parent` → `filetree.parent_dir`）。works の `.shared/core/changemap.py` は前の 1 本の写しで、写した commit（`COPIED_FROM.changemap` の 1 行目）に留めてあるので、この分けでは替わらない。
 
-### 部品の長い関数（3 本。ファイルの中で段ごとに分けた）
+### 部品の長い関数（3 本。関数を、同じファイルの中で名前の付いた段〔処理のまとまりごとの関数〕に分けた。後にファイルごと移した物は、今の場所を添えた）
 
 - `catchup_judge.collect_events`（91 行。今は `catchup_events.collect_events`）: 出来事を積む入れ物 `_Timeline` と、出どころごとの段（発言の `_spoken_events`・push の `_push_events` と誰の push に数えるかの `_pusher`・レビュー依頼の `_request_events`・受け渡しと参照の `_timeline_events`）。
-- `milestone-map.py` の `card_order`（83 行。今は `milestone_graph.card_order`）: 材料（線の向き・区画・枠の帯の幅・線のないカードの高さ）と置き方を持つ `_CardLayout`（座標と交差を出す `place`・前の版の枠の順 `first_key`・重心で並べ替える `barycenter`・枠を置く順 `frame_order`）。`card_order` には、並べ替えを繰り返して交差のいちばん少ない並びを採る所だけを残した。
-- `whose-turn.py` の `formal_rows`（82 行）: PR 1 件の `_Formal`（作者が止めている行 `blocking_rows`・依頼先の行 `request_rows`・依頼も止めている物も無いときの持ち主の行 `owner_row`）。works-dispatch の写しも同じ commit でそろえた。
+- `milestone-map.py` の `card_order`（83 行。今は `milestone_graph.card_order`）: 材料（枠はマイルストーン 1 本ぶんの囲み、帯はその枠が左右に渡る列の範囲。線の向き・区画・枠の帯の幅・線のないカードの高さ）と置き方を持つ `_CardLayout`（座標と交差を出す `place`・最初の置き方に使う枠の順 `first_key`（帯の幅・左の列・高さで決める、重心で並べ替える前の順）・重心で並べ替える `barycenter`・枠を置く順 `frame_order`）。`card_order` には、並べ替えを繰り返して交差のいちばん少ない並びを採る所だけを残した。
+- `whose-turn.py` の `formal_rows`（82 行。今は `whose_turn_signals.formal_rows`）: PR 1 件の `_Formal`（作者が止めている行 `blocking_rows`・依頼先の行 `request_rows`・依頼も止めている物も無いときの持ち主の行 `owner_row`）。works-dispatch の写しも同じ commit でそろえた。
 
 ### /reflect の材料と台帳（`scripts/reflect.py`、1165 行を 7 本に。2026-12-08、タスク 710a18）
 
@@ -180,11 +186,11 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 入口に、GitHub からの取得・事実を組む所・地図の形の計算・ページの HTML が 1 本に在った。GitHub を読む所と、読んだ事実だけで決まる計算と、ページの字を分けた。
 
-- `milestone_graph.py`: 地図の形の計算。地図に載った issue どうしの線（`edges_of`）・輪（`cycles_of`）・クリティカルパス（`critical_path`）・描く線の削減（`reduce_edges`）・期日の列と列の中の段（`columns`）・線の交差を減らす並び（`card_order` と `_CardLayout`）・期日の逆転（`is_late`）・マイルストーンの粒度の地図（`milestone_level`）。GitHub にもページの字にも触らない。
-- `milestone_page.py`: 見出しの HTML（`body_html`）・ページのスクリプトへ渡す材料（`view`）・雛形への差し込み（`build_html`）。ページで選べる期間の上限 `SINCE_DAYS` もここに置き、入口は同じ日数だけ閉じた issue を取る。
+- `milestone_graph.py`: 地図の形の計算。地図に載った issue どうしの線（`edges_of`）・輪（`cycles_of`）・クリティカルパス（`critical_path`）・描く線の削減（`reduce_edges`）・期日の列と列の中の段（`columns`）・線の交差を減らす並び（`card_order` と `_CardLayout`）・線の期日の逆転（`is_late`。止めている側の期日が待つ側より後ろの線かを返す）・マイルストーンの粒度の地図（`milestone_level`）。GitHub にもページの字にも触らない。
+- `milestone_page.py`: 見出しの HTML（`body_html`）・ページのスクリプトへ渡す材料（`view`）・雛形への差し込み（`build_html`）。ページで選べる期間の上限 `SINCE_DAYS` もここに置き、入口は `milestone_page.SINCE_DAYS` を読み、その日数の中で閉じた issue だけを取る（別の定数は持たない）。
 - `milestone-map.py`: 入口・GitHub からの取得（`fetch`）・事実を組む所（`build`。誰が進めているかの `doers` もここ）・保存先と画面に出す 1 行。
 
-試験（`tests/milestone-map-suite.py`）は、移した名前を `mm.milestone_graph`・`mm.milestone_page` から読む（入口が再公開しない）。並びの交差の数を見る試験の `mock.patch.object` は、`view` が `milestone_graph.card_order` を呼ぶので `milestone_graph` に当てる。
+試験（`tests/milestone-map-suite.py`）は、移した名前を `mm.milestone_graph`・`mm.milestone_page` から読む（`mm` は試験が入口 `milestone-map.py` を読み込んだモジュールの名前。入口は移した名前を再公開しない）。並びの交差の数を見る試験の `mock.patch.object` は、`view` が `milestone_graph.card_order` を呼ぶので `milestone_graph` に当てる。
 
 ### /my-turn の下ごしらえ（`scripts/my-turn-prep.py`、1204 行を分ける。2026-12-08、タスク 710a18）
 
@@ -197,6 +203,21 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - `my-turn-prep.py`: 入口・PR のブランチへの fast-forward（`--sync`）・下ごしらえ（`prep`）・記録の書き込み（`--save-record`）と報告の照合（`--check-report`）。
 
 `steps-prep.py` は `my-turn-prep.py` をファイルのパスで読み込み、`run` と `Stop` を、読み込んだ物の `my_turn_git` から使う（入口が再公開しない）。試験（`tests/my-turn-prep-case.py`）の `fnv32` の照合も、照合が使う `my_turn_quotes.fnv` を読む。
+
+### /whose-turn の判定と報告（`scripts/whose-turn.py`、1769 行を 6 本に。2026-12-08、タスク 710a18）
+
+入口に、GitHub からの取得・発言とメンションの読み・信号の判定・段の分け・行に添える事実・報告の形が 1 本に在った。前の回（上の「/whose-turn の報告」）は写しの組が増えるのを避けてファイルを分けなかったが、1 本 500 行の目安に合わせて分けた。写しは `python3 scripts/shared-copies.py --sync <正本>` で配り、照合は印から組を導くので、組が増えても足す手間は無い。下の層から:
+
+- `whose_turn_posts.py`: PR と issue の発言の並び（`posts_of_pr`・`posts_of_issue`・`latest_human_post`）・メンションに本人が返したか（`unanswered`・`pr_unanswered`・`unverified_replies`）・draft へ戻した時（`back_to_draft_at`）・担当になった日（`assigned_at`）・取得の上限に当たった行（`limits_of_pr`・`limits_of_issue`）・時刻（`local_time` と `LOCAL_TZ`）と表示の幅（`width`・`cut`）。ほかの `whose_turn_` を読まない。
+- `whose_turn_signals.py`: PR 1 件から立つ信号。形式上の状態（`formal_rows` と `_Formal`・レビュー依頼の数え方 `counted_requests`・CI 赤 `red_checks`・マージ `merge_rows`）と会話の状態（`conversation_balls`・呼び戻し `recall_since`・スレッド `turn_threads`）、未送信のレビューを畳む `drop_pending`。
+- `whose_turn_tiers.py`: 信号を人ごとにまとめ（`pr_balls`）、「その人が動けば進むか」の 4 段に分ける（`tier`・`pr_tiers`）。
+- `whose_turn_facts.py`: 行に添える事実（`pr_facts` とその段・`intro_line`・`last_speaker_facts`・`stale_reference_facts`）。段は決めない。
+- `whose_turn_report.py`: `--json` の組み立て（`json_report`）と文の報告（`text_report`）。どちらの報告も、自分の番と相手の番の 2 つに分けて出す（`MINE`・`BUCKETS`）。
+- `whose-turn.py`: 入口・GraphQL のクエリと取得（`fetch_prs`・`fetch_issues`。メンションの候補のリアクションを後から引く `fill_reactions` も）・走査（`Scan`）・引数と出力先。gh を呼ぶのは入口だけで、部品は値を受けて値を返す。信号と段の決まり（〈PR のターン〉）とメンションの決まりは、入口の冒頭の docstring に 1 か所で書いたまま。
+
+関数の中の変数 `people`（`recalled` の、レビューを出した人の集まり）は、部品のモジュール `people` と名がぶつかるので `reviewers` に替えた。ほかの関数は、モジュール名の頭を外すと前の版と構文木で同じ。
+
+試験（`tests/whose-turn-suite.py`）は部品のモジュールを直に import して読む（入口が `sys.path` に足した `scripts/lib/` から読むので、入口が読み込んだ物と同じモジュール）。入口から読むのは、取得と走査（`main`・`fetch_prs`・クエリ）と、差し替える `gh`・`fetch_all`。時刻の差し替え（`LOCAL_TZ`）は `whose_turn_posts` に当てる。`tests/people-suite.py` の「/catchup と同じ依頼先の名を出すか」の照合は、`whose_turn_signals` が読む `people.reviewer` を見る。
 
 ### 外のコマンドの呼び口（2026-12-08、タスク 710a18 で `extcmd.py` に寄せた）
 

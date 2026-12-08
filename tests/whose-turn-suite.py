@@ -28,8 +28,16 @@ _spec = importlib.util.spec_from_file_location(
     "whose-turn", ROOT / "attention" / "scripts" / "whose-turn.py")
 flow = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(flow)
+# 判定と報告の部品は、flow が sys.path に足した scripts/lib/ から読む（入口が読み込んだ物と同じモジュール）
+import ghtext  # noqa: E402
+import whose_turn_facts  # noqa: E402
+import whose_turn_posts  # noqa: E402
+import whose_turn_report  # noqa: E402
+import whose_turn_signals  # noqa: E402
+import whose_turn_tiers  # noqa: E402
+
 # 期待値は UTC の文字列で書いてある。走らせる機械のタイムゾーンに依らないよう固定する
-flow.LOCAL_TZ = dt.timezone.utc
+whose_turn_posts.LOCAL_TZ = dt.timezone.utc
 
 T0, T1, T2, T3 = (f"2026-08-0{n}T00:00:00Z" for n in (1, 2, 3, 4))
 
@@ -162,7 +170,7 @@ def requests(*actors):
 
 
 def tiers(p):
-    return {w: t for w, (t, _) in flow.pr_tiers(p).items()}
+    return {w: t for w, (t, _) in whose_turn_tiers.pr_tiers(p).items()}
 
 
 def mannequin(login):
@@ -171,43 +179,43 @@ def mannequin(login):
 
 def full_history(*events):
     """履歴の接続を last: 100 の窓いっぱいにする（古い方が切れている恐れがある形）。埋め草は判定が見ない種類"""
-    pad = [{"__typename": "UnlabeledEvent", "createdAt": T0}] * (flow.TIMELINE_LAST - len(events))
+    pad = [{"__typename": "UnlabeledEvent", "createdAt": T0}] * (whose_turn_posts.TIMELINE_LAST - len(events))
     return conn(*events, *pad)
 
 
 class PrBalls(unittest.TestCase):
     def test_draft_is_author_since_converted(self):
         p = pr(isDraft=True, timelineItems=conn(event("ConvertToDraftEvent", T2)))
-        self.assertEqual(flow.pr_balls(p), [("alice", "draft", T2)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "draft", T2)])
 
     def test_draft_from_the_start_counts_its_requests(self):
         # 最初から draft で依頼を付けた PR は、依頼された人のターン（実測 IL-SW-AI/guided-resolver #2233）。作者は draft のまま
         p = pr(isDraft=True, reviewRequests=requests(user("bob")), timelineItems=conn(requested(user("bob"), T1)))
-        self.assertEqual(flow.pr_balls(p), [("alice", "draft", T0), ("bob", "review", T1)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "draft", T0), ("bob", "review", T1)])
         self.assertEqual(tiers(p), {"alice": 2, "bob": 0})
         # 依頼の日時が履歴に無くても、draft へ戻した記録が無ければ数える（待ちは作成日から）
         p = pr(isDraft=True, reviewRequests=requests(user("bob")))
-        self.assertEqual(flow.pr_balls(p), [("alice", "draft", T0), ("bob", "review", T0)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "draft", T0), ("bob", "review", T0)])
 
     def test_requests_before_going_back_to_draft_are_not_counted(self):
         # ready → 依頼 → draft へ戻す: 「直すから待って」。GitHub は依頼を消さないが、作者のターン（draft のまま）
         p = pr(isDraft=True, reviewRequests=requests(user("bob")),
                timelineItems=conn(event("ReadyForReviewEvent", T0), requested(user("bob"), T1),
                                   event("ConvertToDraftEvent", T2)))
-        self.assertEqual(flow.pr_balls(p), [("alice", "draft", T2)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "draft", T2)])
         self.assertEqual(tiers(p), {"alice": 2})
-        self.assertIsNone(flow.review_since(p, "bob"))
+        self.assertIsNone(whose_turn_signals.review_since(p, "bob"))
         # 日時が履歴に無い依頼は、戻す前の物と見分けられないので数えない
         p = pr(isDraft=True, reviewRequests=requests(user("bob")), timelineItems=conn(event("ConvertToDraftEvent", T2)))
-        self.assertEqual(flow.pr_balls(p), [("alice", "draft", T2)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "draft", T2)])
 
     def test_requests_after_going_back_to_draft_are_counted(self):
         # ready → draft へ戻す → 依頼: 戻した後に頼んだのは「今見てほしい」
         p = pr(isDraft=True, reviewRequests=requests(user("bob"), user("carol")),
                timelineItems=conn(requested(user("carol"), T0), event("ReadyForReviewEvent", T0),
                                   event("ConvertToDraftEvent", T1), requested(user("bob"), T2)))
-        self.assertEqual(flow.pr_balls(p), [("alice", "draft", T1), ("bob", "review", T2)])
-        self.assertEqual(flow.review_since(p, "bob"), T2)
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "draft", T1), ("bob", "review", T2)])
+        self.assertEqual(whose_turn_signals.review_since(p, "bob"), T2)
 
     def test_ci_red_on_every_non_green_value(self):
         for v in (
@@ -221,7 +229,7 @@ class PrBalls(unittest.TestCase):
         ):
             with self.subTest(v=v):
                 p = pr(commits=rollup(checks("SUCCESS", v)))
-                self.assertEqual(flow.pr_balls(p), [("alice", "ci_red", T2)])
+                self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "ci_red", T2)])
 
     def test_green_values_are_not_red(self):
         for v in (
@@ -237,17 +245,17 @@ class PrBalls(unittest.TestCase):
         ):
             with self.subTest(v=v):
                 p = pr(commits=rollup(checks(v)))
-                self.assertNotIn("ci_red", [r[1] for r in flow.pr_balls(p)])
+                self.assertNotIn("ci_red", [r[1] for r in whose_turn_tiers.pr_balls(p)])
 
     def test_ci_red_keeps_pending_reviewers(self):
         p = pr(commits=rollup(checks("FAILURE")), reviewRequests=requests(user("bob")))
         self.assertEqual(
-            flow.pr_balls(p), [("alice", "ci_red", T2), ("bob", "review", T0)]
+            whose_turn_tiers.pr_balls(p), [("alice", "ci_red", T2), ("bob", "review", T0)]
         )
 
     def test_ci_red_wins_over_changes_requested(self):
         p = pr(commits=rollup(checks("FAILURE")), reviewDecision="CHANGES_REQUESTED")
-        self.assertEqual([r[1] for r in flow.pr_balls(p)], ["ci_red"])
+        self.assertEqual([r[1] for r in whose_turn_tiers.pr_balls(p)], ["ci_red"])
 
     def test_changes_requested_plus_pending_reviewer(self):
         p = pr(
@@ -260,7 +268,7 @@ class PrBalls(unittest.TestCase):
             timelineItems=conn(requested(user("carol"), T3)),
         )
         self.assertEqual(
-            flow.pr_balls(p), [("alice", "changes_requested", T1), ("carol", "review", T3)]
+            whose_turn_tiers.pr_balls(p), [("alice", "changes_requested", T1), ("carol", "review", T3)]
         )
 
     def test_changes_requested_then_rerequested_from_everyone_is_the_reviewers_turn(self):
@@ -276,7 +284,7 @@ class PrBalls(unittest.TestCase):
                 )
                 self.assertFalse(flow.turn.owes_change_requests(p))
                 self.assertEqual(
-                    flow.merge_rows(flow.pr_balls(p)),
+                    whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p)),
                     {"alice": (["awaiting_review"], T2), "bob": (["review"], T2)},
                 )
                 self.assertEqual(tiers(p), {"alice": 3, "bob": 0})
@@ -330,7 +338,7 @@ class PrBalls(unittest.TestCase):
         )
         self.assertEqual(p["latestOpinionatedReviews"]["nodes"][0]["state"], "CHANGES_REQUESTED")
         self.assertEqual(tiers(p), {"alice": 3, "bob": 0})
-        self.assertEqual([f for f in flow.pr_facts(p, "bob") if "発言なし" in f], [])
+        self.assertEqual([f for f in whose_turn_facts.pr_facts(p, "bob") if "発言なし" in f], [])
 
     def test_a_rerequested_reviewer_is_shown_the_authors_silence_only_after_speaking_again(self):
         """依頼より前の本人の発言（変更要求の本文）を起点に作者の無言を催促しない。依頼の後に本人が話していれば出す"""
@@ -343,10 +351,10 @@ class PrBalls(unittest.TestCase):
                 timelineItems=conn(requested(user("bob"), T1)),
             )
 
-        self.assertEqual([f for f in flow.pr_facts(p(), "bob") if "発言なし" in f], [])
+        self.assertEqual([f for f in whose_turn_facts.pr_facts(p(), "bob") if "発言なし" in f], [])
         self.assertIn(
             "alice は 08-01 00:00 以降 発言なし",
-            flow.pr_facts(p(comment(user("bob"), T3, "まだですか")), "bob"),
+            whose_turn_facts.pr_facts(p(comment(user("bob"), T3, "まだですか")), "bob"),
         )
 
     def test_a_question_left_before_the_rerequest_does_not_hold_the_reviewer_back(self):
@@ -397,7 +405,7 @@ class PrBalls(unittest.TestCase):
         ):
             with self.subTest(name):
                 self.assertEqual(flow.turn.owes_change_requests(p), owes)
-                self.assertEqual("changes_requested" in [k for _, k, _ in flow.pr_balls(p)], owes)
+                self.assertEqual("changes_requested" in [k for _, k, _ in whose_turn_tiers.pr_balls(p)], owes)
 
     def test_the_queries_read_each_reviewers_latest_opinion(self):
         for q in (flow.PR_QUERY, flow.LEGACY_PR_QUERY):
@@ -413,7 +421,7 @@ class PrBalls(unittest.TestCase):
             ),
         )
         self.assertEqual(
-            flow.pr_balls(p),
+            whose_turn_tiers.pr_balls(p),
             [
                 ("bob", "review", T2),
                 ("carol", "review", T3),
@@ -425,12 +433,12 @@ class PrBalls(unittest.TestCase):
         p = pr(
             reviewRequests=requests(bot()), reviews=conn(review(bot(), "COMMENTED", T1))
         )
-        self.assertEqual(flow.pr_balls(p), [("alice", "unrequested", T1)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "unrequested", T1)])
 
     def test_team_request_shows_slug(self):
         p = pr(reviewRequests=requests(team()))
         self.assertEqual(
-            flow.pr_balls(p),
+            whose_turn_tiers.pr_balls(p),
             [("org/team", "review", T0), ("alice", "awaiting_review", T0)],
         )
 
@@ -438,12 +446,12 @@ class PrBalls(unittest.TestCase):
         p = pr(
             reviewDecision="APPROVED", reviews=conn(review(user("bob"), "APPROVED", T2))
         )
-        self.assertEqual(flow.pr_balls(p), [("alice", "merge", T2)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "merge", T2)])
 
     def test_approved_with_pending_request_waits_on_reviewer(self):
         p = pr(reviewDecision="APPROVED", reviewRequests=requests(user("carol")))
         self.assertEqual(
-            flow.pr_balls(p),
+            whose_turn_tiers.pr_balls(p),
             [("carol", "review", T0), ("alice", "awaiting_review", T0)],
         )
 
@@ -454,7 +462,7 @@ class PrBalls(unittest.TestCase):
             timelineItems=conn(requested(user("bob"), T2)),
         )
         self.assertEqual(
-            flow.pr_balls(p),
+            whose_turn_tiers.pr_balls(p),
             [("bob", "review", T2), ("alice", "awaiting_review", T2)],
         )
 
@@ -464,7 +472,7 @@ class PrBalls(unittest.TestCase):
             commits=rollup(checks("FAILURE")), reviewRequests=requests(user("bob"))
         )
         self.assertEqual(
-            flow.pr_balls(red), [("alice", "ci_red", T2), ("bob", "review", T0)]
+            whose_turn_tiers.pr_balls(red), [("alice", "ci_red", T2), ("bob", "review", T0)]
         )
         talking = pr(
             reviewRequests=requests(user("bob")),
@@ -472,12 +480,12 @@ class PrBalls(unittest.TestCase):
                 thread(comment(user("bob"), T3, "直してください")),
             ),
         )
-        self.assertNotIn("awaiting_review", [k for _, k, _ in flow.pr_balls(talking)])
+        self.assertNotIn("awaiting_review", [k for _, k, _ in whose_turn_tiers.pr_balls(talking)])
 
     def test_pending_request_is_last_even_before_anyone_speaks(self):
         # waiting は「最後に発言したのが本人」で立つ。誰も喋っていない PR でも相手待ちに落とす
-        self.assertEqual(flow.tier(pr(), "alice", ["awaiting_review"], 1, False), 3)
-        self.assertEqual(flow.tier(pr(), "alice", ["awaiting_review"], 1, True), 3)
+        self.assertEqual(whose_turn_tiers.tier(pr(), "alice", ["awaiting_review"], 1, False), 3)
+        self.assertEqual(whose_turn_tiers.tier(pr(), "alice", ["awaiting_review"], 1, True), 3)
 
     def test_human_comment_without_request_is_rerequest(self):
         p = pr(
@@ -485,7 +493,7 @@ class PrBalls(unittest.TestCase):
                 review(bot(), "COMMENTED", T1), review(user("bob"), "COMMENTED", T2)
             )
         )
-        self.assertEqual(flow.pr_balls(p), [("alice", "rerequest", T2)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "rerequest", T2)])
 
     def test_authors_own_reply_review_is_not_a_human_review(self):
         p = pr(
@@ -493,7 +501,7 @@ class PrBalls(unittest.TestCase):
                 review(bot(), "COMMENTED", T1), review(user("alice"), "COMMENTED", T2)
             )
         )
-        self.assertEqual(flow.pr_balls(p), [("alice", "unrequested", T1)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "unrequested", T1)])
 
     def test_never_requested_counts_from_ready_for_review(self):
         p = pr(
@@ -501,41 +509,41 @@ class PrBalls(unittest.TestCase):
                 event("ConvertToDraftEvent", T1), event("ReadyForReviewEvent", T3)
             )
         )
-        self.assertEqual(flow.pr_balls(p), [("alice", "unrequested", T3)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "unrequested", T3)])
 
     def test_never_asked_counts_from_the_last_commit(self):
         # 作成から寝かせた期間は「待ち」ではない。最後に push した日から数える
         p = pr(commits=rollup(None))
         p["commits"]["nodes"][0]["commit"]["committedDate"] = T3
-        self.assertEqual(flow.pr_balls(p), [("alice", "unrequested", T3)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "unrequested", T3)])
 
     def test_asking_a_human_once_is_not_never_asked(self):
         # 人に頼んだ履歴があれば、依頼が消えていても「未依頼」ではない
         p = pr(timelineItems=conn(requested(user("bob"), T2)))
-        self.assertEqual(flow.pr_balls(p), [("alice", "review_requested", T2)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "review_requested", T2)])
 
     def test_team_request_counts_as_asking(self):
         p = pr(timelineItems=conn(requested(team(), T2)))
-        self.assertEqual(flow.pr_balls(p), [("alice", "review_requested", T2)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "review_requested", T2)])
 
     def test_bot_only_request_history_is_still_never_asked(self):
         # Copilot だけに頼んだ PR は、人から見れば誰にも渡っていない
         p = pr(timelineItems=conn(requested(bot(), T2)))
-        self.assertEqual(flow.pr_balls(p), [("alice", "unrequested", T1)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "unrequested", T1)])
 
     def test_unknown_decision_is_visible(self):
         p = pr(reviewDecision="SOMETHING_NEW")
-        self.assertEqual(flow.pr_balls(p), [("alice", "unclassified", T0)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "unclassified", T0)])
 
     def test_pr_without_any_review_yet_is_never_asked(self):
         """レビューが 1 件も無い間 reviewDecision は null。分類なしに落とすと最上段に出る"""
         self.assertEqual(
-            flow.pr_balls(pr(reviewDecision=None)), [("alice", "unrequested", T1)]
+            whose_turn_tiers.pr_balls(pr(reviewDecision=None)), [("alice", "unrequested", T1)]
         )
 
     def test_deleted_author_does_not_crash(self):
         p = pr(author=None)
-        self.assertEqual(flow.pr_balls(p)[0][0], None)
+        self.assertEqual(whose_turn_tiers.pr_balls(p)[0][0], None)
 
     # ---- 会話の状態（未解決スレッド・assignee）
 
@@ -548,7 +556,7 @@ class PrBalls(unittest.TestCase):
             ),
         )
         self.assertEqual(
-            flow.pr_balls(p), [("alice", "rerequest", T1), ("bob", "recheck", T2)]
+            whose_turn_tiers.pr_balls(p), [("alice", "rerequest", T1), ("bob", "recheck", T2)]
         )
 
     def test_threads_waiting_on_author_add_author_row(self):
@@ -564,7 +572,7 @@ class PrBalls(unittest.TestCase):
         )
         # 1 つのスレッドは 2 人に載る——返す作者と、返事を待っている指摘した側
         self.assertEqual(
-            flow.pr_balls(p),
+            whose_turn_tiers.pr_balls(p),
             [
                 ("alice", "rerequest", T1),
                 ("alice", "thread_reply", T3),
@@ -582,7 +590,7 @@ class PrBalls(unittest.TestCase):
                 thread(comment(bot(), T1), comment(user("alice"), T2)),
             )
         )
-        self.assertEqual(flow.pr_balls(p), [("alice", "unrequested", T1)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "unrequested", T1)])
 
     def test_assignee_other_than_author_gets_row_since_assigned(self):
         p = pr(
@@ -590,21 +598,21 @@ class PrBalls(unittest.TestCase):
             timelineItems=conn(assigned("bob", T2)),
         )
         self.assertEqual(
-            flow.pr_balls(p), [("alice", "unrequested", T1), ("bob", "assigned", T2)]
+            whose_turn_tiers.pr_balls(p), [("alice", "unrequested", T1), ("bob", "assigned", T2)]
         )
 
     # ---- 持ち主（返答できる assignee に作者がいなければその全員）
 
     def test_owners_are_the_assignees_only_when_the_author_is_not_one(self):
-        self.assertEqual(flow.owners(pr()), ["alice"])
-        self.assertEqual(flow.owners(pr(assignees=conn(user("alice"), user("bob")))), ["alice"])
-        self.assertEqual(flow.owners(pr(assignees=conn(user("bob"), user("carol")))), ["bob", "carol"])
+        self.assertEqual(flow.turn.owners(pr()), ["alice"])
+        self.assertEqual(flow.turn.owners(pr(assignees=conn(user("alice"), user("bob")))), ["alice"])
+        self.assertEqual(flow.turn.owners(pr(assignees=conn(user("bob"), user("carol")))), ["bob", "carol"])
         # Bot の起票（dependabot 等）も退会済みの作者も、assignee に入りようがない
         for author in (bot("dependabot"), None):
             with self.subTest(author=author):
                 p = pr(author=author, assignees=conn(user("bob")))
-                self.assertEqual(flow.owners(p), ["bob"])
-                self.assertEqual(flow.pr_balls(p), [("bob", "unrequested", T1)])
+                self.assertEqual(flow.turn.owners(p), ["bob"])
+                self.assertEqual(whose_turn_tiers.pr_balls(p), [("bob", "unrequested", T1)])
 
     def test_only_other_assignees_take_over_every_author_row(self):
         p = pr(
@@ -612,17 +620,17 @@ class PrBalls(unittest.TestCase):
             assignees=conn(user("bob"), user("carol")),
             timelineItems=conn(assigned("bob", T1), assigned("carol", T3)),
         )
-        self.assertEqual(flow.pr_balls(p), [("bob", "ci_red", T2), ("carol", "ci_red", T3)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("bob", "ci_red", T2), ("carol", "ci_red", T3)])
 
     def test_draft_moves_to_the_assignee_too(self):
         p = pr(isDraft=True, assignees=conn(user("bob")), timelineItems=conn(assigned("bob", T2)))
-        self.assertEqual(flow.pr_balls(p), [("bob", "draft", T2)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("bob", "draft", T2)])
 
     def test_review_wait_moves_to_the_assignee_and_is_not_doubled(self):
         asked = pr(reviewRequests=requests(user("carol")), assignees=conn(user("bob")))
-        self.assertEqual(flow.pr_balls(asked), [("carol", "review", T0), ("bob", "awaiting_review", T0)])
+        self.assertEqual(whose_turn_tiers.pr_balls(asked), [("carol", "review", T0), ("bob", "awaiting_review", T0)])
         red = pr(commits=rollup(checks("FAILURE")), reviewRequests=requests(user("carol")), assignees=conn(user("bob")))
-        self.assertEqual(flow.pr_balls(red), [("bob", "ci_red", T2), ("carol", "review", T0)])
+        self.assertEqual(whose_turn_tiers.pr_balls(red), [("bob", "ci_red", T2), ("carol", "review", T0)])
 
     def test_review_wait_is_judged_per_owner(self):
         p = pr(
@@ -630,20 +638,20 @@ class PrBalls(unittest.TestCase):
             assignees=conn(user("bob"), user("carol")),
             reviewThreads=conn(thread(comment(user("bob"), T1, "ここ要りますか"), comment(user("carol"), T2))),
         )
-        rows = flow.merge_rows(flow.pr_balls(p))
+        rows = whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))
         self.assertEqual(rows["bob"][0], ["recheck"])
         self.assertEqual(rows["carol"][0], ["awaiting_review"])
 
     def test_authors_other_roles_stay_with_the_author(self):
         p = pr(assignees=conn(user("bob")))
         p["pendingReview"] = {"by": "alice", "comments": 1, "since": T2}
-        self.assertEqual(flow.pr_balls(p), [("bob", "unrequested", T1), ("alice", "pending_review", T2)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("bob", "unrequested", T1), ("alice", "pending_review", T2)])
 
     def test_the_owner_sides_own_reply_is_not_a_human_review(self):
         for replier in ("alice", "bob"):
             with self.subTest(replier=replier):
                 p = pr(assignees=conn(user("bob")), reviews=conn(review(user(replier), "COMMENTED", T2)))
-                self.assertEqual(flow.pr_balls(p), [("bob", "unrequested", T1)])
+                self.assertEqual(whose_turn_tiers.pr_balls(p), [("bob", "unrequested", T1)])
 
     def test_the_holders_own_question_keeps_the_review_wait(self):
         p = pr(
@@ -651,20 +659,20 @@ class PrBalls(unittest.TestCase):
             assignees=conn(user("bob")),
             reviewThreads=conn(thread(comment(user("bob"), T1, "この仕様で合っていますか"))),
         )
-        self.assertEqual(flow.merge_rows(flow.pr_balls(p))["bob"][0], ["awaiting_review"])
-        self.assertEqual(flow.pr_tiers(p)["bob"][0], 3)
+        self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["bob"][0], ["awaiting_review"])
+        self.assertEqual(whose_turn_tiers.pr_tiers(p)["bob"][0], 3)
 
     def test_a_reviewers_own_question_still_decides_their_tier(self):
         p = pr(reviewThreads=conn(thread(comment(user("carol"), T1, "これは？"))))
         p["pendingReview"] = {"by": "carol", "comments": 1, "since": T2}
-        self.assertEqual(flow.merge_rows(flow.pr_balls(p))["carol"][0], ["pending_review", "awaiting_reply"])
-        self.assertEqual(flow.pr_tiers(p)["carol"][0], 3)
+        self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["carol"][0], ["pending_review", "awaiting_reply"])
+        self.assertEqual(whose_turn_tiers.pr_tiers(p)["carol"][0], 3)
 
     def test_the_owners_unsent_draft_is_their_row_while_a_review_is_requested(self):
         p = pr(reviewRequests=requests(user("carol")), timelineItems=conn(requested(user("carol"), T0)))
         p["pendingReview"] = {"by": "alice", "comments": 1, "since": T2}
-        self.assertEqual(flow.merge_rows(flow.pr_balls(p))["alice"], (["pending_review"], T2))
-        self.assertEqual(flow.pr_tiers(p)["alice"][0], 2)
+        self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["alice"], (["pending_review"], T2))
+        self.assertEqual(whose_turn_tiers.pr_tiers(p)["alice"][0], 2)
 
     def test_received_threads_do_not_pull_the_wait_back_before_the_handover(self):
         p = pr(
@@ -676,7 +684,7 @@ class PrBalls(unittest.TestCase):
             ),
         )
         p["pendingReview"] = {"by": "bob", "comments": 1, "since": T0}
-        rows = flow.merge_rows(flow.pr_balls(p))
+        rows = whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))
         self.assertEqual(rows["bob"][1], T3)
         self.assertEqual(rows["carol"], (["awaiting_reply"], T0))
         self.assertEqual(rows["alice"], (["thread_reply"], T0))
@@ -687,7 +695,7 @@ class PrBalls(unittest.TestCase):
             assignees=conn(user("alice"), user("bob")),
             timelineItems=conn(assigned("alice", T3), assigned("bob", T2)),
         )
-        self.assertEqual(flow.pr_balls(p), [("alice", "ci_red", T2), ("bob", "assigned", T2)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "ci_red", T2), ("bob", "assigned", T2)])
 
     def test_two_owners_share_every_formal_row(self):
         dave = user("dave")
@@ -702,9 +710,9 @@ class PrBalls(unittest.TestCase):
         for kind, kw in shared.items():
             with self.subTest(kind=kind):
                 two = pr(assignees=conn(user("bob"), user("carol")), **kw)
-                self.assertEqual(flow.merge_rows(flow.pr_balls(two))["bob"][0], [kind])
+                self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(two))["bob"][0], [kind])
                 self.assertEqual(tiers(two), {"bob": 1, "carol": 1})
-                self.assertEqual(flow.pr_tiers(pr(assignees=conn(user("bob")), **kw))["bob"][0], 0)
+                self.assertEqual(whose_turn_tiers.pr_tiers(pr(assignees=conn(user("bob")), **kw))["bob"][0], 0)
 
     def test_two_owners_keep_their_own_rows_to_themselves(self):
         two = conn(user("bob"), user("carol"))
@@ -716,7 +724,7 @@ class PrBalls(unittest.TestCase):
         asked = pr(assignees=two, reviewRequests=requests(user("bob")))
         self.assertEqual(tiers(asked), {"bob": 0, "carol": 3})
         red_draft = pr(assignees=two, isDraft=True, commits=rollup(checks("FAILURE")))
-        self.assertEqual(flow.merge_rows(flow.pr_balls(red_draft)), {"bob": (["draft"], T0), "carol": (["draft"], T0)})
+        self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(red_draft)), {"bob": (["draft"], T0), "carol": (["draft"], T0)})
         self.assertEqual(tiers(red_draft), {"bob": 2, "carol": 2})
 
     def test_an_assignees_open_question_to_the_other_side(self):
@@ -725,7 +733,7 @@ class PrBalls(unittest.TestCase):
             reviewThreads=conn(thread(comment(user("bob"), T1, "この仕様で合っていますか"))),
         )
         self.assertEqual(
-            flow.merge_rows(flow.pr_balls(p)),
+            whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p)),
             {
                 "bob": (["unrequested"], T1),
                 "carol": (["unrequested", "thread_reply"], T1),
@@ -738,9 +746,9 @@ class PrBalls(unittest.TestCase):
         for nobody in (bot("Copilot"), None, mannequin("old-bob")):
             with self.subTest(assignee=nobody):
                 p = pr(assignees=conn(nobody), comments=conn(comment(user("alice"), T3, "お願いします")))
-                self.assertEqual(flow.owners(p), ["alice"])
-                self.assertEqual(flow.pr_balls(p), [("alice", "unrequested", T1)])
-                self.assertEqual(flow.pr_tiers(p), {"alice": (2, T1)})
+                self.assertEqual(flow.turn.owners(p), ["alice"])
+                self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "unrequested", T1)])
+                self.assertEqual(whose_turn_tiers.pr_tiers(p), {"alice": (2, T1)})
 
     def test_handed_over_only_when_the_author_left_themselves_out(self):
         for assignees, legacy, want in (
@@ -758,18 +766,18 @@ class PrBalls(unittest.TestCase):
                     p["assigneeKindsUnknown"] = True
                 self.assertEqual(flow.turn.handed_to_others(p), want)
                 self.assertEqual(flow.turn.author_holds_handed(p), want and legacy)
-                self.assertEqual(flow.owners(p) != ["alice"], want and not legacy)
+                self.assertEqual(flow.turn.owners(p) != ["alice"], want and not legacy)
 
     def test_mixed_assignees_hand_the_pr_to_the_people_only(self):
         p = pr(assignees=conn(user("bob"), bot("Copilot")), commits=rollup(checks("FAILURE")))
-        self.assertEqual(flow.owners(p), ["bob"])
-        self.assertEqual(flow.pr_balls(p), [("bob", "ci_red", T2)])
-        self.assertIn("assignee: bob, Copilot", flow.pr_facts(p, "dave"))
-        alice = flow.pr_facts(p, "alice")
+        self.assertEqual(flow.turn.owners(p), ["bob"])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("bob", "ci_red", T2)])
+        self.assertIn("assignee: bob, Copilot", whose_turn_facts.pr_facts(p, "dave"))
+        alice = whose_turn_facts.pr_facts(p, "alice")
         self.assertIn("担当に渡した PR（担当は bob）", alice)
         self.assertIn("assignee: Copilot", alice)
         kept = pr(assignees=conn(user("alice"), bot("Copilot")))
-        self.assertEqual(flow.pr_balls(kept), [("alice", "unrequested", T1)])
+        self.assertEqual(whose_turn_tiers.pr_balls(kept), [("alice", "unrequested", T1)])
 
     def test_two_human_reviewers_each_see_someone_else_can_move_it(self):
         self.assertEqual(tiers(pr(reviewRequests=requests(user("bob"), user("carol")))), {"bob": 1, "carol": 1, "alice": 3})
@@ -777,7 +785,7 @@ class PrBalls(unittest.TestCase):
 
     def test_tier_shared_review_second_and_waiting_last(self):
         def t(kinds, reviewers, waiting, shared=False, who="bob", **kw):
-            return flow.tier(pr(**kw), who, kinds, reviewers, waiting, shared)
+            return whose_turn_tiers.tier(pr(**kw), who, kinds, reviewers, waiting, shared)
 
         self.assertEqual(t(["review"], 2, False), 1)
         self.assertEqual(t(["review"], 1, False), 0)
@@ -797,7 +805,7 @@ class PrBalls(unittest.TestCase):
 
     def test_tier_drops_follow_up_when_only_the_author_can_clear_the_blocker(self):
         def t(who, **kw):
-            return flow.tier(pr(**kw), who, ["recheck"], 1, False)
+            return whose_turn_tiers.tier(pr(**kw), who, ["recheck"], 1, False)
 
         self.assertEqual(t("bob"), 0)
         # main 未追従・衝突・CI 赤はブランチを持つ作者しか外せない。残りが再確認だけなら最後
@@ -810,7 +818,7 @@ class PrBalls(unittest.TestCase):
     def test_tier_keeps_follow_up_up_when_real_work_remains(self):
         # 同じ PR に未消化のレビュー依頼があるなら、作者が詰まっていてもその人しかできない仕事が残る
         self.assertEqual(
-            flow.tier(
+            whose_turn_tiers.tier(
                 pr(mergeStateStatus="BEHIND"),
                 "bob",
                 ["review", "recheck"],
@@ -820,12 +828,12 @@ class PrBalls(unittest.TestCase):
             0,
         )
         # 相手の返事待ちは shared より強い
-        self.assertEqual(flow.tier(pr(), "bob", ["review"], 1, True, True), 3)
+        self.assertEqual(whose_turn_tiers.tier(pr(), "bob", ["review"], 1, True, True), 3)
 
     def test_owes_thread_covers_both_directions_of_unresolved_threads(self):
-        self.assertTrue(flow.owes_thread(["recheck"]))
-        self.assertTrue(flow.owes_thread(["merge", "thread_reply"]))
-        self.assertFalse(flow.owes_thread(["rerequest", "review"]))
+        self.assertTrue(whose_turn_signals.owes_thread(["recheck"]))
+        self.assertTrue(whose_turn_signals.owes_thread(["merge", "thread_reply"]))
+        self.assertFalse(whose_turn_signals.owes_thread(["rerequest", "review"]))
 
     def test_shared_balls_needs_two_people_with_thread_turns(self):
         both = {
@@ -833,31 +841,31 @@ class PrBalls(unittest.TestCase):
             "bob": (["recheck"], T2),
             "carol": (["review"], T3),
         }
-        self.assertEqual(flow.shared_balls(both), {"alice", "bob"})
+        self.assertEqual(whose_turn_tiers.shared_balls(both), {"alice", "bob"})
         one_side = {
             "alice": (["rerequest", "thread_reply"], T1),
             "bob": (["review"], T2),
         }
-        self.assertEqual(flow.shared_balls(one_side), set())
+        self.assertEqual(whose_turn_tiers.shared_balls(one_side), set())
         two_openers = {"bob": (["recheck"], T1), "carol": (["recheck"], T2)}
-        self.assertEqual(flow.shared_balls(two_openers), {"bob", "carol"})
-        self.assertEqual(flow.shared_balls({}), set())
+        self.assertEqual(whose_turn_tiers.shared_balls(two_openers), {"bob", "carol"})
+        self.assertEqual(whose_turn_tiers.shared_balls({}), set())
 
     def test_same_name_rerun_uses_the_last_run(self):
         p = pr(commits=rollup(runs(("chk", "FAILURE", T1), ("chk", "SUCCESS", T2))))
-        self.assertNotIn("ci_red", [r[1] for r in flow.pr_balls(p)])
+        self.assertNotIn("ci_red", [r[1] for r in whose_turn_tiers.pr_balls(p)])
 
     def test_same_name_rerun_that_fails_last_is_red(self):
         p = pr(commits=rollup(runs(("chk", "SUCCESS", T1), ("chk", "FAILURE", T2))))
-        self.assertEqual(flow.pr_balls(p), [("alice", "ci_red", T2)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "ci_red", T2)])
 
     def test_running_rerun_outranks_the_old_failure(self):
         p = pr(commits=rollup(runs(("chk", "FAILURE", T2), ("chk", None, None))))
-        self.assertNotIn("ci_red", [r[1] for r in flow.pr_balls(p)])
+        self.assertNotIn("ci_red", [r[1] for r in whose_turn_tiers.pr_balls(p)])
 
     def test_different_names_are_not_collapsed(self):
         p = pr(commits=rollup(runs(("a", "SUCCESS", T2), ("b", "FAILURE", T1))))
-        self.assertEqual(flow.pr_balls(p), [("alice", "ci_red", T1)])
+        self.assertEqual(whose_turn_tiers.pr_balls(p), [("alice", "ci_red", T1)])
 
     def test_merge_rows_joins_kinds_and_keeps_oldest(self):
         rows = [
@@ -866,7 +874,7 @@ class PrBalls(unittest.TestCase):
             ("b", "recheck", T3),
         ]
         self.assertEqual(
-            flow.merge_rows(rows),
+            whose_turn_signals.merge_rows(rows),
             {"a": (["rerequest", "thread_reply"], T1), "b": (["recheck"], T3)},
         )
 
@@ -880,20 +888,20 @@ class WaitingOnOthers(unittest.TestCase):
             ),
             comments=conn(comment(user("alice"), T3, "全部返しました")),
         )
-        rows = flow.merge_rows(flow.pr_balls(p))
+        rows = whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))
         self.assertEqual(rows["alice"][0], ["rerequest"])
-        self.assertTrue(flow.waiting_on_others(p, "alice", rows["alice"][0]))
+        self.assertTrue(whose_turn_tiers.waiting_on_others(p, "alice", rows["alice"][0]))
         # 同じ PR でも、確認するターンのスレッドを持つ側は待っていない
-        self.assertFalse(flow.waiting_on_others(p, "bob", rows["bob"][0]))
+        self.assertFalse(whose_turn_tiers.waiting_on_others(p, "bob", rows["bob"][0]))
 
     def test_reviewer_who_asked_a_question_is_waiting(self):
         p = pr(
             reviewRequests=requests(user("bob")),
             comments=conn(comment(user("bob"), T2, "これは顧客テナントですか")),
         )
-        rows = flow.merge_rows(flow.pr_balls(p))
+        rows = whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))
         self.assertEqual(rows["bob"][0], ["review"])
-        self.assertTrue(flow.waiting_on_others(p, "bob", rows["bob"][0]))
+        self.assertTrue(whose_turn_tiers.waiting_on_others(p, "bob", rows["bob"][0]))
 
     def test_author_who_still_owes_thread_replies_is_not_waiting(self):
         p = pr(
@@ -901,9 +909,9 @@ class WaitingOnOthers(unittest.TestCase):
             reviewThreads=conn(thread(comment(user("bob"), T1))),
             comments=conn(comment(user("alice"), T3, "main を取り込みました")),
         )
-        kinds = flow.merge_rows(flow.pr_balls(p))["alice"][0]
+        kinds = whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["alice"][0]
         self.assertIn("thread_reply", kinds)
-        self.assertFalse(flow.waiting_on_others(p, "alice", kinds))
+        self.assertFalse(whose_turn_tiers.waiting_on_others(p, "alice", kinds))
 
     def test_authors_unrelated_comment_does_not_take_back_the_ball(self):
         """自分が立てたスレッドに作者が未返信なら、作者が別件で喋っても作者のターン"""
@@ -911,26 +919,26 @@ class WaitingOnOthers(unittest.TestCase):
             reviewThreads=conn(thread(comment(user("bob"), T1, "ここが変"))),
             comments=conn(comment(user("alice"), T3, "別件のメモです")),
         )
-        self.assertTrue(flow.waiting_on_others(p, "bob", ["review"]))
+        self.assertTrue(whose_turn_tiers.waiting_on_others(p, "bob", ["review"]))
         # 作者の側は逆で、返すターンがあるので相手待ちではない
-        self.assertFalse(flow.waiting_on_others(p, "alice", ["thread_reply"]))
+        self.assertFalse(whose_turn_tiers.waiting_on_others(p, "alice", ["thread_reply"]))
 
     def test_reviewer_who_has_not_spoken_is_not_waiting(self):
         p = pr(
             reviewRequests=requests(user("bob")),
             comments=conn(comment(user("alice"), T2, "レビューをお願いします")),
         )
-        self.assertFalse(flow.waiting_on_others(p, "bob", ["review"]))
+        self.assertFalse(whose_turn_tiers.waiting_on_others(p, "bob", ["review"]))
 
     def test_no_post_at_all_is_not_waiting(self):
-        self.assertFalse(flow.waiting_on_others(pr(), "alice", ["unrequested"]))
+        self.assertFalse(whose_turn_tiers.waiting_on_others(pr(), "alice", ["unrequested"]))
 
     def test_bot_post_does_not_end_the_conversation(self):
         p = pr(
             comments=conn(comment(user("alice"), T1, "扱いはお任せします")),
             reviews=conn(review(bot(), "COMMENTED", T3, "自動レビュー")),
         )
-        self.assertTrue(flow.waiting_on_others(p, "alice", ["unrequested"]))
+        self.assertTrue(whose_turn_tiers.waiting_on_others(p, "alice", ["unrequested"]))
 
 
 class Recall(unittest.TestCase):
@@ -945,36 +953,36 @@ class Recall(unittest.TestCase):
         p = pr(reviews=conn(review(user("bob"), "COMMENTED", T0, "見た")),
                commits=self.pushed(T1),
                comments=conn(comment(user("alice"), T2, "@bob 直したので承認をお願いします")))
-        self.assertEqual(flow.recall_since(p, "bob"), T2)
-        self.assertIn(("bob", "recall", T2), flow.pr_balls(p))
+        self.assertEqual(whose_turn_signals.recall_since(p, "bob"), T2)
+        self.assertIn(("bob", "recall", T2), whose_turn_tiers.pr_balls(p))
         self.assertEqual(tiers(p)["bob"], 0)
-        self.assertIn("bob の最後の発言の後に push と @ のメンション", " ".join(flow.pr_facts(p, "bob")))
+        self.assertIn("bob の最後の発言の後に push と @ のメンション", " ".join(whose_turn_facts.pr_facts(p, "bob")))
         # 呼びかけが push より前でも、どちらも最後の発言の後なら立ち、始まりは遅い方
         early = pr(reviews=conn(review(user("bob"), "COMMENTED", T0)), commits=self.pushed(T2),
                    comments=conn(comment(user("alice"), T1, "@bob 直します。済んだら見てください")))
-        self.assertEqual(flow.recall_since(early, "bob"), T2)
+        self.assertEqual(whose_turn_signals.recall_since(early, "bob"), T2)
 
     def test_no_push_after_the_reviewers_last_word_is_not_a_recall(self):
         # #2181 の形: push は bob の最後の発言より前で、その後の呼びかけは「先にお知らせ」
         p = pr(reviews=conn(review(user("bob"), "COMMENTED", T1, "見た")),
                commits=self.pushed(T0),
                comments=conn(comment(user("alice"), T2, "@bob 先にお知らせです。これから直します")))
-        self.assertIsNone(flow.recall_since(p, "bob"))
+        self.assertIsNone(whose_turn_signals.recall_since(p, "bob"))
         self.assertNotIn("bob", tiers(p))
 
     def test_a_push_without_a_mention_is_not_a_recall(self):
         p = pr(reviews=conn(review(user("bob"), "COMMENTED", T0)), commits=self.pushed(T1),
                comments=conn(comment(user("alice"), T2, "直しました")))
-        self.assertIsNone(flow.recall_since(p, "bob"))
+        self.assertIsNone(whose_turn_signals.recall_since(p, "bob"))
         # 呼んだのが持ち主でない人なら数えない
         other = pr(reviews=conn(review(user("bob"), "COMMENTED", T0)), commits=self.pushed(T1),
                    comments=conn(comment(user("carol"), T2, "@bob これ見ました？")))
-        self.assertIsNone(flow.recall_since(other, "bob"))
+        self.assertIsNone(whose_turn_signals.recall_since(other, "bob"))
 
     def test_the_reviewers_word_after_the_call_ends_the_recall(self):
         p = pr(reviews=conn(review(user("bob"), "COMMENTED", T0)), commits=self.pushed(T1),
                comments=conn(comment(user("alice"), T2, "@bob お願いします"), comment(user("bob"), T3, "見ます")))
-        self.assertIsNone(flow.recall_since(p, "bob"))
+        self.assertIsNone(whose_turn_signals.recall_since(p, "bob"))
 
     def test_a_reviewer_still_requested_or_an_owner_is_not_recalled(self):
         # 依頼が残っていれば review の行が立つので、呼び戻しは重ねない。持ち主は呼び戻しの相手にならない
@@ -982,8 +990,8 @@ class Recall(unittest.TestCase):
                reviewRequests=requests(user("bob")),
                timelineItems=conn(requested(user("bob"), T2)),
                comments=conn(comment(user("alice"), T3, "@bob お願いします")))
-        self.assertIsNone(flow.recall_since(p, "bob"))
-        self.assertIsNone(flow.recall_since(p, "alice"))
+        self.assertIsNone(whose_turn_signals.recall_since(p, "bob"))
+        self.assertIsNone(whose_turn_signals.recall_since(p, "alice"))
 
     def test_a_reviewer_of_a_handed_pr_is_recalled_by_the_one_who_took_it(self):
         # #1928 の形: 作者が carol に渡した PR で、作者 alice はレビュアーの側。受けた carol が push して @alice と呼んだ
@@ -991,7 +999,7 @@ class Recall(unittest.TestCase):
                reviews=conn(review(user("alice"), "COMMENTED", T0, "見た")),
                commits=self.pushed(T2),
                comments=conn(comment(user("carol"), T1, "@alice 直しました。見てください")))
-        self.assertEqual(flow.recall_since(p, "alice"), T2)
+        self.assertEqual(whose_turn_signals.recall_since(p, "alice"), T2)
         self.assertEqual(tiers(p)["alice"], 0)
 
     def test_threads_waiting_from_before_the_recall_do_not_make_it_the_others_turn(self):
@@ -999,38 +1007,38 @@ class Recall(unittest.TestCase):
         old = thread(comment(user("bob"), T0, "ここはなぜですか"))
         p = pr(reviews=conn(review(user("bob"), "COMMENTED", T0)), commits=self.pushed(T1), reviewThreads=conn(old),
                comments=conn(comment(user("alice"), T2, "@bob 直したので見てください")))
-        self.assertTrue(flow.before_turn(p, "bob", old))
+        self.assertTrue(whose_turn_signals.before_turn(p, "bob", old))
         self.assertEqual(tiers(p)["bob"], 0)
-        self.assertEqual(flow.merge_rows(flow.pr_balls(p))["bob"], (["recall"], T2))
+        self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["bob"], (["recall"], T2))
 
     def test_threads_waiting_from_before_the_request_do_not_make_it_the_others_turn(self):
         # #1962 の形: bob が待ちのスレッドを立てた後、作者が bob にレビューを依頼し直した。依頼より前の待ちでは相手の番にしない
         old = thread(comment(user("bob"), T0, "ここはなぜですか"))
         p = pr(reviewRequests=requests(user("bob")), timelineItems=conn(requested(user("bob"), T1)),
                reviewThreads=conn(old))
-        self.assertTrue(flow.before_turn(p, "bob", old))
+        self.assertTrue(whose_turn_signals.before_turn(p, "bob", old))
         self.assertEqual(tiers(p)["bob"], 0)
         # 日数は依頼の日から数える（古い待ちのスレッドの日へ引き戻さない）
-        self.assertEqual(flow.merge_rows(flow.pr_balls(p))["bob"], (["review"], T1))
+        self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["bob"], (["review"], T1))
         # 依頼の後に書いた待ちのスレッドは、これまでどおり相手の番
         new = thread(comment(user("bob"), T2, "ここはなぜですか"))
         q = pr(reviewRequests=requests(user("bob")), timelineItems=conn(requested(user("bob"), T1)),
                reviewThreads=conn(new))
-        self.assertFalse(flow.before_turn(q, "bob", new))
+        self.assertFalse(whose_turn_signals.before_turn(q, "bob", new))
         self.assertEqual(tiers(q)["bob"], 3)
 
 
 class PrFacts(unittest.TestCase):
     def test_red_check_names(self):
         p = pr(commits=rollup(checks("FAILURE", ("state", "ERROR"), "SUCCESS")))
-        self.assertIn("CI 赤: chk0, ctx1", flow.pr_facts(p))
+        self.assertIn("CI 赤: chk0, ctx1", whose_turn_facts.pr_facts(p))
 
     def test_behind_only_matters_when_approved(self):
         self.assertEqual(
-            [f for f in flow.pr_facts(pr(mergeStateStatus="BEHIND")) if "BEHIND" in f],
+            [f for f in whose_turn_facts.pr_facts(pr(mergeStateStatus="BEHIND")) if "BEHIND" in f],
             [],
         )
-        facts = flow.pr_facts(pr(mergeStateStatus="BEHIND", reviewDecision="APPROVED"))
+        facts = whose_turn_facts.pr_facts(pr(mergeStateStatus="BEHIND", reviewDecision="APPROVED"))
         self.assertTrue(any("BEHIND" in f for f in facts))
 
     def test_thread_breakdown_and_last_speaker(self):
@@ -1043,7 +1051,7 @@ class PrFacts(unittest.TestCase):
             ),
             comments=conn(comment(user("carol"), T3, "x")),
         )
-        facts = flow.pr_facts(p)
+        facts = whose_turn_facts.pr_facts(p)
         self.assertIn(
             "未解決 4 スレッド（bob が再確認 1・alice が返答 1・人は alice だけ 1・Bot だけ 1）",
             facts,
@@ -1058,50 +1066,50 @@ class PrFacts(unittest.TestCase):
             )
         )
         self.assertIn(
-            "未解決 2 スレッド（alice が返答 2（1 は差分が動いた））", flow.pr_facts(p)
+            "未解決 2 スレッド（alice が返答 2（1 は差分が動いた））", whose_turn_facts.pr_facts(p)
         )
         self.assertEqual(
-            [r for r in flow.pr_balls(p) if r[1] == "thread_reply"],
+            [r for r in whose_turn_tiers.pr_balls(p) if r[1] == "thread_reply"],
             [("alice", "thread_reply", T1)],
         )
 
     def test_a_deleted_writer_is_not_counted_under_a_living_authors_name(self):
         note = thread(comment(user("alice"), T1, "自分メモ"), comment(None, T2, "同感"))
-        self.assertIn("未解決 1 スレッド（人は alice, 退会済み だけ 1）", flow.pr_facts(pr(reviewThreads=conn(note))))
+        self.assertIn("未解決 1 スレッド（人は alice, 退会済み だけ 1）", whose_turn_facts.pr_facts(pr(reviewThreads=conn(note))))
 
     def test_deleted_author_falls_back_to_the_role_word(self):
         p = pr(
             author=None,
             reviewThreads=conn(thread(comment(user("bob"), T1))),
         )
-        self.assertIn("未解決 1 スレッド（作者 が返答 1）", flow.pr_facts(p))
+        self.assertIn("未解決 1 スレッド（作者 が返答 1）", whose_turn_facts.pr_facts(p))
 
     def test_assignee_fact(self):
         self.assertIn(
-            "assignee: bob", flow.pr_facts(pr(assignees=conn(user("bob"))))
+            "assignee: bob", whose_turn_facts.pr_facts(pr(assignees=conn(user("bob"))))
         )
 
     def test_author_is_named_only_when_the_reader_is_not_the_author(self):
-        self.assertIn("作者: alice", flow.pr_facts(pr(), "bob"))
-        self.assertNotIn("作者: alice", flow.pr_facts(pr(), "alice"))
-        self.assertIn("作者: 退会済み", flow.pr_facts(pr(author=None), "bob"))
+        self.assertIn("作者: alice", whose_turn_facts.pr_facts(pr(), "bob"))
+        self.assertNotIn("作者: alice", whose_turn_facts.pr_facts(pr(), "alice"))
+        self.assertIn("作者: 退会済み", whose_turn_facts.pr_facts(pr(author=None), "bob"))
 
     def test_each_side_reads_its_role_once_handed_over(self):
         p = pr(body="入口の検査を足します。", additions=3, deletions=1, changedFiles=2,
                assignees=conn(user("bob"), user("carol")))
-        alice = flow.pr_facts(p, "alice", intro=True)
+        alice = whose_turn_facts.pr_facts(p, "alice", intro=True)
         self.assertIn("担当に渡した PR（担当は bob, carol）", alice)
         self.assertEqual([f for f in alice if f.startswith(("作者:", "担当として", "本文:", "規模:"))], [])
-        self.assertIn("担当として受けた PR（起票は alice）", flow.pr_facts(p, "bob"))
-        dave = flow.pr_facts(p, "dave")
+        self.assertIn("担当として受けた PR（起票は alice）", whose_turn_facts.pr_facts(p, "bob"))
+        dave = whose_turn_facts.pr_facts(p, "dave")
         self.assertIn("作者: alice", dave)
         self.assertEqual([f for f in dave if f.startswith("担当")], [])
         kept = pr(assignees=conn(user("alice"), user("bob")))
-        self.assertEqual([f for f in flow.pr_facts(kept, "alice") if f.startswith("担当")], [])
+        self.assertEqual([f for f in whose_turn_facts.pr_facts(kept, "alice") if f.startswith("担当")], [])
 
     def test_assignee_line_does_not_repeat_the_role_line(self):
         def line(p, who):
-            return [f for f in flow.pr_facts(p, who) if f.startswith("assignee:")]
+            return [f for f in whose_turn_facts.pr_facts(p, who) if f.startswith("assignee:")]
 
         two = pr(assignees=conn(user("bob"), user("carol")))
         self.assertEqual(line(two, "alice"), [])
@@ -1114,22 +1122,22 @@ class PrFacts(unittest.TestCase):
     def test_author_only_blockers_name_who_can_clear_them(self):
         red = pr(commits=rollup(checks("FAILURE")))
         self.assertIn(
-            "CI 赤: chk0。外せるのは作者の alice だけ", flow.pr_facts(red, "bob")
+            "CI 赤: chk0。外せるのは作者の alice だけ", whose_turn_facts.pr_facts(red, "bob")
         )
-        self.assertIn("CI 赤: chk0", flow.pr_facts(red, "alice"))
+        self.assertIn("CI 赤: chk0", whose_turn_facts.pr_facts(red, "alice"))
         behind = pr(mergeStateStatus="BEHIND", reviewDecision="APPROVED")
         self.assertIn(
             "main 未追従（BEHIND）。マージ前に取り込みが要る。外せるのは作者の alice だけ",
-            flow.pr_facts(behind, "bob"),
+            whose_turn_facts.pr_facts(behind, "bob"),
         )
 
     def test_blockers_name_the_assignees_once_handed_over(self):
         red = pr(commits=rollup(checks("FAILURE")), assignees=conn(user("bob"), user("carol")))
         for reader in ("alice", "dave"):
-            self.assertIn("CI 赤: chk0。外せるのは担当の bob, carol だけ", flow.pr_facts(red, reader))
-        self.assertIn("CI 赤: chk0", flow.pr_facts(red, "bob"))
-        self.assertTrue(flow.blocked_by_others(red, "alice", ["recheck"]))
-        self.assertFalse(flow.blocked_by_others(red, "bob", ["recheck"]))
+            self.assertIn("CI 赤: chk0。外せるのは担当の bob, carol だけ", whose_turn_facts.pr_facts(red, reader))
+        self.assertIn("CI 赤: chk0", whose_turn_facts.pr_facts(red, "bob"))
+        self.assertTrue(whose_turn_tiers.blocked_by_others(red, "alice", ["recheck"]))
+        self.assertFalse(whose_turn_tiers.blocked_by_others(red, "bob", ["recheck"]))
 
     def test_own_review_state_is_shown(self):
         p = pr(
@@ -1141,14 +1149,14 @@ class PrFacts(unittest.TestCase):
         )
         # COMMENTED は「読んだ」以上を言わないので数えない。最後の判定だけを出す
         self.assertIn(
-            "bob のレビュー: APPROVED（08-02 00:00）", flow.pr_facts(p, "bob")
+            "bob のレビュー: APPROVED（08-02 00:00）", whose_turn_facts.pr_facts(p, "bob")
         )
         self.assertIn(
             "carol のレビュー: CHANGES_REQUESTED（08-03 00:00）",
-            flow.pr_facts(p, "carol"),
+            whose_turn_facts.pr_facts(p, "carol"),
         )
         self.assertEqual(
-            [f for f in flow.pr_facts(pr(), "bob") if "レビュー:" in f], []
+            [f for f in whose_turn_facts.pr_facts(pr(), "bob") if "レビュー:" in f], []
         )
 
     def test_counterpart_silence_is_measured_when_you_spoke_last(self):
@@ -1158,11 +1166,11 @@ class PrFacts(unittest.TestCase):
                 comment(user("bob"), T3, "ここも見てください"),
             )
         )
-        facts = flow.pr_facts(p, "bob")
+        facts = whose_turn_facts.pr_facts(p, "bob")
         self.assertIn("最後の発言: bob（08-04 00:00）", facts)
         self.assertIn("alice は 08-02 00:00 以降 発言なし", facts)
         # 相手が最後なら誰が待っているかは自明なので足さない
-        self.assertEqual([f for f in flow.pr_facts(p, "alice") if "発言なし" in f], [])
+        self.assertEqual([f for f in whose_turn_facts.pr_facts(p, "alice") if "発言なし" in f], [])
 
     def test_silence_names_who_owes_a_turn_not_who_spoke_last(self):
         """通りすがりに発言した人を催促の宛先にすると、実際に止めている相手が隠れる"""
@@ -1178,7 +1186,7 @@ class PrFacts(unittest.TestCase):
             reviews=conn(review(user("carol"), "APPROVED", T2, "私は良いと思います")),
             comments=conn(comment(user("bob"), T3, "ここも見てください")),
         )
-        facts = flow.pr_facts(p, "bob")
+        facts = whose_turn_facts.pr_facts(p, "bob")
         self.assertIn("alice は 08-02 00:00 以降 発言なし", facts)
         self.assertEqual([f for f in facts if "carol" in f], [])
 
@@ -1192,21 +1200,21 @@ class PrFacts(unittest.TestCase):
                 comment(user("carol"), T2, "どうでしょう"),
             ),
         )
-        facts = flow.pr_facts(p, "carol")
+        facts = whose_turn_facts.pr_facts(p, "carol")
         self.assertIn("bob は 08-02 00:00 以降 発言なし", facts)
         self.assertEqual([f for f in facts if f.startswith("alice は")], [])
 
     def test_silence_names_an_owner_who_never_spoke(self):
         question = conn(thread(comment(user("carol"), T2, "これは？")))
         received = pr(assignees=conn(user("bob")), timelineItems=conn(assigned("bob", T1)), reviewThreads=question)
-        self.assertIn("bob は 08-02 00:00 以降 発言なし（この PR で発言がない）", flow.pr_facts(received, "carol"))
+        self.assertIn("bob は 08-02 00:00 以降 発言なし（この PR で発言がない）", whose_turn_facts.pr_facts(received, "carol"))
         unknown = pr(assignees=conn(user("bob")), reviewThreads=question)
-        self.assertIn("bob は 08-01 00:00 以降 発言なし（この PR で発言がない）", flow.pr_facts(unknown, "carol"))
+        self.assertIn("bob は 08-01 00:00 以降 発言なし（この PR で発言がない）", whose_turn_facts.pr_facts(unknown, "carol"))
         held = pr(assignees=conn(user("alice")), timelineItems=conn(assigned("alice", T1)), reviewThreads=question)
         # 作者は作成日に本文を書いている
-        self.assertIn("alice は 08-01 00:00 以降 発言なし", flow.pr_facts(held, "carol"))
+        self.assertIn("alice は 08-01 00:00 以降 発言なし", whose_turn_facts.pr_facts(held, "carol"))
         by_bot = pr(author=bot("dependabot"), reviewThreads=question)
-        self.assertEqual([f for f in flow.pr_facts(by_bot, "carol") if "発言なし" in f], [])
+        self.assertEqual([f for f in whose_turn_facts.pr_facts(by_bot, "carol") if "発言なし" in f], [])
 
     def test_silence_past_a_cut_off_window_says_only_what_was_seen(self):
         question = conn(thread(comment(user("carol"), T2, "これは？")))
@@ -1214,14 +1222,14 @@ class PrFacts(unittest.TestCase):
             for owner, received in (("bob", conn(user("bob"))), ("alice", conn())):
                 with self.subTest(cut_off=list(cut_off), owner=owner):
                     p = pr(assignees=received, reviewThreads=question, **cut_off)
-                    self.assertIn(f"{owner} は 08-01 00:00 以降 発言なし（見た範囲で発言がない）", flow.pr_facts(p, "carol"))
+                    self.assertIn(f"{owner} は 08-01 00:00 以降 発言なし（見た範囲で発言がない）", whose_turn_facts.pr_facts(p, "carol"))
 
     def test_silence_past_a_cut_history_says_only_what_was_seen(self):
         question = conn(thread(comment(user("carol"), T2, "これは？")))
         lost = pr(assignees=conn(user("bob")), timelineItems=full_history(), reviewThreads=question)
-        self.assertIn("bob は 08-01 00:00 以降 発言なし（見た範囲で発言がない）", flow.pr_facts(lost, "carol"))
+        self.assertIn("bob は 08-01 00:00 以降 発言なし（見た範囲で発言がない）", whose_turn_facts.pr_facts(lost, "carol"))
         kept = pr(assignees=conn(user("bob")), timelineItems=full_history(assigned("bob", T1)), reviewThreads=question)
-        self.assertIn("bob は 08-02 00:00 以降 発言なし（この PR で発言がない）", flow.pr_facts(kept, "carol"))
+        self.assertIn("bob は 08-02 00:00 以降 発言なし（この PR で発言がない）", whose_turn_facts.pr_facts(kept, "carol"))
 
     def test_a_review_without_a_body_counts_as_having_spoken(self):
         p = pr(
@@ -1229,7 +1237,7 @@ class PrFacts(unittest.TestCase):
             reviews=conn(review(user("bob"), "APPROVED", T1)),
             reviewThreads=conn(thread(comment(user("carol"), T2, "これは？"))),
         )
-        facts = flow.pr_facts(p, "carol")
+        facts = whose_turn_facts.pr_facts(p, "carol")
         self.assertIn("bob は 08-02 00:00 以降 発言なし", facts)
         self.assertEqual([f for f in facts if "この PR で発言がない" in f], [])
 
@@ -1238,8 +1246,8 @@ class PrFacts(unittest.TestCase):
         for reader, received in (("bob", conn(user("bob"))), ("alice", conn())):
             with self.subTest(reader=reader):
                 p = pr(assignees=received, reviewThreads=question, comments=conn(comment(user(reader), T3, "別件です")))
-                self.assertIn(reader, {o for o, _, _ in flow.answered_threads(p)[1]})
-                self.assertEqual([f for f in flow.pr_facts(p, reader) if "発言なし" in f], [])
+                self.assertIn(reader, {o for o, _, _ in whose_turn_signals.answered_threads(p)[1]})
+                self.assertEqual([f for f in whose_turn_facts.pr_facts(p, reader) if "発言なし" in f], [])
 
     def test_silence_falls_back_to_the_last_other_speaker_when_nobody_owes(self):
         p = pr(
@@ -1250,7 +1258,7 @@ class PrFacts(unittest.TestCase):
                 comment(user("bob"), T3),
             )
         )
-        facts = flow.pr_facts(p, "bob")
+        facts = whose_turn_facts.pr_facts(p, "bob")
         self.assertIn("carol は 08-03 00:00 以降 発言なし", facts)
         self.assertEqual([f for f in facts if "alice は" in f], [])
 
@@ -1269,16 +1277,16 @@ class PrFacts(unittest.TestCase):
         }
         self.assertIn(
             "スレッドが逃がした先で、参照後に動いていないもの: #7",
-            flow.pr_facts(p, "bob", issues),
+            whose_turn_facts.pr_facts(p, "bob", issues),
         )
         # PR より前からある issue は元からの追跡先。参照しただけで動く義務は無い
         old = {7: issue(number=7, created=T0, updated=T0)}
         self.assertEqual(
-            [f for f in flow.pr_facts(p, "bob", old) if "動いていない" in f], []
+            [f for f in whose_turn_facts.pr_facts(p, "bob", old) if "動いていない" in f], []
         )
         # 参照先の一覧が無ければ何も言わない（close 済みか未取得かの区別が付かない）
         self.assertEqual(
-            [f for f in flow.pr_facts(p, "bob") if "動いていない" in f], []
+            [f for f in whose_turn_facts.pr_facts(p, "bob") if "動いていない" in f], []
         )
 
     def test_stale_referenced_pull_request_is_flagged_too(self):
@@ -1292,11 +1300,11 @@ class PrFacts(unittest.TestCase):
         dest["updatedAt"] = T1
         self.assertIn(
             "スレッドが逃がした先で、参照後に動いていないもの: PR #7",
-            flow.pr_facts(p, "bob", {7: dest}),
+            whose_turn_facts.pr_facts(p, "bob", {7: dest}),
         )
         dest["updatedAt"] = T3  # 参照後に動いた行き先は言わない
         self.assertEqual(
-            [f for f in flow.pr_facts(p, "bob", {7: dest}) if "動いていない" in f], []
+            [f for f in whose_turn_facts.pr_facts(p, "bob", {7: dest}) if "動いていない" in f], []
         )
 
     def test_self_reference_is_not_a_stale_destination(self):
@@ -1317,10 +1325,10 @@ class PrFacts(unittest.TestCase):
             reviewThreads=conn(thread(comment(user("bob"), T2, "#7 の話"))),
         )
         other["updatedAt"] = T1
-        self.assertNotEqual(flow.stale_reference_facts(other, {7: dest}, ""), [])  # 別の PR からなら数える
-        self.assertEqual(flow.stale_reference_facts(p, {7: dest}, ""), [])
+        self.assertNotEqual(whose_turn_facts.stale_reference_facts(other, {7: dest}, ""), [])  # 別の PR からなら数える
+        self.assertEqual(whose_turn_facts.stale_reference_facts(p, {7: dest}, ""), [])
         # 自分の番号が行き先の一覧に在っても、事実の行は行き先を渡さないときと同じ
-        self.assertEqual(flow.pr_facts(p, "bob", {7: dest}), flow.pr_facts(p, "bob"))
+        self.assertEqual(whose_turn_facts.pr_facts(p, "bob", {7: dest}), whose_turn_facts.pr_facts(p, "bob"))
 
     def test_dead_bot_thread_carries_the_moved_marker(self):
         p = pr(
@@ -1330,7 +1338,7 @@ class PrFacts(unittest.TestCase):
             )
         )
         self.assertIn(
-            "未解決 2 スレッド（Bot だけ 2（1 は差分が動いた））", flow.pr_facts(p)
+            "未解決 2 スレッド（Bot だけ 2（1 は差分が動いた））", whose_turn_facts.pr_facts(p)
         )
 
 
@@ -1356,7 +1364,7 @@ class Pending(unittest.TestCase):
     def test_pending_review_and_comments_leave_the_judgement(self):
         p = self.draft()
         self.assertEqual(
-            flow.drop_pending(p), {"by": "bob", "comments": 2, "since": T2}
+            whose_turn_signals.drop_pending(p), {"by": "bob", "comments": 2, "since": T2}
         )
         self.assertEqual(p["reviews"]["nodes"], [])
         # 下書きだけのスレッドは相手に存在しないので消える。相乗りは元の指摘だけ残る
@@ -1370,57 +1378,57 @@ class Pending(unittest.TestCase):
 
     def test_dropping_keeps_the_truncation_check_honest(self):
         p = self.draft()
-        flow.drop_pending(p)
-        self.assertEqual([w for w in flow.limits_of_pr(p) if w], [])
+        whose_turn_signals.drop_pending(p)
+        self.assertEqual([w for w in whose_turn_posts.limits_of_pr(p) if w], [])
 
     def test_pending_does_not_hand_the_ball_to_the_other_side(self):
         p = self.draft()
-        flow.drop_pending(p)
+        whose_turn_signals.drop_pending(p)
         # 下書きは carol の指摘を隠さない。作者が答えるターンのままで、bob には移らない
         self.assertEqual(
-            [c["body"] for _, c in flow.turn_threads(p, "alice")], ["送信済みの指摘"]
+            [c["body"] for _, c in whose_turn_signals.turn_threads(p, "alice")], ["送信済みの指摘"]
         )
-        self.assertEqual(flow.turn_threads(p, "bob"), [])
+        self.assertEqual(whose_turn_signals.turn_threads(p, "bob"), [])
 
     def test_unsent_review_is_its_own_ball_and_is_not_waiting_on_anyone(self):
         p = self.draft()
-        flow.drop_pending(p)
-        self.assertIn(("bob", "pending_review", T2), flow.pr_balls(p))
+        whose_turn_signals.drop_pending(p)
+        self.assertIn(("bob", "pending_review", T2), whose_turn_tiers.pr_balls(p))
         self.assertIn(
             "未送信のレビュー 2 件。書いただけで相手には届いていない",
-            flow.pr_facts(p, "bob"),
+            whose_turn_facts.pr_facts(p, "bob"),
         )
         # 書いた本人にしか見えないので、他の人の行には出さない
         self.assertNotIn(
             "未送信のレビュー 2 件。書いただけで相手には届いていない",
-            flow.pr_facts(p, "carol"),
+            whose_turn_facts.pr_facts(p, "carol"),
         )
         # まだ誰にも渡していない段（2）。相手待ち（3）に沈めると送り忘れが埋もれる
-        self.assertEqual(flow.tier(p, "bob", ["pending_review"], 0, False), 2)
+        self.assertEqual(whose_turn_tiers.tier(p, "bob", ["pending_review"], 0, False), 2)
 
     def test_unsent_review_does_not_hide_the_authors_own_ball(self):
         """未送信は別人の行。作者の形式上の行（マージ・未依頼）を押しのけてはいけない"""
         p = self.draft()
         p["reviewDecision"] = "APPROVED"
         p["reviews"]["nodes"].append(review(user("carol"), "APPROVED", T1))
-        flow.drop_pending(p)
-        rows = flow.pr_balls(p)
+        whose_turn_signals.drop_pending(p)
+        rows = whose_turn_tiers.pr_balls(p)
         self.assertIn(("alice", "merge", T1), rows)
         self.assertIn(("bob", "pending_review", T2), rows)
 
     def test_unsent_review_survives_draft(self):
         p = self.draft()
         p["isDraft"] = True
-        flow.drop_pending(p)
-        self.assertIn(("bob", "pending_review", T2), flow.pr_balls(p))
+        whose_turn_signals.drop_pending(p)
+        self.assertIn(("bob", "pending_review", T2), whose_turn_tiers.pr_balls(p))
 
     def test_unsent_review_does_not_break_sorting_posts(self):
         """PENDING の submittedAt は null。落とさないと発言を時刻で並べる所で全体が落ちる"""
         p = self.draft()
-        flow.drop_pending(p)
+        whose_turn_signals.drop_pending(p)
         # 落とした後は並べられ、下書き（bob の T2）は最後の発言に出ない
         self.assertEqual(
-            flow.latest_human_post(flow.posts_of_pr(p))["body"], "送信済みの指摘"
+            whose_turn_posts.latest_human_post(whose_turn_posts.posts_of_pr(p))["body"], "送信済みの指摘"
         )
 
 
@@ -1428,41 +1436,41 @@ class References(unittest.TestCase):
     REPO = "IL-SW-AI/guided-resolver"
 
     def test_bare_number_and_own_url_are_picked_up(self):
-        self.assertEqual(flow.issue_refs("#1466 を立てました", self.REPO), {1466})
+        self.assertEqual(whose_turn_posts.issue_refs("#1466 を立てました", self.REPO), {1466})
         self.assertEqual(
-            flow.issue_refs(
+            whose_turn_posts.issue_refs(
                 f"https://github.com/{self.REPO}/issues/1466 を参照", self.REPO
             ),
             {1466},
         )
         self.assertEqual(
-            flow.issue_refs(f"https://github.com/{self.REPO}/pull/12", self.REPO), {12}
+            whose_turn_posts.issue_refs(f"https://github.com/{self.REPO}/pull/12", self.REPO), {12}
         )
 
     def test_another_repositorys_url_is_not_ours(self):
         """番号空間が重なるので、他所の URL を拾うと自分の別物を指す"""
         self.assertEqual(
-            flow.issue_refs(
+            whose_turn_posts.issue_refs(
                 "https://github.com/argoproj/argo-cd/issues/7673", self.REPO
             ),
             set(),
         )
 
     def test_code_and_quotes_do_not_count(self):
-        self.assertEqual(flow.issue_refs("`#1466`", self.REPO), set())
-        self.assertEqual(flow.issue_refs("> #1466 と言われた", self.REPO), set())
+        self.assertEqual(whose_turn_posts.issue_refs("`#1466`", self.REPO), set())
+        self.assertEqual(whose_turn_posts.issue_refs("> #1466 と言われた", self.REPO), set())
 
     def test_pr_prefix_and_japanese_before_the_number_count(self):
         """PR#12・issue#12 は人がよく書く形。日本語の直後（対応は#12）も番号として読む"""
-        self.assertEqual(flow.issue_refs("PR#12 で直した", self.REPO), {12})
-        self.assertEqual(flow.issue_refs("issue#7 の続き", self.REPO), {7})
-        self.assertEqual(flow.issue_refs("対応は#12", self.REPO), {12})
+        self.assertEqual(whose_turn_posts.issue_refs("PR#12 で直した", self.REPO), {12})
+        self.assertEqual(whose_turn_posts.issue_refs("issue#7 の続き", self.REPO), {7})
+        self.assertEqual(whose_turn_posts.issue_refs("対応は#12", self.REPO), {12})
 
     def test_url_fragment_and_char_reference_are_not_numbers(self):
         """x.html#12 は URL の fragment、&#123; は文字参照で、どちらも issue の番号ではない"""
-        self.assertEqual(flow.issue_refs("x.html#12 を見て", self.REPO), set())
-        self.assertEqual(flow.issue_refs("&#123; を書く", self.REPO), set())
-        self.assertEqual(flow.issue_refs("word#12", self.REPO), set())
+        self.assertEqual(whose_turn_posts.issue_refs("x.html#12 を見て", self.REPO), set())
+        self.assertEqual(whose_turn_posts.issue_refs("&#123; を書く", self.REPO), set())
+        self.assertEqual(whose_turn_posts.issue_refs("word#12", self.REPO), set())
 
 
 class UnverifiedReplies(unittest.TestCase):
@@ -1476,7 +1484,7 @@ class UnverifiedReplies(unittest.TestCase):
             )
         )
         self.assertEqual(
-            [x["body"] for x in flow.unverified_replies(p, "alice")],
+            [x["body"] for x in whose_turn_posts.unverified_replies(p, "alice")],
             ["@alice ここどうしますか"],
         )
 
@@ -1487,12 +1495,12 @@ class UnverifiedReplies(unittest.TestCase):
                 comment(user("alice"), T2, "別件ですが CI を直しました"),
             )
         )
-        self.assertEqual(len(flow.unverified_replies(p, "alice")), 1)
+        self.assertEqual(len(whose_turn_posts.unverified_replies(p, "alice")), 1)
 
     def test_a_call_with_no_reply_is_not_counted(self):
         """それは呼びかけのセクションが拾う。ここは『返したことになっている』分だけ"""
         p = pr(comments=conn(comment(user("bob"), T1, "@alice ここどうしますか")))
-        self.assertEqual(flow.unverified_replies(p, "alice"), [])
+        self.assertEqual(whose_turn_posts.unverified_replies(p, "alice"), [])
 
     def test_thread_comments_are_not_counted(self):
         """スレッドは返信が紐づくので機械が誰のターンか決められる"""
@@ -1504,7 +1512,7 @@ class UnverifiedReplies(unittest.TestCase):
                 )
             )
         )
-        self.assertEqual(flow.unverified_replies(p, "alice"), [])
+        self.assertEqual(whose_turn_posts.unverified_replies(p, "alice"), [])
 
 
 class TurnThreads(unittest.TestCase):
@@ -1523,31 +1531,31 @@ class TurnThreads(unittest.TestCase):
         p = pr(reviewThreads=conn(answered, unanswered_t, own, done))
         # 相手が答えたスレッドは立てた人が再確認するターン、答えていないスレッドは作者のターン
         self.assertEqual(
-            [(t["path"], c["body"]) for t, c in flow.turn_threads(p, "bob")],
+            [(t["path"], c["body"]) for t, c in whose_turn_signals.turn_threads(p, "bob")],
             [("a.py", "d151bbee で直しました")],
         )
         self.assertEqual(
-            [c["body"] for _, c in flow.turn_threads(p, "alice")],
+            [c["body"] for _, c in whose_turn_signals.turn_threads(p, "alice")],
             ["これはどうなりますか"],
         )
 
     def test_a_reviewer_reply_in_the_authors_own_note_is_the_authors_turn(self):
         # 作者の自注に bob が問いを返した: 作者が答えるターンで、bob は返事待ち（/catchup と同じ判定）
         p = pr(reviewThreads=conn(thread(comment(user("alice"), T1, "メモ"), comment(user("bob"), T2, "Y ではだめ？"))))
-        self.assertEqual([c["body"] for _, c in flow.turn_threads(p, "alice")], ["Y ではだめ？"])
-        self.assertEqual(flow.turn_threads(p, "bob"), [])
+        self.assertEqual([c["body"] for _, c in whose_turn_signals.turn_threads(p, "alice")], ["Y ではだめ？"])
+        self.assertEqual(whose_turn_signals.turn_threads(p, "bob"), [])
         # 側の外の人が返していない自注は、これまでどおり誰のターンにもしない
         quiet = pr(reviewThreads=conn(thread(comment(user("alice"), T1, "メモ"), comment(user("alice"), T2, "追記"))))
-        self.assertEqual(flow.turn_threads(quiet, "alice"), [])
+        self.assertEqual(whose_turn_signals.turn_threads(quiet, "alice"), [])
         # 返答できない作者（Mannequin）の自注に carol が返しても、返す人がいない。作者にターンを立てず、carol の返事待ちも残さない
         mute = pr(author=mannequin("mq"),
                   reviewThreads=conn(thread(comment(mannequin("mq"), T1, "メモ"), comment(user("carol"), T2, "これは？"))))
-        self.assertEqual(flow.thread_turns(mute), [])
+        self.assertEqual(flow.turn.thread_turns(mute), [])
 
     def test_bot_only_thread_belongs_to_nobody(self):
         p = pr(reviewThreads=conn(thread(comment(bot(), T1, "[block] fail-open です"))))
-        self.assertEqual(flow.turn_threads(p, "alice"), [])
-        self.assertEqual(flow.turn_threads(p, "bob"), [])
+        self.assertEqual(whose_turn_signals.turn_threads(p, "alice"), [])
+        self.assertEqual(whose_turn_signals.turn_threads(p, "bob"), [])
 
     def test_a_second_reviewer_adds_a_turn_instead_of_taking_one(self):
         """レビュアーが 2 人入るとターンは 2 人に載る。1 人に潰すと、潰した側の指摘が黙って落ちる"""
@@ -1562,18 +1570,18 @@ class TurnThreads(unittest.TestCase):
         )
         # bob は作者の修正を再確認するターン。carol の発言では消えない
         self.assertEqual(
-            [c["body"] for _, c in flow.turn_threads(p, "bob")],
+            [c["body"] for _, c in whose_turn_signals.turn_threads(p, "bob")],
             ["d151bbee で直しました"],
         )
         # 作者は carol に答えるターン。渡る材料は bob の指摘ではなく carol の発言
         self.assertEqual(
-            [c["body"] for _, c in flow.turn_threads(p, "alice")],
+            [c["body"] for _, c in whose_turn_signals.turn_threads(p, "alice")],
             ["別ケースだと戻りませんか"],
         )
-        self.assertEqual(flow.turn_threads(p, "carol"), [])
-        self.assertEqual(flow.answered_threads(p), ([("bob", T1, False)], [("alice", T2, False)]))
+        self.assertEqual(whose_turn_signals.turn_threads(p, "carol"), [])
+        self.assertEqual(whose_turn_signals.answered_threads(p), ([("bob", T1, False)], [("alice", T2, False)]))
         self.assertEqual(
-            flow.conversation_balls(p),
+            whose_turn_signals.conversation_balls(p),
             [
                 ("bob", "recheck", T1),
                 ("alice", "thread_reply", T2),
@@ -1581,8 +1589,8 @@ class TurnThreads(unittest.TestCase):
             ],
         )
         # 再確認するターンの bob は今日動ける。答えを待っている carol は作者待ち
-        self.assertFalse(flow.waiting_on_others(p, "bob", ["recheck"]))
-        self.assertTrue(flow.waiting_on_others(p, "carol", ["awaiting_reply"]))
+        self.assertFalse(whose_turn_tiers.waiting_on_others(p, "bob", ["recheck"]))
+        self.assertTrue(whose_turn_tiers.waiting_on_others(p, "carol", ["awaiting_reply"]))
 
     def test_a_third_party_does_not_take_over_the_original_turn(self):
         """相槌でもターンは増えるだけ。立てた人の再確認が消えて材料が相槌に化けてはいけない"""
@@ -1596,12 +1604,12 @@ class TurnThreads(unittest.TestCase):
             )
         )
         self.assertEqual(
-            [c["body"] for _, c in flow.turn_threads(p, "bob")],
+            [c["body"] for _, c in whose_turn_signals.turn_threads(p, "bob")],
             ["d151bbee で直しました"],
         )
         self.assertIn(
             "未解決 1 スレッド（bob が再確認 1・alice が返答 1）",
-            flow.pr_facts(p, "bob"),
+            whose_turn_facts.pr_facts(p, "bob"),
         )
 
     def test_three_reviewers_each_keep_their_own_turn(self):
@@ -1616,11 +1624,11 @@ class TurnThreads(unittest.TestCase):
             )
         )
         self.assertEqual(
-            [c["body"] for _, c in flow.turn_threads(p, "alice")],
+            [c["body"] for _, c in whose_turn_signals.turn_threads(p, "alice")],
             ["同じ型が別の行にもあります"],
         )
         self.assertEqual(
-            flow.conversation_balls(p),
+            whose_turn_signals.conversation_balls(p),
             [
                 ("alice", "thread_reply", T2),
                 ("bob", "awaiting_reply", T2),
@@ -1629,7 +1637,7 @@ class TurnThreads(unittest.TestCase):
             ],
         )
         for who in ("bob", "carol", "dave"):
-            self.assertTrue(flow.waiting_on_others(p, who, ["awaiting_reply"]), who)
+            self.assertTrue(whose_turn_tiers.waiting_on_others(p, who, ["awaiting_reply"]), who)
 
 
     # ---- 作者以外の人だけが assignee の PR: 答える側は作者と受けた人
@@ -1638,7 +1646,7 @@ class TurnThreads(unittest.TestCase):
         by_bob = thread(comment(user("carol"), T0, "ここが変"), comment(user("bob"), T1, "直しました"))
         by_alice = thread(comment(user("carol"), T0, "これは？"), comment(user("alice"), T1, "意図どおり"))
         p = pr(assignees=conn(user("bob")), reviewThreads=conn(by_bob, by_alice))
-        self.assertEqual(flow.conversation_balls(p), [("carol", "recheck", T1)])
+        self.assertEqual(whose_turn_signals.conversation_balls(p), [("carol", "recheck", T1)])
 
     def test_a_third_partys_open_question_is_the_assignees_turn(self):
         p = pr(
@@ -1646,10 +1654,10 @@ class TurnThreads(unittest.TestCase):
             reviewThreads=conn(thread(comment(user("dave"), T1, "これは？"))),
         )
         self.assertEqual(
-            flow.conversation_balls(p),
+            whose_turn_signals.conversation_balls(p),
             [("bob", "thread_reply", T1), ("carol", "thread_reply", T1), ("dave", "awaiting_reply", T1)],
         )
-        self.assertIn("未解決 1 スレッド（bob が返答 1・carol が返答 1）", flow.pr_facts(p))
+        self.assertIn("未解決 1 スレッド（bob が返答 1・carol が返答 1）", whose_turn_facts.pr_facts(p))
 
     def test_each_owner_counts_only_their_own_moved_threads(self):
         p = pr(
@@ -1660,7 +1668,7 @@ class TurnThreads(unittest.TestCase):
             ),
         )
         self.assertIn(
-            "未解決 2 スレッド（bob が返答 2（1 は差分が動いた）・carol が返答 2（1 は差分が動いた））", flow.pr_facts(p)
+            "未解決 2 スレッド（bob が返答 2（1 は差分が動いた）・carol が返答 2（1 は差分が動いた））", whose_turn_facts.pr_facts(p)
         )
 
     def test_the_author_and_the_assignee_ask_each_other(self):
@@ -1669,7 +1677,7 @@ class TurnThreads(unittest.TestCase):
         bob_asks = thread(comment(user("bob"), T1, "この仕様で合っていますか"))
         p = pr(assignees=conn(user("bob")), reviewThreads=conn(alice_asks, bob_asks))
         self.assertEqual(
-            flow.conversation_balls(p),
+            whose_turn_signals.conversation_balls(p),
             [("alice", "thread_reply", T1), ("bob", "thread_reply", T1), ("alice", "awaiting_reply", T1)],
         )
         answered = pr(
@@ -1679,7 +1687,7 @@ class TurnThreads(unittest.TestCase):
                 thread(comment(user("bob"), T1, "この仕様で合っていますか"), comment(user("alice"), T2, "合っています")),
             ),
         )
-        self.assertEqual(flow.conversation_balls(answered), [("alice", "recheck", T2), ("bob", "recheck", T2)])
+        self.assertEqual(whose_turn_signals.conversation_balls(answered), [("alice", "recheck", T2), ("bob", "recheck", T2)])
 
     def test_a_third_party_joining_the_authors_question_also_waits_on_the_assignee(self):
         p = pr(
@@ -1687,7 +1695,7 @@ class TurnThreads(unittest.TestCase):
             reviewThreads=conn(thread(comment(user("alice"), T0, "ここは？"), comment(user("dave"), T1, "同じ疑問です"))),
         )
         self.assertEqual(
-            flow.conversation_balls(p),
+            whose_turn_signals.conversation_balls(p),
             [("bob", "thread_reply", T1), ("alice", "awaiting_reply", T1), ("dave", "awaiting_reply", T1)],
         )
 
@@ -1696,10 +1704,10 @@ class TurnThreads(unittest.TestCase):
         レビュアーの再確認で、作者には何も立たない"""
         note = [comment(user("bob"), T0, "後で直すメモ"), comment(user("carol"), T1, "今直してほしい")]
         p = pr(assignees=conn(user("bob")), reviewThreads=conn(thread(*note)))
-        self.assertEqual(flow.conversation_balls(p), [("bob", "thread_reply", T1), ("carol", "awaiting_reply", T1)])
+        self.assertEqual(whose_turn_signals.conversation_balls(p), [("bob", "thread_reply", T1), ("carol", "awaiting_reply", T1)])
         answered = pr(assignees=conn(user("bob")),
                       reviewThreads=conn(thread(*note, comment(user("bob"), T2, "直しました"))))
-        self.assertEqual(flow.conversation_balls(answered), [("carol", "recheck", T2)])
+        self.assertEqual(whose_turn_signals.conversation_balls(answered), [("carol", "recheck", T2)])
 
     def test_a_deleted_or_bot_author_cannot_be_asked(self):
         for author, named in ((None, "退会済み"), (bot("dependabot"), "dependabot"), (mannequin("old-alice"), "old-alice")):
@@ -1710,11 +1718,11 @@ class TurnThreads(unittest.TestCase):
                     assignees=conn(user("bob")),
                     reviewThreads=conn(thread(comment(user("bob"), T1, "この仕様で合っていますか"))),
                 )
-                self.assertEqual(flow.pr_balls(p), [("bob", "draft", T0)])
-                facts = flow.pr_facts(p, "bob")
+                self.assertEqual(whose_turn_tiers.pr_balls(p), [("bob", "draft", T0)])
+                facts = whose_turn_facts.pr_facts(p, "bob")
                 self.assertIn(f"担当として受けた PR（起票は {named}）", facts)
                 self.assertIn("未解決 1 スレッド（人は bob だけ 1）", facts)
-                self.assertEqual(flow.pr_tiers(p)["bob"][0], 2)
+                self.assertEqual(whose_turn_tiers.pr_tiers(p)["bob"][0], 2)
                 # 側の外の人が返したら、担当が立てたスレッドでもその人への返事で、担当のターン（タスク e07d56）
                 joined = pr(
                     author=author,
@@ -1723,7 +1731,7 @@ class TurnThreads(unittest.TestCase):
                     reviewThreads=conn(thread(comment(user("bob"), T1, "ここも？"), comment(user("carol"), T2, "同じ疑問です"))),
                 )
                 self.assertEqual(
-                    flow.pr_balls(joined),
+                    whose_turn_tiers.pr_balls(joined),
                     [("bob", "draft", T0), ("bob", "thread_reply", T2), ("carol", "awaiting_reply", T2)],
                 )
                 third = pr(
@@ -1732,7 +1740,7 @@ class TurnThreads(unittest.TestCase):
                     reviewThreads=conn(thread(comment(user("carol"), T1, "これは？"))),
                 )
                 self.assertEqual(
-                    flow.conversation_balls(third), [("bob", "thread_reply", T1), ("carol", "awaiting_reply", T1)]
+                    whose_turn_signals.conversation_balls(third), [("bob", "thread_reply", T1), ("carol", "awaiting_reply", T1)]
                 )
 
     def test_two_assignees_ask_each_other_too(self):
@@ -1740,15 +1748,15 @@ class TurnThreads(unittest.TestCase):
             assignees=conn(user("bob"), user("carol")),
             reviewThreads=conn(thread(comment(user("bob"), T1, "ここは任せます"), comment(user("carol"), T2, "引き取りました"))),
         )
-        self.assertEqual(flow.conversation_balls(p), [("bob", "recheck", T2)])
+        self.assertEqual(whose_turn_signals.conversation_balls(p), [("bob", "recheck", T2)])
 
     def test_the_authors_own_note_is_skipped_only_while_the_author_holds_it(self):
         note = thread(comment(user("alice"), T1, "自分メモ"))
-        self.assertEqual(flow.conversation_balls(pr(reviewThreads=conn(note))), [])
-        self.assertIn("未解決 1 スレッド（人は alice だけ 1）", flow.pr_facts(pr(reviewThreads=conn(note))))
+        self.assertEqual(whose_turn_signals.conversation_balls(pr(reviewThreads=conn(note))), [])
+        self.assertIn("未解決 1 スレッド（人は alice だけ 1）", whose_turn_facts.pr_facts(pr(reviewThreads=conn(note))))
         handed = pr(assignees=conn(user("bob")), reviewThreads=conn(note))
-        self.assertIn(("bob", "thread_reply", T1), flow.conversation_balls(handed))
-        self.assertIn("未解決 1 スレッド（bob が返答 1）", flow.pr_facts(handed))
+        self.assertIn(("bob", "thread_reply", T1), whose_turn_signals.conversation_balls(handed))
+        self.assertIn("未解決 1 スレッド（bob が返答 1）", whose_turn_facts.pr_facts(handed))
 
 
 def issue(
@@ -1780,21 +1788,21 @@ def issue(
 class Mentions(unittest.TestCase):
     def test_regex_boundaries(self):
         self.assertEqual(
-            flow.mentions("@alice、@bob. と @190578_daifuku:"),
+            ghtext.mentions("@alice、@bob. と @190578_daifuku:"),
             {"alice", "bob", "190578_daifuku"},
         )
-        self.assertEqual(flow.mentions("mail a@b.com @@x @-y"), set())
-        self.assertEqual(flow.mentions("@IL-SW-AI/team に依頼"), set())
-        self.assertEqual(flow.mentions("担当は@alice"), {"alice"})
+        self.assertEqual(ghtext.mentions("mail a@b.com @@x @-y"), set())
+        self.assertEqual(ghtext.mentions("@IL-SW-AI/team に依頼"), set())
+        self.assertEqual(ghtext.mentions("担当は@alice"), {"alice"})
 
     def test_code_quotes_are_ignored_and_links_are_flattened(self):
         text = "```\n@fence\n```\n`@inline` と\n> @quoted\n@real"
-        self.assertEqual(flow.mentions(text), {"real"})
+        self.assertEqual(ghtext.mentions(text), {"real"})
         self.assertEqual(
-            flow.mentions("[清村 (@alice)](https://github.com/alice) 様"), {"alice"}
+            ghtext.mentions("[清村 (@alice)](https://github.com/alice) 様"), {"alice"}
         )
         self.assertEqual(
-            flow.excerpt(
+            whose_turn_posts.excerpt(
                 "[清村 (@alice)](https://github.com/alice) 様 確認ください", "alice"
             ),
             "@alice) 様 確認ください",
@@ -1802,37 +1810,37 @@ class Mentions(unittest.TestCase):
 
     def test_tilde_fences_are_ignored_too(self):
         """GFM のコードブロックは ~~~ でも囲める。中の @name と #12 は数えない。囲みは開いた文字と同じ文字で閉じる"""
-        self.assertEqual(flow.mentions("~~~\n@pytest.fixture\n~~~\n@real"), {"real"})
-        self.assertEqual(flow.mentions("```\n~~~\n@fence\n```\n@real"), {"real"})
-        self.assertEqual(flow.repo_refs("~~~\n#123\n~~~\n#7", "o/r"), {7})
+        self.assertEqual(ghtext.mentions("~~~\n@pytest.fixture\n~~~\n@real"), {"real"})
+        self.assertEqual(ghtext.mentions("```\n~~~\n@fence\n```\n@real"), {"real"})
+        self.assertEqual(ghtext.repo_refs("~~~\n#123\n~~~\n#7", "o/r"), {7})
 
     def test_fences_follow_gfm(self):
         # 行の頭の ```npm test``` は行内のコードで囲みではない。リストの中の字下げした囲みと、閉じの無い囲みは消す
-        self.assertEqual(flow.mentions("```npm test``` は失敗\n@bob 見て\n```\nlog\n```"), {"bob"})
-        self.assertEqual(flow.mentions("1. a\n   - b:\n     ```python\n     @pytest.fixture\n     ```\n@ann"), {"ann"})
-        self.assertEqual(flow.mentions("log:\n```\n@dave\n"), set())
-        self.assertEqual(flow.mentions("ありがとう~~~ @gina ~~~"), {"gina"})
+        self.assertEqual(ghtext.mentions("```npm test``` は失敗\n@bob 見て\n```\nlog\n```"), {"bob"})
+        self.assertEqual(ghtext.mentions("1. a\n   - b:\n     ```python\n     @pytest.fixture\n     ```\n@ann"), {"ann"})
+        self.assertEqual(ghtext.mentions("log:\n```\n@dave\n"), set())
+        self.assertEqual(ghtext.mentions("ありがとう~~~ @gina ~~~"), {"gina"})
         # GitHub の画面で書いた本文は改行が \r\n。閉じの行の \r で閉じを見失い、囲みの後ろを全部消した（3 巡目の直しの戻り）
-        self.assertEqual(flow.mentions("Repro:\r\n```\r\nnpm test\r\n```\r\n@bob can you check?"), {"bob"})
-        self.assertEqual(flow.repo_refs("```\r\n#3\r\n```\r\n#12", "o/r"), {12})
+        self.assertEqual(ghtext.mentions("Repro:\r\n```\r\nnpm test\r\n```\r\n@bob can you check?"), {"bob"})
+        self.assertEqual(ghtext.repo_refs("```\r\n#3\r\n```\r\n#12", "o/r"), {12})
         # 閉じは開きと同じ字で開き以上の長さ。別の字や後ろに字の付いた行は閉じでない
-        self.assertEqual(flow.mentions("````\ncode\n`````\n@hana"), {"hana"})
-        self.assertEqual(flow.mentions("~~~\nx\n~~~~\n@hana"), {"hana"})
-        self.assertEqual(flow.mentions("```\n@a\n```~\n@hana"), set())
+        self.assertEqual(ghtext.mentions("````\ncode\n`````\n@hana"), {"hana"})
+        self.assertEqual(ghtext.mentions("~~~\nx\n~~~~\n@hana"), {"hana"})
+        self.assertEqual(ghtext.mentions("```\n@a\n```~\n@hana"), set())
 
     def test_unanswered_until_mentioned_person_comments(self):
-        posts = flow.posts_of_issue(issue(comments=[(user("alice"), T1, "@bob 見て")]))
-        self.assertEqual(flow.unanswered(posts)["bob"]["since"], T1)
-        posts = flow.posts_of_issue(
+        posts = whose_turn_posts.posts_of_issue(issue(comments=[(user("alice"), T1, "@bob 見て")]))
+        self.assertEqual(whose_turn_posts.unanswered(posts)["bob"]["since"], T1)
+        posts = whose_turn_posts.posts_of_issue(
             issue(
                 comments=[(user("alice"), T1, "@bob 見て"), (user("bob"), T2, "見た")]
             )
         )
-        self.assertEqual(flow.unanswered(posts), {})
+        self.assertEqual(whose_turn_posts.unanswered(posts), {})
 
     def test_mention_matches_login_case_insensitively(self):
         """@Bob は bob を呼んでいる。返した判定も自己言及の判定も大文字小文字を区別しない"""
-        posts = flow.posts_of_issue(
+        posts = whose_turn_posts.posts_of_issue(
             issue(
                 comments=[
                     (user("bob"), T1, "質問です"),
@@ -1841,42 +1849,42 @@ class Mentions(unittest.TestCase):
                 ]
             )
         )
-        out = flow.unanswered(posts)
+        out = whose_turn_posts.unanswered(posts)
         # キーは発言者の綴り（bob）。打たれたまま（Bob）では出ない
         self.assertEqual(sorted(out), ["alice", "bob"])
         self.assertEqual(out["bob"]["since"], T2)
         self.assertTrue(out["bob"]["reply_to_own"])
         self.assertEqual(out["bob"]["excerpt"], "@Bob 見て")
         # 本人のコメントが後にあれば、打たれた綴りが違っても返したことになる
-        replied = flow.posts_of_issue(
+        replied = whose_turn_posts.posts_of_issue(
             issue(comments=[(user("alice"), T1, "@BOB 見て"), (user("bob"), T2, "見た")])
         )
-        self.assertEqual(flow.unanswered(replied), {})
+        self.assertEqual(whose_turn_posts.unanswered(replied), {})
         # 自己言及も同じ
-        own = flow.posts_of_issue(issue(body="@ALICE @bob", author=user("alice")))
-        self.assertEqual(list(flow.unanswered(own)), ["bob"])
+        own = whose_turn_posts.posts_of_issue(issue(body="@ALICE @bob", author=user("alice")))
+        self.assertEqual(list(whose_turn_posts.unanswered(own)), ["bob"])
         # 発言のない人は打たれた綴りのまま。呼ぶ側が知っている login（known）があればその綴り
-        quiet = flow.posts_of_issue(issue(comments=[(user("alice"), T1, "@Dave 見て")]))
-        self.assertEqual(list(flow.unanswered(quiet)), ["Dave"])
-        self.assertEqual(list(flow.unanswered(quiet, ["dave"])), ["dave"])
+        quiet = whose_turn_posts.posts_of_issue(issue(comments=[(user("alice"), T1, "@Dave 見て")]))
+        self.assertEqual(list(whose_turn_posts.unanswered(quiet)), ["Dave"])
+        self.assertEqual(list(whose_turn_posts.unanswered(quiet, ["dave"])), ["dave"])
 
     def test_unknown_logins_typed_in_two_cases_are_one_person(self):
         """発言の無い人を @Dave と @dave で呼んでも 1 人。綴りは最初に打たれた物"""
-        posts = flow.posts_of_issue(
+        posts = whose_turn_posts.posts_of_issue(
             issue(comments=[(user("alice"), T1, "@Dave 見て"), (user("carol"), T2, "@dave ping")])
         )
-        out = flow.unanswered(posts)
+        out = whose_turn_posts.unanswered(posts)
         self.assertEqual(list(out), ["Dave"])
         self.assertEqual(out["Dave"]["since"], T1)
 
     def test_fences_open_only_at_line_start(self):
         """文の中の ~~~（ありがとう~~~）はコードブロックの囲みではない。間の @name を消さない"""
-        self.assertEqual(flow.mentions("ありがとう~~~ @bob レビューお願いします~~~"), {"bob"})
-        self.assertEqual(flow.mentions("  ```\n@fixture\n  ```\n@real"), {"real"})
-        self.assertEqual(flow.mentions("````\n```\n@inner\n```\n````\n@real"), {"real"})
+        self.assertEqual(ghtext.mentions("ありがとう~~~ @bob レビューお願いします~~~"), {"bob"})
+        self.assertEqual(ghtext.mentions("  ```\n@fixture\n  ```\n@real"), {"real"})
+        self.assertEqual(ghtext.mentions("````\n```\n@inner\n```\n````\n@real"), {"real"})
 
     def test_mention_after_reply_reopens(self):
-        posts = flow.posts_of_issue(
+        posts = whose_turn_posts.posts_of_issue(
             issue(
                 comments=[
                     (user("alice"), T1, "@bob"),
@@ -1885,24 +1893,24 @@ class Mentions(unittest.TestCase):
                 ]
             )
         )
-        self.assertEqual(flow.unanswered(posts)["bob"]["since"], T3)
+        self.assertEqual(whose_turn_posts.unanswered(posts)["bob"]["since"], T3)
 
     def test_body_mention_counts_and_self_mention_does_not(self):
-        posts = flow.posts_of_issue(issue(body="@bob @alice", author=user("alice")))
-        self.assertEqual(list(flow.unanswered(posts)), ["bob"])
+        posts = whose_turn_posts.posts_of_issue(issue(body="@bob @alice", author=user("alice")))
+        self.assertEqual(list(whose_turn_posts.unanswered(posts)), ["bob"])
 
     def test_bot_mention_is_ignored(self):
-        posts = flow.posts_of_issue(
+        posts = whose_turn_posts.posts_of_issue(
             issue(comments=[(bot("github-actions"), T1, "@bob 期限です")])
         )
-        self.assertEqual(flow.unanswered(posts), {})
+        self.assertEqual(whose_turn_posts.unanswered(posts), {})
 
     def test_deleted_commenter_does_not_crash(self):
-        posts = flow.posts_of_issue(issue(comments=[(None, T1, "@bob")]))
-        self.assertEqual(flow.unanswered(posts)["bob"]["by"], None)
+        posts = whose_turn_posts.posts_of_issue(issue(comments=[(None, T1, "@bob")]))
+        self.assertEqual(whose_turn_posts.unanswered(posts)["bob"]["by"], None)
 
     def test_materials_excerpt_and_reply_to_own(self):
-        posts = flow.posts_of_issue(
+        posts = whose_turn_posts.posts_of_issue(
             issue(
                 comments=[
                     (user("bob"), T1, "質問です"),
@@ -1910,7 +1918,7 @@ class Mentions(unittest.TestCase):
                 ]
             )
         )
-        info = flow.unanswered(posts)["bob"]
+        info = whose_turn_posts.unanswered(posts)["bob"]
         self.assertEqual(info["excerpt"], "@bob 回答です。ありがとう")
         self.assertEqual(info["text"], "@bob 回答です。ありがとう")
         self.assertTrue(info["reply_to_own"])
@@ -1923,9 +1931,9 @@ class Mentions(unittest.TestCase):
             reviews=conn(review(user("carol"), "COMMENTED", T1, body="@alice r")),
             reviewThreads=conn(thread(comment(user("dave"), T2, "@alice t"))),
         )
-        posts = flow.posts_of_pr(p)
+        posts = whose_turn_posts.posts_of_pr(p)
         self.assertEqual([x["at"] for x in posts], [T1, T2, T3])
-        self.assertEqual(flow.unanswered(posts)["alice"]["since"], T1)
+        self.assertEqual(whose_turn_posts.unanswered(posts)["alice"]["since"], T1)
 
     def test_open_prs_referencing_dedups_and_skips_closed(self):
         tl = [
@@ -1946,7 +1954,7 @@ class Mentions(unittest.TestCase):
                 "source": {"__typename": "Issue", "number": 7},
             },
         ]
-        self.assertEqual(flow.open_prs_referencing(issue(timeline=tl)), [9])
+        self.assertEqual(whose_turn_posts.open_prs_referencing(issue(timeline=tl)), [9])
 
     def test_open_prs_by_branch_or_title_token(self):
         prs = [
@@ -1954,14 +1962,14 @@ class Mentions(unittest.TestCase):
             pr(number=21, headRefName="fix/11-other", title="Feature/1 design"),
             pr(number=22, headRefName="fix/11-other", title="no match 10"),
         ]
-        self.assertEqual(flow.open_prs_referencing(issue(), prs), [20, 21])
+        self.assertEqual(whose_turn_posts.open_prs_referencing(issue(), prs), [20, 21])
 
     def test_assigned_at_uses_latest_event_for_that_person(self):
         i = issue(
             timeline=[assigned("bob", T1), assigned("bob", T2), assigned("alice", T3)]
         )
-        self.assertEqual(flow.assigned_at(i, "bob"), T2)
-        self.assertIsNone(flow.assigned_at(i, "carol"))
+        self.assertEqual(whose_turn_posts.assigned_at(i, "bob"), T2)
+        self.assertIsNone(whose_turn_posts.assigned_at(i, "carol"))
 
     def test_fill_reactions_marks_reacted_and_limits(self):
         waits = [
@@ -2102,7 +2110,7 @@ class Truncation(unittest.TestCase):
     def test_pr_limits_cover_each_reviewers_latest_opinion(self):
         """切れていると指摘対応を集約値どおり残す（turn.owes_change_requests）ので、そのことを見ていないものに出す"""
         p = pr(latestOpinionatedReviews=conn({"state": "CHANGES_REQUESTED", "author": user("bob")}, total=31))
-        self.assertIn("#1: 人ごとの意見 31 件のうち 1 件しか見ていない", flow.limits_of_pr(p))
+        self.assertIn("#1: 人ごとの意見 31 件のうち 1 件しか見ていない", whose_turn_posts.limits_of_pr(p))
 
     def test_reports_when_total_exceeds_fetched(self):
         c = conn(*([None] * 100), total=130)
@@ -2126,7 +2134,7 @@ class Truncation(unittest.TestCase):
             ),
         )
         self.assertEqual(
-            [w for w in flow.limits_of_pr(p) if w],
+            [w for w in whose_turn_posts.limits_of_pr(p) if w],
             [
                 "#1: レビュー 70 件のうち 0 件しか見ていない",
                 "#1: スレッド内コメント 40 件のうち 1 件しか見ていない",
@@ -2139,22 +2147,22 @@ class LocalTime(unittest.TestCase):
 
     def test_rows_follow_local_tz(self):
         jst = dt.timezone(dt.timedelta(hours=9))
-        with mock.patch.object(flow, "LOCAL_TZ", jst):
-            self.assertEqual(flow.local_time("2026-08-01T23:30:00Z"), "08-02 08:30")
+        with mock.patch.object(whose_turn_posts, "LOCAL_TZ", jst):
+            self.assertEqual(whose_turn_posts.local_time("2026-08-01T23:30:00Z"), "08-02 08:30")
             self.assertEqual(
-                flow.local_time("2026-08-01T23:30:00Z", "%Y-%m-%d"), "2026-08-02"
+                whose_turn_posts.local_time("2026-08-01T23:30:00Z", "%Y-%m-%d"), "2026-08-02"
             )
             p = pr(reviews=conn(review(user("bob"), "APPROVED", "2026-08-01T23:30:00Z")))
             self.assertEqual(
-                flow.review_state_fact(p, "bob"),
+                whose_turn_facts.review_state_fact(p, "bob"),
                 ["bob のレビュー: APPROVED（08-02 08:30）"],
             )
 
 
 class Display(unittest.TestCase):
     def test_cut_by_display_width(self):
-        self.assertEqual(flow.cut("日本語abc", 7), "日本語a…")
-        self.assertEqual(flow.cut("short", 10), "short")
+        self.assertEqual(whose_turn_posts.cut("日本語abc", 7), "日本語a…")
+        self.assertEqual(whose_turn_posts.cut("short", 10), "short")
 
 
 def report(*prs, issues=(), who="bob", args=(), legacy=False):
@@ -2253,9 +2261,9 @@ class Buckets(unittest.TestCase):
                 self.assertNotIn("担当に渡した PR", out)
                 p = legacy(*assignees)
                 p["assigneeKindsUnknown"] = True
-                self.assertEqual(flow.owners(p), ["alice"])
-                self.assertEqual(flow.merge_rows(flow.pr_balls(p)), {"alice": (["ci_red"], T2), other: (["assigned"], T0)})
-                self.assertIn("作者: alice", flow.pr_facts(p, other))
+                self.assertEqual(flow.turn.owners(p), ["alice"])
+                self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p)), {"alice": (["ci_red"], T2), other: (["assigned"], T0)})
+                self.assertIn("作者: alice", whose_turn_facts.pr_facts(p, other))
                 # 渡した未依頼は、誰も発言していなくても作者の相手の番（/catchup の「担当 X 待ち」と同じ読み）
                 unasked = pr(number=1, assignees=conn(*assignees), assigneeKindsUnknown=True)
                 self.assertEqual(tiers(unasked), {"alice": 3, other: 0})
@@ -2266,7 +2274,7 @@ class Buckets(unittest.TestCase):
             assigneeKindsUnknown=True,
             reviewThreads=conn(thread(comment(user("carol"), T1, "これは？"))),
         )
-        self.assertEqual(flow.merge_rows(flow.pr_balls(p))["alice"][0], ["unrequested", "thread_reply"])
+        self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["alice"][0], ["unrequested", "thread_reply"])
         self.assertEqual(tiers(p)["alice"], 0)
 
     def test_received_draft_and_never_asked_stay_mine_whoever_spoke_last(self):
@@ -2285,7 +2293,7 @@ class Buckets(unittest.TestCase):
                 )
                 self.assertEqual(self.bucket(self.render(p, who="alice")), "無し")
                 self.assertEqual(self.bucket(self.render(p, who="bob")), "自分の番")
-                self.assertEqual(flow.pr_tiers(p)["bob"][0], 2)
+                self.assertEqual(whose_turn_tiers.pr_tiers(p)["bob"][0], 2)
 
     def test_received_draft_and_never_asked_stay_mine_while_asking_the_author(self):
         for draft in (True, False):
@@ -2300,7 +2308,7 @@ class Buckets(unittest.TestCase):
                     )
                     self.assertEqual(self.bucket(self.render(p, who="bob")), "自分の番")
                     self.assertEqual(self.bucket(self.render(p, who="alice")), "自分の番")
-                    self.assertEqual(flow.pr_tiers(p)["bob"][0], 2)
+                    self.assertEqual(whose_turn_tiers.pr_tiers(p)["bob"][0], 2)
 
     def test_the_holders_own_question_does_not_sink_the_merge(self):
         p = pr(
@@ -2311,8 +2319,8 @@ class Buckets(unittest.TestCase):
             reviewThreads=conn(thread(comment(user("bob"), T2, "マージ前に、この仕様で合っていますか"))),
         )
         self.assertEqual(self.bucket(self.render(p, who="bob")), "自分の番")
-        self.assertEqual(flow.merge_rows(flow.pr_balls(p))["bob"][0], ["merge"])
-        self.assertEqual(flow.pr_tiers(p)["bob"][0], 0)
+        self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["bob"][0], ["merge"])
+        self.assertEqual(whose_turn_tiers.pr_tiers(p)["bob"][0], 0)
         # 問いの後に本人が最後に発言したなら、作者が持つ PR と同じく相手の番
         p["comments"] = conn(comment(user("bob"), T3, "返事を待ってからマージします"))
         self.assertEqual(self.bucket(self.render(p, who="bob")), "相手の番")
@@ -2324,12 +2332,12 @@ class Buckets(unittest.TestCase):
             reviews=conn(review(user("carol"), "APPROVED", T3)),
             reviewThreads=conn(thread(comment(user("bob"), T0, "この仕様で合っていますか"))),
         )
-        self.assertEqual(flow.merge_rows(flow.pr_balls(p))["bob"], (["merge"], T3))
-        self.assertEqual(flow.pr_tiers(p)["bob"], (0, T3))
+        self.assertEqual(whose_turn_signals.merge_rows(whose_turn_tiers.pr_balls(p))["bob"], (["merge"], T3))
+        self.assertEqual(whose_turn_tiers.pr_tiers(p)["bob"], (0, T3))
         # 持ち主でない人には返答待ちが立ち、段と日数を決める
         asked = pr(reviewThreads=conn(thread(comment(user("carol"), T0, "これは？"))))
         asked["pendingReview"] = {"by": "carol", "comments": 1, "since": T2}
-        self.assertEqual(flow.pr_tiers(asked)["carol"], (3, T0))
+        self.assertEqual(whose_turn_tiers.pr_tiers(asked)["carol"], (3, T0))
 
     def test_a_reply_in_the_holders_question_thread_counts_like_one_in_the_body(self):
         """持ち主の問いのスレッドで外すのは持ち主本人の発言だけ。相手がそこに書いた答えは本文の答えと同じく数える。
@@ -2401,7 +2409,7 @@ class Buckets(unittest.TestCase):
                     )
                     if legacy:
                         p["assigneeKindsUnknown"] = True
-                    self.assertEqual(flow.pr_tiers(p)["alice"][0], 2)
+                    self.assertEqual(whose_turn_tiers.pr_tiers(p)["alice"][0], 2)
                     self.assertEqual(self.bucket(report(p, who="alice", legacy=legacy)), "自分の番")
 
     def test_received_pr_reads_as_the_implementers_own(self):
@@ -2469,7 +2477,7 @@ class Buckets(unittest.TestCase):
             )
         )
         out = self.render(p, who="bob", args=("--materials",))
-        head, materials = out.split(flow.MATERIALS_MARK)
+        head, materials = out.split(whose_turn_report.MATERIALS_MARK)
         self.assertIn(
             "### PR #1 スレッド → bob  a.py:7  alice 2026-08-03・差分が動いた",
             materials,
@@ -2513,21 +2521,21 @@ class Buckets(unittest.TestCase):
 
     def test_intro_line_skips_headings_and_html(self):
         self.assertEqual(
-            flow.intro_line("<!-- template -->\n# 題\n\n**太字**の説明です。続き。"),
+            whose_turn_facts.intro_line("<!-- template -->\n# 題\n\n**太字**の説明です。続き。"),
             "太字の説明です。",
         )
-        self.assertEqual(flow.intro_line(""), "")
-        self.assertEqual(flow.intro_line("- 箇条書きだけ"), "- 箇条書きだけ")
+        self.assertEqual(whose_turn_facts.intro_line(""), "")
+        self.assertEqual(whose_turn_facts.intro_line("- 箇条書きだけ"), "- 箇条書きだけ")
         # コードブロックの中身は説明ではない。閉じていないコメントの残骸も拾わない
-        self.assertEqual(flow.intro_line("# 概要\n```\nrm -rf /\n```\nこれは説明。続き。"), "これは説明。")
-        self.assertEqual(flow.intro_line("```python\nfoo = 1\n```"), "")
+        self.assertEqual(whose_turn_facts.intro_line("# 概要\n```\nrm -rf /\n```\nこれは説明。続き。"), "これは説明。")
+        self.assertEqual(whose_turn_facts.intro_line("```python\nfoo = 1\n```"), "")
         # 行の頭の ```npm test``` は行内のコードで、囲みの始まりではない（後ろを全部飛ばして空になった）
-        self.assertEqual(flow.intro_line("```npm test``` が落ちるのを直す。ほか"), "npm test が落ちるのを直す。")
-        self.assertEqual(flow.intro_line("<!-- template\nsecret line\nreal body"), "")
+        self.assertEqual(whose_turn_facts.intro_line("```npm test``` が落ちるのを直す。ほか"), "npm test が落ちるのを直す。")
+        self.assertEqual(whose_turn_facts.intro_line("<!-- template\nsecret line\nreal body"), "")
         # 略語のピリオドで切らない。v1.2 も切らない
-        self.assertEqual(flow.intro_line("Fixes the bug, e.g. when foo is empty. Also refactors."),
+        self.assertEqual(whose_turn_facts.intro_line("Fixes the bug, e.g. when foo is empty. Also refactors."),
                          "Fixes the bug, e.g. when foo is empty.")
-        self.assertEqual(flow.intro_line("v1.2 を直す。ほか"), "v1.2 を直す。")
+        self.assertEqual(whose_turn_facts.intro_line("v1.2 を直す。ほか"), "v1.2 を直す。")
 
 
 
@@ -2686,9 +2694,9 @@ class Json(unittest.TestCase):
     def test_json_limited_counts_a_full_timeline_as_cut(self):
         # 履歴は last: 100 で取る。100 件ちょうどなら古い方（レビュー依頼など）が切れている恐れがある
         full = pr(number=13, author=user("alice"),
-                  timelineItems=conn(*([event("ConvertToDraftEvent", T0)] * flow.TIMELINE_LAST)))
+                  timelineItems=conn(*([event("ConvertToDraftEvent", T0)] * whose_turn_posts.TIMELINE_LAST)))
         short = pr(number=14, author=user("alice"),
-                   timelineItems=conn(*([event("ConvertToDraftEvent", T0)] * (flow.TIMELINE_LAST - 1))))
+                   timelineItems=conn(*([event("ConvertToDraftEvent", T0)] * (whose_turn_posts.TIMELINE_LAST - 1))))
         out = json.loads(report(full, short, who="bob", args=("--json",)))
         self.assertEqual(out["limited"], [13])
 
@@ -2793,7 +2801,7 @@ class Json(unittest.TestCase):
         p = pr(number=5, isDraft=True, timelineItems=conn(back),
                comments=conn(comment(user("bob"), T0, "ここを直して"),
                              comment(user("alice"), T2, "@bob 直しました。もう一度見て")))
-        self.assertTrue(flow.pr_unanswered(p)["bob"]["reply_to_own"])
+        self.assertTrue(whose_turn_posts.pr_unanswered(p)["bob"]["reply_to_own"])
 
     def test_json_a_mention_of_the_silent_author_uses_the_authors_spelling(self):
         # 作者 carol は発言していない。@Carol は作者への呼びかけで、別の人（レビュアー）にしない
@@ -2832,7 +2840,7 @@ class Json(unittest.TestCase):
         self.assertEqual(out["prs"], [])
         self.assertEqual(out["sections"][0]["theirs"], [])
         self.assertEqual(out["blind_spots"]["team_review_requests"], 0)
-        facts = flow.pr_facts(p)
+        facts = whose_turn_facts.pr_facts(p)
         self.assertIn("draft へ戻す前のレビュー依頼（作者が ready にするまで数えない）: bob, o/t", facts)
         self.assertEqual(sum("bob" in f for f in facts), 1)  # 数える依頼の行には出ない
 
@@ -2854,7 +2862,7 @@ class Json(unittest.TestCase):
         (t,) = out["threads"]
         self.assertEqual((t["who"], t["number"], t["path"], t["line"], t["author"]), ("bob", 1, "a.py", 7, "alice"))
         self.assertIn("直しました", t["text"])
-        self.assertNotIn(flow.MATERIALS_MARK, json.dumps(out, ensure_ascii=False))
+        self.assertNotIn(whose_turn_report.MATERIALS_MARK, json.dumps(out, ensure_ascii=False))
 
     def test_json_all_lists_everyone(self):
         p = pr(number=1, author=user("alice"), reviewRequests=requests(user("bob")))
@@ -2892,7 +2900,7 @@ class AgreesWithCatchup(unittest.TestCase):
                     latestReviews=conn(*latest.values()), requestEvents=conn(*events))
 
     def both(self, p):
-        whose = {who: kind for who, kind, _ in flow.pr_balls(p) if kind in self.KINDS}
+        whose = {who: kind for who, kind, _ in whose_turn_tiers.pr_balls(p) if kind in self.KINDS}
         node = self.as_catchup(p)
         kinds, _ = self.catchup.catchup_judge.formal_state(node)
         held = {who: kind for who, kind in kinds.items() if kind in self.KINDS}

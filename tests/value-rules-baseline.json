@@ -14,11 +14,11 @@
  "attention/scripts/lib/reflect_sessions.py": {
   "rule4": 2
  },
+ "attention/scripts/lib/whose_turn_facts.py": {
+  "rule3": 1
+ },
  "attention/scripts/what-am-i-doing.py": {
   "rule4": 1
- },
- "attention/scripts/whose-turn.py": {
-  "rule3": 1
  },
  "attention/steps/world/copied/webget.py": {
   "rule4": 1
@@ -177,7 +177,7 @@
  "works-dispatch/dispatch/tests/test_wake.py": {
   "rule3": 2
  },
- "works-dispatch/dispatch/vendor/whose-turn.py": {
+ "works-dispatch/dispatch/vendor/lib/whose_turn_facts.py": {
   "rule3": 1
  },
  "works-dispatch/dispatch/wake_hook.py": {
