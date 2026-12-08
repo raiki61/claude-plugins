@@ -76,7 +76,7 @@ def build(raw, stray=None, dates=None):
 
 
 def page_of(data):
-    return mm.build_html(mm.TEMPLATE.read_text(encoding="utf-8"), data)
+    return mm.milestone_page.build_html(mm.TEMPLATE.read_text(encoding="utf-8"), data)
 
 
 class Balance(html.parser.HTMLParser):
@@ -106,7 +106,7 @@ class Balance(html.parser.HTMLParser):
 def assert_page(test, page):
     """1 枚で完結する（外のファイルを読み込まない）・差し込み口が残らない・タグの対応が合う。"""
     test.assertNotRegex(page, r"<script[^>]+src=|<link[^>]+href=")
-    for slot in (mm.BODY_SLOT, mm.DATA_SLOT):
+    for slot in (mm.milestone_page.BODY_SLOT, mm.milestone_page.DATA_SLOT):
         test.assertNotIn(slot, page)
     p = Balance()
     p.feed(page)
@@ -142,7 +142,7 @@ class Cards(unittest.TestCase):
         ])])
         self.assertEqual(data["edges"], [])
         self.assertEqual(data["scope"]["blocked"], 3)
-        title = mm.card_title(next(i for i in data["milestones"][0]["issues"] if i["number"] == 11))
+        title = mm.milestone_page.card_title(next(i for i in data["milestones"][0]["issues"] if i["number"] == 11))
         self.assertIn("x/y#6", title)
 
     def test_own_repo_in_other_case_is_not_other_repo(self):
@@ -167,29 +167,29 @@ class Edges(unittest.TestCase):
         self.assertEqual([m["number"] for m in build(self.raw())["milestones"]], [2, 1, 3])
 
     def test_no_edges_no_path(self):
-        self.assertEqual(mm.critical_path([]), {"path": [], "cycles": []})
+        self.assertEqual(mm.milestone_graph.critical_path([]), {"path": [], "cycles": []})
 
     def test_tie_is_stable(self):
-        self.assertEqual(mm.critical_path([[5, 6], [1, 2]])["path"], [1, 2])
+        self.assertEqual(mm.milestone_graph.critical_path([[5, 6], [1, 2]])["path"], [1, 2])
 
     def test_branching_takes_longest(self):
-        self.assertEqual(mm.critical_path([[1, 2], [1, 3], [3, 4], [4, 5], [2, 9]])["path"], [1, 3, 4, 5])
+        self.assertEqual(mm.milestone_graph.critical_path([[1, 2], [1, 3], [3, 4], [4, 5], [2, 9]])["path"], [1, 3, 4, 5])
 
     def test_cycle_is_dropped_and_reported(self):
-        crit = mm.critical_path([[1, 2], [2, 1], [7, 8]])
+        crit = mm.milestone_graph.critical_path([[1, 2], [2, 1], [7, 8]])
         self.assertEqual(crit["path"], [7, 8])
         self.assertTrue(crit["cycles"])
 
     def test_only_cycle(self):
-        self.assertEqual(mm.critical_path([[1, 2], [2, 1]])["path"], [])
+        self.assertEqual(mm.milestone_graph.critical_path([[1, 2], [2, 1]])["path"], [])
 
     def test_cycle_downstream_keeps_the_chain_before_it(self):
         # #1 → #2 ⇄ #3 と #1 → #4。輪の中の線だけを外すので、#1 → #2 と #1 → #4 の鎖は残る
-        crit = mm.critical_path([[1, 2], [2, 3], [3, 2], [1, 4]])
+        crit = mm.milestone_graph.critical_path([[1, 2], [2, 3], [3, 2], [1, 4]])
         self.assertEqual(crit, {"path": [1, 2], "cycles": [[2, 3, 2]]})
 
     def test_self_block_is_a_cycle(self):
-        self.assertEqual(mm.critical_path([[5, 5], [5, 6]]), {"path": [5, 6], "cycles": [[5, 5]]})
+        self.assertEqual(mm.milestone_graph.critical_path([[5, 5], [5, 6]]), {"path": [5, 6], "cycles": [[5, 5]]})
 
 
 class Columns(unittest.TestCase):
@@ -197,7 +197,7 @@ class Columns(unittest.TestCase):
 
     def test_blockers_go_left_of_what_they_block(self):
         data = build(Edges().raw())
-        col, rank, heads, width = mm.columns(data)
+        col, rank, heads, width = mm.milestone_graph.columns(data)
         # 期日の列は 11-10・11-20・期日なし。#2 と #5（11-20）は 11-10 の #3・#6 を止めるので 11-10 の列へ寄り、
         # 同じ列の中で #3・#6 より左の段に並ぶ
         self.assertEqual(col, {2: 0, 5: 0, 3: 0, 6: 0, 4: 2})
@@ -211,22 +211,22 @@ class Columns(unittest.TestCase):
         # 同じマイルストーンの中の鎖は期日の列を動かず、列の中で段が進む
         data = build([milestone(1, "2026-12-01", [issue(1), issue(2, blocked=[(1, 1, "OPEN", REPO)]),
                                                   issue(3, blocked=[(2, 1, "OPEN", REPO)]), issue(4)])])
-        col, rank, _, _ = mm.columns(data)
+        col, rank, _, _ = mm.milestone_graph.columns(data)
         self.assertEqual((col, rank), ({1: 0, 2: 0, 3: 0, 4: 0}, {1: 0, 2: 1, 3: 2, 4: 0}))
 
     def test_without_lines_each_issue_sits_at_its_due(self):
         data = build([milestone(1, "2026-12-01", [issue(1)]), milestone(2, "2026-11-01", [issue(2)]), milestone(3, None, [issue(3)])])
-        self.assertEqual(mm.columns(data), ({2: 0, 1: 1, 3: 2}, {2: 0, 1: 0, 3: 0}, {0: "2026-11-01", 1: "2026-12-01", 2: None}, 3))
+        self.assertEqual(mm.milestone_graph.columns(data), ({2: 0, 1: 1, 3: 2}, {2: 0, 1: 0, 3: 0}, {0: "2026-11-01", 1: "2026-12-01", 2: None}, 3))
 
     def test_cycle_does_not_hang(self):
         data = build([milestone(1, "2026-12-01", [issue(1, blocked=[(2, 1, "OPEN", REPO)]),
                                                   issue(2, blocked=[(1, 1, "OPEN", REPO)])])])
-        col, rank, _, _ = mm.columns(data)
+        col, rank, _, _ = mm.milestone_graph.columns(data)
         self.assertEqual((set(col), set(rank.values())), ({1, 2}, {0}))
 
     def test_late_edges(self):
         # 止めている側のマイルストーンの期日が後ろ（#2 は 11-20 で #3 は 11-10）。期日なしの側へ向かう線は逆転でない
-        self.assertEqual(mm.late_edges(build(Edges().raw())), [[2, 3], [5, 6]])
+        self.assertEqual(mm.milestone_page.late_edges(build(Edges().raw())), [[2, 3], [5, 6]])
 
 
 class Page(unittest.TestCase):
@@ -241,7 +241,7 @@ class Page(unittest.TestCase):
         self.assertEqual(v["columns"], [{"label": "Due 10-01", "late": True}, {"label": "No due date", "late": False}])
         self.assertEqual(v["today"], {"at": 1, "label": "今日 11-04", "day": "2026-11-04"})
         # ページで選べる期間の上限は、スクリプトがマイルストーンなしの閉じた issue を取った日数と同じ値を渡す
-        self.assertEqual(v["since_days"], mm.SINCE_DAYS)
+        self.assertEqual(v["since_days"], mm.milestone_page.SINCE_DAYS)
         self.assertEqual([(m["n"], m["col"], m["open"], m["overdue"]) for m in v["milestones"]], [(1, 0, 2, 34), (2, 1, 0, 0), (3, 1, 0, 0)])
         self.assertEqual([(i["n"], i["state"], i["col"]) for i in v["milestones"][0]["issues"]], [(2, "pr", 0), (1, "idle", 0)])
 
@@ -274,7 +274,7 @@ class Page(unittest.TestCase):
 
     def test_missing_slot(self):
         with self.assertRaises(ValueError):
-            mm.build_html("<html></html>", build([]))
+            mm.milestone_page.build_html("<html></html>", build([]))
 
 
 def random_dag(seed, n=14, k=22):
@@ -288,18 +288,18 @@ class Reduce(unittest.TestCase):
     """描く線は推移的な削減（Graphviz の tred と同じ）。ほかの線で辿れる線だけを外し、輪の中の線は残す。"""
 
     def test_shortcut_is_dropped(self):
-        self.assertEqual(mm.reduce_edges([[1, 2], [2, 3], [1, 3]]), [[1, 2], [2, 3]])
+        self.assertEqual(mm.milestone_graph.reduce_edges([[1, 2], [2, 3], [1, 3]]), [[1, 2], [2, 3]])
 
     def test_diamond_keeps_both_sides(self):
-        self.assertEqual(mm.reduce_edges([[1, 2], [1, 3], [2, 4], [3, 4], [1, 4]]), [[1, 2], [1, 3], [2, 4], [3, 4]])
+        self.assertEqual(mm.milestone_graph.reduce_edges([[1, 2], [1, 3], [2, 4], [3, 4], [1, 4]]), [[1, 2], [1, 3], [2, 4], [3, 4]])
 
     def test_cycles_are_kept(self):
         edges = [[1, 2], [2, 1], [1, 3], [2, 3]]
-        self.assertEqual(mm.reduce_edges(edges), sorted(edges))
-        self.assertEqual(mm.reduce_edges([[5, 5], [5, 6]]), [[5, 5], [5, 6]])
+        self.assertEqual(mm.milestone_graph.reduce_edges(edges), sorted(edges))
+        self.assertEqual(mm.milestone_graph.reduce_edges([[5, 5], [5, 6]]), [[5, 5], [5, 6]])
 
     def test_no_edges(self):
-        self.assertEqual(mm.reduce_edges([]), [])
+        self.assertEqual(mm.milestone_graph.reduce_edges([]), [])
 
     def test_reachability_and_critical_path_survive(self):
         def reach(edges):
@@ -319,14 +319,14 @@ class Reduce(unittest.TestCase):
 
         for seed in range(30):
             edges = [list(e) for e in random_dag(seed)]
-            drawn = mm.reduce_edges(edges)
+            drawn = mm.milestone_graph.reduce_edges(edges)
             self.assertEqual(reach(drawn), reach(edges), seed)
             # 1 本でも外すと辿れなくなる（足りない線も、余る線も無い）
             for e in drawn:
                 self.assertNotEqual(reach([d for d in drawn if d != e]), reach(edges), (seed, e))
-            path = mm.critical_path(edges)["path"]
+            path = mm.milestone_graph.critical_path(edges)["path"]
             self.assertTrue(all([a, b] in drawn for a, b in zip(path, path[1:])), seed)
-            self.assertEqual(len(mm.critical_path(drawn)["path"]), len(path), seed)
+            self.assertEqual(len(mm.milestone_graph.critical_path(drawn)["path"]), len(path), seed)
 
     def test_build_keeps_all_edges_and_draws_fewer(self):
         raw = [milestone(1, "2026-11-10", [issue(1), issue(2, blocked=[(1, 1, "OPEN", REPO)])]),
@@ -357,13 +357,13 @@ class Order(unittest.TestCase):
 
     def counted(self, raw):
         got = []
-        real = mm.card_order
+        real = mm.milestone_graph.card_order
 
         def spy(*a):
             out = real(*a)
             got.append(out[2])
             return out
-        with mock.patch.object(mm, "card_order", spy):
+        with mock.patch.object(mm.milestone_graph, "card_order", spy):
             page = page_of(build(raw))
         return view_of(page), got[0]
 
@@ -398,7 +398,7 @@ class MilestoneLevel(unittest.TestCase):
 
     def test_bundles_and_path(self):
         data = build(Edges().raw())
-        self.assertEqual(mm.milestone_level(data), {
+        self.assertEqual(mm.milestone_graph.milestone_level(data), {
             "edges": [{"from": 1, "to": 2, "n": 2, "late": True}, {"from": 2, "to": 3, "n": 1, "late": False}],
             "path": [{"m": 1, "issues": [2]}, {"m": 2, "issues": [3]}, {"m": 3, "issues": [4]}]})
 
@@ -406,7 +406,7 @@ class MilestoneLevel(unittest.TestCase):
         # 1 → 2 は同じマイルストーンの中。鎖 1 → 2 → 3 → 4 は A → B → A と戻る
         raw = [milestone(1, "2026-11-30", [issue(1), issue(2, blocked=[(1, 1, "OPEN", REPO)]), issue(4, blocked=[(3, 2, "OPEN", REPO)])]),
                milestone(2, "2026-11-10", [issue(3, blocked=[(2, 1, "OPEN", REPO)])])]
-        ml = mm.milestone_level(build(raw))
+        ml = mm.milestone_graph.milestone_level(build(raw))
         self.assertEqual(ml["edges"], [{"from": 1, "to": 2, "n": 1, "late": True}, {"from": 2, "to": 1, "n": 1, "late": False}])
         self.assertEqual(ml["path"], [{"m": 1, "issues": [1, 2]}, {"m": 2, "issues": [3]}, {"m": 1, "issues": [4]}])
 
@@ -414,10 +414,10 @@ class MilestoneLevel(unittest.TestCase):
         # 削った 1 → 3 も、マイルストーンの組の本数には数える
         raw = [milestone(1, "2026-11-10", [issue(1), issue(2, blocked=[(1, 1, "OPEN", REPO)])]),
                milestone(2, "2026-11-20", [issue(3, blocked=[(2, 1, "OPEN", REPO), (1, 1, "OPEN", REPO)])])]
-        self.assertEqual(mm.milestone_level(build(raw))["edges"], [{"from": 1, "to": 2, "n": 2, "late": False}])
+        self.assertEqual(mm.milestone_graph.milestone_level(build(raw))["edges"], [{"from": 1, "to": 2, "n": 2, "late": False}])
 
     def test_no_lines(self):
-        self.assertEqual(mm.milestone_level(build([milestone(1, "2026-11-10", [issue(1)])])), {"edges": [], "path": []})
+        self.assertEqual(mm.milestone_graph.milestone_level(build([milestone(1, "2026-11-10", [issue(1)])])), {"edges": [], "path": []})
 
     def test_page(self):
         page = page_of(build(Edges().raw()))
@@ -450,7 +450,7 @@ class MilestoneLevel(unittest.TestCase):
         self.assertTrue(cls("{}", '{bare: true, head: {w: 300}, panes: [{w: 300}, {w: 300}]}')["bare"])
 
     def test_late_rule(self):
-        self.assertEqual([mm.is_late(a, b) for a, b in [("2026-11-20", "2026-11-10"), ("2026-11-10", "2026-11-20"), (None, "2026-11-10"),
+        self.assertEqual([mm.milestone_graph.is_late(a, b) for a, b in [("2026-11-20", "2026-11-10"), ("2026-11-10", "2026-11-20"), (None, "2026-11-10"),
                                                         ("2026-11-10", None), (None, None)]], [True, False, True, False, False])
 
 
@@ -577,7 +577,7 @@ class Fetch(unittest.TestCase):
         self.assertEqual([x for x in got["limits"] if x], [])
         asked = {v["q"] for q, v, _ in calls if q in (mm.LOOSE_OPEN_QUERY, mm.LOOSE_CLOSED_QUERY)}
         base = "repo:o/r is:issue no:milestone sort:created-asc"
-        self.assertEqual(asked, {base + " is:open", f"{base} is:closed closed:>={TODAY - dt.timedelta(days=mm.SINCE_DAYS)}"})
+        self.assertEqual(asked, {base + " is:open", f"{base} is:closed closed:>={TODAY - dt.timedelta(days=mm.milestone_page.SINCE_DAYS)}"})
 
     def test_search_drops_repeats(self):
         # 検索の途中で issue が直されると、同じ issue が 2 ページに出る。1 件にする
@@ -637,12 +637,12 @@ class Stray(unittest.TestCase):
         self.assertEqual(data["milestones"][2]["closed"], 4)
         v = view_of(page_of(data))
         self.assertEqual([(m["n"], m["none"], m["due"]) for m in v["milestones"]][2], (0, True, "No due date"))
-        self.assertIn("「No milestone」の枠に置いた", mm.body_html(data))
+        self.assertIn("「No milestone」の枠に置いた", mm.milestone_page.body_html(data))
 
     def test_no_stray_issues_no_frame(self):
         data = build([milestone(1, None, [issue(10)])], loose())
         self.assertEqual([m["number"] for m in data["milestones"]], [1])
-        self.assertNotIn("No milestone", mm.body_html(data))
+        self.assertNotIn("No milestone", mm.milestone_page.body_html(data))
 
     def test_dates_place_stray_issues_in_their_column(self):
         d = mm.read_dates('{"50": "2026-11-20", "52": "2026-11-20", "60": "2026-01-01", "10": "2026-12-31", "53": null}')
@@ -655,7 +655,7 @@ class Stray(unittest.TestCase):
         # 無ければ期日なしの枠へ（閉じた issue だけの枠は作らない）。マイルストーンの在る issue の日付は使わない
         self.assertEqual(got, [(-1, "2026-11-20", [50], [52], 1), (1, "2026-11-30", [10], [], 3), (0, None, [51], [60], 8)])
         v = view_of(page_of(data))
-        self.assertEqual(v["milestones"][0]["due"], "渡した日付 " + mm.md("2026-11-20", 2026))
+        self.assertEqual(v["milestones"][0]["due"], "渡した日付 " + mm.milestone_page.md("2026-11-20", 2026))
 
     def test_two_dated_frames_are_ordered_by_date(self):
         d = {50: dt.date(2026, 11, 20), 51: dt.date(2026, 11, 10)}

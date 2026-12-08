@@ -14,7 +14,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
 入口（scripts/*.py。引数を読み、処理の部品を順に呼び、出す。誰からも import されない）
   catchup.py → catchup_ を略した fetch・judge・since・body・map・threads・switch・local・text・page・html と、changeframe・filelang・localgit・outfile・ghcli
   whose-turn.py → turn・people・ghpage・ghcli・ghtext・outfile
-  milestone-map.py → pagefile・vscode_view・ghpage・ghcli・people・atomic
+  milestone-map.py → milestone_ を略した graph・page と、pagefile・vscode_view・ghpage・ghcli・people・atomic
   what-am-i-doing.py → changemap・changeframe・filelang・localgit・stance・ghtext・transcript・claude_auth・outfile・extcmd
   reflect.py → reflect_ を略した sessions・github・assets・privacy・ledger・fields と、pagefile・vscode_view・atomic
   my-turn-prep.py → localgit・my_turn_record・fnv・extcmd     my-turn-headless.py → my_turn_record・claude_auth
@@ -40,6 +40,9 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   reflect_github（commit と GitHub の動き）→ reflect_sessions・extcmd・gitremote・transcript
   reflect_sessions（期間・読む設定のフォルダ・会話の記録）→ claude_auth・transcript
   reflect_ledger（提案の台帳と並べ方）→ atomic     reflect_fields（AI が書くフィールドの検査）はほかを読まない
+処理の部品（scripts/lib/。/milestone-map の役目ごと）
+  milestone_page（1 枚の HTML のページ）→ milestone_graph・pagefile
+  milestone_graph（線・輪・クリティカルパス・列と段・線の交差を減らす並び）はほかを読まない
   ▼
 共用の部品（scripts/lib/。2 つ以上のコマンドが使う）
   turn（PR の今の番。次に誰が動くかの判定）→ people（関わる人）→ ghtext     ghpage（一覧を全ページ）→ ghcli・turn
@@ -142,7 +145,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 ### 部品の長い関数（3 本。ファイルの中で段ごとに分けた）
 
 - `catchup_judge.collect_events`（91 行。今は `catchup_events.collect_events`）: 出来事を積む入れ物 `_Timeline` と、出どころごとの段（発言の `_spoken_events`・push の `_push_events` と誰の push に数えるかの `_pusher`・レビュー依頼の `_request_events`・受け渡しと参照の `_timeline_events`）。
-- `milestone-map.py` の `card_order`（83 行）: 材料（線の向き・区画・枠の帯の幅・線のないカードの高さ）と置き方を持つ `_CardLayout`（座標と交差を出す `place`・前の版の枠の順 `first_key`・重心で並べ替える `barycenter`・枠を置く順 `frame_order`）。`card_order` には、並べ替えを繰り返して交差のいちばん少ない並びを採る所だけを残した。
+- `milestone-map.py` の `card_order`（83 行。今は `milestone_graph.card_order`）: 材料（線の向き・区画・枠の帯の幅・線のないカードの高さ）と置き方を持つ `_CardLayout`（座標と交差を出す `place`・前の版の枠の順 `first_key`・重心で並べ替える `barycenter`・枠を置く順 `frame_order`）。`card_order` には、並べ替えを繰り返して交差のいちばん少ない並びを採る所だけを残した。
 - `whose-turn.py` の `formal_rows`（82 行）: PR 1 件の `_Formal`（作者が止めている行 `blocking_rows`・依頼先の行 `request_rows`・依頼も止めている物も無いときの持ち主の行 `owner_row`）。works-dispatch の写しも同じ commit でそろえた。
 
 ### /reflect の材料と台帳（`scripts/reflect.py`、1165 行を 7 本に。2026-12-08、タスク 710a18）
@@ -167,6 +170,16 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - `catchup_judge.py`: CI と承認とレビューの状態・誰のターンか・私への依頼・未解決のスレッド（`threads_awaiting` も、`unresolved_threads` を読むのでここに残した）。`catchup_events` を読む。
 
 呼び手（`catchup.py`・`catchup_since`・`catchup_threads`・`catchup_text`・`catchup_page`）と試験は、移した名前を `catchup_events` から読む（`catchup_judge` から再公開しない）。
+
+### /milestone-map の地図（`scripts/milestone-map.py`、873 行を 3 本に。2026-12-08、タスク 710a18）
+
+入口に、GitHub からの取得・事実を組む所・地図の形の計算・ページの HTML が 1 本に在った。GitHub を読む所と、読んだ事実だけで決まる計算と、ページの字を分けた。
+
+- `milestone_graph.py`: 地図の形の計算。地図に載った issue どうしの線（`edges_of`）・輪（`cycles_of`）・クリティカルパス（`critical_path`）・描く線の削減（`reduce_edges`）・期日の列と列の中の段（`columns`）・線の交差を減らす並び（`card_order` と `_CardLayout`）・期日の逆転（`is_late`）・マイルストーンの粒度の地図（`milestone_level`）。GitHub にもページの字にも触らない。
+- `milestone_page.py`: 見出しの HTML（`body_html`）・ページのスクリプトへ渡す材料（`view`）・雛形への差し込み（`build_html`）。ページで選べる期間の上限 `SINCE_DAYS` もここに置き、入口は同じ日数だけ閉じた issue を取る。
+- `milestone-map.py`: 入口・GitHub からの取得（`fetch`）・事実を組む所（`build`。誰が進めているかの `doers` もここ）・保存先と画面に出す 1 行。
+
+試験（`tests/milestone-map-suite.py`）は、移した名前を `mm.milestone_graph`・`mm.milestone_page` から読む（入口が再公開しない）。並びの交差の数を見る試験の `mock.patch.object` は、`view` が `milestone_graph.card_order` を呼ぶので `milestone_graph` に当てる。
 
 ### 外のコマンドの呼び口（2026-12-08、タスク 710a18 で `extcmd.py` に寄せた）
 

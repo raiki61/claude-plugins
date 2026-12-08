@@ -6,7 +6,7 @@
 Projects のフィールド・表計算の書き出しなど）から日付を取るときは、同じ形の JSON を出す部品を別に書けばよい。
 
 〈出力〉標準出力に {"issue の番号": "YYYY-MM-DD"}。マイルストーンの付いていない open の issue 全部と、閉じた issue の
-うち閉じた日が 400 日の中のもの（milestone-map.py の SINCE_DAYS と同じ）を見て、フィールドに日付があるものだけを書く。issue が
+うち閉じた日が 400 日の中のもの（lib/milestone_page.py の SINCE_DAYS と同じ）を見て、フィールドに日付があるものだけを書く。issue が
 Projects の 2 つ以上に載り、どれにも同じ名前のフィールドがあるときは、--project で 1 つに絞らない限り、いちばん早い日付を取る。
 
 〈要るもの〉トークンに read:project（または project）。なければ GitHub のエラーを出して止まる。
@@ -28,7 +28,7 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-SINCE_DAYS = 400  # milestone-map.py の SINCE_DAYS と同じ
+SINCE_DAYS = 400  # lib/milestone_page.py の SINCE_DAYS と同じ
 ITEMS_FIRST = 20  # 1 件の issue が載っている Projects を取る数
 
 # マイルストーンの付いていない issue は検索（no:milestone）で取る（issues の filterBy の milestoneNumber に "none" を

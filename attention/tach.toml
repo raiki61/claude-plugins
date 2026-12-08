@@ -226,3 +226,13 @@ depends_on = ["atomic"]
 [[modules]]
 path = "reflect_fields"
 depends_on = []
+
+# /milestone-map の部品（入口の scripts/milestone-map.py から分けた。2026-12-08、タスク 710a18）。
+# 地図の形の計算（graph）はほかを読まず、ページ（page）がそれを読む。
+[[modules]]
+path = "milestone_graph"
+depends_on = []
+
+[[modules]]
+path = "milestone_page"
+depends_on = ["milestone_graph", "pagefile"]
