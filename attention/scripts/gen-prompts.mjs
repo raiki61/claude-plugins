@@ -351,7 +351,7 @@ export function translationProblems(dir = PROMPTS_DIR) {
 // replace the block in the script text; null when the markers are missing
 export function splice(script, block, target = TARGETS['my-turn-dig']) {
   const s = lf(script)
-  const a = s.indexOf(`${target.start}\n`), b = s.indexOf(`${target.end}\n`)
+  const a = s.indexOf(`${target.start}\n`), b = a < 0 ? -1 : s.indexOf(`${target.end}\n`, a)   // the end after the start: the shared block's end is jscpd's general mark
   if (a < 0 || b < a) return null
   return s.slice(0, a) + block + s.slice(b + target.end.length)
 }
