@@ -7,11 +7,15 @@ import sys
 import time
 
 from coldread_common import _lost, DENY_LOG, DENY_STREAK_WINDOW, MAX_LEN, MISS_LOG, SKIP_LOG, STATE_DIR, STUCK_LOG
-from coldread_shell import prepare, SEND_WORD_RE, simple_commands, tokenize
+from coldread_lex import SEND_WORD_RE
+from coldread_normalize import prepare
+from coldread_shell import simple_commands, tokenize
 from coldread_dispatch import owner_view, sent_digests
-from coldread_classify import command_start, DISPATCH_SUB, FIND_OPEN_WHY
+from coldread_classify import DISPATCH_SUB
+from coldread_heads import command_start, FIND_OPEN_WHY
 from coldread_screen import new_item_screen, NEW_ITEM_SUBS, replaces_body, screen_for
-from coldread_body import Analysis, analyze, SHARED_ENV
+from coldread_body import Analysis, analyze
+from coldread_bodyenv import SHARED_ENV
 from coldread_log import deny_streak, GATE_VERSION, log_line, same_post
 from coldread_verdict import (
     allow, carried_only, CARRY_ONLY_ROUND, clip_sections, COLD_KINDS, demote, deny, finding_lines, followup_prompt,

@@ -7,7 +7,8 @@ import subprocess
 import time
 
 from coldread_common import _git_text, GH_BUDGET, GH_PAGES, GH_TIMEOUT
-from coldread_classify import FED_MARK, FED_WORD, global_flag_width
+from coldread_ghargs import global_flag_width
+from coldread_heads import FED_MARK, FED_WORD
 
 
 # ---- 投稿先の画面 ------------------------------------------------------------

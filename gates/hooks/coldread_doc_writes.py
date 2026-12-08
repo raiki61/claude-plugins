@@ -3,9 +3,12 @@
 import os
 import re
 
-from coldread_shell import prepare, shield_heredocs, split_commands, tokenize
-from coldread_classify import command_start
-from coldread_body import BodyFiles, WRITE_OPS
+from coldread_normalize import prepare
+from coldread_shell import split_commands, tokenize
+from coldread_shield import shield_heredocs
+from coldread_heads import command_start
+from coldread_bodyenv import WRITE_OPS
+from coldread_bodyfiles import BodyFiles
 from coldread_doc_state import DOC_EXTS
 
 

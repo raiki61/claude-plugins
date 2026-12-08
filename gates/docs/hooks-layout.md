@@ -22,11 +22,11 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 - 認証: `claude_auth`（Claude Code の設定の置き場と読み手の資格の決め方）。正本はリポジトリのルートの `scripts/claude_auth.py` で、ここは写し。直すのは正本だけ（`scripts/shared-copies.py` が揃える）。
 - coldread の部品（上の物ほど下回り）
   - `coldread_common`: 状態の置き場・ロック・失敗の知らせ・git の呼び方（`_git` は bytes、`_git_text` は字）→ `claude_auth`
-  - `coldread_shell`: シェルの字の解析（ヒアドキュメント・置換・トークン化・単純コマンドへの区切り）。何も読まない
+  - シェルの字の解析（下の「投稿の判定」）: `coldread_lex`（何も読まない）・`coldread_subst` → lex・`coldread_shield` → lex・`coldread_normalize` → lex・subst・shield・`coldread_shell` → lex・subst
   - `coldread_dispatch`: works-dispatch の結果報告の読み（持ち主への問いの取り出し・送った本文の鍵）。何も読まない
-  - `coldread_classify`: コマンドの見分け（gh の投稿か・本文を運ぶ旗）→ shell
-  - `coldread_screen`: 投稿先の画面 → common・classify
-  - `coldread_body`: 本文の取り出し → common・shell・classify・screen
+  - コマンドの見分け: `coldread_heads` → lex・shell・`coldread_values` → lex・shell・`coldread_ghargs` → heads・`coldread_classify` → lex・heads・values・ghargs
+  - `coldread_screen`: 投稿先の画面 → common・heads・ghargs
+  - 本文の取り出し: `coldread_bodyenv` → common・shell・heads・`coldread_bodywriters` → bodyenv ほか・`coldread_bodyfiles` → bodywriters ほか・`coldread_body` → 上の部品
   - `coldread_log`: 記録の書き方・期限の知らせ → claude_auth・common
   - `coldread_verdict`: 依頼文（観点の正本 `COLD_PROMPT`）・答えの形・指摘・allow と deny → common・screen・log
   - `coldread_reader`: 読み手（`claude -p`）の起動 → claude_auth・common・log・verdict
@@ -51,8 +51,22 @@ gates のフック（`gates/hooks/`）の、どのファイルが何を持ち、
 
 部品の名前の頭を `coldread_` に揃えるのは、試験の一部（`tests/run.sh` の、配る版の置き場（plugin cache）へ入口と部品を `coldread_*.py` で写す所と、`tests/coldread-fix-case.py`・`coldread-table-case.py`・`coldread-usage-case.py`）が `coldread_*.py` の glob で部品を集めるため。頭の違う部品を足すと、その試験の写しから漏れる。
 works-dispatch の結果報告の読み（`owner_view`・`sent_digests`）は、シェルの字の解析ではないので `coldread_shell` から `coldread_dispatch` へ移した（`coldread_shell` の変わる理由をシェルの文法だけにする）。
-`coldread_shell` の `shield_heredocs`（ヒアドキュメントの盾。196 行）と `normalize_shell`（行継続と注釈の除去。186 行）は、1 回の読みを `_Shield`・`_Normalize` の class にし、段ごとの読み（`_in_*`）と字の種類ごとの読み（`_on_*`）のメソッドに分けた。読めないと決めた所は `_Unreadable` を投げ、`run` が元の返り値（`(None, 本文の並び)`・`None`）に替える。
-投稿の判定の `coldread_classify` は、本文の旗の値を積む口（`_body_sink`。135 行の関数が中の関数を返していた）を `BodySink` の class にし、値の種類ごとのメソッド（`_add_json`・`_add_text`・`_add_file`）に分けた。158 行の `classify` の 1 回の読みは `_GhArgs` で、段（読みに進むかの判定・旗・位置引数・graphql）ごとのメソッドに分けた。試験（`tests/coldread-table-case.py`）は実装の `blocked.append("…")` の字を AST で集めて止めた理由の一覧と照合するので、メソッドの中でも `self.blocked` でなく `blocked` の名前で積む。`coldread_body` の `analyze`（86 行）は、単純コマンドごとの段（`_calls_in`・`_read_calls`・`_note_miss`）と置換の中の足し（`_add_inner`）に、`BodyFiles.writer`（66 行）は、外から見える書き手と置換の中の書き手のメソッドに分けた。
+
+### 投稿の判定（シェルの字の解析・コマンドの見分け・本文の取り出し）
+
+分ける前は `coldread_shell`（1381 行）・`coldread_classify`（1197 行）・`coldread_body`（870 行）の 3 本だった。今は次のように分けた（上の物ほど下回り）。
+
+- `coldread_lex`: シェルの字を読む下回り。本文を運ぶ旗と予約語と区切りの表・盾の印の形・括弧と case と # の読み。読めないと決めたことを伝える `_Unreadable` もここに置く。
+- `coldread_subst`: `$( )`・`` ` ` ``・`${ }` の置換の範囲と、展開される置換・変数が在るかの見分け。
+- `coldread_shield`: ヒアドキュメントの盾（`shield_heredocs`）。1 回の読みは `_Shield` の class で、段ごとの読み（`_in_*`）と字の種類ごとの読み（`_on_*`）のメソッドに分けた。
+- `coldread_normalize`: 行継続と注釈の除去（`normalize_shell`。1 回の読みは `_Normalize`）と、盾と合わせた前処理の口（`prepare`）。
+- `coldread_shell`: トークン化と単純コマンドへの区切り。
+- `coldread_heads`: コマンドの頭の見分け（前に付く env・sudo・xargs などを越えたコマンドの名前）と、gh と works-dispatch の呼び出しの見つけ方。
+- `coldread_values`: 本文の旗の値の読み。値を積む口 `BodySink` は値の種類ごとのメソッド（`_add_json`・`_add_text`・`_add_file`）に分けた。試験（`tests/coldread-table-case.py`）は実装の `blocked.append("…")` の字を AST で集めて止めた理由の一覧と照合するので、メソッドの中でも `self.blocked` でなく `blocked` の名前で積む。
+- `coldread_ghargs`: gh の引数列の表と読み（旗の表・サブコマンド・案内の旗・gist と agent-task の位置引数・gh api の宛先のパス）。
+- `coldread_classify`: 投稿の判定の口。`classify` の 1 回の読みは `_GhArgs` で、段（読みに進むかの判定・旗・位置引数・graphql）ごとのメソッドに分けた。
+- `coldread_bodyenv`・`coldread_bodywriters`・`coldread_bodyfiles`: gh が読む本文ファイルと変数の静的な解き（`BodyFiles`）。本文ファイルを同じコマンドの中で書く物の見分けは、mixin の `FileWriters`（`coldread_bodywriters`）に分けた。
+- `coldread_body`: コマンドの解析（`analyze`。単純コマンドごとの段 `_calls_in`・`_read_calls`・`_note_miss` と置換の中の足し `_add_inner`）と、置換の中の読み。
 
 ### 手元の文書の初見読み（coldread_doc_* と coldread_docs）
 
@@ -103,7 +117,7 @@ coldread-gate.py は重いので、今までどおり探すツールの語が在
 
 ## 長い関数の分け方
 
-字を 1 字ずつ読む状態機械は、局所の変数を多くの段が読み書きするので、1 回の読みを class にして状態を `self` に移し、段ごと（`_in_*`）と字の種類ごと（`_on_*`）のメソッドに分ける（`waitgate_text._HashScan`・`coldread_shell._Shield`・`coldread_shell._Normalize`・`searchgate_text._QuotedBodies`・`searchgate_scope._Layout`）。どのメソッドも次に読む位置を返し、読み切れないと決めた所は `_Unreadable` を投げて、入口の関数が元の返り値に替える。段の並びの長い関数（`classify`・`analyze`・`dest_of`・`screen_for` など）は、段ごとの関数に分ける。
+字を 1 字ずつ読む状態機械は、局所の変数を多くの段が読み書きするので、1 回の読みを class にして状態を `self` に移し、段ごと（`_in_*`）と字の種類ごと（`_on_*`）のメソッドに分ける（`waitgate_text._HashScan`・`coldread_shield._Shield`・`coldread_normalize._Normalize`・`searchgate_text._QuotedBodies`・`searchgate_scope._Layout`）。どのメソッドも次に読む位置を返し、読み切れないと決めた所は `_Unreadable` を投げて、入口の関数が元の返り値に替える。段の並びの長い関数（`classify`・`analyze`・`dest_of`・`screen_for` など）は、段ごとの関数に分ける。
 振る舞いを変えずに移すには、1 本ずつ進めて main に入れ、CI の試験に掛ける。手元では試験を回さず、元の if の分岐の中身と新しいメソッドの本体を AST で突き合わせて確かめる（`self.x` を `x` に、元の `continue` をメソッドの `return i` に、元の読めないときの `return` を `raise _Unreadable` に読み替えて比べる）。
 
 まだ目安を超える物は、次の回で分ける（数は結果報告に書く）。

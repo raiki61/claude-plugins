@@ -26,10 +26,20 @@ depends_on = [
     "claude_auth",
     "gate_shell",
     "coldread_common",
+    "coldread_lex",
+    "coldread_subst",
+    "coldread_shield",
+    "coldread_normalize",
     "coldread_shell",
     "coldread_dispatch",
+    "coldread_heads",
+    "coldread_values",
+    "coldread_ghargs",
     "coldread_classify",
     "coldread_screen",
+    "coldread_bodyenv",
+    "coldread_bodywriters",
+    "coldread_bodyfiles",
     "coldread_body",
     "coldread_log",
     "coldread_verdict",
@@ -70,30 +80,91 @@ depends_on = ["claude_auth"]
 path = "coldread_common"
 depends_on = ["claude_auth"]
 
-# シェルの字の解析（ヒアドキュメント・置換・トークン化・単純コマンドへの区切り）
+# シェルの字を読む下回り（本文を運ぶ旗と予約語と区切りの表・盾の印の形・括弧と case と # の読み）
+[[modules]]
+path = "coldread_lex"
+depends_on = []
+
+# $( )・` `・${ } の置換の範囲と、展開される置換・変数が在るかの見分け
+[[modules]]
+path = "coldread_subst"
+depends_on = ["coldread_lex"]
+
+# ヒアドキュメントの盾（本文を印に替える）と $'…' の書き直し
+[[modules]]
+path = "coldread_shield"
+depends_on = ["coldread_lex"]
+
+# 行継続と注釈の除去と、盾と合わせた前処理の口（prepare）
+[[modules]]
+path = "coldread_normalize"
+depends_on = ["coldread_lex", "coldread_subst", "coldread_shield"]
+
+# トークン化と単純コマンドへの区切り
 [[modules]]
 path = "coldread_shell"
-depends_on = []
+depends_on = ["coldread_lex", "coldread_subst"]
 
 # works-dispatch の結果報告（--deliver）の読み（持ち主への問いの取り出し・送った本文の鍵）
 [[modules]]
 path = "coldread_dispatch"
 depends_on = []
 
-# コマンドの見分け（gh の投稿か・本文を運ぶ旗。投稿の判定の正本）
+# コマンドの頭の見分けと gh・works-dispatch の呼び出しの見つけ方
+[[modules]]
+path = "coldread_heads"
+depends_on = ["coldread_lex", "coldread_shell"]
+
+# 本文の旗の値の読み（積む口 BodySink・gh api の JSON と graphql の本文）
+[[modules]]
+path = "coldread_values"
+depends_on = ["coldread_lex", "coldread_shell"]
+
+# gh の引数列の表と読み（旗の表・サブコマンド・案内の旗・gist と agent-task の位置引数・api の宛先）
+[[modules]]
+path = "coldread_ghargs"
+depends_on = ["coldread_heads"]
+
+# 投稿の判定の口（gh の投稿か・本文を運ぶ旗。投稿の判定の正本）
 [[modules]]
 path = "coldread_classify"
-depends_on = ["coldread_shell"]
+depends_on = ["coldread_lex", "coldread_heads", "coldread_values", "coldread_ghargs"]
 
 # 投稿先の画面
 [[modules]]
 path = "coldread_screen"
-depends_on = ["coldread_common", "coldread_classify"]
+depends_on = ["coldread_common", "coldread_heads", "coldread_ghargs"]
 
-# 本文の取り出し（本文ファイルを読む）
+# 本文ファイルと変数を静的に解く下回り（コマンドの表・パスの写し・本文ファイルの読み）
+[[modules]]
+path = "coldread_bodyenv"
+depends_on = ["coldread_common", "coldread_shell", "coldread_heads"]
+
+# 本文ファイルを同じコマンドの中で書く物の見分け（BodyFiles の mixin）
+[[modules]]
+path = "coldread_bodywriters"
+depends_on = ["coldread_lex", "coldread_shell", "coldread_heads", "coldread_values", "coldread_bodyenv"]
+
+# gh が読む本文ファイルと変数の静的な解き（BodyFiles）
+[[modules]]
+path = "coldread_bodyfiles"
+depends_on = ["coldread_shell", "coldread_heads", "coldread_bodyenv", "coldread_bodywriters"]
+
+# 本文の取り出し（コマンドの解析 analyze と、置換の中の読み）
 [[modules]]
 path = "coldread_body"
-depends_on = ["coldread_common", "coldread_shell", "coldread_classify", "coldread_screen"]
+depends_on = [
+    "coldread_lex",
+    "coldread_subst",
+    "coldread_normalize",
+    "coldread_shell",
+    "coldread_heads",
+    "coldread_ghargs",
+    "coldread_classify",
+    "coldread_screen",
+    "coldread_bodyenv",
+    "coldread_bodyfiles",
+]
 
 # 記録の書き方・続けて止まった回数・入っている版と期限の知らせ
 [[modules]]
@@ -120,7 +191,15 @@ depends_on = ["coldread_common", "coldread_log"]
 # 書いた文書の見分け（Bash のコマンドの字と、書くツールの入力）
 [[modules]]
 path = "coldread_doc_writes"
-depends_on = ["coldread_shell", "coldread_classify", "coldread_body", "coldread_doc_state"]
+depends_on = [
+    "coldread_shield",
+    "coldread_normalize",
+    "coldread_shell",
+    "coldread_heads",
+    "coldread_bodyenv",
+    "coldread_bodyfiles",
+    "coldread_doc_state",
+]
 
 # 書く前の版の控えと取り出し
 [[modules]]
@@ -174,10 +253,14 @@ depends_on = [
 path = "coldread_post"
 depends_on = [
     "coldread_common",
+    "coldread_lex",
+    "coldread_normalize",
     "coldread_shell",
     "coldread_dispatch",
+    "coldread_heads",
     "coldread_classify",
     "coldread_screen",
+    "coldread_bodyenv",
     "coldread_body",
     "coldread_log",
     "coldread_verdict",

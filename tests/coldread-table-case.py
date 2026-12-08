@@ -252,7 +252,7 @@ BLOCKED_CASES = [
     # xargs・find -exec が足す語は本文の旗にもなりうる(gh_calls の FED_MARK・FED_WORD)。本文の旗の後ろの {} は、--body を
     # 重ねると後ろが勝つので止める(fed_word_risk)
     ("xargs・find -exec などが足す引数", "printf '%%s\\n' 12 | xargs -I{} gh issue comment 12 --body %s {}" % TEXT),
-    # works-dispatch の送るコマンドも、gh と同じ口(coldread_classify の BodySink)で倒れる
+    # works-dispatch の送るコマンドも、gh と同じ口(coldread_values の BodySink)で倒れる
     ("別プロセスからの stdin 渡し", "cat /tmp/b.md | %s --deliver - # %s" % (DISPATCH, PAD)),
     ("本文ファイルのパスが決まらない", "%s --deliver rel/summary.md # %s" % (DISPATCH, PAD)),
 ]
@@ -294,7 +294,7 @@ for _flag in set(gate.LONG_TEXT_FLAGS) | gate.API_BODY_FLAGS:
         failures.append("miss 計器: 本文旗 %s を知らない(権威表とずれた)" % _flag)
 
 # 倒れ先の文言も同じ形で突合する。実装から機械で読むので、理由を足したら検査も足すまで赤い。
-# 入口と、隣の役目ごとに分けた部品(coldread_*.py)の全部を読む(本文の取り出しは coldread_body に在る)
+# 入口と、隣の役目ごとに分けた部品(coldread_*.py)の全部を読む(止めた理由は coldread_values・coldread_classify・coldread_body などに在る)
 gate_dir = os.path.dirname(os.path.abspath(gate_path))
 trees = [ast.parse(io.open(p, encoding="utf-8").read())
          for p in [gate_path, *sorted(glob.glob(os.path.join(gate_dir, "coldread_*.py")))]]
