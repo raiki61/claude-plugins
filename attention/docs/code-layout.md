@@ -106,7 +106,7 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - 外から呼ばれる入口は替えない: コマンドの引数、スキルが打つファイルのパス（`scripts/*.py`・`workflows/*.js`）、ほかのプラグインと試験が import する名前。
 - 部品を別のファイルへ移したときは、呼び手と試験が読んでいた名前を元のファイルから出し直してよい（例: `catchup_html.validate_fields` は `catchup_fields` が正本で、`catchup_html` は出し直すだけ）。試験は `mock.patch.object(<元のモジュール>, ...)` で差し替えるので、差し替えられている関数は、差し替える側と同じファイルに残す。
 - 出し直さずに呼び手を新しいモジュールへ向けるときは、試験の差し替えの当て先も同じ commit で新しいモジュールに替える。部品どうしは `localgit.git(...)` のようにモジュール名を付けて呼ぶ（`from localgit import git` で読むと、試験が `localgit.git` を差し替えても、読んだ側には効かない）。
-- 長い関数は 1 画面（約 50 行）で追える大きさを目安に、名前の付いた段に分ける。入れ物の dict を 1 つ返すだけの関数（`json_report` など）は、項目が並ぶだけなので長くてもよい。
+- 本体のコードは 1 ファイル 500 行以下・1 関数 50 行以下にする（持ち主の決め。2026-12-08、タスク 710a18）。超える物は、下の「目安の例外」に訳を書く。長い関数は名前の付いた段に分け、場合ごとに分かれた検査の並び（`my-turn-dig.js` の `emptyFields` など）は、場合から検査への表にする。試験は 1 ファイル 1000 行以下にする。
 
 ## 分けた物
 
@@ -237,6 +237,11 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 `turn`・`whose_turn_report`・`whose_turn_facts` は works-dispatch の `vendor/lib/` の写しも同じ commit でそろえた。前後で同じかは、`catchup_fetch.query` はクエリの字を比べ、`filetree.render_tree` は乱数で作った 3000 通りの入力、`what-am-i-doing.py` の `read` は会話の記録 40 本で、前の版と出力を比べた。ほかは段を出しただけで、式は変えていない。
 
+### Workflow と VS Code の拡張の長い関数（JS の 2 本。2026-12-08、タスク 710a18）
+
+- `workflows/my-turn-dig.js` の `emptyFields`（84 行）: 段ごとの `switch` を、段の名から検査への表（台本の中の名は EMPTY_CHECKS。JS の Map）にした。`emptyFields` は、空かを見る手（`need`・`each`・`finding`）を作り、表から段の検査を引いて当てるだけ。`Redig` は `W6` と同じ検査を指す。前の版と、乱数で作った 4 万通りの答えで出力を比べた。
+- `vscode-opener/extension.js` の `activate`（92 行）: 生きている印を書く `writeBeat`・頼み 1 件を開いて返事を書く `handleRequest`・新しい頼みを古い順に取る `takeRequests` を外に出した。`activate` には、置き場を作る所と、印と頼みを見るタイマーだけを残した。`tests/catchup-html-suite.py` が照合する字（`'alive'`・`` `${req.id}.${host}.json` ``・`req.view_type` など）は残した。
+
 ### 外のコマンドの呼び口（2026-12-08、タスク 710a18 で `extcmd.py` に寄せた）
 
 `localgit.py`・`reflect.py`・`my-turn-prep.py`・`steps-prep.py`・`what-am-i-doing.py`・`catchup_fetch.py` が、外のコマンドを上限の秒つきで走らせる所をそれぞれ持ち、文字の読み方（UTF-8 に固定するか）・標準入力を閉じるか・起動できないときの返し方が揃っていなかった。走らせる所を `extcmd.run`（戻り値は終了コード・標準出力・標準エラーの組で、起動できない・時間切れは終了コードが None）の 1 か所にし、呼び手は上限の秒と、失敗したときに止めるか材料を減らして続けるかだけを持つ。呼び手の関数の名前と戻り値の形（`localgit.run` の組・`my_turn_git.run`〔前は `my-turn-prep` の `run`〕の (-1, "")・`reflect_github.run` の None など）は変えていない。
@@ -246,9 +251,9 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 - `ghcli.gh`: works-dispatch の `vendor/` に写しが在る組で、ほかの部品を読まない（`ghcli` 1 本で写しが済む）。`extcmd` を読ませると、`vendor/` の写しにも `extcmd` を足すことになり、写しの組が 1 本増える（上の「新しいファイルを置く場所」の 6）。gh の一時的な失敗のやり直しも自分で持つ。
 - `my-turn-headless.py`・`steps-headless.py` の `claude -p`: 出力を捕まえず、長く走る子の標準出力をファイルへ流す形で、上限の秒も持たない（止め方は `--max-budget-usd` で、使った額がその上限に届くまで走り続けることがある）。
 
-## 直す順（残り）
+## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 
-効き目が大きく、壊す余地の小さい物から。「長さ」は関数の行数。
+2026-12-08 の時点で残る物と、分けない訳。数は `git ls-files` に載った attention の本体のコード（`.py`・`.js`・`.mjs`・`.sh`）を数えた。
 
-1. /check-world の `steps-prep.py`・`steps-headless.py` は、my_notes の作り直しを待つ（上の「今ある例外」）。
-2. `workflows/my-turn-dig.js`（1798 行）と `workflows/dig-world.js`（836 行）: ファイルには分けない。`my-turn-dig.js` の約 400 行は `prompts/*.md` から生成した観点の文で、手で直す所ではない。関数の分けは、空回しの試験（`tests/my-turn-dig-dry.mjs`）が本文の字を照合しているので、照合の表（`tests/my-turn-dig-map.json`）と一緒に直す別の回にする。
+- `workflows/my-turn-dig.js`（1801 行）と `workflows/dig-world.js`（836 行）: Workflow のツールは台本を 1 本だけ読み、ほかのファイルを import できないので、ファイルには分けない。`my-turn-dig.js` の約 400 行は `prompts/*.md` から生成した観点の文で、手で直す所ではない（`node attention/scripts/gen-prompts.mjs`）。関数は、どちらも 50 行以下にした。
+- `scripts/steps-prep.py`（636 行）と、`steps-headless.py` の `main`（113 行）・`steps-prep.py` の `collect_deps`（54 行）: /check-world は持ち主の別のリポジトリ my_notes で作り直し中で、Tach の外に置いている（上の「今ある例外」）。作り直すときに、共用する関数を `scripts/lib/` へ下ろして分ける。
