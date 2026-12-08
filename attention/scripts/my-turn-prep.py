@@ -18,20 +18,18 @@ PR の作業場（cwd）で打つ。判定はしない——材料を集めて W
 """
 
 import argparse
-import base64
-import binascii
 import json
 import os
-import posixpath
 import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import localgit  # noqa: E402 — 手元の git の部品（has_commit）を /what-am-i-doing と共用
 import my_turn_git  # noqa: E402 — git の呼び口・差分のファイル・規約の文書（steps-prep.py もこれを通して使う）
+import my_turn_prior  # noqa: E402 — 前の回の記録の読みと使い回せる答え
+import my_turn_quotes  # noqa: E402 — 根拠の写しの照合（--quotes）
 import my_turn_record  # noqa: E402 — 記録の版と書き方（my-turn-headless.py と共用）
 import my_turn_stage0  # noqa: E402 — 段 0 の足し（lines・deletedTests・決まりの文書の広げ・identitySignals）
-from fnv import fnv32  # noqa: E402 — my-turn-dig.js の fnv と同じ値（steps-prep.py・world-excerpts.py と共用）
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -63,26 +61,6 @@ def pr_remote(repo_name):
     if not names:
         return "origin", False
     return ("origin" if "origin" in names else names[0]), True
-
-
-def record_complete(rec):
-    """前の回の記録に、何も返さなかったエージェントが 1 体もないか（段の一部だけ落ちた回も欠けに数える）。"""
-    counts = rec.get("counts")
-    stages = counts.get("stages") if isinstance(counts, dict) else None
-    if not isinstance(stages, dict):
-        return False
-    return all(isinstance(e, dict) and not e.get("null") for e in stages.values())
-
-
-def load_record(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            rec = json.load(f)
-    except (OSError, ValueError):
-        raise my_turn_git.Stop("prior-unreadable", "記録 %s を読めません（ないか、JSON でない）。パスを確かめてください" % path)
-    if not isinstance(rec, dict):
-        raise my_turn_git.Stop("prior-unreadable", "記録 %s の形が違います（JSON のオブジェクトでない）" % path)
-    return rec
 
 
 def repo_of_remote(remote):
@@ -244,7 +222,7 @@ def prep(pr, prior, headless):
     rec, prior_unreadable = None, None
     if prior:
         try:
-            rec = load_record(prior)
+            rec = my_turn_prior.load_record(prior)
         except my_turn_git.Stop as e:
             prior_unreadable = e.message
     common = my_turn_git.must_git("rev-parse", "--git-common-dir").strip()
@@ -287,7 +265,7 @@ def prep(pr, prior, headless):
     # 前の回の 1 本目の差分のファイルの名前。差分を読んだノードは、これだけを読んだときに使い回す（前の回の 2 本目の
     # 差分は「その前の回の後に足されたもの」で、今の回には当てはまらない）
     prior_run_diff = "%s..%s.diff" % (pb[:7], prior_head[:7]) if (then_ok and isinstance(pb, str) and pb) else None
-    reuse = (prior_reuse(rec, fingerprints, top, record_dir, diff_same and prior_run_diff)
+    reuse = (my_turn_prior.prior_reuse(rec, fingerprints, top, record_dir, diff_same and prior_run_diff)
              if (rec is not None and then_ok and not old_shape) else None)
     stage0 = _stage0(changed, base, head, base7, rule_list)
     here = os.path.dirname(os.path.abspath(__file__))
@@ -305,7 +283,7 @@ def prep(pr, prior, headless):
         "identitySignalsCut": stage0["identitySignalsCut"],
         "stage0Errors": stage0["stage0Errors"],
         "claudeMdChanged": any(p.rsplit("/", 1)[-1] == "CLAUDE.md" for p in changed),
-        "fingerprints": {p: file_state(f) for p, f in fingerprints.items()}, "priorReuse": reuse, "scriptPath": script_path,
+        "fingerprints": {p: my_turn_prior.file_state(f) for p, f in fingerprints.items()}, "priorReuse": reuse, "scriptPath": script_path,
         # Workflow の写しの照合の段が打つもの（my-turn-dig.js の Quotes。run-python.sh で打つ --quotes --b64）
         "quoteCheck": {"runPython": os.path.join(here, "run-python.sh"), "prep": os.path.abspath(__file__)},
     }
@@ -349,8 +327,8 @@ def _fingerprints(rec, old_shape, changed, rule_list, top, record_dir, prior_hea
     paths = set(changed) | set(rule_list)
     unknown = old_shape  # 前の回が読んだのに指紋を取れないファイル（repo の外・git dir の中・改行を含む path）があるか
     if rec is not None and not old_shape:
-        for p in record_paths(rec):
-            if in_record_dir(p, top, record_dir):
+        for p in my_turn_prior.record_paths(rec):
+            if my_turn_prior.in_record_dir(p, top, record_dir):
                 continue  # 記録のフォルダは commit にない（差分は patch-id で、thread などは手順 6 で見る）
             n = my_turn_git.norm_path(p, top)
             # git dir の中は commit にない。改行を含む path（名前を 2 つ繋いだ写し違い）も問えない
@@ -372,7 +350,7 @@ def _compare_prior(rec, patch_id, then_ok, unknown, fingerprints, changed_set, p
     diff_same = False
     # 前の回に結果を返さなかった段があれば、記録は欠けているので使い回さずに掘り直す。
     # patch-id が同じでも、ノードが読んだ PR の外のファイル（呼ぶ先・決まりの文書）が rebase で変わりうるので、指紋も全部同じときだけ
-    if (rec.get("patchId") is not None and rec.get("patchId") == patch_id and record_complete(rec)
+    if (rec.get("patchId") is not None and rec.get("patchId") == patch_id and my_turn_prior.record_complete(rec)
             and then_ok and not unknown
             # 変えていないファイルが前の回も今もない（untracked・ignored）なら、中身を比べられないので同じとみなさない
             and all(f["then"] == f["now"] and (f["then"] is not None or p in changed_set)
@@ -392,7 +370,7 @@ def _compare_prior(rec, patch_id, then_ok, unknown, fingerprints, changed_set, p
     # 比べは git を 10 回ほど呼ぶので、差分のファイルを読んだノードがあるときだけ（unchanged でも、前の回の後に
     # 来た指摘で近道を取らない回は使い回すので比べる）
     if (then_ok and isinstance(pb, str) and pb and localgit.has_commit(pb)
-            and reads_diff(rec, top, record_dir)):
+            and my_turn_prior.reads_diff(rec, top, record_dir)):
         diff_same = my_turn_git.diff_key(pb, prior_head) == my_turn_git.diff_key(base, head)
     return unchanged, prior_diff, diff_same
 
@@ -417,358 +395,6 @@ def _stage0(changed, base, head, base7, rule_list):
     signals, signals_cut = stage0("identitySignals", lambda: my_turn_stage0.identity_signals(base, head), ([], 0))
     return {"rules": rules, "rulesCut": rules_cut, "lines": lines, "deletedTests": deleted,
             "identitySignals": signals, "identitySignalsCut": signals_cut, "stage0Errors": errors}
-
-
-def file_state(f):
-    """指紋の組を、Workflow に渡す短い印にする（会話が args に写すので、sha の組を写させない）。
-    same: 前の回の head と今の head で同じ中身。moved: 違う（前の回になく今あるも）。gone: 今の head にない（前の回はあった）。
-    absent: どちらにもない。前の回の head がないときは、あるファイルは全部 moved。"""
-    if f["then"] is not None and f["then"] == f["now"]:
-        return "same"
-    if f["now"] is None:
-        return "gone" if f["then"] is not None else "absent"
-    return "moved"
-
-
-def record_paths(rec):
-    """前の回の記録が読んだ・分けた・根拠にした path の全部: ノードの files と parts と、記録のどこかの根拠
-    （ノード・反証・臭いの問いの evidence の path）と、指摘のあり処（priorFindings の at）。"""
-    out = []
-
-    def walk(v):
-        if isinstance(v, dict):
-            p = ev_path(v) if is_evidence(v) else loc_path(v.get("at"))
-            if p:
-                out.append(p)
-            for x in v.values():
-                walk(x)
-        elif isinstance(v, list):
-            for x in v:
-                walk(x)
-
-    walk(rec)
-    for node in rec.get("nodes") or []:
-        if isinstance(node, dict):
-            _, read, parts = node_paths(node)
-            out += [p for p in read + parts if isinstance(p, str)]
-    return out
-
-
-def in_record_dir(p, top, record_dir):
-    # リポジトリの相対の path（main の clone では .git/attention/my-turn/…）も記録のフォルダに数える
-    return isinstance(p, str) and my_turn_git.abs_path(p, top).startswith(record_dir.replace("\\", "/").rstrip("/") + "/")
-
-
-def is_record_diff(p, top, record_dir):
-    return in_record_dir(p, top, record_dir) and p.strip().endswith(".diff")
-
-
-def is_url(s):
-    return isinstance(s, str) and s.strip().startswith(("http://", "https://"))
-
-
-def is_evidence(v):
-    """根拠の 1 件（{path, line, quote}。my-turn-dig.js の EVIDENCE）か。"""
-    return isinstance(v, dict) and isinstance(v.get("path"), str) and "line" in v and "quote" in v
-
-
-def ev_path(e):
-    """根拠の 1 件が指すファイル。頭の commit の印（<base7>: や、使い回したノードの <前の base7>:）は版の印で
-    path ではないので外す。URL は None（my-turn-dig.js の pathOf と同じ）。"""
-    s = e.get("path").strip() if isinstance(e, dict) and isinstance(e.get("path"), str) else ""
-    if not s or is_url(s):
-        return None
-    return re.sub(r"^[0-9a-f]{7,64}:(?=.)", "", s)
-
-
-def loc_path(at):
-    """文の中のあり処（[<commit の印>:]path:行）の path。前の指摘（priorFindings）の at に使う。URL は None。"""
-    s = at.strip() if isinstance(at, str) else ""
-    if not s or is_url(s):
-        return None
-    s = re.sub(r"^[0-9a-f]{7,64}:(?=.*:\d+(-\d+)?$)", "", s)
-    return re.sub(r":\d+(-\d+)?$", "", s)
-
-
-def node_paths(node):
-    """ノードの urls と、読んだファイル（files と、根拠〔evidence〕の path）と部品（parts）。
-
-    根拠の行が載るファイルを files に挙げていないノードもあるので、根拠の path も読んだに数える。"""
-    ev = [ev_path(e) for e in node.get("evidence") or [] if isinstance(e, dict)]
-    return (list(node.get("urls") or []), list(node.get("files") or []) + [p for p in ev if p],
-            list(node.get("parts") or []))
-
-
-def verdict_paths(node):
-    """前の回の反証（verdict）の根拠の path。使い回す末端の判定を持ち越すかは、これらのファイルが同じかで決める。"""
-    v = node.get("verdict")
-    ev = v.get("evidence") if isinstance(v, dict) else None
-    return [p for p in (ev_path(e) for e in ev or [] if isinstance(e, dict)) if p]
-
-
-def reads_diff(rec, top, record_dir):
-    """前の回の記録に、記録のフォルダの差分のファイル（*.diff）を読んだ・部品に挙げたノードがあるか。"""
-    for node in rec.get("nodes") or []:
-        if isinstance(node, dict):
-            _, read, parts = node_paths(node)
-            if any(is_record_diff(p, top, record_dir) for p in read + parts + verdict_paths(node)):
-                return True
-    return False
-
-
-# GitHub の issue・PR・検索の URL。答えが gh で読んだ今の状態に頼っている印（ノードは gh で読んだものの URL を urls に書く）
-LIVE_GITHUB_RE = re.compile(r"^https?://(api\.)?github\.com/(search|repos/[^/]+/[^/]+/(issues|pulls)|[^/]+/[^/]+/(issues|pulls?))([/?#]|$)", re.I)
-
-
-def is_live_github(u):
-    return isinstance(u, str) and bool(LIVE_GITHUB_RE.match(u.strip()))
-
-
-REUSE_FIELDS = ("key", "question", "resultStatus", "answer", "files", "urls", "evidence", "parts", "premises",
-                "children", "verdict", "worth", "findingKind", "locations", "cost", "finePremise")
-
-
-def prior_reuse(rec, fingerprints, top, record_dir, same_diff):
-    """前の回の記録から、使い回せるノードだけを抜いた小さい形（Workflow の args の priorRecord に渡す）。
-
-    記録を丸ごと args に載せると、会話がその全部を Workflow の呼び出しに書き写すことになる。使い回せるかの
-    判定は Workflow（my-turn-dig.js の reuse）も同じ条件でもう一度するので、ここは絞るだけ（設計の 7）。
-    """
-    def is_diff(p):
-        return is_record_diff(p, top, record_dir)
-
-    def considered(paths):
-        # 記録のフォルダの差分のファイルは、ファイルごとには数えない（same_diff〔本文が今と同じ、前の回の 1 本目の
-        # 差分のファイルの名前。なければ None〕で見る）
-        return [p for p in paths if not is_diff(p)]
-
-    def same(p):
-        # 記録のフォルダのほかのファイル（thread・justifications）は毎回書き直すので、同じとみなさない
-        if not isinstance(p, str) or in_record_dir(p, top, record_dir):
-            return False
-        n = my_turn_git.norm_path(p, top)
-        fp = fingerprints.get(n) if n else None
-        return bool(fp) and fp["then"] is not None and fp["then"] == fp["now"]
-
-    def same_d(p):
-        return bool(same_diff) and posixpath.basename(p.strip().replace("\\", "/")) == same_diff
-
-    nodes = []
-    for node in rec.get("nodes") or []:
-        if not isinstance(node, dict) or node.get("resultStatus") not in ("leaf", "split", "unverified", "undecided"):
-            continue
-        urls, read, parts = node_paths(node)
-        files = considered(read)
-        # 差分のファイルを読んだノードは、files に挙げていないファイルの差分も読んでいる。
-        # 差分の本文が前の回と同じときだけ使い回す
-        diffs = [f for f in read + parts if is_diff(f)]
-        if not (files or diffs) or not all(same(f) for f in files) or not all(same_d(f) for f in diffs):
-            continue
-        # GitHub の今の状態（open な issue・PR・検索の結果）に頼った答えは使い回さない（my-turn-dig.js の liveGitHub）
-        if any(is_live_github(u) for u in urls + [e.get("path") for e in node.get("evidence") or [] if isinstance(e, dict)]):
-            continue
-        # web のページに頼った答えは、比べた PR の部品のファイルも同じときだけ
-        if urls and not all(same(f) for f in considered(parts)):
-            continue
-        item = {k: node.get(k) for k in REUSE_FIELDS}
-        # 反証が根拠にしたファイルが変わったら、判定は持ち越さない（もう一度反証する）
-        vread = verdict_paths(node)
-        if not all(same(f) for f in considered(vread)) or not all(same_d(f) for f in vread if is_diff(f)):
-            item["verdict"] = None
-        nodes.append(item)
-    return {"version": my_turn_record.RECORD_VERSION, "kind": rec.get("kind"), "purpose": rec.get("purpose"),
-            "general": rec.get("general"), "nodes": nodes}
-
-
-def walk_quotes(node, found):
-    """記録の中の根拠（{path, line, quote}）の全部。照合できるのは、行の番号があり写しが空でないものだけ。"""
-    if isinstance(node, dict):
-        if is_evidence(node) and isinstance(node.get("quote"), str) and node["quote"].strip():
-            found.append(node)
-        for v in node.values():
-            walk_quotes(v, found)
-    elif isinstance(node, list):
-        for v in node:
-            walk_quotes(v, found)
-
-
-# Workflow（my-turn-dig.js の CTRL）が段の返した字から外す字。引用も外されて記録に載るので、ファイルの行からも外して比べる
-CTRL_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
-
-
-def lines_of(text):
-    """行に分ける。区切りは \n だけ（splitlines は \f や U+2028 でも切り、エージェントの数える行とずれる）。"""
-    text = text.replace("\r\n", "\n")
-    return (text[:-1] if text.endswith("\n") else text).split("\n")
-
-
-class QuoteReader:
-    """根拠の 1 件（path・行・写し）を、その版のファイルのその 1 行と比べる。
-
-    path の頭の commit の印は版を選ぶ: base の印なら base、ほかの印は解いた commit（使い回したノードの前の回の
-    base）。解けなければ、名前が 16 進の字だけのファイルかもしれないので head の path として読む。記録のフォルダ
-    （差分・会話・正当化のファイル）は commit にないので、ディスクのファイルを読む。"""
-
-    def __init__(self, base, head, top, record_dir):
-        self.base, self.head, self.top, self.record_dir = base, head, top, record_dir
-        self.cache, self.revs = {}, {}
-
-    def lines(self, rev, path):
-        key = (rev, path)
-        if key not in self.cache:
-            if rev == "disk":
-                try:
-                    with open(path, encoding="utf-8", errors="replace", newline="") as f:
-                        self.cache[key] = lines_of(f.read())
-                except OSError:
-                    self.cache[key] = None
-            else:
-                rc, out = my_turn_git.git_bytes("show", "%s:%s" % (rev, path))  # テキストの読みは単独の \r も行の区切りに変える
-                self.cache[key] = lines_of(out.decode("utf-8", "replace")) if rc == 0 else None
-        return self.cache[key]
-
-    def why_missing(self, path, line, quote):
-        """合えば None、合わなければ訳。"""
-        rev, spec, unresolved = self.head, path.strip(), None
-        m = re.match(r"^([0-9a-f]{7,64}):(.+)$", spec)
-        if m:
-            sha, rest = m.groups()
-            if self.base and self.base.startswith(sha):
-                rev, spec = self.base, rest
-            else:
-                if sha not in self.revs:
-                    rc_r, out_r = my_turn_git.git("rev-parse", "--verify", "--quiet", sha + "^{commit}")
-                    self.revs[sha] = out_r.strip() if rc_r == 0 and out_r.strip() else None
-                if self.revs[sha]:
-                    rev, spec = self.revs[sha], rest
-                else:
-                    unresolved = sha
-        disk = os.path.realpath(my_turn_git.abs_path(spec, self.top))
-        if rev == self.head and disk.startswith(self.record_dir + os.sep):
-            where, lines = "記録のフォルダ", self.lines("disk", disk)
-            shown = disk
-        else:
-            shown = my_turn_git.norm_path(spec, self.top)
-            if not shown:
-                return "場所がリポジトリの外です"
-            if rev is None:
-                return "base か head がなく、どの版を読むか決まりません"
-            where, lines = rev[:7], self.lines(rev, shown)
-        if lines is None:
-            return ("%s に %s がない" % (where, shown)
-                    + ("（%s は commit の印としても解けない。短い印が曖昧か、force-push の後に消えた）" % unresolved
-                       if unresolved else ""))
-        if line > len(lines):
-            return "行 %d が範囲外（%s は %d 行）" % (line, shown, len(lines))
-        if CTRL_RE.sub("", quote.strip()) not in CTRL_RE.sub("", lines[line - 1]):
-            return "その行に引用が見つからない（文字が違う）"
-        return None
-
-
-def bad_shape(path, line, quote):
-    if not isinstance(path, str) or not path.strip():
-        return "path が空です"
-    if not isinstance(line, int) or isinstance(line, bool) or line < 1:
-        return "line が 1 以上の整数でない"
-    if not isinstance(quote, str) or not quote.strip():
-        return "quote が空です"
-    return None
-
-
-def check_quotes(record_path):
-    """記録の中の根拠の写しの全部を照合する（報告の後に、反証〔W10〕の根拠も含めて確かめる形）。"""
-    rec = load_record(record_path)
-    base, head = rec.get("base"), rec.get("head")
-    found = []
-    walk_quotes(rec, found)
-    top = my_turn_git.must_git("rev-parse", "--show-toplevel").strip()  # あり処が作業場の絶対の path でも読む（Workflow の norm と同じ）
-    record_dir = os.path.dirname(os.path.realpath(record_path))  # 記録は <記録のフォルダ>/<番号>.json にある
-    reader = QuoteReader(base if isinstance(base, str) and base else None,
-                         head if isinstance(head, str) and head else None, top, record_dir)
-    checked, missing = 0, []
-    for q in found:
-        path, line, quote = q["path"], q.get("line"), q["quote"]
-        if is_url(path) or line == 0:
-            continue  # web のページと行のないあり処は、照合の外
-        checked += 1
-        why = bad_shape(path, line, quote) or reader.why_missing(path, line, quote)
-        if why:
-            missing.append({"path": path, "line": line, "quote": quote, "why": why})
-    return {"ok": True, "checked": checked, "missing": missing}
-
-
-def b64_rows(words):
-    """--b64 の引数を行に戻す。1 語目は頭の行の base64、続く語は <id>:<1 件の行の base64>。
-    1 行のコマンドにするのは、ヘッドレスの許しの規則 Bash(bash <run-python.sh> <この台本> --quotes --b64 *) に
-    当てるため（here-document の複数行は規則に当たらず、dontAsk で拒まれた。PR 2574・2594 のヘッドレスの回）。
-    戻せない語と、id が中の行と違う語は、id だけの切れた行にして garbled に数えさせる。id も読めない語は捨てる
-    （checked に数えないので、Workflow は数の違う束を丸ごと確かめていないものにする）。"""
-    def unb64(word):
-        try:
-            return base64.b64decode(word, validate=True).decode("utf-8")
-        except (binascii.Error, ValueError):
-            return None
-    rows = [(unb64(words[0]) or "") if words else ""]
-    for w in words[1:]:
-        m = re.match(r"^(Q\d+):(.*)$", w)
-        if not m:
-            continue
-        row = unb64(m.group(2))
-        if row is None or not re.match(r'^\s*\["%s"' % m.group(1), row):
-            row = '["%s"' % m.group(1)
-        rows.append(row)
-    return rows
-
-
-def check_rows(rows):
-    """根拠の行を照合する（Workflow の写しの照合の段が打つ形）。
-
-    1 行目は {workdir, base, head, recordDir}、続く行は 1 件ずつ [id, path, line, quote, sum]。sum が合わない行と
-    読めない行は照合せず garbled に数える。id も読めない行と、前の行と同じ id の行は checked に数えない（Workflow は
-    数の違う束を丸ごと確かめていないものにする。同じ id を数えると、1 件を重ねて別の 1 件を落とした写しの数が合い、
-    落ちた件が照合済みに数わる）。"""
-    rows = [l for l in (x.rstrip("\r\n") for x in rows) if l.strip()]
-    try:
-        head_row = json.loads(rows[0]) if rows else None
-    except ValueError:
-        head_row = None
-    if not isinstance(head_row, dict) or not isinstance(head_row.get("workdir"), str):
-        raise my_turn_git.Stop("quotes-input", "1 行目が {workdir, base, head, recordDir} の JSON でありません")
-    try:
-        os.chdir(head_row["workdir"])
-    except OSError:
-        raise my_turn_git.Stop("quotes-input", "作業場 %s に移れません" % head_row["workdir"])
-    rc, top = my_turn_git.git("rev-parse", "--show-toplevel")
-    if rc != 0 or not top.strip():
-        raise my_turn_git.Stop("quotes-input", "%s は git の作業場でありません" % head_row["workdir"])
-    rd = head_row.get("recordDir")
-    reader = QuoteReader(head_row.get("base") or None, head_row.get("head") or None, top.strip(),
-                         os.path.realpath(rd) if isinstance(rd, str) and rd else os.path.join(top.strip(), ".no-record-dir"))
-    checked, missing, garbled, seen = 0, [], [], set()
-    for row in rows[1:]:
-        try:
-            item = json.loads(row)
-        except ValueError:
-            item = None
-        if not (isinstance(item, list) and item and isinstance(item[0], str)):
-            m = re.match(r'^\s*\["(Q\d+)"', row)
-            if m and m.group(1) not in seen:
-                seen.add(m.group(1))
-                checked += 1
-                garbled.append(m.group(1))
-            continue
-        if item[0] in seen:
-            continue
-        seen.add(item[0])
-        checked += 1
-        if len(item) != 5 or not isinstance(item[1], str) or not isinstance(item[3], str) or not isinstance(item[4], str) \
-                or not isinstance(item[2], int) or fnv32("%s\n%s\n%s\n%s" % (item[0], item[1], item[2], item[3])) != item[4]:
-            garbled.append(item[0])
-            continue
-        why = bad_shape(item[1], item[2], item[3]) or reader.why_missing(item[1], item[2], item[3])
-        if why:
-            missing.append({"id": item[0], "why": why})
-    return {"ok": True, "checked": checked, "missing": missing, "garbled": garbled}
 
 
 def save_record(out_path, src_path):
@@ -827,7 +453,7 @@ def emit_run(fn):
 def main(argv):
     if argv[:2] == ["--quotes", "--b64"]:
         # 写しの照合の形（--quotes --b64 <頭> <id>:<行> ...）。argparse は --quotes の値に --b64 を取れないので、先に受ける
-        return emit_run(lambda: check_rows(b64_rows(argv[2:])))
+        return emit_run(lambda: my_turn_quotes.check_rows(my_turn_quotes.b64_rows(argv[2:])))
     ap = argparse.ArgumentParser(prog="my-turn-prep.py", add_help=True)
     ap.add_argument("pr", nargs="?", type=int)
     ap.add_argument("--prior")
@@ -855,7 +481,7 @@ def main(argv):
         os.chdir(top.strip())
     if a.sync is not None:
         return emit_run(lambda: sync(a.sync))
-    return emit_run(lambda: check_quotes(quotes) if quotes else prep(a.pr, prior, a.headless))
+    return emit_run(lambda: my_turn_quotes.check_quotes(quotes) if quotes else prep(a.pr, prior, a.headless))
 
 
 if __name__ == "__main__":

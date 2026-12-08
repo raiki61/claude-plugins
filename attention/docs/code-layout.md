@@ -17,7 +17,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   milestone-map.py → milestone_ を略した graph・page と、pagefile・vscode_view・ghpage・ghcli・people・atomic
   what-am-i-doing.py → changemap・changeframe・filelang・localgit・stance・ghtext・transcript・claude_auth・outfile・extcmd
   reflect.py → reflect_ を略した sessions・github・assets・privacy・ledger・fields と、pagefile・vscode_view・atomic
-  my-turn-prep.py → my_turn_ を略した git・stage0・record と、localgit・fnv     my-turn-headless.py → my_turn_record・claude_auth
+  my-turn-prep.py → my_turn_ を略した git・stage0・prior・quotes・record と、localgit     my-turn-headless.py → my_turn_record・claude_auth
   project-dates.py → ghpage・ghcli     figure-check.py → eawidth
   steps-prep.py → atomic・people・fnv・extcmd（と my-turn-prep.py を、import でなくファイルのパスを指して読み込み、その my_turn_git で gh を呼ぶ）
   steps-headless.py → claude_auth（と my-turn-headless.py・steps-prep.py を、同じくファイルのパスを指して読み込む）
@@ -44,6 +44,8 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   milestone_page（1 枚の HTML のページ）→ milestone_graph・pagefile
   milestone_graph（線・輪・クリティカルパス・列と段・線の交差を減らす並び）はほかを読まない
 処理の部品（scripts/lib/。/my-turn の下ごしらえの役目ごと）
+  my_turn_quotes（根拠の写しの照合。--quotes）→ my_turn_prior・my_turn_git・fnv
+  my_turn_prior（前の回の記録の読みと、使い回せる答え）→ my_turn_git・my_turn_record
   my_turn_stage0（段 0 の足し。区分ごとの行・消した試験・決まりの文書の広げ・権限と秘密に触る行）→ my_turn_git
   my_turn_git（git の呼び口・差分のファイル・規約の文書の場所）→ extcmd・localgit
   ▼
@@ -186,13 +188,15 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ### /my-turn の下ごしらえ（`scripts/my-turn-prep.py`、1204 行を分ける。2026-12-08、タスク 710a18）
 
-入口に、git の呼び口・差分のファイル・段 0 の数え・前の記録の使い回し・根拠の写しの照合が 1 本に在った。1 回目で、git を読む下の 2 つを分けた。
+入口に、git の呼び口・差分のファイル・段 0 の数え・前の記録の使い回し・根拠の写しの照合が 1 本に在った。2 回に分けて、役目ごとに 4 本を下ろした（1 回目は git を読む下の 2 つ、2 回目は記録を読む 2 つ）。
 
 - `my_turn_git.py`: git と外のコマンドの呼び口（`run`・`git`・`git_bytes`・`must_git`）と止めるときの例外 `Stop`・差分の範囲の中身（変えたファイル・本文の鍵 `diff_key`・段が読む差分のファイル `write_diff`。lock file は本文から外す）・規約の文書の場所（`rule_paths`）・その版のファイルの字（`show_text`）・path の直し（`abs_path`・`norm_path`）。
 - `my_turn_stage0.py`: 段 0 の足し。ファイルの区分ごとの行（`count_lines`）・消した試験（`deleted_tests`）・決まりの文書の広げ（`extra_rule_paths`）・権限と秘密に触る足した行（`identity_signals`）。`my_turn_git` を読む。
-- `my-turn-prep.py`: 入口・PR のブランチへの fast-forward（`--sync`）・下ごしらえ（`prep`）・前の記録の使い回し・根拠の写しの照合（`--quotes`）・記録の書き込みと報告の照合。
+- `my_turn_prior.py`: 前の回の記録を読む（`load_record`・どの段も欠けずに返した回かの `record_complete`）・記録の中の path の読み・指紋の印（`file_state`）・今の回に使い回せる答え（`prior_reuse`。読んだファイルが変わった答えと、GitHub の今の状態に頼った答えは外す）。
+- `my_turn_quotes.py`: 根拠の写しの照合（`--quotes`）。記録の中の根拠（`check_quotes`）と、Workflow の写しの照合の段が打つ `--b64` の行（`b64_rows`・`check_rows`。写し違いの印 `fnv` も見る）。
+- `my-turn-prep.py`: 入口・PR のブランチへの fast-forward（`--sync`）・下ごしらえ（`prep`）・記録の書き込み（`--save-record`）と報告の照合（`--check-report`）。
 
-`steps-prep.py` は `my-turn-prep.py` をファイルのパスで読み込み、`run` と `Stop` を、読み込んだ物の `my_turn_git` から使う（入口が再公開しない）。
+`steps-prep.py` は `my-turn-prep.py` をファイルのパスで読み込み、`run` と `Stop` を、読み込んだ物の `my_turn_git` から使う（入口が再公開しない）。試験（`tests/my-turn-prep-case.py`）の `fnv32` の照合も、照合が使う `my_turn_quotes.fnv` を読む。
 
 ### 外のコマンドの呼び口（2026-12-08、タスク 710a18 で `extcmd.py` に寄せた）
 
