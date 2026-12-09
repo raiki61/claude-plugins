@@ -129,7 +129,7 @@
 | 1 | --json は暴走ガードを stop のキーで出す | "exit": 1, "stop": "round_limit", "text":  | --json runaway-5 | test_review_record.py::test_validator[runaway-5-json] |
 | 1 | 上限の周に阻害が消えても、連続 2 ラウンドが立たなければ暴走ガードで止める | "exit": 1, "stop": "round_limit", "text":  | --json runaway-5-accounting | test_review_record.py::test_validator[runaway-5-accounting-json] |
 | 1 | 上限の周は、残る阻害が保留の問いに帰属するだけでも止める訳を暴走ガードにする | "exit": 1, "stop": "round_limit", "text":  | --json runaway-5-waiting | test_review_record.py::test_validator[runaway-5-waiting-json] |
-| 0 | 上限の周に収束したら暴走ガードの知らせを足さない | 持ち越しが古すぎないかは人が見ろ。⏎ | runaway-5-converged | test_review_record.py::test_validator[runaway-5-converged] |
+| 0 | 上限の周に収束したら暴走ガードの知らせを足さない | 持ち越しが古すぎないかは人が見ろ。 | runaway-5-converged | test_review_record.py::test_validator[runaway-5-converged] |
 | 1 | 上限を越えた周の記録は不正にせず、止める合図に越えた周の数を添える | 上限を 1 周越えている——人が続けると決めた周でないなら | runaway-6 | test_review_record.py::test_validator[runaway-6] |
 | 0 | 上限を越えた周に収束しても、越えたことを知らせる | 上限を 1 周越えている——人が続けると決めた周でないなら | runaway-6-converged | test_review_record.py::test_validator[runaway-6-converged] |
 | 1 | 上限を越えた周に前提不成立が確定したら、止める訳は前提不成立にして、越えた知らせも出す | ここで止めて聞け（最終報告の冒頭）。⏎上限を 1 周越えている | runaway-6-premise | test_review_record.py::test_validator[runaway-6-premise] |

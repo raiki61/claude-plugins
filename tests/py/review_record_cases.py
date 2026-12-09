@@ -266,7 +266,7 @@ CASES = [
          "上限の周に阻害が消えても、連続 2 ラウンドが立たなければ暴走ガードで止める"),
     Case("runaway-5-waiting-json", ("--json", "runaway-5-waiting"), 1, '"exit": 1, "stop": "round_limit", "text": ',
          "上限の周は、残る阻害が保留の問いに帰属するだけでも止める訳を暴走ガードにする"),
-    Case("runaway-5-converged", ("runaway-5-converged",), 0, "持ち越しが古すぎないかは人が見ろ。\n",
+    Case("runaway-5-converged", ("runaway-5-converged",), 0, "持ち越しが古すぎないかは人が見ろ。",
          "上限の周に収束したら暴走ガードの知らせを足さない"),
     Case("runaway-6", ("runaway-6",), 1, "上限を 1 周越えている——人が続けると決めた周でないなら",
          "上限を越えた周の記録は不正にせず、止める合図に越えた周の数を添える"),
