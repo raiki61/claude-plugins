@@ -10,11 +10,10 @@ docs/ledger.md の「目標」と docs/specs/2026-12-05-goals-board-design.md。
 --goal-update <目標> --text <一言> [--about <タスク番号>]（note）: 進みの記録を書く。
 --goal-link <タスク番号> (--under <目標> | --single)（link）: タスクを目標に結ぶ・結び直す・外す。
 --goals [--all]（show）: 開いている目標の木と、結んだタスクの数と状態を出す。
---goal-import <md>（goals_import.migrate）: Markdown Kanban の md（~/todo/todo.md）のカードを持ち主の目標に移す（1 度だけ）。
 --ask … [--area <領域>] [--under <目標> | --single]（for_ask）: 入口の --ask の結び忘れの規則を作る（判じるのは orders._ask）。ログに
   領域の在る会社のルートのタスクは --area が要り、領域の無い会社でログに目標の在る物は --under か --single が要る。
 
-行は目標を立てた会社の受信箱に置く: --goal・--goal-import は打った場所の会社の受信箱、--goal-set・--goal-update・--goal-link・
+行は目標を立てた会社の受信箱に置く: --goal は打った場所の会社の受信箱、--goal-set・--goal-update・--goal-link・
 --ask … --under はその目標の最初の行が在る受信箱。
 """
 

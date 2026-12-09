@@ -469,10 +469,6 @@ path = "areas"
 depends_on = ["goals", "nodes.deliver", "taskcore"]
 
 [[modules]]
-path = "goals_import"
-depends_on = ["goals", "nodes.deliver", "taskcore"]
-
-[[modules]]
 path = "endings"
 depends_on = ["filex", "ghx", "gitx", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree", "queues", "roster",
     "taskcore", "todo", "wakenames", "wakequeue", "wakestate"]
@@ -744,7 +740,7 @@ depends_on = ["catchup_depts", "catchup_open", "catchup_tidy", "deptstart", "ghx
 # 段 18（dispatch から分けた apicmds と routing。タスク a1e13d）
 [[modules]]
 path = "apicmds"
-depends_on = ["api_core", "areas", "boardview", "goals", "goals_import", "nodes.deliver", "ports"]
+depends_on = ["api_core", "areas", "boardview", "goals", "nodes.deliver", "ports"]
 
 # 段 19（routing は段 18 の apicmds を読む）
 [[modules]]

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """goal ノード: 目標（ログの行の種類 goal・goal_update・goal_link）の射影。外には書かない。流れは goals.py（--goal・--goal-set・
---goal-update・--goal-link・--goals・--goal-import）と --ask … --under、形と決めた事は docs/ledger.md の「目標」と
+--goal-update・--goal-link・--goals）と --ask … --under、形と決めた事は docs/ledger.md の「目標」と
 docs/specs/2026-12-05-goals-board-design.md。
 
 目標は持ち主の目標（source owner）と AI が追っている物（source ai）を同じ形の行で持ち、終わりの有る物だけを目標にする（終わりの無い

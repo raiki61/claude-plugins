@@ -82,7 +82,7 @@ def first_commands(a, ports):
         print("止めた: --input は --call と一緒にだけ使う")
         return 2
     if a.md:
-        print("止めた: --md はもう無い。--board はログだけを読む。md のカードは --goal-import <md> でログへ移す（docs/board.md）")
+        print("止めた: --md はもう無い。--board はログだけを読む（docs/board.md）")
         return 2
     return NEXT
 
@@ -90,7 +90,7 @@ def first_commands(a, ports):
 def goal_commands(a, ports):
     """目標・領域のコマンド（_goal）と、それらとだけ一緒に使う引数の確かめ。"""
     goal_cmds = [n for n, v in (("--goal", a.goal), ("--goal-set", a.goal_set), ("--goal-update", a.goal_update),
-                                ("--goal-link", a.goal_link), ("--goals", a.goals), ("--goal-import", a.goal_import), ("--area-add", a.area_add),
+                                ("--goal-link", a.goal_link), ("--goals", a.goals), ("--area-add", a.area_add),
                                 ("--area-set", a.area_set), ("--area-link", a.area_link), ("--areas", a.areas), ("--goal-move", a.goal_move))
                  if v is not None and v is not False]
     if len(goal_cmds) > 1:
