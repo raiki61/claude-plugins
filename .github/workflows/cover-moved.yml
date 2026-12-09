@@ -6,6 +6,11 @@ name: cover-moved
 # 2026-12-06 に graphloops を消したときに外した（頼み 1727d2）
 on:
   workflow_dispatch:
+    inputs:
+      red:
+        description: 赤の腕で新しい側から外す 1 件の node id（tests/py をルートに書く）。空なら赤の腕を撃たない
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -34,6 +39,19 @@ jobs:
           cat cover-root.txt
           echo "coverage_proof.py の終了コード: $rc" >> cover-root.txt
           exit "$rc"
+      # 赤の腕: 旧い側の測りを置いたまま、新しい側から 1 件を外して撃つ。はみ出し（終了 1）が出れば緑、ほかの終了コードは赤
+      - name: red arm
+        if: inputs.red != ''
+        shell: bash
+        env:
+          RED: ${{ inputs.red }}
+        run: |
+          set +e
+          python tests/py/coverage_proof.py cover-root --only-new -- --deselect "$RED" > cover-red.txt 2>&1
+          rc=$?
+          cat cover-red.txt
+          echo "coverage_proof.py の終了コード: $rc" >> cover-red.txt
+          [ "$rc" -eq 1 ]
       - name: upload
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -42,6 +60,7 @@ jobs:
           include-hidden-files: true
           path: |
             cover-root.txt
+            cover-red.txt
             cover-root/old.log
             cover-root/new.log
             cover-root/old.sh
