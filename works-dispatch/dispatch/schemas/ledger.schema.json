@@ -10,7 +10,7 @@
         "required": ["kind"],
         "properties": {
           "kind": {"type": "string", "enum": ["ask", "queued", "handed", "held", "taken", "reordered", "withdrawn", "forwarded", "deliver",
-                                              "note", "say", "waiting", "resumed", "nudged", "knot", "start", "moved", "followed", "keepalive", "compact", "hopped", "retired", "retiring", "call", "miss",
+                                              "note", "say", "told", "waiting", "resumed", "nudged", "knot", "start", "moved", "followed", "keepalive", "compact", "hopped", "retired", "retiring", "call", "miss",
                                               "remind", "reminded", "remind-done", "goal", "goal_update", "goal_link", "area", "area_link", "handover",
                                               "settled", "claim"]},
           "id": {"type": ["string", "null"]},

@@ -24,6 +24,7 @@ docs/specs/2026-10-17-reception-design.md の 3・4 章）。人の打つ入力�
   受信箱の wake/<場所の鍵>.lock の錠（wakemark.ask_lock）を取ってから属性を読み直し、未結果報告のタスクが無いときだけ書く。
 """
 
+import json
 import os
 import time
 
@@ -41,6 +42,7 @@ HOLD = ("hold", None)  # check の返り: 今は渡さず、BEAT ごとに check
 QUEUED = "queued"   # 順番待ちに積んだ知らせの種類（待ち受けは check で渡すタスクを決める）
 NOTE = "note"       # 今受けているタスクへの足し（--note）。結果報告と同じに text をそのまま渡す（ターンの途中なら、ターンの終わりの待ち受けが渡す）
 SAY = "say"         # タスクに結び付かない、返事の要らない知らせ（--say）。足しと同じに text をそのまま渡す
+TOLD = "told"       # ログの種類: 待ち受けが知らせ（結果報告・足し・--say など。順番待ちのタスクは handed）を会話に渡した（told_line）
 
 
 def pending(attrs):
@@ -121,6 +123,14 @@ def read_new(log, pos, end=None):
     except OSError:
         return [], pos, []
     return got.rows, got.pos, got.bad
+
+
+def told_line(records, names, now):
+    """待ち受けが知らせを会話に渡した印のログの 1 行（種類 TOLD。ids に渡した知らせの番号、names に待ち受けの宛先）。送る側の行の
+    status（noticed）は「待ち受けが渡す」見込みで、渡った後も書き換わらないので、渡ったかはこの行で見分ける（2026-12-10、
+    --say の知らせ 4 件が 1〜2 秒で渡っていたのに、ログが noticed だけなので渡っていないと読まれた。タスク 1ff462）。
+    to は持たない（to が字の行は知らせと読まれる。mine）。"""
+    return {"kind": TOLD, "ids": [r.get("id") for r in records], "names": list(names), "at": now}
 
 
 def wake_text(records):
@@ -270,6 +280,11 @@ class _Watch:
                 return 0
             text = "\n".join(x for x in [wake_text(said) if said else "", broken,
                                           verdict[1] if verdict and verdict[0] == "wake" else ""] if x)
+            if said:
+                try:
+                    filex.append_line(log, json.dumps(told_line(said, now_names, time.time()), ensure_ascii=False, sort_keys=True))
+                except OSError:  # noqa: S110
+                    pass   # 渡すことは止めない（印の行が無いだけで、知らせは会話に届く）
             if text:
                 return _finish(("wake", text), self.err)
         return None

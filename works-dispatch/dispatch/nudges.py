@@ -29,17 +29,23 @@ def nudge(a, ports, cwd):
     common = ports.git.common_dir(cwd)
     try:
         cfg, accounts_, sessions_, panes, companies, settings, notes = roster.survey(a.config, ports)
-        target = deliver_target.find_target(companies, gitx.root_of(common) if common else None, a.nudge, None, orders.current_role(settings, ports.git))
+        # 宛先の引き方は --say と同じ（部署の名前・「会社/名前」・PR の番号・「ブランチ」か「会社/ブランチ」。roster.find_place）
+        company, dept = roster.find_place(companies, gitx.root_of(common) if common else None, a.nudge,
+                                          orders.current_role(settings, ports.git), cfg, ports)
     except term.Error as e:
         print(f"止めた: {term.NAME} を読めない（{e}）")
         return 1
     except deliver_target.DeliverError as e:
         print(f"止めた: {e}")
         return 2
-    company, dept = target["company"], target["department"]
-    where = f"{company['name']}/{(dept or {}).get('attrs', {}).get('name') or a.nudge}"
+    if not dept["attrs"].get("role") and not dept.get("head_office"):
+        # --pr・--issue で開いた役の無い会話の作業場（ブランチか PR の番号で当たる）。受けたタスクも順番待ちも無いので、促す物が無い
+        print("\n".join(notes + [f"止めた: 「{a.nudge}」は役の無い会話の作業場（{dept.get('branch') or dept['path']}）で、受けたタスクが無いので"
+                                 "促す物が無い。その会話への知らせは --say で送る"]))
+        return 2
+    where = f"{company['name']}/{dept['attrs'].get('name') or a.nudge}"
     dest_common = ports.git.common_dir(company["root"])
-    place_dir = ports.git.git_dir(dept["path"]) if dept else None
+    place_dir = ports.git.git_dir(dept["path"])
     if not (dest_common and place_dir):
         print("\n".join(notes + [f"止めた: 「{a.nudge}」という立っている部署が無い"]))
         return 2

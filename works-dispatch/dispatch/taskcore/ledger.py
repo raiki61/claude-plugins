@@ -58,6 +58,7 @@ KINDS = {
                           # status self は依頼元がこの部署自身で知らせずに閉じた）。知らせの行は id がタスク
     "note": "ask",        # 足した（id は足しの番号、ask がタスク）
     "say": None,          # タスクに結び付かない、返事の要らない知らせを送った（--say。id は知らせの番号で、タスクではない）
+    "told": None,         # 待ち受けが知らせ（結果報告・足し・--say など）を会話に渡した（ids に知らせの番号の並び、names に待ち受けの宛先。nodes/wake.told_line）
     "waiting": "id",      # 部署がタスクを人の回答待ちと印した（--wait。why に訳。parked は --park で保留にして次のタスクを受けた）
     "resumed": "id",      # 人の文で回答待ちの印が外れた
     "nudged": "id",       # 止まった部署を動かした（--nudge）
