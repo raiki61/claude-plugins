@@ -31,6 +31,6 @@ main に入った commit の SHA が新しい版になり、自動の更新を�
 
 ## tag を作らない理由と、依存の版の範囲
 
-- `dependencies` に版の範囲（`version`）を書かない。版の番号が無いので、どの範囲にも当たらない。Claude Code の文書は、範囲に合う git の tag から入れると書くが、相対パスの plugin（このリポジトリの全部）で範囲に合う tag が無いときは、marketplace の今の写しを使い、読み込むときに範囲を確かめ、外れていれば依存する側を無効のままにする（[公式の文書](https://code.claude.com/docs/en/plugins/dependencies)）。依存は名前とマーケットだけで書き、main の今の版で解決する。
+- `dependencies` に版の範囲（`version`）を書かない。版の番号が無いので、どの範囲にも当たらない。Claude Code の文書は、範囲に合う git の tag から入れると書くが、相対パスの plugin（このリポジトリの全部）で範囲に合う tag が無いときは、marketplace の今の写しを使う。Claude Code は読み込むとき、その写しの版が `dependencies` に書かれた範囲に入るかを確かめ、外れていれば依存する側を無効のままにする。このリポジトリは範囲を書かないので、この確かめには掛からない（[公式の文書](https://code.claude.com/docs/en/plugins/dependencies)）。依存は名前とマーケットだけで書き、main の今の版で解決する。
 - graphloops が convergence-loops の下限を `dependencies` に書いていたが、2026-12-06 にプラグインごと消した。
 - [ADR 0066](adr/0066-release-tags-and-changelog.md) は tag の名前の形（`<plugin の名前>--v<版>`）と付ける commit を決めたが、tag は 1 つも作っていない（2026-10-15 に `git ls-remote --tags origin` で 0 件）。その決めは [ADR 0073](adr/0073-land-bumps-and-no-tags.md) が置き換えた。ADR 0066 と 0073 の変更の記録（`CHANGELOG.md`）の決めは、[ADR 0079](adr/0079-no-changelog-commit-messages-are-the-record.md) が引き継いで置き換えた（CHANGELOG を消し、commit の本文に一本化した）。
