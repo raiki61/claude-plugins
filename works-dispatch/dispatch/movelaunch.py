@@ -259,7 +259,8 @@ def _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, nam
     tail = deliver.tail(deliver.required_items(the_role), roster.RUN) if pending else None
     # 起動し直した会話の連絡の道（最初の文の報告の宛先と、出力の「連絡の道」）は、--move を打った会話でなく部署の依頼元（company.boss）。
     # 打った会話を宛先にすると、ほかの会社の窓口から移した部署が、同じ名前の別の会話へ報告を送った（2026-12-09、my_notes の部署 ABCD）
-    boss_account = attrs.get("boss-account") if attrs.get("boss-account") in names else None
+    # 名前とアカウントは両方そろったときだけ渡す（片方だけだと、もう片方を打った会話から読み、取り違える）
+    boss_account = attrs.get("boss-account") if attrs.get("boss") and attrs.get("boss-account") in names else None
     ns = argparse.Namespace(**{**vars(a), "task": attrs.get("name"), "branch": dept["branch"], "brief": brief,
                                "role": attrs.get("role"), "persistent": attrs.get("lifecycle") == gitx.PERSISTENT,
                                "from_name": attrs.get("boss") if boss_account else None, "from_account": boss_account,
