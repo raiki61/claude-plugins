@@ -1,7 +1,7 @@
 <!-- coldread:skip 収束ループのグラフの内部の設計の記録。持ち主とエージェントが保守する -->
 # 収束ループをグラフで表す（読み方）
 
-**graphloops は 2026-12-06 にプラグインごと消した（頼み 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。`graphloops/` の下のパスとそれを打つコマンド（`graphloops/scripts/graphcheck.py` など）は、今の main には無いので打っても動かない。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
+**graphloops は 2026-12-06 にプラグインごと消した（タスク 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。`graphloops/` の下のパスとそれを打つコマンド（`graphloops/scripts/graphcheck.py` など）は、今の main には無いので打っても動かない。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
 
 このディレクトリ（`docs/loop-graph/`）の 5 つのファイルの読み方を書いた案内。読み手は、`convergence-loops` のループの仕組みを図で掴みたい人と、グラフ実行版プラグイン `graphloops` を直す人。急ぎの依頼や期限は無く、各ループの文書（`review-loop.md` など）を読む前に、凡例と「規律 → グラフの属性」を引くために使う。
 
@@ -15,14 +15,14 @@
 |---|---|---|---|
 | review | `review-loop.json` | `review-loop.md` | （`/review-graph` は 2026-10-19 に消した。代わりに置いた `/works-factory` も 2026-12-06 に消した） |
 | research | `research-loop.json` | `research-loop.md` | `/research-graph` |
-| doctor | （まだ無い） | `doctor-loop.md` | 写しだけ |
-| firstread | （まだ無い） | `firstread-loop.md` | 写しだけ |
+| doctor | 無し | `doctor-loop.md` | 写しだけ |
+| firstread | 無し | `firstread-loop.md` | 写しだけ |
 
-JSON は各ループを「ノード（工程）＋依存＋外側の周回条件」のグラフとして持ち、グラフ実行版プラグイン `graphloops`（`graphloops/README.md`）の `scripts/graphcheck.py` が機械で確かめる。research と review の JSON は実行用のフィールド（ノードごとのプロンプト・返答の型・書き込み規則）も持ち、同じプラグインの engine で回せる。**doctor と firstread の JSON はこの差分（`graphloops` を足した一連の変更）から取り下げた**——engine（`graphloops` の、グラフを読んでノードを順に回す実行器）の実行経路に乗らない写し 1,123 行が、凍結した目的（review-loop が変更の初めに書いて以後は動かさない、変更の目的の文。この差分では review と research の 2 本を実行版にすること）の外に積まれていた。別 issue に落として、実行版を作る周に一緒に入れる。
+JSON は各ループを「ノード（工程）＋依存＋外側の周回条件」のグラフとして持ち、グラフ実行版プラグイン `graphloops`（`graphloops/README.md`）の `scripts/graphcheck.py` が機械で確かめる。research と review の JSON は実行用のフィールド（ノードごとのプロンプト・返答の型・書き込み規則）も持ち、同じプラグインの engine で回せる。**doctor と firstread の JSON はこの差分（`graphloops` を足した一連の変更）から取り下げた**——engine（`graphloops` の、グラフを読んでノードを順に回す実行器）の実行経路に乗らない写し 1,123 行が、凍結した目的（review-loop が変更の初めに書いて以後は動かさない、変更の目的の文。この差分では review と research の 2 本を実行版にすること）の外に積まれていた。
 
 取り下げにした理由は review-loop の決まりによる。review-loop では、変更が持ち込んだ問題は同じ変更の中で直すのが既定で、別 issue に切り出す（`split`）のは「既存かつこの変更と無関係」な問題だけに許される（`convergence-loops/REVIEW.md`「別 Issue への先送りを既定にするな」）。2 本の JSON はそのどちらにも当たらなかった。変更を始めた時点の版（BASE）には無く、この差分自身が足した物だった。しかもこの差分の試験 `graphloops/tests/run.sh` が検査の対象に入れていた（実測 2026-09-13）。だから `split` で残すことはできず、差分から外す（取り下げる）のが正しい形になる。持ち込んだ物ごと取り下げるのは、先送りでなく回収（同じ変更の中で片付けること）に数える（`convergence-loops/REVIEW.md`「処方の最小性」）。
 
-md は図と、図に落ちない説明（変わったこと・記録と検証器・既知の未決）を持つ。写しでも腐りにくい部分（ノードの名前・依存・役・記録のフィールド名）だけを持ち、腐りやすい部分（役のツール・観点の本文・行番号）は持たない。ツールは `agents/<役>.md`、観点は `REVIEW.md`、出典は手順書の見出し（各ノードの `source`）で指す。
+md は図と、図に落ちない説明（変わったこと・記録と検証器）を持つ。写しでも腐りにくい部分（ノードの名前・依存・役・記録のフィールド名）だけを持ち、腐りやすい部分（役のツール・観点の本文・行番号）は持たない。ツールは `agents/<役>.md`、観点は `REVIEW.md`、出典は手順書の見出し（各ノードの `source`）で指す。
 
 4 本を横断して拾い上げた規律の一覧と、LLM（大規模言語モデル）を使うアプリとしての性質は、`docs/loop-contract.md` に置く（graphloops と同じ変更で書いた**作業記録**であって、規律の権威ではない——各規律の根拠は、そのノードが引く手順書・検証器・実測の側にある）。
 
