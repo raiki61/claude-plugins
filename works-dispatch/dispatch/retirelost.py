@@ -76,7 +76,7 @@ def retire(e, source, ports):
     止めて残す（打ち直せば、残った物から続く）。"""
     for pane in e["panes"]:
         if not launch.to_shell(pane["pane_id"], ports.term, ports.pause):
-            return False, f"窓 {pane['pane_id']} をシェルに戻せない（窓の前で動いている物を手で閉じてから --retire を打ち直す）"
+            return False, f"窓 {pane['pane_id']} をシェルに戻せない（{launch.front_note(pane['pane_id'], ports.term)}）"
     for s in e["sessions"]:
         job = s.get("id") or s.get("sessionId")
         if not clean.ended(s):
