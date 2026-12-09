@@ -40,7 +40,6 @@ works-dispatch の画面（`--board`）・コマンドの出力・エラーの�
 - 結果報告の項目「残った疑問」: 会社の形（`.claude/company.toml`）の役ごとの設定 `deliver`（結果報告に必ず書く項目の名前の並び）に書いても、本文の見出しに書いても、「未解決の質問」と読む（`dispatch/nodes/deliver.py` の `ITEM_ALIASES`）。ただし、結果報告の要約の本文に前の語で書くと、送る前に語の検査（`deliver_check`）が止める（下の「前の語を止める所」）。会社の形の `deliver` に書いた前の語は、ほかの会社（my_notes など）の会社の形の分も含めて、書いた語のまま受け付け、「未解決の質問」と同じ項目として読む（別の語に書き直さず、検査でも止めない）。
 - `--state` の前の字（動いている・答え待ち・済・取り下げ・届かず）: 今の状態に読む。動いている は working、答え待ち は waiting、済 は done、取り下げ は dropped、届かず は failed（`dispatch/taskcore/ledger.py` の `OLD_STATE_WORDS`）。
 - 頭書き（タスクの本文の前に付く、依頼元などを書く見出しの行）の無い古いタスクでは、本文の最初の文から題を取る。その文が決まり文句（「〜からの頼みです」）なら飛ばし、「頼み: …」の形なら「頼み: 」を外した残りを題にする（`dispatch/deliver_legacy.py` の `COVER_RE`・`LABEL_RE`）。
-- `--goal-import` の todo.md の列「済」: 完了の列として読む（`dispatch/goals_import.py` の `DONE_COLUMNS`）。
 
 ## 調べた物
 

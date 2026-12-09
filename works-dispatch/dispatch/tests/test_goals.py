@@ -1,6 +1,6 @@
 """目標（docs/ledger.md の「目標」。設計は docs/specs/2026-12-05-goals-board-design.md の 1〜4 章と 7 章）: 行の種類 goal・goal_update・
 goal_link の射影（時刻の順の重ね合わせ・2 段の親・進みの記録・タスクとの結び）、目標のコマンド（--goal・--goal-set・--goal-update・
---goal-link・--goals・--goal-import）と --by-owner の規則・行の置き場、--ask の結び忘れの規則（--under・--single）。領域（設計 10 章。行の
+--goal-link・--goals）と --by-owner の規則・行の置き場、--ask の結び忘れの規則（--under・--single）。領域（設計 10 章。行の
 種類 area・area_link と goal の行の moved_to）の射影とコマンド（--area-add・--area-set・--area-link・--areas・--goal-move）と --ask … --area。
 ログは一時のフォルダの本物。"""
 
@@ -18,7 +18,6 @@ from .worlds import FlowWorld
 import dispatch
 import deptstart
 import goals
-import goals_import
 import orders
 import wakequeue
 from nodes import deliver, provision
@@ -31,31 +30,6 @@ G1, G2, G3, G4 = "g-111111", "g-222222", "g-333333", "g-444444"
 GID = re.compile(r"^g-[0-9a-f]{6}$")
 AID = re.compile(r"^a-[0-9a-f]{6}$")
 R1, R2 = "a-aaaaaa", "a-bbbbbb"
-
-KANBAN = """# TODO
-
-## 今日
-
-### 書類を出す
-  - due: 2026-12-05
-  - tags: [事務, 税]
-  - priority: high
-  - steps:
-      - [x] 用紙を取る
-      - [ ] 書いて出す（調べ aaaaaa）
-    ```md
-    ## 見出しに見えるメモ
-    ### これも札ではない
-    ```
-
-### 人と話す
-  - tags: []
-
-## 完了
-
-### 終わった札
-  - due: 2026-12-01
-"""
 
 
 def ask(i, at, **kw):
@@ -268,22 +242,6 @@ class AreaProject(unittest.TestCase):
         self.assertEqual(AR.resolve(areas, "無い"), (None, 0))
 
 
-class Import(unittest.TestCase):
-    def test_kanban_reads_cards_due_steps_and_memo(self):
-        cards = goals_import.kanban(KANBAN)
-        self.assertEqual([c["title"] for c in cards], ["書類を出す", "人と話す", "終わった札"])   # コードブロックの中の見出しはカードにしない
-        first = cards[0]
-        self.assertEqual(first["due"], "2026-12-05")
-        self.assertEqual(first["steps"], [[True, "用紙を取る"], [False, "書いて出す（調べ aaaaaa）"]])
-        self.assertIn("見出しに見えるメモ", first["note"])
-        self.assertEqual([c["done"] for c in cards], [False, False, True])   # 完了の列のカード
-        self.assertIsNone(goals_import.kanban("## a\n### b\n  - due: 来週\n")[0]["due"])
-
-    def test_refs_ignore_unknown_and_ambiguous_numbers(self):
-        tasks = {"20261201-000005-abcdef": {}, "20261202-000006-abcdef": {}, A: {}}
-        self.assertEqual(goals_import.refs(f"abcdef と 123456 と {A}", tasks), [A])
-
-
 class Commands(unittest.TestCase):
     """目標のコマンドを入口（dispatch.main の引数の定義と振り分け）から。会社 co と、co の受信箱を指す行を持つ会社 other。"""
 
@@ -401,10 +359,10 @@ class Commands(unittest.TestCase):
             self.assertEqual(self.cmd(*argv)[0], 2, argv)
         self.assertEqual(len(self.rows()), 1)
 
-    def test_md_is_refused_and_points_to_goal_import(self):
+    def test_md_is_refused(self):
         rc, out = self.cmd("--board", "--md", "todo.md")
         self.assertEqual(rc, 2, out)
-        self.assertIn("--goal-import", out)
+        self.assertIn("--md はもう無い", out)
 
     # ---- 2 段の親 ----
 
@@ -684,43 +642,6 @@ class Commands(unittest.TestCase):
         rc, out = self.cmd("--goals", "--all")
         self.assertEqual(rc, 0, out)
         self.assertIn("完了した目標", out)
-
-    # ---- --goal-import ----
-
-    def write_md(self):
-        md = pathlib.Path(self.tmp.name, "todo.md")
-        md.write_text(KANBAN, encoding="utf-8")
-        return str(md)
-
-    def test_import_makes_owner_goals_with_summary_completed_and_links(self):
-        deliver.log(str(self.inbox), ask(A, 1))
-        rc, out = self.cmd("--goal-import", self.write_md())
-        self.assertEqual(rc, 0, out)
-        g = self.goals()
-        by_title = {x["title"]: x for x in g.values()}
-        self.assertEqual(sorted(by_title), sorted(["書類を出す", "人と話す", "終わった札"]))   # チェックリストの行は目標にしない
-        self.assertEqual({x["source"] for x in g.values()}, {"owner"})
-        self.assertEqual({r.get("by") for r in self.rows(G.GOAL)}, {"owner"})
-        self.assertEqual({x["parent"] for x in g.values()}, {None})
-        first = by_title["書類を出す"]
-        self.assertEqual(first["due"], "2026-12-05")
-        for text in ("用紙を取る", "書いて出す", "見出しに見えるメモ"):
-            self.assertIn(text, first["summary"])
-        self.assertEqual((by_title["終わった札"]["status"], by_title["人と話す"]["status"]), ("completed", "active"))
-        self.assertEqual(G.links(self.rows(), g), {A: first["id"]})
-        self.assertEqual(valid(self.rows()), [])
-
-    def test_import_skips_owner_goals_with_the_same_title_and_dry_run_writes_nothing(self):
-        md = self.write_md()
-        rc, out = self.cmd("--goal-import", md, "--dry-run")
-        self.assertEqual((rc, self.rows()), (0, []), out)
-        self.assertIn("書類を出す", out)
-        self.owner_goal("人と話す")
-        self.assertEqual(self.cmd("--goal-import", md)[0], 0)
-        self.assertEqual(sorted(x["title"] for x in self.goals().values()), sorted(["人と話す", "書類を出す", "終わった札"]))
-        n = len(self.rows())
-        rc, out = self.cmd("--goal-import", md)   # 打ち直しても重ならない
-        self.assertEqual((rc, len(self.rows())), (0, n), out)
 
 
 class AskUnder(FlowWorld, unittest.TestCase):

@@ -64,7 +64,7 @@ id・依頼元〔呼んだ会話〕）を書く（会社の形の設計 4.2）�
                             [--goal-status active|paused|retired|completed] [--goal-source owner|ai] [--momentum on_track|at_risk|behind|-]
                             [--momentum-note <文>|-] [--done-when <文>|-] [--by-owner] [--dry-run]
         python3 dispatch.py --goal-update <目標> --text <一言> [--about <タスク番号>] [--dry-run] | --goal-link <タスク番号> (--under <目標> | --single) [--dry-run]
-        python3 dispatch.py --goals [--all] | --goal-import <md> [--dry-run]（Markdown Kanban の md を持ち主の目標としてログへ移す）
+        python3 dispatch.py --goals [--all]
         python3 dispatch.py --area-add <題> [--text <要約>] [--order <数>] [--dry-run] | --areas [--all]
         python3 dispatch.py --area-set <領域> [--title <題>] [--text <要約>|-] [--order <数>|-] [--area-status active|archived] [--dry-run]
         python3 dispatch.py --area-link <タスク番号> --area <領域>|- [--dry-run] | --goal-move <目標> --area <領域> [--by-owner] [--dry-run]
@@ -211,7 +211,7 @@ def _parser_remind_goals(ap):
     ap.add_argument("--board", action="store_true", help="ログだけから、「要対応」（入力待ちのタスク・期限の近い目標・目標に上げる候補）・目標の木・AI が追っている物・"
                     "領域ごとのタスク・完了の 5 つのセクションのページを出す（127.0.0.1 だけで待ち受け、ログが変われば開き直さずに描き直す。docs/board.md）")
     ap.add_argument("--port", type=int, metavar="番号", help=f"--board と一緒に: 待ち受けるポート（省けば {board.PORT}）")
-    ap.add_argument("--md", metavar="ファイル", action="append", help=argparse.SUPPRESS)   # 前の版の --board --md。打たれたら --goal-import を案内して止める
+    ap.add_argument("--md", metavar="ファイル", action="append", help=argparse.SUPPRESS)   # 前の版の --board --md。打たれたら止める
     ap.add_argument("--goal", metavar="題", help="目標をログに立てる（--goal-source・--by-owner・--under・--text・--on・--order を付けられる。"
                     "docs/ledger.md の「目標」）")
     ap.add_argument("--goal-set", metavar="目標", help="目標を直す（g- 付きの id か 6 文字。書いたフィールドだけ直し、値を - にすると消す。持ち主の目標の親・"
@@ -219,8 +219,6 @@ def _parser_remind_goals(ap):
     ap.add_argument("--goal-update", metavar="目標", help="目標の進みの一言を書く（--text に一言、--about にタスク番号）")
     ap.add_argument("--goal-link", metavar="タスク番号", help="タスクを目標に結ぶ・結び直す（--under <目標>）か外す（--single）")
     ap.add_argument("--goals", action="store_true", help="開いている目標の木と、結んだタスクの数と状態を出す（--all で completed・retired も）")
-    ap.add_argument("--goal-import", metavar="md", help="Markdown Kanban の md（~/todo/todo.md など）のカードを持ち主の目標に、書いたタスク番号を"
-                    "結ぶタスクにしてログへ移す（同じ題の持ち主の目標が在るカードは移さない。--dry-run で見るだけ）")
     ap.add_argument("--goal-source", metavar="owner|ai", help="--goal・--goal-set と一緒に: 持ち主の目標（owner）か AI が追っている物（ai。--goal の既定）")
     ap.add_argument("--goal-status", metavar="状態", help="--goal-set と一緒に: active・paused・retired・completed")
     ap.add_argument("--by-owner", action="store_true", help="--goal・--goal-set・--goal-update・--goal-link と一緒に: 持ち主の言葉で書く"

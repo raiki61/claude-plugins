@@ -82,7 +82,7 @@ dispatch.py --goal-set <目標> [--title <題>] [--text <要約>|-] [--under <�
 dispatch.py --goal-update <目標> --text <一言> [--about <タスク番号>] [--dry-run]
 dispatch.py --goal-link <タスク番号> (--under <目標> | --single) [--dry-run]
 dispatch.py --goals [--all]
-dispatch.py --goal-import <md> [--dry-run]
+dispatch.py --goal-import <md> [--dry-run]   # 2026-12-09 に消した（7 章）
 dispatch.py --ask <宛先> --text <タスク> (--under <目標> | --single)
 ```
 
@@ -172,6 +172,8 @@ AI が追っている物（2）
 - 量は 1 台の機械の数千行で、今のページ（標準ライブラリの HTTP サーバーと 1 枚の HTML）で足りる。版上げで壊れたときに戻す先も要らない。
 
 ## 7. todo.md から移す（1 度だけ）
+
+移し終えたので、`--goal-import` は 2026-12-09 に消した（タスク 7ff668）。移した `goal`・`goal_link` の行はログに残り、ほかの行と同じに読む。`--md` を打たれたときは止めるだけにした。
 
 - `--goal-import <md>` は、Markdown Kanban の md（`~/todo/todo.md`）のカード 1 枚を、持ち主の目標（`source = owner`、`by = owner`）1 件にする。持ち主が「移して」と言った（タスク 99f423 の目的 4）ので、`--by-owner` は要らない。
 - カードの期限（`- due:`）は `due` に、メモ（``` で囲んだ所）とチェックリストは `summary` に写す（チェックリストの行は目標にしない。目標は 2 段までで、タスクにならない持ち主の用事は、要れば目標を立てて書く）。完了の列（「済」「完了」「done」）のカードは `completed` にする。md の列の名前（今日・今週末など）は写さない。

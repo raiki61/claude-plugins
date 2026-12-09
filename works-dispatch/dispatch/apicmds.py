@@ -12,7 +12,6 @@ import api_core
 import areas
 import boardview
 import goals
-import goals_import
 from nodes import deliver
 
 
@@ -123,7 +122,7 @@ def goal(a, ports, which):
                "--goal-set": ("title", "text", "under", "on", "order", "goal-status", "goal-source", "momentum", "momentum-note", "by-owner",
                               "done-when"),
                "--goal-update": ("text", "about", "by-owner"), "--goal-link": ("under", "single", "by-owner"), "--goals": ("all",),
-               "--goal-import": (), "--area-add": ("text", "order"), "--area-set": ("title", "text", "order", "area-status"),
+               "--area-add": ("text", "order"), "--area-set": ("title", "text", "order", "area-status"),
                "--area-link": ("area",), "--areas": ("all",), "--goal-move": ("area", "by-owner")}[which]
     flags = {"goal-source": a.goal_source, "goal-status": a.goal_status, "by-owner": a.by_owner, "under": a.under, "text": a.text, "on": a.on,
              "order": a.order, "momentum": a.momentum, "momentum-note": a.momentum_note, "about": a.about, "single": a.single,
@@ -135,5 +134,5 @@ def goal(a, ports, which):
         return 2
     cwd = os.getcwd()
     return {"--goal": goals.add, "--goal-set": goals.change, "--goal-update": goals.note, "--goal-link": goals.link,
-            "--goals": goals.show, "--goal-import": goals_import.migrate, "--area-add": areas.add, "--area-set": areas.change,
+            "--goals": goals.show, "--area-add": areas.add, "--area-set": areas.change,
             "--area-link": areas.link, "--areas": areas.show, "--goal-move": areas.move}[which](a, ports, cwd)

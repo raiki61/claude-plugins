@@ -101,8 +101,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `reorg.py` — 組み直しの流れ（`--reorg`・`--desk`）。
 - `handover.py` — 引き継ぎの流れ（`--handover`）。
 - `reminds.py` — リマインダーの流れ。
-- `goals.py` — 目標（`--goal`・`--goal-set`・`--goal-update`・`--goal-link`・`--goals`）の流れと、`--ask` の結び忘れの規則。`--goal-import` は `goals_import.py` に分けた。
-- `goals_import.py` — `--goal-import`（Markdown Kanban の md のカードを持ち主の目標に 1 度だけ移す。md を読む `kanban`・`refs`、移す行を決める `plan_import`、入口の `migrate`）。`goals.py` から分けた。
+- `goals.py` — 目標（`--goal`・`--goal-set`・`--goal-update`・`--goal-link`・`--goals`）の流れと、`--ask` の結び忘れの規則。
 - `areas.py` — 領域（`--area-add` など）の流れ。
 - `taskclaim.py` — 部署がタスクを取る（claim）所。
 - `todo.py` — `--todo` の流れ。
