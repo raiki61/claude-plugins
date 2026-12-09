@@ -29,6 +29,15 @@ class MoveFront(MoveWorld, unittest.TestCase):
         self.assertEqual(self.stopped, [("c1", "d")])
         self.assertEqual(len(seen), 1)
 
+    def test_the_own_talk_is_found_by_whole_words_of_the_command_line(self):
+        # herdr は前のコマンドを 1 本の字（cmdline）で返すことがある。--resume=<id> の形も同じ会話
+        dept = {"panes": [{"pane_id": "P", "agent_session": None}]}
+        attrs = {"session": "s-dept", "job": "d"}
+        self.assertTrue(movelaunch._own_talk(dept, attrs, "P", ["claude --resume s-dept"]))
+        self.assertTrue(movelaunch._own_talk(dept, attrs, "P", ["claude", "--resume=s-dept"]))
+        self.assertFalse(movelaunch._own_talk(dept, attrs, "P", ["claude --resume s-dept-2"]))
+        self.assertTrue(movelaunch._own_talk({"panes": [{"pane_id": "P", "agent_session": "s-dept"}]}, attrs, "P", ["claude"]))
+
     def test_the_departments_own_talk_is_not_ended_in_the_middle_of_a_turn(self):
         self.ports.term.front[self.window] = ["claude-a1", "--resume", "s-dept"]
         self.ports.term.agent = lambda pane: {"agent": "claude", "agent_status": "working"}
@@ -40,6 +49,7 @@ class MoveFront(MoveWorld, unittest.TestCase):
         self.assertEqual((seen, self.stopped), ([], []))
 
     def test_a_talk_in_front_that_is_not_the_departments_own_is_left_and_the_reason_says_how_to_close_it(self):
+        # 短い id（d）が語の一部（claude-a1 の d）に重なるだけでは、部署自身の会話と見ない
         self.ports.term.front[self.window] = ["claude-a1", "--name", "べつの会話"]
         seen, task = self.fake_task()
         with mock.patch.object(deptstart, "_task", task):
