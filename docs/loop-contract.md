@@ -37,7 +37,7 @@
 **内容**: 「見るな・書くな」を言い渡しでなく、役割 agent の `tools:` で物理的に塞ぐ。遮断系はツールゼロ、採点する側はどの役も書くツール（Write / Edit / NotebookEdit）を持たない。`investigator` だけは Bash を持つ——Bash で書けるので、この役だけは定義で塞げない。
 
 **今どこが守っているか**: **機械**。`tests/run.sh` の agent 定義の検査が全 agent の `tools:` を読み、書くツールの不在（`WRITE_TOOLS`）・遮断系の `tools: []`・`model` の値を検査する。`general-purpose` の起動禁止、手順書へのモデル名の写し禁止、役名の付いていない起動の禁止、どの手順書からも使われない役（孤児）の検出も同じ検査群。
-`investigator` の書き換えだけは**散文＋機械の突合**——4 本とも「起動前後で `git status --porcelain` を突き合わせろ」と書き、doctor は記録の `mod_check` フィールドを必須にし（`doctor-record.py` の `validate()`）、firstread は `git_status_match` が `True` でなければ阻害要因にする（`firstread-record.py` の `blockers()`）。review と research は**散文だけ**。review 0.31.1 は加えて、ゲートの赤の確認を「本物の作業ツリーを壊さず `mktemp -d` の写しの上で」と書く——作業ツリー突合は前後 2 点の比較なので、壊して戻すサイクルを原理的に検出できない（端点は必ず一致する）。
+`investigator` の書き換えだけは**散文＋機械の突合**——4 本とも「起動前後で `git status --porcelain` を突き合わせろ」と書き、doctor は記録の `mod_check` フィールドを必須にし（`doctor-record.py` の `validate()`）、firstread は `git_status_match` が `True` でなければ阻害要因にする（`firstread-record.py` の `blockers()`）。review は P1 全体の前後の突合を記録の `worktree_check` に必須にする（下の M）。research は**散文だけ**。review 0.31.1 は加えて、ゲートの赤の確認を「本物の作業ツリーを壊さず `mktemp -d` の写しの上で」と書く——作業ツリー突合は前後 2 点の比較なので、壊して戻すサイクルを原理的に検出できない（端点は必ず一致する）。
 
 **どう確かめるか**: 既存テストで足りる（agent の定義）。`investigator` の突合は review / research にも記録のフィールドとして足せる。**ツールで塞げるのはツールだけ**——ハーネスが注入する文脈は塞げない（→ T）。**遮断はツールの不在だけでなく起動方法まで含めて初めて成立する**——Agent ツールで起動した時点で CLAUDE.md が入るので、ツールゼロの役は別プロセスで起動する（T の実測。graphloops は `mode: cli` で機械化した）。
 
@@ -114,7 +114,7 @@
 
 **内容**: 総ラウンドが上限に達したら（上限の周を終えた時点で）「収束せず」として必ず停止し報告する。収束前の打ち切りでなく、非収束を検知する上限。連続 2 ラウンドと**同一カウンタ**。review 5・research 4（軽量は 1 で打ち切り）・doctor 6（6 ラウンド目の完了で停止）・firstread 上限なし（止め時は人が決める）。
 
-**今どこが守っているか**: graphloops＝**機械**（engine の `max_rounds`——review 5・research 4——に達したら converge が黙って止めずに人に諮る。continue と答えると上限が 1 周ぶんだけ延び、stop と答えると未収束のまま報告に進む。無人実行なら止まる。台本で検査済み）。散文の 4 本は**散文だけ**。0.31.1 でも review-record.py に上限の検査は無い（`round >= 1` のみ。2026-09-12 に全文を読んで確認）。research / doctor は `rounds_total` の下限のみ。
+**今どこが守っているか**: graphloops＝**機械**（engine の `max_rounds`——review 5・research 4——に達したら converge が黙って止めずに人に諮る。continue と答えると上限が 1 周ぶんだけ延び、stop と答えると未収束のまま報告に進む。無人実行なら止まる。台本で検査済み）。review は検証器が**機械**で止める合図を出す（`review-record.py` が、記録の `round` が `review_rules.py` の `RUNAWAY_ROUNDS` 以上で収束していなければ「暴走ガード（総ラウンドの上限）に達した」と出し、`--json` の `stop` を `round_limit` にする。上限を越えた周の記録は不正にせず、越えた周の数を知らせる）。research / doctor は `rounds_total` の下限のみで、散文だけ。
 
 **どう確かめるか**: テストを足せる——ラウンド番号は記録に既にあり、上限は定数 1 個。**最初に機械側へ移すべき規律**。
 
@@ -151,9 +151,9 @@
 
 **内容**: ループが対象リポジトリを汚さない。doctor は走査前後の `git status --porcelain` と `git stash list` の突合を最終報告の必須フィールドに。firstread は `git status` の 2 回目を**外に立てた役の判定が出揃った直後・自分が直しを当てる前**に取り、先に書いた答え・記録・写しを作業ツリーの外に置く。review 0.31.1 は P1 の前後で `git status --short`・`git stash list`・`git diff --shortstat <BASE>` を突き合わせ（ツール名で列挙しない）、`git add -N` がこの手順の唯一の index への書き込みなので途中で終わったら `git reset -- <path>` で戻す。research は `investigator` の前後で突合。
 
-**今どこが守っているか**: doctor は**機械**（`mod_check`）、firstread は**機械**（`git_status_match`）＋**散文**（2 回目のタイミング）、review / research の散文版は**散文だけ**。graphloops＝**機械**（P1 の前後で `git status --porcelain`・`git stash list`・その周に固めた版の木の id（本物の index を写した一時 index に `add -A` した木）を突き合わせ、違えば止める——stash で退避しても stash の一覧が突合に入る。investigator の instance の前後は `git status --porcelain` だけを突き合わせる（stash と木の id は P1 の門だけ）。writer 自身の変更は `done` / `next` の `--accept-tree-change <理由>` で痕跡付きで通す——実測 2026-09-12: P1 の途中で engine を直したら次が 10 回同じ理由で止まった）。
+**今どこが守っているか**: doctor は**機械**（`mod_check`）、firstread は**機械**（`git_status_match`）＋**散文**（2 回目のタイミング）、review は**機械**（記録の必須フィールド `worktree_check`。値は `review_rules.py` の `WORKTREE_CHECK`。書かなければ記録の不正、取らなかったと書けば阻害要因）、research の散文版は**散文だけ**。graphloops＝**機械**（P1 の前後で `git status --porcelain`・`git stash list`・その周に固めた版の木の id（本物の index を写した一時 index に `add -A` した木）を突き合わせ、違えば止める——stash で退避しても stash の一覧が突合に入る。investigator の instance の前後は `git status --porcelain` だけを突き合わせる（stash と木の id は P1 の門だけ）。writer 自身の変更は `done` / `next` の `--accept-tree-change <理由>` で痕跡付きで通す——実測 2026-09-12: P1 の途中で engine を直したら次が 10 回同じ理由で止まった）。
 
-**どう確かめるか**: review / research にも記録のフィールドとして足せる。
+**どう確かめるか**: review は既存テストで足りる（`worktree_check` を欠く・取らなかったと書く記録の腕）。research にも記録のフィールドとして足せる。
 
 ## N. 厚みの三段
 
@@ -306,7 +306,7 @@
 
 上の A〜AB から、新しいコマンドで落ちやすい順に:
 
-1. **暴走ガードの上限**（I）——散文の 4 本は散文だけ（graphloops は機械）。検証器に足すのが最も安い
+1. **暴走ガードの上限**（I）——research / doctor は散文だけ（review は検証器が止める合図を出す）。検証器に足すのが最も安い
 2. **連続 2 ラウンド**（H）——research / doctor は自己申告フィールド。review 0.31.1 と同じディレクトリ渡しに落とせる
 3. **前のラウンドを渡さない**（D）——機械では確かめられない。ランタイムが入力の要約を記録に書く形にしないと永久に散文
 4. **版とモデルが記録に無い**（Y）——4 本とも無し

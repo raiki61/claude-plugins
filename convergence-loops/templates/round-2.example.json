@@ -1,6 +1,10 @@
 {
   "base": "0000000000000000000000000000000000000000",
   "round": 2,
+  "worktree_check": {
+    "status": "restored",
+    "restored": "整合性の grader が検証のために src/api/search.py の上限の検査を外して戻し忘れていた——git checkout -- src/api/search.py で戻し、戻した後の 3 つが P1 の前と一致することを確かめた"
+  },
   "materials": {
     "base_determination": {
       "status": "clean",

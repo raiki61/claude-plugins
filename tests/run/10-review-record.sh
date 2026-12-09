@@ -60,6 +60,10 @@ VALUE = {
     "carry-from-not-applicable": lambda r: r["materials"]["procedure_trace"].update(
         status="carried_over", from_round=1, reason="前と同じ"
     ),
+    # P1 の前後の作業ツリーの突合。書かない・語彙の外・戻したのに何を戻したかが無い。
+    "drop-worktree-check": lambda r: r.pop("worktree_check"),
+    "bad-worktree-status": lambda r: r["worktree_check"].update(status="probably-same"),
+    "restored-without-what": lambda r: r.update(worktree_check={"status": "restored"}),
 }
 # 「型が違う」系。値の書き換えだけでは個別の型検査が一度も発火しない。
 TYPE = {
@@ -71,6 +75,7 @@ TYPE = {
     "bad-unit-type": lambda r: r["units"].__setitem__(0, "not-an-object"),
     "bad-reviews-type": lambda r: r.update(reviews=[]),
     "bad-from-round-type": lambda r: r["materials"]["prior_decisions"].update(from_round="1"),
+    "bad-worktree-type": lambda r: r.update(worktree_check=True),
 }
 # 個別の検査を通り抜け、末尾の例外境界だけが受け止めるもの。
 BOUNDARY = {
@@ -156,6 +161,8 @@ for name, mutate in {
                                "origin": "consistency", "status": "held", "reason": "権限エラー"})),
     "material-not-run": lambda r: r["materials"]["hygiene"].update(
         status="not_run", reason="時間切れで飛ばした"),
+    # 突合を取らなかった周は、ほかに阻害が無くても収束しない（round-3 の雛形は阻害 0 なので、exit 1 はこの 1 件だけから来る）。
+    "worktree-not-run": lambda r: r.update(worktree_check={"status": "not_run", "reason": "P1 の前に取り忘れた"}),
     # 同じ key が 1 ラウンドに 2 つ在ると、履歴も台帳も後勝ちで潰れる。
     "dup-key": lambda r: r["units"].append(clone((r["units"][0]))),
     # 「見つけた」と書いた素材が在るのに units が空。
@@ -457,6 +464,24 @@ nok = work / "name-ok"; nok.mkdir()
 (nok / "archive-deadbeef").mkdir()
 (nok / ".DS_Store").write_text("x", encoding="utf-8")
 
+# 暴走ガード。毎周べつの [block] が 1 件ずつ残る周を並べる（同じキーが続かないので stuck の振り分け要求は立たない）。
+def churn(n):
+    return r1_at(n, [{"key": f"src/api/churn.py:step{n} — 周 {n} に出た欠陥", "label": "block"}])
+# 阻害 0 で P-R まで済んだ周（r1_at の R3 / R4 は not_applicable なので、そのままだと P-R の飛ばしが阻害に立つ）。
+def settled(n):
+    r = r1_at(n, [])
+    r["reviews"]["R3"] = r["reviews"]["R4"] = {"status": "pass", "reason": "見た"}
+    return r
+hist("runaway-4", [churn(n) for n in range(1, 5)])
+hist("runaway-5", [churn(n) for n in range(1, 6)])
+hist("runaway-6", [churn(n) for n in range(1, 7)])
+# 5 周目に阻害は消えたが、前の周に在ったので連続 2 ラウンドが立たない（収束していない）。
+hist("runaway-5-accounting", [churn(n) for n in range(1, 5)] + [settled(5)])
+# 残る阻害が全部、前の周から持ち越した保留の問いに帰属している周でも、上限の周の止める訳は暴走ガード。
+hist("runaway-5-waiting", [with_q(r1_at(n, [{"key": BK, "label": "block"}]), FQ) for n in range(1, 6)])
+hist("runaway-5-converged", [churn(n) for n in range(1, 4)] + [settled(4), settled(5)])
+hist("runaway-6-converged", [churn(n) for n in range(1, 5)] + [settled(5), settled(6)])
+
 th2 = r1_at(2, [{"key": BK, "label": "block"}])
 th2["questions"] = [{"key": "新規が出続ける", "kind": "thrash", "status": "held", "reason": "件数が落ちない"}]
 hist("q-thrash-silent", [r1_at(1, [{"key": BK, "label": "block"}]), th2])
@@ -593,6 +618,10 @@ bad-from-round-type|'from_round' は数で書け
 bad-scalars-type|'scalars' が object でない
 null-scalars|'scalars' が object でない
 unhashable-status|想定外の例外（TypeError）
+drop-worktree-check|必須のフィールド 'worktree_check' が無い
+bad-worktree-status|worktree_check の status が不正
+restored-without-what|worktree_check は status=restored なので 'restored' が要る
+bad-worktree-type|'worktree_check' が object でない
 CASES
 expect_output 2 '"exit": 2, "stop": null, "text": ' "--json は不正な記録でも exit 2 と stop null の JSON を出す" \
     "$PY_BIN" "$RECORD" --json "$WORK/drop-base"
@@ -620,6 +649,7 @@ done <<'CASES'
 1|material-not-run|素材 'hygiene' が未実施
 2|dup-key|突合の識別子なので 1 ラウンドに 1 つ
 1|found-no-units|素材が found なのに units が空
+1|worktree-not-run|P1 の前後の作業ツリーの突合が未実施: P1 の前に取り忘れた
 CASES
 expect_output 1 "残存——過去のラウンドにも在った" "同じ [block] キーが 2 ラウンド残れば残存の印を出す" \
     "$PY_BIN" "$RECORD" "$WORK/stuck"
@@ -728,6 +758,23 @@ expect_output 1 '"exit": 1, "stop": "premise_escalate", "text": ' "--json は前
     "$PY_BIN" "$RECORD" --json "$WORK/q-premise-escalate"
 expect_output 1 '"exit": 1, "stop": "work_exhausted", "text": ' "--json は答え無しに進める仕事が無いことを stop のキーで出す" \
     "$PY_BIN" "$RECORD" --json "$WORK/q-depends"
+# 暴走ガード（上限 5 周）。上限の周に収束していなければ止める合図を出し、上限の手前と、上限の周の収束では出さない。
+expect_output 1 '"exit": 1, "stop": null, "text": ' "暴走ガードは上限の手前の周では止める合図を出さない" \
+    "$PY_BIN" "$RECORD" --json "$WORK/runaway-4"
+expect_output 1 "暴走ガード（総ラウンドの上限）に達した（round 5・上限 5）" "上限の周に阻害が残れば暴走ガードとして止める" \
+    "$PY_BIN" "$RECORD" "$WORK/runaway-5"
+expect_output 1 '"exit": 1, "stop": "round_limit", "text": ' "--json は暴走ガードを stop のキーで出す" \
+    "$PY_BIN" "$RECORD" --json "$WORK/runaway-5"
+expect_output 1 '"exit": 1, "stop": "round_limit", "text": ' "上限の周に阻害が消えても、連続 2 ラウンドが立たなければ暴走ガードで止める" \
+    "$PY_BIN" "$RECORD" --json "$WORK/runaway-5-accounting"
+expect_output 1 '"exit": 1, "stop": "round_limit", "text": ' "上限の周は、残る阻害が保留の問いに帰属するだけでも止める訳を暴走ガードにする" \
+    "$PY_BIN" "$RECORD" --json "$WORK/runaway-5-waiting"
+expect_output 0 $'持ち越しが古すぎないかは人が見ろ。\n' "上限の周に収束したら暴走ガードの知らせを足さない" \
+    "$PY_BIN" "$RECORD" "$WORK/runaway-5-converged"
+expect_output 1 "上限を 1 周越えている——人が続けると決めた周でないなら" "上限を越えた周の記録は不正にせず、止める合図に越えた周の数を添える" \
+    "$PY_BIN" "$RECORD" "$WORK/runaway-6"
+expect_output 0 "上限を 1 周越えている——人が続けると決めた周でないなら" "上限を越えた周に収束しても、越えたことを知らせる" \
+    "$PY_BIN" "$RECORD" "$WORK/runaway-6-converged"
 expect_output 2 "2 ラウンド連続の残存＝stuck）のに問いの台帳に無い: R2" \
     "unit の key が R の名前と同じでも、別の域の問いはそのユニットを指したことにならない" \
     "$PY_BIN" "$RECORD" "$WORK/domain-separation"

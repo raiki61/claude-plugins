@@ -1,6 +1,9 @@
 {
   "base": "0000000000000000000000000000000000000000",
   "round": 1,
+  "worktree_check": {
+    "status": "match"
+  },
   "materials": {
     "base_determination": {
       "status": "clean",
