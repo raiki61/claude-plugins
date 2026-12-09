@@ -37,4 +37,5 @@
 ## 門と CI の段
 
 この置き場は [.github/workflows/test.yml](../../.github/workflows/test.yml) の pytest の job の段 root pytest と、
-[.review-checks.json](../../.review-checks.json) の suite の root pytest が回す。fence（[fence.py](fence.py)）は 1 回の起動に 1 つの置き場しか載せない。
+[.review-checks.json](../../.review-checks.json) の suite の root pytest が回す。飛ばした試験と、試験が 1 件も無いファイルを失敗にするチェック
+（[fence.py](fence.py)。[conftest.py](conftest.py) が pytest の起動のたびに掛ける）は、この置き場を回す起動だけに掛かる。
