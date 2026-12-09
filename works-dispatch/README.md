@@ -87,7 +87,7 @@ Other uses (opening the PRs where it is your turn [your own PRs where it is your
 
 ## Run arsenal workflows from a conversation
 
-The `arsenal` skill runs a workflow of arsenal (https://github.com/raiki61/arsenal , AI workflows on Archon, for example `review-change`) from a Claude Code conversation and brings the result back. It follows arsenal's own `skills/run-workflow/SKILL.md` and only swaps the launcher for `dispatch/arsenal.py`, which adds Claude Code's authentication to the child environment (Claude Code does not pass `CLAUDE_CODE_OAUTH_TOKEN` to the conversation's Bash commands). arsenal is found through `ARSENAL_ROOT` (a clone) or the installed arsenal plugin.
+The `arsenal` skill runs a workflow of arsenal (https://github.com/raiki61/arsenal , AI workflows on Archon, for example `review-change`) from a Claude Code conversation and brings the result back. It follows arsenal's own `skills/run-workflow/SKILL.md` and only swaps the launcher for `dispatch/arsenal.py`, which adds Claude Code's authentication to the child environment (Claude Code does not pass `CLAUDE_CODE_OAUTH_TOKEN` to the conversation's Bash commands). arsenal is found only through `ARSENAL_ROOT`, a clone of arsenal. Do not enable the arsenal plugin next to this skill: its own `run-workflow` skill answers the same request ("run review-change with arsenal") without adding authentication, so the conversation could pick the entry that stops at `Credential preflight failed`. Keep this skill as the single entry and disable the plugin (`claude plugin disable arsenal@arsenal`).
 
 ## Keep the board running and get phone notifications
 

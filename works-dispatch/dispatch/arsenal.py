@@ -9,9 +9,9 @@
 認証は会話の口（ports.chat の auth_env。中身はリポジトリの libs/claude-auth の写し）で足す。足した段の名前は標準エラーに出し、
 トークンの値はどこにも出さない。
 
-置き場の探し方（先の物を採る）:
-1. 環境変数 ARSENAL_ROOT（clone を使うとき。Claude Code の settings.json の env に書けば会話の Bash に届く）
-2. Claude Code に入れた arsenal のプラグインの置き場（会話の口の plugin_paths）
+置き場は環境変数 ARSENAL_ROOT（arsenal の clone。Claude Code の settings.json の env に書けば会話の Bash に届く）だけで決める。
+arsenal のプラグインの置き場は読まない: プラグインを有効にすると、そのスキル run-workflow が同じ頼み（「arsenal で、この変更をレビューして」）で
+起動し、認証を足さない道が残る。会話から arsenal を呼ぶ入口は、スキル skills/arsenal の 1 つにする。
 手順（ワークフローの選び方・待ち方・結果の読み方）はここに持たない。正本は arsenal の skills/run-workflow/SKILL.md。
 """
 
@@ -24,7 +24,6 @@ import sys
 from ports import chat
 
 ROOT_ENV = "ARSENAL_ROOT"
-PLUGIN = "arsenal"
 LAUNCH = pathlib.Path("engine", "launch", "arsenal.ts")
 
 
@@ -32,18 +31,14 @@ def _launchable(root):
     return (pathlib.Path(root) / LAUNCH).is_file()
 
 
-def find_root(env, plugin_paths=chat.plugin_paths):
+def find_root(env):
     """(置き場, 見つからない訳)。見つからなければ置き場は None。"""
     named = env.get(ROOT_ENV)
-    if named:
-        if _launchable(named):
-            return named, ""
+    if not named:
+        return None, "環境変数 %s が無い（arsenal の clone の置き場を書く）" % ROOT_ENV
+    if not _launchable(named):
         return None, "%s=%s に %s が無い" % (ROOT_ENV, named, LAUNCH.as_posix())
-    paths, why = plugin_paths(PLUGIN)
-    for path in paths:
-        if _launchable(path):
-            return path, ""
-    return None, why or "入れた %s のプラグイン（%s）に %s が無い" % (PLUGIN, "、".join(paths), LAUNCH.as_posix())
+    return named, ""
 
 
 def main(argv):

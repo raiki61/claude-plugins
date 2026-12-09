@@ -9,6 +9,8 @@ arsenal（https://github.com/raiki61/arsenal ）のワークフローを、こ�
 
 なぜ置き換えるか: Claude Code は会話の Bash の子に `CLAUDE_CODE_OAUTH_TOKEN` を渡さず、arsenal は認証を決めない。arsenal の起動スクリプトを会話から直に打つと `Credential preflight failed` で止まる。下の入口は、認証を足した子として起動スクリプトを呼ぶ。
 
+会話から arsenal を呼ぶ入口は、このスキル 1 つにする。arsenal はプラグインとしては入れず（有効にすると、そのスキル `arsenal:run-workflow` が同じ頼みで起動し、認証を足さずに止まる道が残る）、clone を環境変数 `ARSENAL_ROOT` で指す。
+
 ## 手順
 
 1. arsenal の置き場を出す。
@@ -17,12 +19,12 @@ arsenal（https://github.com/raiki61/arsenal ）のワークフローを、こ�
    bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch/arsenal.py" where
    ```
 
-   置き場は、環境変数 `ARSENAL_ROOT`（clone を使うとき）、無ければ Claude Code に入れた arsenal のプラグインの置き場。見つからなければ、出力の 1 行と次の 2 つの道を使う人に見せて止まる。入れる・設定するのは使う人で、代わりにしない。
-   - プラグインを入れる: `claude plugin install arsenal --marketplace raiki61/arsenal`（arsenal の README の入れ方）
-   - clone を使う: clone の置き場を `ARSENAL_ROOT` に書く（Claude Code の settings.json の `env` に書けば会話の Bash に届く）
-2. `<置き場>/skills/run-workflow/SKILL.md` を読み、その手順に従う。その手順は、arsenal のプラグインの置き場を変数（名前は CLAUDE_PLUGIN_ROOT。ここに `$` と波括弧で書くと、Claude Code がこのプラグインの置き場に置き換えてしまうので、名前だけを書く）で書いている。読んだ手順の中のその変数は、次のとおり置き換えて打つ。
+   置き場は、環境変数 `ARSENAL_ROOT` が指す arsenal の clone。無い・指した所に起動スクリプトが無いときは、出力の 1 行と次の入れ方を使う人に見せて止まる。入れる・設定するのは使う人で、代わりにしない。
+   - arsenal を clone し（`git clone https://github.com/raiki61/arsenal`）、その置き場を `ARSENAL_ROOT` に書く（Claude Code の settings.json の `env` に書けば会話の Bash に届く）。
+   - arsenal のプラグインを入れているなら、無効にする（`claude plugin disable arsenal@arsenal`）。
+2. `<置き場>/skills/run-workflow/SKILL.md` をファイルとして読み、その手順に従う。その手順は、arsenal のプラグインの置き場を変数（名前は CLAUDE_PLUGIN_ROOT。ここに `$` と波括弧で書くと、Claude Code がこのプラグインの置き場に置き換えてしまうので、名前だけを書く）で書いている。読んだ手順の中のその変数は、次のとおり置き換えて打つ。
    - 起動スクリプト（`bun "<その変数>/engine/launch/arsenal.ts"` の形の部分）は、このプラグインの入口 `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch/arsenal.py"` に置き換える（後ろの引数はそのまま）。
-   - それ以外のその変数（ワークフローの一覧 `workflows/`・README・`install-archon.ts` など）は、1 の置き場に置き換える。
+   - それ以外のその変数（ワークフローの一覧・README・`install-archon.ts` など）は、1 の置き場に置き換える。
 
 ## 落とし穴
 

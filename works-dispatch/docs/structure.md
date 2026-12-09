@@ -195,7 +195,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 - `ports.py` — 移り変わりの激しい外のツールの口を、どのツールが受け持つかを決める 1 か所（`term` は今 herdr、`chat` は今 Claude Code）。
 - `herdr.py` — herdr への口。
-- `claudex.py` — Claude Code への口。裏の会話の一覧・起動のコマンドと環境変数の名前・止める（stop）と消す（rm）・入れたプラグインの置き場（`plugin_paths`）・子に足す認証（`auth_env`）・会話の画面の入力フィールドの読み方・フックの入出力の形。次の 3 本に分けた残り。
+- `claudex.py` — Claude Code への口。裏の会話の一覧・起動のコマンドと環境変数の名前・止める（stop）と消す（rm）・子に足す認証（`auth_env`）・会話の画面の入力フィールドの読み方・フックの入出力の形。次の 3 本に分けた残り。
 - `claudex_talk.py` — アカウントの設定のフォルダの決め方と、その中の会話の記録（transcript）の読み方（最後の答え・出来事・裏で動く処理の数）。読むだけで、何も書かない。`ports.chat_talk`。
 - `claudex_proc.py` — 会話の処理（Claude Code のプロセス）を `ps` で読む（親をたどる・動いているか・一時停止か・起きた時刻・裏の Bash の数）。`ports.chat_proc`。
 - `claudex_trust.py` — フォルダの信頼の印（`.claude.json` の `projects`）を読む・付ける。元の clone の信頼を作業場へ引き継ぐ。`ports.chat_trust`。
