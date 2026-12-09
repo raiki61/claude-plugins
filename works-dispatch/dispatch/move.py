@@ -9,6 +9,8 @@ always の部署の会話は、起動したアカウントが 5 時間か 1 週�
 
 - 部署（裏の会話。claude --bg）: 窓の attach の画面をシェルに戻し（launch.to_shell）、前の会話を claude stop で止め、--task と同じ道
   （deptstart._task）で同じ名前・ブランチ・役の会話を、移る先のアカウントで起動する。依頼元の属性（company.boss など）はそのまま残す。
+  窓の前で部署自身の会話が裏でなく動いていれば（`claude --resume <id>` で開き直した形）、窓口と同じく /exit で終えてから止める
+  （movelaunch._clear_window）。ほかの物が前に居て戻せなければ、前に居る物と窓で閉じる手を訳に出す（launch.front_note）。
 - 本社の窓口（持ち主の前で動く会話。--desk で名付けた物）: 窓口の窓に /exit を打って前の会話を終え、同じペインで
   `<移る先のコマンド> --name <窓口の名前> [--model …] [--effort …] [--settings <役の設定のファイル>] <最初の文>` を打つ。窓口の役に
   起動の設定（会社の形の [roles.settings]）が有れば、代表の clone の .git の場所に書いて --settings で渡す（--task が部署に渡すのと

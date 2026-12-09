@@ -168,6 +168,40 @@ def end_stale_attach(pane, h=term):
     return True
 
 
+# 窓の前に居る物の見分け（front_kind）: シェルだけ・裏の会話を開いた attach の画面・窓の前で動く会話（`claude --resume <id>` などで
+# 開いた、裏でない会話。herdr が会話と見る）・ほか（vim・dev server など）
+SHELL, ATTACH, TALK, OTHER = "shell", "attach", "talk", "other"
+
+
+def front_kind(pane, h=term):
+    """窓の前に居る物の (種類, 前で動くコマンドの並び)。種類は SHELL・ATTACH・TALK・OTHER。読めなければ h.Error。"""
+    if h.shell_in_front(pane):
+        return SHELL, []
+    commands = h.foreground(pane)
+    if chat.attach_view(commands):
+        return ATTACH, commands
+    if (h.agent(pane) or {}).get("agent") == chat.AGENT:
+        return TALK, commands
+    return OTHER, commands
+
+
+def front_note(pane, h=term):
+    """窓の前をシェルに戻せないときの、前に居る物と、持ち主が窓で閉じる手（訳に添える字）。"""
+    try:
+        kind, commands = front_kind(pane, h)
+    except h.Error as e:
+        return f"窓 {pane} を読めない（{e}）"
+    shown = "・".join(commands)[:120] or "-"
+    if kind == ATTACH:
+        return f"前に裏の会話を開いた attach の画面（{shown}）が残り、Ctrl+Z と Esc でもシェルに戻らない。その窓で Ctrl+Z を押して閉じてから打ち直す"
+    if kind == TALK:
+        return (f"前で裏でない会話（{shown}）が動いている。その会話のターンが終わってから、その窓で {chat.EXIT} を打って閉じ、"
+                "シェルが戻ってから打ち直す")
+    if kind == OTHER:
+        return f"前で会話でない物（{shown}）が動いている。それを終えてから打ち直す"
+    return "シェルに戻った。打ち直す"
+
+
 # 窓の前をシェルに戻すまでに見る回数（1 回ごとに pause）
 SHELL_LOOKS = 10
 

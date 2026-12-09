@@ -153,7 +153,7 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
     attrs = dept["attrs"]
     pane = next((p["pane_id"] for p in dept["panes"]), None)
     job = attrs.get("job") or attrs.get("session")
-    failed = _stop_dept_chat(a, dept, old_acc, ports, attrs, pane, job)
+    failed, exited = _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job)
     if failed:
         return failed
     # 止めた後の属性で続ける。読んだ後、止めるまでの間に前の会話の待ち受けが順番待ちのタスクを渡していれば（属性のタスクと依頼元を
@@ -171,11 +171,12 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
     rc = task(cfg, repo, ns, ports, extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
     if rc == 0:
         return 0, None
-    return rc, _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, ports)
+    return rc, _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, ports, exited)
 
 
-def _stop_dept_chat(a, dept, old_acc, ports, attrs, pane, job):
-    """部署の裏の会話を止める（窓をシェルに戻し、会話を止め、止まるのを待つ）。止められなければ (終了の値, 言葉)、止めたら None。"""
+def _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job):
+    """部署の裏の会話を止める（窓をシェルに戻し〔_clear_window〕、会話を止め、止まるのを待つ）。(止められなければ (終了の値, 言葉)・止めたら None,
+    窓の前の会話を /exit で終えたか)。"""
     talk = deliver_target.window(dept)
     if talk and not a.if_limited:
         # 部署の窓で持ち主と話す会話（社長室など）を、ターンの途中や打ちかけの字の上から止めない（窓口の /exit と同じ守り）。
@@ -183,15 +184,16 @@ def _stop_dept_chat(a, dept, old_acc, ports, attrs, pane, job):
         try:
             held = _held(talk, ports, "部署", "止めない", attrs)
         except term.Error as e:
-            return 1, f"部署の窓 {talk} を読めない（{e}）"
+            return (1, f"部署の窓 {talk} を読めない（{e}）"), False
         if held:
-            return NOT_NOW, held
-    if pane and not launch.to_shell(pane, ports.term, ports.pause):
-        return 1, f"部署の窓 {pane} をシェルに戻せない（attach の画面を手で閉じてから打ち直す）"
+            return (NOT_NOW, held), False
+    cleared, exited = _clear_window(company, dept, attrs, pane, ports) if pane else (None, False)
+    if cleared:
+        return cleared, exited
     if job:
         ok, said = ports.stop_session(old_acc.config_dir if old_acc else None, job)
         if not ok:
-            return 1, f"前の会話 {job} を止められない（{said}）"
+            return (1, f"前の会話 {job} を止められない（{said}）"), exited
         for _ in range(STOP_LOOKS):
             try:
                 items = ports.list_sessions(old_acc.config_dir if old_acc else None)
@@ -200,7 +202,38 @@ def _stop_dept_chat(a, dept, old_acc, ports, attrs, pane, job):
             if not any(s.get("name") == attrs.get("name") and s.get("state") not in ("done", "failed", "stopped") for s in items):
                 break
             ports.pause()
-    return None
+    return None, exited
+
+
+def _clear_window(company, dept, attrs, pane, ports):
+    """部署の窓の前をシェルに戻す。(戻せなければ (終了の値, 言葉)・戻したら None, 前の会話を /exit で終えたか)。前が裏の会話を開いた
+    attach なら閉じ（launch.to_shell）、前で部署自身の会話が裏でなく動いていれば（_own_talk）、窓口と同じく /exit を打って終える。
+    後の claude stop は、裏の会話が無ければ
+    止まったとみなす（chat.stop_session）。2026-12-09 に arsenal で、VM が落ちて裏の処理が消えた部署を、ほかの会話が窓に
+    `claude --resume <id>` で手で開き直した後、--move が attach の画面だけを閉じに行き、4 回続けて移せなかった。"""
+    try:
+        kind, commands = launch.front_kind(pane, ports.term)
+    except term.Error as e:
+        return (1, f"部署の窓 {pane} を読めない（{e}）"), False
+    if kind == launch.TALK and _own_talk(dept, attrs, pane, commands):
+        held = _exit_held(pane, ports, "部署", attrs)
+        if held:
+            return held, False
+        sid = attrs.get("session")
+        stuck = keys.exit_talk(pane, ports.term, ports.pause, lambda text: provision.mark(
+            dept["path"], company["root"], {wakenames.TYPED: wakenames.typed_mark(sid, text)}, ports.git))
+        return ((1, f"部署の窓 {pane} の前の会話を終えられない（{stuck}）") if stuck else None), True
+    if not launch.to_shell(pane, ports.term, ports.pause):
+        return (1, f"部署の窓 {pane} をシェルに戻せない（{launch.front_note(pane, ports.term)}）"), False
+    return None, False
+
+
+def _own_talk(dept, attrs, pane, commands):
+    """窓の前で動く会話が、部署自身の会話か（herdr がそのペインに見る会話の id か、前で動くコマンドの字に、属性の会話の id か短い id が在る）。
+    ほかの会話（持ち主が窓で開いた別の会話など）は終えない。"""
+    ids = [x for x in (attrs.get("session"), attrs.get("job")) if x]
+    seen = next((p.get("agent_session") for p in dept["panes"] if p.get("pane_id") == pane), None)
+    return bool(ids) and (seen in ids or any(x in c for x in ids for c in commands))
 
 
 def _clear_stopped_marks(company, dept, attrs, hold, ports):
@@ -229,8 +262,9 @@ def _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings):
     return ns, tail
 
 
-def _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, ports):
-    """新しい会話が立たなかったときの戻し。止めた前の会話を attach で戻し、結果を言葉にする。"""
+def _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, ports, exited=False):
+    """新しい会話が立たなかったときの戻し。止めた前の会話を attach で戻し（窓の前の裏でない会話を /exit で終えていれば〔exited〕、
+    窓口と同じく --resume で戻す。裏の会話は無いので attach では戻らない）、結果を言葉にする。"""
     # 新しい会話が立たなかった: 止めた前の会話を attach で戻す（裏の会話は止めても記録が残り、attach で前の続きから戻る）。
     # 新しい会話が立っていて窓につなぐ所だけ落ちたなら戻さない（同じ部署の会話を 2 つ立てない）
     try:
@@ -240,13 +274,16 @@ def _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, port
         risen = True   # 確かめられなければ戻さない
     if risen:
         back = "移る先のアカウントに同じ名前の会話が立っているか、確かめられないので戻さない"
+    elif pane and exited and attrs.get("session"):
+        back = launch.bring_back(pane, f"{old_acc.command if old_acc else chat.COMMAND} --resume {attrs['session']}", ports.term)
     elif pane and job:
         back = launch.bring_back(pane, chat.attach_command(old_acc.command if old_acc else None, job), ports.term)
     else:
         back = "戻す窓か会話の id が無い"
     if back is None:
         provision.mark(dept["path"], company["root"], {k: attrs.get(k) for k in ("session", "job", "account", wakenames.LAUNCHED, "cleared")}, ports.git)
-    return "--task と同じ道で起動できなかった（上の出力を見る）。" + ("前の会話を attach で戻した" if back is None else f"前の会話も戻せなかった（{back}）")
+    how = "--resume" if exited else "attach"
+    return "--task と同じ道で起動できなかった（上の出力を見る）。" + (f"前の会話を {how} で戻した" if back is None else f"前の会話も戻せなかった（{back}）")
 
 
 def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=None):
@@ -257,17 +294,9 @@ def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=
     pane = next((p["pane_id"] for p in dept["panes"] if sid and p.get("agent_session") == sid), None)
     if pane is None:
         return 1, "窓口の会話の居るペインが分からない（属性の会話 company.session の居るペインが無い）"
-    try:
-        held = _held(pane, ports, "窓口", f"{chat.EXIT} を打たない", attrs)
-        box = None if held else chat.typed(ports.term.read(pane, 40, ansi=True))
-        if wakenames.own_typed(box, attrs):
-            box = keys.wipe_box(pane, ports.term, ports.pause)   # 機械が打って残ったコマンドの後ろに /exit を続けて打たない
-        if box:   # 読み直す間に人が打ち足したか、消えなかった
-            held = f"窓口の窓 {pane} の入力フィールドに字（「{box[:20]}」）が在るので{chat.EXIT} を打たない（持ち主が打ちかけの字を消さない）"
-    except term.Error as e:
-        return 1, f"窓口の窓 {pane} を読めない（{e}）"
+    held = _exit_held(pane, ports, "窓口", attrs)
     if held:
-        return NOT_NOW, held
+        return held
     the_role, _ = orders.shape_role(company["root"], settings, attrs.get("role"), ports.git)
     warn = None
     try:
@@ -294,6 +323,22 @@ def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=
         # 戻した会話は前の設定のまま。同じ値で区切りのたびに起動し直しと戻しを繰り返さない（会社の形が替われば試し直す）
         provision.mark(company["root"], company["root"], {wakenames.RESTART_KEPT: rolelaunch.launch_key(the_role)}, ports.git)
     return 1, (got["detail"] or got["status"]) + ("。前の会話を --resume で戻した" if back is None else f"。前の会話も戻せなかった（{back}）")
+
+
+def _exit_held(pane, ports, who, attrs):
+    """窓の前の会話に /exit を打つ前の見直し。打ってよければ None、ほかは (終了の値, 訳)。今は打たない（_held。ターンの途中か人の打ちかけの字）
+    なら NOT_NOW、窓を読めなければ 1。機械が打って入力フィールドに残ったコマンド（wakenames.own_typed）は Ctrl+U で消してから見直す
+    （後ろに /exit を続けて打たない）。"""
+    try:
+        held = _held(pane, ports, who, f"{chat.EXIT} を打たない", attrs)
+        box = None if held else chat.typed(ports.term.read(pane, 40, ansi=True))
+        if wakenames.own_typed(box, attrs):
+            box = keys.wipe_box(pane, ports.term, ports.pause)
+        if box:   # 読み直す間に人が打ち足したか、消えなかった
+            held = f"{who}の窓 {pane} の入力フィールドに字（「{box[:20]}」）が在るので{chat.EXIT} を打たない（持ち主が打ちかけの字を消さない）"
+    except term.Error as e:
+        return 1, f"{who}の窓 {pane} を読めない（{e}）"
+    return (NOT_NOW, held) if held else None
 
 
 def _held(pane, ports, who, act, attrs):

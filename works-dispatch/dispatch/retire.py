@@ -232,7 +232,7 @@ class _Retire:
             return None
         for pane in self.dept["panes"]:
             if not launch.to_shell(pane["pane_id"], self.ports.term, self.ports.pause):
-                return self.kept(f"窓 {pane['pane_id']} をシェルに戻せない（窓の前で動いている物を手で閉じてから --retire を打ち直す）")
+                return self.kept(f"窓 {pane['pane_id']} をシェルに戻せない（{launch.front_note(pane['pane_id'], self.ports.term)}）")
         ok, said = self.ports.stop_session(self.r["config_dir"], self.r["session"])
         if not ok:
             return self.kept(f"会話 {self.r['session']} を止められない（{said}）")

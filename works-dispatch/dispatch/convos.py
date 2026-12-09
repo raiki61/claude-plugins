@@ -203,7 +203,7 @@ def _came_back(pane, ports):
         try:
             screen = ports.term.read(pane, 6)
             alive = (ports.term.agent(pane) or {}).get("agent") and not EXITED.search(screen or "") \
-                and "No job matching" not in (screen or "") and (os.name == "nt" or not ports.term.shell_in_front(pane))
+                and not chat.no_session(screen) and (os.name == "nt" or not ports.term.shell_in_front(pane))
         except term.Error:
             alive = False
         if alive:

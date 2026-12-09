@@ -25,7 +25,9 @@ COMPACT = "/compact"   # 会話を要約に置き換えて続ける打ち込み�
 EXIT = "/exit"         # 前の会話を終えてシェルに戻す打ち込み
 RELOAD = "/reload-plugins"   # 起きている会話にプラグインを読み直させる打ち込み
 CONFIG_ENV = "CLAUDE_CONFIG_DIR"   # アカウントの設定のフォルダを渡す環境変数
-NO_JOB = "No job matching"   # rm・stop・attach が、その id の裏の会話が無いときに返す言葉の頭（2.1.303 で見た）
+# rm・stop・attach が、その id の裏の会話が無いときに返す言葉の頭。2.1.303 は「No job matching」、2.1.340 は「No session matching」
+# （2026-12-09 に rm・stop・attach で見た）。どちらも見分ける（no_session）
+NO_JOB = ("No job matching", "No session matching")
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"   # Bash のツールの子に渡る、打った会話の id
 PROJECT_ENV = "CLAUDE_PROJECT_DIR"   # stdio の MCP のサーバーに渡る、プロジェクトのルート（https://code.claude.com/docs/en/mcp ）
 JOB_ENV = "CLAUDE_JOB_DIR"   # 裏の会話の処理に渡る、その処理の置き場（名前が短い id）
@@ -266,16 +268,27 @@ def remove_session(config_dir, session_id, runner=_default_runner, base_env=None
     会話が作った worktree でなければ、worktree は残して会話だけを消した）。鍵は要らず、設定のフォルダだけで通った。
     rm がその id の会話を見つけない（「No job matching」。2.1.303 で見た言葉）ときは、消す会話がもう無いので消えたとみなす（2026-10-20 に
     claude-plugins の部署の --retire が、一覧に在った止まった会話をこの言葉で断られて残った）。"""
-    p = runner(["claude", "rm", session_id], env=_env(config_dir, base_env))
+    return _end_job(["claude", "rm", session_id], config_dir, runner, base_env)
+
+
+def _end_job(argv, config_dir, runner, base_env):
+    """裏の会話を終える claude のコマンド（rm・stop）を打つ。(通ったか、その id の会話がもう無いか, claude の言葉)。"""
+    p = runner(argv, env=_env(config_dir, base_env))
     said = ((p.stdout or "") + (p.stderr or "")).strip()[:500]
-    return p.returncode == 0 or said.startswith(NO_JOB), said
+    return p.returncode == 0 or no_session(said), said
+
+
+def no_session(said):
+    """claude の言葉が、その id の裏の会話が無いという断り（NO_JOB）か。"""
+    return any(x in (said or "") for x in NO_JOB)
 
 
 def stop_session(config_dir, job, runner=_default_runner, base_env=None):
     """そのアカウントの裏の会話を止める（`claude stop <id>`。会話の記録は残り、attach で戻せる）。書く口。(止まったか, claude の言葉)。
-    窓に attach の画面が開いたままだと、attach が会話を再開させるので、先に窓をシェルに戻す（launch.to_shell）。"""
-    p = runner(["claude", "stop", job], env=_env(config_dir, base_env))
-    return p.returncode == 0, ((p.stdout or "") + (p.stderr or "")).strip()[:500]
+    窓に attach の画面が開いたままだと、attach が会話を再開させるので、先に窓をシェルに戻す（launch.to_shell）。
+    stop がその id の裏の会話を見つけない（no_session）ときは、止める会話がもう無いので止まったとみなす（rm と同じ。2026-12-09 に、VM が
+    落ちて裏の処理が消えた部署を手で --resume した窓で、/exit の後の stop がこの言葉で断られ、--move が止まる形だった）。"""
+    return _end_job(["claude", "stop", job], config_dir, runner, base_env)
 
 
 def job_tmp(config_dir, session_id, env=None):
