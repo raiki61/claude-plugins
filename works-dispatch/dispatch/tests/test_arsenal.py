@@ -5,6 +5,7 @@
 
 import pathlib
 import unittest
+import unittest.mock
 
 import arsenal
 from . import scratch
@@ -23,6 +24,11 @@ class FindRoot(unittest.TestCase):
     def test_named_root_with_the_launcher_is_used(self):
         named = self.launchable("clone")
         self.assertEqual(arsenal.find_root({arsenal.ROOT_ENV: named}), (named, ""))
+
+    def test_named_root_under_home_is_expanded(self):
+        named = self.launchable("clone")
+        with unittest.mock.patch.dict("os.environ", {"HOME": str(self.base)}):
+            self.assertEqual(arsenal.find_root({arsenal.ROOT_ENV: "~/clone"}), (named, ""))
 
     def test_named_root_without_the_launcher_stops_and_says_where(self):
         root, why = arsenal.find_root({arsenal.ROOT_ENV: str(self.base)})
