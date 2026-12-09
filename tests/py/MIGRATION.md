@@ -190,16 +190,16 @@
 - **赤の腕**: `--only-new` で旧い側を回し直さずに新しい側だけを回し、`-- --deselect "test_review_record.py::test_validator[<id>]"`
   で 1 件を外す。id は台帳の表の「移した先」の列の値をそのまま渡す（node id は tests/py をルートに作る。`tests/py/` を頭に付けると
   何も外れない）。何も外れなければ、ツールは pytest の要約の「N deselected」を見て終了 2 で止まる。外した検査だけが通していた行が
-  あれば終了 1 になる。どの 1 件で赤になるかは、旧い側の測りを取った回に決めてここに書く
+  あれば終了 1 になる
 - 限り: 測るのは行だけで、分岐は測らない。新しい側の同じプロセスの行は 1 つの文脈（`new`）にまとまる
-
-**結果: 包含は未実施（2026-09-28 の周も）。** 撃つ口は CI の手で起動する job（[.github/workflows/cover-moved.yml](../../.github/workflows/cover-moved.yml) の段
-root cover）だが、回す側の token では起動できない（dispatch が 403）。engine の子の中では tests/run.sh の入口が旧い側のセクションの回しを拒み、
-coverage_proof.py は本物の bash で台本のセクションを回すので、ローカルでも書く子の中でも撃たない（人の方針）。測るのは起動できる人の
-`gh workflow run cover-moved.yml` だけで、成果物 cover-moved の cover-root.txt（ツールの出力と終了コードの 1 行）を読んで結果をここに書く。赤の腕は、その回の cover-root/old を置き場に戻して `--only-new` と
-`-- --deselect` で撃つ（外す 1 件はその回の出力から決める）。包含が立つまで台本の review-record.py のセクションは消さない（台本を消す条件の 4 は必須——
-[docs/adr/0067 の台本を消す条件](../../docs/adr/0067-test-migration-layer2-and-removal-conditions.md#台本を消す条件)）。
-graphloops の台本の 6 関数を消した周（2026-09-28）も、台本の review-record.py のセクションは第二の検査として残した（人のゲート 2026-09-28 の round 3）。
+- 撃つ口: CI の手で起動する job（[.github/workflows/cover-moved.yml](../../.github/workflows/cover-moved.yml) の段 root cover。
+  `gh workflow run cover-moved.yml`）。coverage_proof.py は本物の bash で台本のセクションを回すので、ローカルでも書く子の中でも撃たない
+  （人の方針）。成果物 cover-moved の cover-root.txt に、ツールの出力と終了コードの 1 行が残る。赤の腕は、その回の cover-root/old を
+  置き場に戻して `--only-new` と `-- --deselect` で撃ち、外す 1 件はその回の出力から決める
+- 台本の review-record.py のセクションを消してよい条件（包含はその必須の 1 つ）は
+  [docs/adr/0067 の台本を消す条件](../../docs/adr/0067-test-migration-layer2-and-removal-conditions.md#台本を消す条件)が決める
+- 2026-09-28 の周は、回す側（当時の graphloops の engine）の token では cover-moved.yml を起動できず（dispatch が 403）、包含を測らなかった。
+  graphloops の台本の 6 関数を消したこの周も、台本の review-record.py のセクションは第二の検査として残した（人のゲート 2026-09-28 の round 3）
 
 ### 変異の腕（2026-12-06 に外した）
 
@@ -210,16 +210,6 @@ graphloops の台本の 6 関数を消した周（2026-09-28）も、台本の r
 
 ### 門と CI の段
 
-この置き場は門に載った（0.22.0 の取りまとめ。問いの台帳の fork の推し A）: [.github/workflows/test.yml](../../.github/workflows/test.yml) の
+この置き場を回すのは次の 2 つ（門に載せたのは 0.22.0 の取りまとめ。問いの台帳の fork の推し A）: [.github/workflows/test.yml](../../.github/workflows/test.yml) の
 pytest の job の段 root pytest（test の job と同じ OS）と、[.review-checks.json](../../.review-checks.json) の suite の root pytest。fence は 1 回の起動に
 1 つの置き場しか載せない（2026-12-06 までは graphloops/tests/py と別の起動で回していた。fence は 2026-12-06 にこの置き場へ移した）。
-
-### 台本の側を消す run でやること
-
-- ledger.py と、それを見る検査（`test_ledger_*`）を同じ変更で消す。coverage_proof.py とその検査（`test_coverage_proof_*`）は消さない——
-  以後の削除で包含を測り直すツール（人のゲート 2026-09-28 の round 2 の条件 4。親の推しで通した）
-- **生成の正本の向きを逆にする。** 今は壊した記録の作り方の正本が台本の `write_broken_records` に在り、broken_records.py がそれを読む。
-  台本の review-record.py のセクションを消しても、research-record.py・doctor-record.py のセクションが同じ記録を使うので、生成は残る。その run
-  （か、fork が「tests/py の外を触ってよい」と答えた周）で、heredoc の本文を broken_records.py へ移し、台本の `write_broken_records` が
-  `python3 tests/py/broken_records.py <ROOT> <WORK>` を起動する形にする。broken_records.py の関数の形の検め（HEAD・TAIL）も、そこで消える
-- 件数の定数は直さない（2026-11-18 に消した。消した検査の一覧はルートの tests/removed-tests.py が出すので、結果報告に書く）
