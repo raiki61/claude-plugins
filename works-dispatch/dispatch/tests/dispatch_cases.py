@@ -96,6 +96,11 @@ class FakeHerdr(WorktreeHerdr):
     def foreground(self, pane):
         return self.front.get(pane, ["claude"] if pane in self.talking else ["/bin/sh"])
 
+    front_pid = {}   # ペイン → 前で動いている処理の番号（front_processes）。無ければ None
+
+    def front_processes(self, pane):
+        return [{"pid": self.front_pid.get(pane), "argv": self.foreground(pane)}]
+
     def send_keys(self, pane, *keys):
         self.writes.append(("send_keys", pane, *keys))
 

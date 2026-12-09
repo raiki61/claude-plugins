@@ -588,7 +588,7 @@ depends_on = ["deliver_front", "gitx", "nodes.deliver", "nodes.provision", "node
 [[modules]]
 path = "movelaunch"
 depends_on = ["config", "convos", "deliver_target", "filex", "gitx", "nodes.accounts", "nodes.deliver", "nodes.keys", "nodes.launch",
-    "nodes.provision", "nodes.role", "nodes.wake", "orders", "ports", "rolelaunch", "roster", "wakenames", "wakestate"]
+    "nodes.provision", "nodes.role", "nodes.wake", "orders", "ports", "rolelaunch", "roster", "wakenames", "wakestate", "windows"]
 
 [[modules]]
 path = "nudges"
