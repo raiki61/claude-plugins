@@ -172,24 +172,37 @@ def _resume_background(dept, acc, full, pane, ports, found, source):
     """裏の会話の一覧から消えた部署の会話を、`<アカウントのコマンド> --bg --resume <長い id>` で同じ id のまま裏で続けさせ
     （最初の文は付けない。会話は手の空いたまま居て、始まりの待ち受けが渡す）、attach で窓に出す。名前・設定（部署の作業場の .git の
     場所に書いた役の設定、無ければ部署の既定）・model・effort は、部署を立てたときと同じ（属性 company.launched。effort の inherit は
-    旗を付けない。呼んだ会話の値は今は分からない）。(戻ったペインか None, 言葉)。
+    立てたときと同じく、打った会話の effort〔chat.effort_of〕に解き、分からなければ旗を付けない）。(戻ったペインか None, 言葉)。
+    同じ id の会話がほかで動いていれば（会話の一覧に、終わっていない同じ id の会話が在る。手で別の窓に `claude --resume` で開いた形）、
+    --bg --resume は 2 つ目の写しを起動する（`claude --help` の --bg）ので打たない。一覧に出ない会話は見分けられない。
     裏の会話の一覧から消えても、会話の記録が残っていれば同じ短い id で戻る（2026-12-09 に 2.1.340 で、claude rm で一覧から外した
     会話で確かめた。attach は「No session matching」と断り、--bg --resume の後の attach で戻った）。"""
     a = dept["attrs"]
+    command = acc.command if acc else chat.COMMAND
+    try:
+        running = [x for x in ports.list_sessions(acc.config_dir if acc else None)
+                   if x.get("sessionId") == full and x.get("state") not in ("done", "failed", "stopped")]
+    except chat.Error:
+        running = []
+    if running:
+        where = running[0].get("pid") or running[0].get("id") or "-"
+        return None, (f"部署の会話 {full} は裏の会話の一覧に無いが、ほかで動いている（処理 {where}）ので、裏で続けさせない（2 つ目の写しを立てない）。"
+                      f"その会話を {chat.EXIT} で閉じてから打ち直す")
     try:
         launched = json.loads(a.get(wakenames.LAUNCHED) or "{}")
     except ValueError:
         launched = {}
+    if not isinstance(launched, dict):
+        launched = {}
+    effort = chat.effort_of(ports.env) if launched.get("effort") == rolelaunch.INHERIT else launched.get("effort")
     try:
         own = os.path.join(ports.git.git_dir(dept["path"]), rolelaunch.SETTINGS_FILE)
     except (gitx.GitError, OSError):
         own = ""
     settings = own if own and os.path.isfile(own) else ports.department_settings()
-    command = acc.command if acc else chat.COMMAND
     name = a.get("name") or os.path.basename(dept["path"])
     got = launch.start_background({"account": {"command": command}}, pane, name, settings, None, ports.term, pause=ports.pause,
-                                  model=launched.get("model"), effort=None if launched.get("effort") == rolelaunch.INHERIT else launched.get("effort"),
-                                  resume=full)
+                                  model=launched.get("model"), effort=effort, resume=full)
     resumed = f"{command} --bg --resume {full}"
     if got["status"] != "sent":
         return None, f"部署の裏の会話が一覧に無く、ペイン {pane} で {resumed} を打ったが起動できなかった（{got['detail'] or got['status']}）"

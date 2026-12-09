@@ -53,6 +53,17 @@ class ReviveResume(FlowWorld, unittest.TestCase):
         nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
         self.assertEqual([r["status"] for r in nudged], ["revived"])
 
+    def test_a_talk_still_running_elsewhere_is_not_resumed_as_a_second_copy(self):
+        # 同じ id の会話が一覧に動いていれば（手で別の窓に --resume で開いた形）、--bg --resume は写しを立てるので打たない
+        listed = self.ports.list_sessions
+        self.ports.list_sessions = lambda cdir, include_done=False: listed(cdir, include_done) + [
+            {"pid": 63340, "sessionId": FULL, "name": "調べ", "kind": "interactive", "status": "idle"}]
+        self.job_lost()
+        rc, out = self.main(self.src, "--nudge", "調べ")
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.runs(), ["claude-a1 attach d86de8bd"])
+        self.assertIn("ほかで動いている（処理 63340）", out)
+
     def test_an_attach_that_fails_for_another_reason_is_not_resumed(self):
         # 裏の会話が在るのに戻らない（attach の画面が終わった）なら、--bg --resume で 2 つ目を立てない
         self.job_lost("Session d86de8bd has exited.")

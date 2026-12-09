@@ -21,6 +21,7 @@ import roster  # noqa: E402
 import deliver_target  # noqa: E402
 import wakenames  # noqa: E402
 import wakestate  # noqa: E402
+import windows  # noqa: E402
 from nodes import accounts, deliver, keys, launch, provision, role, wake  # noqa: E402
 
 
@@ -166,7 +167,7 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
     brief = os.path.join(ports.git.git_dir(dept["path"]), "move-brief.md")
     pathlib.Path(brief).write_text(text_of(attrs) + _handoff_line(os.path.join(ports.git.git_dir(dept["path"]), wakenames.HANDOFF)) + "\n",
                                    encoding="utf-8")
-    ns, tail = _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings)
+    ns, tail = _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, [x.name for x in cfg.accounts])
     repo = config.repo_at(cfg, company["root"], ports.origin)
     rc = task(cfg, repo, ns, ports, extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
     if rc == 0:
@@ -249,15 +250,20 @@ def _clear_stopped_marks(company, dept, attrs, hold, ports):
                                                    **({"cleared": ask} if done else {})}, ports.git)
 
 
-def _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings):
-    """--task の道へ渡す引数（Namespace）と、受けているタスクがあるときの結びの文。"""
+def _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, names=()):
+    """--task の道へ渡す引数（Namespace）と、受けているタスクがあるときの結びの文。names は設定のアカウントの名前（依頼元のアカウントが
+    その中に在るときだけ渡す。無い名前を渡すと --task の道が止める）。"""
     ask = attrs.get("ask")
     pending = ask and attrs.get("delivered") != ask
     the_role, _ = orders.shape_role(company["root"], settings, attrs.get("role"), ports.git)
     tail = deliver.tail(deliver.required_items(the_role), roster.RUN) if pending else None
+    # 起動し直した会話の連絡の道（最初の文の報告の宛先と、出力の「連絡の道」）は、--move を打った会話でなく部署の依頼元（company.boss）。
+    # 打った会話を宛先にすると、ほかの会社の窓口から移した部署が、同じ名前の別の会話へ報告を送った（2026-12-09、my_notes の部署 ABCD）
+    boss_account = attrs.get("boss-account") if attrs.get("boss-account") in names else None
     ns = argparse.Namespace(**{**vars(a), "task": attrs.get("name"), "branch": dept["branch"], "brief": brief,
-                               "role": attrs.get("role"), "persistent": attrs.get("lifecycle") == gitx.PERSISTENT, "from_name": None,
-                               "from_account": None, "only_account": chosen, "base": None, "dry_run": False,
+                               "role": attrs.get("role"), "persistent": attrs.get("lifecycle") == gitx.PERSISTENT,
+                               "from_name": attrs.get("boss") if boss_account else None, "from_account": boss_account,
+                               "only_account": chosen, "base": None, "dry_run": False,
                                # 部署だけのモデルと effort は、属性に書いた物を --task の道が場所から読む（--move の --model の - は外す字）
                                "model": None, "effort": None})
     return ns, tail
@@ -292,9 +298,10 @@ def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=
     text_of は最初の文を作る（引継ぎを時刻の名前へ退けるので、起動する直前にだけ呼ぶ。今は起動し直さないときに退けると、次が指さない）。"""
     attrs = dept["attrs"]
     sid = attrs.get("session")
-    pane = next((p["pane_id"] for p in dept["panes"] if sid and p.get("agent_session") == sid), None)
+    pane = _desk_pane(dept, attrs, ports)
     if pane is None:
-        return 1, "窓口の会話の居るペインが分からない（属性の会話 company.session の居るペインが無い）"
+        return 1, ("窓口の会話の居るペインが分からない（--desk が書いた会話の処理 company.pid が前に居るペインも、会話の印が属性の会話 "
+                   "company.session のペインも無い。窓口の会話の中で --desk を打ち直してから打ち直す）")
     held = _exit_held(pane, ports, "窓口", attrs)
     if held:
         return held
@@ -324,6 +331,23 @@ def _move_desk(company, dept, acc, text_of, ports, settings, old_acc=None, hold=
         # 戻した会話は前の設定のまま。同じ値で区切りのたびに起動し直しと戻しを繰り返さない（会社の形が替われば試し直す）
         provision.mark(company["root"], company["root"], {wakenames.RESTART_KEPT: rolelaunch.launch_key(the_role)}, ports.git)
     return 1, (got["detail"] or got["status"]) + ("。前の会話を --resume で戻した" if back is None else f"。前の会話も戻せなかった（{back}）")
+
+
+def _desk_pane(dept, attrs, ports):
+    """窓口の会話の居るペイン。--desk が書いた会話の処理（company.pid）が前に居るペイン（windows.holds_talk）を先に見て、無ければ herdr の
+    会話の印（agent_session）が属性の会話の id（company.session）のペイン。印は、そのペインで前に動いた会話の id のまま残ることがある
+    （2026-12-09 に my_notes の窓口で、VM が落ちた後に素の claude で起動して中で前の会話を戻した窓の印が、落ちる前の会話の id のまま
+    残り、--move が窓を見つけられなかった）。前のプロセスを読めないペインは飛ばす。"""
+    pid = str(attrs.get("pid") or "")
+    if pid.isdigit():
+        for p in dept["panes"]:
+            try:
+                if windows.holds_talk(ports.term.front_processes(p["pane_id"]), {int(pid)}, ()):
+                    return p["pane_id"]
+            except term.Error:  # noqa: S112 前のプロセスを読めないペインは飛ばし、ほかのペインと会話の印で探す
+                continue
+    sid = attrs.get("session")
+    return next((p["pane_id"] for p in dept["panes"] if sid and p.get("agent_session") == sid), None)
 
 
 def _exit_held(pane, ports, who, attrs):

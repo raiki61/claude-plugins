@@ -1,5 +1,6 @@
 """--move が部署の窓の前に居る物ごとに窓をシェルに戻す形（movelaunch._clear_window）と、戻せないときの訳（launch.front_note）と、
-裏の会話が無いときの claude stop（claudex.stop_session）。git（tests/fakegit.py）・herdr・claude は偽物で回す。"""
+裏の会話が無いときの claude stop（claudex.stop_session）と、窓口の窓の探し方（movelaunch._desk_pane）と、起動し直した部署の連絡の道。
+git（tests/fakegit.py）・herdr・claude は偽物で回す。"""
 
 import types
 import unittest
@@ -72,6 +73,35 @@ class MoveFront(MoveWorld, unittest.TestCase):
         self.assertEqual(rc, 1, out)
         runs = [w[2] for w in self.ports.term.writes if w[0] == "run" and w[1] == self.window]
         self.assertEqual(runs, ["claude-a1 --resume s-dept"])   # 裏の会話は無いので attach でなく --resume で戻す
+
+
+class MoveRoute(MoveWorld, unittest.TestCase):
+    def test_the_moved_department_reports_to_its_asker_not_to_the_talk_that_moved_it(self):
+        # ほかの会社の窓口が --move を打っても、起動し直した部署の報告の宛先は部署の依頼元（company.boss）
+        provision.mark(self.place, self.src, {"job": "d", "boss": "相談", "boss-account": "a1"}, self.g)
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            self.assertEqual(self.main(self.src, "--move", "調べ")[0], 0)
+        self.assertEqual((seen[0]["ns"].from_name, seen[0]["ns"].from_account), ("相談", "a1"))
+
+    def test_an_asker_on_an_account_not_in_the_settings_is_not_named(self):
+        # 設定に無いアカウントを渡すと --task の道が止めるので、依頼元を名指さない（今までどおり打った会話から読む）
+        provision.mark(self.place, self.src, {"job": "d", "boss": "相談", "boss-account": "ほか"}, self.g)
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            self.assertEqual(self.main(self.src, "--move", "調べ")[0], 0)
+        self.assertEqual((seen[0]["ns"].from_name, seen[0]["ns"].from_account), (None, None))
+
+    def test_the_desk_window_is_found_by_its_process_when_the_talk_mark_is_stale(self):
+        # herdr の会話の印が前の会話の id のまま残っても、--desk が書いた会話の処理（company.pid）が前に居る窓を窓口の窓とする
+        self.desk_world(pid="4242")
+        for p in self.ports.term._panes:
+            if p["pane_id"] == self.desk:
+                p["agent_session"] = "s-old"
+        self.ports.term.front_pid = {self.desk: 4242}
+        rc, out = self.main(self.src, "--move", "窓口", "--account", "a2")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(("prompt", self.desk, "/exit"), [w[:3] for w in self.ports.term.writes])
 
 
 class FrontNote(unittest.TestCase):
