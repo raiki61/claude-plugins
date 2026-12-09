@@ -1,0 +1,20 @@
+# 試験からしか使われていないコード（本番で呼ぶ所が消えた後、試験だけが使う関数・定数・別名）と、どこからも使われていないコードを、
+# vulture（https://github.com/jendrikseipp/vulture ）で 1 件でも止める（scripts/code-dirt.sh が試験のファイルを除いた本体だけを渡して回す。
+# 版は scripts/lint-requirements.txt）。持ち主「たす」（2026-12-09、総点検の P7「vulture を試験のフォルダを除いて回す」への答え。タスク 2def17）。
+# vulture は名前だけで見る（どのモジュールの物かを区別しない）。下の ignore_names に載せた名前は、どのファイルでも当たりから外れる。
+[tool.vulture]
+# 既定の線（60%）。名前を使う所が見えない関数・クラス・変数・属性はどれも 60% で出る（vulture の README の「Types of unused code」）。
+# 線を上げると、ここで止めたい型が全部消える
+min_confidence = 60
+ignore_names = [
+    # 標準ライブラリの型が名前で呼ぶ上書き（html.parser.HTMLParser の handle_*。attention/scripts/lib/catchup_figure.py）
+    "handle_startendtag", "handle_endtag", "handle_data",
+    # 標準ライブラリの型が名前で呼ぶ上書き（http.server.BaseHTTPRequestHandler の do_*・log_message。works-dispatch/dispatch/boardhttp.py）
+    "do_GET", "do_POST", "log_message",
+    # 標準ライブラリの物の振る舞いを替える属性への代入（shlex.shlex の 3 つ・sys・ThreadingHTTPServer。読むのは標準ライブラリの中）
+    "whitespace", "commenters", "whitespace_split", "dont_write_bytecode", "daemon_threads",
+    # モジュールの型の差し替え（gates/hooks/coldread-gate.py の _Entry。読むのは Python の属性の引き）
+    "__class__",
+    # ツール ci-watch（会社の形の [[roles.tools]]）の tests/ci-watch.py が呼ぶ。置き場は tests/ だが試験でなく本番のツール
+    "handed_asks",
+]

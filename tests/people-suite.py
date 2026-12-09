@@ -215,7 +215,6 @@ class IssueAssignee(unittest.TestCase):
         # /milestone-map は種別を使わない（logins）ので、種別なしの断片
         self.assertEqual(mm.OPEN_FIELDS.count(people.LEGACY_ASSIGNEES), 1)
         self.assertEqual(mm.CLOSED_FIELDS.count(people.LEGACY_ASSIGNEES), 1)
-        self.assertEqual(mm.WHO_FIRST, people.ASSIGNEES_FIRST)
 
 
 class RequestedPerson(unittest.TestCase):

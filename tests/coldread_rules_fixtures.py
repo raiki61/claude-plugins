@@ -24,6 +24,12 @@ g = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(g)
 
 
+def posting_bodies(command, cwd=None):
+    """コマンド文字列から (本文候補, 検査できない本文の説明, 解析成否) を返す(ゲートのコマンドの解析 analyze の結果の 3 つ)。"""
+    a = g.analyze(command, cwd)
+    return a.candidates, a.blocked, a.parsed
+
+
 def sh_path(*parts):
     """コマンドの中に書く WORK の下のパス。Windows でも / で区切る(bash は \\ をエスケープと読み、パスが崩れる)。"""
     return pathlib.PurePath(WORK, *parts).as_posix()
@@ -171,5 +177,5 @@ TAIL = "<<EOF\nit's\nEOF\n" + GH + " #'"
 
 
 def stops(cmd):
-    _, blk, parsed = g.posting_bodies(cmd, WORK)
+    _, blk, parsed = posting_bodies(cmd, WORK)
     check(bool(blk) or not parsed, "bash が走らせる gh を見落とした: %r" % cmd[:60])

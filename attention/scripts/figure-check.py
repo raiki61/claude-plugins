@@ -93,7 +93,7 @@ def check_boxes(lines):
     bottoms = box_edges(lines, "└", "┘")
     out = [f"行 {i} 桁 {c}: 箱がずれ（同じ行に対の罫線がない）"
            for i, c, w in tops + bottoms if w is None]
-    for (ti, tc, tw), (bi, bc, bw) in zip(tops, bottoms):
+    for (ti, _, tw), (bi, bc, bw) in zip(tops, bottoms):
         if tw is not None and bw is not None and tw != bw:
             out.append(f"行 {bi} 桁 {bc}: 箱がずれ（上辺は行 {ti} で {tw} 桁、下辺は {bw} 桁）")
     if len(tops) != len(bottoms):

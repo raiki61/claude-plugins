@@ -29,6 +29,12 @@ spec = importlib.util.spec_from_file_location("coldread_gate", gate_path)
 gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 
+
+def posting_bodies(command):
+    """コマンド文字列から (本文候補, 検査できない本文の説明, 解析成否) を返す(ゲートのコマンドの解析 analyze の結果の 3 つ)。"""
+    a = gate.analyze(command, None)
+    return a.candidates, a.blocked, a.parsed
+
 BODY = "これは検査対象の本文です。" * 20
 PAD = "x" * 420
 HEREDOC = "- <<'EOF'\n%s\n%s\nEOF" % (BODY, PAD)
@@ -229,7 +235,7 @@ BLOCKED_CASES = [
     # 肩代わりして deny になるので、分岐を消しても気付けない(5 巡目に変異で実測)
     ("別プロセスからの stdin 渡し",
      "cat /tmp/p.json | gh api repos/o/r/issues/1/comments --input - # %s" % PAD),
-    # 本文ファイルを読む口(ctx)の無い呼び手だけが倒れる先。コマンドの解析(posting_bodies)は口を必ず渡すので、classify を直に呼ぶ
+    # 本文ファイルを読む口(ctx)の無い呼び手だけが倒れる先。コマンドの解析(analyze)は口を必ず渡すので、classify を直に呼ぶ
     ("実ファイル指定", None),
     ("本文ファイルを読めない", "gh issue comment 1 --body-file /no/such/dir/real.md # %s" % PAD),
     ("本文ファイルが通常のファイルでない", "gh issue comment 1 --body-file / # %s" % PAD),
@@ -264,7 +270,7 @@ failures = []
 
 
 def bodies_of(command):
-    candidates, blocked, parsed = gate.posting_bodies(command)
+    candidates, blocked, parsed = posting_bodies(command)
     return [c for c in candidates if len(c.strip()) >= 200], blocked, parsed
 
 
@@ -344,7 +350,7 @@ for command, why in QUIET + [(c, str(k)) for k, c in NOT_BODY_CASES + NON_POSTIN
 SECRET = "DB_PASSWORD=hunter2"
 MUTATION = ("gh api graphql -f query='mutation { u(input:{subjectId: \"\"\"%s%s\"\"\", "
             "body: \"\"\"%s\"\"\"}) }'" % (SECRET, PAD, BODY))
-mutation_candidates = gate.posting_bodies(MUTATION)[0]
+mutation_candidates = posting_bodies(MUTATION)[0]
 if any(SECRET in c for c in mutation_candidates) or not any(BODY in c for c in mutation_candidates):
     failures.append("graphql mutation から body: のフィールドだけを取り出していない(非 body の値が読み役へ渡るか、本文を落とす) — %s"
                     % [c[:40] for c in mutation_candidates])

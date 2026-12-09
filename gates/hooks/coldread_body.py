@@ -285,9 +285,3 @@ def _inner_code(body, kind, in_dq, heredoc_bodies):
     if kind == "`":
         code = normalize_shell(re.sub(r'\\([$`\\%s])' % ('"' if in_dq else ""), r"\1", body), len(heredoc_bodies))
     return code
-
-
-def posting_bodies(command, cwd=None):
-    """コマンド文字列から (本文候補, 検査できない本文の説明, 解析成否) を返す。"""
-    a = analyze(command, cwd)
-    return a.candidates, a.blocked, a.parsed

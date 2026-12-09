@@ -180,7 +180,7 @@ class CdReach:
         stop = last if end is None else end
         if stop + 1 < len(self.lay) and any(op in ("|", "&") and dep <= d for op, dep in self.lay[stop + 1][2]):
             return None
-        mpath, mdepth, ops, head = self.lay[last]
+        _, mdepth, ops, head = self.lay[last]
         ops = [op for op, _ in ops]
         if last == m:
             ops.remove("||")

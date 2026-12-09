@@ -13,7 +13,7 @@
 関数だけをここから読むので、`scripts/` ごと在ることを前提にする（隣に無いと import の時に exit 1 で落ちる）。
 
 契約の 3 値: 0 = 収束 / 1 = 阻害要因あり / 2 = 記録が不正。**`fail` はこのファイルの先頭に置く**
-——`_rows` と `_tables` はインポート時に呼ばれるので、`fail` が後ろに在ると属性の書き忘れが
+——`_rows` はインポート時に呼ばれるので、`fail` が後ろに在ると属性の書き忘れが
 NameError（未処理例外の exit 1）になり、「記録が不正」と「阻害要因あり」の区別が付かなくなる。
 """
 import collections
@@ -108,19 +108,6 @@ def _rows(what, cls, rows):
         except TypeError as e:
             fail(f"{what} の '{name}' の行が不完全（属性の書き忘れ）: {e}")
     return out
-
-def _tables(what, build):
-    """プロンプトに貼る表を組む。**組み立ての失敗をここで落とす。**
-
-    module 直下で素に組むと、`v.fields[0]` の IndexError や `ORIGIN_NOTE[…]` の KeyError が
-    **末尾の例外境界より前（インポート時）**に起き、未処理例外の exit 1 になる——契約の 3 値
-    （0 収束・1 阻害要因あり・2 記録が不正）のうち exit 2 が潰れ、「記録が不正」と「阻害要因あり」の
-    区別が付かない。`_rows` が表の行について既にやっていることを、表の**組み立て**にも当てる。
-    """
-    try:
-        return build()
-    except (IndexError, KeyError, TypeError) as e:
-        fail(f"{what} の組み立てに失敗（正本の表と写しが割れている）: {e!r}")
 
 def is_int(v):
     """bool でない int。bool は int の派生なので、素の isinstance では True が 1 として通る"""
