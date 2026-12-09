@@ -12,10 +12,13 @@
 - 条件 1（台帳）: 台本の検査 174 件の全部に行き先が在った。消す前は `tests/py/ledger.py` が台本の行と表（[review_record_cases.py](review_record_cases.py) の
   `CASES`）を突き合わせ、台帳の表をこのファイルに刷っていた。表は同じ中身を `CASES` の `was`（台本の説明文）と `id`（行き先の node id の
   `[…]` の中）が持つので、ツールと一緒に消した。消す前の表は https://github.com/raiki61/claude-plugins/blob/4136a943/tests/py/MIGRATION.md
-- 条件 4（被覆）: 含まれた。https://github.com/raiki61/claude-plugins/actions/runs/48232353791 （commit 27d92f72、coverage.py 7.16.1）で、
-  台本のセクションが検証器と部品 6 本の中で通した 798 行が、全部この置き場の通した行に含まれた（はみ出し 0 行・終了 0）。赤の腕は同じ回の
+- 条件 4（被覆）: 含まれた。https://github.com/raiki61/claude-plugins/actions/runs/48235391510 （commit 783e4df0、coverage.py 7.16.1）で、
+  台本のセクションが検証器と部品 6 本の中で通した 837 行が、全部この置き場の通した行に含まれた（はみ出し 0 行・終了 0）。赤の腕は同じ回の
   旧い側の測りに当て、`test_review_record.py::test_validator[unreadable]` を外すと `record_common.py:91`（記録を開けない時の行）が
   はみ出して終了 1 になった
+- 測った commit では、台本の検査 1 件（上限の周に収束したら暴走ガードの知らせを足さない）の期待から末尾の改行を外し、表の同じ行もそろえた。
+  台本は出力を `$(...)` で捕るので末尾の改行が落ち、この検査は main で赤だった（期待の字が変わるだけで、通る行は変わらない）。表の行は
+  セクションを消す commit で末尾の改行を含む期待に戻した
 - 条件 2・3（変異）は撃っていない（変異テストの仕組みは 2026-12-06 に消した）。移した期待の強さは変異で確かめないまま、台本の側が消えた
 - 人の方針「シェルの検査台本は第二の網として残す」から、このセクションの分だけ外れた（ADR 0067 の同じ人の決定の範囲）
 - 壊した記録の作り方の正本は [broken_records.py](broken_records.py) に移した（前は台本の heredoc が正本で、broken_records.py はそれを読んで

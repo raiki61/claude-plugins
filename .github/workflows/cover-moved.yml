@@ -3,7 +3,7 @@ name: cover-moved
 # ルートの台本（tests/run.sh と tests/run/ の部品）の 1 つのセクションを tests/py の pytest へ移した分の被覆の包含（台本を消す条件の 4。
 # 規範は docs/adr/0067）を、セクションを消す前に撃つ（tests/py/coverage_proof.py。台本のセクションを本物の bash で回すので、ローカルでは
 # 撃たない。docs/adr/0077）。重いので手で起動する（gh workflow run cover-moved.yml -f section_begin=… -f section_end=… -f entry=…）。
-# 2026-12-09 に review-record.py のセクションを消す前に撃った回: https://github.com/raiki61/claude-plugins/actions/runs/48232353791 （タスク bab6a2）
+# 2026-12-09 に review-record.py のセクションを消す前に撃った回: https://github.com/raiki61/claude-plugins/actions/runs/48235391510 （タスク bab6a2）
 on:
   workflow_dispatch:
     inputs:
