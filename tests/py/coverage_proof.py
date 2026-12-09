@@ -114,7 +114,9 @@ def run_old(out, env):
         stop(f"台本が選ぶ python（{picked}）がこのツールを動かす {sys.executable} と違う——両側を同じ解釈系で測れない")
     lines = run_parts.script_lines(REPO)
     a, b = ledger.bounds(lines)
-    text = [*lines[:a], 'export COVPROOF_WORK="$WORK" COVPROOF_ROOT="$ROOT"', *lines[a:b], 'exit "$fail"', ""]
+    # 台本の頭は、最後の行の直前で立つ RUN_DONE が無いまま 0 で抜けた回を 2 にする（tests/run.sh の done-guard）。セクションの終わりで
+    # 抜けるのは途中の抜けでないので、抜ける前に立てる
+    text = [*lines[:a], 'export COVPROOF_WORK="$WORK" COVPROOF_ROOT="$ROOT"', *lines[a:b], "RUN_DONE=1", 'exit "$fail"', ""]
     (out / "old.sh").write_text("\n".join(text), encoding="utf-8")
     # source なので $0 は台本のパスのまま（台本は $0 から ROOT を出す）
     bash = shutil.which("bash") or "bash"
