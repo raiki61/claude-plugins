@@ -1,20 +1,18 @@
 """記録の検証器 scripts/review-record.py の検査の表（期待は手で書く。検証器を走らせた出力から作らない）。
 
-1 行が tests/run.sh の review-record.py のセクションの ok 行 1 件に当たる。フィールド:
+1 行が、ルートの台本の review-record.py のセクション（2026-12-09 に消した）の ok 行 1 件に当たる。フィールド:
 - id: pytest の id（行の並べ順に依らない名前。同じ記録を複数の行が読むときは、何を見るかの接尾辞を付ける）
 - args: 検証器に渡す引数。`--json` は旗としてそのまま渡す。素の名前は壊した記録の置き場（broken_records.write_all の <work>）の下、repo: で始まる物はリポジトリのルートの下
 - exit: 期待する終了コード（0 = 阻害なし / 1 = 阻害あり / 2 = 記録が不正）
 - want: 出力に在るべき文言（ANY は終了コードだけを見る）。exit 2 は標準エラー、0 と 1 は標準出力に在ることを求める（`--json` は exit 2 でも標準出力）
-- was: 台本の検査の説明文。台帳（ledger.py）が台本の行と ledger.Row（exit・want・was・args）の多重集合で突き合わせる
+- was: 台本の検査の説明文（台本の行と、ここへ移した行き先の対応は、この表の was と id で読む）
 - where: inproc（同じプロセス）か smoke（子プロセス。再帰の深さが環境で変わる 1 件）
 
-台本の側（tests/run.sh）は、腕の証明が CI で済むまで残す。移し終えるまでは、片方を直したらもう片方も直す——ずれは
-台帳の突き合わせ（test_review_record.py の test_ledger_matches_script）が、この置き場を回したときに赤にする
-（誰が回すかは MIGRATION.md の「門と CI の段」）。
+台本の側は、被覆の包含を CI で示してから消した（記録は MIGRATION.md の「外した台本」）。検査はここが 1 か所。
 """
 import collections
 
-ANY = "__any_output__"   # tests/run.sh の ANY_OUTPUT と同じ番兵
+ANY = "__any_output__"   # 終了コードだけを見る行の番兵（want に置く）
 Case = collections.namedtuple("Case", "id args exit want was where", defaults=("inproc",))
 
 CASES = [
@@ -266,7 +264,7 @@ CASES = [
          "上限の周に阻害が消えても、連続 2 ラウンドが立たなければ暴走ガードで止める"),
     Case("runaway-5-waiting-json", ("--json", "runaway-5-waiting"), 1, '"exit": 1, "stop": "round_limit", "text": ',
          "上限の周は、残る阻害が保留の問いに帰属するだけでも止める訳を暴走ガードにする"),
-    Case("runaway-5-converged", ("runaway-5-converged",), 0, "持ち越しが古すぎないかは人が見ろ。",
+    Case("runaway-5-converged", ("runaway-5-converged",), 0, "持ち越しが古すぎないかは人が見ろ。\n",
          "上限の周に収束したら暴走ガードの知らせを足さない"),
     Case("runaway-6", ("runaway-6",), 1, "上限を 1 周越えている——人が続けると決めた周でないなら",
          "上限を越えた周の記録は不正にせず、止める合図に越えた周の数を添える"),

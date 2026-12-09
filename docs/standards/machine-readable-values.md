@@ -71,6 +71,6 @@ works-dispatch がタスクと結果報告の題・担当者を日本語の語�
 
 - gates の初見読みのゲートの、シェルの構文を自分で読む所（heredoc・`$(...)` など）。自作を選んだ訳が docs/coldread-gate-next.md に在り、ほかの解（bashlex など）は実行時に入れられない（決まり 5）。
 - Claude Code の会話の記録（`projects/*/<id>.jsonl`）を読む所。記録の形は公開の約束が無いが、ほかに読む口が無い。ただし置き場は、フックの入力の `transcript_path` が取れる所ではそれを使い、取れない所は 1 か所の写しにまとめる（attention と graphloops の 2 か所を、attention の担当〔見渡し〕と graphloops の担当〔見直し〕へのタスクに入れた）。
-- ルートの `tests/run.sh` の自作の試験の枠組み。pytest への移し替えの台帳（tests/py/MIGRATION.md）で扱うので、別に頼まない。
+- ルートの `tests/run.sh` の自作の試験の枠組み。pytest への移し替え（記録は tests/py/MIGRATION.md）で扱うので、別に頼まない。
 - 標準出力を UTF-8 にする 2 行（`reconfigure(encoding="utf-8")`）が約 70 本に写っている物。壊れる余地が無く、まとめると各スクリプトが写しの仕組みに依るようになる。
 - タスク 20261018-204211-b0df65（works-dispatch のタスクと結果報告を構造で受け取る）とタスク 20261018-191631-f0a028（works-dispatch の herdr と Claude Code への縛りを層で切り分ける）が触る所。2 つのタスクに任せた。
