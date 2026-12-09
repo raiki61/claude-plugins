@@ -67,7 +67,7 @@
 | 1 | 前ラウンドとの突合: material-not-run | 素材 'hygiene' が未実施 | material-not-run | test_review_record.py::test_validator[material-not-run] |
 | 2 | 前ラウンドとの突合: dup-key | 突合の識別子なので 1 ラウンドに 1 つ | dup-key | test_review_record.py::test_validator[dup-key] |
 | 1 | 前ラウンドとの突合: found-no-units | 素材が found なのに units が空 | found-no-units | test_review_record.py::test_validator[found-no-units] |
-| 1 | 前ラウンドとの突合: worktree-not-run | P1 の前後の作業ツリーの突合が未実施: P1 の前に取り忘れた | worktree-not-run | test_review_record.py::test_validator[worktree-not-run] |
+| 1 | P1 の前後の作業ツリーの突合を取らなかった周は、ほかに阻害が無くても収束しない | P1 の前後の作業ツリーの突合が未実施: P1 の前に取り忘れた | worktree-not-run | test_review_record.py::test_validator[worktree-not-run] |
 | 1 | 同じ [block] キーが 2 ラウンド残れば残存の印を出す | 残存——過去のラウンドにも在った | stuck | test_review_record.py::test_validator[stuck] |
 | 2 | 問いの台帳: q-split-on-do-now | split の origin / depends が [block] / do-now | q-split-on-do-now | test_review_record.py::test_validator[q-split-on-do-now] |
 | 2 | 問いの台帳: q-split-on-block | split の origin / depends が [block] / do-now | q-split-on-block | test_review_record.py::test_validator[q-split-on-block] |
@@ -132,6 +132,7 @@
 | 0 | 上限の周に収束したら暴走ガードの知らせを足さない | 持ち越しが古すぎないかは人が見ろ。⏎ | runaway-5-converged | test_review_record.py::test_validator[runaway-5-converged] |
 | 1 | 上限を越えた周の記録は不正にせず、止める合図に越えた周の数を添える | 上限を 1 周越えている——人が続けると決めた周でないなら | runaway-6 | test_review_record.py::test_validator[runaway-6] |
 | 0 | 上限を越えた周に収束しても、越えたことを知らせる | 上限を 1 周越えている——人が続けると決めた周でないなら | runaway-6-converged | test_review_record.py::test_validator[runaway-6-converged] |
+| 1 | 上限を越えた周に前提不成立が確定したら、止める訳は前提不成立にして、越えた知らせも出す | ここで止めて聞け（最終報告の冒頭）。⏎上限を 1 周越えている | runaway-6-premise | test_review_record.py::test_validator[runaway-6-premise] |
 | 2 | unit の key が R の名前と同じでも、別の域の問いはそのユニットを指したことにならない | 2 ラウンド連続の残存＝stuck）のに問いの台帳に無い: R2 | domain-separation | test_review_record.py::test_validator[domain-separation] |
 | 2 | 問いが載った周に R1 を持ち越した記録は不正 | 台帳の未決の問いが前ラウンドから変わったのに R1 が carried_over | q-new-r1-carried | test_review_record.py::test_validator[q-new-r1-carried] |
 | 2 | 同じ key のまま中身を総取り替えした周も、R1 を持ち越せない | 台帳の未決の問いが前ラウンドから変わったのに R1 が carried_over | q-swap-r1-carried | test_review_record.py::test_validator[q-swap-r1-carried] |

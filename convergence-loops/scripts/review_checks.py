@@ -13,7 +13,7 @@ from record_common import require_fields as common_require_fields
 from review_rules import (
     ASKING, KIND_FOR_REVIEW_STATUS, LABELS, MATERIALS, NO_OPEN_ORIGIN, NUMERIC_FIELDS, ORIGIN_DOMAINS, ORIGIN_NOTE, QUESTION_FIELDS,
     QUESTION_KINDS, QUESTION_STATUS, REVIEW_STATUS, REVIEW_STATUS_FOR_KIND, REVIEW_TO_HUMAN, REVIEWS, STATUS, UNIT_FIELDS,
-    WORKTREE_CHECK, is_open, origin_not_awaiting, settled_state_errors, targets,
+    WORKTREE_CHECK, WORKTREE_COMMANDS, is_open, origin_not_awaiting, settled_state_errors, targets,
 )
 
 
@@ -53,7 +53,7 @@ def _check_scalars(rec, path):
 # 必須のフィールドが無いときに添える案内（validate の一部）
 _MISSING_NOTE = {
     "questions": "（問いの台帳。人に聞く候補が無いなら空の配列を書け）",
-    "worktree_check": "（P1 の局所レビュー全体の前後で git status --short・git stash list・git diff --shortstat <BASE> を取って"
+    "worktree_check": f"（P1 の局所レビュー全体の前後で {WORKTREE_COMMANDS} を取って"
                       "突き合わせた結果。手順書 references/p1-materials.md の「局所」の項）",
 }
 

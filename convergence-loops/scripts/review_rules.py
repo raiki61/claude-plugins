@@ -70,6 +70,8 @@ STATUS = _rows("素材の状態", Rule, {
 # grader を走らせ直し、指摘だけ返すはずの役がファイルを書き換えて戻し忘れることがあるので、前の周の一致は今の周の一致を何も言わない。
 # doctor の記録の mod_check・firstread の記録の git_status_match と同じ役目で、差が出て戻したときは何を戻したかを残させる
 # （戻した事実が記録に無いと、P2 が汚れた作業ツリーを見た素材を読んだかどうかが後から追えない）。
+# 前後で取る 3 つ（手順書が正本。検証器の案内の文はここを読む——診断と阻害要因の行に別々に書くと片方だけ直る）
+WORKTREE_COMMANDS = "git status --short・git stash list・git diff --shortstat <BASE>"
 WRule = collections.namedtuple("WRule", "fields blocks")
 WORKTREE_CHECK = _rows("作業ツリーの突合", WRule, {
     "match": ((), False),               # 前後が一致した

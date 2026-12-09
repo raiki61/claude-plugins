@@ -8,7 +8,7 @@
 from record_common import BLOCKERS_SHOWN, print_list
 from review_rules import (
     ASKING, DECIDED_STATUS, MATERIALS, QUESTION_STATUS, QUESTION_STATUS_LABEL, REVIEW_STATUS, REVIEW_TO_HUMAN, REVIEWS, RUNAWAY_ROUNDS,
-    STATUS, WORKTREE_CHECK, is_open, targets,
+    STATUS, WORKTREE_CHECK, WORKTREE_COMMANDS, is_open, targets,
 )
 
 # 「聞く時」の分岐を外のツールが読めるように定数で持つ。**文言を直すときはここを直す**
@@ -110,7 +110,7 @@ def _worktree_rows(rec):
     if not WORKTREE_CHECK[wc["status"]].blocks:
         return []
     return [(f"P1 の前後の作業ツリーの突合が未実施: {wc['reason']}"
-             "（P1 をやり直し、前後で git status --short・git stash list・git diff --shortstat <BASE> を取って突き合わせろ）", False)]
+             f"（P1 をやり直し、前後で {WORKTREE_COMMANDS} を取って突き合わせろ）", False)]
 
 
 def _empty_units_rows(rec):
@@ -399,29 +399,35 @@ def print_blockers(found, accounting, rec, where="記録のディレクトリ"):
                          "出した分を直して打ち直すと次が出る）"))
         for msg in accounting:
             print(bullet(msg))
-        # 人に聞く時。**writer が数えるな**——聞くのが早すぎると、次の周の目が解けた問いで
-        # 人を止める。遅すぎることは無い（帰属しない阻害が 0 になった瞬間に出る）。
-        waiting = sum(1 for _, a in found if a)
-        work = len(found) - waiting
-        if any(q["kind"] == "premise" and q["status"] == "escalate" for q in rec["questions"]):
-            # 「再審で」と書くな——この短絡は持ち越しを条件にしないので、問いが立った
-            # その周にも発火する（手順書がそう設計している。premise だけの例外）。同じ出力に
-            # 「今ラウンドに立った問い——再審は次の周」と並ぶと、読み手には矛盾にしか見えない。
-            stop = "premise_escalate"
-            print(f"{STOP_PREMISE}——残る仕事は全てその答えに従属する。"
-                  "ここで止めて聞け（最終報告の冒頭）。")
-        elif rec["round"] >= RUNAWAY_ROUNDS:
-            stop = "round_limit"
-            print(f"{STOP_ROUND_LIMIT}（round {rec['round']}・上限 {RUNAWAY_ROUNDS}）——収束せずとして止め、"
-                  "台帳の held / escalate をまとめて聞け（最終報告の冒頭）。" + over_limit(rec))
-        elif waiting and not work:
-            stop = "work_exhausted"
-            print(f"残る阻害要因は保留の問いに帰属するものだけ（{waiting} 件）——"
-                  f"{STOP_WORK_EXHAUSTED}。ここで止めて聞け（最終報告の冒頭）。")
-        elif waiting:
-            print(f"保留の問いに帰属する阻害要因 {waiting} 件は聞くのを待て——"
-                  f"帰属しない {work} 件を先に直せ（聞くのはまだ）。")
+        stop, line = _stop_reason(found, rec)
+        if line:
+            print(line)
+        # 上限を越えた知らせは、止める訳を 1 つ選ぶ if の外で出す——前提不成立が先に選ばれた周でも落とさない
+        if over_limit(rec):
+            print(over_limit(rec))
     return stop
+
+
+def _stop_reason(found, rec):
+    """止める訳のキー（止めないなら None）と、「聞く時」の 1 行（言うことが無ければ None）を選ぶ（print_blockers の一部）"""
+    # 人に聞く時。**writer が数えるな**——聞くのが早すぎると、次の周の目が解けた問いで
+    # 人を止める。遅すぎることは無い（帰属しない阻害が 0 になった瞬間に出る）。
+    waiting = sum(1 for _, a in found if a)
+    work = len(found) - waiting
+    if any(q["kind"] == "premise" and q["status"] == "escalate" for q in rec["questions"]):
+        # 「再審で」と書くな——この短絡は持ち越しを条件にしないので、問いが立った
+        # その周にも発火する（手順書がそう設計している。premise だけの例外）。同じ出力に
+        # 「今ラウンドに立った問い——再審は次の周」と並ぶと、読み手には矛盾にしか見えない。
+        return "premise_escalate", f"{STOP_PREMISE}——残る仕事は全てその答えに従属する。ここで止めて聞け（最終報告の冒頭）。"
+    if rec["round"] >= RUNAWAY_ROUNDS:
+        return "round_limit", (f"{STOP_ROUND_LIMIT}（round {rec['round']}・上限 {RUNAWAY_ROUNDS}）——収束せずとして止め、"
+                               "台帳の held / escalate をまとめて聞け（最終報告の冒頭）。")
+    if waiting and not work:
+        return "work_exhausted", (f"残る阻害要因は保留の問いに帰属するものだけ（{waiting} 件）——"
+                                  f"{STOP_WORK_EXHAUSTED}。ここで止めて聞け（最終報告の冒頭）。")
+    if waiting:
+        return None, f"保留の問いに帰属する阻害要因 {waiting} 件は聞くのを待て——帰属しない {work} 件を先に直せ（聞くのはまだ）。"
+    return None, None
 
 
 def over_limit(rec):

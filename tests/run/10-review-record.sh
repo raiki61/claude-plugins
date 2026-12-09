@@ -481,6 +481,12 @@ hist("runaway-5-accounting", [churn(n) for n in range(1, 5)] + [settled(5)])
 hist("runaway-5-waiting", [with_q(r1_at(n, [{"key": BK, "label": "block"}]), FQ) for n in range(1, 6)])
 hist("runaway-5-converged", [churn(n) for n in range(1, 4)] + [settled(4), settled(5)])
 hist("runaway-6-converged", [churn(n) for n in range(1, 5)] + [settled(5), settled(6)])
+# 上限を越えた周に前提不成立が確定した。止める訳は前提不成立が先で、越えた知らせも落とさない。
+pe6 = churn(6)
+pe6["reviews"]["R2"] = {"status": "premise-invalid", "reason": "1 デプロイ＝1 リポジトリなら識別子は要らない"}
+hist("runaway-6-premise", [churn(n) for n in range(1, 6)] + [with_q(pe6, {
+    "key": "解くべき問いが立っているか", "kind": "premise", "origin": "R2",
+    "status": "escalate", "reason": "judge が仮定を実態で確かめた——真"})])
 
 th2 = r1_at(2, [{"key": BK, "label": "block"}])
 th2["questions"] = [{"key": "新規が出続ける", "kind": "thrash", "status": "held", "reason": "件数が落ちない"}]
@@ -649,8 +655,9 @@ done <<'CASES'
 1|material-not-run|素材 'hygiene' が未実施
 2|dup-key|突合の識別子なので 1 ラウンドに 1 つ
 1|found-no-units|素材が found なのに units が空
-1|worktree-not-run|P1 の前後の作業ツリーの突合が未実施: P1 の前に取り忘れた
 CASES
+expect_output 1 "P1 の前後の作業ツリーの突合が未実施: P1 の前に取り忘れた" \
+    "P1 の前後の作業ツリーの突合を取らなかった周は、ほかに阻害が無くても収束しない" "$PY_BIN" "$RECORD" "$WORK/worktree-not-run"
 expect_output 1 "残存——過去のラウンドにも在った" "同じ [block] キーが 2 ラウンド残れば残存の印を出す" \
     "$PY_BIN" "$RECORD" "$WORK/stuck"
 
@@ -775,6 +782,8 @@ expect_output 1 "上限を 1 周越えている——人が続けると決めた
     "$PY_BIN" "$RECORD" "$WORK/runaway-6"
 expect_output 0 "上限を 1 周越えている——人が続けると決めた周でないなら" "上限を越えた周に収束しても、越えたことを知らせる" \
     "$PY_BIN" "$RECORD" "$WORK/runaway-6-converged"
+expect_output 1 $'ここで止めて聞け（最終報告の冒頭）。\n上限を 1 周越えている' \
+    "上限を越えた周に前提不成立が確定したら、止める訳は前提不成立にして、越えた知らせも出す" "$PY_BIN" "$RECORD" "$WORK/runaway-6-premise"
 expect_output 2 "2 ラウンド連続の残存＝stuck）のに問いの台帳に無い: R2" \
     "unit の key が R の名前と同じでも、別の域の問いはそのユニットを指したことにならない" \
     "$PY_BIN" "$RECORD" "$WORK/domain-separation"
