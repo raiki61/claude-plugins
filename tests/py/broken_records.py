@@ -3,7 +3,7 @@
 
 使い方: python3 tests/py/broken_records.py <リポジトリのルート> <書き出す置き場>
 - <リポジトリのルート>/convergence-loops/templates の雛形から、壊した記録を 1 つずつ <書き出す置き場> の下に書く（置き場は在る空のディレクトリ）
-- 読むのは test_review_record.py の work の fixture だけ。2026-12-09 まではルートの台本（tests/run.sh の write_broken_records）の
+- 読むのは test_review_record.py の work の fixture だけ。2026-12-09 まではルートの台本（tests/run/10-review-record.sh の write_broken_records）の
   heredoc が正本で、ここはそれを読んで走らせていた。台本の review-record.py のセクションを消したときに本文をここへ移した（タスク bab6a2）
 - 記録の一部を壊した JSON をまとめて 1 プロセスで書き出す。「壊すと落ちる」ことまで確かめないと、検証が空振りしても合格になる（fail-open）。
   束ねてよいのは素材の生成だけで、検査はケースごとに分けたままにする（合否が個別に報告されることが要件。生成を 1 ケース 1 プロセスに
