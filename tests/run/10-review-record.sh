@@ -776,7 +776,9 @@ expect_output 1 '"exit": 1, "stop": "round_limit", "text": ' "上限の周に阻
     "$PY_BIN" "$RECORD" --json "$WORK/runaway-5-accounting"
 expect_output 1 '"exit": 1, "stop": "round_limit", "text": ' "上限の周は、残る阻害が保留の問いに帰属するだけでも止める訳を暴走ガードにする" \
     "$PY_BIN" "$RECORD" --json "$WORK/runaway-5-waiting"
-expect_output 0 $'持ち越しが古すぎないかは人が見ろ。\n' "上限の周に収束したら暴走ガードの知らせを足さない" \
+# 台本は出力を $(...) で捕るので末尾の改行が落ち、末尾の改行を含む期待は当たらない。「後ろに何も続かない」は pytest の側
+# （review_record_cases.py の runaway-5-converged）が見る
+expect_output 0 "持ち越しが古すぎないかは人が見ろ。" "上限の周に収束したら暴走ガードの知らせを足さない" \
     "$PY_BIN" "$RECORD" "$WORK/runaway-5-converged"
 expect_output 1 "上限を 1 周越えている——人が続けると決めた周でないなら" "上限を越えた周の記録は不正にせず、止める合図に越えた周の数を添える" \
     "$PY_BIN" "$RECORD" "$WORK/runaway-6"
