@@ -39,11 +39,12 @@
 
 - README（ルートと各プラグイン）は英語の 1 版だけで書く。スキルとコマンドの名前・説明・本文は日本語（docs/readme-language.md）。経緯 8。
 - 作る・直す前に docs/standards/README.md の一覧を見て、当たる標準を読む（各項目の括弧に何を決めた標準かが書いてある）。スキル（`<プラグイン>/skills/*/SKILL.md`）とコマンド（`<プラグイン>/commands/*.md`）は docs/standards/skill-authoring.md（本文の長さ・別ファイルへの分け方・description）を必ず読む。
+- リポジトリの文書（docs・README・スキル・CLAUDE.md・設計書・プロンプト）には、時間で変わる状態を書かない。進み具合（作り始めた・未着手・まだ main に入っていない）・未決の事（〜を持ち主が選ぶ・既知の未決の一覧）・後でする事（〜になったら消す・次にする事）・他所から写した件数（試験の件数・ファイルの数）・「今は」「まだ」で他所の今を言う文は、タスク番号の形でも入れない。状態はタスクの台帳（受信箱のログ。`dispatch.py --todo` で読む）にだけ置き、未決の事は `--ask` でタスクにする。書いてよいのは、決まり・作り・訳と、日付の付いた出来事（「2026-12-06 に消した」「2026-10-18 に測ると 17 本」は後で嘘にならない）。ADR・改善の台帳・標準の台帳のような日付ごとの記録は、前の項を書き直さない。経緯 17。
 - Archon の上で AI のワークフローを動かす仕事（変更のレビューなど）は arsenal（https://github.com/raiki61/arsenal ）が持つ。このリポジトリは会話から arsenal を呼ぶ入口（works-dispatch の arsenal のスキル）だけを持ち、arsenal にワークフローが増えたら入口を直す。前の works（Archon の pack）は 2026-12-09 に消した。
 
 ## 試験
 
-- 試験はローカルで回さず、main に入った後の CI に任せる。作業場でも `--land` のゲートでも、`bash tests/run.sh`・pytest・unittest・模擬実行のスクリプト（simulate.py など）・変異テスト（tests/mutate.py・mutmut）は打たず、サブエージェントにも回させない（docs/adr/0077-tests-run-only-in-ci.md）。経緯 9。
+- 試験はローカルで回さず、main に入った後の CI に任せる。作業場でも `--land` のゲートでも、`bash tests/run.sh`・pytest・unittest・模擬実行のスクリプト（simulate.py など）・変異テスト（mutmut など）は打たず、サブエージェントにも回させない（docs/adr/0077-tests-run-only-in-ci.md）。経緯 9。
 - ローカルで回してよいのは、試験を走らせない数十秒の検査だけ: `bash scripts/light-check.sh`（何を回すかは同じファイル）と `python3 works-dispatch/dispatch/terms.py --fix <ファイル>`。
 - 試験の件数の定数は持たない。試験を消した・説明を書き換えたブランチは、結果報告の前に `python3 tests/removed-tests.py` を打ち、出た一覧を要約の決め手に書いて見直し役（inspector か初見の読み手）にも見せる（止めない。意図どおりかを人と見直し役が見る）。経緯 10。
 

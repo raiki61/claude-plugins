@@ -22,7 +22,7 @@
 - **場所**: 部署か窓口の git の worktree 1 つ。**場所の鍵**は、その worktree の `git rev-parse --git-dir` の場所（代表の clone なら `.git`、部署なら `.git/worktrees/<名前>`。どちらもフォルダ）の実の道筋の sha1 の頭 16 字。
 - **試し 7.N**: 7 章の N 番目の試しの結果。
 - **my_notes**: 持ち主のノートのリポジトリ。works-dispatch で部署を回す会社の 1 つ（役「相談」「段取り」など）。「my_notes のタスク番号 <番号>」は、その会社のログに残るタスクの記録。
-- **版**: 断りの無い版の番号（0.119.1 など）と「前の版」は、works-dispatch のプラグインの版（`.claude-plugin/plugin.json` と CHANGELOG.md）。
+- **版**: 断りの無い版の番号（0.119.1 など）と「前の版」は、works-dispatch のプラグインの版（`.claude-plugin/plugin.json`。2026-12-06 に消した CHANGELOG.md にも書いていた）。
 
 ## 1. 何のために作るか
 

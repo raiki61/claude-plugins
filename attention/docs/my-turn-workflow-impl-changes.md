@@ -69,7 +69,7 @@
   - `tools` を空にし、`disallowedTools` に全部のツールを挙げる。
 - **Quotes の役**（14.4 の 5）: ツールは Bash だけにし、許すのは照合のコマンド `Bash(bash <run-python.sh> <my-turn-prep.py> --quotes --b64 *)` だけ（`allowedTools` に足す）。
   - 子の会話にファイルを書く許可は無い（記録は台本が書くので、前の `Edit(//<記録のフォルダ>/**)` を外した）。
-- **path に危ない字**: `run-python.sh` か `my-turn-prep.py` の path に、権限の規則で意味を持つ字（空白・かっこ・カンマ・`*` など。graphloops の `engine/role_run.py` の `RULE_UNSAFE` と同じ並びに、台本は引用符 `'` `"` も足す）が在れば、照合の規則を組まずに起動する。
+- **path に危ない字**: `run-python.sh` か `my-turn-prep.py` の path に、権限の規則で意味を持つ字（空白・かっこ・カンマ・`*` など。2026-12-06 に消した graphloops の `engine/role_run.py` の `RULE_UNSAFE` と同じ並びに、台本は引用符 `'` `"` も足す）が在れば、照合の規則を組まずに起動する。
   - そのときは照合のコマンドが拒まれ、Workflow は根拠を照合していない物（`counts.quotes.unchecked`）に数えて残す。報告は、照合していないことを「確かめた前提」に書く。
   - 前は、記録のフォルダの path にその字が在ると起動の前に止めていた（W11 の書き込みの許可が切れるため）。W11 を外したので、止めない。
 - **子の環境に残す物**:
@@ -81,11 +81,11 @@
 - **Foundry の経路**: 親の環境が Foundry の経路（`CLAUDE_CODE_USE_FOUNDRY`）でも、ほかの経路と同じく `claude_auth.auth_env` を通す。
   - `claude_auth` の継ぐ経路の一覧に Foundry が入った（main の 6f407021）ので、旗が立っていれば Keychain の鍵を重ねず親の経路を継ぐ。
   - 台本の側に Foundry だけの分岐は持たない。
-- **子が裏の Workflow を待つ上限を外す**（2026-11-18、頼み b7031b）: 子の環境に `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` を足した。
+- **子が裏の Workflow を待つ上限を外す**（2026-11-18、タスク b7031b）: 子の環境に `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` を足した。
   - guided-resolver の PR #2574 の回で、子の会話は Workflow を起動して約 2.5 分でターンを終え、`claude -p` が 10 分の既定の上限で Workflow を止めた。材料は返らなかった（[ヘッドレスの形の細部](my-turn-workflow-headless.md)の確かめの 4）。
   - 子の環境は CLAUDE で始まる変数を落とすので、親が設定していても届かない。台本が足す。
   - 子の system prompt も、「待たずにターンを終え、終わりの知らせのターンで答えを出せ」に替えた（前は「終わるまでターンを終えるな」で、待つツールが無く守れなかった）。
-- **予算の既定**（2026-11-18、頼み b7031b）: `--max-budget-usd` の既定を 30 から 100 にした。
+- **予算の既定**（2026-11-18、タスク b7031b）: `--max-budget-usd` の既定を 30 から 100 にした。
   - 上限に当たると、`claude -p` は裏の Workflow を止める（https://code.claude.com/docs/en/headless 「If the run reaches its `--max-budget-usd` cap, Claude Code stops the remaining background work instead of waiting」）。Workflow が予算を見て掘るのをやめる作りはまだ無い（設計書 14.4 の 1 は案のまま）ので、材料は返らず、使った額が全部無駄になる。上限は、1 回を回し切る額より上に置く。
   - PR #2574 の数（同じ日の 2 回の会話の記録から、段ごとのトークンで見積もった）:
     - 既定の形で回し切った回: 199 エージェント・54 分・約 1,035 万トークン。見積もりで約 65 ドル。
@@ -355,7 +355,7 @@
 - **引用の照合は 120 件ずつ**（14.4 の 5）: Quotes の 1 回のコマンドに載せる根拠は 120 件まで（`limits.quoteBatch`）。多い PR では Quotes の回数が増える。
   - 照合の行は、`id`・`path`・`line`・`quote` から作る FNV-1a の 32 bit の印を持ち、Quotes のモデルが行を写し違えたら `garbled` に数え、その根拠は照合していない物として残す（落とさない）。
 - **反証の判定の根拠は報告の後に照合する**（14.4 の 5）: Quotes が照合するのは、W6（問い 1 つ〔ノード〕ごとに掘って根拠つきで答える段）のノードの答えと、W4（この PR に問題の兆し〔スメル〕が在るかを判定する段）のスメルの答えの根拠だけ。W10（確定した答えを覆そうとする反証の段）の判定の根拠は、今までどおり報告の後の照合（`commands/my-turn.md` の今の手順 15）で見る。
-- **ヘッドレスの形の照合のコマンドは 1 行**（14.4 の 5）: 前の形の `Bash(bash <rp> <pp> --quotes *)` の規則は、heredoc（`<<'MY_TURN_QUOTES_END'`）を付けた複数行のコマンドに当たらなかった。guided-resolver の PR 2574・2594 のヘッドレスの回で、Quotes の全部のコマンドが `dontAsk` で拒まれ、引用の全部（380 件・410 件）が照合していない物として残った。コマンドを 1 行（頭と 1 件ずつを base64 の語にした `--quotes --b64`）に替え、規則も `--quotes --b64 *` にした。`claude -p` の haiku の 1 体で、`dontAsk` のまま規則に当たって照合が走るのを確かめた（頼み 23f909）。
+- **ヘッドレスの形の照合のコマンドは 1 行**（14.4 の 5）: 前の形の `Bash(bash <rp> <pp> --quotes *)` の規則は、heredoc（`<<'MY_TURN_QUOTES_END'`）を付けた複数行のコマンドに当たらなかった。guided-resolver の PR 2574・2594 のヘッドレスの回で、Quotes の全部のコマンドが `dontAsk` で拒まれ、引用の全部（380 件・410 件）が照合していない物として残った。コマンドを 1 行（頭と 1 件ずつを base64 の語にした `--quotes --b64`）に替え、規則も `--quotes --b64 *` にした。`claude -p` の haiku の 1 体で、`dontAsk` のまま規則に当たって照合が走るのを確かめた（タスク 23f909）。
 
 ## 試験の表
 

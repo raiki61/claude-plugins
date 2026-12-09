@@ -47,11 +47,10 @@ works-dispatch の画面（`--board`）・コマンドの出力・エラーの�
 - MCP の Tasks https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks — 頼む側を requestor、受ける側を receiver と呼ぶ（依頼元・依頼先）。番号は task ID（`taskId`）、状態は working・input_required・completed・failed・cancelled、結果は `tasks/result` で取る。監査のために task の出来事をログに残すよう勧めている（Audit and Logging）。
 - 日本語の画面の語（Jira の「担当者」「完了」、Notion の「未着手」「進行中」「完了」、Backlog の「課題」「担当者」、Asana の「タスク」「サブタスク」「受信トレイ」）は `docs/specs/2026-12-06-board-look-design.md` の 1 に URL と一緒に在る。
 
-## 揃っていない所
+## 前の語を残す所
 
 - works-dispatch の外（ルートの `CLAUDE.md`・`.claude/company.toml` の役の本文・ルートの `scripts/`・`tests/`・ほかのプラグインの今も使う文）は、タスク 2a5eda で揃えた（main の a897e3b5）。過去の記録（決めた ADR の本文・日付の付いた `docs/specs` と `docs/trials`・`docs/reform/ledger.md` の過去の回）は、書いた時の語のまま残す。
-- my_notes の側（`AGENTS.md`・会社の形・スキル）は、my_notes の部署が別のタスクで揃える。
-- 注記で過去のタスクを指す「頼み <番号>」と、業務改革の測りのスクリプト（`docs/reform/` の `*.py`）の「納品」は、前の語のまま残っている。ルートの語の検査（`scripts/terms.py`）は、ファイルごとの件数の基準（`scripts/terms-baseline.json`）に入れて通す。
+- 注記で過去のタスクを指す「頼み <番号>」と、業務改革の測りのスクリプト（`docs/reform/` の `*.py`）の「納品」は、前の語のまま残す。ルートの語の検査（`scripts/terms.py`）は、ファイルごとの件数の基準（`scripts/terms-baseline.json`）に入れて通す。
 
 ## 前の語を止める所
 

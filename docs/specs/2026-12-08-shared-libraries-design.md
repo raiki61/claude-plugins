@@ -3,7 +3,7 @@
 持ち主の言葉（2026-12-08）「大リファクタした結果。ライブラリ化できるものはそろってきてますか」「ライブラリを意識したかっこいい作りにしていきますか」を受けたタスク 5fae84 の設計。
 全部のプラグイン（works を除く）を棚卸しし、ライブラリにする物とプラグインに留める物を分け、配り方を既製品と比べて決めた。続けて守る決まりは[プラグインをまたぐライブラリの標準](../standards/shared-libraries.md)に置いた。
 
-読み手と求めること: 各担当は、下の「移す順」で自分の名が付いた段を、標準の台帳の 11 回目のタスクとして受けて進める。持ち主に選んでもらう物は無い（外への公開はしないと決めたので、問う物が出なかった）。
+読み手と求めること: 下の「移す順」の各段は、標準の台帳の 11 回目のタスクとして、名の付いた担当へ頼んだ。持ち主に選んでもらう物は無い（外への公開はしないと決めたので、問う物が出なかった）。
 
 この文書で使う語は標準と同じ（ライブラリ・写して配るツール・正本・写し・印・ソースのルート）。担当の名前と受け持ちは `.claude/company.toml` と[標準の一覧](../standards/README.md)に在る。
 
@@ -20,7 +20,7 @@
 ### ライブラリにする物
 
 - **claude_auth**（今の正本はルートの `scripts/claude_auth.py`。使う側は attention・gates・works-dispatch。works は commit を固めた写しを持つ）。Claude Code の設定のフォルダと、子の claude に足す認証（macOS の Keychain を含む）。使う側が読む名前は `config_dir`・`auth_env`・`auth_failed`・`account_token`・`expiry_note`・`keychain_service`・`added` と定数 3 つ。どの担当の受け持ちにも入っていなかった。
-- **multi_account_lib**（今の正本はルートの `multi-account/`。使う側は works-dispatch）。アカウントの一覧の読み方・選び方・gh の鍵の環境。既にパッケージで、中は相対の import。設計は [multi-account の設計](../../multi-account/docs/design.md)。
+- **multi_account_lib**（今の正本はルートの `multi-account/`。使う側は works-dispatch）。アカウントの一覧の読み方・選び方・gh の鍵の環境。既にパッケージで、中は相対の import。設計は [multi-account の設計](../../libs/multi-account/docs/design.md)。
 - **pick-python**（今の正本は works-dispatch の `hooks/pick-python.sh`。使う側は gates）。Python の選び方の本体で、各プラグインの `run-python.sh` が名前と既定の版を決めてから source する。attention の `scripts/run-python.sh` と convergence-loops の `scripts/run-python.sh` は、同じ選び方を自分の中に書いている（違うのは既定の版と、選べないときの終了の値だけ）ので、使う側に足す。
 - **`libs/filex/` は作らない**（タスクの足し 20261208-113228-aec5a6 で持ち主の線が入り、見直した）。works-dispatch の `dispatch/filex.py`（原子的な書き込み・ファイルのロック・JSON Lines の足しと読み）を使うのは works-dispatch だけ。ほかのプラグインは似た役目を自前の別のコードで持つ（ロックは gates の `hooks/coldread_common.py` の `_locked`、原子的な書き込みは attention の `scripts/lib/atomic.py`、gates の `hooks/coldread_common.py` の `_replace_text`、tiers の `lib/tiers_statusline.py` の `write_file`、rent-or-buy の `prompt_cache/prices.py` の `_atomic_write`）が、重なりの照合（`scripts/code-dirt.sh`）は重なりを出していない。似た物を 1 つに書き換えると、一時ファイルの名前・権限の引き継ぎ・待つか待たないかの差で振る舞いが変わる。どれかのプラグインが `filex.py` と同じ関数を写して使う時に `libs/filex/` へ切り出す。
 

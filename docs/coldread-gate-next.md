@@ -75,4 +75,4 @@ claude 2.1.250(macOS、headless の claude -p に --settings でフックを渡�
   headless 子セッションで、指定なしは 1 回目の deny で終了(書き手は直せない)、指定ありは
   理由を受けて直した 2 回目の Write まで進んだ。command 型の deny(permissionDecision:"deny")
   は指定なしでも理由が返って続く——差は prompt 型だけにある。2.1.250 での「成立する」の
-  実測は再現できておらず、要確認
+  実測は、この追記の時点で再現できなかった

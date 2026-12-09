@@ -78,7 +78,7 @@ tiers --tier <0〜3> [--launcher <コマンド> ...] [--config-dir <フォルダ
   - Tier 2 also checks `"feedbackDrafts": "off"` and `"AskUserQuestion"` in `permissions.deny` in the folder's `settings.json` (see "Account settings" below). A folder that a launcher already resolves to is checked once.
   - A folder that does not exist is reported as missing (once, by the tier 0 check).
 - Exit codes: 0 = everything is in place, 1 = something is missing, 2 = wrong usage.
-- The `--json` format (`schema` is the format's version number, currently 1; it is raised only for changes that would break callers) is described at the top of [`lib/tiers_check.py`](lib/tiers_check.py). Missing tools are the `checks[]` items with `ok: false`, and they carry `problem` (why it is missing), `fix` (a list of install-step lines), and `guide` (a list of guidance lines; an empty list `[]` if none). Every item carries `tier` (the tier), `name` (the tool's name), `ok`, and `found` (what was found; `null` for missing items). The human-readable output prints the same `guide` lines under 「案内:」 ("guidance:").
+- The `--json` format (`schema` is the format's version number; it is raised only for changes that would break callers) is described at the top of [`lib/tiers_check.py`](lib/tiers_check.py). Missing tools are the `checks[]` items with `ok: false`, and they carry `problem` (why it is missing), `fix` (a list of install-step lines), and `guide` (a list of guidance lines; an empty list `[]` if none). Every item carries `tier` (the tier), `name` (the tool's name), `ok`, and `found` (what was found; `null` for missing items). The human-readable output prints the same `guide` lines under 「案内:」 ("guidance:").
 
 ## Status line
 

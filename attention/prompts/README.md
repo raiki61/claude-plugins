@@ -78,7 +78,7 @@ md にするのは観点だけ。持ち主が資産として直す文で、訳�
 - `COMPARE_PROMPT.md`: 段「比べる」。頼みの手段と相手の行のやり方を層ごとに比べる。
 - `LAYER_RULES.md`: 層の決まり。相手の行を探す段（script の SEARCH_PROMPT）と `COMPARE_PROMPT.md` の `{{layers}}` に入る。
 
-並べ方の文（項目 1 つの `leakItem`・頼みの行の `memberLine`・相手の行の `rowLine`）と、頼みを言い直す段・探す段・一般の構造の段の文は、まだ script の中に在る。直した後は `node attention/scripts/gen-prompts.mjs --check` が「prompts: up to date」を出せば揃っている（3 本の script と訳を見る）。
+並べ方の文（項目 1 つの `leakItem`・頼みの行の `memberLine`・相手の行の `rowLine`）と、頼みを言い直す段・探す段・一般の構造の段の文は、script の中に在る。直した後は `node attention/scripts/gen-prompts.mjs --check` が「prompts: up to date」を出せば揃っている（3 本の script と訳を見る）。
 
 ## dig-lines の指示文（lines/）
 

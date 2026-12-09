@@ -207,11 +207,11 @@ So that callers need not count, a reader extracts the facts from the session tra
 - This format was checked on Claude Code 2.1.310 transcripts; it is not a documented format. Malformed lines are skipped and counted (`transcript.skipped_lines` in the output). If no value at all can be read, the result is "transcript unreadable" and the caller falls back to its fixed numbers.
 - When the facts a scene needs (model and context size, and for keepalive also the last request time) are missing from both the transcript and standard input, for example right after a compact before any response, the command does not fill them with defaults and exits with code 4. It does not substitute the post-compact size for the context size, because the model is unknown too.
 
-### 4.6 Compact terms still to add (planned)
+### 4.6 Term-by-term review of compact (2026-10-25)
 
-A term-by-term review of the compact translation against values measured from transcripts (2026-10-25; the plan is [works-dispatch/docs/specs/2026-10-25-compact-restart-plan.md](https://github.com/raiki61/claude-plugins/blob/main/works-dispatch/docs/specs/2026-10-25-compact-restart-plan.md), section 3, "Review the compact formula term by term") found gaps. The summary request's read and the size after a compact were fixed in 0.4.0 (4.4 and 4.5), and the summary output in 0.3.0 (4.2). Two were left, below (the first, the consult cost, was added in step 2 of section 7 of the plan); the order of implementation is in section 7 of the plan. The symbols are those of 4.4.
+A term-by-term review of the compact translation against values measured from transcripts (2026-10-25; the plan is [works-dispatch/docs/specs/2026-10-25-compact-restart-plan.md](https://github.com/raiki61/claude-plugins/blob/main/works-dispatch/docs/specs/2026-10-25-compact-restart-plan.md), section 3, "Review the compact formula term by term") found gaps. The summary request's read and the size after a compact were fixed in 0.4.0 (4.4 and 4.5), and the summary output in 0.3.0 (4.2). It also found the two terms below; the order of implementation is in section 7 of the plan. The symbols are those of 4.4.
 
-- The consult cost: the amount added to one decision is `Q_each / (1 - w) + Q_answer`, where a channel is the way the question reaches the conversation (a request of its own, a note attached to a request that happens anyway, or a keepalive replaced by the question), `Q_each` is the cost paid on every ask through that channel, `Q_answer` is the cost paid only when a focus comes back, and `w` is the share of asks through that channel that return no focus (the topic to keep in the compact summary). Callers either put the value of that formula as an amount in `consult_cost`, or put its parts: `Q_each` as output tokens in `consult_output_tokens` and `w` in `consult_miss`. Given the parts, the component prices `consult_output_tokens` at the output rate, divides by `1 - consult_miss` and adds the result to `consult_cost`. The parts form exists so that callers need not copy unit prices (item 4 of the additions in section 6 of the plan). works-dispatch passes only the two parts, for the question at keepalive time (the channel that replaces a keepalive), and no amount for `Q_answer`. Done.
+- The consult cost: the amount added to one decision is `Q_each / (1 - w) + Q_answer`, where a channel is the way the question reaches the conversation (a request of its own, a note attached to a request that happens anyway, or a keepalive replaced by the question), `Q_each` is the cost paid on every ask through that channel, `Q_answer` is the cost paid only when a focus comes back, and `w` is the share of asks through that channel that return no focus (the topic to keep in the compact summary). Callers either put the value of that formula as an amount in `consult_cost`, or put its parts: `Q_each` as output tokens in `consult_output_tokens` and `w` in `consult_miss`. Given the parts, the component prices `consult_output_tokens` at the output rate, divides by `1 - consult_miss` and adds the result to `consult_cost`. The parts form exists so that callers need not copy unit prices (item 4 of the additions in section 6 of the plan). works-dispatch passes only the two parts, for the question at keepalive time (the channel that replaces a keepalive), and no amount for `Q_answer`.
 - An `expiring` input (boolean, set by the caller when it is about to stop keepalives) for a compact just before the cache is allowed to expire: then buy if `C * (write - read) > C' * write + summary * output + consult_cost`.
 
 With the corrected terms, replaying 7 days of transcripts moves the context at which compact first pays from a median of about 80,000 tokens to about 130,000 (Opus, 1-hour cache; Claude Code gives the main conversation 1 hour within a subscription's allowance).
@@ -234,14 +234,14 @@ Exit codes: 0 decided, 1 `snapshot` failed or an outcome could not be written, 2
 
 Every decision row today: time, scene (`decide`, `keepalive`, `compact`), input as received on standard input (including `key` when the caller passes one), output. Outcome rows have scene `outcome`, the outcome as input, and time. The output of the cache layer carries `rent`, `buy`, `prices` and `version`, so a later mismatch between formula and component can be found. Facts filled from `--transcript` are not in the row's input; only what the output carries (for keepalive, `next_at` and `turn_end_at`) is kept.
 
-The fields below are what the log is meant to measure. The outcome rows (3.6) are the place for them; which fields a caller fills, and how it measures them from its own records, is the caller's choice (works-dispatch: its `docs/rent-effect.md`). Filling facts from the transcript into the decision row is still planned (section 10, step 4).
+The fields below are what the log is meant to measure. The outcome rows (3.6) are the place for them; which fields a caller fills, and how it measures them from its own records, is the caller's choice (works-dispatch: its `docs/rent-effect.md`). Filling facts from the transcript into the decision row belongs to section 10, step 4.
 
 - keepalive rows:
   - Times: the last request and the decision (the row's time), and the end of the turn when the caller passes it. When the sent request actually went out is filled in later from the transcript.
   - From these come the time to generate the last answer (turn end - last request) and the delay from decision to request.
   - A cache write after a keepalive that is large (well above the few hundred tokens a keepalive itself writes; the threshold is set when this is built, step 4) counts as a miss. Collected over many waits, this gives the miss rate `q(m)` for each margin `m`.
 - compact rows: whether the cache was warm or cold, context size before and after, and the usage of the compact request and the next request (including which lifetime's write price applied), to compare cold and warm compacts by measurement.
-- Outcome fields (whether it missed, what was written next, when the request went out) are unknown at decision time. The component has no state, so the caller measures them later and appends them as outcome rows under the decision's `key`. Tuning `m` from them is still planned (section 10, step 4).
+- Outcome fields (whether it missed, what was written next, when the request went out) are unknown at decision time. The component has no state, so the caller measures them later and appends them as outcome rows under the decision's `key`. Tuning `m` from them belongs to section 10, step 4.
 
 ## 7. Callers
 
@@ -286,7 +286,7 @@ rent-or-buy/
     test_docs.py              the English and Japanese design documents stay aligned
 ```
 
-- No skills. Callers are programs; there is no use from inside a conversation yet.
+- No skills. Callers are programs, not conversations.
 - Callers pin the component by commit SHA. The plugin was born in a repository that makes no git tags; a standalone repository may add tags.
 
 ## 9. Tests

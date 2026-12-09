@@ -3,7 +3,7 @@
 持ち主の言葉（2026-12-05）「claudepluginsの部品の整理とか共通化とか切り出しとかしていきましょうか。あとはディレクトリやモジュールとしてフォルダきって分割とか」「で決めるときはそもそもメタにこの問題の根本原因を考えて、いらなかったらごっそり汚い領域を削除したりしてもいい」を受けた頼み（受付 20261205-214732-0be71a。元は my_notes の相談の頼み 0a5a53）の設計。
 先に全体を測り、根本の原因から、消す・揃える・分ける物を順と見込みを付けて並べる。決まりとして続けて守る物は[部品の共有とモジュールの境界の標準](../standards/module-boundaries.md)に置いた。
 
-読み手と求めること: 持ち主（このリポジトリの持ち主。頼みを出した人）には、結論の 1 の graphloops を消すかを選んでもらう。ほかの項目は、下の「順と見込み」で名指しした担当の部署が受けて進める。
+読み手: 持ち主（このリポジトリの持ち主。頼みを出した人）は、結論の 1 の graphloops を消すかを選んだ（消すと選び、2026-12-06 に消した）。ほかの項目は、下の「順と見込み」で名指しした担当の部署へ頼んだ。
 
 この文書で使う語:
 
@@ -14,12 +14,12 @@
   - 見直し: convergence-loops と graphloops
   - 見渡し: attention
   - 説明書: プラグインをまたぐ文書（ルートの README・CLAUDE.md・CONTRIBUTING.md・docs/）と `.claude/company.toml`
-- **graphloops**: convergence-loops（レビュー・調べなどを結果が変わらなくなるまで回すスキルの集まり）の手順を、会話でなくプログラム（エンジン）が段ごとに回すプラグイン。スキルは review-graph（コードの変更のレビュー。2026-10-19 に消した）と research-graph（調べ）。
-- **works・works-factory**: works はコードの直しの頼みを AI の段の流れで回す別立ての大きな物（下の表で 26 万行）で、works-factory はその工場の版を固定する置き場。どの部署の受け持ちでもなく、ルートの CLAUDE.md で部署が触らないと決めてあるので、この整理の対象から外し、数も分けて出す。
+- **graphloops**: convergence-loops（レビュー・調べなどを結果が変わらなくなるまで回すスキルの集まり）の手順を、会話でなくプログラム（エンジン）が段ごとに回すプラグイン。スキルは review-graph（コードの変更のレビュー。2026-10-19 に消した）と research-graph（調べ）。2026-12-06 にプラグインごと消した。
+- **works・works-factory**: works はコードの直しの頼みを AI の段の流れで回す別立ての大きな物（下の表で 26 万行）で、works-factory はその工場の版を固定する置き場。どの部署の受け持ちでもなく、ルートの CLAUDE.md で部署が触らないと決めてあったので、この整理の対象から外し、数も分けて出す（works-factory は 2026-12-06、works は 2026-12-09 に消した）。
 
 ## 結論
 
-1. **一番効くのは graphloops を消すこと**（持ち主が選ぶ物）。works と works-factory を除いたリポジトリの約 4 割（約 13.7 万行。うち試験と期待値が約 10.3 万行、コードとグラフが約 3.3 万行）を持ち、CI が 1 つの job だった頃の台本の時間の約 84% を食い、直近 60 日に commit 320 本を受けた。それなのに、確かめた範囲（人が打ったコマンド・エージェントのスキルの呼び出し・残す置き場）では、直近 90 日に一度も使われていない。
+1. **一番効くのは graphloops を消すこと**（持ち主が選ぶ物で、2026-12-06 に消した）。works と works-factory を除いたリポジトリの約 4 割（約 13.7 万行。うち試験と期待値が約 10.3 万行、コードとグラフが約 3.3 万行）を持ち、CI が 1 つの job だった頃の台本の時間の約 84% を食い、直近 60 日に commit 320 本を受けた。それなのに、確かめた範囲（人が打ったコマンド・エージェントのスキルの呼び出し・残す置き場）では、直近 90 日に一度も使われていない。
 2. **プラグインの間の共通化は今の形（写しを残して機械で揃える）のままにする。** works と works-factory を除くと、印の無い写し（機械が見張っていない写し）は 4 行の関数 1 つだけで、ほかの写しは全部、印を付けて `scripts/shared-copies.py` が見張っている。
 3. **直すのはプラグインの中の境界。** モジュールの依存の向きをどこにも書いておらず、関数の中の import を含む循環が 4 組（works-dispatch 2・graphloops 2）、2,000 行を超えるファイルが 11 本（試験を除くと 6 本）在る。境界を Tach（Python のモジュールの依存を設定のファイルに書いて検査するツール）で書き、CI で守ってから、循環を解き、大きいファイルを役目で分ける。
 
@@ -100,7 +100,7 @@ works を除く Python 347 本のうち、1,000 行を超えるのが 39 本、2
 - **写しを残して機械で揃える（生成で配るのと同じ）**: 今の形。1 つの正本から写しを書き出す（`scripts/shared-copies.py --sync`）ので、「生成で配る」形はもうこれに入っている。pip も依存を自分の中に写して配る（[pip の vendoring の決まり](https://github.com/pypa/pip/blob/main/src/pip/_vendor/README.rst)）。
 
 決め: 今の形を続ける。費用は写しを直すときの `--sync` の 1 行で、正本を除いた写しの分は約 3,700 行（claude_auth の 5 か所と attention の 7 本）。
-コマンドとして呼ぶだけの部品は、tiers と同じ `dependencies` と `bin/` の道も使えるが、attention の whose-turn を works-dispatch がこの道で呼ぶと、works-dispatch を入れると attention も入る形になり、出力の形の版のずれを CI が見なくなる。得は写し 2,216 行を消すことだけなので、今は替えない。
+コマンドとして呼ぶだけの部品は、tiers と同じ `dependencies` と `bin/` の道も使えるが、attention の whose-turn を works-dispatch がこの道で呼ぶと、works-dispatch を入れると attention も入る形になり、出力の形の版のずれを CI が見なくなる。得は写し 2,216 行を消すことだけなので、替えない。
 
 ### 境界の検査のツール: Tach
 
@@ -119,7 +119,7 @@ works を除く Python 347 本のうち、1,000 行を超えるのが 39 本、2
 ### しないこと
 
 - プラグインを Python のパッケージに作り替えること（import-linter のため）。パスが全部変わる割に、Tach で同じ検査ができる。
-- ルートの `tests/` のプラグインごとの試験（attention 12 本・gates 7 本・graphloops 4 本・works-dispatch 3 本）をプラグインのフォルダへ移すこと。移すと試験が利用者の置き場まで配られ、得は直すときに開くフォルダが 1 つ減るだけ。graphloops を消すかが決まってから見直す。
+- ルートの `tests/` のプラグインごとの試験（attention 12 本・gates 7 本・graphloops 4 本・works-dispatch 3 本）をプラグインのフォルダへ移すこと。移すと試験が利用者の置き場まで配られ、得は直すときに開くフォルダが 1 つ減るだけ。
 - プラグインを束ねる・増やすこと。プラグインの間の依存に循環は無く、配る単位（入れて使う単位）として今の分け方に困りごとが見つからなかった。
 
 ## 順と見込み
@@ -127,7 +127,7 @@ works を除く Python 347 本のうち、1,000 行を超えるのが 39 本、2
 見込みは部署の会話の数（1 つの頼みを 1 本と数える）。動きを変えない整理と、動きを変える直しは、頼みと commit を分ける。
 頼み（works-dispatch で部署へ出す仕事。番号は受付番号の末尾 6 桁）の一覧は[標準の台帳](../standards/README.md)の 10 回目に並べた。
 
-1. **graphloops を消すか、持ち主が選ぶ**（動きを変える。この文書の中でなく、頼み 0be71a の納品〔頼み元へ結果を返す要約〕の残った疑問に、持ち主が選ぶ問い〔`owner:choose`〕として書いて返した）。消すなら次の 3 本で、見込み 3 本。graphloops に当たる下の 4・5 は消すかが決まるまで止める。
+1. **graphloops を消すかを持ち主に問う**（動きを変える。この文書の中でなく、頼み 0be71a の納品〔頼み元へ結果を返す要約〕の残った疑問に、持ち主が選ぶ問い〔`owner:choose`〕として書いて返した。持ち主は消すと選び、2026-12-06 に消した）。消すときの頼みは次の 3 本で、見込み 3 本。graphloops に当たる下の 4・5 は、消すかが決まるまで止めた。
    - 見直し: graphloops/ を消し、convergence-loops の research-loop の description と本文から research-graph の名指しを外す。convergence-loops/scripts/dep-names.py の graphloops の照合を外す。
    - 点検: CI（test.yml の graphloops の段・cover-moved.yml・mutation.yml）とルートの `tests/` の graphloops の物。`scripts/claude_auth.py` の写し先の一覧から graphloops を外す（写しは 6 か所から 5 か所になる）。
    - 説明書: `.claude-plugin/marketplace.json` の graphloops の項目、ルートの README・CONTRIBUTING.md の graphloops の記述、`.claude/company.toml` の見直しの description、`docs/` の graphloops の物（docs/loop-graph/・graphloops-prior-art.md・graphloops-rearchitecture.md・loop-contract.md）。
@@ -136,8 +136,8 @@ works を除く Python 347 本のうち、1,000 行を超えるのが 39 本、2
 2. **Tach の検査を CI と軽い検査に入れ、gates に最初の `tach.toml` を置く**（点検。見込み 1 本）。プラグインの動きは変えないが、main の CI に新しい赤の条件が増える。赤になったら、ほかの赤と同じく、原因の commit を git revert で戻す（docs/adr/0073-land-bumps-and-no-tags.md）。
 3. **残りのプラグインに `tach.toml` を置く**（動きを変えない。見込み 3 本。2 が main に入ってから並べてよい）。
    - 見直し: convergence-loops（循環なし）。
-   - 見渡し: attention（循環なし。my_notes で作り直し中の check-world の `attention/steps/world/` は外す）。
-   - 仕組み: tiers・rent-or-buy（循環なし）と works-dispatch。works-dispatch は、仕組みが今進めているダッシュボードの直し（頼み ca0132・c4776f・a8b7bb・74baba・b890b6）と、ボードの表示を作り直す頼み（99f423）の後に並べる。循環の在る間は `forbid_circular_dependencies` を外して今の向きを写し、4 で解いてから付ける。
+   - 見渡し: attention（循環なし。2026-12-06 に my_notes で作り直していた check-world の `attention/steps/world/` は外す）。
+   - 仕組み: tiers・rent-or-buy（循環なし）と works-dispatch。works-dispatch は、仕組みが 2026-12-06 に進めていたダッシュボードの直し（頼み ca0132・c4776f・a8b7bb・74baba・b890b6）と、ボードの表示を作り直す頼み（99f423）の後に並べる。循環の在る間は `forbid_circular_dependencies` を外して今の向きを写し、4 で解いてから付ける。
 4. **関数の中の import を含む循環を解く**（見込み 2 本）。works-dispatch（仕組み。3 の後）と graphloops（見直し。1 で残すと決まったときだけ）。出力は変えないが、起動を軽くするための関数の中の import を外に出すと、Stop フックと待ち受けが読み込む量が変わるので、解いた後もフックが読むモジュールが増えていないかを確かめる。
 5. **大きいファイルを役目で分ける**（動きを変えない。見込み 3〜4 本）。gates の coldread-gate.py（点検）、attention の catchup.py（見渡し）、works-dispatch の orders.py・dispatch.py（仕組み。4 の後）、graphloops の review-loop.py と engine/commands.py（見直し。1 で残すと決まったときだけ）。入口のファイルの名前とパスは変えず、フック・スキル・my_notes が打つコマンドは変わらない。
 

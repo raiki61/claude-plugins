@@ -10,7 +10,7 @@ works-dispatch が最初につないだ（`--check`）。ほかのプラグイ�
 4. `ok` が false なら、`checks[]` の `ok: false` の項目の `problem` と `fix` を出して止まる。`tiers` が見つからない・形が違うときは、止めずに注記にし、そのプラグインの今までの確かめを続ける（依存が入っていない古い入れ方でも、今ある確かめを減らさない）。
 5. スキルだけのプラグイン（スクリプトを持たない）は、スキルの最初の手順に「`tiers --tier N` を走らせ、足りなければ出力の入れ方を見せて止まる」と書く。`/tiers:check` は人だけが打てるスキル（会話からは呼べない。[design.md](design.md) の「常に載る文脈を 0 にする」）なので、会話に呼ばせる手順に書かない。人に案内するときは、`/tiers:check` と並べて会話が打てる `tiers --tier N` も書く。
 
-まだつないでいないプラグインと、つなぐときの注意:
+プラグインごとの、つなぐときの段の見立てと注意:
 
 - arsenal（https://github.com/raiki61/arsenal 。works-dispatch の arsenal のスキルが呼ぶ）: 起動は `bun <arsenal の置き場>/engine/launch/arsenal.ts` で、Archon の `archon` を要る（arsenal の `engine/launch/install-archon.ts` で入れられる）。段 3 に当たるので、つなぐ側で段 3 の点検を使う。
 - attention（whose-turn・catchup）: gh を使うので段 1。

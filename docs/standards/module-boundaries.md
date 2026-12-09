@@ -1,8 +1,8 @@
 # 部品の共有とモジュールの境界の標準（プラグインの間は写して揃える・プラグインの中は Tach で向きを書いて守る・循環を作らない・役目で分ける）
 
 プラグインの間で同じ部品を使うときの形と、プラグインの中のモジュール（Python のファイル 1 本、またはフォルダ 1 つ）の依存の向きの守り方。Tach は、モジュールごとに頼ってよい先を設定に書き、外れた import を赤にする検査のツール（決まり 2）。
-読むのは、プラグインの Python を書く・直す各担当。新しく書く物は今日からこの標準に合わせ、今ある物は [README](README.md) の台帳の 10 回目のタスクで各担当が合わせる。
-測った数・根本の原因・順は[設計の文書](../specs/2026-12-06-parts-and-boundaries-design.md)に在る。今壊れている物は無い。下の例は、直すときに触る所と壊れる所が大きくなる余地。
+読むのは、プラグインの Python を書く・直す各担当。新しく書く物も今ある物も、この標準に合わせる（今ある物を各担当へ頼んだ記録は [README](README.md) の台帳の 10 回目）。
+測った数・根本の原因・順は[設計の文書](../specs/2026-12-06-parts-and-boundaries-design.md)に在る。2026-12-06 の測りでは、壊れている物は無かった。下の例は、直すときに触る所と壊れる所が大きくなる余地。
 
 対象は [README](README.md) の「対象」の 5 つのプラグイン（attention・convergence-loops・gates・tiers・works-dispatch）と rent-or-buy。
 
@@ -29,5 +29,5 @@
 ## 守らせ方
 
 - 決まり 1: `scripts/shared-copies.py`（軽い検査 `bash scripts/light-check.sh` と CI）。
-- 決まり 2〜4: CI の `tach check` と、軽い検査 `bash scripts/light-check.sh` の中の `tach check`（Tach が入っている機械でだけ回す）。どちらも点検が入れる（台帳の 10 回目、タスク 9947df）。入るまでは、各担当が `tach.toml` を書き、CI に任せる。
+- 決まり 2〜4: CI の `tach check` と、軽い検査 `bash scripts/light-check.sh` の中の `tach check`（Tach が入っている機械でだけ回す）。どちらも点検が入れた（台帳の 10 回目）。
 - 決まり 5: 機械では守らせない。分けるかは受け持ちの担当が中を読んで決める。
