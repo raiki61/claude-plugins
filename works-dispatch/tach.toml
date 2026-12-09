@@ -393,7 +393,7 @@ depends_on = ["nodes.role", "nodes.tree", "ports", "rolelaunch"]
 
 [[modules]]
 path = "roster"
-depends_on = ["config", "nodes.provision", "nodes.tree", "ports"]
+depends_on = ["config", "deliver_target", "ghx", "nodes.provision", "nodes.tree", "ports"]
 
 [[modules]]
 path = "todo"
@@ -611,7 +611,7 @@ depends_on = ["config", "deliver_target", "endings", "gitx", "nodes.clean", "nod
 
 [[modules]]
 path = "says"
-depends_on = ["config", "convos", "deliver_target", "ghx", "gitx", "installed", "nodes.deliver", "nodes.provision", "nodes.tools",
+depends_on = ["convos", "deliver_target", "gitx", "installed", "nodes.deliver", "nodes.provision", "nodes.tools",
     "nodes.tree", "nodes.wake", "orders", "ports", "queues", "roleload", "roster", "unstick", "wakemark", "wakenames", "wakequeue",
     "wakestate"]
 

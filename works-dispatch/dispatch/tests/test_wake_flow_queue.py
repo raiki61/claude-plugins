@@ -401,6 +401,20 @@ class WakeFlowQueue(FlowBase):
         got = wake.watch(self.inbox, here, [to], "s-pr", os.getppid(), "t", err, pause=lambda s: None)
         self.assertEqual(got, 2)
         self.assertIn("レビューの指摘を見てから push する", err.getvalue())
+        # 渡したことをログに残す（送る側の行は noticed のままなので、渡ったかはこの行で見分ける。タスク 1ff462）
+        (told,) = [r for r in deliver.records(self.inbox) if r.get("kind") == wake.TOLD]
+        self.assertEqual((told["ids"], told["names"]), ([notice["id"]], [to]))
+        self.assertFalse(isinstance(told.get("to"), str))   # 知らせの行と読まれない
+        # 「会社/ブランチ」でも引ける（ブランチの名前に / が入っても、左の / から会社の名前を試す）
+        company = os.path.basename(os.path.normpath(self.src))
+        rc, out = self.main(self.src, "--say", f"{company}/feat/7", "--text", "x", "--dry-run")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("feat/7", out)
+        # --nudge も同じ引き方で場所に当たり、役の無い会話には促す物が無いと訳を出して止める（会社が開いていないとは言わない）
+        rc, out = self.main(self.src, "--nudge", f"{company}/feat/7")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("役の無い会話", out)
+        self.assertNotIn("開いていない", out)
 
     def test_say_to_a_department_without_a_listener_restarts_an_idle_talk_but_not_a_busy_one(self):
         # 待ち受けの居ない部署: 窓には打たずログに置く。ターンの途中なら、ターンの終わりの待ち受けが渡す。手が空いていれば、

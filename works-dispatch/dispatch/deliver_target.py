@@ -25,7 +25,7 @@ def parse_target(target):
     return (company or None) if sep else None, rest
 
 
-def _company_pool(companies, company_name):
+def company_pool(companies, company_name):
     """会社の名前（会社の形の name か、代表の clone のフォルダの名前）で当たる会社の並び。"""
     return [c for c in companies if c["name"] == company_name or os.path.basename(os.path.normpath(c["root"])) == company_name]
 
@@ -39,7 +39,7 @@ def slashed(companies, target, skip=lambda company, dept, name: False):
     text = target.strip()
     tries = [(None, text)] + [(text[:i], text[i + 1:]) for i, ch in enumerate(text) if ch == "/"]
     for company_name, name in tries if "/" in text else ():
-        pool = companies if company_name is None else _company_pool(companies, company_name)
+        pool = companies if company_name is None else company_pool(companies, company_name)
         if name and any((d["attrs"].get("name") == name or name in gitx.former_names(d["attrs"])) and not skip(c, d, name)
                         for c in pool for d in c["departments"]):
             return company_name, name
@@ -120,7 +120,7 @@ def find_target(companies, here_root, target, task=None, current=lambda company,
 
 def _named_pool(companies, company_name):
     """宛先に書いた会社の名前で当たる会社の並び。当たらなければ止める。"""
-    pool = _company_pool(companies, company_name)
+    pool = company_pool(companies, company_name)
     if not pool:
         known = "、".join(c["name"] for c in companies) or "なし"
         # 宛先は端末に開いている会社の部署と窓口から引く。会社の作業場は、その会社で最初の部署を --task で立てると開く

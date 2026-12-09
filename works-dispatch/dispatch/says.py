@@ -10,9 +10,7 @@ import re
 import subprocess
 import types
 
-import config
 import convos
-import ghx
 import gitx
 import installed
 import orders
@@ -241,7 +239,6 @@ def _note_held(n, company, dept):
     return 0
 
 
-SAY_PR = re.compile(r"^(?:(?P<company>.+)/)?#(?P<number>\d+)$")   # --say の宛先の「#番号」か「会社/#番号」（PR の番号）
 
 
 SAY_COMMAND = re.compile(r"^/[A-Za-z][\w:-]*(?:\s|$)")   # --say が断る、会話のコマンドの形（/model・/exit。名前の後に / が続くパスは当たらない）
@@ -254,58 +251,12 @@ def say_line(say_id, sender, text, file):
             "返事は要らない（今の作業に入れて続ける。返すことがあれば、受けているタスクの結果報告に書くか、--ask で頼む）。")
 
 
-def _say_pr_head(pr, company, ports, cfg):
-    """PR のブランチの名前（head）。設定・PR が読めない・fork の PR なら DeliverError。"""
-    if cfg is None:
-        raise deliver_target.DeliverError(f"設定を読めないので、PR #{pr.group('number')} のリポジトリを決められない"
-                                   "（部署の名前かブランチの名前で宛てる）")
-    try:
-        info = ports.pr_info(config.repo_at(cfg, company["root"], ports.origin), int(pr.group("number"))) or {}
-    except ghx.GhError as e:
-        raise deliver_target.DeliverError(f"PR #{pr.group('number')} を読めない（{e}）") from e
-    if info.get("fork"):
-        # fork の PR のブランチの名前は別のリポジトリの物で、この会社の同じ名前のブランチ（main など）と取り違える
-        raise deliver_target.DeliverError(f"PR #{pr.group('number')} は fork の PR で、ブランチの名前から作業場を引けない"
-                                   "（開いた作業場のブランチの名前で宛てる）")
-    return info.get("head")
-
-
-def _say_pr_target(pr, target, ports, cfg, companies, here_root):
-    """PR の番号の宛先から (会社, その PR のブランチの作業場の部署の 1 行)。当たらなければ DeliverError。"""
-    company = deliver_target.pr_company(pr.group("company"), target, companies, here_root)
-    head = _say_pr_head(pr, company, ports, cfg)
-    hits = [d for d in company["departments"] if head and d.get("branch") == head]
-    if len(hits) != 1:
-        raise deliver_target.DeliverError(f"PR #{pr.group('number')} のブランチ {head or '-'} の作業場が {company['name']} に"
-                                   + ("無い（--pr で開いてから打つ）" if not hits else "2 つ以上ある"))
-    return company, hits[0]
-
-
 def _say_target(a, ports, cwd, cfg, companies, settings):
-    """--say の宛先から (会社, 部署の 1 行（tree.build の物）)。当たらなければ DeliverError。引く順は、PR の番号（「#番号」か
-    「会社/#番号」。その PR のブランチの作業場）、部署の名前・前の名前・「会社/名前」・会社の名前（その会社の窓口。deliver_target.find_target）、
-    作業場のブランチの名前（--pr・--issue で開いた、役の無い会話の作業場も引ける）。役で当たって立っている部署が無いときは止める
-    （--say は部署を立てない）。"""
+    """--say の宛先から (会社, 場所の 1 行（tree.build の物。役の無い会話の作業場も入る）)。引き方は --nudge と同じ（roster.find_place）。
+    当たらなければ DeliverError。"""
     common = ports.git.common_dir(cwd)
-    here_root = gitx.root_of(common) if common else None
-    target = a.say.strip()
-    pr = SAY_PR.match(target)
-    if pr:
-        return _say_pr_target(pr, target, ports, cfg, companies, here_root)
-    try:
-        got = deliver_target.find_target(companies, here_root, target, None, orders.current_role(settings, ports.git))
-        if got["department"] is not None:
-            return got["company"], got["department"]
-        why = f"「{target}」の役の部署が立っていない（--say は部署を立てない。頼むなら --ask で頼む）"
-    except deliver_target.DeliverError as e:
-        why = str(e)
-    hits = [(c, d) for c in companies for d in c["departments"] if d.get("branch") == target]
-    if len(hits) == 1:
-        return hits[0]
-    if hits:
-        raise deliver_target.DeliverError(f"ブランチ {target} の作業場が 2 つ以上ある（{'、'.join(c['name'] for c, _ in hits)}）。"
-                                   "部署の名前か「会社/#番号」で宛てる")
-    raise deliver_target.DeliverError(f"{why}。ブランチの名前の作業場も無い（宛先は --tree で見る）")
+    return roster.find_place(companies, gitx.root_of(common) if common else None, a.say,
+                             orders.current_role(settings, ports.git), cfg, ports)
 
 
 def _say_handoff(dept, heard, pane, plain, dest_inbox, place_dir, accounts_, ports, sessions_, source):

@@ -6,10 +6,13 @@ orders.py から下ろした（orders.py と reorg.py が互いを import する
 
 import os
 import pathlib
+import re
 import shlex
 import sys
 
 import config
+import deliver_target
+import ghx
 from nodes import provision, tree
 from ports import chat, term
 
@@ -62,6 +65,100 @@ def companies_of(roots, panes, sessions_, settings, ports, notes):
             places_of[root] = []
             notes.append(f"{root}: worktree を並べられない（{e}）")
     return tree.build(roots, places_of, panes, ports.attrs, lambda root: tree.read_info(root, settings, ports.git), sessions_)
+
+
+# --say・--nudge の宛先の「#番号」か「会社/#番号」（PR の番号）
+PR_TARGET = re.compile(r"^(?:(?P<company>.+)/)?#(?P<number>\d+)$")
+
+
+def find_place(companies, here_root, target, current, cfg, ports):
+    """--say・--nudge の宛先から (会社, 場所の 1 行)。場所の 1 行は tree.build の部署の 1 行で、--pr・--issue で開いた役の無い会話の
+    作業場も入る。here_root は打った会社のルート、current は find_target の役の名前の引き直し。引く順は次のとおり。
+    1. PR の番号（「#番号」か「会社/#番号」）: その PR のブランチの作業場。会社を書かなければ打った会社を先に引き、無ければ開いている
+       ほかの会社から引く（_pr_place）。
+    2. 部署の名前・前の名前・「会社/名前」・会社の名前（その会社の窓口。deliver_target.find_target）。
+    3. 作業場のブランチの名前（「ブランチ」か「会社/ブランチ」。_branch_place）。
+    役で当たって立っている部署が無いときは止める（--say・--nudge は部署を立てない）。当たらなければ deliver_target.DeliverError。"""
+    target = target.strip()
+    pr = PR_TARGET.match(target)
+    if pr:
+        return _pr_place(pr, target, companies, here_root, cfg, ports)
+    try:
+        got = deliver_target.find_target(companies, here_root, target, None, current)
+        if got["department"] is not None:
+            return got["company"], got["department"]
+        why = f"「{target}」の役の部署が立っていない（--say・--nudge は部署を立てない。頼むなら --ask で頼む）"
+    except deliver_target.DeliverError as e:
+        why = str(e)
+    hit = _branch_place(companies, target)
+    if hit is not None:
+        return hit
+    raise deliver_target.DeliverError(f"{why}。ブランチの名前（「ブランチ」か「会社/ブランチ」）の作業場も無い（宛先は --tree で見る）")
+
+
+def _branch_place(companies, target):
+    """作業場のブランチの名前の宛先から (会社, 場所の 1 行)。当たらなければ None。ブランチの名前は「/」を含む（work/2074-… など）ので、
+    宛先の全部をブランチの名前として引き、次に左の「/」から順に、前を会社の名前・後ろをブランチの名前として引く（「会社/ブランチ」。
+    deliver_target.slashed と同じ試し方）。同じ試しで 2 つ以上当たれば止める。"""
+    tries = [(None, target)] + [(target[:i], target[i + 1:]) for i, ch in enumerate(target) if ch == "/"]
+    for company_name, branch in tries:
+        pool = companies if company_name is None else deliver_target.company_pool(companies, company_name)
+        hits = [(c, d) for c in pool for d in c["departments"] if branch and d.get("branch") == branch]
+        if len(hits) == 1:
+            return hits[0]
+        if hits:
+            raise deliver_target.DeliverError(f"ブランチ {branch} の作業場が 2 つ以上ある（{'、'.join(c['name'] for c, _ in hits)}）。"
+                                              "部署の名前か「会社/ブランチ」で宛てる")
+    return None
+
+
+def _pr_place(pr, target, companies, here_root, cfg, ports):
+    """PR の番号の宛先から (会社, その PR のブランチの作業場の 1 行)。会社を書いた宛先はその会社だけを引く。書かない「#番号」は、
+    打った会社を先に引き、当たらなければ開いているほかの会社のうち、その番号の PR のブランチの作業場を持つ物を引く（PR の番号は
+    リポジトリごとなので、ほかの会社の PR を、打った会社の PR として引いて断っていた。2026-12-10、claude-plugins の本社から
+    guided-resolver の #3291 に宛てた回。タスク 1ff462）。2 つ以上の会社で当たれば止める。当たらなければ DeliverError。"""
+    number = pr.group("number")
+    if cfg is None:
+        raise deliver_target.DeliverError(f"設定を読めないので、PR #{number} のリポジトリを決められない（部署の名前かブランチの名前で宛てる）")
+    if pr.group("company"):
+        company = deliver_target.pr_company(pr.group("company"), target, companies, here_root)
+        head = _pr_head(company, number, cfg, ports)
+        hits = [d for d in company["departments"] if head and d.get("branch") == head]
+        if len(hits) != 1:
+            raise deliver_target.DeliverError(f"PR #{number} のブランチ {head or '-'} の作業場が {company['name']} に"
+                                              + ("無い（--pr で開いてから打つ）" if not hits else "2 つ以上ある"))
+        return company, hits[0]
+    here = [c for c in companies if here_root and os.path.realpath(c["root"]) == os.path.realpath(here_root)]
+    unread = []
+    for group in (here, [c for c in companies if c not in here]):
+        hits = []
+        for company in group:
+            try:
+                head = _pr_head(company, number, cfg, ports)
+            except deliver_target.DeliverError:
+                unread.append(company["name"])   # その番号の PR が無い会社も、ここに入る
+                continue
+            hits += [(company, d) for d in company["departments"] if head and d.get("branch") == head]
+        if len(hits) == 1:
+            return hits[0]
+        if hits:
+            raise deliver_target.DeliverError(f"PR #{number} のブランチの作業場が 2 つ以上ある（{'、'.join(c['name'] for c, _ in hits)}）。"
+                                              "「会社/#番号」で宛てる")
+    raise deliver_target.DeliverError(f"PR #{number} のブランチの作業場が、{term.NAME} に開いている会社のどれにも無い（--pr で開いてから打つ）"
+                                      + (f"。PR を読めなかった会社: {'、'.join(unread)}" if unread else ""))
+
+
+def _pr_head(company, number, cfg, ports):
+    """会社のリポジトリの PR のブランチの名前（head）。PR が読めない・fork の PR なら DeliverError。"""
+    try:
+        info = ports.pr_info(config.repo_at(cfg, company["root"], ports.origin), int(number)) or {}
+    except ghx.GhError as e:
+        raise deliver_target.DeliverError(f"PR #{number} を読めない（{e}）") from e
+    if info.get("fork"):
+        # fork の PR のブランチの名前は別のリポジトリの物で、この会社の同じ名前のブランチ（main など）と取り違える
+        raise deliver_target.DeliverError(f"PR #{number} は fork の PR で、ブランチの名前から作業場を引けない"
+                                          "（開いた作業場のブランチの名前で宛てる）")
+    return info.get("head")
 
 
 FALLEN = tree.FALLEN   # 会話の一覧の状態のうち、会話が落ちている物
