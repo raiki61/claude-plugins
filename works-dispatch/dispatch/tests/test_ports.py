@@ -478,11 +478,6 @@ class Gh(unittest.TestCase):
         self.assertEqual(ghx.issue_info("o/r", 12, runner=f),
                          {"number": 12, "title": "直す", "url": "i12", "state": "OPEN", "prs": [3]})
 
-    def test_default_branch(self):
-        f = Fake((0, "main\n", ""))
-        self.assertEqual(ghx.default_branch("o/r", runner=f), "main")
-        self.assertEqual(f.calls[0][0][:4], ["gh", "repo", "view", "o/r"])
-
     def test_can_read(self):
         self.assertTrue(ghx.can_read("o/r", runner=Fake((0, '{"name": "r"}', ""))))
         self.assertFalse(ghx.can_read("o/r", runner=Fake((1, "", "Could not resolve to a Repository"))))

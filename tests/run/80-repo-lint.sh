@@ -118,11 +118,11 @@ assert re.fullmatch(PINS + r"tach\nbash scripts/tach\.sh\n?", str(tc.get("run", 
 zz = step("zizmor")
 assert re.fullmatch(PINS + r"zizmor\nbash scripts/zizmor\.sh\n?", str(zz.get("run", ""))) \
     and "continue-on-error" not in zz, f"{wf}: zizmor の段が、版のファイルから入れて scripts/zizmor.sh を回す形でない: {zz}"
-# **コードの汚れの照合（scripts/code-dirt.sh）を回す段が在る。** 段が消えると、汚れを見るのは uvx か同じ版の ruff の在る機械の
-# 軽い検査だけになる（タスク 75911e。自前のラチェットを ruff と jscpd の設定に置き換えた。タスク 358a2e）
+# **コードの汚れの照合（scripts/code-dirt.sh）を回す段が在る。** 段が消えると、汚れを見るのは uvx か同じ版の ruff と vulture の在る機械の
+# 軽い検査だけになる（タスク 75911e。自前のラチェットを ruff と jscpd の設定に置き換えた。タスク 358a2e。vulture はタスク 2def17）
 cd = step("code-dirt")
-assert re.fullmatch(PINS + r"ruff\nbash scripts/code-dirt\.sh\n?", str(cd.get("run", ""))) \
-    and "continue-on-error" not in cd, f"{wf}: code-dirt の段が、版のファイルから ruff を入れて scripts/code-dirt.sh を回す形でない: {cd}"
+assert re.fullmatch(PINS + r"ruff vulture\nbash scripts/code-dirt\.sh\n?", str(cd.get("run", ""))) \
+    and "continue-on-error" not in cd, f"{wf}: code-dirt の段が、版のファイルから ruff と vulture を入れて scripts/code-dirt.sh を回す形でない: {cd}"
 rs = step("tests/run.sh")
 want = {"name": "tests/run.sh", "shell": "bash",
         "env": {"FAIL_ON_SKIP": "1", "SKIP_ALLOW": "${{ matrix.skip_allow }}"},

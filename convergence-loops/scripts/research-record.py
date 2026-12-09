@@ -47,9 +47,9 @@ import sys
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402
 from record_common import (  # noqa: E402
-    DECIDERS, GATE_VERDICTS, THICKNESS, Gate, _rows, _tables, check_convergence, check_gates, check_lists, check_sampling,
-    check_thickness, fail, gate_blockers, is_str_list, not_applicable, publish_main, require_bool, require_dict, require_int, require_key, require_labels,
-    require_list, require_record, require_str, require_str_list, run, utf8_output,
+    check_convergence, check_gates, check_lists, check_sampling, check_thickness, DECIDERS, fail, Gate, gate_blockers,
+    is_str_list, not_applicable, publish_main, require_bool, require_dict, require_int, require_key, require_labels, require_list,
+    require_record, require_str, require_str_list, _rows, run, THICKNESS, utf8_output,
 )
 
 utf8_output()   # Windows の既定コンソール（cp932 等）対策。理由は record_common.utf8_output
@@ -61,10 +61,7 @@ VERDICTS = ("confirmed", "contradicted", "qualified", "unverifiable")
 CHECKED_VERDICTS = tuple(v for v in VERDICTS if v != "unverifiable")
 # 判定ごとに追加で要求するフィールド。適用条件のない確証・訂正のない相違/留保・
 # 「何が確認できれば判定できるか」のない検証不能は、いずれも不完全な判定。
-# **note は飾りではなく、役に貼る本文の正本**（PROMPT_TABLES が組み立てる）。判定語の意味が散文の
-# コメントにしか無かったとき、貼る側（p1.checker.md ほか 5 本）が手で写していた——実測 2026-09-13:
-# 6 本の prompt が検証器の名前表を 13 か所で並べ直していた。review 側で同じ形を閉じた直後に、
-# research 側は手つかずで残っていた（**知見が片側にしか適用されない**）。
+# note は判定語の意味（読んで役のプロンプトに貼っていた graphloops の engine は 2026-12-06 に消え、今は読む所が無い）。
 
 
 Verdict = collections.namedtuple("Verdict", "fields note")
@@ -95,28 +92,9 @@ LABELS = {
 }
 
 
-def label(key):
-    """キー（確証なら confirmed）を人に見せる語で。表に無いキーはキーのまま（読めない値を黙って別の語に化かさない）"""
-    return f"{LABELS[key]}（{key}）" if key in LABELS else key
-
-
 OUTCOMES = ("converged", "stopped")
 
-# **プロンプトに貼る語彙は、ここが組み立てて engine が渡す。** 役に渡す散文へ表を手で写すと、正本を
-# 直した周に写しだけが古くなり、しかも役は写しの方を読む（実測 2026-09-13: research の prompt 6 本が
-# 検証器の名前表を 13 か所で並べ直していた——review 側で同じ形を閉じた直後に、こちらは手つかずだった）。
-# **engine はこの dict の中身を知らない**——名前で引いて貼るだけなので、ループの語彙は engine に入らない。
 require_labels("LABELS", LABELS, (*VERDICTS, *THICKNESS, *DECIDERS, *ORIGINS))
-PROMPT_TABLES = _tables("プロンプトの表", lambda: {
-        # **必須フィールドは全部並べる。** 先頭 1 つだけを貼っていたので、判定語に 2 つ目の必須フィールドを足しても
-    # 役に渡る本文には現れなかった（review 側は同じ表を全要素で並べており、写しどうしが割れていた）
-    "verdicts": "／".join(f"{k}（{LABELS[k]}。" + "・".join(f"{f} が要る" for f in v.fields) + f"）: {v.note}"
-                         for k, v in VERDICT_FIELDS.items()),
-        "checked_verdicts": "／".join(map(label, CHECKED_VERDICTS)),
-        "gate_verdicts": "／".join(GATE_VERDICTS),
-        "origins": "／".join(map(label, ORIGINS)),
-        "thickness": "／".join(map(label, THICKNESS)),
-})
 # 記録の必須フィールド。terms（語彙定義）・numbers（数値と出所の組）が空配列でもフィールド自体は要る——
 # 「定義すべき語・出所を書くべき数値は無かった」の明示と、フィールドごと忘れた欠落を区別するため。
 REQUIRED = (

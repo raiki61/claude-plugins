@@ -138,7 +138,7 @@ def porcelain_records(porcelain):
 
 def status_mark(codes):
     """状態の文字（git status --porcelain の XY か、--name-status の 1 字目）を木の印に。
-    ローカルの木（entries_from_porcelain）と commit の木（commit_tree）が共用する——片方だけ直すと、同じ変更が
+    ローカルの木（entries_from_records）と commit の木（commit_tree）が共用する——片方だけ直すと、同じ変更が
     ローカルと commit で別の印に読める。複写（C）は来ない（localgit.run が改名だけを探す既定に固定する）。"""
     if "?" in codes or "A" in codes:
         return "+"
@@ -147,13 +147,8 @@ def status_mark(codes):
     return "~"
 
 
-def entries_from_porcelain(porcelain, numstat=None):
-    """git status --porcelain -z の出力を木の entries にする。numstat は path → (追加, 削除)。"""
-    return entries_from_records(porcelain_records(porcelain), numstat)
-
-
 def entries_from_records(records, numstat=None):
-    """porcelain_records の列を木の entries にする。"""
+    """porcelain_records の列を木の entries にする。numstat は path → (追加, 削除)。"""
     numstat = numstat or {}
     entries = []
     for xy, path, old in records:

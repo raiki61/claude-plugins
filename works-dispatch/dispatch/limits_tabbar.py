@@ -14,7 +14,6 @@ import limits_store
 HERE = pathlib.Path(__file__).resolve().parent
 TEMPLATE = HERE / "templates" / "herdr-tab-bar.toml"
 PICKER = HERE.parent / "hooks" / "run-python.sh"   # Python を選ぶ入口（フックと同じ決まり。Store へ誘う代わりの物を飛ばす）
-ENTRY = HERE / "limits_entry.py"   # タブバーが呼ぶ、版に依らない入口（herdr-config が limits_dir に写す）
 # herdr-config が limits_dir に写すファイル: 写した先の名前（limits_dir からの相対）→ プラグインのルートからの元の path。
 # run-python.sh は同じ置き場の vendor/pick-python.sh（選び方の本体）を読むので、同じ並びのまま一緒に写す。写す順はこの並びで、
 # 読まれる側の vendor/pick-python.sh を先に置く（上げた直後に新しい run-python.sh だけが在り、まだ無い本体を読む間を作らない）。

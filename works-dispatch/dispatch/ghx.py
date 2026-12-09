@@ -99,15 +99,6 @@ def can_read(repo, runner=_default_runner, env=None):
         return False
 
 
-def default_branch(repo, runner=_default_runner, env=None):
-    """リポジトリの既定のブランチの名前。読めなければ GhError。"""
-    p = runner(["gh", "repo", "view", repo, "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"], env=env)
-    name = p.stdout.strip()
-    if p.returncode != 0 or not name:
-        raise GhError(f"{repo} の既定のブランチを読めない: {(p.stderr or p.stdout).strip()[:200]}")
-    return name
-
-
 def issue_info(repo, number, runner=_default_runner, env=None):
     """1 件の issue の {number, title, url, state, prs}。prs は、その issue を閉じる PR（Development のフィールド）の番号のうち、
     このリポジトリのもの。issue に結んだブランチから PR を作ると、GitHub はブランチの結びつきを外して PR に置き換える（GitHub の文書

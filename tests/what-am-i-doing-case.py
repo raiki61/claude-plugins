@@ -231,7 +231,8 @@ def _dirty(tmp):
 
     出力全体を strip すると 1 行目の先頭空白が消え、桁で切ると 1 文字欠ける。"""
     stripped = "M deploy/local/README.adoc\0 M hack/prune-local-disk.sh\0?? new.txt\0"
-    got = [e["path"] for e in wai.changemap.filetree.entries_from_porcelain(stripped)]
+    ft = wai.changemap.filetree
+    got = [e["path"] for e in ft.entries_from_records(ft.porcelain_records(stripped))]
     want = ["deploy/local/README.adoc", "hack/prune-local-disk.sh", "new.txt"]
     return ("DIRTY_OK" if got == want else f"DIRTY_NG {got}")
 

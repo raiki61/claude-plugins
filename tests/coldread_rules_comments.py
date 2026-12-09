@@ -3,7 +3,7 @@
 import os
 import time
 
-from coldread_rules_fixtures import BODY, check, g, GH, rule, stops, TAIL, WORK
+from coldread_rules_fixtures import BODY, check, g, GH, posting_bodies, rule, stops, TAIL, WORK
 
 
 
@@ -39,7 +39,7 @@ def quotes_inside_braces_in_double_quotes_are_tracked():
 def unreadable_heredoc_delimiters_are_not_skipped():
     for delim in ("\\EOF", 'E"OF"', "1", "@E", "E\\$", "EOF'x"):
         stops("cat <<%s\nit's\nEOF\n%s #'" % (delim, GH))
-    cands, blk, parsed = g.posting_bodies("cat > f <<'EOF'\nEOF\ngh pr comment 1 --body ok", WORK)
+    cands, blk, parsed = posting_bodies("cat > f <<'EOF'\nEOF\ngh pr comment 1 --body ok", WORK)
     check(parsed and cands == ["ok"] and not blk, "本文の無いヒアドキュメントで止めた: %r %r %r" % (cands, blk, parsed))
 
 
@@ -79,11 +79,11 @@ def hash_in_double_bracket_regex_is_not_a_comment():
 def case_in_substitution_is_unreadable_only_at_command_position():
     for cmd in ('x="$(cat docs/use-case.md)"; gh pr comment 1 --body ok', "x=\"$(grep 'test case' f)\"; gh pr comment 1 --body ok",
                 'x="$(echo esac)"; gh pr comment 1 --body ok'):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == ["ok"] and not blk, "語の位置でない case で止めた: %r → %r %r %r" % (cmd[:40], cands, blk, parsed))
     for cmd in ('x="$(case a in a) echo;; esac)"; gh pr comment 1 --body ok', 'x="$(echo; case a in a) :;; esac)"; gh pr comment 1 --body ok',
                 'x="$(if case a in a) :;; esac; then :; fi)"; gh pr comment 1 --body ok'):
-        _, blk, parsed = g.posting_bodies(cmd, WORK)
+        _, blk, parsed = posting_bodies(cmd, WORK)
         check(bool(blk) or not parsed, "置換の中の本物の case を読んだ: %r" % cmd[:40])
 
 
@@ -108,7 +108,7 @@ def quote_search_in_substitutions_is_not_quadratic():
     for cmd in ("echo " + "$(:\\()" * 12000 + "; gh pr comment 1 --body x",
                 "gh pr comment 1 --body ${a:-" + "${a:-" * 12000 + "x" + "}" * 12001):
         started = time.process_time()   # 上限は CPU の秒(every_find_exec_gh_is_a_call の注釈)
-        g.posting_bodies(cmd, WORK)
+        posting_bodies(cmd, WORK)
         took = time.process_time() - started
         check(took < 8, "%d 字のコマンドを読むのに CPU %.1f 秒かかった: %r" % (len(cmd), took, cmd[:30]))
 
@@ -133,5 +133,5 @@ def unreadable_command_still_records_written_docs():
 def gh_after_a_leading_heredoc_is_read():
     stops("<<'EOF' " + GH + "\nx\nEOF")
     stops("<<'EOF' timeout 5 " + GH + "\nx\nEOF")
-    cands, blk, parsed = g.posting_bodies("<<'EOF' gh issue comment 1 -F -\n" + BODY + "\nEOF", WORK)
+    cands, blk, parsed = posting_bodies("<<'EOF' gh issue comment 1 -F -\n" + BODY + "\nEOF", WORK)
     check(parsed and cands == [BODY] and not blk, "前に書いたヒアドキュメントの本文を読まなかった: %r %r" % (blk, parsed))

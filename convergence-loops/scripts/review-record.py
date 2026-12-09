@@ -16,7 +16,7 @@ R1 で、ここではない。記録に載らない懸念の有無も今も人�
 
 `--json` を付けると、標準出力に JSON の 1 個だけを出す（プログラムが読む口）:
 `{"exit": <終了コード>, "stop": <止める訳のキー か null>, "text": <付けないときに出す人向けの文>}`。
-stop は review_report.py の STOP_KEYS のキー（"premise_escalate"・"work_exhausted"）で、人向けの文から拾わせない——文言を直すと読む側の
+stop は review_report.py の print_blockers が返すキー（"premise_escalate"・"work_exhausted"）で、人向けの文から拾わせない——文言を直すと読む側の
 行き先が黙って変わる（docs/standards/machine-readable-values.md の決まり 1）。終了コードと stderr は付けないときと同じ。
 
 **入口はこれ 1 つ。** 以前はファイル 1〜2 個を渡す入口も在ったが、隣り合う 1 ラウンドしか

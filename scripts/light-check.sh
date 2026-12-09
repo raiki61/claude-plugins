@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 11 個（共有の写し・語・機械が読む値の決まり・action の SHA の固定・
-# 文書が名指す定数の実在・子の出力と標準出力の文字コード・works-dispatch の決まり D1〜D9 のチェック・コードの汚れの照合〔大きさ・複雑さ・重なり・定義されていない名前〕・shellcheck・
+# 文書が名指す定数の実在・子の出力と標準出力の文字コード・works-dispatch の決まり D1〜D9 のチェック・コードの汚れの照合〔大きさ・複雑さ・重なり・定義されていない名前・試験からしか使われていないコード〕・shellcheck・
 # actionlint・モジュールの依存の向きの Tach）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
 # （2026-11-18 の実測で、shellcheck を足す前が約 9 秒、shellcheck だけで約 15 秒）。
 # 回すのは 2 か所: main へ入れるコマンド（works-dispatch の --land）のゲート（.claude/company.toml の [land] の check の頭）と、
@@ -65,16 +65,17 @@ PY_BIN=$(command -v python3 || command -v python || true)
 # CI を赤にした（run 47632087952、タスク e138bf）。持ち主の決め（2026-12-05、タスク 20b983 の答え: 赤を減らすなら速い物だけを
 # main へ入れる前に回す。作るかは点検が決める）に沿って足した
 "$PY_BIN" works-dispatch/dispatch/tests/fences.py --check
-# コードの汚れ（ファイルと関数の大きさ・複雑さ・重なり）と定義されていない名前・訳の無い例外の握りつぶしを 1 件でも止める（ruff と jscpd を
-# ルートの ruff.toml・.jscpd.json の線で回し、ファイルの行数だけ台本が数える。線と訳は scripts/code-dirt.sh の頭）。約 7 秒。持ち主「今朝から
-# リファクタリングをいっぱいしてもらってるが、何もしなければ、また汚れていくでしょ」（2026-12-08、タスク 75911e）。同じ版の ruff・jscpd を
+# コードの汚れ（ファイルと関数の大きさ・複雑さ・重なり）と定義されていない名前・訳の無い例外の握りつぶし・試験からしか使われていないコードを
+# 1 件でも止める（ruff と jscpd と vulture をルートの ruff.toml・.jscpd.json・vulture.toml の線で回し、ファイルの行数だけ台本が数える。
+# 線と訳は scripts/code-dirt.sh の頭）。約 7 秒（vulture は約 1 秒）。持ち主「今朝から
+# リファクタリングをいっぱいしてもらってるが、何もしなければ、また汚れていくでしょ」（2026-12-08、タスク 75911e）。同じ版の ruff・vulture・jscpd を
 # 用意できない機械（uvx・npx が無い・取りに行けない）では見送りの行を出して止めない（main に入った後の CI が回す）
 cd_rc=0
 bash scripts/code-dirt.sh || cd_rc=$?
 if [ "$cd_rc" = 3 ]; then
     echo "light-check: code-dirt を見送った（上の訳。main に入った後の CI が回す）"
 elif [ "$cd_rc" != 0 ]; then
-    echo "light-check: code-dirt が汚れか定義されていない名前を出した（上の行を直す）"
+    echo "light-check: code-dirt が汚れか定義されていない名前か使われていないコードを出した（上の行を直す）"
     exit 1
 fi
 # 静的検査の shellcheck（CI と同じ版。足した訳と版の選び方は scripts/shellcheck.sh の頭）。同じ版を用意できない機械（uv が無い・PyPI に届かない）では

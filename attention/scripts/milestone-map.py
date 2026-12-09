@@ -75,7 +75,7 @@ import vscode_view  # noqa: E402 — 描いたページを VS Code で開く口�
 import milestone_graph  # noqa: E402 — 線・輪・クリティカルパス・列と段・交差を減らす並び
 import milestone_page  # noqa: E402 — 1 枚の HTML のページ（見出しとスクリプトへ渡す材料）
 # 担当者・Linked PR の作者・閉じた人の事実は /whose-turn・/catchup と共用。誰が進めているか（doers）の規則だけをここに置く
-from people import ASSIGNEES_FIRST, LEGACY_ASSIGNEES, closer_of, linked_prs, logins  # noqa: E402
+from people import LEGACY_ASSIGNEES, closer_of, linked_prs, logins  # noqa: E402
 from ghcli import gh  # noqa: E402 — gh を呼ぶ共通部。/whose-turn・/catchup と共用
 from ghpage import fetch_all, stop_on_errors, truncated  # noqa: E402 — 全ページの取得と上限の行。/whose-turn と共用
 from ghpage import search_all as search_pages  # noqa: E402 — 検索の全ページ。project-dates.py と共用
@@ -91,9 +91,8 @@ BLOCKED_FIRST = 50  # 1 件の issue の blocked by を取る数。GitHub の上
 # 1 件の issue を閉じる予定の PR を取る数。色は open のものが 1 件あるかだけで決まるが、作者は「誰が進めているか」に入るので、
 # 超えたら上限の行に出す（取れなかった PR の作者は入らない）
 PR_FIRST = 10
-# 1 件の issue の担当者を取る数（GitHub の assignee の上限と同じ）。断片は people.py のものを使う。「誰が進めているか」は
-# Bot も数えるので種別は取らず（logins）、assignedActors のない GitHub でも落ちない種別なしの断片にする
-WHO_FIRST = ASSIGNEES_FIRST
+# 1 件の issue の担当者は people.py の断片 LEGACY_ASSIGNEES で取る（取る数は GitHub の assignee の上限と同じ ASSIGNEES_FIRST）。
+# 「誰が進めているか」は Bot も数えるので種別は取らず（logins）、assignedActors のない GitHub でも落ちない種別なしの断片にする
 
 
 NOT_SEEN = f"""\

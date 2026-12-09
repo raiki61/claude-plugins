@@ -218,7 +218,7 @@ class Porcelain(unittest.TestCase):
             "3\t1\ta/b.py\0" "0\t4\tgone.txt\0" "-\t-\timg.png\0" "2\t2\tdocs/日.md\0"
             "1\t0\t\0docs/o.md\0docs/r.md\0" "5\t0\t\0old.md\0new.md\0" "1\t0\t\0src/a/x.py\0src/b/x.py\0"
             "7\t0\todd -> name.txt\0")
-        ent = filetree.entries_from_porcelain(por, num)
+        ent = filetree.entries_from_records(filetree.porcelain_records(por), num)
         got = {e["path"]: (e["mark"], e["note"]) for e in ent}
         self.assertEqual(got["a/b.py"], ("~", "+3/-1"))
         self.assertEqual(got["new.txt"], ("+", "新規"))

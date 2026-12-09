@@ -29,6 +29,7 @@ _spec = importlib.util.spec_from_file_location("milestone_map", ROOT / "attentio
 mm = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mm)
 ghpage = sys.modules["ghpage"]
+people = sys.modules["people"]
 sys.path.append(str(ROOT / "tests"))
 import page_js  # noqa: E402  雛形の DOM に触らない計算（<script id="calc">）を node で呼ぶ
 
@@ -542,10 +543,10 @@ class People(unittest.TestCase):
 
     def test_too_many_assignees_is_reported(self):
         raw = issue(1, who=("a", "b"))
-        raw["assignees"]["totalCount"] = mm.WHO_FIRST + 1
+        raw["assignees"]["totalCount"] = people.ASSIGNEES_FIRST + 1
         self.assertIn("Assignees", "・".join(build([milestone(1, None, [raw])])["limits"]))
         many = closed(2, "2026-10-01T03:00:00Z", "2026-11-02T03:00:00Z", who=("a",))
-        many["assignees"]["totalCount"] = mm.WHO_FIRST + 1
+        many["assignees"]["totalCount"] = people.ASSIGNEES_FIRST + 1
         self.assertIn("#2", "・".join(build([milestone(1, None, [issue(1)], done=[many])])["limits"]))
 
 

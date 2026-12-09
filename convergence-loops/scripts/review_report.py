@@ -13,10 +13,10 @@ from review_rules import (
 
 # 「聞く時」の分岐を外のツールが読めるように定数で持つ。**文言を直すときはここを直す**
 # ——本文に生リテラルで書くと、読む側が部分一致で写しを持ち、文言を変えた周に分岐が黙って倒れる。
-# 止める訳のキー → 人向けの文。**読む側は --json の stop（キー）を読み、文を読まない**——文言はここで自由に直してよい。
+# 止める訳の人向けの文（キーは print_blockers が返す "premise_escalate"・"work_exhausted"）。**読む側は --json の stop（キー）を読み、
+# 文を読まない**——文言はここで自由に直してよい。
 STOP_PREMISE = "前提不成立が確定（escalate）"
 STOP_WORK_EXHAUSTED = "答え無しに進める仕事は無い"
-STOP_KEYS = {"premise_escalate": STOP_PREMISE, "work_exhausted": STOP_WORK_EXHAUSTED}
 
 
 def bullet(s):
@@ -366,7 +366,7 @@ def round_accounting(prev):
 
 
 def print_blockers(found, accounting, rec, where="記録のディレクトリ"):
-    """収束を妨げるものを並べ、人に聞く時かを言う。止める訳のキー（STOP_KEYS の鍵。止めないなら None）を返す——入口が --json の stop に出す。
+    """収束を妨げるものを並べ、人に聞く時かを言う。止める訳のキー（"premise_escalate"・"work_exhausted"。止めないなら None）を返す——入口が --json の stop に出す。
 
     並べるのは BLOCKERS_SHOWN 件まで（docs/standards/agent-output.md の決まり 1・2）。件数の見出しと、下の
     「聞く時」の数えは全件で行う——絞るのは会話に出す量だけで、判定は変えない"""

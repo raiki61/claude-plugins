@@ -7,7 +7,7 @@ import sys
 
 import child_cpu
 
-from coldread_rules_fixtures import BODY, check, g, GATE, patched, put, rule, run_main, sh_path, WORK
+from coldread_rules_fixtures import BODY, check, g, GATE, patched, posting_bodies, put, rule, run_main, sh_path, WORK
 
 
 
@@ -18,11 +18,11 @@ from coldread_rules_fixtures import BODY, check, g, GATE, patched, put, rule, ru
 def process_substitution_after_redirect_is_a_command():
     put("x.md", BODY)
     for cmd in ("cat < <(gh pr comment 1 --body-file x.md)", "cat < <(gh pr comment 1 --body '%s')" % BODY):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == [BODY] and not blk, "プロセス置換の中の gh を読まなかった: %r → %r %r" % (cmd[:60], cands, blk))
     for cmd in ("gh pr comment 1 --body-file <(cat x.md)", "gh pr comment 1 --body-file - < <(cat x.md)",
                 "echo x > >(gh pr comment 1 --body-file -)"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or bool(blk), "プロセス置換の本文を通した: %r → %r %r" % (cmd, cands, parsed))
     # 中のコマンドは、外のコマンドの前にサブシェルとして差し込む(unquoted_substitutions_stay_one_word の決まりを守る直しの後。前は shlex が `<(` を区切りに割った)。閉じる所を
     # 言い切れずに割ったとき(tokenize の words を偽にした形)も、中の語を外のコマンドの引数にしない
@@ -48,7 +48,7 @@ def gh_builtin_aliases_read_as_real_names():
              ("gh gist new a.md", "gh gist create a.md"), ("gh gist new - <<'E'\n%s\nE", "gh gist create - <<'E'\n%s\nE"),
              ("gh -R o/r issue new -b '%s'", "gh -R o/r issue create -b '%s'"))
     for alias, real in pairs:
-        got = [g.posting_bodies(c % BODY if "%s" in c else c, WORK) for c in (alias, real)]
+        got = [posting_bodies(c % BODY if "%s" in c else c, WORK) for c in (alias, real)]
         check(got[0] == got[1] and (got[0][0] or got[0][1]), "別名を本当の名前と違えて読んだ: %r → %r / %r" % (alias, got[0], got[1]))
     for words, real in ((["pr", "new"], ("pr", "create")), (["pr", "ls"], ("pr", "list")), (["pr", "co", "3"], ("pr", "checkout")),
                         (["gist", "ls"], ("gist", "list")), (["repo", "new", "x"], ("repo", "create")), (["-R", "o/r", "run", "ls"], ("run", "list")),
@@ -56,7 +56,7 @@ def gh_builtin_aliases_read_as_real_names():
         check(g.subcommand(words) == real, "別名を本当の名前に直さなかった: %r → %r" % (words, g.subcommand(words)))
     check(g.create_flags(["pr", "new", "-t", "TITLE_MARK"], ("pr", "create")).get("--title") == "TITLE_MARK",
           "別名の新しい PR の題を読まなかった")
-    cands, blk, parsed = g.posting_bodies("echo 1 | xargs -I{} gh pr co {}", WORK)
+    cands, blk, parsed = posting_bodies("echo 1 | xargs -I{} gh pr co {}", WORK)
     check(parsed and not cands and not blk, "別名の pr co を xargs で止めた: %r" % blk)
 
 
@@ -68,10 +68,10 @@ def gist_create_without_names_reads_stdin():
     for cmd in ("cat a.md | gh gist create", "cat <<'E' | gh gist create -f notes.md -d desc\n%s\nE" % BODY, "gh gist create < a.md",
                 "gh gist create <<< '%s'" % BODY, "gh gist create -d '%s'" % BODY, "gh gist new -p < a.md",
                 "gh gist create zz-no-such.md <<'E'\nshort\nE"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or bool(blk), "gh gist create の標準入力か名前のファイルを読まずに通した: %r → %r %r" % (cmd[:60], cands, parsed))
     for cmd in ("gh gist create <<'E'\n%s\nE", "gh gist create -f notes.md -d desc <<'E'\n%s\nE", "gh gist create - <<'E'\n%s\nE"):
-        cands, blk, parsed = g.posting_bodies(cmd % BODY, WORK)
+        cands, blk, parsed = posting_bodies(cmd % BODY, WORK)
         check(parsed and cands == [BODY] and not blk, "gh gist create のヒアドキュメントを読まなかった: %r → %r %r" % (cmd, cands, blk))
 
 
@@ -85,13 +85,13 @@ def gist_local_files_are_read_like_body_files():
         put(name, BODY)
     for cmd in ("gh gist create a.md -d desc", "gh gist create -p a.md", "gh gist new --public a.md", "gh gist edit abc -f a.md a.md",
                 "gh gist edit abc --add a.md", "gh gist edit abc --add=a.md", "gh gist edit abc -a - ", "gh gist edit abc -f x.md -- a.md"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == [BODY] and not blk, "gh gist のローカルのファイルを読まなかった: %r → %r %r" % (cmd, cands, blk))
-    cands, blk, parsed = g.posting_bodies("gh gist create a.md b.md - <<'E'\n%s\nE" % BODY, WORK)
+    cands, blk, parsed = posting_bodies("gh gist create a.md b.md - <<'E'\n%s\nE" % BODY, WORK)
     check(parsed and cands == [BODY] * 3 and not blk, "gh gist create の名前のファイルとヒアドキュメントを全部読まなかった: %r" % blk)
     for cmd in ("gh gist create a.md zz-no-such.md", "gh gist create '*.md'", "echo x > a.md && gh gist create a.md",
                 "gh gist edit abc -a zz-no-such.md", "gh gist edit abc -f a.md zz-no-such.md", "gh gist create ."):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or bool(blk), "読めない gh gist のファイルを通した: %r → %r %r" % (cmd, cands, parsed))
 
 
@@ -104,11 +104,11 @@ def help_after_a_value_flag_is_a_value():
     for cmd in ("gh gist create -d -h a.md", "gh gist new --desc --help a.md", "gh pr create --title -h -F a.md",
                 "gh issue comment 1 -b --version -F a.md", "gh -R --help pr comment 1 -F a.md",
                 "gh api repos/o/r/issues/1/comments --jq -h -F body=@a.md"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and BODY in cands, "旗の値の -h を案内と見て本文を読まなかった: %r → %r %r" % (cmd, cands, blk))
     for cmd in ("gh pr comment -h", "gh pr comment 1 --body-file a.md --help", "gh gist create -d desc -h a.md", "gh --version",
                 "gh pr -h", "gh gist create -p -h"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and not cands and not blk, "案内を出すだけの gh を読んだか止めた: %r → %r %r" % (cmd, cands, blk))
 
 
@@ -126,16 +126,16 @@ def time_and_function_bodies_start_commands():
     for cmd, want in (("function f { %s; }; f", BODY), ("time { %s; }", BODY), ("time ! %s", BODY), ("time -p { %s; }", BODY),
                       ("time -- { %s; }", BODY), ("time -p -- ! %s", BODY), ("time function f { %s; }", BODY),
                       ("time if true; then %s; fi", BODY), ("cd " + sh_path("sub") + " && time { %s; }", other)):
-        cands, blk, parsed = g.posting_bodies(cmd % post, WORK)
+        cands, blk, parsed = posting_bodies(cmd % post, WORK)
         check(parsed and cands == [want] and not blk, "time・function の後ろの gh の本文を読まなかった: %r → %r %r" % (cmd, cands, blk))
     # `function f { … }` の中の cd は、`f() { … }` の中の cd と同じに読む
     for body in ("cd " + sh_path("sub"), "cd sub", "true"):
-        got = [g.posting_bodies(form % (body, post), WORK) for form in ("function f { %s; }; f; %s", "f() { %s; }; f; %s")]
+        got = [posting_bodies(form % (body, post), WORK) for form in ("function f { %s; }; f; %s", "f() { %s; }; f; %s")]
         check(got[0] == got[1], "function f { %s; } を f() と違えて読んだ: %r" % (body, got))
     calls = g.analyze("time { gh issue comment 1 -R o/r --body-file x.md; }", WORK).calls
     check([c[0] for c in calls] == [("issue", "comment")], "time の後ろの gh を宛先のゲートに渡さなかった: %r" % calls)
     for cmd in ("echo time { %s; }", "echo function f { %s; }"):
-        cands, blk, parsed = g.posting_bodies(cmd % post, WORK)
+        cands, blk, parsed = posting_bodies(cmd % post, WORK)
         check(parsed and not cands and not blk, "予約語でない time・function の後ろを gh と読んだ: %r → %r %r" % (cmd, cands, blk))
 
 
@@ -154,18 +154,18 @@ def unquoted_substitutions_stay_one_word():
                 "gh pr comment 1 < <(echo y) --body-file x.md", "gh issue create -t T < <(true) -F x.md",
                 "gh pr comment a$(cat n.txt)c --body-file x.md", "gh pr comment $(echo $(cat n.txt)) --body-file x.md",
                 "gh pr comment $(( (1+2) )) --body-file x.md", "gh pr comment $((1+1)) --body-file x.md"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == [BODY] and not blk, "引用の外の置換の後ろの本文を読まなかった: %r → %r %r" % (cmd[:70], cands, blk))
     # 中の gh は、外の前の cd・代入の後で走る所として読み、書き換えうる本文ファイルは止める
     for cmd, want in (("x=$(gh pr comment 1 --body-file x.md)", BODY), ("cd %s && x=$(gh pr comment 1 --body-file x.md)" % sh_path("sub"), other),
                       ("B=x.md; x=$(gh pr comment 1 --body-file $B)", BODY), ("GH_TOKEN=$(gh auth token) gh issue comment 1 --body-file x.md", BODY),
                       ("echo $(gh pr comment 1 --body-file x.md) done", BODY), ("cat < <(gh pr comment 1 --body-file x.md)", BODY),
                       ("x=$(find . -exec basename {} \\;) && gh pr comment 1 --body-file x.md", BODY)):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == [want] and not blk, "置換の中の gh の本文を外の文脈で読まなかった: %r → %r %r" % (cmd[:70], cands, blk))
     for cmd in ("echo hi > x.md; x=$(gh pr comment 1 --body-file x.md)", "x=$(cd sub; gh pr comment 1 --body-file x.md)",
                 "gh pr comment 1 --body-file <(cat x.md)"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or bool(blk), "置換の中の読めない本文ファイルを通した: %r → %r %r" % (cmd, cands, parsed))
     # 外の gh の語は置換を含む 1 語で、後ろの -R も同じ gh の語(宛先のゲートが見る)
     calls = g.analyze("gh issue comment $(cat n.txt) -R evil/x --body hi", WORK).calls
@@ -183,11 +183,11 @@ def bundled_gist_flags_are_read_per_letter():
         put(name, text)
     for cmd in ("cat a.md | gh gist create -pf s.md", "cat a.md | gh gist create -wf s.md", "cat a.md | gh gist new -pwf s.md",
                 "cat a.md | gh gist create -pd s.md"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or bool(blk), "束ねた旗の値を投稿するファイルと読み、標準入力を読まずに通した: %r → %r %r" % (cmd, cands, parsed))
     for cmd in ("gh gist create -pd 'my desc' a.md", "gh gist create -wd desc a.md", "gh gist create -dp a.md", "gh gist create -pfs.md a.md",
                 "gh gist create -pd=desc a.md", "gh gist edit abc -fs.md a.md"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == [BODY] and not blk, "束ねた旗の後ろの gh gist のファイルを読まなかった: %r → %r %r" % (cmd, cands, blk))
 
 
@@ -201,11 +201,11 @@ def help_after_an_unknown_flag_is_a_value():
     for cmd in ("gh release create v1 --target -h --notes '%s'" % BODY, "gh pr edit 1 --add-label -h --body-file a.md",
                 "gh issue edit 1 --milestone --help --body-file a.md", "gh pr create --base -h --head x -F a.md",
                 "gh issue create -l -h -t T -F a.md"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and BODY in cands, "表に無い値を取る旗の直後の -h を案内と見て本文を読まなかった: %r → %r %r" % (cmd[:60], cands, blk))
     for cmd in ("gh -h", "gh pr -h", "gh pr comment -h", "gh pr comment --help", "gh pr comment 1 --body-file a.md -h",
                 "gh pr create --draft -h", "gh issue comment 1 --web --help", "gh gist create -w -h", "gh pr comment --body=x -h"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and not cands and not blk, "案内を出すだけの gh を止めた: %r → %r %r" % (cmd, cands, blk))
 
 
@@ -221,10 +221,10 @@ def expansion_only_command_names_are_skipped():
     for head in ("env $(cat .env | xargs)", "env -i $(cat .env)", "command $(true)", "$(true)", "$SUDO", "${SUDO}", '"$(which env)"',
                  "`true`", "$(true) $(true)", "X=1 $(true)"):
         cmd = "%s gh pr comment 1 --body-file %s" % (head, path)
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == [BODY] and not blk, "展開だけのコマンド名の後ろの gh の本文を読まなかった: %r → %r %r" % (cmd, cands, blk))
         cmd = "%s gh pr comment 1 --body-file x.md" % head
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or bool(blk), "展開が走る場所を変えうるのに相対のパスの本文ファイルを読んだ: %r → %r %r" % (cmd, cands, parsed))
     calls = g.analyze("$(true) gh pr comment 1 -R evil/x -b hi", WORK).calls
     check([c[0] for c in calls] == [("pr", "comment")] and calls[0][4] is None,
@@ -232,10 +232,10 @@ def expansion_only_command_names_are_skipped():
     calls = g.analyze("find . -name x.md -exec $X gh pr comment 1 -R evil/x -b hi \\;", WORK).calls
     check([c[0] for c in calls] == [("pr", "comment")], "find -exec の後ろの展開を越えなかった: %r" % calls)
     for cmd in ("sudo -u $USER gh pr comment 1 --body-file x.md", "timeout $T gh pr comment 1 --body-file x.md"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == [BODY] and not blk, "旗の値の展開で走る場所を読めないと見た: %r → %r %r" % (cmd, cands, blk))
     for cmd in ("$EDITOR x.md", '"$(which python3)" x.py --body-file x.md', "$(echo ls) gh.md", '"$(which gh)" pr comment 1 --body-file x.md'):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and not cands and not blk, "gh を走らせないコマンドを読んだか止めた: %r → %r %r" % (cmd, cands, blk))
 
 
@@ -274,14 +274,14 @@ def cd_in_closed_subshells_does_not_move_gh():
                       ("cd %s && (gh pr comment 1 --body-file x.md)", other), ("cd %s && (cd / && pwd) && %s", other),
                       ("(cd %s && (cd /; pwd) && gh pr comment 1 --body-file x.md)", other)):
         cmd = cmd % ((sub, post) if cmd.count("%s") == 2 else (sub,))
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == [want] and not blk, "閉じたサブシェルの中の cd を gh の走る場所と読んだ: %r → %r %r" % (cmd, cands, blk))
     calls = g.analyze("root=$(cd %s && pwd); gh pr comment 1 -b hi" % sub, WORK).calls
     check([c[4] for c in calls if c[0] == ("pr", "comment")] == [WORK], "閉じた置換の中の cd で宛先の場所を見失った: %r" % calls)
     for cmd in ('cd %s && echo ")" && %s', '(cd %s && echo ")" && gh pr comment 1 --body-file x.md)', 'echo "("; cd %s; echo ")"; %s',
                 "case $x in a) cd %s;; b) pwd;; esac; %s", "f() { cd %s; }; f; %s"):
         cmd = cmd % ((sub, post) if cmd.count("%s") == 2 else (sub,))
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or bool(blk), "閉じたと言い切れない括弧の中の cd を見ずに本文ファイルを読んだ: %r → %r %r" % (cmd, cands, parsed))
 
 
@@ -335,7 +335,7 @@ def quoted_parens_do_not_hide_closed_subshells():
                 'root=$(cd "$(dirname %s/x.md)" && pwd); gh pr comment 1 --body-file x.md',
                 "x=$(cd %s && echo '(a)'); gh pr comment 1 --body-file x.md", "x=$(cd %s && echo a\\(b); gh pr comment 1 --body-file x.md"):
         cmd = cmd % sub
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == [BODY] and not blk, "語の一部の引用の中の ( ) で閉じたサブシェルを読まなかった: %r → %r %r" % (cmd, cands, blk))
     calls = g.analyze('(cd %s && make) && gh pr create --title "feat(gates): y" -b hi' % sub, WORK).calls
     check([c[4] for c in calls if c[0] == ("pr", "create")] == [WORK], "引用の中の ( ) で宛先の場所を見失った: %r" % calls)
@@ -343,7 +343,7 @@ def quoted_parens_do_not_hide_closed_subshells():
                 "(cd %s && echo $')' && gh pr comment 1 --body-file x.md)", '(cd %s && echo ")"")" && gh pr comment 1 --body-file x.md)',
                 "(cd %s && echo \\) && gh pr comment 1 --body-file x.md)", 'x=$(cd %s && echo ")"); gh pr comment 1 --body-file x.md'):
         cmd = cmd % sub
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or bool(blk), "引用か \\ の後の ) だけの語を閉じと読んで本文ファイルを読んだ: %r → %r %r" % (cmd, cands, parsed))
 
 
@@ -361,11 +361,11 @@ def cd_after_gh_in_loops_makes_the_place_unsure():
     for cmd in ("for i in 1 2; do gh pr comment 1 --body-file x.md; cd %s; done", "post() { gh pr comment 1 --body-file x.md; }; cd %s && post",
                 "while true; do gh pr comment 1 --body-file x.md; pushd %s; done"):
         cmd = cmd % sub
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or bool(blk), "繰り返しの中の gh の後ろの cd を見ずに本文ファイルを読んだ: %r → %r %r" % (cmd, cands, parsed))
     for cmd in ("for i in 1 2; do gh pr comment $i --body-file x.md; done", "gh pr comment 1 --body-file x.md; cd %s" % sub,
                 "for i in 1 2; do gh pr comment $i --body-file %s; cd %s; done" % (sh_path("x.md"), sub)):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == [BODY] and not blk, "繰り返しの外か cd の無い形で本文ファイルを読まなかった: %r → %r %r" % (cmd, cands, blk))
     calls = g.analyze("for d in /a /evil; do gh pr comment 1 -b hi; cd $d; done", WORK).calls
     check([c[4] for c in calls if c[0] == ("pr", "comment")] == [None], "繰り返しの中の後ろの cd で宛先の場所を読めると見た: %r" % calls)
@@ -387,10 +387,10 @@ def functions_without_braces_make_the_place_unsure():
     for cmd in ("f() ( gh pr comment 1 --body-file x.md ); cd %s && f", "function f ( gh pr comment 1 --body-file x.md ); cd %s && f",
                 "f() if :; then gh pr comment 1 --body-file x.md; fi; cd %s && f", "f ( ) ( gh pr comment 1 --body-file x.md ); cd %s && f"):
         cmd = cmd % sub
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or bool(blk), "本体が { } でない関数の後ろの cd を見ずに本文ファイルを読んだ: %r → %r %r" % (cmd, cands, parsed))
     for cmd in ("f() ( gh pr comment 1 --body-file x.md ); f", "a=(); gh pr comment 1 --body-file x.md; cd %s" % sub):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == [BODY] and not blk, "cd の無い関数か配列の代入で本文ファイルを読まなかった: %r → %r %r" % (cmd, cands, blk))
     calls = g.analyze("f() ( gh pr comment 1 -b hi ); cd %s && f" % sub, WORK).calls
     check([c[4] for c in calls if c[0] == ("pr", "comment")] == [None], "本体が ( ) の関数の後ろの cd で宛先の場所を読めると見た: %r" % calls)
@@ -408,14 +408,14 @@ def cd_after_gh_in_plain_braces_does_not_move_it():
         put(name, text)
     for cmd in ("{ gh pr comment 1 --body-file x.md; cd %s; } 2>&1 | tee log", "{ gh pr comment 1 --body-file x.md; cd %s; }"):
         cmd = cmd % sub
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == [BODY] and not blk, "{ } のまとまりの中の後ろの cd で本文ファイルを読まなかった: %r → %r %r" % (cmd, cands, blk))
     calls = g.analyze("{ gh pr comment 1 -b hi; cd %s; } 2>&1 | tee log" % sub, WORK).calls
     check([c[4] for c in calls if c[0] == ("pr", "comment")] == [WORK], "{ } のまとまりの中の後ろの cd で宛先の場所を見失った: %r" % calls)
     for cmd in ("for x in a b; { gh pr comment 1 --body-file x.md; cd %s; }", "for ((i=0;i<2;i++)) { gh pr comment 1 --body-file x.md; cd %s; }",
                 "f() { gh pr comment 1 --body-file x.md; }; cd %s && f"):
         cmd = cmd % sub
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or bool(blk), "本体が { } の繰り返し・関数の後ろの cd を見ずに本文ファイルを読んだ: %r → %r %r" % (cmd, cands, parsed))
 
 
@@ -433,12 +433,12 @@ def cd_in_eval_or_source_makes_the_place_unsure():
                 'command eval "cd %s" && gh pr comment 1 --body-file x.md', 'eval "\\cd %s"; gh pr comment 1 --body-file x.md',
                 'for d in /tmp %s; do gh pr comment 1 --body-file x.md; eval "cd $d"; done'):
         cmd = cmd % sub
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or bool(blk), "eval の引数の字の中の cd を見ずに本文ファイルを読んだ: %r → %r %r" % (cmd, cands, parsed))
     for cmd in ('eval "$(ssh-agent -s)"; gh pr comment 1 --body-file x.md', 'eval "$(direnv export bash)"; gh pr comment 1 --body-file x.md',
                 "source .venv/bin/activate; gh pr comment 1 --body-file x.md", ". ./cd.sh; gh pr comment 1 --body-file x.md",
                 'gh pr comment 1 --body-file x.md; eval "cd %s"' % sub):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == [BODY] and not blk, "cd の語の無い eval・source の後で本文ファイルを読まなかった: %r → %r %r" % (cmd, cands, blk))
     calls = g.analyze('eval "cd %s"; gh pr comment 1 -b hi' % sub, WORK).calls
     check([c[4] for c in calls if c[0] == ("pr", "comment")] == [None], "eval の引数の字の中の cd で宛先の場所を読めると見た: %r" % calls)
@@ -458,7 +458,7 @@ def substitutions_inside_braces_run():
         check(a.parsed, "${ } の中の $( ) で読むだけのコマンドを読めない物とした: %r → %r" % (cmd, a.why))
     for cmd in ("X=${X:-$(gh pr comment 1 --body-file x.md)}", 'echo "${X:-$(gh pr comment 1 --body-file x.md)}"',
                 "echo ${X:-${Y:-$(gh pr comment 1 --body-file x.md)}}"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or cands == [BODY] or bool(blk), "${ } の中の gh の投稿の本文を読まなかった: %r → %r %r %r" % (cmd, cands, blk, parsed))
 
 
@@ -482,7 +482,7 @@ def quotes_and_subscripts_in_braces_do_not_hide_gh():
     for cmd in ("X=\"${X:-'$(gh pr comment 1 --body-file x.md)'}\"", "X=\"${X:+'`gh pr comment 1 --body-file x.md`'}\"",
                 "X=\"${Y:-${X:-'$(gh pr comment 1 --body-file x.md)'}}\"", 'echo "${arr[$(gh pr comment 1 --body-file x.md)]}"',
                 'echo ${arr["$(gh pr comment 1 --body-file x.md)"]}'):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or cands == [BODY] or bool(blk), "${ } の中の ' か添字が gh の投稿を隠した: %r → %r %r %r" % (cmd, cands, blk, parsed))
     a = g.analyze("X=${X:-'$(gh pr comment 1 --body-file x.md)'}; gh pr list", WORK)
     check(a.parsed, "引用の外の ${ } の中の単一引用(走らない)まで読めない物とした: %r" % (a.why,))

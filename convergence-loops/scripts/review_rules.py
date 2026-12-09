@@ -5,12 +5,12 @@
 それらの表だけを読んで答えを出す小さな述語（`targets`・`is_open`・`settled_state_errors` など）。記録を読む・落とす（exit 2）・
 阻害要因を数える（exit 1）・印字するのは、隣の review_checks.py・review_across.py・review_report.py と入口の review-record.py の仕事で、ここは持たない。
 
-表の行の組み立て（`_rows`）と表の組み立て（`_tables`）は import の時に走る。失敗は record_common.fail で記録の不正（2）に倒れる
+表の行の組み立て（`_rows`）は import の時に走る。失敗は record_common.fail で記録の不正（2）に倒れる
 （理由は record_common.py の冒頭）。
 """
 import collections
 
-from record_common import _rows, _tables, require_labels
+from record_common import _rows, require_labels
 
 
 # 明示返答を要求する素材。ここが正本で、手順書は列挙を持たない。
@@ -116,10 +116,7 @@ LABELS = ("block", "suggest", "nit", "question", "info")
 # 一度に外れる）だった。実測: thrash が 3 本のどこにも属さず、origin に何を書いても通り、
 # 帰属と stuck の縛りを同時に外せた。表なら、種類を足して域を書き忘れた時点で review_checks.validate_questions の検査が落ちる。
 # 域: unit=units の key ／ material=素材名 ／ review=R1〜R4 ／ none=出どころを持たない。
-# **note は飾りではなく、プロンプトに貼る本文の正本**（PROMPT_TABLES が組み立てる）。
-# 以前は種類の意味が散文のコメントにしか無く、貼る側（p2.diagnose.md）が手で写していた
-# ——graph が「ここに写さない。手順書も列挙を持たない」と宣言している先で写していて、
-# しかも写しは既にずれていた（premise / stuck / rule の origin の要求が落ちていた。実測 2026-09-13）。
+# note は種類の意味（読んでプロンプトに貼っていた graphloops の engine は 2026-12-06 に消え、今は読む所が無い）。
 Kind = collections.namedtuple("Kind", "domain fields note")
 QUESTION_KINDS = _rows("問いの種類", Kind, {
     "fork": ("unit", ("options",),
@@ -185,13 +182,11 @@ QUESTION_STATUS = {
     "escalate": (),
 }
 
-# 状態の意味（**正本**。プロンプトに貼る表もここから組む。鍵は QUESTION_STATUS と同じ——足し忘れると表の組み立てが KeyError で落ちる）
-QUESTION_STATUS_NOTE = {
-    "held": "未決——次の周の judge が再審する（fork で出どころの [block] を待たせられるのは 1 周だけ）",
-    "decided": "ループが決めたが、出どころの欠陥がまだ開いている",
-    "resolved": "ループが決め、出どころも閉じた——次の周の台帳から落としてよい",
-    "escalate": "再審の結果、人でないと決められない（好み・方針・可逆性の低い合意・目的の書き換え）",
-}
+# 状態の意味:
+# - held: 未決——次の周の judge が再審する（fork で出どころの [block] を待たせられるのは 1 周だけ）
+# - decided: ループが決めたが、出どころの欠陥がまだ開いている
+# - resolved: ループが決め、出どころも閉じた——次の周の台帳から落としてよい
+# - escalate: 再審の結果、人でないと決められない（好み・方針・可逆性の低い合意・目的の書き換え）
 # 状態を人に見せる短い語（検証器が出す問いの台帳の行の印）。鍵は QUESTION_STATUS と同じで、足し忘れはインポート時に落ちる
 QUESTION_STATUS_LABEL = {"held": "未決", "escalate": "人へ", "decided": "ループが決めた（欠陥は残存）", "resolved": "ループが決めた"}
 require_labels("QUESTION_STATUS_LABEL", QUESTION_STATUS_LABEL, QUESTION_STATUS)
@@ -205,27 +200,6 @@ DECIDED_STATUS = tuple(k for k, extra in QUESTION_STATUS.items() if "resolution"
 # **origin だけでなく depends にも当てる**——帰属の入口は 2 つで、片方だけ塞ぐと開いた [block]
 # を depends に書くだけで同じ逃げ道が通る（実測で再現した）。
 NO_OPEN_ORIGIN = ("split", "rule")
-# **プロンプトに貼る語彙は、ここが組み立てて engine が渡す。** 役に渡す散文へ表を手で写すと、
-# 正本を直した周に写しだけが古くなり、しかも役は写しの方を読む（実測 2026-09-13: p2.diagnose.md の
-# 写しから premise / stuck / rule の origin の要求が落ちていた。graph は同じ表について
-# 「ここに写さない。手順書も列挙を持たない」と宣言していた）。**engine はこの dict の中身を知らない**
-# ——名前で引いて貼るだけなので、ループの語彙は engine に入らない。
-# 上の表から組む。**使う表の後ろに置く**——組み立ては読み込みの時点で走る
-PROMPT_TABLES = _tables("プロンプトの表", lambda: {
-        "question_kinds": "／".join(
-            f"{k}（{ORIGIN_NOTE[v.domain]}" + ("".join(f"・{f} が要る" for f in v.fields)) + f"）: {v.note}"
-            for k, v in QUESTION_KINDS.items()),
-        # **状態ごとに要るフィールドと、開いたユニットを出どころにできない種類**——判定役がこれを知らずに書き、done の
-        # 差し戻しで初めて知る往復が 10 周で 6 回あった（実走の申し送り）。散文に一部だけ写すと片方だけ古くなる
-        "question_status": "／".join(
-            f"{k}" + ("".join(f"（{f} が要る）" for f in v)) + f": {QUESTION_STATUS_NOTE[k]}"
-            for k, v in QUESTION_STATUS.items()),
-        "no_open_origin": "・".join(NO_OPEN_ORIGIN) + " は [block]・do-now のユニットを origin にも depends にもできない"
-                          "（人に聞く前に直す義務が消える。defer にして構造的理由を書け）",
-        "question_fields": "／".join(QUESTION_FIELDS),
-        "unit_fields": "／".join(UNIT_FIELDS),
-        "labels": "／".join(LABELS),
-})
 # **まだ人に聞く気がある**（帰属・「聞く時」・最終報告の冒頭はこれで絞る）。`decided` を
 # 入れるな——決着済みが「あなたが決めること」として報告の冒頭に並ぶ。
 ASKING = ("held", "escalate")

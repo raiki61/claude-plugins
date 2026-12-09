@@ -579,7 +579,7 @@ class Breakage(unittest.TestCase):
         entry, picker = limits_tabbar.copy_entry(self.dir)
         entry.write_text("# 前の版\n", encoding="utf-8")
         self.assertEqual(limits_tabbar.sync_entry(self.dir), [])   # 入口の起動する版が見つからなければ、この版から写し直す
-        self.assertEqual(entry.read_text(encoding="utf-8"), limits_tabbar.ENTRY.read_text(encoding="utf-8"))
+        self.assertEqual(entry.read_text(encoding="utf-8"), limits_tabbar.ENTRY_COPIES["limits-entry.py"].read_text(encoding="utf-8"))
         # 入口が起動する版（入れた物の控えの置き場）が在れば、打った版でなくその版に揃える。版の違う dispatch どうしで写し合わない
         root, conf = self.dir / "plugin", self.dir / "conf"
         for rel, text in (("dispatch/limits.py", ""), ("dispatch/limits_entry.py", "# 起動する版\n"), ("hooks/run-python.sh", "# sh\n")):

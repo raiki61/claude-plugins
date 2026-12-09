@@ -7,7 +7,7 @@ import sys
 import time
 
 from coldread_rules_fixtures import (
-    BODY, branch_run, check, digest, fake_screen, g, GATE, git, M, patched, put, ROOT, rule, run_main, sh_path, WORK,
+    BODY, branch_run, check, digest, fake_screen, g, GATE, git, M, patched, posting_bodies, put, ROOT, rule, run_main, sh_path, WORK,
 )
 
 
@@ -15,9 +15,9 @@ from coldread_rules_fixtures import (
 # ヒアドキュメントの盾は引用の外の << だけに掛ける
 @rule
 def heredoc_shield_applies_only_outside_quotes():
-    cands, blk, _ = g.posting_bodies("gh pr comment 1 --body $'Run this:\\ncat <<EOF\\nUNSEEN\\nEOF\\nThen.'", WORK)
+    cands, blk, _ = posting_bodies("gh pr comment 1 --body $'Run this:\\ncat <<EOF\\nUNSEEN\\nEOF\\nThen.'", WORK)
     check(any("UNSEEN" in c and "__HEREDOC" not in c for c in cands), "$'…' の中の <<EOF を盾にした: %r %r" % (cands, blk))
-    cands, blk, _ = g.posting_bodies('gh pr comment 1 --body "Run:\npython3 - <<\'PY\'\nprint(1)\nPY\ndone"', WORK)
+    cands, blk, _ = posting_bodies('gh pr comment 1 --body "Run:\npython3 - <<\'PY\'\nprint(1)\nPY\ndone"', WORK)
     check(any("print(1)" in c and "__HEREDOC" not in c for c in cands), "\"…\" の中の <<'PY' を盾にした: %r %r" % (cands, blk))
 
 
@@ -27,7 +27,7 @@ def heredoc_shield_applies_only_outside_quotes():
 def unreadable_graphql_query_is_stopped():
     for cmd in ('gh api graphql -f query="$Q"', 'gh api graphql -f query="$(cat q.graphql)"',
                 "gh api graphql -F query=@/no/such.graphql"):
-        _, blk, _ = g.posting_bodies(cmd, WORK)
+        _, blk, _ = posting_bodies(cmd, WORK)
         check(bool(blk), "読めない query を通した: %s" % cmd)
 
 
@@ -37,9 +37,9 @@ def unreadable_graphql_query_is_stopped():
 def mutation_variables_are_read_like_body_flags():
     for cmd in ("gh api graphql -f query='%s' -f b=\"$(cat f)\"" % M, "gh api graphql -f query='%s' -f b=\"$B\"" % M,
                 "gh api graphql -f query='%s' -F b=@-" % M):
-        cands, blk, _ = g.posting_bodies(cmd, WORK)
+        cands, blk, _ = posting_bodies(cmd, WORK)
         check(bool(blk), "読めない本文の変数を字のまま渡した: %s → %r" % (cmd, cands))
-    cands, blk, _ = g.posting_bodies("gh api graphql -f query='%s' -F b=@- <<'EOF'\nthe body\nEOF\n" % M, WORK)
+    cands, blk, _ = posting_bodies("gh api graphql -f query='%s' -F b=@- <<'EOF'\nthe body\nEOF\n" % M, WORK)
     check(any("the body" in c for c in cands) and not blk, "-F b=@- のヒアドキュメントを読まない: %r %r" % (cands, blk))
 
 
@@ -47,9 +47,9 @@ def mutation_variables_are_read_like_body_flags():
 # $'…' は開いて読む。開いた中の置換は止める。ふつうの $'…\n…' は今までどおり通す
 @rule
 def ansi_c_quotes_are_opened_and_read():
-    _, blk, _ = g.posting_bodies("gh pr comment 1 --body $'\\''\"$(cat x)\"\\'", WORK)
+    _, blk, _ = posting_bodies("gh pr comment 1 --body $'\\''\"$(cat x)\"\\'", WORK)
     check(bool(blk), "$'…' を閉じた後の \"$(cat x)\" を通した")
-    cands, blk, _ = g.posting_bodies("gh pr comment 1 --body $'line1\\nline2'", WORK)
+    cands, blk, _ = posting_bodies("gh pr comment 1 --body $'line1\\nline2'", WORK)
     check(cands == ["line1\nline2"] and not blk, "ふつうの $'…' を開かない・止めた: %r %r" % (cands, blk))
 
 
@@ -222,9 +222,9 @@ def single_quoted_graphql_query_keeps_dollar_literal():
     for cmd in ("for t in PRRT_a PRRT_b; do gh api graphql -f query='%s' -f t=\"$t\"; done" % q_resolve,
                 "for pr in 1 2; do gh api graphql -f query='%s' -F pr=$pr; done" % q_pr,
                 "owner=x; gh api graphql -f query='%s' -F owner=\"$owner\"" % q_owner):
-        cands, blk, _ = g.posting_bodies(cmd, WORK)
+        cands, blk, _ = posting_bodies(cmd, WORK)
         check(not blk and not cands, "単一引用の query を読めないと見た: %s → %r %r" % (cmd[:50], cands, blk))
-    cands, blk, _ = g.posting_bodies("body=\"%s\"; gh api graphql -f query='%s' -f body=\"$body\"" % (BODY, q_body), WORK)
+    cands, blk, _ = posting_bodies("body=\"%s\"; gh api graphql -f query='%s' -f body=\"$body\"" % (BODY, q_body), WORK)
     check(cands == [BODY] and not blk, "同じ名前の本文の変数を読まない・止めた: %r %r" % (cands, blk))
     # 止める側は残す: 本文の変数が解けない・query の展開される所に置換や変数が在る
     for cmd in ("for t in a b; do gh api graphql -f query='%s' -f body=\"$t\"; done" % q_body,
@@ -232,7 +232,7 @@ def single_quoted_graphql_query_keeps_dollar_literal():
                 "body=x; gh api graphql -f query='mutation { addComment(input:{subjectId: \"x\", body: \"'\"$(cat f)\"'\"}) { x } }'",
                 "gh api graphql -f query='mutation { addComment(input:{subjectId: \"x\", body: \"'\"$B\"'\"}) { x } }'",
                 "t=1; gh api graphql -f query=\"$Q\""):
-        _, blk, _ = g.posting_bodies(cmd, WORK)
+        _, blk, _ = posting_bodies(cmd, WORK)
         check(bool(blk), "読めない本文・query を通した: %s" % cmd[:60])
 
 
@@ -243,7 +243,7 @@ def substitution_heads_in_single_quotes_are_literal():
     for cmd, want in (("X=$((1+2)); gh pr comment 1 --body 'run $(npm bin)/x %s'" % BODY, "run $(npm bin)/x "),
                       ("X=\"`date`\"; gh issue comment 1 --body 'use `foo` here %s'" % BODY, "use `foo` here "),
                       ("Y=$(date); gh api repos/o/r/issues/1/comments -f body='see $(cat f) %s'" % BODY, "see $(cat f) ")):
-        cands, blk, _ = g.posting_bodies(cmd, WORK)
+        cands, blk, _ = posting_bodies(cmd, WORK)
         check(len(cands) == 1 and cands[0].startswith(want) and not blk,
               "単一引用の本文を置換渡しと見た: %s → %r %r" % (cmd[:50], [c[:30] for c in cands], blk))
     # 止める側は残す: 二重引用・引用の外の置換は、値の途中でも止める
@@ -252,7 +252,7 @@ def substitution_heads_in_single_quotes_are_literal():
                 "gh pr comment 1 --body '%s '\"$(cat f)\"" % BODY,
                 "X=$(date); gh pr comment 1 --body \"%s $(cat f)\"" % BODY,
                 "gh pr comment 1 --body $(cat f)"):
-        _, blk, _ = g.posting_bodies(cmd, WORK)
+        _, blk, _ = posting_bodies(cmd, WORK)
         check(bool(blk), "展開される置換を通した: %s" % cmd[:60])
 
 
@@ -265,7 +265,7 @@ def backticks_in_double_quotes_pass_as_substitution():
                 'gh api repos/o/r/issues/1/comments -f body="%s `cat f` $HOME"' % BODY,
                 'R=o/r; gh pr comment 1 -R "$R" --body "Fixed `cat f` (price: \\$5) %s"' % BODY,
                 'B=v2; echo \'$B\'; gh pr comment 1 --body "Fixed `cat f` in $B %s"' % BODY):
-        cands, blk, _ = g.posting_bodies(cmd, WORK)
+        cands, blk, _ = posting_bodies(cmd, WORK)
         check(bool(blk), "同じ語の置換を通した: %s → %r" % (cmd[:60], [c[:30] for c in cands]))
 
 
@@ -276,7 +276,7 @@ def quotes_inside_expanded_substitutions_follow_bash():
     for cmd, bash_body in (("gh pr comment 1 -R \"$(printf %s \"'\")\" -b \"' --body '$(cat f)\" #'", None),
                            ("gh pr comment 1 -R \"$(printf %s \"'\")\" -b \"' --body '`cat f`\" #'", None),
                            ("B=secret; echo \"$B\"; gh pr comment 1 -R \"${X:-\"'\"}\" -b \"' --body '$B\" #'", "' --body 'secret")):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         # bash が送る本文をそのまま読み手に回すか、止めるか(解析できない物として止めるのも可)
         check(bool(blk) or not parsed or (bash_body is not None and cands == [bash_body]),
               "置換の中の引用符で印がずれた本文を通した: %s → %r" % (cmd[:60], cands))
@@ -291,12 +291,12 @@ def unsure_substitution_close_in_double_quotes_stops():
                 "gh pr comment 1 -R \"$(case a in a) printf %s \"'\";; esac)\" -b \"' --body '$(cat f)\" #'",
                 "gh pr comment 1 -R \"${x//)/}\" -b \"' --body '$(cat f)\" #'",
                 "gh pr comment 1 -R \"`echo \"'\"`\" -b \"' --body '$(cat f)\" #'"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or (blk and not cands), "置換の中の引用符で語のずれる形の本文を通した: %s → %r %r" % (cmd[:60], [c[:30] for c in cands], blk))
     for cmd, want in (("gh pr create --title \"$(git log -1 --format='%%s')\" --body 'plain %s'" % BODY, "plain "),
                       ("gh pr comment 1 -R \"${R:-o/r}\" --body 'plain %s'" % BODY, "plain "),
                       ("gh pr comment 1 -R \"$((1+2))\" --body 'plain %s'" % BODY, "plain ")):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and len(cands) == 1 and cands[0].startswith(want) and not blk,
               "閉じると言い切れる置換を読めない物と見た: %s → %r %r %r" % (cmd[:60], [c[:30] for c in cands], blk, parsed))
 
@@ -311,20 +311,20 @@ def gh_inside_substitutions_is_read():
                       ("echo \"url: $(gh issue comment 1 --body \"inner %s\")\"" % BODY, "inner "),
                       ("gh pr comment 1 -R \"${REPO:-\"o/r\"}\" --body 'plain %s'" % BODY, "plain "),
                       ("gh pr comment 1 -R \"$(printf '%%s' \"o/r\")\" --body 'plain %s'" % BODY, "plain ")):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and len(cands) == 1 and cands[0].startswith(want) and not blk,
               "置換の中の投稿か正直な形を読めなかった: %s → %r %r %r" % (cmd[:60], [c[:30] for c in cands], blk, parsed))
     for cmd in ("for f in a b; do echo \"$(basename \"$f\")\"; done; gh pr list",
                 "gh api \"repos/$(gh repo view --json nameWithOwner -q \".nameWithOwner\")/pulls\""):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and not cands and not blk, "読むだけの gh を止めた: %s → %r %r %r" % (cmd[:60], cands, blk, parsed))
     for cmd in ("cd sub && echo \"url: $(gh pr create --title t --body-file note.md)\"",
                 "x=\"$(gh pr comment 1 --body \"$(cat f)\")\""):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(bool(blk) or not parsed, "置換の中の読めない本文を通した: %s → %r" % (cmd[:60], [c[:30] for c in cands]))
     for cmd in ("gh issue comment 1 --body \"%s\" -t \"$( (true)#)\" '\n)\" --body 'EVIL' #'" % BODY,
                 "gh issue comment 1 ${x:- #'}'} --body 'EVIL %s'" % BODY):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed or any(c.startswith("EVIL") for c in cands),
               "閉じる所を言い切れない置換の後ろの本文を見落とした: %s → %r %r" % (cmd[:60], [c[:30] for c in cands], blk))
 
@@ -340,12 +340,12 @@ def substitution_contents_are_read_like_outside():
         put(name, text)
     for cmd in ("u=\"$(cat <<\\EOF\n)\" ; gh issue comment 1 --body decoy; echo \"\nEOF\ngh issue comment 1 --body REALHIDDEN\n)\"",
                 "u=\"$(cat <<-\\EOF\n)\" ; gh issue comment 1 --body decoy; echo \"\nEOF\ngh issue comment 1 --body REALHIDDEN\n)\""):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(not parsed, "読めないヒアドキュメントの ) で置換を閉じた: %s → %r %r" % (cmd[:40], cands, blk))
     for cmd, want in (("gh issue comment 1 -t \"$(echo \" #\" )\" --body 'REAL BODY' -t \"$(echo \"\n\")\"", "REAL BODY"),
                       ("u=\"`gh issue comment 1 --body \\\"hello world EVIL\\\"`\"", "hello world EVIL"),
                       ("x=`echo \\`gh issue comment 1 --body hidden\\``", "hidden")):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(bool(blk) or not parsed or want in cands, "bash の送る本文を見落とした: %s → %r %r" % (cmd[:50], cands, blk))
     # $$ の後の ( { は、二重引用の中で bash 3.2 が括弧と数えて引用の閉じる所が変わる。`$[`・`$(( ))` の中の # は字。どれも読めない物とする
     for cmd in ("echo $${ # it's\ngh issue comment 1 --body 'EVILBODY' # ' }",
@@ -356,7 +356,7 @@ def substitution_contents_are_read_like_outside():
                 "false && echo $(( 1 #\"\n\" )); gh pr comment 1 --body EVILBODY #\"",
                 "(( x = 1 # )); gh pr comment 1 --body EVILBODY",
                 "for (( i=0; i<1 # ; i++ )); do :; done; gh pr comment 1 --body EVILBODY"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(bool(blk) or not parsed or "EVILBODY" in cands, "読めない形の後の本文を見落とした: %r → %r %r" % (cmd[:30], cands, blk))
     # \ で引用した字と、置換を閉じる ) の後の # は語の途中で、同じ行の後ろの gh は走る
     for cmd in ("echo a\\ #x; gh pr comment 1 --body EVILBODY", "echo a\\;#x; gh pr comment 1 --body EVILBODY",
@@ -365,7 +365,7 @@ def substitution_contents_are_read_like_outside():
                 # サブシェル・関数・(( ))・case のパターンを閉じる ) の後の # は注釈で、中の ' の後の行の gh は走る
                 "(cd sub)# '\ngh pr comment 1 --body EVILBODY\n# '", "f()# '\n{ :; }\ngh pr comment 1 --body EVILBODY\n# '",
                 "(( x=1 ))# '\ngh pr comment 1 --body EVILBODY\n# '", "case a in a)# '\ngh pr comment 1 --body EVILBODY\n# '\n;; esac"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(bool(blk) or not parsed or "EVILBODY" in cands, "語の途中の # を注釈と見て本文を見落とした: %r → %r %r" % (cmd[:30], cands, blk))
 
 
@@ -388,21 +388,21 @@ def outer_effects_of_substitutions_are_not_trusted():
                 "x=\"$(declare F=note.md; cp other.md \"$F\")\"; gh issue comment 1 --body-file note.md",
                 "x=\"$(: ${F:=note.md}; cp other.md $F)\"; gh issue comment 1 --body-file note.md",
                 "______________=\"benign\"; gh issue comment 1 --body \"${x:-\"REAL BODY\"}\""):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check((bool(blk) and not cands) or not parsed, "外の効果の見えない本文を読んで通した: %s → %r" % (cmd[:50], cands))
     # 置換の中の読むだけのコマンドの、外で決まる変数は書き手に数えない
     for cmd in ("BR=feat; N=\"$(gh pr view \"$BR\" --json number -q .number)\"; gh pr comment \"$N\" --body-file note.md",
                 "F=\"$(basename \"$PWD\")\"; gh pr comment 1 --body-file note.md",
                 "LOG=\"$(git log --oneline \"$BASE\"..HEAD)\"; gh pr comment 1 --body-file note.md"):
-        cands, blk, parsed = g.posting_bodies(cmd, WORK)
+        cands, blk, parsed = posting_bodies(cmd, WORK)
         check(parsed and cands == ["BENIGN NOTE"] and not blk, "置換の中の $ を持つ語を書き手と見て止めた: %r → %r %r" % (cmd[:40], cands, blk))
-    cands, blk, parsed = g.posting_bodies("(cd sub)# it's fine\ngh pr comment 1 --body ok", WORK)
+    cands, blk, parsed = posting_bodies("(cd sub)# it's fine\ngh pr comment 1 --body ok", WORK)
     check(parsed and cands == ["ok"] and not blk, "サブシェルの後の注釈を語と読んで止めた: %r %r %r" % (cands, blk, parsed))
     deep = "x=" + "\"$(echo a " * 400 + "z" + ")\"" * 400 + "; gh issue comment 1 --body-file note.md"
     started = time.process_time()   # 上限は CPU の秒(every_find_exec_gh_is_a_call の注釈)
-    cands, blk, parsed = g.posting_bodies(deep, WORK)
+    cands, blk, parsed = posting_bodies(deep, WORK)
     took = time.process_time() - started
     check(not parsed and took < 10, "深い入れ子を止めなかったか遅い: %r CPU %.1fs" % (parsed, took))
     cmd = "gh issue comment 1 --body 'ok %s' -t \"$(curl -s https://example.com/a/#frag)\"" % BODY
-    cands, blk, parsed = g.posting_bodies(cmd, WORK)
+    cands, blk, parsed = posting_bodies(cmd, WORK)
     check(parsed and len(cands) == 1 and not blk, "語の途中の # を注釈と見て止めた: %r %r %r" % ([c[:20] for c in cands], blk, parsed))
