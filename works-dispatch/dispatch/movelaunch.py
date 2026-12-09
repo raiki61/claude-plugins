@@ -229,11 +229,12 @@ def _clear_window(company, dept, attrs, pane, ports):
 
 
 def _own_talk(dept, attrs, pane, commands):
-    """窓の前で動く会話が、部署自身の会話か（herdr がそのペインに見る会話の id か、前で動くコマンドの字に、属性の会話の id か短い id が在る）。
-    ほかの会話（持ち主が窓で開いた別の会話など）は終えない。"""
-    ids = [x for x in (attrs.get("session"), attrs.get("job")) if x]
+    """窓の前で動く会話が、部署自身の会話か（herdr がそのペインに見る会話の id か、前で動くコマンドの語〔`--resume=<id>` の形は = の後〕が、
+    属性の会話の id か短い id と同じ）。字の一部が重なるだけでは見なさない。ほかの会話（持ち主が窓で開いた別の会話など）は終えない。"""
+    ids = {x for x in (attrs.get("session"), attrs.get("job")) if x}
     seen = next((p.get("agent_session") for p in dept["panes"] if p.get("pane_id") == pane), None)
-    return bool(ids) and (seen in ids or any(x in c for x in ids for c in commands))
+    words = {w.split("=")[-1] for c in commands for w in c.split()}
+    return bool(ids) and (seen in ids or bool(words & ids))
 
 
 def _clear_stopped_marks(company, dept, attrs, hold, ports):
