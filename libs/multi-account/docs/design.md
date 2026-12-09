@@ -6,10 +6,10 @@
 この文書で使う語:
 
 - **部品**: このフォルダのコマンド `multi_account.py` と、ライブラリのフォルダ `multi_account_lib/`（責務ごとの 4 つのモジュール。3）。
-- **使う側**: 部品を写して使うプログラム。今は works-dispatch（このリポジトリのプラグイン）の 1 つだけ。初めは arsenal（Archon のワークフローを置く、持ち主の公開の別のリポジトリ）も写して使う見込みだったが、arsenal の設計はアカウントの選び方を arsenal に写さないと決めている（3 の 1）。
+- **使う側**: 部品を写して使うプログラム（このリポジトリの中の写しは、`scripts/shared-copies.py` が印の行から見つける）。初めは arsenal（Archon のワークフローを置く、持ち主の公開の別のリポジトリ）も写して使う見込みだったが、arsenal の設計はアカウントの選び方を arsenal に写さないと決めている（3 の 1）。
 - **部署・会社の形**: このリポジトリで仕事ごとに立てる、役を持った AI の会話と作業場が部署。その役と受け持ちの決めが会社の形。arsenal にも別の会社（arsenal を直す AI の会話の一式）が在る。
 - **控え**: アカウントごとの使用率を書いた JSON（`<limits_dir>/<名前>.json`）。部品は読むだけで、書くのは使う側。
-- **1 段目・2 段目**: 1 段目は、この文書と同じ commit（タスク b03c1d）で部品に移した範囲（2）。2 段目は、まだ移していない使用率の取り直しとフォルダの信頼の継ぎ（2・6）。
+- **1 段目・2 段目**: 1 段目は、この文書と同じ commit（タスク b03c1d）で部品に移した範囲（2）。2 段目は、1 段目に入れなかった使用率の取り直しとフォルダの信頼の継ぎ（2・6）。
 - **写し**: 正本と中身がバイトで同じファイル。このリポジトリでは `scripts/shared-copies.py` が、印の行 `shared-copy: <正本の path>` を持つファイルを、名指す正本ごとに組にして揃いを見る（[部品の共有とモジュールの境界の標準](../../../docs/standards/module-boundaries.md)の決まり 1）。
 
 ## 1. 結論
@@ -32,7 +32,7 @@
 入れない物と、その訳:
 
 - 使用率の取り直し（works-dispatch の `limits.py` の probe。API に出力 0 トークンの要求を投げて応答ヘッダを読む）と statusline（Claude Code が下端に出す状態表示。そこから使用率を取り込める）の取り込み。Anthropic の API のヘッダの形に縛られ、変わる理由が選び方と違う。使う側が 2 つになり、同じ取り直しを両方が要ると分かった時に 2 段目として移す。
-- 作業場のフォルダの信頼（`.claude.json` の hasTrustDialogAccepted を新しいアカウントへ継ぐ）。Claude Code の手元のファイルの形に縛られ、使う側がまだ 1 つ。
+- 作業場のフォルダの信頼（`.claude.json` の hasTrustDialogAccepted を新しいアカウントへ継ぐ）。Claude Code の手元のファイルの形に縛られる。
 - works-dispatch だけが読む口（2026-12-08、タスク a88539 で works-dispatch へ移した）: アカウントの表の `keychain_service`・`plan`・`max_open`・`token_file`（取り直しの鍵の在りかと、名指しで開いてよい会話の数。works-dispatch の `config.Account` と `config.EXTRA_KEYS` が読む）と、選べるアカウントを待つときに次に見直す時刻 `next_look`（`--move` の待ち。works-dispatch の `nodes/accounts.py`）。どのコマンドも使わない。
 - works-dispatch の言葉の付いた判断（区切りで移す `early`・会社の形の名指し `prefer`・起動できなかったアカウントの覚え `kept`・動いている会話の数え方 `is_running`）。部署・会社の形の言葉を部品に持ち込まないため、works-dispatch に残す。`rank` は動いている会話の数を引数（running）で受け取るだけにした。
 - macOS の Keychain から Claude Code の鍵を読む所。`libs/claude-auth/claude_auth.py` が正本で、部品は CLAUDE_CONFIG_DIR を替えるだけで、鍵は Claude Code 自身がそのフォルダの分を読む。
@@ -44,14 +44,14 @@
 
 1. 標準ライブラリだけで書き、責務ごとのモジュールに分けて、どのファイルもリポジトリの長さの目安（本体の 1 ファイル 500 行以下・1 関数 50 行以下。`works-dispatch/docs/structure.md` の「長さの目安と例外」）に収める。ライブラリの中のモジュールは相対の import で読み合い、写した先の置き場の名前（`vendor` など）に縛られない。コマンドだけが隣のライブラリを `multi_account_lib` の名前で読む。
 
-   | ファイル | 行数 | 受け持つこと | works-dispatch で読むモジュール |
-   | --- | --- | --- | --- |
-   | `multi_account_lib/settings.py` | 150 | 設定の読み方 | config・limits・limits_probe |
-   | `multi_account_lib/usage.py` | 46 | 使用率の控え | limits・limits_probe・nodes/accounts |
-   | `multi_account_lib/ranking.py` | 166 | 選び方 | nodes/accounts |
-   | `multi_account_lib/gh.py` | 55 | gh の鍵 | ghx |
-   | `multi_account_lib/__init__.py` | 18 | 決まりの説明 | — |
-   | `multi_account.py` | 156 | コマンド | 写さない |
+   | ファイル | 受け持つこと | works-dispatch で読むモジュール |
+   | --- | --- | --- |
+   | `multi_account_lib/settings.py` | 設定の読み方 | config・limits・limits_probe |
+   | `multi_account_lib/usage.py` | 使用率の控え | limits・limits_probe・nodes/accounts |
+   | `multi_account_lib/ranking.py` | 選び方 | nodes/accounts |
+   | `multi_account_lib/gh.py` | gh の鍵 | ghx |
+   | `multi_account_lib/__init__.py` | 決まりの説明 | — |
+   | `multi_account.py` | コマンド | 写さない |
 
    - モジュールの間の向きは、`ranking` → `usage` → `settings` と、`ranking` → `settings` だけ。`gh` はほかを読まない。コマンドは 4 つ全部を読む。
    - `__init__.py` は何も import しない。使う側は使うモジュールを名指して import する（例 `from multi_account_lib import ranking`）。全部の名前を `__init__.py` から出し直す形にしないのは、どの名前がどの責務に在るかを読む側から隠さないため。
@@ -67,7 +67,7 @@
 
 - このリポジトリの中: 正本は `libs/multi-account/multi_account_lib/`。works-dispatch には `works-dispatch/dispatch/vendor/multi_account_lib/` にフォルダごと写す（コマンドは works-dispatch が起動しないので写さない）。直すのは正本だけで、直したファイルごとに `python3 scripts/shared-copies.py --sync libs/multi-account/multi_account_lib/<ファイル>` で配る。ファイルを足したときは、写し先へも同じ名前で置く（印を持つ正本に写しが無いと shared-copies が赤にする）。写しが割れると shared-copies が赤にする。プラグインは入れた後の置き場に自分のフォルダしか無いので、実行の時に正本を読む道は無い（標準の決まり 1）。
 - ほかのリポジトリ: 正本の commit の SHA を決め、`libs/multi-account/multi_account_lib/` の全部のファイルを（コマンドを使うなら `libs/multi-account/multi_account.py` も、`multi_account_lib/` の隣に置いて）その SHA から写し、写した元の SHA を写しの隣（例 `vendor/multi_account_lib.SOURCE` か README）に書く。上げるときは、新しい SHA から写し直し、書いた SHA を替える。動くブランチ（main）から直に読まない。shared-copies はこのリポジトリの中の写しだけを見るので、ほかのリポジトリの写しが古くなっていないかは、その使う側の持ち主が版を上げる時に確かめる。pip が依存を写して持つ時の決まり（写した元と版を記録し、直さずに写し直す。https://github.com/pypa/pip/blob/main/src/pip/_vendor/README.rst ）と同じ形にした。
-- 公開の置き場を別に作らない訳: 使う側は works-dispatch の 1 つで、このリポジトリの中の写しで足りる。パッケージ（PyPI）や別のリポジトリにすると、版の付け方と出荷の手順が 1 つ増える。使う側が 3 つを超えるか、写しの手間が目立ってきたら、別のリポジトリへ出すかを持ち主に問う（外への公開なので、作る前に問う）。
+- 公開の置き場を別に作らない訳: 使う側がこのリポジトリの中に在るうちは、このリポジトリの中の写しで足りる。パッケージ（PyPI）や別のリポジトリにすると、版の付け方と出荷の手順が 1 つ増える。使う側が 3 つを超えるか、写しの手間が目立ってきたら、別のリポジトリへ出すかを持ち主に問う（外への公開なので、作る前に問う）。
 
 ## 5. works-dispatch の移し方
 
@@ -76,7 +76,7 @@
 - `config.load` は、知らない鍵の注記と既定のアカウント（`claude` 1 つ）と [[repos]] を受け持ち、アカウントと選び方の値は `parse_settings` で読む。部品の `Account` に works-dispatch だけが読む鍵（`keychain_service`・`plan`・`max_open`・`token_file`）を足した `config.Account` を、`parse_settings` の返すアカウント（表 1 つにつき 1 つ、並びの順）と同じ表から作る（2026-12-08、タスク a88539）。設定の誤りで出す警告・エラーの文は前と同じで、順は、部品が読む鍵の誤りを全部のアカウントの分だけ先に出し、works-dispatch だけが読む鍵の誤りをその後に出す。
 - `ghx.env_for` は `gh_env` を呼び、部品の `TokenError` を works-dispatch の `GhError` に替える。
 
-## 6. 次に要る物
+## 6. 広げるときの決まり
 
-- ほかのリポジトリが部品を写して使うときは、そのリポジトリの会社にタスクで頼む（このリポジトリから直に書かない）。arsenal は今の設計では写さない（3 の 1）。
+- ほかのリポジトリが部品を写して使うときは、そのリポジトリの会社にタスクで頼む（このリポジトリから直に書かない）。arsenal の設計は写さないと決めている（3 の 1）。
 - 2 段目（使用率の取り直し・フォルダの信頼の継ぎ）は、2 つ目の使う側が同じ物を要るときに移す。

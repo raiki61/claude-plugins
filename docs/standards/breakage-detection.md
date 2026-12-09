@@ -1,8 +1,8 @@
 # 壊れたら機械が知らせる標準（時間や外の変化で、気づかないまま壊れる所を作らない）
 
 時間が経つと壊れる所や、外の物の変化で壊れる所を、どう作らずにおくか。壊れたら、誰に・どこへ機械が知らせるか。
-急ぐ: 2026-10-19 の時点で、気づかれないまま今壊れている物が 12 件ほど在る。直しは各担当に頼み済みで、一覧は [README の台帳の「4 回目」のセクション](README.md#4-回目2026-10-19受付-20261018-213441-364fd0)。
-読むのは、プラグインのコード（Python・シェル・フック）・CI・ルートの `scripts/` を書く・直す各担当。書く・直すときは下の「決まり」に合わせ、上の一覧で自分に頼まれた直しを片付ける。
+2026-10-19 の洗い出しでは、気づかれないまま壊れていた物が 12 件ほど在り、直しを各担当に頼んだ（一覧は [README の台帳の「4 回目」のセクション](README.md#4-回目2026-10-19受付-20261018-213441-364fd0)）。
+読むのは、プラグインのコード（Python・シェル・フック）・CI・ルートの `scripts/` を書く・直す各担当。書く・直すときは下の「決まり」に合わせる。
 
 この文書の語:
 
@@ -17,7 +17,7 @@
 対象は [README](README.md) の「対象」の 5 つのプラグイン（attention・convergence-loops・gates・tiers・works-dispatch）と、ルートの `scripts/`・`tests/`・CI（`.github/workflows/`）。
 [機械が読む値の受け渡しの標準](machine-readable-values.md)は、値の渡し方と読み方を決める。この標準はその続きで、読み方が正しくても時間や外の変化で静かに壊れる物を扱う。
 
-急ぐ物（今壊れている物）: 下の「なぜ要るか」の例のうち、最後の 1 件を除く 5 件。最後の 1 件は、壊れる日が近い物。例に挙げなかった残りの物も、各担当へのタスクと一緒に [README](README.md) の台帳の 4 回目に並べた。
+下の「なぜ要るか」の例のうち、最後の 1 件を除く 5 件は 2026-10-19 に壊れていた物で、最後の 1 件は壊れる日が近かった物。例に挙げなかった残りの物も、各担当へのタスクと一緒に [README](README.md) の台帳の 4 回目に並べた。
 
 ## なぜ要るか
 
@@ -42,7 +42,7 @@
    - ログ・`probe.log`・`*.jsonl` に書いただけの失敗は、知らせていない物として数える（読む所が無いログは、無いのと同じ）。
    - 知らせるのは、受けた担当が手を打てる物だけにする（[Google SRE の Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/)「Every page should be actionable.」）。
 2. **定期に起きるはずの物と、溜まる物は、年齢で見る。**
-   - 定期に回る物（変異テストの workflow・使用枠の取り直し・works-dispatch の `--due`〔周期の過ぎた受け持ちを起動する〕など）は、最後に済んだ時刻を残す。それが決めた間隔を超えて古ければ知らせる。来るはずの知らせが来ないことも失敗として扱う（[Healthchecks.io](https://healthchecks.io/docs/)「It raises an alert as soon as a ping does not arrive on time.」）。
+   - 定期に回る物（定期の workflow・使用枠の取り直し・works-dispatch の `--due`〔周期の過ぎた受け持ちを起動する〕など）は、最後に済んだ時刻を残す。それが決めた間隔を超えて古ければ知らせる。来るはずの知らせが来ないことも失敗として扱う（[Healthchecks.io](https://healthchecks.io/docs/)「It raises an alert as soon as a ping does not arrive on time.」）。
    - 順番待ち・受信箱・保留の一覧は、件数でなく一番古い物の年齢を見る（[Amazon SQS の ApproximateAgeOfOldestMessage](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-available-cloudwatch-metrics.html)「The age of the oldest unprocessed message in the queue.」）。
    - 控え（キャッシュ）は作った時刻を持つ。使う側は、決めた年齢より古い控えを使わずに知らせる。
    - 定期の起動を、ほかの動き（頼みや main へ入れること）に乗せるときは、その動きが止まると定期の物も止まることを書いておく。
@@ -63,11 +63,11 @@
 ## 守らせ方
 
 - 決まり 1 の知らせの口は、works-dispatch の `--ask`・`--todo`・`--tree` を使う。新しい通知の仕組みは作らない。
-- main の CI の赤を点検の受信箱に届ける物は、点検に頼んだ（台帳の 4 回目）。main へ入れるたびに works-dispatch が回す後の処理（会社の形の `[[land.after]]`）で、最新の済んだ run を見る形を案にした。持ち主は定期の起動（cron）を置かないと決めている（`.claude/company.toml` の標準の注）。そのため、main へ入れる動きに乗せる。
-- 決まり 2〜5 は、見つけた物ごとに各担当へ頼んだ。全体を数で守る検査は、今は作らない。どの作りが年齢を見ていないかは、コードの形から機械で拾えないため。
+- main の CI の赤を点検の受信箱に届ける物は、main へ入れるたびに works-dispatch が回す後の処理（会社の形の `[[land.after]]`）の CI の見張り（`tests/ci-watch.py`）で、最新の済んだ run を見る（点検に頼んだ記録は台帳の 4 回目）。持ち主は定期の起動（cron）を置かないと決めている（`.claude/company.toml` の標準の注）ので、main へ入れる動きに乗せた。
+- 決まり 2〜5 は、見つけた物ごとに各担当へ頼んだ。全体を数で守る検査は作らない。どの作りが年齢を見ていないかは、コードの形から機械で拾えないため。
 
 ## 直さないと決めた物
 
 - main へ入れるゲートで試験を回すこと。持ち主は、CI を待たずに main へ入れ、赤は点検が後で戻すと決めている（2026-10-16。ルートの CLAUDE.md の「判断の線」）。手元の重い試験もやめると決めている（2026-10-06）。その代わり、赤が点検に届く口を作る（決まり 6）。
-- GitHub の Actions の Node 20 の警告。GitHub が既に Node 24 で動かしていて、今は何も壊れていない。次に workflow を触るときに版を上げる。
+- GitHub の Actions の Node 20 の警告。2026-10-19 の時点で GitHub が既に Node 24 で動かしていて、何も壊れていなかった。workflow を触るときに actions の版を上げる。
 - 前の洗い出しの頼み（タスク f10955・4394cb・72ff3f・e3915a・9cdb7f）と、タスク b0df65・f0a028 が触る所。重ねないため、この標準の頼みからは外した。

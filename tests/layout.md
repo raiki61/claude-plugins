@@ -6,7 +6,7 @@
 
 ## 構成図
 
-- `.github/workflows/test.yml`: main への push で回る CI の本体。job は 4 つ。
+- `.github/workflows/test.yml`: main への push で回る CI の本体。job は次のとおり。
   - `test`: OS ごとに `tests/run.sh` を回す。
   - `pytest`: `tests/py` を回す。
   - `validate`: 版を固定した Claude Code で、配る形を `tests/plugin-validate.py` で見る。
@@ -15,7 +15,7 @@
 - `.github/workflows/cover-moved.yml`: 手で起動する、`tests/py` へ移した検査の被覆の照合。
 - `.github/actions/install-claude`: Claude Code を npm で入れ、3 回まで入れ直す手順。`test.yml` の `validate`（版を固定）と `claude-latest.yml`（latest）が版を渡して使う。前は 2 つの workflow に同じ 12 行が在り、「直すときは両方を直す」の注で揃えていた。
 - `tests/run.sh`: 試験の台本の入口。頭に共通の部分（環境の確かめ・done-guard の trap・`expect_output` などの関数と、その関数自身の検査）を持ち、検査の本体は `tests/run/` の部品に置いて、名前の順にこの同じシェルで `source` する。最後に見送りの一覧と「N 件すべて緑」の行を出す。
-  - `tests/run/NN-<何を見るか>.sh`: 検査の本体の部品（`NN` は部品ごとに違う 2 桁の番号で、読む順）。プラグインごとの `# ---- … ----` のセクションに、1 件ずつ `expect_output <終了の値> <期待の字> <説明> <コマンド…>` を並べる。今は `10-review-record.sh` から `90-repo-guards.sh` までの 9 本。
+  - `tests/run/NN-<何を見るか>.sh`: 検査の本体の部品（`NN` は部品ごとに違う 2 桁の番号で、読む順）。プラグインごとの `# ---- … ----` のセクションに、1 件ずつ `expect_output <終了の値> <期待の字> <説明> <コマンド…>` を並べる。
   - 終了の値は、コマンドの終了コードの期待。期待の字は、コマンドの出力に含まれるはずの字で、`DOCS_GATE_OK` のように検査の最後に出す合図。
   - `scope <プラグイン> <パス…>` は、その後の検査が見る入力の宣言。`tests/land-check.py` で回すと、`scope` を宣言した検査は、宣言したプラグイン（変わった物と、それに依存する物）か、宣言したパスの頭に当たる変わったファイルが在る物だけが走り、ほかは見送られる（`scope` の無い検査と、`tests/run.sh` 自身か `tests/run/` の部品が変わった回は全部が走る）。宣言は部品の境目で切れず、次の部品へ続く。
   - 今の `--land`（部署のブランチを main に入れる操作）のゲート（`.claude/company.toml` の `[land]` の `check`）は `tests/land-check.py` を回さない（[docs/adr/0077-tests-run-only-in-ci.md](../docs/adr/0077-tests-run-only-in-ci.md)）。試験は main に入った後の CI が全部回す。`scope` と `land-check.py` は、ローカルで試験を回す形へ戻すときのために残してある。

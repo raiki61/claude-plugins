@@ -5,10 +5,10 @@
 
 ## 決まり
 
-1. **公式の検査で、対象の 6 つのプラグインの警告と助言を 0 にする。** リポジトリのルートで `claude plugin validate .` を打つ。外すプラグインは無い（works は 2026-12-09 に消した）（標準の対象は [README](README.md) の「対象」）。
+1. **公式の検査で、対象のプラグインの警告と助言を 0 にする。** リポジトリのルートで `claude plugin validate .` を打つ。外すプラグインは無い（works は 2026-12-09 に消した）（標準の対象は [README](README.md) の「対象」）。
    ルートで打つと、marketplace の項目と、相対パスで載る各プラグインの plugin.json を一度に見る（[Create a marketplace の Problems that validation reports](https://code.claude.com/docs/en/plugin-marketplaces#problems-that-validation-reports)）。
    警告は読み込みを止めないが、公式は CI では `--strict` で警告を失敗にする道を用意している（[Plugin manifest reference の Validate the manifest](https://code.claude.com/docs/en/plugins-reference#validate-the-manifest)「Pass `--strict` to turn warnings into failures in CI」）。下の 2〜4 は、今の警告と助言を消すための個別の決まり。
-   ただし、plugin.json に version が無い警告（`No version specified`）は 0 にせず受け入れる。版の番号を書かず commit の SHA に任せる決め（[ADR 0078](../adr/0078-plugin-version-is-commit-sha.md) の決定 1）の結果で、6 つのプラグインのどれにも出る。
+   ただし、plugin.json に version が無い警告（`No version specified`）は 0 にせず受け入れる。版の番号を書かず commit の SHA に任せる決め（[ADR 0078](../adr/0078-plugin-version-is-commit-sha.md) の決定 1）の結果で、どのプラグインにも出る。
 2. **plugin.json に author を書く。** 形は `"author": { "name": "raiki61" }`（marketplace の `owner.name` と同じ）。
    公式の検査は author の無い plugin.json に警告を出す（同じセクション「a missing `version`, `description`, or `author`」。このうち version の警告は決まり 1 のとおり受け入れる）。
 3. **description は plugin.json の 1 か所に書き、marketplace の項目には書かない。**
@@ -23,7 +23,7 @@
    /plugin install <名前>@raiki61
    ```
 
-   シェルから打つ形（`claude plugin marketplace add …`・`claude plugin install …`）でもよい。今の README は tiers・works-dispatch がシェルの形、convergence-loops が `/plugin` の形で、どちらも公式の検査が入れ方の行と認める。
+   シェルから打つ形（`claude plugin marketplace add …`・`claude plugin install …`）でもよい。どちらの形も、公式の検査が入れ方の行と認める。
 5. **新しく作るコマンドは `skills/<名前>/SKILL.md` に置く。** 公式は新しいプラグインに `skills/` を勧める（[Plugin manifest reference の Standard layout](https://code.claude.com/docs/en/plugins-reference#standard-layout)「Prefer `skills/` for new plugins」）。今 `commands/` に在る物は、`commands/` も読み込まれるので移さない。
 
 ## 守らせ方

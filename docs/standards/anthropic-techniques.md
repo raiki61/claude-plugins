@@ -1,11 +1,11 @@
 # Anthropic の公開リポジトリの技を、このリポジトリに照合した記録（2026-11-30）
 
 my_notes（持ち主の、このリポジトリとは別のノートのリポジトリ）の調べでは、Anthropic の公開リポジトリから、AI でリポジトリを回すときの技を約 125 本集めた。この記録は、それを claude-plugins の各プラグイン・ルートの決まり（CLAUDE.md・docs/standards/）・CI（`.github/workflows/`）に照合したものである。
-今壊れている疑いがあるのは 1 件だけ（下の 1）。ほかは壊れる余地があるだけか、もう同じ形になっている。
+照合の時点で壊れている疑いがあったのは 1 件だけ（下の 1）。ほかは壊れる余地があるだけか、もう同じ形になっていた。
 直しは受け持ちごとに頼んだ。括弧の「見直し 20261130-…」のような書き方は、頭の語が依頼先の受け持ち（会社の形 `.claude/company.toml` の `[[skills]]` の名前。その名前の部署が受ける）で、続くのがタスク番号（works-dispatch がタスクごとに振る番号。末尾の 6 桁で略すこともある）。作りを大きく変える物・何かをやめる物は案までにして、持ち主の選択に回した。持ち主は 2026-12-08 に 6 件とも作らないと決めた（「持ち主が選んだ物（6 件とも作らない）」）。
 
 読むのは 3 者。
-- 標準の担当（docs/standards/ を受け持つ部署）: 次の回に、頼んだ直しが main に入ったかを確かめて状態を書き直す。
+- 標準の担当（docs/standards/ を受け持つ部署）: 頼んだ直しがどうなったかは、受信箱のログ（`dispatch.py --todo`）と git の履歴で見る。この記録は書き直さない。
 - 各担当（プラグインなどを受け持つ部署）: 自分の受け持ちの行を読む。
 - 持ち主: 選んだ結果が記録と合っているかを見る。
 
@@ -40,7 +40,7 @@ my_notes（持ち主の、このリポジトリとは別のノートのリポジ
 - M: 数時間で、コードと試験を伴う
 - L: 作りの変更
 
-1. **文脈を切った読み手のエージェントが、全部のツールを持って起動している疑い（今壊れている疑い）。**
+1. **文脈を切った読み手のエージェントが、全部のツールを持って起動している疑い（照合の時点で壊れている疑い）。**
    - 当てる先: convergence-loops/agents/cold-reader.md・blind-judge.md
    - 今の形: どちらも `tools: []` と書いてある。convergence-loops/docs/customize.md は、2.1.238 でツール無しで起動すると実測している。ところが今の Claude Code のエージェントの一覧では、2 本とも「All tools」と出る（inspector は Read, Glob, Grep と出る）。公式の文書は、tools を省いたときに全部を継ぐとだけ書き、空の一覧の扱いを書いていない。
    - 直す案: 試しの 1 対で、ツールを本当に持つかを確かめる。呼び出し側がファイル 1 本の Read を渡す使い方（cold-reader.md の本文）も前提に入れて確かめる。持つなら `disallowedTools` に全部のツールを並べて重ねる（attention/scripts/steps-headless.py が同じ形）。
@@ -117,8 +117,8 @@ my_notes（持ち主の、このリポジトリとは別のノートのリポジ
     - 費用 M。頼んだ（点検 4ff372 の 5）。
     - 元の技: claude-for-legal の playbook-monitor（件数が溜まったときだけ動く見張り）。
 
-次の回の候補（今回は頼んでいない。効きが小さいか不確か）:
-- 編集の後に、語の検査（terms.py）の当たりを知らせるだけの PostToolUse のフック（agent-sdk-python の、編集後に整形するフック）。今は、main に入れるゲートと push の前に止まって初めて知る。
+頼まなかった候補（効きが小さいか不確か）:
+- 編集の後に、語の検査（terms.py）の当たりを知らせるだけの PostToolUse のフック（agent-sdk-python の、編集後に整形するフック）。照合の時点では、main に入れるゲートと push の前に止まって初めて知る。
 - convergence-loops の investigator は Bash を持ち、「変更は禁止」が文だけになっている（defending-code の「能力を持たせない」）。プラグインのエージェントは permissionMode を使えないので、直し方が限られる。
 
 ## 持ち主が選んだ物（6 件とも作らない）
@@ -162,7 +162,7 @@ my_notes（持ち主の、このリポジトリとは別のノートのリポジ
 - **状態の書き込みを 1 本に集める**（defending-code の checkpoint.py）: works-dispatch の filex.py、graphloops の盤面。
 - **根拠の成果物を先に作って後に渡す・計画から再開する**（threat-model、single-agent-loop-kit）: graphloops の engine の盤面と p0。
 - **正本を 1 つにし、ほかは投影にする**（launch-your-agent）: plugin.json と marketplace.json、terms.py の TERMS。
-- **先送りをその場で書き出す**（launch-your-agent）: 結果報告の `[[open]]`、台帳の「次の回の候補」。
+- **先送りをその場で書き出す**（launch-your-agent）: 結果報告の `[[open]]`、この記録の「頼まなかった候補」。
 - **既定値を同梱せず、設定が無ければ止まる**（claude-for-legal の nda-review）: `.review-checks.json` の宣言が無ければ人に諮る。
 - **引き継ぎのファイル**（cwc の CLAUDE.md）: 各部署の作業場の git dir に置く compact-next.md、結果報告、台帳。
 - **指示を二層で置く・入口と各フォルダの 2 層**（claude-for-legal、claudes-c-compiler）: ルートの CLAUDE.md、役の本文と SKILL.md。
