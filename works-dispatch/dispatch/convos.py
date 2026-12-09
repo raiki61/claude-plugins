@@ -4,6 +4,7 @@
 orders.py から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク 431aaa）。
 """
 
+import json
 import os
 import re
 import time
@@ -11,6 +12,7 @@ import time
 import endings
 import gitx
 import roster
+import rolelaunch
 import deliver_target
 import wakemark
 import wakenames
@@ -129,7 +131,10 @@ def revive(dept, accounts_, ports, sessions_=None, source=None):
     """部署の窓に会話が居ない（PC やサーバーの再起動で attach の窓が落ちたなど）とき、部署の会話の id（属性の物、無ければ会話の一覧の
     部署の場所の裏の会話。roster.talk_id に会話の一覧だけを渡す）で、部署のペインに
     `<アカウントのコマンド> attach <id>` を打ち、窓に会話が戻るのを見る。裏の会話は落ちても記録が残り、attach で前の続きから
-    戻る（まっさらな環境での 5 回目の試しの 1。Windows で確かめた）。(戻ったペインか None, 言葉)。"""
+    戻る（まっさらな環境での 5 回目の試しの 1。Windows で確かめた）。(戻ったペインか None, 言葉)。
+    attach が裏の会話を見つけない（VM や PC が落ちて、裏の会話の一覧から消えた）ときは、同じ会話を裏の会話として続けさせてから
+    attach し直す（_resume_background）。手で `claude --resume` を打って窓の前の会話にすると、部署の扱い（--move・--retire）から外れる
+    （2026-12-09 に arsenal の部署で、--move が 4 回移せなかった）。"""
     full, found = roster.talk_id(dept, sessions=sessions_)
     if not full:
         return None, "部署の属性に会話の id（company.session）が無く、会話の一覧にも部署の場所の裏の会話が無いので戻せない（部署を立て直す）"
@@ -150,7 +155,52 @@ def revive(dept, accounts_, ports, sessions_=None, source=None):
         if found:
             said += _mark_back(dept, ports, source)
         return pane, said
+    if _job_unknown(pane, ports):
+        return _resume_background(dept, acc, full, pane, ports, found, source)
     return None, _not_back(pane, command, ports)
+
+
+def _job_unknown(pane, ports):
+    """attach を打った窓に、裏の会話が見つからないという断り（chat.no_session）が出て、シェルに戻っているか。"""
+    try:
+        return chat.no_session(ports.term.read(pane, 6)) and (os.name == "nt" or ports.term.shell_in_front(pane))
+    except term.Error:
+        return False
+
+
+def _resume_background(dept, acc, full, pane, ports, found, source):
+    """裏の会話の一覧から消えた部署の会話を、`<アカウントのコマンド> --bg --resume <長い id>` で同じ id のまま裏で続けさせ
+    （最初の文は付けない。会話は手の空いたまま居て、始まりの待ち受けが渡す）、attach で窓に出す。名前・設定（部署の作業場の .git の
+    場所に書いた役の設定、無ければ部署の既定）・model・effort は、部署を立てたときと同じ（属性 company.launched。effort の inherit は
+    旗を付けない。呼んだ会話の値は今は分からない）。(戻ったペインか None, 言葉)。
+    裏の会話の一覧から消えても、会話の記録が残っていれば同じ短い id で戻る（2026-12-09 に 2.1.340 で、claude rm で一覧から外した
+    会話で確かめた。attach は「No session matching」と断り、--bg --resume の後の attach で戻った）。"""
+    a = dept["attrs"]
+    try:
+        launched = json.loads(a.get(wakenames.LAUNCHED) or "{}")
+    except ValueError:
+        launched = {}
+    try:
+        own = os.path.join(ports.git.git_dir(dept["path"]), rolelaunch.SETTINGS_FILE)
+    except (gitx.GitError, OSError):
+        own = ""
+    settings = own if own and os.path.isfile(own) else ports.department_settings()
+    command = acc.command if acc else chat.COMMAND
+    name = a.get("name") or os.path.basename(dept["path"])
+    got = launch.start_background({"account": {"command": command}}, pane, name, settings, None, ports.term, pause=ports.pause,
+                                  model=launched.get("model"), effort=None if launched.get("effort") == rolelaunch.INHERIT else launched.get("effort"),
+                                  resume=full)
+    resumed = f"{command} --bg --resume {full}"
+    if got["status"] != "sent":
+        return None, f"部署の裏の会話が一覧に無く、ペイン {pane} で {resumed} を打ったが起動できなかった（{got['detail'] or got['status']}）"
+    sid = chat.attach_id(None, full)
+    back = launch.attach({"account": {"command": command}}, pane, sid, ports.term)
+    if back["status"] == "attached" and _came_back(pane, ports):
+        said = f"部署の裏の会話が一覧に無かったので、ペイン {pane} で {resumed} を打って裏で続けさせ、attach で戻した"
+        if found:
+            said += _mark_back(dept, ports, source)
+        return pane, said
+    return None, _not_back(pane, chat.attach_command(command, sid), ports)
 
 
 def _attach_id(dept, full, sessions_):

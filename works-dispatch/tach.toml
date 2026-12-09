@@ -522,7 +522,7 @@ depends_on = ["config", "filex", "gitx", "nodes.batch", "nodes.deliver", "nodes.
 [[modules]]
 path = "convos"
 depends_on = ["deliver_target", "endings", "gitx", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.sync", "nodes.tree",
-    "nodes.wake", "ports", "roster", "wakemark", "wakenames", "wakestate"]
+    "nodes.wake", "ports", "rolelaunch", "roster", "wakemark", "wakenames", "wakestate"]
 
 # 段 9（orders から分けた stops と unstick。orders が読むので、orders の 1 段下に置いた。タスク 4f1797）
 [[modules]]
