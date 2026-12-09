@@ -203,7 +203,7 @@ lines → premises → purpose → world → ┬ prior ┬ → findings → veri
 - 機械でする所: `where` が差分に在るパスか `PR本文` かの照合・行の重なりの照合。
 - AI でする所: 1 体（opus）。重い版の W1 と同じモデル（`attention/workflows/my-turn-dig.js:456`）。後の DW は全部この行から問うので、ここを安くしない。ツールは Read・Grep・Glob だけ。
 - 写す物: 工場に当たる block が無い。重い版の構造の段（W1）の仕組みと前提（`mechanisms`）の指示を元にし、PR の種類の 1 文（`kind`）は持たない（理由はセクション 4）。
-- 最初の形（タスク 9a8e67）: `workflows/dig-lines.js`。/attention:check-world が、今の head の重い版の記録が無いときにだけ回す。世界の解の DW が使う物だけを返す: 仕組みと補う前提（`kind: mechanism` の行）と、3 の purpose の目的と手段。主張の行（`kind: claim`）・`measured`・機械の照合は、まだ無い。
+- 最初の形（タスク 9a8e67）: `workflows/dig-lines.js`。/attention:check-world が、今の head の重い版の記録が無いときにだけ回す。世界の解の DW が使う物だけを返す: 仕組みと補う前提（`kind: mechanism` の行）と、3 の purpose の目的と手段。主張の行（`kind: claim`）・`measured`・機械の照合は、最初の形には無い。
   - 段は 2 つで、並べて回す。仕組みの段は重い版の W1 の 2 と 7（`attention/prompts/lines/LINES_PROMPT.md`）、目的の段は重い版の目的の段の 1・2（`attention/prompts/lines/PURPOSE_PROMPT.md`。手段の語が漏れたら 1 回問い直す）。どちらも 1 体（opus）で、ツールは Read・Grep・Glob（ヘッドレスの形の役で絞る）。
   - 下ごしらえは `steps-prep.py --next lines`。差分のファイルは重い版の下ごしらえ（`my-turn-prep.py`）と同じ範囲・同じ形で書き、PR の会話（題・本文・コメント・レビュー・閉じる issue）を `<PR>-steps/lines-thread.md` に書く。
   - 返りは `steps-prep.py --save lines` が照合し、重い版の記録と同じ形（`purpose.purpose`・`purpose.means`・`structure.mechanisms`）で `<PR>-steps/lines.json` に書く。仕組みが 1 つも返らなければ書かずに止める（`failed`・部品の無い PR は `no-parts`）。
@@ -242,7 +242,7 @@ lines → premises → purpose → world → ┬ prior ┬ → findings → veri
 - AI でする所: 1 体（opus）。ツールは Read・Grep・Glob・WebSearch・WebFetch。
 - 写す物: `workflows/purpose/prompts/purpose.md`・`src/sourcefiles.py`。
 - 種類の 1 文は返さない: #2555 では、種類の 1 文にまた PR の解（止めて再開する）が入った。世界の解の DW は種類の 1 文でなく、問題の種類から問う（セクション 3）。
-- 最初の形（タスク 9a8e67）: 1 の lines の最初の形（`workflows/dig-lines.js`）の目的の段が、目的の文（`purpose_text` に当たる。返りの名は `purpose.purpose`）と `means`（`purpose.means`）だけを返す（`leaked` も持つ）。`source`・`known_weaknesses`・出典のファイルの照合・WebSearch・WebFetch は、まだ無い。
+- 最初の形（タスク 9a8e67）: 1 の lines の最初の形（`workflows/dig-lines.js`）の目的の段が、目的の文（`purpose_text` に当たる。返りの名は `purpose.purpose`）と `means`（`purpose.means`）だけを返す（`leaked` も持つ）。`source`・`known_weaknesses`・出典のファイルの照合・WebSearch・WebFetch は、最初の形には無い。
 
 #### 4. world（世界の解）
 

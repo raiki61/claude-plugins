@@ -467,7 +467,7 @@ tool = "ci-watch"
 #   プラグインのフォルダの中（README・tests など）は、そのプラグインの担当の物。
 #   担当へのタスクは部署の名前で宛てる（--ask 仕組み。works-dispatch は部署の名前を役より先に当てる。
 #   別の会社に同じ名前の部署が有れば --ask claude-plugins/仕組み）。担当は 1 つの会社に幾つも有るので、役（--ask claude-plugins/担当）では宛てない。
-#   always の受け持ち（今は無い。業務改革が上げ下げで lifetime = "always" にしたときに出る）で担当がまだ居なければ --task <受け持ち> --branch work/<英小文字> --role 担当 --persistent で立てる（起動方法 [skills.start] の有る受け持ちは --start <受け持ち> でも立つ）。
+#   always の受け持ち（業務改革が上げ下げで lifetime = "always" にした物）で担当がまだ居なければ --task <受け持ち> --branch work/<英小文字> --role 担当 --persistent で立てる（起動方法 [skills.start] の有る受け持ちは --start <受け持ち> でも立つ）。
 #   until-idle の受け持ちは、--ask claude-plugins/<受け持ち> だけで立つ。
 #   always の担当の部署は片付けで畳まれず、次のタスクを同じ作業場と窓で、空にした会話で受ける（context = "new"）。同じ受け持ちの直しは担当の中で順番に進むので、同じファイルの取り合いにならない。
 # - 作業: タスクごとに立って入れたら畳まれる一時の部署。畳むきっかけは、作業が最後に自分で打つ終わりの印（dispatch.py --done。打つ時は作業の本文）で、

@@ -86,7 +86,7 @@
   - 子の環境は CLAUDE で始まる変数を落とすので、親が設定していても届かない。台本が足す。
   - 子の system prompt も、「待たずにターンを終え、終わりの知らせのターンで答えを出せ」に替えた（前は「終わるまでターンを終えるな」で、待つツールが無く守れなかった）。
 - **予算の既定**（2026-11-18、タスク b7031b）: `--max-budget-usd` の既定を 30 から 100 にした。
-  - 上限に当たると、`claude -p` は裏の Workflow を止める（https://code.claude.com/docs/en/headless 「If the run reaches its `--max-budget-usd` cap, Claude Code stops the remaining background work instead of waiting」）。Workflow が予算を見て掘るのをやめる作りはまだ無い（設計書 14.4 の 1 は案のまま）ので、材料は返らず、使った額が全部無駄になる。上限は、1 回を回し切る額より上に置く。
+  - 上限に当たると、`claude -p` は裏の Workflow を止める（https://code.claude.com/docs/en/headless 「If the run reaches its `--max-budget-usd` cap, Claude Code stops the remaining background work instead of waiting」）。この変更の時点では、Workflow が予算を見て掘るのをやめる作りが無かった（設計書 14.4 の 1 は案だった）ので、材料は返らず、使った額が全部無駄になる。上限は、1 回を回し切る額より上に置く。
   - PR #2574 の数（同じ日の 2 回の会話の記録から、段ごとのトークンで見積もった）:
     - 既定の形で回し切った回: 199 エージェント・54 分・約 1,035 万トークン。見積もりで約 65 ドル。
     - ヘッドレスの形で止まった回: 59 エージェント（構造・比べ・掘るの途中）で、台本の出した `costUsd` が 20.37 ドル。
