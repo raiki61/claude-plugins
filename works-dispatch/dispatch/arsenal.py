@@ -33,7 +33,7 @@ def _launchable(root):
 
 def find_root(env):
     """(置き場, 見つからない訳)。見つからなければ置き場は None。"""
-    named = env.get(ROOT_ENV)
+    named = os.path.expanduser(env.get(ROOT_ENV) or "")   # settings.json の env は ~ を展開しない
     if not named:
         return None, "環境変数 %s が無い（arsenal の clone の置き場を書く）" % ROOT_ENV
     if not _launchable(named):
