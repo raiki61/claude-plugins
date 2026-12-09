@@ -12,8 +12,8 @@ from record_common import check_material, fail, load, require_dict, require_key,
 from record_common import require_fields as common_require_fields
 from review_rules import (
     ASKING, KIND_FOR_REVIEW_STATUS, LABELS, MATERIALS, NO_OPEN_ORIGIN, NUMERIC_FIELDS, ORIGIN_DOMAINS, ORIGIN_NOTE, QUESTION_FIELDS,
-    QUESTION_KINDS, QUESTION_STATUS, REVIEW_STATUS, REVIEW_STATUS_FOR_KIND, REVIEW_TO_HUMAN, REVIEWS, STATUS, UNIT_FIELDS, is_open,
-    origin_not_awaiting, settled_state_errors, targets,
+    QUESTION_KINDS, QUESTION_STATUS, REVIEW_STATUS, REVIEW_STATUS_FOR_KIND, REVIEW_TO_HUMAN, REVIEWS, STATUS, UNIT_FIELDS,
+    WORKTREE_CHECK, is_open, origin_not_awaiting, settled_state_errors, targets,
 )
 
 
@@ -48,6 +48,24 @@ def _check_scalars(rec, path):
         for k, v in rec["scalars"].items():
             if not isinstance(v, (int, float)) or isinstance(v, bool):
                 fail(f"{path}: scalar '{k}' が数でない: {v!r}（規模指標は R1 が増分を見る）")
+
+
+# 必須のフィールドが無いときに添える案内（validate の一部）
+_MISSING_NOTE = {
+    "questions": "（問いの台帳。人に聞く候補が無いなら空の配列を書け）",
+    "worktree_check": "（P1 の局所レビュー全体の前後で git status --short・git stash list・git diff --shortstat <BASE> を取って"
+                      "突き合わせた結果。手順書 references/p1-materials.md の「局所」の項）",
+}
+
+
+def _check_worktree(rec, path):
+    """P1 の前後の作業ツリーの突合: object で、status が表 WORKTREE_CHECK に在り、その状態で要るフィールドが在る（validate の一部）"""
+    where = f"{path}: worktree_check"
+    wc = require_dict(rec["worktree_check"], f"{path}: 'worktree_check'")
+    status = require_key(wc, "status", where)
+    if status not in WORKTREE_CHECK:
+        fail(f"{where} の status が不正: {status!r}（{'/'.join(WORKTREE_CHECK)}）")
+    require_fields(wc, WORKTREE_CHECK[status].fields, where, "何を戻したか・なぜ取らなかったかを書け", f"status={status}")
 
 
 def _check_materials(rec, path):
@@ -128,13 +146,13 @@ def _check_suggest_disposition(u, where):
 
 
 def validate(rec, path, hint=None):
-    """1 周の記録の形（最上位の必須フィールド・scalar・素材・R1〜R4・units・問いの台帳）。前の周との突合は validate_against。
+    """1 周の記録の形（最上位の必須フィールド・scalar・P1 の前後の作業ツリーの突合・素材・R1〜R4・units・問いの台帳）。前の周との突合は validate_against。
     `hint` は必須のフィールドが無いときの案内に添える（ディレクトリから読んだ記録では、別のレビューの記録が混ざった疑い）"""
     if not isinstance(rec, dict):
         fail(f"{path}: 記録の最上位が object でない")
-    for key in ("base", "round", "materials", "units", "reviews", "questions"):
+    for key in ("base", "round", "materials", "units", "reviews", "questions", "worktree_check"):
         if key not in rec:
-            extra = "（問いの台帳。人に聞く候補が無いなら空の配列を書け）" if key == "questions" else ""
+            extra = _MISSING_NOTE.get(key, "")
             fail(f"{path}: 必須のフィールド '{key}' が無い{extra}"
                  + (f"。{hint}" if hint else ""))
     require_round(rec, path)
@@ -143,6 +161,7 @@ def validate(rec, path, hint=None):
     require_dict(rec["reviews"], f"{path}: 'reviews'")
     require_list(rec["questions"], f"{path}: 'questions'", "（人に聞く候補が無いなら空の配列）")
     _check_scalars(rec, path)
+    _check_worktree(rec, path)
     _check_materials(rec, path)
     _check_reviews(rec, path)
     seen_keys = _check_units(rec, path)

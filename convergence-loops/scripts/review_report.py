@@ -7,16 +7,17 @@
 """
 from record_common import BLOCKERS_SHOWN, print_list
 from review_rules import (
-    ASKING, DECIDED_STATUS, MATERIALS, QUESTION_STATUS, QUESTION_STATUS_LABEL, REVIEW_STATUS, REVIEW_TO_HUMAN, REVIEWS, STATUS, is_open,
-    targets,
+    ASKING, DECIDED_STATUS, MATERIALS, QUESTION_STATUS, QUESTION_STATUS_LABEL, REVIEW_STATUS, REVIEW_TO_HUMAN, REVIEWS, RUNAWAY_ROUNDS,
+    STATUS, WORKTREE_CHECK, is_open, targets,
 )
 
 # 「聞く時」の分岐を外のツールが読めるように定数で持つ。**文言を直すときはここを直す**
 # ——本文に生リテラルで書くと、読む側が部分一致で写しを持ち、文言を変えた周に分岐が黙って倒れる。
-# 止める訳の人向けの文（キーは print_blockers が返す "premise_escalate"・"work_exhausted"）。**読む側は --json の stop（キー）を読み、
+# 止める訳の人向けの文（キーは print_blockers が返す "premise_escalate"・"round_limit"・"work_exhausted"）。**読む側は --json の stop（キー）を読み、
 # 文を読まない**——文言はここで自由に直してよい。
 STOP_PREMISE = "前提不成立が確定（escalate）"
 STOP_WORK_EXHAUSTED = "答え無しに進める仕事は無い"
+STOP_ROUND_LIMIT = "暴走ガード（総ラウンドの上限）に達した"
 
 
 def bullet(s):
@@ -70,7 +71,7 @@ def blockers(rec, prev=None, ledger=None, prev_blocks=None):
     ledger = ledger or {}
     prev_blocks = prev_blocks or set()
     asked, fresh = _attribution(rec, prev)
-    out = _material_rows(rec, asked, fresh) + _empty_units_rows(rec) + _unit_rows(rec, prev, ledger, prev_blocks, asked, fresh) \
+    out = _material_rows(rec, asked, fresh) + _worktree_rows(rec) + _empty_units_rows(rec) + _unit_rows(rec, prev, ledger, prev_blocks, asked, fresh) \
         + _review_rows(rec, asked, fresh)
     if not out:
         out = _skipped_pr_rows(rec)
@@ -101,6 +102,15 @@ def _material_rows(rec, asked, fresh):
             out.append(_row(f"素材 '{name}' が{label}: {m['reason']}",
                             ("material", name), asked, fresh))
     return out
+
+
+def _worktree_rows(rec):
+    """P1 の前後の作業ツリーの突合を取らなかったときの行。どの問いの出どころにもならない（帰属しない＝仕事）"""
+    wc = rec["worktree_check"]
+    if not WORKTREE_CHECK[wc["status"]].blocks:
+        return []
+    return [(f"P1 の前後の作業ツリーの突合が未実施: {wc['reason']}"
+             "（P1 をやり直し、前後で git status --short・git stash list・git diff --shortstat <BASE> を取って突き合わせろ）", False)]
 
 
 def _empty_units_rows(rec):
@@ -366,7 +376,10 @@ def round_accounting(prev):
 
 
 def print_blockers(found, accounting, rec, where="記録のディレクトリ"):
-    """収束を妨げるものを並べ、人に聞く時かを言う。止める訳のキー（"premise_escalate"・"work_exhausted"。止めないなら None）を返す——入口が --json の stop に出す。
+    """収束を妨げるものを並べ、人に聞く時かを言う。止める訳のキー（"premise_escalate"・"round_limit"・"work_exhausted"。止めないなら None）を返す——入口が --json の stop に出す。
+
+    止める訳が重なったら、前提不成立の確定・暴走ガード・答え無しに進める仕事が尽きた、の順に 1 つを選ぶ（前提不成立は残る仕事が
+    全部その答えに従属するので先に聞く。暴走ガードの周は帰属しない仕事が残っていても止めるので、「先に直せ」を出さない）。
 
     並べるのは BLOCKERS_SHOWN 件まで（docs/standards/agent-output.md の決まり 1・2）。件数の見出しと、下の
     「聞く時」の数えは全件で行う——絞るのは会話に出す量だけで、判定は変えない"""
@@ -397,6 +410,10 @@ def print_blockers(found, accounting, rec, where="記録のディレクトリ"):
             stop = "premise_escalate"
             print(f"{STOP_PREMISE}——残る仕事は全てその答えに従属する。"
                   "ここで止めて聞け（最終報告の冒頭）。")
+        elif rec["round"] >= RUNAWAY_ROUNDS:
+            stop = "round_limit"
+            print(f"{STOP_ROUND_LIMIT}（round {rec['round']}・上限 {RUNAWAY_ROUNDS}）——収束せずとして止め、"
+                  "台帳の held / escalate をまとめて聞け（最終報告の冒頭）。" + over_limit(rec))
         elif waiting and not work:
             stop = "work_exhausted"
             print(f"残る阻害要因は保留の問いに帰属するものだけ（{waiting} 件）——"
@@ -405,6 +422,15 @@ def print_blockers(found, accounting, rec, where="記録のディレクトリ"):
             print(f"保留の問いに帰属する阻害要因 {waiting} 件は聞くのを待て——"
                   f"帰属しない {work} 件を先に直せ（聞くのはまだ）。")
     return stop
+
+
+def over_limit(rec):
+    """上限を越えた周（round が RUNAWAY_ROUNDS より大きい）なら、その知らせの文。越えていなければ空"""
+    over = rec["round"] - RUNAWAY_ROUNDS
+    if over <= 0:
+        return ""
+    return (f"上限を {over} 周越えている——人が続けると決めた周でないなら、round {RUNAWAY_ROUNDS} で止めていない"
+            "手順の逸脱（最終報告に書け）。")
 
 
 def print_context(rounds, where):

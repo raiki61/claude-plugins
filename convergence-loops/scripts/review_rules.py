@@ -65,6 +65,24 @@ STATUS = _rows("素材の状態", Rule, {
     "not_run": (("reason",), True, False, False),  # やるべきだったが飛ばした（blocks=True なので黙らない）
 })
 
+# P1 の局所レビュー全体の前後で取る作業ツリーの突合（手順書 references/p1-materials.md の「局所」の項）。**素材と別のフィールドに
+# 持つ**——素材の状態の carried_over（前の周の判定の流用）と not_applicable（条件に当たらない）はこの突合に無い。P1 は毎周
+# grader を走らせ直し、指摘だけ返すはずの役がファイルを書き換えて戻し忘れることがあるので、前の周の一致は今の周の一致を何も言わない。
+# doctor の記録の mod_check・firstread の記録の git_status_match と同じ役目で、差が出て戻したときは何を戻したかを残させる
+# （戻した事実が記録に無いと、P2 が汚れた作業ツリーを見た素材を読んだかどうかが後から追えない）。
+WRule = collections.namedtuple("WRule", "fields blocks")
+WORKTREE_CHECK = _rows("作業ツリーの突合", WRule, {
+    "match": ((), False),               # 前後が一致した
+    "restored": (("restored",), False),  # 差が出たので戻した（何を戻したか・分かればどの役が書いたか）
+    "not_run": (("reason",), True),     # 取らなかった（blocks=True なので黙らない）
+})
+
+# 暴走ガード: 総ラウンドの上限（手順書 references/stop.md の「収束以外で止まるのは 3 つだけ」の ③。連続 2 ラウンドと同じ
+# カウンタ＝記録の round）。この周を終えて阻害要因が残っていれば、止める合図（--json の stop の "round_limit"）を出す。
+# **上限を越えた周の記録は不正にしない**——記録は読めて事実どおりで、直して済む物ではない（exit 2 は記録を直せば済む
+# 状態だけに使う）。人が続けると決めた周もこの形になるので、止めず続けたことは止める合図と知らせの文で見せる。
+RUNAWAY_ROUNDS = 5
+
 # P-R の俯瞰。収束条件の半分がここに載る。以前は「人が見る」として記録の外に置いていたが、
 # それは手順書自身が禁じる形——書いてあるだけの約束は writer が省略しても誰も気づかない。
 REVIEWS = ("R1", "R2", "R3", "R4")

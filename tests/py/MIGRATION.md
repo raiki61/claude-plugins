@@ -46,6 +46,10 @@
 | 2 | 不正な記録は 1 と区別して落ちる: bad-scalars-type | 'scalars' が object でない | bad-scalars-type | test_review_record.py::test_validator[bad-scalars-type] |
 | 2 | 不正な記録は 1 と区別して落ちる: null-scalars | 'scalars' が object でない | null-scalars | test_review_record.py::test_validator[null-scalars] |
 | 2 | 不正な記録は 1 と区別して落ちる: unhashable-status | 想定外の例外（TypeError） | unhashable-status | test_review_record.py::test_validator[unhashable-status] |
+| 2 | 不正な記録は 1 と区別して落ちる: drop-worktree-check | 必須のフィールド 'worktree_check' が無い | drop-worktree-check | test_review_record.py::test_validator[drop-worktree-check] |
+| 2 | 不正な記録は 1 と区別して落ちる: bad-worktree-status | worktree_check の status が不正 | bad-worktree-status | test_review_record.py::test_validator[bad-worktree-status] |
+| 2 | 不正な記録は 1 と区別して落ちる: restored-without-what | worktree_check は status=restored なので 'restored' が要る | restored-without-what | test_review_record.py::test_validator[restored-without-what] |
+| 2 | 不正な記録は 1 と区別して落ちる: bad-worktree-type | 'worktree_check' が object でない | bad-worktree-type | test_review_record.py::test_validator[bad-worktree-type] |
 | 2 | --json は不正な記録でも exit 2 と stop null の JSON を出す | "exit": 2, "stop": null, "text":  | --json drop-base | test_review_record.py::test_validator[drop-base-json] |
 | 2 | 初回ラウンドに持ち越しは書けない | 今ラウンド（1）より前でない | r1-carry | test_review_record.py::test_validator[r1-carry] |
 | 2 | 前ラウンドとの突合: carry-chain-broken | 持ち越しが連鎖していない | carry-chain-broken | test_review_record.py::test_validator[carry-chain-broken] |
@@ -63,6 +67,7 @@
 | 1 | 前ラウンドとの突合: material-not-run | 素材 'hygiene' が未実施 | material-not-run | test_review_record.py::test_validator[material-not-run] |
 | 2 | 前ラウンドとの突合: dup-key | 突合の識別子なので 1 ラウンドに 1 つ | dup-key | test_review_record.py::test_validator[dup-key] |
 | 1 | 前ラウンドとの突合: found-no-units | 素材が found なのに units が空 | found-no-units | test_review_record.py::test_validator[found-no-units] |
+| 1 | 前ラウンドとの突合: worktree-not-run | P1 の前後の作業ツリーの突合が未実施: P1 の前に取り忘れた | worktree-not-run | test_review_record.py::test_validator[worktree-not-run] |
 | 1 | 同じ [block] キーが 2 ラウンド残れば残存の印を出す | 残存——過去のラウンドにも在った | stuck | test_review_record.py::test_validator[stuck] |
 | 2 | 問いの台帳: q-split-on-do-now | split の origin / depends が [block] / do-now | q-split-on-do-now | test_review_record.py::test_validator[q-split-on-do-now] |
 | 2 | 問いの台帳: q-split-on-block | split の origin / depends が [block] / do-now | q-split-on-block | test_review_record.py::test_validator[q-split-on-block] |
@@ -119,6 +124,14 @@
 | 1 | premise の escalate は他の阻害の帰属を問わず「聞く時」 | 前提不成立が確定（escalate） | q-premise-escalate | test_review_record.py::test_validator[q-premise-escalate] |
 | 1 | --json は前提不成立の確定を stop のキーで出す | "exit": 1, "stop": "premise_escalate", "text":  | --json q-premise-escalate | test_review_record.py::test_validator[q-premise-escalate-json] |
 | 1 | --json は答え無しに進める仕事が無いことを stop のキーで出す | "exit": 1, "stop": "work_exhausted", "text":  | --json q-depends | test_review_record.py::test_validator[q-depends-json] |
+| 1 | 暴走ガードは上限の手前の周では止める合図を出さない | "exit": 1, "stop": null, "text":  | --json runaway-4 | test_review_record.py::test_validator[runaway-4-json] |
+| 1 | 上限の周に阻害が残れば暴走ガードとして止める | 暴走ガード（総ラウンドの上限）に達した（round 5・上限 5） | runaway-5 | test_review_record.py::test_validator[runaway-5] |
+| 1 | --json は暴走ガードを stop のキーで出す | "exit": 1, "stop": "round_limit", "text":  | --json runaway-5 | test_review_record.py::test_validator[runaway-5-json] |
+| 1 | 上限の周に阻害が消えても、連続 2 ラウンドが立たなければ暴走ガードで止める | "exit": 1, "stop": "round_limit", "text":  | --json runaway-5-accounting | test_review_record.py::test_validator[runaway-5-accounting-json] |
+| 1 | 上限の周は、残る阻害が保留の問いに帰属するだけでも止める訳を暴走ガードにする | "exit": 1, "stop": "round_limit", "text":  | --json runaway-5-waiting | test_review_record.py::test_validator[runaway-5-waiting-json] |
+| 0 | 上限の周に収束したら暴走ガードの知らせを足さない | 持ち越しが古すぎないかは人が見ろ。⏎ | runaway-5-converged | test_review_record.py::test_validator[runaway-5-converged] |
+| 1 | 上限を越えた周の記録は不正にせず、止める合図に越えた周の数を添える | 上限を 1 周越えている——人が続けると決めた周でないなら | runaway-6 | test_review_record.py::test_validator[runaway-6] |
+| 0 | 上限を越えた周に収束しても、越えたことを知らせる | 上限を 1 周越えている——人が続けると決めた周でないなら | runaway-6-converged | test_review_record.py::test_validator[runaway-6-converged] |
 | 2 | unit の key が R の名前と同じでも、別の域の問いはそのユニットを指したことにならない | 2 ラウンド連続の残存＝stuck）のに問いの台帳に無い: R2 | domain-separation | test_review_record.py::test_validator[domain-separation] |
 | 2 | 問いが載った周に R1 を持ち越した記録は不正 | 台帳の未決の問いが前ラウンドから変わったのに R1 が carried_over | q-new-r1-carried | test_review_record.py::test_validator[q-new-r1-carried] |
 | 2 | 同じ key のまま中身を総取り替えした周も、R1 を持ち越せない | 台帳の未決の問いが前ラウンドから変わったのに R1 が carried_over | q-swap-r1-carried | test_review_record.py::test_validator[q-swap-r1-carried] |
