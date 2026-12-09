@@ -9,15 +9,16 @@ RR_EX="$CL/templates/research-record.example.json"
 expect_output 0 "これは品質・飽和の宣言ではない" "阻害なしを品質・飽和と名乗らない" \
     "$PY_BIN" "$RR" "$RR_EX"
 
-# 記録の一部を壊した JSON をまとめて 1 プロセスで書き出す（生成のみ束ねる。理由は上の
-# write_broken_records と同じ——検査はケースごとに分けたままにする）。
+# 記録の一部を壊した JSON をまとめて 1 プロセスで書き出す。束ねてよいのは素材の生成だけで、検査はケースごとに分けたままにする
+# （合否が個別に報告されることが要件で、束ねると失敗の切り分けができなくなる。生成を 1 ケース 1 プロセスにすると Python の起動の費用が積もる）。
 "$PY_BIN" - "$ROOT" "$WORK" <<'PY' || { echo "  FAIL 壊した研究記録を作れない"; fail=1; }
 import json, sys, pathlib
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
         _s.reconfigure(encoding="utf-8")
 
-# 手書きの deep copy を 1 本に寄せる（理由は上の `write_broken_records` の clone と同じ）。
+# 手書きの deep copy を 1 本に寄せる。`copy.deepcopy` でなく JSON 往復にするのは、JSON にできない値が混ざったら
+# 複製の時点で TypeError で止めるため（deepcopy は通してしまい、書き出しの段で初めて落ちる）。
 def clone(x):
     return json.loads(json.dumps(x))
 root, work = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
@@ -129,9 +130,11 @@ for name, mutate in MUT.items():
     rec = clone((base))
     mutate(rec)
     (work / f"{name}.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+# 深いネストの JSON（json モジュールが JSONDecodeError 以外を投げる例）。研究記録と診断記録の両方の検査が読む
+(work / "deep.json").write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
 PY
 
-# 記録の不正（exit 2）。期待メッセージまで検査する理由は review-record.py のセクションと同じ。
+# 記録の不正（exit 2）。終了コードだけでなく期待の文言まで見る（終了 2 になる経路が別の不正でも緑になるのを防ぐ）。
 while IFS='|' read -r m msg; do
     [ -n "$m" ] || continue
     expect_output 2 "$msg" "不正な研究記録は 1 と区別して落ちる: $m" "$PY_BIN" "$RR" "$WORK/$m.json"

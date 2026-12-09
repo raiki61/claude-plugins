@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
-"""上位互換の証明（被覆の包含）: tests/run.sh の review-record.py のセクションが検証器の中で通した行が、この置き場
-（python3 -m pytest tests/py）が通した行の和に含まれるかを coverage.py で測る。
+"""上位互換の証明（被覆の包含）: ルートの台本（tests/run.sh と tests/run/ の部品）の 1 つのセクションが検証器の中で通した行が、
+この置き場（python3 -m pytest tests/py）が通した行の和に含まれるかを coverage.py で測る。台本のセクションを pytest へ移して消す前に
+撃つ（台本を消す条件の 4。規範は docs/adr/0067）。2026-12-09 に review-record.py のセクションを消す前に撃った（タスク bab6a2）。
 
-使い方: python3 tests/py/coverage_proof.py <置き場> [--coverage-from <coverage.py の在る置き場>] [--only-new] [-- <pytest に足す引数>…]
+使い方: python3 tests/py/coverage_proof.py <置き場> --section <始まりの行> <終わりの行> --entry <検証器>
+        [--coverage-from <coverage.py の在る置き場>] [--only-new] [-- <pytest に足す引数>…]
+- --section: 台本の中のセクションの境目の行を字のまま渡す（例: 'echo "research-record.py"' 'echo "doctor-record.py"'。終わりの行は
+  セクションに入らない）。台本は部品まで置き換えた 1 本の形で読む（tests/run_parts.py）
+- --entry: 測る検証器の入口（リポジトリのルートからのパス。例: convergence-loops/scripts/research-record.py）。測る行は、入口と、
+  入口が同じ置き場から直にか間接に import する部品の全部
 - 旧い側は、台本の頭からセクションの終わりまでを本物の bash で回す（expect_output が "$@" を展開して検証器を起動する形も、冒頭の
-  unset PYTHONOPTIMIZE などの環境もそのまま）。台帳（ledger.py）の読み取りは使わない——使うと、台帳の突合が緑なら
-  包含も作りの上で成り立ち、何も測らない。新しい側は pytest を回す。どちらも python の起動ごとに sitecustomize から
+  unset PYTHONOPTIMIZE などの環境もそのまま）。新しい側は pytest を回す。どちらも python の起動ごとに sitecustomize から
   coverage.py を始め（COVERAGE_PROCESS_START）、子プロセス（台本の検査・煙テスト）も測る。旧い側は、このツールを動かす python を
   PATH の先頭に置いて回し、台本が選ぶ python がそれと違えば止める（両側を同じ解釈系で測る）
-- --only-new: 旧い側を回し直さず、<置き場>/old の測りを使う（台本のセクションをローカルで回すのは人が許した回数に限るため）。測った時の入力
-  （検証器・台本のセクションの終わりまで・templates/・python と coverage.py の版）のハッシュが今と違えば止める
-- -- の後の引数は、新しい側から検査を選び外すためだけに渡す（赤の腕）。pytest の要約に「N deselected」が無ければ止める
-- 撃つのは CI の手で起動する job（.github/workflows/cover-moved.yml の段 root cover）。engine の子の中では tests/run.sh の入口が撃ちを拒む
+- --only-new: 旧い側を回し直さず、<置き場>/old の測りを使う（赤の腕を、同じ旧い側の測りに当てるため）。測った時の入力
+  （台本のセクションの終わりまで・入口のプラグインの置き場の全部のファイル・python と coverage.py の版）のハッシュが今と違えば止める
+- -- の後の引数は、新しい側から検査を選び外すためだけに渡す（赤の腕）。何も選び外していなければ止める
+- 撃つのは CI の手で起動する job（.github/workflows/cover-moved.yml）。台本のセクションをローカルで回さない（docs/adr/0077）
 - 終了: 0 = 含まれる / 1 = はみ出た行がある（行と、それを通した台本の検査の引数を出す）/ 2 = 空振りかツールの不備
-  （どちらかの側が赤・測った行が 0・台本が実際に起動した引数の集合が台帳の読み取りと違う・何も選び外していない・旧い側の測りの
-  版違い・想定外の例外）
+  （どちらかの側が赤・測った行が 0・セクションの境目が無い・何も選び外していない・旧い側の測りの版違い・想定外の例外）
 """
 import argparse
 import hashlib
@@ -26,9 +30,11 @@ import subprocess
 import sys
 import traceback
 
-import ledger
-import pytest_nodes  # ledger が sys.path に tests/ を足す
-import run_parts  # tests/run.sh を部品（tests/run/）まで置き換えた 1 本の台本として読む
+HERE = pathlib.Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path.insert(0, str(REPO / "tests"))
+import pytest_nodes  # noqa: E402  ——pytest の結果を JSON で受ける 1 か所（tests/pytest_nodes.py）
+import run_parts  # noqa: E402  ——tests/run.sh を部品（tests/run/）まで置き換えた 1 本の台本として読む（tests/run_parts.py）
 
 
 def sibling_modules(entry):
@@ -41,15 +47,15 @@ def sibling_modules(entry):
     return {f for f in files if f.parent == entry.parent.resolve()}
 
 
-HERE = pathlib.Path(__file__).resolve().parent
-REPO = HERE.parents[1]
-# 検証器の入口と、それが同じ置き場から import する部品の全部（間接の import も含む）。一覧を手で持たず、標準の modulefinder で
-# 入口の import をたどって求める（https://docs.python.org/3/library/modulefinder.html ）。手で持つと、入口から部品を分けるたびに
-# 足し忘れた部品の行が包含の測りから黙って落ちる
-SCRIPTS = REPO / "convergence-loops" / "scripts"
-TARGETS = sorted(sibling_modules(SCRIPTS / "review-record.py"))
+def targets(entry):
+    """測る行の在るファイル: 検証器の入口と、それが同じ置き場から import する部品の全部（間接の import も含む）。一覧を手で持たず、
+    標準の modulefinder で入口の import をたどって求める（https://docs.python.org/3/library/modulefinder.html ）。手で持つと、
+    入口から部品を分けるたびに、足し忘れた部品の行が包含の測りから黙って落ちる"""
+    return sorted(sibling_modules(entry))
+
+
 # 先に sys.path の後ろの sitecustomize を走らせる（Homebrew の python はそれで site-packages を足す。覆うと pytest が消える）。
-# 検証器の起動だけに、読む記録の引数で文脈の名前を付ける（台帳の Row.args と同じ形: <work> の下は素の名前・ルートの下は repo:）
+# --entry の検証器の起動だけに、読む記録の引数で文脈の名前を付ける（<work> の下は素の名前・ルートの下は repo:。はみ出た行を通した検査が分かる）
 SITE = r'''import importlib.machinery, importlib.util, os, sys
 _here = os.path.dirname(os.path.abspath(__file__))
 _next = importlib.machinery.PathFinder.find_spec(
@@ -60,7 +66,7 @@ if os.environ.get("COVERAGE_PROCESS_START"):
     import coverage
     # pip で入れた coverage.py（7.13 から）は site-packages の .pth が先に process_startup を呼ぶので、ここでの呼び出しは None を返す
     cov = coverage.process_startup() or coverage.Coverage.current()
-    if cov is not None and sys.argv[0].replace("\\", "/").endswith("/scripts/review-record.py"):
+    if cov is not None and sys.argv[0].replace("\\", "/").endswith("/" + os.environ.get("COVPROOF_ENTRY", "\0")):
         # Windows の引数は \ 区切り。前置きの照合と残りの名前は / にそろえる（台帳の Row.args も / の形）
         marks = [(os.environ.get(k, "\0").replace("\\", "/") + "/", to) for k, to in (("COVPROOF_WORK", ""), ("COVPROOF_ROOT", "repo:"))]
         names = []
@@ -75,28 +81,40 @@ if os.environ.get("COVERAGE_PROCESS_START"):
 '''
 
 
-def rc(out, side):
+def rc(out, side, files):
     # 動的な文脈は sitecustomize の switch_context で付ける（sysmon の core は動的な文脈を持てないので ctrace）。
     # dynamic_context = test_function は使えない——include の外（テストの関数）のフレームを tracer が見ないので付かない（実測）
     path = out / f"{side}.coveragerc"
     path.write_text(f"[run]\ncore = ctrace\nparallel = true\ndata_file = {out / side / '.coverage'}\ncontext = {side}\n"
-                    "include =\n" + "".join(f"    {t}\n" for t in TARGETS), encoding="utf-8")
+                    "include =\n" + "".join(f"    {t}\n" for t in files), encoding="utf-8")
     return path
 
 
-def env_for(out, side, cov_from):
+def env_for(out, side, cov_from, entry):
     site = out / "site"
     site.mkdir(exist_ok=True)
     (site / "sitecustomize.py").write_text(SITE, encoding="utf-8")
     paths = [str(site), *cov_from, *filter(None, [os.environ.get("PYTHONPATH")])]
-    return {**os.environ, "COVERAGE_PROCESS_START": str(rc(out, side)), "PYTHONPATH": os.pathsep.join(paths)}
+    return {**os.environ, "COVERAGE_PROCESS_START": str(rc(out, side, targets(REPO / entry))), "COVPROOF_ENTRY": entry,
+            "PYTHONPATH": os.pathsep.join(paths)}
 
 
-def inputs_digest(root, extra):
-    """旧い側の測りが依る入力（旧い側が回す台本の範囲・検証器・雛形と extra の文字列）のハッシュ"""
+def bounds(lines, section):
+    """台本の行の並びの中の、セクションの始まりの行と終わりの行の位置（どちらも 1 つずつ、この順に在ること）"""
+    begin, end = section
+    if lines.count(begin) != 1 or lines.count(end) != 1 or lines.index(end) < lines.index(begin):
+        raise SystemExit(f"台本にセクションの境目 {section} がこの順で 1 つずつ無い——境目の行は字のまま渡す")
+    return lines.index(begin), lines.index(end)
+
+
+def inputs_digest(root, section, entry, extra):
+    """旧い側の測りが依る入力（旧い側が回す台本の範囲・入口のプラグインの置き場の全部のファイルと extra の文字列）のハッシュ。
+    セクションが読む記録や雛形がプラグインのどこに在るかは知らないので、置き場ごと見る（入力を広く取ると、無関係な変更でも
+    旧い側を回し直させるだけで、変わった入力の古い測りを通すことはない）"""
     lines = run_parts.script_lines(root)
-    _, b = ledger.bounds(lines)
-    files = [root / "convergence-loops" / "scripts" / t.name for t in TARGETS] + sorted(p for p in (root / "convergence-loops" / "templates").rglob("*") if p.is_file())
+    _, b = bounds(lines, section)
+    plugin = root / pathlib.PurePosixPath(entry).parts[0]
+    files = sorted(p for p in plugin.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
     parts = [("tests/run.sh", "\n".join(lines[:b]).encode("utf-8")),
              *((f.relative_to(root).as_posix(), f.read_bytes()) for f in files),
              *((f"extra{i}", e.encode("utf-8")) for i, e in enumerate(extra))]
@@ -106,14 +124,14 @@ def inputs_digest(root, extra):
     return h.hexdigest()
 
 
-def run_old(out, env):
+def run_old(out, env, section):
     env = {**env, "PATH": os.pathsep.join([os.path.dirname(sys.executable), env.get("PATH", "")])}
     # 台本は PATH の python3（無ければ python）で検証器を起動する
     picked = shutil.which("python3", path=env["PATH"]) or shutil.which("python", path=env["PATH"])
     if not picked or not os.path.samefile(picked, sys.executable):
         stop(f"台本が選ぶ python（{picked}）がこのツールを動かす {sys.executable} と違う——両側を同じ解釈系で測れない")
     lines = run_parts.script_lines(REPO)
-    a, b = ledger.bounds(lines)
+    a, b = bounds(lines, section)
     # 台本の頭は、最後の行の直前で立つ RUN_DONE が無いまま 0 で抜けた回を 2 にする（tests/run.sh の done-guard）。セクションの終わりで
     # 抜けるのは途中の抜けでないので、抜ける前に立てる
     text = [*lines[:a], 'export COVPROOF_WORK="$WORK" COVPROOF_ROOT="$ROOT"', *lines[a:b], "RUN_DONE=1", 'exit "$fail"', ""]
@@ -159,6 +177,8 @@ def measured(out, side):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("out", type=pathlib.Path)
+    p.add_argument("--section", nargs=2, required=True, metavar=("BEGIN", "END"))
+    p.add_argument("--entry", required=True)
     # 子は cwd=REPO で PYTHONPATH を読むので、相対のままだと親と別の場所を指す
     p.add_argument("--coverage-from", action="append", default=[], type=lambda s: str(pathlib.Path(s).resolve()))
     p.add_argument("--only-new", action="store_true")
@@ -173,42 +193,42 @@ def main():
     (out / "new").mkdir(parents=True, exist_ok=True)
     for f in (out / "new").iterdir():
         f.unlink()
+    section = tuple(a.section)
+    entry = pathlib.PurePosixPath(a.entry).as_posix()
+    if not (REPO / entry).is_file():
+        stop(f"--entry の {entry} がリポジトリのルートの下に無い")
     # 回す前に取る（回している間に変わった物を掴まない）。old/ の中に置くので、旧い側を回し直すたびに消える
-    digest = inputs_digest(REPO, (sys.version, coverage.__version__))
+    digest = inputs_digest(REPO, section, entry, (sys.version, coverage.__version__))
     mark = out / "old" / "inputs"
     if a.only_new:
         if not any((out / "old").glob(".coverage*")) or not mark.is_file():
             stop(f"--only-new なのに {out / 'old'} に旧い側の測り（か、測った時の入力の印 inputs）が無い")
         if mark.read_text(encoding="utf-8") != digest:
-            stop("旧い側の測りが、今の検証器・台本・雛形・python・coverage.py と別の版で取られた——旧い側を回し直せ")
+            stop("旧い側の測りが、今の台本・入口のプラグインの置き場・python・coverage.py と別の版で取られた——旧い側を回し直せ")
     else:
         (out / "old").mkdir(exist_ok=True)
         for f in (out / "old").iterdir():
             f.unlink()
-        got = run_old(out, env_for(out, "old", a.coverage_from))
+        got = run_old(out, env_for(out, "old", a.coverage_from, entry), section)
         (out / "old.log").write_bytes(got.stdout + got.stderr)
         if got.returncode != 0:
             stop(f"旧い側（台本のセクション）が赤で終わった（終了 {got.returncode}）——包含を言える状態でない", got)
         mark.write_text(digest, encoding="utf-8")
-    got, res = run_new(env_for(out, "new", a.coverage_from), a.pytest_args)
+    got, res = run_new(env_for(out, "new", a.coverage_from, entry), a.pytest_args)
     (out / "new.log").write_bytes(got.stdout + got.stderr)
     if got.returncode != 0:
         stop(f"新しい側（pytest）が赤で終わった（終了 {got.returncode}）——包含を言える状態でない", got)
     print(f"新しい側から選び外した検査 {deselected(a.pytest_args, res, got.stdout.decode('utf-8', 'replace'))} 件")
     print(f"coverage.py {coverage.__version__}")
-    want = {"argv:" + " ".join(r.args) for r in ledger.script_rows()}
-    sys.exit(1 if judge(measured(out, "old"), measured(out, "new"), want) else 0)
+    sys.exit(1 if judge(measured(out, "old"), measured(out, "new"), targets(REPO / entry)) else 0)
 
 
-def judge(old, new, want):
-    """旧い側の行が新しい側の行に含まれるかを出し、はみ出た行の数を返す（want は台帳が読んだ検証器の引数の文脈の集合）"""
+def judge(old, new, files):
+    """旧い側の行が新しい側の行に含まれるかを出し、はみ出た行の数を返す（files は測る行の在るファイル）"""
     seen = {c.split("|", 1)[1] for c in old.measured_contexts() if "|argv:" in c}
-    if seen != want:
-        stop(f"台本が実際に起動した引数の集合が台帳の読み取りと違う——台本にだけ在る: {sorted(seen - want)} / "
-             f"台帳にだけ在る: {sorted(want - seen)}")
-    print(f"旧い側の検証器の起動の引数 {len(seen)} 通り（台帳と一致）")
+    print(f"旧い側の検証器の起動の引数 {len(seen)} 通り")
     excess = 0
-    for t in TARGETS:
+    for t in files:
         o, n = set(old.lines(str(t)) or ()), set(new.lines(str(t)) or ())
         if not o or not n:
             stop(f"{t.name}: 測った行が 0（旧い側 {len(o)}・新しい側 {len(n)}）——測りが空振りしている")

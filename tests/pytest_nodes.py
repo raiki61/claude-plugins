@@ -1,6 +1,6 @@
 """pytest の結果（集めた node id・選び外した件数・落ちたテスト）を JSON で書く pytest のプラグイン。
 
-試験のツール（tests/py/ledger.py・tests/py/coverage_proof.py）が pytest の結果を読む 1 か所。前は pytest が人に
+試験のツール（tests/py/coverage_proof.py）が pytest の結果を読む 1 か所。前は pytest が人に
 見せる出力（-ra の短い要約の「FAILED <node id> - …」・--collect-only -q の行・「N deselected」）を正規表現で拾っていて、pytest の
 版や表示の設定（-q の数・色・幅）で黙って読み違えうる（docs/standards/machine-readable-values.md の決まり 2）。node id は pytest の
 報告（report.nodeid・item.nodeid）からそのまま取る（https://docs.pytest.org/en/stable/reference/reference.html#hooks）。

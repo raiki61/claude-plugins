@@ -1,9 +1,8 @@
 """ルートの tests/run.sh を、bash が読むとおりの 1 本の台本の行として読む部品。
 
 tests/run.sh は検査の本体を tests/run/ の部品（NN-<名前>.sh）に置き、`# >>> parts` と `# <<< parts` の印の間の loop で、
-名前の順に同じシェルで source する（決まりは tests/layout.md）。台本の本文を読むツール（セクションを抜き出す tests/py/ledger.py・
-write_broken_records の heredoc を読む tests/py/broken_records.py など）が tests/run.sh だけを読むと、頭の部分しか見えずに黙って
-何も見ないので、ここで印の間を部品の本文に置き換える。部品が在るのに印が無ければ止める（部品をどこに置くか分からない）。
+名前の順に同じシェルで source する（決まりは tests/layout.md）。台本の本文を読むツール（セクションを抜き出して回す tests/py/coverage_proof.py
+など）が tests/run.sh だけを読むと、頭の部分しか見えずに黙って何も見ないので、ここで印の間を部品の本文に置き換える。部品が在るのに印が無ければ止める（部品をどこに置くか分からない）。
 """
 import pathlib
 
