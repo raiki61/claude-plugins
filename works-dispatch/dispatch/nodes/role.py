@@ -90,6 +90,9 @@ CONTEXTS = NEW, CARRY = ("new", "carry")
 FRESH = "true"
 # --role を渡さず、会社の形に default_role も無いときの役（一度きりの作業をする役。持ち主 2026-10-16 にサブエージェントから改名）
 DEFAULT = "作業"
+# dispatch が開く PR・issue の部署の役（組み込み。会社の形に書かなくても在り、[[roles]] に同じ名前を書けばその項目が先に効く。
+# 中身は roleload.BUILTIN。2026-12-10 に PR の会話を役の無い会話から部署にした。タスク 957fdb）
+PR = "PR"
 
 # 部署の席の見え方（herdr の作業場の印 kind と、--tree に役の後ろへ添える字）は「<lifetime> · <context>」の 2 語（per-ask は会話を
 # 引き継ぐ次のタスクが無いので 1 語）で、rent-or-buy を切った部署だけ「rent-or-buy off」を足す。機械が比べ・並べるのは席のキー（seat。
@@ -110,7 +113,7 @@ def seat(attrs, skills=(), shape=None):
     duty = asked_of(skills, name)
     life = ALWAYS if attrs.get("lifecycle") == gitx.PERSISTENT else duty["lifetime"] if duty else PER_ASK
     parts = [life] + ([] if life == PER_ASK else [NEW if attrs.get("fresh") else CARRY])
-    the_role = (shape or {}).get("roles", {}).get(current(shape, attrs["role"])) if shape else None
+    the_role = entry(shape, attrs["role"]) if shape else None
     if not rent_or_buy_of(the_role, duty_of(skills, name)):
         parts.append(ROB_OFF)
     return ".".join(parts)
@@ -173,6 +176,14 @@ def current(shape, name):
     return name if not name or name in shape["roles"] else shape.get("former", {}).get(name, name)
 
 
+def entry(shape, name):
+    """役の名前で引く役の項目か None。会社の形の [[roles]]（前の名前は今の役に引く）を先に、無ければ組み込みの役（shape の builtin。
+    roleload.load が足す）。役の項目を名前で引く所は、ここを通す（組み込みの役の部署にも、起動の設定と役の本文が同じ道で効くように）。"""
+    if not name:
+        return None
+    return shape["roles"].get(current(shape, name)) or shape.get("builtin", {}).get(name)
+
+
 def default(shape, builtin):
     """--role を省いたときの役の名前と、止める訳。会社の形の default_role を先に、無ければ builtin。会社の形に役が書かれていて、
     その役が無ければ止める訳を返す（前は注記だけで、役の名前を英語で書いた会社では、どの役でもない「作業」の部署が役の本文も
@@ -190,7 +201,7 @@ def default(shape, builtin):
 def pick(shape, name, explicit):
     """役の名前から役の項目。(項目か None, 止める訳か None)。会社の形に役が書かれていて、名前を明示したのに無ければ止める
     （書き損じで設定が黙って効かないのを防ぐ）。明示していない既定の役が無いのはここでは止めない（--role を省いた道は、先に default が止める）。"""
-    got = shape["roles"].get(current(shape, name))
+    got = entry(shape, name)
     if got is None and explicit and shape["roles"]:
         return None, f"役 {name} が会社の形に無い（在る役: {', '.join(shape['roles'])}）"
     return got, None

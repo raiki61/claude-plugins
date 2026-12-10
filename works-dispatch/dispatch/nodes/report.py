@@ -3,7 +3,7 @@
 
 頭に注記（使用率の控えが無いアカウントなど）、続けて 1 件 1 行: `#<番号> <タイトル>  <ブランチ>  <アカウント>  <結末>`。
 issue から始めたもの（kind が issue）は `issue #<番号> …` で始める。まだブランチが無ければブランチのフィールドは `-`。
-結末の語は sent・refreshed・blocked・stalled・already_open・no_news・busy・dirty・unpushed・many_open・department・unread_news・
+結末の語は sent・refreshed・blocked・stalled・already_open・no_news・busy・dirty・unpushed・department・not_department・unread_news・
 close_failed・no_account・provision_failed・branch_busy・pane_busy・launch_failed・send_failed・issue_closed・open_only・typing と、--open-only の
 opened（作業場と会話を開いただけで、/catchup は送っていない）と、--dry-run の create（作業場を作る）・reuse（使い直す）・refresh（送り直す）・
 type_in（--then のコマンドを、開いている会話に立て直さずに打つ）。--then の回の sent は、頼まれたコマンドを全部打った印（開いていた会話には
@@ -41,10 +41,10 @@ WHY = {
     "busy": "作業場の会話が作業中か、確認の画面で答えを待っている。終えず、--then のコマンドも打たない",
     "dirty": "作業場に未コミットの変更か、git に足していないファイルが在る。会話を終えない",
     "unpushed": "作業場に、ローカルにしか無い commit か、そのブランチの stash が在る。会話を終えない",
-    "many_open": "作業場で会話が 2 つ以上開いている。どれを終えてよいか決められないので、どれにも触らない",
     "department": "部署の作業場の会話なので終えない。レビューの返しは --ask <部署> --text <タスク> で部署へ回す",
+    "not_department": "作業場に、PR の部署の会話でない会話（前の版が開いた役の無い会話・持ち主が自分で開いた会話）が居るので触らない。その会話を閉じれば、次の回に PR の部署を開く",
     "unread_news": f"前に送った後の相手の動きを GitHub から読めず、会話を立て直すかを決められなかった（{AT_TOP}）",
-    "close_failed": f"立て直す前に、前の会話を終えられなかったか、作業場を閉じられなかった（{AT_TOP}）",
+    "close_failed": f"立て直す前に、前の部署の会話を止められなかったか、作業場を閉じられなかった（{AT_TOP}）",
     "no_account": "使用率が上限に届かず、使える時間帯の中のアカウントが無い",
     "provision_failed": f"作業場を用意できなかった（{AT_TOP}）",
     "branch_busy": "代表の clone 自身がそのブランチを開いているので、作業場を作らない",

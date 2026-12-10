@@ -1,10 +1,11 @@
 """PR ごとの場所の一生を 1 つのコマンドで回す（設計書のセクション 2 の 3・セクション 3 の片付け）。
 - 自分が作者でレビュアーの付いていない PR は、一覧からは開かない（--pr で指せば開く）
-- 会話の開いている PR は、自分以外の動きが前に送った時より後に有り、会話が手すきでローカルの作業も無ければ、会話を終えてペインを畳み、
-  同じ場所（checkout）に新しい作業場と会話を立てて /catchup から送り直す
-- 自分の番でなくなった開いている PR は、dispatch が一覧の回で送った会話が手すきでローカルの作業も無ければ、会話を終えて作業場を閉じる
-  （worktree は残す）
-- 閉じた PR のブランチの場所は、会話が手すきでローカルの作業も無ければ会話を終えて消す。元の clone の linked worktree だけを見る
+- PR は、組み込みの役「PR」の部署（名前 #<番号>）として開く
+- 部署の会話の開いている PR は、自分以外の動きが前に送った時より後に有り、会話が手すきでローカルの作業も無ければ、会話を --move と同じ
+  手で止めてペインを畳み、同じ場所（checkout）に新しい部署の会話を立てて /catchup から送り直す
+- 自分の番でなくなった開いている PR の部署は、会話が手すきでローカルの作業も無ければ窓だけを閉じる（会話と worktree は残す）
+- 閉じた PR の部署は --retire と同じ手で畳む。部署でない閉じた PR の場所は、会話が居なければ消し、居れば残して名指す。元の clone の
+  linked worktree だけを見る
 - 1 ターン目の終わりは Claude Code 自身の状態で見る（herdr の画面の見立てだけに頼らない）
 """
 
@@ -14,9 +15,9 @@ import pathlib
 import subprocess
 import unittest
 
-from .dispatch_cases import FakeHerdr
 from .test_launch_turn import CATCHUP, SECOND
 from .test_launch_turn import FakeHerdr as TurnHerdr
+import catchup_depts
 import filex
 import ghx
 from nodes import fresh, turn
@@ -142,25 +143,18 @@ class TurnEnd(unittest.TestCase):
         got = turn.catchup_then_second(7, "p", SECOND, h, catchup=CATCHUP, state=lambda: "busy", pause=lambda: None)
         self.assertEqual(got, "send_failed")
 
-    def test_close_session_sends_exit_and_reads_the_shell_back(self):
-        h = FakeHerdr()
-        h.talking.add("P0")
-        self.assertEqual(turn.close_session("P0", h, pause=lambda: None), "closed")
-        self.assertEqual(h.writes, [("prompt", "P0", "/exit", False)])
 
-    def test_close_session_does_not_type_exit_into_an_attach_window(self):
-        # 窓の前が裏の会話の attach なら /exit を打たない（打つと attach だけが閉じ、窓に会話の一覧の画面が残る。タスク番号 9dccfe）
-        h = FakeHerdr()
-        h.talking.add("P0")
-        h.front = {"P0": ["claude attach 1a2b3c4d"]}
-        self.assertEqual(turn.close_session("P0", h, pause=lambda: None), turn.ATTACHED)
-        self.assertEqual(h.writes, [])
+class SentRecord(unittest.TestCase):
+    """PR の部署に /catchup を送った控え（部署の属性。catchup_depts.sent_marks で書き、sent_of で読む）。"""
 
-    def test_close_session_that_never_returns_is_close_failed(self):
-        h = FakeHerdr()
-        h.talking.add("P0")
-        h.prompt = lambda *a, **k: "sent"   # /exit が効かない
-        self.assertEqual(turn.close_session("P0", h, tries=3, pause=lambda: None), "close_failed")
+    def test_marks_round_trip_through_the_departments_attrs(self):
+        for via, listed, open_only in ((catchup_depts.LISTING, True, False), (catchup_depts.OPEN_ONLY, False, True), (None, False, False)):
+            with self.subTest(via=via):
+                marks = catchup_depts.sent_marks(12.5, "h1", via)
+                attrs = {k: v for k, v in marks.items() if v is not None}   # provision.mark は値が None の属性を消す
+                self.assertEqual(catchup_depts.sent_of(attrs), {"at": 12.5, "head": "h1", "listed": listed, "open_only": open_only})
+        self.assertEqual(catchup_depts.sent_of({}), {"at": None, "head": None, "listed": False, "open_only": False})
+        self.assertIsNone(catchup_depts.sent_of({catchup_depts.SENT_AT: "壊れた"})["at"])   # 読めない時刻は送っていない扱い（開く側に倒す）
 
 
 if __name__ == "__main__":

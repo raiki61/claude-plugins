@@ -30,7 +30,7 @@ def role_in_shape(cwd, attrs, env):
     if not got:
         return None
     _, info, shape = got
-    return info, shape, shape["roles"].get(role.current(shape, attrs["role"]))
+    return info, shape, role.entry(shape, attrs["role"])
 
 
 def launch_key(cwd, attrs, env=os.environ):

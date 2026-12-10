@@ -49,7 +49,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `orders.py` — 依頼（`--ask`）の流れ（宛先と役を決め、検査を通し、順番待ちに積むか新しく部署を立てるかへ回す段の並び）。Stop フックの入口でもあり、`hooks.json` が `orders.py stop` で起動する（判定の本体は `stops.py`）。`--take`・`--withdraw`・`--first` は `queuecmds.py`、依頼元の決め方は `askboss.py`、積む段は `askqueue.py`、新しく立てる段は `asknew.py` に分けた。
 - `wake_hook.py` — 待ち受けのフックの入口。会話のターンの終わりに、タスクと知らせを届ける・会話を空にする・起動し直すを決める（段の中身は `wake_*` の部品に分けた）。待つ会話の決め方・人の文での印の外し・今の版への替わりを持つ。
 - `role_hook.py` — SessionStart のフック。部署か本社の窓口の会話に、役の本文を指示として足す（足す文を組む処理とフックの入口を持つ。会社の形から役の値を読む部品は `roleshape.py`、会話の席の取り合いは `roleseat.py`、開いた持ち主の問いの文は `roleopen.py` に分けた）。
-- `limit_hook.py` — StopFailure のフック。部署（畳む部署はタスクを受けている間だけ）と窓口の会話が使用上限で止まったら、ほかのアカウントで起動し直す。
+- `limit_hook.py` — StopFailure のフック。部署（畳む部署はタスクを受けている間だけ。PR の部署はいつも）と窓口の会話が使用上限で止まったら、ほかのアカウントで起動し直す。
 - `refresh_hook.py` — Stop のフック（裏で走る）。古い版のプラグインで動く会話の窓に `/reload-plugins` を打つ（中身は `nodes/refresh.py`）。
 - `shape_hook.py` — Stop のフック（裏で走る）。会社の形が替わっていたら、その会社の部署の属性と herdr の表示を揃え直す。
 - `limits_entry.py` — herdr のタブバーが呼ぶ、版に依らない入口。今入っている版の `limits.py` を起動する。
@@ -61,10 +61,11 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 - `routing.py` — コマンドの振り分け。`dispatch.py` の `main` が呼ぶ段の並び（引数の組み合わせを確かめて止め、受け持つ入口を回して終了の値を返す）と、設定と会社を読んでから回す入口。引数の表は持たない。`dispatch.py` から分けた。
 - `apicmds.py` — 値を返す入口（API・MCP）の部品（`dispatch.py` を別の処理として打つ入口 3 つ）と、タスクの取り手の口（`--claim`・`--heartbeat`・`--release`）・トークン（`--token`）・目標と領域の口（`--goal` など）。`dispatch.py` から分けた。
-- `catchups.py` — PR と issue を開く回（`--pr`・`--issue` と、引数なしの一覧）の流れ。部品は `catchup_depts.py`・`catchup_open.py`・`catchup_tidy.py`。
-- `catchup_depts.py` — 一覧の回で、部署の作業場を扱う部品（窓を閉じる・スレッドの残る部署の PR を部署に頼む・窓に会話が居ない場所を調べる）と、送った控え（PR ごとに /catchup を送った時刻などを残す dispatch-sent.json）の鍵（`リポジトリ#番号`）と 1 件の読み。
+- `catchups.py` — PR と issue を開く回（`--pr`・`--issue` と、引数なしの一覧）の流れ。PR・issue ごとに PR の部署（組み込みの役「PR」の部署）を立てる。部品は `catchup_depts.py`・`catchup_open.py`・`catchup_tidy.py`・`prdept.py`。
+- `catchup_depts.py` — 一覧の回で、部署の作業場を扱う部品（窓を閉じる・スレッドの残る部署の PR を部署に頼む・窓に会話が居ない場所を調べる）と、PR の部署に /catchup を送った控え（部署の属性の送った時刻・head・送った回）の読み書き。
 - `catchup_open.py` — PR と issue を開いて送る段の部品（issue の 1 件を PR の形にする・前の会話の報告を残す・`--then` のコマンドを打つ・作業場に書く gh のアカウント）。
-- `catchup_tidy.py` — 一覧の回で、会話を終える・閉じた PR と自分の番でない PR の場所を片付ける部品。
+- `catchup_tidy.py` — 一覧の回で、閉じた PR と自分の番でない PR の場所を片付ける部品（PR の部署は窓を閉じるか、--retire と同じ手で畳む）。
+- `prdept.py` — dispatch が開く PR・issue の部署を立てる口（`deptstart.py` の段を使う。`deptstart.py` から分けた）。
 - `deptstart.py` — 部署を 1 つ立てる回（`--task`）。部品は `deptfind.py`。
 - `deptfind.py` — 起動した裏の会話が会話の一覧に出るのを見て探す段（`deptstart.py` から分けた）。
 - `shapes.py` — 会社を決めて読み、herdr の表示をそろえる回（`--tree`・`--sync`・`--check`）。
@@ -168,7 +169,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `nodes/assign.py` — PR ごとに結末を 1 つ決める。
 - `nodes/cost.py` — 1 件の PR を開くと使用率がどれだけ増えるかを測って覚える。
 - `nodes/provision.py` — ブランチごとの作業場（git worktree と herdr の作業場）を作る・使い直す。
-- `nodes/launch.py` — 作業場のペインで、アカウントの Claude Code を起動する。
+- `nodes/launch.py` — 作業場のペインで、アカウントの Claude Code を裏の会話として起動し、窓につなぐ。
 - `nodes/turn.py` — 会話にターンを送る。
 - `nodes/report.py` — 報告の行を作る。
 - `nodes/role.py` — 役の名前と受け持ちの引き方・部署の席の見え方・部署の会話に足す文（読む所は `roleload.py`、起動の設定を組み立てる所は `rolelaunch.py`）。役のフィールドの一覧もここ。

@@ -414,26 +414,16 @@ class HookPlan(HookBase):
         self.assertEqual(os.path.realpath(got["inbox"]), os.path.realpath(self.inbox))
         self.assertFalse(got["adopt"])
 
-    def test_a_role_less_place_dispatch_opened_waits_only_for_say_notices_to_its_place(self):
-        # --pr・--issue で開いた役の無い会話の作業場（開いた印 company.opened）にだけ、場所の鍵の宛先で --say の知らせを受ける
-        # 待ち受けを張る。印の無い worktree（試しの一時の作業場・工場の作業場）と本社には張らない（タスク番号 9dccfe）
-        self.assertIsNone(self.plan())
-        provision.mark(self.place, self.src, {wakenames.OPENED: "pr"}, self.g)
-        self.assertIsNone(self.plan())   # 会社の受信箱がまだ無い（誰も知らせていない）
+    def test_a_pr_department_waits_like_any_department_and_a_role_less_place_does_not(self):
+        # dispatch が開いた PR・issue の会話は、組み込みの役「PR」の部署（名前 #<番号>）として部署と同じ待ち受けを張る。開いた印だけの
+        # 役の無い作業場（前の版が開いた会話の場所）には張らない（2026-12-10 に役の無い会話の待ち受けを消した。タスク 957fdb）
         os.makedirs(self.inbox, exist_ok=True)
+        provision.mark(self.place, self.src, {wakenames.OPENED: "pr"}, self.g)
+        self.assertIsNone(self.plan())
+        provision.mark(self.place, self.src, {"role": role.PR, "name": "#3"}, self.g)
         got = self.plan()
-        place = self.g.git_dir(self.place)
-        self.assertEqual((got["names"], got["plain"], got["session"], got["owner"]), ([wakenames.place_address(place)], True, "s1", 7))
-        provision.mark(self.src, self.src, {wakenames.OPENED: "pr"}, self.g)
-        self.assertIsNone(self.plan(cwd=self.src))
-        # 待ち受けは知らせの字で会話を再開させ、人の文のターンの初めの --pause で止まる
-        seen = []
-        with mock.patch.object(wake_hook.signal, "signal"):   # 試験の処理の Ctrl+C などを替えない
-            self.assertEqual(wake_hook.watch_plain(got, io.StringIO(), watch=lambda *a: seen.append(a) or 2), 2)
-        self.assertEqual(seen[0][:5], (self.inbox, place, [wakenames.place_address(place)], "s1", 7))
-        wakemark.claim(self.inbox, place, got["names"], "s1", 7, "t", time.time())
-        wake_hook.pause_here({"cwd": self.place, "session_id": "s1"})
-        self.assertEqual(wakemark.read_mark(self.inbox, place)["token"], "paused")
+        self.assertEqual(got["names"], ["co/#3"])
+        self.assertNotIn("plain", got)
 
     def test_the_desk_needs_its_conversation_id(self):
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口"}, self.g)

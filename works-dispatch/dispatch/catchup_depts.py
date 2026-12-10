@@ -6,7 +6,7 @@
 - 結果報告して main に入ったのに終わりの印（--done）の無い畳む部署を片付ける（fold_departments・fold_company）。
 - 部署の窓が開いているのに会話が居ない場所を調べる（talk_away_places）。
 
-PR の会話を送った控え（dispatch-sent.json）の鍵（sent_key）・1 件の読み（sent_record。OPEN_ONLY の印も）と、場所の下の会話を選ぶ（sessions_at）は
+PR の部署に送った控え（部署の属性。sent_of・sent_marks。OPEN_ONLY の印も）と、場所の下の会話を選ぶ（sessions_at）は
 catchups.py・catchup_tidy.py と共に使う。
 catchups.py から分けた（タスク 4f1797。分けた形は docs/internals.md の「モジュールの分け方」）。
 """
@@ -30,13 +30,10 @@ import says
 import shapes
 import deliver_target
 import unstick
+import wakenames
 import wakequeue
 from nodes import clean, deliver, launch, provision, tree, wake
 from ports import chat, chat_talk, term
-
-
-def sent_key(repo, number):
-    return f"{repo.repo}#{number}"
 
 
 def sessions_at(items, path):
@@ -44,17 +41,39 @@ def sessions_at(items, path):
     return [s for s in items if s.get("cwd") and filex.inside(s["cwd"], path)]
 
 
-OPEN_ONLY = "open_only"   # 控えの via: --open-only で開いただけで、/catchup を送っていない（持ち主が手で打つ）
+# PR の部署に /catchup を送った控え（部署の属性 company.<名前>。部署と一緒に消える）。送った時刻（エポック秒）・その時の作業場の head・
+# 送った回（LISTING か OPEN_ONLY。--pr・--issue で送った物は書かない）。2026-12-10 に dispatch-sent.json から移した（控えを部署の属性
+# 1 つに寄せる。タスク 1ff462 の足し 2b4d94）
+SENT_AT, SENT_HEAD, SENT_VIA = "sent-at", "sent-head", "sent-via"
+LISTING = "listing"   # 一覧の回で送った
+OPEN_ONLY = "open_only"   # --open-only で開いただけで、/catchup を送っていない（持ち主が手で打つ）
+# 作業の部署の PR に、返していない人のスレッドを頼んだ控え（その部署の属性）。頼んだ時刻とタスク番号
+REVIEW_AT, REVIEW_ASK = "review-asked-at", "review-ask"
 
 
-def sent_record(v):
-    """dispatch-sent.json の 1 件を {at, head, listed, open_only} にする。前の版は時刻だけを書いた。listed は一覧の回で送った印（via が listing）。
-    印の無い控え（--pr・--issue で送った物と、印を書く前の版の物）は、出どころを言い切れないので listed を偽にする。
-    open_only は --open-only で開いた印（via が open_only）。at と head は開いた時の物。"""
-    if isinstance(v, (int, float)):
-        return {"at": v, "head": None, "listed": False, "open_only": False}
-    via = (v or {}).get("via")
-    return {"at": (v or {}).get("at"), "head": (v or {}).get("head"), "listed": via == "listing", "open_only": via == OPEN_ONLY}
+def sent_of(attrs):
+    """PR の部署の属性から、送った控え {at, head, listed, open_only}。送っていなければ at が None。listed は一覧の回で送った印、
+    open_only は --open-only で開いた印（at と head は開いた時の物）。"""
+    attrs = attrs or {}
+    try:
+        at = float(attrs[SENT_AT]) if attrs.get(SENT_AT) else None
+    except ValueError:
+        at = None
+    via = attrs.get(SENT_VIA)
+    return {"at": at, "head": attrs.get(SENT_HEAD) or None, "listed": via == LISTING, "open_only": via == OPEN_ONLY}
+
+
+def sent_marks(at, head, via=None):
+    """送った控えとして部署の属性に書く物（provision.mark に渡す）。via が None なら送った回の印を消す。"""
+    return {SENT_AT: repr(float(at)), SENT_HEAD: head, SENT_VIA: via}
+
+
+def review_of(attrs):
+    """作業の部署に返していないスレッドを頼んだ控え {at, ask}。頼んでいなければ None。"""
+    try:
+        return {"at": float(attrs[REVIEW_AT]), "ask": attrs.get(REVIEW_ASK)} if (attrs or {}).get(REVIEW_AT) else None
+    except ValueError:
+        return None
 
 
 def talk_away_places(ports, places, listed):
@@ -84,8 +103,10 @@ def talk_away_places(ports, places, listed):
     return out
 
 
-def department_worktrees(places, ports, source):
-    """worktree の並びのうち、部署の作業場（属性 company.role を持つ linked worktree。元の clone は除く）の (場所, 部署の名前) の並び。
+def department_worktrees(places, ports, source, opened=False):
+    """worktree の並びのうち、作業の部署の作業場（属性 company.role を持つ linked worktree。元の clone は除く）の (場所, 部署の名前) の並び。
+    PR の部署（開いた印 company.opened の在る部署。prdept.open_pr）は、opened が真のときだけ並べ、偽なら作業の部署だけ（一覧の回が
+    PR と同じ道で開き・送り直し・片付けるので、作業の部署として脇へ置かない）。
     ブランチに居ない作業場は、消えかけ（prunable。フォルダが無い）でない物だけ（前に開いていたブランチを reflog から読むため）。"""
     out = []
     for p in places:
@@ -93,7 +114,7 @@ def department_worktrees(places, ports, source):
                 or not p.get("branch") and p.get("prunable")):
             continue
         attrs = ports.attrs(p["path"])
-        if attrs.get("role"):
+        if attrs.get("role") and bool(attrs.get(wakenames.OPENED)) == opened:
             out.append((p, attrs.get("name") or p.get("branch") or p["path"]))
     return out
 
@@ -176,12 +197,9 @@ def _close_department_window(repo, ports, dry_run, p, names, where):
     rel = clean.release(repo.source, path, ports.term)
     return f"{where}: " + (f"自分の番でない PR だが、部署の窓を閉じられなかった（{rel['detail']}）" if rel["status"] == "close_failed" else
                            f"自分の番でない PR だが、部署の窓は {term.NAME} にもう開いていなかった" if rel["status"] == "none" else
-                           f"自分の番でない PR なので、部署の窓を閉じた（会話と worktree は残した。返しは --ask '{names[p['branch']]}' で回す）")
-
-
-def _dept_key(repo, number):
-    """部署の PR に dispatch が頼んだ控えの鍵（dispatch-sent.json）。PR の会話を送った控え（sent_key）と分ける。"""
-    return f"{sent_key(repo, number)}/department"
+                           f"自分の番でない PR なので、部署の窓を閉じた（会話と worktree は残した。"
+                           + (f"続きは --say '{names[p['branch']]}' で知らせるか、次の一覧の回が開き直す）" if ports.attrs(path).get(wakenames.OPENED) else
+                              f"返しは --ask '{names[p['branch']]}' で回す）"))
 
 
 def _dept_review(p, name, attrs, rec, act):
@@ -232,21 +250,21 @@ def _dept_activity(ports, repo, p, rec):
         return str(e)
 
 
-def ask_departments(a, cfg, repo, ports, owed, places, sent, sent_ok):
+def ask_departments(a, repo, ports, owed, places):
     """返していない人のスレッドが残る部署の PR（owed。(PR, 部署の名前) の並び）を、_dept_review が頼むとした物だけ部署に頼む。
-    頼んだら送った控えに頼んだ時刻とタスク番号を書く。試し打ち（--dry-run）なら頼まずに、頼む物を言う。返すのは報告の頭に置く行。"""
+    頼んだらその部署の属性に頼んだ時刻とタスク番号を書く（review_of）。試し打ち（--dry-run）なら頼まずに、頼む物を言う。返すのは報告の頭に置く行。"""
     if not owed:
         return []
     paths = {x["branch"]: x["path"] for x in places}
-    out, wrote = [], False
+    out = []
     for p, name, gone in owed:
-        rec = sent.get(_dept_key(repo, p["number"]))
-        act = _dept_activity(ports, repo, p, rec)
         try:
             attrs = ports.attrs(paths[p["head"]]) if p["head"] in paths else {}
         except (gitx.GitError, OSError) as e:
             out.append(f"#{p['number']}: 部署「{name}」の属性を読めないので頼まない（{e}）")
             continue
+        rec = review_of(attrs)
+        act = _dept_activity(ports, repo, p, rec)
         go, line = _dept_review(p, name, attrs, rec, act)
         if not go:
             out.append(line + gone)
@@ -261,12 +279,10 @@ def ask_departments(a, cfg, repo, ports, owed, places, sent, sent_ok):
             out += [f"{line}が、部署に頼めなかった（終了の値 {rc}。次の回で頼み直す）。--ask の出力:"] + [f"  {x}" for x in told]
             continue
         out += [f"{line} → 部署に頼んだ（タスク番号 {ask_id}）"] + [f"  {x}" for x in told]
-        sent[_dept_key(repo, p["number"])] = {"at": at, "ask": ask_id, "via": "department"}
-        wrote = True
-    if wrote and sent_ok:
-        ports.save_sent(cfg.limits_dir, sent)
-    elif wrote:
-        out.append("部署に頼んだ控えを書かなかった（送った控えが読めなかったため）。部署が結果報告した後の回で、同じタスクをもう一度積む")
+        try:
+            provision.mark(paths[p["head"]], repo.source, {REVIEW_AT: repr(float(at)), REVIEW_ASK: ask_id}, ports.git)
+        except (KeyError, gitx.GitError, OSError) as e:
+            out.append(f"#{p['number']}: 部署に頼んだ控えを属性に書けなかった（{e}）。部署が結果報告した後の回で、同じタスクをもう一度積む")
     return out
 
 
@@ -470,6 +486,10 @@ def _department_busy(ports, path, mine, landed=None):
         return "順番待ちにタスクが在るか、順番待ちを読めない"
     if not ports.is_clean(path):
         return "未コミットの変更が有る"
-    if ports.unpushed(path, landed=landed):
+    rec = sent_of(attrs)
+    # PR の部署の HEAD が /catchup を送った時の head のままなら、remote に見えない commit は作者の force-push で消えた物（ローカルで
+    # 積んだ物でない）なので、そのブランチの stash だけを見る（送り直しの catchup_tidy.local_work と同じ見分け）
+    if (ports.stashed(path, ports.branch(path)) if rec["head"] and ports.head_sha(path) == rec["head"]
+            else ports.unpushed(path, landed=landed)):
         return "ローカルにしか無い commit か stash が有る"
     return None

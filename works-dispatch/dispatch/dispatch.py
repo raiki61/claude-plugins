@@ -14,11 +14,11 @@
 
 一覧で回すとき（--pr・--issue 無し）は、2 の fresh で、自分が作者でレビュアーの付いていない PR を外し、会話の開いている PR を送り直すか決める。
 会話の開いていない PR も、前に送った控えが有って、その後に自分以外の動きも head の変化も無ければ開かない（no_news）。
-送り直す PR は、provision の前に古い会話を終えて（turn.close_session）ペインの作業場を畳み（clean.release）、同じ場所に立て直す。
+送り直す PR は、provision の前に部署の古い会話を止めて（movelaunch.stop_talk）ペインの作業場を畳み（clean.release）、同じ場所に立て直す。
 前からある場所で 2 ターン目まで送る PR は、新しい会話を起動する前に、その場所で前に開いた会話の報告を残し（catchup_open.earlier_report）、
 2 ターン目の後ろの一言でその場所を渡す（turn.keep_report・with_carry）。
-最後に、自分の番でなくなった PR の、dispatch が開いた会話を終えて作業場を閉じ（catchup_tidy.step_back。worktree は残す。whose-turn の limited に
-入った PR は、自分の番でないという判定が取りこぼしの上に立つので閉じない）、閉じた PR の場所を片付ける（catchup_tidy.tidy。--dry-run は並べるだけ）。
+最後に、自分の番でなくなった PR の部署の窓を閉じ（catchup_depts.step_back_departments。会話と worktree は残す。whose-turn の limited に
+入った PR は、自分の番でないという判定が取りこぼしの上に立つので閉じない）、閉じた PR の場所を片付け（PR の部署は catchup_tidy.fold_pr_departments で畳む。catchup_tidy.tidy。--dry-run は並べるだけ）。
 
 片付け（--clean）は、元の clone の linked worktree のうち消してよいものを並べるだけで、--apply を付けた時だけ消す（nodes/clean.py）。
 
@@ -29,7 +29,7 @@
 --issue N は、issue に結んだブランチの場所を開き（ブランチが無ければ GitHub に作って issue に結ぶ）、1 ターン目の /catchup N まで送って止める。
 --no-second は 2 ターン目の文を送らず、/catchup だけで止める。
 --open-only は --pr か --issue と一緒に使い、作業場と会話を開くだけで、/catchup も 2 ターン目の文も送らない（持ち主が会話で手で打つ。
-タスク 4f95ed）。PR なら控え（dispatch-sent.json）に印 via: open_only を書き、印が残る間は、会話が開いていれば一覧の回が送り直さない。
+タスク 4f95ed）。PR なら部署の属性 company.sent-via に印 open_only を書き、印が残る間は、会話が開いていれば一覧の回が送り直さない。
 --open-only で名指した PR の会話が既に開いていれば、立て直さずにそのまま残す（already_open）。
 --then <コマンド>（重ねて複数）は --pr と一緒に使い、その PR の会話にスラッシュコマンドを、前のターンが終わってから 1 本ずつ順に打つ
 （catchup_open.type_then・turn.in_order。タスク 96bf89）。会話が開いて手すきなら、立て直さずにその会話へ --then のコマンドだけを打つ（前のレビューの

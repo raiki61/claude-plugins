@@ -23,7 +23,6 @@ import deliver_front
 import deliver_target
 import deliver_legacy
 import wakemark
-import wakenames
 from nodes import deliver, wake
 from . import rmtree, scratch
 from .deliver_cases import GOOD, company, dept_row
@@ -550,8 +549,8 @@ class StopVerdict(unittest.TestCase):
 
 
 class AskerRoute(unittest.TestCase):
-    """待ち受けの居ない依頼元へ結果報告の知らせを置く先（says.asker_route）。部署は「会社/名前」、役の無い作業場は場所の鍵、本社の役の
-    無い会話と名前の無い部署には待ち受けが張られないので None（タスク番号 7714db）。"""
+    """待ち受けの居ない依頼元へ結果報告の知らせを置く先（says.asker_route）。部署（PR の部署も）は「会社/名前」。役の無い場所・本社の役の
+    無い会話・名前の無い部署には待ち受けが張られないので None（タスク番号 7714db。役の無い作業場の場所の鍵は 2026-12-10 に消した）。"""
 
     def setUp(self):
         import types
@@ -563,20 +562,23 @@ class AskerRoute(unittest.TestCase):
 
     def test_routes(self):
         dept = {"path": "/w/dept", "attrs": {"role": "調べ役", "name": "調べ", "session": "s1"}}
-        plain = {"path": "/w/pr", "attrs": {"opened": "pr"}}
+        pr_dept = {"path": "/w/pr", "attrs": {"role": "PR", "name": "#7", "opened": "pr", "session": "s7"}}
+        plain = {"path": "/w/old", "attrs": {"opened": "pr"}}
         head = {"path": "/r", "attrs": {"session": "s0"}, "head_office": True}
         nameless = {"path": "/w/x", "attrs": {"role": "調べ役", "session": "s2"}}
-        companies = self.company(dept, plain, head, nameless)
+        companies = self.company(dept, pr_dept, plain, head, nameless)
         got = says.asker_route("s1", None, companies, self.ports)
-        self.assertEqual((got["to"], got["plain"], got["inbox"]), ("co/調べ", False, deliver.inbox_of("/r/.git")))
+        self.assertEqual((got["to"], got["inbox"]), ("co/調べ", deliver.inbox_of("/r/.git")))
+        self.assertEqual(says.asker_route("s7", None, companies, self.ports)["to"], "co/#7")
         got = says.asker_route("s9", {"cwd": "/w/pr"}, companies, self.ports)   # 会話の id で引けなければ、場所で引く
-        self.assertEqual((got["to"], got["plain"]), (wakenames.place_address("/r/.git/worktrees/pr"), True))
+        self.assertEqual(got["to"], "co/#7")
+        self.assertIsNone(says.asker_route("s9", {"cwd": "/w/old"}, companies, self.ports))   # 役の無い場所
         self.assertIsNone(says.asker_route("s0", None, companies, self.ports))   # 本社の役の無い会話
         self.assertIsNone(says.asker_route("s9", {"cwd": "/r"}, companies, self.ports))
         self.assertIsNone(says.asker_route("s2", None, companies, self.ports))   # 名前の無い部署
         self.assertIsNone(says.asker_route("s9", None, companies, self.ports))   # 見つからない
         got = says.asker_route("s9", {"cwd": "/w/pr/src"}, companies, self.ports)   # 作業場の中のフォルダで動く会話も引く
-        self.assertEqual(got["to"], wakenames.place_address("/r/.git/worktrees/pr"))
+        self.assertEqual(got["to"], "co/#7")
         self.assertIsNone(says.asker_route("s9", {"cwd": "/w/prx"}, companies, self.ports))   # 名前の頭が同じだけの別のフォルダ
 
     def test_post_with_a_listener_on_the_route_does_not_restart(self):
@@ -585,7 +587,7 @@ class AskerRoute(unittest.TestCase):
         self.addCleanup(rmtree, inbox)
         dept = {"path": "/w/dept", "attrs": {"role": "調べ役", "name": "調べ", "session": "s1"}}
         route = {"company": {"name": "co", "root": "/r"}, "dept": dept, "to": "co/調べ", "inbox": inbox,
-                 "place": "/r/.git/worktrees/dept", "plain": False}
+                 "place": "/r/.git/worktrees/dept"}
         with mock.patch.object(wakemark, "listening", return_value={"names": ["co/調べ"]}), \
                 mock.patch.object(unstick, "restart_quiet") as restart, mock.patch.object(convos, "revive") as revive, \
                 mock.patch.object(convos, "start_reading"):

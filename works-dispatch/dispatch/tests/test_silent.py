@@ -8,8 +8,6 @@ import pathlib
 import subprocess
 import unittest
 
-import dispatch
-import wiring
 import filex
 import gitx
 import terms
@@ -125,18 +123,6 @@ class Schema(unittest.TestCase):
         found, why = tools.find({"担当": {"tools": [tool]}}, "担当", "t")
         self.assertIsNone(found)
         self.assertIn("enum", why)
-
-
-class SentTimes(unittest.TestCase):
-    def test_a_broken_record_is_not_read_as_empty(self):
-        d = scratch()
-        ports = dispatch.Ports()
-        self.assertEqual(ports.load_sent(d), {})   # 無ければ空
-        pathlib.Path(d, wiring.SENT_FILE).write_text("{", encoding="utf-8")
-        with self.assertRaises(ValueError):
-            ports.load_sent(d)   # 空として読むと、次の save_sent が前に送った時刻を全部消す
-        ports.save_sent(d, {"pr": 1})
-        self.assertEqual(ports.load_sent(d), {"pr": 1})
 
 
 class Terms(unittest.TestCase):

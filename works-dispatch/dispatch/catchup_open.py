@@ -7,7 +7,6 @@ catchups.py から分けた（タスク 4f1797。分けた形は docs/internals.
 import concurrent.futures
 import os
 
-import catchup_depts
 import config
 import gitx
 import roleload
@@ -70,11 +69,11 @@ def cost_note(est, limit_percent):
             f"各アカウントに、使用率が {limit_percent}% に届かない件数まで入れた")
 
 
-def type_then(cfg, repo, ports, then, ready, direct, results, sent):
+def type_then(cfg, repo, ports, then, ready, direct, results):
     """--then のコマンドを、PR ごとに 1 本ずつ前のターンの終わりを待って順に打つ（turn.in_order。PR どうしは並べて走らせる）。
     ready は起動したばかりの会話（/catchup <番号> を頭に足して打つ）、direct は開いていた手すきの会話（PR の番号 → (ペイン, sessions の行)。
-    --then のコマンドだけを打つ）。結末の語を results に、/catchup の終わった開いたばかりの PR の送った印を sent に書き、何本目まで
-    打ったかを PR ごとに控え（wiring.THEN_FILE）に書く。(報告の頭に足す行, /catchup の終わった PR の番号) を返す。"""
+    --then のコマンドだけを打つ）。結末の語を results に書き、何本目まで打ったかを PR ごとに控え（wiring.THEN_FILE）に書く。
+    (報告の頭に足す行, /catchup の終わった開いたばかりの PR の番号) を返す（送った控えは呼んだ側がその PR の部署に書く）。"""
     dirs = {x.name: x.config_dir for x in cfg.accounts}
     jobs = {}   # PR の番号 → (ペイン, 打つコマンドの並び, その会話の場所, アカウントの設定の置き場, 開いたばかりか)
     for r, pane in ready:
@@ -84,7 +83,6 @@ def type_then(cfg, repo, ports, then, ready, direct, results, sent):
         jobs[n] = (pane, list(then), s["cwd"], dirs.get(s["account"]), False)
     if not jobs:
         return [], []
-    stamp = {r["number"]: {"at": ports.now(), "head": ports.head_sha(r["path"])} for r, _ in ready}
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(jobs)) as pool:
         futures = {n: pool.submit(turn.in_order, pane, cmds, ports.term,
                                   state=(lambda d=d, at=at: ports.state(d, at)))
@@ -95,14 +93,13 @@ def type_then(cfg, repo, ports, then, ready, direct, results, sent):
         _, cmds, _, _, new = jobs[n]
         results[n] = word
         if new and (typed >= 2 or typed == 1 and word in ("busy", turn.TYPING)):
-            # /catchup のターンは終わった（2 本目を打てた・打つ前に止めた）。ふつうの --pr と同じ控えを書く
-            sent[catchup_depts.sent_key(repo, n)] = stamp[n]
+            # /catchup のターンは終わった（2 本目を打てた・打つ前に止めた）
             caught.append(n)
         rest = cmds[typed:]
         notes.append(f"#{n}: " + ("開いた会話に /catchup と --then の計 " if new else "開いていた会話に --then の ") + f"{len(cmds)} 本のうち {typed} 本を打った"
                      + (f"（打っていない: {', '.join(rest)}。訳は {word}）" if rest else ""))
         try:
-            ports.save_then(cfg.limits_dir, catchup_depts.sent_key(repo, n), {"at": ports.now(), "commands": cmds, "typed": typed, "outcome": word,
+            ports.save_then(cfg.limits_dir, f"{repo.repo}#{n}", {"at": ports.now(), "commands": cmds, "typed": typed, "outcome": word,
                                                              "conversation": "opened" if new else "open"})
         except OSError as e:
             notes.append(f"#{n}: --then の控え {wiring.THEN_FILE} を書けなかった（{e}）。打った本数は上の行だけに残る")

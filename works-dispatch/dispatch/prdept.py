@@ -1,0 +1,57 @@
+"""dispatch が開く PR・issue の部署を立てる口（open_pr）。一覧の回・--pr・--issue（catchups._open_one）が呼ぶ。
+部署を立てる段は --task と同じ deptstart._TaskStart を使い、PR の部署に要らない段（タスクのファイル・始める前の確かめ・依頼元・
+アカウントの割り振り）を飛ばす。2026-12-10 に、PR・issue の会話を役の無い前で動く会話から部署にした（使用上限で移す・--move で
+起動し直す・--retire で畳む道に乗せ、どのアカウントの会話にも --say が渡るようにするため。タスク 957fdb）。
+deptstart.py から分けた（行の数の線。docs/standards/module-boundaries.md の決まり 5）。
+"""
+
+import argparse
+import contextlib
+import io
+
+import deptstart
+import wakenames
+from nodes import role
+
+
+def pr_name(number):
+    """PR・issue の部署の名前（「#<番号>」。PR と issue は番号を分け合うので、1 つのリポジトリの中で重ならない）。"""
+    return f"#{number}"
+
+
+def open_pr(cfg, repo, a, ports, row, prov, gh_user):
+    """PR・issue の部署を立てる。作業場は呼んだ側が provision.prepare で開いた物（prov）、アカウントは呼んだ側の割り振り（row の
+    account）、gh のアカウントは呼んだ側が会社の形と設定から決めた物（gh_user）。役は組み込みの「PR」（roleload.builtin_roles。会社の形が
+    同じ名前の役を書けばそれ）、名前は pr_name、寿命は畳む部署、属性に開いた印（company.opened。値は pr か issue）。部署の属性を書き、
+    最初の文を付けずに裏の会話を起動して、同じペインで attach する（--task と同じ段）。/catchup と 2 ターン目の文は、呼んだ側がその窓に打つ。
+    (結末の語〔started・pane_busy・blocked・launch_failed など〕, 注記の並び)。"""
+    ns = argparse.Namespace(**{**vars(a), "role": role.PR, "task": pr_name(row["number"]), "branch": row["head"], "brief": None,
+                               "persistent": False, "dry_run": False, "from_account": None, "from_name": None, "model": None,
+                               "effort": None, "base": None})
+    run = deptstart._TaskStart(cfg, repo, ns, ports, None, {wakenames.OPENED: row["kind"]}, None, True)
+    said, stopped = io.StringIO(), None
+    with contextlib.redirect_stdout(said):   # 止めた訳は画面でなく、開く回の報告の注記に出す
+        for stage in (run.read_shape, lambda: _preflight(run, gh_user), run.read_talks, run.pick_flags, run.check_names):
+            stopped = stage()
+            if stopped is not None:
+                break
+    told = [x for x in said.getvalue().splitlines() if x.strip()]
+    if stopped is not None:
+        return "launch_failed", getattr(run, "notes", []) + told
+    if row["account"]["name"] in run.taken:
+        run.notes.append(f"「{ns.task}」という名前の会話がほかの会社でアカウント {row['account']['name']} にも開いている"
+                         "（dispatch の宛て方は会社ごとなので止めない。SendMessage の宛先は 1 つに決まらない）")
+    run.caller = {"account": None, "name": None}   # 依頼元は無い（タスクを受けない部署）
+    run.row, run.prov, run.pane, run.existed = row, prov, prov["pane"], not prov["created"]
+    run.build_attrs()
+    run.start()
+    return run.result, run.notes + told
+
+
+def _preflight(run, gh_user):
+    """--task の preflight の代わり。始める前の確かめは開く回が済ませたので、gh のアカウントと注記だけを決める。"""
+    run.gh_user = gh_user
+    run.repo = run.repo._replace(gh_user=gh_user)
+    run.cfg = run.cfg._replace(repos=(run.repo,))
+    run.notes = list(run.info["notes"]) + list(run.shape["problems"]) + role.warnings(run.the_role)
+    return None

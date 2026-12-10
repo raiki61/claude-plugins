@@ -129,6 +129,10 @@ def first_text(attrs, dept, old, chosen, why, head):
     if pending:
         head_line += (f" 受けているタスクはタスク番号 {ask}（本文: {file if file and os.path.isfile(file) else '受信箱の ' + ask + '-ask.md'}）。"
                       f"作業場のブランチ {dept['branch'] or '-'} の commit と差分（git status・git log）から、続きを再開する。")
+    elif attrs.get(wakenames.OPENED):
+        # PR の部署（prdept.open_pr）はタスクを受けない。続きの手がかりは PR そのもの
+        head_line += (f" この部署は {attrs.get('name') or '-'}（ブランチ {dept['branch'] or '-'}）の PR・issue の部署。"
+                      f"gh pr view（issue なら gh issue view）と作業場の commit と差分（git status・git log）から今の状態を読み直し、続きを再開する。")
     elif not head:
         head_line += " 受けているタスクは無い。次のタスクを待つ。"
     return head_line
@@ -204,6 +208,28 @@ def _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job):
                 break
             ports.pause()
     return None, exited
+
+
+def stop_talk(cfg, company, place, ports):
+    """PR の部署（place。provision の場所の 1 件）の裏の会話を、--move と同じ手（_stop_dept_chat）で止め、属性の会話の id を消す。
+    送り直し（catchups._end_old）が、新しい会話を立てる前に呼ぶ。止めたら None、止められなければ訳。前は窓に /exit を打って終えて
+    いたが、attach の窓では打てず（/exit は attach だけを閉じる）、送り直しが止まった（タスク 957fdb）。"""
+    attrs = ports.attrs(place["path"])
+    acc = next((x for x in cfg.accounts if x.name == attrs.get("account")), None)
+    try:
+        panes = [x for x in ports.term.panes() if place.get("workspace") and x.get("workspace_id") == place["workspace"]]
+    except term.Error as e:
+        return f"部署の窓を読めない（{e}）"
+    dept = {"path": place["path"], "branch": place.get("branch"), "attrs": attrs, "panes": panes}
+    failed, _ = _stop_dept_chat(argparse.Namespace(if_limited=False), company, dept, acc, ports, attrs,
+                                next((x["pane_id"] for x in panes), None), attrs.get("job") or attrs.get("session"))
+    if failed:
+        return failed[1]
+    try:
+        provision.mark(place["path"], company["root"], {"session": None, "job": None}, ports.git)
+    except (gitx.GitError, OSError) as e:
+        return f"止めた会話の id を属性から消せない（{e}）"
+    return None
 
 
 def _clear_window(company, dept, attrs, pane, ports):

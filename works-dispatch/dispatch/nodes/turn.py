@@ -22,8 +22,8 @@ in_order は、--then のコマンドを 1 本ずつ、前のターンの終わ�
 会話が手すき（herdr の見立てで working・blocked でない）で、入力フィールドに人の打ちかけの字が無いことを確かめ（free）、
 そうでなければそこで止めて、何本目まで打ったかを返す。
 
-close_session は、会話を終えてペインの前をシェルに戻す（送り直す前と、閉じた PR の片付けの前に使う）。会話に /exit を送り、
-シェルが前に戻るのを読み戻してから closed を返す。戻らなければ close_failed。窓の前が裏の会話の attach なら /exit を打たずに attached を返す。
+会話を /exit で終える close_session は、2026-12-10 に PR・issue の会話を部署にしたときに消した（部署の窓は裏の会話の attach で、/exit を
+打てない。送り直しは movelaunch.stop_talk が会話を止め、片付けは窓を閉じるか --retire と同じ手で畳む。タスク 957fdb）。
 
 送るのはプラグイン名つきの `/<プラグイン名>:catchup <番号>`（名前の組み立ては claudex.catchup_commands）。人が画面で `/catchup` と
 打つと補完がプラグイン名を足すが、herdr は打った文字をそのまま送るので、`/catchup` のままだと Claude Code が「Unknown command」と
@@ -46,7 +46,6 @@ FINISHED = ("idle", "done")
 
 
 POLL_S = 5                         # 1 ターン目の終わりを Claude Code に問う間
-CLOSE_TRIES, CLOSE_PAUSE_S = 30, 1  # /exit の後にシェルが前に戻るのを見る回数と間
 CARRY = ("この会話の前のターン（{catchup}）で調べた物は、材料として引き継いでよい。取り直すのは、前のターンの後に変わった物と、"
          "前のターンで調べていない物だけ。前のターンで問うた事と、いま問う事が違えば調べ直す。")
 
@@ -93,15 +92,6 @@ def send(pane, text, wait, h=term, until=()):
         return {"pane": pane, "status": status, "detail": None}
     except h.Error as e:
         return {"pane": pane, "status": "failed", "detail": str(e)}
-
-
-def _until(check, tries, pause):
-    for i in range(tries):
-        if check():
-            return True
-        if i + 1 < tries:
-            pause()
-    return False
 
 
 def _turn_end(pane, h, state, pause):
@@ -192,24 +182,6 @@ def in_order(pane, commands, h=term, *, state=None, pause=lambda: time.sleep(POL
         if got["status"] not in FINISHED:
             return got["status"], i + 1   # blocked か stalled。打った 1 本は数える
     return "sent", len(commands)
-
-
-ATTACHED = "attached"   # close_session の結末: 窓の前が裏の会話の attach なので /exit を打たなかった
-
-
-def close_session(pane, h=term, tries=CLOSE_TRIES, pause=lambda: time.sleep(CLOSE_PAUSE_S)):
-    """会話を終えて、ペインの前をシェルに戻す。closed・close_failed・attached のどれか。前がもうシェルなら何も送らない。
-    前が裏の会話（claude --bg）を開いた attach なら、/exit を打たずに attached を返す（/exit は attach だけを閉じて裏の会話を残し、
-    窓に会話の一覧の画面が残る。部署の会話は --retire が畳む）。"""
-    try:
-        if h.shell_in_front(pane):
-            return "closed"
-        if chat.attach_view(h.foreground(pane)):
-            return ATTACHED
-        h.prompt(pane, chat.EXIT, False)
-        return "closed" if _until(lambda: h.shell_in_front(pane), tries, pause) else "close_failed"
-    except h.Error:
-        return "close_failed"
 
 
 def main(argv=None):

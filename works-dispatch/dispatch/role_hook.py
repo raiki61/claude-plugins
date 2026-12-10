@@ -170,7 +170,7 @@ def text_for(cwd, env=os.environ, attrs=None):
     duty = next((x for x in info.get("skills", []) if attrs.get("name") and x.get("name") == attrs["name"]), None) \
         or role.asked_of(info.get("skills", []), attrs.get("name"))   # タスクごとの部署（per-ask）は受け持ちの名前で始まる
     head_office = gitx.is_main_worktree(cwd) is True
-    text = role.context(name, shape["roles"].get(name), company, duty, head_office, attrs.get("lifecycle"), shape["shared"])
+    text = role.context(name, role.entry(shape, name), company, duty, head_office, attrs.get("lifecycle"), shape["shared"])
     if attrs.get("name"):
         text += commands_text(attrs["name"], attrs.get("lifecycle") != gitx.PERSISTENT, desk=head_office)
     text += "\n\n" + OTHER_REPO.format(run=RUN)   # 名前の無い部署・窓口にも足す

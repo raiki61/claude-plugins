@@ -9,13 +9,13 @@ import unittest
 from . import DISPATCH
 from . import fakegit
 import ghx
-from nodes import provision
+from nodes import provision, role
 import wakenames
 from nodes import prs as prs_node
 from nodes import report
 from nodes import turn
 
-from .dispatch_cases import typed, fake_cfg, FakeHerdr, FakePorts, gitx_source, pr, run_main, by_number
+from .dispatch_cases import bg_starts, fake_cfg, FakeHerdr, FakePorts, gitx_source, pr, run_main, by_number
 
 
 class Report(unittest.TestCase):
@@ -40,7 +40,7 @@ class Report(unittest.TestCase):
         self.assertEqual(got[5], f"- #9: {report.WHY['already_open']}（already_open）")
 
     def test_every_word_that_is_not_a_send_has_a_reason(self):
-        words = ("already_open no_news busy dirty unpushed many_open department unread_news close_failed no_account provision_failed "
+        words = ("already_open no_news busy dirty unpushed department not_department unread_news close_failed no_account provision_failed "
                  "branch_busy pane_busy launch_failed blocked stalled send_failed issue_closed open_only typing").split()
         self.assertEqual(sorted(report.WHY), sorted(words))
         plan = [{"number": n, "kind": "pr", "title": "t", "head": "b", "outcome": "assigned", "account": None} for n in (1, 2, 3)]
@@ -201,13 +201,19 @@ class Main(unittest.TestCase):
         place = [w for w in ports.term.worktrees(gitx_source(self.cfg)) if w["linked"]]
         self.assertEqual([w["branch"] for w in place], ["feat/1"])
         path = place[0]["path"]
-        self.assertEqual(ports.term.writes, [
-            ("create_worktree", "feat/1", "r/feat/1"),
-            ("trust", "a1", gitx_source(self.cfg), path),
-            ("run", "P0", typed("claude-a1")),
+        # 作業場を作り、PR の部署を --task と同じ手で立て（裏の会話を最初の文なしに起動し、同じ窓で attach）、その窓に 2 ターンを送る
+        key = [w for w in ports.term.writes if w[0] in ("create_worktree", "trust", "run", "prompt")]
+        self.assertEqual(key[:2], [("create_worktree", "feat/1", "r/feat/1"), ("trust", "a1", gitx_source(self.cfg), path)])
+        self.assertEqual(bg_starts(ports), [("P0", "#1")])
+        self.assertEqual(key[3:], [
+            ("run", "P0", "claude-a1 attach bg0"),
             ("prompt", "P0", "/attention:catchup 1", True),
             ("prompt", "P0", turn.with_carry("二手目", "/attention:catchup"), False),
         ])
+        attrs = self.g.worktree_attrs(path)
+        self.assertEqual((attrs["role"], attrs["name"], attrs[wakenames.OPENED], attrs["account"], attrs["session"]),
+                         (role.PR, "#1", "pr", "a1", "bg0-full"))
+        self.assertNotIn("base", attrs)   # PR の部署は main に入れない
         self.assertTrue(by_number(out)["#1"].endswith("sent"))
 
     def test_a_new_pr_place_drops_the_desk_attrs_git_copied_from_the_head_office(self):
@@ -218,8 +224,10 @@ class Main(unittest.TestCase):
         rc, out = run_main(["--config", self.cfg], ports)
         self.assertEqual(rc, 0, out)
         place = next(w["path"] for w in ports.term.worktrees(src) if w["linked"])
-        # 写しは読み飛ばすだけでなく、消す。残るのは dispatch が開いた印（--say の知らせを受ける待ち受けが張られる）だけ
-        self.assertEqual(self.g.worktree_attrs(place, copies=True), {wakenames.OPENED: "pr"})
+        # 写しは読み飛ばすだけでなく、消す。残るのは PR の部署の属性だけ
+        got = self.g.worktree_attrs(place, copies=True)
+        self.assertEqual((got["role"], got["name"], got["session"]), (role.PR, "#1", "bg0-full"))
+        self.assertNotIn("pid", got)
         self.assertEqual(self.g.worktree_attrs(src)["role"], "窓口")
 
     def test_a_pr_place_gets_the_repos_gh_user(self):
@@ -233,7 +241,7 @@ class Main(unittest.TestCase):
         rc, out = run_main(["--config", self.cfg, "--no-second"], ports)
         self.assertEqual(rc, 0, out)
         place = next(w["path"] for w in ports.term.worktrees(src) if w["linked"])
-        self.assertEqual(self.g.worktree_attrs(place, copies=True), {wakenames.OPENED: "pr", "gh-user": "me-at-work"})
+        self.assertEqual(self.g.worktree_attrs(place, copies=True)["gh-user"], "me-at-work")
         self.g.unset_worktree_attr(place, "gh-user")
         rc, out = run_main(["--config", self.cfg, "--pr", "1", "--no-second"], FakePorts([pr(1)], git=self.g))
         self.assertEqual(rc, 0, out)
@@ -252,7 +260,7 @@ class Main(unittest.TestCase):
         rc, out = run_main(["--config", self.cfg, "--no-second"], ports)
         self.assertEqual(rc, 0)
         self.assertIn("#1: どのアカウントも元の clone を信頼していないので、Claude Code がフォルダの信頼の確認を出す", out)
-        self.assertIn(("run", "P0", typed("claude-a1")), ports.term.writes)
+        self.assertEqual(bg_starts(ports), [("P0", "#1")])
 
     def test_no_second_sends_only_catchup(self):
         ports = FakePorts([pr(1)], git=self.g)
@@ -398,7 +406,7 @@ class Issue(unittest.TestCase):
         rc, out = run_main(["--config", self.cfg, "--issue", "12", "--open-only"], ports)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.line(out), "issue #12 ログインを直す  feat/5  a1  opened")
-        self.assertIn(("run", "P0", typed("claude-a1")), ports.term.writes)
+        self.assertEqual(bg_starts(ports), [("P0", "#12")])
         self.assertEqual([w for w in ports.term.writes if w[0] == "prompt"], [])
         self.assertNotIn(report.SKIPPED, out)
 
