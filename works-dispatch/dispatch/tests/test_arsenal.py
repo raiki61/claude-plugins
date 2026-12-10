@@ -27,7 +27,8 @@ class FindRoot(unittest.TestCase):
 
     def test_named_root_under_home_is_expanded(self):
         named = self.launchable("clone")
-        with unittest.mock.patch.dict("os.environ", {"HOME": str(self.base)}):
+        # ~ を広げる元は、Windows では USERPROFILE、ほかでは HOME
+        with unittest.mock.patch.dict("os.environ", {"HOME": str(self.base), "USERPROFILE": str(self.base)}):
             self.assertEqual(arsenal.find_root({arsenal.ROOT_ENV: "~/clone"}), (named, ""))
 
     def test_named_root_without_the_launcher_stops_and_says_where(self):
