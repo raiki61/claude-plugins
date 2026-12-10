@@ -1280,6 +1280,7 @@ done
 - 持ち主に聞かずに決めた訳（公式の文書と、持ち主が前に決めた事）:
   - 頼みの挙げた 2 案（入口が arsenal のスキルの置き場を読んで選ばせる・入口の側に同じ名前のスキルを並べる）は、どちらも持ち主の望み（ワークフローの名前で直に呼ぶ）か「同じ入口を 2 つ残さない」に当たらない。読ませる形は 1 つのスキルの説明にワークフローの名前が出ず、並べる形は arsenal にワークフローが増えるたびにこちらに同じスキルを足す。
   - Claude Code の公式のフックは、プラグインのフックが Bash の入力を打つ前に書き換えられ（https://code.claude.com/docs/en/hooks の「PreToolUse decision control」の `updatedInput`）、プラグインのフックの書き換えは auto mode でも断られない（同じ文書の「PreToolUse `updatedInput` in auto mode」"a `command` hook in settings or a plugin's hooks file can change Bash … calls without this denial"）。arsenal の設計の言う「使う人の側の仕組みが認証を自分の子の環境に入れ、起動スクリプトをその子として呼ぶ形」（arsenal の docs/specs/launch.md の 5 章）にそのまま当たる。
+  - フックを打つのは `bun` で始まる部分コマンドを持つ Bash だけにした（フックの `if` の `Bash(bun *)`）。`a && b` の部分コマンドごとと、頭の `VAR=value` を外した形に当てる（https://code.claude.com/docs/en/hooks の「How `if` patterns match Bash commands」）。
   - 前の決め（タスク 12fe4f）が arsenal のプラグインを無効にしたのは、そのスキルが認証を足さずに止まる道を塞ぐためで、持ち主の言葉は入口が 2 つ在ることへの物だった。arsenal-auth を一緒に有効にすれば、そのスキルの起動はいつも認証を通るので道は塞がったまま、入口は arsenal のスキルの 1 種類になる。
   - 置き場を新しいプラグインにした訳: 頼みの「works-dispatch を入れていない人も使える」に合い、今のプラグイン（gates・tiers など）はどれも受け持つ用事が違う。受け持ちは前の入口と同じ仕組み。
 - 探した既製品と合わなかった訳: プラグインの `bin/`（Bash の PATH に載る。https://code.claude.com/docs/en/plugins-reference の「Standard layout」）は、arsenal のスキルが打つ `bun <置き場>/…` の 1 行を替えられない。SessionStart のフックの `CLAUDE_ENV_FILE`（https://code.claude.com/docs/en/hooks の「Persist environment variables」）はトークンを会話の全部の Bash に渡してしまう。プラグインの `userConfig` の秘密の値はフックと MCP の処理にだけ渡り、会話の Bash には渡らない（plugins-reference の「Reference a saved value」）。
