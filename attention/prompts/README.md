@@ -52,10 +52,10 @@
 
 ## dig-lines の指示文（lines/）
 
-`attention/workflows/dig-lines.js`（/attention:check-world が、今の head の依頼の行の記録が無いときに起動する、依頼の行を作る Workflow の script）の観点の文を `attention/prompts/lines/` に置く。生成器は `lines/` の md から作った関数を dig-lines.js の区画（`// ==== lines prompts ====` から `// ==== end of lines prompts ====` まで）として、部品 `attention/workflow-parts/dig-lines/*.js` の間に入れる。
+`attention/workflows/dig-lines.js` は、依頼の行（PR が作った仕組みを 1 件ずつ、その仕組みが補う前提と並べた一覧に、PR の目的と手段を添えたもの。dig-world.js の入力になる）を作る Workflow の script。/attention:check-world は、PR の今の先頭の commit について依頼の行を書き残した記録（`<PR>-steps/lines.json`）が無いときに、これを起動する。その観点の文を `attention/prompts/lines/` に置く。生成器は `lines/` の md から作った関数を dig-lines.js の区画（`// ==== lines prompts ====` から `// ==== end of lines prompts ====` まで）として、部品 `attention/workflow-parts/dig-lines/*.js` の間に入れる。
 
 - `PURPOSE_PROMPT.md`: 段「目的と手段」。PR の目的の 1 文と、PR が選んだ手段を返す。
-- `LINES_PROMPT.md`: 段「依頼の行」。PR が作る仕組みと、それが補う前提（部品を言えないときはその訳）を返す。
+- `LINES_PROMPT.md`: 段「依頼の行」。PR が作る仕組みと、それが補う前提を返す。仕組みの部品を言えない PR（版の番号を上げるだけなど）では、言えない理由を返す。
 
 並べ方の文（PR の会話と差分のファイルの置き場と、読むだけの決まり。script の `FILES`）は script の中に在る。
 
