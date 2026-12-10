@@ -90,10 +90,13 @@ class FlowReport(FlowWorld, unittest.TestCase):
     def test_for_a_delivered_ask_that_another_department_sent_as_a_child_returns_its_continuation(self):
         # ほかの部署が cause 付きの --ask で回した子のタスクを受けて結果報告し、次のタスクを受けた後でも、--for <その番号> は
         # その結果報告の続きとして同じ依頼元へ返す（子の行はほかの部署が回した物で、この部署の返し先でない。タスク 29c190）
-        provision.mark(self.src, self.src, {"ask": "p0"}, self.g)   # 頼む側が受けていて、まだ結果報告していないタスク（子の cause になる）
+        # 頼む側が受けていて、まだ結果報告していないタスク（子の cause になり、その依頼元が子の行の cause_boss に残る）
+        provision.mark(self.src, self.src, {"ask": "p0", "boss": "社長室", "boss-session": "s-boss"}, self.g)
         summary = self.ask_then_summary(GOOD)
         self.assertEqual(self.main(self.place, "--deliver", summary)[0], 0)
         first = self.g.worktree_attrs(self.place)["ask"]
+        (child,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "ask" and r.get("id") == first]
+        self.assertEqual((child["cause"], child["cause_boss"]["name"]), ("p0", "社長室"))   # --for first は、ほかの部署が回した子の行に当たる
         sent = [r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and "status" in r]
         self.assertEqual(self.main(self.src, "--ask", "調べ", "--text", "別の件")[0], 0)
         second = self.take_queued()["id"]

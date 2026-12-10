@@ -6,7 +6,8 @@
 ログに知らせの 1 行を足す。居なければ、窓に打たずに依頼元の会話の宛先へログの知らせを置き、--say と同じに待ち受けに渡させる
 （says.asker_route・says.post_to_asker）。属性に結果報告済み（company.delivered）を書く。
 --for <タスク番号> を添えれば、--forward で回して閉じたタスクの依頼元（ログの forwarded の行）か、cause 付きの --ask で回した子のタスクの
-元のタスクの依頼元（元のタスクの kind ask の行）へ返し、今受けているタスクは閉じない。
+元のタスクの依頼元（元のタスクの kind ask の行）へ返し、今受けているタスクは閉じない。この部署が回した行が無く、番号が前に結果報告した
+タスク（company.delivered）なら、その結果報告と同じ依頼元へ、そのタスクの続きとして返す（_pick_told）。
 
 orders.py から分けた（orders.py と landing.py が互いを import する循環を解くため。結果報告の後のメインブランチのそろえ〔deliver_close.follow_main〕が
 landafter〔旧 landing〕を読む。タスク 431aaa）。Stop フック（orders.py stop）はこのファイルを読まない。
@@ -40,7 +41,8 @@ from ports import term
 
 def deliver_summary(a, ports, cwd):
     """--deliver。終了の値を返す（2 は要約の項目が足りず送らなかった）。--for <タスク番号> なら、--forward で回して閉じたタスクか、cause
-    付きの --ask で回した子のタスクの元のタスクの依頼元へ返し、今受けているタスク（company.ask）は閉じない。
+    付きの --ask で回した子のタスクの元のタスクの依頼元へ、前に結果報告したタスクならその結果報告と同じ依頼元へ返し、今受けているタスク
+    （company.ask）は閉じない。
     段（_Delivery を順に渡す。どれかが終了の値を返せば、そこで止まる）: 返すタスクを決める（_pick_task）→ 要約を読む（_read_summary）→
     頭書きと見出しの形（_check_form）→ 項目と持ち主の問いの写し（_check_items）→ 依頼元の引き継ぎを読み替える（_follow_heir）→
     担当者（_check_holders）→ 結果報告の検査（_run_deliver_check）→ 依頼元が自分なら閉じる（_deliver_to_self）→ 依頼元への届け方
