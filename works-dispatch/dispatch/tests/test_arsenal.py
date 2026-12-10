@@ -29,7 +29,10 @@ class FindRoot(unittest.TestCase):
         named = self.launchable("clone")
         # ~ を広げる元は、Windows では USERPROFILE、ほかでは HOME
         with unittest.mock.patch.dict("os.environ", {"HOME": str(self.base), "USERPROFILE": str(self.base)}):
-            self.assertEqual(arsenal.find_root({arsenal.ROOT_ENV: "~/clone"}), (named, ""))
+            root, why = arsenal.find_root({arsenal.ROOT_ENV: "~/clone"})
+        # Windows の expanduser は ~ だけを置き換え、残りの / はそのまま残すので、字でなく置き場として比べる
+        self.assertEqual(why, "")
+        self.assertEqual(pathlib.Path(root), pathlib.Path(named))
 
     def test_named_root_without_the_launcher_stops_and_says_where(self):
         root, why = arsenal.find_root({arsenal.ROOT_ENV: str(self.base)})
