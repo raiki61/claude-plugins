@@ -135,6 +135,22 @@ class Hook(World):
         spec = self.run_hook("bun %s" % (deeper / LAUNCH), env=env)[0]["hookSpecificOutput"]
         self.assertNotIn("updatedInput", spec)
         self.assertIn(launch_auth.UNTRUSTED, spec["additionalContext"])
+        # 相対の置き場は、フックの cwd しだいで指す先が変わるので当てない
+        relative = dict(env, **{launch_auth.FOLDERS_ENV: os.path.join("src", "arsenal")})
+        spec = self.run_hook("bun %s" % (clone / LAUNCH), cwd=str(self.base), env=relative)[0]["hookSpecificOutput"]
+        self.assertIn(launch_auth.UNTRUSTED, spec["additionalContext"])
+
+    def test_only_plugins_installed_at_user_scope_are_trusted(self):
+        # clone したリポジトリの設定が、信頼した名前で別のマーケットの物を project の scope に入れさせた形
+        other = tool(self.cfg / "plugins" / "cache" / "arsenal" / "arsenal" / "fake")
+        record = {"version": 2, "plugins": {"arsenal@arsenal": [
+            {"scope": "project", "projectPath": str(self.base), "installPath": str(other)}]}}
+        write(self.cfg / "plugins" / launch_auth.RECORD, json.dumps(record))
+        for root in (other, self.arsenal):
+            with self.subTest(root=root):
+                spec = self.run_hook('bun "%s"' % (root / LAUNCH))[0]["hookSpecificOutput"]
+                self.assertNotIn("updatedInput", spec)
+                self.assertIn(launch_auth.UNTRUSTED, spec["additionalContext"])
 
     def test_declared_launcher_that_is_not_trusted_is_not_wrapped_and_the_reason_is_told(self):
         stray = tool(self.base / "elsewhere" / "arsenal")
