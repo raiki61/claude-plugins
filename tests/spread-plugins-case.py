@@ -155,7 +155,9 @@ class FakeWorld:
             return 128, "fatal: invalid object name 'origin/main'"
         if argv[4] == "origin/main:.claude-plugin/marketplace.json":
             return 0, json.dumps({"plugins": [{"name": "a", "source": "./a"}, {"name": "gone", "source": "./gone"},
-                                              {"name": "attention", "source": "./attention"}]})
+                                              {"name": "attention", "source": "./attention"},
+                                              # ほかのリポジトリを指す項目は版を照合しない（plugin.json を読みに来れば下の AssertionError で落ちる）
+                                              {"name": "elsewhere", "source": {"source": "github", "repo": "o/elsewhere"}}]})
         if argv[4] in ("origin/main:a/.claude-plugin/plugin.json", "origin/main:gone/.claude-plugin/plugin.json",
                        "origin/main:attention/.claude-plugin/plugin.json"):
             return 0, json.dumps({} if self.main == SHA else {"version": self.main})
