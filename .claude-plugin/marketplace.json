@@ -45,12 +45,20 @@
       "name": "rent-or-buy",
       "source": "./rent-or-buy",
       "strict": false
+    },
+    {
+      "name": "arsenal",
+      "source": {
+        "source": "github",
+        "repo": "raiki61/arsenal"
+      }
     }
   ],
   "renames": {
     "coldwrite": "gates",
     "graphloops": null,
     "works-factory": null,
-    "works": null
+    "works": null,
+    "arsenal-auth": null
   }
 }

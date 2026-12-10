@@ -5,7 +5,7 @@
 （実例: works-dispatch の dispatch の説明が「issue #1300」の「 #」から後ろを YAML の注釈として読み捨てられ、いつ使うかが一覧から落ちていた）。
 
 使い方: python3 tests/skill-descriptions-case.py <場合>
-- tree: リポジトリの全部のプラグイン（.claude-plugin/marketplace.json の source）の skills/*/SKILL.md・commands/**/*.md・agents/*.md を見る
+- tree: リポジトリの全部のプラグイン（.claude-plugin/marketplace.json の相対パスの source）の skills/*/SKILL.md・commands/**/*.md・agents/*.md を見る
 - arms: 下の検査の 1 つずつが、壊した例で落ち、壊していない例で通ることを見る（チェックが空振りしていないか）
 
 見ること（どれも出典で決まる物だけ。短い目安の上限は持ち主が決めるまで足さない）:
@@ -96,6 +96,8 @@ def targets(root):
     market = json.loads((root / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     found, bad = [], []
     for plugin in market["plugins"]:
+        if not isinstance(plugin["source"], str):   # ほかのリポジトリを指す項目（arsenal）は、そのリポジトリが見る（docs/standards/plugin-manifest.md の決まり 6）
+            continue
         src = root / plugin["source"]
         manifest = src / ".claude-plugin" / "plugin.json"
         declared = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
@@ -229,7 +231,8 @@ def _scan_arms(d):
             json.dumps({"name": p, **({"skills": "./other"} if p == "moved" else {})}), encoding="utf-8")
     (r / ".claude-plugin").mkdir()
     (r / ".claude-plugin" / "marketplace.json").write_text(json.dumps(
-        {"plugins": [{"name": p, "source": f"./{p}"} for p in ("full", "moved", "empty", "tool")]}), encoding="utf-8")
+        {"plugins": [{"name": p, "source": f"./{p}"} for p in ("full", "moved", "empty", "tool")]
+                   + [{"name": "elsewhere", "source": {"source": "github", "repo": "o/elsewhere"}}]}), encoding="utf-8")
     found, bad = scan(r)
     kinds = sorted((f.relative_to(r).as_posix(), k) for f, k in found)
     assert kinds == [("full/agents/w.md", "agent"), ("full/commands/sub/z.md", "command"), ("full/commands/y.md", "command"),

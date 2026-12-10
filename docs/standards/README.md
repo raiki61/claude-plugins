@@ -16,7 +16,7 @@
 決め方: 標準は Claude Code の公式の文書と、公式の検査のコマンド `claude plugin validate`（以下「公式の検査」）を正にして書く。手元の好みでは決めない。
 公式に決まりが無い所だけ、このリポジトリの今の多数の形を標準にする。
 
-対象: marketplace に載るプラグイン。中心は 5 つ（attention・convergence-loops・gates・tiers・works-dispatch）で、rent-or-buy は標準ごとの「対象」に書いたとおり。外すプラグインは無い（works は 2026-12-09 にプラグインごと消した）。graphloops と works-factory は 2026-12-06 にプラグインごと消したので、下の台帳の graphloops と works-factory の行は記録として残す。
+対象: marketplace に載り、ファイルがこのリポジトリの中に在るプラグイン（項目の source が相対パスの物）。一覧に載せた、ほかのリポジトリのプラグイン（arsenal）は、そのリポジトリの決まりが見る（[配る形の標準](plugin-manifest.md) の決まり 6）。中心は 5 つ（attention・convergence-loops・gates・tiers・works-dispatch）で、rent-or-buy は標準ごとの「対象」に書いたとおり。外すプラグインは無い（works は 2026-12-09 にプラグインごと消した）。graphloops と works-factory は 2026-12-06 にプラグインごと消したので、下の台帳の graphloops と works-factory の行は記録として残す。
 
 ## 標準の一覧
 

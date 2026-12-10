@@ -64,12 +64,21 @@ def official_gaps(report, plugins, root):
         m = re.match(r"plugins\[(\d+)\]", w.get("path") or "")
         name = plugins[int(m.group(1))]["name"] if m and int(m.group(1)) < len(plugins) else None
         out.append((name, "warning", f"警告 {w.get('path')}: {w.get('message')}"))
-    dirs = {(root/p["source"]).resolve(): p["name"] for p in plugins}
+    dirs = {(root/p["source"]).resolve(): p["name"] for p in plugins if local(p)}
     for a in report.get("advice") or []:
         f = (root/(a.get("file") or "")).resolve()   # 相対のパスはルートから引く（絶対のパスは root/ を付けても変わらない）
         name = next((n for d, n in dirs.items() if f.is_relative_to(d)), None)
         out.append((name, "advice", f"助言 {a.get('file')}: {a.get('message')}"))
     return out
+
+
+def local(entry):
+    """marketplace の項目が、このリポジトリの中のフォルダを指すか（相対パスの source）。
+
+    ほかのリポジトリを指す項目（source が github などの object。arsenal）は、ファイルがこのリポジトリに無いので、決まり 2〜4 の
+    手書きのチェックで見ない。その物の形はその物のリポジトリが守る（標準の「対象」）。項目そのもの（決まり 3 の description・version）は見る。
+    """
+    return isinstance(entry.get("source"), str)
 
 
 def entry_gap(entry):
@@ -125,6 +134,12 @@ def self_check():
     assert entry_gap({"name": "a", "description": "x"}) and entry_gap({"name": "a", "version": "1.0.0"}), \
         "配る形のチェックが、項目の説明・版を拾えていない"
     assert entry_gap({"name": "a", "source": "./a", "strict": False}) is None, "配る形のチェックが、説明の無い項目まで拾っている"
+    assert local({"name": "a", "source": "./a"}) and not local({"name": "g", "source": {"source": "github", "repo": "o/g"}}), \
+        "配る形のチェックが、このリポジトリの中の項目とほかのリポジトリを指す項目を見分けられていない"
+    ext = [*pl, {"name": "g", "source": {"source": "github", "repo": "o/g"}}]
+    assert [(n, k) for n, k, _ in official_gaps({"success": True, "manifest": {"warnings": [{"path": "plugins[2] x", "message": "m"}]},
+                                                 "advice": [{"file": "/r/a/README.md", "message": "m"}]}, ext, root)] == \
+        [("g", "warning"), ("a", "advice")], "公式の検査の読み取りが、ほかのリポジトリを指す項目の在る一覧で割り当てを損ねている"
     assert manifest_gap({"description": " "}) and manifest_gap({"description": "x"}) is None and manifest_gap({}) is None, \
         "配る形のチェックが、plugin.json の空白だけの説明を見分けられていない"
     assert author_gap({"author": {"name": "x"}}, "o"), "配る形のチェックが、別の名前の作者を拾えていない"
@@ -159,12 +174,14 @@ def main():
     assert EXEMPT <= set(listed), f"外す物 {sorted(EXEMPT - set(listed))} が marketplace.json に無い（外す一覧から消す）"
     gaps = official_gaps(report, mk["plugins"], ROOT)
     for name, entry in sorted(listed.items()):
-        sub = ROOT/entry["source"]
-        d = json.loads((sub/".claude-plugin/plugin.json").read_text(encoding="utf-8"))
-        readme = sub/"README.md"
-        text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
-        gaps += [(name, "repo", g) for g in (entry_gap(entry), manifest_gap(d), author_gap(d, mk["owner"]["name"]),
-                                     install_gap(name, mk["name"], text)) if g]
+        found = [entry_gap(entry)]
+        if local(entry):
+            sub = ROOT/entry["source"]
+            d = json.loads((sub/".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+            readme = sub/"README.md"
+            text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
+            found += [manifest_gap(d), author_gap(d, mk["owner"]["name"]), install_gap(name, mk["name"], text)]
+        gaps += [(name, "repo", g) for g in found if g]
     bad = [f"{name or 'marketplace'}: {g}（docs/standards/plugin-manifest.md）"
            for name, kind, g in gaps if name not in EXEMPT or kind == "error"]
     # 外した物が標準を満たしたら、外す一覧に残る理由が無い
