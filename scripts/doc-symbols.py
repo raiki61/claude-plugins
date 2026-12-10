@@ -87,7 +87,7 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "ANTHROPIC_API_KEY",
                   # 共通の認証の部品（libs/claude-auth/claude_auth.py）が読む、利用者の鍵の窓口の環境変数（CLAUDE_KEYCHAIN_SERVICE と同じく
                   # このリポジトリが定める名で、モジュールの定数は HELPER_ENV。os.environ の写しから読む）
                   "CLAUDE_TOKEN_HELPER",
-                  # arsenal-auth のフック（arsenal-auth/hooks/arsenal_auth.py）が os.environ の写しから読む、arsenal の clone の置き場の環境変数
+                  # 前の arsenal-auth のフックが読んだ、arsenal の clone の置き場の環境変数（docs/reform/ledger.md の記録が名指す。2026-12-10 に launch-auth へ替えて読まなくなった）
                   "ARSENAL_ROOT",
                   # 写しの台帳のファイル名（attention の perspectives/COPIED_FROM など。写した元の commit を書く）
                   "COPIED_FROM",

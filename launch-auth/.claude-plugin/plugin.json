@@ -1,0 +1,21 @@
+{
+  "name": "launch-auth",
+  "description": "スキルが会話の Bash から打つ起動スクリプトのうち、使う人が信頼すると決めた物にだけ、Claude の認証を足すフックだけのプラグイン。会話の Bash の子には Claude Code のログインのトークンが渡らないので、Claude を呼ぶツール（arsenal など）の起動の 1 行を、打つ前に認証を足して起動する形に書き換える。どの 1 行かは、ツールの側が自分の plugin.json の metadata に宣言し、誰を信頼するかは、このプラグインの設定（trusted_plugins・trusted_folders）に使う人が書く。スキルは持たない。",
+  "author": {
+    "name": "raiki61"
+  },
+  "userConfig": {
+    "trusted_plugins": {
+      "type": "string",
+      "title": "信頼するプラグイン",
+      "description": "宣言した起動スクリプトに認証を渡してよい、入れたプラグインの <名前>@<マーケット>。複数なら空白で区切る（例: arsenal@arsenal）。",
+      "default": ""
+    },
+    "trusted_folders": {
+      "type": "string",
+      "title": "信頼する置き場",
+      "description": "宣言した起動スクリプトに認証を渡してよい clone の置き場（plugin.json の在るルート）。複数なら : で区切る（Windows は ;）。~ と、区切りをまたがない * を使える。",
+      "default": ""
+    }
+  }
+}

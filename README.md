@@ -19,7 +19,7 @@ This marketplace ships 7 plugins. Install only the ones you need. If you are not
 | **attention** | Shows which of your open pull requests and issues is waiting for you, and where you left off | [README](attention/README.md) |
 | **works-dispatch** | Opens a Claude Code session in its own workspace for each task, hands it the request, and has it return a summary | [README](works-dispatch/README.md) |
 | **tiers** | Checks that the external tools a plugin needs are in place | [README](tiers/README.md) |
-| **arsenal-auth** | Adds Claude's authentication to [arsenal](https://github.com/raiki61/arsenal)'s launcher when you run arsenal's skills from a conversation | [README](arsenal-auth/README.md) |
+| **launch-auth** | Adds Claude's authentication to the launchers you trust (for example [arsenal](https://github.com/raiki61/arsenal)'s) when a skill starts them from a conversation | [README](launch-auth/README.md) |
 | **rent-or-buy** | Decides by calculation alone between paying a little each time and paying once, for example when to stop sending keepalive requests or when to compact a conversation | [README](rent-or-buy/README.md) |
 
 ## Install

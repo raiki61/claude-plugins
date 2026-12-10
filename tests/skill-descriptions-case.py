@@ -105,7 +105,7 @@ def targets(root):
         mine = ([(f, "skill") for f in sorted(src.glob("skills/*/SKILL.md"))]
                 + [(f, "command") for f in sorted(src.glob("commands/**/*.md"))]
                 + [(f, "agent") for f in sorted(src.glob("agents/*.md"))])
-        # bin/ のコマンドだけを配るプラグイン（rent-or-buy）とフックだけを配るプラグイン（arsenal-auth）は説明を持たないが、空回りではない
+        # bin/ のコマンドだけを配るプラグイン（rent-or-buy）とフックだけを配るプラグイン（launch-auth）は説明を持たないが、空回りではない
         if not mine and not any(f.is_file() for f in src.glob("bin/*")) and not (src / "hooks" / "hooks.json").is_file():
             bad.append(f"{plugin['name']}: スキル・コマンド・役が 1 つも見つからない（走査が空回りしている）")
         found += mine
