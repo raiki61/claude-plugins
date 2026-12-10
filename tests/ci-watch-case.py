@@ -23,9 +23,10 @@
 - unreachable: gh が通信の失敗（proxy への接続の時間切れなど）で GitHub に届かなかった回も、利用制限と同じく 0 で黙って時刻を覚え、
   REPEAT を過ぎても続けば 1 で知らせる。利用制限と交互に続いても時刻は替えない。HTTP 502 のような届いた上での失敗は 1 のまま。
   NET の字のどれでも黙り、赤の run の job を読む所で届かなかった回も黙る
-- fixed-by-commit: 赤の run の commit より後の main の commit のメッセージが、その run の番号を書いていれば、知らせた記録もタスクも
-  無い clone でも直し済みとみて 0 で黙る（ほかの機械の clone から直した赤）。桁の違う番号には当てない。git log が読めなければ知らせる。
-  直し済みの run より新しい赤の run が決着すれば、その run の commit から読み直して知らせる。直し済みとみた赤は知らせ済みに足さず、
+- fixed-by-commit: 最新の赤の run の commit より後の main の commit のメッセージが、続いた赤（最後の緑より後の赤の run）のどれかの
+  番号を書いていれば、知らせた記録もタスクも無い clone でも直し済みとみて 0 で黙る（ほかの機械の clone から直した赤と、直しより前の
+  commit の run が直しの後に赤で決着した回）。桁の違う番号と、最後の緑より前の赤の番号には当てない。git log が読めなければ知らせる。
+  直しを含む commit の run が赤で決着すれば（その commit より後に番号を書いた commit が無い）、その run の commit から読み直して知らせる。直し済みとみた赤は知らせ済みに足さず、
   前に知らせた記録も消さない。ほかの workflow の直していない赤と並べば、そちらだけを知らせる
 - often: 直近 7 日に main で赤が始まった回（緑の次の赤。続いた赤は 1 回）が 2 回より多ければ、ADR 0077 の見直す条件として知らせる。
   2 回まで・7 日より前の赤・落ちた job がどれも step 0 の取り消しの赤は数えない。読む数が 7 日を覆わなければ、7 日の分を引き直す
@@ -548,11 +549,21 @@ def fixed_by_commit():
     check(code == 1 and "/runs/42609686710" in out, f"桁の違う番号を直し済みと読んだ: {code} {out}")
     code, out = go(Fake(setup(), [TEST], runs, log=(128, "")))
     check(code == 1 and "/runs/42609686710" in out, f"git log が読めない回に直し済みとみて黙った: {code} {out}")
+    # 直しより後の commit b の run が赤で決着した: b より後に番号を書いた commit は無い
     newer = {1: [r(42609686799, "failure", "b", "2026-10-19T03:00:00Z"), *runs[1]]}
-    fake = Fake(d, [TEST], newer, log=(0, fix))
+    fake = Fake(d, [TEST], newer, log={"aaaaaaaa..origin/main": (0, fix)})
     code, out = go(fake)
     check(code == 1 and "/runs/42609686799" in out and fake.logs[0][-1] == "bbbbbbbb..origin/main",
-          f"直し済みの run より新しい赤の run を、その run の commit から読み直して知らせない: {code} {out} {fake.logs}")
+          f"直しを含む commit の赤の run を、その run の commit から読み直して知らせない: {code} {out} {fake.logs}")
+    # 直しより前の commit b の run が、直しの後に赤で決着した: b より後の直しの commit が、続いた赤の前の run の番号を書いている
+    fake = Fake(setup(), [TEST], newer, log={"bbbbbbbb..origin/main": (0, fix)})
+    code, out = go(fake)
+    check(code == 0 and "e8721ecb" in out and "/runs/42609686799" not in out,
+          f"直しより前の commit の赤の run を、続いた赤の番号を書いた直しが後に在るのに知らせた: {code} {out}")
+    # 最後の緑より前の赤（終わった赤の続き）の番号は、今の赤の直しと読まない
+    old = {1: [r(42609686799, "failure", "b", "2026-10-19T03:00:00Z"), r(6, "success", "0"), r(42609686710, "failure", "a")]}
+    code, out = go(Fake(setup(), [TEST], old, log={"bbbbbbbb..origin/main": (0, fix)}))
+    check(code == 1 and "/runs/42609686799" in out, f"最後の緑より前の赤の番号を、今の赤の直しと読んだ: {code} {out}")
     print("FIXED_BY_COMMIT_OK")
 
 
