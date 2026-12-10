@@ -128,7 +128,7 @@ class Hook(World):
         deeper = tool(self.base / "worktrees" / "arsenal" / "a" / "b")
         folders = os.pathsep.join([str(clone), str(self.base / "worktrees" / "arsenal" / "*")])
         env = dict(self.env, **{launch_auth.PLUGINS_ENV: "", launch_auth.FOLDERS_ENV: folders})
-        # 相対のパスは cwd から読む
+        # 起動スクリプトの相対のパスは cwd から読む
         self.assert_wrapped("bun %s workflow list" % LAUNCH, lambda t: self.wrapped(clone / LAUNCH, t) + " workflow list",
                             cwd=str(clone), env=env)
         self.assert_wrapped("bun %s" % (work / LAUNCH), lambda t: self.wrapped(work / LAUNCH, t), env=env)
