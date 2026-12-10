@@ -249,6 +249,13 @@ def told_while_open():
           f"回答待ちのタスクを、開いたまま REPEAT を過ぎた件として知らせない: {code} {out}")
     check(old["id"] not in "".join(x for x in out.splitlines() if "--withdraw" in x),
           f"回答待ちのタスクを --withdraw で閉じよと言った: {out}")
+    # 開いているのが人の回答待ちのタスクだけなら、REPEAT を過ぎても同じ件を知らせ直さず、待つ訳を添えて黙る（部署は止まっていない）
+    d = setup(handed(old) + [wait])
+    fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]})
+    go(fake)
+    code, out = go(fake)
+    check(code == 0 and f"回答待ちのタスク {old['id']}" in out,
+          f"開いているのが回答待ちのタスクだけなのに、REPEAT を過ぎた件として知らせ直した: {code} {out}")
     print("TOLD_WHILE_OPEN_OK")
 
 
