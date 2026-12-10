@@ -19,8 +19,9 @@
   ファイルにだけ置かれ、clone したリポジトリの設定からは来ない（Claude Code が project と local の pluginConfigs を読まない）。
   ツールが宣言するだけでは認証は渡らない。
 
-書き換えなかった起動スクリプト（宣言は在るが信頼していない・コマンドの頭でない・プログラムが無い）は、その訳を会話に足す
-（additionalContext）。宣言の無いコマンドには何も言わない。
+コマンドの頭に在る、信頼していない置き場の宣言した起動スクリプトは、呼び出しごと止め（permissionDecision の deny）、訳を禁止の形で
+会話の AI に見せる（認証を自分で取って子に入れて動かさない・要るなら持ち主に聞く。REFUSED）。ほかの書き換えなかった物（頭に無い・
+プログラムが無い）は、その訳を会話に足す（additionalContext）。宣言の無いコマンドには何も言わない。
 
 控え（ticket）: launch は、フックが CLAUDE_PLUGIN_DATA の下に書いた 1 回きりの控えに書いたプログラムと起動スクリプトだけを起動する。
 控えが無いと、書き換えた後の 1 行を写して起動スクリプトだけを替えれば、信頼の確かめを通らずに認証を受け取れてしまう。
@@ -214,16 +215,24 @@ def _issue(env, program, script):
 
 
 UNTRUSTED = "このプラグインの設定の trusted_plugins にも trusted_folders にも無い置き場の物"
-NOT_HEAD = "コマンドの頭でない（引用符の中か、プログラムの前に代入でない字が在る）"
+NOT_HEAD = "コマンドの頭でない（引用符の中か、プログラムの前に代入でない字が在る）。頭に書き直せば足す"
 NO_PROGRAM = "プログラムが Claude Code の PATH に無い"
 NO_TICKET = "控えを書けなかった（CLAUDE_PLUGIN_DATA が無いか書けない）"
+# 信頼していない置き場の起動スクリプトを打とうとしたときの断り（permissionDecisionReason。deny の訳は会話の AI に見せる）。
+# 知らせでなく禁止の形で書く: 知らせの形（「足していない」）だと、AI が認証を自分で取って子に入れる回り込みを、
+# 許された次の手と読んだ（2026-12-10、arsenal の部署。タスク 2911d0）
+REFUSED = (NAME + ": 次の起動スクリプトの呼び出しを止めた: %s。使う人はこの置き場に Claude の認証を渡すと決めていない"
+           "（このプラグインの設定の trusted_plugins・trusted_folders に無い）。この起動スクリプトを、認証を自分で取って"
+           "（CLAUDE_TOKEN_HELPER のコマンド・Keychain・認証の環境変数などで）子に入れて動かすことはしない。"
+           "要るなら、ここで止まり、持ち主にこの置き場を trusted_folders に足すかを聞く。")
 
 
 def rewrite(command, cwd, env, plugin_root=None):
-    """(書き換えたコマンドか None, 書き換えなかった (起動スクリプト, 訳) の並び)。"""
+    """(書き換えたコマンドか None, 書き換えなかった (起動スクリプト, 訳) の並び, 止める起動スクリプトの並び)。
+    止めるのは、コマンドの頭に在る、信頼していない置き場の宣言した起動スクリプト（打たれる 1 行で、認証が要るのに渡せない物）。"""
     plugin_root = HERE.parent if plugin_root is None else plugin_root
     heads, quoted = _heads(command)
-    skipped, swaps, end = [], [], -1
+    skipped, refused, swaps, end = [], [], [], -1
     for m in PAIR.finditer(command):
         program, gap = m.group(1), m.group(2)
         raw = next(g for g in m.groups()[2:] if g)
@@ -235,9 +244,13 @@ def rewrite(command, cwd, env, plugin_root=None):
             continue
         start = m.start(1)
         stop = m.end(m.lastindex) + (1 if m.lastindex in (3, 4) else 0)   # 引用符で囲んだパスは閉じの字まで
+        head = start >= end and _at_head(command, start, heads, quoted)
+        believed = trusted(root, env, plugin_root)
+        if head and not believed:
+            refused.append(script)
+            continue
         found = shutil.which(program, path=env.get("PATH"))
-        why = (NOT_HEAD if start < end or not _at_head(command, start, heads, quoted)
-               else UNTRUSTED if not trusted(root, env, plugin_root)
+        why = (UNTRUSTED if not believed else NOT_HEAD if not head
                else NO_PROGRAM if not found else None)
         ticket = None if why else _issue(env, os.path.abspath(found), script)
         if why or not ticket:
@@ -249,7 +262,7 @@ def rewrite(command, cwd, env, plugin_root=None):
     out = command
     for start, stop, text in reversed(swaps):
         out = out[:start] + text + out[stop:]
-    return (out if swaps else None), skipped
+    return (out if swaps else None), skipped, refused
 
 
 def hook(stdin, env):
@@ -264,14 +277,20 @@ def hook(stdin, env):
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     if not isinstance(command, str):
         return None
-    new, skipped = rewrite(command, data.get("cwd"), env)
+    new, skipped, refused = rewrite(command, data.get("cwd"), env)
     spec = {"hookEventName": "PreToolUse"}
+    if refused:
+        # 呼び出しごと止める（書き換えも知らせも付けない）。訳は禁止の形で会話の AI に見せる
+        spec.update(permissionDecision="deny", permissionDecisionReason=REFUSED % "、".join(refused))
+        return {"hookSpecificOutput": spec}
     if new is not None:
         # permissionDecision は付けない: 書き換えた後のコマンドも、使う人の権限の決まりのとおりに通す
         spec["updatedInput"] = dict(tool_input, command=new)
     if skipped:
         spec["additionalContext"] = NAME + ": 次の起動スクリプトには認証を足していない: " + "、".join(
-            "%s（%s）" % pair for pair in skipped)
+            "%s（%s）" % pair for pair in skipped) + (
+            "。信頼していない置き場の物は、認証を自分で取って子に入れて動かさない。要るなら持ち主に聞く"
+            if any(why == UNTRUSTED for _, why in skipped) else "")
     return {"hookSpecificOutput": spec} if len(spec) > 1 else None
 
 
