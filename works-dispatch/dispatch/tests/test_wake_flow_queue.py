@@ -385,11 +385,11 @@ class WakeFlowQueue(FlowBase):
         self.assertEqual(rc, 2, out)
         self.assertIn("役の無い場所", out)
         self.assertEqual([r for r in deliver.records(self.inbox) if isinstance(r.get("to"), str)], [])
-        # --nudge も同じ引き方で場所に当たり、役の無い会話には促す物が無いと訳を出して止める（会社が開いていないとは言わない）
+        # --nudge も同じ引き方で場所に当たり、役の無い場所には促す物が無いと訳を出して止める（会社が開いていないとは言わない）
         company = os.path.basename(os.path.normpath(self.src))
         rc, out = self.main(self.src, "--nudge", f"{company}/feat/7")
         self.assertEqual(rc, 2, out)
-        self.assertIn("役の無い会話", out)
+        self.assertIn("役の無い場所", out)
         self.assertNotIn("開いていない", out)
         provision.mark(place, self.src, {"role": role.PR, "name": "#7", wakenames.OPENED: "pr", "account": "a1"}, self.g)
         to = self.listen("#7", self.g.git_dir(place))

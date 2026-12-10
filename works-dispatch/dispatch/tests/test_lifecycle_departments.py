@@ -172,14 +172,14 @@ class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
         dept, path = self.place(3), self.place(1)
         ports = FakePorts([pr(1), pr(3)], git=self.g)
         self.talking_in(ports, dept)
-        old = self.talking_in(ports, path)
+        old = self.pr_department(ports, path, 1)
         ports.acts = {n: {"reviewers": True, "last_other": 500.0} for n in (1, 3)}
         self.department(dept)
         rc, out = run_main(self.cfg, ports)
         self.assertEqual(rc, 0, out)
         self.assertTrue(line(out, 1).endswith("refreshed"), out)
-        self.assertEqual([x for x in ports.term.writes if x[0] == "prompt" and x[2] == "/exit"],
-                         [("prompt", old["pane_id"], "/exit", False)])
+        self.assertEqual(ports.stopped, ["s-pr1"])   # PR の部署の会話だけを止めた（部署の会話は止めない）
+        self.assertIn(("close_workspace", old["workspace_id"]), ports.term.writes)
 
     def test_off_turn_departments_window_is_closed_and_its_conversation_and_worktree_kept(self):
         # 持ち主「部署も同じ扱いにして」（2026-10-29、guided-resolver）: 窓だけ閉じ、裏の会話は /exit も stop もしない

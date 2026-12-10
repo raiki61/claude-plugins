@@ -300,7 +300,8 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
         self.assertEqual(self.g.head_sha(path), rewritten)
         self.assertIn("force-push", out)
 
-    def test_refresh_does_not_close_a_workspace_with_another_busy_pane(self):
+    def test_refresh_does_not_stop_the_conversation_or_close_a_workspace_with_another_busy_pane(self):
+        # 作業場を閉じられないなら、会話を止める前に断る（止めた後に閉じられず、会話の無い窓が残るのを防ぐ）
         path = self.place(1)
         ports = FakePorts([pr(1)], git=self.g)
         old = self.pr_department(ports, path, 1)
@@ -309,8 +310,9 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
         rc, out = run_main(self.cfg, ports)
         self.assertTrue(line(out, 1).endswith("close_failed"), out)
-        self.assertNotIn(("close_workspace", old["workspace_id"]), ports.term.writes)
-        self.assertFalse([w for w in ports.term.writes if w[0] in ("run", "open_worktree", "create_worktree")])
+        self.assertIn(f"ペイン {extra['pane_id']} の前でシェルでない物が動いているので、会話を止めずに残した", out)
+        self.assertEqual((ports.term.writes, ports.stopped), ([], ()))
+        self.assertEqual(self.g.worktree_attrs(path)["session"], "s-pr1")
 
     def test_refresh_keeps_the_conversation_when_the_attach_window_does_not_return_to_the_shell(self):
         # 窓の attach の画面が Ctrl+Z と Esc でもシェルに戻らなければ、前の会話を止めず、作業場も閉じない（新しい会話を重ねない）
