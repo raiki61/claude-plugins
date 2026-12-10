@@ -1,7 +1,7 @@
-"""会話の Bash が打つ起動スクリプトのうち、使う人が信頼すると決めた物だけを、Claude の認証を足した子として起動させる。
+"""会話の Bash が打つ、ツールが宣言した起動スクリプトを、Claude の認証を足した子として起動させる。
 
   run-python.sh launch_auth.py hook                     PreToolUse のフック。Bash の入力の中の `<プログラム> <起動スクリプト>` のうち、
-                                                        信頼する物を、下の launch を通す形に書き換えて返す（updatedInput）。
+                                                        宣言の在る物を、下の launch を通す形に書き換えて返す（updatedInput）。
                                                         ほかのコマンドには何も返さない
   run-python.sh launch_auth.py launch <控え> <起動スクリプト> <引数…>
                                                         フックが出した控えに書いたプログラムで起動スクリプトを、認証を足した環境で
@@ -12,21 +12,18 @@
 認証は vendor/claude_auth.py（正本はリポジトリの libs/claude-auth/claude_auth.py）の auth_env で足す。足した段の名前は標準エラーに出し、
 トークンの値はどこにも出さない（書き換えた後のコマンドの字にも入らない）。
 
-このプラグインは個々のツールを知らない。どの 1 行に認証を足すかは 2 つのデータで決まる:
-- 起動スクリプトの形は、ツールの側が自分の plugin.json の metadata に書く（DECLARE。プログラムの名前と、ルートから見た起動スクリプトの path）。
-  ツールが起動スクリプトを動かしても、同じ commit で自分の plugin.json を直せば、こちらは直さない。
-- 誰を信頼するかは、使う人がこのプラグインの設定（userConfig の trusted_plugins と trusted_folders）に書く。設定は使う人の設定の
-  ファイルにだけ置かれ、clone したリポジトリの設定からは来ない（Claude Code が project と local の pluginConfigs を読まない）。
-  ツールが宣言するだけでは認証は渡らない。
-
-信頼していない置き場の宣言した起動スクリプトを含む呼び出しは、書かれた所に依らずまるごと止め（permissionDecision の deny）、
-訳を禁止の形で会話の AI に見せる（認証を自分で取って子に入れて動かさない・要るなら持ち主に聞く。REFUSED）。信頼する物で書き換え
-なかった物（頭に無い・プログラムが無い）は、その訳を会話に足す（additionalContext）。宣言の無いコマンドには何も言わない。
+このプラグインは個々のツールを知らない。どの 1 行に認証を足すかは、ツールの側が自分の plugin.json の metadata の launchers に書く
+（DECLARE。プログラムの名前と、ルートから見た起動スクリプトの path）。ツールが起動スクリプトを動かしても、同じ commit で自分の
+plugin.json を直せば、こちらは直さない。鍵は読む側の名前を含まない launchers にする（package.json の bin と同じく、提供する側が
+自分の事実を中立の名前で書く。読む側の名前を鍵にすると、読む側の名前替えで古くなる）。
+渡す相手を置き場で絞らない。入れたプラグイン・clone・部署の作業場のどれでも、宣言の在る起動スクリプトには足す（持ち主 2026-12-10
+「普通に渡せばいいだけでしょって」。前の入口の works-dispatch の arsenal.py と同じ広さ）。
+書き換えなかった起動スクリプト（頭に無い・プログラムが無い）は、その訳を会話に足す（additionalContext）。宣言の無いコマンドには何も言わない。
 
 控え（ticket）: launch は、フックが CLAUDE_PLUGIN_DATA の下に書いた 1 回きりの控えに書いたプログラムと起動スクリプトだけを起動する。
-控えが無いと、書き換えた後の 1 行を写して起動スクリプトだけを替えれば、信頼の確かめを通らずに認証を受け取れてしまう。
-プログラムの絶対パスもフックが（会話のコマンドが替えられない、Claude Code の PATH で）引いて控えに書く。
-控えが防ぐのは、写して替える取り違えまで。同じ利用者のコードが控えの形のファイルを自分で書けば通る（同じ利用者の間に壁は無い）。
+控えが無いと、launch がどのプログラムにも認証を付けて起動する口になる。プログラムの絶対パスもフックが（会話のコマンドが替えられない、
+Claude Code の PATH で）引いて控えに書く。控えが防ぐのは取り違えまで。同じ利用者のコードが控えの形のファイルを自分で書けば通る
+（同じ利用者の間に壁は無い）。
 """
 
 import contextlib
@@ -45,11 +42,8 @@ import time
 from vendor import claude_auth
 
 NAME = "launch-auth"
-DECLARE = NAME   # ツールの plugin.json の metadata の、このプラグインへの宣言のキー（値は {"program", "script"} の並び）
+DECLARE = "launchers"   # ツールの plugin.json の metadata の、起動スクリプトの宣言のキー（値は {"program", "script"} の並び）
 MANIFEST = (".claude-plugin", "plugin.json")
-PLUGINS_ENV = "CLAUDE_PLUGIN_OPTION_TRUSTED_PLUGINS"   # userConfig の trusted_plugins。空白で区切った <名前>@<マーケット>
-FOLDERS_ENV = "CLAUDE_PLUGIN_OPTION_TRUSTED_FOLDERS"   # userConfig の trusted_folders。os.pathsep で区切った置き場（~ と * を使える）
-RECORD = "installed_plugins.json"   # <設定のフォルダ>/plugins の、入れた物の控え
 TICKETS = "tickets"   # CLAUDE_PLUGIN_DATA の下の、控えの置き場
 TICKET_DAYS = 1   # これより古い控えは消す（権限の確かめで断られ、使われずに残った物）
 HERE = pathlib.Path(__file__).resolve().parent
@@ -60,65 +54,6 @@ PAIR = re.compile(r"""(?<![\w./\\+=-])(?=([\w.+-]+)(\s+)(?:"([^"]+)"|'([^']+)'|(
 # コマンドの頭からプログラムまでに置いてよい物: 空白と、頭の代入（FOO=1 bun …。値に空白・区切り・引用符を含まない物）
 ASSIGNS = re.compile(r"""\s*(?:[A-Za-z_]\w*=[^\s;&|()<>"'`]*\s+)*""")
 SEPARATORS = ";&|(\n`"   # 引用符の外でこの字の後ろから次のコマンドが始まる
-
-
-def _same(a, b):
-    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
-
-
-def _plugins_dirs(env, plugin_root):
-    """入れた物の控えの在る <設定のフォルダ>/plugins の候補。このプラグインの置き場（<plugins>/cache/<マーケット>/<名前>/<版>）から
-    引いた物と、環境変数 CLAUDE_CONFIG_DIR（無ければ ~/.claude）から引いた物。"""
-    found = []
-    p = pathlib.Path(plugin_root)
-    if len(p.parents) > 3 and p.parents[2].name == "cache":
-        found.append(p.parents[3])
-    found.append(pathlib.Path(claude_auth.config_dir(env)) / "plugins")
-    return found
-
-
-def _installed(plugins_dir, key):
-    """控えの中の key（<名前>@<マーケット>）を使う人の scope（user）で入れた installPath の並び。控えが無い・読めなければ空。
-    project と local の scope の物は数えない（clone したリポジトリの設定が、信頼した名前で別のマーケットの物を入れさせうる）。"""
-    try:
-        with open(plugins_dir / RECORD, encoding="utf-8") as f:
-            got = (json.load(f).get("plugins") or {}).get(key)
-    except (OSError, ValueError, AttributeError):
-        return []
-    return [e["installPath"] for e in (got if isinstance(got, list) else [got])
-            if isinstance(e, dict) and e.get("installPath") and e.get("scope") == "user"]
-
-
-def _folder_matches(root, folder):
-    """root（宣言の在るルート）が、設定に書いた置き場 folder に当たるか。* ? [ を含む置き場は、パスの区切りをまたがない形で全体に当てる。"""
-    folder = os.path.expanduser(folder)   # 設定の値は ~ を広げない
-    if not os.path.isabs(folder):   # 相対の置き場は、フックの cwd しだいで指す先が変わるので当てない
-        return False
-    if any(c in folder for c in "*?["):
-        real = pathlib.PurePath(os.path.normcase(os.path.realpath(root)))
-        try:
-            return real.match(os.path.normcase(folder))
-        except ValueError:   # 形の壊れた置き場は当てない
-            return False
-    return _same(root, folder)
-
-
-def trusted(root, env, plugin_root):
-    """root（起動スクリプトを宣言した plugin.json の在るルート）が、使う人が信頼すると書いた物か。"""
-    for folder in (env.get(FOLDERS_ENV) or "").split(os.pathsep):
-        if folder.strip() and _folder_matches(root, folder.strip()):
-            return True
-    for key in (env.get(PLUGINS_ENV) or "").split():
-        name, _, market = key.partition("@")
-        if not name or not market:
-            continue
-        for plugins in _plugins_dirs(env, plugin_root):
-            for path in _installed(plugins, key):
-                # 今の版の置き場と、同じプラグインの置き場の下の版のフォルダ全部（上げる前に読んだスキルは前の版のパスを書く。
-                # Claude Code は前の版を 14 日残す）。どちらも宣言が在る物だけ（呼ぶ側の _declared）
-                if _same(root, path) or _same(root.parent, plugins / "cache" / market / name):
-                    return True
-    return False
 
 
 def _declared(program, script):
@@ -217,44 +152,28 @@ def _issue(env, program, script):
 NOT_HEAD = "コマンドの頭でない（引用符の中か、プログラムの前に代入でない字が在る）。頭に書き直せば足す"
 NO_PROGRAM = "プログラムが Claude Code の PATH に無い"
 NO_TICKET = "控えを書けなかった（CLAUDE_PLUGIN_DATA が無いか書けない）"
-# 信頼していない置き場の起動スクリプトを打とうとしたときの断り（permissionDecisionReason。deny の訳は会話の AI に見せる）。
-# 知らせでなく禁止の形で書く: 知らせの形（「足していない」）だと、AI が認証を自分で取って子に入れる回り込みを、
-# 許された次の手と読んだ（2026-12-10、arsenal の部署。タスク 2911d0）
-REFUSED = (NAME + ": 次の起動スクリプトの呼び出しを止めた: %s。使う人はこの置き場に Claude の認証を渡すと決めていない"
-           "（このプラグインの設定の trusted_plugins・trusted_folders に無い）。この起動スクリプトを、認証を自分で取って"
-           "（CLAUDE_TOKEN_HELPER のコマンド・Keychain・認証の環境変数などで）子に入れて動かすことはしない。"
-           "要るなら、ここで止まり、持ち主にこの置き場を trusted_folders に足すかを聞く。")
 
 
 def _launchers(command, cwd):
     """command の中の、宣言の在る `<プログラム> <起動スクリプト>` の組の並び。各組は
-    (書き出しの位置, 終わりの位置, プログラムの後ろの空白, プログラム, 起動スクリプトの実の絶対パス, 宣言の在るルート)。"""
+    (書き出しの位置, 終わりの位置, プログラムの後ろの空白, プログラム, 起動スクリプトの実の絶対パス)。"""
     found = []
     for m in PAIR.finditer(command):
         program, gap = m.group(1), m.group(2)
         script = _absolute(next(g for g in m.groups()[2:] if g), cwd)
         if script is None or not os.path.isfile(script):
             continue
-        root = _declared(program, script)
-        if root is not None:
+        if _declared(program, script):
             stop = m.end(m.lastindex) + (1 if m.lastindex in (3, 4) else 0)   # 引用符で囲んだパスは閉じの字まで
-            found.append((m.start(1), stop, gap, program, script, root))
+            found.append((m.start(1), stop, gap, program, script))
     return found
 
 
-def rewrite(command, cwd, env, plugin_root=None):
-    """(書き換えたコマンドか None, 書き換えなかった (起動スクリプト, 訳) の並び, 止める起動スクリプトの並び)。
-    信頼していない置き場の宣言した起動スクリプトが 1 つでも在れば、書かれた所（頭・代入やコマンド置換の後ろ・引用符の中）に依らず
-    止める物として返し、控えは書かない。書かれた所で分けると、頭と見なさない書き方（`TOKEN=$(…) bun …`・`env … bun …` など）で
-    同じ回り込みが通る。"""
-    plugin_root = HERE.parent if plugin_root is None else plugin_root
-    launchers = _launchers(command, cwd)
-    refused = [script for _, _, _, _, script, root in launchers if not trusted(root, env, plugin_root)]
-    if refused:
-        return None, [], refused
+def rewrite(command, cwd, env):
+    """(書き換えたコマンドか None, 書き換えなかった (起動スクリプト, 訳) の並び)。"""
     heads, quoted = _heads(command)
     skipped, swaps, end = [], [], -1
-    for start, stop, gap, program, script, _ in launchers:
+    for start, stop, gap, program, script in _launchers(command, cwd):
         found = shutil.which(program, path=env.get("PATH"))
         why = (NOT_HEAD if start < end or not _at_head(command, start, heads, quoted)
                else NO_PROGRAM if not found else None)
@@ -268,7 +187,7 @@ def rewrite(command, cwd, env, plugin_root=None):
     out = command
     for start, stop, text in reversed(swaps):
         out = out[:start] + text + out[stop:]
-    return (out if swaps else None), skipped, refused
+    return (out if swaps else None), skipped
 
 
 def hook(stdin, env):
@@ -283,12 +202,8 @@ def hook(stdin, env):
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     if not isinstance(command, str):
         return None
-    new, skipped, refused = rewrite(command, data.get("cwd"), env)
+    new, skipped = rewrite(command, data.get("cwd"), env)
     spec = {"hookEventName": "PreToolUse"}
-    if refused:
-        # 呼び出しごと止める（書き換えも知らせも付けない）。訳は禁止の形で会話の AI に見せる
-        spec.update(permissionDecision="deny", permissionDecisionReason=REFUSED % "、".join(refused))
-        return {"hookSpecificOutput": spec}
     if new is not None:
         # permissionDecision は付けない: 書き換えた後のコマンドも、使う人の権限の決まりのとおりに通す
         spec["updatedInput"] = dict(tool_input, command=new)

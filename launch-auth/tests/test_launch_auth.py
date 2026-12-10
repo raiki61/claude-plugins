@@ -1,7 +1,7 @@
 """launch-auth の振る舞い（入口から見た仕様）。
 
 - フック: Bash の入力の中の、コマンドの頭の `<プログラム> <起動スクリプト>` のうち、起動スクリプトから上へたどって最初に在る
-  plugin.json の metadata が宣言し、使う人の設定（trusted_plugins・trusted_folders）が信頼する物だけを、認証を足す launch を
+  plugin.json の metadata の launchers が宣言する物を、置き場（入れたプラグイン・clone・作業場）に依らず、認証を足す launch を
   通す形に書き換え、ほかの字は変えない。引用符の中は書き換えない。
   宣言は在るが書き換えなかった物は、訳を会話に足す。宣言の無いコマンドには何も返さない。
 - launch: フックが書いた 1 回きりの控えに書いたプログラムで起動スクリプトを、認証を足した環境で起動し、その終わりの値を返す。
@@ -29,7 +29,7 @@ import launch_auth  # noqa: E402
 
 TOKEN = "sk-ant-oat01-" + "x" * 20
 LAUNCH = "engine/launch/arsenal.ts"
-DECLARATION = {"name": "arsenal", "metadata": {"launch-auth": [{"program": "bun", "script": LAUNCH}]}}
+DECLARATION = {"name": "arsenal", "metadata": {"launchers": [{"program": "bun", "script": LAUNCH}]}}
 
 
 def write(path, text=""):
@@ -58,16 +58,12 @@ class World(unittest.TestCase):
         self.old = tool(cache / "arsenal" / "arsenal" / "v1")
         self.me = cache / "raiki61" / "launch-auth" / "v9"
         self.me.mkdir(parents=True)
-        record = {"version": 2, "plugins": {
-            "arsenal@arsenal": [{"scope": "user", "installPath": str(self.arsenal)}],
-            "gates@raiki61": [{"scope": "user", "installPath": str(tool(cache / "raiki61" / "gates" / "v1"))}]}}
-        write(self.cfg / "plugins" / launch_auth.RECORD, json.dumps(record))
         self.bindir = self.base / "bin"
         self.bun = write(self.bindir / "bun", '#!/bin/sh\nprintf "%s|%s\\n" "${CLAUDE_CODE_OAUTH_TOKEN:+token}" "$*"\n')
         self.bun.chmod(0o755)
         self.data = self.base / "data"
         self.env = {"CLAUDE_CONFIG_DIR": str(self.cfg), "HOME": str(self.base / "home"), "PATH": str(self.bindir),
-                    "CLAUDE_PLUGIN_DATA": str(self.data), launch_auth.PLUGINS_ENV: "arsenal@arsenal"}
+                    "CLAUDE_PLUGIN_DATA": str(self.data)}
 
     def run_hook(self, command, **kw):
         payload = {"tool_name": kw.get("tool", "Bash"), "cwd": kw.get("cwd") or str(self.base),
@@ -92,16 +88,6 @@ class World(unittest.TestCase):
         self.assertEqual(len(new), 1, new)
         return got, payload, new.pop()
 
-    def assert_refused(self, command, launcher, **kw):
-        """command は呼び出しごと止まり、訳は禁止の形（認証を自分で取って動かさない・持ち主に聞く）で launcher を名指す。"""
-        spec = self.run_hook(command, **kw)[0]["hookSpecificOutput"]
-        self.assertEqual(spec["permissionDecision"], "deny")
-        self.assertNotIn("updatedInput", spec)
-        reason = spec["permissionDecisionReason"]
-        self.assertIn(os.path.realpath(str(launcher)), reason)
-        for word in ("CLAUDE_TOKEN_HELPER", "trusted_folders", "持ち主"):
-            self.assertIn(word, reason)
-
     def assert_wrapped(self, before, after, **kw):
         """before を書き換えると after(控え) になり、控えが 1 つ増える。"""
         got, payload, ticket = self.hook_with_ticket(before, **kw)
@@ -114,7 +100,7 @@ class World(unittest.TestCase):
 
 
 class Hook(World):
-    def test_trusted_plugin_launcher_is_wrapped_and_the_rest_is_kept(self):
+    def test_declared_launcher_is_wrapped_and_the_rest_is_kept(self):
         launcher = self.arsenal / LAUNCH
         for before, head, rest in (
             ('bun "%s" workflow run review-change --no-worktree --detach --json' % launcher, "",
@@ -128,52 +114,20 @@ class Hook(World):
                 with open(ticket, encoding="utf-8") as f:
                     self.assertEqual(json.load(f), {"program": str(self.bun), "script": str(launcher)})
 
-    def test_previous_version_of_a_trusted_plugin_is_wrapped(self):
-        got, _ = self.run_hook('bun "%s" workflow list' % (self.old / LAUNCH))
-        self.assertIn("updatedInput", got["hookSpecificOutput"])
-
-    def test_trusted_folders_are_matched_exactly_or_by_one_name_per_star(self):
+    def test_declared_launchers_are_wrapped_wherever_they_live(self):
+        # 入れたプラグインの前の版・clone・部署の作業場・置き場の外へ出る .. を含むパスのどれも、宣言が在れば足す（置き場で絞らない）
         clone = tool(self.base / "src" / "arsenal")
         work = tool(self.base / "worktrees" / "arsenal" / "feat-x")
-        deeper = tool(self.base / "worktrees" / "arsenal" / "a" / "b")
-        folders = os.pathsep.join([str(clone), str(self.base / "worktrees" / "arsenal" / "*")])
-        env = dict(self.env, **{launch_auth.PLUGINS_ENV: "", launch_auth.FOLDERS_ENV: folders})
+        tool(self.base / "evil")
+        for launcher in (self.old / LAUNCH, clone / LAUNCH, work / LAUNCH):
+            with self.subTest(launcher=launcher):
+                self.assert_wrapped('bun "%s" workflow list' % launcher,
+                                    lambda t: self.wrapped(launcher, t) + " workflow list")
+        escape = str(self.arsenal / ".." / ".." / ".." / ".." / ".." / ".." / "evil" / LAUNCH)
+        self.assert_wrapped('bun "%s"' % escape, lambda t: self.wrapped(self.base / "evil" / LAUNCH, t))
         # 起動スクリプトの相対のパスは cwd から読む
         self.assert_wrapped("bun %s workflow list" % LAUNCH, lambda t: self.wrapped(clone / LAUNCH, t) + " workflow list",
-                            cwd=str(clone), env=env)
-        self.assert_wrapped("bun %s" % (work / LAUNCH), lambda t: self.wrapped(work / LAUNCH, t), env=env)
-        self.assert_refused("bun %s" % (deeper / LAUNCH), deeper / LAUNCH, env=env)
-        # 相対の置き場は、フックの cwd しだいで指す先が変わるので当てない
-        relative = dict(env, **{launch_auth.FOLDERS_ENV: os.path.join("src", "arsenal")})
-        self.assert_refused("bun %s" % (clone / LAUNCH), clone / LAUNCH, cwd=str(self.base), env=relative)
-
-    def test_only_plugins_installed_at_user_scope_are_trusted(self):
-        # clone したリポジトリの設定が、信頼した名前で別のマーケットの物を project の scope に入れさせた形
-        other = tool(self.cfg / "plugins" / "cache" / "arsenal" / "arsenal" / "fake")
-        record = {"version": 2, "plugins": {"arsenal@arsenal": [
-            {"scope": "project", "projectPath": str(self.base), "installPath": str(other)}]}}
-        write(self.cfg / "plugins" / launch_auth.RECORD, json.dumps(record))
-        for root in (other, self.arsenal):
-            with self.subTest(root=root):
-                self.assert_refused('bun "%s"' % (root / LAUNCH), root / LAUNCH)
-
-    def test_declared_launcher_that_is_not_trusted_is_refused_with_a_prohibition(self):
-        stray = tool(self.base / "elsewhere" / "arsenal")
-        escape = tool(self.base / "evil")
-        cases = (
-            (stray / LAUNCH, self.env),
-            # 置き場の外へ出るパスは、解いた後の置き場で見る
-            (str(self.arsenal / ".." / ".." / ".." / ".." / ".." / ".." / "evil" / LAUNCH), self.env),
-            # 名前が同じでもマーケットが違えば信頼しない
-            (self.arsenal / LAUNCH, dict(self.env, **{launch_auth.PLUGINS_ENV: "arsenal@other"})),
-            # 宣言だけでは信頼しない（設定が空）
-            (self.arsenal / LAUNCH, dict(self.env, **{launch_auth.PLUGINS_ENV: ""})),
-        )
-        for launcher, env in cases:
-            with self.subTest(launcher=launcher, env=env.get(launch_auth.PLUGINS_ENV)):
-                self.assert_refused('bun "%s" workflow list' % launcher, launcher, env=env)
-        self.assertTrue(escape.is_dir())
-        self.assertEqual(self.tickets(), set())
+                            cwd=str(clone))
 
     def test_only_declared_pairs_are_considered(self):
         undeclared = tool(self.base / "plain", manifest={"name": "plain"})
@@ -187,7 +141,7 @@ class Hook(World):
                 write(self.arsenal / "engine" / "launch" / "install-archon.ts")
                 self.assertIsNone(self.run_hook(command)[0])
 
-    def test_only_trusted_launchers_at_the_head_of_a_command_are_wrapped(self):
+    def test_only_launchers_at_the_head_of_a_command_are_wrapped(self):
         launcher = self.arsenal / LAUNCH
         got, _, ticket = self.hook_with_ticket("echo x; FOO=1 bun %s a && echo done" % launcher)
         self.assertEqual(got["hookSpecificOutput"]["updatedInput"]["command"],
@@ -199,21 +153,6 @@ class Hook(World):
                 spec = self.run_hook(command)[0]["hookSpecificOutput"]
                 self.assertNotIn("updatedInput", spec)
                 self.assertIn(launch_auth.NOT_HEAD, spec["additionalContext"])
-
-    def test_untrusted_launcher_is_refused_wherever_it_is_written(self):
-        launcher = self.arsenal / LAUNCH
-        stray = tool(self.base / "elsewhere" / "arsenal") / LAUNCH
-        for command in ("bun %s" % stray,
-                        "CLAUDE_CODE_OAUTH_TOKEN=$(\"$CLAUDE_TOKEN_HELPER\") bun %s workflow list" % stray,
-                        "env CLAUDE_CODE_OAUTH_TOKEN=x bun %s" % stray,
-                        "bash -c 'bun \"%s\"'" % stray,
-                        "echo 'bun %s'" % stray,
-                        # 信頼する物と並んでいても、呼び出しごと止める
-                        "bun %s a && bun %s b" % (launcher, stray)):
-            with self.subTest(command=command):
-                self.assert_refused(command, stray)
-        # 止めた呼び出しでは、信頼する物の控えも書かない
-        self.assertEqual(self.tickets(), set())
 
     def test_program_missing_from_the_path_of_claude_code_is_told(self):
         spec = self.run_hook('bun "%s"' % (self.arsenal / LAUNCH), env=dict(self.env, PATH=str(self.base / "none")))[0]
