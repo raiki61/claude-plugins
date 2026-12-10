@@ -92,6 +92,16 @@ class World(unittest.TestCase):
         self.assertEqual(len(new), 1, new)
         return got, payload, new.pop()
 
+    def assert_refused(self, command, launcher, **kw):
+        """command は呼び出しごと止まり、訳は禁止の形（認証を自分で取って動かさない・持ち主に聞く）で launcher を名指す。"""
+        spec = self.run_hook(command, **kw)[0]["hookSpecificOutput"]
+        self.assertEqual(spec["permissionDecision"], "deny")
+        self.assertNotIn("updatedInput", spec)
+        reason = spec["permissionDecisionReason"]
+        self.assertIn(os.path.realpath(str(launcher)), reason)
+        for word in ("CLAUDE_TOKEN_HELPER", "trusted_folders", "持ち主"):
+            self.assertIn(word, reason)
+
     def assert_wrapped(self, before, after, **kw):
         """before を書き換えると after(控え) になり、控えが 1 つ増える。"""
         got, payload, ticket = self.hook_with_ticket(before, **kw)
@@ -132,13 +142,10 @@ class Hook(World):
         self.assert_wrapped("bun %s workflow list" % LAUNCH, lambda t: self.wrapped(clone / LAUNCH, t) + " workflow list",
                             cwd=str(clone), env=env)
         self.assert_wrapped("bun %s" % (work / LAUNCH), lambda t: self.wrapped(work / LAUNCH, t), env=env)
-        spec = self.run_hook("bun %s" % (deeper / LAUNCH), env=env)[0]["hookSpecificOutput"]
-        self.assertNotIn("updatedInput", spec)
-        self.assertIn(launch_auth.UNTRUSTED, spec["additionalContext"])
+        self.assert_refused("bun %s" % (deeper / LAUNCH), deeper / LAUNCH, env=env)
         # 相対の置き場は、フックの cwd しだいで指す先が変わるので当てない
         relative = dict(env, **{launch_auth.FOLDERS_ENV: os.path.join("src", "arsenal")})
-        spec = self.run_hook("bun %s" % (clone / LAUNCH), cwd=str(self.base), env=relative)[0]["hookSpecificOutput"]
-        self.assertIn(launch_auth.UNTRUSTED, spec["additionalContext"])
+        self.assert_refused("bun %s" % (clone / LAUNCH), clone / LAUNCH, cwd=str(self.base), env=relative)
 
     def test_only_plugins_installed_at_user_scope_are_trusted(self):
         # clone したリポジトリの設定が、信頼した名前で別のマーケットの物を project の scope に入れさせた形
@@ -148,11 +155,9 @@ class Hook(World):
         write(self.cfg / "plugins" / launch_auth.RECORD, json.dumps(record))
         for root in (other, self.arsenal):
             with self.subTest(root=root):
-                spec = self.run_hook('bun "%s"' % (root / LAUNCH))[0]["hookSpecificOutput"]
-                self.assertNotIn("updatedInput", spec)
-                self.assertIn(launch_auth.UNTRUSTED, spec["additionalContext"])
+                self.assert_refused('bun "%s"' % (root / LAUNCH), root / LAUNCH)
 
-    def test_declared_launcher_that_is_not_trusted_is_not_wrapped_and_the_reason_is_told(self):
+    def test_declared_launcher_that_is_not_trusted_is_refused_with_a_prohibition(self):
         stray = tool(self.base / "elsewhere" / "arsenal")
         escape = tool(self.base / "evil")
         cases = (
@@ -166,9 +171,7 @@ class Hook(World):
         )
         for launcher, env in cases:
             with self.subTest(launcher=launcher, env=env.get(launch_auth.PLUGINS_ENV)):
-                spec = self.run_hook('bun "%s" workflow list' % launcher, env=env)[0]["hookSpecificOutput"]
-                self.assertNotIn("updatedInput", spec)
-                self.assertIn(launch_auth.UNTRUSTED, spec["additionalContext"])
+                self.assert_refused('bun "%s" workflow list' % launcher, launcher, env=env)
         self.assertTrue(escape.is_dir())
         self.assertEqual(self.tickets(), set())
 
@@ -187,11 +190,16 @@ class Hook(World):
     def test_only_launchers_at_the_head_of_a_command_are_wrapped(self):
         launcher = self.arsenal / LAUNCH
         stray = tool(self.base / "elsewhere" / "arsenal") / LAUNCH
-        got, _, ticket = self.hook_with_ticket("echo x; FOO=1 bun %s a && bun %s b" % (launcher, stray))
+        got, _, ticket = self.hook_with_ticket("echo x; FOO=1 bun %s a && echo 'bun %s'" % (launcher, stray))
         spec = got["hookSpecificOutput"]
         self.assertEqual(spec["updatedInput"]["command"],
-                         "echo x; FOO=1 %s a && bun %s b" % (self.wrapped(launcher, ticket), stray))
+                         "echo x; FOO=1 %s a && echo 'bun %s'" % (self.wrapped(launcher, ticket), stray))
+        # 頭に無い信頼していない物は止めず（打たれる 1 行でない）、禁止の言い方を添えて知らせる
         self.assertIn(str(stray), spec["additionalContext"])
+        self.assertIn(launch_auth.UNTRUSTED, spec["additionalContext"])
+        self.assertIn("自分で取って", spec["additionalContext"])
+        # 同じコマンドの中の頭に信頼していない物が在れば、信頼する物が在っても呼び出しごと止める
+        self.assert_refused("bun %s a && bun %s b" % (launcher, stray), stray)
         # 引用符の中は打たれる 1 行でないので書き換えず（書き換えると外の引用符と食い違う）、訳を足す
         for command in ("echo 'bun %s'" % launcher, "bash -c 'bun \"%s\" workflow list'" % launcher,
                         'echo "bun %s"' % launcher):
