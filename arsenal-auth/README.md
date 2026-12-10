@@ -34,6 +34,8 @@ The authentication steps are those of this repository's [libs/claude-auth](../li
 - Only the Bash tool is covered. A launcher started through the Monitor tool or the PowerShell tool is not rewritten (Claude Code ignores a hook's `updatedInput` for Monitor).
 - The hook matches the launcher by its path `engine/launch/arsenal.ts` run with `bun` by its bare name. `/usr/local/bin/bun …`, `env bun …`, and a path written with a variable (`$HOME/…`) are not rewritten. If arsenal moves or renames its launcher, this plugin has to follow.
 - On Windows, a Git Bash path such as `/c/Users/…` is read as `c:/Users/…`.
+- A `bun` right after a shell keyword (`then bun …`, `do bun …`, `{ bun …`, `! bun …`) is not taken as the start of a command; it is left unchanged and the hook says so.
+- The trust check limits the token to launchers under the plugin cache and `ARSENAL_ROOT`. It does not stop a launcher that someone wrote into those folders.
 
 ## Tests
 
