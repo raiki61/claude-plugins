@@ -37,6 +37,11 @@
       "strict": false
     },
     {
+      "name": "arsenal-auth",
+      "source": "./arsenal-auth",
+      "strict": false
+    },
+    {
       "name": "rent-or-buy",
       "source": "./rent-or-buy",
       "strict": false

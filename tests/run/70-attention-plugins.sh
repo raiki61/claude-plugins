@@ -659,6 +659,11 @@ scope rent-or-buy
 expect_output 0 "OK" "rent-or-buy: fixed の最悪 2 倍未満・問い合わせ口の 2 回の呼び方・境目の 4 つの決まり・モデル名の揃えを守る" \
     "$PY_BIN" -B -m unittest discover -s "$ROOT/rent-or-buy/tests"
 
+# ---- arsenal-auth: arsenal の起動スクリプトに認証を足すフック（書き換える 1 行・信頼する置き場・認証を子にだけ渡す）----
+scope arsenal-auth
+expect_output 0 "OK" "arsenal-auth: 入れた arsenal と ARSENAL_ROOT の起動スクリプトだけを書き換え、認証を子にだけ渡してトークンを出さない" \
+    "$PY_BIN" -B -m unittest discover -s "$ROOT/arsenal-auth/tests"
+
 # ---- multi-account（libs/multi-account/）: 複数アカウントの部品（アカウントの選び方・CLAUDE_CONFIG_DIR と GH_TOKEN を子の環境にだけ渡す。写しは works-dispatch/dispatch/vendor/）----
 scope libs/multi-account/ works-dispatch/dispatch/vendor/multi_account_lib/
 expect_output 0 "OK" "multi-account: 設定の読み方・選ぶ順・gh の鍵を子にだけ渡し出力に書かない・境目（標準ライブラリだけ・3.9 で読める・使う側の言葉を持たない）を守る" \

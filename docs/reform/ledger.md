@@ -1273,6 +1273,17 @@ done
   - 残るのは、持ち主の環境で呼び出し元の層（works-dispatch）の入口だけを有効にする形で、ルートの CLAUDE.md の「このリポジトリは会話から arsenal を呼ぶ入口だけを持つ」と合う。プラグインのスキルは設定の `skillOverrides` が効かず、プラグインの有効・無効で扱う（https://code.claude.com/docs/en/skills の「Override skill visibility from settings」の "Plugin skills are not affected by `skillOverrides`. Manage those through `/plugin` instead."）。無効にしたプラグインの置き場を読み続けると、プラグインの更新の道から外れた古い写しを読みうるので、clone を読む形にした。
 - 足さなかった所: arsenal のリポジトリには頼んでいない。arsenal の設計（呼び出し元の層が認証を足す）と README は、この形のままで合う。
 
+## タスク d8b557（2026-12-10、arsenal の会話からの入口を works-dispatch から出す。arsenal の会社から）
+
+- 持ち主の頼み（arsenal の会社のタスク）: 入口の名前が works-dispatch:arsenal で部署を配るツールの所属になっている。arsenal はワークフローごとの薄いスキル（`design-review` など）を足していくので、ワークフローの名前で直に呼びたい。認証は libs/claude-auth を正本のまま使い、arsenal に認証を取る仕掛けを足さない。手順の正本は arsenal の skills/run-workflow/SKILL.md のまま。
+- 決めた形: 入口のスキルをこのリポジトリに持たない。会話からは arsenal のプラグインのスキル（`arsenal:run-workflow`・`arsenal:<ワークフローの名前>`）をそのまま使い、認証は新しいフックだけのプラグイン arsenal-auth が足す。フックは Bash の `bun <arsenal>/engine/launch/arsenal.ts` を、認証を足して bun を起動する入口を通す 1 行に書き換える（PreToolUse の `updatedInput`）。書き換えるのは入れた arsenal のプラグインと `ARSENAL_ROOT` の clone の起動スクリプトだけ。works-dispatch のスキル arsenal と dispatch/arsenal.py は消した。
+- 持ち主に聞かずに決めた訳（公式の文書と、持ち主が前に決めた事）:
+  - 頼みの挙げた 2 案（入口が arsenal のスキルの置き場を読んで選ばせる・入口の側に同じ名前のスキルを並べる）は、どちらも持ち主の望み（ワークフローの名前で直に呼ぶ）か「同じ入口を 2 つ残さない」に当たらない。読ませる形は 1 つのスキルの説明にワークフローの名前が出ず、並べる形は arsenal にワークフローが増えるたびにこちらに同じスキルを足す。
+  - Claude Code の公式のフックは、プラグインのフックが Bash の入力を打つ前に書き換えられ（https://code.claude.com/docs/en/hooks の「PreToolUse decision control」の `updatedInput`）、プラグインのフックの書き換えは auto mode でも断られない（同じ文書の「PreToolUse `updatedInput` in auto mode」"a `command` hook in settings or a plugin's hooks file can change Bash … calls without this denial"）。arsenal の設計の言う「使う人の側の仕組みが認証を自分の子の環境に入れ、起動スクリプトをその子として呼ぶ形」（arsenal の docs/specs/launch.md の 5 章）にそのまま当たる。
+  - 前の決め（タスク 12fe4f）が arsenal のプラグインを無効にしたのは、そのスキルが認証を足さずに止まる道を塞ぐためで、持ち主の言葉は入口が 2 つ在ることへの物だった。arsenal-auth を一緒に有効にすれば、そのスキルの起動はいつも認証を通るので道は塞がったまま、入口は arsenal のスキルの 1 種類になる。
+  - 置き場を新しいプラグインにした訳: 頼みの「works-dispatch を入れていない人も使える」に合い、今のプラグイン（gates・tiers など）はどれも受け持つ用事が違う。受け持ちは前の入口と同じ仕組み。
+- 探した既製品と合わなかった訳: プラグインの `bin/`（Bash の PATH に載る。https://code.claude.com/docs/en/plugins-reference の「Standard layout」）は、arsenal のスキルが打つ `bun <置き場>/…` の 1 行を替えられない。SessionStart のフックの `CLAUDE_ENV_FILE`（https://code.claude.com/docs/en/hooks の「Persist environment variables」）はトークンを会話の全部の Bash に渡してしまう。プラグインの `userConfig` の秘密の値はフックと MCP の処理にだけ渡り、会話の Bash には渡らない（plugins-reference の「Reference a saved value」）。
+
 ## ルートの CLAUDE.md の経緯
 
 ルートの CLAUDE.md の決まりの末の「経緯 N」が、このセクションの項 N を指す。決まりの本文は CLAUDE.md を正とし、ここには、なぜその決まりになったか（持ち主の言葉・日付・タスク番号・起きた事）だけを置く。タスク 6fcf72（2026-12-06）で CLAUDE.md から移した。
@@ -1294,4 +1305,4 @@ done
 15. 症状を塞がず原因の設計を直す・試験は仕様を確かめる（「判断の線」）: 持ち主 2026-12-08「テストも症状に対するテストやコードも症状に対する穴塞ぎはいらないよ」。タスク 433d8c。置き場の理由: コードの直しと試験の書き方の両方にかかる判断で、「試験」のセクションは試験を回す場所（ローカルか CI か）の決まりなので、「判断の線」に置いた。足さなかった所: 会社の形の役「担当」「作業」の本文には写していない。部署の会話は作業場のルートの CLAUDE.md を読み込むので、写しても届く先は増えず、起動ごとの文脈が増えて 2 か所の文がずれうるだけだから。docs/standards/ にも足さず、受け持ち「標準」の部署に `--ask` で頼むこともしていない。標準はプラグインの書き方と作りの揃え方を決める所で、この決まりはプラグインに限らずこのリポジトリのどの直しにもかかるので、ルートの CLAUDE.md の 1 か所で足りるから。
 16. 作る前に既製品を探す（「判断の線」）: 持ち主 2026-12-08「なんでそうなるのか。そうやってAIを誘導させてしまう作りは何か」。複雑さと重なりの測り（この台帳のタスク 5da377 の項）で、OSS の ruff・jscpd を包む自前の基準の比べを、2 つの部署が別々に作りかけた。窓口の見立てた原因は 3 つ: 窓口が作り方まで書いて頼んだこと・リポジトリに自前の検査の前例が多いこと・決まりにこの段が無いこと。決まりはこの 3 つに 1 文ずつ当てた（前例は作る訳にならない・タスクが作り方を指していても段を飛ばさない・頼む側は欲しい結果を書く）。タスク 88b68c。足さなかった所: 会社の形の役「担当」「作業」の本文には写していない。部署と窓口の会話は作業場か本社のルートの CLAUDE.md を読み込むので、写しても届く先は増えず、2 か所の文がずれうるだけだから（経緯 15 と同じ）。結果報告の項目（works-dispatch の `--deliver` の検査）にも足していない。「新しい仕組みを作った結果報告か」を機械は見分けられず、全部の結果報告に求めると、作っていない報告に空の項目が増えるだけだから。決め手に書く決まりは CLAUDE.md の文で足り、見直し役（inspector・初見の読み手）が結果報告の前に読む。
 17. リポジトリの文書に時間で変わる状態を書かない（「プラグインを作る・直す」）: 持ち主 2026-12-09「そういうことじゃなくて、リポジトリのdocsとかにそんなのはいれない」。タスク 4e565a（この台帳の同じ番号の項）。置き場の理由: プラグインに限らずリポジトリの全部の文書にかかり、書く部署を選ばないので、docs/standards/ でなくルートの CLAUDE.md の 1 か所に置いた。
-18. 会話から arsenal を呼ぶ入口を works-dispatch の arsenal のスキル 1 つにし、arsenal のプラグインを有効にしない（「プラグインを作る・直す」）: 持ち主 2026-12-10「arsenalとworksがあるけど。よくないんじゃない。」。タスク 12fe4f（この台帳の同じ番号の項）。
+18. 会話から arsenal を呼ぶ入口を works-dispatch の arsenal のスキル 1 つにし、arsenal のプラグインを有効にしない（「プラグインを作る・直す」）: 持ち主 2026-12-10「arsenalとworksがあるけど。よくないんじゃない。」。タスク 12fe4f（この台帳の同じ番号の項）。同じ日に、入口を arsenal のプラグインのスキルへ移し、認証はフックのプラグイン arsenal-auth が足す形に替えた（タスク d8b557。この台帳の同じ番号の項）。

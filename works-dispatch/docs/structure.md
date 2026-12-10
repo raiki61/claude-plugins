@@ -9,7 +9,7 @@ works-dispatch の `dispatch/` の下の、どのファイルが何を持ち、�
 import の向きは上から下だけで、tach が見る（段 N のモジュールは、段 N より下のモジュールだけを import する。循環は禁止）。
 
 ```
-入口（フックとコマンド）  dispatch.py  *_hook.py  orders.py(Stop)  limits_entry.py  mcp_stdio.py  arsenal.py
+入口（フックとコマンド）  dispatch.py  *_hook.py  orders.py(Stop)  limits_entry.py  mcp_stdio.py
    │
    ▼
 流れ（入口から分けた、コマンドごとの回）  landing  deliver 系  move  reorg ...      待ち受けの部品  wake_*
@@ -54,7 +54,6 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `shape_hook.py` — Stop のフック（裏で走る）。会社の形が替わっていたら、その会社の部署の属性と herdr の表示を揃え直す。
 - `limits_entry.py` — herdr のタブバーが呼ぶ、版に依らない入口。今入っている版の `limits.py` を起動する。
 - `mcp_stdio.py` — MCP の stdio のサーバー（`dispatch.py --mcp`）。
-- `arsenal.py` — スキル arsenal が打つ入口。arsenal（Archon の上で AI のワークフローを動かす別のリポジトリ）の起動スクリプトを、会話の口で認証を足した子として起動する（置き場の探し方は同じファイルの頭）。
 
 ### 流れ（入口から分けた、コマンドごとの回）
 
