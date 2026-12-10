@@ -25,6 +25,7 @@
 控え（ticket）: launch は、フックが CLAUDE_PLUGIN_DATA の下に書いた 1 回きりの控えに書いたプログラムと起動スクリプトだけを起動する。
 控えが無いと、書き換えた後の 1 行を写して起動スクリプトだけを替えれば、信頼の確かめを通らずに認証を受け取れてしまう。
 プログラムの絶対パスもフックが（会話のコマンドが替えられない、Claude Code の PATH で）引いて控えに書く。
+控えが防ぐのは、写して替える取り違えまで。同じ利用者のコードが控えの形のファイルを自分で書けば通る（同じ利用者の間に壁は無い）。
 """
 
 import contextlib
@@ -76,20 +77,23 @@ def _plugins_dirs(env, plugin_root):
 
 
 def _installed(plugins_dir, key):
-    """控えの中の key（<名前>@<マーケット>）の installPath の並び。控えが無い・読めなければ空。"""
+    """控えの中の key（<名前>@<マーケット>）を使う人の scope（user）で入れた installPath の並び。控えが無い・読めなければ空。
+    project と local の scope の物は数えない（clone したリポジトリの設定が、信頼した名前で別のマーケットの物を入れさせうる）。"""
     try:
         with open(plugins_dir / RECORD, encoding="utf-8") as f:
             got = (json.load(f).get("plugins") or {}).get(key)
     except (OSError, ValueError, AttributeError):
         return []
     return [e["installPath"] for e in (got if isinstance(got, list) else [got])
-            if isinstance(e, dict) and e.get("installPath")]
+            if isinstance(e, dict) and e.get("installPath") and e.get("scope") == "user"]
 
 
 def _folder_matches(root, folder):
     """root（宣言の在るルート）が、設定に書いた置き場 folder に当たるか。* ? [ を含む置き場は、パスの区切りをまたがない形で全体に当てる。"""
     folder = os.path.expanduser(folder)   # 設定の値は ~ を広げない
-    if any(c in folder for c in "*?[") and os.path.isabs(folder):
+    if not os.path.isabs(folder):   # 相対の置き場は、フックの cwd しだいで指す先が変わるので当てない
+        return False
+    if any(c in folder for c in "*?["):
         real = pathlib.PurePath(os.path.normcase(os.path.realpath(root)))
         try:
             return real.match(os.path.normcase(folder))
