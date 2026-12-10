@@ -44,9 +44,9 @@ for name in src:
     for dep in plugin(name).get("dependencies") or []:
         if dep.get("marketplace") != mk["name"]:
             continue
-        if dep["name"] not in src:
+        if dep["name"] not in {p["name"] for p in mk["plugins"]}:
             bad.append(f"{name} の依存 {dep['name']} が marketplace.json に無い")
-        elif hollow(src[dep["name"]]):
+        elif dep["name"] in src and hollow(src[dep["name"]]):
             bad.append(f"{name} の依存 {dep['name']} は中身の無いプラグイン（退いた版）")
 assert not bad, "\n".join(bad)
 print("DEPS_REAL_OK", len(src))
