@@ -176,9 +176,11 @@ def _native(raw, nt=None):
 
 
 def _absolute(raw, cwd):
-    """`<プログラム>` の後ろの字の、実の絶対パス（.. と symlink を解く。宣言と信頼は解いた後の置き場で見る）。"""
+    """`<プログラム>` の後ろの字の、実の絶対パス（.. と symlink を解く。宣言と信頼は解いた後の置き場で見る）。
+    パスにならない字（NUL など）なら None。"""
     path = pathlib.Path(_native(os.path.expanduser(raw)))
-    return os.path.realpath(str(path if path.is_absolute() else pathlib.Path(cwd or ".") / path))
+    path = path if path.is_absolute() else pathlib.Path(cwd or ".") / path
+    return None if "\0" in str(path) else os.path.realpath(str(path))
 
 
 def _sweep(tickets):
@@ -221,11 +223,8 @@ def rewrite(command, cwd, env, plugin_root=None):
     for m in PAIR.finditer(command):
         program, gap = m.group(1), m.group(2)
         raw = next(g for g in m.groups()[2:] if g)
-        try:
-            script = _absolute(raw, cwd)
-        except ValueError:   # NUL の字などパスにならない字
-            continue
-        if not os.path.isfile(script):
+        script = _absolute(raw, cwd)
+        if script is None or not os.path.isfile(script):
             continue
         root = _declared(program, script)
         if root is None:
