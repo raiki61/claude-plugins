@@ -19,9 +19,9 @@
   ファイルにだけ置かれ、clone したリポジトリの設定からは来ない（Claude Code が project と local の pluginConfigs を読まない）。
   ツールが宣言するだけでは認証は渡らない。
 
-コマンドの頭に在る、信頼していない置き場の宣言した起動スクリプトは、呼び出しごと止め（permissionDecision の deny）、訳を禁止の形で
-会話の AI に見せる（認証を自分で取って子に入れて動かさない・要るなら持ち主に聞く。REFUSED）。ほかの書き換えなかった物（頭に無い・
-プログラムが無い）は、その訳を会話に足す（additionalContext）。宣言の無いコマンドには何も言わない。
+信頼していない置き場の宣言した起動スクリプトを含む呼び出しは、書かれた所に依らずまるごと止め（permissionDecision の deny）、
+訳を禁止の形で会話の AI に見せる（認証を自分で取って子に入れて動かさない・要るなら持ち主に聞く。REFUSED）。信頼する物で書き換え
+なかった物（頭に無い・プログラムが無い）は、その訳を会話に足す（additionalContext）。宣言の無いコマンドには何も言わない。
 
 控え（ticket）: launch は、フックが CLAUDE_PLUGIN_DATA の下に書いた 1 回きりの控えに書いたプログラムと起動スクリプトだけを起動する。
 控えが無いと、書き換えた後の 1 行を写して起動スクリプトだけを替えれば、信頼の確かめを通らずに認証を受け取れてしまう。
@@ -214,7 +214,6 @@ def _issue(env, program, script):
     return str(path)
 
 
-UNTRUSTED = "このプラグインの設定の trusted_plugins にも trusted_folders にも無い置き場の物"
 NOT_HEAD = "コマンドの頭でない（引用符の中か、プログラムの前に代入でない字が在る）。頭に書き直せば足す"
 NO_PROGRAM = "プログラムが Claude Code の PATH に無い"
 NO_TICKET = "控えを書けなかった（CLAUDE_PLUGIN_DATA が無いか書けない）"
@@ -227,30 +226,37 @@ REFUSED = (NAME + ": 次の起動スクリプトの呼び出しを止めた: %s�
            "要るなら、ここで止まり、持ち主にこの置き場を trusted_folders に足すかを聞く。")
 
 
-def rewrite(command, cwd, env, plugin_root=None):
-    """(書き換えたコマンドか None, 書き換えなかった (起動スクリプト, 訳) の並び, 止める起動スクリプトの並び)。
-    止めるのは、コマンドの頭に在る、信頼していない置き場の宣言した起動スクリプト（打たれる 1 行で、認証が要るのに渡せない物）。"""
-    plugin_root = HERE.parent if plugin_root is None else plugin_root
-    heads, quoted = _heads(command)
-    skipped, refused, swaps, end = [], [], [], -1
+def _launchers(command, cwd):
+    """command の中の、宣言の在る `<プログラム> <起動スクリプト>` の組の並び。各組は
+    (書き出しの位置, 終わりの位置, プログラムの後ろの空白, プログラム, 起動スクリプトの実の絶対パス, 宣言の在るルート)。"""
+    found = []
     for m in PAIR.finditer(command):
         program, gap = m.group(1), m.group(2)
-        raw = next(g for g in m.groups()[2:] if g)
-        script = _absolute(raw, cwd)
+        script = _absolute(next(g for g in m.groups()[2:] if g), cwd)
         if script is None or not os.path.isfile(script):
             continue
         root = _declared(program, script)
-        if root is None:
-            continue
-        start = m.start(1)
-        stop = m.end(m.lastindex) + (1 if m.lastindex in (3, 4) else 0)   # 引用符で囲んだパスは閉じの字まで
-        head = start >= end and _at_head(command, start, heads, quoted)
-        believed = trusted(root, env, plugin_root)
-        if head and not believed:
-            refused.append(script)
-            continue
+        if root is not None:
+            stop = m.end(m.lastindex) + (1 if m.lastindex in (3, 4) else 0)   # 引用符で囲んだパスは閉じの字まで
+            found.append((m.start(1), stop, gap, program, script, root))
+    return found
+
+
+def rewrite(command, cwd, env, plugin_root=None):
+    """(書き換えたコマンドか None, 書き換えなかった (起動スクリプト, 訳) の並び, 止める起動スクリプトの並び)。
+    信頼していない置き場の宣言した起動スクリプトが 1 つでも在れば、書かれた所（頭・代入やコマンド置換の後ろ・引用符の中）に依らず
+    止める物として返し、控えは書かない。書かれた所で分けると、頭と見なさない書き方（`TOKEN=$(…) bun …`・`env … bun …` など）で
+    同じ回り込みが通る。"""
+    plugin_root = HERE.parent if plugin_root is None else plugin_root
+    launchers = _launchers(command, cwd)
+    refused = [script for _, _, _, _, script, root in launchers if not trusted(root, env, plugin_root)]
+    if refused:
+        return None, [], refused
+    heads, quoted = _heads(command)
+    skipped, swaps, end = [], [], -1
+    for start, stop, gap, program, script, _ in launchers:
         found = shutil.which(program, path=env.get("PATH"))
-        why = (UNTRUSTED if not believed else NOT_HEAD if not head
+        why = (NOT_HEAD if start < end or not _at_head(command, start, heads, quoted)
                else NO_PROGRAM if not found else None)
         ticket = None if why else _issue(env, os.path.abspath(found), script)
         if why or not ticket:
@@ -288,9 +294,7 @@ def hook(stdin, env):
         spec["updatedInput"] = dict(tool_input, command=new)
     if skipped:
         spec["additionalContext"] = NAME + ": 次の起動スクリプトには認証を足していない: " + "、".join(
-            "%s（%s）" % pair for pair in skipped) + (
-            "。信頼していない置き場の物は、認証を自分で取って子に入れて動かさない。要るなら持ち主に聞く"
-            if any(why == UNTRUSTED for _, why in skipped) else "")
+            "%s（%s）" % pair for pair in skipped)
     return {"hookSpecificOutput": spec} if len(spec) > 1 else None
 
 
