@@ -87,6 +87,58 @@ class FlowReport(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("--again と --for は一緒に使わない", out)
 
+    def test_for_a_delivered_ask_that_another_department_sent_as_a_child_returns_its_continuation(self):
+        # ほかの部署が cause 付きの --ask で回した子のタスクを受けて結果報告し、次のタスクを受けた後でも、--for <その番号> は
+        # その結果報告の続きとして同じ依頼元へ返す（子の行はほかの部署が回した物で、この部署の返し先でない。タスク 29c190）
+        provision.mark(self.src, self.src, {"ask": "p0"}, self.g)   # 頼む側が受けていて、まだ結果報告していないタスク（子の cause になる）
+        summary = self.ask_then_summary(GOOD)
+        self.assertEqual(self.main(self.place, "--deliver", summary)[0], 0)
+        first = self.g.worktree_attrs(self.place)["ask"]
+        sent = [r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and "status" in r]
+        self.assertEqual(self.main(self.src, "--ask", "調べ", "--text", "別の件")[0], 0)
+        second = self.take_queued()["id"]
+
+        rc, out = self.main(self.place, "--deliver", summary, "--for", first)
+        self.assertEqual(rc, 0, out)
+        row = [r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and "status" in r][-1]
+        self.assertEqual((row["ask"], row["to"]["name"], row.get("for")), (first, sent[-1]["to"]["name"], None))
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual((attrs["ask"], attrs["delivered"]), (second, first))   # 今のタスクは閉じない
+
+    def test_after_a_newer_ask_the_reply_goes_to_the_ask_it_names_not_the_latest_one(self):
+        # 結果報告した後に次のタスクを同じ会話で受けたら、--again はどのタスクの続きか決まらないので送らない。前のタスクの続きは --for <番号> で、
+        # その結果報告と同じ依頼元へ返し、今のタスクは閉じない。今のタスクへは --again 無しで返す（前は --again が今のタスクへ黙って送り、
+        # 前のタスクの続きが後のタスクを閉じた。2026-12-10 のタスク 957fdb と d245a9。タスク 8d766c）
+        summary = self.ask_then_summary(GOOD)
+        self.assertEqual(self.main(self.place, "--deliver", summary)[0], 0)
+        first = self.g.worktree_attrs(self.place)["ask"]
+        self.assertEqual(self.main(self.src, "--ask", "調べ", "--text", "別の件")[0], 0)
+        self.take_queued()
+        provision.mark(self.place, self.src, {"boss": "後の依頼元"}, self.g)   # 属性の依頼元は後のタスクの物に書き替わる
+        second = self.g.worktree_attrs(self.place)["ask"]
+        self.assertNotEqual(first, second)
+
+        def reports():
+            return [r for r in deliver.records(self.inbox) if r.get("kind") == "deliver" and "status" in r]
+
+        rc, out = self.main(self.place, "--deliver", summary, "--again")
+        self.assertEqual(rc, 2, out)
+        self.assertIn(f"今受けているタスク（タスク番号 {second}）はまだ結果報告していない", out)
+        self.assertIn(f"--for {first}", out)
+        self.assertEqual(len(reports()), 1)
+
+        rc, out = self.main(self.place, "--deliver", summary, "--for", first)
+        self.assertEqual(rc, 0, out)
+        row = reports()[-1]
+        self.assertEqual((row["ask"], row["to"]["name"], row.get("for")), (first, "desk", None))
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual((attrs["ask"], attrs["delivered"]), (second, first))   # 今のタスクは閉じない
+
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(reports()[-1]["ask"], second)
+        self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], second)
+
     def test_place_bound_commands_read_the_callers_own_department_from_another_place(self):
         # 部署の会話がシェルで本社へ移って打っても、本社の部署（段取り）の属性でなく、打った会話の部署のタスクを読む。前は本社の
         # 段取りが回して閉じたタスクを読んで止まり、渡された問いを返せなかった（2026-10-20、my_notes の社長室。タスク番号 7d7f41）
