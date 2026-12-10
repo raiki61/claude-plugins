@@ -326,7 +326,7 @@ Workflow のツールが読むのは 1 本の台本で、台本はほかのフ�
 持ち主の決め（arsenal〔https://github.com/raiki61/arsenal 〕に /my-turn-deep 以上のレビューができた）で、/my-turn-deep と、それだけが使っていた物を消した。考え方のうち arsenal に無い物は https://github.com/raiki61/arsenal/issues/90 に移した。消す前の形は commit `1eb0c36846d0fb2e3e4e61cc89fad972bbf7da62` で読める。このセクションより上の「分けた物」の記録が名指す my-turn-dig.js・my-turn-headless.py・`my_turn_prior` などは、その commit に在る。
 
 - 消した物: スキル `skills/my-turn-deep/`・Workflow の台本 `workflows/my-turn-dig.js` と部品 `workflow-parts/my-turn-dig/`・観点の文 `prompts/*.md`（world/・lines/ は残した）・写した観点 `perspectives/`・入口 `scripts/my-turn-headless.py`・部品 `my_turn_prior`・`my_turn_quotes`・`my_turn_stage0`・`my_turn_record`・設計の文書 4 本と測りの文書 1 本。
-- 残した物と変えた所: `my-turn-prep.py` は /my-turn の `--sync` と /check-world の差分の下ごしらえ（`prep`）だけにした（前の回の記録・指紋・段 0 の足し・根拠の照合・記録の書き込み・報告の照合を外した）。`my_turn_git` から、それだけが使っていた関数（`diff_key`・`rule_paths` など）を外した。`steps-headless.py` は、`my-turn-headless.py` から読み込んでいた子の環境の絞り（`child_env`）・返りの読み（`parse_result`）・遮断の目の文・規則の中で意味を持つ字を、自分の中に持つ。/check-world は今の head の依頼の行の記録（`<PR>-steps/lines.json`）だけを探す。
+- 残した物と変えた所: `my-turn-prep.py` は /my-turn の `--sync` と /check-world の差分の下ごしらえ（`prep`）だけにした（/my-turn-deep だけが使っていた、前の回の記録の読み・前の回と今で各ファイルが変わったかの印〔指紋〕・差分の行数や消した試験などを数える足し〔段 0 の足し〕・根拠の写しの照合・記録の書き込み・報告の照合を外した）。`my_turn_git` から、それだけが使っていた関数（`diff_key`・`rule_paths` など）を外した。`steps-headless.py` は、`my-turn-headless.py` から読み込んでいた子の環境の絞り（`child_env`）・返りの読み（`parse_result`）・差分もリポジトリも見せない一般の構造の役に渡す指示の文（`BLIND_JUDGE_PROMPT`）・許しの規則の中で意味を持つ字（`RULE_UNSAFE`）を、自分の中に持つ。/check-world は今の head の依頼の行の記録（`<PR>-steps/lines.json`）だけを探す。
 
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 
