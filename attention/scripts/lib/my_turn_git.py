@@ -1,13 +1,9 @@
-"""/my-turn の下ごしらえ（my-turn-prep.py）の、git の呼び口と差分のファイル。
+"""PR の下ごしらえ（my-turn-prep.py）の、git の呼び口と差分のファイル。
 
 - git と外のコマンドを 1 回走らせる口（run・git・git_bytes・must_git）と、止めるときの例外 Stop。
-- 差分の範囲の中身: 変えたファイル・差分の本文の鍵（diff_key）・段が読む差分のファイル（write_diff）。lock file は本文から外す。
-- 規約の文書（AGENTS.md・CLAUDE.md・REVIEW.md）の場所と、その版のファイルの字（show_text）。
-steps-prep.py（/check-world）も、my-turn-prep.py を読み込んで同じ範囲と同じ形で差分を書く。
+- 差分の範囲の中身: 変えたファイルと、段が読む差分のファイル（write_diff）。lock file は本文から外す。
+steps-prep.py（/check-world）は、my-turn-prep.py を読み込んでこの形で差分を書く。
 """
-
-import posixpath
-import re
 
 import extcmd  # 外のコマンドを上限の秒つきで走らせる下回り（attention で共用）
 import localgit  # ローカルの git の部品（DIFF_SANE・CONFIG_SANE）を /what-am-i-doing と共用
@@ -61,35 +57,6 @@ def is_lock(path):
     return base.endswith(".lock") or base in LOCK_NAMES
 
 
-def abs_path(p, top):
-    """区切りを / にし、相対なら repo のルートに繋ぎ、./ と a/../b を畳んだ絶対の path（dig.js の absOf と同じ）。"""
-    p = p.strip().replace("\\", "/")
-    if not (posixpath.isabs(p) or re.match(r"^[A-Za-z]:/", p)):
-        p = top.replace("\\", "/").rstrip("/") + "/" + p
-    return posixpath.normpath(p)
-
-
-def norm_path(p, top):
-    """repo の中ならリポジトリ相対の path に。repo の外か空なら None（git cat-file が fatal で止まる）。"""
-    t = top.replace("\\", "/").rstrip("/") + "/"
-    a = abs_path(p, top)
-    return (a[len(t):] or None) if a.startswith(t) else None
-
-
-def blobs(rev, paths):
-    """{path: その版の object の sha（なければ None）}。git cat-file --batch-check の 1 回で引く。"""
-    paths = list(paths)
-    asked = [p for p in paths if "\n" not in p and "\r" not in p]  # 改行を含む path は 1 行の問いにならない
-    if not asked:
-        return {p: None for p in paths}
-    lines = must_git("cat-file", "--batch-check", stdin="".join("%s:%s\n" % (rev, p) for p in asked)).splitlines()
-    if len(lines) != len(asked):
-        raise Stop("git-failed", "git cat-file --batch-check の答えの行の数が、問うた数と合いません")
-    got = {p: (m.group(1) if m else None)
-           for p, m in zip(asked, (re.match(r"^([0-9a-f]{40,64}) \S+ \d+$", ln) for ln in lines))}
-    return {p: got.get(p) for p in paths}
-
-
 def changed_files(a, b):
     # --no-renames: 名前を変えたファイルの古い path も載せる（lock file を移したとき、古い側の全部の削除が本文に残らない）
     out = must_git(*QUOTE_OFF, "diff", *DIFF_PLAIN, "--no-renames", "--name-only", "-z", a, b)
@@ -98,30 +65,6 @@ def changed_files(a, b):
 
 def body_args(a, b, excluded):
     return [*QUOTE_OFF, "diff", *DIFF_PLAIN, "-U10", a, b, "--", ".", *[":(exclude,literal)" + p for p in excluded]]
-
-
-def patch_id_of(patch):
-    """差分のバイトの patch-id。空の差分は ""。"""
-    if not patch:
-        return ""
-    # --verbatim は空白と改行の字も比べる（字下げ・CRLF だけの直しを「変わっていない」にしない）。ない git（2.39 より前）は --stable
-    rc, out = git_bytes("patch-id", "--verbatim", stdin=patch)
-    if rc != 0:
-        rc, out = git_bytes("patch-id", "--stable", stdin=patch)
-    if rc != 0:
-        raise Stop("git-failed", "git patch-id が失敗しました")
-    return (out.decode("ascii", "replace").split() or [""])[0]
-
-
-def diff_key(a, b):
-    """差分のファイルの中身の比べの鍵: commit の件名の一覧・stat・本文（lock file を除く）の patch-id。
-    commit の sha と行の番号（base の側の動き）は数えない。"""
-    excluded = [p for p in changed_files(a, b) if is_lock(p)]
-    rc, patch = git_bytes(*body_args(a, b, excluded))
-    if rc != 0:
-        raise Stop("git-failed", "git diff %s %s が失敗しました" % (a[:7], b[:7]))
-    subjects = must_git("-c", "log.showSignature=false", "log", "--reverse", "--format=%s", "%s..%s" % (a, b))
-    return patch_id_of(patch), subjects, must_git(*QUOTE_OFF, "diff", *DIFF_PLAIN, "--stat=1000", a, b)
 
 
 def write_diff(path, a, b, a7, b7):
@@ -145,26 +88,3 @@ def write_diff(path, a, b, a7, b7):
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     return files, excluded, stat
-
-
-RULE_NAMES = ("AGENTS.md", "CLAUDE.md", "REVIEW.md")
-
-
-def ancestor_dirs(paths):
-    """paths の各ファイルの親の階層を、ルート（""）まで全部。paths が空なら空。"""
-    return {"/".join(p.split("/")[:i]) for p in paths for i in range(p.count("/") + 1)}
-
-
-def rule_paths(changed, base):
-    # ルートの .claude/ の下の決まりも Claude Code は読む（AGENTS.md は CLAUDE.md の代わりに使うリポジトリがある）
-    cands = {".claude/AGENTS.md", ".claude/CLAUDE.md"}
-    cands |= {d + "/" + name if d else name for d in ancestor_dirs(changed) for name in RULE_NAMES}
-    keep = [p for p, sha in blobs(base, sorted(cands)).items() if sha]
-    # ルートが先、あとは階層の辞書順、同じ階層では名前の辞書順
-    return sorted(keep, key=lambda p: (p.split("/")[:-1], p.rsplit("/", 1)[-1]))
-
-
-def show_text(rev, path):
-    """その版のファイルの字。なければ None。"""
-    rc, out = git_bytes("show", "%s:%s" % (rev, path))
-    return out.decode("utf-8", "replace") if rc == 0 else None

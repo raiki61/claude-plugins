@@ -1,7 +1,7 @@
 """/check-world の DW の返りの形の照合と保存（設計 attention/docs/small-workflows-design.md の 2.2・3.8）。
 
 世界の解の DW（dig-world.js）の返りは `shape_problems`、依頼の行の DW（dig-lines.js）の返りは `lines_shape_problems` と、
-重い版の記録と同じ形にする `lines_record` で照合する。`save_val` が照合してから <PR>-steps/<DW の名>.json に書き、
+記録の形（purpose・structure.mechanisms）にする `lines_record` で照合する。`save_val` が照合してから <PR>-steps/<DW の名>.json に書き、
 外れたら書かずに steps_io.Stop を上げる（steps-prep.py の --save とヘッドレスの形 steps-headless.py が使う）。
 前は steps-prep.py に在った（2026-12-08、タスク f641c7 で下ろした）。
 """
@@ -98,7 +98,7 @@ def lines_shape_problems(val):
 
 
 def lines_record(pr, val):
-    """依頼の行の DW の返りを、重い版の記録と同じ形（steps-prep.py の next_world が読む所）にする。返りが使えなければ止める"""
+    """依頼の行の DW の返りを、記録の形（steps-prep.py の next_world が読む所）にする。返りが使えなければ止める"""
     bad = lines_shape_problems(val)
     if bad:
         raise steps_io.Stop("shape", "返りの形が違うので書きません: %s" % " / ".join(bad[:10]))

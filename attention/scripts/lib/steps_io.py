@@ -4,7 +4,7 @@
 （`write_json`）・args の検査値（`args_sum`）・ハイフンの名の入口をパスで読み込む口（`load_file`）。前は steps-prep.py に在り、
 steps-headless.py が入口のファイルをパスで読み込んで使っていた（2026-12-08、タスク f641c7 で下ろした）。
 `Stop`・`git`・`must_git` は /my-turn の git の呼び口（my_turn_git）の物そのもの（2026-12-08、タスク ded914 で寄せた）。
-steps-prep.py が読み込む重い版の下ごしらえ（my-turn-prep.py）の止まりも、同じ例外で受けられる。
+steps-prep.py が読み込む PR の差分の下ごしらえ（my-turn-prep.py）の止まりも、同じ例外で受けられる。
 """
 
 import importlib.util

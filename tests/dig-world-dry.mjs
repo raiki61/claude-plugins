@@ -177,7 +177,7 @@ const cases = {
   async stops() {
     for (const [what, a, want] of [
       ['caller が無い', baseArgs({ caller: undefined }), 'caller'],
-      ['caller が違う', baseArgs({ caller: 'attention:my-turn-deep' }), 'caller'],
+      ['caller が違う', baseArgs({ caller: 'attention:other' }), 'caller'],
       ['sum が違う', baseArgs({ sum: '00000000' }), 'sum'],
       ['値を変えた（sum は前の値）', { ...baseArgs(), purpose: '別の目的' }, 'sum'],
       ['excerptCheck が無い', baseArgs({ excerptCheck: undefined }), 'args'],
@@ -553,7 +553,7 @@ print(json.dumps(m.shape_problems(json.loads(sys.stdin.buffer.read().decode("utf
     const embedded = between(SRC, 'const QUERY_RULE = `', '`\nconst rejectedBlock')?.slice('const QUERY_RULE = `'.length)
     check(embedded === QUERY_RULE_MD, 'QUERY_RULE が copied/query-rule.md と違う')
     // 漏れ・比べる・層の文の区画が attention/prompts/world/*.md の生成と同じで、和訳が揃う
-    // Windows では import() に絶対パスを渡すと落ちる（tests/my-turn-dig-dry.mjs と同じく file:// の URL にする）
+    // Windows では import() に絶対パスを渡すと落ちる（file:// の URL にする）
     const gen = await import(pathToFileURL(path.join(ROOT, 'attention/scripts/gen-prompts.mjs')).href)
     for (const p of gen.check('dig-world')) fails.push(`prompts: ${p}`)
     const rj = read(path.join(WORLD, 'copied/rejected.md')).trim()
@@ -638,6 +638,18 @@ spec = importlib.util.spec_from_file_location('h', sys.argv[1]); m = importlib.u
 print(json.dumps(m.excerpt_check()))`, path.join(ROOT, 'attention/scripts/steps-headless.py')], { encoding: 'utf8' }))
     check(xcNow[0].runPython === path.join(ROOT, 'attention/scripts/run-python.sh') && xcNow[0].script === scr && xcNow[1].length === 0,
       `ヘッドレスの取り直しの台本が Workflow と同じ checkout の物でない: ${JSON.stringify(xcNow)}`)
+    // ヘッドレスの子の環境: CLAUDE・ANTHROPIC で始まる変数は、設定のフォルダ・認証の経路・クラウドの経路の付き物だけを残して落とし、
+    // CLAUDE.md を読ませない・裏の Workflow の終わりまで待たせる変数を足す。子の出力は ```json の囲みを外して読む
+    const child = JSON.parse(execFileSync(PY, ['-c', `import importlib.util,json,sys
+spec = importlib.util.spec_from_file_location('h', sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+env, dropped = m.child_env({"CLAUDE_FOO": "1", "ANTHROPIC_BAR": "2", "CLAUDE_CONFIG_DIR": "/cfg", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "0",
+                            "ANTHROPIC_VERTEX_PROJECT_ID": "p", "ANTHROPIC_DEFAULT_OPUS_MODEL": "x", "PATH": "/bin"})
+print(json.dumps({"env": env, "dropped": dropped, "fenced": m.parse_result("\x60\x60\x60json\\n{\\"a\\": 1}\\n\x60\x60\x60"), "junk": m.parse_result("not json")}))`,
+      path.join(ROOT, 'attention/scripts/steps-headless.py')], { encoding: 'utf8' }))
+    check(JSON.stringify(child.dropped) === '["ANTHROPIC_BAR","ANTHROPIC_DEFAULT_OPUS_MODEL","CLAUDE_CODE_DISABLE_CLAUDE_MDS","CLAUDE_FOO"]', `子の環境から落とす変数が違う: ${JSON.stringify(child.dropped)}`)
+    check(child.env.CLAUDE_CONFIG_DIR === '/cfg' && child.env.ANTHROPIC_VERTEX_PROJECT_ID === 'p' && child.env.PATH === '/bin', `子の環境に残す変数が落ちた: ${JSON.stringify(child.env)}`)
+    check(child.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS === '1' && child.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS === '0', `子の環境に足す変数が無い: ${JSON.stringify(child.env)}`)
+    check(JSON.stringify(child.fenced) === '{"a":1}' && child.junk === null, `子の出力の読み方が違う: ${JSON.stringify([child.fenced, child.junk])}`)
     // ネットワークで 1 つも届かなければ offline
     fs.writeFileSync(path.join(tmp, 'none.json'), '{}')
     const off = JSON.parse(execFileSync(PY, [scr, '--pages', path.join(tmp, 'none.json')],
