@@ -12,8 +12,9 @@ import os
 
 import catchup_depts
 import cleans
+import config
 import retire
-from nodes import clean, provision, sessions
+from nodes import clean, provision, sessions, tree
 from ports import chat, term
 
 
@@ -21,6 +22,13 @@ def pane_at(h, path):
     """作業フォルダがちょうど path で、herdr が Claude Code の会話を見ているペインの ID（無ければ None）。読めなければ HerdrError。"""
     return next((p["pane_id"] for p in h.panes()
                  if p.get("agent") == chat.AGENT and os.path.realpath(p.get("cwd") or "") == os.path.realpath(path)), None)
+
+
+def busy_panes(h, place):
+    """その場所の作業場のペインのうち、前でシェルでも裏の会話の attach の画面でもない物（clean.release が閉じるのを断る物。attach の画面は
+    送り直しが先に閉じる）の ID の並び。読めなければ term.Error。"""
+    return [x["pane_id"] for x in h.panes() if place.get("workspace") and x.get("workspace_id") == place["workspace"]
+            and not h.shell_in_front(x["pane_id"]) and not chat.attach_view(h.foreground(x["pane_id"]))]
 
 
 def local_work(ports, path, branch, rec):
@@ -80,7 +88,8 @@ def fold_pr_departments(a, repo, ports, places, names, listed):
     （catchup_depts._department_busy）・窓の入力フィールドの打ちかけの字・同じ場所の部署のほかの会話の在る部署は残して名指す。
     PR の無いブランチ（PR を出す前の issue の部署）と開いている PR の部署は触らない。返すのは報告の行。"""
     out = []
-    company = os.path.basename(os.path.normpath(repo.source))
+    # 宛先の会社は --ask と待ち受けと同じ名前（会社の形の name、無ければフォルダの名前。tree.company_name）
+    company = tree.company_name(repo.source, tree.read_info(repo.source, os.path.dirname(config.path_of(a.config, os.environ)), ports.git))
     for p in sorted(places, key=lambda p: p["path"]):
         name = names[p["branch"]]
         try:

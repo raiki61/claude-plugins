@@ -368,6 +368,17 @@ class _Listing:
         （できなければ結末を close_failed にして偽）。"""
         # 部署の会話を止め、その場所の作業場を畳む（checkout と部署の属性は残し、下の provision と部署の起動が同じ場所を開き直す）
         place = provision.find(self.found, r["head"]) or {"path": r["path"]}
+        # 作業場を閉じられないなら、会話を止める前に断る（止めた後に閉じられず、会話の無い窓が残るのを防ぐ）
+        try:
+            busy = catchup_tidy.busy_panes(self.ports.term, place)
+        except term.Error as e:
+            self.results[r["number"]] = "close_failed"
+            self.notes.append(f"#{r['number']}: 送り直す前に部署の窓を読めなかった（{e}）")
+            return False
+        if busy:
+            self.results[r["number"]] = "close_failed"
+            self.notes.append(f"#{r['number']}: 部署の作業場のペイン {', '.join(busy)} の前でシェルでない物が動いているので、会話を止めずに残した")
+            return False
         why = movelaunch.stop_talk(self.cfg, {"root": self.repo.source}, place, self.ports)
         if why:
             self.results[r["number"]] = "close_failed"

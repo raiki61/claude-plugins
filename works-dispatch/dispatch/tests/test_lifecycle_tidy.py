@@ -201,6 +201,7 @@ class LifecycleTidy(LifecycleWorld, unittest.TestCase):
         path = self.place(5)
         ports = FakePorts([], git=self.g)
         self.pr_department(ports, path, 5)
+        ports.term.screen = self.BOX
         self.merged(ports, 5, path)
         with mock.patch.object(retire, "retire", lambda *a: self.fail("--dry-run では畳まない")):
             rc, out = run_main(self.cfg, ports, "--dry-run")

@@ -727,7 +727,7 @@ depends_on = ["config", "gitx", "nodes.role", "nodes.tree", "nodes.turn", "ports
 
 [[modules]]
 path = "catchup_tidy"
-depends_on = ["catchup_depts", "cleans", "nodes.clean", "nodes.provision", "nodes.sessions", "ports", "retire"]
+depends_on = ["catchup_depts", "cleans", "config", "nodes.clean", "nodes.provision", "nodes.sessions", "nodes.tree", "ports", "retire"]
 
 # 段 17（catchups は段 16 の catchup_open・catchup_tidy を読む）
 [[modules]]
