@@ -61,12 +61,13 @@ class World(unittest.TestCase):
         self.bindir = self.base / "bin"
         # 偽の bun。Windows の shutil.which は PATHEXT の拡張子の付いた名前しか当てない（拡張子の無い名前は候補に入らない）ので、
         # Windows では拡張子を付けて置く。中身を走らせるのは Through（POSIX だけ）なので、Windows では走らなくてよい
-        # （main の CI の Windows の赤 run 48515718399）
         written = write(self.bindir / ("bun.exe" if os.name == "nt" else "bun"),
                         '#!/bin/sh\nprintf "%s|%s\\n" "${CLAUDE_CODE_OAUTH_TOKEN:+token}" "$*"\n')
         written.chmod(0o755)
         # フックと同じ引き方で引いた字のまま持つ（Launch の試験は argv[0] を str(self.bun) と比べる）
-        self.bun = pathlib.Path(shutil.which("bun", path=str(self.bindir)))
+        found = shutil.which("bun", path=str(self.bindir))
+        self.assertIsNotNone(found, f"偽の bun を {self.bindir} から引けない（Windows なら PATHEXT に .EXE が在るかを見る）")
+        self.bun = pathlib.Path(found)
         self.data = self.base / "data"
         self.env = {"CLAUDE_CONFIG_DIR": str(self.cfg), "HOME": str(self.base / "home"), "PATH": str(self.bindir),
                     "CLAUDE_PLUGIN_DATA": str(self.data)}
