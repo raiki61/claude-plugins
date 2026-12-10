@@ -23,16 +23,17 @@ Then call arsenal by its own skills, for example `/arsenal:run-workflow` or "ars
 
 ## What it does
 
-- A `PreToolUse` hook on Bash commands that start with `bun` rewrites each `bun <launcher>` in the command, where `<launcher>` is `engine/launch/arsenal.ts` of a trusted arsenal, into `bash <this plugin>/hooks/run-python.sh <this plugin>/hooks/arsenal_auth.py launch <launcher>`. The rest of the command stays as written. The hook does not approve the call: the rewritten command goes through your permission rules as usual.
+- A `PreToolUse` hook runs on Bash commands that have a `bun` subcommand (its `if` filter `Bash(bun *)`; Claude Code checks each subcommand of `a && b`, after leading `VAR=value` assignments). It rewrites each `bun <launcher>` that starts a command (at the start, after `;`, `&`, `|`, `(`, a backtick or a newline, and after leading `VAR=value` assignments, outside quotes), where `<launcher>` is `engine/launch/arsenal.ts` of a trusted arsenal, into `bash <this plugin>/hooks/run-python.sh <this plugin>/hooks/arsenal_auth.py launch <launcher>`. The rest of the command stays as written. The hook does not approve the call: the rewritten command goes through your permission rules as usual.
 - `launch` adds authentication to the environment of the child only, prints the step that supplied it to stderr (`arsenal-auth: 認証の段 helper`, for example; never the token), and runs `bun <launcher> <arguments>`. The token never appears in the command text.
-- Trusted arsenal: the arsenal plugin recorded in `<config dir>/plugins/installed_plugins.json` (any of its version folders under the plugin cache, because a conversation that read a skill before an update still writes the old path), and the clone named by the optional environment variable `ARSENAL_ROOT` (for working on arsenal itself; `~` is expanded). A launcher anywhere else is left unchanged, and the hook tells the conversation that it added no authentication to it, so a script written in the conversation cannot receive your token by copying arsenal's file name.
+- Trusted arsenal: the arsenal plugin recorded in `<config dir>/plugins/installed_plugins.json` (any version folder under that plugin's folder in the plugin cache that holds the launcher, because a conversation that read a skill before an update still writes the old path), and the clone named by the optional environment variable `ARSENAL_ROOT` (for working on arsenal itself; `~` is expanded). A launcher anywhere else, or one inside quotes (`echo 'bun …'`, `bash -c '…'`), is left unchanged, and the hook tells the conversation why it added no authentication to it, so a script written in the conversation cannot receive your token by copying arsenal's file name.
 
 The authentication steps are those of this repository's [libs/claude-auth](../libs/claude-auth/README.md) (an environment that already has authentication, then the helper command named by `CLAUDE_TOKEN_HELPER`, then the macOS Keychain, then nothing). If the line says `none`, set up one of those steps.
 
 ## Limits
 
 - Only the Bash tool is covered. A launcher started through the Monitor tool or the PowerShell tool is not rewritten (Claude Code ignores a hook's `updatedInput` for Monitor).
-- The hook matches the launcher by its path `engine/launch/arsenal.ts` run with `bun`. If arsenal moves or renames its launcher, this plugin has to follow.
+- The hook matches the launcher by its path `engine/launch/arsenal.ts` run with `bun` by its bare name. `/usr/local/bin/bun …`, `env bun …`, and a path written with a variable (`$HOME/…`) are not rewritten. If arsenal moves or renames its launcher, this plugin has to follow.
+- On Windows, a Git Bash path such as `/c/Users/…` is read as `c:/Users/…`.
 
 ## Tests
 

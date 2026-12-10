@@ -1,6 +1,7 @@
 """arsenal-auth の振る舞い（入口から見た仕様）。
 
-- フック: Bash の入力の中の `bun <arsenal>/engine/launch/arsenal.ts` だけを、認証を足す launch を通す形に書き換え、ほかの字は変えない。
+- フック: Bash の入力の中の、コマンドの頭の `bun <arsenal>/engine/launch/arsenal.ts` だけを、認証を足す launch を通す形に書き換え、
+  ほかの字は変えない。引用符の中は書き換えない。
   書き換えるのは、入れた arsenal のプラグイン（今の版と前の版）と、環境変数 ARSENAL_ROOT の clone の起動スクリプトだけ。
   当たらない起動スクリプトは書き換えず、訳を会話に足す。arsenal の起動でないコマンドには何も返さない。
 - launch: 認証を足した環境で bun <起動スクリプト> <引数…> を起動し、その終わりの値を返す。トークンの値は出さない。
@@ -106,7 +107,42 @@ class Hook(World):
         spec = got["hookSpecificOutput"]
         self.assertNotIn("updatedInput", spec)
         self.assertIn(self.launcher(stray), spec["additionalContext"])
-        self.assertIn(arsenal_auth.ROOT_ENV, spec["additionalContext"])
+        self.assertIn(arsenal_auth.UNTRUSTED, spec["additionalContext"])
+
+    def test_only_launchers_at_the_head_of_a_command_are_wrapped(self):
+        launcher = self.launcher(self.arsenal)
+        stray = str(self.base / "elsewhere" / "engine" / "launch" / "arsenal.ts")
+        got, _ = self.run_hook("echo x; FOO=1 bun %s a && bun %s b" % (launcher, stray))
+        spec = got["hookSpecificOutput"]
+        self.assertEqual(spec["updatedInput"]["command"],
+                         "echo x; FOO=1 %s a && bun %s b" % (self.wrapped(launcher), stray))
+        self.assertIn(stray, spec["additionalContext"])
+        # 引用符の中は打たれる 1 行でないので書き換えず（書き換えると外の引用符と食い違う）、訳を足す
+        for command in ("echo 'bun %s'" % launcher, "bash -c 'bun \"%s\" workflow list'" % launcher,
+                        'echo "bun %s"' % launcher):
+            with self.subTest(command=command):
+                got, _ = self.run_hook(command)
+                spec = got["hookSpecificOutput"]
+                self.assertNotIn("updatedInput", spec)
+                self.assertIn(arsenal_auth.NOT_HEAD, spec["additionalContext"])
+
+    def test_paths_that_leave_or_miss_the_trusted_places_are_not_wrapped(self):
+        escape = str(self.arsenal / ".." / ".." / ".." / ".." / ".." / "evil" / "engine" / "launch" / "arsenal.ts")
+        write(pathlib.Path(os.path.normpath(escape)))
+        missing = self.launcher(self.arsenal.parent / "v0")   # 置き場の下だが起動スクリプトの無い版
+        clone = self.base / "src" / "arsenal"
+        write(clone.joinpath(*arsenal_auth.LAUNCH))   # ARSENAL_ROOT が無いので clone は信頼しない
+        for launcher in (escape, missing, self.launcher(clone)):
+            with self.subTest(launcher=launcher):
+                spec = self.run_hook('bun "%s" workflow list' % launcher)[0]["hookSpecificOutput"]
+                self.assertNotIn("updatedInput", spec)
+                self.assertIn(arsenal_auth.UNTRUSTED, spec["additionalContext"])
+
+    def test_git_bash_drive_paths_are_read_as_windows_paths(self):
+        self.assertEqual(arsenal_auth._native("/c/Users/me/x", nt=True), "c:/Users/me/x")
+        self.assertEqual(arsenal_auth._native("/d", nt=True), "d:/")
+        self.assertEqual(arsenal_auth._native("/home/me/x", nt=True), "/home/me/x")
+        self.assertEqual(arsenal_auth._native("/c/Users/me/x", nt=False), "/c/Users/me/x")
 
     def test_other_commands_get_no_answer(self):
         for command in ("bun test", "bun install --cwd dev", "git status", "mybun %s" % self.launcher(self.arsenal),

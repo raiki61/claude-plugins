@@ -34,8 +34,12 @@ LAUNCH = ("engine", "launch", "arsenal.ts")   # arsenal の置き場から見た
 RECORD = "installed_plugins.json"   # <設定のフォルダ>/plugins の、入れた物の控え
 HERE = pathlib.Path(__file__).resolve().parent
 
-# `bun <パス>` の 1 つ。パスは "…"・'…'・空白やシェルの区切りを含まない字の並びのどれか。前の字が名前の続き（mybun など）なら当てない
+# `bun <パス>` の 1 つ。パスは "…"・'…'・空白やシェルの区切りを含まない字の並びのどれか。前の字が名前の続き（mybun など）なら当てない。
+# 当たった所がコマンドの頭か（引用符の中でないか）は、下の _heads で別に見る
 BUN = re.compile(r"""(?<![\w./\\-])bun(\s+)(?:"([^"]+)"|'([^']+)'|([^\s;&|()<>"'`]+))""")
+# コマンドの頭から bun までに置いてよい物: 空白と、頭の代入（FOO=1 bun …。値に空白・区切り・引用符を含まない物）
+ASSIGNS = re.compile(r"""\s*(?:[A-Za-z_]\w*=[^\s;&|()<>"'`]*\s+)*""")
+SEPARATORS = ";&|(\n`"   # 引用符の外でこの字の後ろから次のコマンドが始まる
 
 
 def _same(a, b):
@@ -73,28 +77,75 @@ def _installed(plugins_dir):
 
 def trusted(launcher, env, plugin_root):
     """launcher（起動スクリプトの絶対パス）が、認証を渡してよい arsenal の物か。"""
+    if not os.path.isfile(launcher):
+        return False
     root = pathlib.Path(launcher).parents[len(LAUNCH) - 1]
     named = os.path.expanduser(env.get(ROOT_ENV) or "")   # settings.json の env は ~ を広げない
     if named and _same(root, named):
         return True
     for plugins in _plugins_dirs(env, plugin_root):
         for market, path in _installed(plugins):
-            # 今の版の置き場と、同じマーケットの前の版の置き場（上げる前に読んだスキルは前の版のパスを書く。Claude Code は前の版を 14 日残す）
+            # 今の版の置き場と、同じマーケットの arsenal の置き場の下の版のフォルダ全部（上げる前に読んだスキルは前の版のパスを書く。
+            # Claude Code は前の版を 14 日残す）。どちらも起動スクリプトが在る物だけ（上の isfile）
             if _same(root, path) or _same(root.parent, plugins / "cache" / market / PLUGIN):
                 return True
     return False
 
 
+def _heads(command):
+    """(コマンドの頭の位置の並び, 引用符の中の位置の集まり)。シェルの引用符（'…'・"…"・\\ の 1 字）だけを追い、引用符の外の
+    区切り（SEPARATORS）の後ろを次のコマンドの頭と見る。'…' の中の bun（echo '… bun …' や bash -c '…'）は打たれる 1 行でないので書き換えない。"""
+    heads, quoted, q, i = [0], set(), None, 0
+    while i < len(command):
+        c = command[i]
+        if q:
+            quoted.add(i)
+            if q == '"' and c == "\\":
+                i += 1
+                quoted.add(i)
+            elif c == q:
+                q = None
+        elif c == "\\":
+            i += 1
+        elif c in "'\"":
+            q = c
+            quoted.add(i)
+        elif c in SEPARATORS:
+            heads.append(i + 1)
+        i += 1
+    return heads, quoted
+
+
+def _at_head(command, start, heads, quoted):
+    if start in quoted:
+        return False
+    head = max(h for h in heads if h <= start)
+    return ASSIGNS.fullmatch(command[head:start]) is not None
+
+
+def _native(raw, nt=None):
+    """Windows の Git Bash の形（/c/Users/…）を Python の読める形（c:/Users/…）に直す。ほかの OS ではそのまま。"""
+    nt = os.name == "nt" if nt is None else nt
+    m = re.match(r"/([A-Za-z])(/.*)?$", raw) if nt else None
+    return "%s:%s" % (m.group(1), m.group(2) or "/") if m else raw
+
+
 def _launcher(raw, cwd):
     """`bun` の後ろの字が arsenal の起動スクリプトの形なら、その絶対パス。違えば None。"""
-    path = pathlib.Path(os.path.expanduser(raw))
+    path = pathlib.Path(_native(os.path.expanduser(raw)))
     if tuple(path.parts[-len(LAUNCH):]) != LAUNCH:
         return None
     return str(path if path.is_absolute() else pathlib.Path(cwd or ".") / path)
 
 
-def rewrite(command, cwd, env, plugin_root=HERE.parent):
-    """(書き換えたコマンドか None, 書き換えなかった起動スクリプトの並び)。"""
+UNTRUSTED = "入れた arsenal のプラグインでも環境変数 %s の clone でもない" % ROOT_ENV
+NOT_HEAD = "コマンドの頭でない（引用符の中か、bun の前に代入でない字が在る）"
+
+
+def rewrite(command, cwd, env, plugin_root=None):
+    """(書き換えたコマンドか None, 書き換えなかった (起動スクリプト, 訳) の並び)。"""
+    plugin_root = HERE.parent if plugin_root is None else plugin_root
+    heads, quoted = _heads(command)
     skipped, changed = [], False
 
     def swap(m):
@@ -103,8 +154,10 @@ def rewrite(command, cwd, env, plugin_root=HERE.parent):
         launcher = _launcher(raw, cwd)
         if launcher is None:
             return m.group(0)
-        if not trusted(launcher, env, plugin_root):
-            skipped.append(launcher)
+        why = (NOT_HEAD if not _at_head(command, m.start(), heads, quoted)
+               else None if trusted(launcher, env, plugin_root) else UNTRUSTED)
+        if why:
+            skipped.append((launcher, why))
             return m.group(0)
         changed = True
         runner = [str(HERE / "run-python.sh"), str(HERE / "arsenal_auth.py"), "launch", launcher]
@@ -132,9 +185,8 @@ def hook(stdin, env):
         # permissionDecision は付けない: 書き換えた後のコマンドも、使う人の権限の決まりのとおりに通す
         spec["updatedInput"] = dict(tool_input, command=new)
     if skipped:
-        spec["additionalContext"] = (
-            "arsenal-auth: 次の起動スクリプトは、入れた arsenal のプラグインでも環境変数 %s の clone でもないので、認証を足していない: %s"
-            % (ROOT_ENV, ", ".join(skipped)))
+        spec["additionalContext"] = "arsenal-auth: 次の起動スクリプトには認証を足していない: " + "、".join(
+            "%s（%s）" % pair for pair in skipped)
     return {"hookSpecificOutput": spec} if len(spec) > 1 else None
 
 
