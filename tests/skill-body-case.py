@@ -5,7 +5,7 @@
 長すぎる本文は、圧縮の後に後ろの手順を失ったまま動く。指した別ファイルが無いと、読みに行った所で止まるか推測で埋める。
 
 使い方: python3 tests/skill-body-case.py <場合>
-- tree: marketplace に載る全部のプラグイン（.claude-plugin/marketplace.json の source）の skills/*/SKILL.md と commands/**/*.md を見る。
+- tree: marketplace に載る、このリポジトリの中のプラグイン（.claude-plugin/marketplace.json の相対パスの source）の skills/*/SKILL.md と commands/**/*.md を見る。
   プラグインのルートより深い所の物は Claude Code のスキルとして読み込まれないので見ない
 - arms: 下の検査の 1 つずつが、壊した例で落ち、壊していない例で通ることを見る（チェックが空振りしていないか）
 
@@ -142,6 +142,8 @@ def targets(root):
     market = json.loads((root / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     found, bad = [], []
     for plugin in market["plugins"]:
+        if not isinstance(plugin["source"], str):   # ほかのリポジトリを指す項目（arsenal）は、そのリポジトリが見る（docs/standards/plugin-manifest.md の決まり 6）
+            continue
         src = root / plugin["source"]
         manifest = src / ".claude-plugin" / "plugin.json"
         declared = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
@@ -274,7 +276,8 @@ def _scan_arms(d):
             encoding="utf-8")
     (r / ".claude-plugin").mkdir()
     (r / ".claude-plugin" / "marketplace.json").write_text(json.dumps(
-        {"plugins": [{"name": p, "source": f"./{p}"} for p in ("a", "moved", "moved2")]}), encoding="utf-8")
+        {"plugins": [{"name": p, "source": f"./{p}"} for p in ("a", "moved", "moved2")]
+                   + [{"name": "elsewhere", "source": {"source": "github", "repo": "o/elsewhere"}}]}), encoding="utf-8")
     found, bad = scan(r, {"a/skills/x/SKILL.md": {"長さ"}, "a/commands/c.md": {"長さ"}, "a/gone.md": {"長さ"}})
     assert sorted(f.relative_to(r).as_posix() for f, _, _ in found) == \
         ["a/commands/c.md", "a/commands/sub/n.md", "a/skills/x/SKILL.md", "moved/skills/y/SKILL.md", "moved2/commands/z.md"], \

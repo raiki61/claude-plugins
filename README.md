@@ -10,7 +10,7 @@ This README and each plugin's README are in English. Everything else in the repo
 
 ## Plugins
 
-This marketplace ships 7 plugins. Install only the ones you need. If you are not sure where to start, try convergence-loops: besides Claude Code it needs only git, Python 3.12 or later, and bash (no tool from the [tool tiers](#tool-tiers) below), and `/review-loop` reviews and fixes your latest code change.
+This marketplace ships 8 plugins. Install only the ones you need. If you are not sure where to start, try convergence-loops: besides Claude Code it needs only git, Python 3.12 or later, and bash (no tool from the [tool tiers](#tool-tiers) below), and `/review-loop` reviews and fixes your latest code change.
 
 | Plugin | What it does | Docs |
 |---|---|---|
@@ -21,6 +21,7 @@ This marketplace ships 7 plugins. Install only the ones you need. If you are not
 | **tiers** | Checks that the external tools a plugin needs are in place | [README](tiers/README.md) |
 | **launch-auth** | Adds Claude's authentication to the launchers a tool declares (for example [arsenal](https://github.com/raiki61/arsenal)'s) when a skill starts them from a conversation | [README](launch-auth/README.md) |
 | **rent-or-buy** | Decides by calculation alone between paying a little each time and paying once, for example when to stop sending keepalive requests or when to compact a conversation | [README](rent-or-buy/README.md) |
+| **arsenal** | Runs AI workflows on Archon (reviewing a change, reviewing how a screen looks, and more) from a conversation and brings the result back. It lives in its own repository, and this marketplace points to it; install launch-auth with it | [README](https://github.com/raiki61/arsenal#readme) |
 
 ## Install
 

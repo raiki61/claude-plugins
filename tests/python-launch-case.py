@@ -8,7 +8,7 @@ docs/standards/cross-os.md の決まり 1）。
 （python3・python・py -3 を実際に起動して要る版を選ぶ入口）を通す形。
 
 使い方: python3 tests/python-launch-case.py <場合>
-- tree: marketplace に載る全部のプラグイン（.claude-plugin/marketplace.json の source）の hooks/hooks.json・skills/**/*.md・commands/**/*.md を見る
+- tree: marketplace に載る、このリポジトリの中のプラグイン（.claude-plugin/marketplace.json の相対パスの source）の hooks/hooks.json・skills/**/*.md・commands/**/*.md を見る
 - arms: 下の検査が、壊した例で落ち、壊していない例で通ることを見る（チェックが空振りしていないか）
 
 見ること（1 行ずつ）:
@@ -70,6 +70,8 @@ def targets(root):
     market = json.loads((root / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
     found, bad = [], []
     for plugin in market["plugins"]:
+        if not isinstance(plugin["source"], str):   # ほかのリポジトリを指す項目（arsenal）は、そのリポジトリが見る（docs/standards/plugin-manifest.md の決まり 6）
+            continue
         src = root / plugin["source"]
         manifest = src / ".claude-plugin" / "plugin.json"
         declared = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
@@ -179,7 +181,8 @@ def _scan_arms(d):
         (r / p / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": p, **extra.get(p, {})}, indent=1), encoding="utf-8")
     (r / ".claude-plugin").mkdir()
     (r / ".claude-plugin" / "marketplace.json").write_text(json.dumps(
-        {"plugins": [{"name": p, "source": f"./{p}"} for p in ("a", "moved", "inline")]}), encoding="utf-8")
+        {"plugins": [{"name": p, "source": f"./{p}"} for p in ("a", "moved", "inline")]
+                   + [{"name": "elsewhere", "source": {"source": "github", "repo": "o/elsewhere"}}]}), encoding="utf-8")
     found, bad = scan(r, {"a/commands/sub/c.md": {"python3 -m y": "訳"}, "a/skills/s/SKILL.md": {"python3 z": "訳"}})
     assert sorted(f.relative_to(r).as_posix() for f in found) == \
         ["a/commands/sub/c.md", "a/hooks/hooks.json", "a/skills/s/SKILL.md", "a/skills/s/references/deep/r.md",

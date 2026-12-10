@@ -30,7 +30,8 @@ for _s in (sys.stdout, sys.stderr):
 sys.dont_write_bytecode = True
 root = pathlib.Path(sys.argv[1])
 mk = json.loads((root/".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
-src = {p["name"]: root / p["source"] for p in mk["plugins"]}
+# ほかのリポジトリを指す項目（source が object。docs/standards/plugin-manifest.md の決まり 6）は、ファイルがここに無いので見ない
+src = {p["name"]: root / p["source"] for p in mk["plugins"] if isinstance(p["source"], str)}
 def plugin(name):
     return json.loads((src[name]/".claude-plugin/plugin.json").read_text(encoding="utf-8"))
 def hollow(d):
@@ -80,11 +81,17 @@ def _bad_version(name, d):
 assert _bad_version("a", {"version": "0.1.0"}) and _bad_version("a", {"version": ""}), "版のチェックが、書いた version を拾えていない"
 assert _bad_version("a", {}) is None, "版のチェックが、version の無い宣言まで拾っている"
 # **配る plugin の一覧は marketplace.json の plugins[] から導く。** glob の列挙も残し、一覧に無い置き場も照合する。
+# ほかのリポジトリを指す項目（source が object。docs/standards/plugin-manifest.md の決まり 6）は、ファイルがここに無いので置き場の照合から外す。
+# 形は github の source だけを認め、ref・sha で固定しない（固定すると、そのリポジトリの main に上げた変更が利用者に届かない）
 _dist = {}
 for p in mk["plugins"]:
     src = p.get("source")
+    if isinstance(src, dict):
+        assert set(src) == {"source", "repo"} and src["source"] == "github", \
+            f"marketplace.json の {p.get('name')} の source が、固定の無い github の形（source と repo だけ）でない: {src!r}"
+        continue
     assert isinstance(src, str) and src.startswith("./"), \
-        f"marketplace.json の {p.get('name')} の source が ./ で始まる置き場でない: {src!r}（検査はローカルの置き場だけを照合できる）"
+        f"marketplace.json の {p.get('name')} の source が ./ で始まる置き場でも github の object でもない: {src!r}"
     # ルートを source にすると、キャッシュに写るのがリポジトリの木の全部になる（他の plugin・tests/・docs/ まで。2026-10-15 に 1 版 35MB を実測）
     assert (root/src).resolve() != root.resolve(), \
         f"marketplace.json の {p.get('name')} の source がリポジトリのルートを指している: {src!r}（plugin は自分のフォルダに置く）"
