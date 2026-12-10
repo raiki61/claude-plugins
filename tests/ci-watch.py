@@ -31,7 +31,9 @@ works-dispatch の機械窓口のツールとして、main に入れた後の合
 ディレクトリの ci-watch.json）、覚えた件は、このツールから回したタスクが閉じていないうちは知らせない（閉じたかは、ログの行が指す
 ほかの会社の受信箱まで足し合わせて見る）。ただし、開いたタスクのうち一番新しい
 物を回してから REPEAT（1 日）を過ぎても同じ件が続いていれば、開いたタスクのタスク番号を添えて知らせ直す（受けた部署が畳まれて結果報告の来ないタスクで、
-赤が誰にも届かないまま黙り続けないため。2026-10-19 のタスクが開いたまま 10 日黙った）。新しい件は、開いたタスクが在っても
+赤が誰にも届かないまま黙り続けないため。2026-10-19 のタスクが開いたまま 10 日黙った）。人の回答待ち（--wait）のタスクは、部署が止まったの
+ではなく答えを待つ物なので、REPEAT を過ぎても知らせ直さない（知らせ直しの時刻に数えない。2026-12-09 に持ち主へ問うたタスク 1d3260 が
+答え待ちの間、同じ「赤が多い」件を 1 日ごとに点検へ回し直した。タスク 61c244・6d2315・d70993）。新しい件は、開いたタスクが在っても
 知らせる。回したタスクが生んだタスク（ログの行の cause がそれを指すタスク。直しをほかの部署へ回して結果報告した物）も同じ件のタスクに数え、
 それが開いている間も黙る。タスクが閉じた後は、閉じた後に新しく決着した赤の run が在るときだけ知らせ直す（戻しの commit の run が決着する前に同じ赤を
 頼み直さない。決着した時刻で見る）。最新の赤の run の commit より後に main へ入った commit のメッセージが、続いた赤（最後の緑より後の赤の
@@ -418,8 +420,10 @@ def read_dry(stdin):
 
 
 def quiet_message(found, fixed, waiting, still, sent):
-    """知らせる物が無いときの 1 行（main の段）。"""
-    until = f"。{max(sent) + REPEAT:%Y-%m-%d %H:%M} UTC を過ぎても続けば知らせ直す" if sent else ""
+    """知らせる物が無いときの 1 行（main の段）。sent は回答待ちでない開いたタスクを回した時刻。"""
+    asked = [r["id"] for r in still if "answer_wait" in r]
+    until = (f"。{max(sent) + REPEAT:%Y-%m-%d %H:%M} UTC を過ぎても続けば知らせ直す" if sent else
+             f"。人の回答待ちのタスク {'・'.join(asked)} が開いている間は知らせ直さない" if asked else "")
     return ("知らせる物は無い" + (f"（{len(found)} 件は知らせ済みで、" + (f"そのタスクが開いている{until}）" if still else
                                                              "そのタスクが閉じた後に新しく決着した赤は無い）") if found else "")
             + "".join(f"（赤の run を直し済みとみた: その run の commit より後の commit {x['fixed']} が、続いた赤の run の番号を書いている。次の run が決着するまで知らせない）"
@@ -429,7 +433,7 @@ def quiet_message(found, fixed, waiting, still, sent):
 
 
 def print_stuck(still, sent, now):
-    """知らせ直す回に、開いたままのタスクの扱いを添える（main の段）。"""
+    """知らせ直す回に、開いたままのタスクの扱いを添える（main の段。sent は回答待ちでない開いたタスクを回した時刻）。"""
     stuck = [r for r in still if "answer_wait" not in r]
     if stuck:
         print(f"- 前に回したタスク {'・'.join(r['id'] for r in stuck)} が開いたまま、一番新しい物を回してから "
@@ -465,9 +469,10 @@ def main(stdin=None, runner=run, now=None):
     found = [x for x in found if not x.get("fixed") and not x.get("wait")]
     # 知らせ済みの件は、タスクが開いている間は黙り、閉じた後は閉じた後に新しく決着した赤だけ知らせ直す（閉じた記録の無い件は、タスクに
     # なったかが分からないので知らせ直す）。開いている間も、一番新しいタスクを回してから REPEAT を過ぎたら知らせ直す（回した時刻の
-    # 分からないタスクは、古いと決められないので黙る）。タスクに渡せなかった後（relay）は、渡せたタスクが積まれるまで知らせ直す
-    sent = [t for t in (stamp(r.get("at")) for r in still) if t]
-    late = bool(still) and bool(sent) and now - max(sent) > REPEAT
+    # 分からないタスクは、古いと決められないので黙る）。人の回答待ちのタスクは部署が止まったのではないので、知らせ直しの時刻に数えない。
+    # タスクに渡せなかった後（relay）は、渡せたタスクが積まれるまで知らせ直す
+    sent = [t for t in (stamp(r.get("at")) for r in still if "answer_wait" not in r) if t]
+    late = bool(sent) and now - max(sent) > REPEAT
     tell = [x for x in found if x["key"] not in told or late or relay
             or (not still and (closed_at is None or (x["since"] is not None and x["since"] > closed_at)))]
     if not tell:
