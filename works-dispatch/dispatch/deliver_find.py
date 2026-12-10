@@ -49,9 +49,14 @@ def sent_elsewhere(record, rows, ask_id, attrs, top):
     入る）と同じか、from の場所がこの作業場（top）の中かで見る（from の無い前の版の行は通す）。ほかの部署が回したタスク番号を --for に渡すと、その部署の依頼元へ届く（2026-10-18 の割り振り。点検から
     受けたタスク 481db2 の要約を --for 481db2 で返そうとし、届け先が割り振り自身に決まった。my_notes の段取りのタスク b54685）。"""
     sender = record.get("from")
-    if not isinstance(sender, dict) or _sent_here(sender, attrs, top):
+    if not isinstance(sender, dict):
+        return None
+    if attrs.get("name") and sender.get("name") in [attrs["name"]] + gitx.former_names(attrs):
         return None
     place = sender.get("place")
+    if place and top and (os.path.normpath(place) == os.path.normpath(top)
+                          or os.path.normpath(place).startswith(os.path.normpath(top) + os.sep)):
+        return None
     lines = [f"止めた: タスク番号 {ask_id} を回したのはこの部署（{attrs.get('name') or top}）でなく {sender.get('name') or place or '-'}。--for は、"
              "この部署が回したタスクの答えを、この部署の依頼元へ返す口。この部署が受けたタスクの答えは、そのタスクを受けている間に --for を"
              "付けずに --deliver で返す"]
@@ -59,44 +64,6 @@ def sent_elsewhere(record, rows, ask_id, attrs, top):
     if done:
         lines.append(f"- タスク番号 {ask_id} は、{(done[-1].get('from') or {}).get('name') or '-'} が結果報告 {done[-1].get('id')} で返して閉じている。"
                      "この要約は送らない")
-    return "\n".join(lines)
-
-
-def _sent_here(sender, attrs, top):
-    """ログの行の from（辞書）がこの部署か: from の名前が属性 company.name か前の名前（company.former-names）と同じか、from の場所が
-    この作業場（top）の中か。"""
-    if attrs.get("name") and sender.get("name") in [attrs["name"]] + gitx.former_names(attrs):
-        return True
-    place = sender.get("place")
-    return bool(place and top and (os.path.normpath(place) == os.path.normpath(top)
-                                   or os.path.normpath(place).startswith(os.path.normpath(top) + os.sep)))
-
-
-def told_ask(rows, ask_id, attrs, top):
-    """--deliver --for に、この部署が前に結果報告したタスクを渡したときの引き当て: rows（会社をまたいでたどったログの行）のうち、この部署が
-    出した、タスク ask_id の本物の結果報告の行（states.is_report）の最後の 1 件から、その宛先を依頼元にした forwarded の行と同じ形
-    （id と boss）を返す。依頼元の受信箱は、要約を置いたファイルの置き場。無ければ None。"""
-    sent = [r for r in rows if states.is_report(r) and r["ask"] == ask_id and isinstance(r.get("from"), dict)
-            and _sent_here(r["from"], attrs, top) and isinstance(r.get("to"), dict) and r.get("file")]
-    if not sent:
-        return None
-    to = sent[-1]["to"]
-    return {"id": ask_id, "boss": {"name": to.get("name"), "session": to.get("session"), "account": to.get("account"),
-                                   "pane": to.get("pane"), "inbox": os.path.dirname(sent[-1]["file"])}}
-
-
-def again_unsure(attrs):
-    """--deliver --again を、今受けているタスク（company.ask）をまだ結果報告していないときに打ったときの、止める訳。--again は結果報告した
-    タスクの続きを返す口なので、今のタスクの答えか、前に結果報告したタスク（company.delivered）の続きかを、打つ側に決めさせる。前は
-    今のタスクへ黙って送り、前のタスクの続きの要約が、後から渡されたタスクの結果報告としてそのタスクを閉じた（2026-12-10。タスク 957fdb の続きが
-    タスク d245a9 を閉じた。タスク 8d766c）。"""
-    ask, done = attrs.get("ask"), attrs.get("delivered")
-    now = f"今受けているタスク（タスク番号 {ask}）はまだ結果報告していない" if ask else "今受けているタスクが無い"
-    lines = [f"止めた: --again は今のタスクを結果報告した後の続きを返す口だが、{now}。どのタスクへの要約かを決めて打ち直す"]
-    if ask:
-        lines.append(f"- 今のタスク {ask} の答えなら: --again を外す")
-    if done and done != ask:
-        lines.append(f"- 前に結果報告したタスク {done} の続きなら: --again の代わりに --for {done} を付ける（{done} の依頼元へ返し、今のタスクは閉じない）")
     return "\n".join(lines)
 
 

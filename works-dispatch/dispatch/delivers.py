@@ -66,7 +66,6 @@ class _Delivery:
         self.a, self.ports, self.cwd = a, ports, cwd
         self.attrs = self.mine = attrs
         self.for_ask = self.shelved = None   # --for のタスク番号と、それが当たった保留のタスク
-        self.told = None   # --for で前に結果報告したタスクの続きを返すときの、出す 1 行（_pick_told）
         self.text = None   # 要約のファイルの中身
         self.common = self.settings = self.the_role = self.problems = None
         self.required = self.data = self.items = self.questions = self.review = self.branch = None
@@ -92,9 +91,6 @@ def _pick_task(d):
         print("止めた: 今受けているタスクが無い。保留にしたタスク（" + "、".join(p["id"] for p in endings.parked_of(attrs))
               + "）へ返すなら、その番号を --for に渡す")
         return 2
-    elif getattr(d.a, "again", False) and attrs.get("delivered") != attrs.get("ask"):
-        print(deliver_find.again_unsure(attrs))
-        return 2
     elif attrs.get("ask") and attrs.get("delivered") == attrs["ask"] and not getattr(d.a, "again", False):
         print(deliver_find.delivered_already(attrs))
         return 2
@@ -106,8 +102,6 @@ def _pick_for(d):
     タスクの行を引き、タスクと依頼元をその行の物に替える。引けないか、この部署が回した物でなければ止めて 2。"""
     ports, cwd, for_ask, attrs = d.ports, d.cwd, d.for_ask, d.attrs
     common = ports.git.common_dir(cwd)
-    if for_ask == attrs.get("delivered") and for_ask != attrs.get("ask"):
-        return _pick_told(d, common)
     record = deliver_find.forwarded_ask(deliver.inbox_of(common), for_ask) if common else None
     rows = todo.inboxes_from([deliver.inbox_of(common)], ports.git.common_dir)[1] if common else []
     if not record and common:
@@ -131,25 +125,6 @@ def _pick_for(d):
         print(why)
         return 2
     d.attrs = deliver_find.for_attrs(attrs, record)
-    return None
-
-
-def _pick_told(d, common):
-    """--for に、この部署が最後に結果報告したタスク（company.delivered）を渡し、その後に別のタスクを受けているとき: 結果報告したタスクの続きを、
-    その結果報告と同じ依頼元へ返す（--again と同じく、そのタスクへの 2 通目の結果報告としてログに書く）。依頼元は、属性が今のタスクの物に
-    書き替わっているので、ログのそのタスクの結果報告の行（この作業場から出した最後の物）の宛先から引く。今受けているタスクは閉じない。
-    引けなければ止めて 2。"""
-    attrs, for_ask = d.attrs, d.for_ask
-    starts = ([deliver.inbox_of(common)] if common else []) + ([attrs["boss-inbox"]] if attrs.get("boss-inbox") else [])
-    rows = todo.inboxes_from(starts, d.ports.git.common_dir)[1] if starts else []
-    record = deliver_find.told_ask(rows, for_ask, attrs, d.ports.git.toplevel(d.cwd) or d.cwd)
-    if not record:
-        print(f"止めた: タスク番号 {for_ask} をこの作業場から結果報告した行が、たどれる受信箱のログに無い（返す先の依頼元を引けない）。"
-              "依頼元へは --say <依頼元の宛先> --text <知らせ> で知らせる")
-        return 2
-    d.attrs = deliver_find.for_attrs(attrs, record)
-    d.for_ask = None   # 2 通目の結果報告として書く（--for の返しの行にしない）。今のタスクを閉じないのは closed_marks が見る
-    d.told = f"タスク番号 {for_ask}（前に結果報告したタスク）の続きとして返す" + (f"。今受けているタスク {attrs['ask']} は閉じない" if attrs.get("ask") else "")
     return None
 
 
@@ -211,7 +186,7 @@ def _check_items(d):
     if deliver.BRANCH_ITEM in required and not items.get(deliver.BRANCH_ITEM) and branch:
         items[deliver.BRANCH_ITEM] = branch
     missing = deliver.check(items, required)
-    notes = d.notes = list(d.problems) + ([d.told] if d.told else [])
+    notes = d.notes = list(d.problems)
     why = orders.gate_keys(d.the_role, "送らなかった")
     if why:
         return _refuse(notes + [f"送らなかった: {why}"])

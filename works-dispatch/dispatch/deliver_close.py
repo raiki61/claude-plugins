@@ -37,12 +37,12 @@ def for_fields(for_ask, shelved):
 
 
 def closed_marks(cwd, common, mine, ask_id, for_ask, shelved, ports):
-    """結果報告が届いた（か、知らせを置いた・自分宛てで閉じた）後の印: 今のタスク（mine の ask）なら結果報告済み、保留のタスクなら保留から外す。
-    --for で回して閉じたタスクや、前に結果報告したタスクの続き（今のタスクでない番号）へ返したなら印は変えない。出す行の並び。"""
+    """結果報告が届いた（か、知らせを置いた・自分宛てで閉じた）後の印: 今のタスクなら結果報告済み、保留のタスクなら保留から外す。--for で回して
+    閉じたタスクへ返したなら印は変えない。出す行の並び。"""
     if shelved:
         rest = [p for p in endings.parked_of(mine) if p["id"] != shelved["id"]]
         marks = {endings.PARKED: json.dumps(rest, ensure_ascii=False) if rest else None}
-    elif ask_id and not for_ask and ask_id == mine.get("ask"):
+    elif ask_id and not for_ask:
         marks = {"delivered": ask_id, endings.WAITING: None, endings.WAITING_WHY: None}
     else:
         return []
