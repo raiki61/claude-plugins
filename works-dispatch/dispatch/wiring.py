@@ -38,7 +38,6 @@ TASK_HERDR_METHODS = {"pane.rename", "pane.report_metadata", "pane.read", "pane.
 
 MARK = "@@CLAUDE_CONFIG_DIR="
 COST_FILE = "dispatch-cost.json"  # 1 件あたりの使用率の測り（cost ノード）。使用率の控えと同じ置き場
-SENT_FILE = "dispatch-sent.json"  # PR ごとに最後に /catchup を送った時刻と、その時の場所の head（送り直しの判断。fresh ノード）
 THEN_FILE = "dispatch-then.json"  # PR ごとに最後に --then で打たせたコマンドと、何本目まで打ったか（タスク 96bf89。読むのは人だけ）
 
 
@@ -355,23 +354,6 @@ class Ports:
         if not hasattr(self, "_me"):
             self._me = ghx.login(env=env)
         return ghx.pr_activity(repo.repo, number, self._me, env=env)
-
-    def load_sent(self, limits_dir):
-        """前に送った時刻の控え {PR の鍵: 時刻}。ファイルが無ければ空。読めない・表でなければ ValueError（空として読んで
-        save_sent が上書きすると、前に送った時刻が全部消える）。"""
-        path = pathlib.Path(limits_dir) / SENT_FILE
-        try:
-            got = json.loads(path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return {}
-        except (OSError, ValueError) as e:
-            raise ValueError(f"前に送った時刻の控え {path} が読めない（{e}）") from e
-        if not isinstance(got, dict):
-            raise ValueError(f"前に送った時刻の控え {path} が JSON の表でない（{type(got).__name__}）")
-        return got
-
-    def save_sent(self, limits_dir, sent):
-        filex.replace(pathlib.Path(limits_dir) / SENT_FILE, json.dumps(sent, ensure_ascii=False, indent=1, sort_keys=True))
 
     def save_then(self, limits_dir, key, record):
         """--then の控え（THEN_FILE）の key の 1 件を record に書き替える（ほかの PR の物は残す）。今の控えが読めなければ、

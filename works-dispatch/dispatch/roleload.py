@@ -51,13 +51,37 @@ def _tools(r, where, problems):
     return out
 
 
+# 組み込みの役「PR」の本文（dispatch が開く PR・issue の部署の会話に、フックが足す。AI だけが読むので英語）
+# terms: english-begin
+PR_INSTRUCTIONS = (
+    "This department holds one pull request or issue that dispatch opened; the department name is #<number> and the worktree is "
+    "its head branch. Its work comes from the catchup command and the follow-up turn dispatch typed, and from what the owner says "
+    "here. It has no ask, so do not run dispatch.py --deliver, --land or --done. dispatch closes its window when the pull request "
+    "leaves the owner's queue and folds the department when the pull request is closed or merged.")
+# terms: english-end
+
+
+# 組み込みの役「PR」の起動の設定（--settings。部署の FIXED が上に重なる）。選択肢の画面で問うツールを外す（その画面で問われると、
+# 窓を開いてキーを押すまで会話が進まず、窓口の会話からは答えられない。2026-10-23、guided-resolver の issue #1895。
+# docs/prerequisites.md の 13）。/catchup のページを会話ごとに VS Code の窓に開かせない（attention の旗。開く回が送り終えた件をまとめて開く）。
+# 環境変数は設定の env で渡す（裏の会話は、起動したシェルの環境を継がない）
+PR_SETTINGS = {"permissions": {"deny": ["AskUserQuestion"]}, "env": {"ATTENTION_CATCHUP_OPEN": "0"}}
+
+
+def builtin_roles():
+    """組み込みの役（名前 → load の roles と同じ形の項目）。会社の形に同じ名前の役が書かれていれば、そちらが先に効く（role.entry）。
+    [[roles]] には入れない（入れると、役を書いていない会社も「役を書いた会社」になり、role.default が既定の役を止める）。"""
+    return {role.PR: _role_entry({"name": role.PR, "instructions": PR_INSTRUCTIONS, "lifetime": role.PER_ASK,
+                                  "settings": PR_SETTINGS}, "builtin", [])}
+
+
 def _empty():
-    return {"roles": {}, "gh_user": None, "shared": None, "default_role": None, "desk_role": None, "note_check": None,
-            "note_check_bad": None, "former": {}, "problems": []}
+    return {"roles": {}, "builtin": builtin_roles(), "gh_user": None, "shared": None, "default_role": None, "desk_role": None,
+            "note_check": None, "note_check_bad": None, "former": {}, "problems": []}
 
 
 def load(path, text=None):
-    """会社の形のファイルから {roles: 名前 → {name, instructions, model, effort, account, settings, deliver, deliver_check, lifetime, context, rent_or_buy, odd}, gh_user, shared, default_role, desk_role, note_check, note_check_bad, former, problems}。
+    """会社の形のファイルから {roles: 名前 → {name, instructions, model, effort, account, settings, deliver, deliver_check, lifetime, context, rent_or_buy, odd}, builtin（組み込みの役。builtin_roles）, gh_user, shared, default_role, desk_role, note_check, note_check_bad, former, problems}。
     path が None なら空。
     text を渡せば、それを中身として読む（tree.read_info が読んだ物。path は注記に出す場所の札）。
     形の違う役は problems に書いて外し、ほかの役は読む。"""

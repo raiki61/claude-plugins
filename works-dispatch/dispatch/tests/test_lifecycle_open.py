@@ -5,15 +5,15 @@ import os
 import pathlib
 import unittest
 
-from .dispatch_cases import FakePorts, pr, typed
+from .dispatch_cases import FakePorts, bg_starts, pr
 from .test_launch_turn import CATCHUP
 import claudex_talk
 import catchup_depts
 import catchups
 import filex
-import wiring
+import wakenames
 import herdr as real_herdr
-from nodes import report, turn
+from nodes import report, role, turn
 from .lifecycle_cases import LifecycleWorld, run_main, line
 
 
@@ -39,19 +39,19 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
     def test_naming_a_pr_with_an_open_idle_conversation_reopens_it_without_news(self):
         # 持ち主 2026-11-23「開いてっていったときに絶対にcatchupうつの修正させて」（タスク 2d6839）。前は already_open で黙って飛ばした
         path = self.place(1)
-        self.sent({"o/r#1": {"at": 1000.0, "head": self.g.head_sha(path), "via": "listing"}})
+        self.sent(path, at=1000.0)
         ports = FakePorts([], git=self.g)
         ports.pr_info = lambda repo, n: pr(n)
-        old = self.talking_in(ports, path, started=900.0)
+        old = self.pr_department(ports, path, 1, started=900.0)
         rc, out = run_main(self.cfg, ports, "--pr", "1")
         self.assertEqual(rc, 0, out)
         self.assertTrue(line(out, 1).endswith("refreshed"), out)
         w = ports.term.writes
-        self.assertEqual(w[0], ("prompt", old["pane_id"], "/exit", False))
+        self.assertEqual(w[0], ("send_keys", old["pane_id"], "ctrl+z"))   # 窓の attach を閉じてから、前の会話を claude stop で止める
+        self.assertEqual(ports.stopped, ["s-pr1"])
         self.assertIn(f"{CATCHUP} 1", [x[2] for x in w if x[0] == "prompt"])
         self.assertNotIn(report.SKIPPED, out)
-        sent = json.loads(pathlib.Path(self.root).parent.joinpath("limits", wiring.SENT_FILE).read_text())
-        self.assertNotIn("via", sent["o/r#1"])   # 名指しで立て直した会話は、後の一覧の回で閉じない
+        self.assertFalse(self.sent_record(path)["listed"])   # 名指しで立て直した会話には、一覧の回の印を付けない
 
     def test_open_only_opens_the_pr_place_without_catchup_and_marks_the_record(self):
         # タスク 4f95ed。持ち主「dispatch させるだけなのに catchup まで打ってほしくない場合がある」
@@ -61,20 +61,19 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
         rc, out = run_main(self.cfg, ports, "--pr", "1", "--open-only")
         self.assertEqual(rc, 0, out)
         self.assertTrue(line(out, 1).endswith("opened"), out)
-        self.assertIn(("run", ports.term.panes()[0]["pane_id"], typed("claude-a1")), ports.term.writes)
+        self.assertEqual(bg_starts(ports), [(ports.term.panes()[0]["pane_id"], "#1")])   # PR の部署は立てる
         self.assertEqual([x for x in ports.term.writes if x[0] == "prompt"], [])
         self.assertNotIn(report.SKIPPED, out)
         self.assertFalse(hasattr(ports, "saved_cost"))   # /catchup を待っていないので 1 件あたりの使用率を測らない
         path = self.linked(ports)[0]["path"]
-        sent = json.loads(pathlib.Path(self.root).parent.joinpath("limits", wiring.SENT_FILE).read_text())
-        self.assertEqual(sent["o/r#1"], {"at": 4242.0, "head": self.g.head_sha(path), "via": catchup_depts.OPEN_ONLY})
+        self.assertEqual(self.sent_record(path), {"at": 4242.0, "head": self.g.head_sha(path), "listed": False, "open_only": True})
 
     def test_open_only_conversation_is_not_refreshed_by_the_listing_but_naming_it_does(self):
         # 印が控えに残る間は、相手の新しい返事が有っても一覧の回は /catchup を送り直さない。--pr で名指せば送り直し、印を消す
         path = self.place(1)
-        self.sent({"o/r#1": {"at": 100.0, "head": self.g.head_sha(path), "via": catchup_depts.OPEN_ONLY}})
+        self.sent(path, at=100.0, via=catchup_depts.OPEN_ONLY)
         ports = FakePorts([pr(1)], git=self.g)
-        self.talking_in(ports, path)
+        self.pr_department(ports, path, 1)
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
         rc, out = run_main(self.cfg, ports)
         self.assertEqual(rc, 0, out)
@@ -83,40 +82,29 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
         self.assertIn(f"- #1: {report.WHY['open_only']}（open_only）", out)
         ports = FakePorts([], git=self.g)
         ports.pr_info = lambda repo, n: pr(n)
-        self.talking_in(ports, path)
+        self.pr_department(ports, path, 1)
         rc, out = run_main(self.cfg, ports, "--pr", "1")
         self.assertTrue(line(out, 1).endswith("refreshed"), out)
-        sent = json.loads(pathlib.Path(self.root).parent.joinpath("limits", wiring.SENT_FILE).read_text())
-        self.assertNotIn("via", sent["o/r#1"])
+        self.assertFalse(self.sent_record(path)["open_only"])
 
     def test_open_only_leaves_an_open_conversation_as_it_is(self):
         path = self.place(1)
         ports = FakePorts([], git=self.g)
         ports.pr_info = lambda repo, n: pr(n)
-        self.talking_in(ports, path)
+        self.pr_department(ports, path, 1)
         rc, out = run_main(self.cfg, ports, "--pr", "1", "--open-only")
         self.assertEqual(rc, 0, out)
         self.assertTrue(line(out, 1).endswith("already_open"), out)
         self.assertEqual(ports.term.writes, [])
         self.assertIn("#1: 会話がもう開いているので、--open-only は会話に触らずに残した", out)
 
-    def test_open_only_conversation_is_never_closed_as_off_turn(self):
-        # 持ち主が手で打つ会話なので、自分の番でなくなっても一覧の回は閉じない（一覧の回の印 via: listing が無い）
-        path, ports, _ = self.off_turn()
-        self.sent({"o/r#3": {"at": 200.0, "head": self.g.head_sha(path), "via": catchup_depts.OPEN_ONLY}})
-        rc, out = run_main(self.cfg, ports)
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(ports.term.writes, [])
-        self.assertIn("#3 feat/3: 自分の番でない PR だが、dispatch が一覧の回で開いた会話と言い切れないので残した（"
-                      "送った記録に一覧の回の印 via: listing が無い", out)
-
     def test_then_types_commands_in_order_into_an_open_idle_conversation_without_reopening_it(self):
         # タスク 96bf89。開いている手すきの会話は閉じて開き直さず、その会話に 1 本ずつ順に打つ。2 ターン目の文も /catchup も打たない
         path = self.place(1)
-        self.sent({"o/r#1": {"at": 1000.0, "head": self.g.head_sha(path)}})
+        self.sent(path, at=1000.0, via=None)
         ports = FakePorts([], git=self.g)
         ports.pr_info = lambda repo, n: pr(n)
-        old = self.talking_in(ports, path, started=900.0)
+        old = self.pr_department(ports, path, 1, started=900.0)
         ports.term.screen = self.BOX
         rc, out = run_main(self.cfg, ports, "--pr", "1", "--then", "/attention:check-world 1", "--then", "/code-review high")
         self.assertEqual(rc, 0, out)
@@ -129,8 +117,7 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
         got = self.then_record()["o/r#1"]
         self.assertEqual((got["commands"], got["typed"], got["outcome"], got["conversation"]),
                          (["/attention:check-world 1", "/code-review high"], 2, "sent", "open"))
-        sent = json.loads(pathlib.Path(self.root).parent.joinpath("limits", wiring.SENT_FILE).read_text())
-        self.assertEqual(sent["o/r#1"]["at"], 1000.0)   # /catchup を打っていないので、送った時刻は動かさない
+        self.assertEqual(self.sent_record(path)["at"], 1000.0)   # /catchup を打っていないので、送った時刻は動かさない
 
     def test_then_does_not_type_over_typed_text_or_into_a_busy_conversation(self):
         for status, screen, want in (("idle", "─" * 20 + "\n❯ 打ちかけ\n" + "─" * 20, "typing"), ("idle", "", "typing"),
@@ -140,7 +127,7 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
                 path = self.place(1)
                 ports = FakePorts([], git=self.g)
                 ports.pr_info = lambda repo, n: pr(n)
-                self.talking_in(ports, path, status=status)
+                self.pr_department(ports, path, 1, status=status)
                 ports.term.screen = screen
                 rc, out = run_main(self.cfg, ports, "--pr", "1", "--then", "/a", "--then", "/b")
                 self.assertEqual(rc, 0, out)
@@ -159,14 +146,13 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
                          [(f"{CATCHUP} 1", True), ("/a 1", True), ("/b", False)])   # 2 ターン目の文は送らない
         self.assertIn("#1: 開いた会話に /catchup と --then の計 3 本のうち 3 本を打った", out)
         self.assertEqual(self.then_record()["o/r#1"]["conversation"], "opened")
-        sent = json.loads(pathlib.Path(self.root).parent.joinpath("limits", wiring.SENT_FILE).read_text())
-        self.assertIn("o/r#1", sent)
+        self.assertIsNotNone(self.sent_record(self.linked(ports)[0]["path"])["at"])
 
     def test_then_in_a_dry_run_says_it_would_type_into_the_open_conversation(self):
         path = self.place(1)
         ports = FakePorts([], git=self.g)
         ports.pr_info = lambda repo, n: pr(n)
-        self.talking_in(ports, path)
+        self.pr_department(ports, path, 1)
         rc, out = run_main(self.cfg, ports, "--pr", "1", "--then", "/a", "--dry-run")
         self.assertEqual(rc, 0, out)
         self.assertTrue(line(out, 1).endswith(catchups.THEN_IN), out)
@@ -182,7 +168,7 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
                     self.g.dirty.add(path)
                 ports = FakePorts([], git=self.g)
                 ports.pr_info = lambda repo, n: pr(n)
-                self.talking_in(ports, path, status=status)
+                self.pr_department(ports, path, 1, status=status)
                 rc, out = run_main(self.cfg, ports, "--pr", "1")
                 self.assertTrue(line(out, 1).endswith(want), out)
                 self.assertEqual(ports.term.writes, [])
@@ -205,42 +191,57 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
                 self.assertEqual(ports.term.writes, [])
                 self.assertIn(f"- #1: {report.WHY['department']}（department）", out)
 
-    def test_two_conversations_in_the_place_are_many_open_and_named_at_the_end(self):
-        path = self.place(1)
-        ports = FakePorts([pr(1)], git=self.g)
-        self.talking_in(ports, path)
-        self.talking_in(ports, path)
-        ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
-        rc, out = run_main(self.cfg, ports)
-        self.assertTrue(line(out, 1).endswith("many_open"), out)
-        self.assertEqual(ports.term.writes, [])
-        self.assertIn(f"- #1: {report.WHY['many_open']}（many_open）", out)
+    def test_a_conversation_that_is_not_the_pr_department_is_left_alone_and_named(self):
+        # 前の版が開いた役の無い会話・持ち主が自分で開いた会話・herdr の外の会話は、止めてよいかを決められないので触らない
+        # （部署の会話と並んでいても。閉じれば、次の回に PR の部署で開く）
+        for case in ("role_less", "beside_department", "outside_herdr"):
+            with self.subTest(case):
+                self.setUp()
+                path = self.place(1)
+                ports = FakePorts([pr(1)], git=self.g)
+                if case == "beside_department":
+                    self.pr_department(ports, path, 1)
+                if case == "outside_herdr":
+                    self.mark_pr(path, 1, "s-pr1")
+                    ports.term.open_at(path)
+                    ports.agents = [{"sessionId": "s-other", "cwd": path, "status": "idle", "startedAt": 100000}]
+                else:
+                    self.talking_in(ports, path)
+                ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
+                rc, out = run_main(self.cfg, ports)
+                self.assertTrue(line(out, 1).endswith("not_department"), out)
+                self.assertEqual((ports.term.writes, ports.stopped), ([], ()))
+                self.assertIn(f"- #1: {report.WHY['not_department']}（not_department）", out)
 
     def test_news_in_an_idle_clean_session_reopens_it_in_the_same_place(self):
         path = self.place(1)
         ports = FakePorts([pr(1)], git=self.g)
-        old = self.talking_in(ports, path)
+        old = self.pr_department(ports, path, 1)
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
         rc, out = run_main(self.cfg, ports)
         self.assertEqual(rc, 0, out)
         self.assertTrue(line(out, 1).endswith("refreshed"), out)
         w = ports.term.writes
-        self.assertEqual(w[0], ("prompt", old["pane_id"], "/exit", False))
-        self.assertEqual(w[1], ("close_workspace", old["workspace_id"]))
+        # 前の部署の会話は --move と同じ手で止める（attach の窓を Ctrl+Z で閉じ、claude stop）。/exit は打たない
+        self.assertEqual(w[:2], [("send_keys", old["pane_id"], "ctrl+z"), ("close_workspace", old["workspace_id"])])
+        self.assertEqual(ports.stopped, ["s-pr1"])
         self.assertEqual(w[2], ("open_worktree", path, "r/feat/1"))   # checkout は残し、同じ場所を開き直す
         new = ports.term.panes()[0]["pane_id"]
         self.assertNotEqual(new, old["pane_id"])
-        self.assertIn(("run", new, typed("claude-a1")), w)
-        self.assertEqual([x[2] for x in w if x[0] == "prompt"][1:], [f"{CATCHUP} 1", turn.with_carry("二手目", CATCHUP)])
+        self.assertEqual(bg_starts(ports), [(new, "#1")])
+        self.assertIn(("run", new, "claude-a1 attach bg0"), w)
+        self.assertEqual([x[2] for x in w if x[0] == "prompt"], [f"{CATCHUP} 1", turn.with_carry("二手目", CATCHUP)])
+        self.assertFalse([x for x in w if x[0] == "prompt" and x[2] == "/exit"])
         self.assertEqual([x["path"] for x in self.linked(ports)], [path])
-        sent = json.loads(pathlib.Path(self.root).parent.joinpath("limits", wiring.SENT_FILE).read_text())
-        self.assertIn("o/r#1", sent)
+        attrs = self.g.worktree_attrs(path)
+        self.assertEqual((attrs["role"], attrs["name"], attrs[wakenames.OPENED], attrs["session"]), (role.PR, "#1", "pr", "bg0-full"))
+        self.assertTrue(self.sent_record(path)["listed"])
 
     def test_reopening_leaves_the_old_conversations_report_and_passes_its_place(self):
         # 前の回の報告（GitHub に出していない下書きを含む）を、次の会話が読めるように場所の git の置き場に残して渡す（タスク 98e76d）
         path = self.place(1)
         ports = FakePorts([pr(1)], git=self.g)
-        self.talking_in(ports, path)
+        self.pr_department(ports, path, 1)
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
         talks = pathlib.Path(claudex_talk.talk_dir(str(pathlib.Path(self.root).parent / "c1"), path, {}))
         talks.mkdir(parents=True)
@@ -262,7 +263,7 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
     def test_reopening_without_an_earlier_report_adds_nothing(self):
         path = self.place(1)
         ports = FakePorts([pr(1)], git=self.g)
-        self.talking_in(ports, path)
+        self.pr_department(ports, path, 1)
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
         talks = pathlib.Path(claudex_talk.talk_dir(str(pathlib.Path(self.root).parent / "c1"), path, {}))
         talks.mkdir(parents=True)
@@ -276,24 +277,12 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
     def test_refresh_records_the_send_time_before_the_first_turn_and_the_head(self):
         path = self.place(1)
         ports = FakePorts([pr(1)], git=self.g)
-        self.talking_in(ports, path)
+        self.pr_department(ports, path, 1)
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
         ports.now = lambda: float(len(ports.term.writes))   # 時計を「それまでに外へ書いた数」にする
         run_main(self.cfg, ports, "--no-second")   # --no-second の回も控えを書く
-        sent = json.loads(pathlib.Path(self.root).parent.joinpath("limits", wiring.SENT_FILE).read_text())
         first = next(i for i, w in enumerate(ports.term.writes) if w[0] == "prompt" and w[2] == f"{CATCHUP} 1")
-        self.assertEqual(sent["o/r#1"], {"at": float(first), "head": self.g.head_sha(path), "via": "listing"})   # 1 ターン目を送る直前
-
-    def test_old_send_record_with_only_a_time_is_still_read(self):
-        path = self.place(1)
-        ports = FakePorts([pr(1)], git=self.g)
-        self.talking_in(ports, path)
-        ports.acts = {1: {"reviewers": True, "last_other": 150.0}}
-        limits = pathlib.Path(self.root).parent / "limits"
-        limits.mkdir(exist_ok=True)
-        (limits / wiring.SENT_FILE).write_text(json.dumps({"o/r#1": 200.0}))
-        rc, out = run_main(self.cfg, ports)
-        self.assertTrue(line(out, 1).endswith("no_news"), out)
+        self.assertEqual(self.sent_record(path), {"at": float(first), "head": self.g.head_sha(path), "listed": True, "open_only": False})   # 1 ターン目を送る直前
 
     def test_force_pushed_branch_is_refreshed_and_reset_to_origin(self):
         # 作者が force-push した: ローカルの HEAD は前に送った時の head のまま、origin の祖先ではない。ローカルで積んだ commit とは見分け、
@@ -302,11 +291,9 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
         path = self.place(1)
         old = self.g.head_sha(path)
         rewritten = self.force_pushed("feat/1", old)   # 持ち主が取った後でも、ローカルだけの commit とはみなさない
-        limits = pathlib.Path(self.root).parent / "limits"
-        limits.mkdir(exist_ok=True)
-        (limits / wiring.SENT_FILE).write_text(json.dumps({"o/r#1": {"at": 100.0, "head": old}}))
+        self.sent(path, at=100.0, head=old, via=None)
         ports = FakePorts([pr(1)], git=self.g)
-        self.talking_in(ports, path, started=50.0)
+        self.pr_department(ports, path, 1, started=50.0)
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
         rc, out = run_main(self.cfg, ports)
         self.assertTrue(line(out, 1).endswith("refreshed"), out)
@@ -316,7 +303,7 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
     def test_refresh_does_not_close_a_workspace_with_another_busy_pane(self):
         path = self.place(1)
         ports = FakePorts([pr(1)], git=self.g)
-        old = self.talking_in(ports, path)
+        old = self.pr_department(ports, path, 1)
         extra = ports.term.add_pane(old["workspace_id"], path)
         ports.term.busy.add(extra["pane_id"])
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
@@ -325,34 +312,24 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
         self.assertNotIn(("close_workspace", old["workspace_id"]), ports.term.writes)
         self.assertFalse([w for w in ports.term.writes if w[0] in ("run", "open_worktree", "create_worktree")])
 
-    def test_refresh_does_not_type_exit_into_an_attach_window(self):
-        # 窓の前が裏の会話の attach なら、送り直しの /exit を打たずに残す（打つと attach だけが閉じ、窓に会話の一覧の画面が残る。タスク番号 9dccfe）
+    def test_refresh_keeps_the_conversation_when_the_attach_window_does_not_return_to_the_shell(self):
+        # 窓の attach の画面が Ctrl+Z と Esc でもシェルに戻らなければ、前の会話を止めず、作業場も閉じない（新しい会話を重ねない）
         path = self.place(1)
         ports = FakePorts([pr(1)], git=self.g)
-        old = self.talking_in(ports, path)
-        ports.term.front = {old["pane_id"]: ["claude attach 1a2b3c4d"]}
+        old = self.pr_department(ports, path, 1)
+        ports.term.attached.discard(old["pane_id"])
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
         rc, out = run_main(self.cfg, ports)
         self.assertTrue(line(out, 1).endswith("close_failed"), out)
-        self.assertIn("attach の窓なので /exit を打たない", out)
-        self.assertFalse([w for w in ports.term.writes if w[0] in ("prompt", "send_keys", "close_workspace")], ports.term.writes)
-
-    def test_conversation_outside_herdr_is_not_closed_for_refresh(self):
-        # 会話は herdr の外（VS Code の端末など）に居て、herdr のその場所にはシェルだけがある
-        path = self.place(1)
-        ports = FakePorts([pr(1)], git=self.g)
-        ports.term.open_at(path)
-        ports.agents = [{"cwd": path, "status": "idle", "startedAt": 100000}]
-        ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
-        rc, out = run_main(self.cfg, ports)
-        self.assertTrue(line(out, 1).endswith("close_failed"), out)
-        self.assertIn("herdr の外の会話は終えない", out)
-        self.assertEqual(ports.term.writes, [])
+        self.assertIn("シェルに戻せない", out)
+        self.assertEqual(ports.stopped, ())
+        self.assertEqual(self.g.worktree_attrs(path)["session"], "s-pr1")
+        self.assertFalse([w for w in ports.term.writes if w[0] in ("prompt", "close_workspace", "run")], ports.term.writes)
 
     def test_unreadable_herdr_panes_make_the_pr_close_failed_not_a_traceback(self):
         path = self.place(1)
         ports = FakePorts([pr(1)], git=self.g)
-        self.talking_in(ports, path)
+        self.pr_department(ports, path, 1)
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
 
         def boom():
@@ -364,20 +341,22 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
         self.assertIn("server_unreachable", out)
 
     def test_without_a_conversation_an_earlier_send_without_news_is_not_reopened(self):
-        # 持ち主の決め（2026-10-15）: 回答待ちの PR は、持ち主が会話を閉じただけでは開き直さない
+        # 持ち主の決め（2026-10-15）: 回答待ちの PR は、持ち主が会話を閉じただけでは開き直さない。控えは会話の居ない PR の部署の属性に在る
         H = "a" * 40
         cases = (
-            ("控えあり・動き無し", {"o/r#1": {"at": 100.0, "head": H}}, {"last_other": 90.0, "head_sha": H}, (), "no_news"),
-            ("控えあり・動きあり", {"o/r#1": {"at": 100.0, "head": H}}, {"last_other": 500.0, "head_sha": H}, (), "create"),
-            ("head が違う", {"o/r#1": {"at": 100.0, "head": H}}, {"last_other": None, "head_sha": "b" * 40}, (), "create"),
-            ("--pr で名指し", {"o/r#1": {"at": 100.0, "head": H}}, {"last_other": None, "head_sha": H}, ("--pr", "1"), "create"),
-            ("控え無し", {}, {"last_other": None, "head_sha": H}, (), "create"),
-            ("時刻だけの古い控え・動き無し", {"o/r#1": 100.0}, {"last_other": None, "head_sha": H}, (), "no_news"),
+            ("控えあり・動き無し", True, {"last_other": 90.0, "head_sha": H}, (), "no_news"),
+            ("控えあり・動きあり", True, {"last_other": 500.0, "head_sha": H}, (), "reuse"),
+            ("head が違う", True, {"last_other": None, "head_sha": "b" * 40}, (), "reuse"),
+            ("--pr で名指し", True, {"last_other": None, "head_sha": H}, ("--pr", "1"), "reuse"),
+            ("控え無し", False, {"last_other": None, "head_sha": H}, (), "reuse"),
         )
         for name, record, act, argv, want in cases:
             with self.subTest(name):
                 self.setUp()
-                self.sent(record)
+                path = self.place(1)
+                self.mark_pr(path, 1)
+                if record:
+                    self.sent(path, at=100.0, head=H)
                 ports = FakePorts([{**pr(1), "role": "reviewer"}], git=self.g)
                 ports.pr_info = lambda repo, n: pr(n)
                 ports.acts = {1: {"reviewers": True, **act}}
@@ -386,32 +365,43 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
                 self.assertTrue(line(out, 1).endswith(want), out)
                 self.assertEqual(ports.term.writes, [])
 
+    def test_a_folded_department_takes_its_send_record_with_it(self):
+        # 控えは部署の属性なので、部署の場所が無ければ控えも無く、PR を開く（dispatch-sent.json は 2026-12-10 に消した）
+        ports = FakePorts([{**pr(1), "role": "reviewer"}], git=self.g)
+        ports.acts = {1: {"reviewers": True, "last_other": None, "head_sha": "a" * 40}}
+        rc, out = run_main(self.cfg, ports, "--dry-run")
+        self.assertTrue(line(out, 1).endswith("create"), out)
+
     def test_threads_i_owe_reopen_a_pr_even_without_news(self):
         # 持ち主 2026-11-02 の決め: 返していない人のスレッドが 1 本でもあれば、前に送った後に相手が動いていなくても開く（#1931）
         H = "a" * 40
-        self.sent({"o/r#1": {"at": 100.0, "head": H}})
+        path = self.place(1)
+        self.mark_pr(path, 1)
+        self.sent(path, at=100.0, head=H)
         ports = FakePorts([{**pr(1), "role": "reviewer", "owed_threads": 2}], git=self.g)
         ports.pr_info = lambda repo, n: pr(n)
         ports.acts = {1: {"reviewers": True, "last_other": 90.0, "head_sha": H}}
         rc, out = run_main(self.cfg, ports, "--dry-run")
         self.assertEqual(rc, 0, out)
-        self.assertTrue(line(out, 1).endswith("create"), out)
+        self.assertTrue(line(out, 1).endswith("reuse"), out)
         self.assertIn("#1: 返していない人のスレッドが 2 本あるので、前に送った後に相手の動きが無くても開く", out)
 
-    def test_no_news_pr_takes_no_account_and_makes_no_place(self):
-        self.sent({"o/r#1": {"at": 100.0, "head": "a" * 40}})
+    def test_no_news_pr_takes_no_account_and_starts_no_conversation(self):
+        path = self.place(1)
+        self.mark_pr(path, 1)
+        self.sent(path, at=100.0, head="a" * 40)
         ports = FakePorts([pr(1), pr(2)], git=self.g)
         ports.acts = {1: {"reviewers": True, "last_other": None, "head_sha": "a" * 40}}
         rc, out = run_main(self.cfg, ports)
         self.assertEqual(line(out, 1).split()[-2:], ["-", "no_news"])
         self.assertTrue(line(out, 2).endswith("sent"), out)
-        self.assertEqual([w["branch"] for w in self.linked(ports)], ["feat/2"])
+        self.assertEqual([name for _, name in bg_starts(ports)], ["#2"])
 
     def test_open_conversation_with_a_moved_head_is_refreshed(self):
         path = self.place(1)
-        self.sent({"o/r#1": {"at": 1000.0, "head": self.g.head_sha(path)}})
+        self.sent(path, at=1000.0, via=None)
         ports = FakePorts([pr(1)], git=self.g)
-        self.talking_in(ports, path)
+        self.pr_department(ports, path, 1)
         ports.acts = {1: {"reviewers": True, "last_other": None, "head_sha": "b" * 40}}
         rc, out = run_main(self.cfg, ports, "--dry-run")
         self.assertTrue(line(out, 1).endswith("refresh"), out)
@@ -419,11 +409,11 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
     def test_dry_run_says_refresh_and_touches_nothing(self):
         path = self.place(1)
         ports = FakePorts([pr(1)], git=self.g)
-        self.talking_in(ports, path)
+        self.pr_department(ports, path, 1)
         ports.acts = {1: {"reviewers": True, "last_other": 500.0}}
         rc, out = run_main(self.cfg, ports, "--dry-run")
         self.assertTrue(line(out, 1).endswith("refresh"), out)
-        self.assertEqual(ports.term.writes, [])
+        self.assertEqual((ports.term.writes, ports.stopped), ([], ()))
 
     def test_sessions_without_news_or_with_work_are_left_alone(self):
         for status, dirty, news, want in (("idle", False, None, "no_news"), ("busy", False, 500.0, "busy"),
@@ -435,7 +425,7 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
                     pathlib.Path(path, "draft.py").write_text("x = 1\n")
                     self.g.dirty.add(path)
                 ports = FakePorts([pr(1)], git=self.g)
-                self.talking_in(ports, path, status=status)
+                self.pr_department(ports, path, 1, status=status)
                 ports.acts = {1: {"reviewers": True, "last_other": news}}
                 rc, out = run_main(self.cfg, ports)
                 self.assertTrue(line(out, 1).endswith(want), out)

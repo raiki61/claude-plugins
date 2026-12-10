@@ -1,14 +1,13 @@
 """部署の場所・窓の扱い（立て直さない・片付けない・ブランチを離れた部署・自分の番でなくなった PR の部署の窓）を入口から。"""
 
-import json
 import pathlib
 import unittest
 from unittest import mock
 
 from .dispatch_cases import FakePorts, pr
+import catchup_depts
 import dispatch
 import orders
-import wiring
 from nodes import clean
 from .lifecycle_cases import LifecycleWorld, run_main, line
 
@@ -20,15 +19,14 @@ class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
         for case in ("refresh", "off_turn", "merged"):
             with self.subTest(case):
                 self.setUp()
+                path = self.place(3)
+                ports = FakePorts([pr(3)] if case == "refresh" else [], git=self.g)
+                self.talking_in(ports, path)
+                ports.acts = {3: {"reviewers": True, "last_other": 500.0}}
                 if case == "off_turn":
-                    path, ports, _ = self.off_turn()
-                else:
-                    path = self.place(3)
-                    ports = FakePorts([pr(3)] if case == "refresh" else [], git=self.g)
-                    self.talking_in(ports, path)
-                    ports.acts = {3: {"reviewers": True, "last_other": 500.0}}
-                    if case == "merged":
-                        self.merged(ports, 3, path)
+                    ports.branch_prs = {"feat/3": {"number": 3, "state": "OPEN", "head_sha": self.g.head_sha(path)}}
+                if case == "merged":
+                    self.merged(ports, 3, path)
                 self.department(path)
                 rc, out = run_main(self.cfg, ports)
                 self.assertEqual(rc, 0, out)
@@ -64,7 +62,6 @@ class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
             asked.append(ns)
             print(f"タスク番号 {ns.ask_id} を部署「{ns.ask}」に積んだ")
             return 0
-        limits = pathlib.Path(self.root).parent / "limits"
         with mock.patch.object(orders, "ask", side_effect=ask):
             rc, out = run_main(self.cfg, ports)
             self.assertEqual(rc, 0, out)
@@ -73,8 +70,9 @@ class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
             self.assertNotIn("\n", asked[0].text)
             self.assertIn("PR #3（u3）に、返事を待たれている人のレビューのスレッドが 2 本ある", asked[0].text)
             self.assertIn(f"→ 部署に頼んだ（タスク番号 {asked[0].ask_id}）", out)
-            rec = json.loads((limits / wiring.SENT_FILE).read_text())["o/r#3/department"]
-            self.assertEqual((rec["ask"], rec["via"]), (asked[0].ask_id, "department"))
+            # 頼んだ控えは部署の属性に書く（dispatch-sent.json は 2026-12-10 に消した）
+            rec = catchup_depts.review_of(self.g.worktree_attrs(path))
+            self.assertEqual(rec["ask"], asked[0].ask_id)
             # 部署が結果報告した後も、頼んだ後に自分のほかの人の動きが無ければ頼み直さない。head が替わっても（部署の push）数えない
             self.g.set_worktree_attr(path, "ask", asked[0].ask_id)
             self.g.set_worktree_attr(path, "delivered", asked[0].ask_id)
@@ -89,12 +87,10 @@ class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
 
     def test_a_department_that_fails_to_take_the_ask_leaves_no_record(self):
         path, ports = self.owed_department()
-        limits = pathlib.Path(self.root).parent / "limits"
         with mock.patch.object(orders, "ask", side_effect=lambda *a: (print("止めた: 名前が無い"), 1)[1]):
             rc, out = run_main(self.cfg, ports)
         self.assertIn("部署に頼めなかった（終了の値 1。次の回で頼み直す）。--ask の出力:\n  止めた: 名前が無い", out)
-        sent = limits / wiring.SENT_FILE
-        self.assertNotIn("o/r#3/department", json.loads(sent.read_text()) if sent.exists() else {})
+        self.assertIsNone(catchup_depts.review_of(self.g.worktree_attrs(path)))
 
     def test_listing_says_when_a_departments_window_has_no_talk(self):
         # PC の再起動で部署の窓がシェルだけになった（2026-11-01、guided-resolver の部署「1911の詳しさの列」。タスク番号 29b389）。

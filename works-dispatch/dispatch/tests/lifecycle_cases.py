@@ -7,8 +7,11 @@ import pathlib
 
 from . import fakegit
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, pr
+import catchup_depts
 import dispatch
+import wakenames
 import wiring
+from nodes import provision, role
 
 
 def session(status="idle", started=100.0):
@@ -66,22 +69,43 @@ class LifecycleWorld:
     def then_record(self):
         return json.loads(pathlib.Path(self.root).parent.joinpath("limits", wiring.THEN_FILE).read_text())
 
-    def sent(self, record):
-        limits = pathlib.Path(self.root).parent / "limits"
-        limits.mkdir(exist_ok=True)
-        (limits / wiring.SENT_FILE).write_text(json.dumps(record))
+    def sent(self, path, at=200.0, head=None, via=catchup_depts.LISTING):
+        """PR の部署の属性に、前に /catchup を送った控えを書く（catchup_depts.sent_marks。head を省けば今の場所の head）。"""
+        provision.mark(path, self.src, catchup_depts.sent_marks(at, head or self.g.head_sha(path), via), self.g)
+
+    def sent_record(self, path):
+        """PR の部署の属性から読んだ、送った控え（catchup_depts.sent_of の形）。"""
+        return catchup_depts.sent_of(self.g.worktree_attrs(path))
+
+    def mark_pr(self, path, n, session=None):
+        """その場所に PR の部署の属性を書く（会話の居ない形。session を渡せば、その会話の id も）。"""
+        provision.mark(path, self.src, {"role": role.PR, "name": f"#{n}", wakenames.OPENED: "pr", "account": "a1",
+                                        "lifecycle": "ephemeral", "session": session, "job": session and session[:8]}, self.g)
+
+    def pr_department(self, ports, path, n, status="idle", started=100.0, session=None):
+        """その場所に、dispatch が前に立てた PR の部署（組み込みの役「PR」・名前 #n・開いた印）が居る形を作る。部署の窓の前には裏の会話を
+        開いた attach の画面が居て（Ctrl+Z でシェルに戻る）、会話はアカウント a1 の一覧に出る。窓のペインを返す。"""
+        session = session or f"s-pr{n}"
+        self.mark_pr(path, n, session)
+        pane = ports.term.open_at(path, agent="claude")
+        ports.term.talking.add(pane["pane_id"])
+        ports.term.attached.add(pane["pane_id"])
+        ports.term.front[pane["pane_id"]] = ["claude-a1", "attach", session[:8]]
+        ports.agents = list(ports.agents) + [{"id": session[:8], "sessionId": session, "name": f"#{n}", "cwd": path, "kind": "background",
+                                              "status": status, "startedAt": started * 1000, "pane": pane["pane_id"]}]
+        return pane
 
     def merged(self, ports, n, path, state="MERGED"):
         ports.branch_prs = {f"feat/{n}": {"number": n, "state": state, "head_sha": self.g.head_sha(path)}}
 
 
-    def off_turn(self, n=3, started=100.0, record=None):
-        """自分の番でない開いている PR（一覧に無い）の場所に、dispatch が前に送った会話が開いている形。"""
+    def off_turn(self, n=3, started=100.0, via=catchup_depts.LISTING):
+        """自分の番でない開いている PR（一覧に無い）の場所に、dispatch が前に立てた PR の部署が居る形。(場所, ports, 窓のペイン)。"""
         path = self.place(n)
         ports = FakePorts([], git=self.g)
-        pane = self.talking_in(ports, path, started=started)
+        pane = self.pr_department(ports, path, n, started=started)
         ports.branch_prs = {f"feat/{n}": {"number": n, "state": "OPEN", "head_sha": self.g.head_sha(path)}}
-        self.sent({f"o/r#{n}": record or {"at": 200.0, "head": self.g.head_sha(path), "via": "listing"}})
+        self.sent(path, via=via)
         return path, ports, pane
 
 

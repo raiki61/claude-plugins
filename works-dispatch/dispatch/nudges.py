@@ -39,9 +39,9 @@ def nudge(a, ports, cwd):
         print(f"止めた: {e}")
         return 2
     if not dept["attrs"].get("role") and not dept.get("head_office"):
-        # --pr・--issue で開いた役の無い会話の作業場（ブランチか PR の番号で当たる）。受けたタスクも順番待ちも無いので、促す物が無い
-        print("\n".join(notes + [f"止めた: 「{a.nudge}」は役の無い会話の作業場（{dept.get('branch') or dept['path']}）で、受けたタスクが無いので"
-                                 "促す物が無い。その会話への知らせは --say で送る"]))
+        # 役の無い場所（前の版の dispatch が開いた PR の会話の作業場など。ブランチか PR の番号で当たる）。受けたタスクも順番待ちも無いので、促す物が無い
+        print("\n".join(notes + [f"止めた: 「{a.nudge}」は役の無い場所（{dept.get('branch') or dept['path']}）で、受けたタスクが無いので"
+                                 "促す物が無い"]))
         return 2
     where = f"{company['name']}/{dept['attrs'].get('name') or a.nudge}"
     dest_common = ports.git.common_dir(company["root"])

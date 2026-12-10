@@ -58,8 +58,11 @@ def _contact(caller, account):
 
 
 def _brief_text(brief, caller, account, tail=None):
-    """サブエージェントに最初に送る文（1 行）。tail は連絡の道の文の代わり（--ask は結果報告のコマンドでの返し方）。
+    """サブエージェントに最初に送る文（1 行）。tail は連絡の道の文の代わり（--ask は結果報告のコマンドでの返し方）。brief が None
+    （PR の部署。prdept.open_pr）なら None（最初の文を付けずに起動し、/catchup は開く回が窓に打つ）。
     「その通りに」とは書かない（タスクに異論を返してよいかは会社の形の役の本文が決める。タスクの文がそれを打ち消さないように）。"""
+    if brief is None:
+        return None
     return f"作業のタスクです。{brief} を読んで進めてください。" + (tail or _contact(caller, account))
 
 
@@ -368,7 +371,7 @@ class _TaskStart:
             copied = {**provision.copied(office, ports.attrs(prov["path"]), attrs), "pid": None}
             # 前の回の確認で止まった起動の印は消す（残ると、今から起動する会話もフックが印を見て attach を打ち、この後の attach と重なる）
             provision.mark(prov["path"], repo.source, {**copied, **attrs, provision.BLOCKED_START: None}, ports.git)
-            if not ports.attrs(prov["path"]).get("base"):
+            if not attrs.get(wakenames.OPENED) and not ports.attrs(prov["path"]).get("base"):   # PR の部署は main に入れない
                 # この部署がメインブランチを知った位置（ブランチを作ったときの origin のメインブランチ）。--land の書き換えの取り合いのゲートが、ここより後に
                 # ほかの部署が入れた行を、この部署のブランチが消していないかを見る。--land の後は入れた後のメインブランチに進む
                 known = ports.git.rev(repo.source, f"refs/remotes/origin/{ports.default_branch(repo)}")

@@ -319,11 +319,9 @@ class WakeFlowNudge(FlowBase):
     def test_say_to_the_front_desk_without_a_listener_never_revives_or_restarts_it(self):
         # 窓口は手前の会話なので、窓に会話が居なくても attach を打たず、裏で起動し直しもしない
         ports = types.SimpleNamespace(term=None)   # 窓にも一覧にも触れば落ちる
-        said = says._say_handoff({"head_office": True, "attrs": {"role": "窓口"}, "path": "/x"}, False, None, False,
+        said = says._say_handoff({"head_office": True, "attrs": {"role": "窓口"}, "path": "/x"}, False, None,
                                    "/i", "/g", [], ports, {}, None)
         self.assertTrue(said)
-        plain = says._say_handoff({"head_office": True, "attrs": {}, "path": "/x"}, False, None, True, "/i", "/g", [], ports, {}, None)
-        self.assertNotEqual(said, plain)   # 役の無い会話の渡り方と取り違えない
 
     def test_nudge_does_not_restart_a_talk_that_left_background_tasks(self):
         # 前のターンが裏の処理を残した会話は、止めるとその処理が消えるので起動し直さない（処理が終われば知らせでターンが回る）

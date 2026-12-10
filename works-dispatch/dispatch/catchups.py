@@ -1,6 +1,8 @@
 """PR と issue を開く回（入口の dispatch.py の --pr・--issue と、引数なしの一覧で回すとき）。prs → sessions →（一覧で回すときは fresh）→
-accounts → assign → provision・launch → turn → report の順にノードを呼び、/catchup と 2 ターン目の文を送る。その 1 回の状態と段は _Listing が持つ。
-送り直し・自分の番でなくなった PR の場所を閉じる（catchup_tidy.step_back）・閉じた PR の場所の片付け（catchup_tidy.tidy）・部署の扱い（窓を閉じる・
+accounts → assign → provision → PR の部署を立てる（prdept.open_pr）→ turn → report の順に呼び、/catchup と 2 ターン目の文を送る。
+その 1 回の状態と段は _Listing が持つ。PR・issue ごとに、組み込みの役「PR」の部署（名前は「#<番号>」）を立てる（2026-12-10 に、役の無い
+前で動く会話から替えた。タスク 957fdb）。送った控えはその部署の属性に書く（catchup_depts.sent_of）。
+送り直し・自分の番でなくなった PR の部署の窓を閉じる・閉じた PR の部署を畳む（catchup_tidy.tidy）・作業の部署の扱い（窓を閉じる・
 スレッドを頼む・畳む。catchup_depts.py）は一覧で回すときの段で、部品は別のファイルに在る。issue の 1 件・前の報告・--then を打つ部品は catchup_open.py。
 
 dispatch.py から分けた（役目で分ける。docs/standards/module-boundaries.md の決まり 5。タスク 431aaa）。
@@ -15,8 +17,10 @@ import catchup_tidy
 import deptstart
 import ghx
 import gitx
+import movelaunch
+import prdept
 import wakenames
-from nodes import accounts, assign, clean, cost, fresh, launch, provision, prs, report, sessions, turn
+from nodes import accounts, assign, clean, cost, fresh, provision, prs, report, sessions, turn
 from ports import chat, term
 
 
@@ -25,7 +29,7 @@ THEN_IN = "type_in"   # --dry-run の結末の語: --then のコマンドを、�
 
 def _listing(a, cfg, repo, ports):
     """PR と issue を開く回（--tree・--check・--land・--task などの早く返す回の後）。一覧で回すときは、送り直しと片付けもする。
-    段は _Listing が持つ: 読む（gather）→ 部署の PR を外す（set_departments_aside）→ 開いている会話を見る（judge_talks）→
+    段は _Listing が持つ: 読む（gather）→ 作業の部署の PR を外す（set_departments_aside）→ 開いている会話を見る（judge_talks）→
     アカウントに割り振る（plan）→ 開いて送る（open_assigned）→ 片付ける（tidy）。"""
     problems, notes = ports.preflight(cfg)
     notes = list(cfg.notes) + notes
@@ -49,7 +53,7 @@ def _listing(a, cfg, repo, ports):
 
 
 class _Listing:
-    """_listing の 1 回の状態（読んだ PR・会話・場所・送った控え・判定・割り振り・結末・報告の頭の行）と、その段。
+    """_listing の 1 回の状態（読んだ PR・会話・場所・判定・割り振り・結末・報告の頭の行）と、その段。
     notes は _listing が作った list で、段は同じ list に足す（catchup_open.issue_item・catchup_open.earlier_report も同じ list に足す）。"""
 
     def __init__(self, a, cfg, repo, ports, notes):
@@ -83,11 +87,11 @@ class _Listing:
         return None
 
     def set_departments_aside(self):
-        """一覧で回すとき、部署の PR を開く物と場所から外す（部署へ回す案内は notes に、スレッドの残る部署の PR は owed_depts に）。"""
-        # 部署の作業場（--task が立てた worktree。属性 company.role を持つ）は部署の会話の物なので、一覧の回の送り直し・自分の番でない会話を
-        # 閉じる・閉じた PR の片付けのどれにも使わない（2026-10-29 に guided-resolver で、部署の出した PR が自分の番の一覧に入り、送り直しの
-        # /exit が部署の会話の窓を attach から外した）。部署は --clean・--retire が畳む。自分の番でなくなった部署の PR は、会話を残して
-        # 窓だけを閉じる（step_back_departments）
+        """一覧で回すとき、作業の部署の PR を開く物と場所から外す（部署へ回す案内は notes に、スレッドの残る部署の PR は owed_depts に）。"""
+        # 作業の部署の作業場（--task が立てた worktree。属性 company.role を持ち、開いた印 company.opened の無い物）は部署の会話の物なので、
+        # 一覧の回の送り直し・閉じた PR の片付けのどれにも使わない（2026-10-29 に guided-resolver で、部署の出した PR が自分の番の一覧に入り、
+        # 送り直しの /exit が部署の会話の窓を attach から外した）。部署は --clean・--retire が畳む。自分の番でなくなった部署の PR は、会話を
+        # 残して窓だけを閉じる（step_back_departments）。PR の部署（開いた印の在る部署）はこの回が開いた物なので外さない
         ports, found, my_prs = self.ports, self.found, self.my_prs
         rows = catchup_depts.department_worktrees(found, ports, self.repo.source)
         depts = {x["branch"]: name for x, name in rows if x.get("branch")}   # 部署が今開いているブランチ → 部署の名前
@@ -125,11 +129,10 @@ class _Listing:
         """場所と会話を引き、/catchup だけ送る PR（catchup_only）と、会話の開いている PR の判定（refresh・verdicts・quiet・in_dept・
         direct）を決める。"""
         self.places = deptstart._branch_places(self.found)
-        self.turn_numbers = {p["number"] for p in self.my_prs}   # 自分の番の PR（片付けで、自分の番でない PR の会話を見分ける）
+        self.turn_numbers = {p["number"] for p in self.my_prs}   # 自分の番の PR（片付けで、自分の番でない PR の部署を見分ける）
         self.sess = sessions.collect(self.listed, self.ports.branch, self.ports.origin)
         self._find_catchup_only()
-        # ブランチの場所の中で会話が開いている PR: 自分以外の動きが前に送った時より後に有れば、会話とペインを畳んで新しく立て直す
-        self._load_sent()
+        # PR の部署の会話が開いている PR: 自分以外の動きが前に送った時より後に有れば、部署の会話を止めて新しく立て直す
         self.refresh, self.verdicts = {}, {}
         self.quiet, self.in_dept = set(), set()
         self.direct = {}   # --then で、開いている手すきの会話に立て直さずに打つ PR → (ペイン, sessions の行)
@@ -150,45 +153,50 @@ class _Listing:
                 if p["number"] in self.acts and fresh.own_unreviewed(p, self.acts[p["number"]]):
                     self.catchup_only.add(p["number"])
 
-    def _load_sent(self):
-        """送った控え（sent）を読む。読めなければ空として読み、控えを書き直さない（sent_ok が偽）。"""
+    def _attrs(self, path):
+        """場所の属性（場所が無ければ空。読めなければ空として読み、訳を notes に足す）。"""
+        if not path:
+            return {}
         try:
-            self.sent, self.sent_ok = self.ports.load_sent(self.cfg.limits_dir), True
-        except ValueError as e:
-            self.sent, self.sent_ok = {}, False
-            self.notes.append(f"{e}。前に送った時刻が無いものとして読み、控えは書き直さない（直すか消すと、次の回から使う）")
+            return self.ports.attrs(path)
+        except (gitx.GitError, OSError) as e:
+            self.notes.append(f"{path}: 属性を読めない（{e}）。前に送った控えが無いものとして読む")
+            return {}
 
     def _judge(self, p, keys, named):
         """PR 1 件の場所の会話を見て、判定を quiet・in_dept・verdicts・direct・refresh のどれかに書く（どれにも書かなければ開く）。"""
         path = self.places.get(p["head"])
+        attrs = self._attrs(path)
         inside = catchup_depts.sessions_at(self.sess, path) if path else []
-        if named and path and self.ports.attrs(path).get("role"):
-            # 部署の作業場（一覧の回は前で外す）。会話が居ても居なくても、部署の場所で PR の会話を立てず、部署の会話も終えない
+        if attrs.get("role") and not attrs.get(wakenames.OPENED):
+            # 作業の部署の作業場（一覧の回は前で外す）。会話が居ても居なくても、部署の場所で PR の部署を立てず、部署の会話も止めない
             # （部署は --clean・--retire が畳む）
             self.in_dept.add(p["number"])
             return
         if not inside:
-            self._judge_unopened(p, keys, named)
+            self._judge_unopened(p, attrs, keys, named)
+            return
+        if not attrs.get("role") or any(s["session_id"] != attrs.get("session") for s in inside):
+            # PR の部署の会話でない会話（前の版が開いた役の無い会話・持ち主が自分で開いた会話）。止めてよいかを決められないので、
+            # 触らずに名指す（閉じれば、次の回に部署で開く）
+            self.verdicts[p["number"]] = "not_department"
             return
         if self.a.open_only:
             # 開くだけの回は、開いている会話を終えて立て直さない（下の割り振りが already_open にする）
             self.notes.append(f"#{p['number']}: 会話がもう開いているので、--open-only は会話に触らずに残した")
             return
-        if len(inside) > 1:
-            self.verdicts[p["number"]] = "many_open"   # どの会話を終えてよいか決められないので、どれにも触らない
-            return
         if self.a.then:
             self._judge_then(p, path, inside)
             return
-        self._judge_refresh(p, path, inside, named)
+        self._judge_refresh(p, path, attrs, inside, named)
 
-    def _judge_unopened(self, p, keys, named):
+    def _judge_unopened(self, p, attrs, keys, named):
         # 会話が開いていない PR: 前に送った後に動きが無ければ、開き直さない（回答待ちの PR を、持ち主が会話を閉じただけで
         # もう一度レビューしない。持ち主 2026-10-15）。--pr で名指したときは開く
         if named:
             return
-        sent_rec = self.sent.get(catchup_depts.sent_key(self.repo, p["number"]))
-        if sent_rec is None or (self.repo.repo, p["head"]) in keys:
+        rec = catchup_depts.sent_of(attrs)
+        if rec["at"] is None or (self.repo.repo, p["head"]) in keys:
             return
         if p.get("owed_threads"):
             # 返していない人のスレッドが残る PR は、相手が動いていなくても開く（持ち主 2026-11-02。返さずに閉じると次の回でまた開く）
@@ -199,7 +207,7 @@ class _Listing:
         except ghx.GhError as e:
             self.notes.append(f"#{p['number']}: {e}（前に送った後の動きが分からないので開く）")
             return
-        if fresh.quiet_since_sent(catchup_depts.sent_record(sent_rec), act):
+        if fresh.quiet_since_sent(rec, act):
             self.quiet.add(p["number"])
 
     def _judge_then(self, p, path, inside):
@@ -219,9 +227,9 @@ class _Listing:
             return
         self.direct[p["number"]] = (pane, inside[0])
 
-    def _judge_refresh(self, p, path, inside, named):
-        """会話が 1 つ開いている PR を、送り直す（refresh）か、そのままにする訳（verdicts）に決める（fresh.decide）。"""
-        rec = catchup_depts.sent_record(self.sent.get(catchup_depts.sent_key(self.repo, p["number"])))
+    def _judge_refresh(self, p, path, attrs, inside, named):
+        """部署の会話が 1 つ開いている PR を、送り直す（refresh）か、そのままにする訳（verdicts）に決める（fresh.decide）。"""
+        rec = catchup_depts.sent_of(attrs)
         if rec["open_only"] and not named:
             # --open-only で開いた会話（持ち主が手で打つ前提）。印が残る間は、相手の新しい返事が有っても /catchup を送り直さない
             # （相手の動きは読まない。読めなくても送らないことは同じ）
@@ -246,8 +254,8 @@ class _Listing:
         a, cfg, ports = self.a, self.cfg, self.ports
         self.held += [catchup_open.held_row(p, "no_news", self.places) for p in self.my_prs if p["number"] in self.quiet]
         self.held += [catchup_open.held_row(p, "department", self.places) for p in self.my_prs if p["number"] in self.in_dept]
-        self.notes += catchup_depts.ask_departments(a, cfg, self.repo, ports, self.owed_depts,
-                                      self.dept_places + self.past_places if self.listing else [], self.sent, self.sent_ok)
+        self.notes += catchup_depts.ask_departments(a, self.repo, ports, self.owed_depts,
+                                                    self.dept_places + self.past_places if self.listing else [])
         self.my_prs = [p for p in self.my_prs if p["number"] not in self.quiet | self.in_dept]
         staying = [x for x in self.sess if not any(x is r for r in self.refresh.values())]
         self.metered = [x.name for x in cfg.accounts if x.limits]
@@ -284,7 +292,7 @@ class _Listing:
         # fork の PR（head が別のリポジトリ）は作業場を作らない。whose-turn の一覧は fork かを持たないので、開く PR だけ問う
         for r in assigned:
             if r["kind"] == "pr":
-                r["sent_head"] = catchup_depts.sent_record(self.sent.get(catchup_depts.sent_key(self.repo, r["number"])))["head"]
+                r["sent_head"] = catchup_depts.sent_of(self._attrs(self.places.get(r["head"])))["head"]
             if r["kind"] == "pr" and not self.a.pr:
                 try:
                     r["fork"] = bool(self.ports.pr_info(self.repo, r["number"]).get("fork"))
@@ -330,7 +338,8 @@ class _Listing:
             self._measure(ready, second)
 
     def _open_one(self, r, gh_user):
-        """割り振った PR 1 件の場所を開いて会話を起動する。起動できれば (r, ペイン)、できなければ None（結末は results に）。"""
+        """割り振った PR 1 件の場所を開いて PR の部署を立てる（prdept.open_pr）。立てば (r, 部署の窓のペイン)、立たなければ None
+        （結末は results に）。"""
         if r["number"] in self.refresh and not self._end_old(r):
             return None
         if r["kind"] == "issue" and not r["head"] and not self._link_issue(r):
@@ -343,27 +352,26 @@ class _Listing:
             self.results[r["number"]] = prov["status"]
             return None
         r["path"] = prov["path"]
-        self._mark_place(r, prov, name, gh_user)
-        untrusted = deptstart._trust_note(self.ports, r["account"], self.repo.source, prov["path"], self.cfg.accounts)
-        if untrusted:
-            self.notes.append(f"{name}: {untrusted}")
+        self._drop_copies(prov, name)
         if (r["kind"] == "pr" and not prov["created"] and not (self.a.no_second or self.a.open_only or self.a.then)
                 and r["number"] not in self.catchup_only):
             r["earlier"] = catchup_open.earlier_report(self.cfg, self.ports, r, self.notes)   # 新しい会話を起動する前に（起動すると、それがいちばん新しい記録になる）
-        got = launch.start(r, prov["pane"], self.ports.term)
-        if got["status"] == "ready":
+        got, told = prdept.open_pr(self.cfg, self.repo, self.a, self.ports, r, prov, gh_user)
+        self.notes += [f"{name}: {x}" for x in told]
+        if got == "started":
             return r, prov["pane"]
-        self.results[r["number"]] = got["status"]
-        self.notes.append(f"{name}: {got['detail']}")
+        self.results[r["number"]] = got
         return None
 
     def _end_old(self, r):
-        """送り直す PR の古い会話を終え、その場所の作業場を畳む。続けてよければ真（できなければ結末を close_failed にして偽）。"""
-        # 古い会話を終え、その場所の作業場を畳む（checkout は残し、下の provision が同じ場所を開き直す）
-        closed, why = catchup_tidy.end_conversation(self.ports, r["path"])
-        if closed != "closed":
+        """送り直す PR の部署の会話を止め（--move と同じ手。movelaunch.stop_talk）、その場所の作業場を畳む。続けてよければ真
+        （できなければ結末を close_failed にして偽）。"""
+        # 部署の会話を止め、その場所の作業場を畳む（checkout と部署の属性は残し、下の provision と部署の起動が同じ場所を開き直す）
+        place = provision.find(self.found, r["head"]) or {"path": r["path"]}
+        why = movelaunch.stop_talk(self.cfg, {"root": self.repo.source}, place, self.ports)
+        if why:
             self.results[r["number"]] = "close_failed"
-            self.notes.append(f"#{r['number']}: 送り直す前に古い会話を終えられなかった（{why}）")
+            self.notes.append(f"#{r['number']}: 送り直す前に部署の会話を止められなかった（{why}）")
             return False
         rel = clean.release(self.repo.source, r["path"], self.ports.term)
         if rel["status"] == "close_failed":
@@ -388,8 +396,8 @@ class _Listing:
         r["head"] = linked[0]
         return True
 
-    def _mark_place(self, r, prov, name, gh_user):
-        """開いた PR の作業場の属性を整える: 本社から写った属性を消し、開いた印と gh のアカウントを書く。書けなければ notes に。"""
+    def _drop_copies(self, prov, name):
+        """作ったばかりの PR の作業場から、本社から写った属性を消す。消せなければ notes に。部署の属性は、この後の部署の起動が書く。"""
         repo, ports = self.repo, self.ports
         if prov["created"]:
             # 作ったばかりの PR の作業場に本社から写った属性を消す（残ると、そこで起動した PR の会話が窓口の役の本文を受ける）。本社が
@@ -402,39 +410,30 @@ class _Listing:
                     provision.drop_copies(prov["path"], ports.git)
             except (gitx.GitError, OSError) as e:
                 self.notes.append(f"{name}: 本社から写った属性を消せなかった（{e}）。この作業場の会話が本社の役の本文を受ける")
+
+    def _mark_sent(self, r, stamp):
+        """PR の部署の属性に、送った控え（catchup_depts.sent_marks の形）を書く。書けなければ notes に。"""
         try:
-            # dispatch が開いた役の無い会話の作業場の印。その会話のターンの終わりに、--say の知らせだけを受ける待ち受けが張られる（wake_hook.plain_plan）
-            if not ports.attrs(prov["path"]).get(wakenames.OPENED):
-                provision.mark(prov["path"], repo.source, {wakenames.OPENED: r["kind"]}, ports.git)
+            provision.mark(r["path"], self.repo.source, stamp, self.ports.git)
         except (gitx.GitError, OSError) as e:
-            self.notes.append(f"{name}: 作業場に開いた印を書けなかった（{e}）。この会話には --say の知らせが届かない")
-        try:
-            # 会話の gh のアカウント（role_hook.put_env が GH_TOKEN に入れる）。書かないと、会話の gh がその人の今のアカウントで動き、
-            # 読めないリポジトリで /catchup が止まる（2026-11-05、guided-resolver の PR の作業場 9 つ。タスク 4a8deb）
-            if gh_user and ports.attrs(prov["path"]).get("gh-user") != gh_user:
-                provision.mark(prov["path"], repo.source, {"gh-user": gh_user}, ports.git)
-        except (gitx.GitError, OSError) as e:
-            self.notes.append(f"{name}: 作業場に gh のアカウント {gh_user} を書けなかった（{e}）。この会話の gh はその人の今のアカウントで動く")
+            self.notes.append(f"#{r['number']}: 部署の属性に送った控えを書けなかった（{e}）。次の一覧の回は、前に送った時刻が無いものとして読む")
 
     def _mark_open_only(self, ready):
-        # 開くだけ。PR は控えに開いた印を書き、印が残る間は一覧の回が会話を送り直さない（at と head は開いた時の物。会話を閉じた後は、
+        # 開くだけ。PR は部署の属性に開いた印を書き、印が残る間は一覧の回が会話を送り直さない（at と head は開いた時の物。会話を閉じた後は、
         # 開いた後に相手の動きが有れば一覧の回が新しい会話を開いて /catchup を送り、控えをふつうの物に書き換える）
         for r, _ in ready:
             self.results[r["number"]] = "opened"
             if r["kind"] == "pr":
-                self.sent[catchup_depts.sent_key(self.repo, r["number"])] = {"at": self.ports.now(), "head": self.ports.head_sha(r["path"]), "via": catchup_depts.OPEN_ONLY}
-        if ready and self.sent_ok:
-            self.ports.save_sent(self.cfg.limits_dir, self.sent)
-        elif any(r["kind"] == "pr" for r, _ in ready):
-            self.notes.append("控えを読めなかったので、--open-only で開いた印を書いていない。会話を開いたままにすると、相手の新しい返事が"
-                              "付いた後の一覧の回が、その会話に /catchup を送り直す")
+                self._mark_sent(r, catchup_depts.sent_marks(self.ports.now(), self.ports.head_sha(r["path"]), catchup_depts.OPEN_ONLY))
 
     def _send_then(self, ready):
         """--then のコマンドを打ち（catchup_open.type_then）、控えを書き、/catchup の終わった PR のページを扱う。"""
-        told, caught = catchup_open.type_then(self.cfg, self.repo, self.ports, self.a.then, ready, self.direct, self.results, self.sent)
+        stamp = {r["number"]: catchup_depts.sent_marks(self.ports.now(), self.ports.head_sha(r["path"])) for r, _ in ready}
+        told, caught = catchup_open.type_then(self.cfg, self.repo, self.ports, self.a.then, ready, self.direct, self.results)
         self.notes += told
-        if self.sent_ok:
-            self.ports.save_sent(self.cfg.limits_dir, self.sent)
+        for r, _ in ready:
+            if r["number"] in caught and r["kind"] == "pr":
+                self._mark_sent(r, stamp[r["number"]])   # /catchup のターンが終わった物だけ。ふつうの --pr と同じ控え
         opened = self.ports.open_pages(self.repo, caught) if caught else None
         if opened:
             self.notes.append(opened)
@@ -442,9 +441,9 @@ class _Listing:
     def _send(self, ready, second):
         """起動した会話に /catchup と 2 ターン目の文を並べて送り（turn.catchup_then_second）、送れた PR の控えを書く。"""
         ports, listing = self.ports, self.listing
-        # 送った時刻は 1 ターン目を送る直前（その後の動きを「新しい返事」と見る）、head はその時の場所の head（force-push の見分け）
-        # 自分の番でなくなった PR の会話を閉じる（catchup_tidy.step_back）のは、一覧の回で送った物だけなので、その印を付けておく
-        stamp = {r["number"]: {"at": ports.now(), "head": ports.head_sha(r["path"]), **({"via": "listing"} if listing else {})}
+        # 送った時刻は 1 ターン目を送る直前（その後の動きを「新しい返事」と見る）、head はその時の場所の head（force-push の見分け）。
+        # 一覧の回で送った物には、その印を付けておく
+        stamp = {r["number"]: catchup_depts.sent_marks(ports.now(), ports.head_sha(r["path"]), catchup_depts.LISTING if listing else None)
                  for r, _ in ready}
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(ready)) as pool:
             futures = {r["number"]: pool.submit(turn.catchup_then_second, r["number"], pane, second[r["number"]], ports.term,
@@ -455,11 +454,9 @@ class _Listing:
             self.results.update({n: f.result() for n, f in futures.items()})
         for r, _ in ready:
             if self.results.get(r["number"]) == "sent" and r["kind"] == "pr":
-                self.sent[catchup_depts.sent_key(self.repo, r["number"])] = stamp[r["number"]]
+                self._mark_sent(r, stamp[r["number"]])
                 if r["number"] in self.refresh:
                     self.results[r["number"]] = "refreshed"
-        if self.sent_ok:
-            ports.save_sent(self.cfg.limits_dir, self.sent)
 
     def _measure(self, ready, second):
         """送った後の使用率を測って 1 件あたりの見積もりの材料に足し、送り終えた PR の /catchup のページを扱う。"""
@@ -480,9 +477,10 @@ class _Listing:
             self.notes.append(opened)
 
     def tidy(self):
-        """一覧で回すとき: 閉じた PR と自分の番でない PR の場所を片付け（catchup_tidy.tidy）、部署の窓を閉じ（step_back_departments）、部署を畳む。"""
+        """一覧で回すとき: 閉じた PR の場所と PR の部署を片付け、自分の番でない PR の部署の窓を閉じ（catchup_tidy.tidy）、作業の部署の窓を
+        閉じ（step_back_departments）、作業の部署を畳む。"""
         a, cfg, repo, ports = self.a, self.cfg, self.repo, self.ports
-        self.notes += catchup_tidy.tidy(cfg, repo, ports, a.dry_run, self.found, self.turn_numbers, self.sent, self.limited)
+        self.notes += catchup_tidy.tidy(a, cfg, repo, ports, self.found, self.turn_numbers, self.limited)
         # 前に開いていたブランチの PR が自分の番に居る部署は、今のブランチの PR が自分の番から外れても窓を閉じない
         waiting = {x["path"] for x in self.past_places}
         self.notes += catchup_depts.step_back_departments(cfg, repo, ports, a.dry_run, [x for x in self.dept_places if x["path"] not in waiting],

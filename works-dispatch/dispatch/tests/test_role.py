@@ -41,6 +41,21 @@ class Shape(unittest.TestCase):
                 self.assertIn(key, bare)
                 self.assertEqual(bare[key], want)
 
+    def test_the_builtin_pr_role_is_found_unless_the_shape_writes_its_own(self):
+        # dispatch が開く PR・issue の部署の役「PR」は組み込み（roleload.builtin_roles。タスク 957fdb）。役を書いていない会社でも引け、
+        # 既定の役は替えない。会社の形が同じ名前の役を書けば、そちらが先に効く
+        empty = roleload.load(None)
+        got = role.entry(empty, role.PR)
+        self.assertIn("AskUserQuestion", got["settings"]["permissions"]["deny"])   # 選択肢の画面で止まると、窓を開くまで進まない
+        self.assertEqual(got["settings"]["env"]["ATTENTION_CATCHUP_OPEN"], "0")   # 裏の会話は起動したシェルの環境を継がない
+        self.assertEqual(role.pick(empty, role.PR, True), (got, None))
+        self.assertEqual(empty["roles"], {})
+        self.assertEqual(role.default(empty, "作業"), ("作業", None))
+        shaped = roleload.load(write(f"{self.d}/c.toml", SHAPE))
+        self.assertEqual(role.pick(shaped, role.PR, True)[0]["name"], role.PR)   # 役を書いた会社でも名指せる
+        own = roleload.load(write(f"{self.d}/d.toml", SHAPE + '\n[[roles]]\nname = "PR"\ninstructions = "自前の手順"\n'))
+        self.assertEqual(role.entry(own, role.PR)["instructions"], "自前の手順")
+
     def test_no_file_is_empty_and_broken_shapes_are_problems_but_others_are_read(self):
         empty = roleload.load(None)
         for key, want in {"roles": {}, "gh_user": None, "shared": None, "default_role": None, "desk_role": None,

@@ -81,12 +81,7 @@ def address(company, name):
     return f"{company}/{name}"
 
 
-OPENED = "opened"   # 場所の属性 company.opened: dispatch が --pr・--issue・一覧の回で開いた、役の無い会話の作業場（値は pr か issue）
-
-
-def place_address(place):
-    """役の無い作業場（OPENED の場所）が受ける宛先。名前が無いので、場所の鍵で宛てる（--say。ログは会社ごとなので会社の名前は付けない）。"""
-    return "@" + key(place)
+OPENED = "opened"   # 部署の属性 company.opened: dispatch が --pr・--issue・一覧の回で開いた PR の部署（prdept.open_pr。値は pr か issue）
 
 
 def addresses(company, attrs, former=()):

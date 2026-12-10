@@ -1,6 +1,5 @@
 """--ask・--deliver・--take・--withdraw・--note・--say・--forward が待ち受けに知らせる道（下）: 順番待ちと結果報告。"""
 
-import io
 import json
 import os
 import pathlib
@@ -19,7 +18,7 @@ import wakemark
 import wakenames
 import wakequeue
 import wakestate
-from nodes import deliver, provision, wake
+from nodes import deliver, provision, role, wake
 from taskcore import ledger
 from .wake_cases import dead_pid, FlowBase
 
@@ -373,48 +372,34 @@ class WakeFlowQueue(FlowBase):
         self.assertEqual((rec["status"], rec["to"]["wake"], rec["to"]["name"]), ("noticed", to, "調べ"))
         self.assertIsNone(ledger.subject(rec))   # タスクを指さない行
 
-    def test_say_to_a_pr_conversation_goes_through_the_ledger_to_its_place_without_typing(self):
-        # --pr で開いた会話（役の無い作業場）にも窓には打たず、場所の鍵の宛先（wakenames.place_address）でログに置く。作業場に開いた印
-        # （company.opened）を書き、読んだ所を知らせの前に置いて、次に張られる待ち受けが取りこぼさないようにする（タスク番号 9dccfe）。
-        # PR の番号でもブランチの名前でも引ける
+    def test_say_to_a_pr_department_goes_through_the_ledger_and_a_role_less_place_refuses(self):
+        # dispatch が開いた PR・issue の会話は、組み込みの役「PR」の部署（名前 #<番号>）。--say はほかの部署と同じく窓に打たず、部署の
+        # 宛先でログに置き、部署の待ち受けが渡す（どのアカウントの会話にも渡る。タスク 957fdb）。PR の番号でもブランチの名前でも引ける。
+        # 役の無い場所（前の版が開いた会話の作業場）には知らせを置かずに止める（待ち受けが張られず、知らせが届かない）
         place = str(pathlib.Path(self.root) / "pr7")
         self.g.add_worktree(place, "feat/7", "origin/main")
         pane = self.ports.term.open_at(place, agent="claude")["pane_id"]
         self.ports.term.talking.add(pane)
         self.ports.term.screen = self.EMPTY_BOX
-        rc, out = self.main(self.src, "--say", "feat/7", "--text", "x", "--dry-run")
-        self.assertEqual(rc, 0, out)
-        self.assertIn("feat/7", out)   # 知らせる先
-        rc, out = self.main(self.src, "--say", "#7", "--text", "レビューの指摘を見てから push する")
-        self.assertEqual((rc, self.prompts()), (0, []), out)
-        here = self.g.git_dir(place)
-        to = wakenames.place_address(here)
-        (notice,) = [r for r in deliver.records(self.inbox) if isinstance(r.get("to"), str)]
-        self.assertEqual((notice["to"], notice["kind"]), (to, wake.SAY))
-        for given in ("desk", notice["id"], "レビューの指摘を見てから push する"):   # 知らせた者・タスク番号・本文
-            self.assertIn(given, notice["text"])
-        (rec,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "say" and isinstance(r.get("to"), dict)]
-        self.assertEqual((rec["status"], rec["to"]["branch"], rec["to"]["wake"]), ("noticed", "feat/7", to))
-        self.assertEqual(self.g.worktree_attrs(place).get(wakenames.OPENED), "say")
-        # 次に張られる待ち受け（場所の鍵の宛先だけを受ける）が、その知らせを渡す
-        err = io.StringIO()
-        got = wake.watch(self.inbox, here, [to], "s-pr", os.getppid(), "t", err, pause=lambda s: None)
-        self.assertEqual(got, 2)
-        self.assertIn("レビューの指摘を見てから push する", err.getvalue())
-        # 渡したことをログに残す（送る側の行は noticed のままなので、渡ったかはこの行で見分ける。タスク 1ff462）
-        (told,) = [r for r in deliver.records(self.inbox) if r.get("kind") == wake.TOLD]
-        self.assertEqual((told["ids"], told["names"]), ([notice["id"]], [to]))
-        self.assertFalse(isinstance(told.get("to"), str))   # 知らせの行と読まれない
-        # 「会社/ブランチ」でも引ける（ブランチの名前に / が入っても、左の / から会社の名前を試す）
-        company = os.path.basename(os.path.normpath(self.src))
-        rc, out = self.main(self.src, "--say", f"{company}/feat/7", "--text", "x", "--dry-run")
-        self.assertEqual(rc, 0, out)
-        self.assertIn("feat/7", out)
+        rc, out = self.main(self.src, "--say", "#7", "--text", "x")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("役の無い場所", out)
+        self.assertEqual([r for r in deliver.records(self.inbox) if isinstance(r.get("to"), str)], [])
         # --nudge も同じ引き方で場所に当たり、役の無い会話には促す物が無いと訳を出して止める（会社が開いていないとは言わない）
+        company = os.path.basename(os.path.normpath(self.src))
         rc, out = self.main(self.src, "--nudge", f"{company}/feat/7")
         self.assertEqual(rc, 2, out)
         self.assertIn("役の無い会話", out)
         self.assertNotIn("開いていない", out)
+        provision.mark(place, self.src, {"role": role.PR, "name": "#7", wakenames.OPENED: "pr", "account": "a1"}, self.g)
+        to = self.listen("#7", self.g.git_dir(place))
+        for target in ("#7", "feat/7", f"{company}/feat/7"):
+            with self.subTest(target):
+                rc, out = self.main(self.src, "--say", target, "--text", f"レビューの指摘を見てから push する（{target}）")
+                self.assertEqual((rc, self.prompts()), (0, []), out)
+                notice = [r for r in deliver.records(self.inbox) if isinstance(r.get("to"), str)][-1]
+                self.assertEqual((notice["to"], notice["kind"]), (to, wake.SAY))
+                self.assertIn(f"レビューの指摘を見てから push する（{target}）", notice["text"])
 
     def test_say_to_a_department_without_a_listener_restarts_an_idle_talk_but_not_a_busy_one(self):
         # 待ち受けの居ない部署: 窓には打たずログに置く。ターンの途中なら、ターンの終わりの待ち受けが渡す。手が空いていれば、

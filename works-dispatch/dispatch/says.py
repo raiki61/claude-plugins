@@ -23,7 +23,7 @@ import wakemark
 import wakenames
 import wakequeue
 import wakestate
-from nodes import deliver, provision, tools, tree, wake
+from nodes import deliver, tools, tree, wake
 from ports import chat, term
 
 
@@ -228,7 +228,7 @@ def _note_held(n, company, dept):
     path = deliver.put(n.inbox, f"{n.note_id}-note.md", n.body)
     convos.start_reading(dest_inbox, place_dir, notes)
     deliver.log(dest_inbox, wake.notice(to, n.note_id, wake.NOTE, path, line, ports.now()))
-    status, detail = "noticed", _say_handoff(dept, heard, pane, False, dest_inbox, place_dir, n.accounts, ports, n.sessions,
+    status, detail = "noticed", _say_handoff(dept, heard, pane, dest_inbox, place_dir, n.accounts, ports, n.sessions,
                                              company["root"])
     queues.log_each([n.inbox, dest_inbox, dept["attrs"].get("boss-inbox")],
                     {"id": n.note_id, "kind": "note", "ask": a.note, "at": ports.now(), "status": status, "detail": detail, "from": n.by,
@@ -259,11 +259,9 @@ def _say_target(a, ports, cwd, cfg, companies, settings):
                              orders.current_role(settings, ports.git), cfg, ports)
 
 
-def _say_handoff(dept, heard, pane, plain, dest_inbox, place_dir, accounts_, ports, sessions_, source):
+def _say_handoff(dept, heard, pane, dest_inbox, place_dir, accounts_, ports, sessions_, source):
     """ログに置いた --say の知らせが、どう渡るか（ログの detail と画面に出す言葉）。窓には打たない。
     - 待ち受けが居れば、待ち受けが渡す。
-    - 役の無い会話（--pr・--issue で開いた物）は、ターンの終わりに張られる待ち受けか、その場所で次に始まる会話の始まりの待ち受けが
-      渡す（手前の会話なので、裏で起動し直せない）。
     - 窓口（本社の手前の会話）は、ターンの終わりに張られる待ち受けが渡す（裏で起動し直せない）。席の会話がもう居なければ、そうは
       ならないので、vacant_desk の言葉（席に付いていない会話を再開させる待ち受けが居るか、窓に打たずに済ませる手）を返す。
     - 部署で窓に会話が居なければ、attach で戻し（revive）、戻った会話の始まりの待ち受けが渡す。
@@ -271,9 +269,6 @@ def _say_handoff(dept, heard, pane, plain, dest_inbox, place_dir, accounts_, por
       （restart_quiet）、戻った会話の始まりの待ち受けが渡す。起動し直せない訳が在れば、その訳と、次のターンの終わりに渡ることを返す。"""
     if heard:
         return "待ち受けが渡す"
-    if plain:
-        return ("待ち受けが居ない。その会話の次のターンの終わりに張られる待ち受けか、その場所で次に始まる会話の始まりの待ち受けが渡す"
-                + ("（窓に会話が居ない）" if pane is None else ""))
     if dept.get("head_office"):
         vacant = unstick.vacant_desk(dept, pane, dest_inbox, place_dir)
         return f"待ち受けが居ない。{vacant}" if vacant else \
@@ -292,10 +287,10 @@ def _say_handoff(dept, heard, pane, plain, dest_inbox, place_dir, accounts_, por
 
 
 def asker_route(sid, entry, companies, ports):
-    """待ち受けの居ない、生きた依頼元の会話（--deliver の依頼元）へ知らせを置く先。{company, dept, to, inbox, place, plain} か None。
+    """待ち受けの居ない、生きた依頼元の会話（--deliver の依頼元）へ知らせを置く先。{company, dept, to, inbox, place} か None。
     依頼元の会話は、部署の属性の会話（company.session）が sid の部署（本社の窓口を含む）か、会話の一覧の作業フォルダ（entry の cwd）の
-    部署（本社は除く。本社には窓口のほかの会話も居る）で引く。宛先は、役の在る場所なら「会社/名前」、dispatch が開いた役の無い作業場なら
-    場所の鍵（--say と同じ。wakenames.place_address）。役の無い本社の会話・名前の無い部署・1 つに決まらないときは None（待ち受けが張られない）。"""
+    部署（本社は除く。本社には窓口のほかの会話も居る）で引く。宛先は「会社/名前」。役の無い場所・名前の無い部署・1 つに決まらないときは
+    None（待ち受けが張られない）。"""
     hits = [(c, d) for c in companies or () for d in c["departments"] if sid and d["attrs"].get("session") == sid]
     cwd = (entry or {}).get("cwd")
     if not hits and cwd:
@@ -307,16 +302,14 @@ def asker_route(sid, entry, companies, ports):
     company, dept = hits[0]
     common, place = ports.git.common_dir(company["root"]), ports.git.git_dir(dept["path"])
     attrs = dept["attrs"]
-    if not (common and place) or (attrs.get("role") and not attrs.get("name")) or (not attrs.get("role") and dept.get("head_office")):
+    if not (common and place and attrs.get("role") and attrs.get("name")):
         return None
-    to = wakenames.address(company["name"], attrs["name"]) if attrs.get("role") else wakenames.place_address(place)
-    return {"company": company, "dept": dept, "to": to, "inbox": deliver.inbox_of(common), "place": place, "plain": not attrs.get("role")}
+    return {"company": company, "dept": dept, "to": wakenames.address(company["name"], attrs["name"]), "inbox": deliver.inbox_of(common),
+            "place": place}
 
 
 def route_plan(route, pane):
     """asker_route の先へ置いた知らせが、どう渡るかの見立て（--deliver --dry-run の言葉。_say_handoff と同じ分け方）。"""
-    if route["plain"]:
-        return "その会話の次のターンの終わりに張られる待ち受けか、その場所で次に始まる会話の始まりの待ち受けが渡す"
     if route["dept"].get("head_office"):
         return unstick.vacant_desk(route["dept"], pane, route["inbox"], route["place"]) or "窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
     if pane is None:
@@ -328,18 +321,12 @@ def post_to_asker(route, ask_id, path, line, pane, accounts_, ports, sessions_, 
     """待ち受けの居ない依頼元の会話（asker_route）へ、結果報告の知らせをログに置き、--say と同じに待ち受けに渡させる（_say_handoff。
     窓には打たない。タスク番号 7714db）。ログの detail に書く言葉を返す。"""
     dept, inbox, place = route["dept"], route["inbox"], route["place"]
-    if route["plain"] and not dept["attrs"].get(wakenames.OPENED):
-        try:
-            # 前の版の dispatch や手で開いた作業場には、開いた印が無い。印が無いと待ち受けが張られない（wake_hook.plain_plan）
-            provision.mark(dept["path"], route["company"]["root"], {wakenames.OPENED: "deliver"}, ports.git)
-        except (gitx.GitError, OSError) as e:
-            notes.append(f"依頼元の作業場に待ち受けの印を書けなかった（{e}）。知らせはログに置くが、待ち受けが渡さないことがある")
     convos.start_reading(inbox, place, notes)
     deliver.log(inbox, wake.notice(route["to"], ask_id, "deliver", path, line, ports.now()))
     heard = wakemark.listening(inbox, route["to"])   # 依頼元の名前（company.boss）と違う宛先の待ち受けが居れば、起動し直さない
-    if not (heard or route["plain"] or dept.get("head_office")):
+    if not (heard or dept.get("head_office")):
         pane = convos.live_window(dept, ports)   # 依頼元の窓（boss_window）は印だけで選ぶので、落ちた会話を見分け直す
-    return _say_handoff(dept, heard, pane, route["plain"], inbox, place, accounts_, ports, sessions_, route["company"]["root"])
+    return _say_handoff(dept, heard, pane, inbox, place, accounts_, ports, sessions_, route["company"]["root"])
 
 
 def _find_dest(a, ports, cwd):
@@ -357,8 +344,8 @@ def _find_dest(a, ports, cwd):
 
 
 def _dest_route(company, dept, where, notes, ports):
-    """宛先の受信箱・作業場の git の場所・役の無い会話か・待ち受けの宛先。(終了の値か None, (dest_common, dest_inbox, place_dir, plain, to) か None)。
-    引けない・本社の役の無い会話なら止めた行を出す。"""
+    """宛先の受信箱・作業場の git の場所・待ち受けの宛先。(終了の値か None, (dest_common, dest_inbox, place_dir, to) か None)。
+    引けない・役の無い場所なら止めた行を出す。"""
     dest_common = ports.git.common_dir(company["root"])
     dest_inbox = deliver.inbox_of(dest_common) if dest_common else None
     place_dir = ports.git.git_dir(dept["path"])
@@ -366,45 +353,40 @@ def _dest_route(company, dept, where, notes, ports):
     if not (dest_inbox and place_dir):
         print("\n".join(notes + [f"止めた: {where} の受信箱か作業場の git の場所を引けない（知らせを置けない）"]))
         return 1, None
-    plain = not attrs.get("role")
-    if plain and dept.get("head_office"):
-        print("\n".join(notes + [f"止めた: {where} は役の無い本社（代表の clone）で、知らせを受ける待ち受けが張られない（--desk で席に付いた窓口に宛てる）"]))
+    if not attrs.get("role"):
+        print("\n".join(notes + [f"止めた: {where} は役の無い場所で、知らせを受ける待ち受けが張られない"
+                                  + ("（--desk で席に付いた窓口に宛てる）" if dept.get("head_office") else
+                                     "（前の版の dispatch が開いた PR の会話なら、その会話を閉じると、次の一覧の回がその PR の部署を開く）")]))
         return 2, None
-    to = wakenames.place_address(place_dir) if plain else wakenames.address(company["name"], attrs.get("name"))
-    return None, (dest_common, dest_inbox, place_dir, plain, to)
+    return None, (dest_common, dest_inbox, place_dir, wakenames.address(company["name"], attrs.get("name")))
 
 
-def _how_handed(heard, dept, pane, plain, dest_inbox, place_dir):
+def _how_handed(heard, dept, pane, dest_inbox, place_dir):
     """--dry-run に出す、知らせがどう渡るかの言葉。"""
     if heard:
         return "待ち受けが渡す"
     if dept.get("head_office"):
         return unstick.vacant_desk(dept, pane, dest_inbox, place_dir) or "窓口の会話の次のターンの終わりに張られる待ち受けが渡す"
     if pane is None:
-        return "窓に会話が居ないので、" + ("その場所で次に始まる会話の始まりに待ち受けが渡す" if plain
-                                      else "attach で戻した会話の始まりに待ち受けが渡す")
-    return ("その会話の次のターンの終わりに張られる待ち受けが渡す" if plain
-            else "ターンの終わりの待ち受けが渡す（手が空いた部署の会話は裏で起動し直す）")
+        return "窓に会話が居ないので、attach で戻した会話の始まりに待ち受けが渡す"
+    return "ターンの終わりの待ち受けが渡す（手が空いた部署の会話は裏で起動し直す）"
 
 
-def _mark_listening(dept, plain, dest_common, dest_inbox, place_dir, ports, notes):
-    """役の無い会話の作業場に開いた印を書き、待ち受けの読み始めを決める。書けなければ notes に足す（止めない）。"""
+def _mark_listening(dest_inbox, place_dir, notes):
+    """待ち受けの読み始めを決める。書けなければ notes に足す（止めない）。"""
     try:
-        if plain and not dept["attrs"].get(wakenames.OPENED):
-            # 前の版の dispatch が開いた作業場や手で開いた作業場には、開いた印が無い。印が無いと待ち受けが張られない（wake_hook.plain_plan）
-            provision.mark(dept["path"], gitx.root_of(dest_common), {wakenames.OPENED: "say"}, ports.git)
         # 初めての待ち受けはログの終わりから読み始める。読んだ所が無ければ、知らせを足す前の終わりを書いておき、取りこぼさせない
         wakestate.start_at_end(dest_inbox, place_dir)
-    except (gitx.GitError, OSError) as e:
-        notes.append(f"作業場に待ち受けの印か読んだ所を書けなかった（{e}）。知らせはログに置くが、待ち受けが渡さないことがある")
+    except OSError as e:
+        notes.append(f"待ち受けの読んだ所を書けなかった（{e}）。知らせはログに置くが、待ち受けが渡さないことがある")
 
 
 def say(a, ports, cwd):
-    """--say <宛先>（--text か --brief）。タスクに結び付かない、返事の要らない知らせを、部署・窓口・--pr や --issue で開いた会話に届ける。
+    """--say <宛先>（--text か --brief）。タスクに結び付かない、返事の要らない知らせを、部署（--pr・--issue・一覧の回が開いた PR の部署も）・窓口に届ける。
     herdr のペインに直に打つ（pane send-text・pane run）代わりの口（タスク番号 23101c。窓口が PR の会話へのタスク・再開の合図・返しを直に打って
     いた）。窓には打たず、いつも宛先の会社のログに知らせ（kind say）を足し、待ち受けが裏で渡す（_say_handoff。持ち主 2026-11-01
-    「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe）。宛先は、部署なら「会社/名前」、役の無い会話なら場所の鍵
-    （wakenames.place_address）。役の無い会話の作業場に開いた印（company.opened）が無ければ書く（待ち受けが張られるように）。
+    「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe）。宛先は「会社/名前」。役の無い場所には送らない
+    （待ち受けが張られない。2026-12-10 に役の無い PR の会話の道を消した。タスク 957fdb）。
     コマンドの形の字（/model・/exit など）は断る（知らせの文の中に入るだけで効かず、効いたと取り違える）。打った場所と宛先の受信箱のログに kind say で残す。終了の値を返す。"""
     body = orders.text_of(a, "--say", "知らせ")
     if body is None:
@@ -428,20 +410,19 @@ def say(a, ports, cwd):
     rc, route = _dest_route(company, dept, where, notes, ports)
     if rc is not None:
         return rc
-    dest_common, dest_inbox, place_dir, plain, to = route
+    dest_common, dest_inbox, place_dir, to = route
     heard = wakemark.listening(dest_inbox, to)
     path = os.path.join(inbox, f"{say_id}-say.md")
     line = say_line(say_id, name or "名の無い会話", body, path)
     pane = None if heard else convos.live_window(dept, ports)
     if a.dry_run:
-        how = _how_handed(heard, dept, pane, plain, dest_inbox, place_dir)
+        how = _how_handed(heard, dept, pane, dest_inbox, place_dir)
         print("\n".join(notes + [f"知らせる先: {where}  ログに知らせを足す（窓には打たない。{how}）", f"会話に渡す 1 行: {line}"]))
         return 0
     path = deliver.put(inbox, f"{say_id}-say.md", body)
-    _mark_listening(dept, plain, dest_common, dest_inbox, place_dir, ports, notes)
+    _mark_listening(dest_inbox, place_dir, notes)
     deliver.log(dest_inbox, wake.notice(to, say_id, wake.SAY, path, line, ports.now()))
-    status, detail = "noticed", _say_handoff(dept, heard, pane, plain, dest_inbox, place_dir, accounts_, ports, sessions_,
-                                             company["root"])
+    status, detail = "noticed", _say_handoff(dept, heard, pane, dest_inbox, place_dir, accounts_, ports, sessions_, company["root"])
     queues.log_each([inbox, dest_inbox],
               {"id": say_id, "kind": "say", "at": ports.now(), "status": status, "detail": detail, "from": by,
                "to": {"company": company["name"], "name": dept["attrs"].get("name"), "branch": dept.get("branch"),

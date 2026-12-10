@@ -194,7 +194,7 @@ def _sync_company_roles(c, settings, ports, dry_run, repos):
 
 def _dept_role_changes(d, shape, gh_user, office, ports):
     """部署 d に書く属性の変わり（役・context・gh のアカウント）と、その訳の並び。"""
-    got = shape["roles"].get(role.current(shape, d["attrs"].get("role")))
+    got = role.entry(shape, d["attrs"].get("role"))
     changes, why = {}, []
     if got and d["attrs"].get("role") != got["name"]:
         changes["role"] = got["name"]

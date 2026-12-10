@@ -5,6 +5,8 @@ import contextlib
 import io
 import os
 import pathlib
+import re
+import shlex
 import subprocess
 
 from . import DISPATCH
@@ -16,14 +18,22 @@ import ghx
 import gitx
 import herdr as real_herdr
 from nodes import clean
-from nodes import launch
 from . import scratch
 
 
-def typed(command):
-    """launch がペインに打ち込む形（PR・issue の会話にだけ効く設定のファイルを付け、POSIX のシェルでは /catchup の窓を開かない前置きが付く）。"""
-    command = f"{command} --settings {launch._quote(launch.SESSION_SETTINGS, os.name != 'nt')}"
-    return command if os.name == "nt" else f"{launch.QUIET_CATCHUP} {command}"
+# 部署の裏の会話を起動した打ち込み（`<アカウントのコマンド> --bg [--resume <id>] --name <名前> ...`）。1 つ目の組はアカウントのコマンド
+BG_START = re.compile(r"^(\S+) --bg (?:--resume \S+ )?--name ")
+
+
+def bg_starts(ports):
+    """裏の会話を起動した打ち込みの (ペイン, 会話の名前) の並び（打った順）。"""
+    return [(w[1], shlex.split(w[2])[shlex.split(w[2]).index("--name") + 1]) for w in ports.term.writes
+            if w[0] == "run" and BG_START.match(w[2])]
+
+
+def _account_dir_matches(command, config_dir):
+    """試験の設定は、アカウント a<N> のコマンドを claude-a<N>、設定のフォルダを c<N> にする（_write_cfg・worlds.TaskWorld）。"""
+    return os.path.basename(str(config_dir)) == "c" + command.rsplit("-a", 1)[-1]
 
 
 def make_cfg(world=make_world):
@@ -63,11 +73,18 @@ class FakeHerdr(WorktreeHerdr):
         self.talking = set()   # 前に会話が居るペイン（/exit を受けるとシェルに戻る）
         self.busy = set()      # 前にシェルでない物（エディタ・dev server）が居るペイン
         self.exited = set()    # /exit を受けて会話が終わったペイン
+        self.front, self.front_pid = {}, {}
+        self.attached = set()  # `<コマンド> attach <id>` で裏の会話の画面を開いたペイン（Ctrl+Z でシェルに戻る）
 
     def run(self, pane, command):
         self.writes.append(("run", pane, command))
         if pane in self._fail:
             raise real_herdr.Error(["herdr", "pane", "run"], "pane_not_found")
+        words = command.split()
+        if len(words) == 3 and words[1] == "attach":   # 裏の会話の画面が窓の前に出る（launch.attach）
+            self.talking.add(pane)
+            self.front[pane] = words
+            self.attached.add(pane)
 
     def shell_in_front(self, pane):
         return pane not in self.talking and pane not in self.busy
@@ -103,6 +120,10 @@ class FakeHerdr(WorktreeHerdr):
 
     def send_keys(self, pane, *keys):
         self.writes.append(("send_keys", pane, *keys))
+        if "ctrl+z" in keys and pane in self.attached:   # attach の画面を閉じるとシェルが戻る（会話は裏で続く）
+            self.attached.discard(pane)
+            self.talking.discard(pane)
+            self.front.pop(pane, None)
 
     def read(self, pane, lines, ansi=False):
         return self.screen
@@ -165,10 +186,33 @@ class FakePorts(dispatch.Ports):
         return self._prs, self._limited
 
     agents = ()   # claude agents --json の並び（アカウントを問わない）
+    stopped = ()   # claude stop で止めた会話の id（stop_session）
 
     def list_sessions(self, config_dir, include_done=False):
-        # 会話の行に "pane" が有れば、そのペインが /exit を受けた後は一覧から消える
-        return [x for x in self.agents if x.get("pane") not in self.term.exited]
+        # 会話の行に "pane" が有れば、そのペインが /exit を受けた後は一覧から消える。ペインに打った裏の会話の起動（BG_START）は、
+        # そのアカウントの一覧に手すきの裏の会話として出る。claude stop で止めた会話は、include_done のときだけ state が stopped で出る
+        stopped = set(self.stopped)
+        got = [{**x, "state": "stopped", "status": "stopped"} if {x.get("id"), x.get("sessionId")} & stopped else x
+               for x in self.agents if x.get("pane") not in self.term.exited]
+        return [x for x in got + self.background(config_dir) if include_done or x.get("state") != "stopped"]
+
+    def background(self, config_dir):
+        """このアカウントのペインに打った裏の会話の起動から作る、会話の一覧の行（id は bg<打った順>、長い id は bg<打った順>-full）。"""
+        got = []
+        for i, w in enumerate(x for x in self.term.writes if x[0] == "run" and BG_START.match(x[2])):
+            words = shlex.split(w[2])
+            if not _account_dir_matches(words[0], config_dir):
+                continue
+            cwd = next((p["cwd"] for p in self.term.panes() if p["pane_id"] == w[1]), None)
+            sid = f"bg{i}"
+            state = "stopped" if {sid, f"{sid}-full"} & set(self.stopped) else "idle"
+            got.append({"id": sid, "sessionId": f"{sid}-full", "name": words[words.index("--name") + 1], "cwd": cwd,
+                        "kind": "background", "state": state, "status": state, "startedAt": 10 ** 13 + i})   # 試験の場の会話より後に起きた
+        return got
+
+    def stop_session(self, config_dir, job):
+        self.stopped = [*self.stopped, job]
+        return True, ""
 
     acts = {}   # 番号 → PR の動き（無ければレビュアーが居て、動きの無い PR）
 

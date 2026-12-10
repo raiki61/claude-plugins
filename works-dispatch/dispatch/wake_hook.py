@@ -118,9 +118,7 @@ def plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, s
     cwd = payload.get("cwd") or os.getcwd()
     sid = payload.get("session_id")
     attrs = attrs_of(cwd)
-    if not attrs.get("role"):
-        return plain_plan(cwd, sid, attrs, parent, env)
-    if not attrs.get("name"):
+    if not attrs.get("role") or not attrs.get("name"):
         return None
     common, place = gitx.common_dir(cwd), gitx.git_dir(cwd)
     if not common or not place:
@@ -144,23 +142,6 @@ def plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, s
 
 
 job_of = chat.job_of
-
-
-def plain_plan(cwd, sid, attrs, parent=os.getppid, env=os.environ):
-    """役の無い会話（dispatch が --pr・--issue・一覧の回で開いた作業場。属性 company.opened）の待ち受けの plan か None。
-    受けるのは場所の鍵の宛先（wakenames.place_address）への知らせ（--say）だけで、タスクの順番待ち・空にする・keepalive・compact は持たない
-    （plain が真）。役の無い会話の窓に --say が 1 行を打っていたのをやめ、止まっている会話にも窓に打たずに届けるため（タスク番号 9dccfe）。
-    dispatch が開いた作業場に限るのは、ほかの worktree（試しの一時の worktree・claude -p で回す工場の作業場など）に待ち受けを張らないため。"""
-    if not attrs.get(wakenames.OPENED):
-        return None
-    common, place = gitx.common_dir(cwd), gitx.git_dir(cwd)
-    if not common or not place or os.path.realpath(common) == os.path.realpath(place):
-        return None   # 本社（代表の clone）は窓口の席なので、役の無い会話に知らせを渡さない
-    inbox = deliver.inbox_of(common)
-    if not os.path.isdir(inbox):
-        return None   # 受信箱が無い会社には、まだ誰も知らせていない（--say は受信箱のログに置く）
-    return {"cwd": cwd, "root": gitx.root_of(common), "inbox": inbox, "place": place, "names": [wakenames.place_address(place)],
-            "session": sid, "owner": parent(), "adopt": False, "company": None, "job": job_of(env), "since": {}, "plain": True}
 
 
 RESUMED = "resumed"   # ログの種類: 人の文で回答待ちの印が外れた（id は回答待ちだったタスク）
@@ -335,14 +316,6 @@ def _release_on_signal(got, token):
             signal.signal(getattr(signal, name), stop)
 
 
-def watch_plain(got, err, watch=wake.watch):
-    """役の無い会話の待ち受け（plain_plan）。知らせが来れば、その字で会話を再開させる。今の版への替わり（hop）はしない（知らせを
-    渡すだけで、版で替わる振る舞いを持たない）。"""
-    token = wakemark.new_token()
-    _release_on_signal(got, token)
-    return watch(got["inbox"], got["place"], got["names"], got["session"], got["owner"], token, err)
-
-
 def _idle_for(got, payload, handed, err):
     """知らせの無いまま待つ間に呼ぶ口（wake.watch の idle）。遅れた差し戻し（late_for）を先に、次に keepalive（warm_for）を見る。
     どちらも決められなければ None にして、タスクと結果報告の知らせは待つ。"""
@@ -481,8 +454,6 @@ def main(argv=None, stdin=sys.stdin, err=sys.stderr, newer=newer_self, jump=hop,
     if not got:
         vacant = wake_vacant.vacant_plan(payload)
         return wake_vacant.watch_vacant(vacant, err) if vacant else 0
-    if got.get("plain"):
-        return watch_plain(got, err)
     if handed and (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token") != handed:
         return 0   # 替わる間に、人の文で止められた（--pause）か、新しい待ち受けに替わった
     if got["adopt"] and not _adopt_here(got):

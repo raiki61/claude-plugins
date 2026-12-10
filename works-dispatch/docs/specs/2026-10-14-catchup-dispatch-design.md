@@ -303,3 +303,12 @@ gh_user = "<会社の GitHub のログイン名>"   # このリポジトリを�
 - 既定のアカウントで、`CLAUDE_CONFIG_DIR=~/.claude` と明示した時と何も付けない時に、`claude agents --json` が同じ一覧を返すか。2026-10-14 にはどちらも空で一致した。
 - `claude agents --json` の `cwd` は会話を起こした時のフォルダで、会話の途中で別のフォルダへ移ったことは追えない。作業場は枝ごとに分かれているので実害は小さいと見るが、持ち主の前の確かめで、起こした会話が選んだアカウントの一覧に出るかと合わせて見る。
 - 複数行の 2 ターン目の文を `herdr agent prompt` で送ったときに、途中の改行で送信されずに 1 つの文として届くか。同じく持ち主の前で確かめる。届かなければ、herdr の貼り付けの口か、改行の送り方を探す。
+
+## 2026-12-10 の追記（タスク 957fdb）
+
+上の設計のうち、次の物は替えた（上の本文は書き直さない）。
+
+- PR・issue の会話は、役の無い前景の会話をやめ、組み込みの役「PR」の部署（名前 `#<番号>`、属性 `company.opened`）にした。会話の起動は `claude --bg` で、窓に attach して `/catchup` を打つ。
+- 送った控えは、ファイル `dispatch-sent.json` から部署の属性 `company.sent-at`・`sent-head`・`sent-via` に移した。`dispatch-sent.json` は読まず書かない。
+- 会話を `/exit` で終える `turn.close_session` と `catchup_tidy.step_back` は消した。送り直しは `--move` と同じ手で会話を止めて立て直し、自分の番でなくなれば窓だけを閉じ（`catchup_depts.step_back_departments`）、PR が閉じれば `--retire` と同じ手で畳む（`catchup_tidy.fold_pr_departments`）。
+- PR の場所に PR の部署でない会話が居れば（部署の会話と並んでいても）触らず、結末 `not_department` で名指す。結末 `many_open`（場所で会話が 2 つ以上）は無くした（2 つ目の会話は部署の会話でないので `not_department` になる）。

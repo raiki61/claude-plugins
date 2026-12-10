@@ -1,28 +1,17 @@
 #!/usr/bin/env python3
-"""launch ノード: 割り振りの案の 1 行と作業場のペインを受け、そのペインでアカウントの Claude Code を起動する（設計書のセクション 2 の 6）。外に書く。
+"""launch ノード: 作業場のペインで、アカウントの Claude Code を起動する（設計書のセクション 2 の 6）。外に書く。
 
-ペインのシェルに、アカウントの起動のコマンド（設定の accounts の command）を打ち込む。最初のプロンプトは付けない。
+ペインのシェルに、アカウントの起動のコマンド（設定の accounts の command）を打ち込む。
 `CLAUDE_CONFIG_DIR=… claude` の形は使わない。持ち主の claude はシェル関数で、既定のアカウントのトークンを入れてから起動するので、
 設定のフォルダを替えても既定のアカウントで動いてしまう。herdr の agent start も使わない（素の claude を起動し、アカウントを選べない）。
-起動した後に、そのペインに会話が見えることを herdr から読み戻してから返す（送ったつもりで起きていない、を返さない）。
 打ち込む前に、ペインの前にシェルだけが居ることを確かめる。vim・dev server・別の会話が残っていれば打ち込まない（pane_busy）。
-起動した後に確認の画面（フォルダの信頼・ログインなど）で止まったら、blocked で返し、/catchup は送らない。
-POSIX のシェルでは、コマンドの前に `ATTENTION_CATCHUP_OPEN=0` を置く。attention の /catchup は旗が 0 でなければ書いたページを VS Code の窓に
-開くが、dispatch は何件も一度に起動するので、窓にタブが一気に開かないようにする（ページは書かれ、一覧のページに載る）。
-シェル関数のアカウントのコマンドにも、この前置きは関数の間だけ環境変数として渡る（bash・zsh で確かめた）。
-PR・issue の会話には `--settings <templates/session-settings.json>` を付け、選択肢の画面で問うツール（AskUserQuestion）を外す。その画面で
-問われると、窓を開いてキーを押すまで会話が進まず、窓口の会話からは答えられない（2026-10-23、guided-resolver の issue #1895）。
-各アカウントの settings.json の deny（tiers の段 2 が点検する前提。docs/prerequisites.md の 13）を満たしていない人の環境でも、
-dispatch が開く会話では止まらないようにする。--settings の permissions の並びは、アカウントの設定の並びと合わさる（置き換えない。
-https://code.claude.com/docs/en/settings の「Lists merge instead of overriding」）。部署の会話は会社の形の役の設定が同じ deny を持つ。
-部署（入口の --task）は start_background が、Claude Code の裏の会話（`claude --bg`）として部署の作業場で起動し、attach が同じ
+部署（入口の --task と、dispatch が開く PR・issue の部署）は start_background が、Claude Code の裏の会話（`claude --bg`）として部署の作業場で起動し、attach が同じ
 ペインでその会話につなぐ（会社の形の設計 9.1）。持ち主のアカウントのコマンドはシェル関数のことがあり、鍵はその関数が入れる
 （関数を通さずに打った回は blocked のまま進まなかった）ので、裏の会話も herdr のペインに打ち込んで起動する。
-
-使い方: python3 nodes/launch.py --plan <plan の JSON> --number <PR 番号> --pane <ペイン ID> [--out <パス>]
+PR・issue の会話を前で動く会話として起動する start（`ATTENTION_CATCHUP_OPEN=0` を前に置き、`--settings templates/session-settings.json` を
+付けた）は、2026-12-10 に PR・issue の会話を部署にしたときに消した（同じ 2 つは組み込みの役「PR」の設定が持つ。roleload.PR_SETTINGS。タスク 957fdb）。
 """
 
-import argparse
 import os
 import pathlib
 import shlex
@@ -31,12 +20,6 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from ports import chat, term  # noqa: E402
-import jsonio  # noqa: E402
-
-
-QUIET_CATCHUP = "ATTENTION_CATCHUP_OPEN=0"
-# PR・issue の会話にだけ効かせる設定のファイル（--settings。選択肢の画面で問うツールを外す）
-SESSION_SETTINGS = str(pathlib.Path(__file__).resolve().parent.parent / "templates" / "session-settings.json")
 
 
 def _quote(text, posix):
@@ -45,16 +28,6 @@ def _quote(text, posix):
 
 
 BUSY = "作業場のペインの前で、シェルではない物が動いている（打ち込まない。そのペインを空けてから打ち直す）"
-
-
-def start(row, pane, h=term, posix=None, settings=SESSION_SETTINGS):
-    """PR・issue の会話を、/catchup の窓を開かない前置き（POSIX のシェルだけ）と、その会話にだけ効く設定（--settings）を付けて起動する。"""
-    posix = os.name != "nt" if posix is None else posix
-    command = f"{row['account']['command']} --settings {_quote(settings, posix)}"
-    if posix:
-        command = f"{QUIET_CATCHUP} {command}"
-    result = {"number": row["number"], "pane": pane, "status": "launch_failed", "detail": None}
-    return _run_ready(h, pane, command, result, "。そのペインで答えてから最初の文を送る")
 
 
 def _run_ready(h, pane, command, result, blocked_tail=""):
@@ -259,19 +232,3 @@ def bring_back(pane, command, h=term):
     if state == "blocked" or seen.get("agent") != chat.AGENT:
         return f"打った後に会話が見えない（{state}）"
     return None
-
-
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--plan", required=True)
-    ap.add_argument("--number", type=int, required=True)
-    ap.add_argument("--pane", required=True)
-    ap.add_argument("--out")
-    a = ap.parse_args(argv)
-    row = next(r for r in jsonio.load(a.plan)["plan"] if r["number"] == a.number and r["outcome"] == "assigned")
-    jsonio.dump({"launch": start(row, a.pane)}, a.out)
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
