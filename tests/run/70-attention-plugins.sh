@@ -659,9 +659,9 @@ scope rent-or-buy
 expect_output 0 "OK" "rent-or-buy: fixed の最悪 2 倍未満・問い合わせ口の 2 回の呼び方・境目の 4 つの決まり・モデル名の揃えを守る" \
     "$PY_BIN" -B -m unittest discover -s "$ROOT/rent-or-buy/tests"
 
-# ---- launch-auth: 信頼すると決めた起動スクリプトに認証を足すフック（宣言と信頼の 2 つのデータ・書き換える 1 行・1 回きりの控え・認証を子にだけ渡す）----
+# ---- launch-auth: ツールが宣言した起動スクリプトに認証を足すフック（宣言の読み方・書き換える 1 行・1 回きりの控え・認証を子にだけ渡す）----
 scope launch-auth
-expect_output 0 "OK" "launch-auth: ツールが宣言し使う人が信頼した起動スクリプトだけを書き換え、控えの無い launch は起動せず、認証を子にだけ渡してトークンを出さない" \
+expect_output 0 "OK" "launch-auth: ツールが宣言した起動スクリプトだけを書き換え、控えの無い launch は起動せず、認証を子にだけ渡してトークンを出さない" \
     "$PY_BIN" -B -m unittest discover -s "$ROOT/launch-auth/tests"
 
 # ---- multi-account（libs/multi-account/）: 複数アカウントの部品（アカウントの選び方・CLAUDE_CONFIG_DIR と GH_TOKEN を子の環境にだけ渡す。写しは works-dispatch/dispatch/vendor/）----
