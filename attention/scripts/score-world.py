@@ -2,7 +2,7 @@
 """世界の解の DW（attention/workflows/dig-world.js）の 1 回の返りを、走らせる前に書いた正解の札で照合し、数を出す。
 
 使い方:
-  score-world.py --key <札の JSON> --world <world.json> [--args <world-args.json>] [--record <重い版の記録>]
+  score-world.py --key <札の JSON> --world <world.json> [--args <world-args.json>]
                  [--headless <world-headless.json>] [--transcripts <会話の記録のフォルダ>] [--name <対象の名前> ...]
 
 数えること（attention/docs/small-workflows-design.md の 8.3）:
@@ -14,7 +14,6 @@
   - excerpts: 抜き書きの残った・落ちた・照合できなかった数と、比べの根拠が web の割合
   - queries: 探す役が打った検索語（会話の記録の WebSearch）に、対象の名前が出た数
   - cost: 費用・時間・エージェントの数（--headless の出力と返りの counts から）
-  - heavy: 重い版の記録の、世界の解の問い（origin が world のノード）の答えた数と、引用の照合の数
   - gate: 返りの head が札の head と同じで（別の head の返りを合にしない）、札のうち gate が true のものが全部拾えたか（8.4 の合否）
 出力は JSON 1 つ。読めない入力は止める（docs/standards/machine-readable-values.md の決まり 4）。
 """
@@ -229,29 +228,11 @@ def cost_part(world, headless):
     return out
 
 
-def heavy_part(record):
-    if not record:
-        return None
-    nodes = [n for n in record.get("nodes") or [] if n.get("origin") == "world"]
-    answered = [n["id"] for n in nodes if n.get("status") != "unverified"]
-    q = (record.get("counts") or {}).get("quotes") or {}
-    dropped = q.get("dropped") or []
-    ids = {n["id"] for n in nodes}
-    world_ev = sum(len(n.get("evidence") or []) for n in nodes)
-    return {"head": record.get("head"), "worldQuestions": len(nodes), "answered": len(answered),
-            "answeredIds": answered, "cut": len(nodes) - len(answered),
-            "worldEvidence": world_ev, "worldDropped": sum(1 for d in dropped if d.get("where") in ids),
-            "quotes": {"items": q.get("items"), "checked": q.get("checked"), "dropped": len(dropped),
-                       "unchecked": q.get("unchecked"),
-                       "keptOfChecked": round((q["checked"] - len(dropped)) / q["checked"], 3) if q.get("checked") else None}}
-
-
 def main(argv):
     ap = argparse.ArgumentParser(prog="score-world.py")
     ap.add_argument("--key", required=True)
     ap.add_argument("--world", required=True)
     ap.add_argument("--args")
-    ap.add_argument("--record")
     ap.add_argument("--headless")
     ap.add_argument("--transcripts")
     ap.add_argument("--name", action="append", default=[])
@@ -260,7 +241,6 @@ def main(argv):
         key = load(a.key, "正解の札")
         world = load(a.world, "世界の解の DW の返り")
         args = load(a.args, "DW の args") if a.args else None
-        record = load(a.record, "重い版の記録") if a.record else None
         headless = load(a.headless, "ヘッドレスの出力") if a.headless else None
         if not isinstance(world.get("rows"), list):
             raise Stop("返りに rows がありません（status %s・reason %s）" % (world.get("status"), world.get("reason")))
@@ -272,7 +252,7 @@ def main(argv):
                "keys": keys, "lines": lines_part(world, args), "restate": world.get("restate"),
                "excerpts": excerpts_part(world),
                "queries": queries_part(a.transcripts, leak_names(args, a.name)),
-               "cost": cost_part(world, headless), "heavy": heavy_part(record)}
+               "cost": cost_part(world, headless)}
     except Stop as e:
         print(json.dumps({"ok": False, "message": str(e)}, ensure_ascii=False))
         return 1
