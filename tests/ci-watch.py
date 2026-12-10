@@ -34,8 +34,11 @@ works-dispatch の機械窓口のツールとして、main に入れた後の合
 赤が誰にも届かないまま黙り続けないため。2026-10-19 のタスクが開いたまま 10 日黙った）。新しい件は、開いたタスクが在っても
 知らせる。回したタスクが生んだタスク（ログの行の cause がそれを指すタスク。直しをほかの部署へ回して結果報告した物）も同じ件のタスクに数え、
 それが開いている間も黙る。タスクが閉じた後は、閉じた後に新しく決着した赤の run が在るときだけ知らせ直す（戻しの commit の run が決着する前に同じ赤を
-頼み直さない。決着した時刻で見る）。赤の run の commit より後に main へ入った commit のメッセージが、その赤の run の番号を書いていれば、
-直し済みとみて知らせない（その run より新しい赤の run が決着すれば、番号が違うので知らせる）。ログは clone ごとで、ほかの機械の clone から
+頼み直さない。決着した時刻で見る）。最新の赤の run の commit より後に main へ入った commit のメッセージが、続いた赤（最後の緑より後の赤の
+run）のどれかの番号を書いていれば、直し済みとみて知らせない（直しより前の commit の run は、直しの前の中身を試しただけなので、直しの後に
+決着した赤でも同じ壊れを重ねて知らせない。直しを含む commit の run が赤で決着すれば、その commit より後に番号を書いた commit が無いので知らせる。
+2026-12-10 に run 48515718399 の直しの commit 920a1bda が main に入った後に、直しより前の commit 1ee6bba7 の run 48519642060 の赤を
+タスク 6fbd8d に回した）。ログは clone ごとで、ほかの機械の clone から
 回して直したタスクはこの clone のログに無いので、閉じたかをログでは見分けられない（2026-11-16 のタスク fefcc3。mutation の赤 run 42609686710 を
 ほかの機械のタスク 4f82f4 が直し〔e8721ecb〕、その後の定期の run がまだ回らないうちに、この clone で同じ赤を頼み直した）。commit は
 origin/main までを git log で読み、fetch はしない（main へ入れた後の合図では push したばかりなので揃っている。ほかの契機でローカルが古ければ、
@@ -60,6 +63,7 @@ gh・ログを読めない回は dry_run でも 1。
 """
 
 import datetime
+import itertools
 import json
 import os
 import pathlib
@@ -194,13 +198,13 @@ def often(wf, runs, decided, runner, now):
                     f"戻すか、CI を待つ形にするかを、持ち主に問う（dispatch.py --ask my_notes/司令塔）"}
 
 
-def fixed_by(run_id, sha, runner, root=ROOT):
-    """sha より後に main（origin/main）へ入った commit のうち、メッセージに run の番号 run_id を書いた物の短い印（無ければ None）。
+def fixed_by(run_ids, sha, runner, root=ROOT):
+    """sha より後に main（origin/main）へ入った commit のうち、メッセージに run の番号 run_ids のどれかを書いた物の短い印（無ければ None）。
     git log が読めない（sha がローカルに無いなど）なら None で、直し済みとみない。番号は前後に数字の続かない形で探す（桁の違う番号に当てない）。"""
     code, out, _ = runner(["git", "-C", str(root), "log", "--format=%h%x00%B%x1e", f"{sha}..origin/main"])
     if code != 0:
         return None
-    hit = re.compile(rf"(?<!\d){run_id}(?!\d)")
+    hit = re.compile(rf"(?<!\d)(?:{'|'.join(str(x) for x in run_ids)})(?!\d)")
     for chunk in out.split("\x1e"):
         head, _, body = chunk.strip().partition("\x00")
         if head and hit.search(body):
@@ -232,9 +236,11 @@ def red_finding(wf, runs, decided, runner, root):
     else:   # 回し直しで済む赤（上の idle）には、直す commit の手を添えない
         span += (f"。直す commit のメッセージに run の番号 {last['databaseId']} を書く（ほかの機械の clone の見張りも、直し済みとみて"
                  f"知らせ直さない）")
+    # 続いた赤の run（新しい順で最初の緑の手前まで）。直しの commit はこのどれかの番号を書く
+    streak = [x["databaseId"] for x in itertools.takewhile(lambda x: x["conclusion"] in RED, decided)]
     # 鍵は最後の緑で決める（赤の続いた run が読む数を超えても、同じ赤の続きを別の件と数えない）
     return {"key": f"{path}:red:{green['databaseId'] if green else 'never-green'}", "since": when(last.get("updatedAt") or last["createdAt"]),
-            "fixed": fixed_by(last["databaseId"], last["headSha"], runner, root), "wait": wait,
+            "fixed": fixed_by(streak, last["headSha"], runner, root), "wait": wait,
             "text": f"{name}（{path}）が main で赤: run {last['databaseId']}（{last['conclusion']}・{last['event']}・"
                     f"{last['createdAt']}）{last['url']}。{span}"}
 
@@ -254,7 +260,7 @@ def stale_finding(wf, runner, now):
 
 
 def findings(runner, now, root=ROOT):
-    """知らせる物の並び。1 件は {key, text, since, fixed, wait}。fixed は、赤の run の番号を書いた後の main の commit の短い印（直し済み。
+    """知らせる物の並び。1 件は {key, text, since, fixed, wait}。fixed は、続いた赤の run の番号を書いた、最新の赤の run の commit より後の main の commit の短い印（直し済み。
     知らせない。無ければ None）。wait は、落ちた job がどれもランナーの取り消し（unstarted_count）の赤の後に、まだ途中の run の
     番号（その run の決着を待つ。知らせない。無ければ None）。fixed と wait は赤の件だけが持つ。since は赤の件の最新の赤の run が決着した時刻（タスクが閉じた後に知らせ直すかの
     見分け。始まった時刻で見ると、戻しの commit を push してすぐ結果報告し、その後に赤で決着した run を見落とす）で、ほかの件は None。
@@ -416,7 +422,7 @@ def quiet_message(found, fixed, waiting, still, sent):
     until = f"。{max(sent) + REPEAT:%Y-%m-%d %H:%M} UTC を過ぎても続けば知らせ直す" if sent else ""
     return ("知らせる物は無い" + (f"（{len(found)} 件は知らせ済みで、" + (f"そのタスクが開いている{until}）" if still else
                                                              "そのタスクが閉じた後に新しく決着した赤は無い）") if found else "")
-            + "".join(f"（赤の run を直し済みとみた: commit {x['fixed']} がその run の番号を書いている。次の run が決着するまで知らせない）"
+            + "".join(f"（赤の run を直し済みとみた: その run の commit より後の commit {x['fixed']} が、続いた赤の run の番号を書いている。次の run が決着するまで知らせない）"
                       for x in fixed)
             + "".join(f"（落ちた job がどれもランナーの取り消しの赤の後に、run {x['wait']} が途中。その run の決着まで知らせない）"
                       for x in waiting))
