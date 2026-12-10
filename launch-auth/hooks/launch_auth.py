@@ -116,7 +116,7 @@ def _native(raw, nt=None):
 
 
 def _absolute(raw, cwd):
-    """`<プログラム>` の後ろの字の、実の絶対パス（.. と symlink を解く。宣言と信頼は解いた後の置き場で見る）。
+    """`<プログラム>` の後ろの字の、実の絶対パス（.. と symlink を解く。宣言は解いた後の置き場で見る）。
     パスにならない字（NUL など）なら None。"""
     path = pathlib.Path(_native(os.path.expanduser(raw)))
     path = path if path.is_absolute() else pathlib.Path(cwd or ".") / path
