@@ -1,6 +1,6 @@
-# arsenal-auth のフック（hooks/）のモジュールの依存の向き。決まりは docs/standards/module-boundaries.md の 2〜4、検査は scripts/tach.sh（CI と軽い検査）。
+# launch-auth のフック（hooks/）のモジュールの依存の向き。決まりは docs/standards/module-boundaries.md の 2〜4、検査は scripts/tach.sh（CI と軽い検査）。
 # モジュールを足す・分けるときは、同じ commit でここに置き場と depends_on を書く（tach sync で写し直さない。崩れた向きもそのまま通るため）。
-# 入口 arsenal_auth.py は <root> に置き、読む先は写しの vendor.claude_auth だけ。hooks/vendor/ はほかの場所からの写し（印の行
+# 入口 launch_auth.py は <root> に置き、読む先は写しの vendor.claude_auth だけ。hooks/vendor/ はほかの場所からの写し（印の行
 # `shared-copy: <正本の path>` を持つ。決まりはリポジトリの docs/standards/shared-libraries.md の決まり 5・7）。tests/ は下の exclude で外す。
 source_roots = ["hooks"]
 exclude = ["**/tests", "**/*__pycache__"]

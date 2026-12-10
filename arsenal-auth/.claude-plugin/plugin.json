@@ -1,7 +1,0 @@
-{
-  "name": "arsenal-auth",
-  "description": "arsenal（Archon の上で AI のワークフローを動かすリポジトリ。https://github.com/raiki61/arsenal ）のスキルを会話から使うときに、起動スクリプトに Claude の認証を足すフックだけのプラグイン。会話の Bash の子には Claude Code のログインのトークンが渡らず、arsenal は自分では認証を足さないので、arsenal のスキル（arsenal:run-workflow・arsenal:design-review など）が打つ `bun <arsenal>/engine/launch/arsenal.ts` の 1 行を、打つ前に認証を足して起動する形に書き換える。書き換えるのは入れた arsenal のプラグインか環境変数 ARSENAL_ROOT の clone の起動スクリプトだけ。スキルは持たず、arsenal のプラグインと一緒に入れて使う。",
-  "author": {
-    "name": "raiki61"
-  }
-}

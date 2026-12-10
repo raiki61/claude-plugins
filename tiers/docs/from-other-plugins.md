@@ -12,6 +12,6 @@ works-dispatch が最初につないだ（`--check`）。ほかのプラグイ�
 
 プラグインごとの、つなぐときの段の見立てと注意:
 
-- arsenal（https://github.com/raiki61/arsenal 。会話からは arsenal のプラグインのスキルが呼び、arsenal-auth のフックが認証を足す）: 起動は `bun <arsenal の置き場>/engine/launch/arsenal.ts` で、Archon の `archon` を要る（arsenal の `engine/launch/install-archon.ts` で入れられる）。段 3 に当たるので、つなぐ側で段 3 の点検を使う。
+- arsenal（https://github.com/raiki61/arsenal 。会話からは arsenal のプラグインのスキルが呼び、launch-auth のフックが認証を足す）: 起動は `bun <arsenal の置き場>/engine/launch/arsenal.ts` で、Archon の `archon` を要る（arsenal の `engine/launch/install-archon.ts` で入れられる）。段 3 に当たるので、つなぐ側で段 3 の点検を使う。
 - attention（whose-turn・catchup）: gh を使うので段 1。
 - convergence-loops・gates: gh で PR を読む・投稿する所が有る。段 0 か 1 かは、gh が無いときに何が止まるかを各プラグインで見て決める。

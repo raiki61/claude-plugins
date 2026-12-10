@@ -37,8 +37,8 @@
       "strict": false
     },
     {
-      "name": "arsenal-auth",
-      "source": "./arsenal-auth",
+      "name": "launch-auth",
+      "source": "./launch-auth",
       "strict": false
     },
     {
