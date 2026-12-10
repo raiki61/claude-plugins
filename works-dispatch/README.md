@@ -83,7 +83,7 @@ From setting up one department and asking it something, until the summary comes 
    /works-dispatch:dispatch --clean
    ```
 
-Other uses (opening the PRs where it is your turn [your own PRs where it is your turn to fix, and PRs where it is your turn to review], how to write accounts, per-role settings, herdr's appearance) are in [SKILL.md](skills/dispatch/SKILL.md) and the separate files it points to by topic (`skills/dispatch/references/`).
+Other uses (opening the PRs where it is your turn [your own PRs where it is your turn to fix, and PRs where it is your turn to review], how to write accounts, per-role settings, the look of herdr [the tool above that runs one terminal workspace per task]) are in [SKILL.md](skills/dispatch/SKILL.md) and the separate files it points to by topic (`skills/dispatch/references/`).
 
 ## Keep the board running and get phone notifications
 
