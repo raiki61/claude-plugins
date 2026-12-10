@@ -149,7 +149,7 @@ def _pick_told(d, common):
         return 2
     d.attrs = deliver_find.for_attrs(attrs, record)
     d.for_ask = None   # 2 通目の結果報告として書く（--for の返しの行にしない）。今のタスクを閉じないのは closed_marks が見る
-    d.told = f"タスク番号 {for_ask}（前に結果報告したタスク）の続きとして返す。今受けているタスク {attrs.get('ask')} は閉じない"
+    d.told = f"タスク番号 {for_ask}（前に結果報告したタスク）の続きとして返す" + (f"。今受けているタスク {attrs['ask']} は閉じない" if attrs.get("ask") else "")
     return None
 
 
