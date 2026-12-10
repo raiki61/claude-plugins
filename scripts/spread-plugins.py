@@ -22,8 +22,7 @@ works-dispatch の機械窓口のツールとして、`dispatch.py --call 配布
    https://code.claude.com/docs/en/plugins/loading#how-claude-code-computes-the-version 。この marketplace のプラグインは version を
    書かない。docs/adr/0078-plugin-version-is-commit-sha.md）。SHA は origin/main の commit と、そのプラグインのフォルダを最後に触った
    commit のどちらでも合えば同じと見る（決まりの「installed directory の commit SHA」がどちらを指すかを文書が書いておらず、
-   ローカルで見た入った物〔source が "./" の物〕では clone の HEAD と一致した）。ほかのリポジトリを指す項目（source が github の object。arsenal）は、
-   入れる・update するのは同じだが、版は照合しない（版はそのリポジトリの main の SHA で、このリポジトリの origin/main からは読めない）。このリポジトリの物の版が違えば、版のずれたアカウントだけ 1 回配り直して照合し直し、まだ違えば失敗に数える。plugin update か install が落ちたアカウントも
+   ローカルで見た入った物〔source が "./" の物〕では clone の HEAD と一致した）。ほかのリポジトリを指す項目（arsenal）は版を照合しない。このリポジトリの物の版が違えば、版のずれたアカウントだけ 1 回配り直して照合し直し、まだ違えば失敗に数える。plugin update か install が落ちたアカウントも
    1 回だけ配り直す（別の会話が marketplace の clone を取り直している間は「Plugin source not found」で落ちる）。main は配った後に読む。配る前に
    読むと、配る間に別の部署が main へ入れた版を marketplace が先に拾い、入った版が main より新しいのに「そろわない」と数える
    （2026-10-17 に works-dispatch 0.36.0 で実測）。配り直すのは、配る間に main が進むと先に配ったアカウントが前の版のまま
