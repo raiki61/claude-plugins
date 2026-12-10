@@ -5,15 +5,15 @@
 使い方（PR の作業場〔cwd〕で打つ）:
   steps-prep.py --next lines <PR 番号> [--caller <起動の合図>]
       依頼の行の DW の args を組み、<git の共通の dir>/attention/my-turn/<PR>-steps/lines-args.json に書く。差分のファイルは
-      重い版の下ごしらえ（my-turn-prep.py）と同じ範囲・同じ形で書き、PR の会話（題・本文・コメント・レビュー・閉じる issue）は
+      PR の差分の下ごしらえ（my-turn-prep.py）で書き、PR の会話（題・本文・コメント・レビュー・閉じる issue）は
       gh で取って <PR>-steps/lines-thread.md に書く。作業場の HEAD が PR の先頭と違えば止める。
   steps-prep.py --save lines <PR 番号> <Workflow の出力のファイル>
-      依頼の行の DW の返りを照合してから、重い版の記録と同じ形（purpose.purpose・purpose.means・structure.mechanisms）で
+      依頼の行の DW の返りを照合してから、記録の形（purpose.purpose・purpose.means・structure.mechanisms）で
       <PR>-steps/lines.json に書く。外れたら書かずに止める。
   steps-prep.py --next world <PR 番号> [--record <記録.json>] [--lang Japanese] [--caller <起動の合図>]
       世界の解の DW の args を組み、<PR>-steps/world-args.json に書く。依頼の行・目的・手段は、--record の記録から写す。
-      --record がなければ、今の HEAD と同じ head で仕組みの一覧を持つ記録を、重い版の記録（<PR>.json）・依頼の行の DW の記録（<PR>-steps/lines.json）
-      の順に探す。どちらもなければ no-record で止める（スキルは --next lines から依頼の行の DW を回す）。依存の一覧は、記録の
+      --record がなければ、今の HEAD と同じ head で仕組みの一覧を持つ依頼の行の DW の記録（<PR>-steps/lines.json）を使う。
+      なければ no-record で止める（スキルは --next lines から依頼の行の DW を回す）。依存の一覧は、記録の
       head のマニフェストとロックファイルから機械が取る。
   steps-prep.py --save world <PR 番号> <Workflow の出力のファイル>
       DW の返りの形を照合してから <PR>-steps/world.json に書く。外れたら書かずに止める。
@@ -53,14 +53,14 @@ DWS = ["lines", "world"]
 
 # ---- 依頼の行の DW の args（設計の 2.3 の 1 と 3）----
 
-def heavy_prep():
-    """重い版の下ごしらえ（my-turn-prep.py）を読み込む。差分の範囲（取り込み先が書き換わった PR の始まりの選び直しを含む）と
-    差分のファイルの形を、重い版と 1 か所で持つため"""
+def load_pr_prep():
+    """PR の差分の下ごしらえ（my-turn-prep.py）を読み込む。差分の範囲（取り込み先が書き換わった PR の始まりの選び直しを含む）と
+    差分のファイルの形を、/my-turn の --sync と同じ PR の見方で 1 か所に持つため"""
     return load_file("my_turn_prep", os.path.join(HERE, "my-turn-prep.py"))
 
 
-def gh_json(heavy, args, what):
-    rc, out = heavy.my_turn_git.run(["gh", *args], timeout=60)
+def gh_json(pr_prep, args, what):
+    rc, out = pr_prep.my_turn_git.run(["gh", *args], timeout=60)
     try:
         val = json.loads(out)
         if rc != 0 or not isinstance(val, dict):
@@ -79,9 +79,9 @@ def login_of(v):
     return str(people.login((v or {}).get("author")) or UNKNOWN)
 
 
-def write_thread(heavy, pr, path):
+def write_thread(pr_prep, pr, path):
     """PR の題・本文・コメント・レビューと、PR が閉じる issue の題と本文を、目的の段が読む 1 枚に書く（gh の字のまま）"""
-    v = gh_json(heavy, ["pr", "view", str(pr), "--json", "title,body,url,author,comments,reviews,closingIssuesReferences"],
+    v = gh_json(pr_prep, ["pr", "view", str(pr), "--json", "title,body,url,author,comments,reviews,closingIssuesReferences"],
                 "pr view %s" % pr)
     out = ["# PR #%s: %s" % (pr, v.get("title") or ""), str(v.get("url") or ""), "author: %s" % login_of(v), "",
            "## Body", "", str(v.get("body") or "(empty)"), ""]
@@ -94,7 +94,7 @@ def write_thread(heavy, pr, path):
     issues = [i.get("url") for i in v.get("closingIssuesReferences") or [] if isinstance(i, dict) and i.get("url")]
     for url in issues[:5]:
         try:
-            iv = gh_json(heavy, ["issue", "view", url, "--json", "title,body"], "issue view %s" % url)
+            iv = gh_json(pr_prep, ["issue", "view", url, "--json", "title,body"], "issue view %s" % url)
         except Stop:
             out += ["## Closed issue %s" % url, "", "(could not read it with gh)", ""]
             continue
@@ -106,51 +106,42 @@ def write_thread(heavy, pr, path):
 
 
 def next_lines(pr, caller):
-    heavy = heavy_prep()
-    try:
-        # 重い版の第 3 の値（headless）は、全部の段を 1 つのモデルにする環境変数を止めるかで、依頼の行の DW には別のモデルを
-        # 求める段がないので止めない
-        p = heavy.prep(int(pr), None, True)
-    except Stop as e:  # 重い版の止まり（steps_io の Stop は my_turn_git の Stop そのもの）。打ち直す先の字だけを替える
-        msg = e.message.replace("/my-turn-deep を呼び直して", "/attention:check-world を打ち直して")
-        raise Stop(e.code, msg)
+    pr_prep = load_pr_prep()
+    p = pr_prep.prep(int(pr))  # 止まりは steps_io の Stop（my_turn_git の Stop そのもの）で main が受ける
     sdir = steps_dir(pr)
     thread = os.path.join(sdir, "lines-thread.md")
-    issues = write_thread(heavy, pr, thread)
+    issues = write_thread(pr_prep, pr, thread)
     args = {"caller": caller, "pr": int(pr), "head": p["head"], "base": p["base"], "diff": p["diff"], "thread": thread}
     args["sum"] = args_sum(args, LINES_SUM_KEYS)
     path = os.path.join(sdir, "lines-args.json")
     write_json(path, args)
     return {"ok": True, "argsFile": path, "head": p["head"], "base": p["base"], "changed": len(p["changed"]),
-            "closedIssues": issues, "baseNote": p.get("baseNote") or "", "stage0Errors": p.get("stage0Errors") or []}
+            "closedIssues": issues, "baseNote": p.get("baseNote") or ""}
 
 
 def pick_record(pr):
-    """--record のない --next world の記録: 今の HEAD と同じ head で仕組みの一覧を持つ、重い版の記録か依頼の行の DW の記録"""
+    """--record のない --next world の記録: 今の HEAD と同じ head で仕組みの一覧を持つ、依頼の行の DW の記録"""
     now = must_git("rev-parse", "HEAD").strip()
-    sdir = steps_dir(pr)
-    stale = []
-    for path, src in ((os.path.join(os.path.dirname(sdir), "%s.json" % pr), "deep"),
-                      (os.path.join(sdir, "lines.json"), "lines")):
-        if not os.path.exists(path):
-            continue
+    path = os.path.join(steps_dir(pr), "lines.json")
+    stale = ""
+    if os.path.exists(path):
         try:
             with open(path, encoding="utf-8") as f:
                 rec = json.load(f)
         except (OSError, ValueError):
             rec = None
+        mech = ((rec.get("structure") or {}).get("mechanisms")
+                if isinstance(rec, dict) and isinstance(rec.get("structure"), dict) else None)
         if not isinstance(rec, dict) or str(rec.get("pr")) != str(pr):
-            stale.append("%s（読めないか、別の PR のもの）" % path)
-            continue
-        mech = (rec.get("structure") or {}).get("mechanisms") if isinstance(rec.get("structure"), dict) else None
-        if not (isinstance(mech, list) and mech):
-            stale.append("%s（仕組みの一覧なし）" % path)
+            stale = "%s（読めないか、別の PR のもの）" % path
+        elif not (isinstance(mech, list) and mech):
+            stale = "%s（仕組みの一覧なし）" % path
         elif rec.get("head") == now:
-            return path, src
+            return path, "lines"
         else:
-            stale.append("%s（head %s）" % (path, str(rec.get("head"))[:7]))
+            stale = "%s（head %s）" % (path, str(rec.get("head"))[:7])
     raise Stop("no-record", "今の HEAD（%s）の、仕組みの一覧を持つ記録がありません%s。steps-prep.py --next lines から依頼の行の DW を回してください"
-               % (now[:7], "（head の違う記録: %s）" % "・".join(stale) if stale else ""))
+               % (now[:7], "（head の違う記録: %s）" % stale if stale else ""))
 
 
 # ---- 世界の解の DW の args（設計の 3.2・8.1）----

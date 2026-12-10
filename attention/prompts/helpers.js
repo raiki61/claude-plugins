@@ -1,12 +1,12 @@
 // Shared helpers of the Workflow scripts: the source of the "shared helpers" block that attention/scripts/gen-prompts.mjs
-// writes into attention/workflows/my-turn-dig.js, dig-world.js and dig-lines.js (each target takes the names it lists in
+// writes into attention/workflows/dig-world.js and dig-lines.js (each target takes the names it lists in
 // TARGETS of the generator). A Workflow script cannot import a file (https://code.claude.com/docs/en/workflows "No module loading"),
 // so the same text is compiled into each script at build time. Edit here, then run `node attention/scripts/gen-prompts.mjs`.
 // Each definition starts with "const <NAME> =" at the start of a line and goes on over the lines that start with a space,
 // } or ]. Comments here are not copied, so what each helper does is written here:
 // - CTRL and clean: strip control characters (ESC and friends) and the invisible characters that reorder text from every
 //   string an agent returns, before it is pasted into another prompt or returned to the conversation
-// - fnv: FNV-1a 32-bit over UTF-16 code units (scripts/lib/fnv.py computes the same; my-turn-prep.py --quotes uses it
+// - fnv: FNV-1a 32-bit over UTF-16 code units (scripts/lib/fnv.py computes the same; steps/world/world-excerpts.py uses it
 //   to find a line copied wrong)
 // - shq: a shell word, left bare when it holds only safe characters, else in single quotes
 // - asciiJson: JSON with every non-ASCII character as \uXXXX, so the copying agent sees ASCII only

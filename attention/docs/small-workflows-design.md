@@ -7,7 +7,8 @@
   - この文書は、その block を 1 本ずつ小さな Workflow（Claude Code の dynamic workflow。script が裏のエージェントを決まった順に回す仕組み。以下 DW）にして attention に持ってくる形を決める。
   - superpowers のスキル集のように、小さな部品を 1 本ずつでも、並べても使える形にする。
   - 最初に作る 1 本は世界の解（世の中の実務家がその種類の問題をどう解いているか）の DW で、その設計を詳しく書く。
-- **今の重い版との関係**: 今の重い版 `/attention:my-turn-deep`（attention 0.72.0。Workflow `my-turn-dig`。設計は [my-turn-dig-redesign.md](my-turn-dig-redesign.md)）は残す。この文書は重い版を変えない。
+- **重い版との関係**: 重い版 `/attention:my-turn-deep`（attention 0.72.0。Workflow `my-turn-dig`。設計は [my-turn-dig-redesign.md](https://github.com/raiki61/claude-plugins/blob/1eb0c36846d0fb2e3e4e61cc89fad972bbf7da62/attention/docs/my-turn-dig-redesign.md)）は、この文書を書いたときは残すとした。この文書は重い版を変えない。
+  - 2026-12-10 に重い版を消した（`attention/docs/code-layout.md` の「/my-turn-deep を消した」）。この文書が名指す重い版のファイル（`my-turn-dig.js` の行・`attention/prompts/W1_PROMPT.md`・`attention/perspectives/`・`my-turn-headless.py`・`lib/my_turn_record.py` など）は、消す前の commit `1eb0c36846d0fb2e3e4e61cc89fad972bbf7da62` で読む。/check-world が重い版の記録（`<PR>.json`）から依頼の行を写す道も、同じ日に外した（以後は依頼の行の記録だけを使う）。
 - **例に使う PR と番号**:
   - #2555・#2635・#2637 は、重い版を走らせた guided-resolver の PR の番号。
   - L9・L6 などの L の番号は、重い版の記録の指摘の台帳の 1 件。N79・N63 などの N の番号は、重い版の問いの木の 1 つの問い（ノード）。記録は `~/src/github.com/IL-SW-AI/guided-resolver/.git/attention/my-turn/<PR>.json`。

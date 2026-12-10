@@ -1,4 +1,4 @@
-"""my-turn-prep の試験（tests/my-turn-prep-case.py）の部品: 一時の git リポジトリと偽の gh・claude を持つ組（Env）と、
+"""my-turn-prep の試験（tests/my-turn-prep-case.py）の部品: 一時の git リポジトリと偽の gh を持つ組（Env）と、
 commit・差分の材料を作る関数、POSIX でない機械で見送る skip。"""
 import json
 import os
@@ -10,10 +10,9 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PREP = str(ROOT / "attention" / "scripts" / "my-turn-prep.py")
-HEADLESS = str(ROOT / "attention" / "scripts" / "my-turn-headless.py")
 GIT = ["git", "-c", "user.email=t@example.invalid", "-c", "user.name=t",
        "-c", "init.defaultBranch=main", "-c", "core.autocrlf=false"]
-POSIX = os.name != "nt"  # 偽の gh・claude は shebang の台本なので、Windows では走らせない
+POSIX = os.name != "nt"  # 偽の gh は shebang の台本なので、Windows では走らせない
 
 
 def git(repo, *args, stdin=None):
@@ -53,13 +52,6 @@ FAKE_GH = """import os, sys
 sys.stdout.write(open(os.environ["FAKE_GH_JSON"], encoding="utf-8").read())
 sys.exit(int(os.environ.get("FAKE_GH_RC", "0")))
 """
-FAKE_CLAUDE = """import json, os, sys
-d = os.environ["FAKE_CLAUDE_DIR"]
-json.dump({"argv": sys.argv[1:], "env": sorted(os.environ), "cwd": os.getcwd(),
-           "bgWait": os.environ.get("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS")}, open(os.path.join(d, "seen.json"), "w"))
-sys.stdout.write(open(os.path.join(d, "canned.json"), encoding="utf-8").read())
-sys.exit(int(os.environ.get("FAKE_CLAUDE_RC", "0")))
-"""
 
 
 class Env:
@@ -70,9 +62,7 @@ class Env:
         self.origin = os.path.join(tmp, "origin.git")
         self.repo = os.path.join(tmp, "r")
         self.bin = os.path.join(tmp, "bin")
-        self.work = os.path.join(tmp, "work")
         os.makedirs(self.bin)
-        os.makedirs(self.work)
         subprocess.run([*GIT, "init", "-q", "--bare", self.origin], check=True)
         os.makedirs(self.repo)
         git(self.repo, "init", "-q")
@@ -93,7 +83,6 @@ class Env:
 
     def env(self, **extra):
         e = dict(os.environ)
-        e.pop("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL", None)
         e["PATH"] = self.bin + os.pathsep + e["PATH"]
         e["FAKE_GH_JSON"] = self.gh_json
         e.update(extra)
@@ -125,5 +114,5 @@ def feature(e, **files):
 def skip(name):
     # 見送りの行（「  ok   <検査> # SKIP <能力>:」）で出し、tests/run.sh の見送りの一覧と FAIL_ON_SKIP に載せる。
     # 「見送り」の文だけで出していたときは、14 本のうち 13 本が Windows で黙って緑になっていた（2026-11-28 の点検のタスク 900eef）
-    print("  ok   my-turn-prep-case %s # SKIP posix-mode: 偽の gh・claude を #! の台本で PATH に置く形は POSIX の物" % name)
+    print("  ok   my-turn-prep-case %s # SKIP posix-mode: 偽の gh を #! の台本で PATH に置く形は POSIX の物" % name)
     return None

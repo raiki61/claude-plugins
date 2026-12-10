@@ -99,7 +99,7 @@ const cases = {
   async stops() {
     for (const [what, a, want] of [
       ['caller が無い', baseArgs({ caller: undefined }), 'caller'],
-      ['caller が違う', baseArgs({ caller: 'attention:my-turn-deep' }), 'caller'],
+      ['caller が違う', baseArgs({ caller: 'attention:other' }), 'caller'],
       ['sum が違う', baseArgs({ sum: '00000000' }), 'sum'],
       ['値を変えた（sum は前の値）', { ...baseArgs(), head: 'x'.repeat(40) }, 'sum'],
       ['pr が数でない', baseArgs({ pr: '7' }), 'args'],
@@ -154,16 +154,9 @@ const cases = {
 
   async texts() {
     // 観点の区画が attention/prompts/lines/*.md の生成と同じで、和訳が揃う
-    // Windows では import() に絶対パスを渡すと落ちる（tests/my-turn-dig-dry.mjs と同じく file:// の URL にする）
+    // Windows では import() に絶対パスを渡すと落ちる（file:// の URL にする）
     const gen = await import(pathToFileURL(path.join(ROOT, 'attention/scripts/gen-prompts.mjs')).href)
     for (const p of gen.check('dig-lines')) fails.push(`prompts: ${p}`)
-    // 観点の文は重い版の目的の段（PURPOSE_PROMPT.md）と構造の段（W1_PROMPT.md）の文を写した物。写した文が残っている
-    const heavy = n => read(path.join(ROOT, 'attention/prompts', n))
-    const mine = n => read(path.join(ROOT, 'attention/prompts/lines', n))
-    for (const [file, from, lines] of [
-      ['PURPOSE_PROMPT.md', 'PURPOSE_PROMPT.md', ['In one sentence, what this PR is for, with every means taken out', 'Each means this PR chose, one item each, copied as the PR words it']],
-      ['LINES_PROMPT.md', 'W1_PROMPT.md', ['Each mechanism this PR builds in one sentence, and the premise it compensates for', 'Include every check and test mechanism the PR adds.']],
-    ]) for (const l of lines) check(mine(file).includes(l) && heavy(from).includes(l), `${file} の「${l.slice(0, 30)}」が重い版の ${from} と揃わない`)
     // AI に渡す文は英語
     const prompts = between(SRC, '// ---- prompts (AI-only text)', '// ---- run:')
     check(prompts && !/[぀-ヿ一-鿿]/.test(prompts), '指示文に日本語の字が在る')
@@ -206,7 +199,7 @@ const cases = {
     check(save((await run(args, happy({ lines: { mechanisms: [], noParts: true, noPartsReason: '版の番号だけ' } }))).out).code === 'no-parts', '部品の無い回を書いた')
     check(save({ ...(await run(args, happy())).out, pr: 8 }).code === 'shape', '別の PR の返りを書いた')
     check(!fs.existsSync(path.join(steps, 'lines.json')), '使えない返りで lines.json ができた')
-    // 使える返りは、Workflow の包み（result の文字列）を外し、重い版の記録の形で書く
+    // 使える返りは、Workflow の包み（result の文字列）を外し、記録の形で書く
     const good = (await run(args, happy())).out
     const sv = save({ result: JSON.stringify(good) })
     check(sv.ok === true && sv.lines === 2 && sv.means === 2 && sv.status === 'ok', `形の合う返りを書かない: ${JSON.stringify(sv)}`)
@@ -217,13 +210,6 @@ const cases = {
     check(w.ok === true && w.source === 'lines' && w.lines === 2 && w.means === 2, `lines.json から --next world が通らない: ${JSON.stringify(w)}`)
     const a = JSON.parse(fs.readFileSync(w.argsFile, 'utf8'))
     check(a.lines[0].text === `${MECH[0].mechanism} Premise: ${MECH[0].premise}` && a.lines[1].text === MECH[1].mechanism && a.purpose === good.purpose.purpose, `依頼の行の写し方が違う: ${JSON.stringify(a.lines)}`)
-    // 今の HEAD に仕組みの一覧を持つ重い版の記録が在れば、そちらを先に使う。仕組みの一覧の無い重い版の記録は飛ばす
-    const deep = path.join(tmp, '.git/attention/my-turn/7.json')
-    fs.writeFileSync(deep, JSON.stringify({ pr: 7, head, base, purpose: { purpose: '重い版の目的', means: [] }, structure: { mechanisms: [] } }))
-    check(prepRun('--next', 'world', '7').source === 'lines', '仕組みの一覧の無い重い版の記録を選んだ')
-    fs.writeFileSync(deep, JSON.stringify({ pr: 7, head, base, purpose: { purpose: '重い版の目的', means: [] }, structure: { mechanisms: [MECH[0]] } }))
-    const wd = prepRun('--next', 'world', '7')
-    check(wd.ok === true && wd.source === 'deep' && wd.lines === 1, `今の HEAD の重い版の記録を先に使わない: ${JSON.stringify(wd)}`)
     // head が進んだら、古い記録は使わずに no-record で止める
     fs.writeFileSync(path.join(tmp, 'app.py'), 'x = 3\n')
     g('commit', '-qam', 'more')

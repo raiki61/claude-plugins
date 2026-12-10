@@ -418,10 +418,7 @@ expect_output 0 "TMP_CLEAN_OK" \
     "$PY_BIN" -c 'import os, sys; left = sorted(os.listdir(sys.argv[1])); print("TMP_CLEAN_OK" if not left else "残った: " + " ".join(left)); sys.exit(1 if left else 0)' "$LEAK_TMP_NATIVE"
 
 scope attention tests/my-turn tests/my_turn
-# ---- attention/my-turn: 掘る段の下ごしらえ（my-turn-prep.py）とヘッドレスの起動（my-turn-headless.py） ----
-expect_output 0 "ENV_STOP_OK" \
-    "my-turn-prep: 環境変数 CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL が在れば止まり、--headless なら止まらない" \
-    "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" env-stop
+# ---- attention/my-turn: PR の先頭への追いつき（my-turn-prep.py --sync）と、/check-world が読む PR の差分の下ごしらえ（my-turn-prep.py） ----
 expect_output 0 "STOPS_OK" \
     "my-turn-prep: head の不一致・gh の失敗・fetch の失敗・共通の祖先なし・空の範囲で、それぞれの理由で止まる" \
     "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" stops
@@ -432,72 +429,11 @@ expect_output 0 "REWRITTEN_BASE_OK" \
     "my-turn-prep: 取り込み先が書き換わった PR は、取り込み先の前の版の先頭（間に main の merge が在れば、前の版の先頭に同じ物を merge した commit）から範囲を取って訳を出し、PR 自身の commit が混ざれば merge-base のままにして訳を出す" \
     "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" rewritten-base
 expect_output 0 "DIFF_OK" \
-    "my-turn-prep: 差分ファイルの 3 部・lock file の除外・commit 一覧・変えたファイル・記録の置き場を出す" \
+    "my-turn-prep: 差分ファイルの 3 部・lock file の除外・commit 一覧・変えたファイル・差分の置き場を出す" \
     "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" diff
-expect_output 0 "RULES_OK" \
-    "my-turn-prep: base に在る CLAUDE.md・REVIEW.md だけを規約に拾い、PR が足した CLAUDE.md は claudeMdChanged に立てる" \
-    "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" rules
-expect_output 0 "PRIOR_OK" \
-    "my-turn-prep: --prior で 2 つ目の差分・unchanged・前回の head の欠け・指紋の短い印（same・moved など）を出し、版の違う記録は使い回さない" \
-    "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" prior
-expect_output 0 "QUOTES_OK" \
-    "my-turn-prep: --quotes が引用の一致・文字違い・行の範囲外・base 側の版・URL の見送りを照合し、1 行の --b64 の形は印の合わない行と戻せない語を garbled に出し、同じ id の 2 度目を数えない" \
-    "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" quotes
-expect_output 0 "HEADLESS_OK" \
-    "my-turn-prep: ヘッドレスの起動: 環境変数の落とし方・引数・役の定義と、偽の claude での実走の要約と、出力のファイルからの記録の書き込み" \
-    "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" headless
-expect_output 0 "LINES_OK" \
-    "my-turn-prep: 足した行・消した行を区分（実装・試験・検査・CI・文書・設定・生成物）ごとに数え、試験と検査が実装の何倍かを出す" \
-    "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" lines
-expect_output 0 "DELETED_TESTS_OK" \
-    "my-turn-prep: base に在って head に無い試験（Python・JS・Go・ファイルごと・数えられない言語）を deletedTests に出す" \
-    "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" deleted-tests
-expect_output 0 "RULES_WIDE_OK" \
-    "my-turn-prep: 決まりの文書に、構成・貢献の文書・ADR・台帳の名の文書を base の版で足し、40 件で切って rulesCut に数える" \
-    "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" rules-wide
-expect_output 0 "IDENTITY_OK" \
-    "my-turn-prep: 差分が足した permissions・secrets.・トークンの設定の名前・IAM の定義を identitySignals に出し、50 件で切る" \
-    "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" identity
-expect_output 0 "CHECK_REPORT_OK" \
-    "my-turn-prep: --check-report が台帳の id と下書きの path:行の欠けを出し、版違いは終了の値 2 で止める" \
-    "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" check-report
 expect_output 1 "使い方" \
     "my-turn-prep-case: 知らないケース名は落ちる（検査自体の空振りを防ぐ）" \
     "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py"
-# ---- attention/my-turn: 掘る段の Workflow（my-turn-dig.js）を、agent() などを偽物に替えて node で空回しする ----
-# 段とノードの立て方・件数・上限での切り方・前の回の使い回し・返す形の検査・今の手順の文の行き先の表を見る（設計の 11）
-DIG_DRY="$ROOT/tests/my-turn-dig-dry.mjs"
-while IFS='|' read -r dig_case dig_desc; do
-    if command -v node >/dev/null 2>&1; then
-        expect_output 0 "$(printf '%s' "$dig_case" | tr '[:lower:]' '[:upper:]')_OK" "my-turn-dig: $dig_desc" node "$DIG_DRY" "$dig_case"
-    else
-        skip_check "my-turn-dig: $dig_desc" "node: node が無い（Workflow の script を空回しできない）"
-    fi
-done <<'DIG'
-fixed|段ごとのモデル・遮断の目と役（roles）の引き当て・CLAUDE.md の書き足し・W1 が返らないときの止め方と、記録を戻り値で返す形・伏せた問いでの問い直し・前の回の使い回しの条件が設計のとおりになる
-grow|子の問いが増え続けても、ノードの上限で止め、掘らなかった問いを未確認で返す
-same|違う親が出した同じ問いを 1 つのノードに束ねて親を複数持たせ、束の取りこぼし・二重・知らない問いを件数に出す
-allot|上限で切るとき、親ごとに均等に割り、重さの順に後ろから切る
-skips|null の段とノード・空のフィールド・全部 null の段・見て決まらない物を件数の別々の項目に出し、制御の字を消す
-schema|段ごとの返す形が Workflow の決まり（ルートは object・required は properties の内）を満たす
-map|今の手順 6〜15 の文の全部に移した先が在り、表の元の版が変わっていない
-rests|既に在るノードに畳まれた問いの親と、子の問いが 1 つも掘られない split（使える子が無い・W7 が落とした・自分か祖先の問いを繰り返した）とその親を、確かめていない物に乗せ、W7 の束と落とした問いを key と問いの文で組にまとめてノードに当てる
-dedup|W7 の前に、問いの鍵が木の key か同じ回の前の問いと同じ完全な繰り返しをコードで畳み、W7 に渡さず、畳んだ元を parents・alsoFrom に残し、畳んだ数を log() に出す
-quotes|掘った後に根拠の写しを照合の段に渡し、指した行に無い根拠を外し、根拠が全部外れたリーフと臭いを未確認にして反証に回さない。数の合わない束と写し違いの行は外さずに数える
-refute|台帳の指摘と臭いには反証を 2 つの目（誤検出の証明と失敗の筋書き）で立て、割れたら疑い・欠けたら確かめられないに倒し、2 体とも崩した指摘だけを直しの案に渡さない。行の写しの無い臭いは未確認にし、指摘にならない物の一覧を見つける段と反証と線引きの文に載せる
-prompts|頭の指示文の区画が attention/prompts の md から生成器で作り直した物と同じで、md ごとの和訳の source_sha256 が合い、生成器が壊れた md を止める
-purpose|目的の段が手段を抜いた目的と種類を遮断の目に渡し、手段の語が漏れたら 1 回だけ問い直し、PR の主張を区分 9 のルートにし、返らなければ比べる段を飛ばす
-eyes|観点の目がいつも 6 つ立ち、身元の印と 2 つ以上の標準があるときだけ 2 つ足り、段 0 の行数・消した試験・身元の印が目に渡り、breakage でない臭いは費用で反証する
-redig|確かめられなかったノードを前の答えを手がかりに 1 回だけ掘り直し、分かれる答えと返らない答えは取らず、決まらなければ台帳に確かめていない物で載る
-ledger|台帳で同じ種類・同じ在り処の指摘を畳み、種類の違う物は畳まず、費用の無い費用の反証を票にせず、「直さなくてよい」の末端の前提を数え直して崩れたら開き直す
-lines|線引きの段の番号の取り違え・畳む先の無い畳み・決まりを挙げない落とし・下書きにならない物・細部にしてはならない種類をコードが直し、返らなければ全部を出すにする
-fixes|直しの案は台帳の番号だけを指し、崩れた案を外しても指摘は残り、まとまりは 1 件ずつ判定して崩れた物を抜き、2 件未満になれば外す
-DIG
-if command -v node >/dev/null 2>&1; then
-    expect_output 1 "使い方" \
-        "my-turn-dig-dry: 知らないケース名は落ちる（検査自体の空振りを防ぐ）" \
-        node "$DIG_DRY" no-such-case
-fi
 
 scope attention tests/dig-world
 # ---- attention/check-world: 世界の解の小さな Workflow（dig-world.js）を、agent() などを偽物に替えて node で空回しする ----
@@ -519,7 +455,7 @@ search|探す役の答えの形を受け付け、抜き書きを上限で切り�
 compare|比べの答えの none と differs の条件を受け付け、lang が英語でないときに型の英語や X・Y の字を写した challenge を差し戻し、3 回で揃わなければ missing に出す
 texts|写した関数と検索の決まりの文が元と同じで、指示文に日本語の字が無く、CALLERS と SUM_KEYS が台本と DW で同じで、meta が純粋な字の並び
 banned|依頼の行から取る名前と、手段の語の照合が工場の取り方と同じに当たり、依存の名と版は外す
-excerpts|取り直しの台本が抜き書きの残り・落ち・写し違い・上限を数え、ネットワークに出られない回を照合できなかった物にする
+excerpts|取り直しの台本が抜き書きの残り・落ち・写し違い・上限を数え、ネットワークに出られない回を照合できなかった物にし、ヘッドレスの子の環境を絞る
 prep|下ごしらえが記録から依頼の行・目的・手段を写し（記録が無ければ no-record で止め）、近いマニフェストとロックから依存を取り、依頼の行の識別子のうち対象が定義した物だけを対象の名前にし、head の違う作業場と形の違う返りで止める
 copies|工場から字のまま写したファイルの sha256 が台帳と同じ
 score|正解の札の照合が、相手・層・判定・文の揃った比べだけを拾い、外れた比べに訳を付け、検索語に出た対象の名前を数える
@@ -545,7 +481,7 @@ done <<'LINES'
 stops|起動の合図の無い・違う起動、sum の合わない args、足りない args の起動を、エージェントを立てずに止める
 flow|目的と依頼の行の段を並べて回し、手段の語が目的に残れば 1 回だけ問い直し、返らない段を partial・failed にし、sum が Python の側の計算と同じになる
 texts|観点の区画が md の生成と同じで訳が揃い、写した関数が dig-world.js と同じで、指示文に日本語の字が無く、CALLERS と SUM_KEYS と返りのキーが台本と DW で同じ
-prep|使えない返りを書かず、使える返りを重い版の記録の形で lines.json に書き、--record の無い --next world が今の HEAD の記録（重い版を先に）から写し、head が進めば no-record で止まる
+prep|使えない返りを書かず、使える返りを記録の形で lines.json に書き、--record の無い --next world が今の HEAD の lines.json から写し、head が進めば no-record で止まる
 LINES
 if command -v node >/dev/null 2>&1; then
     expect_output 1 "使い方" \

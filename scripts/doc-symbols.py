@@ -30,15 +30,13 @@ root = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path(__file__
 # WORKS_FACTORY_ は外のリポジトリ raiki61/works-factory（2026-12-06 にアーカイブ）の殻が読んだ環境変数で、工場の版の見張りの設計の記録が名指す（定義はこのリポジトリに無い）
 # TASK_STATE_ は A2A の仕様の TaskState の値（https://a2a-protocol.org/latest/specification/ 。works-dispatch の用語集が、タスクの状態を標準と照合するときに名指す）
 EXTERNAL_PREFIX = ("CLAUDE_CODE_", "COLDREAD_", "WORKS_FACTORY_", "TASK_STATE_")
-EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "ANTHROPIC_API_KEY",
+EXTERNAL_NAMES = {"PYTHONOPTIMIZE",
                   # A2A の仕様の TaskState の値の後ろ半分（https://a2a-protocol.org/latest/specification/ 。works-dispatch のタスク管理の芯の
                   # 設計が、芯に持たない状態として名指す。run 47620822955 で main の CI を赤にした）
                   "AUTH_REQUIRED",
                   # works-dispatch の電話への通知と MCP の設計が名指す、まだ作っていない設定の名（ntfy のサーバーの URL）と環境変数
                   # （stdio の MCP の範囲）。CLAUDE_KEYCHAIN_SERVICE と同じく os.environ や設定のファイルから読み、モジュールの定数ではない
                   "NTFY_BASE", "WORKS_DISPATCH_SCOPE",
-                  # Claude Code のゲートウェイの環境変数（attention の文書が名指す）
-                  "ANTHROPIC_BASE_URL",
                   # Claude Code の会話のキャッシュの寿命の環境変数（works-dispatch と attention の文書が名指す）
                   "FORCE_PROMPT_CACHING_5M",
                   # 同じ寿命と、キャッシュを切る環境変数（works-dispatch の keepalive が読み、受付の設計が名指す）
@@ -89,7 +87,7 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE", "ANTHROPIC_API_KEY",
                   "CLAUDE_TOKEN_HELPER",
                   # 前の arsenal-auth のフックが読んだ、arsenal の clone の置き場の環境変数（docs/reform/ledger.md の記録が名指す。2026-12-10 に launch-auth へ替えて読まなくなった）
                   "ARSENAL_ROOT",
-                  # 写しの台帳のファイル名（attention の perspectives/COPIED_FROM など。写した元の commit を書く）
+                  # 写しの台帳のファイル名（attention の steps/world/COPIED_FROM など。写した元の commit を書く）
                   "COPIED_FROM",
                   # Claude Code の設定の置き場の環境変数（https://code.claude.com/docs/en/settings ）と XDG Base Directory の環境変数
                   # （https://specifications.freedesktop.org/basedir-spec/latest/ ）。どれも多くの文書が名指す。前は works のコードが同じ名を

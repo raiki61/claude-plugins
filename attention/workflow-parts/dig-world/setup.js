@@ -63,7 +63,7 @@ const MODELS = {
   Search: { model: 'sonnet', effort: 'medium' },
   Recheck: { model: 'haiku', effort: 'medium' },   // copies one command exactly and relays its output (3.6)
   Compare: { model: 'opus', effort: 'high' },
-  Generalfallback: { model: 'opus', effort: 'medium' },   // no blind-judge role (the W2fallback of my-turn-dig.js)
+  Generalfallback: { model: 'opus', effort: 'medium' },   // no blind-judge role
 }
 const M = stage => ({ ...MODELS[stage], ...(A.models?.[stage] ?? {}), ...(A.roles?.[stage] ? { agentType: A.roles[stage] } : {}) })
 if (M('Leak').model === M('Restate').model) {

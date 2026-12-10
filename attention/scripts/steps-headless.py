@@ -8,8 +8,8 @@
 steps-prep.py --next <DW の名> が書いた <PR>-steps/<DW の名>-args.json に、段ごとの役（roles）を足して
 <PR>-steps/<DW の名>-args-headless.json に書き、裏の会話に Workflow を回させる。返りは steps-prep.py の --save と
 同じ照合をしてから <PR>-steps/<DW の名>.json に書く。--budget-usd の既定は、world が 40、lines が 10。
-裏の会話には設定・フック・CLAUDE.md を渡さない
-（重い版の my-turn-headless.py と同じ絞り。部品はそこから読み込む。my-turn-headless.py は変えない）。
+裏の会話には設定・フック・CLAUDE.md・環境変数のうち CLAUDE/ANTHROPIC で始まるもの（設定のフォルダと認証の経路は除く）を
+渡さない（child_env）。
 --config-dir は走らせるアカウントの設定のフォルダ（なければ親の CLAUDE_CONFIG_DIR）。
 
 設計の 4 はヘッドレスの形を最初は使わないとしたが、この会話には Workflow のツールがないので、測りの 1 回をこの形で回す
@@ -37,7 +37,21 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 
-heavy = steps_io.load_file("my_turn_headless", os.path.join(HERE, "my-turn-headless.py"))   # child_env・parse_result・BLIND_JUDGE_PROMPT・RULE_UNSAFE
+# アカウントを決める設定のフォルダと、認証の経路（claude_auth が足したものか、親が持っていたもの）だけを残す
+KEEP_ENV = {"CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS",
+            # mTLS の代理を通る利用者のクライアント証明書（ないと子が接続で落ちる）
+            "CLAUDE_CODE_CLIENT_CERT", "CLAUDE_CODE_CLIENT_KEY", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
+            # Windows で Git Bash が既定の所にないときのあり処（ないと子が Bash のツールを持てない）
+            "CLAUDE_CODE_GIT_BASH_PATH",
+            *claude_auth.INHERITED}
+# Bedrock・Vertex・Foundry の経路の付き物（地域・プロジェクト・認証を飛ばす旗）。モデルの読み替えの変数はここに入らない
+KEEP_PREFIXES = ("ANTHROPIC_BEDROCK_", "ANTHROPIC_VERTEX_", "ANTHROPIC_FOUNDRY_", "CLAUDE_CODE_SKIP_")
+# CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0: 子がターンを終えた後も、裏の Workflow が終わるまで待たせる（既定は 10 分で
+# 止めて途中の結果を捨てる。2026-11-18 の PR #2574 で材料が返らなかった）。時間の歯止めはなく、額の歯止めは --max-budget-usd
+ADD_ENV = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK": "1",
+           "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"}
+# 権限の規則の中で意味を持つ字（graphloops/engine/role_run.py の RULE_UNSAFE に、引用符の 2 つを足した）
+RULE_UNSAFE = frozenset("*?[]{}(),\\ \t\n\r'\"")
 
 # DW ごとの Workflow の script・段・既定の額・裏の会話が使ってよいツール
 DWS = {
@@ -70,7 +84,35 @@ RECHECK_PROMPT = ("You are the excerpt re-fetch stage of the world dig workflow.
 READ_PROMPT = ("You are one stage of the request lines workflow. Follow the stage text you are given. You may only read "
                "files in the working directory and the files the stage text names. Never modify files. Never write to "
                "GitHub.")
+BLIND_JUDGE_PROMPT = (
+    "You derive independently from what you are given, or compare two things you are given. "
+    "You have no tools: you cannot open code, documents, history or the web. What you are given is the whole world. "
+    "Do not try to call tools. Do not reconstruct by guesswork what was not given; filling in \"it must be like this "
+    "now\" turns independent derivation into confirmation. Before deriving, doubt whether the question itself "
+    "exists; if it does not stand, say so instead of deriving. When comparing, compare structure; differences in "
+    "wording are not differences. Leave no silent omissions in your reply: write verdicts only in the vocabulary "
+    "you were told to use, and always give the reason.")
 # terms: english-end
+# BLIND_JUDGE_PROMPT の正本: convergence-loops/agents/blind-judge.md の本文（英訳した。1 本だけ Read してよい例外は除く）
+
+
+def child_env(env):
+    """裏の会話に渡す環境と、落とした変数の名前の一覧"""
+    dropped = sorted(k for k in env if k.startswith(("CLAUDE", "ANTHROPIC")) and k not in KEEP_ENV
+                     and not k.startswith(KEEP_PREFIXES))
+    out = {k: v for k, v in env.items() if k not in dropped}
+    out.update(ADD_ENV)
+    return out, dropped
+
+
+def parse_result(text):
+    """出力の文の JSON（```json の囲みは外す）。読めなければ None。"""
+    t = text.strip()
+    m = re.match(r"^```(?:json)?\s*\n(.*?)\n?```\s*$", t, re.S)
+    try:
+        return json.loads(m.group(1) if m else t)
+    except ValueError:
+        return None
 
 
 def agents(dw="world"):
@@ -88,7 +130,7 @@ def agents(dw="world"):
             d.update(prompt=RECHECK_PROMPT, tools=["Bash"], disallowedTools=[t for t in NO_TOOLS if t != "Bash"])
         elif k == "General":
             d.update(description="Blind eye of the world dig workflow: thinks only from what is given.",
-                     prompt=heavy.BLIND_JUDGE_PROMPT)
+                     prompt=BLIND_JUDGE_PROMPT)
         defs["%s-%s" % (dw, k)] = d
     return defs
 
@@ -110,7 +152,7 @@ def recheck_rule(xc):
     """取り直しの段が打つコマンドの許し（dig-world.js の EXCERPT_COMMAND と同じ頭）。path に規則の中で意味を持つ字が
     あれば組めないので None（取り直しは拒まれ、DW は抜き書きを照合できなかったものとして数える）"""
     rp, sc = (xc or {}).get("runPython"), (xc or {}).get("script")
-    if not (isinstance(rp, str) and isinstance(sc, str) and rp and sc) or heavy.RULE_UNSAFE & set(rp + sc):
+    if not (isinstance(rp, str) and isinstance(sc, str) and rp and sc) or RULE_UNSAFE & set(rp + sc):
         return None
     # dig-world.js の shq が引用符で囲む path（日本語の字・$ など）は、コマンドの字と規則の字が揃わず当たらない
     if not all(SHQ_PLAIN.match(x) for x in (rp, sc)):
@@ -159,7 +201,7 @@ def _headless_args(dw, args):
 def _claude_argv(dw, sdir, args_file, budget, rule):
     spec = DWS[dw]
     script = spec["script"]
-    # 依頼の行の段は、<PR>-steps の 1 つ上（重い版の記録の置き場）にある差分のファイルを読む
+    # 依頼の行の段は、<PR>-steps の 1 つ上（my-turn-prep.py が差分のファイルを書く置き場）にある差分のファイルを読む
     read_dir = os.path.dirname(sdir) if dw == "lines" else sdir
     allowed = ["Workflow", "Read", *(["Grep", "Glob"] if dw == "lines" else ["WebFetch", "WebSearch"])]
     return ["claude", "-p", PROMPT.format(args=args_file, name=spec["name"]), "--model", "sonnet", "--output-format", "json",
@@ -177,7 +219,7 @@ def _claude_argv(dw, sdir, args_file, budget, rule):
 def _launch(argv_c, env0, out_path):
     """裏の会話を走らせ、(終了の値, 出力の JSON, 生の出力, 認証の段, かかった秒)。読めない・認証で止まったら _Done"""
     env, auth = claude_auth.auth_env(env0)
-    env, _ = heavy.child_env(env)
+    env, _ = child_env(env)
     sys.stderr.write("steps-headless: 認証の段 %s・設定のフォルダ %s\n" % (auth, env.get("CLAUDE_CONFIG_DIR")))
     t0 = time.time()
     try:
@@ -200,7 +242,7 @@ def _launch(argv_c, env0, out_path):
 
 def _returned(out):
     """(裏の会話が返した Workflow の値, 読めなかった訳)。出力のファイルを名指したらそれを読み、呼び出しの誤りは訳にする"""
-    note, val = None, heavy.parse_result(out.get("result") or "")
+    note, val = None, parse_result(out.get("result") or "")
     if isinstance(val, dict) and isinstance(val.get("outputFile"), str) and len(val) == 1:
         try:
             with open(val["outputFile"], encoding="utf-8") as f:
@@ -255,7 +297,7 @@ def _run(a):
     env0 = dict(os.environ)
     if a.config_dir:
         env0["CLAUDE_CONFIG_DIR"] = os.path.abspath(os.path.expanduser(a.config_dir))
-    _, dropped = heavy.child_env(env0)
+    _, dropped = child_env(env0)
     if a.dry_run:
         raise _Done({"argv": argv_c, "envDropped": dropped, "argsFile": args_file, "recheckRule": rule}, 0)
     out_path = os.path.join(sdir, "%s-headless.json" % dw)

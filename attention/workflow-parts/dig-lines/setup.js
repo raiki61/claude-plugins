@@ -10,7 +10,7 @@ const missingArgs = [
 const argsStopped = argsStop(A, missingArgs, () => sumOf(A))
 if (argsStopped) return argsStopped
 
-// ---- models: the same as the purpose stage and W1 of my-turn-dig.js; args.models overrides, args.roles (headless) names a role ----
+// ---- models: args.models overrides, args.roles (headless) names a role ----
 const MODELS = {
   Purpose: { model: 'opus', effort: 'medium' },
   Lines: { model: 'opus', effort: 'medium' },

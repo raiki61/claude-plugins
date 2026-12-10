@@ -27,7 +27,7 @@ path = "atomic"
 depends_on = []
 
 # 子の claude に足す認証と設定のフォルダ（正本 libs/claude-auth/claude_auth.py の写し。reflect_sessions と入口の
-# what-am-i-doing.py・my-turn-headless.py・steps-headless.py が `from vendor import claude_auth` で読む）。
+# what-am-i-doing.py・steps-headless.py が `from vendor import claude_auth` で読む）。
 [[modules]]
 path = "vendor.claude_auth"
 depends_on = []
@@ -95,10 +95,6 @@ depends_on = ["ghtext", "people"]
 [[modules]]
 path = "ghpage"
 depends_on = ["ghcli", "turn"]
-
-[[modules]]
-path = "my_turn_record"
-depends_on = ["atomic"]
 
 # 変更の地図の部品（/catchup・/what-am-i-doing・/reflect が共用。2026-12-08、タスク 70d84c で changemap から役目ごとに分けた）。
 # 下から: 物差し（eawidth）・拡張子の表（filelang）・diff の本文の読み（gitdiff）・ローカルの git（localgit）は上の下の層 →
@@ -240,29 +236,15 @@ depends_on = []
 path = "milestone_page"
 depends_on = ["milestone_graph", "pagefile"]
 
-# /my-turn の下ごしらえ（入口の scripts/my-turn-prep.py から分けた。2026-12-08、タスク 710a18）。
-# git の呼び口と差分のファイル（git）を、ほかの 4 つが読む。段 0 の足し（stage0）は git だけを読む。
+# /my-turn の --sync と /check-world の差分の下ごしらえ（入口の scripts/my-turn-prep.py から分けた。2026-12-08、タスク 710a18）。
+# git の呼び口と差分のファイル（git）を、取り込み先が書き換わった PR の範囲の始まり（base）が読む。
 [[modules]]
 path = "my_turn_git"
 depends_on = ["extcmd", "localgit"]
 
 [[modules]]
-path = "my_turn_stage0"
-depends_on = ["my_turn_git"]
-
-# 取り込み先が書き換わった PR の範囲の始まり（base）。git の呼び口だけを読む。
-[[modules]]
 path = "my_turn_base"
 depends_on = ["my_turn_git"]
-
-# 前の回の記録の読み（prior）と、根拠の写しの照合（quotes）。
-[[modules]]
-path = "my_turn_prior"
-depends_on = ["my_turn_git", "my_turn_record"]
-
-[[modules]]
-path = "my_turn_quotes"
-depends_on = ["fnv", "my_turn_git", "my_turn_prior"]
 
 # /whose-turn の判定と報告（入口の scripts/whose-turn.py から分けた。2026-12-08、タスク 710a18）。
 # 下から、発言とメンションの読み（posts）→ 信号（signals）→ 4 段（tiers）、行に添える事実（facts）→ 報告の形（report）。

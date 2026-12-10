@@ -22,7 +22,7 @@
 - `tests/<名前>-case.py`・`<名前>-case.sh`: `tests/run.sh` の 1 件（か数件）の検査の本体。`run.sh` が引数を渡して起動し、最後に期待の字（検査が通ったときの合図で、`DOCS_GATE_OK` など）を出す。
 - `tests/<名前>-suite.py`: 1 つの部品を細かく見る unittest の一式。`run.sh` が起動する。
 - `tests/<頭>_<役目>.py`: 1000 行を超えた `-suite.py`・`-case.py` を分けた部品。入口（`run.sh` が起動する `-suite.py`・`-case.py`）は短く残し、試験は部品に置く。材料を作る関数と試す本体の読み込みは `<頭>_fixtures.py`（searchgate は `searchgate_hook.py`）に在る。今の部品は `whose_turn_suite_*`・`catchup_html_*`・`catchup_case_*`・`my_turn_prep_*`・`searchgate_*`（頭の `whose_turn_suite`・`catchup`・`searchgate` は、試す本体のファイルや部品の名前で、プラグイン名とは限らない）。
-- `tests/<頭>_<役目>.mjs`: 1000 行を超えた `-dry.mjs` を分けた部品。入口の `-dry.mjs`（`run.sh` が node で起動する）はケースの名前の表と起動だけを持ち、部品が export するケースの関数を import する。偽物の agent と共有の部品は `<頭>_fixtures.mjs` に在る。今の部品は `my_turn_dig_dry_*`。
+- `tests/<頭>_<役目>.mjs`: 1000 行を超えた `-dry.mjs` を分けた部品。入口の `-dry.mjs`（`run.sh` が node で起動する）はケースの名前の表と起動だけを持ち、部品が export するケースの関数を import する。偽物の agent と共有の部品は `<頭>_fixtures.mjs` に在る。
 - `tests/py/`: pytest の試験（`test.yml` の `pytest` の job）。`MIGRATION.md` は `run.sh` から移して消した台本のセクションの記録。
 - `tests/fixtures/`: 試験が読む固定の入力。
 - 試験の部品: `run_parts.py`（`tests/run.sh` を、部品を読む所を部品の本文に置き換えた 1 本の台本の行として読む）・`child_cpu.py`（子のプロセスの CPU の秒）・`frontmatter.py`（頭の YAML の読み）・`page_js.py`（ページの JS を node で呼ぶ）・`pytest_nodes.py`（pytest の結果を JSON に書くプラグイン）・`coldread-reply.py`（読み手の偽物の答え）・`*-dry.mjs`（Workflow の台本を偽物の agent で回す）。

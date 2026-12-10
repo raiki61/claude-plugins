@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""attention/scripts/my-turn-prep.py と my-turn-headless.py を、一時の git リポジトリと偽の gh・claude で動かして確かめる。
+"""attention/scripts/my-turn-prep.py を、一時の git リポジトリと偽の gh で動かして確かめる。
 
-GitHub にも本物の claude にも触れない。gh と claude は一時の場所の bin/ に置いた偽物（PATH の先頭）。git だけ本物で、
+GitHub に触れない。gh は一時の場所の bin/ に置いた偽物（PATH の先頭）。git だけ本物で、
 origin は一時の bare リポジトリ。cwd はこのリポジトリではなく一時の作業場を渡す（本体に git を打たない）。
 ケース名を引数で選び、通れば `<名前>_OK` を出す。知らない名前は「使い方」で落ちる。
 
@@ -14,19 +14,10 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-from my_turn_prep_checks import (  # noqa: E402
-    case_check_report, case_deleted_tests, case_diff, case_env_stop, case_identity, case_lines, case_rules, case_rules_wide,
-    case_stops,
-)
-from my_turn_prep_prior import case_prior  # noqa: E402
-from my_turn_prep_headless import case_headless, case_quotes  # noqa: E402
+from my_turn_prep_checks import case_diff, case_stops  # noqa: E402
 from my_turn_prep_sync import case_rewritten_base, case_sync  # noqa: E402
 
-CASES = {"env-stop": case_env_stop, "stops": case_stops, "diff": case_diff, "rules": case_rules,
-         "prior": case_prior, "quotes": case_quotes, "headless": case_headless,
-         "lines": case_lines, "deleted-tests": case_deleted_tests, "rules-wide": case_rules_wide,
-         "identity": case_identity, "check-report": case_check_report, "sync": case_sync,
-         "rewritten-base": case_rewritten_base}
+CASES = {"stops": case_stops, "diff": case_diff, "sync": case_sync, "rewritten-base": case_rewritten_base}
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in CASES:
