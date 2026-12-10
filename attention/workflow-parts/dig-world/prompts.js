@@ -141,7 +141,7 @@ The command prints one JSON object. Return its ran, checked, kept, dropped (each
 
 The last try did not run the command (${again}). The command is allowed only as the exact line above, with nothing added or changed. Copy it again, character for character.` : ''}`
 
-// ---- 3.3 step 7: the general structure, by the blind eye (the first half of W2_PROMPT, for one problem class) ----
+// ---- 3.3 step 7: the general structure, by the blind eye (for one problem class) ----
 const GENERAL_PROMPT = (c, noTools) => `In general, how is a system that has the problem below divided into parts, what flows between the parts, where is the source of truth kept, which way do the dependencies point, and where are the boundaries drawn? Give each together with the reason it is placed that way. Describe structure, not solutions or tools.
 
 Problem: ${c.problem}
