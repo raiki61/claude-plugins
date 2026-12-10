@@ -187,19 +187,11 @@ class Hook(World):
                 write(self.arsenal / "engine" / "launch" / "install-archon.ts")
                 self.assertIsNone(self.run_hook(command)[0])
 
-    def test_only_launchers_at_the_head_of_a_command_are_wrapped(self):
+    def test_only_trusted_launchers_at_the_head_of_a_command_are_wrapped(self):
         launcher = self.arsenal / LAUNCH
-        stray = tool(self.base / "elsewhere" / "arsenal") / LAUNCH
-        got, _, ticket = self.hook_with_ticket("echo x; FOO=1 bun %s a && echo 'bun %s'" % (launcher, stray))
-        spec = got["hookSpecificOutput"]
-        self.assertEqual(spec["updatedInput"]["command"],
-                         "echo x; FOO=1 %s a && echo 'bun %s'" % (self.wrapped(launcher, ticket), stray))
-        # 頭に無い信頼していない物は止めず（打たれる 1 行でない）、禁止の言い方を添えて知らせる
-        self.assertIn(str(stray), spec["additionalContext"])
-        self.assertIn(launch_auth.UNTRUSTED, spec["additionalContext"])
-        self.assertIn("自分で取って", spec["additionalContext"])
-        # 同じコマンドの中の頭に信頼していない物が在れば、信頼する物が在っても呼び出しごと止める
-        self.assert_refused("bun %s a && bun %s b" % (launcher, stray), stray)
+        got, _, ticket = self.hook_with_ticket("echo x; FOO=1 bun %s a && echo done" % launcher)
+        self.assertEqual(got["hookSpecificOutput"]["updatedInput"]["command"],
+                         "echo x; FOO=1 %s a && echo done" % self.wrapped(launcher, ticket))
         # 引用符の中は打たれる 1 行でないので書き換えず（書き換えると外の引用符と食い違う）、訳を足す
         for command in ("echo 'bun %s'" % launcher, "bash -c 'bun \"%s\" workflow list'" % launcher,
                         'echo "bun %s"' % launcher):
@@ -207,6 +199,21 @@ class Hook(World):
                 spec = self.run_hook(command)[0]["hookSpecificOutput"]
                 self.assertNotIn("updatedInput", spec)
                 self.assertIn(launch_auth.NOT_HEAD, spec["additionalContext"])
+
+    def test_untrusted_launcher_is_refused_wherever_it_is_written(self):
+        launcher = self.arsenal / LAUNCH
+        stray = tool(self.base / "elsewhere" / "arsenal") / LAUNCH
+        for command in ("bun %s" % stray,
+                        "CLAUDE_CODE_OAUTH_TOKEN=$(\"$CLAUDE_TOKEN_HELPER\") bun %s workflow list" % stray,
+                        "env CLAUDE_CODE_OAUTH_TOKEN=x bun %s" % stray,
+                        "bash -c 'bun \"%s\"'" % stray,
+                        "echo 'bun %s'" % stray,
+                        # 信頼する物と並んでいても、呼び出しごと止める
+                        "bun %s a && bun %s b" % (launcher, stray)):
+            with self.subTest(command=command):
+                self.assert_refused(command, stray)
+        # 止めた呼び出しでは、信頼する物の控えも書かない
+        self.assertEqual(self.tickets(), set())
 
     def test_program_missing_from_the_path_of_claude_code_is_told(self):
         spec = self.run_hook('bun "%s"' % (self.arsenal / LAUNCH), env=dict(self.env, PATH=str(self.base / "none")))[0]
