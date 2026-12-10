@@ -311,11 +311,6 @@ depends_on = ["claudex", "claudex_proc", "herdr", "windows"]
 path = "health"
 depends_on = ["cleankeep", "filex", "nodes.start", "ports", "wakenames", "wakequeue"]
 
-# arsenal の起動スクリプトを認証を足して呼ぶ入口（スキル skills/arsenal）。会話の口から認証を取る
-[[modules]]
-path = "arsenal"
-depends_on = ["ports"]
-
 [[modules]]
 path = "limits_store"
 depends_on = ["filex"]

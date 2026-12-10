@@ -40,7 +40,7 @@
 - README（ルートと各プラグイン）は英語の 1 版だけで書く。スキルとコマンドの名前・説明・本文は日本語（docs/readme-language.md）。経緯 8。
 - 作る・直す前に docs/standards/README.md の一覧を見て、当たる標準を読む（各項目の括弧に何を決めた標準かが書いてある）。スキル（`<プラグイン>/skills/*/SKILL.md`）とコマンド（`<プラグイン>/commands/*.md`）は docs/standards/skill-authoring.md（本文の長さ・別ファイルへの分け方・description）を必ず読む。
 - リポジトリの文書（docs・README・スキル・CLAUDE.md・設計書・プロンプト）には、時間で変わる状態を書かない。進み具合（作り始めた・未着手・まだ main に入っていない）・未決の事（〜を持ち主が選ぶ・既知の未決の一覧）・後でする事（〜になったら消す・次にする事）・他所から写した件数（試験の件数・ファイルの数）・「今は」「まだ」で他所の今を言う文は、タスク番号の形でも入れない。状態はタスクの台帳（受信箱のログ。`dispatch.py --todo` で読む）にだけ置き、未決の事は `--ask` でタスクにする。書いてよいのは、決まり・作り・訳と、日付の付いた出来事（「2026-12-06 に消した」「2026-10-18 に測ると 17 本」は後で嘘にならない）。ADR・改善の台帳・標準の台帳のような日付ごとの記録は、前の項を書き直さない。経緯 17。
-- Archon の上で AI のワークフローを動かす仕事（変更のレビューなど）は arsenal（https://github.com/raiki61/arsenal ）が持つ。このリポジトリは会話から arsenal を呼ぶ入口（works-dispatch の arsenal のスキル。arsenal の clone を環境変数 `ARSENAL_ROOT` で指し、認証を足して起動する）だけを持ち、arsenal にワークフローが増えたら入口を直す。会話から arsenal を呼ぶ入口はこのスキル 1 つにし、arsenal のプラグインは有効にしない（そのスキル `arsenal:run-workflow` が同じ頼みで起動し、認証を足さずに止まる）。経緯 18。前の works（Archon の pack）は 2026-12-09 に消した。
+- Archon の上で AI のワークフローを動かす仕事（変更のレビューなど）は arsenal（https://github.com/raiki61/arsenal ）が持つ。会話からの入口は arsenal のプラグインのスキル（`arsenal:run-workflow` と、ワークフローごとのスキル `arsenal:<名前>`）で、このリポジトリはスキルを持たない。このリポジトリが持つのは、そのスキルが打つ起動スクリプトに認証を足すフックのプラグイン arsenal-auth だけ（arsenal は認証を足さない）。arsenal のプラグインは arsenal-auth と一緒に有効にし、片方だけにしない（arsenal だけだと認証が届かずに止まる）。arsenal にワークフローが増えても arsenal-auth は直さない。直すのは arsenal が起動スクリプトの置き場か起動の形（`bun <置き場>/engine/launch/arsenal.ts`）を変えたとき。経緯 18。前の works（Archon の pack）は 2026-12-09 に消した。
 
 ## 試験
 

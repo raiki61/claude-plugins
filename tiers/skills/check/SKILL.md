@@ -13,7 +13,7 @@ disable-model-invocation: true
 - 段 0: Claude Code だけ（入っているか、ログイン済みか）
 - 段 1: gh（GitHub の CLI。入っているか、ログイン済みか）
 - 段 2: herdr（端末の画面を作業ごとの作業場とペインに分け、その中の Claude Code の会話を外から操作できるツール。入っているか、動いているか）と、アカウントの起動コマンド（Claude Code のアカウントごとに、そのアカウントで会話を起動するコマンド。既定は `claude` だけ。シェルで見つかるか、そのアカウントでログイン済みか、そのアカウントの `settings.json` に Claude がフィードバックの下書きをためない設定 `"feedbackDrafts": "off"` と、選択肢の画面で問うツールを外す `permissions.deny` の `"AskUserQuestion"` があるか。書くのは `tiers-settings setup`）
-- 段 3: Archon（YAML に書いた AI の段を順に回すツール。arsenal〔https://github.com/raiki61/arsenal 。AI のワークフローを Archon の上で動かすリポジトリ〕が使い、works-dispatch の arsenal のスキルが呼ぶ）
+- 段 3: Archon（YAML に書いた AI の段を順に回すツール。arsenal〔https://github.com/raiki61/arsenal 。AI のワークフローを Archon の上で動かすリポジトリ〕が使う）
 
 ## 走らせ方
 

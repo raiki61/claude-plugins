@@ -62,8 +62,8 @@ role = "作業"
 id = "dispatch"
 name = "仕組み"
 lifetime = "until-idle"   # 持ち主 2026-10-29。上のコメント
-description = "works-dispatch・tiers・rent-or-buy・libs（プラグインをまたぐライブラリの正本。multi-account・claude-auth・pick-python・login-shell）の直し（部署の立て方・タスクと結果報告・main に入れるコマンドと、ツールの点検と、借りるか買うかの費用の判断の部品と、複数アカウントの選び方と認証の部品と、プラグインが写して使うライブラリと、会話から arsenal のワークフローを呼ぶ入口）"
-paths = ["works-dispatch/", "tiers/", "rent-or-buy/", "libs/"]
+description = "works-dispatch・tiers・rent-or-buy・arsenal-auth・libs（プラグインをまたぐライブラリの正本。multi-account・claude-auth・pick-python・login-shell）の直し（部署の立て方・タスクと結果報告・main に入れるコマンドと、ツールの点検と、借りるか買うかの費用の判断の部品と、会話から arsenal のスキルを使うときに認証を足すフックと、複数アカウントの選び方と認証の部品と、プラグインが写して使うライブラリ）"
+paths = ["works-dispatch/", "tiers/", "rent-or-buy/", "arsenal-auth/", "libs/"]
 role = "担当"
 effort = "high"   # コード（works-dispatch の Python）
 

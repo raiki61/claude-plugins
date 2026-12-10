@@ -85,10 +85,6 @@ From setting up one department and asking it something, until the summary comes 
 
 Other uses (opening the PRs where it is your turn [your own PRs where it is your turn to fix, and PRs where it is your turn to review], how to write accounts, per-role settings, herdr's appearance) are in [SKILL.md](skills/dispatch/SKILL.md) and the separate files it points to by topic (`skills/dispatch/references/`).
 
-## Run arsenal workflows from a conversation
-
-The `arsenal` skill runs a workflow of arsenal (https://github.com/raiki61/arsenal , AI workflows on Archon, for example `review-change`) from a Claude Code conversation and brings the result back. It follows arsenal's own `skills/run-workflow/SKILL.md` and only swaps the launcher for `dispatch/arsenal.py`, which adds Claude Code's authentication to the child environment (Claude Code does not pass `CLAUDE_CODE_OAUTH_TOKEN` to the conversation's Bash commands). arsenal is found only through `ARSENAL_ROOT`, a clone of arsenal. Do not enable the arsenal plugin next to this skill: its own `run-workflow` skill answers the same request ("run review-change with arsenal") without adding authentication, so the conversation could pick the entry that stops at `Credential preflight failed`. Keep this skill as the single entry and disable the plugin (`claude plugin disable arsenal@arsenal`).
-
 ## Keep the board running and get phone notifications
 
 `--board` can push a short notice to your phone through [ntfy](https://docs.ntfy.sh/) when an owner question opens (an open question in a delivery whose holder is the owner, `owner:choose` or `owner:confirm`; its `severity` in `[[open]]` is P0 when a department is blocked on it, P1 when it is needed today, P2 otherwise) (ntfy priority 5, 4, or 3 for severity P0, P1, or P2), a request fails (4), a request under an owner goal (a goal made with `--goal ... --by-owner`, or a goal under one) delivers (2), or a request that came in through the API delivers (3). Other deliveries are not sent. Notices go out only while `--board` runs, so run it as a systemd user service:
