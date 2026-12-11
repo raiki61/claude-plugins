@@ -2,6 +2,9 @@
 裏の会話が無いときの claude stop（claudex.stop_session）と、窓口の窓の探し方（movelaunch._desk_pane）と、起動し直した部署の連絡の道。
 git（tests/fakegit.py）・herdr・claude は偽物で回す。"""
 
+import json
+import os
+import pathlib
 import types
 import unittest
 from unittest import mock
@@ -9,7 +12,9 @@ from unittest import mock
 import claudex
 import deptstart
 import movelaunch
+import wakestate
 from nodes import deliver, launch, provision
+from . import scratch
 from .move_cases import MoveWorld
 
 
@@ -29,6 +34,29 @@ class MoveFront(MoveWorld, unittest.TestCase):
         self.assertNotIn("ctrl+z", [w[2] for w in self.ports.term.writes if w[0] == "send_keys"])   # attach の閉じ方は使わない
         self.assertEqual(self.stopped, [("c1", "d")])
         self.assertEqual(len(seen), 1)
+
+    def test_the_own_talk_that_ended_its_turn_with_background_work_is_ended_after_the_grace(self):
+        # 窓の前の部署自身の会話も、裏の処理を残してターンを終えた控えが在れば、herdr の working をターンの途中と見ない。猶予の間は
+        # /exit を打たずに予約し、過ぎたら /exit で終えて移す（attach の窓と同じ決まり。test_move の
+        # test_a_turn_ended_with_background_work_is_not_mid_turn_and_is_stopped_after_the_grace）
+        h = self.ports.term
+        h.front[self.window] = ["claude-a1", "--resume", "s-dept"]
+        h.screen = self.READY
+        h.agent = lambda pane: {"agent": "claude", "agent_status": "working"}
+        log = os.path.join(scratch(), "talk.jsonl")
+        pathlib.Path(log).write_text(json.dumps({"type": "assistant"}) + "\n", encoding="utf-8")
+        place = self.g.git_dir(self.place)
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            wakestate.waiting_note(self.inbox, place, "s-dept", None, ["b1"], self.ports.now() - wakestate.STOP_GRACE + 1, log)
+            rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
+            self.assertEqual(rc, movelaunch.NOT_NOW, out)
+            self.assertNotIn("/exit", self.typed_lines())
+            wakestate.waiting_note(self.inbox, place, "s-dept", None, ["b1"], self.ports.now() - wakestate.STOP_GRACE, log)
+            rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("/exit", self.typed_lines())
+        self.assertIn("裏の処理 1 本", seen[0]["brief"])
 
     def test_the_own_talk_is_found_by_whole_words_of_the_command_line(self):
         # herdr は前のコマンドを 1 本の字（cmdline）で返すことがある。--resume=<id> の形も同じ会話

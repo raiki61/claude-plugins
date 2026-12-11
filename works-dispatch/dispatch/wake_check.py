@@ -155,8 +155,8 @@ class _Checker:
         if found and self.payload.get("background_tasks"):
             # 急ぐ移しで、会話が裏の処理を残してターンを終えた。裏の処理は会話の処理の子で、移すと一緒に止まり、新しい会話へ引き継げない。
             # 終われば知らせで次のターンが始まり、そのターンの終わりの待ち受けが移すので、ターンの終わりから猶予（wakestate.STOP_GRACE）の
-            # 間は待ち、過ぎたら裏の処理ごと止めて移す（--move の側も同じ控えと猶予で止める。movelaunch._stop_dept_chat）。前は裏の処理が
-            # 残る間は移さず、終わらない裏の処理を残した会話は、予約がいつまでも移らなかった（2026-12-11 の my_notes の部署 AGC）
+            # 間は待ち、過ぎたら裏の処理ごと止めて移す（--move の側も同じ控えと猶予で止める。movelaunch._move_dept）。2026-12-11 まで
+            # 裏の処理が残る間は移さず、my_notes の部署 AGC は終わらない裏の処理を残して、予約がいつまでも移らなかった
             idle = wakestate.idle_wait(self.got["inbox"], self.got["place"], self.got["session"])
             if idle is None:
                 return None   # 会話が動いた（次のターンの終わりの待ち受けが決める）か、控えが無い

@@ -444,7 +444,7 @@ class HookBreak(HookBase):
                 f.write(json.dumps({"type": "user"}) + "\n")
             moved = wake_check.checker(got, stop, h=Window(self.place), now=lambda: clock[0], me=lambda: ME,
                                        restart=lambda *a, **k: self.fail("動いた会話を移した"), key_of=lambda cwd, a: opus)()
-            self.assertNotIn(moved, (("end", None), wake.HOLD))
+            self.assertIsNone(moved)   # 移さず、順番待ちも無いので待つ
         early = lambda got_, attrs, light: {"to": "a2", "kind": wake_handoff.EASY, "why": "目安"}
         self.assertIsNone(wake_handoff.move_due(got, stop, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus, judge_of=early))
 

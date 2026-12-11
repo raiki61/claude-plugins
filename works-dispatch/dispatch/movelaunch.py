@@ -217,7 +217,7 @@ def _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job, idle=Non
             return (1, f"部署の窓 {talk} を読めない（{e}）"), False
         if held:
             return (NOT_NOW, held), False
-    cleared, exited = _clear_window(company, dept, attrs, pane, ports) if pane else (None, False)
+    cleared, exited = _clear_window(company, dept, attrs, pane, ports, idle) if pane else (None, False)
     if cleared:
         return cleared, exited
     if job:
@@ -257,18 +257,19 @@ def stop_talk(cfg, company, place, ports):
     return None
 
 
-def _clear_window(company, dept, attrs, pane, ports):
+def _clear_window(company, dept, attrs, pane, ports, idle=None):
     """部署の窓の前をシェルに戻す。(戻せなければ (終了の値, 言葉)・戻したら None, 前の会話を /exit で終えたか)。前が裏の会話を開いた
     attach なら閉じ（launch.to_shell）、前で部署自身の会話が裏でなく動いていれば（_own_talk）、窓口と同じく /exit を打って終える。
     後の claude stop は、裏の会話が無ければ
     止まったとみなす（chat.stop_session）。2026-12-09 に arsenal で、VM が落ちて裏の処理が消えた部署を、ほかの会話が窓に
-    `claude --resume <id>` で手で開き直した後、--move が attach の画面だけを閉じに行き、4 回続けて移せなかった。"""
+    `claude --resume <id>` で手で開き直した後、--move が attach の画面だけを閉じに行き、4 回続けて移せなかった。idle は会話が裏の処理を
+    残してターンを終えた控え（idle_of。_held が working をターンの途中と見ない）。"""
     try:
         kind, commands = launch.front_kind(pane, ports.term)
     except term.Error as e:
         return (1, f"部署の窓 {pane} を読めない（{e}）"), False
     if kind == launch.TALK and _own_talk(dept, attrs, pane, commands):
-        held = _exit_held(pane, ports, "部署", attrs)
+        held = _exit_held(pane, ports, "部署", attrs, idle)
         if held:
             return held, False
         sid = attrs.get("session")
@@ -403,12 +404,12 @@ def _desk_pane(dept, attrs, ports):
     return next((p["pane_id"] for p in dept["panes"] if sid and p.get("agent_session") == sid), None)
 
 
-def _exit_held(pane, ports, who, attrs):
+def _exit_held(pane, ports, who, attrs, idle=None):
     """窓の前の会話に /exit を打つ前の見直し。打ってよければ None、ほかは (終了の値, 訳)。今は打たない（_held。ターンの途中か人の打ちかけの字）
     なら NOT_NOW、窓を読めなければ 1。機械が打って入力フィールドに残ったコマンド（wakenames.own_typed）は Ctrl+U で消してから見直す
-    （後ろに /exit を続けて打たない）。"""
+    （後ろに /exit を続けて打たない）。idle は部署の会話が裏の処理を残してターンを終えた控え（_held。窓口は渡さない）。"""
     try:
-        held = _held(pane, ports, who, f"{chat.EXIT} を打たない", attrs)
+        held = _held(pane, ports, who, f"{chat.EXIT} を打たない", attrs, idle)
         box = None if held else chat.typed(ports.term.read(pane, 40, ansi=True))
         if wakenames.own_typed(box, attrs):
             box = keys.wipe_box(pane, ports.term, ports.pause)
