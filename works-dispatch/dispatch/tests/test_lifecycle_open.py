@@ -1,5 +1,6 @@
 """--pr で開く・--open-only・--then・立て直し（refresh）を入口から。"""
 
+import itertools
 import json
 import os
 import pathlib
@@ -11,7 +12,6 @@ import claudex_talk
 import catchup_depts
 import catchups
 import filex
-import wakenames
 import herdr as real_herdr
 from nodes import report, role, turn
 from .lifecycle_cases import LifecycleWorld, run_main, line
@@ -176,12 +176,15 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
                 self.assertEqual(tail[-2:], [report.SKIPPED, f"- #1: {report.WHY[want]}（{want}）"])
 
     def test_naming_a_pr_in_a_departments_place_leaves_the_department_alone(self):
-        # 会話が居ても居なくても、部署の場所で PR の会話を立てない（居ない部署の場所に /catchup の会話を起動しない）
-        for talking in (True, False):
-            with self.subTest(talking=talking):
+        # 会話が居ても居なくても、部署の場所で PR の会話を立てない（居ない部署の場所に /catchup の会話を起動しない）。前の版が PR を
+        # 開いた場所の印（company.opened）が残る作業の部署も同じ（PR の部署かは役だけで決まる。タスク 18d4d2）
+        for talking, leftover in itertools.product((True, False), ({}, {"opened": "pr"})):
+            with self.subTest(talking=talking, leftover=leftover):
                 self.setUp()
                 path = self.place(1)
                 self.department(path)
+                for k, v in leftover.items():
+                    self.g.set_worktree_attr(path, k, v)
                 ports = FakePorts([], git=self.g)
                 ports.pr_info = lambda repo, n: pr(n)
                 if talking:
@@ -234,7 +237,7 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
         self.assertFalse([x for x in w if x[0] == "prompt" and x[2] == "/exit"])
         self.assertEqual([x["path"] for x in self.linked(ports)], [path])
         attrs = self.g.worktree_attrs(path)
-        self.assertEqual((attrs["role"], attrs["name"], attrs[wakenames.OPENED], attrs["session"]), (role.PR, "#1", "pr", "bg0-full"))
+        self.assertEqual((attrs["role"], attrs["name"], attrs["session"]), (role.PR, "#1", "bg0-full"))
         self.assertTrue(self.sent_record(path)["listed"])
 
     def test_reopening_leaves_the_old_conversations_report_and_passes_its_place(self):

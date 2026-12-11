@@ -9,7 +9,6 @@ from . import fakegit
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, pr
 import catchup_depts
 import dispatch
-import wakenames
 import wiring
 from nodes import provision, role
 
@@ -79,11 +78,11 @@ class LifecycleWorld:
 
     def mark_pr(self, path, n, session=None):
         """その場所に PR の部署の属性を書く（会話の居ない形。session を渡せば、その会話の id も）。"""
-        provision.mark(path, self.src, {"role": role.PR, "name": f"#{n}", wakenames.OPENED: "pr", "account": "a1",
+        provision.mark(path, self.src, {"role": role.PR, "name": f"#{n}", "account": "a1",
                                         "lifecycle": "ephemeral", "session": session, "job": session and session[:8]}, self.g)
 
     def pr_department(self, ports, path, n, status="idle", started=100.0, session=None):
-        """その場所に、dispatch が前に立てた PR の部署（組み込みの役「PR」・名前 #n・開いた印）が居る形を作る。部署の窓の前には裏の会話を
+        """その場所に、dispatch が前に立てた PR の部署（組み込みの役「PR」・名前 #n）が居る形を作る。部署の窓の前には裏の会話を
         開いた attach の画面が居て（Ctrl+Z でシェルに戻る）、会話はアカウント a1 の一覧に出る。窓のペインを返す。"""
         session = session or f"s-pr{n}"
         self.mark_pr(path, n, session)

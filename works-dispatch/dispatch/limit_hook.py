@@ -8,7 +8,7 @@ Claude Code は、API の誤りでターンが終わると Stop の代わりに 
 dispatch.py --move <会社>/<名前> --if-limited を、この会話から切り離して（POSIX は nodes/wake.py の detached の殻で、親を init に替えて）裏で走らせる（--move はこの会話を止めてから起動し直すので、
 この会話の子として待たない）。畳む部署（作業・until-idle の受け持ち）は、結果報告していないタスクを受けている間だけ移す（タスクの途中で
 枠が尽きうる。手の空いた畳む部署は区切りで畳まれ、次のタスクは空いたアカウントで立つ）。PR の部署（dispatch が開いた PR・issue の
-部署。属性 company.opened）はタスクを受けないので、止まれば移す（2026-12-09 に役の無い前の PR の会話が週の上限で止まり、--say の
+部署。役 PR。role.is_pr）はタスクを受けないので、止まれば移す（2026-12-09 に役の無い前の PR の会話が週の上限で止まり、--say の
 知らせを受けられなかった。タスク 957fdb）。上限に当たる前に移すのは待ち受け（wake_move.py）。
 同じ場所で 10 分の間に 2 度は走らせない（上限の後の自動の続き〔autoContinueAtUsageLimit〕で、同じ誤りが続けて来ることがある）。
 走らせた出力は受信箱の moves/ に limit-<会社と名前>-<秒>.log で残す（同じ置き場に会社の形の変わりで起動し直した --move の出力も
@@ -29,8 +29,7 @@ try:
     import config  # noqa: E402
     import gitx  # noqa: E402
     import placeattrs  # noqa: E402
-    import wakenames  # noqa: E402
-    from nodes import accounts, deliver, provision, tree, wake  # noqa: E402
+    from nodes import accounts, deliver, provision, role, tree, wake  # noqa: E402
 except (ImportError, SyntaxError):
     sys.exit(0)
 
@@ -67,7 +66,7 @@ def plan(payload, attrs_of=placeattrs.read, closed_of=closed):
     head = provision.desk_seat(here, common, attrs)
     if head and attrs.get("session") != payload.get("session_id"):
         return None   # 窓口の席（本社か、本社の属性が写った作業場）の、窓口でない会話
-    if (not head and attrs.get("lifecycle") != gitx.PERSISTENT and not attrs.get(wakenames.OPENED)
+    if (not head and attrs.get("lifecycle") != gitx.PERSISTENT and not role.is_pr(attrs)
             and not (attrs.get("ask") and attrs.get("delivered") != attrs["ask"])):
         return None   # 畳む部署は、タスクを受けている間だけ移す（until-idle の受け持ちの部署は、タスクの途中で枠が尽きうる）
     # 会社を添えて宛てる（ほかの会社に同じ名前の部署が在ると、名前だけの --move は止まる。wake_hook.py の起動し直しと同じ宛て方）

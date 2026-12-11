@@ -391,7 +391,7 @@ class WakeFlowQueue(FlowBase):
         self.assertEqual(rc, 2, out)
         self.assertIn("役の無い場所", out)
         self.assertNotIn("開いていない", out)
-        provision.mark(place, self.src, {"role": role.PR, "name": "#7", wakenames.OPENED: "pr", "account": "a1"}, self.g)
+        provision.mark(place, self.src, {"role": role.PR, "name": "#7", "account": "a1"}, self.g)
         to = self.listen("#7", self.g.git_dir(place))
         for target in ("#7", "feat/7", f"{company}/feat/7"):
             with self.subTest(target):

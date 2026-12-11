@@ -30,9 +30,8 @@ import says
 import shapes
 import deliver_target
 import unstick
-import wakenames
 import wakequeue
-from nodes import clean, deliver, launch, provision, tree, wake
+from nodes import clean, deliver, launch, provision, role, tree, wake
 from ports import chat, chat_talk, term
 
 
@@ -105,7 +104,7 @@ def talk_away_places(ports, places, listed):
 
 def department_worktrees(places, ports, source, opened=False):
     """worktree の並びのうち、作業の部署の作業場（属性 company.role を持つ linked worktree。元の clone は除く）の (場所, 部署の名前) の並び。
-    PR の部署（開いた印 company.opened の在る部署。prdept.open_pr）は、opened が真のときだけ並べ、偽なら作業の部署だけ（一覧の回が
+    PR の部署（役 PR の部署。role.is_pr・prdept.open_pr）は、opened が真のときだけ並べ、偽なら作業の部署だけ（一覧の回が
     PR と同じ道で開き・送り直し・片付けるので、作業の部署として脇へ置かない）。
     ブランチに居ない作業場は、消えかけ（prunable。フォルダが無い）でない物だけ（前に開いていたブランチを reflog から読むため）。"""
     out = []
@@ -114,7 +113,7 @@ def department_worktrees(places, ports, source, opened=False):
                 or not p.get("branch") and p.get("prunable")):
             continue
         attrs = ports.attrs(p["path"])
-        if attrs.get("role") and bool(attrs.get(wakenames.OPENED)) == opened:
+        if attrs.get("role") and role.is_pr(attrs) == opened:
             out.append((p, attrs.get("name") or p.get("branch") or p["path"]))
     return out
 
@@ -198,7 +197,7 @@ def _close_department_window(repo, ports, dry_run, p, names, where):
     return f"{where}: " + (f"自分の番でない PR だが、部署の窓を閉じられなかった（{rel['detail']}）" if rel["status"] == "close_failed" else
                            f"自分の番でない PR だが、部署の窓は {term.NAME} にもう開いていなかった" if rel["status"] == "none" else
                            f"自分の番でない PR なので、部署の窓を閉じた（会話と worktree は残した。"
-                           + (f"続きは --say '{names[p['branch']]}' で知らせるか、次の一覧の回が開き直す）" if ports.attrs(path).get(wakenames.OPENED) else
+                           + (f"続きは --say '{names[p['branch']]}' で知らせるか、次の一覧の回が開き直す）" if role.is_pr(ports.attrs(path)) else
                               f"返しは --ask '{names[p['branch']]}' で回す）"))
 
 
