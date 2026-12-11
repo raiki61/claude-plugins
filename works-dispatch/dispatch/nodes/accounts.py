@@ -142,14 +142,22 @@ def prefer(rows, wish, open_count, who, max_open=1, strict=False):
 
 
 def kept(value):
-    """属性 company.move-kept の字（起動できなかったアカウントの名前を , でつないだ物）を名前の集まりに。"""
+    """属性 company.move-kept の字（区切りで早めに移そうとして移せなかった先のアカウントの名前を , でつないだ物）を名前の集まりに。
+    移せなかった訳はアカウントに在るとは限らない（前の会話を止められない・--task の道が止めた、なども入る）。覚えるのは、同じ先へ
+    機械が区切りのたびに移し直して、止めて戻すのを繰り返さないためで、アカウントの良し悪しではない。持ち主か窓口が --move で名指し
+    直せば外す（kept_without）。"""
     return {x for x in (value or "").split(",") if x}
 
 
 def kept_with(value, name):
-    """属性 company.move-kept の字に name を足した字。1 つだけ覚えると、起動できない部署で 2 つの移る先を交互に選び直し続ける
+    """属性 company.move-kept の字に name を足した字。1 つだけ覚えると、移せない部署で 2 つの移る先を交互に選び直し続ける
     （2026-10-29、works-factory の変更のレビューが main → p1・main → p2 を約 25 秒おきに 30 回ほど繰り返した）。"""
     return ",".join(sorted(kept(value) | {name}))
+
+
+def kept_without(value, name):
+    """属性 company.move-kept の字から name を外した字（残りが無ければ None。属性を消す）。"""
+    return ",".join(sorted(kept(value) - {name})) or None
 
 
 ANY = "*"   # 属性 company.move-to の値のうち、移る先を名指さない予約（--move を名指さずに打ったか --from。移す時に spare で選ぶ）
@@ -181,7 +189,8 @@ def _wished(rows, old, wish, avoid, mine):
         return {"to": wish, "why": f"--move で名指したアカウント {wish} へ、ターンの終わりを待って移す", "kind": "wish"}
     if mine and mine.get("shut"):
         return None
-    bad = ("ほかに選べるアカウントが無い" if wish == ANY else "設定に無い" if row is None else "前に起動できなかった" if wish in kept(avoid)
+    bad = ("ほかに選べるアカウントが無い" if wish == ANY else "設定に無い" if row is None
+           else "予約の移しを前に試して移せなかった（もう一度試すなら --move で名指し直す）" if wish in kept(avoid)
            else "使える時間帯の外か終わる手前な" if row.get("shut") else "使用率が上限に達した")
     what = "予約は" if wish == ANY else f"名指したアカウント {wish} は"
     return {"to": None, "why": f"--move の{what}{bad}ので移さない", "kind": "bad"}
@@ -189,8 +198,8 @@ def _wished(rows, old, wish, avoid, mine):
 
 def early(rows, old, early_percent, reset_hours, now, wish=None, avoid=None, limit_percent=None, light=True):
     """ほかのアカウントへ移すか（待ち受けのターンの終わりと、--move --if-changed）。rows は rank の並び、old は今のアカウント、wish は持ち主か
-    窓口が --move で予約したアカウント（属性 company.move-to。ANY は名指さない予約）。avoid は前に移そうとして起動できなかったアカウントの
-    並び（属性 company.move-kept の字。選び直すと区切りのたびに止めて戻すのを繰り返す）。limit_percent は設定の limit_percent（このアカウント
+    窓口が --move で予約したアカウント（属性 company.move-to。ANY は名指さない予約）。avoid は前に移そうとして移せなかった先のアカウントの
+    並び（属性 company.move-kept の字。kept。選び直すと区切りのたびに止めて戻すのを繰り返す）。limit_percent は設定の limit_percent（このアカウント
     を選ばない線。None なら上限の線の腕を使わない）。light は今が移す費用の安い時か（タスクの区切りか、文脈が短い。wake_move.light）。
     {"to": 移る先か None, "why": 移す訳か移さない訳, "kind": wish・hours・limit・move・soon・heavy・none・bad・hours_none}。移す訳の無いとき
     （まだ目安に届かない・控えが無い）は None。腕は次の順に見る。移る先は spare で選ぶ。

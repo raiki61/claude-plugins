@@ -191,11 +191,14 @@ class _TaskStart:
     def check_names(self):
         """同じ名前の会話と、--handover で継いだ名前を止める。ほかの会社で同じ名前の会話が居るアカウントを taken に持つ。"""
         a, ports, found = self.a, self.ports, self.found
-        # 同じ名前の会話。止めた裏の会話（--move が起動し直す前の会話）は数えない。SendMessage の宛先はアカウントの中で、dispatch の
+        # 同じ名前の会話。--move が起動し直す前に止めた、この部署自身の会話（a.replaces の id。chat.same_talk）は、一覧に残っていても
+        # 数えない（ほかの会話でなく、止めて終わりかけの同じ部署。止めた後も 20 秒を超えて一覧に残り、移しが 3 度続けて「同じ名前の会話」で
+        # 止まった。2026-12-11、agcd-java-port の部署「移植」）。SendMessage の宛先はアカウントの中で、dispatch の
         # 宛て方（「会社/名前」）は会社の中で 1 つに決まれば足りる。同じ会社の中の重なりは止め、ほかの会社の重なりは、そのアカウントを
         # 避けて振る（部署の名前に会社の名前を付けない決まりのまま、会社ごとに同じ名前の受け持ちを並べて立てるため）
+        replaced = getattr(a, "replaces", None) or ()
         alive = [(acc, s) for acc, items in self.listed.items() for s in items
-                 if s.get("name") == a.task and s.get("state") not in ("done", "failed", "stopped")]
+                 if s.get("name") == a.task and s.get("state") not in ("done", "failed", "stopped") and not chat.same_talk(s, replaced)]
         here = [acc for acc, s in alive if s.get("cwd") and any(filex.inside(s["cwd"], p["path"]) for p in found if p.get("path"))]
         if here:
             print(f"止めた: 「{a.task}」という名前の会話がこの会社にもう開いている（アカウント {', '.join(sorted(set(here)))}）。"

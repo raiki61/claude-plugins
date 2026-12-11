@@ -66,8 +66,10 @@ NOT_NOW（75）で終わり、待ち受けは今の値を残さずに次の区�
 数えない（claudex.typed）。
 
 --task と同じ道で起動し直せない部署（作業場がブランチに居ない〔detached HEAD〕・元の clone がそのブランチを開いている。provision.task_blockers）は、
-どの口でも移さない。前の会話を止める前に断り、--if-limited は移さずに待つ。区切りで早めに移そうとして起動できなかったアカウントは、属性 company.move-kept に
-足していき（1 つだけ覚えると、2 つの先を交互に選び直す）、起動し直すまで早めに移す先に選ばない。
+どの口でも移さない。前の会話を止める前に断り、--if-limited は移さずに待つ。区切りで早めに移そうとして移せなかった先のアカウントは、属性 company.move-kept に
+足していき（1 つだけ覚えると、2 つの先を交互に選び直す）、起動し直すまで早めに移す先に選ばない。移せなかった訳はアカウントに在るとは限らない
+（覚えるのは、機械が区切りのたびに同じ先へ移し直さないため）ので、持ち主か窓口が --account でそのアカウントを名指して打った --move は、
+覚えた中からそのアカウントを外してから移す（ターンの途中で予約になっても、予約が覚えた物に止められない）。
 部品は 3 つに分けた。待って見直す所（movehold）・起動し直す所（movelaunch）・--if-changed の判断（moverestart）。ここには --move の入口と、
 1 回分の流れ（設定を読み、アカウントを選び、起動し直すか待つかを決める _Once）と、部署だけの値（--model・--effort）を書く所を置く。
 """
@@ -332,6 +334,13 @@ class _Once:
             to = f"{chosen} のまま" if chosen == old else f"{old or '-'} から {chosen} へ"
             print("\n".join(self.notes + [f"{'窓口' if head else '部署'} {where} をアカウント {to}起動し直す（{why}）"]))
             return 0
+        if a.account and not a.if_limited and a.account in accounts.kept(self.attrs.get(wakenames.MOVE_KEPT)):
+            # 名指しは持ち主か窓口の新しい判断。前に区切りで移せなかった覚え（accounts.kept）から外し、ターンの途中で予約になっても、
+            # 予約がその覚えに止められないようにする（2026-12-11、agcd-java-port の部署「移植」で、名指しの予約が「前に起動できなかった」で
+            # 捨てられた。移せなかった訳は dispatch の側に在った）
+            provision.mark(self.dept["path"], self.company["root"],
+                           {wakenames.MOVE_KEPT: accounts.kept_without(self.attrs.get(wakenames.MOVE_KEPT), a.account), wakenames.MOVE_SKIPPED: None},
+                           self.ports.git)
         return None
 
     def relaunch(self):

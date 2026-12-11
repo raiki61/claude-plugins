@@ -35,6 +35,7 @@ class Move(MoveWorld, unittest.TestCase):
         self.assertEqual([k[2] for k in keys], ["ctrl+z", "escape"])   # 窓の attach の画面をシェルに戻す（d7d50c の 1）
         (got,) = seen
         self.assertEqual((got["ns"].task, got["ns"].branch, got["ns"].only_account, got["ns"].role), ("調べ", "dept/a", "a2", "調べ役"))
+        self.assertEqual(got["ns"].replaces, ("d",))   # 止めた会話の id を渡す（--task の道が、一覧に残る止めた会話を別の会話と数えない）
         self.assertTrue(got["ns"].persistent)
         self.assertEqual(got["extra"]["boss"], "desk")   # 依頼元はそのまま（結果報告は元の依頼元へ）
         self.assertIn("タスク番号 q1", got["brief"])

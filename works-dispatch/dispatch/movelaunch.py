@@ -71,8 +71,9 @@ def relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, no
     where = f"{company['name']}/{attrs.get('name') or dept['branch']}"
     told = None
     if why == EARLY and rc not in (0, NOT_NOW):
-        # 起動できずに前の会話へ戻した。同じ先へは早めに移し直さない（区切りのたびに止めて戻すのを繰り返さない）。前に起動できなかった
-        # 先も覚えたまま足す（1 つだけ覚えると、2 つの先を交互に選び直す）
+        # 移せずに前の会話へ戻した。同じ先へは早めに移し直さない（区切りのたびに止めて戻すのを繰り返さない）。前に移せなかった
+        # 先も覚えたまま足す（1 つだけ覚えると、2 つの先を交互に選び直す）。訳がアカウントに無くても覚える（accounts.kept）が、
+        # 持ち主か窓口が名指し直せば外れる（move._Once.prepare）
         provision.mark(dept["path"], company["root"], {wakenames.MOVE_KEPT: accounts.kept_with(attrs.get(wakenames.MOVE_KEPT), chosen)}, ports.git)
     if rc == NOT_NOW and not (a.if_changed or a.if_limited):
         # 予約する。ほかのアカウントへは、そのターンの終わりに待ち受けが移す（wake_handoff.move_due。名指さなければ、移す時に空いている
@@ -158,6 +159,7 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
     attrs = dept["attrs"]
     pane = next((p["pane_id"] for p in dept["panes"]), None)
     job = attrs.get("job") or attrs.get("session")
+    stopped = (attrs.get("session"), job)   # 止める前の会話の id（止めた後に属性を読み直しても、止めた会話を指す）
     failed, exited = _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job)
     if failed:
         return failed
@@ -171,7 +173,7 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
     brief = os.path.join(ports.git.git_dir(dept["path"]), "move-brief.md")
     pathlib.Path(brief).write_text(text_of(attrs) + _handoff_line(os.path.join(ports.git.git_dir(dept["path"]), wakenames.HANDOFF)) + "\n",
                                    encoding="utf-8")
-    ns, tail = _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, [x.name for x in cfg.accounts])
+    ns, tail = _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, [x.name for x in cfg.accounts], stopped)
     repo = config.repo_at(cfg, company["root"], ports.origin)
     rc = task(cfg, repo, ns, ports, extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
     if rc == 0:
@@ -204,7 +206,7 @@ def _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job):
                 items = ports.list_sessions(old_acc.config_dir if old_acc else None)
             except chat.Error:
                 break
-            if not any(s.get("name") == attrs.get("name") and s.get("state") not in ("done", "failed", "stopped") for s in items):
+            if not any(chat.same_talk(s, (attrs.get("session"), job)) and s.get("state") not in ("done", "failed", "stopped") for s in items):
                 break
             ports.pause()
     return None, exited
@@ -276,9 +278,10 @@ def _clear_stopped_marks(company, dept, attrs, hold, ports):
                                                    **({"cleared": ask} if done else {})}, ports.git)
 
 
-def _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, names=()):
+def _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, names=(), replaces=()):
     """--task の道へ渡す引数（Namespace）と、受けているタスクがあるときの結びの文。names は設定のアカウントの名前（依頼元のアカウントが
-    その中に在るときだけ渡す。無い名前を渡すと --task の道が止める）。"""
+    その中に在るときだけ渡す。無い名前を渡すと --task の道が止める）。replaces は止めた前の会話の id（長い id と短い id）で、--task の道の
+    同じ名前の会話の確かめ（deptstart.check_names）が、一覧に残る前の会話を別の会話と数えないよう渡す。"""
     ask = attrs.get("ask")
     pending = ask and attrs.get("delivered") != ask
     the_role, _ = orders.shape_role(company["root"], settings, attrs.get("role"), ports.git)
@@ -290,7 +293,7 @@ def _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, nam
     ns = argparse.Namespace(**{**vars(a), "task": attrs.get("name"), "branch": dept["branch"], "brief": brief,
                                "role": attrs.get("role"), "persistent": attrs.get("lifecycle") == gitx.PERSISTENT,
                                "from_name": attrs.get("boss") if boss_account else None, "from_account": boss_account,
-                               "only_account": chosen, "base": None, "dry_run": False,
+                               "only_account": chosen, "replaces": tuple(x for x in replaces if x), "base": None, "dry_run": False,
                                # 部署だけのモデルと effort は、属性に書いた物を --task の道が場所から読む（--move の --model の - は外す字）
                                "model": None, "effort": None})
     return ns, tail

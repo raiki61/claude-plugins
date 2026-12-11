@@ -279,6 +279,13 @@ def job_tmp(config_dir, session_id, env=None):
     return os.path.join(os.path.expanduser(folder), "jobs", attach_id({"sessionId": session_id}), "tmp")
 
 
+def same_talk(entry, ids):
+    """会話の一覧（sessions の返り）の 1 件が、ids（会話の長い id か、裏の会話の短い id の並び）のどれかの会話か。名前では見分けない
+    （同じ名前の別の会話と、止めて終わりかけの同じ会話を取り違えない）。"""
+    found = {x for x in ids if x}
+    return bool(found) and (entry.get("sessionId") in found or entry.get("id") in found)
+
+
 def latest(items, session_id, ancestors=()):
     """一覧のうち、その識別子の 1 件か None。同じ会話を一時停止したまま --resume で開き直すと、同じ sessionId の項目が古い処理と
     今の処理の 2 つ並ぶ（2026-10-16 に 2.1.301 で見た。古い方は状態 T のまま古い名前を持つ）。そのときは ancestors（呼んだ

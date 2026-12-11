@@ -675,6 +675,13 @@ class Early(unittest.TestCase):
         self.assertIsNone(got["to"])
         self.assertEqual(accounts.kept_with("p1", "main"), "main,p1")
         self.assertEqual(accounts.kept_with(None, "p1"), "p1")
+        self.assertEqual(accounts.kept_without("main,p1", "p1"), "main")   # 名指し直した先だけを外す
+        self.assertIsNone(accounts.kept_without("p1", "p1"))   # 残りが無ければ属性を消す
+
+    def test_a_named_reservation_on_a_remembered_account_says_how_to_try_again(self):
+        got = accounts.early(self.rows(), "p3", 90, 1, self.now, wish="p1", avoid="p1")
+        self.assertEqual((got["to"], got["kind"]), (None, "bad"))
+        self.assertIn("--move で名指し直す", got["why"])
 
     def test_the_named_account_is_taken_unless_it_is_over_its_limit(self):
         self.assertEqual(accounts.early(self.rows(), "p3", 90, 1, self.now, wish="p1")["to"], "p1")
