@@ -546,6 +546,25 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertIn("「直し」という名前の会話がこの会社にもう開いている（アカウント a1）", out)
         self.assertEqual(ports.term.writes, [])
 
+    def test_the_talk_a_move_stopped_is_not_another_talk_with_the_same_name(self):
+        # --move は前の会話を止めてから --task の道で起動し直し、止めた会話の id を replaces で渡す。止めた会話が一覧に残っていても、
+        # 同じ名前の別の会話と数えない（id で見分け、名前と状態では見分けない）。id の違う同じ名前の会話は、今までどおり止める
+        dirs = two_accounts(self.cfg)
+        old = {"id": "old", "sessionId": "old-full", "name": "直し", "cwd": gitx_source(self.cfg), "state": "blocked", "status": "idle"}
+        real = deptstart._task
+        for replaces, want in ((("old-full", "old"), 0), (("old",), 0), ((), 1), (("other-full", "other"), 1)):
+            with self.subTest(replaces=replaces):
+                ports = self.ports({dirs["a1"]: [old]})
+
+                def task(cfg, repo, a, p, replaces=replaces, **kw):
+                    a.replaces = replaces
+                    return real(cfg, repo, a, p, **kw)
+                with mock.patch.object(deptstart, "_task", task):
+                    rc, out = self.run_task(ports)
+                self.assertEqual(rc, want, out)
+                if want:
+                    self.assertIn("「直し」という名前の会話がこの会社にもう開いている（アカウント a1）", out)
+
     def test_a_conversation_open_in_the_place_is_already_open(self):
         elsewhere = str(pathlib.Path(self.root).parent / "hand-made")
         self.g.add_worktree(elsewhere, "task/fix", "origin/main")

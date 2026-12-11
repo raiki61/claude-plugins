@@ -224,6 +224,26 @@ class MoveIfChanged(MoveWorld, unittest.TestCase):
         self.assertEqual([(r["to"], r["why"], r["status"]) for r in moved],
                          [("a2", "持ち主か窓口が移した", "failed")] * 2 + [("a2", movelaunch.EARLY, "done")])
 
+    def test_naming_an_account_again_forgets_that_an_early_move_there_failed(self):
+        # 区切りで移せなかった先は覚えて機械は選び直さないが、持ち主か窓口が --account で名指し直した --move は、その覚えに止められない。
+        # ターンの途中で予約になっても、ターンの終わりの --if-changed がその先へ移す（覚えたほかの先は残す）
+        self.changed_world(rolelaunch.launch_key({"model": "opus"}))
+        provision.mark(self.place, self.src, {"account": "a1", wakenames.MOVE_KEPT: "a2,a3", wakenames.MOVE_SKIPPED: "a1/bad"}, self.g)
+        h = self.ports.term
+        h.agent = lambda pane: {"agent": "claude", "agent_status": "working"}
+        rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
+        self.assertEqual(rc, movelaunch.NOT_NOW, out)
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual((attrs[wakenames.MOVE_TO], attrs[wakenames.MOVE_KEPT]), ("a2", "a3"))
+        self.assertNotIn(wakenames.MOVE_SKIPPED, attrs)
+        h.agent = lambda pane: {"agent": "claude", "agent_status": "idle"}
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--if-changed")
+        self.assertEqual(rc, 0, out)
+        (got,) = seen
+        self.assertEqual(got["ns"].only_account, "a2")
+
     def test_a_same_account_move_stopped_mid_turn_is_kept_and_the_break_starts_again_on_it(self):
         # 部署が自分の会話から同じアカウントのまま起動し直そうとして、ターンの途中で止まった（2026-10-20、タスク番号 c149fa）。印を残し、
         # 起動の設定が同じでも、次のタスクを渡す前の --if-changed が同じアカウントのまま起動し直す
