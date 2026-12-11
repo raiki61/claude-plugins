@@ -47,7 +47,7 @@ def tidy(a, cfg, repo, ports, found, turn_numbers, limited=frozenset()):
         listed = {acc.name: ports.list_sessions(acc.config_dir) for acc in cfg.accounts}
     except chat.Error as e:
         return [f"片付けを飛ばした（開いている会話を読めない: {e}）"]
-    rows = catchup_depts.department_worktrees(found, ports, repo.source, opened=True)
+    rows = catchup_depts.department_worktrees(found, ports, repo.source, pr=True)
     names = {x["branch"]: name for x, name in rows if x.get("branch")}
     depts = [x for x, _ in rows if x.get("branch")]
     out = catchup_depts.step_back_departments(cfg, repo, ports, a.dry_run, depts, names, turn_numbers, limited)

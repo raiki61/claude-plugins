@@ -102,9 +102,9 @@ def talk_away_places(ports, places, listed):
     return out
 
 
-def department_worktrees(places, ports, source, opened=False):
+def department_worktrees(places, ports, source, pr=False):
     """worktree の並びのうち、作業の部署の作業場（属性 company.role を持つ linked worktree。元の clone は除く）の (場所, 部署の名前) の並び。
-    PR の部署（役 PR の部署。role.is_pr・prdept.open_pr）は、opened が真のときだけ並べ、偽なら作業の部署だけ（一覧の回が
+    pr が真なら PR の部署（役 PR の部署。role.is_pr・prdept.open_pr）だけを並べ、偽なら作業の部署だけ（PR の部署は一覧の回が
     PR と同じ道で開き・送り直し・片付けるので、作業の部署として脇へ置かない）。
     ブランチに居ない作業場は、消えかけ（prunable。フォルダが無い）でない物だけ（前に開いていたブランチを reflog から読むため）。"""
     out = []
@@ -113,7 +113,7 @@ def department_worktrees(places, ports, source, opened=False):
                 or not p.get("branch") and p.get("prunable")):
             continue
         attrs = ports.attrs(p["path"])
-        if attrs.get("role") and role.is_pr(attrs) == opened:
+        if attrs.get("role") and role.is_pr(attrs) == pr:
             out.append((p, attrs.get("name") or p.get("branch") or p["path"]))
     return out
 
