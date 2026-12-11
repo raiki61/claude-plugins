@@ -129,7 +129,7 @@ def first_text(attrs, dept, old, chosen, why, head):
     if pending:
         head_line += (f" 受けているタスクはタスク番号 {ask}（本文: {file if file and os.path.isfile(file) else '受信箱の ' + ask + '-ask.md'}）。"
                       f"作業場のブランチ {dept['branch'] or '-'} の commit と差分（git status・git log）から、続きを再開する。")
-    elif attrs.get(wakenames.OPENED):
+    elif role.is_pr(attrs):
         # PR の部署（prdept.open_pr）はタスクを受けない。続きの手がかりは PR そのもの
         head_line += (f" この部署は {attrs.get('name') or '-'}（ブランチ {dept['branch'] or '-'}）の PR・issue の部署。"
                       f"gh pr view（issue なら gh issue view）と作業場の commit と差分（git status・git log）から今の状態を読み直し、続きを再開する。")

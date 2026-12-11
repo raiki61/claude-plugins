@@ -371,8 +371,8 @@ class _TaskStart:
             copied = {**provision.copied(office, ports.attrs(prov["path"]), attrs), "pid": None}
             # 前の回の確認で止まった起動の印は消す（残ると、今から起動する会話もフックが印を見て attach を打ち、この後の attach と重なる）
             provision.mark(prov["path"], repo.source, {**copied, **attrs, provision.BLOCKED_START: None}, ports.git)
-            placed = ports.attrs(prov["path"])   # 書いた後の場所の属性（--move の起動し直しは開いた印を渡さないが、場所に残る）
-            if not placed.get(wakenames.OPENED) and not placed.get("base"):   # PR の部署は main に入れない
+            placed = ports.attrs(prov["path"])   # 書いた後の場所の属性
+            if not role.is_pr(placed) and not placed.get("base"):   # PR の部署は main に入れない
                 # この部署がメインブランチを知った位置（ブランチを作ったときの origin のメインブランチ）。--land の書き換えの取り合いのゲートが、ここより後に
                 # ほかの部署が入れた行を、この部署のブランチが消していないかを見る。--land の後は入れた後のメインブランチに進む
                 known = ports.git.rev(repo.source, f"refs/remotes/origin/{ports.default_branch(repo)}")

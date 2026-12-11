@@ -317,11 +317,13 @@ class LimitHook(unittest.TestCase):
         self.assertEqual(limit_hook.plan({"cwd": self.src, "session_id": "s-desk", "error": "rate_limit"})[0][3], "src/窓口")
 
     def test_a_pr_department_moves_on_a_rate_limit_without_an_ask(self):
-        # dispatch が開いた PR・issue の部署（開いた印 company.opened）はタスクを受けないが、使用上限で止まれば移す（タスク 957fdb の足し
+        # dispatch が開いた PR・issue の部署（役 PR）はタスクを受けないが、使用上限で止まれば移す（タスク 957fdb の足し
         # 44439f: 週の上限で止まった PR の会話が、ほかのアカウントへ移らずに止まったまま残った）
         base = {"cwd": self.place, "session_id": "s-dept", "error": "rate_limit"}
         self.assertIsNone(limit_hook.plan(base))
-        provision.mark(self.place, self.src, {wakenames.OPENED: "pr"}, self.g)
+        provision.mark(self.place, self.src, {"opened": "pr"}, self.g)   # 前の版の開いた印だけでは PR の部署と見ない
+        self.assertIsNone(limit_hook.plan(base))
+        provision.mark(self.place, self.src, {"role": role.PR}, self.g)
         self.assertEqual(limit_hook.plan(base)[0][2:5], ["--move", "src/調べ", "--if-limited"])
 
     def test_other_errors_move_only_when_the_account_is_outside_its_hours(self):

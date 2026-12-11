@@ -81,9 +81,6 @@ def address(company, name):
     return f"{company}/{name}"
 
 
-OPENED = "opened"   # 部署の属性 company.opened: dispatch が --pr・--issue・一覧の回で開いた PR の部署（prdept.open_pr。値は pr か issue）
-
-
 def addresses(company, attrs, former=()):
     """その場所が受ける宛先の並び（今の名前が先、前の名前が後）。名前が無ければ空（待ち受けを張らない）。"""
     names = [attrs.get("name")] + list(former) if attrs.get("name") else []

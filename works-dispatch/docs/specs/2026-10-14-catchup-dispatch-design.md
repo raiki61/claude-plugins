@@ -312,3 +312,7 @@ gh_user = "<会社の GitHub のログイン名>"   # このリポジトリを�
 - 送った控えは、ファイル `dispatch-sent.json` から部署の属性 `company.sent-at`・`sent-head`・`sent-via` に移した。`dispatch-sent.json` は読まず書かない。
 - 会話を `/exit` で終える `turn.close_session` と `catchup_tidy.step_back` は消した。送り直しは `--move` と同じ手で会話を止めて立て直し、自分の番でなくなれば窓だけを閉じ（`catchup_depts.step_back_departments`）、PR が閉じれば `--retire` と同じ手で畳む（`catchup_tidy.fold_pr_departments`）。
 - PR の場所に PR の部署でない会話が居れば（部署の会話と並んでいても）触らず、結末 `not_department` で名指す。結末 `many_open`（場所で会話が 2 つ以上）は無くした（2 つ目の会話は部署の会話でないので `not_department` になる）。
+
+## 2026-12-11 の追記（タスク 18d4d2）
+
+- PR の部署かは、部署の属性 `company.role` が組み込みの役「PR」かだけで決める（`role.is_pr`）。属性 `company.opened` は書かず、読まない。前の版が PR を開いた場所に残した `company.opened` は、後で `--task` がその場所を作業の部署に使い直しても残り、引数なしの回がその作業の部署を PR の部署として開き直した（2026-12-11、guided-resolver の「保留：コネクタの要件」の #1276）。

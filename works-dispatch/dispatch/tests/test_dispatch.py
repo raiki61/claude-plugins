@@ -10,7 +10,6 @@ from . import DISPATCH
 from . import fakegit
 import ghx
 from nodes import provision, role
-import wakenames
 from nodes import prs as prs_node
 from nodes import report
 from nodes import turn
@@ -211,8 +210,7 @@ class Main(unittest.TestCase):
             ("prompt", "P0", turn.with_carry("二手目", "/attention:catchup"), False),
         ])
         attrs = self.g.worktree_attrs(path)
-        self.assertEqual((attrs["role"], attrs["name"], attrs[wakenames.OPENED], attrs["account"], attrs["session"]),
-                         (role.PR, "#1", "pr", "a1", "bg0-full"))
+        self.assertEqual((attrs["role"], attrs["name"], attrs["account"], attrs["session"]), (role.PR, "#1", "a1", "bg0-full"))
         self.assertNotIn("base", attrs)   # PR の部署は main に入れない
         self.assertTrue(by_number(out)["#1"].endswith("sent"))
 

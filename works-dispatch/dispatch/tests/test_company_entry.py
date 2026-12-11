@@ -11,7 +11,6 @@ import shapes
 import herdr as real_herdr
 import orders
 import shape_hook
-import wakenames
 from nodes import provision
 from . import scratch
 from .company_cases import CompanyHerdr
@@ -66,7 +65,7 @@ class Entry(unittest.TestCase):
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口"}, self.g)
         for k, v in {"role": "窓口", "name": "窓口"}.items():   # id を書く前の版の本社から写った属性
             self.g.set_worktree_attr(copy, k, v)
-        provision.mark(pr_place, self.src, {wakenames.OPENED: "pr"}, self.g)
+        provision.mark(pr_place, self.src, {"opened": "pr"}, self.g)   # 前の版が PR を開いた場所の印
         self.ports.term.open_at(pr_place, agent="claude")
         self.ports.term.open_at(copy, agent="claude")
         rc, out = self.main("--sync", "--dry-run")

@@ -1,5 +1,6 @@
 """部署の場所・窓の扱い（立て直さない・片付けない・ブランチを離れた部署・自分の番でなくなった PR の部署の窓）を入口から。"""
 
+import itertools
 import pathlib
 import unittest
 from unittest import mock
@@ -15,11 +16,15 @@ from .lifecycle_cases import LifecycleWorld, run_main, line
 class LifecycleDepartments(LifecycleWorld, unittest.TestCase):
 
     def test_departments_place_is_never_refreshed_closed_or_tidied_by_the_listing(self):
-        # 部署の作業場（属性 company.role を持つ worktree）の会話は、一覧の回のどの道でも /exit しない（2026-10-29、guided-resolver）
-        for case in ("refresh", "off_turn", "merged"):
-            with self.subTest(case):
+        # 部署の作業場（属性 company.role を持つ worktree）の会話は、一覧の回のどの道でも /exit しない（2026-10-29、guided-resolver）。
+        # PR の部署かは役だけで決まり、前の版が PR を開いた場所に残した印（company.opened）を持つ作業の部署も同じ（2026-12-11、
+        # guided-resolver で印の残る作業の部署を PR の部署として開き直した。タスク 18d4d2）
+        for case, leftover in itertools.product(("refresh", "off_turn", "merged"), ({}, {"opened": "pr"})):
+            with self.subTest(case, leftover=leftover):
                 self.setUp()
                 path = self.place(3)
+                for k, v in leftover.items():
+                    self.g.set_worktree_attr(path, k, v)
                 ports = FakePorts([pr(3)] if case == "refresh" else [], git=self.g)
                 self.talking_in(ports, path)
                 ports.acts = {3: {"reviewers": True, "last_other": 500.0}}

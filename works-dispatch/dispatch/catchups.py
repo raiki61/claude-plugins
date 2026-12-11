@@ -19,8 +19,7 @@ import ghx
 import gitx
 import movelaunch
 import prdept
-import wakenames
-from nodes import accounts, assign, clean, cost, fresh, provision, prs, report, sessions, turn
+from nodes import accounts, assign, clean, cost, fresh, provision, prs, report, role, sessions, turn
 from ports import chat, term
 
 
@@ -88,10 +87,10 @@ class _Listing:
 
     def set_departments_aside(self):
         """一覧で回すとき、作業の部署の PR を開く物と場所から外す（部署へ回す案内は notes に、スレッドの残る部署の PR は owed_depts に）。"""
-        # 作業の部署の作業場（--task が立てた worktree。属性 company.role を持ち、開いた印 company.opened の無い物）は部署の会話の物なので、
+        # 作業の部署の作業場（--task が立てた worktree。属性 company.role を持ち、役が PR でない物。role.is_pr）は部署の会話の物なので、
         # 一覧の回の送り直し・閉じた PR の片付けのどれにも使わない（2026-10-29 に guided-resolver で、部署の出した PR が自分の番の一覧に入り、
         # 送り直しの /exit が部署の会話の窓を attach から外した）。部署は --clean・--retire が畳む。自分の番でなくなった部署の PR は、会話を
-        # 残して窓だけを閉じる（step_back_departments）。PR の部署（開いた印の在る部署）はこの回が開いた物なので外さない
+        # 残して窓だけを閉じる（step_back_departments）。PR の部署（役 PR の部署）はこの回が開いた物なので外さない
         ports, found, my_prs = self.ports, self.found, self.my_prs
         rows = catchup_depts.department_worktrees(found, ports, self.repo.source)
         depts = {x["branch"]: name for x, name in rows if x.get("branch")}   # 部署が今開いているブランチ → 部署の名前
@@ -168,7 +167,7 @@ class _Listing:
         path = self.places.get(p["head"])
         attrs = self._attrs(path)
         inside = catchup_depts.sessions_at(self.sess, path) if path else []
-        if attrs.get("role") and not attrs.get(wakenames.OPENED):
+        if attrs.get("role") and not role.is_pr(attrs):
             # 作業の部署の作業場（一覧の回は前で外す）。会話が居ても居なくても、部署の場所で PR の部署を立てず、部署の会話も止めない
             # （部署は --clean・--retire が畳む）
             self.in_dept.add(p["number"])

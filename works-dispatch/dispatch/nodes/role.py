@@ -94,6 +94,13 @@ DEFAULT = "作業"
 # 中身は roleload.BUILTIN。2026-12-10 に PR の会話を役の無い会話から部署にした。タスク 957fdb）
 PR = "PR"
 
+
+def is_pr(attrs):
+    """その場所の部署が PR・issue の部署（prdept.open_pr が立てた、役 PR の部署）か。部署の属性 company.role だけで決める。
+    前の版が PR の場所に書いた開いた印（company.opened）は、後でその場所を使い直した作業の部署にも残るので見ない（2026-12-11 に
+    guided-resolver で、印の残る作業の部署を一覧の回が PR の部署として開き直した。タスク 18d4d2）。"""
+    return attrs.get("role") == PR
+
 # 部署の席の見え方（herdr の作業場の印 kind と、--tree に役の後ろへ添える字）は「<lifetime> · <context>」の 2 語（per-ask は会話を
 # 引き継ぐ次のタスクが無いので 1 語）で、rent-or-buy を切った部署だけ「rent-or-buy off」を足す。機械が比べ・並べるのは席のキー（seat。
 # 語を「.」でつないだ ASCII の字）で、見せる語（seat_label）は表示にだけ使う（docs/standards/machine-readable-values.md の決まり 3）
