@@ -21,6 +21,7 @@ import unstick
 import rolelaunch
 import wakenames
 import wakequeue
+import wakestate
 from nodes import deliver, keys, provision, role, wake
 from . import scratch
 from .wake_cases import ME, busy_reason, Window, HookBase
@@ -415,6 +416,37 @@ class HookBreak(HookBase):
             self.assertIsNone(wake_handoff.move_due(got, start, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus))
             self.assertEqual(wake_handoff.move_due(got, stop, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus), (opus, False, "wish"))
         self.assertEqual(w.writes, [])
+
+    def test_a_due_move_waits_out_the_grace_for_background_work_and_then_moves(self):
+        # 裏の処理は会話の処理の子で、移すと一緒に止まり、新しい会話へ引き継げない。急ぐ移し（予約・時間帯・選ばない線）は、裏の処理を
+        # 残したターンの終わり（控え waiting_note）から猶予（STOP_GRACE）の間は待ち（HOLD）、過ぎたら移す。会話が動けば待つのをやめ、
+        # 次のターンの終わりに任せる。急がない目安の腕は、裏の処理が残る間は移さない（2026-12-11 の my_notes の部署 AGC は、終わらない
+        # 裏の処理を残して予約のまま移らなかった）
+        opus = rolelaunch.launch_key({"model": "opus"})
+        provision.mark(self.place, self.src, {"role": "担当", "name": "割り振り", "session": "s1", "ask": "a0", "delivered": "a0",
+                                              wakenames.MOVE_TO: "a2", wakenames.LAUNCHED: opus}, self.g)
+        log = os.path.join(scratch(), "talk.jsonl")
+        pathlib.Path(log).write_text(json.dumps({"type": "assistant"}) + "\n", encoding="utf-8")
+        stop = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": log, "background_tasks": [{"id": "b1", "status": "running"}]}
+        got = self.plan()
+        wakestate.waiting_note(got["inbox"], got["place"], "s1", "a0", ["b1"], 1000, log)
+        clock, tried = [1000 + wakestate.STOP_GRACE - 1], []
+        reserved = lambda got_, attrs, light: {"to": "a2", "kind": "wish", "why": "予約"}
+        check = wake_check.checker(got, stop, h=Window(self.place), now=lambda: clock[0], me=lambda: ME,
+                                  restart=lambda got_, key, light=True: tried.append(key) or True, key_of=lambda cwd, a: opus)
+        with mock.patch.object(wake_move, "judge", reserved):
+            self.assertEqual(check(), wake.HOLD)
+            self.assertEqual(tried, [])
+            clock[0] += 1
+            self.assertEqual(check(), ("end", None))
+            self.assertEqual(tried, [opus])
+            with open(log, "a", encoding="utf-8") as f:   # 裏の処理の終わりの知らせで次のターンが動いた
+                f.write(json.dumps({"type": "user"}) + "\n")
+            moved = wake_check.checker(got, stop, h=Window(self.place), now=lambda: clock[0], me=lambda: ME,
+                                       restart=lambda *a, **k: self.fail("動いた会話を移した"), key_of=lambda cwd, a: opus)()
+            self.assertNotIn(moved, (("end", None), wake.HOLD))
+        early = lambda got_, attrs, light: {"to": "a2", "kind": wake_handoff.EASY, "why": "目安"}
+        self.assertIsNone(wake_handoff.move_due(got, stop, self.g.worktree_attrs(self.place), key_of=lambda cwd, a: opus, judge_of=early))
 
     def test_the_early_mark_moves_only_when_the_moment_is_cheap(self):
         # 使用率の目安の腕（kind move）は、移す費用の安い時（wake_move.light）だけ移す。安くなければ judge を light 偽で聞き直し、その答えに従う

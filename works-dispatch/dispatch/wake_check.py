@@ -150,8 +150,18 @@ class _Checker:
         タスクと知らせを渡す）、ほかは None。使用率の目安の腕（kind move）は、この会話が出した子のタスクの返事を待つ間は移さない
         （予約・時間帯・選ばない線の腕は、上限や時間帯で止まる前に移すので待たない）。"""
         found = wake_handoff.move_due(self.got, self.payload, attrs, self.key_of)
-        if found and found[2] == "move" and open_children(self.got, attrs, read=wake_handoff.read_part(self.got)):
+        if found and found[2] == wake_handoff.EASY and open_children(self.got, attrs, read=wake_handoff.read_part(self.got)):
             return None   # 目安の腕は急がない。子の返事を待つ会話は移さない（起動し直すと、子の返事を受ける会話が居なくなる）
+        if found and self.payload.get("background_tasks"):
+            # 急ぐ移しで、会話が裏の処理を残してターンを終えた。裏の処理は会話の処理の子で、移すと一緒に止まり、新しい会話へ引き継げない。
+            # 終われば知らせで次のターンが始まり、そのターンの終わりの待ち受けが移すので、ターンの終わりから猶予（wakestate.STOP_GRACE）の
+            # 間は待ち、過ぎたら裏の処理ごと止めて移す（--move の側も同じ控えと猶予で止める。movelaunch._stop_dept_chat）。前は裏の処理が
+            # 残る間は移さず、終わらない裏の処理を残した会話は、予約がいつまでも移らなかった（2026-12-11 の my_notes の部署 AGC）
+            idle = wakestate.idle_wait(self.got["inbox"], self.got["place"], self.got["session"])
+            if idle is None:
+                return None   # 会話が動いた（次のターンの終わりの待ち受けが決める）か、控えが無い
+            if self.now() - idle["at"] < wakestate.STOP_GRACE:
+                return wake.HOLD   # 間を置いて見直す
         return ("end", None) if found and self.restart(self.got, found[0], light=found[1]) else None
 
     def _unfinished(self, attrs, ask):
@@ -178,7 +188,7 @@ class _Checker:
             return _GO
         # 畳む部署が終わりと印した（--done）。fresh の /clear より先に見る（空にすると印の会話が居なくなる）。
         # 裏の処理が残っていれば、終わりの知らせで始まる次のターンの終わりに畳む。ただし終わらない裏の処理（入力を待ったまま
-        # 止まったコマンドなど）では次のターンが来ないので、wakestate.RETIRE_GRACE 秒を過ぎたら会話ごと止めて畳む（--done が結果報告・
+        # 止まったコマンドなど）では次のターンが来ないので、wakestate.STOP_GRACE 秒を過ぎたら会話ごと止めて畳む（--done が結果報告・
         # メインブランチへ入ったこと・回答待ちの無いことを確かめた後の処理で、タスクに要らない。2026-11-11 に my_notes の調べものが、
         # 読む物の無い cat が入力を待つ裏の処理を残し、約 1 日畳まれなかった。タスク番号 471732）
         # 待つ間に会話が動いた（裏の処理の終わりの知らせで次のターンが始まった）なら、そのターンの終わりの待ち受けに任せる
@@ -196,14 +206,14 @@ class _Checker:
             if left:
                 deliver.log(got["inbox"], {"kind": "retiring", "status": "waiting", "at": finishing[0], "place": got["cwd"],
                                            "session": got["session"], "tasks": chat_talk.running_ids(payload) or len(left),
-                                           "detail": f"裏の処理が残るので、終わるか {wakestate.RETIRE_GRACE // 60} 分たつまで畳むのを待つ"})
-        late = bool(left) and now() - finishing[0] >= wakestate.RETIRE_GRACE
+                                           "detail": f"裏の処理が残るので、終わるか {wakestate.STOP_GRACE // 60} 分たつまで畳むのを待つ"})
+        late = bool(left) and now() - finishing[0] >= wakestate.STOP_GRACE
         if left and not late:
             return wake.HOLD   # 間を置いて見直す（裏の処理が終われば、知らせで始まるターンの終わりの待ち受けに替わる）
         if late:
             deliver.log(got["inbox"], {"kind": "retiring", "status": "late", "at": now(), "place": got["cwd"],
                                        "session": got["session"], "tasks": chat_talk.running_ids(payload) or len(left),
-                                       "detail": f"裏の処理が {wakestate.RETIRE_GRACE // 60} 分たっても終わらないので、会話ごと止めて畳む"})
+                                       "detail": f"裏の処理が {wakestate.STOP_GRACE // 60} 分たっても終わらないので、会話ごと止めて畳む"})
         finishing[:] = [None]   # 走らせるのは 1 度（走らせられなければ印を外して訳を残す。retire_later）
         if retire_later(got, attrs, self.spawn, now):
             return "end", None

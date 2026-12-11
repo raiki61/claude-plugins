@@ -160,7 +160,13 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
     pane = next((p["pane_id"] for p in dept["panes"]), None)
     job = attrs.get("job") or attrs.get("session")
     stopped = (attrs.get("session"), job)   # 止める前の会話の id（止めた後に属性を読み直しても、止めた会話を指す）
-    failed, exited = _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job)
+    idle = idle_of(company, dept, attrs, ports)
+    if idle and not a.if_limited and ports.now() - idle["at"] < wakestate.STOP_GRACE:
+        # 裏の処理は会話の処理の子で、会話を止めると一緒に止まり、新しい会話へ引き継げない。ターンの終わりから猶予の間は止めず
+        # （予約になり、待ち受けが猶予の後に移す。wake_check の _move）、過ぎたら裏の処理ごと止める（終わらない裏の処理で移せなくならない）
+        return NOT_NOW, (f"部署の会話は裏の処理を残してターンを終えているので、裏の処理が終わるか、ターンの終わりから "
+                         f"{wakestate.STOP_GRACE // 60} 分たつまで止めない")
+    failed, exited = _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job, idle)
     if failed:
         return failed
     # 止めた後の属性で続ける。読んだ後、止めるまでの間に前の会話の待ち受けが順番待ちのタスクを渡していれば（属性のタスクと依頼元を
@@ -171,25 +177,42 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
         pass
     _clear_stopped_marks(company, dept, attrs, hold, ports)
     brief = os.path.join(ports.git.git_dir(dept["path"]), "move-brief.md")
-    pathlib.Path(brief).write_text(text_of(attrs) + _handoff_line(os.path.join(ports.git.git_dir(dept["path"]), wakenames.HANDOFF)) + "\n",
-                                   encoding="utf-8")
+    pathlib.Path(brief).write_text(text_of(attrs) + _dropped_line(idle) + _handoff_line(os.path.join(ports.git.git_dir(dept["path"]), wakenames.HANDOFF))
+                                   + "\n", encoding="utf-8")
     ns, tail = _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, [x.name for x in cfg.accounts], stopped)
     repo = config.repo_at(cfg, company["root"], ports.origin)
     rc = task(cfg, repo, ns, ports, extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
     if rc == 0:
-        return 0, None
+        return 0, _dropped_line(idle).strip() or None   # ログの moved の行に、止めた裏の処理を残す
     return rc, _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, ports, exited)
 
 
-def _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job):
+def idle_of(company, dept, attrs, ports):
+    """部署の会話が裏の処理を残してターンを終えた控え（wakestate.idle_wait）か None。読めなければ None（herdr の状態だけで見る）。"""
+    try:
+        return wakestate.idle_wait(deliver.inbox_of(ports.git.common_dir(company["root"])), ports.git.git_dir(dept["path"]), attrs.get("session"))
+    except (gitx.GitError, OSError, TypeError):
+        return None
+
+
+def _dropped_line(idle):
+    """裏の処理を残した会話を止めて起動し直したとき、最初の文とログに足す一文。残していなければ空。"""
+    if not idle:
+        return ""
+    count = f" {idle['tasks']} 本" if idle.get("tasks") else ""
+    return (f" 前の会話がターンの終わりに残していた裏の処理{count}（run_in_background の Bash・裏のサブエージェントなど）は、"
+            "前の会話と一緒に止めた（新しい会話へは引き継げない）。要る物はやり直す。")
+
+
+def _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job, idle=None):
     """部署の裏の会話を止める（窓をシェルに戻し〔_clear_window〕、会話を止め、止まるのを待つ）。(止められなければ (終了の値, 言葉)・止めたら None,
-    窓の前の会話を /exit で終えたか)。"""
+    窓の前の会話を /exit で終えたか)。idle は会話が裏の処理を残してターンを終えた控え（idle_of）。"""
     talk = deliver_target.window(dept)
     if talk and not a.if_limited:
         # 部署の窓で持ち主と話す会話（社長室など）を、ターンの途中や打ちかけの字の上から止めない（窓口の /exit と同じ守り）。
         # 使用上限で止まった会話は、待っても動かないので移す
         try:
-            held = _held(talk, ports, "部署", "止めない", attrs)
+            held = _held(talk, ports, "部署", "止めない", attrs, idle)
         except term.Error as e:
             return (1, f"部署の窓 {talk} を読めない（{e}）"), False
         if held:
@@ -396,12 +419,14 @@ def _exit_held(pane, ports, who, attrs):
     return (NOT_NOW, held) if held else None
 
 
-def _held(pane, ports, who, act, attrs):
+def _held(pane, ports, who, act, attrs, idle=None):
     """窓の会話がターンの途中（herdr の状態が working か blocked）か、入力フィールドに人の打ちかけの字（薄字の候補と、機械が打って
     送られずに残ったコマンド〔wakenames.own_typed。attrs は部署か窓口の属性〕は数えない）が在れば、今は止めない訳。ほかは None。
-    窓を読めなければ term.Error。"""
+    窓を読めなければ term.Error。idle は、会話が裏の処理を残してターンを終えた控え（wakestate.idle_wait）。herdr は裏の処理が動く間、
+    ターンを終えた会話も working と出すので、控えが在れば working をターンの途中と見ない（2026-12-11 の my_notes の部署 AGC は、水曜からの
+    裏のサブエージェント 5 本を残してターンを終えたまま working と出て、--move の予約がいつまでも移らなかった）。"""
     status = (ports.term.agent(pane) or {}).get("agent_status")
-    if status in BUSY:
+    if status in BUSY and not (status == "working" and idle):
         return f"{who}の会話がターンの途中（{status}）なので{act}"
     box = chat.typed(ports.term.read(pane, 40, ansi=True))
     if box and not wakenames.own_typed(box, attrs):

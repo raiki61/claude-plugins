@@ -72,8 +72,9 @@ def compact_forget(inbox, place):
 
 
 LONG_WAIT = 3600   # --tree が「裏の処理を待ったまま動きが無い」と出す、裏の処理を残したターンの終わりからの秒
-RETIRE_GRACE = 600   # 終わりの印（--done）の会話が裏の処理を残してターンを終えたとき、待ち受けが畳むのを待つ秒。過ぎたら会話ごと止めて畳む
-                     # （wake_check.checker。--tree は、その倍を過ぎても印が残る部署を出す。finish_stuck）
+STOP_GRACE = 600   # 会話が裏の処理を残してターンを終えたとき、その会話を止める（畳む・ほかのアカウントへ移す）のを待つ秒。過ぎたら裏の処理ごと
+                   # 止める。畳むのは wake_check の _retire（--tree は、その倍を過ぎても終わりの印が残る部署を出す。finish_stuck）、移すのは
+                   # wake_check の _move と movelaunch._held（idle_wait）。裏の処理は会話の処理の子で、新しい会話へ引き継げない
 TURN_ROWS = ("user", "assistant")   # 会話の記録の行のうち、ターンが動いた印の type（人の文・知らせ・ツールの結果と、答え）
 
 
@@ -142,6 +143,20 @@ def waiting_note(inbox, place, session, ask, tasks, at, transcript=None):
                                      ensure_ascii=False))
 
 
+def idle_wait(inbox, place, session):
+    """会話 session が裏の処理を残してターンを終え、その後にターンが動いていなければ {at: 裏の処理を残して待ち始めた時刻, tasks: 裏の処理の数}。
+    ほかは None（控えが無い・別の会話の控え・その後に会話の記録にターンの行が足された・記録の場所が控えに無い）。herdr は裏の処理が
+    動く間、ターンを終えた会話も working と出すので、ターンの途中かをこれで見分ける（movelaunch._held）。at は keepalive のターンでは
+    進まない（waiting_note）ので、猶予（STOP_GRACE）は keepalive を挟んでも裏の処理を残した最初のターンの終わりから測る。"""
+    got = waiting_of(inbox, place)
+    if (not session or got.get("session") != session or not isinstance(got.get("at"), (int, float))
+            or not isinstance(got.get("transcript"), str) or not isinstance(got.get("pos"), int) or got["pos"] < 0):
+        return None
+    if turned(got["transcript"], got["pos"])[0]:
+        return None
+    return {"at": got["at"], "tasks": _task_count(got)}
+
+
 def waiting_kept(inbox, place):
     """keepalive を送った印を控えに付ける（次のターンの終わりの waiting_note が、そのターンを会話の動きと数えない）。"""
     path = waiting_path(inbox, place)
@@ -177,8 +192,8 @@ def _task_count(got):
 
 def finish_stuck(inbox, place, attrs, now=None):
     """部署が終わりの印（--done。属性 company.finished）を持ったまま、その会話が裏の処理を残して終えたターンの終わりから
-    RETIRE_GRACE の倍の秒を超えても畳まれていなければ {since: そのターンの終わりの時刻, tasks: 待つ裏の処理の数}。ほかは None。
-    待ち受けは RETIRE_GRACE 秒で畳むので、ここに当たるのは、待ち受けが居なくなったなどで畳む者が居ない部署（2026-11-11 に my_notes の
+    STOP_GRACE の倍の秒を超えても畳まれていなければ {since: そのターンの終わりの時刻, tasks: 待つ裏の処理の数}。ほかは None。
+    待ち受けは STOP_GRACE 秒で畳むので、ここに当たるのは、待ち受けが居なくなったなどで畳む者が居ない部署（2026-11-11 に my_notes の
     調べものが、終わらない裏の処理を残して約 1 日畳まれず、持ち主が --tree で見つけた。タスク番号 471732）。裏の処理を残さなかった
     ターンの終わりは、待ち受けがその場で --retire を走らせ、走らせた後の失敗は retires/ の終わりの値で出る（health.py）。"""
     if not attrs.get(wakenames.FINISHED):
@@ -186,7 +201,7 @@ def finish_stuck(inbox, place, attrs, now=None):
     got = waiting_of(inbox, place)
     if not isinstance(got.get("at"), (int, float)) or got.get("session") != attrs.get(wakenames.FINISHED):
         return None
-    if (time.time() if now is None else now) - got["at"] < 2 * RETIRE_GRACE:
+    if (time.time() if now is None else now) - got["at"] < 2 * STOP_GRACE:
         return None
     if isinstance(got.get("transcript"), str) and isinstance(got.get("pos"), int) and turned(got["transcript"], got["pos"])[0]:
         return None   # その後に会話が動いた（裏の処理の終わりの知らせのターンなど）。そのターンの終わりの待ち受けが畳む

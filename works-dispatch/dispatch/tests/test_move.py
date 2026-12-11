@@ -258,6 +258,38 @@ class Move(MoveWorld, unittest.TestCase):
         self.assertEqual(self.stopped, [("c1", "d")])
 
 
+    def test_a_turn_ended_with_background_work_is_not_mid_turn_and_is_stopped_after_the_grace(self):
+        # herdr は裏の処理が動く間、ターンを終えた会話も working と出す。裏の処理を残したターンの終わりの控え（waiting_note）が在り、
+        # その後に会話が動いていなければ、ターンの途中と見ない。裏の処理は会話と一緒に止まるので、猶予（STOP_GRACE）の間は止めずに
+        # 予約し、過ぎたら止めて移し、止めた裏の処理の数を最初の文に書く（2026-12-11 の my_notes の部署 AGC は、予約のまま移らなかった）
+        provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "session": "s-dept", "account": "a1"}, self.g)
+        h = self.ports.term
+        h.screen = self.READY
+        h.agent = lambda pane: {"agent": "claude", "agent_status": "working"}
+        log = os.path.join(scratch(), "talk.jsonl")
+        pathlib.Path(log).write_text(json.dumps({"type": "assistant"}) + "\n", encoding="utf-8")
+        place = self.g.git_dir(self.place)
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            wakestate.waiting_note(self.inbox, place, "s-dept", None, ["b1", "b2"], self.ports.now() - wakestate.STOP_GRACE, log)
+            with open(log, "a", encoding="utf-8") as f:   # 控えの後に会話が動いた: working はターンの途中
+                f.write(json.dumps({"type": "user"}) + "\n")
+            rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
+            self.assertEqual(rc, movelaunch.NOT_NOW, out)
+            self.assertIn("ターンの途中", out)
+            wakestate.waiting_note(self.inbox, place, "s-dept", None, ["b1", "b2"], self.ports.now() - wakestate.STOP_GRACE + 1, log)
+            rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
+            self.assertEqual(rc, movelaunch.NOT_NOW, out)
+            self.assertIn("裏の処理", out)
+            self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_TO], "a2")   # 予約し、待ち受けが猶予の後に移す
+            self.assertEqual((seen, self.stopped), ([], []))
+            wakestate.waiting_note(self.inbox, place, "s-dept", None, ["b1", "b2"], self.ports.now() - wakestate.STOP_GRACE, log)
+            rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.stopped, [("c1", "d")])
+        self.assertIn("裏の処理 2 本", seen[0]["brief"])
+
+
 class FirstText(unittest.TestCase):
     """起動し直した会話への最初の文（movelaunch.first_text）を、訳（why）× 受けているタスクの有無 × 窓口か の表で見る。文の言い回しは見ず、
     差し込む値（アカウント・タスク番号・本文のファイル・ブランチ・窓口の名前）と、訳ごとに文が分かれることを見る。"""

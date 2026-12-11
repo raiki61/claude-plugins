@@ -316,7 +316,7 @@ class Keepalive(unittest.TestCase):
         attrs = {"ask": "a1", "delivered": "a1", "session": "s1", wakenames.FINISHED: "s1"}
         conf = lambda cwd, a, read: None
         wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: attrs, now=lambda: 1000.0)
-        late = 1000.0 + 2 * wakestate.RETIRE_GRACE
+        late = 1000.0 + 2 * wakestate.STOP_GRACE
         self.assertIsNone(wakestate.long_wait(self.inbox, self.place, attrs, now=late + wakestate.LONG_WAIT))   # 結果報告した部署は見ない
         self.assertIsNone(wakestate.finish_stuck(self.inbox, self.place, attrs, now=late - 1))
         self.assertEqual(wakestate.finish_stuck(self.inbox, self.place, attrs, now=late), {"since": 1000.0, "tasks": 1})
