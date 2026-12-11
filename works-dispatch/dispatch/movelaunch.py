@@ -424,7 +424,7 @@ def _held(pane, ports, who, act, attrs, idle=None):
     """窓の会話がターンの途中（herdr の状態が working か blocked）か、入力フィールドに人の打ちかけの字（薄字の候補と、機械が打って
     送られずに残ったコマンド〔wakenames.own_typed。attrs は部署か窓口の属性〕は数えない）が在れば、今は止めない訳。ほかは None。
     窓を読めなければ term.Error。idle は、会話が裏の処理を残してターンを終えた控え（wakestate.idle_wait）。herdr は裏の処理が動く間、
-    ターンを終えた会話も working と出すので、控えが在れば working をターンの途中と見ない（2026-12-11 の my_notes の部署 AGC は、水曜からの
+    ターンを終えた会話も working と出すので、控えが在れば working をターンの途中と見ない（2026-12-11 の my_notes の部署 AGC は、2026-12-09 から動く
     裏のサブエージェント 5 本を残してターンを終えたまま working と出て、--move の予約がいつまでも移らなかった）。"""
     status = (ports.term.agent(pane) or {}).get("agent_status")
     if status in BUSY and not (status == "working" and idle):
