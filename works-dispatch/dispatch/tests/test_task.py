@@ -564,6 +564,9 @@ class Task(TaskWorld, unittest.TestCase):
                 self.assertEqual(rc, want, out)
                 if want:
                     self.assertIn("「直し」という名前の会話がこの会社にもう開いている（アカウント a1）", out)
+                else:
+                    [command] = self.sent(ports)   # 止めた会話のアカウントを避けずに、並びの頭の a1 で起動した
+                    self.assertTrue(command.startswith("claude-a1 --bg --name "), command)
 
     def test_a_conversation_open_in_the_place_is_already_open(self):
         elsewhere = str(pathlib.Path(self.root).parent / "hand-made")
