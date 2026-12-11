@@ -234,12 +234,13 @@ def lag_note(got, attrs, count=None):
     return said + f"{main} に入った直しが要るなら、裏の処理が終わってから、この会話で git merge --ff-only origin/{main} を打って進める"
 
 
-def restartable(got, payload, attrs):
-    """起動し直せる形か（restart_due と move_due の共通の確かめ）。裏の処理が残る・会話の id も裏の会話の id も無い・この会話の起動し直しが
+def restartable(got, payload, attrs, background_ok=False):
+    """起動し直せる形か（restart_due と move_due の共通の確かめ）。裏の処理が残る（background_ok なら数えない。急ぐ移しは、裏の処理の
+    猶予を wake_check の _move が測る）・会話の id も裏の会話の id も無い・この会話の起動し直しが
     もう走っている（company.restarting がこの会話の id。人が打って待ち受けが替わった後など。2 本走らせると同じ部署の会話が 2 つ立ちうる）・
     保留のタスクが在る（company.parked。起動し直すと、保留の答えを返す会話の中身が消える）・部署の作業場がブランチに居ないか、元の clone が
     そのブランチを開いている（provision.task_blockers。--move が移さない）ときは偽。"""
-    if (attrs.get(deliver.PARKED) or payload.get("background_tasks") or not (attrs.get("job") or attrs.get("session"))
+    if (attrs.get(deliver.PARKED) or (payload.get("background_tasks") and not background_ok) or not (attrs.get("job") or attrs.get("session"))
             or attrs.get(wakenames.RESTARTING) == got["session"]):
         return False
     # --task と同じ道で起動し直せない部署（ブランチの決まらない部署・元の clone がそのブランチを開いている）は、--move を走らせて断られる
@@ -253,6 +254,9 @@ def restartable(got, payload, attrs):
     return not provision.task_blockers({"head_office": False, "branch": gitx.branch(got["cwd"])}, source)
 
 
+EASY = "move"   # accounts.early の腕のうち、移す費用の安い時だけ移す急がない物（使用率の目安）。ほかの移す腕（wish・hours・limit）は急ぐ
+
+
 def move_due(got, payload, attrs, key_of=roleshape.launch_key, judge_of=None, light_of=None):
     """ターンの終わり（Stop）に、区切りを待たずにほかのアカウントへ移すか（wake_check の移す段）。移すなら (会社の形の今の値
     〔rolelaunch.launch_key の字〕, 移す費用の安い時か, accounts.early の腕の種類)、ほかは None。腕と移る先は wake_move.judge（accounts.early）が決める:
@@ -260,6 +264,8 @@ def move_due(got, payload, attrs, key_of=roleshape.launch_key, judge_of=None, li
     （move_early_percent）は移す費用の安い時（wake_move.light）だけ移す。文脈の長さを読むのは、目安の腕が移すと答え、タスクの区切り
     （wake_move.boundary）でもないときだけ。ほかの腕では区切りかだけを返し、--if-changed は区切りでなければ --mid-task で決め直す
     （控えを取り直して目安の腕だけが残ったとき、タスクの途中の会話を移さない）。終わりの印（company.finished。--retire が畳む）が在るときと、起動し直せない形（restartable）は移さない。
+    裏の処理が残っても、予約・時間帯・選ばない線の腕（急ぐ移し）は移す答えを返す（猶予を待つのは wake_check の _move）。急がない目安の腕
+    （EASY）は、裏の処理を止めてまで移さない。
     今のアカウントのまま起動し直す名指し（company.move-to が今のアカウント）は、ここでは扱わない（区切りまで待つ。restart_due）。"""
     judge_of = judge_of or wake_move.judge
     light_of = light_of or wake_move.light
@@ -267,12 +273,12 @@ def move_due(got, payload, attrs, key_of=roleshape.launch_key, judge_of=None, li
         return None
     try:
         got_, cheap = judge_of(got, attrs, True), wake_move.boundary(attrs)
-        if got_ and got_["kind"] == "move" and not cheap:
+        if got_ and got_["kind"] == EASY and not cheap:
             cheap = light_of(payload, attrs)
             if not cheap:
                 got_ = judge_of(got, attrs, False)
         # 起動し直せる形か（git を読む）は、移す先が決まってから見る（1 つのアカウントで使う人には、ターンの終わりごとに git も読まない）
-        if not (got_ and got_["to"] and got_["to"] != attrs.get("account")) or not restartable(got, payload, attrs):
+        if not (got_ and got_["to"] and got_["to"] != attrs.get("account")) or not restartable(got, payload, attrs, got_["kind"] != EASY):
             return None
         key = key_of(got["cwd"], attrs)
     except Exception:  # 設定・控え・会社の形を読めなければ移さない（タスクと知らせは今の会話で受ける）

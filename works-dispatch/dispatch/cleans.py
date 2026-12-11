@@ -117,7 +117,7 @@ def _running_note(d, attrs, ports):
     if attrs.get(wakenames.RETIRE_KEPT):
         return f"。終わりの印で畳もうとして残った: {attrs[wakenames.RETIRE_KEPT]}"
     if attrs.get(wakenames.FINISHED):
-        return f"。終わりの印が有る（ターンの終わりに畳む。裏の処理が残れば、終わるか {wakestate.RETIRE_GRACE // 60} 分たってから畳む）"
+        return f"。終わりの印が有る（ターンの終わりに畳む。裏の処理が残れば、終わるか {wakestate.STOP_GRACE // 60} 分たってから畳む）"
     name = d["name"] or d["branch"]
     got = endings.leftover(d["path"], attrs, ports.git, ports.gh)
     if got is None:

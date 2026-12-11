@@ -104,7 +104,7 @@ class HookRetire(HookBase):
         payload = {"hook_event_name": "Stop", "transcript_path": log, "background_tasks": [{"id": "b1", "status": "running"}]}
         check = wake_check.checker(self.plan(), payload, h=Window(self.place), now=lambda: clock[0], spawn=spawn)
         self.assertEqual(check(), wake.HOLD)
-        clock[0] += wakestate.RETIRE_GRACE - 1
+        clock[0] += wakestate.STOP_GRACE - 1
         self.assertEqual(check(), wake.HOLD)
         self.assertEqual(seen, [])
         clock[0] += 1
@@ -129,7 +129,7 @@ class HookRetire(HookBase):
                                   h=Window(self.place), now=lambda: clock[0], spawn=spawn)
         self.assertEqual(check(), wake.HOLD)
         write_line(log, {"type": "user", "message": {"content": "<task-notification>"}})
-        clock[0] += wakestate.RETIRE_GRACE
+        clock[0] += wakestate.STOP_GRACE
         self.assertIsNone(check())
         self.assertIsNone(check())
         self.assertEqual(seen, [])
@@ -152,7 +152,7 @@ class HookRetire(HookBase):
                                   h=w, now=lambda: clock[0], spawn=spawn)
         self.assertEqual(check(), wake.HOLD)
         wake_hook.resume_from_wait({"cwd": self.place, "session_id": "s1"})
-        clock[0] += wakestate.RETIRE_GRACE
+        clock[0] += wakestate.STOP_GRACE
         self.assertIsNone(check())
         self.assertEqual((seen, w.writes), ([], []))
 
