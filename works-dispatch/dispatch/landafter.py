@@ -59,15 +59,20 @@ def _drop_branches(run, ref, branches, landed):
 
 
 def drop_landed(run, branches, landed):
-    """入れたブランチ branches を origin から消す（land.drop_landed）。開いた PR が無いかは gh に問う。出す行の並び。書く口。"""
+    """入れたブランチ branches を origin から消す（land.drop_landed）。そのブランチから開いた PR と、そのブランチをマージ先にした開いた PR が
+    無いかは gh に問う。出す行の並び。書く口。"""
     ports = run.ports
 
     def open_pr(branch):
         try:
-            pr = ports.gh.pr_for_branch(run.repo.repo, branch, env=ports.gh_env(run.repo))
+            env = ports.gh_env(run.repo)
+            pr = ports.gh.pr_for_branch(run.repo.repo, branch, env=env)
+            onto = ports.gh.open_prs_onto(run.repo.repo, branch, env=env)
         except (ghx.GhError, OSError) as e:
             raise LookupError(str(e)) from e
-        return pr.get("number") if pr and pr.get("state") == "OPEN" else None
+        if pr and pr.get("state") == "OPEN":
+            return f"このブランチから開いた PR #{pr.get('number')} が在る"
+        return f"このブランチをマージ先にした開いた PR #{onto[0]} が在る（消すと GitHub が PR を閉じる）" if onto else None
     return land.drop_landed(run.source, run.main, branches, landed, ports.git, open_pr)
 
 

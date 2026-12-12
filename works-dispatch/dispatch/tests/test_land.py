@@ -59,7 +59,18 @@ class FastForwardAfterCi(LandCase):
         code, out = self.land(w, FakePorts(w, gh=gh))
         self.assertEqual(code, 0, out)
         self.assertEqual(w.origin("feat/a"), head)
-        self.assertIn("開いた PR #5 が在るので残した", out)
+        self.assertIn("このブランチから開いた PR #5 が在るので残した", out)
+
+        # 積み重ねた PR のマージ先: 消すと GitHub がその PR を閉じる
+        w = FakeWorld(scratch(dir=self.tmp), CI_FILES)
+        head = w.work()
+        w.g.push(w.dept, head, "feat/a")
+        gh = FakeGh(pulls=[{"number": 7, "state": "OPEN", "head_sha": "0" * 40, "base": "feat/a", "url": "https://pr/7"}])
+        gh.pr_for_branch = lambda repo, branch, env=None, base=None: None   # feat/a から開いた PR は無い
+        code, out = self.land(w, FakePorts(w, gh=gh))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(w.origin("feat/a"), head)
+        self.assertIn("このブランチをマージ先にした開いた PR #7 が在る", out)
 
         w = FakeWorld(scratch(dir=self.tmp), CI_FILES)
         head = w.work()

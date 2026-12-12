@@ -216,8 +216,8 @@ def drop_landed(source, main, branches, landed, g, open_pr):
     """入れたブランチ branches を origin から消す（GitHub がマージした PR の head のブランチを消すのと同じ片付け。--land は PR をマージせずに
     メインブランチを進めるので、GitHub は消さない。2026-12-12 に claude-plugins の origin に、メインブランチの祖先の work/* が 93 本残っていた。
     タスク番号 9536d9）。消すのは、origin の先頭が入れた commit landed の祖先で（origin のブランチの commit が全部メインブランチに在る）、
-    そのブランチから開いた PR が無い物だけ。open_pr(ブランチ) は開いた PR の番号か None で、読めなければ LookupError。読んだ後に push
-    されたら消さない（gitx.drop_remote の expect）。出す行の並び。書く口。"""
+    開いた PR に関わらない物だけ。open_pr(ブランチ) は、消さない訳（そのブランチから開いた PR・そのブランチをマージ先にした開いた PR が在る）
+    か None で、読めなければ LookupError。読んだ後に push されたら消さない（gitx.drop_remote の expect）。出す行の並び。書く口。"""
     out = []
     for b in dict.fromkeys(b for b in branches if b and b != main):
         try:
@@ -231,12 +231,12 @@ def drop_landed(source, main, branches, landed, g, open_pr):
             out.append(f"origin の {b} は、先頭 {tip[:9]} がメインブランチに入っていないので残した")
             continue
         try:
-            number = open_pr(b)
+            why = open_pr(b)
         except LookupError as e:
             out.append(f"origin の {b} は、開いた PR が無いかを読めないので残した（{e}）")
             continue
-        if number is not None:
-            out.append(f"origin の {b} は、開いた PR #{number} が在るので残した")
+        if why:
+            out.append(f"origin の {b} は、{why}ので残した")
             continue
         try:
             g.drop_remote(source, b, tip)

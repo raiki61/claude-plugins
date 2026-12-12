@@ -134,6 +134,9 @@ class FakeGh:
         mine = [x for x in self.pulls if base is None or x["base"] == base]   # gh pr list --base で絞るのと同じ
         return next((x for x in mine if x["state"] == "OPEN"), mine[0] if mine else None)
 
+    def open_prs_onto(self, repo, base, env=None):
+        return [x["number"] for x in self.pulls if x["base"] == base and x["state"] == "OPEN"]
+
     def create_pr(self, repo, branch, base, env=None):
         self.prs.append((branch, base))
         return "https://pr/1"

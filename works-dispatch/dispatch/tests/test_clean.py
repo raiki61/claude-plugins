@@ -155,6 +155,30 @@ class LocalWork(unittest.TestCase):
         clean.stale_branches(src, True)
         self.assertEqual(set(gitx.local_branches(src)) & set(names), {"feat/2", "wip/1", "main"})
 
+    def test_stale_branches_sees_cherry_picked_branches_but_not_merges_that_bring_new_content(self):
+        # 入ったかは git cherry の同じ差分で見る（rebase・cherry-pick で入ったブランチは消す）。merge の commit は git cherry が見ないので、
+        # merge で中身を足したブランチは入っていないとみなして残す（gitx.applied_in）
+        src, path = self.world()
+        who = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        git("-C", path, "switch", "-q", "-c", "picked")
+        pathlib.Path(path, "p.txt").write_text("p\n")
+        git("-C", path, "add", "p.txt")
+        git("-C", path, *who, "commit", "-q", "-m", "p")
+        git("-C", path, "switch", "-q", "--detach", "origin/main")
+        git("-C", path, *who, "cherry-pick", "-q", "picked")   # 同じ差分の別の commit をメインブランチに入れる
+        git("-C", path, "push", "-q", "origin", "HEAD:refs/heads/main")
+        git("-C", src, "fetch", "-q", "origin")
+        git("-C", path, "switch", "-q", "-c", "side", "origin/main")
+        pathlib.Path(path, "s.txt").write_text("s\n")
+        git("-C", path, "add", "s.txt")
+        git("-C", path, *who, "commit", "-q", "-m", "s")
+        git("-C", path, "switch", "-q", "-c", "merged", "origin/main")
+        git("-C", path, *who, "merge", "-q", "--no-ff", "--no-edit", "side")   # merge の commit で、メインブランチに無い中身を足す
+        git("-C", path, "switch", "-q", "--detach")
+        git("-C", src, "branch", "-q", "-D", "side")
+        got = {r["branch"]: r["status"] for r in clean.stale_branches(src, False)}
+        self.assertEqual((got.get("picked"), got.get("merged")), ("would", None))
+
     def test_visited_branches_reads_only_this_worktrees_head_reflog(self):
         # 部署が同じ作業場でブランチを替えても、前に居たブランチを HEAD の reflog（worktree ごと）から読む（タスク 759276）
         src, path = self.world()
