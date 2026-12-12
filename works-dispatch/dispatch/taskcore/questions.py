@@ -117,7 +117,7 @@ def asking(rows):
 
 def questions(rows, view, owner_qs):
     """持ち主の問いの並び（閉じた物も含む。各々に settled〔閉じた時刻か None〕）。1 つの束（groups。元と、of で指した写し）を 1 件にし、
-    ask・deliver・n・text・at（届いた時刻）は代表（rep）の物、id は束の id（元の問い）、since は束で一番早く届いた時刻、members は束の全部の問い
+    ask・deliver・n・text・at（届いた時刻）・reply（答えを届ける先。_reply）は代表（rep）の物、id は束の id（元の問い）、since は束で一番早く届いた時刻、members は束の全部の問い
     （{"deliver", "ask", "n", "file", "severity"}。--settle が全部に閉じた印を書く。severity は束の一番重い段）。1 つの結果報告の行が 2 つのログに在っても 1 度だけ数える。問いの字は
     owner_qs（要約のファイルのパス → [(choose か confirm, 問い, 重大度)] か、読めなければ None。boardview.py が渡す）で引き、読めないか数が
     ログの holders と合わなければ None。severity は束の一番重い段（P0〜P2。古い行は P2）。owner_qs の各件は (choose か confirm, 問い, 重大度) で、
@@ -138,11 +138,19 @@ def questions(rows, view, owner_qs):
         out.append({"id": g["id"], "deliver": rep["deliver"], "n": rep["n"], "kind": rep["kind"], "severity": g["severity"], "ask": rep["ask"],
                     "company": company, "who": (row.get("from") or {}).get("name") if isinstance(row.get("from"), dict) else None,
                     "title": task.get("title"), "text": text_of(rep), "since": g["members"][0]["at"], "at": rep["at"],
-                    "file": rep["file"],
+                    "file": rep["file"], "reply": _reply(row),
                     "settled": g["settled"],
                     "members": [{"deliver": m["deliver"], "ask": m["ask"], "n": m["n"], "file": m["file"], "severity": m["severity"]}
                                 for m in g["members"]]})
     return out
+
+
+def _reply(row):
+    """持ち主の答えを届ける先: 問いを載せた結果報告を受けた会話（結果報告の行の to）。{"wake": 宛先の「会社/名前」か None, "name": 依頼元の
+    名前か None}。問いの答えで次を決めるのは、結果報告を受けて問いを持ち主へ渡した依頼元なので、タスクの状態（部署が次の仕事に移った・
+    畳まれた）によらず、ここへ届ける（タスク c76400）。"""
+    to = row.get("to") if isinstance(row.get("to"), dict) else {}
+    return {"wake": to.get("wake") or None, "name": to.get("name") or None}
 
 
 ACTED = {"ask": "続きのタスクを出した", "for": "--deliver --for で自分の依頼元へ結果報告を回した", "note": "足し（--note）を送った"}   # 閉じ忘れの疑いの訳

@@ -40,7 +40,8 @@ class Settle(unittest.TestCase):
             deliver.log(str(self.inbox), r)
 
     def call(self, **kw):
-        a = argparse.Namespace(**{"settle": None, "before": None, "text": None, "dry_run": False, "copies": False, **kw})
+        a = argparse.Namespace(**{"settle": None, "before": None, "text": None, "dry_run": False, "copies": False, "answer": False, "config": None,
+                                  **kw})
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = boardsettle.settle(a, self.ports, str(self.root))
@@ -134,6 +135,96 @@ class Settle(unittest.TestCase):
         self.assertEqual(self.call(settle=[])[0], 2)
         self.assertEqual(self.call(settle=[], before="来週")[0], 2)
         self.assertEqual(self.settled(), [])
+
+
+class Answer(Settle):
+    """--settle --answer: 持ち主の答えは、タスクの状態（部署が次の仕事に移った・畳まれた）によらず、問いを載せた結果報告を受けた会話へ届き、
+    問いが閉じる（タスク c76400。部署の誰も受けていないタスクの問いに、ボードから答えると止まった）。"""
+
+    def setUp(self):
+        super().setUp()
+        self.told = []
+        tell = mock.patch.object(boardsettle.says, "tell", lambda *x: self.told.append(x) or ("noticed", "待ち受けが渡す"))
+        tell.start()
+        self.addCleanup(tell.stop)
+        self.D3, self.C = rid(501), rid(502)
+        (self.inbox / "d3.md").write_text("+++\nopen = [{question = \"A か B か\", holder = \"owner:choose\"}]\n+++\n", encoding="utf-8")
+        for r in (ask(self.C, 5), {**delivered(self.D3, self.C, 600, [CHOOSE], str(self.inbox / "d3.md")),
+                                   "to": {"name": "窓口", "wake": "co/窓口"}}):
+            deliver.log(str(self.inbox), r)
+
+    def test_the_answer_reaches_who_received_the_delivery_and_closes_the_question(self):
+        rc, out = self.call(settle=[f"{self.D3}#1"], answer=True, text="A にする", from_name="board")
+        self.assertEqual(rc, 0, out)
+        (to, inbox, _, path, line, *_), = self.told
+        self.assertEqual((to, inbox), ("co/窓口", str(self.inbox)))   # 結果報告の行の to.wake と、その結果報告の置き場の受信箱
+        self.assertIn("A にする", line)
+        self.assertIn("board から", line)
+        self.assertEqual(pathlib.Path(path).read_text(encoding="utf-8"), "A にする\n")
+        (row,) = [r for r in self.settled() if r["deliver"] == self.D3]
+        self.assertEqual((row["why"], row["answer"]["to"], row["answer"]["status"]), ("A にする", "co/窓口", "noticed"))
+        rows = deliver.records(str(self.inbox))
+        self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
+
+    def test_a_closed_question_gets_no_second_answer(self):
+        self.call(settle=[f"{self.D3}#1"], answer=True, text="A にする")
+        rc, out = self.call(settle=[f"{self.D3}#1"], answer=True, text="A にする")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.told), 1)
+        self.assertIn("もう閉じている", out)
+
+    def test_dry_run_names_where_the_answer_goes_and_sends_nothing(self):
+        rc, out = self.call(settle=[f"{self.D3}#1"], answer=True, text="A にする", dry_run=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("答えを届ける先: co/窓口", out)
+        self.assertEqual((self.told, [r for r in self.settled() if r["deliver"] == self.D3]), ([], []))
+
+    def test_without_a_receiver_one_question_or_an_answer_it_refuses_and_closes_nothing(self):
+        self.assertEqual(self.call(settle=[f"{self.D3}#1"], answer=True)[0], 2)                      # 答えの字が無い
+        self.assertEqual(self.call(settle=[A], answer=True, text="A")[0], 2)                         # 問いが 2 つに当たる
+        self.assertEqual(self.call(settle=["111111#1"], answer=True, text="A")[0], 2)                # 受けた会話の宛先の無い結果報告
+        self.assertEqual(self.call(settle=[], before="2026-12-01", answer=True, text="A")[0], 2)
+        self.assertEqual((self.told, self.settled()), ([], []))
+
+    def test_an_answer_to_a_copied_question_goes_to_who_received_the_top_copy(self):
+        other, (E1, E2, E3), _ = self.copies()
+        rows = [r for r in deliver.records(str(self.inbox)) if r.get("id") == E3]
+        self.assertEqual(len(rows), 1)
+        deliver.log(str(self.inbox), {**rows[0], "id": rid(304), "at": 450, "holders": rows[0]["holders"], "to": {"name": "司令塔", "wake": "co/司令塔"}})
+        rc, out = self.call(settle=[E1], answer=True, text="B にする")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([x[0] for x in self.told], ["co/司令塔"])   # 束の代表（一番上へ返した写し）を受けた会話
+
+
+class Tell(unittest.TestCase):
+    """says.tell: 宛先のログに知らせ（kind note）を置く。待ち受けが居れば待ち受けが渡し、宛先の会話を引けなくても知らせは残す。"""
+
+    def setUp(self):
+        import says
+        self.says = says
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.inbox = str(pathlib.Path(self.tmp.name, "inbox"))
+        pathlib.Path(self.inbox).mkdir()
+        self.ports = types.SimpleNamespace(now=lambda: 1000.0, git=types.SimpleNamespace(common_dir=lambda cwd: None))
+
+    def notices(self):
+        return [r for r in deliver.records(self.inbox) if isinstance(r.get("to"), str)]
+
+    def test_a_listener_hands_it_over(self):
+        with mock.patch.object(self.says.wakemark, "listening", lambda inbox, to: {"names": [to]}):
+            got = self.says.tell("co/窓口", self.inbox, "aid", "/p", "1 行", None, self.ports, "/x", [])
+        self.assertEqual(got[0], "noticed")
+        self.assertEqual([(r["to"], r["kind"], r["text"]) for r in self.notices()], [("co/窓口", "note", "1 行")])
+
+    def test_an_unknown_receiver_still_gets_the_notice_in_the_log(self):
+        def gone(*_):
+            raise self.says.term.Error("herdr が無い")
+        with mock.patch.object(self.says.wakemark, "listening", lambda inbox, to: None), mock.patch.object(self.says.roster, "survey", gone):
+            status, detail = self.says.tell("co/窓口", self.inbox, "aid", "/p", "1 行", None, self.ports, "/x", [])
+        self.assertEqual(status, "posted")
+        self.assertIn("待ち受けが張られたら届く", detail)
+        self.assertEqual([r["to"] for r in self.notices()], ["co/窓口"])
 
 
 class Server(unittest.TestCase):
