@@ -160,7 +160,7 @@ class Answer(Settle):
         self.assertEqual((to, inbox), ("co/窓口", str(self.inbox)))   # 結果報告の行の to.wake と、その結果報告の置き場の受信箱
         self.assertIn("A にする", line)
         self.assertIn("board から", line)
-        self.assertEqual(pathlib.Path(path).read_text(encoding="utf-8"), "A にする\n")
+        self.assertEqual((pathlib.Path(path).parent, pathlib.Path(path).read_text(encoding="utf-8")), (self.inbox, "A にする\n"))
         (row,) = [r for r in self.settled() if r["deliver"] == self.D3]
         self.assertEqual((row["why"], row["answer"]["to"], row["answer"]["status"]), ("A にする", "co/窓口", "noticed"))
         rows = deliver.records(str(self.inbox))
