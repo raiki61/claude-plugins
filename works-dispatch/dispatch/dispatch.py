@@ -249,9 +249,7 @@ def _parser_areas_land(ap):
     ap.add_argument("--detach", action="store_true", help="--board と一緒に: 裏で起動して終わる（記録は ~/.cache/works-dispatch/board.log）")
     ap.add_argument("--restart", action="store_true", help="--board と一緒に: 同じポートで動いている --board を止めてから起動し直す（プラグインを更新した後など）")
     ap.add_argument("--settle", metavar="タスク番号[#番号]", nargs="*", help="持ち主が担当者の未解決の質問を閉じた印をログに残す（結果報告かタスク番号。"
-                    "#番号でその結果報告の何番目の問いだけ。--text に訳。--board から消える。--answer で答えを届けてから閉じる）")
-    ap.add_argument("--answer", action="store_true", help="--settle と一緒に: --text を持ち主の答えとして、問いを載せた結果報告を受けた会話へ"
-                    "届けてから閉じる（問いの番号 1 つだけ。部署が次の仕事に移った・畳まれた後でも届く）")
+                    "#番号でその結果報告の何番目の問いだけ。--text に訳。--board から消える）")
     ap.add_argument("--before", metavar="日付", help="--settle と一緒に: この日時（ローカルの時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）より前に"
                     "結果報告された持ち主の問いを全部閉じる（溜まった物の片づけ。--dry-run で数だけ見る）")
     ap.add_argument("--copies", action="store_true", help="--settle と一緒に: 上へ写して返した問いの写しの側だけ閉じて、元の側（下のタスクの"

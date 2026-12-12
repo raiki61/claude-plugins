@@ -233,17 +233,6 @@ class Settle(Env):
     def test_bad_question_id_is_400(self):
         self.assertEqual(core(self.env, Fake()).settle("../x", {}, "memoria")[0], 400)
 
-    def test_an_answer_is_passed_on_and_where_it_went_comes_back(self):
-        fake = Fake(settle={"rc": 0, "said": "ok", "closed": 1, "answer_to": "co/窓口"})
-        code, got = core(self.env, fake).settle("abcdef#1", {"answer": "A にする"}, "memoria")
-        self.assertEqual((code, got["answer_to"]), (200, "co/窓口"))
-        self.assertEqual(fake.calls[-1][1]["answer"], "A にする")
-
-    def test_answer_must_be_text_alone(self):
-        c = core(self.env, Fake())
-        for body in ({"answer": 1}, {"answer": "  "}, {"answer": "A", "why": "B"}):
-            self.assertEqual(c.settle("abcdef#1", body, "memoria")[0], 400, body)
-
 
 class Claim(Env):
     def setUp(self):
@@ -362,10 +351,12 @@ class Routes(Env):
         self.assertEqual(headers.get("X-Frame-Options"), "DENY")
         self.assertNotIn("Access-Control-Allow-Origin", headers)
 
-    def test_the_page_key_answers_through_the_settle_route_as_board(self):
-        # ページの「送る」と同じ要求（答えを届けて閉じる）。書いた人の名前は board（閉じの記録の from と、届けた答えの送り手に残る）
-        self.assertEqual(self.call("POST", "/api/v1/questions/abcdef%231/settle", token=self.page_key, body={"answer": "A にする"})[0], 200)
-        self.assertEqual(self.seen, [("settle", "abcdef#1", api_core.PAGE)])
+    def test_the_page_key_answers_through_the_note_and_settle_routes_as_board(self):
+        # ページの「送る」と同じ 2 つの要求。書いた人の名前は board（足しと閉じの記録の from に残る）
+        code, _, _ = self.call("POST", f"/api/v1/tasks/{TID}/notes", token=self.page_key, body={"text": "A にする"})
+        self.assertEqual(code, 200)
+        self.assertEqual(self.call("POST", "/api/v1/questions/abcdef%231/settle", token=self.page_key, body={"why": "A にする"})[0], 200)
+        self.assertEqual(self.seen, [("note", TID, "A にする", api_core.PAGE), ("settle", "abcdef#1", api_core.PAGE)])
 
     def test_a_post_from_another_origin_is_refused_before_the_token_is_read(self):
         port = self.server.server_address[1]
@@ -414,12 +405,9 @@ class Entries(unittest.TestCase):
         def run(cmd, **kw):
             seen["cmd"] = cmd
             return types.SimpleNamespace(returncode=0, stdout="", stderr="")
-        _, note, settle = apicmds.api_entries("/x", env={}, run=run)
+        _, note, _ = apicmds.api_entries("/x", env={}, run=run)
         note({"task": TID, "text": "--board", "boss": "-x", "via": "api", "id": NID})
         self.assertIn("--text=--board", seen["cmd"])
-        settle({"question": "abcdef#1", "answer": "--A", "boss": "board", "via": "api"})
-        self.assertIn("--answer", seen["cmd"])
-        self.assertIn("--text=--A", seen["cmd"])
         self.assertIn("--from-name=-x", seen["cmd"])
         args = dispatch._parser().parse_args(seen["cmd"][2:])
         self.assertEqual((args.text, args.from_name, args.note), ("--board", "-x", TID))
