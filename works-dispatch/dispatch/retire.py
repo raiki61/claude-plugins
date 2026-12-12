@@ -24,7 +24,10 @@
    依頼元が --retire で畳む。2026-10-20 に、origin に push 済みの中止した部署が「メインブランチに入っていない」で残った。タスク番号 d28a74）。
 3. 会話が動いていれば、窓の attach の画面をシェルに戻し（launch.to_shell。attach が開いたままだと会話を再開させる）、claude stop で
    止め、--move と同じ回数だけ止まったかを読み戻す。一覧に処理の番号（pid）の無い会話は、動く処理が無いので止まったとみなす。
-4. --clean と同じ部品（clean.retire）で片付ける。
+3a. --dry-run なら、2 の確かめの後で、止める会話・消す会話（部署の前の会話も）・消す場所を出して終える（何も止めず消さない）。1b の
+   作業場が先に消えた部署も同じ。2026-12-12 に --retire が --dry-run を見ずに部署を畳んだ（タスク番号 7acbb6）。
+4. --clean と同じ部品（clean.retire）で片付ける。部署の会話は、今の会話と、作業場で終わった前の会話（--move が前のアカウントに止めて
+   残した物。clean.departments の former）を一緒に消す。
 
 止められなかった・消せなかったときは、そのまま残し、残った訳を部署の属性 company.retire-kept に書く（--clean の一覧に出る）。
 打ち直しや見直しの回りは持たない。片付けたか残したかは、会社の受信箱のログに kind retired で残す。
@@ -56,7 +59,7 @@ def retire(a, ports, cwd, rows, reasons, task=None):
     """--retire。rows は cleans._department_rows、reasons は cleans.DEPT_REASONS。task は deptstart._task（部署を立てる道。
     渡せば、per-ask の受け持ちの素の名前の部署の順番待ちをタスクごとの部署へ回す。spread）。終了の値（2 は確かめで断った）。"""
     run = _Retire(a, ports, cwd, rows, reasons, task)
-    for stage in (run.find, run.spread_queue, run.check, run.stop, run.recheck):
+    for stage in (run.find, run.spread_queue, run.check, run.preview, run.stop, run.recheck):
         done = stage()
         if done is not None:
             return done
@@ -140,6 +143,11 @@ class _Retire:
             print("\n".join(notes + [f"止めた: 部署 {retirelost.title(e)} は作業場 {e['path']} が先に消えていて、元の clone が分からない。"
                                        "会話の一時の置き場を写す先を決めるため、会社の場所（本社か部署の作業場）から打ち直す"]))
             return 2
+        if self.a.dry_run:
+            print("\n".join(notes + [f"部署 {retirelost.title(e)}（作業場 {e['path']} は先に消えていた）を畳む見立て: 会話 "
+                                       f"{'・'.join(retirelost.jobs(e)) or '無し'} を止めて消し、端末の作業場 {e['workspace'] or '無し'} を閉じる"
+                                       "（--dry-run なので何もしていない）"]))
+            return 0
         inbox = deliver.inbox_of(ports.git.common_dir(source))
         ok, detail = retirelost.retire(e, source, ports)
         deliver.log(inbox, {"kind": "retired", "at": ports.now(), "name": retirelost.title(e), "path": e["path"], "lost": True,
@@ -154,7 +162,10 @@ class _Retire:
         return next((r for r in got if os.path.realpath(r["path"]) == os.path.realpath(self.path)), None)
 
     def kept(self, why, code=1):
-        """残した訳を属性 company.retire-kept とログに書いて出す。code。"""
+        """残した訳を属性 company.retire-kept とログに書いて出す（--dry-run なら出すだけ）。code。"""
+        if self.a.dry_run:
+            print("\n".join(self.notes + [f"部署 {self.where} は畳まない見立て（{why}。--dry-run なので何も書いていない）"]))
+            return code
         try:
             provision.mark(self.path, self.company["root"], {wakenames.RETIRE_KEPT: why}, self.ports.git)
         except (gitx.GitError, OSError):  # noqa: S110
@@ -179,7 +190,7 @@ class _Retire:
     def spread_queue(self):
         """per-ask の受け持ちの素の名前で立った部署なら、順番待ちをタスクごとの部署へ回す（retire の 1a）。"""
         duty = deliver_target.stray_duty(self.company, self.dept)
-        if duty and self.task is not None and os.path.isdir(self.path):
+        if duty and self.task is not None and os.path.isdir(self.path) and not self.a.dry_run:
             place = self.ports.git.git_dir(self.path)
             if place:
                 spread(self.a, self.ports, self.company, duty, wakequeue.queued(self.inbox, place), self.task)
@@ -225,6 +236,17 @@ class _Retire:
         elif not before["removable"]:
             return self.kept(self.reasons[before["reason"]], 2)
         return None
+
+    def preview(self):
+        """--dry-run なら、止める会話・消す会話と場所を出して 0（何も止めず消さない）。ほかは None。"""
+        if not self.a.dry_run:
+            return None
+        r = self.before
+        talks = [x.get("id") or x.get("sessionId") for x in r.get("former") or []] + ([r["session"]] if r.get("session") else [])
+        stop = f"会話 {self.r['session']} を止め、" if self.r["reason"] == "running" else ""
+        print("\n".join(self.notes + [f"部署 {self.where} を畳む見立て: {stop}会話 {'・'.join(talks) or '無し'} を消し、"
+                                       f"作業場 {self.path} とローカルのブランチ {r['branch'] or '-'} を消す（--dry-run なので何もしていない）"]))
+        return 0
 
     def stop(self):
         """会話が動いていれば、窓をシェルに戻して止め、止まったのを読み戻し、止めた後の行をもう一度確かめる（retire の 3）。"""

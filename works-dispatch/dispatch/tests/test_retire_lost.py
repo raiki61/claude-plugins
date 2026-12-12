@@ -38,6 +38,13 @@ class RetireLost(RetireWorld, unittest.TestCase):
         got = self.retired()
         self.assertEqual([(r["name"], r["path"], r["lost"], r["status"]) for r in got], [("調べ", self.place, True, "done")])
 
+    def test_retire_dry_run_says_what_it_would_fold_and_touches_nothing(self):
+        rc, out = self.main(self.src, "--retire", "調べ", "--dry-run")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("を畳む見立て", out)
+        self.assertEqual((self.stopped, self.removed, self.retired()), ([], [], []))
+        self.assertNotIn(("close_workspace", self.ws), self.ports.term.writes)
+
     def test_retire_finds_it_by_the_conversation_id_when_the_terminal_workspace_is_gone_too(self):
         self.ports.term.close_workspace(self.ws)
         self.ports.term.writes.clear()
