@@ -181,7 +181,7 @@ class States(unittest.TestCase):
         f = "/s/d.md"
         self.rows = [
             ask(x["a"], 1), {"id": x["a"], "kind": "withdrawn", "at": 2}, delivered(rid(101), x["a"], 3, [CHOOSE], f),
-            ask(x["b"], 1), delivered(rid(102), x["b"], 3, [CHOOSE], f),
+            ask(x["b"], 1), {**delivered(rid(102), x["b"], 3, [CHOOSE], f), "to": {"name": "窓口", "wake": "co/窓口"}},
             ask(x["c"], 1), delivered(rid(103), x["c"], 3, [CHOOSE], f),
             {"id": rid(104), "kind": SETTLED, "at": 4, "deliver": rid(103), "ask": x["c"], "n": None},
             ask(x["e"], 1), {"id": x["e"], "kind": "waiting", "at": 2, "why": "持ち主の答え"},
@@ -208,15 +208,16 @@ class States(unittest.TestCase):
         self.assertEqual({k: self.asks[x[k]]["state"] for k in want}, {**want, "j": "working"})
 
     @staticmethod
-    def q(n):
-        """結果報告 rid(n) の 1 番目の問い「一」（時刻 3 に届いた物。前に答えた問いも閉じ忘れの疑いも無い）の項目。"""
+    def q(n, reply=None):
+        """結果報告 rid(n) の 1 番目の問い「一」（時刻 3 に届いた物。前に答えた問いも閉じ忘れの疑いも無い）の項目。reply は答えを届ける先
+        （その結果報告を受けた会話の「会社/名前」。結果報告の行に to.wake が無ければ None）。"""
         return {"id": f"{rid(n)}#1", "deliver": rid(n), "n": 1, "kind": "choose", "severity": "P2", "text": "一", "since": 3, "at": 3,
-                "after": None, "forgot": None}
+                "after": None, "forgot": None, "reply": reply}
 
     def test_entries_carry_the_key_and_owner_questions_only_when_input_required(self):
         x = self.asks
         b, c, e = (x[self.ids[k]] for k in "bce")
-        self.assertEqual(b["questions"], [self.q(102)])
+        self.assertEqual(b["questions"], [self.q(102, reply="co/窓口")])   # 答えは結果報告を受けた会話へ届く
         self.assertEqual(b["key"], f"{self.ids['b']}:input_required")   # 知らせの鍵はタスク番号と状態（設計 5「知らせ」）
         self.assertEqual(c["questions"], [])   # 閉じた問いは出さない
         self.assertEqual(c["key"], f"{self.ids['c']}:completed")
