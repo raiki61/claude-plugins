@@ -401,7 +401,8 @@ class Core:
 
     def settle(self, qid, body, who, via="api"):
         """POST /api/v1/questions/<問いの番号>/settle。閉じ直しは 200 に already: true。本文の answer（持ち主の答え）は、問いを載せた結果報告を
-        受けた会話へ届けてから閉じ（CLI の --settle --answer）、届けた先を answer_to に返す。もう閉じた問いには届けない（already: true）。"""
+        受けた会話へ届けてから閉じ（CLI の --settle --answer）、届けた先を answer_to に、届け方（noticed は宛先の待ち受けか会話へ渡した、
+        posted は知らせをログに置いただけ）を answer_status に返す。もう閉じた問いには届けない（already: true）。"""
         if not QUESTION_RE.match(qid or ""):
             return 400, {"reason": "bad_request", "said": "問いの番号は <結果報告かタスクの番号>#<n> の形"}
         why, answer = body.get("why"), body.get("answer")
@@ -414,7 +415,8 @@ class Core:
         got = self.settle_entry({"question": qid, "why": why, "answer": answer, "boss": who, "via": via})
         if got.get("rc"):
             return (422 if got["rc"] == 2 else 500), {"reason": "refused", "said": got.get("said")}
-        return 200, {"question": qid, "already": bool(got.get("already")), "closed": got.get("closed") or 0, "answer_to": got.get("answer_to")}
+        return 200, {"question": qid, "already": bool(got.get("already")), "closed": got.get("closed") or 0,
+                     "answer_to": got.get("answer_to"), "answer_status": got.get("answer_status")}
 
     # ---- タスクを取る ----
 

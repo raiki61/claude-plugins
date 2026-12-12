@@ -1192,7 +1192,8 @@ async function post(path, body) {   // 書き込みの道を呼ぶ。2xx でな�
   throw e;
 }
 async function sendAnswer(withAnswer) {   // 送る: 答えを結果報告を受けた会話へ届けて閉じる。答えずに閉じる: 閉じるだけ
-  // 届けると閉じるは 1 つの要求（--settle --answer）。もう閉じた問いには届けない（already）ので、送り直しても答えは重ならない
+  // 届けると閉じるは 1 つの要求（--settle --answer）。サーバーは問いごとのロックの中で届けて閉じ、答えの番号を問いから決めるので、
+  // 送り直しや 2 つのタブからの送信でも、1 つの問いに届く答えは 1 本だけ
   const s = answering;
   const text = $("answer-text").value.trim();
   if (!s || s.sending) return;   // 送っている間の Ctrl+Enter と二度押しは受けない
@@ -1206,13 +1207,16 @@ async function sendAnswer(withAnswer) {   // 送る: 答えを結果報告を受
                            withAnswer ? {answer: text} : {why: text || "ボードから答えずに閉じた"});
     answering = null;
     $("answer").close();
+    const to = got && got.answer_to ? ` ${got.answer_to} ` : "";
     toast(got && got.already ? "質問はもう閉じていました（答えは届けていません）"
-          : withAnswer ? `答えを${got && got.answer_to ? ` ${got.answer_to} に` : ""}届け、質問を閉じました` : "質問を閉じました");
+          : !withAnswer ? "質問を閉じました"
+          : got && got.answer_status === "posted" ? `答えを${to}宛てにログへ置き、質問を閉じました（宛先の会話が見つからないので、その会話が起きたときに届きます）`
+          : `答えを${to}に届け、質問を閉じました`);
   } catch (e) {
     // 断られた（4xx）なら同じ要求を送り直しても同じに断られるので、送り直しを勧めない。届いたか分からない失敗（5xx・つながらない）だけ勧める
     const refused = e.status >= 400 && e.status < 500;
     answerSay(`送れませんでした（${e.message}）。` + (refused ? "理由を直すか、答えを会話で伝えてから「答えずに閉じる」を使ってください"
-                                                          : "もう一度押すと送り直します"), true);
+                                                          : "もう一度押すと送り直します（前の送信で届いていれば、届け直さずに閉じます）"), true);
   } finally {
     s.sending = false;
     acts.forEach(b => { b.disabled = false; });
