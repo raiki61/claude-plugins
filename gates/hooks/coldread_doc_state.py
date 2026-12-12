@@ -1,5 +1,5 @@
 """coldread-gate.py の部品: ローカルの文書の初見読みの状態の置き場と帳面。
-置き場のパス・1 回の終わりの読みの時間と数の上限・役の名前と待ちの一覧の場所・帳面(JSON の行)の読み書き・読んだ中身の一覧・
+置き場のパス・1 回の終わりの読みの時間と数の上限・役の名前と待ちの一覧の場所・帳面(JSON の行)の読み書き・読んだ中身の一覧・詰まりを返した文の一覧・
 指摘の全文の書き出しを持つ。ほかの coldread_doc_* の部品はここを読み、ここは文書の部品を読まない。"""
 import json
 import os
@@ -24,10 +24,13 @@ DOC_STOP_TIMEOUT = 900   # hooks.json の Stop・SubagentStop の timeout。変�
 # 見直しの指摘)。上限は、DOC_WORKERS 本ずつ並べた読みが、読みの外の手間の 60 秒を残して timeout に収まる巡の数
 DOC_READ_MAX = DOC_WORKERS * ((DOC_STOP_TIMEOUT - 60) // DOC_READ_TIMEOUT)
 DOC_SEEN_KEEP = 5000  # 読んだ中身のハッシュを覚える数
+DOC_TOLD_KEEP = 5000  # 詰まりを返した文(文書と行の組)のハッシュを覚える数
 DOC_FINDINGS_KEEP = 200  # 親に返す指摘を書き出したファイルを残す数(古いものから消す)
 DOC_DIR = os.path.join(STATE_DIR, "docs")
 DOC_LOG = os.path.join(STATE_DIR, "docs.log")
 DOC_SEEN = os.path.join(DOC_DIR, "seen")
+# 書き手に詰まりとして返した文(文書と行の組)のハッシュの一覧。coldread_docs の _drop_told が読む
+DOC_TOLD = os.path.join(DOC_DIR, "told")
 DOC_FINDINGS = os.path.join(DOC_DIR, "findings")
 # 待ちの一覧に書き足す・一覧を取る・一覧に戻すときのロック(全部の役で 1 つ。役ごとに置くと、ロックのファイルが会話の数だけ残る)
 DOC_PENDING_LOCK = os.path.join(DOC_DIR, "pending")
@@ -108,39 +111,50 @@ def _note(path, rows):
 
 
 def _seen():
-    return set(_seen_list())
+    return set(_digests(DOC_SEEN))
 
 
 def _remember(digests):
     if digests:
-        _rewrite_seen(lambda old: [*old, *digests][-DOC_SEEN_KEEP:], "読んだ中身の一覧に書けない(同じ中身をまた読む)")
+        _rewrite(DOC_SEEN, lambda old: [*old, *digests][-DOC_SEEN_KEEP:], "読んだ中身の一覧に書けない(同じ中身をまた読む)")
 
 
 def _forget(digests):
     """覚えた中身のハッシュから digests を外す(読む前に覚えたが、読めなかった物)。"""
     if digests:
         drop = set(digests)
-        _rewrite_seen(lambda old: [d for d in old if d not in drop], "読んだ中身の一覧から外せない(読めなかった中身を次も読まない)")
+        _rewrite(DOC_SEEN, lambda old: [d for d in old if d not in drop], "読んだ中身の一覧から外せない(読めなかった中身を次も読まない)")
 
 
-def _rewrite_seen(new_lines, failed):
-    """覚えた中身の一覧を new_lines(今の一覧) に書き直す。書けなければ failed を残す。"""
+def _told():
+    return set(_digests(DOC_TOLD))
+
+
+def _tell(digests):
+    """詰まりとして返した文のハッシュ digests を覚える。"""
+    if digests:
+        _rewrite(DOC_TOLD, lambda old: [*old, *digests][-DOC_TOLD_KEEP:], "詰まりを返した文の一覧に書けない(同じ文への詰まりをまた返す)")
+
+
+def _rewrite(path, new_lines, failed):
+    """ハッシュの一覧 path を new_lines(今の一覧) に書き直す。書けなければ failed を残す。"""
     try:
-        with _locked(DOC_SEEN):   # 並んだ読みどうしで、片方が覚えた分を書き直しで消さない
-            lines = new_lines(_seen_list())
-            _replace_text(DOC_SEEN, "\n".join(lines) + ("\n" if lines else ""))
+        with _locked(path):   # 並んだ読みどうしで、片方が覚えた分を書き直しで消さない
+            lines = new_lines(_digests(path))
+            _replace_text(path, "\n".join(lines) + ("\n" if lines else ""))
     except OSError as exc:
         _lost(failed, exc)
 
 
-def _seen_list():
+def _digests(path):
+    """ハッシュの一覧 path の中身(古い順)。無ければ []。"""
     try:
-        with open(DOC_SEEN, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return f.read().split()
     except FileNotFoundError:
         return []
     except (OSError, UnicodeDecodeError) as exc:
-        _lost("読んだ中身の一覧を読めない(全部を読み直す)", exc)
+        _lost("ハッシュの一覧を読めない(%s。覚えていない物として扱う)" % path, exc)
         return []
 
 
