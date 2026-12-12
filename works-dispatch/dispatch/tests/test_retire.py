@@ -132,6 +132,34 @@ class Retire(RetireWorld, unittest.TestCase):
         self.assertFalse(os.path.exists(self.place))
         self.assertEqual([r["status"] for r in self.retired()], ["done"])
 
+    def test_retire_removes_the_ended_former_talks_at_the_room_but_not_a_live_one(self):
+        # --move は前のアカウントの会話を止めて残す。畳むときに今の会話だけを消すと、前の会話とその一時の置き場が残り続けた（タスク番号 7acbb6）
+        now = self.ports.list_sessions
+        self.ports.list_sessions = lambda cdir, include_done=False: now(cdir, include_done) + [
+            {"id": "m", "sessionId": "s-moved", "cwd": self.place, "state": "stopped"},   # --move が止めて残した前の会話
+            {"id": "n", "sessionId": "s-sub", "cwd": os.path.join(self.place, "sub"), "state": "done"},   # 作業場の下のフォルダで終わった会話
+            {"id": "x", "sessionId": "s-idle", "cwd": self.place, "state": "done", "pid": 77},   # 手が空いただけで処理の生きた会話
+            {"id": "o", "sessionId": "s-other", "cwd": self.place + "-other", "state": "done"}]   # 名前の頭が同じほかの場所
+        rc, out = self.main(self.src, "--retire", "調べ")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.removed, ["m", "n", "d"])
+        self.assertFalse(os.path.exists(self.place))
+
+    def test_retire_dry_run_stops_writes_and_removes_nothing(self):
+        # 2026-12-12 に --retire が --dry-run を見ずに部署を畳んだ（タスク番号 7acbb6）
+        rc, out = self.main(self.src, "--retire", "調べ", "--dry-run")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("を畳む見立て", out)
+        self.assertEqual((self.stopped, self.removed, self.retired()), ([], [], []))
+        self.assertTrue(os.path.exists(self.place))
+        provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
+        self.g.commit(self.place, {}, "x")
+        rc, out = self.main(self.src, "--retire", "調べ", "--dry-run")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("ローカルにしか無い commit", out)
+        self.assertEqual(self.retired(), [])   # 残す訳もログと属性に書かない
+        self.assertNotIn(wakenames.RETIRE_KEPT, self.g.worktree_attrs(self.place))
+
     def test_retire_stops_nothing_while_work_would_be_lost_and_says_why_in_clean(self):
         provision.mark(self.place, self.src, {"ask": "q1", "delivered": "q1"}, self.g)
         self.g.commit(self.place, {}, "x")

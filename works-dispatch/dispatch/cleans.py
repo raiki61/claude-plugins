@@ -49,7 +49,7 @@ def _department_rows(cfg, repo, ports, found, notes, assume_stopped=()):
     look = _DeptLookup(ports, listed, main, assume_stopped)
     return clean.departments(found, ports.attrs, look.session_of, ports.is_clean,
                              lambda path: ports.unpushed(path, landed=lambda: look.kept_on_github(path)), look.landed, ports.head_sha,
-                             source=repo.source, queued=look.queued, waiting=look.waiting)
+                             source=repo.source, queued=look.queued, waiting=look.waiting, talks=look.talks())
 
 
 class _DeptLookup:
@@ -72,6 +72,10 @@ class _DeptLookup:
                 if s.get("cwd") and os.path.realpath(s["cwd"]) == os.path.realpath(path)]
         live = [s for s in here if not clean.ended(s)]
         return next(iter(live), None) or next((s for s in here if s.get("id") == attrs.get("job")), None)
+
+    def talks(self):
+        # 全アカウントの会話（終わった物も）。clean.departments が部署の前の会話（--move で前のアカウントに止めて残した物）を引く
+        return [self.entry(acc, s) for acc, items in self.listed.values() for s in items]
 
     def queued(self, path):
         ports = self.ports
@@ -281,6 +285,7 @@ def _print_departments(depts, ports):
         kept = len(cleankeep.tmp_entries(chat.job_tmp(d["config_dir"], d["session"], ports.account_env))) if d["removable"] and d["session"] else 0
         print(f"部署 {d['name'] or '-'} {d['branch'] or '（ブランチ無し）'}  {d['state']}  "
               + (("消せる" + (f"（会話の一時の置き場の {kept} 件は、共通の .git の company/kept-tmp/ に写してから消す）" if kept else "")
+                  + (f"（前の会話 {'・'.join(x.get('id') or x.get('sessionId') or '-' for x in d['former'])} も消す）" if d.get("former") else "")
                   + _boards_note(d["path"], ports))
                  if d["removable"] else f"残す（{DEPT_REASONS[d['reason']]}{_running_note(d, ports.attrs(d['path']), ports)}）"))
 
