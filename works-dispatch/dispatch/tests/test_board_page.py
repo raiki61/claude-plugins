@@ -27,11 +27,10 @@ class PageFile(unittest.TestCase):
         self.assertEqual(re.findall(r"\bimport\s*\(|\bimportScripts\s*\(", self.text), [])
 
     def test_the_page_writes_only_answers_through_the_api_with_the_bearer_key(self):
-        # GET でない fetch は 1 か所（post）だけで、行き先は質問を閉じる /api/v1/ の道だけ（答えは閉じる要求の answer で、結果報告を受けた
-        # 会話へ届く。タスクへの足しの道は使わない: 問いの在るタスクはみな結果報告が済み、足しを断る）
+        # GET でない fetch は 1 か所（post）だけで、行き先はタスクへの足しと質問を閉じる /api/v1/ の道だけ
         self.assertEqual([m for m in re.findall(r"""method\s*:\s*["'`]\s*(\w+)""", self.text, re.I) if m.upper() != "GET"], ["POST"])
         posts = re.findall(r"""\bpost\(\s*`([^`]*)`""", self.text)
-        self.assertEqual(sorted(re.sub(r"\$\{[^}]*\}", "<id>", u) for u in posts), ["api/v1/questions/<id>/settle"])
+        self.assertEqual(sorted(re.sub(r"\$\{[^}]*\}", "<id>", u) for u in posts), ["api/v1/questions/<id>/settle", "api/v1/tasks/<id>/notes"])
         # 鍵は Authorization の Bearer で付ける。cookie を使わないので、ほかのサイトのページから要求を偽れない（CSRF）
         self.assertRegex(self.text, r"""["']Authorization["']\s*:\s*`Bearer \$\{KEY\}`""")
         self.assertEqual(re.findall(r"document\.cookie|credentials\s*:", self.text), [])

@@ -189,8 +189,8 @@ def todo_claim_token(a, ports):
     if (a.port is not None or a.detach or a.restart) and not a.board:
         print("止めた: --port・--detach・--restart は --board と一緒にだけ使う")
         return 2
-    if (a.before is not None or a.copies or a.answer) and a.settle is None:
-        print("止めた: --before・--copies・--answer は --settle と一緒にだけ使う")
+    if (a.before is not None or a.copies) and a.settle is None:
+        print("止めた: --before と --copies は --settle と一緒にだけ使う")
         return 2
     return _claim_token(a, ports)
 
