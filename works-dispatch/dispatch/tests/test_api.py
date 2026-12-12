@@ -417,12 +417,15 @@ class Entries(unittest.TestCase):
         _, note, settle = apicmds.api_entries("/x", env={}, run=run)
         note({"task": TID, "text": "--board", "boss": "-x", "via": "api", "id": NID})
         self.assertIn("--text=--board", seen["cmd"])
-        settle({"question": "abcdef#1", "answer": "--A", "boss": "board", "via": "api"})
-        self.assertIn("--answer", seen["cmd"])
-        self.assertIn("--text=--A", seen["cmd"])
         self.assertIn("--from-name=-x", seen["cmd"])
         args = dispatch._parser().parse_args(seen["cmd"][2:])
         self.assertEqual((args.text, args.from_name, args.note), ("--board", "-x", TID))
+        # 答えを届けて閉じる呼びも、答えの字と書いた人の名前を値のまま渡す
+        settle({"question": "abcdef#1", "answer": "--A", "boss": "-y", "via": "api"})
+        self.assertIn("--text=--A", seen["cmd"])
+        self.assertIn("--from-name=-y", seen["cmd"])
+        args = dispatch._parser().parse_args(seen["cmd"][2:])
+        self.assertEqual((args.settle, args.answer, args.text, args.from_name), (["abcdef#1"], True, "--A", "-y"))
 
 
 if __name__ == "__main__":

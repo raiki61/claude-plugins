@@ -235,7 +235,7 @@ class Tell(unittest.TestCase):
 
     def test_an_unknown_receiver_still_gets_the_notice_in_the_log(self):
         def gone(*_):
-            raise self.says.term.Error("herdr が無い")
+            raise self.says.term.Error(["herdr"], "herdr が無い")
         with mock.patch.object(self.says.wakemark, "listening", lambda inbox, to: None), mock.patch.object(self.says.roster, "survey", gone):
             status, detail = self.says.tell("co/窓口", self.inbox, "aid", "/p", "1 行", None, self.ports, "/x", [])
         self.assertEqual(status, "posted")
