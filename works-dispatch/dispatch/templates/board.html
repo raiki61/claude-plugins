@@ -1210,7 +1210,7 @@ async function sendAnswer(withAnswer) {   // 送る: 答えを結果報告を受
     const to = got && got.answer_to ? ` ${got.answer_to} ` : "";
     toast(got && got.already ? "質問はもう閉じていました（答えは届けていません）"
           : !withAnswer ? "質問を閉じました"
-          : got && got.answer_status === "posted" ? `答えを${to}宛てにログへ置き、質問を閉じました（宛先の会話が見つからないので、その会話が起きたときに届きます）`
+          : got && got.answer_status === "posted" ? `答えを${to}宛てにログへ置き、質問を閉じました（宛先の会話の待ち受けが知らせを読んだときに届きます）`
           : `答えを${to}に届け、質問を閉じました`);
   } catch (e) {
     // 断られた（4xx）なら同じ要求を送り直しても同じに断られるので、送り直しを勧めない。届いたか分からない失敗（5xx・つながらない）だけ勧める

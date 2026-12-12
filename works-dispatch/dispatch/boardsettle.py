@@ -232,7 +232,7 @@ def _send_answer(a, ports, cwd, q, to):
     path = os.path.join(inbox, f"{aid}-answer.md")
     sent = next((r for r in deliver.records(inbox) if r.get("id") == aid and r.get("to") == to and r.get("kind") == "note"), None)
     if sent:
-        print(f"答え {aid} はもう {to} に届けてある（届け直さず、閉じるだけにする）")
+        print(f"答え {aid} はもう {to} に届けてある（届け直さず、前に届けた答えの文のまま閉じる）")
         return {"to": to, "id": aid, "file": path, "status": "posted", "detail": "前に届けた答えの知らせがログに在る（届け直していない）"}
     text = a.text.strip()
     path = deliver.put(inbox, f"{aid}-answer.md", text + "\n")   # 知らせと同じ受信箱（受けた会社）に置く。--deliver が要約を依頼元の受信箱に置くのと同じ
