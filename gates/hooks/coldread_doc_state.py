@@ -133,7 +133,10 @@ def _told():
 def _tell(digests):
     """詰まりとして返した文のハッシュ digests を覚える。"""
     if digests:
-        _rewrite(DOC_TOLD, lambda old: [*old, *digests][-DOC_TOLD_KEEP:], "詰まりを返した文の一覧に書けない(同じ文への詰まりをまた返す)")
+        # 前から覚えている物は末尾へ移す(重ねて持つと、枠を食って古い物が早く押し出される)
+        fresh = set(digests)
+        _rewrite(DOC_TOLD, lambda old: [*(d for d in old if d not in fresh), *digests][-DOC_TOLD_KEEP:],
+                 "詰まりを返した文の一覧に書けない(同じ文への詰まりをまた返す)")
 
 
 def _rewrite(path, new_lines, failed):

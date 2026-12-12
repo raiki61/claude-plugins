@@ -241,18 +241,23 @@ def _read_all(claim, picked, timeout):
 # 書き手に返した詰まりは、読み手が引いた字(quotes)を含む行を文書と組んで覚え(DOC_TOLD)、次に読んだときに、引いた字の行が全部
 # 覚えた行のままの詰まりは止めない側(疑問)に移す。同じ指摘かは読み手の書いた文でなく引いた行で見る: 読み手(haiku)は回ごとに
 # 同じ所への詰まりを違う言い回し・違う訳(cause)で書く。引いた字が無い・どの行にも見つからない詰まりは、今までどおり返す。
-# 文書は git の作業ツリーの頭からのパスで見分ける(同じリポジトリの別の worktree で同じ文書を書いても、同じ文として扱う)。
+# 文書は、リポジトリの共通の .git と作業ツリーの頭からのパスの組で見分ける(同じリポジトリの別の worktree で同じ文書を書いても、同じ文として扱い、
+# 別のリポジトリの同じパスの文書とは分ける)。
 TOLD_NOTE = "止めない。前に書き手へ返した詰まりで、引いた文が変わっていない"
 
 
 def _doc_key(path, tops):
-    """文書の見分けの名前。git の作業ツリーの中なら頭からのパス、外なら実パス。tops はフォルダごとの頭の控え(呼ぶ側が持つ)。"""
+    """文書の見分けの名前。git の作業ツリーの中なら、リポジトリの共通の .git の実パスと、作業ツリーの頭からのパスの組。外なら実パス。
+    tops はフォルダごとの (共通の .git, 頭) の控え(呼ぶ側が持つ)。"""
     real = os.path.realpath(path)
     d = os.path.dirname(real)
     if d not in tops:
-        top = _git_text(["rev-parse", "--show-toplevel"], d)
-        tops[d] = os.path.realpath(top.strip()) if top and top.strip() else None
-    return os.path.relpath(real, tops[d]).replace(os.sep, "/") if tops[d] else real
+        got = (_git_text(["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"], d) or "").split("\n")
+        tops[d] = (os.path.realpath(got[0]), os.path.realpath(got[1])) if len(got) > 1 and got[0] and got[1] else None
+    if not tops[d]:
+        return real
+    common, top = tops[d]
+    return "%s\0%s" % (common, os.path.relpath(real, top).replace(os.sep, "/"))
 
 
 def _told_keys(doc, text, item):
