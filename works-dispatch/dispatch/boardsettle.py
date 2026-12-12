@@ -107,7 +107,7 @@ def _close(a, ports, cwd, common, picked, to, out):
         if to:
             print(f"答えを届ける先: {to}（問いを載せた結果報告を受けた会話）")
         return 0
-    sent = _send_answer(a, ports, cwd, common, next(iter(chosen.values())), to) if to else None
+    sent = _send_answer(a, ports, cwd, next(iter(chosen.values())), to) if to else None
     if sent:
         out["answer_to"] = to
     _write_marks(a, ports, cwd, common, marks, whole, sent)
@@ -201,14 +201,14 @@ def _reply_to(q, a, ports):
     return wakenames.address(company, reply["name"]) if company else None
 
 
-def _send_answer(a, ports, cwd, common, q, to):
-    """持ち主の答えを、問いを載せた結果報告の置き場の受信箱に、宛先 to への知らせとして置く（says.tell。待ち受けが渡す）。
+def _send_answer(a, ports, cwd, q, to):
+    """持ち主の答えの本文と、宛先 to への知らせを、問いを載せた結果報告の置き場の受信箱に置く（says.tell。待ち受けが渡す）。
     閉じる前に届けるので、閉じた印の後に届け損ねることは無い（届けた後に閉じ損ねたときは、打ち直すと答えがもう 1 度届く）。
     閉じた印の行に足す {"to", "id", "file", "status", "detail"}。"""
     inbox = os.path.dirname(q["file"])
     text = a.text.strip()
     aid = deliver.new_id(ports.now())
-    path = deliver.put(deliver.inbox_of(common), f"{aid}-answer.md", text + "\n")
+    path = deliver.put(inbox, f"{aid}-answer.md", text + "\n")   # 知らせと同じ受信箱（受けた会社）に置く。--deliver が要約を依頼元の受信箱に置くのと同じ
     shown = text if "\n" not in text and len(text) <= deliver.SHORT_TEXT else f"{path} を読む。"
     line = ANSWER_LINE.format(sender=getattr(a, "from_name", None) or "--settle を打った会話", ask=q["ask"], deliver=q["deliver"], n=q["n"],
                               question=" ".join((q.get("text") or "（問いの字を読めなかった）").split()), id=aid, body=shown)
