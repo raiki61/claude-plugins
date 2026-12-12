@@ -420,7 +420,7 @@ depends_on = ["boardview", "mdview", "nodes.deliver", "notify", "taskcore"]
 
 [[modules]]
 path = "boardsettle"
-depends_on = ["boardview", "nodes.deliver", "ports", "taskcore", "todo"]
+depends_on = ["boardview", "config", "convos", "gitx", "nodes.deliver", "ports", "says", "taskcore", "todo", "wakenames"]
 
 [[modules]]
 path = "board"

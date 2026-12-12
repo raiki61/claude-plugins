@@ -59,8 +59,8 @@ def api_entries(cwd, env=None, run=subprocess.run, mcp=False):
         return call([f"--note={req['task']}", f"--text={req['text']}", *boss(req), f"--via={req['via']}", f"--id={req['id']}"])
 
     def settle(req):
-        return call(["--settle", req["question"], *boss(req), f"--via={req['via']}"]
-                    + ([f"--text={req['why']}"] if req.get("why") else []))
+        said = ["--answer", f"--text={req['answer']}"] if req.get("answer") else [f"--text={req['why']}"] if req.get("why") else []
+        return call(["--settle", req["question"], *boss(req), f"--via={req['via']}", *said])
 
     return ask, note, settle
 

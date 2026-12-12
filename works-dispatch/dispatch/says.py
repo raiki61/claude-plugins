@@ -329,6 +329,33 @@ def post_to_asker(route, ask_id, path, line, pane, accounts_, ports, sessions_, 
     return _say_handoff(dept, heard, pane, inbox, place, accounts_, ports, sessions_, route["company"]["root"])
 
 
+def tell(to, inbox, msg_id, path, line, config, ports, cwd, notes):
+    """宛先 to（「会社/名前」）の受信箱 inbox のログに知らせ（kind note）を置き、--say と同じに待ち受けに渡させる（_say_handoff。窓には
+    打たない）。宛先の会話を引けなければ、知らせをログに置くだけにする（その宛先の待ち受けが張られたら届く。--deliver の依頼元の会話が
+    終わったときと同じ）。(ログの status〔noticed か posted〕, detail)。--settle --answer が、持ち主の答えを結果報告の受け手へ届けるのに使う。"""
+    notice = wake.notice(to, msg_id, wake.NOTE, path, line, ports.now())
+    if wakemark.listening(inbox, to):
+        deliver.log(inbox, notice)
+        return "noticed", "待ち受けが渡す"
+    try:
+        cfg, accounts_, sessions_, _, companies, settings, more = roster.survey(config, ports)
+        common = ports.git.common_dir(cwd)
+        company, dept = roster.find_place(companies, gitx.root_of(common) if common else None, to,
+                                          orders.current_role(settings, ports.git), cfg, ports)
+    except (term.Error, deliver_target.DeliverError) as e:
+        deliver.log(inbox, notice)
+        return "posted", f"宛先の会話を引けない（{e}）。知らせをログに置いた（{to} の待ち受けが張られたら届く）"
+    notes += more
+    place_dir = ports.git.git_dir(dept["path"])
+    if not place_dir:
+        deliver.log(inbox, notice)
+        return "posted", f"{to} の作業場の git の場所を引けない。知らせをログに置いた（{to} の待ち受けが張られたら届く）"
+    convos.start_reading(inbox, place_dir, notes)
+    deliver.log(inbox, notice)
+    pane = convos.live_window(dept, ports)
+    return "noticed", _say_handoff(dept, None, pane, inbox, place_dir, accounts_, ports, sessions_, company["root"])
+
+
 def _find_dest(a, ports, cwd):
     """宛先の会社と部署を探す。(終了の値か None, (アカウント・会話の一覧・注記・会社・部署) か None)。読めなければ止めた行を出す。"""
     try:
