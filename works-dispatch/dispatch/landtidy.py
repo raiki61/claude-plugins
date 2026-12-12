@@ -30,9 +30,10 @@ def tidy(cfg, repo, ports, found, path, rows, reasons, landed, dry_run=False):
         got = _retire_place(repo, ports, r)
         print(f"前の --land で残した部署 {who} を片付けた" if got["removed"]
               else f"前の --land で残した部署 {who} を片付けられなかった: {got['detail']}")
-    if not dry_run:
-        for r in clean.stale_branches(repo.source, True, ports.git):
-            print(branch_line(r))
+    if dry_run:
+        print("入れた後、入れたブランチを origin から消す（origin の先頭が入れる commit の祖先で、関わる開いた PR が無ければ）")
+    for r in clean.stale_branches(repo.source, not dry_run, ports.git):
+        print(branch_line(r))
     return code
 
 

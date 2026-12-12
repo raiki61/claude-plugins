@@ -440,7 +440,9 @@ def stale_branches(source, apply, g=gitx):
     （gitx.applied_in）を消す（apply が偽なら見立てだけ）。1 行は {branch, status}。status は deleted（消した・もう無い）・would（apply が偽で、
     消せる）・moved（並べた後に先頭が動いたので残した）・failed（git が断った。次に回す）。worktree の並び・ブランチ・メインブランチのどれかを
     読めなければ空（消さない側に倒す）。書く口。"""
-    listed, tips = g.listed_worktrees(source), g.local_branches(source)
+    # ブランチを先に読む。worktree を先に読むと、間に git worktree add -b で作られたブランチが「どの worktree も開いていない」に見える
+    tips = g.local_branches(source)
+    listed = g.listed_worktrees(source)
     try:
         main = g.default_branch(source)
     except gitx.GitError:
@@ -467,11 +469,13 @@ def tidy_branches(source, own=(), g=gitx):
     （無ければ空）。書く口。"""
     rows = stale_branches(source, True, g)
     gone = [r["branch"] for r in rows if r["status"] == "deleted"]
-    failed = [r["branch"] for r in rows if r["status"] != "deleted"]
+    moved = [r["branch"] for r in rows if r["status"] == "moved"]
+    failed = [r["branch"] for r in rows if r["status"] == "failed"]
     tips = g.local_branches(source) or {}
     opened = {e["branch"] for e in g.listed_worktrees(source) if e.get("branch")}
-    left = sorted(b for b in own if b in tips and b not in opened and b not in failed)
+    left = sorted(b for b in own if b in tips and b not in opened and b not in moved + failed)
     parts = ([f"メインブランチに入ったローカルのブランチ {'・'.join(gone)} を消した"] if gone else []) + (
-        [f"メインブランチに入ったローカルのブランチ {'・'.join(failed)} は消せなかった（次の片付けに回す）"] if failed else []) + (
+        [f"ローカルのブランチ {'・'.join(moved)} は並べた後に先頭が動いたので残した"] if moved else []) + (
+        [f"メインブランチに入ったローカルのブランチ {'・'.join(failed)} は git が断ったので残した（次の片付けに回す）"] if failed else []) + (
         [f"部署が乗ったブランチ {'・'.join(left)} はメインブランチに入っていないので残した"] if left else [])
     return "。".join(parts)

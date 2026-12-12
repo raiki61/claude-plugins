@@ -68,6 +68,19 @@ def pr_for_branch(repo, branch, runner=_default_runner, env=None, base=None):
                                       "url": pick.get("url")}
 
 
+def open_prs_onto(repo, base, runner=_default_runner, env=None):
+    """base のブランチをマージ先にした、開いた PR の番号の並び（fork の PR も数える）。読めなければ GhError。
+    base のブランチを消すと、GitHub はそれをマージ先にした開いた PR を閉じる（積み重ねた PR）ので、消す前に見る。"""
+    p = runner(["gh", "pr", "list", "--repo", repo, "--base", base, "--state", "open", "--limit", "20", "--json", "number"], env=env)
+    try:
+        got = json.loads(p.stdout) if p.returncode == 0 else None
+    except ValueError:
+        got = None
+    if not isinstance(got, list):
+        raise GhError(f"{repo} のブランチ {base} をマージ先にした PR を読めない: {(p.stderr or p.stdout).strip()[:200]}")
+    return [x.get("number") for x in got if isinstance(x, dict)]
+
+
 def merged_pr_of(repo, sha, base, runner=_default_runner, env=None):
     """commit sha を含み、base のブランチにマージ済みの、このリポジトリの PR の番号。無ければ None。読めなければ GhError。
     GitHub の「commit に結び付く PR」（GET /repos/{owner}/{repo}/commits/{sha}/pulls）を読む。squash でマージした PR の元の commit も、
