@@ -138,6 +138,23 @@ class LocalWork(unittest.TestCase):
         self.assertFalse(gitx.stashed(src, "main"))   # stash は共有だが、別のブランチの物は数えない
         self.assertFalse(gitx.unpushed(src))
 
+    def test_stale_branches_removes_only_unopened_branches_that_main_has(self):
+        # どの worktree も開いておらず、先頭がメインブランチに入ったブランチだけを消す。部署の記録に無いブランチも拾う（タスク番号 9536d9）
+        src, path = self.world()   # feat/1 は worktree が開いている（先頭はメインブランチと同じ）
+        git("-C", src, "branch", "-q", "--no-track", "done/1", "origin/main")
+        git("-C", path, "switch", "-q", "-c", "feat/2")   # 部署が作業の初めに移った形。feat/1 はどこも開いていない
+        pathlib.Path(path, "w.txt").write_text("w\n")
+        git("-C", path, "add", "w.txt")
+        self.commit(path, "まだ入れていない")
+        git("-C", src, "branch", "-q", "--no-track", "wip/1", "feat/2")
+        names = ("done/1", "feat/1", "feat/2", "wip/1", "main")
+        got = {r["branch"]: r["status"] for r in clean.stale_branches(src, False)}
+        self.assertEqual({b: got.get(b) for b in names},
+                         {"done/1": "would", "feat/1": "would", "feat/2": None, "wip/1": None, "main": None})
+        self.assertLessEqual(set(names), set(gitx.local_branches(src)), "見立てだけで消した")
+        clean.stale_branches(src, True)
+        self.assertEqual(set(gitx.local_branches(src)) & set(names), {"feat/2", "wip/1", "main"})
+
     def test_visited_branches_reads_only_this_worktrees_head_reflog(self):
         # 部署が同じ作業場でブランチを替えても、前に居たブランチを HEAD の reflog（worktree ごと）から読む（タスク 759276）
         src, path = self.world()

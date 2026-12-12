@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""--land が入れた後にする部署の片付け（landing.py から分けた）。入れた部署と、前の --land が残した部署を畳む tidy と、always の部署の
-入れ終えたブランチを消す sweep_branches（--clean も使う）を持つ。流れの順（landing.py）は持たない。"""
+"""--land が入れた後にする部署の片付け（landing.py から分けた）。入れた部署と、前の --land が残した部署を畳む tidy と、どの worktree も
+開いていない、メインブランチに入ったローカルのブランチを消して（clean.stale_branches）出す行 branch_line（--clean も使う）を持つ。流れの順（landing.py）は持たない。"""
 
-import json
 import os
 
 from ports import chat
@@ -32,8 +31,8 @@ def tidy(cfg, repo, ports, found, path, rows, reasons, landed, dry_run=False):
         print(f"前の --land で残した部署 {who} を片付けた" if got["removed"]
               else f"前の --land で残した部署 {who} を片付けられなかった: {got['detail']}")
     if not dry_run:
-        for line in sweep_branches(repo, ports, found, apply=True):
-            print(line)
+        for r in clean.stale_branches(repo.source, True, ports.git):
+            print(branch_line(r))
     return code
 
 
@@ -58,7 +57,9 @@ def _tidy_own(repo, ports, path, row, reasons, landed, dry_run):
         print("部署を片付けた" if got["removed"] else f"部署を片付けられなかった: {got['detail']}")
         return 0 if got["removed"] else 1
     elif row["reason"] == "persistent":
-        print(f"部署は残した（{reasons[row['reason']]}）。{_mark_persistent(repo, ports, path, row, landed)}")
+        # always の部署は作業場を残す。入れたブランチは、部署が次のタスクでブランチを移った後に、どの worktree も開いていない、メインブランチに
+        # 入ったブランチとして消える（clean.stale_branches）
+        print(f"部署は残した（{reasons[row['reason']]}）。入れたブランチは、部署が次のブランチに移った後の --land か --clean --apply が消す")
     else:
         try:
             provision.mark(path, repo.source, {"landed": landed}, ports.git)
@@ -69,43 +70,9 @@ def _tidy_own(repo, ports, path, row, reasons, landed, dry_run):
     return 0
 
 
-def _mark_persistent(repo, ports, path, row, landed):
-    """always の部署に、入れたブランチと commit を書く。報告に添える「あとで」の文。"""
-    # always の部署は作業場を残す。入れたブランチは、部署が次のタスクでブランチを移った後に消す（sweep_branches）ので、ブランチと入れた commit を書く
-    later = "入れたブランチは、部署が次のブランチに移った後の --land か --clean --apply が消す"
-    if row["branch"]:
-        try:
-            # 書くのは部署のブランチの先頭（束で入れたときは、メインブランチの側の写しが部署のブランチの先頭と違う）。
-            # ゲートを待つ間に部署が commit を足していれば、先頭は入れた物に含まれない。書くと、入っていない commit ごとブランチが消える
-            tip = ports.git.rev(path, "HEAD")
-            if ports.git.is_ancestor(path, tip, landed):
-                landed_map = {**clean.landed_of(ports.attrs(path), strict=True), row["branch"]: tip}
-                provision.mark(path, repo.source, {clean.LANDED_BRANCHES: json.dumps(landed_map, ensure_ascii=False)}, ports.git)
-            else:
-                later = f"ブランチ {row['branch']} に入れた後の commit が在るので、入れたブランチとは書かない（続きを入れれば消える）"
-        except (gitx.GitError, OSError) as e:
-            later = f"入れたブランチを書けなかった（{e}）ので、ローカルのブランチ {row['branch']} は手で消す"
-    return later
+SWEEP_SAID = {"deleted": "消した", "would": "消せる", "moved": "並べた後に先頭が動いたので残した", "failed": "git が断った（次に回す）"}
 
 
-SWEEP_SAID = {"deleted": "消した", "open": "まだ開いている（部署が次のブランチに移った後に消す）", "would": "消せる",
-              "moved": "入れた後に commit が有るので消さず、記録から外した", "failed": "git が断った（次に回す）"}
-
-
-def sweep_branches(repo, ports, found, apply):
-    """always の部署が入れ終えた前のローカルのブランチを消し（clean.sweep_landed）、残す物を属性に書き戻す。出す行の並び。"""
-    rows = clean.sweep_landed(found, ports.attrs, repo.source, apply, ports.git)
-    out, written = [], set()
-    for r in rows:
-        if r["status"] != "open":
-            out.append(f"always の部署 {r['name'] or r['path']} の入れ終えたブランチ {r['branch']}: {SWEEP_SAID[r['status']]}")
-        if apply and r["path"] not in written:
-            try:
-                if clean.landed_of(ports.attrs(r["path"]), strict=True) == r["keep"]:
-                    continue
-                written.add(r["path"])
-                provision.mark(r["path"], repo.source,
-                               {clean.LANDED_BRANCHES: json.dumps(r["keep"], ensure_ascii=False) if r["keep"] else None}, ports.git)
-            except (gitx.GitError, OSError) as e:
-                out.append(f"always の部署 {r['name'] or r['path']} の入れたブランチの記録を書き戻せなかった（{e}）")
-    return out
+def branch_line(r):
+    """clean.stale_branches の 1 行を人に見せる 1 行。"""
+    return f"作業場の無いローカルのブランチ {r['branch']}（中身はメインブランチに在る）: {SWEEP_SAID[r['status']]}"

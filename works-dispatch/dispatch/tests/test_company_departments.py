@@ -1,6 +1,5 @@
 """会社の形（会社の形の設計 4.2・4.4・9.1）のうち、部署の片付け（clean.departments・retire と --clean。Departments）の試験。git（tests/fakegit.py）・herdr・claude は偽物。"""
 
-import json
 import os
 import pathlib
 import shutil
@@ -94,26 +93,34 @@ class Departments(unittest.TestCase):
         self.assertIn("部署 dept/a dept/a  done  消せる", out)
         self.assertIn("消すには --clean --apply を付けて打ち直す", out)
 
-    def test_resident_department_branches_it_landed_are_removed_after_it_moves_on(self):
-        # always の部署は作業場を残し、タスクごとにブランチを移る。--land が書いた「入れたブランチ → commit」のうち、もう開いていないブランチを消す
+    def test_branches_no_worktree_opens_are_removed_once_main_has_them(self):
+        # ローカルのブランチは、部署の記録でなくブランチの並びで片付ける。部署が git switch -c で移る前のブランチや、作業場が先に消えた部署の
+        # ブランチが、記録に無いので残り続けた（2026-12-12 に claude-plugins で 31 本。タスク番号 9536d9）
         provision.mark(self.place, self.src, {"lifecycle": "persistent"}, self.g)
-        old_sha = self.g.head_sha(self.place)
-        self.g.local["dept/next"] = old_sha
-        self.g.heads[self.place] = "dept/next"   # 次のタスクのブランチに移った
-        self.g.local["dept/moved"] = self.g._new(old_sha, self.g.files(old_sha), "after")
-        provision.mark(self.place, self.src, {"landed-branches": json.dumps(
-            {"dept/a": old_sha, "dept/next": old_sha, "dept/moved": old_sha})}, self.g)
+        main = self.g.head_sha(self.place)
+        self.g.local["work/ask-1"] = main   # 部署が移る前のブランチ（中身はメインブランチに在る）
+        self.g.local["work/ask-2"] = self.g._new(main, self.g.files(main), "入れていない")   # メインブランチに無い commit を持つ
         rc, out = self.clean()
-        self.assertIn("入れ終えたブランチ dept/a: 消せる", out)
-        self.assertIn("dept/a", self.g.local, "見立てだけで消した")
+        self.assertIn("作業場の無いローカルのブランチ work/ask-1（中身はメインブランチに在る）: 消せる", out)
+        self.assertIn("消すには --clean --apply を付けて打ち直す", out)
+        self.assertIn("work/ask-1", self.g.local, "見立てだけで消した")
         rc, out = self.clean("--apply")
-        self.assertIn("入れ終えたブランチ dept/a: 消した", out)
-        self.assertIn("入れ終えたブランチ dept/moved: 入れた後に commit が有るので消さず", out)
+        self.assertIn("作業場の無いローカルのブランチ work/ask-1（中身はメインブランチに在る）: 消した", out)
+        self.assertNotIn("work/ask-1", self.g.local)
+        # メインブランチに無い commit を持つブランチと、worktree が開いているブランチ（always の部署の今のブランチ・本社のメインブランチ）は残す
+        self.assertLessEqual({"work/ask-2", "dept/a", "main"}, set(self.g.local))
+        self.assertNotIn("work/ask-2", out)
+
+    def test_retired_department_notes_the_branches_it_left_that_main_lacks(self):
+        # 部署が乗ったブランチ（HEAD の reflog）のうち、メインブランチに入っていない物は消さず、畳んだ記録に書く
+        main = self.g.head_sha(self.place)
+        self.g.local["work/ask-2"] = self.g._new(main, self.g.files(main), "入れていない")
+        self.g.visits[os.path.realpath(self.place)] = {"work/ask-2": 1, "dept/a": 2}
+        rc, out = self.clean("--apply")
+        self.assertIn("部署 dept/a 消した", out)
+        self.assertIn("部署が乗ったブランチ work/ask-2 はメインブランチに入っていないので残した", out)
+        self.assertIn("work/ask-2", self.g.local)
         self.assertNotIn("dept/a", self.g.local)
-        self.assertIn("dept/moved", self.g.local)
-        # 開いているブランチ（今のタスクのブランチ）だけが記録に残る
-        self.assertEqual(json.loads(self.g.worktree_attrs(self.place)["landed-branches"]), {"dept/next": old_sha})
-        self.assertTrue(os.path.exists(self.place))
 
     def test_retire_stops_when_rm_refuses(self):
         class C:

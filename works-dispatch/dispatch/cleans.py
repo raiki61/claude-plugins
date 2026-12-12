@@ -258,7 +258,8 @@ def _clean(cfg, repo, apply, ports):
     notes = []
     depts = _department_rows(cfg, repo, ports, found, notes)
     dept_paths = {os.path.realpath(d["path"]) for d in depts}
-    swept = landtidy.sweep_branches(repo, ports, found, apply)
+    branches = clean.stale_branches(repo.source, apply, ports.git)
+    swept = [landtidy.branch_line(r) for r in branches]
     _print_departments(depts, ports)
     _print_lost(cfg, repo, ports, listed, notes)
     if notes or swept:
@@ -275,7 +276,7 @@ def _clean(cfg, repo, apply, ports):
         _prune_kept(repo, ports)
     found = [p for p in found if os.path.realpath(p.get("path") or "") not in dept_paths and not tools.is_place(p.get("path"))
              and not clean.is_agent_place(p.get("path"), repo.source)]
-    removable = stale or agents or any(d["removable"] for d in depts)
+    removable = stale or agents or any(d["removable"] for d in depts) or any(r["status"] == "would" for r in branches)
     return _clean_places(cfg, repo, apply, ports, found, cwds, (depts, agent_count, removable), failed)
 
 

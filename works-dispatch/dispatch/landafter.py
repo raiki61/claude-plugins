@@ -5,6 +5,7 @@ origin にそろえる catch_up（--deliver の後も使う）・tell_desk を�
 import time
 
 from ports import term
+import ghx
 import gitx
 import deliver_target
 import wakenames
@@ -16,7 +17,8 @@ LAGS = ("dirty", "local_only", FAILED)   # 代表の clone のメインブラン
 
 
 def finish(run, candidate, ref, riders=()):
-    """後始末の段（push し終えた後）: 束の控えと疑いの印を掃き、列の順番を渡し、代表の clone をそろえ、合図を打ち、company.base を進め、ゲートのブランチを消し、片付ける。
+    """後始末の段（push し終えた後）: 束の控えと疑いの印を掃き、列の順番を渡し、代表の clone をそろえ、合図を打ち、company.base を進め、ゲートのブランチと
+    入れたブランチを origin から消し（drop_landed）、片付ける。
     riders は束に乗せた部署（_look の事実の並び）で、合図に乗った部署の属性を渡す（合図は束ごとに 1 回。束の設計 9）。"""
     g, source, main = run.ports.git, run.source, run.main
     if run.hold.queue:
@@ -41,12 +43,32 @@ def finish(run, candidate, ref, riders=()):
         provision.mark(run.path, source, {"base": candidate}, g)
     except (gitx.GitError, OSError) as e:
         print(f"注記: メインブランチを知った位置（company.base）を書けなかった（{e}）。次の --land の書き換えのゲートは前の位置で見る")
+    _drop_branches(run, ref, [run.branch, *(f["branch"] for f in riders)], candidate)
+    return landtidy.tidy(run.cfg, run.repo, run.ports, run.found, run.path, run.rows, run.reasons, candidate)
+
+
+def _drop_branches(run, ref, branches, landed):
+    """入れた後に、ゲートのブランチ ref と入れたブランチ branches を origin から消す。"""
     if ref:
         try:
-            land.drop_gate(source, ref, g)
+            land.drop_gate(run.source, ref, run.ports.git)
         except gitx.GitError as e:
             print(f"注記: ゲートのブランチ {ref} を消せなかった（{e}）")
-    return landtidy.tidy(run.cfg, run.repo, run.ports, run.found, run.path, run.rows, run.reasons, candidate)
+    for line in drop_landed(run, branches, landed):
+        print(line)
+
+
+def drop_landed(run, branches, landed):
+    """入れたブランチ branches を origin から消す（land.drop_landed）。開いた PR が無いかは gh に問う。出す行の並び。書く口。"""
+    ports = run.ports
+
+    def open_pr(branch):
+        try:
+            pr = ports.gh.pr_for_branch(run.repo.repo, branch, env=ports.gh_env(run.repo))
+        except (ghx.GhError, OSError) as e:
+            raise LookupError(str(e)) from e
+        return pr.get("number") if pr and pr.get("state") == "OPEN" else None
+    return land.drop_landed(run.source, run.main, branches, landed, ports.git, open_pr)
 
 
 def suspects_without(run, branches, add=None):

@@ -18,7 +18,7 @@ import rolelaunch
 import roleload
 import roster
 import wakenames
-from nodes import accounts, assign, clean, launch, provision, role, sessions, sync, tree
+from nodes import accounts, assign, launch, provision, role, sessions, sync, tree
 from ports import chat, term
 
 
@@ -383,13 +383,6 @@ class _TaskStart:
                 known = ports.git.rev(repo.source, f"refs/remotes/origin/{ports.default_branch(repo)}")
                 if known:
                     provision.mark(prov["path"], repo.source, {"base": known}, ports.git)
-            if attrs["lifecycle"] == gitx.PERSISTENT and a.branch and not self.existed and not ports.unpushed(prov["path"]):
-                # always の部署の最初のブランチも、入れたブランチと同じに記録する。タスクごとにブランチを移るので、入れずに移った最初のブランチ（--brief で
-                # 立てただけのブランチなど）もローカルに残る。先頭が今のままなら、部署が移った後の --land か --clean --apply が消す。
-                # 書くのは部署を立てたときだけ（開き直し〔--task の打ち直し・--move〕の先頭には、まだ入れていない commit が載りうる）。
-                # 立てたときも、ローカルにしか無い commit の載ったブランチ（前に入れずに移ったブランチを開き直した）は書かない（消すと commit ごと失う）
-                first = {**clean.landed_of(ports.attrs(prov["path"]), strict=True), a.branch: ports.git.rev(prov["path"], "HEAD")}
-                provision.mark(prov["path"], repo.source, {clean.LANDED_BRANCHES: json.dumps(first, ensure_ascii=False)}, ports.git)
         except (gitx.GitError, OSError) as e:
             self.notes.append(f"部署の属性を書けなかった（{e}）。--tree に役・依頼元が出ず、--sync で札を付け直せず、--clean が部署を片付けない")
 

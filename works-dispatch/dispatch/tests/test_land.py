@@ -9,7 +9,6 @@ FakeWorld・FakePorts）で試す。本物の git は、git との境目を確�
 
 import contextlib
 import io
-import json
 import os
 import pathlib
 import subprocess
@@ -40,6 +39,36 @@ class FastForwardAfterCi(LandCase):
         self.assertEqual(w.g.local["main"], head, "ローカルのメインブランチが fast-forward されていない")
         self.assertEqual(self.told, [])
         self.assertEqual(w.g.attrs[w.dept]["base"], head, "入れた後のメインブランチを、次の書き換えのゲートの位置にする")
+
+    def test_landed_department_branch_is_dropped_from_origin(self):
+        # --land は PR をマージせずにメインブランチを進めるので、GitHub は部署のブランチを消さない。入れた後に --land が消す（タスク番号 9536d9）
+        w = FakeWorld(self.tmp, CI_FILES)
+        head = w.work()
+        w.g.push(w.dept, head, "feat/a")
+        code, out = self.land(w, FakePorts(w))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(w.origin("main"), head)
+        self.assertFalse(w.has("feat/a"))
+        self.assertIn("origin の feat/a を消した", out)
+
+    def test_department_branch_stays_on_origin_with_an_open_pr_or_commits_not_landed(self):
+        w = FakeWorld(self.tmp, CI_FILES)
+        head = w.work()
+        w.g.push(w.dept, head, "feat/a")
+        gh = FakeGh(open_pr={"number": 5, "state": "OPEN", "head_sha": head, "base": "main", "url": "https://pr/5"})
+        code, out = self.land(w, FakePorts(w, gh=gh))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(w.origin("feat/a"), head)
+        self.assertIn("開いた PR #5 が在るので残した", out)
+
+        w = FakeWorld(scratch(dir=self.tmp), CI_FILES)
+        head = w.work()
+        w.g.push(w.dept, head, "feat/a")
+        more = w.g.push_origin("feat/a", {"c.txt": "c\n"}, "ほかの clone の作業")   # 入れる物に含まれない commit が origin に在る
+        code, out = self.land(w, FakePorts(w))
+        self.assertEqual(code, 0, out)
+        self.assertEqual((w.origin("main"), w.origin("feat/a")), (head, more))
+        self.assertIn("メインブランチに入っていないので残した", out)
 
     def test_waits_until_the_run_appears(self):
         w = FakeWorld(self.tmp, CI_FILES)
@@ -151,7 +180,7 @@ class FastForwardAfterCi(LandCase):
         self.assertIn("git でメインブランチの上にリベースした", out)
         self.assertEqual(self.told, [])
         self.assertEqual(git("--git-dir", w.remote, "log", "-2", "--format=%s", "main").splitlines(), ["部署の作業", "ほかの部署"])
-        self.assertEqual(w.origin("feat/a"), w.origin("main"))   # origin の部署のブランチもリベースした物
+        self.assertFalse(w.has("feat/a"))   # リベースして origin に出した部署のブランチも、入れた後に消す（中身はメインブランチに在る）
 
     def test_main_moved_with_a_conflict_git_cannot_solve_asks_the_department_and_restores_the_branch(self):
         # 本物の git のぶつかりとやめ方は GitRebase（境目の試験）が確かめる
@@ -203,7 +232,7 @@ class FastForwardAfterCi(LandCase):
         self.assertEqual(code, 0, out)
         self.assertIn("リベースしたブランチで、ゲートから回し直す", out)
         self.assertEqual(w.log(2), ["部署の作業", "ほかの部署"])
-        self.assertEqual(w.origin("feat/a"), w.origin("main"))   # origin の部署のブランチもリベースした物
+        self.assertFalse(w.has("feat/a"))   # リベースして origin に出した部署のブランチも、入れた後に消す（中身はメインブランチに在る）
         self.assertEqual(self.told, [])
 
     def test_resolve_changelog_leaves_other_conflicts_alone(self):
@@ -448,23 +477,9 @@ class Tidy(LandCase):
         attrs = w.g.worktree_attrs(w.dept)
         self.assertNotIn("landed", attrs)
         self.assertNotIn("次の --land", out)
-        # always の部署は作業場を残す。入れたブランチと commit を書き、部署が次のブランチに移った後の --land か --clean --apply が消す
-        self.assertEqual(json.loads(attrs["landed-branches"]), {"feat/a": head})
+        # always の部署は作業場を残す。開いているブランチは消さず、部署が次のブランチに移った後の --land か --clean --apply が消す
+        self.assertEqual(w.g.local.get("feat/a"), head)
         self.assertIn("入れたブランチは、部署が次のブランチに移った後", out)
-
-    def test_resident_department_that_committed_while_the_gate_ran_does_not_mark_its_branch_landed(self):
-        w = FakeWorld(self.tmp, CI_FILES)
-        head = w.work()
-        row = {"path": w.dept, "branch": "feat/a", "name": "a", "removable": False, "reason": "persistent", "session": None,
-               "pr_head": head}
-
-        def rows(*a):
-            w.work("c.txt", "c\n")   # ゲートを待つ間に部署が足した commit（入れた物に含まれない）
-            return [row]
-        code, out = self.land(w, FakePorts(w), rows=rows)
-        self.assertEqual(code, 0, out)
-        self.assertNotIn("landed-branches", w.g.worktree_attrs(w.dept), "書くと、入っていない commit ごとブランチが消える")
-        self.assertIn("入れた後の commit が在る", out)
 
     def test_landed_department_is_retired_with_the_clean_parts(self):
         w = World(self.tmp, CI_FILES)

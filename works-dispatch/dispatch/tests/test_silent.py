@@ -13,7 +13,7 @@ import gitx
 import terms
 import wakenames
 import wakequeue
-from nodes import clean, tools, wake
+from nodes import tools, wake
 from . import scratch
 
 
@@ -99,13 +99,11 @@ class Attrs(unittest.TestCase):
         self.assertEqual(gitx.worktree_attrs("/x", run), {"name": "調べ", "wait": "一行目\n二行目"})
 
     def test_broken_json_attrs_stop_the_writers(self):
-        bad = {"name": "調べ", "former-names": "[1", clean.LANDED_BRANCHES: '{"b": 1}'}
+        bad = {"name": "調べ", "former-names": "[1"}
         with self.assertRaises(gitx.AttrError):
             gitx.former_names(bad, strict=True)
-        with self.assertRaises(gitx.AttrError):
-            clean.landed_of(bad, strict=True)
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual((gitx.former_names(bad), clean.landed_of(bad)), ([], {}))   # 読むだけの道は知らせて空
+            self.assertEqual(gitx.former_names(bad), [])   # 読むだけの道は知らせて空
         self.assertEqual(gitx.former_names({"former-names": '["前"]'}, strict=True), ["前"])
 
 
