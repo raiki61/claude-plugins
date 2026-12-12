@@ -316,14 +316,16 @@ def _squash(text):
     return re.sub(r"\s+", "", text)
 
 
+def quote_parts(item):
+    """指摘(item)の quotes を、空白を除き、頭と終わりの括弧を外し、途中を省いた「…」で切った字の列(空の切れは除く)。"""
+    return [p for quote in item.get("quotes") or []
+            for p in (_squash(q).strip(_QUOTE_EDGE) for q in re.split(r"…+|\.{3,}", quote)) if p]
+
+
 def quoted_in(item, text):
     """指摘(item)の quotes が全部 text に在るか(quotes が無ければ真)。"""
     body = _squash(text)
-    for quote in item.get("quotes") or []:
-        parts = [_squash(p).strip(_QUOTE_EDGE) for p in re.split(r"…+|\.{3,}", quote)]
-        if any(p and p not in body for p in parts):
-            return False
-    return True
+    return all(p in body for p in quote_parts(item))
 
 
 # 投稿の書き直しの 2 回目からは、読み手が sure(推測でも埋められず、解けないと言い切った印)を付けた指摘だけで止める。言い切っていない物は

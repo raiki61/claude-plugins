@@ -2,19 +2,20 @@
 待ちの一覧を取り、読む文書を選んで並べて読ませ、指摘を書いた役(サブエージェント)か親の会話に返す。
 置き場と帳面は coldread_doc_state、記録は coldread_doc_record、1 本の読みは coldread_doc_read に在る。"""
 import concurrent.futures
+import hashlib
 import json
 import os
 import shutil
 import sys
 import time
 
-from coldread_common import _locked, _lost, READER_NOTICES
+from coldread_common import _git_text, _locked, _lost, READER_NOTICES
 from coldread_log import _expiry_lines, _version_once, log_line
-from coldread_verdict import INLINE_MAX, model_notices, notices
+from coldread_verdict import demote, INLINE_MAX, model_notices, notices, quote_parts
 from coldread_reader import READER_SOURCE, reader_source
 from coldread_doc_state import (
     DOC_DIR, DOC_LOG, DOC_PENDING_LOCK, DOC_READ_MAX, DOC_READ_TIMEOUT, DOC_WORKERS, _forget, _ledger, _note, _pending, _remember, _role,
-    _seen, _who, _write_findings,
+    _seen, _tell, _told, _who, _write_findings,
 )
 from coldread_doc_base import _base_dir, _bases, _keep_base
 from coldread_doc_excerpt import doc_excerpt
@@ -40,6 +41,7 @@ from coldread_doc_record import DOC_CLAIMS, _drop_snaps
 # - 親(agent_id が無い)が書いた文書は親の Stop で読むが、指摘の全文は親の文脈に積まない。ファイルに書き出し、本数・件数・
 #   ファイルの場所と、新しいサブエージェントに渡して直させるという短い知らせだけを返す。親の Stop はサブエージェントの記録を読まない。
 # 直した文書は次の終わりにまた読まれ、同じ中身はハッシュで読み直さないので、直さなければ終わる(Claude Code も連続 8 回で打ち切る)。
+# 文書のほかの所を書き換えて読み直したときも、前に詰まりとして返した文が変わっていなければ、その文への詰まりでは呼び起こさない(下の _drop_told)。
 # 投稿より読む数が多いので、読み手は速く安いモデル(既定 haiku)を effort high で走らせる。Anthropic の Effort の文書は
 # Haiku 5.5 に「Use high for knowledge work, longer agent tasks, and strict instruction following. Use xhigh or max only
 # where your evals show a quality gain」と書く(https://platform.claude.com/docs/en/build-with-claude/effort)。初見読みは
@@ -231,10 +233,57 @@ def _read_all(claim, picked, timeout):
     return futures
 
 
+# ---- 変わっていない文へ、同じ詰まりを返し直さない ----
+# 中身のハッシュ(_seen)は文書の全体で比べるので、文書のほかの所を書き換えると、前に詰まりとして返して書き手が直さなかった文も
+# また読まれ、同じ詰まりで書き手を呼び起こしていた。my_notes で書き手に指摘が返った 633 回のうち 417 回(66 %)は直されず、
+# 多くは変えられない文への同じ指摘の返し直しだった(持ち主の採否待ちのファイルに 145 回。2026-11-14〜12-12 の docs.log と会話の測り、
+# my_notes の業務改革の回 75。タスク 253822)。
+# 書き手に返した詰まりは、読み手が引いた字(quotes)を含む行を文書と組んで覚え(DOC_TOLD)、次に読んだときに、引いた字の行が全部
+# 覚えた行のままの詰まりは止めない側(疑問)に移す。同じ指摘かは読み手の書いた文でなく引いた行で見る: 読み手(haiku)は回ごとに
+# 同じ所への詰まりを違う言い回し・違う訳(cause)で書く。引いた字が無い・どの行にも見つからない詰まりは、今までどおり返す。
+# 文書は git の作業ツリーの頭からのパスで見分ける(同じリポジトリの別の worktree で同じ文書を書いても、同じ文として扱う)。
+TOLD_NOTE = "止めない。前に書き手へ返した詰まりで、引いた文が変わっていない"
+
+
+def _doc_key(path, tops):
+    """文書の見分けの名前。git の作業ツリーの中なら頭からのパス、外なら実パス。tops はフォルダごとの頭の控え(呼ぶ側が持つ)。"""
+    real = os.path.realpath(path)
+    d = os.path.dirname(real)
+    if d not in tops:
+        top = _git_text(["rev-parse", "--show-toplevel"], d)
+        tops[d] = os.path.realpath(top.strip()) if top and top.strip() else None
+    return os.path.relpath(real, tops[d]).replace(os.sep, "/") if tops[d] else real
+
+
+def _told_keys(doc, text, item):
+    """詰まり item が引いた字を含む行(空白を除いた字)を、文書 doc と組んだハッシュの集まり。引いた字が無い・どれかが行に無いなら空。"""
+    lines = [_squash_line(line) for line in text.split("\n")]
+    keys = set()
+    for part in quote_parts(item):
+        hit = [line for line in lines if part in line]
+        if not hit:
+            return set()
+        keys.update(hashlib.sha256(("%s\0%s" % (doc, line)).encode("utf-8")).hexdigest() for line in hit)
+    return keys
+
+
+def _squash_line(line):
+    return "".join(line.split())
+
+
+def _drop_told(doc, text, found, told):
+    """found の詰まりのうち、引いた字の行が全部 told(前に返した文)に在る物を疑問に移す。(移した数, 残った詰まりの行のハッシュ)。"""
+    keys = {id(item): _told_keys(doc, text, item) for item in found["stuck"]}
+    before = len(found["stuck"])
+    demote(found, lambda item: not (keys.get(id(item)) and keys[id(item)] <= told), TOLD_NOTE)
+    return before - len(found["stuck"]), set().union(*(keys[id(item)] for item in found["stuck"]))
+
+
 def _tally(futures, who):
-    """読んだ結果を記録に残し、(指摘のセクション, 件数, 読めなかった文書) にする。読めなかった中身は忘れる(次の終わりにまた読む)。"""
+    """読んだ結果を記録に残し、(指摘のセクション, 件数, 読めなかった文書) にする。読めなかった中身は忘れる(次の終わりにまた読む)。
+    前に返した、変わっていない文への詰まりは返さない(_drop_told)。返した詰まりの文は覚える。"""
     notes, counts, down = [], {"stuck": 0, "guess": 0}, []
-    unread = []
+    unread, told, telling, tops = [], _told(), set(), {}
     for fut, (path, text, digest, part) in futures.items():
         (found, exc), secs = fut.result()
         if exc is not None:
@@ -242,6 +291,9 @@ def _tally(futures, who):
             down.append("%s: %s" % (path, _down_reason(exc)))
             unread.append(digest)
             continue
+        repeats, keys = _drop_told(_doc_key(path, tops), text, found, told)
+        if repeats:   # 返し直さなかった詰まりの数(空回りが減ったかを、指摘の行と合わせて数えるため)
+            log_line(DOC_LOG, "told-before\t%d\t%s\t%s" % (repeats, who, path))
         # 書いた役を呼び起こすのは詰まりが在るときだけ(上の「書いた役を呼び起こす」)。推測で埋めた箇所だけなら guess で件数を残す
         note = doc_feedback(path, found, part is not None) if found["stuck"] else ""
         # 長さのフィールドは読み手に渡した字数。抜き出しなら「渡した字数/全体の字数」
@@ -251,9 +303,11 @@ def _tally(futures, who):
         log_line(DOC_LOG, "%s\t%s\t%ds\te=%s\t%s\t%s" % (kind, size, secs, DOC_EFFORT, who, path))
         if note:
             notes.append(note)
+            telling |= keys
             for label in counts:
                 counts[label] += len(found[label])
     _forget(unread)   # 読めなかった中身は、次の終わりにまた読む
+    _tell(sorted(telling))
     return notes, counts, down
 
 
@@ -364,7 +418,7 @@ def _agent_context(reader, notes, tail):
     """サブエージェントに返す知らせ。指摘の全文を返し、その役に直させる。"""
     head = (reader + "が、この役が書いた文書を読んだ。"
             + ("詰まった箇所を直すこと(直した文書はこの役の終わりにまた読まれる。直さずに残すと判断したものは、"
-               "そのまま終えてよい——同じ中身は読み直さない):" if notes else ""))
+               "そのまま終えてよい——同じ中身は読み直さず、変わっていない文への同じ詰まりは返し直さない):" if notes else ""))
     return "\n\n".join(filter(None, (head, *notes, tail, model_notices())))
 
 
@@ -386,14 +440,14 @@ def _parent_context(session, reader, notes, counts, tail, background):
             "新しいサブエージェントにこのファイルを渡して詰まりを直させ、全文をこの会話に読み込まない(詰まりは意図が無くても直せる)。%s"
             "推測で埋めた箇所は、文書のほかの所・commit の記録・タスクのファイルで意図が確かめられるものだけを直させ、"
             "確かめられないものは直さずに残す(推測を別の推測で書き換えない)。"
-            "直さずに残すと判断したものは、そのまま終えてよい——同じ中身は読み直さない。"
+            "直さずに残すと判断したものは、そのまま終えてよい——同じ中身は読み直さず、変わっていない文への同じ詰まりは返し直さない。"
             % (reader, session[:8], len(notes), counts["stuck"], counts["guess"], where, DOC_FIXER)), tail)))
     if where:
         return "\n\n".join(filter(None, ((
             "%sが、%sで書いた文書 %d 本に指摘を出した(詰まり %d 件・推測で埋めた箇所 %d 件)。全文は %s 。"
             "新しいサブエージェントにこのファイルを渡して直させ、全文をこの会話に読み込まない。%s"
             "推測で埋めた箇所のうち書き手の意図と違うものだけは、この会話で見て、正しい意図をサブエージェントに伝える。"
-            "直さずに残すと判断したものは、そのまま終えてよい——同じ中身は読み直さない。"
+            "直さずに残すと判断したものは、そのまま終えてよい——同じ中身は読み直さず、変わっていない文への同じ詰まりは返し直さない。"
             % (reader, turn, len(notes), counts["stuck"], counts["guess"], where, DOC_FIXER)), tail)))
     return _inline_context(reader, turn, notes, tail, unwritten)
 

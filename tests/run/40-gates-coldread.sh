@@ -406,6 +406,9 @@ scope gates tests/coldread tests/destgate
 # 呼ばれた回数と渡った依頼文をファイルに残させて数える——指摘を返すかだけを見ると、読まずに通す形も緑になる
 expect_output 0 "DOCS_GATE_OK" "coldread のローカルの文書: 文書だけを記録し、ターンの終わりに 1 本 1 回だけ投稿と同じ依頼文で読み、親には指摘をファイルに書いて短い知らせだけを返す" \
     "$PY_BIN" "$ROOT/tests/coldread-docs-gate-case.py" "$ROOT" "$WORK/docs-gate" </dev/null
+# 前に書き手へ返した詰まりは、引いた字の行が変わっていない限り、文書のほかの所を書き換えて読み直しても返し直さない（タスク 253822）
+expect_output 0 "DOCS_TOLD_OK" "coldread のローカルの文書: 前に返した、変わっていない文への詰まりで書き手を呼び起こさず、新しい文・書き換えた文・引いた字の無い詰まりは返す" \
+    "$PY_BIN" "$ROOT/tests/coldread-docs-told-case.py" "$ROOT" "$WORK/docs-told" </dev/null
 
 scope gates tests/coldread tests/destgate works-dispatch
 # works-dispatch の送るコマンドは、結果報告の持ち主に向けた問いだけを送る前に読み、AI の会話どうしのタスク・足し・結果報告は止めない。
