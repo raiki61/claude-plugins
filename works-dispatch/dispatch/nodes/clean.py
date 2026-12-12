@@ -30,17 +30,17 @@ graphloops/boards-archive/ に写す（cleankeep.keep_boards。写せなけれ�
 worktree の口で場所と作業場（attach の窓）を消し、ローカルのブランチも消す。メインブランチに入れる方法は会社ごとに決める（設計の 8 章）ので、
 ここは「入っていれば消す」だけを持つ。
 
-always の部署は作業場を残したまま、タスクごとにブランチを切り替える。入れ終えた前のブランチはローカルに残るので、--land が入れたブランチとその commit を
-属性 company.landed-branches（JSON の ブランチ → commit）に書き、--clean --apply と次の --land が sweep_landed で消す。消すのは、
-どの worktree も開いていないブランチで、先頭がまだ入れた commit と同じ物だけ（入れた後に commit を積んだブランチは消さず、記録から外す）。
-部署の会話に「切り替えるときに前のブランチを消す」と任せず機械で消すのは、会話は前のブランチを消し忘れても止まらず、消してよいかの見極め
-（入れた commit と同じか）を機械が確かに持つため。
+ローカルのブランチは、作業場や部署の記録でなく、リポジトリのブランチの並びで片付ける（stale_branches）。どの worktree も開いておらず、先頭が
+メインブランチに入っている（祖先か、rebase・cherry-pick で同じ差分が全部入っている）ブランチは、git branch -d と同じく消しても失う物が無いので、
+--clean --apply・--land の後・部署を畳んだ後（retire・retire_lost）に消す。前の版は、畳む時に部署が今いたブランチと、always の部署が
+--land の後に記録したブランチ（属性 company.landed-branches）だけを消したので、作業の初めに部署が git switch -c で移る前のブランチ・
+畳む時にブランチに乗っていなかった部署のブランチ・作業場が先に消えた部署のブランチが残り続けた（2026-12-12 に claude-plugins で 31 本。タスク番号 9536d9）。
+メインブランチに入っていないブランチは消さず、畳んだ部署が乗ったブランチ（HEAD の reflog。gitx.visited_branches）なら、残したことを畳んだ記録に書く。
 
 使い方は入口から: python3 dispatch.py --clean [--apply]
 """
 
 import filecmp
-import json
 import os
 import pathlib
 import sys
@@ -344,7 +344,10 @@ def retire(row, source, label, h=term, g=gitx, c=None, env=None):
     ok, notes = drop_talks(talks, source, g, c, env)
     if not ok:
         return {"path": row["path"], "branch": row["branch"], "removed": False, "branch_deleted": False, "detail": notes}
+    seen = set(g.visited_branches(row["path"])) - {row["branch"]}   # 作業場を消すと reflog も消えるので先に読む
     out = remove(row, source, label, h, g, boards=boards)
+    if out["removed"]:
+        out["detail"] = "。".join(x for x in (out["detail"], tidy_branches(source, seen, g)) if x) or None
     if notes:
         out["detail"] = f"{notes}。{out['detail']}" if out["detail"] else notes
     return out
@@ -370,7 +373,8 @@ def drop_talks(talks, source, g=gitx, c=None, env=None):
 
 def retire_lost(lost, source, h=term, g=gitx, c=None, env=None):
     """作業場が先に消えた部署（retirelost.find の 1 件。会話は止めてある）の残りを消す: 会話を drop_talks で消し、端末の作業場が
-    残っていれば閉じる。作業場もブランチも無いので、retire の remove は呼ばない。写せない・消せない物が在ればそこで止める。
+    残っていれば閉じ、メインブランチに入ったローカルのブランチを消す（tidy_branches。作業場が消えると部署のブランチは、どの worktree も
+    開いていないブランチになる）。作業場が無いので、retire の remove は呼ばない。写せない・消せない物が在ればそこで止める。
     (消せたか, 訳か消した中身)。書く口。"""
     ok, notes = drop_talks(lost["sessions"], source, g, c, env)
     done = [notes] if notes else []
@@ -382,7 +386,8 @@ def retire_lost(lost, source, h=term, g=gitx, c=None, env=None):
         except (h.Error, OSError) as e:
             return False, "。".join(done + [f"{term.NAME} の作業場 {lost['workspace']} を閉じられない（{e}）"])
         done.append(f"{term.NAME} の作業場 {lost['workspace']} を閉じた")
-    return True, "。".join(done)
+    swept = tidy_branches(source, (), g)
+    return True, "。".join(done + ([swept] if swept else []))
 
 
 UNCOPIED = object()   # remove の boards の既定: 盤面をまだ写していない
@@ -427,55 +432,46 @@ def _safe_list(h, source):
         return []
 
 
-LANDED_BRANCHES = "landed-branches"   # always の部署の属性: 入れたブランチ → 入れた commit（JSON）
+SWEPT = {"deleted": "deleted", "absent": "deleted", "moved": "moved"}   # gitx.delete_branch の値 → stale_branches の status
 
 
-def landed_of(attrs, strict=False):
-    """属性 company.landed-branches の {ブランチ: commit}。読めない（JSON でない・文字列から文字列への表でない）とき、strict なら
-    gitx.AttrError（書き足す道が、空として上書きして前に入れたブランチの記録を消さない）、ほかは標準エラーに知らせて空。"""
-    raw = attrs.get(LANDED_BRANCHES) or "{}"
+def stale_branches(source, apply, g=gitx):
+    """どの worktree も開いていないローカルのブランチのうち、先頭がメインブランチ（origin の既定のブランチのローカルの控え）に入っている物
+    （gitx.applied_in）を消す（apply が偽なら見立てだけ）。1 行は {branch, status}。status は deleted（消した・もう無い）・would（apply が偽で、
+    消せる）・moved（並べた後に先頭が動いたので残した）・failed（git が断った。次に回す）。worktree の並び・ブランチ・メインブランチのどれかを
+    読めなければ空（消さない側に倒す）。書く口。"""
+    listed, tips = g.listed_worktrees(source), g.local_branches(source)
     try:
-        got = json.loads(raw)
-        ok = isinstance(got, dict) and all(isinstance(b, str) and isinstance(c, str) for b, c in got.items())
-    except ValueError:
-        ok = False
-    if ok:
-        return got
-    why = f"部署 {attrs.get('name') or '?'} の属性 company.{LANDED_BRANCHES} が文字列の JSON の表でない（{raw[:120]}）"
-    if strict:
-        raise gitx.AttrError(why + f"。git config --worktree company.{LANDED_BRANCHES} で直してから打ち直す")
-    filex.warn(f"注記: {why}。入れたブランチの記録は無いものとして読んだ")
-    return {}
-
-
-def sweep_landed(places, attrs_of, source, apply, g=gitx):
-    """always の部署が入れ終えた前のローカルのブランチを消す（apply が偽なら見立てだけ）。1 行は {path, name, branch, status, keep}。
-    status は deleted（消した・もう無い）・open（どこかの worktree が開いている。次に回す）・moved（入れた後に commit が有るので
-    消さず、記録から外す）・would（apply が偽で、消せる）・failed（git が断った。次に回す）。keep はその部署の記録に残す {ブランチ: commit}
-    （呼んだ側が属性に書き戻す。同じ部署の行は同じ keep を持つ）。"""
-    opened = {p.get("branch") for p in places if p.get("branch") and not p.get("prunable")}
+        main = g.default_branch(source)
+    except gitx.GitError:
+        return []
+    if not listed or tips is None:
+        return []
+    opened = {e["branch"] for e in listed if e.get("branch")} | {main}
     out = []
-    for place in places:
-        if not place.get("linked") or place.get("prunable"):
+    for branch, sha in sorted(tips.items()):
+        if branch in opened or not g.applied_in(source, sha, f"refs/remotes/origin/{main}"):
             continue
-        attrs = attrs_of(place["path"])
-        landed = landed_of(attrs)
-        if not landed:
-            continue
-        keep, rows = {}, []
-        for branch, sha in sorted(landed.items()):
-            if branch in opened:
-                status = "open"
-            elif not apply:
-                status = "would"
-            else:
-                try:
-                    status = {"deleted": "deleted", "absent": "deleted", "moved": "moved"}[g.delete_branch(source, branch, sha)]
-                except gitx.GitError:
-                    status = "failed"
-            if status in ("open", "would", "failed"):
-                keep[branch] = sha
-            rows.append({"path": place["path"], "name": attrs.get("name"), "branch": branch, "status": status})
-        out += [{**r, "keep": keep} for r in rows]
+        status = "would"
+        if apply:
+            try:
+                status = SWEPT[g.delete_branch(source, branch, sha)]
+            except gitx.GitError:
+                status = "failed"
+        out.append({"branch": branch, "status": status})
     return out
 
+
+def tidy_branches(source, own=(), g=gitx):
+    """部署を畳んだ後のローカルのブランチの片付け: stale_branches で消し、own（畳んだ部署が乗ったブランチ）のうち残った物を添えた文
+    （無ければ空）。書く口。"""
+    rows = stale_branches(source, True, g)
+    gone = [r["branch"] for r in rows if r["status"] == "deleted"]
+    failed = [r["branch"] for r in rows if r["status"] != "deleted"]
+    tips = g.local_branches(source) or {}
+    opened = {e["branch"] for e in g.listed_worktrees(source) if e.get("branch")}
+    left = sorted(b for b in own if b in tips and b not in opened and b not in failed)
+    parts = ([f"メインブランチに入ったローカルのブランチ {'・'.join(gone)} を消した"] if gone else []) + (
+        [f"メインブランチに入ったローカルのブランチ {'・'.join(failed)} は消せなかった（次の片付けに回す）"] if failed else []) + (
+        [f"部署が乗ったブランチ {'・'.join(left)} はメインブランチに入っていないので残した"] if left else [])
+    return "。".join(parts)

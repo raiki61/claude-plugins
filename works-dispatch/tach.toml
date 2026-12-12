@@ -564,7 +564,7 @@ depends_on = ["filex", "gitx", "nodes.deliver", "nodes.provision", "placeattrs",
 
 [[modules]]
 path = "landafter"
-depends_on = ["deliver_target", "gitx", "landtidy", "nodes.batch", "nodes.deliver", "nodes.land", "nodes.landqueue", "nodes.provision",
+depends_on = ["deliver_target", "ghx", "gitx", "landtidy", "nodes.batch", "nodes.deliver", "nodes.land", "nodes.landqueue", "nodes.provision",
     "nodes.tree", "nodes.wake", "ports", "wakenames"]
 
 [[modules]]
@@ -692,7 +692,7 @@ depends_on = ["filex", "ports"]
 
 [[modules]]
 path = "deptstart"
-depends_on = ["calls", "config", "deptfind", "filex", "ghx", "gitx", "nodes.accounts", "nodes.assign", "nodes.clean", "nodes.launch",
+depends_on = ["calls", "config", "deptfind", "filex", "ghx", "gitx", "nodes.accounts", "nodes.assign", "nodes.launch",
     "nodes.provision", "nodes.role", "nodes.sessions", "nodes.sync", "nodes.tree", "ports", "rolelaunch", "roleload", "roster", "wakenames"]
 
 [[modules]]

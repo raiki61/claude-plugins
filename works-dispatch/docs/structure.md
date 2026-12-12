@@ -77,7 +77,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `landplace.py` — `--land` が部署の場所にする操作（部署を探す・知らせで直しを頼む・リベース・書き換えの取り合いのゲート）。
 - `landbatch.py` — `--land` の束の道（後ろに待つ部署を束ねて 1 回のゲートで入れる）と、前の束で入った部署の受け取り。
 - `landafter.py` — `--land` が push し終えた後の始末と、代表の clone の main を origin にそろえる処理（`--deliver` の後も使う）。
-- `landtidy.py` — 入れた部署の片付けと、always の部署の入れ終えたブランチの掃除（`--clean` も使う）。
+- `landtidy.py` — 入れた部署の片付けと、どの worktree も開いていない、メインブランチに入ったローカルのブランチの掃除（`--clean` も使う）。
 - `landorder.py` — `--land-order`（main へ入れる列の順を判断役が決める）。
 - `queuerun.py` — `--queue-run`（main へ入れる列に並んで外のツールのコマンドを 1 つ走らせる）。
 - `queuecmds.py` — 順番待ちのタスクを扱うコマンド（`--take`・`--withdraw`・`--first`）。`--take --ask` は `orders.ask` を呼ぶ。`orders.py` から分けた。

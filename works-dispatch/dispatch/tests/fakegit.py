@@ -218,6 +218,9 @@ class FakeGit:
     def remote_heads(self, cwd):
         return dict(self.origin)
 
+    def local_branches(self, cwd):
+        return dict(self.local)
+
     def branch_names(self, cwd):
         return set(self.local) | set(self.tracking)
 
@@ -399,9 +402,11 @@ class FakeGit:
             raise gitx.GitError(f"! [rejected] {branch} (stale info)")
         self.origin[branch] = self.tracking[branch] = new
 
-    def drop_remote(self, cwd, ref):
+    def drop_remote(self, cwd, ref, expect=None):
         if ref not in self.origin:
             return "absent"
+        if expect and self.origin[ref] != expect:
+            raise gitx.GitError(f"! [rejected] {ref} (stale info)")
         del self.origin[ref]
         self.tracking.pop(ref, None)
         return "deleted"

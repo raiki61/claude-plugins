@@ -300,6 +300,15 @@ def remote_heads(cwd, runner=gitcore.default_runner):
             if ref.startswith("refs/heads/")}
 
 
+def local_branches(cwd, runner=gitcore.default_runner):
+    """ローカルのブランチ（refs/heads/ の下。worktree の間で共有）の {名前: 先頭の commit}。読めなければ None（片付けは消さない側に倒す）。"""
+    out = gitcore.run_git(cwd, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads"], runner)
+    if out is None:
+        return None
+    return {ref[len("refs/heads/"):]: sha for sha, _, ref in (line.partition(" ") for line in out.splitlines() if line.strip())
+            if ref.startswith("refs/heads/")}
+
+
 def branch_names(cwd, runner=gitcore.default_runner):
     """ローカルのブランチ（refs/heads/ の下）と、remote を追うブランチ（refs/remotes/<remote>/ の下。<remote>/HEAD は除く）の名前の集まり。
     読めなければ空。remote の名前に / を含むリポジトリは考えない。"""

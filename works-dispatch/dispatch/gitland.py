@@ -85,11 +85,13 @@ def push_rebased(cwd, branch, old, new, runner=gitcore.default_runner):
            f"{new}:refs/heads/{branch}"], runner)
 
 
-def drop_remote(cwd, ref, runner=gitcore.default_runner):
-    """origin のブランチ ref を消す。書く口。もう無ければ何もしない。"""
+def drop_remote(cwd, ref, expect=None, runner=gitcore.default_runner):
+    """origin のブランチ ref を消す。書く口。もう無ければ何もしない。expect を渡せば、origin の先頭がまだ expect のときだけ消す
+    （--force-with-lease。読んだ後に push された commit ごと消さない。https://git-scm.com/docs/git-push#Documentation/git-push.txt---force-with-leaseltrefnamegtltexpectgt ）。"""
     if gitcore.run_git(cwd, ["ls-remote", "--exit-code", "--heads", "origin", ref], runner) is None:
         return "absent"
-    gitcore.must(["git", "-C", cwd, "push", "--quiet", "origin", "--delete", ref], runner)
+    lease = [f"--force-with-lease=refs/heads/{ref}:{expect}"] if expect else []
+    gitcore.must(["git", "-C", cwd, "push", "--quiet", *lease, "origin", "--delete", ref], runner)
     return "deleted"
 
 

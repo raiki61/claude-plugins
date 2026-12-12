@@ -16,6 +16,7 @@ class RetireLost(RetireWorld, unittest.TestCase):
         super().setUp()
         h = self.ports.term
         self.ws = h._wt[os.path.realpath(self.place)]
+        self.branch = self.g.heads[os.path.realpath(self.place)]   # 作業場が消えても、ローカルのブランチは残る
         self.g.remove_worktree(self.place, force=True)
         listed = h.workspaces
 
@@ -37,6 +38,9 @@ class RetireLost(RetireWorld, unittest.TestCase):
         self.assertIn(("close_workspace", self.ws), self.ports.term.writes)
         got = self.retired()
         self.assertEqual([(r["name"], r["path"], r["lost"], r["status"]) for r in got], [("調べ", self.place, True, "done")])
+        # 部署のブランチは、どの worktree も開いていない、メインブランチに入ったブランチになったので一緒に消す（タスク番号 9536d9）
+        self.assertNotIn(self.branch, self.g.local)
+        self.assertIn(f"メインブランチに入ったローカルのブランチ {self.branch} を消した", out)
 
     def test_retire_dry_run_says_what_it_would_fold_and_touches_nothing(self):
         rc, out = self.main(self.src, "--retire", "調べ", "--dry-run")
