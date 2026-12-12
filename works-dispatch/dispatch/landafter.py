@@ -72,7 +72,7 @@ def drop_landed(run, branches, landed):
             raise LookupError(str(e)) from e
         if pr and pr.get("state") == "OPEN":
             return f"このブランチから開いた PR #{pr.get('number')} が在る"
-        return f"このブランチをマージ先にした開いた PR #{onto[0]} が在る（消すと GitHub が PR を閉じる）" if onto else None
+        return f"消すと GitHub が閉じる、このブランチをマージ先にした開いた PR #{onto[0]} が在る" if onto else None
     return land.drop_landed(run.source, run.main, branches, landed, ports.git, open_pr)
 
 
