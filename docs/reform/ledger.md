@@ -1308,6 +1308,82 @@ done
 - 宣言の鍵を `launch-auth` から `launchers` に替えた（窓口の足し 784280。arsenal の部署の異論を受けた窓口の決め）。使われる側が使う側の名前を書くと、使う側の名前替え（この日の arsenal-auth から launch-auth）で古くなる。package.json の `bin`（https://docs.npmjs.com/cli/v10/configuring-npm/package-json#bin ）のように、提供する側が自分の事実を中立の名前で書き、読む側が合わせる。
 - 補助のコマンドの見立て（向き替えの後）: 塞がない。宣言の在る起動スクリプトにはどこでも認証が渡る形なので、補助のコマンドを会話の AI から隠しても、宣言を書いた起動スクリプトを打てば同じ値が子に入り、守りは増えない。補助のコマンドは works-dispatch・gates・attention が Bash から起動するツールの中でも使う。
 
+## タスク 39ea40（2026-12-12、初見読みが、前に返した変わっていない文への詰まりを返し直さない直しの効き目を測る。直しはタスク 253822）
+
+直しは、gates のローカルの文書の初見読み（coldread）が、前に書き手へ返した詰まりを、引いた行が変わっていない限り返し直さず疑問に移すこと（main の c3a99480・17f069a8、2026-12-12 09:42 に main に入った。gates/README.md の「coldread — local documents」）。返し直さなかった読みは、各アカウントの `~/.claude-p*/coldread-gate/docs.log` に `told-before\t<数>` の行を書く。頼みは、my_notes の業務改革の回 75（my_notes の notes/work/my-notes-reform-ledger.md。2026-11-14〜12-12 に書き手へ返った 633 回のうち直されなかった 417 回、うち持ち主の採否待ちのファイルへの同じ指摘 145 回）と比べること。
+
+### 回 75 と同じ数え方にしなかった訳
+
+回 75 の 633・417・145 は、数え方が台帳にも結果報告の下書きにも残っていない。docs.log から同じ期間を数えると、書き手を呼び起こした回は 808 回で 633 回に合わず、直したか・なぜ直さなかったか（採否待ち・書き換え中・控え）は docs.log の行に無い（会話の記録を読んで分けたと見られる）。なので、docs.log だけで出せて、直しの前と後で同じに打てる数え方を下に決め、前の 2 週を基準にした。回 75 の数は添えるだけにする。
+
+### 数え方
+
+語:
+
+- 「読み」: my_notes の文書（パスが my_notes の clone か部署の作業場の下）の `finding`・`guess=<数>`・`clean` の行。3 つ目のフィールドが `branch` の行（ブランチのゲート）は数えない。
+- 「呼び起こし」: 同じ会話（`sid=`）の同じ時刻の `finding` の行の組。書き手を 1 回呼び起こしたことに当たる。
+- 「繰り返しの返し」: 窓の中で、前の呼び起こしに出た文書を 1 本でも含む呼び起こし。直しが減らしたい物。
+- 「読み直しの無い返し」: 呼び起こしの後、同じ会話でその文書のどれも読み直されなかった物。書き手が文書を変えなかった目安で、回 75 の「直されなかった」と同じではない。
+- 「呼び起こさずに済んだ読み」: `told-before` の行のすぐ後の同じ会話・同じ文書の読みが `guess` か `clean` の物（返す詰まりが前に返した物だけだった）。
+
+数えのスクリプト（`$TMPDIR` の下の .py に写し、`python3 <写したファイル> <窓の始め> <窓の終わり>` で打つ。始めと終わりは `"2026-12-13 00:00:00"` の形の日本時間。`docs.log.1`（2 MB で回した前の記録）も読む）:
+
+```python
+import collections, glob, os, re, sys
+start, end = sys.argv[1], sys.argv[2]
+R = re.compile(r"/(?:\.herdr/worktrees/my_notes/[^/]+|src/github\.com/raiki61/my_notes)/(.+)$")
+rows = []
+for f in glob.glob(os.path.expanduser("~/.claude-p*/coldread-gate/docs.log*")):
+    for line in open(f, encoding="utf-8", errors="replace"):
+        c = line.rstrip("\n").split("\t")
+        m = R.search(c[-1])
+        if len(c) > 3 and start <= c[0] < end and m and c[2] != "branch":
+            sid = next((x for x in c if x.startswith("sid=")), "")
+            rows.append((c[0], c[1].split("=")[0], sid, m.group(1), c[2]))
+rows.sort()
+reads = [r for r in rows if r[1] in ("finding", "guess", "clean")]
+find = [r for r in reads if r[1] == "finding"]
+wakes = collections.OrderedDict()
+for r in find:
+    wakes.setdefault((r[2], r[0]), set()).add(r[3])
+seen, again = set(), 0
+for docs in wakes.values():
+    again += bool(docs & seen)
+    seen |= docs
+idle = 0
+for (sid, t), docs in wakes.items():
+    idle += not any(r[0] > t and r[2] == sid and r[3] in docs for r in reads)
+told = [r for r in rows if r[1] == "told-before"]
+nxt = {}
+for i, r in enumerate(rows):
+    if r[1] == "told-before":
+        nxt[i] = next((x[1] for x in rows[i + 1:] if x[2:4] == r[2:4] and x[1] != "told-before"), "")
+spared = sum(1 for k in nxt.values() if k in ("guess", "clean"))
+print("読み %d・finding %d（%.0f%%）・呼び起こし %d" % (len(reads), len(find), 100 * len(find) / max(len(reads), 1), len(wakes)))
+print("前に返した文書を含む呼び起こし %d（%.0f%%）" % (again, 100 * again / max(len(wakes), 1)))
+print("どの文書も読み直されなかった呼び起こし %d（%.0f%%）" % (idle, 100 * idle / max(len(wakes), 1)))
+print("told-before の行 %d・返し直さなかった詰まり %d・それで呼び起こさずに済んだ読み %d" % (len(told), sum(int(r[4]) for r in told), spared))
+```
+
+### 直しの前の基準（2026-11-28 00:00〜2026-12-12 00:00 の 14 日）
+
+- 読み 2,631・finding 710（27%）・呼び起こし 491。
+- 繰り返しの返し 266（呼び起こしの 54%）。
+- 読み直しの無い返し 112（23%）。
+- `told-before` の行は 0（直しの前なので出ない）。
+- 添え: 回 75 と同じ 2026-11-14〜12-12 の 28 日で打つと、読み 4,107・finding 1,115・呼び起こし 808・繰り返し 485（60%）・読み直しの無い返し 170（21%）。窓が長いほど繰り返しの割合は上がるので、比べるのは同じ 14 日の窓どうしにする。
+
+### 本測りのやり方（2026-12-27）
+
+1. 上のコマンドを `"2026-12-13 00:00:00" "2026-12-27 00:00:00"` で打つ。始めを直しの翌日にしたのは、直しが main に入る前に起動していた会話は前の版の gates のままで動くため（2026-12-12 に p1・p2・p3 のプラグインのキャッシュに 17f069a8 が在ることを見た）。
+2. 効いたとする線（2 つとも満たす）:
+   - 繰り返しの返しの割合が、基準の 54% より下がる。
+   - `told-before` の行が 1 行以上在り、呼び起こさずに済んだ読みが 1 以上。0 なら直しが動いていないので、効いたかを言わずに、各アカウントの gates の版と、`told-before` を書く所（gates/hooks/coldread_docs.py の `_tally`）を見る。
+3. 添える物: finding の割合と読み直しの無い返しの割合（基準 27%・23%）。呼び起こしが減っても読み直しの無い返しの割合が変わらないなら、残りの空回りは、回 75 が挙げた引いた行の無い詰まりか、書き換え中・控えのファイルへの読みと見る（控えのファイルを `-coldread` に入れるのは my_notes の側の直し。回 75 の案 3）。
+4. 呼び起こしが 100 より少ないとき（基準は 491）は、効いたかを言わずに窓を延ばしてリマインダーを立て直す。
+5. 結果はこのセクションに書き、`dispatch.py --deliver <要約のファイル> --again` でタスク 20261212-004805-39ea40 の依頼元へ返す。見る日はリマインダー（タスク番号 20261212-005037-4640e3、2026-12-27 09:00）に置いた。見たら `--remind-done 20261212-005037-4640e3` で閉じる。
+6. `docs.log` は 2 MB で `.1` に回り、前の `.1` は消える（gates/hooks/coldread_log.py の `LOG_MAX`）。2026-12-12 の p1 の `docs.log` は約 1.5 MB で、2 週で 2 回回る量ではない。
+
 ## ルートの CLAUDE.md の経緯
 
 ルートの CLAUDE.md の決まりの末の「経緯 N」が、このセクションの項 N を指す。決まりの本文は CLAUDE.md を正とし、ここには、なぜその決まりになったか（持ち主の言葉・日付・タスク番号・起きた事）だけを置く。タスク 6fcf72（2026-12-06）で CLAUDE.md から移した。
