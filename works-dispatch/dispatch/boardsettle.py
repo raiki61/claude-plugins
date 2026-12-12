@@ -13,6 +13,7 @@ import os
 import boardview
 import config
 import convos
+import filex
 import gitx
 import says
 import todo
@@ -107,10 +108,19 @@ def _close(a, ports, cwd, common, picked, to, out):
         if to:
             print(f"答えを届ける先: {to}（問いを載せた結果報告を受けた会話）")
         return 0
-    sent = _send_answer(a, ports, cwd, next(iter(chosen.values())), to) if to else None
-    if sent:
-        out["answer_to"] = to
-    _write_marks(a, ports, cwd, common, marks, whole, sent)
+    if to:
+        q = next(iter(chosen.values()))
+        # 届けると閉じるを、問いごとのロックの中で 1 組にする（2 つのタブから同時に送っても、届けるのは閉じていないと見た 1 本だけ）
+        with filex.lock(os.path.join(os.path.dirname(q["file"]), f"{_answer_id(q)}{filex.LOCK_SUFFIX}")):
+            if _closed_now(q):
+                out["already"] = True
+                print(f"{a.settle[0]} の問いはもう閉じている（もう閉じた問いには答えを届けない）")
+                return 0
+            sent = _send_answer(a, ports, cwd, q, to)
+            out.update(answer_to=to, answer_status=sent["status"])
+            _write_marks(a, ports, cwd, common, marks, whole, sent)
+    else:
+        _write_marks(a, ports, cwd, common, marks, whole)
     out["closed"] = len(chosen)
     print(f"閉じた: 持ち主の問い {len(chosen)} 件（結果報告 {len(marks)} 件"
           + (f"。うち {linked} 件は写しと元を一緒に閉じた" if linked else "") + "）。--board のページから消える")
@@ -201,13 +211,30 @@ def _reply_to(q, a, ports):
     return wakenames.address(company, reply["name"]) if company else None
 
 
+def _answer_id(q):
+    """問いへの答えの番号。問い（束の代表の「結果報告の番号#番号」）から決まるので、1 つの問いに届ける答えは 1 本だけになる。"""
+    return f"{q['deliver']}-q{q['n']}-answer"
+
+
+def _closed_now(q):
+    """問いが今閉じているか（ロックの中で、代表の結果報告の置き場のログを読み直す。--settle は束の全部の結果報告に閉じた印を書くので、
+    代表の物を見れば足りる）。"""
+    mark = Q.settled_of(deliver.records(os.path.dirname(q["file"]))).get(q["deliver"])
+    return bool(mark and (mark["all"] or q["n"] in mark["n"]))
+
+
 def _send_answer(a, ports, cwd, q, to):
     """持ち主の答えの本文と、宛先 to への知らせを、問いを載せた結果報告の置き場の受信箱に置く（says.tell。待ち受けが渡す）。
-    閉じる前に届けるので、閉じた印の後に届け損ねることは無い（届けた後に閉じ損ねたときは、打ち直すと答えがもう 1 度届く）。
-    閉じた印の行に足す {"to", "id", "file", "status", "detail"}。"""
+    閉じる前に届けるので、閉じた印の後に届け損ねることは無い。届けた後に閉じ損ねて打ち直したときは、同じ答えの番号の知らせが
+    もうログに在るので届け直さず、閉じるだけにする。閉じた印の行に足す {"to", "id", "file", "status", "detail"}。"""
     inbox = os.path.dirname(q["file"])
+    aid = _answer_id(q)
+    path = os.path.join(inbox, f"{aid}-answer.md")
+    sent = next((r for r in deliver.records(inbox) if r.get("id") == aid and r.get("to") == to and r.get("kind") == "note"), None)
+    if sent:
+        print(f"答え {aid} はもう {to} に届けてある（届け直さず、閉じるだけにする）")
+        return {"to": to, "id": aid, "file": path, "status": "posted", "detail": "前に届けた答えの知らせがログに在る（届け直していない）"}
     text = a.text.strip()
-    aid = deliver.new_id(ports.now())
     path = deliver.put(inbox, f"{aid}-answer.md", text + "\n")   # 知らせと同じ受信箱（受けた会社）に置く。--deliver が要約を依頼元の受信箱に置くのと同じ
     shown = text if "\n" not in text and len(text) <= deliver.SHORT_TEXT else f"{path} を読む。"
     line = ANSWER_LINE.format(sender=getattr(a, "from_name", None) or "--settle を打った会話", ask=q["ask"], deliver=q["deliver"], n=q["n"],

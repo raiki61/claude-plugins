@@ -173,6 +173,22 @@ class Answer(Settle):
         self.assertEqual(len(self.told), 1)
         self.assertIn("もう閉じている", out)
 
+    def test_a_retry_after_a_failed_close_closes_without_a_second_answer(self):
+        # 届けた後に閉じ損ねた（閉じた印を書く前に落ちた）: 打ち直すと、同じ答えの番号の知らせがログに在るので届け直さず閉じる
+        real = boardsettle._write_marks
+        with mock.patch.object(boardsettle, "_write_marks", side_effect=OSError("落ちた")):
+            with mock.patch.object(boardsettle.says, "tell", lambda to, inbox, aid, path, line, *_: (
+                    self.told.append(to), deliver.log(inbox, {"to": to, "id": aid, "kind": "note", "text": line, "at": 1}))[-1] or ("noticed", "")):
+                with self.assertRaises(OSError):
+                    self.call(settle=[f"{self.D3}#1"], answer=True, text="A にする")
+        self.assertEqual(self.told, ["co/窓口"])
+        with mock.patch.object(boardsettle, "_write_marks", real):
+            rc, out = self.call(settle=[f"{self.D3}#1"], answer=True, text="A にする")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.told, ["co/窓口"])   # 2 本目は届けていない（ここの tell の偽は self.told に足すので、呼ばれれば増える）
+        (row,) = [r for r in self.settled() if r["deliver"] == self.D3]
+        self.assertEqual(row["answer"]["status"], "posted")
+
     def test_dry_run_names_where_the_answer_goes_and_sends_nothing(self):
         rc, out = self.call(settle=[f"{self.D3}#1"], answer=True, text="A にする", dry_run=True)
         self.assertEqual(rc, 0, out)
