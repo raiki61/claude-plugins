@@ -1393,6 +1393,15 @@ print("told-before の行 %d・返し直さなかった詰まり %d・呼び起�
 4. 窓の呼び起こしの数が 100 より少ない（基準の 14 日の呼び起こしは 490 なので、およそ 5 分の 1 未満）ときは効いたかを言わず、窓を延ばして測る。
 5. `docs.log` は 2 MB で `.1` に回り、前の `.1` は消える（gates/hooks/coldread_log.py の `LOG_MAX`）。2026-12-12 の p1 の `docs.log` は約 1.5 MB で、2 週で 2 回回る量ではない。
 
+## タスク 785f92（2026-12-13、部署から arsenal の起動スクリプトを打つと認証が渡らない穴を塞ぐ。my_notes の司令塔から）
+
+- 起きた事: my_notes の部署が `A=<arsenal の置き場>; bun "$A/engine/launch/arsenal.ts" workflow run deep-review …` と打ち、arsenal が Credential preflight failed で止まった（my_notes のタスク 559be2）。12-12 には司令塔が `cd <置き場> && bun 相対のパス` と打って同じく止まった。
+- 原因の作り: launch-auth は、打つ前の 1 行の字を PreToolUse のフックが読み、`<プログラム> <ファイル>` のファイルの宣言を見て書き換えていた。字のままでは変数・`cd` の後の相対のパス・`bash -c` の中を解けない。解けない物はファイルが無いと見て、知らせも出さずに素通りさせた。打ち方の形を 1 つずつ足しても、シェルを全部読み直さない限り同じ型の穴が残る。
+- 直し: 確かめる時点を、シェルが字を解いた後の、プログラムが起動される時へ移した。会話の開始（SessionStart）のフックが、入れたプラグインが宣言したプログラム（bun など）と同じ名前の中継（shim）を `CLAUDE_PLUGIN_DATA/bin` に置き、その置き場を PATH の頭に足す 1 行を `CLAUDE_ENV_FILE` に書く（Claude Code が Bash のたびに先に読むファイル。https://code.claude.com/docs/en/hooks#persist-environment-variables ）。中継は、最初の引数のファイルが宣言された起動スクリプトなら認証を足して本物を起動し、そうでなければそのまま本物を起動する。PreToolUse のフック・1 行の書き換え・1 回きりの控えは消した（控えは、書き換えた 1 行だけに launch を打たせるための物で、中継が起動の時に宣言を確かめるので要らない）。
+- 既製品: 打たれた時点で本物へ渡す PATH の中継は mise・pyenv・asdf の shim と同じ形。PATH に足す口は Claude Code の公式の `CLAUDE_ENV_FILE`（works-dispatch の TMPDIR も同じ口で足している）。鍵を環境ファイルに書けば中継は要らないが、タスクの制約（鍵をファイルに書かない）と、全部の Bash の子に鍵が渡る広さで採らなかった。
+- 直す先を launch-auth にした訳: ルートの CLAUDE.md の「プラグインを作る・直す」が、認証を足すのは launch-auth、arsenal は認証を足さないと決めている。works-dispatch の部署の起動の設定で足すと、部署でない会話（司令塔・本社）が漏れる。
+- 限り: 中継が効くのは、フックが走った後に始まった会話から。入れたプラグインのどれも宣言しないプログラムには中継を置かない。
+
 ## ルートの CLAUDE.md の経緯
 
 ルートの CLAUDE.md の決まりの末の「経緯 N」が、このセクションの項 N を指す。決まりの本文は CLAUDE.md を正とし、ここには、なぜその決まりになったか（持ち主の言葉・日付・タスク番号・起きた事）だけを置く。タスク 6fcf72（2026-12-06）で CLAUDE.md から移した。
