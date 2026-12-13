@@ -48,6 +48,9 @@ The authentication steps are those of this repository's [libs/claude-auth](../li
 
 - The shims start with the next conversation after you install or update a tool (the hook runs when a session starts).
 - Only programs declared by an installed plugin get a shim. A clone of a tool whose program no installed plugin declares gets no authentication.
+- Only the form `<program> <launcher file> …` is covered: the launcher must be the first argument (`bun run <launcher>` gets no authentication).
+- Running a file through the program needs Python: when the first argument is a file and no Python 3.9+ is found, the shim stops with the message instead of running the program.
+- A running conversation keeps the shims written when a conversation last started. If an update of this plugin removes the folder they point to, running a file through the program fails until a new conversation starts.
 - The program must be found through `PATH`. `/usr/local/bin/bun …` written with its full path does not go through the shim.
 - Commands run by the PowerShell tool do not get the shim (Claude Code copies only plain assignments from `CLAUDE_ENV_FILE` into PowerShell, and this line refers to `$PATH`).
 - Any folder with a declaration receives the token, including one a conversation wrote. This is a convenience for running your tools from conversations, not a wall: code running as you can also run the `CLAUDE_TOKEN_HELPER` command itself. Do not install it where conversations run code you would not run with your login.
