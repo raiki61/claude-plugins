@@ -134,10 +134,11 @@ def session(env):
         sys.stderr.write("%s: 中継の置き場を作れなかったので、宣言された起動スクリプトに認証を足せない（%s）\n" % (NAME, e))
         return []
     # 同じ CLAUDE_PLUGIN_DATA を別の会話が同じ時に書き直すことがある。1 つの中継の誤りで、ほかの中継と PATH の行を止めない
-    for old in bindir.iterdir():   # 宣言から消えたプログラムの中継は残さない
-        if old.name not in names and not old.name.startswith("."):
-            with contextlib.suppress(OSError):
-                old.unlink()
+    with contextlib.suppress(OSError):
+        for old in bindir.iterdir():   # 宣言から消えたプログラムの中継は残さない
+            if old.name not in names and not old.name.startswith("."):
+                with contextlib.suppress(OSError):
+                    old.unlink()
     for name in names:
         try:
             _write(bindir / name, SHIM.format(
