@@ -83,6 +83,14 @@ class OwnerOpen(unittest.TestCase):
         for did in ("20261206-075041-111111", "20261206-083435-222222", "20261206-084714-333333"):
             self.assertIn(f"`{did}#1`", got)
 
+    def test_unreadable_record_is_not_overwritten(self):
+        """控えが読めない（JSON の並びでない）ときは、空として上書きせずに注記を返す（前の控えを消さない）。"""
+        provision.mark(self.dept, self.g.source, {deliver.DELIVERED_TO: "{broken"}, self.g)
+        got = self.deliver_to(self.other, "20261206-092000-666666", self.dept)
+        self.assertEqual(len(got), 1)
+        self.assertIn(f"company.{deliver.DELIVERED_TO}", got[0])
+        self.assertEqual(self.g.worktree_attrs(self.dept)[deliver.DELIVERED_TO], "{broken")
+
     def test_not_listed_without_own_delivery(self):
         """結果報告していない部署・ほかの作業場が出した結果報告・席の無い会話には添えない。"""
         self.assertIsNone(self.note())

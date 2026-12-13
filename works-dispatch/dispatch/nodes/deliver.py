@@ -125,8 +125,9 @@ BOSS_KEYS = ("boss", "boss-session", "boss-account", "boss-pane", "boss-inbox")
 DELIVERED_TO = "delivered-to"
 
 
-def delivered_to(attrs):
-    """部署の属性 company.delivered-to の受信箱の並び。読めない（JSON の字の並びでない）ときは標準エラーに知らせて空。"""
+def delivered_to(attrs, strict=False):
+    """部署の属性 company.delivered-to の受信箱の並び。読めない（JSON の字の並びでない）とき、strict なら gitx.AttrError（書き足す道が、
+    空として上書きして前の控えを消さない）、ほかは標準エラーに知らせて空。"""
     raw = attrs.get(DELIVERED_TO) or "[]"
     try:
         got = json.loads(raw)
@@ -134,8 +135,10 @@ def delivered_to(attrs):
         got = None
     if isinstance(got, list) and all(isinstance(x, str) and x for x in got):
         return got
-    filex.warn(f"注記: 部署 {attrs.get('name') or '?'} の属性 company.{DELIVERED_TO} が受信箱の JSON の並びでない（{raw[:120]}）。"
-               "結果報告を書いた受信箱は無いものとして読んだ")
+    why = f"部署 {attrs.get('name') or '?'} の属性 company.{DELIVERED_TO} が受信箱の JSON の並びでない（{raw[:120]}）"
+    if strict:
+        raise gitx.AttrError(why + f"。git config --worktree company.{DELIVERED_TO} で直してから打ち直す")
+    filex.warn(f"注記: {why}。結果報告を書いた受信箱は無いものとして読んだ")
     return []
 
 
@@ -144,6 +147,8 @@ def place_inboxes(common, attrs):
     結果報告を書いた受信箱（company.delivered-to）。ここから todo.inboxes_from で行が指すほかの受信箱へたどる。common が無ければ作業場の会社の物は除く。"""
     got = ([inbox_of(common)] if common else []) + ([attrs["boss-inbox"]] if attrs.get("boss-inbox") else []) + delivered_to(attrs)
     return list(dict.fromkeys(got))
+
+
 WAITING, WAITING_WHY = "waiting", "waiting-why"   # 人の回答待ちの印（--wait）。値はタスク番号と訳
 
 

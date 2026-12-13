@@ -111,6 +111,7 @@ def _pick_for(d):
     ports, cwd, for_ask, attrs = d.ports, d.cwd, d.for_ask, d.attrs
     common = ports.git.common_dir(cwd)
     record = deliver_find.forwarded_ask(deliver.inbox_of(common), for_ask) if common else None
+    # 引くのはこの部署が出したタスクの行（forwarded・cause 付きの ask）で、この会社の受信箱に書くので、結果報告の行を引く起点（place_inboxes）は使わない
     rows = todo.inboxes_from([deliver.inbox_of(common)], ports.git.common_dir)[1] if common else []
     caused = not record and common and deliver_find.caused_ask(rows, for_ask)
     record = record or caused or None
