@@ -2,7 +2,9 @@
 
   run-python.sh launch_auth.py session                  SessionStart のフック。入れたプラグインが宣言したプログラム（bun など）と
                                                         同じ名前の中継（shim）を CLAUDE_PLUGIN_DATA の下の bin に置き、その bin を
-                                                        PATH の頭に足す 1 行を CLAUDE_ENV_FILE に書く
+                                                        PATH の頭に足す 1 行を CLAUDE_ENV_FILE に書き、この会話に中継が効く印を置く
+  run-python.sh launch_auth.py check                    Bash の PreToolUse のフック。印の無い会話（会話の開始のフックが走っていない）で
+                                                        宣言された起動スクリプトを打とうとしたら、認証が足されないことと通し方を知らせる
   run-python.sh launch_auth.py run <プログラム> <ファイル> <引数…>
                                                         中継が、最初の引数がファイルのときに打つ。ファイルが宣言された起動スクリプトなら
                                                         認証を足した環境で、そうでなければそのままの環境で、本物のプログラムを起動する
@@ -16,6 +18,11 @@
 素通りさせた（my_notes の部署と司令塔で Credential preflight failed）。中継は、mise・pyenv の shim と同じく、PATH で先に当たる同名の
 ファイルが打たれた時点で本物へ渡す形。
 
+なぜ打つ前にも見るか: 中継を PATH に足せるのは会話の開始のフックだけ（CLAUDE_ENV_FILE を読めるのは SessionStart などに限る）で、
+/reload-plugins はフックを読み直すが会話の開始のフックを走らせない。会話の途中で launch-auth かツールを入れた・更新した会話は
+中継を持たず、ツールは Claude Code の外の文（Archon の no usable login など）で止まり、launch-auth が効いていないと分からない
+（guided-resolver の部署 #3060。2026-12-14）。打つ前のフックは 1 行を書き換えず、知らせるだけ。
+
 このプラグインは個々のツールを知らない。どのファイルに認証を足すかは、ツールの側が自分の plugin.json の metadata の launchers に書く
 （DECLARE。プログラムの名前と、ルートから見た起動スクリプトの path）。中継を置くプログラムの名前も、入れたプラグインの宣言から取る。
 渡す相手を置き場で絞らない。入れたプラグイン・clone・部署の作業場のどれでも、宣言の在る起動スクリプトには足す（持ち主 2026-12-10
@@ -26,11 +33,13 @@ import contextlib
 import json
 import os
 import pathlib
+import posixpath
 import re
 import shlex
 import shutil
 import subprocess
 import sys
+import time
 
 from vendor import claude_auth
 
@@ -39,6 +48,10 @@ DECLARE = "launchers"   # ツールの plugin.json の metadata の、起動ス�
 MANIFEST = (".claude-plugin", "plugin.json")
 INSTALLED = ("plugins", "installed_plugins.json")   # 設定のフォルダの下の、入れたプラグインの一覧（Claude Code が書く）
 BIN = "bin"   # CLAUDE_PLUGIN_DATA の下の、中継の置き場
+SESSIONS = "sessions"   # CLAUDE_PLUGIN_DATA の下の、もう見なくてよい会話の印（会話の id ごとに 1 つ。中継が効くか、知らせ済み）
+KEEP = (BIN, SESSIONS)   # CLAUDE_PLUGIN_DATA の今の作り。ほかの物は前の作りの残り（2026-12-13 までの控えの tickets など）なので消す
+SESSION_DAYS = 30   # 打つ前のフックが触らずにこれだけ経った印は消す（終わった会話の物）
+SESSION_ID = re.compile(r"[A-Za-z0-9_-]+")   # 印のファイルの名前にしてよい会話の id
 PROGRAM = re.compile(r"[\w.+-]+")   # 中継の名前にしてよい字（/ を含まない素の名前。宣言の program がこれでなければ中継を置かない）
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -81,8 +94,9 @@ def _entries(manifest):
     return [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
 
 
-def programs(env):
-    """入れたプラグイン（設定のフォルダの installed_plugins.json の installPath）の宣言にある、中継にしてよいプログラムの名前の集まり。"""
+def launchers(env):
+    """入れたプラグイン（設定のフォルダの installed_plugins.json の installPath）が宣言する (プログラム, 起動スクリプト) の集まり。
+    プログラムが中継にしてよい名前でない物は外す。"""
     try:
         with open(pathlib.Path(claude_auth.config_dir(env)).joinpath(*INSTALLED), encoding="utf-8") as f:
             plugins = json.load(f).get("plugins") or {}
@@ -93,9 +107,14 @@ def programs(env):
         for install in installs if isinstance(installs, list) else ():
             root = install.get("installPath") if isinstance(install, dict) else None
             if isinstance(root, str):
-                found.update(p for p in (e.get("program") for e in _entries(pathlib.Path(root).joinpath(*MANIFEST)))
-                             if isinstance(p, str))   # list・dict の値で集まりが壊れないよう、先に字の物だけにする
-    return {p for p in found if PROGRAM.fullmatch(p) and p not in (".", "..")}
+                found.update((e.get("program"), e.get("script")) for e in _entries(pathlib.Path(root).joinpath(*MANIFEST)))
+    return {(p, s) for p, s in found if isinstance(p, str) and PROGRAM.fullmatch(p) and p not in (".", "..")
+            and isinstance(s, str)}   # list・dict の値で集まりが壊れないよう、字の物だけにする
+
+
+def programs(env):
+    """入れたプラグインの宣言にある、中継にしてよいプログラムの名前の集まり。"""
+    return {p for p, _ in launchers(env)}
 
 
 def _bash_path(path, nt=None):
@@ -120,20 +139,39 @@ def _write(path, text):
             tmp.unlink()
 
 
-def session(env):
-    """中継を置き、PATH の頭に足す 1 行を CLAUDE_ENV_FILE に書く。置いた中継の名前の並びを返す（置けなければ空）。"""
-    data, env_file = env.get("CLAUDE_PLUGIN_DATA"), env.get("CLAUDE_ENV_FILE")
-    names = sorted(programs(env)) if data and env_file else []
-    if not names:
-        return []
-    bindir = pathlib.Path(data) / BIN
-    shim_bin = _bash_path(str(bindir))
-    try:
-        bindir.mkdir(parents=True, exist_ok=True)
-    except OSError as e:
-        sys.stderr.write("%s: 中継の置き場を作れなかったので、宣言された起動スクリプトに認証を足せない（%s）\n" % (NAME, e))
-        return []
-    # 同じ CLAUDE_PLUGIN_DATA を別の会話が同じ時に書き直すことがある。1 つの中継の誤りで、ほかの中継と PATH の行を止めない
+def _session_id(hook):
+    """フックの入力の session_id。印のファイルの名前にできなければ None。"""
+    sid = hook.get("session_id") if isinstance(hook, dict) else None
+    return sid if isinstance(sid, str) and SESSION_ID.fullmatch(sid) else None
+
+
+def _tidy(data):
+    """CLAUDE_PLUGIN_DATA から、今の作り（KEEP）に無い物と、古い会話の印を消す。消せない物は次の会話の開始に任せる。"""
+    cutoff = time.time() - SESSION_DAYS * 86400
+    with contextlib.suppress(OSError):
+        for old in data.iterdir():
+            if old.name not in KEEP and not old.name.startswith("."):
+                if old.is_dir() and not old.is_symlink():
+                    shutil.rmtree(old, ignore_errors=True)
+                else:
+                    with contextlib.suppress(OSError):
+                        old.unlink()
+        for mark in (data / SESSIONS).iterdir():
+            with contextlib.suppress(OSError):
+                if mark.stat().st_mtime < cutoff:
+                    mark.unlink()
+
+
+def _mark(data, sid):
+    """この会話はもう打つ前に見なくてよい、の印を置く（既に在れば触って新しくする）。置けなければ黙る（次の Bash でまた見るだけ）。"""
+    with contextlib.suppress(OSError):
+        (data / SESSIONS).mkdir(parents=True, exist_ok=True)
+        (data / SESSIONS / sid).touch()
+
+
+def _place(bindir, names, shim_bin):
+    """bindir に names の中継を書き、ほかの中継を消す。同じ CLAUDE_PLUGIN_DATA を別の会話が同じ時に書き直すことがあるので、
+    1 つの中継の誤りで、ほかの中継と PATH の行を止めない。"""
     with contextlib.suppress(OSError):
         for old in bindir.iterdir():   # 宣言から消えたプログラムの中継は残さない
             if old.name not in names and not old.name.startswith("."):
@@ -146,6 +184,24 @@ def session(env):
                 source=shlex.quote(_bash_path(str(HERE / "launch_auth.py")))))
         except OSError as e:   # Windows で別の会話が打っている中継は置き換えられない。前の中身のまま使う
             sys.stderr.write("%s: %s の中継を書き直せなかった（%s）\n" % (NAME, name, e))
+
+
+def session(env, hook=None):
+    """中継を置き、PATH の頭に足す 1 行を CLAUDE_ENV_FILE に書き、この会話の印を置く。置いた中継の名前の並びを返す（置けなければ空）。"""
+    data, env_file = env.get("CLAUDE_PLUGIN_DATA"), env.get("CLAUDE_ENV_FILE")
+    if data:
+        _tidy(pathlib.Path(data))
+    names = sorted(programs(env)) if data and env_file else []
+    if not names:
+        return []
+    bindir = pathlib.Path(data) / BIN
+    shim_bin = _bash_path(str(bindir))
+    try:
+        bindir.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        sys.stderr.write("%s: 中継の置き場を作れなかったので、宣言された起動スクリプトに認証を足せない（%s）\n" % (NAME, e))
+        return []
+    _place(bindir, names, shim_bin)
     try:
         line = 'export PATH=%s":$PATH"\n' % shlex.quote(shim_bin)
         with open(env_file, "a+", encoding="utf-8") as f:   # ほかのフックの行を消さないよう足す。同じ会話の再開で二度書かない
@@ -155,7 +211,41 @@ def session(env):
     except OSError as e:
         sys.stderr.write("%s: CLAUDE_ENV_FILE に書けなかったので、宣言された起動スクリプトに認証を足せない（%s）\n" % (NAME, e))
         return []
+    sid = _session_id(hook)
+    if sid:
+        _mark(pathlib.Path(data), sid)
     return names
+
+
+def _mentions(command, program, script):
+    """command の字に、program の語と script のファイル名の両方が在るか。打つ前の字はシェルが解く前なので、中継のように確かには
+    決められない。知らせるだけに使い、認証を足すかの判定には使わない（変数で書いたファイル名は当たらず、知らせが出ないだけ）。"""
+    word = re.search(r"(?<![\w./-])%s(?![\w.-])" % re.escape(program), command)
+    return bool(word) and posixpath.basename(script) in command
+
+
+def check(env, hook):
+    """打つ前のフック（Bash）。印の無い会話で、宣言された起動スクリプトらしい 1 行なら、知らせの文を返す（知らせは会話に 1 回）。"""
+    data, sid = env.get("CLAUDE_PLUGIN_DATA"), _session_id(hook)
+    if not data or not sid:   # どの会話か・印の置き場が分からなければ、知らせを 1 回にできないので黙る（認証の有無は変わらない）
+        return None
+    data = pathlib.Path(data)
+    if os.path.isfile(data / SESSIONS / sid):
+        _mark(data, sid)   # 使っている会話の印を古い物として消さない
+        return None
+    tool_input = hook.get("tool_input")
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if not isinstance(command, str):
+        return None
+    hits = sorted({(p, s) for p, s in launchers(env) if _mentions(command, p, s)})
+    if not hits:
+        return None
+    _mark(data, sid)
+    return ("%s: この会話には中継（shim）が無いので、%s に Claude の認証が足されない。会話が始まった後に launch-auth かツールを"
+            "入れた・更新した会話では、中継を置く会話の開始のフックが走っていない（/reload-plugins はフックを読み直すが、会話の開始の"
+            "フックは走らせない）。このまま打つと、ツールは no usable login などの認証の誤りで止まる。通すには、新しい会話を始めるか、"
+            "この会話を閉じて `claude --resume %s` で開き直す（再開で会話の開始のフックが走る）。この知らせは会話に 1 回だけ出す"
+            % (NAME, "・".join("%s %s" % hit for hit in hits), sid))
 
 
 def _exec(argv, env):
@@ -184,14 +274,30 @@ def run(argv, env, cwd=None):
     return _exec([real] + list(argv[1:]), child)
 
 
+def _hook_input():
+    """フックの標準入力の JSON。読めなければ空の dict（session は印を置かずに中継を置き、check は黙る。どちらも認証の有無を変えない）。"""
+    try:
+        got = json.load(sys.stdin)
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
 def main(argv, env=None):
     env = dict(os.environ) if env is None else env
     if argv[:1] == ["session"]:
-        session(env)
+        session(env, _hook_input())
+        return 0
+    if argv[:1] == ["check"]:
+        note = check(env, _hook_input())
+        if note:
+            print(json.dumps({"systemMessage": note,
+                              "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": note}},
+                             ensure_ascii=False))
         return 0
     if argv[:1] == ["run"]:
         return run(argv[1:], env)
-    sys.stderr.write(NAME + ": 使い方は launch_auth.py の頭（session か run）\n")
+    sys.stderr.write(NAME + ": 使い方は launch_auth.py の頭（session・check・run）\n")
     return 2
 
 

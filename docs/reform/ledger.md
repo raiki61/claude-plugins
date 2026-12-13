@@ -1411,6 +1411,14 @@ print("told-before の行 %d・返し直さなかった詰まり %d・呼び起�
 - 直す先を launch-auth にした訳: ルートの CLAUDE.md の「プラグインを作る・直す」が、認証を足すのは launch-auth、arsenal は認証を足さないと決めている。works-dispatch の部署の起動の設定で足すと、部署でない会話（司令塔・本社）が漏れる。
 - 限り: 中継が効くのは、フックが走った後に始まった会話から。入れたプラグインのどれも宣言しないプログラムには中継を置かない。
 
+## タスク 6d3a9e（2026-12-14、launch-auth の作りを替えた後、走っている会話で認証が黙って消える。窓口から）
+
+- 起きた事: guided-resolver の部署 #3060（2026-12-11 に始まった会話）が arsenal の simplify-loop を起動すると `Credential preflight failed ... no usable login` で止まり、`launch-auth: 認証の段` の行が出なかった（guided-resolver のタスク 93b2d1）。会話は、打つ前の 1 行を書き換える作り（2026-12-13 の e53cc19f まで）の時に始まり、/reload-plugins で前の PreToolUse のフックが外れた。中継（shim）を置く会話の開始のフックは /reload-plugins で走らないので、この会話には中継が無かった。plugin.json の description は前の作りのままで、データの置き場には前の作りの `tickets/` だけが残っていた。
+- 原因の作り: 中継が効くかは会話の開始のフックが走ったかで決まるのに、走っていない会話を見分ける物が無く、認証の無いツールは Claude Code の外の文で止まった。公式の文書では、会話の開始のフックが走るのは startup・resume・clear・compact・fork の時（https://code.claude.com/docs/en/hooks#sessionstart ）で、/reload-plugins は読み直す物にフックを数えるが、会話の開始のフックを走らせるとは書いていない（https://code.claude.com/docs/en/plugins/cli-reference#reload-plugins ）。
+- 直し: 会話の開始のフックが、中継を置けた会話に、会話の id の名前の印を `CLAUDE_PLUGIN_DATA/sessions` に置く。Bash の打つ前（PreToolUse）のフックが、印の無い会話で、宣言されたプログラムと起動スクリプトのファイル名を含む 1 行を見たら、認証が足されないことと通し方（新しい会話か `claude --resume <会話の id>`）を、画面（systemMessage）と会話（additionalContext）に会話ごとに 1 回出す。1 行は書き換えず、止めない。会話の開始のフックは、データの置き場の今の作り（`bin`・`sessions`）に無い物を消す。description を今の作りに直し、README に /reload-plugins の後の扱いを書いた。
+- 既製品: プラグインの `bin/` は Bash の PATH に載るが、利用者の PATH の後ろに足されるので bun の前に立てない（https://code.claude.com/docs/en/plugins/components#executables ）。打つ前のフックの `updatedInput` で PATH を足す形は、auto mode では書き換えた呼び出しが断られうる（https://code.claude.com/docs/en/hooks#pretooluse-updatedinput-in-auto-mode ）。フックの `if` は hooks.json に書く決まった字で、宣言から取るプログラムの名前を書けない。CwdChanged のフックは CLAUDE_ENV_FILE に書けるが、`cd` を打った時にしか走らない。どれも合わないので、知らせるだけのフックを足した。
+- 限り: 打つ前の字を読むので、起動スクリプトのファイル名を変数に入れた 1 行には知らせが出ない（認証の足し方は中継のままで、字の読みには頼らない）。
+
 ## ルートの CLAUDE.md の経緯
 
 ルートの CLAUDE.md の決まりの末の「経緯 N」が、このセクションの項 N を指す。決まりの本文は CLAUDE.md を正とし、ここには、なぜその決まりになったか（持ち主の言葉・日付・タスク番号・起きた事）だけを置く。タスク 6fcf72（2026-12-06）で CLAUDE.md から移した。

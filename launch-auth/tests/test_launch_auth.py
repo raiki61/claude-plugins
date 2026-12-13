@@ -6,6 +6,10 @@
 - 中継を通した打ち方: 打ち方（頭の cd・変数で書いたパス・相対のパス・頭の代入・bash -c の中）に依らず、シェルが解いた後のファイルが、
   上へたどって最初に在る plugin.json が宣言する起動スクリプトなら、置き場（入れたプラグイン・clone・作業場）に依らず、本物の
   プログラムに認証を足して渡す。宣言の無いファイルやファイルでない引数は、そのまま本物に渡す。トークンの値は出さない。
+- session は、中継を置けた会話に印を置き、CLAUDE_PLUGIN_DATA の今の作り（bin・sessions）に無い物（前の作りの tickets など）を消す。
+- check（Bash の打つ前のフック）: 印の無い会話（会話の開始のフックが走っていない）で、宣言されたプログラムと起動スクリプトのファイル名を
+  含む 1 行を打とうとしたら、認証が足されないことと通し方（新しい会話・claude --resume <会話の id>）を、会話に 1 回だけ知らせる。
+  1 行は書き換えず、止めない。印の在る会話・宣言に当たらない 1 行・会話の id の無い入力では何も言わない。
 """
 
 import io
@@ -173,6 +177,56 @@ class Run(World):
         got, ran, err = self.run_launcher(["bun", str(self.arsenal / LAUNCH)], self.env)
         self.assertEqual(len(ran), 1)
         self.assertIn("認証を足せなかった", err)
+
+
+class Check(World):
+    """会話の開始のフックが走っていない会話で、宣言された起動スクリプトを打つ前に知らせる。"""
+
+    LINE = 'A=/somewhere; bun "$A/%s" workflow run simplify-loop' % LAUNCH
+
+    def hook(self, command, sid="sess-1"):
+        return {"session_id": sid, "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}}
+
+    def test_a_conversation_without_shims_is_told_once_how_to_get_them(self):
+        note = launch_auth.check(self.env, self.hook(self.LINE))
+        self.assertIsNotNone(note)
+        for said in ("bun %s" % LAUNCH, "claude --resume sess-1", "/reload-plugins"):
+            self.assertIn(said, note)
+        self.assertIsNone(launch_auth.check(self.env, self.hook(self.LINE)))   # 同じ会話には 2 回目を言わない
+        self.assertIsNotNone(launch_auth.check(self.env, self.hook(self.LINE, sid="sess-2")))   # 別の会話には言う
+
+    def test_a_conversation_whose_start_placed_the_shims_is_not_told(self):
+        launch_auth.session(self.env, {"session_id": "sess-1"})
+        self.assertIsNone(launch_auth.check(self.env, self.hook(self.LINE)))
+
+    def test_lines_that_do_not_name_a_declared_launcher_are_not_told(self):
+        for command in ("bun install", "bun test", "node %s" % LAUNCH, "bun engine/launch/install-archon.ts", "bunx arsenal.ts"):
+            with self.subTest(command=command):
+                self.assertIsNone(launch_auth.check(self.env, self.hook(command)))
+
+    def test_input_without_a_usable_session_id_or_data_folder_says_nothing(self):
+        no_data = {k: v for k, v in self.env.items() if k != "CLAUDE_PLUGIN_DATA"}
+        for env, hook in ((self.env, self.hook(self.LINE, sid="../x")), (self.env, {"tool_input": {"command": self.LINE}}),
+                          (self.env, self.hook(None)), (no_data, self.hook(self.LINE))):
+            with self.subTest(hook=hook):
+                self.assertIsNone(launch_auth.check(env, hook))
+
+    def test_the_hook_prints_a_pretooluse_notice_and_never_blocks(self):
+        out = io.StringIO()
+        with unittest.mock.patch("sys.stdin", io.StringIO(json.dumps(self.hook(self.LINE)))), \
+                unittest.mock.patch("sys.stdout", out):
+            self.assertEqual(launch_auth.main(["check"], self.env), 0)
+        got = json.loads(out.getvalue())
+        self.assertEqual(got["hookSpecificOutput"]["hookEventName"], "PreToolUse")
+        self.assertNotIn("permissionDecision", got["hookSpecificOutput"])
+        self.assertNotIn("updatedInput", got["hookSpecificOutput"])
+        self.assertIn("claude --resume", got["systemMessage"])
+
+    def test_leftovers_of_earlier_designs_are_removed_at_the_start(self):
+        write(self.data / "tickets" / "old.json", "{}")
+        write(self.data / "stray", "x")
+        launch_auth.session(self.env, {"session_id": "sess-1"})
+        self.assertEqual(sorted(p.name for p in self.data.iterdir()), [launch_auth.BIN, launch_auth.SESSIONS])
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "偽の bun をシェルの台本で置くので POSIX だけ")
