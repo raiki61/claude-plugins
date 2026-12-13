@@ -1417,7 +1417,7 @@ print("told-before の行 %d・返し直さなかった詰まり %d・呼び起�
 - 原因の作り: 中継が効くかは会話の開始のフックが走ったかで決まるのに、走っていない会話を見分ける物が無く、認証の無いツールは Claude Code の外の文で止まった。公式の文書では、会話の開始のフックが走るのは startup・resume・clear・compact・fork の時（https://code.claude.com/docs/en/hooks#sessionstart ）で、/reload-plugins は読み直す物にフックを数えるが、会話の開始のフックを走らせるとは書いていない（https://code.claude.com/docs/en/plugins/cli-reference#reload-plugins ）。
 - 直し: 会話の開始のフックが、中継を置けた会話に、会話の id の名前の印を `CLAUDE_PLUGIN_DATA/sessions` に置く。Bash の打つ前（PreToolUse）のフックが、印の無い会話で、宣言されたプログラムと起動スクリプトのファイル名を含む 1 行を見たら、認証が足されないことと通し方（新しい会話か `claude --resume <会話の id>`）を、画面（systemMessage）と会話（additionalContext）に会話ごとに 1 回出す。1 行は書き換えず、止めない。会話の開始のフックは、データの置き場の今の作り（`bin`・`sessions`）に無い物を消す。description を今の作りに直し、README に /reload-plugins の後の扱いを書いた。
 - 既製品: プラグインの `bin/` は Bash の PATH に載るが、利用者の PATH の後ろに足されるので bun の前に立てない（https://code.claude.com/docs/en/plugins/components#executables ）。打つ前のフックの `updatedInput` で PATH を足す形は、auto mode では書き換えた呼び出しが断られうる（https://code.claude.com/docs/en/hooks#pretooluse-updatedinput-in-auto-mode ）。フックの `if` は hooks.json に書く決まった字で、宣言から取るプログラムの名前を書けない。CwdChanged のフックは CLAUDE_ENV_FILE に書けるが、`cd` を打った時にしか走らない。どれも合わないので、知らせるだけのフックを足した。
-- 限り: 打つ前の字を読むので、起動スクリプトのファイル名を変数に入れた 1 行には知らせが出ない（認証の足し方は中継のままで、字の読みには頼らない）。2026-12-13 の e53cc19f の後、この直しの前に始まった会話は、中継を持つが印を持たないので、1 回だけ知らせが出る。知らせの文は「足されないかもしれない」と言い、`launch-auth: 認証の段` の行が出れば無視してよいと書く（印の無い会話の中継の有無は、フックから見えない。`bin` は会話をまたいで 1 つ）。
+- 限り: 打つ前の字を読むので、起動スクリプトのファイル名を変数に入れた 1 行には知らせが出ない（認証の足し方は中継のままで、字の読みには頼らない）。2026-12-13 の e53cc19f の後、この直しの前に始まった会話は、中継を持つが印を持たないので、1 回だけ知らせが出る。知らせの文は「足されないかもしれない」と言い、`launch-auth: 認証の段` の行が出れば無視してよいと書く（中継が効くかは、その会話の Bash の PATH に `bin` が在るかで決まる。打つ前のフックには会話の PATH が渡らず、`bin` のフォルダは全部の会話で 1 つなので、フォルダが在ることからもその会話の PATH に入ったかは分からない）。
 
 ## ルートの CLAUDE.md の経緯
 
