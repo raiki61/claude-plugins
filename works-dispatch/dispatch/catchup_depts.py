@@ -396,7 +396,7 @@ class _Fold:
         attrs, ports, path = self.attrs, self.ports, self.path
         talked = None
         if attrs.get("session") and dirs.get(attrs.get("account")):
-            since = endings.delivered_at([deliver.inbox_of(ports.git.common_dir(path)), attrs.get("boss-inbox")], self.ask, path)
+            since = endings.delivered_at(deliver.place_inboxes(ports.git.common_dir(path), attrs), self.ask, path)
             if since is not None:
                 talked = endings.talked_since(os.path.join(chat_talk.talk_dir(dirs[attrs["account"]], path, ports.account_env),
                                                           f"{attrs['session']}.jsonl"), since)

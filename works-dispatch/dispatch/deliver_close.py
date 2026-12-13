@@ -42,10 +42,10 @@ def sent_to(cwd, common, mine, inbox, ports):
     部署でない場所（common が無い・役が無い）には書かない。出す行の並び。"""
     if not common or not mine.get("role"):
         return []
-    had = deliver.delivered_to(mine)
-    if inbox in had:
-        return []
     try:
+        had = deliver.delivered_to(mine, strict=True)
+        if inbox in had:
+            return []
         provision.mark(cwd, gitx.root_of(common), {deliver.DELIVERED_TO: json.dumps(had + [inbox], ensure_ascii=False)}, ports.git)
     except (gitx.GitError, OSError) as e:
         return [f"結果報告を書いた受信箱を company.{deliver.DELIVERED_TO} に控えられなかった（{e}）。この部署の会話に開いた持ち主の問いが添えられないことがある"]

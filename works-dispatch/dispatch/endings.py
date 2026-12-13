@@ -262,7 +262,7 @@ def handed_over(inbox, attrs, top=None):
     タスクの後の --done に断られた。タスク番号 20261206-051921-10c396）。"""
     local = deliver.records(inbox) if inbox and os.path.isdir(inbox) else []
     more = received_inboxes(local, top) if top else []
-    rows = ledger.merge(*[deliver.records(x) for x in dict.fromkeys([inbox, attrs.get("boss-inbox"), *more]) if x and os.path.isdir(x)])
+    rows = ledger.merge(*[deliver.records(x) for x in dict.fromkeys([inbox, *deliver.place_inboxes(None, attrs), *more]) if x and os.path.isdir(x)])
     return {q["ask"] for r in rows
             if r.get("kind") == "deliver" and r.get("status") != "failed" and (r.get("from") or {}).get("name") == attrs.get("name")
             for q in r.get("holders") or [] if isinstance(q, dict) and q.get("ask")}
@@ -287,7 +287,7 @@ def handed_open(common, attrs, cwd, g=gitx):
                 and asked_here(r, attrs, cwd)]
 
     # ローカルと依頼元の受信箱だけで出したタスクが無ければ、会社をまたいでたどらない
-    starts = [x for x in dict.fromkeys([deliver.inbox_of(common), attrs.get("boss-inbox")]) if x and os.path.isdir(x)]
+    starts = [x for x in deliver.place_inboxes(common, attrs) if os.path.isdir(x)]
     if not mine(ledger.merge(*[deliver.records(x) for x in starts])):
         return []
     _, rows = todo.inboxes_from(starts, g.common_dir)
@@ -403,7 +403,7 @@ def stop_after(payload, cwd, attrs, count, settings, g=gitx, rearm=None, gh=ghx)
 
 def delivered_at(inboxes, ask, place):
     """部署（作業場 place）がタスク ask を最初に結果報告した時刻（ログの kind deliver の行の at。--again の分より前の物）。見つからなければ None。
-    結果報告の行は依頼元の受信箱に書くので、呼ぶ側が部署の会社の受信箱と依頼元の受信箱（company.boss-inbox）を渡す。"""
+    結果報告の行は依頼元の受信箱に書くので、呼ぶ側が部署の作業場の行を引く起点（deliver.place_inboxes）を渡す。"""
     times = [r["at"] for inbox in inboxes if inbox and os.path.isdir(inbox) for r in deliver.records(inbox)
              if r.get("kind") == "deliver" and r.get("ask") == ask and isinstance(r.get("at"), (int, float))
              and (r.get("from") or {}).get("place") and filex.inside((r.get("from") or {})["place"], place)]
