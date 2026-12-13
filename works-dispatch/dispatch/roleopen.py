@@ -36,15 +36,21 @@ def owner_open(payload, cwd, attrs, run, git=None):
     持ち主の発言が答えていたら --settle で閉じよと書く字（OPEN_NOTE）。無い・部署の会話でない・まだ結果報告していないなら None。
     持ち主が部署の会話で直に答えても、閉じる印（settled の行）を誰も書かず、ダッシュボードで回答待ちのまま残った（タスク ff033d）。"""
     sid = payload.get("session_id")
-    if not sid or not attrs.get("role") or not attrs.get("delivered") or attrs.get("session") and attrs["session"] != sid:
-        return None   # 部署でない場所・場所の属性の会話でない会話・まだ結果報告していない部署（ログを読まずに抜ける）
+    if (not sid or not attrs.get("role") or not (attrs.get(deliver.DELIVERED_TO) or attrs.get("delivered"))
+            or attrs.get("session") and attrs["session"] != sid):
+        # 部署でない場所・場所の属性の会話でない会話・まだ結果報告していない部署（ログを読まずに抜ける）。結果報告したかは、書いた受信箱の
+        # 控え（company.delivered-to）で見る。company.delivered は受けたタスクへの結果報告でだけ立つので、依頼の無い結果報告を拾えない。
+        # 控えを書く前の版で結果報告した部署のために company.delivered も見る
+        return None
     git = git or gitx
     common, top = git.common_dir(cwd), git.toplevel(cwd)
     if not common or not top:
         return None
     import boardview, todo   # noqa: E401（ここでだけ使う。ログを読まない会話の起動を重くしない）
     from taskcore import goal as G, ledger
-    _, rows = todo.inboxes_from([deliver.inbox_of(common)], git.common_dir)   # --settle と同じたどり方（ここに出す番号を --settle が引ける）
+    # 結果報告の行は依頼元の受信箱にだけ在るので、作業場の会社の受信箱だけでなく、結果報告を書いた受信箱からもたどる。--settle と同じ起点
+    # （ここに出す番号を、この作業場から打つ --settle が引ける）
+    _, rows = todo.inboxes_from(deliver.place_inboxes(common, attrs), git.common_dir)
     mine = {r["id"] for r in rows if r.get("kind") == "deliver" and r.get("id") and isinstance(r.get("from"), dict)
             and _under(r["from"].get("place"), top)}
     if not mine:

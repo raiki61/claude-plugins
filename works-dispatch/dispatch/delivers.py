@@ -140,7 +140,7 @@ def _pick_told(d, common):
     書き替わっているので、ログのそのタスクの結果報告の行（この作業場から出した最後の物）の宛先から引く。今受けているタスクは閉じない。
     引けなければ止めて 2。"""
     attrs, for_ask = d.attrs, d.for_ask
-    starts = ([deliver.inbox_of(common)] if common else []) + ([attrs["boss-inbox"]] if attrs.get("boss-inbox") else [])
+    starts = deliver.place_inboxes(common, attrs)
     rows = todo.inboxes_from(starts, d.ports.git.common_dir)[1] if starts else []
     record = deliver_find.told_ask(rows, for_ask, attrs, d.ports.git.toplevel(d.cwd) or d.cwd)
     if not record:
@@ -414,6 +414,7 @@ def _notify_boss(d, ask_id, path, line):
 def _close_out(d, ask_id, file_id, path, status, detail):
     """届いたら結果報告済みの印を書き、代表の clone のメインブランチをそろえ、結果を出す。終了の値。"""
     notes = d.notes
+    notes += deliver_close.sent_to(d.cwd, d.common, d.mine, d.inbox, d.ports)
     if status in ("sent", deliver_close.POSTED):
         notes += deliver_close.closed_marks(d.cwd, d.common, d.mine, ask_id, d.for_ask, d.shelved, d.ports)
     if d.common:
