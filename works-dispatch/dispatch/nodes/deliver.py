@@ -117,6 +117,33 @@ def parked_of(attrs, strict=False):
 
 # 依頼元の属性（--ask が部署に書き、保留の件にも写す 5 つ）
 BOSS_KEYS = ("boss", "boss-session", "boss-account", "boss-pane", "boss-inbox")
+
+# その作業場が結果報告の行を書いた受信箱の並び（JSON）。結果報告の行は依頼元の受信箱にだけ在り、作業場の会社のログからは、ほかの行が
+# その受信箱を指していないとたどれない。依頼の無い結果報告（ask が null）や、後で別の会社の依頼を受けて company.boss-inbox が
+# 替わった後も、その作業場の結果報告を引けるよう、--deliver が書いた先を控える（2026-12-06、arsenal の部署が my_notes へ出した結果報告の
+# 持ち主の問いが、その部署の会話に 1 度も添えられなかった。タスク 7e5ec5）
+DELIVERED_TO = "delivered-to"
+
+
+def delivered_to(attrs):
+    """部署の属性 company.delivered-to の受信箱の並び。読めない（JSON の字の並びでない）ときは標準エラーに知らせて空。"""
+    raw = attrs.get(DELIVERED_TO) or "[]"
+    try:
+        got = json.loads(raw)
+    except ValueError:
+        got = None
+    if isinstance(got, list) and all(isinstance(x, str) and x for x in got):
+        return got
+    filex.warn(f"注記: 部署 {attrs.get('name') or '?'} の属性 company.{DELIVERED_TO} が受信箱の JSON の並びでない（{raw[:120]}）。"
+               "結果報告を書いた受信箱は無いものとして読んだ")
+    return []
+
+
+def place_inboxes(common, attrs):
+    """その作業場の行（出した結果報告・頼んだタスク）を引く起点の受信箱の並び: 作業場の会社の受信箱、依頼元の受信箱（company.boss-inbox）、
+    結果報告を書いた受信箱（company.delivered-to）。ここから todo.inboxes_from で行が指すほかの受信箱へたどる。common が無ければ作業場の会社の物は除く。"""
+    got = ([inbox_of(common)] if common else []) + ([attrs["boss-inbox"]] if attrs.get("boss-inbox") else []) + delivered_to(attrs)
+    return list(dict.fromkeys(got))
 WAITING, WAITING_WHY = "waiting", "waiting-why"   # 人の回答待ちの印（--wait）。値はタスク番号と訳
 
 

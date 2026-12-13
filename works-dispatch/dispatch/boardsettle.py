@@ -48,7 +48,8 @@ def settle(a, ports, cwd, out=None):
         print(f"止めた: {bad}")
         return 2
     answer = getattr(a, "answer", False)
-    _, rows = todo.inboxes_from([deliver.inbox_of(common)], ports.git.common_dir)
+    # 打った場所が部署なら、その作業場が結果報告を書いたほかの会社の受信箱からもたどる（部署の会話に添えた問い〔roleopen.owner_open〕と同じ起点）
+    _, rows = todo.inboxes_from(deliver.place_inboxes(common, ports.attrs(cwd)), ports.git.common_dir)
     view = ledger.build(rows)
     # 閉じるだけなら問いの字は要らない（数だけ holders から）。答えを届けるときは、届けた先が問いを見分けられるよう字も読む
     qs = boardview.questions(rows, view, **({} if answer else {"read": lambda _: None}))

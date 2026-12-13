@@ -36,6 +36,22 @@ def for_fields(for_ask, shelved):
     return {"for": for_ask} if for_ask else {}
 
 
+def sent_to(cwd, common, mine, inbox, ports):
+    """結果報告の行を書いた受信箱 inbox を、作業場の属性 company.delivered-to（deliver.DELIVERED_TO）に足す。タスクの有無・届き方に
+    よらず、行を書いたら控える（その作業場の結果報告を、どの会社の受信箱からも引けるように。deliver.place_inboxes が読む）。
+    部署でない場所（common が無い・役が無い）には書かない。出す行の並び。"""
+    if not common or not mine.get("role"):
+        return []
+    had = deliver.delivered_to(mine)
+    if inbox in had:
+        return []
+    try:
+        provision.mark(cwd, gitx.root_of(common), {deliver.DELIVERED_TO: json.dumps(had + [inbox], ensure_ascii=False)}, ports.git)
+    except (gitx.GitError, OSError) as e:
+        return [f"結果報告を書いた受信箱を company.{deliver.DELIVERED_TO} に控えられなかった（{e}）。この部署の会話に開いた持ち主の問いが添えられないことがある"]
+    return []
+
+
 def closed_marks(cwd, common, mine, ask_id, for_ask, shelved, ports):
     """結果報告が届いた（か、知らせを置いた・自分宛てで閉じた）後の印: 今のタスク（mine の ask）なら結果報告済み、保留のタスクなら保留から外す。
     --for で回して閉じたタスクや、前に結果報告したタスクの続き（今のタスクでない番号）へ返したなら印は変えない。出す行の並び。"""
@@ -74,6 +90,7 @@ def deliver_self(a, ports, cwd, mine, attrs, for_ask, shelved, branch, items, re
                         "to": {"name": attrs.get("boss"), "account": attrs.get("boss-account"), "session": attrs.get("boss-session"),
                                "pane": None, "wake": None},
                         "file": path, "holders": deliver_front.holders_of(questions), "review": review, **for_fields(for_ask, shelved)})
+    notes += sent_to(cwd, common, mine, inbox, ports)
     notes += closed_marks(cwd, common, mine, ask_id, for_ask, shelved, ports)
     if common:
         notes += follow_main(gitx.root_of(common), os.path.dirname(config.path_of(a.config, os.environ)), attrs.get("role"), ports.git)

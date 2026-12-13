@@ -134,7 +134,7 @@ def ledger_asks(attrs, ports, cwd):
     --todo が閉じた物と見て追わないので入れない。リマインダーは、後でしか起きない事を追う疑問の担当者に書け、閉じるまで --todo が
     続きとして追う。閉じたリマインダーは追う物が無いので入れない（my_notes のタスク 20261020-195701-cbef3b）。"""
     common = ports.git.common_dir(cwd)
-    starts = ([deliver.inbox_of(common)] if common else []) + ([attrs["boss-inbox"]] if attrs.get("boss-inbox") else [])
+    starts = deliver.place_inboxes(common, attrs)
     rows = todo.inboxes_from(starts, ports.git.common_dir)[1]
     view = ledger.build(rows, reminders=remind.project(rows))
     return ({i for i, t in view["tasks"].items() if t["state"] != "failed"}
@@ -148,7 +148,7 @@ def copy_problems(questions, attrs, ports, cwd):
     機械が同じ問いと知らないと、写しを閉じても元が開いたまま --board の回答待ちに残る（guided-resolver の窓口の結果報告 93beed）。--for で
     回した子の答えを返すときも、attrs の ask は元のタスクなので同じに見る。"""
     common = ports.git.common_dir(cwd)
-    starts = ([deliver.inbox_of(common)] if common else []) + ([attrs["boss-inbox"]] if attrs.get("boss-inbox") else [])
+    starts = deliver.place_inboxes(common, attrs)
     if not starts:
         return []
     rows = todo.inboxes_from(starts, ports.git.common_dir)[1]
