@@ -42,7 +42,7 @@ Add the launchers to your plugin's `.claude-plugin/plugin.json`:
 - When a Bash command runs the program, the shell has already expanded variables, followed `cd` and joined relative paths, so the shim sees the real arguments in the real working folder. If the first argument is not a file (`bun install`, `bun test`), the shim runs the real program at once. If it is a file, the shim walks up from it to the nearest `.claude-plugin/plugin.json`; when its `metadata.launchers` declares the pair, it adds authentication to the environment of the child only, prints the step that supplied it to stderr (`launch-auth: 認証の段 helper`, for example; never the token), and runs the real program. Otherwise it runs the real program unchanged.
 - The shim takes its own `bin/` out of `PATH` before it runs the real program, so the tool's own calls to the same program do not go through it.
 
-The authentication steps are those of this repository's [libs/claude-auth](../libs/claude-auth/README.md) (an environment that already has authentication, then the helper command named by `CLAUDE_TOKEN_HELPER`, then the macOS Keychain, then nothing). If the line says `none`, set up one of those steps.
+The authentication steps are those of this repository's [libs/claude-auth](../libs/claude-auth/README.md) (an environment that already has authentication, then the helper command named by `CLAUDE_TOKEN_HELPER`, then the macOS Keychain, then nothing). If the `launch-auth: 認証の段 <step>` line on stderr says `none`, set up one of those steps.
 
 ## Limits
 
@@ -52,7 +52,7 @@ The authentication steps are those of this repository's [libs/claude-auth](../li
 - Running a file through the program needs Python: when the first argument is a file and no Python 3.9+ is found, the shim stops with the message instead of running the program.
 - A running conversation keeps the shims written when a conversation last started. If an update of this plugin removes the folder they point to, running a file through the program fails until a new conversation starts.
 - The program must be found through `PATH`. `/usr/local/bin/bun …` written with its full path does not go through the shim.
-- Commands run by the PowerShell tool do not get the shim (Claude Code copies only plain assignments from `CLAUDE_ENV_FILE` into PowerShell, and this line refers to `$PATH`).
+- Commands run by the PowerShell tool do not get the shim, so they get no authentication. Claude Code never runs `CLAUDE_ENV_FILE` for PowerShell; it only copies the lines that are plain assignments (no `$` references). The line this plugin appends to `CLAUDE_ENV_FILE` refers to `$PATH`, so it is not plain and is not copied. PowerShell's `PATH` therefore never gets the shim folder.
 - Any folder with a declaration receives the token, including one a conversation wrote. This is a convenience for running your tools from conversations, not a wall: code running as you can also run the `CLAUDE_TOKEN_HELPER` command itself. Do not install it where conversations run code you would not run with your login.
 
 ## Tests
