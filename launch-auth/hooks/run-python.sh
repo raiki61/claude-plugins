@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# launch-auth が Python の台本を起動する入口（フックと、フックが書き換えた起動の 1 行）。
+# launch-auth が Python の台本を起動する入口（会話の開始のフックと、そのフックが置いた中継〔shim〕）。
 # 使い方: bash run-python.sh [--once] [--min <版>] <台本> [引数...]（--min を省けば 3.9。vendor/claude_auth.py が読める下限）
 # 選び方の本体は同じ置き場の vendor/pick-python.sh（正本 libs/pick-python/pick-python.sh の写し。訳はその頭）。ここはこのプラグインの名前・
 # 省いたときの下限・選べないときの知らせに足す一言を決めて読むだけ。

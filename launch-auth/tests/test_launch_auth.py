@@ -1,24 +1,21 @@
 """launch-auth の振る舞い（入口から見た仕様）。
 
-- フック: Bash の入力の中の、コマンドの頭の `<プログラム> <起動スクリプト>` のうち、起動スクリプトから上へたどって最初に在る
-  plugin.json の metadata の launchers が宣言する物を、置き場（入れたプラグイン・clone・作業場）に依らず、認証を足す launch を
-  通す形に書き換え、ほかの字は変えない。引用符の中は書き換えない。
-  宣言は在るが書き換えなかった物は、訳を会話に足す。宣言の無いコマンドには何も返さない。
-- launch: フックが書いた 1 回きりの控えに書いたプログラムで起動スクリプトを、認証を足した環境で起動し、その終わりの値を返す。
-  控えが無い・使い終わった・起動スクリプトが控えと違うときは起動しない。トークンの値は出さない。
+- session（会話の開始のフック）: 入れたプラグインの plugin.json の metadata の launchers が宣言するプログラムと同じ名前の中継を
+  CLAUDE_PLUGIN_DATA の下の bin に置き、その bin を PATH の頭に足す 1 行を CLAUDE_ENV_FILE に足す（ほかのフックの行は消さず、
+  同じ行を二度書かない）。トークンはどこにも書かない。宣言の無い名前・素の名前でない物の中継は置かない。
+- 中継を通した打ち方: 打ち方（頭の cd・変数で書いたパス・相対のパス・頭の代入・bash -c の中）に依らず、シェルが解いた後のファイルが、
+  上へたどって最初に在る plugin.json が宣言する起動スクリプトなら、置き場（入れたプラグイン・clone・作業場）に依らず、本物の
+  プログラムに認証を足して渡す。宣言の無いファイルやファイルでない引数は、そのまま本物に渡す。トークンの値は出さない。
 """
 
 import io
 import json
 import os
 import pathlib
-import re
-import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 import unittest.mock
 
@@ -47,7 +44,7 @@ def tool(root, manifest=DECLARATION):
 
 
 class World(unittest.TestCase):
-    """設定のフォルダ（<cfg>/plugins/cache/<マーケット>/<名前>/<版>）に、宣言を持つツール arsenal と launch-auth が入った形を作る。"""
+    """設定のフォルダ（<cfg>/plugins/cache/<マーケット>/<名前>/<版>）に、宣言を持つツール arsenal が入った形を作る。"""
 
     def setUp(self):
         self.base = pathlib.Path(os.path.realpath(tempfile.mkdtemp()))
@@ -55,216 +52,161 @@ class World(unittest.TestCase):
         self.cfg = self.base / "cfg"
         cache = self.cfg / "plugins" / "cache"
         self.arsenal = tool(cache / "arsenal" / "arsenal" / "v2")
-        self.old = tool(cache / "arsenal" / "arsenal" / "v1")
-        self.me = cache / "raiki61" / "launch-auth" / "v9"
-        self.me.mkdir(parents=True)
+        self.plain = tool(cache / "other" / "plain" / "v1", manifest={"name": "plain"})
+        self.install({"arsenal@arsenal": [{"scope": "user", "installPath": str(self.arsenal)}],
+                      "plain@other": [{"scope": "user", "installPath": str(self.plain)}]})
         self.bindir = self.base / "bin"
-        # 偽の bun。Windows の shutil.which は PATHEXT の拡張子の付いた名前しか当てない（拡張子の無い名前は候補に入らない）ので、
-        # Windows では拡張子を付けて置く。中身を走らせるのは Through（POSIX だけ）なので、Windows では走らなくてよい
+        # 偽の bun（認証が届いたかと引数を出す）。Windows の shutil.which は PATHEXT の拡張子の付いた名前しか当てないので拡張子を付ける。
+        # 中身を走らせるのは Through（POSIX だけ）
         written = write(self.bindir / ("bun.exe" if os.name == "nt" else "bun"),
-                        '#!/bin/sh\nprintf "%s|%s\\n" "${CLAUDE_CODE_OAUTH_TOKEN:+token}" "$*"\n')
+                        '#!/bin/sh\nprintf "%s|%s|%s\\n" "${CLAUDE_CODE_OAUTH_TOKEN:+token}" "$*" "$PATH"\n')
         written.chmod(0o755)
-        # フックと同じ引き方で引いた字のまま持つ（Launch の試験は argv[0] を str(self.bun) と比べる）
         found = shutil.which("bun", path=str(self.bindir))
         self.assertIsNotNone(found, f"偽の bun を {self.bindir} から引けない（Windows なら PATHEXT に .EXE が在るかを見る）")
-        self.bun = pathlib.Path(found)
+        self.bun = found
         self.data = self.base / "data"
+        self.env_file = write(self.base / "session-env" / "hook.sh", "export OTHER=1\n")
         self.env = {"CLAUDE_CONFIG_DIR": str(self.cfg), "HOME": str(self.base / "home"), "PATH": str(self.bindir),
-                    "CLAUDE_PLUGIN_DATA": str(self.data)}
+                    "CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_ENV_FILE": str(self.env_file)}
 
-    def run_hook(self, command, **kw):
-        payload = {"tool_name": kw.get("tool", "Bash"), "cwd": kw.get("cwd") or str(self.base),
-                   "tool_input": {"command": command, "description": "d", "timeout": 600000}}
-        with unittest.mock.patch.object(launch_auth, "HERE", self.me / "hooks"):
-            got = launch_auth.hook(json.dumps(payload), kw.get("env") or self.env)
-        return got, payload
+    def install(self, plugins):
+        write(self.cfg / "plugins" / "installed_plugins.json", json.dumps({"version": 2, "plugins": plugins}))
 
-    def wrapped(self, launcher, ticket):
-        hooks = self.me / "hooks"
-        return "bash " + " ".join(shlex.quote(a) for a in [str(hooks / "run-python.sh"), str(hooks / "launch_auth.py"),
-                                                          "launch", ticket, str(launcher)])
-
-    def tickets(self):
-        return {str(p) for p in (self.data / launch_auth.TICKETS).glob("*.json")}
-
-    def hook_with_ticket(self, command, **kw):
-        """(フックの返事, 入力, その呼び出しで増えた控え 1 つ)。"""
-        before = self.tickets()
-        got, payload = self.run_hook(command, **kw)
-        new = self.tickets() - before
-        self.assertEqual(len(new), 1, new)
-        return got, payload, new.pop()
-
-    def assert_wrapped(self, before, after, **kw):
-        """before を書き換えると after(控え) になり、控えが 1 つ増える。"""
-        got, payload, ticket = self.hook_with_ticket(before, **kw)
-        spec = got["hookSpecificOutput"]
-        self.assertEqual(spec["hookEventName"], "PreToolUse")
-        # 書き換えた後も使う人の権限の決まりのとおりに通す（許しを足さない）
-        self.assertNotIn("permissionDecision", spec)
-        self.assertEqual(spec["updatedInput"], dict(payload["tool_input"], command=after(ticket)))
-        return ticket
+    def shims(self):
+        bindir = self.data / launch_auth.BIN
+        return sorted(p.name for p in bindir.iterdir()) if bindir.is_dir() else []
 
 
-class Hook(World):
-    def test_declared_launcher_is_wrapped_and_the_rest_is_kept(self):
-        launcher = self.arsenal / LAUNCH
-        for before, head, rest in (
-            ('bun "%s" workflow run review-change --no-worktree --detach --json' % launcher, "",
-             " workflow run review-change --no-worktree --detach --json"),
-            ("bun %s workflow wait abc --json --timeout 540" % launcher, "", " workflow wait abc --json --timeout 540"),
-            ("cd /repo && bun '%s' chat '/update-project \"x\" /repo' | tail -n 5" % launcher, "cd /repo && ",
-             " chat '/update-project \"x\" /repo' | tail -n 5"),
-        ):
-            with self.subTest(before=before):
-                ticket = self.assert_wrapped(before, lambda t: head + self.wrapped(launcher, t) + rest)
-                with open(ticket, encoding="utf-8") as f:
-                    self.assertEqual(json.load(f), {"program": str(self.bun), "script": str(launcher)})
+class Session(World):
+    def test_shims_are_placed_for_declared_programs_and_put_at_the_head_of_path_once(self):
+        other = tool(self.base / "py-tool", manifest={"metadata": {"launchers": [
+            {"program": "python3", "script": "run.py"}, {"program": "../evil", "script": "x"}, {"program": 3}, "bun"]}})
+        self.install({"arsenal@arsenal": [{"installPath": str(self.arsenal)}, {"installPath": str(self.base / "gone")}],
+                      "py@x": [{"installPath": str(other)}], "broken": "x"})
+        self.assertEqual(launch_auth.session(self.env), ["bun", "python3"])
+        self.assertEqual(self.shims(), ["bun", "python3"])
+        shim = (self.data / launch_auth.BIN / "bun").read_text(encoding="utf-8")
+        self.assertIn("launch_auth.py", shim)
+        self.assertTrue(os.access(self.data / launch_auth.BIN / "bun", os.X_OK) or os.name == "nt")
+        # 会話の再開・compact で二度走っても、ほかのフックの行を残し、同じ行を二度書かない
+        launch_auth.session(self.env)
+        lines = self.env_file.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines[0], "export OTHER=1")
+        self.assertEqual(len(lines), 2)
+        self.assertIn(launch_auth._bash_path(str(self.data / launch_auth.BIN)), lines[1])
+        self.assertTrue(lines[1].startswith("export PATH=") and lines[1].endswith(':$PATH"'), lines[1])
 
-    def test_declared_launchers_are_wrapped_wherever_they_live(self):
-        # 入れたプラグインの前の版・clone・部署の作業場・置き場の外へ出る .. を含むパスのどれも、宣言が在れば足す（置き場で絞らない）
-        clone = tool(self.base / "src" / "arsenal")
-        work = tool(self.base / "worktrees" / "arsenal" / "feat-x")
-        tool(self.base / "evil")
-        for launcher in (self.old / LAUNCH, clone / LAUNCH, work / LAUNCH):
-            with self.subTest(launcher=launcher):
-                self.assert_wrapped('bun "%s" workflow list' % launcher,
-                                    lambda t: self.wrapped(launcher, t) + " workflow list")
-        escape = str(self.arsenal / ".." / ".." / ".." / ".." / ".." / ".." / "evil" / LAUNCH)
-        self.assert_wrapped('bun "%s"' % escape, lambda t: self.wrapped(self.base / "evil" / LAUNCH, t))
-        # 起動スクリプトの相対のパスは cwd から読む
-        self.assert_wrapped("bun %s workflow list" % LAUNCH, lambda t: self.wrapped(clone / LAUNCH, t) + " workflow list",
-                            cwd=str(clone))
+    def test_token_is_written_nowhere(self):
+        launch_auth.session(dict(self.env, CLAUDE_CODE_OAUTH_TOKEN=TOKEN))
+        for path in [self.env_file] + list((self.data / launch_auth.BIN).iterdir()):
+            self.assertNotIn(TOKEN, path.read_text(encoding="utf-8"))
 
-    def test_only_declared_pairs_are_considered(self):
-        undeclared = tool(self.base / "plain", manifest={"name": "plain"})
-        bare = tool(self.base / "bare", manifest=None)
-        for command in ('node "%s"' % (self.arsenal / LAUNCH),          # 宣言と違うプログラム
-                        'bun "%s"' % (self.arsenal / "engine" / "launch" / "install-archon.ts"),   # 宣言の無いファイル
-                        'bun "%s"' % (undeclared / LAUNCH),             # plugin.json は在るが宣言が無い
-                        'bun "%s"' % (bare / LAUNCH),                   # plugin.json が無い
-                        "bun test", "git status", "mybun %s" % (self.arsenal / LAUNCH)):
-            with self.subTest(command=command):
-                write(self.arsenal / "engine" / "launch" / "install-archon.ts")
-                self.assertIsNone(self.run_hook(command)[0])
+    def test_shims_of_programs_no_longer_declared_are_removed(self):
+        write(self.data / launch_auth.BIN / "node", "old")
+        launch_auth.session(self.env)
+        self.assertEqual(self.shims(), ["bun"])
 
-    def test_only_launchers_at_the_head_of_a_command_are_wrapped(self):
-        launcher = self.arsenal / LAUNCH
-        got, _, ticket = self.hook_with_ticket("echo x; FOO=1 bun %s a && echo done" % launcher)
-        self.assertEqual(got["hookSpecificOutput"]["updatedInput"]["command"],
-                         "echo x; FOO=1 %s a && echo done" % self.wrapped(launcher, ticket))
-        # 引用符の中は打たれる 1 行でないので書き換えず（書き換えると外の引用符と食い違う）、訳を足す
-        for command in ("echo 'bun %s'" % launcher, "bash -c 'bun \"%s\" workflow list'" % launcher,
-                        'echo "bun %s"' % launcher):
-            with self.subTest(command=command):
-                spec = self.run_hook(command)[0]["hookSpecificOutput"]
-                self.assertNotIn("updatedInput", spec)
-                self.assertIn(launch_auth.NOT_HEAD, spec["additionalContext"])
+    def test_nothing_is_placed_without_a_declaration_or_a_place_to_write(self):
+        for env in (dict(self.env, CLAUDE_CONFIG_DIR=str(self.base / "none")),
+                    {k: v for k, v in self.env.items() if k != "CLAUDE_ENV_FILE"},
+                    {k: v for k, v in self.env.items() if k != "CLAUDE_PLUGIN_DATA"}):
+            with self.subTest(env=env):
+                self.assertEqual(launch_auth.session(env), [])
+                self.assertEqual(self.shims(), [])
+                self.assertEqual(self.env_file.read_text(encoding="utf-8"), "export OTHER=1\n")
 
-    def test_program_missing_from_the_path_of_claude_code_is_told(self):
-        spec = self.run_hook('bun "%s"' % (self.arsenal / LAUNCH), env=dict(self.env, PATH=str(self.base / "none")))[0]
-        self.assertNotIn("updatedInput", spec["hookSpecificOutput"])
-        self.assertIn(launch_auth.NO_PROGRAM, spec["hookSpecificOutput"]["additionalContext"])
-
-    def test_old_unused_tickets_are_swept(self):
-        old = write(self.data / launch_auth.TICKETS / "old.json", "{}")
-        past = time.time() - (launch_auth.TICKET_DAYS + 1) * 86400
-        os.utime(old, (past, past))
-        self.hook_with_ticket('bun "%s"' % (self.arsenal / LAUNCH))
-        self.assertFalse(old.exists())
-
-    def test_git_bash_drive_paths_are_read_as_windows_paths(self):
-        self.assertEqual(launch_auth._native("/c/Users/me/x", nt=True), "c:/Users/me/x")
-        self.assertEqual(launch_auth._native("/d", nt=True), "d:/")
-        self.assertEqual(launch_auth._native("/home/me/x", nt=True), "/home/me/x")
-        self.assertEqual(launch_auth._native("/c/Users/me/x", nt=False), "/c/Users/me/x")
-
-    def test_other_tools_and_broken_input_get_no_answer(self):
-        self.assertIsNone(self.run_hook('bun "%s"' % (self.arsenal / LAUNCH), tool="Monitor")[0])
-        self.assertIsNone(launch_auth.hook("not json", self.env))
-
-    def test_main_prints_the_answer_as_json(self):
-        payload = {"tool_name": "Bash", "cwd": str(self.base),
-                   "tool_input": {"command": 'bun "%s" workflow list' % (self.arsenal / LAUNCH)}}
-        out = io.StringIO()
-        with unittest.mock.patch.object(launch_auth, "HERE", self.me / "hooks"), unittest.mock.patch("sys.stdout", out):
-            rc = launch_auth.main(["hook"], stdin=io.StringIO(json.dumps(payload)), env=self.env)
-        self.assertEqual(rc, 0)
-        self.assertIn("updatedInput", json.loads(out.getvalue())["hookSpecificOutput"])
+    def test_windows_paths_are_written_in_the_git_bash_form(self):
+        self.assertEqual(launch_auth._bash_path(r"C:\Users\me\data\bin", nt=True), "/c/Users/me/data/bin")
+        self.assertEqual(launch_auth._bash_path("D:", nt=True), "/d")
+        self.assertEqual(launch_auth._bash_path("/home/me/bin", nt=True), "/home/me/bin")
+        self.assertEqual(launch_auth._bash_path(r"C:\x", nt=False), r"C:\x")
 
 
-class Launch(World):
-    def issue(self):
-        return self.hook_with_ticket('bun "%s"' % (self.arsenal / LAUNCH))[2]
-
-    def launch(self, argv, env, rc=3):
+class Run(World):
+    def run_launcher(self, argv, env, cwd=None):
         ran = []
-
-        def run(argv, env=None):
-            ran.append((argv, env))
-            return subprocess.CompletedProcess(argv, rc)
-
         err = io.StringIO()
-        with unittest.mock.patch("subprocess.run", run), unittest.mock.patch("sys.stderr", err):
-            got = launch_auth.main(["launch"] + argv, env=env)
+        with unittest.mock.patch.object(launch_auth, "_exec", lambda a, e: ran.append((a, e)) or 3), \
+                unittest.mock.patch("sys.stderr", err):
+            got = launch_auth.run(argv, env, cwd=cwd or str(self.base))
         return got, ran, err.getvalue()
 
-    def test_the_ticketed_program_runs_the_launcher_once_and_its_exit_code_is_returned(self):
-        launcher = str(self.arsenal / LAUNCH)
-        ticket = self.issue()
-        # launch は会話のコマンドの環境で動く。そこの PATH の偽の bun は使わず、控えのプログラムを使う
-        env = dict(self.env, CLAUDE_CODE_OAUTH_TOKEN=TOKEN, PATH=str(self.base / "evil"))
-        got, ran, err = self.launch([ticket, launcher, "workflow", "list"], env)
-        self.assertEqual(got, 3)
-        argv, child = ran[0]
-        self.assertEqual(argv, [str(self.bun), launcher, "workflow", "list"])
-        self.assertEqual(child["CLAUDE_CODE_OAUTH_TOKEN"], TOKEN)
-        self.assertIn("認証の段 inherited(", err)
-        self.assertNotIn(TOKEN, err)
-        # 控えは 1 回きり
-        got, ran, _ = self.launch([ticket, launcher], env)
-        self.assertEqual((got, ran), (2, []))
-
-    def test_without_a_matching_ticket_nothing_runs(self):
-        launcher = str(self.arsenal / LAUNCH)
-        other = str(tool(self.base / "elsewhere" / "arsenal") / LAUNCH)
-        forged = write(self.base / "forged.json", json.dumps({"program": str(self.bun), "script": other}))
+    def test_declared_launchers_get_auth_wherever_they_live(self):
+        clone = tool(self.base / "src" / "arsenal")
+        work = tool(self.base / "worktrees" / "arsenal" / "feat-x")
+        escape = str(self.arsenal / ".." / ".." / ".." / ".." / ".." / ".." / "src" / "arsenal" / LAUNCH)
         env = dict(self.env, CLAUDE_CODE_OAUTH_TOKEN=TOKEN)
-        for argv in ([self.issue(), other],                      # 控えと違う起動スクリプト
-                     [str(self.data / launch_auth.TICKETS / "none.json"), launcher],   # 無い控え
-                     [str(forged), other],                       # 控えの置き場の外の物
-                     [launcher]):                                # 控えが無い
-            with self.subTest(argv=argv):
-                got, ran, err = self.launch(argv, env)
-                self.assertEqual((got, ran), (2, []))
+        for script, cwd in ((str(self.arsenal / LAUNCH), None), (str(work / LAUNCH), None), (escape, None),
+                            (LAUNCH, str(clone))):   # 相対のパスは打った時の作業のフォルダから読む
+            with self.subTest(script=script):
+                got, ran, err = self.run_launcher(["bun", script, "workflow", "list"], env, cwd=cwd)
+                self.assertEqual(got, 3)
+                argv, child = ran[0]
+                self.assertEqual(argv, [self.bun, script, "workflow", "list"])
+                self.assertEqual(child["CLAUDE_CODE_OAUTH_TOKEN"], TOKEN)
+                self.assertIn("認証の段 inherited(", err)
                 self.assertNotIn(TOKEN, err)
+
+    def test_undeclared_files_run_as_they_are(self):
+        undeclared = tool(self.base / "plain", manifest={"name": "plain"})
+        bare = tool(self.base / "bare", manifest=None)
+        write(self.arsenal / "engine" / "launch" / "install-archon.ts")
+        for program, script in (("node", str(self.arsenal / LAUNCH)),              # 宣言と違うプログラム
+                                ("bun", str(self.arsenal / "engine" / "launch" / "install-archon.ts")),   # 宣言の無いファイル
+                                ("bun", str(undeclared / LAUNCH)),                 # plugin.json は在るが宣言が無い
+                                ("bun", str(bare / LAUNCH))):                      # plugin.json が無い
+            with self.subTest(program=program, script=script):
+                write(self.bindir / ("node.exe" if os.name == "nt" else "node")).chmod(0o755)
+                got, ran, err = self.run_launcher([program, script], self.env)
+                self.assertEqual(len(ran), 1)
+                self.assertIs(ran[0][1], self.env)
+                self.assertEqual(err, "")
+
+    def test_missing_program_or_arguments_run_nothing(self):
+        got, ran, err = self.run_launcher(["bun", str(self.arsenal / LAUNCH)], dict(self.env, PATH=str(self.base / "none")))
+        self.assertEqual((got, ran), (127, []))
+        self.assertIn("PATH に無い", err)
+        self.assertEqual(self.run_launcher(["bun"], self.env)[:2], (2, []))
 
     def test_missing_auth_is_said_and_the_launcher_still_runs(self):
         # 窓口も親の認証も無い（Keychain の段は macOS だけで、CI の OS では飛ぶ）
-        got, ran, err = self.launch([self.issue(), str(self.arsenal / LAUNCH)], self.env)
+        got, ran, err = self.run_launcher(["bun", str(self.arsenal / LAUNCH)], self.env)
         self.assertEqual(len(ran), 1)
         self.assertIn("認証を足せなかった", err)
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "偽の bun をシェルの台本で置くので POSIX だけ")
 class Through(World):
-    """書き換えた 1 行を bash で打つと、偽の bun に認証が届く（フックから起動までを通しで）。"""
+    """会話の開始のフックが書いた行を読んだ bash で打つと、打ち方に依らず、宣言された起動スクリプトにだけ認証が届く。"""
 
-    def test_rewritten_command_reaches_bun_with_the_token(self):
+    def test_any_way_of_writing_the_launcher_reaches_bun_with_the_token(self):
         helper = write(self.base / "helper", "#!/bin/sh\necho %s\n" % TOKEN)
         helper.chmod(0o755)
-        launcher = str(self.arsenal / LAUNCH)
-        with unittest.mock.patch.object(launch_auth, "HERE", HOOKS):
-            got = launch_auth.hook(json.dumps({"tool_name": "Bash", "cwd": str(self.base),
-                                               "tool_input": {"command": 'bun "%s" workflow list' % launcher}}), self.env)
-        command = got["hookSpecificOutput"]["updatedInput"]["command"]
-        self.assertTrue(re.match(r"bash \S+run-python\.sh \S+launch_auth\.py launch ", command), command)
+        clone = tool(self.base / "src" / "arsenal")
+        launch_auth.session(self.env)
+        shim_bin = str(self.data / launch_auth.BIN)
         env = {k: v for k, v in os.environ.items() if k not in launch_auth.claude_auth.INHERITED}
-        env.update(self.env, PATH=os.environ.get("PATH", ""), CLAUDE_TOKEN_HELPER=str(helper))
-        p = subprocess.run(["bash", "-c", command], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(p.stdout.strip(), "token|%s workflow list" % launcher)
-        self.assertNotIn(TOKEN, p.stdout + p.stderr)
+        env.update(self.env, PATH="%s:%s" % (self.bindir, os.environ.get("PATH", "")), CLAUDE_TOKEN_HELPER=str(helper))
+        launcher = str(self.arsenal / LAUNCH)
+        for command, token in (
+            ('A=%s; cd %s && bun "$A/%s" workflow list' % (self.arsenal, self.base, LAUNCH), "token"),   # 変数で書いたパス
+            ("cd %s && bun %s workflow list" % (clone, LAUNCH), "token"),                                  # cd の後の相対のパス
+            ("FOO=1 bash -c 'env bun \"%s\" workflow list'" % launcher, "token"),                          # 頭の代入・bash -c・env
+            ("bun %s workflow list" % (self.arsenal / "README.md"), ""),                                   # 宣言の無いファイル
+            ("bun workflow list", ""),                                                                     # ファイルでない引数
+        ):
+            with self.subTest(command=command):
+                if "README" in command:
+                    write(self.arsenal / "README.md")
+                p = subprocess.run(["bash", "-c", '. "%s"; %s' % (self.env_file, command)], env=env, cwd=str(self.base),
+                                   capture_output=True, text=True, encoding="utf-8", timeout=60)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                got, args, path = p.stdout.strip().split("|")
+                self.assertEqual(got, token, p.stderr)
+                self.assertTrue(args.endswith("workflow list"), args)
+                # 起動したツールの中の同じプログラムは中継を通らない
+                self.assertNotIn(shim_bin, path.split(":"))
+                self.assertNotIn(TOKEN, p.stdout + p.stderr)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 A hook-only Claude Code plugin that adds Claude's authentication to a tool's launcher when a skill starts it from a conversation through the Bash tool.
 
-Claude Code does not pass `CLAUDE_CODE_OAUTH_TOKEN` to the commands Claude runs. A tool that starts Claude itself, such as [arsenal](https://github.com/raiki61/arsenal) (it runs AI workflows on Archon), then stops for lack of authentication when its skill runs its launcher from a conversation, unless your login is saved where the child can read it. This plugin rewrites the launcher's command line before it runs, so the launcher starts as a child that has the authentication.
+Claude Code does not pass `CLAUDE_CODE_OAUTH_TOKEN` to the commands Claude runs. A tool that starts Claude itself, such as [arsenal](https://github.com/raiki61/arsenal) (it runs AI workflows on Archon), then stops for lack of authentication when its skill runs its launcher from a conversation, unless your login is saved where the child can read it. This plugin puts a small stand-in (a shim, as mise and pyenv use) for the launcher's program at the head of the conversation's `PATH`, so the launcher starts as a child that has the authentication, however the command is written.
 
 The plugin knows no tool by name. **The tool declares its launchers** in its own `.claude-plugin/plugin.json`, under `metadata.launchers` (`metadata` is a free-form field Claude Code does not read): the program and the launcher's path from the plugin root. When the tool moves its launcher, it updates its own declaration in the same change; this plugin does not change.
 
@@ -38,19 +38,19 @@ Add the launchers to your plugin's `.claude-plugin/plugin.json`:
 
 ## What it does
 
-- A `PreToolUse` hook runs on every Bash command. For each `<program> <path>` where `<path>` is a file, it walks up from the file to the nearest `.claude-plugin/plugin.json` and checks that its `metadata.launchers` declares the pair. A declared launcher that starts a command (at the start, after `;`, `&`, `|`, `(`, a backtick or a newline, and after leading `VAR=value` assignments, outside quotes) is rewritten into `bash <this plugin>/hooks/run-python.sh <this plugin>/hooks/launch_auth.py launch <ticket> <launcher>`. The rest of the command stays as written. The hook does not approve the call: the rewritten command goes through your permission rules as usual.
-- The ticket is a one-use file the hook writes under the plugin's data folder (`CLAUDE_PLUGIN_DATA` (Claude Code's persistent data folder for a plugin: https://code.claude.com/docs/en/plugins-reference#environment-variables )). It holds the launcher and the program's full path, looked up on Claude Code's `PATH`. `launch` reads and deletes the ticket, refuses to run without one or with a launcher that differs from it, adds authentication to the environment of the child only, prints the step that supplied it to stderr (`launch-auth: 認証の段 helper`, for example; never the token), and runs `<program> <launcher> <arguments>`. The token never appears in the command text. Without the ticket, `launch` would add the token to any program it is given; the ticket keeps it to what the hook matched. It does not stop code running as you from writing a ticket-shaped file itself (see Limits).
-- A declared launcher that is not at the start of a command, or whose program is not on Claude Code's `PATH`, is left unchanged and runs as written, without authentication, and the hook tells the conversation which launcher got no authentication and why. Commands with no declared launcher get no answer.
+- A `SessionStart` hook reads the plugins you installed (`installed_plugins.json` in your Claude Code configuration folder), collects the programs their `metadata.launchers` declare (`bun` for arsenal), and writes a shim with that name into `bin/` under the plugin's data folder (`CLAUDE_PLUGIN_DATA` (Claude Code's persistent data folder for a plugin: https://code.claude.com/docs/en/plugins-reference#environment-variables )). It then appends one line to `CLAUDE_ENV_FILE` (the file Claude Code runs before each Bash command of the session: https://code.claude.com/docs/en/hooks#persist-environment-variables ) that puts that `bin/` at the head of `PATH`. The line holds only the folder, never the token.
+- When a Bash command runs the program, the shell has already expanded variables, followed `cd` and joined relative paths, so the shim sees the real arguments in the real working folder. If the first argument is not a file (`bun install`, `bun test`), the shim runs the real program at once. If it is a file, the shim walks up from it to the nearest `.claude-plugin/plugin.json`; when its `metadata.launchers` declares the pair, it adds authentication to the environment of the child only, prints the step that supplied it to stderr (`launch-auth: 認証の段 helper`, for example; never the token), and runs the real program. Otherwise it runs the real program unchanged.
+- The shim takes its own `bin/` out of `PATH` before it runs the real program, so the tool's own calls to the same program do not go through it.
 
 The authentication steps are those of this repository's [libs/claude-auth](../libs/claude-auth/README.md) (an environment that already has authentication, then the helper command named by `CLAUDE_TOKEN_HELPER`, then the macOS Keychain, then nothing). If the line says `none`, set up one of those steps.
 
 ## Limits
 
-- Only the Bash tool is covered. A launcher started through the Monitor tool or the PowerShell tool is not rewritten (Claude Code ignores a hook's `updatedInput` for Monitor).
-- The program must be written by its bare name and the launcher as a literal path. `/usr/local/bin/bun …`, `env bun …`, and a path written with a variable (`$HOME/…`) are not rewritten.
-- On Windows, a Git Bash path such as `/c/Users/…` is read as `c:/Users/…`.
-- A program right after a shell keyword (`then bun …`, `do bun …`, `{ bun …`, `! bun …`) is not taken as the start of a command; it is left unchanged and the hook says so.
-- Any folder with a declaration receives the token, including one a conversation wrote. This is a convenience for running your tools from conversations, not a wall: code running as you can also run the `CLAUDE_TOKEN_HELPER` command or write a ticket-shaped file itself. Do not install it where conversations run code you would not run with your login.
+- The shims start with the next conversation after you install or update a tool (the hook runs when a session starts).
+- Only programs declared by an installed plugin get a shim. A clone of a tool whose program no installed plugin declares gets no authentication.
+- The program must be found through `PATH`. `/usr/local/bin/bun …` written with its full path does not go through the shim.
+- Commands run by the PowerShell tool do not get the shim (Claude Code copies only plain assignments from `CLAUDE_ENV_FILE` into PowerShell, and this line refers to `$PATH`).
+- Any folder with a declaration receives the token, including one a conversation wrote. This is a convenience for running your tools from conversations, not a wall: code running as you can also run the `CLAUDE_TOKEN_HELPER` command itself. Do not install it where conversations run code you would not run with your login.
 
 ## Tests
 
