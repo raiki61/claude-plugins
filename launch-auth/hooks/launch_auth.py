@@ -22,6 +22,7 @@
 「普通に渡せばいいだけでしょって」）。
 """
 
+import contextlib
 import json
 import os
 import pathlib
@@ -92,8 +93,9 @@ def programs(env):
         for install in installs if isinstance(installs, list) else ():
             root = install.get("installPath") if isinstance(install, dict) else None
             if isinstance(root, str):
-                found.update(e.get("program") for e in _entries(pathlib.Path(root).joinpath(*MANIFEST)))
-    return {p for p in found if isinstance(p, str) and PROGRAM.fullmatch(p) and p not in (".", "..")}
+                found.update(p for p in (e.get("program") for e in _entries(pathlib.Path(root).joinpath(*MANIFEST)))
+                             if isinstance(p, str))   # list・dict の値で集まりが壊れないよう、先に字の物だけにする
+    return {p for p in found if PROGRAM.fullmatch(p) and p not in (".", "..")}
 
 
 def _bash_path(path, nt=None):
@@ -109,9 +111,13 @@ def _bash_path(path, nt=None):
 def _write(path, text):
     """別の会話が同じ時に読んでも半端な中身を見せないよう、横に書いてから置き換える。"""
     tmp = path.with_name(".%s.%d" % (path.name, os.getpid()))
-    tmp.write_text(text, encoding="utf-8", newline="\n")
-    tmp.chmod(0o755)
-    os.replace(tmp, path)
+    try:
+        tmp.write_text(text, encoding="utf-8", newline="\n")
+        tmp.chmod(0o755)
+        os.replace(tmp, path)
+    finally:
+        with contextlib.suppress(OSError):   # 置き換えられなかった横の書きかけを残さない
+            tmp.unlink()
 
 
 def session(env):
@@ -124,20 +130,29 @@ def session(env):
     shim_bin = _bash_path(str(bindir))
     try:
         bindir.mkdir(parents=True, exist_ok=True)
-        for old in bindir.iterdir():   # 宣言から消えたプログラムの中継は残さない
-            if old.name not in names and not old.name.startswith("."):
+    except OSError as e:
+        sys.stderr.write("%s: 中継の置き場を作れなかったので、宣言された起動スクリプトに認証を足せない（%s）\n" % (NAME, e))
+        return []
+    # 同じ CLAUDE_PLUGIN_DATA を別の会話が同じ時に書き直すことがある。1 つの中継の誤りで、ほかの中継と PATH の行を止めない
+    for old in bindir.iterdir():   # 宣言から消えたプログラムの中継は残さない
+        if old.name not in names and not old.name.startswith("."):
+            with contextlib.suppress(OSError):
                 old.unlink()
-        for name in names:
+    for name in names:
+        try:
             _write(bindir / name, SHIM.format(
                 program=name, bin=shlex.quote(shim_bin), runner=shlex.quote(_bash_path(str(HERE / "run-python.sh"))),
                 source=shlex.quote(_bash_path(str(HERE / "launch_auth.py")))))
+        except OSError as e:   # Windows で別の会話が打っている中継は置き換えられない。前の中身のまま使う
+            sys.stderr.write("%s: %s の中継を書き直せなかった（%s）\n" % (NAME, name, e))
+    try:
         line = 'export PATH=%s":$PATH"\n' % shlex.quote(shim_bin)
         with open(env_file, "a+", encoding="utf-8") as f:   # ほかのフックの行を消さないよう足す。同じ会話の再開で二度書かない
             f.seek(0)
             if line not in f.read():
                 f.write(line)
     except OSError as e:
-        sys.stderr.write("%s: 中継を置けなかったので、宣言された起動スクリプトに認証を足せない（%s）\n" % (NAME, e))
+        sys.stderr.write("%s: CLAUDE_ENV_FILE に書けなかったので、宣言された起動スクリプトに認証を足せない（%s）\n" % (NAME, e))
         return []
     return names
 
