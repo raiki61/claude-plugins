@@ -85,9 +85,9 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 3. `scripts/lib/` にファイルを足したら、同じ commit で `attention/tach.toml` に置き場と `depends_on` を手で書く（`tach sync` で写さない）。頼る先の無い部品にも `depends_on = []` を書く。
 4. 入口から別の入口を読まない。2 つの入口が同じ関数を使うなら、その関数を `scripts/lib/` に下ろす。
 5. 外のコマンド（gh・git・claude・code）を呼ぶ所は、判定の関数と分ける。判定の関数は値を受け取って値を返し、試験は偽の値を渡して確かめられる形にする。
-6. works-dispatch に写しが在る物（`scripts/whose-turn.py` と `scripts/lib/` の `ghcli`・`ghpage`・`ghtext`・`outfile`・`people`・`turn` と `whose_turn_` の 5 本。写し先は `works-dispatch/dispatch/vendor/`）は、直したら写しも同じ commit で揃える。ファイルを足すと写しの組も増えるので、まずファイルの中の関数の分けで済むかを見る。
+6. works-dispatch に写しが在る物（`scripts/whose-turn.py` と `scripts/lib/` の `ghcli`・`ghpage`・`ghtext`・`outfile`・`people`・`turn` と、名前が `whose_turn_` で始まる部品。写し先は `works-dispatch/dispatch/vendor/`）は、直したら写しも同じ commit で揃える。ファイルを足すと写しの組も増えるので、まずファイルの中の関数の分けで済むかを見る。
 7. ページの雛形は `templates/<コマンド>.html`。雛形の中の JS が DOM に触らない計算は `<script id="calc">` に置く（試験が node で呼ぶ）。
-8. 試験はリポジトリのルートの `tests/`（点検の受け持ち）。attention の名前を動かしたときは、試験の import と差し替え（`mock.patch.object`）の当て先も同じ commit で合わせる。
+8. 試験はリポジトリのルートの `tests/`（CI とルートの tests/ は点検の部署の受け持ち）。attention の名前を動かしたときは、試験の import と差し替え（`mock.patch.object`）の当て先も同じ commit で合わせる。
 
 ## 守る線（分けるとき）
 
@@ -312,10 +312,10 @@ Workflow のツールが読むのは 1 本の台本で、台本はほかのフ�
 
 ### /check-world を消した（2026-12-14、タスク 90de0f）
 
-持ち主の決め（同じ事を arsenal のワークフロー compare-world〔https://github.com/raiki61/arsenal 〕でできる）で、/check-world と、それだけが使っていた物を消した。消す前の形は commit `47c69ebbdf3042f99fa418635b54209918ec7194` で読める。このセクションより上の「分けた物」の記録が名指す dig-world.js・steps-prep.py・`steps_io`・`gen-prompts.mjs` などは、その commit に在る。
+持ち主の決め（同じ事を arsenal のワークフロー compare-world〔https://github.com/raiki61/arsenal 〕でできる）で、/check-world と、それだけが使っていた物を消した。考え方のうち compare-world に無い物（依存の版をロックファイルから取る・変えたコードが import する依存の印・実の PR で測る正解の札など）は、消す前に arsenal へタスク 84b340 で渡した。消す前の形は commit `47c69ebbdf3042f99fa418635b54209918ec7194` で読める。このセクションより上の「分けた物」の記録が名指す dig-world.js・steps-prep.py・`steps_io`・`gen-prompts.mjs` などは、その commit に在る。
 
-- 消した物: スキル `skills/check-world/`・Workflow の台本 `workflows/dig-world.js`・`workflows/dig-lines.js` と部品 `workflow-parts/`・観点の文と小さな関数の正本 `prompts/`・生成器 `scripts/gen-prompts.mjs`・入口 `scripts/steps-prep.py`・`scripts/steps-headless.py`・`scripts/score-world.py`・部品 `steps_io`・`steps_deps`・`steps_names`・`steps_shape`・`fnv`・`my_turn_base`・工場の写しと照合 `steps/world/`・設計の文書 `docs/small-workflows-design.md`・測りの記録 `docs/measures/`。これで attention の Workflow の台本は無くなった。
-- 残した物と変えた所: `my-turn-prep.py` は /my-turn の `--sync` だけにした（/check-world の差分の下ごしらえ `prep` と、それだけが使っていた範囲の始まりの置き直し `my_turn_base` を外した）。`my_turn_git` は git の呼び口と止める例外だけにした（差分のファイルを書く `write_diff` などを外した）。/my-turn の手順は前から /check-world を呼んでいない。
+- 消した物: スキル `skills/check-world/`・Workflow の台本 `workflows/dig-world.js`・`workflows/dig-lines.js` と部品 `workflow-parts/`・観点の文と小さな関数の正本 `prompts/`・生成器 `scripts/gen-prompts.mjs`・入口 `scripts/steps-prep.py`・`scripts/steps-headless.py`・`scripts/score-world.py`・部品 `steps_io`・`steps_deps`・`steps_names`・`steps_shape`・`fnv`・`my_turn_base`・前の仕組み works-factory（2026-12-06 にアーカイブ済み）から写した抜き書きの照合 `steps/world/`・設計の文書 `docs/small-workflows-design.md`・測りの記録 `docs/measures/`。これで attention の Workflow の台本は無くなった。
+- 残した物と変えた所: `my-turn-prep.py` は /my-turn の `--sync` だけにした（/check-world の差分の下ごしらえ `prep` と、それだけが使っていた、取り込み先のブランチが書き換わった PR の差分の範囲の始まりを置き直す `my_turn_base` を外した）。`my_turn_git` は git の呼び口と止める例外だけにした（差分のファイルを書く `write_diff` などを外した）。/my-turn の手順は前から /check-world を呼んでいない。
 
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 
