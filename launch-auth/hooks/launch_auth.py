@@ -19,7 +19,7 @@
 ファイルが打たれた時点で本物へ渡す形。
 
 なぜ打つ前にも見るか: 中継を PATH に足せるのは会話の開始のフックだけ（CLAUDE_ENV_FILE を読めるのは SessionStart などに限る）で、
-/reload-plugins はフックを読み直すが会話の開始のフックを走らせない。会話の途中で launch-auth かツールを入れた・更新した会話は
+/reload-plugins はフックを読み直すが、会話の開始のフックを走らせるとは公式の文書に無く、#3060 でも走らなかった。会話の途中で launch-auth かツールを入れた・更新した会話は
 中継を持たず、ツールは Claude Code の外の文（Archon の no usable login など）で止まり、launch-auth が効いていないと分からない
 （guided-resolver の部署 #3060。2026-12-14）。打つ前のフックは 1 行を書き換えず、知らせるだけ。
 
@@ -49,7 +49,7 @@ MANIFEST = (".claude-plugin", "plugin.json")
 INSTALLED = ("plugins", "installed_plugins.json")   # 設定のフォルダの下の、入れたプラグインの一覧（Claude Code が書く）
 BIN = "bin"   # CLAUDE_PLUGIN_DATA の下の、中継の置き場
 SESSIONS = "sessions"   # CLAUDE_PLUGIN_DATA の下の、もう見なくてよい会話の印（会話の id ごとに 1 つ。中継が効くか、知らせ済み）
-KEEP = (BIN, SESSIONS)   # CLAUDE_PLUGIN_DATA の今の作り。ほかの物は前の作りの残り（2026-12-13 までの控えの tickets など）なので消す
+KEEP = (BIN, SESSIONS)   # CLAUDE_PLUGIN_DATA に置く物。ほかの物は前の作りの残り（2026-12-13 までの控えの tickets など）なので消す
 SESSION_DAYS = 30   # 打つ前のフックが触らずにこれだけ経った印は消す（終わった会話の物）
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]+")   # 印のファイルの名前にしてよい会話の id
 PROGRAM = re.compile(r"[\w.+-]+")   # 中継の名前にしてよい字（/ を含まない素の名前。宣言の program がこれでなければ中継を置かない）
@@ -146,7 +146,7 @@ def _session_id(hook):
 
 
 def _tidy(data):
-    """CLAUDE_PLUGIN_DATA から、今の作り（KEEP）に無い物と、古い会話の印を消す。消せない物は次の会話の開始に任せる。"""
+    """CLAUDE_PLUGIN_DATA から、KEEP に無い物と、古い会話の印を消す。消せない物は次の会話の開始に任せる。"""
     cutoff = time.time() - SESSION_DAYS * 86400
     with contextlib.suppress(OSError):
         for old in data.iterdir():
@@ -241,10 +241,11 @@ def check(env, hook):
     if not hits:
         return None
     _mark(data, sid)
-    return ("%s: この会話には中継（shim）が無いので、%s に Claude の認証が足されない。会話が始まった後に launch-auth かツールを"
-            "入れた・更新した会話では、中継を置く会話の開始のフックが走っていない（/reload-plugins はフックを読み直すが、会話の開始の"
-            "フックは走らせない）。このまま打つと、ツールは no usable login などの認証の誤りで止まる。通すには、新しい会話を始めるか、"
-            "この会話を閉じて `claude --resume %s` で開き直す（再開で会話の開始のフックが走る）。この知らせは会話に 1 回だけ出す"
+    return ("%s: この会話は、中継（shim）を置く会話の開始のフックの印を持たないので、%s に Claude の認証が足されないかもしれない。"
+            "会話が始まった後に launch-auth かツールを入れた・更新した会話では、会話の開始のフックが走っておらず、/reload-plugins でも"
+            "走らない。認証が無いと、ツールは no usable login などの認証の誤りで止まる。打って `launch-auth: 認証の段` の行が出れば中継は"
+            "効いているので、この知らせは無視してよい。出ずに止まったら、新しい会話を始めるか、この会話を閉じて `claude --resume %s` で"
+            "開き直す（再開で会話の開始のフックが走る）。この知らせは会話に 1 回だけ出す"
             % (NAME, "・".join("%s %s" % hit for hit in hits), sid))
 
 
