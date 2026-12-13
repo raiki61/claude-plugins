@@ -1,4 +1,4 @@
-"""ファイルを書きかけで残さない書き方。/catchup のページ・/reflect・/milestone-map・/my-turn の記録・steps-prep.py の受け渡しで共用。"""
+"""ファイルを書きかけで残さない書き方。/catchup のページ・/reflect・/milestone-map・VS Code の拡張との受け渡しで共用。"""
 
 import os
 import pathlib

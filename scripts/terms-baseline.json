@@ -1,9 +1,4 @@
 {
- "attention/docs/measures/2555-world-key-strict.json": 1,
- "attention/docs/measures/2637-world-key.json": 2,
- "attention/steps/world/copied/webget.py": 18,
- "attention/steps/world/copied/world-row.schema.json": 2,
- "attention/steps/world/excerpts.py": 2,
  "attention/tach.toml": 2,
  "convergence-loops/agents/blind-judge.md": 3,
  "convergence-loops/agents/cold-reader.md": 3,

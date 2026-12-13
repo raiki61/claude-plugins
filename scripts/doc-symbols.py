@@ -87,7 +87,7 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE",
                   "CLAUDE_TOKEN_HELPER",
                   # 前の arsenal-auth のフックが読んだ、arsenal の clone の置き場の環境変数（docs/reform/ledger.md の記録が名指す。2026-12-10 に launch-auth へ替えて読まなくなった）
                   "ARSENAL_ROOT",
-                  # 写しの台帳のファイル名（attention の steps/world/COPIED_FROM など。写した元の commit を書く）
+                  # 写しの台帳のファイル名（写した元の commit を書く。ADR と語の一覧が名指す）
                   "COPIED_FROM",
                   # Claude Code の設定の置き場の環境変数（https://code.claude.com/docs/en/settings ）と XDG Base Directory の環境変数
                   # （https://specifications.freedesktop.org/basedir-spec/latest/ ）。どれも多くの文書が名指す。前は works のコードが同じ名を
@@ -104,9 +104,12 @@ GONE_NAMES = {"VOCAB_REACHED", "EXPECTED_SIM_REACHED"}
 # 版の番号を消したとき（docs/adr/0078-plugin-version-is-commit-sha.md）に消した名。ADR は何を消したかの記録として名指し、
 # works/CLAUDE.md（どの部署も直さない）と works-dispatch の受付の設計の記録も名指したまま残る（run 47609325835 で main の CI を赤にした）
 GONE_NAMES |= {"VERSION_BUMP_OK", "BUMPS"}
-# 2026-12-09 に消した works（https://github.com/raiki61/claude-plugins/tree/77d4e1fa/works ）のコードにだけ在った名。ADR と works の工場を
-# 名指す設計の文書（attention/docs/small-workflows-design.md）が、記録として名指したまま残る
-GONE_NAMES |= {"GRAPHLOOPS_ENGINE_CHILD", "MAX_QUERIES", "MIN_CHALLENGE"}
+# 2026-12-09 に消した works（https://github.com/raiki61/claude-plugins/tree/77d4e1fa/works ）のコードにだけ在った名。ADR が、記録として
+# 名指したまま残る
+GONE_NAMES |= {"GRAPHLOOPS_ENGINE_CHILD"}
+# 2026-12-14 に消した attention の /check-world（消す前の形 https://github.com/raiki61/claude-plugins/tree/47c69ebb/attention ）のコードにだけ
+# 在った名。attention/docs/code-layout.md の「分けた物」の記録が名指したまま残る
+GONE_NAMES |= {"BLIND_JUDGE_PROMPT", "CALLERS", "LINES_DW_KEYS", "LINES_SUM_KEYS", "RULE_UNSAFE", "SUM_KEYS"}
 # **名指しする側は文書だけではない。** 削除した定数を「正本」と呼ぶコメントが `tests/run.sh` に、
 # 削除したチェックを「今も効いている」と述べたコメントが `scripts/*.py` に残ったことがある。
 # **定義を持つ側も `scripts/*.py` だけではない**——検査スイートの定数も shell の定数も名指しされる。
@@ -118,8 +121,8 @@ GONE_NAMES |= {"GRAPHLOOPS_ENGINE_CHILD", "MAX_QUERIES", "MIN_CHALLENGE"}
 # ルートの tests/run.sh は検査の本体を tests/run/ の部品に分けて source する（tests/layout.md）ので、部品も同じ 1 本の台本として読む
 # ——tests/run.sh だけを読むと頭の部分しか見えず、部品の定数・コメント・合格の印が黙って外れる
 RUN_SH = [root / "tests/run.sh", *sorted((root / "tests/run").glob("*.sh"))]
-# ルートの tests/ の .py（試験の部品の `CASES` などを tests/layout.md が名指す）と、プラグインの .js・.mjs（attention の workflows/ の台本の
-# 定数を文書が名指す）も定義の置き場に数える。前は works のコードの同じ名の定数で偶然に満たされていて、2026-12-09 に works を消して見えた
+# ルートの tests/ の .py（試験の部品の `CASES` などを tests/layout.md が名指す）と、プラグインの .js・.mjs（2026-12-14 に消した attention の
+# workflows/ の台本の定数を文書が名指していた）も定義の置き場に数える。前は works のコードの同じ名の定数で偶然に満たされていて、2026-12-09 に works を消して見えた
 CODE = sorted((root / "scripts").glob("*.py")) + sorted((root / "scripts").glob("*.sh")) + RUN_SH + sorted((root / "tests").glob("*.py")) + [
     q for d in sorted(m.parent for m in root.glob("*/.claude-plugin"))
     for q in sorted(d.rglob("*.py")) + sorted(d.rglob("*.sh")) + sorted(d.rglob("*.js")) + sorted(d.rglob("*.mjs"))

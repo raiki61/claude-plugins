@@ -13,7 +13,6 @@
 #   （Tach 0.35.3 の src/filesystem.rs の file_to_module_path は、ファイルを含む最初のルートで名前を決め、
 #   src/resolvers/source_root.rs はルートを HashSet に集めるので並びが決まらない）。
 # - 入口は誰からも import されない一番上の層（名前にハイフンが在るか、`python3 <入口>` で打つ物）なので、外しても守る向きは減らない。
-# check-world の steps/world/（工場の写しの copied/ と、照合の excerpts.py・入口 world-excerpts.py）はルートの外で、見ない。
 # lib/vendor/ はほかの場所からの写し（印の行 `shared-copy: <正本の path>` を持つ。置き場と読み方の決まりはリポジトリの
 # docs/standards/shared-libraries.md の決まり 5・7）。中身は scripts/shared-copies.py の組のままで、ここでは置き場と向きだけを書く。
 # vendor/__init__.py は空で、vendor をほかの置き場の vendor と混ざらない普通のパッケージにする。
@@ -27,7 +26,7 @@ path = "atomic"
 depends_on = []
 
 # 子の claude に足す認証と設定のフォルダ（正本 libs/claude-auth/claude_auth.py の写し。reflect_sessions と入口の
-# what-am-i-doing.py・steps-headless.py が `from vendor import claude_auth` で読む）。
+# what-am-i-doing.py が `from vendor import claude_auth` で読む）。
 [[modules]]
 path = "vendor.claude_auth"
 depends_on = []
@@ -42,10 +41,6 @@ depends_on = []
 
 [[modules]]
 path = "extcmd"
-depends_on = []
-
-[[modules]]
-path = "fnv"
 depends_on = []
 
 [[modules]]
@@ -236,15 +231,10 @@ depends_on = []
 path = "milestone_page"
 depends_on = ["milestone_graph", "pagefile"]
 
-# /my-turn の --sync と /check-world の差分の下ごしらえ（入口の scripts/my-turn-prep.py から分けた。2026-12-08、タスク 710a18）。
-# git の呼び口と差分のファイル（git）を、取り込み先が書き換わった PR の範囲の始まり（base）が読む。
+# /my-turn の --sync の git の呼び口（入口の scripts/my-turn-prep.py から分けた。2026-12-08、タスク 710a18）。
 [[modules]]
 path = "my_turn_git"
 depends_on = ["extcmd", "localgit"]
-
-[[modules]]
-path = "my_turn_base"
-depends_on = ["my_turn_git"]
 
 # /whose-turn の判定と報告（入口の scripts/whose-turn.py から分けた。2026-12-08、タスク 710a18）。
 # 下から、発言とメンションの読み（posts）→ 信号（signals）→ 4 段（tiers）、行に添える事実（facts）→ 報告の形（report）。
@@ -268,22 +258,3 @@ depends_on = ["ghpage", "ghtext", "people", "turn", "whose_turn_posts", "whose_t
 [[modules]]
 path = "whose_turn_report"
 depends_on = ["ghtext", "people", "whose_turn_facts", "whose_turn_posts", "whose_turn_signals"]
-
-# /check-world の下ごしらえ（scripts/steps-prep.py）とヘッドレスの形（scripts/steps-headless.py）の部品（2026-12-08、タスク f641c7
-# で steps-prep.py から下ろした）。下から、git の呼び口〔/my-turn の my_turn_git の物の出し直し〕・置き場・書き方・sum（io）→ 依存の一覧（deps）・PR の中の名前（names）・
-# 返りの照合と保存（shape）。依頼の行の識別子の取り出し（steps/world/excerpts.py の banned_tokens）は入口が呼んで names に渡す。
-[[modules]]
-path = "steps_io"
-depends_on = ["atomic", "fnv", "my_turn_git"]
-
-[[modules]]
-path = "steps_deps"
-depends_on = ["steps_io"]
-
-[[modules]]
-path = "steps_names"
-depends_on = ["steps_io"]
-
-[[modules]]
-path = "steps_shape"
-depends_on = ["steps_io"]

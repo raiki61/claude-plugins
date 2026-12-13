@@ -23,5 +23,3 @@ check-typed-exception = true  # 型を書いた except も見る
 "**/test/**" = ["C901", "PLR0915"]
 "**/test_*.py" = ["C901", "PLR0915"]
 "**/*_test.py" = ["C901", "PLR0915"]
-# 字のまま写した第三者の文は直さない
-"attention/steps/world/copied/*" = ["S110", "S112"]

@@ -7,8 +7,7 @@
 # - jscpd（ルートの .jscpd.json）: 本体の重なったコード（既定の線の 50 トークン・5 行。1 組でも赤）。見ない所の訳は下の「jscpd の見ない所」
 # - vulture（ルートの vulture.toml）: 試験からしか使われていない・どこからも使われていない関数・クラス・定数・別名・属性。試験のファイル（下の形）を
 #   除いた本体だけを 1 回の起動で渡すので、試験だけが呼ぶ名前も当たる。渡すのは git が追跡する .py と、拡張子の無い sh と Python の両方が読む
-#   入口（行頭が ''':' の行を持つ台本。tiers と rent-or-buy の bin/。docs/standards/cross-os.md）。字のまま写した第三者の文（attention/steps/world/copied/）は
-#   渡さない。ruff は別のモジュールから使われない関数を見ない（https://github.com/astral-sh/ruff/issues/872 ）ので、この役は vulture に任せる。
+#   入口（行頭が ''':' の行を持つ台本。tiers と rent-or-buy の bin/。docs/standards/cross-os.md）。ruff は別のモジュールから使われない関数を見ない（https://github.com/astral-sh/ruff/issues/872 ）ので、この役は vulture に任せる。
 #   当たりは消すか、試験の側へ移す。標準ライブラリが名前で呼ぶ上書きなど、使う所が字に無い物だけ vulture.toml の ignore_names に訳つきで載せる
 # - ファイルの行数だけはここで数える: 本体は 500 行、試験は 1000 行まで。.py・.js・.mjs・.sh のどれにも当てる既製品が無い
 #   （ruff は pylint の C0302 を持たない https://github.com/astral-sh/ruff/issues/970 。ESLint の max-lines は JS だけ）
@@ -17,7 +16,7 @@
 # 受け持ちごとの数（--table）と基準の下げ忘れの検査も、基準が無いので持たない。
 # 試験のファイル: tests か test のフォルダの下・test_ で始まる・_test.py で終わる物（ruff.toml・.jscpd.json の同じ形の glob と揃える）。
 # jscpd の見ない所（.jscpd.json の ignore）: 試験、写し（vendor/ の下。写しは正本と同じ中身なので、正本で
-# 1 回だけ見る）、生成した attention/workflows/（生成の元の部品を見る）。vendor/ の外に置いた写しは正本との重なりとして赤になり、
+# 1 回だけ見る）。vendor/ の外に置いた写しは正本との重なりとして赤になり、
 # これが写しの置き場の決まり（docs/standards/shared-libraries.md の決まり 5）を守る唯一の検査（scripts/shared-copies.py は揃いだけを見る。
 # jscpd が見ない .md・短いファイル・上の見ない所の写しは止まらない。範囲は同じ標準の「守らせ方」）。
 # ファイルの行数は写しも数える（中身が正本と同じなので答えは変わらない）。
@@ -63,7 +62,7 @@ rc=0
 body=()
 while IFS= read -r -d '' f; do body+=("$f"); done < <(
     git ls-files -z -- '*.py' ':(glob,exclude)**/tests/**' ':(glob,exclude)**/test/**' ':(glob,exclude)**/test_*.py' \
-        ':(glob,exclude)**/*_test.py' ':(exclude)attention/steps/world/copied/'
+        ':(glob,exclude)**/*_test.py'
     git grep -z -l "^''':'" -- ':(exclude)*.py')
 "${vulture[@]}" --config vulture.toml "${body[@]}" || rc=1
 # 当たりの無いときの集計の表は出さない（軽い検査の出力を短く保つ）
@@ -71,8 +70,8 @@ if ! cpd_out=$(npx -y "$JSCPD" . 2>&1); then
     printf '%s\n' "$cpd_out"
     rc=1
 fi
-# ファイルの行数（最後の行に改行が無くても 1 行に数える）。生成した台本は jscpd と同じく見ない
-long=$(git ls-files -z -- '*.py' '*.js' '*.mjs' '*.sh' ':!:attention/workflows/' \
+# ファイルの行数（最後の行に改行が無くても 1 行に数える）
+long=$(git ls-files -z -- '*.py' '*.js' '*.mjs' '*.sh' \
     | xargs -0 awk -v body="$BODY_FILE_LINES" -v test="$TEST_FILE_LINES" '
         { n[FILENAME]++ }
         END {

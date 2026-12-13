@@ -136,7 +136,7 @@ works を除く Python 347 本のうち、1,000 行を超えるのが 39 本、2
 2. **Tach の検査を CI と軽い検査に入れ、gates に最初の `tach.toml` を置く**（点検。見込み 1 本）。プラグインの動きは変えないが、main の CI に新しい赤の条件が増える。赤になったら、ほかの赤と同じく、原因の commit を git revert で戻す（docs/adr/0073-land-bumps-and-no-tags.md）。
 3. **残りのプラグインに `tach.toml` を置く**（動きを変えない。見込み 3 本。2 が main に入ってから並べてよい）。
    - 見直し: convergence-loops（循環なし）。
-   - 見渡し: attention（循環なし。2026-12-06 に my_notes で作り直していた check-world の `attention/steps/world/` は外す）。
+   - 見渡し: attention（循環なし。2026-12-06 に my_notes で作り直していた check-world の `attention/steps/world/` は外す。2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 47c69ebb））。
    - 仕組み: tiers・rent-or-buy（循環なし）と works-dispatch。works-dispatch は、同じファイルを触る仕組みのタスク（2026-12-05 に出した、ダッシュボード `--board` の直し 5 件: ca0132 見た目の作り直し・c4776f 子が動いているのに親が完了と出る不具合・a8b7bb 管理の言葉の統一・74baba 通知を止める入口・b890b6 Markdown のプレビュー。と、カードを台帳から作る 99f423）と食い違わないよう、それらの後に並べると 2026-12-06 に決めた。循環の在る間は `forbid_circular_dependencies` を外して今の向きを写し、4 で解いてから付ける。
 4. **関数の中の import を含む循環を解く**（見込み 2 本）。works-dispatch（仕組み。3 の後）と graphloops（見直し。1 で残すと決まったときだけ）。出力は変えないが、起動を軽くするための関数の中の import を外に出すと、Stop フックと待ち受けが読み込む量が変わるので、解いた後もフックが読むモジュールが増えていないかを確かめる。
 5. **大きいファイルを役目で分ける**（動きを変えない。見込み 3〜4 本）。gates の coldread-gate.py（点検）、attention の catchup.py（見渡し）、works-dispatch の orders.py・dispatch.py（仕組み。4 の後）、graphloops の review-loop.py と engine/commands.py（見直し。1 で残すと決まったときだけ）。入口のファイルの名前とパスは変えず、フック・スキル・my_notes が打つコマンドは変わらない。

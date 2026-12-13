@@ -1,5 +1,5 @@
 """my-turn-prep の試験（tests/my-turn-prep-case.py）の部品: 一時の git リポジトリと偽の gh を持つ組（Env）と、
-commit・差分の材料を作る関数、POSIX でない機械で見送る skip。"""
+commit を作る関数、POSIX でない機械で見送る skip。"""
 import json
 import os
 import pathlib
@@ -15,8 +15,8 @@ GIT = ["git", "-c", "user.email=t@example.invalid", "-c", "user.name=t",
 POSIX = os.name != "nt"  # 偽の gh は shebang の台本なので、Windows では走らせない
 
 
-def git(repo, *args, stdin=None):
-    r = subprocess.run([*GIT, "-C", repo, *args], check=True, capture_output=True, input=stdin,
+def git(repo, *args):
+    r = subprocess.run([*GIT, "-C", repo, *args], check=True, capture_output=True,
                        encoding="utf-8", errors="replace")
     return r.stdout.strip()
 
@@ -69,17 +69,16 @@ class Env:
         git(self.repo, "remote", "add", "origin", self.origin)
         self.gh_json = os.path.join(tmp, "gh.json")
         fake(os.path.join(self.bin, "gh"), FAKE_GH)
-        self.pr = 7
 
     def base_commit(self, **files):
         c = commit(self.repo, "base", **files)
         git(self.repo, "push", "-q", "origin", "main")
         return c
 
-    def set_gh(self, head, base="main", raw=None):
+    def set_gh(self, raw):
+        """偽の gh が返す JSON の字を書く。"""
         with open(self.gh_json, "w", encoding="utf-8") as f:
-            f.write(raw if raw is not None else json.dumps(
-                {"headRefOid": head, "baseRefName": base, "url": "https://github.com/o/r/pull/%d" % self.pr}))
+            f.write(raw)
 
     def env(self, **extra):
         e = dict(os.environ)
@@ -88,9 +87,9 @@ class Env:
         e.update(extra)
         return e
 
-    def prep(self, *args, env=None, script=None, cwd=None, stdin=None):
-        r = subprocess.run([sys.executable, script or PREP, *args], cwd=cwd or self.repo, env=env or self.env(),
-                           capture_output=True, encoding="utf-8", errors="replace", input=stdin)
+    def prep(self, *args):
+        r = subprocess.run([sys.executable, PREP, *args], cwd=self.repo, env=self.env(),
+                           capture_output=True, encoding="utf-8", errors="replace")
         try:
             return r.returncode, json.loads(r.stdout)
         except ValueError:
@@ -101,14 +100,6 @@ class Env:
 def with_env(fn):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         fn(Env(tmp))
-
-
-def feature(e, **files):
-    """main の base から feat を切り、files を 1 commit。set_gh まで済ませて head を返す。"""
-    git(e.repo, "switch", "-q", "-c", "feat")
-    head = commit(e.repo, "feat change", **files)
-    e.set_gh(head)
-    return head
 
 
 def skip(name):
