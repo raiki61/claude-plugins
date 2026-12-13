@@ -6,7 +6,8 @@
 - 中継を通した打ち方: 打ち方（頭の cd・変数で書いたパス・相対のパス・頭の代入・bash -c の中）に依らず、シェルが解いた後のファイルが、
   上へたどって最初に在る plugin.json が宣言する起動スクリプトなら、置き場（入れたプラグイン・clone・作業場）に依らず、本物の
   プログラムに認証を足して渡す。宣言の無いファイルやファイルでない引数は、そのまま本物に渡す。トークンの値は出さない。
-- session は、中継を置けた会話に印を置き、CLAUDE_PLUGIN_DATA の今の作り（bin・sessions）に無い物（前の作りの tickets など）を消す。
+- session は、中継を置けた会話にだけ印を置き（会話の id が使えなければ、中継は置き印は置かない）、CLAUDE_PLUGIN_DATA の bin・sessions の
+  ほかの物（前の作りの tickets など）と、30 日触られていない印を消す。check は、印の在る会話の印を触って新しくする。
 - check（Bash の打つ前のフック）: 印の無い会話（会話の開始のフックが走っていない）で、宣言されたプログラムと起動スクリプトのファイル名を
   含む 1 行を打とうとしたら、認証が足されないことと通し方（新しい会話・claude --resume <会話の id>）を、会話に 1 回だけ知らせる。
   1 行は書き換えず、止めない。印の在る会話・宣言に当たらない 1 行・会話の id の無い入力では何も言わない。
@@ -20,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 
@@ -221,6 +223,30 @@ class Check(World):
         self.assertNotIn("permissionDecision", got["hookSpecificOutput"])
         self.assertNotIn("updatedInput", got["hookSpecificOutput"])
         self.assertIn("claude --resume", got["systemMessage"])
+
+    def marks(self):
+        sessions = self.data / launch_auth.SESSIONS
+        return sorted(p.name for p in sessions.iterdir()) if sessions.is_dir() else []
+
+    def test_only_a_conversation_whose_shims_were_placed_is_marked(self):
+        for env in (dict(self.env, CLAUDE_CONFIG_DIR=str(self.base / "none")),
+                    {k: v for k, v in self.env.items() if k != "CLAUDE_ENV_FILE"},
+                    dict(self.env, CLAUDE_ENV_FILE=str(self.base / "no-such-dir" / "hook.sh"))):
+            with self.subTest(env=env):
+                launch_auth.session(env, {"session_id": "sess-1"})
+                self.assertEqual(self.marks(), [])
+        for hook in ({}, {"session_id": "../x"}, None):
+            with self.subTest(hook=hook):
+                self.assertEqual(launch_auth.session(self.env, hook), ["bun"])
+                self.assertEqual(self.marks(), [])
+
+    def test_old_marks_go_and_marks_in_use_are_kept_fresh(self):
+        old = time.time() - (launch_auth.SESSION_DAYS + 1) * 86400
+        for sid in ("gone", "in-use"):
+            os.utime(write(self.data / launch_auth.SESSIONS / sid), (old, old))
+        self.assertIsNone(launch_auth.check(self.env, self.hook(self.LINE, sid="in-use")))
+        launch_auth.session(self.env, {"session_id": "sess-1"})
+        self.assertEqual(self.marks(), ["in-use", "sess-1"])
 
     def test_leftovers_of_earlier_designs_are_removed_at_the_start(self):
         write(self.data / "tickets" / "old.json", "{}")
