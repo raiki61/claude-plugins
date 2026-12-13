@@ -514,7 +514,7 @@ After the extension's source changes (as in the version that added this command)
 - **The only things that change your local checkout are the `git switch` done by `--switch` of `/catchup` and the `git fetch` that gets the source of one branch that is not local.**
   It does not pull, merge, stash, commit, or `gh pr checkout`. If tracked files have uncommitted changes it does not move, and existing local branches are
   not moved by the fetch either. The other 2 commands, `/whose-turn` and `/what-am-i-doing`, only read the local checkout
-- **It does not compare a PR's approach with how others solve the same problem.** Use the `compare-world` workflow of the arsenal plugin (https://github.com/raiki61/arsenal) for that
+- **It has no command that compares each mechanism a PR builds with how others solve the same problem.** `/my-turn` checks its own proposed fixes against known solutions as one of its steps; for a full comparison of the PR's approach, use the `compare-world` workflow of the arsenal plugin (https://github.com/raiki61/arsenal)
 - **It does not decide whom to ask for review.** It only shows GitHub's candidates (suggested reviewers) and the reasons. I decide whom to ask
 - **The machine does not draw pictures.** The pictures of `/what-am-i-doing` are drawn by the AI in the words of the explanation, and the machine (`figure-check.py`) only checks width, line count, and misaligned
   box-drawing lines. For the figures of `/catchup`, the AI writes the arrangement of boxes (before and after) into a field, and the machine only turns it into SVG of a fixed form;
