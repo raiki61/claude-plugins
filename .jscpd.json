@@ -16,8 +16,7 @@
     "**/test/**",
     "**/test_*",
     "**/*_test.py",
-    "**/vendor/**",
-    "attention/workflows/**"
+    "**/vendor/**"
   ],
   "reporters": [
     "console"

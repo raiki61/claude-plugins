@@ -31,14 +31,14 @@
 ### プラグインに留める物と訳
 
 - 外のコマンドを起動する関数（attention の `extcmd.run`、gates の `_git`、convergence-loops の `comment_ratio.git`、works-dispatch の `gitcore.run_git`、multi_account_lib の `gh._run`）: 失敗の扱いが違う（落とす・空を返す・例外・呼ぶ物を外から渡す）。1 つに寄せると、どれかの振る舞いが変わる。2 つ目の使う側が同じ扱いを要るときに見直す。
-- JSON の状態の読み書き（works-dispatch の `limits_store`・`wakestate`、attention の `steps_io` など）: 数行で、各自の原子的な書き込みの上に書けば足りる。
+- JSON の状態の読み書き（works-dispatch の `limits_store`・`wakestate`、attention の `steps_io` など。`steps_io` は 2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 47c69ebb））: 数行で、各自の原子的な書き込みの上に書けば足りる。
 - フックの入力の読みと出力の形（gates の `gate_shell.py`、works-dispatch の `claudex.py`）: 出す物が違う（gates は止める判断、works-dispatch は会話に足す文）。
 - 会話の記録（transcript の `.jsonl`）の読み: 使う側ごとに読む項目が違う（attention は時刻、rent-or-buy は使用量、works-dispatch は待ちの数、tiers はサブエージェント）。
 - 標準出力を UTF-8 に替える 3 行: 慣用句（35 か所以上）。写すより書く方が安く、`scripts/sub-encoding.py` が形を見る。
 - `CLAUDE_CONFIG_DIR` の既定の 1 行（tiers・works-dispatch の一部）: claude_auth の `config_dir` と同じ意味だが、300 行のライブラリを写して 1 行を替える得が無い。
 - frontmatter と TOML の読み: 形が違う（TOML・YAML に近い `---`）うえ、attention は 3.9 のために TOML を自分で読む。
 - herdr の呼び出し（works-dispatch）・語の検査の辞書（works-dispatch の `terms.py`。ルートの `scripts/terms.py` は importlib で正本を読み、写さない）・時刻の読み: 使う側が 1 つか、標準ライブラリで足りる。
-- attention の `steps/world/copied/`: ほかのリポジトリ（works-factory）の commit を固めた写しで、台帳 `COPIED_FROM` が sha256 で見る。このリポジトリの中の写しとは別の決まり（標準の決まり 6 の「このリポジトリの外」）。
+- attention の `steps/world/copied/`: ほかのリポジトリ（works-factory）の commit を固めた写しで、台帳 `COPIED_FROM` が sha256 で見る。このリポジトリの中の写しとは別の決まり（標準の決まり 6 の「このリポジトリの外」）。2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 47c69ebb）。
 
 ### 2 回目の棚卸し（2026-12-08、main d3bd99c6、タスク c4863e）
 
@@ -56,7 +56,7 @@
   - frontmatter の読み: 1 回目のとおり形が違う（TOML の `+++` と YAML に近い `---`）。
   - works-dispatch の中で同じ役目の物（tiers と rent-or-buy の入口を探す `tierx.locate`・`rentx.locate`、JSON の状態を読む `limits_store.read_json`・`wakestate.read_json`）: 使う側が 1 つのプラグインなので、ライブラリの話ではない。後に works-dispatch の中で 1 つずつに寄せた（タスク 8a91a7）。入口の探し方のうち共通の所（リポジトリの checkout の隣と、Claude Code の入れた物の控え `installed_plugins.json` が指すフォルダを見る）は `installed.plugin_bin`、JSON の状態の読みは works-dispatch の `dispatch/filex.py` の `read_dict` にした。tiers の入口だけは、その前に PATH も探し、控えで決まらなければ入れた版のフォルダのうち更新日時のいちばん新しい物を使う。tiers は依存で、見つからないと `--check` が止まるため。rent-or-buy は無くても決まった数で動くので、控えに無いフォルダ（外した後の残り）は使わない。
   - gates の中で同じ役目の物も、同じ目で gates の中の 1 つずつに寄せた（タスク 19c87d）。JSON の控えの読みは `coldread_common._read_dict`、git の起動は `coldread_common._git`、一時のファイルを経た書き出しは `coldread_common._replace_text`。寄せた所と寄せなかった訳は gates の `docs/hooks-layout.md` の「重なりを寄せた所と、寄せなかった所」。
-  - attention の中で同じ役目の物（VS Code の server のフォルダの場所・標準出力だけを取るコマンドの起動・/check-world と /my-turn の git の呼び口・会話の記録の行の字の読み・GitHub の検索のページ送りなど）: これも使う側が 1 つのプラグインなので、attention の中で 1 つずつに寄せた（タスク ded914）。寄せた物と、呼ぶ側ごとに振る舞いが違うので寄せなかった物の訳は、attention の `docs/code-layout.md` の「同じ役目の小さな関数」。
+  - attention の中で同じ役目の物（VS Code の server のフォルダの場所・標準出力だけを取るコマンドの起動・/check-world と /my-turn の git の呼び口〔/check-world の側は 2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 47c69ebb）〕・会話の記録の行の字の読み・GitHub の検索のページ送りなど）: これも使う側が 1 つのプラグインなので、attention の中で 1 つずつに寄せた（タスク ded914）。寄せた物と、呼ぶ側ごとに振る舞いが違うので寄せなかった物の訳は、attention の `docs/code-layout.md` の「同じ役目の小さな関数」。
 
 ## 比べた既製品
 

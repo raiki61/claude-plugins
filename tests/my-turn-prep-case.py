@@ -14,10 +14,9 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-from my_turn_prep_checks import case_diff, case_stops  # noqa: E402
-from my_turn_prep_sync import case_rewritten_base, case_sync  # noqa: E402
+from my_turn_prep_sync import case_sync  # noqa: E402
 
-CASES = {"stops": case_stops, "diff": case_diff, "sync": case_sync, "rewritten-base": case_rewritten_base}
+CASES = {"sync": case_sync}
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in CASES:

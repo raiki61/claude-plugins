@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""/my-turn の PR の先頭への追いつき（--sync）と、/check-world の依頼の行が読む PR の差分の下ごしらえ。
+"""/my-turn の PR の先頭への追いつき（--sync）。
 
 使い方:
   my-turn-prep.py --sync <PR 番号>          PR のブランチに居て遅れているだけなら、PR の先頭へ fast-forward する
-  my-turn-prep.py <PR 番号>                 PR の範囲（base..HEAD）を決め、差分のファイルを書いて JSON 1 つで返す
 
-PR の作業場（cwd）で打つ。判定はしない。差分の下ごしらえ（prep）は steps-prep.py がファイルのパスで読み込んで使う
-（attention/docs/code-layout.md の「今ある例外」）。終了の値は、続けてよいとき 0、止めるとき 1（`ok: false`）、使い方の誤りは 2。
+PR の作業場（cwd）で打つ。判定はしない。終了の値は、続けてよいとき 0、止めるとき 1（`ok: false`）、使い方の誤りは 2。
 """
 
 import argparse
@@ -17,8 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import localgit  # noqa: E402 — ローカルの git の部品（has_commit）を /what-am-i-doing と共用
-import my_turn_base  # noqa: E402 — 取り込み先が書き換わった PR の範囲の始まり
-import my_turn_git  # noqa: E402 — git の呼び口と差分のファイル（steps-prep.py もこれを通して使う）
+import my_turn_git  # noqa: E402 — git の呼び口
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -35,8 +32,7 @@ def stop_obj(code, message):
 
 
 def pr_remote(repo_name):
-    """(PR のリポジトリを指す remote の名, 見つかったか)。fork の作業場では origin が自分の fork を指すので、
-    URL で探す。見つからなければ origin（見つからなかったことは prep の remoteMatched で報告に出る）。"""
+    """PR のリポジトリを指す remote の名。fork の作業場では origin が自分の fork を指すので、URL で探す。見つからなければ origin。"""
     rc, out = my_turn_git.git("remote", "-v")
     pat = re.compile(r"[/:]%s(?:\.git)?/?$" % re.escape(repo_name), re.I)
     names = []
@@ -45,8 +41,8 @@ def pr_remote(repo_name):
         if len(f) >= 3 and f[2] == "(fetch)" and pat.search(f[1]) and f[0] not in names:
             names.append(f[0])
     if not names:
-        return "origin", False
-    return ("origin" if "origin" in names else names[0]), True
+        return "origin"
+    return "origin" if "origin" in names else names[0]
 
 
 def repo_of_remote(remote):
@@ -137,7 +133,7 @@ def _sync_fetch_head(pr, head_oid, repo_name):
     """PR の先頭の commit がローカルになければ fetch する。それでもなければ Stop。"""
     if localgit.has_commit(head_oid):
         return
-    remote, _ = pr_remote(repo_name)
+    remote = pr_remote(repo_name)
     my_turn_git.git("fetch", "--no-tags", remote, "refs/pull/%s/head" % pr)
     if not localgit.has_commit(head_oid):
         raise my_turn_git.Stop("fetch-failed", "PR の先頭の commit %s を %s から取れませんでした。ネットワークと %s の設定を確かめてください"
@@ -154,66 +150,6 @@ def _sync_require_fast_forward(old, head_oid, cur):
                "force push の後など）。どちらを残すかを決めて揃えてから呼び直してください" % cur)
 
 
-def prep(pr):
-    """PR の範囲（base..HEAD）を決め、段が読む差分のファイルを書く（/check-world の依頼の行の下ごしらえ）。"""
-    head_oid, base_ref, repo_name = _pr_view(pr)
-    remote, remote_matched = pr_remote(repo_name)
-    head, base, base_note, commits = _pr_range(pr, remote, base_ref, head_oid)
-    record_dir = _record_dir()
-    # 差分のファイルの名前の印は 7 字。段が打つ git show の印（base7）は、大きいリポジトリでも曖昧にならない長さにする
-    head7 = head[:7]
-    base7 = my_turn_git.must_git("rev-parse", "--short=7", base).strip()
-    diff_path = os.path.join(record_dir, "%s..%s.diff" % (base[:7], head7))
-    changed, excluded, stat = my_turn_git.write_diff(diff_path, base, head, base[:7], head7)
-    stat_lines = stat.strip().splitlines()
-    return {
-        "ok": True, "pr": pr, "repo": repo_name, "baseRef": base_ref, "remote": remote, "remoteMatched": remote_matched,
-        "base": base, "baseNote": base_note, "head": head, "base7": base7, "head7": head7,
-        "recordDir": record_dir, "diff": diff_path, "stat": stat_lines[-1] if stat_lines else "",
-        "commits": commits, "changed": changed, "excluded": excluded,
-    }
-
-
-def _record_dir():
-    """差分のファイルの置き場（git の共通のフォルダの下。commit されない）。"""
-    common = my_turn_git.must_git("rev-parse", "--git-common-dir").strip()
-    record_dir = os.path.join(os.path.realpath(common), "attention", "my-turn")
-    os.makedirs(record_dir, exist_ok=True)
-    return record_dir
-
-
-def _pr_view(pr):
-    """gh pr view で PR の先頭・base のブランチ・owner/name を引く。"""
-    rc, out = my_turn_git.run(["gh", "pr", "view", str(pr), "--json", "headRefOid,baseRefName,url"], timeout=60)
-    try:
-        info = json.loads(out)
-        head_oid, base_ref, url = info["headRefOid"], info["baseRefName"], info["url"]
-        m = re.match(r"https?://[^/]+/([^/]+/[^/]+)/pull/\d+", url)
-        if rc != 0 or not (head_oid and base_ref and m):
-            raise ValueError
-        return head_oid, base_ref, m.group(1)
-    except (ValueError, KeyError, TypeError):
-        raise my_turn_git.Stop("gh-failed", "gh pr view %s が失敗したか、読めない答えでした。gh auth status と PR の番号を確かめてください" % pr)
-
-
-def _pr_range(pr, remote, base_ref, head_oid):
-    """base を今にし、HEAD が PR の先頭かを確かめ、見る範囲（base..HEAD）を決める。戻り値は (HEAD, base, base の注記, commit の並び)。"""
-    # refspec を明示する（single-branch の clone や狭い remote.<名>.fetch でも <remote>/<base> を今にする）
-    if my_turn_git.git("fetch", remote, "+refs/heads/%s:refs/remotes/%s/%s" % (base_ref, remote, base_ref))[0] != 0:
-        raise my_turn_git.Stop("fetch-failed", "git fetch %s %s が失敗しました。ネットワークと %s の設定を確かめてください" % (remote, base_ref, remote))
-    head = my_turn_git.must_git("rev-parse", "HEAD").strip()
-    if head != head_oid:
-        raise my_turn_git.Stop("head-mismatch", "ローカルの HEAD が PR の先頭と違います。my-turn-prep.py --sync %s で PR の先頭に追いついてから（止まったら、その訳に従ってから）/attention:check-world を打ち直してください" % pr)
-    rc, out = my_turn_git.git("merge-base", remote + "/" + base_ref, "HEAD")
-    if rc != 0 or not out.strip():
-        raise my_turn_git.Stop("no-merge-base", "%s/%s と HEAD の共通の祖先が見つかりません（履歴が別、または浅い clone）。git fetch --unshallow などで履歴を取ってください" % (remote, base_ref))
-    base, base_note = my_turn_base.own_base(remote + "/" + base_ref, out.strip())
-    commits = [c for c in my_turn_git.must_git("rev-list", "--reverse", "%s..HEAD" % base).split() if c]
-    if not commits:
-        raise my_turn_git.Stop("empty-range", "base..HEAD に commit がありません。見る差分がないので止めます")
-    return head, base, base_note, commits
-
-
 def emit_run(fn):
     """fn の答えを終了の値 0 で出す。Stop で止まったら止まりの形を 1 で出す"""
     try:
@@ -224,18 +160,9 @@ def emit_run(fn):
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="my-turn-prep.py", add_help=True)
-    ap.add_argument("pr", nargs="?", type=int)
-    ap.add_argument("--sync", type=int, metavar="PR")
+    ap.add_argument("--sync", type=int, metavar="PR", required=True)
     a = ap.parse_args(argv)
-    if (a.pr is None) == (a.sync is None):
-        ap.error("PR の番号か --sync のどちらか 1 つを渡してください")
-    rc, top = my_turn_git.git("rev-parse", "--show-toplevel")
-    if rc == 0 and top.strip():
-        # 作業場の下位のディレクトリで打っても、差分の本文の pathspec（. と除外）をルートで解く
-        os.chdir(top.strip())
-    if a.sync is not None:
-        return emit_run(lambda: sync(a.sync))
-    return emit_run(lambda: prep(a.pr))
+    return emit_run(lambda: sync(a.sync))
 
 
 if __name__ == "__main__":

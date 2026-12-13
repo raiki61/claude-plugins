@@ -106,17 +106,17 @@ class LifecycleOpen(LifecycleWorld, unittest.TestCase):
         ports.pr_info = lambda repo, n: pr(n)
         old = self.pr_department(ports, path, 1, started=900.0)
         ports.term.screen = self.BOX
-        rc, out = run_main(self.cfg, ports, "--pr", "1", "--then", "/attention:check-world 1", "--then", "/code-review high")
+        rc, out = run_main(self.cfg, ports, "--pr", "1", "--then", "/attention:my-turn 1", "--then", "/code-review high")
         self.assertEqual(rc, 0, out)
         self.assertTrue(line(out, 1).endswith("sent"), out)
         # 1 本目は終わりを待ち（wait が真）、2 本目はその後に待たずに打つ
-        self.assertEqual(ports.term.writes, [("prompt", old["pane_id"], "/attention:check-world 1", True),
+        self.assertEqual(ports.term.writes, [("prompt", old["pane_id"], "/attention:my-turn 1", True),
                                              ("prompt", old["pane_id"], "/code-review high", False)])
         self.assertIn("#1: 開いていた会話に --then の 2 本のうち 2 本を打った", out)
         self.assertNotIn(report.SKIPPED, out)
         got = self.then_record()["o/r#1"]
         self.assertEqual((got["commands"], got["typed"], got["outcome"], got["conversation"]),
-                         (["/attention:check-world 1", "/code-review high"], 2, "sent", "open"))
+                         (["/attention:my-turn 1", "/code-review high"], 2, "sent", "open"))
         self.assertEqual(self.sent_record(path)["at"], 1000.0)   # /catchup を打っていないので、送った時刻は動かさない
 
     def test_then_does_not_type_over_typed_text_or_into_a_busy_conversation(self):

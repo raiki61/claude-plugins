@@ -18,11 +18,8 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   milestone-map.py → milestone_ を略した graph・page と、pagefile・vscode_view・ghpage・ghcli・people・atomic
   what-am-i-doing.py → changemap・changeframe・filelang・localgit・stance・ghtext・transcript・claude_auth・outfile・extcmd
   reflect.py → reflect_ を略した sessions・github・assets・privacy・ledger・fields と、pagefile・vscode_view・atomic
-  my-turn-prep.py → my_turn_ を略した git・base と、localgit
+  my-turn-prep.py → my_turn_git・localgit
   project-dates.py → ghpage・ghcli     figure-check.py → eawidth     open-file.py（bin/attention-open の中身）→ vscode_opener
-  steps-prep.py → steps_ を略した io・deps・names・shape と、atomic・people・steps/world/excerpts.py（と my-turn-prep.py を、import でなくファイルのパスを指して読み込み、
-                  その my_turn_git で gh を呼ぶ）
-  steps-headless.py → steps_io・steps_shape・claude_auth
   ▼
 処理の部品（scripts/lib/。/catchup の役目ごと。読む先は attention/tach.toml の depends_on）
   catchup_page（ページの材料）→ catchup_text・catchup_local・catchup_threads・catchup_since・catchup_map・
@@ -45,12 +42,8 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
 処理の部品（scripts/lib/。/milestone-map の役目ごと）
   milestone_page（1 枚の HTML のページ）→ milestone_graph・pagefile
   milestone_graph（線・輪・クリティカルパス・列と段・線の交差を減らす並び）はほかを読まない
-処理の部品（scripts/lib/。/my-turn の --sync と /check-world の差分の下ごしらえ〔my-turn-prep.py〕の役目ごと）
-  my_turn_base（取り込み先が書き換わった PR の範囲の始まり）→ my_turn_git
-  my_turn_git（git の呼び口・差分のファイル）→ extcmd・localgit
-処理の部品（scripts/lib/。/check-world の役目ごと）
-  steps_deps（依存の一覧。マニフェストとロックファイルの読み）→ steps_io     steps_names（PR の中の名前）→ steps_io
-  steps_shape（DW の返りの照合と保存）→ steps_io     steps_io（止める例外・git の呼び口〔my_turn_git の物の出し直し〕・置き場・書き方・sum・入口の読み込み）→ atomic・fnv・my_turn_git
+処理の部品（scripts/lib/。/my-turn の --sync〔my-turn-prep.py〕の役目）
+  my_turn_git（git の呼び口と止める例外）→ extcmd・localgit
 処理の部品（scripts/lib/。/whose-turn の役目ごと。どれも works-dispatch の vendor/whose-turn/lib/ に写しが在る）
   whose_turn_report（--json と文の報告の形）→ whose_turn_facts・whose_turn_signals・whose_turn_posts・people・ghtext
   whose_turn_facts（行に添える事実）→ whose_turn_signals・whose_turn_posts・turn・people・ghpage・ghtext
@@ -74,15 +67,9 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   ghcli（gh を呼ぶ）  ghtext（発言の読み）  stance（立場）  transcript（会話の記録）
   extcmd（外のコマンドを上限の秒つきで 1 回走らせる。起動できない・時間切れを例外にせず値で返す）
   localgit（git を extcmd で呼び、ブランチ・commit・変わったファイルを問い合わせる。下回りの中で extcmd だけを読む）  gitdiff（diff の本文の読み）  filelang（拡張子ごとの表）  eawidth（東アジア幅の桁）
-  atomic（書きかけを残さない書き方）  outfile（報告をファイルへ）  fnv（FNV-1a 32 ビットのハッシュ。Workflow の台本 dig-world.js・dig-lines.js 内の `fnv` 関数と同じ値を出し、args の sum と写した抜き書きの照合に使う）
+  atomic（書きかけを残さない書き方）  outfile（報告をファイルへ）
   vendor/claude_auth（子の claude に認証を足す。正本はリポジトリの `libs/claude-auth/claude_auth.py` で、これは他のプラグインにもある写し。`scripts/shared-copies.py` が同一に保つ。`from vendor import claude_auth` で読む）
 
-Workflow（workflows/*.js）: スキルが Workflow のツールで回す。ほかのファイルを import できないので、台本は 1 本のファイルで、
-  生成器 gen-prompts.mjs が部品（workflow-parts/<名>/*.js）・観点の文（prompts/world/*.md・prompts/lines/*.md）・小さな関数（prompts/helpers.js）から組んで書く。
-  台本は手で直さず、部品を直して組み直す（下の「Workflow の台本」と prompts/README.md）。
-  dig-lines.js・dig-world.js: steps-prep.py と steps-headless.py が回す（/check-world）
-/check-world の照合（steps/world/）: world-excerpts.py（dig-world.js の取り直しの段が打つ入口）・excerpts.py（抜き書きの照合と識別子の取り出し）・
-  copied/（工場 works-factory から字のまま写した物。台帳は COPIED_FROM）。Tach のルートの外
 雛形（templates/*.html）: catchup.html・reflect.html・milestone-map.html。入口か catchup_html が材料を流し込む
 VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH の先の VS Code で動き、vscode_opener が書き出した「このファイルを開いて」の依頼のファイルを読んで、
   フォーカスを取らずに開く（描いたページと、attention-open が頼むホームの下のファイルと行）。/catchup setup が vscode_opener で vsix に詰めて入れる（marketplace には出さない）
@@ -90,10 +77,6 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 
 ほかの場所の正本の写しは、Python の部品を `scripts/lib/vendor/` に、`scripts/run-python.sh` が読む Python の選び方の本体（正本 `libs/pick-python/pick-python.sh`）を `scripts/vendor/pick-python.sh` に置き、手で直さない（リポジトリの標準 [プラグインをまたぐライブラリ](../../docs/standards/shared-libraries.md)の決まり 5・6）。
 `attention/tach.toml` の `source_roots` は `scripts/lib` だけで、入口（`scripts/*.py`）は誰からも import されない一番上の層として Tach の外に置いている（訳は tach.toml の頭）。
-
-### 今ある例外（直していない）
-
-- 入口から入口を読む形が 1 つ在る: `steps-prep.py` が `my-turn-prep.py` を（差分の範囲と差分のファイルを組む `prep` を、/my-turn の `--sync` と同じ PR の見方で 1 か所に持つため）、ファイルのパスで読み込む。`prep` は入口 `my-turn-prep.py` の中の段（`_pr_view`・`_pr_range` など）と一緒に動くので、下ろすときはそれらを `scripts/lib/` の部品にまとめて移す。
 
 ## 新しいファイルを置く場所
 
@@ -103,13 +86,12 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 4. 入口から別の入口を読まない。2 つの入口が同じ関数を使うなら、その関数を `scripts/lib/` に下ろす。
 5. 外のコマンド（gh・git・claude・code）を呼ぶ所は、判定の関数と分ける。判定の関数は値を受け取って値を返し、試験は偽の値を渡して確かめられる形にする。
 6. works-dispatch に写しが在る物（`scripts/whose-turn.py` と `scripts/lib/` の `ghcli`・`ghpage`・`ghtext`・`outfile`・`people`・`turn` と `whose_turn_` の 5 本。写し先は `works-dispatch/dispatch/vendor/`）は、直したら写しも同じ commit で揃える。ファイルを足すと写しの組も増えるので、まずファイルの中の関数の分けで済むかを見る。
-7. Workflow は `workflows/<名>.js` の 1 本で、生成器が組んで書く（頭の meta の次に `// Code generated ... DO NOT EDIT.` の行が在る）。コードは `workflow-parts/<名>/` の部品に、観点の文は `prompts/<名>.md` に、台本どうしで同じ小さな関数は `prompts/helpers.js` に書き、`node attention/scripts/gen-prompts.mjs` で組み直す（台本を手で直さない。部品の並びは生成器の TARGETS の `parts`。`prompts/README.md`）。部品を足すときも 1 本 500 行以下にする。
-8. ページの雛形は `templates/<コマンド>.html`。雛形の中の JS が DOM に触らない計算は `<script id="calc">` に置く（試験が node で呼ぶ）。
-9. 試験はリポジトリのルートの `tests/`（点検の受け持ち）。attention の名前を動かしたときは、試験の import と差し替え（`mock.patch.object`）の当て先も同じ commit で合わせる。
+7. ページの雛形は `templates/<コマンド>.html`。雛形の中の JS が DOM に触らない計算は `<script id="calc">` に置く（試験が node で呼ぶ）。
+8. 試験はリポジトリのルートの `tests/`（点検の受け持ち）。attention の名前を動かしたときは、試験の import と差し替え（`mock.patch.object`）の当て先も同じ commit で合わせる。
 
 ## 守る線（分けるとき）
 
-- 外から呼ばれる入口は替えない: コマンドの引数、スキルが打つファイルのパス（`scripts/*.py`・`workflows/*.js`）、ほかのプラグインと試験が import する名前。
+- 外から呼ばれる入口は替えない: コマンドの引数、スキルが打つファイルのパス（`scripts/*.py`）、ほかのプラグインと試験が import する名前。
 - 部品を別のファイルへ移したときは、呼び手と試験が読んでいた名前を元のファイルから出し直してよい（例: `catchup_html.validate_fields` は `catchup_fields` が正本で、`catchup_html` は出し直すだけ）。試験は `mock.patch.object(<元のモジュール>, ...)` で差し替えるので、差し替えられている関数は、差し替える側と同じファイルに残す。
 - 出し直さずに呼び手を新しいモジュールへ向けるときは、試験の差し替えの当て先も同じ commit で新しいモジュールに替える。部品どうしは `localgit.git(...)` のようにモジュール名を付けて呼ぶ（`from localgit import git` で読むと、試験が `localgit.git` を差し替えても、読んだ側には効かない）。
 - 本体のコードは 1 ファイル 500 行以下・1 関数 50 行以下にする（持ち主の決め。2026-12-08、タスク 710a18）。超える物は、下の「目安の例外」に訳を書く。長い関数は名前の付いた段に分け、場合ごとに分かれた検査の並びは、場合から検査への表にする。試験は 1 ファイル 1000 行以下にする。
@@ -327,6 +309,13 @@ Workflow のツールが読むのは 1 本の台本で、台本はほかのフ�
 
 - 消した物: スキル `skills/my-turn-deep/`・Workflow の台本 `workflows/my-turn-dig.js` と部品 `workflow-parts/my-turn-dig/`・観点の文 `prompts/*.md`（world/・lines/ は残した）・写した観点 `perspectives/`・入口 `scripts/my-turn-headless.py`・部品 `my_turn_prior`・`my_turn_quotes`・`my_turn_stage0`・`my_turn_record`・設計の文書 4 本と測りの文書 1 本。
 - 残した物と変えた所: `my-turn-prep.py` は /my-turn の `--sync` と /check-world の差分の下ごしらえ（`prep`）だけにした（/my-turn-deep だけが使っていた、前の回の記録の読み・前の回と今で各ファイルが変わったかの印〔指紋〕・差分の行数や消した試験などを数える足し〔段 0 の足し〕・根拠の写しの照合・記録の書き込み・報告の照合を外した）。`my_turn_git` から、それだけが使っていた関数（`diff_key`・`rule_paths` など）を外した。`steps-headless.py` は、`my-turn-headless.py` から読み込んでいた子の環境の絞り（`child_env`）・返りの読み（`parse_result`）・差分もリポジトリも見せない一般の構造の役に渡す指示の文（`BLIND_JUDGE_PROMPT`）・許しの規則の中で意味を持つ字（`RULE_UNSAFE`）を、自分の中に持つ。/check-world は今の head の依頼の行の記録（`<PR>-steps/lines.json`）だけを探す。
+
+### /check-world を消した（2026-12-14、タスク 90de0f）
+
+持ち主の決め（同じ事を arsenal のワークフロー compare-world〔https://github.com/raiki61/arsenal 〕でできる）で、/check-world と、それだけが使っていた物を消した。消す前の形は commit `47c69ebbdf3042f99fa418635b54209918ec7194` で読める。このセクションより上の「分けた物」の記録が名指す dig-world.js・steps-prep.py・`steps_io`・`gen-prompts.mjs` などは、その commit に在る。
+
+- 消した物: スキル `skills/check-world/`・Workflow の台本 `workflows/dig-world.js`・`workflows/dig-lines.js` と部品 `workflow-parts/`・観点の文と小さな関数の正本 `prompts/`・生成器 `scripts/gen-prompts.mjs`・入口 `scripts/steps-prep.py`・`scripts/steps-headless.py`・`scripts/score-world.py`・部品 `steps_io`・`steps_deps`・`steps_names`・`steps_shape`・`fnv`・`my_turn_base`・工場の写しと照合 `steps/world/`・設計の文書 `docs/small-workflows-design.md`・測りの記録 `docs/measures/`。これで attention の Workflow の台本は無くなった。
+- 残した物と変えた所: `my-turn-prep.py` は /my-turn の `--sync` だけにした（/check-world の差分の下ごしらえ `prep` と、それだけが使っていた範囲の始まりの置き直し `my_turn_base` を外した）。`my_turn_git` は git の呼び口と止める例外だけにした（差分のファイルを書く `write_diff` などを外した）。/my-turn の手順は前から /check-world を呼んでいない。
 
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 

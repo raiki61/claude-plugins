@@ -418,76 +418,13 @@ expect_output 0 "TMP_CLEAN_OK" \
     "$PY_BIN" -c 'import os, sys; left = sorted(os.listdir(sys.argv[1])); print("TMP_CLEAN_OK" if not left else "残った: " + " ".join(left)); sys.exit(1 if left else 0)' "$LEAK_TMP_NATIVE"
 
 scope attention tests/my-turn tests/my_turn
-# ---- attention/my-turn: PR の先頭への追いつき（my-turn-prep.py --sync）と、/check-world が読む PR の差分の下ごしらえ（my-turn-prep.py） ----
-expect_output 0 "STOPS_OK" \
-    "my-turn-prep: head の不一致・gh の失敗・fetch の失敗・共通の祖先なし・空の範囲で、それぞれの理由で止まる" \
-    "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" stops
+# ---- attention/my-turn: PR の先頭への追いつき（my-turn-prep.py --sync） ----
 expect_output 0 "SYNC_OK" \
     "my-turn-prep: --sync は PR のブランチに居て遅れているだけなら PR の先頭まで fast-forward し、別のブランチ・detached・未コミット・先に進んだ・分かれたローカルは動かさずに止まる" \
     "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" sync
-expect_output 0 "REWRITTEN_BASE_OK" \
-    "my-turn-prep: 取り込み先が書き換わった PR は、取り込み先の前の版の先頭（間に main の merge が在れば、前の版の先頭に同じ物を merge した commit）から範囲を取って訳を出し、PR 自身の commit が混ざれば merge-base のままにして訳を出す" \
-    "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" rewritten-base
-expect_output 0 "DIFF_OK" \
-    "my-turn-prep: 差分ファイルの 3 部・lock file の除外・commit 一覧・変えたファイル・差分の置き場を出す" \
-    "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py" diff
 expect_output 1 "使い方" \
     "my-turn-prep-case: 知らないケース名は落ちる（検査自体の空振りを防ぐ）" \
     "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py"
-
-scope attention tests/dig-world
-# ---- attention/check-world: 世界の解の小さな Workflow（dig-world.js）を、agent() などを偽物に替えて node で空回しする ----
-# 起動の止め・段の流れ・言い直しの受け付け・探す役と抜き書きの取り直し・比べの受け付け・下ごしらえ・写しの台帳・正解の札の照合を見る
-# （設計 attention/docs/small-workflows-design.md の 3・8）。Python を使うケースは $PY_BIN で打つ
-WORLD_DRY="$ROOT/tests/dig-world-dry.mjs"
-while IFS='|' read -r world_case world_desc; do
-    if command -v node >/dev/null 2>&1; then
-        expect_output 0 "$(printf '%s' "$world_case" | tr '[:lower:]' '[:upper:]')_OK" "dig-world: $world_desc" env PY_BIN="$PY_BIN" node "$WORLD_DRY" "$world_case"
-    else
-        skip_check "dig-world: $world_desc" "node: node が無い（Workflow の script を空回しできない）"
-    fi
-done <<'WORLD'
-stops|起動の合図の無い・違う起動、sum の合わない args、足りない args、言い直しと漏れの照合が同じモデルの起動を、エージェントを立てずに止める
-flow|類ごとに探す・取り直す・比べるを流し、返す形と件数が設計の 3.8 のとおりになり、sum が Python の側の計算と同じになる
-restate|言い直しの答えに対象の名前か手段の語が残れば訳を付けて問い直し、対象が定義していない世の中の名前は数えず、機械の照合で対象の名前の残らない行だけを漏れの照合に渡し、通った行の答えを次の回に残し、3 回で手段の漏れか depsWhy だけが残った行は印を付けて比べ、対象の名前などが残った行は missing に出す
-arises|前の行で PR が選んだ手段の上でしか起きない問題の行を、落とさずに元の行の印を付けて返し、元の行の類の水準でも比べる
-search|探す役の答えの形を受け付け、抜き書きを上限で切り、依存の行の抜き書きが全部落ちたら 1 回だけ探し直させる
-compare|比べの答えの none と differs の条件を受け付け、lang が英語でないときに型の英語や X・Y の字を写した challenge を差し戻し、3 回で揃わなければ missing に出す
-texts|写した関数と検索の決まりの文が元と同じで、指示文に日本語の字が無く、CALLERS と SUM_KEYS が台本と DW で同じで、meta が純粋な字の並び
-banned|依頼の行から取る名前と、手段の語の照合が工場の取り方と同じに当たり、依存の名と版は外す
-excerpts|取り直しの台本が抜き書きの残り・落ち・写し違い・上限を数え、ネットワークに出られない回を照合できなかった物にし、ヘッドレスの子の環境を絞る
-prep|下ごしらえが記録から依頼の行・目的・手段を写し（記録が無ければ no-record で止め）、近いマニフェストとロックから依存を取り、依頼の行の識別子のうち対象が定義した物だけを対象の名前にし、head の違う作業場と形の違う返りで止める
-copies|工場から字のまま写したファイルの sha256 が台帳と同じ
-score|正解の札の照合が、相手・層・判定・文の揃った比べだけを拾い、外れた比べに訳を付け、検索語に出た対象の名前を数える
-WORLD
-if command -v node >/dev/null 2>&1; then
-    expect_output 1 "使い方" \
-        "dig-world-dry: 知らないケース名は落ちる（検査自体の空振りを防ぐ）" \
-        node "$WORLD_DRY" no-such-case
-fi
-
-scope attention tests/dig-lines
-# ---- attention/check-world: 依頼の行の小さな Workflow（dig-lines.js）を、agent() などを偽物に替えて node で空回しする ----
-# 起動の止め・段の流れ・指示文の写し・下ごしらえと保存（記録の無い PR でも check-world が依頼の行を作れる）を見る
-# （設計 attention/docs/small-workflows-design.md の 2.3）。Python を使うケースは $PY_BIN で打つ
-LINES_DRY="$ROOT/tests/dig-lines-dry.mjs"
-while IFS='|' read -r lines_case lines_desc; do
-    if command -v node >/dev/null 2>&1; then
-        expect_output 0 "$(printf '%s' "$lines_case" | tr '[:lower:]' '[:upper:]')_OK" "dig-lines: $lines_desc" env PY_BIN="$PY_BIN" node "$LINES_DRY" "$lines_case"
-    else
-        skip_check "dig-lines: $lines_desc" "node: node が無い（Workflow の script を空回しできない）"
-    fi
-done <<'LINES'
-stops|起動の合図の無い・違う起動、sum の合わない args、足りない args の起動を、エージェントを立てずに止める
-flow|目的と依頼の行の段を並べて回し、手段の語が目的に残れば 1 回だけ問い直し、返らない段を partial・failed にし、sum が Python の側の計算と同じになる
-texts|観点の区画が md の生成と同じで訳が揃い、写した関数が dig-world.js と同じで、指示文に日本語の字が無く、CALLERS と SUM_KEYS と返りのキーが台本と DW で同じ
-prep|使えない返りを書かず、使える返りを記録の形で lines.json に書き、--record の無い --next world が今の HEAD の lines.json から写し、head が進めば no-record で止まる
-LINES
-if command -v node >/dev/null 2>&1; then
-    expect_output 1 "使い方" \
-        "dig-lines-dry: 知らないケース名は落ちる（検査自体の空振りを防ぐ）" \
-        node "$LINES_DRY" no-such-case
-fi
 
 scope attention tests/what-am-i-doing tests/whose-turn tests/whose_turn tests/milestone-map tests/people
 # ---- attention/what-am-i-doing: いま居るセッションで何が起きたか ----
