@@ -96,6 +96,7 @@ class Attrs(unittest.TestCase):
         git("-C", self.src, "config", "--local", "core.worktree", self.src)
         self.assertEqual(gitx.enable_worktree_config(self.src), "enabled")
         self.assertIn(f"worktree = {self.src}", own.read_text(encoding="utf-8"))
+        self.assertEqual(git("-C", self.src, "config", "--get", "core.worktree").strip(), self.src)   # 元の clone から見た値は同じ
         for value, kept in (("yes", "true"), ("false", None)):   # 真の書き方はどれでも移す。false は共通に置いてよい
             git("-C", self.src, "config", "--local", "core.bare", value)
             provision.mark(self.place, self.src, {"role": "調べ役"}, gitx)
