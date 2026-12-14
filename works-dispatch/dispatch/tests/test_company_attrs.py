@@ -91,7 +91,7 @@ class Attrs(unittest.TestCase):
 
     def test_unshared_settings_move_to_the_clone_own_config_whenever_a_department_is_marked(self):
         # git help worktree の CONFIGURATION FILE: 拡張の下では core.worktree と core.bare = true を共通の設定に置かない。入れる前に
-        # 在っても、入れた後に別のツールが書き足しても、部署を立てるたびに元の clone の config.worktree へ移り、部署の作業場は bare に見えない
+        # 在っても、入れた後に書き足されても（GIT_DIR を継いだ git init など）、部署を立てるたびに元の clone の config.worktree へ移り、部署の作業場は bare に見えない
         own = pathlib.Path(self.src) / ".git" / "config.worktree"
         git("-C", self.src, "config", "--local", "core.worktree", self.src)
         self.assertEqual(gitx.enable_worktree_config(self.src), "enabled")

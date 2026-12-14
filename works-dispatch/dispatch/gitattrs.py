@@ -160,7 +160,8 @@ def enable_worktree_config(source, runner=gitcore.default_runner):
     git の文書（git help worktree の CONFIGURATION FILE のセクション）は、この拡張を使うリポジトリでは共通の設定に core.worktree と
     core.bare = true を置かず、元の clone の config.worktree へ移すよう求めている。共通の設定に在ると、拡張の下では全部の worktree が
     その値を継ぎ、部署の作業場が bare に見えて git status が断られる。入れる前に限らず毎回見て、在れば移す（_move_shared）。
-    入れた後に別のツールが共通の設定へ書き足しても、次に部署を立てるときに直る。"""
+    入れた後に共通の設定へ書き足されても、次に部署を立てるときに直る（作業場の中の処理が、git の渡す GIT_DIR〔コミットのフックの中
+    など〕を継いだまま別の場所で git init を打つと、git は元の clone の共通の設定に core.bare = true を書く）。"""
     _move_shared(source, runner)
     _rerere(source, runner)
     if (gitcore.run_git(source, ["config", "--local", "--type=bool", "--get", "extensions.worktreeConfig"], runner) or "") == "true":
