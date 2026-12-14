@@ -89,11 +89,22 @@ class Attrs(unittest.TestCase):
         # 値は元の clone の .git/worktrees/<部署>/config.worktree に入り、共有の設定には入らない
         self.assertNotIn("company", git("-C", self.src, "config", "--local", "--list"))
 
-    def test_extension_is_not_enabled_over_core_worktree_or_bare(self):
+    def test_unshared_settings_move_to_the_clone_own_config_whenever_a_department_is_marked(self):
+        # git help worktree の CONFIGURATION FILE: 拡張の下では core.worktree と core.bare = true を共通の設定に置かない。入れる前に
+        # 在っても、入れた後に別のツールが書き足しても、部署を立てるたびに元の clone の config.worktree へ移り、部署の作業場は bare に見えない
+        own = pathlib.Path(self.src) / ".git" / "config.worktree"
         git("-C", self.src, "config", "--local", "core.worktree", self.src)
-        with self.assertRaises(gitx.GitError) as e:
-            gitx.enable_worktree_config(self.src)
-        self.assertIn("core.worktree", str(e.exception))
+        self.assertEqual(gitx.enable_worktree_config(self.src), "enabled")
+        self.assertIn(f"worktree = {self.src}", own.read_text(encoding="utf-8"))
+        for value, kept in (("yes", "true"), ("false", None)):   # 真の書き方はどれでも移す。false は共通に置いてよい
+            git("-C", self.src, "config", "--local", "core.bare", value)
+            provision.mark(self.place, self.src, {"role": "調べ役"}, gitx)
+            self.assertEqual(git("-C", self.place, "rev-parse", "--is-inside-work-tree").strip(), "true")
+            shared = git("-C", self.src, "config", "--local", "--list")
+            self.assertNotIn("core.worktree=", shared)
+            self.assertEqual("core.bare=false" in shared, kept is None)
+            self.assertEqual(f"bare = {kept}" in own.read_text(encoding="utf-8"), kept is not None)
+        self.assertEqual(gitx.worktree_attrs(self.place), {"role": "調べ役"})
 
     def test_exclude_adds_the_line_once(self):
         path = pathlib.Path(self.src) / ".git" / "info" / "exclude"
