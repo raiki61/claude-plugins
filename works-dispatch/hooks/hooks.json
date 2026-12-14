@@ -81,6 +81,25 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(gh pr *)",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --once \"${CLAUDE_PLUGIN_ROOT}/dispatch/selfreview_hook.py\"",
+            "shell": "bash"
+          },
+          {
+            "type": "command",
+            "if": "Bash(gh api *)",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh\" --once \"${CLAUDE_PLUGIN_ROOT}/dispatch/selfreview_hook.py\"",
+            "shell": "bash"
+          }
+        ]
+      }
     ]
   }
 }

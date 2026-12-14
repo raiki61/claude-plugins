@@ -4,7 +4,8 @@
 
 順（会社の形の設計 8 章。決まりのフィールドは nodes/land.py の read_rules）:
 1. 部署を名前（属性 company.name。無ければ前の名前 company.former-names）かブランチの名前で探し、会社の形の [land] を、部署の役で読む。取り込み方が none なら何もしない。
-2. pr: 部署のブランチを origin に出し、メインブランチへの PR を出して止める。
+2. pr: 部署の先頭につながる deep-review の実行が arsenal の記録に在るかを見て（無ければ止める。selfreview.py）、部署のブランチを origin に出し、
+   メインブランチへの PR を出して止める。
 3. ff-after-ci: メインブランチを取り直す。もう入っていれば片付けへ。メインブランチが部署のブランチの祖先でなければ、部署の場所で git でリベースする
    （nodes/landrebase.py の auto_rebase）。機械で解けないぶつかりが残れば、元に戻して部署にリベースを頼んで止める。
 4. ゲート: CI のブランチの形なら、そのブランチの頭を GitHub Actions の設定が書いていることを確かめ、そのブランチへ部署のブランチの先頭を push して run を待つ。check なら、ローカルの検証のコマンドを部署の場所で回す。
@@ -37,6 +38,7 @@ import config
 import ghx
 import gitx
 import roleload
+import selfreview
 from nodes import batch, land, landcheck, landqueue, landrebase, provision, role, tree
 import landafter
 import landbatch
@@ -157,6 +159,8 @@ def _land_prepare(cfg, repo, name, ports, rows, reasons, found, place, attrs, ru
             return _preview(cfg, repo, ports, found, place, attrs.get("name") or name, rules, main, head, rows, reasons,
                             attrs, keep_removal, info), None
         if rules["mode"] == "pr":
+            if not _reviewed(ports, path, main, head):
+                return 1, None
             url, how, onto = land.offer_pr(source, repo.repo, branch, main, g, ports.gh, env)
             if how == "stacked":
                 print(land.stacked_text(branch, url, onto, main))
@@ -175,6 +179,20 @@ def _land_prepare(cfg, repo, name, ports, rows, reasons, found, place, attrs, ru
         print(f"止めた: {e}")
         return 1, None
     return None, (main, env, head, base)
+
+
+def _reviewed(ports, path, main, head):
+    """取り込み方 pr で、人にレビューを頼む PR を出す（か push する）前に、部署の先頭につながる deep-review の実行が arsenal の記録に
+    在るかを見る（selfreview.py。ローカルの origin のメインブランチとの分かれ目で、ブランチの変更を見た実行か決める）。在れば 1 行出して真、
+    無ければ止めた訳・直し方・費用の目安を出して偽。"""
+    try:
+        found = ports.self_review(path, f"origin/{main}", head)
+    except selfreview.Missing as e:
+        print("止めた: 人にレビューを頼む前の見直し（deep-review）の記録が無いので、PR を出さない・push しない\n"
+              + "\n".join(selfreview.missing_text(str(e))))
+        return False
+    print("人にレビューを頼む前の見直し: " + selfreview.found_text(found, head))
+    return True
 
 
 def _land_head(run, head, base):
@@ -269,9 +287,7 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
     """--land --dry-run の見立て。本当の流れ（main）と同じ所で止まると見立てたら、同じ終わりの値を返す。"""
     g, branch, path, source = ports.git, place["branch"], place["path"], repo.source
     if rules["mode"] == "pr":
-        print(f"する事: 部署のブランチ {branch}（{head[:7]}）を origin に push し、メインブランチ {main} への PR を出す"
-              "（開いた PR が既に在れば push だけ。マージ先がメインブランチでない開いた PR しか無ければ、push だけして PR は出さずに止める）")
-        return 0
+        return _preview_pr(ports, path, branch, main, head)
     base = _preview_base(g, source, main)
     if base is None:
         return 1
@@ -301,6 +317,15 @@ def _preview(cfg, repo, ports, found, place, name, rules, main, head, rows, reas
     if rules["after"]:
         print("入れた後の合図: " + "、".join(f"{x['role']}/{x['tool']}" for x in rules["after"]) + " を呼ぶ（片づかなければ AI に回す）")
     return landtidy.tidy(cfg, repo, ports, found, path, rows, reasons, head, dry_run=True)
+
+
+def _preview_pr(ports, path, branch, main, head):
+    """取り込み方 pr の見立て。人にレビューを頼む前の見直しが無ければ、本当の流れと同じく止めて 1。"""
+    if not _reviewed(ports, path, main, head):
+        return 1
+    print(f"する事: 部署のブランチ {branch}（{head[:7]}）を origin に push し、メインブランチ {main} への PR を出す"
+          "（開いた PR が既に在れば push だけ。マージ先がメインブランチでない開いた PR しか無ければ、push だけして PR は出さずに止める）")
+    return 0
 
 
 def _preview_base(g, source, main):

@@ -28,6 +28,7 @@ import askboss
 import orders
 import roster
 import says
+import selfreview
 import todo
 import deliver_close
 import deliver_find
@@ -35,7 +36,7 @@ import deliver_front
 import deliver_target
 import wakemark
 import wakenames
-from nodes import deliver, handover, tools, wake
+from nodes import deliver, handover, land, tools, tree, wake
 from ports import term
 
 
@@ -211,6 +212,9 @@ def _check_items(d):
     branch = d.branch = d.ports.branch(d.cwd)
     if deliver.BRANCH_ITEM in required and not items.get(deliver.BRANCH_ITEM) and branch:
         items[deliver.BRANCH_ITEM] = branch
+    seen = _self_review_line(d)
+    if seen:
+        items[selfreview.ITEM] = seen
     missing = deliver.check(items, required)
     notes = d.notes = list(d.problems) + ([d.told] if d.told else [])
     why = orders.gate_keys(d.the_role, "送らなかった")
@@ -222,6 +226,31 @@ def _check_items(d):
                                 + f"。{deliver.OPEN}の外は見出し（## 結論）で書く。結論は 3 行以内、決め手には原典の URL",
                                 deliver_front.DELIVER_FORMAT])
     return None
+
+
+def _self_review_line(d):
+    """取り込み方 pr の会社（main へは人のレビューの後に入れる）で、部署のブランチにメインブランチより先の commit が在れば、先頭に
+    つながる deep-review の実行を arsenal の記録から引いた 1 行（無ければ無い訳）。部署が書いた字でなく機械が引くので、窓口は結果報告の
+    この項目で見直しの有無を見る（selfreview.py）。ほかの会社・先の commit の無いブランチ・読めないときは None（結果報告は止めない）。"""
+    g = d.ports.git
+    if not d.common or not d.branch:
+        return None
+    info = tree.read_info(gitx.root_of(d.common), d.settings, g)
+    rules = land.read_rules(info.get("path"), d.attrs.get("role"), info.get("text"))
+    if rules["mode"] != "pr":
+        return None
+    place = g.toplevel(d.cwd) or d.cwd
+    try:
+        base = "origin/" + (rules["main"] or g.default_branch(place))
+    except gitx.GitError:
+        return None
+    head = g.rev(place, "HEAD")
+    if not head or g.is_ancestor(place, head, base):
+        return None
+    try:
+        return selfreview.found_text(d.ports.self_review(place, base, head), head)
+    except selfreview.Missing as e:
+        return f"無い: {e}。取り込み方 pr の --land は、これが無いと PR を出さない・push しない"
 
 
 def _follow_heir(d):

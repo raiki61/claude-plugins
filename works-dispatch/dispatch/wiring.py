@@ -21,10 +21,11 @@ import gitx
 import limits
 import limits_probe
 import termsettings
+import selfreview
 import tierx
 import vscode
 from nodes import clean, cost, prs
-from ports import chat, chat_proc, chat_trust, term
+from ports import chat, chat_proc, chat_talk, chat_trust, term
 from vendor import login_shell
 
 # ローカルの herdr の API に要るメソッド（herdr の文書は、ローカルの版の API を api schema で確かめるよう求めている）。PR を開く道が使う物。
@@ -76,7 +77,7 @@ class Ports:
     """外への口を 1 つに束ねる。試験は同じ名前の口を持つ偽物を渡す。書く口は herdr のモジュールそのもので、launch と turn だけが使う。"""
 
     def __init__(self, herdr_methods=None, shell_has=None, gh_ok=None, env=None, gh_env=None, herdr_integration=None,
-                 login_config_dir=None, worktrees=None, task_flags=None, tier_check=None):
+                 login_config_dir=None, worktrees=None, task_flags=None, tier_check=None, self_review=None):
         self._herdr_methods = herdr_methods or term.methods
         self._task_flags = task_flags or chat.missing_flags
         # 起動コマンドの点検（ログインと設定のフォルダ）は、ペインで起きるシェルの CLAUDE_CONFIG_DIR で見る（account_env）
@@ -90,6 +91,7 @@ class Ports:
         self._gh_env = gh_env
         self._gh_envs = {}
         self._worktrees = worktrees
+        self._self_review = self_review or selfreview.check
         self.term = term
         self.git = gitx
         self.gh = ghx
@@ -110,6 +112,11 @@ class Ports:
         if repo.gh_user not in self._gh_envs:
             self._gh_envs[repo.gh_user] = ghx.env_for(repo.gh_user, dict(self.env))
         return self._gh_envs[repo.gh_user]
+
+    def self_review(self, path, base, head):
+        """部署の作業場 path の先頭 head につながる、人にレビューを頼む前の見直しの実行（selfreview.check の形）。arsenal の置き場は、
+        この会話のアカウントの設定のフォルダから引く。無い・読めなければ selfreview.Missing。"""
+        return self._self_review(path, base, head, chat_talk.settings_folder(None, self.env))
 
     def preflight(self, cfg, task=False):
         """始める前の確かめ。(足りない物, 注記)。task はサブエージェント（--task）の回で、/catchup と 2 ターン目の文を見ない代わりに、

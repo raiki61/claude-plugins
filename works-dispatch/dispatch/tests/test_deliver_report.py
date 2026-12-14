@@ -11,6 +11,7 @@ from unittest import mock
 from .worlds import FlowWorld
 import claudex_talk
 import rolelaunch
+import selfreview
 import stops
 import endings
 import wake_hook
@@ -21,7 +22,7 @@ import wakequeue
 import wakestate
 from nodes import deliver, provision
 from taskcore import ledger
-from . import scratch
+from . import fakegit, scratch
 from .deliver_cases import GOOD
 
 
@@ -186,6 +187,37 @@ class FlowReport(FlowWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.g.rev(self.src, "refs/heads/main"), head)
         self.assertIn(f"代表の clone の main をメインブランチ {head[:7]} へ進めた", out)
+
+    def delivered_with_pr_landing(self):
+        """取り込み方 pr の会社の部署が、メインブランチより先の commit を持って結果報告した要約の本文。"""
+        self.shape('[land]\nmode = "pr"\n')
+        summary = self.ask_then_summary(GOOD)
+        fakegit.materialize(self.place, {"a.txt": "a\n"})
+        self.g.commit(self.place, {"a.txt": "a\n"}, "部署の作業")
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 0, out)
+        last = [r for r in deliver.records(self.inbox) if r["kind"] == "deliver" and "status" in r][-1]
+        return pathlib.Path(last["file"]).read_text(encoding="utf-8")
+
+    def test_a_company_landing_by_pr_gets_the_deep_review_the_machine_found_in_the_summary(self):
+        # 窓口が結果報告で、人にレビューを頼む前の見直しの有無を見る（2026-12-15、guided-resolver の PR #3233。タスク d51014）。
+        # 部署の書いた字でなく、arsenal の記録から機械が引いた実行を書く
+        self.assertIn(f"## {selfreview.ITEM}\ndeep-review の実行 run-1", self.delivered_with_pr_landing())
+
+    def test_a_company_landing_by_pr_gets_why_when_no_deep_review_covers_the_head(self):
+        def missing(path, base, head, folder):
+            raise selfreview.Missing("先頭につながる実行が無い")
+
+        self.ports._self_review = missing
+        self.assertIn(f"## {selfreview.ITEM}\n無い: 先頭につながる実行が無い", self.delivered_with_pr_landing())
+
+    def test_a_company_landing_on_its_own_gets_no_deep_review_item(self):
+        summary = self.ask_then_summary(GOOD)
+        self.push_from_the_department({".claude/company.toml": '[land]\nmode = "ff-after-ci"\ngate = "check"\ncheck = "true"\n'})
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 0, out)
+        last = [r for r in deliver.records(self.inbox) if r["kind"] == "deliver" and "status" in r][-1]
+        self.assertNotIn(f"## {selfreview.ITEM}", pathlib.Path(last["file"]).read_text(encoding="utf-8"))
 
     def test_deliver_leaves_the_main_clone_of_a_company_without_land_alone(self):
         summary = self.ask_then_summary(GOOD)

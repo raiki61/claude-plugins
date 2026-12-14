@@ -57,7 +57,11 @@ PR_INSTRUCTIONS = (
     "This department holds one pull request or issue that dispatch opened; the department name is #<number> and the worktree is "
     "its head branch. Its work comes from the catchup command and the follow-up turn dispatch typed, and from what the owner says "
     "here. It has no ask, so do not run dispatch.py --deliver, --land or --done. dispatch closes its window when the pull request "
-    "leaves the owner's queue and folds the department when the pull request is closed or merged.")
+    "leaves the owner's queue and folds the department when the pull request is closed or merged. Before you mark the pull request "
+    "ready for review or ask a person to review it, commit, run the arsenal:deep-review skill on its head, fix the findings that "
+    "hold, and push; run it once before the hand-over and again only after a large change, never twice on the same head (one run "
+    "takes about 23 minutes and costs about 30 dollars). A hook refuses gh pr ready and review requests while no finished "
+    "deep-review covers the head.")
 # terms: english-end
 
 
