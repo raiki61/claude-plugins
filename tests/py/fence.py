@@ -23,16 +23,11 @@ matrix の skip_allow で、tests/run.sh の見送りと同じ値を読む。既
    pytest や plugin が集める段の選択肢を足した周に黙って外れる。
    集める段の誤り（import の失敗・構文の誤り）は pytest 自身が止める（--continue-on-collection-errors を渡さない限り「errors during
    collection」で終わりの値 2）。置き場の pytest.ini の --strict-markers が、登録の無い印を集める段の誤りにする。
-3. **到達のチェック**（expect_sim で届くはずの値の一覧を渡した置き場だけ。2026-12-06 に graphloops を消し、今は渡す置き場が無い）。到達した値（reach）の
-   集合を一覧と等しいかで突き合わせる（数でなく値で見る。数の期待値は、1 つ届かなくなり別の 1 つが新しく届くと数が合ったまま
-   通った。2026-12-05 に替えた）——bash の台本の VOCAB_REACHED・DELIVERY_SEEN と同じ意図（テストの数でなく、筋書きが
-   どの値まで届いたかを見る）。当てるのは 2 と同じ全件の回で、しかも -k・-m・--deselect で 1 件も選び外さず、集めるだけ
-   （--collect-only）でもない回だけ（選び外すと届く値が減るのは正しい。集めるだけの回は 1 件も走らない）。外した回は理由を 1 行出す。
 
 **pytest-xdist（-n）の下でも同じ数え方にする。** controller は自分で集めず、worker が集めて走らせる（xdist の How it works）。
-worker では今の数え方（collectstart・itemcollected・reach）をそのまま動かし、結果を config.workeroutput に入れる。controller は
+worker では今の数え方（collectstart・itemcollected）をそのまま動かし、結果を config.workeroutput に入れる。controller は
 pytest_testnodedown で node.workeroutput を受け取り、集めたモジュールの集合とテストを持つモジュールの集合は 1 つの worker の値を
-（全 worker が同じ物を集める——違えばそれ自体を失敗にする）、到達は和集合を使う。worker から届く node id の一覧で数えないのは、
+使う（全 worker が同じ物を集める——違えばそれ自体を失敗にする）。worker から届く node id の一覧で数えないのは、
 テストが 0 件のモジュールが id に現れず、上の 2 の「テストを全部消したファイル」を見落とすから。
 飛ばしの見張りは controller に届く報告（xdist が運ぶ）で見る。worker は判定しない。
 
@@ -54,29 +49,11 @@ def install(config, root):
     config.pluginmanager.register(Fence(pathlib.Path(root).resolve()), NAME)
 
 
-def expect_sim(config, values):
-    """盤面を回す台本が届くはずの値の一覧を渡す（渡さない置き場では到達のチェックは付かない）"""
-    config.pluginmanager.get_plugin(NAME).expected_reached = {str(v) for v in values}
-
-
-def collected_all(config):
-    """この session（-n の回は worker ごと）が置き場のテストのファイルを全部集めたか——空のファイルのチェックを当てる回と同じ判定"""
-    f = config.pluginmanager.get_plugin(NAME)
-    return f.modules == f.files(config)
-
-
-def reach(config, value):
-    config.pluginmanager.get_plugin(NAME).reached.add(str(value))
-
-
 class Fence:
     def __init__(self, root):
         self.root = root
-        self.expected_reached = None
         self.modules = set()   # 集めたモジュール
         self.filled = set()    # テストを 1 件以上持つモジュール
-        self.reached = set()
-        self.deselected = 0
         self.workers = []   # controller が受け取った worker ごとの結果（-n の回だけ）
         self.skipped = []
         self.allowed = []   # 宣言して許した見送り（SKIP_ALLOW に能力が在る）
@@ -98,9 +75,6 @@ class Fence:
     def pytest_itemcollected(self, item):
         if self._inside(item.path):
             self.filled.add(pathlib.Path(item.path).resolve())
-
-    def pytest_deselected(self, items):
-        self.deselected += len(items)
 
     @pytest.hookimpl(optionalhook=True)   # pytest-xdist の hook（入っていない回は呼ばれない）
     def pytest_testnodedown(self, node, error):
@@ -124,51 +98,39 @@ class Fence:
     def pytest_sessionfinish(self, session):
         if hasattr(session.config, "workerinput"):   # worker は数えて controller へ渡すだけ（判定は controller）
             session.config.workeroutput[NAME] = {
-                "modules": sorted(map(str, self.modules)), "filled": sorted(map(str, self.filled)),
-                "reached": sorted(self.reached), "deselected": self.deselected}
+                "modules": sorted(map(str, self.modules)), "filled": sorted(map(str, self.filled))}
             return
-        modules, filled, reached, deselected = self._totals()
+        modules, filled = self._totals()
         if self.skipped:
             self.problems.append(f"飛ばされたテストが {len(self.skipped)} 件（飛ばしは失敗扱い。見送るなら理由を SKIP <能力>: の形にし、"
                                  "その OS の SKIP_ALLOW に能力を足す）: " + " / ".join(self.skipped[:5]))
         if self.allowed:
             self.notes.append(f"見送り {len(self.allowed)} 件（SKIP_ALLOW で許した）: " + " / ".join(self.allowed))
         files = self.files(session.config)
-        full = modules == files
-        if not full:
+        if modules != files:
             self.notes.append(f"空のファイルのチェックを外した（置き場のテストのファイル {len(files)} 本のうち {len(modules & files)} 本だけを集めた）")
         else:
             empty = sorted(f.relative_to(self.root).as_posix() for f in files - filled)
             if empty:
                 self.problems.append(f"テストが 1 件も無いファイルが {len(empty)} 本（テストを消したなら、ファイルも消す）: " + " / ".join(empty[:5]))
-        if self.expected_reached is not None and full:
-            if session.config.option.collectonly:
-                self.notes.append("到達のチェックを外した（集めるだけの回——テストを走らせていない）")
-            elif deselected:
-                self.notes.append(f"到達のチェックを外した（{deselected} 件のテストを選び外した）")
-            elif reached != self.expected_reached:
-                missing, extra = sorted(self.expected_reached - reached), sorted(reached - self.expected_reached)
-                self.problems.append(f"到達した値が一覧と違う（一覧に在って届かない値 {len(missing)} 個: {' / '.join(missing)}。"
-                                     f"届いたが一覧に無い値 {len(extra)} 個: {' / '.join(extra)}）")
         if self.problems and session.exitstatus == pytest.ExitCode.OK:
             session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
     def _totals(self):
-        """(集めたモジュール, テストを持つモジュール, 到達, 選び外した件数)。-n の回は worker から届いた値で組む"""
+        """(集めたモジュール, テストを持つモジュール)。-n の回は worker から届いた値で組む"""
         if not self.workers:
-            return self.modules, self.filled, self.reached, self.deselected
+            return self.modules, self.filled
         lost = [w["lost"] for w in self.workers if "lost" in w]
         got = [w for w in self.workers if "lost" not in w]
         if lost:
             self.problems.append(f"worker {len(lost)} 本の数えた結果が届かない（{lost[0]}）——空のファイルのチェックを当てられない")
         if not got:
-            return set(), set(), set(), 0
-        shapes = {(tuple(w["modules"]), tuple(w["filled"]), w["deselected"]) for w in got}
+            return set(), set()
+        shapes = {(tuple(w["modules"]), tuple(w["filled"])) for w in got}
         if len(shapes) > 1:
             self.problems.append(f"worker ごとに集めた物が違う（{len(shapes)} 通り）——空のファイルのチェックを当てられない")
         first = got[0]
-        return ({pathlib.Path(m) for m in first["modules"]}, {pathlib.Path(m) for m in first["filled"]},
-                set().union(*(w["reached"] for w in got)), first["deselected"])
+        return {pathlib.Path(m) for m in first["modules"]}, {pathlib.Path(m) for m in first["filled"]}
 
     def pytest_terminal_summary(self, terminalreporter):
         for n in self.notes:
