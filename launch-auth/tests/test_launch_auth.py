@@ -9,8 +9,11 @@
 - session は、中継を置けた会話にだけ印を置き（会話の id が使えなければ、中継は置き印は置かない）、CLAUDE_PLUGIN_DATA の bin・sessions の
   ほかの物（前の作りの tickets など）と、30 日触られていない印を消す。check は、印の在る会話の印を触って新しくする。
 - check（Bash の打つ前のフック）: 印の無い会話（会話の開始のフックが走っていない）で、宣言されたプログラムと起動スクリプトのファイル名を
-  含む 1 行を打とうとしたら、認証が足されないことと通し方（新しい会話・claude --resume <会話の id>）を、会話に 1 回だけ知らせる。
-  1 行は書き換えず、止めない。印の在る会話・宣言に当たらない 1 行・会話の id の無い入力では何も言わない。
+  含む 1 行を打とうとしたら、認証が足されないかもしれないことと通し方（中継と同じ入口を直に打つ形・新しい会話・
+  claude --resume <会話の id>）を、会話に 1 回だけ知らせる。1 行は書き換えず、止めない。印の在る会話・宣言に当たらない 1 行・
+  会話の id の無い入力では何も言わない。
+- check は、どの会話・どの 1 行でも、中継の置き場が在れば、宣言されたプログラムのうち中継が無いか中継の指す launch_auth.py が無い物を、
+  自分の版を指す形で書き直す。指す先の在る中継（別の版の物も）は書き直さない。置き場が無ければ何も作らない。
 """
 
 import io
@@ -192,7 +195,7 @@ class Check(World):
     def test_a_conversation_without_shims_is_told_once_how_to_get_them(self):
         note = launch_auth.check(self.env, self.hook(self.LINE))
         self.assertIsNotNone(note)
-        for said in ("bun %s" % LAUNCH, "claude --resume sess-1", "/reload-plugins"):
+        for said in ("bun %s" % LAUNCH, "claude --resume sess-1", "/reload-plugins", "`%s`" % launch_auth._direct("bun")):
             self.assertIn(said, note)
         self.assertIsNone(launch_auth.check(self.env, self.hook(self.LINE)))   # 同じ会話には 2 回目を言わない
         self.assertIsNotNone(launch_auth.check(self.env, self.hook(self.LINE, sid="sess-2")))   # 別の会話には言う
@@ -223,6 +226,50 @@ class Check(World):
         self.assertNotIn("permissionDecision", got["hookSpecificOutput"])
         self.assertNotIn("updatedInput", got["hookSpecificOutput"])
         self.assertIn("claude --resume", got["systemMessage"])
+
+    def test_the_way_the_notice_gives_runs_the_launcher_through_the_same_entry_as_the_shim(self):
+        words = launch_auth._direct("bun").split()
+        self.assertEqual(words[0], "bash")
+        self.assertEqual(words[-2:], ["run", "bun"])
+        for name in ("run-python.sh", "launch_auth.py"):
+            self.assertTrue(any(os.path.isfile(launch_auth._native_path(w.strip("'"))) and w.strip("'").endswith(name)
+                                for w in words), (name, words))
+
+    def test_shims_that_are_missing_or_point_to_a_removed_version_are_mended_before_any_line(self):
+        launch_auth.session(self.env, {"session_id": "sess-1"})
+        bindir = self.data / launch_auth.BIN
+        here = launch_auth._bash_path(str(launch_auth.HERE / "launch_auth.py"))
+        elsewhere = write(self.base / "other-version" / "launch_auth.py")
+        tool(self.base / "py-tool", manifest={"metadata": {"launchers": [{"program": "python3", "script": "run.py"}]}})
+        self.install({"arsenal@arsenal": [{"installPath": str(self.arsenal)}],
+                      "py@x": [{"installPath": str(self.base / "py-tool")}],
+                      "node@x": [{"installPath": str(tool(self.base / "node-tool", manifest={
+                          "metadata": {"launchers": [{"program": "node", "script": "run.js"}]}}))}]})
+        write(bindir / "bun", "#!/usr/bin/env bash\nsrc=%s\n" % (self.base / "removed-version" / "launch_auth.py"))
+        write(bindir / "python3", "#!/usr/bin/env bash\n# 前の形（src の行が無い）\n")
+        kept = "#!/usr/bin/env bash\nsrc='%s'\n" % elsewhere
+        write(bindir / "node", kept)
+        for sid in ("sess-1", "other", None):   # 印の在る会話・無い会話・会話の id の無い入力のどれでも
+            with self.subTest(sid=sid):
+                launch_auth.check(self.env, self.hook("ls", sid=sid))
+                for name in ("bun", "python3"):
+                    self.assertIn("src=%s\n" % launch_auth.shlex.quote(here), (bindir / name).read_text(encoding="utf-8"))
+                self.assertEqual((bindir / "node").read_text(encoding="utf-8"), kept)
+        for name in ("bun", "python3"):
+            (bindir / name).unlink()
+        launch_auth.check(self.env, self.hook("ls"))
+        self.assertEqual(self.shims(), ["bun", "node", "python3"])
+
+    def test_nothing_is_made_where_no_conversation_placed_shims(self):
+        launch_auth.check(self.env, self.hook("ls"))
+        self.assertEqual(self.shims(), [])
+
+    def test_windows_shim_paths_are_read_back_in_the_native_form(self):
+        self.assertEqual(launch_auth._native_path("/c/Users/me/launch_auth.py", nt=True), "C:/Users/me/launch_auth.py")
+        self.assertEqual(launch_auth._native_path("/d", nt=True), "D:/")
+        self.assertEqual(launch_auth._native_path("/c/x", nt=False), "/c/x")
+        path = r"C:\Users\me\launch_auth.py"
+        self.assertEqual(launch_auth._native_path(launch_auth._bash_path(path, nt=True), nt=True), path.replace("\\", "/"))
 
     def marks(self):
         sessions = self.data / launch_auth.SESSIONS
