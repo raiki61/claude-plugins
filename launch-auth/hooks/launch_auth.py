@@ -3,10 +3,10 @@
   run-python.sh launch_auth.py session                  SessionStart のフック。入れたプラグインが宣言したプログラム（bun など）と
                                                         同じ名前の中継（shim）を CLAUDE_PLUGIN_DATA の下の bin に置き、その bin を
                                                         PATH の頭に足す 1 行を CLAUDE_ENV_FILE に書き、この会話に中継が効く印を置く
-  run-python.sh launch_auth.py check                    Bash の PreToolUse のフック。中継が無いか指す先の消えたプログラムの中継を書き直し、
+  run-python.sh launch_auth.py check                    Bash の PreToolUse のフック。中継が無いか指す先の消えたか前の形のプログラムの中継を書き直し、
                                                         印の無い会話（会話の開始のフックが走っていない）で宣言された起動スクリプトを
                                                         打とうとしたら、認証が足されないかもしれないことと通し方を知らせる
-  run-python.sh launch_auth.py run <プログラム> <ファイル> <引数…>
+  run-python.sh launch_auth.py run [--shim <中継>] <プログラム> <ファイル> <引数…>
                                                         中継が、最初の引数がファイルのときに打つ。ファイルが宣言された起動スクリプトなら
                                                         認証を足した環境で、そうでなければそのままの環境で、本物のプログラムを起動する
 
@@ -59,19 +59,23 @@ SESSION_ID = re.compile(r"[A-Za-z0-9_-]+")   # 印のファイルの名前にし
 PROGRAM = re.compile(r"[\w.+-]+")   # 中継の名前にしてよい字（/ を含まない素の名前。宣言の program がこれでなければ中継を置かない）
 HERE = pathlib.Path(__file__).resolve().parent
 
-# 中継の中身。最初の引数がファイルでなければ（bun install・bun test など）Python を起動せず、中継の bin を PATH から抜いて本物を打つ。
-# 子にも抜いた PATH を渡すので、起動したツールの中の同じプログラムは中継を通らない
+# 中継の中身。最初の引数がファイルでなければ（bun install・bun test など）Python を起動せず、中継の置き場を PATH から抜いて本物を打つ。
+# 子にも抜いた PATH を渡すので、起動したツールの中の同じプログラムは中継を通らない。
+# 置き場は、書いた時のパスの字でなく、打たれたこの中継のパス（BASH_SOURCE）から取り、PATH の要素と、物理の同じ物か（test の -ef。
+# 同じ装置と inode）で比べる。字で比べた形（2026-12-15 まで）は、置き場を symlink 越しのパスで書いた中継が本物のパスの要素を抜けず、
+# 中継 → run → 中継 … と止まらなかった（偽の HOME の会話が書いた中継で、このアカウントの全会話の arsenal が止まった）
 SHIM = """#!/usr/bin/env bash
 # launch-auth が置いた {program} の中継。会話の開始と、指す launch_auth.py が無くなった時に書き直す（手で直さない。訳は src の頭）
-bin={bin}
+self=${{BASH_SOURCE[0]}}
+case $self in */*) here=${{self%/*}} ;; *) here=. ;; esac
 src={source}
 path= rest=$PATH:
 while [ -n "$rest" ]; do
   p=${{rest%%:*}} rest=${{rest#*:}}
-  [ -z "$p" ] || [ "$p" = "$bin" ] || path=${{path:+$path:}}$p
+  [ -z "$p" ] || [ "$p" -ef "$here" ] || path=${{path:+$path:}}$p
 done
 export PATH=$path
-if [ -f "${{1-}}" ]; then exec bash {runner} "$src" run {program} "$@"; fi
+if [ -f "${{1-}}" ]; then exec bash {runner} "$src" run --shim "$self" {program} "$@"; fi
 exec {program} "$@"
 """
 
@@ -181,33 +185,36 @@ def _mark(data, sid):
         (data / SESSIONS / sid).touch()
 
 
-def _place(bindir, names, shim_bin):
+def _place(bindir, names):
     """bindir に names の中継を書き、ほかの中継を消す。"""
     with contextlib.suppress(OSError):
         for old in bindir.iterdir():   # 宣言から消えたプログラムの中継は残さない
             if old.name not in names and not old.name.startswith("."):
                 with contextlib.suppress(OSError):
                     old.unlink()
-    _put(bindir, names, shim_bin)
+    _put(bindir, names)
 
 
-def _put(bindir, names, shim_bin):
+def _put(bindir, names):
     """bindir に names の中継を、この版の launch_auth.py を指す形で書く。同じ CLAUDE_PLUGIN_DATA を別の会話が同じ時に書き直すことが
     あるので、1 つの中継の誤りで、ほかの中継と PATH の行を止めない。"""
     for name in names:
         try:
             _write(bindir / name, SHIM.format(
-                program=name, bin=shlex.quote(shim_bin), runner=shlex.quote(_bash_path(str(HERE / "run-python.sh"))),
+                program=name, runner=shlex.quote(_bash_path(str(HERE / "run-python.sh"))),
                 source=shlex.quote(_bash_path(str(HERE / "launch_auth.py")))))
         except OSError as e:   # Windows で別の会話が打っている中継は置き換えられない。前の中身のまま使う
             sys.stderr.write("%s: %s の中継を書き直せなかった（%s）\n" % (NAME, name, e))
 
 
 def _stale(shim):
-    """中継が無いか、中継の src の行が指す launch_auth.py が無いか（読めない・行が無い中継も、この形より前の物として含める）。"""
+    """中継を書き直すか。無い・読めない、src の行が無いか指す launch_auth.py が無い、置き場をパスの字で書いた（bin= の行が在る。
+    2026-12-15 より前の形で、置き場が symlink 越しのパスだと自分を呼び続ける）、のどれか。"""
     try:
         lines = shim.read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError):
+        return True
+    if any(line.startswith("bin=") for line in lines):
         return True
     for line in lines:
         if line.startswith("src="):
@@ -223,13 +230,14 @@ def _mend(data, declared):
     中継の置き場は同じアカウントの会話で 1 つで、中継は書いた版の launch_auth.py を指す。会話の途中で launch-auth を更新して古い版が
     消えると、PATH に中継を持つ会話の `<プログラム> <ファイル>` が全部止まり、会話の途中で新しいプログラムを宣言するツールを入れると、
     その中継が無い。/reload-plugins は会話の開始のフックを走らせないので、打つ前のフック（/reload-plugins で読み直される）で直す。
-    指す先の在る中継は書き直さない（版の違う会話どうしが互いに書き直し合わない）。宣言から消えた中継は会話の開始に任せる。"""
+    指す先の在る今の形の中継は書き直さない（版の違う会話どうしが互いに書き直し合わない）。自分を呼び続ける前の形（_stale）は、
+    指す先が在っても書き直す。宣言から消えた中継は会話の開始に任せる。"""
     bindir = data / BIN
     if not bindir.is_dir():   # 中継を置いた会話が無い。PATH に足した会話も無いので、直す物も無い
         return
     names = [n for n in sorted({p for p, _ in declared}) if _stale(bindir / n)]
     if names:
-        _put(bindir, names, _bash_path(str(bindir)))
+        _put(bindir, names)
 
 
 def _direct(program):
@@ -253,7 +261,7 @@ def session(env, hook=None):
     except OSError as e:
         sys.stderr.write("%s: 中継の置き場を作れなかったので、宣言された起動スクリプトに認証を足せない（%s）\n" % (NAME, e))
         return []
-    _place(bindir, names, shim_bin)
+    _place(bindir, names)
     try:
         line = 'export PATH=%s":$PATH"\n' % shlex.quote(shim_bin)
         with open(env_file, "a+", encoding="utf-8") as f:   # ほかのフックの行を消さないよう足す。同じ会話の再開で二度書かない
@@ -315,13 +323,35 @@ def _exec(argv, env):
     return subprocess.run(argv, env=env).returncode
 
 
+def _without(path, place, cwd=None):
+    """PATH の字 path から、place と物理の同じ置き場（symlink・相対・末尾の / を解いた先が同じ）の要素と空の要素を抜いた字。
+    相対の要素は cwd（省けば今の作業のフォルダ）から解く。"""
+    base = cwd or os.getcwd()
+
+    def same(entry):
+        try:
+            return os.path.samefile(os.path.join(base, _native_path(entry)), os.path.join(base, _native_path(place)))
+        except OSError:   # 無い・読めない要素は place と同じでない
+            return False
+
+    return os.pathsep.join(e for e in path.split(os.pathsep) if e and not same(e))
+
+
 def run(argv, env, cwd=None):
-    """中継から: argv = [プログラム, ファイル, 引数…]。本物のプログラムを、宣言された起動スクリプトなら認証を足して起動する。"""
+    """中継から: argv = [--shim <中継のパス>] [プログラム, ファイル, 引数…]。本物のプログラムを、宣言された起動スクリプトなら
+    認証を足して起動する。--shim が在れば、本物を引く PATH と子に渡す PATH から、その中継の置き場と物理の同じ要素を抜く
+    （中継が PATH を抜き損ねても自分を引かない。中継の外から直に打つ形〔_direct〕は --shim を付けない）。"""
+    if argv[:1] == ["--shim"] and len(argv) >= 2:
+        shim, argv = argv[1], argv[2:]
+        path = env.get("PATH") or ""
+        kept = _without(path, posixpath.dirname(shim) or ".", cwd)
+        if kept != path:
+            env = dict(env, PATH=kept)
     if len(argv) < 2:
         sys.stderr.write(NAME + ": プログラムとファイルが無い（使い方は launch_auth.py の頭）\n")
         return 2
     program, script = argv[0], argv[1]
-    real = shutil.which(program, path=env.get("PATH"))   # 中継が自分の bin を抜いた PATH で引く
+    real = shutil.which(program, path=env.get("PATH"))
     if real is None:
         sys.stderr.write("%s: %s が PATH に無い\n" % (NAME, program))
         return 127

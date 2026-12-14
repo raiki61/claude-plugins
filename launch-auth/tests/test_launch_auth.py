@@ -12,8 +12,11 @@
   含む 1 行を打とうとしたら、認証が足されないかもしれないことと通し方（中継と同じ入口を直に打つ形・新しい会話・
   claude --resume <会話の id>）を、会話に 1 回だけ知らせる。1 行は書き換えず、止めない。印の在る会話・宣言に当たらない 1 行・
   会話の id の無い入力では何も言わない。
-- check は、どの会話・どの 1 行でも、中継の置き場が在れば、宣言されたプログラムのうち中継が無いか中継の指す launch_auth.py が無い物を、
-  自分の版を指す形で書き直す。指す先の在る中継（別の版の物も）は書き直さない。置き場が無ければ何も作らない。
+- check は、どの会話・どの 1 行でも、中継の置き場が在れば、宣言されたプログラムのうち中継が無いか中継の指す launch_auth.py が無い物と、
+  置き場をパスの字で書いた前の形（bin= の行）の物を、自分の版を指す形で書き直す。指す先の在る今の形の中継（別の版の物も）は
+  書き直さない。置き場が無ければ何も作らない。
+- 中継は自分を呼ばない: 中継の置き場が、書いた時と別の字（symlink 越し・末尾の /・相対）で PATH に在っても、本物のプログラムに届き、
+  子の PATH にその置き場は残らない。run は --shim <中継> を受けると、その置き場と物理の同じ要素を PATH から抜いて本物を引く。
 """
 
 import io
@@ -184,6 +187,27 @@ class Run(World):
         self.assertIn("認証を足せなかった", err)
 
 
+    def test_the_shim_place_is_dropped_from_path_whatever_its_spelling(self):
+        place = self.base / "real-data" / "bin"
+        write(place / "bun", "#!/bin/sh\n").chmod(0o755)
+        link = self.base / "link"
+        try:
+            link.symlink_to(self.base / "real-data", target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink を作れない")
+        env = dict(self.env, CLAUDE_CODE_OAUTH_TOKEN=TOKEN)
+        for spelled in (str(place), str(place) + os.sep, str(link / "bin"), os.path.join("real-data", "bin")):
+            with self.subTest(spelled=spelled):
+                path = os.pathsep.join([spelled, str(self.bindir)])
+                got, ran, err = self.run_launcher(["--shim", str(link / "bin" / "bun"), "bun", str(self.arsenal / LAUNCH)],
+                                                  dict(env, PATH=path))
+                argv, child = ran[0]
+                self.assertEqual(argv[0], self.bun)
+                self.assertEqual(child["PATH"], str(self.bindir))
+        got, ran, err = self.run_launcher(["--shim"], env)
+        self.assertEqual((got, ran), (2, []))
+
+
 class Check(World):
     """会話の開始のフックが走っていない会話で、宣言された起動スクリプトを打つ前に知らせる。"""
 
@@ -255,6 +279,10 @@ class Check(World):
                 for name in ("bun", "python3"):
                     self.assertIn("src=%s\n" % launch_auth.shlex.quote(here), (bindir / name).read_text(encoding="utf-8"))
                 self.assertEqual((bindir / "node").read_text(encoding="utf-8"), kept)
+        # 置き場をパスの字で書いた前の形は、指す先が在っても書き直す（置き場が symlink 越しだと自分を呼び続けた）
+        write(bindir / "bun", "#!/usr/bin/env bash\nbin=%s\nsrc=%s\n" % (self.base / "link" / "bin", here))
+        launch_auth.check(self.env, self.hook("ls"))
+        self.assertNotIn("bin=", (bindir / "bun").read_text(encoding="utf-8"))
         for name in ("bun", "python3"):
             (bindir / name).unlink()
         launch_auth.check(self.env, self.hook("ls"))
@@ -334,6 +362,26 @@ class Through(World):
                 # 起動したツールの中の同じプログラムは中継を通らない
                 self.assertNotIn(shim_bin, path.split(":"))
                 self.assertNotIn(TOKEN, p.stdout + p.stderr)
+
+    def test_the_shim_reaches_the_real_program_when_its_place_is_spelled_differently_in_path(self):
+        launch_auth.session(self.env)
+        link = self.base / "link"
+        link.symlink_to(self.base, target_is_directory=True)
+        place = self.data / launch_auth.BIN
+        env = {k: v for k, v in os.environ.items() if k not in launch_auth.claude_auth.INHERITED}
+        env.update(self.env, CLAUDE_CODE_OAUTH_TOKEN=TOKEN)
+        for spelled in (str(place), str(place) + "/", str(link / "data" / launch_auth.BIN), "data/" + launch_auth.BIN):
+            with self.subTest(spelled=spelled):
+                for written in (place, link / "data" / launch_auth.BIN):   # 中継を本物のパスからも symlink 越しにも打つ
+                    path = "%s:%s:%s" % (spelled, written, self.bindir)
+                    p = subprocess.run(["bash", "-c", 'PATH="%s:$PATH"; bun "%s" workflow list' % (path, self.arsenal / LAUNCH)],
+                                       env=env, cwd=str(self.base), capture_output=True, text=True, encoding="utf-8", timeout=60)
+                    self.assertEqual(p.returncode, 0, p.stderr)
+                    self.assertEqual(p.stderr.count("認証の段"), 1, p.stderr)
+                    got, args, child_path = p.stdout.strip().split("|")
+                    self.assertEqual(got, "token")
+                    self.assertNotIn(os.path.realpath(place), [os.path.realpath(os.path.join(str(self.base), e))
+                                                              for e in child_path.split(":") if e])
 
 
 if __name__ == "__main__":
