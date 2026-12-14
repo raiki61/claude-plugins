@@ -3,8 +3,9 @@
   run-python.sh launch_auth.py session                  SessionStart のフック。入れたプラグインが宣言したプログラム（bun など）と
                                                         同じ名前の中継（shim）を CLAUDE_PLUGIN_DATA の下の bin に置き、その bin を
                                                         PATH の頭に足す 1 行を CLAUDE_ENV_FILE に書き、この会話に中継が効く印を置く
-  run-python.sh launch_auth.py check                    Bash の PreToolUse のフック。印の無い会話（会話の開始のフックが走っていない）で
-                                                        宣言された起動スクリプトを打とうとしたら、認証が足されないことと通し方を知らせる
+  run-python.sh launch_auth.py check                    Bash の PreToolUse のフック。中継が無いか指す先の消えたプログラムの中継を書き直し、
+                                                        印の無い会話（会話の開始のフックが走っていない）で宣言された起動スクリプトを
+                                                        打とうとしたら、認証が足されないかもしれないことと通し方を知らせる
   run-python.sh launch_auth.py run <プログラム> <ファイル> <引数…>
                                                         中継が、最初の引数がファイルのときに打つ。ファイルが宣言された起動スクリプトなら
                                                         認証を足した環境で、そうでなければそのままの環境で、本物のプログラムを起動する
@@ -21,7 +22,10 @@
 なぜ打つ前にも見るか: 中継を PATH に足せるのは会話の開始のフックだけ（CLAUDE_ENV_FILE を読めるのは SessionStart などに限る）で、
 /reload-plugins はフックを読み直すが、会話の開始のフックを走らせるとは公式の文書に無く、#3060 でも走らなかった。会話の途中で launch-auth かツールを入れた・更新した会話は
 中継を持たず、ツールは Claude Code の外の文（Archon の no usable login など）で止まり、launch-auth が効いていないと分からない
-（guided-resolver の部署 #3060。2026-12-14）。打つ前のフックは 1 行を書き換えず、知らせるだけ。
+（guided-resolver の部署 #3060。2026-12-14）。打つ前のフックは 1 行を書き換えず、知らせるだけ（書き換えた 1 行は、auto mode では
+捨てられるか断られる: https://code.claude.com/docs/en/hooks#pretooluse-updatedinput-in-auto-mode ）。知らせには、会話を開き直さずに
+通す打ち方（中継と同じ入口 `launch_auth.py run` を直に打つ形）を書く。中継の置き場は同じアカウントの会話で 1 つなので、打つ前の
+フックは、会話の途中の更新で指す先が消えた中継と、会話の途中で入れたツールのプログラムの中継も書き直す（_mend）。
 
 このプラグインは個々のツールを知らない。どのファイルに認証を足すかは、ツールの側が自分の plugin.json の metadata の launchers に書く
 （DECLARE。プログラムの名前と、ルートから見た起動スクリプトの path）。中継を置くプログラムの名前も、入れたプラグインの宣言から取る。
@@ -58,15 +62,16 @@ HERE = pathlib.Path(__file__).resolve().parent
 # 中継の中身。最初の引数がファイルでなければ（bun install・bun test など）Python を起動せず、中継の bin を PATH から抜いて本物を打つ。
 # 子にも抜いた PATH を渡すので、起動したツールの中の同じプログラムは中継を通らない
 SHIM = """#!/usr/bin/env bash
-# launch-auth が置いた {program} の中継。会話の開始ごとに書き直す（手で直さない。訳は {source} の頭）
+# launch-auth が置いた {program} の中継。会話の開始と、指す launch_auth.py が無くなった時に書き直す（手で直さない。訳は src の頭）
 bin={bin}
+src={source}
 path= rest=$PATH:
 while [ -n "$rest" ]; do
   p=${{rest%%:*}} rest=${{rest#*:}}
   [ -z "$p" ] || [ "$p" = "$bin" ] || path=${{path:+$path:}}$p
 done
 export PATH=$path
-if [ -f "${{1-}}" ]; then exec bash {runner} {source} run {program} "$@"; fi
+if [ -f "${{1-}}" ]; then exec bash {runner} "$src" run {program} "$@"; fi
 exec {program} "$@"
 """
 
@@ -127,6 +132,13 @@ def _bash_path(path, nt=None):
     return "/%s%s" % (m.group(1).lower(), m.group(2) or "") if m else path
 
 
+def _native_path(path, nt=None):
+    """_bash_path の逆。Git Bash の形（/c/Users/…）を Windows の path（C:/Users/…）に直す。ほかの OS ではそのまま。"""
+    nt = os.name == "nt" if nt is None else nt
+    m = re.match(r"/([A-Za-z])(/.*)?$", path) if nt else None
+    return "%s:%s" % (m.group(1).upper(), m.group(2) or "/") if m else path
+
+
 def _write(path, text):
     """別の会話が同じ時に読んでも半端な中身を見せないよう、横に書いてから置き換える。"""
     tmp = path.with_name(".%s.%d" % (path.name, os.getpid()))
@@ -170,13 +182,18 @@ def _mark(data, sid):
 
 
 def _place(bindir, names, shim_bin):
-    """bindir に names の中継を書き、ほかの中継を消す。同じ CLAUDE_PLUGIN_DATA を別の会話が同じ時に書き直すことがあるので、
-    1 つの中継の誤りで、ほかの中継と PATH の行を止めない。"""
+    """bindir に names の中継を書き、ほかの中継を消す。"""
     with contextlib.suppress(OSError):
         for old in bindir.iterdir():   # 宣言から消えたプログラムの中継は残さない
             if old.name not in names and not old.name.startswith("."):
                 with contextlib.suppress(OSError):
                     old.unlink()
+    _put(bindir, names, shim_bin)
+
+
+def _put(bindir, names, shim_bin):
+    """bindir に names の中継を、この版の launch_auth.py を指す形で書く。同じ CLAUDE_PLUGIN_DATA を別の会話が同じ時に書き直すことが
+    あるので、1 つの中継の誤りで、ほかの中継と PATH の行を止めない。"""
     for name in names:
         try:
             _write(bindir / name, SHIM.format(
@@ -184,6 +201,41 @@ def _place(bindir, names, shim_bin):
                 source=shlex.quote(_bash_path(str(HERE / "launch_auth.py")))))
         except OSError as e:   # Windows で別の会話が打っている中継は置き換えられない。前の中身のまま使う
             sys.stderr.write("%s: %s の中継を書き直せなかった（%s）\n" % (NAME, name, e))
+
+
+def _stale(shim):
+    """中継が無いか、中継の src の行が指す launch_auth.py が無いか（読めない・行が無い中継も、この形より前の物として含める）。"""
+    try:
+        lines = shim.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return True
+    for line in lines:
+        if line.startswith("src="):
+            with contextlib.suppress(ValueError):
+                words = shlex.split(line[len("src="):])
+                return len(words) != 1 or not os.path.isfile(_native_path(words[0]))
+    return True
+
+
+def _mend(data, env):
+    """中継の置き場が在れば、宣言されたプログラムのうち、中継が無いか指す先の消えた物だけを、この版で書き直す。
+
+    中継の置き場は同じアカウントの会話で 1 つで、中継は書いた版の launch_auth.py を指す。会話の途中で launch-auth を更新して古い版が
+    消えると、PATH に中継を持つ会話の `<プログラム> <ファイル>` が全部止まり、会話の途中で新しいプログラムを宣言するツールを入れると、
+    その中継が無い。/reload-plugins は会話の開始のフックを走らせないので、打つ前のフック（/reload-plugins で読み直される）で直す。
+    指す先の在る中継は書き直さない（版の違う会話どうしが互いに書き直し合わない）。宣言から消えた中継は会話の開始に任せる。"""
+    bindir = data / BIN
+    if not bindir.is_dir():   # 中継を置いた会話が無い。PATH に足した会話も無いので、直す物も無い
+        return
+    names = [n for n in sorted(programs(env)) if _stale(bindir / n)]
+    if names:
+        _put(bindir, names, _bash_path(str(bindir)))
+
+
+def _direct(program):
+    """中継を通さずに、中継と同じ入口を直に打つ形（`<プログラム> <ファイル> …` の頭の <プログラム> と替える字）。"""
+    return "bash %s %s run %s" % (shlex.quote(_bash_path(str(HERE / "run-python.sh"))),
+                                  shlex.quote(_bash_path(str(HERE / "launch_auth.py"))), program)
 
 
 def session(env, hook=None):
@@ -225,8 +277,11 @@ def _mentions(command, program, script):
 
 
 def check(env, hook):
-    """打つ前のフック（Bash）。印の無い会話で、宣言された起動スクリプトらしい 1 行なら、知らせの文を返す（知らせは会話に 1 回）。"""
+    """打つ前のフック（Bash）。中継を直し（_mend）、印の無い会話で、宣言された起動スクリプトらしい 1 行なら、知らせの文を返す
+    （知らせは会話に 1 回）。"""
     data, sid = env.get("CLAUDE_PLUGIN_DATA"), _session_id(hook)
+    if data:
+        _mend(pathlib.Path(data), env)
     if not data or not sid:   # どの会話か・印の置き場が分からなければ、知らせを 1 回にできないので黙る（認証の有無は変わらない）
         return None
     data = pathlib.Path(data)
@@ -244,9 +299,12 @@ def check(env, hook):
     return ("%s: この会話は、中継（shim）を置く会話の開始のフックの印を持たないので、%s に Claude の認証が足されないかもしれない。"
             "会話が始まった後に launch-auth かツールを入れた・更新した会話では、会話の開始のフックが走っておらず、/reload-plugins でも"
             "走らない。認証が無いと、ツールは no usable login などの認証の誤りで止まる。打って `launch-auth: 認証の段` の行が出れば中継は"
-            "効いているので、この知らせは無視してよい。出ずに止まったら、新しい会話を始めるか、この会話を閉じて `claude --resume %s` で"
-            "開き直す（再開で会話の開始のフックが走る）。この知らせは会話に 1 回だけ出す"
-            % (NAME, "・".join("%s %s" % hit for hit in hits), sid))
+            "効いているので、この知らせは無視してよい。出ずに止まったら、その 1 行の頭の %s に替えて打ち直す"
+            "（中継が打つのと同じ入口を直に打つので、会話を開き直さずに認証が足される）。この会話の後の打ち方も中継に任せたいなら、"
+            "新しい会話を始めるか、この会話を閉じて `claude --resume %s` で開き直す（再開で会話の開始のフックが走る）。"
+            "この知らせは会話に 1 回だけ出す"
+            % (NAME, "・".join("%s %s" % hit for hit in hits),
+               "・".join("`%s` を `%s`" % (p, _direct(p)) for p in sorted({p for p, _ in hits})), sid))
 
 
 def _exec(argv, env):
