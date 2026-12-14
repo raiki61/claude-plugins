@@ -245,12 +245,12 @@ class Check(World):
                       "py@x": [{"installPath": str(self.base / "py-tool")}],
                       "node@x": [{"installPath": str(tool(self.base / "node-tool", manifest={
                           "metadata": {"launchers": [{"program": "node", "script": "run.js"}]}}))}]})
-        write(bindir / "bun", "#!/usr/bin/env bash\nsrc=%s\n" % (self.base / "removed-version" / "launch_auth.py"))
-        write(bindir / "python3", "#!/usr/bin/env bash\n# 前の形（src の行が無い）\n")
         kept = "#!/usr/bin/env bash\nsrc='%s'\n" % elsewhere
         write(bindir / "node", kept)
         for sid in ("sess-1", "other", None):   # 印の在る会話・無い会話・会話の id の無い入力のどれでも
             with self.subTest(sid=sid):
+                write(bindir / "bun", "#!/usr/bin/env bash\nsrc=%s\n" % (self.base / "removed-version" / "launch_auth.py"))
+                write(bindir / "python3", "#!/usr/bin/env bash\n# 前の形（src の行が無い）\n")
                 launch_auth.check(self.env, self.hook("ls", sid=sid))
                 for name in ("bun", "python3"):
                     self.assertIn("src=%s\n" % launch_auth.shlex.quote(here), (bindir / name).read_text(encoding="utf-8"))
