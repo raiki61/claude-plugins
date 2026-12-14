@@ -155,20 +155,41 @@ def inherited_desk(attrs):
 
 
 def enable_worktree_config(source, runner=gitcore.default_runner):
-    """元の clone に extensions.worktreeConfig = true を入れる（部署ごとの設定を使う前提）。書く口。
-    already（もう入っている）・enabled（入れた）のどちらか。git の文書は、入れる前に共通の設定の core.bare と core.worktree を
-    元の clone の config.worktree へ移すよう求めている。そのどちらかが共通の設定に在れば入れずに GitError（移すのは持ち主）。"""
-    if (gitcore.run_git(source, ["config", "--local", "--type=bool", "--get", "extensions.worktreeConfig"], runner) or "") == "true":
-        _rerere(source, runner)
-        return "already"
-    moved = [k for k in ("core.bare", "core.worktree")
-             if gitcore.run_git(source, ["config", "--local", "--get", k], runner) not in (None, "false")]
-    if moved:
-        raise gitcore.GitError(f"{source} の共通の設定に {', '.join(moved)} が有るので extensions.worktreeConfig を入れない"
-                       "（git help worktree の CONFIGURATION FILE のセクションのとおり、先に元の clone の config.worktree へ移す）")
+    """元の clone に extensions.worktreeConfig = true を入れ、その前提の形を保つ（部署ごとの設定を使う前提）。書く口。部署を立てる
+    たびに呼ぶ。already（もう入っている）・enabled（入れた）のどちらか。
+    git の文書（git help worktree の CONFIGURATION FILE のセクション）は、この拡張を使うリポジトリでは共通の設定に core.worktree と
+    core.bare = true を置かず、元の clone の config.worktree へ移すよう求めている。共通の設定に在ると、拡張の下では全部の worktree が
+    その値を継ぎ、部署の作業場が bare に見えて git status が断られる。入れる前に限らず毎回見て、在れば移す（_move_shared）。
+    入れた後に別のツールが共通の設定へ書き足しても、次に部署を立てるときに直る。"""
+    _move_shared(source, runner)
     _rerere(source, runner)
+    if (gitcore.run_git(source, ["config", "--local", "--type=bool", "--get", "extensions.worktreeConfig"], runner) or "") == "true":
+        return "already"
     gitcore.must(["git", "-C", source, "config", "--local", "extensions.worktreeConfig", "true"], runner)
     return "enabled"
+
+
+# 共通の設定に置かず、元の clone の config.worktree に置く設定と、共通に置いてよい値（None は、どの値も置かない）。git help worktree の
+# CONFIGURATION FILE のセクションの「core.worktree should never be shared」「core.bare should not be shared if the value is core.bare=true」。
+# 値は (共通に置いてよい値, 読むときの git config の型の引数)。core.bare は yes・1 なども真なので、型を付けて true・false にそろえて読む
+UNSHARED = {"core.worktree": (None, []), "core.bare": ("false", ["--type=bool"])}
+
+
+def _move_shared(source, runner):
+    """共通の設定に在る UNSHARED の値を、元の clone の config.worktree へ移す。元の clone の側に同じ設定が既に在ればそちらを残す。
+    元の clone から見た値は移す前と同じで、ほかの worktree だけが共通の値を継がなくなる。先に書いてから共通の側を消す（途中で
+    止まっても値は消えない）。書けなければ GitError。"""
+    common = gitcore.run_git(source, ["rev-parse", "--path-format=absolute", "--git-common-dir"], runner)
+    if not common:
+        raise gitcore.GitError(f"{source} の共通の .git の場所が読めない")
+    own = os.path.join(common, "config.worktree")
+    for key, (shareable, typed) in UNSHARED.items():
+        value = gitcore.run_git(source, ["config", "--local", *typed, "--get", key], runner)
+        if value is None or value == shareable:
+            continue
+        if gitcore.run_git(source, ["config", "--file", own, "--get", key], runner) is None:
+            _config_write(["git", "-C", source, "config", "--file", own, key, value], runner)
+        _config_write(["git", "-C", source, "config", "--local", "--unset-all", key], runner)
 
 
 def _rerere(source, runner):
