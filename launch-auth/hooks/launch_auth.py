@@ -217,7 +217,7 @@ def _stale(shim):
     return True
 
 
-def _mend(data, env):
+def _mend(data, declared):
     """中継の置き場が在れば、宣言されたプログラムのうち、中継が無いか指す先の消えた物だけを、この版で書き直す。
 
     中継の置き場は同じアカウントの会話で 1 つで、中継は書いた版の launch_auth.py を指す。会話の途中で launch-auth を更新して古い版が
@@ -227,7 +227,7 @@ def _mend(data, env):
     bindir = data / BIN
     if not bindir.is_dir():   # 中継を置いた会話が無い。PATH に足した会話も無いので、直す物も無い
         return
-    names = [n for n in sorted(programs(env)) if _stale(bindir / n)]
+    names = [n for n in sorted({p for p, _ in declared}) if _stale(bindir / n)]
     if names:
         _put(bindir, names, _bash_path(str(bindir)))
 
@@ -280,8 +280,9 @@ def check(env, hook):
     """打つ前のフック（Bash）。中継を直し（_mend）、印の無い会話で、宣言された起動スクリプトらしい 1 行なら、知らせの文を返す
     （知らせは会話に 1 回）。"""
     data, sid = env.get("CLAUDE_PLUGIN_DATA"), _session_id(hook)
+    declared = launchers(env) if data else set()
     if data:
-        _mend(pathlib.Path(data), env)
+        _mend(pathlib.Path(data), declared)
     if not data or not sid:   # どの会話か・印の置き場が分からなければ、知らせを 1 回にできないので黙る（認証の有無は変わらない）
         return None
     data = pathlib.Path(data)
@@ -292,7 +293,7 @@ def check(env, hook):
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     if not isinstance(command, str):
         return None
-    hits = sorted({(p, s) for p, s in launchers(env) if _mentions(command, p, s)})
+    hits = sorted({(p, s) for p, s in declared if _mentions(command, p, s)})
     if not hits:
         return None
     _mark(data, sid)
