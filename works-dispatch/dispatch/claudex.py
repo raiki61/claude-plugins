@@ -465,6 +465,22 @@ def read_rate(model):
     return next((r for k, r in CACHE_READ_RATES.items() if (model or "").startswith(k)), CACHE_READ_RATE)
 
 
+PRE_TOOL = "PreToolUse"   # ツールを使う前のフック（部署が人に PR を渡す gh のコマンドを止める selfreview_hook.py）
+
+
+def tool_command(payload):
+    """ツールを使う前のフックの入力のうち、Bash のツールが打つコマンドの字（無ければ空）。"""
+    got = payload.get("tool_input")
+    return (got.get("command") or "") if isinstance(got, dict) else ""
+
+
+def denied(event_name, text):
+    """ツールを使わせないフックの答え（標準出力に 1 行で出す JSON。text は会話に見せる訳。
+    https://code.claude.com/docs/en/hooks の PreToolUse の permissionDecision）。"""
+    return json.dumps({"hookSpecificOutput": {"hookEventName": event_name, "permissionDecision": "deny",
+                                              "permissionDecisionReason": text}}, ensure_ascii=False)
+
+
 def added_context(event_name, text):
     """会話に text を足すフックの答え（標準出力に 1 行で出す JSON）。"""
     return json.dumps({"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": text}}, ensure_ascii=False)

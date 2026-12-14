@@ -19,7 +19,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 ノード  nodes/*（1 つの仕事を JSON の入出力で持つ。ノードどうし・流れは import しない）
    │                                  │
    ▼                                  ▼
-外への口  ports（束ね役）  herdr  claudex（+ _talk _proc _trust）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  vscode
+外への口  ports（束ね役）  herdr  claudex（+ _talk _proc _trust）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  arsenalx  vscode
    │
    ▼
 下回り  cmdrun  filex  jsonio  config  known_keys  installed
@@ -51,6 +51,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `role_hook.py` — SessionStart のフック。部署か本社の窓口の会話に、役の本文を指示として足す（足す文を組む処理とフックの入口を持つ。会社の形から役の値を読む部品は `roleshape.py`、会話の席の取り合いは `roleseat.py`、開いた持ち主の問いの文は `roleopen.py` に分けた）。
 - `limit_hook.py` — StopFailure のフック。部署（畳む部署はタスクを受けている間だけ。PR の部署はいつも）と窓口の会話が使用上限で止まったら、ほかのアカウントで起動し直す。
 - `refresh_hook.py` — Stop のフック（裏で走る）。古い版のプラグインで動く会話の窓に `/reload-plugins` を打つ（中身は `nodes/refresh.py`）。
+- `selfreview_hook.py` — Bash のツールを使う前のフック（`gh pr *`・`gh api *` のときだけ起動）。役の在る場所で、PR を人に渡す gh のコマンド（draft を外す・draft でない PR を出す・レビュアーを頼む）を、PR の先頭につながる deep-review の実行が無ければ止める（探すのは `selfreview.py`）。
 - `shape_hook.py` — Stop のフック（裏で走る）。会社の形が替わっていたら、その会社の部署の属性と herdr の表示を揃え直す。
 - `limits_entry.py` — herdr のタブバーが呼ぶ、版に依らない入口。今入っている版の `limits.py` を起動する。
 - `mcp_stdio.py` — MCP の stdio のサーバー（`dispatch.py --mcp`）。
@@ -88,6 +89,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `delivers.py` — 結果報告の流れ（`--deliver`）。段の並びと、依頼元への届け方・置いて知らせる段を持つ。返すタスクの引き当ては `deliver_find.py`、送った後の閉じ方は `deliver_close.py` に分けた。
 - `deliver_find.py` — `--deliver` が返すタスクを引き当てる部品（`--for` の引き当て・結果報告済みの止め・担当者に書けるタスク番号・持ち主の問いの写しの検査）。`delivers.py` から分けた。
 - `deliver_close.py` — `--deliver` を送った後の閉じ方（結果報告済みの印・依頼元が自分自身のときの閉じ方・代表の clone の main をそろえる処理）と、ログの status の値。`delivers.py` から分けた。
+- `selfreview.py` — 人にレビューを頼む前の見直し（arsenal の deep-review）の実行を、arsenal の記録から探す（部署の先頭か先頭の祖先を見た実行・リベースしただけで変更が同じ実行）。止める訳・費用の目安の文も持つ。`--land`（取り込み方 pr）・`--deliver`・`selfreview_hook.py` が口の束の `Ports.self_review` から呼ぶ。
 - `says.py` — 返事の要らない知らせ（`--say`）と、頼んだ後の足し・変更（`--note`）。
 - `nudges.py` — 止まって見える部署への催促（`--nudge`）。
 - `endings.py` — 部署の止まり方と終わり方（`--wait`・`--rest`・`--done`）。
@@ -205,6 +207,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `gitland.py` — メインブランチに入れる・リベースするための git を書く部品（push・リベース一式・ローカルのブランチを進める・一時の worktree の作成と削除・commit を残す）。
 - `ghx.py` — gh への口（PR と issue・アカウントの鍵・issue へのブランチの結び）。
 - `tierx.py` — 要るツールの段の点検（tiers プラグイン）への口。
+- `arsenalx.py` — arsenal の実行の記録への口（arsenal が宣言した起動スクリプトの場所と、部署の作業場のプロジェクトの終わった実行の一覧）。
 - `rentx.py` — 借りるか買うかの判断（rent-or-buy プラグイン）への口。
 - `vscode.py` — VS Code への口（attention の拡張にファイルで頼み、フォーカスを取らずにページを開く）。
 

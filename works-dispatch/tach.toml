@@ -109,6 +109,11 @@ depends_on = []
 path = "tierx"
 depends_on = ["installed"]
 
+# arsenal（Archon の上のワークフロー）の実行の記録への口。人に渡す前の見直しの記録（selfreview）が読む
+[[modules]]
+path = "arsenalx"
+depends_on = ["installed"]
+
 [[modules]]
 path = "vscode"
 depends_on = []
@@ -206,6 +211,11 @@ depends_on = ["filex", "gitx"]
 [[modules]]
 path = "ports"
 depends_on = ["claudex", "claudex_proc", "claudex_talk", "claudex_trust", "herdr"]
+
+# 人にレビューを頼む前の見直し（deep-review）の記録を arsenal の記録から探す。--land・--deliver・selfreview_hook が口の束（wiring）から呼ぶ
+[[modules]]
+path = "selfreview"
+depends_on = ["arsenalx", "gitx"]
 
 # 段 3
 [[modules]]
@@ -402,7 +412,7 @@ depends_on = ["limits_entry", "limits_tabbar"]
 [[modules]]
 path = "wiring"
 depends_on = ["config", "filex", "ghx", "gitx", "termsettings", "limits", "limits_probe", "nodes.clean", "nodes.cost",
-    "nodes.prs", "ports", "tierx", "vendor.login_shell", "vscode"]
+    "nodes.prs", "ports", "selfreview", "tierx", "vendor.login_shell", "vscode"]
 
 # 段 6
 # board.py を役目で分けた（タスク a1e13d）: 射影と読み手 boardview・ログの写し boardsnap・HTTP の受け手 boardhttp・--settle boardsettle・起動と止める手順 board
@@ -457,6 +467,11 @@ depends_on = ["nodes.deliver", "ports", "roster", "taskcore", "todo", "wakequeue
 path = "reorg"
 depends_on = ["config", "gitx", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role", "nodes.sync", "nodes.tree", "ports",
     "rolelaunch", "roleload", "roster", "wakenames"]
+
+# 部署が PR を人に渡す gh のコマンドを、見直しの記録が無ければ止める、ツールを使う前のフック（入口）
+[[modules]]
+path = "selfreview_hook"
+depends_on = ["ghx", "gitx", "ports", "selfreview", "wiring"]
 
 # 段 7
 [[modules]]
@@ -672,8 +687,8 @@ depends_on = ["cleankeep", "config", "endings", "ghx", "gitx", "landtidy", "node
 [[modules]]
 path = "delivers"
 depends_on = ["askboss", "config", "convos", "deliver_close", "deliver_find", "deliver_front", "deliver_target", "endings", "gitx",
-    "installed", "nodes.deliver", "nodes.handover", "nodes.tools", "nodes.wake", "orders", "ports", "roster", "says", "todo", "wakemark",
-    "wakenames"]
+    "installed", "nodes.deliver", "nodes.handover", "nodes.land", "nodes.tools", "nodes.tree", "nodes.wake", "orders", "ports", "roster",
+    "says", "selfreview", "todo", "wakemark", "wakenames"]
 
 [[modules]]
 path = "landbatch"
@@ -684,7 +699,8 @@ depends_on = ["ghx", "gitx", "landafter", "landgate", "landplace", "landtidy", "
 [[modules]]
 path = "landing"
 depends_on = ["config", "ghx", "gitx", "landafter", "landbatch", "landgate", "landplace", "landtidy", "nodes.batch", "nodes.land",
-    "nodes.landcheck", "nodes.landqueue", "nodes.landrebase", "nodes.provision", "nodes.role", "nodes.tree", "ports", "roleload"]
+    "nodes.landcheck", "nodes.landqueue", "nodes.landrebase", "nodes.provision", "nodes.role", "nodes.tree", "ports", "roleload",
+    "selfreview"]
 
 [[modules]]
 path = "deptfind"

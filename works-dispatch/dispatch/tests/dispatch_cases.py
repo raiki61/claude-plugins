@@ -147,7 +147,9 @@ class FakeHerdr(WorktreeHerdr):
 
 # 試験の Ports が本物の herdr とログインのシェルを呼ばないための偽物（試験の中で上書きするものはそちらが勝つ）
 QUIET = {"herdr_integration": lambda cdir: "current (v10)", "login_config_dir": lambda: None, "worktrees": lambda source: [],
-         "task_flags": lambda: [], "tier_check": lambda launchers: {"schema": 1, "tier": 2, "ok": True, "missing": 0, "checks": []}}
+         "task_flags": lambda: [], "tier_check": lambda launchers: {"schema": 1, "tier": 2, "ok": True, "missing": 0, "checks": []},
+         # 人にレビューを頼む前の見直しの実行（arsenal を起動しない）: 先頭そのものを見た実行が在る
+         "self_review": lambda path, base, head, folder: {"run": "run-1", "reviewed": head, "after": []}}
 
 
 def quiet_ports(**kw):

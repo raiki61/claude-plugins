@@ -13,6 +13,7 @@ import gitx
 import herdr as real_herdr
 import landing
 import landplace
+import selfreview
 from config import Repo
 
 from . import fakegit
@@ -150,6 +151,7 @@ class Ports:
         self.git = gitx
         self._attrs = attrs or {"name": "a", "session": "s1", "role": "worker"}
         self.account_env = {}   # claude を呼ぶ環境（本物は Ports.account_env）
+        self.missing, self.reviewed_asks = None, []   # self_review の答え（訳を入れると無い）と、問われた (場所, メインブランチ, 先頭)
 
     def places(self, repo):
         return self.term.worktrees(repo.source)
@@ -165,6 +167,14 @@ class Ports:
 
     def gh_env(self, repo):
         return None
+
+    def self_review(self, path, base, head):
+        """人にレビューを頼む前の見直しの実行（本物は wiring.Ports.self_review）。既定は先頭そのものを見た実行が在る。
+        missing に訳を入れると無い（selfreview.Missing）。"""
+        self.reviewed_asks.append((path, base, head))
+        if self.missing:
+            raise selfreview.Missing(self.missing)
+        return {"run": "run-1", "reviewed": head, "after": []}
 
 
 class FakeWorld:

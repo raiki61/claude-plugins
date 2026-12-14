@@ -48,6 +48,18 @@ def pr_info(repo, number, runner=_default_runner, env=None):
             "state": got.get("state"), "fork": bool(got.get("isCrossRepository"))}
 
 
+def pr_tip(repo, target, runner=_default_runner, env=None):
+    """target（PR の番号・URL・head のブランチの名前）の PR の (先頭の commit, マージ先のブランチ)。読めなければ GhError。"""
+    p = runner(["gh", "pr", "view", str(target), "--repo", repo, "--json", "headRefOid,baseRefName"], env=env)
+    try:
+        got = json.loads(p.stdout) if p.returncode == 0 else None
+    except ValueError:
+        got = None
+    if not isinstance(got, dict) or not got.get("headRefOid") or not got.get("baseRefName"):
+        raise GhError(f"{repo} の PR {target} を読めない: {(p.stderr or p.stdout).strip()[:200]}")
+    return got["headRefOid"], got["baseRefName"]
+
+
 def pr_for_branch(repo, branch, runner=_default_runner, env=None, base=None):
     """そのブランチを head にする、このリポジトリの PR（fork の PR は数えない。base を渡せば、そこへマージする PR だけ）。
     開いているものが有ればそれ、無ければいちばん新しいもの。
