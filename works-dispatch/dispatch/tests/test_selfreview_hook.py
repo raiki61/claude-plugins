@@ -32,6 +32,14 @@ class Handed(unittest.TestCase):
             "git push && gh pr ready": [("ready", None)],
             "GH_TOKEN=x gh pr ready 3": [("ready", "3")],
             "git add a\ngh pr create --base main --fill": [("create", None)],
+            "env GH_TOKEN=x gh pr ready 3": [("ready", "3")],
+            "command gh pr ready 3": [("ready", "3")],
+            "time /usr/bin/gh pr ready": [("ready", None)],
+            "bash -c 'git push && gh pr ready 3'": [("ready", "3")],
+            "gh pr ready feat/x": [("ready", "feat/x")],
+            "gh pr ready --repo o/r feat/x": [("ready", "feat/x")],
+            "gh pr edit --add-reviewer alice 12": [("reviewer", "12")],
+            "gh pr edit feat/x --add-reviewer alice": [("reviewer", "feat/x")],
         }
         for command, want in cases.items():
             with self.subTest(command=command):
@@ -46,9 +54,9 @@ class Handed(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(self.kinds(command), [])
 
-    def test_create_carries_its_base(self):
-        [call] = selfreview_hook.handed("gh pr create -B release/1 --fill")
-        self.assertEqual(call["base"], "release/1")
+    def test_create_carries_its_base_and_head(self):
+        [call] = selfreview_hook.handed("gh pr create -B release/1 -H feat/b --fill")
+        self.assertEqual((call["base"], call["head"]), ("release/1", "feat/b"))
 
 
 class FakeGit:
@@ -121,6 +129,11 @@ class Verdict(unittest.TestCase):
         self.assertIsNone(self.verdict("gh pr create -B release/1 --fill", ports, gh=gh))
         self.assertEqual(gh.asked, [])
         self.assertEqual(ports.asked, [("/w/a", "origin/release/1", HEAD)])
+
+    def test_create_with_a_head_reviews_that_branch_not_the_workspace(self):
+        ports = Ports()
+        self.assertIn("読めない", self.verdict("gh pr create -H feat/b --fill", ports))   # この clone に無いブランチ
+        self.assertEqual(ports.asked, [])
 
     def test_no_review_or_no_way_to_tell_stops_with_how_and_the_cost(self):
         cases = {

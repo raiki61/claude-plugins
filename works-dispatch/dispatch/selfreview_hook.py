@@ -8,8 +8,9 @@ draft でない `gh pr create`・レビュアーを頼む `gh pr edit --add-revi
 （タスク d51014）。決まりを文書に書くだけでは、CI が通れば出せる流れが残る。
 
 止めるのは役の在る場所（部署の作業場と窓口の代表の clone。git の設定 company.role が在る）で打ったコマンドだけで、役の無い場所で持ち主が
-自分で開いた会話は止めない。フックの設定の if（Bash(gh pr *)・Bash(gh api *)）で、gh の外のコマンドではこの台本を起動しない。コマンドは打つ前の字で読む
-（シェルが解く前なので、変数に入れた引数は見ない）。PR が読めない・arsenal が読めないときは止めて訳を出す（確かめられないまま渡さない）。
+自分で開いた会話は止めない。フックの設定の if（Bash(gh pr *)・Bash(gh api *)）で、gh の外のコマンドではこの台本を起動しない。コマンドは打つ前の字で読む。
+読むのは、行と ; && || | & で分けた 1 つずつのコマンドで、頭の環境変数の代入と前置き（env・command・exec・time・nohup・sudo）を読み飛ばし、
+sh・bash・zsh の -c の字は 1 段だけ中を読む。見ない形: 変数に入れたコマンドや引数（$GH pr ready）・eval・2 段より深い -c・別の台本の中。PR が読めない・arsenal が読めないときは止めて訳を出す（確かめられないまま渡さない）。
 フック自身の誤りは会話を止めずに stderr に 1 行出す。
 """
 
@@ -28,7 +29,11 @@ import wiring  # noqa: E402
 from ports import chat  # noqa: E402
 
 SEPARATORS = {";", "&&", "||", "|", "&", "(", ")"}
-TARGET = re.compile(r"^(?:\d+|https?://\S+/pull/\d+\S*)$")   # PR を指す位置の引数（番号か URL）。ブランチの名前は見分けず、今のブランチと見る
+# gh の前に置ける語: 環境変数の代入（X=v）と、次の語をコマンドとして起動する前置き（と、その前置きのオプション）
+WRAPPERS = {"env", "command", "exec", "time", "nohup", "sudo"}
+SHELLS = {"sh", "bash", "zsh"}   # `<シェル> -c '<字>'` は、字の中を 1 段だけ同じに読む
+# gh pr ready・gh pr edit のオプションのうち値を取らない物（ほかは次の語を値に取る。PR を指す位置の引数と見分けるため）
+FLAGS = {"--undo", "--remove-milestone", "-h", "--help"}
 API_PR = re.compile(r"/pulls/(\d+)/requested_reviewers")
 WRITE_FIELDS = ("-f", "-F", "--field", "--raw-field", "--input")
 
@@ -69,42 +74,83 @@ def _value(words, *names):
     return None
 
 
+def _command_at(words):
+    """words の中で起動されるコマンドの頭の位置（環境変数の代入と WRAPPERS の前置き・そのオプションを読み飛ばす）。無ければ None。"""
+    i, wrapped = 0, False
+    while i < len(words):
+        w = words[i]
+        if "=" in w and not w.startswith("-") or (wrapped and w.startswith("-")):
+            i += 1
+        elif w.rsplit("/", 1)[-1] in WRAPPERS:
+            i, wrapped = i + 1, True
+        else:
+            return i
+    return None
+
+
+def _positional(args):
+    """args（gh pr <サブコマンド> の後ろ）の最初の位置の引数（PR の番号・URL・ブランチの名前）。値を取るオプションの値は飛ばす。無ければ None。"""
+    skip = False
+    for w in args:
+        if skip:
+            skip = False
+        elif w.startswith("-"):
+            skip = "=" not in w and w not in FLAGS
+        else:
+            return w
+    return None
+
+
+def _calls(words):
+    """1 つのコマンドの語の並びから、PR を人に渡す gh の呼び出しの並び（handed の 1 件の形）。"""
+    at = _command_at(words)
+    if at is None:
+        return []
+    name, rest = words[at].rsplit("/", 1)[-1], words[at + 1:]
+    if name in SHELLS:   # sh -c '…' の中を 1 段だけ読む（中の sh -c はもう掘らない）
+        body = _value(rest, "-c")
+        return [c for seg in _segments(body or "") for c in _calls_of_gh(seg)]
+    return _calls_of_gh(words)
+
+
+def _calls_of_gh(words):
+    at = _command_at(words)
+    if at is None or words[at].rsplit("/", 1)[-1] != "gh":
+        return []
+    sub = words[at + 1:]
+    repo = _value(sub, "-R", "--repo")
+    if sub[:2] == ["pr", "ready"] and "--undo" not in sub:
+        return [{"kind": "ready", "target": _positional(sub[2:]), "repo": repo, "base": None, "head": None}]
+    if sub[:2] == ["pr", "create"] and not {"-d", "--draft"} & set(sub):
+        return [{"kind": "create", "target": None, "repo": repo, "base": _value(sub, "-B", "--base"),
+                 "head": _value(sub, "-H", "--head")}]
+    if sub[:2] == ["pr", "edit"] and any(w == "--add-reviewer" or w.startswith("--add-reviewer=") for w in sub):
+        return [{"kind": "reviewer", "target": _positional(sub[2:]), "repo": repo, "base": None, "head": None}]
+    if sub[:1] == ["api"]:
+        hit = next((API_PR.search(w) for w in sub if API_PR.search(w)), None)
+        method = (_value(sub, "-X", "--method") or ("POST" if set(WRITE_FIELDS) & set(sub) else "GET")).upper()
+        if hit and method not in ("GET", "DELETE"):
+            return [{"kind": "reviewer", "target": hit.group(1), "repo": None, "base": None, "head": None}]
+    return []
+
+
 def handed(command):
-    """コマンドの字のうち、PR を人に渡す gh の呼び出しの並び。1 件は {"kind": ready・create・reviewer, "target": PR の番号か URL
-    （無ければ今のブランチ）, "repo": --repo の値, "base": gh pr create のマージ先}。"""
-    out = []
-    for words in _segments(command):
-        at = next((i for i, w in enumerate(words) if w == "gh" or w.endswith("/gh")), None)
-        if at is None or any("=" not in w for w in words[:at]):   # gh の前に置けるのは環境変数の代入だけ
-            continue
-        sub = words[at + 1:]
-        repo = _value(sub, "-R", "--repo")
-        target = next((w for w in sub[2:] if TARGET.match(w)), None)
-        if sub[:2] == ["pr", "ready"] and "--undo" not in sub:
-            out.append({"kind": "ready", "target": target, "repo": repo, "base": None})
-        elif sub[:2] == ["pr", "create"] and not {"-d", "--draft"} & set(sub):
-            out.append({"kind": "create", "target": None, "repo": repo, "base": _value(sub, "-B", "--base")})
-        elif sub[:2] == ["pr", "edit"] and any(w == "--add-reviewer" or w.startswith("--add-reviewer=") for w in sub):
-            out.append({"kind": "reviewer", "target": target, "repo": repo, "base": None})
-        elif sub[:1] == ["api"]:
-            hit = next((API_PR.search(w) for w in sub if API_PR.search(w)), None)
-            method = (_value(sub, "-X", "--method") or ("POST" if set(WRITE_FIELDS) & set(sub) else "GET")).upper()
-            if hit and method not in ("GET", "DELETE"):
-                out.append({"kind": "reviewer", "target": hit.group(1), "repo": None, "base": None})
-    return out
+    """コマンドの字のうち、PR を人に渡す gh の呼び出しの並び。1 件は {"kind": ready・create・reviewer, "target": PR の番号・URL・
+    ブランチの名前（無ければ今のブランチ）, "repo": --repo の値, "base": gh pr create のマージ先, "head": gh pr create の --head}。"""
+    return [c for words in _segments(command) for c in _calls(words)]
 
 
 def _tip(place, call, g=gitx, gh=ghx):
     """渡す PR の (先頭の commit, メインブランチの ref)。gh pr create は作業場の先頭と --base（無ければ origin の既定のブランチ）、
     ほかは PR を gh で読む。読めなければ ValueError（訳）。"""
     if call["kind"] == "create":
-        head = g.rev(place, "HEAD")
+        head = g.rev(place, call["head"] or "HEAD")
         try:
             base = call["base"] or g.default_branch(place)
         except g.GitError as e:
             raise ValueError(str(e)) from e
         if not head:
-            raise ValueError("作業場の先頭の commit を読めない")
+            raise ValueError(f"PR に出す {call['head'] or '作業場の先頭'} の commit をこの clone で読めない")
         return head, f"origin/{base}"
     repo = call["repo"] or g.origin_repo(place)
     target = call["target"] or g.branch(place)
