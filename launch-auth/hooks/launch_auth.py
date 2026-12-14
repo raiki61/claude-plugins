@@ -344,7 +344,7 @@ def run(argv, env, cwd=None):
     if argv[:1] == ["--shim"] and len(argv) >= 2:
         shim, argv = argv[1], argv[2:]
         path = env.get("PATH") or ""
-        kept = _without(path, posixpath.dirname(shim) or ".", cwd)
+        kept = _without(path, os.path.dirname(shim) or ".", cwd)   # Git Bash から渡ると \ 区切りのことがある
         if kept != path:
             env = dict(env, PATH=kept)
     if len(argv) < 2:
