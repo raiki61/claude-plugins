@@ -10,7 +10,7 @@ draft でない `gh pr create`・レビュアーを頼む `gh pr edit --add-revi
 止めるのは役の在る場所（部署の作業場と窓口の代表の clone。git の設定 company.role が在る）で打ったコマンドだけで、役の無い場所で持ち主が
 自分で開いた会話は止めない。フックの設定の if（Bash(gh pr *)・Bash(gh api *)）で、gh の外のコマンドではこの台本を起動しない。コマンドは打つ前の字で読む。
 読むのは、行と ; && || | & で分けた 1 つずつのコマンドで、頭の環境変数の代入と前置き（env・command・exec・time・nohup・sudo）を読み飛ばし、
-sh・bash・zsh の -c の字は 1 段だけ中を読む。見ない形: 変数に入れたコマンドや引数（$GH pr ready）・eval・2 段より深い -c・別の台本の中。PR が読めない・arsenal が読めないときは止めて訳を出す（確かめられないまま渡さない）。
+sh・bash・zsh の -c の字は 1 段だけ中を読む。見ない形: 変数に入れたコマンドや引数（$GH pr ready）・eval・2 段より深い -c・別の台本の中・値を取る前置きのオプション（env -u X・sudo -u root）の後ろ・{ } や if … then の中。PR が読めない・arsenal が読めないときは止めて訳を出す（確かめられないまま渡さない）。
 フック自身の誤りは会話を止めずに stderr に 1 行出す。
 """
 
@@ -91,7 +91,12 @@ def _command_at(words):
 def _positional(args):
     """args（gh pr <サブコマンド> の後ろ）の最初の位置の引数（PR の番号・URL・ブランチの名前）。値を取るオプションの値は飛ばす。無ければ None。"""
     skip = False
-    for w in args:
+    for i, w in enumerate(args):
+        after = args[i + 1] if i + 1 < len(args) else ""
+        # リダイレクト（>out・2>&1）から後ろは gh の引数でない。語に分けると 2>&1 は 2・>&・1 になるので、1 字の fd も見る
+        # （1〜9 番の PR の後ろに空白を挟んでリダイレクトを書いた形は、PR を指さないと読む）
+        if w[:1] in "<>" or w.startswith("&>") or (len(w) == 1 and w.isdigit() and after[:1] in ("<", ">")):
+            return None
         if skip:
             skip = False
         elif w.startswith("-"):
@@ -108,7 +113,8 @@ def _calls(words):
         return []
     name, rest = words[at].rsplit("/", 1)[-1], words[at + 1:]
     if name in SHELLS:   # sh -c '…' の中を 1 段だけ読む（中の sh -c はもう掘らない）
-        body = _value(rest, "-c")
+        flag = next((i for i, w in enumerate(rest) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", w)), None)   # -c・-lc・-ec
+        body = rest[flag + 1] if flag is not None and flag + 1 < len(rest) else None
         return [c for seg in _segments(body or "") for c in _calls_of_gh(seg)]
     return _calls_of_gh(words)
 
