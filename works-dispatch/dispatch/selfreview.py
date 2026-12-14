@@ -20,7 +20,7 @@ import gitx
 
 WORKFLOW = "deep-review"
 ITEM = WORKFLOW   # 結果報告に機械が足す項目の名前（delivers.py。取り込み方 pr の会社の部署で、見直しの実行か無い訳を書く）
-COST = ("deep-review は 1 回で約 23 分・Opus 5.5 の API の値で約 30 ドル分かかる（guided-resolver の PR #3332、2026-12-15 の実測）。"
+COST = ("deep-review は 1 回で約 23 分・Opus 5.5 の API の値で約 30 ドル分かかる（2026-12-15 に guided-resolver の PR #3332 にかけた 1 回の実測）。"
         "毎 push にはかけず、人にレビューを頼む前に 1 回、その後に大きく直したらもう 1 回にする。先端が変わっていなければかけ直さない")
 HOW = (f"arsenal のスキル arsenal:{WORKFLOW} で、部署の作業場の先端（commit し終えて未コミットの変更が無い形）に {WORKFLOW} をかけ、"
        "妥当な指摘を直して commit してから打ち直す")
