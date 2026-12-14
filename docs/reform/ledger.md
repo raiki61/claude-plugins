@@ -980,10 +980,10 @@ compact（会話の文脈を要約に縮める操作）の計画 works-dispatch/
 
 ### 2026-12-15 の時点（guided-resolver の測り直し。タスク a65dbe）
 
-- 数え方と作業場ができた時刻の見方は上と同じ。
-- IL-SW-AI/guided-resolver: 名前の違う upstream は 0 本（本社の main を除く作業場 19 個のうち upstream の有る 15 個は、どれも同じ名前の origin のブランチを指す）。
-- 直しの後に立った部署（`company.role` の有る作業場）は 11 個。役「作業」が 7 個（12-11 10:01〜12-14 22:27）、役「PR」が 4 個（12-11 14:11〜12-14 16:40）。このうち 4 個（docs-3324-eval-design-standard・docs-review-newcomer-exception・feat-3319-otel-genai-langchain・feat-3320-collector-azure-exit）は upstream が無く、残りの 7 個は同じ名前の origin のブランチを指す（部署が push したときに付いた物か、PR の作業場が付けた物で、直しが残す物）。
-- 判定: guided-resolver でも、新しく立つ部署の作業場に名前の違う upstream は残っていない。claude-plugins・my_notes と合わせ、3 つの clone で効いた。既にある upstream を外し直す所は、対象のブランチが消えていて確かめられないままで、確かめる手も無いので、この測りはここで閉じる。claude-plugins/仕組み へ返す事は無い。
+- 数え方と作業場ができた時刻の見方は上と同じ（`git config --get-regexp '^branch\..*\.merge$'` でブランチ名と merge の値が違う物を、作業場の在るブランチだけ数える。時刻は作業場の git dir の commondir の更新時刻）。
+- IL-SW-AI/guided-resolver: 名前の違う upstream は 0 本。本社（main が出ている代表の clone）を除く作業場は 19 個で、upstream の有る 15 個は、どれも同じ名前の origin のブランチを指す。upstream の無い 4 個は、下の部署の 4 個。
+- 直しの後に立った部署（`company.role` の有る作業場）は 11 個。役「作業」が 7 個（12-11 10:01〜12-14 22:27）、役「PR」が 4 個（12-11 14:11〜12-14 16:40）。このうち 4 個（docs-3324-eval-design-standard・docs-review-newcomer-exception・feat-3319-otel-genai-langchain・feat-3320-collector-azure-exit）は upstream が無く、残りの 7 個は同じ名前の origin のブランチを指す（同じ名前の upstream は直しが外さない物）。
+- 判定: 直しの前は、部署の作業場に main や master を指す upstream が付いていた（12-06 の基準の 5 本）。直しの後に guided-resolver に立った部署 11 個には 1 本も無いので、claude-plugins・my_notes と合わせ、3 つの clone の新しく立つ部署の作業場で効いたと見る。既にある upstream を外し直す所は、12-06 の 5 本がブランチごと消えていて実機では確かめられなかった。この測りは新しく立つ作業場の分で閉じ、claude-plugins/仕組み へ返す事は無い。
 
 ## タスク 690904（2026-12-06、持ち主が部署の会話で直に答えた問いを、その部署が閉じるようになったかを測る。直しはタスク ff033d）
 
