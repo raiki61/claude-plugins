@@ -40,6 +40,9 @@ class Handed(unittest.TestCase):
             "gh pr ready --repo o/r feat/x": [("ready", "feat/x")],
             "gh pr edit --add-reviewer alice 12": [("reviewer", "12")],
             "gh pr edit feat/x --add-reviewer alice": [("reviewer", "feat/x")],
+            "gh pr ready 2>&1": [("ready", None)],
+            "gh pr ready >out": [("ready", None)],
+            "bash -lc 'gh pr ready 3'": [("ready", "3")],
         }
         for command, want in cases.items():
             with self.subTest(command=command):
