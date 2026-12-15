@@ -3,6 +3,8 @@
 
 **graphloops は 2026-12-06 にプラグインごと消した（タスク 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。`graphloops/` の下のパスとそれを打つコマンド（`graphloops/scripts/graphcheck.py` など）は、今の main には無いので打っても動かない。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
 
+**firstread-loop（文書が初見の人に通じるかを確かめるループ）は 2026-12-16 に convergence-loops から外した（タスク 875bc0）。** この文書の firstread の記述は、記録として書き換えずに残す。外す前の最後の形は https://github.com/raiki61/claude-plugins/tree/de0ec3d43e2363e0b345b80400cabd5625dcb6d5/convergence-loops/skills/firstread-loop 。
+
 **読む人**: `convergence-loops` の 4 本のループの構造（グラフ・手順書・検証器）を変える人と、隣に新しいコマンドを作る人だけ。構造を変えないなら読む必要は無い。決めてほしいことは無く、構造を変える前に引く参照の一覧である（することは下の「読み手にしてほしいこと」）。
 
 `convergence-loops` は、このリポジトリが配る Claude Code のプラグイン（AI 開発支援ツール Claude Code に足す拡張）で、4 本のコマンド——`/review-loop`（コード変更のレビュー）・`/research-loop`（見立ての一次情報での校正）・`/doctor-loop`（リポジトリの現状診断）・`/firstread-loop`（文書が初見の人に通じるかの検証）——を持つ。この文書は、その 4 本が今何を保証しているかを、手順書（`commands/<コマンド名>.md`）と検証器（記録を検査する Python `scripts/<コマンド名>-record.py`）の両方から拾い上げた一覧である。

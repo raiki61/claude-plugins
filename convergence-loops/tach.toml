@@ -15,7 +15,7 @@ source_roots = ["scripts"]
 forbid_circular_dependencies = true
 root_module = "allow"
 
-# 検証器 4 本と dep-names が共有する土台。ほかを import しない。
+# 検証器 3 本と dep-names が共有する土台。ほかを import しない。
 [[modules]]
 path = "record_common"
 depends_on = []
@@ -43,10 +43,6 @@ depends_on = ["record_common", "review_across", "review_checks", "review_report"
 
 [[modules]]
 path = "research-record"
-depends_on = ["record_common"]
-
-[[modules]]
-path = "firstread-record"
 depends_on = ["record_common"]
 
 [[modules]]

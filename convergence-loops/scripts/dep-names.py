@@ -29,7 +29,7 @@ import re
 import sys
 
 # 隣の record_common の utf8_output（Windows の既定コンソール〔cp932 など〕で日本語を書いて落ちないように、出力を UTF-8 に固定する）。
-# 検証器 4 本と同じく、自分の在り処から明示でパスに足す。
+# 検証器 3 本と同じく、自分の在り処から明示でパスに足す。
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from record_common import utf8_output  # noqa: E402
 

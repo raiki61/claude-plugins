@@ -68,7 +68,7 @@ STATUS = _rows("素材の状態", Rule, {
 # P1 の局所レビュー全体の前後で取る作業ツリーの突合（手順書 references/p1-materials.md の「局所」の項）。**素材と別のフィールドに
 # 持つ**——素材の状態の carried_over（前の周の判定の流用）と not_applicable（条件に当たらない）はこの突合に無い。P1 は毎周
 # grader を走らせ直し、指摘だけ返すはずの役がファイルを書き換えて戻し忘れることがあるので、前の周の一致は今の周の一致を何も言わない。
-# doctor の記録の mod_check・firstread の記録の git_status_match と同じ役目で、差が出て戻したときは何を戻したかを残させる
+# doctor の記録の mod_check と同じ役目で、差が出て戻したときは何を戻したかを残させる
 # （戻した事実が記録に無いと、P2 が汚れた作業ツリーを見た素材を読んだかどうかが後から追えない）。
 # 前後で取る 3 つ（手順書が正本。検証器の案内の文はここを読む——診断と阻害要因の行に別々に書くと片方だけ直る）
 WORKTREE_COMMANDS = "git status --short・git stash list・git diff --shortstat <BASE>"

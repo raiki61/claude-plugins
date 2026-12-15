@@ -14,7 +14,7 @@ This marketplace ships 8 plugins. Install only the ones you need. If you are not
 
 | Plugin | What it does | Docs |
 |---|---|---|
-| **convergence-loops** | Repeats a review, research, diagnosis, or first-read check of a document, each round with a fresh reviewer, until no new problems turn up | [README](convergence-loops/README.md) |
+| **convergence-loops** | Repeats a review, research, or diagnosis, each round with a fresh reviewer, until no new problems turn up | [README](convergence-loops/README.md) |
 | **gates** | Hooks that block a GitHub post until a reader with no context (an AI subagent) can follow it, and report on documents you write | [README](gates/README.md) |
 | **attention** | Shows which of your open pull requests and issues is waiting for you, and where you left off | [README](attention/README.md) |
 | **works-dispatch** | Opens a Claude Code session in its own workspace for each task, hands it the request, and has it return a summary | [README](works-dispatch/README.md) |

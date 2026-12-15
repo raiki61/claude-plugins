@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""検証器 4 本（<loop>-record.py）が共有する土台——契約の 3 値を守る口と、出力を UTF-8 にする口と、記録を読む口と、型を確かめる部品。
+"""検証器 3 本（<loop>-record.py）が共有する土台——契約の 3 値を守る口と、出力を UTF-8 にする口と、記録を読む口と、型を確かめる部品。
 
 **なぜ共有できるか。** 検証器は手順書が `scripts/<loop>-record.py` としてプラグインの中のパスで呼ぶ
 （2026-12-06 に消した graphloops の find_validator も、同じ置き場から解決していた）。どの入れ方でも `scripts/` ごと在るので、
@@ -99,7 +99,7 @@ def _rows(what, cls, rows):
     なるが**末尾の例外境界より前（インポート時）**なので未処理例外の exit 1 になり、「阻害要因あり」と
     区別が付かない——契約の 3 値が 1 つ潰れる。
 
-    3 本の検証器（firstread・research・review）が同じ物を呼ぶ（以前は本ごとの写しで、順序が割れて実際に潰れた）。
+    検証器（research・doctor・review）が同じ物を呼ぶ（以前は本ごとの写しで、順序が割れて実際に潰れた）。
     """
     out = {}
     for name, args in rows.items():
@@ -141,7 +141,7 @@ def require_labels(name, labels, keys):
 
 def choices(keys, labels=None):
     """診断の文に出す、許す値の一覧。表示の語の表 `labels` に在るキーは「キー（語）」の組で、無いキーはキーのまま書く。
-    以前は doctor の関数と firstread のその場の式が別々に書き、厚みの一覧は check_thickness の呼ぶ側が組んで渡していた
+    以前は doctor の関数と、2026-12-16 に外した firstread-loop の検証器のその場の式が別々に書き、厚みの一覧は check_thickness の呼ぶ側が組んで渡していた
     （research は語を添えずにキーだけを渡していた）。2026-12-08 にここへ寄せた"""
     labels = labels or {}
     return "/".join(f"{k}（{labels[k]}）" if k in labels else k for k in keys)
@@ -214,8 +214,8 @@ def require_bool(rec, key, where, why=""):
 
 def require_fields(obj, fields, what, why, cond, numeric=()):
     """`what` が `cond` なので `fields` が要る、を検査する。**欠落と空を別の診断に分ける**（上の注記）。
-    状態ごとに要るフィールドを表に持つ検査（review の素材・俯瞰・問いの台帳と、firstread の素材）が共有する。
-    以前は本ごとに写していて、firstread だけが `not m.get(...)` のまま「要る」の誤りを残していた。
+    状態ごとに要るフィールドを表に持つ検査（review の素材・俯瞰・問いの台帳）が使う。
+    以前は本ごとに写していて、2026-12-16 に外した firstread-loop の検証器だけが `not m.get(...)` のまま「要る」の誤りを残していた。
 
     `numeric` は数で書くフィールドの名前。**縮退値を「埋まっている」と扱わない**ために、空の判定は
     型でなくフィールドの名前で免除する（0 が正しい値になるのは数のフィールドだけ。review の表は
@@ -234,7 +234,7 @@ def require_fields(obj, fields, what, why, cond, numeric=()):
 
 def check_material(materials, name, path, statuses, why, numeric=()):
     """素材 1 つの明示返答: 在ること・object であること・`status` が表 `statuses` に在ること・その状態で要るフィールド。
-    返答と状態を返す。review と firstread の素材の検査が共有する（以前は本ごとに同じ 8 行を写していた）。
+    返答と状態を返す。review の素材の検査が使う。
     `statuses` は状態の名前 → 要るフィールドを `fields` に持つ行の表、`why` は空のフィールドへの訳。"""
     if name not in materials:
         fail(f"{path}: 素材 '{name}' の返答が無い（明示返答は全素材に要る）")
