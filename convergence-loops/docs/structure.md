@@ -35,7 +35,7 @@ review_checks.py                 → review_rules.py・record_common.py
 review_across.py                 → review_rules.py・record_common.py
 review_report.py                 → review_rules.py・record_common.py
 review_rules.py                  → record_common.py
-research-record.py・doctor-record.py・firstread-record.py → record_common.py
+research-record.py・doctor-record.py → record_common.py
 dep-names.py                     → record_common.py（出力を UTF-8 にする関数だけ）
 record_common.py                 → （なし）
 comment_ratio.py                 → record_common.py（出力を UTF-8 にする関数だけ）
@@ -43,13 +43,13 @@ comment_ratio.py                 → record_common.py（出力を UTF-8 にす�
 
 矢印は「呼ぶ・import する」の向き。向きは一方向（入口 → 処理 → 下回り）で、逆向きと循環は無い。`tach.toml` に同じ向きを書いてあり、Tach（import の向きを検査し、`depends_on` に無い向きと循環を赤にするツール）が CI と軽い検査で見る。
 
-- `record_common.py`（下回り）: 検証器 4 本（`review-record.py`・`research-record.py`・`doctor-record.py`・`firstread-record.py`）が共有する土台。終了コードの約束（0 は阻害なし・1 は阻害あり・2 は記録が不正）を守る関数（`run`・`fail`）・出力を UTF-8 にする関数・記録を読む関数・型を確かめる部品（フィールドが無いときと空のときを別の診断にする `require_key`・`require_str`・`require_int`・`require_bool`・`require_fields`）・review と firstread の素材ごとの返答（素材が在る・状態の値が表に在る・その状態で要るフィールドが在る）の検査（`check_material`）・阻害要因を、決めた件数までだけ表示して 1 で終わる関数（`exit_on_blockers`）と、`doctor-record.py` と `research-record.py`（診断のループ doctor-loop と調査のループ research-loop の検証器）が調べる記録が同じ形で持つ項目の検査（`check_thickness` は厚みの値とその決め手・`check_gates` と `gate_blockers` は、検証器ごとのゲートの表〔`Gate` の行。ゲートは厚みに応じて通す検査のゲートで、行にはどの厚みから要るか・周ごとの判定を記録するか・要る整数のフィールド・省いたときに出す理由を書く〕を読んで確かめる・`check_sampling` は抜き取りが済みか該当なし+理由か・`check_convergence` は周の数と結末）。ほかを import しない
+- `record_common.py`（下回り）: 検証器 3 本（`review-record.py`・`research-record.py`・`doctor-record.py`）が共有する土台。終了コードの約束（0 は阻害なし・1 は阻害あり・2 は記録が不正）を守る関数（`run`・`fail`）・出力を UTF-8 にする関数・記録を読む関数・型を確かめる部品（フィールドが無いときと空のときを別の診断にする `require_key`・`require_str`・`require_int`・`require_bool`・`require_fields`）・review の素材ごとの返答（素材が在る・状態の値が表に在る・その状態で要るフィールドが在る）の検査（`check_material`）・阻害要因を、決めた件数までだけ表示して 1 で終わる関数（`exit_on_blockers`）と、`doctor-record.py` と `research-record.py`（診断のループ doctor-loop と調査のループ research-loop の検証器）が調べる記録が同じ形で持つ項目の検査（`check_thickness` は厚みの値とその決め手・`check_gates` と `gate_blockers` は、検証器ごとのゲートの表〔`Gate` の行。ゲートは厚みに応じて通す検査のゲートで、行にはどの厚みから要るか・周ごとの判定を記録するか・要る整数のフィールド・省いたときに出す理由を書く〕を読んで確かめる・`check_sampling` は抜き取りが済みか該当なし+理由か・`check_convergence` は周の数と結末）。ほかを import しない
 - `review-record.py`（入口）: review-loop の検証器。引数を見て、部品の関数を順に呼び、`--json` の口を持つ。判定の中身は持たない（`main` は呼ぶ順だけ）
   - `review_rules.py`: 語彙の表の正本（素材・R1〜R4 の判定・問いの台帳〔人に聞く候補の一覧〕の種類と状態など）と、表だけで答えが出る小さな述語（`targets`・`is_open`・`settled_state_errors` など）。記録を読まず、印字しない
   - `review_checks.py`: 記録の不正（2）に倒す検査のうち、1 周の記録だけで決まる物。ディレクトリの読み込み・1 周の形（素材・R1〜R4・units・問いの台帳）
   - `review_across.py`: 記録の不正（2）に倒す検査のうち、前の周の記録が要る物。周をまたぐ突合（持ち越しの連鎖・defer 台帳・問いの台帳の連続性・出どころの実在）・stuck（同じ [block] が 3 周続いた）の振り分けの漏れ
   - `review_report.py`: 検査を通った記録から、阻害要因（1）の一覧と、帰属（その阻害要因が、前の周から持ち越した未決の問いの答え待ちか）・連続 2 ラウンドの会計・持ち越し・scalar（周ごとの規模の数値。追加行の数など）・全周の履歴・人に聞く時の文を組んで出す。止める訳のキーは戻り値で入口に返す
-- `research-record.py`・`doctor-record.py`・`firstread-record.py`（入口）: review 以外の 3 つ（research・doctor・firstread）のループの検証器。1 本の中に、表・`validate`（記録の形）・`blockers`（阻害要因）・`main` を、この順に持つ。`validate` はフィールドごとの検査（`_check_<フィールド>`）を呼ぶ順だけを持つ
+- `research-record.py`・`doctor-record.py`（入口）: review 以外の 2 つ（research・doctor）のループの検証器。1 本の中に、表・`validate`（記録の形）・`blockers`（阻害要因）・`main` を、この順に持つ。`validate` はフィールドごとの検査（`_check_<フィールド>`）を呼ぶ順だけを持つ
 - `dep-names.py`（入口）: 手順書が名前で呼ぶ、別プラグイン pr-review-toolkit のエージェントとコマンドが、そのプラグインに今も在るかの照合
 - `comment-ratio.sh`（入口）: 差分の追加行に占める注釈の行数と比率（review-loop の手順書の P4 段が使う scalar。周ごとの規模の数値）を測る。引数を見て Python を選び、`comment_ratio.py` を起動するだけ。引数・出力・終了の値の契約はこのファイルの頭が正本
   - `comment_ratio.py`: 測る中身（git の差分を読み、Python は tokenize、C 系はコメントの行を数える）

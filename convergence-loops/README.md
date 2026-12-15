@@ -1,19 +1,18 @@
 # convergence-loops
 
-> Four Claude Code loops that keep reviewing, researching, diagnosing, or first-reading until they reach a fixed point, with the implementer and the grader held in separate contexts. The machine is only ever allowed to declare failure, never convergence.
+> Three Claude Code loops that keep reviewing, researching, or diagnosing until they reach a fixed point, with the implementer and the grader held in separate contexts. The machine is only ever allowed to declare failure, never convergence.
 >
 > **The instructions are in Japanese, but you don't have to read them — Claude does.** The skills' and commands' instructions and descriptions are in Japanese. The loops report back in *your* language, so they work whatever you speak. Japanese is kept for the prompts because the criteria lean on the imperative force of the original wording and a translation would loosen it. You only need to read `REVIEW.md` yourself if you want to grow the criteria.
 
-This plugin ships four loops that run until they converge. This README is for people who install the plugin and run the loops. If you want to change the review criteria, see the `REVIEW.md` paragraphs in [Dependencies and how you obtain them](#dependencies-and-how-you-obtain-them).
+This plugin ships three loops that run until they converge. This README is for people who install the plugin and run the loops. If you want to change the review criteria, see the `REVIEW.md` paragraphs in [Dependencies and how you obtain them](#dependencies-and-how-you-obtain-them).
 
 There is no CHANGELOG; changes are in the commit messages (https://github.com/raiki61/claude-plugins/commits/main). How versions are released (the version is the commit SHA; no git tags are created) is in [docs/releasing.md](../docs/releasing.md) (relative to the repository root; it is not in the copy installed as a plugin).
 
 - **`/review-loop`** — takes a code change you implemented and repeats review and fix until it converges
 - **`/research-loop`** — calibrates your assessment of a design, method, or technology choice against primary sources from industry and academia, then optimizes it for your domain
 - **`/doctor-loop`** — diagnoses the current state of the repository itself, read-only, and verifies improvement candidates (reduce, turn into a machine check, fix the structure, bring up to date) until no new findings appear, and returns **proposals only** (it applies no changes). It does not diagnose a change; it **diagnoses without waiting for a change**
-- **`/firstread-loop`** — checks whether a finished document gets through to people who did not write it, and **fixes the places where it did not**. Each time it starts a fresh reader role that does not know the document, **gives it only a task and has it search from the repository's entry point**, and collects **where it stopped, what it misunderstood after reading, and what questions came up while reading**. Questions that got no answer may be a hole in the design rather than a gap in the document, so they are kept, not filled in. It does not measure a readability score ── **the author cannot judge whether their own document is understandable**. That is the premise of this loop
 
-None of them is "do it once and stop". Each one **runs until it reaches a fixed point (zero findings for review, zero new discrepancies for research, zero new findings for diagnosis, zero new stumbling points for first-read), and if it does not reach it, reports that it did not**.
+None of them is "do it once and stop". Each one **runs until it reaches a fixed point (zero findings for review, zero new discrepancies for research, zero new findings for diagnosis), and if it does not reach it, reports that it did not**.
 
 ## How this differs from an ordinary review request
 
@@ -121,14 +120,13 @@ If you put a `REVIEW.md` at the root of the target repository, the perspectives 
 /review-loop                         after implementation, refactoring, or a bug fix
 /research-loop <what to look into>   to firm up a design document's grounds, choose a technology, or weigh approaches
 /doctor-loop                         when you want to dig up improvement candidates from the current state, without waiting for a change
-/firstread-loop <the reader's task>  after finishing a document, when you want to check it gets through
 ```
 
-`/review-loop` is for reviewing code changes, `/research-loop` for calibrating an assessment, and `/firstread-loop` for checking whether a document gets through to its readers. Do not use them the other way around.
+`/review-loop` is for reviewing code changes, `/research-loop` for calibrating an assessment, and `/doctor-loop` for diagnosing the current state. Do not use them the other way around.
 
 ## Role agents
 
-The subagents the 4 loops start are launched with the 6 role definitions bundled in `agents/`. A role = a combination of model × effort × allowed tools; the instruction files write only the role name, never a model name (copies rot).
+The subagents the 3 loops start are launched with the 5 role definitions bundled in `agents/`. A role = a combination of model × effort × allowed tools; the instruction files write only the role name, never a model name (copies rot).
 
 | Role | Job | Tools |
 |---|---|---|
@@ -137,7 +135,6 @@ The subagents the 4 loops start are launched with the 6 role definitions bundled
 | `cold-reader` | first-time reader cut off from context | **none** |
 | `judge` | expensive eye that hands down verdicts that cannot be overturned | Read / Glob / Grep / WebSearch / WebFetch |
 | `blind-judge` | expensive eye for independent derivation and cross-checking, cut off from the internals | **none** |
-| `reader` | the reader role of `/firstread-loop` | Read / Glob / Grep |
 
 No role has writing tools (Edit / Write). Only `investigator` has Bash, so the instruction file that starts it checks the working tree before and after — "do not rewrite" is not enforced by instruction alone. The 2 isolated roles are started with zero tools and read only the text pasted into the prompt — instead of telling them "do not read" and hoping they obey, they are made unable to read. How to change them is in `docs/customize.md`, 「役割 agent を変える」 (changing role agents).
 
@@ -162,8 +159,6 @@ Convergence means, for **2 consecutive rounds**, zero blockers, green CI, and ne
 | `gh` CLI | conflict check against concurrent PRs | on other hosts, substitute the equivalent command. If it cannot be substituted, the loop is made to report "could not check" |
 
 **What `/research-loop` calls**: `WebSearch` / `WebFetch`, the `Workflow` tool (in environments where it is not available, the instructions include a procedure to reproduce the same structure by starting `Agent`s in parallel), and Python (through `scripts/run-python.sh`) with the bundled `research-record.py` (validation of the run record — the source of truth for the required fields of the final report. In environments where it cannot be run, the instructions include a procedure to read the script body and check by eye)
-
-**What `/firstread-loop` calls**: Python (through `scripts/run-python.sh`) with the bundled `firstread-record.py` (validation of each round's record — its main purposes are **making it impossible to write "there was none" for material that was never asked about**, and confirming that answers written earlier actually exist as files)
 
 **What `/doctor-loop` calls**: read-only instruments that already exist in the target repository (lint, type checks, tests, etc.; if there are none, they are reported as "instruments that could not be tried"), and Python (through `scripts/run-python.sh`) with the bundled `doctor-record.py` (validation of the run record. The record is written **outside** the target repository's working tree — to stay compatible with the rule against changing it)
 

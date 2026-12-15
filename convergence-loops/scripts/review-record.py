@@ -85,7 +85,7 @@ import json
 import os
 import sys
 
-# 検証器 4 本が共有する土台（隣の record_common）。**`sys.path[0]` に頼らない**——
+# 検証器 3 本が共有する土台（隣の record_common）。**`sys.path[0]` に頼らない**——
 # importlib でパスから読み込まれる場でも効くように、自分の在り処から明示で足す。
 import pathlib  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # noqa: E402

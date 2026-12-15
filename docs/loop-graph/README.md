@@ -3,11 +3,13 @@
 
 **graphloops は 2026-12-06 にプラグインごと消した（タスク 1727d2）。** この文書の graphloops の記述は、記録として書き換えずに残す。`graphloops/` の下のパスとそれを打つコマンド（`graphloops/scripts/graphcheck.py` など）は、今の main には無いので打っても動かない。消す前の最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops 。
 
-このディレクトリ（`docs/loop-graph/`）の 5 つのファイルの読み方を書いた案内。読み手は、`convergence-loops` のループの仕組みを図で掴みたい人と、グラフ実行版プラグイン `graphloops` を直す人。急ぎの依頼や期限は無く、各ループの文書（`review-loop.md` など）を読む前に、凡例と「規律 → グラフの属性」を引くために使う。
+**firstread-loop（文書が初見の人に通じるかを確かめるループ）は 2026-12-16 に convergence-loops から外した（タスク 875bc0）。** この文書の firstread の記述は、記録として書き換えずに残す。外す前の最後の形は https://github.com/raiki61/claude-plugins/tree/de0ec3d43e2363e0b345b80400cabd5625dcb6d5/convergence-loops/skills/firstread-loop 。
+
+このディレクトリ（`docs/loop-graph/`）の 4 つのファイルの読み方を書いた案内。読み手は、`convergence-loops` のループの仕組みを図で掴みたい人と、グラフ実行版プラグイン `graphloops` を直す人。急ぎの依頼や期限は無く、各ループの文書（`review-loop.md` など）を読む前に、凡例と「規律 → グラフの属性」を引くために使う。
 
 ## このディレクトリは何か
 
-`convergence-loops` は、このリポジトリ（Claude Code のプラグインを集めた `claude-plugins`）が配る Claude Code のプラグイン（AI 開発支援ツール Claude Code に足す拡張）で、4 本のコマンド——`/review-loop`（コード変更のレビュー）・`/research-loop`（設計・手法・技術選定についての見立て〔こうすればよいという見込みや判断〕を、一次情報で確かめて直す）・`/doctor-loop`（リポジトリの現状診断）・`/firstread-loop`（文書が初見の人に通じるかの検証）——を持つ。それぞれが「結果が動かなくなるまで回す」ループで、回す手順は手順書（`convergence-loops/skills/<コマンド名>/` の `SKILL.md` と `references/`）に散文で、記録の検証は Python の検証器（`convergence-loops/scripts/<コマンド名>-record.py`）に書いてある。この 2 つが**正本**（本当の定義）で、このディレクトリ（`docs/loop-graph/`）にあるファイルはその**写し**である。以下、`commands/`・`scripts/`・`agents/` などの短いパスは `convergence-loops/` の中を指す（`commands/<loop>.md` は今の `skills/<loop>/` に当たる）。
+`convergence-loops` は、このリポジトリ（Claude Code のプラグインを集めた `claude-plugins`）が配る Claude Code のプラグイン（AI 開発支援ツール Claude Code に足す拡張）で、3 本のコマンド——`/review-loop`（コード変更のレビュー）・`/research-loop`（設計・手法・技術選定についての見立て〔こうすればよいという見込みや判断〕を、一次情報で確かめて直す）・`/doctor-loop`（リポジトリの現状診断）——を持つ。それぞれが「結果が動かなくなるまで回す」ループで、回す手順は手順書（`convergence-loops/skills/<コマンド名>/` の `SKILL.md` と `references/`）に散文で、記録の検証は Python の検証器（`convergence-loops/scripts/<コマンド名>-record.py`）に書いてある。この 2 つが**正本**（本当の定義）で、このディレクトリ（`docs/loop-graph/`）にあるファイルはその**写し**である。以下、`commands/`・`scripts/`・`agents/` などの短いパスは `convergence-loops/` の中を指す（`commands/<loop>.md` は今の `skills/<loop>/` に当たる）。
 
 ループごとに 2 ファイル 1 組:
 
@@ -16,7 +18,6 @@
 | review | `review-loop.json` | `review-loop.md` | （`/review-graph` は 2026-10-19 に消した。代わりに置いた `/works-factory` も 2026-12-06 に消した） |
 | research | `research-loop.json` | `research-loop.md` | `/research-graph` |
 | doctor | 無し | `doctor-loop.md` | 写しだけ |
-| firstread | 無し | `firstread-loop.md` | 写しだけ |
 
 JSON は各ループを「ノード（工程）＋依存＋外側の周回条件」のグラフとして持ち、グラフ実行版プラグイン `graphloops`（`graphloops/README.md`）の `scripts/graphcheck.py` が機械で確かめる。research と review の JSON は実行用のフィールド（ノードごとのプロンプト・返答の型・書き込み規則）も持ち、同じプラグインの engine で回せる。**doctor と firstread の JSON はこの差分（`graphloops` を足した一連の変更）から取り下げた**——engine（`graphloops` の、グラフを読んでノードを順に回す実行器）の実行経路に乗らない写し 1,123 行が、凍結した目的（review-loop が変更の初めに書いて以後は動かさない、変更の目的の文。この差分では review と research の 2 本を実行版にすること）の外に積まれていた。
 
