@@ -216,10 +216,14 @@ env_names |= set().union(*(re.findall(r"\bMULTI_ACCOUNT_[A-Z0-9_]+", q.read_text
 assert {"MULTI_ACCOUNT_CONFIG", "MULTI_ACCOUNT_GH_OWNERS"} <= env_names, "multi-account のコードから環境変数の名を拾えていない（走査が壊れている）"
 
 def wrong_pairs(pairs, label):
-    """名指しされたファイルにその定数が無い組を返す。**自己検査のために関数にしてある**
-    ——リポジトリには現に 1 件も無いので、外からは論理が効いているか測れない。"""
-    return [f"{label}: {tok}（{fn} に無い）" for fn, tok in pairs
-            if fn in by_file and tok not in by_file[fn]]
+    """名指しされたファイルにその定数が無い組と、名指しされたファイルがこの検査の読むコード（上の CODE）に無い組を返す。
+    **ファイルが無い組も黙って外さない**——前は `fn in by_file` で外していたので、ファイルを消すか改名すると、そのファイルを
+    名指す組は全部検査の外に落ちて緑のままだった（2026-12-16、タスク b77413。タスク 875bc0 の deep-review の指摘）。
+    **自己検査のために関数にしてある**——リポジトリには現に 1 件も無いので、外からは論理が効いているか測れない。"""
+    return [f"{label}: {tok}（{fn} に無い）" if fn in by_file
+            else f"{label}: {tok}（名指した {fn} が、この検査の読むコードに無い。消したか改名したなら名指しを直し、"
+                 "在るのに読まれていないなら scripts/doc-symbols.py の CODE に置き場を足す）"
+            for fn, tok in pairs if tok not in by_file.get(fn, ())]
 
 # 自己検査: 実在する「他所にだけ在る」組（`REQUIRED` は doctor / research にだけ在る）を
 # 同じ関数に通し、必ず 1 件返ることを見る。平坦な集合なら通ってしまう組である。
@@ -228,6 +232,9 @@ def wrong_pairs(pairs, label):
 PROBE = ("review-record.py", "REQUIRED")
 assert PROBE[1] in names, "自己検査の前提が崩れた（この名前がどこにも定義されていない）"
 assert wrong_pairs([PROBE], "self"), "自己検査: 組の照合が効いていない"
+# 名指したファイルが無い組も 1 件返ることを見る（ファイルが無い組を黙って外す形に戻ると、ここで赤になる）
+assert wrong_pairs([("no-such-file.py", PROBE[1])], "self"), "自己検査: 無いファイルを名指す組を外している"
+assert not wrong_pairs([("doc-symbols.py", "PAIR")], "self"), "自己検査: 在るファイルに在る定数の組を赤にしている"
 
 missing, used, paired = [], set(), 0
 for f in NAMED_IN:
