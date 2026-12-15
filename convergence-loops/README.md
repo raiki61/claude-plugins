@@ -12,7 +12,7 @@ There is no CHANGELOG; changes are in the commit messages (https://github.com/ra
 - **`/research-loop`** — calibrates your assessment of a design, method, or technology choice against primary sources from industry and academia, then optimizes it for your domain
 - **`/doctor-loop`** — diagnoses the current state of the repository itself, read-only, and verifies improvement candidates (reduce, turn into a machine check, fix the structure, bring up to date) until no new findings appear, and returns **proposals only** (it applies no changes). It does not diagnose a change; it **diagnoses without waiting for a change**
 
-None of them is "do it once and stop". Each one **runs until it reaches a fixed point (zero findings for review, zero new discrepancies for research, zero new findings for diagnosis), and if it does not reach it, reports that it did not**.
+None of them is "do it once and stop". Each one **runs until it reaches a fixed point (zero findings for review, zero new discrepancies for research, zero new findings for diagnosis), and if it does not reach it, reports that it did not**. "Reaches a fixed point" means the machine-counted blockers hit zero; the machine does not declare that this is convergence, a human does (see point 2 below).
 
 ## How this differs from an ordinary review request
 
