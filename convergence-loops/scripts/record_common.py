@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""検証器 3 本（<loop>-record.py）が共有する土台——契約の 3 値を守る口と、出力を UTF-8 にする口と、記録を読む口と、型を確かめる部品。
+"""検証器（<loop>-record.py）が共有する土台——契約の 3 値を守る口と、出力を UTF-8 にする口と、記録を読む口と、型を確かめる部品。
 
 **なぜ共有できるか。** 検証器は手順書が `scripts/<loop>-record.py` としてプラグインの中のパスで呼ぶ
 （2026-12-06 に消した graphloops の find_validator も、同じ置き場から解決していた）。どの入れ方でも `scripts/` ごと在るので、
@@ -214,7 +214,7 @@ def require_bool(rec, key, where, why=""):
 
 def require_fields(obj, fields, what, why, cond, numeric=()):
     """`what` が `cond` なので `fields` が要る、を検査する。**欠落と空を別の診断に分ける**（上の注記）。
-    状態ごとに要るフィールドを表に持つ検査（review の素材・俯瞰・問いの台帳）が使う。
+    状態ごとに要るフィールドを表に持つ検査が使う。
     以前は本ごとに写していて、2026-12-16 に外した firstread-loop の検証器だけが `not m.get(...)` のまま「要る」の誤りを残していた。
 
     `numeric` は数で書くフィールドの名前。**縮退値を「埋まっている」と扱わない**ために、空の判定は

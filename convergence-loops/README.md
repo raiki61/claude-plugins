@@ -1,10 +1,10 @@
 # convergence-loops
 
-> Three Claude Code loops that keep reviewing, researching, or diagnosing until they reach a fixed point, with the implementer and the grader held in separate contexts. The machine is only ever allowed to declare failure, never convergence.
+> Claude Code loops that keep reviewing, researching, or diagnosing until they reach a fixed point, with the implementer and the grader held in separate contexts. The machine is only ever allowed to declare failure, never convergence.
 >
 > **The instructions are in Japanese, but you don't have to read them — Claude does.** The skills' and commands' instructions and descriptions are in Japanese. The loops report back in *your* language, so they work whatever you speak. Japanese is kept for the prompts because the criteria lean on the imperative force of the original wording and a translation would loosen it. You only need to read `REVIEW.md` yourself if you want to grow the criteria.
 
-This plugin ships three loops that run until they converge. This README is for people who install the plugin and run the loops. If you want to change the review criteria, see the `REVIEW.md` paragraphs in [Dependencies and how you obtain them](#dependencies-and-how-you-obtain-them).
+This plugin ships loops that run until they converge. This README is for people who install the plugin and run the loops. If you want to change the review criteria, see the `REVIEW.md` paragraphs in [Dependencies and how you obtain them](#dependencies-and-how-you-obtain-them).
 
 There is no CHANGELOG; changes are in the commit messages (https://github.com/raiki61/claude-plugins/commits/main). How versions are released (the version is the commit SHA; no git tags are created) is in [docs/releasing.md](../docs/releasing.md) (relative to the repository root; it is not in the copy installed as a plugin).
 
@@ -12,7 +12,7 @@ There is no CHANGELOG; changes are in the commit messages (https://github.com/ra
 - **`/research-loop`** — calibrates your assessment of a design, method, or technology choice against primary sources from industry and academia, then optimizes it for your domain
 - **`/doctor-loop`** — diagnoses the current state of the repository itself, read-only, and verifies improvement candidates (reduce, turn into a machine check, fix the structure, bring up to date) until no new findings appear, and returns **proposals only** (it applies no changes). It does not diagnose a change; it **diagnoses without waiting for a change**
 
-None of them is "do it once and stop". Each one **runs until it reaches a fixed point (zero findings for review, zero new discrepancies for research, zero new findings for diagnosis), and if it does not reach it, reports that it did not**. "Reaches a fixed point" means the machine-counted blockers hit zero; the machine does not declare that this is convergence, a human does (see point 2 below).
+None of them is "do it once and stop". Each one **runs until it reaches a fixed point (zero findings for review, zero new discrepancies for research, zero new findings for diagnosis), and if it does not reach it, reports that it did not**.
 
 ## How this differs from an ordinary review request
 
@@ -126,7 +126,7 @@ If you put a `REVIEW.md` at the root of the target repository, the perspectives 
 
 ## Role agents
 
-The subagents the 3 loops start are launched with the 5 role definitions bundled in `agents/`. A role = a combination of model × effort × allowed tools; the instruction files write only the role name, never a model name (copies rot).
+The subagents the loops start are launched with the role definitions bundled in `agents/`. A role = a combination of model × effort × allowed tools; the instruction files write only the role name, never a model name (copies rot).
 
 | Role | Job | Tools |
 |---|---|---|

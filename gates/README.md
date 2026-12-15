@@ -526,7 +526,7 @@ Before, coldwrite, a separate plugin, read documents with a prompt-type hook bef
 to the tool, so with Edit it could read only the few replaced lines, not the whole document. It was moved to gates, coldwrite was removed from the marketplace, and
 the name was reassigned to gates with `renames` in `marketplace.json` (settings that had coldwrite enabled are rewritten by Claude Code to the gates name).
 
-coldread is for short texts read on their own; it does not check whether a reader can find and follow the documents of a whole repository from its entry point.
+coldread is for texts read on their own; it does not check whether a reader can find and follow the documents of a whole repository from its entry point.
 As a hook it works without being called.
 
 ## destgate — allowlist for post destinations (dormant by default)
