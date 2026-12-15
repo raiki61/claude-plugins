@@ -1230,6 +1230,7 @@ done
 
 1. origin/main の上で `bash scripts/code-dirt.sh` を打つ（ふだんは「当たりなし」で終了コード 0。1 なら、軽い検査を通らずに入った〔`--no-verify` の push など〕物が在る）。
 2. 線を外す印を数える: `git grep -nE 'noqa:[^#]*(C901|PLR0915)|jscpd:ignore' -- ':!works/'`。前の週より増えた印は、足した commit の結果報告に訳が在るかを見る（印は基準を緩めるのと同じ働きをする。基準のファイルの緩みは `--land` が出力に出して知らせるが、コードの中に足した印は知らせないので、ここで数える）。
+   線を外すもう 1 つの道は設定の見ない所（`ruff.toml` の per-file-ignores・`.jscpd.json` の ignore・`vulture.toml` の ignore_names・`scripts/code-dirt.sh` の外す形）なので、`git log --since=<前の回の日> -p -- ruff.toml .jscpd.json vulture.toml scripts/code-dirt.sh scripts/lint-requirements.txt` で、見ない所を足した commit が無いかも見る（足していれば、その commit の結果報告に訳が在るかを見る）。印の grep はこの台帳と `scripts/code-dirt.sh` の説明の文にも当たるので、その 2 件は数えない。
 3. 当たりの在る受け持ちごとに、その受け持ちの「担当」へ `--ask claude-plugins/<受け持ち>` で直しを頼む（「受け持ちなし」は `--ask claude-plugins/作業`）。文には出力の行を写す。1 つの受け持ちに 1 タスク。
 4. この下の「週ごとの数」に、日付・commit・当たりの数・線を外す印の数・頼んだタスク番号を足して、`--land` で入れる。
 5. `--remind-done` で今週のリマインダーを閉じ、`--remind ... --on <7 日後の 09:00>` で次の週を置く。
@@ -1237,6 +1238,7 @@ done
 ### 週ごとの数
 
 - 2026-12-08（基準）: 上の「2026-12-08 の基準」
+- 2026-12-15（main の ce9404a8）: `bash scripts/code-dirt.sh` は当たりなし（終了コード 0。ruff 0.14.8・vulture 2.16・jscpd 4.0.5）。線を外す印は 0 件（grep の当たり 2 件は上の説明の文）。2026-12-08 からの設定の変更は 3 つで、どれも見ない所を足していない: vulture を足した（タスク 2def17。ignore_names は標準ライブラリが名前で呼ぶ上書きなど訳つき）、消した attention の workflows/ と steps/ を指す見ない所を外した（タスク 90de0f）、説明の文の直し。頼んだタスクは無い。リマインダーは 20261208-015803-630aa8 を閉じ、次の週を 2026-12-22 09:00 に置いた（リマインダー 20261215-000356-8a5dc7。タスク 9fa091）。
 
 ## タスク a3dd60（2026-12-08、測りのスクリプトのうち実データで落ちる 2 本を直す。窓口から）
 
