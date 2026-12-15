@@ -5,11 +5,11 @@
 
 **firstread-loop（文書が初見の人に通じるかを確かめるループ）は 2026-12-16 に convergence-loops から外した（タスク 875bc0）。** この文書の firstread の記述は、記録として書き換えずに残す。外す前の最後の形は https://github.com/raiki61/claude-plugins/tree/de0ec3d43e2363e0b345b80400cabd5625dcb6d5/convergence-loops/skills/firstread-loop 。
 
-このディレクトリ（`docs/loop-graph/`）の 4 つのファイルの読み方を書いた案内。読み手は、`convergence-loops` のループの仕組みを図で掴みたい人と、グラフ実行版プラグイン `graphloops` を直す人。急ぎの依頼や期限は無く、各ループの文書（`review-loop.md` など）を読む前に、凡例と「規律 → グラフの属性」を引くために使う。
+このディレクトリ（`docs/loop-graph/`）のファイルの読み方を書いた案内。読み手は、`convergence-loops` のループの仕組みを図で掴みたい人と、グラフ実行版プラグイン `graphloops` を直す人。急ぎの依頼や期限は無く、各ループの文書（`review-loop.md` など）を読む前に、凡例と「規律 → グラフの属性」を引くために使う。
 
 ## このディレクトリは何か
 
-`convergence-loops` は、このリポジトリ（Claude Code のプラグインを集めた `claude-plugins`）が配る Claude Code のプラグイン（AI 開発支援ツール Claude Code に足す拡張）で、3 本のコマンド——`/review-loop`（コード変更のレビュー）・`/research-loop`（設計・手法・技術選定についての見立て〔こうすればよいという見込みや判断〕を、一次情報で確かめて直す）・`/doctor-loop`（リポジトリの現状診断）——を持つ。それぞれが「結果が動かなくなるまで回す」ループで、回す手順は手順書（`convergence-loops/skills/<コマンド名>/` の `SKILL.md` と `references/`）に散文で、記録の検証は Python の検証器（`convergence-loops/scripts/<コマンド名>-record.py`）に書いてある。この 2 つが**正本**（本当の定義）で、このディレクトリ（`docs/loop-graph/`）にあるファイルはその**写し**である。以下、`commands/`・`scripts/`・`agents/` などの短いパスは `convergence-loops/` の中を指す（`commands/<loop>.md` は今の `skills/<loop>/` に当たる）。
+`convergence-loops` は、このリポジトリ（Claude Code のプラグインを集めた `claude-plugins`）が配る Claude Code のプラグイン（AI 開発支援ツール Claude Code に足す拡張）で、コマンド——`/review-loop`（コード変更のレビュー）・`/research-loop`（設計・手法・技術選定についての見立て〔こうすればよいという見込みや判断〕を、一次情報で確かめて直す）・`/doctor-loop`（リポジトリの現状診断）——を持つ。それぞれが「結果が動かなくなるまで回す」ループで、回す手順は手順書（`convergence-loops/skills/<コマンド名>/` の `SKILL.md` と `references/`）に散文で、記録の検証は Python の検証器（`convergence-loops/scripts/<コマンド名>-record.py`）に書いてある。この 2 つが**正本**（本当の定義）で、このディレクトリ（`docs/loop-graph/`）にあるファイルはその**写し**である。以下、`commands/`・`scripts/`・`agents/` などの短いパスは `convergence-loops/` の中を指す（`commands/<loop>.md` は今の `skills/<loop>/` に当たる）。
 
 ループごとに 2 ファイル 1 組:
 
@@ -30,7 +30,7 @@ md は図と、図に落ちない説明（変わったこと・記録と検証�
 ## 凡例
 
 - **回す側** — ループを実行するメインのセッション（Claude Code の会話そのもの）。手順書ごとに呼び名が違う: review は **writer**（実装者）、research は **surveyor**（調査者）、doctor は **prospector**（走査者）、firstread は **author**（文書の作者。手順書は「あなた」と呼ぶ）
-- **役割 agent** — 回す側とは別の context（子の会話）で動く subagent。`agents/*.md` の 6 本——`inspector`（読むだけ）・`investigator`（読む＋shell＋web）・`judge`（覆せない判定を下す）・`blind-judge`（ツールなし・渡されたものだけから導出）・`cold-reader`（ツールなし・初見の読み手）・`reader`（firstread の読み役）。持てるツールは各ファイルの `tools:` が正本
+- **役割 agent** — 回す側とは別の context（子の会話）で動く subagent。`agents/*.md` の役——`inspector`（読むだけ）・`investigator`（読む＋shell＋web）・`judge`（覆せない判定を下す）・`blind-judge`（ツールなし・渡されたものだけから導出）・`cold-reader`（ツールなし・初見の読み手）。持てるツールは各ファイルの `tools:` が正本
 - **記録** — ループの実行結果を書く JSON。検証器はこれを読んで「収束を妨げるもの」を列挙し、終了コード 0（阻害なし）／1（阻害あり）／2（記録が不正）で返す。機械は不合格だけを宣言し、合格は宣言しない
 - **版** — プラグインの `.claude-plugin/plugin.json` にある `version` が正本。この文書には写さない（写した時点で固定され、次の pull で嘘になる）。実際にコマンドとして動く実体はインストール済みキャッシュで、作業ツリー（いま開いているリポジトリの中身）や `origin/main`（GitHub 上の最新）と版が違うことがある——見比べるなら、それぞれの `plugin.json` の `version` を見る
 

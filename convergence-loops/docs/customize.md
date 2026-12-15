@@ -28,7 +28,7 @@
 
 ## 役割 agent を変える
 
-3 ループが立てる subagent は `agents/` の 5 つの役割定義（`convergence-loops:<役割>`）で起動する。モデル・effort・持てるツールはそこが正本で、手順書は役割名しか書かない。
+ループが立てる subagent は `agents/` の役割定義（`convergence-loops:<役割>`）で起動する。モデル・effort・持てるツールはそこが正本で、手順書は役割名しか書かない。
 
 **手順書にモデル名を書き戻さないこと。** `tests/run.sh` がモデル名の出現（`model:` の形でも散文でも）と `general-purpose` の復活を検知して落ちる。
 

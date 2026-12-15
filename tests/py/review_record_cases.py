@@ -54,6 +54,8 @@ CASES = [
          "不正な記録は 1 と区別して落ちる: bad-status"),
     Case("clean-without-checked", ("clean-without-checked",), 2, "'checked' が要る",
          "不正な記録は 1 と区別して落ちる: clean-without-checked"),
+    Case("checked-object", ("checked-object",), 2, "'checked' は文か配列で書け",
+         "不正な記録は 1 と区別して落ちる: checked-object"),
     Case("bad-label", ("bad-label",), 2, "label が不正",
          "不正な記録は 1 と区別して落ちる: bad-label"),
     Case("drop-key", ("drop-key",), 2, "key が無い",
