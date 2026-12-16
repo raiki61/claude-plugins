@@ -166,6 +166,21 @@ class Answer(Settle):
         rows = deliver.records(str(self.inbox))
         self.assertEqual(schemacheck.check({"schema": ledger.SCHEMA, "rows": rows}, schemacheck.schema("ledger")), [])
 
+    def test_an_answer_to_an_outside_requester_is_refused_and_leaves_no_notice(self):
+        # 外の依頼元（「<口>:<名前>」。会話を持たない）が受けた結果報告の持ち主の問い: 答えを渡す先が無いので --answer は断り、知らせを置かない。
+        # 答えずに閉じる --settle はできる（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）
+        d4 = rid(503)
+        (self.inbox / "d4.md").write_text("+++\nopen = [{question = \"C か D か\", holder = \"owner:choose\"}]\n+++\n", encoding="utf-8")
+        deliver.log(str(self.inbox), {**delivered(d4, self.C, 700, [CHOOSE], str(self.inbox / "d4.md")), "status": "outside",
+                                      "to": {"name": "cli:muse", "wake": None}})
+        rc, out = self.call(settle=[f"{d4}#1"], answer=True, text="C にする")
+        self.assertNotEqual(rc, 0, out)
+        self.assertEqual(self.told, [])
+        self.assertEqual([r for r in self.settled() if r["deliver"] == d4], [])
+        rc, out = self.call(settle=[f"{d4}#1"], text="答えずに閉じる")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len([r for r in self.settled() if r["deliver"] == d4]), 1)
+
     def test_a_closed_question_gets_no_second_answer(self):
         self.call(settle=[f"{self.D3}#1"], answer=True, text="A にする")
         rc, out = self.call(settle=[f"{self.D3}#1"], answer=True, text="A にする")

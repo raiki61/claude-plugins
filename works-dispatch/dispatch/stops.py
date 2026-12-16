@@ -18,6 +18,7 @@ import convos
 import endings
 import ghx
 import gitx
+import inboxio
 import placeattrs
 import roster
 import wakenames
@@ -29,8 +30,8 @@ def stalled(attrs, settings_dir, company_of=None, now=time.time):
     """差し戻しを使い切って止まった部署を、依頼元の待ち受けへログの知らせ（wake.NOTE）で知らせる。依頼元の受信箱か会社が分からなければ
     知らせない（真偽を返す）。依頼元の待ち受けが今いなくても、張られればログの知らせで届く（結果報告の知らせと同じ宛て方）。"""
     inbox, boss = attrs.get("boss-inbox"), attrs.get("boss")
-    if not (inbox and boss and os.path.isdir(inbox)):
-        return False
+    if not (inbox and boss and os.path.isdir(inbox)) or inboxio.is_outside(boss):
+        return False   # 外の依頼元は待ち受けを持たず、台帳のタスクの状態を読みに来る（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）
     company = (company_of or (lambda x: convos.inbox_company(x, settings_dir, gitx)))(inbox)
     if not company:
         return False

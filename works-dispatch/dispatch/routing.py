@@ -229,7 +229,7 @@ def _outside_names(a, ports):
         if a.ask is None and a.note is None and a.settle is None:
             print("止めた: --via は --ask・--note・--settle と一緒にだけ使う")
             return 2
-        if not chat.session_of(ports.env) and not inboxio.NAME.fullmatch(a.from_name or ""):
+        if not chat.session_of(ports.env) and not inboxio.valid_name(a.from_name):
             print("止めた: --via で会話の外から打つときは、--from-name <名前>（[a-z0-9._-] の 1〜64 字。依頼元の名前は「<口>:<名前>」になる）が要る")
             return 2
     for flag, name in (("--task", a.task), ("--name", a.name), ("--desk", a.desk)):

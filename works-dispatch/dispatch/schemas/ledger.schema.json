@@ -19,7 +19,7 @@
           "cause": {"type": ["string", "null"]},
           "cause_boss": {"type": "object"},
           "from": {"type": ["object", "string", "null"],
-                   "properties": {"name": {"type": ["string", "null"], "description": "打った側の名前。API から来た note・settled の行と claim の行はトークンに結んだ名前（claim の行の CLI と stdio の MCP は local）。会話の外から外の口で出した ask の行は外の依頼元の名前「<口>:<名前>」（api:<トークンの名前>・mcp:local・cli:<--from-name>）。settled の行は session・place に加えて持つ"}}},
+                   "properties": {"name": {"type": ["string", "null"], "description": "打った側の名前。claim の行はトークンに結んだ名前（CLI と stdio の MCP は local）。会話の外から外の口で書いた ask・note・settled の行は外の依頼元の名前「<口>:<名前>」（api:<トークンの名前>・mcp:local・cli:<--from-name>）。settled の行は session・place に加えて持つ"}}},
           "via": {"type": "string", "enum": ["api", "mcp", "cli"], "description": "外の口（API・stdio の MCP・Claude Code の会話の外から打つ CLI）から来た行の入口（from の中でなく行の直下）"},
           "assignee": {"type": "string", "description": "ask の行の横取りの防止: 取れる取り手の名前の全体（<トークンの名前>/<名前> か local/<名前>）。効くのはそのタスク番号の最初の ask の行の物だけ"},
           "op": {"type": "string", "enum": ["acquire", "renew", "release"], "description": "claim の行の操作（取る・延ばす・外す）"},

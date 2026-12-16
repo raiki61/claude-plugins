@@ -68,6 +68,17 @@ def outside_name(via, name):
     return f"{via}:{name}"
 
 
+def valid_name(name):
+    """外の依頼元の名前の後ろ半分（--from-name・トークンの名前）の字の形か: [a-z0-9._-] の 1〜64 字。"""
+    return bool(NAME.fullmatch(name or ""))
+
+
+def requester_name(via, name, in_chat):
+    """行に書く打った者の名前: Claude Code の会話の外（in_chat が偽）から外の口（via）で打ったなら外の依頼元の名前「<口>:<名前>」、
+    ほかは name のまま。--ask・--note・--settle が同じこの決まりで名前を書く（同じ依頼元の行が、どの種類でも同じ名前になる）。"""
+    return outside_name(via, name) if via and not in_chat else name
+
+
 def is_outside(name):
     """依頼元の名前 name が外の依頼元の形（outside_name）か。外の依頼元へは、結果報告も知らせも会話の待ち受けに宛てない
     （台帳の結果報告の行を、依頼元が自分で読む）。"""

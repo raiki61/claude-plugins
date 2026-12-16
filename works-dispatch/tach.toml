@@ -436,7 +436,7 @@ depends_on = ["boardview", "mdview", "nodes.deliver", "notify", "taskcore"]
 
 [[modules]]
 path = "boardsettle"
-depends_on = ["boardview", "config", "convos", "filex", "gitx", "nodes.deliver", "ports", "says", "taskcore", "todo", "wakenames"]
+depends_on = ["boardview", "config", "convos", "filex", "gitx", "inboxio", "nodes.deliver", "ports", "says", "taskcore", "todo", "wakenames"]
 
 [[modules]]
 path = "board"
@@ -543,7 +543,7 @@ depends_on = ["deliver_target", "endings", "gitx", "nodes.deliver", "nodes.launc
 # 段 9（orders から分けた stops と unstick。orders が読むので、orders の 1 段下に置いた。タスク 4f1797）
 [[modules]]
 path = "stops"
-depends_on = ["config", "convos", "endings", "ghx", "gitx", "nodes.deliver", "nodes.provision", "nodes.wake", "placeattrs", "ports",
+depends_on = ["config", "convos", "endings", "ghx", "gitx", "inboxio", "nodes.deliver", "nodes.provision", "nodes.wake", "placeattrs", "ports",
     "roster", "taskclaim", "wakenames"]
 
 [[modules]]
@@ -627,9 +627,8 @@ depends_on = ["config", "deliver_target", "endings", "gitx", "nodes.clean", "nod
 
 [[modules]]
 path = "says"
-depends_on = ["convos", "deliver_target", "gitx", "installed", "nodes.deliver", "nodes.tools",
-    "nodes.tree", "nodes.wake", "orders", "ports", "queues", "roleload", "roster", "unstick", "wakemark", "wakenames", "wakequeue",
-    "wakestate"]
+depends_on = ["convos", "deliver_target", "gitx", "inboxio", "installed", "nodes.deliver", "nodes.tools", "nodes.tree", "nodes.wake", "orders",
+    "ports", "queues", "roleload", "roster", "unstick", "wakemark", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
 path = "wake_hook"
