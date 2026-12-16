@@ -590,7 +590,7 @@ depends_on = ["deliver_target", "ghx", "gitx", "landtidy", "nodes.batch", "nodes
 
 [[modules]]
 path = "orders"
-depends_on = ["askboss", "asknew", "askqueue", "convos", "deliver_front", "deliver_target", "endings", "gitx", "installed",
+depends_on = ["askboss", "asknew", "askqueue", "convos", "deliver_front", "deliver_target", "endings", "gitx", "inboxio", "installed",
     "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tools", "nodes.tree", "ports", "queues", "reorg", "roleload", "roster",
     "stops", "wakestate", "windows"]
 
@@ -692,7 +692,7 @@ depends_on = ["cleankeep", "config", "endings", "ghx", "gitx", "landtidy", "node
 
 [[modules]]
 path = "delivers"
-depends_on = ["askboss", "config", "convos", "deliver_close", "deliver_find", "deliver_front", "deliver_target", "endings", "gitx",
+depends_on = ["askboss", "config", "convos", "deliver_close", "deliver_find", "deliver_front", "deliver_target", "endings", "gitx", "inboxio",
     "installed", "nodes.deliver", "nodes.handover", "nodes.land", "nodes.tools", "nodes.tree", "nodes.wake", "orders", "ports", "roster",
     "says", "selfreview", "todo", "wakemark", "wakenames"]
 
@@ -766,9 +766,9 @@ depends_on = ["api_core", "areas", "boardview", "goals", "nodes.deliver", "ports
 # 段 19（routing は段 18 の apicmds を読む）
 [[modules]]
 path = "routing"
-depends_on = ["api_core", "apicmds", "board", "boardsettle", "calls", "catchup_depts", "catchups", "cleans", "compacts", "config", "convos", "delivers", "deptstart",
-    "endings", "goals", "handover", "inits", "landing", "landorder", "mcp_stdio", "move", "nudges", "orders", "queuecmds", "reminds", "rentfx",
-    "reorg", "retire", "rolelaunch", "says", "shapes", "starts", "todo"]
+depends_on = ["api_core", "apicmds", "board", "boardsettle", "calls", "catchup_depts", "catchups", "cleans", "compacts", "config", "convos",
+    "delivers", "deptstart", "endings", "goals", "handover", "inboxio", "inits", "landing", "landorder", "mcp_stdio", "move", "nudges",
+    "orders", "ports", "queuecmds", "reminds", "rentfx", "reorg", "retire", "rolelaunch", "says", "shapes", "starts", "todo"]
 
 # 段 20
 [[modules]]
