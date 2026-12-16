@@ -9,6 +9,7 @@ import unittest
 from .role_cases import SHAPE
 from .worlds import FlowWorld
 import deliver_close
+import inboxio
 import installed
 import deliver_front
 import wakenames
@@ -366,6 +367,51 @@ class FlowCheck(FlowWorld, unittest.TestCase):
         self.assertEqual(n["to"], wakenames.address("src", "工場の版の見張り"))
         self.assertEqual(deliver.records(self.inbox)[-1]["status"], deliver_close.POSTED)
         self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], self.g.worktree_attrs(self.place)["ask"])
+
+    def test_a_task_from_an_outside_requester_comes_back_by_the_ledger_without_a_notice(self):
+        # Claude Code の会話を持たない依頼元（Muse など）が、会話の外から CLI で頼んだタスク（--via cli --from-name）: 依頼元は外の依頼元
+        # 「cli:<名前>」になり、結果報告は待ち受けも会話も探さず、知らせを置かず、台帳の結果報告の行だけで返して結果報告済みにする。依頼元は
+        # --todo <タスク番号> --json の reports で要約のファイルを引く（設計 docs/specs/2026-12-16-outside-requester-design.md の 3・4）
+        inside = self.ports.env
+        self.ports.env = {k: v for k, v in inside.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--via", "cli", "--from-name", "muse")
+        self.assertEqual(rc, 0, out)
+        self.ports.env = inside
+        self.take_queued()
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual((attrs["boss"], attrs.get("boss-session")), ("cli:muse", None))
+        asked = next(r for r in deliver.records(self.inbox) if r.get("kind") == "ask" and r.get("id") == attrs["ask"])
+        self.assertEqual((asked["from"]["name"], asked["via"], asked.get("cause")), ("cli:muse", "cli", None))
+        self.ports.term.writes.clear()
+        summary = pathlib.Path(self.root).parent / "summary.md"
+        summary.write_text(GOOD, encoding="utf-8")
+        before = len(deliver.records(self.inbox))
+        rc, out = self.main(self.place, "--deliver", str(summary))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.prompts(), [])
+        self.assertEqual(self.deliver_notices(), [])
+        (record,) = [r for r in deliver.records(self.inbox)[before:] if r.get("kind") == "deliver"]
+        self.assertEqual((record["status"], record["to"]["name"], record["to"]["wake"]), (deliver_close.OUTSIDE, "cli:muse", None))
+        self.assertEqual(self.g.worktree_attrs(self.place)["delivered"], attrs["ask"])
+        rc, out = self.main(self.src, "--todo", attrs["ask"], "--json", "--all")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([x["path"] for x in json.loads(out)["reports"][attrs["ask"]]], [record["file"]])
+
+    def test_outside_requester_names_never_take_the_name_of_a_department(self):
+        # 外の依頼元の名前は「<口>:<名前>」の形だけで、部署と窓口の名前はこの形を取れない（結果報告と知らせが、同じ名前の部署の会話を再開させない）
+        for via in inboxio.VIA:
+            self.assertTrue(inboxio.is_outside(inboxio.outside_name(via, "muse")))
+        self.assertFalse(inboxio.is_outside("調べ"))
+        with self.assertRaises(ValueError):
+            inboxio.outside_name("cli", "Muse/1")
+        self.ports.env = {k: v for k, v in self.ports.env.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        for extra in ([], ["--from-name", "Muse/1"]):
+            rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて", "--via", "cli", *extra)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("--from-name", out)
+        rc, out = self.main(self.src, "--task", "cli:muse", "--branch", "b", "--brief", "f.md")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("部署と窓口の名前に使えない", out)
 
     def test_each_delivery_gets_its_own_file(self):
         summary = self.ask_then_summary(GOOD)

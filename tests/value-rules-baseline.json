@@ -131,11 +131,11 @@
  "works-dispatch/dispatch/asknew.py": {
   "rule3": 1
  },
+ "works-dispatch/dispatch/deliver_front.py": {
+  "rule3": 1
+ },
  "works-dispatch/dispatch/deliver_legacy.py": {
   "rule3": 14
- },
- "works-dispatch/dispatch/nodes/deliver.py": {
-  "rule3": 1
  },
  "works-dispatch/dispatch/terms.py": {
   "rule3": 1

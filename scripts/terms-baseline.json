@@ -26,6 +26,6 @@
  "tests/run/20-loop-records.sh": 1,
  "tests/run/40-gates-coldread.sh": 1,
  "tests/run/50-coldread-reply.sh": 1,
- "works-dispatch/dispatch/deliver_legacy.py": 1,
- "works-dispatch/dispatch/nodes/deliver.py": 2
+ "works-dispatch/dispatch/deliver_front.py": 2,
+ "works-dispatch/dispatch/deliver_legacy.py": 1
 }

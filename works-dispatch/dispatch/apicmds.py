@@ -26,14 +26,16 @@ def api_entries(cwd, env=None, run=subprocess.run, mcp=False):
     この dispatch.py を別の処理として打って通す（止める条件が CLI とずれない。--board の糸の中で print を拾い合わない。部署を立てる途中で
     落ちても --board を巻き込まない）。期限は足さない（D5。CLI の --ask を手で打つのと同じに、終わるまで待つ）。会話の id（chat.SESSION_ENV）は渡さない: --board を会話の中から立てても、API から来たタスクの
     依頼元はトークンの名前で、その会話ではない。
-    mcp が真（MCP の stdio。設計の 5）なら逆に、環境をそのまま渡し、--from-name を付けない: stdio のサーバーは MCP のクライアントの会話の
-    中で動くので、依頼元は CLI の --ask を打ったときと同じに、打った会話から決める。"""
+    mcp が真（MCP の stdio。設計の 5）なら逆に、環境をそのまま渡し、Claude Code の会話の中で動くなら --from-name を付けない: 依頼元は CLI の --ask を
+    打ったときと同じに、打った会話から決める。会話の外（Codex など）で動くなら --from-name に受け口の名前（local）を付け、依頼元を外の依頼元の
+    「mcp:local」にする（設計 docs/specs/2026-12-16-outside-requester-design.md の 3）。"""
     env = dict(os.environ if env is None else env)
     if not mcp:
         env.pop(chat.SESSION_ENV, None)
+    in_chat = mcp and bool(chat.session_of(env))
 
     def boss(req):
-        return [] if mcp else [f"--from-name={req['boss']}"]
+        return [] if in_chat else [f"--from-name={req['boss']}"]
 
     def call(args):
         import tempfile

@@ -32,7 +32,7 @@ from taskcore import ledger, states
 SCOPES = ("read", "ask", "owner")   # 範囲。後ろほど広い（owner は ask に加えて持ち主の問いを閉じられる）
 LOCAL = "local"                     # CLI と stdio の取り手の名前の前に付ける字。トークンの名前には使えない
 PAGE = "board"                      # --board のページの使い捨ての鍵（page_token）の名前。トークンの名前には使えない
-VIA = ("api", "mcp")
+VIA = inboxio.VIA                   # 行の直下の via の値（外の口。API・stdio の MCP・会話の外から打つ CLI）
 ID_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}\Z")          # inboxio.new_id の形
 QUESTION_RE = re.compile(r"(?:\d{8}-\d{6}-)?[0-9a-f]{6}(?:#\d+)?\Z")   # 問いの番号（--board と同じ <結果報告の番号>#<n>）
 FULL_NAME_RE = re.compile(r"[a-z0-9._-]{1,64}/[a-z0-9._-]{1,64}\Z")   # 取り手の名前の全体（<トークンの名前か local>/<claimant>）

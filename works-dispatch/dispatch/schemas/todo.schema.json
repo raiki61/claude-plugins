@@ -24,6 +24,9 @@
       }
     },
     "held_by": {"type": "array", "items": {"type": "string"}},
+    "reports": {"type": "object", "description": "出したタスク（木の子も）の結果報告の要約のファイル。鍵はタスク番号、値は時刻の順の並び。結果報告の無いタスクは入れない",
+                "additionalProperties": {"type": "array", "items": {"type": "object", "required": ["id", "at", "path", "from"],
+                                                                    "properties": {"id": {"type": ["string", "null"]}, "at": {"type": ["number", "null"]}, "path": {"type": "string"}, "from": {"type": ["string", "null"]}}}}},
     "summary": {
       "type": "object",
       "required": ["counts", "total", "done_ratio", "oldest_open", "filter"],
