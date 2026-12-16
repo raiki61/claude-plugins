@@ -25,7 +25,7 @@ import time
 import tomllib
 
 import filex
-from nodes import deliver
+import inboxio
 from taskcore import claim as C
 from taskcore import ledger, states
 
@@ -33,7 +33,7 @@ SCOPES = ("read", "ask", "owner")   # 範囲。後ろほど広い（owner は as
 LOCAL = "local"                     # CLI と stdio の取り手の名前の前に付ける字。トークンの名前には使えない
 PAGE = "board"                      # --board のページの使い捨ての鍵（page_token）の名前。トークンの名前には使えない
 VIA = ("api", "mcp")
-ID_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}\Z")          # deliver.new_id の形
+ID_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}\Z")          # inboxio.new_id の形
 QUESTION_RE = re.compile(r"(?:\d{8}-\d{6}-)?[0-9a-f]{6}(?:#\d+)?\Z")   # 問いの番号（--board と同じ <結果報告の番号>#<n>）
 FULL_NAME_RE = re.compile(r"[a-z0-9._-]{1,64}/[a-z0-9._-]{1,64}\Z")   # 取り手の名前の全体（<トークンの名前か local>/<claimant>）
 TITLE_MAX = 200
@@ -229,7 +229,7 @@ class Reservations:
 # ---- 受け口 ----
 
 def _digest(fields, who):
-    return deliver.digest(json.dumps({"who": who, **fields}, ensure_ascii=False, sort_keys=True))
+    return inboxio.digest(json.dumps({"who": who, **fields}, ensure_ascii=False, sort_keys=True))
 
 
 def _text(value, empty=False):
@@ -278,7 +278,7 @@ class Core:
         if body.get("id") is not None and not ID_RE.match(str(body["id"])):
             return 400, {"reason": "bad_request", "said": "id は YYYYMMDD-HHMMSS-<16 進の 6 字> の形"}
         fields = {k: body.get(k) for k in ("to", "title", "text", "under", "area", "single", "assignee")}
-        tid = body.get("id") or deliver.new_id(self.now())
+        tid = body.get("id") or inboxio.new_id(self.now())
         dig = _digest(fields, who)
         rec = self.res.live(tid)
         if rec is not None:
@@ -351,7 +351,7 @@ class Core:
         if refused:
             return refused
         if nid is None:
-            return self._note_now(tid, body["text"], who, via, deliver.new_id(self.now()))
+            return self._note_now(tid, body["text"], who, via, inboxio.new_id(self.now()))
         return self._note_once(tid, body, who, via, nid)
 
     def _note_home(self, tid):
@@ -395,7 +395,7 @@ class Core:
     def _note_logged(self, tid, nid):
         boxes = self.inbox_for(tid) or ()
         return any(r.get("kind") == "note" and r.get("id") == nid for b in dict.fromkeys(x for x in boxes if x)
-                   for r in deliver.records(b))
+                   for r in inboxio.records(b))
 
     # ---- 問いを閉じる ----
 
@@ -432,7 +432,7 @@ class Core:
         dest = boxes[0]
         full = f"{prefix}/{claimant}"
         with filex.lock(os.path.join(state_dir(self.env), "claims", f"{tid}{filex.LOCK_SUFFIX}")):
-            rows = ledger.merge(*[deliver.records(b) for b in dict.fromkeys(x for x in boxes if x)])
+            rows = ledger.merge(*[inboxio.records(b) for b in dict.fromkeys(x for x in boxes if x)])
             task = (ledger.build(rows).get("tasks") or {}).get(tid)
             if task is None:
                 return 404, {"reason": "not_found"}
@@ -443,7 +443,7 @@ class Core:
                 row = {**ans["row"], "id": tid, "from": {"name": prefix}}
                 if via:
                     row["via"] = via
-                deliver.log(dest, row)
+                inboxio.log(dest, row)
         out = {"id": tid, "lease": ans.get("lease")}
         if ans.get("reason"):
             out["reason"] = ans["reason"]
