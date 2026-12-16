@@ -33,6 +33,17 @@
 
 `nodes/deliver.py` は、分けた名前を呼ぶ側のために読み直して出す（芯を切り出したときと同じ移し方。芯の設計の 7 の手順 2）。works-dispatch を別のプロセスや言語で受ける側に替えるときは、書式・受信箱と台帳・射影・受け口の層をそのまま使い、受けて動かす側と、受け口の層に渡す入口の関数を差し替える。
 
+### Ports and Adapters に当てた形
+
+この切り分けは、Alistair Cockburn の Ports and Adapters（ヘキサゴナルアーキテクチャ）の形に合わせる。目的は「Allow an application to equally be driven by users, programs, automated test or batch scripts」で、守る決まりは「code pertaining to the inside part should not leak into the outside part」（https://alistair.cockburn.us/hexagonal-architecture/ ）。
+
+- **内側**: 書式・受信箱と台帳の読み書き・射影。外のどの道具（herdr・Claude Code・HTTP）も知らない。Tach が内側から外側への import を赤にする。
+- **動かす側のポート（primary port）**: タスクを出す・足しを書く・問いを閉じる・タスクを取る・射影を読む、の操作。形は CLI の `--ask`・`--note`・`--settle`・`--claim`・`--todo` で、受け口の層がこれを値で返す。
+- **動かす側のアダプター**: Claude Code の会話（部署・窓口・持ち主）、外のエージェントが打つ CLI（`--via cli`）、HTTP の API、stdio の MCP。どれも同じポートを通るので、止める条件と台帳の行は口に依らず同じ。
+- **動かされる側のポートとアダプター（secondary）**: タスクを受けた部署を立てて渡す・結果報告を依頼元へ届ける。アダプターは herdr と Claude Code の会話と待ち受け（`asknew.py`・`delivers.py`・`wake_*.py`）。外の依頼元へは届けるアダプターを持たず、台帳に置くだけにする（4）。
+
+Claude Code のアダプターは、Claude Code にしか無い働きを持ってよく、この切り分けはそれを減らさない（持ち主の言葉「今までのClaudeCodeだからこそできる恩恵は失いたくないよね」）。外の依頼元の道は、依頼元の名前が「<口>:<名前>」のときだけ分かれる別の枝で、会話の依頼元の道の判定と動きは替えていない。Claude Code の側で効き続ける働きは、Stop フックの差し戻し（結果報告まで止まらせない）・待ち受け（知らせを会話へ渡し、止まった会話を再開させる）・部署の会話の起動と順番待ち・結果報告の検査（会社の形の `deliver_check`）と要約の項目の検査・`--land` のゲート・`--compact` の区切り・スキルとサブエージェント・役の本文をフックで足すこと。外の依頼元から出たタスクも、受けるのは Claude Code の部署の会話なので、受けた側ではこの働きが全部効く。
+
 ## 3. 外の依頼元の名前
 
 外の依頼元の名前は「<口>:<名前>」にする。
