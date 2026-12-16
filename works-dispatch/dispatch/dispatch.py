@@ -335,9 +335,9 @@ def _parser_api(ap):
                     "WORKS_DISPATCH_SCOPE の read か ask。docs/api.md の「MCP の stdio」）")
     # API の値を返す入口（apicmds.api_entries）が、CLI と同じ入口を打つときに渡す。人は打たない
     ap.add_argument("--id", dest="given_id", help=argparse.SUPPRESS)
-    ap.add_argument("--via", choices=api_core.VIA, help="--ask・--note・--settle と一緒に: 外の口から来た印。Claude Code の会話の外から打つ"
+    ap.add_argument("--via", choices=api_core.VIA, help=f"--ask・--note・--settle と一緒に: 外の口から来た印。{chat.NAME} の会話の外から打つ"
                     "エージェントは cli と --from-name <名前> を付け、依頼元を外の依頼元「cli:<名前>」にする（結果報告は会話を再開させず台帳の行で返る。"
-                    "--todo <タスク番号> --json で読む。docs/api.md の「Claude Code の外のエージェントから CLI で」）")
+                    "--todo <タスク番号> --json で読む。docs/api.md）")
     ap.add_argument("--result", help=argparse.SUPPRESS)
 
 

@@ -38,7 +38,7 @@ import deliver_target
 import wakemark
 import wakenames
 from nodes import deliver, handover, land, tools, tree, wake
-from ports import term
+from ports import chat, term
 
 
 def deliver_summary(a, ports, cwd):
@@ -327,16 +327,12 @@ def _find_boss(d):
     止めるなら終了の値。"""
     attrs, inbox = d.attrs, d.inbox
     d.outside = inboxio.is_outside(attrs.get("boss"))
-    if d.outside:
-        # 外の依頼元（Claude Code の会話を持たない依頼元。設計 docs/specs/2026-12-16-outside-requester-design.md の 4）: 会話も待ち受けも探さず、
-        # 知らせも置かない。依頼元は台帳の結果報告の行と要約のファイルを自分で読む（MCP の Tasks と A2A の、受ける側が状態を持ち、頼んだ側が
-        # 読みに来る形）
-        d.how = (f"依頼元 {attrs['boss']} は Claude Code の会話を持たない外の依頼元なので、知らせを置かず、台帳の結果報告の行で返す"
+    if d.outside:   # 会話も待ち受けも探さず、知らせも置かない。依頼元が台帳を読みに来る（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）
+        d.how = (f"依頼元 {attrs['boss']} は {chat.NAME} の会話を持たない外の依頼元なので、知らせを置かず、台帳の結果報告の行で返す"
                  f"（依頼元は --todo {attrs.get('ask') or '<タスク番号>'} --json か API で読む）")
         if not inbox:
             print("\n".join(d.notes + ["止めた: 依頼元の受信箱が分からない（属性 company.boss-inbox が無い）"]))
-            return 1
-        return None
+        return None if inbox else 1
     d.to, d.heard = convos.listener(inbox, inbox and convos.inbox_company(inbox, d.settings, d.ports.git), attrs.get("boss"))
     if not d.heard and inbox and attrs.get("boss-session"):
         # 依頼元の名前で待ち受けが引けない（前の版は会話の一覧の名前を依頼元に書いた。place_name）: 頼んだ会話の id で引く
