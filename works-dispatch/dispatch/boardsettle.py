@@ -15,6 +15,7 @@ import config
 import convos
 import filex
 import gitx
+import inboxio
 import says
 import todo
 import wakenames
@@ -94,8 +95,8 @@ def _answer_to(a, ports, chosen):
         return None
     to = _reply_to(next(iter(chosen.values())), a, ports)
     if not to:
-        print("止めた: 問いを載せた結果報告の行に、受けた会話の宛先（to.wake か to.name）が無いので、答えを届ける先が決まらない。"
-              "答えを依頼元に伝えてから、--answer なしで閉じる")
+        print("止めた: 問いを載せた結果報告の行に、受けた会話の宛先（to.wake か to.name）が無いか、受けたのが会話を持たない外の依頼元なので、"
+              "答えを届ける先が決まらない。答えを依頼元に伝えてから、--answer なしで閉じる")
     return to
 
 
@@ -202,6 +203,8 @@ def _reply_to(q, a, ports):
     reply = q.get("reply") or {}
     if reply.get("wake"):
         return reply["wake"]
+    if inboxio.is_outside(reply.get("name")):
+        return None   # 外の依頼元は会話の待ち受けを持たず、答えを渡す先が無い（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）
     inbox = os.path.dirname(q.get("file") or "")
     if not (reply.get("name") and inbox):
         return None
@@ -259,8 +262,8 @@ def _write_marks(a, ports, cwd, common, marks, whole, sent=None):
         inbox = place if place and os.path.isfile(os.path.join(place, deliver.LOG)) else here
         row = {"id": deliver.new_id(ports.now()), "kind": SETTLED, "at": ports.now(), "deliver": d, "ask": v["ask"],
                "n": None if whole[d] else sorted(v["n"]), "from": {"session": sid, "place": cwd}}
-        if getattr(a, "from_name", None):
-            row["from"]["name"] = a.from_name   # API から閉じた物はトークンの名前（設計の 3）
+        if getattr(a, "from_name", None):   # 会話の外から外の口で閉じた物は外の依頼元の名前（inboxio.requester_name）
+            row["from"]["name"] = inboxio.requester_name(getattr(a, "via", None), a.from_name, sid)
         if getattr(a, "via", None):
             row["via"] = a.via
         if why or v["why"]:

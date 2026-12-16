@@ -12,6 +12,7 @@ import types
 
 import convos
 import gitx
+import inboxio
 import installed
 import orders
 import queues
@@ -40,7 +41,7 @@ def _sender(a, ports, cwd, sessions_):
     アカウントは --from-account、無ければ会話の一覧で引いた物。"""
     sid = chat.session_of(ports.env)
     found_account, found_name = ports.caller(sessions_)
-    name = a.from_name or roster.place_name(cwd, sid, ports) or found_name
+    name = inboxio.requester_name(getattr(a, "via", None), a.from_name, sid) or roster.place_name(cwd, sid, ports) or found_name
     return sid, name, {"name": name, "account": a.from_account or found_account, "session": sid, "place": cwd}
 
 

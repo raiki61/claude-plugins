@@ -332,8 +332,7 @@ class _Asking(asknew.NewDept):
         self.inbox = deliver.inbox_of(self.common)
         # 会話の外から外の口（--via）で打ったタスクの依頼元は、外の依頼元の名前「<口>:<名前>」（inboxio.outside_name）。会話の待ち受けの宛先と
         # 重ならないので、結果報告と知らせは会話を再開させず、台帳の行で依頼元へ返る（設計 docs/specs/2026-12-16-outside-requester-design.md の 3・4）
-        outside = inboxio.outside_name(a.via, a.from_name) if getattr(a, "via", None) and not sid else None
-        named = outside or a.from_name or roster.place_name(self.here, sid, ports)
+        named = inboxio.requester_name(getattr(a, "via", None), a.from_name, sid) or roster.place_name(self.here, sid, ports)
         if not named and sid and not getattr(a, "from_boss", None) and not getattr(a, "tool_boss", None):
             # 会社の形に desk_role が在る会社の本社の会話は、初めて頼むときに窓口に名付ける（reorg.auto_desk。タスク ee7368）
             import reorg   # 窓口の名付けは --ask のときだけ要る。Stop フック（orders.py stop）が読み込む物を増やさないため、ここで読む
