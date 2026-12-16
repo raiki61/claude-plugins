@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """deliver ノード: 依頼と結果報告（会社の形の設計 4.5・4.10 の 3・9.2）の中身。宛先と依頼元の窓を決め、要約の項目を確かめ、受信箱に
 記録を残し、会話に渡す 1 行を作る（窓には打たず、ログの知らせとして待ち受けが渡す）。流れ（どの順に呼ぶか）は orders.py が持つ。
-宛先と依頼元の窓の決め方は deliver_target.py、頭書きの読み・書き方の文は deliver_front.py、頭書きの無い古い物の読みは deliver_legacy.py に分けた
-（このファイルは要約の項目の検査・受信箱の記録・結果報告の検査・会話に渡す 1 行・Stop フックの判定を持つ）。
+宛先と依頼元の窓の決め方は deliver_target.py、タスクと要約の書式（頭書き・書き方の文・要約の項目の読みと検査）は deliver_front.py、
+受信箱と台帳の読み書きは inboxio.py、頭書きの無い古い物の読みは deliver_legacy.py に分けた（このファイルは部署の属性の読み書き・結果報告の検査・
+会話に渡す 1 行・Stop フックの判定を持ち、分けた名前を呼ぶ側のため読み直して出す）。
 
 - 宛先: 「会社/役」か部署の名前か会社の名前。会社を省けば頼む側の会社。部署の名前（属性 company.name）が先に当たる。会社の名前
   だけなら、その会社の窓口（本社の、--desk で名付けた会話）に届ける。役で宛てたときは、その役の
@@ -26,72 +27,26 @@
   endings.stop_after が持つ。
 """
 
-import hashlib
 import json
 import os
 import re
 import shlex
-import time
-import uuid
 
 import deliver_front
 import filex
 import gitx
+from deliver_front import (  # noqa: F401  要約の項目の書式は deliver_front.py へ分けた。呼ぶ側のため名前を読み直して出す
+    BRANCH_ITEM, CONCLUSION_ITEM, CONCLUSION_LINES, DEFAULT_ITEMS, ENGLISH, FENCE, ITEM_ALIASES, OPEN, PREAMBLE, REVIEW, TIGHT, URL,
+    URL_ITEMS, canon, check, parse, required_items, summary_text, unsure_problems)
+from inboxio import digest, log, new_id, put, records  # noqa: F401  inboxio.py へ分けた名前を、呼ぶ側のため読み直して出す
 from taskcore.ledger import INBOX, LOG, closed_ids, common_of_inbox, inbox_of, open_asks  # noqa: F401  芯へ移した名前を、呼ぶ側のため読み直して出す
 from taskcore.questions import OWNER_KEYS  # noqa: F401
 
-DEFAULT_ITEMS = ("結論", "決め手", "未解決の質問", "ブランチ")
-BRANCH_ITEM = "ブランチ"                 # 書かなければ部署のブランチを機械が足す項目
-OPEN = "未解決の質問"                      # 頭書きの open から作る項目（本文に見出しで書かない）
-# 頭書きの review から作る項目（本文に見出しで書かない）。既定の項目に入れず、会社の形の役の deliver に書いた役だけに求める（コードを
-# 直さない調べものの役には要らない）。main に入れる前に、会話の文脈を持たない見直し役に変更を見せたかを、結果報告で機械が確かめる
-# （Anthropic の evaluator の、作り手と別の見直し役が判定の語を 1 行目に返す形。https://github.com/anthropics/cwc-long-running-agents/blob/main/claude-code-config/.claude/agents/evaluator.md ）
-REVIEW = "見直し"
-# 項目の前の名前 → 今の名前（IT の定着語に替える前の名前。前の版の役の本文や会社の形の deliver に従って書いた要約も通す）
-ITEM_ALIASES = {"枝": BRANCH_ITEM, "残った疑問": OPEN}
-CONCLUSION_ITEM, CONCLUSION_LINES = "結論", 3
-URL_ITEMS = ("決め手",)            # 原典の URL を含むこと
-URL = re.compile(r"https?://\S+")
 SHORT_TEXT = 400                  # これより長いか改行を含むタスクの文は、本文を窓に打たず受信箱のファイルを指す
 STOP_LIMIT = 3                    # 同じ会話・同じタスクで Stop フックが差し戻す上限
 
 
-# ---- 受信箱と記録 ----
-
-def digest(text):
-    """タスクの本文の指紋（前後の空白を除いた字の sha256）。同じ中身のタスクを 2 度積まない見分けに使う。"""
-    return hashlib.sha256((text or "").strip().encode("utf-8")).hexdigest()
-
-
-def new_id(now, rand=None):
-    """タスク番号。時刻（UTC）と短い乱数。"""
-    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now))
-    return f"{stamp}-{rand or uuid.uuid4().hex[:6]}"
-
-
-def put(inbox, name, text):
-    """受信箱に本文を 1 件置き、そのパスを返す。"""
-    os.makedirs(inbox, exist_ok=True)
-    path = os.path.join(inbox, name)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text if text.endswith("\n") else text + "\n")
-    return path
-
-
-def log(inbox, record):
-    """受信箱のログ（log.jsonl）に 1 行足す（ロックを持って足す。filex.append_line）。"""
-    filex.append_line(os.path.join(inbox, LOG), json.dumps(record, ensure_ascii=False, sort_keys=True))
-
-
-def records(inbox):
-    """受信箱のログの行の並び。書きかけの最後の行（改行の前）は読まない（待ち受けが読む間に書かれることがある）。読めない行は飛ばし、
-    標準エラーに知らせる（filex.read_jsonl。黙って飛ばすと、その行のタスクや結果報告が無かったのと同じに見える）。"""
-    path = os.path.join(inbox, LOG)
-    got = filex.read_jsonl(path)
-    if got.bad:
-        filex.warn("注記: " + filex.bad_text(path, got.bad) + "（その行を飛ばして読んだ）")
-    return got.rows
-
+# ---- 受信箱と記録（読み書きは inboxio.py に分けた。呼ぶ側のため名前を読み直して出す） ----
 
 # 保留にしたタスク（--wait <訳> --park）: JSON の並び。1 件は {id, why, at, boss, boss-session, boss-account, boss-pane, boss-inbox}
 PARKED = "parked"
@@ -168,85 +123,6 @@ def park_record(attrs, cwd, why, at, auto=None):
             "from": {"name": attrs.get("name"), "session": attrs.get("session"), "place": cwd}, **({"auto": auto} if auto else {})}
 
 
-def unsure_problems(items):
-    """未解決の質問の外の項目に「要確認」が在れば、その違反の並び（頭書きの [[open]] に移して担当者を付ける。my_notes の決まりを移した）。"""
-    return [f"「{name}」に「要確認」がある。頭書きの [[open]] に移して holder（担当者）を付ける" for name, body in items.items()
-            if name != OPEN and "要確認" in (body or "")]
-
-
-# ---- 要約の項目 ----
-
-def required_items(role):
-    """その役の必須の項目。role は会社の形の役の項目（role ノードが [[roles]] から読んだ物。無ければ None）で、deliver が有れば
-    それを、無ければ既定の項目を使う。"""
-    return [ITEM_ALIASES.get(x, x) for x in (role or {}).get("deliver") or DEFAULT_ITEMS]
-
-
-# 既定の項目の英語の名前（見出しを英語で書いても同じ項目に当たる。大文字と小文字は見ない）
-ENGLISH = {"conclusion": "結論", "evidence": "決め手", "open questions": OPEN, "branch": BRANCH_ITEM}
-TIGHT = re.compile(r"^ {0,3}(#{1,6})(\S.*?)[ \t]*$")   # # の後ろに空白の無い行（CommonMark では見出しでない。決まった項目の名前のときだけ見出しに読む）
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-PREAMBLE = ""   # parse が返す、最初の見出しの前の字の鍵
-
-
-def canon(name):
-    """見出しの名前 → 項目の名前（飾りの ** と終わりの「:」を外し、前の名前・英語の名前を今の名前に替える）。"""
-    name = name.strip().strip("*").strip().rstrip(":：").strip().strip("*").strip()
-    return ITEM_ALIASES.get(name) or ENGLISH.get(name.casefold()) or name
-
-
-def parse(text, names=()):
-    """要約の本文（頭書きを除いた物）から {項目: 本文}。項目は見出し（`## 結論`）で始まり、次の同じか浅い見出しまで続く（深い見出しと
-    コードブロックの中は本文）。見出しの名前は決まった項目でなくても落とさない（決まった項目の外の見出しのセクションを、知らせずに落として
-    送っていた。タスク番号 6a65a9）。names（決まった項目）だけは行の頭の札（`結論: …`）でも始められる。前の名前・英語の名前で書いた物は今の
-    名前で返す。最初の項目の前に字が在れば、それを PREAMBLE の鍵で返す（送る側が止める）。"""
-    known = set(names) | {old for old, new in ITEM_ALIASES.items() if new in names}
-    alt = "|".join(re.escape(n) for n in sorted(known, key=len, reverse=True))
-    # 行の頭の札は日本語の名前だけ（英語の名前を札に読むと、本文の「Branch: …」の行で項目が切り替わる）
-    label = re.compile(rf"^\s*(?:[-*]\s+)?(?:\*\*)?({alt})(?:\*\*)?\s*[:：]\s*(.*)$") if known else None
-    items = set(names) | {OPEN}   # 深さに依らず項目を始める見出し（「# 結果報告」の下の「## 結論」も、「### 未解決の質問」も項目にする）
-    out, cur, level, fence = {PREAMBLE: []}, PREAMBLE, 0, None
-    for line in text.splitlines():
-        f = FENCE.match(line)
-        if fence:
-            fence = None if f and f.group(1)[0] == fence[0] and len(f.group(1)) >= len(fence) else fence
-        elif f:
-            fence = f.group(1)
-        else:
-            h = deliver_front.HEADING.match(line)
-            h = h if h and h.group(2) else (t if (t := TIGHT.match(line)) and canon(t.group(2)) in items else None)
-            if h and (cur == PREAMBLE or len(h.group(1)) <= level or canon(h.group(2)) in items):
-                cur, level = canon(h.group(2)), len(h.group(1))
-                out.setdefault(cur, [])
-                continue
-            m = label.match(line) if label else None
-            if m:
-                cur, level = canon(m.group(1)), 6
-                out.setdefault(cur, []).append(m.group(2))
-                continue
-        out[cur].append(line)
-    got = {k: "\n".join(v).strip() for k, v in out.items()}
-    if not got[PREAMBLE]:
-        del got[PREAMBLE]
-    return got
-
-
-def check(items, required):
-    """欠けている項目の訳の並び（空ならそろっている）。"""
-    out = []
-    for name in required:
-        body = items.get(name, "")
-        if not body:
-            out.append(f"{name}（頭書きの open が無い。疑問が無ければ open = []）" if name == OPEN else
-                       f"{name}（頭書きの [review] が無い。まだなら、main に入れる前の見直しとして今ブランチの差分を見直し役に見せ、"
-                       "直しを main に入れてから書く。見せないなら by = \"none\" と why に訳）" if name == REVIEW else f"{name}（無いか空）")
-        elif name == CONCLUSION_ITEM and len([x for x in body.splitlines() if x.strip()]) > CONCLUSION_LINES:
-            out.append(f"{name}（{CONCLUSION_LINES} 行を超える）")
-        elif name in URL_ITEMS and not URL.search(body):
-            out.append(f"{name}（原典の URL が無い）")
-    return out
-
-
 GATE_TAIL = 20   # 結果報告の検査が通らなかったとき、部署に返す検査の出力の終わりの行数
 
 
@@ -276,12 +152,6 @@ def absent_files(command, place):
         return []
     return [w for w in words if not w.startswith("-") and not os.path.isabs(w) and ("/" in w or os.path.splitext(w)[1])
             and not os.path.exists(os.path.join(place, w))]
-
-
-def summary_text(items, required):
-    """受信箱に置く要約の本文（項目の順は必須の並び、その後に書かれた順）。"""
-    order = list(required) + [k for k in items if k not in required]
-    return "\n\n".join(f"## {k}" + (f"\n{items[k]}" if items[k] else "") for k in order if k in items)
 
 
 def flat(text):

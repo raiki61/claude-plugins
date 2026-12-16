@@ -226,7 +226,13 @@ depends_on = ["known_keys", "ports", "vendor.claude_auth", "vendor.multi_account
 path = "nodes.clean"
 depends_on = ["cleankeep", "filex", "gitx", "ports"]
 
-# nodes/deliver.py から分けた共有の部品（宛先の決め方・頭書きの読みと書き方の文・頭書きの無い古い物の読み。ノードも流れも読まない）
+# nodes/deliver.py から分けた共有の部品（宛先の決め方・タスクと要約の書式・受信箱と台帳の読み書き・頭書きの無い古い物の読み。ノードも流れも読まない）。
+# 書式（deliver_front）と受信箱と台帳の読み書き（inboxio）は、部署の属性・herdr・Claude Code の会話を知らない部品で、受け口の層（api_core）は
+# この 2 つと芯だけを読む（設計 docs/specs/2026-12-16-outside-requester-design.md の 2）
+[[modules]]
+path = "inboxio"
+depends_on = ["filex", "taskcore"]
+
 [[modules]]
 path = "deliver_target"
 depends_on = ["gitx", "ports"]
@@ -241,7 +247,7 @@ depends_on = ["deliver_front", "taskcore"]
 
 [[modules]]
 path = "nodes.deliver"
-depends_on = ["deliver_front", "filex", "gitx", "taskcore"]
+depends_on = ["deliver_front", "filex", "gitx", "inboxio", "taskcore"]
 
 [[modules]]
 path = "nodes.keys"
@@ -311,7 +317,7 @@ depends_on = ["filex", "gitx", "nodes.deliver", "nodes.wake", "wakemark", "wakeq
 # import せず、関数で受ける
 [[modules]]
 path = "api_core"
-depends_on = ["filex", "nodes.deliver", "taskcore"]
+depends_on = ["filex", "inboxio", "taskcore"]
 
 [[modules]]
 path = "activity"
@@ -440,7 +446,7 @@ depends_on = ["api_core", "boardhttp", "boardsnap", "boardview", "installed", "n
 # 受け口の層を同じプロセスで呼び、読みは boardview.read_view、書く先の受信箱は boardview.inbox_for を使う
 [[modules]]
 path = "mcp_stdio"
-depends_on = ["api_core", "boardview", "installed", "nodes.deliver", "ports"]
+depends_on = ["api_core", "boardview", "installed", "ports", "taskcore"]
 
 # 部署がタスクを取る所（同じタスクに会話を 2 本立てない。my_notes のタスク f0e56a）。取る操作は api_core の入口を、読む受信箱は boardview.inbox_for を使う
 [[modules]]

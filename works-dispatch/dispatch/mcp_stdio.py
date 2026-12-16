@@ -24,8 +24,8 @@ import traceback
 import api_core
 import boardview
 import installed
-from nodes import deliver
 from ports import chat
+from taskcore import ledger
 
 PROTOCOL = "2025-11-25"   # 答える版の既定（クライアントの版を知らなければこれを返す）
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")   # 受ける版（クライアントが言った版がここに在れば、その版で答える）
@@ -245,7 +245,7 @@ def serve(ports, cwd, make_core, stdin=None, stdout=None):
     if not common:
         print(f"止めた: {cwd} が git でないので、どの会社の受信箱を読むかが決まらない（会社の本社か部署の場所で起動する）", file=sys.stderr)
         return 2
-    starts = [deliver.inbox_of(common)]
+    starts = [ledger.inbox_of(common)]
     core = make_core(boardview.inbox_for(starts, ports.git.common_dir))
 
     def read():
