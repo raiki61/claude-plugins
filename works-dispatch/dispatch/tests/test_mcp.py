@@ -230,6 +230,20 @@ class Entries(unittest.TestCase):
         self.assertFalse([x for x in seen["cmd"] if x.startswith("--from-name")])
 
 
+    def test_mcp_outside_a_chat_names_the_requester_by_the_server(self):
+        # 会話の外（Codex など）で動く stdio のサーバー: 依頼元を決める会話が無いので、--from-name に受け口の名前を付け、依頼元を外の依頼元
+        # 「mcp:local」にする（設計 docs/specs/2026-12-16-outside-requester-design.md の 3）
+        import apicmds
+        seen = {}
+
+        def run(cmd, **kw):
+            seen["cmd"] = cmd
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        ask, _, _ = apicmds.api_entries("/x", env={}, run=run, mcp=True)
+        ask({"to": "co", "title": "t", "text": "", "boss": "local", "via": "mcp", "id": TID}, True)
+        self.assertIn("--from-name=local", seen["cmd"])
+        self.assertIn("--via=mcp", seen["cmd"])
+
 if __name__ == "__main__":
     # 試験が sys.stdout を差し替えて確かめるので、Windows の既定のコードページ（cp1252 など）に依らず UTF-8 で書く
     for _s in (sys.stdout, sys.stderr):

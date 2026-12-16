@@ -67,7 +67,7 @@ curl -s -X POST http://localhost:8790/api/v1/tasks \
 - 検査が通れば 202 と `{"id", "state": "starting"}` を返し、起動（順番待ちに積むか部署を立てる）は裏で回す。結果は `GET /api/v1/tasks/<番号>` で読む。
 - 同じ `id` の 2 度目は、中身が同じなら 1 度目の答え（起動の結果が `failed` でも）、違えば 409。やり直しは新しい番号で送る。
 - 同じ宛先に同じ中身のタスクが動いていれば、新しく積まずにそのタスクへ寄せ、答えの `held` に寄せた先の番号を書く（claim の 409 の理由 `held` とは別で、そちらは別の取り手が握っている意味）。
-- 依頼元はトークンの名前になる。結果報告はその名前に宛てた知らせとしてログに置かれ、`GET /api/v1/tasks/<番号>` の状態（`state` が `done` になる）で見る。`GET /api/v1/events` は射影が変わったことを告げるだけで、どのタスクかは言わない。
+- 依頼元は外の依頼元「api:<トークンの名前>」になる（下の「Claude Code の外のエージェントから CLI で」と同じ扱い）。結果報告は会話を再開させず、ログの結果報告の行だけで返り、`GET /api/v1/tasks/<番号>` の状態（`state` が `done` になる）で見る。`GET /api/v1/events` は射影が変わったことを告げるだけで、どのタスクかは言わない。
 
 ### 足しを書く・問いを閉じる
 
@@ -122,9 +122,26 @@ env = { WORKS_DISPATCH_SCOPE = "ask" }
   （`get_task` は `id`、`note` と取る操作はタスク番号を `task` で渡す）。
 - 答え: 上の道の答えの JSON に、HTTP と同じ番号を `status` で足した物。400 番台と 500 番台はツールの誤り（`isError`）で返し、`reason`・`said` で訳を読む。
 - 依頼元: `ask` と `note` は、CLI の `--ask`・`--note` を、サーバーを起動した会話から打ったのと同じ扱いになる（トークンの名前ではない）。
-  取り手の名前は `local/<claimant>`。
+  Claude Code の会話の外（Codex など）で動くサーバーから出したタスクの依頼元は、外の依頼元「mcp:local」になる。取り手の名前は `local/<claimant>`。
 - `ask` は検査が通れば `status` 202 と番号を返してすぐ終わり、部署の起動は裏で回す。結果は `get_task` で読む。クライアントがサーバーを閉じても、
   回している起動を終えてからサーバーが終わる。
+
+## Claude Code の外のエージェントから CLI で
+
+手元のコマンドを打てるが Claude Code の会話を持たないエージェント（Muse など）は、`--board` もトークンも MCP も使わずに、会社の clone の中で
+CLI を 1 本打ってタスクを出し、同じく 1 本打って結果報告を読む。作りと決めた訳は設計 [specs/2026-12-16-outside-requester-design.md](specs/2026-12-16-outside-requester-design.md)。
+
+```
+python3 /path/to/works-dispatch/dispatch/dispatch.py --ask <宛先> --brief <本文のファイル> --via cli --from-name muse [--area <領域>]
+python3 /path/to/works-dispatch/dispatch/dispatch.py --todo <タスク番号> --json
+```
+
+- 依頼元は外の依頼元「cli:<--from-name の名前>」になる（名前は `[a-z0-9._-]` の 1〜64 字）。`--via` と `--from-name` が無い・名前の形が違うときは断る。
+  タスクは親を持たないルートのタスクになり、領域と目標の付け忘れは `--ask` と同じに止まる。
+- 本文は `--ask` と同じ形（1 行目と閉じの行が `+++` の TOML の頭書きに `title`、その下に本文）。
+- 結果報告は、部署の会話の待ち受けも依頼元の会話も探さず、知らせを置かずに、ログの結果報告の行（`status` が `outside`）だけで返る。
+  `--todo <タスク番号> --json` の `forest` でタスクの状態（`state` が `done`）を、`reports` で要約のファイルのパスを読み、そのファイルを開く。
+  終わったことの知らせは来ないので、読む側が間を空けて読み直す。
 
 ## Serve の確かめ（Serve の口を作る前に）
 

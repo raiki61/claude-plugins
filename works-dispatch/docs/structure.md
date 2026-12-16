@@ -113,7 +113,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `boardhttp.py` — `--board` の HTTP の受け手（ページ・`/data`・`/text`・`/events`・`/health`）と `/api/v1/` の道、認証の外れを遅らせる `Fails`。`board.py` から分けた。
 - `boardsettle.py` — `--settle`（持ち主が担当者の未解決の質問を閉じる印を書く）と、`--settle --copies` の写しの拾い方。`board.py` から分けた。
 - `rentfx.py` — `--rent-effect`（借りるか買うかの部品が効いたかの集計）。
-- `api_core.py` — 受け口の層。`--board` の API と MCP の stdio が共に使う。
+- `api_core.py` — 受け口の層。`--board` の API と MCP の stdio が共に使う。読むのは書式・受信箱と台帳の読み書き・芯だけで、部署の属性のモジュール（`nodes/deliver.py`）を読まない。
 - `notify.py` — 電話への通知（ntfy）。`--board` の見張りが出来事を渡す。
 
 ### 待ち受けの部品（`wake_*`）
@@ -145,7 +145,8 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `unstick.py` — 部署の今の形を 1 つに決め（`dept_state`。`--tree` と `--nudge` が共に見る）、順番待ちが渡らずに止まった部署の訳を読み、窓に字を打たずに動かす（`convos.py` の上。`orders.py`・`says.py`・`nudges.py`・`movehold.py`・`calls.py` が呼ぶ）。
 - `queues.py` — 受信箱のログを書き、順番待ちのタスクを探す。
 - `deliver_target.py` — 宛先（「会社/役」か部署の名前か会社の名前）と依頼元の窓を決める（`find_target`・`boss_session`・`boss_window`）。`nodes/deliver.py` から分けた。
-- `deliver_front.py` — タスクと結果報告の頭書き（本文の頭の TOML）の読みと形の検査、タスクと要約の書き方の文、未解決の質問を字にする部品。`nodes/deliver.py` から分けた。
+- `deliver_front.py` — タスクと結果報告の書式の部品。頭書き（本文の頭の TOML）の読みと形の検査、タスクと要約の書き方の文、未解決の質問を字にすること、見出しで分ける要約の本文の読み（`parse`）と項目の検査（`check`）。`nodes/deliver.py` から分けた。
+- `inboxio.py` — 受信箱と台帳の読み書きの部品（タスク番号 `new_id`・本文の指紋 `digest`・本文を置く `put`・台帳に 1 行足す `log`・台帳を読む `records`）と、外の依頼元の名前の決まり（`outside_name`・`is_outside`。設計 [specs/2026-12-16-outside-requester-design.md](specs/2026-12-16-outside-requester-design.md)）。部署の属性・herdr・Claude Code の会話を知らない。`nodes/deliver.py` から分けた。
 - `deliver_legacy.py` — 頭書きの無い古いタスクと結果報告を読む部品（題の拾い方と、古い要約の担当者）。`nodes/deliver.py` から分けた。
 - `roleload.py` — 会社の形のファイルを読んで、役の項目・gh のアカウント・頭の項目の表にする（`roleload.load`）。形の違う役は注記に書いて外す。`nodes/role.py` から分けた。
 - `rolelaunch.py` — 部署と窓口を起動する設定を組み立てる（旗の model・effort・account、起動したときの字 `launch_key`、`--settings` の中身、keepalive と自動の compact の線、設定のファイルの書き込み）。`nodes/role.py` から分けた。ノードの `nodes/tree.py` が読むので、ノードに置かず共有の部品にした。
@@ -180,7 +181,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `nodes/tree.py` — 会社ごとに、会社の情報と部署の様子を組み立てる（人の読む形にするのは `treelines.py`）。
 - `nodes/sync.py` — 部署の git の属性から、herdr の表示を組み立て直す。
 - `nodes/refresh.py` — 古い版のプラグインで動く会話を、手が空いた時に新しい版へ替える。
-- `nodes/deliver.py` — 依頼と結果報告の中身（要約の項目の検査・受信箱の記録・結果報告の検査・会話に渡す 1 行・Stop フックの判定）。宛先と依頼元の窓の決め方は `deliver_target.py`、頭書きの読みと書き方の文は `deliver_front.py`、頭書きの無い古い物の読みは `deliver_legacy.py`。
+- `nodes/deliver.py` — 依頼と結果報告の中身のうち部署に結んだ物（部署の属性の保留・結果報告の控え・結果報告の検査・会話に渡す 1 行・Stop フックの判定）。宛先と依頼元の窓の決め方は `deliver_target.py`、書式（頭書き・書き方の文・要約の項目）は `deliver_front.py`、受信箱と台帳の読み書きは `inboxio.py`、頭書きの無い古い物の読みは `deliver_legacy.py`（分けた名前は呼ぶ側のため読み直して出す）。
 - `nodes/keys.py` — 窓の会話に `/clear`・`/compact`・`/exit` を打ち、効いたのを見届ける。残った字への Enter と Ctrl+U もここ（待ち受けの `wake_window.py` と `movelaunch.py` が呼ぶ）。部署と窓口の会話の窓にコマンドを打つ所は、どれも `type_command`（打った字を控えてから打つ）を通す。`/reload-plugins` も同じで、`refresh_hook.py` が `type_command` を包んだ関数を作り、引数でノード `nodes/refresh.py` に渡す（ノードはほかのノードの `nodes/keys.py` を import できないので、打つ関数を呼ぶ側から受け取る）。
 - `nodes/wake.py` — 知らせの待ち受けの本体（`watch`）と、知らせの 1 行（`notice`・`mine`）、順番待ちが止まったかの見立て（`stalled`・`wait_blocks`・`held`）。印・控え・順番待ちのファイルは `wakemark.py`・`wakestate.py`・`wakequeue.py`。
 - `nodes/handover.py` — 部署か窓口の受け持ちを、後継へ移す。

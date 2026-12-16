@@ -23,6 +23,7 @@ import config
 import convos
 import endings
 import gitx
+import inboxio
 import installed
 import askboss
 import orders
@@ -78,6 +79,7 @@ class _Delivery:
         # 依頼元への届け方（_find_boss）
         self.to = self.heard = self.route = self.accounts = self.sessions = self.sid = self.pane = self.how = None
         self.gone = False
+        self.outside = False   # 依頼元が外の依頼元（inboxio.is_outside）: 会話を探さず、知らせを置かない
 
 
 def _pick_task(d):
@@ -324,6 +326,17 @@ def _find_boss(d):
     """依頼元への届け方を決める: 依頼元の待ち受けが居れば待ち受けに、居なければ会話の一覧と窓から決める（_survey_boss）。
     止めるなら終了の値。"""
     attrs, inbox = d.attrs, d.inbox
+    d.outside = inboxio.is_outside(attrs.get("boss"))
+    if d.outside:
+        # 外の依頼元（Claude Code の会話を持たない依頼元。設計 docs/specs/2026-12-16-outside-requester-design.md の 4）: 会話も待ち受けも探さず、
+        # 知らせも置かない。依頼元は台帳の結果報告の行と要約のファイルを自分で読む（MCP の Tasks と A2A の、受ける側が状態を持ち、頼んだ側が
+        # 読みに来る形）
+        d.how = (f"依頼元 {attrs['boss']} は Claude Code の会話を持たない外の依頼元なので、知らせを置かず、台帳の結果報告の行で返す"
+                 f"（依頼元は --todo {attrs.get('ask') or '<タスク番号>'} --json か API で読む）")
+        if not inbox:
+            print("\n".join(d.notes + ["止めた: 依頼元の受信箱が分からない（属性 company.boss-inbox が無い）"]))
+            return 1
+        return None
     d.to, d.heard = convos.listener(inbox, inbox and convos.inbox_company(inbox, d.settings, d.ports.git), attrs.get("boss"))
     if not d.heard and inbox and attrs.get("boss-session"):
         # 依頼元の名前で待ち受けが引けない（前の版は会話の一覧の名前を依頼元に書いた。place_name）: 頼んだ会話の id で引く
@@ -417,7 +430,7 @@ def _send_summary(d):
 
 def _preview_send(d, target, line):
     """--dry-run の見立て: 送り先と届け方・受信箱・会話に渡す 1 行を出す。0。"""
-    if d.heard:
+    if d.heard or d.outside:
         where = d.how
     elif d.route:
         where = f"{d.to} への知らせをログに置く（窓には打たない。待ち受けが居ないので、{says.route_plan(d.route, d.pane)}）"
@@ -430,6 +443,8 @@ def _preview_send(d, target, line):
 
 def _notify_boss(d, ask_id, path, line):
     """置いた要約を依頼元に知らせる（待ち受けへのログの知らせか、asker_route の先へ）。(ログの status, detail)。"""
+    if d.outside:
+        return deliver_close.OUTSIDE, d.how
     if d.heard:
         deliver.log(d.inbox, wake.notice(d.to, ask_id, "deliver", path, line, d.ports.now()))
         return "sent", d.how
@@ -445,7 +460,8 @@ def _close_out(d, ask_id, file_id, path, status, detail):
     """届いたら結果報告済みの印を書き、代表の clone のメインブランチをそろえ、結果を出す。終了の値。"""
     notes = d.notes
     notes += deliver_close.sent_to(d.cwd, d.common, d.mine, d.inbox, d.ports)
-    if status in ("sent", deliver_close.POSTED):
+    delivered = status in ("sent", deliver_close.POSTED, deliver_close.OUTSIDE)
+    if delivered:
         notes += deliver_close.closed_marks(d.cwd, d.common, d.mine, ask_id, d.for_ask, d.shelved, d.ports)
     if d.common:
         notes += deliver_close.follow_main(gitx.root_of(d.common), d.settings, d.attrs.get("role"), d.ports.git)
@@ -456,7 +472,7 @@ def _close_out(d, ask_id, file_id, path, status, detail):
         notes.append("要約は受信箱に置いたが、依頼元に知らせられなかったので結果報告済みにしない。依頼元が分かる形（依頼元の会話が一覧に見える・依頼元の名前が在る）になったら打ち直す")
     print("\n".join(notes + [f"結果報告 {file_id} → {d.attrs.get('boss') or '依頼元'}  {status}" + (f"（{detail}）" if detail else ""),
                              f"- 要約: {path}"]))
-    return 0 if status in ("sent", deliver_close.POSTED) else 1
+    return 0 if delivered else 1
 
 
 def gate_queued(queue, the_role, company, root, name, ports):

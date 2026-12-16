@@ -56,6 +56,8 @@ id・依頼元〔呼んだ会話〕）を書く（会社の形の設計 4.2）�
         python3 dispatch.py --ask <会社/役 か部署の名前か会社の名前> (--text <文> | --brief <ファイル>) [--task <名前> --branch <ブランチ>] [--model <モデル>] [--effort <effort>]
                             [--area <領域>] [--under <目標> | --single] [--dry-run]（ログに領域の在る会社のルートのタスクは --area が要る。
                             領域の無い会社でログに目標の在る物は --under か --single が要る）
+        python3 dispatch.py --ask <宛先> (--text <文> | --brief <ファイル>) --via cli --from-name <名前> [--area <領域>] [--under <目標> | --single]
+                            （Claude Code の会話の外のエージェントから。依頼元は「cli:<名前>」。結果は --todo <タスク番号> --json の reports）
         python3 dispatch.py --say <部署の名前か会社の名前かブランチか #PR の番号> (--text <文> | --brief <ファイル>) [--dry-run]
         python3 dispatch.py --deliver <要約のファイル> [--for <タスク番号> | --again] [--dry-run]
         python3 dispatch.py --goal <題> [--goal-source owner|ai] [--by-owner] [--under <目標>] [--text <要約>] [--on YYYY-MM-DD] [--order <数>]
@@ -333,7 +335,9 @@ def _parser_api(ap):
                     "WORKS_DISPATCH_SCOPE の read か ask。docs/api.md の「MCP の stdio」）")
     # API の値を返す入口（apicmds.api_entries）が、CLI と同じ入口を打つときに渡す。人は打たない
     ap.add_argument("--id", dest="given_id", help=argparse.SUPPRESS)
-    ap.add_argument("--via", choices=api_core.VIA, help=argparse.SUPPRESS)
+    ap.add_argument("--via", choices=api_core.VIA, help="--ask・--note・--settle と一緒に: 外の口から来た印。Claude Code の会話の外から打つ"
+                    "エージェントは cli と --from-name <名前> を付け、依頼元を外の依頼元「cli:<名前>」にする（結果報告は会話を再開させず台帳の行で返る。"
+                    "--todo <タスク番号> --json で読む。docs/api.md の「Claude Code の外のエージェントから CLI で」）")
     ap.add_argument("--result", help=argparse.SUPPRESS)
 
 

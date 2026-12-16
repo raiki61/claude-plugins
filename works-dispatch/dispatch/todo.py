@@ -6,7 +6,7 @@
 宛先や打った場所の作業場の会社の物）をたどって全部のログを読み、タスクの木を出す（herdr は読まない。会社が開いていなくても
 ログだけで組む）。タスク番号を渡せば、そのタスクから下だけ（短い 6 桁でもよい。リマインダーの番号なら、そのリマインダーと、それを結果報告の
 未解決の質問の担当者に書いたタスク）。完了したブランチは出さない（--all で出す）。--json は射影を
-JSON で、--html <ファイル> は 1 枚の HTML のページに書く。
+JSON で（出したタスクの結果報告の要約のファイルを reports に添える）、--html <ファイル> は 1 枚の HTML のページに書く。
 --state <状態>（カンマで区切って幾つでも。STATES の名前か画面の字）か --to <宛先>（部署の名前・会社の名前・「会社/名前」）を付けると、
 木にせず、当たったタスクを更新の古い順に平らに並べる（--state を省けば開いている状態〔順番待ち・進行中・回答待ち〕、--all なら全部の状態）。
 どの形でも、注記とリマインダーの後、一覧の前に数え（状態ごとの件数・完了の割合・開いているタスクでいちばん動きの無い物）を出す。数えるのは、タスク番号を渡せばそのタスクと子をたどった下のタスク、--to を付ければ宛先の当たるタスクの、
@@ -26,7 +26,7 @@ import jsonio
 import deliver_legacy
 import wakequeue
 from nodes import deliver
-from taskcore import ledger, questions as owner_questions, remind, todoview
+from taskcore import ledger, questions as owner_questions, remind, todoview, views
 
 
 def inboxes_from(starts, common_dir, records=deliver.records):
@@ -139,12 +139,27 @@ def _show(a, view, rows, forest, counted, states, to, top, filtering, inboxes, n
     rems = [] if top else reminders(rows, view, now, everything=a.all)
     if a.json:
         jsonio.dump({"schema": ledger.SCHEMA, "inboxes": inboxes, "notes": notes, "forest": forest, "reminders": rems,
+                     "reports": reports(forest, rows),
                      "summary": {**counted, "filter": {"states": states, "to": to} if filtering else None}}, None)
         return 0
     out = todoview.lines(forest, when, now if filtering else None)
     empty = "当たるタスクは無い" if filtering else "開いているタスクは無い（完了した物は --all で出す）"
     print("\n".join([f"! {n}" for n in notes] + reminder_lines(rems) + [todoview.tally_line(counted), ""] + (out or [empty])))
     return 0
+
+
+def reports(forest, rows):
+    """forest に出したタスク（木の子もたどる）の結果報告の要約のファイル {タスク番号: [{"id", "at", "path", "from"}]}（時刻の順。
+    views.files_of の結果報告の物）。結果報告の無いタスクは入れない。Claude Code の会話を持たない外の依頼元は、--todo <タスク番号> --json の
+    これで要約のファイルを引いて読む（設計 docs/specs/2026-12-16-outside-requester-design.md の 4）。"""
+    shown, stack = set(), list(forest)
+    while stack:
+        n = stack.pop()
+        shown.add(n["task"]["id"])
+        stack += n["kids"]
+    files = views.files_of(rows)
+    got = {i: [{k: f[k] for k in ("id", "at", "path", "from")} for f in files.get(i, []) if f["kind"] == "deliver"] for i in shown}
+    return {i: v for i, v in got.items() if v}
 
 
 def todo(a, ports, cwd):

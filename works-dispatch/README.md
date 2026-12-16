@@ -146,6 +146,17 @@ env = { WORKS_DISPATCH_SCOPE = "ask" }
 
 The tools and their answers are in [docs/api.md](docs/api.md) under 「MCP の stdio」.
 
+## Use the request ledger from an agent without a Claude Code conversation
+
+An agent that can run local commands but has no Claude Code conversation (Muse, for example) adds a request and reads the delivery with the CLI, without `--board`, a token, or MCP:
+
+```
+python3 /path/to/works-dispatch/dispatch/dispatch.py --ask <destination> --brief <file> --via cli --from-name muse
+python3 /path/to/works-dispatch/dispatch/dispatch.py --todo <request id> --json
+```
+
+The requester becomes `cli:muse`, a name no department can take, so the delivery wakes no conversation: it comes back only as a row in the ledger, and `reports` in the `--todo --json` output points at the summary file. Details are in [docs/api.md](docs/api.md) under 「Claude Code の外のエージェントから CLI で」, and the design in [docs/specs/2026-12-16-outside-requester-design.md](docs/specs/2026-12-16-outside-requester-design.md).
+
 ## More detail
 
 - [docs/prerequisites.md](docs/prerequisites.md): the requirements and why each is needed.

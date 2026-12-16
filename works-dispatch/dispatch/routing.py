@@ -18,6 +18,7 @@ import deptstart
 import endings
 import goals
 import handover
+import inboxio
 import inits
 import landing
 import landorder
@@ -35,6 +36,7 @@ import says
 import shapes
 import starts
 import todo
+from ports import chat
 
 # 段が返す「この段の入口ではないので、次の段へ」の印。入口の関数は None も返しうる（そのまま終了の値 0 になる）ので、None と分ける
 NEXT = object()
@@ -217,6 +219,23 @@ def _claim_token(a, ports):
     if a.given_id is not None and (a.ask is None and a.note is None or not api_core.ID_RE.match(a.given_id)):
         print("止めた: --id は --ask か --note と一緒に、YYYYMMDD-HHMMSS-<16 進の 6 字> の形で渡す")
         return 2
+    return _outside_names(a, ports)
+
+
+def _outside_names(a, ports):
+    """外の依頼元（Claude Code の会話を持たない依頼元。--via と --from-name）の確かめと、部署と窓口の名前が外の依頼元の形（inboxio.outside_name の
+    「<口>:<名前>」）を取らないことの確かめ（外の依頼元の宛先と会話の待ち受けの宛先を重ねない。設計 docs/specs/2026-12-16-outside-requester-design.md の 3）。"""
+    if a.via is not None:
+        if a.ask is None and a.note is None and a.settle is None:
+            print("止めた: --via は --ask・--note・--settle と一緒にだけ使う")
+            return 2
+        if not chat.session_of(ports.env) and not inboxio.NAME.fullmatch(a.from_name or ""):
+            print("止めた: --via で会話の外から打つときは、--from-name <名前>（[a-z0-9._-] の 1〜64 字。依頼元の名前は「<口>:<名前>」になる）が要る")
+            return 2
+    for flag, name in (("--task", a.task), ("--name", a.name), ("--desk", a.desk)):
+        if name and inboxio.is_outside(name):
+            print(f"止めた: {flag} {name} は外の依頼元の名前の形（<{'・'.join(inboxio.VIA)}>:<名前>）なので、部署と窓口の名前に使えない")
+            return 2
     return NEXT
 
 
