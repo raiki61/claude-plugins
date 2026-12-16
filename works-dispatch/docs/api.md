@@ -128,20 +128,22 @@ env = { WORKS_DISPATCH_SCOPE = "ask" }
 
 ## Claude Code の外のエージェントから CLI で
 
-手元のコマンドを打てるが Claude Code の会話を持たないエージェント（Muse など）は、`--board` もトークンも MCP も使わずに、会社の clone の中で
+手元のコマンドを打てるが Claude Code の会話を持たないエージェント（Muse など）は、`--board` もトークンも MCP も使わずに、会社の clone（会社のリポジトリを手元に clone した場所）の中で
 CLI を 1 本打ってタスクを出し、同じく 1 本打って結果報告を読む。作りと決めた訳は設計 [specs/2026-12-16-outside-requester-design.md](specs/2026-12-16-outside-requester-design.md)。
 
 ```
-python3 /path/to/works-dispatch/dispatch/dispatch.py --ask <宛先> --brief <本文のファイル> --via cli --from-name muse [--area <領域>]
+python3 /path/to/works-dispatch/dispatch/dispatch.py --ask <宛先> --brief <本文のファイル> --via cli --from-name muse [--area <領域>] [--under <目標> | --single]
 python3 /path/to/works-dispatch/dispatch/dispatch.py --todo <タスク番号> --json
 ```
 
+- 宛先は、会社の名前だけ（その会社の窓口へ）・「会社/役」・部署の名前のどれか（`dispatch.py --help` の `--ask`）。上の「タスクを足す」の `to` と同じ「会社」か「会社/部署」の形でよい。`--ask` はタスク番号を「タスク <番号> → <宛先> …」の行で出し、`--todo` にはこの番号を渡す。
 - 依頼元は外の依頼元「cli:<--from-name の名前>」になる（名前は `[a-z0-9._-]` の 1〜64 字）。`--via` と `--from-name` が無い・名前の形が違うときは断る。
-  タスクは親を持たないルートのタスクになり、領域と目標の付け忘れは `--ask` と同じに止まる。
+  タスクは親を持たないルートのタスクになるので、ルートのタスクの決まりが掛かる。ログに領域の在る会社では `--area` が、領域が無くログに目標の在る会社では `--under <目標>`（目標の id）か `--single`（目標に結ばないと明示する）が要り、無ければ `--ask` はタスクを出さずに断る（上の「タスクを足す」の `area`・`under`・`single` と同じ決まり）。
 - 本文は `--ask` と同じ形（1 行目と閉じの行が `+++` の TOML の頭書きに `title`、その下に本文）。
-- 結果報告は、部署の会話の待ち受けも依頼元の会話も探さず、知らせを置かずに、ログの結果報告の行（`status` が `outside`）だけで返る。
-  `--todo <タスク番号> --json` の `forest` でタスクの状態（`state` が `done`）を、`reports` で要約のファイルのパスを読み、そのファイルを開く。
-  終わったことの知らせは来ないので、読む側が間を空けて読み直す。部署が止まった知らせも、持ち主の答え（`--settle --answer`）も、外の依頼元へは届かない。
+- 結果報告は、部署の会話の待ち受けも依頼元の会話も探さず、知らせを置かずに、ログ（上の「用語」の `log.jsonl`）の結果報告の行（`status` が `outside`。行の形は [ledger.md](ledger.md) の「足したフィールドと種類」）だけで返る。
+  `--todo <タスク番号> --json` の `forest`（タスクの木。形は `dispatch/schemas/todo.schema.json`）でタスクの状態（`state` が `done`）を、`reports` で要約のファイルのパスを読み、そのファイルを開く。
+  終わったことの知らせは来ないので、読む側が間を空けて読み直す。部署（タスクを受けた会話）が結果報告せずに止まった知らせは外の依頼元へは置かれず、依頼元はタスクが閉じないことをログで読む。
+  結果報告の未解決の質問のうち持ち主（このプラグインを使う人）が答える物への答え（`--settle --answer`。答えを依頼元の会話へ渡して問いを閉じる）は、依頼元が外の依頼元だと渡す会話が無いので断られる（答えずに問いを閉じる `--settle` はできる）。
 
 ## Serve の確かめ（Serve の口を作る前に）
 
