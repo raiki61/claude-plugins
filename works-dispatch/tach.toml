@@ -404,7 +404,7 @@ depends_on = ["nodes.role", "nodes.tree", "ports", "rolelaunch"]
 
 [[modules]]
 path = "roster"
-depends_on = ["config", "deliver_target", "ghx", "nodes.provision", "nodes.tree", "ports"]
+depends_on = ["config", "deliver_target", "ghx", "installed", "nodes.provision", "nodes.tree", "ports"]
 
 [[modules]]
 path = "todo"
@@ -485,8 +485,12 @@ path = "areas"
 depends_on = ["goals", "nodes.deliver", "taskcore"]
 
 [[modules]]
+path = "relays"
+depends_on = ["filex", "nodes.deliver", "taskcore"]
+
+[[modules]]
 path = "endings"
-depends_on = ["filex", "ghx", "gitx", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree", "queues", "roster",
+depends_on = ["filex", "ghx", "gitx", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree", "queues", "relays", "roster",
     "taskcore", "todo", "wakenames", "wakequeue", "wakestate"]
 
 [[modules]]
@@ -544,7 +548,7 @@ depends_on = ["deliver_target", "endings", "gitx", "nodes.deliver", "nodes.launc
 [[modules]]
 path = "stops"
 depends_on = ["config", "convos", "endings", "ghx", "gitx", "inboxio", "nodes.deliver", "nodes.provision", "nodes.wake", "placeattrs", "ports",
-    "roster", "taskclaim", "wakenames"]
+    "relays", "roster", "taskclaim", "wakenames"]
 
 [[modules]]
 path = "unstick"
@@ -558,11 +562,11 @@ depends_on = ["deliver_target", "gitx", "nodes.deliver"]
 
 [[modules]]
 path = "asknew"
-depends_on = ["config", "gitx", "nodes.deliver", "nodes.provision", "nodes.role", "ports", "queues", "roster", "taskclaim"]
+depends_on = ["config", "gitx", "nodes.deliver", "nodes.provision", "nodes.role", "ports", "queues", "taskclaim"]
 
 [[modules]]
 path = "askqueue"
-depends_on = ["convos", "nodes.deliver", "nodes.role", "nodes.wake", "queues", "roster", "unstick", "wakemark", "wakequeue"]
+depends_on = ["convos", "nodes.deliver", "nodes.role", "nodes.wake", "queues", "unstick", "wakemark", "wakequeue"]
 
 [[modules]]
 path = "landgate"
@@ -591,7 +595,7 @@ depends_on = ["deliver_target", "ghx", "gitx", "landtidy", "nodes.batch", "nodes
 [[modules]]
 path = "orders"
 depends_on = ["askboss", "asknew", "askqueue", "convos", "deliver_front", "deliver_target", "endings", "gitx", "inboxio", "installed",
-    "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tools", "nodes.tree", "ports", "queues", "reorg", "roleload", "roster",
+    "nodes.deliver", "nodes.provision", "nodes.role", "nodes.tools", "nodes.tree", "ports", "queues", "relays", "reorg", "roleload", "roster",
     "stops", "wakestate", "windows"]
 
 # 段 11
@@ -604,7 +608,7 @@ depends_on = ["deliver_front", "gitx", "nodes.deliver", "nodes.provision", "node
 [[modules]]
 path = "movelaunch"
 depends_on = ["config", "convos", "deliver_target", "filex", "gitx", "nodes.accounts", "nodes.deliver", "nodes.keys", "nodes.launch",
-    "nodes.provision", "nodes.role", "nodes.wake", "orders", "ports", "rolelaunch", "roster", "wakenames", "wakestate", "windows"]
+    "nodes.provision", "nodes.role", "nodes.wake", "orders", "ports", "rolelaunch", "wakenames", "wakestate", "windows"]
 
 [[modules]]
 path = "nudges"
@@ -692,7 +696,7 @@ depends_on = ["cleankeep", "config", "endings", "ghx", "gitx", "landtidy", "node
 [[modules]]
 path = "delivers"
 depends_on = ["askboss", "config", "convos", "deliver_close", "deliver_find", "deliver_front", "deliver_target", "endings", "gitx", "inboxio",
-    "installed", "nodes.deliver", "nodes.handover", "nodes.land", "nodes.tools", "nodes.tree", "nodes.wake", "orders", "ports", "roster",
+    "installed", "nodes.deliver", "nodes.handover", "nodes.land", "nodes.tools", "nodes.tree", "nodes.wake", "orders", "ports", "relays", "roster",
     "says", "selfreview", "todo", "wakemark", "wakenames"]
 
 [[modules]]

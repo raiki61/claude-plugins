@@ -88,6 +88,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `calls.py` — 機械窓口の流れ（ツールの呼び出しと `--land` の合図）。
 - `delivers.py` — 結果報告の流れ（`--deliver`）。段の並びと、依頼元への届け方・置いて知らせる段を持つ。返すタスクの引き当ては `deliver_find.py`、送った後の閉じ方は `deliver_close.py` に分けた。
 - `deliver_find.py` — `--deliver` が返すタスクを引き当てる部品（`--for` の引き当て・結果報告済みの止め・担当者に書けるタスク番号・持ち主の問いの写しの検査）。`delivers.py` から分けた。
+- `relays.py` — `--forward` で回したタスクの結果を依頼元へ返す務めの部品（回した先の結果報告が届いてから `--deliver --for` で返すまでの務めを数える・差し戻しの返し方の行・回した先の結果報告の 1 行に添える返し方）。Stop フック（`stops.py`）・`--done`（`endings.py`）・`--deliver`（`delivers.py`）が読む。
 - `deliver_close.py` — `--deliver` を送った後の閉じ方（結果報告済みの印・依頼元が自分自身のときの閉じ方・代表の clone の main をそろえる処理）と、ログの status の値。`delivers.py` から分けた。
 - `selfreview.py` — 人にレビューを頼む前の見直し（arsenal の deep-review）の実行を、arsenal の記録から探す（部署の先頭か先頭の祖先を見た実行・リベースしただけで変更が同じ実行）。止める訳・費用の目安の文も持つ。`--land`（取り込み方 pr）・`--deliver`・`selfreview_hook.py` が口の束の `Ports.self_review` から呼ぶ。
 - `says.py` — 返事の要らない知らせ（`--say`）と、頼んだ後の足し・変更（`--note`）。

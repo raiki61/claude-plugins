@@ -7,6 +7,7 @@ orders.py から分けた（1 モジュール 1 役目。docs/standards/module-b
 
 import argparse
 import contextlib
+import functools
 import io
 import os
 import sys
@@ -14,7 +15,6 @@ import sys
 import config
 import gitx
 import queues
-import roster
 from nodes import deliver, provision, role
 from ports import term
 
@@ -128,7 +128,7 @@ class NewDept:
         said = io.StringIO()
         try:
             with contextlib.redirect_stdout(said):
-                rc = self.task(self.cfg, self.repo, ns, self.ports, extra_attrs=self.boss, tail=deliver.tail(self.required, roster.RUN),
+                rc = self.task(self.cfg, self.repo, ns, self.ports, extra_attrs=self.boss, tail=functools.partial(deliver.tail, self.required),
                                refreshed=True)
         finally:
             sys.stdout.write(said.getvalue())   # 立てる道が誤りで抜けても、そこまでに書いた物を捨てない

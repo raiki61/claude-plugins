@@ -14,6 +14,7 @@ import filex
 import ghx
 import gitx
 import queues
+import relays
 import roster
 import todo
 import wakenames
@@ -143,6 +144,13 @@ def _done_refuse_open_work(attrs, common, place, cwd, ports):
               "（返事をこの部署で受けなくてよいなら、その番号を結果報告の未解決の質問の担当者〔holder〕に書いて --deliver --again で"
               "返し直してから印す。--todo がその番号で追う）")
         return 2
+    owed = relays.relays_owed(deliver.inbox_of(common), attrs, ports.git.toplevel(cwd) or cwd)
+    if owed:
+        # 回した先の結果報告はこの部署に届き、依頼元へ返すのはこの部署だけ。畳むと、依頼元は返事を受けられない
+        print("止めた: --forward で回したタスクの結果報告が届いたのに、依頼元へ返していない。--deliver <要約> --for <回した元のタスク番号> で"
+              "返してから印す\n" + "\n".join(f"- タスク {r['id']}（依頼元 {(r.get('boss') or {}).get('name') or '-'}）: 回した先 {r['child']} の"
+                                         f"結果報告が届いた。--for {r['id']} で返す" for r in owed))
+        return 2
     if not ports.is_clean(cwd):
         print("止めた: 未コミットの変更か、git に足していないファイルが在る（片付けると消える）。commit するか消してから印す")
         return 2
@@ -178,7 +186,8 @@ def finish_here(a, ports, cwd):
     断るのは、部署でない・窓口・always・会話の id が属性に無く、打った会話が部署の裏の会話とも確かめられない・結果報告していないタスクか順番待ちのタスクが在る・未コミットの変更かローカルにしか無い
     commit が在る・ブランチがメインブランチに入っていない（landed。マージ済みの PR に入った物も入ったとみなす）時（commit の無い部署は入っているとみなす）。前の --retire が
     残した訳（company.retire-kept）は消す。人がその会話に打つと印が外れる。終了の値を返す。
-    この部署が頼んで返事の来ていないタスクが在る時も断る（結果報告の未解決の質問の担当者に書いたタスクは数えない。asked_open）。"""
+    この部署が頼んで返事の来ていないタスクが在る時も断る（結果報告の未解決の質問の担当者に書いたタスクは数えない。asked_open）。
+    --forward で回した先の結果報告が届いたのに、依頼元へ --for で返していない時も断る（relays.relays_owed）。"""
     attrs = ports.attrs(cwd)
     if not attrs.get("role") or not attrs.get("name"):
         print(f"止めた: {cwd} は部署でない（git の設定 company.role と company.name が無い）。終わりは畳む部署の場所で印す")

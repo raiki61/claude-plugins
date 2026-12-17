@@ -161,7 +161,8 @@ def _parser_tasks(ap):
     ap.add_argument("--ask", metavar="宛先", help="「会社/役」か部署の名前の部署か、会社の名前だけならその会社の窓口に頼む（--text か --brief。部署が無ければ --task と --branch で立てる）")
     ap.add_argument("--text", help="--ask・--note・--say・--settle と一緒に: タスク・足し・知らせ・問いを閉じた訳の文（長い物は --brief のファイルで渡す）")
     ap.add_argument("--forward", action="store_true", help="--ask と一緒に: 部署か窓口の場所から、受けているタスクをこのタスクで回したとして"
-                    "閉じる（回した先はログにだけ書き、依頼元の会話は起動しない。結果と問いは今までどおり --deliver で返す）")
+                    "閉じる（回した先はログにだけ書き、依頼元の会話は起動しない。回した先の結果報告はこの会話に届き、--deliver --for <受けていたタスク> で"
+                    "依頼元へ返す。返すまで Stop フックが差し戻す）")
     ap.add_argument("--take", metavar="タスク番号", help="順番待ちの 1 件を、積んだ順を飛ばして取り出す。部署の場所から打てばその部署が今受け、"
                     "--ask <宛先>（と --task・--branch）を添えれば、タスク番号と依頼元をそのままにほかの部署へ頼み直す（--text は元の本文の前に置く添え書き）")
     ap.add_argument("--move", metavar="部署か窓口", nargs="?", const="", help="立っている部署か本社の窓口の会話を、ほかのアカウントで起動し直す（前の会話を"

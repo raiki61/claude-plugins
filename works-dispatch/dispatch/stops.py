@@ -20,6 +20,7 @@ import ghx
 import gitx
 import inboxio
 import placeattrs
+import relays
 import roster
 import wakenames
 from nodes import deliver, provision, wake
@@ -57,6 +58,9 @@ def stop_reason(payload, cwd, attrs, tmp_dir=None, company_of=None):
     待ち受け（wake_warm.Late）。"""
     if attrs.get(wakenames.COMPACT) and attrs[wakenames.COMPACT] == payload.get("session_id"):
         return None   # 会話が compact の区切りと印して（--compact）ターンを終える。待ち受けが compact し、続きをさせる
+    relay = relay_reason(payload, cwd, attrs, tmp_dir)
+    if relay:
+        return relay
     path, count = read_sent_back(payload, attrs["ask"], tmp_dir)
     reason = deliver.stop_verdict(payload, attrs, count, roster.RUN)
     if reason is None and count == deliver.STOP_LIMIT and deliver.stop_verdict(payload, attrs, 0, roster.RUN):
@@ -77,6 +81,30 @@ def stop_reason(payload, cwd, attrs, tmp_dir=None, company_of=None):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     pathlib.Path(path).write_text(str(count + 1), encoding="utf-8")
     return reason
+
+
+def relay_reason(payload, cwd, attrs, tmp_dir=None):
+    """--forward で回したタスクの結果報告が届いたのに、依頼元へ返していない部署か窓口のターンの終わりに差し戻す文か None。受けている
+    タスクの結果報告の有無に関わらず判じる（窓口は回した後に次のタスクを受ける）。数え方は結果報告の差し戻しと別の控えで、上限は同じ。"""
+    sid = payload.get("session_id")
+    if attrs.get("session") and sid and attrs["session"] != sid:
+        return None   # 同じ作業場の別の会話
+    common = gitx.common_dir(cwd)
+    owed = relays.relays_owed(deliver.inbox_of(common), attrs, gitx.toplevel(cwd) or cwd) if common else []
+    if not owed:
+        return None
+    path, count = read_sent_back(payload, "relay-" + "-".join(sorted(r["id"] for r in owed)), tmp_dir)
+    if count >= deliver.STOP_LIMIT:
+        return None
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    pathlib.Path(path).write_text(str(count + 1), encoding="utf-8")
+    # 部署だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」）
+    # terms: english-begin
+    return ("You forwarded these asks with --forward, and the results of the asks you forwarded them to have come back to you. "
+            "The asker of each is still waiting: nothing reaches the asker until you relay. Review the result, do what it needs, "
+            "and relay it before you stop:\n" + "\n".join(relays.relay_lines(owed, roster.RUN))
+            + f"\n(this send-back fires up to {deliver.STOP_LIMIT} times; this is #{count + 1}).")
+    # terms: english-end
 
 
 def stop_hook(stdin=sys.stdin, out=sys.stdout, attrs_of=None, tmp_dir=None, shells=chat_proc.background_shells, company_of=None):

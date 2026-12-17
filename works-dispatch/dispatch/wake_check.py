@@ -325,7 +325,7 @@ class _Checker:
         deliver.log(got["inbox"], {"id": item.get("id"), "kind": "handed", "at": self.now(), "place": got["cwd"],
                                    "session": got["session"], **({"unrested": unrested[0]} if unrested else {}),
                                    **({"kept": kept[0]} if kept else {}), **({"followed": followed} if followed else {})})
-        text = item.get("line") or wake.wake_text([item])
+        text = deliver.queued_text(item, RUN, wake.wake_text)   # 返し方のコマンドは、受ける部署の待ち受けの置き場で組む
         if parked:
             text = (f"（タスク番号 {parked['id']} は回答待ち〔{parked['why']}〕のまま、この部署の順番待ちに次のタスクが来たので、待ち受けが --park と"
                     f"同じに保留にした。答えが出たら --deliver <要約> --for {parked['id']} で依頼元 {parked.get('boss') or '-'} へ返す）\n" + text)

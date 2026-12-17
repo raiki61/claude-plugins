@@ -41,7 +41,7 @@ class Move(MoveWorld, unittest.TestCase):
         self.assertEqual(got["extra"]["boss"], "desk")   # 依頼元はそのまま（結果報告は元の依頼元へ）
         self.assertIn("タスク番号 q1", got["brief"])
         self.assertIn("アカウント a1", got["brief"])
-        self.assertIn("--deliver", got["tail"])
+        self.assertIn("<受け手> --deliver", got["tail"]("<受け手>"))   # 返し方は起動するアカウントの置き場で組む
         self.assertNotIn("session", got["attrs"])   # 新しい会話の待ち受けが前の id を見ないよう、起動する前に消す
         (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
         self.assertEqual((moved["from"], moved["to"], moved["status"]), ("a1", "a2", "done"))
@@ -64,7 +64,7 @@ class Move(MoveWorld, unittest.TestCase):
         (got,) = seen
         self.assertIn("タスク番号 q1", got["brief"])
         self.assertEqual(got["extra"]["boss"], "段取り")
-        self.assertIn("--deliver", got["tail"])
+        self.assertIn("<受け手> --deliver", got["tail"]("<受け手>"))   # 返し方は起動するアカウントの置き場で組む
 
     def test_the_first_text_points_to_the_handoff_the_old_talk_wrote(self):
         # 前の会話が作業場の git の場所に書いた引継ぎ（handoff.md）に、最初の文が触れず、移った先の会話が読み落としえた（タスク番号 f39d00）

@@ -262,7 +262,7 @@ D9_KNOWN = {
     "landing.py": 1,          # 同じ
     "nodes/provision.py": 1,  # 同じ
     "nodes/tree.py": 1,       # 会社の形の置き場 .claude/company.toml（works-dispatch が決めた置き場で、使う人のリポジトリに在る）
-    "installed.py": 1,        # 前の版の置き場で打たれても動くよう、標準ライブラリしか読まない（口を import できない）
+    "installed.py": 2,        # 前の版の置き場で打たれても動くよう、標準ライブラリしか読まない（口を import できない）。控えの名前と、打った会話のアカウントの変数
     "shape_hook.py": 1,       # 口を import できなかったときに出す文（口の NAME を読めない）
 }
 

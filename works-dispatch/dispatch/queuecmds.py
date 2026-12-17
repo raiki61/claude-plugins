@@ -115,7 +115,7 @@ def _take_locked(a, ports, cwd, common, inbox, place_dir):
     queues.log_taken(item, {"id": item.get("id"), "kind": "taken", "at": ports.now(), "from": os.path.dirname(item["path"]),
                       "to": {"name": attrs.get("name"), "role": attrs.get("role")}, "skipped": skipped, "by": {"session": chat.session_of(ports.env), "place": cwd}})
     print("\n".join([f"タスク番号 {a.take} を順番待ちから取った（先に積まれた {len(skipped)} 件" + (f"〔{'・'.join(skipped)}〕" if skipped else "")
-                      + "は順番待ちに残る）。このタスクを今受ける:", item.get("line") or wake.wake_text([item])]))
+                      + "は順番待ちに残る）。このタスクを今受ける:", deliver.queued_text(item, roster.RUN, wake.wake_text)]))
     return 0
 
 

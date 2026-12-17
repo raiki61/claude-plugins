@@ -8,8 +8,10 @@ import pathlib
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 import installed
+import roster
 from . import scratch
 
 
@@ -81,7 +83,42 @@ class Installed(unittest.TestCase):
         got = subprocess.run([sys.executable, "-c", "import sys; sys.stderr.reconfigure(encoding='utf-8'); sys.path.insert(0, sys.argv[1]); import installed; "
                               "sys.exit(installed.hop(sys.argv[2], ['--land', '割り振り']))",
                               os.path.dirname(installed.__file__), str(self.old)],
-                             capture_output=True, text=True, encoding="utf-8", env={k: v for k, v in os.environ.items() if k != installed.HOPPED})
+                             capture_output=True, text=True, encoding="utf-8",
+                             env={k: v for k, v in os.environ.items() if k not in (installed.HOPPED, "CLAUDE_CONFIG_DIR")})
         self.assertEqual((got.returncode, got.stdout.strip()), (0, "new ['--land', '割り振り'] 1"))
         self.assertIn("今入っている版", got.stderr)
-        self.assertIsNone(installed.hop(self.new, []))
+        self.assertIsNone(installed.hop(self.new, [], {}))
+
+    def test_the_callers_account_record_wins_over_the_account_of_the_typed_path(self):
+        # 別のアカウントの会話が渡したコマンドの字（そのアカウントの置き場のパス）を打っても、打った会話のアカウント（CLAUDE_CONFIG_DIR）に
+        # 今入っている版で動く（2026-12-17、p1 の置き場のパスを p3 の窓口が打った。タスク 0e4a5d）
+        self.record(self.entry("0.23.0"))   # 打ったパスのアカウントでは、打った版が今の版
+        caller = self.root.parent / "caller"
+        mine = caller / "plugins" / "cache" / "raiki61" / "works-dispatch" / "0.30.0" / "dispatch" / "dispatch.py"
+        mine.parent.mkdir(parents=True)
+        mine.write_text("", encoding="utf-8")
+        listed = {"scope": "user", "installPath": str(mine.parent.parent)}
+        with self.subTest('打った会話のアカウントの控えが指す版へ乗り換える'):
+            (caller / "plugins" / "installed_plugins.json").write_text(
+                json.dumps({"plugins": {"works-dispatch@raiki61": [listed]}}), encoding="utf-8")
+            self.assertEqual(installed.look(self.old, {"CLAUDE_CONFIG_DIR": str(caller)}), (str(mine), None))
+            self.assertIsNone(installed.target(mine, {"CLAUDE_CONFIG_DIR": str(caller)}))   # そのアカウントの今の版はそのまま
+        with self.subTest('打った会話のアカウントに入っていなければ、打ったパスのアカウントの控えで探す'):
+            (caller / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": {}}), encoding="utf-8")
+            self.assertEqual(installed.look(self.old, {"CLAUDE_CONFIG_DIR": str(caller)}), (None, None))
+            self.record(self.entry("0.25.0"))
+            self.assertEqual(installed.target(self.old, {"CLAUDE_CONFIG_DIR": str(caller)}), str(self.new))
+
+    def test_a_department_on_another_account_is_told_the_command_of_that_account(self):
+        # 部署を立てる会話と部署の会話のアカウントが違えば、最初の文のコマンドは部署のアカウントの置き場を指す（タスク 0e4a5d）
+        other = self.root.parent / "other"
+        theirs = other / "plugins" / "cache" / "raiki61" / "works-dispatch" / "0.30.0" / "dispatch" / "dispatch.py"
+        theirs.parent.mkdir(parents=True)
+        theirs.write_text("", encoding="utf-8")
+        (other / "plugins" / "installed_plugins.json").write_text(
+            json.dumps({"plugins": {"works-dispatch@raiki61": [{"scope": "user", "installPath": str(theirs.parent.parent)}]}}), encoding="utf-8")
+        with mock.patch.object(roster, "DISPATCH_PY", str(self.new)):
+            self.assertIn(theirs.as_posix(), roster.run_for(str(other)))
+            self.assertEqual(roster.run_for(None), roster.RUN)   # 既定のフォルダは立てる側と同じ
+            self.assertEqual(roster.run_for(str(self.root.parent / "missing")), roster.RUN)   # 控えが読めない
+        self.assertEqual(roster.run_for(str(other)), roster.RUN)   # リポジトリの checkout で動くときは、その checkout
