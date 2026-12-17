@@ -24,6 +24,9 @@ COMPACT_FLOOR = 100000
 FINISHED = "finished"   # 畳む部署の属性 company.finished: 会話が自分で「終わった、片付けてよい」と印した（--done）。値は印した時の
                         # 会話の id。ターンの終わりの待ち受けが印を外して --retire を裏で走らせる。人の文でターンが始まると外れる
 RETIRE_KEPT = "retire-kept"   # 部署の属性: --retire が片付けずに残した訳（--clean の一覧に出す）
+BARE_START = "bare-start"   # 部署の属性: 裏の会話を最初の文を付けずに起動する部署（値は 1。PR の部署。最初の文は開く回が窓に打つか、
+                            # --open-only なら持ち主が打つ）。--task の道が起動のたびに書き直す。起動したばかりの会話の待ち受けは、
+                            # この部署では来ない最初の文を待たない（wake_handoff.unready）
 LAUNCHED = "launched"   # 部署と窓口の属性: 起動したときの会社の形の model・effort・起動の設定（rolelaunch.launch_key の字。--task と --move が書く）
 LAUNCHING = "launching"   # 窓口の属性: --move が company.launched を書いて起動した会話が、まだ --desk を打っていない（--desk が外す）
 RESTARTING = "restarting"   # 部署と窓口の属性: 待ち受けが --move --if-changed を走らせている間、その会話の id（--move が前の会話を止めたら外す）
