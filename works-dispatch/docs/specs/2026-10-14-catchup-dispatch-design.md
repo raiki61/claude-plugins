@@ -319,5 +319,5 @@ gh_user = "<会社の GitHub のログイン名>"   # このリポジトリを�
 
 ## 2026-12-17 の追記（タスク 472c7a）
 
-- PR の部署を開く回（`prdept.open_pr`）は、窓に attach を打った後、窓に会話が出て入力を待つまで待ってから（`herdr.wait_ready`）返す。`/catchup` と `--then` のコマンドは、その後に `herdr agent prompt` で打つ。attach を打った直後は herdr がまだ窓の会話を見つけておらず、打つと `agent_not_found` で断られる。2026-12-16 に guided-resolver の #3033 で、`--pr` を 3 回打って 3 回とも `send_failed` になった。
-- PR の部署は裏の会話を最初の文を付けずに起動するので、部署の属性 `company.bare-start` を書く（`--task` の道が起動のたびに書き直す）。起動したばかりの会話の待ち受けは、この部署では最初の文を待たずに知らせを渡す（タスク番号の設計 docs/specs/2026-10-17-reception-design.md の 3 章）。待つと、`/catchup` を打てなかった部署には `--say` も渡らない。
+- PR の部署を開く回（`prdept.open_pr`）は、窓に attach を打った後、窓に会話が出て入力を待つまで待ってから（`herdr.wait_ready`）返す（`--open-only` の回は窓に打たないので待たない）。`/catchup` と `--then` のコマンドは、その後に `herdr agent prompt` で打つ。attach を打った直後は herdr がまだ窓の会話を見つけておらず、打つと `agent_not_found` で断られる。2026-12-16 に guided-resolver の #3033 で、`--pr` を 3 回打って 3 回とも `send_failed` になった。
+- PR の部署は裏の会話を最初の文を付けずに起動するので、部署の属性 `company.bare-start` を書く（`--task` の道が起動のたびに書き直す）。起動したばかりの会話の待ち受けは、この部署では最初の文を待たずに知らせを渡す（タスク番号の設計 docs/specs/2026-10-17-reception-design.md の 3 章）。待つと、`/catchup` を打てなかった部署には `--say` も渡らない。そのかわり、この部署では最初の文の前に渡した知らせが、裏の会話の処理が起動し直されると一緒に消えうる（タスク番号の設計の同じ項の 4bae53 と同じ型）。

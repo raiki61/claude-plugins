@@ -40,7 +40,8 @@ def unready(payload, job, read=None, bare=False):
     人が端末で起動した会話は daemon が起動し直さず、最初の文を打つまで知らせを止めないよう待たない。記録の場所を知らせない
     Claude Code でも待たない。最初の文を付けずに起動する部署（bare。属性 company.bare-start。PR の部署）も待たない。最初の文は
     開く回が窓に打つ物で、打てなければ来ない。待つと、その会話には --say も渡らない（2026-12-16 に guided-resolver の #3033 で、
-    /catchup を窓に打てなかった部署に --say が 1 日近く渡らなかった。タスク 472c7a）。"""
+    /catchup を窓に打てなかった部署に --say が 1 日近く渡らなかった。タスク 472c7a）。そのかわり、この部署では最初の文の前に渡した
+    知らせが、上の 4bae53 と同じく処理と一緒に消えうる（ログの told の行は残る）。"""
     if not job or bare or chat.event(payload) != chat.START or payload.get("source") != "startup":
         return False
     path = chat_talk.transcript(payload)
