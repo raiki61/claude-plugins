@@ -1,6 +1,7 @@
 """会話の始まりの、部署の会話の席の取り合い。やり直しで変わった会話の id を書き直してよいかの決まり（renews。待ち受けのフックも使う）と
 書き直し（refresh_session）・確認で止まった起動の後に始まった
-会話が席を取る（take_seat）・2 本目の裏の会話を止める（stand_down・stood_down）・役の本文を足してよい会話かの判定（seated）を持つ。
+会話が席を取る（take_seat）・2 本目の裏の会話を止める（stand_down・stood_down）・役の本文を足してよい会話かの判定（seated）と、
+属性の会話が別の処理で動いているかの判定（elsewhere。renews と seated が使う）を持つ。
 役の本文を組む処理と、そのほかのフックの処理は role_hook.py に在る。role_hook.py から分けた。
 """
 
@@ -19,10 +20,11 @@ from ports import chat, chat_proc, term
 RENEWED = ("clear", "compact", "resume")
 
 
-def renews(payload, cwd, attrs, env=os.environ, same=lambda attrs: chat_proc.in_process(attrs.get("pid"))):
+def renews(payload, cwd, attrs, env=os.environ, same=lambda attrs: chat_proc.in_process(attrs.get("pid")), listed=None):
     """この会話の始まりが、部署か本社の窓口の会話のやり直し（/clear・compact・resume）で、会話の id が属性 company.session と変わった物か。
     真なら、属性の会話の id をこの会話の id に書き直してよい。2 本目と見て止めた会話（stood_down）と、窓口の席（本社か、本社の属性が
-    写った作業場）の窓口でない会話（same が偽）は偽。
+    写った作業場）の窓口でない会話（same が偽）と、属性の会話がほかの処理でまだ動いている会話（elsewhere。部署の会話が起動した
+    入れ子の claude -p を、takt などが段ごとに resume で続けた物）は偽。
     役の本文のフック（refresh_session）と待ち受けのフック（wake_hook.plan）は、この 1 つの決まりで決める。2 つのフックは同じ会話の始まりに
     並んで走るので、決まりが違うと、どちらが先に属性を読んだかで /clear の後の会話に待ち受けが張られたり張られなかったりした
     （2026-12-08 の claude-plugins の点検・見渡しで、待ち受けが空になったのを見られずに /clear を十数秒ごとに打ち直し、--nudge まで 1 時間あまり
@@ -35,7 +37,24 @@ def renews(payload, cwd, attrs, env=os.environ, same=lambda attrs: chat_proc.in_
     here, common = gitx.git_dir(cwd), gitx.common_dir(cwd)
     if not here or not common:
         return False
-    return not (provision.desk_seat(here, common, attrs) and not same(attrs))
+    if provision.desk_seat(here, common, attrs) and not same(attrs):
+        return False
+    return not elsewhere(payload, attrs, env, listed)
+
+
+def elsewhere(payload, attrs, env=os.environ, listed=None):
+    """属性の会話（company.session）がこの会話と別の会話で、この会話の処理（Claude Code）と別の処理でまだ動いているか。真なら、この会話は
+    部署の会話ではなく、同じ作業場のほかの会話（部署の会話が Bash から起動した入れ子の claude -p・人が開いたほかの会話）。
+    属性の id を書き直すのは /clear・compact で id だけが変わった同じ処理か、前の会話の処理が終わった後の resume で、どちらも偽になる。
+    この会話の処理は、Claude Code がフックに渡す CLAUDE_PID（v2.1.214 から。https://code.claude.com/docs/en/env-vars ）、属性の会話の
+    処理は会話の一覧の pid で見る。CLAUDE_PID が無いか一覧が読めなければ偽（見分けられないときは前からの扱いに倒す）。
+    2026-12-17 に guided-resolver の PR の部署で、takt の子の claude -p が段ごとの resume で属性の id を自分の id に書き直し、--note と
+    --say が部署の会話でなく子へ渡った（タスク 94f04f）。"""
+    sid, mine = payload.get("session_id"), env.get(chat.PID_ENV)
+    if not attrs.get("session") or attrs["session"] == sid or not mine:
+        return False
+    held = _held_alive(attrs, env, listed)
+    return bool(held) and str(held.get("pid")) != str(mine)
 
 
 def refresh_session(payload, cwd, attrs, same=lambda attrs: chat_proc.in_process(attrs.get("pid")), env=os.environ):
@@ -155,15 +174,16 @@ def standdown_words(held, job, attrs, env):
             STANDDOWN_REASON.format(held=shown, remove=remove, attach=chat.attach_command(theirs, shown)))
 
 
-def seated(payload, cwd, attrs, running=None, same=None):
-    """この会話に、その場所の役の本文を足してよいか。部署の worktree なら足す。窓口の席（本社〔代表の clone〕か、本社の属性が写って
+def seated(payload, cwd, attrs, running=None, same=None, env=os.environ, listed=None):
+    """この会話に、その場所の役の本文を足してよいか。部署の worktree なら、属性の会話がほかの処理で動いていない（elsewhere が偽）とき足す
+    （部署の会話が起動した入れ子の claude -p に、部署の役を名乗らせない）。窓口の席（本社〔代表の clone〕か、本社の属性が写って
     残った作業場。provision.desk_seat）では、窓口の席に座る会話だけ:
     属性の会話（company.session）か、--desk を打った会話と同じ処理（company.pid。/clear の後）か、窓口の会話が動いていない
     ときに窓口の名前（company.name か前の名前）を付けて起動した会話（claude --name）。代表の clone で起きた試しや裏の 1 回きりの処理
     （claude -p。名前が無い）と、窓口が動いている間に起きたほかの会話には足さない（それらが窓口として振る舞い、--desk で席を
     取った。53d5d1・6be241）。"""
     if not provision.desk_seat(gitx.git_dir(cwd), gitx.common_dir(cwd), attrs):
-        return True
+        return not elsewhere(payload, attrs, env, listed)
     running = running or chat_proc.running
     same = same or (lambda attrs: chat_proc.in_process(attrs.get("pid")))
     sid = payload.get("session_id")

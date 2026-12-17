@@ -78,6 +78,7 @@ try:
     import config  # noqa: E402
     import gitx  # noqa: E402
     import health  # noqa: E402
+    import placeattrs  # noqa: E402
     import roleopen  # noqa: E402
     import roleseat  # noqa: E402
     import roleshape  # noqa: E402
@@ -294,7 +295,7 @@ def changed(payload, env=os.environ, attrs=None):
     if not sid:
         return None
     attrs = gitx.worktree_attrs(cwd) if attrs is None else attrs
-    if not attrs.get("role") or attrs.get("session") and attrs["session"] != sid:
+    if not attrs.get("role") or not placeattrs.own_talk(attrs, payload):
         return None   # 部署でない場所か、場所の属性の会話でない会話（本社の持ち主のほかの会話など）
     text = text_for(cwd, env, attrs)
     if not text:
@@ -316,7 +317,7 @@ def late_hint(payload, cwd, attrs, env=os.environ, seated_=None):
     sid = payload.get("session_id")
     if not sid or os.path.exists(seen_path(sid, env)):
         return None
-    if attrs.get("role") and (seated_ or roleseat.seated)(payload, cwd, attrs):
+    if attrs.get("role") and (seated_ or (lambda *a: roleseat.seated(*a, env=env)))(payload, cwd, attrs):
         return None   # 部署か窓口の会話（役の本文は changed が足す）
     text = hint_for(cwd, env, attrs, payload.get("session_title"))
     if text:
@@ -397,7 +398,7 @@ def _put_env_files(attrs, env):
 
 def _base_text(payload, cwd, env, attrs):
     """足す本文を作り、控える。返しは (本文, 部署の会話か)。"""
-    dept = bool(attrs.get("role")) and roleseat.seated(payload, cwd, attrs)
+    dept = bool(attrs.get("role")) and roleseat.seated(payload, cwd, attrs, env=env)
     text = text_for(cwd, env, attrs) if dept else hint_for(cwd, env, attrs, payload.get("session_title"))
     if text:
         # 控えるのは引き継ぎの一行を付ける前の本文（次の発言の changed は text_for と比べるので、一行込みで控えると「会社の形が

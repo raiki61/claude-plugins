@@ -467,6 +467,18 @@ class StopVerdict(unittest.TestCase):
                            capture_output=True, text=True, encoding="utf-8")
         self.assertEqual((p.returncode, p.stdout), (0, ""), p.stderr)
 
+    def test_hook_works_only_for_the_talk_the_place_records(self):
+        # 同じ作業場で動くほかの会話（部署の会話が起動した入れ子の claude -p・takt の子など）は、受けたタスクの結果報告を差し戻されない
+        # （2026-12-17 の guided-resolver の PR の部署で、takt の子が止まれず約 2 時間進まなかった。タスク 94f04f）
+        def stop(sid, attrs):
+            out = io.StringIO()
+            stops.stop_hook(io.StringIO(json.dumps({"session_id": sid, "cwd": "/w"})), out, lambda cwd: dict(attrs), scratch(), lambda: 0)
+            return out.getvalue()
+        self.assertEqual(stop("s-child", self.ATTRS), "")
+        self.assertEqual(json.loads(stop("s1", self.ATTRS))["decision"], "block")
+        self.assertEqual(json.loads(stop("s-any", {**self.ATTRS, "session": None}))["decision"], "block",
+                         "属性に会話の id を書く前は、どの会話も部署の会話と見る")
+
     def test_hook_does_nothing_outside_a_department(self):
         out = io.StringIO()
         self.assertEqual(stops.stop_hook(io.StringIO(json.dumps({"session_id": "s1", "cwd": "/w"})), out,

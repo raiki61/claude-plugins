@@ -514,7 +514,7 @@ depends_on = ["boardview", "gitx", "nodes.deliver", "taskcore", "todo"]
 
 [[modules]]
 path = "role_hook"
-depends_on = ["cleankeep", "config", "gitx", "health", "nodes.deliver", "nodes.role", "nodes.tree", "ports", "roleopen", "roleseat",
+depends_on = ["cleankeep", "config", "gitx", "health", "nodes.deliver", "nodes.role", "nodes.tree", "placeattrs", "ports", "roleopen", "roleseat",
     "roleshape"]
 
 # 段 8

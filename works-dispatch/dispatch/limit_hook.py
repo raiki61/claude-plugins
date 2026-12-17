@@ -66,6 +66,8 @@ def plan(payload, attrs_of=placeattrs.read, closed_of=closed):
     head = provision.desk_seat(here, common, attrs)
     if head and attrs.get("session") != payload.get("session_id"):
         return None   # 窓口の席（本社か、本社の属性が写った作業場）の、窓口でない会話
+    if not placeattrs.own_talk(attrs, payload):
+        return None   # 部署の作業場のほかの会話（部署の会話が起動した入れ子の claude -p など）の誤りで、部署を移さない
     if (not head and attrs.get("lifecycle") != gitx.PERSISTENT and not role.is_pr(attrs)
             and not (attrs.get("ask") and attrs.get("delivered") != attrs["ask"])):
         return None   # 畳む部署は、タスクを受けている間だけ移す（until-idle の受け持ちの部署は、タスクの途中で枠が尽きうる）

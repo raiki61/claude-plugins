@@ -86,8 +86,7 @@ def stop_reason(payload, cwd, attrs, tmp_dir=None, company_of=None):
 def relay_reason(payload, cwd, attrs, tmp_dir=None):
     """--forward で回したタスクの結果報告が届いたのに、依頼元へ返していない部署か窓口のターンの終わりに差し戻す文か None。受けている
     タスクの結果報告の有無に関わらず判じる（窓口は回した後に次のタスクを受ける）。数え方は結果報告の差し戻しと別の控えで、上限は同じ。"""
-    sid = payload.get("session_id")
-    if attrs.get("session") and sid and attrs["session"] != sid:
+    if not placeattrs.own_talk(attrs, payload):
         return None   # 同じ作業場の別の会話
     common = gitx.common_dir(cwd)
     owed = relays.relays_owed(deliver.inbox_of(common), attrs, gitx.toplevel(cwd) or cwd) if common else []
@@ -118,10 +117,13 @@ def stop_hook(stdin=sys.stdin, out=sys.stdout, attrs_of=None, tmp_dir=None, shel
     数え方は会話の口の resumers。待ち行列に残った知らせが会話を再開させないこともある（会話の記録で、積まれたまま渡らない知らせを
     見た）ので、そのときは待ち受けが少し待ってから同じ差し戻しを送る（wake_warm.Late）。動いているのを確かめられないとき
     （一覧も ps も無く、待ち行列も空）は差し戻す。待っている印を herdr に出すのは tiers の statusline
-    （tiers-statusline setup で入れる。全部の会話に効き、30 秒ごとに描き直す）の受け持ちで、ここでは出さない。"""
+    （tiers-statusline setup で入れる。全部の会話に効き、30 秒ごとに描き直す）の受け持ちで、ここでは出さない。
+    働くのは場所の属性の会話だけ（placeattrs.own_talk）。同じ作業場で動くほかの会話には何もしない。"""
     payload = json.loads(stdin.read() or "{}")
     cwd = payload.get("cwd") or os.getcwd()
     attrs = (attrs_of or placeattrs.read)(cwd)   # 場所の部署の属性（git の口は呼ぶ時に引く。試験は偽物に替える。tests/fakegit.wire）
+    if not placeattrs.own_talk(attrs, payload):
+        return 0   # 同じ作業場のほかの会話（部署の会話が起動した入れ子の claude -p など）。差し戻しも取りの延ばしもしない
     told = keep_claim(cwd, attrs) if attrs.get("role") else None
     if not attrs.get("role") or not attrs.get("ask") or chat_talk.resumers(payload, shells):
         if told:

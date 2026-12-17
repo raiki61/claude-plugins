@@ -140,7 +140,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `termsettings.py` — herdr の設定とアカウントの settings.json を読み、使えない版のこのプラグインを指す所・作業場の行の `$kind` の抜け・消えたタブバーの入口を注記にする（`plugin_notes`・`setting_notes`・`spaces_show_kind`）。`--check` と `--tree` が出す。口の束の組み立てと始める前の確かめは持たない。`wiring.py` から分けた。
 - `roster.py` — herdr に開いている会社と部署を読み、頼んだ場所の名前を引く。部署の会話の id を決める唯一の決まり（`talk_id`。属性 → 打った会話 → 属性の短い id → 会話の一覧の部署の場所の順に、渡された材料だけを見る）も持ち、`endings.py`（`--done`）・`retire.py`・`convos.py`（`revive`）が読む。
 - `convos.py` — 部署の会話と待ち受けの様子を見て、止まった会話を起動し直す。
-- `placeattrs.py` — フックが打たれた場所の部署の属性を読む既定の口（`placeattrs.read`）。単独の入口のフック（`wake_hook.py`・`limit_hook.py`・`refresh_hook.py`）と `stops.py` が、属性を読む関数の既定の引数に渡す。
+- `placeattrs.py` — フックが打たれた場所の部署の属性を読む既定の口（`placeattrs.read`）。単独の入口のフック（`wake_hook.py`・`limit_hook.py`・`refresh_hook.py`）と `stops.py` が、属性を読む関数の既定の引数に渡す。フックの会話が場所の属性の会話（`company.session`）かの決まり（`placeattrs.own_talk`）も持つ。
 - `stops.py` — Stop フックの判定（部署の会話が結果報告せずにターンを終えるのを差し戻す文と数え方。`stop_hook`・`stop_reason`）。入口は `orders.py stop` のまま。待ち受け（`wake_warm.py`）も同じ `stop_reason` を呼ぶ。
 - `treelines.py` — `--tree` の人の読む形（会社・受ける仕事・窓口・部署の行）と、窓に会話が居ない部署の添え字（`away_note`）。部署の止まりと添え字は、`unstick.dept_state` が決めた部署の形を字にするだけ。組み立ては `nodes/tree.py`。`shapes.py` と `unstick.py` が呼ぶ。
 - `unstick.py` — 部署の今の形を 1 つに決め（`dept_state`。`--tree` と `--nudge` が共に見る）、順番待ちが渡らずに止まった部署の訳を読み、窓に字を打たずに動かす（`convos.py` の上。`orders.py`・`says.py`・`nudges.py`・`movehold.py`・`calls.py` が呼ぶ）。
@@ -152,7 +152,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `roleload.py` — 会社の形のファイルを読んで、役の項目・gh のアカウント・頭の項目の表にする（`roleload.load`）。形の違う役は注記に書いて外す。`nodes/role.py` から分けた。
 - `rolelaunch.py` — 部署と窓口を起動する設定を組み立てる（旗の model・effort・account、起動したときの字 `launch_key`、`--settings` の中身、keepalive と自動の compact の線、設定のファイルの書き込み）。`nodes/role.py` から分けた。ノードの `nodes/tree.py` が読むので、ノードに置かず共有の部品にした。
 - `roleshape.py` — 会社の形と部署の属性から、その場所の役の値を読む（役の名前の書き直し `rename_role`・起動の値 `launch_key`・keepalive の設定・プロンプトキャッシュの寿命と自動の compact の線）。役の本文フックと待ち受けの部品が読む。`role_hook.py` から分けた。
-- `roleseat.py` — 会話の始まりの、部署の会話の席の取り合い。席は部署（窓口なら窓口）の会話の枠で、作業場の属性 `company.session` が部署の会話として指す会話が席を持つ。取り合いは、どの会話がその席を持つかを決めること。持つ物は 4 つ。(1) やり直し（/clear・compact・resume）で変わった会話の id を、属性へ書き直してよいかの決まり（`renews`。`wake_hook.py` も使う）と、その書き直し。(2) 起動がフォルダの信頼などの確認の画面で止まり、人が答えた後に始まった会話が席を取る処理。(3) 同じ作業場の 2 本目の会話（人が見る画面でなく裏で動く会話）を止める処理。(4) 役の本文を会話へ足してよいかの判定。役の本文を組む処理とほかのフックの処理は `role_hook.py` に残り、このファイルはそこから分けた。
+- `roleseat.py` — 会話の始まりの、部署の会話の席の取り合い。席は部署（窓口なら窓口）の会話の枠で、作業場の属性 `company.session` が部署の会話として指す会話が席を持つ。取り合いは、どの会話がその席を持つかを決めること。持つ物は 4 つ。(1) やり直し（/clear・compact・resume）で変わった会話の id を、属性へ書き直してよいかの決まり（`renews`。`wake_hook.py` も使う）と、その書き直し。(2) 起動がフォルダの信頼などの確認の画面で止まり、人が答えた後に始まった会話が席を取る処理。(3) 同じ作業場の 2 本目の会話（人が見る画面でなく裏で動く会話）を止める処理。(4) 役の本文を会話へ足してよいかの判定。(1) と (4) は、属性の会話がこの会話と別の処理でまだ動いているか（`elsewhere`）を見て、部署の会話が起動した入れ子の会話に席も役の本文も渡さない。役の本文を組む処理とほかのフックの処理は `role_hook.py` に残り、このファイルはそこから分けた。
 - `roleopen.py` — 部署が結果報告に書いた、持ち主への質問のうち、まだ答えの記録が無い物を並べ、持ち主が会話で答えたら `--settle` で閉じるよう部署の会話に伝える文を作る（`owner_open`）。`role_hook.py` から分けた。
 - `cleankeep.py` — 場所や部署を消す前に残す物の写し（会話の一時の置き場と graphloops の盤面）と、写しの片付け（古い物と上限を超えた分を消す）。どの場所を消してよいかの選び方と、場所を消す手は持たない。`nodes/clean.py` が読み、`cleans.py`・`health.py`・`calls.py`・`role_hook.py` も読む。`nodes/clean.py` から分けた。
 - `wakenames.py` — 待ち受けと順番待ちが使う名前: 受信箱の置き場と場所の鍵（`key`）、部署と窓口の属性（`REST`・`COMPACT`・`FINISHED`・`MOVE_TO` など）の名前、宛先の作り方（`address`・`addresses`）、機械が打った字の控えの値（`typed_mark`）と、入力フィールドに残った字が機械の物かの見分け（`own_typed`）。ファイルは読み書きしない。
