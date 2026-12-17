@@ -270,7 +270,8 @@ class FakePorts(dispatch.Ports):
         return 0
 
     def cwd(self):
-        # 打った場所は git の外（部署の回は設定の最初の repo を使う）。試験を走らせた場所のリポジトリに部署を立てない
+        # 打った場所。既定は git の外（試験を走らせた場所のリポジトリに部署を立てない）。部署の回（--task・--land・--clean）は打った場所か
+        # --repo で会社を決め、git の外からは止まるので、会社の中から打つ試験は _cwd に代表の clone か部署の場所を置く
         if not hasattr(self, "_cwd"):
             self._cwd = scratch(prefix="dispatch-cwd-")
         return self._cwd

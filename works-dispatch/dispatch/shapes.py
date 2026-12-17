@@ -33,7 +33,8 @@ def _overview(accounts_, ports):
 def _department_repo(cfg, name, ports, cwd):
     """部署の回（--task・--land）の repo。--repo が設定の [[repos]] の名前か source ならそれ。--repo がフォルダなら、その場所の
     git の共通の .git から代表の clone を決める（config.repo_at。[[repos]] に無ければ最小の repo）。--repo が無ければ今いる場所から
-    同じに決め、今いる場所が git でなければ設定の最初の repo。決められなければ config.ConfigError。"""
+    同じに決める。今いる場所が git でなく --repo も無ければ、設定の [[repos]] が在っても選ばずに config.ConfigError で止める（会社を
+    名指さない打ち方で、設定の最初の会社に黙って部署を立てない。タスク f6e62c）。決められなければ config.ConfigError。"""
     if name is not None:
         try:
             return config.pick_repo(cfg, name)
@@ -48,10 +49,8 @@ def _department_repo(cfg, name, ports, cwd):
     root = ports.common_of(place)
     if root:
         return config.repo_at(cfg, root, ports.origin)
-    if name is None and cfg.repos:
-        return cfg.repos[0]
     raise config.ConfigError(f"{place} が git のリポジトリでないので、会社（代表の clone）を決められない"
-                             "（--repo に代表の clone のパスを渡すか、その clone の中から打つ）")
+                             "（その会社の代表の clone の中から打つか、--repo に代表の clone のパスか設定の [[repos]] の名前を渡す）")
 
 
 def _company(a, ports):

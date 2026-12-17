@@ -120,6 +120,8 @@ class _TaskStart:
         self.cfg_path = config.path_of(a.config, os.environ)
         self.fetched = None if a.dry_run or self.refreshed else provision.refresh_shape(self.repo.source, ports.git)
         info = self.info = tree.read_info(self.repo.source, os.path.dirname(self.cfg_path), ports.git)
+        # 結末の行の部署は「会社/名前」で出す（--retire と同じ形。どの会社に立てたかを打った人が見る。タスク f6e62c）
+        self.where = f"{tree.company_name(self.repo.source, info)}/{a.task}"
         shape = self.shape = roleload.load(info["path"], info["text"])
         role_name, why = (a.role, None) if a.role else role.default(shape, DEFAULT_ROLE)
         the_role, why = (None, why) if why else role.pick(shape, role_name, a.role is not None)
@@ -277,7 +279,7 @@ class _TaskStart:
         if row["outcome"] != "assigned":
             why = {"already_open": "そのブランチの場所で会話がもう開いている（会話を閉じるのは持ち主だけ）",
                    "no_account": "使用率が上限に届かず、使える時間帯の中のアカウントが無い"}[row["outcome"]]
-            print("\n".join(self.notes + [f"部署 {a.task}  {a.branch}  -  {row['outcome']}（{why}）"]))
+            print("\n".join(self.notes + [f"部署 {self.where}  {a.branch}  -  {row['outcome']}（{why}）"]))
             return 0
         return None
 
@@ -324,7 +326,7 @@ class _TaskStart:
         launch_settings = rolelaunch.settings_for(self.the_role, duty)
         pct = (launch_settings.get("env") or {}).get(chat.AUTO_COMPACT_PCT_ENV)
         print("\n".join(self.notes + [
-            f"部署 {a.task}  {a.branch}  {self.account}  {provision.would(row, self.found)}",
+            f"部署 {self.where}  {a.branch}  {self.account}  {provision.would(row, self.found)}",
             "- ディスクの空き: " + ("作業場を使い直すので確かめない" if self.existed else "読めない（止めない）" if self.room["free"] is None
                                     else f"{provision.room_text(self.room['free'], self.need)}（{'足りないので、実際の回は止める' if self.short else '足りる'}）"),
             f"- 起動するフォルダ: {row['path'] or '<作る作業場の場所>'}",
@@ -455,7 +457,7 @@ class _TaskStart:
             self.notes += [f"注記: {b}" for b in bad]
             if after:
                 self.notes += [n for n in [calls.task_later(a, self.ports, self.repo.source, prov["path"])] if n]
-        print("\n".join(self.notes + [f"部署 {a.task}  {a.branch}  {self.account}  {self.result}"] +
+        print("\n".join(self.notes + [f"部署 {self.where}  {a.branch}  {self.account}  {self.result}"] +
                         ([f"- ペイン {pane}（{self.pane_label}）、作業場 {prov['path']}、連絡の道: {self.route}"] if pane else [])))
         return 0 if self.result == "started" else 1   # 起きなかった（launch_failed・blocked など）を、呼んだ側（--ask・台本）に終了の値で知らせる
 

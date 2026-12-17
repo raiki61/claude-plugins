@@ -313,6 +313,7 @@ class Main(unittest.TestCase):
 
     def ports(self):
         p = FakePorts([], herdr=self.h, git=self.g)
+        p._cwd = self.src   # 本社（代表の clone）から打つ
         p.branch_prs = {"feat/1": {"number": 1, "state": "MERGED", "head_sha": self.g.head_sha(self.paths[1])},
                         "feat/2": {"number": 2, "state": "OPEN", "head_sha": self.g.head_sha(self.paths[2])}}
         return p

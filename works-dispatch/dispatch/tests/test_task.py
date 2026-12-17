@@ -92,7 +92,7 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertEqual(ports.term.writes[5], ("report_pane_metadata", "P0", "作業", "直し", {"role": "作業", "account": "a1"},
                                                  ["boss"]))
         self.assertEqual(ports.term.writes[6][0::2], ("report_workspace_metadata", {"kind": "per-ask", "seat": "per-ask"}))
-        self.assertIn("部署 直し  task/fix  a1  started", out)
+        self.assertIn("部署 src/直し  task/fix  a1  started", out)   # 会社（形に name が無ければ代表の clone のフォルダの名前）/部署
         self.assertEqual(self.g.branch(src), "main")
 
     def test_role_and_lifecycle_are_written_as_given(self):
@@ -488,7 +488,7 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(ports.term.writes, [])
         self.assertFalse(hasattr(ports, "refreshed"))
-        self.assertIn("部署 直し  task/fix  a1  create", out)
+        self.assertIn("部署 src/直し  task/fix  a1  create", out)
         self.assertIn("- 部署の属性: company.role=作業、company.lifecycle=ephemeral、company.account=a1、company.name=直し", out)
         self.assertIn("- 最初の文: 作業のタスクです。", out)
         self.assertNotIn(".claude/", self.g.excludes)
@@ -592,6 +592,7 @@ class Task(TaskWorld, unittest.TestCase):
 
     def test_preflight_problem_stops(self):
         ports = FakePorts([], problems=["PATH の claude が --bg を持たない"], git=self.g)
+        ports._cwd = gitx_source(self.cfg)
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 2)
         self.assertIn("--bg を持たない", out)
@@ -601,7 +602,27 @@ class Task(TaskWorld, unittest.TestCase):
         ports = self.ports()
         rc, out = self.run_task(ports, "--repo", gitx_source(self.cfg), "--dry-run")
         self.assertEqual(rc, 0, out)
-        self.assertIn("部署 直し", out)
+        self.assertIn("部署 src/直し", out)
+
+    def test_outside_git_without_repo_stops_even_when_the_config_has_repos(self):
+        # 会社を名指さない打ち方（--repo 無し）で git の外から打つと、設定の [[repos]] の最初の会社に落とさず、何も作らずに止める（タスク f6e62c。
+        # 窓口が /tmp から打った 3 本が、設定の最初の会社に黙って立った）
+        ports = self.ports()
+        ports._cwd = str(pathlib.Path(self.root).parent)   # 偽物の git の世界の、どの worktree にも入らないフォルダ
+        rc, out = self.run_task(ports)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("会社（代表の clone）を決められない", out)
+        self.assertIn("--repo", out)
+        self.assertEqual(ports.term.writes, [])
+        self.assertNotIn("task/fix", self.g.heads.values())   # 作業場を作っていない
+
+    def test_the_result_line_names_the_company_by_the_shape_name(self):
+        # 部署を立てた行は「会社/部署」で出す（--retire と同じ形。会社は会社の形の name）
+        push_shape(self.g, 'name = "本店"\n[[roles]]\nname = "作業"\n')
+        ports = self.ports()
+        rc, out = self.run_task(ports)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("部署 本店/直し  task/fix  a1  started", out)
 
 
 class PrepareTask(unittest.TestCase):

@@ -10,7 +10,7 @@ import time
 import unittest
 
 from . import DISPATCH, fakegit  # noqa: F401
-from .dispatch_cases import FakePorts, fake_cfg, run_main
+from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
 from .test_provision import git
 from . import scratch
 import cleankeep
@@ -79,6 +79,7 @@ class TaskRoom(unittest.TestCase):
         pathlib.Path(self.brief).write_text("タスク", encoding="utf-8")
 
     def run_task(self, ports, *extra):
+        ports._cwd = gitx_source(self.cfg)   # 本社（代表の clone）から打つ
         return run_main(["--config", self.cfg, "--task", "直し", "--branch", "task/fix", "--brief", self.brief, *extra], ports)
 
     def test_a_new_department_is_refused_before_the_place_is_made_when_the_disk_is_short(self):
