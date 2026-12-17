@@ -285,7 +285,7 @@ class _TaskStart:
         """振ったアカウント・ペインの名前・部署の属性・連絡の道を決める。"""
         a, cfg, caller, the_role = self.a, self.cfg, self.caller, self.the_role
         account = self.account = self.row["account"]["name"]
-        self.run = roster.run_for(self.row["account"].get("config_dir"))   # 最初の文のコマンドは、起動するアカウントの置き場で組む
+        self.run = roster.run_for(self.row["account"].get("config_dir"), self.ports.env)   # 最初の文のコマンドは、起動するアカウントの置き場で組む
         self.many = len(cfg.accounts) > 1
         self.pane_label = sync.label(a.task, account, self.many)
         # 部署の属性（正本）。依頼元は呼んだ会話。分からない物は書かない

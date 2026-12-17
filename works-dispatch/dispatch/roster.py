@@ -228,17 +228,18 @@ DISPATCH_PY = str(pathlib.Path(__file__).resolve().parent / "dispatch.py")
 RUN = " ".join(shlex.quote(pathlib.Path(x).as_posix()) for x in (sys.executable, DISPATCH_PY))
 
 
-def run_for(config_dir):
-    """アカウント（Claude Code の設定のフォルダ config_dir。None は既定のフォルダ）の会話に「この字で打て」と渡す、dispatch.py を起動する字。
+def run_for(config_dir, env=os.environ):
+    """アカウント（Claude Code の設定のフォルダ config_dir。None は設定に書いていないアカウントで、env の CLAUDE_CONFIG_DIR か ~/.claude。
+    config.config_dir_of）の会話に「この字で打て」と渡す、dispatch.py を起動する字。
     そのアカウントの入れた物の控えが指す、このプラグインの置き場の dispatch.py（installed.entries_of）。この処理がプラグインの置き場の外
     （リポジトリの checkout）で動いている・控えが読めない・このプラグインが入っていないときは RUN。部署を立てる会話と、立てた部署の
     会話のアカウントが違うと、RUN は立てる側のアカウントの置き場を指す（2026-12-17 の 1 週間に、結果報告まで届いたタスクの半分ほどで
     依頼元と受け手のアカウントが違った。タスク 0e4a5d）。"""
     here = pathlib.Path(DISPATCH_PY)
-    if not config_dir or len(here.parents) < 6 or here.parents[4].name != "cache":
+    if len(here.parents) < 6 or here.parents[4].name != "cache":
         return RUN
     try:
-        entries = installed.entries_of(pathlib.Path(config_dir) / "plugins" / installed.RECORD, f"{here.parents[2].name}@{here.parents[3].name}")
+        entries = installed.entries_of(pathlib.Path(config.config_dir_of(config_dir, env)) / "plugins" / installed.RECORD, f"{here.parents[2].name}@{here.parents[3].name}")
     except (OSError, ValueError, AttributeError):
         return RUN
     there = next((p for p in (pathlib.Path(e["installPath"]) / here.parent.name / here.name for e in entries) if p.is_file()), None)
