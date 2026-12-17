@@ -189,12 +189,28 @@ def tail(required, run):
             "依頼元へ返す（項目が足りなければ送られずに返ってくる" + (f"。{'・'.join(rules)}" if rules else "") + "）。")
 
 
-def ask_line(ask_id, sender, text, file, required, run):
-    """宛先の部署の会話に渡す 1 行。短い文は本文ごと、長い物は受信箱のファイルを指す。
-    「その通りに」とは書かない（タスクに異論を返してよいかは会社の形の役の本文が決める。タスクの文がそれを打ち消さないように）。"""
+def ask_head(ask_id, sender, text, file):
+    """宛先の部署の会話に渡す 1 行の、返し方（tail）の前まで。短い文は本文ごと、長い物は受信箱のファイルを指す。コマンドの字を含まないので、
+    どのアカウントの会話にもそのまま渡せる。「その通りに」とは書かない（タスクに異論を返してよいかは会社の形の役の本文が決める。
+    タスクの文がそれを打ち消さないように）。"""
     head = f"タスクです（タスク番号 {ask_id}、{sender} から）: "
-    body = text if text and "\n" not in text and len(text) <= SHORT_TEXT else f"{file} を読んで進めてください。"
-    return head + body + tail(required, run)
+    return head + (text if text and "\n" not in text and len(text) <= SHORT_TEXT else f"{file} を読んで進めてください。")
+
+
+def ask_line(ask_id, sender, text, file, required, run):
+    """宛先の部署の会話に渡す 1 行（ask_head と、run で打つ返し方）。run は渡す会話のアカウントの dispatch.py を起動する字にする。"""
+    return ask_head(ask_id, sender, text, file) + tail(required, run)
+
+
+def queued_text(item, run, plain):
+    """順番待ちの件 item を会話に渡す字。返し方のコマンドの字は、渡す側（受ける部署の待ち受けか --take を打った会話）の run で
+    ここで組む。積む側が組むと、積んだ会話のアカウントのプラグインの置き場のパスが、別のアカウントの部署に渡った（2026-12-17、p1 の
+    会話が積んだタスクが p3 の窓口に p1 のパスで渡った。タスク 0e4a5d）。件は、返し方の前までの 1 行 line・要る項目 required・
+    積んだ後の足しの行 added を持つ。required の無い前の版の件は、積む側が組んだ line をそのまま渡す（line も無ければ plain([item])）。"""
+    base = item.get("line") or plain([item])
+    if isinstance(item.get("required"), list):
+        base += tail(item["required"], run)
+    return "\n".join([base] + [x for x in item.get("added") or [] if isinstance(x, str)])
 
 
 def deliver_line(ask_id, sender, branch, items, required, path):

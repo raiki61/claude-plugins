@@ -27,6 +27,7 @@ import inboxio
 import installed
 import askboss
 import orders
+import relays
 import roster
 import says
 import selfreview
@@ -404,12 +405,11 @@ def _choose_wake(d, entry, companies, living, names):
 
 def _send_summary(d):
     """要約を依頼元の受信箱に置き、決めた届け方で知らせて、ログに結果報告の行を書く。--dry-run なら見立てを出すだけ。終了の値。"""
-    attrs = d.attrs
-    ask_id = attrs.get("ask")
+    attrs, ask_id = d.attrs, d.attrs.get("ask")
     sender = attrs.get("name") or os.path.basename(os.path.normpath(d.cwd))
     file_id = deliver.new_id(d.ports.now())   # 結果報告ごとに別のファイル（打ち直しで前の要約を消さない）
     target = os.path.join(d.inbox, f"{file_id}-deliver.md")
-    line = deliver.deliver_line(ask_id, sender, d.branch, d.items, d.required, target)
+    line = deliver.deliver_line(ask_id, sender, d.branch, d.items, d.required, target) + relays.relay_hint(d.inbox, ask_id)
     if d.a.dry_run:
         return _preview_send(d, target, line)
     path = deliver.put(d.inbox, os.path.basename(target), deliver.summary_text(d.items, d.required))

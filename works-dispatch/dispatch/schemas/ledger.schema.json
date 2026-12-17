@@ -32,6 +32,7 @@
           "deliver": {"type": "string"},
           "n": {"type": ["array", "null"], "items": {"type": "integer"}},
           "child": {"type": "string"},
+          "relay": {"type": "boolean", "description": "forwarded の行: 回した側が回した先の結果を --deliver --for で依頼元へ返す務めを負う（endings.relays_owed）"},
           "for": {"type": "string"},
           "why": {"type": "string"},
           "answer": {"type": "object", "required": ["to", "id", "status"],

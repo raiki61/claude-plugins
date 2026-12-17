@@ -4,6 +4,7 @@
 """
 
 import argparse
+import functools
 import os
 import pathlib
 import sys
@@ -17,7 +18,6 @@ import gitx  # noqa: E402
 import orders  # noqa: E402
 import convos  # noqa: E402
 import rolelaunch  # noqa: E402
-import roster  # noqa: E402
 import deliver_target  # noqa: E402
 import wakenames  # noqa: E402
 import wakestate  # noqa: E402
@@ -309,7 +309,8 @@ def _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, nam
     ask = attrs.get("ask")
     pending = ask and attrs.get("delivered") != ask
     the_role, _ = orders.shape_role(company["root"], settings, attrs.get("role"), ports.git)
-    tail = deliver.tail(deliver.required_items(the_role), roster.RUN) if pending else None
+    # 返し方の文は、--task の道が起動するアカウントの置き場で組む（deptstart._brief_text）
+    tail = functools.partial(deliver.tail, deliver.required_items(the_role)) if pending else None
     # 起動し直した会話の連絡の道（最初の文の報告の宛先と、出力の「連絡の道」）は、--move を打った会話でなく部署の依頼元（company.boss）。
     # 打った会話を宛先にすると、ほかの会社の窓口から移した部署が、同じ名前の別の会話へ報告を送った（2026-12-09、my_notes の部署 ABCD）
     # 名前とアカウントは両方そろったときだけ渡す（片方だけだと、もう片方を打った会話から読み、取り違える）

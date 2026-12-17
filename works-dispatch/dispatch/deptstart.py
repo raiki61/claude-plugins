@@ -42,7 +42,7 @@ def _branch_places(places):
     return {p["branch"]: p["path"] for p in places if p.get("linked") and p.get("branch") and not p.get("prunable")}
 
 
-def _contact(caller, account):
+def _contact(caller, account, run=roster.RUN):
     """サブエージェントの最初の文の後ろに書き足す、連絡の道の 1 文。呼んだ会話と同じアカウントで、その名前が分かれば SendMessage。
     アカウントが違うと SendMessage が届かない（2026-10-16 に持ち主のローカルで、別のアカウントの会話どうしで両方向とも
     「No agent named … is reachable」になり、各会話の一覧にも同じアカウントの会話しか出なかった）ので、タスク番号を通す --say で
@@ -51,19 +51,21 @@ def _contact(caller, account):
     if caller["name"] and caller["account"] == account:
         return f"報告は区切りごとに SendMessage で「{caller['name']}」へ送る（呼んだ会話と同じアカウントなので届く）。"
     if caller["name"]:
-        return (f"報告は区切りごとに {roster.RUN} --say {shlex.quote(caller['name'])} --text <報告> で「{caller['name']}」へ送る"
+        return (f"報告は区切りごとに {run} --say {shlex.quote(caller['name'])} --text <報告> で「{caller['name']}」へ送る"
                 "（呼んだ会話とはアカウントが違い、SendMessage が届かない。--say が宛先を見つけられずに止めたら、画面に短く書いて止まる）。")
     why = "呼んだ会話が分からず" if not caller["account"] else "呼んだ会話の名前が分からず"
     return f"報告は区切りごとにこの画面に短く書いて止まる（{why}、SendMessage と --say の宛先を決められない）。"
 
 
-def _brief_text(brief, caller, account, tail=None):
-    """サブエージェントに最初に送る文（1 行）。tail は連絡の道の文の代わり（--ask は結果報告のコマンドでの返し方）。brief が None
+def _brief_text(brief, caller, account, tail=None, run=roster.RUN):
+    """サブエージェントに最初に送る文（1 行）。tail は連絡の道の文の代わりを run（起動する会話のアカウントの dispatch.py を起動する字）から
+    組む関数（--ask は結果報告のコマンドでの返し方。deliver.tail に要る項目を結んだ物）。コマンドの字は、立てる側でなく起動するアカウントの
+    置き場で組む（立てる側の置き場のパスを、別のアカウントの部署に渡さない。タスク 0e4a5d）。brief が None
     （PR の部署。prdept.open_pr）なら None（最初の文を付けずに起動し、/catchup は開く回が窓に打つ）。
     「その通りに」とは書かない（タスクに異論を返してよいかは会社の形の役の本文が決める。タスクの文がそれを打ち消さないように）。"""
     if brief is None:
         return None
-    return f"作業のタスクです。{brief} を読んで進めてください。" + (tail or _contact(caller, account))
+    return f"作業のタスクです。{brief} を読んで進めてください。" + (tail(run) if tail else _contact(caller, account, run))
 
 
 def _task(cfg, repo, a, ports, extra_attrs=None, tail=None, refreshed=False):
@@ -283,6 +285,7 @@ class _TaskStart:
         """振ったアカウント・ペインの名前・部署の属性・連絡の道を決める。"""
         a, cfg, caller, the_role = self.a, self.cfg, self.caller, self.the_role
         account = self.account = self.row["account"]["name"]
+        self.run = roster.run_for(self.row["account"].get("config_dir"))   # 最初の文のコマンドは、起動するアカウントの置き場で組む
         self.many = len(cfg.accounts) > 1
         self.pane_label = sync.label(a.task, account, self.many)
         # 部署の属性（正本）。依頼元は呼んだ会話。分からない物は書かない
@@ -337,7 +340,7 @@ class _TaskStart:
             + (f"（自動の compact の割合 {pct}%。env の {chat.AUTO_COMPACT_PCT_ENV} で渡す）" if pct else "")
             + (f"（受け持ち {duty['name']} の settings を重ねた）" if duty and duty.get("settings") else ""),
             "- gh のアカウント: " + (f"{self.gh_user}（会話の Bash がコマンドごとに鍵を取り出し、GH_TOKEN に入れる）" if self.gh_user else "渡さない"),
-            f"- 最初の文: {_brief_text(self.brief, self.caller, self.account, self.tail)}"]))
+            f"- 最初の文: {_brief_text(self.brief, self.caller, self.account, self.tail, self.run)}"]))
         return 0
 
     def prepare(self):
@@ -399,7 +402,7 @@ class _TaskStart:
                 settings = rolelaunch.write_settings(ports.git.git_dir(prov["path"]), rolelaunch.settings_for(self.the_role, self.duty))
             except (OSError, TypeError) as e:
                 self.notes.append(f"役 {self.role_name} と受け持ちの設定を書けなかったので、それらの設定なしで起動する（{e}）")
-        got = launch.start_background(row, self.pane, a.task, settings, _brief_text(self.brief, self.caller, self.account, self.tail),
+        got = launch.start_background(row, self.pane, a.task, settings, _brief_text(self.brief, self.caller, self.account, self.tail, self.run),
                                       ports.term, pause=ports.pause, model=self.model, effort=self.effort)
         if got["detail"]:
             self.notes.append(got["detail"])

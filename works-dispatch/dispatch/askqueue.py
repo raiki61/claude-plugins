@@ -8,7 +8,6 @@ import os
 
 import convos
 import queues
-import roster
 import unstick
 import wakemark
 import wakequeue
@@ -46,7 +45,7 @@ def queue_ask(a, ports, notes, where, dept, dest_inbox, place_dir, to, heard, di
     if a.dry_run:
         return q.preview(waiting, file)
     path = deliver.put(ask["inbox"], os.path.basename(file), ask["body"])
-    line = deliver.ask_line(ask["id"], ask["sender"], ask["body"], path, ask["required"], roster.RUN)
+    line = deliver.ask_head(ask["id"], ask["sender"], ask["body"], path)   # 返し方のコマンドの字は渡す側が組む（deliver.queued_text）
     marks = {**ask["boss"], "fresh": role.FRESH if ask["fresh"] else None, "ask-digest": digest}
     stop = q.enqueue(path, line, marks)
     if stop is not None:
@@ -82,7 +81,7 @@ class _QueueAsk:
     def preview(self, waiting, file):
         """--dry-run: 積む先と、会話に渡す 1 行を出す。"""
         ask, heard = self.ask, self.heard
-        line = deliver.ask_line(ask["id"], ask["sender"], ask["body"], file, ask["required"], roster.RUN)
+        line = deliver.ask_line(ask["id"], ask["sender"], ask["body"], file, ask["required"], "<dispatch.py>")   # 渡す側が自分の置き場で組む
         print("\n".join(self.notes + [f"頼む先: {self.where}  順番待ちに積む（{len(waiting) + 1} 件目。窓には打たない。"
                                       + ("待ち受けが渡す）" if heard else "待ち受けが居ないので、窓に会話が居なければ attach で戻し、"
                                          "居れば手が空いてから裏で起動し直して、会話の始まりの待ち受けが渡す）"),
@@ -104,7 +103,8 @@ class _QueueAsk:
                 self.sent.update(id=same.get("id"), to=self.dest)
                 self.link_goal(same.get("id"))   # dry-run は錠の前で返っている
                 return self.report_same(same)
-            wakequeue.enqueue(dest_inbox, place_dir, {"id": ask["id"], "to": self.to, "file": path, "line": line, "digest": self.digest,
+            wakequeue.enqueue(dest_inbox, place_dir, {"id": ask["id"], "to": self.to, "file": path, "line": line,
+                                                 "required": list(ask["required"]), "digest": self.digest,
                                                  "marks": marks, "at": self.ports.now(), "from": ask["sender"], "title": ask.get("title")})
         return None
 

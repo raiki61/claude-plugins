@@ -47,6 +47,7 @@ try:
     import convos  # noqa: E402
     import queues  # noqa: E402
     import endings  # noqa: E402
+    import relays  # noqa: E402
     import askboss  # noqa: E402
     import askqueue  # noqa: E402
     import asknew  # noqa: E402
@@ -129,7 +130,8 @@ def ask(a, ports, cwd, task, sent=None, goal=None):
     rc = _ask(a, ports, cwd, task, sent, goal)
     if held and rc == 0:
         if a.dry_run:
-            print(f"- 回した元: タスク番号 {held} を閉じ、回した先をログに書く（依頼元 {mine.get('boss') or '-'} の会話は起動しない）")
+            print(f"- 回した元: タスク番号 {held} を閉じ、回した先をログに書く（依頼元 {mine.get('boss') or '-'} には知らせない。"
+                  f"回した先の結果報告はこの会話に届くので、--deliver <要約> --for {held} で依頼元へ返す）")
         elif sent:
             print("\n".join(forwarded(mine, sent, ports, at)))
     return rc
@@ -138,11 +140,12 @@ def ask(a, ports, cwd, task, sent=None, goal=None):
 def forwarded(attrs, sent, ports, cwd):
     """--forward で回した後: 受けたタスク（attrs の company.ask）から回した先のタスク（sent の id と to）への結び付きを、自分と依頼元の
     受信箱のログに kind forwarded で残し、受けたタスクを結果報告済みにする。依頼元には知らせない（回しただけの知らせで依頼元の会話を
-    起動しない。依頼元は、結果か問いの結果報告で起きたときにログで追う）。結果と問いは --deliver --for <受けたタスク> で返す（依頼元は
-    この行から引く）。出す行を返す。"""
+    起動しない。依頼元は、結果か問いの結果報告で起きたときにログで追う）。回した先の結果報告は回した側に届き（回した側が見直してから
+    返せるように、宛先は回した側）、結果と問いは回した側が --deliver --for <受けたタスク> で返す（依頼元はこの行から引く）。返す務めは行の
+    印 relay（relays.RELAY）に書き、返すまで Stop フックが差し戻し、--done が断る（relays.relays_owed）。出す行を返す。"""
     held = attrs["ask"]
     common = ports.git.common_dir(cwd)
-    record = {"id": held, "kind": "forwarded", "at": ports.now(), "child": sent["id"], "to": sent["to"],
+    record = {"id": held, "kind": "forwarded", "at": ports.now(), "child": sent["id"], "to": sent["to"], relays.RELAY: True,
               "from": {"name": attrs.get("name"), "session": attrs.get("session"), "place": cwd},
               "boss": {f: attrs.get(k) for k, f in askboss.BOSS_FIELDS.items()}}
     boss_inbox = attrs.get("boss-inbox")
@@ -152,7 +155,9 @@ def forwarded(attrs, sent, ports, cwd):
         provision.mark(cwd, gitx.root_of(common), {"delivered": held, endings.WAITING: None, endings.WAITING_WHY: None}, ports.git)
     except (gitx.GitError, OSError) as e:
         return [f"回した元の番号 {held} を結果報告済みにできなかった（{e}）。ログには回した先を書いた。--deliver で閉じる"]
-    return [f"回した元の番号 {held} を閉じた（依頼元 {attrs.get('boss') or '-'} の会話は起動せず、回した先をログに書いた）"]
+    return [f"回した元の番号 {held} を閉じ、回した先 {sent['id']} をログに書いた。依頼元 {attrs.get('boss') or '-'} には知らせていない。"
+            f"回した先の結果報告はこの会話に届くので、見直してから --deliver <要約> --for {held} で依頼元へ返す"
+            "（返すまで、ターンの終わりに Stop フックが差し戻し、--done は断る）"]
 
 
 def text_of(a, flag, what):

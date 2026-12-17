@@ -66,7 +66,10 @@ class FlowAsk(FlowWorld, unittest.TestCase):
         self.assertNotIn("ask", self.g.worktree_attrs(self.place))   # 受けるのは渡したとき
         item = self.take_queued()
         self.assertIn("タスクです（タスク番号 ", item["line"])
-        self.assertIn("desk から）: これを調べて 終わったら、要約を 結論・決め手・未解決の質問・ブランチ の項目で", item["line"])
+        # 返し方のコマンドの字は積む側でなく渡す側の置き場で組む（別のアカウントの部署に、積んだ会話の置き場のパスを渡さない。タスク 0e4a5d）
+        self.assertNotIn("--deliver", item["line"])
+        self.assertIn("desk から）: これを調べて 終わったら、要約を 結論・決め手・未解決の質問・ブランチ の項目で書いたファイルにして、"
+                      "<受け手> --deliver", deliver.queued_text(item, "<受け手>", lambda items: ""))
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual({k: attrs.get(k) for k in ("boss", "boss-account", "boss-session", "boss-pane")},
                          {"boss": "desk", "boss-account": "a1", "boss-session": "s-desk", "boss-pane": self.desk})
@@ -330,7 +333,7 @@ class FlowAsk(FlowWorld, unittest.TestCase):
         self.assertEqual((seen["name"], seen["branch"], seen["role"]), ("出荷", "ship/1", "出荷役"))
         self.assertEqual(os.path.realpath(seen["source"]), os.path.realpath(self.src))
         self.assertEqual(pathlib.Path(seen["brief"]).read_text(encoding="utf-8"), '+++\ntitle = "出荷する"\n+++\n長いタスク\n二行目\n')
-        self.assertIn("--deliver <要約のファイル>", seen["tail"])
+        self.assertIn("<受け手> --deliver <要約のファイル>", seen["tail"]("<受け手>"))   # 返し方は起動するアカウントの置き場で組む
         self.assertTrue(seen["refreshed"])
         self.assertEqual(seen["attrs"]["boss"], "desk")
         self.assertEqual(deliver.records(self.inbox)[0]["status"], "sent")

@@ -11,6 +11,8 @@ from unittest import mock
 from . import test_deliver
 import orders
 import askqueue
+import relays
+import stops
 import convos
 import deliver_find
 import unstick
@@ -270,9 +272,9 @@ class WakeFlowQueue(FlowBase):
         rc, out = self.main(self.src, "--note", first["id"], "--text", "範囲に B も足す")
         self.assertEqual(rc, 0, out)
         self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, self.dept_place())], [first["id"], urgent["id"]])   # 順は替えない
-        handed = wakequeue.take(self.inbox, self.dept_place())
-        self.assertIn(first["line"], handed["line"])
-        self.assertRegex(handed["line"], rf"\nタスクの足しです（タスク番号 {first['id']} への、desk から。足しの番号 \S+）: 範囲に B も足す")
+        text = deliver.queued_text(wakequeue.take(self.inbox, self.dept_place()), "<受け手>", wake.wake_text)
+        self.assertIn(first["line"], text)
+        self.assertRegex(text, rf"<受け手> --deliver .*\nタスクの足しです（タスク番号 {first['id']} への、desk から。足しの番号 \S+）: 範囲に B も足す")
         (rec,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "note"]
         self.assertEqual((rec["ask"], rec["status"]), (first["id"], "queued"))
         self.assertEqual(self.prompts(), [])
@@ -580,6 +582,44 @@ class WakeFlowQueue(FlowBase):
             self.assertEqual(rc, 2, out)
             for given in ("--for", "--deliver"):
                 self.assertIn(given, out)
+
+    def test_a_forwarders_relay_is_owed_from_the_childs_report_until_it_is_returned_with_for(self):
+        # 回した先の結果報告は回した側に届き、依頼元へは回した側が --for で返すまで何も届かない。返す務めは、回した先の結果報告が
+        # 届いてから --for で返すまで残り、その間は Stop フックが差し戻す（2026-12-12 のタスク 421719 と 2026-12-14 のタスク a840d0 は、
+        # 届いた結果報告が回した側で止まった。タスク 0e4a5d）
+        provision.mark(self.src, self.src, {"role": "窓口", "name": "desk", "session": "s-desk", "ask": "a0", "boss": "社長室",
+                                            "boss-session": "s-boss", "boss-inbox": self.inbox}, self.g)
+        self.listen("調べ", self.dept_place())
+        rc, out = self.main(self.src, "--ask", "調べ", "--text", "回すタスク", "--forward")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("--for a0", out)   # 回した時に返し方を出す
+        (link,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "forwarded"]
+        child = link["child"]
+        self.assertIs(link[relays.RELAY], True)
+        attrs = self.g.worktree_attrs(self.src)
+        payload, tmp = {"session_id": "s-desk"}, os.path.join(self.root, "stop-tmp")
+        with self.subTest('回した先の結果報告が届くまでは、返す務めが無い'):
+            self.assertEqual(relays.relays_owed(self.inbox, attrs, self.src), [])
+            self.assertIsNone(stops.relay_reason(payload, self.src, attrs, tmp))
+        with self.subTest('回した先の結果報告の 1 行に、回した元と依頼元と返し方が付く'):
+            hint = relays.relay_hint(self.inbox, child)
+            for given in ("a0", "社長室", "--for a0"):
+                self.assertIn(given, hint)
+            self.assertEqual(relays.relay_hint(self.inbox, "a0"), "")   # 回した先でないタスクには付けない
+        with self.subTest('届いたら、返すまで上限の回数だけ差し戻す'):
+            deliver.log(self.inbox, {"id": "d1", "kind": "deliver", "ask": child, "at": 9e9, "status": "sent", "from": {"name": "調べ"}})
+            self.assertEqual([r["id"] for r in relays.relays_owed(self.inbox, attrs, self.src)], ["a0"])
+            self.assertIsNone(stops.relay_reason({"session_id": "s-other"}, self.src, attrs, tmp))   # 同じ作業場の別の会話
+            reasons = [stops.relay_reason(payload, self.src, attrs, tmp) for _ in range(deliver.STOP_LIMIT + 1)]
+            self.assertIn("--for a0", reasons[0])
+            self.assertEqual(reasons[-1], None)
+        with self.subTest('--for で返せば、返す務めは外れる'):
+            self.listen("社長室", "/elsewhere/.git")
+            summary = pathlib.Path(self.root).parent / "summary.md"
+            summary.write_text(test_deliver.GOOD, encoding="utf-8")
+            rc, out = self.main(self.src, "--deliver", str(summary), "--for", child)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(relays.relays_owed(self.inbox, attrs, self.src), [])
 
     def test_deliver_for_returns_a_child_asks_answer_to_the_asker_of_the_ask_it_came_from(self):
         # 受けたタスク（a0）を閉じずに cause 付きの --ask で回した子のタスクの答えを、a0 の依頼元へ返す。a0 を結果報告し、次のタスク（a1）を

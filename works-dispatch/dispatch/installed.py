@@ -5,8 +5,8 @@
 動く。古い版は新しい版で足した決まり（会社の形の [[land.after]] など）を知らずに黙って飛ばす（2026-10-17、0.25.0 を入れた
 --land を 0.23.0 の dispatch.py で打ち、配布の合図が走らなかった）。
 
-版の置き場の中で動いていて、Claude Code の入れた物の控え（置き場のルートの installed_plugins.json）が、このプラグインの今の置き場を
-別の所と言っていれば、そちらの dispatch.py を同じ引数で起動して、その終了の値で終わる。控えを読めない・置き場の外（リポジトリの
+版の置き場の中で動いていて、Claude Code の入れた物の控え（打った会話のアカウントの物があればそれ、無ければ置き場のルートの
+installed_plugins.json）が、このプラグインの今の置き場を別の所と言っていれば、そちらの dispatch.py を同じ引数で起動して、その終了の値で終わる。控えを読めない・置き場の外（リポジトリの
 checkout など）・乗り換えた先から起動された（HOPPED）ときは乗り換えない。置き場の中なのに控えの形が違って探せないときは、
 その訳を標準エラーに出してから、そのまま動く（壊れの見つけ方の標準 docs/standards/breakage-detection.md の決まり 3）。
 
@@ -71,10 +71,28 @@ def _same(a, b):
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 
 
+def _caller_entries(env, root, key):
+    """打った会話のアカウント（環境変数 CLAUDE_CONFIG_DIR。Claude Code の設定のフォルダ）が script の置き場のアカウント（root の親）と違えば、
+    そのアカウントの入れた物の控えと key の物の並び (控え, 並び)。同じアカウント・変数が無い・控えが読めない・key が無いときは None
+    （script のアカウントの控えで探す）。"""
+    cfg = env.get("CLAUDE_CONFIG_DIR")
+    if not cfg or _same(os.path.join(cfg, "plugins"), root):
+        return None
+    record = pathlib.Path(cfg) / "plugins" / RECORD
+    try:
+        entries = entries_of(record, key)
+    except (OSError, ValueError, AttributeError):
+        return None
+    return (record, entries) if entries else None
+
+
 def look(script, env=os.environ):
     """(script の代わりに起動する dispatch.py のパス, 乗り換えられない訳)。乗り換えるなら訳は None。乗り換えないのが正しい
     （今の版・置き場の外・乗り換えた先）なら両方 None。版の置き場の中なのに控えの形が思っていたのと違って乗り換えられなければ、
-    パスは None で訳を返す（黙って前の版のまま動くと、新しい版の決まりを飛ばしても誰も気づかない）。"""
+    パスは None で訳を返す（黙って前の版のまま動くと、新しい版の決まりを飛ばしても誰も気づかない）。
+    控えは、打った会話のアカウント（CLAUDE_CONFIG_DIR）にこのプラグインが入っていればその物を先に読む。別のアカウントの会話が書いた
+    コマンドの字（ほかのアカウントの置き場のパス）を打っても、打った会話のアカウントに今入っている版で動く（2026-12-17、p1 の会話が渡した
+    p1 の置き場のパスを、p3 の窓口が打った。タスク 0e4a5d）。"""
     if env.get(HOPPED):
         return None, None
     here = pathlib.Path(script).resolve()
@@ -83,11 +101,15 @@ def look(script, env=os.environ):
             return None, f"{here} はプラグインの置き場の中だが、<設定のフォルダ>/plugins/cache/<マーケット>/<プラグイン>/<版>/ の形でない"
         return None, None
     version_dir, plugin, market, root = here.parents[1], here.parents[2].name, here.parents[3].name, here.parents[5]
-    record = root / RECORD
-    try:
-        entries = entries_of(record, f"{plugin}@{market}")
-    except (OSError, ValueError, AttributeError) as e:
-        return None, f"入れた物の控え {record} が読めない（{e}）"
+    mine = _caller_entries(env, root, f"{plugin}@{market}")
+    if mine:
+        record, entries = mine
+    else:
+        record = root / RECORD
+        try:
+            entries = entries_of(record, f"{plugin}@{market}")
+        except (OSError, ValueError, AttributeError) as e:
+            return None, f"入れた物の控え {record} が読めない（{e}）"
     if not entries:
         return None, f"入れた物の控え {record} に {plugin}@{market} の installPath が無い"
     if any(_same(e["installPath"], version_dir) for e in entries):

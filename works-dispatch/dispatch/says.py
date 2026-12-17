@@ -168,7 +168,8 @@ def _note_queued(n, item):
         return 2
     path = deliver.put(n.inbox, f"{n.note_id}-note.md", n.body)
     line = note_line(a.note, n.note_id, n.sender, n.body, path)
-    wakequeue.put_back({**item, "line": f"{item.get('line') or wake.wake_text([item])}\n{line}",
+    # 足しの行は件の added に足し、渡す側が件の 1 行の後ろに並べる（deliver.queued_text。件の 1 行の返し方は渡す側が組む）
+    wakequeue.put_back({**item, "added": (item.get("added") or []) + [line],
                    "notes": (item.get("notes") or []) + [{"id": n.note_id, "file": path, "from": n.sender, "at": ports.now()}]})
     queues.log_taken(item, {"id": n.note_id, "kind": "note", "ask": a.note, "at": ports.now(), "status": "queued", "from": n.by,
                             "file": path, **n.via}, also=[n.inbox])
