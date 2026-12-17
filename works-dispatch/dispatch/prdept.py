@@ -22,8 +22,8 @@ def open_pr(cfg, repo, a, ports, row, prov, gh_user):
     """PR・issue の部署を立てる。作業場は呼んだ側が provision.prepare で開いた物（prov）、アカウントは呼んだ側の割り振り（row の
     account）、gh のアカウントは呼んだ側が会社の形と設定から決めた物（gh_user）。役は組み込みの「PR」（roleload.builtin_roles。会社の形が
     同じ名前の役を書けばそれ）、名前は pr_name、寿命は畳む部署。PR の部署かは役だけで見分ける（role.is_pr）。部署の属性を書き、
-    最初の文を付けずに裏の会話を起動して、同じペインで attach する（--task と同じ段）。/catchup と 2 ターン目の文は、呼んだ側がその窓に打つ。
-    (結末の語〔started・pane_busy・blocked・launch_failed など〕, 注記の並び)。"""
+    最初の文を付けずに裏の会話を起動して、同じペインで attach し（--task と同じ段）、窓に会話が出て入力を待つまで待つ（_window_ready）。
+    /catchup と 2 ターン目の文は、呼んだ側がその窓に打つ。(結末の語〔started・pane_busy・blocked・launch_failed など〕, 注記の並び)。"""
     ns = argparse.Namespace(**{**vars(a), "role": role.PR, "task": pr_name(row["number"]), "branch": row["head"], "brief": None,
                                "persistent": False, "dry_run": False, "from_account": None, "from_name": None, "model": None,
                                "effort": None, "base": None})
@@ -44,7 +44,22 @@ def open_pr(cfg, repo, a, ports, row, prov, gh_user):
     run.row, run.prov, run.pane, run.existed = row, prov, prov["pane"], not prov["created"]
     run.build_attrs()
     run.start()
+    if run.result == "started":
+        run.result = _window_ready(ports.term, run.pane, run.notes)
     return run.result, run.notes + told
+
+
+def _window_ready(term, pane, notes):
+    """attach を打った窓に会話が出て、入力を待つまで待つ（herdr.wait_ready。期限は足さない）。結末の語（started・blocked・launch_failed）。
+    呼んだ側はこの窓に /catchup と --then のコマンドを herdr の agent prompt で打つ。attach を打った直後は herdr がまだ窓の会話を
+    見つけておらず、打つと agent_not_found で断られる（2026-12-16 に guided-resolver の #3033 で、--pr を 3 回打って 3 回とも send_failed
+    になった。タスク 472c7a）。"""
+    try:
+        state = term.wait_ready(pane)
+    except term.Error as e:
+        notes.append(f"裏の会話は始まったが、窓 {pane} に会話が出なかった（{e}）")
+        return "launch_failed"
+    return "blocked" if state == "blocked" else "started"
 
 
 def _preflight(run, gh_user):

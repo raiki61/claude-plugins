@@ -342,7 +342,7 @@ def _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, port
     else:
         back = "戻す窓か会話の id が無い"
     if back is None:
-        provision.mark(dept["path"], company["root"], {k: attrs.get(k) for k in ("session", "job", "account", wakenames.LAUNCHED, "cleared")}, ports.git)
+        provision.mark(dept["path"], company["root"], {k: attrs.get(k) for k in ("session", "job", "account", wakenames.LAUNCHED, wakenames.BARE_START, "cleared")}, ports.git)
     how = "--resume" if exited else "attach"
     return "--task と同じ道で起動できなかった（上の出力を見る）。" + (f"前の会話を {how} で戻した" if back is None else f"前の会話も戻せなかった（{back}）")
 

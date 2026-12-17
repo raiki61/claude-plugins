@@ -137,6 +137,18 @@ class HookBreak(HookBase):
         pathlib.Path(path).write_text('{"type":"custom-title"}\n{"type":"user","message":{}}\n', encoding="utf-8")
         self.assertFalse(wake_handoff.unready(start, "j1"))
 
+    def test_a_department_launched_without_a_first_text_is_never_unready(self):
+        # 最初の文を付けずに起動する部署（PR の部署）では、来ない最初の文を待たない。待つと --say も渡らない（タスク 472c7a）
+        path = os.path.join(self.place, "t.jsonl")
+        start = {"hook_event_name": "SessionStart", "source": "startup", "transcript_path": path}
+        self.assertTrue(wake_handoff.unready(start, "j1"))
+        self.assertFalse(wake_handoff.unready(start, "j1", bare=True))
+        self.assertFalse(self.plan()["bare"])
+        provision.mark(self.place, self.src, {wakenames.BARE_START: "1"}, self.g)
+        got = self.plan()
+        self.assertTrue(got["bare"])
+        self.assertFalse(wake_handoff.unready(start, got["job"] or "j1", bare=got["bare"]))
+
     def test_an_ask_whose_text_never_reached_the_talk_is_handed_once_again(self):
         # my_notes のタスク 4bae53: 渡した字は殺された会話の処理と消え、起動し直した会話は move-brief.md の「タスクは無い」だけを読んだ
         boss_inbox = scratch()

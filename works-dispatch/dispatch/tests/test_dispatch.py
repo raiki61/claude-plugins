@@ -9,6 +9,8 @@ import unittest
 from . import DISPATCH
 from . import fakegit
 import ghx
+import herdr as real_herdr
+import wakenames
 from nodes import provision, role
 from nodes import prs as prs_node
 from nodes import report
@@ -266,6 +268,39 @@ class Main(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual([w for w in ports.term.writes if w[0] == "prompt"], [("prompt", "P0", "/attention:catchup 1", False)])
         self.assertTrue(by_number(out)["#1"].endswith("sent"))
+
+    def test_catchup_is_typed_only_after_the_window_shows_the_talk(self):
+        # attach を打った直後の窓は、herdr がまだ会話を見つけておらず、打つと agent_not_found で断られる。窓に会話が出て入力を
+        # 待つのを待ってから /catchup を打つ（2026-12-16 の guided-resolver の #3033。タスク 472c7a）
+        ports = FakePorts([pr(1)], git=self.g)
+        marks = []
+        ports.term.wait_ready = lambda pane: (marks.append(len(ports.term.writes)), "idle")[1]
+        rc, out = run_main(["--config", self.cfg, "--no-second"], ports)
+        self.assertEqual(rc, 0, out)
+        writes = ports.term.writes
+        attach = max(i for i, w in enumerate(writes) if w[0] == "run" and " attach " in w[2])
+        prompt = min(i for i, w in enumerate(writes) if w[0] == "prompt")
+        self.assertTrue(any(attach < m <= prompt for m in marks), (marks, attach, prompt))
+        self.assertTrue(by_number(out)["#1"].endswith("sent"))
+
+    def test_a_window_that_shows_no_ready_talk_gets_no_catchup(self):
+        for ready, word in ((lambda pane: "blocked", "blocked"),
+                            (lambda pane: (_ for _ in ()).throw(real_herdr.Error(["herdr", "agent", "wait", pane], "会話が始まらなかった")),
+                             "launch_failed")):
+            with self.subTest(word=word):
+                ports = FakePorts([pr(1)], git=self.g)
+                ports.term.wait_ready = ready
+                _, out = run_main(["--config", self.cfg, "--no-second"], ports)
+                self.assertEqual([w for w in ports.term.writes if w[0] == "prompt"], [])
+                self.assertTrue(by_number(out)["#1"].endswith(word), out)
+
+    def test_a_pr_department_is_marked_as_launched_without_a_first_text(self):
+        # 起動したばかりの会話の待ち受けが、来ない最初の文を待たない（wake_handoff.unready。タスク 472c7a）
+        ports = FakePorts([pr(1)], git=self.g)
+        rc, out = run_main(["--config", self.cfg, "--no-second"], ports)
+        self.assertEqual(rc, 0, out)
+        place = next(w["path"] for w in ports.term.worktrees(gitx_source(self.cfg)) if w["linked"])
+        self.assertEqual(self.g.worktree_attrs(place).get(wakenames.BARE_START), "1")
 
     def test_open_only_needs_a_named_pr_or_issue_and_not_no_second(self):
         for argv, want in ((["--open-only"], "--open-only は --pr か --issue と一緒にだけ使う"),

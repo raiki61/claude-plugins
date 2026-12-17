@@ -293,7 +293,10 @@ class _TaskStart:
                       "config": None if self.cfg_path == config.path_of(None, {}) else self.cfg_path,
                       # 起動したときの会社の形の model・effort（new の部署の待ち受けが、今の値と比べて起動し直すかを決める）
                       rolelaunch.OWN_MODEL: self.own["model"], rolelaunch.OWN_EFFORT: self.own["effort"],
-                      wakenames.LAUNCHED: rolelaunch.launch_key(the_role, self.duty, self.own), **{k: v for k, v in (self.extra_attrs or {}).items() if v}}
+                      wakenames.LAUNCHED: rolelaunch.launch_key(the_role, self.duty, self.own),
+                      # 最初の文を付けずに起動するか（PR の部署。_brief_text が None）。起動したばかりの会話の待ち受けが、来ない最初の文を待たない
+                      wakenames.BARE_START: "1" if self.brief is None else None,
+                      **{k: v for k, v in (self.extra_attrs or {}).items() if v}}
         self.route = ("結果報告のコマンドで依頼元の窓へ" if self.tail else f"SendMessage で「{caller['name']}」へ"
                       if caller["name"] and caller["account"] == account else f"--say で「{caller['name']}」へ"
                       if caller["name"] else "区切りで画面に書いて止まる")

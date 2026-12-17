@@ -112,9 +112,10 @@ for _s in (sys.stdout, sys.stderr):
 
 
 def plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, same=chat_proc.in_process):
-    """待つなら {cwd, root, inbox, place, names, session, owner, adopt, company, job, since}、待たないなら None。adopt は属性の会話の id を書き直すか。
+    """待つなら {cwd, root, inbox, place, names, session, owner, adopt, company, job, bare, since}、待たないなら None。adopt は属性の会話の id を書き直すか。
     since は --handover で継いだ宛先の {宛先: ログの位置}（その位置より後の行だけを自分宛てと見る。wake.watch）。
-    company は会社の名前（--retire に宛てる）。job は会話の裏の処理の短い id（環境変数 CLAUDE_JOB_DIR の名前。裏の会話でなければ None）。"""
+    company は会社の名前（--retire に宛てる）。job は会話の裏の処理の短い id（環境変数 CLAUDE_JOB_DIR の名前。裏の会話でなければ None）。
+    bare は、部署が裏の会話を最初の文を付けずに起動するか（属性 company.bare-start。wake_handoff.unready）。"""
     cwd = payload.get("cwd") or os.getcwd()
     sid = payload.get("session_id")
     attrs = attrs_of(cwd)
@@ -138,7 +139,8 @@ def plan(payload, env=os.environ, attrs_of=placeattrs.read, parent=os.getppid, s
     company = tree.company_name(root, info)
     names = wakenames.addresses(company, attrs, gitx.former_names(attrs))
     return {"cwd": cwd, "root": root, "inbox": inbox, "place": place, "names": names, "session": sid, "owner": parent(),
-            "adopt": adopt, "company": company, "job": job_of(env), "since": gitx.inherited_since(attrs)}
+            "adopt": adopt, "company": company, "job": job_of(env), "bare": bool(attrs.get(wakenames.BARE_START)),
+            "since": gitx.inherited_since(attrs)}
 
 
 job_of = chat.job_of
@@ -395,7 +397,7 @@ class _Waiter:
             _release_on_signal(got, token)
             code = wake.watch(got["inbox"], got["place"], got["names"], got["session"], got["owner"], token,
                               WithRole(self.err, payload, woke=lambda: woken(got)), check=self.check,
-                              ready=lambda: not wake_handoff.unready(payload, got["job"]), since=got.get("since"), idle=idle)
+                              ready=lambda: not wake_handoff.unready(payload, got["job"], bare=got.get("bare")), since=got.get("since"), idle=idle)
             if code or not there or there[-1] is None:   # 替わる先が無いか、前に替われなかった
                 return code
             if (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token") != token:

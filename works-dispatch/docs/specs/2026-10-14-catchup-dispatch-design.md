@@ -316,3 +316,8 @@ gh_user = "<会社の GitHub のログイン名>"   # このリポジトリを�
 ## 2026-12-11 の追記（タスク 18d4d2）
 
 - PR の部署かは、部署の属性 `company.role` が組み込みの役「PR」かだけで決める（`role.is_pr`）。属性 `company.opened` は書かず、読まない。前の版が PR を開いた場所に残した `company.opened` は、後で `--task` がその場所を作業の部署に使い直しても残り、引数なしの回がその作業の部署を PR の部署として開き直した（2026-12-11、guided-resolver の「保留：コネクタの要件」の #1276）。
+
+## 2026-12-17 の追記（タスク 472c7a）
+
+- PR の部署を開く回（`prdept.open_pr`）は、窓に attach を打った後、窓に会話が出て入力を待つまで待ってから（`herdr.wait_ready`）返す。`/catchup` と `--then` のコマンドは、その後に `herdr agent prompt` で打つ。attach を打った直後は herdr がまだ窓の会話を見つけておらず、打つと `agent_not_found` で断られる。2026-12-16 に guided-resolver の #3033 で、`--pr` を 3 回打って 3 回とも `send_failed` になった。
+- PR の部署は裏の会話を最初の文を付けずに起動するので、部署の属性 `company.bare-start` を書く（`--task` の道が起動のたびに書き直す）。起動したばかりの会話の待ち受けは、この部署では最初の文を待たずに知らせを渡す（タスク番号の設計 docs/specs/2026-10-17-reception-design.md の 3 章）。待つと、`/catchup` を打てなかった部署には `--say` も渡らない。

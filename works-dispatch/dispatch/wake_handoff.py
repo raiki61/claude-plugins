@@ -28,7 +28,7 @@ from nodes import batch, deliver, land, landqueue, landrebase, provision, role, 
 EMPTY_STARTS = ("startup", "clear")
 
 
-def unready(payload, job, read=None):
+def unready(payload, job, read=None, bare=False):
     """裏の会話（job が在る。claude --bg）がまだ最初の文を受けていないか: 起動したばかり（SessionStart の startup）で、会話の記録の
     ファイル（transcript_path）がまだ無いか、人の文の行（"type":"user"）がまだ無い。記録のファイルは最初の文を受けたときにでき、
     頭に会話の名前などの行を書いてから文の行を書く（文の行の前に待ち明けると、unseen がタスク番号を見つけられずに渡し直す）。
@@ -38,8 +38,10 @@ def unready(payload, job, read=None):
     渡されたのを知らないまま「受けているタスクは無い」と結果報告した（2026-10-18、my_notes のタスク 4bae53。Claude Code 2.1.302）。
     殺されなければ、最初の文の前に渡した字も届く（2026-10-18 の試し。最初の文の 7 秒前に渡した字が、最初のターンの後に届いた）。
     人が端末で起動した会話は daemon が起動し直さず、最初の文を打つまで知らせを止めないよう待たない。記録の場所を知らせない
-    Claude Code でも待たない。"""
-    if not job or chat.event(payload) != chat.START or payload.get("source") != "startup":
+    Claude Code でも待たない。最初の文を付けずに起動する部署（bare。属性 company.bare-start。PR の部署）も待たない。最初の文は
+    開く回が窓に打つ物で、打てなければ来ない。待つと、その会話には --say も渡らない（2026-12-16 に guided-resolver の #3033 で、
+    /catchup を窓に打てなかった部署に --say が 1 日近く渡らなかった。タスク 472c7a）。"""
+    if not job or bare or chat.event(payload) != chat.START or payload.get("source") != "startup":
         return False
     path = chat_talk.transcript(payload)
     if not path:
