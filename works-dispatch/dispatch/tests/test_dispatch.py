@@ -294,6 +294,15 @@ class Main(unittest.TestCase):
                 self.assertEqual([w for w in ports.term.writes if w[0] == "prompt"], [])
                 self.assertTrue(by_number(out)["#1"].endswith(word), out)
 
+    def test_open_only_does_not_wait_for_the_window(self):
+        # --open-only は窓に打たないので、窓に会話が出るのを待たない（herdr が会話を見つけない窓でも戻る）
+        ports = FakePorts([pr(1)], git=self.g)
+        ports.term.wait_ready = lambda pane: self.fail("--open-only は窓を待たない")
+        rc, out = run_main(["--config", self.cfg, "--pr", "1", "--open-only"], ports)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([w for w in ports.term.writes if w[0] == "prompt"], [])
+        self.assertTrue(by_number(out)["#1"].endswith("opened"), out)
+
     def test_a_pr_department_is_marked_as_launched_without_a_first_text(self):
         # 起動したばかりの会話の待ち受けが、来ない最初の文を待たない（wake_handoff.unready。タスク 472c7a）
         ports = FakePorts([pr(1)], git=self.g)
