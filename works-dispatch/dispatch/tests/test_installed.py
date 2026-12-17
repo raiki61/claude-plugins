@@ -119,6 +119,7 @@ class Installed(unittest.TestCase):
             json.dumps({"plugins": {"works-dispatch@raiki61": [{"scope": "user", "installPath": str(theirs.parent.parent)}]}}), encoding="utf-8")
         with mock.patch.object(roster, "DISPATCH_PY", str(self.new)):
             self.assertIn(theirs.as_posix(), roster.run_for(str(other)))
-            self.assertEqual(roster.run_for(None), roster.RUN)   # 既定のフォルダは立てる側と同じ
+            self.assertIn(theirs.as_posix(), roster.run_for(None, {"CLAUDE_CONFIG_DIR": str(other)}))   # 設定に書いていないアカウントは env のフォルダ
+            self.assertEqual(roster.run_for(None, {"HOME": str(self.root.parent / "nohome")}), roster.RUN)   # ~/.claude に控えが無い
             self.assertEqual(roster.run_for(str(self.root.parent / "missing")), roster.RUN)   # 控えが読めない
         self.assertEqual(roster.run_for(str(other)), roster.RUN)   # リポジトリの checkout で動くときは、その checkout

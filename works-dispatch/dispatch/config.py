@@ -240,6 +240,9 @@ def effective_config_dir(account, env=os.environ):
     アカウントを切り替えない人は config_dir を書かない。その人の Claude Code がふだん使うフォルダを、そのまま指す。
     決め方の正本はリポジトリの libs/claude-auth/claude_auth.py の config_dir で、ここは写し（vendor/claude_auth.py）を呼ぶだけ。
     """
-    if account.config_dir:
-        return account.config_dir
-    return claude_auth.config_dir(env)
+    return config_dir_of(account.config_dir, env)
+
+
+def config_dir_of(config_dir, env=os.environ):
+    """設定に書いた設定のフォルダ config_dir（None は書いていない）の、実際のフォルダ（effective_config_dir と同じ決め方）。"""
+    return config_dir or claude_auth.config_dir(env)

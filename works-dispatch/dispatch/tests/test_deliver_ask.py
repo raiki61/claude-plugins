@@ -389,7 +389,7 @@ class FlowAsk(FlowWorld, unittest.TestCase):
         with contextlib.chdir(self.src), contextlib.redirect_stdout(io.StringIO()):
             orders.ask(a, self.ports, self.src, task)
         self.assertEqual(self.g.rev(self.src, "origin/main"), sha)
-        self.assertIn("結論・差分", seen["tail"])
+        self.assertIn("結論・差分", seen["tail"]("<受け手>"))
 
     def test_ask_to_a_missing_role_needs_a_name_and_a_branch(self):
         rc, out = self.main(self.src, "--ask", "出荷役", "--text", "x")
