@@ -90,7 +90,7 @@ class TaskWithoutRepos(unittest.TestCase):
     def test_repo_path_decides_the_company(self):
         rc, out = self.task("--repo", self.src)
         self.assertEqual(rc, 0, out)
-        self.assertIn("部署 直し  task/fix  a1  create", out)
+        self.assertIn("部署 src/直し  task/fix  a1  create", out)
         self.assertEqual(os.path.realpath(self.seen[0].source), os.path.realpath(self.src))
         self.assertEqual(self.seen[0].second_prompt, "")
 
@@ -114,7 +114,7 @@ class TaskWithoutRepos(unittest.TestCase):
         os.remove(self.cfg)
         rc, out = self.task("--repo", self.src)
         self.assertEqual(rc, 0, out)
-        self.assertIn("部署 直し  task/fix  default  create", out)
+        self.assertIn("部署 src/直し  task/fix  default  create", out)
 
     def test_land_finds_the_company_the_same_way(self):
         rc, out = run_main(["--config", self.cfg, "--land", "無い部署", "--repo", self.src], self.ports)

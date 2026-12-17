@@ -82,6 +82,7 @@ class FlowWorld:
         self.inbox = os.path.join(self.src, ".git", "company", "inbox")
 
     def main(self, cwd, *argv):
+        self.ports._cwd = cwd   # 打った場所（部署の回が会社を決める ports.cwd も、chdir した先と同じ場所）
         with contextlib.chdir(cwd):
             return run_main(["--config", self.cfg, *argv], self.ports)
 
@@ -177,6 +178,7 @@ class TaskWorld:
         """sessions: 設定のフォルダ → そのアカウントの会話の並び。呼んだ会話の識別子は s-caller。
         starts が真なら、ペインに打ち込んだ `<アカウントのコマンド> --bg --name <名前>` の後に、そのアカウントの一覧に裏の会話が出る。"""
         ports = FakePorts([], git=self.g)
+        ports._cwd = gitx_source(self.cfg)   # 窓口が本社（代表の clone）から打つ
         ports.fetch_prs = lambda repo: self.fail("--task では whose-turn を呼ばない")
         ports.env = {"CLAUDE_CODE_SESSION_ID": "s-caller"}
         d = pathlib.Path(self.cfg).parent

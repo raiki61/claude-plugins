@@ -22,6 +22,7 @@ class Departments(unittest.TestCase):
         fakegit.forbid_real_git(self)
         self.src = gitx_source(self.cfg)
         self.ports = FakePorts([], git=self.g)
+        self.ports._cwd = self.src   # 本社（代表の clone）から打つ
         self.place = self.dept("dept/a", "s-a")
         self.state = {"s-a": "done"}
         self.removed, self.rm_env = [], []
