@@ -461,6 +461,30 @@ class HookPlan(HookBase):
         pathlib.Path(job, roleseat.STANDDOWN).write_text("2 本目", encoding="utf-8")
         self.assertEqual(self.start("clear", env={**self.env, chat.JOB_ENV: job}), (None, False))
 
+    # 部署の会話が Bash から起動した入れ子の claude -p（takt の子など）は、同じ作業場で別の処理として動く。takt は段ごとに子の会話を
+    # resume で続けるので、始まりの source だけでは部署の会話のやり直しと見分けられず、子が属性の id を書き直した（2026-12-17、タスク 94f04f）。
+    # 決まり: 属性の会話がこの会話の処理（CLAUDE_PID）と別の処理でまだ動いていれば、どの始まりでも席を取らず、役の本文も足さない
+    def test_a_talk_in_another_process_does_not_take_the_seat_while_the_department_talk_runs(self):
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", "account": "a"}, self.g)
+        attrs = self.g.worktree_attrs(self.place)
+
+        def start(source, mine, listed):
+            env = {**self.env, **({chat.PID_ENV: mine} if mine else {})}
+            payload = {"cwd": self.place, "session_id": "s9", "hook_event_name": "SessionStart", "source": source}
+            with mock.patch.object(chat, "sessions", lambda *a, **k: listed):
+                got, renews = self.start(source, env=env)
+                return got, renews, roleseat.seated(payload, self.place, attrs, env=env)
+        running = [{"sessionId": "s1", "pid": 10, "state": "working"}]
+        for source in roleseat.RENEWED + ("startup",):
+            self.assertEqual(start(source, "20", running), (None, False, False), source)   # 部署の会話は処理 10 で動いている
+        for source in roleseat.RENEWED:
+            got, renews, seated = start(source, "10", running)   # 同じ処理の /clear・compact（一覧が前の id を残していても）
+            self.assertTrue(got["adopt"] and renews and seated, source)
+            got, renews, seated = start(source, "20", [{**running[0], "state": "stopped"}])   # 前の会話の処理が終わった後の resume
+            self.assertTrue(got["adopt"] and renews and seated, source)
+            got, renews, seated = start(source, None, running)   # 処理の番号の無い版の Claude Code は前からの扱い
+            self.assertTrue(got["adopt"] and renews and seated, source)
+
     def test_the_desk_follows_a_clear_only_in_the_process_desk_recorded(self):
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s1", "pid": "7"}, self.g)
         got, renews = self.start("clear", cwd=self.src, same=lambda pid: pid == "7")

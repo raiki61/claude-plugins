@@ -170,7 +170,7 @@ def resume_from_wait(payload, attrs_of=placeattrs.read, now=time.time):
     # 待ち受けが打った /compact で始まるターンでは、compact の区切りの印を外さない（外すと compact の後に続きをさせる者が居ない）
     compact = not (payload.get("prompt") or "").startswith(chat.COMPACT) and attrs.get(wakenames.COMPACT)
     if not (attrs.get("waiting") or attrs.get(wakenames.REST) or attrs.get(wakenames.FINISHED) or compact) \
-            or attrs.get("session") and attrs["session"] != payload.get("session_id"):
+            or not placeattrs.own_talk(attrs, payload):
         return
     common = gitx.common_dir(cwd)
     if common:
@@ -191,7 +191,7 @@ def ended_well(payload, attrs_of=placeattrs.read):
         return
     cwd = payload.get("cwd") or os.getcwd()
     attrs = attrs_of(cwd)
-    if not attrs.get(wakenames.LIMIT_HOLD) or attrs.get("session") and attrs["session"] != payload.get("session_id"):
+    if not attrs.get(wakenames.LIMIT_HOLD) or not placeattrs.own_talk(attrs, payload):
         return
     common = gitx.common_dir(cwd)
     if common:

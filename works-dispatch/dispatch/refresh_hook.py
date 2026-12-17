@@ -53,8 +53,8 @@ def run(payload, env=os.environ, h=term, host=chat_proc.host, same=chat_proc.in_
     """古ければ替える。結末の語（refresh.reload_when_free の物）か、見るまでもなければ None。"""
     cwd = payload.get("cwd") or os.getcwd()
     attrs = attrs_of(cwd)
-    if not attrs.get("role"):
-        return None
+    if not attrs.get("role") or not placeattrs.own_talk(attrs, payload):
+        return None   # 部署でない場所か、場所の属性の会話でない会話（入れ子の claude -p が部署の窓に読み直しを打たない）
     common, place = gitx.common_dir(cwd), gitx.git_dir(cwd)
     if not common or not place:
         return None
