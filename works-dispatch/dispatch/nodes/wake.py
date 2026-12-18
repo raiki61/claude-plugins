@@ -136,7 +136,8 @@ def told_line(records, names, now):
 def untold(records, notices):
     """notices（records の中の知らせの行）のうち、records でその行より後に、渡した印（TOLD）の行が（知らせの番号と宛先の組で）無い物。
     知らせを会話に渡したかは TOLD の行だけで決める（told_line）。待ち受けのほかに --deliver も、ターンの途中に届いた足しを出力で
-    会話に渡して TOLD の行を書く（untold_notes）ので、待ち受けはその行が後に在る知らせを 2 度は渡さない。"""
+    会話に渡して TOLD の行を書く（untold_notes）ので、待ち受けはその行が後に在る知らせを 2 度は渡さない。見るのは渡された records
+    の中だけ（待ち受けなら、その回に読んだ範囲。TOLD の行がその範囲の外に在れば、知らせは 2 度渡るが、失われはしない）。"""
     ids = {id(r) for r in notices}
     told, out = set(), []
     for r in reversed(records):
