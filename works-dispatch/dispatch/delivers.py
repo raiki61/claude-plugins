@@ -84,8 +84,8 @@ class _Delivery:
 
 
 def _pick_task(d):
-    """返すタスクを決める: --for が保留のタスクなら、タスクと依頼元を保留の件の物に、回したタスクなら回した行の物に替える。--for が無ければ、
-    今受けているタスクが無いか、もう結果報告したタスクなら止める。止めるなら終了の値。"""
+    """返すタスクを決める: --for が保留のタスクなら、タスクと依頼元を保留の件の物に、回したタスクなら回した行の物に替える。--for が無ければ、今受けている
+    タスクが無いか、もう結果報告したタスクなら止め、返すタスクへのまだ渡っていない足しが在れば渡して止める（says.hand_untold）。止めるなら終了の値。"""
     attrs = d.attrs
     for_ask = d.for_ask = getattr(d.a, "for_ask", None)
     shelved = d.shelved = next((p for p in endings.parked_of(attrs) if p["id"] == for_ask), None) if for_ask else None
@@ -104,7 +104,7 @@ def _pick_task(d):
     elif attrs.get("ask") and attrs.get("delivered") == attrs["ask"] and not getattr(d.a, "again", False):
         print(deliver_find.delivered_already(attrs))
         return 2
-    return None
+    return says.hand_untold(d.ports, d.cwd, d.attrs.get("ask"), d.a.dry_run)   # --for の回した先へ返す回は上で抜ける（その足しは --note が回した先へ回す）
 
 
 def _pick_for(d):

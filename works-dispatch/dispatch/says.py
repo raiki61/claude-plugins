@@ -243,6 +243,25 @@ def _note_held(n, company, dept):
 
 
 
+def hand_untold(ports, cwd, ask_id, dry_run):
+    """--deliver の確かめ: 部署の場所 cwd が返すタスク ask_id への足しのうち、まだ会話に渡っていない物（wake.untold_notes）が在れば、
+    足しをこの出力で会話に渡し、渡した印（wake.TOLD）をログに書いて、送らせずに 2。足しはターンの終わりの待ち受けが渡すので、同じ
+    ターンで結果報告すると、足しを読まないままタスクを閉じる（2026-12-18、my_notes で 7 件。タスク 229441）。印を書くので、打ち直せば
+    通り、ターンの終わりの待ち受けも同じ足しを 2 度は渡さない。dry_run は印を書かずに出す。無ければ None。"""
+    common = ports.git.common_dir(cwd)
+    inbox = deliver.inbox_of(common) if common and ask_id else None
+    notes = wake.untold_notes(deliver.records(inbox), ask_id) if inbox else []
+    if not notes:
+        return None
+    if not dry_run:
+        deliver.log(inbox, wake.told_line(notes, list(dict.fromkeys(r["to"] for r in notes)), ports.now()))
+    print("\n".join([f"送らなかった: タスク番号 {ask_id} への足しが {len(notes)} 件、まだこの会話に渡っていない（足しはターンの終わりに渡るので、"
+                     "同じターンで結果報告すると読まないまま閉じる）。下の足しを読んで作業と要約に入れ、--deliver を打ち直す"
+                     + ("（--dry-run なので渡した印は書いていない）" if dry_run else "（この足しはもう渡したので、打ち直せば通る）"),
+                     wake.wake_text(notes)]))
+    return 2
+
+
 SAY_COMMAND = re.compile(r"^/[A-Za-z][\w:-]*(?:\s|$)")   # --say が断る、会話のコマンドの形（/model・/exit。名前の後に / が続くパスは当たらない）
 
 

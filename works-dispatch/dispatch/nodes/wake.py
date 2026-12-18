@@ -133,6 +133,29 @@ def told_line(records, names, now):
     return {"kind": TOLD, "ids": [r.get("id") for r in records], "names": list(names), "at": now}
 
 
+def untold(records, notices):
+    """notices（records の中の知らせの行）のうち、records でその行より後に、渡した印（TOLD）の行が（知らせの番号と宛先の組で）無い物。
+    知らせを会話に渡したかは TOLD の行だけで決める（told_line）。待ち受けのほかに --deliver も、ターンの途中に届いた足しを出力で
+    会話に渡して TOLD の行を書く（untold_notes）ので、待ち受けはその行が後に在る知らせを 2 度は渡さない。"""
+    ids = {id(r) for r in notices}
+    told, out = set(), []
+    for r in reversed(records):
+        if r.get("kind") == TOLD:
+            told.update((i, n) for i in r.get("ids") or [] for n in r.get("names") or [])
+        elif id(r) in ids and (r.get("id"), r.get("to")) not in told:
+            out.append(r)
+    return out[::-1]
+
+
+def untold_notes(records, ask_id):
+    """タスク ask_id への足し（--note。部署が受けている間にログの知らせで置いた物）のうち、まだ会話に渡っていない知らせの行の並び。
+    足しはターンの終わりの待ち受けが渡すので、同じターンのうちに結果報告して畳む部署には、届いていても一度も渡らない（2026-12-18、
+    my_notes で 3 つのタスクへの足し 7 件が、結果報告の前に届いたまま読まれずに閉じた。タスク 229441）。--deliver はこれが在れば
+    送らずに足しを出す。"""
+    sent = {r.get("id") for r in records if r.get("kind") == NOTE and r.get("ask") == ask_id and isinstance(r.get("to"), dict)}
+    return untold(records, [r for r in records if r.get("kind") == NOTE and isinstance(r.get("to"), str) and r.get("id") in sent])
+
+
 def wake_text(records):
     """会話に渡す字（知らせ 1 件に 1 行）。送る側の 1 行が無ければ、タスク番号・種類・本文のパスから作る。"""
     lines = []
@@ -269,7 +292,7 @@ class _Watch:
         if size > self.pos:
             now_names, cut = _names_at(self.names, self.since or {}, self.pos)
             records, self.pos, bad = read_new(log, self.pos, cut)
-            hits = [r for r in records if mine(r, now_names)]
+            hits = untold(records, [r for r in records if mine(r, now_names)])   # --deliver が先に渡した足しは渡さない
             filex.replace(wakestate.pos_path(self.inbox, self.place), str(self.pos))   # 出す前に進める（同じ行で 2 度起動しない）
             said = [r for r in hits if r.get("kind") != QUEUED]
             broken = _bad_news(self.inbox, self.place, log, bad)
