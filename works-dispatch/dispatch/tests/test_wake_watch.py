@@ -83,6 +83,18 @@ class Watch(unittest.TestCase):
                                  check=lambda: None)
         self.assertEqual((rc, err), (2, "タスクの足しです（タスク番号 a0 への）\n"))
 
+    def test_a_notice_told_after_it_is_not_handed_again_but_one_told_before_it_is(self):
+        # 渡したかは TOLD の行で決める: 知らせの後に、その番号と宛先の組の TOLD が在れば渡さない（--deliver が先に出力で渡した足し）。
+        # 前に在る TOLD・ほかの宛先の TOLD は、その知らせを渡したことにならない
+        def lines():
+            write_line(self.log, wake.told_line([{"id": "n2"}], ["co/調べ"], 1))
+            for n in ("n1", "n2", "n3"):
+                write_line(self.log, wake.notice("co/調べ", n, wake.NOTE, f"/{n}.md", f"足し {n}", 2))
+            write_line(self.log, wake.told_line([{"id": "n1"}, {"id": "n3"}], ["co/調べ"], 3))
+            write_line(self.log, wake.told_line([{"id": "n2"}], ["co/ほか"], 3))
+        rc, err = self.run_watch([lambda: None, lines])
+        self.assertEqual((rc, err), (2, "足し n2\n"))
+
     def test_waits_until_the_talk_can_take_text_without_losing_what_came_meanwhile(self):
         # 起き切る前の会話に渡した字は落ちる（my_notes のタスク 4bae53）。受けられるまで check もログも見ず、受けられたら同じ行で起動する
         up, seen = [False], []

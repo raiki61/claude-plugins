@@ -91,7 +91,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 - `relays.py` — `--forward` で回したタスクの結果を依頼元へ返す務めの部品（回した先の結果報告が届いてから `--deliver --for` で返すまでの務めを数える・差し戻しの返し方の行・回した先の結果報告の 1 行に添える返し方）。Stop フック（`stops.py`）・`--done`（`endings.py`）・`--deliver`（`delivers.py`）が読む。
 - `deliver_close.py` — `--deliver` を送った後の閉じ方（結果報告済みの印・依頼元が自分自身のときの閉じ方・代表の clone の main をそろえる処理）と、ログの status の値。`delivers.py` から分けた。
 - `selfreview.py` — 人にレビューを頼む前の見直し（arsenal の deep-review）の実行を、arsenal の記録から探す（部署の先頭か先頭の祖先を見た実行・リベースしただけで変更が同じ実行）。止める訳・費用の目安の文も持つ。`--land`（取り込み方 pr）・`--deliver`・`selfreview_hook.py` が口の束の `Ports.self_review` から呼ぶ。
-- `says.py` — 返事の要らない知らせ（`--say`）と、頼んだ後の足し・変更（`--note`）。
+- `says.py` — 返事の要らない知らせ（`--say`）と、頼んだ後の足し・変更（`--note`）と、`--deliver` が送る前に、まだ会話に渡っていない足しを渡して止める確かめ（`hand_untold`）。
 - `nudges.py` — 止まって見える部署への催促（`--nudge`）。
 - `endings.py` — 部署の止まり方と終わり方（`--wait`・`--rest`・`--done`）。
 - `starts.py` — 受け持ちを起動する流れ。

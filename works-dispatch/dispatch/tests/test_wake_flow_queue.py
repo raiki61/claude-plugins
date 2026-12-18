@@ -706,6 +706,30 @@ class WakeFlowQueue(FlowBase):
         self.assertEqual(attrs["delivered"], attrs["ask"])
 
 
+    def test_deliver_hands_notes_not_yet_told_and_sends_on_the_next_try(self):
+        # ターンの途中に届いた足しはターンの終わりに渡るので、同じターンで結果報告すると読まないまま閉じた（2026-12-18、my_notes で
+        # 7 件。タスク 229441）。--deliver は渡っていない足しを出して送らずに止まり、渡した印を書くので、打ち直せば送る
+        summary = self.ask_then_summary(test_deliver.GOOD)
+        ask = self.g.worktree_attrs(self.place)["ask"]
+        self.listen("desk", self.g.git_dir(self.src))
+        self.listen("調べ", self.dept_place(), owner=dead_pid())   # 部署はターンの途中（待ち受けは居ないが跡は在る）
+        rc, out = self.main(self.src, "--note", ask, "--text", "B も見る")
+        self.assertEqual(rc, 0, out)
+        (sent,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "note" and isinstance(r.get("to"), dict)]
+        deliver.log(self.inbox, {"id": "n-other", "kind": "note", "ask": "other", "status": "noticed", "to": {"wake": "co/x"}})
+        deliver.log(self.inbox, wake.notice("co/x", "n-other", wake.NOTE, None, "ほかのタスクへの足し", 1))
+        for dry in (["--dry-run"], []):
+            rc, out = self.main(self.place, "--deliver", summary, *dry)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("B も見る", out)   # 足しの本文を会話に渡す
+            self.assertNotIn("ほかのタスクへの足し", out)
+            self.assertEqual(self.deliver_notices(), [])
+            told = [r for r in deliver.records(self.inbox) if r.get("kind") == wake.TOLD]
+            self.assertEqual([r["ids"] for r in told], [[sent["id"]]] if not dry else [])   # --dry-run は印を書かない
+        rc, out = self.main(self.place, "--deliver", summary)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.deliver_notices()), 1)
+
     def test_deliver_finds_the_asker_by_its_talk_when_the_name_misses(self):
         # 前の版が会話の一覧の名前（my-notes-d7）を依頼元に書いた部署: 名前では待ち受けが引けないので、頼んだ会話の id で引く
         summary = self.ask_then_summary(test_deliver.GOOD)
