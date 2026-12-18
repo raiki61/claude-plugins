@@ -241,8 +241,6 @@ def _note_held(n, company, dept):
     return 0
 
 
-
-
 def hand_untold(ports, cwd, ask_id, dry_run):
     """--deliver の確かめ: 部署の場所 cwd が返すタスク ask_id への足しのうち、まだ会話に渡っていない物（wake.untold_notes）が在れば、
     足しをこの出力で会話に渡し、渡した印（wake.TOLD）をログに書いて、送らせずに 2。足しはターンの終わりの待ち受けが渡すので、同じ

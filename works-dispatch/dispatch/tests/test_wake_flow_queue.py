@@ -705,7 +705,6 @@ class WakeFlowQueue(FlowBase):
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual(attrs["delivered"], attrs["ask"])
 
-
     def test_deliver_hands_notes_not_yet_told_and_sends_on_the_next_try(self):
         # ターンの途中に届いた足しはターンの終わりに渡るので、同じターンで結果報告すると読まないまま閉じた（2026-12-18、my_notes で
         # 7 件。タスク 229441）。--deliver は渡っていない足しを出して送らずに止まり、渡した印を書くので、打ち直せば送る
