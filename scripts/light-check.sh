@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 11 個（共有の写し・語・機械が読む値の決まり・action の SHA の固定・
+# 軽い検査: main へ入る commit に、--land でも直接の push でも通させる 12 個（共有の写し・語・機械が読む値の決まり・action の SHA の固定・feat と fix の commit の本文・
 # 文書が名指す定数の実在・子の出力と標準出力の文字コード・works-dispatch の決まり D1〜D9 のチェック・コードの汚れの照合〔大きさ・複雑さ・重なり・定義されていない名前・試験からしか使われていないコード〕・shellcheck・
 # actionlint・モジュールの依存の向きの Tach）と、ブランチが消した試験の一覧（tests/removed-tests.py。止めずに出すだけ。試験の件数の定数を突き合わせる形は 2026-11-18 にやめた。docs/reform/ledger.md）。全部で数十秒
 # （2026-11-18 の実測で、shellcheck を足す前が約 9 秒、shellcheck だけで約 15 秒）。
@@ -105,6 +105,16 @@ if [ "$zz_rc" = 3 ]; then
     echo "light-check: zizmor を見送った（上の訳。main に入った後の CI が回す）"
 elif [ "$zz_rc" != 0 ]; then
     echo "light-check: zizmor が指摘を出した（上の行を直す）"
+    exit 1
+fi
+# 1 行目が feat か fix の commit に本文が在るか（gitlint の B6。設定と訳はルートの .gitlint と scripts/commit-body.sh の頭）。決まりを文で頼むだけでは
+# 3 割の commit にしか届かなかった（2026-12-20 の測り。docs/reform/ledger.md のタスク 8d1492）。用意できない機械では見送る（CI では回さない）
+cb_rc=0
+bash scripts/commit-body.sh || cb_rc=$?
+if [ "$cb_rc" = 3 ]; then
+    echo "light-check: commit-body を見送った（上の訳）"
+elif [ "$cb_rc" != 0 ]; then
+    echo "light-check: commit-body が本文の無い feat・fix の commit を出した（上の行を直す）"
     exit 1
 fi
 # モジュールの依存の向きの検査 Tach（CI と同じ版。足した訳と版の選び方は scripts/tach.sh の頭。docs/standards/module-boundaries.md の決まり 2〜4）。

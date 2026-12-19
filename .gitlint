@@ -1,0 +1,18 @@
+# commit のメッセージの検査 gitlint（https://jorisroovers.com/gitlint/latest/ ）の設定。回すのは scripts/commit-body.sh（軽い検査の中）。
+# 見るのは 1 つだけ: 1 行目が feat か fix で始まる commit（Conventional Commits の型。すぐ後が「(」「!」「:」）に本文が在るか（規則 B6 body-is-missing）。
+# 利用者に効く違いは commit の本文に書く決まり（docs/releasing.md の「作業ブランチで」。ADR 0079）を、文で頼むだけでは 3 割の commit にしか
+# 届かなかった（2026-12-20 の測り。docs/reform/ledger.md のタスク 8d1492）ので、main に入れる前に機械で止める（タスク ca1532）。
+# 本文の数え方は台帳の測りと同じ: 空行と Co-Authored-By・Signed-off-by の行を除いて 1 行以上。
+[general]
+# B6 のほかの規則は全部外す（1 行目の長さなどは見ない）
+ignore=T1,T2,T3,T4,T5,T6,T7,T8,B1,B2,B3,B4,B5,B7,B8
+ignore-merge-commits=true
+regex-style-search=true
+
+# feat・fix でない commit（後追いの直しは refactor・docs などにする決まり）は何も見ない
+[ignore-by-title]
+regex=^(?!(feat|fix)[(!:])
+ignore=all
+
+[ignore-body-lines]
+regex=^(Co-Authored-By|Signed-off-by):

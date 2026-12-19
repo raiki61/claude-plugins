@@ -18,6 +18,8 @@
 ## 作業ブランチで
 
 - 利用者に効く違い（足した口・変えた動き・直した不具合）は、commit の本文に書く。1 行目に何を変えたかを短く書き、空けた行の後に、変えた訳と利用者に効く違いを書く（[git の文書「git-commit」の DISCUSSION](https://git-scm.com/docs/git-commit#_discussion)）。
+- 1 行目の型は [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/#summary) の意味で付ける。`feat` は足した口、`fix` は直した不具合で、どちらも本文に利用者に効く違いを書く。利用者に効かない後追い（同じブランチで見直しの指摘を直しただけなど）は `feat`・`fix` にせず、`refactor`・`docs` などにする。
+- 軽い検査（`scripts/light-check.sh`。`--land` のゲートと main への push の前のフックが回す）は、main に入れる前の commit のうち 1 行目が `feat` か `fix` で本文の無い物を止める（`scripts/commit-body.sh` が gitlint の規則 B6 body-is-missing を回す。設定はルートの `.gitlint`）。
 - `CHANGELOG.md` は作らない・書かない（[ADR 0079](adr/0079-no-changelog-commit-messages-are-the-record.md)）。同じ事を commit の本文と 2 か所に書かないため。過去の記録は git の履歴に在る（`git log -- '<根>/CHANGELOG.md'`）。
 
 ## main に入れる
