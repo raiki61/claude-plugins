@@ -1124,12 +1124,10 @@ done
 - 直し（案 1）: 会社の形の役「担当」と「作業」の本文に、1 行目が feat か fix の commit は本文に利用者に効く違いを書き、利用者に効かない後追いは別の型にする、の 1 文を足した。
 - 直し（案 2）: 軽い検査（`scripts/light-check.sh`）が `scripts/commit-body.sh` を回し、main に入れる前の commit（`origin/main..HEAD`）のうち 1 行目が feat か fix で本文の無い物を止める。設定はルートの `.gitlint`（B6 だけを見て、feat・fix でない 1 行目は ignore-by-title で外し、`Co-Authored-By`・`Signed-off-by` の行は ignore-body-lines で本文に数えない。上の測りの「本文が在る」と同じ数え方）。版は `scripts/lint-requirements.txt` の gitlint-core 0.19.1。同じ版を用意できない機械では見送る（shellcheck・zizmor と同じ扱い）。CI では回さない（main に入った commit は書き直せない）。
 - 決まりの文: docs/releasing.md の「作業ブランチで」に、型の付け方（Conventional Commits の意味。後追いは feat・fix にしない）と、軽い検査が止めることを足した。
+- push の前のフック（`.githooks/pre-push`）は、同じ tree の緑の印が在れば軽い検査を飛ばす。印は tree を鍵にし、メッセージだけを書き換えた commit を見られないので、印が在るときも `scripts/commit-body.sh` だけは push する commit で回す（inspector の指摘）。
 - 照合: 測る窓（bc235b36..28dcd39d）に設定を当てると、上の測りで本文の無かった利用者に効く commit 114 件は全部止まり、ほかに 6 本のプラグインの外の feat・fix の 40 件が止まった（計 154 件）。本文が `Co-Authored-By` の行だけの `fix` と、`refactor` の 1 行だけの commit で、前者が止まり後者が通ることも確かめた。
 - 受け持ちの外で触った所: ルートの scripts/（light-check.sh・commit-body.sh・lint-requirements.txt）とルートの .gitlint（受け持ちの無いファイル）、docs/releasing.md。役の本文の決まりと検査は一緒に入らないと食い違うので、分けずにこの部署で入れた。
 
-### 次に測ること（2026-12-20 の直しの後）
-
-直しの commit が origin/main に入った時刻から 2 週間後に、業務改革がリマインダーを受けて、上の数え方で数える。効いたとする線は、利用者に効く commit のうち本文の在る割合が 69% 以上。検査が止めるので 100% に近づくはずで、届かなければ検査を通らない道（`--no-verify` の push・見送りの行が出た機械）を調べる。結果は問い 20261219-232211-776aa1 へ `--deliver --for` で返す。
 
 ## タスク 49b0e4（2026-12-06、部署の会話に毎回載る固定の文脈を測って減らす。窓口から）
 
