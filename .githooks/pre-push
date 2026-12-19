@@ -4,7 +4,7 @@
 # 効く範囲: core.hooksPath を .githooks にした clone から、このファイルを持つ作業ツリーで、--no-verify を付けずに打った push。
 # --no-verify と GitHub の画面での変更は止めない（サーバの側で止めない訳は scripts/light-check.sh の頭）。
 # 入れ方: git config core.hooksPath .githooks（clone に 1 度。worktree は設定を共有する。--land のゲートの light-check.sh が空なら書く）。
-# 同じ tree で緑の印（共通の git の場所の light-check-ok/<tree>）が有れば回し直さない。検査は、push する commit を一時の worktree に出して回す
+# 同じ tree で緑の印（共通の git の場所の light-check-ok/<tree>）が有れば回し直さない（commit のメッセージを見る scripts/commit-body.sh だけは回す）。検査は、push する commit を一時の worktree に出して回す
 # （今の作業ツリーが push する commit そのもので、変更が無ければその場で回す）。main 以外のブランチと、ブランチを消す push は見ない。
 set -uo pipefail
 mark="$(git rev-parse --path-format=absolute --git-common-dir)/light-check-ok"
@@ -16,7 +16,17 @@ while read -r _lref lsha rref _rsha; do
     [ "$rref" = refs/heads/main ] || continue
     [[ "$lsha" =~ [^0] ]] || continue
     tree=$(git rev-parse "$lsha^{tree}") || { rc=1; continue; }
-    [ -e "$mark/$tree" ] && continue
+    if [ -e "$mark/$tree" ]; then
+        # 印は tree を鍵にするので、tree を変えずに commit のメッセージだけを書き換えた push を見られない。メッセージを見る検査
+        # （scripts/commit-body.sh。1 行目が feat か fix の commit の本文）だけは、印が在っても push する commit で回し直す（数秒。タスク ca1532）
+        cb="$(git rev-parse --show-toplevel)/scripts/commit-body.sh"
+        if [ -f "$cb" ]; then
+            cb_rc=0
+            bash "$cb" "$lsha" </dev/null >&2 || cb_rc=$?
+            [ "$cb_rc" = 0 ] || [ "$cb_rc" = 3 ] || rc=1
+        fi
+        continue
+    fi
     echo "pre-push: main へ push する ${lsha:0:7} で軽い検査（scripts/light-check.sh）を回す" >&2
     if [ "$(git rev-parse HEAD)" = "$lsha" ] && [ -z "$(git status --porcelain)" ]; then
         bash scripts/light-check.sh </dev/null >&2 || rc=1
