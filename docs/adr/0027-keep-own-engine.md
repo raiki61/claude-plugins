@@ -1,6 +1,6 @@
 # 0027. 実行の核は今の engine を続ける（LangGraph に載せ替えない）
 
-- 状態: 採用
+- 状態: 廃止（2026-12-22。決めの対象だった graphloops を 2026-12-06 に消した）
 - 日付: 2026-09-25
 - 決めた人: 人（13:50・15:50 に試作の結果を報告、19:00 に H1 を今の engine の上で作ることを承認）
 - 実装: 変更なし（今の engine を続ける）
@@ -32,7 +32,7 @@
 
 - 載せ替えの道は残っている: rules と engine の部品は書き直さずに LangGraph へ載った（翻訳は 23 行）。載せ替えるときの必須の柵: 再開の前に止まっている節の名前が今の graph に在るかを見る・人待ちは独立した節にする・受け付け済みの置き場を見て役を二重に起こさない・部品に入口と出口の型を切る・記録は状態の外に置く。
 - 外側の土台（回す層）をどうするかは別の論点として続いた（[0029](0029-orchestration-layer-is-replaceable.md)・[0032](0032-archon-migration-decided-by-trial.md)）。
-- 関係: [先行例の見立て](../graphloops-prior-art.md)の再評価の引き金 (b)（engine の行数か変更頻度が rules を超えたとき）は、2026-09-12 の時点で行数の条件が成立しており、再評価するか引き金を定義し直すかは同じ文書の「残る決定事項」にある。
+- 関係: [先行例の見立て](https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/graphloops-prior-art.md)の再評価の引き金 (b)（engine の行数か変更頻度が rules を超えたとき）は、2026-09-12 の時点で行数の条件が成立しており、再評価するか引き金を定義し直すかは同じ文書の「残る決定事項」にある。
 
 ## 見直す条件
 
@@ -40,5 +40,5 @@
 
 ## 出どころ
 
-- リポジトリの中: [計画文書の 6 章の 2](../graphloops-rearchitecture.md#6-人が決めること)（保留とした時点の記録）・[先行例の見立ての「結論の見立て」](../graphloops-prior-art.md#結論の見立て)。
+- リポジトリの中: [計画文書の 6 章の 2](https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/graphloops-rearchitecture.md#6-人が決めること)（保留とした時点の記録）・[先行例の見立ての「結論の見立て」](https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/graphloops-prior-art.md#結論の見立て)。
 - 記録した時点の出どころ（リポジトリの外の作業メモ。消えうる）: 計画版の 2 章「作りの方向」・7 章の 1〜3、`HANDOFF-log-20260925.md` の「決まりごと」と「作りの考え直し」、`HANDOFF-log-20260926.md` の「作りの方向」。

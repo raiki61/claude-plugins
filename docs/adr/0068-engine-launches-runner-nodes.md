@@ -1,6 +1,6 @@
 # 0068. 回す側の節と comment-analyzer も engine が claude -p で起こす（手順 H3）
 
-- 状態: 採用
+- 状態: 廃止（2026-12-22。決めの対象だった graphloops を 2026-12-06 に消した）
 - 日付: 2026-09-27
 - 決めた人: 人（H3 の順番は計画の手順 H。読むだけの節を investigator と同じ形にそろえること、局所レビューの skill と背景の線を会話に返すことは人の答え 2026-09-27）。それ以外の形の細部は wip/h3-writer の run の判定と修正
 - 実装: 0.21.4 に入った（`init --engine-runners` を選んだ run だけ。既定は今のまま会話が回す）
@@ -42,4 +42,4 @@
 
 この ADR の決定（回す側の節と comment-analyzer も engine が起こす形）の根拠になった記録の在りか。
 
-- リポジトリの中: 0.21.4（eb8f11d）。[計画の文書の H3〜H5 の実施](../graphloops-rearchitecture.md)の段、[review-graph の手順書](https://github.com/raiki61/claude-plugins/blob/58c6d08b/graphloops/skills/review-graph/SKILL.md)の engine の起こし方。
+- リポジトリの中: 0.21.4（eb8f11d）。[計画の文書の H3〜H5 の実施](https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/graphloops-rearchitecture.md)の段、[review-graph の手順書](https://github.com/raiki61/claude-plugins/blob/58c6d08b/graphloops/skills/review-graph/SKILL.md)の engine の起こし方。

@@ -1,9 +1,9 @@
 # 0070. /works の入口は依頼を分類しない（何をどう直すかはラインが単位ごとに決める）
 
-- 状態: 採用
+- 状態: 廃止（2026-12-22。決めの対象だった works を 2026-12-09 に消した）
 - 日付: 2026-09-28
 - 決めた人: 人（darkfactory の自分食い run 46 の依頼と、修正前の関所の答え (4)(5)）
-- 実装: 作業枝で済み（[works の手順書](../../works/skills/works/SKILL.md)）
+- 実装: 作業枝で済み（[works の手順書](https://github.com/raiki61/claude-plugins/blob/77d4e1fa/works/skills/works/SKILL.md)）
 
 ## 文脈
 

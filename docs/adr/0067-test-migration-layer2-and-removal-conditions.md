@@ -1,14 +1,14 @@
 # 0067. テストの移し替えの中身: 層 2 の筋書きの形・通しに残す 10 本・台本を消す条件
 
-- 状態: 採用
+- 状態: 採用（一部。「台本を消す条件」は今も効く。層 2 の筋書き・通しに残す 10 本・移す順は、graphloops と一緒に消えた）
 - 日付: 2026-09-27
 - 決めた人: 回す側（設計役）の推し。T2 の run の親の方向づけ（2026-09-27）で筋書きの形を確かめた。覆せる
-- 実装: 一部（T1 の否定検査 2 本と、T2 の上限で止まる類・止める・人待ちの 14 関数と、T3 の移す順 (3)(4) のうち 2 関数を移した。台本のうち 6 関数を 2026-09-28 に消した（graphloops 0.24.0）——関数と残した理由は [MIGRATION.md の「消す段」](../../graphloops/tests/py/MIGRATION.md#消す段2026-09-28)）。ルートの台本の review-record.py のセクションは、必須の条件 1（台帳）と 4（被覆）（下の消す条件の節）をそろえて 2026-12-09 に消した（記録は [tests/py/MIGRATION.md](../../tests/py/MIGRATION.md)）
+- 実装: 一部（T1 の否定検査 2 本と、T2 の上限で止まる類・止める・人待ちの 14 関数と、T3 の移す順 (3)(4) のうち 2 関数を移した。台本のうち 6 関数を 2026-09-28 に消した（graphloops 0.24.0）——関数と残した理由は [MIGRATION.md の「消す段」](https://github.com/raiki61/claude-plugins/blob/9c730dea/graphloops/tests/py/MIGRATION.md#消す段2026-09-28)）。ルートの台本の review-record.py のセクションは、必須の条件 1（台帳）と 4（被覆）（下の消す条件の節）をそろえて 2026-12-09 に消した（記録は [tests/py/MIGRATION.md](../../tests/py/MIGRATION.md)）
 
 ## 文脈
 
 - [0062](0062-test-migration-policy.md) の 8 段の計画のうち、台本を 1 対 1 で移す段（S3〜S5）の中身を、テストの設計の作り直しの案（T0〜T7 の段）で置き換える。0062 の Q1〜Q6 の決定は変えない。
-- 移した先の形・移した後も台本の形のまま残す物・台本を消してよい条件は、リポジトリの外の作業メモにしか無かった。移し替えの記録（[graphloops/tests/py/MIGRATION.md](../../graphloops/tests/py/MIGRATION.md)）と被覆の道具がその節の番号でだけ指していた。
+- 移した先の形・移した後も台本の形のまま残す物・台本を消してよい条件は、リポジトリの外の作業メモにしか無かった。移し替えの記録（[graphloops/tests/py/MIGRATION.md](https://github.com/raiki61/claude-plugins/blob/9c730dea/graphloops/tests/py/MIGRATION.md)）と被覆の道具がその節の番号でだけ指していた。
 
 ## 決定
 
@@ -69,4 +69,4 @@
 ## 出どころ
 
 - 記録した時点の出どころ（リポジトリの外の作業メモ。消えうる）: `testplan/REDESIGN.md` の 3.1（回し手）・3.2（層 2）・3.6（通し）・4.2（台本を消す条件）・4.3（段と並べ方）。
-- 移し替えの段ごとの記録は [graphloops/tests/py/MIGRATION.md](../../graphloops/tests/py/MIGRATION.md)。
+- 移し替えの段ごとの記録は [graphloops/tests/py/MIGRATION.md](https://github.com/raiki61/claude-plugins/blob/9c730dea/graphloops/tests/py/MIGRATION.md)。

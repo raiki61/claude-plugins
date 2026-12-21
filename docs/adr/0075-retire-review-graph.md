@@ -1,6 +1,6 @@
 # 0075. /review-graph を退役させる（使う人は /works-factory へ移る。graphloops を受け持つ部署「見直し」が 2026-10-19 に /review-graph のスキルを消した）
 
-- 状態: 採用
+- 状態: 採用（移り先に挙げた /works-factory も 2026-12-06 に消した）
 - 日付: 2026-10-18
 - 決めた人: 人（このリポジトリの持ち主。2026-10-18 の「なら一旦reviewgraphだけまずは退役させるか」「それをworksfactoryにがっつり置き換えたらいいと思う」〔reviewgraph は `/review-graph`、worksfactory は `/works-factory` のこと〕と、消すのは works-factory の issue #712 が直ってから・予告は今始めてよい、の決めと、予告で案内する先を `/works-factory` にする案への持ち主の答え「ok」）。[0002](0002-backward-compatibility.md)（今ある能力と使い方を減らさない）の例外として持ち主が決めた。予告の形・消す日・消す手順は、graphloops を受け持つ部署「見直し」の担当が持ち主の決めと [0073](0073-land-bumps-and-no-tags.md) から導いた
 - 実装: 消した（2026-10-19。最後の形は 58c6d08b: https://github.com/raiki61/claude-plugins/tree/58c6d08b/graphloops/skills/review-graph ）。予告も同じ 2026-10-19 に入れた。消す日を 2026-11-18 から早めた訳は「消す日を早めた（2026-10-19）」のセクション

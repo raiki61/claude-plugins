@@ -1,6 +1,6 @@
 # 0023. 並べた run は 1 周目で止め、2 周目にあたる総点検は合流の run 1 本で行う
 
-- 状態: 採用
+- 状態: 廃止（2026-12-22。決めの対象だった graphloops を 2026-12-06 に消した）
 - 日付: 2026-09-25
 - 決めた人: 人
 - 実装: 0.21.0 に入った（止める口の --stop-after-round）
@@ -14,7 +14,7 @@
 - 並べた run（graphloops の engine でレビューのループを 1 回回す単位）は 1 周目（ループの 1 巡）で止める（`init --stop-after-round 1`）。
 - 2 周目にあたる総点検は、全部を合流させた後の合流の run 1 本で、最初の段 P1（素材集め。局所レビューと各採点の目を起こす段）から全部の目を起こして行う。
 - 独立設計の目（R2）が能力の後退の余地を挙げた run は、2 周目まで回して閉じる。
-- この決まりは run をまたいで効く人の方針でもある。人の方針としての正本は人が書く方針の文書（[research-graph〔graphloops プラグインの調べのループ〕の手順書の「人の方針」](../../graphloops/skills/research-graph/references/policy.md#人の方針)）で、この ADR は決まったときの文脈と理由の記録である。食い違えば方針の文書が勝つ。
+- この決まりは run をまたいで効く人の方針でもある。人の方針としての正本は人が書く方針の文書（[research-graph〔graphloops プラグインの調べのループ〕の手順書の「人の方針」](https://github.com/raiki61/claude-plugins/blob/9c730dea/graphloops/skills/research-graph/references/policy.md#人の方針)）で、この ADR は決まったときの文脈と理由の記録である。食い違えば方針の文書が勝つ。
 
 ## 比べた案
 

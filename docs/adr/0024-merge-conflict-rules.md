@@ -1,6 +1,6 @@
 # 0024. 合流で困ったときの決まり
 
-- 状態: 採用
+- 状態: 廃止（2026-12-22。決めの対象だった graphloops を 2026-12-06 に消した）
 - 日付: 2026-09-25
 - 決めた人: 人
 - 実装: 運用の決まり（仕組みの変更を伴わない）
@@ -21,7 +21,7 @@
 
 ## 理由
 
-判定・修正案の事前審査・修正差分の審査を通して「本当にそれでいいか」を決めるため（[計画文書の 7c](../graphloops-rearchitecture.md#7c-合流で困ったときの決まり2026-09-25)）。
+判定・修正案の事前審査・修正差分の審査を通して「本当にそれでいいか」を決めるため（[計画文書の 7c](https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/graphloops-rearchitecture.md#7c-合流で困ったときの決まり2026-09-25)）。
 
 ## 結果
 
@@ -35,5 +35,5 @@
 
 この ADR は、並べて回した複数の run（graphloops の engine でレビューのループを 1 回回す単位）の枝を 1 本に重ねる（合流する）とき、重ねる担当が自分で解いてよい範囲を決めた（文の衝突・件数の定数〔テストの件数を数えて照らす定数。両側で足した件数を足し合わせる〕・両方の意図がそのまま両立する重ね方だけ。振る舞いを変えたら次の run の判定〔レビューのループで指摘を根本ごとに束ねて処方する段〕に流し、意図がぶつかれば止めて人に見せる）。下はその決定の根拠になった記録の在りかで、決まりを確かめ直すときに開く。
 
-- リポジトリの中（正本）: [計画文書の 7c](../graphloops-rearchitecture.md#7c-合流で困ったときの決まり2026-09-25)・[手順書の「合流の線引き」](https://github.com/raiki61/claude-plugins/blob/58c6d08b/graphloops/skills/review-graph/references/flows.md#合流の線引きrun-の成果を重ねるとき)。
+- リポジトリの中（正本）: [計画文書の 7c](https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/graphloops-rearchitecture.md#7c-合流で困ったときの決まり2026-09-25)・[手順書の「合流の線引き」](https://github.com/raiki61/claude-plugins/blob/58c6d08b/graphloops/skills/review-graph/references/flows.md#合流の線引きrun-の成果を重ねるとき)。
 - 記録した時点の出どころ（リポジトリの外の作業メモ。消えうる）: 計画版の 2 章「回し方」、`HANDOFF-log-20260926.md` の「回し方の決まり」。

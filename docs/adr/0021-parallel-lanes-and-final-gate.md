@@ -1,6 +1,6 @@
 # 0021. 後から追いつかせる検算は並行の線に置き、最後の関門は収束の前に置く
 
-- 状態: 採用
+- 状態: 廃止（2026-12-22。決めの対象だった graphloops を 2026-12-06 に消した）
 - 日付: 2026-09-25
 - 決めた人: 人
 - 実装: 0.20.0 に入った
@@ -33,5 +33,5 @@
 
 ## 出どころ
 
-- リポジトリの中: [計画文書の 7b](../graphloops-rearchitecture.md#7b-運用の決定2026-09-25人)・[手順書の「合流の線引き」](https://github.com/raiki61/claude-plugins/blob/58c6d08b/graphloops/skills/review-graph/references/flows.md#合流の線引きrun-の成果を重ねるとき)。0.20.0（5dfb0bf）で検算の並行化が入った。
+- リポジトリの中: [計画文書の 7b](https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/graphloops-rearchitecture.md#7b-運用の決定2026-09-25人)・[手順書の「合流の線引き」](https://github.com/raiki61/claude-plugins/blob/58c6d08b/graphloops/skills/review-graph/references/flows.md#合流の線引きrun-の成果を重ねるとき)。0.20.0（5dfb0bf）で検算の並行化が入った。
 - 記録した時点の出どころ（リポジトリの外の作業メモ。消えうる）: 計画版の 2 章「回し方」、`HANDOFF-log-20260925.md` の「決まりごと」。
