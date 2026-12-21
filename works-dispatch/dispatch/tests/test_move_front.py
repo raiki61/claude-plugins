@@ -12,6 +12,7 @@ from unittest import mock
 import claudex
 import deptstart
 import movelaunch
+import wakenames
 import wakestate
 from nodes import deliver, launch, provision
 from . import scratch
@@ -89,6 +90,28 @@ class MoveFront(MoveWorld, unittest.TestCase):
         (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
         self.assertIn("裏でない会話（claude-a1・--name・べつの会話）", moved["detail"])
         self.assertIn("/exit を打って閉じ", moved["detail"])
+
+    def test_a_talk_in_front_that_is_not_the_departments_own_is_not_reserved_even_mid_turn(self):
+        # 待ち受けは部署の会話（属性 company.session）にしか張られないので、窓の前の別の会話がターンの途中でも予約せず、閉じる手を出す。
+        # その会話の中から打っても（cwd が部署の作業場）、外から打っても同じ
+        h = self.ports.term
+        h.front[self.window] = ["claude-a1"]
+        h.agent = lambda pane: {"agent": "claude", "agent_status": "working"}
+        for p in h._panes:
+            if p["pane_id"] == self.window:
+                p["agent_session"] = "s-hand"
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            for cwd in (self.place, self.src):
+                rc, out = self.main(cwd, "--move", "調べ", "--account", "a2")
+                self.assertEqual(rc, 1, out)
+                self.assertIn("会話 s-hand は部署の会話（属性 company.session の s-dept）でない", out)
+                self.assertIn("予約しない", out)
+                self.assertIn("/exit を打って閉じ", out)
+                self.assertNotIn("予約した", out)
+                self.assertNotIn(wakenames.MOVE_TO, self.g.worktree_attrs(self.place))
+        self.assertNotIn("/exit", self.typed_lines())
+        self.assertEqual((seen, self.stopped), ([], []))
 
     def test_a_talk_ended_with_exit_is_brought_back_with_resume_when_the_new_talk_does_not_rise(self):
         self.ports.term.front[self.window] = ["claude-a1", "--resume", "s-dept"]

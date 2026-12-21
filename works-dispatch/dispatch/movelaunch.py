@@ -205,18 +205,12 @@ def _dropped_line(idle):
 
 
 def _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job, idle=None):
-    """部署の裏の会話を止める（窓をシェルに戻し〔_clear_window〕、会話を止め、止まるのを待つ）。(止められなければ (終了の値, 言葉)・止めたら None,
+    """部署の裏の会話を止める（窓をシェルに戻し〔_clear_window〕、会話を止め、止まるのを待つ）。窓の前で部署の会話でない会話が動いていれば、
+    ターンの途中かを見る前に 1 で断る（_stranger_in_front。予約にしない）。(止められなければ (終了の値, 言葉)・止めたら None,
     窓の前の会話を /exit で終えたか)。idle は会話が裏の処理を残してターンを終えた控え（idle_of）。"""
-    talk = deliver_target.window(dept)
-    if talk and not a.if_limited:
-        # 部署の窓で持ち主と話す会話（社長室など）を、ターンの途中や打ちかけの字の上から止めない（窓口の /exit と同じ守り）。
-        # 使用上限で止まった会話は、待っても動かないので移す
-        try:
-            held = _held(talk, ports, "部署", "止めない", attrs, idle)
-        except term.Error as e:
-            return (1, f"部署の窓 {talk} を読めない（{e}）"), False
-        if held:
-            return (NOT_NOW, held), False
+    kept = _keep_talk(a, dept, attrs, pane, ports, idle)
+    if kept:
+        return kept, False
     cleared, exited = _clear_window(company, dept, attrs, pane, ports, idle) if pane else (None, False)
     if cleared:
         return cleared, exited
@@ -233,6 +227,23 @@ def _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job, idle=Non
                 break
             ports.pause()
     return None, exited
+
+
+def _keep_talk(a, dept, attrs, pane, ports, idle=None):
+    """部署の会話を今は止めない訳 (終了の値, 言葉) か None。窓の前の会話が部署の会話でなければ 1（_stranger_in_front。予約にしない）、
+    窓の会話がターンの途中か打ちかけの字が在れば NOT_NOW（予約になる。_held）。"""
+    stranger = _stranger_in_front(dept, attrs, pane, ports) if pane else None
+    if stranger:
+        return 1, stranger
+    talk = deliver_target.window(dept)
+    if not talk or a.if_limited:
+        return None   # 使用上限で止まった会話は、待っても動かないので移す
+    # 部署の窓で持ち主と話す会話（社長室など）を、ターンの途中や打ちかけの字の上から止めない（窓口の /exit と同じ守り）
+    try:
+        held = _held(talk, ports, "部署", "止めない", attrs, idle)
+    except term.Error as e:
+        return 1, f"部署の窓 {talk} を読めない（{e}）"
+    return (NOT_NOW, held) if held else None
 
 
 def stop_talk(cfg, company, place, ports):
@@ -279,6 +290,24 @@ def _clear_window(company, dept, attrs, pane, ports, idle=None):
     if not launch.to_shell(pane, ports.term, ports.pause):
         return (1, f"部署の窓 {pane} をシェルに戻せない（{launch.front_note(pane, ports.term)}）"), False
     return None, False
+
+
+def _stranger_in_front(dept, attrs, pane, ports):
+    """部署の窓 pane の前で、部署の会話（属性 company.session・company.job）でない裏でない会話が動いていれば、移せない訳と閉じる手。
+    ほかは None。待ち受けは部署の会話のターンの終わりにしか張られず（wake_hook.plan）、窓の前もシェルに戻せない（_clear_window）ので、
+    その会話がターンの途中でも予約しない（予約しても移す者が居ない）。ターンの途中かを見る前に見る。2026-12-21、my_notes の部署 ABCD の
+    窓で人が新しく起動した会話（部署の会話は 12-17 に終えた裏の会話のまま）が自分の中で --move を打ち、「ターンの終わりに移すよう予約した」と
+    出たのに移らなかった。"""
+    try:
+        kind, commands = launch.front_kind(pane, ports.term)
+    except term.Error as e:
+        return f"部署の窓 {pane} を読めない（{e}）"
+    if kind != launch.TALK or _own_talk(dept, attrs, pane, commands):
+        return None
+    seen = next((p.get("agent_session") for p in dept["panes"] if p.get("pane_id") == pane), None)
+    return (f"部署の窓 {pane} の前で動く会話{f' {seen}' if seen else ''}は部署の会話（属性 company.session の {attrs.get('session') or '-'}）"
+            "でない。待ち受けは部署の会話にしか張られず、ターンの終わりに移す者が居ないので、ターンの途中でも予約しない。"
+            f"{launch.front_note(pane, ports.term)}（その会話の中から打ったなら、閉じた後にほかの会話から打つ）")
 
 
 def _own_talk(dept, attrs, pane, commands):
