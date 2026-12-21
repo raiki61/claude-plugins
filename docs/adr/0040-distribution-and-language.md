@@ -35,5 +35,5 @@
 
 ## 出どころ
 
-- リポジトリの中（正本）: [計画文書の 6 章の 1 と 3](../graphloops-rearchitecture.md#6-人が決めること)・[README の「依存」](../../README.md#依存)・[先行例の見立ての「残る決定事項」](../graphloops-prior-art.md#残る決定事項人が決めること)。
+- リポジトリの中（正本）: [計画文書の 6 章の 1 と 3](https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/graphloops-rearchitecture.md#6-人が決めること)・[README の「依存」](../../README.md#依存)・[先行例の見立ての「残る決定事項」](https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/graphloops-prior-art.md#残る決定事項人が決めること)。
 - 記録した時点の出どころ（リポジトリの外の作業メモ。消えうる）: 計画版の 2 章「作りの方向」、`HANDOFF-log-20260925.md` の「決まりごと」。

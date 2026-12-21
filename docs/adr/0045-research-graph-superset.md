@@ -1,6 +1,6 @@
 # 0045. research-graph は research-loop の上位互換にする（開いた問いは依頼者に渡す）
 
-- 状態: 採用
+- 状態: 廃止（2026-12-22。決めの対象だった graphloops を 2026-12-06 に消した）
 - 日付: 2026-09-25
 - 決めた人: 人（16:00）
 - 実装: 0.20.1 に入った
@@ -14,7 +14,7 @@
 - research-graph は research-loop の上位互換。完全に同じでなくてよいが、元にできることを減らさない。情報を足す・穴を塞ぐのはよい。
 - 元に無い重い能力（deep-research を自動で起こす等）は足さない。開いた問いは deep-research に自動で任せず、依頼者に渡すだけ（ループは待たない）。
 - 案内の文言は元のまま。
-- この決まりは run をまたいで効く人の方針でもある。人の方針としての正本は人が書く方針の文書（[research-graph〔graphloops プラグインの調べのループ〕の手順書の「人の方針」](../../graphloops/skills/research-graph/references/policy.md#人の方針)）で、この ADR は決まったときの文脈と理由の記録である。食い違えば方針の文書が勝つ。
+- この決まりは run をまたいで効く人の方針でもある。人の方針としての正本は人が書く方針の文書（[research-graph〔graphloops プラグインの調べのループ〕の手順書の「人の方針」](https://github.com/raiki61/claude-plugins/blob/9c730dea/graphloops/skills/research-graph/references/policy.md#人の方針)）で、この ADR は決まったときの文脈と理由の記録である。食い違えば方針の文書が勝つ。
 
 ## 比べた案
 
