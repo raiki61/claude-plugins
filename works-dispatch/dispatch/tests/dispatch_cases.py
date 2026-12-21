@@ -216,6 +216,11 @@ class FakePorts(dispatch.Ports):
         self.stopped = [*self.stopped, job]
         return True, ""
 
+    shells = {"stopped": 0, "left": []}   # 止めた会話が残した裏の Bash を止めた結果（stop_shells。読めなければ None）
+
+    def stop_shells(self, job):
+        return self.shells
+
     acts = {}   # 番号 → PR の動き（無ければレビュアーが居て、動きの無い PR）
 
     def activity(self, repo, number):

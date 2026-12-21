@@ -290,6 +290,32 @@ class Move(MoveWorld, unittest.TestCase):
         self.assertEqual(self.stopped, [("c1", "d")])
         self.assertIn("裏の処理 2 本", seen[0]["brief"])
 
+    def test_the_first_text_and_the_log_say_what_became_of_the_old_talks_shells(self):
+        # 会話を止めた後に、残った裏の Bash を止め、読み戻した結果のとおりに、出力・最初の文・ログに書く。止まらなかった物と、
+        # 確かめられなかったことは、止めたと書かずに、重ねて走らせないよう新しい会話へ渡す。控え（waiting_note）の無い移しでも同じ
+        for shells, says, never in (({"stopped": 0, "left": []}, None, "Bash"),
+                                    ({"stopped": 2, "left": []}, "Bash 2 本を止めた", "止められず"),
+                                    ({"stopped": 1, "left": [4321]}, "4321", None),
+                                    (None, "確かめていない", "止めた。")):
+            with self.subTest(shells=shells):
+                provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "session": "s-dept", "account": "a1"}, self.g)
+                self.ports.term.screen = self.READY
+                self.ports.term.front[self.window] = ["claude-a1", "attach", "d"]
+                order = []
+                self.ports.stop_session = lambda cdir, job: order.append(("talk", job)) or (True, "")
+                self.ports.stop_shells = lambda job, got=shells: order.append(("shells", job)) or got
+                seen, task = self.fake_task()
+                with mock.patch.object(deptstart, "_task", task):
+                    rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(order, [("talk", "d"), ("shells", "d")])
+                moved = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"][-1]
+                for text in (out, seen[0]["brief"], moved["detail"] or ""):
+                    if says:
+                        self.assertIn(says, text)
+                    if never:
+                        self.assertNotIn(never, text)
+
 
 class FirstText(unittest.TestCase):
     """起動し直した会話への最初の文（movelaunch.first_text）を、訳（why）× 受けているタスクの有無 × 窓口か の表で見る。文の言い回しは見ず、

@@ -15,6 +15,7 @@ import subprocess
 import time
 
 import arsenalx
+import cleankeep
 import config
 import filex
 import ghx
@@ -344,6 +345,11 @@ class Ports:
     def stop_session(self, config_dir, job):
         """そのアカウントの裏の会話を止める（--move が起動し直す前に）。(止まったか, claude の言葉)。"""
         return chat.stop_session(config_dir, job, base_env=self.account_env)
+
+    def stop_shells(self, job):
+        """止めた裏の会話 job が残した裏の Bash を止める（claudex_proc.stop_shells）。会話の Bash の TMPDIR は会話の一時の置き場の中
+        （role_hook.put_tmpdir）なので、そのパスの終わりを目印にする（設定のフォルダの書き方〔~・symlink〕の違いを見ない）。"""
+        return chat_proc.stop_shells(os.path.join(os.sep, "jobs", chat.attach_id(None, job), "tmp", cleankeep.TMPDIR_NAME))
 
     def same_process(self, pid):
         """その番号の処理が、このコマンドを走らせている処理の親をたどった中に在るか（claudex_proc.in_process）。"""

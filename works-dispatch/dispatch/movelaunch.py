@@ -162,11 +162,11 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
     stopped = (attrs.get("session"), job)   # 止める前の会話の id（止めた後に属性を読み直しても、止めた会話を指す）
     idle = idle_of(company, dept, attrs, ports)
     if idle and not a.if_limited and ports.now() - idle["at"] < wakestate.STOP_GRACE:
-        # 裏の処理は会話の処理の子で、会話を止めると一緒に止まり、新しい会話へ引き継げない。ターンの終わりから猶予の間は止めず
+        # 裏の処理は新しい会話へ引き継げないので、会話と一緒に止める（_stop_dept_chat）。ターンの終わりから猶予の間は止めず
         # （予約になり、待ち受けが猶予の後に移す。wake_check の _move）、過ぎたら裏の処理ごと止める（終わらない裏の処理で移せなくならない）
         return NOT_NOW, (f"部署の会話は裏の処理を残してターンを終えているので、裏の処理が終わるか、ターンの終わりから "
                          f"{wakestate.STOP_GRACE // 60} 分たつまで止めない")
-    failed, exited = _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job, idle)
+    failed, exited, shells = _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job, idle)
     if failed:
         return failed
     # 止めた後の属性で続ける。読んだ後、止めるまでの間に前の会話の待ち受けが順番待ちのタスクを渡していれば（属性のタスクと依頼元を
@@ -177,14 +177,14 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
         pass
     _clear_stopped_marks(company, dept, attrs, hold, ports)
     brief = os.path.join(ports.git.git_dir(dept["path"]), "move-brief.md")
-    pathlib.Path(brief).write_text(text_of(attrs) + _dropped_line(idle) + _handoff_line(os.path.join(ports.git.git_dir(dept["path"]), wakenames.HANDOFF))
+    pathlib.Path(brief).write_text(text_of(attrs) + _dropped_line(idle, shells) + _handoff_line(os.path.join(ports.git.git_dir(dept["path"]), wakenames.HANDOFF))
                                    + "\n", encoding="utf-8")
     ns, tail = _move_task_args(a, company, dept, attrs, brief, chosen, ports, settings, [x.name for x in cfg.accounts], stopped)
     repo = config.repo_at(cfg, company["root"], ports.origin)
     rc = task(cfg, repo, ns, ports, extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
     if rc == 0:
-        return 0, _dropped_line(idle).strip() or None   # ログの moved の行に、止めた裏の処理を残す
-    return rc, _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, ports, exited)
+        return 0, _dropped_line(idle, shells).strip() or None   # ログの moved の行に、止めた裏の処理を残す
+    return rc, _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, ports, exited) + _dropped_line(idle, shells)
 
 
 def idle_of(company, dept, attrs, ports):
@@ -195,28 +195,41 @@ def idle_of(company, dept, attrs, ports):
         return None
 
 
-def _dropped_line(idle):
-    """裏の処理を残した会話を止めて起動し直したとき、最初の文とログに足す一文。残していなければ空。"""
-    if not idle:
-        return ""
-    count = f" {idle['tasks']} 本" if idle.get("tasks") else ""
-    return (f" 前の会話がターンの終わりに残していた裏の処理{count}（run_in_background の Bash・裏のサブエージェントなど）は、"
-            "前の会話と一緒に止めた（新しい会話へは引き継げない）。要る物はやり直す。")
+def _dropped_line(idle, shells):
+    """前の会話の裏の処理をどうしたかを、最初の文とログに足す文。無ければ空。idle は裏の処理を残してターンを終えた控え（idle_of）、
+    shells は残った裏の Bash を止めた結果（ports.stop_shells。裏の会話を止めていなければ {}）。止めたと書くのは、止まったのを読み戻した
+    ときだけ（2026-12-22 に、止めたと書いた裏の Bash が動き続け、新しい会話が同じ作業場で同じ処理を重ねるところだった。タスク 740a8a）。"""
+    said = ""
+    left = (shells or {}).get("left")
+    if idle:
+        count = f" {idle['tasks']} 本" if idle.get("tasks") else ""
+        said += (f" 前の会話がターンの終わりに残していた裏の処理{count}（run_in_background の Bash・裏のサブエージェントなど）は、"
+                 + ("新しい会話へ引き継げない。" if left or shells is None else "前の会話と一緒に止めた（新しい会話へは引き継げない）。要る物はやり直す。"))
+    elif (shells or {}).get("stopped"):
+        said += f" 前の会話が裏で走らせていた Bash {shells['stopped']} 本を止めた。要る物はやり直す。"
+    if left:
+        said += (f" 前の会話の裏の Bash {len(left)} 本は止められず、同じ作業場で動いている（処理の組 {'・'.join(map(str, left))}。"
+                 f"`ps -A -o pgid,pid,etime,command` で見える）。終わるのを確かめるまで、同じ処理を走らせず、同じファイルに書かない。")
+    elif shells is None:
+        said += " 前の会話の裏の Bash が残っていないかは、処理の一覧を読めず確かめていない。同じ処理を走らせる前に、動いていないかを確かめる。"
+    return said
 
 
 def _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job, idle=None):
-    """部署の裏の会話を止める（窓をシェルに戻し〔_clear_window〕、会話を止め、止まるのを待つ）。(止められなければ (終了の値, 言葉)・止めたら None,
-    窓の前の会話を /exit で終えたか)。idle は会話が裏の処理を残してターンを終えた控え（idle_of）。"""
+    """部署の裏の会話を止める（窓をシェルに戻し〔_clear_window〕、会話を止め、止まるのを待ち、残った裏の Bash を止める）。(止められなければ
+    (終了の値, 言葉)・止めたら None, 窓の前の会話を /exit で終えたか, 裏の Bash を止めた結果〔ports.stop_shells。止めていなければ {}〕)。
+    idle は会話が裏の処理を残してターンを終えた控え（idle_of）。"""
     kept = _not_now(a, dept, attrs, pane, ports, idle)
     if kept:
-        return kept, False
+        return kept, False, {}
     cleared, exited = _clear_window(company, dept, attrs, pane, ports, idle) if pane else (None, False)
     if cleared:
-        return cleared, exited
+        return cleared, exited, {}
+    shells = {}
     if job:
         ok, said = ports.stop_session(old_acc.config_dir if old_acc else None, job)
         if not ok:
-            return (1, f"前の会話 {job} を止められない（{said}）"), exited
+            return (1, f"前の会話 {job} を止められない（{said}）"), exited, {}
         for _ in range(STOP_LOOKS):
             try:
                 items = ports.list_sessions(old_acc.config_dir if old_acc else None)
@@ -225,7 +238,9 @@ def _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job, idle=Non
             if not any(chat.same_talk(s, (attrs.get("session"), job)) and s.get("state") not in ("done", "failed", "stopped") for s in items):
                 break
             ports.pause()
-    return None, exited
+        # 会話を止めた後に止める（先に止めると、終わった知らせで前の会話のターンが始まる）
+        shells = ports.stop_shells(job)
+    return None, exited, shells
 
 
 def _not_now(a, dept, attrs, pane, ports, idle):
@@ -258,10 +273,13 @@ def stop_talk(cfg, company, place, ports):
     except term.Error as e:
         return f"部署の窓を読めない（{e}）"
     dept = {"path": place["path"], "branch": place.get("branch"), "attrs": attrs, "panes": panes}
-    failed, _ = _stop_dept_chat(argparse.Namespace(if_limited=False), company, dept, acc, ports, attrs,
+    failed, _, shells = _stop_dept_chat(argparse.Namespace(if_limited=False), company, dept, acc, ports, attrs,
                                 next((x["pane_id"] for x in panes), None), attrs.get("job") or attrs.get("session"))
     if failed:
         return failed[1]
+    dropped = _dropped_line(None, shells).strip()
+    if dropped:
+        print(f"注記: {place.get('branch') or place['path']}: {dropped}")
     try:
         provision.mark(place["path"], company["root"], {"session": None, "job": None}, ports.git)
     except (gitx.GitError, OSError) as e:

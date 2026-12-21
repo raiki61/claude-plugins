@@ -444,7 +444,7 @@ class HookBreak(HookBase):
         self.assertEqual(w.writes, [])
 
     def test_a_due_move_waits_out_the_grace_for_background_work_and_then_moves(self):
-        # 裏の処理は会話の処理の子で、移すと一緒に止まり、新しい会話へ引き継げない。急ぐ移し（予約・時間帯・選ばない線）は、裏の処理を
+        # 裏の処理は新しい会話へ引き継げず、移すときに会話と一緒に止める。急ぐ移し（予約・時間帯・選ばない線）は、裏の処理を
         # 残したターンの終わり（控え waiting_note）から猶予（STOP_GRACE）の間は待ち（HOLD）、過ぎたら移す。会話が動けば待つのをやめ、
         # 次のターンの終わりに任せる。急がない目安の腕は、裏の処理が残る間は移さない（2026-12-11 の my_notes の部署 AGC は、終わらない
         # 裏の処理を残して予約のまま移らなかった）
