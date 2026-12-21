@@ -3,7 +3,7 @@
 プラグインを直す人と部署に関わる決め。急ぎの対応は要らない。works の外のプラグイン（attention・convergence-loops・gates・rent-or-buy・tiers・works-dispatch）の `CHANGELOG.md` を消した。変更の記録の正本は commit の本文（メッセージ）にする。部署は直すたびに CHANGELOG を書かない。
 works だけは `works/CHANGELOG.md` を残す（works は誰の受け持ちでもなく、どの部署も触らないため）。
 
-- 状態: 採用
+- 状態: 採用（一部。決定 3＝works の CHANGELOG を残す決めは、works を 2026-12-09 に消したので効かない。ほかの決定は今も効く）
 - 置き換え: [0066](0066-release-tags-and-changelog.md) と [0073](0073-land-bumps-and-no-tags.md) の、変更の記録（`CHANGELOG.md`）を書く決まりを引き継いで置き換える。[0078](0078-plugin-version-is-commit-sha.md) の決定 5（「各プラグインの `CHANGELOG.md` は残し、`## [Unreleased]` の下に足し続ける」）も置き換える。0078 が「次の候補」とした案 c（CHANGELOG も消す）を採った
 - 日付: 2026-12-06
 - 決めた人: my_notes の司令塔のタスク 6f1b3c（CHANGELOG を消し、commit の本文に一本化する頼み）。works の CHANGELOG を残す線引きは、頼みの制約（works の下は触らない）
