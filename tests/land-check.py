@@ -125,6 +125,19 @@ INNER = (re.compile(r"^(?:FAIL|ERROR): (\S+) \(([^)\s]+)\)", re.M),   # unittest
 NAMES_SHOWN, NAMES_CHARS = 8, 400   # 1 つの赤の検査の中の落ちたテストの名前を出す上限（--land は出力の末尾 20 行だけを部署に渡す）
 
 
+def inner_names(text):
+    """出力の字 text に在る、中で落ちたテストの名前（INNER の形）の並び。同じ名前は 1 つ。"""
+    names = []
+    for i, pat in enumerate(INNER):
+        for m in pat.finditer(text):
+            n = m.group(1)
+            if i == 0:   # 名前と（モジュール.クラス）の形
+                n = m.group(2) if m.group(2).endswith("." + n) else "%s.%s" % (m.group(2), n)
+            if n not in names:
+                names.append(n)
+    return names
+
+
 def inner_fails(out, name):
     """tests/run.sh の赤の検査 name の、捕った出力（赤の行の次から、次の検査の行の前まで）から、中で落ちたテストの名前を拾う。
     unittest・pytest・台本の赤の行が無ければ、最初の AssertionError か Error の行を 1 つ返す（Python のその場の検査の多くはこれで落ちる）。"""
@@ -138,15 +151,7 @@ def inner_fails(out, name):
         if l.startswith(("  ok   ", "  FAIL ")) or DONE.match(l):
             break
         block.append(l)
-    text = "\n".join(block)
-    names = []
-    for i, pat in enumerate(INNER):
-        for m in pat.finditer(text):
-            n = m.group(1)
-            if i == 0:   # 名前と（モジュール.クラス）の形
-                n = m.group(2) if m.group(2).endswith("." + n) else "%s.%s" % (m.group(2), n)
-            if n not in names:
-                names.append(n)
+    names = inner_names("\n".join(block))
     if not names:   # その場の検査の多くは「NG …」の行か、最後の AssertionError などの行で落ちる
         names = ([l.strip()[:200] for l in block if l.lstrip().startswith("NG ")][:2]
                  or [l.strip()[:200] for l in block if re.match(r"\s*\w*(Error|Exception)\b", l)][-1:])

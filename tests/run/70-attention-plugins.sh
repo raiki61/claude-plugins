@@ -379,6 +379,12 @@ expect_output 0 "RED_RANGE_OK" \
 expect_output 0 "TOLD_WHILE_OPEN_OK" \
     "ci-watch: 知らせた件は、このツールから回したタスクが開いているうちは知らせ直さず、新しい件だけを知らせる。開いたタスクを回してから 1 日を過ぎたら、そのタスク番号を添えて知らせ直す" \
     "$PY_BIN" "$CIW_CASE" told-while-open
+expect_output 0 "BY_CAUSE_OK" \
+    "ci-watch: 黙らせるのは同じ件を載せたタスクだけで、「赤が多い」の持ち主の答え待ちや、ほかの赤のタスクが開いていても、main の赤を知らせる" \
+    "$PY_BIN" "$CIW_CASE" by-cause
+expect_output 0 "GROWN_OK" \
+    "ci-watch: 赤が続く間に落ちた試験の名前が増えたら、タスクが開いていても増えた名前を添えて知らせ、同じ顔ぶれとログを読めない回は黙る" \
+    "$PY_BIN" "$CIW_CASE" grown
 expect_output 0 "CROSS_OK" \
     "ci-watch: 依頼元がほかの会社の会話で、結果報告がその会社の受信箱にだけ在るタスクも、ログの行が指す受信箱まで足し合わせて閉じたとみる" \
     "$PY_BIN" "$CIW_CASE" cross

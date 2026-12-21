@@ -10,6 +10,9 @@
   記録は消さない（範囲のままの赤と、後の run が決着した後は知らせる）。job を読めない回は範囲を添えたまま読めなかったと書き、利用制限と通信の失敗なら黙る
 - told-while-open: 知らせた件は、このツールから回したタスクが開いているうちは知らせない（0 で終わる）。新しい件だけは知らせる。
   開いたタスクのうち一番新しい物を回してから REPEAT を過ぎたら、開いたタスクのタスク番号を添えて知らせ直す（回した時刻の無いタスクでは黙る）
+- by-cause: 黙らせるのは同じ件を載せたタスクだけ。ほかの件だけのタスク・鍵の行の無いタスク・「赤が多い」の持ち主の答え待ちは、赤を黙らせない
+- grown: 赤が続く間に落ちた試験の名前が増えたら、タスクが開いていても増えた名前を添えて知らせる。同じ顔ぶれ・減った顔ぶれ・ログを
+  読めない回は黙る。全部の job を読めた回に消えた名前は忘れ、また落ちたら増えたと数える
 - cross: 依頼元がほかの会社の会話で、結果報告の行がその会社の受信箱にだけ在るタスクは、--todo と同じくログの行が指す受信箱まで足し合わせて
   閉じたとみる（自分の受信箱だけ見て開いているとみて黙り続けない）
 - reopen-after-close: タスクが閉じた（結果報告された）後は、閉じた後に決着した赤の run が在るときだけ知らせ直す（戻しの run が決着する
@@ -58,11 +61,19 @@ TEST = {"id": 1, "name": "test", "path": ".github/workflows/test.yml", "state": 
 TITLE = cw.tools.miss_title("CI の見張り", cw.TOOL)   # works-dispatch が回すタスクの題（定義は nodes/tools.py の miss_title）
 
 
-def handed(*asks):
+KEY = f"{TEST['path']}:red:6"   # 下の場合の多くが使う赤（最後の緑の run が 6）の鍵
+
+
+def tail(ask_id, *keys):
+    """外れの行の tail（ツールの出力の末尾）。keys は、そのタスクに載せた件の鍵。"""
+    return f"- {ask_id}\n{json.dumps({cw.KEYS_FIELD: list(keys)})}"
+
+
+def handed(*asks, keys=(KEY, f"{TEST['path']}:state:disabled_manually")):
     """works-dispatch がこのツールの外れを回したタスクのログの行。タスクの行の前に、calls.invoke が回す前に書く外れの行（tool と ask）を
     置く（ツールは題でなく外れの行で自分のタスクを見分ける。nodes/tools.py の handed_asks）。外れの tail はタスクごとに変え、同じ出力の
-    外れの重ね（mine の merged）に混ざらないようにする。"""
-    return [x for a in asks for x in ({"kind": "miss", "role": "CI の見張り", "tool": cw.TOOL, "ask": a["id"], "code": 1, "tail": f"- {a['id']}"}, a)]
+    外れの重ね（handoff_lost の merged）に混ざらないようにする。keys はタスクに載せた件の鍵。"""
+    return [x for a in asks for x in ({"kind": "miss", "role": "CI の見張り", "tool": cw.TOOL, "ask": a["id"], "code": 1, "tail": tail(a["id"], *keys)}, a)]
 # この回の一時の場所の親（RUN）。場合ごとの一時の場所は RUN の下に作り、回の終わりに RUN ごと消す（check が sys.exit で止めた回・
 # 例外で落ちた回も消える）。場合ごとに TMPDIR の直下へ mkdtemp で作って消さずにいたとき、/private/tmp に 5 日で 1,500 余り残った
 # （タスク 24f62a）。TemporaryDirectory の片づけは読み取り専用のファイル（Windows の git のオブジェクト）も書けるように直して消す
@@ -78,13 +89,15 @@ def r(i, conclusion, sha, at="2026-10-18T10:00:00Z", event="push", status="compl
 
 class Fake:
     """gh と git の偽物。workflows は gh workflow list の答え、runs は workflow の id ごとの run（新しい順）、jobs は run の id ごとの
-    gh run view --json jobs の job の並び（無い run は空）。view_err は gh run view だけを落とす文。log は git log の答え
+    gh run view --json jobs の job の並び（無い run は空）、logs_of は job の id ごとの落ちた step のログ（gh run view --job --log-failed の
+    出力。無い job は空）。view_err は gh run view だけを落とす文。log は git log の答え
     （(終了の値, 出力)。既定は commit の無い 0。範囲〔<sha>..origin/main〕ごとに替えるなら、範囲から答えへの dict で、無い範囲は
     commit の無い 0）で、logs は受けた git log の argv の並び。"""
 
     def __init__(self, gitdir, workflows, runs, broken=False, err="HTTP 502", jobs=None, view_err=None, log=(0, "")):
         self.gitdir, self.workflows, self.runs, self.broken, self.err = gitdir, workflows, runs, broken, err
         self.jobs, self.view_err, self.log, self.logs = jobs or {}, view_err, log, []
+        self.logs_of = {}
         self.places = {}   # git -C <場所> の共通のディレクトリの答えを場所ごとに替える物（無い場所は gitdir）
 
     def __call__(self, argv):
@@ -101,6 +114,8 @@ class Fake:
         if argv[1:3] == ["run", "view"]:
             if self.view_err:
                 return 1, "", self.view_err
+            if argv[3] == "--job":
+                return 0, self.logs_of.get(int(argv[4]), ""), ""
             return 0, json.dumps({"jobs": self.jobs.get(int(argv[3]), [])}), ""
         got = self.runs.get(int(argv[argv.index("--workflow") + 1]), [])
         if "--status" in argv:
@@ -132,7 +147,7 @@ def go(fake, value="{}", now=NOW):
 
 def told(d):
     with open(os.path.join(d, cw.STATE), encoding="utf-8") as f:
-        return json.load(f)["told"]
+        return json.load(f)["told"]   # 知らせた件の鍵 → 落ちていた試験の名前
 
 
 def check(cond, msg):
@@ -152,7 +167,7 @@ def red_range():
     many = {1: [r(100 + i, "failure", "f") for i in range(cw.RUNS)] + [r(5, "success", "5")]}
     code, out = go(Fake(d, [TEST], many))
     check(code == 1 and "git log 55555555..ffffffff" in out, f"読む数の外の緑を引かない: {out}")
-    check(told(d) == [".github/workflows/test.yml:red:5"], f"鍵が最後の緑で決まらない: {told(d)}")
+    check(list(told(d)) == [".github/workflows/test.yml:red:5"], f"鍵が最後の緑で決まらない: {told(d)}")
     code, out = go(Fake(setup(), [TEST], {1: [r(7, "failure", "a")]}))
     check(code == 1 and "1 度も緑になっていない" in out, f"緑の無い赤を書かない: {out}")
     hidden = {1: [r(200 + i, "cancelled", "c") for i in range(cw.RUNS)] + [r(7, "failure", "a"), r(6, "success", "0")]}
@@ -166,8 +181,8 @@ def red_range():
     print("RED_RANGE_OK")
 
 
-def job(name, conclusion, steps):
-    return {"name": name, "conclusion": conclusion, "steps": [{"name": "s"}] * steps}
+def job(name, conclusion, steps, i=0):
+    return {"databaseId": i, "name": name, "conclusion": conclusion, "steps": [{"name": "s", "conclusion": conclusion}] * steps}
 
 
 IDLE_JOBS = [job("test", "success", 12), job("works 0", "cancelled", 0), job("works 1", "cancelled", 0)]
@@ -198,7 +213,7 @@ def red_range_later():
         json.dump({"told": [".github/workflows/test.yml:red:6"]}, f)
     code, out = go(Fake(d, [TEST], later, jobs={7: idle}))
     check(code == 0 and "run 8" in out and "rerun" not in out, f"後の run が途中なのに、ランナーの取り消しの赤を知らせた: {code} {out}")
-    check(told(d) == [".github/workflows/test.yml:red:6"], f"後の run を待つ間に、前に知らせた記録を消した: {told(d)}")
+    check(list(told(d)) == [KEY], f"後の run を待つ間に、前に知らせた記録を消した: {told(d)}")
     code, out = go(Fake(setup(), [TEST], later, jobs={7: idle + [job("test 2", "failure", 12)]}))
     check(code == 1 and "git log 00000000..aaaaaaaa" in out, f"後の run が途中でも、commit の赤は知らせる: {out}")
     done = {1: [r(8, "cancelled", "b", at="2026-10-18T11:00:00Z"), r(7, "failure", "a"), r(6, "success", "0")]}
@@ -257,6 +272,80 @@ def told_while_open():
     check(code == 0 and f"回答待ちのタスク {old['id']}" in out,
           f"開いているのが回答待ちのタスクだけなのに、REPEAT を過ぎた件として知らせ直した: {code} {out}")
     print("TOLD_WHILE_OPEN_OK")
+
+
+OFTEN = f"{TEST['path']}{cw.OFTEN_KEY}"
+WAIT = {"kind": "waiting", "why": "持ち主の答え", "parked": True, "at": 1.0}
+
+
+def by_cause():
+    """黙らせるのは同じ件のタスクだけ。"""
+    red = {1: [r(7, "failure", "a", "2026-10-18T10:00:00Z"), r(6, "success", "0")]}
+    ask = {"kind": "ask", "status": "queued", "id": "20261019-000000-aaaaaa", "title": TITLE, "at": _at((9, 0))}
+    # ほかの件（前の緑からの赤・赤が多い）だけを載せたタスクと、鍵の行の無い前の版のタスクは、開いていても黙らせない
+    for keys in ((f"{TEST['path']}:red:1", OFTEN), (OFTEN,), ()):
+        d = setup(handed(ask, keys=keys) + [{**WAIT, "id": ask["id"]}])
+        fake = Fake(d, [TEST], red)
+        go(fake)
+        check(go(fake)[0] == 1, f"ほかの件のタスク {keys} が開いているだけで、赤を黙った")
+    # 赤と「赤が多い」を一緒に載せたタスクが、持ち主への問いを生んで閉じた: 問いが答え待ちでも、閉じた後に決着した赤は知らせる
+    child = {"kind": "ask", "status": "queued", "id": "20261019-000000-bbbbbb", "title": "問い", "cause": ask["id"], "at": _at((9, 5))}
+    d = setup(handed(ask, keys=(KEY, OFTEN)) + [child, {**WAIT, "id": child["id"]}, {"kind": "deliver", "ask": ask["id"], "at": _at((9, 10))}])
+    cw.save_state(os.path.join(d, cw.STATE), {KEY: None, OFTEN: None})
+    fake = Fake(d, [TEST], {1: list(red[1])})
+    code, out = go(fake)
+    check(code == 0, f"閉じる前に決着した赤を知らせ直した: {code} {out}")
+    fake.runs[1].insert(0, r(8, "failure", "b", "2026-10-19T11:00:00Z"))
+    code, out = go(fake)
+    check(code == 1 and "run 8" in out, f"「赤が多い」の回答待ちが、閉じた後に決着した赤を黙らせた: {code} {out}")
+    # 「赤が多い」の件そのものは、その問いの答えを待つ間は黙る
+    log = cw.mine(os.path.join(d, *cw.deliver.INBOX), lambda place: None)
+    got = {key: [x["id"] for x in cw.covering(log, key)[0]] for key in (KEY, OFTEN)}
+    check(got == {KEY: [], OFTEN: [child["id"]]}, f"回答待ちの問いを、「赤が多い」の件のタスクとして数えない: {got}")
+    # 出力の鍵の行が、次の回の見分けに通る
+    out = go(Fake(setup(), [TEST], red))[1]
+    check(cw.keys_of(out) == {KEY}, f"知らせた件の鍵を出力から読めない: {out}")
+    print("BY_CAUSE_OK")
+
+
+def _log_of(name, *lines):
+    """gh run view --job --log-failed の形（<job>\t<step>\t<時刻> <行>）。"""
+    return "".join(f"{name}\ttests/run.sh\t2026-10-18T10:00:00.1234567Z {x}\n" for x in lines)
+
+
+def grown():
+    """赤が続く間の、落ちた試験の顔ぶれ。タスクは開いたまま。"""
+    ask = {"kind": "ask", "status": "queued", "id": "20261019-000000-aaaaaa", "title": TITLE}
+    a, b, c = "ERROR: test_a (m.A.test_a)", "FAIL: m.B.test_b", "FAIL: test_c (m.C.test_c) (spelled='/tmp/x')"
+    d = setup(handed(ask))
+    fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]}, jobs={7: [job("ubuntu", "failure", 1, 70)]})
+    fake.logs_of[70] = _log_of("ubuntu", a)
+    code, out = go(fake)
+    check(code == 1 and "m.A.test_a" in out and told(d) == {KEY: ["m.A.test_a"]}, f"落ちた試験の名前を出して覚えない: {code} {out} {told(d)}")
+
+    def later(i, *jobs):
+        fake.runs[1].insert(0, r(i, "failure", "b"))
+        fake.jobs[i] = [job(name, how, 1, i * 10 + n) for n, (name, how, _) in enumerate(jobs)]
+        fake.logs_of.update({i * 10 + n: _log_of(name, *lines) for n, (name, _, lines) in enumerate(jobs)})
+        return go(fake)
+    code, out = later(8, ("ubuntu", "failure", [a]), ("windows", "failure", [a]))
+    check(code == 0, f"顔ぶれの同じ赤（ほかの OS の同じ試験）を知らせ直した: {code} {out}")
+    # 増えた名前は、落ちた試験の一覧と、増えた物の一覧に 2 度出る
+    code, out = later(9, ("ubuntu", "failure", [a, b]))
+    check(code == 1 and (out.count("m.A.test_a"), out.count("m.B.test_b")) == (1, 2), f"落ちた試験が増えたのに、増えた名前を添えて知らせない: {code} {out}")
+    code, out = later(10, ("ubuntu", "failure", [b]), ("windows", "cancelled", []))
+    check(code == 0 and told(d) == {KEY: ["m.A.test_a", "m.B.test_b"]}, f"取り消された job の在る回に、見えない試験を直ったと見た: {code} {out} {told(d)}")
+    code, out = later(11, ("ubuntu", "failure", [b]))
+    check(code == 0 and told(d) == {KEY: ["m.B.test_b"]}, f"直った試験を忘れない: {code} {out} {told(d)}")
+    code, out = later(12, ("ubuntu", "failure", [a, b, c]))
+    check(code == 1 and out.count("m.B.test_b") == 1 and out.count("m.A.test_a, m.C.test_c") == 1, f"直った後にまた落ちた試験を、増えたと数えない: {code} {out}")
+    code, out = later(13, ("lint", "failure", ["名前の無い失敗"]))
+    check(code == 1 and ": lint " in out, f"試験の名前の無い job は、job と落ちた step を名前にする: {code} {out}")
+    # ログを読めない回は、覚えた名前を消さず、増えたとも見ない
+    before, fake.view_err = told(d), "HTTP 502"
+    code, out = go(fake)
+    check(code == 0 and told(d) == before, f"ログを読めない回に、覚えた名前を替えたか知らせ直した: {code} {out} {told(d)}")
+    print("GROWN_OK")
 
 
 def cross():
@@ -318,7 +407,7 @@ def reopen_closed():
     check(code == 1 and "run 8" in out, f"閉じた後に決着した赤を知らせ直さない: {code} {out}")
     fake.runs[1].insert(0, r(9, "success", "c", "2026-10-18T12:00:00Z"))
     code, out = go(fake)
-    check(code == 0 and told(d) == [], f"緑に戻った件を忘れない: {code} {out} {told(d)}")
+    check(code == 0 and not told(d), f"緑に戻った件を忘れない: {code} {out} {told(d)}")
     d = setup()
     fake = Fake(d, [TEST], {1: [r(7, "failure", "a"), r(6, "success", "0")]})
     go(fake)
@@ -386,7 +475,8 @@ def reopen_missing_row():
     d = setup(handed(held))
     fake = Fake(d, [dict(TEST, state="disabled_manually")], {1: [r(6, "success", "0")]})
     go(fake)
-    _log(d, {"kind": "miss", "role": "点検", "tool": cw.TOOL, "ask": "20261019-000000-dddddd", "code": 1, "at": _at((9, 0))})
+    _log(d, {"kind": "miss", "role": "点検", "tool": cw.TOOL, "ask": "20261019-000000-dddddd", "code": 1, "at": _at((9, 0)),
+             "tail": tail("d", f"{TEST['path']}:state:disabled_manually")})
     code, out = go(fake)
     check(code == 1 and "disabled_manually" in out, f"タスクの行の無い外れを、渡せたと見て黙った: {code} {out}")
     _log(d, *handed({"kind": "ask", "status": "sent", "id": "20261019-000000-eeeeee", "title": TITLE, "at": _at((9, 30))}))
@@ -399,7 +489,8 @@ def reopen_missing_row():
     _log(d, {"kind": "ask", "status": "failed", "id": "20261019-000000-ffffff", "title": "直しの頼み", "cause": held["id"], "at": _at((9, 0))})
     code, out = go(fake)
     check(code == 0, f"生んだタスクの失敗を、知らせた件の渡し損ねと見た: {code} {out}")
-    _log(d, {"kind": "miss", "role": "点検", "tool": cw.TOOL, "ask": "20261019-000000-dddddd", "code": 1, "at": _at((9, 10))},
+    _log(d, {"kind": "miss", "role": "点検", "tool": cw.TOOL, "ask": "20261019-000000-dddddd", "code": 1, "at": _at((9, 10)),
+             "tail": tail("d", f"{TEST['path']}:state:disabled_manually")},
          {"kind": "ask", "status": "sent", "id": "20261019-000000-gggggg", "title": "直しの頼み", "cause": held["id"], "at": _at((9, 30))})
     code, out = go(fake)
     check(code == 1 and "disabled_manually" in out, f"生んだタスクを送り出したので、渡し損ねを渡せたと見た: {code} {out}")
@@ -411,14 +502,14 @@ def reopen_merged_miss():
     d = setup(handed(held))
     fake = Fake(d, [dict(TEST, state="disabled_manually")], {1: [r(6, "success", "0")]})
     go(fake)
-    miss = {"kind": "miss", "role": "点検", "tool": cw.TOOL, "input": {}, "code": 1, "tail": "- 止められた"}
+    miss = {"kind": "miss", "role": "点検", "tool": cw.TOOL, "input": {}, "code": 1, "tail": tail("止められた", f"{TEST['path']}:state:disabled_manually")}
     _log(d, {**miss, "ask": held["id"], "at": _at((8, 0))}, {**miss, "ask": "20261019-000000-hhhhhh", "at": _at((9, 0))})
     code, out = go(fake)
     check(code == 0, f"開いているタスクに重ねた外れを、渡し損ねと見た: {code} {out}")
     _log(d, {"kind": "deliver", "ask": held["id"], "at": _at((9, 20))})
     code, out = go(fake)
     check(code == 0, f"重ねた先のタスクが後で閉じたので、重ねた外れを渡し損ねと見た: {code} {out}")
-    _log(d, {**miss, "tail": "- 別の件", "ask": "20261019-000000-iiiiii", "at": _at((9, 10))})
+    _log(d, {**miss, "tail": tail("別の件", f"{TEST['path']}:state:disabled_manually"), "ask": "20261019-000000-iiiiii", "at": _at((9, 10))})
     code, out = go(fake)
     check(code == 1 and "disabled_manually" in out, f"出力の違う外れを、重ねたと見て黙った: {code} {out}")
 
@@ -475,12 +566,12 @@ def limited():
            "(https://docs.github.com/en/site-policy/github-terms/github-terms-of-service) (HTTP 403)")
     d = setup()
     with open(os.path.join(d, cw.STATE), "w", encoding="utf-8") as f:
-        json.dump({"told": ["a:red:1"]}, f)
+        json.dump({"told": {"a:red:1": ["t"]}}, f)
     state = lambda: json.load(open(os.path.join(d, cw.STATE), encoding="utf-8"))
     code, out = go(Fake(d, [TEST], {}, broken=True, err=err), '{"dry_run": true}')
     check(code == 0 and "limited" not in state(), f"dry_run の利用制限で時刻を覚えた: {code} {out} {state()}")
     code, out = go(Fake(d, [TEST], {}, broken=True, err=err))
-    check(code == 0 and "secondary rate limit" in out and state() == {"told": ["a:red:1"], "limited": NOW.timestamp()},
+    check(code == 0 and "secondary rate limit" in out and state() == {"told": {"a:red:1": ["t"]}, "limited": NOW.timestamp()},
           f"利用制限を黙って覚えない: {code} {out} {state()}")
     code, out = go(Fake(d, [TEST], {}, broken=True, err=err), now=NOW + cw.REPEAT)
     check(code == 0 and state()["limited"] == NOW.timestamp(), f"REPEAT のうちに知らせたか、当たり始めた時刻を替えた: {code} {out} {state()}")
@@ -502,10 +593,10 @@ def unreachable():
     err = ('Get "https://api.github.com/repos/o/r/actions/workflows/1": proxyconnect tcp: dial tcp 172.28.17.23:8080: i/o timeout')
     d = setup()
     with open(os.path.join(d, cw.STATE), "w", encoding="utf-8") as f:
-        json.dump({"told": ["a:red:1"]}, f)
+        json.dump({"told": {"a:red:1": ["t"]}}, f)
     state = lambda: json.load(open(os.path.join(d, cw.STATE), encoding="utf-8"))
     code, out = go(Fake(d, [TEST], {}, broken=True, err=err))
-    check(code == 0 and "i/o timeout" in out and state() == {"told": ["a:red:1"], "limited": NOW.timestamp()},
+    check(code == 0 and "i/o timeout" in out and state() == {"told": {"a:red:1": ["t"]}, "limited": NOW.timestamp()},
           f"通信の失敗を黙って覚えない: {code} {out} {state()}")
     code, out = go(Fake(d, [TEST], {}, broken=True, err="gh: API rate limit exceeded (HTTP 403)"), now=NOW + cw.REPEAT)
     check(code == 0 and state()["limited"] == NOW.timestamp(), f"利用制限に替わったら時刻を替えた: {code} {out} {state()}")
@@ -538,18 +629,18 @@ def fixed_by_commit():
     code, out = go(fake)
     check(code == 0 and "e8721ecb" in out and "/runs/42609686710" not in out, f"run の番号を書いた commit が在るのに知らせた: {code} {out}")
     check(fake.logs and fake.logs[0][-1] == "aaaaaaaa..origin/main", f"赤の run の commit から origin/main までを読んでいない: {fake.logs}")
-    check(told(d) == [], f"直し済みとみた赤を知らせ済みに覚えた: {told(d)}")
+    check(not told(d), f"直し済みとみた赤を知らせ済みに覚えた: {told(d)}")
     # この clone で前に知らせた赤が直し済みになっても、知らせた記録は消さない（直った件を忘れるのは、赤が見えなくなったときだけ）
     key = f"{TEST['path']}:red:6"
-    cw.save_state(os.path.join(d, cw.STATE), {key})
+    cw.save_state(os.path.join(d, cw.STATE), {key: None})
     code, out = go(Fake(d, [TEST], runs, log=(0, fix)))
-    check(code == 0 and told(d) == [key], f"知らせた赤が直し済みになったら、知らせた記録を消した: {code} {out} {told(d)}")
+    check(code == 0 and list(told(d)) == [key], f"知らせた赤が直し済みになったら、知らせた記録を消した: {code} {out} {told(d)}")
     # 直し済みの赤と、ほかの workflow の直していない赤が並べば、直していない方だけを知らせて覚える
     moved = {"id": 2, "name": "cover-moved", "path": ".github/workflows/cover-moved.yml", "state": "active"}
     both = {**runs, 2: [r(42609686720, "failure", "c"), r(5, "success", "0")]}
     d2 = setup()
     code, out = go(Fake(d2, [TEST, moved], both, log={"aaaaaaaa..origin/main": (0, fix)}))
-    check(code == 1 and "/runs/42609686720" in out and "/runs/42609686710" not in out and told(d2) == [f"{moved['path']}:red:5"],
+    check(code == 1 and "/runs/42609686720" in out and "/runs/42609686710" not in out and list(told(d2)) == [f"{moved['path']}:red:5"],
           f"直し済みの赤とほかの赤が並ぶ回に、直していない赤だけを知らせて覚えない: {code} {out} {told(d2)}")
     near = commits(("1111111a", "run 426096867101 と 142609686710 の話"))
     code, out = go(Fake(setup(), [TEST], runs, log=(0, near)))
@@ -584,7 +675,7 @@ def often():
     check([x["databaseId"] for x in cw.red_starts(three)] == [10, 7, 5], f"赤の始まりを、続いた赤を 1 回にして数えない: {cw.red_starts(three)}")
     d = setup()
     code, out = go(Fake(d, [TEST], {1: three}))
-    check(code == 1 and "0077" in out and "example.invalid" not in out and told(d) == [key],
+    check(code == 1 and "0077" in out and "example.invalid" not in out and list(told(d)) == [key],
           f"7 日に 3 回始まった赤を、見直す条件の件（workflow ごとに 1 つの鍵）だけで知らせない: {code} {out}")
     two = three[:5] + [r(6, "success", "6", ago(days=3)), r(5, "failure", "5", ago(days=9)), r(4, "success", "4", ago(days=10))]
     code, out = go(Fake(setup(), [TEST], {1: two}))
@@ -596,7 +687,7 @@ def often():
     full = [r(1000 + i, "success", "9", ago(minutes=i + 1)) for i in range(cw.RUNS)] + three[1:]
     d = setup()
     code, out = go(Fake(d, [TEST], {1: full}))
-    check(code == 1 and told(d) == [key], f"読む数の外の 7 日の赤を引き直さない: {code} {out}")
+    check(code == 1 and list(told(d)) == [key], f"読む数の外の 7 日の赤を引き直さない: {code} {out}")
     print("OFTEN_OK")
 
 
@@ -608,11 +699,11 @@ def title():
     other = dict(ours, id="20261026-000000-eeeeee", title=cw.tools.miss_title("CI の見張り", "other-tool"))
     d = setup(handed(ours) + [same, {"kind": "miss", "role": "CI の見張り", "tool": "other-tool", "ask": other["id"], "code": 1}, other])
     inbox = os.path.join(d, *cw.deliver.INBOX)
-    got = [r["id"] for r in cw.mine(inbox, lambda place: None)[0]]
+    got = list(cw.mine(inbox, lambda place: None)["keys"])
     check(got == [ours["id"]], f"tests/ci-watch.py の mine が、外れの行でこのツールのタスクを見分けない: {got}")
     print("TITLE_OK")
 
 
 if __name__ == "__main__":
-    {"red-range": red_range, "told-while-open": told_while_open, "cross": cross, "reopen-after-close": reopen_after_close, "age": age,
+    {"red-range": red_range, "told-while-open": told_while_open, "by-cause": by_cause, "grown": grown, "cross": cross, "reopen-after-close": reopen_after_close, "age": age,
      "unreadable": unreadable, "limited": limited, "unreachable": unreachable, "fixed-by-commit": fixed_by_commit, "often": often, "title": title}[sys.argv[1]]()
