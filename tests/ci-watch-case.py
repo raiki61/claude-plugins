@@ -298,6 +298,11 @@ def by_cause():
     fake.runs[1].insert(0, r(8, "failure", "b", "2026-10-19T11:00:00Z"))
     code, out = go(fake)
     check(code == 1 and "run 8" in out, f"「赤が多い」の回答待ちが、閉じた後に決着した赤を黙らせた: {code} {out}")
+    # 赤を直すタスクそのもの（回したタスク）が答え待ちなら、同じ赤は黙る
+    d2 = setup(handed(ask, keys=(KEY, OFTEN)) + [{**WAIT, "id": ask["id"]}])
+    cw.save_state(os.path.join(d2, cw.STATE), {KEY: None, OFTEN: None})
+    code, out = go(Fake(d2, [TEST], red))
+    check(code == 0, f"回したタスクそのものが答え待ちなのに、同じ赤を知らせ直した: {code} {out}")
     # 「赤が多い」の件そのものは、その問いの答えを待つ間は黙る
     log = cw.mine(os.path.join(d, *cw.deliver.INBOX), lambda place: None)
     got = {key: [x["id"] for x in cw.covering(log, key)[0]] for key in (KEY, OFTEN)}
@@ -325,15 +330,15 @@ def grown():
 
     def later(i, *jobs):
         fake.runs[1].insert(0, r(i, "failure", "b"))
-        fake.jobs[i] = [job(name, how, 1, i * 10 + n) for n, (name, how, _) in enumerate(jobs)]
-        fake.logs_of.update({i * 10 + n: _log_of(name, *lines) for n, (name, _, lines) in enumerate(jobs)})
+        fake.jobs[i] = [job(name, how, 0 if lines is None else 1, i * 10 + n) for n, (name, how, lines) in enumerate(jobs)]
+        fake.logs_of.update({i * 10 + n: _log_of(name, *(lines or [])) for n, (name, _, lines) in enumerate(jobs)})
         return go(fake)
     code, out = later(8, ("ubuntu", "failure", [a]), ("windows", "failure", [a]))
     check(code == 0, f"顔ぶれの同じ赤（ほかの OS の同じ試験）を知らせ直した: {code} {out}")
     # 増えた名前は、落ちた試験の一覧と、増えた物の一覧に 2 度出る
     code, out = later(9, ("ubuntu", "failure", [a, b]))
     check(code == 1 and (out.count("m.A.test_a"), out.count("m.B.test_b")) == (1, 2), f"落ちた試験が増えたのに、増えた名前を添えて知らせない: {code} {out}")
-    code, out = later(10, ("ubuntu", "failure", [b]), ("windows", "cancelled", []))
+    code, out = later(10, ("ubuntu", "failure", [b]), ("windows", "cancelled", None))
     check(code == 0 and told(d) == {KEY: ["m.A.test_a", "m.B.test_b"]}, f"取り消された job の在る回に、見えない試験を直ったと見た: {code} {out} {told(d)}")
     code, out = later(11, ("ubuntu", "failure", [b]))
     check(code == 0 and told(d) == {KEY: ["m.B.test_b"]}, f"直った試験を忘れない: {code} {out} {told(d)}")
@@ -341,6 +346,10 @@ def grown():
     check(code == 1 and out.count("m.B.test_b") == 1 and out.count("m.A.test_a, m.C.test_c") == 1, f"直った後にまた落ちた試験を、増えたと数えない: {code} {out}")
     code, out = later(13, ("lint", "failure", ["名前の無い失敗"]))
     check(code == 1 and ": lint " in out, f"試験の名前の無い job は、job と落ちた step を名前にする: {code} {out}")
+    code, out = later(14, ("lint", "failure", ["名前の無い失敗"]), ("windows", "cancelled", []))
+    check(code == 1 and ": windows " in out, f"step の途中で打ち切られた job を、増えたと数えない: {code} {out}")
+    code, out = later(15, ("ubuntu", "failure", [a, "  FAIL shellcheck x"]))
+    check(code == 1 and "shellcheck x" in out, f"名前の区切りの無い赤の行を、落ちた物に数えない: {code} {out}")
     # ログを読めない回は、覚えた名前を消さず、増えたとも見ない
     before, fake.view_err = told(d), "HTTP 502"
     code, out = go(fake)

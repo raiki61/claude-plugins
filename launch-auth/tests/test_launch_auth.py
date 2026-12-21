@@ -92,7 +92,8 @@ class World(unittest.TestCase):
 class Session(World):
     def test_shims_are_placed_for_declared_programs_and_put_at_the_head_of_path_once(self):
         other = tool(self.base / "py-tool", manifest={"metadata": {"launchers": [
-            {"program": "python3", "script": "run.py"}, {"program": "../evil", "script": "x"}, {"program": 3}, {"program": ["x"]}, {"program": {}}, "bun"]}})
+            {"program": "python3", "script": "run.py"}, {"program": "../evil", "script": "x"}, {"program": 3}, {"program": ["x"]}, {"program": {}},
+            {"program": "node", "script": ["x"]}, "bun"]}})
         self.install({"arsenal@arsenal": [{"installPath": str(self.arsenal)}, {"installPath": str(self.base / "gone")}],
                       "py@x": [{"installPath": str(other)}], "broken": "x"})
         self.assertEqual(launch_auth.session(self.env), ["bun", "python3"])
