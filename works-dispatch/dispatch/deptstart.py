@@ -394,7 +394,8 @@ class _TaskStart:
                 if known:
                     provision.mark(prov["path"], repo.source, {"base": known}, ports.git)
         except (gitx.GitError, OSError) as e:
-            self.notes.append(f"部署の属性を書けなかった（{e}）。--tree に役・依頼元が出ず、--sync で札を付け直せず、--clean が部署を片付けない")
+            self.notes.append(f"部署の属性を書けなかった（{e}）。--tree に役・依頼元が出ず、--sync で札を付け直せず、--clean が部署を片付けない"
+                              "。前の会話の id が残っていれば、起動した会話は手で起動した物と見られ、次の区切りで起動し直される")
 
     def launch(self):
         """役と受け持ちの設定を書き、裏の会話を起動する。起動の結末（sent・blocked など）を返す。"""
