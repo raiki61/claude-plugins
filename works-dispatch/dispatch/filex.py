@@ -7,6 +7,7 @@
 
 - replace: 一時ファイル（同じフォルダに一意の名前）に書いてから差し替える。読む側は書きかけを見ない。
 - lock: 開いたファイルに掛けるロック（POSIX は flock、Windows は msvcrt.locking）。持つ処理が落ちれば OS が外す。
+- rotate: 大きくなり過ぎた JSON Lines のファイルを <名前>.1 に退ける（1 世代だけ残す）。
 - append_line: ロックを取って 1 行足す。前に書いた処理が改行の前で落ちていれば、改行を補ってから足す（切れた行に次の行を
   つなげない。切れた行は、読む側が読めない行として出す）。
 - read_jsonl: 書き終わった行（改行まで）だけを読み、読めない行を数えて返す（黙って飛ばさない）。
@@ -103,6 +104,20 @@ def append_line(path, line):
             os.close(fd)
 
 
+def rotate(path, limit):
+    """path が limit バイトを超えていれば <path>.1 に退ける（前の .1 は消える。logrotate の rotate 1 と同じ）。append_line と同じロックを
+    持って替えるので、足している途中の行を割らない。無ければ何もしない。"""
+    def over():
+        try:
+            return os.path.getsize(path) > limit
+        except FileNotFoundError:
+            return False
+    if over():
+        with lock(path + LOCK_SUFFIX):
+            if over():   # 待つ間に、ほかの処理が退けた
+                os.replace(path, path + ".1")
+
+
 def read_dict(path):
     """path の JSON の物（dict）。無い・読めない・物でない（並びなど）ときは None。空の控えを {} で読みたい側は `or {}` を付ける。"""
     try:
@@ -121,11 +136,12 @@ class Read:
         self.rows, self.pos, self.bad = rows, pos, bad
 
 
-def read_jsonl(path, start=0, end=None, stop=False):
+def read_jsonl(path, start=0, end=None, stop=False, want=None):
     """path の start バイト目から end バイト目（None なら終わり）までの、書き終わった行（改行まで）を JSON として読む。
     終わりの改行の無い行は、書いている途中なので読まず、pos もその頭で止める。JSON の物（dict）でない行は bad に入れる。
     stop が真なら最初の読めない行で止める（rows はその前まで、pos はその行の頭。読んだ所を覚えて続きから読む物が、読めない行の先へ
-    進まないため）。偽なら読めない行を飛ばして終わりまで読む（pos は書き終わった行の終わり）。ファイルが無ければ空。"""
+    進まないため）。偽なら読めない行を飛ばして終わりまで読む（pos は書き終わった行の終わり）。ファイルが無ければ空。
+    want（行のバイト列 → 真偽）を渡せば、偽の行は JSON に直さずに飛ばす（読めない行かも見ない）。"""
     try:
         with open(path, "rb") as f:
             f.seek(start)
@@ -137,7 +153,7 @@ def read_jsonl(path, start=0, end=None, stop=False):
         if not chunk.endswith(b"\n"):
             break   # 書いている途中の行
         line = chunk.strip()
-        if line:
+        if line and (want is None or want(line)):
             try:
                 got = json.loads(line.decode("utf-8"))
                 why = None if isinstance(got, dict) else f"JSON の物でない（{type(got).__name__}）"

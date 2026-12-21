@@ -15,6 +15,7 @@ from . import DISPATCH
 from .test_provision import git
 import gitx
 import health
+import inboxio
 import role_hook
 import wake_check
 import wake_hook
@@ -316,7 +317,7 @@ class HookRetire(HookBase):
         self.assertEqual((to, argv, got), (there, [], payload))
         self.assertEqual(wakemark.read_mark(self.inbox, place)["token"], token)   # 替わった先は、印がまだこの token なら続ける
         self.assertEqual([q["id"] for q in wakequeue.queued(self.inbox, place)], ["a1"])   # 渡さずに替わった
-        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "hopped"]
+        (row,) = [r for r in inboxio.watch_records(self.inbox) if r.get("kind") == "hopped"]
         self.assertEqual((row["to"], row["session"]), (str(pathlib.Path("/c/works-dispatch/9.9.9")), "s1"))   # Windows は \ 区切り
 
     def test_an_older_waiter_hands_over_before_it_asks_the_keepalive(self):
@@ -327,7 +328,7 @@ class HookRetire(HookBase):
             rc, payload, _ = self.hop_main(lambda: there, lambda *a: jumps.append(a) or 2)
         self.assertEqual((rc, asked), (2, []))   # 聞かずに替わった
         self.assertEqual(jumps, [(there, [], payload, None)])   # 印を渡さないので、替わった先がフックの入力を初めから扱う
-        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "hopped"]
+        (row,) = [r for r in inboxio.watch_records(self.inbox) if r.get("kind") == "hopped"]
         self.assertEqual(row["to"], str(pathlib.Path("/c/works-dispatch/9.9.9")))   # Windows は \ 区切り
 
     def test_a_waiter_that_hops_right_after_it_starts_hands_over_no_token(self):
@@ -348,7 +349,7 @@ class HookRetire(HookBase):
         # 替われなかった先と訳を注記に出す（注記の言い回しは人と会話が読むだけ）
         self.assertIn("/c/works-dispatch/9.9.9/dispatch/wake_hook.py", err)
         self.assertIn("exec できない", err)
-        self.assertEqual([r.get("status") for r in deliver.records(self.inbox) if r.get("kind") == "hopped"], [None, "failed"])
+        self.assertEqual([r.get("status") for r in inboxio.watch_records(self.inbox)], [None, "failed"])
 
     def test_a_waiter_hands_an_ask_even_when_it_cannot_decide_the_keepalive(self):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1"}, self.g)
@@ -485,7 +486,7 @@ class HookProcess(unittest.TestCase):
         finally:
             proc.kill()
         self.assertEqual((proc.returncode, err), (2, f"{proc.pid} ['--x'] {payload}"))
-        (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "hopped"]
+        (row,) = [r for r in inboxio.watch_records(self.inbox) if r.get("kind") == "hopped"]
         self.assertEqual([os.path.realpath(row[k]) for k in ("from", "to")], [os.path.realpath(x) for x in (old.parent, new.parent.parent)])
 
     @unittest.skipIf(os.name == "nt", "Windows は替わらない")
@@ -510,8 +511,8 @@ class HookProcess(unittest.TestCase):
             proc.kill()
         self.assertEqual((proc.returncode, err.splitlines()[-1]), (2, line), err)   # 頭に役の文が足されることがある
         self.assertEqual(wakequeue.queued(self.inbox, place), [])
-        kinds = [r.get("kind") for r in deliver.records(self.inbox) if r.get("kind") in ("hopped", "handed")]
-        self.assertEqual(kinds, ["hopped", "handed"])
+        self.assertEqual([r["kind"] for r in inboxio.watch_records(self.inbox)], ["hopped"])
+        self.assertEqual([r["id"] for r in deliver.records(self.inbox) if r.get("kind") == "handed"], ["a1"])
         self.assertEqual(gitx.worktree_attrs(self.place)["ask"], "a1")
 
 

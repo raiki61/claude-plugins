@@ -11,8 +11,11 @@ import re
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 from . import DISPATCH, schemacheck
+import filex
+import inboxio
 import todo
 import deliver_legacy
 from nodes import deliver, wake
@@ -191,6 +194,46 @@ class Projection(unittest.TestCase):
         self.assertIn(f'href="#t-{B}"', page)
         self.assertIn('<body class="hide">', page)
         self.assertIn("完了した物も出す", page)
+
+
+class Log(unittest.TestCase):
+    """受信箱のログの足しと読み（inboxio）: 待ち受けの動きの行（ledger.WATCH_KINDS）はログと別のファイルに在り、ログを読む側に出ない。"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.inbox = tmp.name
+
+    def test_watcher_rows_go_to_their_own_file_and_the_others_to_the_log(self):
+        for kind in ledger.KINDS:
+            inboxio.log(self.inbox, {"kind": kind, "at": 1})
+        self.assertEqual({r["kind"] for r in inboxio.watch_records(self.inbox)}, ledger.WATCH_KINDS)
+        self.assertEqual({r["kind"] for r in inboxio.records(self.inbox)}, set(ledger.KINDS) - ledger.WATCH_KINDS)
+
+    def test_watcher_rows_an_older_version_left_in_the_log_are_not_read(self):
+        # 字で飛ばすので、本文に同じ字を持つほかの行を巻き込まない
+        rows = [{"kind": "keepalive", "at": 1}, {"id": "a", "kind": "note", "at": 2, "text": '{"kind": "keepalive"}'}, {"kind": "hopped", "at": 3}]
+        for r in rows:
+            filex.append_line(os.path.join(self.inbox, ledger.LOG), json.dumps(r, ensure_ascii=False, sort_keys=True))
+        self.assertEqual(inboxio.records(self.inbox), [rows[1]])
+
+    def test_only_the_asked_kinds_are_read(self):
+        for r in ({"kind": "deliver", "at": 1}, {"kind": "settled", "at": 2}, {"kind": "note", "at": 3, "for": "deliver"}, {"kind": "ask", "at": 4}):
+            inboxio.log(self.inbox, r)
+        self.assertEqual([r["at"] for r in inboxio.records(self.inbox, kinds=("deliver", "settled"))], [1, 2])
+
+    def test_the_watcher_file_is_set_aside_at_its_limit_and_keeps_one_older_generation(self):
+        with mock.patch.object(inboxio, "WATCH_LIMIT", 60):   # 1 行 32 バイトなので 2 行で超える
+            for n in range(7):
+                inboxio.log(self.inbox, {"kind": "keepalive", "at": n})
+        older = filex.read_jsonl(os.path.join(self.inbox, ledger.WATCH_LOG + ".1")).rows
+        self.assertEqual(([r["at"] for r in older], [r["at"] for r in inboxio.watch_records(self.inbox)]), ([4, 5], [6]))
+
+    def test_merge_drops_only_rows_that_are_the_same_as_a_whole(self):
+        # 同じ行が 2 つの会社のログに在れば 1 つにする。時刻・種類・番号だけが同じ別の行（宛先ごとの行など）は残す
+        a, b = {"id": "x", "kind": "note", "at": 2, "to": "co/a"}, {"id": "x", "kind": "note", "at": 2, "to": "co/b"}
+        first = {"kind": "told", "at": 1, "ids": ["x"]}
+        self.assertEqual(ledger.merge([a, b], [dict(a), first]), [first, a, b])
 
 
 class Catalog(unittest.TestCase):

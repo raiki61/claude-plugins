@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 import health
+import inboxio
 import stops
 import endings
 import wake_vacant
@@ -49,7 +50,7 @@ class Keepalive(unittest.TestCase):
                               attrs_of=lambda cwd: self.attrs)
 
     def skipped(self):
-        return [r["detail"] for r in deliver.records(self.inbox) if r.get("status") == "skipped"]
+        return [r["detail"] for r in inboxio.watch_records(self.inbox) if r.get("status") == "skipped"]
 
     def why(self, attrs):
         """送らない訳（ログの skipped の行の detail）。訳の文は人が読むだけなので、1 か所の定義（wake_warm.work_unwanted）から引き、
@@ -79,13 +80,13 @@ class Keepalive(unittest.TestCase):
         self.assertIsNone(warm())
         self.assertIsNone(warm())
         # 送るたびと、上限で止めた時（1 度だけ）にログに残す
-        rows = [(r["kind"], r["sent"], r.get("status"), r["ask"]) for r in deliver.records(self.inbox)]
+        rows = [(r["kind"], r["sent"], r.get("status"), r["ask"]) for r in inboxio.watch_records(self.inbox)]
         self.assertEqual(rows, [("keepalive", 1, None, "a1"), ("keepalive", 2, None, "a1"), ("keepalive", 2, "stopped", "a1")])
         # 次のターンの終わりの待ち受けも、控えの止めた印を見て送らず、止めた行を書き足さない
         warm = self.warm()
         self.clock[0] += 210
         self.assertIsNone(warm())
-        self.assertEqual(len(deliver.records(self.inbox)), 3)
+        self.assertEqual(len(inboxio.watch_records(self.inbox)), 3)
         # 待つ裏の処理か会話が替われば数え直す
         self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["b1", "b2"])["sent"], 0)
         self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s2", ["b1"])["sent"], 0)
@@ -106,7 +107,7 @@ class Keepalive(unittest.TestCase):
         self.assertIsNone(warm())   # 書きかけの行が書き終わり、ターンの行と分かった
         self.clock[0] += 210
         self.assertIsNone(warm())   # この待ちでは、もう送らない
-        self.assertEqual(deliver.records(self.inbox), [])   # 会話が動いたのは送らなくてよい形なので、ログに書かない
+        self.assertEqual(inboxio.watch_records(self.inbox), [])   # 会話が動いたのは送らなくてよい形なので、ログに書かない
         warm = self.warm()
         self.add({"type": "system", "subtype": "away_summary"})
         self.clock[0] += 210
@@ -275,7 +276,7 @@ class Keepalive(unittest.TestCase):
                                       attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0], line_of=lambda got, attrs: (None, None))
             self.clock[0] += 210
             self.assertEqual(warm(), "（keepalive）")
-            return seen[0], deliver.records(self.inbox)[-1].get("unpriced")
+            return seen[0], inboxio.watch_records(self.inbox)[-1].get("unpriced")
         self.assertEqual(send("claude-opus-5-5"), (chat_price.CACHE_READ_RATES["claude-opus-5-5"], None))
         self.assertEqual(health.unpriced(self.inbox, self.clock[0]), [])
         # 知らないモデルは仮の倍率で計算し、名前をログと、--tree・--todo の注記に出す
@@ -386,7 +387,7 @@ class Keepalive(unittest.TestCase):
         self.assertIsNone(wake_warm.warm_for(self.got, idle, conf_of=conf, attrs_of=lambda cwd: done, again=True))
         self.assertIsInstance(wake_warm.warm_for(self.got, self.payload, conf_of=conf, attrs_of=lambda cwd: self.attrs, again=True),
                               wake_warm.Warm)
-        self.assertEqual(deliver.records(self.inbox), [])
+        self.assertEqual(inboxio.watch_records(self.inbox), [])
         self.assertFalse(os.path.exists(wakestate.waiting_path(self.inbox, self.place)))
 
     def test_turned_reads_only_whole_new_lines_and_takes_a_shorter_record_as_moved(self):
@@ -445,19 +446,19 @@ class Keepalive(unittest.TestCase):
         self.clock[0] = 1100.0
         self.assertEqual(warm(), "（keepalive）")
         self.assertEqual(wakestate.warm_state(self.inbox, self.place, "s1", ["b1"]), {"sent": 1, "stopped": False, "spent": 0.01})
-        row = deliver.records(self.inbox)[-1]
+        row = inboxio.watch_records(self.inbox)[-1]
         self.assertEqual((row["sent"], row["spent"], row["reason"]), (1, 0.01, "within_buy_cost"))
         warm = wake_warm.Warm(self.got, self.payload, self.conf, ["b1"], now=lambda: self.clock[0], attrs_of=lambda cwd: self.attrs,
                               plan=self.planned("buy", due=1000.0))
         self.assertIsNone(warm())
-        row = deliver.records(self.inbox)[-1]
+        row = inboxio.watch_records(self.inbox)[-1]
         self.assertEqual((row["status"], row["reason"], row["spent"]), ("stopped", "reached_buy_cost", 0.01))
         self.assertTrue(wakestate.warm_state(self.inbox, self.place, "s1", ["b1"])["stopped"])
         # 止めた後の待ちは、同じ物を待つ間は送らず、ログにも書き足さない
         warm = wake_warm.Warm(self.got, self.payload, self.conf, ["b1"], now=lambda: self.clock[0], attrs_of=lambda cwd: self.attrs,
                               plan=self.planned(due=1000.0))
         self.assertIsNone(warm())
-        self.assertEqual(len(deliver.records(self.inbox)), 2)
+        self.assertEqual(len(inboxio.watch_records(self.inbox)), 2)
 
     def test_keepalive_plan_reads_next_at(self):
         seen = []
@@ -487,7 +488,7 @@ class Keepalive(unittest.TestCase):
                                   now=lambda: self.clock[0])
         self.clock[0] += 210
         self.assertEqual(warm(), "（keepalive）")
-        self.assertEqual(deliver.records(self.inbox)[-1]["fixed"], "試験では部品に聞かない")
+        self.assertEqual(inboxio.watch_records(self.inbox)[-1]["fixed"], "試験では部品に聞かない")
 
     def test_compact_is_judged_with_or_without_background_work(self):
         # 裏の処理を残したターンの終わりの待ちでも compact を聞く（知らせは compact の後の会話に届く。my_notes のタスク 807aee）

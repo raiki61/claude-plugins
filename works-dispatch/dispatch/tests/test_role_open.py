@@ -71,6 +71,21 @@ class OwnerOpen(unittest.TestCase):
         self.assertEqual([r["deliver"] for r in settled], [did])   # 閉じた印は結果報告の置き場の受信箱に書く
         self.assertIsNone(self.note())
 
+    def test_a_question_closed_through_its_copy_in_another_company_is_no_longer_listed(self):
+        """依頼元が問いを上へ返した写し（of）はほかの会社の受信箱に在る。部署のログからそこをたどらなくても、写しを閉じれば元にも印が付き、添えなくなる。"""
+        did, up = "20261206-075041-280b7e", "20261206-080000-0c0c0c"
+        own = ledger.inbox_of(self.common)
+        os.makedirs(own, exist_ok=True)
+        self.deliver_to(own, did, self.dept)
+        path = deliver.put(self.other, f"{up}-deliver.md", summary(QUESTION))
+        deliver.log(self.other, {"id": up, "kind": "deliver", "ask": None, "at": self.now + 1, "status": "sent", "from": {"name": "相談", "place": "/elsewhere"},
+                                 "to": {"name": "司令塔"}, "file": path,
+                                 "holders": [{"holder": OWNER_KEYS["owner:choose"], "ask": None, "of": f"{did}#1"}]})
+        self.assertIn(f"`{did}#1`", self.note())
+        with mock.patch.object(boardsettle.deliver, "place_inboxes", lambda common, attrs: [own, self.other]):   # 写しの在る会社から打った --settle
+            self.assertEqual(self.settle(f"{up}#1"), 0)
+        self.assertIsNone(self.note())
+
     def test_each_inbox_is_kept_once(self):
         """同じ受信箱へ何度結果報告しても控えは 1 つ。別の会社の受信箱も足され、どちらの問いも添えられる。"""
         own = ledger.inbox_of(self.common)

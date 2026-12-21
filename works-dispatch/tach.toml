@@ -334,7 +334,7 @@ depends_on = ["claudex", "claudex_proc", "herdr", "windows"]
 
 [[modules]]
 path = "health"
-depends_on = ["cleankeep", "filex", "nodes.start", "ports", "wakenames", "wakequeue"]
+depends_on = ["cleankeep", "filex", "inboxio", "nodes.start", "ports", "wakenames", "wakequeue"]
 
 [[modules]]
 path = "limits_store"
@@ -525,7 +525,7 @@ depends_on = ["config", "filex", "gitx", "nodes.launch", "nodes.provision", "por
 
 [[modules]]
 path = "roleopen"
-depends_on = ["boardview", "gitx", "nodes.deliver", "taskcore", "todo"]
+depends_on = ["boardview", "gitx", "inboxio", "nodes.deliver", "taskcore"]
 
 [[modules]]
 path = "role_hook"
