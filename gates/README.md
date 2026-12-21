@@ -575,7 +575,9 @@ not reach sessions working on other repositories, and a session can still miss i
   `bash -c "…"`, `eval`, a script given to a shell on stdin (`bash <<'EOF'`, `sh -s <<EOF`), `$( … )` and `` ` … ` ``. For `find`, paths
   written after the expression are starts too (`find . -name x /`; Claude Code runs find as `bfs`, which walks them); the `path` of the Glob and Grep tools and the
   fixed head of a Glob pattern (`/Users/**/x` starts at `/Users`; a pattern with no wildcard looks at one path and passes). A start with a shell
-  wildcard counts as the folder above the wildcard (`find ~/*` starts at the home folder). With no path, the start is the session's working folder
+  wildcard counts as the folder above the wildcard when nothing in it names what to open (`find ~/*` and `~/.*` start at the home folder), when it can open to one of the folders above
+  (`/hom*`), or when it has `**`; a wildcard with a name in it or after it opens only what has that name, so `grep -rl x ~/.claude*/settings.json` passes.
+  The Glob tool walks everything below the fixed head, so there a name after the wildcard does not narrow the start. With no path, the start is the session's working folder
 - Variables in the start (the folder the search begins from) are resolved from assignments in the same command (`D=/; find $D`, also inside
   `bash -c "…"` and `eval`), from `~`/`$HOME` (and `~user` for the current user) and from `$CLAUDE_JOB_DIR` (resolved from the hook's environment under the same conditions as for body-file paths in the post gatekeeper above); a relative start is resolved
   from a preceding `cd` (followed by `&&`, `;` or a new line; a bare `cd` is the home folder; a relative target such as `cd ..` is joined to
