@@ -212,8 +212,8 @@ def _parser_remind_goals(ap):
     ap.add_argument("--after", metavar="タスク番号", action="append", help="--remind と一緒に: このタスクが閉じたら見る（何度でも付けられ、"
                     "--on と合わせて先に来た方で知らせる）")
     ap.add_argument("--remind-done", metavar="タスク番号", help="見たリマインダーを閉じる")
-    ap.add_argument("--board", action="store_true", help="ログだけから、「要対応」（入力待ちのタスク・期限の近い目標・目標に上げる候補）・目標の木・AI が追っている物・"
-                    "領域ごとのタスク・完了の 5 つのセクションのページを出す（127.0.0.1 だけで待ち受け、ログが変われば開き直さずに描き直す。docs/board.md）")
+    ap.add_argument("--board", action="store_true", help="ログだけから、「お知らせ」・「要対応」（回答待ちのタスク・期限の近い目標・目標にするかを決める物）・「目標」・"
+                    "「領域」・「完了」の 5 つの表示を切り替えるページを出す（127.0.0.1 だけで待ち受け、ログが変われば開き直さずに描き直す。docs/board.md）")
     ap.add_argument("--port", type=int, metavar="番号", help=f"--board と一緒に: 待ち受けるポート（省けば {board.PORT}）")
     ap.add_argument("--md", metavar="ファイル", action="append", help=argparse.SUPPRESS)   # 前の版の --board --md。打たれたら止める
     ap.add_argument("--goal", metavar="題", help="目標をログに立てる（--goal-source・--by-owner・--under・--text・--on・--order を付けられる。"
