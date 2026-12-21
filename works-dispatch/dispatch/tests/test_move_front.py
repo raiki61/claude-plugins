@@ -90,6 +90,22 @@ class MoveFront(MoveWorld, unittest.TestCase):
         self.assertIn("裏でない会話（claude-a1・--name・べつの会話）", moved["detail"])
         self.assertIn("/exit を打って閉じ", moved["detail"])
 
+    def test_a_talk_in_front_that_is_not_the_departments_own_is_refused_without_a_reservation_even_mid_turn(self):
+        # 窓の前の会話が部署の会話でなければ、機械はその会話を閉じず、その会話の待ち受けも予約を拾わない。ターンの途中でも予約せずに断り、
+        # 訳に閉じ方を言う（予約の出力が「ターンの終わりに移す」と言い切らない。2026-12-21、my_notes の部署 ABCD）
+        self.ports.term.front[self.window] = ["claude-a1"]
+        self.ports.term.agent = lambda pane: {"agent": "claude", "agent_status": "working"}
+        seen, task = self.fake_task()
+        with mock.patch.object(deptstart, "_task", task):
+            rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
+        self.assertEqual(rc, 1, out)
+        self.assertNotIn("予約", out)
+        self.assertIsNone(self.g.worktree_attrs(self.place).get("move-to"))
+        self.assertEqual((seen, self.stopped), ([], []))
+        (moved,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "moved"]
+        self.assertIn("部署の会話（属性 company.session の s-dept）でない", moved["detail"])
+        self.assertIn("/exit を打って閉じ", moved["detail"])
+
     def test_a_talk_ended_with_exit_is_brought_back_with_resume_when_the_new_talk_does_not_rise(self):
         self.ports.term.front[self.window] = ["claude-a1", "--resume", "s-dept"]
         listed = self.ports.list_sessions

@@ -207,16 +207,9 @@ def _dropped_line(idle):
 def _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job, idle=None):
     """部署の裏の会話を止める（窓をシェルに戻し〔_clear_window〕、会話を止め、止まるのを待つ）。(止められなければ (終了の値, 言葉)・止めたら None,
     窓の前の会話を /exit で終えたか)。idle は会話が裏の処理を残してターンを終えた控え（idle_of）。"""
-    talk = deliver_target.window(dept)
-    if talk and not a.if_limited:
-        # 部署の窓で持ち主と話す会話（社長室など）を、ターンの途中や打ちかけの字の上から止めない（窓口の /exit と同じ守り）。
-        # 使用上限で止まった会話は、待っても動かないので移す
-        try:
-            held = _held(talk, ports, "部署", "止めない", attrs, idle)
-        except term.Error as e:
-            return (1, f"部署の窓 {talk} を読めない（{e}）"), False
-        if held:
-            return (NOT_NOW, held), False
+    kept = _not_now(a, dept, attrs, pane, ports, idle)
+    if kept:
+        return kept, False
     cleared, exited = _clear_window(company, dept, attrs, pane, ports, idle) if pane else (None, False)
     if cleared:
         return cleared, exited
@@ -233,6 +226,25 @@ def _stop_dept_chat(a, company, dept, old_acc, ports, attrs, pane, job, idle=Non
                 break
             ports.pause()
     return None, exited
+
+
+def _not_now(a, dept, attrs, pane, ports, idle):
+    """部署の窓の前を閉じる前の見直し。閉じてよければ None、ほかは (終了の値, 訳)。前の会話が部署の会話でなければ 1（_foreign_front）、
+    ターンの途中か打ちかけの字が在れば NOT_NOW（予約になる）。"""
+    # 窓の前の会話が部署の会話でなければ、ターンの途中かを見る前に断る（予約しない）。機械はその会話を閉じず、その会話の待ち受けも
+    # 予約を拾わないので、予約すると「ターンの終わりに移す」が嘘になる（2026-12-21、my_notes の部署 ABCD で持ち主が 2 度待った）
+    foreign = _foreign_front(dept, attrs, pane, ports) if pane else None
+    if foreign:
+        return 1, foreign
+    talk = deliver_target.window(dept)
+    if not talk or a.if_limited:
+        return None   # 使用上限で止まった会話は、待っても動かないので移す
+    # 部署の窓で持ち主と話す会話（社長室など）を、ターンの途中や打ちかけの字の上から止めない（窓口の /exit と同じ守り）
+    try:
+        held = _held(talk, ports, "部署", "止めない", attrs, idle)
+    except term.Error as e:
+        return 1, f"部署の窓 {talk} を読めない（{e}）"
+    return (NOT_NOW, held) if held else None
 
 
 def stop_talk(cfg, company, place, ports):
@@ -279,6 +291,19 @@ def _clear_window(company, dept, attrs, pane, ports, idle=None):
     if not launch.to_shell(pane, ports.term, ports.pause):
         return (1, f"部署の窓 {pane} をシェルに戻せない（{launch.front_note(pane, ports.term)}）"), False
     return None, False
+
+
+def _foreign_front(dept, attrs, pane, ports):
+    """部署の窓の前で、部署の会話でない会話（_own_talk が偽）が動いていれば、移せない訳と窓で閉じる手（launch.front_note）。ほかは None。
+    窓を読めなければ、読めない訳（_clear_window と同じく止める）。"""
+    try:
+        kind, commands = launch.front_kind(pane, ports.term)
+    except term.Error as e:
+        return f"部署の窓 {pane} を読めない（{e}）"
+    if kind != launch.TALK or _own_talk(dept, attrs, pane, commands):
+        return None
+    return (f"部署の窓 {pane} の前で動く会話は、部署の会話（属性 company.session の {attrs.get('session') or '-'}）でないので、"
+            f"機械は閉じない（{launch.front_note(pane, ports.term)}）")
 
 
 def _own_talk(dept, attrs, pane, commands):
