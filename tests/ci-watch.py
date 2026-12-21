@@ -28,8 +28,11 @@ works-dispatch の機械窓口のツールとして、main に入れた後の合
   https://github.com/anthropics/claude-for-legal/blob/main/commercial-legal/agents/playbook-monitor.md ）。ランナーを割り当てられなかった赤は数えない
 
 同じ件を何度も頼まない: 知らせた件の鍵（workflow と種類と、赤なら最後の緑の run）を覚え（代表の clone の git の共通の
-ディレクトリの ci-watch.json）、覚えた件は、このツールから回したタスクが閉じていないうちは知らせない（閉じたかは、ログの行が指す
-ほかの会社の受信箱まで足し合わせて見る）。ただし、開いたタスクのうち一番新しい
+ディレクトリの ci-watch.json）、覚えた件は、このツールからその件を載せて回したタスクが閉じていないうちは知らせない（閉じたかは、ログの行が指す
+ほかの会社の受信箱まで足し合わせて見る）。黙らせるのは同じ件のタスクだけで、ほかの件のタスクは数えない（covering。知らせた件の鍵は、
+出力の 1 行の JSON で works-dispatch の外れの行に残す。「赤が多い」件の持ち主の答え待ちが、別の原因の赤を 2026-12-12 から 10 日黙らせた。
+タスク 74f6ff）。赤が続く間に落ちた試験の顔ぶれが増えたら、同じ赤のタスクが開いていても、増えた名前を添えて知らせる（続く赤に別の直しが
+新しい赤を足しても、前は鍵が同じなので黙った）。ただし、開いたタスクのうち一番新しい
 物を回してから REPEAT（1 日）を過ぎても同じ件が続いていれば、開いたタスクのタスク番号を添えて知らせ直す（受けた部署が畳まれて結果報告の来ないタスクで、
 赤が誰にも届かないまま黙り続けないため。2026-10-19 のタスクが開いたまま 10 日黙った）。人の回答待ち（--wait）のタスクは、部署が止まったの
 ではなく答えを待つ物なので、REPEAT を過ぎても知らせ直さない（知らせ直しの時刻に数えない。2026-12-09 に持ち主へ問うたタスク 1d3260 が
@@ -65,6 +68,7 @@ gh・ログを読めない回は dry_run でも 1。
 """
 
 import datetime
+import importlib.util
 import itertools
 import json
 import os
@@ -85,6 +89,10 @@ import todo  # noqa: E402
 from nodes import deliver, tools  # noqa: E402
 from taskcore import ledger  # noqa: E402
 
+_spec = importlib.util.spec_from_file_location("land_check", ROOT / "tests" / "land-check.py")
+land_check = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(land_check)
+
 TOOL = "ci-watch"   # 会社の形の [[roles.tools]] の name。works-dispatch の外れの行の tool と比べて、このツールのタスクを見分ける（handed_asks）
 STATE = "ci-watch.json"
 RED = ("failure", "timed_out", "startup_failure")
@@ -94,6 +102,9 @@ SLACK = datetime.timedelta(days=1)
 SCHEDULED = re.compile(r"^\s*schedule\s*:", re.M)   # workflow のファイルの定期の起動（on の schedule）。コメントの行（# で始まる）は当たらない
 REPEAT = datetime.timedelta(days=1)   # 開いたタスクを回してから、同じ件を知らせ直すまでの長さ
 WEEK = datetime.timedelta(days=7)
+OFTEN_KEY = ":often"   # 「赤が多い」の件の鍵の末尾
+KEYS_FIELD = "ci_watch_keys"   # 知らせた件の鍵の並びを、出力に 1 行の JSON で書くときのフィールド（keys_of が外れの行の tail から読む）
+NEW_SHOWN = 8   # 増えた落ちた試験の名前を、知らせの文に並べる上限
 OFTEN = 2   # docs/adr/0077-tests-run-only-in-ci.md の「見直す条件」: main の CI の赤が週に 2 回より多く出たら、持ち主に問い直す
 FIELDS = "databaseId,status,conclusion,event,headSha,createdAt,updatedAt,url"
 # gh が GitHub に届かなかったときの文の字（小文字で照合）。Go の net/http の proxy への接続の失敗（"proxyconnect"）・接続の失敗
@@ -127,7 +138,8 @@ class Unreachable(Limited):
     look = "この機械から gh api rate_limit が通るか（proxy・名前の引き）を見る"
 
 
-def gh_json(argv, runner):
+def gh(argv, runner):
+    """gh の標準出力の字。落ちたら、利用制限は Limited・通信の失敗は Unreachable・ほかは RuntimeError。"""
     code, out, err = runner(["gh", *argv])
     if code != 0:
         # 長い文は頭と末尾を残す（2 次の制限の文は、訳の "secondary rate limit" が頭に在り、末尾の 300 字には残らない）
@@ -136,6 +148,11 @@ def gh_json(argv, runner):
         low = err.lower()
         kind = Limited if "rate limit" in low else Unreachable if any(n in low for n in NET) else RuntimeError
         raise kind(f"gh {' '.join(argv)} が {code} で終わった: {short}")
+    return out
+
+
+def gh_json(argv, runner):
+    out = gh(argv, runner)
     try:
         return json.loads(out)
     except ValueError as e:
@@ -155,13 +172,34 @@ def newest(runs):
     return max(runs, key=lambda r: when(r["createdAt"])) if runs else None
 
 
-def unstarted_count(run_id, runner):
-    """赤の run の落ちた job（success・skipped・neutral 以外）がどれも、step を 1 つも走らせずに取り消された（cancelled）物なら、
-    その本数（そうでなければ 0。step の無い failure・timed_out などは、ランナーの都合と決められないので数えない）。
-    利用制限と通信の失敗は Limited（通信の失敗はその子の Unreachable）のまま上げ、ほかの読めない失敗は RuntimeError で上げる（呼ぶ側が文に書いて赤の知らせは続ける）。"""
+def bad_jobs(run_id, runner):
+    """run の落ちた job（success・skipped・neutral 以外）の並び。利用制限と通信の失敗は Limited（通信の失敗はその子の Unreachable）の
+    まま上げ、ほかの読めない失敗は RuntimeError で上げる（呼ぶ側が文に書いて赤の知らせは続ける）。"""
     got = gh_json(["run", "view", str(run_id), "--json", "jobs"], runner)
-    bad = [j for j in (got.get("jobs") or []) if j.get("conclusion") not in ("success", "skipped", "neutral")]
+    return [j for j in (got.get("jobs") or []) if j.get("conclusion") not in ("success", "skipped", "neutral")]
+
+
+def unstarted_count(bad):
+    """落ちた job の並び（bad_jobs）がどれも、step を 1 つも走らせずに取り消された（cancelled）物なら、その本数（そうでなければ 0。
+    step の無い failure・timed_out などは、ランナーの都合と決められないので数えない）。"""
     return len(bad) if bad and all(j.get("conclusion") == "cancelled" and not j.get("steps") for j in bad) else 0
+
+
+def failed_names(bad, runner):
+    """落ちた job の並び（bad_jobs）から、落ちた試験の名前の (集まり, 全部を読めたか)。名前は job のログから tests/land-check.py の
+    inner_names で拾う（unittest・pytest・tests/run.sh が落ちた試験を出す機械向けの口は無く、ログの字しか無い。OS の job で同じ試験が
+    落ちても 1 つに数える）。名前の無い落ちた job は「<job> の <落ちた step>」を 1 つの名前とする（どの job が落ちたかまでは分かる）。
+    取り消された job が在れば、そこで落ちるはずの試験が見えないので、全部を読めたとは言わない。ログを読めなければ RuntimeError。"""
+    names, whole = set(), bool(bad)
+    for job in bad:
+        if job.get("conclusion") == "cancelled":
+            whole = False
+            continue
+        # 1 行は「<job>\t<step>\t<時刻> <出力の行>」（gh run view --log-failed）
+        log = re.sub(r"^[^\t\n]*\t[^\t\n]*\t\ufeff?(?:\S+Z )?", "", gh(["run", "view", "--job", str(job["databaseId"]), "--log-failed"], runner), flags=re.M)
+        steps = [s["name"] for s in job.get("steps") or [] if s.get("conclusion") in RED]
+        names |= set(land_check.inner_names(log.replace("\r\n", "\n"))) or {f"{job['name']} の {'・'.join(steps) or '（落ちた step 無し）'}"}
+    return names, whole
 
 
 def red_starts(decided):
@@ -185,7 +223,7 @@ def often(wf, runs, decided, runner, now):
 
     def idle(x):
         try:
-            return unstarted_count(x["databaseId"], runner)
+            return unstarted_count(bad_jobs(x["databaseId"], runner))
         except Limited:
             raise
         except RuntimeError:   # job を読めない赤は、commit が壊した赤とみて数える（見直しの問いを黙らせない側）
@@ -194,7 +232,7 @@ def often(wf, runs, decided, runner, now):
     if len(starts) <= OFTEN:
         return None
     seen = "・".join(f"run {x['databaseId']}（{x['createdAt']}）" for x in reversed(starts))
-    return {"key": f"{wf['path']}:often", "since": max(when(x.get("updatedAt") or x["createdAt"]) for x in starts),
+    return {"key": wf["path"] + OFTEN_KEY, "since": max(when(x.get("updatedAt") or x["createdAt"]) for x in starts),
             "text": f"{wf['name']}（{wf['path']}）が main で直近 {WEEK.days} 日に {len(starts)} 回赤になった（緑から赤に変わった回: {seen}）。"
                     f"docs/adr/0077-tests-run-only-in-ci.md の「見直す条件」（週に {OFTEN} 回より多い）に当たった。ゲートに tests/land-check.py を"
                     f"戻すか、CI を待つ形にするかを、持ち主に問う（dispatch.py --ask my_notes/司令塔）"}
@@ -222,12 +260,15 @@ def red_finding(wf, runs, decided, runner, root):
     span = (f"赤にした commit の候補は、最後の緑 {green['headSha'][:8]}（run {green['databaseId']}）から {last['headSha'][:8]} までの"
             f" commit（git log {green['headSha'][:8]}..{last['headSha'][:8]}）" if green
             else "main で 1 度も緑になっていないので、赤にした commit を絞れない")
+    idle, names, whole = 0, None, False
     try:
-        idle = unstarted_count(last["databaseId"], runner)
+        bad = bad_jobs(last["databaseId"], runner)
+        idle = unstarted_count(bad)
+        names, whole = failed_names(bad, runner)
     except Limited:
         raise
-    except RuntimeError as e:   # job を読めないだけで赤の知らせは止めない（範囲は添えたまま、読めなかったと書く）
-        idle, span = 0, f"{span}（落ちた job を読めなかった: {e}）"
+    except RuntimeError as e:   # job とそのログを読めないだけで赤の知らせは止めない（範囲は添えたまま、読めなかったと書く）
+        span = f"{span}（落ちた job かそのログを読めなかった: {e}）"
     # ランナーの取り消しだけの赤の後に、後の push の run が途中なら、その run が赤の commit を含めて試す（手は待つことだけ）
     wait = next((x["databaseId"] for x in runs if idle and x["status"] != "completed"
                  and when(x["createdAt"]) > when(last["createdAt"])), None)
@@ -242,7 +283,7 @@ def red_finding(wf, runs, decided, runner, root):
     streak = [x["databaseId"] for x in itertools.takewhile(lambda x: x["conclusion"] in RED, decided)]
     # 鍵は最後の緑で決める（赤の続いた run が読む数を超えても、同じ赤の続きを別の件と数えない）
     return {"key": f"{path}:red:{green['databaseId'] if green else 'never-green'}", "since": when(last.get("updatedAt") or last["createdAt"]),
-            "fixed": fixed_by(streak, last["headSha"], runner, root), "wait": wait,
+            "fixed": fixed_by(streak, last["headSha"], runner, root), "wait": wait, "names": names, "whole": whole,
             "text": f"{name}（{path}）が main で赤: run {last['databaseId']}（{last['conclusion']}・{last['event']}・"
                     f"{last['createdAt']}）{last['url']}。{span}"}
 
@@ -264,7 +305,8 @@ def stale_finding(wf, runner, now):
 def findings(runner, now, root=ROOT):
     """知らせる物の並び。1 件は {key, text, since, fixed, wait}。fixed は、続いた赤の run の番号を書いた、最新の赤の run の commit より後の main の commit の短い印（直し済み。
     知らせない。無ければ None）。wait は、落ちた job がどれもランナーの取り消し（unstarted_count）の赤の後に、まだ途中の run の
-    番号（その run の決着を待つ。知らせない。無ければ None）。fixed と wait は赤の件だけが持つ。since は赤の件の最新の赤の run が決着した時刻（タスクが閉じた後に知らせ直すかの
+    番号（その run の決着を待つ。知らせない。無ければ None）。names と whole は、最新の赤の run の落ちた試験の名前の集まり（読めなければ
+    None）と、その全部を読めたか（failed_names）。fixed・wait・names・whole は赤の件だけが持つ。since は赤の件の最新の赤の run が決着した時刻（タスクが閉じた後に知らせ直すかの
     見分け。始まった時刻で見ると、戻しの commit を push してすぐ結果報告し、その後に赤で決着した run を見落とす）で、ほかの件は None。
     gh を読めなければ RuntimeError。"""
     found = []
@@ -307,7 +349,8 @@ def stamp(at):
 
 
 def handoff_lost(rows, own, still):
-    """渡せなかったタスクが、渡せたタスクのどれより新しいか（mine の段。own はこのツールが回したタスクの番号、still は開いているタスク）。"""
+    """渡せなかったタスクが、渡せたタスクのどれより新しいか（covering の段。own はこのツールがその件を
+    載せて回したタスクの番号、still は開いているタスク）。"""
     # 渡せなかったタスクが、渡せたタスクのどれより新しいか。渡せなかったのは、このツールが回したタスク（外れの行で見分けた物。生んだタスクは数えない。
     # 直しを回したタスクの失敗や送り出しで、知らせた件の渡し損ねを決めない）の最後の行が failed（開いても閉じてもいない）か、このツールの
     # 外れの行（kind miss。works-dispatch の calls.call が回す前に書く）の ask にタスクの行が 1 つも無い物（回す先の部署が引けない・
@@ -327,7 +370,7 @@ def handoff_lost(rows, own, still):
             opened[r["id"]] = min(t, opened.get(r["id"], t))
         for i in deliver.closed_ids([r]):
             ended[i] = min(t, ended.get(i, t))
-    misses = [r for r in rows if r.get("kind") == "miss" and r.get("tool") == TOOL and r.get("ask")]
+    misses = [r for r in rows if r.get("kind") == "miss" and r.get("tool") == TOOL and r.get("ask") in own]
     same = lambda r: json.dumps([r.get("role"), r.get("input"), r.get("code"), r.get("tail")], ensure_ascii=False, sort_keys=True)
     open_then = lambda i, t: i in held or (t is not None and opened.get(i, t + 1) <= t < ended.get(i, float("inf")))
     merged = lambda r: any(m is not r and same(m) == same(r) and open_then(m["ask"], when(r)) for m in misses)
@@ -338,52 +381,92 @@ def handoff_lost(rows, own, still):
     return relay
 
 
+def keys_of(tail):
+    """外れの行の tail（ツールの出力の末尾）から、知らせた件の鍵の集まり（KEYS_FIELD の 1 行の JSON）。その行が無ければ空（この行を
+    書く前の版が回したタスク。どの件のタスクか分からないので、どの件も黙らせない）。"""
+    for line in (tail or "").splitlines():
+        if line.startswith("{"):
+            try:
+                got = json.loads(line)
+            except ValueError:  # noqa: S112 tail には gh の誤りの文なども載るので、JSON でない { の行も在りうる
+                continue
+            if isinstance(got, dict) and isinstance(got.get(KEYS_FIELD), list):
+                return set(got[KEYS_FIELD])
+    return set()
+
+
 def mine(inbox, place_common):
-    """このツールから回したタスクとそれが生んだタスクの (閉じていないタスクのログの行〔積んだ順〕, 最後に閉じた時刻〔無ければ None〕,
-    渡せなかったタスクが渡せたタスクより新しいか)。このツールから回したタスクは、
-    works-dispatch が回す前に書く外れの行で見分ける（nodes/tools.py の handed_asks。題は人が読む字なので読まない）。
+    """ログの、covering が件ごとに読む形: {rows, keys, open}。keys はこのツールから回したタスクの番号 → そのタスクに載せた件の鍵の集まりで、
+    works-dispatch が回す前に書く外れの行で見分ける（nodes/tools.py の handed_asks。題は人が読む字なので読まない）。open は閉じていない
+    タスクのログの行（積んだ順）。
     閉じたかは --todo と同じく、ログの行が指すほかの会社の受信箱まで足し合わせた行で見る（todo.inboxes_from。依頼元がほかの会社の会話なら、
     結果報告の行はその会社の受信箱にだけ在る。2026-10-19 のタスクは my_notes に結果報告されたのに、開いているとみて 10 日黙った）。place_common は
     作業場のパスから git の共通のディレクトリを引く物（git でなければ None）。"""
     _, rows = todo.inboxes_from([inbox], place_common)
     ids = tools.handed_asks(rows, TOOL)
-    own = set(ids)
-    # 回したタスクが生んだタスク（cause がそれを指すタスク。孫まで辿る）も数える。点検が直しをほかの部署へ回して結果報告すると、回したタスクは
-    # 閉じても直しは開いたままで、閉じる前の push の run が後で赤で決着すると同じ赤を頼み直していた（2026-10-29、タスク 1e203a の
-    # 30 分後のタスク 2bd197）
-    while more := {r["id"] for r in rows if r.get("kind") == "ask" and r.get("id") and r.get("cause") in ids} - ids:
-        ids |= more
-    still = [r for r in deliver.open_asks(rows) if r["id"] in ids]
+    keys = {i: set() for i in ids}
+    for r in rows:
+        if r.get("kind") == "miss" and r.get("ask") in ids:
+            keys[r["ask"]] |= keys_of(r.get("tail"))
     # 人の回答待ち（--wait・--wait --park）のタスクには、待つ訳を answer_wait に添える。開いたまま REPEAT を過ぎても、部署が止まったのでは
     # ないので --withdraw を勧めない（2026-12-05、タスク a58669。持ち主に選んでもらう問いのタスク 20b983 を、閉じよと知らせた）
     tasks = ledger.build(rows)["tasks"]
     still = [dict(r, answer_wait=" ".join(str(tasks[r["id"]].get("why") or "-").split())) if tasks.get(r["id"], {}).get("state") == "waiting" else r
-             for r in still]
+             for r in deliver.open_asks(rows)]
+    return {"rows": rows, "keys": keys, "open": still}
+
+
+def family(rows, root):
+    """タスク root と、それが生んだタスク（cause がそれを指すタスク。孫まで辿る）の番号の集まり。点検が直しをほかの部署へ回して結果報告すると、
+    回したタスクは閉じても直しは開いたままで、閉じる前の push の run が後で赤で決着すると同じ赤を頼み直していた（2026-10-29、タスク 1e203a の
+    30 分後のタスク 2bd197）。"""
+    ids = {root}
+    while more := {r["id"] for r in rows if r.get("kind") == "ask" and r.get("id") and r.get("cause") in ids} - ids:
+        ids |= more
+    return ids
+
+
+def covering(log, key):
+    """鍵 key の件を載せて回したタスクと、それが生んだタスクの (閉じていないタスクのログの行〔積んだ順〕, 最後に閉じた時刻〔無ければ None〕,
+    渡せなかったタスクが渡せたタスクより新しいか)。log は mine の答え。ほかの件だけを載せたタスクは数えない（別の件の回答待ちが 1 件開いて
+    いるだけで、main の赤を 10 日黙らせた。2026-12-12 からの赤と、試験の回し方を持ち主に問うタスク 1d3260）。
+    赤と「赤が多い」を一緒に載せて回したタスクが生んだ、人の回答待ちのタスクは、「赤が多い」の問い（試験の回し方を持ち主に問う。ほかに手の
+    無い件）と見て、赤のタスクには数えない。"""
+    rows, own = log["rows"], {i for i, ks in log["keys"].items() if key in ks}
+    ids, still = set(), {}
+    for root in own:
+        kin = family(rows, root)
+        ids |= kin
+        asks_often = not key.endswith(OFTEN_KEY) and any(k.endswith(OFTEN_KEY) for k in log["keys"][root])
+        still.update({r["id"]: r for r in log["open"] if r["id"] in kin and not (asks_often and "answer_wait" in r)})
+    still = [r for r in log["open"] if r["id"] in still]
     # 閉じた時刻は、閉じたと数える行（deliver.closed_ids と同じ見分け。知らせられなかった結果報告と --for の返しは数えない）の時刻
     at = [r["at"] for r in rows if isinstance(r.get("at"), (int, float)) and deliver.closed_ids([r]) & ids]
-    closed_at = stamp(max(at)) if at else None
-    relay = handoff_lost(rows, own, still)
-    return still, closed_at, relay
+    return still, stamp(max(at)) if at else None, handoff_lost(rows, own, still)
 
 
 def load_state(path):
+    """覚えた件。told は、知らせた件の鍵 → 知らせた時に落ちていた試験の名前の集まり（赤でない件と、読めなかった赤は None）。"""
     try:
         with open(path, encoding="utf-8") as f:
             got = json.load(f)
     except FileNotFoundError:
-        return {}
+        return {"told": {}}
     except (OSError, ValueError) as e:
         raise RuntimeError(f"覚えた件（{path}）を読めない（{e}）。消せば、今の件を全部知らせ直す") from e
-    if not isinstance(got, dict) or not isinstance(got.get("told"), list) or not isinstance(got.get("limited", 0), (int, float)):
-        raise RuntimeError(f"覚えた件（{path}）の形が違う（told の並びが無いか、limited が数でない）。消せば、今の件を全部知らせ直す")
-    return got
+    told = got.get("told") if isinstance(got, dict) else None
+    if isinstance(told, list):   # 落ちた試験の名前を覚える前の形（鍵の並び）
+        told = dict.fromkeys(told)
+    if not isinstance(told, dict) or not isinstance(got.get("limited", 0), (int, float)):
+        raise RuntimeError(f"覚えた件（{path}）の形が違う（told が無いか、limited が数でない）。消せば、今の件を全部知らせ直す")
+    return {**got, "told": {k: None if names is None else set(names) for k, names in told.items()}}
 
 
 def save_state(path, told, limited=None):
     """limited は利用制限か通信の失敗に当たり始めた時刻（読めた回は None で、覚えた時刻を消す）。"""
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"told": sorted(told), **({"limited": limited.timestamp()} if limited else {})}, f, ensure_ascii=False, indent=1)
+        json.dump({"told": {k: told[k] and sorted(told[k]) for k in sorted(told)}, **({"limited": limited.timestamp()} if limited else {})}, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
 
 
@@ -400,7 +483,7 @@ def limited(path, state, now, dry, e):
         print(f"今回は読まなかった: {e.what}。次に main へ入れた後の合図で読み直す"
               f"（{since + REPEAT:%Y-%m-%d %H:%M} UTC を過ぎても続けば知らせる）: {e}")
     if not dry:
-        save_state(path, set(state["told"]) if "told" in state else set(), now if late else since)
+        save_state(path, state["told"], now if late else since)
     return 1 if late and not dry else 0
 
 
@@ -419,30 +502,75 @@ def read_dry(stdin):
     return dry, None
 
 
-def quiet_message(found, fixed, waiting, still, sent):
-    """知らせる物が無いときの 1 行（main の段）。sent は回答待ちでない開いたタスクを回した時刻。"""
-    asked = [r["id"] for r in still if "answer_wait" in r]
-    until = (f"。{max(sent) + REPEAT:%Y-%m-%d %H:%M} UTC を過ぎても続けば知らせ直す" if sent else
-             f"。人の回答待ちのタスク {'・'.join(asked)} が開いている間は知らせ直さない" if asked else "")
-    return ("知らせる物は無い" + (f"（{len(found)} 件は知らせ済みで、" + (f"そのタスクが開いている{until}）" if still else
-                                                             "そのタスクが閉じた後に新しく決着した赤は無い）") if found else "")
-            + "".join(f"（赤の run を直し済みとみた: その run の commit より後の commit {x['fixed']} が、続いた赤の run の番号を書いている。次の run が決着するまで知らせない）"
-                      for x in fixed)
-            + "".join(f"（落ちた job がどれもランナーの取り消しの赤の後に、run {x['wait']} が途中。その run の決着まで知らせない）"
-                      for x in waiting))
+def open_since(still):
+    """回答待ちでない開いたタスクを回した時刻の並び（人の回答待ちのタスクは部署が止まったのではないので、知らせ直しの時刻に数えない）。"""
+    return [t for t in (stamp(r.get("at")) for r in still if "answer_wait" not in r) if t]
 
 
-def print_stuck(still, sent, now):
-    """知らせ直す回に、開いたままのタスクの扱いを添える（main の段。sent は回答待ちでない開いたタスクを回した時刻）。"""
+def judge(x, told, log, now):
+    """件 x に {tell: 知らせるか, late: 開いたタスクを回してから REPEAT を過ぎたか, still: その件の開いたタスク, more: 前に知らせた時に無かった
+    落ちた試験の名前} を足した物。知らせ済みの件は、その件のタスクが開いている間は黙り、閉じた後は閉じた後に新しく決着した赤だけ知らせ直す
+    （閉じた記録の無い件は、タスクになったかが分からないので知らせ直す）。開いている間も、落ちた試験の顔ぶれが増えたら（別の壊れが足された）
+    知らせ、一番新しいタスクを回してから REPEAT を過ぎたら知らせ直す（回した時刻の分からないタスクは、古いと決められないので黙る）。
+    タスクに渡せなかった後（relay）は、渡せたタスクが積まれるまで知らせ直す。"""
+    still, closed_at, relay = covering(log, x["key"])
+    sent = open_since(still)
+    late = bool(sent) and now - max(sent) > REPEAT
+    names, before = x.get("names"), told.get(x["key"])
+    more = names - before if names and before is not None else set()   # 名前を読めなかった回とは比べられない
+    tell = (x["key"] not in told or late or relay or bool(more)
+            or (not still and (closed_at is None or (x["since"] is not None and x["since"] > closed_at))))
+    return {**x, "tell": tell, "late": late, "still": still, "more": more}
+
+
+def shown(names):
+    """落ちた試験の名前の並び（多ければ NEW_SHOWN 件まで）。"""
+    return ", ".join(n[:160] for n in sorted(names)[:NEW_SHOWN]) + (f" ほか {len(names) - NEW_SHOWN} 件" if len(names) > NEW_SHOWN else "")
+
+
+def tell_line(x):
+    """知らせる件の 1 行。"""
+    return (f"- {x['text']}" + (f"。落ちた試験 {len(x['names'])} 件: {shown(x['names'])}" if x.get("names") else "")
+            + (f"。うち前に知らせた時に無かった物 {len(x['more'])} 件: {shown(x['more'])}" if x["more"] else ""))
+
+
+def quiet_message(quiet, fixed, waiting):
+    """知らせる物が無いときの 1 行（main の段）。"""
+    said = []
+    for x in quiet:
+        sent, asked = open_since(x["still"]), [r["id"] for r in x["still"] if "answer_wait" in r]
+        until = (f"。{max(sent) + REPEAT:%Y-%m-%d %H:%M} UTC を過ぎても続けば知らせ直す" if sent else
+                 f"。人の回答待ちのタスク {'・'.join(asked)} が開いている間は知らせ直さない" if asked else "")
+        said.append(f"（{x['key']} は知らせ済みで、" + (f"そのタスクが開いている{until}）" if x["still"] else
+                                                  "そのタスクが閉じた後に新しく決着した赤は無い）"))
+    said += [f"（赤の run を直し済みとみた: その run の commit より後の commit {x['fixed']} が、続いた赤の run の番号を書いている。次の run が決着するまで知らせない）"
+             for x in fixed]
+    said += [f"（落ちた job がどれもランナーの取り消しの赤の後に、run {x['wait']} が途中。その run の決着まで知らせない）" for x in waiting]
+    return "知らせる物は無い" + "".join(said)
+
+
+def print_stuck(late, now):
+    """REPEAT を過ぎて知らせ直す件（late）に、開いたままのタスクの扱いを添える（main の段）。"""
+    still = {r["id"]: r for x in late for r in x["still"]}.values()
     stuck = [r for r in still if "answer_wait" not in r]
     if stuck:
         print(f"- 前に回したタスク {'・'.join(r['id'] for r in stuck)} が開いたまま、一番新しい物を回してから "
-              f"{(now - max(sent)).days} 日を過ぎた（受けた部署が止まったか畳まれた）。片付けたら、前のタスクを "
+              f"{(now - max(open_since(stuck))).days} 日を過ぎた（受けた部署が止まったか畳まれた）。片付けたら、前のタスクを "
               f"dispatch.py --withdraw <タスク番号> で閉じる")
     for r in still:
         if "answer_wait" in r:
             print(f"- 前に回したタスク {r['id']} は人の回答待ち（{r['answer_wait']}）で開いている。部署が止まったのではないので、"
                   f"閉じずに答えを待つ")
+
+
+def remember(told, found, seen):
+    """覚え直す told。found は今在る件の全部で、直った件は忘れる（また壊れたら知らせ直す）。seen は知らせたか黙ると決めた件で、赤の件は
+    今落ちている試験の名前を足し、全部の job を読めた回は直った試験の名前を忘れる（また落ちたら増えたと数える）。"""
+    kept = {x["key"]: told[x["key"]] for x in found if x["key"] in told}
+    for x in seen:
+        names, before = x.get("names"), told.get(x["key"])
+        kept[x["key"]] = before if names is None else names if x["whole"] else names | (before or set())
+    return kept
 
 
 def main(stdin=None, runner=run, now=None):
@@ -454,42 +582,31 @@ def main(stdin=None, runner=run, now=None):
         cdir = common_dir(runner)
         state_path = os.path.join(cdir, STATE)
         state = load_state(state_path)
-        told = set(state.get("told", []))
+        told = state["told"]
         try:
             found = findings(runner, now)
         except Limited as e:
             return limited(state_path, state, now, dry, e)
-        still, closed_at, relay = mine(deliver.inbox_of(cdir), lambda place: gitx.common_dir(place, as_proc(runner)))
+        log = mine(deliver.inbox_of(cdir), lambda place: gitx.common_dir(place, as_proc(runner)))
     except RuntimeError as e:
         print(f"CI の見張りが読めなかった: {e}")
         return 1
-    keys = {x["key"] for x in found}
     fixed = [x for x in found if x.get("fixed")]
     waiting = [x for x in found if x.get("wait") and not x.get("fixed")]
-    found = [x for x in found if not x.get("fixed") and not x.get("wait")]
-    # 知らせ済みの件は、タスクが開いている間は黙り、閉じた後は閉じた後に新しく決着した赤だけ知らせ直す（閉じた記録の無い件は、タスクに
-    # なったかが分からないので知らせ直す）。開いている間も、一番新しいタスクを回してから REPEAT を過ぎたら知らせ直す（回した時刻の
-    # 分からないタスクは、古いと決められないので黙る）。人の回答待ちのタスクは部署が止まったのではないので、知らせ直しの時刻に数えない。
-    # タスクに渡せなかった後（relay）は、渡せたタスクが積まれるまで知らせ直す
-    sent = [t for t in (stamp(r.get("at")) for r in still if "answer_wait" not in r) if t]
-    late = bool(sent) and now - max(sent) > REPEAT
-    tell = [x for x in found if x["key"] not in told or late or relay
-            or (not still and (closed_at is None or (x["since"] is not None and x["since"] > closed_at)))]
+    judged = [judge(x, told, log, now) for x in found if not x.get("fixed") and not x.get("wait")]
+    tell = [x for x in judged if x["tell"]]
+    if not dry:
+        save_state(state_path, remember(told, found, judged))
     if not tell:
-        print(quiet_message(found, fixed, waiting, still, sent))
-        if not dry:
-            save_state(state_path, told & keys)   # 直った件は忘れる（また壊れたら知らせ直す）
+        print(quiet_message(judged, fixed, waiting))
         return 0
-    print("\n".join(f"- {x['text']}" for x in tell))
-    if late:
-        print_stuck(still, sent, now)
+    print("\n".join(tell_line(x) for x in tell))
+    print_stuck([x for x in tell if x["late"]], now)
+    print(json.dumps({KEYS_FIELD: [x["key"] for x in tell]}, ensure_ascii=False))   # 次の回の mine が、回したタスクの件を読む行
     # 数の行は最後に出す（works-dispatch がタスクに載せるのは出力の末尾の行なので、件が多いと頭の行が落ちる）
-    print(f"main の CI に、知らせる物が上の {len(tell)} 件ある（新しい件か、前に知らせたタスクが閉じた後に新しく赤になった件か、"
-          f"前に知らせたタスクが開いたまま {REPEAT.days} 日を過ぎた件か、前に知らせたがタスクに渡せなかった件）")
-    if dry:
-        return 0
-    save_state(state_path, (told & keys) | {x["key"] for x in tell})
-    return 1
+    print(f"main の CI に、知らせる物が上の {len(tell)} 件ある（新しい件か、前に知らせた時より落ちた試験が増えた件か、前に知らせたタスクが閉じた後に"
+          f"新しく赤になった件か、前に知らせたタスクが開いたまま {REPEAT.days} 日を過ぎた件か、前に知らせたがタスクに渡せなかった件）")
+    return 0 if dry else 1
 
 
 if __name__ == "__main__":
