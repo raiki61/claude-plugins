@@ -506,6 +506,8 @@ class HookPlan(HookBase):
         job = scratch()
         pathlib.Path(job, roleseat.STANDDOWN).write_text("2 本目", encoding="utf-8")
         self.assertEqual(self.start("clear", env={**self.env, chat.JOB_ENV: job}), (None, False))
+        with mock.patch.object(chat, "sessions", lambda *a, **k: []):
+            self.assertEqual(self.start("startup", env={**self.env, chat.JOB_ENV: job}), (None, False))   # 属性の会話が止まっていても
 
     # 部署の会話が Bash から起動した入れ子の claude -p（takt の子など）は、同じ作業場で別の処理として動く。takt は段ごとに子の会話を
     # resume で続けるので、始まりの source だけでは部署の会話のやり直しと見分けられず、子が属性の id を書き直した（2026-12-17、タスク 94f04f）。
