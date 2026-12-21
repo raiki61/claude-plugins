@@ -560,39 +560,44 @@ class StopVerdict(unittest.TestCase):
         self.assertIsNone(claudex_proc.background_shells(11 + 100, run), "claude の下でないなら分からない")
 
     def test_stop_shells_ends_only_the_stopped_talks_bash_groups_and_reads_back(self):
-        # 会話を止めても裏の Bash は残る（親は init に替わる）。その会話の TMPDIR を持つシェルの組だけに合図を送り、止まったかを読み戻す。
-        # 触らない物: ほかの会話のシェル・字だけを持つシェルでない処理・この処理を起動したシェル（同じ会話の中から打ったとき）
+        # 会話を止めても裏の Bash は残る（親は init に替わる）。その会話の TMPDIR を持つシェルの組と、子孫が作った別の組（timeout など）に
+        # 合図を送り、全部が止まったかを読み戻す。触らない物: ほかの会話のシェル（コマンドにこの会話の置き場を書いていても）・字だけを
+        # 持つシェルでない処理・この処理を起動したシェル（同じ会話の中から打ったとき）
         mark = "/jobs/aaaa1111/tmp/tmpdir"
         bash = "/bin/bash -c source /h/.claude/shell-snapshots/snapshot-bash-1.sh && export TMPDIR=/h/.claude/jobs/{}/tmp/tmpdir && x"
-        base = {20: (1, 20, "S", bash.format("aaaa1111")), 21: (20, 20, "R", "python3 long.py"), 30: (1, 30, "S", bash.format("bbbb2222")),
+        base = {20: (1, 20, "S", bash.format("aaaa1111")), 21: (20, 20, "R", "timeout 60 x"), 22: (21, 22, "R", "python3 long.py"),
+                30: (1, 30, "S", bash.format("bbbb2222") + f" && export TMPDIR=/h/.claude{mark} && tail -f /h/.claude{mark}/x"),
                 40: (1, 40, "S", f"tail -f /h/.claude{mark}/x"), 50: (1, 50, "S", bash.format("aaaa1111")), 51: (50, 50, "S", "python3 dispatch.py")}
         term, kill9 = [sig for sig, _ in claudex_proc.STOP_SIGNALS]
 
         def stop(ends_on, readable=True, posix=True):
-            """ends_on は組 20 が終わる合図の並び。返り: (結果, 送った合図)。"""
+            """ends_on は {組: 終わる合図の並び}。返り: (結果, 送った合図)。"""
             procs, sent = dict(base), []
 
             def run(argv, env=None):
                 if not readable:
                     return subprocess.CompletedProcess(argv, 1, "", "")
-                full = "pgid=" in argv[-1]
+                full = "pgid=" in argv[-1]   # 無ければ ancestors の問い
                 return subprocess.CompletedProcess(argv, 0, "\n".join(
-                    f"{pid} {group} {stat} {command}" if full else f"{pid} {parent}"
+                    f"{pid} {parent} {group} {stat} {command}" if full else f"{pid} {parent}"
                     for pid, (parent, group, stat, command) in procs.items()), "")
 
             def kill(group, sig):
                 sent.append((group, sig))
-                if sig in ends_on:
+                if sig in ends_on.get(group, ()):
                     for pid in [p for p, row in procs.items() if row[1] == group]:
                         procs[pid] = (1, group, "Z", "<defunct>")   # 終わって、まだ拾われていない
             return claudex_proc.stop_shells(mark, run, kill, lambda s: None, me=51, posix=posix), sent
 
-        self.assertEqual(stop({term}), ({"stopped": 1, "left": []}, [(20, term)]))
-        if kill9 != term:   # SIGTERM で終わらなければ SIGKILL を送る
-            self.assertEqual(stop({kill9}), ({"stopped": 1, "left": []}, [(20, term), (20, kill9)]))
-        self.assertEqual(stop(set())[0], {"stopped": 0, "left": [20]}, "止まらなければ、止めたと言わない")
-        self.assertIsNone(stop({term}, readable=False)[0], "処理の一覧を読めなければ分からない")
-        self.assertEqual(stop({term}, posix=False), (None, []))
+        got, sent = stop({20: {term}, 22: {term}})
+        self.assertEqual((got, sorted(sent)), ({"stopped": 1, "left": []}, [(20, term), (22, term)]))
+        if kill9 != term:   # SIGTERM で終わらない組にだけ SIGKILL を送る
+            got, sent = stop({20: {term}, 22: {kill9}})
+            self.assertEqual((got, sent[2:]), ({"stopped": 1, "left": []}, [(22, kill9)]))
+        self.assertEqual(stop({20: {term}})[0], {"stopped": 1, "left": [22]}, "別の組の子が残れば、残ったと言う")
+        self.assertEqual(stop({})[0], {"stopped": 0, "left": [20, 22]}, "止まらなければ、止めたと言わない")
+        self.assertIsNone(stop({20: {term}}, readable=False)[0], "処理の一覧を読めなければ分からない")
+        self.assertEqual(stop({20: {term}}, posix=False), (None, []))
 
 
 class AskerRoute(unittest.TestCase):

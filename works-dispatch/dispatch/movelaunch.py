@@ -184,7 +184,8 @@ def _move_dept(a, cfg, company, dept, old_acc, chosen, text_of, ports, task, set
     rc = task(cfg, repo, ns, ports, extra_attrs={k: attrs.get(k) for k in KEEP}, tail=tail)
     if rc == 0:
         return 0, _dropped_line(idle, shells).strip() or None   # ログの moved の行に、止めた裏の処理を残す
-    return rc, _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, ports, exited) + _dropped_line(idle, shells)
+    back = _bring_back_chat(cfg, company, dept, attrs, old_acc, chosen, pane, job, ports, exited)
+    return rc, "。".join(x for x in (back, _shells_said(shells).strip()) if x)
 
 
 def idle_of(company, dept, attrs, ports):
@@ -196,22 +197,27 @@ def idle_of(company, dept, attrs, ports):
 
 
 def _dropped_line(idle, shells):
-    """前の会話の裏の処理をどうしたかを、最初の文とログに足す文。無ければ空。idle は裏の処理を残してターンを終えた控え（idle_of）、
-    shells は残った裏の Bash を止めた結果（ports.stop_shells。裏の会話を止めていなければ {}）。止めたと書くのは、止まったのを読み戻した
-    ときだけ（2026-12-22 に、止めたと書いた裏の Bash が動き続け、新しい会話が同じ作業場で同じ処理を重ねるところだった。タスク 740a8a）。"""
-    said = ""
-    left = (shells or {}).get("left")
-    if idle:
-        count = f" {idle['tasks']} 本" if idle.get("tasks") else ""
-        said += (f" 前の会話がターンの終わりに残していた裏の処理{count}（run_in_background の Bash・裏のサブエージェントなど）は、"
-                 + ("新しい会話へ引き継げない。" if left or shells is None else "前の会話と一緒に止めた（新しい会話へは引き継げない）。要る物はやり直す。"))
-    elif (shells or {}).get("stopped"):
-        said += f" 前の会話が裏で走らせていた Bash {shells['stopped']} 本を止めた。要る物はやり直す。"
+    """前の会話の裏の処理をどうしたかを、新しい会話への最初の文とログに足す文。無ければ空。idle は裏の処理を残してターンを終えた控え
+    （idle_of）、shells は残った裏の Bash を止めた結果（_shells_said）。"""
+    if not idle:
+        return _shells_said(shells)
+    count = f" {idle['tasks']} 本" if idle.get("tasks") else ""
+    return (f" 前の会話がターンの終わりに残していた裏の処理{count}（run_in_background の Bash・裏のサブエージェントなど）は、新しい会話へ"
+            "引き継げない。" + (_shells_said(shells) or " 前の会話の裏の Bash は、処理の一覧に見つからなかった。要る物は、動いていないかを確かめてからやり直す。"))
+
+
+def _shells_said(shells):
+    """前の会話が残した裏の Bash を止めた結果（ports.stop_shells。裏の会話を止めていなければ {}）を言う文。言うことが無ければ空。
+    止めたと書くのは、止まったのを読み戻したときだけ（2026-12-22 に、止めたと書いた裏の Bash が動き続け、新しい会話が同じ作業場で
+    同じ処理を重ねるところだった。タスク 740a8a）。"""
+    if shells is None:
+        return " 前の会話の裏の Bash が残っていないかは、処理の一覧を読めず確かめていない。同じ処理を走らせる前に、動いていないかを確かめる。"
+    said, left = "", shells.get("left")
+    if shells.get("stopped"):
+        said += f" 前の会話の裏の Bash {shells['stopped']} 本を止めた。要る物はやり直す。"
     if left:
-        said += (f" 前の会話の裏の Bash {len(left)} 本は止められず、同じ作業場で動いている（処理の組 {'・'.join(map(str, left))}。"
-                 f"`ps -A -o pgid,pid,etime,command` で見える）。終わるのを確かめるまで、同じ処理を走らせず、同じファイルに書かない。")
-    elif shells is None:
-        said += " 前の会話の裏の Bash が残っていないかは、処理の一覧を読めず確かめていない。同じ処理を走らせる前に、動いていないかを確かめる。"
+        said += (f" 前の会話の裏の処理が、止められずに同じ作業場で動いている（処理の組 {'・'.join(map(str, left))}。"
+                 "`ps -A -o pgid,pid,etime,command` で見える）。終わるのを確かめるまで、同じ処理を走らせず、同じファイルに書かない。")
     return said
 
 
@@ -277,9 +283,11 @@ def stop_talk(cfg, company, place, ports):
                                 next((x["pane_id"] for x in panes), None), attrs.get("job") or attrs.get("session"))
     if failed:
         return failed[1]
-    dropped = _dropped_line(None, shells).strip()
-    if dropped:
-        print(f"注記: {place.get('branch') or place['path']}: {dropped}")
+    said = _shells_said(shells).strip()
+    if (shells or {}).get("left"):
+        return said   # 新しい会話を同じ作業場に立てない。打ち直せば、残った処理をもう一度止めに行く
+    if said:
+        print(f"注記: {place.get('branch') or place['path']}: {said}")
     try:
         provision.mark(place["path"], company["root"], {"session": None, "job": None}, ports.git)
     except (gitx.GitError, OSError) as e:

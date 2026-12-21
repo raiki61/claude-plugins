@@ -53,33 +53,49 @@ STOP_SIGNALS = ((signal.SIGTERM, 12), (getattr(signal, "SIGKILL", signal.SIGTERM
 STOP_LOOK = 0.2   # 終わったかを見直す間の秒
 
 
-def _groups(runner):
-    """動いている処理の (番号, 処理の組の番号, コマンド) の並び。終わって親に拾われていない処理（状態 Z）は除く。ps を読めなければ None。"""
+def _processes(runner):
+    """動いている処理の {番号: (親の番号, 処理の組の番号, コマンド)}。終わって親に拾われていない処理（状態 Z）は除く。ps を読めなければ None。"""
     try:
-        p = runner(["ps", "-A", "-o", "pid=,pgid=,stat=,command="])
+        p = runner(["ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,command="])
     except OSError:
         return None
     if p.returncode != 0:
         return None
-    rows = [line.split(None, 3) for line in p.stdout.splitlines()]
-    return [(int(r[0]), int(r[1]), r[3]) for r in rows if len(r) == 4 and r[0].isdigit() and r[1].isdigit() and not r[2].startswith("Z")]
+    rows = [line.split(None, 4) for line in p.stdout.splitlines()]
+    return {int(r[0]): (int(r[1]), int(r[2]), r[4]) for r in rows
+            if len(r) == 5 and all(x.isdigit() for x in r[:3]) and not r[3].startswith("Z")}
+
+
+def _shell_of(command, mark):
+    """Bash のツールのシェルで、会話の TMPDIR が mark で終わるか。初めの export だけを見る（コマンドの字に、ほかの会話の置き場が出てもよい）。"""
+    got = re.search(r"export TMPDIR=('[^']*'|[^\s;&]*)", command) if SNAPSHOT in command else None
+    return bool(got) and got.group(1).strip("'").endswith(mark)
+
+
+def _shell_groups(procs, mark, mine):
+    """mark の会話のシェルの (処理の組, その子孫が作った組も足した全部)。自分の組を作るコマンド（setsid など）が在るので、親子をたどれるうちに集める。
+    mine（この処理とその親）の居る組は入れない。"""
+    roots = {pid for pid, (_, group, command) in procs.items() if pid == group and pid not in mine and _shell_of(command, mark)}
+    family, more = set(roots), set(roots)
+    while more:
+        more = {pid for pid, (parent, _, _) in procs.items() if parent in more} - family
+        family |= more
+    return roots, {procs[pid][1] for pid in family} - {procs[pid][1] for pid in mine if pid in procs}
 
 
 def stop_shells(mark, runner=_default_runner, kill=None, sleep=time.sleep, me=None, posix=os.name != "nt"):
-    """止めた会話が残した Bash のツールのシェルを、処理の組ごと止める。{"stopped": 止めた組の数, "left": 止まらなかった組の番号の並び}。
-    ps を読めない所（Windows など）では、残っているかも分からないので None。
+    """止めた会話が残した Bash のツールのシェルを、子孫の処理の組ごと止める。{"stopped": 止めたシェルの数, "left": 止まらなかった組の番号の
+    並び}。ps を読めない所（Windows など）では、残っているかも分からないので None。
 
     裏の会話の裏のシェルは、会話の処理を止めても残る。Claude Code が、会話の次の処理へ引き継ぐために残す（2.1.196 から。
     https://code.claude.com/docs/en/agent-view の「The supervisor process」の "the background shell commands and background subagents
-    Claude started in it carry over to its next process"）。mark は、その会話の Bash のコマンドだけに在る字（会話ごとの TMPDIR の
-    パス。role_hook.put_tmpdir が足す）。親の番号でなく字で探すのは、残ったシェルの親は init に替わり、会話の処理が前に 1 度
-    入れ替わっていれば止める前からそうだから。Bash のツールのシェルは処理の組の頭なので、組に合図を送れば中のコマンドも止まる。
-    自分で別の組を作った孫は、親が合図を受けて止めなければ残る。この処理を起動したシェルは止めない。"""
-    rows = _groups(runner) if posix else None
-    if rows is None:
+    Claude started in it carry over to its next process"）。mark は、その会話の Bash に足してある TMPDIR のパスの終わり
+    （role_hook.put_tmpdir）。親の番号でなく字で探すのは、残ったシェルの親は init に替わり、会話の処理が前に 1 度入れ替わっていれば
+    止める前からそうだから。親が先に終わって init の子になっていた孫の、別の組は見つけられない。この処理を起動したシェルは止めない。"""
+    procs = _processes(runner) if posix else None
+    if procs is None:
         return None
-    mine = set(ancestors(runner, me))
-    found = {group for pid, group, command in rows if pid == group and SNAPSHOT in command and mark in command and pid not in mine}
+    roots, found = _shell_groups(procs, mark, set(ancestors(runner, me)))
     left = set(found)
     for sig, seconds in STOP_SIGNALS:
         for group in left:
@@ -90,11 +106,11 @@ def stop_shells(mark, runner=_default_runner, kill=None, sleep=time.sleep, me=No
         for _ in range(round(seconds / STOP_LOOK)):
             if not left:
                 break
-            rows = _groups(runner)
-            left = left if rows is None else left & {group for _, group, _ in rows}
+            procs = _processes(runner)
+            left = left if procs is None else left & {group for _, group, _ in procs.values()}
             if left:
                 sleep(STOP_LOOK)
-    return {"stopped": len(found - left), "left": sorted(left)}
+    return {"stopped": len(roots - left), "left": sorted(left)}
 
 
 def ancestors(runner=_default_runner, pid=None):
