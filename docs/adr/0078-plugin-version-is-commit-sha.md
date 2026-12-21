@@ -3,7 +3,7 @@
 プラグインを直す人と部署に関わる決め。急ぎの対応は要らない。plugin.json とマーケットの一覧（`.claude-plugin/marketplace.json`）に版の番号（`version`）を書かない。版は Claude Code が commit の SHA の頭 12 字で決める。`--land`（部署のブランチを main に入れる works-dispatch のコマンド）は版を上げる commit を足さなくなった。
 works だけは版の番号を残す（works は誰の受け持ちでもなく、どの部署も触らないため）。
 
-- 状態: 採用（一部置き換え済み。決定 5＝CHANGELOG を残す決めは [0079](0079-no-changelog-commit-messages-are-the-record.md) が置き換えた）
+- 状態: 採用（一部。決定 5＝CHANGELOG を残す決めは [0079](0079-no-changelog-commit-messages-are-the-record.md) が置き換えた。決定 7＝works の版の番号を残す決めは、works を 2026-12-09 に消したので効かない。ほかの決定は今も効く）
 - 一部の置き換え: [0073](0073-land-bumps-and-no-tags.md) の決定のうち「版は `--land` が上げる（`[land]` の `bump = "marketplace"`）」と「`tests/run.sh` が今の版の見出しの在ることを確かめる決まり」を置き換える（後者は [0066](0066-release-tags-and-changelog.md) から 0073 が引き継いだ物）。0073 のほかの決定（手元のゲートで main に入れる・CI は入った後に回す・tag を作らない）はそのまま
 - 日付: 2026-12-06
 - 決めた人: 持ち主（版を上げる commit をやめる案 A と案 B のうち、案 B〔版の番号を消して commit の SHA に任せる〕を選んだ。my_notes の相談のタスク 95a51c）。直す範囲の線引き（works の版を残す・CHANGELOG を残す〔後に 0079 が置き換えた〕・試験の job の fetch-depth を残す）は、頼みを受けた仕組みの部署の推し（覆せる）

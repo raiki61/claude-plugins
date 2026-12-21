@@ -28,7 +28,7 @@
 - **消した計画の文書を出どころに挙げる決定**は、出どころのリンクが消す前の commit の文書を指す。
 - 本文に「人の方針としての正本は人が書く方針の文書」と在る決定は、graphloops の run に渡した方針の文書を指している。graphloops と一緒に読む者が無くなった。
 - commit の id は、main に入った版の commit だけを書く。作業ブランチの commit は main に squash で入るので、ブランチが消えると辿れない。
-- 一覧の状態と日付は、各 ADR の頭のフィールドの写しである（廃止の訳と、一部だけ効く範囲は写さない）。ADR の状態を変える commit で、一覧も直す。
+- 一覧の状態と日付は、各 ADR の頭のフィールドの写しである（括弧の中の訳と範囲は写さず、ADR の側を読む）。ADR の状態を変える commit で、一覧も直す。
 
 ## 作業メモの名前（記録した時点の出どころ）
 
@@ -46,24 +46,23 @@
 
 | 番号 | 題 | 状態 | 日付 |
 |---|---|---|---|
-| [0001](0001-record-decisions-as-adr.md) | 決定を ADR として docs/adr/ に残す | 採用 | 2026-09-26 |
+| [0001](0001-record-decisions-as-adr.md) | 決定を ADR として docs/adr/ に残す | 採用（一部） | 2026-09-26 |
 | [0012](0012-heavy-processes-on-human-request.md) | 重い工程は人の指示のときだけ起動し、言葉の「工程に回して」では起動できる形を残す | 採用（一部） | 2026-09-25 |
 | [0014](0014-commands-from-repo-declaration.md) | 指示書に特定のリポジトリのツール名を書かず、コマンドは対象リポジトリの宣言が持つ | 採用（一部） | 2026-09-25 |
 | [0025](0025-maintainability-as-axis.md) | 作りの判断の軸は保守性（行数はその代理の 1 つ） | 採用 | 2026-09-25 |
 | [0040](0040-distribution-and-language.md) | 依存が要るときは即席の導入（uv 優先・無ければ pipx）にし、言語は Python のまま | 採用 | 2026-09-25 |
-| [0042](0042-ci-skip-allowlist-per-os.md) | CI の見送りの許しは OS ごとの「欠けてよい能力」の一覧にし、既定は空 | 採用 | 2026-09-26 |
+| [0042](0042-ci-skip-allowlist-per-os.md) | CI の見送りの許しは OS ごとの「欠けてよい能力」の一覧にし、既定は空 | 採用（一部） | 2026-09-26 |
 | [0043](0043-no-symlink-in-windows-allowlist.md) | Windows の見送りの許しの一覧に symlink を入れない | 採用 | 2026-09-26 |
 | [0044](0044-keep-ubuntu-shellcheck-stage.md) | ubuntu だけで回す独立の shellcheck の段は残す | 採用 | 2026-09-26 |
 | [0051](0051-stopped-research-record.md) | 止めた research の記録は空のフィールドを理由つきで受け、走っている run への finalize は記録を書き換えずに失敗で返す | 採用（一部） | 2026-09-26 |
 | [0053](0053-keep-liveness-aspect.md) | REVIEW.md の観点「待ちの生存」は今のまま残す | 採用 | 2026-09-26 |
-| [0057](0057-prose-review-loop-unchanged.md) | 散文版（/review-loop）に先行例と数える問いを持ち込まない | 採用 | 2026-09-26 |
+| [0057](0057-prose-review-loop-unchanged.md) | 散文版（/review-loop）に先行例と数える問いを持ち込まない | 採用（一部） | 2026-09-26 |
 | [0067](0067-test-migration-layer2-and-removal-conditions.md) | テストの移し替えの中身: 層 2（筋書きをデータで書くテストの層）の筋書きの形・通しに残す 10 本・台本を消す条件 | 採用（一部） | 2026-09-27 |
-| [0073](0073-land-bumps-and-no-tags.md) | 版は --land（部署のブランチを main に入れる works-dispatch のコマンド）が上げて手元のゲートで main に入れ、tag は作らず、CI は入った後に回す | 採用（一部置き換え済み。版を上げる決定と版の見出しの照合は 0078 に置き換わり、手元のゲートで main に入れる・tag を作らない・CI は入った後に回す決定は今も効く） | 2026-10-16 |
-| [0075](0075-retire-review-graph.md) | /review-graph を退役させる（使う人は /works-factory へ移る。graphloops を受け持つ部署「見直し」が 2026-10-19 に /review-graph のスキルを消した） | 採用 | 2026-10-18 |
-| [0076](0076-land-runs-affected-tests.md) | --land の検査は、変更が入力に当たるテストだけを回し、全部のテストは main に入った後の CI が回す | 採用（一部置き換え済み。決定 1〜4＝試験を回す場所・選び方・速さ・落ちた試験の名前の出し方は 0077 に置き換わり、決定 5＝入れる順を決める `--land-order` は今も効く） | 2026-10-20 |
+| [0073](0073-land-bumps-and-no-tags.md) | 版は --land（部署のブランチを main に入れる works-dispatch のコマンド）が上げて手元のゲートで main に入れ、tag は作らず、CI は入った後に回す | 採用（一部） | 2026-10-16 |
+| [0076](0076-land-runs-affected-tests.md) | --land の検査は、変更が入力に当たるテストだけを回し、全部のテストは main に入った後の CI が回す | 採用（一部） | 2026-10-20 |
 | [0077](0077-tests-run-only-in-ci.md) | 試験は、部署の作業場でも --land のゲートでも回さず、main に入った後の CI だけが回す（試験を走らせない軽い検査 `scripts/light-check.sh` と初見読みだけ手元に残す。赤は 0073 の git revert で戻す。0076 の決定 1〜4 と、0071・0073・0074 の「手元で試験を回す」記述を置き換える。`tests/land-check.py` はゲートから外すがファイルは残す） | 採用 | 2026-11-23 |
-| [0078](0078-plugin-version-is-commit-sha.md) | プラグインは版の番号を持たず、版は commit の SHA に任せる（`--land` の版上げと版の見出しの照合をやめる。0073 の一部を置き換える。works プラグインだけは `plugin.json` の版の番号を残す） | 採用（一部置き換え済み。決定 5＝各プラグインの CHANGELOG を残す決めは 0079 に置き換わり、ほかの決定は今も効く） | 2026-12-06 |
-| [0079](0079-no-changelog-commit-messages-are-the-record.md) | 各プラグインの CHANGELOG.md を消し、変更の記録は commit の本文に一本化する（0066・0073 の変更の記録の決まりと 0078 の決定 5 を置き換える。works プラグインだけは `works/CHANGELOG.md` を残す） | 採用 | 2026-12-06 |
+| [0078](0078-plugin-version-is-commit-sha.md) | プラグインは版の番号を持たず、版は commit の SHA に任せる（`--land` の版上げと版の見出しの照合をやめる。0073 の一部を置き換える。works プラグインだけは `plugin.json` の版の番号を残す） | 採用（一部） | 2026-12-06 |
+| [0079](0079-no-changelog-commit-messages-are-the-record.md) | 各プラグインの CHANGELOG.md を消し、変更の記録は commit の本文に一本化する（0066・0073 の変更の記録の決まりと 0078 の決定 5 を置き換える。works プラグインだけは `works/CHANGELOG.md` を残す） | 採用（一部） | 2026-12-06 |
 
 ## 廃止・置き換えの決定（記録。今の決まりとして引かない）
 
@@ -132,3 +131,4 @@
 | [0071](0071-test-sizes-and-where-they-run.md) | 試験は使う資源の大きさで分け、大きさで回す場所を決める（重い試験と変異テストは手元で回さない） | 置き換え（0077） | 2026-09-29 |
 | [0072](0072-works-post-fix-lens-block.md) | works の修正の後の局所レビューは、レンズを 1 本ずつ独立のノードにしたブロック blk-lens に置く | 廃止 | 2026-10-01 |
 | [0074](0074-graphloops-edits-by-desk-and-land.md) | graphloops の直しは受け持ちの担当が当てて --land で入れ、review-graph の run は持ち主が頼んだときだけ回す | 廃止 | 2026-10-16 |
+| [0075](0075-retire-review-graph.md) | /review-graph を退役させる（使う人は /works-factory へ移る。graphloops を受け持つ部署「見直し」が 2026-10-19 に /review-graph のスキルを消した） | 廃止 | 2026-10-18 |
