@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""cleankeep: 場所や部署を消す前に残す物の写し（会話の一時の置き場と graphloops の盤面）と、写しの片付け（古い物・上限を超えた分を消す）。
+"""cleankeep: 部署を消す前に残す、会話の一時の置き場の写しと、写しの片付け（古い物・上限を超えた分を消す）。
 どの場所を消してよいかの選び方と、場所を消す手は持たない（nodes/clean.py が持ち、ここを読む）。ノードも流れも import しない共有の部品。
 nodes/clean.py から分けた。"""
 
+import contextlib
 import os
 import pathlib
 import shutil
@@ -14,7 +15,7 @@ import filex
 import gitx
 
 KEPT_TMP = ("company", "kept-tmp")   # 共通の .git の下の、消した部署の会話の一時の置き場の写し
-# 写しの片付け: 写すたびと --clean --apply のたびに、KEPT_DAYS 日より古い物と、合計が KEPT_LIMIT を超えた分の古い物を消す（誰も消さず、
+# 写しの片付け: 写すたびと、--clean --apply・--tree のたび（sweep_kept）に、KEPT_DAYS 日より古い物と、合計が KEPT_LIMIT を超えた分の古い物を消す（誰も消さず、
 # 3 日で claude-plugins に 223MB、my_notes に 132MB 溜まった。2026-10-19）。写しは消した部署の一時のファイルを後で拾うための物で、要るかは
 # 数日で分かる。2026-11-28 に my_notes で 3 日で 126 件・1.2 GB になり、VM の / が満杯になった（タスク 96620c）ので、14 日・1 GiB から縮めた
 KEPT_DAYS = 7
@@ -27,12 +28,6 @@ TMPDIR_NAME = "tmpdir"
 REBUILT_DIRS = frozenset({".venv", "venv", "node_modules", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox"})
 KEPT_FILE_LIMIT = 8 * 1024 * 1024
 SKIPPED = "SKIPPED.txt"
-BOARDS = "graphloops"   # graphloops が linked worktree の git の置き場（.git/worktrees/<名前>）に作る、run の記録（盤面）の置き場
-BOARDS_ARCHIVE = ("graphloops", "boards-archive")   # 共通の .git の下の、消した場所の盤面の写し（graphloops の replay_boards.py と quality-ledger.py が読む）
-ARCHIVED = ".works-dispatch-archived"   # 写しに works-dispatch が置く印。片付けは印の有る写しだけを消し、手で写した物には触らない
-# 盤面の写しの片付け: 写すたびに、印の有る写しの合計が ARCHIVE_LIMIT を超えた分の古い物を消す（年齢では消さない。写しは盤面の再生と
-# engine の版ごとの質の数に使うので、古い版の盤面ほど要る。盤面 1 つは 1〜7 MB〔graphloops の engine/commands.py の測り〕で、2 GiB で数百本）
-ARCHIVE_LIMIT = 2 * 1024 * 1024 * 1024
 
 
 def tmp_entries(path):
@@ -110,6 +105,11 @@ def kept_entries(kept):
 
 
 def _tree_size(path):
+    if not os.path.isdir(path):
+        try:
+            return os.lstat(path).st_size
+        except OSError:
+            return 0   # 並べた後に消えたか読めない。大きさの合計から外す
     total = 0
     for top, _, files in os.walk(path):
         for f in files:
@@ -123,81 +123,35 @@ def _tree_size(path):
     return total
 
 
-def prune_kept(kept, now, keep=(), days=None, limit=None, listed=kept_entries):
-    """写しの置き場 kept から、days 日（既定は KEPT_DAYS。0 なら年齢では消さない）より古い物と、合計が limit（既定は KEPT_LIMIT）を
-    超えた分の古い物を消す（keep に挙げた物は残す）。並べるのは listed（既定は置き場の中の全部）。消した数。消せなかった物は残し、
-    --tree が古い物か大きさの超えとして出す。"""
-    days = KEPT_DAYS if days is None else days
-    limit = KEPT_LIMIT if limit is None else limit
-    entries = [(t, p, _tree_size(p)) for t, p in listed(kept) if p not in keep]
+def old_entries(kept, now):
+    """写しの置き場 kept の、KEPT_DAYS 日より古い物のパスの並び。"""
+    return [p for t, p in kept_entries(kept) if now - t > KEPT_DAYS * 86400]
+
+
+def prune_kept(kept, now, keep=()):
+    """写しの置き場 kept から、KEPT_DAYS 日より古い物と、合計が KEPT_LIMIT を超えた分の古い物を消す（keep に挙げた物は残す）。人が置いた
+    ファイルも、写しのフォルダと同じ決まりで消す。消した数。消せなかった物は残し、--tree が古い物として出す。"""
+    entries = [(t, p, _tree_size(p)) for t, p in kept_entries(kept) if p not in keep]
     total = sum(s for _, _, s in entries) + sum(_tree_size(p) for p in keep)
     gone = 0
     for t, p, size in entries:
-        if (not days or now - t <= days * 86400) and total <= limit:
+        if now - t <= KEPT_DAYS * 86400 and total <= KEPT_LIMIT:
             continue
-        shutil.rmtree(p, ignore_errors=True)
-        if not os.path.exists(p):
+        if os.path.isdir(p) and not os.path.islink(p):
+            shutil.rmtree(p, ignore_errors=True)
+        else:
+            with contextlib.suppress(OSError):   # 消せなければ残り、下で数えない
+                _unlink(p)
+        if not os.path.lexists(p):
             gone += 1
             total -= size
     return gone
 
 
-def archived_entries(archive):
-    """盤面の写しの置き場 archive のうち、works-dispatch が写した物（印 ARCHIVED が有る）の (印の更新の時刻, パス) の古い順。"""
-    try:
-        names = os.listdir(archive)
-    except OSError:
-        return []
-    got = []
-    for n in names:
-        p = os.path.join(archive, n)
-        try:
-            got.append((os.stat(os.path.join(p, ARCHIVED)).st_mtime, p))
-        except OSError:   # noqa: S112 印が無い物は手で写した物（INDEX.md などのファイルも）。片付けの外に置く
-            continue
-    return sorted(got)
-
-
-def archived_size(archive):
-    """盤面の写しの置き場 archive のうち、works-dispatch が写した物の合計の大きさ。写したときに印へ書いた大きさを足す（--tree が
-    打つたびに数百本の盤面を辿らない）。印の中身が読めなければ、その写しだけ辿って測る。"""
-    total = 0
-    for _, p in archived_entries(archive):
-        try:
-            total += int(pathlib.Path(p, ARCHIVED).read_text(encoding="utf-8"))
-        except (OSError, ValueError):   # 印の中身が無い・壊れている。辿って測る
-            total += _tree_size(p)
-    return total
-
-
-def boards_of(path, g=gitx):
-    """場所 path（元の clone の linked worktree）の git の置き場に在る graphloops の盤面の置き場と、写す先の組 (盤面, 写す先)。
-    無ければ None。写す先は <共通の .git>/graphloops/boards-archive/<git の置き場の名前>/graphloops で、graphloops の init と status が
-    出す写し方と同じ先（手で写した物と同じ名前なら、その上に写す。印は付けないので片付けの外のまま）。"""
-    here, common = g.git_dir(path), g.common_dir(path)
-    if not here or not common or os.path.realpath(here) == os.path.realpath(common):
-        return None
-    boards = os.path.join(here, BOARDS)
-    if not os.path.isdir(boards):
-        return None
-    return boards, os.path.join(common, *BOARDS_ARCHIVE, os.path.basename(here), BOARDS)
-
-
-def keep_boards(path, g=gitx):
-    """場所 path の git の置き場に graphloops の盤面（graphloops/）が在れば、git worktree remove が一緒に消す前に共通の .git の
-    boards-archive へ写し、写した先を返す（無ければ None）。写せなければ OSError。graphloops は works-dispatch の無いリポジトリでも
-    動くので、消す側のこちらが写す（2026-10-19、タスク番号 5f414f）。写すたびに印の有る写しを ARCHIVE_LIMIT に収める（標準の決まり 5）。"""
-    got = boards_of(path, g)
-    if not got:
-        return None
-    boards, dest = got
-    top = os.path.dirname(dest)
-    mine = not os.path.lexists(top) or os.path.exists(os.path.join(top, ARCHIVED))   # 手で写した物には印を足さない
-    copy_over(boards, dest)
-    if mine:
-        pathlib.Path(top, ARCHIVED).write_text(str(_tree_size(top)), encoding="utf-8")   # 大きさは archived_size が読む
-    prune_kept(os.path.dirname(top), time.time(), keep=(top,) if mine else (), days=0, limit=ARCHIVE_LIMIT, listed=archived_entries)
-    return dest
+def sweep_kept(kept, now):
+    """写していないとき（--clean --apply・--tree）の片付け: prune_kept を、1 日より新しい写しは上限の超えでは消さずに回す（畳んだばかりの
+    部署の写しは、claude rm の後に残るただ 1 つの写しなので）。消した数。"""
+    return prune_kept(kept, now, keep=tuple(p for t, p in kept_entries(kept) if now - t < 86400))
 
 
 def _unlink(path):

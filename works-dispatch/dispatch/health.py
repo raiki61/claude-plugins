@@ -5,23 +5,22 @@ docs/standards/breakage-detection.md）。
 - 裏の処理（background）: 待ち受けと使用上限のフックが会話から切り離して走らせる --move・--retire・--take は、出力を受信箱の
   moves/・retires/・takes/ に <名前>-<秒>.log で、終わりの値を同じ名前の .done に書く（nodes/wake.py の detached。走らせる前に空の
   .done を作る）。0 と 75（今は起動し直さない。wakenames.NOT_NOW）でない終わりの値と、UNFINISHED_MIN 分たっても .done が空の物を出す。
+  同じ種類の同じ名前（部署）の裏の処理が、その後で 0 で終わっていれば、片づいた失敗なので出さない。
   .done の無い物（Windows で殻を使わずに走らせた物・空の .done を作るより前の版の跡）は、終わりが分からないので出さない。出すのは RECENT_HOURS 時間
   以内の物だけ。KEEP_DAYS 日より古い出力は、読むときに消す（足し続ける置き場の片付け。標準の決まり 5）。
 - 順番待ち（stale_queue）: QUEUE_STALE_MIN 分より前に積まれたまま誰も受けていないタスクの在る順番待ち（宛先ごとに 1 行）。
 - 足し続ける物（growth）: ログ log.jsonl と due.log の大きさが LEDGER_LIMIT を超えたら出す（ログはタスクの木の元なので消さない）。
   log.jsonl の読めない行（filex.read_jsonl の bad。読む側は飛ばして標準エラーにだけ出す）も数えて出す。
   空になった順番待ちの置き場（queue/<場所の鍵>）は、EMPTY_DAYS 日より古い物を読むときに消す。
-- 一時の置き場の控え（kept_tmp）: --clean・--retire が会話の一時の置き場を消す前に写した控え（cleankeep.py の keep_tmp。写すときと
-  --clean --apply のたびに古い物を消す）。消せずに cleankeep.KEPT_DAYS 日より古い物が残れば出す。
-- 盤面の写し（boards_archive）: 片付けが場所を消す前に写した graphloops の盤面（cleankeep.py の keep_boards。写すときに古い物を
-  消す）。works-dispatch が写した物の合計が cleankeep.ARCHIVE_LIMIT を超えて残れば出す。
+- 一時の置き場の控え（kept_tmp）: --clean・--retire が会話の一時の置き場を消す前に写した控え（cleankeep.py の keep_tmp）。
+  cleankeep.KEPT_DAYS 日より古い物が在れば、読むときに片付け（cleankeep.sweep_kept）、それでも残った物だけを出す。
 - 周期（due）: 会社の形の受け持ちの周期（[skills.start] の every）の、前に起動した時と次の時。次の時を DUE_LATE_MIN 分過ぎても起動して
   いなければ出す（--due はタスクと結果報告が流れたときにしか打たれない）。
 - 役の本文の字数（oversize）: 役の本文を足すフック（role_hook.py）が部署と窓口に足した文が chat.CONTEXT_LIMIT 字を超えると、会話には
   頭の chat.CONTEXT_PREVIEW 字と保存先のパスしか入らず、後ろの手順が黙って落ちる。フックが超えた場所を受信箱の SIZES_DIR に 1 つずつ
   控え（note_size。収まれば消す）、ここで出す。控えた場所が無くなった（部署が畳まれた）物は、読むときに消す。
 - 値段の分からないモデル（unpriced）: 借りるか買うかの部品が答えず、読みの倍率も chat_price の表に無いモデルの会話に keepalive を送ると、
-  上限は仮の倍率（CACHE_READ_RATE）で決まる。待ち受けがログの keepalive の行に残したモデルの名前を、RECENT_HOURS 時間以内の物だけ出す。
+  上限は仮の倍率（CACHE_READ_RATE）で決まる。待ち受けが keepalive の行（inboxio.watch_records）に残したモデルの名前を、RECENT_HOURS 時間以内の物だけ出す。
   表に足した版では出さない。
 """
 
@@ -32,6 +31,7 @@ import time
 
 import cleankeep
 import filex
+import inboxio
 import wakenames
 import wakequeue
 from nodes import start
@@ -109,13 +109,30 @@ def _log_time(kind, n, log):
         return None, f"裏の処理の出力 {kind}/{n} を読めない（{e.strerror or e}）。終わり方が分からない"
 
 
-def _log_note(kind, n, log, age):
-    """出力 1 つの年齢 age から、出す注記の文（無ければ None）。KEEP_DAYS 日より古ければ消す。"""
+def _run_name(n):
+    """<名前>-<秒>.log の名前（部署）。"""
+    return n[:-len(".log")].rsplit("-", 1)[0]
+
+
+def _last_fine(d, names, now):
+    """置き場 d の出力の名前（部署）ごとの、0 で終わった一番新しい裏の処理を始めた秒。見るのは RECENT_HOURS 時間以内の物だけ
+    （それより古い失敗は出さないので、消す相手が無い）。"""
+    fine = {}
+    for n in names:
+        at = _stamp(n)
+        if at is not None and now - at <= RECENT_HOURS * 3600 and _exit(os.path.join(d, n[:-len(".log")] + ".done")) == 0:
+            fine[_run_name(n)] = max(at, fine.get(_run_name(n), at))
+    return fine
+
+
+def _log_note(kind, n, log, age, settled):
+    """出力 1 つの年齢 age から、出す注記の文（無ければ None）。KEEP_DAYS 日より古ければ消す。settled が真なら、同じ部署の後の裏の処理が
+    0 で終わって片づいているので、失敗も途中で止まったことも出さない。"""
     done = log[:-len(".log")] + ".done"
     if age > KEEP_DAYS * 86400:
         # .done を先に消し、消せなければ .log も残す（並べるのは .log なので、先に .log を消すと残った .done を二度と見ない）
         return _remove(done) or _remove(log)
-    if age > RECENT_HOURS * 3600:
+    if age > RECENT_HOURS * 3600 or settled:
         return None
     code = _exit(done)
     if code is None:
@@ -131,13 +148,14 @@ def _log_note(kind, n, log, age):
 
 
 def background(inbox, now):
-    """裏の処理の失敗と、終わりの値の無い物の注記の並び。KEEP_DAYS 日より古い出力は消す。"""
+    """裏の処理の失敗（同じ部署の後の成功で片づいた物は除く）と、終わりの値の無い物の注記の並び。KEEP_DAYS 日より古い出力は消す。"""
     out = []
     for kind in BACKGROUND:
         d = os.path.join(inbox, kind)
         names, note = _listed_logs(d)
         if note:
             out.append(note)
+        fine = _last_fine(d, names, now)
         for n in names:
             log = os.path.join(d, n)
             at, note = _log_time(kind, n, log)
@@ -145,7 +163,7 @@ def background(inbox, now):
                 if note:
                     out.append(note)
                 continue
-            note = _log_note(kind, n, log, now - at)
+            note = _log_note(kind, n, log, now - at, settled=at < fine.get(_run_name(n), at))
             if note:
                 out.append(note)
     return out
@@ -209,21 +227,15 @@ def growth(inbox):
 
 
 def kept_tmp(kept, now):
-    """cleankeep.KEPT_DAYS 日より古い控えが残っていれば、その注記の並び（写すときの片付けが動いていない）。"""
-    old = [p for t, p in cleankeep.kept_entries(kept) if now - t > cleankeep.KEPT_DAYS * 86400]
+    """cleankeep.KEPT_DAYS 日より古い控えを片付け、それでも残った物が在れば、その注記の並び。片付けは部署を畳むときにしか走らず、期限を
+    過ぎただけの控えが「消せていない」と並び続けて、本物の警告が埋もれていた（2026-12-22 に 7 件のうち 6 件。タスク 031a42）。"""
+    if cleankeep.old_entries(kept, now):
+        cleankeep.sweep_kept(kept, now)
+    old = cleankeep.old_entries(kept, now)
     if not old:
         return []
-    return [f"一時の置き場の控え {kept} に {cleankeep.KEPT_DAYS} 日より古い物が {len(old)} つ残っている（--clean --apply のたびと、--retire が写すときに消す。"
-            "消せていない。中を見て要らなければ消す）"]
-
-
-def boards_archive(archive):
-    """works-dispatch が写した盤面の合計が cleankeep.ARCHIVE_LIMIT を超えていれば、その注記の並び（写すときの片付けが動いていない）。"""
-    size = cleankeep.archived_size(archive)
-    if size <= cleankeep.ARCHIVE_LIMIT:
-        return []
-    return [f"graphloops の盤面の写し {archive} のうち works-dispatch が写した物が {size // (1024 * 1024)} MiB"
-            f"（上限 {cleankeep.ARCHIVE_LIMIT // (1024 * 1024)} MiB）。--land の後の片付け・--clean・--retire が写すときに古い物から消す。消せていない。中を見て要らなければ消す"]
+    return [f"一時の置き場の控え {kept} に {cleankeep.KEPT_DAYS} 日より古い物が {len(old)} つ残っている（--tree の片付けで消せなかった。"
+            f"権限などを見て、要らなければ手で消す。例: {old[0]}）"]
 
 
 def due(skills, records, now):
@@ -298,8 +310,7 @@ def oversize(inbox):
 
 def unpriced(inbox, now):
     """読みの倍率の分からないまま keepalive の上限を決めたモデルの注記の並び（モデルごとに 1 行）。"""
-    rows = filex.read_jsonl(os.path.join(inbox, wakenames.LOG)).rows
-    models = {r["unpriced"] for r in rows if r.get("kind") == "keepalive" and isinstance(r.get("unpriced"), str)
+    models = {r["unpriced"] for r in inboxio.watch_records(inbox) if r.get("kind") == "keepalive" and isinstance(r.get("unpriced"), str)
               and now - (r.get("at") or 0) <= RECENT_HOURS * 3600}
     return [f"モデル {m} のキャッシュの読みの値段が分からず、keepalive を続けて送る本数の上限を入力の {chat_price.CACHE_READ_RATE} 倍と仮に置いて決めた。"
             "公式の倍率（https://platform.claude.com/docs/en/about-claude/pricing ）を works-dispatch の dispatch/claudex_price.py の"

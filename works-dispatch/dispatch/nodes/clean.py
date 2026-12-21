@@ -15,8 +15,7 @@ worktrees が返す、元の clone と中身を共有する worktree なので�
 git が追わないファイルのうち、それ以外（依存・生成物など）は場所と一緒に捨ててよい（作り直せる）。
 パスはリンクを辿った実際のパスで比べる（会話の作業フォルダを見落とさない）。
 消す時は herdr の worktree の口で checkout と作業場を消し（--force は付けない）、消えたことを読み戻してから、ローカルのブランチも消す
-（先頭が候補に選んだ時の先頭と同じときだけ）。消す前に、場所の git の置き場に graphloops の盤面（run の記録）が在れば、共通の .git の
-graphloops/boards-archive/ に写す（cleankeep.keep_boards。写せなければ消さない。部署を消すときも同じ remove を通る）。前の版の PR ごとの clone（<リポジトリの名前>-pr-<番号>）は扱わない。
+（先頭が候補に選んだ時の先頭と同じときだけ）。部署を消すときも同じ remove を通る。前の版の PR ごとの clone（<リポジトリの名前>-pr-<番号>）は扱わない。
 
 部署（入口の --task が立て、属性 company.session を持つ linked worktree）は、別の決まりで選ぶ（departments・retire）。
 - 畳む部署である（属性 company.lifecycle が persistent の always の部署は畳まない。属性が無ければ畳む部署とみなす。会社の形の設計 4.10 の 1）
@@ -222,14 +221,8 @@ def touched_at(path, g=gitx):
 
 def remove_agent(row, source, g=gitx):
     """サブエージェントの作業場の 1 行を消す: git worktree remove（--force を付けない。消すまでの間に変更か鍵が付いたら git が断る）で
-    消し、ローカルのブランチも消す（先頭が行の head と同じときだけ）。消す前に graphloops の盤面を写す（cleankeep.keep_boards。写せなければ消さない。
-    git worktree remove は git の置き場ごと盤面を消す）。{path, removed, branch_deleted, detail}。書く口。"""
+    消し、ローカルのブランチも消す（先頭が行の head と同じときだけ）。{path, removed, branch_deleted, detail}。書く口。"""
     out = {"path": row["path"], "removed": False, "branch_deleted": False, "detail": None}
-    try:
-        cleankeep.keep_boards(row["path"], g)
-    except OSError as e:
-        out["detail"] = f"graphloops の盤面を写せないので消さない（{e}）"
-        return out
     try:
         g.remove_worktree(source, row["path"])
     except gitx.GitError as e:
@@ -332,20 +325,14 @@ def retire(row, source, label, h=term, g=gitx, c=None, env=None):
     """部署の 1 行を消す: 部署の会話（行の former に載った前の会話と、今の会話）を drop_talks で消し、続けて remove で場所と窓と
     ローカルのブランチを消す。env は claude を呼ぶ環境で、config_dir を書かないアカウントの置き場をこの環境の CLAUDE_CONFIG_DIR で決める。
     打った会話の環境のままにせず、会話の一覧を読んだのと同じ環境を渡す（2026-10-17 に p2 の会話から打った --clean --apply が、main の
-    会話を p2 の置き場で探して「No job matching」で断られた）。graphloops の盤面も rm の前に写す（cleankeep.keep_boards。写せなければ
-    会話も場所も消さない）。会話の一時の置き場を写せない・rm が断る（未 push の commit など）なら、場所も消さない。
+    会話を p2 の置き場で探して「No job matching」で断られた）。会話の一時の置き場を写せない・rm が断る（未 push の commit など）なら、場所も消さない。
     {path, branch, removed, branch_deleted, detail}。"""
-    try:
-        boards = cleankeep.keep_boards(row["path"], g)
-    except OSError as e:
-        return {"path": row["path"], "branch": row["branch"], "removed": False, "branch_deleted": False,
-                "detail": f"graphloops の盤面を写せないので消さない（{e}）"}
     talks = list(row.get("former") or []) + ([{"id": row["session"], "config_dir": row["config_dir"]}] if row.get("session") else [])
     ok, notes = drop_talks(talks, source, g, c, env)
     if not ok:
         return {"path": row["path"], "branch": row["branch"], "removed": False, "branch_deleted": False, "detail": notes}
     seen = set(g.visited_branches(row["path"])) - {row["branch"]}   # 作業場を消すと reflog も消えるので先に読む
-    out = remove(row, source, label, h, g, boards=boards)
+    out = remove(row, source, label, h, g)
     if out["removed"]:
         out["detail"] = "。".join(x for x in (out["detail"], tidy_branches(source, seen, g)) if x) or None
     if notes:
@@ -390,20 +377,11 @@ def retire_lost(lost, source, h=term, g=gitx, c=None, env=None):
     return True, "。".join(done + ([swept] if swept else []))
 
 
-UNCOPIED = object()   # remove の boards の既定: 盤面をまだ写していない
-
-
-def remove(row, source, label, h=term, g=gitx, boards=UNCOPIED):
-    """候補の 1 行の場所を消し、ローカルのブランチも消す（先頭が行の head〔無ければ pr_head〕と同じときだけ）。消す前に graphloops の盤面を写す（cleankeep.keep_boards。写せなければ消さない）。
-    boards は呼び手が先に写した cleankeep.keep_boards の返り値（retire が rm の前に写す）。{path, branch, removed, branch_deleted, detail}。"""
+def remove(row, source, label, h=term, g=gitx):
+    """候補の 1 行の場所を消し、ローカルのブランチも消す（先頭が行の head〔無ければ pr_head〕と同じときだけ）。
+    {path, branch, removed, branch_deleted, detail}。"""
     path = row["path"]
     out = {"path": path, "branch": row["branch"], "removed": False, "branch_deleted": False, "detail": None}
-    if boards is UNCOPIED:
-        try:
-            boards = cleankeep.keep_boards(path, g)
-        except OSError as e:
-            out["detail"] = f"graphloops の盤面を写せないので消さない（{e}）"
-            return out
     try:
         h.remove_worktree(source, path, label)
     except (h.Error, OSError) as e:
@@ -420,8 +398,6 @@ def remove(row, source, label, h=term, g=gitx, boards=UNCOPIED):
         out["detail"] = f"場所は消したが、ローカルのブランチ {row['branch']} を消せなかった（{e}）"
     if not out["branch_deleted"] and not out["detail"]:
         out["detail"] = f"場所は消したが、ローカルのブランチ {row['branch']} の先頭が片付けを決めた時と違うので残した"
-    if boards:
-        out["detail"] = f"graphloops の盤面を {boards} に写した" + (f"。{out['detail']}" if out["detail"] else "")
     return out
 
 

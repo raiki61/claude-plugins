@@ -264,8 +264,7 @@ def annotate(companies, settings, g):
         c["inbox"] = inbox
         now = time.time()
         c["health"] = (health.inbox_notes(inbox, now) + health.due(c["skills"], records, now)
-                       + (health.kept_tmp(os.path.join(common, *cleankeep.KEPT_TMP), now)
-                          + health.boards_archive(os.path.join(common, *cleankeep.BOARDS_ARCHIVE)) if common else []))
+                       + (health.kept_tmp(os.path.join(common, *cleankeep.KEPT_TMP), now) if common else []))
         for d in c["departments"]:
             here = g.git_dir(d["path"]) if inbox else None
             d["queue"] = len(wakequeue.queued(inbox, here)) if here else 0
