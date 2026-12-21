@@ -73,7 +73,7 @@ def relaunch(a, ports, task, cfg, company, dept, chosen, why, head, settings, no
     if why == EARLY and rc not in (0, NOT_NOW):
         # 移せずに前の会話へ戻した。同じ先へは早めに移し直さない（区切りのたびに止めて戻すのを繰り返さない）。前に移せなかった
         # 先も覚えたまま足す（1 つだけ覚えると、2 つの先を交互に選び直す）。訳がアカウントに無くても覚える（accounts.kept）が、
-        # 持ち主か窓口が名指し直せば外れる（move._Once.prepare）
+        # 持ち主か窓口が名指し直せば外れる（move._Once.prepare）。窓の前に部署の会話でない会話が居て移せなかったとき（_foreign_front）も覚える
         provision.mark(dept["path"], company["root"], {wakenames.MOVE_KEPT: accounts.kept_with(attrs.get(wakenames.MOVE_KEPT), chosen)}, ports.git)
     if rc == NOT_NOW and not (a.if_changed or a.if_limited):
         # 予約する。ほかのアカウントへは、そのターンの終わりに待ち受けが移す（wake_handoff.move_due。名指さなければ、移す時に空いている
