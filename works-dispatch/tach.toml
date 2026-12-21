@@ -52,6 +52,11 @@ root_module = "allow"
 path = "cmdrun"
 depends_on = []
 
+# ツールを使う前のフックが、打つコマンドの字を 1 つずつのコマンドの語に分ける部品（selfreview_hook・reviewlaunch_hook が読む）
+[[modules]]
+path = "shellread"
+depends_on = []
+
 [[modules]]
 path = "filex"
 depends_on = []
@@ -417,7 +422,7 @@ depends_on = ["limits_entry", "limits_tabbar"]
 # wiring は段 5 の termsettings（herdr の設定を読む注記。wiring から分けた。タスク a1e13d）を読むので、termsettings の次に置く
 [[modules]]
 path = "wiring"
-depends_on = ["config", "filex", "ghx", "gitx", "termsettings", "limits", "limits_probe", "nodes.clean", "nodes.cost",
+depends_on = ["arsenalx", "config", "filex", "ghx", "gitx", "termsettings", "limits", "limits_probe", "nodes.clean", "nodes.cost",
     "nodes.prs", "ports", "selfreview", "tierx", "vendor.login_shell", "vscode"]
 
 # 段 6
@@ -477,7 +482,13 @@ depends_on = ["config", "gitx", "nodes.deliver", "nodes.launch", "nodes.provisio
 # 部署が PR を人に渡す gh のコマンドを、見直しの記録が無ければ止める、ツールを使う前のフック（入口）
 [[modules]]
 path = "selfreview_hook"
-depends_on = ["ghx", "gitx", "ports", "selfreview", "wiring"]
+depends_on = ["ghx", "gitx", "ports", "selfreview", "shellread", "wiring"]
+
+# 部署が deep-review・review-docs を無駄になりやすい形（持ち主への問いが開いている・メインブランチを取り込んでいない・同じ変更に
+# 前の実行が在る）で起動するのを、訳を書かせて止める、ツールを使う前のフック（入口）
+[[modules]]
+path = "reviewlaunch_hook"
+depends_on = ["arsenalx", "gitx", "ports", "roleopen", "selfreview", "shellread", "wiring"]
 
 # 段 7
 [[modules]]

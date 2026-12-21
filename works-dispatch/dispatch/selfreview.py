@@ -12,7 +12,7 @@
 - 祖先でなくても、メインブランチとの分かれ目から見た変更が先端の変更と同じ（gitx.change_id。リベースしただけ）なら通す。
 
 費用の目安（COST）: 毎 push にかけず、人に渡す前に 1 回、その後に大きく直したらもう 1 回、先端が変わっていなければかけ直さない
-（2026-12-15、guided-resolver の窓口からのタスク d51014）。
+（2026-12-15、guided-resolver の窓口からのタスク d51014）。同じ変更へのかけ直しには訳を 1 行書かせる（打つ前のフック reviewlaunch_hook.py）。
 """
 
 import arsenalx
@@ -30,15 +30,17 @@ class Missing(Exception):
     """先端につながる deep-review の実行が無いか、arsenal の記録を読めない。文は止める訳。"""
 
 
-def find(path, base, head, records, g=gitx):
-    """records（arsenalx.completed_runs の並び）から、head（部署の先頭）につながる deep-review の実行を 1 つ選ぶ。base はメインブランチの
-    ref（例 origin/main）。祖先の物のうち後の commit の少ない物を先に、無ければ変更が同じ（リベースしただけ）物。
+def find(path, base, head, records, g=gitx, workflow=WORKFLOW):
+    """records（arsenalx.completed_runs の並び）から、head（部署の先頭）につながる workflow の実行を 1 つ選ぶ。base はメインブランチの
+    ref（例 origin/main）。祖先の物のうち後の commit の少ない物を先に、無ければ変更が同じ（リベースしただけ）物。ファイルを丸ごと見た
+    実行（arsenalx.read_change が偽）はブランチの変更を見ていないので数えない。
     {"run": 実行 ID, "reviewed": 見た commit, "after": 後に足した commit の「短い id 件名」の並び}。無ければ None。"""
     fork = g.merge_base(path, base, head)
     seen, same, best, mine = set(), None, None, []
     for r in records:
         commit = arsenalx.commit_of(r)
-        if r.get("workflow_name") != WORKFLOW or r.get("status") != "completed" or not commit or commit in seen:
+        if (r.get("workflow_name") != workflow or r.get("status") != "completed" or not commit or commit in seen
+                or not arsenalx.read_change(r)):
             continue
         seen.add(commit)
         if not g.rev(path, commit):
@@ -73,12 +75,12 @@ def check(path, base, head, folder, g=gitx, runs=arsenalx.completed_runs):
     return found
 
 
-def found_text(found, head):
-    """見つけた実行を 1 行にする（--land の出力と結果報告の項目）。"""
+def found_text(found, head, workflow=WORKFLOW):
+    """見つけた実行を 1 行にする（--land の出力・結果報告の項目・かけ直しを止める訳）。"""
     after = found["after"]
     tail = (f"。その後に足した commit {len(after)} 件: " + "、".join(after[:5]) + ("…" if len(after) > 5 else "")) if after else \
         "。その後に足した commit は無い"
-    return f"{WORKFLOW} の実行 {found['run']}（見た commit {found['reviewed'][:12]}、今の先頭 {head[:12]}{tail}）"
+    return f"{workflow} の実行 {found['run']}（見た commit {found['reviewed'][:12]}、今の先頭 {head[:12]}{tail}）"
 
 
 def missing_text(why):
