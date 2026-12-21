@@ -114,21 +114,44 @@ def resolve(value, cwd):
 
 
 def check_path(tool, value, cwd):
-    p = resolve(value, cwd)
-    if p is not None and is_wide(p):
-        raise Hit(tool, p)
+    for word in braces(value or ""):
+        p = resolve(word, cwd) if value is not None else None
+        if p is not None and is_wide(p):
+            raise Hit(tool, p)
+
+
+BRACES_MAX = 256   # 1 つの語の波括弧を開く数の上限。超えたら残りの波括弧を * と読む(止める側に倒す)
+BRACE_RE = re.compile(r"(?<!\$)\{([^{}]*)\}")   # 一番内側の波括弧(${名前} は変数なので外す)
+
+
+def braces(word):
+    """シェルの波括弧(~/{*,.*}・~/{,.}*)を、開いた後の語の並びにする。{a..z} の並びは * と読む。"""
+    out, todo = [], [word]
+    while todo:
+        w = todo.pop()
+        m = next((m for m in BRACE_RE.finditer(w) if "," in m.group(1) or ".." in m.group(1)), None)
+        if m is None:
+            out.append(w)
+            continue
+        parts = m.group(1).split(",") if "," in m.group(1) and len(out) + len(todo) < BRACES_MAX else ["*"]
+        todo += [w[:m.start()] + part + w[m.end():] for part in parts]
+    return out
+
+
+BRACKET_RE = re.compile(r"\[[!^]?\]?(?:\[:\w+:\]|[^\]])*\]")   # 角括弧の型([a-z]・[!.]・[]x]・[[:alnum:]])
 
 
 def takes_all(part):
     """区切り 1 つ分の型が、名前を 1 字も決めずにフォルダの中を全部取るか(*・?*・[a-z]*・.*)。空の区切り(末尾の /)と . も、場所を狭めない。"""
-    return re.sub(r"\[[^\]]*\]|[*?]", "", part) in ("", ".")
+    return BRACKET_RE.sub("", part).replace("*", "").replace("?", "") in ("", ".")
 
 
 def shell_start(pattern):
     """シェルが開く型の起点。末尾の「中を全部取る区切り」を落とす: ~/* と /Users/*/* は ~ と /Users の中を全部探すのと同じ。
     名前を決める区切り(~/.claude*/settings.json・~/*/x)は、開いた先がその名前の物だけなので型のまま残す。** は、シェルの設定
     (globstar・zsh)によってその場所の下を全部たどるので、後ろに名前が在っても手前のフォルダを起点と見る。"""
-    parts = pattern.split("/")
+    # 文字クラスの角括弧は ? と読む(is_wide の fnmatch は [[:alnum:]] を読めない)
+    parts = BRACKET_RE.sub(lambda m: "?" if "[:" in m.group(0) else m.group(0), pattern).split("/")
     deep = next((i for i, part in enumerate(parts) if len(part) > 1 and set(part) == {"*"}), len(parts))
     parts = parts[:deep]
     while parts and takes_all(parts[-1]):

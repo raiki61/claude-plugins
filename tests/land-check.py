@@ -138,6 +138,11 @@ def inner_names(text):
     return names
 
 
+def odd_fails(out):
+    """名前と食い違いの間に「 — 」の無い赤の行（ANY_FAIL に当たり FAIL_LINE に当たらない行）の、FAIL の後ろの字の並び。"""
+    return [line[len("  FAIL "):].strip() for line in out.splitlines() if ANY_FAIL.match(line) and not FAIL_LINE.match(line)]
+
+
 def inner_fails(out, name):
     """tests/run.sh の赤の検査 name の、捕った出力（赤の行の次から、次の検査の行の前まで）から、中で落ちたテストの名前を拾う。
     unittest・pytest・台本の赤の行が無ければ、最初の AssertionError か Error の行を 1 つ返す（Python のその場の検査の多くはこれで落ちる）。"""
@@ -190,7 +195,7 @@ def judge(out, rc, known):
             stop.append("一覧に在るのに緑: %s（直したなら tests/land-known-red.txt から消す）" % k)
         else:
             notes.append("一覧に在るが、この回は走らなかった（止めない）: %s" % k)
-    odd = len(ANY_FAIL.findall(out)) - len(fails)
+    odd = len(odd_fails(out))
     if odd:
         stop.append("名前と食い違いの間に「 — 」の無い赤の行が %d 行（一覧と照合できない。tests/run.sh の出力で「  FAIL 」の行を見る）" % odd)
     tail = " / ".join(out.strip().splitlines()[-3:])

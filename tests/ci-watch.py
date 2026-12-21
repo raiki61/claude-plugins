@@ -189,16 +189,19 @@ def failed_names(bad, runner):
     """落ちた job の並び（bad_jobs）から、落ちた試験の名前の (集まり, 全部を読めたか)。名前は job のログから tests/land-check.py の
     inner_names で拾う（unittest・pytest・tests/run.sh が落ちた試験を出す機械向けの口は無く、ログの字しか無い。OS の job で同じ試験が
     落ちても 1 つに数える）。名前の無い落ちた job は「<job> の <落ちた step>」を 1 つの名前とする（どの job が落ちたかまでは分かる）。
-    取り消された job が在れば、そこで落ちるはずの試験が見えないので、全部を読めたとは言わない。ログを読めなければ RuntimeError。"""
+    step の途中で取り消された job（時間切れなど）も同じに数える。取り消された job が在れば、そこで落ちるはずの試験が見えないので、
+    全部を読めたとは言わない。ログを読めなければ RuntimeError。"""
     names, whole = set(), bool(bad)
     for job in bad:
         if job.get("conclusion") == "cancelled":
             whole = False
-            continue
+            if not job.get("steps"):   # ランナーを割り当てられなかった job（unstarted_count）
+                continue
         # 1 行は「<job>\t<step>\t<時刻> <出力の行>」（gh run view --log-failed）
         log = re.sub(r"^[^\t\n]*\t[^\t\n]*\t\ufeff?(?:\S+Z )?", "", gh(["run", "view", "--job", str(job["databaseId"]), "--log-failed"], runner), flags=re.M)
-        steps = [s["name"] for s in job.get("steps") or [] if s.get("conclusion") in RED]
-        names |= set(land_check.inner_names(log.replace("\r\n", "\n"))) or {f"{job['name']} の {'・'.join(steps) or '（落ちた step 無し）'}"}
+        steps = [s["name"] for s in job.get("steps") or [] if s.get("conclusion") in (*RED, "cancelled")]
+        log = log.replace("\r\n", "\n")
+        names |= set(land_check.inner_names(log) + land_check.odd_fails(log)) or {f"{job['name']} の {'・'.join(steps) or '（落ちた step 無し）'}"}
     return names, whole
 
 
@@ -438,7 +441,8 @@ def covering(log, key):
         kin = family(rows, root)
         ids |= kin
         asks_often = not key.endswith(OFTEN_KEY) and any(k.endswith(OFTEN_KEY) for k in log["keys"][root])
-        still.update({r["id"]: r for r in log["open"] if r["id"] in kin and not (asks_often and "answer_wait" in r)})
+        still.update({r["id"]: r for r in log["open"] if r["id"] in kin
+                      and not (asks_often and r["id"] != root and "answer_wait" in r)})
     still = [r for r in log["open"] if r["id"] in still]
     # 閉じた時刻は、閉じたと数える行（deliver.closed_ids と同じ見分け。知らせられなかった結果報告と --for の返しは数えない）の時刻
     at = [r["at"] for r in rows if isinstance(r.get("at"), (int, float)) and deliver.closed_ids([r]) & ids]
@@ -466,7 +470,7 @@ def save_state(path, told, limited=None):
     """limited は利用制限か通信の失敗に当たり始めた時刻（読めた回は None で、覚えた時刻を消す）。"""
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"told": {k: told[k] and sorted(told[k]) for k in sorted(told)}, **({"limited": limited.timestamp()} if limited else {})}, f, ensure_ascii=False, indent=1)
+        json.dump({"told": {k: None if told[k] is None else sorted(told[k]) for k in sorted(told)}, **({"limited": limited.timestamp()} if limited else {})}, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
 
 
