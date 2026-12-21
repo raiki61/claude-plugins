@@ -62,6 +62,15 @@ class Bash(unittest.TestCase):
         "find ~/* -name x",
         "grep -rn needle /Users/*",
         "rg needle /*",
+        # シェルが開く型: 名前を決めない区切りで終わる物・WIDE のどれかに開きうる物・下を全部たどりうる **
+        "grep -rn needle /home/*/",
+        "grep -rn needle /home/*/*",
+        "grep -rn needle ~/.*",
+        "grep -rn needle ~/.[!.]*",
+        "grep -rn needle /hom*",
+        "grep -rn needle /*/tester",
+        "grep -rn needle ~/**/settings.json",
+        "find ~/src*/.. -name x",
         "bash -o pipefail -c 'find / -name x'",
         "bash -euo pipefail -c 'find ~ -name x'",
         # Linux の / の直下の大きいフォルダ
@@ -109,6 +118,12 @@ class Bash(unittest.TestCase):
         "git status",
         "cat <<'EOF'\nfind / -name x\nEOF",
         "find ~/src/* -name x",
+        # シェルが開く型でも、区切りが名前を決めていれば開いた先はその名前の物だけ
+        "grep -rl needle ~/.claude*/settings.json",
+        "grep -rn needle ~/*/settings.json",
+        "grep -rn needle /home/tester/.claude*",
+        "find ~/.claude*/projects -name x",
+        "rg needle /home/*/src",
         "git log | grep -i needle",
         "find /usr/local/lib -name x",
         "find /c/Users/tester/src -name x",

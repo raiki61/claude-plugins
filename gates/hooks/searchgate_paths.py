@@ -2,6 +2,7 @@
 
 入口は search-gate.py(このファイルはその部品。分けた形は search-gate.py の docstring の終わり)。
 """
+import fnmatch
 import os
 import posixpath
 import re
@@ -93,6 +94,9 @@ class Hit(Exception):
     """止める起点が見つかった(args[0] はツールの名前、args[1] は起点の正規の形)。"""
 
 
+SHELL_GLOB = "*?["   # シェルが開く型の字
+
+
 def resolve(value, cwd):
     """起点の語 → 比べる形の絶対パス。決まらなければ None(止めない)。"""
     if value is None:
@@ -100,9 +104,8 @@ def resolve(value, cwd):
     v = expand_home(value).replace("\\", "/")
     if "$" in v or "`" in v:
         return None
-    if any(ch in v for ch in "*?["):
-        # シェルが開く型(~/*・/Users/*)は、型を含む区切りの前のフォルダの中を全部探すのと同じ
-        v = glob_root(v, "*?[")
+    if any(ch in v for ch in SHELL_GLOB):
+        v = shell_start(v)
     if not is_abs(v):   # C:\x も C:/x と同じく絶対(cwd に繋がない)
         if not cwd:
             return None
@@ -112,16 +115,43 @@ def resolve(value, cwd):
 
 def check_path(tool, value, cwd):
     p = resolve(value, cwd)
-    if p is not None and key(p) in WIDE:
+    if p is not None and is_wide(p):
         raise Hit(tool, p)
 
 
-def glob_root(pattern, chars="*?[{"):
-    """Glob の型から、字のまま決まる頭の部分(最初の chars〔型の字〕を含む区切りの前まで)。"""
+def takes_all(part):
+    """区切り 1 つ分の型が、名前を 1 字も決めずにフォルダの中を全部取るか(*・?*・[a-z]*・.*)。空の区切り(末尾の /)と . も、場所を狭めない。"""
+    return re.sub(r"\[[^\]]*\]|[*?]", "", part) in ("", ".")
+
+
+def shell_start(pattern):
+    """シェルが開く型の起点。末尾の「中を全部取る区切り」を落とす: ~/* と /Users/*/* は ~ と /Users の中を全部探すのと同じ。
+    名前を決める区切り(~/.claude*/settings.json・~/*/x)は、開いた先がその名前の物だけなので型のまま残す。** は、シェルの設定
+    (globstar・zsh)によってその場所の下を全部たどるので、後ろに名前が在っても手前のフォルダを起点と見る。"""
+    parts = pattern.split("/")
+    deep = next((i for i, part in enumerate(parts) if len(part) > 1 and set(part) == {"*"}), len(parts))
+    parts = parts[:deep]
+    while parts and takes_all(parts[-1]):
+        parts.pop()
+    return "/".join(parts) or ("/" if pattern.startswith("/") else ".")
+
+
+def is_wide(path):
+    """比べる形の絶対パスが WIDE のどれかか。シェルが開く型が残っていれば、開いた先に WIDE のどれかが入りうるか(/hom*・/*/<利用者>)。"""
+    k = key(path)
+    if not any(ch in k for ch in SHELL_GLOB):
+        return k in WIDE
+    parts = k.split("/")
+    return any(len(parts) == len(w) and all(map(fnmatch.fnmatchcase, w, parts)) for w in (p.split("/") for p in WIDE))
+
+
+def glob_root(pattern):
+    """Glob のツールの型から、字のまま決まる頭の部分(最初の型の字を含む区切りの前まで)。このツールはそこから下を全部たどって型に当てるので、
+    型の後ろに名前が在っても起点は狭まらない(シェルが開く型の shell_start と違う)。"""
     parts = pattern.replace("\\", "/").split("/")
     head = []
     for part in parts:
-        if any(ch in part for ch in chars):
+        if any(ch in part for ch in "*?[{"):
             break
         head.append(part)
     if len(head) == len(parts):
