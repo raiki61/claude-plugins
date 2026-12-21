@@ -11,7 +11,7 @@ import gitx
 import rolelaunch
 import roleload
 from nodes import provision, role, tree
-from ports import chat
+from ports import chat, chat_price
 
 
 def shape_at(cwd, attrs, env):
@@ -49,7 +49,7 @@ def launch_key(cwd, attrs, env=os.environ):
     return rolelaunch.launch_key(the_role, role.duty_of(info.get("skills", []), attrs.get("name")), rolelaunch.own_of(attrs))
 
 
-def keepalive_of(cwd, attrs, env=os.environ, read=chat.CACHE_READ_RATE):
+def keepalive_of(cwd, attrs, env=os.environ, read=chat_price.CACHE_READ_RATE):
     """その場所の部署か窓口の keepalive（rolelaunch.keepalive_for の {every, text, ttl, limit}）。送らない・会社の形を読めない・属性に役が無いときは
     None。寿命の値が読めずに送らないときは、その訳を注記に出す。read は会話のモデルのキャッシュの読みの倍率。窓口も読む（タスクは
     受けないが、出したタスクの返事を待つ間に送る。wake_warm.warm_for）。窓口は部署でないので受け持ちを引かず、役の値だけで決める

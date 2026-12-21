@@ -1,6 +1,6 @@
 """Claude Code への口。dispatch で Claude Code を呼ぶ・その設定を触るのはこの 1 か所だけ。書くのは、裏の会話（claude --bg）を
 止める stop と消す rm の 2 つ。フォルダの信頼の印は claudex_trust.py、会話の処理を ps で読むのは claudex_proc.py、設定のフォルダと
-会話の記録を読むのは claudex_talk.py に分けてある。
+会話の記録を読むのは claudex_talk.py、モデルごとのキャッシュの値段は claudex_price.py に分けてある。
 
 開いている会話は `claude agents --json` で読む。Claude Code の文書は、これを外から会話の状態を読む公式の口としている。
 返る 1 件の形は、2026-10-14 に 2.1.299 で見た `{"pid", "cwd", "kind", "startedAt", "sessionId", "name", "status"}`。
@@ -70,11 +70,6 @@ MODEL_WINDOW, NO_1M_ENV, NO_1M_WINDOW = 1000000, "CLAUDE_CODE_DISABLE_1M_CONTEXT
 # 自動の compact は窓のこの量だけ手前で打つ（同じ文書の「On auto at 400K, compaction runs at about 367K」「compaction runs at about
 # 967K」）。割合が窓からこの量を引いた所より上なら、その所で止まる（「higher ones stop at its default threshold」）
 AUTO_COMPACT_BUFFER = 33000
-# キャッシュの書き込みと読みの値段の、ふつうの入力の値段への倍率（寿命の秒 → 書き込みの倍率）。読みはモデルで違い、表に無いモデルは
-# 0.1 倍（https://platform.claude.com/docs/en/about-claude/pricing の「Model pricing」の表と注。2026-10-23 に読んだ）。表の鍵はモデルの名前の頭
-CACHE_WRITE_RATE = {300: 1.25, 3600: 2.0}
-CACHE_READ_RATE = 0.1
-CACHE_READ_RATES = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05, "claude-fable-5-1": 0.025, "claude-mythos-5-1": 0.025}
 LOCAL_SETTINGS = ".claude/settings.local.json"   # リポジトリの中の、会話が書くローカルだけの設定（許可の記録など。commit しない）
 AGENT_WORKTREES = (".claude", "worktrees")   # リポジトリの中の、isolation: worktree のサブエージェントの作業場を切る置き場（https://code.claude.com/docs/en/worktrees ）
 # 会話が起動するときにしか読まないファイル（/clear では読み直さない）。.claude/ の下（役の定義・設定・フックなど）と、ルートのこれら
@@ -460,11 +455,6 @@ def in_subagent(payload):
     会話の id と場所を本体と同じにして動く（2026-10-24、my_notes のタスク 5ccb69 の部署の記録で、サブエージェントの compact の 1〜2 秒後に
     待ち受けが立ち直っていた）。"""
     return bool(payload.get("agent_id"))
-
-
-def read_rate(model):
-    """そのモデルのキャッシュの読みの値段の、入力の値段への倍率（CACHE_READ_RATES。表に無い・分からなければ CACHE_READ_RATE）。"""
-    return next((r for k, r in CACHE_READ_RATES.items() if (model or "").startswith(k)), CACHE_READ_RATE)
 
 
 PRE_TOOL = "PreToolUse"   # ツールを使う前のフック（部署が人に PR を渡す gh のコマンドを止める selfreview_hook.py・レビューの起動を止める reviewlaunch_hook.py）

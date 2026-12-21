@@ -123,6 +123,10 @@ depends_on = ["installed"]
 path = "vscode"
 depends_on = []
 
+[[modules]]
+path = "claudex_price"
+depends_on = []
+
 # libs/claude-auth/claude_auth.py の写し（別プロセスの claude を起動するときに認証だけを子の環境へ足す）
 [[modules]]
 path = "vendor.claude_auth"
@@ -215,7 +219,7 @@ depends_on = ["filex", "gitx"]
 
 [[modules]]
 path = "ports"
-depends_on = ["claudex", "claudex_proc", "claudex_talk", "claudex_trust", "herdr"]
+depends_on = ["claudex", "claudex_price", "claudex_proc", "claudex_talk", "claudex_trust", "herdr"]
 
 # 人にレビューを頼む前の見直し（deep-review）の記録を arsenal の記録から探す。--land・--deliver・selfreview_hook が口の束（wiring）から呼ぶ
 [[modules]]

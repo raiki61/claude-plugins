@@ -20,6 +20,9 @@ docs/standards/breakage-detection.md）。
 - 役の本文の字数（oversize）: 役の本文を足すフック（role_hook.py）が部署と窓口に足した文が chat.CONTEXT_LIMIT 字を超えると、会話には
   頭の chat.CONTEXT_PREVIEW 字と保存先のパスしか入らず、後ろの手順が黙って落ちる。フックが超えた場所を受信箱の SIZES_DIR に 1 つずつ
   控え（note_size。収まれば消す）、ここで出す。控えた場所が無くなった（部署が畳まれた）物は、読むときに消す。
+- 値段の分からないモデル（unpriced）: 借りるか買うかの部品が答えず、読みの倍率も chat_price の表に無いモデルの会話に keepalive を送ると、
+  上限は仮の倍率（CACHE_READ_RATE）で決まる。待ち受けがログの keepalive の行に残したモデルの名前を、RECENT_HOURS 時間以内の物だけ出す。
+  表に足した版では出さない。
 """
 
 import errno
@@ -32,7 +35,7 @@ import filex
 import wakenames
 import wakequeue
 from nodes import start
-from ports import chat
+from ports import chat, chat_price
 
 BACKGROUND = ("moves", "retires", "takes")   # 受信箱の下の、裏の処理の出力の置き場（limit_hook.py・wake_hook.py と同じ名前）
 FINE = (0, wakenames.NOT_NOW)
@@ -293,8 +296,19 @@ def oversize(inbox):
     return out
 
 
+def unpriced(inbox, now):
+    """読みの倍率の分からないまま keepalive の上限を決めたモデルの注記の並び（モデルごとに 1 行）。"""
+    rows = filex.read_jsonl(os.path.join(inbox, wakenames.LOG)).rows
+    models = {r["unpriced"] for r in rows if r.get("kind") == "keepalive" and isinstance(r.get("unpriced"), str)
+              and now - (r.get("at") or 0) <= RECENT_HOURS * 3600}
+    return [f"モデル {m} のキャッシュの読みの値段が分からず、keepalive を続けて送る本数の上限を入力の {chat_price.CACHE_READ_RATE} 倍と仮に置いて決めた。"
+            "公式の倍率（https://platform.claude.com/docs/en/about-claude/pricing ）を works-dispatch の dispatch/claudex_price.py の"
+            " CACHE_READ_RATES に足し、rent-or-buy の bin/rent-or-buy snapshot で部品の値段表の写しも取り直す"
+            for m in sorted(models) if chat_price.read_rate(m) is None]
+
+
 def inbox_notes(inbox, now):
-    """受信箱 1 つの注記（裏の処理・順番待ち・ログの大きさ・役の本文の字数）。"""
+    """受信箱 1 つの注記（裏の処理・順番待ち・ログの大きさ・役の本文の字数・値段の分からないモデル）。"""
     if not inbox or not os.path.isdir(inbox):
         return []
-    return background(inbox, now) + stale_queue(inbox, now) + growth(inbox) + oversize(inbox)
+    return background(inbox, now) + stale_queue(inbox, now) + growth(inbox) + oversize(inbox) + unpriced(inbox, now)

@@ -69,7 +69,7 @@ KINDS = {
     "keepalive": None,    # 待ち受けが仕事の終わらない部署・窓口に keepalive を送った（ask に受けているタスク、sent に何回目か、
                           # tasks に待つ物〔裏の処理の id、受けたタスクの ask:<タスク番号>、出したタスクの child:<タスク番号>、保留のタスクの parked:<タスク番号>〕。
                           # 借りるか買うかの部品が答えたら spent に送った費用の累計〔ドル〕と reason に部品の訳、答えなければ limit に上限と
-                          # fixed に答えない訳。compact に compact を打たなかった・打った訳〔部品の reason か聞けなかった訳〕。
+                          # fixed に答えない訳、読みの倍率の分からないモデルなら unpriced にその名前。compact に compact を打たなかった・打った訳〔部品の reason か聞けなかった訳〕。
                           # status stopped は止めた〔部品が buy と答えたか上限〕、skipped は送らなかった〔detail に訳〕、asked は keepalive の
                           # 代わりに compact の焦点を問うた、answered は問いへの答え〔answer〕を読んで部品に聞き直した、compacted は判断で
                           # compact を打った、compact-failed は判断で付けた compact の印を打てずに外した〔detail に訳〕。asked と compacted の

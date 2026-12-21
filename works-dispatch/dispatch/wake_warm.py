@@ -13,7 +13,7 @@ import filex
 import gitx
 import placeattrs
 import roleshape
-from ports import chat, chat_proc, chat_talk
+from ports import chat, chat_price, chat_proc, chat_talk
 import wakenames
 import wakequeue
 import wakestate
@@ -80,9 +80,11 @@ class Warm:
     長い待ちの時計を戻さない）。"""
 
     def __init__(self, got, payload, conf, tasks, now=time.time, attrs_of=placeattrs.read, plan=None, compact=False, fixed=None,
-                 compact_with=None, line=None, ended=False, running=None):
+                 compact_with=None, line=None, ended=False, running=None, unpriced=None):
         self.got, self.payload, self.conf, self.tasks, self.now, self.attrs_of = got, payload, conf, tasks, now, attrs_of
         self.running = running   # ターンの終わりに裏で動いていた処理の数（chat_talk.running_tasks。分からなければ None）
+        # 上限で止める待ちの行に足す、読みの倍率の分からないモデルの名前（health.unpriced が注記に出す）
+        self.unpriced = {"unpriced": unpriced} if unpriced else {}
         self.plan, self.compact, self.fixed = plan, compact, fixed   # fixed は plan が無い訳（ログの行に添える）
         self.ended = ended and line is not None   # ターンの終わりの強制の線の判断（_turn_end）をまだしていない
         self.line = line   # 強制の線（トークン。forced_line。分からなければ None）
@@ -154,7 +156,8 @@ class Warm:
                 self._log(attrs, sent=state["sent"], spent=state["spent"], status="stopped", reason=self.plan["reason"],
                           detail=f"借りるか買うかの部品が止めると答えた（{self.plan['why']}）")
             else:
-                self._log(attrs, sent=state["sent"], limit=self.conf["limit"], status="stopped", detail="送る本数の上限に着いた")
+                self._log(attrs, sent=state["sent"], limit=self.conf["limit"], status="stopped", detail="送る本数の上限に着いた",
+                          **self.unpriced)
             return None
         return self._send(attrs, state, self.conf["text"], **({"compact": self.compact_note} if self.compact_note else {}))
 
@@ -167,7 +170,7 @@ class Warm:
         if self.plan:
             extra.update(spent=spent, reason=self.plan["reason"])
         else:
-            extra.update(limit=self.conf["limit"], fixed=self.fixed)
+            extra.update(limit=self.conf["limit"], fixed=self.fixed, **self.unpriced)
         self._log(attrs, sent=state["sent"] + 1, **extra)
         return text
 
@@ -312,7 +315,9 @@ def warm_for(got, payload, conf_of=roleshape.keepalive_of, attrs_of=placeattrs.r
             wakestate.waiting_note(got["inbox"], got["place"], got["session"], attrs.get("ask"), tasks, now(), chat_talk.transcript(payload))
     except OSError as e:
         filex.warn(f"注記: 裏の処理を残したターンの控えを書けない（{e}）")   # --tree に長い待ちが出ないだけ
-    conf = conf_of(got["cwd"], attrs, read=chat.read_rate(chat_talk.last_model(payload)))   # 上限は会話のモデルの読みの値段で決める
+    model = chat_talk.last_model(payload)
+    rate = chat_price.read_rate(model)
+    conf = conf_of(got["cwd"], attrs, read=chat_price.CACHE_READ_RATE if rate is None else rate)   # 上限は会話のモデルの読みの値段で決める
     work = work_of(got, attrs) if conf else []   # ログを読む（awaited）のは keepalive を送りうる場所だけ
     why = work_unwanted(got, attrs) if conf else "rent-or-buy を切っている（役か受け持ちの rent_or_buy = false）か、会社の形か寿命の値が読めない"
     if not why and not chat_talk.transcript(payload):
@@ -331,7 +336,8 @@ def warm_for(got, payload, conf_of=roleshape.keepalive_of, attrs_of=placeattrs.r
             wakestate.compact_note(got["inbox"], got["place"], got["session"], asked=mine["asked"], deferred=mine["deferred"],
                               judged=mine["judged"])
     return Warm(got, payload, conf, tasks + work, now=now, attrs_of=attrs_of, plan=plan,
-                compact=bool(plan) or line is not None, fixed=fixed, line=line, ended=ended, running=count)
+                compact=bool(plan) or line is not None, fixed=fixed, line=line, ended=ended, running=count,
+                unpriced=model if rate is None else None)
 
 
 def ours(payload, conf):

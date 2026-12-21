@@ -10,7 +10,7 @@ import re
 
 import known_keys
 from nodes.role import EFFORTS, INHERIT, rent_or_buy_of
-from ports import chat
+from ports import chat, chat_price
 
 # 部署を起動するときに必ず効かせる設定の鍵。役の設定より強い（裏の会話が自分で worktree を作らず、先に作った作業場で働くため）
 FIXED = chat.FIXED_SETTINGS
@@ -142,12 +142,12 @@ KEEPALIVE_MARGIN = 60
 KEEPALIVE_TEXT = "keepalive ping, no action needed. Use no tools. Reply with exactly: waiting"
 
 
-def keepalive_for(role, duty=None, notes=None, read=chat.CACHE_READ_RATE, env=None):
+def keepalive_for(role, duty=None, notes=None, read=chat_price.CACHE_READ_RATE, env=None):
     """部署か窓口の keepalive の {every: 秒, text: 字, ttl: 秒, limit: 続けて送る本数の上限}。送らないなら None。会社の形に何も
     書かなくても送り、役か受け持ちの rent_or_buy = false（rent_or_buy_of）だけが止める。every はキャッシュの寿命（cache_ttl。会話の
     環境変数 env と、役と受け持ちの設定を重ねた promptCacheTtl〔_layered〕から読む）から KEEPALIVE_MARGIN を引いた秒で、借りるか買うかの
     部品が答えないときの控え。寿命が無い・分からないなら、送っても寿命の切れた後に届くので送らず、訳を notes（並び）に足す。read は
-    会話のモデルのキャッシュの読みの倍率（chat.read_rate）。"""
+    会話のモデルのキャッシュの読みの倍率（chat_price.read_rate）。"""
     if not rent_or_buy_of(role, duty):
         return None
     ttl, why = cache_ttl_for(role, duty, env)
@@ -157,8 +157,8 @@ def keepalive_for(role, duty=None, notes=None, read=chat.CACHE_READ_RATE, env=No
         return None
     # 続けて送るのは、送った分の読みの値段が、切れたときの書き直し 1 回の値段に届くまで（スキーのレンタルと購入の問題の、借り続けて
     # 買値に届いたら買う手。待ちの長さを知らなくても、最善の手の 2 倍の費用で収まる）。読みが 0.1 倍のモデルで 5 分なら 13 本、1 時間なら
-    # 20 本。0.05 倍（Opus 5.5・Sonnet 5.5）なら 25 本と 40 本
-    limit = math.ceil(chat.CACHE_WRITE_RATE[ttl] / read)
+    # 20 本。0.05 倍なら 25 本と 40 本、0.025 倍なら 50 本と 80 本（どのモデルが何倍かは chat_price）
+    limit = math.ceil(chat_price.CACHE_WRITE_RATE[ttl] / read)
     return {"every": ttl - KEEPALIVE_MARGIN, "text": KEEPALIVE_TEXT, "ttl": ttl, "limit": limit}
 
 
