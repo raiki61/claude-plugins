@@ -275,7 +275,11 @@ def told_while_open():
 
 
 OFTEN = f"{TEST['path']}{cw.OFTEN_KEY}"
-WAIT = {"kind": "waiting", "why": "持ち主の答え", "parked": True, "at": 1.0}
+
+
+def waiting(ask_id):
+    """人の回答待ち（--wait）の行。台帳は行を時刻の順に読むので、下のタスク（9:05 まで）を回した後の時刻にする。"""
+    return {"kind": "waiting", "id": ask_id, "why": "持ち主の答え", "parked": True, "at": _at((9, 6))}
 
 
 def by_cause():
@@ -284,13 +288,13 @@ def by_cause():
     ask = {"kind": "ask", "status": "queued", "id": "20261019-000000-aaaaaa", "title": TITLE, "at": _at((9, 0))}
     # ほかの件（前の緑からの赤・赤が多い）だけを載せたタスクと、鍵の行の無い前の版のタスクは、開いていても黙らせない
     for keys in ((f"{TEST['path']}:red:1", OFTEN), (OFTEN,), ()):
-        d = setup(handed(ask, keys=keys) + [{**WAIT, "id": ask["id"]}])
+        d = setup(handed(ask, keys=keys) + [waiting(ask["id"])])
         fake = Fake(d, [TEST], red)
         go(fake)
         check(go(fake)[0] == 1, f"ほかの件のタスク {keys} が開いているだけで、赤を黙った")
     # 赤と「赤が多い」を一緒に載せたタスクが、持ち主への問いを生んで閉じた: 問いが答え待ちでも、閉じた後に決着した赤は知らせる
     child = {"kind": "ask", "status": "queued", "id": "20261019-000000-bbbbbb", "title": "問い", "cause": ask["id"], "at": _at((9, 5))}
-    d = setup(handed(ask, keys=(KEY, OFTEN)) + [child, {**WAIT, "id": child["id"]}, {"kind": "deliver", "ask": ask["id"], "at": _at((9, 10))}])
+    d = setup(handed(ask, keys=(KEY, OFTEN)) + [child, waiting(child["id"]), {"kind": "deliver", "ask": ask["id"], "at": _at((9, 10))}])
     cw.save_state(os.path.join(d, cw.STATE), {KEY: None, OFTEN: None})
     fake = Fake(d, [TEST], {1: list(red[1])})
     code, out = go(fake)
@@ -299,7 +303,7 @@ def by_cause():
     code, out = go(fake)
     check(code == 1 and "run 8" in out, f"「赤が多い」の回答待ちが、閉じた後に決着した赤を黙らせた: {code} {out}")
     # 赤を直すタスクそのもの（回したタスク）が答え待ちなら、同じ赤は黙る
-    d2 = setup(handed(ask, keys=(KEY, OFTEN)) + [{**WAIT, "id": ask["id"]}])
+    d2 = setup(handed(ask, keys=(KEY, OFTEN)) + [waiting(ask["id"])])
     cw.save_state(os.path.join(d2, cw.STATE), {KEY: None, OFTEN: None})
     code, out = go(Fake(d2, [TEST], red))
     check(code == 0, f"回したタスクそのものが答え待ちなのに、同じ赤を知らせ直した: {code} {out}")
