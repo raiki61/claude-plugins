@@ -78,7 +78,7 @@ id・依頼元〔呼んだ会話〕）を書く（会社の形の設計 4.2）�
         python3 dispatch.py --retire <部署> [--dry-run]（畳む部署の会話を止めてから、--clean と同じ決まりで片付ける）
         python3 dispatch.py --land <部署> [--repo OWNER/NAME か代表の clone] [--dry-run]
         python3 dispatch.py [--repo 代表の clone] --queue-run -- <コマンド> [<引数> ...]（外のツールが --land と同じ列に並んで走る。queuerun.py）
-        python3 dispatch.py --reorg [--name <新しい名前>] [--role <役>] [--persistent | --ephemeral] [--boss <依頼元> [--boss-account <名>]] [--dry-run]
+        python3 dispatch.py --reorg [--name <新しい名前>] [--role <役>] [--persistent | --ephemeral] [--boss <依頼元> [--boss-account <名>]] [--seat] [--dry-run]
         python3 dispatch.py --desk [<名前>] [--role <役>] [--dry-run]
         python3 dispatch.py --handover <前の名前> [--dry-run]（後継の部署の場所から、そのターンの中で）
         python3 dispatch.py --init --repo OWNER/NAME --source <代表の clone> | --init-company [--local] [--repo <代表の clone>]
@@ -305,12 +305,14 @@ def _parser_reorg(ap):
     ap.add_argument("--keep-removal", action="store_true",
                     help="--land と一緒に: 部署がメインブランチを知った後にほかの部署が入れた行を、このブランチが消していても入れる（わざと消すとき）")
     ap.add_argument("--reorg", action="store_true",
-                    help=f"今いる部署の名前・役・always かどうか・依頼元を付け替え、{term.NAME} の表示を付け直す（--name・--role・--persistent か --ephemeral・--boss）")
+                    help=f"今いる部署の名前・役・always かどうか・依頼元・席の会話を付け替え、{term.NAME} の表示を付け直す（--name・--role・--persistent か --ephemeral・--boss・--seat）")
     ap.add_argument("--name", help="--reorg と一緒に: 部署の新しい名前（前の名前は覚え、--land・--ask は前の名前でも引く）")
     ap.add_argument("--ephemeral", action="store_true",
                     help="--reorg と一緒に: 畳む部署にする（always をやめる）")
     ap.add_argument("--boss", help="--reorg と一緒に: 新しい依頼元（結果報告を返す会話）の名前")
     ap.add_argument("--boss-account", help="--reorg と一緒に: 新しい依頼元のアカウントの名（省けば名前だけで引く）")
+    ap.add_argument("--seat", action="store_true",
+                    help="--reorg と一緒に: 打った会話（手で起動した物）を部署の会話の席に付ける（前の部署の会話が動いていれば止まる）")
     ap.add_argument("--desk", metavar="名前", nargs="?", const="",
                     help="本社で持ち主と話す今の会話を窓口として名付ける（役は --role、会社の形の desk_role、今の役、窓口 の順。"
                          f"名前を省けば今の名前か役の名前）。{term.NAME} の表示も付け直す")

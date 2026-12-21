@@ -477,7 +477,7 @@ depends_on = ["nodes.deliver", "ports", "roster", "taskcore", "todo", "wakequeue
 [[modules]]
 path = "reorg"
 depends_on = ["config", "gitx", "nodes.deliver", "nodes.launch", "nodes.provision", "nodes.role", "nodes.sync", "nodes.tree", "ports",
-    "rolelaunch", "roleload", "roster", "wakenames"]
+    "rolelaunch", "roleload", "roleseat", "roster", "wakenames"]
 
 # 部署が PR を人に渡す gh のコマンドを、見直しの記録が無ければ止める、ツールを使う前のフック（入口）
 [[modules]]
@@ -517,7 +517,7 @@ depends_on = ["config", "filex", "gitx", "nodes.provision", "nodes.role", "nodes
 
 [[modules]]
 path = "roleseat"
-depends_on = ["config", "filex", "gitx", "nodes.launch", "nodes.provision", "ports"]
+depends_on = ["config", "filex", "gitx", "nodes.launch", "nodes.provision", "ports", "wakenames"]
 
 [[modules]]
 path = "roleopen"

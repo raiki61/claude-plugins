@@ -97,7 +97,8 @@ class Reorg(unittest.TestCase):
 
     def test_wrong_uses_stop(self):
         for argv, said in ((["--reorg"], "替える物"), (["--reorg", "--persistent", "--ephemeral"], "一緒に使えない"),
-                           (["--name", "x"], "--reorg と一緒にだけ"), (["--reorg", "--desk"], "一緒に使えない")):
+                           (["--name", "x"], "--reorg と一緒にだけ"), (["--seat"], "--reorg と一緒にだけ"),
+                           (["--reorg", "--desk"], "一緒に使えない")):
             with self.subTest(argv=argv):
                 rc, out = self.main(*argv)
                 self.assertEqual(rc, 2, out)
@@ -106,6 +107,37 @@ class Reorg(unittest.TestCase):
         rc, out = self.main("--reorg", "--name", "x")
         self.assertEqual(rc, 2)
         self.assertIn("部署でない", out)
+
+    # 決まり: --reorg --seat は、打った会話（手で起動した物）を部署の会話の席に付け、会話の始まりの取り直しと同じ値を書く
+    # （roleseat.hand_seat: 会話の id・裏の短い id・この会話のアカウントを書き、起動した値は機械が知らないので消す。部署だけの値は残す）。
+    # 席は 1 つなので、前の部署の会話が動いている間は止め、終え方を出す
+    def test_seat_puts_the_talk_started_by_hand_in_the_seat_once_the_old_talk_has_ended(self):
+        provision.mark(self.place, self.src, {"job": "a", "launched": "k1", "restart-kept": "k2", "model": "fable", "move-to": "a1"}, self.g)
+        self.ports.env = {"CLAUDE_CODE_SESSION_ID": "s-hand"}
+        self.sessions.append({"id": "h", "sessionId": "s-hand", "cwd": self.place, "kind": "interactive", "state": "idle", "pid": 42})
+        rc, out = self.main("--reorg", "--seat")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("部署の会話（会話 s-a）がまだ動いている", out)
+        self.assertIn("claude-a1 stop a", out)   # 裏の会話の終え方は、その会話のアカウントのコマンドで
+        self.assertEqual(self.g.worktree_attrs(self.place)["session"], "s-a")
+        self.sessions[0]["state"] = "stopped"
+        rc, out = self.main("--reorg", "--seat")
+        self.assertEqual(rc, 0, out)
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual((attrs["session"], attrs.get("job"), attrs["account"]), ("s-hand", None, "a1"))
+        self.assertEqual((attrs.get("launched"), attrs.get(wakenames.RESTART_KEPT)), (None, None))
+        self.assertEqual((attrs["model"], attrs["move-to"]), ("fable", "a1"))
+        self.assertIn("起動し直す", out)
+        rc, out = self.main("--reorg", "--seat")   # もう席に居る
+        self.assertEqual(rc, 0, out)
+        self.assertIn("付け替える物は無い", out)
+
+    def test_seat_stops_when_the_typing_talk_is_not_in_the_list(self):
+        self.ports.env = {}
+        rc, out = self.main("--reorg", "--seat")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("会話の一覧に見えない", out)
+        self.assertEqual(self.g.worktree_attrs(self.place)["session"], "s-a")
 
     def test_reorg_and_desk_typed_from_a_folder_under_the_place_find_their_own_row(self):
         # 作業場の下のフォルダから打つと、打った場所を作業場のルートと比べられず、自分の名前をぶつかりと見て止め、表示も付け直さなかった

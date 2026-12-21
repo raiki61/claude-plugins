@@ -12,6 +12,7 @@ import sys
 import config
 import filex
 import gitx
+import wakenames
 from nodes import launch, provision
 from ports import chat, chat_proc, term
 
@@ -52,12 +53,39 @@ def renews(payload, cwd, attrs, env=os.environ, same=lambda attrs: chat_proc.in_
 
 def seat_marks(payload, attrs, env=os.environ):
     """席を取った会話（renews が真）が属性に書く値。やり直しは会話の id だけを替える（provision.renew_session。裏の会話の短い id は
-    /clear の後も変わらない）。新しく起動した会話は、裏の会話の短い id もこの会話の物（裏でなければ無し）に替える（前の会話の id を
-    残すと、--move と落ちた部署の戻しが止まった前の会話を指す）。"""
+    /clear の後も変わらない）。新しく起動した会話は、手で起動して席を取った会話（hand_seat）として書く。"""
     sid = payload.get("session_id")
     if payload.get("source") == START:
-        return {"session": sid, "job": chat.job_of(env)}
+        return hand_seat(sid, chat.job_of(env), account_of(attrs, env))
     return provision.renew_session(attrs, sid)
+
+
+def unknown_launch():
+    """起動した設定を機械が知らない会話が席を取ったときに、属性から消す値（部署の席の取り直し〔hand_seat〕と、窓口の --desk が使う）。
+    起動した値（company.launched）を消して旗なしで起動したと見る（rolelaunch.NO_FLAGS）ので、会社の形の起動の設定（model・effort・
+    [roles.settings]）と違えば、待ち受けが区切りでその設定で起動し直す（wake_handoff.restart_due）。前の会話で起動し直さずに残した値
+    （company.restart-kept）も消す（前の会話についての控えで、残すと今の会話を起動し直さない）。"""
+    return {wakenames.LAUNCHED: None, wakenames.RESTART_KEPT: None}
+
+
+def hand_seat(sid, job, account=None):
+    """手で起動した会話が部署の席を取るときに属性へ書く物。会話の始まりの取り直し（seat_marks）と --reorg --seat が使う、席の決まりの 1 か所。
+    機械が部署の会話を起動するとき（--task の道。--move も同じ道）は、起動の前に属性の会話の id を消し、起動した会話の id は起動した側が
+    書く（deptstart の mark_place と attach）。だから前の会話の id が残ったまま席を取る会話は、機械が起動した物でなく、どのコマンド・旗で
+    起動したかを機械は知らない（unknown_launch）。
+    - 会話の id と裏の会話の短い id（裏でなければ無し）をこの会話の物に替える（前の会話の id を残すと、--move と落ちた部署の戻しが止まった
+      前の会話を指す）。
+    - アカウントは、この会話のアカウントが分かれば替える（どのアカウントのコマンドで起動してもよい。替えないと、会話の一覧を前の
+      アカウントで読み、席を持つ会話を見失う）。
+    - 部署だけの値（company.model・company.effort・移す先の予約 company.move-to）は残す。どれも起動し直すときに使う値で、待ち受けが
+      区切りで起動し直すときに効く。"""
+    return {"session": sid, "job": job, **unknown_launch(), **({"account": account} if account else {})}
+
+
+def account_of(attrs, env=os.environ):
+    """この会話のアカウント（dispatch の設定のアカウントのうち、設定のフォルダが CLAUDE_CONFIG_DIR の物）の名前。分からなければ None。"""
+    mine = chat.config_folder(None, env)
+    return next((x.name for x in _accounts(attrs, env) if chat.config_folder(x.config_dir, {}) == mine), None)
 
 
 def elsewhere(payload, attrs, env=os.environ, listed=None):
