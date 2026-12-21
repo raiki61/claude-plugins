@@ -1,5 +1,6 @@
 # モデルと effort の目安: 部署を立てるときに model と effort を選ぶ
 
+- 5.6 世代（Opus 5.6・Sonnet 5.6。Haiku は 5.5、最上位は Fable 5.2）
 - 5.5 世代（Opus 5.5・Sonnet 5.5・Haiku 5.5。最上位は Fable 5.1）
 - 5.5 では未測定（前の世代ではこうだった）
 - 書き足し方
@@ -8,6 +9,133 @@
 dispatch のスキル（works-dispatch のプラグイン）の別ファイル。部署（作業ごとの worktree と、そこで働く Claude Code の会話の組）を立てる前に、会社の形（`.claude/company.toml`）の役や受け持ちに書く `model`・`effort`（書き方は同じフォルダの roles.md の「役の中身と起動方法」のセクション）の値を選ぶときに読む。
 
 ここに在るのは事実の側だけで、「この仕事でこの格（Haiku・Sonnet・Opus・Fable）・effort なら、これだけの成績と費用だった」を並べる。どれを採るかの重み付け（正確さと費用のどちらを重く見るか）は書かない。それは会社ごとの会社の形と、会社ごとのリポジトリの AGENTS.md で決める。effort は、1 つのモデルの中で、考える量・ツールを使う回数・自分で確かめる量をまとめて決める設定で[^effort]、段は low・medium・high・xhigh・max の順に重くなる。数はどれも、断りの無い限り Anthropic か評価を作った会社が測ったもので、Anthropic は自分の仕事で測り直すよう書き、前の世代の設定を持ち越さないよう書く[^sweep]。そのため世代ごとに見出しを分ける。各数の出典（原典の URL・確かめた日・原文の一句）は、末尾の脚注に在る。
+
+## 5.6 世代（Opus 5.6・Sonnet 5.6。Haiku は 5.5、最上位は Fable 5.2）
+
+2026-12-22 にまとめた。Opus 5.6 と Sonnet 5.6 は 2026-12-21 に出た。Haiku 5.5 と Fable 5.2 も、同じ評価で並べられる数をここに書く。表の「—」は、原典に値が無い所。
+
+### 格の順・値段・既定の effort
+
+- 値段（100 万トークンあたりの入力・出力）は、Fable 5.2 が $8・$40、Opus 5.6 が $4・$20、Sonnet 5.6 が $2・$10、Haiku 5.5 が $0.10・$0.50 から（プロンプトが 10 万トークンを超えると上がる）である[^56-price]。Opus と Sonnet は 5.5 と同じ値段で[^56-same-price]、文脈の長さ（100 万トークン）と出力の上限（12.8 万トークン）は 4 つとも同じである[^56-price]。
+- API の既定の effort は、Fable 5.2 が high、ほかの 3 つが medium である[^56-price]。Sonnet は 5.5 の high から medium に下がった[^56-sonnet-default]。Claude Code の既定は、Fable 5.2 も含めて 4 つとも medium である[^56-cc-default]。Artificial Analysis のページは Sonnet 5.6 の既定を high と書き、公式と食い違う[^56-aa-sonnet]。
+- 同じ名前の段でも、考える量は 5.5 と同じではない[^56-recalibrate]。Opus 5.6・Sonnet 5.6・Fable 5.2 は thinking を切れない[^56-thinking]。
+- Anthropic は、たいていの仕事を Opus 5.6 で始め、上の effort でも足りないときに Fable 5.2 を使うよう書く[^56-start]。Opus 5.6 も Sonnet 5.6 も medium から始めて自分の仕事で比べ、Sonnet 5.6 は medium で足りなければ high と xhigh を max より先に試すよう書く（max は、トークンが大きく増えて得が無いことがある）[^56-sonnet-max]。
+- Sonnet 5.6 は、Claude Code の既定の段どうしで、Sonnet 5.5 より費用が約 10% 高い[^56-sonnet-cost]。
+
+### 定額の契約（Pro・Max など）での重さ
+
+- Max では、Fable を週の上限の 50% まで使え、ほかのモデルより早く上限を使う。Pro では、Fable は上限に含まれず、従量の支払いになる[^56-plan-fable]。モデルごとの具体的な倍率は、2026-12-22 に開いた 3 本の記事に無い[^56-plan-searched]。
+
+### 段ごとの点と費用: CursorBench 4.1
+
+Cursor が実際の会話から取った、複数のファイルにまたがる仕事を、Cursor の実行の形で測った点（%）と 1 タスクの費用。小さな点の差は意味が無いことがある、と Cursor は書く[^56-cursor]。4.0 から課題と時間の上限が変わったので、下の「5.5 世代」に在る 4.0 の点とは比べない。
+
+| モデル | low | medium | high | xhigh | max |
+|---|---|---|---|---|---|
+| Opus 5.6 | 58.9・$2.27 | 58.6・$2.56 | 61.0・$3.25 | 60.9・$4.62 | 63.9・$15.62 |
+| Sonnet 5.6 | 48.5・$0.72 | 51.1・$0.92 | 53.7・$1.57 | 57.0・$2.57 | 58.9・$6.24 |
+| Fable 5.2 | 53.4・$4.26 | 54.2・$5.01 | 56.5・$10.51 | 58.8・$17.84 | 61.3・$48.11 |
+| Haiku 5.5 | 27.8・$0.08 | 34.2・$0.17 | 37.5・$0.31 | 45.2・$0.56 | 48.4・$1.14 |
+| Opus 5.5 | 42.7・$1.43 | 50.0・$2.85 | 54.5・$3.87 | 56.7・$6.54 | 58.1・$11.88 |
+| Sonnet 5.5 | 31.8・$0.44 | 34.3・$0.63 | 43.8・$1.41 | 49.9・$3.13 | 54.4・$8.63 |
+
+- Opus 5.6 は low から xhigh まで 58.6〜61.0 の間に収まり、max で 63.9 に上がるが、費用は xhigh の約 3.4 倍になる。Sonnet 5.6 は 1 段ごとに 1.9〜3.3 点ずつ伸びる。
+- Opus 5.6 の low は、Sonnet 5.6 の max と同じ点を約 3 分の 1 の費用で出す。
+
+### 段ごとの点と費用: Artificial Analysis の総合点
+
+外部の評価機関 Artificial Analysis が、知識の仕事・コーディング・科学・一般の知識の 9 つの評価を合わせた点（Intelligence Index v5.1）と、1 タスクの費用[^56-aa-index]。
+
+| モデル | low | medium | high | xhigh | max |
+|---|---|---|---|---|---|
+| Opus 5.6 | 59・$1.42 | 59・$1.58 | 61・$2.12 | 62・$3.35 | 65・$11.37 |
+| Sonnet 5.6 | 46・$0.55 | 49・$0.73 | 54・$1.40 | 57・$2.80 | 59・$7.82 |
+| Fable 5.2 | 51・$3.74 | 54・$4.61 | 58・$11.00 | 59・$18.26 | 62・$32.63 |
+| Haiku 5.5 | 17・$0.18 | 22・$0.46 | 26・$0.84 | 31・$1.33 | 34・$2.28 |
+| Opus 5.5 | 32・$1.16 | 45・$2.91 | 48・$4.17 | 54・$7.40 | 55・$12.22 |
+| Sonnet 5.5 | 23・$0.63 | 28・$0.94 | 38・$1.98 | 46・$4.96 | 52・$12.25 |
+
+- 比べるときは版をそろえる。v5.1 は 2026-12-18 に出て、点は平均で約 3 点下がった[^56-aa-v51]。前の版で測った Opus 5.5 の 59（max）・48（medium）などを、5.6 の点と並べない。
+- 1 タスクの時間（分。low・medium・high・xhigh・max の順）は、Fable 5.2 が 7.0・8.5・18.5・30.1・51.1、Haiku 5.5 が 2.9・5.1・7.9・11.3・18.1、Opus 5.5 が 3.6・8.0・11.1・18.5・28.3、Sonnet 5.5 が 3.4・4.6・8.6・18.0・37.8 である[^56-aa-time]。Opus 5.6 と Sonnet 5.6 の時間は載っていない。
+
+### 5.5 より下がった評価と、段で向きが変わる評価
+
+Artificial Analysis が段ごとに測った値[^56-aa-evals]。Elo は、ほかのモデルとの比べで決まる点。
+
+| 評価 | モデル | low | medium | high | xhigh | max |
+|---|---|---|---|---|---|---|
+| GDPval-AA v2.1（Elo） | Opus 5.6 | 1655 | 1655 | 1682 | 1717 | 1766 |
+| 同上 | Opus 5.5 | 1241 | 1593 | 1710 | 1837 | 1866 |
+| 同上 | Sonnet 5.6 | 1565 | 1609 | 1709 | 1751 | 1801 |
+| 同上 | Sonnet 5.5 | 1186 | 1329 | 1551 | 1745 | 1838 |
+| AA-Briefcase v1.1（Elo） | Opus 5.6 | 1616 | 1647 | 1678 | 1702 | 1758 |
+| 同上 | Opus 5.5 | 1276 | 1612 | 1675 | 1753 | 1789 |
+| 同上 | Sonnet 5.6 | 1428 | 1496 | 1605 | 1666 | 1732 |
+| 同上 | Sonnet 5.5 | 1268 | 1433 | 1628 | 1730 | 1804 |
+| GDP.pdf v1.1（%） | Opus 5.6 | 42.0 | 41.0 | 42.2 | 41.8 | 42.0 |
+| 同上 | Opus 5.5 | 32.8 | 39.8 | 38.0 | 41.8 | 39.4 |
+| 同上 | Sonnet 5.6 | 39.6 | 40.2 | 38.8 | 40.2 | 39.2 |
+| 同上 | Sonnet 5.5 | 25.2 | 27.6 | 34.8 | 41.6 | 44.0 |
+
+- GDPval-AA（44 の職業の、文書・スライド・表計算などの成果物を作る仕事）と AA-Briefcase（何週間分もの、多くの元資料を読む業務の課題）は、max で比べると 5.6 が 5.5 より低い（GDPval-AA で Opus が 100 点、Sonnet が 37 点）。low と medium で比べると、どちらの評価でも 5.6 のほうが高い。
+- 電子カルテの仕事（PhysicianBench）は、Opus 5.6 が 57.8% で Opus 5.5 より 11.0 点、Sonnet 5.6 が 53.9% で Sonnet 5.5 より 9.6 点低い。5.6 は、検査や処方を自分で出さずに、勧めるか先に延ばすことが多かった[^56-physician]。
+- 端末での込み入った仕事（Terminal-Bench 4.1）は、Anthropic の測り（max）で Sonnet が 68.8% から 67.9% に下がり、Opus が 69.2% から 73.0% に上がった。標準誤差は Opus 5.6 が ±1.7 点、Sonnet 5.6 が ±1.8 点である[^56-terminal]。Artificial Analysis の測り（max）では、Sonnet が 65.2% から 62.6%、Opus が 59.1% から 73.2% で、Opus 5.5 の点が測り手で約 10 点違う[^56-aa-evals]。
+- バイナリからプログラムを書き直す長い仕事（ProgramBench）は、Opus 5.6 が 78.6% で Opus 5.5 の 91.2% より低い。残りの文脈の量を毎回見せると、Opus 5.6 は 95.4%、Opus 5.5 は 91.1% になる。Sonnet 5.6 も、見せると 80.5% から 92.6% に上がる[^56-program]。
+
+### コーディング
+
+- FrontierCode 2.0（マージできる差分を書けるかの評価。Claude Code で走らせた）では、Opus 5.6 は 5 つの段がどれも 55.7〜57.6% に収まり、1 タスクの費用は low の $1.28 から max の $12.68 まで開く（xhigh は $3.12）。Sonnet 5.6 は low 42.1%・$0.48 から xhigh 52.1%・$1.61 まで伸び、max（$3.79）は xhigh を超えない[^56-frontier]。
+- 同じ評価の medium どうしでは、Opus が 31% から 56% に上がって費用は下がり、Sonnet が 15% から 47% に上がって費用は $0.37 から $0.59 に上がった[^56-frontier-medium]。
+- Artificial Analysis が走らせた FrontierCode-AA 2.0 では、段を上げても伸びない（low・medium・high・xhigh・max の順に、Opus 5.6 が 54.3・52.9・53.2・53.2・50.9%、Sonnet 5.6 が 44.6・48.2・52.4・51.1・48.9%）[^56-aa-evals]。
+- 同じ機関の Terminal-Bench 4.1 では、段ごとに伸びる（同じ順に、Opus 5.6 が 64.6・66.2・67.7・68.7・73.2%、Sonnet 5.6 が 46.0・52.0・57.1・61.6・62.6%）[^56-aa-evals]。
+- 顧客が自社で測った声として、不具合の直しと回帰試験を混ぜた仕事で、Sonnet 5.6 の medium は high とほぼ同じだけ終え、出力トークンが約 45% 少なかった[^56-factory]。
+
+### 調べもの・知識
+
+どちらも Anthropic の測りで、値はシステムカードの図の札から読んだ（%）[^56-search]。
+
+| 評価 | モデル | low | medium | high | xhigh | max |
+|---|---|---|---|---|---|---|
+| WANDR（広く集める調べもの） | Opus 5.6 | 70.0 | 70.4 | 72.5 | 74.3 | 76.0 |
+| 同上 | Sonnet 5.6 | 54.5 | 59.6 | 66.1 | 68.6 | 69.3 |
+| 同上 | Fable 5.2 | 63.3 | — | — | — | 73.9 |
+| 同上 | Opus 5.5 | 26.8 | — | — | — | 69.0 |
+| 同上 | Sonnet 5.5 | 9.4 | — | — | — | 64.2 |
+| HLE-Diamond（難問。検索あり） | Opus 5.6 | 85.1 | 84.7 | 85.0 | 86.7 | 90.2 |
+| 同上 | Sonnet 5.6 | 72.3 | 75.4 | 79.0 | 82.0 | 84.3 |
+| 同上 | Fable 5.2 | 79.5 | 80.1 | 84.8 | 86.3 | 88.3 |
+| 同上 | Opus 5.5 | 59.6 | 71.4 | 75.0 | 79.8 | 83.4 |
+| 同上 | Sonnet 5.5 | 43.8 | 49.6 | 62.3 | 72.3 | 77.9 |
+
+- 長い調べもの（DeepResearch Bench II）で、Fable 5.2 は low 54.5%・$1.49、medium 55.0%・$2.16、high 57.7%・$4.82 で、どの段でも Fable 5.1 より 4.7〜7.0 点低い[^56-deepresearch]。Opus 5.6 と Sonnet 5.6 をこの評価で測った数は、同じ手引きに無い。
+- Opus 5.6 は、検索や文書のツールが有ると、要るより多く読むことがある[^56-opus-reads]。Sonnet 5.6 は、1 つの問いに検索を何度も重ねることがあり、逆に答えが見つけにくいと早く止めることもある（前者には effort を下げる、後者には上げる、と手引きは書く）[^56-sonnet-search]。
+- 検索なしで答える事実性の試験（AA-Omniscience v1.1。max）で、正答率と、答えられなかった問いのうち誤答した割合は、Opus が 5.5 の 66%・50% から 5.6 の 76%・31%、Sonnet が 51%・43% から 72%・35% になった[^56-omni]。下の「5.5 世代」の純スコアとは数え方が違う。
+
+### 業務の流れ
+
+- AutomationBench 1.5（業務アプリをまたぐ仕事を 5 回走らせ、5 回とも通った割合。max）は、Opus が 27% から 63%、Sonnet が 35% から 50% に上がった[^56-automation]。
+- 法律の仕事（Harvey LAB 2.0。max）は、Opus 5.6 が Elo 2219 で 1 回 $53.46、Opus 5.5 が 2031 で $24.05、Sonnet 5.6 が 2109 で $26.01、Fable 5.2 が 2132 で $64.88 である[^56-harvey]。
+
+### コードレビュー・欠陥探し
+
+- CodeRabbit（コードレビューの製品の会社）が 5.6 を段ごとに測った記事では、既知の問題を見つけた割合が Opus 5.6 の low で 73.0%（Opus 5.5 の xhigh より 8.5 点上）、Sonnet 5.6 は low・medium・high とも 70.3% だった。重大なバグは low どうしで、Opus が 57.8% から 82.5%、Sonnet が 50.8% から 78.4% に上がった。代わりに high では、当たりの割合が Opus で 54.7% から 38.5% に下がり、PR 1 件の指摘は Opus が 12.3 件から 20.3 件、Sonnet が 10.4 件から 18.8 件に増えた。この項の数は検索ツールの要約から写した物で、記事の本文とは照合していない[^56-coderabbit]。
+- 脆弱性を探す製品の会社は、ソースコードを読ませて既知の脆弱性を見つけた割合が Opus 5.5 の 46% から Opus 5.6 の 75.4% に上がり、誤報も増えたと書く（段は書いていない）[^56-vuln]。
+- 約 2,200 万トークンのコードに仕込んだ 130 個の欠陥を探す Anthropic の社内の評価（F1 と 1 回の費用）では、Fable 5.2 が low 0.866・$357、medium 0.877・$378、high 0.909・$563、Opus 5.5 が low 0.489・$38、medium 0.827・$200、high 0.850・$236、Sonnet 5.5 が high 0.760・$103、Haiku 5.5 が medium 0.577・$25 だった。Opus 5.5 の high が Sonnet 5.5 のサブエージェントに分けると 0.831・$139 になる[^56-defect]。Opus 5.6 と Sonnet 5.6 の数は無い。
+
+### 低い段で出やすい手抜き
+
+- Sonnet 5.6 は、低い段ほど自分の仕事の確かめが減る[^56-sonnet-low]。
+- Opus 5.6 は、low か medium で数だけを答えさせると、途中を飛ばして計算を間違えることがまれにある[^56-opus-low]。
+
+### 5.6 では未測定
+
+次は、Opus 5.6 と Sonnet 5.6 の数が見つからない所である（2026-12-22 に探した範囲）。前の世代の数は下の「5.5 では未測定」に在り、5.6 の数として読まない。
+
+- 長い文書を読んで答える評価（AA-LCR）: 未測定。Artificial Analysis のページに 5.6 の値が無い。
+- 1 タスクの時間: 未測定。Artificial Analysis は 5.6 の時間を載せていない。
+- コードレビューの 1 回の費用: 未測定。
+- 仕事の種類（リファクタリング・テストの生成・コードの理解など）ごとの Opus と Sonnet の差: 未測定。
+- ソフトウェアの設計、指示を細かくしたときの Opus と Sonnet・段の差: 未測定。
 
 ## 5.5 世代（Opus 5.5・Sonnet 5.5・Haiku 5.5。最上位は Fable 5.1）
 
@@ -44,7 +172,7 @@ dispatch のスキル（works-dispatch のプラグイン）の別ファイル�
 
 ### 調べもの・知識の仕事
 
-- 調べものの評価（DRACO）、知識の難問の評価（HLE）、物理の問題集で、Opus 5.5 の 1 体のエージェントは、low にすると medium より 13.3 点・3.4 点・14.0 点低く、典型の仕事の時間は 84%・30%・47% 減った[^research-low]。Opus 5.5 の medium と high を調べもので比べた数は、調べた範囲に無い。
+- 調べものの評価（DRACO）、知識の難問の評価（HLE）、物理の問題集で、Opus 5.5 の 1 体のエージェントは、low にすると medium より 13.3 点・3.4 点・14.0 点低く、典型の仕事の時間は 84%・30%・47% 減った[^research-low]。Opus 5.5 の medium と high を比べた数は、上の「5.6 世代」の「調べもの・知識」の表に在る。
 - 長い調べもの（DeepResearch Bench II）では、Fable 5.1 は low・medium・high でほぼ同じ点で、1 タスクの費用だけが low の $4.66 から high の $7.12 に上がった[^fable-research]。
 - Haiku 5.5 は、理科の難しい選択問題の評価（GPQA Diamond）で Opus 5.5 の約 20 分の 1 の費用で、正答率 85%（Opus 5.5 は 91%）だった[^gpqa]。Haiku 5.5 を low にすると、長いエージェントのプロンプトで検索を飛ばす・早く止める・確かめを飛ばすことが増え、Anthropic は知識の仕事と長いエージェントの仕事に high を勧める[^haiku-low]。
 - 検索なしで答える事実性の試験（AA-Omniscience）の純スコア（正答の割合から誤答の割合を引いた値で、答えを控えると 0 点）は、Opus 5.5 が 0.58[^fact-opus]、Sonnet 5.5 が 0.35[^fact-sonnet]、Haiku 5.5 が 0.12[^fact-haiku] である。
@@ -72,14 +200,12 @@ dispatch のスキル（works-dispatch のプラグイン）の別ファイル�
 - ソフトウェアの設計: どの世代でも、モデルの段ごとに測った数は見当たらない（2026-10-19 に探した範囲）。
 - レビューで Opus から Sonnet に替えた差: 5.5 は CodeRabbit の 13 件だけ（上の「コードレビュー」）。Opus 5 と Sonnet 5 では、CRBugBench（Microsoft と Microsoft Research の論文の測りで、人が確かめて直したバグを入れた PR をレビューのエージェントに見せ、上位の指摘で拾えた割合を数える）の上位 5 件の指摘で拾えた割合が、マージ前に見つかったバグで Opus 5 79.6%・Sonnet 5 64.7%、マージ後に見つかったバグで 64.2%・45.2% だった[^crb-table]。指摘の並びのいちばん上の 1 件だけで数えると、マージ前は 48.3% と 47.8% でほぼ並び、マージ後は 36.2% と 30.6% である[^crb-table]。HarnessEval（Dave Sifry が個人で測って公開した、AI のコードレビューの設定の比べ。テストで確かめたバグ 147 件で採点する）では、3 段の effort の平均で拾ったバグが、1 つのプロンプトで答えさせる one-shot で Opus 5 45.7 件・Sonnet 5 25 件、レビューを何段かに分けて回すオープンソースの 2 つの実行の形（ハーネス）のうち metareview で 69.3 件・40.7 件、Compound Engineering で 71.7 件・17.3 件だった[^he-mean]。
 - レビューの effort を high から medium に下げた差: 5.5 では未測定。8 つのモデルを測った HarnessEval は、同じモデル・同じ実行の形の high と medium を 22 組比べ（22 の内訳は原典に無い）、17 組で見分けられなかった[^review-effort]。high が F1（拾ったバグと誤報の釣り合いを取る点）を有意に上げたのは 4 組、有意に下げたのは 1 組である[^review-effort-sig]。Claude の Opus 5 と Sonnet 5 では、ハーネスの実行の 4 組は見分けられず、one-shot の 2 組は high が有意に上だった（F1 で Opus 5 が +0.237、Sonnet 5 が +0.089。Sonnet 5 の metareview の +0.09 は区間が 0 をまたぐ別の組）[^review-effort-claude]。
-- 調べもの・知識の仕事での medium と high: 5.5（Opus・Sonnet・Haiku）では未測定。Fable 5 で測った 4 つのベンチマークでは、low は 1〜3 点を落として費用を 3 分の 1 から半分減らし、既定の段は medium より測れるほど上がらなかった[^fable5-knowledge]。長いコーディングでは effort が正確さを買う、と Anthropic は書く[^long-coding]。
 - 指示を細かくしたときの Opus と Sonnet・effort の段: どの世代でも、比べた数は無い（2026-10-19 に探した範囲）。
-- Sonnet 5.5 の low、Haiku 5.5 の段ごとの点: Sonnet 5.5 の CursorBench の low はシステムカードの図の中にだけあり[^sonnet-low-figure]、Haiku 5.5 の段ごとの点は見つからない。
 - 調べていない所: モデルごとの出力の速さ、Fable 5.1 の API での提供条件。
 
 ## 書き足し方
 
-- 新しいモデルが出たら、その世代の見出しを「5.5 世代」の上に足し、数を測り直した原典から書く。前の世代の段の勧めは持ち越さない[^sweep]。
+- 新しいモデルが出たら、その世代の見出しをいちばん上の世代の見出しの上に足し、数を測り直した原典から書く。前の世代の段の勧めは持ち越さない[^sweep]。
 - 新しい世代で測った数が出た項目は、「未測定」の項から外す。前の世代の見出しは、新しい世代の数が揃うまで残す。
 - 数を足すときは、脚注に原典の URL・確かめた日・原文の一句を書く。重み付け（どれを採るか）は書かない。
 
@@ -87,6 +213,41 @@ dispatch のスキル（works-dispatch のプラグイン）の別ファイル�
 
 脚注の形は「原典の URL（確かめた日）"原文の一句"」。
 
+[^56-price]: https://platform.claude.com/docs/en/models/overview （2026-12-22）の表の行（Fable 5.2・Opus 5.6・Sonnet 5.6・Haiku 5.5 の順）"Pricing $8 / input MTok $40 / output MTok $4 / input MTok $20 / output MTok $2 / input MTok $10 / output MTok From $0.10 / input MTok From $0.50 / output MTok" "Default effort high medium medium medium" "Context window 1M tokens 1M tokens 1M tokens 1M tokens" "Max output 128K tokens 128K tokens 128K tokens 128K tokens"。Haiku の値上がりの線は https://platform.claude.com/docs/en/about-claude/pricing （2026-12-22）"a request whose prompt is over 100,000 tokens pays higher prices"
+[^56-same-price]: https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6 （2026-12-22）"Both models are priced the same as their predecessors"
+[^56-sonnet-default]: https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide （2026-12-22）"The default effort also drops from high to medium ."
+[^56-cc-default]: https://code.claude.com/docs/en/model-config （2026-12-22）"`medium`: Fable 5.2, Opus 5.5 and later, Sonnet 5.5 and later, and Haiku 5.5"
+[^56-aa-sonnet]: https://artificialanalysis.ai/models/claude-sonnet-5-6 （2026-12-22）"Default effort high"
+[^56-recalibrate]: https://platform.claude.com/docs/en/build-with-claude/effort （2026-12-22）"A level doesn’t produce the same amount of thinking as on Claude Opus 5.5." "The levels’ calibration is different from Claude Sonnet 5.5’s."
+[^56-thinking]: https://support.claude.com/en/articles/8664678 （2026-12-22）"On Fable 5.2, Fable 5.1, Opus 5.6, Opus 5.5, and Sonnet 5.6, thinking is always on at every effort level, including on the Claude API."
+[^56-start]: https://platform.claude.com/docs/en/models/overview （2026-12-22）"start with Claude Opus 5.6 for most workloads. Use Claude Fable 5.2 for demanding reasoning and long-horizon agentic work, or when your evals on Claude Opus 5.6 at higher effort still fall short."
+[^56-sonnet-max]: https://platform.claude.com/docs/en/build-with-claude/effort （2026-12-22）"If medium isn’t enough, try high and xhigh before max , which can use many more tokens for no gain."、Opus 5.6 は同じページの "Start with medium , the default. Set it explicitly, and then test other levels on your own tasks."
+[^56-sonnet-cost]: https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6 （2026-12-22）"it pulls more tools into its context and costs around 10% more at default levels in Claude Code."
+[^56-plan-fable]: https://support.claude.com/en/articles/15424964 （2026-12-22）"You can use up to 50% of your weekly usage limits on Fable models at no extra cost. They draw from your plan's regular weekly usage limits and use them faster than other Claude models." "Pro plans and standard seats on Team plans: Fable models aren’t included in your plan's usage limits."
+[^56-plan-searched]: 開いた記事は https://support.claude.com/en/articles/14552983 、 https://support.claude.com/en/articles/15424964 、 https://support.claude.com/en/articles/8664678 の 3 本（2026-12-22）。倍率が無いことの確かめなので、原文の一句は無い
+[^56-cursor]: https://cursor.com/evals （2026-12-22）の CursorBench 4.1 の表の行（例 "Opus 5.6 Low 58.9 % $ 2.27"）。注は "Avg cost / task is computed by applying each model's published per-million-token pricing (input, cache read, cache write, and output) to the tokens it used on each task. Results are subject to variance; small differences in scores may not be statistically meaningful."、版の違いは "CursorBench 4.1 Modified instruction following problems. Increased agent time limit."
+[^56-aa-index]: 点は https://artificialanalysis.ai/models/claude-opus-5-6 （2026-12-22）"Claude Opus 5.6 scores 65 (max), 62 (xhigh), 61 (high), 59 (medium), and 59 (low) on the Artificial Analysis Intelligence Index." と、同じ形のほかの 5 つのモデルのページ（URL の末尾を claude-sonnet-5-6・claude-fable-5-2・claude-haiku-5-5・claude-opus-5-5・claude-sonnet-5-5 に替えた物）の同じ文。費用は、同じページのグラフの元データ（ページに埋まった JSON の intelligenceIndexCostPerTask）を小数 2 桁に丸めた値で、原文の一句は無い。一部は https://artificialanalysis.ai/articles/claude-opus-5-6-and-sonnet-5-6 （2026-12-22）"Opus 5.6 (low) scores 4 points ahead of Opus 5.5 (max) at ~12% of its Cost per Task ($1.42 vs $12.22)" などの本文の額と合う
+[^56-aa-v51]: https://artificialanalysis.ai/articles/claude-opus-5-6-and-sonnet-5-6 （2026-12-22）の末尾の記事の一覧 "Scores across models are ~3 points lower on average, but the top three models keep their order. December 18, 2026"
+[^56-aa-time]: https://artificialanalysis.ai/models/claude-fable-5-2 （2026-12-22）"Claude Fable 5.2 takes 51.1 minutes (max), 30.1 minutes (xhigh), 18.5 minutes (high), 8.5 minutes (medium), and 7.0 minutes (low) per Intelligence Index task" と、claude-haiku-5-5・claude-opus-5-5・claude-sonnet-5-5 のページの同じ文。5.6 の 2 つのページは "N/A Time per Intelligence Index task (minutes)"
+[^56-aa-evals]: https://artificialanalysis.ai/models/claude-opus-5-6 、 https://artificialanalysis.ai/models/claude-sonnet-5-6 、 https://artificialanalysis.ai/models/claude-opus-5-5 、 https://artificialanalysis.ai/models/claude-sonnet-5-5 （2026-12-22）のグラフの元データ（ページに埋まった JSON の gdpval・briefcaseBreakdown・gdpPdfAllPass・terminalBench41・frontiercode20）を丸めた値。max の値は本文にも在る（Opus 5.6 は "GDPval-AA v2.1 (1766)" "AA-Briefcase v1.1 (1758)" "GDP.pdf v1.1 (42.0%)" "FrontierCode-AA 2.0 (50.9%)" "Terminal-Bench 4.1 (73.2%)"、Opus 5.5 は "GDPval-AA v2.1 (1866)" "AA-Briefcase v1.1 (1789)" "Terminal-Bench 4.1 (59.1%)"）。ほかの段の値には原文の一句が無い
+[^56-physician]: https://assets.claude.com/7996e9381a207d0a7254bfc3aa6d8a39cb4f5fa9.pdf （2026-12-22）"Opus 5.6 passed 57.8% of attempts, 11.0 points below Opus 5.5 and 7.6 below Fable 5.2. Sonnet 5.6 passed 53.9%, 14.9 points below Opus 5.5 and 9.6 below Sonnet 5.5." "the new models were more likely than Opus 5.5 to recommend or defer an order (such as a test or prescription) instead of placing it."
+[^56-terminal]: https://assets.claude.com/7996e9381a207d0a7254bfc3aa6d8a39cb4f5fa9.pdf （2026-12-22）"For comparison, Opus 5.5 scored 69.2% on this benchmark, Sonnet 5.5 scored 68.8%, and Fable 5.2 scored 68.0%." "the standard error is ±1.7 percentage points for Opus 5.6 and ±1.8 points for Sonnet 5.6."
+[^56-program]: https://assets.claude.com/7996e9381a207d0a7254bfc3aa6d8a39cb4f5fa9.pdf （2026-12-22）"Opus 5.6 scored 78.6%, compared with 91.2% for Opus 5.5" "When the harness also showed the number of context tokens remaining after each step, Opus 5.6 scored 95.4%, compared with 91.1% for Opus 5.5" "Sonnet 5.6 scored 80.5% and ran out of context before submitting on 60% of tasks. When the harness also showed the number of context tokens remaining after each step, it scored 92.6%."
+[^56-frontier]: https://assets.claude.com/7996e9381a207d0a7254bfc3aa6d8a39cb4f5fa9.pdf （2026-12-22）"Across the five effort levels, Opus 5.6 scored between 55.7% and 57.6%" "Opus 5.6’s average cost per task ranged from $1.28 at Low effort to $12.68 at Max." "Across the five effort levels, Sonnet 5.6 scored between 42.1% (Low) and 52.1% (Xhigh)." "Sonnet 5.6’s average cost per task ranged from $0.48 at Low effort to $3.79 at Max."、実行の形は "Claude models were run in Claude Code"
+[^56-frontier-medium]: https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6 （2026-12-22）"At Medium effort, Opus 5.6 scores 56% to Opus 5.5’s 31% at a lower cost per rollout. Sonnet 5.6 scores 47% to Sonnet 5.5’s 15% but at a higher cost ($0.59 vs. $0.37)"
+[^56-factory]: https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6 （2026-12-22）"On a mix of code fixes and regression tests, medium got about as much done as high, wrapped up faster, and used ~45% fewer output tokens per run."
+[^56-search]: https://assets.claude.com/7996e9381a207d0a7254bfc3aa6d8a39cb4f5fa9.pdf （2026-12-22）の 234 ページの図 8.11.2.A（WANDR）と 232 ページの図 8.11.1.A（HLE-Diamond, with tools）の札。図の値で、原文の一句は max の "At Max effort, Opus 5.6 scored 90.2% with tools and 78.5% without, and Sonnet 5.6 scored 84.3% with tools and 69.3% without" だけ
+[^56-deepresearch]: https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence （2026-12-22）"DeepResearch Bench II 7 Claude Fable 5.2 low Rubric score 54.5% $1.49 USD" "medium Rubric score 55.0% $2.16 USD" "high (default on the Messages API) Rubric score 57.7% $4.82 USD" "Against Claude Fable 5.1, it cost 20% to 61% less at each effort level and scored 4.7 to 7.0 points lower."
+[^56-opus-reads]: https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6 （2026-12-22）"With search or document tools, Claude Opus 5.6 might read more than Claude Opus 5.5, and sometimes more than the task needs."
+[^56-sonnet-search]: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6 （2026-12-22）"Claude Sonnet 5.6 sometimes makes many search and fetch calls to answer one question" "When an answer is hard to find, the model can instead stop searching too early. Raise the effort level for those tasks."
+[^56-omni]: https://artificialanalysis.ai/articles/claude-opus-5-6-and-sonnet-5-6 （2026-12-22）"Opus 5.6 (max) has a hallucination rate of 31%, down 19 points from Opus 5.5 (max, 50%). Sonnet 5.6 (max) scores 35%, down 8 points from Sonnet 5.5 (max, 43%). Accuracy also rises, to 76% for Opus 5.6 (up 10 points from Opus 5.5) and 72% for Sonnet 5.6 (up 21 points from Sonnet 5.5)"
+[^56-automation]: https://assets.claude.com/7996e9381a207d0a7254bfc3aa6d8a39cb4f5fa9.pdf （2026-12-22）"At Max effort, Opus 5.6 scored 63% and Sonnet 5.6 scored 50%." "Each task is run five times, and the score, pass^5, is the percentage of tasks passed on all five."、5.5 の値は表 8.1.A の AutomationBench の行 "63 50 27 35 45 45 – 71 52"（Opus 5.6・Sonnet 5.6・Opus 5.5・Sonnet 5.5 の順）
+[^56-harvey]: https://assets.claude.com/7996e9381a207d0a7254bfc3aa6d8a39cb4f5fa9.pdf （2026-12-22）の表 8.14.2.A "Claude Opus 5.6 2219 ± 22 $53.46" "Claude Fable 5.2 2132 ± 26 $64.88" "Claude Sonnet 5.6 2109 ± 23 $26.01" "Claude Opus 5.5 2031 ± 17 $24.05"
+[^56-coderabbit]: https://www.coderabbit.ai/blog/claude-opus-sonnet-5-6-code-review （2026-12-22 に検索ツールの要約で読んだ。本文は、取得の時に手元のプロキシが接続を断り、Wayback Machine にも保存が無くて開けていない。原文の一句は無い）
+[^56-vuln]: https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6 （2026-12-22）"Opus 5.5 found 46% of them, and Opus 5.6 found 75.4%. It reports more false positives, but we have good verification flows for that."
+[^56-defect]: https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence （2026-12-22）"Claude Haiku 5.5 alone: 0.577 (0.550 to 0.606), $25 USD. Claude Sonnet 5.5 alone: 0.760 (0.669 to 0.788), $103 USD. Claude Opus 5.5 alone at low : 0.489 (0.437 to 0.551), $38 USD; at medium : 0.827 (0.797 to 0.850), $200 USD; at high : 0.850 (0.829 to 0.876), $236 USD." "Claude Fable 5.2 alone at low : 0.866 (0.852 to 0.884), $357 USD; at medium : 0.877 (0.863 to 0.884), $378 USD; at high : 0.909 (0.896 to 0.925), $563 USD. Claude Opus 5.5 with Claude Sonnet 5.5 subagents: 0.831 (0.814 to 0.850), $139 USD"
+[^56-sonnet-low]: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6 （2026-12-22）"Lower levels use fewer tokens, but the model also checks its work less."
+[^56-opus-low]: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6 （2026-12-22）"When you ask for only a number at low or medium effort, Claude Opus 5.6 occasionally skips steps and miscalculates."
 [^effort]: https://claude.com/blog/claude-model-and-effort-level-in-claude-code （2026-10-13）"Effort level controls how much work Claude does on your request overall."
 [^sweep]: https://platform.claude.com/docs/en/build-with-claude/effort （2026-10-13）"Run an effort sweep on your own evals rather than carrying settings over from an earlier model"
 [^order]: https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence （2026-10-13）"From lowest to highest cost and capability, the current models are Claude Haiku 5.5, Claude Sonnet 5.5, Claude Opus 5.5, and Claude Fable 5.1 (the frontier model)"
@@ -144,6 +305,3 @@ dispatch のスキル（works-dispatch のプラグイン）の別ファイル�
 [^review-effort-claude]: https://dsifry.github.io/harnesseval/ （2026-10-17）頁の末尾の比べの行 "cost: 1.3 d: 0.237 fw: one-shot hi: 0.389 label: Opus 5 · one-shot lo: 0.083"、本文 "The largest F1 gain was Opus 5 as a one-shot prompt (+0.24, interval +0.08 to +0.39)." "For example, Sonnet 5 running metareview shows a gain of +0.09, but its interval goes from −0.07 to +0.26."。Sonnet 5 の one-shot の +0.089（区間 +0.011〜+0.175）と、Opus 5 のハーネスの 2 組（+0.008・+0.004）、Sonnet 5 の Compound Engineering（−0.082）は、同じ頁の末尾の比べの行の値（原文の一句は無い）
 [^crb-table]: https://arxiv.org/html/2610.13668v1 （2026-10-17）表 1。列の並び "Run Track Recall Review Tokens Cost Latency @1 @3 @5 @10 Count Words In Cache Out ($) (min) (K) (M) (M) (K)"、行 "claude-opus-5 Cmt. 48.3 71.2 79.6 86.0 5.76 1.08 2.43 2.34 34.3 2.55 8.6 Fix 36.2 55.4 64.2 68.6 6.78 1.28 3.37 3.27 43.9 3.38 11.1" と "claude-sonnet-5 Cmt. 47.8 62.5 64.7 65.7 2.65 0.69 3.26 3.18 35.1 1.18 9.1 Fix 30.6 43.2 45.2 45.6 3.04 0.80 4.56 4.46 45.9 1.60 11.7"。Cmt. はマージの前にレビューの指摘で見つかったバグ、Fix はマージの後に直しの PR で見つかったバグの組
 [^he-mean]: https://dsifry.github.io/harnesseval/ （2026-10-17）"Each row is a model; marks show the mean across the three effort levels, out of 147 verified bugs." と頁の末尾の Sonnet 5 の行 "ce: 17.3 model: Sonnet 5 mrv: 40.7 oneshot: 25"。Opus 5 の行は同じ所の値で oneshot 45.7・ce 71.7・mrv 69.3（ce は Compound Engineering、mrv は metareview）
-[^sonnet-low-figure]: https://www-cdn.anthropic.com/870c8f525702625d2c62fc6dd04c857e3250bec1/Claude%20Sonnet%205.5%20System%20Card.pdf （2026-10-18）の 8.8 節の図。図の値で、原文に low の数が無い（本文の CursorBench の一文は medium から max までの 4 つの数だけ）
-[^fable5-knowledge]: https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence （2026-10-13）"low gave up 1 to 3 points for a third to a half off the cost per task, medium matched the default's accuracy at about 70% to 87% of its cost, and the default bought nothing measurable over medium on any of the four."
-[^long-coding]: https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence （2026-10-13）"Long-horizon coding is where effort genuinely buys accuracy."
