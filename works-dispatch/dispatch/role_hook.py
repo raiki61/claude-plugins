@@ -35,14 +35,17 @@ session_id）。そのとき部署の属性 company.session を新しい id に�
 UserPromptSubmit（`--prompt`）: ターンが始まるたび、その場所の役に今足す文を作り、この会話に前に足した文（会話ごとの控え。TMPDIR の
 works-dispatch-role-<会話の id>）と違えば、今の文を足す（会社の形の名前・役・本文を替えたことを、会話を引き継いでいる部署と本社に
 届ける。会話を空にしないので、持ち主との話は消えない）。同じなら何も出さない。控えが無い（この版より前に始まった会話）ときも足す。
+同じかは、コマンドのパス（プラグインの版の置き場が入る）を除いた字で比べる（_digest）。main に commit が入るたびに版が上がり、そのたびに
+役の本文 約 1 万字が足し直されていた（2026-12-22、タスク 031a42）。前の版のパスは、置き場が在る間は今の版に乗り換えて動く（installed.hop）
+ので、足し直さなくてよい。Claude Code が前の版の置き場を消した後は動かないので、そのときだけ今のパスの文を足す（_given）。
 待ち受けが会話を再開させるとき（wake_hook.py）も、同じ物を再開させる字の頭に足す（changed）。
 
 同じ UserPromptSubmit で、結果報告したことのある部署（属性 company.delivered の在る場所）の会話には、その部署が出した結果報告の、
 持ち主が担当者（owner:choose・owner:confirm）の開いた問いを新しい順に最大 OPEN_MAX 件並べ、持ち主の発言がそれに答えたら答えに沿って
 動き、--settle で閉じよと足す（owner_open）。持ち主が部署の会話で直に答えても閉じる印を誰も書かず、ダッシュボードの回答待ちに残った
 （2026-12-06、タスク ff033d。開いた 53 件のうち 9 件で、出した部署の会話に結果報告の後の人の発言が在った）。どの結果報告がこの部署の
-物かは、結果報告の行の from.place（--deliver を打った場所）がこの作業場の下かで見る。開いた問いが無ければ何も足さない。受信箱をたどって
-読むので、毎ターン約 0.6 秒かかる（2026-12-06 の my_notes の実データ）。読めないときは訳を stderr に出して、持ち主の発言は止めない。
+物かは、結果報告の行の from.place（--deliver を打った場所）がこの作業場の下かで見る。開いた問いが無ければ何も足さない。毎ターン走るので、
+読むのは、この作業場が結果報告を書いた受信箱の、結果報告と閉じた印の行だけにする（roleopen.open_lines）。読めないときは訳を stderr に出して、持ち主の発言は止めない。
 
 足す文がフックの上限（chat.CONTEXT_LIMIT 字）を超えると、Claude Code は文を会話の場所のファイルに置き、会話には頭の
 chat.CONTEXT_PREVIEW 字と置き場のパスだけを入れ、そのファイルを読めとは言わない（https://code.claude.com/docs/en/hooks ）。役の
@@ -264,15 +267,26 @@ def hint_for(cwd, env=os.environ, attrs=None, title=None):
 
 
 def seen_path(sid, env=os.environ):
-    """この会話に前に足した文の控え（中身の digest）の置き場。"""
+    """この会話に前に足した文の控え（1 行目が中身の digest、2 行目が文に書いた dispatch.py のパス）の置き場。"""
     folder = env.get("TMPDIR") or tempfile.gettempdir()
     return os.path.join(folder, f"works-dispatch-role-{''.join(c for c in sid if c.isalnum() or c == '-')}")
 
 
 def _digest(text):
     # 保留のタスクの行（parked_text）は除く。保留はこの会話が --wait --park と --deliver --for で増やし減らすので、変わっても役の本文を
-    # 足し直さない（足し直すと、替わっていない役の本文が CHANGED_HEAD の下にもう一度全部入る）
-    return hashlib.sha256(text.split(PARKED_HEAD, 1)[0].encode("utf-8")).hexdigest()
+    # 足し直さない（足し直すと、替わっていない役の本文が CHANGED_HEAD の下にもう一度全部入る）。コマンドの頭（RUN）も、版とアカウントの
+    # 置き場が入るだけで中身は同じなので除く
+    return hashlib.sha256(text.split(PARKED_HEAD, 1)[0].replace(RUN, "<RUN>").encode("utf-8")).hexdigest()
+
+
+def _given(sid, text, env):
+    """この会話に text と同じ中身の文を前に足していて、その文に書いた dispatch.py がまだ在るか。控えが無い・読めないなら偽。"""
+    try:
+        with open(seen_path(sid, env), encoding="utf-8") as f:
+            was, _, script = f.read().strip().partition("\n")
+    except OSError:   # 控えが読めなければ、まだ渡していないとみる
+        return False
+    return was == _digest(text) and os.path.isfile(script)
 
 
 def remember(sid, text, env=os.environ):
@@ -281,13 +295,14 @@ def remember(sid, text, env=os.environ):
         return
     try:
         with open(seen_path(sid, env), "w", encoding="utf-8") as f:
-            f.write(_digest(text))
+            f.write(f"{_digest(text)}\n{DISPATCH_PY}")
     except OSError:  # noqa: S110 控えを書けなくても続ける（次の回にもう一度足すだけ）
         pass
 
 
 # ターンの途中で足す文の頭（会話の始まりに足した文を、今の物で読み替えさせる）
-CHANGED_HEAD = "会社の形が替わったので、この会話の役を今の物に読み替える（前に足された役の本文より、こちらが先）:"
+CHANGED_MARK = "works-dispatch:role-changed"   # 会話の記録から足し直しを見分ける印（docs/reform/dispatch-overhead.py が読む）
+CHANGED_HEAD = f"（{CHANGED_MARK}）この会話の役の本文が替わったので、今の物に読み替える（前に足された役の本文より、こちらが先）:"
 
 
 def changed(payload, env=os.environ, attrs=None):
@@ -301,12 +316,8 @@ def changed(payload, env=os.environ, attrs=None):
     text = text_for(cwd, env, attrs)
     if not text:
         return None
-    try:
-        with open(seen_path(sid, env), encoding="utf-8") as f:
-            if f.read().strip() == _digest(text):
-                return None
-    except OSError:  # noqa: S110 控えが読めなければ、まだ渡していないとみる
-        pass
+    if _given(sid, text, env):
+        return None
     remember(sid, text, env)
     note_size(text, cwd, attrs)   # 待ち受けが再開させる字（wake_hook）に足す道でも、控えを今の文にそろえる
     return f"{CHANGED_HEAD}\n{text}"
@@ -402,8 +413,8 @@ def _base_text(payload, cwd, env, attrs):
     dept = bool(attrs.get("role")) and roleseat.seated(payload, cwd, attrs, env=env)
     text = text_for(cwd, env, attrs) if dept else hint_for(cwd, env, attrs, payload.get("session_title"))
     if text:
-        # 控えるのは引き継ぎの一行を付ける前の本文（次の発言の changed は text_for と比べるので、一行込みで控えると「会社の形が
-        # 替わった」と役の本文を足し直す）
+        # 控えるのは引き継ぎの一行を付ける前の本文（次の発言の changed は text_for と比べるので、一行込みで控えると
+        # 替わっていない役の本文を足し直す）
         remember(payload.get("session_id"), text, env)
         if dept:
             note_size(text, cwd, attrs)
