@@ -25,7 +25,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   catchup_text（文字の報告）→ catchup_threads・catchup_since・catchup_body・catchup_judge・catchup_events
   catchup_local（PR でない対象）→ catchup_map・catchup_body・changemap・changeframe・filelang・localgit
   catchup_threads（指摘と CI）→ catchup_since・catchup_judge・catchup_events・catchup_fetch・changeframe・filelang・gitdiff
-  catchup_since（取り込み先と、その上に積む PR・依頼先の候補・自分が最後に触った所以降の commit と変わったファイル）→ catchup_judge・catchup_events・catchup_fetch・localgit
+  catchup_since（取り込み先〔この PR のマージ先ブランチ〕とそのブランチの PR・上に積む PR〔この PR の head ブランチがマージ先の PR〕・依頼先の候補〔GitHub が提案するレビュアー〕・自分が最後に触った所以降の commit と変わったファイル）→ catchup_judge・catchup_events・catchup_fetch・localgit
   catchup_map（変更の地図）→ catchup_fetch・changemap・changeframe・filetree・fileoutline・filelang・gitdiff
   catchup_switch（--switch。ローカルのブランチを PR の head のブランチへ切り替える）→ catchup_fetch・localgit・gitremote・filetree     catchup_body（本文）→ catchup_fetch・ghtext
   catchup_fetch（取得）→ catchup_html・localgit・gitremote・turn・people・ghcli・extcmd・pagefile     catchup_judge（判定）→ catchup_events・turn・people・stance・ghtext
@@ -75,9 +75,9 @@ VS Code の拡張（vscode-opener/）: package.json・extension.js。Remote-SSH 
 3. `scripts/lib/` にファイルを足したら、同じ commit で `attention/tach.toml` に置き場と `depends_on` を手で書く（`tach sync` で写さない）。頼る先の無い部品にも `depends_on = []` を書く。
 4. 入口から別の入口を読まない。2 つの入口が同じ関数を使うなら、その関数を `scripts/lib/` に下ろす。
 5. 外のコマンド（gh・git・claude・code）を呼ぶ所は、判定の関数と分ける。判定の関数は値を受け取って値を返し、試験は偽の値を渡して確かめられる形にする。
-6. works-dispatch に写しが在る物（`scripts/whose-turn.py` と `scripts/lib/` の `ghcli`・`ghpage`・`ghtext`・`outfile`・`people`・`turn` と、名前が `whose_turn_` で始まる部品。写し先は `works-dispatch/dispatch/vendor/`）は、直したら写しも同じ commit で揃える。ファイルを足すと写しの組も増えるので、まずファイルの中の関数の分けで済むかを見る。
+6. works-dispatch に写しが在る物（`scripts/whose-turn.py` と `scripts/lib/` の `ghcli`・`ghpage`・`ghtext`・`outfile`・`people`・`turn` と、名前が `whose_turn_` で始まる部品。写し先は同じリポジトリの `works-dispatch/dispatch/vendor/whose-turn/`。部品はその下の `lib/`）は、直したら写しも同じ commit で揃える。ファイルを足すと写しの組も増えるので、まずファイルの中の関数の分けで済むかを見る。
 7. ページの雛形は `templates/<コマンド>.html`。雛形の中の JS が DOM に触らない計算は `<script id="calc">` に置く（試験が node で呼ぶ）。
-8. 試験はリポジトリのルートの `tests/`（CI とルートの tests/ は点検の部署の受け持ち）。attention の名前を動かしたときは、試験の import と差し替え（`mock.patch.object`）の当て先も同じ commit で合わせる。
+8. 試験はリポジトリのルートの `tests/`（CI とルートの tests/ は点検の部署の受け持ち。点検の部署は、`.claude/company.toml` に定めた、この受け持ちを持つ Claude Code の会話）。attention の名前を動かしたときは、試験の import と差し替え（`mock.patch.object`）の当て先も、attention の担当が同じ commit で直す。
 
 ## 守る線（分けるとき）
 
@@ -313,7 +313,7 @@ Workflow のツールが読むのは 1 本の台本で、台本はほかのフ�
 
 - 消した物: コマンド `commands/reflect.md`・スキル `skills/milestone-map/`・入口 `scripts/reflect.py`・`scripts/milestone-map.py`・`scripts/project-dates.py`・部品 `reflect_` の 6 本と `milestone_` の 2 本・雛形 2 枚・仕様 `docs/reflect-spec.md`・試験 `tests/reflect-suite.py`・`tests/milestone-map-suite.py`。これで `commands/` は無くなった。
 - 残した物と変えた所: `ghpage` は一覧の全ページの取得だけにした（検索の全ページの `search_all` と、入れ子の一覧をたどる `dig` を外した）。`people` から、/milestone-map だけが読んでいた Linked PR の作者（`linked_prs`）と閉じた人（`closer_of`）を外し、`ghtext` を読まなくなった。この 2 本は works-dispatch の写しも同じ commit で揃えた。試験の部品 `tests/page_js.py` から、/reflect のページだけに使っていた偽の DOM（`render`）を外した。
-- 利用者の側に残る物は消していない: 描いたページ（`~/.cache/attention/reflect/`・`~/.cache/attention/milestone-map/`）・提案の台帳（`${XDG_STATE_HOME:-~/.local/state}/attention/reflect-ledger.json`）・日記の中の振り返りのセクション。どれも、もう読む物が無い。
+- 利用者の側に残る物は消していない: 描いたページ（`~/.cache/attention/reflect/`・`~/.cache/attention/milestone-map/`）・提案の台帳（`${XDG_STATE_HOME:-~/.local/state}/attention/reflect-ledger.json`）・日記の振り返りのセクション（日記は環境変数 ATTENTION_REFLECT_DIARY_DIR のフォルダに在る利用者の Markdown の日記で、セクションは `<!-- reflect:start -->` から `<!-- reflect:end -->` まで）。どれも読むコマンドはもう無いが、利用者自身のデータなので、消すかは利用者が決める。
 
 ## 目安の例外（500 行を超えるファイル・50 行を超える関数）
 

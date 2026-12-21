@@ -48,7 +48,7 @@
 - gates の初見読みの読み手がアカウントを選ぶ `coldread_reader.py` の `direct_accounts` は、multi_account_lib（既に在るライブラリ）と同じ役目を自前で持つ。gates の受け持ちなので、写しに替えるかを点検に頼んだ（タスク 20261208-124255-072d8b）。
 - 留めた物と訳:
   - gh の呼び出し（attention の `ghcli.gh`・`gh_try`・`gh_json`、gates の `Screen.gh`、works-dispatch の `ghx`）と、外のコマンドの起動（attention の `extcmd.run`、works-dispatch の `cmdrun.run`、tiers の `_run_apart` など）: 1 回目と同じで、失敗の扱い（止める・空・None・例外）と待つ時間が呼ぶ側ごとに違う。
-  - attention の `reflect_github.gh_env`: multi_account_lib の `gh.gh_env` と同じ役目だが、鍵が取れないときは止めずに今のアカウントのまま進む（ライブラリは例外）。2 行のために 5 本のパッケージを写すと、全体が大きくなる。
+  - attention の `reflect_github.gh_env`: multi_account_lib の `gh.gh_env` と同じ役目だが、鍵が取れないときは止めずに今のアカウントのまま進む（ライブラリは例外）。2 行のために 5 本のパッケージを写すと、全体が大きくなる。2026-12-22 に /reflect ごと消した（タスク 8fecf7。消す前の形は commit c2eafca8）。
   - 時刻の読み（ISO 8601 の字を時刻にする関数が works-dispatch・attention・rent-or-buy に 9 つ）: どれも標準ライブラリの `datetime.fromisoformat` の上の 1〜2 行で、返す形（Unix 時刻・その地の時刻・UTC）が呼ぶ側ごとに違う。末尾の `Z` を書き換える行は、3.9 で動く attention にだけ要る。
   - 期間の表示（works-dispatch の `limits._left`・`todoview.age`、multi_account_lib の `ranking.left`）: 言い方が違う（英字の短い形・日本語の 1 単位・時間と分）。
   - 原子的な書き込みとファイルのロック: 1 回目のとおり（`libs/filex/` を作らない）。ほかのプラグインが works-dispatch の `dispatch/filex.py` の関数を写していない。
@@ -56,7 +56,7 @@
   - frontmatter の読み: 1 回目のとおり形が違う（TOML の `+++` と YAML に近い `---`）。
   - works-dispatch の中で同じ役目の物（tiers と rent-or-buy の入口を探す `tierx.locate`・`rentx.locate`、JSON の状態を読む `limits_store.read_json`・`wakestate.read_json`）: 使う側が 1 つのプラグインなので、ライブラリの話ではない。後に works-dispatch の中で 1 つずつに寄せた（タスク 8a91a7）。入口の探し方のうち共通の所（リポジトリの checkout の隣と、Claude Code の入れた物の控え `installed_plugins.json` が指すフォルダを見る）は `installed.plugin_bin`、JSON の状態の読みは works-dispatch の `dispatch/filex.py` の `read_dict` にした。tiers の入口だけは、その前に PATH も探し、控えで決まらなければ入れた版のフォルダのうち更新日時のいちばん新しい物を使う。tiers は依存で、見つからないと `--check` が止まるため。rent-or-buy は無くても決まった数で動くので、控えに無いフォルダ（外した後の残り）は使わない。
   - gates の中で同じ役目の物も、同じ目で gates の中の 1 つずつに寄せた（タスク 19c87d）。JSON の控えの読みは `coldread_common._read_dict`、git の起動は `coldread_common._git`、一時のファイルを経た書き出しは `coldread_common._replace_text`。寄せた所と寄せなかった訳は gates の `docs/hooks-layout.md` の「重なりを寄せた所と、寄せなかった所」。
-  - attention の中で同じ役目の物（VS Code の server のフォルダの場所・標準出力だけを取るコマンドの起動・/check-world と /my-turn の git の呼び口〔/check-world の側は 2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 47c69ebb）〕・会話の記録の行の字の読み・GitHub の検索のページ送りなど）: これも使う側が 1 つのプラグインなので、attention の中で 1 つずつに寄せた（タスク ded914）。寄せた物と、呼ぶ側ごとに振る舞いが違うので寄せなかった物の訳は、attention の `docs/code-layout.md` の「同じ役目の小さな関数」。
+  - attention の中で同じ役目の物（VS Code の server のフォルダの場所・標準出力だけを取るコマンドの起動・/check-world と /my-turn の git の呼び口〔/check-world の側は 2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 47c69ebb）〕・会話の記録の行の字の読み・GitHub の検索のページ送り〔2026-12-22 に /reflect・/milestone-map と一緒に消した（タスク 8fecf7。消す前の形は commit c2eafca8）〕など）: これも使う側が 1 つのプラグインなので、attention の中で 1 つずつに寄せた（タスク ded914）。寄せた物と、呼ぶ側ごとに振る舞いが違うので寄せなかった物の訳は、attention の `docs/code-layout.md` の「同じ役目の小さな関数」。
 
 ## 比べた既製品
 
