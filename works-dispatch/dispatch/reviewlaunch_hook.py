@@ -15,7 +15,10 @@
 見ない形: workflow run とワークフローの名前の間にオプションを置いた起動・役の無い場所（git の設定 company.role が無い場所。部署の作業場から切った一時の worktree は写った役で部署と見る）。2 と 3 は
 ファイルを丸ごと見る起動（--input paths=…）では見ない。読めない物（arsenal・git・受信箱）は、その形を見ずに通す（確かめられないことで
 レビューを減らさない）。origin に問えないときは手元の origin/<ブランチ> で見る。コマンドは打つ前の字で読み（shellread.py）、
-起動の場所は会話の作業のフォルダか、同じ字の前の `cd <パス>`。フックの設定の if（Bash(* workflow run *)）で、ほかのコマンドでは
+起動の場所は会話の作業のフォルダか、同じ字の前の `cd <パス>`。見る commit は場所の HEAD で、作業ツリーを切る起動（--no-worktree の無い物）
+だけ --from のブランチ（Archon が作業ツリーを切る起点。arsenal の docs/design.md の「起点は、指定が無ければベースブランチで、
+`--from <ブランチ>` で替えられる」）。origin に問う git が認証を端末で問うて待ち続けないよう、git に端末で問わせない（GIT_TERMINAL_PROMPT=0。期限は足さない。
+internals.md の決まり D5）。止める訳は、ほかのフック（selfreview_hook）と同じく、持ち主も画面で読むツールの出力として日本語で書く。フックの設定の if（Bash(* workflow run *)）で、ほかのコマンドでは
 この台本を起動しない。フック自身の誤りは会話を止めずに stderr に 1 行出す。
 """
 
@@ -24,7 +27,6 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import arsenalx  # noqa: E402
 import gitx  # noqa: E402
 import roleopen  # noqa: E402
 import selfreview  # noqa: E402
@@ -38,7 +40,7 @@ REASON = "WORKS_DISPATCH_REVIEW_REASON"   # 止める形を承知で回す訳を
 
 def launches(command, cwd):
     """コマンドの字のうち、WORKFLOWS を起動する arsenal のコマンドの並び。1 件は {"workflow", "place": 打つ場所,
-    "from": --from の値, "against": --input against= の値, "paths": --input paths= を付けたか, "reason": REASON の値}。"""
+    "from": 作業ツリーを切る起動の起点のブランチ（--from。--no-worktree なら None）, "against": --input against= の値, "paths": --input paths= を付けたか, "reason": REASON の値}。"""
     out, place = [], cwd
     for words in shellread.commands(command):
         at = shellread.command_at(words)
@@ -47,17 +49,23 @@ def launches(command, cwd):
         if shellread.name_of(words[at]) == "cd" and len(words) == at + 2 and "$" not in words[at + 1]:
             place = os.path.join(place, os.path.expanduser(words[at + 1]))
             continue
-        run = next((i for i in range(at, len(words) - 2)
-                    if words[i:i + 2] == ["workflow", "run"] and words[i + 2] in WORKFLOWS), None)
+        run = next((i for i in range(at + 1, len(words) - 2) if words[i:i + 2] == ["workflow", "run"]
+                    and words[i + 2] in WORKFLOWS and _launcher(words[i - 1])), None)
         if run is None:
             continue
         args = words[run + 3:]
         inputs = dict(v.split("=", 1) for v in _inputs(args) if "=" in v)
         reason = next((w.split("=", 1)[1] for w in words[:at] if w.startswith(REASON + "=")), None)
-        out.append({"workflow": words[run + 2], "place": place, "from": shellread.value(args, "--from"),
+        start = None if "--no-worktree" in args else shellread.value(args, "--from")
+        out.append({"workflow": words[run + 2], "place": place, "from": start,
                     "against": inputs.get("against", "").strip() or None, "paths": bool(inputs.get("paths", "").strip()),
                     "reason": (reason or "").strip() or None})
     return out
+
+
+def _launcher(word):
+    """workflow run の直前の語が、起動スクリプトか Archon そのものか（echo・grep などの引数に書いた字を起動と読まない）。"""
+    return "/" in word or word.endswith((".ts", ".js", ".mjs")) or shellread.name_of(word) == "archon"
 
 
 def _inputs(args):
@@ -67,10 +75,10 @@ def _inputs(args):
 
 
 def _careful(what, read):
-    """read() の値。arsenal・git・受信箱が読めなければ stderr に 1 行出して None（その形は見ずに通す）。"""
+    """read() の値。arsenal・git・受信箱が読めない（どんな誤りでも）なら stderr に 1 行出して None（その形だけ見ずに、ほかの形は見る）。"""
     try:
         return read()
-    except (arsenalx.ArsenalError, gitx.GitError, OSError, ValueError) as e:
+    except Exception as e:  # 1 つの形が読めないことで、ほかの形の確かめを落とさない
         print(f"works-dispatch: {what}を確かめられないので、その形では止めていない（{e}）", file=sys.stderr)
         return None
 
@@ -138,6 +146,7 @@ def main(stdin=sys.stdin):
 
 
 if __name__ == "__main__":
+    os.environ["GIT_TERMINAL_PROMPT"] = "0"   # origin に問う git（ls-remote）が認証を端末で問うて待たないように
     for _s in (sys.stdin, sys.stdout, sys.stderr):   # Windows の既定 cp1252 で日本語の入出力が落ちないように
         if hasattr(_s, "reconfigure"):
             _s.reconfigure(encoding="utf-8")

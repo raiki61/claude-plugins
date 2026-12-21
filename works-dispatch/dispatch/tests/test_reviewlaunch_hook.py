@@ -55,6 +55,8 @@ class Launches(unittest.TestCase):
             "WORKS_DISPATCH_REVIEW_REASON='  ' bun a.ts workflow run deep-review": {"reason": None},
             "WORKS_DISPATCH_REVIEW_REASON=x cd /x && bun a.ts workflow run deep-review": {"reason": None},
             "bun a.ts workflow run deep-review --from feat/b": {"from": "feat/b"},
+            "bun a.ts workflow run deep-review --no-worktree --from feat/b": {"from": None},
+            "archon workflow run deep-review": {"workflow": "deep-review"},
             "bash -c 'cd /y && bun a.ts workflow run deep-review'": {"place": "/y"},
         }
         for command, want in cases.items():
@@ -65,7 +67,8 @@ class Launches(unittest.TestCase):
     def test_other_commands_and_other_workflows_are_not_launches(self):
         for command in ("bun a.ts workflow run find-removable --no-worktree", "bun a.ts workflow wait 1 --json",
                         "bun a.ts workflow result 1", "echo 'workflow run deep-review'",
-                        "git commit -m 'workflow run deep-review'", "bun a.ts workflow run 'unclosed"):
+                        "git commit -m 'workflow run deep-review'", "bun a.ts workflow run 'unclosed",
+                        "echo workflow run deep-review", "grep -rn workflow run deep-review"):
             with self.subTest(command=command):
                 self.assertEqual(hook.launches(command, "/w"), [])
 
@@ -179,7 +182,8 @@ class Verdict(LandCase):
         git("-C", w.dept, "branch", "feat/b", "origin/main")
         ports = Ports([record(reviewed)])
         self.assertIsNotNone(self.verdict(w, ports))
-        self.assertIsNone(self.verdict(w, ports, command=LAUNCH + " --from feat/b"))
+        self.assertIsNone(self.verdict(w, ports, command=LAUNCH.replace(" --no-worktree", "") + " --from feat/b"))
+        self.assertIsNotNone(self.verdict(w, ports, command=LAUNCH + " --from feat/b"), "--no-worktree の実行は HEAD を見る")
 
     def test_a_reason_lets_it_through_and_a_blank_one_does_not(self):
         w, reviewed = self.branch()
@@ -204,11 +208,17 @@ class Verdict(LandCase):
     def test_what_cannot_be_read_is_not_held_against_the_launch(self):
         w, reviewed = self.branch()
         err = io.StringIO()
+
+        def broken_inbox(place, attrs):
+            raise KeyError("受信箱の行が壊れている")
+
         with mock.patch("sys.stderr", err):
             self.assertIsNone(self.verdict(w, Ports(broken=True)))
             self.assertIsNone(self.verdict(w, Ports([record(reviewed)]), g=NoMainBranch()))
-        self.assertIn("arsenal を読めない", err.getvalue())
-        self.assertIn("origin/HEAD が無い", err.getvalue())
+            why = self.verdict(w, Ports([record(reviewed)]), questions=broken_inbox)
+        self.assertIn("前の実行が在る", why, "受信箱が読めないことで、ほかの形の確かめを落とした")
+        for said in ("arsenal を読めない", "origin/HEAD が無い", "受信箱の行が壊れている"):
+            self.assertIn(said, err.getvalue())
 
     def test_the_hook_answers_deny_and_never_breaks_the_conversation(self):
         out = io.StringIO()

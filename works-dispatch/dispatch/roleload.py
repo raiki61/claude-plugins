@@ -61,10 +61,9 @@ PR_INSTRUCTIONS = (
     "ready for review or ask a person to review it, commit, run the arsenal:deep-review skill on its head, fix the findings that "
     "hold, and push; run it once before the hand-over and again only after a large change, never twice on the same head (one run "
     "takes about 23 minutes and costs about 30 dollars). A hook refuses gh pr ready and review requests while no finished "
-    "deep-review covers the head. Another hook refuses a deep-review or review-docs run while an owner question from this "
-    "department is still open, while the branch does not contain the tip of the main branch, or while a finished run of the same "
-    "workflow already covers the change; merge the main branch first, wait for the answer, and run again on the same change only "
-    "with the one-line reason the refusal asks for.")
+    "deep-review covers the head. Another hook refuses a deep-review or review-docs run while the branch does not contain the tip "
+    "of the main branch, or while a finished run of the same workflow already covers the change; merge the main branch first, and "
+    "run again on the same change only with the one-line reason the refusal asks for.")
 # terms: english-end
 
 

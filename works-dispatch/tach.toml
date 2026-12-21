@@ -488,7 +488,7 @@ depends_on = ["ghx", "gitx", "ports", "selfreview", "shellread", "wiring"]
 # 前の実行が在る）で起動するのを、訳を書かせて止める、ツールを使う前のフック（入口）
 [[modules]]
 path = "reviewlaunch_hook"
-depends_on = ["arsenalx", "gitx", "ports", "roleopen", "selfreview", "shellread", "wiring"]
+depends_on = ["gitx", "ports", "roleopen", "selfreview", "shellread", "wiring"]
 
 # 段 7
 [[modules]]
