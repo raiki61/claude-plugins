@@ -1,5 +1,5 @@
 """受信箱と台帳の読み書きの部品: タスク番号の作り方（new_id）・本文の指紋（digest）・受信箱に本文を置く（put）・台帳（log.jsonl）に
-1 行足す（log）・台帳の行を読む（records）と、外の依頼元（Claude Code の会話を持たない依頼元）の名前の決まり（outside_name・is_outside）。
+1 行足す（log）・台帳の行を読む（records）・待ち受けの動きの行を読む（watch_records）と、外の依頼元（Claude Code の会話を持たない依頼元）の名前の決まり（outside_name・is_outside）。
 
 受信箱の場所（inbox_of）と台帳の行から射影を作る決まりは芯（taskcore/ledger.py）が持ち、ここは読み書きだけを持つ。部署の属性・
 herdr・Claude Code の会話を知らない。打つ側（部署の会話・API・MCP・Claude Code の外のエージェントが打つ CLI）と、受けて動かす側
@@ -16,11 +16,12 @@ import uuid
 
 import filex
 from taskcore.claim import NAME
-from taskcore.ledger import LOG
+from taskcore.ledger import LOG, WATCH_KINDS, WATCH_LOG
 
 # 行の直下の via: 外の口（API・stdio の MCP・Claude Code の外のエージェントが打つ CLI）から来た行の入口。CLI を会話から打った行には無い
 VIA = ("api", "mcp", "cli")
 # 外の依頼元の名前「<口>:<名前>」（設計 docs/specs/2026-12-16-outside-requester-design.md の 3）。名前の字はトークンの名前と同じ
+WATCH_LIMIT = 16 * 1024 * 1024   # 待ち受けの動きの行のファイルをこの大きさで退ける（filex.rotate。タスクの木の元でないので、2 世代より前は要らない）
 OUTSIDE = re.compile(r"(?:" + "|".join(VIA) + r"):" + NAME.pattern + r"\Z")
 
 
@@ -45,18 +46,45 @@ def put(inbox, name, text):
 
 
 def log(inbox, record):
-    """受信箱のログ（log.jsonl）に 1 行足す（ロックを持って足す。filex.append_line）。"""
-    filex.append_line(os.path.join(inbox, LOG), json.dumps(record, ensure_ascii=False, sort_keys=True))
+    """受信箱のログ（log.jsonl）に 1 行足す（ロックを持って足す。filex.append_line）。待ち受けの動きを残すだけの種類（ledger.WATCH_KINDS）は、
+    ログでなく WATCH_LOG に足す（ログを読む側が、使わない行を毎回読まずに済む）。"""
+    watch = record.get("kind") in WATCH_KINDS
+    path = os.path.join(inbox, WATCH_LOG if watch else LOG)
+    if watch:
+        filex.rotate(path, WATCH_LIMIT)
+    filex.append_line(path, json.dumps(record, ensure_ascii=False, sort_keys=True))
 
 
-def records(inbox):
-    """受信箱のログの行の並び。書きかけの最後の行（改行の前）は読まない（待ち受けが読む間に書かれることがある）。読めない行は飛ばし、
-    標準エラーに知らせる（filex.read_jsonl。黙って飛ばすと、その行のタスクや結果報告が無かったのと同じに見える）。"""
-    path = os.path.join(inbox, LOG)
-    got = filex.read_jsonl(path)
+def _read(path, want=None):
+    got = filex.read_jsonl(path, want=want)
     if got.bad:
         filex.warn("注記: " + filex.bad_text(path, got.bad) + "（その行を飛ばして読んだ）")
     return got.rows
+
+
+_WATCH_MARKS = tuple(f'"kind": "{k}"'.encode() for k in sorted(WATCH_KINDS))   # log が書く字の形（中の文に在る引用符は \\" になるので当たらない）
+
+
+def records(inbox, kinds=None):
+    """受信箱のログの行の並び。書きかけの最後の行（改行の前）は読まない（待ち受けが読む間に書かれることがある）。読めない行は飛ばし、
+    標準エラーに知らせる（filex.read_jsonl。黙って飛ばすと、その行のタスクや結果報告が無かったのと同じに見える）。
+    待ち受けの動きの行（ledger.WATCH_KINDS）は入れない（読むのは watch_records。別のファイルに分ける前の版が書いた行がログに残るので、
+    JSON に直す前に字で飛ばす）。kinds（種類の並び）を渡せばその種類の行だけを返す（ほかの行は JSON に直さないので速く、読めない行も
+    その種類の名前が字に在る物だけ知らせる）。"""
+    if kinds is None:
+        def want(line):
+            return not any(m in line for m in _WATCH_MARKS)
+    else:
+        marks = [f'"{k}"'.encode() for k in kinds]
+
+        def want(line):
+            return any(m in line for m in marks)
+    return [r for r in _read(os.path.join(inbox, LOG), want) if (r.get("kind") in kinds if kinds is not None else r.get("kind") not in WATCH_KINDS)]
+
+
+def watch_records(inbox):
+    """待ち受けの動きの行（ledger.WATCH_KINDS）の並び。退けた前の世代（filex.rotate）は読まない。"""
+    return _read(os.path.join(inbox, WATCH_LOG))
 
 
 def outside_name(via, name):

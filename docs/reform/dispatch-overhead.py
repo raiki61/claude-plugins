@@ -33,7 +33,9 @@ HOME = os.path.expanduser("~")
 # 代表の clone は ~/src/<名> から ~/src/github.com/raiki61/<名> に移った。前の場所も過去の期間のために残し、在る方の台帳を全部読む
 CLONES = {"claude-plugins": (f"{HOME}/src/claude-plugins", f"{HOME}/src/github.com/raiki61/claude-plugins"),
           "my_notes": (f"{HOME}/src/my_notes", f"{HOME}/src/github.com/raiki61/my_notes")}
-LOGS = {company: [f"{c}/.git/company/inbox/log.jsonl" for c in clones] for company, clones in CLONES.items()}
+# keepalive と hopped の行は、2026-12-22 からログと別のファイル（watch.jsonl。退けた前の世代が .1）に在る
+LOGS = {company: [f"{c}/.git/company/inbox/{name}" for c in clones for name in ("log.jsonl", "watch.jsonl.1", "watch.jsonl")]
+        for company, clones in CLONES.items()}
 PLACES = {"claude-plugins": (f"{HOME}/.herdr/worktrees/claude-plugins/",) + CLONES["claude-plugins"],
           "my_notes": (f"{HOME}/.herdr/worktrees/my-notes/", f"{HOME}/.herdr/worktrees/my_notes/") + CLONES["my_notes"]}
 STOP = "Stop hook blocking error from command"
@@ -180,7 +182,7 @@ def stop_kind(text):
         return "keepalive", body
     if "good time to compact" in body[:80]:
         return "compact_q", body
-    if body.startswith("会社の形が替わったので"):
+    if body.startswith("会社の形が替わったので") or "works-dispatch:role-changed" in body[:40]:   # 前者は 2026-12-22 より前の版の文
         return "role_reread", body
     if body.startswith(("coldread", "初見読み", "読み手を")):
         return "gates", body

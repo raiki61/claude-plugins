@@ -6,6 +6,7 @@ import pathlib
 import unittest
 from unittest import mock
 
+import inboxio
 import rentfx
 import wake_check
 import wake_hook
@@ -173,7 +174,7 @@ class HookCompact(HookBase):
                                                         "consult_output_tokens": wake_compact.CONSULT_OUTPUT_TOKENS,
                                                         "consult_miss": wake_compact.CONSULT_MISS})])
         self.assertTrue(wakestate.compact_state(self.inbox, place, "s1")["asked"])
-        self.assertEqual(deliver.records(self.inbox)[-1]["status"], "asked")
+        self.assertEqual(inboxio.watch_records(self.inbox)[-1]["status"], "asked")
         # 問いで始まったターンの最後の答えを読み、2 回目の判断に渡す。打つなら焦点付きで打ち、compact の後の会話に待ちを続けさせる
         write_line(log, {"type": "user", "message": {"content": "Stop hook blocking error: " + wake_compact.CONSULT_TEXT}})
         write_line(log, {"type": "assistant", "message": {"content": [{"type": "text", "text": "直しの残りと試験の結果"}]}})
@@ -230,7 +231,7 @@ class HookCompact(HookBase):
             self.assertEqual(self.asked_part[0][1]["deferred"], wake_compact.DEFER_LIMIT)
             self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
             self.assertFalse(wakestate.compact_state(self.inbox, place, "s1")["judged"])
-            row = deliver.records(self.inbox)[-1]
+            row = inboxio.watch_records(self.inbox)[-1]
             self.assertEqual((row["sent"], row["compact"]), (1, "compact を打てなかった（窓の入力フィールドに打ちかけの字が在る）"))
         # 打てれば keepalive は送らない（compact の要求がキャッシュを読む。compact の後の会話の始まりの待ち受けが会話を起動する）
         with self.subTest('打てれば keepalive は送らない'):
@@ -255,11 +256,11 @@ class HookCompact(HookBase):
                 seen.append(still())
                 return wake_window.MOVED
             warm.compact_with = moved
-            rows = len(deliver.records(self.inbox))
+            rows = len(inboxio.watch_records(self.inbox))
             with self.rent_or_buy(({"action": "buy", "consult": False, "reason": "defer_limit_reached", "why": "w"}, None)):
                 self.assertIsNone(warm())
                 self.assertIsNone(warm())
-            self.assertEqual((seen, len(deliver.records(self.inbox))), ([True, False], rows))
+            self.assertEqual((seen, len(inboxio.watch_records(self.inbox))), ([True, False], rows))
             self.assertNotIn(wakenames.COMPACT, self.g.worktree_attrs(self.place))
             self.assertFalse(wakestate.compact_state(self.inbox, place, "s1")["judged"])
 
@@ -317,7 +318,7 @@ class HookCompact(HookBase):
             with self.rent_or_buy((None, "部品が入っていない")):
                 self.assertIsNone(warm())
             self.assertEqual(typed, [None, None])
-            keep, row = deliver.records(self.inbox)[-2:]   # keepalive の行と、打った口を書く compact の行
+            keep, row = inboxio.watch_records(self.inbox)[-1], deliver.records(self.inbox)[-1]   # keepalive の行と、打った口を書く compact の行
             self.assertEqual((keep["status"], keep["compact"], row["kind"], row["mouth"]), ("compacted", "forced", "compact", "forced"))
         # 線の手前なら forced は偽で、部品が答えなければ打たずに keepalive を送る
         with self.subTest('線の手前なら forced は偽で、部品が答えなければ打たずに keepaliv'):
@@ -327,7 +328,7 @@ class HookCompact(HookBase):
             warm.line, warm.plan = 150001, None
             with self.rent_or_buy((None, "部品が入っていない")):
                 self.assertEqual(warm(), "（keepalive）")
-            self.assertEqual(deliver.records(self.inbox)[-1]["compact"], "部品が入っていない")
+            self.assertEqual(inboxio.watch_records(self.inbox)[-1]["compact"], "部品が入っていない")
 
     def test_the_forced_line_overrides_a_part_that_does_not_answer_buy(self):
         # forced を知らない古い版の部品が rent と答えても、線に着いていれば buy にする（線は自動の compact を上げた後の歯止め）
@@ -367,18 +368,18 @@ class HookCompact(HookBase):
         payload, warm = self.judged_warm(log, clock)
         warm.ended, warm.line, typed = True, 150001, []
         warm.compact_with = lambda got, payload, attrs, still: typed.append(attrs[wakenames.COMPACT_FOCUS])
-        rows = len(deliver.records(self.inbox))
+        rows = len(inboxio.watch_records(self.inbox))
         with mock.patch.object(wake_compact, "RENT", lambda *a, **k: self.fail("ターンの終わりに部品に聞いた")):
             self.assertIsNone(warm())
-            self.assertEqual((typed, len(deliver.records(self.inbox))), ([], rows))   # ログには打った時だけ書く
+            self.assertEqual((typed, len(inboxio.watch_records(self.inbox))), ([], rows))   # ログには打った時だけ書く
             payload, warm = self.judged_warm(log, clock)
             warm.ended, warm.line = True, 150000
             warm.compact_with = lambda got, payload, attrs, still: typed.append(attrs[wakenames.COMPACT_FOCUS])
             self.assertIsNone(warm())
         self.assertEqual(typed, [None])
-        rows = deliver.records(self.inbox)
-        self.assertEqual((rows[-2]["status"], rows[-2]["when"]), ("compacted", "turn-end"))
-        self.assertEqual({k: rows[-1].get(k) for k in ("kind", "status", "mouth", "focus", "when")},
+        keep, row = inboxio.watch_records(self.inbox)[-1], deliver.records(self.inbox)[-1]
+        self.assertEqual((keep["status"], keep["when"]), ("compacted", "turn-end"))
+        self.assertEqual({k: row.get(k) for k in ("kind", "status", "mouth", "focus", "when")},
                          {"kind": "compact", "status": "compacted", "mouth": "forced", "focus": False, "when": "turn-end"})
         # 強制の線が分からなければ、ターンの終わりには何も見ない
         payload = {"hook_event_name": "Stop", "session_id": "s1", "transcript_path": log, "background_tasks": []}
@@ -437,7 +438,7 @@ class HookCompact(HookBase):
         with self.rent_or_buy(forced, forced):
             self.assertEqual(warm(), "（keepalive）")
         self.assertEqual(len(tried), 1)
-        self.assertIn("compact を打てなかった", deliver.records(self.inbox)[-1]["compact"])
+        self.assertIn("compact を打てなかった", inboxio.watch_records(self.inbox)[-1]["compact"])
 
     def test_turns_the_waiting_side_started_do_not_ask_again_at_their_end(self):
         # keepalive の文か問いで始まったターンの終わりには、ターンの終わりの判断を聞かない（keepalive は送る直前に聞き、問いの答えは
@@ -467,11 +468,11 @@ class HookCompact(HookBase):
         with self.rent_or_buy(({"action": "rent", "consult": False, "reason": "consult_deferred", "why": "w"}, None)):
             wake_compact.compact_turn(self.plan(), payload, self.g.worktree_attrs(self.place), Window(self.place), me=lambda: ME)
         self.assertEqual(wakestate.compact_state(self.inbox, place, "s1"), {"asked": False, "deferred": 0, "ending": True, "judged": False, "forced": False})
-        self.assertEqual(deliver.records(self.inbox)[-1]["reply"], "end")
+        self.assertEqual(inboxio.watch_records(self.inbox)[-1]["reply"], "end")
         payload, warm = self.judged_warm(log, clock)
         with mock.patch.object(wake_compact, "RENT", lambda *a, **k: self.fail("終わり際の待ちで部品に聞いた")):
             self.assertEqual(warm(), "（keepalive）")
-        self.assertIn("skip: end", deliver.records(self.inbox)[-1]["compact"])
+        self.assertIn("skip: end", inboxio.watch_records(self.inbox)[-1]["compact"])
         return log, clock, place, payload
 
     def test_a_skip_end_answer_is_not_counted_and_the_wait_is_not_asked_again(self):
@@ -528,7 +529,7 @@ class HookCompact(HookBase):
         write_line(log, {"type": "user", "message": {"content": "どう？"}})
         with self.rent_or_buy():
             wake_compact.compact_turn(self.plan(), payload, self.g.worktree_attrs(self.place), Window(self.place), me=lambda: ME)
-        self.assertEqual((deliver.records(self.inbox)[-1]["status"], deliver.records(self.inbox)[-1]["reply"]),
+        self.assertEqual((inboxio.watch_records(self.inbox)[-1]["status"], inboxio.watch_records(self.inbox)[-1]["reply"]),
                          ("skipped", "interrupted"))
 
     def test_the_first_judgment_asks_again_without_the_question_cost_if_an_old_part_refuses_it(self):

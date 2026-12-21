@@ -115,6 +115,10 @@ SHORT_ID = re.compile(r"(?<![0-9a-f-])[0-9a-f]{6}(?![0-9a-f])")
 
 INBOX = ("company", "inbox")      # 共通の .git の下の受信箱
 LOG = "log.jsonl"
+# 待ち受けが自分の動きを残すだけの種類。タスクの状態にも知らせにも使わないのに my_notes のログの行の半分を占め（2026-12-22 に 42,239 行のうち
+# 23,561 行）、ログを読むたびに遅くしていたので、ログと別のファイル WATCH_LOG に書く（inboxio.log が種類で分ける）
+WATCH_KINDS = frozenset({"keepalive", "hopped"})
+WATCH_LOG = "watch.jsonl"
 
 
 def inbox_of(common_dir):
@@ -165,41 +169,42 @@ def subject(row):
 def merge(*groups):
     """いくつかのログの行を 1 つの並びにする（時刻の順。同じ中身の行は 1 つ。回した行や足しの行は、打った会社と依頼元の会社の
     ログの両方に書くため）。"""
-    seen, out = set(), []
+    seen, out = {}, []
     for rows in groups:
         for r in rows:
-            key = json.dumps(r, ensure_ascii=False, sort_keys=True)
-            if key not in seen:
-                seen.add(key)
+            # 同じ中身の行は時刻・種類・番号も同じなので、行の全部を比べるのは、その 3 つが同じ行とだけ
+            same = seen.setdefault(json.dumps([r.get("at"), r.get("kind"), r.get("id")]), [])
+            if r not in same:
+                same.append(r)
                 out.append(r)
     return sorted(out, key=lambda r: r.get("at") or 0)
 
 
 def inboxes_in(rows):
     """行が指すほかの受信箱（本文のファイルの置き場と、依頼元の受信箱）の並び。会社をまたいでログをたどるのに使う。"""
-    found = []
+    tail, found = os.path.join(*INBOX), {}   # found は順番つきの集まり（並びで在るかを見ると、行の数 × 見つけた数だけ比べる）
     for r in rows:
         boss = r.get("boss") if isinstance(r.get("boss"), dict) else {}
         for path in (r.get("file"), boss.get("inbox")):
             if not isinstance(path, str) or not path:
                 continue
-            d = path if path.rstrip(os.sep).endswith(os.path.join("company", "inbox")) else os.path.dirname(path)
-            if d.rstrip(os.sep).endswith(os.path.join("company", "inbox")) and d not in found:
-                found.append(d)
-    return found
+            d = path if path.rstrip(os.sep).endswith(tail) else os.path.dirname(path)
+            if d not in found and d.rstrip(os.sep).endswith(tail):
+                found[d] = None
+    return list(found)
 
 
 def places_in(rows):
     """行が指す作業場（タスクの宛先の場所・打った場所・渡した場所）の並び。その会社の受信箱を git から引くのに使う（片方の会社から
     だけ頼んだ相手のログは、行の本文のファイルからはたどれないため）。"""
-    found = []
+    found = {}   # 順番つきの集まり（inboxes_in と同じ訳）
     for r in rows:
         to = r.get("to") if isinstance(r.get("to"), dict) else {}
         frm = r.get("from") if isinstance(r.get("from"), dict) else {}
         for path in (to.get("path"), frm.get("place"), r.get("place")):
-            if isinstance(path, str) and path and path not in found:
-                found.append(path)
-    return found
+            if isinstance(path, str) and path:
+                found[path] = None
+    return list(found)
 
 
 def received_at(rows, i):

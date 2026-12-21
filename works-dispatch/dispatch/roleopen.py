@@ -6,6 +6,7 @@ role_hook.py から分けた。
 import os
 
 import gitx
+import inboxio
 from nodes import deliver
 
 
@@ -58,23 +59,24 @@ def open_lines(cwd, attrs, git=None):
     common, top = git.common_dir(cwd), git.toplevel(cwd)
     if not common or not top:
         return [], 0
-    import boardview, todo   # noqa: E401（ここでだけ使う。ログを読まない会話の起動を重くしない）
-    from taskcore import goal as G, ledger
-    # 結果報告の行は依頼元の受信箱にだけ在るので、作業場の会社の受信箱だけでなく、結果報告を書いた受信箱からもたどる。--settle と同じ起点
-    # （ここに出す番号を、この作業場から打つ --settle が引ける）
-    _, rows = todo.inboxes_from(deliver.place_inboxes(common, attrs), git.common_dir)
+    from taskcore import goal as G, ledger, questions as Q   # ここでだけ使う（ログを読まない会話の起動を重くしない）
+    # 読むのは、この作業場が結果報告を書いた受信箱だけで、行が指すほかの会社のログはたどらない。--settle は、束（元の問いとその写し）の全部の
+    # 結果報告に、その結果報告の在る受信箱で閉じた印を書く（boardsettle._write_marks）ので、開いているかはこの受信箱だけで決まる。毎ターン走る
+    # 所なので、全部の会社のログをたどって射影を作っていたのをやめた（2026-12-22、タスク 031a42）
+    rows = ledger.merge(*[inboxio.records(x, kinds=("deliver", Q.SETTLED)) for x in deliver.place_inboxes(common, attrs)])
     mine = {r["id"] for r in rows if r.get("kind") == "deliver" and r.get("id") and isinstance(r.get("from"), dict)
             and _under(r["from"].get("place"), top)}
     if not mine:
         return [], 0
     items = []
-    for q in boardview.questions(rows, ledger.build(rows), read=lambda _: None):
-        m = next((m for m in q["members"] if m["deliver"] in mine), None) if not q["settled"] else None
+    for q in Q.groups(rows):
+        m = next((m for m in q["members"] if m["deliver"] in mine), None) if q["settled"] is None else None
         if m:   # 写しで束ねた問いは 1 件に数える（--settle はどの番号でも束の全部を閉じる）
-            items.append((G.stamp(q.get("since")), f"{m['deliver']}#{m['n']}", m["file"], m["n"]))
+            items.append((G.stamp(q["members"][0]["at"]), f"{m['deliver']}#{m['n']}", m["file"], m["n"]))
     if not items:
         return [], 0
     items.sort(key=lambda x: x[0], reverse=True)   # 新しい問いから（持ち主がこの会話で答えるのは、多くは直前の結果報告の問い）
+    import boardview   # 問いの字を読む部品。並べる物が在るときだけ要る
     lines = []
     for _, key, path, n in items[:OPEN_MAX]:
         text = boardview.read_text(path)
