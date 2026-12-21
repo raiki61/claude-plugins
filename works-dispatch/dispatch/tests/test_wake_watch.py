@@ -465,7 +465,41 @@ class HookPlan(HookBase):
         self.assertIsNone(self.plan(sid="s9"))   # 同じ場所で開いた別の会話のターンの終わり
         wakemark.claim(self.inbox, self.g.git_dir(self.place), ["co/調べ"], "s1", 7, "t", 0)
         self.assertIsNone(self.plan(sid="s9"))   # 印の親が同じでも、やり直しの始まりでない会話は待たない
-        self.assertEqual(self.start("startup"), (None, False))   # 同じ場所で起動した別の会話
+        with mock.patch.object(chat, "sessions", lambda *a, **k: [{"sessionId": "s1", "pid": 10, "state": "working"}]):
+            self.assertEqual(self.start("startup"), (None, False))   # 部署の会話が動いている場所で起動した別の会話
+
+    # 決まり: 部署の作業場で新しく起動した会話は、属性の会話がもう動いていないと会話の一覧で分かったときだけ席を取る。役の本文のフック
+    # （seated）が部署の役の本文を足す会話と、待ち受けが張られる会話をそろえる。一覧が読めなければ取らない（2026-12-21、my_notes の
+    # 部署 ABCD で、止まった裏の会話の後に窓で起動し直した会話が、役の本文を受けて部署として動いたのに、待ち受けが張られなかった）
+    def test_a_new_talk_takes_the_seat_only_when_the_recorded_talk_is_known_gone(self):
+        provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1", "job": "j1", "account": "a"}, self.g)
+        attrs = self.g.worktree_attrs(self.place)
+        payload = {"cwd": self.place, "session_id": "s9", "hook_event_name": "SessionStart", "source": "startup"}
+
+        def start(listed):
+            def sessions(*a, **k):
+                if isinstance(listed, Exception):
+                    raise listed
+                return listed
+            with mock.patch.object(chat, "sessions", sessions):
+                got, renews = self.start("startup")
+                return got, renews, roleseat.seated(payload, self.place, attrs, env=self.env)
+        alive = [{"sessionId": "s1", "pid": 10, "state": "working"}]
+        for gone in ([], [{**alive[0], "state": "stopped"}], [{"sessionId": "s7", "pid": 11, "status": "idle"}]):
+            got, renews, seated = start(gone)
+            self.assertTrue(got["adopt"] and renews and seated, gone)   # 役の本文を受ける会話が席も取る
+        self.assertEqual(start(alive)[:2], (None, False))
+        self.assertEqual(start(chat.Error("読めない"))[:2], (None, False))   # 分からなければ動いている部署の会話から席を奪わない
+        self.assertEqual(start(OSError("claude が無い"))[:2], (None, False))
+        # 席を取った会話は、前の会話の裏の短い id も残さない（裏でない会話なら無し。--move と落ちた部署の戻しが前の会話を指さない）
+        self.assertEqual(roleseat.seat_marks(payload, attrs, {}), {"session": "s9", "job": None})
+        self.assertEqual(roleseat.seat_marks(payload, attrs, {chat.JOB_ENV: "/x/jobs/k2"}), {"session": "s9", "job": "k2"})
+        self.assertEqual(roleseat.seat_marks({**payload, "source": "clear"}, attrs, {}), {"session": "s9", "job": "j1"})
+
+    def test_a_new_talk_does_not_take_the_desk_seat(self):
+        provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s1", "pid": "7"}, self.g)
+        with mock.patch.object(chat, "sessions", lambda *a, **k: []):
+            self.assertEqual(self.start("startup", cwd=self.src), (None, False))   # 窓口の席は --desk で取る
 
     def test_a_stood_down_second_talk_does_not_take_the_seat_on_clear(self):
         provision.mark(self.place, self.src, {"role": "作業", "name": "調べ", "session": "s1"}, self.g)

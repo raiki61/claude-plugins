@@ -66,7 +66,7 @@ keepalive の時計と遅れた差し戻し（Warm・Late）は wake_warm.py に
 
 部署か窓口（その場所の git の設定に company.role と company.name が在る）でなければ、すぐ 0 で終わる。待つのは場所の属性
 company.session の会話だけ（部署で属性に id が無ければ誰でも。窓口〔代表の clone〕は id が要る）。この会話の id と違うときは、
-/clear・resume の始まりで役の本文のフックと同じ決まり（roleseat.renews。どちらのフックが先に属性を読んでも同じ答え。タスク 267afc）が真か、窓口で --desk が書いた会話の処理（company.pid）の中の会話のときだけ、属性の id を書き直して待つ。
+/clear・resume の始まりか、止まった会話の後に新しく起動した始まりで、役の本文のフックと同じ決まり（roleseat.renews。どちらのフックが先に属性を読んでも同じ答え。タスク 267afc）が真か、窓口で --desk が書いた会話の処理（company.pid）の中の会話のときだけ、属性の id を書き直して待つ。
 会話を再開させる字の頭には、その会話に前に足した役の文と今の文が違えば、今の文を足す（role_hook.changed。会社の形を替えたことを、
 会話を引き継いでいる部署と窓口に届ける）。確かめは印を書く前にする（待たない会話は、ほかの待ち受けの印に触らない）。
 
@@ -417,11 +417,11 @@ def _settle_ended(payload, handed, err):
         print(f"works-dispatch: 使用上限で止まった会話を待つ印を外せなかった（{e}）", file=err)
 
 
-def _adopt_here(got):
-    """会話の id が替わった部署の印を、今の会話に付け替える。付け替えられなければ False。"""
+def _adopt_here(got, payload, env):
+    """席を取った会話（roleseat.renews）の印を、今の会話に付け替える（roleseat.seat_marks）。付け替えられなければ False。"""
     try:
         attrs = gitx.worktree_attrs(got["cwd"])
-        provision.mark(got["cwd"], got["root"], provision.renew_session(attrs, got["session"]), gitx)
+        provision.mark(got["cwd"], got["root"], roleseat.seat_marks(payload, attrs, env), gitx)
     except (gitx.GitError, OSError):
         return False
     return True
@@ -458,7 +458,7 @@ def main(argv=None, stdin=sys.stdin, err=sys.stderr, newer=newer_self, jump=hop,
         return wake_vacant.watch_vacant(vacant, err) if vacant else 0
     if handed and (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token") != handed:
         return 0   # 替わる間に、人の文で止められた（--pause）か、新しい待ち受けに替わった
-    if got["adopt"] and not _adopt_here(got):
+    if got["adopt"] and not _adopt_here(got, payload, env):
         return 0
     keep_job(got)
     return _Waiter(got, payload, argv, err, newer, jump, now, handed).wait(handed)
