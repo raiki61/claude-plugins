@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """attention/scripts/lib/people.py（その件に関わっている人の事実）を pin する回帰テスト。GitHub には触らない。
 
-/whose-turn・/catchup・/milestone-map は、担当者・Linked PR の作者・閉じた人・レビューの依頼先の事実を people.py から
-読み、その上に自分の規則（誰のターンか・誰が進めているか）を組む。事実ごとに、持ち主の言葉か実測を添えて止める。
+/whose-turn・/catchup は、担当者・レビューの依頼先の事実を people.py から読み、その上に自分の規則（誰のターンか）を組む。事実ごとに、持ち主の言葉か実測を添えて止める。
 もう 1 つ、ほかのスクリプトが同じ事実を自分で読み直していないことを字で見る（Readback）。読み直すと、片方だけ直って
 食い違う（持ち主 2026-11-04「それぞれ担保してるロジックはmyturnと共有してるだろうが、それを綺麗に担保していかないと
 修正で崩れるのは怖いね。例えばさっきいれたPRが入ってれば実質担当だみたいなのとか」）。
@@ -33,7 +32,6 @@ def load(name, file):
     return module
 
 
-mm = load("milestone_map", "milestone-map.py")
 cu = load("catchup", "catchup.py")
 wt = load("whose_turn", "whose-turn.py")
 
@@ -55,14 +53,6 @@ def assigned(*actors, unknown=False):
     if unknown:
         node["assigneeKindsUnknown"] = True
     return node
-
-
-def closed(who=(), pr_by=None, actor=None, actor_bot=False, reason="COMPLETED", events=True):
-    """閉じた issue の生の材料。pr_by は閉じた PR の作者（None なら PR でなく閉じた）、actor は閉じる操作をした人。"""
-    ev = {"closer": {"__typename": "PullRequest", "author": user(pr_by)} if pr_by else None,
-          "actor": (bot if actor_bot else user)(actor) if actor else None}
-    return {"stateReason": reason, "assignees": {"nodes": [user(w) for w in who]},
-            "timelineItems": {"nodes": [ev] if events else []}}
 
 
 class Login(unittest.TestCase):
@@ -93,7 +83,7 @@ class Answerable(unittest.TestCase):
 
 class Logins(unittest.TestCase):
     def test_bots_stay_in_github_order(self):
-        # 表示と「誰が進めているか」には Bot も入れる。Copilot を Assignees に入れると Copilot が進めて PR を出す
+        # 担当者の表示と「担当未設定」の数には Bot も入れる。Copilot を Assignees に入れると Copilot が進めて PR を出す
         # （https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/use-cloud-agent-on-github
         # 「You can ask Copilot to start working on an issue by assigning the issue to Copilot.」）
         self.assertEqual(people.logins(assigned(bot("Copilot"), user("a"))), ["Copilot", "a"])
@@ -101,51 +91,14 @@ class Logins(unittest.TestCase):
 
 
 class BotAssignee(unittest.TestCase):
-    """Copilot だけに振った issue は、/milestone-map では Copilot が進めている物、ターンの規則では誰にも渡っていない物。
-    問いが違う（進めている者か・返答できる人か）ので揃えない、を 1 か所で止める。"""
+    """Copilot だけに振った issue は、担当者の表示では Copilot が担当の物、ターンの規則では誰にも渡っていない物。
+    問いが違う（担当は誰か・返答できる人か）ので揃えない、を 1 か所で止める。"""
 
-    def test_map_counts_it_turn_does_not(self):
+    def test_display_counts_it_turn_does_not(self):
         node = assigned(bot("Copilot"))
-        self.assertEqual(mm.doers(people.logins(node), []), ["Copilot"])
+        self.assertEqual(people.logins(node), ["Copilot"])
         self.assertEqual(people.assigned_people(node), [])
         self.assertIs(turn.assigned_people, people.assigned_people)
-
-
-class LinkedPrs(unittest.TestCase):
-    """閉じる PR を出した人も実質の担当（持ち主 2026-11-04「PRをやってclosesに入れた人も実質担当じゃないかな」）。
-    その材料は、issue を閉じる Linked PR（closedByPullRequestsReferences）の番号と作者。"""
-
-    def test_open_only_and_deleted_author(self):
-        issue = {"closedByPullRequestsReferences": {"nodes": [
-            {"number": 7, "state": "OPEN", "author": user("dev")},
-            {"number": 8, "state": "MERGED", "author": user("old")},
-            {"number": 9, "state": "OPEN", "author": None},
-            {"number": 10, "state": "OPEN", "author": bot("Copilot")},
-        ]}}
-        self.assertEqual(people.linked_prs(issue), [[7, "dev"], [9, None], [10, "Copilot"]])
-        self.assertEqual(people.linked_prs(issue, "MERGED"), [[8, "old"]])
-        self.assertEqual(people.linked_prs({}), [])
-        self.assertEqual(people.linked_prs({"closedByPullRequestsReferences": None}), [])
-
-
-class Closer(unittest.TestCase):
-    """閉じた人と閉じ方。PR で閉じたらその PR の作者（持ち主 2026-11-04「PRをやってclosesに入れた人も実質担当じゃない
-    かな」）。手で閉じた人は、担当者が居ないときだけ、完了で閉じ、Bot でないときだけ数える（タスク 1f27bb の見直しの指摘:
-    stale の Bot や、重複を閉じて回った人が、仕事を終えた人に見えないように）。"""
-
-    def test_by_pr(self):
-        self.assertEqual(people.closer_of(closed(who=("a",), pr_by="dev")), ("dev", "pr"))
-        self.assertEqual(people.closer_of(closed(pr_by="dev", reason="NOT_PLANNED")), ("dev", "pr"))
-
-    def test_by_hand(self):
-        self.assertEqual(people.closer_of(closed(actor="x")), ("x", "hand"))
-        self.assertEqual(people.closer_of(closed(actor="x", reason=None)), ("x", "hand"))   # 古い GitHub は stateReason が無い
-        self.assertEqual(people.closer_of(closed(who=("a",), actor="x")), (None, None))      # 担当者が実質の担当
-        for reason in ("NOT_PLANNED", "DUPLICATE"):
-            self.assertEqual(people.closer_of(closed(actor="x", reason=reason)), (None, None), reason)
-        self.assertEqual(people.closer_of(closed(actor="stale", actor_bot=True)), (None, None))
-        self.assertEqual(people.closer_of(closed(actor=None)), (None, None))                 # 退会済み
-        self.assertEqual(people.closer_of(closed(actor="x", events=False)), (None, None))    # ClosedEvent が取れない
 
 
 class Reviewer(unittest.TestCase):
@@ -212,9 +165,6 @@ class IssueAssignee(unittest.TestCase):
         self.assertEqual(wt.LEGACY_ISSUE_QUERY.count(people.LEGACY_ASSIGNEES), 1)
         self.assertEqual(wt.PR_QUERY.count(people.ASSIGNEES), 1)
         self.assertEqual(cu.catchup_fetch.QUERY.count(people.ASSIGNEES), 2)
-        # /milestone-map は種別を使わない（logins）ので、種別なしの断片
-        self.assertEqual(mm.OPEN_FIELDS.count(people.LEGACY_ASSIGNEES), 1)
-        self.assertEqual(mm.CLOSED_FIELDS.count(people.LEGACY_ASSIGNEES), 1)
 
 
 class RequestedPerson(unittest.TestCase):
@@ -232,9 +182,6 @@ READBACK = {
     "人の種別を __typename の字で比べている":
         rf"__typename{Q}\)?\]?\s*(?:==|!=|in)\s*\(?[^)\n]*{Q}(?:User|Bot|Mannequin|Organization|Team){Q}",
     "担当者を自分で読んでいる": rf"assignees{Q}\]\s*\[\s*{Q}nodes|get\({Q}assignees{Q}\s*,\s*\{{\}}\)\s*\.get\({Q}nodes",
-    # 連結を上限の行（truncated。件数を比べるだけ）に渡すのは事実を読むのでないので当たらない
-    "Linked PR を自分で読んでいる": rf"^(?!.*\btruncated\().*closedByPullRequestsReferences{Q}\s*[\]),]",
-    "閉じた PR を自分で読んでいる": rf"(?:\.get\(|\[){Q}closer{Q}",
     # 取り方（GraphQL の断片）も people.py の定数を使う（タスク 48676c）
     "担当者の断片を自分で書いている": r"\bassignees(?::\s*\{?\w+\}?)?\s*\(\s*first",
     "レビューの依頼先の断片を自分で書いている": r"\bon\s+Team\s*\{",
@@ -255,7 +202,7 @@ class Readback(unittest.TestCase):
         hits = []
         scanned = [p for p in sorted(SCRIPTS.rglob("*.py")) if p not in FACTS]
         # 走査の空振りを防ぐ（場所を変えて 1 本も読まなくなっても緑にならない）
-        self.assertTrue({"catchup.py", "whose-turn.py", "milestone-map.py", "turn.py"} <= {p.name for p in scanned})
+        self.assertTrue({"catchup.py", "whose-turn.py", "turn.py"} <= {p.name for p in scanned})
         for path in scanned:
             for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 hits += [f"{path.relative_to(ROOT)}:{n}: {why}" for why in readbacks(line)]
@@ -271,9 +218,6 @@ class Readback(unittest.TestCase):
                     'any(a["login"] == me for a in node.get("assignees", {}).get("nodes", []))',
                     "others = [n for n in map(login, pr['assignees']['nodes']) if n]",
                     'return node["combinedSlug"] if (node or {}).get("__typename") == "Team" else None',
-                    'nodes = issue.get("closedByPullRequestsReferences", {}).get("nodes")',
-                    'prs = (i.get("closedByPullRequestsReferences") or {}).get("nodes") or []',
-                    'by = ((ev.get("closer") or {}).get("author") or {}).get("login")',
                     # タスク 48676c の前に各スクリプトに在った断片と、表示の字で比べていた login
                     "assignees(first: {WHO_FIRST}) {{ totalCount nodes {{ login }} }}",
                     "assignees(first: 20) {{ totalCount nodes {{ login }} }}",
@@ -282,13 +226,11 @@ class Readback(unittest.TestCase):
                     'return (actor or {}).get("login") or "（不明）"',
                     'who = people.login(c["author"]) or "（不明）"',
                     'who = actor.get("login", "（不明）")',
-                    'who = actor["login"] or "?"',
-                    'conn = i["closedByPullRequestsReferences"]'):
+                    'who = actor["login"] or "?"'):
             self.assertTrue(readbacks(old), old)
         # 種別でない __typename の比べ（PR か issue か）は当たらない
         self.assertEqual(readbacks('is_pr = node["__typename"] == "PullRequest"'), [])
-        # 上限の行に連結の件数を渡すのと、AssignedEvent の 1 人（assignee）は当たらない
-        self.assertEqual(readbacks('truncated(i["closedByPullRequestsReferences"], "Linked PR", where)'), [])
+        # AssignedEvent の 1 人（assignee）は当たらない
         self.assertEqual(readbacks("... on AssignedEvent{createdAt actor{login} assignee{... on User{login}}}"), [])
         # 比べる側で空の字を既定にするのと、名前の定数（UNKNOWN）で表示の字を足すのは当たらない
         self.assertEqual(readbacks('author = (pr.get("author") or {}).get("login", "")'), [])
@@ -298,8 +240,6 @@ class Readback(unittest.TestCase):
         # turn.py は people.py の事実を名前ごと引き継ぐだけで、同じ名前を自分で定義し直さない
         for name in ("ASSIGNEES", "KINDS_FIELD", "LEGACY_ASSIGNEES", "answerable", "assigned_people", "login"):
             self.assertIs(getattr(turn, name), getattr(people, name), name)
-        for name in ("closer_of", "linked_prs", "logins"):
-            self.assertIs(getattr(mm, name), getattr(people, name), name)
 
 
 if __name__ == "__main__":

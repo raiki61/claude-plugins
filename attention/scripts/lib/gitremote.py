@@ -1,6 +1,6 @@
 """origin の remote URL を読む。末尾の owner/name を取り出し、当のリポジトリか比べ、fork の URL に差し替える。
 
-/catchup（ローカルの checkout が PR のリポジトリか・--switch の fork の取り込み先）と /reflect（リポジトリの呼び名）が使う。"""
+/catchup（ローカルの checkout が PR のリポジトリか・--switch の fork の取り込み先）が使う。"""
 
 import re
 

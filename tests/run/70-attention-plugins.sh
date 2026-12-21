@@ -2,7 +2,7 @@
 # tests/run.sh が頭の番号の順にこの同じシェルで読む部品（置き場の決まりは tests/layout.md）。変数は tests/run.sh の頭・前後の部品と
 # 受け渡す（ROOT・WORK・PY_BIN を読み、fail に書く）ので、1 本ずつ見る shellcheck に見えない代入の指摘（SC2154）と読む側の指摘（SC2034）は外す
 # ---- attention・works-dispatch・tiers・rent-or-buy・multi-account・login-shell の部品とツール ----
-scope attention tests/catchup tests/changemap tests/reflect tests/attention-run-python
+scope attention tests/catchup tests/changemap tests/attention-run-python
 # ---- attention/catchup: 1 件の PR / issue の「前回から何が起きたか」 ----
 # 取得(gh / GraphQL)はテストの外。ここで検査するのは材料 → 出力の規則だけで、取得をモックすると
 # 検査対象が自分で書いたモックになる
@@ -323,11 +323,6 @@ expect_output 0 "OK" "changemap: 変更の地図の部品の回帰（unittest。
 expect_output 0 "OK" "catchup_html: フィールドの検査・雛形への差し込み・index の組み直し・socket の選び方・Machine の設定の足し方・PR の材料のターンと止めているもの・--render の出力・雛形の作り（unittest）" \
     "$PY_BIN" "$ROOT/tests/catchup-html-suite.py"
 
-# ---- attention/reflect: ある期間を振り返り、改善の提案と気づきを 1 枚の HTML に出す ----
-# 本物の会話の記録・GitHub・VS Code には触らない。設定のフォルダ・git・台帳・日記は一時の階層に作る
-expect_output 0 "OK" "reflect: 期間・人と裏の会話の見分け・トークンを返答ごとに 1 回・起動した元ごとのまとめ・commit の引き方・GitHub の絞り方・GitHub が切れたら時刻を出して検索で補う・人の発言の見分け（実物から採った見本・知らない promptSource の値を知らせる）・見た範囲の欠け（消えた記録・読めなかった記録の件数・読んでいない設定のフォルダ）・フィールドの検査・台帳（却下は落とす）・日記のセクションの置き換え・持ち主の値を書かない（unittest）" \
-    "$PY_BIN" "$ROOT/tests/reflect-suite.py"
-
 scope
 # ---- scripts/spread-plugins.py: 会社の形の役「配布」のツール（全アカウントに配る） ----
 # claude・herdr・git は偽物の runner で回す。/reload-plugins を部署と窓口の会話にだけ打つのはこの組織の決まりで、works-dispatch には置かない
@@ -426,7 +421,7 @@ expect_output 1 "使い方" \
     "my-turn-prep-case: 知らないケース名は落ちる（検査自体の空振りを防ぐ）" \
     "$PY_BIN" "$ROOT/tests/my-turn-prep-case.py"
 
-scope attention tests/what-am-i-doing tests/whose-turn tests/whose_turn tests/milestone-map tests/people
+scope attention tests/what-am-i-doing tests/whose-turn tests/whose_turn tests/people
 # ---- attention/what-am-i-doing: いま居るセッションで何が起きたか ----
 # 本物のセッション記録には触らない。作業用の設定ディレクトリを毎回作って差し替える
 WAI_CASE="$ROOT/tests/what-am-i-doing-case.py"
@@ -483,7 +478,7 @@ expect_output 0 "UNSEEN_OK" \
     "what-am-i-doing: 見ていないものを実際の状態に合わせる（省いた・外した往復は件数と見落としうるものを書く）" \
     "$PY_BIN" "$WAI_CASE" unseen-wording
 expect_output 0 "SOURCES_OK" \
-    "what-am-i-doing: 人の発言の見分けを /reflect と共用し、suggestion_accepted を数え、知らない promptSource の値と依頼の 0 件を知らせる" \
+    "what-am-i-doing: 人の発言を見分け、suggestion_accepted を数え、知らない promptSource の値と依頼の 0 件を知らせる" \
     "$PY_BIN" "$WAI_CASE" prompt-sources
 expect_output 0 "STANCE_OK" \
     "what-am-i-doing: 立場の判定は /catchup と共用の純関数。送ったレビューも数え、「どちらでもない」とは言わない" \
@@ -499,19 +494,10 @@ expect_output 0 "OK" "whose-turn: 判定規則の回帰（unittest。時刻は�
 expect_output 0 "見ていないもの" "whose-turn: --help に判定の定義と見ていないものが出る" \
     "$PY_BIN" "$WT" --help
 
-# ---- attention/lib/people: その件に関わっている人の事実（/whose-turn・/catchup・/milestone-map で共用） ----
-# 担当者・Linked PR の作者・閉じた人・レビューの依頼先の事実と、ほかのスクリプトがそれを読み直していないことを固定する
+# ---- attention/lib/people: その件に関わっている人の事実（/whose-turn・/catchup で共用） ----
+# 担当者・レビューの依頼先の事実と、ほかのスクリプトがそれを読み直していないことを固定する
 expect_output 0 "OK" "people: 人の事実の回帰と、各スクリプトが people.py の外で読み直していないこと（unittest）" \
     "$PY_BIN" "$ROOT/tests/people-suite.py"
-
-# ---- attention/milestone-map: open のマイルストーン全部を 1 枚の地図にする ----
-# GitHub には触らない。gh を固定の材料に差し替え、blocked by 0 本・期日なし・期日切れ・輪で HTML が壊れないことと、
-# カードの色・列の置き方・線・クリティカルパスの規則を固定する
-MM="$ROOT/attention/scripts/milestone-map.py"
-expect_output 0 "OK" "milestone-map: 色・列・線・クリティカルパス・ページの回帰（unittest）" \
-    "$PY_BIN" "$ROOT/tests/milestone-map-suite.py"
-expect_output 0 "見ていないもの" "milestone-map: --help に色と線の定義と見ていないものが出る" \
-    "$PY_BIN" "$MM" --help
 
 # works-dispatch の試験は、このリポジトリの会社の形（.claude/company.toml）の鍵も読む（test_known_keys.py）
 scope works-dispatch .claude/company.toml

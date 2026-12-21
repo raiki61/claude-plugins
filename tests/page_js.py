@@ -3,9 +3,6 @@
 - calc(雛形, 式): 雛形の `<script id="calc">`（DOM に触らない計算の塊。`const CALC = {...}`）だけを node の vm で読み、
   CALC を使う JS の式の値を JSON で返す。式の中で作った物の同一性（`a === b`）も見られる。
 - body(雛形, 関数の名前): ページの関数の字。計算を呼ぶか（配線）だけを見るのに使う。
-- render(雛形, 材料の id, 材料): 雛形のスクリプト（JSON の塊でない物）を、小さな偽の DOM の上で順に走らせ、
-  描いた字を文書の順に並べて返す。偽の DOM が持つのは getElementById（材料の塊と id="app"）・createElement・
-  createTextNode・Node・append・className・setAttribute・textContent だけなので、これで足りるページ（reflect）にだけ使う。
 
 node が無ければ NODE は None。使う試験は `@unittest.skipUnless(page_js.NODE, "node が無い")` を付ける。
 """
@@ -20,7 +17,7 @@ NODE = shutil.which("node")
 
 SCRIPT_RE = re.compile(r"<script(?![^>]*application/json)([^>]*)>(.*?)</script>", re.S)
 
-# 標準入力の JSON（{"mode", "scripts", "expr" か "data_id"・"payload"}）を読み、結果の JSON を 1 行で出す
+# 標準入力の JSON（{"scripts", "expr"}）を読み、結果の JSON を 1 行で出す
 RUNNER = r"""
 const vm = require('vm');
 let raw = '';
@@ -28,26 +25,8 @@ process.stdin.setEncoding('utf8');
 process.stdin.on('data', c => { raw += c; });
 process.stdin.on('end', () => {
   const job = JSON.parse(raw);
-  if (job.mode === 'calc') {
-    const got = vm.runInNewContext(job.scripts.join('\n;\n') + '\n;(' + job.expr + '\n)', {});
-    process.stdout.write(JSON.stringify(got === undefined ? null : got));
-    return;
-  }
-  class Node { constructor() { this.childNodes = []; } append(...ks) { for (const k of ks) this.childNodes.push(k instanceof Node ? k : new Text(String(k))); }
-    get textContent() { return this.childNodes.map(c => c.textContent).join(''); } }
-  class Text extends Node { constructor(t) { super(); this.data = t; } get textContent() { return this.data; } }
-  class Element extends Node { constructor(tag) { super(); this.tagName = tag; this.className = ''; this.attrs = {}; }
-    setAttribute(k, v) { this.attrs[k] = String(v); } }
-  const app = new Element('main');
-  const slot = { textContent: JSON.stringify(job.payload) };
-  const document = { createElement: t => new Element(t), createTextNode: t => new Text(String(t)),
-    getElementById: id => (id === 'app' ? app : id === job.data_id ? slot : null) };
-  const ctx = vm.createContext({ document, Node });
-  for (const s of job.scripts) vm.runInContext(s, ctx);
-  const runs = [];
-  const walk = n => { if (n instanceof Text) { if (n.data.trim()) runs.push(n.data); } else n.childNodes.forEach(walk); };
-  walk(app);
-  process.stdout.write(JSON.stringify(runs));
+  const got = vm.runInNewContext(job.scripts.join('\n;\n') + '\n;(' + job.expr + '\n)', {});
+  process.stdout.write(JSON.stringify(got === undefined ? null : got));
 });
 """
 
@@ -84,9 +63,4 @@ def calc(template, expr):
     blocks = [body for attrs, body in _scripts(template) if 'id="calc"' in attrs]
     if len(blocks) != 1:
         raise AssertionError(f'{template} に <script id="calc"> がちょうど 1 つ無い（{len(blocks)} 個）')
-    return _run({"mode": "calc", "scripts": blocks, "expr": expr})
-
-
-def render(template, data_id, payload):
-    """雛形のスクリプトを偽の DOM の上で走らせ、id="app" に描いた字の並びを返す。"""
-    return _run({"mode": "render", "scripts": [body for _, body in _scripts(template)], "data_id": data_id, "payload": payload})
+    return _run({"scripts": blocks, "expr": expr})

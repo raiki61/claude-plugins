@@ -425,7 +425,7 @@ class Links(unittest.TestCase):
 
 class BotOnlyIssue(unittest.TestCase):
     """issue の担当者も PR と同じ断片（people.py の ASSIGNEES。assignedActors で種別を取る）で取る（タスク 48676c）。Copilot だけに
-    振った issue は「担当未設定」には数えず（/milestone-map の「Assigned to nobody」と同じ。Copilot が進める issue）、返答
+    振った issue は「担当未設定」には数えず（Copilot が進める issue）、返答
     できる人が居ないので「Bot だけが担当」に別に数える。どちらも誰の一覧にも出ない。"""
 
     def test_issue_query_reads_the_kind_of_assignee(self):

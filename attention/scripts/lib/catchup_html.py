@@ -19,7 +19,7 @@ index.html が、ページごとに 1 行（件・件名・誰のターン・次
 （attention/docs/code-layout.md）: 差分の解析と抜粋は catchup_diff、変更点と図の箱が指すコードは
 catchup_code、AI のフィールドの検査は catchup_fields（図の形の検査は catchup_figure）、VS Code で開く所と setup の VS Code の側は vscode_view。
 呼び手（catchup.py・catchup_page）と試験は今までどおり catchup_html の名前で読むので、部品の公開の名前をここから
-出し直す。ページの置き場・埋める JSON・file 名の字は /reflect・/milestone-map と共用の pagefile に在る。
+出し直す。ページの置き場・埋める JSON・file 名の字は pagefile に在る。
 """
 
 import datetime as dt
@@ -34,7 +34,7 @@ import tempfile
 import time
 
 import atomic  # 同じ lib/ にある。書きかけを残さない書き方
-import pagefile  # ページの置き場・埋める JSON・file 名の字（/reflect・/milestone-map と共用）
+import pagefile  # ページの置き場・埋める JSON・file 名の字
 import vscode_view
 # 呼び手と試験が catchup_html の名前で読む部品の名前（下の各ファイルが正本）
 from catchup_code import point_code  # noqa: F401

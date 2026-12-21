@@ -1,6 +1,6 @@
 # attention
 
-Tools for **getting an overview of parallel work and getting back into it**. Two commands give the overview (`/whose-turn` for open items, `/milestone-map` for milestones) and two commands get you back in. **Each of the two covers a different thing you have lost.** The plugin also has `/my-turn`, which moves your turn forward after you are back, and `/reflect`, which looks back over a period and gives improvement proposals and observations.
+Tools for **getting an overview of parallel work and getting back into it**. One command gives the overview (`/whose-turn`) and two commands get you back in. **Each of the two covers a different thing you have lost.** The plugin also has `/my-turn`, which moves your turn forward after you are back.
 
 The instructions and descriptions of the commands are written in Japanese, and so is most of their output.
 
@@ -9,19 +9,15 @@ There is no CHANGELOG; changes are in the commit messages (https://github.com/ra
 | Command | When to use it | What you have lost |
 |---|---|---|
 | `/whose-turn` | Overview of everything | **What is open, and whose turn** |
-| `/milestone-map [--repo OWNER/NAME]` | Overview of all milestones (HTML page) | **What waits on what, from left to right in due-date order** |
 | `/catchup [number] [指摘・地図・CI]` | Back to one item (HTML page) | **Where you stopped; what the PR is for** |
 | `/what-am-i-doing` | Back to a session | **What this thread was for** |
 | `/my-turn` | Move your turn forward | (How to proceed after you are back) |
-| `/reflect [period]` | Day or week review (HTML page) | **What you repeat and what to fix** |
 
 Details for the table:
 
-- `/milestone-map` draws every open milestone of one repository on one page: each open issue is a card, `blocked by` is an arrow between cards, and the cards flow from left to right in due-date order, grouped in a light frame per milestone. It only reads GitHub; the milestones and `blocked by` on GitHub stay the source of truth.
 - `/catchup` gets you back to one PR / issue, a branch, a commit (or a commit range), or a topic in the conversation. Its explanation also lays out the structure around the change (the parts, what flows between them, which side owns the data and which only reads it, the direction of dependencies, and the boundaries) and sets the general structure of that kind of system beside the structure after the change, as facts without judging them. It moves to the matching branch, fetching it from origin if it is not local. The reply is one HTML page. What you have lost is **where in the conversation you stopped**, and **what you were told, and what the PR changes and why**. By default the page has every section; put 指摘 (unresolved review threads), 地図 (the map of the change) or CI after the target (for example `/catchup 1569 指摘`) to keep only those sections at the end of the page.
 - `/what-am-i-doing` is for when you switch sessions and come back. What you have lost is **what work this thread was doing**.
 - `/my-turn` moves your turn on one PR forward. The conversation runs every step itself. Give it a PR number, or run it on the PR's branch. If you are on the PR's branch and it is only behind the PR (no uncommitted changes to tracked files, and the PR's head is ahead of your branch), it fast-forwards your branch to the PR's head and goes on. On another branch or a detached HEAD it tells you to move with `/catchup <number>`. With uncommitted changes, or when your branch has commits the PR lacks, it stops without touching anything. It works in three layers. The upper layer lays out the structure of the system the PR touches, has a separate agent, which does not see the diff, describe the general structure of that kind of system (not solutions or tools), and decides for each difference whether to move toward the general structure. It decides against outside standards (the written intent and common practice), not against the surrounding code, because code that has already drifted looks consistent with itself. The current state of the repository (its settings, CI, code layout, habits, or checks that already exist) is never a reason to stay apart from the general structure, however it is worded; that state is what to fix. The only accepted reasons are outside standards and facts outside the PR that cannot be changed and can be shown from the original source (a tool's specification, a law, a contract). The lower layer names the mechanism the PR builds and what that mechanism makes up for (for example, a manual step or an agreement kept somewhere else), and always asks first whether that need can be removed. Starting from that question, the structural differences to fix, and each review comment, it breaks each into smaller questions until it can check the answer in the code or in a tool's documentation. It decides by reading first, and actually runs things (rendering, running tests, trying a copy, installing a tool) only when reading cannot settle the answer and the answer would change a recommendation or a draft. It notes where one fix settles several of these questions, where a fix for one undoes another, and which open issues or PRs build the same thing. It then compares the fixes with known solutions elsewhere (tools, OSS, standard procedures), and prefers removing the need for a check over typing, existing tools, and home-made code, in that order. The last layer is the output: after a report for you, if you are the reviewer it lists each point for the author as a draft inline comment, given as a file and line (or line range) followed by the comment text, with points that do not belong to one line in a single top-level draft at the end. The drafts describe the problem and stop there; the ways to fix it go only into your report. If you are the author, it lists a proposed fix for each comment you received, and whether to reply. Before it shows anything, it cleans up what it set up to check things: it deletes temporary copies and files, returns the PR's working tree to the state it found it in (same `git status`, no leftover stash, same branch), undoes changes to tool version settings such as `mise.toml`, and stops anything it started in the background. Tools it installed only on your machine stay, and the report lists them along with anything it could not clean up. It posts nothing; you paste what you want. The report also shows how it described the system, the exact question it asked the separate agent, and what happened to each comment you made earlier. If the report from an earlier run is passed to it, it also reads each finding in that report (comments, drafts, ways to remove a need, shared work with other issues or PRs, and things left unchecked), says what happened to each, and turns each open one into a question to dig or an item for you to decide, so none is dropped. Checks from the earlier run are reused when what they checked (the PR's head, the files, tool versions) has not changed, and the report says so. It does not rely on `/catchup` output.
-- `/reflect` is for looking back at the end of a day or a week. The reply is one HTML page; if you have set a place for a diary, it also writes to the diary. What you have lost is **what you keep repeating, where you spend effort, and what fix would pay off**.
 
 ## Installation
 
@@ -75,47 +71,7 @@ python3 scripts/whose-turn.py [login] [--repo OWNER/NAME] --json [--all] [--mate
 
 The definitions of the judgments and what is not looked at are in `--help`. The script's judgment of whose turn each PR is (the sections and rows of the report) is a pure function, and `tests/whose-turn-suite.py` pins its rules one line at a time. The AI then only reads the materials to classify the mentions and threads, as the skill describes. All times, in headings and rows, are shown in local time.
 
-`/whose-turn` runs on sonnet (the `model` in the command definition), as does `/milestone-map`, whose skill only runs its script. The AI's job in `/whose-turn` is to apply the rules to the material and sort it; it does not need a higher model's reasoning, and it is kept light because it is meant to run every day.
-
-## `/milestone-map` — see all milestones on one page
-
-### Usage
-
-```
-/milestone-map                     # the repository you are in
-/milestone-map --repo OWNER/NAME   # another repository
-```
-
-It reads all open milestones of one repository, their open and closed issues with `blocked by` and assignees, the open PRs that will close them, and the issues that have no milestone, and writes one self-contained HTML page (the scripts are inside the page; nothing is loaded from outside) to `~/.cache/attention/milestone-map/<owner>-<name>/map.html`. Like `/catchup`, it prints the path and opens the page in VS Code without taking focus (`ATTENTION_CATCHUP_OPEN=0` keeps it closed). It draws only facts taken from GitHub: no AI inference and no forecast. It never writes to GitHub: the point is to see the current state first, so that people add `blocked by` where they see it is missing.
-
-The page has:
-
-1. **Columns by due date, from left to right.** Milestones without a due date are in the column on the right. Past due columns are tinted red, and a line marks today.
-2. **One card per open issue** (number and title). Red 「Blocked」 (it has an open `blocked by`). Green 「Linked PR」 (an open PR will close it). Gray: the rest. An issue that is both is red.
-3. **A light frame per milestone**, placed in its due-date column and packed into free space; frames on the critical path go first, at the top. Click the frame's header to close or open it. A closed frame keeps its arrows, drawn from its header. Issues without a milestone go into a dashed frame 「No milestone」 in the column without a due date, and their `blocked by` arrows are drawn like any other.
-4. **Arrows for `blocked by`** between cards on the map (blocker → blocked). A blocker moves to the column of the earliest issue it blocks when that is left of its own, and inside a column it stands left of the issues it blocks, so arrows point right and a chain lines up in one row (only arrows inside a cycle cannot). Cards without arrows go below in a grid; when the map has at least one arrow, the gray cards among them (neither Blocked nor Linked PR) fold into one button in each milestone frame. When the page opens, it picks how many of these cards go side by side in each column so that the whole map fits the window as large as possible. An arrow is dashed orange when the blocker's milestone is due later than the blocked issue's. A `blocked by` whose other side is not on the map (another repository, a closed issue, a closed milestone) makes the card red without an arrow.
-   To keep many arrows readable: an arrow A → C is not drawn when other arrows already lead from A to C (transitive reduction, the same idea as Graphviz `tred`; arrows inside a cycle are always drawn), and the summary line at the top shows both numbers (「blocked by N 件（線 M 本…）」: N `blocked by` links, M drawn arrows). Only the critical path and the dashed orange arrows are strong; the others are thin and faint. Cards at the ends of arrows are ordered to reduce crossings (barycenter ordering from the Sugiyama method; the same data always gives the same order).
-5. **The critical path**: the longest chain of `blocked by` by number of issues (GitHub has no durations), in bold. Arrows inside a cycle are left out of it, and the page lists the cycles. With no `blocked by`, there is no path and the page still shows every card.
-6. **Who is working where.** A person works on an issue when they are an assignee or wrote a PR that closes it (an open PR for an open issue; for a closed issue, the PR that closed it). An issue that was closed by hand and has no assignee counts for the person who closed it, but only when it was closed as completed and not by a bot (issues closed as not planned or duplicate, or closed by a bot, count for nobody). Each card shows these people as initial circles, with a dashed ring for those who are not assignees. The list at the top has one button per person with the number of open issues they work on (「Open」), open PRs (「PR」), and issues closed in the period (「Closed」). Clicking a person (or 「Assigned to nobody」) lights up only that person's cards. If one of those cards is in a closed frame or among folded cards, the page opens that frame, or shows just those cards out of the fold (the rest stay folded). The view then moves to that person's cards one at a time, to show where they are working now: first the cards where they have an open PR, then the cards closed in the period (newest first), then the other open cards they work on (left column first). The current card gets a blue outline, and ‹ › next to 「誰が進めているか」 (who is working) move to the previous or next card. If the map is zoomed out below 0.8×, it zooms in to 0.8× so the card can be read.
-7. **Change over a period.** Pick 1, 3, 7, 14, 30 or 90 days, or type the first and last day (default: the 14 days up to today). The page shows how many issues were closed and created in the period, with a bar per day, and a line of how many were still open on each day. Each frame header shows the same numbers for its milestone. Issues closed in the period stay in their frame as faint dashed cards, and open issues created in the period get a 「New」 tag. These numbers count only the issues that are in the milestone now, by the day each was created and closed; the day an issue was added to or moved between milestones is not read.
-
-Pointing at a card, or moving to it with Tab, highlights the whole chain before and after it (everything it waits on and everything that waits on it) and dims the rest; the arrows that are not drawn appear as dotted arcs for that card. Clicking the card keeps that highlight; click it again, press Esc, click an empty spot, pick a person, or search to clear it. Clicking the card's number opens the issue on GitHub. The 「issue / マイルストーン」 switch at the top (or the M key) zooms out to one box per milestone frame: the `blocked by` links between two milestones become one arrow with the count, arrows to far columns go around the boxes through the gaps, and the milestones on the issue critical path get a purple outline and a count. Clicking a box goes back to the issue view with that milestone open. Clicking an arrow moves the view to the card at its far end (the end away from where you clicked), so you do not have to look for the other side of a dependency yourself; pointing at an arrow highlights the chains at both ends. Clicking an issue number in the critical path line at the top moves the view to that card on the map instead of opening GitHub (hold Ctrl or Cmd to open GitHub). Move around the map with the mouse wheel (Shift and the wheel for left and right), by dragging anywhere (cards included), with the arrow keys, or by clicking the small overview in the lower right corner. Zoom with the buttons or Ctrl and the wheel; 「全体」 shows the whole map. You can search by number or title; Enter moves to the next matching card (Shift and Enter to the previous one). The page follows the dark theme of VS Code.
-
-### Bundled script
-
-```
-python3 scripts/milestone-map.py [--repo OWNER/NAME] [--today YYYY-MM-DD] [--dates FILE]
-```
-
-The skill only runs this script and returns its output; the model makes no decision, so running the script yourself gives the same page without Claude.
-
-GitHub issues have no due date of their own. `--dates` takes a JSON file that maps issue numbers to dates (`{"123": "2026-11-20"}`, `-` reads it from standard input). An issue without a milestone that has a date goes into a 「No milestone」 frame in that date's column; an issue with a milestone keeps its milestone's due date. The main script does not know where the dates come from. `scripts/project-dates.py` writes that JSON from a date field of GitHub Projects (the token needs the `project` or `read:project` scope):
-
-```
-python3 scripts/milestone-map.py --dates <(python3 scripts/project-dates.py --field 'Target Date' [--project NUMBER])
-```
-
-To take the dates from somewhere else, write another small script that prints the same JSON. The definitions and what is not looked at are in `--help`. `tests/milestone-map-suite.py` pins the rules with `gh` replaced by fixed data, including no `blocked by`, no due date, overdue milestones, cycles, assignees and closed issues.
+`/whose-turn` runs on sonnet (the `model` in the command definition). The AI's job in `/whose-turn` is to apply the rules to the material and sort it; it does not need a higher model's reasoning, and it is kept light because it is meant to run every day.
 
 ## `/catchup` — get back to one PR / issue
 
@@ -382,30 +338,6 @@ The machine decides 3 things.
 自分の痕跡や自分宛の依頼がそこにあれば見落とす": "the older 43 commits; if a trace of mine or a request to me is there, it is missed"). A count alone does not tell the reader which part of this report to doubt.
 
 The command definition files (the instructions the AI reads) are written as intent and criteria, and do not specify the wording of the output. If wording is specified, that phrase appears every time regardless of the situation and becomes noise (measured: on 2026-09-02, the global setting "if nothing is asked, say『読むだけでよい』 (just read)" made even chat replies end with "読むだけでよいターンです" ("this is a just-read turn")). Example sentences are given as one way of writing, with a note that they are not a template to copy.
-
-## `/reflect` — look back over a period
-
-```
-/reflect               # 今日を含む 7 日
-/reflect today         # 今日（yesterday・month・2026-10-15・2026-10-01..2026-10-15 も）
-```
-
-(No argument means the 7 days including today. `today` means today; `yesterday`, `month`, a date such as `2026-10-15`, and a range such as `2026-10-01..2026-10-15` also work.)
-
-The machine (`scripts/reflect.py`) collects, for that period, the conversations, conversations started in the background (`claude -p` and so on), commits, GitHub activity,
-Claude Code's `/insights` records, installed plugins and instruction files, and the ledger of past proposals. The AI writes
-**improvement proposals** (in descending order of count × effort; before automating something, it first checks whether it can be stopped instead) and **observations and hints about
-how you work**, and the machine draws them into one HTML page (`~/.cache/attention/reflect/<始まり>_<終わり>.html`, start_end).
-The specification is [docs/reflect-spec.md](docs/reflect-spec.md).
-
-- It reads only conversations in the current Claude Code config folder. To read other folders too, use `ATTENTION_REFLECT_CONFIG_DIRS`
-  (joined with the OS path separator).
-- If you set a place for a diary with `ATTENTION_REFLECT_DIARY_DIR`, then for a one-day period it rewrites the last section of that day's diary
-  (`<置き場>/YYYY-MM-DD.md`, where `<置き場>` is that place), from `<!-- reflect:start -->` to `<!-- reflect:end -->`.
-  It does not touch lines you wrote by hand.
-- The proposal ledger is `${XDG_STATE_HOME:-~/.local/state}/attention/reflect-ledger.json`. If you say in the conversation that you adopt, reject, or defer a proposal,
-  it is recorded with `reflect.py --decide`. Rejected proposals do not appear again.
-- It has no mechanism for running on a schedule. If you want that, call `claude -p "/attention:reflect yesterday"` from your own environment's scheduler.
 
 ## `/what-am-i-doing` — get back to the session you are in
 

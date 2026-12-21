@@ -409,7 +409,7 @@ def _pick(tmp):
 
 @case("prompt-sources")
 def _sources(tmp):
-    """人の発言の見分けは /reflect と共用（transcript.prompt_source）。Claude Code が足した suggestion_accepted
+    """人の発言は transcript.prompt_source で見分ける。Claude Code が足した suggestion_accepted
     （出された次の発言の候補を人が受けて送った物）も依頼に数え、sdk・system は数えない。知らない値は数えずに
     注記で知らせ、返答が有るのに依頼が 0 件のときも知らせる"""
     def said(text, source):

@@ -33,7 +33,7 @@ import localgit  # noqa: E402 — ローカルの git（ブランチ・log・追
 from vendor import claude_auth  # noqa: E402 — 設定のフォルダの決め方（リポジトリの libs/claude-auth/ の写し）
 from stance import stance  # noqa: E402 — 立場の判定。/catchup と共用
 import outfile  # noqa: E402 — 報告をファイルへ逃がす共通部。/catchup と共用
-import transcript  # noqa: E402 — 会話の記録の置き場と区切りの操作。/reflect と共用
+import transcript  # noqa: E402 — 会話の記録の置き場と区切りの操作
 from ghtext import refs  # noqa: E402 — #番号の拾い方。/catchup・/whose-turn と共用
 
 for _stream in (sys.stdout, sys.stderr):
@@ -141,7 +141,7 @@ def read(path):
     その区間に属させる——どの依頼に対して何をしたかが、ここで結びつく。
 
     依頼者の発言は promptSource で拾う（tool_result も user レコードとして落ちるので、これで絞らないと
-    ツールの出力が依頼に化ける。実測: 219 件中 189 件が tool_result）。見分け方は /reflect と共用の
+    ツールの出力が依頼に化ける。実測: 219 件中 189 件が tool_result）。見分け方は
     transcript.prompt_source で、知らない値と、返答が有るのに依頼が 0 件のことは注記の並びで返す。"""
     title, first_ts, turns = None, None, []
     unknown, replies = {}, 0
