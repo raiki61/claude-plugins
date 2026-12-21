@@ -396,8 +396,27 @@ class Hook(unittest.TestCase):
         self.assertIsNone(prompt())   # 足すのは替わった後の 1 度だけ
         self.assertIsNone(prompt("s-other"))   # 場所の属性の会話でない会話には足さない
 
+    def test_a_new_plugin_version_does_not_send_the_role_text_again(self):
+        # 役の文のうち版で替わるのはコマンドのパスだけで、前の版のパスは置き場が在る間は今の版に乗り換えて動く。置き場が消えたら今のパスを渡す
+        write(pathlib.Path(self.src) / ".claude" / "company.toml", '[[roles]]\nname = "相談"\ninstructions = "持ち主と話す。"\n')
+        provision.mark(self.place, self.src, {"role": "相談", "name": "相談", "session": "s1"}, self.g)
+        payload = {"cwd": self.place, "session_id": "s1"}
+
+        def version(name):
+            script = pathlib.Path(self.src) / "cache" / name / "dispatch" / "dispatch.py"
+            write(script, "")
+            return script, mock.patch.multiple(role_hook, DISPATCH_PY=str(script), RUN=f"python3 {script}")
+        (old, as_old), (new, as_new) = version("aaaa"), version("bbbb")
+        with as_old:
+            self.assertIn(str(old), role_hook.changed(payload, self.env))
+        with as_new:
+            self.assertIsNone(role_hook.changed(payload, self.env))
+            old.unlink()
+            self.assertIn(str(new), role_hook.changed(payload, self.env))
+            self.assertIsNone(role_hook.changed(payload, self.env))
+
     def test_parking_or_answering_an_ask_does_not_send_the_role_text_again(self):
-        # 保留のタスク（--wait --park）の行は役の本文の後ろに足すが、保留が増えた・減っただけで「会社の形が替わった」と役の本文を足し直していた
+        # 保留のタスク（--wait --park）の行は役の本文の後ろに足すが、保留が増えた・減っただけで役の本文を足し直していた
         shape = pathlib.Path(self.src) / ".claude" / "company.toml"
         write(shape, '[[roles]]\nname = "相談"\ninstructions = "持ち主と話す。"\n')
         provision.mark(self.place, self.src, {"role": "相談", "session": "s1"}, self.g)
