@@ -95,8 +95,7 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE",
                   # 印の決まりを入れる前に main に入り、CI を赤にした最後の名（9dc1aa16）。新しい外の名は表に足さず、文書に印を付ける
                   "GET"}
 # 2026-12-06 に消した graphloops のプラグインが定めていた名（消す前の最後の形 https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops ）。
-# docs/loop-contract.md などの graphloops の記録は 2026-12-09 から文書ごとチェックの外（下の GRAPHLOOPS_RECORDS）。ここに残るのは、
-# 記録でない文書が名指したまま残る名。
+# graphloops の記録の文書は 2026-12-22 に消した。ここに残るのは、ほかの文書（ADR・改善の台帳）が名指したまま残る名。
 # 下の未使用の検査で、どの文書も名指さなくなった名と、また定義された名は赤にする（run 47600938709 で main の CI を赤にした）
 GONE_NAMES = {"VOCAB_REACHED", "EXPECTED_SIM_REACHED"}
 # 版の番号を消したとき（docs/adr/0078-plugin-version-is-commit-sha.md）に消した名。ADR は何を消したかの記録として名指し、
@@ -132,8 +131,6 @@ CODE = sorted((root / "scripts").glob("*.py")) + sorted((root / "scripts").glob(
 # 増えた周にチェックが黙って外れた（実測: 列挙の外の 2 ファイルに実在しない名前を書いても全件緑）。
 # 対象は「文書とコメントが在る場所」全部から導く。除外は名前の表でなく**接頭辞**で持つので、
 # 別プラグインの環境変数（`COLDREAD_*` 7 個）が 1 項で収まる。
-GRAPHLOOPS_RECORDS = ("docs/loop-graph/", "docs/loop-contract.md", "docs/graphloops-prior-art.md", "docs/graphloops-rearchitecture.md",
-                      "docs/feedback/review-loop-remaining-findings.md")
 NAMED_IN = tuple(
     p for p in sorted(root.rglob("*.md")) if ".git" not in p.parts
     # works-dispatch の計画の記録は書いた日の名指しを残す歴史の文書なのでチェックの外（後で名を替えても書き直さない。2026-10-09 の掃除:
@@ -143,9 +140,6 @@ NAMED_IN = tuple(
     # Windows の VM の台本（docs/trials/windows-vm/vm.sh）の環境変数 CLAUDE_ACCOUNT を名指しして、main の CI を赤にした。
     # 今の手順を書く docs/trials/windows-vm.md はチェックの中に残す
     and not p.relative_to(root).as_posix().startswith("docs/trials/2")
-    # graphloops の記録（頭書きで記録と断った文書）もチェックの外。名指す定数は graphloops の engine に在り、engine の最後の写し
-    # （works/.shared/core/graphloops）を 2026-12-09 に works ごと消したので、どの名もこのリポジトリで定義され得ない
-    and not p.relative_to(root).as_posix().startswith(GRAPHLOOPS_RECORDS)
 ) + tuple(sorted((root / "scripts").glob("*.py"))) + tuple(RUN_SH)
 # **アンダースコアを要求するな。** 要求していたとき、`MATERIALS` / `REVIEWS` / `LABELS` /
 # `STATUS` を同じ体裁で名指ししている箇所が 1 つも検査されなかった。
