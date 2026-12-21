@@ -1,6 +1,6 @@
 """会話の始まりの、部署の会話の席の取り合い。やり直しで変わった会話の id を書き直してよいかの決まり（renews。待ち受けのフックも使う）と
-書き直し（refresh_session）・確認で止まった起動の後に始まった
-会話が席を取る（take_seat）・2 本目の裏の会話を止める（stand_down・stood_down）・役の本文を足してよい会話かの判定（seated）と、
+書き直し（refresh_session・seat_marks）と、手で起動した会話が席を取るときの値（hand_seat・unknown_launch・account_of。--reorg --seat と
+--desk も使う）・確認で止まった起動の後に始まった会話が席を取る（take_seat）・2 本目の裏の会話を止める（stand_down・stood_down）・役の本文を足してよい会話かの判定（seated）と、
 属性の会話が別の処理で動いているかの判定（elsewhere。renews と seated が使う）を持つ。
 役の本文を組む処理と、そのほかのフックの処理は role_hook.py に在る。role_hook.py から分けた。
 """
@@ -82,10 +82,16 @@ def hand_seat(sid, job, account=None):
     return {"session": sid, "job": job, **unknown_launch(), **({"account": account} if account else {})}
 
 
+def _own_account(accounts_, env):
+    """アカウントの並びのうち、この会話のアカウント（設定のフォルダが CLAUDE_CONFIG_DIR の物）。無ければ None。"""
+    mine = chat.config_folder(None, env)
+    return next((x for x in accounts_ if chat.config_folder(x.config_dir, {}) == mine), None)
+
+
 def account_of(attrs, env=os.environ):
     """この会話のアカウント（dispatch の設定のアカウントのうち、設定のフォルダが CLAUDE_CONFIG_DIR の物）の名前。分からなければ None。"""
-    mine = chat.config_folder(None, env)
-    return next((x.name for x in _accounts(attrs, env) if chat.config_folder(x.config_dir, {}) == mine), None)
+    own = _own_account(_accounts(attrs, env), env)
+    return own.name if own else None
 
 
 def elsewhere(payload, attrs, env=os.environ, listed=None):
@@ -222,10 +228,9 @@ def standdown_words(held, job, attrs, env):
     """2 本目の会話に出す (会話に足す英語の文, 持ち主に見せる止めの訳)。消すコマンドはこの会話のアカウント（CLAUDE_CONFIG_DIR）の物、
     開くコマンドは部署の会話のアカウント（company.account）の物。"""
     accounts_ = _accounts(attrs, env)
-    mine = chat.config_folder(None, env)
-    own = next((x.command for x in accounts_ if chat.config_folder(x.config_dir, {}) == mine), None)
+    own = _own_account(accounts_, env)
     theirs = next((x.command for x in accounts_ if x.name == attrs.get("account")), None)
-    remove = f"{own or chat.COMMAND} rm {job}"
+    remove = f"{own.command if own else chat.COMMAND} rm {job}"
     shown = held.get("id") or attrs.get("job") or held.get("sessionId")
     return (STANDDOWN_TEXT.format(held=shown, remove=remove),
             STANDDOWN_REASON.format(held=shown, remove=remove, attach=chat.attach_command(theirs, shown)))

@@ -19,6 +19,7 @@ import wake_window
 import wake_spawn
 import unstick
 import rolelaunch
+import roleseat
 import wakenames
 import wakequeue
 import wakestate
@@ -56,6 +57,19 @@ class HookBreak(HookBase):
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn(wakenames.REST, attrs)
         self.assertIn("タスク番号 c1", role_hook.parked_text(attrs))
+
+    # 決まり: 手で起動して席を取った会話（roleseat.hand_seat）は、起動した設定を機械が知らないので、会社の形の起動の設定と違えば次の
+    # タスクを渡す前に起動し直す。前の会話が会社の形と同じ値で起動していても、前の会話で起動し直さずに残した値が今の値でも同じ
+    def test_a_talk_started_by_hand_that_took_the_seat_restarts_to_the_shape_settings(self):
+        opus = rolelaunch.launch_key({"model": "opus"})
+        before = self.fresh_dept(launched=opus, **{wakenames.RESTART_KEPT: opus})
+        self.put("a1")
+        got, stop = self.plan(), {"hook_event_name": "Stop"}
+        self.assertIsNone(wake_handoff.restart_due(got, stop, before, key_of=lambda cwd, a: opus))   # 機械が会社の形の値で起動した会話
+        provision.mark(self.place, self.src, roleseat.hand_seat(got["session"], None), self.g)
+        attrs = self.g.worktree_attrs(self.place)
+        self.assertEqual((attrs.get("launched"), attrs.get(wakenames.RESTART_KEPT)), (None, None))
+        self.assertEqual(wake_handoff.restart_due(got, stop, attrs, key_of=lambda cwd, a: opus), opus)
 
     def test_fresh_department_restarts_before_the_next_ask_when_the_shape_changed_its_model(self):
         # /clear は起動したときの --model・--effort を残すので、会社の形の値が起動したときと違えば起動し直す（6bdc72）
