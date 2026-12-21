@@ -1,9 +1,10 @@
-"""会話の処理（Claude Code のプロセス）を ps で読む。この処理の親をたどる・番号の処理が今動いているか・一時停止か・起きた時刻・
-裏で走る Bash の数。ps を読むだけで、何も書かない。会話の一覧や会話の記録は claudex.py と claudex_talk.py。
+"""会話の処理（Claude Code のプロセス）を ps で読む。止めた会話が残した裏の Bash を止めるのもここ（stop_shells。書く口はこれだけ）。この処理の親をたどる・番号の処理が今動いているか・一時停止か・起きた時刻・
+裏で走る Bash の数。会話の一覧や会話の記録は claudex.py と claudex_talk.py。
 """
 
 import os
 import re
+import signal
 import time
 
 import cmdrun
@@ -44,6 +45,56 @@ def background_shells(me=None, runner=_default_runner):
     if host is None:
         return None
     return sum(1 for pid, (ppid, command) in procs.items() if ppid == host and SNAPSHOT in command and pid not in chain)
+
+
+# 裏の Bash を止める合図と、合図の後に終わるのを待つ秒。SIGTERM を受けて自分の子を片づける処理（my_notes の tools/process_group.py は
+# 10 秒待つ）が片づけ終わるまで待ってから、SIGKILL を送る。SIGKILL の無い Windows では ps も無いので、ここまで来ない
+STOP_SIGNALS = ((signal.SIGTERM, 12), (getattr(signal, "SIGKILL", signal.SIGTERM), 3))
+STOP_LOOK = 0.2   # 終わったかを見直す間の秒
+
+
+def _groups(runner):
+    """動いている処理の (番号, 処理の組の番号, コマンド) の並び。終わって親に拾われていない処理（状態 Z）は除く。ps を読めなければ None。"""
+    try:
+        p = runner(["ps", "-A", "-o", "pid=,pgid=,stat=,command="])
+    except OSError:
+        return None
+    if p.returncode != 0:
+        return None
+    rows = [line.split(None, 3) for line in p.stdout.splitlines()]
+    return [(int(r[0]), int(r[1]), r[3]) for r in rows if len(r) == 4 and r[0].isdigit() and r[1].isdigit() and not r[2].startswith("Z")]
+
+
+def stop_shells(mark, runner=_default_runner, kill=None, sleep=time.sleep, me=None, posix=os.name != "nt"):
+    """止めた会話が残した Bash のツールのシェルを、処理の組ごと止める。{"stopped": 止めた組の数, "left": 止まらなかった組の番号の並び}。
+    ps を読めない所（Windows など）では、残っているかも分からないので None。
+
+    裏の会話の裏のシェルは、会話の処理を止めても残る。Claude Code が、会話の次の処理へ引き継ぐために残す（2.1.196 から。
+    https://code.claude.com/docs/en/agent-view の「The supervisor process」の "the background shell commands and background subagents
+    Claude started in it carry over to its next process"）。mark は、その会話の Bash のコマンドだけに在る字（会話ごとの TMPDIR の
+    パス。role_hook.put_tmpdir が足す）。親の番号でなく字で探すのは、残ったシェルの親は init に替わり、会話の処理が前に 1 度
+    入れ替わっていれば止める前からそうだから。Bash のツールのシェルは処理の組の頭なので、組に合図を送れば中のコマンドも止まる。
+    自分で別の組を作った孫は、親が合図を受けて止めなければ残る。この処理を起動したシェルは止めない。"""
+    rows = _groups(runner) if posix else None
+    if rows is None:
+        return None
+    mine = set(ancestors(runner, me))
+    found = {group for pid, group, command in rows if pid == group and SNAPSHOT in command and mark in command and pid not in mine}
+    left = set(found)
+    for sig, seconds in STOP_SIGNALS:
+        for group in left:
+            try:
+                (kill or os.killpg)(group, sig)
+            except OSError:  # noqa: S110 もう終わった組か、送れない組。残ったかは下で読み戻す
+                pass
+        for _ in range(round(seconds / STOP_LOOK)):
+            if not left:
+                break
+            rows = _groups(runner)
+            left = left if rows is None else left & {group for _, group, _ in rows}
+            if left:
+                sleep(STOP_LOOK)
+    return {"stopped": len(found - left), "left": sorted(left)}
 
 
 def ancestors(runner=_default_runner, pid=None):

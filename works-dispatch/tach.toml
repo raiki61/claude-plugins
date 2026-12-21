@@ -422,7 +422,7 @@ depends_on = ["limits_entry", "limits_tabbar"]
 # wiring は段 5 の termsettings（herdr の設定を読む注記。wiring から分けた。タスク a1e13d）を読むので、termsettings の次に置く
 [[modules]]
 path = "wiring"
-depends_on = ["arsenalx", "config", "filex", "ghx", "gitx", "termsettings", "limits", "limits_probe", "nodes.clean", "nodes.cost",
+depends_on = ["arsenalx", "cleankeep", "config", "filex", "ghx", "gitx", "termsettings", "limits", "limits_probe", "nodes.clean", "nodes.cost",
     "nodes.prs", "ports", "selfreview", "tierx", "vendor.login_shell", "vscode"]
 
 # 段 6
