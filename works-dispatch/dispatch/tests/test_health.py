@@ -8,6 +8,7 @@ import pathlib
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from . import DISPATCH
 import claudex
@@ -55,6 +56,23 @@ class Background(unittest.TestCase):
         self.assertIn("終わりの値 2", notes[0] + notes[1])
         self.assertIn("Traceback 壊れた", notes[0] + notes[1])
         self.assertIn("書いていない", notes[0] + notes[1])
+
+    def test_a_failure_is_settled_by_a_later_success_of_the_same_department_only(self):
+        def run(kind, name, ago, done):
+            touch(touch(self.inbox / kind / f"{name}-{NOW - ago}.log", "出力").with_suffix(".done"), done)
+        run("retires", "片づいた", 300, "2\n")
+        run("retires", "片づいた", 200, "0\n")
+        run("moves", "止まった後に成功", health.UNFINISHED_MIN * 60 + 60, "")
+        run("moves", "止まった後に成功", 60, "0\n")
+        run("retires", "後で失敗", 300, "0\n")
+        run("retires", "後で失敗", 200, "2\n")
+        run("retires", "まだ", 300, "2\n")
+        run("retires", "まだ", 200, f"{wakenames.NOT_NOW}\n")   # 今はしない、は成功でない
+        run("moves", "まだ", 100, "0\n")   # 別の種類の成功では片づかない
+        notes = health.background(str(self.inbox), NOW)
+        self.assertEqual(len(notes), 2, notes)
+        for name, ago in (("後で失敗", 200), ("まだ", 300)):
+            self.assertTrue(any(f"retires/{name}-{NOW - ago}.log" in n for n in notes), notes)
 
     def test_old_output_is_removed(self):
         old = self.job("takes", NOW - (health.KEEP_DAYS * 86400 + 1), "2\n")
@@ -110,33 +128,6 @@ class Growth(unittest.TestCase):
         self.assertTrue(any("due.log" in n for n in health.growth(str(inbox))))
 
 
-class BoardsArchive(unittest.TestCase):
-    """盤面の写しの片付け（cleankeep.keep_boards が写すたびに呼ぶ prune_kept）は、works-dispatch が写した物（印の有る物）だけを大きさで消す。"""
-
-    def setUp(self):
-        self.archive = pathlib.Path(scratch())
-        limit = cleankeep.ARCHIVE_LIMIT
-        cleankeep.ARCHIVE_LIMIT = 25   # 3 つで 30。古い 1 つを消せば収まる
-        self.addCleanup(setattr, cleankeep, "ARCHIVE_LIMIT", limit)
-
-    def copy(self, name, age, mark=True):
-        d = self.archive / name
-        touch(d / "graphloops" / "f", "x" * 10)
-        if mark:
-            touch(d / cleankeep.ARCHIVED, "")
-            os.utime(d / cleankeep.ARCHIVED, (NOW - age,) * 2)
-        return d
-
-    def test_only_marked_copies_are_pruned_oldest_first_and_age_alone_does_not_prune(self):
-        hand = self.copy("wt-adr", 10 ** 9, mark=False)   # graphloops の持ち主が手で写した物
-        first, second, third = (self.copy(n, age) for n, age in (("a", 10 ** 9), ("b", 200), ("c", 100)))
-        self.assertEqual(len(health.boards_archive(str(self.archive))), 1)
-        cleankeep.prune_kept(str(self.archive), NOW, keep=(str(third),), days=0, limit=cleankeep.ARCHIVE_LIMIT,
-                         listed=cleankeep.archived_entries)
-        self.assertEqual([p.exists() for p in (hand, first, second, third)], [True, False, True, True])
-        self.assertEqual(health.boards_archive(str(self.archive)), [])
-
-
 class KeptTmp(unittest.TestCase):
     def setUp(self):
         self.kept = pathlib.Path(scratch())
@@ -148,13 +139,16 @@ class KeptTmp(unittest.TestCase):
         return d
 
     def test_old_copies_are_pruned_and_ones_left_behind_are_shown(self):
-        old = self.copy("old", cleankeep.KEPT_DAYS * 86400 + 1)
+        # 期限を過ぎた物は、フォルダでもファイルでも、読むときに片付けてから見るので注記に出ない。消せずに残った物だけを出す
+        aged = cleankeep.KEPT_DAYS * 86400 + 1
+        old, note = self.copy("old", aged), touch(self.kept / "note.txt", "x", NOW - aged)
         new = self.copy("new", 60)
-        self.assertEqual(len(health.kept_tmp(str(self.kept), NOW)), 1)
-        self.assertEqual(cleankeep.prune_kept(str(self.kept), NOW), 1)
-        self.assertFalse(old.exists())
-        self.assertTrue(new.exists())
         self.assertEqual(health.kept_tmp(str(self.kept), NOW), [])
+        self.assertEqual([p.exists() for p in (old, note, new)], [False, False, True])
+        stuck = self.copy("stuck", aged)
+        with mock.patch.object(cleankeep.shutil, "rmtree", lambda *a, **k: None):
+            (said,) = health.kept_tmp(str(self.kept), NOW)
+        self.assertIn(str(stuck), said)
 
     def test_over_the_size_limit_the_oldest_go_first_but_kept_ones_stay(self):
         first, second, third = (self.copy(n, age) for n, age in (("a", 300), ("b", 200), ("c", 100)))

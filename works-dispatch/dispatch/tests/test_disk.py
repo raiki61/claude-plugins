@@ -147,8 +147,6 @@ class AgentPlaces(unittest.TestCase):
         calls = []
 
         class G:
-            git_dir = common_dir = staticmethod(lambda path: None)   # 盤面の無い作業場
-
             @staticmethod
             def remove_worktree(source, path):
                 calls.append(("remove", source, path))
@@ -168,8 +166,6 @@ class AgentPlaces(unittest.TestCase):
         os.makedirs(row["path"])
 
         class G:
-            git_dir = common_dir = staticmethod(lambda path: None)   # 盤面の無い作業場
-
             @staticmethod
             def remove_worktree(source, path):
                 raise gitx.GitError("contains modified or untracked files")
@@ -238,30 +234,6 @@ class AppliedIn(unittest.TestCase):
     def test_unreadable_upstream_keeps_it(self):
         [head] = self.branch("worktree-agent-a", "b.txt")
         self.assertFalse(gitx.applied_in(self.repo, head, "origin/no-such"))
-
-
-class AgentBoards(unittest.TestCase):
-    def test_boards_that_cannot_be_copied_keep_the_worktree(self):
-        source = scratch()
-        row = {"path": os.path.join(source, ".claude", "worktrees", "agent-a"), "branch": "worktree-agent-a", "head": "a" * 40}
-        os.makedirs(row["path"])
-        here = os.path.join(scratch(), "worktrees", "agent-a")
-        os.makedirs(os.path.join(here, cleankeep.BOARDS))
-
-        class G:
-            git_dir = staticmethod(lambda path: here)
-            common_dir = staticmethod(lambda path: os.path.join(source, "no-such", "common"))
-
-            @staticmethod
-            def remove_worktree(source, path):
-                raise AssertionError("盤面を写せなければ消さない")
-
-        orig = cleankeep.copy_over
-        cleankeep.copy_over = lambda *a, **k: (_ for _ in ()).throw(OSError("disk full"))
-        self.addCleanup(setattr, cleankeep, "copy_over", orig)
-        out = clean.remove_agent(row, source, G)
-        self.assertFalse(out["removed"])
-        self.assertIn("graphloops の盤面を写せない", out["detail"])
 
 
 class KeptTmpSkips(unittest.TestCase):
