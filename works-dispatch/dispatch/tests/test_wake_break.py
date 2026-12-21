@@ -157,6 +157,7 @@ class HookBreak(HookBase):
         start = {"hook_event_name": "SessionStart", "source": "startup", "transcript_path": path}
         self.assertTrue(wake_handoff.unready(start, "j1"))
         self.assertFalse(wake_handoff.unready(start, "j1", bare=True))
+        self.fresh_dept()
         self.assertFalse(self.plan()["bare"])
         provision.mark(self.place, self.src, {wakenames.BARE_START: "1"}, self.g)
         got = self.plan()

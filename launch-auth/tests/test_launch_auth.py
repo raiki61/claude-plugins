@@ -369,7 +369,7 @@ class Through(World):
         link.symlink_to(self.base, target_is_directory=True)
         place = self.data / launch_auth.BIN
         env = {k: v for k, v in os.environ.items() if k not in launch_auth.claude_auth.INHERITED}
-        env.update(self.env, CLAUDE_CODE_OAUTH_TOKEN=TOKEN)
+        env.update(self.env, PATH=os.environ.get("PATH", ""), CLAUDE_CODE_OAUTH_TOKEN=TOKEN)   # bash と env はこの環境の PATH で引く
         for spelled in (str(place), str(place) + "/", str(link / "data" / launch_auth.BIN), "data/" + launch_auth.BIN):
             with self.subTest(spelled=spelled):
                 for written in (place, link / "data" / launch_auth.BIN):   # 中継を本物のパスからも symlink 越しにも打つ

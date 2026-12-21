@@ -394,6 +394,9 @@ class FlowCheck(FlowWorld, unittest.TestCase):
         self.ports.term.writes.clear()
         summary = pathlib.Path(self.root).parent / "summary.md"
         summary.write_text(GOOD, encoding="utf-8")
+        rc, out = self.main(self.place, "--deliver", str(summary))   # まだ渡っていない足しは、外の依頼元の物でも先に会話へ渡して止まる
+        self.assertEqual(rc, 2, out)
+        self.assertIn("足し", out)
         before = len(deliver.records(self.inbox))
         rc, out = self.main(self.place, "--deliver", str(summary))
         self.assertEqual(rc, 0, out)

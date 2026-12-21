@@ -116,9 +116,11 @@ def launchers(env):
         for install in installs if isinstance(installs, list) else ():
             root = install.get("installPath") if isinstance(install, dict) else None
             if isinstance(root, str):
-                found.update((e.get("program"), e.get("script")) for e in _entries(pathlib.Path(root).joinpath(*MANIFEST)))
-    return {(p, s) for p, s in found if isinstance(p, str) and PROGRAM.fullmatch(p) and p not in (".", "..")
-            and isinstance(s, str)}   # list・dict の値で集まりが壊れないよう、字の物だけにする
+                pairs = ((e.get("program"), e.get("script")) for e in _entries(pathlib.Path(root).joinpath(*MANIFEST)))
+                # 字の物だけを足す（list・dict の値は集まりに入れられず、宣言 1 つの誤りでほかの宣言の中継まで止まる）
+                found.update((p, s) for p, s in pairs if isinstance(p, str) and isinstance(s, str)
+                             and PROGRAM.fullmatch(p) and p not in (".", ".."))
+    return found
 
 
 def programs(env):

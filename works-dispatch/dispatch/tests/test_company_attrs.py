@@ -95,7 +95,8 @@ class Attrs(unittest.TestCase):
         own = pathlib.Path(self.src) / ".git" / "config.worktree"
         git("-C", self.src, "config", "--local", "core.worktree", self.src)
         self.assertEqual(gitx.enable_worktree_config(self.src), "enabled")
-        self.assertIn(f"worktree = {self.src}", own.read_text(encoding="utf-8"))
+        # ファイルの字でなく git に読ませる（Windows のパスの区切りは、設定のファイルの中では 2 つ重ねて書かれる）
+        self.assertEqual(git("config", "--file", str(own), "--get", "core.worktree").strip(), self.src)
         self.assertEqual(git("-C", self.src, "config", "--get", "core.worktree").strip(), self.src)   # 元の clone から見た値は同じ
         for value, kept in (("yes", "true"), ("false", None)):   # 真の書き方はどれでも移す。false は共通に置いてよい
             git("-C", self.src, "config", "--local", "core.bare", value)

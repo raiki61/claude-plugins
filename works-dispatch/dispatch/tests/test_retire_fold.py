@@ -178,10 +178,13 @@ class RetireFold(RetireWorld, unittest.TestCase):
         # 2026-10-19 に claude-plugins の見渡しが、読むために main の commit を開いたまま（ブランチに乗らずに）残り、--retire が
         # 「ブランチに乗っていない」で残した。先頭がメインブランチに入っていれば失う物は無い
         self.detach(self.g.tracking["main"])
+        self.g.local["wip/1"] = self.g._new(self.g.origin["main"], {}, "まだ入れていない")
         rc, out = self.main(self.src, "--retire", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertFalse(os.path.exists(self.place))
-        self.assertIn("dept/a", self.g.local)   # 乗っていないブランチには触らない
+        # 畳んだ後の片付けは、どこも開いていないブランチのうちメインブランチに入った物だけを消す（clean.stale_branches。タスク番号 9536d9）
+        self.assertNotIn("dept/a", self.g.local)
+        self.assertIn("wip/1", self.g.local)
 
     def test_retire_keeps_a_detached_department_with_its_own_commit(self):
         here = self.g.head_sha(self.place)
