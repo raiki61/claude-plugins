@@ -40,7 +40,7 @@ keepalive の時計と遅れた差し戻し（Warm・Late）は wake_warm.py に
   new の部署は、次のタスクを渡す前に、会社の形の model・effort が起動したとき（属性 company.launched）と違えば、
   dispatch.py --move <部署> --if-changed で起動し直す（/clear は起動したときの --model・--effort を残すため。restart_due）。
   タスクを渡す・空にするなどの確かめ（checker）の前に毎回、Claude Code の入れた物の控え（installed_plugins.json）がこのプラグインの今の置き場を
-  別の版と言っていれば、今の版の wake_hook.py に同じ引数とフックの入力で替わる（POSIX だけで exec。newer_self・hop。ログに hopped の行）。
+  別の版と言っていれば、今の版の wake_hook.py に同じ引数とフックの入力で替わる（POSIX だけで exec。newer_self・hop。受信箱の watch.jsonl に hopped の行）。
   /reload-plugins は裏で待っている待ち受けを止めないので、替わらないと、プラグインを更新する前に立った待ち受けが前の版のまま何時間も後に渡す。
   仕事が終わらないままターンを終えた会話（受けたタスクがまだ閉じていないか、出したタスクと保留のタスクの返事を待つ。裏の処理の有無は
   問わない。work_of）で、役か受け持ちに rent_or_buy = false を書いていない部署と窓口は、知らせの無いまま keepalive の間が過ぎれば、keepalive の文で
@@ -49,7 +49,7 @@ keepalive の時計と遅れた差し戻し（Warm・Late）は wake_warm.py に
   compact_turn が読む。設計書 docs/specs/2026-10-24-rent-or-buy-design.md の 6）。待ち受けが張った最初の周（ターンの終わり）は
   部品に聞かず、文脈が強制の線に着いたかだけを見る（Warm._turn_end。寿命より短い待ちが続く会話でも、強制の線では打つ。計画
   docs/specs/2026-10-25-compact-restart-plan.md の 4.3）。
-  送らなかったとき（仕事が終わった・区切りの印が在る・keepalive が無いなど）は、訳をログに keepalive の skipped の行で残す（残すターンの終わりの
+  送らなかったとき（仕事が終わった・区切りの印が在る・keepalive が無いなど）は、訳を watch.jsonl に keepalive の skipped の行で残す（残すターンの終わりの
   決まりは warm_for）。Stop フックが、終わりの知らせが入力の待ち行列に残っているので差し戻さずにターンを終えさせたのに、その知らせで
   会話が再開しないまま LATE_WAIT が過ぎたら、Stop フックと同じ差し戻し（stops.stop_reason。数える控えも同じ）を 1 度だけ送る
   （Late・late_for）。毎回のターンの終わりに、裏の処理を残したかを控えに書く（wakestate.waiting_note。--tree が、同じタスクのまま長く動かない

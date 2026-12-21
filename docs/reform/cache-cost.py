@@ -2,7 +2,7 @@
 """claude-plugins の部署の会話の、キャッシュの書き込みと読みの量を、期間を区切って数える（業務改革の測り。頼み b5b5c1）。
 
 会社の形の keepalive と promptCacheTtl を替えた前後の費用を比べるために置いた。数えるのは、代表の clone の受付箱の台帳
-（.git/company/inbox/log.jsonl。今と前の場所の在る方を measure.ledger_rows で読む）で、部署の作業場（place が ~/.herdr/worktrees/claude-plugins/ の下）に付いた会話（行の
+（.git/company/inbox/log.jsonl と、keepalive の行の在る watch.jsonl。今と前の場所の在る方を measure.ledger_rows で読む）で、部署の作業場（place が ~/.herdr/worktrees/claude-plugins/ の下）に付いた会話（行の
 session）の記録のうち、期間の中の要求だけ。1 つの要求は記録に何行も出て同じ usage を繰り返すので、requestId で 1 回に数える。
 
 出す物:
