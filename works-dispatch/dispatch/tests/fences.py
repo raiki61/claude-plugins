@@ -252,7 +252,7 @@ LOCKIN_TEXT = re.compile(
 # 口のアダプタと、口の向こうのツールそのものに付ける部品（ツールの名前を知ってよい所）
 # - limits.py・limits_probe.py・limits_store.py・limits_tabbar.py・limits_entry.py は herdr のタブバーに Claude Code の使用率を出す部品、activity.py は herdr のサイドバーに Claude Code の
 #   作業内容を出すフックで、どちらも 2 つのツールをつなぐこと自体が仕事
-LOCKIN_OK = {"herdr.py", "claudex.py", "claudex_proc.py", "claudex_talk.py", "claudex_trust.py", "gitx.py", "gitcore.py", "gitattrs.py", "gitland.py", "ghx.py", "tierx.py", "vscode.py", "ports.py", "wiring.py", "termsettings.py", "limits.py",
+LOCKIN_OK = {"herdr.py", "claudex.py", "claudex_price.py", "claudex_proc.py", "claudex_talk.py", "claudex_trust.py", "gitx.py", "gitcore.py", "gitattrs.py", "gitland.py", "ghx.py", "tierx.py", "vscode.py", "ports.py", "wiring.py", "termsettings.py", "limits.py",
              "limits_probe.py", "limits_store.py", "limits_tabbar.py", "limits_entry.py", "activity.py"}
 # D9 を破っていると分かっていて、まだ口へ移していない所の数（ファイル: 数）。増やさない。減らしたらここも減らす（減らし忘れも
 # チェックが誤りにする。D3_KNOWN と同じ扱い）

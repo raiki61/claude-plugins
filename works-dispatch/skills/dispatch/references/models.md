@@ -206,6 +206,7 @@ Artificial Analysis が段ごとに測った値[^56-aa-evals]。Elo は、ほか
 
 - 新しいモデルが出たら、その世代の見出しをいちばん上の世代の見出しの上に足し、数を測り直した原典から書く。前の世代の段の勧めは持ち越さない[^sweep]。
 - 新しい世代で測った数が出た項目は、「未測定」の項から外す。前の世代の見出しは、新しい世代の数が揃うまで残す。
+- キャッシュの読みの値段の倍率（https://platform.claude.com/docs/en/about-claude/pricing ）を `dispatch/claudex_price.py` の表に足し、rent-or-buy の `bin/rent-or-buy snapshot` で部品の値段表の写しを取り直す。
 - 数を足すときは、脚注に原典の URL・確かめた日・原文の一句を書く。重み付け（どれを採るか）は書かない。
 
 ## 出典

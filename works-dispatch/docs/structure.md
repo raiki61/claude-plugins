@@ -19,7 +19,7 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 ノード  nodes/*（1 つの仕事を JSON の入出力で持つ。ノードどうし・流れは import しない）
    │                                  │
    ▼                                  ▼
-外への口  ports（束ね役）  herdr  claudex（+ _talk _proc _trust）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  arsenalx  vscode
+外への口  ports（束ね役）  herdr  claudex（+ _talk _proc _trust _price）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  arsenalx  vscode
    │
    ▼
 下回り  cmdrun  filex  jsonio  config  known_keys  installed
@@ -197,14 +197,15 @@ import の向きは上から下だけで、tach が見る（段 N のモジュ�
 
 ### 外への口
 
-外のツール 1 つにつき 1 ファイル（Claude Code は役目で 4 本）。`dispatch/` の中のほかのファイルは、下回り（起動の `cmdrun`・ファイルの `filex`）のほかは読まない（`claudex.py` が設定のフォルダの決め方を `claudex_talk.py` から読むのだけが口どうしの例外）。herdr と Claude Code は、ほかの層から名指しせず `ports.py` から用途の名前（`term`・`chat`）で取る（D9）。
+外のツール 1 つにつき 1 ファイル（Claude Code は役目で 5 本）。`dispatch/` の中のほかのファイルは、下回り（起動の `cmdrun`・ファイルの `filex`）のほかは読まない（`claudex.py` が設定のフォルダの決め方を `claudex_talk.py` から読むのだけが口どうしの例外）。herdr と Claude Code は、ほかの層から名指しせず `ports.py` から用途の名前（`term`・`chat`）で取る（D9）。
 
 - `ports.py` — 移り変わりの激しい外のツールの口を、どのツールが受け持つかを決める 1 か所（`term` は今 herdr、`chat` は今 Claude Code）。
 - `herdr.py` — herdr への口。
-- `claudex.py` — Claude Code への口。裏の会話の一覧・起動のコマンドと環境変数の名前・止める（stop）と消す（rm）・子に足す認証（`auth_env`）・会話の画面の入力フィールドの読み方・フックの入出力の形。次の 3 本に分けた残り。
+- `claudex.py` — Claude Code への口。裏の会話の一覧・起動のコマンドと環境変数の名前・止める（stop）と消す（rm）・子に足す認証（`auth_env`）・会話の画面の入力フィールドの読み方・フックの入出力の形。次の 4 本に分けた残り。
 - `claudex_talk.py` — アカウントの設定のフォルダの決め方と、その中の会話の記録（transcript）の読み方（最後の答え・出来事・裏で動く処理の数）。読むだけで、何も書かない。`ports.chat_talk`。
 - `claudex_proc.py` — 会話の処理（Claude Code のプロセス）を `ps` で読む（親をたどる・動いているか・一時停止か・起きた時刻・裏の Bash の数）。止めた会話が残した裏の Bash を止める口（`stop_shells`）もここ。`ports.chat_proc`。
 - `claudex_trust.py` — フォルダの信頼の印（`.claude.json` の `projects`）を読む・付ける。元の clone の信頼を作業場へ引き継ぐ。`ports.chat_trust`。
+- `claudex_price.py` — モデルごとの、キャッシュの書き込みと読みの値段の倍率の表。借りるか買うかの部品が答えないときに、keepalive を続けて送る本数の上限を決めるのに使う。`ports.chat_price`。
 - `gitx.py` — git への口（`Ports.git`）。ブランチ・commit・worktree を読む関数と、取り込み前の取り直し・ブランチを消すなどの書く関数を持ち、次の 3 本の名前を出し直す。
 - `gitcore.py` — git の口の土台。外のコマンドの既定の起動（`default_runner`）・エラー（`GitError`・`AttrError`）・git を打つ最小の部品（`run_git`・`must`・`is_ancestor`・`rev`）。
 - `gitattrs.py` — 部署の属性（worktree ごとの git の設定 `company.<名前>`）を読む・書く。読む側は、`git worktree add` が別の worktree の属性を写した物を空と読み、継いだ物（`--handover`）と前の名前を読む。書く側は、属性の書き込みと、その前提の `extensions.worktreeConfig` を元の clone に入れる処理。

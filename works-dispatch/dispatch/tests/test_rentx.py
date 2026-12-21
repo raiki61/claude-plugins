@@ -9,7 +9,7 @@ import unittest
 
 from . import DISPATCH
 import rentx
-from ports import chat_talk
+from ports import chat_price, chat_talk
 from . import scratch
 
 
@@ -48,6 +48,16 @@ class Locate(unittest.TestCase):
         note = rentx.missing_note(here)
         self.assertIn("決まった数で動く", note)
         self.assertIn("claude plugin install rent-or-buy@m1", note)
+
+
+class Prices(unittest.TestCase):
+    def test_the_read_rates_agree_with_the_parts_price_table(self):
+        # 倍率の表（claudex_price）と部品の値段表の写しは、同じ公式の値段を別に持つ。写しを取り直して新しいモデルが入ったら、表にも足す
+        table = json.loads((DISPATCH.parent.parent / "rent-or-buy" / "prompt_cache" / "snapshot.json").read_text(encoding="utf-8"))
+        for name, entry in table["models"].items():
+            with self.subTest(name):
+                self.assertIsNotNone(chat_price.read_rate(name), f"{name} が claudex_price.CACHE_READ_RATES に無い")
+                self.assertAlmostEqual(entry["cache_read_input_token_cost"] / entry["input_cost_per_token"], chat_price.read_rate(name))
 
 
 class Ask(unittest.TestCase):

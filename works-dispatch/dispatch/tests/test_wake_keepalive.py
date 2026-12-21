@@ -11,13 +11,14 @@ import time
 import unittest
 from unittest import mock
 
+import health
 import stops
 import endings
 import wake_vacant
 import wake_warm
 import wake_compact
 import wake_window
-from ports import chat, chat_talk
+from ports import chat_price, chat_talk
 import wakenames
 import wakestate
 from nodes import deliver, wake
@@ -252,19 +253,39 @@ class Keepalive(unittest.TestCase):
             f.write(json.dumps({"type": "assistant", "message": {"model": "claude-opus-5-5", "usage": {}}}) + "\n")
             f.write(json.dumps({"type": "user", "message": {"content": "x"}}) + "\n")
         self.assertEqual(chat_talk.last_model(self.payload), "claude-opus-5-5")
-        # 値段は表（claudex.CACHE_READ_RATES）から引く。試験が守るのは、名前の頭で表を引くこと（[1m] や日付の付いた名前も）と、
-        # 表に無い・分からない名前は既定の倍率に倒れること
-        opus = chat.CACHE_READ_RATES["claude-opus-5-5"]
-        self.assertEqual(chat.read_rate(chat_talk.last_model(self.payload)), opus)
-        for name, rate in chat.CACHE_READ_RATES.items():
-            for told in (name, name + "[1m]", name + "-20261001"):
-                self.assertEqual(chat.read_rate(told), rate, told)
-        self.assertEqual(chat.read_rate(None), chat.CACHE_READ_RATE)
-        self.assertEqual(chat.read_rate("gpt-5"), chat.CACHE_READ_RATE)
+        # 値段は表（claudex_price.CACHE_READ_RATES）から引く。試験が守るのは、[1m] や日付の付いた名前でも引けることと、表に無い名前は、
+        # 頭が表の名前と同じでも、ほかのモデルの値段を当てずに「分からない」と答えること
+        opus = chat_price.CACHE_READ_RATES["claude-opus-5-5"]
+        self.assertEqual(chat_price.read_rate(chat_talk.last_model(self.payload)), opus)
+        for name, rate in chat_price.CACHE_READ_RATES.items():
+            for told in (name, name + "[1m]", name + "-20261001", name + "-20261001[1m]"):
+                self.assertEqual(chat_price.read_rate(told), rate, told)
+            self.assertIsNone(chat_price.read_rate(name + "-99"))
+        self.assertIsNone(chat_price.read_rate(None))
         self.assertIsNone(chat_talk.last_model({"transcript_path": os.path.join(self.cwd, "none.jsonl")}))
         seen = []
         wake_warm.warm_for(self.got, self.payload, conf_of=lambda cwd, attrs, read: seen.append(read), attrs_of=lambda cwd: self.attrs)
         self.assertEqual(seen, [opus])
+
+    def test_a_model_without_a_known_price_is_named_in_the_log_and_in_the_notes(self):
+        def send(model):
+            self.add({"type": "assistant", "message": {"model": model, "usage": {}}})
+            seen = []
+            warm = wake_warm.warm_for(self.got, self.payload, conf_of=lambda cwd, attrs, read: seen.append(read) or self.conf,
+                                      attrs_of=lambda cwd: self.attrs, now=lambda: self.clock[0], line_of=lambda got, attrs: (None, None))
+            self.clock[0] += 210
+            self.assertEqual(warm(), "（keepalive）")
+            return seen[0], deliver.records(self.inbox)[-1].get("unpriced")
+        self.assertEqual(send("claude-opus-5-5"), (chat_price.CACHE_READ_RATES["claude-opus-5-5"], None))
+        self.assertEqual(health.unpriced(self.inbox, self.clock[0]), [])
+        # 知らないモデルは仮の倍率で計算し、名前をログと、--tree・--todo の注記に出す
+        self.assertEqual(send("claude-next-9"), (chat_price.CACHE_READ_RATE, "claude-next-9"))
+        note, = health.unpriced(self.inbox, self.clock[0])
+        self.assertIn("claude-next-9", note)
+        self.assertIn(note, health.inbox_notes(self.inbox, self.clock[0]))
+        self.assertEqual(health.unpriced(self.inbox, self.clock[0] + health.RECENT_HOURS * 3600 + 1), [])   # 古い行は出し続けない
+        with mock.patch.dict(chat_price.CACHE_READ_RATES, {"claude-next-9": 0.05}):
+            self.assertEqual(health.unpriced(self.inbox, self.clock[0]), [])   # 表に足せば出ない
 
     def test_an_error_in_the_clock_stops_only_the_keepalive(self):
         warm = self.warm()
