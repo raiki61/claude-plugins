@@ -1,5 +1,7 @@
 """--move（move.py）の基本の移し・名指しの移し・止めない場合と、起動の最初の文（FirstText）と、上限で止まったときのフック（limit_hook.py）。git（tests/fakegit.py）・herdr・claude は偽物で回す。"""
 
+import argparse
+import contextlib
 import io
 import json
 import os
@@ -290,12 +292,24 @@ class Move(MoveWorld, unittest.TestCase):
         self.assertEqual(self.stopped, [("c1", "d")])
         self.assertIn("裏の処理 2 本", seen[0]["brief"])
 
+    def test_a_pr_talk_whose_shells_would_not_stop_is_not_replaced(self):
+        # 送り直す PR の部署（stop_talk）は、裏の処理が止まらなければ訳を返し、同じ作業場に新しい会話を立てさせない。会話の id は残し、
+        # 打ち直しがもう一度止めに行ける。止まれば（読めないだけなら注記して）続ける
+        for shells, stays in (({"stopped": 0, "left": [4321]}, True), ({"stopped": 1, "left": []}, False), (None, False)):
+            with self.subTest(shells=shells):
+                provision.mark(self.place, self.src, {"job": "d", "session": "s-dept", "account": "a1"}, self.g)
+                self.ports.stop_shells = lambda job, got=shells: got
+                with contextlib.redirect_stdout(io.StringIO()):
+                    why = movelaunch.stop_talk(argparse.Namespace(accounts=()), {"root": self.src}, {"path": self.place}, self.ports)
+                self.assertEqual("4321" in (why or ""), stays)
+                self.assertEqual("session" in self.g.worktree_attrs(self.place), stays)
+
     def test_the_first_text_and_the_log_say_what_became_of_the_old_talks_shells(self):
         # 会話を止めた後に、残った裏の Bash を止め、読み戻した結果のとおりに、出力・最初の文・ログに書く。止まらなかった物と、
         # 確かめられなかったことは、止めたと書かずに、重ねて走らせないよう新しい会話へ渡す。控え（waiting_note）の無い移しでも同じ
         for shells, says, never in (({"stopped": 0, "left": []}, None, "Bash"),
                                     ({"stopped": 2, "left": []}, "Bash 2 本を止めた", "止められず"),
-                                    ({"stopped": 1, "left": [4321]}, "4321", None),
+                                    ({"stopped": 0, "left": [4321]}, "4321", "本を止めた"),
                                     (None, "確かめていない", "止めた。")):
             with self.subTest(shells=shells):
                 provision.mark(self.place, self.src, {"lifecycle": "persistent", "job": "d", "session": "s-dept", "account": "a1"}, self.g)
