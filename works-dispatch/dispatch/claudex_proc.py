@@ -73,18 +73,23 @@ def _shell_of(command, mark):
 
 
 def _shell_groups(procs, mark, mine):
-    """mark の会話のシェルの (処理の組, その子孫が作った組も足した全部)。自分の組を作るコマンド（setsid など）が在るので、親子をたどれるうちに集める。
-    mine（この処理とその親）の居る組は入れない。"""
-    roots = {pid for pid, (_, group, command) in procs.items() if pid == group and pid not in mine and _shell_of(command, mark)}
-    family, more = set(roots), set(roots)
-    while more:
-        more = {pid for pid, (parent, _, _) in procs.items() if parent in more} - family
-        family |= more
-    return roots, {procs[pid][1] for pid in family} - {procs[pid][1] for pid in mine if pid in procs}
+    """mark の会話のシェルごとの {シェルの番号: そのシェルと子孫の処理の組}。自分の組を作るコマンド（setsid など）が在るので、親子を
+    たどれるうちに集める。mine（この処理とその親）の居る組は入れない。"""
+    spared = {procs[pid][1] for pid in mine if pid in procs}
+    out = {}
+    for root, (_, group, command) in procs.items():
+        if root != group or root in mine or not _shell_of(command, mark):
+            continue
+        family, more = {root}, {root}
+        while more:
+            more = {pid for pid, (parent, _, _) in procs.items() if parent in more} - family
+            family |= more
+        out[root] = {procs[pid][1] for pid in family} - spared
+    return out
 
 
 def stop_shells(mark, runner=_default_runner, kill=None, sleep=time.sleep, me=None, posix=os.name != "nt"):
-    """止めた会話が残した Bash のツールのシェルを、子孫の処理の組ごと止める。{"stopped": 止めたシェルの数, "left": 止まらなかった組の番号の
+    """止めた会話が残した Bash のツールのシェルを、子孫の処理の組ごと止める。{"stopped": 子孫まで止まったシェルの数, "left": 止まらなかった組の番号の
     並び}。ps を読めない所（Windows など）では、残っているかも分からないので None。
 
     裏の会話の裏のシェルは、会話の処理を止めても残る。Claude Code が、会話の次の処理へ引き継ぐために残す（2.1.196 から。
@@ -95,8 +100,8 @@ def stop_shells(mark, runner=_default_runner, kill=None, sleep=time.sleep, me=No
     procs = _processes(runner) if posix else None
     if procs is None:
         return None
-    roots, found = _shell_groups(procs, mark, set(ancestors(runner, me)))
-    left = set(found)
+    shells = _shell_groups(procs, mark, set(ancestors(runner, me)))
+    left = set().union(*shells.values())
     for sig, seconds in STOP_SIGNALS:
         for group in left:
             try:
@@ -110,7 +115,7 @@ def stop_shells(mark, runner=_default_runner, kill=None, sleep=time.sleep, me=No
             left = left if procs is None else left & {group for _, group, _ in procs.values()}
             if left:
                 sleep(STOP_LOOK)
-    return {"stopped": len(roots - left), "left": sorted(left)}
+    return {"stopped": sum(not groups & left for groups in shells.values()), "left": sorted(left)}
 
 
 def ancestors(runner=_default_runner, pid=None):
