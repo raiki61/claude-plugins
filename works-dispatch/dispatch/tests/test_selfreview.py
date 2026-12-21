@@ -61,6 +61,7 @@ class Find(LandCase):
             "終わっていない": [record(c1, status="failed")],
             "この clone に無い commit": [record(other)],
             "見た commit が無い": [{"id": "r", "workflow_name": "deep-review", "status": "completed"}],
+            "ファイルを丸ごと見た（--input paths=）": [dict(record(c1), metadata={"inputs": {"paths": "docs"}})],
         }
         for why, records in cases.items():
             with self.subTest(why):

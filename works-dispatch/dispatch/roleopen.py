@@ -42,10 +42,22 @@ def owner_open(payload, cwd, attrs, run, git=None):
         # 控え（company.delivered-to）で見る。company.delivered は受けたタスクへの結果報告でだけ立つので、依頼の無い結果報告を拾えない。
         # 控えを書く前の版で結果報告した部署のために company.delivered も見る
         return None
+    lines, more = open_lines(cwd, attrs, git)
+    if more:
+        lines.append(OPEN_MORE.format(n=more))
+    return OPEN_NOTE.format(run=run, items="\n".join(lines)) if lines else None
+
+
+def open_lines(cwd, attrs, git=None):
+    """cwd の作業場から出した結果報告の、持ち主が担当者の未解決の質問のうちまだ閉じていない物を、新しい順に 1 行ずつ
+    （「- `<結果報告の番号>#<n>`: 問いの頭」。OPEN_MAX 件まで）と、並べなかった古い物の数の組。無い・まだ結果報告していないなら ([], 0)。
+    部署の会話に足す文（owner_open）と、問いが開いたままのレビューの起動を止めるフック（reviewlaunch_hook.py）が読む。"""
+    if not (attrs.get(deliver.DELIVERED_TO) or attrs.get("delivered")):
+        return [], 0
     git = git or gitx
     common, top = git.common_dir(cwd), git.toplevel(cwd)
     if not common or not top:
-        return None
+        return [], 0
     import boardview, todo   # noqa: E401（ここでだけ使う。ログを読まない会話の起動を重くしない）
     from taskcore import goal as G, ledger
     # 結果報告の行は依頼元の受信箱にだけ在るので、作業場の会社の受信箱だけでなく、結果報告を書いた受信箱からもたどる。--settle と同じ起点
@@ -54,14 +66,14 @@ def owner_open(payload, cwd, attrs, run, git=None):
     mine = {r["id"] for r in rows if r.get("kind") == "deliver" and r.get("id") and isinstance(r.get("from"), dict)
             and _under(r["from"].get("place"), top)}
     if not mine:
-        return None
+        return [], 0
     items = []
     for q in boardview.questions(rows, ledger.build(rows), read=lambda _: None):
         m = next((m for m in q["members"] if m["deliver"] in mine), None) if not q["settled"] else None
         if m:   # 写しで束ねた問いは 1 件に数える（--settle はどの番号でも束の全部を閉じる）
             items.append((G.stamp(q.get("since")), f"{m['deliver']}#{m['n']}", m["file"], m["n"]))
     if not items:
-        return None
+        return [], 0
     items.sort(key=lambda x: x[0], reverse=True)   # 新しい問いから（持ち主がこの会話で答えるのは、多くは直前の結果報告の問い）
     lines = []
     for _, key, path, n in items[:OPEN_MAX]:
@@ -69,6 +81,4 @@ def owner_open(payload, cwd, attrs, run, git=None):
         got = boardview.owner_questions_of(text) if text is not None else None
         said = got[n - 1][1] if got and 0 < n <= len(got) and got[n - 1][1] else "?"
         lines.append(f"- `{key}`: {said[:OPEN_CHARS]}" + ("…" if len(said) > OPEN_CHARS else ""))
-    if len(items) > OPEN_MAX:
-        lines.append(OPEN_MORE.format(n=len(items) - OPEN_MAX))
-    return OPEN_NOTE.format(run=run, items="\n".join(lines))
+    return lines, max(len(items) - OPEN_MAX, 0)

@@ -1,9 +1,11 @@
 """arsenal（Archon の上で AI のワークフローを動かすプラグイン）の実行の記録への口。
 
-人にレビューを頼む前の見直しの記録（selfreview.py）が、部署の作業場のプロジェクトの終わった実行を読むのに使う。起動は arsenal が
+人にレビューを頼む前の見直しの記録（selfreview.py）と、重いレビューの起動を止めるフック（reviewlaunch_hook.py）が、部署の作業場の
+プロジェクトの終わった実行を読むのに使う。起動は arsenal が
 自分の plugin.json の metadata.launchers に宣言した起動スクリプトを通す（arsenal の決まりで、Archon を直に打たない。宣言は
 launch-auth が認証を足す先を決めるのと同じ物）。実行の一覧は Archon の `workflow runs --json` の runs（1 件ずつ id・workflow_name・
-status・checkout_baseline.commit〔実行が見た commit〕を持つ。2026-12-15 に arsenal 74eac3c・ARCHON_VERSION の版で確かめた）。
+status・checkout_baseline.commit〔実行が見た commit〕・metadata.inputs〔起動の --input の値〕を持つ。2026-12-15 に arsenal 74eac3c・ARCHON_VERSION の版で、
+metadata.inputs は 2026-12-21 に arsenal 19edf50 の版で確かめた）。
 プロジェクトは打った場所（cwd）で決まるので、部署の作業場で打つ。実行の一覧を読むのに Claude の認証は要らない。
 """
 
@@ -69,3 +71,12 @@ def commit_of(record):
     """実行の記録が見た commit（checkout_baseline.commit）。無ければ None。"""
     base = record.get("checkout_baseline")
     return base.get("commit") if isinstance(base, dict) else None
+
+
+def read_change(record):
+    """実行がブランチの変更を見たか。偽はファイルを丸ごと見た実行（起動の --input paths=<パス> を付けた物。arsenal の deep-review と
+    review-docs の定義の description）。"""
+    meta = record.get("metadata")
+    inputs = meta.get("inputs") if isinstance(meta, dict) else None
+    paths = inputs.get("paths") if isinstance(inputs, dict) else None
+    return not (isinstance(paths, str) and paths.strip())

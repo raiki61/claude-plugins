@@ -11,6 +11,7 @@
 import json
 import os
 import re
+import sys
 
 import claudex_talk
 import cmdrun
@@ -466,13 +467,25 @@ def read_rate(model):
     return next((r for k, r in CACHE_READ_RATES.items() if (model or "").startswith(k)), CACHE_READ_RATE)
 
 
-PRE_TOOL = "PreToolUse"   # ツールを使う前のフック（部署が人に PR を渡す gh のコマンドを止める selfreview_hook.py）
+PRE_TOOL = "PreToolUse"   # ツールを使う前のフック（部署が人に PR を渡す gh のコマンドを止める selfreview_hook.py・レビューの起動を止める reviewlaunch_hook.py）
 
 
 def tool_command(payload):
     """ツールを使う前のフックの入力のうち、Bash のツールが打つコマンドの字（無ければ空）。"""
     got = payload.get("tool_input")
     return (got.get("command") or "") if isinstance(got, dict) else ""
+
+
+def pre_tool_hook(verdict, what, stdin):
+    """使う前のフックの芯: stdin の JSON を verdict（止める訳か None）に渡し、訳を答えに出す。誤りは会話を止めず stderr に出す。"""
+    try:
+        payload = json.loads(stdin.read() or "{}") or {}
+        why = verdict(payload if isinstance(payload, dict) else {})
+        if why:
+            print(denied(PRE_TOOL, why))
+    except Exception as e:  # フックの誤りで会話を止めない
+        print(f"works-dispatch: {what}が誤りで止まった（{e}）。このコマンドは止めていない", file=sys.stderr)
+    return 0
 
 
 def denied(event_name, text):
