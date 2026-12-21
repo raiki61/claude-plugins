@@ -80,8 +80,6 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE",
                   "TERM_PROGRAM",
                   # works-dispatch の設定の置き場を替える環境変数（CLAUDE_KEYCHAIN_SERVICE と同じく、モジュールの定数でなく os.environ から読む）
                   "WORKS_DISPATCH_CONFIG",
-                  # attention の /reflect が読む環境変数（読む設定のフォルダを足す・日記の置き場。同じく os.environ から読む）
-                  "ATTENTION_REFLECT_CONFIG_DIRS", "ATTENTION_REFLECT_DIARY_DIR",
                   # 共通の認証の部品（libs/claude-auth/claude_auth.py）が読む、利用者の鍵の窓口の環境変数（CLAUDE_KEYCHAIN_SERVICE と同じく
                   # このリポジトリが定める名で、モジュールの定数は HELPER_ENV。os.environ の写しから読む）
                   "CLAUDE_TOKEN_HELPER",
@@ -110,6 +108,9 @@ GONE_NAMES |= {"GRAPHLOOPS_ENGINE_CHILD"}
 # 2026-12-14 に消した attention の /check-world（消す前の形 https://github.com/raiki61/claude-plugins/tree/47c69ebb/attention ）のコードにだけ
 # 在った名。attention/docs/code-layout.md の「分けた物」の記録が名指したまま残る
 GONE_NAMES |= {"BLIND_JUDGE_PROMPT", "CALLERS", "LINES_DW_KEYS", "LINES_SUM_KEYS", "RULE_UNSAFE", "SUM_KEYS"}
+# 2026-12-22 に消した attention の /milestone-map（消す前の形 https://github.com/raiki61/claude-plugins/tree/c2eafca8/attention ）のコードにだけ
+# 在った名。attention/docs/code-layout.md の「分けた物」の記録が名指したまま残る
+GONE_NAMES |= {"SINCE_DAYS"}
 # **名指しする側は文書だけではない。** 削除した定数を「正本」と呼ぶコメントが `tests/run.sh` に、
 # 削除したチェックを「今も効いている」と述べたコメントが `scripts/*.py` に残ったことがある。
 # **定義を持つ側も `scripts/*.py` だけではない**——検査スイートの定数も shell の定数も名指しされる。

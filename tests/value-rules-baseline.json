@@ -5,9 +5,6 @@
  "attention/scripts/lib/catchup_text.py": {
   "rule3": 1
  },
- "attention/scripts/lib/reflect_privacy.py": {
-  "rule3": 1
- },
  "attention/scripts/lib/whose_turn_facts.py": {
   "rule3": 1
  },
@@ -97,9 +94,6 @@
  },
  "tests/py/test_review_record.py": {
   "rule3": 3
- },
- "tests/reflect-suite.py": {
-  "rule3": 11
  },
  "tests/skill-body-case.py": {
   "rule3": 3

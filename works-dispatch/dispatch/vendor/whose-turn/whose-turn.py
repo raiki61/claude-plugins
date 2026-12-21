@@ -110,9 +110,9 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import outfile  # noqa: E402 — 報告をファイルへ逃がす共通部。/catchup と共用
 from ghcli import gh  # noqa: E402 — gh を呼ぶ共通部。/catchup と共用
-from ghpage import MissingField, fetch_all, stop_on_errors, truncated  # noqa: E402 — 全ページの取得と上限の行。/milestone-map と共用
+from ghpage import MissingField, fetch_all, stop_on_errors, truncated  # noqa: E402 — 全ページの取得と上限の行
 import turn  # noqa: E402 — PR のターンの持ち主と指摘対応の判定。/catchup と共用
-from people import REVIEWER, assigned_people, assignee_nodes, login, team_slug  # noqa: E402 — 人の事実。/catchup・/milestone-map と共用
+from people import REVIEWER, assigned_people, assignee_nodes, login, team_slug  # noqa: E402 — 人の事実。/catchup と共用
 # ここから下の 4 本は /whose-turn だけの部品（置き場と依存の向きは docs/code-layout.md の「/whose-turn の判定と報告」）
 import whose_turn_posts  # noqa: E402 — 発言・メンション・時刻と幅の読み
 import whose_turn_signals  # noqa: E402 — PR 1 件から立つ信号（誰のターンか）
@@ -386,8 +386,7 @@ class Scan:
         return issue_waits
 
     def _count_scope(self):
-        # 担当未設定は Bot も担当に数える（Copilot に振った issue は担当の居る issue。/milestone-map の「Assigned to nobody」と
-        # 同じ）。Bot だけが担当の issue は返答できる人が居らず、それも誰の一覧にも出ないので、別に数える。種別の取れない
+        # 担当未設定は Bot も担当に数える（Copilot に振った issue は担当の居る issue）。Bot だけが担当の issue は返答できる人が居らず、それも誰の一覧にも出ないので、別に数える。種別の取れない
         # GitHub では見分けられないので None
         issues = self.issues
         self.unassigned = sum(1 for i in issues if not assignee_nodes(i))

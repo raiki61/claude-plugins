@@ -25,8 +25,8 @@ forbid_circular_dependencies = true
 path = "atomic"
 depends_on = []
 
-# 子の claude に足す認証と設定のフォルダ（正本 libs/claude-auth/claude_auth.py の写し。reflect_sessions と入口の
-# what-am-i-doing.py が `from vendor import claude_auth` で読む）。
+# 子の claude に足す認証と設定のフォルダ（正本 libs/claude-auth/claude_auth.py の写し。入口の what-am-i-doing.py が
+# `from vendor import claude_auth` で読む）。
 [[modules]]
 path = "vendor.claude_auth"
 depends_on = []
@@ -60,7 +60,7 @@ depends_on = []
 path = "outfile"
 depends_on = []
 
-# ページの置き場・<script> に埋める JSON・file 名の字（/catchup・/reflect・/milestone-map が共用）。
+# ページの置き場・<script> に埋める JSON・file 名の字（/catchup が使う）。
 [[modules]]
 path = "pagefile"
 depends_on = []
@@ -78,10 +78,10 @@ depends_on = []
 path = "localgit"
 depends_on = ["extcmd"]
 
-# 人の事実と PR のターンの判定（/catchup・/whose-turn・/milestone-map が共用）。
+# 人の事実と PR のターンの判定（/catchup・/whose-turn が共用）。
 [[modules]]
 path = "people"
-depends_on = ["ghtext"]
+depends_on = []
 
 [[modules]]
 path = "turn"
@@ -91,7 +91,7 @@ depends_on = ["ghtext", "people"]
 path = "ghpage"
 depends_on = ["ghcli", "turn"]
 
-# 変更の地図の部品（/catchup・/what-am-i-doing・/reflect が共用。2026-12-08、タスク 70d84c で changemap から役目ごとに分けた）。
+# 変更の地図の部品（/catchup・/what-am-i-doing が共用。2026-12-08、タスク 70d84c で changemap から役目ごとに分けた）。
 # 下から: 物差し（eawidth）・拡張子の表（filelang）・diff の本文の読み（gitdiff）・ローカルの git（localgit）は上の下の層 →
 # remote URL（gitremote）・新しいファイルの頭と骨組み（fileoutline）・木（filetree）・枠（changeframe）→ ローカルの git の答えで繋ぐ changemap。
 [[modules]]
@@ -115,8 +115,7 @@ path = "changemap"
 depends_on = ["changeframe", "filelang", "fileoutline", "filetree", "gitdiff", "localgit"]
 
 # /catchup の報告を 1 枚の HTML に描く部品（catchup.py が読む）。ページを書く・index・setup の入口が
-# catchup_html で、下の 5 つは役目ごとに分けた部品（attention/docs/code-layout.md）。/reflect と /milestone-map は
-# 共用の pagefile と vscode_view を直に読み、catchup_html は読まない。
+# catchup_html で、下の 5 つは役目ごとに分けた部品（attention/docs/code-layout.md）。
 # 下から: 差分の解析（diff）→ 変更点が指すコード（code）→ 図の形の検査（figure）→ フィールドの検査（fields）。VS Code で開く所（vscode_view）はほかの 4 つを読まない。
 [[modules]]
 path = "catchup_diff"
@@ -193,43 +192,6 @@ depends_on = ["catchup_body", "catchup_events", "catchup_judge", "catchup_since"
 path = "catchup_page"
 depends_on = ["catchup_body", "catchup_events", "catchup_fetch", "catchup_html", "catchup_judge", "catchup_local", "catchup_map",
               "catchup_since", "catchup_text", "catchup_threads", "localgit", "pagefile", "people"]
-
-# /reflect の部品（入口の scripts/reflect.py から役目ごとに分けた。2026-12-08、タスク 710a18）。
-# 下から: 期間と会話（sessions）→ commit と GitHub（github）→ /insights の控えと持ち物（assets）・非公開の名前と番号（privacy）。
-# 台帳（ledger）とフィールドの検査（fields）はほかの reflect_ を読まない。
-[[modules]]
-path = "reflect_sessions"
-depends_on = ["transcript", "vendor.claude_auth"]
-
-[[modules]]
-path = "reflect_github"
-depends_on = ["extcmd", "gitremote", "reflect_sessions", "transcript"]
-
-[[modules]]
-path = "reflect_assets"
-depends_on = ["reflect_github", "reflect_sessions"]
-
-[[modules]]
-path = "reflect_privacy"
-depends_on = ["reflect_github"]
-
-[[modules]]
-path = "reflect_ledger"
-depends_on = ["atomic"]
-
-[[modules]]
-path = "reflect_fields"
-depends_on = []
-
-# /milestone-map の部品（入口の scripts/milestone-map.py から分けた。2026-12-08、タスク 710a18）。
-# 地図の形の計算（graph）はほかを読まず、ページ（page）がそれを読む。
-[[modules]]
-path = "milestone_graph"
-depends_on = []
-
-[[modules]]
-path = "milestone_page"
-depends_on = ["milestone_graph", "pagefile"]
 
 # /my-turn の --sync の git の呼び口（入口の scripts/my-turn-prep.py から分けた。2026-12-08、タスク 710a18）。
 [[modules]]

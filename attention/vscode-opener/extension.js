@@ -1,5 +1,5 @@
 'use strict';
-// attention の描いたページ（/catchup・/reflect・/milestone-map）と、部署の会話が attention-open で頼むファイルと行を、
+// attention の描いたページ（/catchup）と、部署の会話が attention-open で頼むファイルと行を、
 // フォーカスを取らずに VS Code で開く拡張。
 //
 // 〈なぜ拡張か〉code の CLI には、フォーカスを取らずに開く選択肢が無い（attention/docs/catchup-spec.md の 5.10）。

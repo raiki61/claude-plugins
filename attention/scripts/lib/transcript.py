@@ -1,5 +1,5 @@
 """Claude Code の会話の記録（`<設定のフォルダ>/projects/<置き場>/<session id>.jsonl`）を読む共通部。
-/what-am-i-doing と /reflect で共用。
+/what-am-i-doing が使う。
 
 記録の形と置き場の名前の作り方はハーネスの持ち物で、公開の約束がない。ほかに読む口がないので読むが、
 読み方はここに 1 つだけ置く（docs/standards/machine-readable-values.md の「直さないと決めたもの」）。

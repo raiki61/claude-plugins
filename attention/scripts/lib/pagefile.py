@@ -1,4 +1,4 @@
-"""attention が描く 1 枚の HTML のページの、置き場と書き方の共通の決まり。/catchup・/reflect・/milestone-map が共用する。
+"""attention が描く 1 枚の HTML のページの、置き場と書き方の共通の決まり。/catchup が使う。
 
 - 置き場: ~/.cache/attention/<コマンド>/ の下（cache_dir）。VS Code で開く拡張（attention/vscode-opener/）は
   ~/.cache/attention/ の下の .html だけを開くので、ページはここの下に書く。
