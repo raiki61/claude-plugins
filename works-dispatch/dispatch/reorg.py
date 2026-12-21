@@ -28,6 +28,7 @@ import gitx
 from ports import chat, term
 import rolelaunch
 import roleload
+import roleseat
 import roster
 import wakenames
 from nodes import deliver, launch, provision, role, sync, tree
@@ -85,7 +86,7 @@ def _seat_changes(attrs, shape, cfg, source, ports, the_role, name, account, ses
     if account:
         changes.update({"account": account, "session": session, "pid": str(pid) if pid else None})
         if session != attrs.get("session"):
-            changes.update({wakenames.LAUNCHING: None, **({} if attrs.get(wakenames.LAUNCHING) else {wakenames.LAUNCHED: None})})
+            changes.update({wakenames.LAUNCHING: None, **({} if attrs.get(wakenames.LAUNCHING) else roleseat.unknown_launch())})
     common = ports.git.common_dir(source)
     former = _renamed(attrs, name, _asked_as(ports, common, talk_name) if common and talk_name != name else ())
     if former:
@@ -182,8 +183,8 @@ def reorg(a, ports, cwd):
     if a.persistent and a.ephemeral:
         print("止めた: --persistent と --ephemeral は一緒に使えない")
         return 2
-    if not any([a.name, a.role, a.persistent, a.ephemeral, a.boss]):
-        print("止めた: --reorg には、替える物（--name・--role・--persistent か --ephemeral・--boss）を 1 つ以上渡す")
+    if not any([a.name, a.role, a.persistent, a.ephemeral, a.boss, a.seat]):
+        print("止めた: --reorg には、替える物（--name・--role・--persistent か --ephemeral・--boss・--seat）を 1 つ以上渡す")
         return 2
     cwd = ports.git.toplevel(cwd) or cwd   # 作業場の下のフォルダから打っても、部署の行（作業場のルート）と比べる
     attrs = ports.attrs(cwd)
@@ -210,11 +211,53 @@ def reorg(a, ports, cwd):
         ok, talk_name = _name_change(a, ports, attrs, cwd, changes)
         if not ok:
             return 2
+    after = []
+    why = _boss_and_seat(a, ports, attrs, changes, notes, after)
+    if why:
+        print("\n".join(notes + [f"止めた: {why}"]))
+        return 2
+    head = f"部署 {attrs.get('name') or cwd}（役 {the_role}）を組み直す"
+    return _write(a, ports, cwd, source, attrs, changes, notes, head, talk_name if a.name else None, after)
+
+
+def _boss_and_seat(a, ports, attrs, changes, notes, after):
+    """--boss と --seat で替える属性を changes に足す。止める訳か None。"""
     if a.boss:
         # 依頼元を替えたら、前の依頼元の会話の id とペインは消す（結果報告は新しい依頼元を名前で引く）。受信箱は残す
         changes.update({"boss": a.boss, "boss-account": a.boss_account, "boss-session": None, "boss-pane": None})
-    head = f"部署 {attrs.get('name') or cwd}（役 {the_role}）を組み直す"
-    return _write(a, ports, cwd, source, attrs, changes, notes, head, talk_name if a.name else None)
+    return _seat_change(a, ports, attrs, changes, notes, after) if a.seat else None
+
+
+def _seat_change(a, ports, attrs, changes, notes, after):
+    """--seat で替える属性を changes に足す。打った会話を部署の会話の席に付ける（手で起動した会話が席を取る決まり roleseat.hand_seat。
+    会話の始まりのフックが前の会話の止まったのを見て取る物と同じ値）。席は 1 つなので、属性の会話がほかの処理で動いているか、それを
+    確かめられなければ止める（--desk の席の決まりと同じ）。止める訳か None。"""
+    try:
+        _, accounts_, sessions_, _, _, _, more = roster.survey(a.config, ports)
+    except term.Error as e:
+        return f"{term.NAME} を読めないので、打った会話と部署の会話を確かめられない（{e}）"
+    notes += more
+    session = chat.session_of(ports.env)
+    account = ports.caller(sessions_)[0] if session else None
+    if not account:
+        return "このコマンドを打った会話が会話の一覧に見えないので、席に付けられない（部署の作業場で動く会話の中から打つ）"
+    held = attrs.get("session")
+    if held == session:
+        return None   # もう席に居る（付け替える物は無い）
+    if held and attrs.get("account") and attrs["account"] not in sessions_:
+        return f"部署の会話のアカウント {attrs['account']} の会話の一覧を読めないので、前の会話（{held}）が動いているかを確かめられない"
+    pid = ports.caller_pid(sessions_)
+    alive = next(((acc, x) for acc, items in sessions_.items() for x in items if held and x.get("sessionId") == held
+                  and x.get("state") not in roleseat.ENDED and x.get("pid") != pid), None)
+    if alive:
+        acc, entry = alive
+        command = next((x.command for x in accounts_ if x.name == acc), chat.COMMAND)
+        how = f"{command} stop {chat.attach_id(entry)}" if entry.get("kind") == "background" else "その窓で /exit"
+        return f"部署の会話（会話 {held}）がまだ動いている。席は 1 つなので、その会話を終えてから（{how}）打ち直す"
+    changes.update(roleseat.hand_seat(session, chat.job_of(ports.env), account))
+    after.append("この会話が部署の会話の席に付く。起動した設定（model・effort・--settings）を機械は知らないので、会社の形の起動の設定と"
+                 "違えば、待ち受けが次の区切りでその設定で起動し直す（タスクごとに会話を空にする部署は、次のタスクを渡す前）")
+    return None
 
 
 def _role_changes(a, the_role, got):

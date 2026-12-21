@@ -334,7 +334,7 @@ def company_commands(a, ports):
         print("止めた: --keep-removal は --land と一緒にだけ使う")
         return 2
     reorg_args = [n for n, v in (("--name", a.name), ("--ephemeral", a.ephemeral), ("--boss", a.boss),
-                                 ("--boss-account", a.boss_account)) if v]
+                                 ("--boss-account", a.boss_account), ("--seat", a.seat)) if v]
     if reorg_args:
         print(f"止めた: {', '.join(reorg_args)} は --reorg と一緒にだけ使う")
         return 2

@@ -7,6 +7,7 @@ import os
 import pathlib
 import shutil
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -491,9 +492,16 @@ class HookPlan(HookBase):
         self.assertEqual(start(alive)[:2], (None, False))
         self.assertEqual(start(chat.Error("読めない"))[:2], (None, False))   # 分からなければ動いている部署の会話から席を奪わない
         self.assertEqual(start(OSError("claude が無い"))[:2], (None, False))
-        # 席を取った会話は、前の会話の裏の短い id も残さない（裏でない会話なら無し。--move と落ちた部署の戻しが前の会話を指さない）
-        self.assertEqual(roleseat.seat_marks(payload, attrs, {}), {"session": "s9", "job": None})
-        self.assertEqual(roleseat.seat_marks(payload, attrs, {chat.JOB_ENV: "/x/jobs/k2"}), {"session": "s9", "job": "k2"})
+        # 席を取った新しい会話は手で起動した会話（roleseat.hand_seat。機械は起動の前に前の会話の id を消す）。前の会話の裏の短い id を
+        # 残さず（裏でない会話なら無し。--move と落ちた部署の戻しが前の会話を指さない）、起動した設定は機械が知らないので起動した値と
+        # 前の会話で起動し直さずに残した値を消し（区切りで会社の形の設定で起動し直す）、アカウントはこの会話の物にする（どのアカウントの
+        # コマンドで起動してもよい）。部署だけの値（company.model・company.move-to）は書き替えない。やり直しは会話の id だけを替える
+        p3 = types.SimpleNamespace(name="p3", config_dir="/x/p3", command="claude-p3")
+        hand = {"session": "s9", wakenames.LAUNCHED: None, wakenames.RESTART_KEPT: None}
+        with mock.patch.object(roleseat, "_accounts", lambda *a: [p3]):
+            self.assertEqual(roleseat.seat_marks(payload, attrs, {}), {**hand, "job": None})   # 設定に無いアカウントなら替えない
+            self.assertEqual(roleseat.seat_marks(payload, attrs, {chat.JOB_ENV: "/x/jobs/k2", chat.CONFIG_ENV: "/x/p3"}),
+                             {**hand, "job": "k2", "account": "p3"})
         self.assertEqual(roleseat.seat_marks({**payload, "source": "clear"}, attrs, {}), {"session": "s9", "job": "j1"})
 
     def test_a_new_talk_does_not_take_the_desk_seat(self):

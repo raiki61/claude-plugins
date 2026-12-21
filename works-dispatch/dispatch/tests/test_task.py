@@ -10,7 +10,7 @@ from unittest import mock
 from . import DISPATCH, fakegit  # noqa: F401
 from .dispatch_cases import FakePorts, fake_cfg, gitx_source, run_main
 from .test_provision import WorktreeHerdr
-from .worlds import TaskWorld
+from .worlds import BG, TaskWorld
 import dispatch
 import calls
 import deptfind
@@ -310,6 +310,28 @@ class Task(TaskWorld, unittest.TestCase):
         self.assertEqual(rc, 0, out)
         attrs = self.g.worktree_attrs(self.place(ports))
         self.assertEqual((attrs.get("boss-inbox"), attrs.get("ask")), (inbox, "q1"))
+
+    # 決まり: 機械が部署の会話を起動するときは、起動の前に前の会話の id を属性から消し、起動した会話の id は attach が書く。会話の始まりの
+    # フックは、前の id が残ったまま始まった会話を手で起動した物と見て起動した値（company.launched）を消す（roleseat.hand_seat）ので、
+    # 機械が起動した会話はその形に当たらず、起動した値が残る
+    def test_launching_again_on_a_standing_department_starts_without_the_old_talk_and_keeps_what_it_launched(self):
+        src = gitx_source(self.cfg)
+        self.assertEqual(self.run_task(self.ports())[0], 0)
+        ports = self.ports()
+        path = self.place(ports)
+        provision.mark(path, src, {"session": "s-old", "job": "old"}, self.g)   # 前の会話（もう止まっている）
+        seen, run = [], ports.term.run
+
+        def launching(pane, command):
+            if BG.match(command):
+                seen.append(self.g.worktree_attrs(path))   # 起動の打ち込みの時の属性（新しい会話の始まりのフックが読む物）
+            return run(pane, command)
+        ports.term.run = launching
+        rc, out = self.run_task(ports)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([(a.get("session"), a.get("job"), bool(a.get("launched"))) for a in seen], [(None, None, True)])
+        attrs = self.g.worktree_attrs(path)
+        self.assertEqual((attrs.get("session"), attrs.get("launched")), ("bg0-full", seen[0]["launched"]))
 
     def test_a_session_that_appears_late_is_found_and_attached(self):
         # Windows の claude --bg は、裏の会話が一覧に出るまで 2〜3 秒かかる。1 回目に見えなくても、見直して見つけ、attach を打つ
